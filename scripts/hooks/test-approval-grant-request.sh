@@ -15,11 +15,13 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/approval-grant-request.XXXXXX")" || { echo "FA
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin" "$TMP/marks" "$TMP/bridge/consoles"
+# The stub picks its branch by the verb word \$3 (-n, the helper, then the verb), so a description
+# holding the words mode or status cannot reach the wrong branch.
 cat > "$TMP/bin/sudo" <<STUB
 #!/bin/sh
-case " \$* " in
-    *" status "*) printf '%s\n' "\$*" >> "$TMP/status.argv"; cat "$TMP/status"; exit \$(cat "$TMP/status.rc" 2>/dev/null || echo 0) ;;
-    *" mode "*) cat "$TMP/mode"; exit 0 ;;
+case "\$3" in
+    status) printf '%s\n' "\$*" >> "$TMP/status.argv"; cat "$TMP/status"; exit \$(cat "$TMP/status.rc" 2>/dev/null || echo 0) ;;
+    mode) printf 'mode\n' >> "$TMP/mode.calls"; cat "$TMP/mode"; exit 0 ;;
 esac
 printf '%s\n' "\$*" >> "$TMP/argv"
 cat > "$TMP/stdin"
@@ -41,21 +43,24 @@ CMD='npx --yes cowsay@1.6.0 N4198-probe'
 pending() { printf 'result=pending id=abcdefgh expires=%s operator=4242\n' "$(($(date +%s) + ${1:-600}))" > "$TMP/reply"; }
 pending
 printf 'result=approved\n' > "$TMP/status"
-grants() { printf 'result=mode mode=all enabled=%s run_enabled=true classifier_requests=true grant_enabled=%s\n' "$1" "$2" > "$TMP/mode"; }
+# grants <enabled> <grant_enabled> [suffix]: the helper's mode line; a suffix of ' about=true' is a helper that takes --about.
+grants() { printf 'result=mode mode=all enabled=%s run_enabled=true classifier_requests=true grant_enabled=%s%s\n' "$1" "$2" "${3:-}" > "$TMP/mode"; }
 grants true true
 
 CHIEF_ENV=chief-A SESSION_N_NAME='' MARGIN=130
 settle_detached() { sleep 0.6; }
+# run <tool> <command> [marks] [reason]: DESC (a JSON value) adds tool_input.description; HOOK_RUN runs another copy of the hook.
 run() {
     local tool=$1 command=$2 marks=${3:-$TMP/marks} reason=${4:-[Code from External] fetches a package}
-    jq -n --arg t "$tool" --arg c "$command" --arg r "$reason" '{tool_name:$t,tool_input:{command:$c},session_id:"S1",cwd:"/w",reason:$r}' > "$TMP/payload.json"
-    : > "$TMP/argv"; : > "$TMP/curl"; rm -f "$TMP/stdin"
+    jq -n --arg t "$tool" --arg c "$command" --arg r "$reason" --argjson d "${DESC:-null}" \
+        '{tool_name:$t,tool_input:({command:$c} + (if $d == null then {} else {description:$d} end)),session_id:"S1",cwd:"/w",reason:$r}' > "$TMP/payload.json"
+    : > "$TMP/argv"; : > "$TMP/curl"; : > "$TMP/mode.calls"; rm -f "$TMP/stdin"
     printf 'claude\0-n\0%s\0' "$SESSION_N_NAME" > "$TMP/cmdline"
     OUT=$(env -u HIMMEL_CONSOLE_NAME -u CLAUDE_PID ${CHIEF_ENV:+HIMMEL_CONSOLE_NAME=$CHIEF_ENV} \
         ${SESSION_N_NAME:+CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE=$TMP/cmdline} \
         PATH="$TMP/bin:$PATH" AFK_GRANT_DIR="$marks" BRIDGE_ROOT="$TMP/bridge" AFK_SUDO_CONFIG="$TMP/afk-sudo.json" \
         TELEGRAM_ENV="$TMP/bridge.env" AFK_SUDO_POLL_S=0.2 AFK_SUDO_WATCH_MARGIN_S="$MARGIN" \
-        bash "$HOOK" < "$TMP/payload.json" 2>&1)
+        bash "${HOOK_RUN:-$HOOK}" < "$TMP/payload.json" 2>&1)
     RC=$?
     settle_detached
     CALLS=$(cat "$TMP/argv")
@@ -203,6 +208,67 @@ run Bash "$CMD"
 t1=$(date +%s)
 quiet "a slow bridge"
 if [ $((t1 - t0)) -lt 3 ]; then echo "PASS a slow bridge send does not delay the hook"; else echo "FAIL a slow bridge send delays the hook ($((t1 - t0)) s)"; FAILED=1; fi
+
+echo "== HIMMEL-9945: the refused call's description reaches root as --about, redacted, only for a helper that takes it =="
+rm -f "$TMP/slow"; pending; printf 'result=approved\n' > "$TMP/status"
+CHIEF_ENV=chief-A SESSION_N_NAME=''
+BASE_ARGV="-n /usr/local/libexec/himmel/afk-sudo grant-request --session=S1 --cwd=/w --why=[Code from External] fetches a package"
+ABOUT='Tell the operator the stale waiter was killed'
+grants true true ' about=true'
+DESC="\"$ABOUT\"" run Bash "$CMD"
+check "RED HIMMEL-9945 H1: the description goes to root as --about" "$BASE_ARGV --about=$ABOUT" "$CALLS"
+quiet "H1"
+
+run Bash "$CMD"
+check "H2: no description, no --about" "$BASE_ARGV" "$CALLS"
+DESC='42' run Bash "$CMD"
+check "H2: a non-string description, no --about" "$BASE_ARGV" "$CALLS"
+DESC='""' run Bash "$CMD"
+check "H2: an empty description, no --about" "$BASE_ARGV" "$CALLS"
+DESC='"   "' run Bash "$CMD"
+check "H2: a whitespace-only description, no --about" "$BASE_ARGV" "$CALLS"
+
+grants true true
+DESC="\"$ABOUT\"" run Bash "$CMD"
+check "H3: a helper whose mode has no about= gets today's argv, byte for byte" "$BASE_ARGV" "$CALLS"
+
+grants true true ' about=true'
+TOK="ghp_$(printf 'b%.0s' $(seq 1 36))"
+DESC="$(jq -n --arg s "deploy with $TOK now" '$s')" run Bash "$CMD"
+has "RED HIMMEL-9945 H4: a token in the description reaches the argv redacted" "--about=deploy with [REDACTED] now" "$CALLS"
+lacks "H4: the token itself never reaches the argv" "$TOK" "$CALLS"
+LONG="$(printf 'a%.0s' $(seq 1 980)) ghp_$(printf 'Zq%.0s' $(seq 1 18))"
+DESC="$(jq -n --arg s "$LONG" '$s')" run Bash "$CMD"
+has "RED HIMMEL-9945 H4: a token across code point 1000 is redacted before the cut" "[REDACTED]" "$CALLS"
+lacks "H4: no 8-character run of that token's body reaches the argv" "ZqZqZqZq" "$CALLS"
+
+DESC='"one\ntwo\tthree"' run Bash "$CMD"
+check "RED HIMMEL-9945 H5: a newline and a tab become spaces" "$BASE_ARGV --about=one two three" "$CALLS"
+
+grants false true
+DESC="\"$ABOUT\"" run Bash "$CMD"
+check "H6: a chief-path mode answer of enabled=false still files, with no --about" "$BASE_ARGV" "$CALLS"
+printf '' > "$TMP/mode"
+DESC="\"$ABOUT\"" run Bash "$CMD"
+check "H6: an empty chief-path mode answer still files, with no --about" "$BASE_ARGV" "$CALLS"
+
+grants true true ' about=true'
+DESC='"check the mode and status words"' run Bash "$CMD"
+check "RED HIMMEL-9945 H7: a description holding mode and status reaches the grant-request branch" "$BASE_ARGV --about=check the mode and status words" "$CALLS"
+
+mkdir -p "$TMP/scratch/hooks" "$TMP/scratch/lib"
+cp "$HOOK" "$TMP/scratch/hooks/"
+for f in detach.sh session-name.sh afk-sudo-request; do cp "$(dirname "$HOOK")/../lib/$f" "$TMP/scratch/lib/"; done
+HOOK_RUN="$TMP/scratch/hooks/approval-grant-request.sh" DESC="\"$ABOUT\"" run Bash "$CMD"
+check "H8: with no readable redact.sh the request is filed with no --about" "$BASE_ARGV" "$CALLS"
+quiet "H8"
+
+run Bash "$CMD"
+check "RED HIMMEL-9945 H9: one mode call per denial on the chief path" "1" "$(lines "$(cat "$TMP/mode.calls")")"
+CHIEF_ENV='' SESSION_N_NAME=worker-x
+run Bash "$CMD"
+check "RED HIMMEL-9945 H9: one mode call per denial on the no-chief path" "1" "$(lines "$(cat "$TMP/mode.calls")")"
+CHIEF_ENV=chief-A SESSION_N_NAME=''
 
 [ "$FAILED" -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED"
 exit "$FAILED"
