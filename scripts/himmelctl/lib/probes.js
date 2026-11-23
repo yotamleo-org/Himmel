@@ -3620,7 +3620,7 @@ function pollerLineIsThisCheckout(line, thisCheckoutAnchor) {
 // Prefers `systemctl --user show telegram-bridge.service` (MainPID +
 // ActiveState + LoadState) when systemd is present and knows the unit;
 // otherwise (no systemctl on PATH, or LoadState=not-found: genuinely no
-// unit registered) falls back to `pgrep -f poller.ts` (POLLER_SWEEP_PATTERN), per the
+// unit registered) falls back to pgrep -f, per the
 // ticket's explicit adopters-running-the-bridge-by-hand case (e).
 //
 // Child enumeration: `/proc/<pid>/task/*/children` on Linux (walking every
@@ -3938,9 +3938,7 @@ function probeBridgePollerCountPosix(ctx) {
         // tree-scoped count by construction. Sweep system-wide via
         // pgrep -f (same anchor verification as the no-unit fallback
         // below) and union by verified pid, mirroring the Windows CIM
-        // branch's system-wide scope. Matched on POLLER_SWEEP_PATTERN, as
-        // the no-unit fallback below is, see that constant's comment for
-        // why the sweep needs the broader, unanchored pattern.
+        // branch's system-wide scope.
         if (pollerPath) {
           const sweep = posixVerifiedPgrepMatches(POLLER_SWEEP_PATTERN, procRoot, env, thisCheckoutAnchor, ctx.repoRoot);
           if (sweep.error) {

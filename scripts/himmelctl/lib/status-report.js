@@ -173,11 +173,6 @@ function configDesiredOverride(itemId, configDoc) {
   return false;
 }
 
-// The items configDesiredOverride() names above, the ONLY items whose
-// desired-state this module derives from ~/.himmel/config.json. A malformed
-// config makes desired-state for ALL of them fundamentally unknowable (see
-// statusReport()'s configLoadError handling below), so all of them are named
-// here once rather than duplicating the id list.
 const CONFIG_OVERRIDE_ITEM_IDS = new Set(['cadence-armed', 'bridge-health', 'bridge-persistence', 'distinct-tokens', 'remote-peer']);
 
 function statusReport({ manifest, scope, targetPath, answers, itemIds, state: passedState }) {

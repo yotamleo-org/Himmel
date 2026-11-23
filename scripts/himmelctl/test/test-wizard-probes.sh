@@ -5318,7 +5318,7 @@ echo "ok: bridge-health — a platform with no poller-count implementation at al
 # systemd knows the unit, walking MainPID's children via a fixture
 # `/proc`-shaped tree (ctx.procRoot, a test-only seam: a real hermetic test
 # cannot fabricate genuine PIDs); LoadState=not-found (systemd genuinely
-# doesn't know this unit) falls back to `pgrep -f poller.ts`.
+# doesn't know this unit) falls back to pgrep -f.
 # Same stub-log SKIP-gate convention as the bridge-persistence Linux block
 # above (bp_stub_log_has). A real Linux/macOS host runs every assertion for
 # real; a host where an extensionless bash-shebang stub can't spawn SKIPs
@@ -5653,10 +5653,6 @@ else
   echo "SKIP: bridge-health (Linux) case (h): no evidence in the stub log that systemctl actually spawned on this host"
 fi
 
-# ── case (i): the no-unit pgrep -f fallback matches on the escaped basename
-# 'poller\.ts', never the resolved poller path: supervisor.ts spawns
-# `bun poller.ts` with no path in its argv, so a path pattern matches nothing
-# on a host with no systemd unit (macOS) ────────────────────────────────────
 erepath_dir="$work/erepath+dot.paren(1)"
 rm -f "$bh_posix_log"; : > "$bh_posix_state/no-unit"
 BH_PGREP_N=0 run_bh_posix "$erepath_dir" >/dev/null
