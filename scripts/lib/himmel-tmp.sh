@@ -8,18 +8,19 @@
 #   himmel_tmp_root            print the root; non-zero when it is not an
 #                              absolute path of plain characters (launchers
 #                              splice it into an env line unquoted), holds a
-#                              . or .. or // component, is / itself, or lies
-#                              under /tmp, /var/tmp or /dev/shm (himmel_tmp_ram)
-#   himmel_tmp_ram <path>      0 when <path> is a RAM-backed or shared temp dir
+#                              . or .. or // component, or resolves (through
+#                              its nearest existing ancestor) to / or into a
+#                              known RAM temp dir (himmel_tmp_ram)
+#   himmel_tmp_ram <path>      0 when <path> is /tmp, /var/tmp or /dev/shm
+#                              (or macOS's /private spelling of them)
 #   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
 #                              made mode 700 when absent) and print it;
 #                              non-zero, printing nothing, when it cannot
-#                              or when the root resolves into a RAM temp dir
 #
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
 himmel_tmp_root() {
-    local root="${HIMMEL_TMP_ROOT:-}"
+    local root="${HIMMEL_TMP_ROOT:-}" probe rest="" real
     if [ -z "$root" ]; then
         [ -n "${HOME:-}" ] || return 1
         root="$HOME/himmel_tmp"
@@ -31,9 +32,18 @@ himmel_tmp_root() {
     case "$root" in
         *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..) return 1 ;;
     esac
-    himmel_tmp_ram "$root" && return 1
     root="${root%/}"
     [ -n "$root" ] || return 1
+    probe="$root"
+    while [ ! -d "$probe" ]; do
+        rest="/${probe##*/}$rest"
+        probe="${probe%/*}"
+        [ -n "$probe" ] || probe=/
+    done
+    real="$(cd "$probe" 2>/dev/null && pwd -P)" || return 1
+    real="${real%/}$rest"
+    [ -n "$real" ] || return 1
+    himmel_tmp_ram "$real" && return 1
     printf '%s\n' "$root"
 }
 
@@ -45,7 +55,7 @@ himmel_tmp_ram() {
 }
 
 himmel_tmp_mkdir() {
-    local root dir real
+    local root dir
     case "${1:-}" in
         ''|*[!A-Za-z0-9_-]*) return 1 ;;
     esac
@@ -53,8 +63,6 @@ himmel_tmp_mkdir() {
     if [ ! -d "$root" ]; then
         (umask 077 && mkdir -p "$root") 2>/dev/null || return 1
     fi
-    real="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
-    himmel_tmp_ram "$real" && return 1
     dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1 # prim-ok: the dir must sit under the disk temp root, which tmpdir (TMPDIR) does not choose
     printf '%s\n' "$dir"
 }
