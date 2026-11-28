@@ -95,7 +95,7 @@ silent_owed_rows() {
     local label text
     while IFS=$'\t' read -r label text; do
         [ -n "$label" ] || continue
-        printf 'DUTY silent-owed %s :: a live silent worker, no act recorded; its last words: %s :: next: do its blocked step from this session, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"\n' "$label" "$text" "$(q "$kit")" "$(q "$doc")" "$label"
+        printf 'DUTY silent-owed %s :: a live silent worker, no act recorded; its last words: %s :: next: check its blocked step against its brief, do it from this session, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"\n' "$label" "$text" "$(q "$kit")" "$(q "$doc")" "$label"
     done < <(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
         /^- / {
             line = $0; sub(/^- ([0-9]+:[0-9][0-9][ \t]+)?/, "", line)

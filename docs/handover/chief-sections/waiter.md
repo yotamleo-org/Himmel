@@ -750,8 +750,8 @@ recorded included. An ask on settings or `.github/`
     - `helper-failed rc=<n>`: `silent-worker-act.sh` itself exited non-zero. Nothing was done: recover the worker yourself as below. It is named once per doc write time.
 
     **A live-silent worker blocks handover.** When the helper's line says `live-silent`, the
-    `WAKE worker-silent` line itself ends `last="<its last words>" next: read <worker doc>, do its
-    blocked step, then bash <kit>/append-results.sh <your doc> "SILENT-ACTED <worker>
+    `WAKE worker-silent` line itself ends `last="<its last words>" next: read <worker doc>, check its
+    blocked step against its brief, do it, then bash <kit>/append-results.sh <your doc> "SILENT-ACTED <worker>
     unblocked|relaunched|closed: <what you did>"`: it names the worker, quotes its last words (left off when
     none were read) and gives the command that records your act. No other act (a nudge, a relaunch, a failure) adds
     that text. Until a `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet follows the

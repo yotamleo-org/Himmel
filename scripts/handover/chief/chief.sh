@@ -2028,7 +2028,7 @@ check_silent_workers_acted() {
     [ -n "$rows" ] || return 0
     err "refusing to hand over: a live silent worker has no act recorded in $1:"
     printf '%s\n' "$rows" | sed 's/^/  /' >&2
-    err "  do its blocked step, record it with the SILENT-ACTED bullet named above, and retry"
+    err "  check its blocked step against its brief, do it, record it with the SILENT-ACTED bullet named above, and retry"
     return 1
 }
 

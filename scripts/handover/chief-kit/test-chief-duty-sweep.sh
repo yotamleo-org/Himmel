@@ -693,6 +693,7 @@ has "silent-owed: a live-silent worker with no act recorded is listed" "DUTY sil
 has "silent-owed: the row quotes its last words" "the hook table is stale; run bash fix.sh" "$OUT"
 has "silent-owed: the row names the bullet that records the act" "SILENT-ACTED N1 unblocked|relaunched|closed" "$OUT"
 has "silent-owed: and carries a next command" " :: next: " "$OUT"
+has "silent-owed: the next command says to check the blocked step against the worker's brief" "check its blocked step against its brief, do it from this session" "$OUT"
 check "silent-owed: the row is one line" "1" "$(printf '%s\n' "$OUT" | grep -c '^DUTY silent-owed')"
 sx_chief "$SX_LIVE
 - 10:30 SILENT-ACTED N1 unblocked: ran fix.sh from the chief session"
