@@ -470,6 +470,11 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
 // --- CLI (no --check here; the drift guard is Task 6's check.mjs + bash hook) ---
 const mode = process.argv[2];
 if (process.argv[1]?.endsWith('resolve.mjs')) {
+  const routes = () => execFileSync(process.execPath, [join(SCRIPT_DIR, 'route.mjs'), 'routes'], { encoding: 'utf8' });
+  if (mode === '--routes') {
+    process.stdout.write(routes());
+    process.exit(0);
+  }
   const registry = loadRegistry();
   const inventory = resolveLaneInventory(registry, buildCtx(REPO_ROOT, process.env));
   const lanes = inventory.filter((row) => !row.suppressedByProfile).map((row) => {
@@ -482,7 +487,7 @@ if (process.argv[1]?.endsWith('resolve.mjs')) {
   else {
     const bankStatuses = runBankStatus(REPO_ROOT, process.env, registry);
     const { rc, out } = runCodexHealth(REPO_ROOT);
-    process.stdout.write(renderText(lanes, suppressed, bankStatuses) + formatCodexHealth(rc, out));
+    process.stdout.write(renderText(lanes, suppressed, bankStatuses) + formatCodexHealth(rc, out) + '\n' + routes());
   }
   process.exit(0);
 }

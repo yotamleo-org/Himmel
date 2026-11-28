@@ -381,7 +381,7 @@ export function parseArgs(argv) {
   return { pos, flags };
 }
 
-function splitAuthority(text) {
+export function splitAuthority(text) {
   const at = text.indexOf(':');
   return at < 0 ? { authority: text, pointer: '' } : { authority: text.slice(0, at), pointer: text.slice(at + 1) };
 }
@@ -478,6 +478,18 @@ function verifyHelper(table, flags) {
   return outcome(table, collect(ask, { lanes: false }), ask, { model: flags.model, effort: flags.effort });
 }
 
+export function routeLines(table = loadTable()) {
+  const snapshot = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
+  const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))];
+  return kinds.map((kind) => {
+    const r = decide(table, snapshot, { kind, phase: 'first' });
+    if (r.refusal) return `- ${kind}: needs ${r.refusal === 'no-authority' ? 'an authority' : r.refusal} (rule ${r.rule})`;
+    const pending = Object.keys(r.pending);
+    const review = r.review ? ` + ${r.review} review` : '';
+    return `- ${kind}: ${r.alias} at ${r.effort ?? 'the caller effort'}${review} (rule ${r.rule}${pending.length ? `, pending ${pending.join(' and ')}` : ''})`;
+  });
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
@@ -499,6 +511,10 @@ export function main(argv) {
         print(result);
         for (const d of result.differences) fail(`${d.field}: the route says ${JSON.stringify(d.route)}, the launch has ${JSON.stringify(d.given)}`);
         return result.ok ? 0 : 1;
+      }
+      case 'routes': {
+        process.stdout.write(`Routes (scripts/lanes/route.mjs, table ${table.version}; a pending field returns today's value):\n${routeLines(table).join('\n')}\n`);
+        return 0;
       }
       case 'record': {
         if (!flags.bypass) { fail('record needs --bypass'); return 2; }
