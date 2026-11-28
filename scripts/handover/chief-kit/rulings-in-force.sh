@@ -8,6 +8,11 @@
 #   rulings-in-force.sh render --bucket <dir> [--recent <days>]   (a Current direction block on stdin)
 #   rulings-in-force.sh check --bucket <dir> [--before <file>]    (a rendered block on stdin)
 #   rulings-in-force.sh find --bucket <dir> <id or word>
+#   rulings-in-force.sh find --bucket <dir> --ticket <KEY>
+#   rulings-in-force.sh dispose new --bucket <dir> --key <KEY> --label <label> --words-file <file>
+#   rulings-in-force.sh dispose --bucket <dir> --ref <ref> --line <one line>
+#   rulings-in-force.sh dispose --bucket <dir> --repost <ref>
+#   rulings-in-force.sh ref-key <ref>
 #   rulings-in-force.sh next-id --bucket <dir>
 #   rulings-in-force.sh report --bucket <dir>
 #   rulings-in-force.sh renumber --bucket <dir> --id <N> --file <verbatim-decision-N-*.txt> --date <YYYY-MM-DD>
@@ -63,18 +68,37 @@
 # file whose number has a leading zero (RENUMBERED <n> to <N> instead once renumber moved the
 # second file away); UNRECORDED <n> <path> for a verbatim decision file, not renumbered, of no ledger row whose
 # date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) falls in the
-# 7 days up to today; NOMINATE <n> by <M> for a ruling in force after the retire pass whose
+# 7 days up to today; UNDISPOSED <ref> for a verbatim-disposition-<ref>.txt file with no store row,
+# except a Question file (it opens `Question: `) whose answer paragraph is not written yet;
+# UNPOSTED <ref> for a store row with no posted row; NOFILE <ref> <path> for a store row whose
+# verbatim file is gone; DUPLICATE <ref> for a ref with a second record row (the first one is
+# read); NOMINATE <n> by <M> for a ruling in force after the retire pass whose
 # number a later ruling M's line names after `supersedes|replaces|overrides|reverses decision`
 # (a list may follow, `decisions 5, 6 and 7`), read as a clause: a `never`, `not`, `no longer`,
 # `cannot` or `n't` anywhere earlier in its clause (back to a `.;:!?` or a spaced dash) cancels
 # it, and `not only`, `not just` or `not merely` is no negation. The chief records the
 # replacement (`record --id <M> --replaces <n>` or `--status 'superseded-by <M>'` on n) if it is real.
 #
+# One-ticket dispositions take no decision number. A ref is <KEY>-<YYYY-MM-DD>-<label>[-<k>] (the
+# one ticket, the UTC date, letters and digits, a counter from 2); ref-key prints a ref's key, or
+# nothing and exit 1 for a non-ref. Its file is specs/decisions/verbatim-disposition-<ref>.txt; the
+# store is specs/decisions/dispositions.jsonl, append-only: {ref, line, path}, then {ref, posted}
+# once it is on the ticket (exit 3 on a malformed row). dispose new writes the file with O_EXCL,
+# taking today and the next free k itself: one line `Disposition <ref>: operator, <date>, on
+# <KEY>.`, a blank line, `Verbatim:`, then the words file byte for byte; it prints the ref.
+# dispose --ref records a file already written, under specs/decisions/dispositions.jsonl.lock held
+# only to check and append: refused (exit 1) for a non-ref, a ref with no readable file, a file
+# whose first line does not name the key, or a ref already in the store. After the lock is
+# released it posts one comment on the key, `Operator disposition <date> <label>: <line>` and the
+# verbatim path, with node <HIMMEL_REPO>/scripts/jira/dist/index.js comment, then appends the
+# posted row; a failed post keeps the store row, prints `dispose --repost <ref>` and exits 6.
+# dispose --repost posts a store row not posted yet, once.
+#
 # closed-keys: rewrites <dir>/specs/decisions/closed-keys.txt atomically with every ticket a
-# disposition row binds whose Jira mirror file <mirror>/<KEY>.md says `statusCategory: "Done"`
+# disposition row or a store row binds whose Jira mirror file <mirror>/<KEY>.md says `statusCategory: "Done"`
 # in its front matter (a key with no mirror file is not closed). --mirror defaults to
 # jira_mirror_dir (scripts/lib/jira-project.sh). No mirror directory leaves the file as it
-# was, with a warning, exit 0; exit 2 with no ledger.
+# was, with a warning, exit 0. A bucket with no ledger reads only the store.
 #
 # retire pass (render, check, find and report read it, the ledger is never rewritten): a ruling
 # whose ledger status is in-force is read as superseded-by <M> when a later ruling M in force
@@ -176,23 +200,38 @@
 # `<n>: not indexed, status unknown (verbatim <path> ...)` for a number with a verbatim file,
 # else `<n>: not indexed, status unknown`; a word with no hit prints `<word>: not indexed,
 # status unknown`. A number
-# renumber moved a file from also prints `<n>: <file> is now decision <N>`. Exit 0 with a
+# renumber moved a file from also prints `<n>: <file> is now decision <N>`. find --ticket <KEY>
+# prints what binds KEY, newest first: each disposition ledger row whose tickets hold KEY (as find
+# prints a row), each store row of KEY as `<ref> <date> <in-force|done> <line> (verbatim <path>)`,
+# done when KEY is in closed-keys.txt, and each tg-<update> GO answer for KEY in
+# release/*/operator.jsonl as `tg-<n> <date> GO <answer> <from version> (<file> <row id>)`; else
+# `<KEY>: no disposition recorded`, exit 1. A tg- row reads as a GO only in the shape go-answer.ts
+# writes: keys exactly [KEY], op remove, a go object with exactly its seven fields of their
+# types (update the number in tg-<n>, request_sha256 64-hex) and answer move-out, and a 64-hex
+# mac and prev; a row of any other shape is skipped. A store row whose verbatim file is gone is not
+# printed; stderr says NOFILE <ref> <path>. Exit 0 with a
 # match, 1 with none, 2 on usage or no ledger, 3 on a malformed ledger row or a bad renumbered.jsonl.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror=""
+bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror="" key="" label="" words="" ref="" repost="" ticket=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror)
+        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror|--key|--label|--words-file|--ref|--repost|--ticket)
             [ "$#" -ge 2 ] || usage
             case "$1" in
                 --replaces) replaces="$2" ;;
+                --key) key="$2" ;;
+                --label) label="$2" ;;
+                --words-file) words="$2" ;;
+                --ref) ref="$2" ;;
+                --repost) repost="$2" ;;
+                --ticket) ticket="$2" ;;
                 --mirror) mirror="$2" ;;
                 --kind) kind="$2" ;;
                 --tickets) tickets="$2" ;;
@@ -209,15 +248,22 @@ while [ "$#" -gt 0 ]; do
             esac
             shift 2 ;;
         -*) usage ;;
-        *) { [ "$verb" = find ] && [ -z "$word" ]; } || usage; word="$1"; shift ;;
+        *) { [ -z "$word" ] && { [ "$verb" = find ] || [ "$verb" = ref-key ] || { [ "$verb" = dispose ] && [ "$1" = new ]; }; }; } || usage; word="$1"; shift ;;
     esac
 done
-[ -n "$bucket" ] && [ -d "$bucket" ] || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
-case "$verb" in record|render|check|next-id|report|renumber|closed-keys) ;; find) [ -n "$word" ] || usage ;; *) usage ;; esac
+[ "$verb" = ref-key ] || { [ -n "$bucket" ] && [ -d "$bucket" ]; } || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
+case "$verb" in
+    record|render|check|next-id|report|renumber|closed-keys|dispose) ;;
+    find) { [ -n "$word" ] && [ -z "$ticket" ]; } || { [ -z "$word" ] && [ -n "$ticket" ]; } || usage ;;
+    ref-key) [ -n "$word" ] || usage ;;
+    *) usage ;;
+esac
 [ -z "$kind$tickets" ] || [ "$verb" = record ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --kind and --tickets need record or renumber" >&2; exit 2; }
 [ -z "$file" ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --file needs renumber" >&2; exit 2; }
 [ -z "$replaces" ] || [ "$verb" = record ] || { echo "rulings-in-force: --replaces needs record" >&2; exit 2; }
 [ -z "$mirror" ] || [ "$verb" = closed-keys ] || { echo "rulings-in-force: --mirror needs closed-keys" >&2; exit 2; }
+[ -z "$key$label$words$ref$repost" ] || [ "$verb" = dispose ] || { echo "rulings-in-force: --key, --label, --words-file, --ref and --repost need dispose" >&2; exit 2; }
+[ -z "$ticket" ] || [ "$verb" = find ] || { echo "rulings-in-force: --ticket needs find" >&2; exit 2; }
 if [ "$verb" = closed-keys ] && [ -z "$mirror" ]; then
     # shellcheck source=../../lib/jira-project.sh
     . "$(cd "$(dirname "$0")/../../lib" && pwd)/jira-project.sh"
@@ -227,8 +273,8 @@ fi
 [ -z "$before" ] || { [ "$verb" = check ] && [ -r "$before" ]; } || { echo "rulings-in-force: --before <file> needs check and a readable file" >&2; exit 2; }
 
 exec python3 -I -c '
-import datetime, fcntl, hashlib, json, os, re, sys, time
-verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror = sys.argv[1:18]
+import datetime, fcntl, glob, hashlib, json, os, re, subprocess, sys, tempfile, time
+verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror, dkey, dlabel, dwords, dref, drepost, dticket = sys.argv[1:24]
 budget = int(budget)
 RESERVE, FLOOR, WIDTH = 6000, 16, 100
 LEDGER = "specs/decisions/rulings-in-force.jsonl"
@@ -405,14 +451,151 @@ def retire(rs):
         elif r.get("kind") == "disposition" and set(r["tickets"]) <= closed:
             r["status"] = "done"
 
+REF = re.compile(r"([A-Z][A-Z0-9]+-[0-9]+)-([0-9]{4}-[0-9]{2}-[0-9]{2})-([A-Za-z0-9]+)(?:-([0-9]+))?")
+STORE = "specs/decisions/dispositions.jsonl"
+TG_GO = {"answer", "update", "message_id", "ts", "asked", "code", "request_sha256"}
+
+def ref_key(r):
+    m = REF.fullmatch(r)
+    return m.group(1) if m else None
+
+def dfile(r):
+    return "specs/decisions/verbatim-disposition-%s.txt" % r
+
+def store():
+    got, posted, dups = {}, {}, []
+    try:
+        with open(os.path.join(bucket, STORE), encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return got, posted, dups
+    except (OSError, ValueError) as e:
+        die("%s cannot be read (%s); repair it" % (STORE, e), 3)
+    for k, raw in enumerate(text.split("\n"), 1):
+        if not raw.strip():
+            continue
+        try:
+            r = json.loads(raw)
+            ok = (type(r["ref"]) is str and ref_key(r["ref"]) is not None
+                  and ((set(r) == {"ref", "line", "path"} and type(r["line"]) is str and r["line"].strip() and r["path"] == dfile(r["ref"]))
+                       or (set(r) == {"ref", "posted"} and type(r["posted"]) is str)))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            ok = False
+        if not ok:
+            die("%s line %d is not a whole disposition row (ref, line, path; or ref, posted); repair it" % (STORE, k), 3)
+        if "posted" in r:
+            posted[r["ref"]] = r["posted"]
+        elif r["ref"] in got:
+            dups.append(r["ref"])
+        else:
+            got[r["ref"]] = r
+    return got, posted, dups
+
+def store_lock():
+    os.makedirs(decisions, exist_ok=True)
+    fd = os.open(os.path.join(bucket, STORE) + ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+def append_store(row):
+    with os.fdopen(os.open(os.path.join(bucket, STORE), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644), "wb") as f:
+        f.write((json.dumps(row, ensure_ascii=False) + "\n").encode())
+
+def post(r, l):
+    key, m = ref_key(r), REF.fullmatch(r)
+    repo = os.environ.get("HIMMEL_REPO", "")
+    fd, tmp = tempfile.mkstemp(prefix="dispose-", suffix=".md")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("Operator disposition %s %s: %s\nVerbatim: %s\n" % (m.group(2), m.group(3), l, dfile(r)))
+    try:
+        sent = bool(repo) and subprocess.run(["node", os.path.join(repo, "scripts", "jira", "dist", "index.js"), "comment", key, "--comment-file", tmp],
+                                             env=dict(os.environ, JIRA_PROJECT_KEY=key.rsplit("-", 1)[0]), stdout=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        sent = False
+    finally:
+        os.unlink(tmp)
+    if not sent:
+        sys.stderr.write("rulings-in-force: the comment on %s did not post%s; the store row is kept. Post it with: rulings-in-force.sh dispose --repost %s --bucket <bucket>\n"
+                         % (key, "" if repo else " (HIMMEL_REPO is not set)", r))
+        sys.exit(6)
+    fd = store_lock()
+    append_store({"ref": r, "posted": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    os.close(fd)
+
+if verb == "ref-key":
+    k = ref_key(word)
+    if k:
+        print(k)
+    sys.exit(0 if k else 1)
+
+if verb == "dispose" and word == "new":
+    if not re.fullmatch(KEY, dkey):
+        die("--key must be a ticket key (KEY-<n>)")
+    if not re.fullmatch(r"[A-Za-z0-9]+", dlabel):
+        die("--label must be letters and digits (the shift, or t3)")
+    try:
+        data = open(dwords, "rb").read()
+    except OSError:
+        die("--words-file must name a readable file holding the words of the operator")
+    if not data.strip():
+        die("--words-file is empty")
+    day = today()
+    os.makedirs(decisions, exist_ok=True)
+    for k in range(1, 1000):
+        r = "%s-%s-%s" % (dkey, day, dlabel) + ("-%d" % k if k > 1 else "")
+        try:
+            fd = os.open(os.path.join(bucket, dfile(r)), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            break
+        except FileExistsError:
+            continue
+    else:
+        die("%s has 999 dispositions under label %s today; use another label" % (dkey, dlabel))
+    with os.fdopen(fd, "wb") as f:
+        f.write(("Disposition %s: operator, %s, on %s.\n\nVerbatim:\n" % (r, day, dkey)).encode())
+        f.write(data)
+    print(r)
+    sys.exit(0)
+
+if verb == "dispose":
+    if drepost:
+        if dref or line or word:
+            die("--repost takes the ref alone")
+        fd = store_lock()
+        got, posted, _ = store()
+        os.close(fd)
+        if drepost not in got:
+            die("%s has no store row; record it with dispose --ref %s --line <line>" % (drepost, drepost))
+        if drepost in posted:
+            die("%s was posted at %s" % (drepost, posted[drepost]))
+        post(drepost, got[drepost]["line"])
+        print("posted: %s on %s" % (drepost, ref_key(drepost)))
+        sys.exit(0)
+    if word or not ref_key(dref):
+        die("dispose takes new --key <KEY> --label <l> --words-file <f>, --ref <KEY>-<YYYY-MM-DD>-<label>[-<k>] --line <l>, or --repost <ref>")
+    if not line.strip() or "\n" in line or "\r" in line:
+        die("--line must be one non-empty line")
+    key = ref_key(dref)
+    fd = store_lock()
+    try:
+        first = open(os.path.join(bucket, dfile(dref)), encoding="utf-8", errors="replace").readline()
+    except OSError:
+        die("%s is not a readable file; write it with dispose new" % dfile(dref))
+    if not re.search(r"(?<![A-Za-z0-9._-])%s(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % re.escape(key), first):
+        die("the first line of %s does not name %s" % (dfile(dref), key))
+    if dref in store()[0]:
+        die("%s is already recorded" % dref)
+    append_store({"ref": dref, "line": line.strip(), "path": dfile(dref)})
+    os.close(fd)
+    post(dref, line.strip())
+    print("disposed: %s, posted on %s" % (dref, key))
+    sys.exit(0)
+
 if verb == "closed-keys":
-    rs = load()[0]
-    if rs is None:
-        die("no ledger at %s under %s" % (LEDGER, bucket), 2)
+    rs = load()[0] or {}
     if not os.path.isdir(mirror):
         sys.stderr.write("rulings-in-force: warning: no Jira mirror at %s; %s left as it was\n" % (mirror, CLOSED))
         sys.exit(0)
-    keys = sorted({t for r in rs.values() if r.get("kind") == "disposition" for t in r["tickets"]})
+    keys = sorted({t for r in rs.values() if r.get("kind") == "disposition" for t in r["tickets"]} | {ref_key(r) for r in store()[0]})
     def done(key):
         try:
             text = open(os.path.join(mirror, key + ".md"), encoding="utf-8", errors="replace").read()
@@ -569,6 +752,17 @@ if verb == "report":
     rs = {n: r for n, r in known.items() if not r.get("reserved")}
     retire(rs)
     out += ["NOMINATE %d by %d" % (n, m) for n, m in nominations(rs) if rs[n]["status"] == "in-force"]
+    got, posted, dups = store()
+    def waiting(f):
+        text = open(os.path.join(decisions, f), encoding="utf-8", errors="replace").read()
+        return text.startswith("Question: ") and len([p for p in re.split(r"\n[ \t]*\n", text) if p.strip()]) < 2
+    for f in names():
+        m = re.fullmatch(r"verbatim-disposition-(.+)\.txt", f)
+        if m and ref_key(m.group(1)) and m.group(1) not in got and not waiting(f):
+            out.append("UNDISPOSED %s" % m.group(1))
+    out += ["UNPOSTED %s" % r for r in sorted(got) if r not in posted]
+    out += ["NOFILE %s %s" % (r, got[r]["path"]) for r in sorted(got) if not os.path.isfile(os.path.join(bucket, got[r]["path"]))]
+    out += ["DUPLICATE %s" % r for r in sorted(set(dups))]
     for l in out:
         print(l)
     if out:
@@ -589,6 +783,37 @@ def topic_of(r):
 if rows is not None:
     retire(rows)
 if verb == "find":
+    if dticket:
+        if not re.fullmatch(KEY, dticket):
+            die("--ticket must be a ticket key (KEY-<n>)", 2)
+        closed, hits = closed_keys(), []
+        for n, r in (rows or {}).items():
+            if r.get("kind") == "disposition" and dticket in r["tickets"]:
+                hits.append((r["date"], "%d %s %s %s (verbatim %s)" % (n, r["date"], r["status"], r["line"], r["path"])))
+        for d_ref, r in store()[0].items():
+            if ref_key(d_ref) == dticket and not os.path.isfile(os.path.join(bucket, r["path"])):
+                sys.stderr.write("NOFILE %s %s\n" % (d_ref, r["path"]))
+            elif ref_key(d_ref) == dticket:
+                d = REF.fullmatch(d_ref).group(2)
+                hits.append((d, "%s %s %s %s (verbatim %s)" % (d_ref, d, "done" if dticket in closed else "in-force", r["line"], r["path"])))
+        for op in sorted(glob.glob(os.path.join(bucket, "release", "*", "operator.jsonl"))):
+            for raw in open(op, encoding="utf-8", errors="replace"):
+                try:
+                    o = json.loads(raw)
+                    g = o.get("go")
+                    if (o.get("kind") == "decision" and re.fullmatch(r"tg-[0-9]+", str(o.get("decision", ""))) and o.get("keys") == [dticket]
+                            and o.get("op") == "remove" and type(g) is dict and set(g) == TG_GO and g["answer"] == "move-out"
+                            and type(g["update"]) is int and o["decision"] == "tg-%d" % g["update"] and type(g["message_id"]) is int
+                            and all(type(g[f]) is str and g[f] for f in ("ts", "asked", "code"))
+                            and all(type(x) is str and re.fullmatch(r"[0-9a-f]{64}", x) for x in (g["request_sha256"], o.get("mac"), o.get("prev")))):
+                        hits.append((o["ts"][:10], "%s %s GO %s %s (%s %s)" % (o["decision"], o["ts"][:10], o["go"]["answer"], o["from_v"], os.path.relpath(op, bucket), o["id"])))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+        for d, h in sorted(hits, key=lambda x: x[0], reverse=True):
+            print(h)
+        if not hits:
+            print("%s: no disposition recorded" % dticket)
+        sys.exit(0 if hits else 1)
     if rows is None:
         die("no ledger at %s under %s" % (LEDGER, bucket), 2)
     hits = [n for n in sorted(rows, reverse=True) if str(n) == word or word.lower() in rows[n]["line"].lower()]
@@ -962,4 +1187,4 @@ text = "\n".join(out)
 if len(text.encode()) > budget:
     sys.stderr.write("rulings-in-force: the block is %d bytes, over its %d-byte budget (reserve %d, reading cap %d)\n" % (len(text.encode()), budget, RESERVE, cap))
 sys.stdout.write(text)
-' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror"
+' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror" "$key" "$label" "$words" "$ref" "$repost" "$ticket"
