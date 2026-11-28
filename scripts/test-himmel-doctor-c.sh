@@ -3101,6 +3101,7 @@ rm -rf "$c104r_t"
 
 c119_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c119.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 c119_b="$c119_t/root/u/himmel"
+unset C119_RC C119_BUCKET C119_DETAIL C119_UNSIGNED
 mkdir -p "$c119_b" "$c119_t/home" "$c119_t/claude" "$c119_t/mirror"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' '[ -z "${C119_RC:-}" ] || exit "$C119_RC"' 'rc=0' \
@@ -3121,7 +3122,12 @@ echo "== C119: a READY-TO-SIGN bullet that names no key is INFO, never OK =="
 mkdir -p "$c119_t/nokey"
 printf '# T — worker\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a.md\n' > "$c119_t/nokey/scratch-note.md"
 out="$(C119_BUCKET="$c119_t/nokey" C119_UNSIGNED='' c119_run C119)"
-if grepq "$out" -F 'INFO C119-unsigned-ready' && grepq "$out" -F 'name no valid key' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 keyless bullet -> INFO not judged"; else fail "C119 keyless bullet -> $(printf '%s' "$out" | head -4)"; fi
+if grepq "$out" -F 'INFO C119-unsigned-ready' && grepq "$out" -F 'name no valid ticket key' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 keyless bullet -> INFO not judged"; else fail "C119 keyless bullet -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C119: a keyless bullet beside a signed keyed one is INFO, never OK =="
+mkdir -p "$c119_t/mixed"
+printf '# T — worker\n\n## Results\n\n- 10:00 LIVE — READY-TO-SIGN spec=/s/a.md\n- 10:05 LIVE — READY-TO-SIGN keys=FIXT-1007\n' > "$c119_t/mixed/scratch-note.md"
+out="$(C119_BUCKET="$c119_t/mixed" C119_UNSIGNED='' c119_run C119)"
+if grepq "$out" -F 'INFO C119-unsigned-ready' && ! grepq "$out" -E '(OK  |WARN) C119'; then pass "C119 keyless plus signed bullet -> INFO only, no OK"; else fail "C119 mixed bullets -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C119: control: every READY-TO-SIGN key is signed -> OK, nothing named =="
 out="$(C119_UNSIGNED='' c119_run C119)"
 if grepq "$out" -F 'OK   C119-unsigned-ready' && ! grepq "$out" -E '(WARN|INFO) C119'; then pass "C119 signed design prints OK and names nothing"; else fail "C119 signed control -> $(printf '%s' "$out" | head -4)"; fi

@@ -6558,7 +6558,7 @@ check_c119_unsigned_ready() {
         for doc in "$b"/*.md; do
             [ -f "$doc" ] || continue
             case "${doc##*/}" in *-chief.md | *.triage.md) continue ;; esac
-            bullets="$(awk '/^## / { r = ($0 ~ /^## Results/); next } r && /^- / && /READY-TO-SIGN/' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
+            bullets="$(awk '/^## / { r = ($0 ~ /^## Results([^A-Za-z0-9]|$)/); next } r && /^- / && /READY-TO-SIGN/' "$doc" 2>/dev/null)"  # swallow-ok: an unreadable document holds no bullet we can name
             [ -n "$bullets" ] || continue
             stem="${doc##*/}"; stem="${stem%.md}"
             while IFS= read -r bl; do
@@ -6575,7 +6575,7 @@ check_c119_unsigned_ready() {
         done
     done <<< "$buckets"
     pairs="$(printf '%s' "$pairs" | LC_ALL=C sort -u)"
-    [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid key (no keys= field, no ticket key in the document name) -- not judged"
+    [ "$nokey" -eq 0 ] || emit INFO C119-unsigned-ready "$nokey READY-TO-SIGN bullet(s) name no valid ticket key (in a keys= field or the document name) -- not judged"
     if [ -z "$pairs" ]; then
         [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "no worker document holds a READY-TO-SIGN bullet"
         return 0
@@ -6593,7 +6593,7 @@ check_c119_unsigned_ready() {
     done <<< "$res"
     unsigned="${unsigned%$'\n'}"
     if [ -z "$unsigned" ]; then
-        emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
+        [ "$nokey" -gt 0 ] || emit OK C119-unsigned-ready "every design marked READY-TO-SIGN has a sign record"
         return 0
     fi
     _c119_report C119-unsigned-ready "design(s) marked READY-TO-SIGN have no sign record (spec-check NO-SPEC)" "$unsigned" \
