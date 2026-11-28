@@ -39,14 +39,6 @@
 # already handles gets no effort warn. A missing or non-string `effort` warns on nothing, and so does
 # an effort equal to the named agent's own `effort:` frontmatter (judge at high).
 #
-# CLOSURE HELPERS (a deny): a closure-writer dispatch whose `model` is not Sonnet
-# is denied, and no marker rescues it. A closure-critic dispatch whose `model` is
-# not Sonnet is denied unless it is Opus and the prompt carries a usable
-# `ESCALATION: <reason>` line (stderr `agent-model-escalation: …`, exit 0); haiku
-# and fable are never rescued. A Sonnet dispatch of either type, with or without
-# a TIER or EFFORT line, is not refused. A judge or judge-ro dispatch described
-# as a closure check stays a critic deny above (operator decision 1606).
-#
 # Allow prints NOTHING (no stdout, no stderr) unless a marker just rescued a
 # deny or a WARN above fired: zero context cost. A missing `model` is allowed here
 # (guard-subagent-model.sh owns that refusal, so no deny text here may suggest omitting it). The judge tier is hardcoded to opus;

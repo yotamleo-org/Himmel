@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Suite for the two closure helper agent types (slice S1a of the cheap-closure
-# plan): each frontmatter model is Sonnet and inside
-# the set scripts/hooks/guard-agent-model.sh allows for its type, each file has
-# its one pinned tools line, and the closure-writer body holds the in-place rule.
-#
-# bash 3.2-safe.
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
