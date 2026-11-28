@@ -23,12 +23,12 @@ usage() {
 }
 
 classify() {
-    local t words first w lead
+    local t words first w lead ws
     t="$(printf '%s' "$1" | sed "s/’/'/g" | tr '[:upper:]' '[:lower:]')"
     words="$(printf '%s' "$t" | tr -c "a-z0-9'" ' ')"
-    # shellcheck disable=SC2086 # words holds only [a-z0-9'] and spaces: no glob
-    set -- $words
-    [ "$#" -gt 0 ] || return 1
+    read -r -a ws <<< "$words"
+    [ "${#ws[@]}" -gt 0 ] || return 1
+    set -- "${ws[@]}"
     first="$1"; shift
     case "$first" in
         yes|yeah|yep|yup|yea|ya|ok|okay|sure|correct) lead=yes ;;

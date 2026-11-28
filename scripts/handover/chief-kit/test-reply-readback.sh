@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run: bash scripts/handover/chief-kit/test-reply-readback.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RB="$HERE/reply-readback.sh"
