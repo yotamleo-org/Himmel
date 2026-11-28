@@ -403,7 +403,7 @@ check "RB5c: and never quotes the stale span" "0" "$(grep -c 'tok-stale' "$WORK/
 
 rbfix native tok-span; recmint >/dev/null; chmod 000 "$RDIR"/*.jsonl
 o="$(rbrun "")"
-check "RB4: an unreadable record is UNRESOLVED" "1" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable)')"
+check "RB4: an unreadable record is UNRESOLVED, naming the exit code and the reason" "1" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=6 worker-token: the record is unreadable: ')"
 check "RB4: with nothing sent" "0" "$(cnt "$o" '^SENDMESSAGE')"
 o="$(rbrun "$RBC")"
 check "RB4: a bus identity sends no record either" "" "$(cat "$WORK/bus.log")"
@@ -460,6 +460,7 @@ for f in "$HERE"/*; do [ "${f##*/}" = worker-token.sh ] || ln -s "$f" "$RACE/han
 ln -sf "$RB" "$RACE/handover/chief-kit/relay-batch.sh"
 cat > "$RACE/handover/chief-kit/worker-token.sh" <<'EOS'
 #!/usr/bin/env bash
+case "$1:${STUB_RC:-}" in current:?* | gen:?*) echo "$STUB_ERR" >&2; exit "$STUB_RC" ;; esac
 [ "$1" != rotate ] || printf -- '%s\n' "$RACE_BULLET" >> "$2"
 exec bash "$RACE_WT" "$@"
 EOS
@@ -469,6 +470,32 @@ tmid="$(bash "$WT" rotate "$RLEG" --to DEMO-mid-chief 2>/dev/null)"
 o="$(RACE_BULLET="- 10:06 SUCCESSION accepted: DEMO-mid-chief replaces $RBC" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" --fresh N1 2>&1)"
 tnew="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB6: a handshake landing before the rotate is re-read: the quoted current is the confirmed one" "$tmid $tnew" "$(quoted "$o")"
+
+rbfix native @record; recmint >/dev/null
+RLEG2="$RDIR/DEMO-61-N2-rec.md"; : > "$RLEG2"; census "$RSTEM" DEMO-61-N2-rec
+# shellcheck disable=SC2016  # the backticks are literal Live state markers
+printf '# chief\n\n## Live state\n\nworkers: `N1:@record:lock1:11` `N2:@record:lock2:22`\nqueue: none\n\n## Results\n' > "$RDOC"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native"},{"doc":"%s","label":"N2","lane":"native"}]}\n' "$RLEG" "$RLEG2" > "${RDOC%.md}.fleet.json"
+for wrc in 96 6; do
+    o="$(STUB_RC=$wrc STUB_ERR="worker-token.sh: stub refusal $wrc - refusing" HIMMEL_BUS_NAME="$RBC" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
+    check "RB7: exit $wrc on a valid record: every row names rc=$wrc and worker-token's reason" "2" "$(cnt "$o" "^UNRESOLVED N[12] (token record unreadable: rc=$wrc worker-token.sh: stub refusal $wrc - refusing) — relay by hand$")"
+    check "RB7: exit $wrc: nothing is sent" "0 RELAYED 0 of 2" "$(cnt "$o" '^SENDMESSAGE\|^BUS-RELAY') $(printf '%s\n' "$o" | grep '^RELAYED')"
+done
+
+rbfix native tok-span; t1="$(recmint)"
+# shellcheck disable=SC2016  # the backticks are literal token delimiters
+printf '> **RETASK:** your nonce is `A-N1-0badc0de`.\n' >> "$RLEG"
+census
+o="$(rbrun "")"
+# shellcheck disable=SC2016  # the backticks are literal token delimiters
+hand="$(printf '%s\n' "$o" | sed -n 's/^UNRESOLVED N1 (candidates: .*relay by hand, quoting `\([^`]*\)`$/\1/p')"
+check "RB8: an unreachable worker's hand-relay line quotes the record's current token" "$t1" "$hand"
+printf -- '- 10:07 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+check "RB8: after the hand relay the record's current token equals the token the worker quoted back" "$hand" "$(bash "$WT" current "$RLEG" 2>/dev/null)"
+census "$RSTEM"
+printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
+o="$(rbrun "")"
+check "RB8: a worker missing from Live state is relayed by hand quoting the record's current token" "1" "$(cnt "$o" "^NOT-IN-LIVE-STATE N1 .*if it is live, quoting \`$t1\`$")"
 
 rbfix native tok-span; t1="$(recmint)"
 o="$(rbrun "$RBC")"
