@@ -291,12 +291,11 @@ test('refuses a missing owned hook script without writing', () => {
     // shortfall is fully explained by the one script removed above). It is
     // still refused, but via a DIFFERENT gate: auto-arm-on-subagent-cap.sh is
     // a PostToolUse script, and install only knows how to insert into
-    // hooks.SessionStart, so there is no preceding SessionStart entry to
-    // anchor it after — installMissingEntries refuses rather than guessing a
-    // location. See the dedicated install tests below for the case this
-    // capability DOES handle (a missing SessionStart script with a present
-    // anchor).
-    assert.match(result.stderr, /cannot install auto-arm-on-subagent-cap\.sh: no preceding EXPECTED_SCRIPT_ORDER script is present in hooks\.SessionStart to anchor after/);
+    // hooks.SessionStart, where a preceding inventory script's entry anchors it
+    // and the post-install inventory check refuses the misplaced entry before
+    // anything is written. See the dedicated install tests below for the case
+    // this capability DOES handle.
+    assert.match(result.stderr, /script inventory mismatch: expected auto-arm-on-subagent-cap\.sh, found record-subagent-state\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });
 });
