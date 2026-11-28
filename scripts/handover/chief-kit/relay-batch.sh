@@ -133,10 +133,13 @@ wt_why=""
 wt_err() {
     local e
     e="$(tail -n 1 "$rb_dir/err" 2>/dev/null)" || e=""  # swallow-ok: no stderr falls back to the stdout line
-    printf '%s' "${e:-$1}"
+    [ -n "$e" ] || e="$(printf '%s\n' "$1" | tail -n 1)"
+    printf '%s' "$e"
 }
+wt_ready() { : 2>/dev/null > "$rb_dir/err"; }
 record_token() {
     local t trc=0 e
+    wt_ready || { qtok=""; wt_why="rc=- cannot write $rb_dir/err"; return 1; }
     t="$(bash "$wtoken" current "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
     case "$trc" in
         0) qtok="$t" ;;
@@ -146,6 +149,7 @@ record_token() {
 }
 record_pending() {
     local out trc=0 e
+    wt_ready || { wt_why="rc=- cannot write $rb_dir/err"; return 2; }
     out="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || trc=$?  # swallow-ok: every exit is handled below
     case "$trc" in
         0) case "$out" in *" pending="[0-9]*":$successor state=ok") return 0 ;; esac; return 1 ;;
@@ -160,6 +164,7 @@ hand_quote() {
 offer_fresh() {
     local out trc=0
     ftok=""
+    wt_ready || { echo "FRESH-REFUSED $1 (cannot write $rb_dir/err)"; return 0; }
     out="$(bash "$wtoken" rotate "$2" --to "$successor" 2>"$rb_dir/err")" || trc=$?
     if [ "$trc" -eq 0 ]; then ftok="$out"; else out="$(wt_err "$out")"; echo "FRESH-REFUSED $1 (${out#worker-token: })"; fi
 }

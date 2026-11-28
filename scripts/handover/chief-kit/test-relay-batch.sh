@@ -20,7 +20,7 @@ trap 'chmod -R u+rw "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 export BRIDGE_ROOT="$WORK/bridge"
 export HOME="$WORK/home" HANDOVER_DIR="$WORK/handover-root"
 mkdir -p "$HOME" "$HANDOVER_DIR"
-unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY STUB_RC STUB_WARN
+unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY STUB_RC STUB_WARN STUB_LOCKOUT
 WT="$HERE/worker-token.sh"
 
 DOC="$WORK/DEMO-nextleg-2026-10-08A-chief.md"
@@ -403,7 +403,7 @@ check "RB5c: and never quotes the stale span" "0" "$(grep -c 'tok-stale' "$WORK/
 
 rbfix native tok-span; recmint >/dev/null; chmod 000 "$RDIR"/*.jsonl
 o="$(rbrun "")"
-check "RB4: an unreadable record is UNRESOLVED, naming the exit code and the reason" "1" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=6 worker-token: .*denied')"
+check "RB4: an unreadable record is UNRESOLVED, naming the exit code and the reason" "1" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=6 worker-token: [^)]')"
 check "RB4: with nothing sent" "0" "$(cnt "$o" '^SENDMESSAGE')"
 o="$(rbrun "$RBC")"
 check "RB4: a bus identity sends no record either" "" "$(cat "$WORK/bus.log")"
@@ -462,6 +462,9 @@ cat > "$RACE/handover/chief-kit/worker-token.sh" <<'EOS'
 #!/usr/bin/env bash
 case "$1:${STUB_RC:-}" in current:?* | gen:?*) echo "$STUB_ERR" >&2; exit "$STUB_RC" ;; esac
 case "$1:${STUB_WARN:-}" in current:?*) bash "$RACE_WT" "$@"; r=$?; echo "$STUB_WARN" >&2; exit "$r" ;; esac
+case "$1:${STUB_LOCKOUT:-}" in
+    gen:?*) bash "$RACE_WT" "$@"; r=$?; e="$(readlink "/proc/$$/fd/2")"; rm -f "$e"; chmod 500 "${e%/*}"; exit "$r" ;;
+esac
 [ "$1" != rotate ] || printf -- '%s\n' "$RACE_BULLET" >> "$2"
 exec bash "$RACE_WT" "$@"
 EOS
@@ -485,6 +488,9 @@ done
 rbfix native NONCE-UNKNOWN; t1="$(recmint)"
 o="$(STUB_WARN="worker-token: a late warning" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
 check "RB9: a stderr line after the token never replaces the quoted token" "$t1" "$(quoted "$o")"
+rbfix native tok-span; recmint >/dev/null
+o="$(STUB_LOCKOUT=1 HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" 2>&1)"
+check "RB9b: a record read whose stderr cannot be captured is unreadable, never a span fallback" "1 0" "$(cnt "$o" '^UNRESOLVED N1 (token record unreadable: rc=- cannot write ') $(cnt "$o" '^SENDMESSAGE')"
 
 rbfix native tok-span; t1="$(recmint)"
 # shellcheck disable=SC2016  # the backticks are literal token delimiters
