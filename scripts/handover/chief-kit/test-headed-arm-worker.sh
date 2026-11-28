@@ -1669,7 +1669,7 @@ check "cache-ttl: settings JSON carries a Stop hook running guard-worker-cache-t
 # quotes tolerate an embedded single quote) - so executing the generated
 # command with an unescaped path would misparse rather than `cat` the file.
 fixture12k="$tmp/fixture-brief-12k.md"
-{ sed '/^## Results/,$d' "$fixture17b"; i=2; while [ "$i" -le 140 ]; do
+{ printf -- '---\ndescription: "fixture worker brief over 10 KB"\n---\n\n'; sed '/^## Results/,$d' "$fixture17b"; i=2; while [ "$i" -le 140 ]; do
     printf '%d. Contract clause %d: keep the head at the pinned sha, carry every ruling whole, run the named suites.\n' "$i" "$i"; i=$((i+1)); done
   printf '\n## Results (newest at the bottom)\n'; } > "$fixture12k"
 check "compact-hook exec: the brief's contract is over 10 KB" "$([ "$(sed '/^## Results/,$d' "$fixture12k" | wc -c)" -gt 10240 ] && echo yes)" "yes"
@@ -1703,8 +1703,9 @@ exec17b4="$(env ${envr17b4[@]+"${envr17b4[@]}"} HIMMEL_CONSOLE_NAME=CHIEF-17B4 b
   <<<"{\"transcript_path\": \"${d17b4//\"/\\\"}/transcript.jsonl\"}" 2>/dev/null || true)"
 contains "compact-hook exec: executing the generated command prints the restore header" "$(printf '%s\n' "$exec17b4" | head -1)" "HIMMEL-RESTORE v1 n=1"
 copy17b4="$(sed -n 's/^HIMMEL_WORKER_RESTORE_DIR=//p' "$d17b4/env-restore" 2>/dev/null)/contract-1.md"
-contains "compact-hook exec: the contract copy holds the contract's first line" "$(cat "$copy17b4" 2>/dev/null)" "$(sed -n '/[^[:space:]]/{p;q;}' "$contract17b4")"
-contains "compact-hook exec: the contract copy holds the contract's last line" "$(cat "$copy17b4" 2>/dev/null)" "$(grep -v '^[[:space:]]*$' "$contract17b4" | tail -1)"
+contains "compact-hook exec: the contract copy holds the brief's title" "$(cat "$copy17b4" 2>/dev/null)" "# PROJ-9999 - fixture brief"
+contains "compact-hook exec: the contract copy holds the brief's last clause" "$(cat "$copy17b4" 2>/dev/null)" \
+  "140. Contract clause 140: keep the head at the pinned sha, carry every ruling whole, run the named suites."
 
 restore17b3="$(cd "$xdg17b" && pwd -P)/himmel-restore/PROJ-9999-hook"
 env17b3="$(cat "$d17b3/env-restore" 2>/dev/null || true)"
