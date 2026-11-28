@@ -2,7 +2,7 @@
 # Tests for the peer-bridge taint hooks in marketplace/plugins/himmel-ops/hooks/:
 # peer-taint-gate.sh (PreToolUse). Each row runs the hook under a temp HOME.
 # Mutation rows run a row against a temp copy of the hook with one guard removed
-# (each guard line carries a `# guard:<name>` tag) and expect that row to turn red.
+# (each mutant matches its guard line exactly) and expect that row to turn red.
 # Usage: bash scripts/hooks/test-peer-taint.sh
 set -uo pipefail
 unset PEER_DESK CLAUDECODE CLAUDE_CODE_SESSION_ID
@@ -168,13 +168,15 @@ if [ -s "$S/hooked/sU" ]; then pass "the read shape writes hooked/<sid> untainte
 echo "== mutation rows: each guard removed turns its row red =="
 new_home
 : > "$S/taint/sT"
-mutant ctl '/# guard:ctl$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+mutant ctl '/^    case "$cmd" in \*\[\[:cntrl:\]\]\*) return 0 ;; esac$/d'
 run_hook "$MUT" "$(jb sT Bash "$(send_cmd "$ABS" $'line one\nrm -rf ~')")"
 if [ "$RC" = 0 ]; then pass "no control-byte check: the newline row turns red"; else fail "no control-byte check: the newline row turns red" "rc=$RC"; fi
-mutant floor '/# guard:floor$/d'
+mutant floor '/^    path_floor$/d'
 run_hook "$MUT" "$(jf sU Read file_path "$S/goomal/inbox.jsonl")"
 if [ "$RC" = 0 ]; then pass "no path floor: the inbox Read row turns red"; else fail "no path floor: the inbox Read row turns red" "rc=$RC"; fi
-mutant desk '/# guard:desk$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+mutant desk '/^    if \[ -n "${PEER_DESK:-}" \]; then restricted=1; fi$/d'
 run_hook "$MUT" "$(jb sD Bash 'ls /')" PEER_DESK=goomal
 if [ "$RC" = 0 ]; then pass "no desk restriction: the desk non-shape Bash row turns red"; else fail "no desk restriction: the desk non-shape Bash row turns red" "rc=$RC"; fi
 mutant desktool 's/^\(    if \[ -n "..PEER_DESK:-}" \] && .* != Bash \]; then\)$/\1 :; fi; if false; then/'
@@ -184,7 +186,8 @@ mutant failclosed 's/|| deny "unparsable hook input"$/|| exit 0/'
 run_hook "$MUT" "$(jb sU Bash 'git status')" PATH="$tmp/stubjq:$PATH"
 if [ "$RC" = 0 ]; then pass "fail-open default: the stub-jq row turns red"; else fail "fail-open default: the stub-jq row turns red" "rc=$RC"; fi
 new_home bare
-mutant inert '/# guard:inert$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+mutant inert '/^if \[ ! -e "$S" \] \&\& \[ ! -e "$C" \]; then exit 0; fi$/d'
 run_hook "$MUT" "$(jb s1 Bash 'git status')" PATH="$tmp/nojq"
 if [ "$RC" != 0 ]; then pass "no inert exit: the jq-absent row turns red"; else fail "no inert exit: the jq-absent row turns red" "rc=$RC"; fi
 
@@ -322,7 +325,7 @@ else
     if [ "$(pending_count sLk)" = 1 ]; then pass "resume with an unreadable transcript keeps a provisional mark"; else fail "resume with an unreadable transcript keeps a provisional mark"; fi
     chmod 600 "$tmp/locked.jsonl"
     # shellcheck disable=SC2016 # sed text, not shell
-    sed 's/^if \[ "\$scan" = clean \]; then exit 0; fi # guard:scan$/if [ "$scan" != marked ]; then exit 0; fi/' "$RESUME" > "$tmp/mut-resume.sh"
+    sed 's/^if \[ "\$scan" = clean \]; then exit 0; fi$/if [ "$scan" != marked ]; then exit 0; fi/' "$RESUME" > "$tmp/mut-resume.sh"
     chmod 000 "$tmp/locked.jsonl"
     run_hook "$tmp/mut-resume.sh" "$(jq -cn --arg p "$tmp/locked.jsonl" '{session_id:"sLm",hook_event_name:"SessionStart",source:"resume",transcript_path:$p}')"
     if [ "$(pending_count sLm)" = 0 ]; then pass "an inspection failure read as clean: the unreadable-transcript row turns red"; else fail "an inspection failure read as clean: the unreadable-transcript row turns red"; fi
@@ -332,21 +335,24 @@ fi
 echo "== mark hook mutation rows =="
 new_keyed_home
 # shellcheck disable=SC2016 # sed text, not shell
-stub_hooks mkeep 's/^    \*) : ;; # guard:keep$/    *) rm -f "$own" ;;/'
+stub_hooks mkeep 's/^    \*) : ;;$/    *) rm -f "$own" ;;/'
 run_hook "$SH" "$(jpost sX PostToolUse x "out $GOOD")" STUB_THROW=1
 if [ "$(pending_count sX)" = 0 ]; then pass "other outcome clears: the throwing-verifier row turns red"; else fail "other outcome clears: the throwing-verifier row turns red"; fi
-mkdir -p "$tmp/mpf"; sed '/# guard:prefilter$/d' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"; cp "$PLUG/run-node.sh" "$PLUG/resolve-node.sh" "$MARKER_JS" "$tmp/mpf/"
+mkdir -p "$tmp/mpf"
+# shellcheck disable=SC2016 # sed text, not shell
+sed '/^case "$input" in \*.<<<PEER-UNTRUSTED.\*) ;; \*) exit 0 ;; esac$/d' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"; cp "$PLUG/run-node.sh" "$PLUG/resolve-node.sh" "$MARKER_JS" "$tmp/mpf/"
 rm -f "$tmp/node-calls"
-stub_hooks nopre '/# guard:prefilter$/d'
+# shellcheck disable=SC2016 # sed text, not shell
+stub_hooks nopre '/^case "$input" in \*.<<<PEER-UNTRUSTED.\*) ;; \*) exit 0 ;; esac$/d'
 run_hook "$SH" "$(jpost sQ PostToolUse 'git status' 'plain output')" STUB_TOUCH="$tmp/node-calls"
 if [ -e "$tmp/node-calls" ]; then pass "no prefilter: the verifier-start row turns red"; else fail "no prefilter: the verifier-start row turns red"; fi
 # shellcheck disable=SC2016 # sed text, not shell
-sed 's|^    1:unverified) rm -f "$own" ;; # guard:undo$|    1:unverified) rm -f "$own" "$S/taint/$sid" ;;|' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"
+sed 's|^    1:unverified) rm -f "$own" ;;$|    1:unverified) rm -f "$own" "$S/taint/$sid" ;;|' "$MARK" > "$tmp/mpf/peer-taint-mark.sh"
 : > "$S/taint/sA"
 run_hook "$tmp/mpf/peer-taint-mark.sh" "$(jpost sA PostToolUse "bun $ABS/scripts/peer-bridge/send.ts goomal --kind status --text '<<<PEER-UNTRUSTED nonce=00 mac=00>>>'" 'sent')"
 if [ ! -e "$S/taint/sA" ]; then pass "undo removes <sid>: the already-tainted row turns red"; else fail "undo removes <sid>: the already-tainted row turns red"; fi
 # shellcheck disable=SC2016 # sed text, not shell
-stub_hooks mshared 's|^own=.*# guard:pername$|own="$S/taint/$sid.pending.shared"|'
+stub_hooks mshared 's|^own=.*RANDOM"$|own="$S/taint/$sid.pending.shared"|'
 rm -f "$S/taint/sC" "$S/taint/sC".pending*
 concurrent "$SH" verified-first
 if [ "$MID_RC" != 2 ]; then pass "one shared provisional name: the concurrent row turns red"; else fail "one shared provisional name: the concurrent row turns red" "mid=$MID_RC"; fi
