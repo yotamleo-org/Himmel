@@ -1008,6 +1008,8 @@ kn 8009 'Decision 8009: 9356 is signed at r10; the comments plan follows.'
 kn 8011 "Decision 8011: ${kk}-9011 placed in v1.1.3."
 kn 8013 "Decision 8013: ${kk}-9014 moves to v1.1.4."
 kn 9000 "Decision 9000: ${kk}-9900 placed in v1.1.3."
+kn 8040 "Decision 8040: ${kk}-9042extra holds it; 9042 placed in v1.1.3."
+kn 8050 "Decision 8050: ${kk}-9050 placed in v1.1.3."
 printf '%s\n' 'Operator, Telegram to chief AL, 2026-11-15 21:42 local (decision 967):' '' '8823 - do defaults' '7949 - into 1.1.3' '' 'Give me tldr of 9433' '' 'Bypass code message was cut off what are the code/do we need them' '' \
     "Chief reading: 8823 class defaults accepted as listed in the AL 21:4x reply. \"7949\" is read as ${kk}-7494 Plan 4 (the item asked; ${kk}-7949 was not on the list), into v1.1.3. The reading is confirmed back to the operator." > "$KND/verbatim-decision-967-x.txt"
 printf '%s\n' "Operator, Telegram to chief AL, 2026-11-15 21:45 local (decision 968), answering the AL reply that read \"7949\" as ${kk}-7494 Plan 4 and asked the operator to say if 7949 was meant:" '' 'Ok and into 1.1.3' '' \
@@ -1026,13 +1028,15 @@ knr 8009 "9356 signed at r10; epic ${kk}-9426 holds the general comments plan: p
 knr 8011 "${kk}-9011 placed in v1.1.3"
 knr 8013 "${kk}-9013 moves to v1.1.4 with ${kk}-9014"
 knr 9000 "${kk}-9900 placed in v1.1.3"
+knr 8040 '9042 placed in v1.1.3'
+knr 8050 "8050: ${kk}-9050 placed in v1.1.3"
 knr 967 '967 8823 do defaults; 7494 Plan 4 into v1.1.3 (typed 7949, read as 7494); asked 9433 tldr and bypass codes'
 knr 968 "968 ${kk}-7494 (Plan 4) into v1.1.3 (confirms 967 reading)"
 knr 1361 '1 yes 2 yes (CX/CY 866 signatures and deferrals kept; fleet-fill: re-split, one more state-machine round, 1357 sector mapping); fleet fill must support the coming state db and gets an HTML review page'
 printf '%s\n' '# Standing rules: sources and doc check' '' '## Per rule' '' '| Rule | Draft | Decisions | Dates | Tickets named |' '|---|---|---|---|---|' \
     "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" '' 'Decisions 8010 TO 8012 were folded by readers into the research paper; decisions 100 to 9000 were read once.' > "$KN/specs/standing-rules.sources.md"
 kprop="$(bash "$SUT" kinds --bucket "$KN" --propose)"; rc=$?
-same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key, a copy of 1499, a copy of 968 past its own id, and an id inside a cited range wider than 50; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range (TO), the end of a wide cited range, a first key the file does not name, a bare number its file names only bare (706), a copy of 967 (its own id first) and of 1361 (option numbers)" \
+same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key, a copy of 1499, a copy of 968 past its own id, a line past its own id and colon, and an id inside a cited range wider than 50; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range (TO), the end of a wide cited range, a first key the file does not name, a bare number its file names only bare (706), a copy of 967 (its own id first) and of 1361 (option numbers), and a bare number whose full key the file names only inside a longer word" \
     "$rc/$(printf '%s\n' "$kprop" | grep -v '^#' | cut -f 1-3 | tr '\t' ' ')" "0/967 rule -
 968 disposition ${kk}-7494
 1361 rule -
@@ -1046,9 +1050,11 @@ same "kinds --propose: disposition for a signing row, a line opening with a key,
 8009 rule -
 8011 rule -
 8013 rule -
+8040 rule -
+8050 disposition ${kk}-9050
 9000 rule -"
 same "kinds --propose: every row carries a reason and its whole ledger line" \
-    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "14/1"
+    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "16/1"
 printf '%s\n' "$kprop" > "$W/kinds.tsv"
 { printf '# confirmed-by: HIMMEL-nextleg-2026-11-28FZ-test-chief\n'; cat "$W/kinds.tsv"; } > "$W/kinds-ok.tsv"
 sed 's/every chief restates the rulings it acts on/every chief restates the rulings/' "$W/kinds-ok.tsv" > "$W/kinds-stale.tsv"
@@ -1058,13 +1064,13 @@ kap() { bash "$SUT" kinds --bucket "$KN" --apply "$1" 2>&1; echo "rc=$?"; }
 kl0="$(cksum < "$KND/rulings-in-force.jsonl")"
 kbad() { awk -F '\t' -v id="$1" -v k="$2" -v t="$3" 'BEGIN { OFS = "\t" } $1 == id { $2 = k; $3 = t } { print }' "$W/kinds-ok.tsv" > "$W/kinds-$4.tsv"; }
 kbad 8005 approval - kind; kbad 8001 disposition 9001 key; kbad 8005 disposition - dash
-kbad 968 disposition "${kk}-7494,${kk}-968" own; kbad 1361 disposition "${kk}-1" option
+kbad 968 disposition "${kk}-7494,${kk}-968" own; kbad 1361 disposition "${kk}-1" option; kbad 1361 disposition "${kk}-2" option2
 awk -F '\t' '{ print } $1 == "8005" { print }' "$W/kinds-ok.tsv" > "$W/kinds-twice.tsv"
 awk '{ print } END { print "7777\trule\t-\tx\ty" }' "$W/kinds-ok.tsv" > "$W/kinds-unknown.tsv"
 kg() { bash "$SUT" kinds --bucket "$KN" --apply "$W/kinds-$1.tsv" 2>&1 | grep -c -F -e "$2"; }
-krc() { for t in kind key dash own option twice unknown; do bash "$SUT" kinds --bucket "$KN" --apply "$W/kinds-$t.tsv" >/dev/null 2>&1; printf '%s' "$?"; done; }
+krc() { for t in kind key dash own option option2 twice unknown; do bash "$SUT" kinds --bucket "$KN" --apply "$W/kinds-$t.tsv" >/dev/null 2>&1; printf '%s' "$?"; done; }
 same "kinds --apply: refuses a bad kind, a bad key, a disposition with no ticket, a ruling's own number or an option number as its ticket, a duplicate id and an unknown id; exit 1 each, nothing written" \
-    "$(kg kind 'needs kind rule or disposition')/$(kg key 'needs kind rule or disposition')/$(kg dash 'disposition 8005 names no ticket')/$(kg own "names neither the key nor the number of ${kk}-968")/$(kg option "names neither the key nor the number of ${kk}-1")/$(kg twice '8005 is listed twice')/$(kg unknown '7777 has no ledger row')/$(krc)/$(cksum < "$KND/rulings-in-force.jsonl")" "1/1/1/1/1/1/1/1111111/$kl0"
+    "$(kg kind 'needs kind rule or disposition')/$(kg key 'needs kind rule or disposition')/$(kg dash 'disposition 8005 names no ticket')/$(kg own "names neither the key nor the number of ${kk}-968")/$(kg option "names neither the key nor the number of ${kk}-1")/$(kg option2 "names neither the key nor the number of ${kk}-2")/$(kg twice '8005 is listed twice')/$(kg unknown '7777 has no ledger row')/$(krc)/$(cksum < "$KND/rulings-in-force.jsonl")" "1/1/1/1/1/1/1/1/11111111/$kl0"
 KD3="$W/kinds-done"; cp -R "$KN" "$KD3"
 bash "$SUT" record --bucket "$KD3" --id 8005 --status "done" >/dev/null 2>&1
 kd3="$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")"
@@ -1073,12 +1079,12 @@ same "kinds --apply: a ruling done since the proposal is refused, and nothing is
 same "kinds --apply: refuses a table without # confirmed-by, a stale line, a disposition for a sources-cited id and a ticket the file does not name; writes nothing" \
     "$(kap "$W/kinds.tsv" | tail -n 1)/$(kap "$W/kinds-stale.tsv" | grep -c 'no longer matches')/$(kap "$W/kinds-cited.tsv" | grep -c 'standing-rules.sources.md')/$(kap "$W/kinds-unnamed.tsv" | grep -c "names neither the key nor the number of ${kk}-9999")/$(cksum < "$KND/rulings-in-force.jsonl")" "rc=1/1/1/1/$kl0"
 same "kinds --apply: prints the count of each kind, then appends one row per id" \
-    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 9 rule, 5 disposition
-kinds: appended 14 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
-rc=0/29"
+    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 10 rule, 6 disposition
+kinds: appended 16 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
+rc=0/33"
 kl1="$(cksum < "$KND/rulings-in-force.jsonl")"
 same "kinds --apply: the same table again is refused, every row already of a kind, and writes nothing" \
-    "$(kap "$W/kinds-ok.tsv" | grep -c 'already of kind')/$([ "$kl1" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "14/unchanged"
+    "$(kap "$W/kinds-ok.tsv" | grep -c 'already of kind')/$([ "$kl1" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "16/unchanged"
 same "kinds --apply: the rows keep their ids and lines and carry their kind; a proposal lists none left" \
     "$(bash "$SUT" find --bucket "$KN" --ticket "${kk}-9355" | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$KN" 8006 | cut -d ' ' -f 1-3)/$(bash "$SUT" kinds --bucket "$KN" --propose | grep -vc '^#')" "8003 in-force/8006 2026-11-28 in-force/0"
 kl2="$(cksum < "$KND/rulings-in-force.jsonl")"

@@ -24,7 +24,7 @@
 # kinds --propose: prints a tab-separated table, one line per ruling in force with no kind:
 # id, proposed kind, tickets (comma-separated, `-` for none), reason, the whole ledger line.
 # A leading `Operator`, `Operator <MM-DD>`, `Operator <shift>` or `Chief` and its colon are
-# stripped before matching, and so is a leading copy of the ruling's own id. It proposes
+# stripped before matching, and so is a leading copy of the ruling's own id (and its colon). It proposes
 # disposition, with the keys of the line its verbatim file names, when the line names a key
 # and its topic is signing, rounds or a ticket key, or its first token is a key its verbatim
 # file names, or it opens with signed, round, past the cap, GO, yes, approved, placed or
@@ -42,7 +42,8 @@
 # `kinds: <r> rule, <d> disposition`, then appends, under the ledger lock, one row per id: its
 # newest row with that kind and tickets. record refuses disposition for a cited id the same way.
 # A bare number names a ticket for record, kinds --propose and kinds --apply alike only when it
-# is not the ruling's own id and is not an option number (`N:` or `N)`, or N at a line start).
+# is not the ruling's own id and is not an option number (`N:` or `N)`, N at a line start, or
+# an answer run such as `1 yes 2 yes` that opens a line).
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -432,7 +433,7 @@ def names_ticket(full, key, own=None):
     n = key.rsplit("-", 1)[1]
     if own is not None and n == str(own):
         return False
-    text = re.sub(r"(?m)^[ \t]*%s(?![0-9])|(?<![A-Za-z0-9._-])%s[:)]" % (n, n), " ", text)
+    text = re.sub(r"(?m)^[ \t]*(?:[0-9]+[ \t]+[A-Za-z]+[ \t,;]*)+|^[ \t]*%s(?![0-9])|(?<![A-Za-z0-9._-])%s[:)]" % (n, n), " ", text)
     return bool(re.search(r"(?<![A-Za-z0-9._-])%s%s" % (n, edge), text))
 
 SOURCES = "specs/standing-rules.sources.md"
@@ -798,17 +799,17 @@ APPROVAL = re.compile(r"(?:signed|round|past the cap|go|yes|approved|placed|bypa
 
 def kind_of(n, r, cites):
     l = LEAD.sub("", r["line"], count=1) if LEAD.match(r["line"]) else r["line"]
-    l = re.sub(r"^%d\s+" % n, "", l)
+    l = re.sub(r"^%d[:;,.]?\s+" % n, "", l)
     full = os.path.join(bucket, r["path"])
     if n in cites:
         return "rule", [], "cited by " + SOURCES
     if not os.path.isfile(full):
         return "rule", [], "no verbatim file to name a ticket"
-    keys = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9])" + KEY + r"(?![0-9])", l)))
+    keys = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9._-])" + KEY + r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])", l)))
     first = (l.split() or [""])[0].rstrip(",;:.")
     bare = None
     if re.fullmatch(r"[0-9]+", first):
-        m = re.search(r"(?<![A-Za-z0-9-])([A-Z][A-Z0-9]+-%s)(?![0-9])" % first, open(full, encoding="utf-8", errors="replace").read())
+        m = re.search(r"(?<![A-Za-z0-9._-])([A-Z][A-Z0-9]+-%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % first, open(full, encoding="utf-8", errors="replace").read())
         bare = m.group(1) if m else None
         keys = ([bare] if bare else []) + [k for k in keys if k != bare]
     if not keys:
