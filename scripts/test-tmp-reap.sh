@@ -454,9 +454,9 @@ mkdir -p "$DK/session.live/fix-old" "$DK/session.live/fix-new" "$DK/session.idle
 printf 'x\n' > "$DK/session.live/fix-old/f"; printf 'x\n' > "$DK/session.live/fix-new/f"
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
 touch "$DK/run.new/f" "$DK/session.live/fix-new/f"
-( exec 3< "$DK/run.held/f"; exec sleep 120 ) & D_PIDS="$D_PIDS $!"
+( exec 3< "$DK/run.held/f"; exec sleep 120 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
 bash -c 'sleep 120; :' _ "$DK/run.argv" & D_PIDS="$D_PIDS $!"
-i=0; while [ "$i" -lt 50 ] && ! ls -l /proc/*/fd 2>/dev/null | grep -q "$DK/run.held/f"; do sleep 0.1; i=$((i+1)); done
+i=0; while [ "$i" -lt 50 ]; do fds="$(ls -l "/proc/$HELD_D/fd" 2>/dev/null)"; case "$fds" in *"$DK/run.held/f"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 DBIN="$T/disk-bin"; mkdir -p "$DBIN"
 printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.cron runner"\n' "$DK" > "$DBIN/crontab"
 printf '#!/bin/sh\nprintf "7\\tSat Nov 28 21:00:00 2026 a me\\n"\n' > "$DBIN/atq"
