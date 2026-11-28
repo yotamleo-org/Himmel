@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, readCost, readPhaseCostRows, type PhaseCostRow } from "../cost";
+import { buildCostModel, buildRouteSection, readCost, readPhaseCostRows, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 
 const cleanups: (() => void)[] = [];
@@ -368,4 +368,69 @@ test("cost: with no phase table behind it, T3's Claude turns are priced on the T
   expect(m.state).toBe("nostore");
   expect(m.t3!.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ usd: 2.13, mark: "counted" });
   expect(m.t3!.usd).toBe(2.57);
+});
+
+const call = (o: Partial<RouteCallRow>): RouteCallRow => ({
+  kind: "route-call", day: DAY, session: "w1", tool_use_id: "toolu_1", call: "helper", ask_source: "ledger", route_id: "aaaaaaaaaaaa", rule: "F-J1",
+  asked_model: "claude-opus-5-5", asked_effort: "high", effective_model: "claude-opus-5-5", effective_effort: "high", drift: "none", ...o,
+});
+const lrow = (o: Partial<LedgerRow>): LedgerRow => ({ event: "ask", route_id: "aaaaaaaaaaaa", rule: "F-J1", time: `${DAY}T10:00:00.000Z`, asked: {}, ...o });
+const LEDGER: LedgerRow[] = [
+  lrow({}), lrow({ route_id: "dddddddddddd", rule: "F-W1", asked: { kind: "build" } }), lrow({ route_id: "eeeeeeeeeeee", rule: "F-W1", asked: { kind: "build", estimate: "recorded" } }),
+  lrow({ event: "step", authority: "evidence", pointer: "p1", session: "c1" }), lrow({ event: "step", authority: "evidence", pointer: "p2", session: "c2" }),
+  lrow({ event: "step", authority: "tier-line", pointer: "design", session: "c1" }),
+];
+
+test("cost route: a launch whose route id has no ledger row counts as no route, never as routed (I1)", () => {
+  const s = buildRouteSection([call({ call: "session", tool_use_id: "", ask_source: "launch", route_id: "bbbbbbbbbbbb", rule: undefined, asked_model: undefined, asked_effort: undefined, drift: "unasked" })], LEDGER, DAY);
+  expect(s).toMatchObject({ state: "ok", launches: 1, noRoute: 1 });
+  expect(s.lines.map((l) => [l.id, l.baseline, l.launches])).toEqual([["none:session", false, 1]]);
+});
+
+test("cost route: one line per rule with asked against effective, a drift count, and unknown kept apart from drift", () => {
+  const s = buildRouteSection([
+    call({ tool_use_id: "t1" }), call({ tool_use_id: "t2", effective_effort: "low", drift: "effort" }),
+    call({ tool_use_id: "t3", effective_model: "unknown", effective_effort: "unknown", drift: "unknown" }),
+  ], LEDGER, DAY);
+  const j1 = s.lines.find((l) => l.id === "rule:F-J1")!;
+  expect(j1).toMatchObject({ launches: 3, drift: 1, unknown: 1, baseline: false, asked: "claude-opus-5-5/high" });
+  expect(j1.effective).toContain("claude-opus-5-5/low");
+  expect(s).toMatchObject({ noRoute: 0, drift: 1, unknown: 1 });
+});
+
+test("cost route: steps by authority (tier-line counted), the chiefs behind them, and builds with no estimate", () => {
+  const s = buildRouteSection([call({})], LEDGER, DAY);
+  expect(s.steps).toEqual([{ authority: "evidence", steps: 2, chiefs: 2 }, { authority: "tier-line", steps: 1, chiefs: 1 }]);
+  expect(s.buildsNoEstimate).toBe(1);
+  expect(s.notRecorded).toEqual(["design and docs routes with kind drift"]);
+});
+
+test("cost route: launches older than the ledger are baseline and show the pin against the effective; 25 brief-drafter runs on Opus are drift", () => {
+  const old = "2026-11-03";
+  const runs = Array.from({ length: 25 }, (_, i) => call({
+    day: old, tool_use_id: `toolu_b${i}`, agent_type: "brief-drafter", ask_source: "pin", route_id: "none", rule: undefined,
+    asked_model: "sonnet", asked_effort: "medium", effective_model: "claude-opus-5-5", effective_effort: "high", drift: "both",
+  }));
+  const s = buildRouteSection(runs, LEDGER, old);
+  expect(s.lines).toHaveLength(1);
+  expect(s.lines[0]).toMatchObject({ id: "baseline:brief-drafter", baseline: true, launches: 25, drift: 25, unknown: 0, asked: "sonnet/medium", effective: "claude-opus-5-5/high" });
+  expect(s).toMatchObject({ launches: 25, drift: 25, noRoute: 25 });
+  expect(buildRouteSection(runs, [], old).lines[0]).toMatchObject({ id: "baseline:brief-drafter", baseline: true });
+});
+
+test("cost route: a day with no route rows is nodata", () => {
+  expect(buildRouteSection([call({})], LEDGER, "2026-10-01")).toMatchObject({ state: "nodata", lines: [], launches: 0 });
+});
+
+test("cost route: readCost carries the route table read from records.jsonl and the ledger beside it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-route-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = join(dir, "usage");
+  mkdirSync(store);
+  writeFileSync(join(store, "records.jsonl"), [...ROWS, call({ tool_use_id: "t1" }), call({ tool_use_id: "t1", effective_effort: "low", drift: "effort" }), call({ tool_use_id: "t2" })].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  writeFileSync(join(store, "route-ledger.jsonl"), LEDGER.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const m = readCost({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH }, DAY);
+  expect(m.route).toMatchObject({ state: "ok", launches: 2, drift: 1 });
+  expect(m.route!.lines[0].id).toBe("rule:F-J1");
+  expect(readCost({ HIMMEL_USAGE_STORE: join(dir, "absent"), PATH: process.env.PATH }).route).toMatchObject({ state: "nostore" });
 });

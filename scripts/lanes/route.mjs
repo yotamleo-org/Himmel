@@ -553,6 +553,7 @@ const short = (v) => String(v).slice(0, 200);
 function askedOf(ask) {
   const asked = {};
   for (const [from, to] of ASKED_FIELDS) if (present(ask[from])) asked[to] = short(ask[from]);
+  if (ask.estimate) asked.estimate = 'recorded';
   return asked;
 }
 
@@ -568,9 +569,12 @@ function ledgerRows(table, ask, route, differences, who, record) {
   if (route.refusal) return [{ event: 'refusal', refusal: route.refusal, rule: route.rule, ...head }];
   const id = { route_id: route.route_id, rule: route.rule };
   if (differences.length) return [{ event: 'refusal', refusal: 'mismatch', differs: differences.map((d) => d.field), ...id, ...head }];
+  const chosen = {};
+  if (present(route.model ?? route.alias)) chosen.model = short(route.model ?? route.alias);
+  if (present(route.effort)) chosen.effort = short(route.effort);
   const rows = [];
-  if (record) rows.push({ event: 'ask', ...id, ...head });
-  if (ask.step?.authority) rows.push({ event: 'step', ...id, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...head });
+  if (record) rows.push({ event: 'ask', ...id, ...chosen, ...head });
+  if (ask.step?.authority) rows.push({ event: 'step', ...id, ...chosen, authority: short(ask.step.authority), pointer: stepPointer(ask.step), ...head });
   return rows;
 }
 

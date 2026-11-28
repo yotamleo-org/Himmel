@@ -4,8 +4,8 @@
 // session's own usage), derived (a counted total split by the last-tool rule), unpriced (a call's model has no price row).
 // A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
 
@@ -20,7 +20,7 @@ export type CostPart = { id: string; name: string; note: string; usd: number | n
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection;
 };
 
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
@@ -248,9 +248,103 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
   };
 }
 
+export const ROUTE_BASIS = "What was asked is the route ledger's ask row, else the call's own model and effort, else the agent definition's pin; what ran is read from the transcripts. " +
+  "A launch whose route id has no ledger row counts as no route. Launches before the ledger's first row are baseline and show the pin against what ran. A call that cannot be joined to its transcript is unknown, never no drift.";
+const NOT_RECORDED = ["design and docs routes with kind drift"];
+
+export type RouteCallRow = {
+  kind: "route-call"; day: string; session: string; tool_use_id: string; call: "session" | "helper"; agent_type?: string; ask_source: string; route_id: string;
+  rule?: string; asked_model?: string; asked_effort?: string; effective_model: string; effective_effort: string; drift: string;
+};
+export type LedgerRow = {
+  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>;
+};
+export type RouteLine = { id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number };
+export type RouteStep = { authority: string; steps: number; chiefs: number };
+export type RouteSection = {
+  state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number;
+  lines: RouteLine[]; steps: RouteStep[]; buildsNoEstimate: number; notRecorded: string[]; basis: string;
+};
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, lines: [], steps: [], buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+
+const jsonLines = (file: string, keep: (line: string) => boolean): unknown[] => {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const out: unknown[] = [];
+  for (const line of text.split("\n")) {
+    if (!line || !keep(line)) continue;
+    try { out.push(JSON.parse(line)); } catch { continue; }
+  }
+  return out;
+};
+
+export function readRouteCalls(env: Env): RouteCallRow[] {
+  const latest = new Map<string, RouteCallRow>();
+  for (const r of jsonLines(storeFile(env), (l) => l.includes('"route-call"')) as RouteCallRow[])
+    if (r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) latest.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
+  return [...latest.values()];
+}
+export const ledgerFile = (env: Env) => env.HIMMEL_ROUTE_LEDGER || join(dirname(storeFile(env)), "route-ledger.jsonl");
+export const readRouteLedger = (env: Env): LedgerRow[] => (jsonLines(ledgerFile(env), () => true) as LedgerRow[]).filter((r) => r && typeof r.event === "string");
+
+const seen = (values: string[]) => {
+  const uniq = [...new Set(values)].sort();
+  return uniq.length > 3 ? `${uniq.slice(0, 3).join(", ")} +${uniq.length - 3} more` : uniq.join(", ");
+};
+
+export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], day?: string): RouteSection {
+  const days = [...new Set(calls.map((r) => r.day))].sort().reverse();
+  const picked = day ?? days[0] ?? null;
+  const mine = picked ? calls.filter((r) => r.day === picked) : [];
+  if (!picked || !mine.length) return { state: "nodata", day: picked, ...ROUTE_EMPTY };
+
+  const ruleOf = new Map<string, string>();
+  for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
+  const firstDay = ledger.map((l) => (l.time ?? "").slice(0, 10)).filter((d) => DAY_RE.test(d)).sort()[0] ?? null;
+  type Group = { line: RouteLine; asked: string[]; effective: string[] };
+  const groups = new Map<string, Group>();
+  let noRoute = 0;
+  for (const r of mine) {
+    const routed = r.route_id !== "none" && ruleOf.has(r.route_id);
+    const who = plain(r.agent_type || r.call) || r.call;
+    if (!routed) noRoute++;
+    const baseline = !routed && (firstDay == null || r.day < firstDay);
+    const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
+    const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
+    let g = groups.get(id);
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0 }, asked: [], effective: [] }; groups.set(id, g); }
+    g.line.launches++;
+    if (["model", "effort", "both"].includes(r.drift)) g.line.drift++;
+    if (r.drift === "unknown") g.line.unknown++;
+    if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
+    g.effective.push(`${plain(r.effective_model) || "unknown"}/${r.effective_effort || "unknown"}`);
+  }
+  const lines = [...groups.values()].map((g) => ({ ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective) }))
+    .sort((a, b) => b.launches - a.launches || a.id.localeCompare(b.id));
+
+  const stepRows = ledger.filter((l) => l.event === "step" && (l.time ?? "").slice(0, 10) === picked && l.authority);
+  const byAuthority = new Map<string, { steps: number; chiefs: Set<string> }>();
+  for (const l of stepRows) {
+    const a = byAuthority.get(l.authority!) ?? { steps: 0, chiefs: new Set<string>() };
+    a.steps++;
+    if (l.session) a.chiefs.add(l.session);
+    byAuthority.set(l.authority!, a);
+  }
+  const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
+  const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && (l.time ?? "").slice(0, 10) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
+  return {
+    state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
+    lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
+  };
+}
+
 export function readCost(env: Env, day?: string): CostModel {
-  const base: CostModel = existsSync(storeFile(env))
+  const stored = existsSync(storeFile(env));
+  const base: CostModel = stored
     ? buildCostModel(readPhaseCostRows(env), day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
-  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, base.state === "ok") };
+  const route: RouteSection = stored
+    ? buildRouteSection(readRouteCalls(env), readRouteLedger(env), base.day ?? day)
+    : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
+  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, base.state === "ok"), route };
 }

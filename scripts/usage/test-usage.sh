@@ -1071,4 +1071,33 @@ rc=0; HOME="$M1H" TZ=UTC PATH="$NR/bin" RESOLVE_NODE_PROBE_DIRS="" "$NR/bin/bash
 check "node-resolver-without-path: no node at all fails closed (rc 1) before the store, its lock or any write" "1/no" "$rc/$([ -e "$NR/store-none" ] && echo yes || echo no)"
 check "node-resolver-without-path: the refusal names node" "yes" "$(grep -qi 'node' "$NR/none.err" && echo yes || echo no)"
 
+RJ="$HERE/fixtures/route-join"; RJH="$ROOT/rj-home"; RJSTORE="$ROOT/rj-store"; mkdir -p "$RJH"
+RJW=66666666-6666-4666-8666-666666666666; RJC=77777777-7777-4777-8777-777777777777
+rjrun() { HOME="$RJH" TZ=UTC HIMMELCTL_CACHE_DIR="$RJ/cache" HIMMEL_ROUTE_LEDGER="$RJ/route-ledger.jsonl" HIMMEL_AGENTS_DIR="$RJ/agents" \
+  bash "$COMPUTE" --projects "$RJ/projects" --ledger "$LEDGER" "$@"; }
+rjrows() { jq -c 'select(.kind == "route-call")' "$RJSTORE/records.jsonl"; }
+rjshow() {
+  rjrows | jq -r --arg s "$1" --arg t "$2" 'select(.session == $s and .tool_use_id == $t)
+    | "\(.call)/\(.ask_source)/\(.route_id)/\(.rule // "-")/\(.asked_model // "-")/\(.asked_effort // "-")/\(.effective_model)/\(.effective_effort)/\(.drift)"'
+}
+rjrun --store "$RJSTORE" >/dev/null 2>&1 || true
+check "route-call: one row per session and per helper call (5)" "5" "$(rjrows | wc -l | tr -d ' ')"
+check "route-call: a session with no launch route is unasked, never no drift" "session/none/none/-/-/-/claude-opus-5-5/high/unasked" "$(rjshow $RJW '')"
+check "route-call: a helper with no ledger row and no pinned call shows its agent definition's pin against what ran (both drift)" \
+  "helper/pin/none/-/sonnet/medium/claude-opus-5-5/high/both" "$(rjshow $RJW toolu_rj1)"
+check "route-call: a helper joined by agentId and meta toolUseId takes the ledger ask row (route id, rule, asked), no drift" \
+  "helper/ledger/aaaaaaaaaaaa/F-J1/claude-opus-5-5/high/claude-opus-5-5/high/none" "$(rjshow $RJW toolu_rj2)"
+check "route-call: a helper with no meta file is unknown, never no drift, and a refusal row gives it no route" \
+  "helper/call/none/-/opus/high/unknown/unknown/unknown" "$(rjshow $RJW toolu_rj3)"
+check "route-call: a console's launch record gives route id and asked effort; the effort that ran differs" \
+  "session/launch/bbbbbbbbbbbb/-/opus/xhigh/claude-opus-5-5/high/effort" "$(rjshow $RJC '')"
+check "route-call: the agent type is kept on a helper row" "brief-drafter" "$(rjrows | jq -r 'select(.tool_use_id == "toolu_rj1") | .agent_type')"
+check "route-call: no prompt text in the store" "0" "$(grep -c 'RJPROMPTSENTINEL' "$RJSTORE/records.jsonl" || true)"
+rj_h="$(cksum < "$RJSTORE/records.jsonl")"
+rjrun --store "$RJSTORE" >/dev/null 2>&1 || true
+check "route-call: a second run adds nothing (store byte-identical)" "$rj_h" "$(cksum < "$RJSTORE/records.jsonl")"
+check "route-call: --print shows the rows and writes no store" "5/no" \
+  "$(rjrun --print 2>/dev/null | jq -c 'select(.kind == "route-call")' | wc -l | tr -d ' ')/$([ -e "$RJH/.himmel" ] && echo yes || echo no)"
+check "route-call: usage-read still returns only ticket records" "0" "$(bash "$READ" --store "$RJSTORE" | jq -s '[.[] | select(.kind == "route-call")] | length')"
+
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi

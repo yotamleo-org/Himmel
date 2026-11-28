@@ -92,6 +92,18 @@ test('verify --helper on an allowed plain judge line leaves one ask row carrying
   assert.deepEqual([got[0].event, got[0].session, got[0].tool_use_id, got[0].rule], ['ask', 'sess-1', 'toolu_judge1', 'F-J1']);
   assert.equal(got[0].route_id, JSON.parse(r.stdout).route.route_id);
   assert.equal(got[0].asked.head, HEAD);
+  assert.deepEqual([got[0].model, got[0].effort], ['claude-opus-5-5', 'high']);
+});
+
+test('a build ask row says whether an estimate came with it, and holds no estimate content', () => {
+  const ledger = fresh();
+  const record = join(dir, 'estimate.json');
+  writeFileSync(record, JSON.stringify({ range: ['XS', 'S'], g1: 'no', sigma: 0.45, mean_seq: 1.5, dod: { passed: true, failed: [] } }));
+  run(ledger, ['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--record']);
+  run(ledger, ['ask', '--no-lanes', '--kind', 'build', '--record']);
+  const got = ofEvent(ledger, 'ask');
+  assert.equal(got.length, 2);
+  assert.deepEqual(got.map((r) => r.asked.estimate), ['recorded', undefined]);
 });
 
 test('a call the verify refuses leaves one refusal row and no ask row', () => {
@@ -135,7 +147,7 @@ test('a forged row opens nothing', () => {
   assert.equal(other.status, 1);
 });
 
-const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded']);
+const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded']);
 const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
