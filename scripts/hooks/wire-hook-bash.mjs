@@ -401,9 +401,6 @@ function wrapWithFallback(argsSuffix) {
   return `if [ -f "${RUN_NODE}" ]; then command -p sh "${RUN_NODE}" "${target}"${argsSuffix}; else node "${target}"${argsSuffix}; fi`;
 }
 
-// The suffix after a recognised launcher prefix: one script, or a `--chain`
-// (optionally `--lifecycle` or `--entry-timeout-s=<n>`) member list. Returns the
-// owned scripts and declared ceiling, or null if the suffix matches neither shape.
 function launcherSuffixScripts(rest) {
   let m = rest.match(/^"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)"$/);
   if (m) return { scripts: [m[1]], declaredS: null };

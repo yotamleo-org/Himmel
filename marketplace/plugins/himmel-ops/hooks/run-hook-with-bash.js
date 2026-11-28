@@ -251,11 +251,6 @@ function resolveBash(options = {}) {
 // Hook-integrity verification (rewrite fence and re-pin)
 // lives in ./hook-integrity.js, required above — see that file's header for the
 // full mechanism, the fail-open cases, and the honest residuals.
-/**
- * The entry ceiling a chain may declare: one word, `--entry-timeout-s=<n>`, right
- * after `--chain`, once, never with `--lifecycle`; whole seconds 61 to 600, matched
- * as text (`^[1-9][0-9]*$`), the grammar wire-hook-bash.mjs and launch-guard-p.mjs share.
- */
 const ENTRY_TIMEOUT_OPTION = '--entry-timeout-s';
 const ENTRY_TIMEOUT_DIGITS = /^[1-9][0-9]*$/;
 const MIN_DECLARED_ENTRY_S = 61;
@@ -374,29 +369,26 @@ const DEFAULT_MEMBER_TIMEOUT_MS = 15_000;
 // budget and hands each member the smaller of its own bound and what is left —
 // the same clamp critic-panel.sh applies to its members. Every
 // skip is then reported by US, and the launcher still reaches its merge/emit
-// path. Set just inside the default 60 s entry timeout of a chain that declares none.
+// path.
 const DEFAULT_CHAIN_BUDGET_MS = 50_000;
 
 // The whole-chain budget above bounds ADVISORY
 // members, but a must-run SECURITY member below is deliberately let run past
 // a spent shared budget so a slow upstream neighbour cannot deny a guard that
 // never got to decide. Left uncapped, several such members can still
-// collectively outrun the settings.json entry's own `timeout` (that of every
-// chain that carries a must-run member) — Claude Code kills the entry, and a
+// collectively outrun the settings.json entry's own `timeout` — Claude Code kills the entry, and a
 // killed PreToolUse hook fails OPEN, silently skipping every guard that had
 // not run yet. So a must-run member's window is ALSO capped, by an
 // entry-safe deadline derived from this timeout minus a safety margin
 // (start-up overhead before the chain's own clock starts, plus the time this
-// launcher needs to merge/write/exit after the last member), for a caller that
-// declares no ceiling: 60s entry, 55s deadline. Env override for slow boxes and the suite.
+// launcher needs to merge/write/exit after the last member). Env override for slow boxes and the suite.
 const DEFAULT_ENTRY_TIMEOUT_MS = 60_000;
 const DEFAULT_ENTRY_SAFETY_MARGIN_MS = 5_000;
 
 // ...and a member is never clamped below this, even by a fully spent budget. A
 // clamp with no floor kills the tail after ~0ms — technically "reported", but
 // no guard ever gets to decide, which is the starvation the clamp exists to
-// bound rather than to cause. The floor is affordable BY CONSTRUCTION: every
-// window is still capped by the entry-safe deadline. 500ms is also
+// bound rather than to cause. 500ms is also
 // past the ~210ms per-member p95, so a floored member usually still finishes.
 const MIN_MEMBER_TIMEOUT_MS = 500;
 
@@ -541,13 +533,6 @@ function entrySafetyMarginMs() {
   return envMs('RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS', DEFAULT_ENTRY_SAFETY_MARGIN_MS);
 }
 
-/**
- * Slow host: a chain that declares its entry ceiling stretches a must-run window
- * SLOW_HOST_STRETCH times when the host is slow, capped at process start + the
- * ceiling - declaredMarginMs; the first stretch latches the chain onto that
- * deadline. Slow is pace (the lower median of completed members >= SLOW_PACE_MS),
- * or, before 2 samples, load per CPU >= SLOW_LOAD_RATIO. Every deny path stays.
- */
 const SLOW_PACE_MS = 500;
 const SLOW_LOAD_RATIO = 2.0;
 const SLOW_HOST_STRETCH = 4;
@@ -573,7 +558,6 @@ function declaredMarginMs(declaredS) {
   return Math.max(DEFAULT_ENTRY_SAFETY_MARGIN_MS, Math.ceil((declaredS * 1000) / 12));
 }
 
-/** The 1-minute load average per CPU, or null on any error; never throws. */
 function readLoadRatio(osApi = os) {
   try {
     const load = osApi.loadavg()[0];
@@ -587,10 +571,6 @@ function readLoadRatio(osApi = os) {
   }
 }
 
-/**
- * Whether this chain run sees a slow host; sets st.pace from st.paceSamples (members
- * that ran to completion). A null load ratio is never slow. Any error returns false.
- */
 function hostSlow(ctx, st) {
   try {
     const samples = st.paceSamples;
