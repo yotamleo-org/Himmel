@@ -52,7 +52,7 @@ chmod +x "$WORK/inbox-send"
 
 mkdir -p "$WORK/docs"
 DOC="$WORK/docs/ACME-5969-N2362-succession-wake-once-2026-10-16.md"
-printf '# worker\n- PR: feat/himmel-5969-succession-wake-once-b\n' > "$DOC"
+printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b\n' > "$DOC"
 MAN="$WORK/fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N2362"}]}\n' "$DOC" > "$MAN"
 
@@ -134,11 +134,11 @@ for lease in "$$.$(date -u +%s)" "2147483647.$(date -u +%s)" "$$.0"; do
     rm -rf "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.lock.d"
 done
 
-printf '# worker\n- PR: feat/himmel-5969-succession-wake-once-b-extra\n' > "$DOC"
+printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b-extra\n' > "$DOC"
 out="$(run)"
 hasnt "a doc naming a longer branch does not own 2887" '^STALL 2887 conflict N2362 ' "$out"
 has "the unowned 2887 is listed with worker -" '^STALL 2887 conflict - ' "$out"
-printf '# worker\n- PR: feat/himmel-5969-succession-wake-once-b\n' > "$DOC"
+printf '# worker\n- PR: feat/acme-5969-succession-wake-once-b\n' > "$DOC"
 
 : > "$WORK/sent.log"
 out="$(XDG_RUNTIME_DIR=/proc/no-such-dir run --notify)"; rc=$?
