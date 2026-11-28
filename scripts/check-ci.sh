@@ -1943,13 +1943,13 @@ _cr_outside_gate() {
             echo "check-ci: ${ctx}could not read the outside-diff findings of CodeRabbit's review body on head $gate_head of PR #$num (query/parse failure) — cannot evaluate the gate; re-run" >&2
             exit 2 ;;
         2)
-            if [ "$gate_head" != "$head0" ]; then
+            if [ "$gate_head" != "$head0" ] && _cr_drift_body "$gate_head"; then
                 if _cr_drift_ruled "$gate_head"; then
-                    echo "check-ci: NOTE — CodeRabbit's review body on prior head $gate_head of PR #$num shows format drift; the chief's disposition at head $head0 covers its outside-diff findings: $_cdr_out" >&2
+                    echo "check-ci: NOTE — CodeRabbit's review body $_cdr_body on prior head $gate_head of PR #$num shows format drift; the chief's disposition at head $head0 covers its outside-diff findings: $_cdr_out" >&2
                     return 0
                 fi
-                echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually. The chief may record a disposition of each finding at this head (${_cdr_out:-no record}):
-      bash scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
+                echo "check-ci: ${ctx}CodeRabbit's review body $_cdr_body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually. The chief may record a disposition of each finding at this head ($_cdr_out):
+      bash scripts/handover/chief-kit/cr-disposition.sh drift $num $head0 $gate_head --body $_cdr_body --source chief --finding <fixed@<sha>|disproved|follow-up:<KEY>> [--finding ...]" >&2
                 exit 2
             fi
             echo "check-ci: ${ctx}CodeRabbit's review body on head $gate_head of PR #$num lists outside-diff findings the parser cannot fully read (format drift) — cannot evaluate the gate; check the PR body manually" >&2
@@ -2001,13 +2001,24 @@ _cr_outside_gate() {
     body_outside_note=" (outside-diff dispositioned=$n_ok (crit=$c imp=$i sug=$s))"
 }
 
+_cr_drift_body() {
+    local json uid
+    _cdr_body=""
+    uid=$(cr_signal_bot_id)
+    json=$(_cbf_reviews_json "$owner" "$repo" "$num") || return 1
+    _cdr_body=$(printf '%s' "$json" | jq -r --argjson uid "$uid" --arg head "$1" "$_CBF_JQ_DEFS$_CBF_JQ_SELECT | \$chosen" 2>/dev/null) || return 1
+    [ -n "$_cdr_body" ] || return 1
+    _cdr_body=$(printf '%s' "$_cdr_body" | _cbf_sha256_12) || { _cdr_body=""; return 1; }
+    [ "${#_cdr_body}" -eq 12 ]
+}
+
 _cr_drift_ruled() {
     local common rc=0
     _cdr_out=""
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty is not ruled, which fails closed
     [ -n "$common" ] || { _cdr_out="no git dir, so no CR ledger"; return 1; }
     _cdr_out=$(HIMMEL_REPO="${common%/.git}" bash "$(cd "$(dirname "$0")" && pwd)/handover/chief-kit/cr-disposition.sh" \
-        drift-check "$num" "$head0" "$1" 2>&1) || rc=$?
+        drift-check "$num" "$head0" "$1" --body "$_cdr_body" 2>&1) || rc=$?
     _cdr_out=$(printf '%s' "$_cdr_out" | tail -n 1)
     [ "$rc" -eq 0 ]
 }

@@ -1921,10 +1921,10 @@ dr_repo() {
     DR_P=$(dr_commit "$DR_REPO" prior); DR_F=$(dr_commit "$DR_REPO" fix); DR_H=$(dr_commit "$DR_REPO" head)
 }
 dr_record() {
-    local repo="$1"; shift
+    local repo="$1" h="$2" ph="$3"; shift 3
     env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
         HOME="$DR_HOME" HIMMEL_REPO="$repo" GH_CMD="$STUBDIR/gh-branch" HIMMEL_CONSOLE_LEG="${DR_LEG:-0}" \
-        bash "$DR_DISP" drift 42 "$@"
+        bash "$DR_DISP" drift 42 "$h" "$ph" --body "${DR_BODY_ARG:-$DR_BODY}" "$@"
 }
 dr_check_ci() {
     local home_save="$HOME"
@@ -1938,7 +1938,9 @@ dr_repo
 dr_check_ci "$DR_REPO"
 assert_rc 2 "11734a a drifted prior-head body with no chief record cannot certify"
 assert_err_has "format drift" "11734a message names format drift"
-assert_err_has "cr-disposition.sh drift 42 $DR_H $DR_P --source chief --finding" "11734a message prints the chief's record recipe for this head and the drifted head"
+DR_BODY=$(printf '%s\n' "$ERR" | sed -n 's/.*--body \([0-9a-f]\{12\}\) --source.*/\1/p' | head -n 1)
+assert_err_has "cr-disposition.sh drift 42 $DR_H $DR_P --body $DR_BODY --source chief --finding" "11734a message prints the chief's record recipe for this head, the drifted head and its body"
+if [ "${#DR_BODY}" -eq 12 ]; then pass "11734a the recipe names a 12-hex body digest"; else fail "11734a the recipe names a 12-hex body digest" "got '$DR_BODY'"; fi
 
 dr_repo
 dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_F" --finding follow-up:HIMMEL-11734 2>&1); dr_rc=$?
@@ -1961,13 +1963,21 @@ assert_rc 2 "11734d a chief record for another drifted head still cannot certify
 dr_repo
 dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734e the record to edit was written" "drift record refused"
 dr_led="$DR_REPO/.git/cr-critic-scores.jsonl"
-jq -c 'if .kind == "amend" and (.set.disposition // "" | startswith("drift:")) then .set.disposition = "drift:disproved,disproved" else . end' "$dr_led" > "$dr_led.new" && mv "$dr_led.new" "$dr_led"
+jq -c 'if .kind == "amend" and (.set.disposition // "" | startswith("drift:")) then .set.disposition = "drift:disproved,disproved" else . end' "$dr_led" > "$dr_led.new" || fail "11734e the record was edited" "jq failed"
+mv "$dr_led.new" "$dr_led" || fail "11734e the edited record was put in place" "mv failed"
 dr_check_ci "$DR_REPO"
 assert_rc 2 "11734e an edited chief record (its mac no longer matches) cannot certify"
+assert_err_has "carries no valid mac" "11734e the refusal names the mac"
+
+dr_repo
+DR_BODY_ARG=000000000000 dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding disproved >/dev/null 2>&1 || fail "11734h the record for another body was written" "drift record refused"
+dr_check_ci "$DR_REPO"
+assert_rc 2 "11734h a chief record for another body at the same drifted head cannot certify"
+assert_err_has "no chief drift record for PR #42 at head $DR_H for the body $DR_BODY" "11734h the refusal names the body it needs a record for"
 
 dr_repo
 dr_out=$(dr_record "$DR_REPO" "$DR_H" "$DR_P" --source chief --finding "fixed@$DR_P" 2>&1); dr_rc=$?
-if [ "$dr_rc" -eq 2 ]; then pass "11734f a fixed sha that is not after the drifted head is refused"; else fail "11734f a fixed sha that is not after the drifted head is refused" "rc=$dr_rc: $dr_out"; fi
+if [ "$dr_rc" -eq 2 ] && grep -qF "is not after the drifted head" <<<"$dr_out"; then pass "11734f a fixed sha that is not after the drifted head is refused"; else fail "11734f a fixed sha that is not after the drifted head is refused" "rc=$dr_rc: $dr_out"; fi
 dr_check_ci "$DR_REPO"
 assert_rc 2 "11734f nothing was recorded, so the body still cannot certify"
 
@@ -3775,5 +3785,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 290 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 290"; exit 1; fi
+if [ "$COUNT" -ne 291 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 291"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
