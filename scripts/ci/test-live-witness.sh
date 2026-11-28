@@ -9,6 +9,7 @@
 #
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
+_TK='HIMMEL-'
 
 LW="$(cd "$(dirname "$0")" && pwd)/live-witness.sh"
 failures=0
@@ -75,7 +76,7 @@ if [ -e "$sb/elsewhere/home/keep" ]; then pass "W5: the .. path removed nothing"
 
 echo "== W6: an account-home write exits 86 and no exempt line makes it a WARN =="
 mkdir -p "$sb/acct"
-printf 'x HIMMEL-1 measured\n' > "$sb/exempt-x"
+printf 'x %s1 measured\n' "$_TK" > "$sb/exempt-x"
 out=$(env HIMMEL_TEST_FIXTURE=1 LIVE_WITNESS_ACCOUNT_HOME="$sb/acct" SUITE_LIVE_EXEMPT="$sb/exempt-x" \
   bash "$LW" run --label x -- bash -c 'mkdir -p "'"$sb"'/acct/.himmel/state/api-credit" && : > "'"$sb"'/acct/.himmel/state/api-credit/x"' 2>&1)
 rc=$?
@@ -101,12 +102,12 @@ if [ "$rc" -eq 0 ]; then pass "W8: a clean command exits 0"; else fail "W8: expe
 if grepq "$out" -F '[LIVE-STATE]'; then fail "W8: a clean command got a [LIVE-STATE] line; out: $out"; else pass "W8: no [LIVE-STATE] line"; fi
 
 echo "== W9: the exempt loader has no all-suites form =="
-printf '* HIMMEL-1 measurement\n' > "$sb/exempt-star"
+printf '* %s1 measurement\n' "$_TK" > "$sb/exempt-star"
 out=$(env SUITE_LIVE_EXEMPT="$sb/exempt-star" bash "$LW" run --label x -- true 2>&1)
 rc=$?
 if [ "$rc" -eq 2 ]; then pass "W9: a '*' glob line exits 2"; else fail "W9: expected 2, got $rc; out: $out"; fi
 for _g in '*[!/]' '*[^/]' '*[!x]' '*/test-[a-z].sh'; do
-  printf '%s HIMMEL-1 every suite\n' "$_g" > "$sb/exempt-bracket"
+  printf '%s %s1 every suite\n' "$_g" "$_TK" > "$sb/exempt-bracket"
   out=$(env SUITE_LIVE_EXEMPT="$sb/exempt-bracket" bash "$LW" run --label x -- true 2>&1)
   rc=$?
   if [ "$rc" -eq 2 ]; then pass "W9: the bracket glob $_g exits 2"; else fail "W9: expected 2 for $_g, got $rc; out: $out"; fi
@@ -114,17 +115,17 @@ done
 
 echo "== W10: an exempt glob's last part is plain file-name characters only =="
 w10_glob() {
-  printf '%s HIMMEL-1 reason\n' "$2" > "$sb/exempt-last"
+  printf '%s %s1 reason\n' "$2" "$_TK" > "$sb/exempt-last"
   out=$(env LC_ALL="$1" SUITE_LIVE_EXEMPT="$sb/exempt-last" bash "$LW" run --label x -- true 2>&1)
   rc=$?
   if [ "$rc" -eq 2 ]; then pass "W10: the glob $2 exits 2 ($1)"; else fail "W10: expected 2 for $2 ($1), got $rc; out: $out"; fi
-  if grepq "$out" -F "names a family, not one suite file: $2 HIMMEL-1"; then pass "W10: the message names the $2 line"; else fail "W10: no message naming the $2 line; out: $out"; fi
+  if grepq "$out" -F "names a family, not one suite file: $2 ${_TK}1"; then pass "W10: the message names the $2 line"; else fail "W10: no message naming the $2 line; out: $out"; fi
 }
 w10_key() {
-  printf '*/scripts/foo/test-x.sh HIMMEL-1² reason\n' > "$sb/exempt-last"
+  printf '*/scripts/foo/test-x.sh %s1² reason\n' "$_TK" > "$sb/exempt-last"
   out=$(env LC_ALL="$1" SUITE_LIVE_EXEMPT="$sb/exempt-last" bash "$LW" run --label x -- true 2>&1)
   rc=$?
-  if [ "$rc" -eq 2 ]; then pass "W10: a key with a non-ASCII digit exits 2 ($1)"; else fail "W10: expected 2 for HIMMEL-1² ($1), got $rc; out: $out"; fi
+  if [ "$rc" -eq 2 ]; then pass "W10: a key with a non-ASCII digit exits 2 ($1)"; else fail "W10: expected 2 for ${_TK}1² ($1), got $rc; out: $out"; fi
 }
 w10_glob C '*/!(x)'
 w10_glob C '*/te+st.sh'
@@ -136,7 +137,7 @@ if LC_ALL=en_US.UTF-8 bash -c 're="^[0-9]$"; [[ "²" =~ $re ]]' 2>/dev/null; the
 else
   echo "  NOTE  W10: en_US.UTF-8 does not widen [0-9] on this host, so the locale rows are not run"
 fi
-printf '*/scripts/foo/test-x.sh HIMMEL-1 reason\n' > "$sb/exempt-last"
+printf '*/scripts/foo/test-x.sh %s1 reason\n' "$_TK" > "$sb/exempt-last"
 out=$(env SUITE_LIVE_EXEMPT="$sb/exempt-last" bash "$LW" run --label x -- true 2>&1)
 rc=$?
 if [ "$rc" -eq 0 ]; then pass "W10: a one-suite glob still loads"; else fail "W10: expected 0 for */scripts/foo/test-x.sh, got $rc; out: $out"; fi

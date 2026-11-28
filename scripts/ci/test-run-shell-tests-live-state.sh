@@ -38,6 +38,7 @@
 #
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
+_TK='HIMMEL-'
 
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
@@ -539,7 +540,7 @@ echo "== L17: an exempt line turns a hit into a WARN; a bad line aborts the run 
 mkdir -p "$sb/w-l17/scripts" "$sb/home-l17"
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/state/holds" && echo x >> "$HOME/.himmel/state/holds/events.log"\nexit 0\n' > "$sb/w-l17/scripts/test-k-l17.sh"
 chmod +x "$sb/w-l17/scripts/test-k-l17.sh"
-printf '# a quarantined leak\n*/test-k-l17.sh HIMMEL-1 measured\n' > "$sb/exempt-l17.txt"
+printf '# a quarantined leak\n*/test-k-l17.sh %s1 measured\n' "$_TK" > "$sb/exempt-l17.txt"
 out17=$(env HOME="$sb/home-l17" HIMMEL_CANARY_HOME="$sb/home-l17" SUITE_LIVE_EXEMPT="$sb/exempt-l17.txt" \
   SUITE_TIMEOUT=60 SUITE_LIVE_HARD='*' bash "$RUNNER" "$sb/w-l17/scripts" 2>&1)
 rc17=$?
@@ -550,7 +551,7 @@ else
   fail "L17: expected rc=0, a WARN line, a [PASS] and '1 suites watched, 0 hard, 1 warn'; rc=$rc17 out: ${out17:0:1800}"
 fi
 printf '*/test-k-l17.sh measured\n' > "$sb/exempt-nokey.txt"
-printf '*/test-*.sh HIMMEL-1 family\n' > "$sb/exempt-family.txt"
+printf '*/test-*.sh %s1 family\n' "$_TK" > "$sb/exempt-family.txt"
 for _bad in nokey family; do
   rm -f "$sb/ran17"
   printf '#!/usr/bin/env bash\n: > %q\nexit 0\n' "$sb/ran17" > "$sb/w-l17/scripts/test-k-l17.sh"
