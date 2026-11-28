@@ -103,9 +103,10 @@ record() { jq -nc "$@" >>"$EVENTS" || { echo "partial the stage cannot record to
 stage_spent() { jq -s 'map(select(.event == "run") | .cost_usd) | add // 0' "$EVENTS"; }
 dearest_run() { jq -s 'map(select(.event == "run") | .cost_usd) | max // 0' "$EVENTS"; }
 remaining() {
-  local gs
+  local gs ss
   gs="$(spent_sum)" || { echo "stage: the spend file '$SPEND' is unreadable" >&2; return 1; }
-  awk -v c="$CAP" -v ss="$(stage_spent)" -v u="$GRANT_USD" -v gs="$gs" 'BEGIN{a = c - ss; b = u - gs; r = (a < b) ? a : b; printf "%.2f", (r > 0) ? int(r * 100 + 0.000001) / 100 : 0}'
+  ss="$(stage_spent)" || { echo "stage: the events file '$EVENTS' is unreadable" >&2; return 1; }
+  awk -v c="$CAP" -v ss="$ss" -v u="$GRANT_USD" -v gs="$gs" 'BEGIN{a = c - ss; b = u - gs; r = (a < b) ? a : b; printf "%.2f", (r > 0) ? int(r * 100 + 0.000001) / 100 : 0}'
 }
 finish() {
   record --arg r "$1" --arg why "${2:-}" '{event: "end", result: $r, reason: (if $why == "" then null else $why end)}'
@@ -116,7 +117,7 @@ finish() {
 done_tasks=0
 while read -r class task; do
   rem="$(remaining)" || finish partial "the spend file is unreadable"
-  dearest="$(dearest_run)"
+  dearest="$(dearest_run)" || finish partial "the events file is unreadable"
   [ "$dearest" != 0 ] || dearest="$MAXQUOTE"
   if awk -v r="$rem" -v d="$dearest" 'BEGIN{exit !(r + 0 < 2 * d)}'; then
     finish partial "budget: $rem USD left under the stage cap and the grant, under twice the dearest run ($dearest USD), before $task"
@@ -149,7 +150,7 @@ while read -r class task; do
   if [ "$done_tasks" -eq 3 ]; then
     for cell in "${CELL[@]}"; do
       q="$(kv_get "$QUOTES" "$cell")"
-      mean="$(jq -s --arg cell "$cell" 'map(select(.event == "run" and .cell == $cell) | .cost_usd) | add / length' "$EVENTS")"
+      mean="$(jq -s --arg cell "$cell" 'map(select(.event == "run" and .cell == $cell) | .cost_usd) | add / length' "$EVENTS")" || finish partial "the events file is unreadable"
       if awk -v m="$mean" -v q="$q" 'BEGIN{exit !(m + 0 > 1.2 * q)}'; then
         finish partial "price probe: $cell cost a mean of $mean USD over three tasks, above 1.2 times its quote of $q USD"
       fi
