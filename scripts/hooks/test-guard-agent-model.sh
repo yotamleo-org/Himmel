@@ -558,6 +558,57 @@ if jq -e '(.blocked_model_patterns | type == "array" and length > 0) and (.min_r
 else
     bad "shipped policy missing, unparseable or malformed: $POLICY"
 fi
+echo "== closure helpers: closure-writer is Sonnet only, closure-critic is Sonnet with an Opus rescue =="
+CCMARK=$'CLOSURE-CHECK KEY-1 spec r7 0123456789ab\nESCALATION: one hard call, the plan has a cross-section regression'
+CCWEAK=$'check it\nESCALATION: n/a'
+check "closure-writer on opus -> deny" block "$(agent closure-writer opus 'x')"
+check "closure-writer on claude-opus-5-5 -> deny" block "$(agent closure-writer claude-opus-5-5 'x')"
+check "closure-writer on opus[1m] -> deny" block "$(agent closure-writer 'opus[1m]' 'x')"
+check "closure-writer on haiku -> deny (Sonnet only)" block "$(agent closure-writer haiku 'x')"
+check "closure-writer on opus with a usable ESCALATION line -> deny (no rescue)" block "$(agent closure-writer opus "$CCMARK")"
+check "closure-writer on opus with a TIER line -> deny (no rescue)" block "$(agent closure-writer opus $'x\nTIER: one hard call, needs Opus')"
+check "closure-writer on fable with a usable ESCALATION line -> deny (no rescue)" block "$(agent closure-writer fable "$CCMARK")"
+check "closure-writer on sonnet -> allow" allow "$(agent closure-writer sonnet 'x')"
+check "closure-writer on claude-sonnet-5-5 -> allow" allow "$(agent closure-writer claude-sonnet-5-5 'x')"
+check "closure-writer with no model -> allow (guard-subagent-model.sh owns that refusal)" allow "$(agent closure-writer '' 'x')"
+silent "closure-writer on sonnet -> no output" "$(agent closure-writer sonnet 'x')"
+check "closure-critic on opus, no ESCALATION line -> deny" block "$(agent closure-critic opus 'x')"
+check "closure-critic on opus, TIER line only -> deny" block "$(agent closure-critic opus $'x\nTIER: one hard call, needs Opus')"
+check "closure-critic on opus, placeholder ESCALATION reason -> deny" block "$(agent closure-critic opus "$CCWEAK")"
+check "closure-critic on opus, usable ESCALATION line -> allow" allow "$(agent closure-critic opus "$CCMARK")"
+check "closure-critic on claude-opus-5-5, usable ESCALATION line -> allow" allow "$(agent closure-critic claude-opus-5-5 "$CCMARK")"
+check "closure-critic on haiku with a usable ESCALATION line -> deny (the rescue is Opus only)" block "$(agent closure-critic haiku "$CCMARK")"
+check "closure-critic on fable with a usable ESCALATION line -> deny (the rescue is Opus only)" block "$(agent closure-critic fable "$CCMARK")"
+check "closure-critic on sonnet, no TIER or EFFORT line -> allow" allow "$(agent closure-critic sonnet 'x')"
+check "closure-critic with no model -> allow (guard-subagent-model.sh owns that refusal)" allow "$(agent closure-critic '' 'x')"
+silent "closure-critic on sonnet -> no output" "$(agent closure-critic sonnet 'x')"
+silent "closure-critic on sonnet at its own frontmatter effort (high) -> no output" \
+    "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"closure-critic",model:"sonnet",effort:"high",description:"d",prompt:"x"}}')"
+cc_err="$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>&1 >/dev/null)"
+case "$cc_err" in
+    *"agent-model-escalation"*"closure-critic"*) ok "a rescued closure-critic echoes its ESCALATION reason on stderr" ;;
+    *) bad "a rescued closure-critic echoes nothing auditable - got: $cc_err" ;;
+esac
+cw_out="$(agent closure-writer opus 'x' | bash "$HOOK" 2>/dev/null)"
+cw_reason="$(printf '%s' "$cw_out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+case "$cw_reason" in
+    *"model: sonnet"*) ok "the closure-writer deny names model: sonnet" ;;
+    *) bad "the closure-writer deny does not name model: sonnet - got: $cw_reason" ;;
+esac
+cc_out="$(agent closure-critic opus 'x' | bash "$HOOK" 2>/dev/null)"
+cc_reason="$(printf '%s' "$cc_out" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+case "$cc_reason" in
+    *"model: sonnet"*"ESCALATION:"*) ok "the closure-critic deny names model: sonnet and the ESCALATION line" ;;
+    *) bad "the closure-critic deny does not name sonnet and the ESCALATION line - got: $cc_reason" ;;
+esac
+check "judge-ro described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
+    "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge-ro",model:"opus",description:"closure check of the spec",prompt:"x"}}')"
+check "judge described as a closure check, no ESCALATION line -> still deny (decision 1606)" block \
+    "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"judge",model:"opus",description:"closure round 7 critic",prompt:"x"}}')"
+check "judge-ro on a CLOSURE-CHECK prompt line, no ESCALATION line -> still deny (decision 1606)" block \
+    "$(agent judge-ro opus $'CLOSURE-CHECK KEY-1 plan r7 0123456789ab\nreview it')"
+check "a name that only contains closure-writer is not the pinned type" allow "$(agent my-closure-writer opus 'x')"
+
 # The hook finds its policy relative to itself, so a sandboxed copy with its own
 # policy exercises the data-driven path without a test-only env seam.
 SB="$(mktemp -d -t guard-agent-model-sb.XXXXXX)" || { echo "failed to create temporary directory" >&2; exit 1; }

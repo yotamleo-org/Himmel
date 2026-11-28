@@ -178,6 +178,10 @@ case "$subagent_type" in
         agent_pinned "$subagent_type" 'Read, Bash' && exit 0
         agent_pinned "$subagent_type" 'Read, Bash, Write' && exit 0
         agent_pinned "$subagent_type" 'Read, Bash, Write, WebFetch, WebSearch' && exit 0 ;;
+    closure-writer)
+        agent_pinned "$subagent_type" 'Read, Edit' && exit 0 ;;
+    closure-critic)
+        agent_pinned "$subagent_type" 'Read, Bash, Write' && exit 0 ;;
     brief-drafter)
         if agent_pinned "$subagent_type" 'Read, Write, Edit, Bash' \
             || agent_pinned "$subagent_type" 'Read, Write, Edit, Bash, WebFetch, WebSearch'; then

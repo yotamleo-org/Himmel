@@ -594,6 +594,8 @@ helper kind.
 | Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
 | A verdict-grade judge call (never a spec or plan critic round or a closure check) | `judge`, `judge-ro` | `opus` | `high` |
 | Comment cleanup (`/no-comments`) | `comment-sicko` | `sonnet` | `medium` |
+| A closure round's writer (applies the findings in place) | `closure-writer` | `sonnet` | `medium` |
+| A closure round's critic (spec or plan, both kinds; never a judge, decision 1606) | `closure-critic` | `sonnet` | `high` |
 | The one hard call | `general-purpose` | `fable` | `high` |
 
 Dispatch a helper by its agent name (`subagent_type`) and still pass its
