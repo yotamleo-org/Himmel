@@ -158,11 +158,13 @@
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
 #       refused (an unauditable merge must not proceed)
-#   17  policy-refused by the chief-GO gate, in three cases: (1) HIMMEL_CONSOLE_LEG
+#   17  policy-refused by the chief-GO gate, in four cases: (1) HIMMEL_CONSOLE_LEG
 #       is truthy and the chief's GO file for this PR at the certified head is
 #       missing, stale or unresolvable, or --go is absent or names a different
 #       file than that GO (another PR or head, or a missing file); (2) any caller
-#       passed --go and it fails the same checks; (3) solo mode (git config
+#       passed --go and it fails the same checks; (2b) the GO is valid but a judge
+#       NO-GO for the PR at or after the head stands (go-head-nogo.sh's
+#       go_head_nogo), or its verdict scope or a verdict cannot be read; (3) solo mode (git config
 #       himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
 #       chief-kit/go.sh, or the anchor does and its origin does not name
