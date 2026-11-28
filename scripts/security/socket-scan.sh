@@ -35,18 +35,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOCKET="${SOCKET_BIN:-socket}"
 SECRETS="${SOCKET_SCAN_SECRETS_BIN:-$SCRIPT_DIR/../lib/himmel-secrets}"
-# ecosystems Socket reads: npm, bun, PyPI (requirements, pyproject, uv, poetry, pipenv), Go, Ruby
 MANIFEST_RE='(^|/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|uv\.lock|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile|Pipfile\.lock|go\.mod|go\.sum|Gemfile|Gemfile\.lock)$'
 EXCL_RE='(^|/)(node_modules|fixtures|worktrees|graphify-out|\.venv)/'
-# only the API's own quota reply, each form anchored by a word boundary and a mandatory
-# separator: an "HTTP 429" or "HTTP/1.1 429" status, "status: 429" or "status code = 429", the
-# phrase "Too Many Requests", the documented body "Insufficient quota for API route". The
-# phrases hold spaces, so a package name (http429, @http/429, status429, too-many-requests,
-# insufficient-quota-check) in a policy report never matches: that is a finding, not a skip.
 QUOTA_RE='(^|[[:space:],;({"])(HTTP(/[0-9.]+)?[[:space:]]+429|status( code)?[[:space:]]*[:=][[:space:]]*429)([^0-9]|$)|(^|[^[:alnum:]_/@.-])(too many requests|insufficient quota)'
 
 err() { printf 'ERR socket-scan: %s\n' "$*" >&2; }
-say() { # a result line, on stdout and in the job summary
+say() {
     printf 'socket-scan: %s\n' "$*"
     [ -n "${GITHUB_STEP_SUMMARY:-}" ] && printf 'socket-scan: %s\n' "$*" >> "$GITHUB_STEP_SUMMARY"
     return 0
@@ -71,7 +65,6 @@ repo="${repo##*/}"
 [ -n "$branch" ] || branch="${GITHUB_HEAD_REF:-}"
 [ -n "$branch" ] || branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 
-# --- the gate: manifest and lock files that still exist -------------------------
 targets=()
 while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -85,7 +78,6 @@ if [ "${#targets[@]}" -eq 0 ]; then
     exit 0
 fi
 
-# --- the key --------------------------------------------------------------------
 key="${SOCKET_DEV_API_KEY:-}"
 if [ -z "$key" ]; then
     line="$("$SECRETS" get --no-dotenv SOCKET_DEV_API_KEY 2>/dev/null | grep -m1 '^SOCKET_DEV_API_KEY=')" || line=""
@@ -97,7 +89,6 @@ if [ -z "$key" ]; then
 fi
 command -v "$SOCKET" >/dev/null 2>&1 || [ -x "$SOCKET" ] || { err "socket CLI not found ($SOCKET); install it with: npm install -g --ignore-scripts socket"; exit 2; }
 
-# --- one scan ---------------------------------------------------------------------
 # shellcheck source=../lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" 2>/dev/null || { err "cannot source prim.sh"; exit 2; }
 tmp="$(tmpdir)" || { err "mktemp failed"; exit 2; }
@@ -112,8 +103,6 @@ if [ "$rc" -eq 0 ]; then
     say "OK — ${#targets[@]} manifest or lock file(s) scanned in one scan, the report passes the policy"
     exit 0
 fi
-# rc 1 is the policy exit: report and fail, never a skip, whatever the report text says (a path or
-# package name in it can look like a quota reply). The quota reply is read only for another rc.
 if [ "$rc" -eq 1 ]; then
     printf '%s\n' "$out"
     [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n' "$out" >> "$GITHUB_STEP_SUMMARY"

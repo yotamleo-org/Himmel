@@ -19,13 +19,13 @@ test('render has the four sections in order and is sorted by key', () => {
   const iB = md.indexOf('## Blocked');
   const iL = md.indexOf('## Locks');
   assert.ok(iA < iF && iF < iB && iB < iL);
-  assert.ok(md.includes('HIMMEL-2'));  // awaiting
+  assert.ok(md.includes('HIMMEL-2'));
   assert.ok(md.includes('finish fold'));
 });
 
 test('render is byte-identical on re-render (idempotent, no wall-clock)', () => {
   assert.equal(render(state), render(state));
-  assert.equal(/\d{2}:\d{2}:\d{2}/.test(render(state)), false); // no clock time in body
+  assert.equal(/\d{2}:\d{2}:\d{2}/.test(render(state)), false);
 });
 
 test('empty sections render (none)', () => {
@@ -33,7 +33,6 @@ test('empty sections render (none)', () => {
   assert.ok(render(empty).includes('_(none)_'));
 });
 
-// REQUIRED extra test 1: ≥2 items in one section, verify sort by key
 test('multiple items in same section are sorted by key', () => {
   const s = fold([
     { ts: '1', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' },
@@ -47,7 +46,6 @@ test('multiple items in same section are sorted by key', () => {
   assert.ok(i1 < i5 && i5 < i9, 'items in In flight must appear sorted by key');
 });
 
-// REQUIRED extra test 2: status-less item (handover next_action only, no status) is not rendered in any section
 test('status-less item (handover only, no status) appears in none of the four sections', () => {
   const s = fold([
     { ts: '1', source: 'handover', key: 'HIMMEL-99', kind: 'ticket', next_action: 'review draft' },
@@ -56,7 +54,6 @@ test('status-less item (handover only, no status) appears in none of the four se
   assert.ok(!md.includes('HIMMEL-99'), 'status-less item must not appear in any rendered section');
 });
 
-// natural-numeric key sort (10 after 9, not before)
 test('keys sort in natural-numeric order, not lexical', () => {
   const s = fold([
     { ts: '1', source: 'jira', key: 'HIMMEL-2', kind: 'ticket', status: 'in-progress' },
@@ -89,7 +86,6 @@ test('natural-sort render is byte-identical on re-render (idempotent)', () => {
   assert.equal(render(s), render(s));
 });
 
-// "Other in-flight" catch-all for non-terminal, non-(in-progress/blocked) statuses
 test('non-terminal "other" statuses render in Other in-flight, not In flight/Blocked', () => {
   const s = fold([
     { ts: '1', source: 'jira', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress' },
@@ -103,7 +99,6 @@ test('non-terminal "other" statuses render in Other in-flight, not In flight/Blo
   assert.ok(reviewLine.includes('(in-review)'), 'in-review status must show on the line');
   const otherStart = md.indexOf('## Other in-flight');
   const blockedStart = md.indexOf('## Blocked');
-  // The to-do and in-review keys live in the Other in-flight block
   for (const k of ['HIMMEL-2', 'HIMMEL-3']) {
     const at = md.indexOf(`**${k}**`);
     assert.ok(at > otherStart && at < blockedStart, `${k} must be under Other in-flight`);
@@ -138,16 +133,12 @@ test('header order: In flight < Other in-flight < Blocked', () => {
   assert.ok(md.indexOf('## Other in-flight') < md.indexOf('## Blocked'));
 });
 
-// comparator total-order tie-breaks (leading-zero + segment-length
-// branches) must give a deterministic order so the byte-identical contract holds even
-// on near-collision keys, regardless of fold's input order.
 test('natural sort is deterministic on leading-zero and segment-length tie-break keys', () => {
   const keys = ['HIMMEL-01', 'HIMMEL-1', 'HIMMEL-1-2', 'HIMMEL-10'];
   const mk = (ks) => fold(ks.map((k) => ({ ts: '1', source: 'jira', key: k, kind: 'ticket', status: 'in-progress' })));
-  // Two different input orders must render identically (total order, order-independent).
   const a = render(mk(keys));
   const b = render(mk([...keys].reverse()));
   assert.equal(a, b);
-  assert.equal(a, render(mk(keys))); // byte-identical re-render
+  assert.equal(a, render(mk(keys)));
   for (const k of keys) assert.ok(a.includes(`**${k}**`), `${k} must render`);
 });

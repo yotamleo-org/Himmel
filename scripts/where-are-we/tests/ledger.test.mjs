@@ -27,9 +27,8 @@ test('read of absent file returns empty array', () => {
 test('read tolerates blank lines — actual blank line between records is skipped', () => {
   const dir = makeTmpDir('waw-');
   const p = join(dir, 'l.jsonl');
-  // Write two real records with a genuine blank line between them via direct fs write
   appendRecord(p, { ts: 't1', source: 'jira', key: 'K1', kind: 'ticket' });
-  appendFileSync(p, '\n'); // inject a genuine blank line
+  appendFileSync(p, '\n');
   appendRecord(p, { ts: 't2', source: 'pr', key: 'K2', kind: 'pr' });
   const recs = readRecords(p);
   assert.equal(recs.length, 2);
@@ -40,8 +39,8 @@ test('read tolerates blank lines — actual blank line between records is skippe
 test('malformed JSON line throws with correct 1-based line number', () => {
   const dir = makeTmpDir('waw-');
   const p = join(dir, 'bad.jsonl');
-  appendRecord(p, { ts: 't', source: 'jira', key: 'K', kind: 'ticket' }); // line 1 — valid
-  appendFileSync(p, 'not json\n'); // line 2 — malformed
+  appendRecord(p, { ts: 't', source: 'jira', key: 'K', kind: 'ticket' });
+  appendFileSync(p, 'not json\n');
   let thrown = null;
   try {
     readRecords(p);
@@ -52,9 +51,6 @@ test('malformed JSON line throws with correct 1-based line number', () => {
   assert.ok(thrown.message.includes('2'), `expected line number 2 in error message, got: ${thrown.message}`);
 });
 
-// readRecords re-throws non-ENOENT errors (no existsSync TOCTOU).
-// Reading a directory as a file fails with a non-ENOENT code (EISDIR on POSIX,
-// EISDIR/EPERM on Windows) — assert it threw and was NOT swallowed as "absent".
 test('read of a path that is a directory re-throws (not treated as absent)', () => {
   const dir = makeTmpDir('waw-');
   let thrown = null;

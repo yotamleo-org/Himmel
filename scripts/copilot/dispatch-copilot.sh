@@ -61,9 +61,6 @@ fi
 [ -n "$WORKTREE" ] || usage
 [ -d "$WORKTREE" ] || { echo "dispatch-copilot.sh: worktree not found: $WORKTREE" >&2; exit 2; }
 
-# Physical-path containment (pwd -P): a symlink/junction placed under
-# .claude/worktrees could satisfy a string check while its physical target
-# lives outside it (the codex-adv final-round lesson, #1001).
 WT_ABS="$(cd "$WORKTREE" 2>/dev/null && pwd -P)" || { echo "dispatch-copilot.sh: cannot resolve worktree: $WORKTREE" >&2; exit 2; }
 case "$WT_ABS" in
     */.claude/worktrees/*) ;;
@@ -71,9 +68,6 @@ case "$WT_ABS" in
 esac
 WORKTREE="$WT_ABS"
 
-# ALLOW-LIST (never a deny-list - the codex convergence lesson):
-# specific BANNED flags get their own actionable message BEFORE the generic
-# dash catch-all. Positional (non-dash) task args pass through untouched.
 have_model=0
 model_field="auto"
 prev=""
@@ -93,7 +87,7 @@ for a in "$@"; do
         --add-dir|--add-dir=*) echo "dispatch-copilot.sh: --add-dir refused - the wrapper owns the worktree dir grant" >&2; exit 2 ;;
         -c|-c=*|-c?*|--config|--config=*) echo "dispatch-copilot.sh: $a refused - config overrides can widen permissions past the lane guard" >&2; exit 2 ;;
         --allow-*|--deny-*) echo "dispatch-copilot.sh: $a refused - permission flag not in the lane allow-list, the wrapper composes all permission args" >&2; exit 2 ;;
-        -p|--prompt|-p?*|--prompt=*) ;;  # the prompt - allowed
+        -p|--prompt|-p?*|--prompt=*) ;;
         --model|--model=*|-m|-m?*)
             have_model=1
             case "$a" in
@@ -101,29 +95,22 @@ for a in "$@"; do
                 -m?*) model_field="${a#-m}" ;;
             esac
             ;;
-        --print-timeout|--timeout|--print-timeout=*|--timeout=*) ;;  # caller-supplied run bound - allowed
+        --print-timeout|--timeout|--print-timeout=*|--timeout=*) ;;
         -*) echo "dispatch-copilot.sh: flag '$a' is not in the lane allow-list (-p/--prompt, --model/-m, --print-timeout/--timeout) - refused" >&2; exit 2 ;;
     esac
     prev="$a"
 done
 
-# The copilot CLI must resolve before the tail exec (a bare bash "not found"
-# line would not name the COPILOT_BIN override).
 if ! command -v "$COPILOT" >/dev/null 2>&1; then
     echo "dispatch-copilot.sh: copilot CLI not found: $COPILOT (install it or set COPILOT_BIN)" >&2
     exit 127
 fi
 
-# The worktree can vanish between the -d check and here - name that failure
-# distinctly from every other exit-2 refusal above.
 if ! cd "$WORKTREE"; then
     echo "dispatch-copilot.sh: worktree vanished before dispatch: $WORKTREE" >&2
     exit 1
 fi
 
-# Permission COMPOSITION: the wrapper grants, never the caller. Built as an
-# array (not a word-split string) so a worktree path containing spaces still
-# reaches --add-dir intact.
 allow_all_fallback=0
 grant_args=(--add-dir "$WORKTREE" --deny-url "*")
 if [ "${COPILOT_ALLOW_ALL_FALLBACK:-0}" = "1" ]; then
@@ -134,7 +121,6 @@ else
     grant_args+=(--allow-tool "shell(git:*)" --allow-tool "write")
 fi
 
-# Model pin: free-bank chores pin auto unless the caller named one explicitly.
 model_args=()
 if [ "$have_model" -eq 1 ]; then
     echo "dispatch-copilot.sh: WARN caller-named model overrides the auto pin (free-bank chores pin --model auto)" >&2
@@ -142,14 +128,11 @@ else
     model_args=(--model auto)
 fi
 
-# Ledger: visibility aid, not a security gate - a failed append WARNs only.
 LEDGER_DIR="$(dirname "$LEDGER")"
 if mkdir -p "$LEDGER_DIR" 2>/dev/null; then
     ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     fallback_json="false"
     [ "$allow_all_fallback" -eq 1 ] && fallback_json="true"
-    # model_field is caller-controlled (--model/-m) - escape before it lands
-    # in JSONL (a bare quote or newline would emit a malformed ledger line).
     model_json="$model_field"
     model_json="${model_json//\\/\\\\}"
     model_json="${model_json//\"/\\\"}"

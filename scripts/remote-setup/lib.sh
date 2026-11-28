@@ -23,9 +23,6 @@ RS_TMP_FILE=""
 RS_UNITS_STOPPED=""
 RS_JSON_MODE=0
 
-# ── output ──────────────────────────────────────────────────────────────
-
-# One line, no control bytes, no token.
 rs_clean() {
     local s=$1
     s=${s//$'\r'/ }
@@ -49,7 +46,6 @@ rs_begin() {
     rs_say "remote-setup $1: $2"
 }
 
-# rs_step <text> [skip]: a numbered progress line.
 rs_step() {
     RS_N=$((RS_N + 1))
     if [ "${2:-}" = skip ]; then
@@ -82,7 +78,6 @@ rs_fix() {
     exit 3
 }
 
-# The safety net: any exit that is neither DONE nor FIX still ends the run with a FIX line.
 rs_on_exit() {
     if [ "$RS_FINISHED" != 1 ]; then
         RS_FINISHED=1
@@ -109,10 +104,6 @@ rs_cleanup_children() {
     RS_UPD_FILE=""
 }
 
-# ── guards (invariant I2) ───────────────────────────────────────────────
-
-# A courtesy refusal, not a structural block: what makes the pairing safe is that a session
-# cannot read a bot token (A7).
 rs_guard() {
     if [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
         rs_fix "this step handles secrets and must run in a separate plain Terminal, not inside Claude and not with !. Open a Terminal window, go to your himmel folder, then run the same command there"
@@ -125,8 +116,6 @@ rs_guard() {
     fi
 }
 
-# Prints this script's checkout. Returns 1 when the current folder is not that checkout:
-# the commands the helper prints are relative to it.
 rs_checkout_root() {
     printf '%s\n' "$RS_ROOT_GUESS"
     [ "$(pwd -P)" = "$RS_ROOT_GUESS" ] && [ -f ./scripts/remote-setup/remote-setup.sh ]
@@ -140,7 +129,6 @@ rs_tilde() {
     esac
 }
 
-# rs_need_checkout: sets RS_ROOT or FIXes with the one command that fixes it.
 rs_need_checkout() {
     local p
     RS_ROOT=$(rs_checkout_root) || {
@@ -165,7 +153,6 @@ rs_install_hint() {
     printf '%s is missing. Install it with: %s, then run the same command again' "$tool" "$cmd"
 }
 
-# rs_preflight <tool...>: one FIX per missing tool, naming that OS's install command.
 rs_preflight() {
     local t
     for t in "$@"; do
@@ -173,11 +160,6 @@ rs_preflight() {
     done
 }
 
-# ── secrets ─────────────────────────────────────────────────────────────
-
-# rs_secret <varname> <prompt>: reads a line without echo, trims surrounding whitespace
-# (a phone clipboard adds a trailing newline or space), stores it in <varname>. The variable
-# is never exported. Returns 1 when nothing could be read.
 rs_secret() {
     local _line=""
     printf '%s ' "$2"
@@ -198,8 +180,6 @@ rs_enter() {
     return 0
 }
 
-# rs_pick <max>: asks for one digit from 1 to <max> (the caller printed the numbered list) and sets
-# RS_PICK. Three tries, then returns 1.
 rs_pick() {
     local max=$1 ans="" tries=0
     while [ "$tries" -lt 3 ]; do
@@ -213,18 +193,10 @@ rs_pick() {
     return 1
 }
 
-# A Telegram bot token has the shape <digits>:<35 url-safe chars>.
 rs_token_shape_ok() {
     [[ $1 =~ ^[0-9]+:[A-Za-z0-9_-]{35}$ ]]
 }
 
-# ── Telegram ────────────────────────────────────────────────────────────
-
-# rs_tg <method> [json-body]: prints the response JSON on stdout, using $RS_TOKEN.
-# The token and the body reach curl only through a config on stdin (curl -K -), built by the
-# printf builtin, so neither appears in argv or in ps. Always prints one JSON object: a
-# transport failure is {"ok":false,"error_code":0,...}. Returns 0 when ok is true.
-# On HTTP 429 it waits retry_after (at most 30 s) once and asks again.
 rs_tg() {
     local method=$1 body=${2:-} cfg esc out rc ec wait tries=0
     if [ -z "${RS_TOKEN:-}" ]; then
@@ -264,7 +236,6 @@ rs_tg() {
     done
 }
 
-# rs_tg_fail <json> [what]: turns a failed answer into the one FIX that names the action.
 rs_tg_fail() {
     local ec desc retry what=${2:-the request}
     ec=$(printf '%s' "$1" | jq -r '.error_code // 0' 2>/dev/null)
@@ -296,7 +267,6 @@ rs_tg_fail() {
     esac
 }
 
-# rs_getme: getMe with $RS_TOKEN. Sets RS_BOT_ID and RS_BOT_USER, or FIXes.
 rs_getme() {
     local out
     out=$(rs_tg getMe) || rs_tg_fail "$out" "the token check"
@@ -306,12 +276,6 @@ rs_getme() {
     [[ $RS_BOT_USER =~ ^[A-Za-z0-9_]{3,64}$ ]] || rs_fix "Telegram's answer to the token check had no usable bot name: run the same command again"
 }
 
-# ── units (invariant I5, H7) ────────────────────────────────────────────
-
-# rs_unit_stop <linux-unit> <mac-label> [<fallback-launcher>]
-# Stops a running bridge or poller through its unit when one is active, and remembers it so
-# an EXIT, INT or TERM puts it back. With no active unit, a launcher script that still
-# reports a running process is stopped through that script. Returns 1 when a stop failed.
 rs_unit_stop() {
     local unit=$1 label=$2 fallback=${3:-} uid running
     uid=$(id -u)
@@ -340,8 +304,6 @@ rs_unit_stop() {
     return 0
 }
 
-# rs_unit_restore: starts everything rs_unit_stop stopped. Sets RS_RESTORE_FAILED to the
-# names that did not start. Returns 1 when any failed. Safe to call twice.
 rs_unit_restore() {
     local rec kind what uid pending
     RS_RESTORE_FAILED=""
@@ -363,7 +325,6 @@ EOF
     [ -z "$RS_RESTORE_FAILED" ]
 }
 
-# rs_unit_start <linux-unit> <mac-label>: starts one unit now, and forgets it as pending.
 rs_unit_start() {
     local unit=$1 label=$2 uid kept rec
     uid=$(id -u)
@@ -391,10 +352,6 @@ rs_atomic_write() {
     atomic_write "$1"
 }
 
-# rs_json_edit <file> <default-json> <jq-filter> [jq args...]: rewrites a record this helper owns. The file
-# (or the default when it is absent) goes through the filter into a 0600 temp file in the same folder, which
-# is then renamed over the original. Returns 2 and leaves a file that is not valid JSON alone, 1 on any other
-# failure.
 rs_json_edit() {
     local f=$1 def=$2 flt=$3 out
     shift 3
@@ -408,10 +365,6 @@ rs_json_edit() {
     printf '%s\n' "$out" | rs_atomic_write "$f"
 }
 
-# rs_peer_name_for <username> [taken-name...]: the local name of a new peer, from its bot username.
-# Lowercase, a trailing "_bot" or "bot" cut, every other character outside a-z 0-9 - turned into -, cut to 32.
-# A taken name gets -2, -3, ... (the base is shortened so the suffix still fits in 32). The search ends
-# because the taken names are a finite list. Prints the name; returns 1 if it cannot pass the name pattern.
 rs_peer_name_for() {
     local user=$1 base cand n=2 sfx room t taken
     shift
@@ -442,12 +395,6 @@ rs_peer_name_for() {
     printf '%s\n' "$cand"
 }
 
-# ── the main bot: token store, role check, access.json, pairing ─────────
-
-# The token store is the bridge .env, written only through himmelctl's secret-store (a 0600 temp
-# file plus rename). A token reaches these functions on stdin and leaves them on stdout, never argv.
-
-# rs_stored_token: prints the stored main token, nothing when there is none.
 rs_stored_token() {
     node -e '
 const fs = require("fs");
@@ -462,8 +409,6 @@ for (const line of raw.split(/\r?\n/)) {
 ' "$RS_ROOT/scripts/himmelctl/lib/bot-roles.js"
 }
 
-# rs_store_token: the token on stdin goes into the store. Prints "store refused: <rule>" on stderr
-# and returns 1 when the store says no. The rule never carries the value.
 rs_store_token() {
     node -e '
 const fs = require("fs");
@@ -482,7 +427,6 @@ try {
 ' "$RS_ROOT"
 }
 
-# rs_store_remove: drops the stored main token (the way back after a first token that must not stay).
 rs_store_remove() {
     node -e '
 const path = require("path");
@@ -499,9 +443,6 @@ try {
 ' "$RS_ROOT"
 }
 
-# rs_role_check <candidate-bot-id> <role>: the one rule from bot-roles.js, given only the ids. Prints
-# "<other role>|<reason>" and returns 1 when the candidate is another role's bot; returns 2 when the
-# check itself could not run; returns 0 when the bot may take the role.
 rs_role_check() {
     node -e '
 const roles = require(process.argv[1]);
@@ -514,8 +455,6 @@ if (c) { console.log(c.conflictsWith + "|" + c.reason); process.exit(1); }
     return "$rc"
 }
 
-# rs_access_id <file>: prints the one allowed Telegram id; prints nothing when the file is absent.
-# Returns 1 when the file is not an allowFrom list of exactly one digit string.
 rs_access_id() {
     [ -e "$1" ] || return 0
     local id
@@ -524,12 +463,6 @@ rs_access_id() {
     printf '%s' "$id"
 }
 
-# rs_parse_onboard <file>: reads what onboard.ts printed. The producer is the fixed template
-#   [onboard] chat.id=<int> chat.type=<word> from.id=<int|n/a> label=<free text>
-# and only the label is free text, so a label can never move the two ids in front of it. Accepts
-# exactly one offer line, a private chat (chat.id equals from.id), both ids plain digits. Sets
-# RS_PAIR_ID and RS_PAIR_LABEL and returns 0; otherwise returns 1 with RS_PARSE_ERR = none (no
-# offer), bad (an offer that is not a private chat with a real user) or many (more than one).
 rs_parse_onboard() {
     local line n=0 seen=0 re
     RS_PAIR_ID=""
@@ -553,9 +486,6 @@ rs_parse_onboard() {
     return 1
 }
 
-# rs_pair: the deep-link round trip that learns which Telegram account is the operator. Stops the
-# bridge (a second getUpdates consumer would fight it), runs onboard.ts, shows the link, waits for
-# the Start press and puts the bridge back. Sets RS_PAIR_ID and RS_PAIR_LABEL, or FIXes.
 rs_pair() {
     local out nonce i=0 orc alive
     out=$(mktemp "${TMPDIR:-/tmp}/remote-setup-onboard.XXXXXX") || rs_fix "could not make a temporary file: check that your temp folder is writable, then run the same command again"

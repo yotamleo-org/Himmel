@@ -20,7 +20,7 @@ EXCLUDE='^marketplace/plugins/claude-hud/|^templates/luna-second-brain/_CLAUDE\.
 
 case "$MODE" in --write|--check) ;; *) echo "usage: pointers.sh --write|--check" >&2; exit 2;; esac
 
-want() { # $1 = source file name in the directory
+want() {
   printf '%s\n' \
     "<!-- Pointer only. $1 is the one source of rules for this directory; edit that file, not this one. -->" \
     "" \
@@ -32,7 +32,7 @@ files=$(git -C "$ROOT" ls-files -z | tr '\0' '\n'; exit "${PIPESTATUS[0]}") || {
 dirs=$(printf '%s\n' "$files" | grep -E '(^|/)_?CLAUDE\.md$' | grep -vE "$EXCLUDE" | grep -v '^CLAUDE\.md$' \
   | sed 's|/\{0,1\}[^/]*$||' | sort -u)
 while IFS= read -r d; do
-  [ -n "$d" ] || continue  # root pair belongs to generate.mjs; also an empty list
+  [ -n "$d" ] || continue
   dir="$ROOT/$d"
   if [ -f "$dir/CLAUDE.md" ]; then src=CLAUDE.md; else src=_CLAUDE.md; fi
   tgt="$dir/AGENTS.md"

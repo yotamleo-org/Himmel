@@ -3,7 +3,7 @@ import type { PeerMsgRec } from "./gate";
 import { ACK_BY, ANSWER_BY, CLOSE_BY, Threads, effectiveRoute, templateLine, type Action, type ThreadRec } from "./threads";
 import { CHAT, H, MIN, T0, clock, inbound, mkThread, rootMsg, sig, states, threadsOf } from "./testlib-threads";
 
-type DL = "same" | "null" | number; // an absolute offset from `now` in ms, null, or unchanged
+type DL = "same" | "null" | number;
 type Cell = { name: string; rec: Partial<ThreadRec> & { state: string }; dir: "out" | "in"; ev: string; by?: number; sig: string[]; state?: string; deadline?: DL };
 
 const NOW = T0 + 100 * H;
@@ -15,7 +15,6 @@ const WAKE_PEER = ["wake:peer message"];
 
 const outbound: Cell[] = [];
 const cell = (c: Cell) => outbound.push(c);
-// Outbound thread (we opened it): SENT, AWAITING, NUDGED, ANSWERED.
 for (const [state, base] of [["SENT", { deadline: T0 + ACK_BY }], ["AWAITING", { deadline: T0 + ANSWER_BY }], ["NUDGED", { deadline: T0 + 2 * ANSWER_BY }], ["ANSWERED", { deadline: T0 + CLOSE_BY }]] as [string, Partial<ThreadRec>][]) {
   const rec = out(state, base);
   const sent = state === "SENT", answered = state === "ANSWERED";
@@ -27,13 +26,11 @@ for (const [state, base] of [["SENT", { deadline: T0 + ACK_BY }], ["AWAITING", {
   cell({ name: `${state} closing`, dir: "out", rec, ev: "tpl:closing", sig: answered ? ["state:CLOSED", "wake:closed"] : ["state:CLOSED-BY-PEER", "wake:closed by peer"], state: answered ? "CLOSED" : "CLOSED-BY-PEER", deadline: "null" });
   for (const ev of ["tpl:declined-kind", "tpl:busy"]) cell({ name: `${state} ${ev}`, dir: "out", rec, ev, sig: sent ? ["state:DECLINED", "wake:declined"] : [], state: sent ? "DECLINED" : state, deadline: sent ? "null" : "same" });
 }
-// Deadlines of the outbound table.
 cell({ name: "SENT deadline resends once", dir: "out", rec: out("SENT", { deadline: T0 + ACK_BY }), ev: "deadline", sig: ["resend", "state:SENT"], state: "SENT", deadline: NOW + 12 * H });
 cell({ name: "SENT deadline after the resend is UNREACHABLE", dir: "out", rec: out("SENT", { deadline: T0 + ACK_BY, resent: true }), ev: "deadline", sig: ["send:closing", "state:UNREACHABLE", "wake:unreachable"], state: "UNREACHABLE", deadline: "null" });
 cell({ name: "AWAITING deadline nudges", dir: "out", rec: out("AWAITING", { deadline: T0 + ANSWER_BY }), ev: "deadline", sig: ["send:nudge", "state:NUDGED"], state: "NUDGED", deadline: NOW + 24 * H });
 cell({ name: "NUDGED deadline expires", dir: "out", rec: out("NUDGED", { deadline: T0 + 2 * ANSWER_BY }), ev: "deadline", sig: ["send:closing", "state:EXPIRED", "wake:expired"], state: "EXPIRED", deadline: "null" });
 cell({ name: "ANSWERED deadline closes", dir: "out", rec: out("ANSWERED", { deadline: T0 + CLOSE_BY }), ev: "deadline", sig: ["send:closing", "state:CLOSED", "wake:closed"], state: "CLOSED", deadline: "null" });
-// Terminal outbound states.
 for (const state of OUT_TERMINAL) {
   const rec = out(state, { deadline: null });
   cell({ name: `${state} answer wakes and never reopens`, dir: "out", rec, ev: "answer", sig: ["wake:answer on a closed thread"], state, deadline: "null" });
@@ -42,7 +39,6 @@ for (const state of OUT_TERMINAL) {
 
 const inbox: Cell[] = [];
 const icell = (c: Cell) => inbox.push(c);
-// Inbound thread (they opened it): OPEN, DEFERRED.
 for (const [state, base] of [["OPEN", { deadline: T0 + ANSWER_BY, remindAt: null }], ["DEFERRED", { deadline: T0 + 3 * ANSWER_BY }]] as [string, Partial<ThreadRec>][]) {
   const rec = { ...base, state };
   icell({ name: `${state} we answer`, dir: "in", rec, ev: "ours:answer", sig: ["state:ANSWERED"], state: "ANSWERED", deadline: "null" });

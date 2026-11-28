@@ -36,7 +36,6 @@ rs_usage() {
     exit 2
 }
 
-# Which flags each subcommand accepts.
 rs_flag_allowed() {
     case "$1:$2" in
         bot:--replace | sudo:--replace | peer:--replace | peer:--remove | away:--off | status:--json) return 0 ;;
@@ -70,7 +69,6 @@ rs_later() {
 
 cmd_away() { rs_later "part 2 (away launches)"; }
 cmd_sudo() { rs_later "part 3 (sudo bot)"; }
-# ── part 1: the main bot ────────────────────────────────────────────────
 cmd_bot() {
     rs_preflight curl jq node bun
     local access="$HOME/.claude/channels/telegram/access.json"
@@ -256,21 +254,11 @@ cmd_monitor() {
     rs_done "monitoring: ok ${title:0:60}. Restart the bridge so it starts posting there: bash scripts/telegram/restart-bridge.sh"
 }
 
-# ── part 4: bot-to-bot ──────────────────────────────────────────────────
-# Order: every check that needs no write (part 1 is done, the bridge token, its bot and role), the token
-# store with the bot id published first as pending (checkpoint 1), then one of two paths. A side whose peer
-# is already confirmed only posts its hello. A side that is not (or one run with --replace) finds the group
-# and the other bridge bot by hello, checks the group, and has setup.ts add and confirm the peer, writing
-# the record of set-up peers right after confirm succeeds (checkpoint 2). Last come the poller unit and a
-# status read. setup.ts is the only writer of the peer config.
-
 PEER_UNIT=himmel-peer-bridge.service
 PEER_LABEL=com.himmel.peer-bridge
 PEER_HELLO="himmel peer hello"
-# 1 once this run has stored a new bridge token: the poller reads it at start, so a running one is restarted.
 PEER_TOKEN_CHANGED=0
 
-# What a getUpdates answer is reduced to: only these facts are kept, never message text.
 PEER_NORM='[.result[]? | . as $u | (
     ($u.my_chat_member // empty | select((.new_chat_member.user.id | tostring) == $me)
       | {u: $u.update_id, k: "mcm", chat: (.chat.id | tostring), type: (.chat.type // ""), title: ((.chat.title // "") | gsub("[\n\r\t]"; " ")), status: (.new_chat_member.status // "")}),
@@ -315,8 +303,6 @@ peer_store_token() {
     printf 'PEER_BOT_TOKEN=%s\n' "$RS_TOKEN" | rs_atomic_write "$d/env" 2> /dev/null
 }
 
-# peer_peers_all: name|peerBotId|chatId per peer that setup.ts knows (chatId is null until confirm). Only
-# rows of the shapes setup.ts writes come out, so the callers can split them on whitespace safely.
 peer_peers_all() {
     local f
     f="$(peer_cfg)/peers.json"
@@ -380,9 +366,6 @@ peer_checkpoint_drop() {
     if [ "$(jq -r '(.peers // []) | length' "$f" 2> /dev/null)" = 0 ]; then rm -f "$f"; fi
 }
 
-# peer_reconcile: the record of set-up peers follows setup.ts. It is derived data: one that is not a list is
-# deleted; a confirmed peer setup.ts holds is recorded (an old one set up before this helper existed is
-# adopted); an entry setup.ts no longer holds, or that fails the name pattern, is dropped.
 peer_reconcile() {
     local f line name rest bid chat keep stale
     f=$(peer_confirmed_file)
@@ -404,8 +387,6 @@ peer_reconcile() {
     fi
 }
 
-# peer_setup_run <verb> <args...>: setup.ts runs on the terminal (stdout stays a terminal; setup.ts insists on
-# one) and its refusal is the FIX. Prompts of its own (remove asks for yes) reach the human on stderr.
 peer_setup_run() {
     local verb=$1 err rc msg
     err=$(mktemp "${TMPDIR:-/tmp}/remote-setup-setup.XXXXXX") || rs_fix "could not make a temporary file: check that your temp folder is writable, then run the same command again"
@@ -432,8 +413,6 @@ peer_setup_run() {
 }
 
 
-# peer_post_hello <chat id>: posts the hello; sets PEER_POSTED_CHAT to the group it went to, which is the
-# supergroup id when Telegram answers that the group was upgraded to one.
 peer_post_hello() {
     local body out mig
     [[ $1 =~ ^-[0-9]{1,15}$ ]] || rs_fix "Telegram gave a group id the helper does not trust: run the same command again"
@@ -448,8 +427,6 @@ peer_post_hello() {
     fi
 }
 
-# peer_rehome <old chat> <new chat>: every confirmed peer in a group that became a supergroup is confirmed
-# again in the new one, so setup.ts and the record of set-up peers keep the id the hello went to.
 peer_rehome() {
     local line name rest bid chat
     for line in $(peer_confirmed_lines); do
@@ -464,7 +441,6 @@ peer_rehome() {
     done
 }
 
-# peer_fetch <offset or empty> <long-poll seconds>: one getUpdates; its facts join the events in $RS_UPD_FILE.
 peer_fetch() {
     local body out new
     body=$(jq -nc --arg off "$1" --argjson t "$2" '{limit: 100, timeout: $t} + (if $off == "" then {} else {offset: ($off | tonumber)} end)')
@@ -492,8 +468,6 @@ peer_page_on() {
     [ "$PEER_LAST_COUNT" -lt 100 ] || peer_backlog_fix
 }
 
-# peer_read_all <1|0>: the first read. 1 (a side with no poller to protect) pages through the backlog and
-# acknowledges as it goes; 0 reads once and never acknowledges, so the poller's own messages are not lost.
 peer_read_all() {
     PEER_PAGE=$1
     peer_fetch "" 0
@@ -501,8 +475,6 @@ peer_read_all() {
     peer_page_on
 }
 
-# peer_chat_candidates: the groups this bridge bot is in: those its own membership updates name, else those
-# where the human sent the word hello after this run started. Lines are chat|type|title.
 peer_chat_candidates() {
     PEER_CANDS=$(jq -r --argjson start "$PEER_START" '
       (map(select(.k == "migrate") | {(.chat): .to}) | add // {}) as $mig
@@ -585,8 +557,6 @@ peer_discover() {
     if [ "$(printf '%s\n' "$PEER_BOTS" | grep -c .)" -eq 1 ]; then peer_confirm_sole; fi
 }
 
-# peer_confirm_sole: a lone hello is not proof of whose bot it is. The operator confirms the name before
-# anything is paired (setup.ts add writes it into allowFrom).
 peer_confirm_sole() {
     rs_say "  Only one bot said hello in the group: @$PEER_BOT_USER (id masked)."
     rs_say "  Check with the other operator that this is the name of their bridge bot."
@@ -616,8 +586,6 @@ peer_right_button() {
     esac
 }
 
-# peer_group_fix <what is wrong> <what to press>: the FIX for a group problem. Only the group owner can change
-# the group, so anyone else is told to ask them (the operator is the owner when Telegram says so).
 peer_group_fix() {
     local out st
     st=""
@@ -784,9 +752,6 @@ peer_log_hint() {
     if [ "$(uname)" = Darwin ]; then printf 'the last 30 lines of the poller log named in docs/internals/peer-bridge.md (Audit trail)'; else printf 'journalctl --user -u %s -n 30' "$PEER_UNIT"; fi
 }
 
-# peer_unit_teardown: stops, disables and deletes the poller unit (the way back for peer --remove). It returns
-# 1 and sets PEER_TEARDOWN_FAILED to the step that did not happen (stop, delete or reload), so nothing reports
-# a stop or a deletion that did not take place. The unit file stays while the poller still runs.
 peer_unit_teardown() {
     local f
     f=$(peer_unit_file)
@@ -834,8 +799,6 @@ peer_restart_fix() {
     rs_fix "the peer poller did not restart (the peer you removed stays removed): look at why with: $(peer_log_hint), then run: bash scripts/remote-setup/remote-setup.sh peer --remove"
 }
 
-# The removal of one peer while others stay is recorded here until the poller has restarted, so an
-# interrupted run finishes that removal and never offers a remaining peer in its place.
 peer_removing_file() { printf '%s' "$HOME/.himmel/remote-setup/peer-removing.json"; }
 
 peer_removing_read() {
@@ -1006,11 +969,6 @@ cmd_peer() {
     peer_finish "$PEER_NAME"
 }
 
-# ── status: the one aggregator ──────────────────────────────────────────
-# Maps himmelctl status items to the four parts, their state and their next command. It computes no
-# fact itself: every state comes from `himmelctl status --items <ids> --json`. This table is the only
-# place the item-to-part mapping lives. A part whose items are not all in RS_ITEMS_SHIPPED is
-# `skipped`: it neither fails status nor counts as not ok.
 rs_part_table() {
     cat <<'EOF'
 1|Main bot|bridge-health bridge-persistence distinct-tokens|bash scripts/remote-setup/remote-setup.sh bot|docs/setup/remote-setup.md#part-1
@@ -1020,7 +978,7 @@ rs_part_table() {
 EOF
 }
 
-rs_items_shipped_all() { # rs_items_shipped_all <items...>
+rs_items_shipped_all() {
     local i
     for i in "$@"; do
         case " $RS_ITEMS_SHIPPED " in *" $i "*) ;; *) return 1 ;; esac
@@ -1028,7 +986,6 @@ rs_items_shipped_all() { # rs_items_shipped_all <items...>
     return 0
 }
 
-# rs_part_json <num> <name> <state> <detail> <command|""> <guide> [<error>]
 rs_part_json() {
     jq -nc --argjson part "$1" --arg name "$2" --arg state "$3" --arg detail "$4" --arg command "$5" --arg guide "$6" --arg error "${7:-}" \
         '{part: $part, name: $name, state: $state, detail: $detail, command: (if $command == "" then null else $command end), guide: $guide}
@@ -1100,7 +1057,6 @@ EOF
             fi
         fi
         [ "$num" = 1 ] && part1_state=$state
-        # a part after part 1 that is not ok waits for part 1
         if [ "$num" != 1 ] && [ "$state" != ok ] && [ "$state" != skipped ] && [ "$state" != error ] && [ "$part1_state" != ok ]; then
             detail="do part 1 first"
             cmdline=""

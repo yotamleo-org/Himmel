@@ -17,9 +17,6 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 [ -f "$INVOKE" ] || fail "invoke.sh not found at $INVOKE"
 
-# ── stub interpreter ────────────────────────────────────────────────────────
-# Records its argv + the HERMES_* env contract to a file, then prints a canned
-# response. invoke.sh treats it exactly like the hermes venv python.
 stub_dir="$(mktemp -d "${TMPDIR:-/tmp}/hermes-test.XXXXXX")"
 trap 'rm -rf "$stub_dir"' EXIT
 stub="$stub_dir/fake-python"
@@ -44,17 +41,8 @@ EOF
 chmod +x "$stub"
 export HERMES_PY="$stub"
 
-# invoke.sh appends a flow-run start row BEFORE it spawns the
-# interpreter and an end row on every exit path, so HERMES_PY (a MODEL stub)
-# does not keep these tests out of the ledger. Tests 1-7b below and the opt-in
-# live-smoke block carried no redirect and wrote the PRODUCTION ledger --
-# test 6 (STUB_RC=7) as an outcome=error row, the shape that pages
-# HimmelFlowRunError. A deliberately SEPARATE path from $LEDGER below, so the
-# ledger-asserting tests keep their own clean file and their explicit
-# per-invocation overrides still win.
 export HIMMEL_FLOW_RUNS_LEDGER="$stub_dir/flow-runs-scratch.jsonl"
 
-# 1. Positional prompt reaches the interpreter via the prompt file.
 echo "test: positional prompt" >&2
 export STUB_CAPTURE="$stub_dir/cap1"
 out="$(bash "$INVOKE" "hello critic")" || fail "positional prompt: non-zero exit"
@@ -63,14 +51,12 @@ grep -q "^prompt:hello critic$" "$STUB_CAPTURE" || fail "positional prompt: prom
 grep -q "^toolsets:todo$" "$STUB_CAPTURE" || fail "positional prompt: default toolsets is not todo"
 echo "  ok" >&2
 
-# 2. Stdin prompt.
 echo "test: stdin prompt" >&2
 export STUB_CAPTURE="$stub_dir/cap2"
 out="$(printf 'from stdin' | bash "$INVOKE" -)" || fail "stdin prompt: non-zero exit"
 grep -q "^prompt:from stdin$" "$STUB_CAPTURE" || fail "stdin prompt: prompt not delivered"
 echo "  ok" >&2
 
-# 3. --prompt-file pass-through (no copy through argv).
 echo "test: --prompt-file" >&2
 export STUB_CAPTURE="$stub_dir/cap3"
 printf 'big pack payload' > "$stub_dir/pack.txt"
@@ -78,7 +64,6 @@ bash "$INVOKE" --prompt-file "$stub_dir/pack.txt" >/dev/null || fail "--prompt-f
 grep -q "^prompt:big pack payload$" "$STUB_CAPTURE" || fail "--prompt-file: payload not delivered"
 echo "  ok" >&2
 
-# 4. --model + --toolsets reach the env contract.
 echo "test: --model/--toolsets passthrough" >&2
 export STUB_CAPTURE="$stub_dir/cap4"
 bash "$INVOKE" --model some/model --toolsets coding "x" >/dev/null || fail "passthrough: non-zero exit"
@@ -86,7 +71,6 @@ grep -q "^model:some/model$" "$STUB_CAPTURE" || fail "passthrough: model missing
 grep -q "^toolsets:coding$" "$STUB_CAPTURE" || fail "passthrough: toolsets missing"
 echo "  ok" >&2
 
-# 5. Empty prompt errors out (exit 2), interpreter never invoked.
 echo "test: empty prompt rejected" >&2
 export STUB_CAPTURE="$stub_dir/cap5"
 printf '' | bash "$INVOKE" - >/dev/null 2>&1
@@ -95,12 +79,6 @@ rc=$?
 [ ! -f "$STUB_CAPTURE" ] || fail "empty prompt: interpreter was invoked"
 echo "  ok" >&2
 
-# 6. Stub failure rc propagates, and the rc + output tail now
-# land on stderr. Before this, an ordinary non-zero hermes exit was SILENT on
-# stderr (run_hermes's stdout+stderr are merged into capture_log for the
-# iteration-budget scan, so invoke.sh's own stderr had nothing to
-# report) — telegram triage.ts read that empty stderr and logged a bare
-# `triage exited 1:` for two days while every group message fail-opened.
 echo "test: interpreter rc propagates" >&2
 export STUB_CAPTURE="$stub_dir/cap6"
 STUB_RC=7 STUB_RESPONSE=no-usable-credentials-marker bash "$INVOKE" "x" >/dev/null 2>"$stub_dir/rc6.err"
@@ -110,7 +88,6 @@ grep -q "hermes exited 7" "$stub_dir/rc6.err" || fail "rc propagation: stderr mi
 grep -q "no-usable-credentials-marker" "$stub_dir/rc6.err" || fail "rc propagation: stderr missing output tail ($(cat "$stub_dir/rc6.err"))"
 echo "  ok" >&2
 
-# 7a. --profile forwarded when the profile directory exists.
 echo "test: --profile forwarded when profile exists" >&2
 export STUB_CAPTURE="$stub_dir/cap7a"
 mkdir -p "$stub_dir/profiles/himmel_agent"
@@ -120,7 +97,6 @@ grep -q "^profile:himmel_agent$" "$STUB_CAPTURE" \
     || fail "profile-exists: HERMES_ONESHOT_PROFILE not set to himmel_agent"
 echo "  ok" >&2
 
-# 7b. --profile with a MISSING profile → warn + fall back to default (empty).
 echo "test: --profile missing profile warns + falls back" >&2
 export STUB_CAPTURE="$stub_dir/cap7b"
 prof_err="$stub_dir/cap7b.err"
@@ -132,7 +108,6 @@ grep -q "not found" "$prof_err" \
     || fail "profile-missing: expected 'not found' warning on stderr"
 echo "  ok" >&2
 
-# 8. Watchdog + deny-escalation.
 echo "test: default HERMES_INVOKE_TIMEOUT matches lanes.json hermes-oneshot" >&2
 if command -v node >/dev/null 2>&1; then
     LANE_TIMEOUT="$(node -e '
@@ -253,15 +228,6 @@ rc=$?
 grep -q '"outcome":"complete"' "$LEDGER" || fail "normal response: expected outcome=complete in ledger"
 echo "  ok" >&2
 
-# 6b. argv[0] handed to hermes must be an existing ABSOLUTE path,
-# never a bare "hermes". hermes' venv-sync relaunch does
-# runpy.run_path(Path(argv[0]).absolute()), which resolves a bare name against
-# the caller's cwd -- from a worktree that is <cwd>/hermes, absent, rc=1. Runs
-# the REAL -c snippet under a real python3 against a fake hermes_cli checkout
-# whose main() records sys.argv[0]; the caller cwd deliberately holds no hermes.
-# The checkout is installed the legacy way: a venv whose site-packages .pth
-# points at it, like the editable install. HERMES_HOME points at an empty
-# root so the real ~/.hermes checkout can never be picked up.
 echo "test: argv[0] is an absolute existing launcher" >&2
 py3="$(command -v python3 || command -v python || true)"
 legacy_py=""
@@ -294,10 +260,6 @@ PYEOF
     echo "  ok" >&2
 fi
 
-# 6b. PM-managed layout: no HERMES_PY; the interpreter comes from the
-# launcher's --print-runtime-command and the embedded script must put the checkout
-# on sys.path and import hermes_bootstrap (a legacy venv got both from its editable
-# install). Fake hermes modules + a real python3; skipped when none exists.
 real_py="$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)"
 if [ -n "$real_py" ] && "$real_py" -c 'import sys' >/dev/null 2>&1; then
     echo "test: PM-managed layout resolves via the launcher and bootstraps" >&2
@@ -307,10 +269,6 @@ if [ -n "$real_py" ] && "$real_py" -c 'import sys' >/dev/null 2>&1; then
     printf 'import os\nos.environ["PM_BOOTSTRAPPED"] = "1"\n' > "$pm/hermes-agent/hermes_bootstrap.py"
     printf 'def get_default_hermes_root():\n    return "/nonexistent"\n' > "$pm/hermes-agent/hermes_constants.py"
     printf 'import os, sys\ndef main():\n    print("PM-MAIN bootstrapped=" + os.environ.get("PM_BOOTSTRAPPED", "no") + " isolated=%%d" %% sys.flags.isolated + " argv=" + " ".join(sys.argv[1:]))\n' > "$pm/hermes-agent/hermes_cli/main.py"
-    # The launcher's answer is copied from a real PM-managed install
-    # (`~/.hermes/hermes-agent/.hermes/bin/hermes --print-runtime-command` on
-    # a linux station) with the home prefix written as @HOME@; only its
-    # interpreter and checkout paths are swapped for this fixture's.
     cat > "$stub_dir/pm-runtime-command" <<'RTEOF'
 ["@HOME@/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3", "-I", "-c", "import os, sys, runpy; os.environ.pop('PYTHONHOME', None); os.environ.pop('PYTHONPATH', None); os.environ.pop('VIRTUAL_ENV', None); sys.path.insert(0, '@HOME@/.hermes/hermes-agent'); sys._hermes_pin_default_home = True; import hermes_bootstrap; os.environ.get('HERMES_HOME') or os.environ.__setitem__('HERMES_HOME', str(__import__('hermes_constants').get_default_hermes_root())); runpy.run_module('hermes_cli.main', run_name='__main__', alter_sys=True)"]
 RTEOF
@@ -327,11 +285,6 @@ RTEOF
         *) fail "PM layout: hermes_cli.main did not run bootstrapped (got: $out)" ;;
     esac
 
-    # A reviewer can be started inside the checkout under review, so modules
-    # planted there must never take part in startup. The upstream launcher
-    # above runs its interpreter with -I; the reviewer launch must be isolated
-    # the same way, in BOTH layouts, and a missing trusted install must fail
-    # visibly instead of loading the plants.
     echo "test: modules planted in the caller cwd never load" >&2
     reviewed="$stub_dir/reviewed"
     plant_marker="$stub_dir/planted-ran"
@@ -358,7 +311,6 @@ RTEOF
             *) fail "planted (legacy venv): trusted reviewer did not start isolated (got: $out)" ;;
         esac
     fi
-    # An empty venv, not the host python: a host site-packages may carry hermes.
     if "$real_py" -m venv --without-pip "$stub_dir/empty-venv" >/dev/null 2>&1; then
         out="$(cd "$reviewed" && PLANT_MARKER="$plant_marker" HERMES_PY="$stub_dir/empty-venv/bin/python" HERMES_HOME="$no_hermes" bash "$INVOKE" "ping" 2>"$stub_dir/plant-none.err")"
         rc=$?
@@ -380,7 +332,6 @@ grep -q "routed to" <<< "$help_out" \
     || fail "usage: --help text lacks the plain reason for --provider"
 echo "  ok: usage text names no ticket key" >&2
 
-# 7. Optional live smoke (one NIM free-tier call) — opt-in only.
 if [ "${HERMES_LIVE_TEST:-0}" = "1" ]; then
     echo "test: LIVE one-shot (nemotron nano)" >&2
     unset HERMES_PY

@@ -44,7 +44,7 @@ def slug(text):
 
 def fingerprint(plan, watches):
     h = hashlib.sha256()
-    with open(os.path.abspath(__file__), "rb") as fh:  # the generator itself: a change to it stales the docs
+    with open(os.path.abspath(__file__), "rb") as fh:
         h.update(b"generator\0" + hashlib.sha256(fh.read()).digest())
     for stage in ("stage1", "stage3"):
         d = os.path.join(plan, stage)
@@ -131,17 +131,16 @@ def build(plan, docs, watches=(), graph=None):
     for p in placement:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*-[0-9]+", p["key"]):
             sys.exit("plan_docs: refusing ticket key %r (not a plain KEY-n)" % p["key"])
-    for src in [plan] + list(watches):  # the one guard for the only path this deletes and replaces
+    for src in [plan] + list(watches):
         if overlaps(docs, src):
             sys.exit("plan_docs: --docs %s overlaps source input %s; refusing to replace it" % (docs, src))
     if graph:
-        if overlaps(graph, docs):  # the docs swap deletes --docs wholesale, taking a graph inside it along
+        if overlaps(graph, docs):
             sys.exit("plan_docs: --graph %s overlaps --docs %s; refusing to write it" % (graph, docs))
         for src in [plan] + list(watches):
             if overlaps(graph, src):
                 sys.exit("plan_docs: --graph %s overlaps source input %s; refusing to write it" % (graph, src))
-        write_graph(graph, placement, stage1)  # first: a failed emit leaves the docs untouched too
-    # staging is a fresh unique dir (never a fixed sibling name), so nothing existing is ever deleted for it
+        write_graph(graph, placement, stage1)
     tmp = tempfile.mkdtemp(prefix=".plan-docs-", dir=os.path.dirname(os.path.abspath(docs)))
     groups = {"version": {}, "theme": {}, "epic": {}}
     for p in placement:
@@ -172,7 +171,7 @@ def build(plan, docs, watches=(), graph=None):
     for kind, members in groups.items():
         for name, rows in members.items():
             fname, n = "%s-%s.md" % (kind, slug(name)), 2
-            while fname in used:  # distinct names can share a slug; never overwrite
+            while fname in used:
                 fname, n = "%s-%s-%d.md" % (kind, slug(name), n), n + 1
             used.add(fname)
             write(os.path.join(tmp, fname), group_doc(kind, name, rows))

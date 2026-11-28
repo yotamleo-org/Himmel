@@ -39,8 +39,6 @@ fail_case() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 FAKEBIN="$WORK/bin"
 mkdir -p "$FAKEBIN"
 
-# --- fake VBoxManage: every call logged; `list vms` reports the clone as
-# already registered, so vm_clone_ensure never reaches clonevm. -------------
 cat >"$FAKEBIN/VBoxManage" <<'EOF'
 #!/usr/bin/env bash
 printf 'VBOX %s\n' "$*" >> "$FAKE_LOG"
@@ -48,8 +46,6 @@ if [ "${1:-}" = list ]; then printf '"ubuntu_new" {u0}\n"himmel-ar-1" {u1}\n"him
 exit 0
 EOF
 
-# --- fake venv python: argv is `-c <code> <REPO_ROOT> <args...>`; logs the
-# vbox.* verb and its args, answers the three calls whose output is parsed. ---
 cat >"$FAKEBIN/fakepy" <<'EOF'
 #!/usr/bin/env bash
 code="$2"; shift 3
@@ -62,7 +58,6 @@ esac
 exit 0
 EOF
 
-# --- fake ssh: the remote command is the LAST argv element. ----------------
 cat >"$FAKEBIN/ssh" <<'EOF'
 #!/usr/bin/env bash
 for last in "$@"; do :; done
@@ -92,14 +87,6 @@ esac
 exit 0
 EOF
 
-# --- fake docker/podman: the aur-mode container runtime. `info` answers
-# whether the runtime is "up" (FAKE_RUNTIME_NO_INFO forces both to refuse, for
-# the no-runtime-answers case); `run` prints a fake container id; `exec`'s
-# remote command is the LAST argv element, same shape ssh already forwards
-# (aur_ssh's `bash -c "$1"` produces the identical trailing command-string),
-# so the same $last case-match technique applies. The one exec that is NOT
-# that shape is the root container-setup call (`exec <c> bash /root/aur-setup.sh
-# ...`); it is matched separately, by substring, and always succeeds.
 cat >"$FAKEBIN/docker" <<'EOF'
 #!/usr/bin/env bash
 tag=$(basename "$0" | tr '[:lower:]' '[:upper:]')
@@ -150,8 +137,6 @@ NO_CHECKS="$WORK/assert-none"
 echo "assert-provenance.sh: nothing to report" >"$NO_CHECKS"
 
 N=0
-# run_rt <assert-fixture> [harness args...] — one hermetic harness run; sets
-# OUT, RC and LOG. Each run gets its own lock dirs and log.
 run_rt() {
     local fixture="$1"; shift
     N=$((N + 1))
@@ -166,7 +151,6 @@ run_rt() {
 }
 dump() { printf '%s\n' "$OUT" | sed 's/^/    /'; sed 's/^/    log: /' "$LOG"; }
 
-# ssh_order <log> — the guest steps in the order the log saw them, one word each.
 ssh_order() {
     grep '^SSH ' "$1" | while IFS= read -r l; do
         case "$l" in
@@ -186,9 +170,6 @@ ssh_order() {
     done | tr '\n' ' '
 }
 
-# container_order <log> — the aur-mode twin of ssh_order: same steps, over
-# DOCKER/PODMAN exec lines and the /usr/bin/himmelctl RUN_BIN, plus the aur-only
-# pacman-remove tail step.
 container_order() {
     grep -E '^(DOCKER|PODMAN) exec' "$1" | while IFS= read -r l; do
         case "$l" in
@@ -205,9 +186,6 @@ container_order() {
     done | tr '\n' ' '
 }
 
-# =====================================================================
-# D1 — step order; --expect-red with both directions = RED complete, rc 0
-# =====================================================================
 run_rt "$BOTH" f73a62f1 --expect-red
 want='stage seed invA install-project install-user invB uninstall invC assert '
 got=$(ssh_order "$LOG")
@@ -218,9 +196,6 @@ else
     fail_case "D1b both directions: rc=$RC"; dump
 fi
 
-# =====================================================================
-# D2 — the printed env is exactly the env passed to both installs (3321)
-# =====================================================================
 envline='env -i HOME=/home/testuser PATH=/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $envline" <<<"$OUT" \
    && [ "$(grep '^SSH ' "$LOG" | grep -c "bin.js install" )" -eq 2 ] \
@@ -231,9 +206,6 @@ else
     fail_case "D2 printed env vs passed env"; dump
 fi
 
-# =====================================================================
-# D3 — --expect-red with only the too-much direction: RED incomplete
-# =====================================================================
 run_rt "$ONLY_MUCH" f73a62f1 --expect-red
 if [ "$RC" -ne 0 ] && grep -qxF 'RED incomplete: too-little direction missing' <<<"$OUT"; then
     pass "D3 --expect-red with only too-much exits $RC: RED incomplete: too-little direction missing"
@@ -241,7 +213,6 @@ else
     fail_case "D3 only too-much: rc=$RC"; dump
 fi
 
-# D4 — the mirror: only too-little
 run_rt "$ONLY_LITTLE" f73a62f1 --expect-red
 if [ "$RC" -ne 0 ] && grep -qxF 'RED incomplete: too-much direction missing' <<<"$OUT"; then
     pass "D4 --expect-red with only too-little exits $RC: RED incomplete: too-much direction missing"
@@ -249,9 +220,6 @@ else
     fail_case "D4 only too-little: rc=$RC"; dump
 fi
 
-# =====================================================================
-# D5 — normal mode: all PASS = 0; any FAIL = 1; --expect-red on all-PASS = 1
-# =====================================================================
 run_rt "$ALL_PASS" f73a62f1
 r_pass=$RC
 run_rt "$BOTH" f73a62f1
@@ -264,10 +232,6 @@ else
     fail_case "D5 normal verdict: all-pass=$r_pass fail=$r_fail red-on-green=$r_red_green"; dump
 fi
 
-# D5b — the install-only ledger-snap-* checks ride the same
-# verdict. A lone ledger-direction FAIL (a missing .ours snapshot) fails a
-# normal run and is counted as ledger, never as a RED direction; a SKIP (no
-# class=code rows) is not a failure.
 SNAP_FAIL="$WORK/assert-snap-fail"
 { cat "$ALL_PASS"; echo 'CHECK ledger ledger FAIL ledger-snap-adopter-scripts — missing or wrong snapshot for: ~/proj/scripts/w.sh(snap too-large)'; } >"$SNAP_FAIL"
 SNAP_SKIP="$WORK/assert-snap-skip"
@@ -285,16 +249,9 @@ else
     fail_case "D5b ledger-snap verdict: fail=$r_snap_fail red=$r_snap_red skip=$r_snap_skip"; printf '%s\n' "$snap_fail_out" | sed 's/^/    /'
 fi
 
-# D6 — no CHECK lines at all is a harness failure, never a verdict
 run_rt "$NO_CHECKS" f73a62f1 --expect-red
 if [ "$RC" -eq 2 ]; then pass "D6 zero CHECK lines exits 2"; else fail_case "D6 zero checks: rc=$RC"; dump; fi
 
-# =====================================================================
-# D7 — the uninstall step: himmelctl --yes (+ --purge-state), and this
-# default (no --keep-backups) invocation never sends HIMMEL_UNINSTALL_REAL_HOME
-# (--keep-backups' own direct-uninstall.sh path DOES send it,
-# scoped to that flag alone — pinned by D7f below)
-# =====================================================================
 run_rt "$BOTH" f73a62f1 --expect-red --purge-state
 un=$(grep '^SSH ' "$LOG" | grep 'bin.js uninstall')
 if [[ "$un" == *'bin.js uninstall --yes --purge-state'* ]] \
@@ -304,11 +261,8 @@ else
     fail_case "D7 uninstall step: '$un'"; dump
 fi
 
-# D7f — HIMMEL_UNINSTALL_REAL_HOME is pinned to the --keep-backups guest
-# command ONLY: it rides on the direct uninstall.sh line and on
-# no other SSH line of that run.
 run_rt "$BOTH" f73a62f1 --expect-red --purge-state --keep-backups
-pin=HIMMEL_UNINSTALL_REAL_HOME   # name held in a variable: the real-home caller scan matches the literal assignment text
+pin=HIMMEL_UNINSTALL_REAL_HOME
 kb=$(grep '^SSH ' "$LOG" | grep 'uninstall.sh' | grep -e '--keep-backups')
 other=$(grep '^SSH ' "$LOG" | grep -v -e '--keep-backups' | grep -c "$pin")
 if [[ "$kb" == *"$pin=1"* ]] && [ "$other" -eq 0 ]; then
@@ -317,8 +271,6 @@ else
     fail_case "D7f real-home pin: kb='$kb' other-lines=$other"; dump
 fi
 
-# D7b — the plain variant (spec §11 runs both): no --purge-state reaches the
-# uninstall, and every reported direction names the variant it came from
 run_rt "$BOTH" f73a62f1 --expect-red
 un=$(grep '^SSH ' "$LOG" | grep 'bin.js uninstall')
 if [[ "$un" == *'bin.js uninstall --yes'* ]] && [[ "$un" != *purge-state* ]] \
@@ -335,9 +287,6 @@ if grep -qF 'variant=(profile=all uninstall=purge-state)' <<<"$OUT"; then
 else
     fail_case "D7c purge variant tag"; dump
 fi
-# D7d — the install argv per profile (chief ruling): core = `install --scope
-# <s>` with no --profile/--yes; all = `--from-profile` of a profile the guest
-# derives from the shipped adopter-<s> file by the printed jq overlay
 # shellcheck disable=SC2016 # $v is jq's
 ov='jq --arg v /home/testuser/luna '"'"'.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed", graphmap: "armed"}'"'"
 if [ "$(grep '^SSH ' "$LOG" | grep -c "adopter-project.install-profile.json >/tmp/rt-work/profile-all-project.json")" -eq 1 ] \
@@ -358,13 +307,6 @@ else
     fail_case "D7e core install argv"; dump
 fi
 
-# =====================================================================
-# D8 — the pass-through D7 relies on (chief ruling): the CURRENT tree's
-# himmelctl `uninstall --yes --purge-state` reaches scripts/uninstall.sh with
-# both flags and no prompt; without --yes a non-interactive run aborts rc 2
-# before uninstall.sh runs. A stub uninstall.sh under HIMMELCTL_REPO_ROOT
-# logs its argv; HOME is a scratch dir. Nothing real is uninstalled.
-# =====================================================================
 FIX="$WORK/d8-repo"
 mkdir -p "$FIX/scripts" "$WORK/d8-home"
 cat >"$FIX/scripts/uninstall.sh" <<'EOF'
@@ -391,10 +333,6 @@ else
     echo "SKIP D8: node not on PATH"
 fi
 
-# =====================================================================
-# D9 — guard: no VBOXMANAGE_PATH and no HIMMEL_VM_AR_LIVE=1
-# refuses before a single VBoxManage call
-# =====================================================================
 LOG="$WORK/log-d9"; : >"$LOG"
 OUT=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE PATH="$FAKEBIN:$PATH" FAKE_LOG="$LOG" \
     HIMMEL_VM_PYTHON="$FAKEBIN/fakepy" HIMMEL_VM_AR_LOCK_DIR="$WORK/slots-d9" \
@@ -406,10 +344,6 @@ else
     fail_case "D9 guard: rc=$RC"; dump
 fi
 
-# =====================================================================
-# D10 — cleanup after a normal run: power off, then restore the clean
-# snapshot, then the lock is free again (a fresh run acquires it at once)
-# =====================================================================
 run_rt "$BOTH" f73a62f1 --expect-red
 cleanup_order=$(grep -E '^PY vbox\.(power_off|restore_snapshot)' "$LOG" | awk '{print $2}' | tr '\n' ' ')
 lockdir="$WORK/vmlock-$N"
@@ -422,20 +356,15 @@ fi
 if OUT=$(HIMMEL_VM_LOCK_DIR="$lockdir" bash -c '. "$1"; vm_lock_acquire himmel-ar-1' _ "$REPO_ROOT/scripts/vm/vm-lock.sh" 2>&1); then
     pass "D10b the vm-lock on himmel-ar-1 is free after the run"; else fail_case "D10b lock still held: $OUT"; fi
 
-# D11 — a ref that does not resolve: rc 2 before any VBoxManage call
 run_rt "$BOTH" no-such-ref-himmel-3332 --expect-red
 if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ]; then pass "D11 bad ref exits 2 before touching VBoxManage"; else fail_case "D11 bad ref: rc=$RC"; dump; fi
 
-# D11b — usage errors
 run_rt "$BOTH" f73a62f1 --profile bogus
 r1=$RC
 run_rt "$BOTH"
 r2=$RC
 if [ "$r1" -eq 2 ] && [ "$r2" -eq 2 ]; then pass "D11b bad --profile / missing ref exit 2"; else fail_case "D11b usage: profile=$r1 noref=$r2"; fi
 
-# =====================================================================
-# D12 — a failed guest step: rc 2, later steps never run, cleanup still ran
-# =====================================================================
 FAKE_FAIL_MATCH='--scope user' run_rt "$BOTH" f73a62f1 --expect-red
 got=$(ssh_order "$LOG")
 if [ "$RC" -eq 2 ] && [ "$got" = 'stage seed invA install-project install-user ' ] \
@@ -446,11 +375,6 @@ else
     fail_case "D12 failed step: rc=$RC order='$got'"; dump
 fi
 
-# =====================================================================
-# D13 — seed-provenance.sh refuses off-guest and over existing state
-# (only the refusal paths run here: the seeding itself writes a crontab
-# and belongs on the guest)
-# =====================================================================
 SH="$WORK/d13-home"; mkdir -p "$SH"
 out=$(env -u HIMMEL_RT_GUEST HOME="$SH" bash "$SEED" 2>&1); r_noflag=$?
 mkdir -p "$SH/.claude"; echo '# mine' >"$SH/.claude/CLAUDE.md"
@@ -462,12 +386,6 @@ else
     fail_case "D13 seed refusals: noflag=$r_noflag exists=$r_exists out='$out' out2='$out2' ls=$(ls -A "$SH")"
 fi
 
-# =====================================================================
-# D14 — a halted uninstall is a result (chief ruling): its rc and halt step
-# print as their own line, the run continues to inventory C, and a witness
-# owned by a step after the halt ([8/8] ~/.claude/himmel, the post-teardown
-# PATH launchers) is post-halt and does not count toward the two directions
-# =====================================================================
 POST="$WORK/assert-post"
 cat >"$POST" <<'EOF'
 CHECK semantic too-much FAIL context7-enabled — enabledPlugins["context7@claude-plugins-official"] is absent
@@ -514,8 +432,6 @@ if [ "$RC" -eq 2 ] && grep -qF 'uninstall halted at [3/8]; the pre/post-halt own
 else
     fail_case "D14f early halt rc=$RC"; dump
 fi
-# D14e/g — the guest is provisioned by the seed step, so `all` no
-# longer tolerates a failed install nor prints an UNOBSERVABLE witness
 run_rt "$BOTH" f73a62f1 --expect-red --profile all
 if ! grep -q 'UNOBSERVABLE' <<<"$OUT" && ! grep -q '^install-exit ' <<<"$OUT"; then
     pass "D14e --profile all: no UNOBSERVABLE witness, no tolerated install exit"
@@ -536,9 +452,6 @@ else
     fail_case "D14h core install failure rc=$RC"; dump
 fi
 
-# D15 — the seed step carries the profile (the `all` seed puts the
-# qmd/graphify stubs on the guest); inventory B also captures the crontab the
-# armed-at-B precondition reads
 for prof in core all; do
     run_rt "$BOTH" f73a62f1 --expect-red --profile "$prof"
     if grep '^SSH ' "$LOG" | grep 'seed-provenance.sh' | grep -qF "HIMMEL_RT_GUEST=1 RT_PROFILE=$prof RT_QMD=0 bash /tmp/rt-work/seed-provenance.sh"; then
@@ -554,11 +467,6 @@ else
 fi
 
 
-# =====================================================================
-# D16 — --clone-gone: the clone is rm -rf'd after inventory B, then uninstall
-# runs through the PATH launcher (~/.local/bin/himmelctl), never `node
-# <clone>/.../bin.js` — the clone is gone
-# =====================================================================
 run_rt "$ALL_PASS" f73a62f1 --clone-gone
 want='stage seed invA install-project install-user invB clone-gone-rm statusline-probe uninstall invC assert '
 got=$(ssh_order "$LOG")
@@ -570,10 +478,6 @@ else
     fail_case "D16 clone-gone step order/launcher: got='$got' un='$un'"; dump
 fi
 
-# D16f — the statusline-probe step runs ONLY under
-# --clone-gone, between clone-gone-rm and uninstall (checked by D16's want=
-# above), reads settings.json's LIVE statusLine.command and writes the probe
-# result to $WORKDIR/statusline-probe.txt for assert-provenance.sh to judge.
 sl=$(grep '^SSH ' "$LOG" | grep 'statusline-probe.txt')
 if [[ "$sl" == *'statusLine.command'* ]] && [[ "$sl" == *'/tmp/rt-work/statusline-probe.txt'* ]]; then
     pass "D16f statusline-probe reads settings.json's statusLine.command and writes to \$WORKDIR"
@@ -587,10 +491,6 @@ else
     fail_case "D16g statusline-probe ran without --clone-gone"; dump
 fi
 
-# D16h — --with-qmd prepends bun's guest directory
-# to the printed/passed install PATH (so `command -v bun` succeeds and
-# scripts/lib/qmd-bin.sh's real qmd wiring runs) and threads RT_QMD=1 into
-# both the seed and assert guest invocations.
 run_rt "$ALL_PASS" f73a62f1 --with-qmd
 qenv='env -i HOME=/home/testuser PATH=/home/testuser/.bun/bin:/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $qenv" <<<"$OUT" \
@@ -601,7 +501,6 @@ else
     fail_case "D16h --with-qmd PATH/RT_QMD threading"; dump
 fi
 
-# D16i — without --with-qmd, PATH is unchanged and RT_QMD is absent (0)
 run_rt "$ALL_PASS" f73a62f1
 if grep '^SSH ' "$LOG" | grep 'seed-provenance.sh' | grep -qF 'RT_QMD=0 bash /tmp/rt-work/seed-provenance.sh' \
    && grep '^SSH ' "$LOG" | grep 'assert-provenance.sh' | grep -qF 'RT_QMD=0 bash /tmp/rt-work/assert-provenance.sh' \
@@ -611,8 +510,6 @@ else
     fail_case "D16i baseline PATH/RT_QMD"; dump
 fi
 
-# D16b — the marketplace-remove observation is printed verbatim, whatever it
-# says, even when absent (the one unverified claim this slice exists to check)
 FAKE_UNINSTALL=mkt run_rt "$ALL_PASS" f73a62f1 --clone-gone
 if grep -qxF '[marketplace-remove] [uninstall-log]   marketplace remove: rt-dir-marketplace' <<<"$OUT"; then
     pass "D16b marketplace-remove line captured verbatim from the uninstall log"
@@ -632,9 +529,6 @@ else
     fail_case "D16d marketplace-remove printed without --clone-gone"; dump
 fi
 
-# D16e — --clone-gone: uninstall must still run from $GHOME/proj.
-# $SRC (the staged clone, rm -rf'd above) is not the adopter's project; the
-# launcher may change (PATH vs node <clone>/bin.js) but the cwd must not.
 run_rt "$ALL_PASS" f73a62f1 --clone-gone
 un=$(grep '^SSH ' "$LOG" | grep 'himmelctl uninstall')
 if [[ "$un" == 'SSH cd /home/testuser/proj &&'* ]]; then
@@ -643,13 +537,6 @@ else
     fail_case "D16e clone-gone uninstall cwd: un='$un'"; dump
 fi
 
-# =====================================================================
-# D17 — --clone-gone --purge-state must leave nothing beyond baseline A's
-# ~/.himmel/config.json (never the whole directory — config.json is the
-# user's own file, untouched by design); the check runs AFTER invdiff/assert
-# so a legitimate failure still preserves their output (chief ruling,
-# 2026-09-23)
-# =====================================================================
 FAKE_HIMMEL_CONTENTS=config run_rt "$ALL_PASS" f73a62f1 --clone-gone --purge-state
 if [ "$RC" -eq 0 ] && grep -qxF '[clone-gone-purge] ~/.himmel contents: /home/testuser/.himmel/config.json' <<<"$OUT" \
    && [ "$(printf '%s\n' "$OUT" | grep -n '^\[step\] assert$' | head -n1 | cut -d: -f1)" -lt \
@@ -677,7 +564,6 @@ else
     fail_case "D17b clone-gone-purge fail case: rc=$RC"; dump
 fi
 
-# D17c — plain --clone-gone (no --purge-state) never runs the purge check
 run_rt "$ALL_PASS" f73a62f1 --clone-gone
 if ! grep -q '^\[clone-gone-purge\]' <<<"$OUT"; then
     pass "D17c --clone-gone without --purge-state: no clone-gone-purge check"
@@ -685,9 +571,6 @@ else
     fail_case "D17c clone-gone-purge ran without --purge-state"; dump
 fi
 
-# D17d — the clone-gone-purge listing follows a symlinked ~/.himmel (plain
-# `find` does not descend into a symlink start-point, so a leftover symlink
-# would list empty and pass silently)
 FAKE_HIMMEL_CONTENTS=config run_rt "$ALL_PASS" f73a62f1 --clone-gone --purge-state
 if grep -q '^SSH .*find -L .*\.himmel -mindepth 1' "$LOG"; then
     pass "D17d clone-gone-purge listing uses find -L (traverses a symlinked ~/.himmel)"
@@ -695,10 +578,6 @@ else
     fail_case "D17d clone-gone-purge listing did not use find -L"; dump
 fi
 
-# =====================================================================
-# D18 — --install-from clone|tarball|aur
-# =====================================================================
-# D18 — a bad --install-from value is a usage error, rc 2, before VBoxManage
 run_rt "$BOTH" f73a62f1 --install-from bogus
 if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ]; then
     pass "D18 bad --install-from value exits 2 before touching VBoxManage"
@@ -706,8 +585,6 @@ else
     fail_case "D18 bad --install-from: rc=$RC"; dump
 fi
 
-# D18b — aur: no container runtime answers refuses (its own rc 3), only
-# `info` was probed (docker then podman), nothing else ran
 FAKE_RUNTIME_NO_INFO=1 run_rt "$BOTH" f73a62f1 --install-from aur
 if [ "$RC" -eq 3 ] && [ "$(grep -cE '^(DOCKER|PODMAN) info$' "$LOG")" -eq 2 ] \
    && ! grep -qE '^(DOCKER|PODMAN) (run|exec|cp|stop)' "$LOG" \
@@ -718,8 +595,6 @@ else
     fail_case "D18b aur no-runtime refusal: rc=$RC"; dump
 fi
 
-# D18b2 — aur + --clone-gone is refused (rc 2) before any runtime is probed:
-# aur mode never stages a clone, so there is nothing for --clone-gone to remove
 run_rt "$BOTH" f73a62f1 --install-from aur --clone-gone
 if [ "$RC" -eq 2 ] && [ ! -s "$LOG" ] \
    && grep -qF -- <<<"$OUT" '--clone-gone is not supported with --install-from aur'; then
@@ -728,8 +603,6 @@ else
     fail_case "D18b2 aur clone-gone: rc=$RC"; dump
 fi
 
-# D18c — clone stays the default and byte-for-byte unaffected: same guest step
-# order as D1, and the [run] line now names it
 run_rt "$ALL_PASS" f73a62f1
 got=$(ssh_order "$LOG")
 if grep -qE '^\[run\] .*install-from=clone ' <<<"$OUT" \
@@ -739,11 +612,6 @@ else
     fail_case "D18c clone default: order='$got'"; dump
 fi
 
-# D18d — --install-from tarball: runs the REAL build-tarball.sh (HIMMEL_RT_TARBALL_NO_BUILD=1
-# skips only its npm build, a hermetic-test seam — see provenance-roundtrip.sh),
-# stages the built asset instead of the source tree (no stage/git-init step),
-# and every guest install/uninstall argv targets the extracted
-# ~/.local/share/himmel/current tree instead of /tmp/rt-src.
 HIMMEL_RT_TARBALL_NO_BUILD=1 run_rt "$ALL_PASS" f73a62f1 --install-from tarball
 got=$(ssh_order "$LOG")
 want='tarball-extract seed invA install-project install-user invB uninstall invC assert '
@@ -761,20 +629,9 @@ else
     fail_case "D18d tarball mode: rc=$RC order='$got' bin_ok=$bin_ok"; dump
 fi
 
-# =====================================================================
-# D19 — --install-from aur: the full round trip, hermetically, through a
-# fake docker. AUR_REF is f8ef4333 (post-S5), the first
-# commit on main carrying packaging/aur/{PKGBUILD,himmel.install} — f73a62f1
-# predates S5 and has neither file, so it cannot exercise this mode.
-# =====================================================================
 AUR_REF=f8ef4333e3f0e03bc540da932a09a3eb84696d67
 HIMMEL_RT_TARBALL_NO_BUILD=1 run_rt "$ALL_PASS" "$AUR_REF" --install-from aur
 got=$(container_order "$LOG")
-# pacman-remove runs BEFORE invC/assert: the
-# assert's himmelctl-gone check does a full-PATH `command -v himmelctl`,
-# which reaches pacman's own /usr/bin/himmelctl too, so the aur package must
-# already be removed by the time the assert observes state -- the real
-# round trip's guest run is what surfaced this ordering bug.
 want='seed invA install-project install-user invB uninstall pacman-remove invC assert '
 if [ "$RC" -eq 0 ] && [ "$got" = "$want" ] \
    && grep -qE '^\[run\] .*install-from=aur .*runtime=docker image=archlinux:base-devel guest-user=builder$' <<<"$OUT" \
@@ -788,7 +645,6 @@ else
     fail_case "D19 aur hermetic green: rc=$RC order='$got'"; dump
 fi
 
-# D19b — podman is tried only when docker's `info` refuses (autodetect order)
 FAKE_DOCKER_ONLY_FAIL=1 HIMMEL_RT_TARBALL_NO_BUILD=1 run_rt "$ALL_PASS" "$AUR_REF" --install-from aur
 if grep -qE '^\[run\] .*runtime=podman ' <<<"$OUT"; then
     pass "D19b docker refusing 'info' falls back to podman"

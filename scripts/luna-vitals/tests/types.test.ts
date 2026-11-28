@@ -8,13 +8,13 @@ test("validateRow rejects non-ISO date, non-finite value, empty metric/source", 
   expect(() => validateRow({ metric: "migraine", date: "2024-06-14", value: NaN, source: "x" })).toThrow(/numeric/);
   expect(() => validateRow({ metric: "", date: "2024-06-14", value: 3, source: "x" })).toThrow(/metric/);
   expect(() => validateRow({ metric: "migraine", date: "2024-06-14", value: 3, source: "" })).toThrow(/source/);
-  validateRow({ metric: "migraine", date: "2024-06-14", value: 3, source: "daily/2024-06-14.md" }); // ok
+  validateRow({ metric: "migraine", date: "2024-06-14", value: 3, source: "daily/2024-06-14.md" });
 });
 
 test("validateRow rejects ISO-shaped but impossible calendar dates", () => {
   expect(() => validateRow({ metric: "migraine", date: "2024-02-30", value: 1, source: "x" })).toThrow(/calendar date/);
   expect(() => validateRow({ metric: "migraine", date: "2024-13-01", value: 1, source: "x" })).toThrow(/calendar date/);
-  validateRow({ metric: "migraine", date: "2024-02-29", value: 1, source: "x" }); // 2024 is a leap year — ok
+  validateRow({ metric: "migraine", date: "2024-02-29", value: 1, source: "x" });
 });
 
 test("readArtifact reports the path on a corrupt (non-JSON) artifact", async () => {
@@ -118,8 +118,6 @@ test("writeArtifact rejects a non-array warnings field", async () => {
 });
 
 test("readArtifact rejects a warnings entry that is an empty string", async () => {
-  // The `!w` branch of warningsError (as opposed to the `typeof w !== "string"` branch)
-  // — untested before, so a regression dropping it would still pass every other test.
   const p = join(tmpdir(), "luna-vitals-warnings-emptystring.json");
   await Bun.write(p, JSON.stringify({ bucket: "x", conflicts: [], rows: [], warnings: [""] }));
   await expect(readArtifact(p)).rejects.toThrow(/malformed artifact at.*"warnings"/);

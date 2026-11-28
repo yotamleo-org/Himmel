@@ -10,7 +10,6 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 
 const NOW = '2026-01-01T00:00:00Z';
 
-// Fixture data
 const FIXTURE_JIRA_ROWS = [{ key: 'HIMMEL-1', status: 'In Progress' }];
 const FIXTURE_PRS = [{ number: 7, state: 'OPEN', headRefName: 'feat/x' }];
 const FIXTURE_PORCELAIN = `worktree /path/to/feat-himmel-9
@@ -19,21 +18,15 @@ branch refs/heads/feat/himmel-9-active
 locked active work
 `;
 
-// Fixture readers that never touch the network or shell
 const fixtureReaders = {
   readJira: () => FIXTURE_JIRA_ROWS,
   readPRs: () => FIXTURE_PRS,
   readWorktrees: () => FIXTURE_PORCELAIN,
 };
 
-// ---------------------------------------------------------------------------
-// collectAll wiring
-// ---------------------------------------------------------------------------
-
 test('collectAll: wires each reader to its mapper with the same now', () => {
   const result = collectAll(NOW, fixtureReaders);
 
-  // Expected: jira + pr + git, in that order
   const expected = [
     ...jiraRecords(FIXTURE_JIRA_ROWS, NOW),
     ...prRecords(FIXTURE_PRS, NOW),
@@ -52,13 +45,10 @@ test('collectAll: passes now through to each mapper', () => {
 
 test('collectAll: order is jira → pr → git', () => {
   const result = collectAll(NOW, fixtureReaders);
-  // First record comes from jira reader
   assert.equal(result[0].source, 'jira');
   assert.equal(result[0].key, 'HIMMEL-1');
-  // Second record comes from pr reader
   assert.equal(result[1].source, 'pr');
   assert.equal(result[1].key, '#7');
-  // Third record comes from git reader (locked worktree)
   assert.equal(result[2].source, 'git');
   assert.equal(result[2].key, 'HIMMEL-9');
 });
@@ -84,22 +74,16 @@ test('collectAll: partial data — only jira returns records', () => {
   assert.equal(result[0].source, 'jira');
 });
 
-// ---------------------------------------------------------------------------
-// main wiring + append
-// ---------------------------------------------------------------------------
-
 test('main: writes records to ledger and returns summary string', () => {
   const dir = makeTmpDir('waw-collect-cli-');
   const ledger = join(dir, 'ledger.jsonl');
 
   const summary = main(['--ledger', ledger, '--now', NOW], { readers: fixtureReaders });
 
-  // The ledger should hold exactly the records collectAll produces
   const expectedCount = collectAll(NOW, fixtureReaders).length;
   const stored = readRecords(ledger).filter((r) => r.kind !== 'collection');
   assert.equal(stored.length, expectedCount, 'ledger should hold all collected records');
 
-  // Summary string should contain appended=N dropped=0
   assert.match(summary, /appended=\d+/);
   assert.match(summary, /dropped=0/);
   const match = summary.match(/appended=(\d+)/);
@@ -120,7 +104,6 @@ test('main: throws clear error when --ledger is missing', () => {
   );
 });
 
-// collect-path error hygiene mirrors the index path
 test('main([]) throws a UsageError for the missing-ledger case', () => {
   let thrown = null;
   try { main(['--now', NOW], { readers: fixtureReaders }); } catch (e) { thrown = e; }
@@ -129,7 +112,7 @@ test('main([]) throws a UsageError for the missing-ledger case', () => {
 });
 
 test('main throws a non-UsageError on a runtime fault (ledger path is a directory)', () => {
-  const dir = makeTmpDir('waw-collect-cli-'); // a directory, not a file
+  const dir = makeTmpDir('waw-collect-cli-');
   let thrown = null;
   try { main(['--ledger', dir, '--now', NOW], { readers: fixtureReaders }); } catch (e) { thrown = e; }
   assert.ok(thrown !== null, 'appending to a directory path must throw');
@@ -139,16 +122,11 @@ test('main throws a non-UsageError on a runtime fault (ledger path is a director
 test('main: works with only --ledger (no --now, uses default)', () => {
   const dir = makeTmpDir('waw-collect-cli-');
   const ledger = join(dir, 'ledger.jsonl');
-  // Should not throw; now defaults to new Date().toISOString()
   const summary = main(['--ledger', ledger], { readers: fixtureReaders });
   assert.match(summary, /appended=\d+/);
 });
 
 test('main: dropped > 0 branch — invalid record is counted and absent from ledger', () => {
-  // jiraRecords maps row.key directly to record.key.
-  // validateRecord rejects key==='' (REQUIRED check: obj[f] === '').
-  // So {key:'', status:'In Progress'} produces a dropped record, exercising the
-  // `if (r.dropped > 0) console.error(...)` branch in main.
   const dir = makeTmpDir('waw-collect-cli-');
   const ledger = join(dir, 'ledger.jsonl');
 
@@ -157,8 +135,8 @@ test('main: dropped > 0 branch — invalid record is counted and absent from led
     {
       readers: {
         readJira: () => [
-          { key: '', status: 'In Progress' },      // invalid — empty key → dropped
-          { key: 'HIMMEL-1', status: 'Done' },     // valid
+          { key: '', status: 'In Progress' },
+          { key: 'HIMMEL-1', status: 'Done' },
         ],
         readPRs: () => [],
         readWorktrees: () => '',
@@ -166,11 +144,9 @@ test('main: dropped > 0 branch — invalid record is counted and absent from led
     },
   );
 
-  // Summary must report exactly 1 dropped record
   assert.match(summary, /dropped=1/, 'summary should report dropped=1');
   assert.match(summary, /appended=1/, 'summary should report appended=1');
 
-  // The ledger should contain only the valid record, not the empty-key one
   const stored = readRecords(ledger).filter((r) => r.kind !== 'collection');
   assert.equal(stored.length, 1, 'ledger should hold exactly 1 valid record');
   assert.equal(stored[0].key, 'HIMMEL-1', 'only the valid record should be in the ledger');

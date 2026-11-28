@@ -35,7 +35,6 @@ done
 [ -f "$SETTINGS" ] || { echo "list-enforced-rules: no such file: $SETTINGS" >&2; exit 2; }
 [ -f "$PRECOMMIT" ] || { echo "list-enforced-rules: no such file: $PRECOMMIT" >&2; exit 2; }
 
-# name<TAB>event<TAB>matcher, in config order, first sighting of a (name,event,matcher) kept.
 hook_rows="$(jq -r '
     (.hooks // {}) | to_entries[] | .key as $ev
     | .value[] | (.matcher // "*") as $m

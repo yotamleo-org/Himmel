@@ -38,8 +38,6 @@ assert_contains() {
   esac
 }
 
-# Explicit template: BSD `mktemp -d` (stock macOS) requires one and exits
-# non-zero without it, so the suite would die before its first case there.
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/upgrade-rtk-test.XXXXXX")"
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null || true; }
 trap cleanup EXIT
@@ -51,10 +49,6 @@ INSTALL_DIR="$TMP_ROOT/install-scratch"
 FIX_DIR="$TMP_ROOT/installers"
 mkdir -p "$FIX_DIR"
 
-# write_fake_rtk <version> <ls-ok:0|1> — a self-contained fixture: the
-# version is a literal baked into the script text itself (not read from a
-# side-channel state file), so "restore the backup" is provably byte-for-byte
-# recoverable by a plain file copy.
 write_fake_rtk() {
   local version="$1" ls_ok="$2"
   cat > "$RTK_FIXTURE" <<EOF
@@ -71,12 +65,6 @@ EOF
   chmod +x "$RTK_FIXTURE"
 }
 
-# ---------------------------------------------------------------------------
-# installer fixtures (used via RTK_DOWNLOAD_CMD — the download/install seam)
-# ---------------------------------------------------------------------------
-
-# Success: writes a newer working fixture (ls probe ok) and stamps a marker
-# so a test can prove whether it was actually invoked.
 cat > "$FIX_DIR/install-ok.sh" <<'EOF'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/invoked-ok"
@@ -92,9 +80,6 @@ chmod +x "$RTK_BIN_PATH"
 EOF
 chmod +x "$FIX_DIR/install-ok.sh"
 
-# Simulated failed smoke test: --version correctly reports a newer build, but
-# the functional probe (`rtk ls <tmpdir>`) always fails -- exercises the
-# smoke-test-fails-not-install-fails branch specifically.
 cat > "$FIX_DIR/install-smoke-fail-ls.sh" <<'EOF'
 #!/usr/bin/env bash
 cat > "$RTK_BIN_PATH" <<'INNER'
@@ -109,8 +94,6 @@ chmod +x "$RTK_BIN_PATH"
 EOF
 chmod +x "$FIX_DIR/install-smoke-fail-ls.sh"
 
-# The install step itself fails outright (e.g. apt/network failure) --
-# $RTK_BIN_PATH is never touched.
 cat > "$FIX_DIR/install-cmd-fail.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 1
@@ -165,19 +148,11 @@ out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_INSTALL_DIR="$INS
       bash "$UPGRADE" 2>&1); rc=$?
 assert_rc "same version -> rc 0" 0 "$rc"
 assert_contains "already-current message" "already current" "$out"
-# The marker path must match what install-ok.sh actually writes:
-# the fixture used to stamp "$(dirname $0)/../invoked-ok" — one level ABOVE
-# $FIX_DIR — while this checked inside it, so the assertion could never fail and
-# silently proved nothing. A negative assertion that cannot fail is worse than
-# no assertion: it reads as coverage. Guard against the paths drifting apart
-# again by proving the marker CAN appear before trusting its absence.
 if [ -e "$FIX_DIR/invoked-ok" ]; then
   fail "install step ran despite already being current"
 else
   pass "install step never invoked when already current"
 fi
-# Self-check the assertion above is live: run the same fixture directly and
-# confirm it lands the marker where this test looks for it.
 bash "$FIX_DIR/install-ok.sh" >/dev/null 2>&1 || true
 if [ -e "$FIX_DIR/invoked-ok" ]; then
   pass "invoked-ok marker lands where the assertion looks (assertion is live)"
@@ -417,10 +392,6 @@ esac
 EOF
 chmod +x "$TARBALL_STAGE/rtk"
 tar czf "$TARBALL_DIR/rtk-x86_64-unknown-linux-musl.tar.gz" -C "$TARBALL_STAGE" rtk
-# Deliberately WRONG checksum -- simulates a tampered/attacker-controlled
-# checksums.txt, or a corrupted download. This is the exact scenario the
-# RED-first demo (paste in the PR/handover) proved the pre-fix script accepts
-# unconditionally: a corrupted "new" binary that merely passes --version + ls.
 printf 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef  rtk-x86_64-unknown-linux-musl.tar.gz\n' > "$TARBALL_DIR/checksums.txt"
 cat > "$BIN_DIR/curl" <<EOF
 #!/usr/bin/env bash
@@ -440,9 +411,6 @@ if [ -f "\$src" ]; then cp "\$src" "\$out"; exit 0; fi
 exit 22
 EOF
 chmod +x "$BIN_DIR/curl"
-# Precondition check (avoid a vacuous control): confirm sha256sum is on PATH
-# and the fixture curl actually serves the tarball+checksums, so a failure
-# below is caused by the mismatch check, not a missing stub.
 if ! command -v sha256sum >/dev/null 2>&1; then
   fail "checksum-mismatch precondition: sha256sum not on PATH -- this control cannot run"
 elif [ ! -s "$TARBALL_DIR/rtk-x86_64-unknown-linux-musl.tar.gz" ] || [ ! -s "$TARBALL_DIR/checksums.txt" ]; then

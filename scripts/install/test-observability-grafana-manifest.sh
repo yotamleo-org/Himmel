@@ -30,7 +30,6 @@ printf '{"version":1,"observability":{"grafana":true}}\n' > "$cfg_on"
 printf '{"version":1,"observability":{"enabled":true}}\n' > "$cfg_stack_only"
 export HIMMEL_LUNA_CONFIG_PATH="$cfg_off"
 
-# ── case a: manifest item exists, lints, and the closed shape rejects an extra field
 item=$(jq -c '[.items[] | select(.id == "observability-grafana")] | .[0] // empty' "$manifest_path")
 [ -n "$item" ] || fail "case a: no observability-grafana item in manifest.json"
 [ "$(echo "$item" | jq -r '.probe.type')" = "observability-grafana" ] || fail "case a: wrong probe.type: $item"
@@ -43,7 +42,6 @@ out=$(MANIFEST_PATH="$bad" "$node_bin" "$lint" 2>&1) && fail "case a: lint accep
 grep -q "unexpected field" <<< "$out" || fail "case a: lint rejection must name the unexpected field: $out"
 echo "ok: case a — manifest item lints and its probe shape is closed"
 
-# probe <config> <platform> <fixture-repo> -> JSON
 probe() {
   HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -e "
 const { runProbe } = require(process.argv[1]);
@@ -52,7 +50,6 @@ const ctx = { repoRoot: process.argv[3], targetPath: process.argv[3], scope: 'us
 console.log(JSON.stringify(runProbe(item, ctx)));
 " "$probes_lib" "$2" "$3"
 }
-# fixture repo whose install-grafana.sh status prints $1 and exits $2
 fixture_repo() {
   local d="$work/repo-$RANDOM"
   mkdir -p "$d/scripts/observability"
@@ -60,7 +57,6 @@ fixture_repo() {
   echo "$d"
 }
 
-# ── case b: probe tri-state + clean absences
 out=$(probe "$cfg_off" linux "$repo_root")
 if ! { [ "$(echo "$out" | jq -r '.actual')" = absent ] && [ "$(echo "$out" | jq -r '.cleanAbsence')" = true ]; }; then
   fail "case b: not opted in must be a clean absence: $out"
@@ -92,7 +88,6 @@ out=$(probe "$cfg_on" linux "$none_repo")
 [ "$(echo "$out" | jq -r '.cleanAbsence // empty')" = "" ] || fail "case b: an opted-in absence is a true alarm, no cleanAbsence: $out"
 echo "ok: case b — probe: clean absences, present, degraded, absent"
 
-# ── case c: status-report reads the clean absence as n/a with the opt-in remedy
 out=$("$node_bin" -e "
 const { statusReport } = require(process.argv[1]);
 const manifest = { items: [{ id: 'observability-grafana', kind: 'scheduler', scopes: ['user'], profiles: ['core','all'], deps: [], probe: { type: 'observability-grafana' } }] };
@@ -107,7 +102,6 @@ else
   echo "ok: case c — skipped off Linux (the probe is Linux-only)"
 fi
 
-# ── case d: install-engine plan
 plan() {
   HIMMEL_LUNA_CONFIG_PATH="$1" "$node_bin" -e "
 const ie = require(process.argv[1]);

@@ -32,30 +32,13 @@
 # shellcheck disable=SC2329  # same as SC2317 (alias in newer shellcheck versions)
 set -uo pipefail
 
-# Exercise the shipped watchdog defaults, not operator/lane overrides inherited
-# from the session running this suite.
 unset ANTHROPIC_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID
 unset AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CACHE AUTO_ARM_STATE_DIR
 unset AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_MAX_ARM_FAILURES
 unset AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS AUTO_ARM_BIN
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# mk_empty_fleet_stub <dir> — hermetic FLEET_PS_CMD/FLEET_PROC fixture with
-# ZERO candidate workers, so the usage-preflight.sh fleet-cap census below reads
-# a deterministic empty fleet instead of the real ambient process table
-# (these cases test the BANK threshold, not the
-# fleet cap, and must not depend on how many workers happen to be running on
-# the station at test time). The cap is gate policy, read from
-# $HOME/.himmel/config.json under HIMMEL_POLICY_FOLLOWS_HOME=1, never the env,
-# so the stub pins it to 4 there.
 mk_empty_fleet_stub() {
   local dir="$1"
   mkdir -p "$dir/proc" "$HOME/.himmel"
@@ -66,7 +49,7 @@ mk_empty_fleet_stub() {
 
 STATUSLINE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PRODUCER="$STATUSLINE_DIR/usage-cache-producer.sh"
-COMPOSER="$STATUSLINE_DIR/hud-custom-lines.sh"   # the real driver
+COMPOSER="$STATUSLINE_DIR/hud-custom-lines.sh"
 CAP_RESET="$STATUSLINE_DIR/../handover/cap-reset-time.sh"
 AUTO_ARM="$STATUSLINE_DIR/../hooks/auto-arm-on-cap.sh"
 RESUME_SLOT="$STATUSLINE_DIR/../handover/resume-slot.sh"
@@ -77,8 +60,6 @@ for f in "$PRODUCER" "$CAP_RESET" "$AUTO_ARM" "$RESUME_SLOT" "$PREFLIGHT"; do
   [ -f "$f" ] || { echo "FATAL: missing script under contract: $f"; exit 1; }
 done
 
-# All per-case mktemp -d workdirs land under one suite TMPDIR, swept on exit
-# (CR codex-6 — same sweep as the producer test).
 SUITE_TMP=$(mktemp -d)
 export TMPDIR="$SUITE_TMP"
 trap 'rm -rf "$SUITE_TMP"' EXIT
@@ -97,11 +78,6 @@ run_test() {
   fi
 }
 
-# produce_cache <workdir> <five_util> <seven_util>
-# Runs the PRODUCER on a rates-path stdin fixture; cache lands at
-# <workdir>/cache.json (hud at <workdir>/hud.json). resets_at values are
-# fixed far-future ISO with explicit +00:00 offset (parseable by the
-# consumers' py-armor fromisoformat path on every python version).
 produce_cache() {
   local w="$1" five="$2" seven="$3"
   CLAUDE_USAGE_CACHE="$w/cache.json" HUD_USAGE_SNAPSHOT="$w/hud.json" \
@@ -110,7 +86,7 @@ produce_cache() {
 EOF
 }
 
-produce_cache_oauth() { # <workdir> <five> <seven>
+produce_cache_oauth() {
   local w="$1" five="$2" seven="$3"
   export CLAUDE_USAGE_CACHE="$w/cache.json"; export HUD_USAGE_SNAPSHOT="$w/hud.json"
   printf '%s' '{"five_hour":{"utilization":1},"seven_day":{"utilization":1},"extra_usage":{}}' > "$w/cache.json"
@@ -122,12 +98,6 @@ produce_cache_oauth() { # <workdir> <five> <seven>
   printf '%s' '{"model":{"display_name":"Claude"}}' | bash "$PRODUCER"
 }
 
-# produce_cache_via_composer <workdir> <five_util> <seven_util>
-# drive the cache through the REAL render-time driver
-# (hud-custom-lines.sh), not the producer in isolation. Same rates-path stdin
-# fixture, wrapped in a render JSON. WAW off (skip the segment subprocess) and an
-# isolated all-sessions cache dir keep it hermetic + fast; the composer's
-# freshness-gated producer spawn writes the same consumer cache.
 produce_cache_via_composer() {
   local w="$1" five="$2" seven="$3"
   CLAUDE_USAGE_CACHE="$w/cache.json" HUD_USAGE_SNAPSHOT="$w/hud.json" \
@@ -137,9 +107,6 @@ produce_cache_via_composer() {
 EOF
 }
 
-# run_arm_hook <statedir> <cache> <armlog> <handoverdir> <stderrlog>
-# Full-hook invocation, existing test-auto-arm-on-cap.sh idiom: stub arm
-# via AUTO_ARM_BIN, isolate state/handover/quota-ledger, stdin closed.
 run_arm_hook() {
   local s="$1" c="$2" alog="$3" hdir="$4" elog="$5"
   AUTO_ARM_STATE_DIR="$s" AUTO_ARM_CACHE="$c" \
@@ -149,15 +116,10 @@ run_arm_hook() {
   bash "$AUTO_ARM" </dev/null >/dev/null 2>"$elog"
 }
 
-# Shared stub arm (records args, exits 0). STUB_DIR lands under SUITE_TMP
-# (TMPDIR is exported above) and rides its EXIT sweep — do NOT add a second
-# EXIT trap here: bash traps REPLACE, they don't stack (CR independent-1).
 STUB_DIR=$(mktemp -d)
 ARM_STUB="$STUB_DIR/arm-stub.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "$@" >> "${ARM_LOG_PATH}"' 'exit 0' > "$ARM_STUB"
 chmod +x "$ARM_STUB"
-
-# --- cases --------------------------------------------------------------------
 
 run_test "(1) cap-reset-time.sh reads the produced cache -> valid HH:MM (five-hour + seven-day)" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
@@ -174,10 +136,8 @@ run_test "(2a) auto-arm-on-cap.sh below threshold: utilization read is non-null,
   S="$W/state"; mkdir -p "$S"; H="$W/handovers"; mkdir -p "$H";
   run_arm_hook "$S" "$W/cache.json" "$W/arm.log" "$H" "$W/stderr.log";
   rc=$?; [ "$rc" -eq 0 ] || exit 1;
-  # guard: a null/unusable utilization would warn on stderr
   grep -q "utilization is null" "$W/stderr.log" && exit 1;
   grep -q "MALFUNCTION" "$W/stderr.log" && exit 1;
-  # real check ran (throttle marker), and below-threshold did not arm
   [ -f "$S/auto-arm-last-check" ] || exit 1;
   [ -e "$W/arm.log" ] && exit 1;
   exit 0;
@@ -190,11 +150,9 @@ run_test "(2b) auto-arm-on-cap.sh above threshold: utilization parsed from produ
   S="$W/state"; mkdir -p "$S"; H="$W/handovers"; mkdir -p "$H";
   run_arm_hook "$S" "$W/cache.json" "$W/arm.log" "$H" "$W/stderr.log";
   rc=$?;
-  # a TRIP exits 2 by design (one-shot block) — test-auto-arm-on-cap.sh:125 idiom
   [ "$rc" -eq 2 ] || exit 1;
   grep -q "MALFUNCTION" "$W/stderr.log" && exit 1;
   grep -q "RESUME ARMED" "$W/stderr.log" || exit 1;
-  # the 95% utilization was READ as a number (proves non-null path end-to-end)
   [ -f "$W/arm.log" ] || exit 1;
   exit 0;
 '
@@ -257,8 +215,6 @@ run_test "(4c) HIMMEL-1866: partial fetch cannot make stale seven_day fresh" '
   grep -q "FLEET native=0 claudex=0 openrouter=0 reserved=0 total=0/4" "$W/pf.err" || exit 1;
 '
 
-# --- account-mismatched cache -> every DECISION consumer treats it as UNKNOWN, preserving its own existing missing/unusable-cache contract exactly ---
-
 run_test "(7a) HIMMEL-1712: cap-reset-time.sh treats an account-mismatched cache as UNKNOWN (same exit 3 as a missing resets_at)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7a.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
@@ -309,35 +265,27 @@ run_test "(7d) HIMMEL-1712: usage-preflight.sh treats an account-mismatched cach
   grep -q "account" "$W/pf.err" || exit 1;
 '
 
-# --- same contract, via the REAL composer driver ---------
 run_test "(5) composer-DRIVEN cache satisfies the full cap-guard contract (real 2.3 driver)" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-contract-test\"}}" > "$HOME/.claude.json";
   produce_cache_via_composer "$W" 55.5 22.2 || exit 1;
   [ -f "$W/cache.json" ] || exit 1;
-  # five_hour/seven_day are JSON objects with numeric utilization (schema).
   [ "$(jq -r ".five_hour.utilization" "$W/cache.json")" = "55.5" ] || exit 1;
   [ "$(jq -r ".seven_day.utilization" "$W/cache.json")" = "22.2" ] || exit 1;
-  # consumer 1: cap-reset-time reads resets_at -> HH:MM.
   bash "$CAP_RESET" --cache "$W/cache.json" --max-age 0 | grep -Eq "^([01][0-9]|2[0-3]):[0-5][0-9]$" || exit 1;
-  # consumer 2: auto-arm reads a non-null utilization, no MALFUNCTION.
   S="$W/state"; mkdir -p "$S"; H="$W/handovers"; mkdir -p "$H";
   run_arm_hook "$S" "$W/cache.json" "$W/arm.log" "$H" "$W/stderr.log";
   grep -q "utilization is null" "$W/stderr.log" && exit 1;
   grep -q "MALFUNCTION" "$W/stderr.log" && exit 1;
-  # consumer 3: resume-slot shape guard passes.
   bash "$RESUME_SLOT" --cache "$W/cache.json" --max-age 0 2>"$W/rs.err" >/dev/null || exit 1;
   grep -q "schema mismatch" "$W/rs.err" && exit 1;
   exit 0;
 '
 
-# A stub producer (HIMMEL_USAGE_PRODUCER seam) that LOGS every invocation, so we
-# can OBSERVE the composer's freshness-gated fork directly (not merely the
-# producer's own internal throttle). It also drains stdin so the pipe never blocks.
 STUB_PROD="$STUB_DIR/stub-producer.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null 2>&1 || true' 'echo x >> "$STUB_PROD_LOG"' > "$STUB_PROD"
 chmod +x "$STUB_PROD"
-compose_with_stub() {   # <workdir> <ttl-or-empty>   (env used: expansion-safe assignment)
+compose_with_stub() {
   local w="$1" ttl="$2"
   env CLAUDE_USAGE_CACHE="$w/cache.json" HUD_USAGE_SNAPSHOT="$w/hud.json" HIMMEL_WHERE_ARE_WE=0 \
     CLAUDE_ALL_SESSIONS_CACHE_DIR="$w" HIMMEL_USAGE_PRODUCER="$STUB_PROD" STUB_PROD_LOG="$w/prod.log" \
@@ -349,17 +297,15 @@ JSON
 
 run_test "(6) composer freshness-gate: a FRESH consumer cache SKIPS the producer FORK (observed via stub)" '
   W=$(mktemp -d); : > "$W/prod.log";
-  printf "%s" "{\"five_hour\":{\"utilization\":55.5}}" > "$W/cache.json";   # fresh (just written)
+  printf "%s" "{\"five_hour\":{\"utilization\":55.5}}" > "$W/cache.json";
   compose_with_stub "$W" "";
-  [ ! -s "$W/prod.log" ] || exit 1;                       # stub NOT invoked -> fork avoided
-  # TTL=0 bypasses the gate -> the stub IS invoked (fork happens).
+  [ ! -s "$W/prod.log" ] || exit 1;
   : > "$W/prod.log";
   compose_with_stub "$W" 0;
-  [ -s "$W/prod.log" ] || exit 1;                         # stub invoked
+  [ -s "$W/prod.log" ] || exit 1;
   exit 0;
 '
 
-# --- summary ------------------------------------------------------------------
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

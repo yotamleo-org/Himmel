@@ -82,21 +82,10 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 if [ ! -f "$KNOWN_MKTS" ]; then
-    # NOT "nothing to update": that is the rc-0
-    # empty-selection wording, and reusing it on an rc-2 path made a
-    # could-not-look read like a successful empty run — the exact distinction
-    # this script's exit codes exist to keep.
     echo "update-marketplaces: CANNOT RUN — no known_marketplaces.json at $KNOWN_MKTS; the installed marketplaces were NOT checked." >&2
     exit 2
 fi
 
-# Emit one NAME per line for every manual-tier row. A malformed file raises,
-# python3 exits non-zero, and we report rc 2 rather than treating "no rows" as
-# "nothing to do" — silence from a parse failure must never read as clean.
-#
-# `himmel` is skipped here as well as by the autoUpdate filter (see the header):
-# two independent reasons, so a future known_marketplaces.json that flips
-# himmel's autoUpdate to false cannot silently pull it into this loop.
 rows="$(python3 - "$KNOWN_MKTS" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -140,7 +129,6 @@ if [ -z "$rows" ]; then
     exit 0
 fi
 
-# Strip a trailing CR from row names before marketplace lookup.
 _strip_cr() { printf '%s' "${1%$'\r'}"; }
 
 if [ "$mode" = "check" ]; then
@@ -166,15 +154,6 @@ while IFS= read -r name; do
     name="$(_strip_cr "$name")"
     [ -n "$name" ] || continue
     echo "    ==> claude plugin marketplace update $name"
-    # No `set -e` in this script and no `||` short-circuit that would skip the
-    # rest: every row is attempted regardless of what the previous row did.
-    # </dev/null is load-bearing, not decoration (CodeRabbit, PR #1928): this
-    # loop is fed by a here-document, and a child that reads stdin would EAT the
-    # remaining rows. The loop would then skip them and report success without
-    # ever attempting them — a silent partial sweep reported as clean, which is
-    # exactly the failure mode this script exists to prevent. The test stub does
-    # not read stdin, so no test can catch a regression here; the redirect is
-    # the guarantee.
     if "$CLAUDE_BIN" plugin marketplace update "$name" </dev/null; then
         updated="$updated $name"
     else

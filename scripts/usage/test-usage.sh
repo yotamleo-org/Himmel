@@ -15,11 +15,11 @@ T1=HIMMEL-9001; T2=HIMMEL-9002; T7=HIMMEL-7777
 trap 'rm -rf "$ROOT"' EXIT
 PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
 FAIL=0
-check() { # label expected actual
+check() {
   if [ "$2" != "$3" ]; then echo "FAIL: $1 -- expected [$2] got [$3]" >&2; FAIL=1; else echo "ok: $1"; fi
 }
 
-row() { # sid sidechain ts req in cr cc out
+row() {
   printf '{"type":"assistant","sessionId":"%s","isSidechain":%s,"timestamp":"%s","requestId":"%s","message":{"usage":{"input_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":%s,"output_tokens":%s}}}\n' "$@"
 }
 WORKER="aaaaaaaa-0000-0000-0000-000000000001"
@@ -59,7 +59,6 @@ L
 STORE="$ROOT/store"
 run() { bash "$COMPUTE" --projects "$PROJ" --ledger "$LEDGER" --range HIMMEL-9001..HIMMEL-9002 "$@"; }
 
-# 1. per-session totals equal usage-attribution.sh on the same fixture
 BA="$(bash "$BANK" "$PROJ")"
 ba_worker="$(printf '%s\n' "$BA" | grep -F "| $T1-N1-thing | slug" | awk -F' [|] ' '{print $4"/"$5"/"$6"/"$7"/"$8}')"
 OUT="$(run --print)"
@@ -69,26 +68,22 @@ check "worker totals match bank-attribution" "$ba_worker" "$rec_worker"
 check "worker totals literal (dedup'd turn)" "2/21/201/11/41" "$rec_worker"
 check "subagent tokens carried" "1/50/500/25/100" "$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="HIMMEL-9001-N1-thing")|"\(.sub_turns)/\(.sub_input)/\(.sub_cache_read)/\(.sub_cache_create)/\(.sub_output)"')"
 
-# 2. separate fields per kind
 check "judge kind separate" "judge" "$(printf '%s' "$rec" | jq -r '.legs[]|select(.name=="HIMMEL-9001-judge-call").kind')"
 check "totals.leg has no judge" "21" "$(printf '%s' "$rec" | jq -r '.totals.leg.input')"
 check "totals.judge" "4" "$(printf '%s' "$rec" | jq -r '.totals.judge.input')"
 check "chief not attributed to ticket" "0" "$(printf '%s' "$rec" | jq -r '.totals.console.input')"
 check "chief pool record, unallocated" "3" "$(printf '%s\n' "$OUT" | jq -r 'select(.ticket=="_chief")|.totals.console.input')"
 
-# 3. CR
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
 check "cr est tokens" "1500" "$(printf '%s' "$rec" | jq -r '.cr.est_tokens')"
 
-# explicit inputs that are missing fail closed and write nothing
 FC="$ROOT/store-fc"
 rc=0; bash "$COMPUTE" --projects "$PROJ" --ledger "$ROOT/no-such-ledger" --range HIMMEL-9001..HIMMEL-9002 --store "$FC" >/dev/null 2>&1 || rc=$?
 check "missing explicit ledger fails closed" "1" "$rc"
 rc=0; bash "$COMPUTE" --projects "$ROOT/no-such-dir" --ledger "$LEDGER" --range HIMMEL-9001..HIMMEL-9002 --store "$FC" >/dev/null 2>&1 || rc=$?
 check "missing explicit projects fails closed" "1" "$rc"
 check "fail-closed runs wrote nothing" "no" "$([ -e "$FC" ] && echo yes || echo no)"
-# selector validation: --tickets as strict as --range, nothing-matches and conflicts fail closed
 sel() { rc=0; bash "$COMPUTE" --projects "$PROJ" --ledger "$LEDGER" --store "$FC" "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 check "--tickets bad key fails" "1" "$(sel --tickets 'not a key')"
 check "--tickets empty element fails" "1" "$(sel --tickets "$T1,")"
@@ -96,7 +91,6 @@ check "--tickets matching nothing fails" "1" "$(sel --tickets "$T7")"
 check "--tickets valid still works" "0" "$(sel --tickets "$T1" --print)"
 check "--since empty fails" "1" "$(sel --since '' --print)"
 check "--range with --tickets fails" "1" "$(sel --range "$T1..$T2" --tickets "$T1" --print)"
-# every value-taking flag: empty or missing value fails closed
 for flag in --projects --ledger --store --range --tickets --since; do
   check "$flag empty value fails" "1" "$(sel "$flag" '' --print)"
   check "$flag missing value fails" "1" "$(sel "$flag")"
@@ -105,7 +99,6 @@ done
 printf '%s\n' '{"kind":"avail","ts":"2026-01-01T03:00:00Z","branch":"feat/himmel-9001-thing","head":"h3","model":"codex","status":"unavailable"}' >> "$LEDGER"
 check "unavailable avail not a round" "2" "$(run --print | jq -r 'select(.ticket=="HIMMEL-9001")|.cr.rounds')"
 
-# 4. idempotency: byte-identical print + store unchanged on rerun
 OUT2="$(run --print)"
 check "print byte-identical" "$OUT" "$OUT2"
 run --store "$STORE" >/dev/null
@@ -113,19 +106,15 @@ h1="$(cksum < "$STORE/records.jsonl")"
 run --store "$STORE" >/dev/null
 check "store byte-identical on rerun" "$h1" "$(cksum < "$STORE/records.jsonl")"
 
-# 5. append-only: changed input appends a new version, old lines kept
 before="$(jq -c 'select(.ticket != null)' "$STORE/records.jsonl" | wc -l | tr -d ' ')"
 row $WORKER false 2026-01-01T00:00:09.000Z r3 1 1 1 1 >> "$SLUG/$WORKER.jsonl"
 run --store "$STORE" >/dev/null
 after="$(jq -c 'select(.ticket != null)' "$STORE/records.jsonl" | wc -l | tr -d ' ')"
 check "changed input appends one version" "$((before + 1))" "$after"
 
-# 6. consumer read test (no JSONL touched)
 check "read latest turns" "3" "$(bash "$READ" --store "$STORE" --ticket HIMMEL-9001 | jq -r '.legs[]|select(.name=="HIMMEL-9001-N1-thing").turns')"
 check "read all versions" "2" "$(bash "$READ" --store "$STORE" --ticket "$T1" --all | wc -l | tr -d ' ')"
 
-# 6b. two concurrent runs on a fresh store publish ONE record per ticket
-# (the lock spans compute+append, so the second run sees the first's line)
 STORE2="$ROOT/store2"
 run --store "$STORE2" >/dev/null & p1=$!
 run --store "$STORE2" >/dev/null & p2=$!
@@ -133,11 +122,8 @@ wait "$p1"; wait "$p2"
 check "concurrent runs: one record per ticket" "1" "$(jq -r 'select(.ticket=="HIMMEL-9001")|.ticket' "$STORE2/records.jsonl" | wc -l | tr -d ' ')"
 check "concurrent runs: lock released" "no" "$([ -d "$STORE2/.lock" ] && echo yes || echo no)"
 
-# 7. no message text anywhere in the output
 check "no transcript text leaks" "0" "$(grep -c 'SECRETSENTINEL' "$STORE/records.jsonl" || true)"
 
-# 8. PR/CI join: a stub gh, never the network. Fixtures are files
-# the stub prints; GHFAIL / GHWANT_REPO make it fail like auth or a wrong repo.
 STUB="$ROOT/stub"; mkdir -p "$STUB" "$ROOT/dir with space"
 cat > "$STUB/gh" <<'STUBEOF'
 #!/usr/bin/env bash
@@ -199,11 +185,10 @@ echo '[{"number":8,"state":"OPEN","title":"HIMMEL-9001 z","headRefName":"b"}]' >
 echo '[{"databaseId":20,"status":"completed","conclusion":"success","createdAt":"2026-01-01T00:00:00Z","startedAt":"2026-01-01T00:01:00Z","updatedAt":"2026-01-01T00:00:50Z"},
  {"databaseId":21,"status":"completed","conclusion":"success","createdAt":"2026-01-01T00:00:00Z","startedAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:05:00Z"}]' > "$ROOT/fix5/run-b.json"
 
-# the join fails closed: a failing gh writes nothing and leaves prior versions alone
 SJ="$ROOT/store-join"
 jrun --store "$SJ" >/dev/null
 hj="$(cksum < "$SJ/records.jsonl")"
-row $WORKER false 2026-01-01T00:00:20.000Z r4 1 1 1 1 >> "$SLUG/$WORKER.jsonl"   # input changed: a good run WOULD append
+row $WORKER false 2026-01-01T00:00:20.000Z r4 1 1 1 1 >> "$SLUG/$WORKER.jsonl"
 frc() { rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 check "gh auth failure exits non-zero" "1" "$(GHFAIL=1 frc jrun --store "$SJ")"
 check "wrong repo (gh error) exits non-zero" "1" "$(GHWANT_REPO=x/y frc jrun --store "$SJ")"
@@ -225,19 +210,16 @@ check "failed run on a fresh store" "1" "$(GHFAIL=1 frc jrun --store "$SF")"
 check "failed fresh run stored nothing" "no" "$([ -e "$SF/records.jsonl" ] && echo yes || echo no)"
 check "good run still appends after the aborts" "0" "$(frc jrun --store "$SJ")"
 
-# a --gh path with a space works; the repo is pinned whatever the cwd
 : > "$GHLOG"
 check "--gh path with a space works" "0" "$(frc run --repo o/r --gh "$ROOT/dir with space/gh" --print)"
 mkdir -p "$ROOT/elsewhere"
 (cd "$ROOT/elsewhere" && jrun --print >/dev/null)
 check "gh was called" "yes" "$([ -s "$GHLOG" ] && echo yes || echo no)"
 check "every gh call pinned -R o/r" "0" "$(grep -vcE '^(pr|run) list -R o/r ' "$GHLOG" || true)"
-# join flags are validated
 check "--gh without --repo fails" "1" "$(frc run --gh "$STUB/gh" --print)"
 check "--repo malformed fails" "1" "$(frc run --repo 'not a repo' --print)"
 check "--repo empty value fails" "1" "$(frc run --repo '' --print)"
 
-# usage-read.sh waits on the store lock (no torn read) and releases it
 mkdir "$SJ/.lock"
 bash "$READ" --store "$SJ" > "$ROOT/read.out" 2>&1 & rp=$!
 sleep 1
@@ -247,18 +229,16 @@ rc=0; wait "$rp" || rc=$?
 check "reader proceeds once the lock drops" "0" "$rc"
 check "reader released its own lock" "no" "$([ -d "$SJ/.lock" ] && echo yes || echo no)"
 
-# a store the reader cannot lock is read lock-free, but a torn last line fails closed
 RO="$ROOT/store-ro"; mkdir "$RO"; cp "$SJ/records.jsonl" "$RO/records.jsonl"; chmod 555 "$RO"
 if [ -w "$RO" ]; then
   echo "skip: store stays writable for this user (privileged runner); lock-free read path not exercised"
 else
   check "read-only store with an intact file is read" "0" "$(frc bash "$READ" --store "$RO")"
-  chmod 755 "$RO"; printf '{"ticket":"HIMMEL-1"}' >> "$RO/records.jsonl"; chmod 555 "$RO"   # valid JSON, newline not yet written
+  chmod 755 "$RO"; printf '{"ticket":"HIMMEL-1"}' >> "$RO/records.jsonl"; chmod 555 "$RO"
   check "read-only store with a torn last line aborts" "1" "$(frc bash "$READ" --store "$RO")"
 fi
 chmod 755 "$RO"
 
-# an unknown run status aborts the whole run (gh's set only)
 cp -R "$GHFIX" "$ROOT/fix-status"
 echo '[{"databaseId":1,"status":"bogus","conclusion":"","createdAt":"2026-01-01T00:00:00Z","startedAt":null,"updatedAt":"2026-01-01T00:00:10Z"}]' > "$ROOT/fix-status/run-feat_himmel-9001-thing.json"
 hs="$(cksum < "$SJ/records.jsonl")"
@@ -269,11 +249,6 @@ for st in queued in_progress completed waiting requested pending; do
   check "gh status $st is accepted" "0" "$(GHFIX="$ROOT/fix-status" frc jrun --print)"
 done
 
-# --- ci-minutes.sh: billed minutes per run, listing paged past 1,000 ---
-# A stub gh serves a runs listing like the real one: --paginate returns pages of 100
-# rows, a filtered window returns at most 1,000 rows however large total_count is,
-# and /timing answers 404 for a run with no billing answer. REAL is one real
-# run's /timing answer (yotamleo-org/Himmel run 41372286597, 2026-11-05).
 CIM="$HERE/ci-minutes.sh"
 CD="$ROOT/cim"; mkdir -p "$CD/bin"
 UNTIL="2026-11-05T12:00:00Z"
@@ -304,18 +279,17 @@ case "$ep" in
 esac
 STUB
 chmod +x "$CD/bin/gh"
-gen_runs() { # first_id count spacing_secs wall_secs -> runs.json on stdout (created_at = window start + n*spacing)
+gen_runs() {
   jq -nc --argjson id0 "$1" --argjson n "$2" --argjson sp "$3" --argjson w "$4" --argjson base "$FROM_E" \
     '[range(0; $n) | ($base + . * $sp) as $s | {id: ($id0 + .), name: "CI", created_at: ($s | todate), run_started_at: ($s | todate), updated_at: ($s + $w | todate)}]'
 }
-cim() { # fixture-dir store args...
+cim() {
   local fx="$1" st="$2"; shift 2
   CIM_FIX="$fx" CIM_LOG="$CD/gh.log" bash "$CIM" "$@" --repo o/r --days 7 --until "$UNTIL" --store "$st" --gh "$CD/bin/gh"
 }
 nrows() { cat "$1" 2>/dev/null | wc -l | tr -d ' '; }   # read-sink-ok: callers pass only ledger paths under the suite's own mktemp dir
 circ() { local rc=0; cim "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 
-# (a) pagination: 2,500 runs over a window the API caps at 1,000 rows, all land
 F1="$CD/fx-2500"; mkdir -p "$F1"; gen_runs 100000 2500 241 60 > "$F1/runs.json"; echo '{}' > "$F1/timing.json"
 S1="$CD/store-2500"; : > "$CD/gh.log"
 check "2,500 runs: writer exits 0" "0" "$(circ "$F1" "$S1" write)"
@@ -324,18 +298,15 @@ check "2,500 runs: one row per run" "2500" "$(nrows "$S1/ci-minutes.jsonl")"
 : > "$CD/gh.log"
 check "rerun on the same window exits 0" "0" "$(circ "$F1" "$S1" write)"
 check "rerun appends no second row for a run id" "2500" "$(nrows "$S1/ci-minutes.jsonl")"
-# control: a 40-run window is one listing call, 40 rows
 F2="$CD/fx-40"; mkdir -p "$F2"; gen_runs 200000 40 1000 60 > "$F2/runs.json"; echo '{}' > "$F2/timing.json"
 S2="$CD/store-40"; : > "$CD/gh.log"
 check "40 runs: writer exits 0" "0" "$(circ "$F2" "$S2" write)"
 check "40 runs: 40 rows" "40" "$(nrows "$S2/ci-minutes.jsonl")"
 check "40 runs: one listing call" "1" "$(grep -c 'actions/runs?' "$CD/gh.log")"
-# a second that holds more runs than the API will ever return fails closed, stores nothing
 F3="$CD/fx-dense"; mkdir -p "$F3"; gen_runs 300000 1200 0 60 > "$F3/runs.json"; echo '{}' > "$F3/timing.json"
 check "1,200 runs in one second: fails closed" "1" "$(circ "$F3" "$CD/store-dense" write)"
 check "truncated window stored nothing" "0" "$(nrows "$CD/store-dense/ci-minutes.jsonl")"
 
-# (b) billed minutes beside wall minutes; (c) absent billing is "unknown", a real 0 stays 0
 F4="$CD/fx-bill"; mkdir -p "$F4"
 jq -nc '[{id: 7001, name: "CI", created_at: "2026-11-01T10:00:00Z", run_started_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:04:00Z"},
          {id: 7002, name: "CI", created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"},
@@ -351,17 +322,13 @@ check "A+B billed sum 19, wall sum 9" "19/9" "$(jq -rs '[.[] | select(.run_id==7
 check "run with no billing answer is the string unknown, not 0" '"unknown"' "$(jq -c 'select(.run_id==7003) | .billed_min' "$LG")"
 check "real answer of 0 billed ms stays the number 0" "0" "$(jq -c 'select(.run_id==7004) | .billed_min' "$LG")"
 
-# (d) report: billed next to wall, unknowns on their own line, run count beside gh's total_count
 REP="$(CIM_FIX="$F4" CIM_LOG="$CD/gh.log" bash "$CIM" report --repo o/r --days 7 --until "$UNTIL" --store "$S4" --gh "$CD/bin/gh" 2>&1)" || REP="rc=$? $REP"
 check "report: minutes line, billed beside wall" "yes" "$(grep -qx 'minutes: billed=19 wall=14' <<<"$REP" && echo yes || echo no)"
 check "report: unknown runs on their own line" "yes" "$(grep -qx 'billed_unknown_runs: 1' <<<"$REP" && echo yes || echo no)"
 check "report: run count beside gh total_count" "yes" "$(grep -qx 'runs: 4  gh_total_count: 4' <<<"$REP" && echo yes || echo no)"
-# a timing failure that is not a 404/410 (rate limit, server error) aborts, never becomes unknown
 F5="$CD/fx-502"; mkdir -p "$F5"; gen_runs 400000 3 1000 60 > "$F5/runs.json"; echo '{}' > "$F5/timing.json"; : > "$F5/timing-fail"
 check "non-404 timing failure aborts the run" "1" "$(circ "$F5" "$CD/store-502" write)"
 check "non-404 timing failure stored no unknown row" "0" "$(nrows "$CD/store-502/ci-minutes.jsonl")"
-# (e) a rerun of a recorded run (same id, higher run_attempt, new timing) replaces its row:
-# the id is stored once with the new attempt's minutes; the same attempt listed again stays untouched
 F6="$CD/fx-rerun"; mkdir -p "$F6"
 jq -nc '[{id: 8001, name: "CI", run_attempt: 1, created_at: "2026-11-01T10:00:00Z", run_started_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:04:00Z"},
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"
@@ -381,19 +348,16 @@ check "same attempt listed again keeps its stored minutes" "5/5/1" "$(jq -r 'sel
 check "same attempt is not re-fetched, the rerun is" "1" "$(grep -c 'timing' "$CD/gh.log")"
 REP6="$(CIM_FIX="$F6" CIM_LOG="$CD/gh.log" bash "$CIM" report --repo o/r --days 7 --until "$UNTIL" --store "$S6" --gh "$CD/bin/gh" 2>&1)" || REP6="rc=$? $REP6"
 check "report counts the rerun run once" "yes" "$(grep -qx 'minutes: billed=20 wall=11' <<<"$REP6" && grep -qx 'runs: 2  gh_total_count: 2' <<<"$REP6" && echo yes || echo no)"
-# a store row written before run_attempt existed counts as attempt 1: a rerun refreshes it, a plain relist does not
 S7="$CD/store-legacy"; mkdir -p "$S7"
 printf '%s\n' '{"schema":1,"repo":"o/r","run_id":8001,"workflow":"CI","created_at":"2026-11-01T10:00:00Z","wall_min":4,"billed_min":7}' > "$S7/ci-minutes.jsonl"
 check "legacy row (no run_attempt): rerun writer exits 0" "0" "$(circ "$F6" "$S7" write)"
 check "legacy row refreshed by a rerun" "15/6/2" "$(jq -r 'select(.run_id==8001) | "\(.billed_min)/\(.wall_min)/\(.run_attempt)"' "$S7/ci-minutes.jsonl")"
 check "legacy row: the run id is stored once" "" "$(jq -r '.run_id' "$S7/ci-minutes.jsonl" | sort | uniq -d)"
-# a flag typo or a missing repo is refused
 check "no --repo is refused" "1" "$(CIM_FIX="$F4" CIM_LOG="$CD/gh.log" bash "$CIM" write --store "$CD/store-x" --gh "$CD/bin/gh" >/dev/null 2>&1; echo $?)"
 
-# --- release-judge-reconcile.sh: release judge transcripts against launch rows --------------------------
 RJ="$HERE/release-judge-reconcile.sh"
 RJD="$ROOT/rj"; mkdir -p "$RJD/projects/-tmp-rm-run-judge-AAA" "$RJD/logs"
-rj_tr() { # sid first-ts last-ts cost
+rj_tr() {
   { printf '{"type":"user","timestamp":"%s","message":{"content":"x"}}\n' "$2"
     printf '{"type":"assistant","timestamp":"%s"}\n' "$3"
     printf '{"type":"cost-state","sessionId":"%s","totalCostUSD":%s}\n' "$1" "$4"; } > "$RJD/projects/-tmp-rm-run-judge-AAA/$1.jsonl"
@@ -427,7 +391,6 @@ check "reconcile: class totals are far apart and the verdict says so" "yes" \
 RJU="$(rj --until 2026-11-04T13:00:00Z)"
 check "reconcile: --until bounds both sides (the 13:00 transcript and the 14:00 row drop out)" "yes" \
   "$(grep -qxF "transcripts with no launch row: 0  total \$0  (with a launch-log line: 0)" <<<"$RJU" && echo yes || echo no)"
-# GREEN: the missing row exists (carrying the session id) and the orphan row is gone
 grep -v '9.990000' "$RJD/launches.jsonl" > "$RJD/launches.green"; mv "$RJD/launches.green" "$RJD/launches.jsonl"
 printf '{"ts":"2026-11-04T13:01:01Z","kind":"judge","lane":"native","session_id":"%s","sub_cost_usd":"2.000000","cost_usd":""}\n' "$S4" >> "$RJD/launches.jsonl"
 RJ2="$(rj --tolerance 2)"
@@ -435,11 +398,9 @@ check "reconcile green: no unmatched transcript, all four matched" "yes" \
   "$(grep -qxF "matched: 4  (by session id 2, by cost and time 2)" <<<"$RJ2" && grep -qxF "transcripts with no launch row: 0  total \$0  (with a launch-log line: 0)" <<<"$RJ2" && echo yes || echo no)"
 check "reconcile green: the class totals agree inside the tolerance" "yes" \
   "$(grep -qx 'WITHIN TOLERANCE 2%' <<<"$RJ2" && grep -q 'difference 0%' <<<"$RJ2" && echo yes || echo no)"
-# idempotent control: a second run changes nothing, in the ledger or in the output
 SUM1="$(cksum < "$RJD/launches.jsonl")"; RJ3="$(rj --tolerance 2)"
 check "reconcile is read-only and repeatable: ledger bytes and output unchanged" "yes" \
   "$([ "$SUM1" = "$(cksum < "$RJD/launches.jsonl")" ] && [ "$RJ2" = "$RJ3" ] && echo yes || echo no)"
-# a row written before the run ended cannot be that run's row; the default ledger follows the writers' state path
 S5=55555555-5555-4555-8555-555555555555
 RJE="$ROOT/rj-early"; mkdir -p "$RJE/projects/-tmp-rm-run-judge-BBB"
 { printf '{"type":"user","timestamp":"2026-11-04T15:00:00.000Z"}\n{"type":"assistant","timestamp":"2026-11-04T15:00:30.000Z"}\n'
@@ -448,7 +409,6 @@ printf '{"ts":"2026-11-04T15:00:10Z","kind":"judge","lane":"sub-fallback","sub_c
 RJEO="$(bash "$RJ" --launches "$RJE/launches.jsonl" --launch-logs "$RJE/none" --projects "$RJE/projects")"
 check "reconcile: a row stamped 20s before the run ended does not match it" "yes" \
   "$(grep -qx "matched: 0  (by session id 0, by cost and time 0)" <<<"$RJEO" && grep -qxF "launch rows with no transcript: 1" <<<"$RJEO" && echo yes || echo no)"
-# an unreadable transcript is never a green verdict: it is counted, the verdict reads INCOMPLETE and the exit is 1
 RJB="$ROOT/rj-bad"; mkdir -p "$RJB/projects/-tmp-rm-run-judge-CCC"
 cp "$RJD/projects/-tmp-rm-run-judge-AAA/$S1.jsonl" "$RJB/projects/-tmp-rm-run-judge-CCC/$S1.jsonl"
 printf '{"type":"assistant","timestamp":"2026-11-04T10:00:00.000Z"}\n{"type":"cost-st' > "$RJB/projects/-tmp-rm-run-judge-CCC/$S2.jsonl"
@@ -461,13 +421,11 @@ check "reconcile: a failing report (a malformed --tolerance) exits non-zero, nev
 RJD2="$(HIMMEL_API_CREDIT_STATE="$RJD/ledger.json" bash "$RJ" --launch-logs "$RJD/logs" --projects "$RJD/projects" --tolerance 2)"
 check "reconcile: with no --launches the ledger is the one beside HIMMEL_API_CREDIT_STATE" "$RJ3" "$RJD2"
 
-# 9. phase-cost rows: one row per (day, session, phase), priced from scripts/lanes/lib/model-prices.tsv.
-# Synthetic transcripts, a sandboxed HOME and TZ=UTC (the day is the local day); never the real store.
 PCH="$ROOT/pc-home"; mkdir -p "$PCH"
 PCP="$ROOT/pc/projects"; PCS="$PCP/slug"; mkdir -p "$PCS"
 PCW=11111111-1111-4111-8111-111111111111; PCC=22222222-2222-4222-8222-222222222222
 PCU=33333333-3333-4333-8333-333333333333
-arow() { # sid ts msgid model in out cr c5 c1 [toolname toolinput-json]
+arow() {
   jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --arg m "$4" --argjson i "$5" --argjson o "$6" --argjson cr "$7" \
     --argjson c5 "$8" --argjson c1 "$9" --arg tn "${10:-}" --argjson ti "${11:-null}" \
     '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:$m,
@@ -478,11 +436,11 @@ arow() { # sid ts msgid model in out cr c5 c1 [toolname toolinput-json]
 OP=claude-opus-5-5
 {
   echo '{"type":"custom-title","customTitle":"HIMMEL-9999-N1-pc","sessionId":"'$PCW'"}'
-  arow $PCW 2026-11-04T10:00:00.000Z m1 $OP 1000 100 10000 2000 1000                                  # no tool before: boot
+  arow $PCW 2026-11-04T10:00:00.000Z m1 $OP 1000 100 10000 2000 1000
   arow $PCW 2026-11-04T10:00:01.000Z m1 $OP 1000 100 10000 2000 1000 Bash '{"command":"bash scripts/cr/pr-check-context.sh"}'
-  arow $PCW 2026-11-04T10:00:05.000Z m2 $OP 2000 200 20000 0 0 Read '{"file_path":"/x"}'              # after a cr script: review
-  arow $PCW 2026-11-04T10:00:10.000Z m3 $OP 500 50 5000 0 0 Bash '{"command":"git commit -m x"}'      # after a Read: build
-  arow $PCW 2026-11-05T09:00:00.000Z m4 $OP 100 10 1000 0 0                                           # after a commit: ship, next day
+  arow $PCW 2026-11-04T10:00:05.000Z m2 $OP 2000 200 20000 0 0 Read '{"file_path":"/x"}'
+  arow $PCW 2026-11-04T10:00:10.000Z m3 $OP 500 50 5000 0 0 Bash '{"command":"git commit -m x"}'
+  arow $PCW 2026-11-05T09:00:00.000Z m4 $OP 100 10 1000 0 0
 } > "$PCS/$PCW.jsonl"
 mkdir -p "$PCS/$PCW/subagents"
 arow $PCW 2026-11-04T10:00:07.000Z j1 claude-sonnet-5-5 1000 100 0 0 0 > "$PCS/$PCW/subagents/agent-j1.jsonl"
@@ -497,7 +455,6 @@ echo '{"agentType":"judge"}' > "$PCS/$PCW/subagents/agent-j1.meta.json"
 } > "$PCS/$PCU.jsonl"
 PCSTORE="$ROOT/pc-store"
 pcrun() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PCP" --ledger "$LEDGER" --store "$PCSTORE"; }
-# the stub nice/ionice record that the pass asked for idle priority
 PCBIN="$ROOT/pc-bin"; mkdir -p "$PCBIN"
 for t in renice ionice nice; do printf '#!/bin/sh\necho "%s $*" >> "%s/idle.log"\nexit 0\n' "$t" "$PCBIN" > "$PCBIN/$t"; chmod +x "$PCBIN/$t"; done
 pcphase() { jq -c 'select(.kind=="phase-cost")' "$PCSTORE/records.jsonl" 2>/dev/null || true; }
@@ -518,29 +475,21 @@ check "phase-cost: a streamed message (two rows, one id) is one call with the ca
 check "phase-cost: the judge subagent has its own session, the worker as parent, class judge, counted" \
   "agent-j1/$PCW/judge/judge/counted/0.003" \
   "$(printf '%s\n' "$PC1" | jq -r 'select(.class=="judge") | "\(.session)/\(.parent)/\(.class)/\(.phase)/\(.mark)/\(.usd)"')"
-# reconcile: the priced total of the worker equals the fixture's hand-priced sum
-# m1 26000 + m2 16000 + m3 4000 + m4 800 micro-dollars = 0.0468
 check "phase-cost: the worker's priced total reconciles to the fixture (0.0468)" "0.0468" \
   "$(printf '%s\n' "$PC1" | jq -rs --arg s "$PCW" '[.[] | select(.session==$s) | .usd] | add | . * 1000000 | round / 1000000')"
-# a codex-lane session is priced at its own row, never Opus; an unpriced model is null, never a fallback
 check "phase-cost: a gpt-6.1-sol session is codex lane at its own price (0.004, not the Opus 0.008)" \
   "codex/gpt-6.1-sol/0.004/derived" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCC" 'select(.session==$s) | "\(.lane)/\(.model)/\(.usd)/\(.mark)"')"
 check "phase-cost: a model with no price row is usd null and marked unpriced" "null/unpriced" \
   "$(printf '%s\n' "$PC1" | jq -r --arg s "$PCU" 'select(.session==$s) | "\(.usd)/\(.mark)"')"
-# the pass asked for idle priority
 check "phase-cost: the run asked for idle cpu and io priority" "yes" \
   "$(grep -q 'renice -n 19' "$PCBIN/idle.log" 2>/dev/null && grep -q 'ionice -c3' "$PCBIN/idle.log" 2>/dev/null && echo yes || echo no)"
-# a reader without --ticket still works with phase-cost rows in the store
 rc=0; PCREAD="$(bash "$READ" --store "$PCSTORE" 2>"$ROOT/pc-read.err")" || rc=$?
 check "usage-read with no --ticket works with phase-cost rows present" "0" "$rc"
 check "usage-read returns only ticket records" "0" "$(printf '%s\n' "$PCREAD" | jq -s '[.[] | select(.kind=="phase-cost")] | length')"
-# a second run adds nothing
 pc_h="$(cksum < "$PCSTORE/records.jsonl")"
 pcrun >/dev/null
 check "phase-cost: a second run adds nothing (store byte-identical)" "$pc_h" "$(cksum < "$PCSTORE/records.jsonl")"
-# byte offset: new bytes (a repeat of m4's id, as when a message streams across two runs, and a new call)
-# change one row only; a re-read from byte 0 would double every call
 pc_n="$(pcphase | wc -l | tr -d ' ')"
 { arow $PCW 2026-11-05T09:00:00.500Z m4 $OP 100 10 1000 0 0
   arow $PCW 2026-11-05T09:30:00.000Z m5 $OP 100 10 1000 0 0; } >> "$PCS/$PCW.jsonl"
@@ -550,15 +499,13 @@ check "phase-cost: the changed row counts the repeated id once and the new call 
   "$(pcphase | jq -sr --arg s "$PCW" '[.[] | select(.session==$s and .phase=="ship")] | last | "\(.calls)/\(.in)"')"
 check "phase-cost: the unchanged rows were not re-counted (review still 1 call)" "1" \
   "$(pcphase | jq -sr --arg s "$PCW" '[.[] | select(.session==$s and .phase=="review")] | last | .calls')"
-# --print touches no store
 PCPRINT="$(HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PCP" --ledger "$LEDGER" --print | jq -c 'select(.kind=="phase-cost")' | wc -l | tr -d ' ')"
 check "phase-cost: --print shows the rows and writes no store" "7/no" "$PCPRINT/$([ -e "$PCH/.himmel" ] && echo yes || echo no)"
 
-# 10. phase-cost: classes, the live-file and replaced-file cases, repeated ids, long paths, and what the state keeps.
 PC2P="$ROOT/pc2/projects"; PC2S="$PC2P/slug"; mkdir -p "$PC2S"
 PC2STORE="$ROOT/pc2-store"
 pc2run() { HOME="$PCH" TZ=UTC bash "$COMPUTE" --projects "$PC2P" --ledger "$LEDGER" --store "$PC2STORE" >/dev/null; }
-pc2() { # session -> "class/phase/mark/calls" for each phase's latest row, comma-joined
+pc2() {
   jq -sr --arg s "$1" '[.[] | select(.kind=="phase-cost" and .session==$s)] | group_by(.phase) | map(last) | map("\(.class)/\(.phase)/\(.mark)/\(.calls)") | join(",")' "$PC2STORE/records.jsonl"
 }
 uprow() { jq -nc --arg t "$1" '{type:"user",message:{content:$t}}'; }
@@ -598,8 +545,6 @@ check "phase-cost: a critic (first prompt Read ./review-prompt.md) is its own ph
 check "phase-cost: a tool-free critic (first prompt opens [critic-first-pass], the prompt on stdin) is its own phase, counted" "critic/critic/counted/1" "$(pc2 $SCS)"
 check "phase-cost: a release manager (first prompt) is its own phase, counted" "release-mgr/release-mgr/counted/1" "$(pc2 $SRM)"
 check "phase-cost: a message id repeated non-adjacently counts once" "worker/boot/derived/1,worker/build/derived/1" "$(pc2 $SNA)"
-# a live transcript: a last line with no newline is still being written, so it waits for its newline
-# (the row is whole JSON, which usage-attribution accepts; the half-JSON case stops that script first)
 r2="$(arow $SPL $T:05.000Z p2 $OP 10 1 100 0 0)"
 printf '%s' "$r2" >> "$PC2S/$SPL.jsonl"
 pc2run
@@ -607,24 +552,19 @@ check "phase-cost: a last line with no newline is not read yet" "worker/boot/der
 printf '\n' >> "$PC2S/$SPL.jsonl"
 pc2run
 check "phase-cost: once its newline arrives the line is counted, once" "worker/boot/derived/2" "$(pc2 $SPL)"
-# a replaced (shorter) transcript is read again from its start
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9993-N7-sh"}'; arow $SSH $T:00.000Z s9 $OP 10 1 100 0 0; } > "$PC2S/$SSH.jsonl"
 pc2run
 check "phase-cost: a file that shrank is read again, not skipped" "worker/boot/derived/1" "$(pc2 $SSH)"
-# a class that changes closes the rows it moved: the old key gets a zero row, the new one the calls
 check "phase-cost: before a title the session is class other, phase boot" "other/boot/derived/1" "$(pc2 $SCL)"
 echo '{"type":"custom-title","customTitle":"HIMMEL-9992-chief"}' >> "$PC2S/$SCL.jsonl"
 pc2run
 check "phase-cost: a later title moves the calls and closes the old row with zero" "other/boot/derived/0,chief/chief-turns/counted/1" "$(pc2 $SCL)"
 check "phase-cost: the closed row has zero tokens and zero dollars" "0/0" \
   "$(jq -sr --arg s $SCL '[.[] | select(.kind=="phase-cost" and .session==$s and .phase=="boot")] | last | "\(.in)/\(.usd)"' "$PC2STORE/records.jsonl")"
-# the state holds ids, counts and class words only: no title and no message text
 check "phase-cost: the state directory holds no title and no message text" "0" \
   "$(grep -rlE 'N4-w|N5-na|SECRETSENTINEL2' "$PC2STORE/phase-cost-state" | wc -l | tr -d ' ')"
 check "phase-cost: the store holds no message text" "0" "$(grep -c 'SECRETSENTINEL2' "$PC2STORE/records.jsonl" || true)"
 
-# the phase-cost dollars equal the repo's other price reader (model-price.mjs transcripts) on the same directory:
-# one table, the same per-message dedupe, and the sums reach cents
 PC3P="$ROOT/pc3/projects"; PC3S="$PC3P/slug"; mkdir -p "$PC3S"
 SQ=aaaaaaaa-3333-4333-8333-000000000001
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9991-N8-q"}'

@@ -77,15 +77,10 @@ test('main: derives active in-flight ticket keys from the ledger and scopes the 
 test('main: a footprint-bearing To-Do ticket surfaces as a to-do record via the by-key read (end-to-end, no blanket To-Do read)', () => {
   const dir = makeTmpDir('waw-jira-todo-');
   const ledger = join(dir, 'ledger.jsonl');
-  // Prior-pass breadcrumb: the key was in-progress, so it is a non-terminal
-  // ledger key and activeTicketKeys seeds it into the by-key read.
   writeFileSync(ledger,
     JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' }) + '\n');
 
   const readers = {
-    // The by-key read reports the key as To Do (it moved back to the
-    // backlog). With no blanket To-Do read, the footprint key is the ONLY
-    // path that carries it — assert it still lands in the ledger as to-do.
     readJira: (activeKeys) =>
       activeKeys.includes('HIMMEL-9') ? [{ key: 'HIMMEL-9', status: 'To Do' }] : [],
     readPRs: () => [],

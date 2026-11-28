@@ -92,24 +92,15 @@ if ! [[ "$LIMIT" =~ ^[0-9]+$ ]] || [ "$LIMIT" -lt 1 ]; then
     exit 1
 fi
 
-# Resolve the repo root unconditionally: the where-are-we
-# provisioning seams below need it even when JIRA_CMD is injected (tests do), so
-# it must NOT be assigned only inside the `if [ -z "$JIRA_CMD" ]` block — under
-# `set -u` an unset $repo_root would abort the script.
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root=$(cd "$script_dir/../.." && pwd)
 
-# The queue is the current project's (project-state.sh): HIMMEL in the himmel
-# clone, else the project's own JIRA_PROJECT_KEY.
 if [ -z "$PROJECT" ]; then
     # shellcheck source=project-state.sh
     . "$script_dir/project-state.sh"
     if afk_legacy_paths; then
         PROJECT=HIMMEL
     else
-        # Never load_dotenv here: it reads ~/.himmel/himmel.conf first, which on a
-        # himmel station names HIMMEL. The key comes from the process env or the
-        # project's own .env (this checkout's, then the primary checkout's).
         PROJECT="${JIRA_PROJECT_KEY:-}"
         env_dirs=$(git rev-parse --show-toplevel 2>/dev/null)
         common=$(afk_git_common_dir 2>/dev/null) && case "$common" in */.git) env_dirs="$env_dirs
@@ -125,8 +116,6 @@ ${common%/.git}" ;; esac
     fi
 fi
 
-# Resolve jira CLI. Default: node $repo/scripts/jira/dist/index.js, run with a
-# quoted path so a checkout path with spaces stays one argument.
 jira_js=""
 if [ -z "$JIRA_CMD" ]; then
     jira_js="$repo_root/scripts/jira/dist/index.js"
@@ -138,14 +127,10 @@ if [ -z "$JIRA_CMD" ]; then
 fi
 jira_run() { if [ -n "$jira_js" ]; then node "$jira_js" "$@"; else $JIRA_CMD "$@"; fi; }
 
-# where-are-we L3 push-side provisioning: each non-epic ticket's
-# subagent prompt is pre-loaded with that ticket's prior ledger slice. Both
-# seams are overridable for hermetic tests (mirrors JIRA_CMD).
 LEDGER="${WHERE_ARE_WE_LEDGER:-$repo_root/.where-are-we/ledger.jsonl}"
 PROVISION_CMD="${PROVISION_CMD:-}"
 provision_run() { if [ -z "$PROVISION_CMD" ]; then node "$repo_root/scripts/where-are-we/provision.mjs" "$@"; else $PROVISION_CMD "$@"; fi; }
 
-# Query. The jira CLI emits TSV: KEY \t TYPE \t STATUS \t TITLE.
 if ! tickets_raw=$(jira_run list --project "$PROJECT" --status "$STATUS" --limit "$LIMIT" 2>/dev/null); then
     echo "ERR build-plan: jira list failed for project=$PROJECT status='$STATUS' limit=$LIMIT" >&2
     exit 2
@@ -162,9 +147,6 @@ if [ -z "$tickets_raw" ]; then
     exit 3
 fi
 
-# Build plan -----------------------------------------------------------
-
-# Slugify a title (lowercase, non-alnum -> dash, trim, 30-char cap).
 slugify() {
     local s
     s=$(printf '%s' "$1" \
@@ -172,15 +154,9 @@ slugify() {
         | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' \
         | cut -c1-30 \
         | sed -E 's/-+$//')
-    # Empty / whitespace-only title would yield an empty slug, producing
-    # a dangling `feat/HIMMEL-N-` worktree path that clean-garden.sh
-    # rejects. Fall back to a literal `ticket` placeholder.
     printf '%s' "${s:-ticket}"
 }
 
-# Choose worktree type from ticket type. jira `Task` -> `feat`,
-# `Story` -> `feat`, `Bug` -> `fix`, `Epic` is excluded from dispatch
-# (epics shouldn't be implemented as a single worktree).
 choose_type() {
     case "$1" in
         Bug)              echo "fix" ;;
@@ -205,8 +181,6 @@ plan=$(
         i=0
         while IFS=$'\t' read -r key type status title; do
             [ -z "$key" ] && continue
-            # Epics: include in the plan as informational rows but mark
-            # them as `skip` so the operator can decide.
             i=$((i+1))
             wtype=$(choose_type "$type")
             slug=$(slugify "$title")
@@ -217,10 +191,6 @@ plan=$(
                 echo "$i. **$key** — $type — $status — $title"
                 echo "   - worktree: \`$wtype/$key-$slug\`"
                 echo "   - subagent prompt: \"Read $key spec via jira plugin, implement per ticket, run tests, commit + push + open PR\""
-                # L3 push-side provisioning: embed this ticket's prior
-                # ledger slice. Fail-open — no node/ledger/item → empty → block
-                # skipped → plan unchanged (the `2>/dev/null || true` + empty-test
-                # IS the guard; no separate node-presence check needed).
                 slice=$(provision_run slice --ledger "$LEDGER" --for "$key" 2>/dev/null || true)
                 if [ -n "$slice" ]; then
                     echo "   - prior ledger state:"

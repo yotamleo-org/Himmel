@@ -12,7 +12,6 @@
 
 RUN="$OUT_DIR/03b-run"
 rm -rf "$RUN"
-# fakekey_run owns CLAUDE_CONFIG_DIR=<run>/cfg; seed its skills/ before the run.
 mkdir -p "$RUN/cfg/skills/probe-skill"
 
 cat > "$RUN/cfg/skills/probe-skill/SKILL.md" <<'EOF'

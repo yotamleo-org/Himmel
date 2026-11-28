@@ -17,9 +17,6 @@ import {
 import { scanQuietRunOrphans } from "./quiet-run-orphans";
 import { defaultClaudeCachePath, readClaudeBank, readCodexBank, readGlmBank, readLaneQuotaTargets, type BankId, type BankResult } from "./quota-sources";
 
-// Ledger paths come from the registry (ledgers.json), not from a second copy of
-// each writer's default: a row whose default_path moves moves this read with it.
-// HIMMEL_LEDGERS_JSON points at an alternate registry (tests).
 type LedgerRegistryRow = { id: string; default_path: string; override_env?: string };
 
 const FALLBACK_LEDGER_ROWS: LedgerRegistryRow[] = [
@@ -39,7 +36,6 @@ export function registryLedgerPath(id: string, env: Record<string, string | unde
     rows = (JSON.parse(readFileSync(registryFile, "utf-8")) as { ledgers: LedgerRegistryRow[] }).ledgers;
     if (!Array.isArray(rows) || rows.some((r) => !r || typeof r.id !== "string" || typeof r.default_path !== "string" || (r.override_env !== undefined && typeof r.override_env !== "string"))) throw new Error("ledgers is not an array of {id, default_path, override_env?} rows");
   } catch (e) {
-    // One unreadable registry must cost the registry's configurability, not every render.
     if (!warnedRegistryFiles.has(registryFile)) {
       warnedRegistryFiles.add(registryFile);
       console.error(`flow-exporter: ledger registry ${registryFile} unreadable (${(e as Error).message}); using built-in default paths`);
@@ -50,7 +46,6 @@ export function registryLedgerPath(id: string, env: Record<string, string | unde
   if (!row) throw new Error(`ledger '${id}' has no row in ${registryFile}`);
   const override = row.override_env ? env[row.override_env] : undefined;
   if (override && override.trim()) return override;
-  // census and eval-runs have always resolved USERPROFILE first; the rest HOME first.
   const home = (id === "tool-call-census" || id === "eval-runs")
     ? (env.USERPROFILE ?? env.HOME ?? homedir())
     : (env.HOME ?? env.USERPROFILE ?? homedir());
@@ -61,40 +56,8 @@ export function registryLedgerPath(id: string, env: Record<string, string | unde
 
 const LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 const DEFAULT_STALL_DEADLINE_SECONDS = 6 * 60 * 60;
-// Transcript inactivity that flips an unpaired session_start from
-// `running` to `dead`. Deliberately generous — an interactive session waiting
-// on the operator (mid-thought, on a permission prompt, at lunch) writes
-// nothing to its transcript either, and calling that dead would be worse than
-// a late crash detection. Operator-tunable via
-// `observability.json` -> `sessions.stale_after_seconds`.
 const DEFAULT_SESSION_STALE_AFTER_SECONDS = 15 * 60;
-// HimmelSessionDead is a level check (`session_dead_total > 0`,
-// `for: 0m`) with no separate windowing of its own — once a start row crosses
-// DEFAULT_SESSION_STALE_AFTER_SECONDS it stays `dead` on every render until it
-// ages out of the 14-day LOOKBACK_MS ledger window, so the alert pages
-// continuously for the whole backlog rather than just newly-dead sessions.
-// This TTL caps how long a dead session counts toward the ALERTING gauge
-// (session_dead_total), measured from when the session BECAME dead (not
-// from raw activity/age — that would shorten the window by
-// staleAfterSeconds and, for any operator-configured staleAfterSeconds >=
-// this TTL, make it impossible for a session to ever be counted at all).
-// The dashboard-facing SessionView.status stays `dead` for the full
-// LOOKBACK_MS window regardless, so nothing disappears from /sessions.json.
-// 24h: long enough to page once for a session that died overnight, short
-// enough that a multi-day backlog stops re-paging on every evaluation.
 const SESSION_DEAD_ALERT_TTL_SECONDS = 24 * 60 * 60;
-// Same shape as SESSION_DEAD_ALERT_TTL_SECONDS above, for
-// flow_run_outcome_total{outcome="stalled"} — the OTHER alerting gauge with
-// no TTL of its own. HimmelFlowRunStalled is a level check (`> 0`, `for:
-// 0m`), so once an unpaired start row crosses its stall deadline
-// (deadlineSeconds()) it counted as stalled on EVERY render until it aged out
-// of the 14d LOOKBACK_MS window — a single killed worker paged on the 12h
-// HimmelFlowRunStalled interval for up to 14 days (observed: ghost rows
-// from hermes-invoke and pipeline-harvest lingering for two weeks).
-// Measured from when the row BECAME stalled (ageS - deadlineSeconds), not
-// from raw age, for the same reason as SESSION_DEAD_ALERT_TTL_SECONDS: raw
-// age would shorten the window by deadlineSeconds and, for any flow whose
-// declared deadline exceeds this TTL, make it impossible to ever count.
 const FLOW_STALLED_ALERT_TTL_SECONDS = 24 * 60 * 60;
 const CACHE_TTL_MS = 60 * 1000;
 const GIT_QUERY_TIMEOUT_MS = 10 * 1000;
@@ -114,60 +77,19 @@ export type ObservabilityConfig = {
     codex_sessions_dir?: string;
     glm_ledger_path?: string;
   };
-  // Repos whose tracked graphify-out/graph.json
-  // should be watched for shipped-graph staleness. Absent/empty = the family
-  // is omitted entirely (opt-in, no obligation on single-station adopters).
-  // default_branch (default "main") is the LOCAL ref read — see
-  // readShippedGraphCommitTime's doc comment for why an explicit ref matters.
-  // This is operator-edited JSON, not a value this module produces itself, so
-  // consumers runtime-validate it (validateGraphifyRepos) rather than trusting
-  // this static type at the JSON.parse boundary.
   graphify_repos?: Array<{ corpus: string; repo_path: string; default_branch?: string }>;
-  // Session/subagent liveness tuning. Same shape discipline as
-  // flows[].stall_deadline_seconds — one number, operator-edited, validated at
-  // read time rather than trusted from this static type.
   sessions?: { stale_after_seconds?: number };
 };
 
-// luna_git_*: local-refs-only divergence read for the luna vault
-// clone. `unpushed` is null when the branch has no upstream configured (@{u}
-// fails) — omitted, never fabricated as 0. NO fetch anywhere in this path: a
-// true "behind" count needs a fetch, which would violate the exporter's
-// passivity invariant, so it is intentionally not implemented.
 export type GitDivergenceResult = { unpushed: number | null; uncommittedFiles: number };
 export type GitRunner = (vaultPath: string) => GitDivergenceResult | Promise<GitDivergenceResult>;
 
-// Liveness is what separates a real stall from a ghost row. An
-// unpaired start past its deadline is only a STALL if the process behind it
-// is still alive. A start row whose pid is gone is an ABANDONED run — the
-// process died without writing its end row (killed worker, reboot). Real
-// hygiene information, but nothing is hung and no human can act now, so it
-// must not page: hermes-invoke-1787956038-3242214 (pid 3242214, dead) sent 53
-// pages in one night on its own.
-//
-// FAIL-SAFE DIRECTION: only a pid we can actually probe may DOWNGRADE a row to
-// `abandoned`. A row from another host (the ledger carries rows minted on
-// other machines, where a pid says nothing about a local process of the same
-// number) and a row with no pid both stay `stalled`, as does every row when
-// the probe itself fails. Alert coverage is never silently lost; the worst
-// case is the pre-2211 behaviour.
 export type PidLivenessRunner = (pids: number[]) => Set<number>;
 
-// One snapshot of every running pid, not one probe per row: the spawn cost is
-// what would push the render past the scrape budget (the render
-// is already ~6.6s against a 10s Prometheus scrape_timeout).
 export function defaultPidLiveness(pids: number[]): Set<number> {
   if (pids.length === 0) return new Set<number>();
   const alive = new Set<number>();
   for (const pid of pids) {
-    // ONLY ESRCH ("no such process") is confirmed death. EPERM means the
-    // process EXISTS and is not ours. Every OTHER error is an UNPROBEABLE
-    // pid, not a dead one, so it must fail safe to alive — the same
-    // convention scripts/lib/settings-lock.mjs documents. Testing for EPERM instead
-    // (the pre-CR shape) inverted this: an unexpected probe error read as
-    // death and would silently downgrade a real stall to `abandoned`,
-    // muting a page-severity alert — the exact failure this whole function
-    // exists to avoid.
     try { process.kill(pid, 0); alive.add(pid); }
     catch (e) { if ((e as NodeJS.ErrnoException).code !== "ESRCH") alive.add(pid); }
   }
@@ -183,7 +105,6 @@ type Cached<T> = {
 export type ExporterCache = {
   luna?: Cached<{ samples: string[] }>;
   lunaGit?: Cached<GitDivergenceResult>;
-  // Keyed by repo_path (a single scrape may watch several corpora/repos).
   shippedGraphAge?: Record<string, Cached<ShippedGraphAgeResult>>;
 };
 
@@ -193,7 +114,6 @@ export type RenderMetricsOptions = {
   configPath?: string;
   flowLedgerPath?: string;
   quotaLedgerPath?: string;
-  // Eval-runs ledger and the eval-compare noise-band table.
   evalRunsLedgerPath?: string;
   evalThresholdsPath?: string;
   sessionLedgerPath?: string;
@@ -202,19 +122,11 @@ export type RenderMetricsOptions = {
   toolCensusPath?: string;
   hookChainSkipLogPath?: string;
   platform?: NodeJS.Platform;
-  // Test seam for the quiet-run orphan scan's /proc root.
   procRoot?: string;
   gitRunner?: GitRunner;
-  // Test seam for the flow-stall liveness probe (defaultPidLiveness).
   pidLivenessRunner?: PidLivenessRunner;
-  // Test seam for the local hostname the liveness probe is only
-  // ever allowed to run against (see foldFlowLedger's sameHost check).
   localHost?: string;
   graphAgeRunner?: ShippedGraphAgeRunner;
-  // Total wall-clock budget for the WHOLE shipped-graph-age family across all
-  // configured repos. Defaults to
-  // DEFAULT_SHIPPED_GRAPH_AGE_BUDGET_MS; tests override with a small value so
-  // a budget-exceeded path is exercisable without a real multi-second wait.
   graphAgeBudgetMs?: number;
   cache?: ExporterCache;
 };
@@ -232,8 +144,6 @@ type FlowStats = {
   inFlight: number;
 };
 
-// Exported so luna-sync-alert.ts resolves the same vault_path
-// the exporter does, instead of re-deriving its own config path/parse rules.
 export function configPath(env: Record<string, string | undefined>): string {
   const override = env.HIMMEL_OBSERVABILITY_CONFIG;
   if (override && override.trim()) return override;
@@ -362,8 +272,6 @@ function foldFlowLedger(
     }
   }
 
-  // Two passes so liveness is probed ONCE for all candidates (see
-  // defaultPidLiveness): collect the expired unpaired rows, probe, classify.
   const expired: Array<{ start: FlowRunStart; probePid: number | null }> = [];
   for (const start of starts.values()) {
     if (endedRunIds.has(start.run_id)) continue;
@@ -373,12 +281,7 @@ function foldFlowLedger(
     const ageS = (nowMs - firedMs) / 1000;
     const deadline = deadlineSeconds(start.flow, config);
     if (ageS <= deadline) { s.inFlight++; continue; }
-    // Only the ALERTING buckets are TTL-capped — a row past
-    // FLOW_STALLED_ALERT_TTL_SECONDS since becoming stalled simply stops being
-    // counted anywhere (not reclassified as in-flight, which it plainly is not).
     if (ageS - deadline > FLOW_STALLED_ALERT_TTL_SECONDS) continue;
-    // Case-insensitive: the ledger carries both "overlord8" and "OVERLORD8"
-    // for the same machine, written by different callers.
     const sameHost = typeof start.host === "string" && start.host.toLowerCase() === localHost.toLowerCase();
     const probePid = sameHost && typeof start.pid === "number" && Number.isFinite(start.pid) && start.pid > 0 ? start.pid : null;
     expired.push({ start, probePid });
@@ -433,9 +336,6 @@ function buildFlowMetrics(
   addFamily(lines, "flow_run_outcome_total", "Runs by outcome in the sliding 14d ledger window; exporter restarts and window slides can reset this counter. `stalled` = an unpaired start past its deadline whose process is alive or unprobeable; `abandoned` = the same, but the pid was confirmed dead on this host.", "counter",
     stats.flatMap((s) => s.observed ? outcomes.map((outcome) => sample("flow_run_outcome_total", { flow: s.flow, outcome }, s.outcomes[outcome])) : []));
 
-  // Event-time / currently-true families the truncated, error and
-  // stalled alerts read instead of flow_run_outcome_total, whose sliding-window
-  // total decreases as rows expire (which increase() reads as a counter reset).
   addFamily(lines, "flow_run_last_failure_timestamp", "Epoch seconds of the most recent truncated or error run end row per flow in the 14d ledger window; alert on recency, not on flow_run_outcome_total. Omitted when the window holds no such row.", "gauge",
     stats.flatMap((s) => (["truncated", "error"] as const).flatMap((outcome) =>
       s.lastFailureTimestamp[outcome] === undefined ? [] : [sample("flow_run_last_failure_timestamp", { flow: s.flow, outcome }, s.lastFailureTimestamp[outcome]!)])));
@@ -452,12 +352,6 @@ function buildFlowMetrics(
   addFamily(lines, "flow_run_in_flight", "Unpaired start rows still within the flow stall deadline.", "gauge",
     stats.map((s) => sample("flow_run_in_flight", { flow: s.flow }, s.inFlight)));
 
-  // The declared cadence_seconds, verbatim from observability.json,
-  // for the last-success-age alert rule's "2x cadence period (per-flow from
-  // config)" threshold (design §5). Omitted for flows with no declared
-  // cadence_seconds — an alert rule joining on this series never fires for
-  // them, matching the "dark tile, not a fabricated healthy/unhealthy state"
-  // rule for uninstrumented flows (design §1.3).
   addFamily(lines, "flow_cadence_seconds", "Declared cadence_seconds from observability.json, verbatim.", "gauge",
     [...(config.flows ?? [])]
       .filter((f) => f.name && f.cadence_seconds && f.cadence_seconds > 0)
@@ -467,33 +361,8 @@ function buildFlowMetrics(
   return { lines, ledgerRows };
 }
 
-// ===========================================================================
-// Live session + subagent tracking
-// ===========================================================================
-// Sibling of the flow fold above, NOT a replacement: flows are the five
-// pipeline-cadence workers, this is the operator's interactive/foreground Claude
-// Code sessions and the Task-tool subagents fanned out inside them. Same
-// passive-reader charter — this half only reads `session-runs.jsonl` (written
-// by scripts/observability/session-run-hook.ts from existing hook
-// chokepoints) plus the transcript files' mtimes.
-//
-// LIVENESS IS THE LOAD-BEARING DECISION, and it is why this cannot reuse
-// foldFlowLedger unmodified. A flow has a known cadence, so an unpaired start
-// past `cadence*2` is stalled. An interactive session has no cadence and can
-// legitimately sit idle for a long time waiting on the operator. Wall-clock
-// age alone therefore cannot tell "thinking" from "died three hours ago".
-// The transcript file can: it advances exactly while, and only while, the
-// session is doing something — independent of whether any hook fired cleanly
-// at exit. So an unpaired `session_start` is `running` while its transcript
-// mtime is fresh and `dead` once it goes stale, and a session with a matching
-// `session_end` row is `ended`, tagged by reason.
-
 export type SessionStatus = "running" | "dead" | "ended";
 
-// The per-session detail view. This is served as JSON (GET /sessions.json),
-// NOT as Prometheus labels: `session_id` is unique per occurrence and
-// unbounded over time, and putting it in a label set is the textbook
-// cardinality explosion. Metrics below stay aggregated; detail lives here.
 export type SessionView = {
   session_id: string;
   cwd: string | null;
@@ -502,8 +371,6 @@ export type SessionView = {
   status: SessionStatus;
   end_reason: string | null;
   age_seconds: number;
-  // Seconds since the transcript last advanced. null = the transcript path is
-  // absent or unreadable, which is reported as unknown, never as 0.
   last_activity_seconds: number | null;
   subagents_started: number;
   subagents_active: number;
@@ -511,11 +378,6 @@ export type SessionView = {
 
 const SESSION_LABEL_MAX_CHARS = 64;
 
-// Label values here originate in hook payloads (a hostname, an Agent tool's
-// `subagent_type`) rather than a fixed in-repo enum, so they are sanitized
-// before rendering: control characters — carriage return in particular, which
-// escLabel does NOT escape — would inject a new exposition line, and an
-// unbounded string would bloat every series name it appears in.
 function sanitizeLabelValue(raw: unknown, fallback = "unknown"): string {
   if (typeof raw !== "string") return fallback;
   const cleaned = raw.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
@@ -543,12 +405,8 @@ function sessionRowTimestampMs(row: SessionRunRow): number {
 function isSessionRunRow(raw: unknown): raw is SessionRunRow {
   if (!raw || typeof raw !== "object") return false;
   const r = raw as Record<string, unknown>;
-  // v1 and v2 rows coexist in the ledger: v2 only ADDS fields.
   if (r.v !== 1 && r.v !== 2) return false;
   if (r.kind !== "session" && r.kind !== "subagent") return false;
-  // `close` is a session-only ev — a subagent row never emits
-  // one — so it is validated inside the kind==="session" branch, not in the
-  // shared start/end check below.
   if (r.kind === "session") {
     if (r.ev !== "start" && r.ev !== "end" && r.ev !== "close") return false;
     return typeof r.session_id === "string" && r.session_id.length > 0;
@@ -586,9 +444,6 @@ export function parseSessionLedgerRows(path: string, nowMs: number): { rows: Ses
   return { rows, ledgerRows: rows.length };
 }
 
-// Seconds since the transcript last advanced, or null when it cannot be read.
-// Clamped at 0: a clock skew that puts the mtime slightly in the future must
-// read as "just now", not as a negative age.
 function transcriptIdleSeconds(path: string | null, nowMs: number): number | null {
   if (!path) return null;
   try {
@@ -606,15 +461,6 @@ type SessionFold = {
   subagentStarts: SubagentStartRow[];
   subagentEndIds: Set<string>;
   subagentEnds: SubagentEndRow[];
-  // Session_id -> closed_at (ms) for every close-evidence row
-  // with a parseable timestamp (see session-run-ledger.ts's SessionCloseRow).
-  // Carries the timestamp, not just membership — a close
-  // row is only valid evidence up to a point, so buildSessionMetrics needs
-  // WHEN it closed, not just THAT it closed, to invalidate a close row a
-  // session kept working past. Consumed to gate the session_dead_total
-  // ALERTING gauge only — it never touches SessionView.status above. An
-  // unparseable/missing closed_at is dropped here (fail-closed: not valid
-  // evidence).
   closedAtMsBySessionId: Map<string, number>;
 };
 
@@ -643,10 +489,6 @@ export function foldSessionLedger(rows: SessionRunRow[], nowMs: number, staleAft
     const idle = transcriptIdleSeconds(start.transcript_path, nowMs);
     const startedMs = Date.parse(start.started_at);
     const ageSeconds = Number.isFinite(startedMs) ? Math.max(0, (nowMs - startedMs) / 1000) : 0;
-    // A transcript we cannot read is NOT evidence of life: fall back to the
-    // session's own age against the same threshold, so a session whose
-    // transcript never appeared (or was cleaned up) ages into `dead` instead
-    // of being counted as running forever.
     const activitySeconds = idle ?? ageSeconds;
     const status: SessionStatus = end ? "ended" : activitySeconds <= staleAfterSeconds ? "running" : "dead";
     statuses.set(start.session_id, status);
@@ -669,11 +511,6 @@ export function foldSessionLedger(rows: SessionRunRow[], nowMs: number, staleAft
     const view = viewById.get(sub.parent_session_id);
     if (!view) continue;
     view.subagents_started++;
-    // A subagent counts as ACTIVE only while its parent session is running.
-    // Deliberate narrowing of the design draft's plain "start row with no end
-    // row": a subagent whose parent crashed can never emit its end row, so an
-    // unqualified reading would leave phantom subagents pinned live for the
-    // whole 14d window — the exact false-positive this ticket exists to kill.
     if (!subagentEnds.has(sub.subagent_id) && statuses.get(sub.parent_session_id) === "running") {
       view.subagents_active++;
     }
@@ -703,75 +540,18 @@ function buildSessionMetrics(path: string, config: ObservabilityConfig, nowMs: n
   const fold = foldSessionLedger(rows, nowMs, staleAfterSeconds);
   const lines: string[] = [];
 
-  // Per-parent set of session_ids that stranded at least one
-  // subagent — a start row with no matching end row, REGARDLESS of the
-  // parent's status (a subagent whose parent already looks "dead" is the
-  // exact case that matters here). Derived from fold's existing
-  // subagentStarts/subagentEndIds rather than re-parsing the ledger.
   const strandedParents = new Set<string>();
   for (const sub of fold.subagentStarts) {
     if (!fold.subagentEndIds.has(sub.subagent_id)) strandedParents.add(sub.parent_session_id);
   }
 
-  // Per host: a zeroed entry for every host observed in the window, so the
-  // gauges stay present (and a dead-session alert stays evaluable) once the
-  // last live session on that host goes away.
   const byHost = new Map<string, { active: number; dead: number }>();
   for (const view of fold.sessions) {
     const bucket = byHost.get(view.host) ?? { active: 0, dead: 0 };
     if (view.status === "running") bucket.active++;
-    // Session_dead_total is the ALERTING gauge, so a start row
-    // that has been dead longer than SESSION_DEAD_ALERT_TTL_SECONDS drops out
-    // of it — it stays `dead` on the dashboard-facing SessionView (view.status
-    // above is untouched) for the full 14d ledger window, just not counted
-    // here. Measured from when the session BECAME dead
-    // (activitySeconds - staleAfterSeconds), not from raw activity/age —
-    // comparing raw activitySeconds against the TTL directly shortens the
-    // alerting window by staleAfterSeconds and, for any operator-configured
-    // staleAfterSeconds >= the TTL, makes it impossible for a session to
-    // ever enter session_dead_total at all.
     if (view.status === "dead") {
       const activitySeconds = view.last_activity_seconds ?? view.age_seconds;
       if (activitySeconds - staleAfterSeconds <= SESSION_DEAD_ALERT_TTL_SECONDS) {
-        // A session that declared its own closability (a close
-        // row — it ran its close protocol WHILE STILL ALIVE, e.g. a queue
-        // lock release at wrap; see session-run-ledger.ts's SessionCloseRow)
-        // is excluded from this ALERTING gauge — that is the whole point of
-        // the reconciler: a closed terminal never fires SessionEnd, so it
-        // otherwise ages into a false-positive HimmelSessionDead page.
-        // EXCEPT it still counts if it stranded a subagent (started, never
-        // ended) — a worker that declared closable but left fan-out running is
-        // a real loss, not hygiene noise. Same minimal-blast-radius scoping
-        // as the TTL gate above: only this gauge changes, never view.status.
-        //
-        // Temporal invalidation. A plain "any close row
-        // exists" membership check let ONE lock release early in a long
-        // session permanently suppress alerting for it, even if it kept
-        // working for hours afterward and later died unexpectedly — a false
-        // negative in exactly the alert this ticket fixes (a chain can
-        // acquire/release locks across several workers within one session).
-        // A session legitimately writes a little more transcript after its
-        // release (the wrap message, the release output itself), so
-        // staleAfterSeconds — already operator-tunable, not a new constant —
-        // is reused as the grace window past closed_at. Still advancing a
-        // full staleness window later means it plainly did not close: the
-        // declaration is stale and the session counts as dead again.
-        //
-        // This comparison needs REAL activity
-        // evidence, so it deliberately does NOT reuse the activitySeconds
-        // computed above for the TTL gate — that one falls back to
-        // age_seconds, and age is time since the session STARTED, not
-        // activity. Falling back to it here made lastActivityMs equal the
-        // session's start time, which always predates closed_at, so
-        // declaredClosed came out permanently true whenever the transcript
-        // was missing/unreadable — defeating the temporal invalidation this
-        // block exists to add. Measured on this machine's live ledger: 579
-        // of 943 session start rows have a missing transcript file, so the
-        // null last_activity_seconds path is the MAJORITY case, not a
-        // corner case. Fail closed instead, same direction as the
-        // unparseable/missing closed_at check below: no transcript-derived
-        // activity evidence means the close declaration cannot be trusted,
-        // so the session counts as dead.
         const lastActivityMs = view.last_activity_seconds === null ? null : nowMs - view.last_activity_seconds * 1000;
         const closedAtMs = fold.closedAtMsBySessionId.get(view.session_id);
         const declaredClosed = lastActivityMs !== null && closedAtMs !== undefined && (lastActivityMs - closedAtMs) / 1000 <= staleAfterSeconds;
@@ -792,17 +572,12 @@ function buildSessionMetrics(path: string, config: ObservabilityConfig, nowMs: n
   for (const reason of SESSION_END_REASONS) reasonCounts.set(reason, 0);
   for (const end of fold.endRows) {
     const reason = sanitizeLabelValue(end.reason, "other");
-    // Closed enum: the writer already normalizes, but a hand-edited or
-    // foreign row must not open an unbounded label.
     const key = reasonCounts.has(reason) ? reason : "other";
     reasonCounts.set(key, (reasonCounts.get(key) ?? 0) + 1);
   }
   addFamily(lines, "session_end_outcome_total", "Graceful session_end rows by reason in the sliding 14d ledger window; window slides read as counter resets, same caveat as flow_run_outcome_total.", "counter",
     fold.endRows.length > 0 ? SESSION_END_REASONS.map((reason) => sample("session_end_outcome_total", { reason }, reasonCounts.get(reason) ?? 0)) : []);
 
-  // (host, subagent_type) pairs: host is resolved through the PARENT session's
-  // start row — the subagent rows deliberately carry no host of their own
-  // rather than duplicating a field that can be joined.
   const viewBySession = new Map(fold.sessions.map((v) => [v.session_id, v]));
   const typeBySubagent = new Map(fold.subagentStarts.map((s) => [s.subagent_id, sanitizeLabelValue(s.subagent_type)]));
   const activeByPair = new Map<string, number>();
@@ -843,10 +618,6 @@ function buildSessionMetrics(path: string, config: ObservabilityConfig, nowMs: n
   return { lines, ledgerRows };
 }
 
-// GET /sessions.json — the per-session table panel's data path (the design
-// draft's Open Question 3, answered as "an endpoint on the existing exporter"
-// rather than a second script + datasource, so there is one reader and one
-// liveness rule). Still a pure read: same ledger, same fold, no writes.
 export function renderSessionsJson(options: RenderMetricsOptions = {}): string {
   const env = options.env ?? process.env;
   const nowMs = options.nowMs ?? Date.now();
@@ -915,15 +686,7 @@ function fetchHealthMetrics(path: string): { lines: string[]; comments: string[]
   }
 }
 
-// Per-session tool-call census written by
-// scripts/observability/tool-call-census.sh. Same passive contract as the
-// fetch-health state above — the exporter never runs the extractor, it only
-// reads whatever the extractor last wrote.
 const TOOL_CENSUS_WINDOW_MS = 24 * 60 * 60 * 1000;
-// A census row is written by the same host that scrapes it, so a future
-// `ended_at` means small clock jitter, not a real future session. Tolerate a
-// few minutes of it and drop anything further out, rather than letting a
-// badly-dated row count against a window it has not entered.
 const TOOL_CENSUS_FUTURE_GRACE_MS = 5 * 60 * 1000;
 
 function defaultToolCensusPath(env: Record<string, string | undefined>): string {
@@ -956,8 +719,6 @@ function toolCensusMetrics(path: string, nowMs: number): { lines: string[]; comm
   const calls = new Map<string, Map<string, number>>();
   const errors = new Map<string, Map<string, number>>();
   const denials = new Map<string, Map<string, number>>();
-  // One census row is one session: sessions hit per guard, the worst single
-  // session per guard, and the session denominator, all in the same window.
   const denialSessions = new Map<string, Map<string, number>>();
   const denialMax = new Map<string, Map<string, number>>();
   const sessions = new Map<string, Map<string, number>>();
@@ -973,14 +734,10 @@ function toolCensusMetrics(path: string, nowMs: number): { lines: string[]; comm
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
       row = parsed as Record<string, unknown>;
     } catch {
-      // A half-written row must not cost the whole family, same as the flow
-      // and session ledgers.
       skipped += 1;
       continue;
     }
 
-    // Window on the session's LAST activity. A row with no parseable end is
-    // dropped, never dated to now.
     const endedAt = typeof row.ended_at === "string" ? Date.parse(row.ended_at) : NaN;
     if (!Number.isFinite(endedAt) || endedAt < cutoffMs || endedAt > nowMs + TOOL_CENSUS_FUTURE_GRACE_MS) continue;
 
@@ -1040,48 +797,15 @@ function toolCensusMetrics(path: string, nowMs: number): { lines: string[]; comm
   return { lines, comments };
 }
 
-// Hook-chain budget pressure. scripts/hooks/run-hook-with-bash.js
-// ALREADY writes one row per starved chain member with `action`
-// (`skip` = the guard silently did not evaluate this tool call; `deny` = the
-// tool call was refused fail-closed), `elapsed` and `budget`. Nothing read it.
-// The 2026-09-03 spawn-storm hang is visible in that log ~30-135 min before
-// the box became unusable (see docs — measured, not assumed), so the whole
-// early-warning slice is a reader plus two rules; no new hot-path ledger, and
-// nothing extra runs on a tool call.
 const HOOK_CHAIN_WINDOW_MS = 10 * 60 * 1000;
-// Same clock-jitter tolerance as the tool census: the writer and the reader
-// are the same host, so a slightly-future row is jitter, not a real future.
 const HOOK_CHAIN_FUTURE_GRACE_MS = 5 * 60 * 1000;
-// Emitted unconditionally, 0 included — see the family help below.
 const HOOK_CHAIN_ACTIONS = ["deny", "skip"] as const;
 
-// Mirrors run-hook-with-bash.js's own skipLogPath(): the same
-// RUN_HOOK_CHAIN_SKIP_LOG override, then the project tree. When the override
-// is set it means exactly that one file — the shared escape hatch that
-// points both the writer and the reader at one log when they run from
-// different roots. Otherwise this folds the primary checkout's log with
-// every worktree's own log: a worktree session's
-// hook-with-bash.js writes to ITS OWN .claude/logs, invisible to the primary
-// checkout's log otherwise. Single-level glob of the worktrees directory, not
-// a recursive walk. The exporter is a service with an arbitrary cwd, so it
-// resolves the checkout from its OWN location rather than cwd — it monitors
-// the himmel checkout it ships from.
-// repoRoot defaults to the real checkout root; tests inject a tmp root so the
-// glob is exercised without ever touching this machine's real .claude/worktrees.
-//
-// Returns worktreesDirUnreadable alongside paths: a bare try/catch around readdirSync used to make "no worktrees
-// directory at all" (normal — an adopter with none) indistinguishable from
-// "the directory exists but couldn't be enumerated" (a real fault). The
-// existsSync() check below splits the two: absence contributes nothing here,
-// an existing-but-unreadable directory sets the flag so the caller can count
-// it toward hook_chain_skip_log_unreadable instead of it vanishing silently.
 export function defaultHookChainSkipLogPaths(env: Record<string, string | undefined>, repoRoot: string = join(import.meta.dir, "..", "..")): { paths: string[]; worktreesDirUnreadable: boolean } {
   const override = env.RUN_HOOK_CHAIN_SKIP_LOG;
   if (override && override.trim()) return { paths: [override], worktreesDirUnreadable: false };
-  // The registry row is `<repo>/<rel>`; the same <rel> repeats under each worktree.
   const repoLog = registryLedgerPath("hook-chain-skips", env, repoRoot);
   const paths = [repoLog];
-  // A registry path outside the checkout has no per-worktree twin to scan.
   const insideRepo = repoLog.startsWith(repoRoot + sep);
   const relLog = insideRepo ? repoLog.slice(repoRoot.length + 1) : "";
   const worktreesDir = join(repoRoot, ".claude", "worktrees");
@@ -1098,20 +822,12 @@ export function defaultHookChainSkipLogPaths(env: Record<string, string | undefi
         paths.push(join(dir, relLog));
       }
     } catch {
-      // Present but unreadable (permissions, a race after existsSync, etc.)
-      // — a genuine fault, not "no worktrees".
       worktreesDirUnreadable = true;
     }
   }
   return { paths, worktreesDirUnreadable };
 }
 
-// `paths` is exactly the set of logs to fold — callers that want "exactly one
-// file" (an explicit hookChainSkipLogPath option, or RUN_HOOK_CHAIN_SKIP_LOG)
-// pass a single-element array; defaultHookChainSkipLogPaths is the only
-// caller that passes more than one. Per-log failures are fail-soft and
-// independent of each other: an unreadable worktree log must not cost the
-// counts a readable primary log (or a different worktree) already has.
 export function hookChainMetrics(paths: string[], nowMs: number): { lines: string[]; comments: string[]; unreadableCount: number } {
   const counts = new Map<string, number>(HOOK_CHAIN_ACTIONS.map((a) => [a, 0]));
   const cutoffMs = nowMs - HOOK_CHAIN_WINDOW_MS;
@@ -1141,23 +857,17 @@ export function hookChainMetrics(paths: string[], nowMs: number): { lines: strin
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
         row = parsed as Record<string, unknown>;
       } catch {
-        // A half-written row must not cost the whole family, same as the flow,
-        // session and tool-census ledgers.
         malformedRows += 1;
         continue;
       }
       const ts = typeof row.ts === "string" ? Date.parse(row.ts) : NaN;
       if (!Number.isFinite(ts)) {
-        // Missing/unparseable ts is schema drift, not a normal out-of-window
-        // row — count it so drift shows up instead of silently reading 0.
         malformedRows += 1;
         continue;
       }
       if (ts < cutoffMs || ts > nowMs + HOOK_CHAIN_FUTURE_GRACE_MS) continue;
       const action = typeof row.action === "string" ? row.action : "";
       if (!counts.has(action)) {
-        // Same reasoning: an unrecognised action is drift in the writer, not
-        // the normal path, so it must not vanish silently either.
         malformedRows += 1;
         continue;
       }
@@ -1167,26 +877,13 @@ export function hookChainMetrics(paths: string[], nowMs: number): { lines: strin
 
   const comments: string[] = [];
   if (existingCount === 0) {
-    // Deliberately still emit zeros: no log existed anywhere means "this
-    // fleet has never starved a chain member", and a MISSING series would put
-    // the two Grafana rules into NoData — which notifies. Fail open, stay
-    // quiet. Distinct from the readableCount === 0 branch below: THIS is "no
-    // logs found", that is "a log was found but could not be read".
     comments.push("# hook_chain_budget_events_recent: skip log absent, reporting 0");
   } else if (readableCount === 0) {
-    // Every log that exists failed to read, so unlike a malformed row inside
-    // an otherwise-readable log, nothing here can be trusted — omit the whole
-    // family rather than render a false 0.
     const detail = unreadableLogs.length === 1
       ? unreadableLogs[0]
       : `${unreadableLogs.length} skip logs unreadable (first: ${unreadableLogs[0]})`;
     return { lines: [], comments: [`# hook_chain_budget_events_recent omitted: ${detail}`], unreadableCount: unreadableLogs.length };
   } else {
-    // At least one log was read, so the counts below are real — but two
-    // independent partial states can still apply on top of them: some ROWS in
-    // a readable log were malformed/unrecognised (malformedRows), and/or some
-    // OTHER log existed but could not be read at all (unreadableLogs, whose
-    // counts are simply missing from the total, not zeroed or omitted).
     if (malformedRows > 0) comments.push(`# hook_chain_budget_events_recent partial: ${malformedRows} malformed or unrecognised skip-log row(s) skipped`);
     if (unreadableLogs.length > 0) comments.push(`# hook_chain_budget_events_recent partial: ${unreadableLogs.length} skip log(s) unreadable, counts from the rest still included (first: ${unreadableLogs[0]})`);
   }
@@ -1199,15 +896,6 @@ export function hookChainMetrics(paths: string[], nowMs: number): { lines: strin
   return { lines, comments, unreadableCount: unreadableLogs.length };
 }
 
-// A `#` scrape comment is not alertable —
-// hookChainMetrics's own read failures and defaultHookChainSkipLogPaths'
-// worktrees-enumeration failure used to surface only as prose nobody
-// scrapes. This gauge is always emitted, 0 when everything is fine, so both
-// failure classes get a real series a rule can fire on. `unreadableLogCount`
-// is hookChainMetrics's unreadableCount (paths that exist but failed to
-// read); `worktreesDirUnreadable` is defaultHookChainSkipLogPaths' flag for
-// a worktrees directory that exists but couldn't be enumerated (absence of
-// the directory is normal and contributes nothing there).
 export function hookChainSkipLogUnreadableMetrics(unreadableLogCount: number, worktreesDirUnreadable: boolean): string[] {
   const value = unreadableLogCount + (worktreesDirUnreadable ? 1 : 0);
   const lines: string[] = [];
@@ -1218,8 +906,6 @@ export function hookChainSkipLogUnreadableMetrics(unreadableLogCount: number, wo
   return lines;
 }
 
-// The orphan signal for quiet-run suites and their writer-less `tail -f`
-// followers. An unreadable /proc exports nothing, never a fabricated 0.
 function quietRunOrphanMetrics(platform: NodeJS.Platform, procRoot?: string): { lines: string[]; comments: string[] } {
   if (platform !== "linux") return { lines: [], comments: ["# quiet_run_orphan_count omitted: platform has no /proc"] };
   try {
@@ -1261,8 +947,6 @@ function lunaMetrics(config: ObservabilityConfig, nowMs: number, cache: Exporter
   let unprocessed = 0;
   let unharvested = 0;
   for (const name of readdirSync(clippings)) {
-    // Per-entry guard: a file vanishing between readdir and stat/read (live
-    // vault) must skip that entry, not abort the whole scrape.
     try {
       const path = join(clippings, name);
       if (!name.endsWith(".md") || !statSync(path).isFile()) continue;
@@ -1282,8 +966,6 @@ function lunaMetrics(config: ObservabilityConfig, nowMs: number, cache: Exporter
   const month = new Date(nowMs).toISOString().slice(0, 7);
   const doneDir = join(clippings, "_done", month);
   if (existsSync(doneDir)) {
-    // Same fail-soft contract as the inbox walk: entries (or the whole dir)
-    // vanishing mid-scrape skip silently; the family is omitted, never a 500.
     try {
       let count = 0;
       for (const name of readdirSync(doneDir)) {
@@ -1297,7 +979,6 @@ function lunaMetrics(config: ObservabilityConfig, nowMs: number, cache: Exporter
         sample("luna_done_graduations_month", {}, count),
       ]);
     } catch {
-      // done dir vanished mid-scrape: omit family, do not abort.
     }
   }
 
@@ -1311,7 +992,7 @@ export type GitCommandRunner = (args: string[], cwd: string, timeoutMs: number) 
 async function runGitCommand(args: string[], cwd: string, timeoutMs: number): Promise<GitCommandResult> {
   const proc = Bun.spawn(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => {
-    try { proc.kill(); } catch { /* already gone */ }
+    try { proc.kill(); } catch { }
   }, timeoutMs);
   try {
     const [exitCode, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
@@ -1323,20 +1004,6 @@ async function runGitCommand(args: string[], cwd: string, timeoutMs: number): Pr
   }
 }
 
-// Local-refs-only divergence read — the exact signal for the
-// incident this ticket detects (an auto-sync push silently blocked, commits
-// piling up unpushed). NO `git fetch` anywhere here: that is the passivity
-// invariant this exporter is built on. `git status --porcelain` proves the
-// vault is a readable repo; if it fails (missing repo, timeout, spawn error)
-// the whole family is omitted by the caller. `@{u}..HEAD` separately fails
-// ONLY when the branch has no upstream configured — that omits just the
-// unpushed sample, since the uncommitted-files reading is still valid. Every
-// OTHER rev-list failure (timeout, spawn error, non-numeric output, any other
-// nonzero exit) is ambiguous and must PROPAGATE so the caller omits the whole
-// family — never fold a transient failure into a false "clean" (unpushed:null)
-// reading, which is the exact silent-failure mode this ticket exists to kill.
-// The git command runner is injected (default: real spawn) so the branch
-// discrimination is unit-testable without a live git.
 export async function runGitDivergence(vaultPath: string, run: GitCommandRunner = runGitCommand): Promise<GitDivergenceResult> {
   const status = await run(["status", "--porcelain"], vaultPath, GIT_QUERY_TIMEOUT_MS);
   if (status.exitCode !== 0) throw new Error(`git status exited ${status.exitCode}`);
@@ -1347,12 +1014,8 @@ export async function runGitDivergence(vaultPath: string, run: GitCommandRunner 
   if (rev.exitCode === 0 && /^\d+$/.test(rev.stdout.trim())) {
     unpushed = Number(rev.stdout.trim());
   } else if (/no upstream configured/i.test(rev.stderr)) {
-    // Genuine "branch has no upstream" — nothing to compare. Omit only the
-    // unpushed sample; the uncommitted-files reading above is still valid.
     unpushed = null;
   } else {
-    // Timeout / spawn error / non-numeric output / any other nonzero exit —
-    // cause unknown. Propagate so the whole family is omitted, not "clean".
     const detail = (rev.stderr.trim() || rev.stdout.trim() || "no output").slice(0, 200);
     throw new Error(`git rev-list @{u}..HEAD exited ${rev.exitCode}: ${detail}`);
   }
@@ -1397,43 +1060,12 @@ async function lunaGitMetrics(
   }
 }
 
-// Shipped-graph age observability. The repo
-// tracks graphify-out/graph.json + GRAPH_REPORT.md so stations that can't
-// afford a re-extract (win2) pull the graph instead — but a pulled checkout's
-// FILE MTIME is checkout time, not content age, so check-graph-freshness.sh's
-// mtime read is meaningless on a shipped/pulled copy (it always reads FRESH).
-// The real age of what was SHIPPED is the git commit time of the last commit
-// that touched graphify-out/graph.json — that's what these two series expose.
-//
-// Deliberately NOT named graphify_graph_age_seconds{corpus} (a name
-// that would suggest a LOCAL graph's mtime-based age, which is not implemented).
-// Reusing that exact name here would
-// collide two different measurements (git-commit-time vs. mtime) under one
-// series; graphify_shipped_graph_age_seconds keeps that naming convention
-// and PromQL shape (per-corpus gauge, HELP/TYPE lines) while staying
-// unambiguous about what it measures.
 export type ShippedGraphAgeResult = { epochSeconds: number } | null;
 export type ShippedGraphAgeRunner = (repoPath: string, ref: string) => Promise<ShippedGraphAgeResult>;
 
 const SHIPPED_GRAPH_PATH = "graphify-out/graph.json";
 const DEFAULT_SHIPPED_GRAPH_REF = "main";
 
-// Exported for unit tests (mirrors runGitDivergence's raw-command-runner seam):
-// null = the path has no commit history in this repo (never tracked there);
-// a thrown error = ambiguous (timeout, spawn error, non-numeric output) and
-// must PROPAGATE so the caller omits the whole family rather than reading it
-// as "no history" (same discipline as runGitDivergence).
-//
-// `ref` MUST be explicit: `git log -1 -- <path>`
-// with no starting ref reads whatever branch is CURRENTLY CHECKED OUT in
-// repoPath, not the protected default. A checkout sitting on a feature or
-// publish branch would then report a fresh unmerged graph while `main`
-// itself stayed stale — silently defeating the whole alert. `ref` is a
-// LOCAL branch name (default "main", per config.graphify_repos[].default_branch)
-// — this function does no `git fetch` (same passivity invariant as
-// lunaGitMetrics/runGitDivergence), so it reads whatever that local ref
-// happens to point at and CAN LAG the remote if nothing else keeps it
-// updated on the exporter's host.
 export async function readShippedGraphCommitTime(repoPath: string, ref: string = DEFAULT_SHIPPED_GRAPH_REF, run: GitCommandRunner = runGitCommand): Promise<ShippedGraphAgeResult> {
   const res = await run(["log", "-1", "--format=%ct", ref, "--", SHIPPED_GRAPH_PATH], repoPath, GIT_QUERY_TIMEOUT_MS);
   if (res.exitCode !== 0) {
@@ -1455,14 +1087,6 @@ function shippedGraphAgeOmitComment(corpus: string, reason: string): string {
 
 type GraphifyRepoEntry = { corpus: string; repo_path: string; default_branch?: string };
 
-// config.graphify_repos is OPERATOR-EDITED JSON, not
-// a value this module produces itself — a malformed entry (wrong shape, an
-// object instead of an array, a non-string corpus) must never crash the whole
-// /metrics scrape (Prometheus would see a hard 500 across EVERY family, not
-// just this one). Invalid entries are skipped with a comment; valid siblings
-// still render. Duplicate `corpus` values are also rejected (second-and-later
-// occurrence skipped) — two samples of the same gauge under an identical
-// label set is a malformed exposition, not "last write wins".
 function validateGraphifyRepos(raw: unknown): { valid: GraphifyRepoEntry[]; comments: string[] } {
   if (raw === undefined) return { valid: [], comments: [] };
   if (!Array.isArray(raw)) {
@@ -1484,16 +1108,6 @@ function validateGraphifyRepos(raw: unknown): { valid: GraphifyRepoEntry[]; comm
       comments.push(`# graphify_shipped_graph_age_seconds omitted: graphify_repos[${i}] needs non-empty string corpus + repo_path`);
       return;
     }
-    // CR r2 (codex-adv): narrowed from "newline, double-quote, or backslash"
-    // to line breaks only. The label path is already safe for quotes and
-    // backslashes -- escLabel escapes backslash, newline, and double-quote,
-    // and sample() applies it to every label value, so such a corpus renders
-    // as a valid escaped label. The DANGER is the OMIT-COMMENT paths (this
-    // duplicate skip and shippedGraphAgeOmitComment below), which interpolate
-    // corpus RAW: a line break there injects a whole new exposition line.
-    // (carriage return included -- codex-2; escLabel does not escape \r
-    // either.) Rejecting quotes/backslashes was over-broad and made a valid
-    // config silently lose both graph-age series (and its stale-graph alert).
     if (/[\r\n]/.test(corpus)) {
       comments.push(`# graphify_shipped_graph_age_seconds omitted: graphify_repos[${i}] corpus contains a line break (newline or carriage return) that would inject a new Prometheus exposition line in a comment`);
       return;
@@ -1508,27 +1122,12 @@ function validateGraphifyRepos(raw: unknown): { valid: GraphifyRepoEntry[]; comm
   return { valid, comments };
 }
 
-// With N repos queried SEQUENTIALLY, each up
-// to GIT_QUERY_TIMEOUT_MS (10s) on a hung/degraded git spawn, the worst case
-// was N*10s -- large enough on its own to blow past a typical Prometheus
-// scrape_timeout and lose EVERY family in the response, not just this one.
-// Queries below run CONCURRENTLY (bounding the worst case near a single
-// query's own timeout regardless of N) AND are individually raced against
-// this shared, shrinking budget, so a scrape returns well inside a normal
-// external timeout even if some individual git spawn is still hung — the
-// slow repo is reported via an omit comment (retried on the NEXT scrape,
-// picked up fresh once its own query completes), never left to block the
-// whole /metrics response.
 const DEFAULT_SHIPPED_GRAPH_AGE_BUDGET_MS = 8000;
 
 const BUDGET_EXCEEDED = Symbol("shipped-graph-age budget exceeded");
 
 async function raceBudget<T>(promise: Promise<T>, budgetMs: number): Promise<T | typeof BUDGET_EXCEEDED> {
   if (budgetMs <= 0) return BUDGET_EXCEEDED;
-  // CR: capture the budget timer and clear it once the race settles. Without
-  // this, a WON race (the promise resolves first) leaves the setTimeout
-  // pending for up to budgetMs, keeping the Node event loop alive after the
-  // scrape is otherwise done.
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -1554,16 +1153,9 @@ async function shippedGraphAgeMetrics(
   const budgetMs = opts.budgetMs ?? DEFAULT_SHIPPED_GRAPH_AGE_BUDGET_MS;
   const started = performance.now();
 
-  // Per-repo isolation: each entry's own try/catch means one failing/slow
-  // repo can never reject (or stall resolving) the shared Promise.all below.
   const perRepo = await Promise.all(repos.map(async (entry) => {
     const { corpus, repo_path, default_branch } = entry;
     const ref = default_branch ?? DEFAULT_SHIPPED_GRAPH_REF;
-    // Composite key: repo_path ALONE
-    // aliased two config entries watching different branches of the SAME
-    // repo onto one cache slot -- the second entry silently inherited the
-    // first's ref/result, and a default_branch EDIT in config was masked
-    // until the (up to 60s) TTL happened to expire on its own.
     const cacheKey = `${repo_path}\0${ref}`;
     const cached = cacheMap[cacheKey];
     if (cached && opts.nowMs - cached.fetchedAtMs < CACHE_TTL_MS) {
@@ -1612,10 +1204,6 @@ async function shippedGraphAgeMetrics(
   return { lines, comments };
 }
 
-// Real per-lane bank gauges. Each lanes.json lane that declares
-// quota.bank fans out one series per live window of that bank; lanes without
-// a machine-readable source (or whose bank has no live reading) emit an
-// explicit omit comment: absent = dark, never fabricated.
 function quotaMetrics(
   cfg: ObservabilityConfig,
   env: Record<string, string | undefined>,
@@ -1660,15 +1248,6 @@ function defaultLanesPath(): string {
   return join(import.meta.dir, "..", "lanes", "lanes.json");
 }
 
-// ---- eval-runs ledger -> himmel_eval_* ---------------------------
-// Passive reader of ~/.himmel/eval-runs.jsonl (writer: scripts/eval/lib/eval_runs.py,
-// schema there). Per eval the latest "ok" row is the candidate; its baseline is
-// the newest earlier "ok" row with the same confighash, the same pick
-// scripts/eval/eval-compare makes. The regression gauge ports eval-compare's
-// verdict (CI bounds when the ledger has them, else the band in
-// scripts/eval/eval-compare.json), so the alert and the CLI cannot disagree.
-// A meta.observational row (worker-trajectory) gets no delta and no verdict, as
-// in eval-compare.
 type EvalRunRow = {
   eval: string;
   status: string;
@@ -1723,7 +1302,6 @@ function parseEvalRunRow(raw: unknown): EvalRunRow | null {
   };
 }
 
-// fnmatch with `*` only, the one wildcard eval-compare.json uses.
 function evalSpecFor(table: Record<string, EvalSpec>, metric: string): EvalSpec | null {
   if (Object.prototype.hasOwnProperty.call(table, metric)) return table[metric];
   for (const [pat, spec] of Object.entries(table)) {
@@ -1734,9 +1312,6 @@ function evalSpecFor(table: Record<string, EvalSpec>, metric: string): EvalSpec 
   return null;
 }
 
-// Port of eval-compare's verdict(): true when the candidate is WORSE than the
-// baseline beyond the noise band. null = not gated (no direction, or a side is missing);
-// a string = not gated, the band in eval-compare.json is invalid.
 function evalRegressed(spec: EvalSpec | null, base: number | null, cand: number | null, bci?: EvalBound, cci?: EvalBound): boolean | null | string {
   const EPS = 1e-9;
   if (base === null || cand === null || !spec || typeof spec.higher_is_better !== "boolean") return null;
@@ -1820,7 +1395,6 @@ function evalRunsMetrics(path: string, thresholdsPath: string, nowMs: number): {
         lower.push(sample("himmel_eval_metric_ci_lower", labels, bound.lo));
         upper.push(sample("himmel_eval_metric_ci_upper", labels, bound.hi));
       }
-      // an observational series has values, never a baseline verdict
       if (cand.observational || base?.observational) continue;
       const bv = base ? base.metrics[m] ?? null : null;
       if (bv === null) continue;
@@ -1936,9 +1510,6 @@ export function startFlowExporter(options: RenderMetricsOptions = {}): { stop: (
         return new Response("not found\n", { status: 404 });
       }
       try {
-        // The per-session table panel's data path. Same passive
-        // read, same fold, just a shape Prometheus labels cannot carry
-        // (session_id is unbounded cardinality). Still no writes anywhere.
         if (url.pathname === "/sessions.json") {
           return new Response(renderSessionsJson({ ...options, env }) + "\n", {
             headers: { "content-type": "application/json; charset=utf-8" },
@@ -1949,8 +1520,6 @@ export function startFlowExporter(options: RenderMetricsOptions = {}): { stop: (
           headers: { "content-type": "text/plain; version=0.0.4; charset=utf-8" },
         });
       } catch {
-        // Fail visible: a render error is a controlled 500, and Prometheus
-        // surfaces it as a failed scrape rather than a hung request.
         return new Response("metrics render failed\n", { status: 500 });
       }
     },

@@ -13,20 +13,16 @@ async function loadFixture(name: string): Promise<{ dataPoints?: unknown[] }> {
 const findByTypeId = (dataTypeId: string) =>
   MAPPINGS.find((mp) => mp.dataTypeId === dataTypeId)!;
 
-// ── aggregateRows ─────────────────────────────────────────────────────────────
-
 describe('aggregateRows', () => {
   test('steps fixture — two different-day intervals stay as 2 rows (no cross-day merging)', async () => {
     const fixture = await loadFixture('steps');
     const mapping = findByTypeId('steps');
     const rows = extractRows(mapping, fixture);
-    // fixture has one point on 2026-06-28 (count "1234") and one on 2026-06-27 (count "876")
     const agg = aggregateRows(mapping, rows);
 
     expect(agg.length).toBe(2);
     expect(agg.some((r) => r.date === '2026-06-28')).toBe(true);
     expect(agg.some((r) => r.date === '2026-06-27')).toBe(true);
-    // single-day rows are passed through unchanged (value = 1234)
     const jun28 = agg.find((r) => r.date === '2026-06-28')!;
     expect(jun28.value).toBe(1234);
     const jun27 = agg.find((r) => r.date === '2026-06-27')!;
@@ -135,7 +131,6 @@ describe('aggregateRows', () => {
   });
 
   test('last — same-date two readings: keeps lexicographically latest source', () => {
-    // HEALTH_CONNECT > FITBIT lexicographically → HEALTH_CONNECT row wins
     const mapping = findByTypeId('weight');
     const rows = [
       {
@@ -177,7 +172,6 @@ describe('aggregateRows', () => {
     const agg = aggregateRows(mapping, rows);
 
     expect(agg.length).toBe(1);
-    // second row is the last in input order and has the same source → wins
     expect(agg[0].value).toBe(91.5);
   });
 
@@ -186,12 +180,8 @@ describe('aggregateRows', () => {
   });
 });
 
-// ── deriveRestingHeartRate ────────────────────────────────────────────────────
-
 describe('deriveRestingHeartRate', () => {
   test('heart-rate fixture: rhr near low end (5th pctile ≈ 59), integer, date 2026-06-28', async () => {
-    // Fixture has two samples on 2026-06-28: bpm "81" and "58".
-    // 5th percentile of sorted [58, 81]: h = 0.05, value = 58 + 0.05*(81-58) ≈ 59.15 → 59
     const fixture = await loadFixture('heart-rate');
     const rows = deriveRestingHeartRate(fixture);
 
@@ -199,7 +189,6 @@ describe('deriveRestingHeartRate', () => {
     expect(rows[0].metric).toBe('rhr_bpm');
     expect(rows[0].date).toBe('2026-06-28');
     expect(Number.isInteger(rows[0].value)).toBe(true);
-    // 5th percentile of [58, 81] ≈ 59 — near the low end, well below the mean of 69.5
     expect(rows[0].value).toBeGreaterThanOrEqual(58);
     expect(rows[0].value).toBeLessThanOrEqual(62);
     expect(rows[0].source).toBe('google-health:heart-rate:HEALTH_CONNECT');
@@ -259,8 +248,6 @@ describe('deriveRestingHeartRate', () => {
   });
 
   test('dataPoint with no typed payload field → skipped WITH a stderr warning', () => {
-    // A malformed point carrying only name/dataSource (no beatsPerMinute payload
-    // field) is dropped — but no longer silently: a [google-health] stderr line fires.
     const errSpy = spyOn(console, 'error');
     try {
       const rows = deriveRestingHeartRate({
@@ -276,14 +263,8 @@ describe('deriveRestingHeartRate', () => {
   });
 });
 
-// ── deriveSleep ───────────────────────────────────────────────────────────────
-
 describe('deriveSleep', () => {
   test('dataPoint with no typed payload field → skipped WITH a warning (returned + stderr)', () => {
-    // A malformed point with only name/dataSource (no typed sleep payload) is
-    // dropped — now through the same warn() channel as the other parse-loop drops:
-    // a durable, undated SleepWarning (index-embedded so it never dedup-collides)
-    // plus the [google-health] stderr line.
     const errSpy = spyOn(console, 'error');
     try {
       const { rows, warnings } = deriveSleep({
@@ -303,8 +284,6 @@ describe('deriveSleep', () => {
   });
 
   test('2026-06-28: main session 8h31m (sleep_in_bed_hours=8.5); nap excluded from main value', async () => {
-    // Fixture: session 1 (01:24Z–09:55Z = 511 min = main) + session 2 nap (14:00Z–14:40Z = 40 min).
-    // Both end on 2026-06-28 local (UTC+2). Main = session 1 (511 > 40).
     const fixture = await loadFixture('sleep');
     const { rows } = deriveSleep(fixture);
 
@@ -312,13 +291,10 @@ describe('deriveSleep', () => {
       (r) => r.metric === 'sleep_in_bed_hours' && r.date === '2026-06-28',
     );
     expect(inBedRow).toBeDefined();
-    // 511 min / 60 = 8.5167 → 8.5 (NOT 8.5 + 0.7 from nap)
     expect(inBedRow!.value).toBe(8.5);
   });
 
   test('2026-06-28: sleep_hours (asleep) < sleep_in_bed_hours (main session has AWAKE segment)', async () => {
-    // Main session (01:24Z–09:55Z) starts with 20 min AWAKE stage.
-    // Non-AWAKE stages sum: 86+55+50+95+45+55+105 = 491 min = 8.183→ 8.2 h
     const fixture = await loadFixture('sleep');
     const { rows } = deriveSleep(fixture);
 
@@ -332,8 +308,6 @@ describe('deriveSleep', () => {
   });
 
   test('midnight-cross session → date = 2026-06-27 (local end date, not start date)', async () => {
-    // Session 3: 2026-06-26T22:30Z – 2026-06-27T05:30Z, endUtcOffset "7200s"
-    // Local end: 05:30Z + 2h = 07:30 → date 2026-06-27. Duration = 7h exactly.
     const fixture = await loadFixture('sleep');
     const { rows } = deriveSleep(fixture);
 
@@ -342,7 +316,6 @@ describe('deriveSleep', () => {
     );
     expect(inBedRow).toBeDefined();
     expect(inBedRow!.value).toBe(7.0);
-    // Start date (2026-06-26) must NOT appear in output.
     expect(rows.some((r) => r.date === '2026-06-26')).toBe(false);
   });
 
@@ -350,7 +323,6 @@ describe('deriveSleep', () => {
     const fixture = await loadFixture('sleep');
     const { rows } = deriveSleep(fixture);
 
-    // fixture has sessions on 2026-06-27 and 2026-06-28, both stage-backed → 4 rows total (2 per date)
     expect(rows.length).toBe(4);
     for (const row of rows) {
       expect(row.metric).toMatch(/^sleep_(hours|in_bed_hours)$/);
@@ -362,8 +334,6 @@ describe('deriveSleep', () => {
   });
 
   test('classic session (no stages) → sleep_in_bed_hours only, no sleep_hours row, no warning', () => {
-    // Fitbit classic-era sync: interval present, stages array absent/empty. An absent
-    // stages field is the normal stage-less case — NO warning.
     const fixture = {
       dataPoints: [
         {
@@ -421,15 +391,12 @@ describe('deriveSleep', () => {
     expect(rows.length).toBe(2);
     const inBedRow = rows.find((r) => r.metric === 'sleep_in_bed_hours')!;
     const asleepRow = rows.find((r) => r.metric === 'sleep_hours')!;
-    expect(inBedRow.value).toBe(8.0); // full 22:00–06:00 span
-    expect(asleepRow.value).toBe(7.5); // AWAKE 30min excluded
+    expect(inBedRow.value).toBe(8.0);
+    expect(asleepRow.value).toBe(7.5);
     expect(warnings).toEqual([]);
   });
 
   test('all-AWAKE stages session → sleep_in_bed_hours only, no sleep_hours row (asleep sum is 0)', () => {
-    // Stages array is PRESENT (unlike the classic-session case above) but every
-    // stage is AWAKE, so the non-AWAKE sum is 0 — distinguishes "stages absent"
-    // from "stages present but zero asleep".
     const fixture = {
       dataPoints: [
         {
@@ -461,11 +428,6 @@ describe('deriveSleep', () => {
   });
 
   test('malformed non-AWAKE stage timestamps → degraded: sleep_in_bed_hours only, no sleep_hours row', () => {
-    // One valid 4h LIGHT stage + one DEEP stage with unparseable timestamps. The
-    // malformed non-AWAKE stage marks the session's stage data DEGRADED: even though
-    // the valid LIGHT stage would sum to 4h, sleep_hours is omitted entirely (it would
-    // under-count sleep). sleep_in_bed_hours (session span) is unaffected; a stderr
-    // warning is printed.
     const fixture = {
       dataPoints: [
         {
@@ -493,9 +455,6 @@ describe('deriveSleep', () => {
         },
       ],
     };
-    // The degraded warning goes BOTH to stderr (the operator signal)
-    // and into the returned warnings[] (the durable artifact copy).
-    // Assert both while the spy is live — mockRestore() clears the recorded calls.
     const degradedText = 'sleep 2026-01-02: malformed stage timestamps - sleep_hours omitted (degraded stage data)';
     const errSpy = spyOn(console, 'error');
     try {
@@ -513,9 +472,6 @@ describe('deriveSleep', () => {
   });
 
   test('malformed AWAKE stage timestamps do NOT degrade (AWAKE never enters the sum) → both rows', () => {
-    // A valid non-AWAKE (LIGHT) stage plus a garbage-timestamp AWAKE stage: the AWAKE
-    // stage is skipped before its timestamps are parsed, so the malformed AWAKE
-    // timestamps do not trigger the degraded path and both rows are emitted.
     const fixture = {
       dataPoints: [
         {
@@ -549,12 +505,10 @@ describe('deriveSleep', () => {
     const inBedRow = rows.find((r) => r.metric === 'sleep_in_bed_hours')!;
     const asleepRow = rows.find((r) => r.metric === 'sleep_hours')!;
     expect(inBedRow.value).toBe(8.0);
-    expect(asleepRow.value).toBe(8.0); // full 8h LIGHT span, garbage AWAKE ignored
+    expect(asleepRow.value).toBe(8.0);
   });
 
   test('dataPoint whose interval lacks endTime → dropped, no rows, exact warning', () => {
-    // interval.startTime present but endTime absent — and no civilEndTime or
-    // endUtcOffset either, so no end date is derivable and the warning is UNDATED.
     const fixture = {
       dataPoints: [
         {
@@ -577,9 +531,6 @@ describe('deriveSleep', () => {
   });
 
   test('REGRESSION: TWO sessions both missing intervals → two DISTINCT warnings (indices differ) (CR round 4)', () => {
-    // The undated missing-interval text used to be a static string, so N dropped
-    // sessions collapsed to 1 after merge's Set dedup. The embedded dataPoint index
-    // keeps genuinely-distinct events textually distinct.
     const fixture = {
       dataPoints: [
         {
@@ -599,14 +550,10 @@ describe('deriveSleep', () => {
       'sleep dataPoint 0: missing interval startTime/endTime - session dropped',
       'sleep dataPoint 1: missing interval startTime/endTime - session dropped',
     ]);
-    // The two texts must be distinct — flat Set dedup must not collapse them.
     expect(new Set(warnings.map((w) => w.text)).size).toBe(2);
   });
 
   test('garbage endTime alongside endUtcOffset → UNDATED unparseable warning, no NaN embedded (CR round 4)', () => {
-    // computeLocalDate on a garbage endTime yields "NaN-NaN-NaN" — the NaN-date
-    // guard resets it to undefined, so the unparseable warning uses its undated
-    // variant instead of embedding a garbage date.
     const fixture = {
       dataPoints: [
         {
@@ -632,9 +579,6 @@ describe('deriveSleep', () => {
   });
 
   test('dataPoint missing startTime but WITH civilEndTime → dropped, warning carries the date (CR round 2)', () => {
-    // startTime absent but the end date IS derivable (civilEndTime present) — the
-    // missing-interval warning must be dated so the pull-side window filter can
-    // scope it (an undated warning would survive EVERY pull window).
     const fixture = {
       dataPoints: [
         {
@@ -658,9 +602,6 @@ describe('deriveSleep', () => {
   });
 
   test('session with no civilEndTime and no endUtcOffset → dropped, no rows, exact warning', () => {
-    // An interval with startTime + endTime but neither civilEndTime nor endUtcOffset:
-    // no local end date can be derived, so the session is dropped. The
-    // drop is warned (stderr + artifact) instead of silent; row emission unchanged.
     const fixture = {
       dataPoints: [
         {
@@ -677,7 +618,6 @@ describe('deriveSleep', () => {
     const { rows, warnings } = deriveSleep(fixture);
 
     expect(rows).toEqual([]);
-    // No date derivable at all for this path — `date` is undefined.
     expect(warnings).toContainEqual({
       date: undefined,
       text: 'sleep dataPoint 0 ending 2026-01-02T06:00:00Z: no civilEndTime and no endUtcOffset - session dropped',
@@ -685,8 +625,6 @@ describe('deriveSleep', () => {
   });
 
   test('session with unparseable interval start/end → dropped, no rows, exact warning', () => {
-    // civilEndTime is present so a date IS derivable, but the interval start/end are
-    // unparseable (Date.parse → NaN) → no duration → session dropped and warned.
     const fixture = {
       dataPoints: [
         {
@@ -704,7 +642,6 @@ describe('deriveSleep', () => {
     const { rows, warnings } = deriveSleep(fixture);
 
     expect(rows).toEqual([]);
-    // civilEndTime made a date derivable, so the warning carries it.
     expect(warnings).toContainEqual({
       date: '2026-01-02',
       text: 'sleep dataPoint 0 (2026-01-02): unparseable interval start/end - session dropped',
@@ -712,9 +649,6 @@ describe('deriveSleep', () => {
   });
 
   test('non-array "stages" field → sleep_in_bed_hours only, no sleep_hours, exact warning', () => {
-    // stages is a STRING (present but non-array): coerced to [] (stage-less —
-    // sleep_in_bed_hours emits from the interval, sleep_hours does not) and warned.
-    // Contrast the classic case above, where an ABSENT stages field warns nothing.
     const fixture = {
       dataPoints: [
         {
@@ -737,7 +671,6 @@ describe('deriveSleep', () => {
     expect(rows[0].metric).toBe('sleep_in_bed_hours');
     expect(rows[0].value).toBe(8.0);
     expect(rows.some((r) => r.metric === 'sleep_hours')).toBe(false);
-    // Single session IS the main session, so it still warns, now carrying its date.
     expect(warnings).toContainEqual({
       date: '2026-01-02',
       text: 'sleep 2026-01-02: non-array "stages" field - treated as stage-less (sleep_hours unavailable)',
@@ -772,10 +705,6 @@ describe('deriveSleep', () => {
   });
 
   test('REGRESSION: malformed non-array stages on a shorter NAP session does not warn (main session wins) — HIMMEL-794 Fix B / codex-adv-2', () => {
-    // A clean, longer main session (valid stages) plus a shorter same-date nap
-    // session whose `stages` field is malformed. Only the MAIN session may warn —
-    // a malformed nap that never contributes rows must not produce a warning that
-    // contradicts the sleep_hours row emitted from the clean main session.
     const fixture = {
       dataPoints: [
         {
@@ -810,7 +739,7 @@ describe('deriveSleep', () => {
 
     const asleepRow = rows.find((r) => r.metric === 'sleep_hours' && r.date === '2026-01-02');
     expect(asleepRow).toBeDefined();
-    expect(asleepRow!.value).toBe(8.0); // main session's full 8h LIGHT span
+    expect(asleepRow!.value).toBe(8.0);
     expect(warnings.some((w) => w.text.includes('non-array "stages"'))).toBe(false);
   });
 

@@ -13,8 +13,6 @@ import { renderSlice, buildEmitRecord } from '../lib/provision.mjs';
 const NOW = '2026-06-22T12:00:00Z';
 const rec = (over) => ({ ts: NOW, source: 'jira', key: 'HIMMEL-9', kind: 'ticket', ...over });
 
-// --- renderSlice -------------------------------------------------------------
-
 test('renderSlice: miss (no item for key) → empty string', () => {
   const state = fold([rec({ key: 'HIMMEL-9', status: 'in-progress' })]);
   assert.equal(renderSlice(state, 'HIMMEL-404'), '');
@@ -54,12 +52,9 @@ test('renderSlice: hit with a lock (git) → shows lock', () => {
   assert.match(out, /- lock: worktree locked/);
 });
 
-// Substantive WITHOUT status: the OR-chain's reason to exist — a key Jira has
-// not seen yet but that carries a handover next_action / blockers, or a git lock.
-// (Guards against a refactor collapsing the predicate to `it.status != null`.)
 test('renderSlice: substantive via next_action only, status absent → card', () => {
   const state = fold([{ ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', next_action: 'do the thing' }]);
-  assert.equal(state.items['HIMMEL-9'].status, undefined); // precondition: no status
+  assert.equal(state.items['HIMMEL-9'].status, undefined);
   assert.match(renderSlice(state, 'HIMMEL-9'), /- next: do the thing/);
 });
 
@@ -76,17 +71,12 @@ test('renderSlice: substantive via lock only, status absent → card', () => {
 });
 
 test('renderSlice: contentless hit (awaiting_operator only, no status/next/blockers/lock) → empty', () => {
-  // An item seen only via a bare awaiting_operator emit folds to an item with no
-  // status/next/blockers/locks — renderItem would emit "# KEY\n- status: —", a
-  // contentless block. renderSlice must treat that as a miss (decision (b), #6).
   const state = fold([
     { ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', awaiting_operator: ['decide X'] },
   ]);
-  assert.equal(state.items['HIMMEL-9'].status, undefined); // precondition
+  assert.equal(state.items['HIMMEL-9'].status, undefined);
   assert.equal(renderSlice(state, 'HIMMEL-9'), '');
 });
-
-// --- buildEmitRecord ---------------------------------------------------------
 
 test('buildEmitRecord: next_action only → handover/ticket record with next_action', () => {
   const r = buildEmitRecord({ key: 'HIMMEL-1', next_action: 'ship it' }, NOW);
@@ -128,8 +118,6 @@ test('buildEmitRecord: set + clear conflict on same field → UsageError', () =>
   assert.throws(() => buildEmitRecord({ key: 'HIMMEL-1', awaiting_operator: ['x'], clearAwaiting: true }, NOW), UsageError);
 });
 
-// --- fold round-trips (the write actually lands / is correctly scoped) --------
-
 test('fold round-trip (positive): emitted blockers land in the folded item', () => {
   const r = buildEmitRecord({ key: 'HIMMEL-1', blockers: ['x'] }, NOW);
   const state = fold([r]);
@@ -144,17 +132,10 @@ test('fold round-trip (clear): a later-ts clear erases the field', () => {
 });
 
 test('authority guard: a status from source=handover does NOT win (emit is scoped)', () => {
-  // Proves emit is correctly limited to the three handover-authoritative fields:
-  // a hand-built handover record carrying status would vanish in fold (jira owns
-  // status for kind:ticket). buildEmitRecord never emits status — this guards the
-  // contract the scoping relies on.
   const stray = { ts: NOW, source: 'handover', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress' };
   const state = fold([stray]);
   assert.equal(state.items['HIMMEL-1'].status, undefined);
 });
-
-// --- compact: bound the ledger's growth, slice byte-identical ----------------
-// Fixture ledgers only, in temp dirs; never the live ledger.
 
 const jl = (recs) => recs.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const slices = (ledger, keys) => keys.map((k) => main(['slice', '--ledger', ledger, '--for', k]));
@@ -170,11 +151,11 @@ function churnedLedger() {
   }
   recs.push({ ts: '2026-06-22T11:00:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', blockers: ['vm'] });
   recs.push({ ts: '2026-06-22T11:01:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', blockers: [] });
-  recs.push({ ts: '2026-06-22T11:02:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', status: 'ignored' }); // not authoritative
+  recs.push({ ts: '2026-06-22T11:02:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', status: 'ignored' });
   recs.push({ ts: '2026-06-22T11:03:00Z', source: 'handover', key: 'HIMMEL-2', kind: 'ticket', awaiting_operator: ['decide'] });
   recs.push({ ts: '2026-06-22T11:04:00Z', source: 'jira', key: 'HIMMEL-3', kind: 'ticket', status: 'blocked', lock: 'vm-1' });
-  recs.push({ ts: '2026-06-22T11:05:00Z', source: 'jira', key: 'HIMMEL-4', kind: 'ticket' }); // contentless
-  recs.push({ ts: '2026-06-22T11:07:00Z', source: 'jira', key: 'HIMMEL-5' }); // no kind: fold skips it
+  recs.push({ ts: '2026-06-22T11:05:00Z', source: 'jira', key: 'HIMMEL-4', kind: 'ticket' });
+  recs.push({ ts: '2026-06-22T11:07:00Z', source: 'jira', key: 'HIMMEL-5' });
   return recs;
 }
 
@@ -205,7 +186,6 @@ test('compact: a record appended after compaction folds as it would have on the 
   writeFileSync(full, jl(churnedLedger()));
   writeFileSync(comp, jl(churnedLedger()));
   main(['compact', '--ledger', comp]);
-  // an older-than-latest ts: it must beat only what it beat before
   for (const l of [full, comp]) {
     main(['emit', '--ledger', l, '--key', 'HIMMEL-1', '--next-action', 'late write', '--now', '2026-06-22T10:20:30Z']);
   }

@@ -55,13 +55,10 @@ bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 required" >&2; exit 1; }
 
-# Prints the page with every <!-- comment --> removed, so the source citations
-# beside each section never count as page text.
 strip_comments() {
   python3 -I -c 'import re,sys; sys.stdout.write(re.sub(r"<!--.*?-->", "", open(sys.argv[1], encoding="utf-8").read(), flags=re.S))' "$1"
 }
 
-# Exit 0 when the page's tags nest and close; prints the first fault otherwise.
 check_parse() {
   python3 -I - "$1" <<'PY'
 import sys
@@ -94,8 +91,6 @@ if p.stack:
 PY
 }
 
-# Exit 0 when KEY is in the config spec or the code inventory. This file is
-# excluded: it names the CONTROL's made-up key, which would otherwise match.
 key_known() {
   local key="$1" f
   for f in "$ROOT/docs/internals/config-layers.md" "$ROOT/docs/configuration.md" "$ROOT/.env.example"; do
@@ -104,7 +99,6 @@ key_known() {
   grep -r -q -w -F --exclude=test-site-guides.sh -- "$key" "$ROOT/scripts" 2>/dev/null
 }
 
-# Prints every setting key the page names, one per line.
 page_keys() {
   local text
   text="$(strip_comments "$1")"
@@ -114,7 +108,6 @@ page_keys() {
   } | sort -u
 }
 
-# Prints the unknown keys of a page (empty = all known).
 unknown_keys() {
   local k out=""
   while IFS= read -r k; do
@@ -131,14 +124,10 @@ KEYS_JOURNEY='short|intro'
 KEYS_LOOPS='tab|title|blurb|l|t|d'
 TRAIL_STALE='\.ps1|WSL|Git Bash|Windows|GLM|superpowers|the eight'
 
-# Prints the guide's question ids (kind: 'ask'), in page order, space-joined.
 guide_steps() {
   python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); print(" ".join(m.group(1) for m in re.finditer(r"\{ id: \x27([a-z]+)\x27[^\n]*?kind: \x27ask\x27", t)))' "$1"
 }
 
-# Prints the guide ids of the questions askQuestions() asks, in call order: the
-# `// step: <id>` marker of every `await ask(` and `await ask*(` call, a repeat
-# folded into the one before it, and `?` for a call with no marker.
 wizard_steps() {
   python3 -I - "${1:-$BIN}" <<'PY'
 import re, sys
@@ -156,13 +145,10 @@ print(" ".join(ids))
 PY
 }
 
-# Prints the stale claims of a trail page, one per line (empty = clean).
 trail_stale() {
   strip_comments "$1" | grep -o -E -- "$TRAIL_STALE"
 }
 
-# Prints the page script's string literals for the object keys in $2 (an
-# alternation such as "short|intro"), one per line, JS escapes undone.
 guide_step_texts() {
   python3 -I -c '
 import re, sys
@@ -172,8 +158,6 @@ for m in re.finditer(r"\b(?:" + sys.argv[2] + r"): (\x27(?:[^\x27\\\n]|\\.)*\x27
 ' "$1" "$2"
 }
 
-# Prints the page's text with comments, scripts and tags removed, entities
-# decoded and whitespace collapsed to single spaces.
 nojs_text() {
   python3 -I -c '
 import html, re, sys
@@ -184,7 +168,6 @@ print(re.sub(r"\s+", " ", t))
 ' "$1"
 }
 
-# Prints the script texts (keys in $2) the page carries nowhere else, one per line.
 nojs_missing() {
   local text line out=""
   text="$(nojs_text "$1")"
@@ -256,7 +239,6 @@ check_page() {
   fi
 }
 
-# --- CONTROL: the key check must fail on a made-up key -------------------------
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/site-guides.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 printf '<!doctype html>\n<html><body><p>Set <code data-key="HIMMEL_GUIDE_INVENTED_KNOB">HIMMEL_GUIDE_INVENTED_KNOB</code>.</p></body></html>\n' > "$tmp/fixture.html"
@@ -266,7 +248,6 @@ else
   bad "control: the key check accepted a made-up key"
 fi
 
-# --- CONTROL: the STEPS check must fail on a renamed step ----------------------
 if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
   sed "s/{ id: 'bridge'/{ id: 'dropped'/" "$ROOT/docs/guide/installer-journey.html" > "$tmp/installer-journey.html"
   if [ -n "$(wizard_steps)" ] && [ -n "$(guide_steps "$tmp/installer-journey.html")" ] && [ "$(wizard_steps)" != "$(guide_steps "$tmp/installer-journey.html")" ]; then
@@ -276,11 +257,6 @@ if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
   fi
 fi
 
-# --- CONTROL: the STEPS check must fail on a wizard with one more question ------
-# One fixture adds a question that names its guide step, one adds a question that
-# names none, one adds an unmarked direct ask() call, one an unmarked call with a space before
-# the parenthesis; none may leave the wizard's
-# steps equal to the guide's.
 if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
   for want in "step: extra" "" "direct" "spaced"; do
     rm -f "$tmp/bin.js"
@@ -296,7 +272,6 @@ if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
   done
 fi
 
-# --- CONTROL: the NOJS check must fail on a guide with its first static block removed
 for want in installer-journey:sstep loops-and-graphs:sloop; do
   page="$ROOT/docs/guide/${want%%:*}.html"
   [ -f "$page" ] || continue
@@ -309,7 +284,6 @@ for want in installer-journey:sstep loops-and-graphs:sloop; do
   fi
 done
 
-# --- TRAIL: no claim for a dropped platform or plugin ---------------------------
 printf '<p>Run <span class="mono">adopt.ps1</span> in Git Bash.</p>\n' > "$tmp/trail.html"
 if [ -n "$(trail_stale "$tmp/trail.html")" ]; then
   ok "control: a stale claim is reported in a trail fixture"
@@ -327,8 +301,6 @@ for f in "$TRAIL" "$TRAIL_DATA"; do
   fi
 done
 
-# --- ENTRY: each "Run many sessions" page opens on a user task -----------------
-# Prints the first H2 of a markdown page, fenced blocks skipped.
 first_h2() {
   awk '/^(```|~~~)/ { f = !f; next } !f && /^## / { sub(/^## +/, ""); print; exit }' "$1"
 }
@@ -350,7 +322,6 @@ for want in "docs/handover/afk-mode.md|What an AFK shift does" \
   fi
 done
 
-# --- the pages ----------------------------------------------------------------
 if [ "$#" -gt 0 ]; then
   pages=("$@")
 else

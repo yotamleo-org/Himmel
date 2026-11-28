@@ -80,7 +80,6 @@ function contributionOf(entry) {
   const u = entry.usage;
   return { calls: 1, i: u.input, o: u.output, cr: u.cacheRead, c5: u.cacheWrite5m, c1: u.cacheWrite1h, nano: entry.nano, unp: entry.unpriced, model: entry.model ?? 'unknown' };
 }
-// A model name comes from the transcript: it is only ever an own property, never a prototype write.
 function bump(agg, key, c, sign) {
   const a = (agg[key] ??= { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: {} });
   for (const f of FIELDS) a[f] = asCount(BigInt(a[f]) + BigInt(sign) * BigInt(c[f]));

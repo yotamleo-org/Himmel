@@ -22,18 +22,15 @@ describe("create-monitoring-key secrets", () => {
     for (const k of TOUCHED) saved[k] = process.env[k];
     dir = mkdtempSync(join(tmpdir(), "cmk-test-"));
     stub = stubKeyring(dir);
-    // Log every secret-tool call's argv (never the value, which travels on stdin).
     const bin = join(dir, "kbin");
     renameSync(join(bin, "secret-tool"), join(bin, "secret-tool.real"));
     writeFileSync(join(bin, "secret-tool"),
       '#!/usr/bin/env bash\nprintf "secret-tool %s\\n" "$*" >>"$KSTUB_LOG"\n' +
-      // KSTUB_FAIL_SK refuses a store of the scoped secret key, as a keyring that goes away mid-write would.
       'case "$*" in "store "*"key ALIBABA_QUOTA_SK "*) [ -z "${KSTUB_FAIL_SK:-}" ] || exit 1 ;; esac\n' +
       'exec "$(dirname "$0")/secret-tool.real" "$@"\n');
     chmodSync(join(bin, "secret-tool"), 0o755);
     log = join(dir, "keyring.log");
     Object.assign(process.env, stub.env, { KSTUB_LOG: log, HIMMEL_CONFIG_DIR: join(dir, "himmel-conf") });
-    // Suite guard: the resolver must find the stub, never a real secret-tool or busctl.
     for (const tool of ["secret-tool", "busctl"]) {
       const where = Bun.which(tool, { PATH: process.env.PATH }) ?? "";
       if (!where.startsWith(bin)) throw new Error(`${tool} resolves to ${where}, not the stub dir: aborting before any real keyring call`);
@@ -53,7 +50,6 @@ describe("create-monitoring-key secrets", () => {
     root = mkdtempSync(join(dir, "root-"));
   });
 
-  // A fake RAM API: records the master pair every call was signed with.
   function fakeRam() {
     const signedWith: string[] = [];
     const call = async (ak: string, sk: string, action: string) => {
@@ -65,7 +61,6 @@ describe("create-monitoring-key secrets", () => {
     return { call, signedWith };
   }
 
-  // main() prints progress and calls process.exit on a failure: mute the first, turn the second into a throw.
   const quiet = async (fn: () => Promise<void>) => {
     const { log: origLog, error: origErr } = console;
     const origExit = process.exit;
@@ -159,7 +154,6 @@ describe("create-monitoring-key secrets", () => {
       writeFileSync(join(root, ".env"), "OTHER=1\n");
       process.env.KSTUB_FAIL_SK = "1";
       await expect(quiet(() => main({ root, rotate: false, call: fakeRam().call }))).rejects.toThrow("process.exit(1)");
-      // The keyring is back on the master pair, never the new AK beside the old SK.
       expect(stub.get("ALIBABA_QUOTA_AK")).toBe("dummy-s0-ak");
       expect(stub.get("ALIBABA_QUOTA_SK")).toBe("dummy-s0-sk");
       const env = readFileSync(join(root, ".env"), "utf8");

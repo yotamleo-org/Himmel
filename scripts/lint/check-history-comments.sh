@@ -59,14 +59,12 @@ trap 'rm -f "$DIFF" "$DIFF.out" "$BIN"' EXIT
 : > "$BIN"
 case "$mode" in
     staged) base=HEAD
-            # during a merge, only lines our side adds relative to the merged-in parent are new
             git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 && base=MERGE_HEAD
             git diff --cached "$base" -U0 --text --no-color --no-ext-diff --find-renames --diff-filter=ACMRT > "$DIFF" || { echo "check-history-comments: git diff failed" >&2; exit 2; } ;;
     range)  git diff -U0 --text --no-color --no-ext-diff --find-renames --diff-filter=ACMRT "$arg" "$tip" > "$DIFF" || { echo "check-history-comments: git diff failed" >&2; exit 2; } ;;
     diff)   cp "$arg" "$DIFF" ;;
 esac
 
-# Binary by content, not by attribute: the index blob git reports as -text.
 if [ "$mode" != "diff" ]; then
     git -c core.quotePath=false ls-files --eol 2>/dev/null | awk -F'\t' 'index($1, "i/-text") == 1 { print $2 }' > "$BIN" \
         || { echo "check-history-comments: git ls-files failed" >&2; exit 2; }

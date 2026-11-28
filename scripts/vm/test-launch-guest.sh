@@ -16,7 +16,6 @@ check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2] != [$3
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: missing [$3] in [$2]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: found [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
-# the prompt must live under the cwd's git worktree, so the suite runs from a scratch repo
 tmp="$(cd "$tmp" && pwd -P)"
 mkdir -p "$tmp/repo" && git -C "$tmp/repo" init -q || exit 1
 printf 'do the thing\n' > "$tmp/repo/prompt.txt"
@@ -31,9 +30,7 @@ cat > "$tmp/vms.json" <<'J'
 }
 J
 P="$tmp/repo/prompt.txt"
-# no launch in this suite may write the operator's real cost ledger
 export LAUNCH_GUEST_COST_LEDGER="$tmp/default-ledger.jsonl"
-# nor may any launch ask a real guest for its usage: the default guest answer is a healthy 10 percent
 printf '#!/bin/sh\necho 10\n' > "$tmp/usage-default.sh"; chmod +x "$tmp/usage-default.sh"
 export LAUNCH_GUEST_USAGE="$tmp/usage-default.sh"
 unset LAUNCH_GUEST_TICKET LAUNCH_GUEST_ACCOUNT HIMMEL_GUEST_REPO LAUNCH_GUEST_WARN_PCT
@@ -68,7 +65,6 @@ lacks "dry-run: no skip-permissions" "$out" "skip-permissions"
 lacks "dry-run: no bypassPermissions" "$out" "bypassPermissions"
 contains "dry-run: bounded connect" "$out" "ConnectTimeout=15"
 
-# the prompt file is read on the host, so it is confined to the worktree or the session scratchpad
 printf 'x\n' > "$tmp/outside.txt"
 rc=0; out="$(run --dry-run ubuntu_new "$tmp/outside.txt")" || rc=$?
 check "prompt outside the worktree: exit 2" "$rc" "2"
@@ -110,14 +106,10 @@ rc=0; out="$(PATH="$tmp/bin:$PATH" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" run u
 check "bank ok: exit 0" "$rc" "0"
 contains "bank ok: ssh runs" "$out" "STUB-SSH -p 2222"
 
-# --- the claudex lane (R8-R13) and the pinned known_hosts on every lane (R10) ---
-# ssh is a stub that logs one line per call; a --preflight-only call exits $GUEST_PF_RC, any other call is the session.
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\ncase "$*" in *--preflight-only*) exit "${GUEST_PF_RC:-0}" ;; esac\necho STUB-SESSION\n' > "$tmp/bin/ssh"
 chmod +x "$tmp/bin/ssh"
-# the bank stub logs the lane it was asked about and answers per lane
 printf '#!/bin/sh\necho "lane=${CADENCE_USAGE_LANE:-none}" >> "$BANK_LOG"\nif [ "${CADENCE_USAGE_LANE:-}" = claudex ]; then echo "${CODEX_V:-PROCEED}"; else echo "${CLAUDE_V:-PROCEED}"; fi\n' > "$tmp/pre-lane.sh"
 export SSH_LOG="$tmp/ssh.log" BANK_LOG="$tmp/bank.log"
-# the stubs read these; an operator's environment must not steer them
 unset GUEST_PF_RC CODEX_V CLAUDE_V CADENCE_USAGE_LANE WORKER_SESSION_LANE
 fresh() { rm -f "$SSH_LOG" "$BANK_LOG"; }
 runv() { PATH="$tmp/bin:$PATH" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-lane.sh" run "$@"; }
@@ -186,14 +178,11 @@ for pair in "x; --dangerously-skip-permissions|~/d.log" "gateway|~/a b" "gateway
 done
 check "R13 none of those reached ssh" "$([ -e "$SSH_LOG" ] && echo ran || echo none)" "none"
 
-# --- one cost ledger row per launched run, summed by vm-cost.sh ---
-# the ssh stub now answers like a guest claude -p --output-format json
 COST="$HERE/vm-cost.sh"
 LEDGER="$tmp/vm-cost.jsonl"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\necho "{\\"type\\":\\"result\\",\\"total_cost_usd\\":1.25}"\n' > "$tmp/bin/ssh"
 chmod +x "$tmp/bin/ssh"
 runc() { LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=HIMMEL-1 runv "$@"; }
-# like runc but stderr is left to the caller, so stdout and stderr can be asserted apart
 runo() { _l="$1"; shift; (cd "$tmp/repo" && LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_COST_LEDGER="$_l" LAUNCH_GUEST_TICKET=HIMMEL-1 PATH="$tmp/bin:$PATH" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-lane.sh" bash "$SCRIPT" "$@"); }
 rows() { if [ -f "$LEDGER" ]; then wc -l < "$LEDGER" | tr -d ' '; else echo 0; fi; }
 
@@ -219,7 +208,6 @@ check "C2 refused vm writes no row" "$(rows)" "0"
 rc=0; out="$(PATH="$tmp/bin:$PATH" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-skip.sh" run ubuntu_new "$P")" || rc=$?
 check "C2 exhausted bank writes no row" "$(rows)" "0"
 
-# a guest answer that is not json still records the run, with a null usd and its source
 printf '#!/bin/sh\necho NOT-JSON\nexit 7\n' > "$tmp/bin/ssh"
 rm -f "$LEDGER"
 rc=0; out="$(runc ubuntu_new "$P")" || rc=$?
@@ -229,7 +217,6 @@ check "C3 non-json answer: one row" "$(rows)" "1"
 check "C3 non-json answer: usd null" "$(printf '%s' "$row" | jq -r '.usd' 2>/dev/null)" "null"
 check "C3 non-json answer: usd_source unknown" "$(printf '%s' "$row" | jq -r '.usd_source' 2>/dev/null)" "unknown"
 
-# the account label is a label: a token-shaped value is refused before any ssh
 fresh; rm -f "$LEDGER"
 rc=0; out="$(LAUNCH_GUEST_ACCOUNT='sk-ant x;id' runc ubuntu_new "$P")" || rc=$?
 check "C4 bad account label: exit 2" "$rc" "2"
@@ -241,7 +228,6 @@ for lbl in sk-ant-api03-abcDEF123 SK-ANT-abc sk-proj-abc; do
     check "C4 token-shaped label $lbl: no row and no ssh" "$(rows)$([ -e "$SSH_LOG" ] && echo ran)" "0"
 done
 
-# vm-cost.sh: a two-row fixture prints the sum per ticket and per account
 cat > "$tmp/two.jsonl" <<'J'
 {"ticket":"HIMMEL-1","vm":"ubuntu_new","account":"acct-a","seconds":100,"usd":1.5,"usd_source":"guest-json","ts":"2026-11-01T10:00:00Z"}
 {"ticket":"HIMMEL-1","vm":"ubuntu_new","account":"acct-b","seconds":200,"usd":2.25,"usd_source":"guest-json","ts":"2026-11-01T11:00:00Z"}
@@ -266,9 +252,6 @@ check "C5 vm-cost: an empty first argument is not the default report: exit 2" "$
 rc=0; out="$(LAUNCH_GUEST_COST_LEDGER="$tmp" bash "$COST" 2>&1)" || rc=$?
 check "C5 vm-cost: an unreadable ledger (a directory) is not an empty report: nonzero" "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
 
-# a signal to the launcher reaches the guest ssh and the cut-short run still gets its row.
-# pid_state is alive or gone for a real pid and unstarted for an empty or non-numeric one, so a
-# stub ssh that never ran can not read as "gone".
 pid_state() { case "$1" in ''|*[!0-9]*) echo unstarted ;; *) if kill -0 "$1" 2>/dev/null; then echo alive; else echo gone; fi ;; esac; }
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 30\n' > "$tmp/bin/ssh"
 export SLEEP_PID="$tmp/sleeper.pid"
@@ -285,10 +268,6 @@ check "C6 SIGTERM to the launcher: the cut-short run has its row" "$(rows)" "1"
 check "C6 SIGTERM to the launcher: exit is the signalled child's" "$rc" "143"
 kill "$spid" 2>/dev/null
 
-# a terminal Ctrl-C or Ctrl-\ must end the guest run. The launcher starts with the default
-# disposition (perl resets what a background subshell inherited), and a background child of a
-# non-interactive bash starts with SIGINT and SIGQUIT ignored, so a forwarded INT or QUIT would
-# be ignored by the ssh: the launcher has to send TERM.
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 8\n' > "$tmp/bin/ssh"
 for sig in INT QUIT; do
     rm -f "$LEDGER" "$SLEEP_PID"
@@ -305,7 +284,6 @@ for sig in INT QUIT; do
     check "C7 SIG$sig to the launcher: exit is the terminated child's" "$rc" "143"
 done
 
-# a ledger that cannot be written never changes the run: the answer and the exit code stay the guest's
 printf '#!/bin/sh\necho "{\\"total_cost_usd\\":0.5}"\nexit 3\n' > "$tmp/bin/ssh"
 mkdir -p "$tmp/ledger-is-a-dir"
 rc=0; out="$(runo "$tmp/ledger-is-a-dir" ubuntu_new "$P" 2>"$tmp/c8.err")" || rc=$?
@@ -313,14 +291,11 @@ check "C8 unwritable ledger: the guest's exit code is unchanged" "$rc" "3"
 check "C8 unwritable ledger: stdout is exactly the guest answer" "$out" '{"total_cost_usd":0.5}'
 contains "C8 unwritable ledger: says the row was not written" "$(cat "$tmp/c8.err")" "could not write the cost ledger row"
 
-# --- the launch checks the GUEST account, warns before it runs out, and the row carries model + tokens ---
-# the usage stub answers like `vmsdk.py <vm> usage`: one line, a percent or "unknown"
 GOOD='{"type":"result","total_cost_usd":1.25,"usage":{"input_tokens":120,"output_tokens":45,"cache_creation_input_tokens":300,"cache_read_input_tokens":4000},"modelUsage":{"claude-haiku-5-5":{"costUSD":0.05},"claude-sonnet-5-5":{"costUSD":1.2}}}'
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$USAGE_LOG"\necho "${USAGE_ANS:-10}"\n' > "$tmp/usage-stub.sh"; chmod +x "$tmp/usage-stub.sh"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\nprintf "%%s\\n" "$GOOD_JSON"\n' > "$tmp/bin/ssh"; chmod +x "$tmp/bin/ssh"
 export USAGE_LOG="$tmp/usage.log" GOOD_JSON="$GOOD"
 unset USAGE_ANS LAUNCH_GUEST_WARN_PCT
-# usage_run <percent-or-word> [args...]: runo with a stubbed guest answer and the account label acct-x
 usage_run() { _a="$1"; shift; rm -f "$USAGE_LOG"; LAUNCH_GUEST_USAGE="$tmp/usage-stub.sh" USAGE_ANS="$_a" LAUNCH_GUEST_ACCOUNT=acct-x runo "$LEDGER" "$@"; }
 
 fresh; rm -f "$LEDGER"
@@ -333,7 +308,6 @@ check "E1 exhausted guest account: nothing on stdout" "$out" ""
 check "E1 exhausted guest account: no ledger row" "$(rows)" "0"
 check "E1 the usage check was asked about this vm" "$(cat "$USAGE_LOG" 2>/dev/null)" "ubuntu_new usage"
 
-# the negative control: a healthy guest account launches and writes exactly one row
 fresh; rm -f "$LEDGER"
 rc=0; out="$(usage_run 30 ubuntu_new "$P" 2>"$tmp/e2.err")" || rc=$?
 check "E2 healthy guest account: exit 0" "$rc" "0"
@@ -359,7 +333,6 @@ for ans in unknown garbage; do
     check "E4 [$ans]: one ledger row" "$(rows)" "1"
 done
 
-# the warn share is one knob; a value that is not a number is refused before any ssh
 fresh; rm -f "$LEDGER"
 rc=0; out="$(LAUNCH_GUEST_WARN_PCT=90 usage_run 85 ubuntu_new "$P" 2>"$tmp/e5.err")" || rc=$?
 lacks "E5 warn knob 90: 85% does not warn" "$(cat "$tmp/e5.err")" "WARN"
@@ -371,13 +344,11 @@ rc=0; out="$(LAUNCH_GUEST_WARN_PCT=lots usage_run 10 ubuntu_new "$P" 2>"$tmp/e5.
 check "E5 bad warn knob: exit 2" "$rc" "2"
 check "E5 bad warn knob: no ssh" "$([ -e "$SSH_LOG" ] && echo ran || echo none)" "none"
 
-# a dry-run starts nothing, so it asks the guest nothing
 fresh; rm -f "$LEDGER"
 rc=0; out="$(usage_run 100 --dry-run ubuntu_new "$P" 2>&1)" || rc=$?
 check "E6 dry-run on an exhausted account: exit 0" "$rc" "0"
 check "E6 dry-run: the guest account was not asked" "$([ -e "$USAGE_LOG" ] && echo asked || echo none)" "none"
 
-# the row carries the model and the token counts from the guest json
 fresh; rm -f "$LEDGER"
 rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>/dev/null)" || rc=$?
 row="$(cat "$LEDGER" 2>/dev/null)"
@@ -390,7 +361,6 @@ check "E7 row: the credential-free key set" "$(printf '%s' "$row" | jq -r 'keys 
 rc=0; sum="$(LAUNCH_GUEST_COST_LEDGER="$LEDGER" bash "$COST" 2>&1)" || rc=$?
 check "E7 vm-cost.sh still sums a row with the new fields" "$sum" "$(printf 'ticket\tHIMMEL-1\t1\t%s\t1.25\t0\naccount\tacct-x\t1\t%s\t1.25\t0' "$(jq -r .seconds "$LEDGER")" "$(jq -r .seconds "$LEDGER")")"
 
-# a guest answer with no model or token detail records null for each
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\necho "{\\"type\\":\\"result\\",\\"total_cost_usd\\":1.25}"\n' > "$tmp/bin/ssh"
 fresh; rm -f "$LEDGER"
 rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>/dev/null)" || rc=$?
@@ -404,7 +374,6 @@ fresh; rm -f "$LEDGER"
 rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>/dev/null)" || rc=$?
 check "E8 non-json answer: still one row, model null" "$(rows)$(jq -r '.model | type' "$LEDGER" 2>/dev/null)" "1null"
 
-# the guest checkout path is one override, a closed shape because it is spliced into the guest shell
 rc=0; out="$(run --dry-run ubuntu_new "$P")" || rc=$?
 contains "G1 default guest repo is the snapshot checkout ~/himmel" "$out" 'cd ~/himmel &&'
 lacks "G1 default guest repo is not the old Documents path" "$out" "Documents/github/himmel"
@@ -421,10 +390,6 @@ for bad in 'himmel' '/x; id' '/x y' '/a/../b' '~/../b' '$(id)' '/a`id`'; do
     check "G2 bad override [$bad]: no ssh" "$([ -e "$SSH_LOG" ] && echo ran || echo none)" "none"
 done
 
-# a guest quota or login error stops the launch: the account is named, "quota, not retried" is said, the
-# run keeps its one ledger row, and exactly one ssh attempt was made (operator ruling 10-30: no retry).
-# qstub <guest rc>: an ssh stub that answers like a guest claude -p --output-format json (it prints $QSTUB_JSON),
-# logs its argv, saves the prompt it received on stdin and exits with the given rc. qin asserts the prompt arrived.
 export SSH_IN="$tmp/ssh-in.txt"
 qstub() {
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\ncat > "$SSH_IN"\nprintf "%%s\\n" "$QSTUB_JSON"\nexit %s\n' "$1" > "$tmp/bin/ssh" && chmod +x "$tmp/bin/ssh" \
@@ -447,7 +412,6 @@ for qerr in "Claude AI usage limit reached|1762099200" "Not logged in - Please r
     check "Q1 [$qerr]: stdout is still the guest result" "$out" "$QSTUB_JSON"
     qin "Q1 [$qerr]"
 done
-# a quota error under a guest that exited 0 still stops with a non-zero exit
 qstub 0
 export QSTUB_JSON="{\"type\":\"result\",\"is_error\":true,\"result\":\"Claude AI usage limit reached|1762099200\",\"total_cost_usd\":0}"
 fresh; rm -f "$LEDGER" "$SSH_IN"
@@ -456,7 +420,6 @@ check "Q2 quota error with guest rc 0: exit 1" "$rc" "1"
 contains "Q2 quota error with guest rc 0: says quota, not retried" "$(cat "$tmp/q2.err")" "quota, not retried"
 qin "Q2"
 
-# the negative control: a healthy guest result still launches and returns 0, with no quota message
 qstub 0
 export QSTUB_JSON="$GOOD_JSON"
 fresh; rm -f "$LEDGER" "$SSH_IN"
@@ -465,7 +428,6 @@ check "Q3 healthy guest: exit 0" "$rc" "0"
 lacks "Q3 healthy guest: no quota message" "$(cat "$tmp/q3.err")" "quota, not retried"
 check "Q3 healthy guest: one ssh attempt and one row" "$(wc -l < "$SSH_LOG" | tr -d ' ')$(rows)" "11"
 qin "Q3"
-# an error that is not a quota or login error (the guest ran, a tool failed) is not a quota stop
 qstub 7
 export QSTUB_JSON='{"type":"result","is_error":true,"result":"Prompt is too long"}'
 fresh; rm -f "$LEDGER" "$SSH_IN"
@@ -473,7 +435,6 @@ rc=0; out="$(usage_run 10 ubuntu_new "$P" 2>"$tmp/q4.err")" || rc=$?
 check "Q4 other guest error: the guest's exit (7) passes through" "$rc" "7"
 lacks "Q4 other guest error: no quota message" "$(cat "$tmp/q4.err")" "quota, not retried"
 qin "Q4"
-# a successful result whose text merely mentions quota is not a quota stop
 qstub 0
 export QSTUB_JSON='{"type":"result","is_error":false,"result":"I read about the usage limit and quota handling","total_cost_usd":0.5}'
 fresh; rm -f "$LEDGER" "$SSH_IN"

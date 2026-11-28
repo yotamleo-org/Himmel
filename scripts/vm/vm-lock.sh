@@ -100,17 +100,6 @@ set -uo pipefail
 : "${HIMMEL_VM_LOCK:=1}"
 : "${HIMMEL_VM_LOCK_DIR:=/tmp}"
 
-# _vm_lock_num <name> <value> <default> [min] — validate <value> is an
-# integer >= [min] (default 0), falling back to <default> with a WARN
-# otherwise. `10#$val` forces decimal interpretation: every numeric knob below reaches this unvalidated from whatever
-# the environment sets — after-report.sh and dry-run-restore.sh forward
-# HIMMEL_VM_LOCK_WAIT/HIMMEL_VM_LOCK_WAIT_INTERVAL straight through with no
-# case-statement guard of their own — so an operator-set "010" would
-# otherwise parse as OCTAL 8 in the `$(( ))` sites below, not decimal 10.
-# Mirrors run-shell-tests.sh's own `_suite_num` (same `10#` fix) but never
-# `exit`s on bad input: this file is SOURCED into the caller's own process,
-# so terminating here would kill the whole caller over one bad knob, not
-# just refuse the lock.
 _vm_lock_num() {
     local name="$1" val="$2" default="$3" min="${4:-0}" v
     case "$val" in
@@ -138,54 +127,14 @@ HIMMEL_VM_QUEUE_STALE_AFTER=$(( 10#$HIMMEL_VM_LOCK_WAIT_INTERVAL * 3 ))
 [ "$HIMMEL_VM_QUEUE_STALE_AFTER" -gt "$HIMMEL_VM_QUEUE_STALE_AFTER_CEILING" ] \
     && HIMMEL_VM_QUEUE_STALE_AFTER="$HIMMEL_VM_QUEUE_STALE_AFTER_CEILING"
 
-# Set by vm_lock_acquire when its refusal is PERMANENT (a safety refusal
-# waiting cannot clear — a symlinked lock path, a non-lock directory, a
-# failed reclaim) as opposed to "someone else holds it," which waiting is
-# for. Read by vm_lock_acquire_waiting to stop burning its budget on a
-# condition no amount of waiting resolves.
 HIMMEL_VM_LOCK_PERMANENT=0
 
-# When 1, vm_lock_acquire suppresses its REFUSED verdict line (NOTE: and
-# RECLAIM ERROR: lines still print) — set by the waiting loop for its silent
-# retries, so a held lock (the EXPECTED state under a wait budget) does not
-# flood the log with the same verdict every poll interval. The FINAL attempt
-# in vm_lock_acquire_waiting is always loud.
 HIMMEL_VM_LOCK_QUIET=0
 
-# --- per-lock-name ownership --------------------------
-# This is the SAME SHAPE PR-A's suite lock spent multiple CR rounds closing:
-# a value that belongs to a SPECIFIC LOCK was being kept somewhere that
-# belongs to the PROCESS. A single scalar HIMMEL_VM_LOCK_HELD="$dir" cannot
-# represent "this process holds BOTH the clone lock and the nested
-# himmel-vm-registry lock at once" — acquiring the second silently
-# overwrote the first's record, so releasing the second cleared ownership
-# of BOTH: the clone lock was never dropped (leaked until its TTL), and a
-# later acquire of that same name self-deadlocked against its own live pid.
-#
-# Two SEPARATE stores now, each keyed by lock dir, for two SEPARATE jobs:
-#
-#   HIMMEL_VM_LOCK_HELD — an EXPORTABLE, colon-delimited SET of dirs
-#   ("" | ":dir1:" | ":dir1:dir2:" ...), membership-tested via
-#   _vm_lock_is_held. Bash cannot export an associative array, and the
-#   re-entrancy guard (a nested call, or a child process whose parent
-#   already holds this exact lock) must survive across that process
-#   boundary — a delimited string is the same "exported string" shape the
-#   original design already relied on, generalised from one slot to a set.
-#
-#   _VM_LOCK_GEN_DIRS / _VM_LOCK_GEN_VALS — parallel indexed arrays forming a
-#   dir -> the EXACT raw owner-file content THIS process itself read at the
-#   moment it won the lock. (Not `declare -A`: macOS ships bash 3.2, which has
-#   no associative arrays; the set is a handful of entries, so a linear scan
-#   is fine.) Never exported (cannot be, and must not be: only the process
-#   that actually performed the acquire may release, exactly mirroring the
-#   original suite_lock_owned scalar gate — generalised per name here since
-#   more than one name can be genuinely owned by this process at once).
-#   Consumed by vm_lock_release's CAS-protected drop (see that
-#   function). Accessors: _vm_lock_gen_set / _get / _unset.
 _VM_LOCK_GEN_DIRS=()
 _VM_LOCK_GEN_VALS=()
 
-_vm_lock_gen_set() {  # <dir> <raw>
+_vm_lock_gen_set() {
     local i n=${#_VM_LOCK_GEN_DIRS[@]}
     for ((i = 0; i < n; i++)); do
         if [ "${_VM_LOCK_GEN_DIRS[$i]}" = "$1" ]; then
@@ -197,7 +146,7 @@ _vm_lock_gen_set() {  # <dir> <raw>
     _VM_LOCK_GEN_VALS[n]="$2"
 }
 
-_vm_lock_gen_get() {  # <dir> — prints the remembered raw content, nothing if none
+_vm_lock_gen_get() {
     local i n=${#_VM_LOCK_GEN_DIRS[@]}
     for ((i = 0; i < n; i++)); do
         if [ "${_VM_LOCK_GEN_DIRS[$i]}" = "$1" ]; then
@@ -208,7 +157,7 @@ _vm_lock_gen_get() {  # <dir> — prints the remembered raw content, nothing if 
     return 0
 }
 
-_vm_lock_gen_unset() {  # <dir> — shift the tail down so the arrays stay dense
+_vm_lock_gen_unset() {
     local i j n=${#_VM_LOCK_GEN_DIRS[@]}
     for ((i = 0; i < n; i++)); do
         [ "${_VM_LOCK_GEN_DIRS[$i]}" = "$1" ] || continue
@@ -229,9 +178,6 @@ _vm_lock_is_held() {
     esac
 }
 
-# _vm_lock_mark_held <dir> — add <dir> to the held-set and record ITS OWN
-# raw owner-file content (read fresh, right now, at the moment of winning
-# it) as this process's remembered generation for that dir. Idempotent.
 _vm_lock_mark_held() {
     local dir="$1"
     _vm_lock_is_held "$dir" || HIMMEL_VM_LOCK_HELD="${HIMMEL_VM_LOCK_HELD:+$HIMMEL_VM_LOCK_HELD:}$dir"
@@ -239,11 +185,6 @@ _vm_lock_mark_held() {
     _vm_lock_gen_set "$dir" "$(_vm_lock_owner_raw "$dir")"
 }
 
-# _vm_lock_unmark_held <dir> — remove <dir> from the held-set and forget its
-# remembered generation, regardless of whether this process's own drop
-# actually ran (a lock we no longer hold — because we dropped it, or
-# because a reclaimer already took it over — is equally "not held" from
-# here on).
 _vm_lock_unmark_held() {
     local dir="$1" part new=""
     local IFS=:
@@ -265,10 +206,6 @@ _vm_lock_same_host() {
       "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" ]
 }
 
-# _vm_lock_probe_pid <pid> — 0 alive-or-unknown-owner, 1 CONFIRMED dead
-# (ESRCH — "No such process"), 2 refused for any other reason (EPERM etc,
-# proves nothing). Mirrors the suite lock's own three-way classification
-# exactly: only ESRCH may ever be read as death.
 _vm_lock_probe_pid() {
     local err rc=0
     err=$(kill -0 "$1" 2>&1) || rc=$?
@@ -279,10 +216,6 @@ _vm_lock_probe_pid() {
     esac
 }
 
-# _vm_lock_drop <dir> — remove a lock/ticket dir, but ONLY one holding
-# exactly a lone `owner` file (or nothing) — never touches a symlink or a
-# directory carrying anything else, so a mis-set HIMMEL_VM_LOCK_DIR pointed
-# at a real, unrelated directory is never blown away.
 _vm_lock_drop() {
     local f
     [ -L "$1" ] && return 1
@@ -309,16 +242,6 @@ _vm_lock_dir_empty() {
 _vm_lock_owner_raw() { cat "$1/owner" 2>/dev/null || printf ''; }
 
 _vm_lock_owner_field() {
-    # $1 file, $2 key -> value (empty when absent).
-    # The explicit `-f` guard avoids bash's own "No such file"
-    # diagnostic for a failed `<` redirection leaking to stderr ahead of
-    # the trailing `2>/dev/null` on the SAME command — redirections are
-    # set up left-to-right, so the failed read redirect is reported
-    # before the later one ever takes effect. Harmless before this round
-    # (this function was rarely asked about a not-yet-existing file), but
-    # _vm_lock_wait_brand now polls it in a tight loop against exactly
-    # that case, which would otherwise spam stderr for the length of
-    # every wait.
     local k v
     [ -f "$1" ] || { printf ''; return 0; }
     while IFS='=' read -r k v; do
@@ -327,18 +250,6 @@ _vm_lock_owner_field() {
     printf ''
 }
 
-# _vm_lock_wait_brand <dir> — a brief grace window for a just-`mkdir`'d
-# directory to get its `owner` file COMPLETELY branded, not merely
-# present. waiting for mere EXISTENCE let a
-# contender observe `owner` in the empty/partial window `_vm_lock_claim`
-# used to leave open between creating the file and finishing the write,
-# and misjudge a live, just-won acquisition as an unbranded stranded
-# claim. Completeness means a parseable `started=` field — every writer
-# emits one before it is done. Returns 0 once complete; 1 if the grace
-# window expires first, whether `owner` never appeared at all or appeared
-# but never finished — a caller must NOT treat those two outcomes as
-# equivalent: only "never appeared" is safe to read as abandoned (see
-# _vm_lock_reclaim).
 _vm_lock_wait_brand() {
     local s=0
     while [ "$s" -lt 20 ]; do
@@ -355,35 +266,11 @@ _vm_lock_wait_brand() {
     esac
 }
 
-# _vm_lock_claim_contended <claim> — after losing a takeover
-# race on <claim>, is someone else holding it? 0 = contention: the rival's
-# owner is completely branded, OR present but still in flight when the
-# grace expired (the "appeared but never finished" outcome
-# _vm_lock_wait_brand's header says not to conflate with "never appeared").
-# 1 = no owner at all after the grace — an operational failure, not a race.
 _vm_lock_claim_contended() {
     _vm_lock_wait_brand "$1" && return 0
     [ -f "$1/owner" ]
 }
 
-# _vm_lock_claim <dir> <extra-fields...> — mkdir, then brand the owner
-# file (set -C is the real arbiter, not the mkdir — see the header
-# divergence note on uutils). "atomically
-# brand" overstated what this used to do — the write ran FOUR separate
-# printfs inside a `{ ... }` GROUP redirected as a whole, so `owner` was
-# created EMPTY the instant the group's redirection opened, with
-# `$(_vm_lock_host)`/`$(date +%s)` each forking a subprocess before the
-# rest of the content ever landed — a real, milliseconds-wide window in
-# which a contender polling for mere existence (the old
-# _vm_lock_wait_brand) could catch `owner` half-written and misjudge a
-# live acquisition as an unbranded stranded claim. The whole payload is
-# now built into a variable FIRST — both substitutions run to completion
-# before `owner` is ever opened — then written with a single `printf
-# '%s'`: one write, not four, collapsing the create-to-complete window to
-# as small as a shell command gets (not a literal guarantee of atomicity,
-# which is why the reader above still waits for completeness rather than
-# assuming existence implies it). Returns 0 only when THIS process is the
-# branded owner.
 _vm_lock_claim() {
     local dir="$1"; shift
     mkdir "$dir" 2>/dev/null || return 1
@@ -401,13 +288,6 @@ _vm_lock_claim() {
     return 0
 }
 
-# _vm_lock_reclaim <dir> <expected-owner-raw> — the same CAS takeover
-# protocol as the suite lock: mkdir a `.claim` sibling (exclusive right to
-# take over), re-verify the lock's generation is still the one judged
-# abandoned, and only then drop + reclaim. rc 0 = now ours; rc 1 = confirmed
-# contention (another taker won — even one still mid-brand — or the lock
-# changed hands under us — an ordinary race, retry later); rc 2 = an
-# operational failure (reason printed to stderr, prefixed RECLAIM ERROR).
 _vm_lock_reclaim() {
     local dir="$1" expected="$2" claim="${1}.claim" rc=1
 
@@ -423,16 +303,6 @@ _vm_lock_reclaim() {
                 return 1
             fi
         elif [ -f "$claim/owner" ]; then
-            # _vm_lock_wait_brand's grace
-            # window expired but `owner` DOES exist — an in-flight brand
-            # (or, worst case, a partial-write corruption), never a
-            # confirmed-crashed claimant. c_age would read -1 here exactly
-            # like a truly stranded claim's would, so without this branch
-            # the code below would drop a claim someone else is actively
-            # writing. Treat it exactly like a young claim instead: back
-            # off, do NOT fall through to the stranded-claim drop below.
-            # Only a claim whose `owner` never appeared at all gets that
-            # far.
             return 1
         fi
         if ! _vm_lock_drop "$claim"; then
@@ -472,8 +342,6 @@ _vm_lock_reclaim() {
     return "$rc"
 }
 
-# vm_lock_acquire <name> — ONE immediate attempt. 0 to proceed, 1 to refuse
-# (HIMMEL_VM_LOCK_PERMANENT tells the caller whether waiting could help).
 vm_lock_acquire() {
     local name="$1" dir; dir=$(_vm_lock_path "$name")
     HIMMEL_VM_LOCK_PERMANENT=0
@@ -551,8 +419,6 @@ vm_lock_acquire() {
     return 1
 }
 
-# --- FIFO queue (pid-named tickets under <lock>.q/) -------------------------
-
 _vm_lock_queue_dir() { printf '%s.q' "$(_vm_lock_path "$1")"; }
 
 HIMMEL_VM_QUEUE_TICKET_DIR=""
@@ -561,9 +427,6 @@ HIMMEL_VM_QUEUE_BLOCKER_PID=""
 HIMMEL_VM_QUEUE_BLOCKER_HOST=""
 
 _vm_lock_queue_brand() {
-    # <ticket-dir> <started> <stale_after> — atomic write-then-rename, same
-    # as the suite lock: never a partial owner file, and a crash between the
-    # two leaves only harmless litter beside the ticket.
     local dir="$1" started="$2" stale_after="$3" tmp
     tmp="$(dirname "$dir")/.brand.$$.tmp"
     if ! { printf 'pid=%s\n' "$$"
@@ -580,10 +443,6 @@ _vm_lock_queue_brand() {
 }
 
 _vm_lock_queue_resolve_stale_after() {
-    # A ticket's OWN stale_after wins, verbatim, up to the absolute ceiling —
-    # never recomputed from the reader's own interval (the original's round
-    # 8/9 fix: a reader-relative cap prunes a healthy differently-configured
-    # waiter).
     case "$1" in
         ''|*[!0-9]*) printf '%s' "$HIMMEL_VM_QUEUE_STALE_AFTER"; return 0 ;;
     esac
@@ -595,9 +454,6 @@ _vm_lock_queue_resolve_stale_after() {
     fi
 }
 
-# vm_lock_queue_join <name> — take a ticket at <lock>.q/$$. Always returns 0
-# (a ticket is a fairness nicety, never a hard gate — failure to get one
-# just means this run proceeds unticketed, same posture as the original).
 vm_lock_queue_join() {
     local qdir; qdir=$(_vm_lock_queue_dir "$1")
     local tdir="$qdir/$$" stamp
@@ -620,11 +476,6 @@ vm_lock_queue_leave() {
     HIMMEL_VM_QUEUE_TICKET_STARTED=""
 }
 
-# _vm_lock_queue_ticket_dead <dir> — judged on `seen` (liveness), NEVER
-# `started` (ordering) — a healthy waiter refreshes `seen` every
-# HIMMEL_VM_LOCK_WAIT_INTERVAL, comfortably under its own stale_after, no
-# matter how long the total wait; a wedged one stops refreshing and ages out
-# exactly like a wedged lock holder does against the TTL.
 _vm_lock_queue_ticket_dead() {
     local dir="$1" o_pid o_host o_seen o_stale_after now age=-1 dated=0 same_host=0 probe_rc=0
     _vm_lock_wait_brand "$dir" || return 0
@@ -677,9 +528,6 @@ vm_lock_queue_live_count() {
     printf '%s' "$n"
 }
 
-# vm_lock_queue_is_our_turn <name> — 0 when no older LIVE ticket is ahead of
-# ours (ties broken by pid, same as the original). Refreshes our own
-# ticket's `seen` on every call.
 vm_lock_queue_is_our_turn() {
     HIMMEL_VM_QUEUE_BLOCKER_PID=""
     HIMMEL_VM_QUEUE_BLOCKER_HOST=""
@@ -690,10 +538,6 @@ vm_lock_queue_is_our_turn() {
     my_started=$(_vm_lock_owner_field "$HIMMEL_VM_QUEUE_TICKET_DIR/owner" started)
     case "$my_started" in
         ''|*[!0-9]*)
-            # Pruned out from under us (past our own stale_after) — restore
-            # at the CACHED original `started`, never a fresh stamp, so we
-            # keep our queue position instead of going to the back of the
-            # line (mirrors the original's round-6 fix exactly).
             my_started=""
             if [ -n "$HIMMEL_VM_QUEUE_TICKET_STARTED" ]; then
                 mkdir -p "$HIMMEL_VM_QUEUE_TICKET_DIR" 2>/dev/null
@@ -703,7 +547,7 @@ vm_lock_queue_is_our_turn() {
                 fi
             fi
             case "$my_started" in
-                ''|*[!0-9]*) return 0 ;;   # fail-open for this one poll, retried next
+                ''|*[!0-9]*) return 0 ;;
             esac
             ;;
         *)
@@ -748,19 +592,10 @@ vm_lock_queue_is_our_turn() {
     return 0
 }
 
-# vm_lock_acquire_waiting <name> — the public entry point. 0 acquired; 2
-# refused instantly/permanently; 5 waited the full HIMMEL_VM_LOCK_WAIT budget
-# and gave up. Prints one unambiguous `VM-LOCK-WAIT EXPIRED after Ns —
-# vm-lock '<name>' NOT acquired` line on stdout in the give-up case — a
-# distinct literal prefix from the suite lock's `LOCK-WAIT EXPIRED`, so a
-# chief monitor can grep either without conflating the two lock domains.
 vm_lock_acquire_waiting() {
     local name="$1"
 
     if [ "$HIMMEL_VM_LOCK_WAIT" -le 0 ]; then
-        # Disabled / re-entrant: bypass EVERYTHING, including the queue-yield
-        # check below, in this exact order — the original's round-2 deadlock
-        # finding, applied here: a nested call is not a queue jumper.
         if [ "$HIMMEL_VM_LOCK" = "0" ] || _vm_lock_is_held "$(_vm_lock_path "$name")"; then
             vm_lock_acquire "$name" && return 0
             return 2
@@ -774,10 +609,6 @@ vm_lock_acquire_waiting() {
         return 2
     fi
 
-    # Same short-circuits, same reason, before suite_lock_queue_join ever
-    # runs — see the header note. Spelled identically to the no-wait branch
-    # above on purpose (a literal copy, not a shared helper): the two must
-    # never silently drift apart.
     if [ "$HIMMEL_VM_LOCK" = "0" ] || _vm_lock_is_held "$(_vm_lock_path "$name")"; then
         vm_lock_acquire "$name" && return 0
         return 2
@@ -830,32 +661,6 @@ vm_lock_acquire_waiting() {
     return 5
 }
 
-# _vm_lock_release_cas <dir> <expected-raw> — CAS-protected drop.
-# Re-reading pid/host and then dropping in two unprotected steps
-# has a live window: a TTL reclaim can land BETWEEN the check and the
-# `_vm_lock_drop`, so the drop that follows deletes the SUCCESSOR's fresh
-# lock, not the generation we just confirmed was ours — the exact failure
-# the CAS exists to prevent, reintroduced by not actually being atomic
-# against it. This reuses the SAME `.claim` mkdir mutual-exclusion
-# `_vm_lock_reclaim` uses for takeover, applied to release instead: win the
-# exclusive right to mutate <dir> FIRST, re-verify its raw content is STILL
-# byte-identical to <expected-raw> (captured at OUR OWN acquire time, not
-# re-derived from separately-read fields), and only then drop. A claim
-# already held means a reclaimer is mutating <dir> RIGHT NOW — back off
-# without deleting anything; from here that lock is not ours either way.
-#
-# The mkdir alone only wins the mutex; it does not yet make this a claim
-# `_vm_lock_reclaim` recognises as live. An unbranded claim is not a WEAKER
-# claim, it is no claim at all: `_vm_lock_reclaim`'s own `mkdir "$claim"`
-# fails on our directory entry, but `_vm_lock_wait_brand` then times out
-# waiting for `$claim/owner`, `c_age` is left at -1, the `[ "$c_age" -ge 0 ]`
-# guard fails, and the reclaimer treats OUR release-claim as stranded —
-# dropping it and taking over, right in the window this CAS exists to close.
-# So brand immediately, with the SAME `set -C` write
-# shape `_vm_lock_reclaim` uses. If branding itself fails, back off without
-# dropping anything: we cannot prove the claim is still ours to delete, and
-# leaving it for the TTL reclaim to eventually clear is the fail-safe
-# direction — a lock held too long, never a lock lost.
 _vm_lock_release_cas() {
     local dir="$1" expected="$2" claim="${1}.claim"
     if ! mkdir "$claim" 2>/dev/null; then
@@ -872,13 +677,6 @@ _vm_lock_release_cas() {
     return 0
 }
 
-# vm_lock_release <name> — safe to call unconditionally (from a trap, or on
-# a name this process never held): only a name THIS process itself recorded
-# acquiring (present in _VM_LOCK_GEN_DIRS/_VALS — never exported, so a re-entrant CHILD
-# that only inherited the HELD-set string never attempts a release it does
-# not own, same gate shape as the original's `suite_lock_owned` scalar,
-# generalised per lock name) is ever a candidate for deletion, and even then
-# only via the CAS-protected drop above.
 vm_lock_release() {
     local name="$1" dir; dir=$(_vm_lock_path "$name")
     local gen; gen=$(_vm_lock_gen_get "$dir")

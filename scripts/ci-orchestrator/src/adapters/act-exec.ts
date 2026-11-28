@@ -11,14 +11,12 @@ import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 
 export type ActExecOptions = {
   exec: ExecFn;
-  actRunPath: string; // absolute path to bin/act-run.sh
-  cap?: number; // per-lane concurrency cap (default 1 — one VM)
-  dockerAvailable: () => Promise<boolean>; // injected Docker/act probe
-  inFlight?: () => number; // best-effort in-flight (scheduler recomputes from ledger)
+  actRunPath: string;
+  cap?: number;
+  dockerAvailable: () => Promise<boolean>;
+  inFlight?: () => number;
 };
 
-// act-run.sh prints one JSON line: {"job","runId","status"}. poll reads the
-// recorded exit-status file via act-run.sh's status subcommand.
 export function makeActExecAdapter(opts: ActExecOptions): LaneAdapter {
   const cap = opts.cap ?? 1;
   return {
@@ -42,11 +40,10 @@ export function makeActExecAdapter(opts: ActExecOptions): LaneAdapter {
   };
 }
 
-// act-run.sh --status prints one of: queued|running|success|failure|cancelled.
 export function parseActStatus(s: string): PollStatus {
   const last = s.split("\n").filter(Boolean).pop() ?? "";
   if (last === "success" || last === "failure" || last === "cancelled" || last === "running" || last === "queued") {
     return last;
   }
-  return "failure"; // unknown/garbled status → conservative failure (never silently green)
+  return "failure";
 }

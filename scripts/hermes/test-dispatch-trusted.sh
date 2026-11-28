@@ -19,7 +19,6 @@ check_contains() {
         *) echo "FAIL $label — missing: $needle | got: $haystack"; FAILED=$((FAILED+1)) ;; esac
 }
 
-# Stub invoke: record env + argv, exit 0.
 STUB="$TMP/invoke-stub.sh"
 cat > "$STUB" <<EOS
 #!/usr/bin/env bash
@@ -29,22 +28,18 @@ exit 0
 EOS
 chmod +x "$STUB"
 
-# T1: opt-in env var reaches the invoke child.
 HERMES_INVOKE="$STUB" bash "$WRAP" "PONG" >/dev/null 2>&1
 check "T1 wrapper exits 0" 0 $?
 check "T1 HERMES_EXTERNAL_WRITES_OK=1 in child env" "WRITES_OK=1" "$(cat "$TMP/env.out")"
 
-# T2: default profile injected when caller passes none.
 check_contains "T2 default --profile himmel_agent injected" "--profile
 himmel_agent" "$(cat "$TMP/args.out")"
 
-# T3: explicit --profile passes through, NOT duplicated.
 HERMES_INVOKE="$STUB" bash "$WRAP" --profile other_profile "PONG" >/dev/null 2>&1
 profile_count=$(grep -c -- "--profile" "$TMP/args.out")
 check "T3 explicit profile not duplicated" "1" "$profile_count"
 check_contains "T3 explicit profile preserved" "other_profile" "$(cat "$TMP/args.out")"
 
-# T4: missing invoke chokepoint -> rc 2, clean error.
 err=$(HERMES_INVOKE="$TMP/nope.sh" bash "$WRAP" "PONG" 2>&1); rc=$?
 check "T4 missing invoke exits 2" 2 "$rc"
 check_contains "T4 names the missing path" "invoke chokepoint not found" "$err"

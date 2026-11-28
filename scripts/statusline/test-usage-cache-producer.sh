@@ -22,8 +22,6 @@ PRODUCER="$STATUSLINE_DIR/usage-cache-producer.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "FATAL: jq required for this test"; exit 1; }
 
-# All per-case mktemp -d workdirs land under one suite TMPDIR, swept on exit
-# (CR codex-2: the per-case dirs were never removed).
 SUITE_TMP=$(mktemp -d)
 export TMPDIR="$SUITE_TMP"
 trap 'rm -rf "$SUITE_TMP"' EXIT
@@ -42,10 +40,7 @@ run_test() {
   fi
 }
 
-# mtime helper (GNU stat then BSD stat) — mirrors statusline.sh idiom.
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
-
-# --- cases --------------------------------------------------------------------
 
 run_test "(1) stdin WITH rate_limits -> consumer cache mirrors five_hour/seven_day" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
@@ -75,21 +70,15 @@ run_test "(2) same run -> hud snapshot exactly-2-keys + rounded used_percentage 
 run_test "(3) no rate_limits + stubbed OAuth -> fetched primary wins, missing primary falls back, hud gains balance_label" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
-  # pre-seed cache with good five_hour/seven_day, NO oauth_checked_at (=> OAuth stale => fetch)
   printf "%s" "{\"five_hour\":{\"utilization\":40,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":8,\"resets_at\":\"R7\"},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
   stub="$W/stub.sh";
   printf "%s\n" "#!/usr/bin/env bash" "[ -n \"\${OAUTH_MARKER:-}\" ] \&\& : > \"\$OAUTH_MARKER\"" "cat <<JSON" "{\"five_hour\":{\"utilization\":99},\"extra_usage\":{\"is_enabled\":true,\"used_credits\":350,\"monthly_limit\":5000,\"utilization\":7}}" "JSON" > "$stub";
   export OAUTH_MARKER="$W/marker"; chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub";
   printf "%s" "{\"model\":{\"display_name\":\"Claude\"}}" | bash "$PRODUCER";
-  # fetched primaries now WIN (the old order discarded them)
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "99" ] || exit 1;
-  # seven_day absent from the fetch -> prev survives via the // $p fallback
   [ "$(jq -r ".seven_day.utilization" "$CLAUDE_USAGE_CACHE")" = "8" ] || exit 1;
-  # Partial primary fetch has no aggregate freshness provenance.
   jq -e ".primaries_refreshed_at" "$CLAUDE_USAGE_CACHE" >/dev/null && exit 1;
-  # extra_usage merged from fetch
   [ "$(jq -r ".extra_usage.used_credits" "$CLAUDE_USAGE_CACHE")" = "350" ] || exit 1;
-  # hud snapshot gains balance_label
   bl=$(jq -r ".balance_label // empty" "$HUD_USAGE_SNAPSHOT"); [ -n "$bl" ] || exit 1;
 '
 
@@ -233,17 +222,14 @@ run_test "(3k) valid OAuth windows replace malformed same-account primaries with
 run_test "(4) atomicity: temp+mv pattern present AND cache intact after failing OAuth stub (no partial/tmp file)" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
-  # static: producer writes via temp + mv -f
   grep -q "mv -f" "$PRODUCER" || exit 1;
   grep -q "\.tmp" "$PRODUCER" || exit 1;
-  # seed a good cache; a FAILING (non-JSON) OAuth stub must not clobber it
   good="{\"five_hour\":{\"utilization\":55,\"resets_at\":\"RR\"},\"seven_day\":{\"utilization\":9,\"resets_at\":\"RR7\"},\"extra_usage\":{}}";
   printf "%s" "$good" > "$CLAUDE_USAGE_CACHE";
   fstub="$W/failstub.sh"; printf "%s\n" "#!/usr/bin/env bash" "echo not-json-{{" > "$fstub";
   chmod +x "$fstub"; export USAGE_OAUTH_CMD="$fstub";
   printf "%s" "{\"model\":{}}" | bash "$PRODUCER";
   [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$good" ] || exit 1;
-  # no leftover temp files in EITHER pattern: PID fallback (.tmp) or mktemp (.XXXXXX -> cache.json.??????)
   ls "$W"/*.tmp >/dev/null 2>&1 && exit 1;
   ls "$W"/cache.json.?????? >/dev/null 2>&1 && exit 1;
   ls "$W"/hud.json.?????? >/dev/null 2>&1 && exit 1;
@@ -292,7 +278,6 @@ run_test "(5c) OAuth throttle: stale oauth_checked_at -> stub IS invoked (marker
 run_test "(6) shape guard: five_hour/seven_day are JSON objects on the no-rates path" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
-  # no pre-existing cache (prev null); stub returns ONLY extra_usage
   stub="$W/stub.sh";
   printf "%s\n" "#!/usr/bin/env bash" "echo '"'"'{\"extra_usage\":{\"is_enabled\":true,\"used_credits\":10,\"monthly_limit\":100}}'"'"'" > "$stub";
   chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub";
@@ -309,7 +294,6 @@ run_test "(8) seven_day-only rate_limits still mirrors (CR codex-1); the absent 
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD;
-  # pre-seed with five_hour so the preserve path is observable; make it STALE vs TTL
   printf "%s" "{\"five_hour\":{\"utilization\":33,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":1,\"resets_at\":\"old\"},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
   export USAGE_CACHE_TTL=0;
   printf "%s" "{\"rate_limits\":{\"seven_day\":{\"utilization\":21.5,\"resets_at\":\"2026-07-10T00:00:00Z\"}}}" | bash "$PRODUCER";
@@ -505,7 +489,6 @@ run_test "(18b) HIMMEL-3729: an identity flip DURING the OAuth fetch discards th
   printf "%s" "{\"session_id\":\"sess-18b\",\"model\":{}}" | bash "$PRODUCER";
   acct_first=$(jq -r ".account" "$CLAUDE_USAGE_CACHE"); [ -n "$acct_first" ] && [ "$acct_first" != "null" ] || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
-  # The stub flips the on-disk identity to account B DURING the fetch, then returns numbers.
   stub2="$W/stub2.sh";
   printf "%s\n" "#!/usr/bin/env bash" "cat > \"\$HOME/.claude.json\" <<JSON" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" "JSON" "cat <<JSON" "{\"five_hour\":{\"utilization\":99},\"seven_day\":{\"utilization\":88}}" "JSON" > "$stub2";
   chmod +x "$stub2"; export USAGE_OAUTH_CMD="$stub2";
@@ -871,7 +854,6 @@ run_test "(25e) proof: a seven_day of 24 with no five_hour, through either branc
   done;
 '
 
-# --- summary ------------------------------------------------------------------
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

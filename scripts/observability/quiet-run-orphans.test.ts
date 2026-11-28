@@ -19,8 +19,6 @@ const O_RDWR = "0100002";
 type Fd = { n: number; target: string; flags: string };
 type Proc = { comm: string; ppid: number; args: string[]; fds?: Fd[] };
 
-// /proc/<pid>/stat is `pid (comm) S ppid ...`; comm may itself contain spaces
-// and parens, which is what the parser must survive.
 function addProc(pid: number, p: Proc): void {
   const dir = join(root, String(pid));
   mkdirSync(join(dir, "fd"), { recursive: true });
@@ -62,7 +60,6 @@ test("wrapper still owned by a live session is not an orphan", () => {
 
 test("a SIGKILLed wrapper leaves its command writing the log: counted once, not per descendant", () => {
   addProc(1, { comm: "systemd", ppid: 0, args: ["/sbin/init"] });
-  // wrapper (pid 100) is dead; its command was reparented to 1.
   addProc(101, { comm: "bash", ppid: 1, args: ["bash", "scripts/test-a.sh"], fds: [{ n: 1, target: LOG, flags: O_WRONLY }] });
   addProc(102, { comm: "sleep", ppid: 101, args: ["sleep", "999"], fds: [{ n: 1, target: LOG, flags: O_WRONLY }] });
   expect(scanQuietRunOrphans(root).suite).toBe(1);
@@ -109,20 +106,18 @@ test("a follower of a deleted log has no writer", () => {
   expect(scanQuietRunOrphans(root).tail).toBe(1);
 });
 
-// The follower's argv names the pathname, but its fd is what pins
-// the inode. A writer of a NEW file at the same pathname must not shield it.
 test("a follower on a deleted log stays orphaned when a writer recreated the same pathname", () => {
   addProc(1, { comm: "systemd", ppid: 0, args: ["/sbin/init"] });
   addProc(60, { comm: "bash", ppid: 1, args: ["bash"] });
-  addProc(200, tail(60, undefined, `${LOG} (deleted)`)); // argv still says LOG
+  addProc(200, tail(60, undefined, `${LOG} (deleted)`));
   addProc(201, { comm: "bash", ppid: 60, args: ["bash", "scripts/test-a.sh"], fds: [{ n: 1, target: LOG, flags: O_WRONLY }] });
   expect(scanQuietRunOrphans(root).tail).toBe(1);
 });
 
 test("tail shapes that are not a quiet-run follower are ignored", () => {
   addProc(1, { comm: "systemd", ppid: 0, args: ["/sbin/init"] });
-  addProc(200, tail(1, ["tail", "-n", "20", LOG])); // no follow flag
-  addProc(201, tail(1, ["tail", "-f", "/var/log/syslog"], "/var/log/syslog")); // not a quiet-run log
+  addProc(200, tail(1, ["tail", "-n", "20", LOG]));
+  addProc(201, tail(1, ["tail", "-f", "/var/log/syslog"], "/var/log/syslog"));
   expect(scanQuietRunOrphans(root).tail).toBe(0);
 });
 
@@ -136,7 +131,7 @@ test("follow flag spellings: -F, --follow=name, and a bundled -fn", () => {
 
 test("tail -F retrying on a missing log holds no fd but is still an orphaned follower", () => {
   addProc(1, { comm: "systemd", ppid: 0, args: ["/sbin/init"] });
-  addProc(200, { comm: "tail", ppid: 1, args: ["tail", "-F", LOG] }); // log unlinked: no open fd
+  addProc(200, { comm: "tail", ppid: 1, args: ["tail", "-F", LOG] });
   addProc(201, { comm: "tail", ppid: 1, args: ["tail", "--follow=name", "--retry", "/var/log/syslog"] });
   expect(scanQuietRunOrphans(root).tail).toBe(1);
 });
@@ -151,8 +146,8 @@ test("a retrying follower whose log is written by a live process is not counted"
 test("a process whose /proc entry vanished mid-scan is skipped, not fatal", () => {
   addProc(1, { comm: "systemd", ppid: 0, args: ["/sbin/init"] });
   addProc(100, wrapper(1));
-  mkdirSync(join(root, "999")); // dir with no stat, as after a race with exit
-  mkdirSync(join(root, "self")); // non-numeric entries are not pids
+  mkdirSync(join(root, "999"));
+  mkdirSync(join(root, "self"));
   expect(scanQuietRunOrphans(root).suite).toBe(1);
 });
 

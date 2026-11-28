@@ -130,13 +130,6 @@ function execGhDefault() {
   });
 }
 
-// ── bitbucket auth ───────────────────────────────────────────────────────────
-// Bitbucket Cloud has no OAuth-scope concept (token = app password / API token
-// with workspace-level grants), so the bitbucket AuthStatusResult carries an
-// empty scopes/missingScopes — only the OK/NOT-authenticated distinction matters.
-// Mode 'bitbucket' on success; 'unauth' on failure. Mirrors bb_forge_auth_status
-// (exit 0 = creds OK) in scripts/lib/forge-bitbucket.sh.
-
 function execBitbucketAuthDefault() {
   return spawnForge(bitbucketCli(), ['auth', 'status']);
 }
@@ -161,8 +154,6 @@ async function runBitbucketInit({ execAuth, execUserSlug }) {
         'bitbucket NOT authenticated. set BITBUCKET_EMAIL + BITBUCKET_API_TOKEN',
     };
   }
-  // user --slug is best-effort: if it fails, fall back to '?' rather than
-  // downgrading an otherwise-OK auth to a failure.
   let user = null;
   try {
     const u = await execUserSlug();

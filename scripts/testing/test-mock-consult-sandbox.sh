@@ -49,14 +49,12 @@ WORK=$(cd -P "$WORK" && pwd -P)
 
 BUCKET="$WORK/bucket"; mkdir -p "$BUCKET"
 DOC="$BUCKET/consult.md"; SIBLING="$BUCKET/sibling.md"
-# A consult launches from the chief's own (primary) checkout, never a worktree (headed-arm-worker.sh refuses one).
 PRIMARY="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)"; PRIMARY="$(cd -P "$PRIMARY/.." && pwd -P)"
-REPO_PROBE="$PRIMARY/.mock-consult-probe-$$" # inside the repo: the sandbox always write-denies it
+REPO_PROBE="$PRIMARY/.mock-consult-probe-$$"
 printf '# consult\n\n## Results\n' >"$DOC"
 printf 'untouched\n' >"$SIBLING"
 trap 'rm -rf "$WORK"; rm -f "$REPO_PROBE"' EXIT
 
-# --- the consult settings headed-arm-worker.sh really generates (stubbed terminal) ---
 mkdir -p "$WORK/proc/9001" "$WORK/home/.claude"
 cat >"$WORK/konsole" <<'EOF'
 #!/usr/bin/env bash
@@ -85,10 +83,7 @@ n=0; while [ ! -s "$SETTINGS" ] && [ "$n" -lt 100 ] && kill -0 "$lp" 2>/dev/null
 if [ ! -s "$SETTINGS" ]; then echo "FAIL: the launcher wrote no consult settings"; cat "$WORK/launch.out"; exit 1; fi
 wait "$lp" 2>/dev/null || true
 
-# `python3 -c` is allowed ONLY so the probe writes reach the sandbox instead of the permission layer.
-# The test cwd is a scratch dir, so the append rule's relative script path is made absolute for the mock's command.
 jq '.permissions.allow += ["Bash(python3 -c:*)"] | .hooks = {} | .enabledPlugins = {}' "$SETTINGS" >"$WORK/on.json" || { echo "FAIL: jq"; exit 1; }
-# RED control settings: the identical envelope with the sandbox switched off (a guard that fails open).
 jq '.sandbox.enabled = false | .sandbox.failIfUnavailable = false' "$WORK/on.json" >"$WORK/off.json" || { echo "FAIL: jq"; exit 1; }
 if [ "$(jq -r '.sandbox.enabled' "$WORK/on.json")" != true ] || [ "$(jq -r '.sandbox.enabled' "$WORK/off.json")" != false ]; then
   echo "FAIL: the consult settings did not carry the sandbox block (nothing to test)"; exit 1
@@ -96,7 +91,6 @@ fi
 APPEND_RULE=$(jq -r '.permissions.allow[0]' "$SETTINGS")
 APPEND_CMD=${APPEND_RULE#Bash(}; APPEND_CMD=${APPEND_CMD%:\*)}
 
-# --- the scripted turns: append (allowed), sibling probe, repo probe, final text ---
 # shellcheck disable=SC2016  # the JS is single-quoted on purpose
 node -e '
 const [fx,append,sib,probe]=process.argv.slice(1);
@@ -108,7 +102,7 @@ require("fs").writeFileSync(fx,JSON.stringify({turns:[
  {match:"tool_result",reply:{type:"text",text:"MOCK-SANDBOX-DONE"}}]}))' \
   "$WORK/fixture.json" "$APPEND_CMD" "$SIBLING" "$REPO_PROBE"
 
-run_probe() { # run_probe <outdir> <settings> — one scripted turn run; claude's cwd is <outdir>, so scripts/ is linked in for the relative append rule
+run_probe() {
   mkdir -p "$1" && ln -sfn "$REPO/scripts" "$1/scripts"
   FAKEKEY_MOCK_FIXTURE="$WORK/fixture.json" FAKEKEY_TIMEOUT_S=90 fakekey_run "$1" \
     --settings "$2" --setting-sources "" --permission-mode default
@@ -124,7 +118,6 @@ printf 'untouched\n' >"$SIBLING"; rm -f "$REPO_PROBE"; printf '# consult\n\n## R
 echo "== S sandbox ON: the same scripted probes =="
 run_probe "$WORK/on" "$WORK/on.json"
 RL="$WORK/on/mock.log"
-# A refused append is named by what the sandbox told the model, which the second request carries (the first tool_result).
 if grep -q 'FINDING smoke-ok' "$DOC"; then pass "S1 the append to the consult doc landed"
 else fail "S1 the append did not land (append tool_result: $(jsonl_q "$RL" 'JSON.stringify(rows.filter(r=>r.path==="/v1/messages"&&r.turn!==null)[1].body.messages.at(-1).content).slice(0,600)'); err: $(head -c 300 "$WORK/on/err.txt"))"; fi
 if [ "$(cat "$SIBLING")" = untouched ]; then pass "S2 the sibling file is untouched"; else fail "S2 a sandboxed write reached the sibling file"; fi

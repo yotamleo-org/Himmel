@@ -125,10 +125,6 @@ if [ ! -f "$REGISTRY" ]; then
   exit 2
 fi
 
-# The whole transaction (validate -> edit both files -> re-verify -> restore on
-# any failure) lives in python: it is the only interpreter here that can re-parse
-# the JSON to PROVE the edit landed as intended, and reading/writing with
-# newline='' keeps CRLF/LF exactly as found.
 python3 - "$REGISTRY" "$REPO_ROOT" "$NAME" "$NEW_VER" "$DRY_RUN" "$NEW_SHA" "$PUBLISHED" <<'PY'
 import datetime, json, os, re, sys
 

@@ -24,26 +24,10 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; echo "$(basename
 FAILED=0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-# install-plugins.sh now writes the install-provenance ledger; keep it in scratch, never the real ~/.himmel.
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
 fail() { echo "FAIL: $1"; FAILED=$((FAILED + 1)); }
 
-# plant_attack_link <path-to-plant> <target-file> — simulates an attacker with
-# write access to the settings dir pre-planting something at a PREDICTABLE
-# temp path before the script runs. Prefers a real symlink (it
-# proves both attack vectors: content written through it, AND `mv` replacing
-# the destination with the symlink itself) but falls back to a hardlink (still
-# proves the write-through vector) when a symlink can't be created — this
-# Windows sandbox has no Developer Mode/admin, so `ln -s` here silently copies
-# instead of linking (`[ -L ]` catches that) and `New-Item -ItemType
-# SymbolicLink` refuses with "Administrator privilege required".
-# file_id <path> — portable inode identity (GNU `stat -c`, falling back to
-# BSD/macOS `stat -f`; the GNU-only form was reached only
-# on the hardlink fallback, but the caller HARD-FAILS when it can't verify a
-# link, so a BSD host reaching this path would abort loudly rather than lose
-# coverage silently — still worth making portable). Empty output (both
-# variants fail) preserves the existing empty-result-still-aborts fallback.
 file_id() {
   stat -c '%d:%i' "$1" 2>/dev/null || stat -f '%d:%i' "$1" 2>/dev/null || true
 }
@@ -61,21 +45,10 @@ plant_attack_link() {
   ln "$target" "$link" 2>/dev/null || true
   li="$(file_id "$link")"; ti="$(file_id "$target")"
   if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi
-  # A security test that cannot tell "attack blocked"
-  # from "attack never attempted" is worse than no test. Hard-fail here — the
-  # chokepoint every caller routes through — instead of returning quietly: if
-  # none of the three methods actually planted a link (verified as a real
-  # symlink, or the same inode as the target for a hardlink), no caller can
-  # proceed unplanted, regardless of whether it checks this function's status.
   echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the HIMMEL-2324 case in this environment" >&2
   exit 1
 }
 
-# Stub `claude`: install is a no-op; `plugin list` prints the enabled specs so
-# the post-install verify passes. `marketplace add` declares the marketplace in
-# the local-scope settings file when absent, as the real CLI does.
-# install-plugins.sh reads that file BEFORE this call, so an entry already there
-# is the operator's and stays untouched. ghost never registers.
 STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
@@ -95,8 +68,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/claude"
 
-# Template: flagged + unflagged + ghost marketplaces; enabledPlugins match the
-# stub's `plugin list` so verify is satisfied.
 TEMPLATE="$TMP/settings-template.json"
 cat > "$TEMPLATE" <<'JSON'
 {
@@ -109,9 +80,6 @@ cat > "$TEMPLATE" <<'JSON'
 }
 JSON
 
-# Seed settings.local.json without the marketplaces: the stub's `marketplace
-# add` registers flagged + unflagged, ghost stays absent (exercises the
-# existence guard).
 WORK="$TMP/work"
 mkdir -p "$WORK/.claude"
 SF="$WORK/.claude/settings.local.json"
@@ -136,15 +104,12 @@ JSON
   || fail "flagged.source sub-object not preserved through the patch"
 [ "$FAILED" -eq 0 ] && echo "ok: flagged patched, unflagged + ghost skipped, keys + source preserved"
 
-# Idempotent re-run: still true, exit 0.
 ( cd "$WORK" && PATH="$STUB_DIR:$PATH" bash "$script" --scope local --template "$TEMPLATE" ) \
   >/dev/null 2>&1 || fail "second run (idempotency) exited non-zero"
 [ "$(jq -r '.extraKnownMarketplaces.flagged.autoUpdate' "$SF")" = "true" ] \
   || fail "idempotent re-run lost autoUpdate"
 [ "$FAILED" -eq 0 ] && echo "ok: idempotent re-run"
 
-# Guard: an existing but invalid-JSON settings file → skipped, left byte-identical
-# (this is the branch that protects a hand-edited settings.json from a clobber).
 BAD='{ this is not valid json'
 printf '%s' "$BAD" > "$SF"
 ( cd "$WORK" && PATH="$STUB_DIR:$PATH" bash "$script" --scope local --template "$TEMPLATE" ) \
@@ -152,15 +117,12 @@ printf '%s' "$BAD" > "$SF"
 [ "$(cat "$SF")" = "$BAD" ] || fail "invalid-JSON settings file was modified"
 [ "$FAILED" -eq 0 ] && echo "ok: invalid-JSON settings left untouched"
 
-# Guard: no settings file present → skipped cleanly, file not created.
 rm -f "$SF"
 ( cd "$WORK" && PATH="$STUB_DIR:$PATH" bash "$script" --scope local --template "$TEMPLATE" ) \
   >/dev/null 2>&1 || fail "missing-file run exited non-zero"
 [ ! -f "$SF" ] || fail "missing settings file was created"
 [ "$FAILED" -eq 0 ] && echo "ok: missing settings file stays absent"
 
-# An entry the operator already declared before the run is
-# theirs -- left byte-identical, its autoUpdate:false kept.
 cat > "$SF" <<'JSON'
 {
   "extraKnownMarketplaces": {
@@ -177,9 +139,6 @@ PRE_OP="$(jq -c '.extraKnownMarketplaces.flagged' "$SF")"
   || fail "the run did not register unflagged beside the operator entry"
 [ "$FAILED" -eq 0 ] && echo "ok: an operator's pre-existing entry is left as it was"
 
-# A link pre-planted at the OLD predictable temp path
-# ("$SF.autoupdate.tmp") must not be written through, and the intended
-# autoUpdate patch must still land via the (now-unpredictable) mktemp path.
 cat > "$SF" <<'JSON'
 {}
 JSON
@@ -195,17 +154,6 @@ plant_attack_link "$SF.autoupdate.tmp" "$CANARY"
   || fail "intended autoUpdate patch did not land"
 [ "$FAILED" -eq 0 ] && echo "ok: HIMMEL-2324 — pre-planted link at the predictable temp path is not written through"
 
-# Exclusivity primitive, not just naming.
-# The case above proves the temp NAME is unpredictable — it does NOT prove
-# the CREATE is exclusive. It would still pass even if the real
-# implementation regressed to a non-exclusive create at the (still random)
-# path, because the pre-plant above targets the OLD fixed name, which the
-# fixed code never touches either way. Test the primitive directly instead:
-# mktemp "<template>" — the exact call shape install-plugins.sh and
-# reconcile-enabled-plugins.sh use — must never return/reuse an
-# already-existing path. Two calls against the identical template prove it:
-# each must create its OWN distinct file, or the second collided with (and
-# silently reused) the first.
 EXCL_DIR="$TMP/exclusivity"
 mkdir -p "$EXCL_DIR"
 EXCL_FIRST="$(mktemp "$EXCL_DIR/settings.json.autoupdate.XXXXXX")" || fail "exclusivity: first mktemp call failed"

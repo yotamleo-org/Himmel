@@ -76,7 +76,6 @@ HERMES_HOME = norm(_hermes_home())
 CLAUDE_HOME = norm(os.path.join(os.path.expanduser("~"), ".claude"))
 GUARD_HOME = HERMES_HOME + "/agent-hooks"
 
-# Deny-escalation — see module docstring.
 DENY_STATE_DIR = os.environ.get("PARITY_GUARD_STATE_DIR", "")
 try:
     DENY_ESCALATE_N = int(os.environ.get("PARITY_GUARD_DENY_ESCALATE_N", "3"))
@@ -84,8 +83,6 @@ except ValueError:
     DENY_ESCALATE_N = 3
 if DENY_ESCALATE_N < 1:
     DENY_ESCALATE_N = 1
-# Set by main() before any block() call, read by _maybe_escalate() — avoids
-# threading tool/args through every one of the ~15 block() call sites below.
 _CUR_TOOL = ""
 _CUR_ARGS = {}
 
@@ -105,13 +102,9 @@ SECRET_READ = re.compile(
     r"|(credentials\.json$)|(auth\.json$)"
 )
 
-# Keys whose value is file CONTENT, not a path — excluded from path checks so
-# we don't false-block a write whose body merely mentions a guarded path.
 CONTENT_KEYS = ("content", "contents", "text", "body", "data",
                 "new_str", "old_str", "new_string", "old_string")
 
-# Shell paths still off-limits: secrets, the guard itself, Claude home.
-# (The vault and repos are NOT shell-forbidden — the main tier works there.)
 TERMINAL_FORBIDDEN_PATHS = re.compile(
     re.escape(GUARD_HOME)
     + "|" + re.escape(CLAUDE_HOME)
@@ -129,67 +122,10 @@ def _expand_home(cmd: str) -> str:
 
 
 
-# Command position: string start or right after a separator (; & | ( newline).
-# Deliberately NOT a plain space/quote, so a blocked verb quoted inside a
-# commit message ("… git push later") does not false-block. Used by the EXT_*
-# external-write fence further below (moved up here so the destructive variant
-# can build on it).
 _CMDPOS = r"(?:^|[;&|(\n])\s*"
 
-# Destructive-only command-position anchor (O1).
-# _CMDPOS PLUS, for the TERMINAL_DESTRUCTIVE bare-command-name atoms only
-# (format, schtasks, taskkill, shutdown, icacls, …): a backtick separator
-# (command substitution is command position) and a BOUNDED tolerance for
-# common launcher prefixes — env-var assignments (x=1 cmd), sudo, env,
-# cmd /c, powershell/pwsh -c/-command — plus one optional quote before the
-# atom (a quoted word in command position still executes) and (CR r2) a
-# bounded EXECUTABLE-PATH prefix — optional Windows drive + path segments
-# ending in "/" — so `/sbin/shutdown`, `./shutdown`, and
-# `c:/windows/system32/shutdown.exe` (quoted or not; norm() folds "\" to "/")
-# are refused like the bare name. The path prefix sits AFTER the command-
-# position anchor, so mid-argument words (`git log --pretty=format:%H`,
-# `grep -rn format src/`, `echo shutdown`, a commit message mentioning
-# "reboot") stay allowed, and the atoms' trailing boundary keeps
-# `format-table`-style basenames allowed. The exe-path prefix also applies
-# before each WRAPPER token (CR r4), so `/usr/bin/env shutdown` /
-# `/usr/bin/sudo shutdown` / `c:/windows/system32/cmd.exe /c shutdown` are
-# refused like the bare-wrapper forms. sudo/env tolerate their own flag runs
-# (CR r6: `sudo -n`, `env -i`), each flag may optionally consume one following
-# non-dash value token (CR r7: `sudo -u root`, `env -u PATH` — generic, no
-# per-option table; over-consumes at worst one benign token → over-block in
-# exotic cases, never a bypass), and env also tolerates assignment arguments
-# (`env -i foo=bar shutdown`). Mirrors the .sh CMDPOS idiom + its
-# CR-r1..r7 extensions. Deliberately NOT a general shell parser — the RESIDUAL
-# documented gap is QUOTED-PAYLOAD wrappers (`bash -c "shutdown …"`, `sh -c`,
-# xargs / nohup chains), which stays out of scope per the ticket's
-# no-general-parser rule. This bounded grammar is intentionally NOT an arms
-# race: further wrapper permutations belong to a shared-tokenizer
-# follow-up, and the .sh CC-hook + auto-mode classifier remain the outer
-# defense layers. NOT used by the EXT_* fence — its narrower anchor and
-# documented limits are intentional.
-# Bounded executable-path prefix: optional quote + optional drive letter +
-# one slash-terminated segment run. "/" only — norm() folds "\" to "/".
-# The run stops at "(" and at ")" before "{": both are command-position anchors,
-# so a "((((…" or "){){){…" run otherwise rescans the rest of the run from every
-# anchor (quadratic).
 _EXE_PREFIX = r"[\"']?(?:[a-z]:)?(?:(?:[^\s|;&(`\"')]|\)(?!\{))*/)?"
-# Quote-aware assignment (CR r5): FOO='a b' / FOO="a b" / FOO=bare. Shared by
-# the env-prefix assignment tolerance and the leading env-assignment prefix so
-# a quoted value's space does not drop the verb out of command position.
 _ASSIGNS = (r"[a-z0-9_]+='[^']*'", r"[a-z0-9_]+=\"[^\"]*\"", r"[a-z0-9_]+=[^\s|;&]*")
-# parity with the .sh grammar (scripts/guardrails/lib.sh
-# guard_cmdpos_grammar): a compound keyword or a function
-# body's `{` starts a command (`) {` too), and so do the exec-style wrappers
-# exec, timeout, nohup, nice, time and xargs, each with its own flags. A flag
-# value may be quoted with a space in it (`exec -a 'my proc' shutdown`).
-# a value is one shell word of concatenated segments ('…', "…",
-# $'…', \x, bare) and a flag word may hold them too (`-u'a b'`); the old
-# whitespace-run and quoted atoms stay as alternatives, so the set
-# only grows. Twin of lib.sh CMDVAL / CMDFLG. Every reading is its own pattern
-# with one possible length; _cmdpos_destructive below walks them over a set of
-# (state, position) pairs instead of one regex, because a backtracking regex
-# over overlapping readings (`sudo -u"x -u"x …`, `sudo -u "x -u " …`) is
-# exponential on a non-match, where the .sh ERE is not.
 _QSEG = (r"'[^']*'|\"(?:[^\"\\]|\\[\s\S])*\"|\$'(?:[^'\\]|\\[\s\S])*'"
          r"|\\[\s\S]|\$(?!')")
 _SEG = r"(?:" + _QSEG + r"|[^\s'\"\\$])"
@@ -203,19 +139,16 @@ def _with_val(*flags: str) -> tuple:
     return tuple(f + v for f in flags for v in _VALS)
 
 
-# Each wrapper: (heads, steps, exits). A head follows _EXE_PREFIX, a step is
-# one more flag (+value) after whitespace, and an exit ends the wrapper in
-# command position (a bare one is just the whitespace).
 _WRAPPERS = (
-    (("sudo",), _FLG_VALS, ()),                              # sudo + flags, each with an optional value token (CR r6/r7; a quoted flag value with a space must not hide the verb)
-    (("env",), _FLG_VALS + _ASSIGNS, ()),                    # env + flags(+value)/assignments (CR r6/r7; a quoted flag value with a space must not hide the verb)
+    (("sudo",), _FLG_VALS, ()),
+    (("env",), _FLG_VALS + _ASSIGNS, ()),
     (("exec",), _with_val("-a") + _FLGS, ()),
     (("timeout",), _FLG_VALS, _VALS),
     (("nohup", r"nohup\s+--"), (), ()),
     (("nice",), _with_val("-n", "--a[a-z-]*") + _FLGS, ()),
     (("time",), _with_val("-[of]", "--[of][a-z-]*") + _FLGS, ()),
     (("xargs",), _with_val("-[adeilnps]", "--[admp][a-z-]*") + _FLGS, ()),
-    ((r"cmd(?:\.exe)?",), (r"/\w+(?::\w+)?",), (r"\s+/c",)),   # cmd accepts /d /s /e:on … before /c (CR r3)
+    ((r"cmd(?:\.exe)?",), (r"/\w+(?::\w+)?",), (r"\s+/c",)),
     ((r"(?:powershell|pwsh)(?:\.exe)?",), (r"-\S+",), (r"\s+-c\w*",)),
 )
 _CMDPOS_ANCHOR = re.compile(r"(?:^|[;&|(`\n]|\)\s*\{)\s*")
@@ -228,11 +161,6 @@ _CMDPOS_WRAPS = tuple(
     for heads, steps, exits in _WRAPPERS)
 
 
-# Environment-dump verbs (block-read-secrets parity): a bare listing prints
-# every secret in the inherited environment.
-# `env -i printenv` clears the environment first, so only the bare
-# `env -i` / `env --ignore-environment` listing is denied; with a verb after it
-# the -i form is allowed. A path prefix and `command` reach the verb too.
 _ENV_UNSET = r"(?:-u\s+\S+|--unset=\S+)"
 _ENV_ASSIGN = r"[a-z_][a-z0-9_]*=\S*"
 _ENV_DUMP_VERBS = re.compile(
@@ -243,14 +171,9 @@ _ENV_DUMP_VERBS = re.compile(
     + r"|export\s+-p|declare\s+-p)"
     r"(?:\s+(?:-0|--null|--|-u\s+\S+|" + _ENV_ASSIGN + r"))*(?=\s*(?:$|[;&|)<>\n]))"
 )
-# Every wrapper except `env`, whose flags the verb regex above reads itself.
 _ENV_DUMP_WRAPS = tuple(w for i, w in enumerate(_CMDPOS_WRAPS) if _WRAPPERS[i][0] != ("env",))
 
 
-# The hermes hook times out at 10s and fails OPEN, so a slow scan turns a deny
-# into an allow. Every walk carries a budget and answers "match" (deny) once it
-# is spent: whatever quadratic shape a later regex change reintroduces degrades
-# to a refusal, never to an allow.
 _SCAN_BUDGET = 2.0
 
 
@@ -290,34 +213,20 @@ def _cmdpos_destructive(text: str) -> bool:
     return _cmdpos_match(text, _CMDPOS_VERBS)
 
 
-# ScheduledTasks module WRITE verbs. Shared by the two anchors
-# the rule below applies it under; mirrors the .sh hook's SCHEDVERBS.
 _SCHED_VERBS = r"(?:register|unregister|set|start|stop|disable|enable)-scheduledtask(?:[^A-Za-z0-9_.-]|$)"
 
-# Bare command-name atoms refused in command position (_cmdpos_destructive).
 _CMDPOS_VERBS = re.compile(
     _EXE_PREFIX + r"(?:"
     + r"(?:(?:format|diskpart|bcdedit)(?:\.exe)?(?:[^A-Za-z0-9_.-]|$)|mkfs)"
-    + r"|schtasks(?:\.exe)?\s+(/create|/change|/delete|/end|/run|/config)(?:[^A-Za-z0-9_.-]|$)"    # protects scheduled jobs (mutations only)
+    + r"|schtasks(?:\.exe)?\s+(/create|/change|/delete|/end|/run|/config)(?:[^A-Za-z0-9_.-]|$)"
     + r"|" + _SCHED_VERBS
     + r"|(?:taskkill|stop-process|pskill)(?:\.exe)?(?:[^A-Za-z0-9_.-]|$)"
     + r"|(?:shutdown|reboot|logoff)(?:\.exe)?(?:[^A-Za-z0-9_.-]|$)"
     + r"|(?:icacls|takeown)(?:\.exe)?(?:[^A-Za-z0-9_.-]|$)"
     + r")"
 )
-# `find -delete` is a recursive delete of its own. Twin of the .sh
-# FIND_DELETE_PAT: the gap is unbounded (a `;` in it too), so a quoted `;`
-# cannot hide the flag. Linear here: find the last -delete once, then ask for a
-# bounded `find` verb at command position in the text up to it (an unbounded
-# gap re-scanned at every anchor was quadratic and ran the 10s hook timeout out).
 _DELETE_FLAG = re.compile(r"\s-delete(?=[^A-Za-z0-9_-]|$)")
 _FIND_VERB = re.compile(_EXE_PREFIX + r"find(?:\.exe)?(?=\s)")
-# the mass-delete family (find -delete, find/fd running rm, xargs
-# running rm) also sees through the launchers _WRAPPERS leaves out: busybox,
-# command [-p|--|-v …], eval, and a shell's -c with its own flags first
-# (`bash -o pipefail -c`). The quoted payload is read as text, so
-# `bash -c 'find d -delete'` matches like the bare form. Twin of the .sh
-# _xwrap / MASS_CMDPOS / MASS_PFX. Over-deny only: `command -v find; ls -delete`.
 _XARGS = next(i for i, (heads, _, _) in enumerate(_WRAPPERS) if heads == ("xargs",))
 _X_WRAPS = tuple(
     ((re.compile(_EXE_PREFIX + r"xargs(?:\.exe)?"),),) + w[1:] if i == _XARGS else w
@@ -331,62 +240,15 @@ _X_WRAPS = tuple(
         ("eval", (), ()),
         (r"(?:(?:ba|da|k|mk|z|a)?sh|fish)", _FLG_VALS, (r"\s+-[a-z0-9]*c[a-z0-9]*",)),
     ))
-# an rm that find (-exec/-execdir/-ok/-okdir) or fd (-x/-X/
-# --exec/--exec-batch) runs, or that xargs runs, deletes every match, with or
-# without -r. Twin of the .sh FIND_RM_PAT / XARGS_RM_PAT: the exec flag is not
-# tied to find or fd (over-deny only: `grep -x rm f`), and a command that is a
-# single echo/printf/: of plain words (the .sh _rmpos_text) runs nothing.
 _RM_VERB = re.compile(_EXE_PREFIX + r"rm(?:\.exe)?(?=[^a-z0-9_.-]|$)")
 _EXEC_ANCHOR = re.compile(r"(?<=\s)-(?:exec|execdir|ok|okdir|x|-exec|-exec-batch)\s+")
 _RMPOS_TEXT = re.compile(r"\s*(?:echo|printf|:)(?:\s[^\];&|<>(){}`$\\\"*?\[!#~']*)?")
 
-# Catastrophic / shared-machine / irreversible classes only.
-# Routine git, gh, mv, cp, and non-recursive rm are intentionally NOT here.
 TERMINAL_DESTRUCTIVE = re.compile(
-    r"\brm\b[^|;&\n]*(?:\s|\$\{ifs\})[\"']?-\w*r"   # recursive rm (rm -r/-rf/-Rf); tolerates a quoted flag + ${IFS} separator
+    r"\brm\b[^|;&\n]*(?:\s|\$\{ifs\})[\"']?-\w*r"
     + r"|\brm\b[^|;&\n]*--recursive"
-    + r"|\b(del|erase|rd|rmdir)\b[^|;&\n]*/s(?:[^A-Za-z0-9_.-]|$)"  # recursive del/rd form; /s bound to the switch, not a path prefix like /scripts
+    + r"|\b(del|erase|rd|rmdir)\b[^|;&\n]*/s(?:[^A-Za-z0-9_.-]|$)"
     + r"|\bcipher\s+/w"
-    # verb split: schtasks /query is read-only (cadence diagnostic),
-    # so only the mutating verbs are refused. Mirrors the .sh hook schtasks line.
-    # same capability, other spellings — the PowerShell
-    # ScheduledTasks module drives the Task Scheduler COM API and never
-    # launches schtasks.exe, so the CLI line alone guards one spelling out of
-    # several. Read/write split preserved by omission: get-/export-scheduledtask
-    # are absent and stay allowed, and the trailing boundary keeps
-    # the object-builder cmdlets (new-scheduledtask itself, plus
-    # -trigger/-action/-principal) allowed — they construct an in-memory
-    # definition and the register/set that consumes it is refused here.
-    # The module-qualified form (scheduledtasks\register-scheduledtask) is
-    # absorbed by _EXE_PREFIX after norm() folds "\" to "/" (CR r1).
-    # Second alternative is the raw COM route, anchored to the -ComObject
-    # ARGUMENT because its idiomatic form is an assignment ($svc = New-Object …)
-    # that no command-position anchor sees; PowerShell binds unambiguous
-    # parameter prefixes and New-Object has no other -c* parameter, so the flag
-    # is matched as -c<word> — scoped to a preceding new-object on the same
-    # command so `grep -c Schedule.Service docs/` stays allowed (CR r2), and
-    # new-object itself takes the command-position anchor WIDENED by "=" (the
-    # assignment form the shared prefix does not recognise), so a grep for the
-    # full literal phrase stays allowed too (CR r3). CR r7 tuned both ends: no
-    # quote between the anchor and new-object (a string assignment is not an
-    # invocation), and the progid tolerates leading (/quotes so the
-    # parenthesised -ComObject ('Schedule.Service') form is refused.
-    # Both scheduled-task rules also take a LOCAL script-block anchor "{"
-    # (CR r8) so ForEach-Object { Register-ScheduledTask … } is refused; "{"
-    # cannot go into the shared _cmdpos_destructive without refusing
-    # jq '{format: .x}', but no JSON key is spelled <verb>-scheduledtask.
-    # RESIDUAL (CR r3/r4/r5), the shared no-general-parser limit of
-    # _cmdpos_destructive rather than anything these rules introduced —
-    # measured: brace script blocks for the SHARED atoms (ForEach-Object
-    # { schtasks /create … }, { shutdown … }, { taskkill … } are all allowed
-    # today, exactly as before this change), string indirection
-    # ($p = "Schedule.Service"; New-Object -ComObject $p), backtick line
-    # continuation, and the reflective [Type]::GetTypeFromProgID route (a
-    # literal-spelling match for that was tried and REMOVED in r5: one variable
-    # assignment defeats it, while it denied a plain grep for the API name).
-    # A tokenizer closes these, a wider regex does not. Mirrors
-    # the .sh hook's ScheduledTasks + Schedule.Service lines
-    # (lockstep).
     + r"|(?:^|[{])\s*[\"']?" + _SCHED_VERBS
     + r"|(?:^|[|;&(={`\n])\s*new-object[^|;&\n]*-c[a-z0-9]*\s*[:=]?\s*[(\"']*schedule\.service(?:[^A-Za-z0-9_.-]|$)"
     + r"|\bkill\s+-9"
@@ -404,13 +266,13 @@ def _find_delete(raw: str) -> bool:
     with its quotes and backslashes kept and dropped, so `"find" d '-delete'`
     reads as `find d -delete`."""
     low = raw.lower()
-    texts = {}  # identical readings are walked once
+    texts = {}
     for src in (low, _join_continuations(low)):
         src = re.sub(r"[\r\n]", ";", src)
         bare = re.sub(r"[\"'\\]", "", re.sub(r"\$([\"'])", r"\1", src)).replace("\t", " ")
         bare = re.sub(r" {2,}", " ", bare)
         texts[src] = texts[bare] = None
-    deadline = time.monotonic() + _SCAN_BUDGET  # one budget for every reading
+    deadline = time.monotonic() + _SCAN_BUDGET
     text_only = bool(_RMPOS_TEXT.fullmatch(re.sub(r"[\r\n]", ";", low)))
     for text in texts:
         last = None
@@ -432,19 +294,6 @@ def _terminal_destructive(text: str) -> bool:
     return bool(TERMINAL_DESTRUCTIVE.search(text)) or _cmdpos_destructive(text)
 
 
-# Container privesc shapes (block-docker-privesc parity). Membership
-# in the docker group is root-equivalent, so a docker/podman run|exec|create that
-# grants root-equivalent host access bypasses the write / secret fences. Regex
-# port of the shapes in scripts/hooks/block-docker-privesc.sh (semantics over
-# parity-of-implementation — the CC hook's full ro/rw + allowlist parser is not
-# replicated): --privileged, --pid host, --volumes-from, a root-equivalent
-# --cap-add, the docker socket, a root --user, and a bind mount of a
-# secret-bearing host root (/ , /etc , /root). `cmd` is norm()-ed (lower-cased,
-# forward-slashed), so cap names + paths are already folded. Accepted limits
-# (fail-safe / over-block direction): system-integrity dirs (/usr /var …) and
-# the ro/rw distinction are not modelled — the clearly-catastrophic shapes above
-# are what this catches; a determined attacker with wrapper displacement is out
-# of scope (parity with the CC hook's documented limits).
 DOCKER_PRIVESC = re.compile(
     r"\b(?:docker|podman)\b[^\n]*?(?:"
     r"--privileged"
@@ -483,9 +332,6 @@ def _maybe_escalate(reason: str) -> str:
         key = _deny_key(_CUR_TOOL, _CUR_ARGS)
         prev_key = ""
         if os.path.exists(key_path):
-            # errors="replace": a torn write from a prior crash must not raise
-            # UnicodeDecodeError here — that would break the block() verdict
-            # this guard exists to give, worse than under-counting a streak.
             with open(key_path, "r", encoding="utf-8", errors="replace") as f:
                 prev_key = f.read().strip()
         count = 1
@@ -561,72 +407,14 @@ def check_write_path(path: str) -> None:
         block("Writes into Claude Code's home are forbidden.")
 
 
-# --- Main-branch edit/commit lock (block-edit-on-main parity) -----
-# himmel does NOT load its Claude Code PreToolUse hooks under hermes, so the
-# branch-awareness of scripts/hooks/block-edit-on-main.sh has to live here.
-# Semantics (semantics over parity-of-implementation): refuse a write/patch/
-# delete into a git repo whose checked-out branch is the DEFAULT branch
-# (main/master), and refuse a terminal `git commit` in such a repo. CARVE-OUT
-# (operator requirement): a worker committing on its OWN `type/slug` worker
-# branch is NOT an on-main edit — the guard fires ONLY when the checked-out
-# branch IS the default branch, never on a feature branch. Opt-out: a
-# `.single-writer` marker at the repo root (mirrors the CC hook). Branch is read
-# cheaply from `.git/HEAD` (no git invocation), following the worktree/submodule
-# `.git` FILE `gitdir:` indirection. Fail-OPEN on an undeterminable branch
-# (detached HEAD / corrupt ref) so a mid-rebase state does not block every write
-# — the default-branch check specifically targets main/master, and a detached
-# HEAD is neither.
-#
-# WHICH DIRECTORY IS JUDGED (cwd contract). The guard runs as a
-# child of the hermes AGENT process, so its own cwd is the session's LAUNCH dir
-# (the primary checkout, usually on main) — never evidence about the worktree
-# the agent is working in. Judging that dir refused legitimate worktree writes
-# and commits. The agent cwd is therefore taken from `_agent_cwd()` (explicit
-# `workdir`/`cwd` tool arg -> $TERMINAL_CWD -> payload `cwd` when it is not
-# merely this process's own cwd), a commit additionally honouring whichever
-# literal `git -C <dir>` / `cd <dir> &&` / `pushd <dir>` sits NEAREST the commit
-# verb. That command-text parse is best-effort and unwrapped-only: a `cd` inside
-# a quoted wrapper payload (`sh -c "cd <dir> && git commit"`) is NOT parsed —
-# the same limitation terminal_phi_egress_reason carries — so base_cwd is judged
-# instead (fail-open, never a stricter refusal). When NONE of those is available
-# the target dir is UNDETERMINABLE and the check is SKIPPED (fail-open, same
-# stance as a detached HEAD) — os.getcwd() is never substituted. An absolute
-# path arg is judged exactly as before, and the PHI fence never fails open: it
-# keeps the raw path when the cwd is undeterminable.
-# RESIDUAL: $TERMINAL_CWD is a session-START signal, not a live one — after a
-# manual `cd` back into the primary checkout the guard still judges the
-# worktree, so an on-main write can pass. Undetectable here (hermes keeps the
-# live cwd in an in-process registry no hook can read); the CC-side
-# block-edit-on-main hook remains the enforcing layer for Claude sessions.
 DEFAULT_BRANCHES = ("main", "master")
 
-# git commit at command position (start / after a separator), flag-tolerant, with
-# `commit` as the verb (so `commit-graph` / `commit-tree` do NOT match). An
-# option VALUE may be quoted-with-spaces: a bare `\S+` stopped at
-# the first space, so `git -C "C:/main repo" commit` did not match this pattern
-# AT ALL and the commit locks were never entered.
 _QUOTED_OR_BARE = r"\"[^\"]+\"|'[^']+'|\S+"
 _GIT_COMMIT = re.compile(
     r"(?:^|[;&|(\n])\s*git(?:\s+-\S+(?:\s+(?:" + _QUOTED_OR_BARE + r"))?)*"
     r"\s+commit(?:\s|$)", re.IGNORECASE)
-# Git-level options that move the commit's REPO — the thing the branch lock
-# asks about, since HEAD (and so the branch committed to) lives in the git dir
-# `-C` chdirs, which moves repo DISCOVERY; `--git-dir` names the
-# repo outright and OUTRANKS the cwd, so `git --git-dir=<main>/.git commit` run
-# from a worker really does land on main's branch. `_git_dir_for` walks UP from
-# whatever it is handed, so a `.git` dir resolves to its checkout. Valued
-# (`--git-dir <p>`) and attached (`--git-dir=<p>`, `-C<p>`) spellings both.
-#
-# `--work-tree` is deliberately NOT here: it selects the FILE TREE, not the
-# repo. Without `--git-dir` the git dir is still discovered from the cwd, so
-# `git --work-tree=<worker> commit` run on main commits to MAIN's branch —
-# treating it as the target judged the worker and allowed exactly that.
 _GIT_REDIRECTS = ("-C", "--git-dir")
 _GIT_REDIRECT_PREFIXES = ("-C", "--git-dir=")
-# `git -C <dir>` change-dir options are read TOKEN-WISE by `_commit_dir`, not
-# by a regex: a pattern scanning raw text cannot tell a real `-C` from one
-# sitting INSIDE a quoted value (`git -c core.pager="less -C <worker>" commit`)
-# and chdir'd to it, dropping the branch lock.
 
 
 def _shell_tokens(text: str):
@@ -644,26 +432,10 @@ def _shell_tokens(text: str):
         return list(lex)
     except ValueError:
         return []
-# `cd <dir>` / `pushd <dir>` / `popd` at command position — how a worker runs a
-# command in its worktree. Quoted or bare dir; `cd /d X` (cmd.exe) tolerated. A
-# BARE dir stops at the first space, so an unquoted path with spaces
-# (`cd C:/Program Files/x && git commit`) truncates -> the truncated parent is
-# judged, or nothing resolves -> base_cwd. Quote the path (both quote styles are
-# parsed) for the exact dir. `popd` carries no dir: it pops a level `pushd`
-# pushed, so `pushd <main> && popd && git commit` does not pin the commit to
-# <main> — but it canNOT undo a bare `cd` (see `_commit_dir`).
 _CD_OR_POPD = re.compile(
     r"(?:^|[;&|(\n])\s*(?:(popd)|(cd|pushd)\s+(?:/d\s+)?"
     r"(\"[^\"]+\"|'[^']+'|[^\s;&|]+))",
     re.IGNORECASE)
-# A subshell's cwd never leaks to its parent — `(cd <main> && git log)` leaves
-# the caller where it was. The `(` must be at COMMAND POSITION (start, or after
-# a separator), the same convention every matcher above uses: a `(` mid-token
-# belongs to a PATH, not a subshell, and blanking it corrupted the dir before
-# the walk ever saw it (`cd "C:/Program Files (x86)/repo"`, `cd C:/t(x86)/r`)
-# -> an unresolvable dir -> fail-open. Groups 1-2 re-emit the
-# separator so the stripped text still parses; `_commit_dir` loops to a
-# fixpoint, so nesting needs no arithmetic here.
 _SUBSHELL = re.compile(r"(^|[;&|(\n])(\s*)\([^()]*\)")
 
 
@@ -706,7 +478,7 @@ def _current_branch(git_path: str):
         ref = head[4:].strip()
         pfx = "refs/heads/"
         return ref[len(pfx):] if ref.startswith(pfx) else ref
-    return None  # detached HEAD (raw sha) -> undeterminable branch
+    return None
 
 
 def _edit_on_main_reason(start: str):
@@ -714,9 +486,9 @@ def _edit_on_main_reason(start: str):
     default branch, else None. Honors a repo-root `.single-writer` opt-out."""
     repo_root, git_path = _git_dir_for(start)
     if not repo_root:
-        return None  # not in any git repo -> allow
+        return None
     if os.path.exists(os.path.join(repo_root, ".single-writer")):
-        return None  # documented single-writer opt-out
+        return None
     branch = _current_branch(git_path)
     if branch and branch.lower() in DEFAULT_BRANCHES:
         return (f"Refusing the write/commit — the target repo's checked-out "
@@ -727,19 +499,6 @@ def _edit_on_main_reason(start: str):
     return None
 
 
-# --- Pending-CR marker lock (check-cr-marker-on-pr-create parity) -----------
-# The Claude lane refuses `gh pr create` while <git-common-dir>/cr-pending/<branch>
-# exists (the pre-push hook writes it, /pr-check clears it). Hermes runs no CC
-# hook, so a trusted engine (external-writes fence lifted) could open a PR over
-# a pending review. A plain `git push` is NOT refused here: the marker is the
-# push's own output and every fix round pushes again. FAIL-CLOSED on an
-# unreadable marker; an undeterminable repo/branch is skipped (same stance as
-# the commit lock — judging this process's cwd would be wrong).
-# Quotes and backslashes may sit between the letters of any word (`"gh"`,
-# `g\h`), and a command word holding `$` or a backtick (`$GH`, `${GH}`) is an
-# unknowable expansion, read as gh so the lock errs closed. The trailing
-# boundary is a lookahead so a newline stays available as the next command's
-# separator.
 _QW = r"[\"'\\]*"
 GH_PR_CREATE = re.compile(
     _CMDPOS + r"(?:" + _QW + _QW.join("gh") + _QW + r"(?:\.exe)?|[^\s;&|()<>$`]*[$`][^\s;&|()<>]*)"
@@ -983,7 +742,6 @@ def _agent_cwd(payload: dict, args: dict) -> str:
     `_commit_dir` and the fail-open "" here. A RELATIVE explicit arg is
     anchored to rung 2/3 (hermes resolves it the same way) rather than dropped;
     everywhere else only absolute dirs count."""
-    # Rungs 2-3 first — they are also what a relative rung-1 arg anchors to.
     base = _usable_dir(os.environ.get("TERMINAL_CWD"))
     if not base:
         d = _usable_dir(payload.get("cwd"))
@@ -1047,52 +805,27 @@ def _commit_dir(raw_cmd: str, base_cwd: str, gc) -> str:
     the parent, yet the walk follows it. Both are documented rather than
     guessed: closing them needs a quote-aware shell parser, and this is a
     command-text heuristic, not a shell."""
-    # Drop `( … )` groups to a FIXPOINT: one `sub` pass strips
-    # only the innermost level, so an outer `(cd <x> && (git log))` kept its
-    # `cd` in the walk and REFUSED a commit the subshell never moved. Every
-    # pass strictly shortens the text, so this terminates.
     pre = raw_cmd[:gc.start()] if gc else raw_cmd
     while True:
         stripped = _SUBSHELL.sub(r"\1\2 ", pre)
         if stripped == pre:
             break
         pre = stripped
-    # A dir STACK walked IN ORDER, so it tracks a running cwd rather than a
-    # bag of candidates. Two shell facts the old
-    # nearest-entry-wins walk got wrong, both fail-OPEN (they judged base_cwd
-    # while the commit really ran elsewhere): every hop resolves against the
-    # hop before it, so a relative chain (`cd ..` then `cd <x>`) lands where
-    # the shell lands; and only `pushd` pushes a level, so `popd` cannot undo
-    # a bare `cd` — on a 1-deep stack bash errors and leaves the cwd alone.
-    st = [base_cwd]  # st[-1] = running cwd ("" once undeterminable)
+    st = [base_cwd]
     for m in _CD_OR_POPD.finditer(pre):
-        if m.group(1):  # popd — only pops what a pushd pushed
+        if m.group(1):
             if len(st) > 1:
                 st.pop()
         else:
             tgt = _resolve_target(m.group(3), st[-1])
-            # A `cd`/`pushd` to a dir that is not there FAILS in the shell and
-            # leaves the cwd ALONE. Following it anyway judged a
-            # path nothing runs in, and when that path had no repo ancestor the
-            # branch lock fell OPEN on a commit still running in the base
-            # checkout (`cd <missing>; git commit` on main).
             if not tgt or not os.path.isdir(tgt):
                 continue
             if m.group(2).lower() == "pushd":
                 st.append(tgt)
             else:
                 st[-1] = tgt
-    # The commit invocation's OWN redirections: `-C <dir>` plus
-    # `--git-dir` / `--work-tree`, which aim a commit at another checkout
-    # entirely. They count only on the commit itself — it scopes that one git
-    # call and never moves the shell, so an earlier `git -C <other> status`
-    # must not pin the later commit to <other>. Only the PRE-VERB option run is
-    # scanned, so every `-C` here is a chdir: `git commit -C <commit-ish>`
-    # (--reuse-message) sits AFTER the verb and is never seen. git applies
-    # multiple in order, each relative one against the last, so they CHAIN
-    # rather than first-wins.
     cur = st[-1]
-    gd = ""         # --git-dir, kept APART from the -C cwd it outranks
+    gd = ""
     toks = _shell_tokens(raw_cmd[gc.start():gc.end()]) if gc else []
     i = 0
     while i < len(toks):
@@ -1100,17 +833,16 @@ def _commit_dir(raw_cmd: str, base_cwd: str, gc) -> str:
         if opt in _GIT_REDIRECTS and i + 1 < len(toks):
             val, adv = toks[i + 1], 2
         else:
-            for pfx in _GIT_REDIRECT_PREFIXES:              # attached `-C<dir>`
+            for pfx in _GIT_REDIRECT_PREFIXES:
                 if opt.startswith(pfx) and len(opt) > len(pfx):
                     opt, val = pfx.rstrip("="), opt[len(pfx):]
                     break
         if val:
             if opt == "--git-dir":
                 gd = _resolve_target(val, cur)
-            else:                                           # -C chains the cwd
+            else:
                 cur = _resolve_target(val, cur)
         i += adv
-    # Precedence, not last-wins: a named repo beats the cwd it was found from.
     return gd or cur
 
 
@@ -1124,18 +856,6 @@ def _commit_dirs(raw_cmd: str, base_cwd: str):
     for gc in _GIT_COMMIT.finditer(raw_cmd):
         yield _commit_dir(raw_cmd, base_cwd, gc)
 
-
-# --- Merged-PR commit lock (block-merged-pr-commit parity) --------
-# HYGIENE guard (NOT a security boundary), so it FAILS-OPEN everywhere except a
-# positively confirmed merged-PR branch — mirrors scripts/hooks/block-merged-pr-
-# commit.sh. Before allowing a terminal `git commit`, if gh is available, query
-# the branch's merged-PR count; refuse on >0. CARVE-OUT: a fresh worker branch
-# with no PR (count 0) is NOT a merged-PR branch -> ALLOW. gh absent / errored /
-# non-numeric -> ALLOW with a stderr note (fail-open). GH_CMD overrides the gh
-# binary (mirrors branch-shipped.sh's seam). PARITY_GUARD_GH_RESULT is a
-# test-only override (mirrors block-edit-on-main.sh's CANON_FORCE) that injects
-# the raw count so the suite stays hermetic + cross-platform: a digit = that
-# count, '__ERR__' = simulate a gh failure (fail-open).
 
 
 def _merged_pr_count(branch: str, repo_root: str):
@@ -1172,7 +892,7 @@ def _merged_pr_reason(start: str):
         return None
     branch = _current_branch(git_path)
     if not branch or branch == "HEAD" or branch.lower() in DEFAULT_BRANCHES:
-        return None  # default / detached branch -> not a merged feature branch
+        return None
     count = _merged_pr_count(branch, repo_root)
     if count is None:
         sys.stderr.write("parity_guard: merged-PR commit guard skipped "
@@ -1185,27 +905,6 @@ def _merged_pr_reason(start: str):
     return None
 
 
-# --- PHI / data-egress fence (F-B5) ------------------------------
-# parity_guard runs on the himmel_agent (CLOUD) profile — every engine hermes
-# routes through it (openai/codex AND z.ai/GLM) is a third-party cloud. Sending
-# PHI-marked material to any of them is a data-egress violation, so this fence
-# fires UNCONDITIONALLY on this profile ("both engines" per F-B5 — no engine
-# gate is needed because the profile has no local engine). Semantics mirror
-# scripts/telegram/phi-egress-guard.ts checkPhiEgressGuards (KEEP IN SYNC,
-# renamed from glm-guard.ts): a path is PHI if
-# a `.salus` marker sits at it or any ancestor, or it is under a root listed in
-# ~/.config/claude-glm/{phi-roots,egress-denylist}. FAIL-CLOSED: a list file
-# that exists but is unreadable REFUSES; there is no override on this lane.
-# Known limitations (shared with the sibling guards' string-path contract, all
-# fail-SAFE / over-block, never under-block): only STRING path args are checked
-# (an array-valued path arg is skipped — no hermes tool schema uses one today),
-# and every non-content string arg is treated as a candidate path, so a search
-# pattern that happens to resolve under a PHI root over-blocks. The terminal
-# scan is command-text best-effort (wrapper/quoting gaps, like block-read-secrets).
-# Single source of truth for the PHI/egress root lists — the SAME files
-# phi-egress-guard.ts reads (~/.config/claude-glm). CLAUDE_GLM_CONFIG_DIR
-# overrides the location (mirrors phi-egress-guard's cfgDir param; lets the
-# test suite point at a temp tree without touching the real home).
 PHI_CONFIG_DIR = os.environ.get("CLAUDE_GLM_CONFIG_DIR") or os.path.join(
     os.path.expanduser("~"), ".config", "claude-glm")
 PHI_ROOT_LISTS = ("phi-roots", "egress-denylist")
@@ -1250,14 +949,10 @@ def _under_any_root(ap: str, listfile: str) -> str:
             lines = fh.read().split("\n")
     except OSError:
         return "unreadable"
-    # normcase folds Windows case+separators; the extra .lower() also folds case
-    # on macOS's case-insensitive APFS (normcase is a no-op off Windows). On
-    # case-sensitive Linux this can over-block a path that differs from a PHI
-    # root only by case — the fail-safe direction for a security fence.
     t = os.path.normcase(ap).lower() + os.sep
     for root in lines:
         root = root.rstrip("\r").rstrip("/\\")
-        if not root:  # blank / CR-only line must not become a match-all root
+        if not root:
             continue
         r = os.path.normcase(_abs(root)).lower() + os.sep
         if t == r or t.startswith(r):
@@ -1311,55 +1006,14 @@ def terminal_phi_egress_reason(cmd_norm: str):
     return None
 
 
-# --- Engine-specific external-write fence (write-fence half) ------
-# The egress half (above) stops PHI from being READ / searched / written on this
-# cloud profile. THIS half stops an UNTRUSTED engine from pushing work OUT — git
-# push, remote-URL rewrite, gh PR-mutations, network CLIs — the exact shapes
-# the deleted Claude-Code GLM-lane fence refused (block-worker-write-fence.sh no
-# longer carries them, so this list is now the only copy). It matters here because hermes does NOT load himmel's Claude
-# Code PreToolUse hooks, so parity_guard is the SOLE external-write fence for
-# EVERY engine the himmel_agent profile is pointed at (openai/codex OR z.ai/GLM).
-#
-# Engine signal — FAIL-CLOSED. External writes are permitted ONLY when the run
-# is affirmatively a trusted main-tier engine:
-#   * ANTHROPIC_BASE_URL contains api.z.ai      -> UNTRUSTED (the s29 lead; the
-#     signal the deleted GLM-lane fence keyed on). ALWAYS refused.
-#   * HERMES_ENGINE / HERMES_ONESHOT_MODEL / HERMES_ONESHOT_PROVIDER names a
-#     z.ai / glm / zhipu / deepseek model -> UNTRUSTED. ALWAYS refused. The
-#     ONESHOT signals matter because invoke.sh exports the resolved --model /
-#     --provider through them (HERMES_ENGINE is a launcher/operator signal the
-#     one-shot dispatch path never sets) — without scanning them,
-#     `dispatch-trusted.sh --model deepseek-v4-flash` would ride the wrapper's
-#     external-writes opt-in with an untrusted engine.
-#   * HERMES_EXTERNAL_WRITES_OK=1               -> the operator / gateway affirms
-#     a trusted main-tier (codex/openai) engine for this session -> PERMITTED.
-#   * anything else (no recognised signal)      -> FAIL-CLOSED -> refused.
-# Why default-DENY (not the sibling's allow-off-lane): hermes exposes NO reliable
-# positive "this is codex" signal — it selects providers via its own config.yaml
-# chain, not ANTHROPIC_BASE_URL — so an unknown engine is genuine ambiguity, and
-# sensitive-never-cloud is a LOCKED invariant, so ambiguity refuses. The operator
-# opts a trusted run in with ONE session-sticky env var (parity with the
-# retired GLM fence's bypass, opposite sense). A positive UNTRUSTED signal wins
-# over the opt-in. PHI writes stay refused regardless of this gate (egress half,
-# unconditional). Command-text scanning is best-effort: a write verb displaced from
-# command position (env-prefix "FOO=1 git push", bash -c / sudo / xargs wrappers,
-# hyphenated aliases, scp/ssh/rsync/nc) is MISSED (under-block), matching the sibling
-# guard's documented limits. Accepted because the default is fail-closed deny and the
-# unconditional PHI read-fence — not this scan — is the load-bearing egress control.
 _ENGINE_UNTRUSTED = re.compile(r"z\.ai|glm|zhipu|deepseek")
 
-# _CMDPOS (command-position anchor) is defined above TERMINAL_DESTRUCTIVE —
-# shared by both use sites.
 EXT_GIT_PUSH = re.compile(_CMDPOS + r"git(?:\.exe)?(?:\s+-\S+(?:\s+\S+)?)*\s+push(?:\s|$)")
 EXT_GIT_URL = re.compile(
     _CMDPOS + r"git(?:\.exe)?(?:\s+-\S+(?:\s+\S+)?)*\s+"
     r"(?:remote\s+set-url|config(?:\s+-\S+(?:\s+\S+)?)*(?:\s+(?:set|add|replace-all))?(?:\s+-\S+(?:\s+\S+)?)*\s+\S*(?i:url|insteadof)\s+\S+)"
     r"|" + _CMDPOS + r"git(?:\.exe)?\s+(?:[^;&|]*\s)?(?:-c|--config-env)[=\s]*\S*(?i:insteadof)=")
 EXT_GH_ANY = re.compile(_CMDPOS + r"gh(?:\.exe)?(?:\s|$)")
-# Audited-lane carve-out (the deleted GLM-lane fence's policy, 2026-07-03): gh
-# issue (reads AND writes — cr-deferred followups are audited gh issues) + the
-# read-only pr/run context verbs stay allowed; every other gh use (pr create/
-# merge/edit/review, api, repo, release, gist) is an external write and refuses.
 EXT_GH_ALLOW = re.compile(
     _CMDPOS + r"gh(?:\.exe)?\s+(?:issue(?:\s|$)"
     r"|pr\s+(?:view|diff|checks|status|list)(?:\s|$)"
@@ -1380,7 +1034,7 @@ def _external_writes_allowed() -> bool:
             return False
     if os.environ.get("HERMES_EXTERNAL_WRITES_OK") == "1":
         return True
-    return False  # unknown / absent engine signal -> fail-closed (refuse)
+    return False
 
 
 _ANSI_SIMPLE = {"a": "\x07", "b": "\x08", "e": "\x1b", "E": "\x1b", "f": "\x0c",
@@ -1396,7 +1050,7 @@ def _ansi_c_decode(s: str) -> str:
     \\c`) truncates a segment in bash, so the pass runs twice: NUL kept as `#`, and NUL dropping
     everything through the next unescaped quote. Code points >= 128 become `#`. Over-approximation
     only: the caller's `git` + `insteadof` rule runs on both streams."""
-    streams, n = [s], len(s)  # raw first: plain `ins\teadOf` is `insteadOf` to bash
+    streams, n = [s], len(s)
     for drop in (False, True):
         out, i = [], 0
         while i < n:
@@ -1487,8 +1141,8 @@ def _bash_words(s: str, regions: int = 0) -> str:
     a double or dollar quote, open quote) reads no body; no heredoc inside (( )).
     `regions=2` (the sixth) resets the quote state at every newline, the backstop for any
     region the fifth misreads. Beside the fourth stream, never instead of it."""
-    out, i, n, st = [], 0, len(s), 0  # st 0 bare, 1 single, 2 double, 3 dollar-quote
-    hd, ar, hb = [], 0, False  # pending heredocs (delimiter, strip tabs); (( depth; bad delimiter
+    out, i, n, st = [], 0, len(s), 0
+    hd, ar, hb = [], 0, False
     while i < n:
         c = s[i]
         if regions == 2 and c == "\n":
@@ -1617,8 +1271,6 @@ def _bash_words(s: str, regions: int = 0) -> str:
     return "".join(out)
 
 
-# bash deletes a backslash-newline before parsing; an ODD trailing run only (an
-# even run is a literal backslash and a real boundary). `\r` after the backslash = CRLF.
 _LINE_CONT = re.compile(r"(?<!\\)((?:\\\\)*)\\\r?\n")
 
 
@@ -1660,16 +1312,10 @@ def terminal_external_write_reason(cmd_norm: str, raw_cmd: str = ""):
     shape (git push / remote-URL rewrite / gh PR-mutation / network CLI), else
     None. `raw_cmd` is the un-norm()-ed command (norm() destroys backslash escapes).
     The caller gates this on an untrusted / unknown engine."""
-    # every arm also reads a continuation-joined copy and refuses if EITHER text
-    # does (deny-only, so `foo \<newline>gh pr merge` stays refused as before).
     texts = (cmd_norm, norm(_join_continuations(raw_cmd or cmd_norm)))
     if any(EXT_GIT_PUSH.search(t) for t in texts):
         return ("git push is refused on an untrusted/unknown engine — commit "
                 "locally; the trusted main tier / operator pushes.")
-    # decode every ANSI-C dollar-quote segment (bash's own escape set)
-    # from the RAW command (norm() already mangled backslashes), then delete every quote and
-    # backslash and lowercase: the words git sees. Blunt rule: `git` AND `insteadof` denies.
-    # Accepted overmatch: `git log --grep insteadof`.
     dq_lc = re.sub(r"['\"\\]", "", _ansi_c_decode(raw_cmd or cmd_norm)).lower()
     if (any(EXT_GIT_URL.search(t) for t in texts) or EXT_GIT_URL.search(dq_lc)
             or ("git" in dq_lc and "insteadof" in dq_lc)):
@@ -1685,21 +1331,8 @@ def terminal_external_write_reason(cmd_norm: str, raw_cmd: str = ""):
     return None
 
 
-# --- qmd MCP collection fence ---------------------------------
-# v1 allow-list: ONLY the "himmel" collection (non-sensitive, repo-local
-# docs). qmd indexes salus (a PHI medical vault) alongside himmel/luna/
-# luna-curated with NO built-in isolation, so a blanket allow of the qmd MCP
-# tools would let an untrusted engine egress PHI via the qmd MCP path even
-# though the PHI/data-egress fence above hard-denies salus by file path.
-# Widening this list (e.g. adding luna-curated) is a SEPARATE named operator
-# decision — do not add collections here without one.
 QMD_ALLOWED_COLLECTIONS = {"himmel"}
 
-# qmd's findDocument() resolver (qmd src/store.ts) falls back to matching a
-# bare/relative filename or a #docid against EVERY collection in turn when no
-# `qmd://<collection>/` scheme is given — such an input cannot be positively
-# attributed to one collection from the tool-call JSON alone, so only the
-# fully-qualified qmd://himmel/... virtual-path form is accepted.
 QMD_HIMMEL_SCOPED = re.compile(r"^\s*qmd://himmel/")
 
 
@@ -1714,10 +1347,6 @@ def qmd_scope_reason(tool: str, args: dict):
                     "(falls back to the store's default collections, which "
                     "may include salus) — pass collections=[\"himmel\"] "
                     ".")
-        # isinstance-guard each entry — a non-string entry (e.g. a dict) makes
-        # `c not in <set-of-str>` raise TypeError, which would otherwise reach
-        # the outer fail-closed catch-all (main()'s try/except) instead of
-        # denying with a specific, documented reason.
         bad = [c for c in collections
                if not isinstance(c, str) or c not in QMD_ALLOWED_COLLECTIONS]
         if bad:
@@ -1741,27 +1370,10 @@ def qmd_scope_reason(tool: str, args: dict):
             return ("qmd multi_get requires every segment to be a fully-"
                      "qualified qmd://himmel/... path/glob (v1 allow-list).")
         return None
-    # status (no scoping input) and any other/future qmd tool: scope cannot
-    # be positively determined from the tool-call JSON -> deny fail-closed.
     return (f"qmd tool '{tool}' has no collection-scoping input this guard "
             f"can verify — denied fail-closed.")
 
 
-# --- Tool classification ---------------------------------------
-# The hook matcher is `.*` (wire_parity_guard.py): pre_tool_call is hermes'
-# ONLY blocking event and it fullmatches the tool name, so a tool the matcher
-# missed was never judged at all — execute_code, delegate_task, browser_*,
-# skill_manage, send_message and the rest of the registry all bypassed every
-# fence above. Every tool now reaches this guard and is judged by CLASS:
-#   code   — carries command/code text -> the terminal deny-guards on that text
-#   skill  — skill_manage: action allow-list + write-fence on its paths
-#   path   — writes to one named path arg -> the write-fence on that arg
-#   scan   — everything else: secret/PHI paths in the non-content args refused
-# A name in no class is DENIED (fail closed): a tool a hermes upgrade adds is
-# refused until it is classified here, and test-hook-inventory.sh fails on it.
-# Removing a working capability is the operator's call, not this table's — so
-# no known tool is blanket-denied; each is inspected through its payload.
-#
 CODE_TOOL_ARGS = {
     "execute_code": ("code",),
     "browser_exec": ("code",),
@@ -1794,8 +1406,6 @@ SCAN_TOOLS = (
     "web_search", "x_search", "yb_query_group_info", "yb_query_group_members",
     "yb_search_sticker", "yb_send_dm", "yb_send_sticker",
 )
-# Free-text args (prose for the model / a peer, not a path): skipped by the
-# `scan` class so a message that merely MENTIONS ".env" is not refused.
 TEXT_KEYS = CONTENT_KEYS + ("message", "prompt", "goal", "context", "query",
                             "instructions", "description")
 
@@ -1866,11 +1476,6 @@ def _scan_args(args: dict, text_args=()) -> None:
             block("Secret material (.env / keys / credential stores / channel "
                   "tokens) is off-limits to every tool, not just the file "
                   "tools.")
-        # PHI fence: only path-shaped values (a sentence resolved against the
-        # launch dir would judge the launch dir, not the value) and not URLs.
-        # A value with whitespace counts only when it is ANCHORED (/, ~, C:\):
-        # an anchored path resolves the same wherever it is judged, and a real
-        # path may hold spaces ("/vault/patient records/x.pdf").
         anchored = bool(re.match(r"^(?:[/~]|[A-Za-z]:[\\/])", v))
         if ("/" in v or "\\" in v) and "://" not in v and (
                 anchored or not any(c.isspace() for c in v)):
@@ -1910,29 +1515,13 @@ def _check_write_targets(payload: dict, args: dict, keys=None) -> None:
     named): guard/config/Claude-home paths, the PHI fence, the main-branch lock.
     block() on a hit, return when clean."""
     base_cwd = _agent_cwd(payload, args)
-    # Check EVERY non-content string arg as a candidate path, regardless of
-    # key name — a path under a non-standard key must not slip the fence.
     for k, v in args.items():
         if isinstance(v, str) and k not in CONTENT_KEYS and (keys is None or k in keys):
             check_write_path(norm(v))
-            # The REAL target: a relative path belongs to the agent's cwd,
-            # not this guard's. "" = undeterminable.
             target = _resolve_target(v, base_cwd)
-            # PHI fence gets the resolved target when known, else raw v —
-            # it is never SKIPPED the way the branch check below is. Be
-            # exact about what the fallback buys, though: `_abs` resolves a
-            # relative v against this guard PROCESS's cwd, which is the
-            # session launch dir, so it is a best-effort base and not a
-            # guarantee. A relative write whose real cwd is a PHI workspace
-            # the launch dir is outside of still slips it — the same
-            # unknown-cwd root cause the branch check discloses, with the
-            # same remedy (`hermes -w <dir>`). PHI egress is additionally
-            # governed by scripts/guardrails/egress-matrix.json and the
-            # salus vault guard; this fence is one layer, not the only one.
             reason = phi_egress_reason(target or v)
             if reason:
                 block(reason)
-            # Branch check is the fail-OPEN half: skipped when undeterminable.
             if target:
                 reason = _edit_on_main_reason(target)
                 if reason:
@@ -1946,8 +1535,6 @@ def _command_checks(raw_cmd: str, cmd: str, payload: dict, args: dict) -> None:
     if TERMINAL_FORBIDDEN_PATHS.search(_expand_home(cmd)):
         block("Shell access to secret paths, the guard hook, or Claude "
               "Code's home is forbidden — use the file tools for those.")
-    # norm() turns `\` into `/`, which hides a shell escape in a
-    # wrapper value (`sudo -u a\ b reboot`); also read the raw text then.
     if _terminal_destructive(cmd) or _find_delete(raw_cmd) or (
             "\\" in raw_cmd and _terminal_destructive(raw_cmd.strip().lower())):
         block("Catastrophic command class refused (recursive deletion, "
@@ -1967,32 +1554,14 @@ def _command_checks(raw_cmd: str, cmd: str, payload: dict, args: dict) -> None:
     reason = terminal_phi_egress_reason(cmd)
     if reason:
         block(reason)
-    # Main-branch commit lock (block-edit-on-main parity): a `git commit`
-    # in a repo checked out on the default branch is refused; a worker's own
-    # type/slug branch commits freely.
-    # EVERY `git commit` in the command is judged, not just the first
-    # One refusal is enough to block the whole command.
     for commit_dir in _commit_dirs(raw_cmd, _agent_cwd(payload, args)):
-        # "" = that commit's dir is undeterminable (no -C, no cd/pushd, no
-        # agent cwd) -> skip both locks rather than judge this guard
-        # process's own cwd, which is the session launch dir.
         if commit_dir:
             reason = _edit_on_main_reason(commit_dir)
             if reason:
                 block(reason)
-            # Merged-PR commit lock (block-merged-pr-commit parity): refuse
-            # a commit onto a branch whose PR is already MERGED (fail-open).
             reason = _merged_pr_reason(commit_dir)
             if reason:
                 block(reason)
-    # Pending-CR marker lock: independent of the engine fence below, so a
-    # trusted engine cannot open a PR over an unfinished review. EVERY
-    # `gh pr create` is judged in its own directory: only a cd before a call
-    # moves it, one after it must not. Two arms, and either one blocks: arm 1
-    # is the base lock unchanged (first call's directory, base scanner); arm 2
-    # reads the command under both joins (a comment keeps its newline in one,
-    # a quote or heredoc the scanner cannot model cannot hide a line break in
-    # the other).
     if _COMMENT_CONTINUATION.search(raw_cmd) and (
             _GH_PR_CREATE_MAIN.search(cmd) or _GH_PR_CREATE_MAIN.search(norm(_join_continuations(raw_cmd)))):
         base_joined = _join_continuations(raw_cmd)
@@ -2024,9 +1593,6 @@ def _command_checks(raw_cmd: str, cmd: str, payload: dict, args: dict) -> None:
                 reason = _pending_cr_reason(pr_dir, heads)
                 if reason:
                     block(reason)
-    # Engine-specific external-write fence: block push / remote-URL / gh
-    # PR-mutation / network CLIs unless the engine is an affirmed trusted
-    # main tier (fail-closed on an unknown engine).
     if not _external_writes_allowed():
         reason = terminal_external_write_reason(cmd, raw_cmd)
         if reason:
@@ -2040,15 +1606,6 @@ def main() -> None:
     args = payload.get("tool_input") or payload.get("args") or {}
     _CUR_TOOL, _CUR_ARGS = tool, args if isinstance(args, dict) else {}
 
-    # MCP fence (block-backend-tier / the deleted GLM-lane fence's parity, HIMMEL-
-    # 731). himmel's CC PreToolUse hooks do NOT load under hermes, so an MCP tool
-    # call would reach the engine UNFENCED — a real external-write surface on the
-    # default lane. Blanket-deny every mcp__* tool EXCEPT the read-only qmd
-    # knowledge-base carve-out (mirrors the deleted GLM-lane fence), which is
-    # itself COLLECTION-SCOPED to the "himmel" v1 allow-list (see
-    # qmd_scope_reason() above). This fires unconditionally on this cloud
-    # profile (both engines); the matcher extension in wire_parity_guard.py is
-    # what makes the guard see mcp__* tools at all.
     if tool.startswith("mcp__"):
         if tool.startswith("mcp__plugin_qmd_qmd__"):
             reason = qmd_scope_reason(tool, args)
@@ -2075,7 +1632,7 @@ def main() -> None:
                 if SECRET_READ.search(norm(v)):
                     block("Secret material (.env / keys / credential stores / "
                           "channel tokens) is off-limits to read.")
-                reason = phi_egress_reason(v)  # raw v — real path for fs checks
+                reason = phi_egress_reason(v)
                 if reason:
                     block(reason)
         allow()
@@ -2088,14 +1645,8 @@ def main() -> None:
         allow()
 
     if tool in CODE_TOOL_ARGS:
-        # Command/code text, not a shell command: judged by the same terminal
-        # guards, over the arg values that carry it (a dict arg as JSON).
         raw = "\n".join(v if isinstance(v, str) else json.dumps(v, default=str)
                         for k, v in args.items() if k in CODE_TOOL_ARGS[tool])
-        # A command inside code sits in a string literal, i.e. right after a
-        # quote, which the command-position regexes (git push, gh, curl, ...)
-        # do not treat as a command start — so quotes read as separators here.
-        # Over-blocks prose like print("git push later"); fail-closed.
         _command_checks(raw, re.sub(r"[\"'`]", ";", norm(raw)), payload, args)
         _scan_args(args, CODE_TOOL_ARGS[tool])
         allow()
@@ -2118,7 +1669,7 @@ if __name__ == "__main__":
         main()
     except SystemExit:
         raise
-    except Exception as exc:  # fail-closed: a broken guard never waves through
+    except Exception as exc:
         print(json.dumps({
             "decision": "block",
             "reason": f"parity_guard internal error ({exc!r}) — "

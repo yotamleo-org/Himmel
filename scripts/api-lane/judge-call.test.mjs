@@ -16,7 +16,6 @@ const BRIDGE = join(HERE, 'judge-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'judge-call-'));
 const SCRATCH = `/tmp/claude-${process.getuid()}`;
 const made = [];
-// write-verdict.sh wants the judge scratch root private; a runner that made it with umask 022 would refuse every record
 mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
 process.on('exit', () => { rmSync(T, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
@@ -60,7 +59,6 @@ function fixture() {
   writeFileSync(p.snapshot, JSON.stringify(snapshot));
   writeFileSync(p.stub, STUB, { mode: 0o700 });
   writeFileSync(p.ps, '#!/bin/bash\nexit 0\n', { mode: 0o700 });
-  // the alert sender is always this stub: no fixture can reach the real Telegram sender
   writeFileSync(p.alert, `#!/bin/bash\necho "type=$TG_NOTIFICATION_TYPE msg=$TG_MESSAGE" >> '${p.alertLog}'\n`, { mode: 0o700 });
   writeFileSync(p.q, 'Is the change in scripts/x.sh sound? Read it and rule.\n');
   mkdirSync(join(dir, '.config', 'himmel'), { recursive: true });

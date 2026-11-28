@@ -11,7 +11,7 @@ out=""
 ok() { echo "ok - $1"; passes=$((passes + 1)); }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 grepq() { local text="$1"; shift; grep -q "$@" <<< "$text"; }
-check() { # <name> <cmd...>
+check() {
   local name="$1"; shift
   if "$@"; then ok "$name"; else bad "$name: $out"; fi
 }
@@ -29,7 +29,6 @@ git -C "$FIX" config user.email t@example.com
 git -C "$FIX" config user.name t
 git -C "$FIX" config commit.gpgsign false
 
-# --- cleanup-batch.sh ------------------------------------------------------
 CB="$FIX/scripts/cleanup/cleanup-batch.sh"
 {
   for i in $(seq 1 23); do echo "scripts/hooks/h$i.sh"; done
@@ -62,7 +61,6 @@ git -C "$FIX" add -A scripts/hooks docs && git -C "$FIX" commit -q -m two
 out="$(cd "$FIX" && bash "$CB" check base 2>&1)"; rc=$?
 check "check refuses a diff spanning two families" [ "$rc" -eq 1 ]
 
-# --- worktree-batch.sh -----------------------------------------------------
 WB="$FIX/scripts/cleanup/worktree-batch.sh"
 cat > "$FIX/scripts/worktree.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -112,7 +110,6 @@ out="$(WT_DRY_FAIL=1 bash "$WB" plan 2>&1)"; rc=$?
 check "worktree plan fails when the dry run fails" [ "$rc" -eq 1 ]
 check "a failed dry run shows its diagnostics" grepq "$out" 'ERR clean-garden: boom'
 
-# --- jira-batch.sh ---------------------------------------------------------
 JB="$FIX/scripts/cleanup/jira-batch.sh"
 cat > "$FIX/scripts/jira/dist/index.js" <<'EOF'
 const fs = require('fs');

@@ -19,8 +19,6 @@ import {
 import { fetchDataPoints, filterByDateWindow } from './fetch/dataType';
 import { type ExtractedRow, type ReviewArtifact, writeArtifact, isValidISODate } from '../src/types';
 
-// ── internal fetch type ───────────────────────────────────────────────────────
-
 /**
  * Internal fetch shape — compatible with both getAccessToken (init required)
  * and fetchDataPoints (init optional). We cast once and reuse.
@@ -29,8 +27,6 @@ type InternalFetch = (
   url: string,
   init: RequestInit,
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
-
-// ── pull ──────────────────────────────────────────────────────────────────────
 
 /**
  * Fetch all supported Google Health data types and return a ReviewArtifact
@@ -48,10 +44,8 @@ export async function pull(opts: {
 }): Promise<ReviewArtifact> {
   const fetchFn = (opts.fetchImpl ?? fetch) as unknown as InternalFetch;
 
-  // 1. Obtain access token.
   const accessToken = await getAccessToken(opts.cfg, fetchFn);
 
-  // 2. Collect unique dataTypeIds; skip dailyRollUp (shape unverified).
   const skippedMetrics: string[] = [];
   const uniqueDataTypeIds = new Set<string>();
 
@@ -69,9 +63,6 @@ export async function pull(opts: {
     );
   }
 
-  // 3. Fetch each dataType once. earlyStop bounds the paging to the window
-  // (the API returns newest-first; without this, every pull pages the ENTIRE
-  // per-type history and raw sample feeds blow the page cap).
   const fetched = new Map<string, unknown[]>();
   for (const dataTypeId of uniqueDataTypeIds) {
     const mapping = MAPPINGS.find(
@@ -91,27 +82,19 @@ export async function pull(opts: {
     fetched.set(dataTypeId, points);
   }
 
-  // 4. Produce rows from each fetched response.
   const allRows: ExtractedRow[] = [];
-  // Sleep-derivation warnings (degraded stage data, dropped sessions, non-array
-  // stages) collected from deriveSleep as { date?, text } — window-filtered below
-  // against opts.from/to, then recorded durably (texts only) on the artifact when
-  // non-empty. deriveSleep already printed each to stderr; pull does not re-print.
   const artifactWarnings: SleepWarning[] = [];
 
   for (const [dataTypeId, points] of fetched) {
     const response = { dataPoints: points };
 
     if (dataTypeId === 'heart-rate') {
-      // derive: 5th-percentile per day → rhr_bpm
       allRows.push(...deriveRestingHeartRate(response));
     } else if (dataTypeId === 'sleep') {
-      // derive: longest session per date → sleep_hours + sleep_in_bed_hours
       const { rows, warnings } = deriveSleep(response);
       allRows.push(...rows);
       artifactWarnings.push(...warnings);
     } else {
-      // Standard path: for each mapping on this dataTypeId, extract + aggregate.
       const mappings = MAPPINGS.filter(
         (m) => m.dataTypeId === dataTypeId && m.method !== 'dailyRollUp',
       );
@@ -122,7 +105,6 @@ export async function pull(opts: {
     }
   }
 
-  // 5. Filter by date window, sort deterministically.
   const filtered = filterByDateWindow(allRows, opts.from, opts.to) as ExtractedRow[];
   const sorted = [...filtered].sort((a, b) => {
     if (a.metric !== b.metric) return a.metric < b.metric ? -1 : 1;
@@ -130,18 +112,10 @@ export async function pull(opts: {
     return 0;
   });
 
-  // Keep a warning only when it belongs to this pull's window (matching the rows
-  // filter above): no date (`!w.date`), or an undateable/garbage date
-  // (`!isValidISODate(w.date)` — an undateable data-loss warning is kept
-  // conservatively rather than window-dropped; defensive only now — deriveSleep
-  // guarantees valid-or-undefined dates), or a real date inside
-  // [opts.from, opts.to] (string compare is correct for ISO dates).
   const keptWarnings = artifactWarnings.filter(
     (w) => !w.date || !isValidISODate(w.date) || (opts.from <= w.date && w.date <= opts.to),
   );
 
-  // warnings only when non-empty — a clean pull produces a byte-identical artifact
-  // to a pre-warnings pull (no warnings key in the JSON).
   return {
     bucket: `${opts.from}..${opts.to}`,
     rows: sorted,
@@ -149,8 +123,6 @@ export async function pull(opts: {
     ...(keptWarnings.length ? { warnings: keptWarnings.map((w) => w.text) } : {}),
   };
 }
-
-// ── .env helpers ──────────────────────────────────────────────────────────────
 
 /** Walk up from startDir until we find a directory containing .env, or return undefined. */
 function findEnvFile(startDir: string): string | undefined {
@@ -222,8 +194,6 @@ export function storeRefreshToken(
   return { where: target, shadowed: unlocked };
 }
 
-// ── argv helpers ──────────────────────────────────────────────────────────────
-
 /** Same flag() helper as cli.ts: last occurrence wins. */
 function flag(args: string[], name: string): string | undefined {
   const i = args.lastIndexOf(`--${name}`);
@@ -249,8 +219,6 @@ function requireEnvCfg(): { clientId: string; clientSecret: string; refreshToken
   return { clientId: clientId!, clientSecret: clientSecret!, refreshToken: refreshToken! };
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
-
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'pull' || cmd === 'auth-url' || cmd === 'auth-exchange') {
@@ -271,7 +239,6 @@ async function main(): Promise<void> {
     try {
       const artifact = await pull({ from, to, cfg });
       await writeArtifact(out, artifact);
-      // Print row count per metric to stderr, sorted by metric name.
       const counts = new Map<string, number>();
       for (const row of artifact.rows) {
         counts.set(row.metric, (counts.get(row.metric) ?? 0) + 1);
@@ -293,7 +260,6 @@ async function main(): Promise<void> {
       console.error('[google-health] error: GOOGLE_HEALTH_CLIENT_ID env var is required');
       process.exit(1);
     }
-    // Print to stdout — caller redirects or pastes this URL into a browser.
     console.log(buildAuthUrl(clientId));
   } else if (cmd === 'auth-exchange') {
     const code = flag(rest, 'code');
@@ -322,7 +288,6 @@ async function main(): Promise<void> {
       );
       process.exit(1);
     }
-    // NEVER print the token; print confirmation (with where it went) + granted scope.
     console.error(`OK: refresh token written to ${stored.where}`);
     console.error(`Granted scope: ${scope}`);
     if (stored.shadowed) {

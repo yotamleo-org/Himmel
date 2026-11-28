@@ -34,12 +34,10 @@ function titled(node, text) {
   t.textContent = text;
 }
 
-// Sets --lane through the CSSOM, which a style-src-less CSP allows.
 function laneColour(node, lane) {
   if (lane && TOKEN.test(lane.token || '')) node.style.setProperty('--lane', 'var(' + lane.token + ')');
 }
 
-// The segments of an M/H/V path, as [x1, y1, x2, y2].
 function segments(path) {
   const out = [];
   let x = 0;
@@ -164,7 +162,6 @@ function renderNarrow(root, data, uid, reduced) {
   }
   const order = data.nodes.filter((n) => n.pos && n.pos.narrow).sort((a, b) => a.pos.narrow.y - b.pos.narrow.y);
 
-  // Stub rows per node, wrapped to the drawing width.
   const stubs = new Map();
   for (const n of order) {
     const rows = [[]];
@@ -180,7 +177,6 @@ function renderNarrow(root, data, uid, reduced) {
     stubs.set(n.id, rows[0].length ? rows : []);
   }
 
-  // Walk down the column: honour pos.narrow.y, never overlap the previous block.
   const placed = [];
   let bottom = 0;
   let prevPhase = null;
@@ -289,13 +285,11 @@ const SOURCE_BASE = 'https://github.com/yotamleo-org/Himmel/blob/main/';
 const STEP_MS = 2400;
 const TRAVEL_MS = 600;
 
-// The edge a walkthrough takes from node a to node b: a decision or loop beats a refusal.
 function takenEdge(data, a, b) {
   const hits = data.edges.filter((e) => e.from === a && e.to === b);
   return hits.find((e) => e.kind !== 'refusal') || hits[0] || null;
 }
 
-// Every problem that would make a walkthrough lie. An empty list means the walkthroughs can run.
 function validate(data) {
   const bad = [];
   const nodes = new Set(data.nodes.map((n) => n.id));
@@ -380,8 +374,6 @@ function edgeText(e) {
   return (e.exit != null ? 'exit ' + e.exit + ': ' : '') + e.condition;
 }
 
-// Plays the walkthroughs: step state on the drawn nodes and edges, the caption, the controls,
-// autoplay, the #w=&s= link. Returns a function that undoes every listener it added.
 function walk(root, data, uid, reduced) {
   const stage = root.querySelector('.dg-stage');
   const ui = controls(root, data, uid);
@@ -419,7 +411,7 @@ function walk(root, data, uid, reduced) {
   function writeHash() {
     const keep = location.hash.slice(1).split('&').filter((p) => p && !/^(w|s)=/.test(p));
     keep.push('w=' + cur().id, 's=' + (step + 1));
-    try { history.replaceState(null, '', '#' + keep.join('&')); } catch (e) { /* a sandboxed frame has no history */ }
+    try { history.replaceState(null, '', '#' + keep.join('&')); } catch (e) { }
   }
 
   function travel(id) {
@@ -494,7 +486,6 @@ function walk(root, data, uid, reduced) {
     }
   }
 
-  // opts: forward (animate the edge just taken), hash (write the link), reveal (scroll the node into view)
   function show(w, s, opts) {
     wi = Math.max(0, Math.min(w, data.walkthroughs.length - 1));
     step = Math.max(0, Math.min(s, last()));

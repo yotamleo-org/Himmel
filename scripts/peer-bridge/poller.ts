@@ -283,7 +283,7 @@ export class Poller {
     await this.serial(async () => {
       await this.ensureUsername();
       for (const i of [...this.pending.values()]) {
-        if (i.env) {              // an envelope is re-checked against the envelope policy, not the text one
+        if (i.env) {
           const ok = await this.checkEnv(i.peer, i.text.split("\n"));
           if (ok.ok) continue;
           await this.chain.append(this.file(i.peer, "outbox.jsonl"), { ...refusalRecord(i.text, ok, this.ts()), intent: i.n });
@@ -379,8 +379,6 @@ export class Poller {
     return atomicWrite(join(this.deps.stateDir, "offset"), String(next));
   }
 
-  // One batch of updates. The offset moves only after every record of the batch
-  // is on disk, so a failed append replays the batch.
   async processBatch(updates: any[]): Promise<void> {
     const jobs: ReadJob[] = [];
     await this.serial(async () => {

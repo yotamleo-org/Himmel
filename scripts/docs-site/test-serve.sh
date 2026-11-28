@@ -21,7 +21,6 @@ blocker=""
 foreign=""
 owned=0
 stop_server() {
-  # astro detaches into its own session; the lock in site/.astro names the one server this run started
   if [ "$owned" -eq 1 ]; then
     (cd "$repo/site" && npx astro preview stop) >/dev/null 2>&1
     owned=0
@@ -38,8 +37,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-listening() { (exec 3<>"/dev/tcp/$1/4321") 2>/dev/null; } # listening <host>
-wait_free() { # wait_free <host>
+listening() { (exec 3<>"/dev/tcp/$1/4321") 2>/dev/null; }
+wait_free() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do listening "$1" || return 0; sleep 0.3; done
   ko "port 4321 on $1 never freed"
 }
@@ -73,7 +72,6 @@ if [ ! -e "$tmp/npx.log" ]; then ok "port claimed mid-build never starts preview
 rm -f "$tmp/racer.pid"
 wait_free 127.0.0.1
 
-# --- a stranger on [::1]:4321 makes astro shift ports: serve.sh must refuse, not print 4321
 node -e "require('net').createServer().listen(4321,'::1');setTimeout(()=>{},60000)" >/dev/null 2>&1 &
 foreign=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do listening ::1 && break; sleep 0.3; done
@@ -150,7 +148,6 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 if [ "$up" -eq 1 ]; then ok "site answers on http://127.0.0.1:4321/Himmel/"; else ko "site answers"; tail -5 "$tmp/err"; fi
-# a stranger on [::1]:4321 (astro binds IPv4 only) is not ours: it must outlive the run
 node -e "require('net').createServer().listen(4321,'::1');setTimeout(()=>{},300000)" >/dev/null 2>&1 &
 foreign=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do listening ::1 && break; sleep 0.3; done

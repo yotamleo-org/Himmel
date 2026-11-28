@@ -20,7 +20,6 @@ const fixture = (records = []) => {
 };
 const quietReaders = { readJira: () => [], readPRs: () => [], readWorktrees: () => '' };
 
-// A default-25 or single-200 read leaves historical activity alive.
 test('251 active keys converge through bounded all-status queries and paged discovery', () => {
   const keys = Array.from({ length: 251 }, (_, i) => `HIMMEL-${i + 1}`);
   const { ledger } = fixture(keys.map(ticket));
@@ -45,7 +44,6 @@ test('251 active keys converge through bounded all-status queries and paged disc
   assert.equal(requests.filter((r) => !r.jql).length, 2);
 });
 
-// Recent discovery alone cannot clear an old operator obligation.
 test('old tracked PRs outside discovery are batch-refreshed and terminal reads clear awaiting', () => {
   const prior = Array.from({ length: 61 }, (_, i) => ({ ts: OLD, source: 'pr', kind: 'pr', key: `#${i + 1}`, status: 'open', branch: 'feat/x', awaiting_operator: ['merge'] }));
   const { ledger } = fixture(prior);
@@ -245,8 +243,6 @@ test('partial GraphQL check pages preserve unknown prior obligation rather than 
 });
 import { appendRecords } from '../lib/append.mjs';
 
-// Repeated and interrupted refreshes converge: the folded live set (active keys and
-// PRs, with each live item's fields) is compared exactly, not just its size.
 const EARLIER = '2026-11-16T10:00:00.000Z';
 const LATER = '2026-11-16T13:00:00.000Z';
 const issue = (key, [name, category]) => ({ key, fields: { status: { name, statusCategory: { key: category } } } });
@@ -264,7 +260,6 @@ const world = () => ({
   ],
   older: [{ number: 5, state: 'MERGED', headRefName: 'feat/z' }],
 });
-// The real collector readers over a stub of the remote APIs; PR #5 is older than the discovery page.
 const liveReaders = (w, { jira = true, pr = true } = {}) => ({
   ...quietReaders,
   readJira: (active) => collector.readJira(active, { readPage: (request) => {
@@ -291,7 +286,6 @@ const liveSet = (ledger) => {
 const refresh = (ledger, now, readers) => collector.main(['--ledger', ledger, '--now', now], { readers });
 const EXPECTED_LIVE = ['#4', '#7', 'HIMMEL-1', 'HIMMEL-9'];
 const liveKeys = (set) => set.live.map((it) => it.key);
-// Only the still-open green PR owes the operator anything; the merged one's stale 'merge' is cleared.
 const EXPECTED_AWAITING = [{ key: '#4', items: ['green + mergeable: old PR'] }];
 
 const collection = (source) => ({ ts: OLD, source, kind: 'collection', key: `@collect:${source}`, errors: [], error_count: 0, observed_at: OLD });
@@ -301,8 +295,6 @@ const ledgers = {
     ...['HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3'].map((key) => ({ ...ticket(key), status_category: 'in-progress' })),
     ...[4, 5].map((n) => ({ ts: OLD, source: 'pr', kind: 'pr', key: `#${n}`, status: 'open', branch: 'feat/x', awaiting_operator: ['merge'] })),
   ],
-  // Written before status categories and collection evidence existed: bare status strings,
-  // a legacy 'closed' ticket that is not terminal until Jira says so, and a handover note.
   'old-format ledger': () => [
     ticket('HIMMEL-1'), ticket('HIMMEL-2'), ticket('HIMMEL-3'),
     { ts: OLD, source: 'jira', kind: 'ticket', key: 'HIMMEL-6', status: 'closed' },
@@ -348,7 +340,6 @@ for (const [format, build] of Object.entries(ledgers)) {
       const expected = liveSet(alone);
       assert.deepEqual(liveKeys(expected), EXPECTED_LIVE);
       assert.deepEqual(expected.awaiting_operator, EXPECTED_AWAITING);
-      // The retry may land before or at the same instant as the interrupted attempt's records.
       for (const ts of [EARLIER, NOW]) {
         const { ledger } = fixture(build());
         interrupt(ledger, ts);

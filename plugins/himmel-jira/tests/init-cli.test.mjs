@@ -11,14 +11,12 @@ const initCli = resolve(__dirname, '..', 'lib', 'init-cli.mjs');
 let emptyEnv;
 
 beforeEach(() => {
-  // An env file with no JIRA_* keys, so loadEnvIntoProcess sets nothing.
   const dir = mkdtempSync(join(tmpdir(), 'himmel-initcli-'));
   emptyEnv = join(dir, '.env');
   writeFileSync(emptyEnv, '# no jira keys\n');
 });
 
 function discover(extraArgs, envOverrides) {
-  // Clear inherited JIRA_PROJECT* so the test machine's real env can't leak in.
   const env = { ...process.env, JIRA_PROJECT_KEY: '', JIRA_PROJECTS: '', HIMMEL_CONFIG_DIR: join(emptyEnv, '..'), ...envOverrides };
   return spawnSync(process.execPath, [initCli, '--discover', '--env-path', emptyEnv, ...extraArgs], {
     encoding: 'utf8',
@@ -32,12 +30,10 @@ describe('init-cli --discover project resolution (portability)', () => {
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('no project configured');
     expect(r.stderr).toContain('JIRA_PROJECT_KEY');
-    // Must NOT silently fall back to the himmel project.
     expect(r.stderr).not.toContain('HIMMEL');
   });
 });
 
-// The shared stub keyring (secret-tool + busctl first on PATH): no row here reaches a real keyring.
 const KEYRING_STUB = resolve(__dirname, '..', '..', '..', 'scripts', 'lib', 'fixtures', 'keyring-stub.sh');
 function stubbedRun(args, items = {}, locked = false, conf = '') {
   const dir = mkdtempSync(join(tmpdir(), 'himmel-initcli-kr-'));

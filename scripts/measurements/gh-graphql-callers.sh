@@ -44,13 +44,10 @@ LOG_DEFAULT="${GH_CALLERS_LOG:-${TMPDIR:-/tmp}/gh-graphql-callers.log}"
 
 usage() { sed -n '2,39p' "$0" >&2; exit 64; }
 
-# gqlc_cost <gh args...> — GraphQL points one gh call spends (estimate: 1, or 0).
 gqlc_cost() {
     if [ "$(ghq_bucket_of "$@")" = graphql ]; then echo 1; else echo 0; fi
 }
 
-# gqlc_caller <pid> — the nearest .sh ancestor of <pid> (gh-read.sh and this
-# script are transparent wrappers), else (direct).
 gqlc_caller() {
     local p="$1" n=0 words w found
     while [ -n "$p" ] && [ "$p" -gt 1 ] && [ "$n" -lt 20 ]; do
@@ -72,7 +69,7 @@ gqlc_caller() {
 cmd_report() {
     local log="$LOG_DEFAULT" hours="" top=5 basis="from --hours"
     while [ $# -gt 0 ]; do
-        [ "$1" = -- ] || [ $# -ge 2 ] || usage  # an option with no value would never shift
+        [ "$1" = -- ] || [ $# -ge 2 ] || usage
         case "$1" in
             --log) log="${2:-}"; shift 2 ;;
             --hours) hours="${2:-}"; shift 2 ;;
@@ -120,7 +117,6 @@ SHIM
     chmod +x "$1/gh"
 }
 
-# budget_gate <floor> — sets GHB_* ; exits 2 unless the bucket is readable and >= floor.
 budget_gate() {
     # shellcheck source=scripts/lib/gh-graphql-budget.sh
     . "$HERE/../lib/gh-graphql-budget.sh"
@@ -134,7 +130,7 @@ budget_gate() {
 cmd_watch() {
     local log="$LOG_DEFAULT" seconds=3600 interval=0.2 floor=1500
     while [ $# -gt 0 ]; do
-        [ "$1" = -- ] || [ $# -ge 2 ] || usage  # an option with no value would never shift
+        [ "$1" = -- ] || [ $# -ge 2 ] || usage
         case "$1" in
             --log) log="${2:-}"; shift 2 ;;
             --seconds) seconds="${2:-}"; shift 2 ;;
@@ -146,7 +142,7 @@ cmd_watch() {
     case "$seconds" in ''|*[!0-9]*) usage ;; esac
     case "$floor" in ''|*[!0-9]*) usage ;; esac
     budget_gate "$floor"
-    set -f  # cmdline words carry jq globs; never expand them
+    set -f
     local before="$GHB_REMAINING" reset0="$GHB_RESET" end=$((SECONDS + 10#$seconds))
     local seen=" " pid st key args w cost n=0 after="?" reset1=""
     { mkdir -p "$(dirname "$log")" && : >>"$log"; } || { echo "gh-graphql-callers: cannot write log '$log'; nothing was watched" >&2; exit 2; }
@@ -157,7 +153,6 @@ cmd_watch() {
             key="$pid.$st"
             case "$seen" in *" $key "*) continue ;; esac
             seen="$seen$key "
-            # the args after the word named gh (a script stub shows its interpreter first)
             args=""
             for w in $(ps -ww -o args= -p "$pid" 2>/dev/null); do
                 if [ -n "$args" ]; then args="$args $w"; elif [ "${w##*/}" = gh ]; then args="gh"; fi
@@ -179,7 +174,7 @@ cmd_watch() {
 cmd_run() {
     local log="$LOG_DEFAULT" floor=1500
     while [ $# -gt 0 ]; do
-        [ "$1" = -- ] || [ $# -ge 2 ] || usage  # an option with no value would never shift
+        [ "$1" = -- ] || [ $# -ge 2 ] || usage
         case "$1" in
             --log) log="${2:-}"; shift 2 ;;
             --floor) floor="${2:-}"; shift 2 ;;
@@ -194,7 +189,7 @@ cmd_run() {
     shimdir=$(mktemp -d "${TMPDIR:-/tmp}/gqlc-shim.XXXXXX") || exit 2  # prim-ok: Linux-only measurement, one throwaway dir removed on exit
     # shellcheck disable=SC2064
     trap "rm -rf '$shimdir'" EXIT
-    case "$log" in /*) ;; *) log="$PWD/$log" ;; esac  # the child may change directory
+    case "$log" in /*) ;; *) log="$PWD/$log" ;; esac
     write_shim "$shimdir" || { echo "gh-graphql-callers: cannot build the counting shim; nothing was run" >&2; exit 2; }
     { mkdir -p "$(dirname "$log")" && : >>"$log"; } || { echo "gh-graphql-callers: cannot write log '$log'; nothing was run" >&2; exit 2; }
     lines_before=$(wc -l <"$log" | tr -d ' ')

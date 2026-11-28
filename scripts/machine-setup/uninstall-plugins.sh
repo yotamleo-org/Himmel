@@ -43,11 +43,9 @@
 # Exit codes: 0 = clean; 1 = failed call or blocked removal; 2 = bad usage.
 set -euo pipefail
 
-# ── Resolve script + repo paths ─────────────────────────────────────────────
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 
-# ── Defaults ────────────────────────────────────────────────────────────────
 DRY_RUN=0
 PLUGINS_ONLY=0
 MARKETPLACES_ONLY=0
@@ -56,7 +54,6 @@ SCOPE_MAP=""
 TEMPLATE="$REPO_ROOT/docs/setup/settings-template.json"
 LEDGER_OWNED=""
 
-# ── Parse args ──────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --plugins-only)  PLUGINS_ONLY=1; shift ;;
@@ -64,10 +61,6 @@ while [[ $# -gt 0 ]]; do
     --dry-run)       DRY_RUN=1; shift ;;
     --scope)         [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; SCOPE="$2"; shift 2 ;;
     --template)      [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; TEMPLATE="$2"; shift 2 ;;
-    # WHY: dry-run deliberately writes this map so the second
-    # phase knows which scopes the first would use. uninstall.sh supplies an
-    # ephemeral mktemp handoff and removes it on EXIT; callers must give a
-    # dry run an ephemeral map, never the wet cache path.
     --scope-map)     [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; SCOPE_MAP="$2"; shift 2 ;;
     --ledger-owned)  [[ $# -ge 2 ]] || { echo "ERROR: $1 requires a value" >&2; exit 2; }; LEDGER_OWNED="$2"; shift 2 ;;
     -h|--help)
@@ -83,18 +76,15 @@ if [[ $PLUGINS_ONLY -eq 1 && $MARKETPLACES_ONLY -eq 1 ]]; then
   exit 2
 fi
 
-# ── Validate scope ───────────────────────────────────────────────────────────
 case "$SCOPE" in
   user|project|local) ;;
   *) echo "ERROR: invalid --scope: $SCOPE (expected user|project|local)" >&2; exit 2 ;;
 esac
 
-# ── Pre-flight ──────────────────────────────────────────────────────────────
 [[ -f "$TEMPLATE" ]] || { echo "ERROR: template missing: $TEMPLATE" >&2; exit 1; }
 command -v jq      >/dev/null || { echo "ERROR: jq required" >&2; exit 1; }
 command -v claude  >/dev/null || { echo "ERROR: claude CLI required on PATH" >&2; exit 1; }
 
-# ── Helper: run-or-print ────────────────────────────────────────────────────
 run() {
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: $*"
@@ -103,8 +93,6 @@ run() {
   fi
 }
 
-# WHY: the scope handoff must survive an interruption mid-loop,
-# not only a clean end of the loop.
 persist_scope_map() {
   if [[ -n "$SCOPE_MAP" && -n "$REMOVED_SCOPES" ]]; then
     _scope_records="$REMOVED_SCOPES"
@@ -122,7 +110,6 @@ persist_scope_map() {
         echo "WARN: could not read prior scopes from $SCOPE_MAP — prior scopes are lost from the handoff; recording this run's scopes only" >&2
       fi
     fi
-    # WHY: atomic replacement keeps prior scopes intact if a write fails.
     _scope_tmp=""
     if ! _scope_tmp="$(mktemp "${SCOPE_MAP}.XXXXXX")"; then
       echo "WARN: could not create temporary scope map for $SCOPE_MAP" >&2
@@ -135,8 +122,6 @@ persist_scope_map() {
       echo "WARN: could not replace scope map $SCOPE_MAP" >&2
       rm -f -- "$_scope_tmp" || true
     fi
-    # WHY: keep uninstalling after a failed handoff, but count
-    # repeated per-plugin persistence failures only once for the final status.
     if [[ $SCOPE_MAP_PERSIST_FAILED -eq 0 ]]; then
       SCOPE_MAP_PERSIST_FAILED=1
       FAILURES=$((FAILURES + 1))
@@ -148,9 +133,6 @@ persist_scope_map() {
 
 LEDGER_MKT_SCOPES=""
 if [[ -n "$LEDGER_OWNED" ]]; then
-  # WHY: the provenance ledger names exactly what himmel
-  # registered, so ownership no longer has to be inferred from the
-  # template's marketplace/exclusive shape.
   [[ -r "$LEDGER_OWNED" ]] || { echo "ERROR: cannot read --ledger-owned file: $LEDGER_OWNED" >&2; exit 2; }
   _LEDGER_PLUGIN_IDS=""
   _LEDGER_PLUGIN_PAIRS=""
@@ -163,8 +145,6 @@ if [[ -n "$LEDGER_OWNED" ]]; then
       \#*) continue ;;
       plugin)
         _LEDGER_PLUGIN_IDS="${_LEDGER_PLUGIN_IDS}${_lname}"$'\n'
-        # WHY: ownership is the recorded (id, cli_scope) pair; a
-        # row with no cli_scope names no pair.
         [[ -z "$_lscope" ]] || _LEDGER_PLUGIN_PAIRS="${_LEDGER_PLUGIN_PAIRS}${_lname}"$'\t'"${_lscope}"$'\n'
         ;;
       marketplace)
@@ -185,26 +165,14 @@ if [[ -n "$LEDGER_OWNED" ]]; then
   OWNED_SPECS="$(printf '%s' "$_LEDGER_PLUGIN_PAIRS" | sort -u)"
   EXCLUSIVE_MARKETPLACES=""
 else
-  # WHY: the template names ownership, not the installed set.
-  # Capture keys before the loops so counters stay in this shell.
   OWNED_MARKETPLACES="$(jq -r '.extraKnownMarketplaces | keys[]' "$TEMPLATE")"
-  # WHY: fallback mirrors install's ALWAYS + ON-DEMAND union.
   TEMPLATE_SPECS="$(jq -r '
     ((.enabledPlugins | to_entries[] | select(.value == true) | .key)),
     ((.onDemandPlugins // {}) | keys[])
   ' "$TEMPLATE" | sort -u)"
-  # WHY: every template KEY is owned, including plugins an
-  # older himmel enabled that are now disabled in the template.
-  # On-demand-only keys are also owned.
   OWNED_SPECS="$(jq -r '
     (.enabledPlugins | keys[]), ((.onDemandPlugins // {}) | keys[])
   ' "$TEMPLATE" | sort -u)"
-  # WHY: a `directory` marketplace rooted in this repo is
-  # ours whatever the template's enabledPlugins currently say — an older
-  # himmel may have installed from it. A `github` marketplace is SHARED
-  # (claude-plugins-official is Anthropic's), so there only the plugin IDs
-  # our template names are ours to remove.
-  # WHY: a textual prefix admits `..`; enforce the bound on segments.
   EXCLUSIVE_MARKETPLACES="$(jq -r --arg root "$REPO_ROOT" '
     .extraKnownMarketplaces | to_entries[]
     | select(.value.source.source == "directory")
@@ -214,11 +182,6 @@ else
     | .key' "$TEMPLATE")"
 fi
 
-# WHY: selection, foreign notes and remaining dependencies
-# must agree on ownership, including the outer template-marketplace bound.
-# WHY: in ledger mode ownership is the ledger's plugin ids
-# alone — marketplace membership no longer gates it. OWNED_SPECS
-# then holds "<id>\t<cli_scope>" pairs and a row is owned only at that scope.
 ownership_jq() {
   local filter="$1"
   shift
@@ -263,9 +226,6 @@ TRANSIENT_MARKETPLACES=""
 REMOVED_SCOPES=""
 SCOPE_MAP_PERSIST_FAILED=0
 
-# WHY: repairs restore only what this run borrowed. Even a
-# failed plugin uninstall must not strand a transient registration on EXIT.
-# The trap reports its own cleanup failures through the exit status too.
 # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
 cleanup_transient() {
   local rc=$? name scope
@@ -285,14 +245,9 @@ EOF_TRANSIENT
 }
 trap cleanup_transient EXIT
 
-# WHY: plugin removal and dry-run subtraction share selection.
-# Owned project and local rows resolve physically against the current project
-# (including symlinks), so previews cannot discount another project's plugins.
 CURRENT_PROJECT="$(pwd -P)"
 select_targets() {
   local ROWS ID PLUGIN_SCOPE PROJECT_PATH RESOLVED_PROJECT ROW_INDEX
-  # WHY: jq can fail after emitting partial or empty output;
-  # check its status so an unresolved selection cannot look like nothing owned.
   # shellcheck disable=SC2016  # ownership_jq takes a jq filter, not shell expansion.
   if ! ROWS="$(printf '%s\n' "$1" | ownership_jq '
     to_entries[] | .key as $i | .value
@@ -303,12 +258,7 @@ select_targets() {
   while IFS=$'\t' read -r ID PLUGIN_SCOPE ROW_INDEX PROJECT_PATH; do
     [[ -n "$ID" ]] || continue
     if [[ "$PLUGIN_SCOPE" == "project" || "$PLUGIN_SCOPE" == "local" ]]; then
-      # WHY: an absent projectPath leaves the row's project
-      # identity unresolved; unresolved is not ours to remove.
       [[ -n "$PROJECT_PATH" ]] || continue
-      # WHY: jq's @tsv escapes every backslash (and tab, newline,
-      # carriage return); read -r keeps them literal, so a path with a backslash
-      # would fail to resolve and be silently dropped from the selection.
       PROJECT_PATH="$(printf '%b' "$PROJECT_PATH")"
       RESOLVED_PROJECT="$(cd -- "$PROJECT_PATH" 2>/dev/null && pwd -P)" || continue
       [[ "$RESOLVED_PROJECT" == "$CURRENT_PROJECT" ]] || continue
@@ -330,8 +280,6 @@ if [[ $MARKETPLACES_ONLY -eq 0 ]]; then
   if ! printf '%s\n' "$INSTALLED_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then
     echo "WARN: \`claude plugin list --json\` unavailable — falling back to the template set at scope $SCOPE" >&2
     if [[ -n "$LEDGER_OWNED" ]]; then
-      # WHY: the ledger already names each pair's scope; the
-      # fallback --scope would remove the id at a scope himmel never installed to.
       TARGETS="$OWNED_SPECS"$'\n'
     else
       while IFS= read -r SPEC; do
@@ -382,8 +330,6 @@ EOF_SPECS
 $FOREIGN_ROWS
 EOF_FOREIGN
 
-    # WHY: a previous partial teardown may have removed the
-    # source registration while leaving its installed plugins enabled.
     MKT_JSON="$(claude plugin marketplace list --json 2>/dev/null)" || MKT_JSON=""
     if ! printf '%s\n' "$MKT_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then
       echo "WARN: \`claude plugin marketplace list --json\` unavailable — skipping marketplace repair" >&2
@@ -393,8 +339,6 @@ EOF_FOREIGN
         if printf '%s\n' "$MKT_JSON" | jq -e --arg m "$M" 'any(.[]; .name == $m)' >/dev/null; then
           continue
         fi
-        # WHY: repair every scope a marketplace's plugins span,
-        # or uninstalls at the un-repaired scopes fail.
         REPAIR_SCOPES=""
         while IFS=$'\t' read -r ID PLUGIN_SCOPE; do
           if [[ "${ID##*@}" == "$M" ]]; then
@@ -431,9 +375,6 @@ EOF_MARKETPLACES
     echo "  uninstall: $ID"
     _rc=0
     run claude plugin uninstall "$ID" --scope "$PLUGIN_SCOPE" || _rc=$?
-    # WHY: a listed name proves no scope. Try uninstall first
-    # so healthy registrations need no add; repair a failed scope once, without
-    # ever treating a pre-existing marketplace as transient cleanup material.
     if [[ $_rc -ne 0 ]] && printf '%s\n' "$MKT_JSON" | jq -e --arg m "${ID##*@}" 'type == "array" and any(.[]; .name == $m)' >/dev/null 2>&1; then
       REPAIR_PAIR="${ID##*@}"$'\t'"$PLUGIN_SCOPE"
       case $'\n'"$RETRIED_MARKETPLACES" in
@@ -452,15 +393,11 @@ EOF_MARKETPLACES
       echo "    WARN: uninstall failed (rc=$_rc) — not installed at scope $PLUGIN_SCOPE, or a transient failure" >&2
       FAILURES=$((FAILURES + 1))
     else
-      # WHY: project/local scopes only belong to this project;
-      # user rows retain the two-field handoff format.
       SCOPE_ROW="$PLUGIN_SCOPE"
       if [[ "$PLUGIN_SCOPE" == "project" || "$PLUGIN_SCOPE" == "local" ]]; then
         SCOPE_ROW="${SCOPE_ROW}"$'\t'"$CURRENT_PROJECT"
       fi
       REMOVED_SCOPES="${REMOVED_SCOPES}${ID##*@}"$'\t'"${SCOPE_ROW}"$'\n'
-      # WHY: marketplace rows alone cannot distinguish a partial
-      # plugin phase. Keep them compatible and append exact plugin identities.
       REMOVED_SCOPES="${REMOVED_SCOPES}${ID}"$'\t'"${SCOPE_ROW}"$'\n'
       persist_scope_map
     fi
@@ -469,9 +406,6 @@ $TARGETS
 EOF_TARGETS
 fi
 
-# WHY: any scope/project can still depend on a marketplace.
-# Re-query after the plugin phase. Without enumeration, successful template
-# removals cannot rule out dependencies at other scopes or in other projects.
 if [[ $PLUGINS_ONLY -eq 0 ]]; then
   echo "──── Removing marketplaces (fallback: $SCOPE scope) ────"
   REMAINING_JSON="$(claude plugin list --json 2>/dev/null)" || REMAINING_JSON=""
@@ -480,11 +414,6 @@ if [[ $PLUGINS_ONLY -eq 0 ]]; then
     echo "WARN: remaining-plugin enumeration failed — dependent plugins cannot be ruled out; removing marketplaces could strand them" >&2
     VERIFIED=0
   fi
-  # WHY: the caller runs phases in separate processes; recover
-  # successful plugin scopes before falling back to the install profile.
-  # The map is authoritative because the plugin phase already merged prior
-  # rows into it. After a failed persist, retain both its prior rows and this
-  # run's in-memory rows instead of letting the stale map replace them.
   if [[ -n "$SCOPE_MAP" ]]; then
     _map_scopes=""
     if [[ -f "$SCOPE_MAP" && -r "$SCOPE_MAP" ]] && _map_scopes="$(cat "$SCOPE_MAP" 2>/dev/null)"; then
@@ -495,8 +424,6 @@ if [[ $PLUGINS_ONLY -eq 0 ]]; then
           if _merged_scopes="$(printf '%s' "$_scope_records" | awk '!seen[$0]++')"; then
             REMOVED_SCOPES="$_merged_scopes"
           else
-            # WHY: keep the non-lossy concatenation if
-            # deduplication fails; the marketplace scope loop deduplicates too.
             REMOVED_SCOPES="$_scope_records"
           fi
         else
@@ -507,16 +434,12 @@ if [[ $PLUGINS_ONLY -eq 0 ]]; then
       echo "WARN: could not read scope map $SCOPE_MAP — using this run's scopes and fallback scope $SCOPE" >&2
     fi
   fi
-  # WHY: both dry-run children leave installed state intact;
-  # subtract only selected rows, retaining other-project copies of the same id.
   PREVIEW_TARGETS=""
   if [[ $DRY_RUN -eq 1 && $VERIFIED -eq 1 && ( $MARKETPLACES_ONLY -eq 0 || -n "$REMOVED_SCOPES" ) ]]; then
     if ! PREVIEW_TARGETS="$(select_targets "$REMAINING_JSON" indices)"; then
       echo "ERROR: could not compute the dry-run plugin subtraction — halting rather than previewing a marketplace removal against an unresolved plugin set" >&2
       exit 1
     fi
-    # WHY: a prior partial run proves only its recorded IDs,
-    # scopes and projects, not every currently selected plugin of a marketplace.
     if [[ $MARKETPLACES_ONLY -eq 1 ]]; then
       PREVIEW_TARGETS="$(printf '%s\n' "$REMAINING_JSON" | jq -r \
         --arg targets "$PREVIEW_TARGETS" --arg removed "$REMOVED_SCOPES" \
@@ -576,8 +499,6 @@ EOF_TRANSIENT
     MKT_SCOPES=""
     while IFS=$'\t' read -r NAME REMOVED_SCOPE ROW_PROJECT; do
       [[ "$NAME" == "$M" ]] || continue
-      # WHY: a persisted map can survive a retry in another
-      # project; replay project/local scopes only in their recorded project.
       if [[ "$REMOVED_SCOPE" == "project" || "$REMOVED_SCOPE" == "local" ]] && [[ "$ROW_PROJECT" != "$CURRENT_PROJECT" ]]; then
         if [[ -z "$ROW_PROJECT" ]]; then
           echo "  note: marketplace $M — a persisted $REMOVED_SCOPE scope carries no recorded project; not replaying it"
@@ -593,12 +514,6 @@ EOF_TRANSIENT
     done <<EOF_SCOPES
 $REMOVED_SCOPES
 EOF_SCOPES
-    # WHY: plugin scopes do not reveal registration scopes;
-    # include the install profile even when inferred candidates are nonempty.
-    # WHY: in ledger mode neither the plugin scopes nor the
-    # fallback $SCOPE prove a registration is ours — a pre-existing marketplace
-    # of the same name at such a scope would be removed too. Only the scopes
-    # the ledger recorded for this marketplace are.
     if [[ -n "$LEDGER_OWNED" ]]; then
       MKT_SCOPES=""
     else
@@ -607,8 +522,6 @@ EOF_SCOPES
         *) MKT_SCOPES="${MKT_SCOPES}${SCOPE}"$'\n' ;;
       esac
     fi
-    # WHY: the ledger recorded exactly which cli_scope this
-    # marketplace was registered at; add it even if nothing else inferred it.
     if [[ -n "$LEDGER_OWNED" ]]; then
       while IFS=$'\t' read -r _lm _lscope; do
         [[ "$_lm" == "$M" ]] || continue
@@ -626,9 +539,6 @@ EOF_LEDGER_MKT_SCOPES
       [[ -n "$MKT_SCOPE" ]] || continue
       _mrc=0
       run claude plugin marketplace remove "$M" --scope "$MKT_SCOPE" || _mrc=$?
-      # WHY: every ledger-mode scope is a recorded registration, so
-      # a failed removal is real; the list carries no scope, so the post-check
-      # below cannot tell it from a registration that is not ours.
       if [[ -n "$LEDGER_OWNED" && $_mrc -ne 0 ]]; then
         echo "    WARN: marketplace $M — removal at recorded scope $MKT_SCOPE failed (rc=$_mrc)" >&2
         FAILURES=$((FAILURES + 1))
@@ -636,15 +546,6 @@ EOF_LEDGER_MKT_SCOPES
     done <<EOF_MKT_SCOPES
 $MKT_SCOPES
 EOF_MKT_SCOPES
-    # WHY: a marketplace can be registered at a scope none of its
-    # plugin rows or the fallback scope names (install adds it at project AND
-    # user scope, but the plugin lands at one). The list output carries no
-    # scope, so a still-registered marketplace is swept at the current
-    # project's remaining scopes. User scope is never swept unless it is the
-    # fallback: it is machine-wide, and a --scope project run must not touch it.
-    # A preview cannot re-read the effects of commands it never executed.
-    # WHY: ledger mode has no unnamed scope to sweep; a scope the
-    # ledger did not record is not ours.
     if [[ $DRY_RUN -eq 0 && -z "$LEDGER_OWNED" ]] &&
         SWEEP_MKT_JSON="$(claude plugin marketplace list --json 2>/dev/null)" &&
         printf '%s\n' "$SWEEP_MKT_JSON" | jq -e --arg m "$M" 'any(.[]; .name == $m)' >/dev/null 2>&1; then
@@ -656,7 +557,6 @@ EOF_MKT_SCOPES
         run claude plugin marketplace remove "$M" --scope "$SWEEP_SCOPE" || true
       done
     fi
-    # Count one unresolved outcome, not expected failures at empty scopes.
     if [[ $DRY_RUN -eq 0 ]]; then
       AFTER_MKT_JSON="$(claude plugin marketplace list --json 2>/dev/null)" || AFTER_MKT_JSON=""
       if ! printf '%s\n' "$AFTER_MKT_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then

@@ -21,17 +21,14 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-# The report's review-rounds section would otherwise call a live `gh pr list`.
 : > "$TMP_ROOT/review-rounds-empty.txt"
 export REVIEW_ROUNDS_TXT="$TMP_ROOT/review-rounds-empty.txt"
 
 FAKE_HOME="$TMP_ROOT/home"
 SHARED_ROOT="$TMP_ROOT/handovers"
 mkdir -p "$FAKE_HOME/.himmel" "$SHARED_ROOT"
-# The station config names himmel's own queue; an adopted project must never inherit it.
 printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$FAKE_HOME/.himmel/himmel.conf"
 
-# Fake jira: `list --project KEY` prints one ticket in KEY; anything else fails.
 FAKE_JIRA="$TMP_ROOT/jira-fake.sh"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' \
@@ -41,7 +38,6 @@ printf '%s\n' '#!/usr/bin/env bash' \
     'printf "%s-1\tTask\tTo Do\tWork in %s\n" "$p" "$p"' > "$FAKE_JIRA"
 chmod +x "$FAKE_JIRA"
 
-# mkproject <dir> [clone] — a git project carrying the adopted shift scripts.
 mkproject() {
     mkdir -p "$1/scripts/afk" "$1/scripts/lib"
     git init -q -b main "$1"
@@ -50,7 +46,6 @@ mkproject() {
     if [ "${2:-}" = clone ]; then : > "$1/scripts/adopt.sh"; fi
 }
 
-# inproj <dir> <cmd...> — run a command from <dir> with the scratch HOME and shared root.
 inproj() {
     local d="$1"; shift
     (cd "$d" && env -u AFK_STOP_DIR -u AFK_PROJECT \
@@ -133,7 +128,6 @@ if [ "$rc" -eq 1 ]; then pass "beta not stopped by alpha"; else fail "beta not s
 echo "TEST: a /stop from the himmel clone (the global marker) halts every adopted shift"
 mkdir -p "$FAKE_HOME/.claude"; : > "$FAKE_HOME/.claude/.overnight-stop"
 if inproj "$B" bash scripts/afk/stop-marker.sh check; then pass "beta halts on the global marker"; else fail "beta halts on the global marker"; fi
-# A git that cannot name the common dir leaves the project key unresolvable.
 FAIL_GIT="$TMP_ROOT/failgit"; mkdir -p "$FAIL_GIT"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' \

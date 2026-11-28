@@ -82,7 +82,6 @@ contains "edges are EXTRACTED (no LLM)" "$py" "conf True"
 cp "$g" "$W/g1"; run --refresh --force >/dev/null 2>&1 || fail "forced rebuild failed"
 cmp -s "$W/g1" "$g" && pass "deterministic: forced rebuild is byte-identical" || fail "graph differs between rebuilds"
 
-# graphify reads it: query + explain over a scratch copy, absolute --graph, tmp cwd, never `path`
 if command -v graphify >/dev/null 2>&1; then
     mkdir -p "$W/scratch/gout" "$W/cwd"; cp "$g" "$W/scratch/gout/graph.json"
     tk=HIMMEL-111
@@ -94,10 +93,6 @@ if command -v graphify >/dev/null 2>&1; then
     q="$(cd "$W/cwd" && graphify query "$tk" --graph "$W/scratch/gout/graph.json" 2>&1)"
     contains "graphify query: intheme edge" "$q" "intheme"
     contains "graphify query: servesgoal edge" "$q" "servesgoal"
-    # the egress hook: the plan is handover-state derived, so the staged copy declares that
-    # corpus (.graphify-corpus). The fence denies a query with no backend on a non-himmel
-    # corpus (graphify auto-detects cloud keys; it cannot see which), and allows the same
-    # run once it names the local backend. Fence ledger + luna root are test-local.
     printf 'handover-state\n' > "$W/scratch/.graphify-corpus"; mkdir -p "$W/luna"
     hook() {
         python3 -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1],"cwd":sys.argv[2]}}))' "$1" "$W/cwd" \
@@ -117,7 +112,6 @@ fi
 [ "$(find "$plan" -type f | wc -l)" -eq 3 ] && pass "no file added to the plan dir" || fail "plan dir gained files"
 [ -z "$(find "$plan" "$out" -name graphify-out)" ] && pass "no graphify-out under plan or out" || fail "graphify-out appeared"
 
-# a failed graph emit fails the whole refresh and the fingerprint does not move
 cp "$out/.fp" "$W/fp.keep"; rm -f "$g"; mkdir "$g"; echo x > "$g/blocker"
 echo bump >> "$plan/stage3/meta.json"
 r="$(run --refresh 2>&1)"; rc=$?
@@ -127,7 +121,6 @@ rm -rf "$g"
 r="$(run --refresh 2>&1)"; contains "failed emit retried next time" "$r" "rebuilt"
 [ -f "$g" ] && pass "graph restored after retry" || fail "graph not restored"
 
-# --graph inside --docs would be deleted by the docs swap: refused before anything is written
 mkdir -p "$W/ovl/docs"
 python3 "$HERE/plan_docs.py" --plan-dir "$plan" --docs "$W/ovl/docs" --graph "$W/ovl/docs/graph.json" >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] && pass "--graph inside --docs is refused" || fail "--graph inside --docs accepted (rc=0)"

@@ -57,10 +57,6 @@ finish() {
   exit $?
 }
 
-# check_print_only <install-file> -- the .install hooks may only echo (design
-# §4.3): statically (every non-comment line is a function head, a brace or an
-# echo), and by running each function with no HOME in an empty scratch cwd that
-# must stay empty.
 check_print_only() {
   local f="$1" extra d fn out
   extra="$(grep -vE '^[[:space:]]*(#.*)?$|^[a-z_]+\(\) \{$|^\}$|^[[:space:]]+echo '"'"'[^'"'"']*'"'"'$' "$f")"
@@ -76,16 +72,6 @@ check_print_only() {
   ! grep -qE '/home|getent|passwd|~[a-z]' "$f" && ok "install hooks never look for users' homes" || bad "install hooks reference other users' homes"
 }
 
-# hooks_fail_open <scope> <settings.json> <env-file> -- runs every distinct hook command
-# wired in settings.json, as Claude Code would (bash -c, the settings env
-# applied, a JSON event on stdin), and expects rc 0 from each: rc 2 blocks the
-# tool call (fail closed) and any other non-zero rc surfaces a hook error on
-# every event, which design §4.3 also rules out ("expect no hook errors").
-# Runs in the caller's shell (never a subshell) so the counters survive.
-# Expected-fail (XFAIL): the user-scope safety hooks are wired as
-# `bash "<prefix>/scripts/hooks/X.sh"`, so with the prefix gone bash exits 127
-# (non-blocking, but an error on every event). Only that exact shape is an
-# XFAIL; rc 2 or any other error stays a FAIL.
 XFAIL_3574='auto-approve-safe-bash block-edit-on-main block-read-secrets inject-initiative'
 hooks_fail_open() {
   local scope="$1" settings="$2" envfile="$3" n=0 bad_n=0 ev cmd rc err envv how
@@ -110,7 +96,6 @@ hooks_fail_open() {
   [ "$n" -gt 0 ] && [ "$bad_n" -eq 0 ] && ok "$scope hook fail-open: no hook fails closed or errors beyond the known XFAILs" || true
 }
 
-# --- --host -------------------------------------------------------------------
 if [ "$mode" = host ]; then
   command -v makepkg >/dev/null 2>&1 || { echo "test-pkgbuild: --host needs makepkg (an Arch host); use the container mode elsewhere" >&2; exit 3; }
   command -v jq >/dev/null 2>&1 || { echo "test-pkgbuild: jq is required" >&2; exit 2; }
@@ -119,7 +104,6 @@ if [ "$mode" = host ]; then
   b="$tmp/build"; mkdir -p "$b"
   cp "$HERE/PKGBUILD" "$HERE/himmel.install" "$b/"
 
-  # sha256sums is mandatory and pinned: never SKIP, one per source.
   # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines source and sha256sums
   ( . "$b/PKGBUILD"
     [ "${#sha256sums[@]}" -eq "${#source[@]}" ] && ! printf '%s\n' "${sha256sums[@]}" | grep -qvE '^[0-9a-f]{64}$' ) \
@@ -133,7 +117,6 @@ if [ "$mode" = host ]; then
   grep -qE 'Validating source files with sha256sums|Validating source files with sha256sums\.\.\.' "$tmp/makepkg.log" && grep -qE 'himmel-.*-linux\.tar\.gz \.\.\. Passed' "$tmp/makepkg.log" \
     && ok "makepkg validated the tarball against sha256sums" || bad "no sha256sums validation line in the makepkg log"
 
-  # RED: the same PKGBUILD over a tarball with one flipped byte must fail verify.
   r="$tmp/red"; mkdir -p "$r"; cp "$b/PKGBUILD" "$b/himmel.install" "$r/"
   src="$(ls "$b"/himmel-*-linux.tar.gz)"
   python3 - "$src" "$r/$(basename "$src")" <<'PY'
@@ -163,8 +146,6 @@ PY
   x="$tmp/x"; mkdir -p "$x"; bsdtar -xf "$pkg" -C "$x" 2>/dev/null
   [ "$(cat "$x/usr/bin/himmelctl")" = "$(printf '#!/bin/sh\nexec node /opt/himmel/scripts/himmelctl/bin.js "$@"')" ] \
     && ok "wrapper is exactly: exec node /opt/himmel/scripts/himmelctl/bin.js \"\$@\" (sets no PATH or env)" || bad "wrapper content differs" "$(tr '\n' '|' < "$x/usr/bin/himmelctl")"
-  # uninstall.sh's project_is_himmel_checkout() needs this
-  # marker to recognise the flat, .git-less, current-symlink-less prefix.
   [ "$(cat "$x/opt/himmel/.himmel-install-kind" 2>/dev/null)" = aur ] \
     && ok "package carries the aur install-kind marker (opt/himmel/.himmel-install-kind = aur)" \
     || bad "install-kind marker missing or wrong" "$(cat "$x/opt/himmel/.himmel-install-kind" 2>&1)"
@@ -183,9 +164,6 @@ PY
     echo "NOTE  namcap not installed: skipped here (the container mode runs it)"
   fi
 
-  # The packaged tree at a scratch prefix, installed for a scratch HOME. The
-  # clean env keeps the operator's HIMMEL_*/CLAUDE_* out, and no step may reach
-  # the real crontab or systemd user units (checked before and after).
   pre="$tmp/opt/himmel"; mkdir -p "$tmp/opt"; cp -a "$x/opt/himmel" "$pre"; chmod -R a-w "$pre"
   home="$tmp/home" target="$tmp/target"; mkdir -p "$home" "$tmp/prov"; git init -q "$target"
   printf '%s\n' "HOME=$home" "PATH=/usr/bin:/bin" "HIMMEL_PROVENANCE_DIR=$tmp/prov" "LANG=C.UTF-8" > "$tmp/env"
@@ -207,7 +185,6 @@ PY
   [ "$cron0" = "$(crontab -l 2>/dev/null | sha256sum)" ] && [ "$units0" = "$(units)" ] \
     && ok "the real crontab and systemd user units are untouched" || bad "the install reached the real crontab or systemd user units"
 
-  # pacman -R with the wiring still in place: the prefix is gone, settings stay.
   chmod -R u+w "$pre"; rm -rf "$pre"
   printf '%s\n' "HIMMEL_REPO=$pre" >> "$tmp/env"
   cd "$home" && hooks_fail_open user "$home/.claude/settings.json" "$tmp/env"
@@ -216,18 +193,14 @@ PY
   finish
 fi
 
-# --- --in-container -----------------------------------------------------------
 if [ "$mode" = in-container ]; then
   [ "$(id -u)" = 0 ] && [ -d /src ] && [ -d /art ] || { echo "test-pkgbuild: --in-container runs as root in the container, with /src and /art mounted" >&2; exit 2; }
   pacman -Syu --noconfirm --needed git jq nodejs npm python namcap sudo >/tmp/pacman.log 2>&1 || { echo "FAIL  pacman could not install the test deps"; tail -5 /tmp/pacman.log; exit 1; }
-  # builder's passwd home is NOT /build: uninstall's real-home check (c) refuses any target inside the
-  # real home, and the scratch target repos live under /build/w.
   useradd -m builder && install -d -o builder /build && echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
   tgz="$(ls /art/himmel-*-linux.tar.gz)"; name="$(basename "$tgz")"; tag="${name#himmel-}"; tag="${tag%-linux.tar.gz}"
   sum="$(cut -d' ' -f1 < "$tgz.sha256")"
   b=/build/pkg; install -d -o builder "$b"
   cp /src/packaging/aur/PKGBUILD /src/packaging/aur/himmel.install "$tgz" "$b/"; chown -R builder "$b"
-  # Point the recipe at the local artifact: same package(), same hash discipline.
   sed -i -e "s|^pkgver=.*|pkgver=${tag//-pre./pre}|" -e "s|^source=.*|source=(\"$name\")|" -e "s|^sha256sums=.*|sha256sums=('$sum')|" "$b/PKGBUILD"
   su builder -c "cd $b && makepkg -si --noconfirm --nocolor" >/tmp/makepkg.log 2>&1 \
     && ok "makepkg -si builds and installs the package" || { bad "makepkg -si failed" "$(tail -5 /tmp/makepkg.log | tr '\n' '|')"; finish; }
@@ -236,11 +209,10 @@ if [ "$mode" = in-container ]; then
   ! grep -q ' E: ' /tmp/namcap.log && ok "namcap reports no errors (E:)" || bad "namcap errors" "$(grep ' E: ' /tmp/namcap.log | head -3 | tr '\n' '|')"
   [ "$(pacman -Qq himmel)" = himmel ] && [ -x /usr/bin/himmelctl ] && ok "pacman owns himmel; /usr/bin/himmelctl is on PATH" || bad "package not installed"
 
-  # Three installs of the same commit, one per HOME, all as the same user.
   w=/build/w; install -d -o builder "$w"
   su builder -c "set -e; cd $w; git clone -q /art/himmel.bundle clone; mkdir -p tarball && tar -xzf '$tgz' -C tarball --strip-components=1; for s in clone tarball aur; do mkdir -p home-\$s target-\$s; git -C target-\$s init -q .; done" \
     || bad "could not stage the clone and tarball trees"
-  inst() { # inst <side> <himmelctl argv...>
+  inst() {
     local s="$1"; shift
     su builder -c "cd $w/\$0 && HOME=$w/home-$s $* install --scope user </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
       && ok "$s: himmelctl install (user + project) exits 0" || bad "$s: install failed" "$(tail -3 "/tmp/install-$s.log" | tr '\n' '|')"
@@ -248,11 +220,6 @@ if [ "$mode" = in-container ]; then
   inst clone "node $w/clone/scripts/himmelctl/bin.js"
   inst tarball "node $w/tarball/scripts/himmelctl/bin.js"
   inst aur /usr/bin/himmelctl
-  # `install --scope project` wires settings only, so no target has a git hook and converge-check
-  # refuses the run as VACUOUS (rc 3). Seed one identical gate hook per target so the gates section
-  # compares a real artifact.
-  # Both steps run as builder: root reading builder's repos trips git's dubious-ownership check,
-  # which hides the hooks dir from converge-check.
   su builder -c "for s in clone tarball aur; do mkdir -p $w/target-\$s/.git/hooks; printf '#!/bin/sh\nexit 0\n' > $w/target-\$s/.git/hooks/commit-msg; chmod 755 $w/target-\$s/.git/hooks/commit-msg; done"
   su builder -c "bash /src/scripts/release/converge-check.sh \
     --a-home $w/home-clone --a-prefix $w/clone --a-target $w/target-clone \
@@ -263,7 +230,6 @@ if [ "$mode" = in-container ]; then
     3) bad "converge-check refused the run as VACUOUS (rc 3)" "$(tail -2 /tmp/converge.log | tr '\n' '|')" ;;
     *) bad "the three installs did not converge (rc $crc)" "$(grep -E '^[-+]' /tmp/converge.log | head -12 | tr '\n' '|')" ;;
   esac
-  # Every lib a hook in the installed project tree sources must be installed with it.
   [ -f "$w/target-aur/scripts/hooks/lib/guard-unwrap.sh" ] && ok "the installed project tree carries scripts/hooks/lib/guard-unwrap.sh" || bad "the installed project tree lacks scripts/hooks/lib/guard-unwrap.sh"
 
   su builder -c "HOME=$w/home-aur himmelctl update </dev/null" >/tmp/update.log 2>&1; urc=$?
@@ -277,8 +243,6 @@ if [ "$mode" = in-container ]; then
   echo "CLAUDE_PROJECT_DIR=$w/target-aur" >> /tmp/hook.env
   cd "$w/target-aur" && hooks_fail_open project "$w/target-aur/.claude/settings.json" /tmp/hook.env
 
-  # uninstall's plugin step halts the teardown when no claude CLI resolves. The container has none and this
-  # test is about hook/settings unwiring, so a stub that reports no plugins and accepts the rest stands in.
   printf '#!/bin/sh\ncase "$*" in *list*) echo "[]" ;; esac\nexit 0\n' > /usr/local/bin/claude; chmod 755 /usr/local/bin/claude
   su builder -c "HOME=$w/home-aur $w/home-aur/.local/bin/himmelctl uninstall --yes </dev/null" >/tmp/uninstall.log 2>&1 \
     && ok "himmelctl uninstall via the per-user launcher works after pacman -R (~/.himmel/uninstall/ fallback)" || bad "uninstall after removal failed" "$(grep -E "ERROR|FAIL|halt|HALT|refus" /tmp/uninstall.log | head -6 | tr "\n" "|")"
@@ -287,7 +251,6 @@ if [ "$mode" = in-container ]; then
   finish
 fi
 
-# --- default: the container driver ----------------------------------------------
 if [ -z "$runtime" ]; then
   for r in docker podman; do command -v "$r" >/dev/null 2>&1 && "$r" info >/dev/null 2>&1 && { runtime="$r"; break; }; done
 fi

@@ -6,7 +6,7 @@
   var links = Array.prototype.slice.call(document.querySelectorAll('.rail a[href^="#m-"]'));
   var chips = Array.prototype.slice.call(document.querySelectorAll('.stepper a[href^="#t-"]'));
 
-  function store(id) { try { localStorage.setItem(KEY, id); } catch (e) { /* storage off */ } }
+  function store(id) { try { localStorage.setItem(KEY, id); } catch (e) { } }
   function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
 
   function card(id) {

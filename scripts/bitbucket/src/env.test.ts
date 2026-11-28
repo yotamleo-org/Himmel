@@ -8,9 +8,6 @@ import { stubKeyring } from '../../config-ui/tests/keyring-stub';
 import config from '../vitest.config';
 import { authHeader, normalizeEnv } from './env.js';
 
-// env.ts asks the secrets resolver at import time and this suite imports it in-process, so the suite
-// must run with the real keyring off: the config's setup file sets it, whatever the launching shell
-// exported. The resolver rows below switch it on only through their stub.
 it('keeps the in-process suite off the real keyring', () => {
   expect(config.test?.setupFiles).toContain('./vitest.setup.ts');
   expect(process.env.HIMMEL_SECRETS_KEYRING).toBe('off');
@@ -27,8 +24,6 @@ it('loads the install .env from an unrelated cwd with no Bitbucket variables exp
     mkdirSync(home);
     const modulePath = join(installed, 'env.mjs');
     copyFileSync(new URL('../dist/env.js', import.meta.url), modulePath);
-    // The built env.js imports the shared secrets helper from scripts/lib; the resolver itself is not
-    // installed here, so this fixture never reaches a keyring.
     mkdirSync(join(root, 'scripts', 'lib'), { recursive: true });
     copyFileSync(new URL('../../lib/resolve-secrets.mjs', import.meta.url), join(root, 'scripts', 'lib', 'resolve-secrets.mjs'));
     writeFileSync(join(root, '.env'), 'BITBUCKET_EMAIL=fixture@example.invalid\nBITBUCKET_API_TOKEN=dummy\n');
@@ -96,9 +91,6 @@ describe('authHeader', () => {
   });
 });
 
-// Rows S0-R2 and S0-R7 of the secrets-resolver slice. The built env.js runs from a fixture install whose
-// scripts/lib holds the real resolver, over a stub keyring (secret-tool and busctl first on PATH).
-// Every value is a dummy; no row reaches the station keyring.
 describe('Bitbucket credentials through the secrets resolver', () => {
   let dir: string;
   let stub: ReturnType<typeof stubKeyring>;
@@ -107,7 +99,6 @@ describe('Bitbucket credentials through the secrets resolver', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'bitbucket-resolver-'));
     stub = stubKeyring(dir);
-    // Log every secret-tool argv (a value travels on stdin, never argv).
     const bin = join(dir, 'kbin');
     renameSync(join(bin, 'secret-tool'), join(bin, 'secret-tool.real'));
     writeFileSync(join(bin, 'secret-tool'),
@@ -115,7 +106,6 @@ describe('Bitbucket credentials through the secrets resolver', () => {
     chmodSync(join(bin, 'secret-tool'), 0o755);
     log = join(dir, 'keyring.log');
     writeFileSync(log, '');
-    // Suite guard: the resolver must find the stub, never a real secret-tool or busctl.
     for (const tool of ['secret-tool', 'busctl']) {
       const found = spawnSync('bash', ['-c', 'command -v ' + tool], { env: { PATH: stub.env.PATH }, encoding: 'utf8' }).stdout.trim();
       if (!found.startsWith(bin)) throw new Error(tool + ' resolves to ' + found + ', not the stub dir: aborting before any real keyring call');
@@ -123,7 +113,6 @@ describe('Bitbucket credentials through the secrets resolver', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  // A fixture install: <root>/scripts/bitbucket/dist/env.mjs beside <root>/scripts/lib/{resolver, loader}.
   function install(dotenv: string | null, withResolver = true): string {
     const root = join(dir, 'root');
     const dist = join(root, 'scripts', 'bitbucket', 'dist');
@@ -151,7 +140,6 @@ describe('Bitbucket credentials through the secrets resolver', () => {
   const basic = (email: string, token: string) => 'Basic ' + Buffer.from(email + ':' + token).toString('base64');
   const DOTENV = 'BITBUCKET_EMAIL=env@example.invalid\nBITBUCKET_API_TOKEN=dummy-dotenv-token\n';
 
-  // The resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up).
   it.skipIf(process.platform === 'darwin')('S0-R7 credentials held only in the keyring are served, and the stub log shows a lookup with no value', () => {
     stub.put('BITBUCKET_EMAIL', 'kr@example.invalid');
     stub.put('BITBUCKET_API_TOKEN', 'dummy-keyring-token');

@@ -51,17 +51,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/himmel-obs-stack-test.XXXXXX") || fail "mktemp
 [ -n "$work" ] || fail "mktemp -d produced an empty path"
 trap 'rm -rf "$work"' EXIT
 
-# posix is opt-in via observability.enabled in the luna config.
-# Pin BOTH fixtures so no case ever reads the operator's real config file.
-cfg_off="$work/config-off.json"   # absent file = defaults = not opted in
+cfg_off="$work/config-off.json"
 cfg_on="$work/config-on.json"
 printf '{"version":1,"observability":{"enabled":true}}\n' > "$cfg_on"
 export HIMMEL_LUNA_CONFIG_PATH="$cfg_off"
 
-# winpath <path> — MSYS/Git-Bash paths confuse node's own path resolution
-# when handed straight through; convert to a Windows-form path there, pass
-# through unchanged elsewhere. Mirrors test-wizard-manifest-v2.sh's own
-# helper.
 winpath() {
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" 2>/dev/null || printf '%s' "$1" ;;
@@ -69,13 +63,10 @@ winpath() {
   esac
 }
 
-# ── case a: manifest.json still lints clean ─────────────────────────────
 outA=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$(winpath "$lint")" 2>&1) \
   || fail "case a: manifest.json should lint clean (got): $outA"
 echo "ok: case a — manifest.json lints clean"
 
-# ── case b: manifest.json has an observability-stack item wired to the
-# new probe.type + install.type ──────────────────────────────────────────
 obsItem=$(jq -c '[.items[] | select(.id == "observability-stack")] | .[0] // empty' "$manifest_path")
 [ -n "$obsItem" ] || fail "case b: manifest.json has no 'observability-stack' item — HIMMEL-2326 regression"
 [ "$(echo "$obsItem" | jq -r '.probe.type')" = "observability-stack" ] \
@@ -86,8 +77,6 @@ obsItem=$(jq -c '[.items[] | select(.id == "observability-stack")] | .[0] // emp
   || fail "case b: observability-stack item's install.target must be 'stack', got: $obsItem"
 echo "ok: case b — manifest.json has an observability-stack item probing observability-stack, install.type:observability target:stack"
 
-# ── case c: a malformed probe descriptor (unknown extra field) is
-# REJECTED — closed-shape check ──────────────────────────────────────────
 badManifest="$work/manifest-bad-probe.json"
 jq '(.items[] | select(.id == "observability-stack") | .probe) |= (. + {"bogus": true})' \
   "$manifest_path" > "$badManifest"
@@ -98,8 +87,6 @@ outC_match=$(printf '%s' "$outC" | grep -E "unexpected field" || true)
   || fail "case c: manifest-lint's rejection should name the unexpected field, got: $outC"
 echo "ok: case c — a malformed observability-stack probe descriptor (extra field) is rejected"
 
-# ── case e: NOT opted in, the probe reads a CLEAN absence naming
-# the opt-in key — never present, never degraded ──────────────
 outE=$("$node_bin" -e "
 const { runProbe } = require(process.argv[1]);
 const item = { probe: { type: 'observability-stack' } };
@@ -114,18 +101,7 @@ grep -q 'observability.enabled' <<< "$outE" \
   || fail "case e: the detail must name observability.enabled, got: $outE"
 echo "ok: case e — posix not opted in reads a clean absence naming observability.enabled"
 
-# ── cases g/h: status-report.js's severity mapping for observability-stack
-# Runs the REAL statusReport() end to end, filtered
-# to just this item, with a synthetic empty state (never touches the real
-# operator's ~/.himmel state.json) so scope:'user' + profiles:[core,all]
-# derives desired:true via state.js's own deriveTarget(). process.platform is
-# monkeypatched inside the (isolated, disposable) child node process — this
-# repo's real dev host stays untouched. ──────────
 status_report_probe() {
-  # status-report.js's ctxForItem() never threads a platform field into ctx, so
-  # the ONLY way to force linux here is the process.platform monkeypatch. Pin
-  # HIMMELCTL_BASH to the real bash so the probe's spawn resolves regardless of
-  # which host this runs on.
   HIMMELCTL_BASH="$(command -v bash)" "$node_bin" -e "
 Object.defineProperty(process, 'platform', { value: 'linux' });
 const { statusReport } = require(process.argv[1]);
@@ -135,7 +111,6 @@ console.log(JSON.stringify(report.items.find((r) => r.id === 'observability-stac
 " "$(winpath "$status_report_lib")"
 }
 
-# ── case g: not opted in -> n/a, remedy names the key ────────────
 outG=$(status_report_probe)
 [ "$(echo "$outG" | jq -r '.severity')" = "n/a" ] \
   || fail "case g: posix not opted in must read severity:n/a (never nag every adopter), got: $outG"
@@ -144,14 +119,7 @@ grep -q '"observability": {"enabled": true}' <<< "$detailG" \
   || fail "case g: the n/a remedy must show how to set observability.enabled, got: $outG"
 echo "ok: case g — status-report.js: posix not opted in reads severity:n/a with the opt-in remedy"
 
-# ── case h: degraded stays degraded — the n/a downgrade never swallows a real
-# partial-install warning. This stubs probesLib.runProbe directly
-# (module-cache monkeypatch: mutating the SAME exports object
-# status-report.js's own internal `require('./probes.js')` resolves to) to
-# exercise status-report.js's severity mapping in isolation from the probe's
-# own gating — proving the n/a downgrade is scoped to probe.actual ─────────
 status_report_degraded_stub() {
-  # $1 = process.platform value to force
   "$node_bin" -e "
 Object.defineProperty(process, 'platform', { value: process.argv[2] });
 const probesLib = require(process.argv[1]);
@@ -167,11 +135,6 @@ outH_posix=$(status_report_degraded_stub linux)
   || fail "case h: probe.actual:degraded must stay severity:degraded (the n/a downgrade is scoped to 'absent' only), got: $outH_posix"
 echo "ok: case h — status-report.js: degraded stays severity:degraded"
 
-# ── case j: install-engine.js's dispatch for install.type:observability
-# Drives planInstall() with an injected
-# ctx.platform (install-engine.js reads ctx.platform, not process.platform,
-# so no global stubbing is needed) and asserts on the RETURNED descriptor
-# only, never on a real spawn ──────────────────────────────────────────────
 outJ=$("$node_bin" -e "
 const ie = require(process.argv[1]);
 const item = { id: 'observability-stack', deps: [], install: { type: 'observability', target: 'stack' } };
@@ -201,9 +164,6 @@ grep -qE 'observability[/\\]install-stack\.sh install$' <<< "$argsJ2" \
   || fail "case j: posix opted in must run install-stack.sh install, got: $outJ2"
 echo "ok: case j (posix, opted in) — install-engine.js plans bash install-stack.sh install"
 
-# ── case k: opted-in posix probe against a fixture repo, systemctl/curl/
-# doctor-cadence stubbed (never a real service, never the network). Also
-# asserts the probe is read-only (no enable/start/restart) and bounded ───
 fake="$work/fakerepo"; fbin="$work/fbin"; fcalls="$work/calls.log"
 mkdir -p "$fake/scripts/observability" "$fbin"
 cp "$repo_root/scripts/observability/install-stack.sh" "$fake/scripts/observability/"
@@ -214,7 +174,6 @@ printf '#!/bin/sh\nif [ -n "$OBS_HEALTH_DOWN" ]; then printf 000; else printf 20
 printf '#!/bin/sh\nif [ -n "$OBS_CADENCE_DOWN" ]; then echo NOT-ARMED; else echo ARMED; fi\n' > "$fake/scripts/doctor-cadence.sh"
 chmod +x "$fbin"/*
 k_probe() {
-  # $@ = VAR=1 overrides for the stubs
   : > "$fcalls"
   env "$@" HIMMEL_LUNA_CONFIG_PATH="$cfg_on" PATH="$fbin:$PATH" HOME="$work" "$node_bin" -e "
 const { runProbe } = require(process.argv[1]);
@@ -223,7 +182,6 @@ console.log(JSON.stringify(runProbe({ probe: { type: 'observability-stack' } }, 
 }
 [ "$(k_probe X=1 | jq -r '.actual')" = "present" ] || fail "case k: registered + healthy + cadence armed must probe present"
 mutating_re='systemctl --user (enable|start|restart|daemon-reload|disable)|launchctl (bootstrap|enable|bootout|kickstart)'
-# positive control: the matcher must hit a planted mutating call, or "no match" below proves nothing
 grep -qE "$mutating_re" <<< "systemctl --user enable himmel-flow-exporter.service" \
   || fail "case k: the read-only matcher failed to match a planted mutating command"
 rc_ro=0; grep -qE "$mutating_re" "$fcalls" || rc_ro=$?
@@ -233,14 +191,12 @@ outK=$(k_probe OBS_CADENCE_DOWN=1)
 [ "$(echo "$outK" | jq -r '.actual')" = "degraded" ] || fail "case k: cadence unarmed must probe degraded, got: $outK"
 grep -q 'doctor-cadence' <<< "$outK" || fail "case k: degraded detail must name doctor-cadence, got: $outK"
 [ "$(k_probe OBS_HEALTH_DOWN=1 | jq -r '.actual')" = "degraded" ] || fail "case k: service up but exporter unhealthy must probe degraded"
-# bounded: a hanging status script reads degraded within the probe timeout
 printf '#!/bin/sh\nsleep 30\n' > "$fbin/curl"; chmod +x "$fbin/curl"
 outT=$(k_probe HIMMELCTL_PROBE_TIMEOUT_SECS=1 X=1)
 [ "$(echo "$outT" | jq -r '.actual')" = "degraded" ] || fail "case k: a hanging status must read degraded, got: $outT"
 grep -q 'timed out' <<< "$outT" || fail "case k: the hanging-status detail must say 'timed out', got: $outT"
 echo "ok: case k — opted-in posix probe: present/absent/degraded from install-stack.sh status, read-only, bounded"
 
-# ── case l: himmel-update never converges it (DRIFT_CONVERGE_IDS allow-list) ─
 convergeIds=$(grep -E '^DRIFT_CONVERGE_IDS=' "$repo_root/scripts/himmel-update.sh" || true)
 [ -n "$convergeIds" ] || fail "case l: could not find DRIFT_CONVERGE_IDS in himmel-update.sh"
 if grep -q 'observability-stack' <<< "$convergeIds"; then

@@ -43,10 +43,6 @@ assert_not_has() {
   esac
 }
 
-# assert_no_cr_in_file <file> <label> -- inspects the FILE's actual bytes
-# (not a command-substitution-mangled variable) for a literal CR. Pins the
-# CRLF root cause directly: `tr -d '\r'` round-trips identically iff
-# no \r byte was present.
 assert_no_cr_in_file() {
   local file="$1" label="$2"
   # shellcheck disable=SC2094  # read-only, twice: no write touches $file here
@@ -57,7 +53,6 @@ assert_no_cr_in_file() {
   fi
 }
 
-# --- fake gh, driven by $1/world.json -------------------------------------
 make_fake_gh() {
   local state="$1" f="$1/gh"
   cat > "$f" <<'FAKE'
@@ -162,15 +157,6 @@ FAKE
   printf '%s' "$f"
 }
 
-# A baseline world: one open PR (2 comments, success CI, mergeable) plus one
-# open issue that stays constant across delta tests — the issue's presence
-# keeps total item count > 0 when a vanished-item test drops the PR, so that
-# case exercises the vanished path rather than the positive-control refusal.
-# Also the ONLY fixture with two authored items sorted alphabetically as
-# "acme/other#7" then "acme/widget#12" — that ordering is what reproduced the
-# CRLF defect (see assert_no_cr_in_file below): native Windows jq
-# writes CRLF per LINE of a multi-line `jq -r` array dump, and bash's `$(...)`
-# strips only the FINAL trailing newline, so every non-last line keeps its \r.
 base_world() {
   jq -n '{
     me: "me",
@@ -190,13 +176,6 @@ base_world() {
   }'
 }
 
-# seed_baseline <state> -- prime the state file with one successful first run.
-# Every caller depends on the snapshot this leaves behind, so a FAILED baseline
-# must NOT be swallowed. This used to be `run_watch "$state" >/dev/null 2>&1`,
-# and when a loaded box made the baseline exit 2 (state untouched, no report)
-# the NEXT run legitimately reported "## New" again -- which surfaced two lines
-# later as an inexplicable "report shows +1 comment" failure whose real cause
-# had been discarded. Fail here, where the message says what actually happened.
 seed_baseline() {
   local out rc=0
   out=$(run_watch "$1" 2>&1) || rc=$?
@@ -219,14 +198,6 @@ run_watch() {
     bash "$WATCH" "$@"
 }
 
-# report_path <state> -- the report the SCRIPT actually just wrote, in the
-# location the fixture registry (user "testuser", bucket "himmel") predicts.
-# This must not compute today's date itself at ASSERT time, which
-# can disagree with the RUN-time date `upstream-watch.sh` named the file
-# with (a midnight boundary crossed mid-run, or a stale report left behind by
-# an earlier call in the same case) -- so instead take the newest matching
-# file by mtime; the report dir is per-case, so that is always the one this
-# run just wrote.
 report_path() {
   # shellcheck disable=SC2012  # mtime order, not lexical -- see the note above
   ls -t "$1/handover/testuser/himmel/specs/reports/upstream-watch-"*.md 2>/dev/null | head -n1
@@ -246,12 +217,6 @@ new_scratch() {
   printf '%s' "$state"
 }
 
-# make_date_stub <dir> -- writes a PATH-shadowing `date` into <dir> that
-# counts its own calls in <dir>/.date_calls and, ONLY for the exact
-# `-u +%Y-%m-%d` form upstream-watch.sh and report_path() use, returns a
-# DIFFERENT day on the first call vs every call after (a midnight boundary
-# crossed mid-run); every other invocation shape passes through to the real
-# date (pins the assert-time/run-time date seam).
 make_date_stub() {
   local dir="$1" real_date
   real_date=$(command -v date) || return 1
@@ -280,9 +245,6 @@ if [ -f "$report" ]; then pass "first run: report file written"; else fail "firs
 found_report=$(find "$state/handover" -name 'upstream-watch-*.md' 2>/dev/null | head -1)
 assert_has "$found_report" "/testuser/himmel/specs/reports/" "first run: report lands under <user>/<repo-bucket>/specs/reports (resolved via registry)"
 assert_has "$(cat "$report" 2>/dev/null)" "## New" "first run: report has New section"
-# Positive control: the real title/url must render,
-# not "(null)" — see base_world's comment on why two sorted authored items
-# are required to expose the CRLF defect this pins.
 assert_has "$(cat "$report" 2>/dev/null)" "[acme/widget#12](https://github.com/acme/widget/pull/12) — fix thing" "first run: New row carries the real url+title (positive control)"
 assert_has "$(cat "$report" 2>/dev/null)" "[acme/other#7](https://github.com/acme/other/issues/7) — steady issue" "first run: New row for the alphabetically-first item also carries its real url+title"
 assert_no_cr_in_file "$report" "first run: no CR byte survives into the rendered report"
@@ -351,10 +313,6 @@ state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
 base_world | jq '.prs = [] | .dispositions["acme/widget#12"] = {state:"MERGED", mergedAt:"2026-08-05T00:00:00Z", closedAt:"2026-08-05T00:00:00Z"}' > "$state/world.json"
-# Regression: force the script's date (REPORT_FILE naming, then
-# the report header) to disagree with an assert-time date, reproducing the
-# midnight-boundary flake from main CI run 34726530679 where the assert read
-# a file the script never wrote.
 date_stub_dir="$state/date-stub"
 mkdir -p "$date_stub_dir"
 make_date_stub "$date_stub_dir"
@@ -398,28 +356,6 @@ echo "== test: node dependency guard (HIMMEL-2470, shape from HIMMEL-2426) =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 
-# A curated allowlist PATH -- a scratch dir holding ONLY forwarding shims for
-# the tools the script needs before its own node check (bash itself, dirname
-# -- used at SCRIPT_DIR resolution -- jq, tr, git), each resolved from THIS
-# host's live PATH rather than a hardcoded /usr/bin, and NO node.
-#
-# A directory-stripping approach (the prior version of this test) breaks on
-# any host where node shares a directory with bash/jq/tr/git -- a stock
-# Linux box has all of them in /usr/bin: stripping that directory kills the
-# invoking `bash` before it can even reach the script (rc 127, wrong
-# failure), or -- if bash is invoked by absolute path to dodge that -- trips
-# the jq/tr guard first instead of the node guard (still the wrong failure).
-# An allowlist has neither failure mode: node is simply never placed in it.
-#
-# Each shim is a tiny wrapper script (`exec "$real_path" "$@"`), not a
-# symlink/copy of the binary itself -- MSYS/Cygwin binaries (bash, tr,
-# dirname under Git for Windows) resolve their sibling runtime DLL relative
-# to argv0's invocation path, so a copy or symlink dropped in a foreign
-# directory fails to load ("error while loading shared libraries") even
-# though the real binary works fine. A wrapper whose shebang points at the
-# real absolute bash and whose body execs the real absolute tool path never
-# relocates anything, so it has no such failure mode on Windows and works
-# identically (if trivially) on Linux/macOS.
 node_free_bin="$state/no-node-bin"
 mkdir -p "$node_free_bin"
 missing_tool=""
@@ -491,16 +427,6 @@ after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "bucket unresolvable (no matching entry): state file untouched"
 
 echo "== test: registry path matching is case-SENSITIVE off Windows (HIMMEL-2426) =="
-# The registry entry's path differs from the checkout ONLY by the case of its
-# last segment. Windows must still match it (NTFS is case-insensitive and the
-# registry stores these paths lowercased, which is why norm() folds case
-# there); Linux/macOS must NOT (two checkouts differing only by case are two
-# different checkouts, and matching the wrong one routes the report to another
-# repo's bucket). So this asserts the platform-appropriate outcome rather than
-# one universal answer. Non-vacuity control: the EXACT-case form of this same
-# fixture registry is what "registry user/bucket_name valid still resolves the
-# report" above exercises, and it exits 10 -- so a refusal here can only come
-# from the case difference.
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -512,9 +438,6 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     assert_eq 10 "$rc" "case-only path difference: Windows still matches (case-insensitive FS)" ;;
   *)
-    # Measure the scratch filesystem rather than infer it from the OS: a
-    # case-insensitive volume (default macOS APFS) resolves EMPTY-ROOT to the
-    # real directory, so the identity compare must match it there.
     if [ -d "$state/EMPTY-ROOT" ]; then
       assert_eq 10 "$rc" "case-only path difference: matched on a case-insensitive FS (identity compare)"
     else
@@ -568,8 +491,6 @@ seed_baseline "$state"
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
 mkdir -p "$state/other-root"
 jq -n --arg other "$state/other-root" '{repos: {himmel: {path: $other, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
-# Node-side stub: every bigint stat answers dev 1n, ino 0n (a file system that
-# reports no inode numbers), so two UNRELATED directories look identical.
 cat > "$state/zero-ino.js" <<'EOF'
 const fs = require("fs");
 const real = fs.statSync;
@@ -588,12 +509,6 @@ base_world > "$state/world.json"
 seed_baseline "$state"
 before=$(cat "$state/himmel-state/last_seen.json")
 base_world | jq '.pr_views["acme/widget#12"].comments += [{author:{login:"other"}, createdAt:"2026-08-02T00:00:00Z"}]' > "$state/world.json"
-# Structurally valid JSON whose FIRST repo entry is null. Dereferencing it used
-# to throw an uncaught TypeError (rc=1), which the caller reported as "no
-# handover registry entry matches this checkout" -- malformed structure wearing
-# a benign verdict. The GOOD entry that follows it is the non-vacuity control:
-# without the null this registry resolves the bucket and the run would exit 10,
-# so a rc=2 here can only come from the malformed entry.
 jq -n --arg root "$state/empty-root" '{repos: {"aaa-broken": null, "himmel": {path: $root, user: "testuser", bucket_name: "himmel"}}}' > "$state/registry.json"
 out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 2 "$rc" "malformed registry entry: exit code"

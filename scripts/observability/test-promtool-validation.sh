@@ -42,11 +42,6 @@ summary() {
     [ "$FAIL" -gt 0 ] && exit 1 || exit 0
 }
 
-# Pulls the `for:` value out of one rule block: scan forward from the exact
-# rule-start line (an anchored whole-line match, never a substring — both
-# files also mention these rule names in prose comments elsewhere) to the
-# first bare `for:` line, skipping `keepFiringFor:` which ends in the same
-# four letters.
 extract_for() {
     local file="$1" marker="$2"
     awk -v marker="$marker" '
@@ -60,8 +55,6 @@ extract_for() {
     ' "$file"
 }
 
-# Extracts a bare `field:` scalar out of one rule block, same scan shape as
-# extract_for above (anchored whole-line uid marker, stop at the next rule).
 extract_field() {
     local file="$1" marker="$2" field="$3"
     awk -v marker="$marker" -v field="$field" '
@@ -75,10 +68,6 @@ extract_field() {
     ' "$file"
 }
 
-# Case 0 (rules parity) runs FIRST, ahead of the promtool
-# resolution/skip gate below — it needs no binary, and a station with no
-# promtool must not silently skip a genuine parity drift: placing it after the skip gate would
-# mean it never runs at all on a promtool-less machine.
 echo "=== 0. RULES PARITY (HIMMEL-2365): for: values match between the Grafana and Prometheus twins ==="
 for pair in \
     "himmel_session_dead|- uid: himmel_session_dead|HimmelSessionDead|- alert: HimmelSessionDead" \
@@ -96,9 +85,6 @@ do
     IFS='|' read -r label grafana_marker _name prom_marker <<<"$pair"
     grafana_for="$(extract_for "$SCRIPT_DIR/provisioning/alerting/rules.yaml" "$grafana_marker")"
     prom_for="$(extract_for "$SCRIPT_DIR/alerts.rules.yml" "$prom_marker")"
-    # Two empty extractions compare equal, which would
-    # silently pass a rule block missing or unparseable in BOTH files. Fail
-    # loudly on a missing marker instead of trusting the equality alone.
     if [ -z "$grafana_for" ] || [ -z "$prom_for" ]; then
         fail "$label: for: matches between rules.yaml and alerts.rules.yml" \
             "could not extract a for: value (grafana='$grafana_for' prometheus='$prom_for') — marker missing or rule block unparseable"
@@ -107,10 +93,6 @@ do
     fi
 done
 
-# Case 0.2 (hysteresis): HimmelSessionDead and HimmelWatcherDown carry a
-# keep_firing_for grace (Grafana twin: keepFiringFor), so a gauge/scrape
-# oscillation around the threshold cannot resolve and re-fire the alert.
-# Both twins must carry the same value. Needs no binary.
 extract_keep() {
     local file="$1" marker="$2"
     awk -v marker="$marker" '
@@ -135,19 +117,9 @@ do
     assert_eq "$label: keepFiringFor matches between rules.yaml and alerts.rules.yml" "$prom_keep" "$grafana_keep"
 done
 
-# Case 0.5 (noDataState policy): every rule in rules.yaml
-# must carry the noDataState this table expects, matching rules.yaml's own
-# header comment (NoData only when refId A is a bare metric selector; OK
-# when A embeds a comparison, since empty then means healthy; KeepLast on
-# the one deliberate himmel_flow_stalled exception). A rule added later with
-# no entry below fails loudly rather than silently inheriting whatever the
-# author typed. Needs no binary — runs ahead of the promtool skip gate too.
 echo "=== 0.5. noDataState POLICY (HIMMEL-2478/2480): every rule matches its expected noDataState ==="
 RULES_FILE="$SCRIPT_DIR/provisioning/alerting/rules.yaml"
 
-# Expected noDataState per uid, same pipe-delimited table idiom as Case 0
-# above — bash-3.2/BSD-safe: no `declare -A`/`mapfile` (bash 4+ only) and no
-# `\s` (GNU-grep-only) anywhere in this case.
 PRIVATE_REPO_METRIC_UID="example-ws_inbox_backlog_rising"  # leak-allow: hostname sole rule uid embedding this project's private repo name; kept out of the literal list below so that list's source stays token-free
 nodatastate_table() {
     for pair in \
@@ -172,17 +144,9 @@ nodatastate_table() {
     done
 }
 
-# Every uid actually in the file, in file order.
-# Grafana rule uids may contain a hyphen (the public leak scrub
 # renames example-ws_inbox_backlog_rising to example-ws_inbox_backlog_rising) # leak-allow: hostname doc comment naming the rule uid this scrub renames
-# — a class missing the hyphen truncates at it, so the real uid reads as
-# "example" (an unknown uid below) AND the table entry for the full name
-# reads as orphaned. Widen the class to match what Grafana actually permits.
 ACTUAL_UIDS="$(grep -oE '^[[:space:]]*- uid: [A-Za-z0-9_-]+' "$RULES_FILE" | awk '{print $NF}')"
 
-# A duplicate `- uid:` in rules.yaml is invalid for Grafana on its own, and
-# left unchecked it also makes the per-uid loop below silently run the same
-# uid's lookup twice — catch it here, by name, before that loop even starts
 DUP_UIDS="$(printf '%s\n' "$ACTUAL_UIDS" | sort | uniq -d)"
 while IFS= read -r dup; do
     [ -z "$dup" ] && continue
@@ -213,8 +177,6 @@ while IFS= read -r uid; do
     got="$(extract_field "$RULES_FILE" "- uid: $uid" noDataState)"
     assert_eq "$uid: noDataState is $want" "$want" "$got"
 done <<<"$ACTUAL_UIDS"
-# Every table entry actually appears in the file (catches a renamed/removed
-# uid the table still references, the mirror-image gap of the check above).
 while IFS='|' read -r t_uid _t_want; do
     found=0
     while IFS= read -r actual; do
@@ -224,16 +186,9 @@ while IFS='|' read -r t_uid _t_want; do
         "table references a uid not present in the file"
 done < <(nodatastate_table)
 
-# Resolves the himmel-observability-prometheus scheduled task's registered
-# Execute path, then PATH.
-# $SCHTASKS_BIN missing (non-Windows, or an unusual station) just falls
-# through to PATH and then the loud-skip below — never a hard failure.
-# Loud-skip (exit 0, never a silent pass) when nothing resolves.
 PROMTOOL=""
 SCHTASKS_BIN="/c/Windows/System32/schtasks.exe"
 if [ -x "$SCHTASKS_BIN" ]; then
-    # Language-independent value-shape scan: a Windows drive-letter path ending in
-    # prometheus.exe, never the (localizable) "Task To Run:" label.
     exe_path="$("$SCHTASKS_BIN" //Query //TN himmel-observability-prometheus //V //FO LIST 2>/dev/null \
         | grep -oE '[A-Za-z]:[\\].*prometheus\.exe' | head -n 1)"
     if [ -n "$exe_path" ]; then
@@ -253,8 +208,6 @@ if [ -z "$PROMTOOL" ] && command -v promtool >/dev/null 2>&1; then
 fi
 if [ -z "$PROMTOOL" ]; then
     echo "SKIP: promtool not resolvable — looked at the himmel-observability-prometheus scheduled task's registered Execute path (via schtasks //Query) and then on PATH. This suite needs the real binary, not a stub; nothing to validate against on a station with no Prometheus release installed."
-    # Case 0 (rules parity) needs no binary and already ran above — don't let
-    # a missing promtool swallow a genuine parity failure into a SKIP.
     if [ "$FAIL" -gt 0 ]; then
         echo "(but $FAIL promtool-independent check(s) already failed — not skipping the whole suite)" >&2
         summary
@@ -284,15 +237,11 @@ groups:
 YAML
 "$PROMTOOL" check rules "$BAD_RULES" >"$TMP_DIR/out2.log" 2>&1
 rc2=$?
-# POSITIVE control: failure direction is rc2 == 0 (promtool wrongly ACCEPTED
-# the broken fixture) — that is the case worth dumping the log for.
 [ "$rc2" -eq 0 ] && cat "$TMP_DIR/out2.log" >&2
 assert_eq "an unparseable expr is rejected (non-zero, exact code not asserted)" "true" \
     "$([ "$rc2" -ne 0 ] && echo true || echo false)"
 
 echo "=== 3. NEGATIVE CONTROL: promtool check config against the repo's own prometheus.yml -> pass ==="
-# rule_files in prometheus.yml is relative ("alerts.rules.yml"), so the
-# fixture needs alerts.rules.yml copied alongside the config copy.
 cp "$SCRIPT_DIR/prometheus.yml" "$TMP_DIR/prometheus.yml"
 cp "$SCRIPT_DIR/alerts.rules.yml" "$TMP_DIR/alerts.rules.yml"
 "$PROMTOOL" check config "$TMP_DIR/prometheus.yml" >"$TMP_DIR/out3.log" 2>&1
@@ -314,8 +263,6 @@ scrape_configs:
 YAML
 "$PROMTOOL" check config "$BAD_CONFIG" >"$TMP_DIR/out4.log" 2>&1
 rc4=$?
-# POSITIVE control: same direction as case 2 — dump on rc4 == 0 (wrongly
-# accepted), not on the rejection that is actually expected.
 [ "$rc4" -eq 0 ] && cat "$TMP_DIR/out4.log" >&2
 assert_eq "an invalid scrape_timeout is rejected (non-zero, exact code not asserted)" "true" \
     "$([ "$rc4" -ne 0 ] && echo true || echo false)"

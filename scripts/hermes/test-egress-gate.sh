@@ -18,23 +18,18 @@ FAILED=0
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/egress-gate-test.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# egress-gate.sh resolves every path with cd -P/pwd -P before logging it (no
-# GNU realpath on stock macOS); resolve TMP the same way so expected values
-# built from it match what the gate actually writes when /tmp is a symlink
-# (macOS: /tmp -> /private/tmp).
 TMP="$(cd -P "$TMP" && pwd -P)" || { echo "FAIL resolve TMP"; exit 1; }
 
-check() { # label expected actual
+check() {
     if [ "$2" = "$3" ]; then echo "PASS $1"
     else echo "FAIL $1 — expected [$2], got [$3]"; FAILED=$((FAILED+1)); fi
 }
-check_contains() { # label needle haystack
+check_contains() {
     case "$3" in *"$2"*) echo "PASS $1" ;;
         *) echo "FAIL $1 — missing [$2] in: $3"; FAILED=$((FAILED+1)) ;; esac
 }
 
-# ── fixture corpora ─────────────────────────────────────────────────────────
-HO="$TMP/luna/handovers"                     # handover root NESTED in the vault
+HO="$TMP/luna/handovers"
 mkdir -p "$HO/u/himmel" "$TMP/luna/Clippings" "$TMP/luna/journal" \
          "$TMP/code" "$TMP/salusproj"
 printf 'brief\n' > "$HO/u/himmel/brief.md"
@@ -51,7 +46,6 @@ unset LUNA_VAULT
 export HIMMEL_HERMES_EGRESS_LEDGER="$TMP/egress.jsonl"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 
-# gate <prompt-file> [provider]  -> sets rc + err
 gate() {
     if [ -n "${2:-}" ]; then
         err="$(bash "$GATE" --prompt-file "$1" --provider "$2" 2>&1)"; rc=$?
@@ -60,7 +54,6 @@ gate() {
     fi
 }
 
-# ── de-listed / unsanctioned providers are refused for handover briefs ──────
 BRIEF="$HO/u/himmel/brief.md"
 for p in alibaba-coding-plan alibaba deepseek zai zai-glm nous; do
     gate "$BRIEF" "$p"
@@ -71,7 +64,6 @@ gate "$BRIEF" ""
 check "handover brief with NO --provider refused (routing unresolvable)" 4 "$rc"
 check_contains "no-provider refusal tells the caller what to do" "--provider" "$err"
 
-# ── sanctioned providers pass, and the dispatch is ledgered ─────────────────
 : > "$HIMMEL_HERMES_EGRESS_LEDGER"
 gate "$BRIEF" openai-codex
 check "handover brief x openai-codex allowed (brief-scoped conditional)" 0 "$rc"
@@ -84,7 +76,6 @@ check "handover brief x openrouter allowed (inference cell)" 0 "$rc"
 check "each permitted gated dispatch wrote one ledger line" 4 "$(wc -l < "$HIMMEL_HERMES_EGRESS_LEDGER" | tr -d ' ')"
 check_contains "ledger line carries corpus+verdict" '"corpus":"handover-state"' "$(cat "$HIMMEL_HERMES_EGRESS_LEDGER")"
 
-# ── vault corpora: only anthropic / local stay open ─────────────────────────
 gate "$TMP/luna/journal/n.md" deepseek
 check "luna-personal x deepseek refused (no cell -> default deny)" 4 "$rc"
 check_contains "luna-personal named" "luna-personal" "$err"
@@ -94,10 +85,8 @@ gate "$TMP/luna/Clippings/c.md" alibaba-coding-plan
 check "luna-clippings x alibaba refused" 4 "$rc"
 check_contains "luna-clippings named" "luna-clippings" "$err"
 
-# ── salus: deny; the local-ollama cell is conditional and unverifiable here ─
 gate "$TMP/salusproj/p.md" deepseek
 check "salus x deepseek refused" 4 "$rc"
-# Operator ruling 2026-10-08: codex inference is allowed on luna and salus.
 gate "$TMP/salusproj/p.md" openai-codex
 check "salus x openai-codex allowed (ruling)" 0 "$rc"
 gate "$TMP/salusproj/p.md" grok
@@ -107,24 +96,19 @@ check "luna-personal x openai-codex allowed (ruling)" 0 "$rc"
 gate "$TMP/salusproj/p.md" ollama
 check "salus x ollama (conditional opt-in) refused — gate cannot verify the opt-in" 4 "$rc"
 
-# ── classification cannot be dodged ─────────────────────────────────────────
 gate "$TMP/code/disguised.md" deepseek
 check "symlink OUT of a code dir INTO handovers still classified handover-state" 4 "$rc"
 gate "$HO/u/../u/himmel/brief.md" deepseek
 check "dot-dot path resolved before classification" 4 "$rc"
 
-# ── un-gated corpora are untouched (public code stays open on every lane) ───
 gate "$TMP/code/diff.txt" alibaba-coding-plan
 check "non-vault prompt file x alibaba passes (himmel-code / unclassified)" 0 "$rc"
 gate "$TMP/code/diff.txt"
 check "non-vault prompt file with no --provider passes" 0 "$rc"
 
-# ── handover root == vault root: the stricter vault corpus wins ─────────────
 err="$(HANDOVER_DIR="$TMP/luna" bash "$GATE" --prompt-file "$TMP/luna/journal/n.md" --provider deepseek 2>&1)"; rc=$?
 check "handover root == vault root keeps luna-personal (deepseek refused)" 4 "$rc"
 
-# handover root CONTAINS the vault: a handover file OUTSIDE the vault is still
-# handover-state — only files inside the vault keep the stricter corpus
 mkdir -p "$TMP/hp/luna/journal" "$TMP/hp/other"
 printf 'n\n' > "$TMP/hp/luna/journal/n.md"
 printf 'b\n' > "$TMP/hp/other/b.md"
@@ -135,7 +119,6 @@ err="$(HANDOVER_DIR="$TMP/hp" LUNA_VAULT_PATH="$TMP/hp/luna" bash "$GATE" --prom
 check "handover root containing the vault: file INSIDE the vault keeps luna-personal (deepseek refused)" 4 "$rc"
 check_contains "…and is classified luna-personal" "luna-personal" "$err"
 
-# ── fail closed when the evaluator cannot be reached ────────────────────────
 BROKEN="$TMP/broken/scripts/hermes"
 mkdir -p "$BROKEN"
 cp "$GATE" "$BROKEN/egress-gate.sh"
@@ -145,8 +128,6 @@ err="$(bash "$BROKEN/egress-gate.sh" --prompt-file "$BRIEF" --provider anthropic
 check "evaluator missing -> refused, never allowed" 4 "$rc"
 check_contains "evaluator-missing refusal is explicit" "egress-matrix" "$err"
 
-# handover-path.sh missing: the handover root cannot be resolved, so a handover
-# brief could ride the un-gated exit — refuse instead
 NOLIB="$TMP/nolib/scripts/hermes"
 mkdir -p "$NOLIB" "$TMP/nolib/scripts/guardrails"
 cp "$GATE" "$NOLIB/egress-gate.sh"
@@ -155,7 +136,6 @@ err="$(bash "$NOLIB/egress-gate.sh" --prompt-file "$BRIEF" --provider anthropic 
 check "handover-path.sh missing -> refused (root unresolvable), never un-gated" 4 "$rc"
 check_contains "handover-path refusal is explicit" "handover-path" "$err"
 
-# a prompt path carrying control characters must still yield a valid JSONL line
 TABF="$(printf '%s/u/himmel/ta\tb.md' "$HO")"
 printf 'x\n' > "$TABF"
 : > "$HIMMEL_HERMES_EGRESS_LEDGER"
@@ -163,9 +143,6 @@ gate "$TABF" anthropic
 check "control-char path x anthropic allowed" 0 "$rc"
 check "control-char path yields a parseable ledger line" ok "$(node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n");JSON.parse(l[l.length-1]);process.stdout.write("ok")' "$HIMMEL_HERMES_EGRESS_LEDGER" 2>/dev/null || echo bad)"
 
-# ── brief-scoped: exactly ONE regular file per dispatch, visible in the audit ──
-# (matrix handover-state x openai-codex is "brief-scoped ... never bulk corpus
-# runs"; the chokepoint audit is the ledger)
 gate "$HO/u/himmel" openai-codex
 check "a directory as the prompt refused (one regular file only)" 4 "$rc"
 check_contains "directory refusal names the regular-file rule" "regular file" "$err"
@@ -181,11 +158,9 @@ gate "$HO/u/himmel/alias.md" anthropic
 check "symlink under the handover root resolving INSIDE it allowed" 0 "$rc"
 check "ledger line carries the RESOLVED path and the byte size" "$HO/u/himmel/brief.md 6" "$(node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n");const r=JSON.parse(l[l.length-1]);process.stdout.write(r.prompt+" "+r.bytes)' "$HIMMEL_HERMES_EGRESS_LEDGER" 2>/dev/null || echo bad)"
 
-# ── unwritable ledger on a permitted gated dispatch refuses ─────────────────
 err="$(HIMMEL_HERMES_EGRESS_LEDGER="$BRIEF/x/l.jsonl" bash "$GATE" --prompt-file "$BRIEF" --provider anthropic 2>&1)"; rc=$?
 check "unwritable ledger on a permitted gated dispatch refuses" 4 "$rc"
 
-# ── through the real chokepoint (invoke.sh) with a stub interpreter ─────────
 STUB="$TMP/fake-python"
 cat > "$STUB" <<'EOS'
 #!/usr/bin/env bash
@@ -216,14 +191,6 @@ rm -f "$STUB_CAPTURE"
 bash "$INVOKE" --prompt-file "$TMP/code/diff.txt" --provider alibaba-coding-plan --model qwen3-coder-plus >/dev/null 2>&1; rc=$?
 check "invoke.sh: public-code prompt x alibaba still dispatches (qwen stays a himmel-code option)" 0 "$rc"
 
-# ── hermes is dispatched an immutable SNAPSHOT of the gated file ──
-# The gate classifies the prompt by path; invoke.sh used to hand hermes that same
-# path afterwards, so a file swapped in between (check-then-use) reached the
-# interpreter unclassified. The gate now copies the file once into a private
-# 0600 snapshot (identity re-checked around the copy) and invoke.sh dispatches
-# only the snapshot. The swaps below are driven by PATH stubs: `hostname` runs
-# inside invoke.sh AFTER the gate and BEFORE the interpreter spawn; `node` runs
-# the evaluator INSIDE the gate, between classification and the copy.
 REALNODE="$(command -v node)"
 HOSTBIN="$TMP/hostbin"; NODEBIN="$TMP/nodebin"; mkdir -p "$HOSTBIN" "$NODEBIN"
 cat > "$TMP/do-swap.sh" <<'EOS'
@@ -255,7 +222,6 @@ chmod +x "$SNAPSTUB"
 SWAPFILE="$HO/u/himmel/swap.md"
 export SWAP_TARGET="$SWAPFILE" SWAP_DONE="$TMP/swap.done"
 
-# A. file swapped AFTER the gate, BEFORE the interpreter: hermes gets the gated bytes
 printf 'GATED-CORPUS\n' > "$SWAPFILE"; rm -f "$SWAP_DONE" "$STUB_CAPTURE" "$STUB_CAPTURE".path "$STUB_CAPTURE".mode
 HERMES_PY="$SNAPSTUB" PATH="$HOSTBIN:$PATH" bash "$INVOKE" --prompt-file "$SWAPFILE" --provider openai-codex >/dev/null 2>&1; rc=$?
 check "snapshot: the swap fired between the gate and the spawn (control)" "SWAPPED-CORPUS" "$(tr -d '\n' < "$SWAPFILE")"
@@ -264,8 +230,6 @@ check "snapshot: the interpreter receives the GATED bytes, not the swapped file"
 check "snapshot: the interpreter reads a private path, not the gated path" "no" "$([ "$(cat "$STUB_CAPTURE.path" 2>/dev/null)" = "$SWAPFILE" ] && echo yes || echo no)"
 check "snapshot: the snapshot is mode 0600" "-rw-------" "$(cat "$STUB_CAPTURE.mode" 2>/dev/null)"
 
-# B. file swapped INSIDE the gate (classified, then replaced before the copy):
-# the identity re-check refuses — the swapped bytes must never be dispatched
 printf 'GATED-CORPUS\n' > "$SWAPFILE"; rm -f "$SWAP_DONE" "$STUB_CAPTURE" "$STUB_CAPTURE".path "$STUB_CAPTURE".mode
 err="$(HERMES_PY="$SNAPSTUB" PATH="$NODEBIN:$PATH" bash "$INVOKE" --prompt-file "$SWAPFILE" --provider openai-codex 2>&1)"; rc=$?
 check "snapshot: the swap fired inside the gate (control)" "SWAPPED-CORPUS" "$(tr -d '\n' < "$SWAPFILE")"
@@ -273,10 +237,6 @@ check "snapshot: a file replaced mid-gate is refused rc 4" 4 "$rc"
 check "snapshot: …and the interpreter never ran" "absent" "$([ -e "$STUB_CAPTURE" ] && echo present || echo absent)"
 check_contains "snapshot: …and the refusal names the change" "changed" "$err"
 
-# B2. a symlink swapped in right before the identity read (after the path was
-# canonicalised), as the file itself OR as an ANCESTOR directory: stat, wc and cat
-# follow it consistently, so only re-resolving the original argument after the
-# copy shows the path no longer lands where it was classified
 REALSTAT="$(command -v stat)"; STATBIN="$TMP/statbin"; mkdir -p "$STATBIN"
 OTHERFILE="$HO/u/himmel/other.md"; printf 'OTHER-GATED-CORPUS\n' > "$OTHERFILE"
 ALTDIR="$HO/u/alt"; mkdir -p "$ALTDIR"; cp "$OTHERFILE" "$ALTDIR/swap.md"; HDIR="$HO/u/himmel"
@@ -304,12 +264,8 @@ for mode in file dir; do
     check_contains "snapshot: …and the refusal says the path no longer resolves" "no longer resolves" "$err"
     if [ "$mode" = dir ]; then rm -f "$HDIR"; mv "$HDIR.orig" "$HDIR"; else rm -f "$SWAPFILE"; fi
 done
-# the copy had already happened when those refusals fired, so an empty TMPDIR here is the
-# refusal cleanup; block C proves the gate does place its snapshot under this TMPDIR
 check "gate --snapshot: a refusal after the copy removes the snapshot directory" 0 "$(find "$GTMP" -name 'hermes-snapshot.*' 2>/dev/null | wc -l | tr -d ' ')"
 
-# C. the gate's own --snapshot + the ledger line. The gate creates the snapshot itself
-# (a private directory under TMPDIR) and prints the directory; the caller never names it.
 printf 'GATED-CORPUS\n' > "$SWAPFILE"; : > "$HIMMEL_HERMES_EGRESS_LEDGER"
 SNAPDIR="$(TMPDIR="$GTMP" bash "$GATE" --prompt-file "$SWAPFILE" --provider openai-codex --snapshot 2>/dev/null)"; rc=$?
 SNAP="$SNAPDIR/prompt"
@@ -323,16 +279,11 @@ check "gate --snapshot: the directory is 0700 and the file 0600" "dir700 file600
 check "gate --snapshot: the snapshot holds the gated bytes" "GATED-CORPUS" "$(tr -d '\n' < "$SNAP" 2>/dev/null)"
 WANT_SHA="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$SNAP")"
 check "gate --snapshot: the ledger line carries the snapshot sha256 and byte size" "$WANT_SHA 13" "$(node -e 'const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n");const r=JSON.parse(l[l.length-1]);process.stdout.write(r.sha256+" "+r.bytes)' "$HIMMEL_HERMES_EGRESS_LEDGER" 2>/dev/null || echo bad)"
-# a NOT-gated file is snapshotted too (a swap could turn it into a gated one)
 rm -rf "$SNAPDIR"
 SNAPDIR="$(TMPDIR="$GTMP" bash "$GATE" --prompt-file "$TMP/code/diff.txt" --snapshot 2>/dev/null)"; rc=$?
 check "gate --snapshot: an un-gated file is snapshotted too" "0 diff" "$rc $(tr -d '\n' < "$SNAPDIR/prompt" 2>/dev/null)"
 rm -rf "$SNAPDIR"
 
-# C2. the prompt file is never opened for writing — not even when TMPDIR is the prompt's
-# own directory, and not when a caller still passes the old `--snapshot <path>` form
-# (with <path> a hard link to the prompt, the old contract truncated it). A read-only
-# prompt makes any write-open fail; bytes, inode and mtime must also be unchanged.
 PROMPTRO="$HO/u/himmel/readonly.md"; printf 'READ-ONLY-GATED\n' > "$PROMPTRO"; chmod 400 "$PROMPTRO"; touch -t 202001010000 "$PROMPTRO"
 PBEFORE="$(ls -li "$PROMPTRO")"
 SNAPDIR="$(TMPDIR="$HO/u/himmel" bash "$GATE" --prompt-file "$PROMPTRO" --provider openai-codex --snapshot 2>/dev/null)"; rc=$?
@@ -346,7 +297,6 @@ check_contains "gate --snapshot <path>: …naming the unknown argument" "unknown
 check "gate --snapshot <path>: the prompt (and its hard link) keep their bytes" "READ-ONLY-GATED READ-ONLY-GATED" "$(tr -d '\n' < "$PROMPTRO") $(tr -d '\n' < "$PLINK")"
 rm -f "$PLINK" "$PROMPTRO"
 
-# D. fail closed when the snapshot directory cannot be created
 err="$(TMPDIR="$TMP/no-such-tmpdir" bash "$GATE" --prompt-file "$SWAPFILE" --provider openai-codex --snapshot 2>&1)"; rc=$?
 check "gate --snapshot: an uncreatable snapshot directory refuses rc 4" 4 "$rc"
 check_contains "gate --snapshot: …with an explicit snapshot refusal" "prompt snapshot" "$err"
@@ -355,8 +305,6 @@ err="$(TMPDIR="$TMP/no-such-tmpdir" bash "$INVOKE" --prompt-file "$SWAPFILE" --p
 check "invoke.sh: a snapshot directory failure in the gate refuses rc 4" 4 "$rc"
 check_contains "invoke.sh: …naming the snapshot" "prompt snapshot" "$err"
 check "invoke.sh: …and the interpreter never ran" "absent" "$([ -e "$STUB_CAPTURE" ] && echo present || echo absent)"
-# invoke.sh trusts only a hermes-snapshot.* directory the gate handed back (its EXIT trap
-# rm -rf's it): a gate that prints anything else — or nothing — is refused, never removed.
 FAKEDIR="$TMP/fakeinv/hermes"; mkdir -p "$FAKEDIR"; cp "$INVOKE" "$FAKEDIR/invoke.sh"
 VICTIM="$TMP/victim"; mkdir -p "$VICTIM"; printf 'KEEP\n' > "$VICTIM/keep"
 for gout in "$VICTIM" "$TMP/no-such/hermes-snapshot.x" ""; do
@@ -368,11 +316,9 @@ for gout in "$VICTIM" "$TMP/no-such/hermes-snapshot.x" ""; do
 done
 check "invoke.sh: …and the directory such a gate named was not removed" "KEEP" "$(tr -d '\n' < "$VICTIM/keep" 2>/dev/null)"
 
-# E. the snapshot is removed on every exit path (success, refusal, hermes failure)
 PTMP="$TMP/ptmp"; mkdir -p "$PTMP"
 rm -f "$STUB_CAPTURE" "$STUB_CAPTURE.path"
 TMPDIR="$PTMP" HERMES_PY="$SNAPSTUB" bash "$INVOKE" --prompt-file "$SWAPFILE" --provider openai-codex >/dev/null 2>&1; rc_ok=$?
-# the control: the interpreter ran and read a snapshot under THIS TMPDIR, so the cleanup below has something to remove
 check "cleanup control: success run rc 0 and the interpreter read a snapshot under TMPDIR" "0 $PTMP/hermes-snapshot." "$rc_ok $(cut -c1-$((${#PTMP} + 17)) "$STUB_CAPTURE.path" 2>/dev/null)"
 rm -f "$STUB_CAPTURE"
 TMPDIR="$PTMP" HERMES_PY="$SNAPSTUB" bash "$INVOKE" --prompt-file "$SWAPFILE" --provider deepseek >/dev/null 2>&1; rc_ref=$?

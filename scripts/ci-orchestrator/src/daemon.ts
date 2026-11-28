@@ -10,15 +10,13 @@
 export type DaemonOptions = {
   tickFn: () => Promise<unknown>;
   intervalMs: number;
-  stopMarkerPath: string; // loop exits when this file exists
+  stopMarkerPath: string;
   sleep: (ms: number) => Promise<void>;
   existsFn: (p: string) => boolean;
-  maxTicks?: number; // safety bound (mainly for tests)
-  onError?: (e: unknown) => void; // a failing tick never kills the loop
+  maxTicks?: number;
+  onError?: (e: unknown) => void;
 };
 
-// Run the loop. Returns the number of ticks executed. Exits promptly when the
-// stop-marker appears (checked BEFORE each tick) or maxTicks is reached.
 export async function runDaemon(opts: DaemonOptions): Promise<number> {
   let ticks = 0;
   while (!opts.existsFn(opts.stopMarkerPath)) {
@@ -26,12 +24,10 @@ export async function runDaemon(opts: DaemonOptions): Promise<number> {
       await opts.tickFn();
     } catch (e) {
       if (opts.onError) opts.onError(e);
-      // A failing tick is logged and the loop continues — one bad pass must not
-      // take the daemon down (a transient lane/GitHub error is expected).
     }
     ticks += 1;
     if (opts.maxTicks !== undefined && ticks >= opts.maxTicks) break;
-    if (opts.existsFn(opts.stopMarkerPath)) break; // re-check before sleeping
+    if (opts.existsFn(opts.stopMarkerPath)) break;
     await opts.sleep(opts.intervalMs);
   }
   return ticks;

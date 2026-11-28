@@ -32,7 +32,7 @@ test('real Stop hook cannot certify a partial collector exit as successful fresh
     env: { ...process.env, HIMMEL_REPO: repo, WHERE_ARE_WE_STATE_DIR: state, HIMMEL_WHERE_ARE_WE: '1',
       HIMMEL_WHERE_ARE_WE_COLLECT_CMD: '', PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 5000,
   });
-  assert.equal(result.status, 1); // queued child reports collection failure after evidence
+  assert.equal(result.status, 1);
   await waitFor(() => readFileSync(ledger, 'utf8').includes('@collect:jira'));
   await new Promise((ok) => setTimeout(ok, 150));
   assert.equal(existsSync(marker), false, 'partial/error evidence must not advance the success marker');
@@ -100,7 +100,7 @@ test('all collector writers refuse concurrent reads and recover automatically af
   const dir = makeTmpDir('waw-flight-review-'), ledger = join(dir, 'ledger.jsonl'), starts = join(dir, 'starts'), script = join(dir, 'run.mjs');
   writeFileSync(ledger, '');
   writeFileSync(ledger + '.collect.lock', String(process.pid) + '\n');
-  utimesSync(ledger + '.collect.lock', 1, 1); // stale bytes/age are not kernel ownership
+  utimesSync(ledger + '.collect.lock', 1, 1);
   writeFileSync(script, `import { main } from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))};
     import { appendFileSync } from 'node:fs';
     main(['--ledger', process.argv[2]], { strict:true, readers: { readPRs: () => { appendFileSync(process.argv[3], 'start\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Number(process.argv[4])); return []; }, readJira:()=>[], readWorktrees:()=>'' } });`);
@@ -121,7 +121,6 @@ test('the CLI refuses while another process holds the collection flock', async (
   const dir = makeTmpDir('waw-flock-review-'), ledger = join(dir, 'ledger.jsonl');
   writeFileSync(ledger, '');
   const lock = join(realpathSync(dir), 'ledger.jsonl.collect.lock');
-  // The holder keeps descriptor 9 (and so the flock) until it is killed; it waits, because the probe below also takes the lock for an instant.
   const holder = spawn('sh', ['-c', 'exec 9>"$0" && flock -w 5 9 && exec sleep 30', lock], { stdio: 'ignore' }), closed = once(holder, 'close');
   try {
     await waitFor(() => spawnSync('flock', ['-n', lock, 'true']).status === 1);
@@ -136,7 +135,6 @@ const timeoutBin = spawnSync('sh', ['-c', 'command -v timeout'], { encoding: 'ut
 test('the CLI names a missing flock instead of collecting without the lock', { skip: timeoutBin ? false : 'timeout is not on PATH, so the CLI cannot start without flock either' }, () => {
   const dir = makeTmpDir('waw-noflock-review-'), ledger = join(dir, 'ledger.jsonl'), bin = join(dir, 'bin');
   writeFileSync(ledger, '');
-  // A PATH with only `timeout` on it: the CLI starts, and flock cannot.
   mkdirSync(bin); symlinkSync(timeoutBin, join(bin, 'timeout'));
   const saved = process.env.PATH;
   try {
@@ -183,7 +181,6 @@ test('production subprocesses obey the total deadline and a dead owner cannot le
   assert.ok(Date.now() - began < 1500);
   assert.ok(fold(readRecords(ledger)).sources.pr.error_count > 0);
   assert.match(fold(readRecords(ledger)).sources.pr.errors.join(' '), /deadline|timed out/);
-  // A new source-read sentinel belongs to this acquisition.
   const mtime = statSync(started).mtimeMs;
   const owner = spawn(process.execPath, [script, ledger, '600'], { env, stdio: 'ignore' }), closed = once(owner, 'close');
   await waitFor(() => statSync(started).mtimeMs > mtime);

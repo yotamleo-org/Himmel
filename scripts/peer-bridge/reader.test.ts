@@ -15,7 +15,6 @@ function fakeRoot(token: string) {
   return root;
 }
 
-// A stub `claude` that records what it was given into `rec`, then runs `body`.
 function stub(rec: string, body: string): string {
   const bin = tmp("peer-reader-bin-");
   const file = join(bin, "claude");

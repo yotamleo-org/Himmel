@@ -27,17 +27,14 @@ fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/mcp-v1-gate.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
-# mkrepo <name>: an empty git repo at $T/<name>; echoes the path.
 mkrepo() {
     mkdir -p "$T/$1" && git -C "$T/$1" init -q && printf '%s' "$T/$1"
 }
-# put <repo> <relpath> <content>: write and stage a file.
 put() {
     mkdir -p "$(dirname "$1/$2")"
     printf '%s\n' "$3" > "$1/$2"
     git -C "$1" add -- "$2"
 }
-# run <repo>: run the gate; sets OUT and RC.
 run() { OUT="$(bash "$LINT" "$1" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 

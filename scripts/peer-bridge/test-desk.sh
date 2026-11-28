@@ -22,7 +22,6 @@ done
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/peer-desk-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 
-# A stub claude that records its cwd, mode, PEER_DESK and arguments.
 BIN="$tmp/bin"
 mkdir -p "$BIN"
 cat > "$BIN/claude" <<'STUB'
@@ -38,7 +37,6 @@ printf '%s\n' "$@" > "$rec/args"
 STUB
 chmod +x "$BIN/claude"
 
-# new_home: a temp HOME with the state dir, the key dir, peers.json and a key.
 new_home() {
     H="$(mktemp -d "$tmp/h.XXXXXX")" || exit 1
     S="$H/.himmel/peer-bridge"
@@ -54,7 +52,7 @@ new_home() {
     chmod 600 "$C/peers.json"
 }
 
-run_desk() { # run_desk <peer> -> sets REC and rc
+run_desk() {
     REC="$(mktemp -d "$tmp/rec.XXXXXX")" || exit 1
     HOME="$H" PATH="$BIN:$PATH" STUB_REC="$REC" bash "$DESK" "$1" > "$REC/out" 2> "$REC/err"
     rc=$?

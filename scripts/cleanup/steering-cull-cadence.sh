@@ -68,9 +68,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# live_chief <repo>: print the session name of the newest held *-chief / *-console queue
-# lock ("" if none). Lines look like `slug=<user>__<repo>__<session> ... age=<n>s
-# status=<TOKEN>`; a lock the sweep cannot vouch for is not live.
 live_chief() {
     local line slug age st best="" best_age=-1
     while IFS= read -r line; do
@@ -89,7 +86,6 @@ live_chief() {
 
 abs_dir() { (cd "$1" 2>/dev/null && pwd); }
 
-# json_field <field>: print one string field of the JSON on stdin ("" if absent).
 json_field() {
     node -e '
         let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
@@ -117,7 +113,6 @@ cmd_run() {
         echo "ERR steering-cull: STEERING_CULL_BACKEND='${STEERING_CULL_BACKEND:-}' is not accepted: claude-cli or claude-api only" >&2; return 1; }
     case "$backend" in
         claude-cli)
-            # bank-preflight gate: anything but PROCEED is a quiet skip, not a failure.
             if [ -n "${STEERING_CULL_PREFLIGHT_CMD:-}" ]; then pf="$("$STEERING_CULL_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"
             else pf="$(bash "$repo/scripts/lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi
             case "$pf" in
@@ -148,11 +143,9 @@ cmd_run() {
 ${files}
 Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines> — <why>. LOW = a line that is duplicated, derivable from the repo, or a stale pointer. MEDIUM = anything that changes behaviour or needs judgement."
     if [ "$backend" = "claude-api" ]; then
-        # the lane owns --tools/--allowedTools: HIMMEL_API_TOOLS=Read is its Read-only grant.
         ( cd "$repo" && HIMMEL_API_TOOLS=Read HIMMEL_API_KIND=cull "$claude" -p "$prompt" \
             --model sonnet --output-format json --permission-mode plan --max-budget-usd "${STEERING_CULL_API_BUDGET_USD:-0.50}" ) > "$out" 2> "$STATE_DIR/last-run.err"
     else
-        # claude -p bills an exported API key outside the API lane's accounting
         ( cd "$repo" && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
             "$claude" -p "$prompt" \
             --model sonnet --output-format json --permission-mode plan --tools Read --allowedTools Read ) > "$out" 2> "$STATE_DIR/last-run.err"
@@ -199,7 +192,6 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     fi
     root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
     inbox="$root/consoles/$chief.md"
-    # A test on the station never writes a real bridge inbox; only exit 77 refuses.
     guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check steering-cull-inbox "$inbox" || guard_rc=$?
     if [ "$guard_rc" = 77 ]; then
@@ -213,8 +205,6 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     return 1
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -246,7 +236,7 @@ cmd_arm() {
         esac
     done
     [ -n "$pdir" ] || { echo "ERR steering-cull: --proposal-dir is required" >&2; return 1; }
-    case "$pdir" in /*) ;; *) pdir="$PWD/$pdir" ;; esac  # cron runs from another cwd
+    case "$pdir" in /*) ;; *) pdir="$PWD/$pdir" ;; esac
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR steering-cull: --day must be 0-6, got: $day" >&2; return 1; }
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR steering-cull: --time must be HH:MM, got: $time" >&2; return 1; }
     if [ -n "$backend" ]; then
@@ -269,13 +259,11 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/steering-cull-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY steering-cull: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" steering-cull-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -289,7 +277,6 @@ cmd_arm() {
             printf 'export STEERING_CULL_BACKEND=claude-api HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=%q\n' "$acct"
         elif [ "$backend" = "claude-cli" ]; then
             printf 'export STEERING_CULL_BACKEND=claude-cli\n'
-            # cron cannot read the macOS Keychain login: the claude-cli runner loads the token file.
             cadence_oauth_token_lines
         fi
         printf 'log=%q\n' "$RUNNER_DIR/steering-cull-cadence.log"
@@ -321,7 +308,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "steering-cull-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY steering-cull: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" steering-cull-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

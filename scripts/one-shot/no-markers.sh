@@ -22,7 +22,7 @@ TOK="pony""tail:"
 
 die() { echo "no-markers: $*" >&2; exit 2; }
 
-exempt() { # paths on stdin -> those under a whole-file allow row
+exempt() {
     LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode=exempt
 }
 
@@ -53,7 +53,7 @@ EOF
     echo "no-markers: PASS, only whole-file rows and held paths carry a marker"
 }
 
-count_removed() { # count_removed <base> <draft>
+count_removed() {
     local base="$1" draft="$2" diff ex counts rem add rows net
     [ -r "$draft" ] || die "cannot read draft $draft"
     diff="$(git diff -U0 --text --no-color --no-ext-diff --no-renames "$base...HEAD")" || die "git diff $base...HEAD failed"

@@ -142,8 +142,6 @@
 # 96 a chokepoint seam differs from the session's launch env.
 set -uo pipefail
 
-# The consent is read from the policy dir, so the seam that moves that dir is
-# refused when it differs from the session's launch env.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -159,8 +157,6 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 LIB="$ROOT/scripts/lib/load-dotenv.sh"
 # shellcheck source=../lib/load-dotenv.sh
 . "$LIB"
-# Every write below leaves an audit row against one backup of the
-# full set. A checkout without the lib (a fixture copy) writes unaudited.
 if [ -f "$ROOT/scripts/lib/config-audit.sh" ]; then
     # shellcheck source=../lib/config-audit.sh
     . "$ROOT/scripts/lib/config-audit.sh"
@@ -188,14 +184,12 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ -n "$envfile" ] || envfile=$(_load_dotenv_envfile "")
-# A missing .env still leaves any owed backup scrub to finish, so the run goes on to find out.
 no_env=0
 if [ -z "$envfile" ] || [ ! -f "$envfile" ]; then
     no_env=1
 else
     case "$envfile" in /*) ;; *) envfile="$(cd "$(dirname "$envfile")" && pwd)/${envfile##*/}" ;; esac
 fi
-# The default follows the current directory's git root: inside another repository that is another project's file.
 if [ "$yes" -eq 1 ] && [ "$env_given" -eq 0 ] && [ "$no_env" -eq 0 ] && [ "$dry" -eq 0 ]; then
     primary=$(_load_dotenv_primary_for "$ROOT" 2>/dev/null) || primary=""
     if ! { [ "$envfile" -ef "$ROOT/.env" ] || { [ -n "$primary" ] && [ "$envfile" -ef "$primary/.env" ]; } \
@@ -210,8 +204,6 @@ confdir=$(_himmel_config_dir)
 store_rel="~/.config/secrets/himmel.env"
 store="$HOME/.config/secrets/himmel.env"
 
-# Where a quote opened at the start of a value closes: the position in <s>, or 0. A
-# double quote is escaped by a backslash; a single quote is literal.
 CLOSEAT='function closeat(s, q,   n, j, c) {
     n = length(s)
     for (j = 1; j <= n; j++) {
@@ -221,14 +213,6 @@ CLOSEAT='function closeat(s, q,   n, j, c) {
     }
     return 0
 }'
-# The one reader of an env file's structure: plan, read, removal and the private copy of the
-# secrets all take their entries from this table, so none of them can disagree about where an
-# entry ends. One record per entry, in file order: "<first line> <last line> <name>". An entry is
-# a line with an `=` outside any quoted value. A value that opens a quote its line does not close
-# runs on to the line that closes it, whatever the name before the `=` (`export A='x` and
-# `my-key='x` open one too): the lines inside are that value's, never entries. A quote that never
-# closes runs to the end of the file, and <last line> is `open`. <name> is the key when it is a
-# valid name, `export:KEY` for an `export KEY=` line, and `-` for any other.
 # shellcheck disable=SC2016 # awk program text, not shell
 ENTRY_TABLE="$CLOSEAT"'
 { l = $0; sub(/\r$/, "", l) }
@@ -249,37 +233,29 @@ l ~ /^[[:space:]]*#/ { next }
     print NR, NR, n
 }
 END { if (inq) print first, "open", name }'
-entry_table() { awk "$ENTRY_TABLE" "$1"; }  # <file>
-# Key names: the valid names of the entries, once each.
+entry_table() { awk "$ENTRY_TABLE" "$1"; }
 # shellcheck disable=SC2016 # awk program text, not shell
-key_names() { entry_table "$1" | awk '$3 !~ /^(-|export:)/ && !($3 in seen) { seen[$3] = 1; print $3 }'; }  # <file>
-# The first entry of a key: "<first line> <last line>", or `open` when any entry of the key never
-# closes; 1 when the key has none.
+key_names() { entry_table "$1" | awk '$3 !~ /^(-|export:)/ && !($3 in seen) { seen[$3] = 1; print $3 }'; }
 # shellcheck disable=SC2016 # awk program text, not shell
-entry_span() {  # <file> <key>
+entry_span() {
     entry_table "$1" | awk -v k="$2" '$3 == k { if ($2 == "open") o = 1; if (s == "") s = $1 " " $2 }
         END { if (s == "") exit 1; print (o ? "open" : s) }'
 }
-several_lines() {  # <file> <key>: the key's first entry runs over several lines, or an entry of it never closes
+several_lines() {
     local span
     span=$(entry_span "$1" "$2") || return 1
     [ "$span" = open ] || [ "${span% *}" != "${span#* }" ]
 }
-# Any entry of the key, a later duplicate too, runs over several lines or never closes.
 # shellcheck disable=SC2016 # awk program text, not shell
-several_any() {  # <file> <key>
+several_any() {
     entry_table "$1" | awk -v k="$2" '$3 == k && ($2 == "open" || $2 != $1) { f = 1 } END { exit !f }'
 }
-# The key has more than one entry. A store by value reads the first one and the removal takes them all, so a later one would reach no store.
 # shellcheck disable=SC2016 # awk program text, not shell
-repeated_key() {  # <file> <key>
+repeated_key() {
     entry_table "$1" | awk -v k="$2" '$3 == k { n++ } END { exit !(n > 1) }'
 }
-# The file's lines with only (mode only) or without (mode drop) the entries named in <set> (" A B "). An
-# entry goes whole, a quoted value over several lines included. An entry of the set whose quote never
-# closes fails the call: nothing is copied or cut past a span the table did not close.
 # shellcheck disable=SC2016 # awk program text, not shell
-entry_filter() {  # <only|drop> <set> <file>
+entry_filter() {
     entry_table "$3" > "$work/entries" || return 1
     awk -v mode="$1" -v set="$2" -v tab="$work/entries" '
         BEGIN { while ((getline t < tab) > 0) {
@@ -288,20 +264,18 @@ entry_filter() {  # <only|drop> <set> <file>
         { if (((NR in pick) ? 1 : 0) == (mode == "only")) print }
         END { exit bad }' "$3"
 }
-entry_line() {  # <file> <key>: the first line of the key's real entry (never a line inside another key's quoted value); 1 when none
+entry_line() {
     local span
     span=$(entry_span "$1" "$2") || return 1
     [ "$span" != open ] || return 1
     sed -n "${span%% *}p" "$1"
 }
-# What _load_dotenv_extract prints for the key, read from its real entry line alone, so a
-# NAME= line inside another key's quoted value is never the one it finds.
-env_extract() {  # <file> <key>
+env_extract() {
     local line
     line=$(entry_line "$1" "$2") || return 0
     printf '%s\n' "$line" | _load_dotenv_extract /dev/stdin "$2"
 }
-entry_value() {  # <file> <key>: the value the reader would see, one quote pair dropped; 1 when the quote never closes
+entry_value() {
     local span line v
     span=$(entry_span "$1" "$2") || return 1
     [ "$span" != open ] || return 1
@@ -313,7 +287,6 @@ entry_value() {  # <file> <key>: the value the reader would see, one quote pair 
         fi
         printf '%s' "$v"
     else
-        # the lines of the span: after the opening quote, the lines between, then up to the closing quote
         awk -v first="${span% *}" -v last="${span#* }" "$CLOSEAT"'
             NR < first || NR > last { next }
             { l = $0; sub(/\r$/, "", l) }
@@ -326,7 +299,6 @@ entry_value() {  # <file> <key>: the value the reader would see, one quote pair 
 names="" open_key="" open_line=""
 if [ "$no_env" -eq 0 ]; then
     names=$(key_names "$envfile")
-    # The entry whose quote never closes runs to the end of the file: the key that holds it stays whole on every route.
     open_rec=$(entry_table "$envfile" | awk '$2 == "open" { print $1, $3 }')
     open_line=${open_rec% *} open_key=${open_rec#* }
 fi
@@ -335,26 +307,22 @@ keep=" "
 if [ -f "$confdir/env-keep.txt" ]; then
     keep=" $(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$confdir/env-keep.txt" | grep . | tr '\n' ' ')"
 fi
-# himmel's keys: every name .env.example sets, commented or not.
 owned=" $(sed -n 's/^#\{0,1\}[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$ROOT/.env.example" 2>/dev/null | tr '\n' ' ')"
 is_owned() {
     case "$owned" in *" $1 "*) return 0 ;; esac
     [ "$(_himmel_key_class "$1")" != secret ]
 }
 
-# A name given with --keys must be a key of the file: a typo is a usage error, with
-# nothing written. A himmel key in the list moves by its own route, named or not.
 for key in $(printf '%s' "$keys_arg" | tr ',' ' '); do
     if ! grep -qxF -- "$key" <<<"$names"; then
         echo "migrate-env: --keys $key is not a key in ${envfile:-the .env}; nothing written." >&2
         exit 2
     fi
 done
-unowned_chosen() {  # <key>
+unowned_chosen() {
     [ "$unowned_all" -eq 1 ] || case ",$keys_arg," in *",$1,"*) return 0 ;; *) return 1 ;; esac
 }
 
-# key_names skips an `export NAME=` line, and the readers do not read one: himmel's own get a plan row.
 export_keys=""
 if [ "$no_env" -eq 0 ]; then
     while IFS= read -r key; do
@@ -362,8 +330,6 @@ if [ "$no_env" -eq 0 ]; then
     done < <(entry_table "$envfile" | awk '$3 ~ /^export:/ { print substr($3, 8) }' | sort -u)
 fi
 
-# The secret key set and the keyring state both come from the resolver, the one
-# owner of each (I4): no list of secrets lives here.
 hs="$ROOT/scripts/lib/himmel-secrets"
 if ! secret_names_out=$(bash "$hs" names --class secret 2>/dev/null); then
     echo "migrate-env: cannot read the secret names from $hs; nothing migrated." >&2
@@ -373,11 +339,9 @@ secret_names=" $(printf '%s\n' "$secret_names_out" | tr '\n' ' ')"
 kstate=$(bash "$hs" status 2>/dev/null | sed -n 's/^keyring: //p')
 backend_ok=0
 [ "$kstate" != unlocked ] || backend_ok=1
-# An emptied .env still has a legacy secrets file to import once the keyring is up.
 empty_env=0
 if [ "$no_env" -eq 1 ] || { [ -z "$names" ] && [ -z "$export_keys" ] && { [ "$backend_ok" -eq 0 ] || [ ! -s "$store" ]; }; }; then empty_env=1; fi
 
-# With no keyring: readers of each secret, the first tracked file naming it, docs excluded.
 secrets=""
 if [ "$backend_ok" -eq 0 ]; then
     for key in $names; do
@@ -391,7 +355,6 @@ readers="" have_git=1
 if [ -n "$secrets" ]; then
     pats=()
     for key in $secrets; do pats[${#pats[@]}]="-e"; pats[${#pats[@]}]="$key"; done
-    # git grep exits 1 for no match; anything else means the search failed.
     hits=$(git -C "$ROOT" grep -I -w -F -o "${pats[@]}" -- . ':!*.md' ':!docs/' ':!.env.example' \
         ':!scripts/himmelctl/lib/secrets-manifest.json' \
         ':!scripts/setup/migrate-env*' ':!scripts/setup/test-migrate-env*' 2>/dev/null)
@@ -403,29 +366,25 @@ if [ -n "$secrets" ]; then
 fi
 
 config_keys=() policy_keys=() secret_keys=() file_keys=() legacy_keys=() own_keys=() plan="" stay_secrets="" incomplete=0 unowned_left=""
-# The shell loader drops an unquoted trailing comment and the node readers keep it,
-# so such a line would read differently after the move: it stays.
-has_inline_comment() {  # <key>
+has_inline_comment() {
     local line ext
     line=$(entry_line "$envfile" "$1" | tr -d '\r')
     ext=$(env_extract "$envfile" "$1")
     [ "$(_load_dotenv_trim "${line#*=}")" != "$(_load_dotenv_trim "${ext#*=}")" ]
 }
-blank_line() {  # <key>: the readers see no value on its first line
+blank_line() {
     local v
     v=$(env_extract "$envfile" "$1")
     [ -z "$(_load_dotenv_trim "${v#*=}")" ]
 }
-# A name the process environment of every program already uses: moving it to the keyring and
-# clearing it from the systemd user manager would break a login, so it is never moved.
-env_class_name() {  # <key>
+env_class_name() {
     case "$1" in
         PATH|HOME|SHELL|USER|LOGNAME|PWD|OLDPWD|SHLVL|TERM|TERMINFO|LANG|LANGUAGE|LC_*|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|\
         XDG_*|DBUS_*|TMPDIR|TMP|TEMP|EDITOR|VISUAL|PAGER|BROWSER|HOSTNAME|SSH_*|GPG_*|LD_*|MANPATH|PYTHONPATH|NODE_PATH|_) return 0 ;;
     esac
     return 1
 }
-plan_own() {  # <key> <label>: a name outside the manifest that the user chose; sets one plan row
+plan_own() {
     local key=$1 label=$2 val
     if env_class_name "$key"; then
         plan="$plan  $key  $label  stays (a process environment name, never moved)"$'\n'
@@ -445,7 +404,6 @@ plan_own() {  # <key> <label>: a name outside the manifest that the user chose; 
 }
 for key in $names; do
     if ! is_owned "$key"; then
-        # An unowned name moves only when the user names it (--keys) or accepts every one (--unowned).
         if unowned_chosen "$key"; then
             plan_own "$key" unowned
         else
@@ -456,20 +414,17 @@ for key in $names; do
     fi
     class=$(_himmel_key_class "$key")
     if [ "$key" = "$open_key" ]; then
-        # Its quote never closes, so every line after it is its value: it stays, and no line of it or after it is moved or removed.
         [ "$class" != secret ] || stay_secrets="$stay_secrets $key"
         case "$class" in policy) label="config (policy)" ;; *) label=$class ;; esac
         plan="$plan  $key  $label  stays (its quote never closes)"$'\n'
         continue
     fi
     if [ "$class" != secret ] && several_any "$envfile" "$key"; then
-        # himmel.conf and config.json .policy take one line per key: a copy would cut the value at its first line and the removal would take the rest.
         case "$class" in policy) label="config (policy)" ;; *) label=$class ;; esac
         plan="$plan  $key  $label  stays (its value runs over several lines)"$'\n'
         continue
     fi
     if repeated_key "$envfile" "$key"; then
-        # Every store takes one entry (the first) and the removal takes them all, so a later entry would reach no store: the key stays on every route.
         [ "$class" != secret ] || stay_secrets="$stay_secrets $key"
         case "$class" in policy) label="config (policy)" ;; *) label=$class ;; esac
         plan="$plan  $key  $label  stays (it has several entries; keep one)"$'\n'
@@ -477,7 +432,6 @@ for key in $names; do
     fi
     case "$class" in
         config)
-            # An env-only key has no himmel.conf reader: it stays in .env, as in migrate-env-config.sh.
             if _himmel_env_only_key "$key"; then plan="$plan  $key  config  stays (env-only: no himmel.conf reader)"$'\n'
             elif has_inline_comment "$key"; then plan="$plan  $key  config  stays (its .env line has an inline comment the readers do not agree on; remove the comment to move it)"$'\n'
             else config_keys[${#config_keys[@]}]="$key"; plan="$plan  $key  config  → ~/.himmel/himmel.conf"$'\n'; fi ;;
@@ -487,7 +441,6 @@ for key in $names; do
             if case "$keep" in *" $key "*) true ;; *) false ;; esac; then
                 stay_secrets="$stay_secrets $key"; plan="$plan  $key  secret  kept (env-keep)"$'\n'
             elif case "$secret_names" in *" $key "*) false ;; *) true ;; esac; then
-                # In .env.example but not in the manifest: the user's to name, like an unowned name.
                 if unowned_chosen "$key"; then
                     plan_own "$key" secret
                 else
@@ -497,7 +450,6 @@ for key in $names; do
             elif blank_line "$key"; then
                 stay_secrets="$stay_secrets $key"; plan="$plan  $key  secret  stays (blank in .env: no value)"$'\n'
             elif [ "$backend_ok" -eq 1 ]; then
-                # A quoted value over several lines is read whole and removed whole, so it takes the same road as a named key.
                 if several_lines "$envfile" "$key"; then
                     own_keys[${#own_keys[@]}]="$key"; plan="$plan  $key  secret  → keyring (value over several lines)"$'\n'
                 else
@@ -510,7 +462,6 @@ for key in $names; do
                 elif [ -n "$reader" ]; then
                     stay_secrets="$stay_secrets $key"; plan="$plan  $key  secret  stays (no keyring; read by $reader)"$'\n'
                 elif several_any "$envfile" "$key"; then
-                    # the legacy file takes one line per entry: a value over several lines stays whole in .env
                     stay_secrets="$stay_secrets $key"; plan="$plan  $key  secret  stays (no keyring; its value runs over several lines)"$'\n'
                 else
                     file_keys[${#file_keys[@]}]="$key"; plan="$plan  $key  secret  → $store_rel (no keyring)"$'\n'
@@ -523,7 +474,6 @@ for key in $export_keys; do
     [ "$class" != secret ] || stay_secrets="$stay_secrets $key"
     plan="$plan  $key  $class  stays (an export line: the readers do not read it; remove export to move it)"$'\n'
 done
-# A legacy secrets file moves into the keyring too, once there is one.
 if [ "$backend_ok" -eq 1 ] && [ "$no_env" -eq 0 ] && [ -s "$store" ]; then
     for key in $(key_names "$store"); do
         case "$keep" in *" $key "*) continue ;; esac
@@ -567,9 +517,7 @@ apply_cmd=$(printf 'bash %q --env %q -y' "$HERE/migrate-env.sh" "$envfile")
 [ -z "$keys_arg" ] || apply_cmd="$apply_cmd$(printf ' --keys %q' "${keys_arg#,}")"
 [ "$unowned_all" -eq 0 ] || apply_cmd="$apply_cmd --unowned"
 
-# A copy beside the file (same mode) renamed over it, so a failed write leaves
-# the file whole; a symlink is followed to its target, so the link stays.
-replace_file() {  # <new content file> <dest>
+replace_file() {
     local dest="$2" link hops=0 tmp
     while [ -L "$dest" ]; do
         hops=$((hops + 1)); [ "$hops" -le 40 ] || return 1
@@ -584,23 +532,22 @@ replace_file() {  # <new content file> <dest>
     return 1
 }
 
-# --- the backups and the legacy file keep every secret line the keyring does not hold ---
 final_rc=0 scrubbed=0
-drop_lines() {  # <set of names> <file>: the file without those keys' lines (`export NAME=` too); mode kept
+drop_lines() {
     awk -v set="$1" '{ l = $0; sub(/\r$/, "", l) }
         l ~ /^[[:space:]]*#/ { print; next }
         { i = index(l, "="); k = substr(l, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); sub(/^export[[:space:]]+/, "", k) }
         i && k != "" && index(set, " " k " ") { next }
         { print }' "$2" > "$work/scrub.new" && replace_file "$work/scrub.new" "$2"
 }
-lines_for() {  # <set of names> <file>: the names of the set the file has a line for (`export NAME=` too)
+lines_for() {
     [ -f "$2" ] || return 0
     awk -v set="$1" '{ l = $0; sub(/\r$/, "", l) }
         l ~ /^[[:space:]]*#/ { next }
         { i = index(l, "="); if (!i) next; k = substr(l, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); sub(/^export[[:space:]]+/, "", k) }
         k != "" && index(set, " " k " ") && !(k in seen) { seen[k] = 1; print k }' "$2"
 }
-line_values() {  # <name> <file>: each real value of the key's lines, parsed as the readers parse one; empty and quoted-empty are none
+line_values() {
     local l
     while IFS= read -r l; do
         l=$(_load_dotenv_extract /dev/stdin X <<<"X=$l")
@@ -611,13 +558,13 @@ line_values() {  # <name> <file>: each real value of the key's lines, parsed as 
         { i = index(l, "="); if (!i) next; n = substr(l, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", n); sub(/^export[[:space:]]+/, "", n) }
         n == k { print substr(l, i + 1) }' "$2" 2>/dev/null)
 }
-real_names() {  # <file>: the manifest-secret keys with a real value in the file
+real_names() {
     local n
     for n in $(lines_for "$secret_names" "$1" 2>/dev/null); do
         [ -z "$(line_values "$n" "$1")" ] || echo "$n"
     done
 }
-list_backups() {  # sets env_backups and ca_backups: the plain files a scrub walks
+list_backups() {
     local f
     env_backups=() ca_backups=()
     for f in "$bdir"/*; do
@@ -627,9 +574,7 @@ list_backups() {  # sets env_backups and ca_backups: the plain files a scrub wal
         if [ -f "$f" ] && [ ! -L "$f" ]; then ca_backups[${#ca_backups[@]}]="$f"; fi
     done
 }
-# A line leaves only on a keyring match. .env is no copy: a restore overwrites it from the backup, so a line dropped
-# because .env holds it would be lost with that .env. An env-keep key has no keyring reader, so it never leaves.
-covered_in() {  # <file>...: sets covered, the keys these files may lose: every real value in them equals the user-scope item
+covered_in() {
     local n f vals names
     covered=" "
     names=$(for f in "$@"; do lines_for "$secret_names" "$f"; done 2>/dev/null | sort -u)
@@ -639,7 +584,7 @@ covered_in() {  # <file>...: sets covered, the keys these files may lose: every 
         if [ -n "$vals" ]; then printf '%s\n' "$vals"; fi | bash "$hs" same-value "$n" 2>/dev/null && covered="$covered$n "
     done
 }
-name_kept() {  # names the keys the backups keep, or says why they cannot be compared; prints no value
+name_kept() {
     local f n k m s all="" would id reason="the keyring's user-scope item does not hold that value, or env-keep names the key, so the line stays."
     local wide_reason="they run over several lines, and the scrub compares single-line entries only, so they stay; remove that copy by hand once the keyring serves the values."
     list_backups
@@ -660,9 +605,7 @@ name_kept() {  # names the keys the backups keep, or says why they cannot be com
         covered_in "$f"
         k="" m=""
         for n in $(real_names "$f"); do
-            # a name this run stored by value is named by the plaintext WARN, not compared line by line
             case "${own_stored:- }" in *" $n "*) continue ;; esac
-            # an earlier run's value over several lines is never compared with the item: say so, not that the keyring lacks it
             if several_lines "$f" "$n"; then m="$m $n"
             else case "$covered" in *" $n "*) ;; *) k="$k $n" ;; esac; fi
         done
@@ -688,7 +631,7 @@ name_kept() {  # names the keys the backups keep, or says why they cannot be com
         fi
     done
 }
-pending_scrub() {  # sets pend, how many backup files a scrub would change; a failed count sets final_rc=1
+pending_scrub() {
     local f out
     pend=0
     list_backups
@@ -704,7 +647,7 @@ pending_scrub() {  # sets pend, how many backup files a scrub would change; a fa
         final_rc=1
     fi
 }
-scrub_backups() {  # sets scrubbed=1; a failure sets final_rc=1; a kept line is named
+scrub_backups() {
     local f
     scrubbed=1
     list_backups
@@ -721,9 +664,7 @@ scrub_backups() {  # sets scrubbed=1; a failure sets final_rc=1; a kept line is 
     name_kept
     names_owed=0
 }
-# Moving live credentials is a step a person starts (OS-1): -y, a terminal and no agent
-# session, whichever way the other keys were allowed. The consent does not stand in for them.
-secrets_gate() {  # sets secrets_refusal; empty = the secrets stage may run
+secrets_gate() {
     secrets_refusal=""
     if [ -n "${CLAUDECODE:-}" ]; then secrets_refusal="an agent session cannot move secrets"
     elif [ ! -t 0 ]; then secrets_refusal="no terminal to move secrets at"
@@ -761,7 +702,6 @@ poldir=$(_himmel_policy_dir) || { echo "migrate-env: cannot read this account's 
 for f in ${envfile:+"$envfile".migrate.[0-9]*} "$confdir"/*.migrate.[0-9]* "$poldir"/*.migrate.[0-9]* "$bdir"/*.migrate.[0-9]* "${store%/*}"/*.migrate.[0-9]*; do
     [ -f "$f" ] && echo "migrate-env: WARN a copy an earlier interrupted run left, which can hold secrets: $f; check it, then delete it."
 done
-# -y at a terminal outside an agent session is the operator's own prompt: the consent is not read, so the printed command is true.
 at_prompt=0
 if [ "$yes" -eq 1 ] && [ -t 0 ] && [ -z "${CLAUDECODE:-}" ]; then at_prompt=1; fi
 consent=0 cv=""
@@ -783,9 +723,6 @@ else
     fi
 fi
 if [ "$consent" -eq 1 ]; then
-    # The consent covers this checkout's own .env moving into this account's
-    # own ~/.himmel, and never writes a gate-policy key: those move only at the
-    # operator's own prompt, so an agent cannot fill policy through it.
     if ! [ "$envfile" -ef "$ROOT/.env" ]; then
         echo "migrate-env: the consent covers only this checkout's .env, not $envfile; nothing written."
         printf 'Run this at your own prompt:\n  %s\n' "$apply_cmd"
@@ -817,14 +754,12 @@ if [ "$consent" -eq 0 ] && [ "$yes" -ne 1 ]; then
     exit 3
 fi
 
-# A killed run leaves its copy beside .env, holding secrets: a dead pid's goes, a live run's stays. $work, mode 700, stays after a SIGKILL.
 for f in "$envfile".migrate.*; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     case "${f##*.migrate.}" in ''|*[!0-9]*) continue ;; esac
     kill -0 "${f##*.migrate.}" 2>/dev/null || rm -f "$f"
 done
 
-# --- backup ---
 backup="$bdir/env.$(date -u +%Y%m%dT%H%M%SZ).$$"
 if ! { mkdir -p "$bdir" && chmod 700 "$bdir" && cp "$envfile" "$backup" && chmod 600 "$backup" \
     && cmp -s "$envfile" "$backup"; } 2>/dev/null; then
@@ -842,9 +777,7 @@ restore_hint() {
         echo "restore: cp $backup $envfile"
         echo "the backup can hold your secrets until a scrub; remove it once you are happy: rm $backup"
     fi
-    # The scrub knows the manifest's single-line secrets only: a named or several-line value stays in every copy.
     if [ -n "$plain" ]; then
-        # every earlier run copied .env first, so the older backups hold these entries too
         for f in "$bdir"/*; do
             [ -f "$f" ] && [ ! -L "$f" ] && [ "$f" != "$backup" ] || continue
             for n in $plain; do
@@ -857,16 +790,13 @@ restore_hint() {
     fi
 }
 ca_bid=$(HIMMEL_CONFIG_AUDIT_ENV_FILE="$envfile" config_audit_pre "$poldir/config.json" migrate-env.sh)
-ca_post() {  # <file> <action>
+ca_post() {
     HIMMEL_CONFIG_AUDIT_ENV_FILE="$envfile" config_audit_post "$ca_bid" "$1" "$2" migrate-env.sh
 }
 
-# The readers, run with the keys only in .env (an empty HOME, the policy dir
-# pointed at it) or only in their new place (the real HOME, an empty .env), in
-# one scratch checkout.
 git init -q "$work/repo" && : > "$work/repo/.env"
 mkdir -p "$work/home"
-read_shell() {  # <home> <reader> KEY... — KEY=value lines, for comparing only
+read_shell() {
     local follow=${HIMMEL_POLICY_FOLLOWS_HOME-}
     [ "$1" != "$work/home" ] || follow=1
     # shellcheck disable=SC2016 # expanded by the child shell
@@ -876,7 +806,7 @@ read_shell() {  # <home> <reader> KEY... — KEY=value lines, for comparing only
         else load_dotenv --root "$PWD" "$@" || exit 1; fi
         for k; do printf "%s=%s\n" "$k" "${!k-}"; done' _ "$LIB" "$2" "${@:3}" 2>/dev/null
 }
-value_of() {  # <lines> <key>, one dotenv quote pair dropped
+value_of() {
     printf '%s\n' "$1" | awk -v k="$2" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2)
         c = substr(v, 1, 1); if (length(v) > 1 && (c == "\"" || c == "'\''") && substr(v, length(v), 1) == c) v = substr(v, 2, length(v) - 2)
         print v; exit }'
@@ -895,12 +825,10 @@ if [ -n "$policy_all" ]; then
     fi
 fi
 
-write_policy() {  # <force 0|1> KEY...: the .env values into config.json .policy
+write_policy() {
     local force=$1 key line
     shift
     mkdir -p "$poldir" 2>/dev/null || return 1
-    # Values go to node on stdin, never argv. A key config.json already holds
-    # is kept unless force is 1.
     for key in "$@"; do
         line=$(env_extract "$envfile" "$key")
         printf '%s=%s\n' "$key" "$(_load_dotenv_trim "${line#*=}")"
@@ -926,7 +854,7 @@ write_policy() {  # <force 0|1> KEY...: the .env values into config.json .policy
         fs.renameSync(tmp, file);
     ' "$poldir/config.json" "$force" 2>/dev/null
 }
-set_line() {  # <in> <key> <line> <out>: <in> with the key's lines replaced by <line>; comments stay
+set_line() {
     NEWLINE="$3" awk -v k="$2" '{ l = $0; sub(/\r$/, "", l) }
         l ~ /^[[:space:]]*#/ { print; next }
         { i = index(l, "="); n = substr(l, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", n) }
@@ -935,8 +863,6 @@ set_line() {  # <in> <key> <line> <out>: <in> with the key's lines replaced by <
         END { if (!done) print ENVIRON["NEWLINE"] }' "$1" > "$4"
 }
 
-# Keys whose ~/.himmel side already holds a value, before anything is copied:
-# if verify finds one of these differing, the operator picks which side wins.
 held=" "
 for key in ${config_keys[@]+"${config_keys[@]}"}; do
     [ -f "$confdir/himmel.conf" ] && [ -n "$(_load_dotenv_extract "$confdir/himmel.conf" "$key")" ] && held="$held$key "
@@ -945,10 +871,7 @@ for key in ${policy_keys[@]+"${policy_keys[@]}"}; do
     [ -n "$(value_of "${policy_before-}" "$key")" ] && held="$held$key "
 done
 
-# --- copy ---
 if [ "${#config_keys[@]}" -gt 0 ]; then
-    # The copy step reads its input line by line and takes every behaviour key it finds, so it gets the entries of the keys that
-    # move and nothing else: an open key, a key that stays and a line inside another entry's quoted value never reach it.
     entry_filter only " ${config_keys[*]} " "$envfile" > "$work/env.copy" \
         || { echo "migrate-env: could not stage .env for the copy; no lines were removed from .env." >&2; exit 1; }
     if ! out=$(bash "$HERE/migrate-env-config.sh" --env "$work/env.copy" 2>&1); then
@@ -960,8 +883,6 @@ if [ "${#config_keys[@]}" -gt 0 ]; then
     ca_post "$confdir/himmel.conf" migrate
 fi
 if [ "${#policy_keys[@]}" -gt 0 ]; then
-    # A key config.json already holds is left alone; verify then says whether
-    # the two disagree.
     if ! write_policy 0 "${policy_keys[@]}"; then
         echo "migrate-env: could not write ~/.himmel/config.json; no lines were removed from .env." >&2
         restore_hint
@@ -969,7 +890,7 @@ if [ "${#policy_keys[@]}" -gt 0 ]; then
     fi
     ca_post "$poldir/config.json" migrate
 fi
-store_secret() {  # <key>
+store_secret() {
     local line have
     line=$(entry_line "$envfile" "$1" | tr -d '\r') || return 1
     have=$(_load_dotenv_extract "$store" "$1" 2>/dev/null)
@@ -996,13 +917,8 @@ if [ "${#file_keys[@]}" -gt 0 ]; then
     done
 fi
 
-# --- secrets to the keyring ---
-# import-env stores each key, reads it back from the keyring alone, and prints
-# stored|held|shadowed|failed|skipped NAME. Only `stored` keys leave .env (I3). It is
-# handed a private copy holding just the secrets this run moves, so a key the plan
-# left alone is never imported; the copy lives in $work, which is removed on exit.
 stored_keys=" " legacy_stored=" "
-run_import() {  # <file> <var for the stored names>: sets imp_out; returns 1 when the run must stop
+run_import() {
     local kf=() rc=0 st
     [ ! -f "$confdir/env-keep.txt" ] || kf=(--keep-file "$confdir/env-keep.txt")
     imp_out=$(bash "$hs" import-env ${kf[@]+"${kf[@]}"} "$1" 2>&1) || rc=$?
@@ -1041,20 +957,12 @@ if [ "${#legacy_keys[@]}" -gt 0 ]; then
         exit 1
     fi
 fi
-# Named, unowned and several-line entries: the value is parsed here, stored through
-# `himmel-secrets put-if-absent --stdin`, which checks and stores under the keyring's own
-# lock, and read back from the keyring alone (same-value). An entry whose store or
-# read-back fails stays in .env whole; the others still move.
-# An item the keyring already holds is never replaced: same value, the entry just leaves
-# the file; another value is `held`, as in import-env, and the entry stays (the keyring's
-# value may be the newer one, a rotated token for instance).
 own_stored=" " own_kept="" own_held=""
 for key in ${own_keys[@]+"${own_keys[@]}"}; do
     own_err="" own_state=""
     if ! own_val=$(entry_value "$envfile" "$key"); then
         own_err="its quote never closes"
     elif case "$own_val" in *$'\n'*) true ;; *) false ;; esac; then
-        # same-value compares line by line, so a value that repeats the item's line would pass as the same one
         own_err="a value with a newline inside it cannot be one keyring item"
     else
         own_out=$(printf '%s' "$own_val" | bash "$hs" put-if-absent --stdin "$key" 2>&1); own_rc=$?
@@ -1064,7 +972,6 @@ for key in ${own_keys[@]+"${own_keys[@]}"}; do
         else
             case "$own_out" in
                 "kept $key "*)
-                    # 0 the same value, 1 another value (held); anything else is a keyring that did not answer
                     printf '%s\n' "$own_val" | bash "$hs" same-value "$key" 2>/dev/null; cmp_rc=$?
                     case "$cmp_rc" in 0) own_state=same ;; 1) own_state=held ;; *) own_err="the keyring did not answer" ;; esac ;;
                 "stored $key")
@@ -1092,9 +999,8 @@ if [ -n "$own_kept" ]; then
     final_rc=1
 fi
 
-# --- verify ---
-verify_env="$envfile"   # the .env the readers compare against; a kept ~/.himmel value is swapped in
-verify_all() {  # sets bad and verified
+verify_env="$envfile"
+verify_all() {
     bad="" verified="load_dotenv"
     cp "$verify_env" "$work/repo/.env" || bad="${bad}verify: could not copy .env into the scratch checkout"$'\n'
     if [ "${#config_keys[@]}" -gt 0 ]; then
@@ -1108,7 +1014,6 @@ verify_all() {  # sets bad and verified
             || bad="${bad}verify: load_policy failed reading .env before the move"$'\n'
     fi
     if [ "${#config_keys[@]}" -gt 0 ]; then
-        # Each node reader is compared against its own value read from the real .env.
         if ! nodeout=$(node "$HERE/migrate-env-verify.mjs" "$work/repo" "$verify_env" "$work/home" "$HOME" "$ROOT" "${config_keys[@]}" 2>&1); then
             bad="$bad$(printf '%s\n' "$nodeout" | grep -E '^(MISMATCH|verify:) ')"$'\n'
             [ -n "$(printf '%s' "$bad" | tr -d '\n')" ] || bad="${bad}verify: the node readers failed to run"$'\n'
@@ -1142,8 +1047,6 @@ has_bad() { [ -n "$(printf '%s' "$bad" | tr -d '\n')" ]; }
 verify_all
 if has_bad; then
     printf '%s' "$bad" | grep .
-    # Every failure a key whose ~/.himmel side held a different value: the
-    # operator settles each one, then the readers run again.
     settle=1 keys=""
     while IFS= read -r line; do
         [ -n "$line" ] || continue
@@ -1158,7 +1061,6 @@ if has_bad; then
             # shellcheck disable=SC2088 # shown to the user as written, never expanded
             if [ "$(_himmel_key_class "$key")" = policy ]; then side="~/.himmel/config.json .policy"; else side="~/.himmel/himmel.conf"; fi
             printf '  %s: %s  vs  %s\n' "$key" "$envfile" "$side"
-            # Only the operator at a terminal settles a difference, never the consent.
             if [ "$consent" -eq 1 ]; then settle=0; continue; fi
             printf 'keep the value in [e] %s or [h] %s? [e/h] ' "$envfile" "$side"
             answer=""
@@ -1187,7 +1089,7 @@ if has_bad; then
         for key in $keep_him; do
             if [ "$(_himmel_key_class "$key")" = policy ]; then
                 keptvalue=$(value_of "$policy_before" "$key")
-                case "$keptvalue" in *' #'*) keptvalue="\"$keptvalue\"" ;; esac   # an unquoted ' #' reads as a comment
+                case "$keptvalue" in *' #'*) keptvalue="\"$keptvalue\"" ;; esac
                 keptline="$key=$keptvalue"
             else keptline=$(_load_dotenv_extract "$confdir/himmel.conf" "$key"); fi
             if set_line "$verify_env" "$key" "$keptline" "$work/env.verify.new" && mv -f "$work/env.verify.new" "$work/env.verify"; then
@@ -1209,7 +1111,6 @@ if has_bad; then
     fi
 fi
 
-# --- remove the moved lines; .env keeps its mode ---
 if ! cmp -s "$envfile" "$backup"; then
     echo "migrate-env: $envfile changed during the migration; no lines were removed from .env." >&2
     restore_hint
@@ -1218,14 +1119,11 @@ fi
 moved=" ${config_keys[*]-} ${policy_keys[*]-}${stored_keys}${own_stored}${file_keys[*]-} "
 # shellcheck disable=SC2086 # word-split key names
 moved_n=$(printf '%s\n' $moved | grep -c .)
-# A moved key's whole entry goes: a quoted value over several lines too, closing quote included. Never a span the table did not close.
 entry_filter drop "$moved" "$backup" > "$work/env.new" || {
     echo "migrate-env: could not build the new .env; no lines were removed from .env." >&2
     restore_hint
     exit 1
 }
-# A copy beside .env (same mode) renamed over it, so a failed write leaves
-# .env whole; a symlinked .env is rewritten in place to keep the link.
 next="$envfile.migrate.$$" rewrote=0
 if [ -L "$envfile" ]; then
     cat "$work/env.new" > "$envfile" && rewrote=1
@@ -1239,9 +1137,7 @@ if [ "$rewrote" -eq 0 ]; then
 fi
 ca_post "$envfile" migrate
 
-# --- scrub: the legacy file and the backups keep every secret line the keyring does not hold ---
 if [ "${#legacy_keys[@]}" -gt 0 ] && [ "$legacy_stored" != " " ]; then
-    # This file has no backup: a later duplicate with another value would be gone.
     covered_in "$store"
     legacy_drop=" " legacy_kept=""
     for key in $legacy_stored; do
@@ -1258,8 +1154,7 @@ elif [ "$backend_ok" -eq 1 ]; then
     printf '  %s\n' "$apply_cmd"
 fi
 
-# Every name that reached the keyring leaves the systemd user manager, whatever a login put there.
-clear_manager() {  # <names>: prints names, never a value
+clear_manager() {
     local n cleared="" failed="" held=0 after envargs=()
     if ! command -v systemctl >/dev/null 2>&1; then echo "systemd user manager: no systemctl here; nothing to clear."; return 0; fi
     if ! systemctl --user show-environment >/dev/null 2>&1; then
@@ -1281,7 +1176,6 @@ clear_manager() {  # <names>: prints names, never a value
         final_rc=1
     fi
     [ -z "$failed" ] || { echo "migrate-env: WARN unset-environment failed for:$failed"; final_rc=1; }
-    # The serving layer after the move, read with the names out of this process's environment.
     for n in "$@"; do envargs[${#envargs[@]}]="-u"; envargs[${#envargs[@]}]="$n"; done
     env "${envargs[@]}" bash "$hs" status "$@" 2>/dev/null | grep -v '^keyring:' | sed 's/^/  serving layer: /'
 }

@@ -47,8 +47,6 @@ case "$repo" in
 esac
 here="$(cd "$(dirname "$0")" && pwd)"
 
-# Pinned runner. Bump both together from the release's own "BEGIN SHA
-# linux-x64" line; GitHub stops serving jobs to a runner left too far behind.
 RUNNER_VERSION=2.338.2
 RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 RUNNER_DIR=/opt/actions-runner
@@ -59,8 +57,6 @@ apt-get install -y --no-install-recommends ca-certificates curl git jq unzip rsy
     nftables at 'ffmpeg=7:6.1.*' python3-venv \
     bubblewrap socat nodejs npm python-is-python3 zsh fish
 systemctl enable atd
-# ubuntu 24.04 refuses unprivileged user namespaces (AppArmor); the hosted
-# shard flips it with sudo, which `runner` lacks, so it is set at boot here.
 printf 'kernel.apparmor_restrict_unprivileged_userns = 0\n' > /etc/sysctl.d/60-himmel-ci-userns.conf
 sysctl --system >/dev/null 2>&1 || true
 if dpkg -s virtualbox-guest-utils >/dev/null 2>&1 || dpkg -s virtualbox-guest-x11 >/dev/null 2>&1; then
@@ -80,8 +76,6 @@ if sudo -l -U runner 2>/dev/null | grep -q "may run the following"; then
     echo "guest-provision: sudoers grants 'runner' something — refusing to bake this image" >&2
     exit 1
 fi
-# The job runs as `runner`; every other home (the ssh login the host drives
-# the VM through) stays unreadable to it.
 for h in /home/*; do
     [ "$h" = /home/runner ] || chmod 700 "$h"
 done

@@ -38,7 +38,6 @@ function parseArgs(argv: string[]) {
   return { peer, kind, replyTo, text, allowShape };
 }
 
-// Our open outbound threads and the sends of the last minute, for the `theirs` caps.
 function usage(peer: string, cfg: ReturnType<typeof readPeersFile>) {
   const dir = peerDir(peer);
   const threads = Threads.load(readChain(join(dir, "threads.jsonl")).filter(r => r.kind === "thread") as unknown as ThreadRec[], { peers: cfg.peers, clock: Date.now });

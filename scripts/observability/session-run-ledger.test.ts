@@ -126,8 +126,6 @@ test("subagent_id uses the native tool_use_id when present, and pairs determinis
   const input = { subagent_type: "Explore", description: "find the tests" };
   expect(subagentIdFor("s1", input, "toolu_abc123")).toBe("toolu_abc123");
   expect(subagentIdFor("s1", input, "  ")).toBe(subagentIdFor("s1", input));
-  // The fallback must pair a PRE with its POST, so it hashes only what both
-  // events carry unchanged — never a timestamp POST cannot re-derive.
   expect(subagentIdFor("s1", input)).toBe(subagentIdFor("s1", { ...input }));
   expect(subagentIdFor("s1", input)).not.toBe(subagentIdFor("s2", input));
   expect(subagentIdFor("s1", input).length).toBe(12);
@@ -176,7 +174,6 @@ test("SessionEnd folds the transcript stats in, and prefers a payload field over
   };
   expect(recordFromPayload("session-end", { session_id: "a1b2", reason: "logout", permission_mode: "auto" }, NOW_ISO, null, stats))
     .toMatchObject({ v: 2, model: "claude-opus-4-8", effort: null, duration_s: 12465, tool_calls: 221, tool_call_errors: 8, context_tokens: 700697, permission_mode: "auto" });
-  // A payload that DOES carry the model wins over the transcript-derived one.
   expect(recordFromPayload("session-end", { session_id: "a1b2", model: "claude-fable-5", effort: "high" }, NOW_ISO, null, stats))
     .toMatchObject({ model: "claude-fable-5", effort: "high" });
 });
@@ -251,10 +248,6 @@ test("utcIso emits the same second-resolution UTC shape the other ledgers use", 
 });
 
 
-// ---------------------------------------------------------------------------
-// The outage, the enrichment pass, and the failure log.
-// ---------------------------------------------------------------------------
-
 const TRANSCRIPT_LINES = [
   { type: "user", timestamp: "2026-08-22T03:59:00.000Z", message: { role: "user", content: "go" } },
   {
@@ -291,13 +284,10 @@ test("readTranscriptStats derives model, effort, tool counts, token sums and end
   expect(stats.effort).toBe("high");
   expect(stats.tool_calls).toBe(2);
   expect(stats.tool_call_errors).toBe(1);
-  // Summed across turns...
   expect(stats.input_tokens).toBe(107);
   expect(stats.output_tokens).toBe(50);
   expect(stats.cache_read_tokens).toBe(3000);
-  // ...but context is the LAST turn only: 7 + 2000 + 3.
   expect(stats.context_tokens).toBe(2010);
-  // First to last record this pass parses (03:59:25 -> 04:10:30).
   expect(stats.duration_s).toBe(665);
 });
 
@@ -338,11 +328,6 @@ test("logSessionRunError cannot itself throw (it is the last line of the fail-op
   expect(() => logSessionRunError("session-end", new Error("x"), tmp)).not.toThrow();
 });
 
-// THE REGRESSION TEST. The outage was invisible to every unit test above:
-// recordFromPayload was correct the whole time, and the ENTRYPOINT was what
-// silently wrote nothing (a floating `main().catch().finally()` around
-// `await Bun.stdin.text()`, which Bun 1.4.0 exits out from under). Only a real
-// subprocess with real piped stdin can catch that class of bug.
 async function runHook(event: string, payload: unknown, ledger: string): Promise<number> {
   const proc = Bun.spawn({
     cmd: [process.execPath, join(import.meta.dir, "session-run-hook.ts"), event],
@@ -391,14 +376,7 @@ test("the entrypoint stays fail-open on garbage stdin — exit 0, no row, one er
   expect(readFileSync(join(tmp, "garbage", "session-runs.errors.log"), "utf8")).toContain("session-start");
 });
 
-// Session-close is invoked directly (not from a piped hook
-// payload), so its entrypoint test spawns with NO stdin at all and passes
-// the session id via env instead.
 async function runSessionClose(env: Record<string, string | undefined>, argv: string[], ledger: string): Promise<number> {
-  // Delete-not-just-override: an undefined value in `env` must actually
-  // REMOVE the key from the child's environment (e.g. a real
-  // CLAUDE_CODE_SESSION_ID this test process happens to be running under)
-  // rather than leak the parent's value through.
   const fullEnv: Record<string, string | undefined> = { ...process.env, ...env, HIMMEL_SESSION_RUNS_LEDGER: ledger };
   for (const key of Object.keys(fullEnv)) {
     if (fullEnv[key] === undefined) delete fullEnv[key];
@@ -432,7 +410,6 @@ test("the session-close entrypoint writes nothing and still exits 0 when CLAUDE_
 
 test("an unreadable transcript costs the enriched fields, not the row", async () => {
   const ledger = join(tmp, "degraded", "session-runs.jsonl");
-  // A directory is not a transcript: readFileSync throws EISDIR.
   expect(await runHook("session-end", { session_id: "e2e-2", transcript_path: tmp, reason: "logout" }, ledger)).toBe(0);
   const row = JSON.parse(readFileSync(ledger, "utf8").trim());
   expect(row).toMatchObject({ v: 2, kind: "session", ev: "end", session_id: "e2e-2", reason: "logout", model: null, tool_calls: null });

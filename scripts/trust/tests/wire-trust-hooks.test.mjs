@@ -26,10 +26,8 @@ const REAL_RECORDER = path.join(HERE, '..', 'shadow-ledger.mjs');
 
 let TMP;
 before(() => { TMP = makeTmpDir('wire-trust-'); });
-after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* best effort */ } });
+after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { } });
 
-// A settings file shaped like the real one: existing hooks that are NOT ours,
-// plus a permissions block the script must never touch.
 const BASE = {
   permissions: {
     defaultMode: 'auto',
@@ -48,18 +46,6 @@ const BASE = {
 
 const serialize = (o) => `${JSON.stringify(o, null, 2)}\n`;
 
-// A fixture is a whole fake PROJECT, not a loose settings file: the hooks
-// resolve the recorder relative to the settings file's project root, and
-// install now refuses when it is absent (see the adopted-project case below).
-// `withRecorder: false` builds the adopted-project shape deliberately.
-//
-// the install path now handshakes the recorder, so a fixture with
-// a recorder must ship one that can actually answer. A '// stub' comment exits
-// 0 with empty stdout, which the handshake reads (correctly) as INCAPABLE — so
-// every install test would refuse on the stub before reaching the wiring it is
-// actually about. Copying the REAL recorder makes these tests exercise wiring
-// against a genuine capability response, and it cannot drift out of sync the
-// way a hand-written fake would the day ENTRIES grows a new verb.
 function fixture(name, obj = BASE, { withRecorder = true } = {}) {
   const root = path.join(TMP, name);
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
@@ -74,15 +60,6 @@ function fixture(name, obj = BASE, { withRecorder = true } = {}) {
 
 const run = (args, file) => spawnSync(process.execPath, [SCRIPT, ...args, file], { encoding: 'utf8' });
 
-// Bug 2's fix moved the wiring table into
-// shadow-ledger.mjs (`EXPECTED_HOOKS`) as the ONE definition, with this
-// script importing it rather than keeping its own copy. Before that, the two
-// tables were free to disagree on which event/matcher a verb belongs to — and
-// they did: `wiredVerbs()` in shadow-ledger.mjs used to accept a verb wired
-// under ANY event, so a settings file with all seven commands parked under
-// `SessionStart` read as fully wired. Asserting SAME OBJECT, not just equal
-// content, is what stops a future edit from quietly re-forking the table into
-// two copies that drift apart again.
 describe('the wiring table has exactly ONE definition', () => {
   test('ENTRIES here IS shadow-ledger.mjs\'s EXPECTED_HOOKS — not a copy of it', () => {
     assert.strictEqual(ENTRIES, EXPECTED_HOOKS, 'same object reference: they cannot disagree because there is only one');
@@ -100,23 +77,13 @@ describe('reversibility — the zero-behaviour-change claim', () => {
 
     const off = run(['--off'], f);
     assert.equal(off.status, 0, off.stderr);
-    // If removal could not restore the file exactly, "adding it changes no
-    // behaviour and removing it changes no behaviour" would be unverifiable.
     assert.equal(fs.readFileSync(f, 'utf8'), original);
   });
 
-  // remove() used to delete an event key whenever the kept list
-  // was empty — even when it had removed NOTHING from it. An array this script
-  // never touched is not its to delete.
   test('an UNTOUCHED empty event array is preserved', () => {
     const withEmpty = { ...BASE, hooks: { ...BASE.hooks, Stop: [] } };
     const f = fixture('untouched-empty', withEmpty);
     const original = fs.readFileSync(f, 'utf8');
-    // [CodeRabbit] Both runs need a status assertion, and the install needs to
-    // be shown to have CHANGED something. Without them a refusal on either run
-    // leaves the file untouched and the final comparison passes — the test
-    // would read as coverage of the round-trip while never exercising it. Same
-    // overclaim the concurrency test's own comment calls out below.
     const on = run([], f);
     assert.equal(on.status, 0, on.stderr);
     assert.notEqual(fs.readFileSync(f, 'utf8'), original, 'install must actually change something');
@@ -125,12 +92,6 @@ describe('reversibility — the zero-behaviour-change claim', () => {
     assert.equal(fs.readFileSync(f, 'utf8'), original, 'Stop: [] is none of our business');
   });
 
-  // The documented limit, asserted rather than left to be discovered: an event
-  // array that WAS empty and that we then wired into normalizes to absent on
-  // removal. remove() runs in its own process and cannot know the prior state,
-  // so some shape must normalize; `[]` and absent are identical to every
-  // consumer, which makes this the harmless choice — but it is a real edge, so
-  // it is pinned here rather than described as byte-exact.
   test('an empty array we DID wire into normalizes to absent', () => {
     const withEmpty = { ...BASE, hooks: { ...BASE.hooks, PostToolUse: [] } };
     const f = fixture('touched-empty', withEmpty);
@@ -141,9 +102,6 @@ describe('reversibility — the zero-behaviour-change claim', () => {
     assert.deepEqual(s.hooks.PreToolUse, BASE.hooks.PreToolUse, 'everything else is untouched');
   });
 
-  // install() creates the `hooks` container when a settings file
-  // has none, so remove() must drop it again — otherwise the round trip leaves
-  // `hooks: {}` where there was no key at all.
   test('a settings file with NO hooks key round-trips exactly', () => {
     const f = fixture('nohooks-roundtrip', { permissions: { defaultMode: 'auto' } });
     const original = fs.readFileSync(f, 'utf8');
@@ -161,18 +119,12 @@ describe('reversibility — the zero-behaviour-change claim', () => {
     for (const k of ['Notification', 'PostToolUseFailure', 'PermissionDenied', 'PermissionRequest']) {
       assert.equal(k in s.hooks, false, `${k} must be gone, not left as []`);
     }
-    // ...but keys that existed before must survive.
     assert.equal(Array.isArray(s.hooks.PreToolUse), true);
     assert.equal(Array.isArray(s.hooks.SessionStart), true);
   });
 });
 
 describe('a hand-pasted entry is REPAIRED, not reported wired', () => {
-  // The README told operators to paste these six blocks by hand
-  // for two releases. Command equality alone would call such an entry "wired" —
-  // including one with NO timeout, where a command hook defaults to 600 SECONDS
-  // and can hold every matching tool call for ten minutes. That is exactly the
-  // behaviour change the recorder claims not to be.
   const handPasted = (over) => ({
     permissions: BASE.permissions,
     hooks: {
@@ -201,13 +153,8 @@ describe('a hand-pasted entry is REPAIRED, not reported wired', () => {
     assert.equal(settings.hooks.PreToolUse.length, 1);
   });
 
-  // Repairing only the FIRST match left a duplicate in place,
-  // and a duplicated hook records the same event TWICE — inflating the very
-  // count this ledger exists to produce, in the direction that would make the
-  // trust programme look more expensive than it is.
   test('a duplicate entry is collapsed to exactly one', () => {
     const { settings: on } = install(BASE);
-    // Two identical canonical entries, as a double-paste would leave.
     on.hooks.PermissionRequest.push(structuredClone(on.hooks.PermissionRequest[0]));
     assert.equal(on.hooks.PermissionRequest.length, 2);
 
@@ -220,7 +167,7 @@ describe('a hand-pasted entry is REPAIRED, not reported wired', () => {
   test('a duplicate is collapsed even when the survivor also needs repair', () => {
     const { settings: on } = install(BASE);
     const dupe = structuredClone(on.hooks.PreToolUse.at(-1));
-    delete on.hooks.PreToolUse.at(-1).hooks[0].timeout; // malformed original
+    delete on.hooks.PreToolUse.at(-1).hooks[0].timeout;
     on.hooks.PreToolUse.push(dupe);
 
     const { settings } = install(on);
@@ -260,8 +207,6 @@ describe('idempotence', () => {
   });
 
   test('idempotence keys on the COMMAND, not array position', () => {
-    // Somebody appends their own hook between two runs. Ours must still be
-    // recognised as present rather than duplicated.
     const f = fixture('interleaved');
     run([], f);
     const s = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -296,8 +241,6 @@ describe('what it must never touch', () => {
   });
 
   test('a foreign hook sharing an event key is not removed with ours', () => {
-    // The gate's job is to prove IT did not corrupt the file — not to forbid
-    // the file from growing. This is the frozen-inventory trap, avoided.
     const f = fixture('shared-key');
     run([], f);
     const s = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -321,9 +264,6 @@ describe('the wiring it produces', () => {
     const permreq = settings.hooks.PermissionRequest[0];
     assert.equal('matcher' in permreq, false, 'an interrupt counts whatever tool raised it');
 
-    // the heartbeat must fire on EVERY session source (startup,
-    // resume, clear, compact) — a matcher key here would narrow it and open a
-    // gap `collection.proven` would then refuse a rate over.
     const heartbeat = settings.hooks.SessionStart.at(-1);
     assert.equal('matcher' in heartbeat, false, 'must fire on every session source, not a filtered subset');
 
@@ -332,9 +272,6 @@ describe('the wiring it produces', () => {
   });
 
   test('every entry carries an explicit 10s timeout', () => {
-    // A command hook DEFAULTS to 600 seconds. A stalled PreToolUse hook would
-    // hold every matching tool call for ten minutes, which would make this a
-    // behaviour change — the one thing the recorder claims not to be.
     const { settings } = install(BASE);
     for (const list of Object.values(settings.hooks)) {
       for (const entry of list) {
@@ -347,8 +284,6 @@ describe('the wiring it produces', () => {
   });
 
   test('$CLAUDE_PROJECT_DIR is quoted in every command', () => {
-    // An unquoted expansion word-splits on a project path containing a space,
-    // and the hook then fails open — losing observations silently.
     const { settings } = install(BASE);
     for (const list of Object.values(settings.hooks)) {
       for (const entry of list) {
@@ -390,12 +325,6 @@ describe('--check writes nothing', () => {
 });
 
 describe('it will not wire hooks that point at a recorder that is not there', () => {
-  // himmelctl passes no explicit settings path, so
-  // the script targets the ambient project. Run from an ADOPTED project — which
-  // does not ship scripts/trust/ — it would install six hooks resolving to a
-  // file that does not exist: every hook fails, `report` shows zero rows, and
-  // status still says 6/6. That is this programme's own failure mode, installed
-  // by the tool built to prevent it.
   test('install REFUSES when the recorder is absent', () => {
     const f = fixture('adopted', BASE, { withRecorder: false });
     const original = fs.readFileSync(f, 'utf8');
@@ -409,8 +338,6 @@ describe('it will not wire hooks that point at a recorder that is not there', ()
   });
 
   test('--off and --check still work without a recorder', () => {
-    // Removing dead wiring is exactly what you want in that project; refusing
-    // would strand it.
     const withHooks = fixture('adopted-cleanup');
     run([], withHooks);
     const wired = fs.readFileSync(withHooks, 'utf8');
@@ -424,15 +351,6 @@ describe('it will not wire hooks that point at a recorder that is not there', ()
 });
 
 describe('the write is atomic and concurrency-checked', () => {
-  // read -> compute -> write is a lost-update
-  // window on the deny-listed settings file, and the permissions assertion
-  // cannot see it because both objects come from the SAME read.
-  // The previous version of this test mutated the file BEFORE the
-  // script started, so the script simply read the mutated file and succeeded —
-  // it never exercised the guard, despite being named for it. A test whose name
-  // overclaims what it checks is worse than no test, because it reads as
-  // coverage. The guard is now exercised DIRECTLY: a stale `expectedBytes` is
-  // exactly the state a racing writer produces.
   test('writeAtomic REFUSES when the file no longer matches the snapshot', () => {
     const f = fixture('concurrent');
     const onDisk = fs.readFileSync(f, 'utf8');
@@ -487,9 +405,6 @@ describe('it refuses rather than guessing', () => {
     assert.match(r.stderr, /unknown option/);
   });
 
-  // A present-but-not-array value was coerced to `[]` and
-  // overwritten — destroying a malformed file or a future schema this script
-  // does not understand, with no way for `--off` to restore it.
   test('a non-array hook value is REFUSED, not silently replaced', () => {
     const weird = { ...BASE, hooks: { ...BASE.hooks, Notification: { legacy: 'shape' } } };
     const f = fixture('weird-shape', weird);
@@ -500,11 +415,6 @@ describe('it refuses rather than guessing', () => {
     assert.equal(fs.readFileSync(f, 'utf8'), original, 'the unrecognised shape survives');
   });
 
-  // The per-event non-array check was one layer short:
-  // a `hooks` CONTAINER that is an array or a string would be spread by
-  // `{ ...hooks }` into a garbage index-keyed object, destroying the original.
-  // Neither security assertion catches it — assertOnlyHooksChanged deliberately
-  // excludes `hooks`, and assertPermissionsUnchanged never looks at it.
   test('a non-object hooks CONTAINER is refused, not spread', () => {
     for (const bad of [['a'], 'nope', 42]) {
       const f = fixture(`bad-container-${typeof bad}-${Array.isArray(bad)}`, { ...BASE, hooks: bad });
@@ -516,18 +426,8 @@ describe('it refuses rather than guessing', () => {
     }
   });
 
-  // One layer further out again: the settings
-  // ROOT. Filed as a suggestion; reproducing it showed it is worse than that.
-  // An array root is valid JSON, `{ ...settings }` turns it into an index-keyed
-  // object, and `JSON.stringify` then serializes an ARRAY — dropping every named
-  // property including the `hooks` just added. Measured on the pre-fix script:
-  // it printed "added 6 entries ... permissions unchanged" and exited 0 over a
-  // file that was still `[]`. A wiring tool reporting six hooks it did not write
-  // is this programme's own failure mode, in the tool built to prevent it.
   test('an ARRAY settings root is refused, not silently serialized away', () => {
     for (const bad of [[], [{ hooks: {} }]]) {
-      // A whole fake PROJECT, so the recorder precondition passes and this test
-      // reaches the assertion it is actually about.
       const f = fixture(`array-root-${bad.length}`, bad);
       const original = fs.readFileSync(f, 'utf8');
       const r = run([], f);
@@ -538,15 +438,6 @@ describe('it refuses rather than guessing', () => {
     }
   });
 
-  // The bare-script targeting surface. With no path
-  // argument and no CLAUDE_PROJECT_DIR, the old default was the SCRIPT's own
-  // checkout — so standing in another project and running `--check` reported on
-  // himmel's settings.json, cheerfully, with rc=0. `himmelctl trust` always
-  // passes an explicit target, which is why this survived; it is a
-  // targeting defect, and
-  // assertRecorderPresent does NOT catch it (the himmel checkout HAS a recorder,
-  // so the wrong answer passes every check). Refuse the ambiguity, do not
-  // resolve it by precedence.
   test('an ambiguous default target is refused, not resolved silently', () => {
     const elsewhere = path.join(TMP, 'other-project');
     fs.mkdirSync(path.join(elsewhere, '.claude'), { recursive: true });
@@ -561,10 +452,6 @@ describe('it refuses rather than guessing', () => {
     assert.doesNotMatch(r.stdout, /entries wired/, 'and reports on NO project rather than the wrong one');
   });
 
-  // the main-module guard compared resolve(argv[1]) with the
-  // REALPATH'd import.meta.url, so invoking the script through a symlinked
-  // directory (macOS /tmp -> /private/tmp; any symlinked dir on Linux) made
-  // main() silently never run: empty stdout, rc 0, wiring looked applied.
   test('invoked through a symlinked directory it still runs (no silent no-op)', () => {
     const f = fixture('symlinked-invocation');
     const linkedDir = path.join(TMP, 'linked-trust');
@@ -574,10 +461,6 @@ describe('it refuses rather than guessing', () => {
     assert.match(r.stdout, /wire-trust-hooks:/, 'main() must have run and reported');
   });
 
-  // A ledger command sharing an entry with a foreign hook
-  // was INVISIBLE to isOurs: install appended a second ledger entry beside it
-  // (seven live invocations reported as 6/6, zero duplicates) and remove
-  // reported 0/6 while one invocation stayed wired. on/off/status all lied.
   test('a ledger command embedded beside a foreign hook is REFUSED', () => {
     const mixed = {
       ...BASE,
@@ -602,8 +485,6 @@ describe('it refuses rather than guessing', () => {
   });
 
   test('a foreign multi-hook entry with NO ledger command is fine', () => {
-    // The refusal must be about OUR command being embedded, not about
-    // multi-hook entries in general — those are legitimate and common.
     const multi = {
       ...BASE,
       hooks: {
@@ -622,7 +503,6 @@ describe('it refuses rather than guessing', () => {
   });
 
   test('a null hooks value is still refused', () => {
-    // `null` is typeof 'object' — the classic hole in this exact check.
     assert.throws(() => install({ hooks: null }), /hooks is not an object/);
   });
 
@@ -648,24 +528,13 @@ describe('it refuses rather than guessing', () => {
 
 describe('the report is not confused with the wiring', () => {
   test('a successful install tells the operator to VERIFY, not to believe it', () => {
-    // Three chain workers reported "merged" while the recorder held zero rows.
-    // The install message must not become the fourth way to say "wired" without
-    // the number.
     const f = fixture('says-verify');
     const r = run([], f);
     assert.match(r.stdout, /shadow-ledger\.mjs report/);
     assert.match(r.stdout, /non-zero rows/);
-    // "wired" now also requires a PROVEN collection line, not
-    // just a non-zero row count — five live hooks can still grow a healthy-
-    // looking window while the collector itself is dead.
     assert.match(r.stdout, /PROVEN collection line/);
   });
 
-  // The "restart claude" claim is FALSE: the ledger
-  // recorded within seconds of the settings file changing, in the very session
-  // that had just asserted it could not. An unverified claim in a success
-  // message is this subsystem's own recurring defect — pin the correction so
-  // it cannot silently regress back to the disproven claim.
   test('the success message no longer claims a restart is needed', () => {
     const f = fixture('says-no-restart');
     const r = run([], f);
@@ -683,21 +552,9 @@ describe('remove() is exact', () => {
   });
 });
 
-// The CLI's TARGET resolution.
-//
-// The defect these cover shipped through three review rounds because nothing
-// exercised it: `cmdTrust` computed the target as `repoRoot()`, which is
-// `resolve(__dirname, '..', '..')` — the himmel checkout this CLI lives in,
-// whatever directory you ran from. Logging a `target <path>` line only makes
-// the wrong target VISIBLE without making it correct, and passing an explicit
-// path would additionally suppress the script's own CLAUDE_PROJECT_DIR fallback.
-//
-// Reproduced live before the fix: `himmelctl trust status` run from an
-// unrelated project printed the himmel worktree's settings.json.
 describe('himmelctl trust targets the project you are standing in', () => {
   const CLI = path.join(HERE, '..', '..', 'himmelctl', 'bin.js');
   const rootOf = (settingsFile) => path.dirname(path.dirname(settingsFile));
-  // `status` only — it writes nothing, so these can never mutate a real file.
   const cli = (cwd, env = {}) => spawnSync(
     process.execPath,
     [CLI, 'trust', 'status'],
@@ -721,7 +578,6 @@ describe('himmelctl trust targets the project you are standing in', () => {
       r.stdout.includes(path.join(root, '.claude', 'settings.json')),
       `expected the target to be the cwd's project, got:\n${r.stdout}`,
     );
-    // The regression itself: the himmel checkout must not be the target.
     const himmel = path.resolve(HERE, '..', '..', '..');
     assert.ok(
       !r.stdout.includes(path.join(himmel, '.claude', 'settings.json')),
@@ -734,18 +590,11 @@ describe('himmelctl trust targets the project you are standing in', () => {
     fs.mkdirSync(empty, { recursive: true });
     const r = cli(empty);
     assert.equal(r.status, 1);
-    // `.` for the separator: win32 prints a backslash, POSIX a forward slash.
     assert.match(r.stderr, /no \.claude.settings\.json at/);
-    // The old behaviour would have fallen back to himmel's and reported on it.
     assert.ok(!/6\/6|0\/6/.test(r.stdout), `reported on some other project:\n${r.stdout}`);
   });
 });
 
-// A ledger invocation that is recognisably ours but
-// NOT canonical — an extra argument, or the right command under an event we do
-// not own. `isOurs` accepts any single-hook ledger command; install/remove/
-// statusOf all key on the exact canonical string. The gap between those two
-// definitions was invisible to every one of them.
 describe('a noncanonical ledger invocation is refused, not silently doubled', () => {
   const LEDGER_CMD = 'node "$CLAUDE_PROJECT_DIR/scripts/trust/shadow-ledger.mjs"';
   const withEntry = (event, command) => ({
@@ -764,22 +613,9 @@ describe('a noncanonical ledger invocation is refused, not silently doubled', ()
     assert.throws(() => install(settings), /does not own/);
   });
 
-  // [CodeRabbit, major] The predicate used to require the trailing quote, so
-  // the UNQUOTED $CLAUDE_PROJECT_DIR form — the paste mistake the LEDGER
-  // comment explicitly names — was invisible: treated as foreign, doubled by
-  // install, and still reported 6/6. The reachable variant, not a theoretical
-  // one, which is why it gets its own test rather than riding the one above.
-  // The suite asserts byte-for-byte reversibility on
-  // 2-space fixtures, so it could never see that a differently-formatted file
-  // gets reformatted by the write and cannot be restored by --off. The CLI's
-  // targeting fix made that reachable: `trust` now follows the operator into
-  // arbitrary projects, which do not all format JSON the same way.
   test('a differently-formatted settings file is REFUSED, not reformatted', () => {
     const root = path.join(TMP, 'four-space');
     fs.mkdirSync(path.join(root, 'scripts', 'trust'), { recursive: true });
-    // Real recorder: install handshakes the recorder BEFORE the
-    // format check, so a '// stub' would refuse on capability and never reach
-    // the formatting guard this test exists for.
     fs.copyFileSync(REAL_RECORDER, path.join(root, 'scripts', 'trust', 'shadow-ledger.mjs'));
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
     const f = path.join(root, '.claude', 'settings.json');
@@ -806,8 +642,6 @@ describe('a noncanonical ledger invocation is refused, not silently doubled', ()
     assert.throws(() => remove(settings), /does not own/);
   });
 
-  // The regression the guard must not cause: canonical wiring is still fine,
-  // and a DUPLICATE canonical entry still converges rather than being refused.
   test('canonical entries — including duplicates — are still accepted', () => {
     const { settings: wired } = install(BASE);
     assert.doesNotThrow(() => install(wired));
@@ -821,21 +655,9 @@ describe('a noncanonical ledger invocation is refused, not silently doubled', ()
   });
 });
 
-// the capability handshake. Existence is not compatibility: a
-// newer wiring tool pointed at an older recorder installs hooks invoking verbs
-// that recorder does not implement, and the recorder's silent fall-through
-// (fail-open is the hook contract) means those hooks fire, exit 0, write
-// nothing, while `trust status` reports N/N. The handshake asks the artefact
-// at the resolved path to PROVE it implements every verb this tool wires, and
-// fails closed on every answer it cannot trust.
 describe('the capability handshake', () => {
   const REQUIRED = ENTRIES.map((s) => s.verb);
 
-  // A fixture whose recorder is a hand-written script rather than the real one,
-  // for the synthetic fail-closed cases where we control exactly what the
-  // recorder answers (or whether it answers at all). For the skew case the real
-  // historical recorder is used instead — a stub would not prove the actual skew
-  // is caught.
   function withFakeRecorder(name, body, obj = BASE) {
     const root = path.join(TMP, name);
     fs.mkdirSync(path.join(root, 'scripts', 'trust'), { recursive: true });
@@ -853,9 +675,6 @@ describe('the capability handshake', () => {
   });
 
   test('a recorder that answers nothing is INCAPABLE, not a pass', () => {
-    // An old recorder has no `capabilities` branch; the silent fall-through
-    // exits 0 with empty stdout. Silence is the honest signal of incapability
-    // — reading it as a pass is the exact defect this handshake exists to close.
     const cap = recorderCapabilities(
       withFakeRecorder('cap-empty', '// no capabilities branch: silent fall-through, exit 0\n'),
     );
@@ -926,29 +745,9 @@ describe('the capability handshake', () => {
     assert.equal(fs.readFileSync(f, 'utf8'), original, 'an incapable recorder writes nothing');
   });
 
-  // The real historical skew, not a synthetic stub. c49716d5 predates the
-  // `capabilities` verb, so its recorder answers with empty stdout (its own
-  // silent fall-through) — proving the handshake catches the actual drift the
-  // programme worried about, not a shape we invented for the test. `git show`
-  // is asserted, not silently substituted: if it ever fails in this environment
-  // that is a fact to surface, not a stub to hide behind.
-  //
-  // ONE exception, and only one: the commit must be REACHABLE.
-  // The public mirror carries squashed per-wave history, so no private SHA
-  // exists there and this assertion is not failing — it is meaningless, because
-  // the object it reasons about cannot be present. Probe reachability first and
-  // separate the two cases: "not in THIS history" skips with the reason stated
-  // out loud, while a git failure in a repo that DOES have the object still
-  // fails loudly, exactly as the rule above demands.
   test('the historical recorder at c49716d5 is refused (real skew, not a stub)', (t) => {
     const repoRoot = path.resolve(HERE, '..', '..', '..');
     const have = spawnSync('git', ['cat-file', '-e', 'c49716d5^{commit}'], { cwd: repoRoot });
-    // Only a probe that actually RAN may authorise the skip. spawnSync reports
-    // status `null` when git could not be spawned at all (ENOENT) or was killed
-    // by a signal, and `null !== 0` would otherwise take the skip branch and
-    // blame "not in this history" for what is really a broken environment —
-    // precisely the stub-to-hide-behind this case forbids. A probe
-    // that ran and found nothing exits 128; that, and only that, is absence.
     assert.equal(typeof have.status, 'number',
       `git cat-file could not be run: ${have.error ?? 'terminated by signal'}`);
     if (have.status !== 0) {
@@ -974,19 +773,12 @@ describe('the capability handshake', () => {
     const r = run([], f);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /did not prove it can record every verb/);
-    // Whichever way the old recorder fails to answer, the refusal must name the
-    // verbs it could not prove — silence is not a pass.
     assert.match(r.stderr, /\bpre\b/);
     assert.equal(fs.readFileSync(f, 'utf8'), original, 'nothing is written');
   });
 
   test('--off still works against an incapable recorder', () => {
-    // Removing dead wiring is exactly what you want against an old recorder;
-    // the handshake is install-only, never --off, so an incapable recorder must
-    // not strand previously-wired hooks.
     const f = withFakeRecorder('cap-off-incapable', '// silent fall-through, exit 0\n');
-    // Wired hooks in place, as if a capable recorder wired them and the checkout
-    // has since been swapped for an older one.
     fs.writeFileSync(f, serialize(install(BASE).settings), 'utf8');
     assert.equal(statusOf(JSON.parse(fs.readFileSync(f, 'utf8'))).wired, 7);
 

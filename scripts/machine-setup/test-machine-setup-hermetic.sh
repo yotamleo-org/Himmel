@@ -66,23 +66,9 @@ pass() { printf 'PASS %s\n' "$1"; PASS_COUNT=$((PASS_COUNT + 1)); }
 fail() { printf 'FAIL %s -- %s\n' "$1" "$2"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
 skip() { printf 'SKIP %s -- %s\n' "$1" "$2"; SKIP_COUNT=$((SKIP_COUNT + 1)); }
 
-# mktemp WITH a template + a captured failure: bare `mktemp -d` is not portable
-# to BSD/macOS, and every sandbox path below is built on $TMP, so a silent
-# failure here would scatter them across the real filesystem.
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-hermetic.XXXXXX")" || { echo "FAIL: mktemp -d failed - cannot build the canary sandboxes"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-# ── canary check: run <cmd...> as a child with HOME/USERPROFILE/CLAUDE_CONFIG_DIR
-# pointed at a fresh sandbox holding a known canary, cwd pinned to REPO_ROOT
-# (a suite like test-install-plugins-verify.sh needs a git worktree under it);
-# assert it comes back byte-identical (sha256) AND that the child actually
-# completed (exit 0). A non-zero exit is gated fatal: all
-# nine suites measured in this exact shape exit 0, so an inconclusive
-# run (crashed/died before reaching its settings-write path) must never read
-# as a pass: that's the vacuous-verdict failure mode this script exists to
-# rule out. Kept as two distinct failure messages on purpose: "canary WRITTEN"
-# means the suite leaked; "exited N" means it never got far enough to prove
-# anything either way — a reader must be able to tell those apart. ──────────
 check_hermetic() {
   local label="$1"; shift
   local sandbox cfg canary before after rc outfile
@@ -94,19 +80,6 @@ check_hermetic() {
   before="$(sha256_of "$canary")"
   outfile="$sandbox/child.out"
 
-  # HIMMEL_RECONCILE_PLUGINS=1 — NOT unset: the root-caused bug
-  # only reaches a real write via the reconcile step, which is
-  # gated on this var being `1` in "the operator's live env." A guard that
-  # unset it would test a condition milder than the one that actually shipped
-  # the leak; setting it here reproduces that operator condition on purpose.
-  #
-  # Stdout+stderr are captured to $outfile, not discarded — a
-  # suite that skips every case still exits 0 and never touches the canary,
-  # so without reading what it printed this would report PASS having proved
-  # nothing (the other half of the vacuous-verdict bug this file exists to
-  # rule out). Merged (2>&1) rather than stdout-only: every skip marker
-  # observed across the nine suites is on stdout (plain `echo`/`Write-Host`),
-  # but merging costs nothing and removes the risk of missing one on stderr.
   (
     cd "$REPO_ROOT" || exit 99
     HOME="$sandbox" USERPROFILE="$sandbox" CLAUDE_CONFIG_DIR="$cfg" \
@@ -114,11 +87,6 @@ check_hermetic() {
   )
   rc=$?
 
-  # Priority order is deliberate: a leaked canary or a non-zero exit is
-  # reported as such regardless of anything the suite printed, so a skip
-  # marker can never mask a real leak or an incomplete run. Every branch's
-  # message is textually distinct: "leaked" vs "did not complete" vs "ran
-  # nothing" vs "ran partially" vs a clean pass.
   if [ ! -f "$canary" ]; then
     fail "$label" "canary file gone after run (sandbox: $sandbox)"
     return
@@ -132,23 +100,10 @@ check_hermetic() {
     fail "$label" "suite exited $rc -- run inconclusive, not a pass (sandbox: $sandbox)"
     return
   fi
-  # Total skip: the repo's standard "0 cases ran" marker. Matched via an
-  # alternation on the dash (em dash U+2014 or a plain hyphen), not a
-  # bracket-expression character class -- a [—-] class silently fails to
-  # match the multibyte em dash under this host's C.UTF-8/no-LANG grep
-  # locale (measured), where the same glyph in an alternation matches fine.
   if grep -qE 'SKIPPED (—|-) 0 cases ran' "$outfile" 2>/dev/null; then
     skip "$label" "suite reported SKIPPED — 0 cases ran; hermeticity unproven, not a pass (sandbox: $sandbox)"
     return
   fi
-  # Partial skip: a `SKIP:`-prefixed line without the total marker means
-  # some cases genuinely ran (e.g. test-install-plugins-scope.sh's Test 3
-  # always runs before its dry-run assertions are conditionally skipped) —
-  # not vacuous, but reduced coverage. Deliberately NOT normalised to the
-  # total marker (see test-install-plugins-scope.sh's own comment) — doing
-  # so would claim "0 cases ran" for a suite that ran one for real, which
-  # would be a false statement. Report as PASS, but annotate the label so a
-  # reduced-coverage run is never silently indistinguishable from a full one.
   if grep -q 'SKIP:' "$outfile" 2>/dev/null; then
     pass "$label (partial: some cases skipped)"
     return
@@ -156,17 +111,7 @@ check_hermetic() {
   pass "$label"
 }
 
-# ── Control instrument: invoke check_hermetic() ITSELF against a
-# deliberately-broken fixture and assert IT reported a FAILURE. Asserting on
-# the environment (canary hash, exit code) instead of on check_hermetic's own
-# verdict would prove the fixture behaves as expected without proving the
-# function acts on it — deleting a gate inside check_hermetic could still
-# leave a control like that green. This calls the real function, so removing
-# either gate inside it turns the matching control red. The FAIL line
-# check_hermetic prints is expected output for a control; say so first so a
-# reader doesn't mistake it for a real failure, and restore FAIL_COUNT after
-# so the deliberately-induced failure doesn't pollute the real tally. ───────
-assert_check_hermetic_catches() { # <control-name> <fixture-cmd...>
+assert_check_hermetic_catches() {
   local name="$1"; shift
   echo "(the FAIL line below is expected -- it's the \"$name\" control's deliberately-broken fixture, not a real suite failure)"
   local before="$FAIL_COUNT"
@@ -182,9 +127,6 @@ assert_check_hermetic_catches() { # <control-name> <fixture-cmd...>
   fi
 }
 
-# ── Positive control (MANDATORY, run first): a deliberately non-hermetic
-# fixture (writes the canary path directly) must be caught by check_hermetic's
-# canary-changed gate. ────────────────────────────────────────────────────
 echo "──── positive control: a deliberately non-hermetic fixture must be CAUGHT ────"
 BAD_FIXTURE="$TMP/non-hermetic-fixture.sh"
 cat > "$BAD_FIXTURE" <<'FIXTURE'
@@ -197,11 +139,6 @@ FIXTURE
 chmod +x "$BAD_FIXTURE"
 assert_check_hermetic_catches "positive control (canary write)" bash "$BAD_FIXTURE"
 
-# ── Second, distinct control: a child that exits non-zero BEFORE writing
-# anything must be caught too. A crash-before-reaching-the-write-path leaves
-# the canary untouched, so the canary-changed gate alone would misreport it
-# PASS — the vacuous-verdict failure mode. This proves the
-# completion-status gate independently of the canary-write gate above. ──────
 echo "──── second control: an early-exiting fixture (no write, non-zero exit) must be CAUGHT ────"
 EARLY_EXIT_FIXTURE="$TMP/early-exit-fixture.sh"
 cat > "$EARLY_EXIT_FIXTURE" <<'FIXTURE'
@@ -213,12 +150,7 @@ FIXTURE
 chmod +x "$EARLY_EXIT_FIXTURE"
 assert_check_hermetic_catches "second control (early exit, rc!=0)" bash "$EARLY_EXIT_FIXTURE"
 
-# ── Sibling control instrument: same shape as
-# assert_check_hermetic_catches, but asserts on SKIP_COUNT instead of
-# FAIL_COUNT — a total-skip classification doesn't call fail(), so the
-# FAIL-based assertion can't observe it. Invokes check_hermetic() itself,
-# never a re-implementation of its classification logic. ───────────────────
-assert_check_hermetic_skips() { # <control-name> <fixture-cmd...>
+assert_check_hermetic_skips() {
   local name="$1"; shift
   echo "(the SKIP line below is expected -- it's the \"$name\" control's total-skip fixture, not a real suite skip)"
   local before="$SKIP_COUNT"
@@ -234,9 +166,6 @@ assert_check_hermetic_skips() { # <control-name> <fixture-cmd...>
   fi
 }
 
-# ── Third control: a fixture that prints the standard total-skip marker and
-# exits 0, touching nothing. Before this read as a bare PASS
-# having proved zero hermeticity; it must now be classified SKIP. ──────────
 echo "──── third control: a total-skip fixture (0 cases ran, exit 0) must be classified SKIP, not PASS ────"
 SKIP_MARKER_FIXTURE="$TMP/skip-marker-fixture.sh"
 cat > "$SKIP_MARKER_FIXTURE" <<'FIXTURE'
@@ -251,7 +180,6 @@ FIXTURE
 chmod +x "$SKIP_MARKER_FIXTURE"
 assert_check_hermetic_skips "third control (total skip marker)" bash "$SKIP_MARKER_FIXTURE"
 
-# ── Scoped suite scan (behavioral) ──────────────────────────
 echo "──── scoped suite scan ────"
 SH_SUITES=(
   test-install-plugins-verify.sh
@@ -271,11 +199,6 @@ for s in "${SH_SUITES[@]}"; do
   check_hermetic "$s: hermetic (real settings.json untouched)" bash "$suite"
 done
 
-# ── EXPANSION: unset-path negative control + set-path case ───────────────
-# Both cases below drive the REAL installer directly (not a wrapping test
-# suite) through its autoUpdate patch — the one write path cheap
-# enough to trigger with an empty enabledPlugins template (no install/verify
-# machinery needed) — and observe WHERE the write actually lands.
 echo "──── CLAUDE_CONFIG_DIR: unset-path default + set-path case (HIMMEL-2353 EXPANSION) ────"
 
 TWIN_TEMPLATE="$TMP/twin-template.json"
@@ -288,27 +211,20 @@ cat > "$TWIN_TEMPLATE" <<'JSON'
 }
 JSON
 
-seed_settings() { # <path>
+seed_settings() {
   mkdir -p "$(dirname "$1")"
   printf '{ "extraKnownMarketplaces": { "mp": { "autoUpdate": false } } }\n' > "$1"
 }
-seed_settings_unregistered() { # <path> -- no mp yet; the sh stub's marketplace add declares it
+seed_settings_unregistered() {
   mkdir -p "$(dirname "$1")"
   printf '{}\n' > "$1"
 }
-autoupdate_true() { # <path> -> "true" | "false" | "absent" | "MISSING"
-  # NOT `// "absent"` — jq's `//` treats a literal `false` as empty too, so a
-  # seeded autoUpdate:false would misreport as "absent" (same trap
-  # reconcile-enabled-plugins.sh's own val() helper documents/avoids).
+autoupdate_true() {
   [ -f "$1" ] || { echo "MISSING"; return; }
   jq -r 'if (.extraKnownMarketplaces.mp | has("autoUpdate")) then (.extraKnownMarketplaces.mp.autoUpdate | tostring) else "absent" end' "$1" 2>/dev/null
 }
 
-# The sh stub's `marketplace add` declares mp in the user-scope settings file
-# when absent, as the real CLI does: install-plugins.sh reads that file BEFORE
-# the call and leaves an entry already there alone, so the sh
-# cases seed an mp-less file.
-make_sh_claude_stub() { # <bindir>
+make_sh_claude_stub() {
   mkdir -p "$1"
   cat > "$1/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -324,13 +240,7 @@ STUB
   chmod +x "$1/claude"
 }
 
-# ── The four parity cases below used to assert only on WHERE
-# the installer patched -- a run that patched the right file and then exited
-# non-zero read as a clean pass. parity_verdict() is the shared gate: it
-# fails on a file-patch mismatch (existing behavior, message unchanged) OR on
-# a non-zero installer exit (new; a textually distinct message so the two
-# failure modes are never confused), and only passes when both hold. ───────
-parity_verdict() { # <label> <patched-ok:0|1> <rc> <mismatch-detail>
+parity_verdict() {
   local label="$1" patched_ok="$2" rc="$3" mismatch_detail="$4"
   if [ "$patched_ok" -ne 1 ]; then
     fail "$label" "$mismatch_detail"
@@ -343,10 +253,6 @@ parity_verdict() { # <label> <patched-ok:0|1> <rc> <mismatch-detail>
   pass "$label"
 }
 
-# ── Control instrument for the new gate: a fixture "installer" that patches
-# its target file correctly and THEN exits non-zero -- exactly the shape
-# task (b) exists to catch. Invokes parity_verdict() itself (the real
-# function the four cases below call), not a re-implementation. ───────────
 echo "──── fourth control: an installer that patches correctly but exits non-zero must go RED ────"
 PARITY_RC_FIXTURE_TARGET="$TMP/parity-rc-fixture-settings.json"
 printf '{ "extraKnownMarketplaces": { "mp": { "autoUpdate": false } } }\n' > "$PARITY_RC_FIXTURE_TARGET"
@@ -374,7 +280,6 @@ else
   exit 1
 fi
 
-# -- .sh: unset CLAUDE_CONFIG_DIR -> default must still be $HOME/.claude ------
 sbx="$(mktemp -d "$TMP/sh-unset.XXXXXX")"
 bindir="$sbx/bin"; make_sh_claude_stub "$bindir"
 default_settings="$sbx/.claude/settings.json"
@@ -389,7 +294,6 @@ parity_verdict "sh: CLAUDE_CONFIG_DIR unset -- default still resolves to \$HOME/
   "$patched_ok" "$rc" \
   "expected the sandboxed \$HOME/.claude/settings.json to be patched; it was not (sandbox: $sbx)"
 
-# -- .sh: CLAUDE_CONFIG_DIR set -> that path wins, $HOME/.claude untouched ----
 sbx="$(mktemp -d "$TMP/sh-set.XXXXXX")"
 bindir="$sbx/bin"; make_sh_claude_stub "$bindir"
 home_settings="$sbx/home/.claude/settings.json"

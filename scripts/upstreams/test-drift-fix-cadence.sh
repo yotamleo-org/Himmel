@@ -12,13 +12,6 @@
 # bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,8 +45,6 @@ assert_lacks() {
   esac
 }
 
-# A stub himmel root carrying exactly the six payload files require_payload
-# checks for — and nothing else (see header: no ensure-workspace-trust.sh).
 make_root() {
   local root
   root=$(mktemp -d)
@@ -67,13 +58,6 @@ make_root() {
   printf '%s' "$root"
 }
 
-# Fake crontab backed by $FAKE_STATE/tab. `-l` prints it (rc 1 + "no crontab"
-# when absent, the trusted-empty signature); `-` installs from stdin.
-# $FAKE_STATE/install_fail fails ONLY the `-` (install) path, leaving `-l`
-# (read) working — unlike cron_fail (below) which fails both, this isolates a
-# failed INSTALL from a failed READ so cron_arm's write-before-install
-# ordering fix can be exercised without also tripping the fail-closed
-# cron_read guard.
 make_fake_crontab() {
   local state="$1" f="$1/crontab"
   cat > "$f" <<'FAKE'
@@ -98,7 +82,6 @@ FAKE
   printf '%s' "$f"
 }
 
-# A real executable for resolve_claude's override check.
 make_stub_claude() {
   local f="$1/claude"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$f"
@@ -128,7 +111,6 @@ assert_rc 1 "--time is arm-only" bash "$CADENCE" status --time 05:00
 assert_rc 1 "--resync-time is arm-only" bash "$CADENCE" status --resync-time 05:30
 assert_rc 1 "--model is arm-only" bash "$CADENCE" disarm --model sonnet
 assert_rc 1 "unknown flag rejected" bash "$CADENCE" arm --nope
-# Input errors must be rc 1 on EVERY platform, never rc 2 from a platform gate.
 assert_rc 1 "bad --time is rc=1 even on an unsupported platform" \
   env DRIFTFIX_PLATFORM=plan9 bash "$CADENCE" arm --time 99:99
 assert_rc 2 "unsupported platform is rc=2" \
@@ -140,8 +122,6 @@ assert_rc 2 "absent payload blocks arming" \
   env DRIFTFIX_PLATFORM=posix DRIFTFIX_HIMMEL_ROOT="$state" \
       DRIFTFIX_CRONTAB="$fake_cron" DRIFTFIX_BAT_DIR="$state/bat" \
       DRIFTFIX_CLAUDE="$fake_claude" bash "$CADENCE" arm
-# Each payload EITHER worker depends on is checked individually — a cadence armed
-# against a half-present payload set fails at fire time, not at arm time.
 root=$(make_root)
 rm -f "$root/scripts/upstreams/apply-tool-upgrade.sh"
 assert_rc 2 "absent vendor-CLI upgrader blocks arming" \
@@ -173,19 +153,12 @@ rm -rf "$root" "$state"
 
 echo "[test-drift-fix-cadence] claude must resolve at arm time"
 root=$(make_root); state=$(mktemp -d); fake_cron=$(make_fake_crontab "$state"); fake_claude=$(make_stub_claude "$state")
-# Exercised through the OVERRIDE, not by stripping PATH. Emptying PATH is not a
-# viable way to hide `claude` here: `env PATH=... bash` then cannot find bash
-# itself, and a hand-built minimal PATH cannot carry MSYS coreutils (they need
-# their DLL neighborhood), so the script dies resolving SCRIPT_DIR long before
-# the branch under test. A non-executable DRIFTFIX_CLAUDE hits the same guard
-# and is the failure an operator actually produces.
 assert_rc 2 "a DRIFTFIX_CLAUDE pointing at nothing blocks arming" \
   env DRIFTFIX_PLATFORM=posix DRIFTFIX_HIMMEL_ROOT="$root" \
       DRIFTFIX_CRONTAB="$fake_cron" DRIFTFIX_BAT_DIR="$state/bat" \
       DRIFTFIX_CLAUDE="$state/no-such-claude" bash "$CADENCE" arm
 rm -rf "$root" "$state"
 
-# --------------------------------------------------------------------------
 echo "[test-drift-fix-cadence] POSIX (crontab) arm — both workers"
 root=$(make_root); state=$(mktemp -d); fake_cron=$(make_fake_crontab "$state"); fake_claude=$(make_stub_claude "$state")
 cron_env() {
@@ -234,7 +207,6 @@ if [ -f "$state/tab" ]; then
   assert_has "$tab" "# HIMMEL-DriftFix" "drift entry is marker-tagged"
   assert_has "$tab" "# HIMMEL-ForkResync" "resync entry is marker-tagged"
   pass "crontab installed with both entries"
-  # Both workers are recorded as `job register` rows.
   jobs=$(HIMMEL_PROVENANCE_DIR="$state/provenance" bash -c '. "$1/lib/provenance.sh" && . "$1/lib/provenance-read.sh" && prov_read_load >/dev/null && prov_read_units --kind job | jq -r ".unit + \" ours=\" + (.ours|tostring) + \" scheduler=\" + .fields.scheduler" | LC_ALL=C sort' _ "$SCRIPT_DIR/..")
   assert_has "$jobs" "HIMMEL-DriftFix ours=true scheduler=cron" "drift worker recorded as a job row"
   assert_has "$jobs" "HIMMEL-ForkResync ours=true scheduler=cron" "resync worker recorded as a job row"
@@ -250,8 +222,6 @@ if [ -f "$state/bat/drift-fix.sh" ]; then
   # shellcheck disable=SC2016  # literal '$log' is the assertion — the runner expands it at fire time, not here
   assert_has "$runner" '$log.prev' "drift runner rotates its log"
   assert_has "$runner" "[exit rc=" "drift runner stamps its exit rc for status"
-  # SCRUM-4: cron cannot read the macOS Keychain login, so the runner loads
-  # CLAUDE_CODE_OAUTH_TOKEN from an operator-owned file when it is unset.
   # shellcheck disable=SC1091
   . "$SCRIPT_DIR/../lib/cadence-format.sh"
   assert_has "$runner" "# himmel-cadence-runner-format: $CADENCE_RUNNER_FORMAT_VERSION" "drift runner stamps the current format"
@@ -280,9 +250,6 @@ else
 fi
 
 echo "[test-drift-fix-cadence] POSIX dedup: rc=3 when only ONE worker is armed"
-# Simulate an externally-disarmed resync worker: strip its crontab entry so only
-# the drift worker looks armed, then confirm arm still refuses and names only
-# the worker it found (never the worker that is actually free).
 cp "$state/tab" "$state/tab.full"
 grep -v '# HIMMEL-ForkResync' "$state/tab.full" > "$state/tab"
 out=$(cron_env bash "$CADENCE" arm 2>&1); rc=$?
@@ -304,12 +271,6 @@ if [ "$drift_entries" -eq 1 ]; then pass "--force left exactly one drift entry (
 if [ "$resync_entries" -eq 1 ]; then pass "--force left exactly one resync entry (no duplicate)"; else fail "--force left $resync_entries resync entries"; fi
 
 echo "[test-drift-fix-cadence] POSIX --force re-arm with a failing install keeps old runners + entries"
-# Both workers are already armed (08:00/08:30, from the --force case above).
-# Snapshot the live state, then re-arm with --force AND a crontab install
-# that fails (install_fail — read still succeeds, only `crontab -` fails).
-# emit_runner writes the new runner bodies INSIDE the loop, before
-# cron_install is even attempted — a failed install must not leave those
-# bodies mutated to the new, never-installed config (CR codex-1).
 before_drift=$(cat "$state/bat/drift-fix.sh")
 before_resync=$(cat "$state/bat/fork-resync.sh")
 before_tab=$(cat "$state/tab")
@@ -340,14 +301,6 @@ fi
 rm -f "$state/install_fail"
 
 echo "[test-drift-fix-cadence] POSIX: mid-loop runner-write failure restores ALL pre-existing runners (CR round 5)"
-# Both workers are still armed (08:00/08:30, model=sonnet, from the --force case
-# two blocks up — the failed-install case just above restored back to it).
-# Shadow the SECOND worker's runner path with a DIRECTORY so
-# `emit_runner ... > "$runner"` fails on worker 2 -- AFTER worker 1's runner has
-# already been overwritten by the same loop. Under set -e (line 59) this used
-# to exit WITHOUT restoring worker 1: a pre-existing armed runner silently
-# mutated while the crontab still pointed at it (the same class the win_arm
-# emit_bat guards against on Windows).
 before_drift=$(cat "$state/bat/drift-fix.sh")
 before_resync=$(cat "$state/bat/fork-resync.sh")
 before_tab=$(cat "$state/tab")
@@ -369,9 +322,6 @@ if [ "$before_tab" = "$after_tab" ]; then
 else
   fail "crontab changed despite the mid-loop write failure"
 fi
-# Leave the world as found: the shadow directory stands in for "worker 2 could
-# not be written at all", not a real runner -- put the real one back so the
-# next tests below see the same state this one started with.
 rm -rf "$state/bat/fork-resync.sh"
 printf '%s' "$before_resync" > "$state/bat/fork-resync.sh"
 chmod +x "$state/bat/fork-resync.sh"

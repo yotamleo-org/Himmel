@@ -1,7 +1,5 @@
 const BASE_URL = 'https://health.googleapis.com/v4';
-// Default 100; GOOGLE_HEALTH_PAGE_CAP overrides for full-history backfills.
 const PAGE_CAP = 100;
-// API default is 50; 1000 is the verified maximum (probed live 2026-07-08).
 const PAGE_SIZE = 1000;
 
 function pageCap(): number {
@@ -12,11 +10,6 @@ function pageCap(): number {
 /** Extract the civil date (YYYY-MM-DD) of one raw dataPoint; undefined if unparseable. */
 export type PointDate = (point: unknown) => string | undefined;
 
-// Early-stop slack in days. pointDate yields LOCAL civil dates while the
-// API's (observed) newest-first order is presumably keyed on raw timestamps;
-// mixed UTC offsets can skew local dates vs raw order by up to ~26h
-// (-12h..+14h). Stopping only once pages are this many days BEFORE the
-// window start makes offset jitter unable to hide an in-window point.
 const EARLY_STOP_SLACK_DAYS = 2;
 
 /** ISO date (YYYY-MM-DD) minus N days, in pure UTC date math. */
@@ -114,17 +107,12 @@ async function fetchList(
   let pages = 0;
   const cap = pageCap();
 
-  let orderTrusted = true; // false = a violation was seen; early-stop disabled
-  let stopArmed = false; // previous page ended pre-window; this page must confirm
+  let orderTrusted = true;
+  let stopArmed = false;
   let prevPageOldest: string | undefined;
-  // Stop threshold: windowFrom minus the offset-jitter slack (see above).
   const stopBefore = earlyStop
     ? isoMinusDays(earlyStop.windowFrom, EARLY_STOP_SLACK_DAYS)
     : '';
-  // Tied dates are non-increasing but direction-NEUTRAL: pages of one repeated
-  // date would pass every monotonic/boundary check even on an ascending feed.
-  // A stop may only arm after at least one STRICT decrease has proven the
-  // feed's direction (within a page, or strictly across a page boundary).
   let directionProven = false;
 
   const headers = {
@@ -164,7 +152,6 @@ async function fetchList(
         scan.ok && (prevPageOldest === undefined || scan.newest! <= prevPageOldest);
 
       if (!scan.ok || !boundaryOk) {
-        // Detected disorder — fail closed: no early-stop for this fetch.
         orderTrusted = false;
         stopArmed = false;
       } else {
@@ -175,19 +162,12 @@ async function fetchList(
           directionProven = true;
         }
         if (pagePoints.length >= 2) {
-          // Only a page with >= 2 points can carry ordering evidence — the
-          // same threshold for arming AND confirming.
           if (stopArmed && scan.newest! < stopBefore) {
-            // Look-ahead confirmation: this page is verified-ordered,
-            // boundary-consistent, and entirely below the slacked threshold.
             break;
           }
           prevPageOldest = scan.oldest;
           stopArmed = directionProven && scan.oldest! < stopBefore;
         } else {
-          // Single-point page: boundary-consistent but direction-blind — it
-          // neither confirms a stop nor re-arms; keep the prior armed state
-          // and keep paging until a two-point page settles it.
           prevPageOldest = scan.oldest;
         }
       }

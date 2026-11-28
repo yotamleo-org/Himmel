@@ -11,7 +11,6 @@ import { join, resolve } from "node:path";
 const DOCS = resolve(__dirname, "../../../docs");
 const DIST = resolve(__dirname, "../../../site/dist");
 const BASE = "/Himmel/";
-// the site ships no favicon yet; scripts/docs-site/test-site-build.sh skips it in its link sweep too.
 const NOT_SHIPPED = /favicon/;
 
 function standalonePages(dir = DOCS, rel = ""): string[] {
@@ -20,8 +19,6 @@ function standalonePages(dir = DOCS, rel = ""): string[] {
   );
 }
 
-// every built page under site/dist as a route: a directory's index.html is that directory, 404.html is not a route.
-// A redirect stub (meta refresh to a standalone page) is not a page of its own; its target is in the list.
 function builtPages(dir = DIST, rel = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.isDirectory()) return builtPages(join(dir, e.name), `${rel}${e.name}/`);

@@ -54,28 +54,12 @@ _vm_fail() {
     exit 1
 }
 
-# --- incident hardening: an unset VBOXMANAGE_PATH must NEVER
-# fall through to a real binary without a deliberate opt-in. The incident
-# that prompted this was exactly that: a debug invocation simply forgot to
-# set VBOXMANAGE_PATH, and nothing STRUCTURAL stood between it and the
-# station's real VirtualBox — it cloned and snapshotted a real VM. This
-# check runs BEFORE the fallback assignment below is ever evaluated: with
-# the opt-in unset, $VBOXMANAGE is never assigned the real default at all,
-# so there is nothing here for a bug two lines down to invoke.
-#
-# The real default lives in a NAMED variable (never inlined at the fallback
-# site) purely so a test can override it with a call-COUNTING fake and
-# prove zero invocations ever reach it when the guard fires — the test
-# never touches the real /usr/bin/VBoxManage to prove this; overriding this
-# variable is not something production use ever does.
 vm_env_init() {
     HIMMEL_VM_AR_VBOXMANAGE_DEFAULT="${HIMMEL_VM_AR_VBOXMANAGE_DEFAULT:-/usr/bin/VBoxManage}"
     if [ -z "${VBOXMANAGE_PATH:-}" ] && [ "${HIMMEL_VM_AR_LIVE:-0}" != "1" ]; then
         _vm_fail "VBOXMANAGE_PATH is unset and HIMMEL_VM_AR_LIVE is not '1' — refusing to fall through to a real VBoxManage. Set VBOXMANAGE_PATH explicitly (a real path, or a stub for testing), or HIMMEL_VM_AR_LIVE=1 to run for real."
     fi
     VBOXMANAGE="${VBOXMANAGE_PATH:-$HIMMEL_VM_AR_VBOXMANAGE_DEFAULT}"
-    # A relative path (`./stub`) must resolve here: the VBoxManage calls run
-    # under `cd "$HOME"`, where it would no longer exist.
     case "$VBOXMANAGE" in
         /*|[A-Za-z]:*) ;;
         */*) VBOXMANAGE="$PWD/$VBOXMANAGE" ;;
@@ -89,27 +73,8 @@ vm_env_init() {
         || _vm_fail "venv python not found/executable at '$HIMMEL_VM_PYTHON' (needed to drive scripts/lib/vbox.py; set HIMMEL_VM_PYTHON)"
 }
 
-# vbox_py <python-code> [argv...] — run a vbox.py-scoped snippet through the
-# venv python; `import vbox` has already been done, so callers just reference
-# `vbox.<fn>(...)`. Same shape as dry-run-restore.sh: <python-code> is a FIXED, trusted literal, never
-# containing a shell variable — every piece of DATA (CLONE_NAME, SNAPSHOT,
-# PORT) is passed as a trailing argv element and read via sys.argv[N], never
-# interpolated into the python SOURCE text. CLONE_NAME/PORT are
-# internally-generated and currently safe by construction, and
-# SNAPSHOT/SOURCE_VM are operator-set config, not attacker input — but the
-# INTERPOLATION PATTERN itself is what breaks the moment any future edit
-# routes less-trusted data through it, so it is removed here too rather
-# than left as a trap for the next person to trip.
 vbox_py() {
     local code="$1"; shift
-    # $REPO_ROOT is passed through argv too (the first
-    # pass missed it): it was still interpolated straight into the python
-    # SOURCE text below, and a worktree path derives from a branch name —
-    # `.claude/worktrees/feat+...` — which may legally contain an
-    # apostrophe, breaking the string literal (verified: "unterminated
-    # string literal"). `sys.argv.pop(1)` consumes it here, inside vbox_py
-    # itself, so every call site's OWN sys.argv[N] numbering for ITS data is
-    # completely unaffected.
     "$HIMMEL_VM_PYTHON" -c "
 import sys
 _repo_root = sys.argv.pop(1)
@@ -119,26 +84,11 @@ $code
 " "$REPO_ROOT" "$@"
 }
 
-# vm_slot_acquire — claim a clone slot (1..HIMMEL_VM_AR_MAX), FIFO not required
-# here: PR-A's host lock already owns fairness for the machine-wide lock this VM
-# path exists to avoid; this is just a concurrency CAP on the clones themselves.
-# Runs in the CALLER's shell (the lock is the open fd, which a subshell would
-# drop on return) and sets CLONE_IDX, CLONE_FD and CLONE_NAME.
 vm_slot_acquire() {
     local max="${HIMMEL_VM_AR_MAX:-2}" lock_dir slot_wait deadline i fd lockfile
     case "$max" in
         ''|*[!0-9]*|0) _vm_fail "HIMMEL_VM_AR_MAX must be a positive integer, got '$max'" ;;
     esac
-    # CodeRabbit (PR #2206): the slot loop below calls `flock -n` with no check
-    # that it exists. If it is absent, EVERY slot's `flock -n "$fd"` fails the
-    # same way an actually-busy slot would, so this is not a portability
-    # concern on THIS linux-only runner (see the platform guard above — flock
-    # is near-universal there) — it is a FAILURE-MODE one: an absent `flock`
-    # reads identically to "every slot busy," and the loop then spins silently
-    # against SLOT_WAIT, whose default is 7200s. A two-hour silent spin ending
-    # in the same "all slots busy" message a real contention case would give
-    # is a far worse failure than an immediate, correctly-attributed refusal.
-    # Preflight once, before the loop, and fail loudly naming the real cause.
     command -v flock >/dev/null 2>&1 || _vm_fail "'flock' not found on PATH — required to claim a clone slot (scripts/vm/after-report.sh's platform guard assumes it; install util-linux or equivalent)"
     lock_dir="${HIMMEL_VM_AR_LOCK_DIR:-/tmp}"
     mkdir -p "$lock_dir" || _vm_fail "cannot create lock directory $lock_dir"
@@ -151,10 +101,6 @@ vm_slot_acquire() {
         while [ "$i" -le "$max" ]; do
             lockfile="$lock_dir/himmel-vm-ar-$i.lock"
             fd=$(( 200 + i ))
-            # A literal fd number is required immediately before `>` in bash's
-            # redirection grammar (a variable there is not recognized as the fd
-            # prefix), hence eval — the path is shell-quoted via printf %q first
-            # so this never re-interprets anything in $lockfile.
             eval "exec $fd>$(printf '%q' "$lockfile")" 2>/dev/null || _vm_fail "cannot open lock file $lockfile"
             # prim-ok: nonblocking multi-slot probe retains the winning fd in the caller; with_lock blocks inside a subshell.
             if flock -n "$fd"; then
@@ -174,8 +120,6 @@ vm_slot_acquire() {
     CLONE_NAME="himmel-ar-$CLONE_IDX"
 }
 
-# vm_slot_release — safe to call unconditionally (an EXIT trap may fire before
-# any slot was claimed).
 vm_slot_release() {
     if [ -n "${CLONE_FD:-}" ]; then
         eval "exec $CLONE_FD>&-" 2>/dev/null || true
@@ -183,8 +127,6 @@ vm_slot_release() {
     fi
 }
 
-# _vm_registry_lock <what> — take the nested vm-lock on the sentinel "himmel-vm-registry"
-# (see vm_clone_ensure); a refusal names <what>.
 _vm_registry_lock() {
     local _rc
     vm_lock_acquire_waiting "himmel-vm-registry"
@@ -196,19 +138,11 @@ _vm_registry_lock() {
     esac
 }
 
-# vm_clone_ensure <snapshot> [port] — create $CLONE_NAME from $SOURCE_VM if it does not
-# exist yet. The caller already holds the vm-lock on $CLONE_NAME.
-# With a [port], that fixed port is used instead of the allocator's: it must not be
-# on any registered NAT forward (checked under the registry lock), and an existing
-# clone must already forward it AND no other registered VM may claim it (same lock;
-# the clone's own forward is not a conflict). Without one the behaviour is unchanged.
 vm_clone_ensure() {
     local snapshot="$1" want_port="${2:-}" _port_rc _have _claimed
     case "$want_port" in
         *[!0-9]*) _vm_fail "vm_clone_ensure: port argument must be a number, got '$want_port'" ;;
     esac
-    # at most 5 digits (65535), checked before the arithmetic below: a long digit string
-    # would overflow it, and a short VALUE padded with zeros is not a port argument
     if [ "${#want_port}" -gt 5 ]; then
         _vm_fail "vm_clone_ensure: port argument must be at most 5 digits, got '$want_port'"
     fi
@@ -227,8 +161,6 @@ sys.exit(1) if not ssh_fwds else print(ssh_fwds[0][3])
 ' "$CLONE_NAME") || _vm_fail "$CLONE_NAME exists but has no loopback ssh (tcp/22) NAT forward, cannot confirm port $want_port"
             [ "$_have" = "$want_port" ] \
                 || _vm_fail "$CLONE_NAME already exists with ssh forward $_have, not the requested $want_port"
-            # The claimed set lists this clone's own forward (it is registered), so a
-            # second entry for the port is another VM's claim.
             _vm_registry_lock "checking port $want_port of the existing $CLONE_NAME"
             _claimed=$(vm_ar_claimed_ports)
             _port_rc=$?
@@ -244,15 +176,6 @@ sys.exit(1) if not ssh_fwds else print(ssh_fwds[0][3])
         fi
         return 0
     fi
-    # A SECOND, nested lock on a fixed sentinel name ("himmel-vm-registry",
-    # not a real VM — the vm-lock library takes any name, a VM name is just
-    # the common case) serializes port allocation + clonevm + the forward +
-    # the baseline snapshot ACROSS DIFFERENT clone names. The outer
-    # CLONE_NAME lock alone does not close this race: two slot-holders
-    # creating himmel-ar-1 and himmel-ar-2 for the FIRST time never contend
-    # on the SAME lock name, so without this they could both read "port 2231
-    # is free" and both claim it. Held only for the creation span here, and
-    # for the fixed-port check of an existing clone above.
     _vm_registry_lock "creating $CLONE_NAME"
     if [ -n "$want_port" ]; then
         _claimed=$(vm_ar_claimed_ports)
@@ -274,8 +197,6 @@ sys.exit(1) if not ssh_fwds else print(ssh_fwds[0][3])
             _vm_fail "port allocation failed"
         fi
     fi
-    # (cd "$HOME" ...) on both VBoxManage calls: VBoxManage may
-    # spawn the long-lived VBoxSVC, which inherits cwd and would pin a worktree.
     if ! (cd "$HOME" && "$VBOXMANAGE" clonevm "$SOURCE_VM" --snapshot "$snapshot" --options link \
             --name "$CLONE_NAME" --register); then
         vm_lock_release "himmel-vm-registry"
@@ -292,15 +213,6 @@ sys.exit(1) if not ssh_fwds else print(ssh_fwds[0][3])
     vm_lock_release "himmel-vm-registry"
 }
 
-# vm_restore <snapshot> — restore $CLONE_NAME to the clean baseline and read the
-# clone's loopback ssh port into $PORT.
-# Verify the SNAPSHOT NAME actually exists on this clone before touching
-# anything: a stale-default/missing baseline — this script's
-# default has already moved once in substance (suite-ready -> suite-ready-v3
-# -> suite-ready-v4, the last via the delete-and-re-clone above,
-# not a rename) and will move again for a future migration — must fail with
-# a clear, specific message here, not an opaque VBoxManage error three calls
-# later.
 vm_restore() {
     local snapshot="$1"
     vbox_py '
@@ -310,17 +222,6 @@ sys.exit(1) if sys.argv[2] not in names else None
     vbox_py 'vbox.restore_snapshot(sys.argv[1], sys.argv[2])' "$CLONE_NAME" "$snapshot" \
         || _vm_fail "restore_snapshot($CLONE_NAME, $snapshot) failed"
 
-    # read PORT AFTER restore_snapshot, not
-    # before, and for BOTH the freshly-created and the reused-clone case alike
-    # — `snapshot restore` reverts MACHINE CONFIG, not just disk, so any
-    # pre-restore read (including this clone's OWN forward, if an operator
-    # ever hand-edited it since the baseline was taken) can go stale the
-    # moment restore reinstates whatever the snapshot itself recorded.
-    # select the LOOPBACK ssh (guest port 22) rule
-    # explicitly — the previous "first tcp forward, whichever it is" picked
-    # an unrelated rule the moment a clone ever carried more than one (an
-    # operator-added forward, or a future second port), silently ssh-ing to
-    # the wrong port.
     PORT=$(vbox_py '
 fw = vbox.get_forwards(sys.argv[1])
 ssh_fwds = [f for f in fw if f[1] == "tcp" and f[5] == "22" and f[2] == "127.0.0.1"]
@@ -328,18 +229,8 @@ sys.exit(1) if not ssh_fwds else print(ssh_fwds[0][3])
 ' "$CLONE_NAME") || _vm_fail "$CLONE_NAME is registered but has no loopback ssh (tcp/22) NAT forward — remove it manually or fix scripts/vm/after-report.sh's port bookkeeping"
 }
 
-# vm_boot — start $CLONE_NAME and wait until it answers ssh on 127.0.0.1:$PORT.
 vm_boot() {
     local free_mb ssh_wait
-    # SKILL.md documents "a RAM budget (4 GB each, capped
-    # via env against free host RAM)" for after-report clones — a claim with no
-    # enforcement was worse than no claim at all. Checked right before boot
-    # (the point RAM actually gets committed), against Linux's own
-    # MemAvailable (the kernel's own "could I start a program needing this much
-    # without swapping" estimate — more honest than raw MemFree). Skips
-    # cleanly (fails open) where /proc/meminfo does not exist — a soft resource
-    # guard, not a security boundary, and this station's tooling is Linux-only
-    # already (see vm-lock.sh's own header).
     HIMMEL_VM_AR_RAM_MB="${HIMMEL_VM_AR_RAM_MB:-4096}"
     if [ -r /proc/meminfo ]; then
         free_mb=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
@@ -355,14 +246,7 @@ print(vbox.wait_for_ssh("127.0.0.1", int(sys.argv[2]), timeout=int(sys.argv[3]))
 ' "$CLONE_NAME" "$PORT" "$ssh_wait" >/dev/null || _vm_fail "$CLONE_NAME did not answer ssh on 127.0.0.1:$PORT after boot (waited ${ssh_wait}s)"
 }
 
-# --- ssh/scp to the clone. StrictHostKeyChecking=no + a null known_hosts
-# file are load-bearing here, not cosmetic: this host's known_hosts holds
-# stale keys for [127.0.0.1]:2222 from a retired VM, so a plain ssh to a
-# freshly (re)keyed guest on a REUSED loopback port reports HOST
-# IDENTIFICATION CHANGED and refuses to connect. Both read $PORT (set by
-# vm_restore) and $GUEST_USER at call time. -----------------------------------
 # shellcheck disable=SC2029 # deliberate: the remote command string is built
-# with LOCAL variables (branch, dest, token) client-side on purpose.
 vm_ssh() {
     ssh -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -p "$PORT" \
         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
@@ -370,7 +254,6 @@ vm_ssh() {
         "${GUEST_USER}@127.0.0.1" "$@"
 }
 
-# vm_scp <guest-path> <local-path> — copy one file from the guest to the host.
 vm_scp() {
     scp -i "${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519}" -P "$PORT" \
         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
@@ -378,17 +261,6 @@ vm_scp() {
         "${GUEST_USER}@127.0.0.1:$1" "$2"
 }
 
-# vm_stage_tree <repo> <remote_dir> <runner> <rsync_e> <rsync_host> <path>...
-# Copy repo-relative <path>s (plus the public .env.example placeholder) into
-# <remote_dir> on a guest, then assert the guest carries no host secret. Both
-# copy paths (rsync when both sides have it, else a tar pipe) apply the shared
-# secret excludes (.env, .env.*, *.local.json) — the host checkout's
-# gitignored-but-present secrets must never reach the guest.
-#   <runner>      function taking ONE shell-command string and running it on the
-#                 guest with stdin passed through (e.g. ssh_vm / vm_ssh)
-#   <rsync_e>     the transport for `rsync -e`, e.g. "ssh -p 2222 -i key ..."
-#   <rsync_host>  the rsync destination host, e.g. user@host or localhost
-# Returns 1 (message on stderr) on a refused stage, a failed copy or a dirty guest.
 vm_stage_tree() {
     local repo="$1" remote_dir="$2" runner="$3" rsync_e="$4" rsync_host="$5" _x _p
     shift 5
@@ -398,9 +270,6 @@ vm_stage_tree() {
         || { echo "==> REFUSING: cannot load scripts/lib/vm-guest-excludes.sh; nothing was copied" >&2; return 1; }
     while IFS= read -r _x; do rsync_excl+=("$_x"); done < <(vm_guest_rsync_excludes)
     while IFS= read -r _x; do tar_excl+=("$_x"); done < <(vm_guest_tar_excludes)
-    # The exclude list must be in force BEFORE any copy: with no errexit a failed load
-    # would leave the arrays empty and the secrets already in the guest when the
-    # post-copy assert fires.
     if [ "${#rsync_excl[@]}" -eq 0 ] || [ "${#tar_excl[@]}" -eq 0 ]; then
         echo "==> REFUSING: the secret-exclusion list is empty; nothing was copied" >&2; return 1
     fi
@@ -408,27 +277,19 @@ vm_stage_tree() {
     echo "[stage] copying worktree to $remote_dir ..."
     "$runner" "rm -rf $remote_dir && mkdir -p $remote_dir"
     if command -v rsync >/dev/null 2>&1 && "$runner" 'command -v rsync >/dev/null 2>&1'; then
-        # -R + the `/./` marker keeps each path's directories under the guest root (plain
-        # rsync would flatten the file entries into it).
         for _p in "$@" .env.example; do rsync_src+=("$repo/./$_p"); done
         rsync -azR -e "$rsync_e" --exclude '.git' --exclude 'node_modules' --exclude 'dist' \
             "${rsync_excl[@]}" "${rsync_src[@]}" "$rsync_host:$remote_dir/" \
             || { echo "==> STAGE FAILED (rsync): the copy to the guest did not complete" >&2; return 1; }
     else
-        # PIPESTATUS, not pipefail: this lib sets no shell options, so a producer failure
-        # (a requested path missing on the host) must not depend on the caller's pipefail.
         tar -C "$repo" --exclude=.git --exclude=node_modules --exclude=dist \
             "${tar_excl[@]}" -cf - "$@" | "$runner" "tar -C $remote_dir -xf -"
         _st=("${PIPESTATUS[@]}")
         if [ "${_st[0]}" -ne 0 ] || [ "${_st[1]}" -ne 0 ]; then
             echo "==> STAGE FAILED (tar): the copy to the guest did not complete" >&2; return 1
         fi
-        # .env.example is the public placeholder template (a literal file, not the tree). Like
-        # the rsync branch, which passes it as a source, a failure to stage it fails the stage.
         "$runner" "cat > $remote_dir/.env.example" 2>/dev/null < "$repo/.env.example" \
             || { echo "==> STAGE FAILED (tar): the copy to the guest did not complete" >&2; return 1; }
     fi
-    # Assert the guest is clean before anything runs there; a secret on the guest is
-    # a hard stop, not a warning.
     vm_guest_assert_clean "$runner" "$remote_dir" full || return 1
 }

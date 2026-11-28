@@ -25,7 +25,7 @@ SETUP="$ROOT/scripts/cloud/setup-env.sh"
 MARKER="${HIMMEL_CLOUD_MARKER:-${TMPDIR:-/tmp}/himmel-setup-logs/setup-env.sha256}"
 UPSTREAM_URL="https://github.com/yotamleo/Himmel"
 
-sha() { # sha <file>: sha256 hex, GNU or BSD
+sha() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }

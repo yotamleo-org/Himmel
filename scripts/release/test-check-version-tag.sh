@@ -12,7 +12,6 @@ fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }
 
-# mkrepo <name> <VERSION content> <tag>... - a throwaway repo with VERSION and tags
 mkrepo() {
     local d="$tmp/$1" v="$2"; shift 2
     mkdir -p "$d"
@@ -34,7 +33,6 @@ rc=0; out=$(bash "$SCRIPT" --root "$tmp/stale" 2>&1) || rc=$?
 check "stale VERSION: rc 1" "$rc" "1"
 contains "stale VERSION: names both" "$out" "VERSION is 1.0.0 but the latest tag v1.0.2-pre.1 is at 1.0.2"
 
-# a bare release tag sorts BEFORE its own -pre tags under git's version sort; the base compare must not care
 mkrepo bare 1.0.2 v1.0.2-pre.1 v1.0.2
 rc=0; out=$(bash "$SCRIPT" --root "$tmp/bare" 2>&1) || rc=$?
 check "bare + pre tags: rc 0" "$rc" "0"
@@ -48,13 +46,11 @@ rc=0; out=$(bash "$SCRIPT" --root "$tmp/notags" 2>&1) || rc=$?
 check "no tags: rc 0 (cannot check)" "$rc" "0"
 contains "no tags: says SKIP" "$out" "SKIP"
 
-# the bump PR lands before the first tag of a new line: VERSION ahead of the tag must pass
 mkrepo ahead 1.0.3 v1.0.2-pre.1 v1.0.2
 rc=0; out=$(bash "$SCRIPT" --root "$tmp/ahead" 2>&1) || rc=$?
 check "VERSION ahead of the tag: rc 0" "$rc" "0"
 contains "VERSION ahead: says ahead" "$out" "ahead of the latest tag"
 
-# a failed git lookup must fail closed, not read as "no tags"
 mkdir -p "$tmp/nogit"; printf '1.0.2\n' > "$tmp/nogit/VERSION"
 rc=0; out=$(GIT_CEILING_DIRECTORIES="$tmp" bash "$SCRIPT" --root "$tmp/nogit" 2>&1) || rc=$?
 check "git failure: rc 1 (fail closed)" "$rc" "1"
@@ -68,7 +64,6 @@ mkrepo badver "1.0.2-pre.1" v1.0.2-pre.1
 rc=0; out=$(bash "$SCRIPT" --root "$tmp/badver" 2>&1) || rc=$?
 check "VERSION not bare X.Y.Z: rc 1" "$rc" "1"
 
-# the live repo: the enforcement CI actually runs
 if [ -n "$(git -C "$HERE" tag --list 'v[0-9]*' | head -1)" ]; then
     rc=0; out=$(bash "$SCRIPT" --root "$HERE/../.." 2>&1) || rc=$?
     check "live repo: VERSION matches the latest tag ($out)" "$rc" "0"

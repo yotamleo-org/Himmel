@@ -25,8 +25,6 @@ export type Mapping = {
 };
 
 export const MAPPINGS: Mapping[] = [
-  // ── Daily aggregates ────────────────────────────────────────────────────────
-  // One value per civil date; date extracted from <field>.date {year,month,day}.
   {
     dataTypeId: 'daily-resting-heart-rate',
     metric: 'daily_rhr_bpm',
@@ -73,8 +71,6 @@ export const MAPPINGS: Mapping[] = [
     note: 'Nightly skin temperature deviation (historical, Fitbit).',
   },
 
-  // ── Sample points ────────────────────────────────────────────────────────────
-  // Point-in-time; date from <field>.sampleTime.civilTime.date.
   {
     dataTypeId: 'heart-rate',
     metric: 'rhr_bpm',
@@ -130,8 +126,6 @@ export const MAPPINGS: Mapping[] = [
     note: 'Body fat percentage; last reading per day. Historical/sparse.',
   },
 
-  // ── Interval spans ───────────────────────────────────────────────────────────
-  // Date from <field>.interval.civilEndTime.date; fallback: compute from endTime+endUtcOffset.
   {
     dataTypeId: 'steps',
     metric: 'steps',
@@ -222,7 +216,6 @@ export const MAPPINGS: Mapping[] = [
     aggregate: 'sum',
     note: 'Dot path into nested amountConsumed object.',
   },
-  // sleep → two entries (asleep duration + in-bed duration)
   {
     dataTypeId: 'sleep',
     metric: 'sleep_hours',
@@ -242,9 +235,6 @@ export const MAPPINGS: Mapping[] = [
     note: 'Total time-in-bed: main-session (longest) interval (end − start) per local date. Always emitted for a valid session. Second entry for sleep dataTypeId.',
   },
 
-  // ── Rollup-only (dailyRollUp method; shape TBD) ──────────────────────────────
-  // list endpoint returns HTTP 400 for these — must use the dailyRollUp fetch method.
-  // Scaffolded here so the connector knows to route them; do not wire until shape confirmed.
   {
     dataTypeId: 'calories-in-heart-rate-zone',
     metric: 'calories_in_hr_zone_kcal',
@@ -279,7 +269,6 @@ export const MAPPINGS: Mapping[] = [
 
 /** Types excluded from the series mapping. */
 export const EXCLUDED: { dataTypeId: string; reason: string }[] = [
-  // Categorical / non-numeric
   {
     dataTypeId: 'activity-level',
     reason: 'Categorical enum (activityLevelType) — not a numeric series.',
@@ -308,7 +297,6 @@ export const EXCLUDED: { dataTypeId: string; reason: string }[] = [
     dataTypeId: 'nutrition-log',
     reason: 'Multi-nutrient array (nutrients[]); complex shape — deferred to a followup connector.',
   },
-  // No data returned from the API
   {
     dataTypeId: 'blood-glucose',
     reason: 'No data returned from API.',

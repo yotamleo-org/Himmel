@@ -23,8 +23,6 @@
 # runs inside cli-proxy-lane.sh), never at write-time here.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — see test-check-jira-key.sh for why
-# this avoids a `printf | grep -q` pipeline under `set -o pipefail`.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,15 +48,12 @@ trap 'rm -rf "$TMPROOT"' EXIT
 STUBBIN="$TMPROOT/stubbin"
 mkdir -p "$STUBBIN"
 
-# make_stub <name> <body> — writes an executable shell stub into STUBBIN.
 make_stub() {
     local name="$1" body="$2"
     printf '#!/usr/bin/env bash\n%s\n' "$body" > "$STUBBIN/$name"
     chmod +x "$STUBBIN/$name"
 }
 
-# curl: -w '%{http_code}' present -> probe mode (echoes $STUB_HTTP_CODE);
-# otherwise -> download mode (writes dummy bytes to the -o target).
 make_stub curl '
 for a in "$@"; do [ "$a" = "%{http_code}" ] && { printf "%s" "${STUB_HTTP_CODE:-000}"; exit 0; }; done
 out="" prev=""
@@ -67,11 +62,8 @@ for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
 exit 0
 '
 
-# sha256sum: always reports the pinned constant, so a stubbed download
-# "matches" without needing a real release asset.
 make_stub sha256sum 'printf "%s  %s\n" "${STUB_SHA256:?}" "${1:-stub}"'
 
-# tar: ignores the archive, just materializes cli-proxy-api under -C's dir.
 make_stub tar '
 dir="." prev=""
 for a in "$@"; do [ "$prev" = "-C" ] && dir="$a"; prev="$a"; done
@@ -79,22 +71,6 @@ printf "#!/bin/sh\n" > "$dir/cli-proxy-api"
 chmod +x "$dir/cli-proxy-api"
 '
 
-# systemctl: logs every invocation to $STUB_SYSTEMCTL_LOG; is-active prints
-# $STUB_SYSTEMCTL_STATE (default: inactive) and exits $STUB_SYSTEMCTL_ACTIVE
-# (default: 1, matching a real "inactive"/"activating" exit); is-enabled
-# exits $STUB_SYSTEMCTL_ENABLED (default: not enabled); show --property=MainPID
-# --value prints $STUB_SYSTEMCTL_MAINPID (default: empty, i.e. "no such
-# process" -- unit_owns_port must see this as "can't confirm ownership").
-# Everything else (daemon-reload, enable --now, start, stop) is a logged
-# no-op success. Never touches real systemd.
-#
-# STUB_SYSTEMCTL_STOPFILE (opt-in): when set, "stop" touches it
-# and "start" removes it, and while it exists is-active/show report
-# stopped/no-MainPID regardless of the STATE/MAINPID vars above -- lets a
-# --roll test model a real stop -> (still running, per the OLD vars) ->
-# install -> start -> (running again) cycle instead of the otherwise-static
-# stub always reporting the same state. Unset (every pre-existing test):
-# byte-for-byte the original behavior.
 make_stub systemctl '
 [ -n "${STUB_SYSTEMCTL_LOG:-}" ] && printf "%s\n" "$*" >> "$STUB_SYSTEMCTL_LOG"
 if [ -n "${STUB_SYSTEMCTL_STOPFILE:-}" ]; then
@@ -119,15 +95,8 @@ esac
 
 make_stub loginctl 'exit 0'
 
-# uname: reports $STUB_UNAME_M for -m (default: x86_64, the supported arch).
 make_stub uname '[ "${1:-}" = "-m" ] && { printf "%s\n" "${STUB_UNAME_M:-x86_64}"; exit 0; }; exit 1'
 
-# ss: two shapes, distinguished by "state" being one of the args --
-# the ESTABLISHED-client bounce-safety query (-Htn state established ...,
-# reports one ESTAB line iff $STUB_SS_ESTABLISHED=1) and the
-# listening-socket-owner query used by unit_owns_port (-Htlnp ..., reports a
-# LISTEN line naming pid=$STUB_SS_LISTEN_PID, or nothing if unset -- "can't
-# find who's listening").
 make_stub ss '
 case " $* " in
   *" state "*)
@@ -143,9 +112,6 @@ case " $* " in
 esac
 '
 
-# pgrep: reports $STUB_PGREP_PID (a real PID, so kill/kill -0 in the code
-# under test act on something real) when set; otherwise never finds a bare
-# (unregistered) proxy process.
 make_stub pgrep '[ -n "${STUB_PGREP_LOG:-}" ] && printf "%s\n" "$*" >> "$STUB_PGREP_LOG"; [ -n "${STUB_PGREP_PID:-}" ] && { echo "$STUB_PGREP_PID"; exit 0; }; exit 1'
 
 EMPTY_ENV_ROOT="$TMPROOT/no-dotenv-here"
@@ -156,7 +122,6 @@ RC=0
 run() { RC=0; OUT=$(CLI_PROXY_LANE_DOTENV_ROOT="$EMPTY_ENV_ROOT" PATH="$STUBBIN:$PATH" bash "$SCRIPT" "$@" 2>&1) || RC=$?; }
 
 fixture() {
-    # fixture <name> [--with-exe-config] [--with-oauth]
     local dir="$TMPROOT/$1"
     mkdir -p "$dir/.cli-proxy-api"
     shift
@@ -185,8 +150,6 @@ if [ -f "$CFG1" ]; then
     assert_contains "config pins loopback host" 'host: "127.0.0.1"' "$CFG1_BODY"
     assert_contains "config pins the port" "port: 8317" "$CFG1_BODY"
     assert_contains "config carries the env key" '- "stub-key-1"' "$CFG1_BODY"
-    # host_mode_of speaks GNU and BSD stat (macOS has no -c); a host where chmod
-    # does not stick (NTFS/MSYS keeps 644) SKIPs the mode assertion.
     # shellcheck source=../lib/host-caps.sh
     . "$SCRIPT_DIR/../lib/host-caps.sh"
     MODE1="$(host_mode_of "$CFG1")"
@@ -408,9 +371,6 @@ assert_rc "401-and-stale status exit code (not fully OK)" 1 "$RC"
 assert_contains "401-and-stale status still names the stale version" "WARNING" "$OUT"
 assert_contains "401-and-stale status still names --roll" "--roll" "$OUT"
 
-# The VM upgrade stage rolls the proxy to a station target without
-# editing the script. The sha is the real linux_amd64 sha256 of v8.0.23 from the
-# release's checksums.txt (copied from the environment, not hand-written).
 V8_SHA="744000a1a4f9ce19f5964774f853d029797b87ef53796d054389258c66cb1224"
 ZERO_SHA="0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -441,15 +401,9 @@ HOME="$F27" CLIPROXY_API_KEY="stub-key-27" CLIPROXY_API_VERSION="8.0.23/../x" CL
 assert_rc "malformed-version exit code" 1 "$RC"
 HOME="$F27" CLIPROXY_API_KEY="stub-key-27" CLIPROXY_API_VERSION="8.0.23" CLIPROXY_API_SHA256="not-a-sha" STUB_SHA256="$V8_SHA" run --install
 assert_rc "malformed-sha exit code" 1 "$RC"
-# grep is line-wise: a valid first line must not carry a second one into the URL.
 HOME="$F27" CLIPROXY_API_KEY="stub-key-27" CLIPROXY_API_VERSION=$'8.0.23\nevil' CLIPROXY_API_SHA256="$V8_SHA" STUB_SHA256="$V8_SHA" run --install
 assert_rc "multiline-version exit code" 1 "$RC"
 
-# Transient codex 5xx (a 502, then the auth-cooldown 503 on the only
-# credential) ended a claudex worker's turn. CLIProxyAPI's request-retry runs extra
-# credential rounds on 403/408/429/500/502/503/504 and max-retry-interval bounds
-# the cooldown wait (config.example.yaml, v7.3.15). The fixture below is the
-# shape of the station's real ~/.cli-proxy-api/config.yaml (no retry keys).
 RETRY_FIXTURE='host: "127.0.0.1"
 port: 8317
 auth-dir: "~/.cli-proxy-api"

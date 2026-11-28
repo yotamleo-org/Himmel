@@ -34,8 +34,6 @@
 # reach `gh` in the credential-free guest. Allowlisted by NAME, never by count.
 DOCTOR_ARTEFACT_ALLOW="C32-main-ref-guard C42-sweep-health"
 
-# doctor_worst <doctor-output> -- one "<check-id> <SEV>" line per check, worst
-# severity wins (a check id may print several rows, e.g. C7-shipped).
 doctor_worst() {
   awk '
     /^(OK|INFO|WARN|FAIL) +[A-Za-z0-9]/ {
@@ -49,26 +47,16 @@ doctor_worst() {
     }' "$1" | sort
 }
 
-# doctor_valid <doctor-output> -- 0 only when the capture holds at least one check row
-# AND the Summary line; an empty or truncated capture must not read as "no regression".
 doctor_valid() {
   [ -s "$1" ] || return 1
   grep -Eq '^(OK|INFO|WARN|FAIL) +[A-Za-z0-9]' "$1" || return 1
   grep -q '^Summary:' "$1"
 }
 
-# first_semver <text> -- the first x.y.z token, so "0.9.8" never matches "0.9.85".
 first_semver() { printf '%s\n' "$1" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
 
-# both_ok <updater-rc> <check-rc> -- 0 only when the command AND its follow-up check
-# succeeded, so a failed updater cannot ride on a leftover binary or a stale artefact.
 both_ok() { [ "$1" -eq 0 ] && [ "$2" -eq 0 ]; }
 
-# doctor_regressions <before-file> <after-file> [allow-id ...]
-# Prints one line per violation; returns 1 if there is any:
-#   NEW-FAIL <id>   a check is FAIL after and was not FAIL before (never allowlisted)
-#   WORSE <id> <a> <b>   a check moved to a worse severity and its name is not allowlisted
-#   MISSING <id>    a check printed before no longer prints at all
 doctor_regressions() {
   local before="$1" after="$2"; shift 2
   local allow=" $* " bad=0 id sev bsev rb ra
@@ -99,13 +87,11 @@ EOF
   [ "$bad" -eq 0 ]
 }
 
-# Sourced for the helpers only: stop here.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
   # shellcheck disable=SC2317  # reached when sourced
   return 0
 fi
 
-# --- stage ------------------------------------------------------------------
 set -uo pipefail
 
 ROOT="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -128,10 +114,9 @@ if ! [[ "$UPGRADE_CLIPROXY_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
 fi
 
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$PATH"
-# The golden image's npm prefix is /usr (root-owned): keep global installs in the HOME.
 export NPM_CONFIG_PREFIX="$HOME/.npm-global"; mkdir -p "$NPM_CONFIG_PREFIX"
 cd "$ROOT" || { echo "upgrade-path-guest: cannot cd to $ROOT" >&2; exit 2; }
-WORK="$HOME/.himmel-upgrade-stage"   # fixed: the stage rm -rf's it, so no caller-chosen path
+WORK="$HOME/.himmel-upgrade-stage"
 rm -rf "$WORK"; mkdir -p "$WORK"
 KEY="upgrade-stage-throwaway-key"
 export CLIPROXY_API_KEY="$KEY"
@@ -139,14 +124,12 @@ export HANDOVER_DIR="$WORK/handovers"; mkdir -p "$HANDOVER_DIR"
 
 echo "---- VM: $(uname -srm) ----"
 
-# The staged tree is a plain copy (no .git); himmel-update.sh and doctor read git.
 if [ ! -d .git ]; then
   git init -q -b main . && git -c user.email=stage@vm -c user.name=stage add -A \
     && git -c user.email=stage@vm -c user.name=stage commit -qm "upgrade-path stage baseline" --no-verify \
     && note "git-initialised $ROOT"
 fi
 
-# uv is graphify's installer and is not in the golden image.
 if ! command -v uv >/dev/null 2>&1; then
   note "installing uv (graphify's installer) from the astral release tarball"
   mkdir -p "$WORK/uv" "$HOME/.local/bin"
@@ -157,7 +140,6 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 command -v uv >/dev/null 2>&1; verdict $? "uv present ($(uv --version 2>&1 | head -1))" "uv could not be installed"
 
-# --- 1. baseline: the tree's own pins ---------------------------------------
 note "baseline: ast-grep (tree pin)"
 bash scripts/machine-setup/install-code-kit-clis.sh >"$WORK/ast-grep-base.log" 2>&1; irc=$?
 if [ "$irc" -eq 0 ]; then pass "baseline ast-grep installer rc=0"; else fail "baseline ast-grep installer rc=$irc (see $WORK/ast-grep-base.log)"; fi
@@ -181,8 +163,6 @@ BASE_PROXY="$(cat "$HOME/.cli-proxy-api/cli-proxy-api.version" 2>/dev/null)"
 TREE_PROXY="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/setup/cli-proxy-lane.sh | head -1)"
 if [ -n "$TREE_PROXY" ] && [ "$BASE_PROXY" = "$TREE_PROXY" ]; then pass "baseline cli-proxy-api: v$BASE_PROXY (tree pin $TREE_PROXY)"; else fail "baseline cli-proxy-api '${BASE_PROXY:-none}' is not the tree pin '${TREE_PROXY:-?}' (see $WORK/proxy-base.log)"; fi
 
-# qmd is part of the baseline so doctor-before sees the same qmd-dependent checks
-# (C44/C49) as doctor-after; without it they flip INFO -> FAIL merely because qmd appeared.
 note "baseline: qmd fork (himmel-update --only qmd_fork)"
 bash scripts/himmel-update.sh --only qmd_fork >"$WORK/qmd-base.log" 2>&1; urc=$?
 ( . scripts/lib/qmd-bin.sh && qmd_cmd --version >/dev/null 2>&1 ); crc=$?
@@ -194,7 +174,6 @@ bash scripts/himmel-doctor.sh --no-color >"$WORK/doctor-before.txt" 2>&1
 doctor_valid "$WORK/doctor-before.txt"; verdict $? "doctor-before capture holds check rows + Summary" "doctor-before capture is empty or malformed (see $WORK/doctor-before.txt)"
 note "doctor before: $(tail -1 "$WORK/doctor-before.txt")"
 
-# --- 2. upgrade to the stage inputs -----------------------------------------
 note "upgrade: jira cli rebuild (himmel-update --only jira_cli)"
 bash scripts/himmel-update.sh --only jira_cli >"$WORK/up-jira.log" 2>&1; verdict $? "himmel-update --only jira_cli" "himmel-update --only jira_cli (see $WORK/up-jira.log)"
 
@@ -219,7 +198,6 @@ if [ "$irc" -eq 0 ] && [ "$GOT" = "$UPGRADE_CLIPROXY_VERSION" ]; then pass "cli-
   fail "cli-proxy-api install rc=$irc, version '${GOT:-none}', wanted $UPGRADE_CLIPROXY_VERSION: $(grep -E 'checksum mismatch|failed' "$WORK/up-proxy.log" | head -1 | cut -c1-200)"
 fi
 
-# --- 3. assertions ------------------------------------------------------------
 note "assert: himmel-doctor (no new FAIL; harness-artefact WARNs allowlisted by name)"
 bash scripts/himmel-doctor.sh --no-color >"$WORK/doctor-after.txt" 2>&1
 doctor_valid "$WORK/doctor-after.txt"; verdict $? "doctor-after capture holds check rows + Summary" "doctor-after capture is empty or malformed (see $WORK/doctor-after.txt)"

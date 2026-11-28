@@ -47,7 +47,6 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || usage
 
-# The caller's live homes, captured BEFORE the scrub below.
 live_env=${HERMES_HOME:-}
 live_default=${HOME:-}/.hermes
 
@@ -60,11 +59,6 @@ cleanup() {
     return 0
 }
 trap cleanup EXIT
-# The target runs as a background child that we `wait` on, so a signal sent
-# only to this wrapper interrupts the wait at once (a foreground command would
-# defer the trap until the target finished) and is forwarded to the target.
-# TERM is forwarded for INT too: an async child of a non-interactive shell
-# starts with SIGINT ignored, so forwarding INT itself would be a no-op.
 child=""
 # shellcheck disable=SC2329,SC2317  # invoked via traps
 on_signal() {
@@ -108,7 +102,6 @@ done < <(env | sed -n 's/^\(HERMES_[A-Za-z0-9_]*\)=.*/\1/p')
 
 echo "run-target-tests: HERMES_HOME=$sandbox (live home not inherited; $(( ${#unset_args[@]} / 2 )) inherited HERMES_* vars scrubbed)" >&2
 
-# `<&0` keeps the caller's stdin: an async command otherwise reads /dev/null.
 env ${unset_args[@]+"${unset_args[@]}"} HERMES_HOME="$sandbox" "$@" <&0 &
 child=$!
 wait "$child"

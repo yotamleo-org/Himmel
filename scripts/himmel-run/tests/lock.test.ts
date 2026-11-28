@@ -36,10 +36,8 @@ describe('withLock', () => {
   it('recovers from stale lockfile (mtime > stale threshold)', async () => {
     const target = join(dir, 'file.log');
     writeFileSync(target, '');
-    // proper-lockfile v4 uses a directory as the lock artifact
     const lockPath = target + '.lock';
     mkdirSync(lockPath);
-    // Set mtime to 60 s ago — well past the 30 s stale threshold
     const sixtySecondsAgoSec = (Date.now() - 60_000) / 1000;
     utimesSync(lockPath, sixtySecondsAgoSec, sixtySecondsAgoSec);
     const out = await withLock(target, async () => 'ok');

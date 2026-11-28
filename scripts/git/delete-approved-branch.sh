@@ -52,11 +52,6 @@ if ! awk -F'\t' -v r="$ref" -v b="$branch" \
     die "refusing: approval '$ref' does not name branch '$branch'"
 fi
 
-# Bind the PR lookup to the repository the delete targets, never gh's inferred
-# repo or an inherited GH_REPO.
-# The remote's configured push URL(s) are read raw (url.*.insteadOf is not
-# applied); git push reaches every push URL, so exactly one must exist, and only
-# a github.com URL is looked up.
 case "$REMOTE" in
     ''|-*) die "refusing: '$REMOTE' is not a remote name" 2 ;;
 esac

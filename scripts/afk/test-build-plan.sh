@@ -14,13 +14,6 @@
 #   7. Slug derivation: special chars + length cap.
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,7 +48,6 @@ PROVISION_REAL="node $REPO_ROOT/scripts/where-are-we/provision.mjs"
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
-# Fake jira CLI: prints canned TSV based on env vars.
 FAKE_JIRA="$TMP_ROOT/jira-fake.sh"
 cat >"$FAKE_JIRA" <<'FAKE'
 #!/usr/bin/env bash
@@ -68,8 +60,6 @@ case "$1" in
 esac
 FAKE
 chmod +x "$FAKE_JIRA"
-
-# Test 1: default plan shape ------------------------------------------
 
 echo "TEST: default plan shape with 3 tickets"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-101\tTask\tTo Do\tWidget A
@@ -87,20 +77,14 @@ assert_contains "ticket 3 HIMMEL-103" "HIMMEL-103"              "$plan"
 assert_contains "bug -> fix worktree" "worktree: \`fix/HIMMEL-103-broken-x\`" "$plan"
 assert_contains "story -> feat"       "worktree: \`feat/HIMMEL-102-widget-b\`" "$plan"
 
-# Test 2: --limit truncates -------------------------------------------
-
 echo "TEST: --limit shows in filter block"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-1\tTask\tTo Do\tOne' bash "$SCRIPT" --limit 1)
 assert_contains "limit echoed"     "limit: \`1\`"   "$plan"
-
-# Test 3: Epic gets SKIP ----------------------------------------------
 
 echo "TEST: Epic is marked SKIP"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-200\tEpic\tIn Progress\tBig effort' bash "$SCRIPT")
 assert_contains "epic mentioned"   "HIMMEL-200"     "$plan"
 assert_contains "epic marked SKIP" "SKIP"           "$plan"
-
-# Test 4: no tickets -> exit 3 ----------------------------------------
 
 echo "TEST: empty result exits 3"
 rc=0
@@ -111,8 +95,6 @@ case "$rc" in
 esac
 assert_contains "empty result has heading" "Overnight shift plan" "$out"
 assert_contains "empty result hint"        "No tickets matched"   "$out"
-
-# Test 5: --out writes to file ----------------------------------------
 
 echo "TEST: --out writes file in addition to stdout"
 out_file="$TMP_ROOT/plan.md"
@@ -126,8 +108,6 @@ file_content=$(cat "$out_file" 2>/dev/null || true)
 assert_contains "file content has HIMMEL-9" "HIMMEL-9" "$file_content"
 assert_contains "stdout still has plan"     "HIMMEL-9" "$plan"
 
-# Test 6: invalid --limit -> exit 1 -----------------------------------
-
 echo "TEST: invalid --limit rejected"
 rc=0
 out=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-1\tTask\tTo Do\tA' bash "$SCRIPT" --limit foo 2>&1) || rc=$?
@@ -136,15 +116,9 @@ case "$rc" in
     *) fail "expected rc=1, got $rc" "$out" ;;
 esac
 
-# Test 7: slug normalisation ------------------------------------------
-
 echo "TEST: slug strips special chars + caps at 30"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-77\tTask\tTo Do\t Lots Of !!! Special @ Characters & More & Even MORE Padding Here' bash "$SCRIPT")
-# Expected slug: lots-of-special-characters-mo (30 chars, trailing dash trimmed)
 assert_contains "slug applied" "feat/HIMMEL-77-lots-of-special-characters" "$plan"
-# Confirm no `!` or `@` leaked into the worktree slug specifically
-# (the original title is shown verbatim in the heading row — only the
-# slug needs to be clean).
 slug_line=$(printf '%s' "$plan" | grep 'worktree: `feat/HIMMEL-77')
 if grepq "$slug_line" '[!@]'; then
     fail "special chars in worktree slug" "$slug_line"
@@ -152,15 +126,9 @@ else
     pass "no special chars in worktree slug"
 fi
 
-# Test 8: empty-title fallback ---------------------------------------
-
 echo "TEST: empty title falls back to 'ticket' slug"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-50\tTask\tTo Do\t' bash "$SCRIPT")
 assert_contains "empty title slug uses fallback" "feat/HIMMEL-50-ticket" "$plan"
-
-# Test 9: L3 push-side provisioning — seeded ledger embeds the slice ---
-# A substantive record for the first ticket → the plan gains a
-# "prior ledger state:" block with that ticket's card.
 
 echo "TEST: seeded ledger embeds the prior slice in the subagent prompt"
 L3_LEDGER="$TMP_ROOT/wa-ledger.jsonl"
@@ -175,9 +143,6 @@ HIMMEL-102\tStory\tIn Progress\tWidget B' \
 assert_contains "provisioning block present"   "prior ledger state:"        "$plan"
 assert_contains "slice shows the ticket card"  "# HIMMEL-101"               "$plan"
 assert_contains "slice shows the next_action"  "- next: write the dock tests" "$plan"
-# A ticket with no ledger record → no slice block for it (miss is silent).
-
-# Test 10: no ledger -> no provisioning block (fail-open, plan unchanged) ---
 
 echo "TEST: absent ledger emits no provisioning block"
 plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-101\tTask\tTo Do\tWidget A' \
@@ -186,13 +151,9 @@ plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-101\tTask\tTo Do\tWidget A' 
 assert_contains     "plan still builds"            "HIMMEL-101"          "$plan"
 assert_not_contains "no provisioning block w/o ledger" "prior ledger state:" "$plan"
 
-# Test 11: AFK_LIMIT sets the limit ---
-
 echo "TEST: AFK_LIMIT sets the limit"
 plan=$(AFK_LIMIT=2 JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-1\tTask\tTo Do\tOne' bash "$SCRIPT")
 assert_contains "AFK_LIMIT is read"      "limit: \`2\`" "$plan"
-
-# Summary --------------------------------------------------------------
 
 echo
 echo "===================================="

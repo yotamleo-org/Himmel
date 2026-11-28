@@ -6,7 +6,6 @@ import { isStale, freshnessLine, renderDock } from '../lib/dock.mjs';
 const HOUR = 3600 * 1000;
 const NOW = Date.parse('2026-06-22T12:00:00Z');
 
-// --- isStale -----------------------------------------------------------------
 test('isStale: missing marker (null mtime) is stale', () => {
   assert.equal(isStale(null, NOW, 6), true);
 });
@@ -23,7 +22,6 @@ test('isStale: over the threshold is stale', () => {
   assert.equal(isStale(NOW - (6 * HOUR + 1000), NOW, 6), true);
 });
 
-// --- freshnessLine -----------------------------------------------------------
 test('freshnessLine: null mtime → never refreshed', () => {
   assert.equal(freshnessLine(null, NOW), '_where-are-we · never refreshed_');
 });
@@ -36,7 +34,6 @@ test('freshnessLine: 3h ago (floored)', () => {
   assert.equal(freshnessLine(NOW - (3 * HOUR + 59 * 60 * 1000), NOW), '_where-are-we · refreshed 3h ago_');
 });
 
-// --- renderDock --------------------------------------------------------------
 const recs = (status) => [
   { ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status },
 ];
@@ -48,7 +45,6 @@ test('renderDock: global scope renders the digest', () => {
 });
 
 test('renderDock: active ticket-branch renders the item card, not the digest', () => {
-  // fixture branch MUST match branchToKey ^[a-z]+/(KEY-N)\b
   const out = renderDock(recs('in-progress'), { mode: 'branch', name: 'feat/HIMMEL-9-x' }, NOW, NOW);
   assert.match(out, /# HIMMEL-9/);
   assert.doesNotMatch(out, /# Where are we/);

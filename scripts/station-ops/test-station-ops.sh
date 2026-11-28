@@ -30,7 +30,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/station-ops-test.XXXXXX")" || { echo "FAIL: mk
 cleanup() { local p; for p in ${STUBS:-}; do kill -KILL "$p" 2>/dev/null; done; rm -rf "$tmp"; }
 trap cleanup EXIT
 
-# A fake notice-bot curl: records each call's stdin config to $TG/NNN.txt and answers ok.
 TG="$tmp/tg"
 mkdir -p "$tmp/fakecurl"
 cat > "$tmp/fakecurl/curl" <<FAKETG
@@ -48,7 +47,6 @@ chmod +x "$tmp/fakecurl/curl"
 export AFK_SUDO_CURL="$tmp/fakecurl/curl"
 NTOK="$((7000000000 + RANDOM)):$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(26)[:35])')"
 
-# new_root <name>: a sandbox station with ops enabled, the repo's ops installed with a manifest.
 new_root() {
     R="$tmp/$1"
     mkdir -p "$R/etc/himmel/afk-sudo" "$R/var/lib/himmel/afk-sudo" "$R/var/log/himmel" "$R/etc/cron.d" "$R/bin" \
@@ -65,10 +63,8 @@ new_root() {
     done
     chmod 0755 "$R"/usr/local/libexec/himmel/ops/*.sh 2>/dev/null
     python3 -I "$OPS/build-manifest.py" "$R/usr/local/libexec/himmel/ops" >/dev/null 2>&1
-    # the message-session opener stand-in cron lines may name
     printf '#!/bin/sh\nexit 0\n' > "$R/usr/local/bin/open-session"
     chmod 0755 "$R/usr/local/bin/open-session"
-    # fake crontab: the table of -u <user> lives in $R/cron.<user>
     cat > "$R/bin/crontab" <<'FAKECRON'
 #!/bin/sh
 # usage: crontab -u USER -l | -
@@ -94,9 +90,7 @@ approve() { printf '%s %s\n' "$(state_nonce "$2")" "$3" | AFK_SUDO_ROOT="$R" AFK
 rid() { printf '%s\n' "$1" | sed -n 's/^result=[^ ]* id=\([a-z2-7]*\).*/\1/p' | head -1; }
 ledger() { cat "$R/var/log/himmel/afk-sudo.jsonl" 2>/dev/null; }
 table() { cat "$R/cron.$(id -un)" 2>/dev/null; }
-# op <script> args...: run an installed op script directly (the helper's own call shape).
 op() { local s="$1"; shift; HIMMEL_OPS_ROOT="$R" HIMMEL_OPS_BIN="${OPS_BIN:-$R/bin}" bash "$R/usr/local/libexec/himmel/ops/$s.sh" --id testid00 --operator-user "$(id -un)" "$@" 2>&1; }
-# oreq <now-offset> <session> <op> key=value...
 oreq() { local off="$1" sess="$2"; shift 2; h "$off" op-request --session "$sess" --ticket HIMMEL-8203 "$@"; }
 CMD=/usr/local/bin/open-session
 
@@ -533,7 +527,7 @@ out=$(HIMMEL_RECOVER_STATE="$R/ro/state" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="
 assert_contains "RED: a completion stamp that cannot be written is a failure" "cannot record" "$out"
 assert_contains "the failed stamp makes recover exit 1" "rc=1" "$out"
 chmod 0755 "$R/ro"
-mkdir -p "$R/stamp-state/recover-done" # a directory where the stamp file belongs: the state dir is fine, the stamp write fails
+mkdir -p "$R/stamp-state/recover-done"
 out=$(HIMMEL_RECOVER_STATE="$R/stamp-state" PATH="$R/ubin:$PATH" RECOVER_FAKE_DIR="$R" HIMMEL_RECOVER_ROOT="$R" HIMMEL_RECOVER_SERVICES="telegram-bridge.service" TELEGRAM_ENV="$R/tg.env" bash "$OPS/recover.sh" 2>&1; echo "rc=$?")
 assert_contains "RED: a stamp write that fails after the recovery steps names the stamp path" "cannot record completion in $R/stamp-state/recover-done" "$out"
 assert_contains "the failed stamp write makes recover exit 1" "rc=1" "$out"

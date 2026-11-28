@@ -22,7 +22,6 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/gqlc-test.XXXXXX")" || { echo "FAIL - mktemp -
 if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then echo "FAIL - no temp dir" >&2; exit 1; fi
 trap 'rm -rf "$TMP"' EXIT
 
-# --- fixture log: epoch<TAB>caller<TAB>points<TAB>args ---------------------
 LOG="$TMP/calls.log"
 {
   printf '1000\ttick.sh\t1\tpr list\n'
@@ -39,7 +38,6 @@ LOG="$TMP/calls.log"
   printf '1011\torphan-branches.sh\t1\tpr checks 2\n'
 } >"$LOG"
 
-# 2 hours observed: tick 3 pts = 1.5/h ... printed with one decimal
 EXPECT=$(printf '%s\n' \
   "# estimate: 1 point per GraphQL gh call; window 2 h (from --hours)" \
   "rank	caller	calls	points	points/hour" \
@@ -53,14 +51,12 @@ out=$(bash "$SCRIPT" report --log "$LOG" --hours 2 --top 5 2>&1)
 if [ "$out" = "$EXPECT" ]; then ok "report prints the top five callers by points per hour"
 else bad "report table differs" "got: $out"; fi
 
-# RED control: drop one caller line, the table must no longer match.
 LOG_DROP="$TMP/dropped.log"
 sed '3d' "$LOG" >"$LOG_DROP"
 out_drop=$(bash "$SCRIPT" report --log "$LOG_DROP" --hours 2 --top 5 2>&1)
 if [ "$out_drop" != "$EXPECT" ]; then ok "control: an uncounted caller line fails the table match"
 else bad "control: table matched although a caller line was dropped"; fi
 
-# without --hours the window comes from the log's own epochs (1 h under a minute)
 out_short=$(bash "$SCRIPT" report --log "$LOG" 2>&1 | head -1)
 LOG_LONG="$TMP/long.log"
 { printf '0\ttick.sh\t1\tpr list\n'; printf '7200\ttick.sh\t1\tpr list\n'; } >"$LOG_LONG"
@@ -77,9 +73,8 @@ after=$(cksum <"$LOG")
 if [ "$rows" = 3 ] && [ "$before" = "$after" ]; then ok "report --top 3 prints 3 rows and leaves the log untouched"
 else bad "top/read-only" "rows=$rows before=$before after=$after"; fi
 
-# --- run: shim attribution --------------------------------------------------
 BIN="$TMP/bin"; mkdir -p "$BIN"
-export FAKE_NOHDR="" FAKE_SLEEP=""  # an inherited export must not change the stub's answers
+export FAKE_NOHDR="" FAKE_SLEEP=""
 cat >"$BIN/gh" <<'STUB'
 #!/bin/bash
 [ -z "${FAKE_SLEEP:-}" ] || sleep "$FAKE_SLEEP"
@@ -136,14 +131,12 @@ SHAPES
 if [ -z "$disagree" ] && grep -q 'ghq_bucket_of "\$@"' "$SCRIPT"; then ok "gqlc_cost charges by ghq_bucket_of on every shape"
 else bad "cost and bucket disagree" "${disagree:-gqlc_cost does not call ghq_bucket_of}"; fi
 
-# --- run: floor guard -------------------------------------------------------
 RLOG2="$TMP/run2.log"
 FAKE_REMAINING=1000 PATH="$BIN:$PATH" bash "$SCRIPT" run --log "$RLOG2" -- bash "$TMP/fakecaller.sh" >"$TMP/run2.out" 2>&1
 rc2=$?
 if [ "$rc2" = 2 ] && [ ! -s "$RLOG2" ]; then ok "run refuses under the floor and runs nothing"
 else bad "floor guard" "rc=$rc2 out=$(cat "$TMP/run2.out")"; fi
 
-# --- argument and setup edges -----------------------------------------------
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/timeout-bin.sh"
@@ -172,7 +165,6 @@ rc_nolog=$?
 if [ "$rc_nolog" = 2 ]; then ok "run refuses to start when the log cannot be written"
 else bad "unwritable log" "rc=$rc_nolog"; fi
 
-# --- watch: charges a live fleet gh process without a wrapper ---------------
 cat >"$TMP/slowcaller.sh" <<'CALLER'
 #!/usr/bin/env bash
 FAKE_SLEEP=1 gh pr view 5
@@ -189,7 +181,6 @@ nfoo=$(grep -c $'\tfoo.sh\t' "$WLOG" 2>/dev/null)
 if [ "$nw" = 2 ] && [ "$nfoo" = 0 ]; then ok "watch charges both live gh calls to slowcaller.sh, not to a .sh named in gh's arguments"
 else bad "watch attribution" "slowcaller=$nw foo=$nfoo log=$(cat "$WLOG" 2>/dev/null) out=$(cat "$TMP/watch.out")"; fi
 
-# --- watch and run: floor and unreadable budget -----------------------------
 WLOG2="$TMP/watch2.log"
 FAKE_REMAINING=1000 PATH="$BIN:$PATH" bash "$SCRIPT" watch --log "$WLOG2" --seconds 1 >/dev/null 2>&1
 rc_wfloor=$?

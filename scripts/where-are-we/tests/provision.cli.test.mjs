@@ -20,12 +20,11 @@ function withLedger(seedLines) {
   return { dir, ledger, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-// --- parseArgs ---------------------------------------------------------------
 test('parseArgs: verb is argv[0]; --for sets key; lists split on ;', () => {
   const a = parseArgs(['emit', '--key', 'HIMMEL-1', '--blockers', 'a; b ;', '--now', NOW]);
   assert.equal(a.verb, 'emit');
   assert.equal(a.key, 'HIMMEL-1');
-  assert.deepEqual(a.blockers, ['a', 'b']); // trimmed, empties dropped
+  assert.deepEqual(a.blockers, ['a', 'b']);
   assert.equal(a.now, NOW);
 });
 
@@ -33,7 +32,6 @@ test('parseArgs: slice --for sets key', () => {
   assert.equal(parseArgs(['slice', '--for', 'HIMMEL-9']).key, 'HIMMEL-9');
 });
 
-// --- slice -------------------------------------------------------------------
 test('slice: seeded substantive ledger → card on stdout', () => {
   const L = withLedger(JSON.stringify({ ts: NOW, source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' }) + '\n');
   try {
@@ -44,7 +42,7 @@ test('slice: seeded substantive ledger → card on stdout', () => {
 });
 
 test('slice: empty/absent ledger → empty string', () => {
-  const L = withLedger(null); // no file written
+  const L = withLedger(null);
   try {
     assert.equal(main(['slice', '--ledger', L.ledger, '--for', 'HIMMEL-9'], { readRecords }), '');
   } finally { L.cleanup(); }
@@ -64,7 +62,6 @@ test('slice: malformed ledger → fail-open empty string (not a throw)', () => {
   } finally { L.cleanup(); }
 });
 
-// --- emit (real append + read-back) ------------------------------------------
 test('emit: --blockers appends 1; slice reads them back', () => {
   const L = withLedger('');
   try {
@@ -107,8 +104,6 @@ test('emit: --next-action + --clear-next → UsageError (conflict)', () => {
 });
 
 test('emit: --blockers + --clear-blockers → UsageError (array-flag conflict via CLI)', () => {
-  // --blockers goes through parseList (array), a distinct CLI path from
-  // --next-action (string) — verify the conflict guard end-to-end through main().
   const L = withLedger('');
   try {
     assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--blockers', 'x', '--clear-blockers'], {}), UsageError);
@@ -142,7 +137,6 @@ test('emit: --awaiting appends awaiting_operator array (anchors the flag name)',
   } finally { L.cleanup(); }
 });
 
-// --- verb dispatch -----------------------------------------------------------
 test('unknown verb → UsageError', () => {
   assert.throws(() => main(['frobnicate', '--ledger', '/x'], {}), UsageError);
 });

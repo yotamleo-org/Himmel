@@ -1,5 +1,4 @@
 const C0_C1 = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g;
-// Bidi controls and zero-width characters.
 const INVISIBLE = /[؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
 export const C0_C1_TEST = new RegExp(C0_C1.source);
 export const INVISIBLE_TEST = new RegExp(INVISIBLE.source);

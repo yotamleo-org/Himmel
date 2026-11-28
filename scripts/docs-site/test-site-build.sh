@@ -18,13 +18,13 @@ pass=0
 fail=0
 ok() { pass=$((pass + 1)); printf 'PASS  %s\n' "$1"; }
 ko() { fail=$((fail + 1)); printf 'FAIL  %s\n' "$1"; }
-check() { # check <desc> <command...>
+check() {
   local d=$1
   shift
   if "$@" >/dev/null 2>&1; then ok "$d"; else ko "$d"; fi
 }
 
-absent() { # absent <fixed-string> <file>: pass only when grep ran and found nothing (exit 1); exit 2 is an error
+absent() {
   grep -qF -- "$1" "$2" >/dev/null 2>&1
   [ $? -eq 1 ]
 }
@@ -33,7 +33,6 @@ fails() { ! "$@"; }
 is() { [ "$1" = "$2" ]; }
 h1() { node --input-type=module -e "import { pathToFileURL } from 'node:url'; const { h1Of } = await import(pathToFileURL(process.argv[2]).href); process.stdout.write(h1Of(process.argv[1]));" "$1" "$here/src/loaders/docs-loader.mjs"; }
 
-# --- h1Of: markup in a heading never reaches the page title (pure node, runs without node_modules)
 check "h1Of: *em* is stripped" is "$(h1 '# The *daily* loop')" "The daily loop"
 check "h1Of: _em_ is stripped" is "$(h1 '# The _daily_ loop')" "The daily loop"
 check "h1Of: **strong** and __strong__ are stripped" is "$(h1 '# A **bold** and __bold__ head')" "A bold and bold head"
@@ -46,10 +45,9 @@ check "h1Of: a lone backtick is dropped" is "$(h1 "# Use the \` key")" "Use the 
 check "h1Of: a double-backtick span keeps its inner backtick" is "$(h1 "# The \`\`a\`b\`\` span")" "The a\`b span"
 check "control: is() fails on a mismatch" fails is "a" "b"
 
-# --- host sweep: the docs site and repo live under the org, so no tracked file may name the old host or slug
 old_host='yotamleo\.github\.io'
 old_repo='github\.com/yotamleo/himmel'
-clean() { grep -qiE -- "$old_host|$old_repo" "$@" >/dev/null 2>&1; [ $? -eq 1 ]; } # exit 2 (unreadable) is not clean
+clean() { grep -qiE -- "$old_host|$old_repo" "$@" >/dev/null 2>&1; [ $? -eq 1 ]; }
 sweep_ctl=$(mktemp -d -t site-host-ctl.XXXXXX) || exit 1
 trap 'rm -rf "$sweep_ctl"' EXIT
 printf 'see https://yotamleo%s\n' '.github.io/Himmel/' >"$sweep_ctl/planted-host"
@@ -68,8 +66,6 @@ for d in docs site; do
 done
 check "host sweep: no tracked docs/site/wizard file names the old docs host or repo slug" clean "${sweep_files[@]}"
 
-# --- site URLs: derived from the repo (GITHUB_REPOSITORY, else the git origin), never written in site/
-# 'yotamleo-org/Himmel' is GITHUB_REPOSITORY of this repo's own CI runs (the real value, not hand-written).
 urls() { node --input-type=module -e "import { pathToFileURL } from 'node:url'; const u = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(u.SITE_ORIGIN + ' ' + u.REPO_URL);" "$here/src/urls.mjs"; }
 mkdir "$sweep_ctl/origin-repo" "$sweep_ctl/bare-repo" "$sweep_ctl/lookalike-repo" || exit 1
 git init -q "$sweep_ctl/origin-repo" && git -C "$sweep_ctl/origin-repo" remote add origin git@github.com:Acme-Org/Widgets.git || exit 1
@@ -78,7 +74,7 @@ git init -q "$sweep_ctl/bare-repo" || exit 1
 check "site urls: the CI repository gives the current Pages origin and repo URL" is "$(GITHUB_REPOSITORY=yotamleo-org/Himmel urls 2>/dev/null)" "https://yotamleo-org.github.io https://github.com/yotamleo-org/Himmel"
 check "site urls: another repository gives its own, host lowercased" is "$(GITHUB_REPOSITORY=Acme-Org/Widgets urls 2>/dev/null)" "https://acme-org.github.io https://github.com/Acme-Org/Widgets"
 check "site urls: no GITHUB_REPOSITORY falls back to the git origin" is "$(unset GITHUB_REPOSITORY; GIT_DIR="$sweep_ctl/origin-repo/.git" urls 2>/dev/null)" "https://acme-org.github.io https://github.com/Acme-Org/Widgets"
-urls_closed() { local out rc; out=$(urls 2>/dev/null); rc=$?; [ "$rc" -ne 0 ] && [ -z "$out" ]; } # fail closed = nonzero exit AND no value
+urls_closed() { local out rc; out=$(urls 2>/dev/null); rc=$?; [ "$rc" -ne 0 ] && [ -z "$out" ]; }
 closed_lookalike() ( unset GITHUB_REPOSITORY; GIT_DIR="$sweep_ctl/lookalike-repo/.git" urls_closed )
 closed_bare() ( unset GITHUB_REPOSITORY; GIT_DIR="$sweep_ctl/bare-repo/.git" urls_closed )
 closed_malformed() ( GITHUB_REPOSITORY='x/y;z' GIT_DIR="$sweep_ctl/bare-repo/.git" urls_closed )
@@ -88,18 +84,17 @@ check "site urls: a malformed GITHUB_REPOSITORY is not trusted" closed_malformed
 closed_valid() ( GITHUB_REPOSITORY=yotamleo-org/Himmel urls_closed )
 check "control: urls_closed fails when urls succeeds" fails closed_valid
 
-# --- docs edits: rename-safe. --no-renames lists a rename as a delete plus an add, so both paths are checked
-docs_edits() { # docs_edits <repo>: one edited docs path per line; a git failure is a failure
+docs_edits() {
   local out
   out=$(git -C "$1" status --porcelain --no-renames -- docs) || return 1
   printf '%s\n' "$out" | sed -e '/^$/d' -e 's/^...//'
 }
-docs_ok() { # docs_ok <repo>: only the permitted docs files are edited
+docs_ok() {
   local edits
   edits=$(docs_edits "$1") || return 1
   ! printf '%s' "$edits" | grep -qvxE 'docs/(README\.md|internals/handover-system\.md|security-review\.md)'
 }
-docs_fixture() { # docs_fixture <dir>: a throwaway repo with one permitted and one other docs file
+docs_fixture() {
   mkdir -p "$1/docs" && git init -q "$1" || return 1
   echo a >"$1/docs/README.md" && echo b >"$1/docs/other.md"
   git -C "$1" add docs && git -C "$1" -c user.name=ctl -c user.email=ctl@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm init
@@ -117,8 +112,7 @@ git -C "$sweep_ctl/docs-rename" mv docs/README.md docs/stray.md
 check "control: docs_ok fails a permitted file renamed to a stray path" fails docs_ok "$sweep_ctl/docs-rename"
 check "control: docs_ok fails when git status fails" fails docs_ok "$sweep_ctl/no-such-repo"
 
-# --- Pagefind hit: DIST goes through the environment, stderr stays out of the hit text, the exit status counts
-pf_hit() { # pf_hit <dist>: print the top result urls for 'stuck playbook'
+pf_hit() {
   (cd "$here" && DIST="$1" node --input-type=module -e "
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -131,11 +125,11 @@ const r = await pf.search('stuck playbook');
 const d = await Promise.all(r.results.slice(0, 5).map((x) => x.data()));
 console.log(d.map((x) => x.url).join(' '));")
 }
-hit_ok() { # hit_ok <rc> <urls>: the search exited 0 and found the page
+hit_ok() {
   [ "$1" -eq 0 ] || return 1
   case "$2" in *stuck-playbook*) return 0 ;; *) return 1 ;; esac
 }
-pf_run() { # pf_run <dist>: pf_hit then hit_ok, stderr dropped
+pf_run() {
   local out rc
   out=$(pf_hit "$1" 2>/dev/null)
   rc=$?
@@ -147,7 +141,7 @@ check "control: hit_ok fails an empty result" fails hit_ok 0 ""
 check "control: a missing index under a stuck-playbook path fails the search, the path text is no hit" fails pf_run "$sweep_ctl/it's a stuck-playbook dist"
 
 links_chk="$repo/scripts/docs-site/check-built-links.mjs"
-mk_site() { # mk_site <dir> <extra href for the generated page> <extra href for the passthrough page>
+mk_site() {
   mkdir -p "$1/page" "$1/guide" || return 1
   printf '<h2 id="sec">S</h2>\n<a href="/Himmel/page/#sec">ok</a> <a href="#sec">ok</a> <a href="https://example.invalid/x">ext</a> %s\n' "$2" >"$1/page/index.html"
   printf '<a href="../page/#sec">ok</a> <a href="../page/">ok</a> %s\n' "$3" >"$1/guide/raw.html"
@@ -200,8 +194,6 @@ check "control: built links fails a dead fragment in a passthrough page" built_r
 check "control: built links fails a root link outside the site base" built_rc1 "$sweep_ctl/links-escape"
 check "control: built links exits 2 on a dist with no pages" built_rc2 "$sweep_ctl/links-empty"
 
-# team_cards <md> <html>: every <details> card of the page source has its full text inside a <details>
-# of the built page, so a reader with JS off sees every card (whitespace, markup and smart quotes ignored)
 team_cards() {
   python3 -I - "$1" "$2" <<'PY'
 import html, re, sys
@@ -249,7 +241,7 @@ fi
 dist="$here/dist"
 allow=$(grep -vE '^[[:space:]]*(#|$)' "$here/allowlist.txt")
 
-route_of() { # docs-relative .md path -> dist html path (docs/README.md is the docs map; Home is the hero page)
+route_of() {
   local r=${1%.md}
   [ "$r" = README ] && r=docs-map
   r=${r%README}
@@ -284,7 +276,6 @@ while IFS= read -r h; do
 done < <(grep -rhoE --include=index.html 'href="/Himmel/[^"]*"' "$dist" | sed 's/^href="//; s/"$//' | sort -u | grep -vE '/_astro/|/pagefind/|favicon|sitemap')
 [ "$nlinks" -gt 0 ] || { c2=0; echo "  no internal hrefs found in dist"; }
 if [ "$c2" -eq 1 ]; then ok "criterion 2: every internal href resolves in dist"; else ko "criterion 2: every internal href resolves in dist"; fi
-# control: the remark step throws on a link to a file that does not exist
 broken=$(cd "$here" && node --input-type=module -e "
 import { remarkDocs } from './src/plugins/remark-docs.mjs';
 const t = { type: 'root', children: [{ type: 'link', url: './no-such-page.md', children: [] }] };
@@ -308,7 +299,6 @@ check "control: at least one built page has a diagram block (got $diagram_pages)
 pins=$(node -e "const d = require(process.argv[1]).devDependencies || {}; process.stdout.write((d.pele || '') + '|' + (d.mermaid || ''))" "$here/package.json")
 check "criterion 4: site/package.json pins pele to an exact version and drops mermaid (got: $pins)" grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\|$' <<<"$pins"
 check "criterion 4: no mermaid.js is bundled" fails grep -rlq 'mermaidAPI' "$dist/_astro"
-# the shared page script may only import the vite preload helper statically; the renderer chunks load on demand
 page_js=$(grep -o '/_astro/page\.[^"]*\.js' "$(route_of glossary.md)" | head -1)
 page_js="$dist${page_js#/Himmel}"
 check "control: the page script was found" test -f "$page_js"
@@ -321,13 +311,10 @@ check "criterion 4: pele's font points at Starlight's font" grep -q -- '--pele-f
 for h in adoption-trail.html adoption-trail-levels.html adoption-trail-questions.html guide/installer-journey.html guide/loops-and-graphs.html guide/dev-graph.html guide/dev-graph/dev-graph.js guide/dev-graph/dev-graph.css guide/dev-graph/tokens.css guide/dev-graph/graph.json guide/how-a-change-ships/how-a-change-ships.js guide/how-a-change-ships/how-a-change-ships.css; do
   check "criterion 4: $h byte-identical" cmp "$repo/docs/$h" "$dist/$h"
 done
-# every standalone docs/ page and the site routes render headless from astro preview: 200, every referenced asset 200,
-# the page's h1 from its docs/ source, no uncaught console error. A page missing from HTML_PASSTHROUGH 404s here.
 standalone=$(find "$repo/docs" -name '*.html') || standalone=''
 check "criterion 4: the docs/ standalone pages were listed" test -n "$standalone"
 pw="$repo/scripts/config-ui/tests/e2e/node_modules/.bin/playwright"
 check "criterion 4: the playwright binary is present" test -x "$pw"
-# the file filter is a regex: pass the bare name, a worktree path holds '+' (fix+himmel-…)
 render() { NODE_PATH="$repo/scripts/config-ui/tests/e2e/node_modules" "$pw" test -c "$repo/scripts/docs-site/e2e/j1.config.ts" render.e2e.ts 2>&1; }
 failing_pages() {
   awk '/^ +[0-9]+\) / { n = $0; sub(/^.* › /, "", n); sub(/ +$/, "", n); want = 1; next }
@@ -353,8 +340,7 @@ for (const m of html.slice(html.indexOf('<ul class=\"top-level')).matchAll(/<(\/
 }
 process.stdout.write(out.join('|'));" "$(route_of getting-started.md)") || groups='<node failed>'
 check "IA: top-level sidebar groups equal the F1 list (got: $groups)" is "$groups" "Get started|Use it|Run many sessions|Reference|For contributors"
-# the built sidebar, one line per group and per entry in it: a group label starts the line, an entry is indented two spaces
-sidebar_of() { # sidebar_of <page.html> [<group label>]: with a group, that group's entries only, unindented
+sidebar_of() {
   node --input-type=module -e "
 import fs from 'node:fs';
 const html = fs.readFileSync(process.argv[1], 'utf8');
@@ -395,10 +381,10 @@ done
 home="$dist/index.html"
 check "IA: Home is the hero page with the v5 F2 headline" grep -qF 'Ship more with Claude Code, and keep every change reviewable.' "$home"
 check "IA: Home no longer carries the v4 headline" absent 'Let Claude Code work on its own' "$home"
-proof_item() { # proof_item <html> <title>: print the list item that opens with the bold <title>.
+proof_item() {
   node -e "const t = process.argv[2].replace(/[.*+?^\${}()|[\]\\\\]/g, '\\\\$&'); const m = require('fs').readFileSync(process.argv[1], 'utf8').match(new RegExp('<li><strong>' + t + '\\\\.</strong>[\\\\s\\\\S]*?</li>')); if (!m) process.exit(2); process.stdout.write(m[0]);" "$1" "$2"
 }
-proof_has() { # proof_has <html> <title> <tag>: that proof's own list item carries <tag>
+proof_has() {
   local p
   p=$(proof_item "$1" "$2") || return 1
   case "$p" in *"$3"*) ;; *) return 1 ;; esac
@@ -409,7 +395,7 @@ check "control: proof_has passes the tag in its own item" proof_has "$ctl/proof-
 check "IA: Home proof 1 with its How a change ships tag" proof_has "$home" 'One road for every change' '<em><a href="/Himmel/adoption-trail.html">How a change ships</a></em>'
 check "IA: Home proof 2 with its reach tag" proof_has "$home" 'Guardrails that hold' '<em>Level 1 · in your project</em>'
 check "IA: Home proof 3 with its reach tag" proof_has "$home" 'Cost you can see' '<em>Level 5</em>'
-review_proof_clean() { # review_proof_clean <html>: the One road list item exists and never says "in your project"
+review_proof_clean() {
   local p
   p=$(proof_item "$1" 'One road for every change') || return 1
   case "$p" in *'in your project'*) return 1 ;; esac

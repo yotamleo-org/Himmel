@@ -42,8 +42,6 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 L1='const t = setInterval(tick, 1000);'
 L2='const u = setInterval(other, 2000);'
 
-# run_case <name> <expect PASS|FAIL> <base a.ts> <base b.ts> <head a.ts> <head b.ts>
-# File contents are passed as printf format strings (\n = newline).
 run_case() {
     local name="$1" expect="$2" base_a="$3" base_b="$4" head_a="$5" head_b="$6"
     local dir="$TMP_ROOT/$name"

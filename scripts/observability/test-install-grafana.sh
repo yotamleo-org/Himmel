@@ -28,12 +28,9 @@ TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/himmel-install-grafana-test.XXXXXX")" || 
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null; return 0; }
 trap cleanup EXIT
 
-# The real pins: the stub sha256sum answers with them for a good fixture, so the
-# installer's own pin comparison is what the cases exercise.
 PIN_PROM="$(sed -n 's/^PROM_SHA_AMD64="\(.*\)"/\1/p' "$SCRIPT")"
 PIN_GRAF="$(sed -n 's/^GRAF_SHA_AMD64="\(.*\)"/\1/p' "$SCRIPT")"
 
-# Fixture tarballs: one top dir, like the upstream releases.
 FIX="$TMP_ROOT/fixtures"
 mkdir -p "$FIX/p/prometheus-x" "$FIX/g/grafana-x/bin"
 printf '#!/bin/sh\nexit 0\n' > "$FIX/p/prometheus-x/prometheus"
@@ -42,7 +39,6 @@ chmod +x "$FIX/p/prometheus-x/prometheus" "$FIX/g/grafana-x/bin/grafana"
 tar -czf "$FIX/prometheus.tar.gz" -C "$FIX/p" prometheus-x
 tar -czf "$FIX/grafana.tar.gz" -C "$FIX/g" grafana-x
 
-# setup <uname-s> <good-checksums:1|0> <health:1|0>
 setup() {
     local case_dir="$TMP_ROOT/$RANDOM$RANDOM"
     BIN="$case_dir/bin"; HOME_DIR="$case_dir/home"; LOG="$case_dir/calls.log"
@@ -58,7 +54,6 @@ case "\$2" in is-enabled) [ "\${STUB_ENABLED:-1}" = 1 ] ;; esac
 EOF
     printf '#!/bin/sh\nexit 0\n' > "$BIN/sleep"
     printf '#!/bin/sh\nexit 0\n' > "$BIN/bun"
-    # curl: a download (-o <file> <url>) copies the fixture; a health probe (-w) answers 200 or 000
     cat > "$BIN/curl" <<EOF
 #!/bin/sh
 out=""; url=""; w=0
@@ -77,7 +72,6 @@ if [ -n "\$out" ] && [ "\$out" != /dev/null ]; then
 fi
 [ "$3" = 1 ] && printf 200 || printf 000
 EOF
-    # sha256sum: the pinned hash for a good fixture, a bogus one otherwise
     cat > "$BIN/sha256sum" <<EOF
 #!/bin/sh
 case "\$1" in

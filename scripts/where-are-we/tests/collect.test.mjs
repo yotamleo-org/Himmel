@@ -7,10 +7,6 @@ import { render } from '../lib/render.mjs';
 
 const NOW = '2026-01-01T00:00:00Z';
 
-// ---------------------------------------------------------------------------
-// normalizeJiraStatus
-// ---------------------------------------------------------------------------
-
 test('normalizeJiraStatus: To Do → to-do', () => {
   assert.equal(normalizeJiraStatus('To Do'), 'to-do');
 });
@@ -26,10 +22,6 @@ test('normalizeJiraStatus: Done → done', () => {
 test('normalizeJiraStatus: unknown state → lowercase-hyphenated fallback', () => {
   assert.equal(normalizeJiraStatus('Some New State'), 'some-new-state');
 });
-
-// ---------------------------------------------------------------------------
-// jiraRecords
-// ---------------------------------------------------------------------------
 
 test('jiraRecords: maps rows to ticket records with normalized status', () => {
   const rows = [
@@ -65,10 +57,6 @@ test('jiraRecords: ignores extra fields (type, title)', () => {
 test('jiraRecords: empty input returns empty array', () => {
   assert.deepEqual(jiraRecords([], NOW), []);
 });
-
-// ---------------------------------------------------------------------------
-// prRecords
-// ---------------------------------------------------------------------------
 
 test('prRecords: maps prs to pr records with lowercased status and branch', () => {
   const prs = [
@@ -106,10 +94,6 @@ test('prRecords: ignores extra fields (title)', () => {
 test('prRecords: empty input returns empty array', () => {
   assert.deepEqual(prRecords([], NOW), []);
 });
-
-// ---------------------------------------------------------------------------
-// prRecords — awaiting_operator for green + mergeable open PRs
-// ---------------------------------------------------------------------------
 
 const GREEN_ROLLUP = [
   { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
@@ -156,12 +140,6 @@ test('digest: green mergeable open PR is listed under Awaiting YOU; a later red 
   assert.match(render(down), /## Awaiting YOU \(operator\)\n\n_\(none\)_/);
 });
 
-// ---------------------------------------------------------------------------
-// gitRecords
-// ---------------------------------------------------------------------------
-
-// Fixture: one locked feat/HIMMEL block with reason, one locked bare-locked block,
-// one unlocked block, one locked main block.
 const GIT_PORCELAIN = `worktree /path/to/feat-himmel-9
 HEAD abc123
 branch refs/heads/feat/himmel-9-x
@@ -206,9 +184,7 @@ test('gitRecords: unlocked block emits nothing', () => {
 
 test('gitRecords: locked main branch emits nothing (no key)', () => {
   const recs = gitRecords(GIT_PORCELAIN, NOW);
-  // main does not yield a key from branchToKey, so should not appear
   assert.ok(!recs.some((r) => r.key === null || r.key === undefined));
-  // There should be exactly 2 records — not 3 or 4
   assert.equal(recs.length, 2);
 });
 
@@ -225,10 +201,6 @@ locked some reason
   const recs = gitRecords(detached, NOW);
   assert.equal(recs.length, 0);
 });
-
-// ---------------------------------------------------------------------------
-// Authority cross-check: silent-drop guard
-// ---------------------------------------------------------------------------
 
 test('authority: jira ticket status survives fold', () => {
   const recs = jiraRecords([{ key: 'HIMMEL-1', status: 'In Progress' }], NOW);
@@ -256,10 +228,6 @@ locked busy reason
   assert.equal(lockEntry.lock, 'busy reason');
 });
 
-// ---------------------------------------------------------------------------
-// Render cross-check
-// ---------------------------------------------------------------------------
-
 test('render: locked-only ticket appears in ## Locks but NOT in ## In flight or ## Blocked', () => {
   const singleBlock = `worktree /path/to/feat-himmel-9
 HEAD abc123
@@ -270,16 +238,13 @@ locked busy reason
   const state = fold(recs);
   const out = render(state);
 
-  // Must appear under Locks section
   assert.ok(out.includes('## Locks'), 'output should have ## Locks section');
   const locksSection = out.split('## Locks')[1] || '';
   assert.ok(locksSection.includes('HIMMEL-9'), 'HIMMEL-9 should appear under ## Locks');
 
-  // Must NOT appear under In flight (requires status=in-progress)
   const inFlightSection = (out.split('## In flight')[1] || '').split('##')[0];
   assert.ok(!inFlightSection.includes('HIMMEL-9'), 'HIMMEL-9 should not appear under ## In flight');
 
-  // Must NOT appear under Blocked (requires status=blocked)
   const blockedSection = (out.split('## Blocked')[1] || '').split('##')[0];
   assert.ok(!blockedSection.includes('HIMMEL-9'), 'HIMMEL-9 should not appear under ## Blocked');
 });

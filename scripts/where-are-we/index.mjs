@@ -26,7 +26,6 @@ export function run(argv) {
   const state = fold(readRecords(a.ledger));
   const result = query(state, a.scope);
   if (a.fmt === 'json') return JSON.stringify(result, null, 2);
-  // md: render full state for global/branch-fallback; for a --for hit, render the item line.
   if (result.item) {
     return renderItem(result.item, result.locks);
   }
@@ -36,11 +35,9 @@ export function run(argv) {
   return render(state);
 }
 
-// CLI entry (not exercised by hermetic tests)
 if (isMain(import.meta.url)) {
   try { process.stdout.write(run(process.argv.slice(2))); }
   catch (e) {
-    // Clean message for UsageError, full stack otherwise (rationale: lib/errors.mjs).
     process.stderr.write((e instanceof UsageError ? e.message : (e.stack || String(e))) + '\n');
     process.exit(1);
   }

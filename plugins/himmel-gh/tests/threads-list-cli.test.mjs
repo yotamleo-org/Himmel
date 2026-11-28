@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cachePath } from '../lib/thread-cache.mjs';
 
-let dir;        // env-root
-let cacheRoot;  // <dir>/himmel-cli
+let dir;
+let cacheRoot;
 const cli = join(import.meta.dirname, '..', 'lib', 'threads-list-cli.mjs');
 
 beforeEach(() => {
@@ -79,7 +79,6 @@ describe('threads-list-cli (with --stdin-json for test injection)', () => {
   });
 });
 
-// Signal-killed gh subprocess (no --stdin-json path, uses real spawn → fake gh).
 describe('threads-list-cli signal-killed gh subprocess', () => {
   let fakeBin;
   beforeEach(() => {
@@ -111,15 +110,11 @@ describe('threads-list-cli signal-killed gh subprocess', () => {
     );
     expect(res.status).toBe(129);
     expect(res.stderr).toMatch(/killed by signal SIGTERM/);
-    // Critical: must NOT be misleading "parse error" or "unexpected response shape".
     expect(res.stderr).not.toMatch(/parse error/);
     expect(res.stderr).not.toMatch(/unexpected response shape/);
   });
 });
 
-// Bitbucket forge route (spec §5.3): FORGE=bitbucket + a node-stub bitbucket CLI
-// that emits the `pr comments` payload. The JSON-array BITBUCKET_CLI form is
-// parsed as exact argv with no space-split, so a space in process.execPath is safe.
 describe('threads-list-cli — bitbucket forge route', () => {
   let stub;
   function writeBbStub(body) {
@@ -127,8 +122,6 @@ describe('threads-list-cli — bitbucket forge route', () => {
     writeFileSync(stub, body);
   }
   function envBb() {
-    // envForTest() supplies the cache root (XDG_CACHE_HOME/HOME) so the
-    // cachePath() assertion below matches where the spawned CLI writes.
     return {
       ...process.env,
       ...envForTest(),

@@ -45,8 +45,6 @@ cases=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# run_case <name> <expect PASS|FAIL> <path> <added line>
-# The feature commit appends <added line> to <path> (created empty in base).
 run_case() {
     local name="$1" expect="$2" path="$3" line="$4"
     local dir="$TMP_ROOT/$name"
@@ -90,8 +88,6 @@ run_case js-comment PASS src/probe.ts \
     '// the daemon frames every reply as an SSE event'
 
 echo "== T13(b): real new always-on surface still FAILS =="
-# Known limit: a message naming a daemon still
-# fails -- the bare word counts on every code line, quoted or not.
 run_case sh-diagnostic-known-limit FAIL scripts/doctor.sh \
     'emit WARN C40 "the qmd daemon is wedged; restart it: qmd mcp --http --daemon"'
 run_case sh-nohup FAIL scripts/start.sh \
@@ -141,8 +137,6 @@ run_case sh-comment-while-true FAIL scripts/start.sh \
     '# while true; do probe; done'
 
 echo "== T13(b): exact systemctl [--user] daemon-reload PASSES (HIMMEL-3414) =="
-# The verb reloads systemd's unit files and starts nothing. The carve-out is the
-# exact token only: the word `daemon` in general still counts (controls below).
 run_case sh-systemctl-user-daemon-reload PASS scripts/uninstall.sh \
     'systemctl --user daemon-reload'
 run_case sh-systemctl-daemon-reload PASS scripts/uninstall.sh \
@@ -183,14 +177,6 @@ run_case sh-daemon-reload-fd-dup-then-arg FAIL scripts/uninstall.sh \
     'systemctl daemon-reload >&2 --now x'
 
 echo "== T13(b): a read-only process lookup naming a daemon FAILS without a marker -- the lexical carve-out is gone (HIMMEL-3432 marker-only simplification) =="
-# The per-shape carve-out (pgrep/pkill/ps token anchors, chain/subst/
-# backslash-continuation disqualifiers, the *.sh-only kind gate) is REMOVED:
-# every fix closed one bypass shape and adversarial review kept finding the
-# next, ending in a Critical (see the shadowed-call section below). A
-# per-line lexical scanner cannot tell a real pgrep(1) invocation from an
-# identifier spelled the same way, so every shape below -- old bypasses and
-# the read-only shapes alike -- now fails exactly like main. Only the
-# `t13b-ok` marker (further below) exempts a line.
 # shellcheck disable=SC2016  # the brackets are a literal pgrep self-match idiom
 run_case sh-pgrep-bracket-c FAIL scripts/start.sh \
     "pgrep -f '[c]laude daemon run'"
@@ -214,12 +200,6 @@ run_case sh-zsh-process-subst FAIL scripts/start.sh \
     'pgrep -f =(claude daemon run)'
 
 echo "== T13(b): a pgrep/pkill/ps/grep shadowed by a function, function-keyword, or alias still FAILS when the CALL line names a daemon (HIMMEL-3432 AC adversarial Critical) =="
-# The Critical the AC adversarial review proved against the now-removed
-# carve-out: a *.sh line can DEFINE a shell function or alias literally
-# named pgrep/pkill/ps/grep, SHADOWING the real command, while `daemon` sits
-# on the CALL line rather than the definition line a lexical anchor was
-# checking. With the carve-out gone this closes by construction -- the call
-# line is just a line containing the word daemon, exempt only by marker.
 run_case sh-pgrep-function-shadow-call FAIL scripts/start.sh \
     'pgrep () { shift; setsid -f claude "$@"; }
 pgrep -f daemon run'
@@ -268,10 +248,6 @@ run_case sh-t13b-ok-double-space-after-hash FAIL scripts/start.sh \
 run_case sh-t13b-ok-double-space-after-colon-ok PASS scripts/start.sh \
     'nohup claude daemon run &  # t13b-ok:  real eight char reason'
 
-# The marker counts only as a genuine trailing comment (a
-# quote/brace-depth aware scan, not raw substring text), with a reason of
-# >= 8 chars containing a run of 3+ letters. Case names below borrow the
-# reviewer's adv1094b marker-attack fixture matrix.
 echo "== HIMMEL-3446: marker must be a real trailing comment, not smuggled text =="
 
 run_case sh-t13b-ok-marker-crlf-ok PASS scripts/start.sh \
@@ -286,7 +262,6 @@ run_case smg-bash-c-arg FAIL scripts/start.sh \
 run_case smg-herestring FAIL scripts/start.sh \
     "nohup claude daemon run <<< '# t13b-ok: a real eight char reason' &"
 # shellcheck disable=SC2016  # single-quoted on purpose: the fixture line is
-# literal text for the target repo, never expanded here
 run_case smg-param-exp FAIL scripts/start.sh \
     'echo "${x# t13b-ok: a real eight char reason}"; nohup claude daemon run &'
 # shellcheck disable=SC2016  # single-quoted on purpose: literal fixture text
@@ -317,8 +292,6 @@ run_case sh-t13b-ok-nested-marker FAIL scripts/start.sh \
     'nohup claude daemon run &  # t13b-ok: # t13b-ok: a real reason'
 
 # Item (d), chief ruling: everything after a real "# t13b-ok: <reason>" IS
-# a shell comment, so a chained daemon start past it is unreachable code on
-# THIS line, not a smuggle -- this is not a bug to fix, it must keep passing.
 run_case sh-t13b-ok-mid-chain-comment-eats-rest PASS scripts/start.sh \
     'nohup claude daemon run & # t13b-ok: a real eight char reason ; claude daemon run &'
 
@@ -327,9 +300,6 @@ run_case py-t13b-ok-marker-genuine PASS src/start.py \
 run_case py-t13b-ok-marker-quoted FAIL src/start.py \
     "s = '# t13b-ok: a real eight char reason'; daemon.start()"
 
-# Real markers already on main (verbatim).
-# Pinned so the tightened rules keep accepting the genuine shapes that shipped
-# on other workers' branches, not just the synthetic fixture lines above.
 run_case real-1083-test-fleet-daemon-string PASS scripts/handover/chief-kit/test-fleet.sh \
     "    '- 10:27 LIVE — background worker via the daemon'  # t13b-ok: literal fixture text for a mocked worker row, not real automation"
 # shellcheck disable=SC2016  # single-quoted on purpose: literal fixture text, real argv-match line
@@ -338,22 +308,13 @@ run_case real-1087-argv-match-marker PASS scripts/handover/headed-arm.sh \
 run_case real-1087-pgrep-marker PASS scripts/handover/headed-arm.sh \
     "    pids=\"\$(\"\$PGREP\" -f '[c]laude daemon run' 2>/dev/null)\"  # t13b-ok: read-only pgrep lookup of the Claude Code service, starts nothing"
 
-# The scan tracks bash ANSI-C $'...' strings (a backslash
-# escapes the next char, so \' does not close them) and JS regex literals
-# (a quote inside /.../ is not a string opener). Each smg- row wrongly
-# exempted the daemon-start line before the fix; each ok- row is the
-# control: a REAL trailing marker right next to the same shape still counts.
 echo "== HIMMEL-3455: ANSI-C escapes and JS regex literals keep the scan in sync =="
 run_case smg-ansi-c-escaped-sq-codex2 FAIL scripts/start.sh \
     "printf '%s' \$'it\' # t13b-ok: genuine reason'; nohup claude daemon run &"
 run_case ok-ansi-c-escaped-sq-trailing-marker PASS scripts/start.sh \
     "printf '%s' \$'it\'s'; nohup claude daemon run &  # t13b-ok: genuine reason here"
-# Plain '...' has NO escapes in bash: 'it\' is a whole string, so the # after
-# it is a real comment -- only the $'...' variant changed.
 run_case ok-plain-sq-backslash-is-literal PASS scripts/start.sh \
     "nohup claude daemon run & echo 'it\' # t13b-ok: genuine reason here"
-# Same class one frame down: $'...' inside $(...) must not close early and
-# drop the scan back to top level before the real ) arrives.
 run_case smg-ansi-c-in-cmdsub FAIL scripts/start.sh \
     "x=\$(printf \$'a\') # t13b-ok: genuine reason'); nohup claude daemon run &"
 run_case smg-js-regex-dq-codex1 FAIL src/x.ts \
@@ -379,25 +340,15 @@ run_case ok-js-division-after-regex-trailing-marker PASS src/x.ts \
     'const x = /x/ / 2; daemon.start()  // t13b-ok: genuine reason here'
 run_case ok-js-division-after-call-parens-trailing-marker PASS src/x.ts \
     'const x = f(a) / 2; daemon.start()  // t13b-ok: genuine reason here'
-# A keyword used as a property name (obj.of, obj.for(...)) is an
-# operand, so the slash after it is division and the trailing marker counts.
 run_case ok-js-division-after-keyword-property-trailing-marker PASS src/x.ts \
     'const x = obj.of / 2; daemon.start() // t13b-ok: genuine reason here'
 run_case ok-js-division-after-keyword-method-call-trailing-marker PASS src/x.ts \
     'const x = obj.for(a) / 2; daemon.start() // t13b-ok: genuine reason here'
-# Control: a bare keyword still opens a regex even with a property access
-# earlier on the line -- only the word right after the dot is an operand.
 run_case smg-js-regex-after-bare-keyword-past-property FAIL src/x.ts \
     'a.b; return /"/.test(s) ? "// t13b-ok: genuine reason" : daemon.start()'
-# Control: a spread (...await) is not property access; the keyword stands.
 run_case smg-js-regex-after-spread-keyword FAIL src/x.ts \
     'f(...await /"/.exec(s)); const r = "// t13b-ok: genuine reason"; daemon.start()'
 
-# A substitution opened while
-# already inside a quote must push its OWN nested state instead of being
-# invisible to the scan, and a backslash-escaped space must not count as a
-# real word boundary for the `#` that follows it. Each row below wrongly
-# exempted the daemon-start line under the earlier scanner.
 echo "== HIMMEL-3446 round 3: nested substitution-in-quote and escaped-space smuggles =="
 # shellcheck disable=SC2016  # single-quoted on purpose: literal fixture text
 run_case smg-nested-cmdsub-in-dq FAIL scripts/start.sh \
@@ -417,19 +368,12 @@ run_case smg-js-nested-template FAIL src/x.ts \
 run_case smg-escaped-space-word-boundary FAIL scripts/start.sh \
     'echo foo\ # t13b-ok: a real eight char reason; nohup claude daemon run &'
 
-# Controls that must keep passing after the round-3 fix: a real marker
-# following a LEGIT nested substitution (no smuggle) is still recognized,
-# and an unrelated escaped space earlier on the line does not blind the
-# scanner to a real marker later on.
 # shellcheck disable=SC2016  # single-quoted on purpose: literal fixture text
 run_case sh-t13b-ok-real-marker-after-nested-subst PASS scripts/start.sh \
     'x="$(echo "value")"; nohup claude daemon run & # t13b-ok: a real eight char reason'
 run_case sh-t13b-ok-real-marker-with-unrelated-escape PASS scripts/start.sh \
     'echo foo\ bar; nohup claude daemon run & # t13b-ok: a real eight char reason'
 
-# The review-panel fixtures are frozen real code kept as data, never shipped
-# source: a daemon word inside one passes. The exemption is that one
-# directory; the same line anywhere else, even a sibling directory, still fails.
 # shellcheck disable=SC2016  # single-quoted on purpose: literal fixture text
 run_case review-panel-fixture-patch PASS scripts/eval/review-panel/fixtures/real-901.patch \
     ' rc=0; out=$(run env FAKE_DAEMON=1 bash "$SCRIPT" swap --copy "$copy" 2>&1) || rc=$?'

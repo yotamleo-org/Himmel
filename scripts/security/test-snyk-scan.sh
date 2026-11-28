@@ -19,7 +19,7 @@ pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')"; fi; }
 has() { if grep -qF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1 (no '$2' in $3)"; fi; }
-hasnt() { # a missing or unreadable file is a failure, never proof of absence
+hasnt() {
     if [ ! -r "$3" ]; then fail "$1 ($3 is unreadable)"; return; fi
     if grep -qF -- "$2" "$3" 2>/dev/null; then fail "$1 ('$2' present in $3)"; else pass "$1"; fi
 }
@@ -29,8 +29,6 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 export SNYK_TOKEN="canary-token-must-never-print"
 
-# A repo with two supported manifest dirs (a/ npm, b/ pip) and one fixture dir
-# the scan must not count.
 R="$W/repo"
 mkdir -p "$R/a" "$R/b" "$R/fixtures/x"
 printf '{}\n' > "$R/a/package.json"; printf '{}\n' > "$R/a/package-lock.json"
@@ -39,9 +37,6 @@ printf '{}\n' > "$R/fixtures/x/package.json"
 git init -q "$R"; git -C "$R" add -A
 git -C "$R" -c user.name=t -c user.email=t@t commit -q -m fixture
 
-# Stub snyk. STUB_AUTH=0 -> whoami fails; STUB_OS / STUB_CODE name the JSON to
-# print, STUB_OS_RC / STUB_CODE_RC the exit codes; STUB_CODE=off -> the real
-# "not supported for your current organization" reply.
 BIN="$W/bin"; mkdir -p "$BIN"
 cat > "$BIN/snyk" <<'SH'
 #!/usr/bin/env bash
@@ -64,8 +59,6 @@ esac
 exit 2
 SH
 chmod +x "$BIN/snyk"
-# Stub uv (the uv.lock export) and curl (osv.dev). The fixtures are real: uv-export.txt is
-# `uv export --format requirements-txt` output, osv-*.json the api.osv.dev replies for requests 2.19.0.
 cat > "$BIN/uv" <<'SH'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$PWD" "$*" >> "$STUB_DIR/uv.log"
@@ -90,11 +83,10 @@ SH
 chmod +x "$BIN/uv" "$BIN/curl"
 export STUB_FIX="$FIX" SNYK_SCAN_OSV_URL="http://osv.stub"
 export STUB_DIR="$W"
-# keep the real PATH for jq/git/awk but put the stub first
 export PATH="$BIN:$PATH"
 export SNYK_SCAN_STATE_DIR="$W/state"
 
-run() { # <name> [args...]; sets OUT, RC; fresh out + state per call
+run() {
     local n="$1"; shift
     OUTDIR="$W/out-$n"; rm -rf "$OUTDIR" "$SNYK_SCAN_STATE_DIR"
     OUT="$W/$n.log"; : > "$W/calls.log"
@@ -102,7 +94,6 @@ run() { # <name> [args...]; sets OUT, RC; fresh out + state per call
     RC=$?
 }
 
-# --- the DoD pair: High fixture exits 1, clean fixture exits 0 ---------------
 export STUB_OS="$FIX/snyk-os-high.json" STUB_OS_RC=1 STUB_CODE=off
 run high
 check "High Open Source finding exits 1" 1 "$RC"
@@ -120,7 +111,6 @@ run clean
 check "clean fixture exits 0" 0 "$RC"
 has "clean summary says no High or Critical" "high: 0" "$OUTDIR/2026-10-23.summary.md"
 
-# --- Snyk Code: not enabled is SKIPPED, a High SARIF result gates ------------
 has "Code not enabled reads SKIPPED not-enabled" "SKIPPED not-enabled" "$OUTDIR/2026-10-23.summary.md"
 check "Code not-enabled is recorded in the JSON" "not-enabled" "$(jq -r '.code_status' "$OUTDIR/2026-10-23.json")"
 
@@ -134,11 +124,9 @@ export STUB_CODE="$FIX/snyk-code-clean.json" STUB_CODE_RC=0
 run codeclean
 check "clean Code + clean Open Source exits 0" 0 "$RC"
 
-# --- the token never reaches an output ---------------------------------------
 cat "$OUT" "$OUTDIR"/2026-10-23.* > "$W/all-out.txt"
 hasnt "SNYK_TOKEN value is never printed or written" "$SNYK_TOKEN" "$W/all-out.txt"
 
-# --- preflight: missing / unauthenticated snyk ------------------------------
 export STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE=off
 STUB_AUTH=0 run noauth
 check "unauthenticated snyk exits 2" 2 "$RC"
@@ -166,7 +154,6 @@ check "a null snyk test result exits 2, not one clean project" 2 "$RC"
 printf '"ok"\n' > "$W/scalar.json"
 STUB_OS="$W/scalar.json" STUB_OS_RC=0 run scalaros
 check "a scalar snyk test result exits 2" 2 "$RC"
-# arrays holding a non-object, and project entries that are not scan results, never read as clean
 printf '[1]\n' > "$W/arr-scalar.json"
 STUB_OS="$W/arr-scalar.json" STUB_OS_RC=0 run arrscalar
 check "an array holding a scalar exits 2" 2 "$RC"
@@ -182,7 +169,6 @@ check "an error entry without a vulnerabilities array exits 2, not a clean proje
 jq -c '[., {"ok":false,"error":"Could not detect supported target files","path":"/x"}]' "$FIX/snyk-os-clean.json" > "$W/arr-error.json"
 STUB_OS="$W/arr-error.json" STUB_OS_RC=0 run arrerror
 check "an error entry without a vulnerabilities array beside a clean project exits 2" 2 "$RC"
-# the error key alone must reject: this entry still carries a vulnerabilities array
 printf '{"ok":false,"error":"Could not detect supported target files","path":"/example/proj","vulnerabilities":[]}\n' > "$W/proj-errvulns.json"
 STUB_OS="$W/proj-errvulns.json" STUB_OS_RC=0 run projerrvulns
 check "an error entry that also has a vulnerabilities array exits 2" 2 "$RC"
@@ -199,7 +185,6 @@ printf '{"runs":[{"results":[1]}]}\n' > "$W/code-badrow.json"
 STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE="$W/code-badrow.json" STUB_CODE_RC=0 run codebadrow
 check "a jq error reading the Code findings exits 2" 2 "$RC"
 
-# --- quota guard ------------------------------------------------------------
 OUTDIR="$W/out-quota"; rm -rf "$OUTDIR" "$SNYK_SCAN_STATE_DIR"; mkdir -p "$SNYK_SCAN_STATE_DIR"
 : > "$W/calls.log"
 printf '2026-10-01\topen_source\t199\n' > "$SNYK_SCAN_STATE_DIR/usage-2026-10.tsv"
@@ -213,19 +198,16 @@ check "snyk test never ran past the cap" 0 "$(grep -c '^[^|]*|test' "$W/calls.lo
 SNYK_SCAN_OS_CAP=250 bash "$SCAN" --repo "$R" --out-dir "$OUTDIR" --date 2026-10-23 > "$W/quota-raised.log" 2>&1
 check "a raised cap lets the run through" 0 "$?"
 
-# boundary: 198 used + 2 counted dirs = the cap, allowed; counting the fixtures dir would make it 201
 : > "$W/calls.log"; rm -rf "$SNYK_SCAN_STATE_DIR"; mkdir -p "$SNYK_SCAN_STATE_DIR"
 printf '2026-10-01\topen_source\t198\n' > "$SNYK_SCAN_STATE_DIR/usage-2026-10.tsv"
 bash "$SCAN" --repo "$R" --out-dir "$W/out-boundary" --date 2026-10-23 > "$W/boundary.log" 2>&1
 check "the estimate excludes fixtures dirs (198 + 2 = cap, allowed)" 0 "$?"
 
-# a different month does not count against this one
 rm -rf "$SNYK_SCAN_STATE_DIR"; mkdir -p "$SNYK_SCAN_STATE_DIR"
 printf '2026-09-30\topen_source\t199\n' > "$SNYK_SCAN_STATE_DIR/usage-2026-09.tsv"
 bash "$SCAN" --repo "$R" --out-dir "$W/out-month" --date 2026-10-23 > "$W/month.log" 2>&1
 check "last month's usage does not count" 0 "$?"
 
-# --- a scan that did not complete is never a clean pass ----------------------
 printf 'boom\n' > "$W/bad-code.json"
 export STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE="$W/bad-code.json" STUB_CODE_RC=2
 run codeerr
@@ -233,7 +215,6 @@ check "a failed Code scan (not a skip) exits 2" 2 "$RC"
 check "the failed Code scan is recorded as error" "error" "$(jq -r '.code_status' "$OUTDIR/2026-10-23.json")"
 export STUB_CODE=off STUB_CODE_RC=0
 
-# a state dir that cannot be created must refuse the run, never scan unmetered
 printf 'x\n' > "$W/not-a-dir"
 : > "$W/calls.log"
 SNYK_SCAN_STATE_DIR="$W/not-a-dir/state" bash "$SCAN" --repo "$R" --out-dir "$W/out-nostate" --date 2026-10-23 > "$W/nostate.log" 2>&1
@@ -241,7 +222,6 @@ check "an unwritable usage ledger refuses the run" 2 "$?"
 has "refusal names the ledger" "usage" "$W/nostate.log"
 check "no scan ran with an unwritable ledger" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
 
-# an existing ledger file that cannot be appended to is just as unmetered
 mkdir -p "$W/ro-state"
 printf '2026-10-01\topen_source\t1\n' > "$W/ro-state/usage-2026-10.tsv"; chmod 444 "$W/ro-state/usage-2026-10.tsv"
 : > "$W/calls.log"
@@ -250,14 +230,11 @@ check "a read-only usage ledger refuses the run" 2 "$?"
 has "read-only refusal names the ledger" "usage" "$W/rostate.log"
 check "no scan ran with a read-only ledger" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
 
-# --- usage is recorded as tests (one per project), not as runs --------------
 rm -rf "$SNYK_SCAN_STATE_DIR"
 bash "$SCAN" --repo "$R" --out-dir "$W/out-usage" --date 2026-10-23 > "$W/usage.log" 2>&1
 check "usage ledger counts one Open Source test per project" 1 "$(awk -F'\t' '$2=="open_source"{s+=$3} END{print s+0}' "$SNYK_SCAN_STATE_DIR/usage-2026-10.tsv")"
 
-# --- forks mode: --forks ---------------------------------------------------------
-# Each fork is a local git repo whose snyk-stub.json is the canned `snyk test` result for it.
-mkfork() { # <name> <snyk fixture> <snyk rc> [with-uv-lock]
+mkfork() {
     local d="$W/forks/$1"; mkdir -p "$d"; git init -q -b main "$d"
     cp "$2" "$d/snyk-stub.json"; echo "$3" > "$d/snyk-stub.rc"; printf '{}\n' > "$d/package.json"
     [ -z "${4:-}" ] || : > "$d/uv.lock"
@@ -330,7 +307,6 @@ STUB_OSV_BODY='{"results":[{"vulns":false},{}]}' run forksosvbadvulns --forks
 check "an osv.dev result whose vulns is not an array exits 2, not a clean fork" 2 "$RC"
 STUB_VULN_BODY='{"id":"GHSA-other"}' run forksosvbadadv --forks
 check "an osv.dev advisory with no matching id exits 2, not a default-medium finding" 2 "$RC"
-# an unpinned upstream HEAD that holds a build tool file is not scanned (snyk would run it); --no-upstream scans pinned refs only
 mkfork buildfork "$FIX/snyk-os-clean.json" 0
 git -C "$W/forks/buildfork" tag pinned
 : > "$W/forks/buildfork/build.gradle"
@@ -342,7 +318,6 @@ check "an upstream HEAD with a build file is skipped, not scanned" skipped "$(jq
 check "a skipped upstream does not fail a clean pinned fork" 0 "$RC"
 has "the skip names the build file" "build.gradle" "$OUTDIR/2026-10-23.forks.summary.md"
 check "only the pinned ref was scanned" 1 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-# a long file list after the match must not let grep -m1 close the pipe early and fall through to a scan
 mkfork bigfork "$FIX/snyk-os-clean.json" 0
 git -C "$W/forks/bigfork" tag pinned
 : > "$W/forks/bigfork/Package.swift"
@@ -354,7 +329,6 @@ run forksbig --forks
 check "the long-list scan exits successfully" 0 "$RC"
 check "a build file before a long file list still skips the upstream scan" skipped "$(jq -r '.[] | select(.name=="bigfork") | .upstream' "$OUTDIR/2026-10-23.forks.json")"
 check "the long-list upstream was not scanned" 1 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-# git quotes a non-ASCII path in plain ls-files output, which must not hide a build file from the skip
 mkfork utffork "$FIX/snyk-os-clean.json" 0
 git -C "$W/forks/utffork" tag pinned
 mkdir "$W/forks/utffork/café"; : > "$W/forks/utffork/café/pom.xml"
@@ -365,7 +339,6 @@ run forksutf --forks
 check "the non-ASCII scan exits successfully" 0 "$RC"
 check "a build file under a non-ASCII dir still skips the upstream scan" skipped "$(jq -r '.[] | select(.name=="utffork") | .upstream' "$OUTDIR/2026-10-23.forks.json")"
 check "the non-ASCII upstream was not scanned" 1 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-# a newline inside one filename must not split it into a fake build-file name
 mkfork nlfork "$FIX/snyk-os-clean.json" 0
 git -C "$W/forks/nlfork" tag pinned
 : > "$W/forks/nlfork/$(printf 'notes\npom.xml')"
@@ -379,7 +352,6 @@ export SNYK_SCAN_FORKS="nlfork|$U/nlfork|pinned|up"
 run forksnl --forks
 check "the newline-name scan exits successfully" 0 "$RC"
 check "a newline in one filename does not fake a build file" scanned "$(jq -r '.[] | select(.name=="nlfork") | .upstream' "$OUTDIR/2026-10-23.forks.json")"
-# a pinned tree with a build file is third-party code too: snyk must not run on it
 mkfork pinbuild "$FIX/snyk-os-high.json" 1
 : > "$W/forks/pinbuild/build.gradle"
 git -C "$W/forks/pinbuild" add -A; git -C "$W/forks/pinbuild" -c user.name=t -c user.email=t@t commit -q -m "pinned tree holds a build"
@@ -391,7 +363,6 @@ check "a pinned tree with a build file exits successfully" 0 "$RC"
 check "snyk never runs on a pinned tree with a build file" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
 check "the pinned skip keeps the fork status ok" ok "$(jq -r '.[] | select(.name=="pinbuild") | .status' "$OUTDIR/2026-10-23.forks.json")"
 has "the pinned skip names the build file" "build.gradle" "$OUTDIR/2026-10-23.forks.summary.md"
-# an Elixir mix.exs is a build file too
 mkfork mixfork "$FIX/snyk-os-clean.json" 0
 git -C "$W/forks/mixfork" tag pinned
 : > "$W/forks/mixfork/mix.exs"
@@ -407,7 +378,6 @@ check "--no-upstream still gates on the pinned ref" 1 "$RC"
 check "--no-upstream does not scan upstream HEAD" off "$(jq -r '.[] | select(.name=="vulnfork") | .upstream' "$OUTDIR/2026-10-23.forks.json")"
 check "--no-upstream leaves the fixed-upstream column unknown" unknown "$(jq -r '[.[] | select(.name=="vulnfork") | .findings[].fixed_upstream] | unique | join(",")' "$OUTDIR/2026-10-23.forks.json")"
 check "--no-upstream runs one snyk test for the fork" 1 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-# a ledger that passes the preflight but fails on append (disk full) stops the run before any further scan, upstream included
 export SNYK_SCAN_FORKS="cleanfork|$U/cleanfork|main|up
 uvfork|$U/uvfork|main|-"
 rm -rf "$SNYK_SCAN_STATE_DIR" "$W/out-forksfull"; mkdir -p "$SNYK_SCAN_STATE_DIR"; : > "$W/calls.log"
@@ -421,7 +391,6 @@ SNYK_SCAN_OS_CAP=0 run forksquota --forks
 check "the quota cap refuses a forks run" 2 "$RC"
 has "quota refusal names the cap" "monthly quota" "$OUT"
 check "no fork was scanned past the cap" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-# a quota refusal on a later fork still writes the report for the forks already scanned
 export SNYK_SCAN_FORKS="cleanfork|$U/cleanfork|main|-
 uvfork|$U/uvfork|main|-"
 rm -f "$SNYK_SCAN_STATE_DIR/usage-2026-10.tsv" "$OUTDIR/2026-10-23.forks.json" "$OUTDIR/2026-10-23.forks.summary.md"
@@ -435,7 +404,6 @@ run forksnopins --forks
 check "a checkout without the pin files exits 2" 2 "$RC"
 has "the missing pin is named" "qmd" "$OUT"
 
-# --- weekly cadence: snyk-scan-cadence.sh ---------------------------------------
 CAD="$DIR/snyk-scan-cadence.sh"
 export CADENCE_ALERT_FILE="$W/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$W/alert-sent"
 export CADENCE_ALERT_SEND_CMD="$W/send.sh"
@@ -463,7 +431,6 @@ bash "$CAD" run --repo "$R" > "$W/cad-run3.log" 2>&1
 check "cadence run with a failed scan exits 1" 1 "$?"
 has "failed scan raises scan-rc-2" "snyk-scan scan-rc-2" "$W/alerts.log"
 
-# arm / status / disarm against a stub crontab (never the real one)
 # shellcheck disable=SC2016  # the stub crontab keeps its own $ literal
 # read-sink-ok: printf writes the stub script text; the $TAB reads run inside the stub, on a file under the suite's own temp dir
 printf '#!/usr/bin/env bash\nTAB="%s/crontab.txt"\ncase "$1" in -l) [ -f "$TAB" ] && cat "$TAB" || { echo "no crontab for t" >&2; exit 1; } ;; -) cat > "$TAB" ;; esac\n' "$W" > "$W/crontab"; chmod +x "$W/crontab"
@@ -490,7 +457,6 @@ bash "$CAD" disarm > "$W/disarm.log" 2>&1
 check "disarm exits 0" 0 "$?"
 hasnt "disarm removes exactly the entry" "HIMMEL-SnykScan" "$W/crontab.txt"
 
-# cron sets no HANDOVER_DIR: arm takes the root from the shell, else the primary .env (as the morning report's arm does)
 SBX="$W/snyk-sbx"; mkdir -p "$SBX/scripts/security" "$SBX/scripts/luna" "$W/cron-home"
 cp -R "$DIR/../lib" "$SBX/scripts/lib"
 cp "$DIR/../luna/cadence-alert.sh" "$SBX/scripts/luna/"
@@ -506,15 +472,12 @@ has "the runner exports the root from the primary .env" "export HANDOVER_DIR" "$
 env -i HOME="$W/cron-home" STUB_DIR="$W" STUB_OS="$FIX/snyk-os-clean.json" STUB_OS_RC=0 STUB_CODE=off bash "$W/runner/snyk-scan-cadence.sh" > "$W/cron-run.log" 2>&1
 check "the armed runner under env -i exits 0" 0 "$?"
 check "the armed runner under env -i writes the summary into the handover root" 1 "$(find "$CRONHO/tester/snyk-sbx/specs/security/snyk" -name '*.summary.md' 2>/dev/null | grep -c .)"
-# no root configured anywhere: the runner stays as it is today, without the export
 printf 'USER_SLUG=tester\n' > "$SBX/.env"
 env -u HANDOVER_DIR bash "$SBXCAD" arm --force > "$W/arm-noroot.log" 2>&1
 check "arm with no root anywhere exits 0" 0 "$?"
 hasnt "arm with no root anywhere writes no HANDOVER_DIR line" "HANDOVER_DIR" "$W/runner/snyk-scan-cadence.sh"
 bash "$CAD" disarm > "$W/disarm-env.log" 2>&1
 
-# --- Snyk Code triage: only an untriaged High gates -----------------
-# The triage list is keyed by the SARIF fingerprints.identity; a finding without one is untriaged.
 TRI="$W/triage.tsv"; export SNYK_SCAN_TRIAGE="$TRI"
 FID="11111111-aaaa-bbbb-cccc-000000000001"
 jq --arg id "$FID" '.runs[0].results[0].fingerprints = {identity: $id}' "$FIX/snyk-code-high.json" > "$W/code-id.json"
@@ -534,7 +497,6 @@ has "the summary names the triaged rule" "javascript/DOMXSS" "$OUTDIR/2026-10-23
 has "no untriaged High is counted" "- untriaged high: 0" "$OUTDIR/2026-10-23.summary.md"
 hasnt "a triaged finding is not listed as untriaged" "## Untriaged High and Critical findings" "$OUTDIR/2026-10-23.summary.md"
 check "the raw SARIF keeps the triaged finding" 1 "$(jq '.code.runs[0].results | length' "$OUTDIR/2026-10-23.json")"
-# a fixed finding must not come back unnoticed: its id in a scan gates, so the scan is the regression check
 printf '%s\tfixed\tthe flagged call was replaced by fixed text\n' "$FID" > "$TRI"
 run fixedback
 check "a fixed id that appears in a scan is untriaged and exits 1" 1 "$RC"
@@ -553,19 +515,16 @@ check "a bad triage list stops the run before any scan" 0 "$(grep -c '^[^|]*|tes
 printf '%s\tmaybe\tsome reason\n' "$FID" > "$TRI"
 run badverdict
 check "a triage row with an unknown verdict exits 2" 2 "$RC"
-# a repeated id could let a suppressing row hide a fixed one, whatever the row order
 printf '%s\tfixed\tthe flagged call was replaced\n%s\tfalse-positive\tthe flagged line holds a name\n' "$FID" "$FID" > "$TRI"
 run dupid
 check "a triage id that repeats an earlier row exits 2" 2 "$RC"
 has "the repeated triage row is named" "repeats" "$OUT"
 check "a repeated triage id stops the run before any scan" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
-# the triage source must be a regular file: a directory used to pass the checks and fail after the quota was spent
 mkdir -p "$W/triage-dir"
 SNYK_SCAN_TRIAGE="$W/triage-dir" run dirtriage
 check "a triage list that is a directory exits 2" 2 "$RC"
 check "a triage directory stops the run before any scan" 0 "$(grep -c '^[^|]*|test' "$W/calls.log")"
 
-# the cadence over the real scan: an untriaged finding alerts once, a triaged one clears it
 rm -rf "$W/alert-sent" "$W/alerts.log" "$W/sent.log"
 export SNYK_SCAN_OUT_DIR="$W/cad-out"
 : > "$TRI"
@@ -581,7 +540,6 @@ check "cadence run with the finding triaged exits 0" 0 "$?"
 check "the triaged run clears the alert sentinel" 0 "$(find "$W/alert-sent" -type f 2>/dev/null | grep -c .)"
 unset SNYK_SCAN_OUT_DIR SNYK_SCAN_TRIAGE
 
-# the crontab lock: arming this cadence and another at once on a slow crontab loses neither entry nor any other line
 SLOW_TAB="$W/slow-tab.txt"; export SLOW_TAB
 cat > "$W/slowcron" <<'SH'
 #!/usr/bin/env bash

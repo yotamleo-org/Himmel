@@ -26,7 +26,6 @@ done
 
 allow="$here/leg-term-allow.tsv"
 [ -r "$allow" ] || { echo "check-leg-term: cannot read $allow" >&2; exit 2; }
-# a subdirectory root would scan only that subtree and read clean
 top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" \
   || { echo "check-leg-term: not a git work tree: $root" >&2; exit 2; }
 root="$top"
@@ -38,7 +37,6 @@ if [ -n "$paths_file" ]; then
     [ -n "$p" ] || continue
     specs+=(":(literal)$p")
   done < "$paths_file"
-  # an empty list would widen to the whole tree
   [ "${#specs[@]}" -gt 0 ] || { echo "check-leg-term: $paths_file lists no paths" >&2; exit 2; }
 fi
 
@@ -49,7 +47,6 @@ if [ "$rc" -gt 1 ]; then
 fi
 [ "$rc" -eq 1 ] && exit 0
 
-# allow rows: path-regex <TAB> line-regex (empty = whole file) <TAB> reason
 hits="$(printf '%s\n' "$out" | awk -F'\t' '
   FILENAME == ARGV[1] {
     if ($0 ~ /^#/ || $1 == "") next
@@ -64,7 +61,6 @@ hits="$(printf '%s\n' "$out" | awk -F'\t' '
       if (path ~ pre[i] && (lre[i] == "" || text ~ lre[i])) next
     printf "HIT %s:%s: %s\n", path, line, text
   }' "$allow" -)"
-# a bad allowlist regex kills awk with empty output, which must not read as clean
 awk_rc=$?
 [ "$awk_rc" -eq 0 ] || { echo "check-leg-term: awk failed on $allow (rc=$awk_rc)" >&2; exit 2; }
 

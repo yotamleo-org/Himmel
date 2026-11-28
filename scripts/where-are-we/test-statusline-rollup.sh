@@ -5,13 +5,6 @@
 # Exit: 0 = all pass, 1 = at least one failed.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -25,10 +18,6 @@ fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# A stub jira CLI: dispatches on the verb. Emits real shapes:
-#   get <KEY> --json  → {"fields":{"parent":{"key":"EPIC-514"}}}
-#   list ...          → TSV rows (no header), incl. a junk non-key line
-# STUB_NOPARENT=1 → get returns object with no parent.
 make_stub() {
     local path="$1"
     cat > "$path" <<'STUB'
@@ -62,7 +51,6 @@ STUB
 STUB="$TMP/jira-stub.sh"
 make_stub "$STUB"
 
-# --- Case 1: happy path → cache {epic, done=2, total=4} ----------------------
 out1="$TMP/c1.json"
 STUB_ARGLOG="$TMP/c1.args" bash "$SUT" --key HIMMEL-538 --out "$out1" --jira-cmd "bash $STUB" >/dev/null 2>&1
 epic1="$(jq -r '.epic' "$out1" 2>/dev/null)"
@@ -74,7 +62,6 @@ else
     fail "happy path -> got epic=$epic1 done=$done1 total=$total1 (want 514/2/4)"
 fi
 
-# --- Case 2: list invocation includes --jql passthrough + --limit 500 --------
 args1="$(cat "$TMP/c1.args" 2>/dev/null)"
 if grepq "$args1" -F -- '--jql parent = HIMMEL-514' \
    && grepq "$args1" -F -- '--limit 500'; then
@@ -83,7 +70,6 @@ else
     fail "list invocation args wrong: '$args1'"
 fi
 
-# --- Case 3: no parent → cache {epic:null,done:0,total:0} --------------------
 out3="$TMP/c3.json"
 STUB_NOPARENT=1 bash "$SUT" --key HIMMEL-538 --out "$out3" --jira-cmd "bash $STUB" >/dev/null 2>&1
 if [ "$(jq -r '.epic' "$out3" 2>/dev/null)" = "null" ] \
@@ -94,7 +80,6 @@ else
     fail "no parent -> got $(cat "$out3" 2>/dev/null)"
 fi
 
-# --- Case 4: lock HELD → bail, cache untouched (no double-write) -------------
 out4="$TMP/c4.json"
 printf '%s' 'SENTINEL' > "$out4"
 mkdir "$out4.lock"
@@ -106,10 +91,8 @@ else
     fail "lock held -> cache was modified: $(cat "$out4" 2>/dev/null)"
 fi
 
-# --- Case 5: stale lock (> max(TTL,300)) → reaped, refresh runs --------------
 out5="$TMP/c5.json"
 mkdir "$out5.lock"
-# Backdate the lock dir ~20 min (well over max(900,300)=900s). Portable touch -t.
 old="$(date -d '20 minutes ago' +%Y%m%d%H%M 2>/dev/null || date -v-20M +%Y%m%d%H%M 2>/dev/null)"
 if [ -n "$old" ]; then
     touch -t "$old" "$out5.lock" 2>/dev/null || true
@@ -124,11 +107,9 @@ else
     fail "stale lock -> could not backdate (no portable touch -t)"
 fi
 
-# --- Case 6: near-threshold lock (< max(TTL,300)) → NOT reaped → bails -------
 out6="$TMP/c6.json"
 printf '%s' 'SENTINEL6' > "$out6"
 mkdir "$out6.lock"
-# Backdate ~5 min (under the 900s reaper threshold). Should NOT be reaped.
 recent="$(date -d '5 minutes ago' +%Y%m%d%H%M 2>/dev/null || date -v-5M +%Y%m%d%H%M 2>/dev/null)"
 if [ -n "$recent" ]; then
     touch -t "$recent" "$out6.lock" 2>/dev/null || true
@@ -143,7 +124,6 @@ else
     fail "near-threshold lock -> could not backdate"
 fi
 
-# --- Case 7: atomic write → no leftover *.tmp -------------------------------
 out7="$TMP/c7.json"
 bash "$SUT" --key HIMMEL-538 --out "$out7" --jira-cmd "bash $STUB" >/dev/null 2>&1
 leftover="$(find "$TMP" -name 'c7.json.*.tmp' 2>/dev/null)"
@@ -153,7 +133,6 @@ else
     fail "atomic write -> leftover tmp: $leftover"
 fi
 
-# --- Case 8: transient jira failure → prior cache NOT poisoned (I2) ----------
 out8="$TMP/c8.json"
 printf '%s' '{"epic":"HIMMEL-514","done":4,"total":9,"refreshed_at":"old"}' > "$out8"
 STUB_FAIL=1 bash "$SUT" --key HIMMEL-538 --out "$out8" --jira-cmd "bash $STUB" >/dev/null 2>&1
@@ -163,7 +142,6 @@ else
     fail "transient failure -> cache changed: $(cat "$out8" 2>/dev/null)"
 fi
 
-# --- Case 9: non-numeric jira-timeout env → falls back to default, still works
 out9="$TMP/c9.json"
 HIMMEL_WHERE_ARE_WE_JIRA_TIMEOUT="abc" bash "$SUT" --key HIMMEL-538 --out "$out9" --jira-cmd "bash $STUB" >/dev/null 2>&1
 if [ "$(jq -r '.epic' "$out9" 2>/dev/null)" = "HIMMEL-514" ]; then

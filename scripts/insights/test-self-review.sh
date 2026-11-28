@@ -20,7 +20,7 @@ git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
 
 n=0
-merge() { # <date> <subject> [body]
+merge() {
   n=$((n + 1))
   GIT_AUTHOR_DATE="$1T12:00:00Z" GIT_COMMITTER_DATE="$1T12:00:00Z" \
     git -C "$REPO" commit -q --allow-empty -m "$2 (#$n)" -m "${3:-body}"
@@ -39,7 +39,7 @@ merge 2026-09-08 'feature-flag: [HIMMEL-13] not a feat prefix'
 
 out="$(bash "$SCRIPT" --repo "$REPO" --ref main --since 2026-09-01 --until 2026-09-30 2>&1)"
 rc=$?
-check() { # <name> <cmd...>
+check() {
   local name="$1"; shift
   if "$@"; then ok "$name"; else bad "$name: $out"; fi
 }

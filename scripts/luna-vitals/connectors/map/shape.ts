@@ -8,13 +8,11 @@
 import type { Mapping } from './table';
 import { type ExtractedRow, validateRow } from '../../src/types';
 
-// Unit transforms keyed by metric name.
-// Each entry encodes one unit conversion from SCHEMA.md.
 const UNIT_TRANSFORMS: Record<string, (v: number) => number> = {
-  weight_kg: (v) => v / 1000,          // weightGrams → kg
-  distance_km: (v) => v / 1_000_000,   // millimeters → km
-  height_cm: (v) => v / 10,            // heightMillimeters → cm
-  altitude_gain_km: (v) => v / 1_000_000, // gainMillimeters → km
+  weight_kg: (v) => v / 1000,
+  distance_km: (v) => v / 1_000_000,
+  height_cm: (v) => v / 10,
+  altitude_gain_km: (v) => v / 1_000_000,
 };
 
 /** Return the metric-object key on a dataPoint: the key that is not 'name' or 'dataSource'. */
@@ -61,7 +59,6 @@ function extractDate(mapping: Mapping, fieldObj: unknown): string | undefined {
     return toISODate(d.year, d.month, d.day);
   }
 
-  // interval: prefer civilEndTime.date; fallback to endTime + endUtcOffset.
   const interval = fo?.interval;
   if (!interval) return undefined;
 
@@ -93,7 +90,6 @@ function getByPath(obj: unknown, path: string): unknown {
 function extractValue(mapping: Mapping, fieldObj: unknown): number | undefined {
   const fo = fieldObj as any;
 
-  // duration: (endTime − startTime) in minutes, from UTC timestamps.
   if (mapping.aggregate === 'duration') {
     const interval = fo?.interval;
     if (!interval?.startTime || !interval?.endTime) return undefined;
@@ -102,14 +98,12 @@ function extractValue(mapping: Mapping, fieldObj: unknown): number | undefined {
     return diffMs / 60_000;
   }
 
-  // active-minutes: sum activeMinutesByActivityLevel[].activeMinutes (strings).
   if (mapping.dataTypeId === 'active-minutes') {
     const arr: unknown[] | undefined = fo?.activeMinutesByActivityLevel;
     if (!Array.isArray(arr)) return undefined;
     return arr.reduce<number>((sum, item) => sum + Number((item as any)?.activeMinutes ?? 0), 0);
   }
 
-  // Scalar: read by dot-path, coerce strings to number, apply unit transform.
   if (!mapping.valuePath) return undefined;
   const raw = getByPath(fo, mapping.valuePath);
   if (raw === undefined || raw === null) return undefined;
@@ -133,9 +127,9 @@ export function extractRows(
   mapping: Mapping,
   response: { dataPoints?: unknown[] },
 ): ExtractedRow[] {
-  if (mapping.aggregate === 'derive') return []; // handled in R4
-  if (mapping.dataTypeId === 'sleep') return []; // handled in R4
-  if (mapping.method === 'dailyRollUp') return []; // handled in R4
+  if (mapping.aggregate === 'derive') return [];
+  if (mapping.dataTypeId === 'sleep') return [];
+  if (mapping.method === 'dailyRollUp') return [];
 
   const rows: ExtractedRow[] = [];
 
@@ -157,7 +151,7 @@ export function extractRows(
     const source = `google-health:${mapping.dataTypeId}:${platform}`;
 
     const row: ExtractedRow = { metric: mapping.metric, date, value, source };
-    validateRow(row); // throws loudly on bad date / non-finite value
+    validateRow(row);
     rows.push(row);
   }
 

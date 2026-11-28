@@ -77,19 +77,14 @@
 
 set -uo pipefail
 
-# statusline is vendored byte-for-byte; mirror the gate's exclude.
 EXCLUDE_SUBSTR='scripts/statusline/'
 
-# Resolve sibling helpers (hook-parse-check.sh) relative to this script, not cwd.
 LINT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
-    # Print only the contiguous header doc block (stop at the first non-# line),
-    # so inline implementation comments never leak into --help.
     awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
 }
 
-# True for a path the gate would lint as shell: a .sh extension or a sh shebang.
 _is_shell_file() {
     case "$1" in
         *.sh) return 0 ;;
@@ -100,19 +95,11 @@ _is_shell_file() {
     return 1
 }
 
-# Print "lineno: line" for every non-comment line in file $1 matching ERE $2.
-# Full-line comments are excluded so a construct merely NAMED in a doc comment
-# — e.g. "# bash 3.2-safe: no mapfile" — is not a false positive. (Inline
-# comments and heredoc/string bodies can still match; these checks are advisory.)
 _grep_hits() {
     grep -nE "$2" -- "$1" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#' || true
 }
 
-# Append one "  [tag] line N: text — hint" per "lineno: line" entry in $2, and
-# bump file_issues once if any. Empty $2 is a no-op. file_report/file_issues are
-# the caller's loop-scoped accumulators (not local here).
 _report_hits() {
-    # $1=tag  $2=hits (lineno:line lines)  $3=hint
     [ -n "$2" ] || return 0
     local _ln _rest
     while IFS=: read -r _ln _rest; do
@@ -125,7 +112,6 @@ EOF
 }
 
 # True if line $2 (1-indexed) of file $1 carries a `# gnu-ok: <reason>` marker,
-# on that line or the line immediately above.
 _has_gnu_ok() {
     local file="$1" line_no="$2"
     sed -n "${line_no}p" "$file" 2>/dev/null | grep -q 'gnu-ok' && return 0
@@ -136,7 +122,6 @@ _has_gnu_ok() {
 }
 
 # True if line $2 (1-indexed) of file $1 carries a `# prim-ok: <reason>` marker,
-# on that line or the line immediately above.
 _has_prim_ok() {
     local file="$1" line_no="$2"
     sed -n "${line_no}p" "$file" 2>/dev/null | grep -qE '# prim-ok:[[:space:]]*[^[:space:]]' && return 0
@@ -146,12 +131,9 @@ _has_prim_ok() {
     return 1
 }
 
-# Print original matching lines after excluding tool lookups and literal messages.
 _nonprobe_hits() {
     local _pf="$1" _ppat="$2" _pln _prest _pall _pstrip
     _pall="$(_grep_hits "$_pf" "$_ppat")"
-    # Only the probe text is dropped: a call sharing the line with its probe
-    # (`command -v flock && flock -x 9`) still matches the pattern.
     while IFS=: read -r _pln _prest; do
         [ -n "$_pln" ] || continue
         _pstrip="$(printf '%s\n' "$_prest" | sed -E -e "s/$PRIM_MESSAGE/\1\2 /g" \
@@ -163,9 +145,6 @@ $_pall
 EOF
 }
 
-# _prim_report FILE TAG PATTERN HINT — report each non-comment line of FILE
-# with a non-probe ERE PATTERN hit and no reasoned prim-ok marker, as [TAG]. Appends to the
-# caller's file_report/file_issues.
 _prim_report() {
     local _pf="$1" _ptag="$2" _ppat="$3" _phint="$4" _ph _pln _prest _pout=""
     _ph="$(_nonprobe_hits "$_pf" "$_ppat")"
@@ -183,13 +162,9 @@ EOF
     fi
 }
 
-# Print "lineno:line" for every arithmetic use ($(( )), (( )), let) of a variable
-# that was assigned from a leading-zero date field (see [octal-arith] above) and
-# is not 10#-normalized there. A same-line `octal-ok` marker exempts the line.
 _octal_arith_hits() {
     awk '
     function isname(c) { return c ~ /[A-Za-z0-9_]/ }
-    # true if segment s holds v as a bare operand (not behind 10#)
     function uses(s, v,   rest, p, pre, post, skip) {
         rest = s
         while ((p = index(rest, v)) > 0) {
@@ -206,7 +181,6 @@ _octal_arith_hits() {
     /^[[:space:]]*#/ { next }
     {
         line = $0
-        # arithmetic uses are judged against the tracking BEFORE this line reassigns anything
         hit = 0
         segs = ""
         rest = line
@@ -229,7 +203,6 @@ _octal_arith_hits() {
             }
             if (!isdate && code !~ /10#/) {
                 derived = 0
-                # derived only when the tracked value itself is piped into cut (or fed by here-string)
                 for (v in tracked) {
                     if (line ~ ("(^|[[:space:]\"])[$][{]?" v "[}\"]*[[:space:]]*[|][[:space:]]*cut[[:space:]]")) derived = 1
                     if (line ~ ("cut[[:space:]][^|;]*<<<[[:space:]]*\"?[$][{]?" v "([^[:alnum:]_]|$)")) derived = 1
@@ -242,9 +215,6 @@ _octal_arith_hits() {
     }' "$1"
 }
 
-# Print "lineno:line" for the fixed sleep of every soft-kill / sleep / hard-kill
-# sequence (see [kill-after] above). Comment lines between the three are skipped;
-# any other line breaks the sequence, so a poll loop around the sleep is clean.
 _kill_after_hits() {
     awk '
     function hard(l) { return l ~ /(^|[;&|[:space:]])kill[[:space:]]+-(9|KILL|s[[:space:]]+KILL)([^A-Za-z0-9]|$)/ }
@@ -263,44 +233,23 @@ _kill_after_hits() {
     }' "$1"
 }
 
-# ── Advisory portability patterns (CR-learnings tuning)
-# POSIX ERE throughout (no \s/\d/\w, no PCRE); bash 3.2-safe. Lines are scanned
-# as-is (full-line comments excluded by _grep_hits); a construct inside a heredoc
-# body or quoted string may still match — these checks are advisory, never a gate.
-
-# grep -E / egrep / sed -E / sed -e invocation; check 1 then looks for a PCRE
-# class escape (\s \d \w) on the same line.
 REGEX_CLASS_CMD='(^|[^[:alnum:]_-])(grep[[:space:]]+-[A-Za-z]*E|egrep|sed[[:space:]]+(-[A-Za-z]*E|-[A-Za-z]*e))'
 PCRE_CLASS='\\[sdw]'
 
-# mktemp / mktemp -d with NO template arg (next token is a shell terminator or
-# end-of-line, not a path). Templated forms (mktemp x.XXXX, mktemp "$x",
-# mktemp -d -t p) skip — a following quote opens a template argument, so '"' is
-# intentionally NOT a terminator; the close-paren ')' still covers "$(mktemp)".
 MKTEMP_NOARG='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[A-Za-z]+)*[[:space:]]*($|\)|\||&|;)'
 
-# bash 4+ constructs. |& and &>> are matched only in operator position
-# (whitespace-bounded) so the same tokens inside a regex char-class or quoted
-# string ([;|&()], "&>>") are not false positives.
 BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readarray)([^[:alnum:]_]|$)|\$\{[A-Za-z_][A-Za-z0-9_]*,,|\$\{[A-Za-z_][A-Za-z0-9_]*\^\^|[[:space:]]\|&[[:space:]]|[[:space:]]&>>|\$\(case[[:space:]].*[[:space:]]in[[:space:]]+[^[:space:](]'
 
-# GNU-only flags. Portable code pairs them with a BSD alt on the same line
-# (stat -f for stat -c, date -[vrj] for date -d); check 5 excludes those, then
 # honors '# gnu-ok:'.
 GNU_FLAG_PAT='(^|[^[:alnum:]_-])(sed[[:space:]]+-i([[:space:]]|$)|date[[:space:]]+(-d|--date)|readlink[[:space:]]+-f|grep[[:space:]]+-[A-Za-z]*P|stat[[:space:]]+(-c|--format))'
 
-# echo -e / echo -n (and combined short flags such as -ne / -en).
 ECHO_FLAG='(^|[^[:alnum:]_-])echo[[:space:]]+-[A-Za-z]*[en][A-Za-z]*'
 
-# Ad-hoc forms of the scripts/lib/prim.sh primitives. A lock word must sit in the
-# FIRST mkdir operand, so `mkdir -p "$d/locks"` is not a lock.
 PRIM_TMPDIR='(^|[^[:alnum:]_-])mktemp[[:space:]]+(-[A-Za-z]*d|-[A-Za-z]+[[:space:]]+-d)'
 PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|;&[:space:]]*[Ll][Oo][Cc][Kk]|(^|[^[:alnum:]_./-])flock[[:space:]]'
 PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
 PRIM_CANON='(^|[^[:alnum:]_-])(readlink[[:space:]]+-f|realpath)([[:space:]]|$)'
-# A probe for the tool (`command -v flock`) is not a use of it.
 PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(flock|realpath|mktemp)($|[[:space:];&|()<>])'
-# Literal echo/printf arguments are messages, not calls; keep expansions visible.
 PRIM_MESSAGE="(^|[;&|({[:space:]])(echo|printf)([[:space:]]+(-v[[:space:]]+[[:alpha:]_][[:alnum:]_]*|--|-[[:alpha:]]+))*([[:space:]]+(\"[^\"\$\`]*\"|'[^']*'))+"
 
 STAGED=0
@@ -310,8 +259,8 @@ WRITE_BASELINE=0
 BASE_TEXT=""
 BASE_REL=""
 WB_OUT=""
-EXPLICIT=0         # 1 once any explicit file path is given
-FILES=""           # newline-separated (bash 3.2-safe; avoids array edge cases)
+EXPLICIT=0
+FILES=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --staged) STAGED=1; shift ;;
@@ -332,9 +281,6 @@ if [ "$WRITE_BASELINE" -eq 1 ] && [ -z "$BASELINE" ]; then
 fi
 if [ -n "$BASELINE" ] || [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     command -v git >/dev/null 2>&1 || { printf 'shell-lint: --staged/--changed/--baseline need git on PATH\n' >&2; exit 2; }
-    # git diff yields REPO-ROOT-relative paths; resolve them against the
-    # toplevel so --staged works from any subdirectory (a worktree-relative cwd
-    # would otherwise silently drop every path → a false "clean" before a commit).
     _root="$(git rev-parse --show-toplevel 2>/dev/null)"
     [ -n "$_root" ] || { printf 'shell-lint: not inside a git work tree\n' >&2; exit 2; }
 fi
@@ -345,16 +291,12 @@ if [ -n "$BASELINE" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
         /*) BASE_REL="${BASELINE#"$_root"/}"; [ "$BASE_REL" != "$BASELINE" ] || BASE_REL="" ;;
         *) BASE_REL="$(git rev-parse --show-prefix)${BASELINE#./}" ;;
     esac
-    # --staged judges the commit, so the baseline it reads is the indexed one, not an unstaged edit
     if [ "$STAGED" -eq 1 ] && [ -n "$BASE_REL" ]; then
         BASE_TEXT="$(git show ":$BASE_REL" 2>/dev/null)" || BASE_TEXT=""
     fi
 fi
 
 if [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
-    # -z: git would otherwise quote a non-ASCII name and the -f test below would skip it.
-    # The stream ends in an un-terminated "rc=<git exit>" so a git failure must NOT
-    # read as "no changed files" (that would be a false all-clear).
     _git_changed() {
         cd "$_root" || return 2
         if [ "$STAGED" -eq 1 ]; then
@@ -375,8 +317,6 @@ if [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     [ "$_rc" = "rc=0" ] || { printf 'shell-lint: git diff failed (--staged or --changed %s)\n' "$CHANGED" >&2; exit 2; }
 fi
 
-# _baseline_growth — print each baseline row that grew past the base ref's version
-# without a reason (stdout); returns 1 if any did. [prim-*] growth prints a warning only.
 _baseline_growth() {
     local ref old renames lhs rhs
     if [ "$STAGED" -eq 1 ]; then
@@ -397,7 +337,6 @@ _baseline_growth() {
     else
         renames="$(git -c core.quotePath=false diff --name-status -M --diff-filter=R "$CHANGED" --)"
     fi
-    # ENVIRON, not `-v`: BSD awk (macOS) refuses a newline in a -v value.
     SL_OLD="$old" SL_REN="$renames" SL_NEW="$BASE_TEXT" awk '
     BEGIN {
         n = split(ENVIRON["SL_OLD"], o, "\n")
@@ -423,8 +362,6 @@ _baseline_growth() {
     }'
 }
 
-# _baseline_filter KEY — stdin: a file's report. Drops each tag whose count is
-# within its baseline row; the rest print unchanged.
 _baseline_filter() {
     SL_BASE="$BASE_TEXT" awk -v key="$1" -v wr="$WRITE_BASELINE" '
     BEGIN {
@@ -443,7 +380,6 @@ _baseline_filter() {
     }'
 }
 
-# _baseline_counts KEY — stdin: a file's report. Prints one baseline row per baselinable tag.
 _baseline_counts() {
     awk -v key="$1" '
     BEGIN { never["parse"] = 1 }
@@ -458,7 +394,6 @@ fi
 
 command -v shellcheck >/dev/null 2>&1 && HAVE_SHELLCHECK=1 || HAVE_SHELLCHECK=0
 if [ "$HAVE_SHELLCHECK" -ne 1 ]; then
-    # --staged/--changed are the gate paths: a skipped [shellcheck] check there reads as a clean pass.
     if [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
         printf 'shell-lint: shellcheck is required for --staged/--changed but is not on PATH\n' >&2
         exit 2
@@ -469,7 +404,6 @@ CHECKED=0
 MISSING=0
 ISSUE_FILES=0
 
-# Iterate the newline-separated file list.
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in
@@ -484,13 +418,8 @@ while IFS= read -r f; do
     file_issues=0
     file_report=""
 
-    # The checks below are shell-specific.
     if _is_shell_file "$f"; then
 
-    # [errexit] — set -e / -eu / -euo / -o errexit in the prologue. A real
-    # errexit directive sits at file top, before any heredoc; `set -e` text inside
-    # a heredoc body is a false positive (shellcheck parses heredocs correctly), so
-    # stop scanning at the first heredoc operator (`<<`).
     ee="$(awk '/<</{exit} /^[[:space:]]*set[[:space:]]+(-[a-zA-Z]*e[a-zA-Z]*|-o[[:space:]]+errexit)/{print NR": "$0}' "$f")"
     if [ -n "$ee" ]; then
         while IFS= read -r eline; do
@@ -502,10 +431,6 @@ EOF
         file_issues=$((file_issues + 1))
     fi
 
-    # [parse] + [quote-break] — delegated to the shared checker so
-    # there is exactly ONE implementation: scripts/hooks/check-hook-file-parse.sh
-    # runs the same script at WRITE time, which is the only moment that helps a
-    # live hook file. Findings already carry their own path and tag.
     if [ -f "$LINT_DIR/hook-parse-check.sh" ]; then
         if ! hpc_out="$(bash "$LINT_DIR/hook-parse-check.sh" "$f" 2>&1)"; then
             file_report="$file_report$hpc_out"$'
@@ -517,7 +442,6 @@ EOF
 ' >&2
     fi
 
-    # [shellcheck] — the gate's linter (when installed). Check rc directly.
     if [ "$HAVE_SHELLCHECK" -eq 1 ]; then
         if ! sc_out="$(shellcheck "$f" 2>&1)"; then
             file_report="$file_report  [shellcheck]"$'\n'"$(printf '%s\n' "$sc_out" | sed 's/^/    /')"$'\n'
@@ -525,54 +449,36 @@ EOF
         fi
     fi
 
-    # Advisory portability checks (CR-learnings tuning). These define their own
-    # patterns/tags/hints as DATA, so this linter's own source — and its test
-    # suite's fixtures/assertions, which embed the same patterns/tags on
-    # purpose — would flag itself (the BASH32 pattern mentions `mapfile`; the
-    # echo-e hint says `echo -e`). Skip them for these two files only —
-    # errexit/shellcheck still run on both.
     case "$f" in
         *scripts/lint/shell-lint.sh|*scripts/lint/test-shell-lint.sh) _skip_advisory=1 ;;
         *) _skip_advisory=0 ;;
     esac
     if [ "$_skip_advisory" -eq 0 ]; then
 
-    # [regex-class] — \s / \d / \w are PCRE/GNU extensions; in a grep -E / egrep
-    # / sed -E / sed -e pattern they match a literal letter, not a character
-    # class (POSIX ERE has none).
     _rc="$(_grep_hits "$f" "$REGEX_CLASS_CMD" | grep -E "$PCRE_CLASS")"
     _report_hits regex-class "$_rc" \
         "POSIX ERE has no \s/\d/\w (matches a literal letter); use [[:space:]]/[[:digit:]]/[[:alnum:]]"
 
-    # [mktemp] — GNU mktemp works with no template arg; BSD/macOS requires one.
     _mt="$(_nonprobe_hits "$f" "$MKTEMP_NOARG")"
     _report_hits mktemp "$_mt" \
         "BSD/macOS mktemp needs a template arg (e.g. mktemp -d -t prefix.XXXXXX)"
 
-    # [bash32] — bash 4+ constructs; macOS ships bash 3.2.
     _b32="$(_grep_hits "$f" "$BASH32")"
     _report_hits bash32 "$_b32" \
         "not bash 3.2-safe (macOS default): bash 4+ construct, or a case arm in a command substitution without its leading ( — see repo house style"
 
-    # [echo-e] — echo -e/-n behaviour varies by shell/build; printf is portable.
     _echo="$(_grep_hits "$f" "$ECHO_FLAG")"
     _report_hits echo-e "$_echo" \
         "echo -e/-n is non-portable; use printf"
 
-    # [octal-arith] — a leading-zero date field used in arithmetic without 10#.
     _oa="$(_octal_arith_hits "$f")"
     _report_hits octal-arith "$_oa" \
         "leading-zero operand is octal in arithmetic (08/09 error); normalize with \$((10#\$var)) or '# octal-ok: <reason>'"
 
-    # [kill-after] — a fixed wall-clock grace between a soft kill and KILL.
     _ka="$(_kill_after_hits "$f")"
     _report_hits kill-after "$_ka" \
         "fixed grace before KILL loses the race on a loaded runner; poll kill -0 against a bounded deadline, or '# kill-after-ok: <reason>'"
 
-    # [gnu-flag] — GNU-only flags (sed -i no-suffix, date -d, readlink -f, grep
-    # -P, stat -c). Lines that already pair the GNU form with its BSD alternative
-    # on the same line (stat -f for stat -c, date -[vrj] for date -d) are the
-    # intended portable idiom and are dropped; the rest may be exempted with
     # `# gnu-ok: <reason>` (same-line or line above).
     _gf="$(grep -nE "$GNU_FLAG_PAT" -- "$f" 2>/dev/null \
         | grep -vE '^[0-9]+:[[:space:]]*#' \
@@ -593,8 +499,6 @@ EOF
         fi
     fi
 
-    # [prim-*] — ad-hoc equivalents of scripts/lib/prim.sh. Test code and the lib
-    # itself are out of scope; existing production hits live in the baseline.
     case "$f" in
         */prim.sh|*/canon-path.sh|*/test-*|test-*|*/tests/*|*/fixtures/*) ;;
         *)
@@ -609,14 +513,13 @@ EOF
             ;;
     esac
 
-    fi   # end advisory checks (_skip_advisory)
+    fi
 
-    fi   # end shell-specific checks (gate on _is_shell_file)
+    fi
 
     if [ "$file_issues" -gt 0 ] && [ -n "$BASELINE" ]; then
         _key="${f#"$_root"/}"
         _key="${_key#./}"
-        # write mode records the baselinable counts and keeps only the findings no baseline can accept
         [ "$WRITE_BASELINE" -eq 1 ] && WB_OUT="$WB_OUT$(printf '%s' "$file_report" | _baseline_counts "$_key")"$'\n'
         file_report="$(printf '%s' "$file_report" | _baseline_filter "$_key")"
         if [ -n "$file_report" ]; then file_report="$file_report"$'\n'; else file_issues=0; fi
@@ -631,8 +534,6 @@ done <<EOF
 $FILES
 EOF
 
-# Distinguish "checked nothing because the paths were wrong" from "checked and
-# clean" — reporting clean when every named file was missing is a false all-clear.
 if [ "$EXPLICIT" -eq 1 ] && [ "$CHECKED" -eq 0 ] && [ "$MISSING" -gt 0 ]; then
     printf 'shell-lint: none of the named files exist (%d missing) — checked nothing\n' "$MISSING" >&2
     exit 2

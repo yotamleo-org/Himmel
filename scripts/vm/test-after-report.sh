@@ -39,19 +39,9 @@ FAILED=0
 pass() { echo "PASS $1"; }
 fail_case() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
-# Resolved early (not just before T3) so EVERY case that invokes
-# after-report.sh — including T2 — can pin HIMMEL_VM_PYTHON to it:
-# without an explicit pin, after-report.sh falls back to
-# ~/.himmel/vm-venv/bin/python, which happens to exist on this station —
-# making the suite pass by relying on the OPERATOR'S real venv rather than
-# being hermetic.
 PYTHON_BIN=$(command -v python3)
 [ -n "$PYTHON_BIN" ] || echo "SKIP: no python3 on PATH — several cases need it for wait_for_ssh's real socket check" >&2
 
-# macOS ships no flock(1). vm-clone.sh's slot claim needs one, so when the host
-# has none, put a python fcntl stand-in on PATH (same `flock [-n] <fd>` shape
-# the runner and T2's holder use; the lock lives on the inherited open-file
-# description, exactly like util-linux flock).
 if ! command -v flock >/dev/null 2>&1 && [ -n "$PYTHON_BIN" ]; then
     FLOCKBIN="$WORK/flockbin"
     mkdir -p "$FLOCKBIN"
@@ -72,11 +62,6 @@ FLOCKEOF
     export PATH="$FLOCKBIN:$PATH"
 fi
 
-# --- fake VBoxManage: a minimal, STATEFUL VirtualBox stand-in, enough to
-# drive after-report.sh's clonevm/snapshot/startvm/controlvm/modifyvm calls
-# and scripts/lib/vbox.py's state/get_forwards/restore/power lifecycle.
-# State lives in flat files under $FAKE_VBOX_STATE so it persists across the
-# many separate VBoxManage invocations one after-report.sh run makes. -----
 FAKEBIN="$WORK/bin"
 mkdir -p "$FAKEBIN"
 FAKE_VBOXMANAGE="$FAKEBIN/VBoxManage"
@@ -208,9 +193,6 @@ exit 0
 VBOXEOF
 chmod +x "$FAKE_VBOXMANAGE"
 
-# vbox_seed <vm> <port> <guest-port> — pre-register a VM with an existing NAT
-# forward, simulating a VM VBoxManage already knows about (ubuntu_new,
-# win11_base_himmel, himmel-parity-audit).
 vbox_seed() {
     local vm="$1" port="$2" gport="${3:-22}"
     echo "$vm" >> "$FAKE_VBOX_STATE/registered.list"
@@ -218,9 +200,6 @@ vbox_seed() {
     echo "ssh,tcp,127.0.0.1,$port,,$gport" >> "$FAKE_VBOX_STATE/$vm.forwards"
 }
 
-# =====================================================================
-# T1 — port allocator skips ports already claimed by ANY registered VM
-# =====================================================================
 FAKE_VBOX_STATE="$WORK/vbox-t1"
 mkdir -p "$FAKE_VBOX_STATE"
 : > "$FAKE_VBOX_STATE/registered.list"
@@ -228,8 +207,6 @@ export FAKE_VBOX_STATE
 vbox_seed ubuntu_new 2222
 vbox_seed win11_base_himmel 2223
 vbox_seed himmel-parity-audit 2224
-# A THIRD ar-clone already claims 2231 too — proves the allocator does not
-# just skip the three well-known ports, it re-derives the claimed set live.
 vbox_seed himmel-ar-9 2231
 
 t1_out=$(
@@ -245,9 +222,6 @@ else
     fail_case "T1 port allocator — got '$t1_out', want '2225,2226,'"
 fi
 
-# --- T1b: an enumeration failure (VBoxManage broken)
-# must FAIL CLOSED — refuse to allocate — never read as "confirmed zero
-# claimed ports" and hand out one that might already be in use. -----------
 BROKEN_VBOXMANAGE="$WORK/bin/broken-VBoxManage"
 mkdir -p "$(dirname "$BROKEN_VBOXMANAGE")"
 cat >"$BROKEN_VBOXMANAGE" <<'BROKENEOF'
@@ -268,31 +242,16 @@ else
     fail_case "T1b — $t1b_out"
 fi
 
-# =====================================================================
-# T2 — HIMMEL_VM_AR_MAX is honoured: with MAX=1 and the only slot already
-# held, a second run refuses rather than exceeding the cap.
-# =====================================================================
-# CodeRabbit (PR #2206): without errexit, if flock is absent the holder
-# subshell's own `flock 209` at line ~247 below returns 127 and the
-# subshell just keeps going into `sleep 15` anyway — this case would then
-# report ok while having simulated nothing (no lock was ever actually
-# held). Skip it with an explicit reason instead, same shape as the
-# python3 guard above.
 if [ -n "$PYTHON_BIN" ] && command -v flock >/dev/null 2>&1; then
     LOCK_DIR_T2="$WORK/locks-t2"
     mkdir -p "$LOCK_DIR_T2"
-    # Hold slot 1's lock in a background subshell for the duration of this case.
     (
         exec 209>"$LOCK_DIR_T2/himmel-vm-ar-1.lock"
         flock 209
         sleep 15
     ) &
     holder_pid=$!
-    sleep 0.5   # let the holder actually acquire the flock first
-    # Holder sleeps 15s; after-report.sh's own slot-retry sleeps 5s between
-    # passes, so with SLOT_WAIT=2 its deadline is provably exceeded (~5s in) long
-    # before the holder could ever release — no race between "waited past the
-    # budget" and "the lock happened to free up."
+    sleep 0.5
 
     t2_out=$(VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_AR_MAX=1 \
         HIMMEL_VM_AR_LOCK_DIR="$LOCK_DIR_T2" HIMMEL_VM_AR_SLOT_WAIT=2 \
@@ -314,9 +273,6 @@ else
     echo "SKIP T2: no flock on PATH — this case's own holder subshell needs it to simulate a busy slot"
 fi
 
-# =====================================================================
-# Shared fixtures for T3/T4/T5: fake ssh/scp/gh + a suite-log fixture.
-# =====================================================================
 FAKE_SSH="$FAKEBIN/ssh"
 FAKE_SCP="$FAKEBIN/scp"
 FAKE_GH="$FAKEBIN/gh"
@@ -335,9 +291,6 @@ GAVE UP: waited 120s for the machine lock of scan root "scripts" — still behin
 EXITCODE=0
 LOGEOF
 
-# A guest run killed mid-suite (e.g. SUITE_TIMEOUT) before it ever reached
-# its OWN "== Summary ==" print — only the EXITCODE marker after-report.sh's
-# own `; echo EXITCODE=$?` always appends exists..
 DIED_MID_SUITE_FIXTURE="$WORK/guest-suite-died.log"
 cat >"$DIED_MID_SUITE_FIXTURE" <<'LOGEOF'
 [PASS] scripts/test-example-one.sh (rc=0, 4s)
@@ -460,9 +413,6 @@ exit 0
 GHEOF
 chmod +x "$FAKE_GH"
 
-# start_ssh_banner_listener <port> — a tiny TCP server standing in for the
-# guest's sshd banner, so vbox.wait_for_ssh (a real, unstubbed socket
-# connect) succeeds without a real VM. Printed pid is used to kill it after.
 start_ssh_banner_listener() {
     local port="$1"
     local ready="$WORK/listener-ready-$port"
@@ -482,20 +432,7 @@ while True:
         pass
     conn.close()
 " >/dev/null 2>&1 &
-    # >/dev/null above is load-bearing, not cosmetic: without it the
-    # backgrounded python inherits THIS function's stdout — the write end of
-    # the pipe feeding the caller's `$(start_ssh_banner_listener ...)`
-    # command substitution — and since the listener never exits, that pipe
-    # never reaches EOF and the substitution hangs forever.
     local pid=$! waited=0
-    # CodeRabbit (PR #2206): bind()/listen() can fail (the fixed port
-    # already held by a stale/leftover process) and the traceback was
-    # swallowed by the >/dev/null redirect above — a case would then
-    # SILENTLY pass against whatever OTHER listener already answers that
-    # port instead of THIS fixture's own, rather than against what this
-    # test actually set up. $ready is only written AFTER a successful
-    # bind+listen, so polling for it (not just "the process forked")
-    # closes that gap.
     while [ ! -f "$ready" ] && [ "$waited" -lt 40 ]; do
         kill -0 "$pid" 2>/dev/null || break
         sleep 0.05
@@ -510,12 +447,6 @@ while True:
     echo "$pid"
 }
 
-# assert_bun_path_prefix <command-line> — true iff the given guest command
-# line carries the bun PATH prefix somewhere ahead of the
-# run-shell-tests.sh invocation. Shared by T3g (the real captured command)
-# and T3h (its RED control) so both exercise the identical check. The
-# expected substrings are single-quoted so the literal `$HOME`/`$PATH` text
-# in the guest command is matched as-is, never expanded by this test shell.
 assert_bun_path_prefix() {
     # shellcheck disable=SC2016  # literal $HOME/$PATH text in the guest command, not a shell expansion
     case "$1" in
@@ -524,19 +455,6 @@ assert_bun_path_prefix() {
     esac
 }
 
-# =====================================================================
-# T3 — happy path: log lands at the quiet-run-ar-<ticket>-<ts>.log shape,
-# both `== Summary ==` and `GAVE UP` markers survive the copy verbatim.
-#
-# this case never pinned HIMMEL_VM_AR_RAM_MB, so it inherited
-# the production 4096 MB default and checked it against the REAL
-# /proc/meminfo despite driving a fake VBoxManage and booting nothing —
-# inside a 4 GB after-report guest (the exact environment this feature
-# exists to create), MemAvailable is necessarily below that, so this case
-# failed deterministically there. Every case below that reaches the
-# runner's RAM check now pins a small, always-satisfiable budget instead,
-# so no verdict here depends on ambient host memory.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t3"
     mkdir -p "$FAKE_VBOX_STATE"
@@ -583,13 +501,6 @@ if [ -n "$PYTHON_BIN" ]; then
         fail_case "T3b gh pr comment not called as expected: $(cat "$FAKE_GH_CALLS" 2>/dev/null)"
     fi
 
-    # --- T3d: the fake ssh logs every command string it
-    # receives. This fixture cannot prove a REAL ssh never sees the token
-    # in argv (it never runs one) — what it CAN prove is that none of the
-    # constructed command strings after-report.sh actually sent carry the
-    # old credentialed-URL shape, that the token arrived intact over
-    # STDIN (a channel entirely separate from $cmd/argv above), and that
-    # cleanup_guest_token's own `rm -rf` fired on this successful run.
     if grep -q 'x-access-token:' "$FAKE_SSH_CALLS_LOG"; then
         fail_case "T3d — a logged ssh command still carries the old credentialed-URL shape (x-access-token:):"
         sed 's/^/    /' "$FAKE_SSH_CALLS_LOG"
@@ -601,16 +512,6 @@ if [ -n "$PYTHON_BIN" ]; then
         pass "T3d (HIMMEL-2678) no logged ssh command carries the credentialed URL, the token arrived intact over stdin, and cleanup fired"
     fi
 
-    # --- T3g: the guest suite invocation must carry the bun
-    # PATH prefix ahead of run-shell-tests.sh. suite-ready-v4 ships bun but
-    # only puts it on PATH via ~/.bashrc, which guest_ssh's non-interactive
-    # shell never sources — so if a future edit to this ONE command line
-    # drops the prefix, bun silently vanishes from the guest again and the
-    # only symptom is a red in an unrelated suite
-    # (test-wizard-luna-sections.sh), not anything that points back here.
-    # Targets the prefix specifically (not a hardcoded copy of the whole
-    # command) so this survives any unrelated edit to GUEST_DEST/REMOTE_LOG/
-    # SUITE_TIMEOUT.
     runshell_line=$(grep 'run-shell-tests.sh' "$FAKE_SSH_CALLS_LOG" | head -n1)
     if [ -n "$runshell_line" ] && assert_bun_path_prefix "$runshell_line"; then
         pass "T3g (HIMMEL-2768) guest suite command carries the bun PATH prefix ahead of run-shell-tests.sh"
@@ -619,11 +520,6 @@ if [ -n "$PYTHON_BIN" ]; then
         echo "    ${runshell_line:-<none>}"
     fi
 
-    # --- T3h: strip the prefix from a COPY of
-    # the ACTUAL captured command line and re-run the SAME check — same
-    # idiom as T10b (mutate a copy, prove the comparison still catches it),
-    # applied here to the runtime-captured command instead of a doc file.
-    # Proves T3g is not vacuously green regardless of content.
     # shellcheck disable=SC2016  # literal $HOME/$PATH text to strip, not a shell expansion
     stripped_line=$(printf '%s' "$runshell_line" | sed 's/PATH="\$HOME\/\.bun\/bin:\$PATH" //')
     if assert_bun_path_prefix "$stripped_line"; then
@@ -635,13 +531,6 @@ else
     echo "SKIP T3/T3b/T3d/T3g/T3h: no python3 on PATH"
 fi
 
-# =====================================================================
-# T3e: cleanup_guest_token must fire on the FAILURE path
-# too, not just success — the whole point of calling it unconditionally
-# before checking the fetch chain's own exit status. Forces the
-# fetch+checkout chain itself to fail and asserts the same `rm -rf` still
-# appears in the logged ssh calls.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t3e"
     mkdir -p "$FAKE_VBOX_STATE"
@@ -679,31 +568,6 @@ else
     echo "SKIP T3e: no python3 on PATH"
 fi
 
-# =====================================================================
-# T3f: cleanup_guest_token must ALSO fire via
-# the EXIT trap when a signal interrupts the run BETWEEN the token landing
-# on the guest and the fetch chain completing — the exact gap the
-# original PAT fix left open (cleanup_guest_token was called only from
-# the three explicit guest-checkout call sites, none of which the trap
-# itself invoked; a TERM/INT in that window powered the clone off with
-# the token still on its disk). T3d/T3e cover the success and
-# fetch-failure paths and both stayed green while this trap path was
-# broken — this is the case that would have caught it.
-#
-# Runs the real script in the BACKGROUND (not `$(...)`, so we have a pid
-# to signal), waits for the fake ssh's own "token delivered" marker
-# (never a fixed sleep — precise timing on the exact window under test,
-# not a guess at it), sends SIGTERM, and asserts: the run exits via our
-# own `trap 'exit 143' TERM` convention; the fetch/checkout call NEVER
-# happened (proves the interrupt truly landed in the intended window);
-# cleanup_guest_token's cleanup call fired; and it fired BEFORE the
-# power-off VBoxManage call — both logged into the SAME shared log file
-# (the fake VBoxManage's own controlvm case appends to it too, see
-# there), so relative order in that file reflects true
-# execution order for this single-threaded script. A cleanup call logged
-# AFTER power-off would be worthless: the guest is no longer running to
-# act on it.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t3f"
     mkdir -p "$FAKE_VBOX_STATE"
@@ -769,10 +633,6 @@ else
     echo "SKIP T3f: no python3 on PATH"
 fi
 
-# =====================================================================
-# T4 — absence-assertion refuses when the guest checkout
-# carries .env / .claude/settings.local.json / .himmel-dev.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     for case_name in FAKE_SSH_ENV_PRESENT FAKE_SSH_SETTINGS_PRESENT FAKE_SSH_HIMMELDEV_PRESENT; do
         FAKE_VBOX_STATE="$WORK/vbox-t4-$case_name"
@@ -788,11 +648,6 @@ if [ -n "$PYTHON_BIN" ]; then
         : > "$FAKE_GH_CALLS"
         export FAKE_VBOX_STATE FAKE_GUEST_LOG GUEST_LOG_FIXTURE FAKE_GH_CALLS
 
-        # env (not bash's own assignment-prefix syntax) for the last var: bash
-        # only recognizes a literal `name=value` TOKEN as a prefix assignment
-        # at parse time — a quoted "$case_name"=1 is one word AFTER expansion
-        # but is not recognized as an assignment and would be run as the
-        # command instead. env has no such restriction.
         t4_out=$(env PATH="$FAKEBIN:$PATH" VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" \
             HIMMEL_VM_PYTHON="$PYTHON_BIN" HIMMEL_VM_AR_GUEST_USER=testuser \
             HIMMEL_VM_AR_BASE_PORT="$BASE_PORT_T4" HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t4-$case_name" \
@@ -816,15 +671,6 @@ else
     echo "SKIP T4: no python3 on PATH"
 fi
 
-# =====================================================================
-# T4b (RED control): an ssh TRANSPORT failure while
-# checking for a guest secret must REFUSE, not be read as "the secret is
-# absent" — today (pre-fix) `if guest_ssh "test -e ..."; then fail; fi`
-# treats EVERY nonzero ssh exit (255 = transport failure, exactly like 1 =
-# file absent) as proof of absence, so a broken check silently parallel waves the
-# run through. The distinction under test is "the check could not run" vs
-# "the secret is not there" — not merely "some non-zero exit happened".
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t4b"
     mkdir -p "$FAKE_VBOX_STATE"
@@ -863,15 +709,6 @@ else
     echo "SKIP T4b: no python3 on PATH"
 fi
 
-# =====================================================================
-# T3c (RED control): a guest run that dies mid-suite
-# (killed by SUITE_TIMEOUT, say) before ever printing its own "== Summary
-# ==" must NOT post a "PASS: 0 / FAIL: 0"-shaped comment — that is
-# indistinguishable from a genuinely clean, empty run. The posted comment
-# must contain NO PASS line at all and must say plainly that no verdict
-# exists. the fixture carries EXITCODE=0 on purpose — "no
-# verdict" must still exit non-zero, never share an exit code with a pass.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t3c"
     mkdir -p "$FAKE_VBOX_STATE"
@@ -899,7 +736,6 @@ if [ -n "$PYTHON_BIN" ]; then
     t3c_rc=$?
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
-    # Reset for later tests that expect the ordinary clean fixture.
     GUEST_LOG_FIXTURE="$WORK/guest-suite.log"
     export GUEST_LOG_FIXTURE
 
@@ -920,17 +756,12 @@ else
     echo "SKIP T3c: no python3 on PATH"
 fi
 
-# =====================================================================
-# T5 — fallback message names the host invocation when the VM is
-# unreachable (ssh never answers) and when VBoxManage itself is absent.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t5"
     mkdir -p "$FAKE_VBOX_STATE"
     : > "$FAKE_VBOX_STATE/registered.list"
     vbox_seed ubuntu_new 2222
     export FAKE_VBOX_STATE
-    # No listener started on this port — wait_for_ssh must time out.
     t5_out=$(PATH="$FAKEBIN:$PATH" VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" \
         HIMMEL_VM_PYTHON="$PYTHON_BIN" HIMMEL_VM_AR_GUEST_USER=testuser \
         HIMMEL_VM_AR_BASE_PORT=2251 HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t5" \
@@ -951,9 +782,6 @@ else
     echo "SKIP T5a: no python3 on PATH"
 fi
 
-# Leaves the real PATH intact (bash itself must still be found via it) —
-# only VBOXMANAGE_PATH points at a nonexistent binary, which is all
-# after-report.sh's own preflight check looks at.
 t5b_out=$(VBOXMANAGE_PATH="$WORK/nonexistent-bin/VBoxManage" \
     HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t5b" HIMMEL_VM_AR_RAM_MB=64 \
     bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
@@ -967,19 +795,6 @@ else
     printf '%s\n' "$t5b_out" | sed 's/^/    /'
 fi
 
-# =====================================================================
-# T6/T7/T8 — incident hardening: the opt-in guard on an unset
-# VBOXMANAGE_PATH, and the vm-lock gating every real VBoxManage call.
-#
-# A COUNTING wrapper stands in for "the real binary": it appends one line
-# to a counter file, then delegates to the same stateful fake VBoxManage
-# every other case here uses. It is never installed at the real
-# /usr/bin/VBoxManage path — HIMMEL_VM_AR_VBOXMANAGE_DEFAULT (a named,
-# test-only override point in after-report.sh) points the script's OWN
-# "real default" at it instead, so these controls prove the guard's
-# behaviour without ever being able to reach the station's actual
-# VirtualBox even if the guard were broken.
-# =====================================================================
 COUNTING_VBOXMANAGE="$FAKEBIN/counting-vboxmanage"
 cat >"$COUNTING_VBOXMANAGE" <<'CVMEOF'
 #!/usr/bin/env bash
@@ -988,10 +803,6 @@ exec "${FAKE_VBOXMANAGE_REAL:?FAKE_VBOXMANAGE_REAL not set}" "$@"
 CVMEOF
 chmod +x "$COUNTING_VBOXMANAGE"
 
-# --- T6 (RED control): VBOXMANAGE_PATH unset + HIMMEL_VM_AR_LIVE unset
-# refuses before ANY invocation reaches the counting wrapper — asserted by
-# the counter file being ABSENT (not merely "the script exited non-zero").
-# -----------------------------------------------------------------------
 T6_COUNTER="$WORK/t6-vboxmanage-calls.log"
 rm -f "$T6_COUNTER"
 t6_out=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE \
@@ -1010,10 +821,6 @@ else
     printf '%s\n' "$t6_out" | sed 's/^/    /'
 fi
 
-# --- T7 (positive control): HIMMEL_VM_AR_LIVE=1 lets the SAME unset
-# VBOXMANAGE_PATH fall through to HIMMEL_VM_AR_VBOXMANAGE_DEFAULT, and a
-# real (fake) call DOES happen — proving T6's "zero calls" is a property of
-# the guard, not of a counter that never fires at all. -----------------
 if [ -n "$PYTHON_BIN" ]; then
     FAKE_VBOX_STATE="$WORK/vbox-t7"
     mkdir -p "$FAKE_VBOX_STATE"
@@ -1041,9 +848,6 @@ else
     echo "SKIP T7: no python3 on PATH"
 fi
 
-# --- T8: a real call is refused even with the opt-in set, when the
-# vm-lock for the target clone is already held (by someone else) and this
-# run does not wait — the two guards are independent and both must bite. --
 if [ -n "$PYTHON_BIN" ]; then
     T8_LOCKDIR="$WORK/vmlock-t8"
     mkdir -p "$T8_LOCKDIR"
@@ -1075,23 +879,7 @@ else
     echo "SKIP T8: no python3 on PATH"
 fi
 
-# =====================================================================
-# T9: deliberate coverage of the RAM guard in BOTH
-# directions — every other case above pins HIMMEL_VM_AR_RAM_MB small so
-# its own verdict does not depend on ambient host memory, which only
-# proves the guard stays out of their way; it never exercises the guard
-# actually firing. T9a forces an unsatisfiable budget and asserts the
-# named refusal; T9b uses a trivially satisfiable one and asserts
-# execution proceeds PAST the RAM check to the next stage (boot/
-# wait_for_ssh, which then times out since no listener runs here) rather
-# than merely asserting the RAM message is absent from an otherwise
-# unconstrained failure.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
-    # --- T9a: an unsatisfiable budget refuses, naming the budget -------
-    # PLATFORM GUARD: the RAM guard reads Linux's /proc/meminfo and deliberately
-    # fails open where it does not exist, so on
-    # macOS the refusal can never fire and the run would sit out the full ssh
     if [ ! -r /proc/meminfo ]; then
         echo "SKIP T9a: no /proc/meminfo (the RAM guard fails open off-Linux)"
     else
@@ -1117,7 +905,6 @@ if [ -n "$PYTHON_BIN" ]; then
     fi
     fi
 
-    # --- T9b: a trivially satisfiable budget does not fire -------------
     FAKE_VBOX_STATE="$WORK/vbox-t9b"
     mkdir -p "$FAKE_VBOX_STATE"
     : > "$FAKE_VBOX_STATE/registered.list"
@@ -1143,36 +930,6 @@ else
     echo "SKIP T9: no python3 on PATH"
 fi
 
-# =====================================================================
-# T10: after-report.sh, dry-run-restore.sh and the vm
-# SKILL.md each independently name the default baseline snapshot — and
-# nothing structurally stops those three names drifting apart. This has
-# already happened twice in substance (suite-ready -> suite-ready-v3, then
-# suite-ready-v3 -> suite-ready-v4), each time raising
-# exactly the same risk: a doc naming a different image than the code
-# restores is how an operator ends up running the wrong baseline. T10
-# asserts the three names agree ON THE CURRENT DEFAULT — "suite-ready-v4".
-# GENERAL WARNING for whoever touches this next: T10
-# only proves the three names agree with EACH OTHER, never that they agree
-# with what the clone actually is. A future migration (v4 -> v5, say) must
-# never be "fixed" by editing only these three doc/code strings to point at
-# a newer image name — that satisfies T10 while the actual `himmel-ar-N`
-# clones still restore the OLDER image, a vacuous pass. The strings only
-# move together with (and after) a real delete-and-re-clone onto the new
-# golden snapshot, identity and guest content verified — see
-# after-report.sh's own header for that record. T10b is a RED control
-# proving the comparison actually has teeth, not a vacuous empty-equals-empty
-# pass. Needs no python/VBoxManage/network, so it runs even on the
-# no-python3 SKIP path above.
-# =====================================================================
-
-# snapshot_names_from <after-report.sh> <dry-run-restore.sh> <SKILL.md> —
-# prints the three default baseline snapshot names on ONE line,
-# space-separated, in that order. A name this cannot extract prints as
-# the literal "MISSING" (never an empty string), so a missing/
-# unextractable name is forced to mismatch rather than silently comparing
-# empty to empty. One line + `read` (not an array) so this is bash
-# 3.2/Git-Bash portable — no readarray/mapfile.
 snapshot_names_from() {
     local ar_file="$1" drr_file="$2" skill_file="$3"
     local ar_name drr_name skill_name
@@ -1189,7 +946,6 @@ snapshot_names_from() {
 DRR_SCRIPT="$REPO_ROOT/scripts/vm/dry-run-restore.sh"
 VM_SKILL="$REPO_ROOT/marketplace/plugins/himmel-ops/skills/vm/SKILL.md"
 
-# --- T10: the three real files must agree -------------------------------
 t10_line=$(snapshot_names_from "$SCRIPT" "$DRR_SCRIPT" "$VM_SKILL")
 t10_ar=""; t10_drr=""; t10_skill=""; t10_extra=""
 read -r t10_ar t10_drr t10_skill t10_extra <<< "$t10_line"
@@ -1202,9 +958,6 @@ else
     fail_case "T10 — default snapshot names disagree or are missing: ${t10_line:-<none>}"
 fi
 
-# --- T10b (RED control): mutate ONLY a doc copy and confirm the SAME
-# comparison logic reports a MISMATCH — proves T10 is not a test that can
-# never fail. -------------------------------------------------------------
 T10B_DIR="$WORK/t10b"
 mkdir -p "$T10B_DIR"
 cp "$SCRIPT" "$T10B_DIR/after-report.sh"
@@ -1226,15 +979,6 @@ else
 fi
 
 echo
-# with no python3 on PATH, most cases above
-# are SKIPPED (see the SKIP lines), yet this used to still print "ALL
-# PASS" and exit 0 whenever the few python-free cases passed — a
-# vacuously green suite reporting the STRONGEST verdict while having
-# verified almost nothing. Every worker of this review is gated on grepping
-# "ALL PASS" out of exactly this kind of log, so this suite must never say
-# it without having actually run. Matches test-dry-run-restore.sh's own
-# fix: a missing prerequisite is UNVERIFIED, not a pass, and gets
-# a distinct nonzero exit rather than folding into "ALL PASS".
 if [ "$FAILED" -ne 0 ]; then
     echo "$FAILED FAILED"
     exit 1

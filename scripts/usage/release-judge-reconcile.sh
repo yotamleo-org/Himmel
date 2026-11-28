@@ -20,7 +20,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 1
 
-# The default ledger is where the writers put it: beside HIMMEL_API_CREDIT_STATE, else beside the credit config's ledger_path.
 CREDIT_DIR="$HOME/.himmel/state/api-credit"
 LAUNCHES="$CREDIT_DIR/launches.jsonl"
 if [ -n "${HIMMEL_API_CREDIT_STATE:-}" ]; then
@@ -49,7 +48,6 @@ command -v jq >/dev/null 2>&1 || { echo "release-judge-reconcile: jq is required
 T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
-# one TSV line per transcript: session id, first timestamp, last timestamp, cost
 shopt -s nullglob
 : > "$T/tr.tsv"
 SKIPPED=0

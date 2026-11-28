@@ -15,8 +15,6 @@ export type DryRunAdapter = LaneAdapter & {
   recorded: { lane: LaneName; jobId: string }[];
 };
 
-// Wrap `inner`. `pollStatus` (default "success") is what the recorded run reports
-// so the loop can drive a job to a terminal verdict in tests without real work.
 export function makeDryRunAdapter(inner: LaneAdapter, pollStatus: PollStatus = "success"): DryRunAdapter {
   const recorded: { lane: LaneName; jobId: string }[] = [];
   return {

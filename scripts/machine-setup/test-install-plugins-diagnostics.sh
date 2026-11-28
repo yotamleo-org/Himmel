@@ -5,13 +5,6 @@
 # (idempotent). Stubs `claude` on PATH so nothing touches the real plugin state.
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; echo "$(basename "$0"): SKIPPED — 0 cases ran (jq not on PATH)"; exit 0; }
@@ -20,11 +13,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SUT="$SCRIPT_DIR/install-plugins.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-# install-plugins.sh now writes the install-provenance ledger; keep it in scratch, never the real ~/.himmel.
 export HIMMEL_PROVENANCE_DIR="$TMP/provenance"
 
-# Minimal template: one marketplace (autoUpdate:false so the script never patches
-# a real settings.json) and one enabled plugin.
 cat > "$TMP/template.json" <<'JSON'
 {
   "extraKnownMarketplaces": {
@@ -34,8 +24,6 @@ cat > "$TMP/template.json" <<'JSON'
 }
 JSON
 
-# Stub `claude`: marketplace add → ok; plugin install → behavior from env;
-# plugin list → whatever $STUB_PRESENT names (space-separated).
 STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
@@ -57,23 +45,6 @@ chmod +x "$STUB_DIR/claude"
 
 fail() { echo "FAIL: $1"; exit 1; }
 
-# plant_attack_link <path-to-plant> <target-file> — simulates an attacker with
-# write access to the settings dir pre-planting something at a PREDICTABLE
-# temp path before the script runs. Prefers a real symlink (it
-# proves both attack vectors: content written through it, AND `mv` replacing
-# the destination with the symlink itself) but falls back to a hardlink (still
-# proves the write-through vector) when a symlink can't be created — this
-# Windows sandbox has no Developer Mode/admin, so `ln -s` here silently copies
-# instead of linking (`[ -L ]` catches that) and `New-Item -ItemType
-# SymbolicLink` refuses with "Administrator privilege required".
-# file_id <path> — portable inode identity (GNU `stat -c`, falling back to
-# BSD/macOS `stat -f`; the GNU-only form is only reached on the
-# hardlink fallback (real symlinks
-# already return earlier on macOS/Linux), but the caller HARD-FAILS when it
-# can't verify a link, so a BSD host reaching this path would abort loudly
-# rather than lose coverage silently — still worth making portable. Empty
-# output (both variants fail) preserves the existing empty-result-still-
-# aborts fallback.
 file_id() {
   stat -c '%d:%i' "$1" 2>/dev/null || stat -f '%d:%i' "$1" 2>/dev/null || true
 }
@@ -91,22 +62,12 @@ plant_attack_link() {
   ln "$target" "$link" 2>/dev/null || true
   li="$(file_id "$link")"; ti="$(file_id "$target")"
   if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi
-  # A security test that cannot tell "attack blocked"
-  # from "attack never attempted" is worse than no test. Hard-fail here — the
-  # chokepoint every caller routes through — instead of returning quietly: if
-  # none of the three methods actually planted a link (verified as a real
-  # symlink, or the same inode as the target for a hardlink), no caller can
-  # proceed unplanted, regardless of whether it checks this function's status.
   echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the HIMMEL-2324 case in this environment" >&2
   exit 1
 }
 
-# Pins install-plugins.sh's force-enable step (and the
-# pre-existing autoUpdate patch) to a path never created here — without it
-# --scope user defaults both to the real $HOME/.claude/settings.json.
 SETTINGS="$TMP/settings-not-created.json"
 
-# ── Case 1: real install failure → loud diagnostics + non-zero (verify misses foo)
 set +e
 out1=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_FAIL=1 STUB_PRESENT="" \
        bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1)
@@ -115,13 +76,10 @@ set -e
 [ "$rc1" -ne 0 ] || fail "real failure should exit non-zero (got $rc1)"
 grepq "$out1" "step FAILED"            || fail "missing loud 'step FAILED' marker"
 grepq "$out1" "network unreachable"    || fail "captured CLI error text not surfaced"
-# the "not present after install" summary carries the failing plugin's install error too
 summary1="${out1#*not present after install}"
 grepq "$summary1" "install output for foo@mp"   || fail "summary names no install output for the missing plugin"
 grepq "$summary1" "network unreachable"         || fail "summary lacks the failing plugin's install error"
 
-# ── Case 1b: install exits 0 yet the plugin is absent (a full disk, a git-subdir fetch):
-#            the CLI said something and the summary must repeat it.
 set +e
 out1b=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_SOFTFAIL=1 STUB_PRESENT="" \
         bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1)
@@ -132,7 +90,6 @@ summary1b="${out1b#*not present after install}"
 grepq "$summary1b" "No space left on device"    || fail "exit-0 install error not shown in the summary: $out1b"
 echo "ok: a missing plugin's install error is printed in the summary"
 
-# ── Case 2: benign already-installed + present in list → quiet + exit 0
 set +e
 out2=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_BENIGN=1 STUB_PRESENT="foo@mp" \
        bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1)
@@ -142,9 +99,6 @@ set -e
 grepq "$out2" "already present"        || fail "benign path should print quiet 'already present'"
 grepq "$out2" "step FAILED"            && fail "benign path must NOT print 'step FAILED'"
 
-# ── Case 3: link pre-planted at the OLD predictable force-enable
-#            temp path ("$SETTINGS.enable.tmp") is not written through; the
-#            drifted plugin is still force-enabled via mktemp.
 SETTINGS3="$TMP/settings3.json"
 cat > "$SETTINGS3" <<'JSON'
 { "enabledPlugins": { "foo@mp": false } }
@@ -164,8 +118,6 @@ set -e
 [ "$(jq -r '.enabledPlugins["foo@mp"]' "$SETTINGS3")" = "true" ] || fail "drifted plugin was not force-enabled"
 echo "ok: HIMMEL-2324 — pre-planted link at the predictable force-enable temp path is not written through"
 
-# A CLI child must not consume the next loop record. The same
-# three-source fixture runs with and without stdin draining; neither is dry-run.
 mkdir -p "$TMP/registration-bin" "$TMP/home"
 cat > "$TMP/registration.json" <<'JSON'
 {

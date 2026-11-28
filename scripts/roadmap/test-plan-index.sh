@@ -33,8 +33,6 @@ bump() { rv=$((rv + 1)); sed -i.bak "s/why-[a-z0-9]*/why-b$rv/" "$plan/stage3/pl
 echo one > "$mir/HIMMEL-111.md"
 plan_sum() { (cd "$plan" && find . -type f | sort | xargs sha256sum | sha256sum); }
 
-# stub qmd: records every call and remembers the registered path (a file beside the
-# call log); QMD_FAIL=1 fails the embed step.
 cat > "$W/qmd" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$QMD_CALLS"
@@ -135,7 +133,6 @@ ROADMAP_QMD_BIN="$W/qmd" bash "$SUT" --refresh --plan-dir "$W/plan4" --out "$W/p
 [ "$rc2" != 0 ] && pass "out overlapping the plan dir: refresh non-zero" || fail "overlapping out rc=0"
 [ "$before4" = "$(cd "$W/plan4" && find . -type f | sort | xargs sha256sum | sha256sum)" ] && pass "overlapping out: plan dir intact" || fail "overlapping out destroyed the plan dir"
 
-# every path the build replaces is guarded: a plan dir that is the docs dir, or a docs.new-named dir under out
 for rel in docs docs.new; do
     mkdir -p "$W/pg-o-$rel"; cp -r "$plan" "$W/pg-o-$rel/$rel"
     pb="$(cd "$W/pg-o-$rel/$rel" && find . -type f | sort | xargs sha256sum | sha256sum)"

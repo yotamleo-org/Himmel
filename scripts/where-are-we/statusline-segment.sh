@@ -36,13 +36,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Drain stdin (the Claude Code JSON) so the wrapper's pipe never blocks.
 input=""
 if [ ! -t 0 ]; then input="$(cat 2>/dev/null || true)"; fi
 
-# --- Gate -------------------------------------------------------------------
-# Default ON: enabled unless HIMMEL_WHERE_ARE_WE is an explicit
-# opt-out (0|false|off|no). Unset / empty / any other value → enabled.
 _enabled() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         0|false|off|no) return 1 ;;
@@ -54,7 +50,6 @@ _enabled "${HIMMEL_WHERE_ARE_WE:-}" || exit 0
 SD="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SD/../.." && pwd)"
 
-# --- cwd + branch -----------------------------------------------------------
 cwd=""
 if [ -n "$cwd_override" ]; then
     cwd="$cwd_override"
@@ -69,8 +64,6 @@ if [ -z "$branch" ]; then
 fi
 [ -n "$branch" ] || exit 0
 
-# --- branchToKey (bash; no node) --------------------------------------------
-# type/ABC-123-slug → ABC-123 (uppercased). No match → nothing to show.
 key=""
 case "$branch" in
     */*)
@@ -83,10 +76,8 @@ esac
 
 now="$(date +%s)"
 
-# --- Active-handover marker (breadcrumb presence; offline, no node) ---------
 marker=""
 if [ -f "$ROOT/scripts/lib/handover-path.sh" ]; then
-    # handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
     # shellcheck disable=SC1091
     if . "$ROOT/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
     # shellcheck source=/dev/null
@@ -102,9 +93,8 @@ if [ -f "$ROOT/scripts/lib/handover-path.sh" ]; then
     fi
 fi
 
-# --- 514-ledger status (the one node spawn; "—"/empty → omit) ---------------
 status=""
-node_bin="${HIMMEL_WHERE_ARE_WE_NODE_BIN:-}"   # test seam (default: auto-resolve)
+node_bin="${HIMMEL_WHERE_ARE_WE_NODE_BIN:-}"
 if [ -z "$node_bin" ] && [ -f "$ROOT/scripts/lib/resolve-node.sh" ]; then
     # shellcheck source=/dev/null
     . "$ROOT/scripts/lib/resolve-node.sh" 2>/dev/null || true
@@ -115,11 +105,6 @@ fi
 [ -n "$node_bin" ] || node_bin="$(command -v node 2>/dev/null || true)"
 ledger="$ledger_override"
 [ -n "$ledger" ] || ledger="$ROOT/.where-are-we/ledger.jsonl"
-# The provision.mjs slice is the ONLY unbounded actor on the render path, so it
-# must be timeout-bounded HERE (the wrapper's timeout is belt-and-braces and is
-# itself skipped when no timeout binary exists). Resolve GNU `timeout` or macOS
-# coreutils `gtimeout`; if NEITHER exists, SKIP the node spawn entirely rather
-# than risk a hung node freezing the bar (degrade to no-status — C1).
 seg_to=""
 if command -v timeout >/dev/null 2>&1; then seg_to="timeout"
 elif command -v gtimeout >/dev/null 2>&1; then seg_to="gtimeout"; fi
@@ -162,9 +147,6 @@ if [ -n "$node_bin" ] && [ -f "$ledger" ] && [ -n "$seg_to" ]; then
         mkdir -p "$cachedir" 2>/dev/null || true
         slice="$("$seg_to" "$node_to" "$node_bin" "$ROOT/scripts/where-are-we/provision.mjs" slice --ledger "$ledger" --for "$key" --index "$cachedir/where-are-we-slice-index.ndjson" 2>/dev/null)"
         slice_rc=$?
-        # Cache only a finished slice (a timeout or crash is not an answer).
-        # atomic_write publishes a private temp file by rename: a reader never
-        # sees half an entry and a planted symlink at the target is replaced.
         if [ "$slice_rc" -eq 0 ] && [ -n "$stamp" ] && [ -d "$cachedir" ] \
            && . "$ROOT/scripts/lib/prim.sh" 2>/dev/null; then
             printf '%s\n%s\n' "$stamp" "$slice" | atomic_write "$slice_cache" 2>/dev/null || true
@@ -180,7 +162,6 @@ if [ -n "$node_bin" ] && [ -f "$ledger" ] && [ -n "$seg_to" ]; then
     fi
 fi
 
-# --- Epic rollup (cached read; refresh detached + lock-gated) ---------------
 cache="$cachedir/where-are-we-rollup-$key.json"
 epic_part=""
 if [ -f "$cache" ]; then
@@ -192,14 +173,6 @@ if [ -f "$cache" ]; then
     fi
 fi
 
-# Stale/cold → the epic-rollup refresh is OWNED by the periodic hook
-# (scripts/hooks/refresh-statusline-caches-periodic.sh), NOT the render path.
-# A detached `( … & )` refresh here would be an orphaned-bash leak, so the render
-# path is cache-only. The hook keeps the rollup warm (SessionStart +
-# periodic) for BOTH the still-live bash bar and the hud composer; a stale cache
-# fails open (last-known epic d/t, or omitted). The synchronous seam below stays
-# ONLY for explicit callers/tests (HIMMEL_WHERE_ARE_WE_REFRESH_SYNC) — it never
-# forks, so the static-no-spawn gate holds.
 need_refresh=0
 if [ ! -f "$cache" ]; then
     need_refresh=1
@@ -217,7 +190,6 @@ if [ "$need_refresh" -eq 1 ] && [ -n "${HIMMEL_WHERE_ARE_WE_REFRESH_SYNC:-}" ] \
     $rollup_cmd --key "$key" --out "$cache" >/dev/null 2>&1 || true
 fi
 
-# --- Compose ----------------------------------------------------------------
 line="⎇ $key"
 [ -n "$marker" ] && line="$line $marker"
 [ -n "$status" ] && line="$line $status"

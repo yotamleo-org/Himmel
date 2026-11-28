@@ -74,7 +74,6 @@ command -v jq >/dev/null 2>&1 || { echo "protect-forks: jq is required" >&2; exi
 rc=0
 POLICY_PAYLOAD='{"pull_request_creation_policy":"collaborators_only"}'
 
-# ruleset_payload <default-branch> <himmel-branch> [<pin-branch>]
 ruleset_payload() {
   jq -cn --arg name "$RULESET_NAME" --arg d "$1" --arg h "$2" --arg p "${3:-}" '
     ([$d, $h, $p] | map(select(. != "")) | reduce .[] as $b ([]; if index($b) then . else . + [$b] end) | map("refs/heads/" + .)) as $refs
@@ -88,12 +87,10 @@ ruleset_payload() {
                   required_review_thread_resolution: true, allowed_merge_methods: ["squash"]}}]}'
 }
 
-# write <METHOD> <endpoint> <json>: the one place a write is made
 write() {
   printf '%s' "$3" | "$GH" api -X "$1" "$2" --input - >/dev/null
 }
 
-# state <nwo> <payload>: sets RS_ID ("" when absent), RS_SAME (1 when the live ruleset carries the payload), POLICY_SAME
 state() {
   local nwo="$1" payload="$2" list detail repo
   RS_ID=""; RS_SAME=0; POLICY_SAME=0
@@ -101,8 +98,6 @@ state() {
   RS_ID=$(printf '%s' "$list" | jq -r --arg n "$RULESET_NAME" '[.[] | select(.name == $n) | .id][0] // empty') || return 1
   if [ -n "$RS_ID" ]; then
     detail=$("$GH" api "repos/$nwo/rulesets/$RS_ID") || return 1
-    # structural compare (jq contains() matches strings by substring): the same refs, bypass actors and
-    # rule types, and every pull_request parameter we set carries our value (GitHub adds its own defaults)
     if printf '%s' "$detail" | jq -e --argjson w "$payload" '
          def norm: {enforcement, target,
                     include: (.conditions.ref_name.include | sort),

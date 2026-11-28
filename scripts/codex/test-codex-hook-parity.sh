@@ -16,86 +16,8 @@
 # This asserts OUR inventory contract only; it does not run any hook.
 set -euo pipefail
 
-# cd to the repo root and keep every path RELATIVE from here on. Git Bash pwd
-# yields an MSYS path (/c/...), and handing that to native `node` works only
-# because MSYS rewrites path-looking argv on the way out — which MSYS_NO_PATHCONV
-# / MSYS2_ARG_CONV_EXCL turn off. Inheriting the cwd needs no rewriting at all.
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
-# The Claude-side inventory this gate compares Codex against is read straight
-# from the tracked .claude/settings.json (see `sources` in the node script
-# below) — there is no fixture or fallback. `.claude/settings.json` is a
-# PRIVATE_PATHS entry in scripts/lib/public-clone-paths.sh: the public mirror
-# deliberately does not carry the operator's live hook wiring, so on a public
-# checkout this file is genuinely absent, not broken. Without it there is no
-# Claude-side inventory to diff Codex against, so the gate has nothing to
-# assert — SKIP rather than crash on the ENOENT.
-#
-# "Missing from the working tree" and "not tracked" are DIFFERENT claims (CR
-# panel finding, codex-2): a private checkout where the file was simply
-# deleted or moved hits the same `[ ! -f ]` branch as the genuine public-mirror
-# omission, and a broken hook inventory would silently read as an intentional
-# skip instead of failing. Skip only when the file is genuinely untracked (the
-# public-mirror case the message names); fail, naming the real cause, when it
-# is tracked but the working copy is missing.
-#
-# is_settings_tracked <repo-dir> <path> — prints tracked|untracked|unknown.
-# NOTE: this function's body is intentionally duplicated verbatim in
-# scripts/himmelctl/test/test-trust-clean-checkout.sh (same defect, same
-# fix) rather than shared from a lib — the brief
-# fixing this restricted edits to those two files only, so extracting a
-# shared scripts/lib/*.sh would itself be a scope violation. Keep the two
-# bodies byte-identical if either ever needs to change.
-#
-# `git ls-files --error-unmatch` alone reads the INDEX, not HEAD:
-# a STAGED deletion (`git rm --cached`) removes the index entry
-# while HEAD still carries it, so an index-only probe misreports a genuinely
-# tracked, merely-mid-deletion file as untracked — the exact hole this probe
-# exists to close, moved one step along rather than closed (proven in a
-# scratch repo: commit the file, `git rm --cached` it, `ls-files
-# --error-unmatch` -> rc=1 while `git cat-file -e HEAD:<path>` -> rc=0). A
-# freshly `git add`ed-but-not-yet-committed file is the mirror case: present
-# in the index, absent from HEAD, and still legitimately tracked. So
-# "tracked" means present in EITHER the index OR HEAD.
-#
-# HEAD may not exist yet (a fresh repo with no commits) — `git rev-parse
-# --verify -q HEAD` failing there is a LOOKUP FAILURE for the HEAD probe, not
-# evidence the path is absent from HEAD, so it must never be read as "not in
-# HEAD"; only the index answer counts while HEAD is unborn.
-#
-# Callers must not conflate "prints untracked" with "the probe could not run":
-# only a probe that genuinely ran and confirmed absence on both index and HEAD
-# may report "untracked" — an unresolved git/work-tree precondition prints
-# "unknown" instead, and the caller (below) treats unknown the same as tracked
-# (fail-closed toward FAIL, never toward SKIP).
-#
-# Every probe above
-# was written as `if git ...; then yes; else no; fi`, which collapsed "git
-# ran and confirmed absence" and "git failed to run at all" into the same
-# `no`/`unborn` branch — a corrupted index or an unreadable ref would then
-# read as confirmed absence, and the elif below would call that "untracked".
-# Fixed by keying off the exit STATUS: `git ls-files --error-unmatch` and
-# `git rev-parse --verify -q ...` both use rc=1 for a genuine "not found" and
-# any OTHER nonzero for a real lookup failure (corrupt index, unreadable
-# object, garbage ref) — measured directly, not assumed: a truncated
-# `.git/index` gives ls-files rc=128; a `.git/HEAD` overwritten with garbage
-# gives rev-parse rc=128 even under `-q`; a corrupted tree/commit object
-# reached via `HEAD:<path>` gives rc=128. Only rc=1 maps to a genuine `no`
-# (or `unborn`, for the HEAD-exists check specifically); every other nonzero
-# maps to `unknown`.
-#
-# One deliberate departure from the literal instrument this fix was scoped
-# to: `git cat-file -e HEAD:<path>` does NOT give rc=1 for "not present" on
-# this git (2.55.0) — measured directly: `cat-file -e HEAD:<nonexistent>`
-# gives rc=128 ("fatal: path '<path>' does not exist in '<ref>'"), the SAME
-# rc a corrupted tree object gives. rc alone cannot discriminate genuine
-# absence from corruption through cat-file, so mapping rc==1 to `no` there
-# would never fire for a normal untracked file and would silently break the
-# SKIP path this whole fix protects. `git rev-parse --verify -q
-# "HEAD:<path>"` is the equivalent existence check that DOES carry the
-# needed rc=1-for-absence / rc=128-for-corruption split (measured: absent ->
-# rc=1, corrupt tree -> rc=128, corrupt commit object reached via HEAD:path
-# -> rc=128) — same question, an instrument that actually answers it.
 is_settings_tracked() {
   local dir="$1" path="$2" in_index in_head rc
   command -v git >/dev/null 2>&1 || { echo unknown; return; }
@@ -139,8 +61,6 @@ if [ ! -f ".claude/settings.json" ]; then
 fi
 
 fails=0
-# assert_empty <label> <offenders> — pass when the offender list is blank; the
-# offenders themselves are the failure message, so no case needs a second lookup.
 assert_empty() {
   if [ -z "${2//[[:space:]]/}" ]; then
     echo "  ok   $1"
@@ -150,45 +70,16 @@ assert_empty() {
   fi
 }
 
-# Guardrails Codex wires that Claude deliberately does NOT — each needs a reason.
-#   block-terminal-write-fence.sh : Codex writes to the operator's terminal; the
-#     fence is a Codex-lane guard with no Claude-side counterpart.
-#   end-session-wiki.sh           : ported to Codex's Stop event;
-#     on the Claude side the session note is written by the handover flow.
 CODEX_ONLY="block-terminal-write-fence.sh end-session-wiki.sh"
 
-# Claude-side guards that MUST also be wired on Codex. The checks above run only
-# from Codex to Claude, so a guard never ported to Codex would pass them silently.
-#   peer-taint-*.sh : a session that read peer text is restricted on either harness.
 CODEX_PORTED="peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh guard-t3-thread-tools.sh block-t3code-unwatch-open-pr.sh"
 
-# Claude Stop/SessionEnd hooks deliberately not mirrored to Codex Stop/SessionEnd.
 CLAUDE_END_ONLY=(
-  run-node.sh               # the node-resolving launcher every Claude
-                             # hook command is now RUN through (`sh …`,
-                             # — dash drops a dot-source's operands), not a guardrail
-                             # script itself — the .sh-basename scan below picks it
-                             # up from the command line same as a real guardrail.
-  session-run-hook.ts       # deliberate: the session-runs census is Claude-scoped, and the
-                            # Codex adapter resolves scripts/hooks/<name>.sh only - a bun .ts
-                            # entrypoint has no adapter shape.
-  stop-chief-idle-guard.sh # deliberate: chief detection reads
-                             # queue-lock.sh's persisted token, keyed on
-                             # CLAUDE_CODE_SESSION_ID -- a Claude Code-specific env
-                             # var the Codex lane never sets -- and the chief
-                             # kit (tick.sh, ACTION ZERO) this guard exists to
-                             # enforce is itself Claude-only (chief-kit/tick.sh's
-                             # own header: "Linux-only... Bash 3.2-compatible" with
-                             # no Codex wiring). Not ported.
+  run-node.sh
+  session-run-hook.ts
+  stop-chief-idle-guard.sh
   stop-chief-ask-mirror.sh
-  readiness-session.sh     # deliberate: the readiness role is a native-lane (Claude Code)
-                             # launch only -- headed-arm-worker.sh refuses --profile readiness
-                             # on every other lane and the startup config it writes must say
-                             # lane "native" -- and the lease this hook releases belongs to the
-                             # session id that launch minted, so a Codex session never has an
-                             # attempt directory for it to act on. The Codex wrapper forwards
-                             # only the script name (no verb operand such as `cleanup`) to the
-                             # adapter, so a mirror would also need a wrapper change. Not ported.
+  readiness-session.sh
 )
 
 echo "== codex hook inventory parity =="
@@ -196,8 +87,6 @@ echo "== codex hook inventory parity =="
 claude_end_only="$(printf '%s\n' "${CLAUDE_END_ONLY[@]}")"
 
 # shellcheck disable=SC2016  # the node script is single-quoted on purpose: $ and
-# ` inside it belong to JS/regex, and the shell values it needs arrive via env
-# vars and argv, never via interpolation.
 report="$(CODEX_ONLY="$CODEX_ONLY" CODEX_PORTED="$CODEX_PORTED" CLAUDE_END_ONLY="$claude_end_only" node -e '
 const fs = require("fs"), path = require("path");
 const allow = new Set(process.env.CODEX_ONLY.split(/\s+/).filter(Boolean));
@@ -334,8 +223,6 @@ assert_empty "no guardrail appears twice in one chain" "$(field DUPE '|')"
 assert_empty "every PreToolUse matcher is a valid regex" "$(field BADMATCHER '|')"
 assert_empty "PreToolUse matchers stay disjoint - one chained invocation per tool" "$(field OVERLAP '|')"
 
-# A parse that silently yields nothing would make every case below vacuously
-# green, so the count is asserted first.
 count="$(field COUNT)"; count="${count% }"
 if [ -n "$count" ] && [ "$count" -gt 0 ]; then
   echo "  ok   parsed $count guardrail(s) out of .codex/hooks.json"
@@ -351,18 +238,6 @@ assert_empty "every CODEX_PORTED guardrail is wired on Codex" "$(field UNPORTED)
 assert_empty "every Claude end-side hook is mirrored to Codex or declared exempt" "$(field CLAUDE-END-MISSING)"
 assert_empty "no stale CLAUDE_END_ONLY allowlist entry" "$(field STALE-CLAUDE-END-ALLOW)"
 
-# Two invariants:
-#   timeout    — on EVERY event. Codex defaults to 600s on every
-#                event but SessionEnd, so an un-budgeted entry can stall a turn
-#                ten minutes. An earlier check asserted this for the lifecycle
-#                events only, which left the six PreToolUse + one PostToolUse
-#                permission-gate chains — the ones on every tool call — able to
-#                do exactly that.
-#   --lifecycle — on the no-permission-gate events (SessionStart/
-#                UserPromptSubmit/Stop) only: it tells each platform wrapper
-#                there is nothing to deny here, so an adapter failure reports
-#                honestly instead of emitting a PreToolUse deny envelope that
-#                the event's own output schema rejects.
 lifecycle="$(node -e '
 const h = require(process.cwd() + "/.codex/hooks.json").hooks;
 const out = [];
@@ -398,13 +273,9 @@ assert_empty "every multi-member Codex chain carries at least a 60s timeout" "$(
 assert_empty "every Codex lifecycle hook is marked --lifecycle" "$(lc_field NOFLAG)"
 assert_empty "no permission-gate Codex hook is marked --lifecycle" "$(lc_field BADFLAG)"
 
-# four Claude shell-surface guards (git-stash, scheduler, quiet-run,
-# live-settings) were never mirrored, so Codex sessions skipped them. Each row
-# drives the REAL chain `.codex/hooks.json` wires for the tool through the real
-# adapter and asserts a deny - a guard missing from the chain fails its row.
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required"; exit 1; }
 for v in GIT_STASH_OK ROGUE_SCHEDULE_OK QUIET_RUN_BYPASS EDIT_LIVE_SETTINGS_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK; do unset "$v"; done
-chain_deny() { # chain_deny <label> <matcher> <tool_name> <command>
+chain_deny() {
   local label="$1" matcher="$2" tool="$3" cmd="$4" chain payload out
   chain="$(jq -r --arg m "$matcher" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' .codex/hooks.json \
     | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
@@ -418,8 +289,6 @@ chain_deny() { # chain_deny <label> <matcher> <tool_name> <command>
 }
 chain_deny "Codex Bash chain denies git stash push (block-git-stash)" Bash Bash "git stash push -m x"
 chain_deny "Codex PowerShell chain denies git stash push (block-git-stash)" PowerShell PowerShell "git stash push -m x"
-# A crontab write, not schtasks: block-destructive-commands already denies the
-# schtasks shape, which would make this row green without the guard under test.
 chain_deny "Codex Bash chain denies a raw crontab claude arm (block-rogue-claude-schedule)" Bash Bash 'echo "0 4 * * * claude go" | crontab -'
 chain_deny "Codex PowerShell chain denies a raw crontab claude arm (block-rogue-claude-schedule)" PowerShell PowerShell 'echo "0 4 * * * claude go" | crontab -'
 chain_deny "Codex Bash chain denies a bare test suite run (require-quiet-run)" Bash Bash "bash scripts/hooks/test-block-git-stash.sh"

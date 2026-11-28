@@ -14,7 +14,6 @@ REAL_ROOT="$(cd "$DIR/../.." && pwd)"
 PASSED=0; FAILED=0
 pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
-# check <label> <expected> <actual>
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')"; fi; }
 has() { if grep -qF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1 (no '$2' in $3)"; fi; }
 hasnt() { if grep -qF -- "$2" "$3" 2>/dev/null; then fail "$1 ('$2' present in $3)"; else pass "$1"; fi; }
@@ -24,7 +23,6 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME/.claude"
 export HIMMEL_FLOW_RUNS_LEDGER="$W/flow-runs.jsonl"
 
-# A primary checkout carrying the script under test and the alert sink.
 P="$W/primary"
 mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
@@ -40,7 +38,6 @@ CAD="$P/scripts/cleanup/steering-cull-cadence.sh"
 printf '# global\n' > "$HOME/.claude/CLAUDE.md"
 printf '# rtk\n' > "$HOME/.claude/RTK.md"
 
-# Stub claude: logs argv + cwd, prints $W/claude.json, exits $W/claude.rc.
 cat > "$W/claude.sh" <<'SH'
 #!/usr/bin/env bash
 { printf 'cwd=%s\n' "$PWD"; printf 'arg=%s\n' "$@"; } >> "$STUB_DIR/argv"
@@ -49,7 +46,6 @@ cat "$STUB_DIR/claude.json"
 exit "$(cat "$STUB_DIR/claude.rc" 2>/dev/null || echo 0)"
 SH
 chmod +x "$W/claude.sh"
-# Stub preflight: prints $W/preflight (default PROCEED).
 cat > "$W/preflight.sh" <<'SH'
 #!/usr/bin/env bash
 cat "$STUB_DIR/preflight" 2>/dev/null || echo PROCEED
@@ -59,7 +55,6 @@ export STUB_DIR="$W"
 
 export STEERING_CULL_CLAUDE="$W/claude.sh"
 export STEERING_CULL_PREFLIGHT_CMD="$W/preflight.sh"
-# claude-cli is the default; pinned here so sections 1-7 exercise the bank path whatever the shell sets.
 export STEERING_CULL_BACKEND=claude-cli
 export STEERING_CULL_STATE_DIR="$W/state"
 export CADENCE_ALERT_FILE="$W/alerts.log"
@@ -75,7 +70,6 @@ export BRIDGE_ROOT="$INBOX_ROOT"
 TODAY="2026-10-14"
 export STEERING_CULL_DATE="$TODAY"
 
-# ---- 1. completed run: doc written, escalation line names it -----------------
 RESULT=$'## Proposal\n- [LOW] CLAUDE.md:10-12 — duplicate of a rule in docs\n- [LOW] CLAUDE.md:20 — stale pointer\n- [MEDIUM] CLAUDE.md:30-40 — behavioural rule, needs a judgement call\n- [LOW] /home/x/.claude/CLAUDE.md:5 — live file, always escalates\n- [LOW] ../outside/CLAUDE.md:1 — traversal, escalates\n- [LOW] misspelt.md:1 — not a repo file, escalates\n'
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:process.argv[1]}))' "$RESULT" > "$W/claude.json"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/run1.out" 2>&1
@@ -88,7 +82,6 @@ has "doc counts 4 escalated (medium, live, traversal, unknown path)" "escalated:
 has "chief inbox line names the doc" "$DOC" "$INBOX"
 has "chief inbox line carries the counts" "2 low, 4 escalated" "$INBOX"
 
-# ---- 2. claude is invoked read-only, headless, JSON ---------------------------
 has "claude gets -p" "arg=-p" "$W/argv"
 has "claude gets json output" "arg=json" "$W/argv"
 has "claude gets plan permission mode" "arg=plan" "$W/argv"
@@ -96,7 +89,6 @@ has "claude is restricted to the Read tool" "arg=--tools" "$W/argv"
 hasnt "claude never gets bypassPermissions" "bypassPermissions" "$W/argv"
 has "claude runs in the repo" "cwd=$P" "$W/argv"
 
-# ---- 3. bank-preflight not PROCEED: skip, no claude, no doc ------------------
 rm -f "$W/argv" "$DOC"
 echo "HOLD bank at 91%" > "$W/preflight"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/run3.out" 2>&1
@@ -105,7 +97,6 @@ check "held preflight exits 0" 0 $?
 [ ! -e "$DOC" ] && pass "held preflight writes no doc" || fail "doc written despite HOLD"
 rm -f "$W/preflight"
 
-# ---- 4. claude error: alert, no doc, rc 1 ------------------------------------
 printf '{"type":"result","is_error":true,"result":"boom"}\n' > "$W/claude.json"
 : > "$W/alerts.log"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief test-chief >"$W/run4.out" 2>&1
@@ -120,7 +111,6 @@ check "success flag without a result exits 1" 1 $?
 has "missing result alerts" "empty-result" "$W/alerts.log"
 [ ! -e "$DOC" ] && pass "missing result writes no doc" || fail "doc written with no result"
 
-# ---- 5. missing chief inbox: doc still written, alert raised ----------------
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [MEDIUM] CLAUDE.md:1 — x\n"}))' > "$W/claude.json"
 : > "$W/alerts.log"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" --chief no-such-chief >"$W/run5.out" 2>&1
@@ -128,7 +118,6 @@ check "missing inbox exits 1" 1 $?
 [ -f "$DOC" ] && pass "missing inbox still writes the doc" || fail "doc lost when the inbox is missing"
 has "missing inbox alerts" "no-inbox" "$W/alerts.log"
 
-# ---- 6. arm / status / disarm -------------------------------------------------
 cat > "$W/crontab.sh" <<'SH'
 #!/usr/bin/env bash
 f="$STUB_DIR/crontab.txt"
@@ -158,7 +147,6 @@ bash "$CAD" disarm >"$W/dis.out" 2>&1
 check "disarm exits 0" 0 $?
 hasnt "disarm removes the entry" "HIMMEL-SteeringCull" "$W/crontab.txt"
 
-# ---- 7. chief resolved at RUN time ---------------------------
 node -e 'console.log(JSON.stringify({type:"result",is_error:false,result:"- [LOW] CLAUDE.md:1 - x\n"}))' > "$W/claude.json"
 cat > "$W/sweep.sh" <<'SH'
 #!/usr/bin/env bash
@@ -197,8 +185,6 @@ check "no live chief exits 1 (alert path)" 1 $?
 has "no live chief delivers via the shared cadence alert" "no-chief" "$W/alerts.log"
 has "no live console: the alert names the proposal doc" "$DOC" "$W/alerts.log"
 
-# ---- 8. backend switch: claude-api runs on the API lane, not the bank ---------
-# Stub lane: logs argv, the tool grant and the account; prints $W/claude.json.
 cat > "$W/lane.sh" <<'SH'
 #!/usr/bin/env bash
 { printf 'cwd=%s\n' "$PWD"; printf 'arg=%s\n' "$@"; printf 'tools=%s\n' "${HIMMEL_API_TOOLS:-}"; printf 'acct=%s\n' "${HIMMEL_API_ACCOUNT:-}"; } >> "$STUB_DIR/lane-argv"
@@ -211,7 +197,6 @@ rm -f "$W/argv" "$W/lane-argv"
 : > "$INB_B"; : > "$W/alerts.log"
 printf 'slug=u__himmel__new-chief session=s host=h age=40s status=OK\n' > "$W/sweep.txt"
 
-# no backend env at all: the default is claude-cli, so the run needs no API lane
 rm -f "$W/cred"
 env -u STEERING_CULL_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=dummy-not-a-key ANTHROPIC_AUTH_TOKEN=dummy-not-a-token ANTHROPIC_ORG_A_KEY=dummy-not-a-key ANTHROPIC_ORG_B_KEY=dummy-not-a-key ANTHROPIC_ORG_C_KEY=dummy-not-a-key ANTHROPIC_ORG_D_KEY=dummy-not-a-key LQ_API_KEY=dummy-not-a-key bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8d.out" 2>&1
 check "default backend with the lane off exits 0" 0 $?

@@ -22,7 +22,6 @@
 
 _AFK_STATE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# afk_git_common_dir — the repository's common git dir, shared by every worktree.
 afk_git_common_dir() {
     local common
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
@@ -32,8 +31,6 @@ afk_git_common_dir() {
     (cd "$common" && pwd -P)
 }
 
-# afk_legacy_paths — exit 0 where the shift keeps its original paths: the himmel
-# clone, or no project at all (outside a git repository).
 afk_legacy_paths() {
     local top
     top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
@@ -52,7 +49,6 @@ afk_project_key() {
     printf '%s-%s\n' "${slug:-project}" "$sum"
 }
 
-# afk_stop_dir — the stop marker's directory (AFK_STOP_DIR wins).
 afk_stop_dir() {
     local key
     if [ -n "${AFK_STOP_DIR:-}" ]; then
@@ -65,7 +61,6 @@ afk_stop_dir() {
     fi
 }
 
-# afk_report_subdir — appended to the handover root for the morning report.
 afk_report_subdir() {
     local key
     if afk_legacy_paths; then return 0; fi
@@ -73,7 +68,6 @@ afk_report_subdir() {
     printf '/afk/%s\n' "$key"
 }
 
-# afk_state_dir — the ledger TSVs and plan. Creates the dir (a write op).
 afk_state_dir() {
     local root sub
     if afk_legacy_paths; then printf '/tmp\n'; return 0; fi

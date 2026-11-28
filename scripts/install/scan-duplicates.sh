@@ -28,8 +28,6 @@ TAB=$(printf '\t')
 USER_FILE="$HOME/.claude/settings.json"
 INSTALLED="$HOME/.claude/plugins/installed_plugins.json"
 
-# "<label>|<path>" per settings file, lowest precedence first. When the project IS
-# $HOME its settings.json is the user file; only settings.local.json is distinct.
 FILES="user|$USER_FILE"
 if [ "$PROJECT/.claude/settings.json" != "$USER_FILE" ]; then
   FILES="$FILES${NL}project|$PROJECT/.claude/settings.json"
@@ -46,8 +44,8 @@ HOOK_Q='def must($t; $d): if . == null then $d elif type == $t then . else error
 # shellcheck disable=SC2016
 PLUGIN_Q='(.enabledPlugins | if . == null then {} elif type == "object" then . else error("expected object") end) | to_entries[] | [.key, (.value | tostring), $scope, $file] | @tsv'
 
-hook_rows=""   # event, matcher, command, kind (S|P), source label, location
-plugin_rows="" # key, value, scope, file
+hook_rows=""
+plugin_rows=""
 placeholders=""
 checked=0
 unparsed=0
@@ -67,7 +65,6 @@ done <<EOF
 $FILES
 EOF
 
-# Effective enablement: a later (more specific) settings file overrides an earlier one.
 enabled_keys=$(printf '%s' "$plugin_rows" | awk -F'\t' 'NF { v[$1] = $2 } END { for (k in v) if (v[k] == "true") print k }' | sort)
 
 if [ -f "$INSTALLED" ] && ! jq -e . "$INSTALLED" >/dev/null 2>&1; then
@@ -93,8 +90,6 @@ $enabled_keys
 EOF
 fi
 
-# Explode each hook command into the scripts it runs; the node/shell wrappers
-# are plumbing, not the hook.
 script_rows=""
 while IFS="$TAB" read -r ev matcher cmd kind src loc; do
   [ -n "$cmd" ] || continue
@@ -124,7 +119,6 @@ NF {
     emat[g, si, ne[g, si]] = $2; eloc[g, si, ne[g, si]] = $6
   }
 }
-# Matchers are regexes. Split on top-level "|" only, so (Bash|Read) stays one token.
 function splittop(s, out,   n, i, c, d, cls, cur) {
   n = 0; d = 0; cls = 0; cur = ""
   for (i = 1; i <= length(s); i++) {
@@ -139,8 +133,6 @@ function splittop(s, out,   n, i, c, d, cls, cur) {
   out[++n] = cur
   return n
 }
-# "*" matches every tool; a literal token is tested against the other token as an
-# anchored regex; two regexes are assumed to overlap.
 function isre(t) { return t ~ /[^A-Za-z0-9_]/ }
 function tokmatch(x, y) {
   if (x == y || x == "*" || y == "*") return 1

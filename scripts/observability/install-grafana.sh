@@ -31,8 +31,6 @@ set -uo pipefail
 
 PROM_VER="3.16.0"
 GRAF_VER="13.3.1"
-# sha256 of the upstream tarballs (prometheus: the release's sha256sums.txt;
-# grafana: dl.grafana.com's <tarball>.sha256). A mismatch aborts the install.
 PROM_SHA_AMD64="68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34"
 PROM_SHA_ARM64="fd8571b8162f4020232d886f17340bcf92e1722985ae3b4c1d096157826c0fbe"
 GRAF_SHA_AMD64="6acf8939dd2f73332cbcafc27a33973fb1115b8867e7ffa3223c6e2ecbed8531"
@@ -61,8 +59,6 @@ case "$(uname -s 2>/dev/null)" in
     *) die "unsupported platform: $(uname -s 2>/dev/null)" 2 ;;
 esac
 
-# Primary checkout, never a worktree: a worktree is prunable and would leave the
-# hook unit pointing at a deleted path (same rule as install-stack.sh).
 resolve_root() {
     local common
     if common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [ -n "$common" ]; then
@@ -75,7 +71,6 @@ resolve_root() {
 . "$SCRIPT_DIR/../lib/resolve-bun.sh"
 find_bun() { resolve_bun; }
 
-# systemd expands % specifiers in unit values, even inside quotes
 unit_escape() { printf '%s' "$1" | sed -e 's/%/%%/g'; }
 
 case "$(uname -m 2>/dev/null)" in
@@ -88,9 +83,6 @@ GRAF_DIR="$DATA/grafana-$GRAF_VER"
 PROM_URL="https://github.com/prometheus/prometheus/releases/download/v$PROM_VER/prometheus-$PROM_VER.linux-$ARCH.tar.gz"
 GRAF_URL="https://dl.grafana.com/oss/release/grafana-$GRAF_VER.linux-$ARCH.tar.gz"
 
-# fetch_tree <name> <url> <sha256> <dest-dir> <binary-relpath>
-# Download, verify against the pin, unpack with the tarball's top directory
-# stripped. A tree that already has its binary is left alone (idempotent).
 fetch_tree() {
     local name="$1" url="$2" sha="$3" dest="$4" bin="$5" tarball got
     [ -x "$dest/$bin" ] && return 0
@@ -116,7 +108,7 @@ render_config() {
     cp "$src/prometheus.yml" "$DATA/prometheus.yml" || die "cannot copy prometheus.yml"
     cp "$src/alerts.rules.yml" "$DATA/alerts.rules.yml" || die "cannot copy alerts.rules.yml"
 
-    rm -f "$DATA/dashboards/"*.json # doctor diffs the whole dir, so a dashboard the repo dropped must not linger
+    rm -f "$DATA/dashboards/"*.json
     cp "$src/dashboards/"*.json "$DATA/dashboards/" || die "cannot copy dashboards"
     sed -e "s|@HIMMEL_DASHBOARDS_DIR@|$DATA/dashboards|" "$src/provisioning/dashboards/himmel-dashboards.yaml.tmpl" \
         > "$prov/dashboards/himmel-dashboards.yaml" || die "cannot render the dashboard provider"
@@ -124,12 +116,10 @@ render_config() {
     cp "$src/provisioning/alerting/rules.yaml" "$prov/alerting/" || die "cannot copy alert rules"
     sed -e "s/himmel-telegram/$CONTACT_POINT/g" "$src/provisioning/alerting/policies.yaml" > "$prov/alerting/policies.yaml" || die "cannot render policies"
     grep -q himmel-telegram "$prov/alerting/policies.yaml" && die "policies still route to himmel-telegram"
-    # Shared secret between Grafana's webhook and the hook receiver: random, 0600, never logged.
     if [ ! -s "$DATA/hook-token" ]; then
         (umask 077; head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > "$DATA/hook-token") || die "cannot write the hook token"
     fi
     [ "$(wc -c < "$DATA/hook-token")" -ge 32 ] || die "hook token is too short; remove $DATA/hook-token and re-run"
-    # This file embeds the token, so it is 0600 too.
     (umask 077; cat > "$prov/alerting/contact-points.yaml" <<EOF
 
 # Rendered by install-grafana.sh: alerts go to cadence-alert.sh through
@@ -243,7 +233,6 @@ WantedBy=default.target
 EOF
 }
 
-# code <url>: the HTTP status, 000 when nothing answers
 code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1"; }
 
 wait_healthy() {
@@ -298,7 +287,6 @@ EOF
 cmd_uninstall() {
     local u
     for u in $UNITS; do
-        # nothing installed = nothing to stop; a registered unit that will not stop is an error
         if [ -f "$UNIT_DIR/$u" ]; then
             systemctl --user disable --now "$u" >/dev/null 2>&1 || die "systemctl disable --now $u failed; unit file left in place"
         fi

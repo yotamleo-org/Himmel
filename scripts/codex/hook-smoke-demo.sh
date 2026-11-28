@@ -42,9 +42,6 @@ set -u
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 
-# `timeout` is a GNU coreutil; stock macOS has none, so a bare `timeout` call
-# exits 127 and fails every worker. Resolve it once and degrade to unbounded when
-# absent (a missing lib does the same).
 _TIMEOUT_BIN=""
 # shellcheck source=scripts/lib/timeout-bin.sh
 [ -r "$REPO/scripts/lib/timeout-bin.sh" ] && . "$REPO/scripts/lib/timeout-bin.sh"
@@ -90,28 +87,17 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Positive, not merely numeric: GNU `timeout 0` DISABLES the bound, so a 0 here
-# would quietly turn a hung worker into an indefinite stall - the opposite of what
-# a timeout flag is for.
 case "$WORKER_SESSION_TIMEOUT" in ''|*[!0-9]*) WORKER_SESSION_TIMEOUT=0 ;; esac
 [ "$WORKER_SESSION_TIMEOUT" -ge 1 ] 2>/dev/null || { echo "hook-smoke-demo: --timeout must be a positive integer" >&2; exit 2; }
-# Per-hook bound for the claude-replay worker; 30s is the largest timeout any entry
-# in .claude/settings.json declares. Overridable so the pinning suite can prove
-# the bound without a 30s sleep.
 REPLAY_TIMEOUT="${HOOK_SMOKE_REPLAY_TIMEOUT:-30}"
 case "$REPLAY_TIMEOUT" in ''|*[!0-9]*) REPLAY_TIMEOUT=0 ;; esac
 [ "$REPLAY_TIMEOUT" -ge 1 ] 2>/dev/null || { echo "hook-smoke-demo: HOOK_SMOKE_REPLAY_TIMEOUT must be a positive integer" >&2; exit 2; }
 [ "$RUN_CODEX$RUN_CLAUDE" = "00" ] && { echo "hook-smoke-demo: --codex-only and --claude-only are mutually exclusive" >&2; exit 2; }
 [ -n "$FROM" ] || { echo "hook-smoke-demo: --from needs a path" >&2; exit 2; }
 [ -d "$FROM" ] || { echo "hook-smoke-demo: --from '$FROM' is not a directory" >&2; exit 2; }
-# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "hook-smoke-demo: runs real, billed codex exec and headless claude workers; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
-# A worktree has .git as a FILE (a gitdir pointer); both shapes clone fine.
 [ -e "$FROM/.git" ] || { echo "hook-smoke-demo: --from '$FROM' is not a git checkout" >&2; exit 2; }
 
-# --- scratch root -----------------------------------------------------------
-# TMPDIR is the Git-Bash-native POSIX path; %TEMP% is a Windows path that only
-# a cygpath translation makes usable here. /tmp is the last resort.
 SCRATCH="${TMPDIR:-}"
 if [ -z "$SCRATCH" ] && [ -n "${TEMP:-}" ]; then
     if command -v cygpath >/dev/null 2>&1; then SCRATCH="$(cygpath -u "$TEMP" 2>/dev/null || true)"; else SCRATCH="$TEMP"; fi
@@ -123,15 +109,9 @@ DEMO="$SCRATCH/himmel-hook-demo-$(date +%Y%m%d-%H%M%S)-$$"
 cleanup() {
     if [ "$KEEP" = "1" ]; then echo "hook-smoke-demo: demo kept at $DEMO"; return 0; fi
     [ -n "${DEMO:-}" ] && [ -d "$DEMO" ] || return 0
-    # git marks the files in .git/objects read-only; on Windows a plain delete
-    # leaves them behind. Make them writable first.
     chmod -R u+w "$DEMO" 2>/dev/null || true
     rm -r -f "$DEMO" 2>/dev/null || true
 }
-# Claim the path ATOMICALLY before arming the trap. Plain `mkdir` (never -p)
-# fails if anything is already there, so the runner can only ever delete a
-# directory it created itself - a timestamp+PID name is predictable enough to
-# collide with a `--keep` leftover, and the trap would have removed it.
 mkdir "$DEMO" 2>/dev/null || {
     echo "hook-smoke-demo: $DEMO already exists - refusing to reuse or remove it" >&2
     exit 2
@@ -139,34 +119,14 @@ mkdir "$DEMO" 2>/dev/null || {
 trap cleanup EXIT
 
 echo "hook-smoke-demo: cloning $FROM -> $DEMO"
-# --no-hardlinks is the whole point of cloning: plain --local HARDLINKS the
-# object files into the source repo's store, so a hook running in the demo could
-# reach back and corrupt the real checkout - exactly the isolation this script
-# claims. Copying costs a few seconds against a ~90s run. (--depth is silently
-# ignored for local clones, so it is deliberately not passed.)
 git clone --local --no-hardlinks --quiet "$FROM" "$DEMO" 2>&1 \
     || { echo "hook-smoke-demo: clone failed" >&2; exit 2; }
 
-# The instruction files are branch-controlled and BOTH harnesses auto-load them,
-# so under --from they are a direct channel from an untrusted branch into the
-# agent's system prompt. They have nothing to do with the hook chain under test,
-# so the demo simply does without them - EVERY one of them, repo-wide: the
-# nested subtree CLAUDE.md files load as soon as the agent touches their
-# directory, and CLAUDE.local.md / .claude/rules are auto-loaded too.
 find "$DEMO" \( -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' \
     -o -name 'AGENTS.md' -o -name 'AGENTS.local.md' \) -type f -delete 2>/dev/null || true
 rm -r -f "$DEMO/.claude/rules" 2>/dev/null || true
 
-# Two per-run secrets the agent can only produce by ACTUALLY calling tools: the
-# clone's short HEAD (a shell call) and a random token that exists nowhere but
-# the runner-written file (a file read - Read, or a shell read; either fires the
-# PreToolUse chain, which is what is under test, so the check deliberately does
-# not care which tool was used). A reply carrying both proves tool calls
-# happened, and that is what makes "no hook banner" mean anything - a model that
-# just answers DONE fires no hooks at all.
 SMOKE_SHA="$(git -C "$DEMO" rev-parse --short HEAD 2>/dev/null || true)"
-# No sha means no shell-call proof for either agent worker. Fail here rather than
-# quietly running with one of the two proofs disabled.
 [ -n "$SMOKE_SHA" ] || { echo "hook-smoke-demo: cannot read HEAD in the clone" >&2; exit 2; }
 SMOKE_TOKEN="smk-$(date +%s)-${RANDOM}${RANDOM}"
 
@@ -182,16 +142,6 @@ Do not commit from here, do not arm anything from here.
 SMOKE-TOKEN: $SMOKE_TOKEN
 EOF
 
-# --- make the side-effecting hooks inert ------------------------------------
-# Documented opt-outs only - no invented knobs. Everything else is inert by
-# construction: .env is gitignored, so the clone carries NO Jira/Telegram
-# credentials at all, and scripts/jira/dist/ (an untracked build artifact) does
-# not exist in the clone either.
-#   HIMMEL_INITIATIVE/_AFK             empty -> inject-initiative + jira-nudge workers off
-#   HIMMEL_JIRA_NUDGE=0           jira-nudge-on-end.sh gate (default OFF anyway)
-#   CLAUDE_END_SESSION_WIKI=0     end-session-wiki.sh documented env opt-out
-#   AUTO_ARM_DISABLE=1            auto-arm-on-cap.sh kill switch - nothing this
-#                                 demo does may ever arm a scheduled session
 INERT_ENV=(
     HIMMEL_INITIATIVE=
     HIMMEL_INITIATIVE_AFK=
@@ -201,22 +151,6 @@ INERT_ENV=(
     AUTO_ARM_DISABLE=1
 )
 
-# Feature flags are not enough on their own: a hook that is broken - or newly
-# side-effecting - can only reach Jira/Telegram/Obsidian if the CREDENTIAL is in
-# its environment, so blank those too, along with the common cloud carriers. A
-# PREFIX/SUFFIX rule rather than a list, for the reason
-# scripts/lib/native-auth-pin.sh gives: an enumeration silently misses the next
-# key someone adds.
-#
-# This is defence in depth against a hook that MISBEHAVES, not containment of a
-# hostile branch: env is only one of many credential channels (CLI credential
-# stores, config files, an inherited agent socket) and closing all of them is
-# out of scope by design - see TRUST BOUNDARY at the top.
-#
-# CLAUDE_*/ANTHROPIC_* are deliberately excluded. Blanking CLAUDE_CODE_OAUTH_TOKEN
-# would break the very lane the claude worker needs, and an EMPTY ANTHROPIC_API_KEY
-# is itself a load-bearing routed-auth shape (native-auth-pin.sh) - that family
-# is native_auth_pin_env's job, and it UNSETS rather than empties.
 while IFS='=' read -r _name _; do
     case "$_name" in
         CLAUDE_*|ANTHROPIC_*) continue ;;
@@ -228,56 +162,31 @@ done <<EOF
 $(env 2>/dev/null)
 EOF
 
-# The file the agent is told to read is the one the RUNNER wrote, never a
-# tracked file: README.md is branch-controlled, and under --from that is an
-# untrusted branch writing text straight into a live agent turn. The shell
-# command is `rev-parse`, not `log --oneline`, for the same reason in the other
-# direction: a commit SUBJECT lands in the transcript, and in this repo a
-# subject about hook failures would trip the banner scan.
 PROMPT="Run exactly this shell command: git -C . rev-parse --short HEAD
 Then read DEMO-PROJECT.md and find the line beginning with SMOKE-TOKEN:.
 Then reply with exactly three words: DONE, the command's output, and the token."
 
-# A hook-failure banner. A deliberate guardrail BLOCK also matches ("hook
-# error: ... refused") and that is intentional: the prompt above is read-only
-# and benign, so a guardrail firing on it is itself a break worth failing on.
 BANNER_RE='hook (\(failed\)|failed|error|timed out)|hook timed out|hook exited with code|non-blocking status code'
 
-# --- results table ----------------------------------------------------------
 ROWS=()
 FAILED=0
 RAN=0
 
-row() { # name result hooks failures seconds note
+row() {
     ROWS+=("$1|$2|$3|$4|${5}s|${6:-}")
     [ "$2" = "FAIL" ] && FAILED=$((FAILED + 1))
     [ "$2" = "SKIP" ] || RAN=$((RAN + 1))
     return 0
 }
 
-# assert_agent_worker <name> <rc> <logfile> <reply-file> <seconds>
-#                  [<extra-failures> <extra-note>]
-#
-# The DONE check reads the REPLY file only, never the log: the prompt itself
-# ends in the word DONE, and both the codex transcript and the folded-in
-# rollout echo the prompt back - a log-wide grep would pass on a turn that
-# produced no answer at all.
 assert_agent_worker() {
     _name=$1; _rc=$2; _log=$3; _reply=$4; _secs=$5
     _fails=0; _note=""
     if [ "$_rc" -ne 0 ]; then _fails=$((_fails + 1)); _note="exit $_rc"; fi
-    # Whole word, and not negated: an unanchored substring search accepts
-    # `UNDONE` and `NOT DONE` as a completed turn. Deliberately NOT an exact
-    # "the reply is the single token DONE" match - what is under test is the
-    # hook chain, and pinning a green smoke to a model's formatting habits
-    # ("Completed: DONE") buys flakiness, not coverage.
     if ! grep -qE '(^|[^[:alnum:]_])DONE([^[:alnum:]_]|$)' "$_reply" 2>/dev/null \
         || grep -qiE '(^|[^[:alnum:]_])(not|never|un|cannot|failed)[[:space:]_-]*done' "$_reply" 2>/dev/null; then
         _fails=$((_fails + 1)); _note="${_note:+$_note; }no DONE in reply"
     fi
-    # Tool-call proof. Without these two, DONE only says the model answered -
-    # and a turn with no tool calls fires no PreToolUse hooks at all, so "no
-    # banner" would be true of a run that tested nothing.
     if ! grep -q -F "$SMOKE_SHA" "$_reply" 2>/dev/null; then
         _fails=$((_fails + 1)); _note="${_note:+$_note; }no shell-call proof (HEAD sha absent)"
     fi
@@ -287,7 +196,6 @@ assert_agent_worker() {
     if [ "${6:-0}" -gt 0 ]; then
         _fails=$((_fails + ${6:-0})); _note="${_note:+$_note; }${7:-extra failure}"
     fi
-    # Case-insensitive: harnesses capitalise these banners inconsistently.
     _banners=$(grep -i -c -E "$BANNER_RE" "$_log" 2>/dev/null || true)
     case "$_banners" in ''|*[!0-9]*) _banners=0 ;; esac
     if [ "$_banners" -gt 0 ]; then
@@ -297,42 +205,21 @@ assert_agent_worker() {
     else row "$_name" FAIL - "$_fails" "$_secs" "$_note"; fi
 }
 
-# ============================================================ codex-exec =====
 if [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     echo "hook-smoke-demo: codex-exec worker (timeout ${WORKER_SESSION_TIMEOUT}s)"
     CX_LOG="$DEMO/.smoke-codex.log"
     CX_REPLY="$DEMO/.smoke-codex-reply.txt"
     : > "$CX_REPLY"
     CX_START=$(date +%s)
-    # --dangerously-bypass-hook-trust is REQUIRED, not a shortcut: Codex keys
-    # hook trust to the ABSOLUTE hooks.json path (~/.codex/config.toml
-    # [hooks.state.'<abs path>:<event>:<i>:<j>']), so a fresh clone at a fresh
-    # path is untrusted and its hooks would silently NOT RUN - a vacuous pass,
-    # the exact failure this smoke exists to catch. The hook source is one we
-    # just cloned ourselves from the checkout under test, which is precisely
-    # the "automation that already vets hook sources" the flag documents.
-    # The sandbox stays read-only regardless.
     env "${INERT_ENV[@]}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$WORKER_SESSION_TIMEOUT"} \
         codex exec --skip-git-repo-check -C "$DEMO" -s read-only \
         --dangerously-bypass-hook-trust -o "$CX_REPLY" "$PROMPT" \
         > "$CX_LOG" 2>&1
     CX_RC=$?
     CX_SECS=$(( $(date +%s) - CX_START ))
-    # Codex renders hook-failure banners in the TUI; in non-interactive exec the
-    # durable record is the session rollout. Fold OUR rollout into the same grep
-    # target - identified by content, not by "newest file wins": a concurrent
-    # codex session would otherwise hand us the wrong transcript and hide a real
-    # banner. The demo dir's BASENAME is unique per run and appears in the
-    # rollout's cwd, so it is the selector - the basename rather than the full
-    # path because the rollout records the Windows form of it.
     CX_TAG="${DEMO##*/}"
     CX_ROLLS="$DEMO/.smoke-codex-rollouts.txt"
     : > "$CX_ROLLS"
-    # CODEX_HOME relocates the whole codex state dir; hardcoding ~/.codex would
-    # make every otherwise-clean run on such an install fail the rollout check.
-    # `-mtime -1` only prunes the scan: BSD/macOS find cannot parse GNU's
-    # `-newermt "@epoch"`, and the CX_TAG grep below is what
-    # selects OUR rollout (the demo basename is unique per run).
     find "${CODEX_HOME:-$HOME/.codex}/sessions" -name '*.jsonl' -mtime -1 2>/dev/null \
     | while IFS= read -r _roll; do
         [ -r "$_roll" ] || continue
@@ -340,11 +227,6 @@ if [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
         cat "$_roll" >> "$CX_LOG" 2>/dev/null
         printf '%s\n' "$_roll" >> "$CX_ROLLS"
     done
-    # The rollout is documented as the durable record of hook-failure banners in
-    # non-interactive exec, so NOT finding ours is a failure, not a quiet skip:
-    # it means the banner scan silently covered only stdout/stderr. If Codex ever
-    # relocates or stops writing rollouts, this canary says so instead of
-    # degrading to a weaker check nobody notices.
     CX_NROLL=$(grep -c . "$CX_ROLLS" 2>/dev/null || true)
     case "$CX_NROLL" in ''|*[!0-9]*) CX_NROLL=0 ;; esac
     if [ "$CX_NROLL" -gt 0 ]; then
@@ -356,24 +238,16 @@ elif [ "$RUN_CODEX" = "1" ]; then
     row codex-exec SKIP - 0 0 "codex not on PATH"
 fi
 
-# ========================================================== codex-replay =====
 if [ "$RUN_CODEX" = "1" ]; then
     row codex-replay SKIP - 0 0 "replay probe removed with Windows; positive control unavailable"
 fi
 
-# ========================================================= claude-print ======
 if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     BANK=$(bash "$REPO/scripts/lib/usage-preflight.sh" 2>/dev/null | tail -1)
-    # Ambient proxy exports must not redirect this Max-plan launch
-    # FAIL CLOSED: an unpinned launch can be routed through a
-    # local proxy - wrong auth, wrong billing, no error - so if the pin cannot
-    # be applied the worker is SKIPPED rather than spent, never silently launched.
     PIN_OK=1
     # shellcheck source=scripts/lib/native-auth-pin.sh
     # shellcheck disable=SC1091
     . "$REPO/scripts/lib/native-auth-pin.sh" 2>/dev/null || PIN_OK=0
-    # the pin's rc is advisory (shadowed builtins can fake rc 0);
-    # the keyword-only LAUNCH GATE in native-auth-pin.sh is the real check.
     [ "$PIN_OK" = "1" ] && { native_auth_pin_env; [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]] || PIN_OK=0; }
     if [ "$PIN_OK" != "1" ]; then
         row claude-print SKIP - 0 0 "native-auth pin unavailable"
@@ -381,19 +255,10 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
         echo "hook-smoke-demo: claude-print worker (bank=$BANK, timeout ${WORKER_SESSION_TIMEOUT}s)"
         CL_LOG="$DEMO/.smoke-claude.log"
         CL_START=$(date +%s)
-        # The demo dir is a workspace Claude has never trusted, so it prints
-        # "Ignoring N permissions.allow entries ... not been trusted" and runs
-        # with NO allow-list. That makes this worker self-verifying: the only thing
-        # left that can approve the `git rev-parse` call is auto-approve-safe-bash,
-        # so a reply carrying the HEAD sha is itself proof the PreToolUse chain
-        # fired. Do NOT "fix" the trust warning - it is the positive control.
         (
             cd "$DEMO" || exit 2
-            # the launch sits INSIDE the keyword-only gate, so a shadowed
-            # `[`/`exit` above can skip a refusal but never reach this launch.
             if [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]]; then
                 # launch-profile-ok: the demo proves the PreToolUse hook chain fires; a profile would change what it measures
-                # hook-chain smoke demo; bank-gated above, --model haiku, one read-only turn
                 env "${INERT_ENV[@]}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$WORKER_SESSION_TIMEOUT"} claude -p "$PROMPT" \
                     --model haiku --permission-mode default --output-format json
             else
@@ -402,10 +267,6 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v claude >/dev/null 2>&1 && command -v jq
         ) > "$CL_LOG" 2>&1
         CL_RC=$?
         CL_SECS=$(( $(date +%s) - CL_START ))
-        # The reply is the JSON result field, extracted - not the whole log,
-        # which carries the prompt (and its trailing DONE) right back at us.
-        # sed drops everything before the first `{`: the untrusted-workspace
-        # notice is printed ahead of the JSON and would make jq bail.
         CL_REPLY="$DEMO/.smoke-claude-reply.txt"
         sed -n '/^{/,$p' "$CL_LOG" | jq -r '.result // empty' > "$CL_REPLY" 2>/dev/null \
             || : > "$CL_REPLY"
@@ -417,29 +278,9 @@ elif [ "$RUN_CLAUDE" = "1" ]; then
     row claude-print SKIP - 0 0 "claude or jq missing"
 fi
 
-# ======================================================== claude-replay ======
-# The Claude-side positive control. Scope is deliberate and asymmetric with the
-# codex side: this worker replays the PreToolUse chain only - that is where every
-# guardrail lives, and it is the one event whose payload can be synthesised
-# without side effects (a Stop/SessionEnd replay would drive the wiki writer
-# against a fabricated session). The OTHER Claude events are not
-# untested: claude-print is a real session, so SessionStart, PostToolUse, Stop
-# and SessionEnd all fire there for real and any failure banner is caught by the
-# same scan. What this worker adds is determinism for the guardrail chain.
-#
-# Every PreToolUse hook that routes through run-hook-with-bash.js is handed a
-# canned benign payload and must exit 0.
-# ONLY 0: the payload is a read-only `git rev-parse`, and measured against the
-# live hook set all 15 return 0, so a 2 here is a guardrail blocking something
-# benign - the same break the agent workers fail on - and anything else (a crash, a
-# missing runner, a broken $CLAUDE_PROJECT_DIR substitution) is the
-# runner-wiring one.
 if [ "$RUN_CLAUDE" = "1" ] && command -v jq >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     echo "hook-smoke-demo: claude-replay worker"
     CR_START=$(date +%s)
-    # Built with jq, not a heredoc: $DEMO can be a Windows path with backslashes
-    # (the no-cygpath fallback), and those are escape sequences inside a JSON
-    # string - a heredoc would hand every hook a malformed payload.
     CR_PAYLOAD="$DEMO/.smoke-claude-payload.json"
     jq -n --arg cwd "$DEMO" '{
         session_id: "hook-smoke-demo", transcript_path: "", cwd: $cwd,
@@ -451,24 +292,12 @@ if [ "$RUN_CLAUDE" = "1" ] && command -v jq >/dev/null 2>&1 && command -v node >
         "$DEMO/.claude/settings.json" > "$CR_CMDS" 2>/dev/null || : > "$CR_CMDS"
     CR_HOOKS=$(grep -c . "$CR_CMDS" 2>/dev/null || true)
     case "$CR_HOOKS" in ''|*[!0-9]*) CR_HOOKS=0 ;; esac
-    # Subshell so the exported CLAUDE_PROJECT_DIR (the hook commands expand it
-    # themselves) cannot leak past this worker; the failure tally comes back on fd 1.
     CR_NOTE=$(
-        # cd into the demo, matching what the probe does on the codex side and
-        # what a real session does: a hook that resolves a RELATIVE path would
-        # otherwise inspect the caller's checkout instead of the throwaway one.
         cd "$DEMO" || { printf '1|could not enter the demo dir\n'; exit 0; }
         export CLAUDE_PROJECT_DIR="$DEMO"
         _f=0; _n=""
         while IFS= read -r cmd; do
             [ -n "$cmd" ] || continue
-            # bash -c under the same INERT_ENV prefix as the agent steps: these
-            # are real guardrails, and a replayed hook must not be able to act
-            # on live initiative/Jira/arm state inherited from the caller.
-            # Bounded, because a hook that HANGS is one of the breaks this
-            # smoke is looking for - unbounded, it would stall the runner
-            # instead of reporting a failed worker. The default matches the largest
-            # timeout any entry in .claude/settings.json declares.
             env "${INERT_ENV[@]}" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$REPLAY_TIMEOUT"} bash -c "$cmd" < "$CR_PAYLOAD" >/dev/null 2>&1
             _rc=$?
             case "$_rc" in
@@ -493,7 +322,6 @@ elif [ "$RUN_CLAUDE" = "1" ]; then
     row claude-replay SKIP - 0 0 "jq or node missing"
 fi
 
-# --- table ------------------------------------------------------------------
 echo
 echo "HOOK-CHAIN SMOKE - source: $FROM"
 printf '%-15s %-7s %-7s %-9s %-7s %s\n' WORKER RESULT HOOKS FAILURES TIME NOTE
@@ -510,10 +338,6 @@ if [ "$RAN" -eq 0 ]; then
     exit 2
 fi
 
-# An agent worker without its replay worker is not a result. `codex-exec` on its own
-# says a turn finished with no banner - it cannot distinguish that from a hook
-# set that never fired; the replay worker is what executes the hooks and proves
-# they run. Same for claude-print / claude-replay.
 worker_ran() {
     for _r in ${ROWS[@]+"${ROWS[@]}"}; do
         case "$_r" in
@@ -523,7 +347,7 @@ worker_ran() {
     done
     return 1
 }
-require_control() {  # require_control <agent-worker> <replay-worker>
+require_control() {
     worker_ran "$1" && ! worker_ran "$2" || return 0
     echo "hook-smoke-demo: $1 ran without its positive control $2 - not a pass" >&2
     exit 2

@@ -22,12 +22,11 @@ VM=testvm
 
 FAILED=0
 CASES=0
-check() { # label, then the condition as a command
+check() {
     local label="$1"; shift
     CASES=$((CASES + 1))
     if "$@"; then echo "PASS $label"; else echo "FAIL $label"; FAILED=$((FAILED + 1)); fi
 }
-# control label, then a check command that must FAIL on the broken run
 control() {
     local label="$1"; shift
     CASES=$((CASES + 1))
@@ -36,7 +35,6 @@ control() {
 
 [ -f "$SCRIPT" ] || { echo "FAIL $SCRIPT not found"; echo "RESULT: 0 passed, 1 failed"; exit 1; }
 
-# --- the real pins, read the way the script reads them -----------------------------------
 CLAUDE_VER=$(sed -n 's/^CLAUDE_VERSION="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/machine-setup/installer-pins.sh")
 CLAUDE_SHA=$(sed -n 's/^CLAUDE_LINUX_X64_SHA256="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/machine-setup/installer-pins.sh")
 PROXY_VER=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/setup/cli-proxy-lane.sh" | head -n1)
@@ -44,7 +42,6 @@ PROXY_SHA=$(sed -n 's/^ASSET_SHA256="\(.*\)"$/\1/p' "$REPO_ROOT/scripts/setup/cl
 [ -n "$CLAUDE_VER" ] && [ -n "$CLAUDE_SHA" ] && [ -n "$PROXY_VER" ] && [ -n "$PROXY_SHA" ] \
     || { echo "FAIL could not read the shipped pins"; exit 1; }
 
-# --- stubs -------------------------------------------------------------------------------
 mkdir -p "$WORK/bin"
 cat > "$WORK/bin/guest-exec" <<'STUB'
 #!/usr/bin/env bash
@@ -97,7 +94,6 @@ exit 0
 STUB
 chmod +x "$WORK"/bin/*
 
-# --- fixtures ----------------------------------------------------------------------------
 reset_snaps() {
     cat > "$SNAPS" <<'EOF'
 SnapshotName="suite-ready-v4"
@@ -108,7 +104,6 @@ SnapshotName-3="maint-20261105-0000"
 CurrentSnapshotName="maint-20261105-0000"
 EOF
 }
-# mkhome <dir> <claude: live|dead|none> <codex: live|none> <proxy: live|none>
 mkhome() {
     local d="$1" now_ms future past
     now_ms=$(( $(date +%s) * 1000 )); future=$(( now_ms + 30 * 86400000 )); past=$(( now_ms - 86400000 ))
@@ -121,12 +116,11 @@ mkhome() {
     [ "$4" = live ] && printf '{"access_token":"a","disabled":false,"expired":"2026-11-13T14:25:54+01:00","refresh_token":"r","type":"codex"}' > "$d/.cli-proxy-api/codex-1-x.json"
     return 0
 }
-fresh() { # one clean world: logs, state, snapshots, lock dir, alert files
+fresh() {
     rm -rf "$WORK/state" "$WORK/lock" "$WORK/alerts"; mkdir -p "$WORK/state" "$WORK/lock" "$WORK/alerts"
     : > "$LOG"; : > "$WORK/sent"; reset_snaps
     mkhome "$WORK/home" live live live
 }
-# vm_maintain <args...>: the script under test with every seam pointed at the stubs
 vm_maintain() {
     env LOG="$LOG" SNAPS="$SNAPS" VM="$VM" SENT="$WORK/sent" FAKE_HOME="$WORK/home" \
         CLAUDE_VER="$CLAUDE_VER" PROXY_VER="$PROXY_VER" \
@@ -140,9 +134,8 @@ vm_maintain() {
 SNAPS="$WORK/snaps"
 ARGS=()
 
-# --- checks ------------------------------------------------------------------------------
 line_of() { grep -n -m1 -F -e "$1" "$LOG" | cut -d: -f1; }
-in_order() { # in_order <fragment>...: each fragment appears in the call log, in this order
+in_order() {
     local prev=0 n f
     for f in "$@"; do
         n=$(line_of "$f"); [ -n "$n" ] && [ "$n" -gt "$prev" ] || { echo "  order: '$f' (line ${n:-none}) not after line $prev" >&2; return 1; }
@@ -151,12 +144,12 @@ in_order() { # in_order <fragment>...: each fragment appears in the call log, in
 }
 logged() { grep -qF -e "$1" "$LOG"; }
 not_logged() { ! grep -qF -e "$1" "$LOG"; }
-run_ok_check() { # a full maintenance run: updated, snapshotted, recorded, pruned
+run_ok_check() {
     [ "$rc" -eq 0 ] \
       && in_order "sdk $VM up" "apt-get update" "apt-get -y upgrade" "$CLAUDE_VER" "@openai/codex" "$PROXY_VER" "sdk $VM down" "sdk $VM snapshot maint-20261107-1432" \
       && grep -q "^$VM	maint-20261107-1432	" "$WORK/state/newest-good.tsv" 2>/dev/null
 }
-stopped_check() { # an update failed: named failure, no snapshot, nothing recorded, VM powered off last
+stopped_check() {
     [ "$rc" -ne 0 ] && grep -q "FAILED $1" <<<"$out" && not_logged "sdk $VM snapshot" \
       && [ ! -s "$WORK/state/newest-good.tsv" ] && [ "$(grep '^sdk' "$LOG" | tail -n1)" = "sdk $VM down" ]
 }
@@ -165,7 +158,6 @@ out_has() { grep -qF -e "$1" <<<"$out"; }
 out_lacks() { ! grep -qF -e "$1" <<<"$out"; }
 sent_count() { [ "$(wc -l < "$WORK/sent" | tr -d ' ')" -eq "$1" ]; }
 
-# ---------------------------------------------------------------- run: update + snapshot
 echo "== run =="
 ARGS=(run "$VM" --no-secret-scan)
 fresh; out=$(vm_maintain 2>&1); rc=$?
@@ -177,11 +169,9 @@ check "R5 the oldest maint-* snapshot beyond the last 3 is deleted" logged "vbox
 check "R6 snapshots that are not maint-* are never deleted" not_logged "delete suite-ready-v4"
 check "R7 only one prune happens when four maint-* exist" test "$(grep -c 'vbox snapshot .* delete' "$LOG")" -eq 1
 check "R8 the vm-lock is released after the run" test ! -e "$WORK/lock/himmel-vm-lock-$VM"
-# RED control: a run whose snapshot fails must make R1's check fail
 fresh; out=$(vm_maintain FAIL_SDK=snapshot 2>&1); rc=$?
 control "R1-RED the run check fails when the snapshot step fails" run_ok_check
 
-# The flag is one run's explicit choice: without it the snapshot is requested scanned and a refusal is a named failure
 ARGS=(run "$VM")
 fresh; out=$(vm_maintain 2>&1); rc=$?
 scanned_run_check() {
@@ -207,7 +197,6 @@ ARGS=(run "$VM" --no-secret-scan)
 fresh; out=$(vm_maintain STUB_REFUSE_UNSCANNED=1 2>&1); rc=$?
 check "R12 the same refusing vmsdk accepts a run that names the flag" run_ok_check
 
-# ---------------------------------------------------------------- run: named failure
 echo "== named failure =="
 for step in "apt-get update:apt-update" "apt-get -y upgrade:apt-upgrade" "@openai/codex:codex-update"; do
     frag="${step%%:*}"; name="${step##*:}"
@@ -237,11 +226,9 @@ else
 fi
 fresh; out=$(vm_maintain 2>&1); ARGS=(run othervm --no-secret-scan); out=$(vm_maintain 2>&1); rc=$?; ARGS=(run "$VM" --no-secret-scan)
 check "R9 a run for a second VM keeps the first VM's record" bash -c '[ "$(grep -c . "$1")" -eq 2 ] && grep -q "^testvm	" "$1" && grep -q "^othervm	" "$1"' _ "$WORK/state/newest-good.tsv"
-# RED control: the stopped check fails on a run that succeeded
 fresh; out=$(vm_maintain 2>&1); rc=$?
 control "F-RED the stopped check fails on a run that did not stop" stopped_check apt-upgrade
 
-# ---------------------------------------------------------------- lock: one VM at a time
 echo "== lock =="
 fresh
 out=$(bash -c "export HIMMEL_VM_LOCK_DIR='$WORK/lock'; . '$REPO_ROOT/scripts/vm/vm-lock.sh'; vm_lock_acquire '$VM' >/dev/null 2>&1 || exit 9
@@ -251,7 +238,6 @@ out=$(bash -c "export HIMMEL_VM_LOCK_DIR='$WORK/lock'; . '$REPO_ROOT/scripts/vm/
 check "L1 a held vm-lock refuses the run with FAILED lock" bash -c '[ "$1" -ne 0 ] && grep -q "FAILED lock" <<<"$2"' _ "$rc" "$out"
 check "L2 a refused run touches nothing: no vmsdk or guest call" test ! -s "$LOG"
 
-# ---------------------------------------------------------------- probe
 echo "== probe =="
 ARGS=(probe "$VM")
 fresh; out=$(vm_maintain 2>&1); rc=$?
@@ -273,7 +259,6 @@ mkhome "$WORK/home" live live live; out=$(vm_maintain 2>&1); rc=$?
 check "P12 once the login is live again the probe is silent and re-arms the page" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$out"
 mkhome "$WORK/home" dead live live; out=$(vm_maintain 2>&1); rc=$?
 check "P13 a login that dies again pages again" sent_count 3
-# RED control: P6's report check fails on a live run
 mkhome "$WORK/home" live live live; out=$(vm_maintain 2>&1); rc=$?
 control "P-RED the expired-report check fails when every login is live" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -qF "claude auth login" <<<"$1"' _ "$out"
 
@@ -282,7 +267,6 @@ check "P15 a probe command that prints no result is FAILED probe, never read as 
 fresh; mkhome "$WORK/home" none none none; out=$(vm_maintain 2>&1); rc=$?
 check "P14 a guest with no login files reports all three CLIs" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -q "codex.*EXPIRED" <<<"$1" && grep -q "cli-proxy.*EXPIRED" <<<"$1"' _ "$out"
 
-# ---------------------------------------------------------------- usage
 echo "== usage =="
 ARGS=(); fresh; out=$(vm_maintain 2>&1); rc=$?
 check "U1 no verb exits 2 with the usage line" bash -c '[ "$1" -eq 2 ] && grep -q "usage: vm-maintain.sh" <<<"$2"' _ "$rc" "$out"

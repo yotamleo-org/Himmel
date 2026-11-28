@@ -57,18 +57,10 @@ function isNonEmptyStringArray(v) {
   return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string');
 }
 
-// Like isNonEmptyStringArray, but an empty array is also valid — for
-// 'script' recipe's optional 'args' (default []), an explicit `args: []` is
-// the same as omitting it, so it must lint clean too.
 function isStringArray(v) {
   return Array.isArray(v) && v.every((x) => typeof x === 'string');
 }
 
-// A recipe/resolver identifier (pkg, script, resolver) must be a non-empty,
-// non-whitespace string — an empty or whitespace-only value names no
-// package/script/path to install, a real declaration bug, not a valid
-// default. Distinct from isStringArray above, which intentionally accepts an
-// EMPTY args array.
 function isNonBlankString(v) {
   return typeof v === 'string' && v.trim() !== '';
 }

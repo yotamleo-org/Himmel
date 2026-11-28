@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-06-22T12:00:00Z');
 
 const rec = { ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' };
 const deps = (over = {}) => ({
-  statMtime: () => NOW - 1000,        // fresh by default
+  statMtime: () => NOW - 1000,
   readRecords: () => [rec],
   now: NOW,
   ...over,
@@ -23,7 +23,6 @@ const argv = (o) => {
   return a;
 };
 
-// --- parseArgs ---------------------------------------------------------------
 test('parseArgs: --stale-hours 0 clamps to 1', () => {
   assert.equal(parseArgs(['--stale-hours', '0']).staleHours, 1);
 });
@@ -40,7 +39,6 @@ test('parseArgs: --now integer-ms string parses to ms', () => {
   assert.equal(parseArgs(['--now', String(NOW)]).now, NOW);
 });
 
-// --- main --------------------------------------------------------------------
 test('main: global scope → digest, fresh marker → not stale', () => {
   const r = main(argv({}), deps());
   assert.match(r.text, /# Where are we/);

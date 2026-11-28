@@ -8,15 +8,11 @@ if [ -z "$input" ]; then
     exit 0
 fi
 
-# Everything below parses the stdin JSON with jq. Without jq the bar would
-# render near-blank (every extraction silently yields empty). Degrade VISIBLY
-# instead of silently so a missing dependency is obvious.
 if ! command -v jq >/dev/null 2>&1; then
     printf 'Claude \033[38;2;255;176;85m⚠ statusline degraded: jq not found\033[0m'
     exit 0
 fi
 
-# ── Colors ──────────────────────────────────────────────
 blue='\033[38;2;0;153;255m'
 orange='\033[38;2;255;176;85m'
 green='\033[38;2;0;175;80m'
@@ -30,7 +26,6 @@ reset='\033[0m'
 
 sep=" ${dim}│${reset} "
 
-# ── Helpers ─────────────────────────────────────────────
 color_for_pct() {
     local pct=$1
     if [ "$pct" -ge 90 ]; then printf "$red"
@@ -120,9 +115,6 @@ epoch_to_iso() {
     [ -z "$epoch" ] || [ "$epoch" = "null" ] || [ "$epoch" = "0" ] && return
 
     if [[ ! "$epoch" =~ ^[0-9]+$ ]]; then
-        # Pass through only if it already looks ISO-shaped; anything else
-        # (fractional epochs, garbage) would leak a non-ISO resets_at into
-        # the cache schema — emit nothing so the caller stores null.
         [[ "$epoch" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && printf "%s" "$epoch"
         return
     fi
@@ -133,25 +125,12 @@ epoch_to_iso() {
     printf "%s" "$iso"
 }
 
-# Append a one-line failure breadcrumb to the debug log. Capped at ~100KB
-# (truncate-on-overflow) because the failure modes it logs repeat every
-# render — a stuck mv on the shared cache must not fill /tmp over a long
-# session. Known blind spot: if /tmp/claude itself is unwritable, the
-# cache write AND this breadcrumb vanish together — there is nowhere
-# else for a statusline to report, so the log is not a complete record.
 cache_breadcrumb() {
     local log="/tmp/claude/statusline-debug.log"
     [ -f "$log" ] && [ "$(wc -c < "$log" 2>/dev/null || echo 0)" -gt 100000 ] && : > "$log"
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) cache-write failed: $1" >> "$log" 2>/dev/null
 }
 
-# ── Extract JSON data ───────────────────────────────────
-# Pull EVERY stdin field in ONE jq pass (was ~14 separate `echo|jq` pipes),
-# collapsing the per-render fork storm. Fields are
-# joined with US (\x1f, unit separator): a NON-whitespace delimiter so `read`
-# preserves empty fields (a whitespace IFS like tab coalesces runs of the
-# delimiter, which would shift every field after an empty one). \x1f never
-# occurs in the JSON values; all fields carry a default so no null reaches it.
 US=$'\037'
 IFS="$US" read -r model_name model_id transcript_path session_cost \
     size input_tokens cache_create cache_read cwd session_start \
@@ -195,9 +174,7 @@ if [ -f "$settings_path" ]; then
     effort=$(jq -r '.effortLevel // "default"' "$settings_path" 2>/dev/null)
 fi
 
-# ── LINE 1: Model │ Context % │ Directory (branch) │ Session │ Effort ──
 pct_color=$(color_for_pct "$pct_used")
-# cwd extracted in the batched jq read above.
 [ -z "$cwd" ] || [ "$cwd" = "null" ] && cwd=$(pwd)
 dirname=$(basename "$cwd")
 
@@ -211,7 +188,6 @@ if git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 session_duration=""
-# session_start extracted in the batched jq read above.
 if [ -n "$session_start" ] && [ "$session_start" != "null" ]; then
     start_epoch=$(iso_to_epoch "$session_start")
     if [ -n "$start_epoch" ]; then
@@ -253,14 +229,12 @@ case "$effort" in
     *)      line1+="${dim}◑ ${effort}${reset}" ;;
 esac
 
-# ── Rate limits from stdin (primary) ───────────────────
 has_stdin_rates=false
 five_hour_pct=""
 five_hour_reset_epoch=""
 seven_day_pct=""
 seven_day_reset_epoch=""
 
-# Rate-limit fields come from the batched jq read above (b_* vars).
 stdin_five_pct="$b_five_pct"
 stdin_seven_pct=""
 if [ -n "$stdin_five_pct" ]; then
@@ -272,7 +246,6 @@ if [ -n "$stdin_five_pct" ]; then
     seven_day_reset_epoch="$b_seven_reset"
 fi
 
-# ── Fallback: API call (cached) ────────────────────────
 cache_file="/tmp/claude/statusline-usage-cache.json"
 cache_max_age=60
 mkdir -p /tmp/claude
@@ -329,8 +302,6 @@ if ! $has_stdin_rates; then
                 "https://api.anthropic.com/api/oauth/usage" 2>/dev/null)
             if [ -n "$response" ] && echo "$response" | jq -e '.five_hour' >/dev/null 2>&1; then
                 usage_data="$response"
-                # Atomic tmp+mv — a reader hitting a torn write would treat
-                # the cache as corrupt and silently drop extra_usage.
                 tmp_cache="${cache_file}.$$.tmp"
                 api_write_fail=""
                 if echo "$response" > "$tmp_cache" 2>/dev/null; then
@@ -361,10 +332,6 @@ if ! $has_stdin_rates; then
 else
     if [ -f "$cache_file" ]; then
         usage_data=$(cat "$cache_file" 2>/dev/null)
-        # Require an object, not just valid JSON — a bare string/number/array
-        # would make the ($prev // {}) + {} merge below a type error on every
-        # render, freezing the cache permanently. Object-check + is_enabled in
-        # ONE jq pass.
         if [ -n "$usage_data" ]; then
             extra_enabled=$(printf '%s' "$usage_data" \
                 | jq -r 'if type == "object" then (.extra_usage.is_enabled // false | tostring) else "__notobj__" end' 2>/dev/null)
@@ -375,12 +342,6 @@ else
         fi
     fi
 
-    # Keep the cache fresh from stdin rates. During live sessions stdin
-    # carries rate_limits, so the API branch above never runs — without
-    # this write the cache freezes at its last pre-session value for the
-    # whole session (external consumers read this file). Same schema as
-    # the API response (utilization + ISO resets_at), same 60s throttle,
-    # atomic tmp+mv so concurrent sessions never leave a torn file.
     needs_refresh=true
     if [ -f "$cache_file" ]; then
         cache_mtime=$(stat -c %Y "$cache_file" 2>/dev/null || stat -f %m "$cache_file" 2>/dev/null || echo 0)
@@ -392,8 +353,6 @@ else
     if $needs_refresh; then
         five_hour_reset_iso=$(epoch_to_iso "$five_hour_reset_epoch")
         seven_day_reset_iso=$(epoch_to_iso "$seven_day_reset_epoch")
-        # Per-field tonumber? guards: one malformed field (e.g. "63%") must
-        # degrade to null, not abort the whole jq program and lose the write.
         stdin_cache=$(jq -n \
             --argjson prev "${usage_data:-null}" \
             --arg fh_util "$stdin_five_pct" \
@@ -420,13 +379,10 @@ else
         else
             write_fail="jq-build"
         fi
-        # Breadcrumb on failure — otherwise "no write" here is field-
-        # indistinguishable from the frozen-cache bug this branch fixes.
         [ -n "$write_fail" ] && cache_breadcrumb "stdin-${write_fail}"
     fi
 fi
 
-# ── Rate limit lines ────────────────────────────────────
 rate_lines=""
 cache_lines=""
 bar_width=10
@@ -468,23 +424,6 @@ if [ "$extra_enabled" = "true" ] && [ -n "$usage_data" ]; then
     rate_lines+="${white}extra${reset}   ${extra_bar} ${extra_pct_color}\$${extra_used}${dim}/${reset}${white}\$${extra_limit}${reset} ${dim}⟳${reset} ${white}${extra_reset}${reset}"
 fi
 
-# ── Cache metrics functions ──────────────────────────────
-# ── Dual-logging dedup, shared jq prelude ─────────────────────
-# Claude Code writes the same API response into the transcript 2-3 times, so a
-# naive per-row sum over-counts 1.9x-3.3x. Mirrors claude-hud transcript.ts
-# (457-490): primary key message.id (non-empty string <= 128 chars) against a
-# bounded FIFO seen-set (cap 4096, evict-oldest); a row with a missing/invalid
-# id falls back to its usage fingerprint vs the IMMEDIATELY PREVIOUS row and
-# counts only on change; the fallback key resets on EVERY non-assistant /
-# non-usage row. That reset is why the scan runs over the UNFILTERED row
-# stream — pre-filtering destroys adjacency and would merge two distinct
-# id-less messages. foreach (a reduce that also emits), never group_by /
-# unique_by: those reorder the stream, which the consecutive fingerprint
-# cannot survive. dedup_usage emits one compact {t,r,w,i,o} record per COUNTED
-# message; sum4 folds them into [reads, writes, inputs, outputs]. A WINDOWED
-# caller filters the winners on .t between the two — dedup first, then window;
-# UNWINDOWED callers apply no timestamp filter at all (rows legitimately carry
-# no .timestamp, and filtering them would zero the total).
 _HUD_DEDUP_JQ='
 def normcount:
   if type != "number" then 0
@@ -535,10 +474,6 @@ format_tokens() {
     else printf "%s" "$n"
     fi
 }
-# Humanize a positive USD amount for readability: K/M/B once it reaches $1000,
-# else the caller's raw %.4f (so sub-$1000 displays — and the byte-exact golden
-# fixture — are unchanged). Returns the number WITHOUT a leading $ (the caller
-# adds it). Callers pass an already-absolute value; sign is handled separately.
 format_usd() {
     local n="${1:-0}"
     awk -v n="$n" 'BEGIN{
@@ -548,32 +483,22 @@ format_usd() {
         else                      printf "%.4f", n;
     }'
 }
-# Sets read_savings_rate and write_overhead_rate (USD per token, float) and
-# model_rate_known (1 = an explicit rate card matched; 0 = the *) fallback,
-# priced at Sonnet rates as a guess). The 0 flags the guess so a `?` is shown
-# on the net instead of the operator reading a guess as a fact.
 get_model_savings_rate() {
     local model_id="${1:-claude-sonnet}"
     local input_price cache_read_price cache_write_price
-    # Rates per 1M tokens. Cache convention: read = 0.1x input, write = 2x
-    # input (1h TTL; 5m write = 1.25x). Cache rows derived from the standard
-    # prompt-caching multipliers. Case ORDER matters: higher-priced /
-    # more-specific globs must precede gpt/default so they win.
     model_rate_known=1
     case "$model_id" in
-        claude-fable*)  input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;; # 1h; 5m=12.50
-        claude-mythos*) input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;; # 1h; 5m=12.50
-        claude-opus*)   input_price=5.00;  cache_read_price=0.50;  cache_write_price=10.00 ;; # 1h; 5m=6.25
-        claude-haiku*)  input_price=1.00;  cache_read_price=0.10;  cache_write_price=2.00  ;; # 1h; 5m=1.25
-        claude-sonnet*) input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ;; # 1h; 5m=3.75
-        gpt-5*)         input_price=5.00;  cache_read_price=0.50;  cache_write_price=5.00  ;; # gpt-5.5 standard tier: no write premium, write_overhead 0
+        claude-fable*)  input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;;
+        claude-mythos*) input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;;
+        claude-opus*)   input_price=5.00;  cache_read_price=0.50;  cache_write_price=10.00 ;;
+        claude-haiku*)  input_price=1.00;  cache_read_price=0.10;  cache_write_price=2.00  ;;
+        claude-sonnet*) input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ;;
+        gpt-5*)         input_price=5.00;  cache_read_price=0.50;  cache_write_price=5.00  ;;
         *)              input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ; model_rate_known=0 ;;
     esac
     read_savings_rate=$(awk  -v i="$input_price" -v r="$cache_read_price"  'BEGIN{printf "%.8f",(i-r)/1000000}')
     write_overhead_rate=$(awk -v w="$cache_write_price" -v i="$input_price" 'BEGIN{printf "%.8f",(w-i)/1000000}')
 }
-# Sets cache_ttl_str (e.g. "47m12s", "expired", "") and cache_ttl_pct (0-100)
-# Args: $1=last_write_iso  $2=ttl_seconds (300 for 5m-cache, 3600 for 1h-cache)
 compute_cache_ttl() {
     local last_write_iso="$1" ttl_seconds="$2"
     cache_ttl_str=""; cache_ttl_pct=0
@@ -603,9 +528,6 @@ compute_cache_ttl() {
     else                       cache_ttl_str=$(printf "%ds" "$s")
     fi
 }
-# Renders one cache-TTL row (label + bar + remaining) as a string ending in a
-# literal "\n", for the caller to accumulate and emit via printf %b.
-# Args: $1=label  $2=ttl_str ("expired" | "47m12s" | "")  $3=ttl_pct (0-100)
 format_ttl_line() {
     local lbl="$1" ttl_str="$2" ttl_pct="$3"
     if [ "$ttl_str" = "expired" ]; then
@@ -620,20 +542,11 @@ format_ttl_line() {
         printf '%s' "${white}${lbl}${reset} ${pct_color}${ttl_fs}${dim}${ttl_es}${reset} ${pct_color}${ttl_str}${reset}\n"
     fi
 }
-# Reads session cache stats from transcript JSONL.
-# Sets: sess_reads sess_writes sess_inputs sess_outputs last_5m_iso last_1h_iso
 read_session_cache_stats() {
     local transcript="$1"
     sess_reads=0; sess_writes=0; sess_inputs=0; sess_outputs=0; last_5m_iso=""; last_1h_iso=""
     [ -z "$transcript" ] || [ ! -f "$transcript" ] && return
 
-    # One jq pass joining on US \x1f (not a slurp + 5 echo|jq extractions).
-    # US is non-whitespace so `read` preserves empty timestamp
-    # fields instead of coalescing them (a tab IFS would shift columns when
-    # last_5m is empty but last_1h is set).
-    # The four token sums are DEDUPED (_HUD_DEDUP_JQ) and, being an
-    # unwindowed site, carry no timestamp filter. The two TTL timestamps stay on
-    # the raw row stream — "the last write of tier X" is unaffected by dedup.
     local stats US=$'\037'
     stats=$(jq -rs --arg sep "$US" "$_HUD_DEDUP_JQ"'
         ((dedup_usage | sum4) + [
@@ -650,19 +563,6 @@ EOF
     [ -n "$sess_inputs" ]  || sess_inputs=0
     [ -n "$sess_outputs" ] || sess_outputs=0
 }
-# Resolves the bottom cache-row aggregation window for a period. Sets, in the
-# CALLER's scope: window_id, window_start (inclusive epoch), window_end
-# (exclusive epoch).
-#   - all   → window_id "all-stats", unbounded. This keeps the legacy cache
-#             filenames (cache-all-stats{,-index}.json) byte-for-byte, so the
-#             default path and any external consumer are untouched.
-#   - week  → ISO Monday-start (local), 7-day span.
-#   - month → calendar month (local), 1st 00:00 to next 1st 00:00.
-#   - invalid → falls back to all + a one-line stderr warning.
-# `now` is overridable via HIMMEL_STATUSLINE_NOW (epoch) so a test can cross a
-# week/month boundary without faking the wall clock (the script otherwise has
-# no seam — it calls `date +%s` inline). The per-window filenames also give the
-# boundary reset for free: a new window_id is a new file → cache miss → rebuild.
 resolve_window() {
     local period="$1"
     local now="${HIMMEL_STATUSLINE_NOW:-$(date +%s)}"
@@ -680,9 +580,6 @@ resolve_window() {
             local ym nextym
             ym=$(date -d "@$now" +%Y-%m 2>/dev/null || date -r "$now" +%Y-%m 2>/dev/null)
             window_start=$(date -d "$ym-01 00:00:00" +%s 2>/dev/null || date -j -f "%Y-%m-%d %H:%M:%S" "$ym-01 00:00:00" +%s 2>/dev/null)
-            # Resolve the NEXT month's label first, then re-parse a clean local
-            # midnight for the end — adding "+1 month" to a datetime can drift an
-            # hour on some date(1) builds, so we never use it as an epoch directly.
             nextym=$(date -d "$ym-01 00:00:00 +1 month" +%Y-%m 2>/dev/null || date -j -v+1m -f "%Y-%m-%d %H:%M:%S" "$ym-01 00:00:00" +%Y-%m 2>/dev/null)
             window_end=$(date -d "$nextym-01 00:00:00" +%s 2>/dev/null || date -j -f "%Y-%m-%d %H:%M:%S" "$nextym-01 00:00:00" +%s 2>/dev/null)
             window_id="month-${ym/-/}"
@@ -696,13 +593,6 @@ resolve_window() {
             ;;
     esac
 }
-# Removes every temp file the current rebuild pass registered in
-# $_HUD_RB_TMPFILES (newline-separated; empty entries skipped) and clears the
-# register. Called on every exit path of rebuild_all_sessions_index — and
-# ALSO from the periodic hook's kill-path trap, because a hook
-# timeout-kill never reaches the rebuild's own cleanup and would otherwise leave
-# three mktemps per killed pass behind (kills are the NORMAL termination mode
-# while the index heals).
 _hud_rb_rmtemps() {
     local _t
     [ -n "${_HUD_RB_TMPFILES:-}" ] || return 0
@@ -714,41 +604,12 @@ EOF
     _HUD_RB_TMPFILES=""
     return 0
 }
-# Assembles + atomically publishes BOTH the per-file index ($2) and the totals
-# cache ($1) from the CALLER's $recomputed via the caller's $tmp_old/$tmp_all/
-# $tmp_rc transport (bash dynamic scoping — those strings run to hundreds of KB
-# and must never cross an argv boundary).
-# Args: $1=cache_file  $2=index_file  $3=ref_file ("" when none).
-#
-# hoisted out of rebuild_all_sessions_index's tail so it can
-# run every N files as a CHECKPOINT, not only once at the end. A pass killed by
-# the hook timeout previously wrote NOTHING, so on a history whose full scan
-# cannot finish inside the timeout, progress was zero forever. It publishes BOTH
-# files on purpose: an index-only checkpoint would leave the totals (and
-# `pending`) frozen exactly while the index churns. Mid-pass totals are as valid
-# as terminal ones — the reduce carries $oldidx forward for unprocessed files.
-#
-# after each publish the index mtime is pinned BACK to the
-# pass-start reference. The next pass's recompute set is `find -newer
-# "$index_file"`, so an advancing mtime would make a file that is (a) already
-# v-current, (b) modified during this pass and (c) not yet reached when the pass
-# is killed invisible to every later pass — neither -newer, nor missing, nor
-# stale-schema — freezing it at its pre-modification sums indefinitely. Pinning
-# is conservative: such a file is merely re-scanned once.
 # shellcheck disable=SC2154  # $recomputed/$tmp_old/$tmp_all/$tmp_rc are the
-# caller's locals, visible here by bash dynamic scoping (see above).
 _hud_write_index_checkpoint() {
     local cache_file="$1" index_file="$2" ref_file="$3"
     local out tmp
     printf '%s' "$recomputed" > "$tmp_rc"
 
-    # Entry schema v2: { reads, writes, inputs, outputs, v }
-    # (+ `attempts` while a file is failing). `outputs` rides THIS bump on
-    # purpose — adding it later would force a v3 and a second full re-migration.
-    # `pending` (R3-5 / §3.5) counts the work still owed: paths with no entry at
-    # all, plus carried entries whose `v` is not current — EXCLUDING the v:-1
-    # permanently-parked failures, which is what lets the composer's `all~`
-    # marker eventually disappear.
     out=$(jq -n --rawfile old "$tmp_old" --rawfile allp "$tmp_all" --rawfile recomp "$tmp_rc" '
         2 as $schema
         | 3 as $maxattempts
@@ -769,7 +630,6 @@ _hud_write_index_checkpoint() {
              ($oldidx[$p] // null) as $o
              | ($rc[$p] // null) as $r
              | (if $r == null then
-                  # Untouched this pass: carry the old entry (and its v) forward.
                   (if $o == null then null
                    else { reads:   ($o.reads   // 0), writes:  ($o.writes  // 0),
                           inputs:  ($o.inputs  // 0), outputs: ($o.outputs // 0),
@@ -777,14 +637,9 @@ _hud_write_index_checkpoint() {
                         + (if ($o.attempts // 0) > 0 then { attempts: $o.attempts } else {} end)
                    end)
                 elif ($r.ok) then
-                  # Success: stamp the current schema, clear any attempt count.
                   { reads: $r.reads, writes: $r.writes, inputs: $r.inputs,
                     outputs: $r.outputs, v: $schema }
                 else
-                  # Failure sentinel: old sums (zeros if never indexed), one more
-                  # attempt, and NO current v — so the known-set filter keeps
-                  # retrying it. After $maxattempts consecutive failures park it
-                  # at v:-1: known (never re-enters the recompute set) but flagged.
                   { reads:   ($o.reads   // 0), writes:  ($o.writes  // 0),
                     inputs:  ($o.inputs  // 0), outputs: ($o.outputs // 0),
                     attempts: (($o.attempts // 0) + 1) }
@@ -801,12 +656,9 @@ _hud_write_index_checkpoint() {
                end)' 2>/dev/null)
     [ -z "$out" ] && return 0
 
-    # Atomic tmp+mv so a concurrent reader never sees a torn file.
     tmp="${index_file}.$$.tmp"
     if echo "$out" | jq -c '.index' > "$tmp" 2>/dev/null; then
         if mv -f "$tmp" "$index_file" 2>/dev/null; then
-            # R3-1 mtime pin — see the header. Best-effort: a touch(1) without
-            # -r just leaves the natural (later) mtime, i.e. today's behaviour.
             [ -n "$ref_file" ] && touch -r "$ref_file" "$index_file" 2>/dev/null
         else
             rm -f "$tmp" 2>/dev/null
@@ -822,30 +674,6 @@ _hud_write_index_checkpoint() {
     fi
     return 0
 }
-# Rebuilds the all-sessions cache incrementally. Sets nothing; writes totals
-# to $2 (cache_file) and a per-file sums index to $3 (index_file), atomically.
-# Optional $4/$5 (win_start/win_end epochs) switch on WINDOWED mode: files whose
-# mtime predates win_start are dropped (they can hold no in-window messages —
-# bounds the scan), and surviving files are re-summed per-message on
-# `.timestamp ∈ [win_start,win_end)`. Per-window-id per-file sums are still
-# immutable (a fixed week/month + an unchanged file = a fixed sum), so the same
-# `-newer` memoization stays valid within a window. With no win args the path is
-# the legacy unbounded immutable-per-file index, byte-identical to before.
-#
-# Why this is not a one-line glob: the old version ran
-#   cat "$HOME/.claude/projects"/*/*.jsonl | timeout 10 jq -s ...
-# which has two fatal flaws once a few hundred sessions accumulate:
-#   1. The glob expands to hundreds of paths, which can overflow the argv
-#      limit, so `cat` dies with "Argument list too long",
-#      stderr is swallowed, jq slurps empty input, and every field sums to 0
-#      (the "all = 0" bug).
-#   2. It re-reads the entire, ever-growing history (100s
-#      of MB) every refresh — far slower than the 10s timeout, which then
-#      kills it and again writes 0.
-# This version scans with `find` (streams, no argv limit), recomputes only the
-# files changed since the last index (`-newer`), and memoizes per-file sums so
-# steady-state refreshes touch just the active session. All bulk data flows
-# through temp files / stdin, never jq args, to stay under the argv limit.
 rebuild_all_sessions_index() {
     local proj_root="$1" cache_file="$2" index_file="$3"
     local win_start="${4:-}" win_end="${5:-}"
@@ -855,35 +683,15 @@ rebuild_all_sessions_index() {
     old_index=$(cat "$index_file" 2>/dev/null)
     echo "$old_index" | jq -e 'type == "object"' >/dev/null 2>&1 || old_index='{}'
 
-    # the pass-start mtime reference, touched into existence
-    # BEFORE the first `find` below. _hud_write_index_checkpoint pins
-    # $index_file back to it after every publish — see that function's header
-    # for why an advancing index mtime silently freezes files modified mid-pass.
-    # Registered in $_HUD_RB_TMPFILES so a caller killed mid-pass (the periodic
-    # hook's timeout) can still reap it.
     ref_file=$(mktemp 2>/dev/null) || ref_file=""
     _HUD_RB_TMPFILES="$ref_file"
 
-    # Current transcripts (one dir level down). `find` streams paths, so this
-    # never hits the argv limit the glob did.
     all_paths=$(find "$proj_root" -mindepth 2 -maxdepth 2 -name '*.jsonl' 2>/dev/null)
     if [ -z "$all_paths" ]; then
         _hud_rb_rmtemps
         return 0
     fi
 
-    # Windowed mode: drop files whose mtime predates the window start — none of
-    # their messages can fall in [start,end), so this only bounds the scan, it
-    # never changes the result. The `all` path skips this and keeps every file.
-    #
-    # The mtime filter MUST run inside a single `find`, not a bash stat-per-file
-    # loop: each `stat` is a separate process, and on a large history (1000+
-    # transcripts) that is 1000+ process spawns — on Git-Bash/Windows that alone
-    # overruns the render timeout, so the backgrounded rebuild never finishes and
-    # the per-window cache stays at 0 (the "week/month row renders 0" bug). We
-    # use a reference file + POSIX `-newer` (portable GNU/BSD) rather than the
-    # GNU-only `-newermt`; the reference mtime is win_start-1 so the boundary
-    # stays inclusive (>=), matching the per-message [start,end) test below.
     if [ -n "$win_start" ]; then
         local _ref="" _reffail=""
         _ref=$(mktemp 2>/dev/null) || _reffail=1
@@ -895,9 +703,6 @@ rebuild_all_sessions_index() {
         if [ -z "$_reffail" ]; then
             all_paths=$(find "$proj_root" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$_ref" 2>/dev/null)
         fi
-        # If the reference file could not be built, all_paths keeps the unbounded
-        # list: the per-message jq still yields a correct windowed sum, only the
-        # scan is unbounded — a slow-but-correct render beats a 0.
         [ -n "$_ref" ] && rm -f "$_ref" 2>/dev/null
         if [ -z "$all_paths" ]; then
             _hud_rb_rmtemps
@@ -905,33 +710,6 @@ rebuild_all_sessions_index() {
         fi
     fi
 
-    # Files to recompute: those modified since the last index write (so the
-    # active session and any new files), or everything on a cold first run.
-    #
-    # PLUS a bounded backfill of transcripts ABSENT from the carried-forward
-    # index. A file that predates the index's first write and was
-    # never itself the freshly-written active transcript is never `-newer`, so
-    # without this it is never recomputed and — because it never entered
-    # $oldidx either — is permanently dropped from the aggregate: the reduce
-    # below skips any path that is neither in $rc nor $oldidx. On a large
-    # history whose cold full-scan never completed, the "all" row then reflects
-    # only the handful of files that happened to be the active transcript at a
-    # render (observed: 6 of 1812 files → a stuck, implausibly-low total).
-    # The backfill is BOUNDED per rebuild (override
-    # HIMMEL_STATUSLINE_BACKFILL_MAX); the index grows monotonically (a
-    # backfilled file's mtime predates the new index write, so it is carried
-    # forward, not re-scanned), so the aggregate heals over successive passes.
-    # The default is 50, not 400: at a measured 71ms/file
-    # that is ~3.5s, ~35% of a 10s hook, where 400 was 28.4s (2.8x over) and
-    # therefore never completed. With checkpointing this is a latency knob, not
-    # a correctness one.
-    #
-    # COLD START is bounded too: the recompute set starts EMPTY
-    # (not `$all_paths`, unbounded), and the backfill below is hoisted
-    # OUT of the `-f "$index_file"` guard so it runs unconditionally. The old
-    # cold scan could not finish inside the hook timeout, was killed, wrote
-    # nothing, and so left the next pass cold too — a permanent 0. Cold start is
-    # now simply "empty index + BACKFILL_MAX files per pass".
     recompute_paths=""
     if [ -f "$index_file" ]; then
         recompute_paths=$(find "$proj_root" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$index_file" 2>/dev/null)
@@ -941,29 +719,9 @@ rebuild_all_sessions_index() {
     if [ "$backfill_max" -gt 0 ]; then
         local tmp_known missing
         tmp_known=$(mktemp 2>/dev/null) || tmp_known=""
-        # Registered like every other mktemp in this function: the jq/sort/comm
-        # window below is long enough to be killed through, and a timeout-kill
-        # IS the normal termination mode while the index heals — so the inline
-        # `rm -f` after the pipeline is not sufficient on its own.
         [ -n "$tmp_known" ] && _HUD_RB_TMPFILES="$ref_file
 $tmp_known"
         if [ -n "$tmp_known" ]; then
-            # Known = paths already in the index AT THE CURRENT SCHEMA.
-            # `v` is stamped INSIDE each entry value (so `keys[]` is
-            # never polluted): v=2 = deduped accounting, v=-1 = a file that
-            # failed to parse N times running (permanently parked). Anything
-            # else — a pre-dedup v=1 entry, or a failure sentinel with no v —
-            # is deliberately NOT known, so `comm -23` classifies it as
-            # missing and it re-enters the SAME bounded backfill machinery.
-            # That one query line is the whole re-migration.
-            # `tr -d` strips CR: a native-Windows jq (jq-1.8.2 via winget)
-            # writes CRLF, and unlike a single-line `$(…)` — where bash eats
-            # the trailing \r\n — a multi-line pipeline keeps a \r on EVERY
-            # line. `comm -23` then matches nothing, so every path looks
-            # missing and the backfill re-scans BACKFILL_MAX files every
-            # pass forever. Pre-existing (the old `keys[]?` had it too) and
-            # invisible because "recompute everything" is merely slow, not
-            # wrong — but it would make the schema filter above a no-op.
             printf '%s\n' "$old_index" \
                 | jq -r 'to_entries[]?
                          | (.value | if type == "object" then (.v // 1) else 1 end) as $v
@@ -979,11 +737,6 @@ $tmp_known"
         fi
     fi
 
-    # Assemble/publish transport. Created BEFORE the recompute loop (it used to
-    # sit after it) because the loop now CHECKPOINTS through
-    # _hud_write_index_checkpoint every N files, and each checkpoint re-runs the
-    # assemble jq over these same three files. Everything large flows through
-    # them, never through jq args.
     tmp_old=$(mktemp 2>/dev/null) || tmp_old=""
     tmp_all=$(mktemp 2>/dev/null) || tmp_all=""
     tmp_rc=$(mktemp  2>/dev/null) || tmp_rc=""
@@ -998,16 +751,6 @@ $tmp_rc"
     printf '%s'   "$old_index" > "$tmp_old"
     printf '%s\n' "$all_paths" > "$tmp_all"
 
-    # Recompute changed files one at a time →
-    # path<TAB>reads<TAB>writes<TAB>inputs<TAB>outputs (5 fields), or the
-    # 2-field failure sentinel path<TAB>FAIL. Cheap in steady state (usually
-    # just the active transcript).
-    #
-    # CHECKPOINT every $ckpt_every files (override
-    # HIMMEL_STATUSLINE_CHECKPOINT_EVERY): the pass is normally terminated by
-    # the hook's timeout kill, and a single terminal `mv` meant such a pass
-    # persisted NOTHING. Checkpointing makes progress monotonic regardless of
-    # how the budget compares to the timeout.
     recomputed=""
     if [ -n "$recompute_paths" ]; then
         local fpath sums line ckpt_every processed
@@ -1016,44 +759,16 @@ $tmp_rc"
         processed=0
         while IFS= read -r fpath; do
             [ -z "$fpath" ] && continue
-            # LIVENESS HEARTBEAT. A caller holding a lock over
-            # this rebuild — scripts/hooks/refresh-statusline-caches-periodic.sh
-            # — defines _hud_rb_heartbeat to re-stamp its lock. Without it a pass
-            # that legitimately runs past that reaper's age threshold looks
-            # exactly like a leaked lock and gets reaped out from under itself,
-            # letting a second refresher start on top of the first. Called
-            # per-file rather than per-checkpoint on purpose: a pass with fewer
-            # files than $ckpt_every never checkpoints at all, so a
-            # checkpoint-only heartbeat would go quiet in precisely the
-            # slow-and-few case the reap protects against. The contract on the
-            # callback is that it must be SPAWN-FREE (builtin write, no touch(1))
-            # — this runs once per file inside the hot path. Optional by design:
-            # the legacy bar defines no such function and the `command -v` guard
-            # makes it a no-op there.
             command -v _hud_rb_heartbeat >/dev/null 2>&1 && _hud_rb_heartbeat
             if [ -n "$win_start" ]; then
-                # Windowed: dedup over the FULL row stream FIRST (the
-                # consecutive-fingerprint fallback needs the original row
-                # adjacency; filtering first would fuse two distinct id-less
-                # messages), then keep the winners whose timestamp falls in
-                # [win_start, win_end). Fractional ".000Z" is stripped before
-                # fromdateiso8601; an unparseable timestamp → -1 → excluded.
                 sums=$(jq -rs --argjson s "$win_start" --argjson e "$win_end" \
                     "$_HUD_DEDUP_JQ"' dedup_usage
                      | map(select((.t | sub("\\.[0-9]+Z$";"Z") | fromdateiso8601? // -1) as $te
                                   | $te >= $s and $te < $e))
                      | sum4 | @tsv' "$fpath" 2>/dev/null)
             else
-                # Unwindowed: dedup ONLY, no timestamp filter. Rows here
-                # legitimately carry no `.timestamp`, and a winner-filter would
-                # silently drop every one of them (→ a 0 total).
                 sums=$(jq -rs "$_HUD_DEDUP_JQ"' dedup_usage | sum4 | @tsv' "$fpath" 2>/dev/null)
             fi
-            # jq failure (corrupt/oversized file, or a torn read of the live
-            # transcript mid-append) → a SENTINEL row, never a zero row: a zero
-            # entry OVERRIDES the carried-forward value and drags the aggregate
-            # below true. The assemble below carries the old sums and bumps
-            # `attempts` instead; `attempts` resets on the next success.
             [ -z "$sums" ] && sums="FAIL"
             line=$(printf '%s\t%s' "$fpath" "$sums")
             recomputed="${recomputed}${line}"$'\n'
@@ -1066,16 +781,10 @@ $recompute_paths
 EOF
     fi
 
-    # Final publish. Also the ONLY publish when nothing was recomputed —
-    # deletions and carried-forward entries still have to reach the index and
-    # the totals — and the one that lands the tail of a chunk shorter than
-    # $ckpt_every.
     _hud_write_index_checkpoint "$cache_file" "$index_file" "$ref_file"
     _hud_rb_rmtemps
     return 0
 }
-# Returns all-sessions cache totals, refreshing via a single locked background
-# rebuild (30s throttle). Sets: all_reads all_writes all_inputs
 read_all_sessions_cache_stats() {
     local period="${1:-all}"
     all_reads=0; all_writes=0; all_inputs=0
@@ -1083,8 +792,6 @@ read_all_sessions_cache_stats() {
     local window_id window_start window_end
     resolve_window "$period"
 
-    # For period=all, window_id="all-stats" → the legacy filenames are
-    # reproduced byte-for-byte; week/month get their own per-window files.
     local cache_file="/tmp/claude/cache-${window_id}.json"
     local index_file="/tmp/claude/cache-${window_id}-index.json"
     local cache_max_age=30
@@ -1101,14 +808,11 @@ read_all_sessions_cache_stats() {
 
     if $needs_refresh; then
         local proj_root="$HOME/.claude/projects" lock="${index_file}.lock"
-        # Clear a stale lock left by a crashed rebuild so refresh can't wedge.
         if [ -d "$lock" ]; then
             local lock_mtime
             lock_mtime=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || echo 0)
             [ "$(( $(date +%s) - lock_mtime ))" -gt 300 ] && rmdir "$lock" 2>/dev/null
         fi
-        # mkdir is atomic → exactly one rebuild at a time; prevents pile-up
-        # while a slow cold-start scan of a large history is in flight.
         if mkdir "$lock" 2>/dev/null; then
             local _pr="$proj_root" _cf="$cache_file" _if="$index_file" _lk="$lock"
             local _ws="$window_start" _we="$window_end" _wid="$window_id"
@@ -1122,11 +826,9 @@ read_all_sessions_cache_stats() {
         fi
     fi
 
-    # Return last cached totals immediately (may be one render stale during refresh).
     [ ! -f "$cache_file" ] && return
     local data joined US=$'\037'
     data=$(cat "$cache_file" 2>/dev/null) || return
-    # One jq pass.
     joined=$(printf '%s' "$data" | jq -r --arg sep "$US" '[(.reads // 0), (.writes // 0), (.inputs // 0)] | map(tostring) | join($sep)' 2>/dev/null)
     [ -n "$joined" ] || return
     IFS="$US" read -r all_reads all_writes all_inputs <<EOF
@@ -1136,9 +838,6 @@ EOF
     [ -n "$all_writes" ] || all_writes=0
     [ -n "$all_inputs" ] || all_inputs=0
 }
-# Assembles cache display lines (TTL bars + session + all-sessions rows).
-# Sets: cache_lines (multi-line string with ANSI codes)
-# Args: $1=transcript_path  $2=model_id  $3=session_cost_usd
 build_cache_lines() {
     local transcript_path="$1" model_id="$2" session_cost="${3:-}"
     local read_savings_rate write_overhead_rate
@@ -1150,17 +849,9 @@ build_cache_lines() {
     read_session_cache_stats "$transcript_path"
     get_model_savings_rate "$model_id"
 
-    # a trailing `?` on the net flags a model priced by the *)
-    # fallback (Sonnet rates as a guess) so the operator does not read a guess
-    # as a fact. Recognised models render unchanged — model_rate_known stays 1.
-    # Fail-safe default so an unset flag never spuriously marks a recognised row.
     local net_q=""
     [ "${model_rate_known:-1}" -eq 0 ] && net_q="?"
 
-    # ── TTL lines ──────────────────────────────────────────
-    # Compute both tiers up front, then hide an *expired* tier when the other
-    # is still live — otherwise a single early 5m-cache write leaves a permanent
-    # "5m-cache expired" row cluttering an otherwise-1h-cache session.
     local ttl_lines=""
     local h1_str="" h1_pct=0 m5_str="" m5_pct=0
     local present_1h=false present_5m=false h1_live=false m5_live=false
@@ -1192,7 +883,6 @@ build_cache_lines() {
         ttl_lines+="$(format_ttl_line "5m-cache" "$m5_str" "$m5_pct")"
     fi
 
-    # ── Session stats line ─────────────────────────────────
     local r_fmt w_fmt hit_pct net_usd net_abs net_sign net_color
     r_fmt=$(format_tokens "$sess_reads")
     w_fmt=$(format_tokens "$sess_writes")
@@ -1221,10 +911,6 @@ build_cache_lines() {
     sess_line+="${dim}hit:${reset}${white}${hit_pct}%${reset}  "
     sess_line+="${dim}net${reset} ${net_color}${net_sign}\$${net_abs}${net_q}${reset}${cost_part}"
 
-    # ── All-sessions stats line ────────────────────────────
-    # Bottom-row period: week | month | all (default all). An
-    # invalid value renders the `all` label and resolve_window falls back to
-    # the all-stats window, so the row degrades to the unchanged default.
     local period="${HIMMEL_STATUSLINE_PERIOD:-all}"
     read_all_sessions_cache_stats "$period"
     local ar_fmt aw_fmt all_hit all_net all_abs all_sign all_color
@@ -1244,8 +930,6 @@ build_cache_lines() {
         all_sign="-"; all_color="$red"
     fi
 
-    # Label = active period, padded to the session-row label width (9 cols).
-    # The `all` arm is byte-identical to the original line.
     local all_line
     case "$period" in
         week)  all_line="${white}week${reset}     " ;;
@@ -1258,9 +942,7 @@ build_cache_lines() {
 
     cache_lines="${ttl_lines}${sess_line}\n${all_line}"
 }
-# ── End cache metrics functions ──────────────────────────
 
-# ── Output ──────────────────────────────────────────────
 build_cache_lines "$transcript_path" "$model_id" "$session_cost"
 printf "%b" "$line1"
 [ -n "$rate_lines" ] && printf "\n\n%b" "$rate_lines"

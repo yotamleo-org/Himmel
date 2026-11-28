@@ -3,7 +3,6 @@
 # shellcheck disable=SC2034,SC2154  # SEQS and SEED are set by the sourcing part
 
 R="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# wall-clock budget: 120 s on a workstation; the shared CI runner measured 191-198 s, and up to 319 s under load on 2026-10-21, so CI gets 640 s (2x the loaded measurement); the macOS runner under a full cadence run measured 788-840 s on 2026-10-28, so it is 960 s
 CI_BUDGET=960
 BUDGET="${SEQ_BUDGET_SECS:-$([ -n "${CI:-}" ] && echo "$CI_BUDGET" || echo 120)}"
 SEED=6626
@@ -26,8 +25,6 @@ while [ $# -gt 0 ]; do
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
-# --check-budget <elapsed>: exit 0 iff that elapsed time is within the budget
-# (SEQ_BUDGET_SECS when set, else the CI budget); runs without the 5-minute suite
 within_budget() { [ "$1" -le "$2" ]; }
 [ -z "$CHECK" ] || { within_budget "$CHECK" "${SEQ_BUDGET_SECS:-$CI_BUDGET}"; exit $?; }
 
@@ -41,12 +38,9 @@ REALNODE="$(command -v node || true)"
 if [ -n "$KEEP" ]; then TMP="$KEEP"; mkdir -p "$TMP"; else TMP="$(mktemp -d "${TMPDIR:-/tmp}/adopt-sequences.XXXXXX")" || exit 1; TMP="$(cd "$TMP" && pwd -P)" || exit 1; fi
 [ -n "$KEEP" ] || trap 'rm -rf "$TMP"' EXIT
 
-# Paths whose presence after an uninstall is NOT a defect: the provenance
-# ledger and its backups are the uninstall's own record.
 ALLOWLIST_RE='^(home/\.himmel(/|$)|home/\.claude/himmel(/|$)|home/\.claude/plugins(/|$)|.*\.himmel-uninstall-backup$)'
 
-# ── the stateful claude stub ────────────────────────────────────────────────
-write_stub() { # $1 = bin dir
+write_stub() {
   cat > "$1/claude" <<'STUB_EOF'
 #!/usr/bin/env bash
 # Stateful pure-bash `claude plugin ...` stub. State lives in $STUB_STATE:
@@ -122,9 +116,6 @@ STUB_EOF
   chmod 755 "$1/claude" || return 1
 }
 
-# ── fixture ─────────────────────────────────────────────────────────────────
-# new_fixture <dir>: HOME + project + hermetic bin, holding operator state the
-# restore must give back.
 new_fixture() {
   local d="$1" t
   mkdir -p "$d/home/.claude" "$d/proj/.claude" "$d/bin" "$d/state"
@@ -144,8 +135,6 @@ new_fixture() {
   chmod 755 "$d/proj/.git/hooks/pre-commit" || return 1
 }
 
-# snapshot <X> <out>: type+mode+symlink target+path for everything under home/ and proj/,
-# plus sha256 of each file; proj/.git is limited to hooks/ and config.
 snapshot() {
   ( cd "$1" || exit 1
     find home proj -mindepth 1 \
@@ -157,7 +146,6 @@ snapshot() {
       -o -type f -exec sha256sum {} + | sort -k2 ) > "$2"
 }
 
-# Compare JSON values, not formatting; strict mode tolerates no leftover keys.
 norm_settings() {
   jq -S --argjson strict "$STRICT" '
     if $strict == 1 then . else
@@ -167,7 +155,6 @@ norm_settings() {
     end' "$1" 2>/dev/null || cat "$1"
 }
 
-# remaining <X> <before> -> prints the paths that differ from the pre-install snapshot, allowlist aside
 remaining() {
   local d="$1" after="$1/snap.now" p pre
   snapshot "$d" "$after"
@@ -191,8 +178,6 @@ remaining() {
   done || true
 }
 
-# ── verbs ───────────────────────────────────────────────────────────────────
-# Each verb appends one line per assertion to $X/rows: "ok <what>" / "bad <what>".
 row() { echo "$1 $2" >> "$X/rows"; }
 
 fixture_env() {
@@ -201,17 +186,13 @@ fixture_env() {
   unset HIMMEL_PROVENANCE_DIR STUB_FAIL_AT STUB_UNDECLARED
 }
 
-# graphify, rtk, the hermes checkout and lanes, bun, uv, gitleaks, shellcheck, gh, the scheduler backend, npm and the built jira CLI are host tools adopt neither writes nor
-# removes, and a CI runner lacks them; codex-cli "never provisioned" is the fixture's missing codex
-# cache. Every other red stays.
-status_unexpected_red() { # <status output>: the red lines that are not a host tool
+status_unexpected_red() {
   grep -E '(^|[[:space:]])red([[:space:]]|$)' "$1" | grep -vE '(^|[[:space:]])red[[:space:]]+(graphify|hermes-checkout|hermes-lanes|rtk|jira-cli-dist-build|bun|uv|gitleaks|shellcheck|gh|scheduler-backend|npm-less-node)([[:space:]]|$)'
 }
-doctor_unexpected_item() { # <doctor output>: the bullet items that are not a host tool or codex-cli
+doctor_unexpected_item() {
   grep -E '^ +· ' "$1" | grep -vE '^ +· (red/graphify|red/hermes-checkout|red/hermes-lanes|red/rtk|degraded/codex-cli|red/jira-cli-dist-build|red/bun|red/uv|red/gitleaks|red/shellcheck|red/gh|red/scheduler-backend|red/npm-less-node)([: ]|$)'
 }
 
-# a fake red must still fail the filters while the host-tool reds pass them
 filter_selftest() {
   local f="$TMP/filter.out"
   printf '  red  graphify  not found\n' > "$f"
@@ -234,7 +215,7 @@ filter_selftest() {
   [ -n "$(doctor_unexpected_item "$f")" ] || { echo "FAIL: filter self-test: a fake red/foo passed the doctor filter"; return 1; }  # vacuous-path-ok: parent shell, real PATH
 }
 
-check_green() { # <scope> <label>
+check_green() {
   local scope="$1" label="$2" cwd="$R" out rc
   mkdir -p "$HOME/.claude/himmel"
   printf '{"role":"adopter","tier":"standard","scope":"%s","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' \
@@ -251,7 +232,7 @@ check_green() { # <scope> <label>
   else row bad "$label: doctor not green: $(grep -E 'FAIL' "$out" | head -2 | tr '\n' ';')$(doctor_unexpected_item "$out" | cut -c1-200 | head -5 | tr '\n' ';')"; fi
 }
 
-v_adopt() { # <scope> <label> [fail-at-k]
+v_adopt() {
   local scope="$1" label="$2" k="${3:-}" rc
   : > "$X/state/calls"
   rm -f "$X/state/injected"
@@ -264,7 +245,7 @@ v_adopt() { # <scope> <label> [fail-at-k]
   else row bad "$label: adopt rc=$rc: $(tail -3 "$X/adopt.out" | tr '\n' ';')"; fi
 }
 
-v_uninstall() { # <label> [extra uninstall flags]
+v_uninstall() {
   local label="$1" rc left n; shift
   ( cd "$X/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks "$@" </dev/null ) > "$X/un.out" 2>&1
   rc=$?
@@ -278,7 +259,7 @@ v_uninstall() { # <label> [extra uninstall flags]
   MUST_PASS=0
 }
 
-v_tamper() { # corrupt every backup holding the JSON null a container is restored from, so the restore is declined
+v_tamper() {
   local f n=0
   for f in "$HOME"/.himmel/provenance-backups/*/*; do
     if [ -f "$f" ] && [ "$(jq -c . "$f" 2>/dev/null)" = null ]; then
@@ -289,13 +270,13 @@ v_tamper() { # corrupt every backup holding the JSON null a container is restore
   else row bad "tamper: no null backup was corrupted"; fi
 }
 
-run_seq() { # <id> <verbs...>   (runs in a subshell; results in $X/rows)
+run_seq() {
   local id="$1" verb i=0; shift
   X="$(mktemp -d "$TMP/seq.XXXXXX")" || exit 1
   printf '%s' "$X" > "$TMP/$id.dir"
   new_fixture "$X" || { echo "fixture setup failed" >&2; exit 1; }
   fixture_env
-  if [ "${1:-}" = N ]; then # explicit-null container, seeded before the pre-install snapshot
+  if [ "${1:-}" = N ]; then
     shift
     jq '.hooks = null' "$X/home/.claude/settings.json" > "$X/s.n" && mv "$X/s.n" "$X/home/.claude/settings.json"
   fi
@@ -324,8 +305,7 @@ run_seq() { # <id> <verbs...>   (runs in a subshell; results in $X/rows)
 }
 
 
-# generated sequences: LCG over the verb alphabet, seeded
-gen_seq() { # <n> -> "verbs"
+gen_seq() {
   local s="$1" i len out="" v
   local -a alpha=(A P U X F4 F12)
   s=$(( (s * 1103515245 + 12345) & 0x7fffffff )); len=$(( 3 + s % 3 ))

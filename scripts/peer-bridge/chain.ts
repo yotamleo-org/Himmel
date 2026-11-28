@@ -21,8 +21,6 @@ export class Chain {
     return run;
   }
 
-  // Appends in order, then commits. A failed append throws before the commit
-  // runs, so a caller's offset never moves past a record that was not written.
   async appendThenCommit(items: { file: string; rec: Record<string, any> }[], commit: () => Promise<void>): Promise<void> {
     for (const it of items) await this.append(it.file, it.rec);
     await commit();
@@ -46,9 +44,6 @@ export class Chain {
     } finally { await handle.close(); }
   }
 
-  // A trailing line with no newline is a write the crash cut short. Nothing
-  // downstream saw it (offsets and intents commit only after an append), so it
-  // is cut off rather than left to wedge every later append.
   private async readTail(handle: Handle): Promise<{ n: number; h: string }> {
     const buf = await handle.readFile();
     if (buf.length === 0) return { n: 0, h: "" };
@@ -183,9 +178,6 @@ export function tapSigOk(confDir: string, t: TapFields, sig: string): boolean {
 let spoolSeq = 0;
 const defaultSpoolName = () => `${Date.now()}-${String(spoolSeq++ % 1e6).padStart(6, "0")}-${randomBytes(4).toString("hex")}.json`;
 
-// The file appears under its final name only once complete, and an existing
-// name is refused (link fails with EEXIST), so the poller never reads a half
-// record and a submission never overwrites another.
 export function submitSpool(peerDir: string, rec: SpoolRec, nameFn: () => string = defaultSpoolName): string {
   const name = nameFn();
   const dir = join(peerDir, "spool");
@@ -244,9 +236,6 @@ export class PidLockError extends Error {
   constructor(public pid: number) { super(`another peer-bridge poller is running (pid ${pid})`); this.name = "PidLockError"; }
 }
 
-// A process's start identity: with the pid it tells a live holder from a reused
-// pid. Linux: /proc/<pid>/stat field 22. macOS: ps lstart, pinned to the C
-// locale and UTC so the caller's TZ never changes the string.
 export function startIdentity(pid: number, platform: string = process.platform): string | null {
   if (platform === "linux") {
     try {

@@ -58,10 +58,6 @@ function num(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-// Ceiling on the SessionEnd transcript read. The largest transcript in the
-// live corpus is 69 MB and reads + parses in 82 ms, so this bound never fires
-// in practice — it exists only so a pathological file cannot wedge a teardown
-// hook against its timeout.
 export const TRANSCRIPT_MAX_BYTES = 200 * 1024 * 1024;
 
 export type TranscriptStats = {
@@ -76,15 +72,6 @@ export type TranscriptStats = {
   context_tokens: number | null;
 };
 
-// ONE bounded pass over the session transcript, for the fields the hook
-// payload does not carry (model, effort, token usage, tool-call counts).
-//
-// Transcript shape is the one `tool-call-census.sh` already documents, checked
-// again 2026-08-22: assistant records carry `message.model`, a top-level
-// `effort`, `message.usage`, and `message.content[]` blocks of
-// `type:"tool_use"`; tool results arrive as `type:"tool_result"` blocks with
-// `.is_error`.
-//
 export function readTranscriptStats(path: string | null): TranscriptStats | null {
   if (!path || !existsSync(path)) return null;
   if (statSync(path).size > TRANSCRIPT_MAX_BYTES) return null;
@@ -102,9 +89,6 @@ export function readTranscriptStats(path: string | null): TranscriptStats | null
   let contextTokens: number | null = null;
 
   for (const line of text.split("\n")) {
-    // Prefilter before JSON.parse: only assistant records, and records
-    // carrying a tool_result block, hold anything this pass wants. On a 69 MB
-    // transcript that is ~700 parses instead of ~30 000.
     if (!line.includes('"type":"assistant"') && !line.includes('"tool_result"')) continue;
     let rec: Record<string, any>;
     try {
@@ -131,8 +115,6 @@ export function readTranscriptStats(path: string | null): TranscriptStats | null
       inputTokens += num(usage.input_tokens);
       outputTokens += num(usage.output_tokens);
       cacheReadTokens += num(usage.cache_read_input_tokens);
-      // Overwritten every turn on purpose: the LAST turn is the one that says
-      // how full the context window was when the session ended.
       contextTokens = num(usage.input_tokens) + num(usage.cache_read_input_tokens)
         + num(usage.cache_creation_input_tokens);
     }
@@ -157,9 +139,6 @@ function toolInputOf(payload: Record<string, unknown>): Record<string, unknown> 
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
 }
 
-// Exported for unit tests: the whole payload -> row decision, with no I/O.
-// Returns null when the payload cannot produce a usable row (no session id) —
-// a silent skip, never a fabricated record.
 export function recordFromPayload(
   event: HookEvent,
   payload: Record<string, unknown>,
@@ -196,9 +175,6 @@ export function recordFromPayload(
       ended_at: nowIso,
       reason: normalizeEndReason(payload.reason),
       permission_mode: str(payload.permission_mode),
-      // Payload first (a future harness build may start carrying these),
-      // transcript second. Never a guess: no stats and no payload field is
-      // null, not a default.
       model: str(payload.model) ?? stats?.model ?? null,
       effort: str(payload.effort) ?? stats?.effort ?? null,
       duration_s: stats?.duration_s ?? null,
@@ -238,9 +214,6 @@ export function recordFromPayload(
   };
 }
 
-// Exported for unit tests: env + argv -> row decision, no I/O. Returns null
-// when CLAUDE_CODE_SESSION_ID is absent/blank — a silent skip, matching
-// recordFromPayload's "no session id, no row" contract.
 export function recordSessionClose(
   env: Record<string, string | undefined>,
   argv: readonly string[],
@@ -272,10 +245,6 @@ function main(): void {
   const event = process.argv[2];
   if (!isHookEvent(event)) return;
 
-  // Session-close is not a hook payload verb and takes no
-  // stdin (the session that calls it is still alive, mid close-protocol —
-  // there is no payload to read). Handled entirely separately from the
-  // stdin-driven hook path below.
   if (event === "session-close") {
     const row = recordSessionClose(process.env, process.argv, utcIso());
     if (!row) return;
@@ -289,13 +258,6 @@ function main(): void {
 
   let payload: Record<string, unknown>;
   try {
-    // SYNCHRONOUS ON PURPOSE. This used to be
-    // `await Bun.stdin.text()` inside a floating `main().catch().finally()`.
-    // Under Bun 1.4.0 a pending stdin read does not ref the event loop, so Bun
-    // drained the loop and exited 0 BEFORE stdin was ever consumed: every hook
-    // invocation "succeeded" and wrote nothing, and the ledger went quiet for
-    // five days without leaving one line of evidence anywhere. A blocking fd-0
-    // read cannot lose that race.
     const parsed = JSON.parse(readFileSync(0, "utf8")) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
     payload = parsed as Record<string, unknown>;
@@ -309,15 +271,11 @@ function main(): void {
   } catch {
     host = null;
   }
-  // Enrichment is SessionEnd-only: at SessionStart the transcript is empty or
-  // absent, so there is nothing to read and nothing to pay for.
   let stats: TranscriptStats | null = null;
   if (event === "session-end") {
     try {
       stats = readTranscriptStats(str(payload.transcript_path));
     } catch (err) {
-      // A transcript this hook cannot read costs the enriched fields, not the
-      // row: the v2 end row still lands, with nulls.
       logSessionRunError(event, err);
     }
   }
@@ -327,9 +285,6 @@ function main(): void {
 }
 
 if (import.meta.main) {
-  // Belt and braces on the fail-open contract: even an unexpected throw inside
-  // main() (a full disk, a permission error on the ledger dir) exits 0 — but
-  // it now leaves a line behind first.
   try {
     main();
   } catch (err) {

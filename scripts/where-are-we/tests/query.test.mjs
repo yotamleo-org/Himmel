@@ -27,7 +27,7 @@ test('--branch that resolves behaves as --for', () => {
 
 test('--branch main falls back to global (no random assign)', () => {
   const r = query(state, { mode: 'branch', name: 'main' });
-  assert.ok(Array.isArray(r.inFlight));   // global shape
+  assert.ok(Array.isArray(r.inFlight));
   assert.equal(r.item, undefined);
 });
 

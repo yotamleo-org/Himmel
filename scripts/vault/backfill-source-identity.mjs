@@ -100,10 +100,6 @@ function loadNotes(vaultRoot) {
 }
 
 function ghGraphqlBatch(rawKeys) {
-  // rawKeys: lowercased "owner/repo" strings. Build one aliased query per
-  // batch of GRAPHQL_BATCH_SIZE repos; alias index maps back to the raw key.
-  // ghDataByRawKey carries the full { nameWithOwner, oid, pushedAt, stars }
-  // reply; canonicalNameByRawKey is the string-only projection applyCanonicalRenames needs.
   const ghDataByRawKey = new Map();
   const canonicalNameByRawKey = new Map();
   let apiCalls = 0;
@@ -122,7 +118,7 @@ function ghGraphqlBatch(rawKeys) {
     try {
       out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
     } catch (e) {
-      out = e.stdout ? e.stdout.toString() : null; // gh exits non-zero on partial GraphQL errors but still returns data
+      out = e.stdout ? e.stdout.toString() : null;
     }
     apiCalls++;
     if (!out) continue;
@@ -144,8 +140,6 @@ function ghGraphqlBatch(rawKeys) {
   return { ghDataByRawKey, canonicalNameByRawKey, apiCalls };
 }
 
-// Authenticated README API — the same endpoint luna-ingest reads — so private
-// repos and non-standard README names resolve and both paths hash one document.
 function fetchReadmeSha256(nameWithOwner) {
   try {
     const out = execFileSync("gh", ["api", `repos/${nameWithOwner}/readme`, "--jq", ".content"], {
@@ -226,10 +220,6 @@ async function main() {
         existingPushedAt: note.existingPushedAt,
         newPushedAtDate,
       });
-      // Re-read immediately before writing rather than patching the content
-      // captured at loadNotes() time: a full run walks hundreds of repos
-      // through sequential network calls, and patching stale content would
-      // silently clobber an edit made to the note during that window.
       const sourceContent = args.apply ? readFileSync(note.absPath, "utf8") : note.content;
       const { content, changed } = patchFrontmatter(sourceContent, fields);
       states.add(
@@ -248,8 +238,6 @@ async function main() {
         else console.log(`DRY would update: ${note.path}`);
       }
     }
-    // Repo-level verdict: any note showing a move wins; else any confirmed
-    // (full-precision) match; else date-only evidence, reported on its own.
     if (states.has("moved")) reposMoved++;
     else if (states.has("unchanged")) reposUnchanged++;
     else if (states.has("date-only")) reposDateOnly++;

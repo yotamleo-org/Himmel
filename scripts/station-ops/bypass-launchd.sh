@@ -118,7 +118,6 @@ if [ -z "$CHECK" ] && [ "$until" = forever ]; then
     OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]] || die "no operator id (allowFrom[0]) in $ACCESS"
 elif [ -z "$CHECK" ]; then
 [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--until wants YYYY-MM-DD"
-# BSD date (macOS) has no -d; probe for its -j -f form once, so GNU date keeps the form it always used.
 if date -j -f %Y-%m-%d 2000-01-01 +%s >/dev/null 2>&1; then
     EXPIRES="$(date -u -j -f '%Y-%m-%d %H:%M:%S' "$until 00:00:00" +%s 2>/dev/null)" || die "--until $until is not a date"
 else
@@ -154,14 +153,12 @@ GRANTABLE=$(awk -F'\t' 'NR == FNR { r[$1] = 1; next } ($2 == "grant" || $2 == "d
 grantable=$(printf '%s\n' "$GRANTABLE" | grep -c .)
 strip=()
 while IFS= read -r n; do strip+=(-u "$n"); done < <({ printf '%s\n' "$REG_NAMES"; printf '%s\n' "$TIER_ROWS" | cut -f1; compgen -e | grep -E '_OK$|_BYPASS'; } | sort -u)
-# macOS has no /run/user (and a read-only /run): its default is the per-user TMPDIR.
 if [ "$(uname -s)" = Darwin ]; then
     if [ -n "$MANAGED" ]; then run_dir_default="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; else run_dir_default="${TMPDIR:-/tmp}"; fi
     run_dir_default="${run_dir_default%/}"
 else run_dir_default="/run/user/$(id -u)"; fi
 W="${XDG_RUNTIME_DIR:-$run_dir_default}/himmel-chief/gen-briefs"
 sha256_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | cut -d" " -f1; }
-# setsid is util-linux; stock macOS has perl, whose POSIX::setsid does the same before exec.
 if command -v setsid >/dev/null 2>&1; then DETACH=(setsid nohup)
 elif command -v perl >/dev/null 2>&1; then DETACH=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' nohup)
 else DETACH=(nohup); fi

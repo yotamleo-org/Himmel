@@ -11,7 +11,6 @@ const VALID1 = { ts: '2026-06-21T00:00:00Z', source: 'jira', key: 'HIMMEL-1', ki
 const VALID2 = { ts: '2026-06-21T00:01:00Z', source: 'pr', key: '#42', kind: 'pr' };
 const INVALID_NO_KIND = { ts: '2026-06-21T00:02:00Z', source: 'jira', key: 'HIMMEL-2' };
 
-// Test 1: writes valid records
 test('appendRecords writes valid records and returns correct stats', () => {
   const dir = makeTmpDir('waw-append-');
   const ledger = join(dir, 'ledger.jsonl');
@@ -25,7 +24,6 @@ test('appendRecords writes valid records and returns correct stats', () => {
   assert.equal(recs[1].key, '#42');
 });
 
-// Test 2: validate-before-append drops invalid records
 test('appendRecords drops invalid records and records drop reasons', () => {
   const dir = makeTmpDir('waw-append-');
   const ledger = join(dir, 'ledger.jsonl');
@@ -38,7 +36,6 @@ test('appendRecords drops invalid records and records drop reasons', () => {
   assert.match(result.dropReasons[0].error, /kind/);
   const recs = readRecords(ledger);
   assert.equal(recs.length, 2);
-  // Ensure the invalid record is NOT in the file
   assert.ok(!recs.some(r => r.key === INVALID_NO_KIND.key && !r.kind));
 });
 
@@ -54,7 +51,6 @@ test('acquireLock takes the collection flock; release frees it; no directory loc
   acquireLock(ledger, { timeoutMs: 100 }).release();
 });
 
-// Test 4: lock lifecycle (black-box via appendRecords)
 test('appendRecords releases the lock on success', () => {
   const dir = makeTmpDir('waw-append-');
   const ledger = join(dir, 'ledger.jsonl');
@@ -84,23 +80,21 @@ test('acquireLock re-throws a missing parent directory immediately (ENOENT branc
 
 test('appendRecords releases the lock when append throws (finally path)', () => {
   const dir = makeTmpDir('waw-append-');
-  // Make the ledger path itself a directory so appendFileSync throws EISDIR
   const ledger = join(dir, 'ledger.jsonl');
   mkdirSync(ledger);
   assert.throws(() => appendRecords(ledger, [VALID1]), { code: 'EISDIR' });
   acquireLock(ledger, { timeoutMs: 100 }).release();
 });
 
-// compactRecords: only a later write by the same key+source+kind supersedes an earlier one
 test('compactRecords drops a superseded write, keeps other sources and each key first and last', () => {
   const r = (ts, source, over = {}) => ({ ts, source, key: 'K-1', kind: 'ticket', ...over });
   const recs = [
-    r('2026-06-22T10:00:00Z', 'jira', { status: 'a' }),         // first of K-1: kept
-    r('2026-06-22T10:01:00Z', 'jira', { status: 'b' }),         // superseded by the next jira status: dropped
-    r('2026-06-22T10:02:00Z', 'handover', { next_action: 'x' }), // superseded by the later handover next_action: dropped
-    r('2026-06-22T10:03:00Z', 'git', { branch: 'b' }),          // other source, no later branch write: kept
-    r('2026-06-22T10:04:00Z', 'jira', { status: 'c' }),         // latest jira status: kept
-    r('2026-06-22T10:05:00Z', 'handover', { next_action: 'y' }), // last of K-1 and latest next_action: kept
+    r('2026-06-22T10:00:00Z', 'jira', { status: 'a' }),
+    r('2026-06-22T10:01:00Z', 'jira', { status: 'b' }),
+    r('2026-06-22T10:02:00Z', 'handover', { next_action: 'x' }),
+    r('2026-06-22T10:03:00Z', 'git', { branch: 'b' }),
+    r('2026-06-22T10:04:00Z', 'jira', { status: 'c' }),
+    r('2026-06-22T10:05:00Z', 'handover', { next_action: 'y' }),
   ];
   const kept = compactRecords(recs);
   assert.deepEqual(kept.map((x) => x.ts), [recs[0].ts, recs[3].ts, recs[4].ts, recs[5].ts]);
@@ -118,7 +112,6 @@ test('compactLedger keeps the ledger file mode', () => {
   assert.equal(statSync(ledger).mode & 0o777, 0o600);
 });
 
-// compactLedger takes the writers' lock: a held lock blocks it and nothing is touched
 test('compactLedger times out on a held lock and leaves the ledger and the foreign lock alone', () => {
   const dir = makeTmpDir('waw-append-');
   const ledger = join(dir, 'ledger.jsonl');

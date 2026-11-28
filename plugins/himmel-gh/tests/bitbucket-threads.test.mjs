@@ -4,9 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listThreads, replyThread, resolveThread } from '../lib/forge/bitbucket-threads.mjs';
 
-// Drive the backend at a node stub passed as a `cli` argv array. Passing the
-// array directly (vs the BITBUCKET_CLI env string) sidesteps the space-split
-// that mangles a spaced execPath — so these run anywhere.
 let workDir;
 let stub;
 
@@ -48,8 +45,6 @@ describe('bitbucket-threads backend', () => {
         comments: { nodes: [{ author: { login: 'acc-1' }, bodyText: 'done' }] },
       },
     ]);
-    // Cross-language contract: id MUST be a string — thread-cache hashId() feeds
-    // it to createHash().update(), which rejects a bare number.
     expect(nodes.every((n) => typeof n.id === 'string')).toBe(true);
   });
 
@@ -73,15 +68,12 @@ describe('bitbucket-threads backend', () => {
     const nodes = await listThreads({ number: 7, cli: cli() });
     expect(nodes).toHaveLength(1);
     expect(nodes[0].id).toBe('10');
-    // The truncation signal must reach the caller as a stderr warning naming the
-    // PR number and page count — not be silently dropped.
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('#7'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('truncated at 21 pages'));
     errSpy.mockRestore();
   });
 
   it('listThreads truncation warning degrades to "?" when pages is absent', async () => {
-    // Defensive: a truncated payload missing `pages` must not print "undefined".
     writeStub(
       `process.stdout.write(JSON.stringify({ threads: [], truncated: true })); process.exit(0);`,
     );
@@ -104,8 +96,6 @@ describe('bitbucket-threads backend', () => {
   });
 
   it('listThreads throws on a valid-JSON payload missing the threads array', async () => {
-    // The old bare-array shape must be rejected, not silently
-    // mishandled — the contract is { threads: [...] }.
     writeStub(`process.stdout.write('[]'); process.exit(0);`);
     await expect(listThreads({ number: 5, cli: cli() })).rejects.toThrow(/expected \{ threads/);
   });

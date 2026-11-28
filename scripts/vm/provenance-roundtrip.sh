@@ -125,7 +125,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$REF" ] || usage
-# --runtime/--image only mean anything for the container backend.
 [ "$INSTALL_FROM" = aur ] || { [ -z "$RUNTIME_OPT" ] && [ -z "$IMAGE_OPT" ]; } || usage
 
 fail() {
@@ -143,22 +142,12 @@ if [ -n "$S2A_CASE" ]; then
     [ "$S2A_CASE" != b ] || KEEP_BACKUPS=1
 fi
 [ "$KEEP_BACKUPS" = 0 ] || [ "$PURGE" = 1 ] || fail "--keep-backups requires --purge-state (or --s2a-case)"
-# --keep-backups is a scripts/uninstall.sh flag, never wired through
-# himmelctl's own CLI, so the uninstall step below invokes the script
-# directly at $SRC -- only populated for --install-from clone.
 [ "$KEEP_BACKUPS" = 0 ] || [ "$INSTALL_FROM" = clone ] || fail "--keep-backups only supports --install-from clone"
 
-# aur mode never stages a clone tree, so --clone-gone (which deletes one) is
-# not a meaningful combination.
 [ "$INSTALL_FROM" != aur ] || [ "$CLONE_GONE" = 0 ] || fail "--clone-gone is not supported with --install-from aur"
 
 RUNTIME="" IMAGE="${IMAGE_OPT:-archlinux:base-devel}"
 if [ "$INSTALL_FROM" = aur ]; then
-    # No Arch VM exists (scripts/lib/vms.json lists ubuntu_new/win11_base_himmel/
-    # win2 only) and pacman is Arch-only, so this mode never touches VirtualBox:
-    # refuse before resolving the ref at all if no runtime answers, same
-    # posture as a usage error, but its own exit code (3) since it is neither
-    # a usage mistake nor a harness-step failure.
     pick_runtime() {
         local r
         if [ -n "$RUNTIME_OPT" ]; then
@@ -173,7 +162,6 @@ if [ "$INSTALL_FROM" = aur ]; then
     RUNTIME=$(pick_runtime) || { echo "ERROR: provenance-roundtrip: --install-from aur: no container runtime answers ('docker info'/'podman info'); pass --runtime or start one" >&2; exit 3; }
 fi
 
-# The ref is resolved BEFORE anything touches VirtualBox.
 SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REF^{commit}") \
     || fail "cannot resolve '$REF' to a commit in $REPO_ROOT"
 
@@ -181,7 +169,6 @@ SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REF^{commit}") \
 . "$REPO_ROOT/scripts/vm/port-alloc.sh"
 # shellcheck source=scripts/vm/lib/vm-clone.sh
 . "$REPO_ROOT/scripts/vm/lib/vm-clone.sh"
-# The stage excludes come from THIS tree, never from the staged ref's.
 # shellcheck source=scripts/lib/vm-guest-excludes.sh
 . "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh"
 
@@ -190,8 +177,6 @@ SHA=$(git -C "$REPO_ROOT" rev-parse --verify --quiet "$REF^{commit}") \
 . "$REPO_ROOT/scripts/vm/vm-lock.sh"
 
 if [ "$INSTALL_FROM" = aur ]; then
-    # The guest is the container's own non-root user, a fixed identity
-    # independent of any VM or vms.json lookup.
     GUEST_USER=builder
 else
     SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
@@ -219,12 +204,6 @@ case "$INSTALL_FROM" in
     aur)     RUN_BIN="/usr/bin/himmelctl"; INSTALLED_ROOT="/opt/himmel" ;;
 esac
 
-# The exact environment every install and the uninstall run under (printed,
-# then passed — the printed line IS the argv). --with-qmd (the
-# harness's contract (c)) prepends bun's guest directory so `command -v bun` succeeds and
-# scripts/lib/qmd-bin.sh's real qmd wiring runs instead of skipping; bun itself
-# is only on the guest's login-shell PATH (marketplace/plugins/himmel-ops/
-# skills/vm/SKILL.md), never this restricted install PATH otherwise.
 INSTALL_PATH="$GHOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 [ "$WITH_QMD" = 0 ] || INSTALL_PATH="$GHOME/.bun/bin:$INSTALL_PATH"
 INSTALL_ENV=(HOME="$GHOME" PATH="$INSTALL_PATH" HIMMELCTL_CACHE_DIR="$GHOME/.claude/himmel")
@@ -252,7 +231,6 @@ except Exception as e:
     print(f"WARN: power_off {sys.argv[1]} failed: {e}", file=sys.stderr)
     sys.exit(1)
 ' "$CLONE_NAME" >&2 || off_rc=$?
-        # Leave the slot at its clean baseline, whatever the run did to it.
         vbox_py 'vbox.restore_snapshot(sys.argv[1], sys.argv[2])' "$CLONE_NAME" "$SNAPSHOT" >&2 || res_rc=$?
         vm_lock_release "$CLONE_NAME"
         vm_lock_release "himmel-vm-registry"
@@ -288,14 +266,9 @@ else
     vm_boot
 fi
 
-# aur_ssh <cmd> — run one command in the container as the non-root builder
-# user, stdin forwarded (-i) so a tar pipe works the same way vm_ssh's does.
 aur_ssh() { "$RUNTIME" exec -i -u "$GUEST_USER" -w "$GHOME" -e HOME="$GHOME" "$CONTAINER" bash -c "$1"; }
-# guest_ssh <cmd> — the one guest dispatch point every mode's steps use:
-# aur's container exec, or the existing VM's vm_ssh, byte-identical to before.
 guest_ssh() { if [ "$INSTALL_FROM" = aur ]; then aur_ssh "$1"; else vm_ssh "$1"; fi; }
 
-# step <name> <guest-command> — one guest step; any failure ends the run (rc 2).
 step() {
     local name="$1" rc
     echo "[step] $name"
@@ -304,13 +277,9 @@ step() {
     [ "$rc" -eq 0 ] || fail "step $name failed (rc=$rc)"
 }
 
-# 1. Stage the ref's tree (git archive: tracked files only) + the helpers.
 HOST_TMP=$(tmpdir) || fail "mktemp failed"
 git -C "$REPO_ROOT" archive "$SHA" | tar -x -C "$HOST_TMP" || fail "git archive $SHA failed"
 if [ "$INSTALL_FROM" = tarball ] || [ "$INSTALL_FROM" = aur ]; then
-    # build-tarball.sh always archives HEAD of --src, so HOST_TMP (already the
-    # ref's tree) is turned into a one-commit git checkout AT $SHA on the
-    # HOST, mirroring the release job (reused unmodified, not re-implemented).
     echo "[step] host-git-init"
     if ! git -C "$HOST_TMP" init -q \
         || ! git -C "$HOST_TMP" add -A \
@@ -321,12 +290,6 @@ if [ "$INSTALL_FROM" = tarball ] || [ "$INSTALL_FROM" = aur ]; then
     # prim-ok: tmp-reap.sh FAMILIES reaps rt-tarball-out.* (the tarball path's cleanup leaves it).
     TARBALL_OUT=$(mktemp -d "${TMPDIR:-/tmp}/rt-tarball-out.XXXXXX") || fail "mktemp failed"
     echo "[step] build-tarball"
-    # HIMMEL_RT_TARBALL_NO_BUILD: a hermetic-test seam (test-provenance-roundtrip-dry.sh
-    # only), same class as HIMMELCTL_CACHE_DIR / HIMMEL_CAPTURE_REPO_ROOT — skips
-    # build-tarball.sh's `npm ci`/`npm run build` (network) so the dry twin still
-    # runs the REAL build-tarball.sh (archive, tar, gzip, sha256, self-verify)
-    # end to end. The station guest run never sets it: the tarball it installs
-    # must be the real, buildable release artifact.
     BUILD_ARGS=()
     [ "${HIMMEL_RT_TARBALL_NO_BUILD:-0}" != 1 ] || BUILD_ARGS=(--no-build)
     bash "$REPO_ROOT/scripts/release/build-tarball.sh" --version "$VERSION" --src "$HOST_TMP" --out "$TARBALL_OUT" "${BUILD_ARGS[@]}" \
@@ -337,15 +300,8 @@ if [ "$INSTALL_FROM" = tarball ] || [ "$INSTALL_FROM" = aur ]; then
         tar -C "$TARBALL_OUT" -cf - "$ASSET" "$ASSET.sha256" \
             | vm_ssh "rm -rf $TARBALL_STAGE && mkdir -p $TARBALL_STAGE && tar -C $TARBALL_STAGE -xf -" \
             || fail "step stage-tarball failed"
-        # The README recipe verbatim: sha256 verify, extract into the versioned
-        # dir with --strip-components=1, `current` symlink.
         step tarball-extract "cd $TARBALL_STAGE && sha256sum -c $ASSET.sha256 && mkdir -p $SHARE_HIMMEL/$VERSION && tar -xzf $ASSET -C $SHARE_HIMMEL/$VERSION --strip-components=1 && ln -sfn $VERSION $SHARE_HIMMEL/current"
     else
-        # aur: package + install the SAME tarball via the real PKGBUILD, inside
-        # a fresh --rm container (no host writes beyond $TARBALL_OUT/$HOST_TMP
-        # scratch). pacman/makepkg is Arch-only, hence the container instead of
-        # a VM. cronie is installed for crontab(1) only; nothing starts a
-        # cron/systemd session inside the container.
         cp "$HOST_TMP/packaging/aur/PKGBUILD" "$HOST_TMP/packaging/aur/himmel.install" "$TARBALL_OUT/" \
             || fail "step aur-stage failed: packaging/aur/{PKGBUILD,himmel.install} missing at $SHA"
         SUM=$(awk '{print $1}' "$TARBALL_OUT/$ASSET.sha256")
@@ -406,15 +362,9 @@ echo "[step] helpers"
 tar -C "$REPO_ROOT/scripts/vm/lib" -cf - seed-provenance.sh assert-provenance.sh inventory.sh invdiff.py mutate-provenance.sh \
     | guest_ssh "rm -rf $WORKDIR && mkdir -p $WORKDIR && tar -C $WORKDIR -xf -" || fail "step helpers failed"
 
-# 2-3. Seed, inventory A.
 step seed "HIMMEL_RT_GUEST=1 RT_PROFILE=$PROFILE RT_QMD=$WITH_QMD bash $WORKDIR/seed-provenance.sh"
 step inventory-A "bash $WORKDIR/inventory.sh A"
 
-# 4. Install, project scope then user scope, under the printed env.
-# `--profile all` has no flag at this CLI: its profile is DERIVED on the guest
-# from the shipped adopter-<scope> profile by one jq overlay (a vault, so
-# adopt.sh runs --profile all, and the three cadences armed) — derived, never
-# a committed copy, so it cannot drift from the shipped file.
 # shellcheck disable=SC2016 # $v is jq's, bound by --arg on the guest
 OVERLAY='.vault = {mode: "default-template", path: $v} | .cadences = {pipeline: "armed", qmd: "armed", graphmap: "armed"}'
 if [ "$PROFILE" = all ]; then
@@ -427,38 +377,20 @@ echo "[env] $ENV_CMD"
 for scope in project user; do
     INSTALL_ARGS=""
     [ "$PROFILE" != all ] || INSTALL_ARGS="--from-profile $WORKDIR/profile-all-$scope.json"
-    # `install` takes no --profile/--yes (spec §11 step 4 says so; the CLI does
-    # not): `--scope` alone is the non-interactive adopter path, whose shipped
-    # profile (starter, vault none) maps to adopt.sh --profile core.
     INSTALL_CMD="cd $GHOME/proj && $ENV_CMD $RUN_BIN install ${INSTALL_ARGS:+$INSTALL_ARGS }--scope $scope >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
     step "install-$scope" "$INSTALL_CMD"
 done
 
-# 5. Inventory B + the ledger and the crontab as they stood after install.
 step inventory-B "bash $WORKDIR/inventory.sh B && { L=\${HIMMEL_PROVENANCE_DIR:-$GHOME/.himmel}/provenance.jsonl; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl; } && { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"
 
-# 5a. mutate the project's himmel-installed adopter-scripts
-# unit (proj/scripts/worktree.sh) to a third value, the way an operator would
-# by hand after install -- the real-install mirror of RED58/RED59.
 [ -z "$S2A_CASE" ] || step s2a-mutate "HIMMEL_RT_GUEST=1 bash $WORKDIR/mutate-provenance.sh"
 
-# 5b. --clone-gone: delete the staged clone on the guest so the uninstall
-# below has no source tree to fall back on.
 [ "$CLONE_GONE" = 0 ] || step clone-gone-rm "rm -rf $SRC"
 
-# 5c. --clone-gone: probe the guest's LIVE statusLine command now that the
-# clone (and the guarded JS it exec's) is gone — it
-# must stay silent (rc 0, no output), never a Node stack trace. Written to a
-# file assert-provenance.sh reads at inventory C; never fails this step
-# itself (the interesting case is the probe's content, not its guest rc).
 if [ "$CLONE_GONE" = 1 ]; then
     step statusline-probe "CMD=\$(jq -r '.statusLine.command // empty' $GHOME/.claude/settings.json 2>/dev/null); if [ -n \"\$CMD\" ]; then OUT=\$(bash -c \"\$CMD\" 2>&1); RC=\$?; else OUT='(no statusLine.command)'; RC=none; fi; { printf 'RC=%s\n' \"\$RC\"; printf '%s' \"\$OUT\"; } >$WORKDIR/statusline-probe.txt; true"
 fi
 
-# 6. Uninstall. --clone-gone runs it through the PATH launcher
-# (~/.local/bin/himmelctl) rather than `node <clone>/…/bin.js`, since the
-# clone is gone: this is the launcher-fallback / standalone-bundle path
-# S13 added.
 UNINSTALL_FLAGS="--yes"
 [ "$PURGE" = 0 ] || UNINSTALL_FLAGS="--yes --purge-state"
 [ "$KEEP_BACKUPS" = 0 ] || UNINSTALL_FLAGS="$UNINSTALL_FLAGS --keep-backups"
@@ -466,47 +398,26 @@ UNINSTALL_CD="cd $GHOME/proj"
 if [ "$CLONE_GONE" = 1 ]; then
     UNINSTALL_INVOKE="$ENV_CMD $GHOME/.local/bin/himmelctl uninstall $UNINSTALL_FLAGS"
 elif [ "$KEEP_BACKUPS" = 1 ]; then
-    # --keep-backups is a scripts/uninstall.sh flag, never wired through
-    # himmelctl's own CLI ("himmelctl: unknown argument: --keep-backups",
-    # confirmed on both a pre-fix and a fixed ref) -- invoke the script
-    # directly, the documented direct-invocation path (uninstall.sh's own
-    # "Fix the cause and re-run" hint), which requires
-    # HIMMEL_UNINSTALL_REAL_HOME=1 for a wet run against a real $HOME.
     UNINSTALL_INVOKE="$ENV_CMD env HIMMEL_UNINSTALL_REAL_HOME=1 bash $SRC/scripts/uninstall.sh $UNINSTALL_FLAGS"
 else
     UNINSTALL_INVOKE="$ENV_CMD $RUN_BIN uninstall $UNINSTALL_FLAGS"
 fi
-# A non-zero uninstall is itself a result (chief ruling): record its rc and
-# the step it halted at, then take inventory C anyway.
 echo "[step] uninstall"
 UN_OUT=$(guest_ssh "$UNINSTALL_CD && $UNINSTALL_INVOKE >$WORKDIR/uninstall.log 2>&1; rc=\$?; sed 's/^/[uninstall-log] /' $WORKDIR/uninstall.log; exit \$rc")
 UN_RC=$?
 printf '%s\n' "$UN_OUT"
-# "Halted at: [7/8] ..." -> 7; empty when the uninstall ran every step.
 HALT_N=$(printf '%s\n' "$UN_OUT" | sed -n 's/^\[uninstall-log\] Halted at: \[\([0-9]*\)\/[0-9]*\].*/\1/p' | head -n 1)
-# s2a case b RED control: a pre-fix ref's himmelctl does not recognize
-# --keep-backups at all (arg-parsing rejection, no uninstall step even
-# starts) -- itself the expected RED for this case, not a harness failure.
 if [ "$S2A_CASE" = b ] && [ "$EXPECT_RED" = 1 ] && [ "$UN_RC" -ne 0 ] && [ -z "$HALT_N" ] \
     && printf '%s\n' "$UN_OUT" | grep -qi -- "unknown argument: --keep-backups"; then
     echo "RED confirmed: S2A-CASE-B (rc=$UN_RC) -- --keep-backups is not a recognized flag at this ref"
     exit 0
 fi
 [ "$UN_RC" -eq 0 ] || [ -n "$HALT_N" ] || fail "step uninstall failed (rc=$UN_RC) with no 'Halted at:' line"
-# owner() below resolves only [8/8] and the launchers after it, so a halt
-# before [7/8] would count leftovers of unexecuted steps as pre-halt.
 [ -z "$HALT_N" ] || [ "$HALT_N" -ge 7 ] || fail "uninstall halted at [$HALT_N/8]; the pre/post-halt owner map only resolves halts at [7/8] or later"
 HALT_AT=none
 [ -z "$HALT_N" ] || HALT_AT="[$HALT_N/8]"
 echo "uninstall-exit rc=$UN_RC halted-at=$HALT_AT"
 
-# 5d. cases (a) and (b) bypass the generic assert-
-# provenance.sh CHECK verdict below (the deliberate post-install mutation is
-# not what a plain/purge run expects) and report their own PASS/FAIL here.
-# --expect-red runs the SAME scenario against a pre-fix ref, where the fixed
-# behaviour is expected to be ABSENT (the RED control, mirroring the script's
-# existing --expect-red convention): rc=0/no held backup for case (a), an
-# unrecognized/ignored --keep-backups with no retained-* dir for case (b).
 if [ -n "$S2A_CASE" ]; then
     BACKUP_COUNT_1=$(vm_ssh "find $GHOME/.himmel/provenance-backups -type f 2>/dev/null | wc -l" | tr -d '[:space:]')
     echo "[s2a] case=$S2A_CASE expect-red=$EXPECT_RED backups-after-first-purge=$BACKUP_COUNT_1 halted-at=$HALT_AT rc=$UN_RC"
@@ -523,8 +434,6 @@ if [ -n "$S2A_CASE" ]; then
         [ "$UN_RC" -ne 0 ] || fail "s2a case a: expected --purge-state to refuse (nonzero rc), got rc=0"
         [ "$HALT_N" = 8 ] || fail "s2a case a: expected halt at [8/8], got halted-at=$HALT_AT"
         [ "$BACKUP_COUNT_1" -gt 0 ] || fail "s2a case a: expected the held backup to survive the refused purge, found none"
-        # the refused purge still ends with the reconcile report,
-        # naming the held backup (it is why the purge refused).
         printf '%s\n' "$UN_OUT" | grep -q -E '^\[uninstall-log\] Reconcile report - ledger ' \
             || fail "s2a case a: the uninstall log carries no Reconcile report"
         printf '%s\n' "$UN_OUT" | grep -q -E '^\[uninstall-log\]   NEEDS YOU +[1-9]' \
@@ -536,9 +445,6 @@ if [ -n "$S2A_CASE" ]; then
         echo "RESULT: S2A-CASE-A PASS (backups-held=$BACKUP_COUNT_1 halted-at=$HALT_AT)"
         exit 0
     fi
-    # case b: --purge-state --keep-backups must succeed and retain into a
-    # retained-* dir; a reinstall + second purge must succeed too, leaving
-    # the earlier retained-* dir untouched.
     if [ "$EXPECT_RED" = 1 ]; then
         RETAINED_COUNT_1=$(vm_ssh "find $GHOME/.himmel -maxdepth 1 -type d -name 'retained-*' 2>/dev/null | wc -l" | tr -d '[:space:]')
         echo "[s2a] case=b RED control: retained-after-first-purge=$RETAINED_COUNT_1"
@@ -561,19 +467,12 @@ if [ -n "$S2A_CASE" ]; then
     [ "$RETAINED_COUNT_2" -ge 2 ] || fail "s2a case b: expected >=2 retained-* dirs (earlier one kept + a new one), found $RETAINED_COUNT_2"
     STILL_THERE=$(vm_ssh "[ -d '$RETAINED_DIR_1' ] && echo yes || echo no")
     [ "$STILL_THERE" = yes ] || fail "s2a case b: the earlier retained-* dir ($RETAINED_DIR_1) was disturbed by the second purge"
-    # The second run's report lists the earlier retained-*
-    # dir with its delete command.
     printf '%s\n' "$UN2_OUT" | grep -q -F "retained from an earlier purge: $RETAINED_DIR_1  (rm -rf $RETAINED_DIR_1 when done)" \
         || fail "s2a case b: the second run's Reconcile report does not list the earlier retained dir with its delete command"
     echo "RESULT: S2A-CASE-B PASS (retained-before=1 retained-after=$RETAINED_COUNT_2, earlier dir untouched)"
     exit 0
 fi
 
-# 6b. --clone-gone: the observed rc/output of `claude plugin marketplace
-# remove` for the gone directory marketplace — the one unverified claim this
-# slice exists to check. Reported verbatim, on its own harness line, whatever
-# it says: uninstall-plugins.sh does not always echo a per-command rc, so an
-# absent rc here is itself an observation, not a harness bug.
 if [ "$CLONE_GONE" = 1 ]; then
     MKT_LINES=$(printf '%s\n' "$UN_OUT" | grep -i 'marketplace' || true)
     if [ -n "$MKT_LINES" ]; then
@@ -583,23 +482,12 @@ if [ "$CLONE_GONE" = 1 ]; then
     fi
 fi
 
-# aur only: finish the real-world lifecycle BEFORE inventory C/assert
-# (himmelctl uninstall, then `pacman -R himmel`, per packaging/aur/
-# himmel.install's documented order). assert-provenance.sh's `himmelctl-gone`
-# check does a full-PATH `command -v himmelctl`, which reaches pacman's
-# /usr/bin/himmelctl wrapper too, not only $HOME's launcher -- so on aur,
-# running the assert BEFORE pacman -R always found the still-present package
-# wrapper and failed a check that has nothing to do with himmel's own
-# uninstall correctness. Running pacman -R first makes the assert observe
-# the same fully-uninstalled state a real adopter following the documented
-# order would have.
 if [ "$INSTALL_FROM" = aur ]; then
     step pacman-remove "sudo pacman -R --noconfirm himmel >/tmp/pacman-remove.log 2>&1; rc=\$?; sed 's/^/[pacman-remove-log] /' /tmp/pacman-remove.log; exit \$rc"
     PAYLOAD=$(guest_ssh "{ [ -e /opt/himmel ] && echo present || echo gone; } ; { [ -e /usr/bin/himmelctl ] && echo present || echo gone; }")
     echo "[pacman-payload] /opt/himmel=$(printf '%s\n' "$PAYLOAD" | sed -n 1p) /usr/bin/himmelctl=$(printf '%s\n' "$PAYLOAD" | sed -n 2p)"
 fi
 
-# 7. Inventory C, the diff summaries, the named checks.
 step inventory-C "bash $WORKDIR/inventory.sh C"
 
 echo "[step] invdiff"
@@ -609,14 +497,6 @@ ASSERT_OUT=$(guest_ssh "HIMMEL_RT_GUEST=1 RT_PURGE=$PURGE RT_PROFILE=$PROFILE RT
     || fail "step assert failed (rc=$?)"
 printf '%s\n' "$ASSERT_OUT"
 
-# 7b. --clone-gone --purge-state must leave no purge-owned ~/.himmel content
-# (design §5.2/§4: provenance.jsonl, provenance-backups/ and the standalone
-# uninstall/ bundle are the purge's own last statement) and nothing beyond
-# what baseline A seeded there — ~/.himmel/config.json (seed-provenance.sh),
-# never the whole directory: config.json is the user's own file and
-# uninstall.sh deliberately never removes it (chief ruling,
-# 2026-09-23). Runs AFTER invdiff/assert so a legitimate failure here still
-# preserves their diagnostic output in the captured run log.
 if [ "$CLONE_GONE" = 1 ] && [ "$PURGE" = 1 ]; then
     HIMMEL_LIST=$(vm_ssh "find -L $GHOME/.himmel -mindepth 1 2>/dev/null | LC_ALL=C sort")
     HIMMEL_LIST_LINE=$(printf '%s' "$HIMMEL_LIST" | tr '\n' ' ')
@@ -627,10 +507,6 @@ if [ "$CLONE_GONE" = 1 ] && [ "$PURGE" = 1 ]; then
     fi
 fi
 
-# 8. The verdict.
-# owner <check-id> — the uninstall step whose removal the check observes:
-# [8/8] removes ~/.claude/himmel, and himmelctl drops its PATH launchers only
-# after a clean teardown (9 = after [8/8]); every other check is a step <= 6.
 owner() {
     case "$1" in
         claude-himmel-dir-removed | 'left:~/.claude/himmel' | 'left:~/.claude/himmel/'*) echo 8 ;;
@@ -638,8 +514,6 @@ owner() {
         *) echo 0 ;;
     esac
 }
-# phase <check-id> — post-halt when the owning step never ran (chief ruling:
-# a witness left only because steps after the halt did not run).
 phase() {
     if [ -n "$HALT_N" ] && [ "$(owner "$1")" -gt "$HALT_N" ]; then echo post-halt; else echo pre-halt; fi
 }
@@ -652,14 +526,10 @@ TOTAL=$(printf '%s\n' "$ASSERT_OUT" | grep -c '^CHECK ')
 [ "$TOTAL" -gt 0 ] || fail "the guest reported no CHECK lines"
 MUCH=$(count too-much) LITTLE=$(count too-little)
 FAILS=$(printf '%s\n' "$ASSERT_OUT" | grep -cE '^CHECK [^ ]+ [^ ]+ FAIL ')
-# Every reported direction is tagged with the variant it came from: the plain
-# and the --purge-state uninstall remove different state (spec §11 runs both).
 VARIANT="profile=$PROFILE uninstall=$([ "$PURGE" = 1 ] && echo purge-state || echo plain)"
 echo "[summary] variant=($VARIANT) checks=$TOTAL fail=$FAILS pre-halt too-much=$MUCH too-little=$LITTLE identity=$(count identity) ledger=$(count ledger) post-halt=$(printf '%s\n' "$PHASED" | grep -c '^post-halt ') uninstall-rc=$UN_RC"
 
 if [ "$EXPECT_RED" = 1 ]; then
-    # The spec's predicted witnesses — informational: a missing one is reported,
-    # the exit code rests on the two directions.
     witness="context7-enabled user-statusline handover-dir hud-config worktree-sh hud-allow-extra-cmd-removed"
     for w in $witness; do
         if grep -qE "^CHECK [^ ]+ [^ ]+ FAIL $w " <<<"$ASSERT_OUT"; then

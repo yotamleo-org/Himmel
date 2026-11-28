@@ -10,10 +10,6 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'himmel-meta-'));
 });
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 /** Set the env var used as the cache root, return a restore callback. */
 function stubCacheRoot(tmpDir) {
   const origXdg = process.env.XDG_CACHE_HOME;
@@ -30,10 +26,6 @@ function stubCacheRoot(tmpDir) {
 function metaSubdir(root) {
   return join(root, '.cache', 'himmel-cli', 'jira');
 }
-
-// ---------------------------------------------------------------------------
-// metadataPath
-// ---------------------------------------------------------------------------
 
 describe('metadataPath', () => {
   it('returns path under XDG_CACHE_HOME when set', () => {
@@ -78,10 +70,6 @@ describe('metadataPath', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// readMetadata
-// ---------------------------------------------------------------------------
-
 describe('readMetadata', () => {
   it('returns null when metadata file is absent', () => {
     const restore = stubCacheRoot(dir);
@@ -107,10 +95,6 @@ describe('readMetadata', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// writeMetadata + readMetadata roundtrip
-// ---------------------------------------------------------------------------
-
 describe('writeMetadata + readMetadata roundtrip', () => {
   it('persists and retrieves the written payload', () => {
     const restore = stubCacheRoot(dir);
@@ -123,10 +107,6 @@ describe('writeMetadata + readMetadata roundtrip', () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// isStale
-// ---------------------------------------------------------------------------
 
 describe('isStale', () => {
   it('returns true for null metadata', () => {

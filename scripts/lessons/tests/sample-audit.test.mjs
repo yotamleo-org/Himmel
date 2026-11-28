@@ -57,8 +57,6 @@ function bodyLessonsMdFile(dir, name, records) {
   return p;
 }
 
-// --- Extraction from all 3 carriers ---
-
 test('sample: extracts from frontmatter, body-lessons, and jsonl carriers', () => {
   const dir = nextDir();
   const fmId = 'sample-fm-a';
@@ -79,8 +77,6 @@ test('sample: extracts from frontmatter, body-lessons, and jsonl carriers', () =
   assert.equal(fmEntry.origin.file, fmFile);
 });
 
-// --- Status filtering ---
-
 test('sample: status filtering excludes superseded/invalidated, keeps active/unverified', () => {
   const dir = nextDir();
   const records = [
@@ -96,8 +92,6 @@ test('sample: status filtering excludes superseded/invalidated, keeps active/unv
   const ids = ws.map((w) => w.id).sort();
   assert.deepEqual(ids, ['2026-07-01-status-active', '2026-07-01-status-unverified']);
 });
-
-// --- Audited-exclusion default + --include-audited ---
 
 test('sample: excludes already-audited records by default; --include-audited re-includes', () => {
   const dir = nextDir();
@@ -118,8 +112,6 @@ test('sample: excludes already-audited records by default; --include-audited re-
   const ws2 = parseJsonl(r2.stdout);
   assert.deepEqual(ws2.map((w) => w.id).sort(), ['2026-07-01-already-audited', '2026-07-01-fresh']);
 });
-
-// --- Deterministic sampling ---
 
 test('sample: same seed on a >N population yields the same sampled id set', () => {
   const dir = nextDir();
@@ -147,8 +139,6 @@ test('sample: different seeds on a >N population yield different sampled sets', 
   assert.notDeepEqual(ids1, ids2);
 });
 
-// --- Population < N ---
-
 test('sample: eligible population < N → exit 3', () => {
   const dir = nextDir();
   const f = jsonlFile(dir, 'ledger.jsonl', [rec({ id: '2026-07-01-tiny' })]);
@@ -157,8 +147,6 @@ test('sample: eligible population < N → exit 3', () => {
   assert.match(r.stderr, /eligible population \(1\) < requested N \(20\)/);
 });
 
-// --- --allow-small ---
-
 test('sample: --allow-small permits smaller-than-N samples', () => {
   const dir = nextDir();
   const f = jsonlFile(dir, 'ledger.jsonl', [rec({ id: '2026-07-01-small-a' }), rec({ id: '2026-07-01-small-b' })]);
@@ -166,8 +154,6 @@ test('sample: --allow-small permits smaller-than-N samples', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(parseJsonl(r.stdout).length, 2);
 });
-
-// --- apply round-trip: jsonl carrier ---
 
 test('apply: jsonl round-trip writes audit block, preserves other lines byte-for-byte', () => {
   const dir = nextDir();
@@ -183,14 +169,11 @@ test('apply: jsonl round-trip writes audit block, preserves other lines byte-for
   assert.equal(r.status, 0, r.stderr);
 
   const newLines = readFileSync(f, 'utf8').split('\n');
-  assert.equal(newLines[1], originalLines[1]); // untouched record line identical
+  assert.equal(newLines[1], originalLines[1]);
   const updated = JSON.parse(newLines[0]);
   assert.deepEqual(updated.audit, { audited_at: '2026-07-09T00:00:00Z', verdict: 'confirmed', auditor: 'test-auditor' });
-  // all original fields preserved
   for (const k of Object.keys(target)) assert.deepEqual(updated[k], target[k]);
 });
-
-// --- apply round-trip: frontmatter carrier ---
 
 test('apply: frontmatter round-trip nests audit: inside lesson:, preserves body text', () => {
   const dir = nextDir();
@@ -207,7 +190,6 @@ test('apply: frontmatter round-trip nests audit: inside lesson:, preserves body 
   assert.ok(newText.includes('Body text.\n'), 'body content preserved');
   assert.match(newText, /lesson:\n(?:.*\n)*?\s{2}audit:\n\s{4}audited_at: 2026-07-09T00:00:00Z\n\s{4}verdict: stale\n\s{4}auditor: operator\n/);
 
-  // Re-verify via sample: the record now has an audit block and is excluded by default.
   const r2 = run(['sample', f, '--n', '1', '--allow-small']);
   assert.equal(parseJsonl(r2.stdout).length, 0);
   const r3 = run(['sample', f, '--n', '1', '--allow-small', '--include-audited']);
@@ -237,8 +219,6 @@ test('apply: re-running the same worksheet is idempotent for the frontmatter car
   assert.equal(afterSecond.length, afterFirst.length, 'file size stable across re-runs');
 });
 
-// --- apply round-trip: body-lessons carrier ---
-
 test('apply: body-lessons round-trip writes audit on the target line only; prose + sibling byte-identical', () => {
   const dir = nextDir();
   const target = rec({ id: '2026-07-01-body-apply-target', captured_by: 'end-session-wiki' });
@@ -255,21 +235,16 @@ test('apply: body-lessons round-trip writes audit on the target line only; prose
   assert.equal(newLines.length, originalLines.length, 'line count unchanged');
   const targetIdx = originalLines.findIndex((l) => l.includes('body-apply-target'));
   assert.ok(targetIdx > -1);
-  // (b) + (c): every line except the target — frontmatter, prose sections,
-  // fences, and the sibling body record — is byte-identical.
   for (let i = 0; i < originalLines.length; i++) {
     if (i === targetIdx) continue;
     assert.equal(newLines[i], originalLines[i], `line ${i + 1} changed unexpectedly`);
   }
   const siblingIdx = originalLines.findIndex((l) => l.includes('body-apply-sibling'));
   assert.equal(newLines[siblingIdx], JSON.stringify(sibling), 'sibling body record byte-identical');
-  // (a): the target record's line gained exactly the audit key.
   const updated = JSON.parse(newLines[targetIdx]);
   assert.deepEqual(updated.audit, { audited_at: '2026-07-09T00:00:00Z', verdict: 'refuted', auditor: 'x' });
   for (const k of Object.keys(target)) assert.deepEqual(updated[k], target[k]);
 });
-
-// --- apply refusals ---
 
 test('apply: empty verdict → exit 1, lists unverdicted ids', () => {
   const dir = nextDir();
@@ -326,14 +301,8 @@ test('apply: unknown id at origin → exit 1', () => {
   assert.match(r.stderr, /unknown\/missing id/);
 });
 
-// --- Staged validation (stage-then-commit: no write happens at all) ---
-
 test('apply: staged validation failure (pre-existing invalid sibling) aborts with NO write, file byte-identical', () => {
   const dir = nextDir();
-  // Two records in one file: `good` is the audit target, `bad` is already
-  // structurally invalid (bad status enum) — pre-existing corruption that
-  // makes the WHOLE-FILE at-rest validation of the staged content fail,
-  // which must abort BEFORE any disk write.
   const good = rec({ id: '2026-07-01-restore-good' });
   const bad = rec({ id: '2026-07-01-restore-bad', status: 'not-a-real-status' });
   const f = jsonlFile(dir, 'ledger.jsonl', [good, bad]);
@@ -349,8 +318,6 @@ test('apply: staged validation failure (pre-existing invalid sibling) aborts wit
   assert.equal(readFileSync(f, 'utf8'), originalText, 'file must be byte-identical (never written)');
 });
 
-// --- Multi-file apply: stage-then-commit ordering ---
-
 test('apply: origin file deleted between sample and apply → exit 1 BEFORE any other file is touched', () => {
   const dir = nextDir();
   const recA = rec({ id: '2026-07-01-multi-a' });
@@ -358,7 +325,7 @@ test('apply: origin file deleted between sample and apply → exit 1 BEFORE any 
   const fileA = jsonlFile(dir, 'a.jsonl', [recA]);
   const fileB = jsonlFile(dir, 'b.jsonl', [recB]);
   const originalA = readFileSync(fileA, 'utf8');
-  rmSync(fileB); // B vanishes between sample and apply
+  rmSync(fileB);
 
   const worksheet = join(dir, 'worksheet.jsonl');
   writeFileSync(worksheet, [
@@ -376,7 +343,7 @@ test('apply: staged-validation failure in file B aborts before ANY write (A and 
   const dir = nextDir();
   const recA = rec({ id: '2026-07-01-stage-a' });
   const recB = rec({ id: '2026-07-01-stage-b' });
-  const corrupt = rec({ id: '2026-07-01-stage-corrupt', confidence: 'super-sure' }); // pre-existing invalid sibling in B
+  const corrupt = rec({ id: '2026-07-01-stage-corrupt', confidence: 'super-sure' });
   const fileA = jsonlFile(dir, 'a.jsonl', [recA]);
   const fileB = jsonlFile(dir, 'b.jsonl', [recB, corrupt]);
   const originalA = readFileSync(fileA, 'utf8');
@@ -395,12 +362,6 @@ test('apply: staged-validation failure in file B aborts before ANY write (A and 
   assert.equal(readFileSync(fileB, 'utf8'), originalB, 'file B must be byte-identical');
 });
 
-// fs-level phase-3 failure: induced via the one-shot test fault-injection
-// env var (SAMPLE_AUDIT_FAULT_WRITE_ONCE) — no cross-platform fs trick
-// forces a mid-loop write failure deterministically (Windows renames
-// straight over read-only targets, POSIX perms live on the directory).
-// One-shot means the subsequent restore write on the same file succeeds,
-// exercising the clean `restored:` accounting branch.
 test('apply: fs-level write failure mid-loop prints applied/restored/not-attempted accounting', () => {
   const dir = nextDir();
   const recA = rec({ id: '2026-07-01-acct-a' });
@@ -428,8 +389,6 @@ test('apply: fs-level write failure mid-loop prints applied/restored/not-attempt
   assert.equal(readFileSync(fileB, 'utf8'), originalB, 'file B restored/unchanged');
   assert.equal(readFileSync(fileC, 'utf8'), originalC, 'file C not attempted');
 });
-
-// --- gate math boundary ---
 
 function gateWorksheet(dir, confirmedN, otherVerdict, otherN) {
   const entries = [];
@@ -464,10 +423,8 @@ test('gate: total < 20 → exit 3 unless --allow-small', () => {
   const r1 = run(['gate', '--verdicts', ws]);
   assert.equal(r1.status, 3);
   const r2 = run(['gate', '--verdicts', ws, '--allow-small']);
-  assert.equal(r2.status, 0, r2.stderr); // 5/5 confirmed = 1.0 >= 0.90
+  assert.equal(r2.status, 0, r2.stderr);
 });
-
-// --- CRLF and BOM inputs ---
 
 test('sample: CRLF frontmatter .md input extracts cleanly', () => {
   const dir = nextDir();
@@ -511,12 +468,6 @@ test('apply: BOM + CRLF jsonl input round-trips and restores byte-for-byte on th
   assert.equal(untouchedLine, JSON.stringify(untouched));
 });
 
-// --- Absent-id / drift errors at apply time ---
-// (The in-memory drain check after applyJsonlLineEditsInRange is defense in
-// depth behind these preflight errors: with findAuditFenceRange bounded to
-// the same section as extractLessonsJsonl, an id the preflight resolves is
-// always drained, so the CLI-visible failure for an absent id is preflight's.)
-
 test('apply: worksheet id absent from the fenced block at apply time → exit 1 naming the id', () => {
   const dir = nextDir();
   const present = rec({ id: '2026-07-01-fence-present', captured_by: 'end-session-wiki' });
@@ -532,7 +483,7 @@ test('apply: worksheet id absent from the fenced block at apply time → exit 1 
 test('apply: body-lessons carrier against a file with NO ## Lessons section → exit 1', () => {
   const dir = nextDir();
   const lesson = rec({ id: '2026-07-01-no-section' });
-  const f = frontmatterMdFile(dir, 'topic.md', lesson); // has frontmatter carrier only
+  const f = frontmatterMdFile(dir, 'topic.md', lesson);
   const worksheet = join(dir, 'worksheet.jsonl');
   writeFileSync(worksheet, JSON.stringify({ ...lesson, origin: { file: f, carrier: 'body-lessons' }, verdict: 'confirmed', notes: '', auditor: 'x' }) + '\n');
   const r = run(['apply', '--verdicts', worksheet]);
@@ -543,15 +494,13 @@ test('apply: body-lessons carrier against a file with NO ## Lessons section → 
 test('apply: frontmatter carrier against a file with NO lesson: block → exit 1', () => {
   const dir = nextDir();
   const lesson = rec({ id: '2026-07-01-no-fm-block', captured_by: 'end-session-wiki' });
-  const f = bodyLessonsMdFile(dir, 'session.md', [lesson]); // body carrier only
+  const f = bodyLessonsMdFile(dir, 'session.md', [lesson]);
   const worksheet = join(dir, 'worksheet.jsonl');
   writeFileSync(worksheet, JSON.stringify({ ...lesson, origin: { file: f, carrier: 'frontmatter' }, verdict: 'confirmed', notes: '', auditor: 'x' }) + '\n');
   const r = run(['apply', '--verdicts', worksheet]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unknown\/missing id/);
 });
-
-// --- Fence END-boundary edits ---
 
 test('apply: last record (immediately before the closing fence) and middle record both edit cleanly', () => {
   const dir = nextDir();
@@ -577,12 +526,9 @@ test('apply: last record (immediately before the closing fence) and middle recor
   assert.equal(middle.audit.verdict, 'confirmed');
   const last = JSON.parse(newLines[originalLines.findIndex((l) => l.includes('fence-last'))]);
   assert.equal(last.audit.verdict, 'stale');
-  // The fence and following section survive intact.
   assert.ok(newLines.some((l) => l === '```'), 'closing fence intact');
   assert.ok(newLines.some((l) => l === '## Raw Conversation'), 'following h2 intact');
 });
-
-// --- sample --out ---
 
 test('sample: --out writes the exact stdout form to the file', () => {
   const dir = nextDir();
@@ -614,8 +560,6 @@ test('sample: unreadable input file → exit 2 with clean error', () => {
   assert.ok(!r.stderr.includes('    at '), 'no stack trace');
 });
 
-// --- sample skip accounting (visible, never silent) ---
-
 test('sample: malformed / id-less / invalid records are counted on stderr and excluded', () => {
   const dir = nextDir();
   const valid = rec({ id: '2026-07-01-skip-valid' });
@@ -633,8 +577,6 @@ test('sample: malformed / id-less / invalid records are counted on stderr and ex
   const ws = parseJsonl(r.stdout);
   assert.deepEqual(ws.map((w) => w.id), ['2026-07-01-skip-valid']);
 });
-
-// --- Worksheet-entry guard branches ---
 
 test('apply: worksheet entry missing origin → exit 1', () => {
   const dir = nextDir();
@@ -663,8 +605,6 @@ test('apply: worksheet entry missing id → exit 1', () => {
   assert.match(r.stderr, /missing id\/origin/);
 });
 
-// --- Worksheet duplicate ids + claim cross-check ---
-
 test('apply: duplicate worksheet id → exit 2 naming the id', () => {
   const dir = nextDir();
   const target = rec({ id: '2026-07-01-dup-ws' });
@@ -688,8 +628,6 @@ test('apply: claim mismatch between worksheet and origin → exit 1 (wrong-file 
   assert.match(r.stderr, /does not match sampled record/);
 });
 
-// --- apply on empty worksheet ---
-
 test('apply: empty worksheet → exit 0, nothing to do', () => {
   const dir = nextDir();
   const worksheet = join(dir, 'worksheet.jsonl');
@@ -698,8 +636,6 @@ test('apply: empty worksheet → exit 0, nothing to do', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /nothing to do/);
 });
-
-// --- gate exit codes, separately ---
 
 test('gate: unverdicted line → exit 3 (distinct from small-sample)', () => {
   const dir = nextDir();
@@ -732,8 +668,6 @@ test('gate: --threshold out of (0, 1] → exit 2', () => {
   }
 });
 
-// --- sample numeric flag validation ---
-
 test('sample: non-integer --n → exit 2', () => {
   const dir = nextDir();
   const f = jsonlFile(dir, 'ledger.jsonl', [rec({ id: '2026-07-01-badn' })]);
@@ -754,15 +688,7 @@ test('sample: non-integer --seed → exit 2', () => {
   }
 });
 
-// --- atomicWrite code-filter branch ---
-// Not tested directly: the fs functions are destructured named imports, so
-// there is no clean injection seam to force renameSync to throw a specific
-// non-Windows code, and inducing a real one cross-platform is inherently
-// flaky (per review guidance: skip rather than write a flaky test). The
-// Windows-code path is exercised by the accounting test above (win32).
 test('atomicWrite: non-Windows-code rename failure rethrows without unlinking the original', { skip: 'no clean injection seam for named fs imports; do not write a flaky fs-error test' }, () => {});
-
-// --- CLI hygiene ---
 
 test('CLI: unknown verb → exit 2 with usage', () => {
   const r = run(['bogus-verb']);

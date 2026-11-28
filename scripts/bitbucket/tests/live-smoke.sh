@@ -22,7 +22,6 @@ if [ -z "$WS" ]; then
     exit 0
 fi
 
-# Load creds from repo-root .env if not already in the environment.
 ROOT="$(cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd)"
 if [ -z "${BITBUCKET_EMAIL:-}" ] && [ -f "$ROOT/.env" ]; then
     set -a
@@ -33,8 +32,6 @@ fi
 : "${BITBUCKET_EMAIL:?set BITBUCKET_EMAIL}" "${BITBUCKET_API_TOKEN:?set BITBUCKET_API_TOKEN}"
 
 AUTH="$BITBUCKET_EMAIL:$BITBUCKET_API_TOKEN"
-# Invoke the locally-built dist from THIS checkout (on a feature branch the
-# primary checkout has no built dist yet — this is a dev-time smoke).
 CLI="node $(git rev-parse --show-toplevel)/scripts/bitbucket/dist/index.js"
 export BITBUCKET_WORKSPACE="$WS" BITBUCKET_REPO_SLUG="$SLUG"
 
@@ -50,8 +47,6 @@ teardown() {
 trap teardown EXIT
 
 echo "smoke: creating throwaway repo $WS/$SLUG"
-# Pre-delete any leftover from a prior run, then poll until it's actually gone —
-# Bitbucket's repo delete is async, so an immediate re-create races to a 400.
 curl -s -o /dev/null -X DELETE -u "$AUTH" "$API/repositories/$WS/$SLUG" || true
 for _ in $(seq 1 15); do
     gone=$(curl -s -o /dev/null -w "%{http_code}" -u "$AUTH" "$API/repositories/$WS/$SLUG")

@@ -70,7 +70,6 @@ test("an append failure leaves the offset uncommitted and the chain intact", asy
   await expect(chain.appendThenCommit(batch, async () => { committed++; })).rejects.toThrow("EIO");
   expect(committed).toBe(0);
   expect(verifyChain(file)).toEqual({ ok: true, n: 1, h: lastH(file) });
-  // the failed batch can be replayed in full, and only then does the commit run
   await chain.appendThenCommit(batch.slice(1), async () => { committed++; });
   expect(committed).toBe(1);
   expect(verifyChain(file)).toEqual({ ok: true, n: 3, h: lastH(file) });
@@ -117,7 +116,6 @@ test("a live pid whose start identity differs is a reused pid, so the lock is st
 test("the macOS identity is ps lstart under LC_ALL=C TZ=UTC, so the caller's TZ never changes it", async () => {
   const bin = tmp("peer-ps-");
   const stub = join(bin, "ps");
-  // GNU date takes -d @N, BSD date takes -r N; both honour TZ.
   writeFileSync(stub, '#!/bin/sh\nF="+%a %b %e %T %Y"\nTZ="$TZ" LC_ALL=C date -d @1700000000 "$F" 2>/dev/null || TZ="$TZ" LC_ALL=C date -r 1700000000 "$F"\n');
   chmodSync(stub, 0o755);
   const oldPath = process.env.PATH, oldTz = process.env.TZ;
