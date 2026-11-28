@@ -6,7 +6,7 @@
 # This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
 # verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
 #   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of ten kinds:
+# for each of eleven kinds:
 #   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
 #                  it) at the PR's current head, with no GO file
 #   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
@@ -24,6 +24,10 @@
 #                  one thing it waits on (a ruling, a judge or GO, CI, an operator ask, a launcher state)
 #   dead-wake      a HELD queue entry with wake=done:<KEY> where KEY has no live worker and no dispatchable
 #                  row, or an open PR with no live owner that no hold names: a chief defect to re-rule
+#   silent-owed    a `SILENT-ACT <worker> live-silent` bullet in the chief doc's Results with no
+#                  `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it; the row quotes the
+#                  worker's last words. `--silent-only --doc <chief doc>` prints only these rows, reading
+#                  nothing but the doc (chief.sh next refuses on one)
 #   guard-refusal  a new (guard, rule, instance) class in the guard-refusals ledger. The line names those
 #                  three fields only (a field that is not a plain token prints as non-token, an empty one
 #                  as -). It is printed once; a row of the same class dated inside 24 h of that wake folds
@@ -58,24 +62,27 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 . "$REPO/scripts/lib/git-clean.sh" || exit 2
 git_env_scrub
 
-usage() { echo "usage: chief-duty-sweep.sh --doc <chief doc> --workers-from <fleet manifest> [--bucket <dir>]" >&2; exit 2; }
-doc="" from="" bucket=""
+usage() { echo "usage: chief-duty-sweep.sh --doc <chief doc> --workers-from <fleet manifest> [--bucket <dir>]
+       chief-duty-sweep.sh --silent-only --doc <chief doc>" >&2; exit 2; }
+doc="" from="" bucket="" silent_only=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --silent-only) silent_only=1; shift ;;
         --doc) [ "$#" -ge 2 ] || usage; doc="$2"; shift 2 ;;
         --workers-from) [ "$#" -ge 2 ] || usage; from="$2"; shift 2 ;;
         --bucket) [ "$#" -ge 2 ] || usage; bucket="$2"; shift 2 ;;
         *) usage ;;
     esac
 done
-[ -n "$doc" ] && [ -n "$from" ] || usage
+[ -n "$doc" ] || usage
+[ -n "$from" ] || [ "$silent_only" = 1 ] || usage
 [ -n "$bucket" ] || bucket="$(dirname "$doc")"
 if [ -d "$bucket" ]; then bucket="$(cd "$bucket" && pwd)"; fi
 q() { printf '%q' "$1"; }
 
 now="${CHIEF_DUTY_SWEEP_NOW:-$(date +%s)}"
 state="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
-mkdir -p "$state" 2>/dev/null || true
+[ "$silent_only" = 1 ] || mkdir -p "$state" 2>/dev/null || true
 gh_bin="${CHIEF_DUTY_SWEEP_GH:-gh}"
 GH_READ_BIN="$REPO/scripts/lib/gh-read.sh"; [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 pr_read_bin="${CHIEF_DUTY_SWEEP_GH:-$GH_READ_BIN}"
@@ -83,6 +90,32 @@ delta_bin="${CHIEF_DUTY_SWEEP_DELTA:-$HERE/delta-class.sh}"
 owe_bin="${CHIEF_DUTY_SWEEP_OWE:-$HERE/owe.sh}"
 kit="$HERE"
 anchor="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && anchor="${anchor%/.git}" || anchor="$REPO"  # swallow-ok: no repo means this checkout stands in for the anchor in the printed commands
+
+silent_owed_rows() {
+    local label text
+    while IFS=$'\t' read -r label text; do
+        [ -n "$label" ] || continue
+        printf 'DUTY silent-owed %s :: a live silent worker, no act recorded; its last words: %s :: next: check its blocked step against its brief, do it from this session, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"\n' "$label" "$text" "$(q "$kit")" "$(q "$doc")" "$label"
+    done < <(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
+        /^- / {
+            line = $0; sub(/^- ([0-9]+:[0-9][0-9][ \t]+)?/, "", line)
+            if (line ~ /^SILENT-ACT [A-Za-z0-9._#+-]+ / && index(line, " live-silent (pid ")) {
+                split(line, f, " "); lbl = f[2]
+                text = "none read"
+                if (match(line, /last="[^"]*"/)) text = "\"" substr(line, RSTART + 6, RLENGTH - 7) "\""
+                gsub(/::/, ":", text); gsub(/\t/, " ", text)
+                if (!(lbl in open)) order[++n] = lbl
+                open[lbl] = text
+            } else if (line ~ /^SILENT-ACTED [A-Za-z0-9._#+-]+ (unblocked|relaunched|closed)(:| |$)/) {
+                split(line, f, " "); delete open[f[2]]
+            }
+        }
+        END { for (i = 1; i <= n; i++) if ((order[i] in open) && !(order[i] in p)) { p[order[i]] = 1; print order[i] "\t" open[order[i]] } }')
+}
+if [ "$silent_only" = 1 ]; then
+    if [ -r "$doc" ]; then silent_owed_rows | LC_ALL=C sort; else echo "DUTY? chief-doc unread"; fi
+    exit 0
+fi
 
 items=""
 ran=""
@@ -275,6 +308,8 @@ while IFS=$'\t' read -r label ldoc lane; do
     legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
 done <<< "$legs"
 items="$items$legitems"
+silent_rows="$(silent_owed_rows)"
+[ -z "$silent_rows" ] || items="$items$silent_rows"$'\n'
 
 runs_file="${CHIEF_DUTY_SWEEP_RUNS:-$state/tick-ciguard-runs.json}"
 runs_ok=0
