@@ -9,9 +9,9 @@ set -u
 
 SEQS=(
   "uninstall-on-clean||U A U"
-  "declined-restore|HIMMEL-6110|N A T U"
+  "declined-restore-HIMMEL-6110|HIMMEL-6110|N A T U"
   "strict-residue||A P S W"
-  "reinstall-reuninstall-xfail|HIMMEL-3767|A U D A W"
+  "reinstall-reuninstall-HIMMEL-3767|HIMMEL-3767|A U D A W"
 )
 for g in 1 2 3; do
   SEQS+=("generated-seed-${SEED}-${g}||$(gen_seq $(( SEED + g )))")
