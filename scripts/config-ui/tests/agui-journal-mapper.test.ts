@@ -266,7 +266,7 @@ describe("a session with no agent-name record is named from its branch, cwd or f
   };
 
   test("a feature branch names the main agent", () => {
-    expect(mainName([user({ gitBranch: "fix/himmel-1-foo", cwd: "/work/repo" })])).toEqual({ id: "main", name: "fix/himmel-1-foo", role: "agent" });
+    expect(mainName([user({ gitBranch: "fix/acme-1-foo", cwd: "/work/repo" })])).toEqual({ id: "main", name: "fix/acme-1-foo", role: "agent" });
   });
 
   test.each(["main", "master", "HEAD"])("branch %s falls through to the cwd basename", (gitBranch) => {

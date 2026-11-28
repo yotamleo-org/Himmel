@@ -740,8 +740,8 @@ GH_STUB_MODE=cr-ratelimited rgr G3-release-rate-limited-relaxed 0
 GH_STUB_MODE=clean rgr G3b-release-clean-go 0
 GH_STUB_MODE=cr-absent rgr G3c-release-absent-relaxed 0
 JG_HEAD=abc1230000000000000000000000000000000000
-JG_BRANCH=feat/himmel-5512-lean-claude-md-bench
-JG_ROW='{"kind":"judge-go","ts":"2026-10-19T01:06:35Z","branch":"feat/himmel-5512-lean-claude-md-bench","head":"867b2983f503401e4515acf71da87f08de01bd62","status":"ok","source":"judge:jC3125f/judge"}'
+JG_BRANCH=feat/acme-5512-lean-claude-md-bench
+JG_ROW='{"kind":"judge-go","ts":"2026-10-19T01:06:35Z","branch":"feat/acme-5512-lean-claude-md-bench","head":"867b2983f503401e4515acf71da87f08de01bd62","status":"ok","source":"judge:jC3125f/judge"}'
 JG_ROW=${JG_ROW/867b2983f503401e4515acf71da87f08de01bd62/$JG_HEAD}
 rgj() {
   local name="$1" want="$2" rel="${3:-}" rc=0

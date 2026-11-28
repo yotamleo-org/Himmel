@@ -39,7 +39,7 @@ XDG_RUNTIME_DIR="$TMP/xdg"
 mkdir -p "$HANDOVER_DIR" "$XDG_RUNTIME_DIR"
 export HANDOVER_DIR XDG_RUNTIME_DIR
 
-SESSION_ID="test-session-himmel-6527"
+SESSION_ID="test-session-acme-6527"
 WORKER_SESSION_DOC="$HANDOVER_DIR/ACME-1-N1-fixture-worker.md"
 printf 'fixture worker doc\n' > "$WORKER_SESSION_DOC"
 
@@ -261,7 +261,7 @@ t="$(mk_transcript marker-with-bg "$(row_bash "$APPEND \"READY 4702 head GREEN\"
 run_guard "$(payload "$t")"
 expect_allow "marker plus a running background task -> allow (unchanged)"
 
-CHIEF_SESSION="test-session-himmel-7505"
+CHIEF_SESSION="test-session-acme-7505"
 for chief_doc in "$HANDOVER_DIR/HIMMEL-nextleg-2026-10-25A-roadmap-chief.md" "$HANDOVER_DIR/HIMMEL-nextleg-2026-10-25B-roadmap-chief.md"; do
     printf 'fixture chief doc\n' > "$chief_doc"
     chief_out="$(QUEUE_LOCK_SESSION_SCOPE="$CHIEF_SESSION" bash "$REPO/scripts/handover/queue-lock.sh" acquire "$chief_doc")" \

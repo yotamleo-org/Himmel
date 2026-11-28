@@ -219,7 +219,7 @@ _rd_probe "$D_ENV_SEP_CR"     2 "CR as its own separate token still denies (disc
 
 HD_MARKER="EOF_HIMMEL_2525"
 HD_LINE1="$D_ENV"
-HD_LINE2="cat > /tmp/himmel-2525-hd-out <<'${HD_MARKER}'"
+HD_LINE2="cat > /tmp/acme-2525-hd-out <<'${HD_MARKER}'"
 HD_LINE3="DATA_WITH_EMBEDDED_CR_HERE${CR}TAIL"
 HD_LINE4="$HD_MARKER"
 CMD_HEREDOC="${HD_LINE1}${LF}${HD_LINE2}${LF}${HD_LINE3}${LF}${HD_LINE4}"

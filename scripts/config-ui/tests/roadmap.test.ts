@@ -11,6 +11,7 @@ import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanba
 import { navLinks, parseLanding } from "../public/nav.js";
 import { startServer } from "../server";
 const KP = "HIMMEL";
+const kp = KP.toLowerCase();
 const KS = "SALUS";
 const PFX_H = "HIMMEL";
 const PFX_S = "SALUS";
@@ -712,7 +713,7 @@ test("Board: the No version tab draws the fetched tickets in columns with a Jira
   const c = cols(html);
   expect(c.map((x) => [x[0], x[1], x[2], x[3]])).toEqual([["todo", 1, 1, undefined], ["prog", 1, 1, undefined], ["rev", 0, 0, undefined], ["done", 0, 0, undefined]]);
   expect(html).toContain("data-rm-find");
-  const found = board(r, { tab: "nv", nv, find: "himmel-9" });
+  const found = board(r, { tab: "nv", nv, find: `${kp}-9` });
   expect(cols(found).reduce((a, x) => a + x[2], 0)).toBe(1);
   expect(cols(found).map((x) => x[3])).toEqual(["Jira 1 · 0 shown", undefined, undefined, undefined]);
   expect(board(r, { tab: "nv", nv, find: "no such ticket" })).toContain("No tickets match");
@@ -752,8 +753,8 @@ test("Board: the find box matches a title or a ticket id, ignoring case, and its
   const shown = (ui: Record<string, unknown>) => cols(board(r, ui)).reduce((a, x) => a + x[2], 0);
   expect(shown({ find: "RESUMED" })).toBe(1);
   expect(board(r, { find: "RESUMED" })).toContain("Resumed work");
-  expect(board(r, { find: "himmel-7" })).toContain("Ready work");
-  expect(shown({ find: "himmel-7" })).toBe(1);
+  expect(board(r, { find: `${kp}-7` })).toContain("Ready work");
+  expect(shown({ find: `${kp}-7` })).toBe(1);
   expect(shown({ find: "no such ticket" })).toBe(0);
   expect(board(r, { find: '"><img src=x>' })).not.toContain("<img src=x>");
   expect(shown({ find: "  " })).toBe(shown({}));

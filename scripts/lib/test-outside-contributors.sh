@@ -24,7 +24,7 @@ LEDGER="$GCD/cr-critic-scores.jsonl"
 mkdir -p "$GCD/outside-audits"
 LIST="$W/home/.himmel/outside-contributors.json"
 H=1111111111111111111111111111111111111111; P=2222222222222222222222222222222222222222
-B=feat/himmel-1-thing; ID=U_kgDOBieNbw
+B=feat/acme-1-thing; ID=U_kgDOBieNbw
 
 allowed() { (cd "$REPO" && HOME="$W/home" && . "$ANCHOR/scripts/lib/outside-contributors.sh" && outside_contributor_allowed "$@") >/dev/null 2>&1; echo $?; }
 passed() { (cd "$REPO" && HOME="$W/home" && . "$ANCHOR/scripts/lib/outside-contributors.sh" && outside_audit_passed "$@") >/dev/null 2>&1; echo $?; }

@@ -26,7 +26,7 @@ REAL_GIT="$(command -v git)"
 # shellcheck source=lib-fixture-root.sh
 . "$HOOKS_DIR/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-FIX="$(mktemp -d "$_FROOT/.himmel-2526-detfix-XXXXXX")" || exit 1
+FIX="$(mktemp -d "$_FROOT/.acme-2526-detfix-XXXXXX")" || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
 MAIN="$FIX/main"

@@ -117,7 +117,7 @@ expect_blocked_name() {
 }
 
 echo "TEST: new branches with a valid name -> PASS"
-for b in feat/x fix/himmel-5308-foo chore/a.b_c docs/y refactor/z test/t handover/ACME-12-wrap claude/himmel-1-abc123; do
+for b in feat/x fix/acme-5308-foo chore/a.b_c docs/y refactor/z test/t handover/ACME-12-wrap claude/acme-1-abc123; do
     expect_pass "new branch $b" \
         run_raw "refs/heads/$b $SHA refs/heads/$b $ZERO
 "

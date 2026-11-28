@@ -617,7 +617,7 @@ sa_bad() {
     out=$(sa "${a[@]}"); rc=$?
     case "$out" in *"result=bad-param name=$1"*) if [ "$rc" = 3 ]; then pass "$3"; else fail "$3 (exit $rc)" "$out"; fi ;; *) fail "$3" "$out" ;; esac
 }
-sa_bad key himmel-9228 "a lowercase key is bad-param, exit 3"
+sa_bad key acme-9228 "a lowercase key is bad-param, exit 3"
 sa_bad files 27x "a non-number files value is bad-param, exit 3"
 sa_bad scope "${SA_S%?}" "a scope of 31 hex is bad-param, exit 3"
 sa_bad scope "$(printf '%s' "$SA_S" | tr 'a-f' 'A-F')" "an uppercase scope is bad-param, exit 3"

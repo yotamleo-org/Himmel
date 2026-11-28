@@ -26,7 +26,7 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 # shellcheck source=lib-fixture-root.sh
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-FIX=$(mktemp -d "$_FROOT/.himmel-3401-gitfix-XXXXXX") || exit 1
+FIX=$(mktemp -d "$_FROOT/.acme-3401-gitfix-XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
 export HOME="$FIX/home"
@@ -422,8 +422,8 @@ echo "== ALLOW: adversarial review round 1 -- F2 false-deny fixes =="
 allow "config --global, no -C"              "$W" "git config --global user.name t"
 allow "config --system, no -C"              "$W" "git config --system core.x y"
 allow "config --worktree, no -C"            "$W" "git config --worktree core.x y"
-allow "config -f <outside path>, no -C"     "$W" "git config -f /tmp/himmel-3407-outside-cfg a.b c"
-allow "config --file=<outside path>, no -C" "$W" "git config --file=/tmp/himmel-3407-outside-cfg a.b c"
+allow "config -f <outside path>, no -C"     "$W" "git config -f /tmp/acme-3407-outside-cfg a.b c"
+allow "config --file=<outside path>, no -C" "$W" "git config --file=/tmp/acme-3407-outside-cfg a.b c"
 deny "config --file=<primary>/.git/config, no -C" "$W" "git config --file=$P/.git/config a.b c"
 allow "remote update, no -C"                "$W" "git remote update"
 allow "remote prune origin, no -C"          "$W" "git remote prune origin"
@@ -443,7 +443,7 @@ deny "GIT_CONFIG_GLOBAL=<primary cfg> + config --global, cwd=/tmp" "/tmp" \
 deny "GIT_CONFIG_SYSTEM=<primary cfg> + config --system, cwd=/tmp" "/tmp" \
     "GIT_CONFIG_SYSTEM=$P/.git/config git config --system core.hooksPath /x"
 allow "GIT_CONFIG_GLOBAL=<outside path> + config --global, cwd=/tmp" "/tmp" \
-    "GIT_CONFIG_GLOBAL=/tmp/himmel-3565-outside-cfg git config --global core.hooksPath /x"
+    "GIT_CONFIG_GLOBAL=/tmp/acme-3565-outside-cfg git config --global core.hooksPath /x"
 deny "export GIT_CONFIG_GLOBAL=<primary cfg>; config --global, no -C" "$W" \
     "export GIT_CONFIG_GLOBAL=$P/.git/config; git config --global core.hooksPath /x"
 

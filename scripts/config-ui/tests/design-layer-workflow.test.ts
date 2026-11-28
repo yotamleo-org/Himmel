@@ -33,7 +33,7 @@ test("the Eval tab's sparklines and trend charts paint only currentColor and car
     const at = (day: number, min: number) => new Date(Date.UTC(2026, 9, day, 8, min)).toISOString();
     const rows = [1, 2, 3].flatMap((i) => ["live", "pr-open", "ci-start", "merge", "wrapped"].map((event, k) => JSON.stringify({ ts: at(24 + i * 2, k * 20), event, key: `HIMMEL-${i}`, pr: String(i) })));
     writeFileSync(join(state, "status-events.jsonl"), rows.join("\n") + "\n");
-    const f = join(rounds, "fix/himmel-1-x.round");
+    const f = join(rounds, "fix/acme-1-x.round");
     writeFileSync(f, "3\n");
     utimesSync(f, Date.UTC(2026, 9, 27, 12) / 1000, Date.UTC(2026, 9, 27, 12) / 1000);
     const html = renderWorkflow(MODEL, { tab: "eval" }, readPhaseStats({ TICKET_STATUS_STATE_DIR: state }, rounds, Date.parse("2026-11-01T09:30:00Z")));

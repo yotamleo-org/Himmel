@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { readPhaseStats } from "../phase-stats";
 import { startServer } from "../server";
 const KP = "HIMMEL";
+const kp = KP.toLowerCase();
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -77,7 +78,7 @@ test("phase-stats: Build runs from LIVE to the PR opening, counted when the tick
 });
 
 test("phase-stats: each phase carries its spread as buckets, and where the 8-in-10 line falls (the Eval tab's Distributions)", () => {
-  const { env, roundsDir } = fixture(EVENTS, { "feat/himmel-1-a": [1, "2026-10-26"], "feat/himmel-2-b": [3, "2026-10-27"], "fix/himmel-3-c": [6, "2026-10-29"] });
+  const { env, roundsDir } = fixture(EVENTS, { [`feat/${kp}-1-a`]: [1, "2026-10-26"], [`feat/${kp}-2-b`]: [3, "2026-10-27"], [`fix/${kp}-3-c`]: [6, "2026-10-29"] });
   const s = readPhaseStats(env, roundsDir, NOW);
   expect(phase(s, "build").hist.map((b) => [b.label, b.n])).toEqual([["<10m", 0], ["10-30m", 1], ["30-60m", 1], ["1-2h", 0], ["2-4h", 0], ["4h+", 1]]);
   expect(phase(s, "build").hiFrom).toBe(5);
@@ -105,8 +106,8 @@ test("phase-stats: Check and approve runs from the first CI run to the merge; Me
 
 test("phase-stats: Review counts each branch's highest round, split merged or not; a far outlier is named by its PR", () => {
   const { env, roundsDir } = fixture(EVENTS, {
-    "feat/himmel-1-a": [1, "2026-10-26"], "feat/himmel-2-b": [3, "2026-10-27"], "fix/himmel-3-c": [6, "2026-10-29"],
-    "docs/himmel-9-old": [2, "2026-10-01"],
+    [`feat/${kp}-1-a`]: [1, "2026-10-26"], [`feat/${kp}-2-b`]: [3, "2026-10-27"], [`fix/${kp}-3-c`]: [6, "2026-10-29"],
+    [`docs/${kp}-9-old`]: [2, "2026-10-01"],
   });
   const s = readPhaseStats(env, roundsDir, NOW);
   expect(phase(s, "review")).toMatchObject({ state: "ok", unit: "rounds", n: 3, median: 3 });
@@ -117,15 +118,15 @@ test("phase-stats: Review counts each branch's highest round, split merged or no
 });
 
 test("phase-stats: Review's entries per day are the same branches it counts, and an unreadable round file is skipped", () => {
-  const { env, roundsDir } = fixture(EVENTS, { "feat/himmel-1-a": [2, "2026-10-30"], "feat/himmel-2-b": [4, "2026-10-30"] });
-  const locked = join(roundsDir, "feat", "himmel-2-b.round");
+  const { env, roundsDir } = fixture(EVENTS, { [`feat/${kp}-1-a`]: [2, "2026-10-30"], [`feat/${kp}-2-b`]: [4, "2026-10-30"] });
+  const locked = join(roundsDir, "feat", `${kp}-2-b.round`);
   chmodSync(locked, 0o000);
   const s = readPhaseStats(env, roundsDir, NOW);
   expect(phase(s, "review")).toMatchObject({ n: 1, perDay: [0, 0, 0, 0, 0, 1, 0] });
 });
 
 test("phase-stats: a symlinked directory under the rounds directory is not followed", () => {
-  const { env, roundsDir } = fixture(EVENTS, { "feat/himmel-1-a": [2, "2026-10-30"] });
+  const { env, roundsDir } = fixture(EVENTS, { [`feat/${kp}-1-a`]: [2, "2026-10-30"] });
   symlinkSync("..", join(roundsDir, "feat", "loop"));
   expect(phase(readPhaseStats(env, roundsDir, NOW), "review")).toMatchObject({ n: 1 });
 });

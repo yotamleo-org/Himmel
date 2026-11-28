@@ -215,7 +215,7 @@ _r4213 "93p nice --bogus touch primary (unknown option: fail closed)"  block 'ni
 _r4213 "93q sudo -Z v touch primary (unknown option: fail closed)"     block 'sudo -Z v touch @P@/f'
 _r4213 "93r { touch worktree; } (ALLOW)"                               allow '{ touch @W@/f; }'
 _r4213 "93s nice touch worktree (ALLOW)"                               allow 'nice touch @W@/f'
-_r4213 "93t time touch /tmp (ALLOW)"                                   allow 'time touch /tmp/himmel-4213-f'
+_r4213 "93t time touch /tmp (ALLOW)"                                   allow 'time touch /tmp/acme-4213-f'
 _r4213 "93u time make (ALLOW)"                                         allow 'time make -n'
 _r4213 "93v nice grep in the primary (ALLOW)"                          allow 'nice grep x @P@/README.md'
 _r4213 "93w command -v touch (ALLOW)"                                  allow 'command -v touch'
@@ -259,7 +259,7 @@ _r4213 "96f env -iC primary rm f"                                      block 'en
 _r4213 "96g env -Cprimary touch f"                                     block 'env -C@P@ touch f'
 _r4213 "96h env -C primary/sub touch ../f"                             block 'env -C @P@/sub touch ../f'
 _r4213 "96i env -C \$HOME/x touch f (dynamic dir)"                     block 'env -C $HOME/x touch f'
-_r4213 "96k env -C \$HOME touch /tmp abs (ALLOW)"                      allow 'env -C $HOME touch /tmp/himmel-4213-h'
+_r4213 "96k env -C \$HOME touch /tmp abs (ALLOW)"                      allow 'env -C $HOME touch /tmp/acme-4213-h'
 _subst_row "96j env -C worktree touch f (ALLOW), cwd /tmp"             allow "env -C $_WR touch f" /tmp
 _subst_row "96l sudo -D worktree touch f (ALLOW), cwd /tmp"            allow "sudo -D $_WR touch f" /tmp
 _r4213 "96m env -C primary cat f (ALLOW)"                              allow 'env -C @P@ cat f'

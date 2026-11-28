@@ -248,7 +248,7 @@ P_END
 IFS= read -r -d '' P2_CMD <<'P_END' || true
 cat > /tmp/claude-@UID@/j5322/evidence-Gj5322a.md <<'EOF'
 - gh pr view 5322 headRefOid = ce2f284579ecffd009f78d9513052a7039a503b6; git cat-file -t = commit.
-- PR worktree .claude/worktrees/fix+himmel-9914-guard-empty-expansion-escaped-dollar: git status --porcelain is empty and HEAD = ce2f2845 (full sha). The lib's sha256 there matches git show <head>:scripts/lib/guard-empty-expansion.sh (4536a17f...). The primary checkout's lib matches git show <merge-base>:... (cf763781...). The primary is clean under scripts/hooks and scripts/lib.
+- PR worktree .claude/worktrees/fix+acme-9914-guard-empty-expansion-escaped-dollar: git status --porcelain is empty and HEAD = ce2f2845 (full sha). The lib's sha256 there matches git show <head>:scripts/lib/guard-empty-expansion.sh (4536a17f...). The primary checkout's lib matches git show <merge-base>:... (cf763781...). The primary is clean under scripts/hooks and scripts/lib.
 EOF
 wc -l /tmp/claude-@UID@/j5322/evidence-Gj5322a.md
 P_END

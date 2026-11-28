@@ -412,7 +412,7 @@ _REAL_HOME="$HOME"
 # shellcheck source=../hooks/lib-fixture-root.sh
 . "$REPO_ROOT/scripts/hooks/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-FIX=$(mktemp -d "$_FROOT/.himmel-2526-libfix-XXXXXX") || exit 1
+FIX=$(mktemp -d "$_FROOT/.acme-2526-libfix-XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT
 export HOME="$FIX/home"
 mkdir -p "$HOME"

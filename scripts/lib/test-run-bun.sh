@@ -80,8 +80,8 @@ for RUN in "$W1" "$W2"; do
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/himmel-run-bun-pc.XXXXXX")" || {
         printf 'FATAL: could not create the positive-control scratch dir\n' >&2; exit 1; }
     make_fake_bun "$tmp/bin"
-    out="$(PATH="$UTILS_DIR" RESOLVE_BUN_PROBE_DIRS="$tmp/bin" bash "$RUN" himmel-2524-sentinel 2>&1)"
-    if [ "$out" = "ran:himmel-2524-sentinel" ]; then
+    out="$(PATH="$UTILS_DIR" RESOLVE_BUN_PROBE_DIRS="$tmp/bin" bash "$RUN" acme-2524-sentinel 2>&1)"
+    if [ "$out" = "ran:acme-2524-sentinel" ]; then
         pass "fake bun ran -> '$out'"
     else
         fail "fake bun did NOT run -> '$out' (a real bun is reachable through the utils PATH)"

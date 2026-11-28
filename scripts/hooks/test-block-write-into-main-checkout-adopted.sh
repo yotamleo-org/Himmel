@@ -31,7 +31,7 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; exit 0; }
 # shellcheck source=lib-fixture-root.sh
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-FIX=$(mktemp -d "$_FROOT/.himmel-7847-adoptedfix-XXXXXX") || exit 1
+FIX=$(mktemp -d "$_FROOT/.acme-7847-adoptedfix-XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
 HARNESS_COMMON="$(git -C "$HOOKS" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || HARNESS_COMMON=""

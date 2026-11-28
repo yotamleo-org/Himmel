@@ -135,7 +135,7 @@ while IFS= read -r command; do
         cp "$T/fixture-hook.sh" "$dest"
     done < <(printf '%s\n' "$command" | grep -oE '"[^"]*\.sh"' | tr -d '"')
 done < "$COMMANDS"
-PAYLOAD='{"session_id":"himmel-1526-test","cwd":"fixture","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf harmless"}}'
+PAYLOAD='{"session_id":"acme-1526-test","cwd":"fixture","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf harmless"}}'
 executed=0
 while IFS= read -r command; do
     printf '%s' "$PAYLOAD" | env \
@@ -162,7 +162,7 @@ else
 fi
 
 GUARD_COMMAND="$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | contains("block-docker-privesc.sh")) | .hooks[0].command' "$HOOKS_JSON")"
-BAD_PAYLOAD='{"session_id":"himmel-1526-positive-control","cwd":"fixture","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"docker run --rm --privileged alpine true"}}'
+BAD_PAYLOAD='{"session_id":"acme-1526-positive-control","cwd":"fixture","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"docker run --rm --privileged alpine true"}}'
 printf '%s' "$BAD_PAYLOAD" | env \
     CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" \
     CLAUDE_PROJECT_DIR="$REPO_ROOT" \

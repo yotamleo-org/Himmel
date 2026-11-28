@@ -83,7 +83,7 @@ pass behavior for normal classification denies.
 
 - **Source mode**: Auto
 - **Repository**: [yotamleo-org/Himmel](<https://github.com/yotamleo-org/Himmel>)
-- **Branch**: [chore/himmel-8174-drop-msys-guardrail-fences](<https://github.com/yotamleo-org/Himmel/tree/chore%2Fhimmel-8174-drop-msys-guardrail-fences>)
+- **Branch**: [chore/acme-8174-drop-msys-guardrail-fences](<https://github.com/yotamleo-org/Himmel/tree/chore%2Fhimmel-8174-drop-msys-guardrail-fences>)
 - **File**: [.coderabbit.yaml](<https://github.com/yotamleo-org/Himmel/blob/46aec573021ae5426fefa059f30d5681558c60cc/.coderabbit.yaml>)
 - **Commit**: [46aec57](<https://github.com/yotamleo-org/Himmel/commit/46aec573021ae5426fefa059f30d5681558c60cc>)
 - **Layers**: Repository YAML

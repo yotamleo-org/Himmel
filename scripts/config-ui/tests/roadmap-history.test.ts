@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 const KP = "HIMMEL";
+const kp = KP.toLowerCase();
 const KS = "SALUS";
 const PFX_H = "HIMMEL";
 
@@ -59,7 +60,7 @@ test("a non-HIMMEL key reads its own project", async () => {
 
 test("a key that is not <PROJECT>-<n>, or whose project is not on the Board, is refused with 400 and runs nothing", async () => {
   const b = boot();
-  for (const q of ["", "?key=", "?key=HIMMEL", "?key=himmel-2", `?key=${KP}-2%20--x`, `?key=${KP}-2;ls`, "?key=--json", `?key=${KP}-2&key=${KP}-3`, "?key=OTHER-5"]) {
+  for (const q of ["", "?key=", "?key=HIMMEL", `?key=${kp}-2`, `?key=${KP}-2%20--x`, `?key=${KP}-2;ls`, "?key=--json", `?key=${KP}-2&key=${KP}-3`, "?key=OTHER-5"]) {
     const r = await b.get(q);
     expect([q, r.status]).toEqual([q, 400]);
   }

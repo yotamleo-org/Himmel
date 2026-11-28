@@ -1790,9 +1790,9 @@ assert_contains "adopter luna semantic runner logs why it is skipped" "[$SKIP_TE
 stub_su9="$TMP_ROOT/stub-su-9155.sh"
 stub_su_out9="$TMP_ROOT/stub-su-9155.out"
 printf '#!/bin/sh\necho "ARGV: $*" >> "%s"\n' "$stub_su_out9" > "$stub_su9"
-sed "s#[^ ]* [^ ]*scripts/graphify/semantic-update.sh#sh $stub_su9#g" "$CRON_DIR3/graphmap-semantic-luna.sh" > "$TMP_ROOT/semantic-luna-9155-stubbed.sh"
+sed "s#[^ ]* [^ ]*scripts/graphify/semantic-update.sh#sh $stub_su9#g" "$CRON_DIR3/graphmap-semantic-luna.sh" > "$TMP_ROOT/semantic-luna-run9155-stubbed.sh"
 rm -f "$stub_su_out9" "$CRON_DIR3/graphmap-semantic-luna.log"
-sh "$TMP_ROOT/semantic-luna-9155-stubbed.sh" >/dev/null 2>&1 || true
+sh "$TMP_ROOT/semantic-luna-run9155-stubbed.sh" >/dev/null 2>&1 || true
 assert_rc "adopter fire does not call semantic-update" "NOT-RUN" "$(cat "$stub_su_out9" 2>/dev/null || echo NOT-RUN)"
 assert_contains "adopter luna fire logs the skipped semantic pass" "$SKIP_TEXT" "$(cat "$CRON_DIR3/graphmap-semantic-luna.log" 2>/dev/null || echo MISSING)"
 run_cron3 disarm >/dev/null 2>&1 || true

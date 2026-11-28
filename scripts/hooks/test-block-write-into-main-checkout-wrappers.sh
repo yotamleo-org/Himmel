@@ -27,7 +27,7 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 # shellcheck source=lib-fixture-root.sh
 . "$HOOKS/lib-fixture-root.sh"
 _FROOT=$(fixture_root) || exit 1
-FIX=$(mktemp -d "$_FROOT/.himmel-4329-fencefix-XXXXXX") || exit 1
+FIX=$(mktemp -d "$_FROOT/.acme-4329-fencefix-XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT
 
 export HOME="$FIX/home"
@@ -114,7 +114,7 @@ _r4213 "101c /usr/bin/sudo -D primary touch f"                         block '/u
 _r4213 "101d /USR/BIN/NICE.EXE touch primary"                          block '/USR/BIN/NICE.EXE touch @P@/f'
 _r4213 "101e /usr/bin/nice /usr/bin/env -C primary rm f"               block '/usr/bin/nice /usr/bin/env -C @P@ rm f'
 _subst_row "101f /usr/bin/env -C /tmp touch f (ALLOW), cwd /tmp"       allow "/usr/bin/env -C /tmp touch f" /tmp
-_r4213 "101g /usr/bin/nice touch /tmp (ALLOW)"                         allow '/usr/bin/nice touch /tmp/himmel-4329-f'
+_r4213 "101g /usr/bin/nice touch /tmp (ALLOW)"                         allow '/usr/bin/nice touch /tmp/acme-4329-f'
 _r4213 "101h /usr/bin/env FOO=1 ls (ALLOW)"                            allow '/usr/bin/env FOO=1 ls'
 _subst_row "101i /usr/bin/env -C worktree touch f (ALLOW), cwd /tmp"   allow "/usr/bin/env -C $_WR touch f" /tmp
 _r4213 "102a sudo -R primary -D / touch /f"                            block 'sudo -R @P@ -D / touch /f'
@@ -131,11 +131,11 @@ _r4213 "102k chroot \$X touch /f (unknown root)"                       block 'ch
 _r4213 "102l chroot --bogus primary touch /f (unknown option)"         block 'chroot --bogus @P@ touch /f'
 _subst_row "102m chroot fixture-root touch /primary/f (root above the primary), cwd /tmp" block "chroot $FIX touch /primary/f" /tmp
 _subst_row "102n chroot rel-root touch /f (relative root), cwd the primary's parent" block "chroot primary touch /f" "$FIX"
-_r4213 "102o chroot /srv/x touch /f (ALLOW)"                           allow 'chroot /srv/himmel-4329-x touch /f'
-_r4213 "102p sudo -R /srv/x touch /f (ALLOW)"                          allow 'sudo -R /srv/himmel-4329-x touch /f'
+_r4213 "102o chroot /srv/x touch /f (ALLOW)"                           allow 'chroot /srv/acme-4329-x touch /f'
+_r4213 "102p sudo -R /srv/x touch /f (ALLOW)"                          allow 'sudo -R /srv/acme-4329-x touch /f'
 _r4213 "102q chroot primary ls (no write, ALLOW)"                      allow 'chroot @P@ ls /'
 _r4213 "102r chroot worktree touch /f (ALLOW)"                         allow 'chroot @W@ touch /f'
-_r4213 "102s chroot / touch /tmp (ALLOW)"                              allow 'chroot / touch /tmp/himmel-4329-f'
+_r4213 "102s chroot / touch /tmp (ALLOW)"                              allow 'chroot / touch /tmp/acme-4329-f'
 ln -sfn /primary "$FIX/jlnk"
 ln -sfn ../../primary "$FIX/jrel"
 mkdir -p "$FIX/jail"
@@ -163,10 +163,10 @@ _r4213 "103m chroot primary git -C / add ."                            block 'ch
 _subst_row "103n chroot fixture-root git -C /primary add ., cwd /tmp"   block "chroot $FIX git -C /primary add ." /tmp
 _r4213 "103o sudo -R primary git push"                                 block 'sudo -R @P@ git push origin x'
 _r4213 "103p chroot worktree tee /f (ALLOW)"                           allow 'echo x | chroot @W@ tee /f'
-_r4213 "103q chroot /srv/x tee /f (ALLOW)"                             allow 'echo x | chroot /srv/himmel-4329-x tee /f'
+_r4213 "103q chroot /srv/x tee /f (ALLOW)"                             allow 'echo x | chroot /srv/acme-4329-x tee /f'
 _r4213 "103r chroot primary git status (read, ALLOW)"                  allow 'chroot @P@ git status'
 _r4213 "103s chroot / git status (ALLOW)"                              allow 'chroot / git status'
-_r4213 "103t nice tee /tmp (ALLOW)"                                    allow 'echo x | nice tee /tmp/himmel-4329-f'
+_r4213 "103t nice tee /tmp (ALLOW)"                                    allow 'echo x | nice tee /tmp/acme-4329-f'
 }
 
 echo "== read-only git archive/bundle, guest-exec argv as data =="
@@ -176,9 +176,9 @@ _subst_row "106a git -C primary archive HEAD | wc -c, cwd the primary (ALLOW)" a
 _subst_row "106b git archive HEAD | sha256sum, cwd the primary (ALLOW)" allow \
     "git archive HEAD | sha256sum" "$_PR"
 _subst_row "106c git bundle list-heads, cwd the primary (ALLOW)" allow \
-    "git bundle list-heads /tmp/himmel-9913.bundle" "$_PR"
+    "git bundle list-heads /tmp/acme-9913.bundle" "$_PR"
 _subst_row "106d git -C primary bundle verify (ALLOW)" allow \
-    "git -C $_PR bundle verify /tmp/himmel-9913.bundle"
+    "git -C $_PR bundle verify /tmp/acme-9913.bundle"
 _subst_row "106e git -C primary archive -o primary/x.tgz HEAD denies" block \
     "git -C $_PR archive -o $_PR/x.tgz HEAD" "$_PR"
 _subst_row "106f git archive HEAD | tar -x, cwd the primary denies" block \
@@ -192,7 +192,7 @@ _subst_row "106i git archive --format=zip HEAD | wc -c (runs a configured comman
 _subst_row "106j git bundle create x.bundle HEAD, cwd the primary denies" block \
     "git bundle create x.bundle HEAD" "$_PR"
 _subst_row "106k git bundle unbundle, cwd the primary denies" block \
-    "git bundle unbundle /tmp/himmel-9913.bundle" "$_PR"
+    "git bundle unbundle /tmp/acme-9913.bundle" "$_PR"
 _subst_row "106l git rev-list | xargs -I{} git show {} (stdin words reach git's options) denies" block \
     "git -C $_PR rev-list -3 HEAD | xargs -I{} git -C $_PR show {} --stat"
 }
