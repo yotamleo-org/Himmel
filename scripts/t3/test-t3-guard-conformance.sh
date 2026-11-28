@@ -4,6 +4,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
+[ "$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO" ] \
+    || { echo "precondition: $REPO is not the top of a git checkout" >&2; exit 1; }
 
 # shellcheck source=../lib/override-env.sh
 # shellcheck disable=SC1091
@@ -50,7 +52,6 @@ run_codex() {
     local tool="$1" args="$2" expect="$3" label="$4" want="${5:-}"
     local full_tool="${6:-mcp__t3_code__}$tool"
     local cmds="" cmd="" payload="" out="" rc=0 dec="" denied=0
-    local -a parts=()
     cmds="$(TOOL_NAME="$full_tool" HOOKS_FILE="$REPO/.codex/hooks.json" node -e '
 const fs = require("fs");
 const h = JSON.parse(fs.readFileSync(process.env.HOOKS_FILE, "utf8")).hooks || {};
@@ -71,9 +72,7 @@ for (const b of h.PreToolUse || []) {
         '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$a,cwd:"/tmp"}')"
     while IFS= read -r cmd; do
         [ -n "$cmd" ] || continue
-        read -r -a parts <<< "$cmd"
-        [ "${#parts[@]}" -gt 0 ] || continue
-        out="$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REPO" bash "$REPO/${parts[0]}" "${parts[@]:1}" 2>"$TMP/codex.err")"; rc=$?
+        out="$(cd "$REPO" && printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REPO" env -u BASH_ENV bash -c "$cmd" 2>"$TMP/codex.err")"; rc=$?
         if [ "$rc" -ne 0 ]; then
             bad "codex: $label (rc=$rc out=$out err=$(cat "$TMP/codex.err"))"
             return
