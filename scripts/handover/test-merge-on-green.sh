@@ -632,6 +632,7 @@ case "$verb" in
         # serves STUB_RUN_LIST_JSON_DEFAULT, a real green window (exported once,
         # below the fixture builder), so every pre-existing case sees a green main.
         [ "${STUB_RUN_LIST_FAIL:-0}" = "1" ] && { echo "gh: run list failed" >&2; exit 1; }
+        [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         [ -n "$jqexpr" ] || { echo "gh stub: 'run list' missing --jq" >&2; exit 93; }
         # A real `gh run list` without these flags returns every branch's and
         # workflow's runs, so a call that drops one must not see main's window.
@@ -3711,11 +3712,16 @@ assert_err_has "2919-b: the verified GO evidence is printed" "GO evidence: file=
 GO_B_GHLOG=$(awk '!d && sub(/^pr view 77 --json state,url,number,/, "pr view --json state,url,number,") { d = 1 } 1' "$LAST_GH_LOG")
 
 mog_nogo_setup() {
-    local rec q v t vf
+    local rec q v t vf vroot
     MOG_NOGO_SCOPE="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+    vroot="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
+    if [ -n "${MOG_NOGO_LATE:-}" ]; then
+        vroot="$GO_ROOT/late"
+        export STUB_LAND_FROM="$vroot" STUB_LAND_TO="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts"
+    fi
     for rec in $MOG_NOGO; do
         IFS=, read -r q v t <<< "$rec"
-        vf="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts/$q/judge-$q.md"
+        vf="$vroot/$q/judge-$q.md"
         mkdir -p "$(dirname "$vf")"
         # shellcheck disable=SC2016  # literal backticks in the verdict line
         printf '# VERDICT %s - judge\n\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: 77\n' "$q" "$t" "$v" "$GO_SHA" > "$vf"
@@ -3727,6 +3733,7 @@ mog_nogo_run() {
     MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=mog_nogo_setup HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
         run_mog "$1" "$2" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
     [ -z "$MOG_NOGO_SCOPE" ] || rm -rf "${GO_ROOT:?}/$MOG_NOGO_SCOPE"
+    rm -rf "${GO_ROOT:?}/late"; unset STUB_LAND_FROM STUB_LAND_TO
 }
 MOG_NOGO="" mog_nogo_run 0 "11770-a0: control - the GO with no verdict merges"
 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-a: a judge NO-GO at the head refuses the merge on a valid GO → exit 17"
@@ -3737,6 +3744,10 @@ MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 1
 no_merge_call "11770-b: no merge call"
 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z J,GO,2026-11-03T00:00:00Z" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after the NO-GO supersedes it → merged"
 assert_audit_has "11770-c: MERGED recorded" "MERGED repo="
+MOG_NOGO_LATE=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-d: a NO-GO landing after the chief-GO gate, before the merge call → exit 17"
+assert_audit_has "11770-d: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
+assert_audit_lacks "11770-d: no MERGING intent recorded" "MERGING"
+no_merge_call "11770-d: no merge call"
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.

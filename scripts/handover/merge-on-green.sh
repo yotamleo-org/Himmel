@@ -2105,6 +2105,21 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
+if [ -n "${nogo_scope:-}" ]; then
+    nogo_rc=0
+    if ! declare -F go_head_nogo >/dev/null 2>&1; then
+        nogo_why="go_head_nogo is no longer loaded, so a judge NO-GO at this head cannot be ruled out"
+        nogo_rc=2
+    else
+        nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
+    fi
+    if [ "$nogo_rc" -ne 0 ]; then
+        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — a judge NO-GO landed after the chief-GO gate; send READY to your chief for a new judge round." >&2
+        audit "REFUSED reason=policy-refused phase=chief-go-nogo-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        exit 17
+    fi
+fi
+
 # Record the merge INTENT before executing (coderabbit): a crash or lost-record
 # between here and the MERGED line still leaves a durable trace of what was
 # attempted on which certified SHA. The write is CHECKED, not assumed: the
