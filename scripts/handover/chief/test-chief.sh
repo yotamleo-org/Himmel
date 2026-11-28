@@ -3677,7 +3677,7 @@ check "11657 8b a second handover exits 0" "$rc91" "0"
 check "11657 8b a second handover holds one report paragraph" "$(grep -c '^Rulings record report: ' "$root/tester/rep8b2/DEMO-nextleg-${today}C-chief.md")" "1"
 check "11657 8b next writes no ledger row into the doc" "$(grep -c '^{"id"' "$doc8b")" "0"
 check "11657 8b chief.sh names the ledger file only on the path of its existence test" "$(grep -c 'rulings-in-force\.jsonl' "$C")" "1"
-# shellcheck disable=SC2016  # $ledger is the literal text searched for in chief.sh
+# shellcheck disable=SC2016
 check "11657 8b chief.sh tests the ledger for existence and reads it only through rulings-in-force.sh" "$(grep -F '$ledger' "$C" | grep -cvF -e 'local ledger=' -e '[ -f "$ledger" ]' -e 'could not render the rulings in force from $ledger')" "0"
 mk91 ck8b "(46) other ruling" "-" "$dir9846"
 mkdir -p "$root/tester/ck8b/specs/decisions" "$tmp/mirror8b"

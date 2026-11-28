@@ -2213,7 +2213,7 @@ rulings_report_paragraph() {
     [ -d "$1/specs/decisions" ] || return 0
     rep="$(bash "$kit/rulings-in-force.sh" report --bucket "$1")" || { err "warning: could not read the rulings record report of $1; the successor doc carries none"; return 0; }
     [ -n "$rep" ] || return 0
-    # shellcheck disable=SC2016  # the backticks are literal markdown code spans
+    # shellcheck disable=SC2016
     printf 'Rulings record report: %s (the first 10 lines of `rulings-in-force.sh report --bucket %s`):\n' "$(printf '%s\n' "$rep" | sed -n '$s/^report: //p')" "$1"
     printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
 }
