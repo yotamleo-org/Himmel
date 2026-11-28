@@ -9,6 +9,9 @@
 #   reply-readback.sh check <inbox>...               rc 3 naming each open mark on stderr, rc 0 when none
 #   reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
 #
+# Exit: 0 ok (classify: mixed); 1 classify: not mixed, confirm: no open mark <n> or the
+# confirmation cannot be written; 2 usage; 3 check: a mark is open or its file unreadable.
+#
 # Mixed: the reply opens with a yes or no word and then carries a '?', or goes on
 # with a word that argues the other way (after a yes: no, not, a n't word, should,
 # instead, but, rather, "we said" and the like; after a no: a yes word, should,
