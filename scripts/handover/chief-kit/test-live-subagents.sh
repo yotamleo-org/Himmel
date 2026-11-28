@@ -567,6 +567,7 @@ feed "$(p_pre toolu_N2 agent-X)"
 feed "$(p_stop '[]')"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 check "R3k: one all-clear sweep closes X and its nested call together -> rc 0" "$rc" "0"
+contains "R3k: and the record answered" "$out" "live-subagents-source=record"
 start_X
 n=$(lines); feed "$(p_sstart agent-L)" RECORD_TEST_PS_BUMP=1004.00
 check "R3l: nothing appended past the deadline" "$(lines)" "$n"
@@ -599,6 +600,17 @@ start_X
 jq '.hooks.PreToolUse[0].matcher = "Agent|Bash"' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 contains "R3n: a matcher that still matches Agent keeps the record" "$out" "live-subagents-source=record"
+start_X
+jq '.hooks.SubagentStart[0].matcher = "judge-ro"' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: a SubagentStart entry narrowed to one agent type -> the fallback answers" "$out" "live-subagents-source=fallback"
+reset_record; reset_procs; make_fixproj
+feed "$(p_session startup)"
+feed "$(p_pre toolu_PF)"
+feed "$(p_post toolu_PF async_launched)" 2>/dev/null
+check "R3m: a background launch whose agent open cannot be written leaves the call open" \
+    "$(jq -r 'select(.key == "call:toolu_PF") | .ev' "$REC" | tr '\n' ' ')" "open "
+check "R3m: and marks the session" "$([ -f "$POISON/$SID" ] && echo yes)" "yes"
 start_X
 feed "$(p_stop '[{"id":"w1","type":"workflow"}]')"
 rc=0; out=$(read_rec 2>&1) || rc=$?

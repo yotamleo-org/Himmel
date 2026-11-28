@@ -10,7 +10,8 @@
 #   SessionStart          session, src SessionStart:<source>, with cwd and rh
 #   PreToolUse Agent      open call:<tool_use_id> (in = the containing child's id)
 #   PostToolUse Agent     completed: close call:<id> returned; async_launched:
-#                         close call:<id> backgrounded, then open agent:<agentId>
+#                         open agent:<agentId>, then (only once that open is in)
+#                         close call:<id> backgrounded
 #   PostToolUseFailure    close call:<id> failed
 #   SubagentStart / Stop  open / close agent:<agent_id>
 #   Stop                  sweep * when every background task is a shell or monitor,
@@ -161,6 +162,7 @@ in_time() {
 payload="$(cat)"
 unread_launch() {
     local re_sid='"session_id"[[:space:]]*:[[:space:]]*"([0-9a-f-]+)"' re_ev='"hook_event_name"[[:space:]]*:[[:space:]]*"([A-Za-z]+)"'
+    local re_st='"status"[[:space:]]*:[[:space:]]*"async_launched"'
     say "$1 - nothing recorded"
     [[ $payload =~ $re_sid ]] || exit 0
     SID="${BASH_REMATCH[1]}"
@@ -171,7 +173,7 @@ unread_launch() {
     [[ $payload =~ $re_ev ]] || exit 0
     case "${BASH_REMATCH[1]}" in
         PreToolUse|SubagentStart) poison ;;
-        PostToolUse) case "$payload" in *async_launched*) poison ;; esac ;;
+        PostToolUse) [[ $payload =~ $re_st ]] && poison ;;
     esac
     exit 0
 }
@@ -233,16 +235,17 @@ emit() {
     if ! l="$(line "$@")" || [ -z "$l" ]; then
         say "cannot build the $1 $2 line"
         [ "$open" = 1 ] && poison
-        return 0
+        return 1
     fi
     if ! in_time; then
         say "past the hook deadline - the $1 $2 line is not recorded"
         [ "$open" = 1 ] && poison
-        return 0
+        return 1
     fi
     if ! printf '%s\n' "$l" 2>/dev/null >> "$REC"; then
         say "cannot append to $REC"
         [ "$open" = 1 ] && poison
+        return 1
     fi
     return 0
 }
@@ -295,8 +298,8 @@ case "$EV" in
             completed) emit 0 close "call:$TUID" "$TTYPE" "$DESC" "PostToolUse:completed" returned '{}' ;;
             async_launched)
                 if [ -z "$RAID" ]; then say "async launch with no agentId"; poison; exit 0; fi
-                emit 1 open "agent:$RAID" "$TTYPE" "$DESC" "PostToolUse:async_launched" "" '{}'
-                emit 0 close "call:$TUID" "$TTYPE" "$DESC" "PostToolUse:async_launched" backgrounded '{}' ;;
+                emit 1 open "agent:$RAID" "$TTYPE" "$DESC" "PostToolUse:async_launched" "" '{}' \
+                    && emit 0 close "call:$TUID" "$TTYPE" "$DESC" "PostToolUse:async_launched" backgrounded '{}' ;;
         esac ;;
     PostToolUseFailure)
         emit 0 close "call:$TUID" "$TTYPE" "$DESC" PostToolUseFailure failed '{}' ;;

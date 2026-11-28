@@ -122,16 +122,20 @@ hash_of() {
     fi
 }
 
-while IFS= read -r pdir; do
-    [ -n "$pdir" ] || continue
-    [ -e "$pdir" ] || [ -L "$pdir" ] || continue
-    if dir_unsafe "$pdir" || [ -e "$pdir/$SID" ]; then
-        echo "live-subagents: unknown - an append to the subagent record of session $SID failed ($pdir/$SID) - cannot decide" >&2
-        exit 2
-    fi
-done <<EOF
+check_poison() {
+    local pdir
+    while IFS= read -r pdir; do
+        [ -n "$pdir" ] || continue
+        [ -e "$pdir" ] || [ -L "$pdir" ] || continue
+        if dir_unsafe "$pdir" || [ -e "$pdir/$SID" ]; then
+            echo "live-subagents: unknown - an append to the subagent record of session $SID failed ($pdir/$SID) - cannot decide" >&2
+            exit 2
+        fi
+    done <<EOF
 $(poison_dirs)
 EOF
+}
+check_poison
 
 record_complete() {
     local cwd="$1" rh="$2" s="$1/.claude/settings.json" l="$1/.claude/settings.local.json"
@@ -140,7 +144,7 @@ record_complete() {
         def records: any(.hooks[]?; (.command // "") | tostring | contains("/scripts/hooks/record-subagent-state.sh"));
         def agent: (.matcher // "" | tostring) as $m | $m == "" or $m == "*" or (try ("Agent" | test("^(" + $m + ")$")) catch false);
         (.disableAllHooks != true) and (. as $s
-            | all(("SessionStart", "SubagentStart", "SubagentStop", "Stop"); . as $e | any($s.hooks[$e][]?; records))
+            | all(("SessionStart", "SubagentStart", "SubagentStop", "Stop"); . as $e | any($s.hooks[$e][]?; records and ((.matcher // "") == "" or .matcher == "*")))
             and all(("PreToolUse", "PostToolUse", "PostToolUseFailure"); . as $e | any($s.hooks[$e][]?; records and agent)))' "$s" >/dev/null 2>&1 || return 1
     if [ -e "$l" ]; then
         jq -e '.disableAllHooks != true' "$l" >/dev/null 2>&1 || return 1
@@ -204,6 +208,7 @@ if [ -e "$REC" ]; then
 $(printf '%s\n' "$folded" | head -n 1)
 EOF
     if [ "$first" = true ] && [ "$rhok" = true ] && record_complete "$cwd" "$rh"; then
+        check_poison
         live="$(printf '%s\n' "$folded" | sed -n '2,$p' | grep -c '^LIVE-SUBAGENT ')"
         printf '%s\n' "$folded" | sed -n '2,$p'
         echo "live-subagents-source=record"
