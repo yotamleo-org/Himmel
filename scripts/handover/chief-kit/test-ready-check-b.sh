@@ -719,8 +719,12 @@ else
 fi
 chmod 755 "$L_CACHE"
 l_reset; rm -rf "$L_LOGS"; chmod 311 "$L_CACHE"
-STUB_PR_BRANCH=feat/x l_run
-contains "B-C5 a search-only cache dir with no launch-logs dir: not owed" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch feat/x"
+if [ "$(id -u)" = 0 ] || [ -r "$L_CACHE" ]; then
+    echo "SKIP B-C5: a search-only cache dir is still readable here (e.g. root)"
+else
+    STUB_PR_BRANCH=feat/x l_run
+    contains "B-C5 a search-only cache dir with no launch-logs dir: not owed" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch feat/x"
+fi
 chmod 755 "$L_CACHE"
 l_reset; rm -rf "$L_CACHE"; : > "$L_CACHE"
 STUB_PR_BRANCH=feat/x l_run
