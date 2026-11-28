@@ -37,7 +37,6 @@
 # per-call prefix does not reach the hook). Session-sticky; restart to re-enable.
 set -o pipefail
 
-# Fail closed on any unexpected exit.
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
@@ -60,7 +59,6 @@ case "$tool" in
 esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 2
 [ -n "$cmd" ] || exit 0
-# Strip CR at the capture boundary: a CRLF form must not change a verdict.
 cmd=${cmd//$'\r'/}
 
 case "${BASH_SOURCE[0]}" in
@@ -83,8 +81,6 @@ if [ ! -r "$TABLE" ]; then
     echo "block-infra-destroy: cannot read verbs table $TABLE - failing closed" >&2
     exit 2
 fi
-# One rule per line: id, bins, argv_all, argv_any, text_any, always, note.
-# Fields split on STX; patterns inside a field on US.
 if ! rules=$(jq -r '.rules[] | [.id, (.bins|join(" ")), ((.argv_all // [])|join("\u001f")),
         ((.argv_any // [])|join("\u001f")), ((.text_any // [])|join("\u001f")),
         ((.always // false)|tostring), (.note // "")] | join("\u0002")' "$TABLE" 2>/dev/null); then
@@ -99,9 +95,6 @@ if ! allbins=$(jq -r '([.rules[].bins[]] + (.runners // [])) | join(" ")' "$TABL
 fi
 [ -n "$rules" ] || { echo "block-infra-destroy: verbs table has no rules - failing closed" >&2; exit 2; }
 
-# A pattern bash cannot compile makes `[[ x =~ p ]]` return 2, which every
-# matcher below reads as "no match": the rule would silently stop firing. Refuse
-# the whole table instead.
 while IFS=$'\002' read -r _vid _vbins _vall _vany _vtext _valways _vnote; do
     for _vf in "$_vall" "$_vany" "$_vtext"; do
         [ -n "$_vf" ] || continue
@@ -129,7 +122,6 @@ deny() {
     exit 2
 }
 
-# any_word_matches <pattern> <word>... -> 0 when some word matches the ERE
 any_word_matches() {
     local pat="$1" w
     shift
@@ -139,7 +131,6 @@ any_word_matches() {
     return 1
 }
 
-# eval_segment <bin> [<arg>...] - exits 2 through deny() on a match.
 eval_segment() {
     local bin="$1" id rbins rall rany rtext ralways note p ok
     local -a pats
@@ -177,8 +168,6 @@ eval_segment() {
     done <<<"$rules"
 }
 
-# scan_words <word>... - the first word is the command word; resolve a package
-# runner (npx prisma ...) to the tool it runs, then evaluate.
 scan_words() {
     local bin
     local -a cw
@@ -189,8 +178,6 @@ scan_words() {
     else
         bin=$(printf '%s' "${1##*[/\\]}" | tr '[:upper:]' '[:lower:]'); bin=${bin%.exe}; bin=${bin%.cmd}
     fi
-    # A command word held in a variable or substitution cannot be read, so it
-    # matches every rule's arguments (the `*` bin).
     case "$bin" in *'$'*|*'`'*) bin='*' ;; esac
     case " $runners " in
         *" $bin "*)
@@ -198,7 +185,6 @@ scan_words() {
             while [ $# -gt 0 ]; do
                 case "$1" in
                     -c|--call)
-                        # npx -c '<command string>': the value is itself a command.
                         shift
                         if [ $# -gt 0 ]; then
                             read -r -a cw <<<"$1"
@@ -239,12 +225,6 @@ if [ "$tool" != PowerShell ] && [ "${GU_TOKENIZED:-0}" = 1 ]; then
         s=$((s + 1))
     done
 else
-    # PowerShell, or a command the tokenizer does not model: no command-word
-    # positions exist, so every word is tried as the command word. A form this
-    # guard cannot read counts as a denied one if a verb rule fires.
-    # Linear: only a word whose lowercased basename is a table bin or runner
-    # (or holds a `$`) is tried as a command word, and one with more than
-    # FLAT_SPAN words after it denies (a verb past the window would go unread).
     _flat=${cmd//[;&|()\"\'\`]/ }
     _flat=${_flat//$'\n'/ }
     read -r -a _all <<<"$_flat"

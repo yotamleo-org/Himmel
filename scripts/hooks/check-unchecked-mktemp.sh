@@ -86,28 +86,11 @@ if [ "${UNCHECKED_MKTEMP_OK:-0}" = 1 ]; then
     exit 0
 fi
 
-# The added-line scoping below trusts `git diff -U0` hunk headers, so every
-# input that can reshape that output is neutralized: GIT_DIFF_OPTS overrides
-# -U0 with its own context width (context lines would then read as added),
-# and GIT_EXTERNAL_DIFF swaps in another program (also refused per call by
-# --no-ext-diff). Config and attributes are handled per call: --no-ext-diff
-# (diff.external), --text (a `-diff` binary attribute), --no-textconv (a
-# textconv driver) -- each once turned an added capture into zero hunks --
-# and --inter-hunk-context=0 (diff.interHunkContext would fuse hunks, so the
-# unchanged lines between two edits would read as added).
-# GIT_LITERAL_PATHSPECS=1 makes every `-- <path>` a literal name: a staged
-# file named `:(exclude):*.sh` otherwise parsed as pathspec magic and diffed
-# the OTHER staged files instead of itself (fail-open), and `a*.sh` globbed
-# its siblings in. `-l0` on both -M calls lifts diff.renameLimit, which
-# would otherwise unpair inexact renames into whole-file adds.
 unset GIT_DIFF_OPTS GIT_EXTERNAL_DIFF
 export GIT_LITERAL_PATHSPECS=1
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# Repo root resolved from the CWD's git context (not SCRIPT_DIR), so this gate
-# can be exercised in place against a throwaway fixture repo -- same pattern
-# as check-new-shell-platform-guard.sh / check-doc-guard.sh.
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 if [ -z "$REPO_ROOT" ]; then
     echo "FAIL: check-unchecked-mktemp: not inside a git repository" >&2
@@ -124,15 +107,6 @@ fi
 # shellcheck disable=SC1091
 . "$UNCHECKED_MKTEMP_LIB"
 
-# Scan mode. Default = staged (pre-commit). `--range [--merge-ref] <base>` =
-# the CI range gate: the same added-lines scan over the PR's net
-# diff, so a capture that reached the branch past a skipped/bypassed pre-commit
-# is still caught. Range = merge-base(<base>, HEAD)..HEAD; with --merge-ref and
-# a merge HEAD (CI's refs/pull/N/merge) it is HEAD^1..HEAD, the PR's own net
-# change against the CURRENT base tip (a stale <base> is ignored, as in
-# scripts/ci/check-commit-range.sh). A net diff never contains lines a
-# merge-forward inherited, and a capture added then fixed inside the range
-# never lands and is not flagged.
 MODE=staged
 MERGE_REF=0
 RANGE_BASE=""
@@ -150,8 +124,6 @@ if [ "$MODE" = staged ] && { [ "$MERGE_REF" -eq 1 ] || [ -n "$RANGE_BASE" ]; }; 
     exit 1
 fi
 
-# DIFF_REV = what `git diff` compares; OLD_REV = the old side's tree-ish (the
-# no-hunk blob check); blob_spec = the new-side blob for a path.
 DIFF_REV=(--cached)
 OLD_REV=HEAD
 MERGE_PARENTS=""
@@ -170,9 +142,6 @@ if [ "$MODE" = range ]; then
     DIFF_REV=("$range_old" HEAD)
     OLD_REV="$range_old"
 else
-    # A merge in progress: the index vs HEAD (first parent) also holds every
-    # line the other parent(s) brought in. Collect them so only the merge's own
-    # lines are judged (merge_own_lines).
     merge_head_file="$(git rev-parse --git-path MERGE_HEAD)" || merge_head_file=""
     if [ -n "$merge_head_file" ] && [ -f "$merge_head_file" ]; then
         MERGE_PARENTS="$(cat "$merge_head_file")" || MERGE_PARENTS=""
@@ -193,13 +162,6 @@ scratch_dir="$(mktemp -d "${TMPDIR:-/tmp}/check-unchecked-mktemp.XXXXXX")" || {
 }
 trap 'rm -rf "$scratch_dir"' EXIT
 
-# Capture output/rc first (codex-2 shape from check-new-shell-platform-guard.sh):
-# a genuine git error must surface, never read as "nothing staged". NUL-
-# delimited (-z) output is written straight to a FILE, never captured into a
-# shell variable -- bash strings are C strings and would silently truncate at
-# the first embedded NUL, dropping every name after the first. stdout and
-# stderr are captured separately for the same reason (stderr is plain text,
-# not NUL-delimited, and merging the two streams would corrupt both).
 diff_status_file="$scratch_dir/diff-status.nul"
 diff_err_file="$scratch_dir/diff-status.err"
 if ! git diff --no-color "${DIFF_REV[@]}" -M -l0 -z --diff-filter=AMRT --name-status \
@@ -209,14 +171,7 @@ if ! git diff --no-color "${DIFF_REV[@]}" -M -l0 -z --diff-filter=AMRT --name-st
     exit 1
 fi
 
-# Reshape the NUL-delimited name-status stream into NUL-delimited
-# <dst>\0<src>\0 pairs (src is empty for a plain add/modify) -- a rename
-# status field (`R###`) is followed by TWO paths (old, new) instead of one,
-# so this has to walk the stream field-by-field rather than treat every
-# record as a single path (round-4 finding 3).
 diff_names_file="$scratch_dir/diff-names.nul"
-# No errexit here, so every write to the name list is checked: a failed one
-# (ENOSPC, a read-only file) would drop staged names unscanned (fail-open).
 : > "$diff_names_file" || {
     echo "FAIL: check-unchecked-mktemp: cannot write the staged-name list $diff_names_file (fail-closed)" >&2
     exit 1
@@ -250,8 +205,6 @@ while IFS= read -r -d '' status_field; do
     esac
 done < "$diff_status_file"
 
-# Added-line numbers from a -U0 diff on stdin (new-file numbering): each
-# `@@ -a,b +c,d @@` header -> c..c+d-1; `+c` alone is one line; `+c,0` none.
 hunk_linenos() {
     awk '
         /^@@ / {
@@ -265,14 +218,6 @@ hunk_linenos() {
     '
 }
 
-# Narrow $2 (a file of added line numbers vs the first parent) to the lines the
-# merge itself introduced: a line a merge inherits from another
-# parent is that parent's, already judged on its own PR -- only a line added
-# relative to EVERY parent (the conflict resolution) is the merge's own, i.e.
-# combined-diff (`git diff --cc`) semantics. Each other parent's added lines
-# come from `git diff --cached -U0 <parent> -- <path>` (the path alone, no
-# rename pairing: a file renamed on the other side then reads as wholly added
-# there, which keeps its lines flagged -- the fail-closed direction).
 merge_own_lines() {
     local path="$1" out="$2" parent hunks p_added narrowed rc
     [ -n "$MERGE_PARENTS" ] || return 0
@@ -290,7 +235,6 @@ merge_own_lines() {
         narrowed="$out.narrowed"
         rc=0
         grep -Fxf "$p_added" "$out" > "$narrowed" || rc=$?
-        # grep rc 1 = no common line (the merge owns none); >1 is an error.
         if [ "$rc" -gt 1 ]; then
             echo "FAIL: check-unchecked-mktemp: merge scoping grep failed for $path (rc=$rc, fail-closed)" >&2
             return 1
@@ -305,13 +249,6 @@ EOF
     return 0
 }
 
-# Added-line numbers (new-file numbering) for one staged file, from its own
-# -U0 hunk headers -- `@@ -a,b +c,d @@` -> lines c..c+d-1. `+c` alone (no
-# `,d`) is a single added line. A hunk that only removes (`+c,0`) contributes
-# nothing. Printed one lineno per line into $3. $2 is the rename SOURCE path
-# (empty for a plain add/modify) -- when set, both sides are handed to git so
-# `-M` can actually pair the rename instead of showing the whole destination
-# as added (round-4 finding 3).
 added_lines_for() {
     local path="$1" src_path="$2" out="$3" hunks rc
     if [ -n "$src_path" ]; then
@@ -325,15 +262,6 @@ added_lines_for() {
             return 1
         fi
     fi
-    # A changed staged blob whose diff has no hunk header at all means
-    # something reshaped the diff (a driver, an attribute, a config this gate
-    # does not know about): refuse, never read it as "nothing added". A pure
-    # rename, a mode-only change and an empty staged blob legitimately have
-    # no hunk, and all three leave the blob either unchanged or empty.
-    # `grep -c` reads its whole input: a `grep -q` would exit on the first
-    # match and SIGPIPE printf, and under pipefail a large hunk-bearing diff
-    # would then read as hunk-less (G17). A grep error leaves n_hunks empty,
-    # which falls through to the blob check (the fail-closed direction).
     local n_hunks
     n_hunks="$(printf '%s\n' "$hunks" | grep -c '^@@ ')" || :
     if [ "${n_hunks:-0}" -eq 0 ]; then
@@ -352,13 +280,6 @@ added_lines_for() {
             return 1
         fi
     fi
-    # rc captured right off the pipeline itself (pipefail is active, set at
-    # the top of this file): $? here is the rightmost nonzero of {printf,
-    # awk}, or 0 only if both -- including awk's own write to "$out" --
-    # actually succeeded. Without this, an awk failure (a bad program, or an
-    # unwritable "$out") would silently yield an empty added-line list, and
-    # every violation on that file would go unreported -- the exact
-    # fail-open hole the caller's fail-closed contract exists to prevent.
     printf '%s\n' "$hunks" | hunk_linenos > "$out"
     rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -374,9 +295,6 @@ n_scanned=0
 n_violations=0
 while IFS= read -r -d '' sh_path && IFS= read -r -d '' src_path; do
     [ -n "$sh_path" ] || continue
-    # `.sh` filter and the fixture-data exclusion, both by pattern rather than
-    # a piped grep -- `-z` above means $sh_path is the raw, unquoted path byte
-    # for byte, so a case match here never falls victim to git's quoting.
     case "$sh_path" in
         *.sh) : ;;
         *) continue ;;
@@ -409,11 +327,7 @@ while IFS= read -r -d '' sh_path && IFS= read -r -d '' src_path; do
     [ -n "$offending" ] || continue
 
     while IFS="$(printf '\t')" read -r lineno text; do
-        # (IFS set to a literal tab via printf -- $'\t' avoided so this file
-        # stays byte-identical in tools that mangle ANSI-C quoting.)
         [ -n "$lineno" ] || continue
-        # grep exit 1 = the line was not added; any other non-zero is a
-        # lookup error, which must refuse rather than read as "not added".
         added_rc=0
         grep -Fxq "$lineno" "$added_file" || added_rc=$?
         [ "$added_rc" -eq 1 ] && continue
@@ -425,10 +339,6 @@ while IFS= read -r -d '' sh_path && IFS= read -r -d '' src_path; do
         fail=1
         n_violations=$((n_violations + 1))
         echo "⛔ check-unchecked-mktemp: $sh_path:$lineno: $text" >&2
-        # A declaration builtin (local/export/declare/typeset/readonly) masks
-        # mktemp's exit status with its own -- the fix is to split the
-        # declaration from the assignment, not to add/adjust a `||`, so it
-        # gets its own remedy text.
         case "$text" in
             local\ * | export\ * | declare\ * | typeset\ * | readonly\ *)
                 # prim-ok: remedy text printed to the operator, not a mktemp call

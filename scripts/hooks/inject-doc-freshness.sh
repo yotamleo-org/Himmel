@@ -15,30 +15,26 @@
 set -euo pipefail
 trap 'exit 0' ERR
 
-# Drain stdin so the hook contract doesn't break the runtime if it pipes a payload.
 if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
-# --- Resolve the himmel root (never trust CWD) ------------------------------
 _df_root="${HIMMEL_REPO:-}"
 if [ -z "$_df_root" ]; then
     _df_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && git rev-parse --show-toplevel 2>/dev/null) || _df_root=""
 fi
 [ -n "$_df_root" ] || exit 0
 
-# Source the clone's .env for the gate var (non-clobbering; process env wins).
 if [ -f "$_df_root/.env" ]; then
     # shellcheck source=/dev/null
     . "$(dirname "${BASH_SOURCE[0]}")/../lib/load-dotenv.sh"
     load_dotenv --root "$_df_root" HIMMEL_DOC_FRESHNESS || true
 fi
 
-# --- Gate + detector --------------------------------------------------------
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/doc-freshness.sh"
 df_worker_active session || exit 0
 
 _df_branch="$(git -C "$_df_root" branch --show-current 2>/dev/null || true)"
-[ -n "$_df_branch" ] || exit 0          # detached HEAD → no feature range
+[ -n "$_df_branch" ] || exit 0
 case "$_df_branch" in main|master) exit 0 ;; esac
 
 _df_out="$(df_detect "origin/main...HEAD" "" "$_df_root" 2>/dev/null || true)"

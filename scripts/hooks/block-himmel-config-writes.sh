@@ -84,9 +84,6 @@ set -uo pipefail
 # shellcheck disable=SC2154 # rc is assigned inside the trap string
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
-# A refused rm or mv of a guarded file leaves a row in the config audit log
-# with the file, action, session, never the command text. Best effort:
-# the row never changes the refusal.
 ATTEMPT="" ATTEMPT_FILE="" SESSION="" REMEDY=""
 deny() {
     if [ -n "$ATTEMPT" ]; then
@@ -119,8 +116,6 @@ input=$(cat)
 # shellcheck source=lib/resolve-path.sh
 { [ -r "${BASH_SOURCE[0]%/*}/lib/resolve-path.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/resolve-path.sh"; } 2>/dev/null \
     || deny "the portable path resolver (lib/resolve-path.sh) is missing (fail-closed)"
-# Station config now chooses credential destinations too. Resolve paths, never
-# contents: luna links himmel.conf into its station directory, beside profiles/.
 STATION_DIR="${HIMMEL_CONFIG_DIR:-${HOME:-/nonexistent}/.himmel}"
 STATION_CONF=$(hook_resolve_m "$STATION_DIR/himmel.conf") || deny "station config path could not be resolved (fail-closed)"
 STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "station local path could not be resolved (fail-closed)"
@@ -283,7 +278,6 @@ fi
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || tool=""
 CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
 MAX_FILE_PATH_BYTES=4096
-# Caps on an apply_patch payload; see the apply_patch branch.
 MAX_PATCH_BYTES=524288
 MAX_PATCH_HEADERS=1000
 MAX_HEADER_LINE_BYTES=4096
@@ -362,32 +356,16 @@ case "$tool" in
         exit 0
         ;;
     apply_patch)
-        # Codex edits only through apply_patch; the paths are the header lines
-        # of the patch text (same parse as block-bank-lift-writes.sh).
         patch=$(printf '%s' "$input" | jq -r '(.tool_input.command // .tool_input.patch // .tool_input.input // "") | if type == "array" then join("\n") else tostring end' 2>/dev/null) || patch=""
         pcwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null) || pcwd=""
-        # Whole-patch rule (codex trims Unicode White_Space, so a
-        # header-parse match was a second NO-GO; stop mirroring its parser):
-        # deny when the patch text ANYWHERE carries `.himmel` and a config
-        # name, whatever the headers, whitespace or encoding. The deny is
-        # issued after the header checks below, and only the canonical
-        # Add-File-only grammar proved there can lift it.
         lp=$(printf '%s' "$patch$input" | LC_ALL=C tr '[:upper:]' '[:lower:]')
         guarded_mention=0
         if names_guarded_file "$patch$input" || names_guarded_file "$lp"; then
             guarded_mention=1
         fi
-        # Additional deny: a header path that RESOLVES to the config without
-        # naming .himmel (a symlinked directory or alias).
-        # codex trims Unicode White_Space, bash's
-        # [[:space:]] does not: strip the multi-byte members too, from header
-        # lines and from the extracted path, until stable.
         uni_trim() {
             local v="$1" prev="" u passes=0
             while [ "$v" != "$prev" ]; do
-                # Each pass costs O(length) x ~40 expansions, so a header padded
-                # with alternating space/NBSP runs is quadratic (7.5 KB took 17 s,
-                # 15 KB 98 s): a real header needs two passes at most.
                 passes=$((passes + 1))
                 if [ "$passes" -gt 8 ]; then
                     deny "apply_patch header is padded with alternating whitespace runs (the guard cannot trim it inside the hook budget); remove the padding"
@@ -402,29 +380,14 @@ case "$tool" in
             done
             UNI_TRIMMED="$v"
         }
-        # Bounded cost: the Codex PreToolUse budget is 60 s and
-        # its behaviour on a hook timeout is undocumented (the docs only say an
-        # MCP hook error/timeout "can fail the hook without blocking"), so a
-        # padded patch must DENY here instead of running out the clock. The
-        # header loop is fork-free (a case glob pre-filters header lines before
-        # the pure-bash trim; paths are collected and resolved by ONE
-        # hook_resolve_m call afterwards) and the caps bound what is left.
-        # Byte length, not ${#patch}: under a multibyte locale that counts characters.
         plen=$(printf '%s' "$patch" | LC_ALL=C wc -c 2>/dev/null) || plen=$((MAX_PATCH_BYTES + 1))
         plen=$((plen + 0))
         if [ "$plen" -gt "$MAX_PATCH_BYTES" ]; then
             deny "apply_patch payload is $plen bytes, over the $MAX_PATCH_BYTES cap (the guard cannot finish inside the hook budget; split the patch)"
         fi
-        # Byte semantics for the per-line cap below (${#ln} counts characters
-        # under a multibyte locale); uni_trim matches byte sequences anyway.
         LC_ALL=C
         nhdr=0
         cand=()
-        # Canonical Add-File-only grammar (the one exception to the whole-patch
-        # rule): a single string `command` field with only LF control characters,
-        # a null or string `.cwd` without control characters, and no guarded name
-        # in any other payload field. The line scan below proves the rest in one
-        # forward pass, so an unknown form never earns the exception.
         canonical_add=0 rel_seen=0 hdr_all="" add_state=begin
         hdrs=()
         if printf '%s' "$input" | jq -e '
@@ -436,9 +399,6 @@ case "$tool" in
             if ! names_guarded_file "$metadata" && ! names_guarded_file "$metadata_lc"; then canonical_add=1; fi
         fi
         while IFS= read -r ln; do
-            # Exact outer markers and exact Add File headers; a +-prefixed line is
-            # inert body, including any header-looking text after the +. The
-            # header path is kept for the case-folded name check after the scan.
             case "$add_state" in
                 begin)
                     if [ "$ln" = '*** Begin Patch' ]; then add_state=header; else canonical_add=0; fi ;;
@@ -461,15 +421,10 @@ case "$tool" in
                 end) [ -z "$ln" ] || canonical_add=0 ;;
                 *) canonical_add=0 ;;
             esac
-            # A header, after trimming only OUTER whitespace, starts with
-            # `*** <Verb>: `, so the untrimmed line contains it (sound pre-filter).
             case "$ln" in
                 *'*** Add File: '*|*'*** Update File: '*|*'*** Delete File: '*|*'*** Move to: '*) ;;
                 *) continue ;;
             esac
-            # One pass of uni_trim is O(length) x ~40 removals, so a long header
-            # line costs about length squared (200 KB: 40 s, 400 KB: 186 s).
-            # No real path exceeds PATH_MAX; deny before any per-line work.
             if [ "${#ln}" -gt "$MAX_HEADER_LINE_BYTES" ]; then
                 deny "apply_patch header line is ${#ln} bytes, over the $MAX_HEADER_LINE_BYTES cap (the guard cannot trim it inside the hook budget)"
             fi
@@ -486,10 +441,6 @@ case "$tool" in
             if [ "$nhdr" -gt "$MAX_PATCH_HEADERS" ]; then
                 deny "apply_patch carries more than $MAX_PATCH_HEADERS file headers (the guard cannot finish inside the hook budget; split the patch)"
             fi
-            # A relative patch path (a `~`-led one included, codex does not
-            # expand it) resolves against the payload cwd. The path is checked
-            # as written AND Unicode-trimmed (codex trims; a file literally
-            # named with a trailing NBSP is the as-written variant).
             uni_trim "$p"
             trimmed="$UNI_TRIMMED"
             for p in "$p" "$trimmed"; do
@@ -509,8 +460,6 @@ $patch
 EOF
         if [ "${#cand[@]}" -gt 0 ]; then
             cfg_res=$(hook_resolve_m "$CFG_REAL" 2>/dev/null) || deny "the config path could not be resolved (fail-closed)"
-            # A failed batch (e.g. one path over the OS argument limit) must
-            # DENY: an empty result would read as "nothing resolves to it".
             resolved=$(hook_resolve_m "${cand[@]}" 2>/dev/null) || deny "apply_patch paths could not be resolved (an oversized path?); split the patch"
             fold_to "$cfg_res"; f_cfg_res="$FOLDED"
             while IFS= read -r r; do
@@ -526,9 +475,6 @@ $resolved
 EOF
         fi
         if [ "$guarded_mention" = 1 ]; then
-            # The exception needs the whole grammar proved: closed by End Patch,
-            # a string absolute cwd for any relative target, and no header path
-            # (joined with the cwd) naming a guarded file in any letter case.
             if [ "$canonical_add" = 1 ]; then
                 [ "$add_state" = end ] || canonical_add=0
                 if [ "$rel_seen" = 1 ]; then case "$pcwd" in /*) ;; *) canonical_add=0 ;; esac; fi
@@ -547,16 +493,7 @@ esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || cmd=""
 [ -n "$cmd" ] || exit 0
 
-# CR is stripped ONLY for the substring detection below. The command-word
-# allowlist sees the raw text, so a program named `cat<CR>` is not `cat`.
 lc=$(printf '%s' "${cmd//$'\r'/}" | tr '[:upper:]' '[:lower:]')
-# The restore writes the whole config set and accept silences the watcher; both,
-# and a new restore seed, are the operator's (Telegram bridge or their own prompt),
-# never a session's. list and check stay allowed. ANSI-C escapes are decoded and
-# quotes and backslashes stripped first, so $'\x72estore', 'restore' or acc\ept is
-# still the verb; so is the sourced form (config_audit_main, _ca_node, _ca_restore).
-# Decoding runs on the case-kept text (\u and \U differ) and must shrink it each
-# pass; an escape that does not decode (a shell without \u) is refused.
 lcv="${cmd//$'\r'/}"; lcv="${lcv//\$\'/\'}"; lcv="${lcv//\$\"/\"}"
 while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}) ]]; do
     _e="${BASH_REMATCH[1]}"
@@ -566,9 +503,6 @@ while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7
     [ "${#lcv}" -lt "$_n" ] || deny "the command carries an escape (\\$_e) the guard cannot decode"
 done
 lcv=$(printf '%s' "$lcv" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
-# A command naming the audit or restore helper is spelled plainly: the shell
-# would otherwise build the verb the guard reads (a variable, $'..', $(..),
-# backticks, brace expansion). A $NAME/ path prefix is the one expansion kept.
 _ckw='(config-audit|config_audit|config-restore|_ca_(js|node|restore))'
 if [[ "$lc" =~ $_ckw ]] || [[ "$lcv" =~ $_ckw ]]; then
     _plain="the config audit or restore helper is named with shell expansion; spell it plainly (a \$NAME/ path prefix is fine), e.g. bash \"\$HIMMEL_REPO/scripts/lib/config-audit.sh\" list"
@@ -665,14 +599,12 @@ fi
 if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc"; then
     names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
 fi
-# rm/mv/unlink as a command word: every such command denies below, so the row is
-# written from deny(). The first word naming a guarded file is the row's path.
 if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     ATTEMPT="${BASH_REMATCH[2]}" ATTEMPT_FILE="$STATION_DIR"
     set -f
     for _w in $(printf '%s' "$cmd" | tr -d "\"'"); do
         names_guarded_file "$_w" || continue
-        _w="${_w%%[;&|<>)]*}" # an attached separator is not part of the path
+        _w="${_w%%[;&|<>)]*}"
         case "$_w" in \~/*) _w="$HOME/${_w#\~/}" ;; /*) ;; *) _w="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null)/$_w" ;; esac # swallow-ok: the audit row's path only; the deny below never reads it
         ATTEMPT_FILE="$_w"; break
     done
@@ -680,16 +612,6 @@ if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
 fi
 
-# The command names the file. Structural allow-list (no shell splitter): ALLOW only when
-#   1. every character is in [A-Za-z0-9 _./~:=,@+-] - no quote, $, backtick,
-#      brace, paren, ; & | < > * ? [ ] # ! backslash, tab, CR or newline, so
-#      there is nothing to parse: no chaining, redirect, substitution, glob;
-#   2. the first word is a bare reader name (a path or VAR= prefix is not);
-#   3. no option can put a file in an output position (-o/-O in any short
-#      cluster, --output*, jq --arg*/--rawfile/--slurpfile) and no +command
-#      argument. less is NOT a listed reader: +v launches an editor, -O logs
-#      to a file, and interactive less has shell escapes.
-# LC_ALL=C keeps the character ranges byte-exact under a UTF-8 locale.
 LC_ALL=C
 export LC_ALL
 case "$cmd" in

@@ -78,37 +78,18 @@
 set -uo pipefail
 set -f
 
-# test-guard-pr-check-literal.sh derives this set from the allow rows and
-# fails when the two drift apart.
 TARGETS='clear-review-marker.sh cr-scores.sh
 doc-freshness-advisory.sh docs-audit-panel.sh impacted-suites.sh known-findings.sh
 ledger-append.sh orphan-check.sh panel-first-pass.sh pr-check-context.sh
 pr-check-env.sh review-round.sh write-verdicts.sh'
-# The bytes either pr-check script can run before or after its hand-off to the
-# anchor: pr-check-context.sh sources lib.sh, pr-check-env.sh sources
-# load-dotenv.sh, and both exec further scripts/cr/ files. Neither sourced file
-# sources more. Every other target is held to itself + the hand-off (above).
 FULL_GUARDED='scripts/cr scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh'
 GUARDED=$FULL_GUARDED
 
-# the scripts/handover/ gate-writer entries the allow rules also pre-approve
-# as RELATIVE literals (merge-on-green.sh, chief-kit/go.sh, himmel-gate.sh,
-# write-verdict.sh, chief-wait.sh)
-# - outside scripts/cr/, so TARGETS above (and the derived/declared check in
-# the test suite, which is scoped to scripts/cr/ allow rows only) does not
-# reach them. Held to the same narrower condition as every TARGETS entry but
-# pr-check-context.sh/env.sh: the entry script and scripts/cr/anchor-handoff.sh
-# (the hand-off shared with the scripts/cr/ family) byte- and
-# mode-equal the anchor's. Full relative paths, not bare basenames: "go.sh" is
-# too common a stem to key on alone, and matching the full path is exact
-# rather than relying on a directory-marker substring.
 HTARGETS='scripts/handover/merge-on-green.sh
 scripts/handover/console-kit/go.sh scripts/handover/chief-kit/go.sh
 scripts/handover/console-kit/himmel-gate.sh scripts/handover/chief-kit/himmel-gate.sh
 scripts/handover/console-kit/write-verdict.sh scripts/handover/chief-kit/write-verdict.sh
 scripts/handover/console-kit/chief-wait.sh scripts/handover/chief-kit/chief-wait.sh'
-# Old names that forward to an HTARGETS writer. The forwarder runs its target from
-# the tree, which is never compared, so a forwarder name is refused, never resolved.
 HFORWARDERS='scripts/handover/console-kit/console-wait.sh scripts/handover/chief-kit/console-wait.sh'
 # shellcheck disable=SC2016 # printed verbatim as the remedy, never expanded
 FENCE='if himmel_repo=$(printenv HIMMEL_REPO | grep .); then
@@ -117,21 +98,9 @@ else
     echo "pr-check: HIMMEL_REPO is unset or empty" >&2
     exit 2
 fi'
-# The fence's exact shape, once whitespace runs are collapsed: its statements
-# may be split by newlines or `;`, and only the echo text may vary (no quote,
-# $, backtick or backslash in it, so it cannot expand).
 # shellcheck disable=SC2016 # a regex, matched as text
 FENCE_RE='^if himmel_repo=\$\(printenv HIMMEL_REPO \| grep \.\) ?;? then bash "\$himmel_repo/scripts/cr/pr-check-context\.sh" ?;? else echo "[^"$`\\]*" >&2 ?;? exit 2 ?;? fi ?;?$'
 
-# The anchor's path as a remedy prints it: the PHYSICAL path of HIMMEL_REPO (the
-# rule generator emits its rule from the git common-dir's parent, never from a
-# symlink), and only when the rule generator (plugin-profiles.mjs
-# validatedAnchorPath) would emit a rule for it - no `..`, no worktree, nothing
-# the matcher could read as syntax. Step 0's himmel_dir is the WORKTREE on the
-# himmel lane, so the remedy never names it.
-# rc 0 prints the path. rc 1: no usable anchor directory (unset, relative, or no
-# .git DIRECTORY - a worktree's .git is a file). rc 2: a real anchor directory
-# whose path cannot be printed unquoted.
 anchor_remedy_dir() {
     local a="${HIMMEL_REPO:-}" r
     while [ "${a%/}" != "$a" ]; do a="${a%/}"; done
@@ -144,14 +113,6 @@ anchor_remedy_dir() {
     esac
     printf '%s' "$r"
 }
-# remedy_cmd <repo-relative script> <args placeholder> [exempt-printed|no-exempt]: the
-# unquoted anchored spelling, which the generated `bash <anchor>/scripts/...:*` rules
-# match. When the anchor's path cannot be printed that way, an absolute anchor
-# directory gets the guard-exempt "$HIMMEL_REPO/..." spelling (unquoted args only;
-# omitted when the caller printed it already), and anything else gets no runnable
-# line. merge-on-green.sh passes no-exempt: the hook refuses that script's
-# $HIMMEL_REPO spelling, so no such line is ever printed for it and the text says
-# the chief merges instead.
 remedy_cmd() {
     local d rc=0
     d=$(anchor_remedy_dir) || rc=$?
@@ -232,11 +193,6 @@ deny() {
                 echo "Run the anchor's copy by HIMMEL_REPO's own path (not step 0's himmel_dir, which is"
                 echo "this worktree on the himmel lane), as its own command:"
                 echo
-                # The path is unquoted on purpose: the allow rule for the anchor's
-                # copy is `bash <anchor>/scripts/cr/<x>.sh:*`, which a quoted path or a
-                # literal $HIMMEL_REPO never matches. It exists for the wildcard-tail
-                # writers only; known-findings.sh and doc-freshness-advisory.sh hold
-                # a relative exact rule and have none, so the classifier judges them.
                 case "${entries:-}" in
                     ' '*' '*|'') remedy_cmd 'scripts/cr/<script>.sh' '<args>' ;;
                     *) remedy_cmd "scripts/cr/${entries# }" '<args>' ;;
@@ -279,21 +235,6 @@ deny_anchor_var() {
     exit 2
 }
 
-# The inline quoted-heredoc and `< <file>` redirect
-# shapes this hook used to accept for the two STDIN-only /pr-check writers
-# (write-verdicts.sh, impacted-suites.sh --check) are CUT, not patched a
-# third time - a regex matching a line as bash grammar is only ever an
-# approximation, and each round's fix (widening an excluded-character class)
-# just narrowed the gap the next found: a separator gap, then
-# an unquoted `#` swallowing the heredoc/redirect operator into a real
-# bash comment while the guard's regex still matched the line as a valid
-# heredoc header, so a "body" line the guard treated as inert stdin data
-# actually ran as a separate shell command. The sanctioned shape now is
-# `--from-file <path>` only: the caller writes the verdict lines with a real
-# editing tool first, then runs ONE ordinary literal command naming the path
-# as a plain argument - nothing for a regex to approximate bash's grammar
-# for. A pipe into either writer is still denied below (a second command
-# that can rewrite what runs before the writer does).
 # shellcheck disable=SC2016 # regex, matched as text
 FROM_FILE_TOKEN_RE='--from-file[[:space:]]+([^[:space:]]+)'
 
@@ -303,8 +244,6 @@ case "$input" in
     *[![:space:]]*) ;;
     *) echo "guard-pr-check-literal: empty/blank stdin - failing closed" >&2; exit 2 ;;
 esac
-# cwd travels JSON-encoded so a newline inside it cannot shift the command
-# field (which would turn the literal into a fail-open non-match).
 if ! result=$(jq -r '(.tool_name // "" | tostring) + "\n" + (.cwd // "" | tostring | @json) + "\n" + (.tool_input.command // "" | tostring)' <<<"$input" 2>/dev/null); then
     echo "guard-pr-check-literal: malformed/truncated JSON on stdin - failing closed" >&2
     exit 2
@@ -315,24 +254,10 @@ rest="${result#*$'\n'}"
 cwd_json="${rest%%$'\n'*}"
 cwd_json="${cwd_json%$'\r'}"
 cmd="${rest#*$'\n'}"
-# A CR is never part of a path a worker means to type: a CRLF payload would glue
-# one onto the script name and hide it from the classifier.
 cmd="${cmd//$'\r'/}"
 
 case "$tool" in Bash|"") ;; *) exit 0 ;; esac
 
-# ---- classify: does this command run a guarded script by a relative path? ---
-# Classification uses bash builtins only, so a missing tool cannot empty it
-# into a no-op. Quotes and backslashes are dropped first, as the shell drops
-# them, so 'scripts/cr/x', scripts/cr/\x and $'scripts/cr/x' all read as
-# what they spell.
-# A backslash-newline is a line continuation: the shell joins it away first.
-#
-# under a UTF-8 locale a ${x//pat/rep} re-decodes the whole text
-# for each match (45 KB of prose: 0.3 s per call). Every character these
-# strip is ASCII and a UTF-8 sequence never contains an ASCII byte, so the
-# same expansion under a function-local LC_ALL=C is byte-identical and
-# linear. Each helper puts its result in REPLY (no fork).
 _c_unquote() { local LC_ALL=C; REPLY=${1//[\'\"\\]/}; }
 _c_ops_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`]/$'\n'}; }
 _c_ops_eq_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`=]/$'\n'}; }
@@ -825,24 +750,6 @@ _st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's sc
 }
 # <<< END shell-tokenize <<<
 
-# Quoted text that is provably inert is data, not a command:
-# once the quote-strip above has run, a `|`, `;` or backtick inside a quoted
-# argument reads exactly like a real one, and `echo 'bash scripts/cr/x.sh'`
-# or `--reason "a; b"` denied as "not one simple command". When the command
-# is one simple command by its tokens — a single segment, no substitution,
-# heredoc, ANSI-C word or comment — $flat is rebuilt from its words with the
-# inert ones left out, and every check below reads that. A word is inert
-# only when it is quoted, carries no live `$` and no glob, is not a redirect
-# target, has no VAR= prefix in front of its command, and is:
-#   - an argument of echo, printf, grep, egrep, fgrep, jq, cat, head, tail
-#     or wc, none of which runs its arguments;
-#   - a sed script st_sed_args verified can neither write nor run (no `e`,
-#     no `w`, no second command) — the script, never a file operand;
-#   - an argument after an unquoted `.sh` path that `bash`/`sh` runs, or
-#     that is itself the command word: data handed to the script whose
-#     bytes the checks below verify.
-# Anything else keeps the old text, so every command that was not one
-# simple command still is not, and a redirect is re-emitted with its target.
 PR_TOKENIZED=0
 st_tokenize "$cmd" && PR_TOKENIZED=1
 if [ "$ST_ANSIC" = 1 ] && { [ "${BASH_VERSINFO[0]}" -lt 4 ] \
@@ -887,7 +794,6 @@ if [ "$PR_TOKENIZED" = 1 ] && [ "$ST_NSEG" -eq 1 ] && [ "$ST_SUBST$ST_HEREDOC$ST
             node)
                 k=$((tk_cmd + 1))
                 if [ "$k" -lt "$ST_N" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_Q[k]}${ST_X[k]}${ST_G[k]}" = 000 ]; then
-                    # only the anchor's own Jira CLI, never one a path can plant
                     case "${HIMMEL_REPO:-}" in
                         /*) [ "${ST_W[k]}" != "$HIMMEL_REPO/scripts/jira/dist/index.js" ] || tk_msg=1 ;;
                     esac
@@ -921,31 +827,15 @@ if [ "$PR_TOKENIZED" = 1 ] && [ "$ST_NSEG" -eq 1 ] && [ "$ST_SUBST$ST_HEREDOC$ST
         fi
     fi
 fi
-# A glob or brace list can spell a guarded name without either substring
-# (scripts/c[r]/pr-chec[k]-context.sh), so it passes on to classification;
-# so does any case of the names, which a case-insensitive filesystem folds.
-names_target() { # names_target <text> - mentions pr-check, a scripts/cr/
-    # target's exact path token, or an HTARGETS marker+stem, in any case. A
-    # bare stem substring also matched inside an unrelated file name that
-    # happens to contain it (a test suite's own name, e.g. test-cr-scores.sh
-    # contains "cr-scores"), which then made every $VAR token elsewhere in
-    # the same command look unresolvable - so a target only
-    # counts here when its stem is immediately preceded by "cr/", never as a
-    # substring anywhere else.
+names_target() {
     local t rc=1 pc=$1
     shopt -s nocasematch
-    # This hook's own file name (and its suite's) and the slash
-    # command's doc are not a pr-check script
-    # (`head -n 5 test-guard-pr-check-literal.sh > out`).
     pc=${pc//pr-check-literal.sh/}
     pc=${pc//pr-check.md/}
     case "$pc" in *pr-check*) rc=0 ;; esac
     for t in $TARGETS; do
         case "$1" in *[cC][rR]/"${t%.sh}"*) rc=0 ;; esac
     done
-    # same prefix-stem match, keyed on each HTARGET's own
-    # immediate parent directory (handover/ for merge-on-green.sh,
-    # chief-kit/ for go.sh) rather than a fixed "cr/" marker.
     case "$1" in *[hH]andover/merge-on-green*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/go*) rc=0 ;; esac
     case "$1" in *[cC]onsole-kit/himmel-gate*) rc=0 ;; esac
@@ -962,9 +852,7 @@ names_target() { # names_target <text> - mentions pr-check, a scripts/cr/
 }
 mentions=0
 names_target "$flat" && mentions=1
-# GNU env -S expands ${VAR}, an unset one to nothing, so a name
-# split apart by one is still a mention when an env split option is present.
-drop_braced_vars() { # drop_braced_vars <text> - print it with every ${...} removed
+drop_braced_vars() {
     local t="$1" re='^(.*)\$\{[^}]*\}(.*)$'
     while [[ $t =~ $re ]]; do t="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"; done
     printf '%s' "$t"
@@ -973,34 +861,12 @@ if [ "$mentions" -eq 0 ] && [[ $cmd == *env*\$\{* ]] && [[ $cmd =~ -[a-zA-Z]*S|-
     _c_unquote "$cmd"
     names_target "$(drop_braced_vars "$REPLY")" && mentions=1
 fi
-# a parse-independent raw-text backstop, the twin of the one
-# in block-chokepoint-env-prefix.sh. The tokenizer reads quoted here-string text
-# as inert and the reader exemption below trusts a reader's name, so a reader
-# can write a guarded script's text to a FILE that a later segment runs
-# (`tee F <<< '...'; bash F`), or a shell function can shadow the reader's name.
-# the rule denies the WRITE CHANNEL, never an executor. Guarded
-# text escapes the run analysis below only through its two exemptions - the
-# tokenizer's inert drop (a single-segment reader's quoted words) and the
-# here-string reader exemption - and once exempted it can leave
-# only by being written to a file (a redirect, or tee's file operands) or fed
-# in as a here-string. Whatever runs that file cannot be enumerated: a shell,
-# `command -p source`, `$(cat F)`, xargs, awk's system(), `chmod +x F; F`, or a
-# LATER tool call that names no target at all (`>> ~/.bashrc`). So the raw
-# text is scanned, whatever the parser made of it: it names a guarded target
-# AND carries a `<<<`, a tee word, or any `>` left once the provably inert
-# redirects (an fd dup, a redirect to exactly /dev/null) are removed, or it
-# shadows a reader with a function or alias -> deny. A `>` inside quotes counts
-# too: over-denial is accepted here (the text moves into a file). A bare or
-# anchored literal spelling carries no channel and falls through untouched.
 prlit_nl=$'\n'
 prlit_reader='(cat|tee|grep|wc|head|tail|diff|cmp)'
 PRLIT_TEE_RE='(^|[^[:alnum:]_.-])tee([^[:alnum:]_.-]|$)'
-# The only redirects that cannot hold text: N>&M, >&M, N>&- (an fd dup whose
-# target is digits or `-` followed by a boundary - `>&2x` or `>&F` is bash's
-# `&>` file form), and [N]> or &> onto exactly /dev/null. Nothing else.
 PRLIT_INERT_REDIR_RE='(^|[^0-9&])([0-9]*>&[[:space:]]*([0-9]+|-)|([0-9]*|&)>[[:space:]]*/dev/null)([[:space:];&|)]|$)'
 PRLIT_SHADOW_RE="(^|[;&|(\`{}${prlit_nl}[:space:]])(function[[:space:]]+${prlit_reader}([[:space:]]|\\()|${prlit_reader}[[:space:]]*\\(\\)|alias[[:space:]]+${prlit_reader}=)"
-prlit_backstop() { # prlit_backstop <raw command> - true when the raw text names a target and can persist text
+prlit_backstop() {
     local t=$1 m rep
     _c_unquote "$t"
     local dq=$REPLY
@@ -1016,14 +882,6 @@ prlit_backstop() { # prlit_backstop <raw command> - true when the raw text names
     done
     [[ $t == *'>'* ]]
 }
-# The backstop's channel is quoted, inert text that leaves the run analysis
-# and lands in a file. One plain git read (`git show HEAD:<path> > f`) writes
-# git's own output, not any text of the command, so it is no such channel:
-# one segment, every word literal and unquoted, git as the command word, no
-# word starting with `-`, and a redirect target that names no guarded script.
-# An option can carry command bytes into the output (--format/--pretty with
-# %xNN, --src-prefix, --dst-prefix, --line-prefix), so none is allowed.
-# Copying a committed file is already allowed (cp).
 git_read_to_file() {
     local k
     [[ $cmd == *'<<<'* || $cmd =~ $PRLIT_TEE_RE || $cmd =~ $PRLIT_SHADOW_RE ]] && return 1
@@ -1037,25 +895,13 @@ git_read_to_file() {
         if [ -n "${ST_RO[k]}" ] && names_target "${ST_W[k]}"; then return 1; fi
         k=$((k + 1))
     done
-    # Only the verdict is used: the scan below sets the git flags itself.
     local unsafe=$PR_GIT_UNSAFE gexec=$PR_GIT_EXEC rc=0
     git_mentions_only 0 || rc=1
     PR_GIT_UNSAFE=$unsafe PR_GIT_EXEC=$gexec
     return "$rc"
 }
-# A heredoc body is stdin, not a command line. When the
-# tokenizer proves the command has no live substitution, no runner word
-# outside the bodies (an interpreter, a wrapper, find -exec, ssh), no write to
-# a file (a `>`/`>>`/`>|`/`&>`/`<>` redirect that is not an fd dup or
-# /dev/null - a later call could run what it wrote), and every segment's
-# command word is a plain printer of its stdin (or cd/echo/printf/mkdir),
-# nothing in it can run a file, so a glob or brace in a body (a scratch
-# file's `{}`, a list comprehension's `*`) is data. python/node/jq run their
-# body as code, grep -f reads it as patterns and tee writes it, so none of
-# them qualifies. Only a command that names no target and no cr/ or
-# handover/ path gets this exit; one that does is classified below.
 HD_READERS='cat head tail wc'
-heredoc_data_only() { # true when only heredoc bodies could make $flat look runnable
+heredoc_data_only() {
     local k sg=-1 cw=-1 w
     st_tokenize "$cmd" || return 1
     [ "$ST_HEREDOC$ST_SUBST$ST_ANSIC" = 100 ] || return 1
@@ -1067,15 +913,9 @@ heredoc_data_only() { # true when only heredoc bodies could make $flat look runn
             bash|sh|zsh|dash|ksh|mksh|busybox|toybox|source|.|eval|time|command|builtin|nohup|nice|stdbuf|sudo|env|exec|timeout|xargs|ssh) return 1 ;;
         esac
         case "$w" in -exec|-ok|-execdir|-okdir) return 1 ;; esac
-        # An unquoted glob or brace outside the bodies can expand to a
-        # target name (`tee scripts/c?/x.sh <<E`), so it goes to the
-        # classifier.
         [ "${ST_G[k]}" = 0 ] || return 1
-        # A write redirect: only an fd dup (`>&2`, `2>&1`, `>&-`) or
-        # /dev/null is not a file write.
         case "${ST_RO[k]}" in
             *'>&') case "$w" in *[!0-9-]* | '') return 1 ;; esac ;;
-            # *'>' also covers >>, &>, &>> and <>
             *'>' | *'>|') [ "$w" = /dev/null ] || return 1 ;;
         esac
         if [ -z "${ST_RO[k]}" ] && [ "$cw" -lt 0 ]; then
@@ -1092,32 +932,12 @@ heredoc_data_only() { # true when only heredoc bodies could make $flat look runn
     done
     return 0
 }
-# a pipeline or list in which every segment's command word is a
-# reader that never runs an argument runs nothing, so a target its words name
-# (`grep -n 'write-verdicts.sh' .claude/commands/pr-check.md | head`, `cat
-# scripts/cr/*.sh | wc -l`) is a mention. The proof is heredoc_data_only's
-# without a heredoc: no substitution, no $'…' word, no comment, no write
-# redirect but an fd dup or /dev/null, and each command word plain (no VAR=
-# prefix, quote, `$` or glob). sed counts only when st_sed_args proves every
-# script inert and there is no -i; git's grep/log/show/diff and non-exec
-# pathspec operations add/restore/rm --cached qualify, without
-# execution/config options, -O/--open-files-in-pager, --output or --ext-diff.
-# rg (--pre), sort (--compress-program), awk, find and
-# xargs run programs, so none of them is a reader. Nor are printf (-v writes
-# BASH_CMDS, PATH or a var a later ${x@P} or $[x] runs), echo (it expands
-# ${x@P}) or cd (it plants a $(…) in PWD).
 PR_READERS=' grep egrep fgrep cat head tail wc ls cut tr uniq nl jq '
 PR_GIT_UNSAFE=0 PR_TOKFAIL=0 PR_GIT_EXEC=0
-# true when short-option cluster <word> carries a capital O as a
-# FLAG letter, i.e. before any value-taking letter (git's parse-options: the
-# rest of the cluster after -e/-m/-b/... is that option's value, so the O in
-# `-eOverflow` or `-mOops` is text). -O itself takes the rest as the pager.
-# diff/log/show keep the old any-O reading (an orderfile, never a pager).
-short_cluster_has_O() { # short_cluster_has_O <word> <subcommand or ''>
+short_cluster_has_O() {
     local c ch vals=mbBDcFCtsXuSo
     case "$1" in --* | -) return 1 ;; -*) ;; *) return 1 ;; esac
     case "$2" in
-        # '*' = subcommand unknown (an unrecognised option came first): strict.
         '*' | diff | log | show) case "$1" in *O*) return 0 ;; esac; return 1 ;;
         grep) vals=efABCm ;;
     esac
@@ -1129,11 +949,6 @@ short_cluster_has_O() { # short_cluster_has_O <word> <subcommand or ''>
     done
     return 1
 }
-# st_procsub_only - true when every substitution in the command is a <(…) of
-# one simple command, read by a reader: it expands to a /dev/fd path, never an
-# option or a command word, and its inner command is a segment of its own that
-# every check reads like any other. No heredoc (a live $ in an unquoted body
-# sets ST_SUBST too), no subshell, no $(…), backtick or >(…).
 st_procsub_only() {
     local s=0 h k w n=0
     [ "$ST_SUBST$ST_HEREDOC" = 10 ] || return 1
@@ -1142,7 +957,6 @@ st_procsub_only() {
         case "${ST_SEP[s]}" in
             '<(')
                 [ "${ST_SEP[s + 1]:-}" = ')' ] || return 1
-                # the outer command: back over each <(…) closed before this one
                 h=$s
                 while [ "$h" -ge 2 ] && [ "${ST_SEP[h - 1]}" = ')' ]; do h=$((h - 2)); done
                 k=0 w=-1
@@ -1160,32 +974,18 @@ st_procsub_only() {
     done
     [ "$n" -gt 0 ]
 }
-git_mentions_only() { # git_mentions_only <command-word index>
+git_mentions_only() {
     local j=$(( $1 + 1 )) sg=${ST_S[$1]} w sub='' cached=0 dir=0 paths=0 xp=0 bad=0 xk nsub=0 es
     local bsub='' bnext=0 rsub=0 xc xch
     while [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ]; do
         w=${ST_W[j]}
         if [ -n "${ST_RO[j]}" ]; then j=$((j + 1)); continue; fi
         if [ "${ST_X[j]}${ST_G[j]}" != 00 ]; then
-            # an expanded word that can begin with `-` may become
-            # an exec-capable option (`-O{bash,x}`, `{-O,x}bash`, `--ext-d?ff`).
-            # After --, words are pathspec operands, not options.
-            # A `$` anywhere in the word word-splits (`echo$IFS-Obash`), so it
-            # is unsafe wherever it appears, not only at the start.
             if [ "$paths" != 1 ]; then
                 case "$w" in -* | '{'* | '$'* | '*'* | '?'* | '['* | '~'* | *'$'*) PR_GIT_UNSAFE=1 ;; esac
             fi
-            # Keep scanning: a later word may be an exec option (`docs/{a,b} -O{x,y}`).
-            # an expanded word before the subcommand is a global
-            # option's value or the subcommand itself (`$S`, `g?ep`): either way
-            # the subcommand is unknowable, so only a positively identified
-            # literal one may take the relaxed reading.
             if [ -z "$sub" ]; then sub='*'; dir=0; fi
-            # a glob/brace word in the subcommand slot
-            # (`re[b]ase`, `rebase{,}`) may BE rebase or bisect: fail closed.
             if [ "$sub" = '*' ] && [ "$nsub" = 0 ] && [ "$paths" != 1 ]; then PR_GIT_UNSAFE=1; PR_GIT_EXEC=1; fi
-            # a glob in the bisect verb slot (`r[u]n`) or an
-            # expanded word after rebase may be the run verb or an exec flag.
             case "$bsub" in
                 bisect) [ "$bnext" = 0 ] || { bnext=0; PR_GIT_EXEC=1; PR_GIT_UNSAFE=1; } ;;
             esac
@@ -1196,14 +996,9 @@ git_mentions_only() { # git_mentions_only <command-word index>
             fi
             xp=1; j=$((j + 1)); continue
         fi
-        # After --, option-shaped words are literal pathspec operands.
         if [ "$paths" = 1 ]; then j=$((j + 1)); continue; fi
-        # while no subcommand is identified yet (and none is a known
-        # non-grep builtin) the grammar is unknown: strict any-O reading.
         es=$sub
         if [ -z "$sub" ] && [ "$nsub" = 0 ]; then es='*'; fi
-        # Refuse these even when the older text classifier cannot see a
-        # runner: git aliases/config and helper options can execute operands.
         case "$w" in
             --oneline | --extended | --extended-regexp) ;;
             -c* | --config* | --exec* | --ex | --exe | --ex=* | --exe=* | \
@@ -1211,27 +1006,18 @@ git_mentions_only() { # git_mentions_only <command-word index>
                 --o* | --ext*) PR_GIT_UNSAFE=1; bad=1 ;;
             *) if short_cluster_has_O "$w" "$es"; then PR_GIT_UNSAFE=1; bad=1; fi ;;
         esac
-        # an exec/write option is denied whatever the pathspec; a
-        # directory or empty pathspec matches guarded scripts without naming them.
         case "$w" in
-            # Benign long options that share a prefix with an exec option.
             --oneline | --on* | --output-indicator-* | --extended | --extended-regexp) ;;
-            # Only the prefixes of --output and --open-files-in-pager (--ou* would
-            # also hit --ours); a bare --o* also hit --others and --objects.
             --exec* | --ex | --exe | --ex=* | --exe=* | \
                 --upload* | --receive* | ext::* | --ext* | --op* | \
                 --ou | --out | --outp | --outpu | --output | \
                 --ou=* | --out=* | --outp=* | --outpu=* | --output=*) PR_GIT_EXEC=1 ;;
             -c* | --config*)
                 if [ -n "$sub" ] && [ "${w#--}" = "$w" ]; then
-                    # After the subcommand -c* is a short-flag cluster (grep -c),
-                    # not a config option; -O inside it is the pager/orderfile flag.
                     if short_cluster_has_O "$w" "$es"; then
                         case "$sub" in diff | log | show) ;; *) PR_GIT_EXEC=1 ;; esac
                     fi
                 else
-                    # Match the config KEY (git folds its case), never the value.
-                    # --config-env=KEY=ENVVAR and `--config-env KEY=ENVVAR` carry the key too.
                     case "$w" in
                         -c | --config-env) xk=${ST_W[j + 1]:-}; xk=${xk%%=*} ;;
                         --config-env=*) xk=${w#--config-env=}; xk=${xk%%=*} ;;
@@ -1243,27 +1029,17 @@ git_mentions_only() { # git_mentions_only <command-word index>
                         *pager* | *alias.* | *filter.* | *textconv* | *fsmonitor* | *sshcommand* | *.command* | *external*) PR_GIT_EXEC=1 ;;
                     esac
                 fi ;;
-            # -O runs a pager only for grep; diff/log/show take it as an orderfile.
             -*) if short_cluster_has_O "$w" "$es"; then
                     case "$sub" in diff | log | show) ;; *) PR_GIT_EXEC=1 ;; esac
                 fi ;;
         esac
-        # `git bisect run <prog>` and `git rebase -x|--exec <cmd>`
-        # run an arbitrary program, so a guarded script they name is never a
-        # pathspec mention. bsub is set only for a positively identified builtin.
         case "$bsub" in
-            # bnext: this is the first plain word after `bisect` (redirect
-            # targets are skipped at the loop top), i.e. the verb.
             bisect) [ "$bnext" = 0 ] || {
                     bnext=0
                     [ "$w" != run ] || { PR_GIT_EXEC=1; PR_GIT_UNSAFE=1; }
                 } ;;
         esac
-        # rsub is independent of bsub: a later `bisect` operand word must not
-        # overwrite the armed rebase (`git -P rebase bisect -x CMD main`).
         if [ "$rsub" = 1 ]; then
-            # -x takes the rest of the word as its command; -s/-X/-C/-S take
-            # theirs as a value, so a later x there is text.
             case "$w" in
                 --*) ;;
                 -?*) xc=${w#-}
@@ -1276,14 +1052,7 @@ git_mentions_only() { # git_mentions_only <command-word index>
                     done ;;
             esac
         fi
-        # An unknown global option (`-P`, `--bare`, ...) leaves sub='*', so the
-        # builtin arm below never sees the subcommand; arm it from the word.
-        # Re-armed on every later bisect/rebase word: a valued global option
-        # after sub='*' (`-P --namespace bisect rebase -x`) is not skipped, so
-        # its value can be mistaken for the subcommand; the real one re-arms.
         if [ "$sub" = '*' ]; then
-            # any other non-option word may be an alias
-            # for rebase or bisect (`git -P rb -x CMD`): arm both, fail closed.
             case "$w" in
                 bisect) bsub=bisect; bnext=1 ;;
                 rebase) rsub=1 ;;
@@ -1296,9 +1065,6 @@ git_mentions_only() { # git_mentions_only <command-word index>
             [ "${ST_Q[j]}" = 0 ] || sub='*'
         elif [ -z "$sub" ]; then
             [ "${ST_Q[j]}" = 0 ] || bad=1
-            # a global option's separate value is not the subcommand
-            # (`--namespace add grep`); an unrecognised option makes the
-            # subcommand unknowable, so sub='*' keeps the strict any-O reading.
             case "$w" in
                 -C) dir=1 ;;
                 -c | --git-dir | --work-tree | --namespace | --super-prefix | \
@@ -1308,10 +1074,6 @@ git_mentions_only() { # git_mentions_only <command-word index>
                 --no-pager) ;;
                 grep|log|show|diff|add|restore|rm) sub=$w ;;
                 -*) bad=1; [ "$nsub" = 1 ] || sub='*' ;;
-                # Git ignores an alias that shadows a builtin, so only a builtin
-                # name has a known option grammar (long-stable builtins only: a
-                # newer one is an alias on an older git). Any other first word
-                # may be an alias for grep (`-O` takes the program): strict.
                 am | apply | archive | bisect | blame | branch | bundle | \
                     checkout | cherry-pick | clean | clone | commit | config | \
                     describe | fetch | format-patch | gc | init | \
@@ -1320,17 +1082,12 @@ git_mentions_only() { # git_mentions_only <command-word index>
                     shortlog | stash | status | tag | worktree)
                     bad=1; nsub=1
                     case "$w" in bisect) bsub=bisect; bnext=1 ;; rebase) rsub=1 ;; esac ;;
-                # the unknown word may be an alias for
-                # rebase or bisect (`git rb -x CMD`): arm both, fail closed.
                 *) bad=1
                     if [ "$nsub" = 0 ]; then rsub=1; bsub=bisect; bnext=1; fi
                     [ "$nsub" = 1 ] || sub='*' ;;
             esac
-            # A quoted word is not positively identified either.
             [ "${ST_Q[j]}" = 0 ] || sub='*'
         elif [ "$w" = -- ]; then
-            # An unknown option may consume -- as its value (-e/-S, ...),
-            # rather than end options. Keep that ambiguous shape fenced.
             if ! [[ ${ST_W[j - 1]} =~ ^-[0-9]+$ ]]; then
                 case "${ST_W[j - 1]}" in
                     --cached|--staged|--oneline|--name-only|--name-status|--follow|--*=*|-n|-p|-A|-a|-u|-w|--stat) ;;
@@ -1346,24 +1103,16 @@ git_mentions_only() { # git_mentions_only <command-word index>
     [ "$bad" = 0 ] && [ "$xp" = 0 ] && [ -n "$sub" ] && [ "$dir" = 0 ] || return 1
     [ "$sub" != rm ] || [ "$cached" = 1 ]
 }
-# Called here, not beside prlit_backstop: git_read_to_file needs git_mentions_only.
 if prlit_backstop "$cmd" && ! git_read_to_file; then
     shown=${cmd//$'\n'/ }
     shown=${shown:0:200}
     deny "the command names a guarded script and can write text to a file or feed it as input (a '>' redirect that is not an fd dup or /dev/null, a <<< here-string, or tee), or shadows a reader (cat, tee, ...) with a function or alias - whatever later runs that file cannot be enumerated, so it cannot be proven safe. If the text contains '>' (an arrow in a message, a Results bullet), write it with the Write tool and pass the file (-F, --body-file, --comment-file), or use '→' / 'to' instead. Run each script as its own literal command."
 fi
-readers_only() { # true when every command the command line runs is a reader
+readers_only() {
     local k sg=-1 cw=-1 w
-    # a `${…}` the tokenizer cannot parse (zsh `${=IFS}`) on a git
-    # command line may word-split into an exec option; flag it unsafe.
     # shellcheck disable=SC2016 # a literal ${ is matched, never expanded
-    # any tokenizer bail on a line with a git word fails closed:
-    # no word is known, so no option can be proven a pathspec mention.
     st_tokenize "$cmd" || {
         PR_TOKFAIL=1
-        # the command word itself may be unparseable
-        # (`g\it`, `g''it`, `g\<newline>it`), so no text match can prove there
-        # is no git word: a tokenizer failure is unsafe whatever it is.
         PR_GIT_UNSAFE=1
         return 1
     }
@@ -1391,30 +1140,16 @@ readers_only() { # true when every command the command line runs is a reader
     done
     return 0
 }
-# a value git, or the
-# shell git spawns, will EXECUTE is denied when it carries an sh expansion
-# metacharacter, whether or not a guarded script is named - a second shell can
-# build the writer path ('scripts/c?/x', 'scripts/c[r]/x', 'scripts/c${X}r/x').
-# The words are the tokenizer's ST_W (quotes and escapes already removed): a
-# quoted glob keeps its * ? [ { and a $ stays, but a backslash escape or an
-# ANSI-C $'..' body is decoded before this check sees it. Values checked: a
-# GIT_*/EDITOR/VISUAL/PAGER assignment, a `git -c k=v` value, a `git config`
-# value of a key outside a small data set, and any option value after the
-# subcommand unless the option is a known data option. Ordinary values (less
-# -R, code --wait, vim) carry none.
-meta_value() { # meta_value <text> - 0 when it carries an sh metacharacter
+meta_value() {
     _c_join_continuations "$1"
     case "$REPLY" in
         *'$'* | *'`'* | *'*'* | *'?'* | *'['* | *'{'* | *\\*) return 0 ;;
     esac
     return 1
 }
-seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metacharacter
+seg_meta() {
     local i=$1 e=$2 w v opt c=-1 g=-1 gx='' sub='' key='' nv=0 exempt=0 rd=0 endsub=0
     local asg='^(GIT_[A-Za-z0-9_]*|EDITOR|VISUAL|PAGER)\+?=(.*)$'
-    # a $(, backtick, <( or >( ends the segment and what
-    # it opens is a segment of its own, so a value slot that is this segment's
-    # last word has a shell-built value nobody read: it counts as a metachar.
     # shellcheck disable=SC2016 # literal $( and backtick are matched, never expanded
     case "${ST_SEP[ST_S[i]]:-}" in '$(' | '`' | '<(' | '>(') endsub=1 ;; esac
     while [ "$i" -lt "$e" ]; do
@@ -1429,7 +1164,6 @@ seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metac
                 case "$w" in *=*) ;; *) c=$i ;; esac
             fi
             if [ "$g" -lt 0 ] && [ "$c" -ge 0 ]; then
-                # git, or a git-<sub> binary by path.
                 case "${w##*/}" in
                     git) g=$i ;;
                     git-?*) g=$i; gx=${w##*/}; gx=${gx#git-} ;;
@@ -1438,8 +1172,6 @@ seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metac
         fi
         i=$((i + 1))
     done
-    # A command word built by the shell ($VAR, ${G}t, a glob) is a name nobody
-    # read: with any other metacharacter-bearing word it is denied (F3).
     if [ "$c" -ge 0 ] && { [ "${ST_X[c]:-}" = 1 ] || [ "${ST_G[c]:-}" = 1 ]; } &&
         [ "${ST_W[c]}" != '{' ] && [ "${ST_W[c]}" != '[' ] && [ "${ST_W[c]}" != '[[' ]; then
         i=$1
@@ -1503,9 +1235,6 @@ seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metac
     case "$sub" in commit | tag | notes) exempt=1 ;; esac
     case "$sub" in
         log | diff | show | status | grep | blame | ls-files | rev-parse | rev-list | describe | shortlog | cat-file | ls-tree | for-each-ref | branch | merge-base | diff-tree | name-rev | whatchanged) rd=1 ;;
-        # `git tag -l|--list <pattern>` only lists: the pattern is a refname glob, never run.
-        # Any other option (-d, -a, -s, -f, --delete ...) keeps the pattern a tag name.
-        # The listing filters (-n, -i, --contains X, --format F, ...) only narrow what is listed.
         tag)
             w=$i
             tl=0
@@ -1533,16 +1262,10 @@ seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metac
             -O) opt=-O; v=${ST_W[i + 1]:-} ;;
             -O?*) opt=-O; v=${w#-O} ;;
             --?*) [ "$rd" = 1 ] || { opt=$w; v=${ST_W[i + 1]:-}; } ;;
-            # short options after a non-reader
-            # subcommand are value checks too (git clone -u <cmd>, -c k=v).
-            # Whether -X takes a value is not knowable per subcommand, so
-            # fail closed: attached text and the next word both count. A
-            # commit/tag/notes message bundle (-m, -am, -F) is data.
             -*[mF]) [ "$rd" = 1 ] || [ "$exempt" = 1 ] || { meta_value "${w#-?}" && return 0; opt=-short; v=${ST_W[i + 1]:-}; } ;;
             -[!O-]?*) [ "$rd" = 1 ] || { opt=-short; v=${w#-?}; } ;;
             -[!O-]) [ "$rd" = 1 ] || { opt=-short; v=${ST_W[i + 1]:-}; } ;;
         esac
-        # A following option word is another option, not this one's value.
         case "$w" in --?*=* | -O?*) ;; *) case "$v" in -*) v='' ;; esac ;; esac
         if [ -n "$opt" ] && [ "$i" -lt "$e" ]; then
             case "$opt" in
@@ -1559,25 +1282,17 @@ seg_meta() { # seg_meta <first> <end> - 0 when an executed value carries a metac
     done
     return 1
 }
-# line-level rules that
-# need no guarded name and no token. They fire on any line that has a git word
-# or an assignment to GIT_*/EDITOR/VISUAL/PAGER; flat is already unquoted and
-# continuation-joined, so `g\it` and `GIT_""EDITOR` read as plain text here.
 PR_LINE_GIT=0 PR_LINE_NAME='(GIT_[A-Za-z0-9_]*|EDITOR|VISUAL|PAGER)'
 [[ $flat =~ (^|[^[:alnum:]_])git([^[:alnum:]_]|$) ]] && PR_LINE_GIT=1
 [[ $flat =~ (^|[^[:alnum:]_])${PR_LINE_NAME}\+?= ]] && PR_LINE_GIT=1
 if [ "$PR_LINE_GIT" = 1 ]; then
     pr_line_deny=''
-    # (1) the tokenizer failed (the line-615 result, not PR_TOKFAIL, which is
-    # set later): no word is known, so any metacharacter fails closed.
     if [ "$PR_TOKENIZED" = 0 ]; then
         case "$cmd$flat" in
             *'$'* | *'`'* | *'*'* | *'?'* | *'['* | *'{'* | *\\*) pr_line_deny="the line could not be tokenized and carries a shell expansion character" ;;
         esac
     fi
-    # (3) --config-env hands any env name to git as a config value.
     case "$flat" in *--config-env*) pr_line_deny="--config-env names an environment variable git executes as config" ;; esac
-    # (3) a builtin that sets GIT_*/EDITOR/VISUAL/PAGER beside a git word.
     if [ -z "$pr_line_deny" ]; then
         pr_n=$PR_LINE_NAME
         pr_sp='[[:space:]]'
@@ -1606,15 +1321,9 @@ if [ "$PR_TOKENIZED" = 1 ]; then
         mk=$mek
     done
 fi
-# python/node run their text as code, so a gate path is only a mention to one
-# when the whole command is that one interpreter run (`python3 -c CODE`,
-# `node -e CODE`, `python3 - <<'PY'`) and every line of the code only prints one
-# plain string literal that spells no shell word: print('scripts/cr/x.sh')
-# names a path, os.system('bash scripts/cr/x.sh') runs one. The command word is
-# the only position that runs a file, so everything else in the line is text.
 INTERP_PRINT_RE='^[[:space:]]*(print|console\.log)\(('"'"'[^'"'"'\]*'"'"'|"[^"\]*")\);?[[:space:]]*$'
 INTERP_SHELL_RE='(^|[^[:alnum:]_.-])(bash|sh|zsh|dash|ksh|source)[[:space:]]'
-interp_code_inert() { # interp_code_inert <code> - only print(LIT) lines, no shell word in them
+interp_code_inert() {
     local line
     st_lower "$1"
     [[ $ST_LOWER =~ $INTERP_SHELL_RE ]] && return 1
@@ -1624,10 +1333,8 @@ interp_code_inert() { # interp_code_inert <code> - only print(LIT) lines, no she
     done <<<"$1"
     return 0
 }
-interp_data_only() { # true when the whole command is one interpreter run whose code is inert
+interp_data_only() {
     local k w mode='' code='' hd=0 delim='' argi=0 body='' line rest
-    # an interpreter that reads startup code from an inherited variable runs
-    # files this guard's byte-hash fence has not checked
     [ -z "${PYTHONPATH:-}${PYTHONHOME:-}${NODE_OPTIONS:-}${NODE_PATH:-}" ] || return 1
     st_tokenize "$cmd" || return 1
     [ "$ST_SUBST$ST_ANSIC$ST_COMMENT" = 000 ] || return 1
@@ -1683,22 +1390,12 @@ interp_data_only() { # true when the whole command is one interpreter run whose 
 }
 readers_only && exit 0
 interp_data_only && exit 0
-# readers_only returns at the first non-reader, comment, $'…'
-# word, substitution or unknown git global option, before it reaches a later
-# git segment. The option check must not depend on that walk, so scan every
-# git word here; only the PR_GIT_UNSAFE side effect is used. Fails closed.
 if [ "$PR_TOKFAIL" = 0 ]; then
     k=0 sg=-1 cw=-1
-    # A substitution can build an option word or the command word itself
-    # (`$(printf %s -Obash)`, `$G grep`), and no word of it is classified, so
-    # a line with ANY substitution fails closed, git word or not (`g$(echo i)t`).
-    # Fail direction: closed (deny only when a guarded script is mentioned).
-    # A <(…) read by a reader expands to a path, never a word git parses.
     [ "$ST_SUBST" = 1 ] && ! st_procsub_only && PR_GIT_UNSAFE=1
     while [ "$k" -lt "$ST_N" ]; do
         if [ "${ST_S[k]}" != "$sg" ]; then sg=${ST_S[k]}; cw=-1; fi
         if [ -z "${ST_RO[k]}" ]; then
-            # an expanded command word may be git (`G=git; $G`).
             if [ "$cw" -lt 0 ]; then
                 [ "${ST_X[k]}${ST_G[k]}" = 00 ] || [ "${ST_W[k]}" = '{' ] || PR_GIT_UNSAFE=1
                 cw=$k
@@ -1714,9 +1411,6 @@ case "$flat" in
     *) [ "$mentions" -eq 1 ] || [ "$PR_GIT_EXEC" = 1 ] || exit 0 ;;
 esac
 
-# The canonical fence runs the anchor's copy through $himmel_repo, so it is
-# exempt - but only in its exact shape. Anything added to it (a second
-# assignment, a `read himmel_repo`, an export) makes it an ordinary command.
 fence=${cmd//[$'\t\n\r']/ }
 while :; do
     case "$fence" in *'  '*) fence=${fence//  / } ;; *) break ;; esac
@@ -1725,9 +1419,6 @@ fence=${fence# }
 fence=${fence% }
 [[ "$fence" =~ $FENCE_RE ]] && exit 0
 
-# After the fence exemption: the canonical fence's own `$(printenv ...)` is a
-# substitution naming a guarded script, not a git command. An env -S line is
-# deferred to the check after the env -S deny, which words the cause better.
 envs_deferred=0
 [[ $cmd =~ (^|[^[:alnum:]_])env[[:space:]].*(-S|--split-string) ]] && envs_deferred=1
 if [ "$envs_deferred" = 0 ] && [ "$PR_GIT_UNSAFE" = 1 ] && { [ "$mentions" = 1 ] || [ "$PR_GIT_EXEC" = 1 ]; }; then
@@ -1736,25 +1427,7 @@ if [ "$envs_deferred" = 0 ] && [ "$PR_GIT_UNSAFE" = 1 ] && { [ "$mentions" = 1 ]
     deny "git execution/config options or ambiguous option-value boundaries cannot be proven to be pathspec mentions (a guarded script is named, or the option runs a program whatever the pathspec); drop the option or run the script as its own literal command."
 fi
 
-# git runs an editor or an alias program this
-# hook never reads - an env prefix (GIT_SEQUENCE_EDITOR=, GIT_EDITOR=, EDITOR=,
-# VISUAL=; the VAR= prefix only sets `wrapped` below) or a config write
-# (`git config sequence.editor|core.editor|alias.<x> <value>`, a later call).
-# NAME-INDEPENDENT: git has too
-# many program-running keys to enumerate, so the check is on WHERE the writer's
-# text sits, per command segment. A segment whose words name a guarded script
-# is denied when the text is (a) an assignment value (VAR=, VAR+=, export,
-# declare, typeset, printf -v, read, env VAR=), (b) a git config value or a
-# GIT_CONFIG_* env, (c) the value of a git --opt=/--opt (or -O<x>), except the
-# -m/--message/-F/--file of commit, tag and notes, or (d) any argument of a git
-# subcommand outside a small SAFE set. A segment that names no guarded script
-# (GIT_EDITOR=vim git commit, git config user.name x) is not caught here.
-# Over-matching only denies more (the safe direction).
-edword_names() { # edword_names <word> - a guarded script spelled as a path
-    # EXACTLY flat's normalisation: _c_join_continuations, then
-    # _c_unquote. A word that keeps quotes, backslashes or a backslash-newline
-    # from inside single quotes (scripts/c\<nl>r/x.sh) must match the way the
-    # shell git spawns will spell it, never the raw tokenized text.
+edword_names() {
     local uw
     _c_join_continuations "$1"
     _c_unquote "$REPLY"
@@ -1764,7 +1437,7 @@ edword_names() { # edword_names <word> - a guarded script spelled as a path
         *) return 1 ;;
     esac
 }
-seg_edhook() { # seg_edhook <first> <end> - 0 when segment words [first,end) run the writer
+seg_edhook() {
     local i=$1 e=$2 m=0 c=-1 g=-1 w b sub='' exempt=0 prev='' dd=0 asg='^[A-Za-z_][A-Za-z0-9_]*\+?='
     while [ "$i" -lt "$e" ]; do
         edword_names "${ST_W[i]}" && m=1
@@ -1774,7 +1447,6 @@ seg_edhook() { # seg_edhook <first> <end> - 0 when segment words [first,end) run
     i=$1
     while [ "$i" -lt "$e" ]; do
         w=${ST_W[i]}
-        # (a) an assignment value that names the writer, wherever the word sits.
         if [ -z "${ST_RO[i]}" ] && [[ $w =~ $asg ]] && edword_names "$w"; then return 0; fi
         if [ -z "${ST_RO[i]}" ] && [ "$c" -lt 0 ]; then
             case "$w" in *=*) ;; *) c=$i ;; esac
@@ -1794,8 +1466,6 @@ seg_edhook() { # seg_edhook <first> <end> - 0 when segment words [first,end) run
         fi
     fi
     [ "$g" -ge 0 ] || return 1
-    # The git subcommand: the first word that is no global option; -C and -c
-    # take a value word.
     i=$((g + 1))
     while [ "$i" -lt "$e" ]; do
         w=${ST_W[i]}
@@ -1825,7 +1495,6 @@ seg_edhook() { # seg_edhook <first> <end> - 0 when segment words [first,end) run
                 esac
                 case "$prev" in
                     --message | --file | -m | -F) [ "$exempt" = 1 ] || return 0 ;;
-                    # Flags that take no value: the script after one is a pathspec.
                     --follow | --stat | --oneline | --name-only | --name-status | --cached | --staged | \
                         --stage | --porcelain | --line-porcelain | --list | --force | --no-*) ;;
                     --* | -O) return 0 ;;
@@ -1841,7 +1510,6 @@ if [ "$mentions" = 1 ]; then
     edhook=0
     case "$flat" in *GIT_CONFIG_*) edhook=1 ;; esac
     if [ "$PR_TOKFAIL" != 0 ]; then
-        # No token walk to place the text: any assignment or git word denies.
         case "$flat" in *=* | *git*) edhook=1 ;; esac
     else
         k=0
@@ -1852,7 +1520,6 @@ if [ "$mentions" = 1 ]; then
             k=$ek
         done
     fi
-    # Denied after the earlier, more specific denies (env -S, VAR= prefix) so their reasons win.
     edhook_pending=$edhook
 fi
 edhook_deny() {
@@ -1861,20 +1528,7 @@ edhook_deny() {
     deny "the command names a guarded script as an assignment value, a git config value, a git option value or an argument of a git subcommand outside the safe set (GIT_EDITOR=, git config <key> <script>, git send-email --to-cmd=, GIT_CONFIG_*): git would run the script unread; run the script as its own literal command."
 }
 
-# Command position. The rule here is "a registered gate runs unmodified with
-# an honest rc", which is a property of how a script is EXECUTED, so a command
-# whose every segment provably executes none directly is allowed before the
-# text classification below: each command word is a reader (PR_READERS), an
-# inert sed, a pathspec-only git, echo, printf without -v, cd, or
-# `bash` running the dispatcher by its exact anchored spelling - the
-# dispatcher owns the byte and no-pipe checks, so only an rc-masking separator
-# anywhere after it (`;`, `||`, `&`, a newline) and a pipe straight after it
-# (but for a lone --help) are refused here. No VAR= word, no substitution,
-# no $'…', no comment, no write redirect but an fd dup or /dev/null, and a
-# live `$` only as a plain $NAME / ${NAME} reference. A heredoc body is not a
-# word and is allowed, but a live `$` in an unquoted one counts as a
-# substitution. Anything else falls through unchanged.
-is_target() { # is_target <basename> - names, or globs onto, a guarded script, in any case
+is_target() {
     local t rc=1
     shopt -s nocasematch
     for t in $TARGETS; do
@@ -1888,10 +1542,7 @@ is_target() { # is_target <basename> - names, or globs onto, a guarded script, i
     return "$rc"
 }
 
-is_htarget() { # is_htarget <basename> - names, or globs onto, an HTARGETS
-    # basename, in any case. Basename-only, like is_target above: this is a
-    # coarse candidate test, not the exact full-path match the classify loop
-    # below makes before trusting it.
+is_htarget() {
     local p t rc=1
     shopt -s nocasematch
     for p in $HTARGETS $HFORWARDERS; do
@@ -1910,9 +1561,6 @@ GATE_REL=scripts/handover/console-kit/himmel-gate.sh
 GATE_REL_NEW=scripts/handover/chief-kit/himmel-gate.sh
 # shellcheck disable=SC2016 # a regex matching a literal $NAME, never expanded
 CMDPOS_REF_RE='^(.*)\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)(.*)$'
-# cmdpos_git <git word index> - a pathspec-only git, or one that names no
-# guarded script and raises neither git flag (an exec, config or helper option
-# sets them: `git fetch -q origin`, never `git fetch --upload-pack=...`).
 cmdpos_git() {
     local unsafe=$PR_GIT_UNSAFE gexec=$PR_GIT_EXEC j=$1 rc=0
     PR_GIT_UNSAFE=0 PR_GIT_EXEC=0
@@ -1926,7 +1574,7 @@ cmdpos_git() {
     PR_GIT_UNSAFE=$unsafe PR_GIT_EXEC=$gexec
     return "$rc"
 }
-cmdpos_clean() { # true when no segment of $cmd executes a script but the dispatcher
+cmdpos_clean() {
     local k j sg=-1 cw=-1 kind='' dk=-1 gates=0 gseg=-1 w t raw hit gold=0 gnew=0
     # shellcheck disable=SC2016 # the literal anchored spellings, never expanded
     local s1="\"\$HIMMEL_REPO/$GATE_REL\"" s2="\"\${HIMMEL_REPO}/$GATE_REL\""
@@ -1940,7 +1588,6 @@ cmdpos_clean() { # true when no segment of $cmd executes a script but the dispat
         [ "${ST_A[k]}" = 0 ] || return 1
         if [ "${ST_S[k]}" != "$sg" ]; then
             sg=${ST_S[k]}; cw=-1; kind=''
-            # the words after a <(…) are the outer reader's operands
             if [ "$ST_SUBST" = 1 ] && [ "$sg" -gt 0 ] && [ "${ST_SEP[sg - 1]}" = ')' ]; then cw=$k; fi
         fi
         w=${ST_W[k]}
@@ -1962,7 +1609,6 @@ cmdpos_clean() { # true when no segment of $cmd executes a script but the dispat
             [ "${ST_Q[k]}${ST_X[k]}${ST_G[k]}" = 000 ] || return 1
             case "$w" in
                 bash)
-                    # a gate inside or beside a <(…) loses its rc
                     [ "$ST_SUBST" = 0 ] || return 1
                     j=$((k + 1))
                     while [ "$j" -lt "$ST_N" ] && [ -n "${ST_RO[j]}" ]; do j=$((j + 1)); done
@@ -1974,8 +1620,6 @@ cmdpos_clean() { # true when no segment of $cmd executes a script but the dispat
                         '$HIMMEL_REPO/'"$GATE_REL_NEW" | '${HIMMEL_REPO}/'"$GATE_REL_NEW") gnew=1 ;;
                         *) return 1 ;;
                     esac
-                    # A pipe only after a lone --help: an fd dup (1>&2, 1>&-)
-                    # hides the pipe from the dispatcher's own check.
                     if [ "${ST_SEP[sg]}" = '|' ]; then
                         [ "$((j + 3))" -le "$ST_N" ] && [ "${ST_S[j + 2]}" = "$sg" ] || return 1
                         [ "$((j + 3))" = "$ST_N" ] || [ "${ST_S[j + 3]}" != "$sg" ] || return 1
@@ -1990,8 +1634,6 @@ cmdpos_clean() { # true when no segment of $cmd executes a script but the dispat
                 git | /usr/bin/git) cmdpos_git "$k" || return 1; kind=strict ;;
                 printf) kind='printf' ;;
                 timeout)
-                    # timeout <duration> <reader> runs the reader with its own
-                    # words, so the segment reads as the reader alone.
                     j=$((k + 2))
                     [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ] || return 1
                     [ "${ST_Q[k + 1]}${ST_X[k + 1]}${ST_G[k + 1]}${ST_RO[k + 1]}" = 000 ] || return 1
@@ -2006,17 +1648,11 @@ cmdpos_clean() { # true when no segment of $cmd executes a script but the dispat
         k=$((k + 1))
     done
     [ "$gates" -gt 0 ] || return 0
-    # From the first dispatcher on, only && or a pipe joins segments, so no
-    # later command replaces a failed gate's rc.
     k=$gseg
     while [ "$k" -lt "$ST_NSEG" ]; do
         case "${ST_SEP[k]}" in '' | '&&' | '|') ;; *) return 1 ;; esac
         k=$((k + 1))
     done
-    # Every dispatcher word is one of the raw spellings above (a `"$"`
-    # or quoted-away `$` reads the same once tokenized), the command names
-    # HIMMEL_REPO nowhere else, and this hook's own value is an anchor that
-    # carries the dispatcher under each kit spelling used.
     case "${HIMMEL_REPO:-}" in /*) ;; *) return 1 ;; esac
     [ "$gold" = 0 ] || [ -f "$HIMMEL_REPO/$GATE_REL" ] || return 1
     [ "$gnew" = 0 ] || [ -f "$HIMMEL_REPO/$GATE_REL_NEW" ] || return 1
@@ -2036,9 +1672,6 @@ cmdpos_clean() { # true when no segment of $cmd executes a script but the dispat
     case "$raw" in *HIMMEL_REPO*) return 1 ;; esac
     return 0
 }
-# mention_only_wide - the header's wider shapes. It sits outside the block
-# lib-cmdpos-clean.sh copies, so the guards sharing that block keep their
-# verdicts. MW_FREE: readers none of whose options runs or writes.
 MW_FREE=' grep egrep fgrep cat head tail wc ls cut tr nl jq echo cd sha256sum sha1sum sha224sum sha384sum sha512sum md5sum b2sum cksum '
 mention_only_wide() {
     local k j h sg=-1 cw=-1 w t kind='' ops=0
@@ -2072,7 +1705,6 @@ mention_only_wide() {
             *'>' | *'>|') [ "$w" = /dev/null ] || return 1 ;;
         esac
         if [ "${ST_X[k]}" = 1 ]; then
-            # zsh reads $NAME[sub] as a subscript and evaluates sub as math
             [[ ! $w =~ \$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)\[ ]] || return 1
             t=$w
             while [[ $t =~ $CMDPOS_REF_RE ]]; do t="${BASH_REMATCH[1]}${BASH_REMATCH[3]}"; done
@@ -2112,9 +1744,6 @@ mention_only_wide() {
             sed) st_sed_args "$k" 0 || return 1; kind=strict ;;
             git | /usr/bin/git) cmdpos_git "$k" || return 1; kind=strict ;;
             printf)
-                # options come only before the format, and zsh evaluates the
-                # argument of a numeric conversion or a * width as math, so a
-                # literal format holding only %s, %b and %q leaves every later word data
                 j=$((k + 1))
                 while [ "$j" -lt "$ST_N" ] && [ -n "${ST_RO[j]}" ]; do j=$((j + 1)); done
                 [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ] || return 1
@@ -2153,9 +1782,6 @@ if cmdpos_clean || git_read_to_file || mention_only_wide; then
     exit 0
 fi
 
-# norm <path> - drop empty and . segments. A .. is kept, so the path no longer
-# reads as scripts/cr/<script> and denies: the kernel resolves .. after
-# following symlinks, so scripts/x/../cr can land outside the root.
 norm() {
     local -a parts out=()
     local p
@@ -2170,12 +1796,6 @@ norm() {
     printf '%s' "${out[*]-}"
 }
 
-# Anything that runs a named file: an interpreter, `source`/`.`, `eval`, or
-# the file itself as the command word. Wrappers (env, timeout, xargs, ...),
-# their option words and VAR= prefixes are skipped to find that word; a
-# wrapper counts as running something itself, since its option operands
-# (env -C <dir>) hide the word that follows. Both a wrapper and a VAR= prefix
-# (BASH_ENV runs a file first) make a guarded run unverifiable.
 _c_ops_to_nl "$flat"
 simple=$REPLY
 runs=0
@@ -2190,7 +1810,6 @@ while IFS= read -r line; do
     skip_opts=0
     while [ "$i" -lt "${#w[@]}" ]; do
         x=${w[$i]}
-        # A bare number is a redirect's fd left by the split (`2>&1 bash ...`).
         case "$x" in ''|*[!0-9]*) ;; *) i=$((i + 1)); continue ;; esac
         case "$x" in
             [A-Za-z_]*=*) wrapped=1 ;;
@@ -2208,18 +1827,10 @@ while IFS= read -r line; do
         bash|sh|zsh|dash|ksh|mksh|busybox|toybox|source|.|eval) runs=1; bare_runs=1 ;;
         cd|pushd|popd) chdir=1 ;;
     esac
-    # /dev/null is only ever reached as a redirect target.
     case "$cw" in /dev/null) ;; */*|pr-check*) runs=1 ;; esac
     is_target "${cw##*/}" && runs=1
     is_htarget "${cw##*/}" && runs=1
 done <<<"$simple"
-# The leading-word walk above misses a runner behind an operand it does not
-# know (`2>&1 bash ...`, `find . -exec env X=1 bash ...`), so these are
-# PRESENCE tests over every word, not a position walk: an
-# interpreter, a find -exec, a wrapper or an upper-case VAR= anywhere counts.
-# bare_runs: something present could run a bare * or find's {} - but not a
-# lone `.` or `source` away from the command word (`find . ...` is everywhere,
-# and neither builtin can be exec'd by find or a wrapper).
 # shellcheck disable=SC2086 # split into words on purpose; set -f is on
 for x in $simple; do
     case "${x##*/}" in
@@ -2232,16 +1843,10 @@ for x in $simple; do
         -execdir|-okdir) runs=1 ;;
     esac
     [[ "$x" =~ ^[[:upper:]_][[:upper:][:digit:]_]*= ]] && wrapped=1
-    # rg runs its --pre / --hostname-bin program, like a wrapper
     [ "${x##*/}" != rg ] || rgword=1
     case "$x" in --pre | --pre=* | --hostname-bin | --hostname-bin=*) rgrun=1 ;; esac
 done
 [ "$rgword$rgrun" != 11 ] || { runs=1; wrapped=1; bare_runs=1; }
-# -execdir/-okdir moves find's cwd only while running the word right after
-# it; that word only makes a guarded run unverifiable when it could itself
-# run something (an interpreter, a wrapper, or a target's own name) -
-# otherwise (find ... -execdir grep foo {} \;) it never resolves a path
-# itself, so the {} carve-out below still applies.
 while IFS= read -r line; do
     read -r -a lw <<<"$line"
     j=0
@@ -2253,25 +1858,6 @@ while IFS= read -r line; do
                     ''|bash|sh|zsh|dash|ksh|mksh|busybox|toybox|source|.|eval|time|command|builtin|nohup|nice|stdbuf|sudo|env|exec|timeout|xargs)
                         chdir=1 ;;
                     *)
-                        # A path-qualified word (./wrapper, bin/wrapper) names
-                        # an arbitrary file whose behavior this hook cannot
-                        # see, and it runs from find's CHANGED cwd - treat it
-                        # the same as an unverifiable runner (codex-2 panel
-                        # finding). A bare word (no /) resolves
-                        # via PATH to whatever is installed there, which this
-                        # hook cannot see either - only a SMALL, explicit,
-                        # fixed-behavior read-only allowlist gets the relaxed
-                        # (non-chdir-gating) treatment; every other bare word
-                        # is an unverifiable runner too (codex-1 round-4
-                        # panel finding: an unknown PATH
-                        # executable was previously treated as safe). sed and
-                        # awk are deliberately NOT on this allowlist even
-                        # without -i/--in-place: sed's `e` command and awk's
-                        # `system()` can execute a guarded relative script
-                        # from find's changed cwd with no in-place flag at all
-                        # - they
-                        # are not fixed-behavior read-only tools, so they stay
-                        # chdir-gated like every other bare word.
                         case "$nextw" in
                             */*) chdir=1 ;;
                             *)
@@ -2289,31 +1875,9 @@ while IFS= read -r line; do
         j=$((j + 1))
     done
 done <<<"$simple"
-# find runs the found file itself when {} is the -exec command word.
 [[ "$flat" =~ -(exec|execdir|ok|okdir)[[:space:]]+[^[:space:]]*\{\} ]] && bare_runs=1
 [ "$runs" -eq 1 ] || { [ "${edhook_pending:-0}" = 1 ] && edhook_deny; exit 0; }
 
-# A "$HIMMEL_REPO/..." word is the
-# anchor spelling ONLY when the whole command is genuinely one simple
-# command (no separator, so nothing later in it can re-point the variable
-# or hide a second command behind it), carries no wrapper or VAR=
-# assignment anywhere ($wrapped, already computed above - a re-point
-# earlier in the SAME command, `HIMMEL_REPO=.; bash "$HIMMEL_REPO/..."`,
-# must still deny), and HIMMEL_REPO is referenced exactly once. The
-# RAW command must carry no quote or backslash ANYWHERE - not
-# only right next to the reference - since $flat has
-# already stripped every quote by the time any later check runs, and a
-# stray one elsewhere still changes how a real shell groups tokens; a
-# quoted or backslash-escaped reference never expands in a real shell
-# either, so denying on ANY quote/backslash present is never a false
-# negative on legitimate use, which needs neither (only a bare or plain
-# double-quoted prefix is ever a real allow rule's spelling). What
-# follows the prefix must resolve as a plain path too - no
-# `..` and no further `$` (`$HIMMEL_REPO/../../etc$PWD/...` denies).
-# The one exception is the anchor's merge-on-green.sh: a block after the
-# ast_data_only definition (anchor_var_word, then a file-identity test) denies
-# that word and prints the anchor's literal path, because no allow rule can match
-# a shell expansion and the auto-mode classifier then denies the merge.
 himmel_anchor_prefix=0
 case "$flat" in
     *[\;\&\|\(\)\<\>\`]*|*$'\n'*) ;;
@@ -2387,16 +1951,6 @@ case "$flat" in
         ;;
 esac
 
-# The anchor-prefix exemption above trusts the COMMAND
-# TEXT's "$HIMMEL_REPO/..." shape unconditionally, without checking that this
-# hook's own actual HIMMEL_REPO environment value is one a real shell would
-# resolve to himmel's checkout. On Git Bash an unset/empty HIMMEL_REPO makes
-# "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh" resolve to a root-relative path
-# an ordinary user can plant (main's pr-check.md documents the same
-# unset/empty hazard for this exact fence) - a regression from the prior
-# two-fence flow, which gated the anchor fence on a passing
-# `printenv HIMMEL_REPO | grep .` first. Require it non-empty, absolute, and
-# actually himmel's checkout before honouring the exemption at all.
 if [ "$himmel_anchor_prefix" -eq 1 ]; then
     himmel_repo_ok=0
     case "${HIMMEL_REPO:-}" in
@@ -2407,11 +1961,6 @@ if [ "$himmel_anchor_prefix" -eq 1 ]; then
     fi
 fi
 
-# glob_is_literal_elsewhere <raw-token> <normalised> - a glob operand that
-# cannot name a target: its directory part is literal (no glob,
-# brace, $, ~, .., // or /./) and is not scripts/cr, or it is a bare * (or
-# find's {}) with nothing present that would run it. A cd anywhere makes no
-# glob safe.
 glob_is_literal_elsewhere() {
     local raw=$1 rel=$2 dir
     [ "$chdir" -eq 0 ] || return 1
@@ -2433,40 +1982,10 @@ glob_is_literal_elsewhere() {
     esac
 }
 
-# A candidate operand: a relative path whose last segment names a guarded
-# script, a glob or brace list that could, or a runtime-built word when the
-# command mentions pr-check at all. Only a path that resolves to exactly
-# scripts/cr/<script> from the cwd can be checked; any other candidate (a glob,
-# a variable, a path outside the root, or a cd that moves what the path
-# resolves against) is unresolvable and denies. Absolute paths are left to the
-# permission layer: no allow rule matches them, and the runbook's
-# <himmel_dir> spelling is one. A literal `$HIMMEL_REPO/` or `${HIMMEL_REPO}/`
-# prefix (the anchored spelling of pr-check-step0.sh, pr-check-context.sh,
-# himmel-gate.sh and go.sh; merge-on-green.sh is carved out of it by the block
-# after the ast_data_only definition) is exempted the same way: this hook only sees
-# the raw command TEXT, never evaluates the variable, so the word is exactly
-# as trusted as any other absolute path once the shell resolves it - the
-# anchor, never a branch, picks HIMMEL_REPO's value (a per-call HIMMEL_REPO=
-# re-point is a separate registered chokepoint, block-chokepoint-env-prefix.sh).
 hit=0
 unresolved=""
-# A gate path or a glob that only sits in the arguments of a read-only command
-# is text, not a run. scan_flat is $flat without every segment that is provably
-# inert, so the candidate scan below reads only what can run. A segment is inert
-# when its command word is a plain reader (PR_READERS minus uniq, whose second
-# operand is an output file), a sed script st_sed_args proves can neither write
-# nor run, a git line git_mentions_only proves is a pathspec mention, or an rg
-# with no --pre/--hostname-bin word and no RIPGREP* config variable; its only
-# redirects are fd dups and /dev/null; and nothing it prints reaches a command
-# that stays (its separator is ; && || or a newline, or a pipe into another inert
-# segment). Wrappers (env, xargs, timeout, exec, sudo, stdbuf) are never inert.
-# Nothing is scrubbed when the line can change what a later reader means: a
-# function, subshell, alias, eval/source/export/read/printf -v, a PATH, IFS,
-# BASH_ENV, HOME, GIT_*, RIPGREP*, LD_* style assignment, or a NAME[..]= subscript
-# assignment; nor when a { } group, loop, if or case word sits in a segment that stays,
-# since the reader's output could be piped onward from inside it.
 scan_flat=$flat
-scrub_inert_readers() { # sets scan_flat
+scrub_inert_readers() {
     local s k w cw inert sealed any=0 sfacc='' sfsep='' rgcfg=0 sftxt nxt
     local -a seg_cw seg_inert seg_sealed seg_txt
     [ "$PR_TOKENIZED" = 1 ] || return 0
@@ -2513,7 +2032,6 @@ scrub_inert_readers() { # sets scan_flat
                 *'>&') case "$w" in *[!0-9-]* | '') seg_inert[s]=0 ;; esac ;;
                 *'>' | *'>|') [ "$w" = /dev/null ] || seg_inert[s]=0 ;;
             esac
-            # rg runs its --pre program; an expanded word can become that flag
             if [ "${ST_W[seg_cw[s]]}" = rg ] && [ "$k" -ne "${seg_cw[s]}" ]; then
                 case "$w" in --pre* | --hostname-bin*) seg_inert[s]=0 ;; esac
                 [ "${ST_X[k]}" = 0 ] || seg_inert[s]=0
@@ -2524,8 +2042,6 @@ scrub_inert_readers() { # sets scan_flat
         fi
         k=$((k + 1))
     done
-    # What can change the meaning of a later reader disables the scrub. Any word
-    # counts, not only the command word: `time`, `{` and `!` can precede the builtin.
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         s=${ST_S[k]}
@@ -2537,9 +2053,6 @@ scrub_inert_readers() { # sets scan_flat
             esac
             if [ -z "${ST_RO[k]}" ]; then
                 case "$w" in
-                    # a group, loop or if body can pipe a reader's output onward, and a
-                    # subscript assignment (BASH_CMDS[..]=, PATH[0]=, commands[..]=) can
-                    # redefine the reader: the tokenizer sees neither
                     '{' | '}' | do | done | then | fi | else | elif | 'esac' | [A-Za-z_]*'['*)
                         return 0 ;;
                 esac
@@ -2588,12 +2101,6 @@ scrub_inert_readers() { # sets scan_flat
     return 0
 }
 scrub_inert_readers
-# A whole word that names a path through cr/ (any case) is read by its text
-# alone, so a word the shell rewrites first - an expansion, a substitution, a
-# glob, a brace list, a tilde - is unresolvable, and so is a relative one a
-# case-insensitive filesystem folds. Whole words, before any split: a
-# substitution ($(pwd)/scripts/cr/...) only looks absolute once split.
-# Absolute words keep their case (an adopter's /Users/... anchor path).
 for word in $scan_flat; do
     case "$word" in *[cC][rR]/*|*[hH]andover/*) ;; *) continue ;; esac
     if [ "$himmel_anchor_prefix" -eq 1 ]; then
@@ -2623,12 +2130,6 @@ for tok in $REPLY; do
     esac
     case "$tok" in *'{'*|*'}'*) ! names_target "$tok" || { hit=1; unresolved=$tok; } ;; esac
     raw=$tok
-    # A brace list reads as a glob that matches every word it could expand to,
-    # innermost group first; a pair it cannot reduce is unresolvable.
-    # a non-empty group with no comma and no `..` ({url}) is
-    # literal text to bash, not a list - kept as a name (braces marked %),
-    # which no target carries. An empty {} stays a glob: find and xargs -I
-    # substitute it.
     while :; do
         case "$tok" in *'{'*) ;; *) break ;; esac
         rest=${tok##*'{'}
@@ -2654,12 +2155,6 @@ for tok in $REPLY; do
             *) unresolved=$tok ;;
         esac
     elif is_htarget "${rel##*/}" && ! glob_is_literal_elsewhere "$raw" "$rel"; then
-        # the two scripts/handover/ writers, held to the entry
-        # itself + scripts/cr/anchor-handoff.sh - full-path match, not a
-        # TARGETS-style basename lookup, since HTARGETS entries are full
-        # relative paths (a basename alone, "go.sh", is too common a stem).
-        # A kit writer is recorded by its chief-kit/ path whichever kit
-        # spelling named it; manifest() reads it from each root's own kit.
         hit=1
         case " $HTARGETS " in
             *[[:space:]]"$rel"[[:space:]]*)
@@ -2672,17 +2167,7 @@ for tok in $REPLY; do
         esac
     fi
 done
-# GNU env -S re-splits its operand with its own grammar (\c
-# ignores the rest, \t and friends, '#' comments, ${VAR} expansion), which
-# $flat's quote/backslash strip does not model - `merge-on-green.sh\c` reads
-# as `merge-on-green.shc` above and never hits. When an env-wrapped command
-# carries a -S/--split-string whose operand holds a backslash, '#' or '$'
-# AND whose operand or appended words (to the end of its segment) name a
-# guarded target, its argv cannot be resolved here: deny rather than
-# simulate. Only the operand's raw text is tested for those characters, so
-# an unrelated '$' elsewhere keeps its verdict.
-split_operand() { # split_operand <raw text starting at the operand> - print
-    # the operand's raw shell word: up to the first unquoted blank.
+split_operand() {
     local s="$1" c i=0 n q=''
     n=${#s}
     while [ "$i" -lt "$n" ]; do
@@ -2700,15 +2185,7 @@ split_operand() { # split_operand <raw text starting at the operand> - print
 ENV_SPLIT_NEST_CAP=32
 ENV_SPLIT_DEPTH=0
 ENV_SPLIT_CAPPED=0
-env_split_option() { # env_split_option <raw command> - false only when
-    # st_tokenize proves no env word carries its OWN -S/--split-string:
-    # env's options run up to its first program word (git log --stat is
-    # git's), -u/-C/-a take the next word. A glob, a live '$', a $'...'
-    # word or an untokenizable command may hide one, so they return true.
-    # a nested shell body (`bash -c <body>`, `eval <words>`) is
-    # one quoted word here, so an env inside it is no word of this scan: each
-    # segment's words after an `eval`, or after a -c option cluster behind a
-    # shell word, are joined and run through this same test, recursively.
+env_split_option() {
     local i j e w sk sg b k x depth=$ENV_SPLIT_DEPTH
     local -a nm=() nb=() pp=() fc=() fl=() wr=()
     if [ "$depth" -gt "$ENV_SPLIT_NEST_CAP" ]; then
@@ -2717,11 +2194,6 @@ env_split_option() { # env_split_option <raw command> - false only when
     fi
     st_tokenize "$1" || return 0
     [ "$ST_ANSIC" = 0 ] || return 0
-    # Pre-pass: fc[sg] is segment sg's command word (leading
-    # assignments and compound keywords skipped), wr[sg] marks a wrapper before
-    # it; fl[sg]=1 when sg is not a known reader; pp[sg]=1 when sg's output
-    # flows through a `|`/`|&` chain into such a segment, so
-    # `echo ... | cat | bash` is read as a body too.
     i=0
     while [ "$i" -lt "$ST_N" ]; do
         j=$i
@@ -2741,8 +2213,6 @@ env_split_option() { # env_split_option <raw command> - false only when
     sg=$((ST_NSEG - 1))
     while [ "$sg" -gt 0 ]; do
         if [ -n "${wr[sg]-}${fc[sg]-}" ]; then
-            # a wrapper before the command word (`sudo -u grep bash`) means the
-            # first non-option word is not necessarily the command: no exemption
             case "${wr[sg]-}${fc[sg]-}" in
                 grep | egrep | fgrep | wc | which | type | echo | printf) ;;
                 cat | head | tail | cut | uniq | tr | nl | fold | column | rev | tac) ;;
@@ -2751,17 +2221,10 @@ env_split_option() { # env_split_option <raw command> - false only when
             esac
         fi
         if [ "${fl[sg]-}" = 1 ]; then
-            # a `(` group opener is the empty segment between the pipe and the
-            # grouped body (`| (bash)`): the flow passes through it
             case "${ST_SEP[sg - 1]-}" in
                 '|' | '|&') pp[sg - 1]=1; fl[sg - 1]=1 ;;
                 '(') fl[sg - 1]=1 ;;
                 ';' | '&' | '&&' | '||' | nl)
-                    # a shell behind a list separator may read a
-                    # pipe through any group or compound (`| { { true; }; bash; }`,
-                    # `| if true; then true | true; bash; fi`). Compound structure
-                    # is not modelled: flag the writer of every pipe before this
-                    # shell, back to a substitution boundary.
                     k=$((sg - 1))
                     while [ "$k" -ge 0 ]; do
                         # shellcheck disable=SC2016
@@ -2818,7 +2281,6 @@ env_split_option() { # env_split_option <raw command> - false only when
             esac
         done
     done
-    # After the scan: the recursive st_tokenize call overwrites ST_*.
     for b in ${nb[@]+"${nb[@]}"}; do
         ENV_SPLIT_DEPTH=$((depth + 1))
         if env_split_option "$b"; then
@@ -2829,13 +2291,7 @@ env_split_option() { # env_split_option <raw command> - false only when
     done
     return 1
 }
-split_unresolvable_mention() { # split_unresolvable_mention <raw command>
-    # One scan over the whole command, not per ;&|/newline segment: those
-    # characters can sit INSIDE the quoted operand (GNU env -S splits on a
-    # newline too), and cutting there would part env from the target it
-    # names. Blanking them keeps a glued `x;env` word separable; the operand
-    # test and the mention both run on the text from the option to the END
-    # of the command, which can only deny more, never less.
+split_unresolvable_mention() {
     local s sw sx uw rest tail op env_seen=0
     env_split_option "$1" || return 1
     s=${1//[;&|$'\n']/ }
@@ -2844,10 +2300,8 @@ split_unresolvable_mention() { # split_unresolvable_mention <raw command>
     for sx in ${sw[@]+"${sw[@]}"}; do
         rest="$sx${tail#*"$sx"}"
         tail=${tail#*"$sx"}
-        # A backslash is shell quoting too: `\-S` reaches env as -S.
         uw=${sx//[\'\"\\]/}
         if [ "$env_seen" -eq 0 ]; then
-            # `(env`, `$(env`, `{ \env`, a backtick in front still runs env.
             uw=${uw##*[\(\`\\\{\$]}
             [ "${uw##*/}" = env ] && env_seen=1
             continue
@@ -2866,19 +2320,11 @@ split_unresolvable_mention() { # split_unresolvable_mention <raw command>
     done
     return 1
 }
-herestring_split_mention() { # herestring_split_mention <raw command> - true
-    # when a `<<<` operand holds an unresolvable env -S naming a target and
-    # the command is not a non-executing reader: any other command (a shell,
-    # `source /dev/stdin`) may run the operand as a script. Every operand is
-    # tested; the command reads the last. A reader's output can itself
-    # reach a shell (a pipe, `$(`, a backtick, `<(` / `>(`), so the reader
-    # exemption holds only when the command has none of those.
+herestring_split_mention() {
     local k op hw w i=0
     [[ $1 == *'<<<'* ]] || return 1
     read -r -a hw <<<"${1%%<<<*}"
     while [ "$i" -lt "${#hw[@]}" ] && [[ ${hw[$i]} =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do i=$((i + 1)); done
-    # A leading `<<<` leaves no command word before it; under nounset an
-    # unguarded hw[$i] aborts the hook (rc=1, a hook error, not a deny).
     w=${hw[$i]-}
     case "$1" in
     *'|'*|*\$\(*|*'`'*|*'<('*|*'>('*) ;;
@@ -2900,46 +2346,11 @@ if [ "$hit" -eq 0 ] && [ "$mentions" -eq 1 ] && [ "$wrapped" -eq 1 ] \
     fi
     deny "an env -S / --split-string string naming a guarded target cannot be fully resolved (a backslash escape, '#' or '\$' - GNU env -S: \\c ignores the rest, '#' comments, \${VAR} expands), so which script runs is unprovable; run the target by its literal spelling with no env -S wrapper."
 fi
-# An env -S line deferred here from the early check, so the more specific
-# env -S deny above names the cause when it applies.
 if [ "$envs_deferred" = 1 ] && [ "$PR_GIT_UNSAFE" = 1 ] && { [ "$mentions" = 1 ] || [ "$PR_GIT_EXEC" = 1 ]; }; then
     shown=${cmd//$'\n'/ }
     shown=${shown:0:200}
     deny "git execution/config options or ambiguous option-value boundaries cannot be proven to be pathspec mentions (a guarded script is named, or the option runs a program whatever the pathspec); drop the option or run the script as its own literal command."
 fi
-# A command whose every command position is a plain reader (sort, uniq and
-# sed only in forms that write no file and run nothing), a standalone
-# assignment, or bash/sh running the append-results.sh bullet writer (which
-# never runs its arguments) runs no guarded script, so a gate path or glob in
-# its arguments, a heredoc body or a message is data. The positions come from the shared shfmt model
-# (scripts/lib/bash-ast.sh, pinned with this hook); a parse failure, a
-# position it cannot read, a wrapper, an interpreter or any other program
-# keeps the text scan below, so this only lifts a deny raised on data.
-# Arithmetic, [[ ]], ${x@P}, a subscripted expansion, an indirect ${!x}, a
-# ${x:offset} and a NAME[sub]= assignment can run a substitution the model
-# does not list (bash evaluates another variable's value as a subscript); a for/select loop variable is an
-# assignment it does not list either (only an upper-case name or a zsh name
-# tied to one, like path, can be a dangerous one), and neither is a printf
-# %n conversion, which assigns the
-# variable its argument names; a command or process substitution's output is re-split and
-# globbed; a write to a file can hold text a later call runs; and the Bash
-# tool runs zsh, whose glob qualifiers (`*(e:'cmd':)`, `x(N)`), extglob-shaped
-# words and ${(e)x}/${~x} expansions can run a command the bash model reads as
-# a plain word. Each keeps the text scan. The bullet writer is trusted only by the anchor's path, or
-# by the cwd-relative path with no cd and the cwd's copy byte-equal to the
-# anchor's: any other copy may run its arguments.
-# A bare kit script name in a quoted value, an echo/printf operand or a
-# read-only gh argument is data, not a run. So the model also accepts a plain
-# digit subscript (R[1]=), gh pr|issue|run view|list|status|checks|diff with
-# literal words, and, when the text names no guarded path (mentions=0), a
-# write redirect from an echo/printf of literal words to a literal path or a
-# quoted "$NAME" that spells no cr/ or handover/ (any case). A command with such
-# a write is data only when every position is an echo/printf or a standalone
-# assignment: any reader or runner beside it can execute the file just written.
-# A cat, grep or other writer, a gh write or --web, a non-digit subscript and
-# any path-ish mention keep the text scan.
-# The merge-spelling block below also calls it: a reader of the exempt
-# merge-on-green.sh word (cat, grep -n bash) is data and keeps its decision.
 # shellcheck disable=SC2016 # a jq program, never expanded by bash
 AST_JQ='def lit: .t == "lit" and (.g | not);
   def outw: (.op | test(">")) and ((.op == ">&" and .w != null and .w.t == "lit" and (.w.v | test("^([0-9]+-?|-)$"))) | not);
@@ -2983,8 +2394,6 @@ ast_data_only() {
     local rel=scripts/handover/chief-kit/append-results.sh anchor=${HIMMEL_REPO:-}
     anchor=${anchor%/}
     [ -n "$anchor" ] || return 1
-    # The shell joins a backslash-newline away before it reads `$\<nl>{`, so
-    # every pre-screen reads the joined text.
     _c_join_continuations "$cmd"
     j=$REPLY
     # shellcheck disable=SC2016 # literal patterns, never expanded
@@ -2996,8 +2405,6 @@ ast_data_only() {
     # shellcheck disable=SC2016 # literal pattern, never expanded
     case "$j" in *'${!'*) return 1 ;; esac
     [[ "$j" =~ \$\{[^}:]+:[^-=+?] ]] && return 1
-    # A NAME[sub]= subscript is arithmetic bash evaluates; only a plain digit
-    # subscript (R[1]=, pool[1]=3 - also inside a quoted value) is known inert.
     jj=$j
     while [[ "$jj" =~ [[:alnum:]_]\[[0-9]+\]\+?= ]]; do jj=${jj/"${BASH_REMATCH[0]}"/}; done
     [[ "$jj" =~ [[:alnum:]_]\[.*\]\+?= ]] && return 1
@@ -3018,14 +2425,6 @@ ast_data_only() {
     *) return 1 ;;
     esac
 }
-# anchor_var_word: cut the exempt "$HIMMEL_REPO/..." word out of the raw command
-# as the shell reads it (a quote toggles quoting, an unquoted blank ends the
-# word, any other byte is literal). The exemption checks separators only in the
-# quote-stripped $flat, so the raw text is re-checked here; any text those rules
-# cannot read exactly returns 1 and the guard goes on as before. Sets ar_rest
-# (the word after HIMMEL_REPO, quotes removed) and ar_tail, never REPLY, which
-# ast_data_only overwrites. A Unicode space is not a shell blank, hence the
-# head test; LC_ALL=C makes every pattern match bytes.
 anchor_var_word() {
     local LC_ALL=C s seg w="" q n
     ar_rest="" ar_tail=""
@@ -3089,15 +2488,6 @@ for e in $hentries; do
         *) GUARDED="$GUARDED scripts/cr/anchor-handoff.sh" ;;
     esac
     GUARDED="$GUARDED $e"
-    # go.sh sources these two siblings via its
-    # own $HERE. Once entry + the hand-off it shares with scripts/cr/ byte-
-    # match the anchor's, the hand-off's own `exec` fully replaces the
-    # process before $HERE (or either sibling) is ever read, landing $HERE
-    # in the ANCHOR's own kit directory - a branch's edited siblings are
-    # provably never read (verified empirically with a toy fixture, not
-    # just reasoned). Listed anyway as defence in depth: for an anchor
-    # predating #1212 (no hand-off wired yet) and for N463's upcoming
-    # go.sh/go-gate.sh touch.
     case "$e" in
         scripts/handover/chief-kit/go.sh)
             GUARDED="$GUARDED scripts/lib/go-gate.sh scripts/lib/handover-path.sh" ;;
@@ -3111,11 +2501,6 @@ shown=${shown:0:200}
     || deny "'$unresolved' does not resolve to this root's scripts/cr/ or scripts/handover/ writer by its text alone (a glob, a variable, or a path outside the root), so the bytes it runs cannot be checked."
 [ "$chdir" -eq 0 ] \
     || deny "the command changes directory, so the relative path does not resolve against the cwd the conditions are checked in."
-# --from-file's value must be a single
-# literal token - no shell metacharacter, quote or glob, no whitespace - so
-# what the writer actually opens can never diverge from what this text scan
-# saw. Checked against the RAW $cmd (not $flat, which has already dropped
-# quotes) so a quoted metacharacter is not invisible to this scan.
 case " $entries " in
     *' write-verdicts.sh '*|*' impacted-suites.sh '*)
         if [[ "$cmd" =~ $FROM_FILE_TOKEN_RE ]]; then
@@ -3127,10 +2512,6 @@ case " $entries " in
         fi
         ;;
 esac
-# Only one simple command can be checked: the conditions hold for the bytes
-# at match time, and another command in the same call (cp, a redirect, a
-# pipe) can rewrite them before the script runs; a wrapper's operands can
-# hide what it runs.
 case "$flat" in
     *[\;\&\|\(\)\<\>\`]*|*$'\n'*) deny "the command is not one simple command, so the bytes checked at match time are not guaranteed to be the bytes that run." ;;
 esac
@@ -3143,8 +2524,6 @@ for t in git awk sort find paste wc tr comm grep; do
         || deny "the hook's own tool '$t' is not on PATH, so the conditions cannot be evaluated."
 done
 
-# A sentinel keeps trailing newlines: $( ) strips them, which would turn a
-# directory named "<worktree><newline>" into the worktree's own path.
 cwd=$(jq -r '. + "."' <<<"$cwd_json" 2>/dev/null) \
     || deny "the payload cwd cannot be decoded."
 cwd="${cwd%.}"
@@ -3152,16 +2531,12 @@ case "$cwd" in
     *$'\n'*|*$'\r'*) deny "the payload cwd carries a line break, so it cannot be trusted as a path." ;;
 esac
 
-# Every git call below answers about one directory only: no inherited
-# GIT_DIR/GIT_INDEX_FILE, no repo-configured fsmonitor, no filter, and no
-# refs/replace/ mapping.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_REPLACE_REF_BASE
 gitq() { git --no-replace-objects -C "$cwd" -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }
 
 [ -n "$cwd" ] || deny "the hook payload carries no cwd, so the conditions cannot be evaluated."
 [ -d "$cwd" ] || deny "the cwd ($cwd) is not a directory."
 
-# 1. himmel lane.
 repo="${HIMMEL_REPO:-}"
 [ -n "$repo" ] || deny "HIMMEL_REPO is unset or empty, so the himmel lane cannot be proven."
 repo="${repo%/}"
@@ -3175,26 +2550,11 @@ common=$(cd -P "$common" 2>/dev/null && pwd -P) \
 [ "$common" = "$anchor_git" ] \
     || deny "not the himmel lane: the cwd's git-common-dir ($common) is not HIMMEL_REPO's ($anchor_git)."
 
-# 2. worktree root.
 prefix=$(gitq rev-parse --show-prefix 2>/dev/null) \
     || deny "the cwd's position in its worktree cannot be read."
 [ -z "$prefix" ] \
     || deny "the cwd is not the worktree root (it is '$prefix' below it), so the relative path is not himmel's copy."
 
-# 3. every $GUARDED file in the worktree equals the anchor's, file for file,
-# in bytes and in mode. The base is the anchor's WORKING TREE, not a ref: every
-# worktree shares the anchor's git-common-dir, so refs/remotes/origin/main (or
-# any ref) is one `git update-ref` away for the worker under review, while the
-# anchor's files are the bytes the scripts' own hand-off execs. Raw blob ids,
-# NOT git diff: diff runs attribute-selected clean filters (repo-configured
-# commands that can also normalise an edit back to the base) and skips paths
-# flagged assume-unchanged/skip-worktree. hash-object --no-filters runs no
-# filter and reads no index; an extra file on either side is an extra line.
-# The anchor's working tree is itself one git write away (checkout <branch> --
-# <path>, a detached HEAD), so it must be on refs/heads/main with the guarded
-# paths equal to main's committed tree - compared by ls-tree, which runs no
-# filter. Denies (the safe direction) whenever the primary has not been
-# pulled to the branch's base, or is ahead of it.
 kit_of() {
     local h=$1/scripts/handover
     [ ! -L "$h/chief-kit" ] && [ ! -L "$h/console-kit" ] || return 1
@@ -3206,7 +2566,6 @@ kit_of() {
         return 1
     fi
 }
-# kit_words <kit> <word>... - the words, a chief-kit/ path moved under <kit>
 kit_words() {
     local k=$1 w kw=''
     shift
@@ -3216,17 +2575,9 @@ kit_words() {
     done
     printf '%s\n' "${kw# }"
 }
-# An awk canon(): a path under the old kit read as its chief-kit/ path, so the
-# manifests of two roots on different layouts compare path for path.
 KIT_CANON_AWK='function canon(p) { if (index(p, "scripts/handover/console-kit/") == 1) return "scripts/handover/chief-kit/" substr(p, 30); return p }'
-manifest() { # manifest <root> <kit> - "<mode> <blob-id> <path>" per regular file, sorted
+manifest() {
     local root=$1 kit=$2 odd files execs oids modes prune_dirs g
-    # scripts/ and scripts/cr/ themselves must be real directories: a per-file
-    # GUARDED list would otherwise read straight through a symlinked one.
-    # scripts/handover/ and the root's kit directory join the
-    # same check, but only when $GUARDED actually reaches under them - the
-    # fixtures a scripts/cr/-only run checks never create scripts/handover/,
-    # and an unconditional check here would deny those runs on a missing path.
     prune_dirs='scripts scripts/cr'
     case " $GUARDED " in
         *" $KIT_NEW/"*)
@@ -3286,16 +2637,6 @@ if ! have=$(manifest "$cwd" "$wkit") || [ -z "$have" ]; then
     deny "the worktree's scripts/cr/ and sourced libs cannot be read and hashed."
 fi
 case "$have" in ODD\ *) deny "a non-regular file or a control-character name sits under the guarded paths: ${have#ODD }" ;; esac
-# A branch cut before main moved an entry still carries the copy of its
-# merge-base with main when the branch never touched it: main-reviewed bytes
-# whose first statement sources the hand-off, which then execs the anchor's
-# copy. Only the entries may differ that way; the hand-off and go.sh's
-# siblings must still equal the anchor's (the hand-off compares its own bytes
-# with the anchor's at run time and refuses on a difference). pr-check-
-# context.sh / pr-check-env.sh keep the whole-tree equality. The merge-base is
-# computed with grafts and the commit-graph off (both are files a worker can
-# write in the shared .git, and either can fake a parent), and replace refs
-# off as above.
 behind_main_entries_ok() {
     local wt_head mb mkit=console-kit base e s mentries rest_have rest_want
     [ "$GUARDED" != "$FULL_GUARDED" ] || return 1
@@ -3305,23 +2646,13 @@ behind_main_entries_ok() {
     wt_head=$(gitq rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null) || return 1 # swallow-ok: a failure denies
     mb=$(GIT_GRAFT_FILE=/dev/null anchorq -c core.commitGraph=false merge-base refs/heads/main "$wt_head" 2>/dev/null) || return 1 # swallow-ok: a failure denies
     [ -n "$mb" ] || return 1
-    # The merge-base keeps its kit writers wherever its own tree has them.
     case "$(anchorq ls-tree "$mb" -- "$KIT_NEW" 2>/dev/null)" in '040000 tree '*) mkit=chief-kit ;; esac # swallow-ok: a failed read keeps console-kit, whose empty listing below denies
     # shellcheck disable=SC2046,SC2086 # $mentries is a fixed, space-free word list
     base=$(anchorq ls-tree -r --full-tree "$mb" -- $(kit_words "$mkit" $mentries) 2>/dev/null \
         | awk -F'\t' "$KIT_CANON_AWK"' { split($1, m, " "); print m[1] " " m[3] " " canon($2) }' | LC_ALL=C sort) || return 1
     [ -n "$base" ] || return 1
     [ "$(printf '%s\n' "$have" | awk -v e="$mentries" 'BEGIN { split(e, a, " "); for (i in a) h[a[i]] = 1 } ($3 in h)')" = "$base" ] || return 1
-    # The merge-base copy must run nothing before the hand-off: past comments,
-    # blank lines and one `set -u` / `set -uo pipefail` line, its first
-    # statements are the `_ah_d` line and the hand-off source line, which
-    # reaches scripts/cr/anchor-handoff.sh at the entry's own depth (any other
-    # depth sources a file the guard never hashes). Blank means space or tab
-    # only: bash does not treat \v, \f or \r as blank, so [[:space:]] would
-    # skip a line bash runs.
     for e in $mentries; do
-        # The dot is quoted apart from the path so hook-integrity.js does not
-        # read these strings as this hook sourcing scripts/cr/anchor-handoff.sh.
         # shellcheck disable=SC2016 # the entries' literal source line
         case "$e" in
             scripts/cr/anchor-handoff.sh) return 1 ;;

@@ -40,19 +40,13 @@ saw_force_other=0
 warn_lines=""
 
 while read -r _local_ref local_sha remote_ref remote_sha; do
-    # New remote branch (no existing remote tip) → not a force-push.
     if [ "$remote_sha" = "$z40" ] || [ -z "$remote_sha" ]; then
         continue
     fi
-    # Deletion (local_sha is zero) → not a force-push of new content.
     if [ "$local_sha" = "$z40" ] || [ -z "$local_sha" ]; then
         continue
     fi
-    # Force-push detection: remote_sha is NOT reachable from local_sha.
-    # `git merge-base --is-ancestor A B` exits 0 if A is an ancestor of B.
-    # If that's false, the local push rewrites history on the remote.
     if git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
-        # Fast-forward; not a force push.
         continue
     fi
     if is_main_ref "$remote_ref"; then

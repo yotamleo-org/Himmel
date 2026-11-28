@@ -27,17 +27,17 @@ set -uo pipefail
 
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 
-exec 3>&2 2>/dev/null  # a crash stays silent; what this hook means to say goes to fd 3
+exec 3>&2 2>/dev/null
 scratch=""
 denied=0
-trap '[ -z "$scratch" ] || rm -f "$scratch"; [ "$denied" != 1 ] || exit 2; exit 0' EXIT  # exit 2 only from deny: a syntax error also exits 2
+trap '[ -z "$scratch" ] || rm -f "$scratch"; [ "$denied" != 1 ] || exit 2; exit 0' EXIT
 
 [ "${WRITE_HOLD_OK:-0}" != "1" ] || exit 0
 KEY="${HIMMEL_HOLD_KEY:-}"
 DOC="${HIMMEL_HOLD_DOC:-}"
 [ -n "$KEY" ] && [ -n "$DOC" ] || exit 0
 case "$DOC" in /*) ;; *) exit 0 ;; esac
-LC_ALL=C  # bytes: a name's length and every escape below are byte-wise, as holds.py measures them
+LC_ALL=C
 [[ "$KEY" =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || exit 0
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -59,7 +59,7 @@ ROOT="$HOME/.himmel/state/holds"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX \
     GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
-deny() {  # deny <text>: the structured decision plus stderr, exit 2
+deny() {
     local reason
     reason=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason='"write-hold: this file is held by another worker"' # swallow-ok: the deny still names the refusal, stderr carries the full text
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
@@ -68,7 +68,7 @@ deny() {  # deny <text>: the structured decision plus stderr, exit 2
     exit 2
 }
 
-holds_real() {  # the hook's own primary checkout's holds.py, shell-quoted: a chief pastes it, and a worktree's copy is its worker's to edit
+holds_real() {
     local home real
     home=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || home=""  # swallow-ok: no git answer falls back to the hook's sibling below
     real="${home%/.git}/scripts/handover/chief-kit/holds.py"
@@ -76,20 +76,20 @@ holds_real() {  # the hook's own primary checkout's holds.py, shell-quoted: a ch
     printf '%q' "$real"
 }
 
-clean() { local s=${1//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "${s//$'\n'/ }"; }  # as holds.py clean does
+clean() { local s=${1//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "${s//$'\n'/ }"; }
 
-event() {  # event <event> <path> <holder>: one events.log line, as holds.py log_event writes it
+event() {
     mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3" >> "$ROOT/events.log"
 }
 
-warn_once() {  # the register itself is the fault: one line per session, keyed by the worker
+warn_once() {
     local marker="${TMPDIR:-/tmp}/himmel-hold-warned-$KEY"
     [ ! -e "$marker" ] || return 0
     : > "$marker"
     printf 'check-write-hold: cannot write the holds register at %s; this write passes unheld\n' "$ROOT" >&3
 }
 
-bounded() {  # bounded <seconds> <stdout file> <stderr file> <command...>: its rc, or 124 once the bound fires
+bounded() {
     local ticks=$(($1 * 10)) out=$2 err=$3 pid
     shift 3
     "$@" > "$out" 2> "$err" < /dev/null &
@@ -106,8 +106,6 @@ bounded() {  # bounded <seconds> <stdout file> <stderr file> <command...>: its r
     wait "$pid"
 }
 
-# Physical spelling of the path, with no realpath fork: cd -P each directory that exists; what does not exist yet stays
-# as text, and a ".." there pops that text. A symlinked last component is followed by readlink, a few hops at most.
 case "$path" in /*) ;; *) path="${cwd:-$PWD}/$path" ;; esac
 hops=0
 last=""
@@ -132,7 +130,7 @@ while :; do
             *)
                 if [ -z "$rest" ]; then
                     last=$part
-                elif [ -z "$missing" ] && cd -P "./$part" 2>/dev/null; then  # ./ so no CDPATH, and no dash option or OLDPWD
+                elif [ -z "$missing" ] && cd -P "./$part" 2>/dev/null; then
                     :
                 else
                     missing="${missing:+$missing/}$part"
@@ -140,7 +138,7 @@ while :; do
                 ;;
         esac
     done
-    [ -n "$last" ] || exit 0  # the path ended on a directory spelling: a tree never holds
+    [ -n "$last" ] || exit 0
     [ -z "$missing" ] && [ -L "./$last" ] || break
     hops=$((hops + 1))
     [ "$hops" -le 8 ] || exit 0
@@ -162,7 +160,6 @@ case "$target/" in
         ;;
 esac
 
-# One repo identity, however the worker reached the file: git-common-dir minus /.git, as holds.py primary_of derives it.
 ids=$(git rev-parse --path-format=absolute --show-toplevel --git-common-dir 2>/dev/null) || exit 0 # swallow-ok: outside a repo or git fault, the hook fails open by design
 top=${ids%%$'\n'*}
 common=${ids#*$'\n'}
@@ -190,7 +187,6 @@ if [ "${#name}" -gt 255 ]; then
     event fault "$rel" 'path name over 255 bytes'
     exit 0
 fi
-# A row by this name would read as a grant sibling of another path, a false grant: holds.py claim_one refuses it too.
 if [[ "$name" =~ \.grant\.[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]]; then
     event fault "$rel" 'path name looks like a grant sibling'
     exit 0
@@ -211,7 +207,6 @@ if [ ! -e "$row" ]; then
         warn_once
         exit 0
     fi
-    # a rival linked it between the test and the ln: answer as for any contested row
 fi
 
 held=""
@@ -244,7 +239,6 @@ if [ "$refused" != 1 ]; then
     exit 0
 fi
 
-# A positive answer. holds.py already logged the deny event; re-read the row, which a takeover race may have changed.
 IFS= read -r now < "$row" && held=$now
 h_key=${held%%$'\t'*}
 h_rest=${held#*$'\t'}

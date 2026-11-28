@@ -96,8 +96,6 @@
 # work; restart without it to re-enable the guard. The deny message names it.
 set -euo pipefail
 
-# Security hook: any unexpected top-level failure must deny, not fail open as a
-# plain rc=1 hook error.
 # shellcheck disable=SC2154 # rc is assigned inside the trap string.
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
@@ -112,29 +110,11 @@ fi
 
 payload="$(cat)"
 
-# A malformed payload is not a licence to proceed: fail closed.
 if ! printf '%s' "$payload" | jq -e . >/dev/null 2>&1; then
     echo "block-pr-check-args: hook payload is not valid JSON - refusing to evaluate" >&2
     exit 2
 fi
 
-# SCOPE IS DECIDED ON POSITIVE EVIDENCE OF BEING OUT OF SCOPE — never on a
-# field this hook merely failed to read. An earlier revision skipped unless
-# `expansion_type` was exactly "slash_command", so a payload where that key was
-# missing or renamed took the ALLOW path: a silent disarm dressed as a
-# fail-closed hook. That is the very failure mode this ticket is about — the
-# published docs named fields (`command_input`, `expanded_prompt`) that do not
-# exist in the binary, so a schema this hook cannot parse is a live scenario,
-# not a hypothetical. Hence `has()` below: it distinguishes ABSENT from
-# PRESENT-but-different, which `// ""` cannot.
-# TYPE, not mere presence. `has()` alone is still too weak: an explicit JSON
-# null satisfies it, and `// ""` then coerces the null to the empty string — so
-# `{"command_args": null}` would read as "a bare invocation" and be ALLOWED,
-# and `{"command_name": null}` as "some other command, not my business". Both
-# are schema drift, not evidence. The 2.1.251 schema types all three of these
-# as plain strings (`command_name:i(), command_args:i()`), so anything that is
-# not a string here is by definition not the schema this hook was written
-# against, and must not be interpreted.
 type_type="$(printf '%s' "$payload" | jq -r '.expansion_type | type')"
 name_type="$(printf '%s' "$payload" | jq -r '.command_name | type')"
 args_type="$(printf '%s' "$payload" | jq -r '.command_args | type')"
@@ -142,26 +122,17 @@ expansion_type="$(printf '%s' "$payload" | jq -r '.expansion_type // ""')"
 command_name="$(printf '%s' "$payload" | jq -r '.command_name // ""')"
 command_args="$(printf '%s' "$payload" | jq -r '.command_args // ""')"
 
-# OUT OF SCOPE (1): the payload names a command, and it is not pr-check. Only a
-# real STRING name is evidence — absent, null or any non-string is not.
 if [ "$name_type" = "string" ]; then
     case "$command_name" in
-        pr-check|/pr-check) ;;  # in scope, fall through
+        pr-check|/pr-check) ;;
         *) exit 0 ;;
     esac
 fi
 
-# OUT OF SCOPE (2): an MCP prompt that happens to share the name is a different
-# surface. Again only an EXPLICIT string "mcp_prompt" exits; absent, null or
-# unrecognised falls through to the argument check rather than skipping it.
 if [ "$type_type" = "string" ] && [ "$expansion_type" = "mcp_prompt" ]; then
     exit 0
 fi
 
-# In scope (or indistinguishable from it). The argument field must be READABLE
-# AS A STRING: if it is absent, null, or any other type, this hook cannot
-# certify that no argument was supplied, and "cannot certify" is exactly the
-# case that must deny.
 if [ "$args_type" != "string" ]; then
     cat >&2 <<'EOF'
 block-pr-check-args: DENIED — this payload has no usable `command_args` STRING
@@ -178,14 +149,9 @@ EOF
     exit 2
 fi
 
-# Trim surrounding whitespace. `/pr-check ` (a trailing space) is a bare
-# invocation, not an argument, and must not be refused.
 trimmed="$(printf '%s' "$command_args" | tr -d '[:space:]')"
 [ -n "$trimmed" ] || exit 0
 
-# Deliberately does NOT echo the argument back. The whole point of refusing here
-# is that the untrusted value never transits a prompt; printing it into the
-# transcript would hand it straight to the agent this hook is protecting.
 cat >&2 <<'EOF'
 block-pr-check-args: DENIED — /pr-check takes no argument.
 Run a bare /pr-check instead. The argument was discarded; nothing was expanded

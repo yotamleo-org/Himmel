@@ -48,9 +48,6 @@ bg=$(printf '%s' "$input" | jq -r '.tool_input.run_in_background // false' 2>/de
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || exit 0
 [ -n "$cmd" ] || exit 0
 
-# A worker launched from a chief's Bash inherits HIMMEL_CONSOLE_DOC as ambient env,
-# so the env var alone cannot tell them apart: only a session named `*-chief`/`*-console`
-# is a chief (the chief-compact-reinject.sh rule). Unresolvable name: allow.
 lib="$HERE/../lib/session-name.sh"
 # shellcheck source=scripts/lib/session-name.sh
 { [ -r "$lib" ] && . "$lib"; } 2>/dev/null || exit 0
@@ -208,10 +205,6 @@ fi
 
 [ "$bg" = "true" ] && exit 0
 
-# A bounded run is allowed in the foreground: `timeout N` (a whole 1..90 seconds, an `s`
-# suffix, or 1m / 1.5m) as the OUTERMOST command, wrapping the interpreter or script path
-# directly, with no chain, pipe, substitution or newline anywhere. Anything else (-k, nohup,
-# a chain before or after, N > 90 or 0) stays denied.
 case "$hit:$cmd" in
     chief-wait.sh:*|run-suite.sh:*) ;;
     *[\;\&\|\`\$\(]*|*"

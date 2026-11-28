@@ -39,20 +39,14 @@ const norm = (p) =>
 
 const script = process.argv[2];
 if (!script) {
-  // Misconfiguration: no guardrail to run. Fail closed.
   process.stderr.write('guardrail-skip-in-himmel: missing script path arg\n');
   process.exit(2);
 }
 
-// The guardrail this invocation wraps, e.g. "block-read-secrets.sh".
 const guardrailName = path.basename(script);
 
 const projectDir = norm(process.env.CLAUDE_PROJECT_DIR);
 
-// Self-describing skip: if the tool call's OWN project declares this guardrail,
-// the project layer already runs it — skip the duplicate. Correct in the himmel
-// root and in any worktree, since a worktree checks out the same tracked
-// .claude/settings.json.
 function projectDeclaresGuardrail() {
   if (!projectDir) return false;
   const settings = path.join(projectDir.replace(/\//g, path.sep), '.claude', 'settings.json');
@@ -60,23 +54,15 @@ function projectDeclaresGuardrail() {
   try {
     text = fs.readFileSync(settings, 'utf8');
   } catch (_e) {
-    return false; // no project settings -> project layer does not cover it.
+    return false;
   }
   return text.includes(guardrailName);
 }
 
-// Skip ONLY when the project provably declares this guardrail. FAIL CLOSED: if
-// the project settings are missing or unreadable we do NOT assume coverage by
-// location — a root-prefix "we're inside himmel" guess would skip a security
-// guardrail whenever the project layer isn't actually present (fail open). The
-// cost of not skipping is at worst one extra bash spawn (a double-fire), which
-// is strictly safer than silently dropping block-read-secrets / block-edit-on-main.
 if (projectDeclaresGuardrail()) {
   process.exit(0);
 }
 
-// Not covered by a project layer: run the real guardrail. Forward the hook
-// payload on stdin. Use the installer-resolved bash; fall back to bare `bash`.
 const { execFileSync } = require('node:child_process');
 const bash = process.env.GUARDRAIL_BASH || 'bash';
 
@@ -103,7 +89,5 @@ try {
   execFileSync(bash, [script], { input, stdio: ['pipe', 'inherit', 'inherit'] });
   process.exit(0);
 } catch (e) {
-  // Non-zero exit from the guardrail (e.g. a real block=2) -> propagate it.
-  // Spawn failure (no numeric status) -> fail closed with 2.
   process.exit(typeof e.status === 'number' ? e.status : 2);
 }

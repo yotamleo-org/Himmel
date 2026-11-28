@@ -100,13 +100,10 @@ set -uo pipefail
 
 warn() { echo "guard-chief-dispatch: $*" >&2; }
 
-# grepq <text> [grep-args...] — never `printf | grep -q` under pipefail; see
-# guard-implementor-dispatch.sh's identical helper for the SIGPIPE rationale
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 input=$(cat 2>/dev/null || true)
 
-# log_record <name> — append one audit line to CHIEF_DISPATCH_LOG, best-effort
 log_record() {
     local override="$1" log now session subagent log_dir
     log="${CHIEF_DISPATCH_LOG:-${HOME:-}/.claude/chief-dispatch-guard/overrides.jsonl}"
@@ -134,8 +131,6 @@ log_override() {
     warn "$1=1 — allowing by explicit session override; audit log: $LOG_PATH"
 }
 
-# Each escape hatch lifts the guard when set to a non-falsy value; a set falsy
-# value (0, false, no, off) keeps the guard on.
 for hatch in CHIEF_DISPATCH_OK CHIEF_DISPATCH_DISABLE; do
     case "${!hatch:-}" in
         ''|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) ;;
@@ -152,17 +147,9 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") 
 fi
 [ "$tool" = "Agent" ] || exit 0
 
-# Read the raw value: $(...) strips trailing newlines, so a type of
-# "brief-drafter\n" would compare equal. The sentinel keeps them; jq adds one.
 subagent_type=$({ printf '%s' "$input" | jq -r '.tool_input.subagent_type | select(type == "string") // empty' 2>/dev/null || true; printf x; })
 subagent_type="${subagent_type%x}"
 subagent_type="${subagent_type%$'\n'}"
-# judge-ro and brief-drafter are matched exactly and keep their lane only
-# while the project agent file has one tools: line, exactly an expected one
-# (judge-ro: Read, Bash (with or without Grep, Glob), or that line plus Write, which
-# guard-judge-write-scope.sh confines to a judge dir judge-dir.sh made;
-# brief-drafter: Read, Write, Edit, Bash). A file that grants more, or no file,
-# gets none.
 agent_pinned() {
     local f
     f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
@@ -189,7 +176,6 @@ esac
 text=$(printf '%s' "$input" | jq -r '[.tool_input.description, .tool_input.prompt] | map(select(type == "string")) | join("\n")' 2>/dev/null || true)
 [ -n "$text" ] || exit 0
 
-# ---- ship-flow marker families (case-insensitive; each an independent signal) ----
 worktree_match=0
 grepq "$text" -Eqi '\.claude/worktrees|clean-garden\.sh|git worktree|/worktree|create a worktree' && worktree_match=1
 pr_open_match=0
@@ -198,7 +184,6 @@ cr_gate_match=0
 grepq "$text" -Eqi '/pr-check|pr-check|cr-clean|clear-review-marker|coderabbit' && cr_gate_match=1
 family_count=$((worktree_match + pr_open_match + cr_gate_match))
 
-# ---- chief detection (see header) ----
 is_chief=0
 role_lc=$(printf '%s' "${HIMMEL_SESSION_ROLE:-}" | tr '[:upper:]' '[:lower:]')
 if [ -n "$role_lc" ]; then
@@ -206,28 +191,11 @@ if [ -n "$role_lc" ]; then
 else
     transcript_path=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null || true)
     if [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
-        # Scope the scan to the FIRST USER TURN only, not the raw file head —
-        # a raw byte-head scan classified ANY session as chief the instant
-        # early content merely MENTIONED a handover-chief path (a doc, a
-        # quoted brief, a tool result, an assistant turn, another worker's
-        # mission text), which is the launch prompt for nobody. Read a
-        # bounded number of leading JSONL LINES (not bytes — a byte cutoff
-        # can truncate the last line into invalid JSON; a line cutoff never
-        # does, since head -n only ever emits whole lines), find the FIRST
-        # entry whose top-level "type" is "user", and match only that
-        # entry's own message text. A system prompt, a tool result, or an
-        # assistant turn mentioning the path no longer counts. No user turn
-        # in the bound, or an unparseable line, is NOT chief (fail-open).
         head_lines="${CHIEF_DISPATCH_TRANSCRIPT_HEAD_LINES:-40}"
         first_user_text=""
         while IFS= read -r line; do
             entry_type=$(printf '%s' "$line" | jq -r '.type // empty' 2>/dev/null || true)
             if [ "$entry_type" = "user" ]; then
-                # Stop HERE unconditionally — this is the turn to judge,
-                # whether or not it produced any text. Continuing past an
-                # empty/non-text first user turn to a LATER one would judge
-                # the wrong turn; empty text simply
-                # fails the match below, which is NOT chief (fail-open).
                 first_user_text=$(printf '%s' "$line" | jq -r '
                     (.message.content) as $c
                     | if ($c | type) == "string" then $c
@@ -236,43 +204,6 @@ else
                 break
             fi
         done < <(head -n "$head_lines" "$transcript_path" 2>/dev/null || true)
-        # Require a LOADED HANDOVER-DOC PATH, not a bare filename mention: an
-        # unbroken run of path-like characters spanning "handover" (any
-        # segment containing it, e.g. "handovers"), a path separator, and a
-        # filename ending ".md" — the shape of a real
-        # handovers/<user>/<repo>/…-chief.md load line. A bare grep for
-        # `*-chief.md` alone false-positived on ANY session that read this
-        # hook's own header, docs/internals/enforcement.md's guard section, or
-        # this hook's test fixtures (all of which mention the glob in prose,
-        # not as a path) — the exact false-positive the two-family
-        # conjunction was supposed to make impossible. Natural-language prose
-        # cannot satisfy this: the character class excludes spaces and JSON
-        # escape backslashes, so "handover-doc path whose basename matches
-        # *-chief.md" never bridges the gap. The separator class accepts
-        # BOTH "/" and "\" — this repo runs on
-        # Windows/Git-Bash, jq has already decoded any JSON-escaped
-        # backslash by the time this matches, and a native Windows handover
-        # path (…\handovers\…\X-chief.md) must still be recognised.
-        # This already works as-is (POSIX bracket
-        # expressions treat "\" as a literal, not an escape); `\\` below is
-        # cosmetic hardening only, spelling the class unambiguously so it
-        # does not depend on that POSIX-vs-other-regex-flavor nuance.
-        #
-        # A MATCH anywhere in the turn is not proof of
-        # LOADING. A mission doc routinely names the chief worker and ITS
-        # doc further down the same turn ("load W1-mission.md ... report to
-        # the chief worker, doc 31P-chief.md") — that is a false deny of an
-        # ordinary armed worker's own dispatches, not a real chief session.
-        # The launch prompt loads exactly one doc, and it is the FIRST path
-        # named — so extract every handover-doc path in the turn, in order
-        # (grep -o preserves match order; `| head -n 1` takes the first),
-        # and the session is chief-shaped only if THAT path's basename
-        # ends "-chief.md". A later chief-doc mention, after a
-        # different doc has already been named, no longer counts.
-        # HIMMEL_SESSION_ROLE remains the PRIMARY, exact signal (checked
-        # above, before any transcript is read) — this whole block is only
-        # the fallback for a session launched without it, and this rule
-        # makes that fallback's failure mode a miss, not a false deny.
         first_doc_path=""
         if [ -n "$first_user_text" ]; then
             first_doc_path=$(printf '%s' "$first_user_text" | grep -Eoi 'handover[A-Za-z0-9_./\\-]*[/\\][A-Za-z0-9_.-]*\.md' 2>/dev/null | head -n 1 || true)
@@ -318,8 +249,6 @@ Drafting worker briefs is a separate allowance: dispatch with subagent_type: bri
 
 reason=$(printf '%s' "$deny_msg" | jq -Rs . 2>/dev/null) \
     || reason='"guard-chief-dispatch: chief session denied a ship-flow-shaped Agent dispatch"'
-# Belt-and-braces deny: structured permissionDecision:"deny" on stdout PLUS
-# exit 2 + stderr (see orchestrator-inline-guard.sh for the same idiom).
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
 printf '%s\n' "$deny_msg" >&2
 exit 2

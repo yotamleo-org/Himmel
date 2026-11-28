@@ -59,9 +59,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/git-show-safe.sh"
 
-# Repo root is resolved from the CWD's git context (not SCRIPT_DIR) so this
-# gate can be exercised in place against a throwaway fixture repo -- same
-# pattern as check-doc-guard.sh (see its test's Step 0 comment).
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
 if [ -z "$REPO_ROOT" ]; then
     echo "FAIL: check-doctor-check-ids: not inside a git repository" >&2
@@ -75,9 +72,6 @@ content="$(git_show_safe "" "$TARGET")" || {
     exit 1
 }
 
-# ---------------------------------------------------------------------------
-# Definitions: every line that opens a check_cNN...() function.
-# ---------------------------------------------------------------------------
 def_names="$(printf '%s\n' "$content" | grep -oE '^check_c[0-9]+[A-Za-z0-9_]*\(\)' | sed -E 's/\(\)$//')"
 
 if [ -z "$def_names" ]; then
@@ -87,12 +81,6 @@ fi
 
 def_ids="$(printf '%s\n' "$def_names" | sed -E 's/^check_c([0-9]+).*/\1/')"
 
-# ---------------------------------------------------------------------------
-# Calls: the flat call list after the "# --- run" marker, scanned for
-# check_cNN...() tokens. Scoped to that section so a check_cNN mention
-# inside an earlier function BODY (a log message, a comment) is never
-# mistaken for a call.
-# ---------------------------------------------------------------------------
 run_marker_line="$(printf '%s\n' "$content" | grep -n '^# --- run' | head -1 | cut -d: -f1)"
 if [ -z "$run_marker_line" ]; then
     echo "FAIL: check-doctor-check-ids: no '# --- run' marker found in $TARGET -- cannot locate the call list" >&2
@@ -100,9 +88,6 @@ if [ -z "$run_marker_line" ]; then
 fi
 run_section="$(printf '%s\n' "$content" | tail -n "+$run_marker_line")"
 
-# Comment lines excluded before the call scan (a comment mentioning a check
-# must never create a false duplicate, and a commented-out call must never
-# satisfy the invariant).
 run_section_nocomment="$(printf '%s\n' "$run_section" | grep -vE '^[[:space:]]*#')"
 
 call_names="$(printf '%s\n' "$run_section_nocomment" | grep -oE 'check_c[0-9]+[A-Za-z0-9_]*')"
@@ -113,7 +98,6 @@ fi
 
 fail=0
 
-# Invariant 1: every defined ID appears exactly once as a definition.
 dup_def_ids="$(printf '%s\n' "$def_ids" | sort | uniq -d)"
 if [ -n "$dup_def_ids" ]; then
     fail=1
@@ -128,8 +112,6 @@ $dup_def_ids
 EOF
 fi
 
-# Invariant 2a: every defined NAME is called exactly once (by exact name,
-# not just ID -- see the header note).
 dup_call_names="$(printf '%s\n' "$call_names" | sort | uniq -d)"
 if [ -n "$dup_call_names" ]; then
     fail=1
@@ -137,7 +119,6 @@ if [ -n "$dup_call_names" ]; then
     printf '%s\n' "$dup_call_names" | sed 's/^/  /' >&2
 fi
 
-# Invariant 2b: defined-but-never-called (by exact name).
 never_called="$(comm -23 <(printf '%s\n' "$def_names" | sort -u) <(printf '%s\n' "$call_names" | sort -u))"
 if [ -n "$never_called" ]; then
     fail=1
@@ -145,11 +126,6 @@ if [ -n "$never_called" ]; then
     printf '%s\n' "$never_called" | sed 's/^/  /' >&2
 fi
 
-# Invariant 2c: called-but-never-defined (by exact name) -- catches a
-# call-list entry whose ID matches a defined function but whose name does
-# not (e.g. check_c3_bar called, only check_c3_foo defined): that call
-# crashes himmel-doctor.sh at runtime ("command not found"), which an
-# ID-only comparison would wave through as "ID 3 satisfied".
 never_defined="$(comm -13 <(printf '%s\n' "$def_names" | sort -u) <(printf '%s\n' "$call_names" | sort -u))"
 if [ -n "$never_defined" ]; then
     fail=1

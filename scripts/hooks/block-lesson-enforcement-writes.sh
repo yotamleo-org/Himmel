@@ -33,13 +33,10 @@
 # (stderr shown to Claude/the user).
 set -uo pipefail
 
-# Fast-exit: zero cost for every normal (non-loop) session. Nothing below
-# this line runs unless we are inside a lesson-loop worker.
 [ "${HIMMEL_LESSON_LOOP:-0}" = "1" ] || exit 0
 
 input=$(cat)
 
-# Active + jq missing OR malformed JSON -> DENY (strict; see header point 1).
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-lesson-enforcement-writes: jq not found on PATH while HIMMEL_LESSON_LOOP=1 is active; refusing (fail-closed)." >&2
     exit 2
@@ -58,8 +55,6 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FENCE="$SCRIPT_DIR/../guardrails/lesson-write-fence.sh"
 
-# Fence sibling missing while ACTIVE -> DENY (see header point 2: opposite
-# polarity from block-graphify-egress's fence-not-installed allow).
 if [ ! -f "$FENCE" ]; then
     echo "block-lesson-enforcement-writes: fence script missing at $FENCE while HIMMEL_LESSON_LOOP=1 is active; refusing (fail-closed) - a loop session without its fence must not run." >&2
     exit 2

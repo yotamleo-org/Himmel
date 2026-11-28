@@ -41,11 +41,6 @@
 #   MCP_<SERVICE_UPPER>_OK=1  — per-service (e.g. MCP_GITHUB_OK=1, MCP_CONFLUENCE_OK=1).
 set -euo pipefail
 
-# ---------------------------------------------------------------------------
-# Code-level defaults — baked in so the hook works without a registry file.
-# Each entry: <service-name>|<enabled>|<mcp_prefix>|<cli_bin>|<chain>
-# chain is colon-separated tiers (cli:api:mcp or mcp:cli:api etc.)
-# ---------------------------------------------------------------------------
 _DEFAULTS="jira|true|mcp__plugin_atlassian_atlassian__|scripts/jira/dist/index.js|cli
 jira|true|mcp__claude_ai_Atlassian_MCP__|scripts/jira/dist/index.js|cli
 confluence|true|mcp__plugin_atlassian_atlassian__|scripts/jira/dist/confluence.js|cli:api:mcp
@@ -53,9 +48,6 @@ confluence|true|mcp__claude_ai_Atlassian_MCP__|scripts/jira/dist/confluence.js|c
 bitbucket|true||scripts/bitbucket/dist/index.js|cli:api:mcp
 github|true||gh|cli:api:mcp"
 
-# ---------------------------------------------------------------------------
-# Jira verb->MCP-method map (same as original hook; bash 3.2-safe tab table)
-# ---------------------------------------------------------------------------
 _JIRA_VERB_METHOD_MAP=$(printf '%s\n' \
     "list	searchJiraIssuesUsingJql" \
     "get	getJiraIssue" \
@@ -68,13 +60,6 @@ _JIRA_VERB_METHOD_MAP=$(printf '%s\n' \
     "projects	getVisibleJiraProjects" \
     "link	createIssueLink")
 
-# ---------------------------------------------------------------------------
-# Confluence verb->MCP-method map. Verb strings match `confluence.js
-# --list-commands` EXACTLY (page verbs are space-joined: "page get").
-# Jira and Confluence method-name SUFFIXES are disjoint (*Jira* vs
-# *Confluence*), so at most one service maps any given MCP suffix — the
-# multi-service loop below can never double-attribute.
-# ---------------------------------------------------------------------------
 _CONFLUENCE_VERB_METHOD_MAP=$(printf '%s\n' \
     "page get	getConfluencePage" \
     "page get	getConfluenceContent" \
@@ -88,10 +73,6 @@ _CONFLUENCE_VERB_METHOD_MAP=$(printf '%s\n' \
     "comments	getConfluencePageFooterComments" \
     "comment	createConfluenceFooterComment")
 
-# ---------------------------------------------------------------------------
-# Replacement hint per verb, keyed by service and verb.
-# Format: <service>:<verb> → human-readable replacement command.
-# ---------------------------------------------------------------------------
 replacement_for() {
     local service="$1" verb="$2"
     case "${service}:${verb}" in
@@ -105,7 +86,6 @@ replacement_for() {
         jira:projects)   echo 'node scripts/jira/dist/index.js projects' ;;
         jira:link)       echo 'node scripts/jira/dist/index.js link HIMMEL-A HIMMEL-B --type Relates' ;;
         jira:*)          echo 'node scripts/jira/dist/index.js --help' ;;
-        # Confluence — note the page verbs carry an internal space in the arm key.
         "confluence:page get")    echo 'node scripts/jira/dist/confluence.js page get <id>' ;;
         "confluence:page create") echo 'node scripts/jira/dist/confluence.js page create --space <KEY> --title "..." --body-file <f>' ;;
         "confluence:page update") echo 'node scripts/jira/dist/confluence.js page update <id> --body-file <f>' ;;
@@ -118,28 +98,19 @@ replacement_for() {
     esac
 }
 
-# ---------------------------------------------------------------------------
-# verb_method_map_for <service> — emit the verb<TAB>method table for a service
-# ---------------------------------------------------------------------------
 verb_method_map_for() {
     case "$1" in
         jira)       printf '%s\n' "$_JIRA_VERB_METHOD_MAP" ;;
         confluence) printf '%s\n' "$_CONFLUENCE_VERB_METHOD_MAP" ;;
-        *)    : ;;  # no map → nothing matches → allow
+        *)    : ;;
     esac
 }
 
-# ---------------------------------------------------------------------------
-# jq dependency check
-# ---------------------------------------------------------------------------
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-backend-tier: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
     exit 2
 fi
 
-# ---------------------------------------------------------------------------
-# Read hook input; fail CLOSED on jq parse error
-# ---------------------------------------------------------------------------
 input=$(cat)
 
 if ! tool_name=$(printf '%s' "$input" | jq -r '.tool_name | select(type=="string") // empty' 2>/dev/null); then
@@ -147,20 +118,13 @@ if ! tool_name=$(printf '%s' "$input" | jq -r '.tool_name | select(type=="string
     exit 2
 fi
 
-# Strip whitespace/CR/LF — real tool names are bare ASCII identifiers.
 tool_name="${tool_name//[$' \t\r\n']/}"
 [ -z "$tool_name" ] && exit 0
 
-# ---------------------------------------------------------------------------
-# Global bypass
-# ---------------------------------------------------------------------------
 if [ "${MCP_ALL_OK:-0}" = "1" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Resolve repo root (for relative CLI paths)
-# ---------------------------------------------------------------------------
 hook_dir=$(cd "$(dirname "$0")" && pwd)
 repo_root="${CLAUDE_PROJECT_DIR:-}"
 if [ -z "$repo_root" ]; then
@@ -168,35 +132,6 @@ if [ -z "$repo_root" ]; then
 fi
 [ -z "$repo_root" ] && repo_root=$(cd "$hook_dir/../.." && pwd)
 
-# ---------------------------------------------------------------------------
-# Resolve the PRIMARY checkout (used for RELATIVE CLI paths only).
-#
-# Every backend CLI in the registry lives under an untracked
-# dist/ build artifact that exists ONLY in the primary checkout — root
-# CLAUDE.md already says so, as the reason the Jira CLI must be invoked by
-# absolute path from the primary. Resolving the CLI-existence probe against
-# the INVOKING checkout therefore made the probe always miss in a linked
-# worktree, fail open, and leave this guard INERT in exactly the place
-# CLAUDE.md mandates all feature work happens — live only on main, where
-# nobody is meant to be working.
-#
-# `git worktree list --porcelain` names the primary first; the git-common-dir
-# dirname is the fallback for setups where the porcelain is unavailable.
-# It MUST be --git-common-dir, NOT --git-dir: in a linked worktree --git-dir
-# resolves to <primary>/.git/worktrees/<name>, whose dirname is not the
-# primary (scripts/cr/install-cr-gate.sh).
-#
-# The REGISTRY is deliberately still read from $repo_root: backends.json is
-# tracked, so the invoking checkout's copy is the routing config actually
-# under test on that branch.
-# ---------------------------------------------------------------------------
-# A here-string, not `producer | sed -n '...;1q'`: sed's early quit on line 1
-# has no live writer process to SIGPIPE once the producer's output is already
-# captured (same class as check-platforms-tested.sh) — with many
-# worktrees registered, git's porcelain output can exceed the pipe buffer,
-# and `set -euo pipefail` above then promotes git's SIGPIPE exit (141) into
-# the script's own exit code, killing this hook before it ever evaluates a
-# call.
 worktree_porcelain=$(git -C "$hook_dir" worktree list --porcelain 2>/dev/null) || worktree_porcelain=""
 primary_root=$(sed -n 's/^worktree //p;1q' <<<"$worktree_porcelain")
 if [ -z "$primary_root" ] || [ ! -d "$primary_root" ]; then
@@ -209,9 +144,6 @@ if [ -z "$primary_root" ] || [ ! -d "$primary_root" ]; then
 fi
 [ -n "$primary_root" ] && [ -d "$primary_root" ] || primary_root="$repo_root"
 
-# ---------------------------------------------------------------------------
-# Load registry: BACKENDS_REGISTRY env (test seam) → backends.json → defaults
-# ---------------------------------------------------------------------------
 registry_json=""
 registry_source="code-defaults"
 
@@ -231,7 +163,6 @@ else
     fi
 fi
 
-# Validate registry JSON; fall back silently to code defaults on parse failure.
 if [ -n "$registry_json" ]; then
     if ! printf '%s' "$registry_json" | jq empty 2>/dev/null; then
         echo "block-backend-tier: malformed JSON in $registry_source — falling back to code defaults" >&2
@@ -240,16 +171,7 @@ if [ -n "$registry_json" ]; then
     fi
 fi
 
-# ---------------------------------------------------------------------------
-# Check each service: does tool_name match its mcp_prefix?
-# ---------------------------------------------------------------------------
-# We iterate the service list. For code-defaults we parse the _DEFAULTS string.
-# For a registry JSON file we ask jq to emit the same pipe-delimited format.
-# bash 3.2-safe: no mapfile, no associative arrays.
-
 if [ -n "$registry_json" ]; then
-    # Emit one row per prefix; retain the singular field for existing registries.
-    # Format: name|enabled|mcp_prefix|cli_bin|chain (colon-joined)
     services_list=$(printf '%s' "$registry_json" | jq -r '
         to_entries[] |
         .key as $name |
@@ -270,10 +192,6 @@ else
     services_list=$(printf '%s\n' "$_DEFAULTS")
 fi
 
-# ---------------------------------------------------------------------------
-# node-based CLI (*.js) → invoke via node; others invoke directly.
-# Defined once at top level (used by evaluate_service).
-# ---------------------------------------------------------------------------
 invoke_cli() {
     local bin="$1"
     case "$bin" in
@@ -292,13 +210,6 @@ invoke_cli() {
     esac
 }
 
-# ---------------------------------------------------------------------------
-# Wrapper-name helpers (executeWrite/executeRead/executeDestructive).
-#   wrapped_name_is_mapped <name>       — exact match in ANY service map
-#   wrapped_name_is_allowlisted <name>  — read-only tool with no CLI equivalent
-# ---------------------------------------------------------------------------
-# One name per line; add an entry only with a stated reason.
-#   lookupJiraAccountId — read-only account lookup, no CLI verb
 _WRAPPED_ALLOWLIST="lookupJiraAccountId"
 
 wrapped_name_is_mapped() {
@@ -310,7 +221,6 @@ wrapped_name_is_allowlisted() {
     printf '%s\n' "$_WRAPPED_ALLOWLIST" | awk -v n="$1" '$0 == n { f = 1 } END { exit !f }'
 }
 
-# deny_wrapped <service> <bypass_var> <reason> — refusal for an unroutable wrapper call.
 deny_wrapped() {
     local service="$1" bypass_var="$2" reason="$3"
     {
@@ -458,17 +368,6 @@ EOF
     return 2
 }
 
-# ---------------------------------------------------------------------------
-# evaluate_service <name> <chain> <cli> <prefix>
-#   Evaluate ONE prefix-matching service. Returns:
-#     2 — block (refusal already printed to stderr)
-#     0 — no block for this service (caller should try the next match)
-#   Reads globals: tool_name, primary_root, env bypass vars, JIRA_CLI/CONFLUENCE_CLI.
-#   Every "no block" path returns 0 (NOT exit) so the multi-service loop below
-#   can keep going; only a genuine block returns 2. Call it from an `if`
-#   condition so `set -e` is suspended for its dynamic extent (a `return 2`
-#   must not abort the script prematurely).
-# ---------------------------------------------------------------------------
 evaluate_service() {
     local matched_service="$1" matched_chain="$2" matched_cli="$3" matched_prefix="$4"
     local svc_upper bypass_var bypass_val
@@ -477,9 +376,6 @@ evaluate_service() {
     local cli_bin commands line verb_present
     local replacement edit_replacement api_advisory bypass_launch
 
-    # Per-service bypass (MCP_<SERVICE_UPPER>_OK=1); legacy MCP_JIRA_OK honoured.
-    # Security: eval builds a var name from svc_upper only after validating it
-    # is [A-Z0-9_]+ (adversarial registry keys → no eval, no injection).
     svc_upper=$(printf '%s' "$matched_service" | tr '[:lower:]' '[:upper:]')
     bypass_var="MCP_${svc_upper}_OK"
     bypass_val=""
@@ -489,14 +385,13 @@ evaluate_service() {
         MCP_GITHUB_OK)    bypass_val="${MCP_GITHUB_OK:-0}" ;;
         *)
             case "$svc_upper" in
-                *[!A-Z0-9_]*) ;;  # unsafe chars — skip bypass, no eval
+                *[!A-Z0-9_]*) ;;
                 *) eval "bypass_val=\"\${${bypass_var}:-0}\"" ;;
             esac
             ;;
     esac
     [ "$bypass_val" = "1" ] && return 0
 
-    # Determine if chain ranks cli ABOVE mcp (hard-block applies).
     matched_chain="${matched_chain//$'\r'/}"
     cli_above_mcp=0
     seen_cli=0
@@ -509,13 +404,10 @@ evaluate_service() {
             mcp) has_mcp=1; [ "$seen_cli" -eq 1 ] && cli_above_mcp=1 ;;
         esac
     done
-    # Jira with a CLI tier and NO mcp tier is CLI-only: enforced by an explicit
-    # branch, because the cli_above_mcp test below would let it through.
     if [ "$matched_service" = "jira" ] && [ "$seen_cli" -eq 1 ] && [ "$has_mcp" -eq 0 ]; then
         jira_cli_only_verdict "$matched_cli" "$matched_prefix" "$bypass_var"
         return $?
     fi
-    # mcp ranked at or above cli → no hard block for this service.
     [ "$cli_above_mcp" -eq 0 ] && return 0
 
     api_in_chain=0
@@ -524,13 +416,9 @@ evaluate_service() {
         [ "$tier" = "api" ] && api_in_chain=1
     done
 
-    # Extract MCP method suffix and reverse-map to a CLI verb.
     suffix="${tool_name#"${matched_prefix}"}"
-    # The generic execute* wrappers carry the real tool in tool_input.name:
-    # route on that, else executeWrite{name:createJiraIssue} is a bypass.
     case "$suffix" in
         executeWrite|executeRead|executeDestructive)
-            # Fail CLOSED: a name this hook cannot read is a call it cannot route.
             wrapped=$(printf '%s' "$input" | jq -r 'if (.tool_input | type) == "object" and (.tool_input.name | type) == "string" then .tool_input.name else empty end') || wrapped=""  # swallow-ok: an unreadable name is denied just below
             wrapped="${wrapped//[$' \t\r\n']/}"
             if [ -z "$wrapped" ]; then
@@ -538,8 +426,6 @@ evaluate_service() {
                 return 2
             fi
             suffix="$wrapped"
-            # Only a mapped name (routed below) or an allowlisted one may pass;
-            # an unknown name, a case variant (CreateJiraIssue) included, is denied.
             if ! wrapped_name_is_mapped "$suffix" && ! wrapped_name_is_allowlisted "$suffix"; then
                 deny_wrapped "$matched_service" "$bypass_var" "$suffix is neither a mapped nor an allowlisted tool name"
                 return 2
@@ -547,7 +433,7 @@ evaluate_service() {
             ;;
     esac
     verb_method_map=$(verb_method_map_for "$matched_service")
-    [ -z "$verb_method_map" ] && return 0  # no map → no known equivalent → allow
+    [ -z "$verb_method_map" ] && return 0
     verb=""
     while IFS="$(printf '\t')" read -r map_verb map_method; do
         [ -z "$map_method" ] && continue
@@ -558,16 +444,13 @@ evaluate_service() {
     done <<EOF
 $verb_method_map
 EOF
-    [ -z "$verb" ] && return 0  # unmapped MCP method → allow
+    [ -z "$verb" ] && return 0
 
-    # Introspect the CLI's actual verbs (fail OPEN on any introspection failure).
     cli_bin="$matched_cli"
     case "$cli_bin" in
-        /*) : ;;  # absolute — keep as-is
-        # Relative → the PRIMARY checkout, never the invoking one.
+        /*) : ;;
         *)  cli_bin="$primary_root/$cli_bin" ;;
     esac
-    # Test seams: JIRA_CLI / CONFLUENCE_CLI override the resolved CLI path.
     if [ "$matched_service" = "jira" ] && [ -n "${JIRA_CLI:-}" ]; then
         cli_bin="$JIRA_CLI"
     fi
@@ -577,9 +460,6 @@ EOF
 
     if [ ! -f "$cli_bin" ] && ! command -v "$cli_bin" >/dev/null 2>&1; then
         # fail-open-ok: the genuine carve-out — a checkout that has never built
-        # the CLI has no plugin equivalent to route to. Say so on stderr: an
-        # inert guard that reports nothing is indistinguishable from a working
-        # one, which is how this class went unnoticed three times.
         printf 'block-backend-tier: %s CLI not found at %s — falling OPEN for "%s" (build the CLI to arm this guard)\n' \
             "$matched_service" "$cli_bin" "$tool_name" >&2
         return 0
@@ -587,10 +467,6 @@ EOF
     commands=$(invoke_cli "$cli_bin") || return 0
     [ -z "$commands" ] && return 0
 
-    # Block iff the mapped verb is present — exact whole-line match. Strip only
-    # CR/LF/TAB (NOT internal spaces) from both the verb and each introspected
-    # line, so multi-word verbs like "page get" survive. Jira verbs have no
-    # internal spaces, so this is a no-op for them.
     verb="${verb//[$'\t\r\n']/}"
     verb_present=0
     while IFS= read -r line; do
@@ -604,10 +480,8 @@ $commands
 EOF
     [ "$verb_present" -eq 1 ] || return 0
 
-    # Build refusal message and block (return 2).
     replacement=$(replacement_for "$matched_service" "$verb")
     if [ "$matched_service" = "jira" ] && [ "$suffix" = "addOrEditJiraIssueComment" ]; then
-        # A commentId marks an edit: name the --edit form with the real key and id.
         edit_replacement=$(comment_edit_replacement "node scripts/jira/dist/index.js")
         [ -n "$edit_replacement" ] && replacement="$edit_replacement"
     fi
@@ -637,14 +511,7 @@ For ops the CLI lacks, prefer raw REST (curl/WebFetch) before falling back to MC
     return 2
 }
 
-# ---------------------------------------------------------------------------
-# Evaluate EVERY service whose mcp_prefix matches tool_name (no break-on-first:
-# jira + confluence share the Atlassian prefix). Block on the first matching
-# service whose mapped verb its CLI has; otherwise continue. Jira/Confluence
-# method suffixes are disjoint, so at most one service maps a given suffix.
-# ---------------------------------------------------------------------------
 while IFS='|' read -r svc_name svc_enabled svc_mcp_prefix svc_cli svc_chain; do
-    # Strip \r — jq on Windows may produce CRLF output.
     svc_name="${svc_name//$'\r'/}"
     svc_enabled="${svc_enabled//$'\r'/}"
     svc_mcp_prefix="${svc_mcp_prefix//$'\r'/}"
@@ -655,14 +522,13 @@ while IFS='|' read -r svc_name svc_enabled svc_mcp_prefix svc_cli svc_chain; do
     [ "$svc_enabled" = "false" ] && continue
     [ -z "$svc_mcp_prefix" ] && continue
 
-    # Skip services whose prefix does not match this tool_name.
     case "$tool_name" in
         "${svc_mcp_prefix}"*) ;;
         *) continue ;;
     esac
 
     if evaluate_service "$svc_name" "$svc_chain" "$svc_cli" "$svc_mcp_prefix"; then
-        : # returned 0 → no block for this service, try the next match
+        :
     else
         rc=$?
         [ "$rc" -eq 2 ] && exit 2
@@ -671,5 +537,4 @@ done <<EOF
 $services_list
 EOF
 
-# No matching service blocked → allow
 exit 0

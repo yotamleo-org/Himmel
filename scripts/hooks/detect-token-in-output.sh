@@ -41,8 +41,6 @@ IFS= read -r -d '' input 2>/dev/null || :
 tok_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82})'
 [[ $input =~ $tok_re ]] || exit 0
 
-# A real 40-char ghp_/gho_/ghu_/ghs_/ghr_ token ends in a 6-char base62 CRC32 of
-# the 30 chars before it (a longer ghr_ does not). A fine-grained PAT carries none.
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
     local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0
@@ -78,8 +76,6 @@ is_live_token() {
     [ "$sum" = "${t:34}" ]
 }
 
-# Every distinct token in the text, not just the first: a token already alerted
-# on must not hide a new one printed after it.
 tokens=()
 fakes=()
 rest=$input
@@ -101,9 +97,6 @@ while [[ $rest =~ $tok_re ]]; do
     esac
 done
 
-# Names are read from the DECODED string values (jq), so an escaped `\n` before
-# `NAME=` does not become part of the name; without jq, the raw text. Quotes may
-# still be JSON-escaped there (`\"`), hence the backslash in the bracket.
 scan=""
 if command -v jq >/dev/null 2>&1; then
     scan=$(jq -r '[.. | strings] | join("\n")' <<<"$input" 2>/dev/null) || scan=""
@@ -152,7 +145,6 @@ msg="TOKEN-IN-OUTPUT LIVE: ${what} (${desc}) appeared in a ${tool} tool call or 
 ctx="SECURITY: ${msg} Do not repeat, quote or re-read that output. Report it to your chief or the operator now (tool ${tool}; ${desc}; never the value)."
 
 if command -v jq >/dev/null 2>&1; then
-    # Wired for PostToolUse and PostToolUseFailure: answer with the event it fired on.
     event=$(jq -r '.hook_event_name // "PostToolUse"' <<<"$input" 2>/dev/null) || event="PostToolUse"
     case "$event" in PostToolUse|PostToolUseFailure) ;; *) event="PostToolUse" ;; esac
     jq -cn --arg m "$msg" --arg c "$ctx" --arg e "$event" \
@@ -161,11 +153,6 @@ else
     echo "$msg" >&2
 fi
 
-# One DM per (session, token): page when any token is new in this session. A
-# sentinel claimed here is released again if the DM cannot be sent (no alert
-# library, no chat id, a failed send), so a later call retries it. A sent DM
-# writes "sent" into its sentinel; an empty one older than 2 minutes is a claim
-# whose hook was killed mid-send (the 60s hook timeout), so it is reclaimed.
 dir="${TOKEN_ALERT_DIR:-$HOME/.himmel/state/token-in-output}"
 mkdir -p "$dir" 2>/dev/null || exit 0
 claimed=()

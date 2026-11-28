@@ -65,9 +65,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# default_branch() resolves the protected default (main OR master)
-# used as the diff base below. Fail-closed: a missing guardrail substrate means
-# we cannot compute the right base, so refuse the push.
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../guardrails/lib.sh" ] && . "$SCRIPT_DIR/../guardrails/lib.sh"; } 2>/dev/null; then
@@ -81,12 +78,6 @@ if ! { [ -r "$SCRIPT_DIR/../lib/attest-trailers.sh" ] && . "$SCRIPT_DIR/../lib/a
     exit 2
 fi
 
-# Resolve THIS worktree's branch via lib.sh::_branch. `git branch
-# --show-current` is worktree-correct under a normal pre-push (git points GIT_DIR
-# at the worktree's own gitdir) but reads the PRIMARY worktree's HEAD if GIT_DIR
-# is aimed at the shared .git; routing through _branch keeps the pre-push gates'
-# branch reads on one path. _branch also returns rc=2 on an unreadable HEAD so we fail
-# CLOSED with a clear diagnostic instead of letting `set -e` abort opaquely.
 rc=0
 branch=$(_branch) || rc=$?
 if [ "$rc" -eq 2 ]; then
@@ -94,8 +85,6 @@ if [ "$rc" -eq 2 ]; then
     exit 2
 fi
 
-# Detached HEAD (empty branch, rc=1) or a protected default (main/master): skip.
-# no-push-to-main covers main/master; detached HEAD has no sensible diff base.
 if [ -z "$branch" ] || is_on_main; then
     exit 0
 fi
@@ -105,9 +94,6 @@ if [ "${SKIP_SECURITY_REVIEW:-0}" = "1" ]; then
     exit 0
 fi
 
-# Resolve diff base. Mirror check-platforms-tested.sh — prefer origin/<default>
-# over local <default> so linked worktrees do not re-flag work already on the
-# push target. <default> = main OR master.
 db=$(default_branch)
 if [ "${SECURITY_REVIEW_NO_FETCH:-0}" != "1" ]; then
     git fetch -q origin "$db" 2>/dev/null || true
@@ -119,36 +105,19 @@ if git rev-parse --verify --quiet "origin/$db" >/dev/null; then
 elif git rev-parse --verify --quiet "$db" >/dev/null; then
     diff_base="$db"
 elif [ "${SECURITY_REVIEW_NO_FETCH:-0}" = "1" ]; then
-    # No resolvable base AND the operator opted into offline mode (NO_FETCH):
-    # a shallow/offline clone legitimately may not carry the default ref. We
-    # cannot evaluate the gate, but blocking here would break the documented
-    # offline workflow — skip with a LOUD warning.
     echo "→ security-review: no 'origin/$db' or local '$db' ref and SECURITY_REVIEW_NO_FETCH=1 — cannot compute diff; SKIPPING the gate (WARNING: security surface NOT checked — confirm review ran before merge)" >&2
     exit 0
 else
-    # Online path: we attempted `git fetch origin $db` and STILL cannot resolve
-    # any base. That is a genuinely broken state (default renamed and origin/HEAD
-    # not pointing at it, corrupt refs) — not a normal clone, which always has
-    # origin/<default>. Fail CLOSED: refusing the push beats silently
-    # skipping the gate on an unattested code change.
     echo "→ security-review: no 'origin/$db' or local '$db' ref after fetch — refusing the push (rc=2 = cannot evaluate the gate). Set SECURITY_REVIEW_NO_FETCH=1 for a known-offline/shallow clone, or bypass with SKIP_SECURITY_REVIEW=1 / git push --no-verify." >&2
     exit 2
 fi
 
-# Fail CLOSED if the diff itself can't be computed. The 3-dot
-# range needs a merge base; an orphan/unrelated-history branch makes `git diff`
-# exit non-zero. The old `|| true` swallowed that to an empty list, which the
-# `[ -z ]` line below then treated as "no changes" → a silent PASS on a branch
-# we never actually inspected. An empty diff (genuinely no changes) still exits
-# 0 via rev-parse'd success + the `[ -z ]` skip.
 if ! changed=$(git diff --name-only "${diff_base}...HEAD" 2>/dev/null); then
     echo "→ security-review: cannot compute diff vs ${diff_base} (no merge base / git error) — refusing the push (rc=2 = cannot evaluate; bypass with SKIP_SECURITY_REVIEW=1 or git push --no-verify)" >&2
     exit 2
 fi
 [ -z "$changed" ] && exit 0
 
-# Docs-only skip:
-# *.md, *.txt, docs/**, handovers/** do NOT require security review.
 if ! non_docs=$(attest_files security <<<"$changed"); then
     echo "→ security-review: cannot classify the changed files — refusing the push (rc=2 = cannot evaluate; bypass with SKIP_SECURITY_REVIEW=1 or git push --no-verify)" >&2
     exit 2
@@ -158,10 +127,6 @@ if [ -z "$non_docs" ]; then
     exit 0
 fi
 
-# `[[:space:]]`, not `\s`: `\s` is GNU-only and BSD grep (macOS) reads it as a literal 's',
-# so an INDENTED marker would silently fail to match. A here-string, not
-# `printf ... | grep -q` (grep -q's early exit SIGPIPEs the writer once the
-# range exceeds the pipe buffer, which pipefail turns into a false "not found").
 commit_msgs=$(git log --format='%B' "${diff_base}..HEAD" 2>/dev/null || true)
 if grep -qiE '^[[:space:]]*\[skip security-review\]' <<<"$commit_msgs"; then
     echo "→ security-review: [skip security-review] in commit msg — skipping (WARNING: confirm security review ran out-of-band before merge)" >&2
@@ -188,9 +153,6 @@ if grep -qiE "$ATTEST_SECURITY_RE" <<<"$merge_msgs"; then
     merge_only=1
 fi
 
-# Truncate a pathologically long trailer line so the gate refusal stays
-# readable. bash 3.2-safe substring expansion; ASCII "..." marker (no
-# multibyte ellipsis, which risks encoding ambiguity in a gate message).
 truncate_attestation_line() {
     local text="$1" max="${2:-160}"
     if [ "${#text}" -gt "$max" ]; then
@@ -250,7 +212,6 @@ else
     near_part=""
 fi
 
-# Block.
 cat >&2 <<EOF
 ${case_intro}
 

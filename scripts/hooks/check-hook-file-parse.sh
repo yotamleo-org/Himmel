@@ -54,10 +54,6 @@ esac
 path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)
 [ -n "$path" ] || exit 0
 
-# Scope test on the PATH TEXT, so it works for an absolute Windows path, an
-# absolute POSIX path, a worktree path, or a repo-relative one alike. Backslash
-# separators are folded first (134 octal = the backslash): on the Windows lane the same file arrives as
-# scripts\hooks\x.sh.
 norm=$(printf '%s' "$path" | tr '\134' '/')
 harness=0
 case "$norm" in
@@ -68,10 +64,6 @@ case "$norm" in
     *) exit 0 ;;
 esac
 
-# Resolve against the SEPARATOR-FOLDED form when the raw one does not exist:
-# the Windows lane hands us C:\...\scripts\hooks\x.sh, which passes the scope
-# test above but is not a path this shell can stat. Prefer the raw form so a
-# filename that legitimately contains a backslash is never rewritten.
 target="$path"
 [ -f "$target" ] || target="$norm"
 [ -f "$target" ] || exit 0

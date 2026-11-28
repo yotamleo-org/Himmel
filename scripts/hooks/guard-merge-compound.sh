@@ -77,8 +77,6 @@ W=(); WN=0; cur=""; inword=0
 end_word() { if [ "$inword" = 1 ]; then W[WN]=$cur; WN=$((WN + 1)); fi; cur=""; inword=0; }
 end_segment() { end_word; eval_segment; W=(); WN=0; }
 
-# scan_line: tokenize one line L (no newline) into W, carrying quote state q and a
-# pending heredoc delimiter hd across lines. Sets cont=1 on a trailing backslash.
 scan_line() {
     local n=${#L} j=0 c
     cont=0

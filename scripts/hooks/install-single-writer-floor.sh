@@ -49,7 +49,7 @@ root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || die "$1 is not a gi
 prefix=$(git -C "$1" rev-parse --show-prefix 2>/dev/null)
 [ -z "$prefix" ] || die "$1 is inside a repository ($root), not its root -- pass the repo root"
 [ -f "$root/.single-writer" ] || die "$root has no .single-writer marker -- refusing (this installer is for single-writer repos; a normal checkout uses scripts/setup-hooks.sh)"
-if git -C "$root" config --get core.hooksPath >/dev/null 2>&1; then   # rc 0 even when set to the empty string
+if git -C "$root" config --get core.hooksPath >/dev/null 2>&1; then
     die "core.hooksPath is set in $root -- refusing (hooks would not land in the repo's own hooks dir; unset it and re-run)"
 fi
 
@@ -57,7 +57,6 @@ common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>
 case "$common_dir" in /*|[A-Za-z]:[/\\]*) ;; *) die "could not resolve an absolute git dir for $root (got '$common_dir'); needs git >= 2.31" ;; esac
 hooks_dir="$common_dir/hooks"
 
-# Refuse a foreign hook BEFORE writing anything.
 for pair in "pre-push:$pp_marker" "reference-transaction:$rt_marker"; do
     name="${pair%%:*}"; marker="${pair#*:}"
     if [ -e "$hooks_dir/$name" ] && ! grep -Fq "$marker" "$hooks_dir/$name"; then
@@ -90,8 +89,6 @@ chmod +x "$tmp" && [ -x "$tmp" ] || { rm -f "$tmp"; die "cannot make the pre-pus
 mv -f "$tmp" "$hooks_dir/pre-push" || { rm -f "$tmp"; die "cannot move the hook into place at $hooks_dir/pre-push"; }
 echo "install-single-writer-floor: pre-push floor installed at $hooks_dir/pre-push"
 
-# The reference-transaction guard: reuse the existing installer, run from the
-# target repo (it resolves the repo from cwd).
 ( cd "$root" && bash "$reftx_installer" ) || die "install-main-ref-transaction.sh failed in $root (the pre-push floor above IS installed)"
 
 echo "install-single-writer-floor: done for $root"

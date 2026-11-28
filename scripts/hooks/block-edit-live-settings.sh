@@ -117,12 +117,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# python3 hang armor: the Windows Store python3 stub can wedge
-# (ignores SIGTERM, orphan child holds the $() pipe) — and a hung PreToolUse
-# hook hangs the whole session. canon()'s python fallbacks go through this.
-# Sourced GUARDED: under set -e an unguarded failed source exits rc=1, and
-# PreToolUse only blocks on exit 2 — a missing lib would fail this security
-# hook OPEN. Fail CLOSED instead (matches the capability checks below).
 # shellcheck source=../lib/py-armor.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/py-armor.sh" ] && . "$SCRIPT_DIR/../lib/py-armor.sh"; } 2>/dev/null; then
@@ -614,7 +608,6 @@ _st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's sc
 }
 # <<< END shell-tokenize <<<
 
-# --- Capability checks (fail CLOSED on missing deps; security boundary) ---
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-edit-live-settings: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
     exit 2
@@ -624,14 +617,6 @@ if ! command -v git >/dev/null 2>&1; then
     exit 2
 fi
 
-# Pick a canonicaliser. GNU realpath -m is preferred (handles non-existent
-# paths). BSD realpath on macOS does NOT support -m, so fall back to python
-# (pathlib resolves traversal + symlinks AND emits POSIX forward slashes for
-# self-consistency with the realpath-m branch). Fail CLOSED if neither is
-# available — see block-edit-on-main.sh's twin comment for why (a missing
-# canonicaliser would re-open the `worktrees/../foo.sh` bypass).
-#
-# CANON_FORCE env var (test-only) overrides probe.
 CANON_MODE=""
 if [ -n "${CANON_FORCE:-}" ]; then
     CANON_MODE="$CANON_FORCE"
@@ -650,20 +635,6 @@ else
     fi
 fi
 
-# normalize_drive_form PATH — Windows/Git-Bash only: unify backslashes to
-# forward slashes, and a single-letter POSIX mount (Git-Bash's own /c/...
-# translation of a drive letter) to the SAME drive-letter form (C:/...) used
-# by this git build's own absolute-path output and by Windows-native callers
-# (Claude Code's JSON, most likely). Without this, two strings naming the
-# IDENTICAL file compare unequal by pure text — `realpath -m` does NOT
-# cross-translate between the two representations (verified empirically:
-# `realpath -m /c/Users/x` stays `/c/Users/x`, never `C:/Users/x`). This is
-# the mechanism behind "$HOME comparison must be canonicalised the same way
-# as the target" — $HOME is POSIX-mount form by default in Git-Bash while a
-# target path from Claude Code is Windows-drive form, so without this they
-# would never match. A generic multi-segment mount (not a single drive
-# letter) is left untouched — out of scope; no such mount is expected for a
-# real project path or $HOME.
 normalize_drive_form() {
     local p="${1//\\//}"
     case "$p" in
@@ -673,9 +644,6 @@ normalize_drive_form() {
             p="${letter}:${p:2}"
             ;;
         [a-z]:/*)
-            # Already drive form but a lowercase letter (Windows hands the
-            # same file back interchangeably as c:/... or C:/...) — upper-
-            # case it so it compares equal to the /[A-Za-z]/* branch's output.
             local letter="${p:0:1}"
             letter=$(printf '%s' "$letter" | tr '[:lower:]' '[:upper:]')
             p="${letter}${p:1}"
@@ -685,10 +653,6 @@ normalize_drive_form() {
 }
 
 canon() {
-    # Canonicalise a path. Returns empty on failure; caller MUST decide how
-    # to treat empty (edit-tool arm fails closed on it, Bash arm skips the
-    # target and keeps scanning). See block-edit-on-main.sh's twin for the
-    # py_armor_capture rationale.
     local p; p=$(normalize_drive_form "$1")
     case "$CANON_MODE" in
         realpath-m)
@@ -800,12 +764,6 @@ _fence_match() {
     return "$hit"
 }
 
-# check_target RAW_TARGET — resolve RAW_TARGET (joined onto $cwd if relative)
-# and test it against the deny predicate. Prints exactly one of:
-#   "deny <reason>: <canonicalised path>"
-#   "allow"
-#   "unknown"                      (canonicalisation failed)
-# Never exits — callers decide fail-open vs fail-closed on "unknown".
 _is_agy_artifact_path() {
     local lc
     lc=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
@@ -867,12 +825,6 @@ check_target() {
         echo "allow"; return
     fi
 
-    # User-scope live config: $HOME/.claude/settings*.json. Case-FOLDED
-    # it compares the FULL parent PATH, not just
-    # its basename, so the basename/parent-basename fold does not
-    # cover it — `$HOME/.CLAUDE/settings.json` (already past the folded
-    # parent_base_lc gate above) still failed THIS case-sensitive equality
-    # and fell through to allow on a non-repo, non-worktree cwd.
     if [ -n "${HOME:-}" ]; then
         local home_real=""
         home_real=$(canon "$HOME") || home_real=""
@@ -888,19 +840,6 @@ check_target() {
         fi
     fi
 
-    # Primary-checkout live config: git-dir == git-common-dir (both resolved
-    # to absolute paths). A linked worktree's git-dir lives under the
-    # primary's .git/worktrees/<name> and so differs from git-common-dir ->
-    # not denied here. A repo that isn't found at all is simply not a
-    # primary checkout -> falls through to "allow" below; this is not a
-    # capability failure, so it does not fail closed.
-    #
-    # `git -C <dir>` requires <dir> to literally exist on disk — but $parent
-    # may not (a Write into a not-yet-created subdir, or a canonicalised
-    # traversal that lands on a hypothetical nested path). Walk up from
-    # $parent to the nearest ancestor that actually has a `.git` entry
-    # (mirrors block-edit-on-main.sh's own ancestor walk) and anchor the git
-    # calls there instead — that directory is guaranteed to exist.
     local _d="$parent" _prev="" repo_anchor=""
     while [ "$_d" != "$_prev" ]; do
         if [ -e "$_d/.git" ]; then repo_anchor="$_d"; break; fi
@@ -1280,15 +1219,6 @@ reach the hook process):
 EOF
 }
 
-# check_claude_dir_target RAW_OPERAND — the Bash arm's operand check
-# like check_target, but an operand that resolves to
-# a `.claude` DIRECTORY ITSELF (a symlinked dir used as a dir-destination) is
-# classified exactly as check_target classifies a settings file's parent, so
-# a symlink onto the primary's or $HOME's `.claude/` denies whatever the
-# operand is called. Anything else — including a path deep under `.claude/` —
-# is judged by check_target alone (a settings leaf denies; a deeper path
-# cannot become the live settings.json, and denying it broke ordinary
-# reads/appends of `.claude/logs/*`). Prints "deny …", "allow" or "unknown".
 check_claude_dir_target() {
     local raw="$1" t real
     case "$raw" in
@@ -1314,7 +1244,7 @@ check_claude_dir_target() {
     check_target "$raw"
 }
 
-deny_message() { # deny_message TOOL_LABEL ORIGINAL_TARGET REASON
+deny_message() {
     cat >&2 <<EOF
 ⛔ block-edit-live-settings: refusing $1 on \`$2\` — $3.
 
@@ -1343,13 +1273,6 @@ Or temporarily comment out the hook stanza in .claude/settings.json.
 EOF
 }
 
-# resolve_repo_context — sets is_primary_cwd (1 if $cwd's repo has
-# git-dir == git-common-dir), primary_root_lc (the primary checkout's own
-# absolute path, lowercased — dirname of git-common-dir, which for BOTH a
-# primary cwd and a linked-worktree cwd resolves to the SAME primary
-# directory) and home_root_lc (canon($HOME), lowercased). Empty on failure —
-# callers must guard on non-empty before using either as a case pattern (an
-# empty quoted pattern segment inside `*"$var"*` matches everything).
 resolve_repo_context() {
     is_primary_cwd=0
     primary_root_lc=""
@@ -1389,168 +1312,65 @@ resolve_repo_context() {
         home_real=$(canon "$HOME") || home_real=""
         if [ -n "$home_real" ]; then
             home_real="${home_real%/}"
-            # Quote-stripped like the command text in mentions_primary_or_home,
-            # or an apostrophe in the root itself never matches.
             home_root_lc=$(printf '%s' "$home_real" | tr '[:upper:]' '[:lower:]' | tr -d "\"'")
         fi
     fi
 }
 
-# has_traversal_dots TEXT — true when a literal `..` is an actual
-# path-traversal component: a non-path-name character (`/`, quote, space,
-# start/end of string) on EITHER side, never a bare substring anywhere in the
-# text. A `<sha>..<sha>` git range has a hex digit on BOTH sides of the `..`
-# and never matches; `../.claude`, `worktrees/wt/../../x`, a bare `cd ..` and
-# a `..` glued to a short option (`-t../primary/.claude`) all still match
-# (the three `*..*` glob checks below treated a benign SHA range
-# identically to a real climb-out, false-DENYing `impacted-suites.sh --check
-# <base>..<head>` run from a linked worktree; a both-sides-only boundary check
-# then let a glued short option through undetected).
 has_traversal_dots() {
     [[ "$1" =~ (^|[^a-z0-9_])\.\.|\.\.([^a-z0-9_]|$) ]]
 }
 
-# mentions_primary_or_home CMD_LC — true when the command text contains the
-# resolved primary checkout's own path, the resolved $HOME, or an
-# unexpanded $HOME/~ literal immediately before .claude — i.e. the mention
-# is NOT just a bare relative spelling of the current worktree's own copy.
 mentions_primary_or_home() {
     local c="$1" c_noquotes
-    # A quoted `"/resolved/path"/.claude/` interposes a quote character
-    # between the resolved absolute path and its `.claude` suffix, which a
-    # literal substring match can't span — strip quote characters once up
-    # front so every match below sees the path as one contiguous string
-    # regardless of quoting (matches the $HOME-literal handling further down).
     c_noquotes=$(printf '%s' "$c" | tr -d "\"'")
-    # A linked worktree nested under the primary (`<primary>/.claude/
-    # worktrees/<wt>`) contains the primary root in its own absolute path, so
-    # its OWN settings write matched below. Blank out
-    # this worktree's own root first — never when a real traversal `..`
-    # (has_traversal_dots) appears anywhere, since `<wt>/../../settings.json`
-    # climbs back into the primary; a `<sha>..<sha>` git range never counts.
-    # Only the root followed by `/` is removed: a bare string
-    # prefix would also eat the front of a sibling path (`<dir>/prim` inside
-    # `<dir>/primary/...`).
     if [ "$is_primary_cwd" = "0" ] && [ -n "$own_root_lc" ]; then
         if ! has_traversal_dots "$c_noquotes"; then
-            # Pattern in a variable: bash 3.2 drops the quoted trailing `/` of an
-            # inline `"$own_root_lc/"`, so it blanked the bare prefix (`<dir>/prim`
-            # out of `<dir>/primary/...`) and hid the primary's own path.
             local own_root_pat="$own_root_lc/"
             c_noquotes=${c_noquotes//"$own_root_pat"/}
         fi
     fi
-    # Only the primary root's OWN .claude counts as live — matching
-    # primary_root_lc as a bare substring anywhere also matched any command
-    # that merely mentions the primary checkout's resolved path with no
-    # .claude reference at all, over-denying that command.
-    # Same /.claude-adjacency treatment as home_root_lc below.
     if [ -n "$primary_root_lc" ]; then
         case "$c_noquotes" in *"$primary_root_lc/.claude"*) return 0 ;; esac
     fi
-    # Only the resolved $HOME's OWN .claude counts as live — matching
-    # home_root_lc as a bare substring anywhere also matched an unrelated
-    # absolute path merely nested under $HOME (e.g. a worktree's own path),
-    # over-denying that worktree's legitimate writes to its own settings.
     if [ -n "$home_root_lc" ]; then
         case "$c_noquotes" in *"$home_root_lc/.claude"*) return 0 ;; esac
     fi
-    # An unexpanded home spelling (`~`, `~user`, `$HOME`, `${HOME}`) right
-    # before `.claude`, which may end the word: `cp x ~/.claude` names the
-    # directory itself as the destination. A `${HOME…}` with an operator
-    # (`${HOME:-/x}`, `${HOME%/}`) is $HOME too, and a `$(…)` or backtick
-    # substitution right before `/.claude` can print $HOME (`$(printenv
-    # HOME)/.claude`), so it fails closed; a plain `$X/` or
-    # `${X}/` stays a variable-built path.
     local out
     # shellcheck disable=SC2016 # literal unexpanded $home/${home} text, not expansion
     out=$(printf '%s' "$c_noquotes" | grep -E '(~[a-z0-9._-]*|\$home|\$\{home([^a-z0-9_}][^}]*)?\}|[)`])/\.claude([^a-z0-9_.-]|$)') || true
     [ -n "$out" ] && return 0
-    # A relative parent-directory traversal landing directly on `.claude/`
-    # (`../.claude/…`, any number of `../` segments) climbs OUT of the
-    # current worktree — the worktree-relative exemption only covers this
-    # worktree's own copy, which never needs `..` to name it, and in the
-    # real `<repo>/.claude/worktrees/<name>` layout this is exactly the
-    # shape that reaches the primary checkout's own `.claude/`.
     case "$c_noquotes" in *'../.claude/'*) return 0 ;; esac
     return 1
 }
 
-# interp_write_api CMD_LC — 0 when the text names a file-write or file-mutating API
-# (the write half of interp_home_write, shared with python_heredoc_readonly).
 interp_write_api() {
     local LC_ALL=C
     local rw='write_text|write_bytes|\.[[:space:]]*write(r|v|lines)?([[:space:]]*\(|[[:space:]])|writefile|appendfile|createwritestream|copyfile|cpsync|renamesync|symlink|hardlink|syswrite|json[[:space:]]*\.[[:space:]]*dump[[:space:]]*\(|shutil[[:space:]]*\.|fileutils[[:space:]]*\.|io[[:space:]]*\.[[:space:]]*write|os[[:space:]]*\.[[:space:]]*(replace|rename|link)|\.[[:space:]]*rename([[:space:]]*\(|[[:space:]])|\.[[:space:]]*touch[[:space:]]*\(|o_(wronly|rdwr|creat|trunc|append)|(open|fileio|fdopen|new|zipfile)(sync)?[[:space:]]*\((.*,)?[[:space:]]*(mode[[:space:]]*=[[:space:]]*)?['\''"][rbt]*[wax+][rbt+]*['\''"]|open[[:space:]]*\(?[^;]*['\''"](\+?>|\+<)|os[[:space:]]*\.[[:space:]]*(f?truncate|remove|unlink|rmdir|[lf]?chmod|l?chown|mkdir|makedirs|mknod|mkfifo)|\.[[:space:]]*(unlink|rmdir|[lf]?chmod|l?chown|mkdir|makedirs|f?truncate|rm|cp|link|mknod)(sync)?[[:space:]]*\(|\.[[:space:]]*replace[[:space:]]*\(([^,()]|\(([^()]|\(([^()]|\([^()]*\))*\))*\))*\)|(file|dir|pathname)[[:space:]]*\.[[:space:]]*(delete|unlink|truncate|l?chmod|l?chown|rename|mkfifo|mkdir|rmdir)|(f?truncate|unlink|rm|rmdir|link|[lf]?chmod|l?chown|mkdir|cp|write|writev)sync|(^|[^a-z0-9_.])(unlink|f?truncate|rename|chmod|chown|rmdir|mkdir|rm|cp|link|symlink|copy|move|rmtree|remove_tree|make_path|mkpath)[[:space:]]*\(|(^|[^a-z0-9_.])(unlink|f?truncate|rename)[[:space:]]+[$'\''"]|(^|[^a-z0-9_.])chmod[[:space:]]+[0-7]+[[:space:]]*,|file[[:space:]]*\.[[:space:]]*(open|new)[[:space:]]+[^;]*,[[:space:]]*['\''"][rbt]*[wax+]|inplace[[:space:]]*=[[:space:]]*(true|1)|\$\^i[[:space:]]*=|copy_stream|binwrite|::(wronly|rdwr|creat|trunc|append)|deno[[:space:]]*\.[[:space:]]*(write[a-z]*|remove|f?truncate|rename|copyfile|create|symlink|link|chmod|chown|mkdir)'
     [[ $1 =~ $rw ]]
 }
 
-# interp_home_write CMD_LC — 0 when the command runs an interpreter (python,
-# node, perl, ruby, their versioned names, bun, deno) and its text names both
-# a home-directory API (`expanduser`, `homedir()`, `Path.home()`, `Dir.home`,
-# `$ENV{HOME}`, `os.environ['HOME']`, `process.env.HOME`) and a file-write API (`open(…,
-# 'w')`, `write_text`, `writeFileSync`, `File.write`, `open(F, ">…")`,
-# `shutil.*`, a rename or symlink, and every file-mutating API whose name
-# holds no write/open token: io.FileIO/os.fdopen/File.new with a write mode,
-# os.truncate/remove/unlink/chmod/makedirs, Path.unlink/chmod/mkdir and a
-# one-argument Path.replace (str.replace takes two), fs.rm/unlink/truncate/cp
-# and their Sync or promises forms, File.delete/truncate, IO.binwrite and
-# copy_stream, perl unlink/truncate/rename/chmod and `+<`, Deno.*). The body builds its path at run time
-# (`expanduser('~')+'/.cl'+'aude/sett'+'ings.json'`), so no text match on
-# the path can see it; the pair is judged instead, whatever the path, -c/-e
-# body or heredoc alike. Fail-closed: a script that reads a
-# home file and writes elsewhere is denied too. Only the API in use counts
-# (a call, an index, an attribute): a python heredoc that edits a doc whose
-# TEXT mentions `homedir` or `$HOME` is not a home read, and the history
-# corpus is full of those. The open-mode span crosses `;` (a `';'` string
-# literal must not end it), so it can over-deny a body that opens one file
-# and passes 'w' to another call; ri + rh bound that, fail-closed.
 interp_home_write() {
     local LC_ALL=C
     # shellcheck disable=SC2016 # literal `$` text in the home-API pattern
     local ri='(^|[^a-z0-9_.-])(python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl[0-9.]*|ruby[0-9.]*)([^a-z0-9_.-]|$)' \
         rh='expanduser[[:space:]]*\(|expandvars[[:space:]]*\(|expand_path[[:space:]]*\(|homedir[[:space:]]*\(|(path|dir)[[:space:]]*\.[[:space:]]*home([^a-z0-9_]|$)|env[[:space:]]*\.[[:space:]]*home([^a-z0-9_]|$)|(environ|env|getenv)([[:space:]]*\.[[:space:]]*(get|fetch))?[[:space:]]*[[({][[:space:]]*['\''"]?home['\''"]?[[:space:]]*[])},]'
-    # A backslash line continuation (LF or CRLF) splits nothing in the
-    # interpreter's own parse, so it is folded away before matching.
     local t bc=$'\\\r\n' bn=$'\\\n'
     t=${1//"$bc"/}
     t=${t//"$bn"/}
     [[ $t =~ $ri ]] || return 1
     [[ $t =~ $rh ]] || return 1
     interp_write_api "$t" || return 1
-    # A home API named only inside a string literal is data
-    # (`write('call Path.home() to get it')`), so the pair is judged again on
-    # the text with literal contents blanked; any unsure reading keeps the
-    # raw-text deny above.
     interp_literal_blank "$t" || return 0
     [[ $_ILB_T =~ $rh ]]
 }
 
-# interp_dyn_api CMD_LC — 0 when the text holds a dynamic-dispatch or spawn word that can
-# turn a literal into code (shared by interp_literal_blank and python_heredoc_readonly).
 interp_dyn_api() {
     local LC_ALL=C
     local dyn='eval|exec|compile|getattr|setattr|__import__|importlib|__builtins__|function[[:space:]]*\(|require[[:space:]]*\(|import[[:space:]]*\(|subprocess|system|popen|spawn|child_process|fork|runpy|pickle|marshal|ctypes|runin'
     [[ $1 =~ $dyn ]]
 }
 
-# interp_literal_blank CMD_LC — set _ILB_T to the Bash command's words (ST_LW)
-# with the string-literal contents of each python/pypy/node/bun/deno body
-# (the word after `-c`, `-e`, `-p`, `--eval` or `--print` right after the
-# interpreter word; `deno eval` hits the dispatch words below) blanked to spaces, so the caller can tell
-# a home API named only as data from one in code. Returns 1 —
-# the caller keeps its raw-text deny — whenever the reading is unsure: the
-# tokenizer could not vouch for the command (TOK=0, a heredoc, PowerShell); a
-# dynamic-dispatch or spawn word anywhere (eval, exec, compile, getattr,
-# __import__, importlib, Function(, require(, import(, subprocess, system,
-# popen, spawn, …) that can turn a literal into code; an interpreter word
-# that is not `<interp> <flag> <body>`, a perl or ruby one (q()/%q() quoting
-# and `?'` char literals defeat the quote scan), or a body with a live `$` or
-# glob; and, in a body, triple quotes, a backtick, a backslash, a newline in a
-# literal, unbalanced quotes, a `#`, `/`, `%` or `?` outside a literal
-# (comments and regex literals that can hold a lone quote), or a quote whose
-# neighbours are not plain expression punctuation (a string prefix like
-# `f'`, a quote inside a comment). A literal whose content is exactly `home`
-# (`os.environ['HOME']`) or holds `$`, `@` or `{` (interpolation) is kept.
 interp_literal_blank() {
     local LC_ALL=C k=0 w b out=''
     local rint='^(python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl[0-9.]*|ruby[0-9.]*)$'
@@ -1575,8 +1395,6 @@ interp_literal_blank() {
     _ILB_T=$out
 }
 
-# _ilb_body BODY — set _ILB_B to BODY with each '…'/"…" literal's contents
-# blanked (interp_literal_blank's rules); 1 when the body is unsure.
 _ilb_body() {
     local s=$1 i=0 n=${#1} c q='' lit='' o='' pv='' cl=0
     case "$s" in *"'''"* | *'"""'* | *'`'* | *\\*) return 1 ;; esac
@@ -1613,13 +1431,6 @@ _ilb_body() {
     _ILB_B=$o
 }
 
-# python_heredoc_readonly CMD — 0 when CMD is exactly one `python3 [-] <<'DELIM'`
-# statement (a quoted delimiter, no redirect, pipe or later command) whose body
-# can only read: no write or file-mutating API, no dynamic-dispatch or spawn
-# word, and every `open(` takes a single path (plus an optional `r`-family
-# mode and encoding). Such a heredoc that merely names a live settings file
-# reads it; the quoted delimiter keeps the shell from expanding
-# the body.
 python_heredoc_readonly() {
     _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 0
 }
@@ -1675,8 +1486,6 @@ _py_body_readonly() {
     ropen=${ropen//\\x27/\'}
     rwopen=${rwopen//\\x27/\'}
     ralias="(^|[;[:space:]])import[[:space:]][^;$nl]*[[:space:]]as[[:space:]]"
-    # Python folds non-ASCII compatibility letters in an identifier (NFKC) to
-    # plain ASCII, so a spelled-out builtin would pass the byte-wise word split.
     local rnonascii=$'[^\t\n -~]'
     [[ $body =~ $rnonascii ]] && return 1
     ob=$body
@@ -1699,10 +1508,6 @@ _py_body_readonly() {
     [[ $bl =~ $rextra ]] && return 1
     [[ $bl =~ $ralias ]] && return 1
     [[ $bl =~ $rdotopen ]] && return 1
-    # A name list is defeated by an alias or an indirection, so the body may
-    # use only the identifiers of a short read-only list (checked below).
-    # Allowed imports are plain `import a, b` lines and a from-import over the
-    # same short module list (an import of any other module runs its code); a few `os.<read attribute>` forms are dropped first.
     b=$(printf '%s\n' "$bl" | sed -E \
         -e '/^[[:space:]]*import[[:space:]]+(json|os|sys|re|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|pathlib|collections|itertools|datetime))*[[:space:]]*$/d' \
         -e 's/(^|;)[[:space:]]*import[[:space:]]+(json|os|sys|re|pathlib|collections|itertools|datetime)([[:space:]]*,[[:space:]]*(json|os|sys|re|pathlib|collections|itertools|datetime))*[[:space:]]*(;|$)/\1 \5/g' \
@@ -1732,23 +1537,12 @@ _py_body_readonly() {
     return 0
 }
 
-# is_readonly_allowlisted CMD_LC — the rule 1 exception: a short list of
-# read-only programs, invoked alone (no chaining/redirection metacharacter
-# anywhere, so a trailing `&& rm -rf /` can't ride in on an allowlisted
-# first verb). A Bash command that tokenizes (TOK=1) is
-# judged per segment by _tok_readonly_ok instead; this text check now serves
-# PowerShell and a Bash command the tokenizer could not vouch for (TOK=0).
 is_readonly_allowlisted() {
     local c="$1" first second
     # shellcheck disable=SC2016 # literal metacharacter text, not expansion
     case "$c" in
         *';'*|*'&'*|*'|'*|*'`'*|*'$('*|*'<('*|*'>'*) return 1 ;;
     esac
-    # tee as a word: `committee`/`steel` in a path are reads.
-    # Preceded by anything but a name char, `.` or `-`; followed by one too,
-    # or `/` (a directory named tee is not the command). PowerShell spells it
-    # `Tee-Object` or `tee.exe`, which that rule would pass, so there any
-    # name-char boundary counts.
     if [ "$tool_name" = Bash ]; then
         [[ $c =~ (^|[^a-z0-9_.-])tee($|[^a-z0-9_./-]) ]] && return 1
     else
@@ -1757,10 +1551,6 @@ is_readonly_allowlisted() {
     first=$(printf '%s' "$c" | awk '{print $1}')
     case "$first" in
         rg)
-            # --pre / --pre-glob run a program over each file; quotes and
-            # backslashes are dropped first so '--pre' and --p\re still match
-            # A `$`, `*`, `?`, `[` or `{` could build the option name, so it
-            # is no read (the tokenized allowlist refuses the same words).
             local _rg=${c//[\'\"\\]/}
             case "$c" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*) return 1 ;; esac
             [[ $_rg =~ [[:space:]]--pre(-glob)?($|[[:space:]=]) ]] && return 1
@@ -1769,8 +1559,6 @@ is_readonly_allowlisted() {
         cat|head|tail|grep|diff|wc) return 0 ;;
         ls) [ "$_RO_LS" = 1 ] && return 0; return 1 ;;
         less)
-            # less -o/-O (case already folded by cmd_lc) or --log-file logs
-            # the input stream to a file — a write, despite the read-only verb.
             case "$c" in *' -o'*|*'--log-file'*) return 1 ;; esac
             return 0
             ;;
@@ -1781,8 +1569,6 @@ is_readonly_allowlisted() {
         git)
             second=$(printf '%s' "$c" | awk '{print $2}')
             case "$second" in diff|show|log|status|blame) ;; *) return 1 ;; esac
-            # --output/--output=<file> redirects these read-only subcommands'
-            # output to a file — writing, not reading, despite the verb.
             case "$c" in *'--output'*) return 1 ;; esac
             return 0
             ;;
@@ -1790,41 +1576,14 @@ is_readonly_allowlisted() {
     esac
 }
 
-# The token-based checks below read the ST_* arrays st_tokenize (inlined
-# above) left for the Bash command. TOK is 1 when those tokens
-# can be trusted to be the whole command: it parsed, and it carries no
-# heredoc (a body the tokenizer skips, which `bash <<EOF` would run) and no
-# ANSI-C `$'…'` word (which spells any byte). TOK=0 sends every caller back
-# to the older whole-text scan (PowerShell always) or fails closed.
 TOK=0
 TOK_ANSIC=0
-# 1 when only a glob/alias leaf, not a named settings file, made
-# the command a candidate: `ls` is then a read the allowlist may pass.
 _RO_LS=0
 
-# _tok_verb_write KIND REGEX — 0 (a candidate write) unless EVERY segment
-# whose text matches REGEX (the same lowercased verb pattern
-# has_write_verb_or_target_flag matched against the whole text) is accounted
-# for as a non-writing use: every segment is judged, not the
-# first that matched, and each tar/unzip word is judged by its own first
-# argument, not by a flag anywhere in the text.
-#   tar      every tar/gtar/bsdtar word (any case, any position — `find -exec
-#            tar …` too) is followed by a create/list mode: -c…, -t…,
-#            --create, --list, or an old-style `c…`/`t…` cluster. A segment
-#            that matched REGEX with no tar word (`cat a.tar`) is a write,
-#            as before.
-#   unzip    every unzip word is followed by -l…, -t… or -v… (case-sensitive:
-#            `-L` is not list mode).
-#   checkout the matching segment also carries a `git` word.
-# A match that no segment accounts for (it sat in a comment) is a write too,
-# as is TOK=0.
 _tok_verb_write() {
     local kind=$1 re=$2 s k j sg arg matched=0 gre='(^|[^a-z0-9_])git([^a-z0-9_]|$)'
     local -a segtxt segm found
     [ "$TOK" = 1 ] || return 0
-    # One pass each over the words and the segments, no fork (J1242): a
-    # per-segment rescan of every word made a padded command outrun the
-    # runner's member timeout, and the runner then skipped this hook.
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         sg=${ST_S[k]}
@@ -1851,8 +1610,6 @@ _tok_verb_write() {
             case "$kind:${ST_LW[k]##*/}" in
                 tar:tar|tar:gtar|tar:bsdtar|unzip:unzip)
                     found[sg]=1
-                    # its first argument: the next word in the segment that
-                    # is not a redirect target, case kept
                     arg='' j=$((k + 1))
                     while [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ]; do
                         if [ -z "${ST_RO[j]}" ]; then arg=x${ST_W[j]}; break; fi
@@ -1877,14 +1634,6 @@ _tok_verb_write() {
     return 1
 }
 
-# _tok_ro_git_seg SEG — 0 when segment SEG is one plain read-only git run, so a
-# `checkout`/`restore` in it is a file name (`git -C <wt> diff … --
-# scripts/x-checkout.sh`), not the subcommand. Plain
-# means: `git` is the command word (no assignment, wrapper or `find -exec`
-# before it) and the only `git` word in the segment, `-C DIR` pairs aside its
-# subcommand is diff/show/log/status/blame/grep, and no word carries a live
-# `$`, a glob or `--output`. Anything else is 1, and the caller keeps the
-# segment a candidate write.
 _tok_ro_git_seg() {
     local sg=$1 k=0 seen=0 st=0 lw
     while [ "$k" -lt "$ST_N" ]; do
@@ -1895,7 +1644,6 @@ _tok_ro_git_seg() {
             [ "${lw##*/}" != git ] || seen=$((seen + 1))
             case "$st" in
                 0) [ "$lw" = git ] || return 1; st=1 ;;
-                # case kept: `-C DIR` picks the repo, `-c` sets a config
                 1) case "${ST_W[k]}" in -C) st=2 ;; diff|show|log|status|blame|grep) st=3 ;; *) return 1 ;; esac ;;
                 2) st=1 ;;
             esac
@@ -1905,12 +1653,6 @@ _tok_ro_git_seg() {
     [ "$st" = 3 ] && [ "$seen" = 1 ]
 }
 
-# _tok_ln_write REGEX — 0 (a candidate write) unless every word matching the
-# `ln` REGEX is a plain short-flag cluster of another program (`rg -ln`,
-# `git grep -ln`): a word of only `-` and [a-z0-9], with no live
-# `$`, no glob/brace and no redirect. Any other match — `ln`, `/bin/ln`,
-# `l\n`, `{ln,…}`, `a=ln`, `${a}ln`, `xargs ln` — is the verb, and a text
-# match that no word accounts for (a comment) is a write too, as is TOK=0.
 _tok_ln_write() {
     local re=$1 k w hit=0
     [ "$TOK" = 1 ] || return 0
@@ -1928,13 +1670,6 @@ _tok_ln_write() {
     return 1
 }
 
-# _tok_part_write REGEX — 0 (a candidate write) unless every word matching the
-# verb REGEX holds the verb only inside a longer path component, as the
-# hyphen/dot part of a filename (`x-install-record.md`, `x.rsync.log`): a word
-# with no live `$`, no glob/brace, no redirect, no `=`, and no `/`-separated
-# component that IS a verb (`cp`, `/bin/cp`, `a/mv/b`). Any other match is the
-# verb, and a text match that no word accounts for (a comment) is a write too,
-# as is TOK=0.
 _tok_part_write() {
     local re=$1 k w comp hit=0
     local -a parts
@@ -1957,22 +1692,12 @@ _tok_part_write() {
     return 1
 }
 
-# _unjudged_cmd_word WORD HAS_EXPANSION HAS_GLOB — 0 when a segment's command
-# word cannot be read as a program this hook judges: a glob or
-# brace (`/bin/l?`, `/bin/l{n,}`), a live expansion (`$v`), a flag-shaped word
-# (`-ln`, which runs only when an executable of that name is on PATH), or a
-# path to a program other than a known read-only one (`/opt/t/plant`;
-# `/usr/bin/ls` stays a read). The verb lists match spellings, so a word that
-# spells nothing they know cannot be cleared as a non-write: fail closed
-# rather than emulate a PATH lookup.
 _unjudged_cmd_word() {
-    # the test commands write nothing; `[` reads as a glob to the tokenizer
     case "$1" in '['|'[['|test) return 1 ;; esac
     [ "$2" = 0 ] && [ "$3" = 0 ] || return 0
     case "$1" in
         -*) return 0 ;;
         */*)
-            # only a system bin dir vouches for the name: `/tmp/ls` is not ls
             case "${1%/*}" in
                 /bin|/usr/bin|/usr/local/bin|/opt/homebrew/bin)
                     case "${1##*/}" in
@@ -1986,33 +1711,8 @@ _unjudged_cmd_word() {
     return 1
 }
 
-# _tok_unjudged_verb CMD_LC CMD_N — 0 when some segment's command word (the
-# first word that is not an assignment, a redirect target or a reserved word,
-# its bin-dir name read in its original case from CMD_N or the tokens) is
-# unjudged (_unjudged_cmd_word) AND one of its possible DESTINATION operands —
-# a redirect target, any operand that is not an option, an option's `=VALUE`
-# (_uj_tok_dests) — can be the `.claude` directory itself (_uj_dir_itself).
-# A mere mention (`graphify query x ~/.claude/projects`, a script run from
-# under `~/.claude`) is not a destination. Every destination is also left in
-# UJ_DEST for the main flow's climb and symlink scan, so `$L -sf X ../../`
-# from a nested worktree is judged as `ln -sf X ../../` is. A segment the
-# tokenizer ended at `(` is zsh's glob grouping glued to the word
-# (`/bin/c(p|q)` runs /bin/cp under zsh), so its word counts as a glob and
-# every word to the end of the command is a destination; in bash that shape
-# is only a function definition (`f() …`), denied too.
-# TOK=0 splits the text on `;`, `&`, `|` and newlines instead, takes each
-# piece's first word, and reads the same destinations from that piece's words
-# (_uj_text_dests), or every word to the end when the word carries a `(`.
-# There a lone `-`, `--`, `*` or `+` (a markdown bullet in a heredoc body) is
-# not judged.
-
-# _wrapper_opt_arg WRAPPER OPT_LC — 0 when the exec wrapper's option takes the
-# next word as its argument. OPT_LC is lowercased, so `-U`/`-u` share a row.
 _wrapper_opt_arg() {
     local o=$2 i=1 ch
-    # A short-option cluster (`sudo -iu root`): as getopt reads
-    # it, the first letter that takes an argument takes the rest of the
-    # cluster, or the next word when it is the cluster's last letter.
     case "$o" in
         --*|-?) ;;
         -*)
@@ -2027,10 +1727,6 @@ _wrapper_opt_arg() {
             return 1
             ;;
     esac
-    # env's getopt takes any unique prefix of a long option (`--argv`, `--un`,
-    # `--ch`, `--s`), so one prefix rule over its list stands in for a
-    # per-spelling table (J2374b); an ambiguous prefix is an env error, and
-    # `--x=VALUE` carries its own argument
     case "$1:$2" in
         env:--*=*) return 1 ;;
         env:--?*)
@@ -2065,19 +1761,10 @@ _wrapper_opt_arg() {
     return 1
 }
 
-# _wrapper_npos — after the exec wrapper $wname, wpos is the count of its own
-# operands before the command: timeout DURATION and taskset MASK take one,
-# whatever its shape (`timeout .5`, `timeout inf`, `taskset ff`),
-# so the word after it is the command. Reads the caller's wname and
-# sets its wpos.
 _wrapper_npos() {
     case "$wname" in timeout|taskset) wpos=1 ;; *) wpos=0 ;; esac
 }
 
-# _wrapper_pos WORD_LC — sets the caller's oparg when WORD is the wrapper's
-# option argument, a bare number (a count or duration), or one of its own
-# operands (_wrapper_npos). A word skipped this way is still judged when it
-# is itself an unjudged command word, so the skip can only over-deny.
 _wrapper_pos() {
     [ "$oparg" = 1 ] && return 0
     case "$1" in
@@ -2088,8 +1775,6 @@ _wrapper_pos() {
     return 0
 }
 
-# _wrapper_pos_opt OPT_LC — taskset's `-c`/`--cpu-list` (alone or in a
-# cluster) takes the cpu list as its argument, so no mask operand follows.
 _wrapper_pos_opt() {
     [ "$wname" = taskset ] || return 0
     case "$1" in
@@ -2098,12 +1783,6 @@ _wrapper_pos_opt() {
     return 0
 }
 
-# _uj_dir_itself WORD_LC — 0 when a destination operand can be the `.claude`
-# directory itself: it names one (mentions_dot_claude_dir_dest) and nothing
-# fixed follows it — `~/.claude`, `~/.claude/.`, a glob, brace, expansion or
-# `..` after it. A concrete path deeper under `.claude/` is not the directory
-# (check_claude_dir_target's own reading); a settings leaf is judged by the
-# settings-name rule whatever the verb.
 _uj_dir_itself() {
     local r
     mentions_dot_claude_dir_dest "$1" || return 1
@@ -2123,27 +1802,13 @@ _uj_dir_itself() {
     return 1
 }
 
-# _uj_dest WORD WORD_LC — record a destination operand of an unjudged command
-# word for the main flow's operand (climb/symlink) scan; 0 when it can be the
-# `.claude` directory itself.
 _uj_dest() {
     UJ_DEST[${#UJ_DEST[@]}]=$1
     _uj_dir_itself "$2"
 }
 
-# _uj_tok_dests K SC — the possible destination operands of the command word
-# at token K: every redirect target in its segment, every operand that is not
-# an option, an `--opt=VALUE` value and a `-t` value glued to its flag. Which
-# operand an unknown command writes to cannot be read from its options
-# (`… ~/.claude --suffix .bak`), so none is ruled out. With SC=1 (the zsh `(`
-# split, whose words cannot be placed) every word to the end. 0 when one is
-# the `.claude` dir.
 _uj_tok_dests() {
     local k=$1 sc=$2 sg=${ST_S[$1]} w=$1 hit=1 lw rem
-    # Start at the segment's first word and, outside the SC=1 tail
-    # scan, stop at its last (words of other segments never qualified), so a
-    # line of N segments costs O(N), not O(N^2). An earlier SC=1 scan already
-    # recorded every word a later one would, and returned 1 or the caller left.
     [ "$sc" != 1 ] || [ "${UJ_SC_DONE:-0}" != 1 ] || return 1
     while [ "$w" -gt 0 ] && [ "${ST_S[w-1]}" = "$sg" ]; do w=$((w - 1)); done
     while [ "$w" -lt "$ST_N" ]; do
@@ -2175,12 +1840,6 @@ _uj_tok_dests() {
     return "$hit"
 }
 
-# _uj_text_dests SKIP ALL TEXT_LC TEXT_N — _uj_tok_dests without tokens: the
-# words of TEXT after the first SKIP, `>`-glued or following a `>` word, and
-# every operand, `--opt=VALUE` value and glued `-t` value; ALL=1 takes every
-# word. TEXT_N is the
-# same text in its original case, used for the recorded operand when its
-# words line up with TEXT_LC's.
 _uj_text_dests() {
     local skip=$1 all=$2 i=0 n tnext=0 hit=1 lw rem nog=0
     local -a lws nws
@@ -2198,8 +1857,6 @@ _uj_text_dests() {
         if [ "$tnext" = 1 ]; then
             tnext=0
             _uj_dest "${nws[i]}" "$lw" && hit=0
-            # ALL=1: its `>` is read too, as a later piece's own scan would
-            # read it, so _tok_unjudged_verb can skip that scan
             if [ "$all" = 1 ]; then
                 case "$lw" in
                     *'>'*)
@@ -2254,9 +1911,6 @@ _tok_unjudged_verb() {
             if [ "$sg" != "$cur" ]; then cur=$sg done_seg=0 wrapped=0 oparg=0 wpos=0; fi
             g=${ST_G[k]}
             if [ "$done_seg" = 0 ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 0 ]; then
-                # a bare word after an argument-taking wrapper option is its
-                # argument, a bare number a wrapper's count or duration, and
-                # the first operand of timeout/taskset its duration or mask
                 if [ "$wrapped" != 0 ]; then
                     _wrapper_pos "${ST_LW[k]}"
                 fi
@@ -2269,7 +1923,6 @@ _tok_unjudged_verb() {
                 fi
                 case "${ST_LW[k]}:${ST_Q[k]}:$wrapped" in
                     if:0:0|then:0:0|else:0:0|elif:0:0|do:0:0|while:0:0|until:0:0|'!:0:0'|'{:0:0') ;;
-                    # `--` ends the wrapper's options: the next word is the command
                     --:?:1) wrapped=2 ;;
                     -*:?:1)
                         _wrapper_pos_opt "${ST_LW[k]}"
@@ -2295,8 +1948,6 @@ _tok_unjudged_verb() {
         done
         return 1
     fi
-    # npieces: the same pieces in the original case ($2), for the bin-dir
-    # name check; nok=0 drops back to the lowercased word if they misalign
     local cw nw nok=1 ua=0
     local -a npieces
     n=0
@@ -2359,23 +2010,13 @@ EOF
             *)
                 w=0; case "$cw" in *'$'*) w=1 ;; esac
                 g=0; case "$cw" in *[*?[\{\(]*) g=1 ;; esac
-                # a zsh-group name sent the text here (DC_ZFLIP): the tokens
-                # had a segment end at its `(`, read as a glob command word
-                # with every word to the end a destination, so it is here too
                 [ "${DC_ZFLIP:-0}" = 0 ] || g=1
                 if _unjudged_cmd_word "$cw" "$w" "$g"; then
-                    # the zsh `(` split runs on past the piece, every word a
-                    # possible destination
-                    # npieces may be short when nok=0 (unused then)
                     txt=${pieces[i]} ntxt=${npieces[i]-} all=0 k=$((i + 1))
                     case "${DC_ZFLIP:-0}:$cw" in
                         1:*|*'('*) all=1 ;;
                         *) k=$n ;;
                     esac
-                    # an ALL=1 scan with no hit has already read every word
-                    # a later ALL=1 piece would: rescanning to the end per
-                    # piece was quadratic (each `print(` line of a python
-                    # heredoc)
                     if [ "$all" = 1 ]; then
                         [ "$ua" = 0 ] || { i=$((i + 1)); continue; }
                         ua=1
@@ -2394,9 +2035,6 @@ EOF
     return 1
 }
 
-# _tok_sensitive_name NAME — an assignment that can change what a later
-# read-only command runs or reads: the loader, locale, pager, config-home and
-# shell-behaviour variables, and each allowlisted tool's own environment.
 _tok_sensitive_name() {
     case "$1" in
         PATH|IFS|HOME|SHELL|ENV|CDPATH|TMPDIR|TZ|LANG|LANGUAGE|POSIXLY_CORRECT) return 0 ;;
@@ -2404,26 +2042,12 @@ _tok_sensitive_name() {
         GLOBIGNORE|EXECIGNORE|FIGNORE|FUNCNEST|OPTIND|OPTERR|TIMEFORMAT|INPUTRC) return 0 ;;
         TERM|TERMINFO|TERMCAP|COLUMNS|LINES|MAIL|MAILPATH|HOSTFILE|auto_resume|histchars) return 0 ;;
         BASH*|LD_*|DYLD_*|MALLOC*|LESS*|*PAGER*|GIT_*|SSH*|GREP*|RIPGREP*|JQ_*) return 0 ;;
-        # tar and unzip read default options from these.
         TAR_*|UNZIP*|ZIPINFO*) return 0 ;;
         LC_*|XDG_*|_POSIX*|HIST*|COMP*|PS[0-9]|PROMPT*) return 0 ;;
     esac
     return 1
 }
 
-# _tok_readonly_ok — the rule 1 exception, judged per segment from tokens
-# (replaces is_readonly_allowlisted's bare-`;` veto for Bash).
-# Allows only when EVERY segment is either an assignment-only segment or one
-# allowlisted read-only program, joined by `;`, `&&`, `||`, `|` or a newline.
-# Denies on: any substitution, subshell or background `&`; any word
-# equal to `tee` or ending `/tee`; an output redirect other than to /dev/null or an fd dup
-# (`2>&1`); `<>`; an assignment to an exported or sensitive name
-# (_tok_sensitive_name); a command word carrying a live `$` or a glob; and,
-# for less/git/sed/eval/sort/printf/uniq, and rg bar an absolute glob, any word
-# carrying a live `$` or a glob — each can
-# expand into an option that writes or runs (`-i`, `--output=`, `--pre`,
-# `+!cmd`). The per-program option vetoes are the old ones plus rg --pre and
-# less `+…`.
 _tok_readonly_ok() {
     local s k sg first fk name w lw sub re='^[A-Za-z_][A-Za-z0-9_]*$'
     [ "$ST_SUBST" = 0 ] || return 1
@@ -2432,8 +2056,6 @@ _tok_readonly_ok() {
         case "${ST_SEP[s]}" in ';'|'&&'|'||'|'|'|nl|'') ;; *) return 1 ;; esac
         s=$((s + 1))
     done
-    # One pass over the words, no fork per word (J1242): a segment is judged
-    # when the next one starts, and the last one after the loop.
     s=-1 first='' fk=-1 sub=''
     k=0
     while [ "$k" -lt "$ST_N" ]; do
@@ -2479,10 +2101,6 @@ _tok_readonly_ok() {
                 cp) _tok_cp_word "$k" || return 1 ;;
                 python | python[0-9]*) _tok_py_word "$k" || return 1 ;;
             esac
-            # `git -C DIR` only picks the repo, so the word after DIR is the
-            # subcommand (`git -C <primary> diff … | grep` was
-            # denied as subcommand `-C`); `-c` can set a config that runs a
-            # command, so it stays the subcommand and denies
             if [ -z "$sub" ] && [ "$first:$w" = git:-C ]; then
                 sub=C
             elif [ "$sub" = C ]; then
@@ -2490,25 +2108,13 @@ _tok_readonly_ok() {
             else
                 [ -n "$sub" ] || sub=x$lw
             fi
-            # `git grep -O<pager>` / `--open-files-in-pager` runs a program
-            # (git grep is a read-only subcommand); git
-            # takes any unique prefix of a long option, so `--op…` counts.
-            # A -e/-f value and a word after `--` are not
-            # options (_tok_gg_word).
             if [ "$first:$sub" = git:xgrep ]; then
                 _tok_gg_word "$w" || return 1
             fi
             case "$first:$lw" in
-                # less: -o/-O (alone or in a cluster) and --log-file
-                # log the input stream to a file; a `+` word runs a
-                # less command at startup (`+!cmd`).
                 less:-o*|less:-[!-]*o*|less:--log-file*|less:+*) return 1 ;;
                 jq:-i*|jq:--in-place*) return 1 ;;
-                # sort -o / --output writes a file and --compress-program runs
-                # one (long options take any unique prefix); printf -v sets a
-                # variable.
                 sort:-o*|sort:-[!-]*o*|sort:--o*|sort:--co*|printf:-v*) return 1 ;;
-                # --output=<file> writes these subcommands' output.
                 git:--output*) return 1 ;;
                 rg:--pre*) return 1 ;;
                 printf:*) ! _tok_printf_n "$lw" || return 1 ;;
@@ -2520,32 +2126,21 @@ _tok_readonly_ok() {
     return 0
 }
 
-# _tok_printf_n WORD — success when WORD holds a printf %n conversion (flags,
-# width, precision, a dynamic * and length modifiers allowed between % and n),
-# which assigns the output length to a shell variable.
 _tok_printf_n() {
     local re="%[-+ #0-9.*'hlLjzqt]*n"
     [[ $1 =~ $re ]]
 }
 
-# _tok_ro_segment — the end of one segment, in _tok_readonly_ok's scope: its
-# command word, if any, is an allowlisted read; git's first argument (`sub`,
-# prefixed x) is a read-only subcommand; sed runs only inert scripts.
 _tok_ro_segment() {
     [ "$fk" -ge 0 ] || return 0
     case "$first" in
         cat|head|tail|grep|diff|wc|jq|rg|less|sed|cut|sort|tr|echo|printf) ;;
         ls) [ "$_RO_LS" = 1 ] || return 1 ;;
-        # `eval` as the command word has had its body judged by
-        # this same hook in a run of its own (the body scan above, which
-        # exits on a refusal); with no live `$` or glob in its words (checked
-        # per word) eval runs exactly that body, so it writes nothing more.
         eval) ;;
         git)
             case "$sub" in xdiff|xshow|xlog|xstatus|xblame|xgrep) ;; *) return 1 ;; esac
             ;;
         tar|unzip) _tok_archive_list || return 1 ;;
-        # uniq's second operand is an OUTPUT file
         uniq) [ "$_UQ" -le 1 ] || return 1 ;;
         awk) [ "$_AW" = 2 ] || return 1 ;;
         cp) _tok_cp_end || return 1 ;;
@@ -2664,13 +2259,6 @@ _tok_py_word() {
     return 0
 }
 
-# _tok_gg_word WORD — one word after `git grep` (state _GGV: the next word is
-# an option's value; _GGD: `--` was seen; both reset per segment). Fails on
-# the pager option: -O in a short cluster before any -e/-f, or `--op…`.
-# The value of -e/-f (separate or glued, `-e-Open`) and every
-# word after `--` is a pattern or path, never an option. Any other option
-# taking a value (-A/-B/-C/-m) is not tracked: a -O as its value still
-# fails, which only over-denies (git refuses a non-number there anyway).
 _tok_gg_word() {
     local r
     if [ "$_GGV" = 1 ]; then _GGV=0; return 0; fi
@@ -2695,17 +2283,6 @@ _tok_gg_word() {
     return 0
 }
 
-# _tok_archive_list — in _tok_ro_segment's scope (fk, first):
-# the segment only LISTS an archive to stdout: `tar` with one cluster of
-# t/v/z/j/J/f letters holding t and ending in f (`-tf`, `tvzf`), or `unzip
-# -l`, then the archive and member names. Every later word is plain: no
-# option (`--checkpoint-action=exec=…`, `-x`, `-C`, `-d` write or run; GNU
-# tar reads options after operands too), no unquoted glob (a file named like
-# an option), no `:` in tar's archive (a remote archive runs rsh), and a `$`
-# only as `$NAME`/`${NAME}` of a name _tok_lit_name vouches for — a value
-# that cannot split or glob into an extra option word. Any other archive
-# form (an extraction, `$S` set elsewhere) keeps the deny: its operand cannot
-# be shown to stay off the live settings.
 _tok_archive_list() {
     local j=$((fk + 1)) sg=${ST_S[fk]} n=0 a
     while [ "$j" -lt "$ST_N" ] && [ "${ST_S[j]}" = "$sg" ]; do
@@ -2732,9 +2309,6 @@ _tok_archive_list() {
     [ "$n" -ge 2 ]
 }
 
-# _tok_lit_refs WORD K — every `$` in WORD (word K) is `$NAME` or `${NAME}`
-# of a name _tok_lit_name vouches for before word K, and the literal text
-# around the references does not start with `-`.
 _tok_lit_refs() {
     local r=$1 lit='' nm re='^[A-Za-z_][A-Za-z0-9_]*'
     while :; do
@@ -2757,19 +2331,10 @@ _tok_lit_refs() {
         esac
         _tok_lit_name "$nm" "$2" || return 1
     done
-    # The values never start with `-`; neither may the literal text left
-    # once the references are gone (`$S--checkpoint…` with S empty or unset).
     case "$lit" in -?*) return 1 ;; esac
     return 0
 }
 
-# _tok_lit_name NAME K — NAME is not exported, every assignment-shaped word
-# for it in the command sits before word K with a value that has no live
-# `$`, glob, quote-hidden glob character, whitespace or `:` and does not
-# start with `-`, and one of them surely ran in this shell before word K:
-# an assignment-only segment, not piped, reached only through `;` or a
-# newline. `$NAME` then expands to one of those literals — text that cannot
-# split, glob or read as an option.
 _tok_lit_name() {
     local i=0 j t g sure=0 v
     if _tok_exported "$1"; then return 1; fi
@@ -2796,17 +2361,6 @@ _tok_lit_name() {
     [ "$sure" = 1 ]
 }
 
-# _tok_no_shell_ok — 0 when no part of the command can hand its
-# text to a shell that reads it again, so a quoted `$'` (`grep -E 'Passed$'`,
-# a regex anchor before the closing quote) is plain text, never ANSI-C
-# quoting. With TOK=1 the tokenizer has already found no live `$'…'` word.
-# Requires: no substitution; segments joined by ; && || | or a newline; each
-# segment's command word (after plain, non-sensitive, unexported
-# assignments) a plain word naming a program below that runs no text it is
-# given — git only as `git [-C DIR] <sub>` with a sub that runs no command
-# string (and git grep without its pager option), gh only as `gh api|pr|issue|
-# run|release|search` (never `repo`, which forwards git flags), sed only with inert
-# scripts, sort without --compress-program, printf without -v or %n.
 _tok_no_shell_ok() {
     local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
     [ "$ST_SUBST" = 0 ] || return 1
@@ -2833,8 +2387,6 @@ _tok_no_shell_ok() {
             if _tok_exported "$name"; then return 1; fi
             pa=1
         elif [ "$fk" -lt 0 ]; then
-            # A prefix assignment (`X=1 grep …`) reaches the program's
-            # environment, which this allowlist does not model.
             [ "$pa" = 0 ] && [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] || return 1
             first=$lw fk=$k
         else
@@ -2861,7 +2413,6 @@ _tok_no_shell_ok() {
     return 0
 }
 
-# _tok_ns_segment — the end of one segment, in _tok_no_shell_ok's scope.
 _tok_ns_segment() {
     [ "$fk" -ge 0 ] || return 0
     case "$first" in
@@ -2876,8 +2427,6 @@ _tok_ns_segment() {
             esac
             ;;
         gh)
-            # Only the subcommand families that talk to the GitHub API; alias
-            # (`--shell`), extension and `gh <ext>` words stay fail-closed.
             case "$sub" in
                 gapi|gpr|gissue|grun|grelease|gsearch) ;;
                 *) return 1 ;;
@@ -2888,12 +2437,6 @@ _tok_ns_segment() {
     return 0
 }
 
-# _ansi_in_param_brace TEXT — 0 when a `$'` sits inside a brace group that is
-# still open and TEXT has a `${` (bash extquote decodes the `$'…'` of a
-# double-quoted `${x:-$'\x41'}`). Every `{` opens and every plain `}` closes;
-# inside an open group a quote or backslash (`${G:+\}}`, `${G:+"}"}`) could
-# hide a `}` from the count, so it reads as 0 too — the scan only ever leans
-# toward the deny.
 _ansi_in_param_brace() {
     local t=$1 i=0 n=${#1} depth=0 sdb=0 c
     while [ "$i" -lt "$n" ]; do
@@ -2914,9 +2457,6 @@ _ansi_in_param_brace() {
     return 1
 }
 
-# _tok_exported NAME — NAME is in this hook's environment (what `printenv
-# NAME` answered), read from one `compgen -e` listing taken on first use
-# rather than a fork per assignment (J1242).
 _TOK_ENV=''
 _tok_exported() {
     [ -n "$_TOK_ENV" ] || _TOK_ENV=$'\n'$(compgen -e)$'\n'
@@ -2924,73 +2464,17 @@ _tok_exported() {
     return 1
 }
 
-# mentions_dot_claude_dir_dest CMD_LC — the command names a `.claude`
-# directory as a path component, independent of whether it also spells out
-# settings.json — rule 2 catches `cp x .claude/` / `cp -t .claude/ x`,
-# where the destination basename is never "settings.json" in the text.
 mentions_dot_claude_dir_dest() {
     local c
-    # A `.claude/worktrees/…` mention is a CONTAINER path, not a destination
-    # — every linked worktree lives at
-    # <root>/.claude/worktrees/<name>, so `git -C <that-path> checkout …` or
-    # `tar -C <that-path>/vendor -x …` names `.claude` only because that is
-    # where worktrees live, not because the command targets the `.claude`
-    # directory itself. Strip it before matching so an ordinary cross-
-    # worktree reference never counts. Never strips a mention of the
-    # worktree's OWN nested `.claude` (`…/worktrees/<wt>/.claude/settings.json`
-    # keeps a SECOND, un-stripped `.claude` after the container segment), and
-    # never touches rule 1 (`settings.json` is a distinct substring).
-    #
-    # Never stripped when a real traversal `..` (has_traversal_dots) appears
-    # ANYWHERE in the text:
-    # `cp -r x/. …/worktrees/..` (or a deeper `worktrees/wt/../../`) climbs
-    # back OUT of the worktrees container into `.claude` itself — the SAME
-    # "any traversal `..` voids the strip" rule mentions_primary_or_home()
-    # already applies to its own-root blanking, for the identical reason
-    # (this hook does not resolve `..`, so it cannot tell how far a climb
-    # reaches; only refusing to strip at all keeps the mention visible to
-    # the live-check `..` rule below). A `<sha>..<sha>` git range (hex on
-    # both sides of the `..`) is not a traversal and never voids the strip
-    # (this was the false-DENY on `impacted-suites.sh --check
-    # <base>..<head>` run from a `.claude/worktrees/<name>` worktree).
     if has_traversal_dots "$1"; then
         c="$1"
     else
         c=${1//.claude\/worktrees/CLAUDE_WORKTREES_PATH}
     fi
-    # No LEADING boundary requirement:
-    # a short flag glued directly to its argument (`-C.claude`,
-    # `-d.claude`, `-t.claude`) puts an alnum character immediately before
-    # the dot, which the old `(^|[^a-z0-9_])` leading class rejected — GNU
-    # tar/unzip/cp all accept the glued form, so this was a real bypass, not
-    # just a `cp -t.claude` residual.
-    # The trailing boundary is the complement of a path-name character
-    # — an enumerated class missed `)` and a backtick, so
-    # `x=$(tar -xf a.tar -C ~/.claude)` never counted as naming `.claude`.
-    # It still accepts a quote (`cp -r x/. ".claude"`), and still rejects a
-    # longer name (`.claude.json`, `.claude-x`).
-    # Accepted over-match: a real filename ending in `…x.claude` now matches
-    # too — fail-closed, matching the project's stated preference.
-    # Matched in-shell, never by a grep fork: this runs once per operand
-    # word, and a fork per word of a quote-heavy heredoc blew the 15 s
-    # budget. A newline is outside the class, so the match is
-    # the per-line grep's; under C every other byte is too.
     local LC_ALL=C
     [[ $c =~ \.claude([^a-z0-9_.-]|$) ]]
 }
 
-# _dc_can_be_claude COMPONENT — 0 when one path component that carries a glob,
-# brace, bracket or `$` can expand to `.claude`. A brace group
-# with a comma becomes an extglob alternation, a sequence (`{a..z}`) any text,
-# and a group with neither, or an unclosed one, stays literal text as bash
-# leaves it; groups nest. A `$name`/`${…}` is any text. With _DC_XONLY=1 (a
-# word whose globs are all quoted) only a `$` expands and the glob, brace and
-# bracket characters are literal. A zsh group (`.cl(a|x)ude`, `.c(l)aude`)
-# is an alternation too, zsh's extendedglob `#` is any text, and a `^` or `~`
-# makes the rest any text — each a superset of what zsh
-# matches, so the fold can only over-deny. The result is matched against
-# `.claude`, ignoring case. A component without such a character is literal
-# text and is left to the callers' own matching.
 _dc_can_be_claude() {
     local c=$1 i=0 j n=${#1} ch pat='' depth=0 pd=0 r eg=0 nc=0 gs xo=${_DC_XONLY:-0}
     local p0 la=''
@@ -3033,14 +2517,10 @@ _dc_can_be_claude() {
                 fi
                 ;;
             '[')
-                # a bracket expression is copied whole, so its `^`/`!`
-                # negation and any `(|#~` in it stay bracket members, not
-                # zsh operators; a `$` in it may expand to any member
                 j=$i
                 case "${c:j:1}" in '!'|'^') j=$((j + 1)) ;; esac
                 [ "${c:j:1}" = ']' ] && j=$((j + 1))
                 while [ "$j" -lt "$n" ] && [ "${c:j:1}" != ']' ]; do
-                    # a `[:alpha:]` class (or `[.x.]`, `[=x=]`) is one member
                     case "${c:j:2}" in
                         '[:'|'[.'|'[=')
                             ch=${c:j+1:1}
@@ -3062,12 +2542,9 @@ _dc_can_be_claude() {
                 fi
                 ;;
             '(')
-                # a zsh `(#i)` / `(#a1)` glob flag can match any name
                 [ "${c:i:1}" = '#' ] && return 0
                 psa[pd]=$p0
                 pd=$((pd + 1))
-                # the bash extglob pass keeps an `@*?+!` operator before the
-                # group; the zsh pass reads it as text before a plain group
                 case "${_DC_EXTG:-0}:${c:i-2:1}" in
                     1:[@*?+!]) [ "$i" -ge 2 ] && pat="$pat(" || pat="$pat@(" ;;
                     *) pat="$pat@(" ;;
@@ -3089,8 +2566,6 @@ _dc_can_be_claude() {
                 fi
                 ;;
             '#')
-                # zsh `x#` is zero or more of the atom before it, so that
-                # atom becomes `*`; a `(#…)` glob flag is any text
                 case "$la:${c:i-2:1}" in
                     :*|*:'(') pat="$pat*" ;;
                     *) pat="${pat:0:la}*" ;;
@@ -3099,9 +2574,6 @@ _dc_can_be_claude() {
                 ;;
             '^'|'~')
                 if [ "$pd" -gt 0 ]; then
-                    # inside a zsh group the operator can widen the whole
-                    # group (`.c(^x)aude`, `.c(x~y)laude`), so the group is
-                    # `*` and the scan resumes after its `)`
                     pd=$((pd - 1)) j=0
                     pat="${pat:0:psa[pd]}*"
                     p0=${psa[pd]}
@@ -3119,7 +2591,6 @@ _dc_can_be_claude() {
                 fi
                 ;;
             '`')
-                # a backtick span is any text
                 while [ "$i" -lt "$n" ] && [ "${c:i:1}" != '`' ]; do i=$((i + 1)); done
                 i=$((i + 1))
                 pat="$pat*"
@@ -3134,7 +2605,6 @@ _dc_can_be_claude() {
             '$')
                 case "${c:i:1}" in
                     '{')
-                        # skip the whole expansion, nested `${…}` included
                         j=0
                         while [ "$i" -lt "$n" ]; do
                             case "${c:i:1}" in
@@ -3146,8 +2616,6 @@ _dc_can_be_claude() {
                         i=$((i + 1))
                         ;;
                     '(')
-                        # skip the whole `$(…)` / `$((…))`, nested groups
-                        # included
                         j=0
                         while [ "$i" -lt "$n" ]; do
                             case "${c:i:1}" in
@@ -3172,14 +2640,12 @@ _dc_can_be_claude() {
         esac
         la=$p0
     done
-    # an unclosed brace group is literal text, its commas included
     if [ "$depth" -gt 0 ]; then
         gs=${gsa[0]}
         r=${pat:gs}
         r=${r//'@('/'{'}
         pat="${pat:0:gs}${r//'|'/,}"
     fi
-    # an unclosed zsh group is closed, so the pattern stays well formed
     while [ "$pd" -gt 0 ]; do pd=$((pd - 1)) pat="$pat)"; done
     shopt -q extglob && eg=1
     shopt -q nocasematch && nc=1
@@ -3189,16 +2655,11 @@ _dc_can_be_claude() {
     [[ .claude == $pat ]] && r=0
     [ "$eg" = 1 ] || shopt -u extglob
     [ "$nc" = 1 ] || shopt -u nocasematch
-    # a bash extglob operator group (`.@(claude|x)`, `.!(x)`) is judged by
-    # bash's own reading too, so the component denies if either shell can
-    # expand it to `.claude`
     if [ "$r" = 1 ] && [ "${_DC_EXTG:-0}" = 0 ] && [ "$xo" = 0 ]; then
         case "$c" in
             *[@*?+!]'('*) _DC_EXTG=1 _dc_can_be_claude "$c" && r=0 ;;
         esac
     fi
-    # a trailing zsh group can be a glob qualifier (`.cl*(N)`, `.cl*(D)`),
-    # not an alternation, so the name is judged without it too
     if [ "$r" = 1 ] && [ "$xo" = 0 ]; then
         case "$c" in
             ?*'('*')')
@@ -3213,37 +2674,11 @@ _dc_can_be_claude() {
     return "$r"
 }
 
-# _dc_split_words TEXT -- the CALLER's local array f is TEXT split at every
-# space, byte-wise: a UTF-8 ${1// /…} re-decodes the text for
-# every match (2.5 s on a 45 KB heredoc of prose, 5 ms byte-wise), and bash 3.2
-# runs any global substitution that matches in time quadratic in its matches
-# (29 s for 2400 spaces on macOS), so tr splits it. A space byte never occurs
-# inside a UTF-8 multibyte sequence, so the bytes come out the same.
 _dc_split_words() {
     local s=$'\037'
     IFS=$s read -r -d '' -a f < <(printf '%s\n' "$1" | LC_ALL=C tr ' ' '\037') || true
 }
 
-# _dc_name_fold TEXT — _DCF is TEXT with every path component that can expand
-# to `.claude` (_dc_can_be_claude) written as the literal `.claude`, so every
-# rule below judges `~/.c?aude`, `~/.cl*/`, `~/.c[l]aude` and `~/.cl{a,}ude`
-# as it judges `~/.claude` (they planted a home settings file
-# from a nested-worktree cwd, where only a literal home `.claude` is live). A
-# component starts after a `/`, a space, `=`, `:`, a shell operator or a
-# leading short option (`-t.c?aude`), and begins with `.`, `{`, a glob, a
-# `$(…)`/`${…}`/backtick span or (via _dc_unquoted) a quote. A component takes
-# in zsh groups, two deep, `|` included (`.cl(a|x)ude`), and whole `$(…)` and
-# backtick spans. A bare `*`/`?` run never matches a dot-name
-# unless the command can turn on dotglob/GLOB_DOTS (DC_DOTS), so
-# `cp src/* d/` is left alone.
-#
-# A long TEXT is folded in chunks cut at a space no component can cross: bash
-# copies the whole remaining text on every name, so one pass over 6000 `$"`
-# words was quadratic. A component crosses a space only inside
-# a `$(…)`, `${…}` or backtick span, so a cut waits while a `(` or `{` is
-# open and never falls between the text's first and last backtick (which
-# backticks pair depends on where a match starts). _DCO is the folded text
-# without the kept span lines, _DCK those lines.
 _dc_name_fold() {
     if [ "${#1}" -le 2048 ]; then
         _dc_fold_one "$1"
@@ -3264,7 +2699,6 @@ _dc_name_fold() {
     for ((i = 0; i < n; i++)); do
         w=${f[i]}
         acc+=$w
-        # alen tracks ${#acc}: re-measuring a growing UTF-8 string is quadratic
         alen=$((alen + ${#w}))
         case "$w" in *[\(\)\{\}]*) _dc_depth "$w" ;; esac
         [ "$i" -lt $((n - 1)) ] || break
@@ -3280,9 +2714,6 @@ _dc_name_fold() {
     _DCF=$res$_DCO$kp$_DCK
 }
 
-# _dc_depth WORD — d and b, the open `(` and `{` count, after WORD. A pair
-# closed in WORD is dropped first; a closer with nothing open since the last
-# cut closes nothing a component spans (that span would cross the cut).
 _dc_depth() {
     local w=${1//[!()]/} r
     while [[ $w == *'()'* ]]; do w=${w//'()'/}; done
@@ -3306,7 +2737,6 @@ _dc_fold_one() {
     local re='(^-[A-Za-z0-9]*|[[:space:]]-[A-Za-z0-9]*|^|[/[:space:]=:<>|;&(`])(([.{*?]|\[[^]/[:space:]]*\]|[@+!]?\(([^/[:space:];&<>()`]|\([^/[:space:];&<>()`]*\))*\)|\$\(([^()]|\([^()]*\))*\)|\$\{[^}/]*\}|`[^`]*`)([^/[:space:];&|<>()`]|\[[^]/[:space:]]*\]|\$\(([^()]|\([^()]*\))*\)|`[^`]*`|\(([^/[:space:];&<>()`]|\([^/[:space:];&<>()`]*\))*\))*)'
     # shellcheck disable=SC2016 # a literal `$(` in a regex bracket, not expansion
     local pre='[.{][^/[:space:]]*[][*?{}$(#^~`]|[*?[`]|\$[({]|/[@+!]?\('
-    # _DC_MAIN: main's spellings only, a component led by `.` or `{`
     if [ "${_DC_MAIN:-0}" = 1 ]; then
         # shellcheck disable=SC2016 # literal backtick in a regex bracket, not expansion
         re='(^-[A-Za-z0-9]*|[[:space:]]-[A-Za-z0-9]*|^|[/[:space:]=:<>|;&(`])([.{]([^/[:space:];&|<>()`]|\[[^]/[:space:]]*\]|\(([^/[:space:];&<>()`]|\([^/[:space:];&<>()`]*\))*\))*)'
@@ -3315,9 +2745,6 @@ _dc_fold_one() {
     fi
     _DCF=$1 _DCO=$1 _DCK=''
     [[ $t =~ $pre ]] || return 0
-    # ow is the last word of out, kept as out grows: reading it back with
-    # `${out##*[…]}` rescanned all of out per name, quadratic in a long
-    # command (1500 `$"` tilde words took 20 s)
     ow=''
     while [[ $t =~ $re ]]; do
         m=${BASH_REMATCH[0]}
@@ -3326,28 +2753,15 @@ _dc_fold_one() {
         t=${t:${#x}+${#m}}
         _dc_ow "$x$pf"
         out=$out$x$pf
-        # a literal `.claude` already reads as `.claude`; a span after it
-        # ends it as before, so doc text (`$HOME/.claude`, `~/.claude`) keeps
-        # its words apart
         # shellcheck disable=SC2016 # literal backtick and `$(` pattern bytes, not expansion
         case "$c" in
             .claude'`'*|.claude'$('*) t=${c#.claude}$t c=.claude ;;
         esac
-        # under a plain relative directory (`handovers/.*/`) a component is
-        # never the home or primary `.claude`; a `/`, `~`, `$` or `.` root
-        # or a `..` climb can be
         pw=x
         if [ "$pf" = / ]; then
             pw=$ow
             case "$pw" in [/~\$.*]*|*../*) pw=x ;; esac
         fi
-        # a glob-led name matches a dot-name only under dotglob/GLOB_DOTS.
-        # One with name text (`*claude`, `[.]claude`) fails closed, as the
-        # shell profile may have it on; one with none, only globs, brackets
-        # and variables (`*$b*`, `*[!0-9]*`, a case pattern), waits for
-        # DC_DOTS like a bare `*`/`?` run. In _dc_unquoted's text (_DC_QU) a
-        # `*` may be a quoted span (`'.cl'(a)ude`), so there only the bare
-        # run waits
         r=$c
         if [ "${_DC_QU:-0}" = 0 ]; then
             case "$r" in
@@ -3362,36 +2776,22 @@ _dc_fold_one() {
             *[!*?]*) ;;
             *) [ "${DC_DOTS:-0}" = 1 ] || pw= ;;
         esac
-        # a name led by a substitution folds when literal text follows the
-        # span (`$(printf .cl)aude`); a bare span (`$(pwd)/x`,
-        # `${a:+$a,}$w`) is a variable-built path
         # shellcheck disable=SC1083,SC2016 # literal `$(`/`${`/`{` pattern bytes, not expansion
         case "$c" in
             '$('*|'${'*|'`'*)
                 case "${c##*[\`)\}]}" in [A-Za-z0-9._*?[{-]*) ;; *) pw= ;; esac ;;
         esac
-        # a span holding a `/` under a `*`/`?`/`[` lead (markdown
-        # `**`.claude/x`**`) is a dot-name only under DC_DOTS
         case "$c" in
             [*?[]*/*) [ "${DC_DOTS:-0}" = 1 ] || pw= ;;
         esac
-        # a zsh group or an extglob one (`@(…)`, `+(…)`) leading the name
-        # (`~/(.c|x)laude`, `~/@(.c|x)laude`) is judged under a `/` parent
-        # only; a relative one (`(.c|x)laude`) is the cwd's own name, and a
-        # bare `(` is a subshell
         case "$pf:$c" in
             /:*) ;;
             *:'('*|*:[@+!]'('*) pw= ;;
         esac
-        # a bare `-` with no option letter is not an attached option value
-        # (`grep -e -*c*`), so a glob-led name after it is no dot-name
         case "$pf:$c" in
             *-:[*?[]*) pw= ;;
         esac
         if [ "$pw" = x ] && _dc_can_be_claude "$c"; then
-            # a span may hold a `/` (`.cl`cat /etc/x`ude`), and text in it
-            # (`**`.claude/settings.json`**`) is kept on a line of its own,
-            # folded too (`.$(echo ~/.cl*)/x`)
             case "$c" in
                 */*)
                     _dc_name_fold "${c#?}"
@@ -3400,13 +2800,9 @@ _dc_fold_one() {
             esac
             c=.claude
         else
-            # a name that does not fold is not passed over whole: a span in
-            # it is read again from its opening, so a name inside it
-            # (`$(echo ~/.cl*)/x`) is still folded
             # shellcheck disable=SC2016 # literal `$(`/`${` pattern bytes, not expansion
             case "$c" in
                 '('*|[@+!]'('*)
-                    # a group's alternatives are names too (`(.*)`)
                     pw=${c%%'('*}'('
                     t=${c#"$pw"}$t c=$pw
                     ;;
@@ -3425,8 +2821,6 @@ _dc_fold_one() {
     _DCF=$_DCO$_DCK
 }
 
-# _dc_ow TEXT — ow, the last word of _dc_name_fold's out, once TEXT is
-# appended to out. `%` takes the shortest suffix, so only TEXT's tail is read.
 _dc_ow() {
     local p=${1%[[:space:]=:<>|;&(\`]*}
     if [ "$p" = "$1" ]; then
@@ -3436,10 +2830,6 @@ _dc_ow() {
     fi
 }
 
-# _dc_receiver SEG — 0 when the command SEG (leading assignments skipped)
-# only reads its stdin as data: `cat`, `tee`, `git commit`, `gh pr|issue|
-# release|api`. rcv is its command word. An interpreter, or a git alias
-# (`git -c alias.x='!bash' x`), may run the text, so it is not data.
 _dc_receiver() {
     local -a ws
     local i=0
@@ -3449,7 +2839,6 @@ _dc_receiver() {
         case "${ws[i]}" in [a-z_]*=*) i=$((i + 1)) ;; *) break ;; esac
     done
     [ "$i" -lt "${#ws[@]}" ] || return 1
-    # only the system copy: `/tmp/cat` may be anything
     rcv=${ws[i]}
     case "$rcv" in /bin/*|/usr/bin/*) rcv=${rcv#/usr} rcv=${rcv#/bin/} ;; esac
     case "$rcv" in
@@ -3461,15 +2850,6 @@ _dc_receiver() {
     esac
 }
 
-# _dc_data_bodies TEXT RAW — _DCNB is TEXT (the lowercased, quote-stripped
-# RAW) with the lines of each quoted heredoc body read as data (see
-# _dc_receiver; also `"$(cat <<'X'` inside such a command) blanked, and
-# _DCBD is those body lines with every other line blanked: the shell never
-# globs such a body, so only main's spellings are folded in it. Returns 1
-# when there is no such body. A line misread as body only falls back to
-# main's reading. A body piped on, or read by anything else (an
-# interpreter, `<(…)`, `eval "$(cat …)"`), may be run, so it is folded in
-# full like any other line.
 _dc_data_bodies() {
     local d=' ' s=$2 line l2 end='' dash='' w seg pre rcv out='' bd='' hre
     local bb='' bo='' bs='' u ure ore lre fdre tg='' t
@@ -3481,21 +2861,13 @@ _dc_data_bodies() {
         s=${s#*"${BASH_REMATCH[0]}"}
     done
     [ "$d" != ' ' ] || return 1
-    # a name also used by an unquoted heredoc is never read as data: the
-    # quote-stripped TEXT cannot tell the two occurrences apart. Names are
-    # taken from every line of RAW outside a heredoc body (a body ends at
-    # its name, tabs stripped or not, which only ever ends it early)
     u=' '
     ure='<<-?[[:space:]]*([A-Za-z0-9_]+)'
-    # a name counts only when it is the whole delimiter word, read with its
-    # quotes stripped (`'EOF'-X` is `EOF-X`, never `EOF`)
     ore='(^|[^<])<<-?[[:space:]]*([A-Za-z0-9_]+)([[:space:];&|)>][^<]*)?$'
     lre='<<(-?)[[:space:]]*([a-z0-9_]+)([[:space:];&|)>][^<]*)?$'
     while IFS= read -r line || [ -n "$line" ]; do
         if [ -n "$end" ]; then
             l2=${line#"${line%%[!$'\t']*}"}
-            # TEXT has `\`-newlines joined, which a quoted body keeps, so a
-            # body line ending in `\` swallows the end line after it there
             [ "$l2" != "$end" ] || { [ -z "$bs" ] || return 1; end=''; }
             bs=''
             case "$line" in *\\) bs=1 ;; esac
@@ -3530,21 +2902,14 @@ _dc_data_bodies() {
         dash=${BASH_REMATCH[1]} w=${BASH_REMATCH[2]}
         case "$d" in *" $w "*) ;; *) continue ;; esac
         case "$u" in *" $w "*) continue ;; esac
-        # a body piped on (`| bash`), or written into a process substitution
-        # or a file descriptor other than stdout/stderr (`> >(bash)`, `>&3`,
-        # `>&10`, `>&$fd`), is not data; one written to a file is judged
-        # below, where the file's name is looked for again
         case "${line##*<<}" in *'|'*) continue ;; esac
         case "$line" in *'>('*|*/dev/fd/*|*/proc/*/fd*) continue ;; esac
         [[ ! $line =~ $fdre ]] || continue
-        # a second heredoc on the line has a body of its own before this one
-        # (`cat <<LIVE <<'DATA'`), which blanking up to this name would hide
         case "${line%<<*}" in *'<<'*) continue ;; esac
         seg=${line%<<*}
         pre=${seg%"${seg##*[;\&|(]}"}
         seg=${seg#"$pre"}
         _dc_receiver "$seg" || continue
-        # a `$(cat <<'X'` body is the text of the command it sits in
         if [ "${pre%\$\(}" != "$pre" ]; then
             pre=${pre%\$\(}
             pre=${pre##*[;\&|(]}
@@ -3554,8 +2919,6 @@ _dc_data_bodies() {
             case "$pre" in *'(') continue ;; esac
         fi
         end=$w
-        # the files the body is written to: each `>`/`>>` target, and tee's
-        # operands (leaf names only)
         s=$line
         while [[ $s =~ \>[\>\|]?[[:space:]]*([^[:space:]\;\&\|\<\>\(\)]+) ]]; do
             tg="$tg ${BASH_REMATCH[1]##*/}"
@@ -3570,13 +2933,6 @@ _dc_data_bodies() {
     done <<< "$1"
     [ -z "$bb" ] || { out=$out$bo bd=$bd$bb _DCNB=x; }
     [ -n "$_DCNB" ] || return 1
-    # outside the bodies: a group or loop closed and then piped or
-    # redirected (`} | bash`, `done >&3`) may run a body inside it, and a
-    # receiver rebound by name (any PATH mention, an alias, `hash`,
-    # `enable`, a function, or code pulled in by `.`, `source` or `eval`)
-    # is not the receiver, and stdout rerouted for the rest of the command
-    # (`exec >&3`, `coproc`, a process substitution or fd path) may reach a
-    # shell, so nothing is read as data then
     [[ ! $out =~ (^|[;\&[:space:]])(\}|\)|done|fi|esac)[[:space:]]*([0-9]*[\<\>]|\|) ]] || return 1
     [[ ! $out =~ (^|[^a-z0-9_])(alias|hash|enable|function|exec|coproc)([^a-z0-9_]|$) ]] || return 1
     case "$out" in *'>('*|*/dev/fd/*|*/proc/*/fd*) return 1 ;; esac
@@ -3585,21 +2941,12 @@ _dc_data_bodies() {
     u='(^|[;&|({[:space:]])\.[[:space:]]+[^=!<>|&[:space:]]'
     [[ ! $out =~ $u ]] || return 1
     [[ ! $out =~ (^|[^a-z0-9_])(cat|tee|git|gh)[[:space:]]*\([[:space:]]*\) ]] || return 1
-    # A name spelled through an expansion (`PA${x}TH=`,
-    # `declare PA$'T'H`, `printf -v`, `read`, `declare -n`) can rebind the
-    # receiver unseen, so any `$` or backtick outside the bodies voids the
-    # data read; the `$(cat <<` that opens a body inside a message is not one
     u=${out//\$(cat <</}
     u=${u//\$(\/bin\/cat <</}
     u=${u//\$(\/usr\/bin\/cat <</}
     case "$u" in *'$'*|*'`'*) return 1 ;; esac
-    # A body the command can run is not data — any shell or
-    # interpreter word in the command, or the file the body was written to
-    # named again (`> /tmp/x.sh` … `/tmp/x.sh`, `chmod +x x.sh; ./x.sh`)
     u='(^|[^-a-z0-9_.])(bash|sh|zsh|dash|ksh|mksh|ash|fish|python[0-9.]*|node|nodejs|perl|ruby|php|deno|bun|lua|tclsh|osascript)([^-a-z0-9_]|$)'
     [[ ! $out =~ $u ]] || return 1
-    # each separator becomes two spaces, so a match consumes only its own
-    # and adjacent names (`>x.sh;x.sh`) both count
     u="  ${out//[^a-z0-9_.+-]/  }  "
     read -r -a tw <<< "$tg"
     for t in ${tw[@]+"${tw[@]}"}; do
@@ -3609,11 +2956,6 @@ _dc_data_bodies() {
         s=${u//" $t "/}
         [ $(( (${#u} - ${#s}) / (${#t} + 2) )) -lt 2 ] || return 1
     done
-    # J1909 B3: a word with a glob (`gx.s?`, `/tmp/d/gx.*`, `./gx.[s]h`) can
-    # name the file again too. Each such word's leaf is matched against each
-    # written leaf, as the literal names are; a leaf with an extglob group
-    # (`gx.@(sh)`, `|` split or not) is not modelled, so it counts (fail
-    # closed).
     if [ -n "$tg" ]; then
         case $- in *f*) s=1 ;; *) s=0 ;; esac
         set -f
@@ -3631,13 +2973,7 @@ _dc_data_bodies() {
     _DCNB=$out _DCBD=$bd
 }
 
-# _dc_unquoted TEXT — _DCU is TEXT with each quoted span ('…', "…" and a
-# backslash-escaped character) written as `*`: it is literal to the shell,
-# but it may sit inside a name (`.c'l'(a)ude`), so it stands for any text and
-# a name it is part of can still fold. A quoted `"$home"`/`"${home}"` is
-# written `$home`, the home parent it is.
 _dc_unquoted() {
-    # LC_ALL first, on its own: `n` is a byte count only once it is in force
     local LC_ALL=C
     local s=$1 i=0 n=${#1} ch q='' qs=0 sp
     _DCU=''
@@ -3650,9 +2986,6 @@ _dc_unquoted() {
                     \"\\) i=$((i + 1)) ;;
                     "''"|'""')
                         sp=${s:qs:i-1-qs} q=''
-                        # a span that leads a name and starts with neither a
-                        # `.` nor (in `"…"`) an expansion is no dot-name:
-                        # `_`, so `"## "$(x)` is not read as one
                         # shellcheck disable=SC2016 # the literal `$home` text
                         case "$ch:$sp" in
                             '":$home'|'":${home}') _DCU=$_DCU'$home' ;;
@@ -3680,43 +3013,15 @@ _dc_unquoted() {
                 ;;
         esac
     done
-    # an unclosed quote runs to the end
     [ -z "$q" ] || _DCU=$_DCU'*'
 }
 
-# _verb_segment TEXT VERB_GREP_PATTERN — the single shell "segment" of TEXT
-# containing a match for VERB_GREP_PATTERN, split on `;`, `&` (covers `&&`
-# too — each `&` is its own split point), `|` and `#`:
-# a mode-check that scanned the WHOLE command let a
-# chained or commented trailing token spoof it via a coincidental
-# ` -t`/` -c`/` -l`/` -v` elsewhere in the text — `tar -xzf a.tgz -C
-# ~/.claude; ls -t` false-ALLOWED because `ls -t`'s `-t` read as tar's own
-# list-mode flag. Falls back to the whole text if no segment matches (should
-# not happen — the caller already matched the same pattern against the
-# whole text), never to an empty result. This and
-# _tar_verb_mode/_unzip_verb_mode serve PowerShell only: a Bash command goes
-# through _tok_verb_write, which judges EVERY matching segment, not the first.
 _verb_segment() {
     local seg
     seg=$(printf '%s' "$1" | tr ';&|#' '\n' | grep -E "$2" | head -1)
     [ -n "$seg" ] && printf '%s' "$seg" || printf '%s' "$1"
 }
 
-# _tar_verb_mode CMD_N — CMD_N is the case-preserved command text. Returns
-# 0 (a candidate write) unless the tar/gtar/bsdtar segment (see
-# _verb_segment above) names tar's CREATE (`-c`/`--create`) or LIST
-# (`-t`/`--list`) mode, or an old-style clustered option (`tar cf …`,
-# `tar tvf …`) whose first letter is `c`/`t` — none of those write into a
-# destination directory (`tar -czf out.tgz .claude` and
-# `tar -tf a.tar .claude/` archive/list `.claude`'s CONTENTS, they do not
-# write into it, and were false-denied).
-#
-# Checked on the CASE-PRESERVED text, not the lowercased CMD_LC
-# has_write_verb_or_target_flag otherwise uses: tar's create flag is
-# lowercase `-c`, distinct from the (uppercase) `-C` directory flag
-# changes_directory() already recognizes. Case-folding first would conflate
-# them — a command using only `-C` (extract-into-a-dir) would then read as
-# `-c` (create) and be wrongly excluded, a bypass.
 _tar_verb_mode() {
     local seg
     seg=$(_verb_segment "$1" '(^|[^a-zA-Z0-9_])(g?tar|bsdtar)([^a-zA-Z0-9_]|$)')
@@ -3730,15 +3035,6 @@ _tar_verb_mode() {
     return 0
 }
 
-# _unzip_verb_mode CMD_LC — 0 (a candidate write) unless the unzip segment
-# (see _verb_segment above) names unzip's own LIST (`-l`), TEST (`-t`) or
-# verbose-list (`-v`) mode AS ITS FIRST FLAG. The
-# first-flag requirement is deliberate: `unzip -o a.zip -d ~/.claude -x -v`
-# is a genuine extraction (destination `-d`, overwrite `-o`) that merely
-# also passes `-v` — a bare "anywhere in the segment" check read that
-# trailing `-v` as unzip's list mode and false-ALLOWED it. `unzip -l
-# a.zip .claude/*` (mode flag first) still excludes correctly. Unlike tar,
-# none of unzip's own flag letters collide across case, so CMD_LC is fine.
 _unzip_verb_mode() {
     local seg
     seg=$(_verb_segment "$1" '(^|[^a-z0-9_])unzip([^a-z0-9_]|$)')
@@ -3748,20 +3044,11 @@ _unzip_verb_mode() {
     return 0
 }
 
-# _gh_write_text TEXT — 0 when the lowercased TEXT holds a `gh` word followed
-# by a subcommand that writes files into a directory or path operand: `release
-# download` and `run download` (-D/--dir, -O/--output), `attestation download`
-# (the cwd), `gist clone` and `repo clone` (a directory operand). The words
-# between `gh` and the subcommand (`-R o/r`) are not parsed.
 _gh_write_text() {
     local re='(^|[^a-z0-9_])gh([^a-z0-9_].*)?[^a-z0-9_-]((release|run|attestation)[[:space:]]+([^;&|]*[[:space:]])?download|(gist|repo)[[:space:]]+([^;&|]*[[:space:]])?clone)([^a-z0-9_-]|$)'
     [[ $1 =~ $re ]]
 }
 
-# _tok_gh_write — 0 (a candidate write) when some Bash segment runs the gh
-# write subcommands _gh_write_text names, or runs `gh` with a word the shell
-# expands (`gh release $v …`): the subcommand cannot be read, so it fails
-# closed. TOK=0 is a candidate write too.
 _tok_gh_write() {
     local k=0 sg s
     local -a segtxt segx
@@ -3783,51 +3070,8 @@ _tok_gh_write() {
     return 1
 }
 
-# has_write_verb_or_target_flag CMD_LC CMD_N — a copy/move/link/extract/
-# checkout-shaped verb, or a `-t`/`--target-directory` flag (rule 2's verb
-# list). CMD_N is the case-preserved text, needed only for tar's own
-# create/list-mode check above.
-#
-# The word boundary on both sides is the COMPLEMENT of a word character, not
-# a list of shell metacharacters: an enumerated class missed
-# `(`, `\`, `"` and `'` in turn, and whatever it omits next is the next
-# bypass. Any non-word character before the verb now counts, at the cost of
-# over-matching a word that merely ends a token (`-cp`, `x.tee`) — which only
-# denies when a `.claude` destination is named too, i.e. fail-closed.
-#
-# tar/gtar/bsdtar/unzip/checkout/restore: the same
-# blunt verb-name list, widened to the extract and checkout tools that
-# clobber a directory without naming settings.json in the text —
-# `git checkout <ref> -- .claude`, `tar -x -C .claude`, `unzip -d .claude`.
-# This is the SAME shape as the existing cp/mv/install/rsync/ln/dd/tee list
-# (an allowlist of known destructive verb spellings), not the
-# metacharacter-boundary enumeration ruled against above — so it stays
-# in scope for the "no more parsing" decision. gtar/bsdtar are the two other
-# common tar spellings; before this they denied only by accident, via a
-# `.tar`-suffixed archive-filename argument matching the bare `tar` word.
-# tar's own directory flag happens to be spelled `-C`, which
-# changes_directory() already treats as a directory-move signal for
-# `git -C`/`env -C`/`make -C`; that rule cannot tell tar's self-targeting
-# `-C .claude` apart from an unrelated cwd shift, so it also denies a
-# worktree's own `tar -x -C .claude` — an accepted, documented false deny
-# (test 136), the same shape as the cd/pushd precedent above.
-#
-# checkout/restore additionally require a `git` word in the SAME segment
-# (see _verb_segment above): unlike cp/mv/tar/
-# unzip, these are common English words that show up as ordinary
-# filenames/arguments (`~/.claude/commands/checkout.md`, `grep -rn restore
-# ~/.claude/skills`), and a bare-word match false-denied a plain read of
-# one. Scoped to the segment, not just loose whole-text co-occurrence — `cat
-# ~/.claude/checkout.md && git status` has "git" only in a LATER, unrelated
-# segment and must stay allowed. `git -C <dir> checkout` and
-# `git --work-tree=. checkout` both still count (same segment); the
-# `.claude/worktrees/` path-stripping above is what excludes an ordinary
-# cross-worktree `-C` reference, not this check.
 has_write_verb_or_target_flag() {
     local c="$1" n="$2" out seg
-    # These verbs are judged per word on Bash (_tok_part_write), so a verb that
-    # is only a hyphen/dot part of a filename (`x-install-record.md`) is not read
-    # as the verb.
     local re_vb='(^|[^a-z0-9_])(cp|mv|install|rsync|dd|tee|truncate)([^a-z0-9_]|$)'
     out=$(printf '%s' "$c" | grep -E "$re_vb") || true
     if [ -n "$out" ]; then
@@ -3835,8 +3079,6 @@ has_write_verb_or_target_flag() {
         _tok_part_write "$re_vb" && return 0
     fi
 
-    # ln is judged per word on Bash (_tok_ln_write), so another
-    # program's `-ln` flag cluster is not read as the link verb.
     local re_ln='(^|[^a-z0-9_])ln([^a-z0-9_]|$)'
     out=$(printf '%s' "$c" | grep -E "$re_ln") || true
     if [ -n "$out" ]; then
@@ -3844,10 +3086,6 @@ has_write_verb_or_target_flag() {
         _tok_ln_write "$re_ln" && return 0
     fi
 
-    # A Bash command is judged per segment from its tokens (_tok_verb_write);
-    # a Bash command the tokenizer could not vouch for (TOK=0)
-    # is a candidate write, never sent back to the text scan it replaces.
-    # PowerShell keeps the _verb_segment text scan.
     local re_tar='(^|[^a-z0-9_])(g?tar|bsdtar)([^a-z0-9_]|$)'
     local re_unzip='(^|[^a-z0-9_])unzip([^a-z0-9_]|$)'
     local re_co='(^|[^a-z0-9_])(checkout|restore)([^a-z0-9_]|$)'
@@ -3888,8 +3126,6 @@ has_write_verb_or_target_flag() {
         [ -n "$out" ] && return 0
     fi
 
-    # A command word no verb list can read, in a segment that
-    # names a .claude directory, is a write: fail closed.
     if [ "$tool_name" = Bash ]; then
         _tok_unjudged_verb "$c" "$n" && return 0
     fi
@@ -3897,12 +3133,6 @@ has_write_verb_or_target_flag() {
     return 1
 }
 
-# lex_resolve BASE OP — join OP onto BASE (OP itself, if already absolute)
-# and collapse `.`/`..` components as plain text, the way a shell would
-# resolve the path, with NO filesystem access: a
-# relative destination operand is judged by where it lexically lands, not
-# by whether it merely contains `..`, so `../other` (stays under
-# `worktrees/`) and `../..` (climbs out of it) resolve to different places.
 lex_resolve() {
     local base="$1" op="$2" joined part n=0
     local -a out
@@ -3911,11 +3141,6 @@ lex_resolve() {
         *) joined="$base/$op" ;;
     esac
     local IFS=/
-    # Unquoted word-splitting on $joined also
-    # triggers pathname expansion on any segment containing a glob char,
-    # against the HOOK PROCESS's own cwd (unrelated to the path being
-    # resolved) — `set -f` keeps this loop the filesystem-blind textual
-    # split the function promises.
     set -f
     for part in $joined; do
         case "$part" in
@@ -3938,21 +3163,9 @@ lex_resolve() {
     [ -n "$res" ] && printf '%s\n' "$res" || printf '/\n'
 }
 
-# has_unquoted_brace_group TEXT — a single, non-nested `{…,…}` brace pair in
-# the (already quote/escape-stripped) command text:
-# `.{,.}/.{,.}/settings.json` hides an arbitrary `../` climb from
-# every OTHER check in this file, none of which expand braces. Never
-# expanded here either — a match just denies outright, the same fail-closed
-# shape as an unresolvable canon().
 has_unquoted_brace_group() {
     [[ "$1" =~ \{[^{}]*,[^{}]*\} ]]
 }
-# has_brace_climb_word WORD — ONE word that
-# is a path (has a `/`), holds a `{…,…}` group, and could expand to a `..`
-# component — a literal `..`, a `.` inside a group alternative, or a `.` beside
-# a group with an EMPTY alternative (`.{x,}.` -> `..`). Judged per word, never
-# on the whole text, and whatever the leaf spells (`sett{ings,x}.json` names
-# no settings file the text search could find).
 has_brace_climb_word() {
     local w="$1"
     case "$w" in */*) : ;; *) return 1 ;; esac
@@ -3963,22 +3176,6 @@ has_brace_climb_word() {
     return 1
 }
 
-# changes_directory CMD_LC CMD_N — a cd/pushd/popd word anywhere in the
-# command, with the same complement-of-a-word-character boundary as the verb
-# list, or a `-C <dir>` / `--chdir` word (`git -C`, `make -C`, `env -C`),
-# which moves the target the same way. `-C` is matched on the case-preserved
-# text CMD_N, so a lowercase `-c` (`bash -c`) is not one.
-#
-# tar/unzip naming a `.claude` destination (`tar -C .claude`, `tar --directory
-# .claude`, `unzip -d .claude`) no longer need THIS function to be caught at
-# all: has_write_verb_or_target_flag() now matches the bare
-# `tar`/`unzip` word regardless of which directory flag it uses, so rule 2
-# (mentions_dot_claude_dir_dest + has_write_verb_or_target_flag) denies them
-# directly. tar's `-C` spelling happens to ALSO match this function's own
-# `-C` case, which additionally voids the worktree-relative exemption for a
-# worktree's own `tar -C .claude` — an accepted, documented false deny (test
-# 136) — but that is a side effect of the shared `-C` spelling, not something
-# this function needed to grow to close the residual.
 changes_directory() {
     local out
     out=$(printf '%s' "$1" | grep -E '(^|[^a-z0-9_])(cd|pushd|popd)([^a-z0-9_]|$)') || true
@@ -3987,8 +3184,6 @@ changes_directory() {
     [ -n "$out" ]
 }
 
-# _exp_home W — sets _EH to W with a leading $HOME, ${HOME} or ~ replaced by
-# $HOME's value (text only; the hook never sees the shell's expansion).
 _EH=''
 _exp_home() {
     # shellcheck disable=SC2088,SC2016 # `~/` and `$HOME` are matched as the literal text typed
@@ -4001,18 +3196,6 @@ _exp_home() {
     esac
 }
 
-# _settings_leaf_candidates LEAF GLOB — sets _SLC to the settings leaf names
-# (settings.json, settings.local.json) LEAF could spell when it is not
-# literally one of them, empty when it cannot. Two shapes:
-#   alias  a Windows spelling of the same file, taken through a symlinked
-#          .claude: a trailing dot or space (`settings.json.`), an NTFS
-#          stream suffix (`settings.json::$DATA`, everything from the first
-#          `:`), an 8.3 short name (`SETTIN~1.JSO`; either file, so both).
-#   glob   (GLOB=1, the word carried an unquoted glob) a pattern that matches
-#          a settings name. A `{…}` group is read as `*` (a superset of its
-#          alternatives), so `sett{ings,x}.json` is `sett*.json`: deny-lean,
-#          no brace expansion (#1494/#1501 style). Case-insensitive.
-# Judged on the leaf alone; the caller resolves its directory.
 _SLC=''
 _settings_leaf_candidates() {
     local leaf="$1" glob="$2" a pat pre rest nc=0 n
@@ -4038,13 +3221,6 @@ _settings_leaf_candidates() {
     fi
     if [ "$glob" = 1 ]; then
         pat=$leaf
-        # An extglob group with its operator (`@(…)`, `+(…)`,
-        # `!(…)`, `?(…)`, `*(…)`) is read as `*`, a superset of what it
-        # matches (`!(x)` included); a stray `(` or `)` (a group the
-        # fallback split cut) is `*` too. The fold runs from a group's
-        # operator to the LAST `)` on purpose: one `*` for all of it is a
-        # superset however groups nest or hold `|` (J1909 B1; a first-`)`
-        # fold would keep `|c` of `@(a|b@(x)|c)` as literal text).
         while :; do
             case "$pat" in *'('*) : ;; *) break ;; esac
             pre=${pat%%'('*}
@@ -4060,16 +3236,6 @@ _settings_leaf_candidates() {
             case "$rest" in *'}'*) pat="$pre*${rest#*'}'}" ;; *) pat="$pre*$rest" ;; esac
         done
         pat=${pat//\}/*}
-        # A leaf of `*` only (`.claude/*`) is the directory glob the older
-        # checks already judge (it false-denied
-        # `unzip -l a.zip .claude/*`, test 145). Any other wildcard leaf
-        # (`????????.????`) can spell a settings name and is matched below.
-        # J1909 B1: a pattern that is all stars only because extglob groups
-        # folded into them (`@(settings)@(.json)`, `@(settings).js@(on)`
-        # under the greedy fold) is no directory glob: it is kept, and so
-        # matches both names (fail closed). Only a group with its operator
-        # counts: a bare `(` or `)` (a fallback-split `) || true`) opens no
-        # group, so it stays the directory glob it was.
         case "$pat" in *[!*]*) : ;; *) case "$leaf" in *[@+!?*]'('*) : ;; *) pat='' ;; esac ;; esac
         case "$pat" in
             *[*?[]*)
@@ -4092,11 +3258,6 @@ tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null || tr
 cwd=$(printf '%s' "$input" | jq -r '.tool_input.cwd // .cwd // empty' 2>/dev/null || true)
 [ -n "$cwd" ] || cwd="$PWD"
 
-# nested_wt_primary — set only when $cwd is itself inside a linked
-# worktree's own container path (<primary>/.claude/worktrees/<name>/…);
-# then it is that <primary> root, used below to spot
-# a relative destination that climbs back OUT of worktrees/ into the
-# primary's own .claude — text-only, no filesystem access.
 nested_wt_primary=""
 case "$cwd" in
     */.claude/worktrees/*) nested_wt_primary=${cwd%%/.claude/worktrees/*} ;;
@@ -4105,24 +3266,10 @@ esac
 if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
     cmd_n=$cmd
-    # A heredoc body is DATA, not a write. shfmt's command
-    # positions (scripts/lib/bash-ast.sh) are bash's own parse, so they settle
-    # what the hand tokenizer could not (`<<` in arithmetic, a
-    # backslash-newline delimiter). When EVERY command is a bare `cat` with no
-    # prefix assignment or wrapper, and every heredoc body is literal (quoted
-    # delimiter, no expansion, no backslash: shfmt reads a backslash-newline
-    # delimiter differently from bash; a command text holding a backslash-newline
-    # is never cleared, shfmt drops it from the body), and every other redirect is a plain
-    # `>` / `>>` to a literal non-/dev, non-/proc path (an fd dup or /dev/fd
-    # may name a settings file opened earlier), the body cannot run or reach a
-    # file but through the command's own words, so the scan below reads those
-    # words and redirects only. Any other consumer (a shell, an interpreter, `read`,
-    # `patch`, `xargs`, ...) keeps the whole text. A parse failure keeps it too;
-    # no shfmt keeps it and the deny names shfmt (SHFMT_NOTE).
     SHFMT_NOTE=0
     hd_bsnl=$'\\\n'
     case "$cmd" in
-        *"$hd_bsnl"*) ;; # a backslash-newline can join a body line into the delimiter: keep the whole text
+        *"$hd_bsnl"*) ;;
         *'<<'*)
             if { [ -r "$SCRIPT_DIR/../lib/bash-ast.sh" ] && . "$SCRIPT_DIR/../lib/bash-ast.sh"; } 2>/dev/null; then
                 hd_rc=0
@@ -4151,27 +3298,13 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             fi
             ;;
     esac
-    # _cd_bases — CD_B lists the directories a cd/pushd in the
-    # command can move a later relative word to (the PreToolUse cwd itself
-    # aside), so `cd ~/.claude && echo x > sett*.json` judges its glob leaf
-    # where it lands. Each cd joins its target onto every base so far (kept
-    # as a union: `cd a || cd b` may take either); a bare cd is $HOME. A
-    # popd, `cd -`, a target with a `$`, backtick or glob, or more than 16
-    # bases sets CD_UNK, and a relative variant leaf then fails closed.
-    # J1909 B2: a `..` in a target (a symlinked parent climbs elsewhere)
-    # and a CDPATH set anywhere (in the text or this environment: `cd .claude`
-    # may then land under it) leave the cwd unproven, CD_UNK too. Computed
-    # before the interpreter bodies below, which run AFTER the cd (`cd
-    # ~/.claude && eval '…'`): each body's run inherits CD_B and CD_UNK
-    # (HIMMEL_LSB_CDB, newline-joined, and HIMMEL_LSB_CDUNK), so its own
-    # relative leaves are judged under the same bases.
     CD_B=() CD_UNK=${HIMMEL_LSB_CDUNK:-0} CD_DONE=0
     if [ -n "${HIMMEL_LSB_CDB:-}" ]; then
         while IFS= read -r w; do
             [ -z "$w" ] || CD_B[${#CD_B[@]}]=$w
         done <<< "$HIMMEL_LSB_CDB"
     fi
-    _cd_add() { # _cd_add TARGET — every base TARGET can move to
+    _cd_add() {
         local t b
         local -a nb
         case "/$1/" in */../*) CD_UNK=1; return 0 ;; esac
@@ -4200,8 +3333,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 i=$((i + 1))
             done
         else
-            # the fallback has no segments: `;&|` end one; noglob, as in
-            # the operand scan below
             case $- in *f*) _had_noglob=1 ;; *) _had_noglob=0 ;; esac
             set -f
             for w in ${cmd_n//[;&|]/ ; }; do
@@ -4218,7 +3349,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 popd) CD_UNK=1 ;;
                 cd|pushd)
                     t='~' j=$((i + 1))
-                    # a target the tokenizer cut off (`cd $(…)`) is unknown
                     if [ "$TOK" = 1 ]; then
                         # shellcheck disable=SC2016 # literal separator text
                         case "${ST_SEP[sg[i]]-}" in '$('|'`'|'<('|'>(') t='' CD_UNK=1 ;; esac
@@ -4239,9 +3369,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             i=$((i + 1))
         done
     }
-    # ST_LW holds the lowercased words: the lowercased text tokenizes to the
-    # same words and segments (case never changes how bash splits), so a
-    # second pass over it costs no fork, where a `tr` per word did (J1242).
     if [ "$tool_name" = Bash ]; then
         st_lower "$cmd"
         if st_tokenize "$ST_LOWER"; then
@@ -4251,12 +3378,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 if [ "$ST_ANSIC" = 0 ]; then TOK=1; else TOK_ANSIC=1; fi
             fi
         fi
-        # An extglob group (`@(…)`, `+(…)`, `!(…)`, `?(…)`,
-        # `*(…)`) is one glob word to bash, but the tokenizer ends the word at
-        # the `(` and opens a subshell. A segment cut by `(` whose last word
-        # ends in one of those operators is such a group (with a space between
-        # them, bash refuses it as a syntax error; a lone `!` is negation), so
-        # the command goes to the fallback, which reads every word as a glob.
         if [ "$TOK" = 1 ]; then
             widx=0
             while [ "$widx" -lt "$ST_N" ]; do
@@ -4267,21 +3388,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 widx=$((widx + 1))
             done
         fi
-        # The body of a `bash/sh/zsh/dash -c` or an `eval` is ONE
-        # quoted word to the tokenizer, so its words never carry their own
-        # glob flag (ST_G) and the glob/brace leaf and `.claude` fold checks
-        # below never see `~/.claude/sett*s.json` inside it. The shell reads
-        # that body as a command of its own, so this hook judges it as one:
-        # each body goes through this same hook in a run of its own (same cwd,
-        # same env) before anything below can allow. Bodies are never joined,
-        # so an open heredoc in one cannot swallow the next (CR round 1).
-        # Nesting recurses one level per
-        # body; each level is a strict substring of the last, so it ends. A
-        # command the tokenizer could not vouch for (TOK=0) needs none of
-        # this: its fallback splits the quote-stripped text and treats every
-        # word as a glob already.
         if [ "$TOK" = 1 ]; then
-            # J1909 B2: a body after a cd runs where the cd moved it
             case "$ST_LOWER" in *cd*|*pushd*|*popd*) _cd_bases ;; esac
             cdb=''
             for w in ${CD_B[@]+"${CD_B[@]}"}; do cdb=$cdb$w$'\n'; done
@@ -4289,7 +3396,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             case "$idepth" in '' | *[!0-9]*) idepth=0 ;; esac
             itally=''
             [ "$idepth" = 0 ] || itally=${HIMMEL_LSB_TALLY-}
-            # _lsb_spend — count one spawn; fails once the tree is over 16
             _lsb_spend() {
                 local spent
                 if [ -z "$itally" ]; then
@@ -4302,7 +3408,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 spent=${spent//[!0-9]/}
                 [ -n "$spent" ] && [ "$spent" -le 16 ]
             }
-            # _lsb_body BODY — judge BODY as a command in a run of its own
             _lsb_body() {
                 [ -n "$1" ] || return 0
                 if [ "$idepth" -ge 3 ]; then
@@ -4323,14 +3428,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     exit 2
                 fi
             }
-            # _envs_decode TEXT — decode GNU `env -S` TEXT (escapes \c \f \n
-            # \r \t \v \# \$ \_ \\ \' \" and ${NAME}) into shell text that
-            # reads back as the same argv: each literal run single-quoted,
-            # each ${NAME} left as a "${NAME}" expansion for the judge, an
-            # unquoted `\_` a word break. Returns 1 (ENVS_BODY unset) for
-            # anything it does not fully model — an unknown escape, `\c`, a
-            # `$` that is not `${NAME}`, a word-leading `#`, an unterminated
-            # quote — so the caller stays fail-closed.
             # shellcheck disable=SC1003,SC2016 # literal \ $ and ' bytes
             _envs_decode() {
                 local LC_ALL=C t=$1 n k=0 c e st=u lit='' out='' w='' inw=0 name rest q="'"
@@ -4388,11 +3485,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 done
                 [ "$st" = u ] || return 1
                 _envs_endword
-                # env splices the decoded words back into its own argv and
-                # getopt re-parses them, so a first word that is an env option
-                # (-S, -C, -i, -u, --split-string...) or a NAME=VALUE
-                # assignment is env's own, not the command: refused by shape
-                # (J2374; env's options are not modelled inside -S text)
                 case "$ENVS_FIRST" in -* | *=*) return 1 ;; esac
                 ENVS_BODY=$out
             }
@@ -4408,11 +3500,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                         ioa=0
                     elif [ "$iwr" = 1 ] && case "$il" in -* | [0-9]*) true ;; *) false ;; esac; then
                         ! _wrapper_opt_arg "$iwn" "$il" || ioa=1
-                        # `env -S TEXT` splits TEXT into the
-                        # command it runs, so TEXT (glued, or the next word)
-                        # is a body. A short cluster is read up to its first
-                        # letter that takes an argument (-u, -C); every
-                        # `--s…` is a prefix of `--split-string`.
                         if [ "$iwn" = env ]; then
                             ibnext=-1
                             case "$il" in
@@ -4435,11 +3522,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                     done
                                     ;;
                             esac
-                            # env appends every operand after the -S text to
-                            # the words it split, so `env -S 'sh -c' 'BODY'`
-                            # runs BODY as the shell's script and the text
-                            # alone is not the command: refused fail-closed
-                            # (J2374b; a redirect target is not an operand)
                             if [ "$ibnext" -ge 0 ]; then
                                 ik=$ibnext
                                 while [ "$ik" -lt "$ST_N" ] && [ "${ST_S[ik]}" = "$iseg" ]; do
@@ -4450,16 +3532,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                     ik=$((ik + 1))
                                 done
                             fi
-                            # env decodes its own escapes (`\_` is a space)
-                            # and `${VAR}` in TEXT before it splits, which a
-                            # shell read of TEXT does not, so such TEXT is
-                            # decoded and the decoded words are the body;
-                            # what the decoder does not fully model (or a
-                            # nested env) is refused fail-closed
-                            # env re-parses the split words as its own argv, so
-                            # a first word that is an option or NAME=VALUE is
-                            # env's, not the command, whether or not the text
-                            # needed decoding (the decoder re-checks it)
                             ifw=${ibw#"${ibw%%[![:space:]]*}"}
                             ifw=${ifw%%[[:space:]]*}
                             ifw=${ifw//[\'\"]/}
@@ -4473,10 +3545,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                             esac
                             case "$ibw" in
                                 *\\* | *\$\{*)
-                                    # a ${NAME} value is whatever env's own
-                                    # environment holds, which this scan does
-                                    # not know, so it is let through only
-                                    # after a command that cannot run it
                                     if _envs_decode "$ibw" && [ "$ENVS_ENV" = 0 ] \
                                         && { [ "$ENVS_EXP" = 0 ] \
                                             || case "$ENVS_FIRST" in echo | printf | true | false | pwd | test | cat | ls) true ;; *) false ;; esac; }; then
@@ -4517,12 +3585,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                                 [-+]*) iunc=1 ;;
                                 *) [ "$ic" = 0 ] || ibw=$iw; break ;;
                             esac
-                            # J1818b: an option run this scan cannot read with
-                            # certainty (`--`, `-`, `+c`, a combined flag, any
-                            # option after `-c`, a body that starts with `-` or
-                            # `+`) leaves the body undetermined, so the rest of
-                            # the segment, one word per line, is judged as the
-                            # body: fail-closed, the parser does not grow.
                             if [ "$iunc" = 1 ]; then
                                 ibw='' ix=$((ii + 1))
                                 while [ "$ix" -lt "$ST_N" ] && [ "${ST_S[ix]}" = "${ST_S[ii]}" ]; do
@@ -4546,11 +3608,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 _lsb_body "$ibw"
                 ii=$((ii + 1))
             done
-            # A herestring is a shell's script when the shell
-            # reads stdin (`bash -s <<<'…'`), and its text is code when an
-            # eval runs a substitution's output (`eval "$(cat <<<'…')"`).
-            # Whichever word reads it, a command holding a shell, eval, source
-            # or `.` word has every herestring judged as a body too.
             if [ "$ishell" = 1 ]; then
                 ii=0
                 while [ "$ii" -lt "$ST_N" ]; do
@@ -4560,13 +3617,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             fi
         fi
     fi
-    # The shell drops quotes and escapes inside a word (`c\p`, `c""p` and
-    # `settings.js\on` all name what they spell without them), so every
-    # match below runs on the text with those characters removed.
-    # Removing characters never removes a chaining or
-    # redirection metacharacter, so the read-only allowlist only gets
-    # stricter. PowerShell's escape is the backtick, and there `\` is a path
-    # separator: fold it to `/` to match the forward-slash roots (codex-3).
     if [ "$tool_name" = "PowerShell" ]; then
         cmd_n=${cmd_n//$'`\r\n'/}
         cmd_n=${cmd_n//$'`\n'/}
@@ -4574,24 +3624,14 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     else
         cmd_n=${cmd_n//$'\\\r\n'/}
         cmd_n=${cmd_n//$'\\\n'/}
-        # bash's locale string `$"…"` expands like `"…"` (`$""` to nothing),
-        # so a `$` right before a `"` can vanish from the name the shell
-        # writes (`~/.cl$""aude`). Which `$` does depends on quoting this text
-        # no longer shows, so each line holding one is read again with every
-        # such `$` dropped, as an extra line (J1773a). Only those lines: a
-        # copy of the whole command would quadruple the quadratic passes.
         case "$cmd_n" in
             *'$"'*)
-                # sed: bash 3.2 runs a global ${l//\$\"/\"} over a long line
-                # in time quadratic in its matches (4.9 s for 700 on macOS)
                 dq=$(printf '%s\n' "$cmd_n" | LC_ALL=C sed -n '/\$"/{s/\$"/"/g;p;}')
                 cmd_n=$cmd_n$'\n'$dq
                 ;;
         esac
         cmd_n=$(printf '%s' "$cmd_n" | tr -d "\"'\\\\")
     fi
-    # `//` and `/./` name the same path as `/`, so they are collapsed before
-    # any root is matched (`<home>//.claude`, `~/./.claude`).
     while :; do
         case "$cmd_n" in
             *//*) cmd_n=${cmd_n//\/\//\/} ;;
@@ -4599,44 +3639,18 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             *) break ;;
         esac
     done
-    # cmd_n keeps its case for the `-C` flag test; everything else matches
-    # the lowercased text.
     cmd_lc=$(printf '%s' "$cmd_n" | tr '[:upper:]' '[:lower:]')
-    # A glob/brace spelling of a `.claude` component counts as `.claude`,
-    # in each lowercased word and in the text. A quoted glob
-    # never expands, so when the tokenizer vouches only a word carrying an
-    # unquoted glob or a live `$` folds, and the text folds only if one did.
-    # A zsh group or extendedglob operator in such a component (`~/.cl(a|x)ude`)
-    # is a syntax error or literal text to bash, so the tokenizer's reading is
-    # not what zsh runs: when one can be `.claude`, the text layer judges the
-    # folded text (J1680). The tokenizer splits a `$(…)` span into its own
-    # words, so a component led by one with name text after it
-    # (`~/$(printf .cl)aude`) is judged the same way.
-    # Only unquoted text counts: a quoted `(` is literal in both shells, so a
-    # quoted regex (`grep -E 'cp .*(a|b)'`) is not a group. A group leading
-    # the name (`~/(.c|x)laude`) counts under a `/` parent only, as in the
-    # fold: `$((n+1))` and `args=()` are arithmetic and arrays.
     # shellcheck disable=SC2016 # literal backtick in a regex bracket, not expansion
     dc_zre='(^|[/[:space:]=:<>|;&(`])([.{*?[][^/[:space:];&|<>()`]*[(#^~`]|\$\(([^()]|\([^()]*\))*\)[^/[:space:];&|<>()`$])|/[@+!]?\([^/[:space:];&<>()`]*[|)#^~]'
     DC_ZFLIP=0 dc_zf=''
-    # A bare `*`/`?` name matches a dot-name only under dotglob/GLOB_DOTS.
-    # zsh ignores `_` and case in an option name
-    # (`GLOB_DOTS`), bash's GLOBIGNORE turns dotglob on, and any option
-    # setter counts, so a name built from a variable (`setopt glob$x`)
-    # fails closed.
     DC_DOTS=0
     case "${cmd_lc//_/}" in
         *dotglob*|*globdots*|*globignore*|*setopt*|*shopt*|*emulate*|*options\[*|*[[:space:]+-]o[[:space:]]*) DC_DOTS=1 ;;
     esac
-    # a quote inside a span is gone from cmd_lc, so a span the quote
-    # unbalances there (`~/$(printf .cl; : '(')aude`) is read unquoted too
     dc_zq=0
     [[ $cmd_lc =~ $dc_zre ]] && dc_zq=1
     # shellcheck disable=SC2016 # a literal `$(`, not expansion
     case "${ST_LOWER-}" in *'$('*[\'\"\\]*) dc_zq=1 ;; esac
-    # TOK=0 too, unless a heredoc or `$'…'` caused it: a command past the
-    # tokenizer's size cap (8192 bytes) still gets the quote-aware reading,
-    # so padding cannot skip it.
     if [ "$tool_name" = Bash ] && [ "$dc_zq" = 1 ] \
         && [ "$ST_HEREDOC" = 0 ] && [ "$ST_ANSIC" = 0 ]; then
         _dc_unquoted "$ST_LOWER"
@@ -4663,9 +3677,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         done
     fi
     if [ "$dc_fold" = 1 ]; then
-        # a quoted heredoc body read as data keeps main's reading (main's
-        # spellings), the other lines are folded in full, and the two are
-        # joined line by line; a fold never spans a line (AI ruling)
         if [ "$TOK" = 0 ] && [ "$tool_name" = Bash ] \
             && _dc_data_bodies "$cmd_lc" "$cmd"; then
             _DC_MAIN=1
@@ -4679,9 +3690,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             cmd_lc=$_DCF
         fi
     fi
-    # cmd_lc has its quotes stripped, so a quoted `(` or `)` inside a span
-    # (`~/.cl$(printf a; : '(')ude`) unbalances it there; the quote-aware
-    # fold is judged too
     [ "$DC_ZFLIP" = 0 ] || cmd_lc=$cmd_lc$'\n'$dc_zf
 
     mentions_settings=0
@@ -4689,12 +3697,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         *settings.json*|*settings.local.json*) mentions_settings=1 ;;
     esac
 
-    # ANSI-C quoting (`$'\x2e\x2e'`, `settings$'\x2e'json`) spells any byte,
-    # so the text above cannot say what it names. Not decoded: a `$'` beside
-    # any `settings` or `claude` substring is treated as a live mention.
-    # Judged on the raw text — the fold removed the quote —
-    # with line continuations joined first, since bash joins `$\<NL>'` into
-    # `$'` before it reads words.
     ansi_c=0
     cmd_j=${cmd//$'\\\r\n'/}
     cmd_j=${cmd_j//$'\\\n'/}
@@ -4702,16 +3704,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         *"\$'"*)
             case "$cmd_lc" in
                 *settings*|*claude*)
-                    # A `$'` inside quotes (`grep -E 'Passed$'`)
-                    # is text when TOK=1 found no live ANSI-C word and no
-                    # segment can hand the text to a shell that reads it
-                    # again (_tok_no_shell_ok). The tokens come from the
-                    # unjoined text, so a line continuation (`$\<NL>'`)
-                    # keeps the old reading. bash extquote decodes a `$'…'`
-                    # inside a double-quoted `${…}`, which the tokenizer
-                    # does not flag, so a `$'` inside a still-open `${` keeps
-                    # it too (a closed `"${H}:path"` before a quoted `'^$'`
-                    # does not).
                     if [ "$TOK" = 1 ] && [ "$cmd_j" = "$cmd" ] \
                         && ! _ansi_in_param_brace "$cmd" \
                         && _tok_no_shell_ok; then
@@ -4738,38 +3730,9 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         dir_dest=1
     fi
 
-    # Two checks, a symlinked destination and a hidden `..` climb:
-    # neither needs mentions_settings/dir_dest, so
-    # both are judged BEFORE the early exit below that they would otherwise
-    # never reach. One pass over the command's words, gated on a write verb
-    # being present at all.
-    #
-    # A quoted destination containing a space ("my path/s") must stay ONE
-    # word — splitting cmd_n on whitespace (already quote-stripped) breaks
-    # it into two words that name neither the real symlink nor the real
-    # climb target (codex-1 panel finding on this ticket). When the
-    # tokenizer vouched for this command (TOK=1, Bash only),
-    # ST_W still holds cmd's own words, quotes/escapes removed but internal
-    # spaces intact; use those instead. PowerShell and any Bash command the
-    # tokenizer could not vouch for (heredoc, ANSI-C word) fall back to the
-    # whitespace split, same documented ceiling every other TOK=0 fallback
-    # in this file already accepts.
-    # The seen-lists below match case-sensitively even when the launch
-    # environment imported `nocasematch` through BASHOPTS: a word that differs
-    # only in case from one already judged must still be judged (it can name
-    # another file). The lookups are written inline, not in a function, so a
-    # long list is not copied into an argument on every word.
     _NC_ON=0
     if shopt -q nocasematch; then _NC_ON=1; fi
     _COO_SEEN=$'\n'
-    # The forking check of one operand word. A word judged once is judged the
-    # same every time (the verdict reads only the word, $cwd and
-    # $nested_wt_primary, all fixed for the run, and the flag it sets only
-    # ever goes to 1), so a long body that repeats `settings.json` forks once,
-    # not once per line. Only words that reach this fork are listed, which
-    # keeps the list short however many plain words the command carries. A
-    # word holding a newline would match across two entries of the list, so
-    # it is always judged.
     _coo_fork_check() {
         local w="$1" result seen=0
         case "$w" in
@@ -4809,29 +3772,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             /*|[A-Za-z]:/*|[A-Za-z]:\\*) wabs="$w" ;;
             *) wabs="$cwd/$w" ;;
         esac
-        # round-3 codex-1: `-e` follows symlinks and reports false for a
-        # DANGLING one (a symlink whose target does not exist yet, e.g. one
-        # pointing at a settings.json that has not been created) — `-L`
-        # is a second stat-family builtin, no subprocess, and catches the
-        # symlink itself so canon() still resolves where it points.
         if [ -e "$wabs" ] || [ -L "$wabs" ]; then
             _coo_fork_check "$w"
             return
         fi
-        # A destination that does not exist YET
-        # can still be reached through a pre-existing symlinked PARENT
-        # directory that escapes into the primary's .claude/. canon()'s
-        # realpath -m / Python resolve(strict=False) already resolve a
-        # missing final component safely (symlinks in every EXISTING
-        # component are followed, the rest is appended lexically), so gate
-        # on the PARENT existing too, not only the full path — but only when
-        # the leaf is actually a live-settings filename: check_target's own
-        # canon() (a realpath/python subprocess) is expensive, and a padded
-        # command can carry thousands of non-existent operand words (J1242
-        # timing tests), so calling it whenever a word's PARENT merely exists
-        # (almost always true — the parent is often just the cwd) blew the
-        # 5s timing budget. The leaf match uses a bash case pattern, not
-        # `tr`, so this pre-filter itself never forks.
         case "$wabs" in
             *[sS][eE][sS][sS][iI][oO][nN][sS]/*)
                 wparent="${wabs%/*}"
@@ -4853,14 +3797,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             _coo_fork_check "$w"
         fi
     }
-    # A word can carry its path glued to an
-    # option — dd's `of=<path>`, `--target-directory=<dir>`, or a short-option
-    # cluster ending in t whose argument follows without a space (`-t<dir>`,
-    # `-rt<dir>`) — so the operand is judged as spelled AND with that prefix
-    # removed. A candidate that names no path is inert (it does not exist).
-    # GNU getopt accepts any unambiguous prefix of a long option, so every
-    # `--t…=<dir>` whose name is a prefix of `--target-directory` (`--target=`,
-    # `--targ=`, `--t=`) is that same option.
     _check_write_operand() {
         local w="$1" cand='' lname longopt='--target-directory'
         _check_one_operand "$w"
@@ -4882,11 +3818,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     agy_dest=0
     harness_dest=0
     fence_paths
-    # The operand scan runs for a write verb (every word) and,
-    # for any other writer's redirect target: `echo x > s`
-    # writes through a symlink `s` exactly as `cp y s` does. A command the
-    # tokenizer could not model has no redirect targets to pick out, so a `>`
-    # anywhere in it scans every word (the same fallback a write verb gets).
     op_scan=0
     if [ "$write_verb" = 1 ]; then
         op_scan=1
@@ -4907,13 +3838,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 widx=$((widx + 1))
             done
         else
-            # Unquoted `for w in $cmd_n` is subject
-            # to pathname expansion against the HOOK PROCESS's own real cwd —
-            # unrelated to the command's cwd — so a glob-containing operand
-            # could reach _check_write_operand as an unrelated expanded path
-            # instead of its literal text. `set -f` for exactly this loop
-            # keeps the fallback textual, restoring the prior noglob state
-            # after (mirrors lex_resolve's own set -f/set +f bracket).
             case $- in
                 *f*) _had_noglob=1 ;;
                 *) _had_noglob=0 ;;
@@ -4929,57 +3853,22 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             fi
         fi
     fi
-    # A gh download or clone with no directory operand writes into the cwd, so
-    # the cwd is judged as a destination.
     if [ "$GH_WRITE" = 1 ]; then _check_one_operand .; fi
-    # An unjudged command word (`$L`, `-ln`, `/bin/l?`) that is not
-    # a write verb by its text alone still has its destination operands
-    # climb- and symlink-checked, as a write verb's would be.
     if [ "$write_verb" = 0 ]; then
         for w in ${UJ_DEST[@]+"${UJ_DEST[@]}"}; do
             _check_write_operand "$w"
         done
     fi
 
-    # Three ways a live settings.json landed past the text and
-    # operand checks above, one mechanism — every word is judged for the
-    # settings files it could NAME and the directories it could land them in,
-    # each resolved through _check_one_operand (so symlinks, $HOME and the
-    # worktree exemption behave as for any other operand). A hit sets
-    # variant_dest, which makes the command live (an operand resolving to a
-    # live settings file is live by construction).
-    #   IMP-1  a glob/brace/bracket leaf (`.claude/sett{ings,x}.json`, `sett*`,
-    #          `settings.jso?`) and IMP-3 a Windows alias of the leaf
-    #          (`settings.json.`, `::$DATA`, `SETTIN~1.JSO`):
-    #          _settings_leaf_candidates names the settings leaves, whatever
-    #          the verb (`sed -i` is no write verb).
-    #   IMP-2  a recursive cp/rsync whose SOURCE directory holds
-    #          .claude/settings*.json, into a directory whose `.claude` is
-    #          live — the destination is one level ABOVE the live file, so no
-    #          operand names it.
-    # False-deny growth, accepted and named: any command word whose leaf glob
-    # or brace group CAN match a settings name under a live .claude (`cp x
-    # .claude/*`, `git add .claude/*.json`, `.claude/{a,b}.json`); a recursive
-    # cp/rsync from a settings-bearing tree into a live parent. Read-only
-    # allowlisted commands and `ls` are exempt below, as for a named settings.
-    # A glob in the `.claude` component itself (`.cla*/settings.json`) is
-    # folded to `.claude` before this runs (_dc_name_fold).
     variant_dest=0
-    # _cv_op P — _check_one_operand P, and P with its `..` resolved
-    # lexically too (J1909 B2): `~/.config/../.claude/sett*.json` names the
-    # live file even where the climbed-out parent does not exist yet
     _cv_op() {
         _check_one_operand "$1"
         case "/$1/" in */../*) _check_one_operand "$(lex_resolve "$cwd" "$1")" ;; esac
     }
-    # A hit latches variant_dest, so no later word can change the verdict, and
-    # a word judged once (same text, glob and read flags) judges the same
-    # again: a padded command costs one resolution per distinct word.
     _CV_SEEN=$'\n'
     _check_variant() {
         local w="$1" glob="$2" rd="${3:-0}" dir leaf n sd seen=0
         [ "$variant_dest" = 0 ] || return 0
-        # a word with a newline is never memoized: it could forge an entry
         case "$w" in
             *$'\n'*) ;;
             *)
@@ -5003,10 +3892,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             sd=$symlink_dest
             symlink_dest=0
             _cv_op "${dir%/}/$n"
-            # a relative leaf also lands under every directory a cd/pushd in
-            # the command can move to (_cd_bases); one it cannot read fails
-            # closed. A plain read's operand (RD=1, J1909: `cd "$d" && ls
-            # *.json`) writes nothing wherever it lands, so it is skipped.
             case "$dir" in
                 /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
                 *)
@@ -5022,10 +3907,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             symlink_dest=$sd
         done
     }
-    # _tree_copy_seg V — judges the cp/rsync at OPW[V], reading only its own
-    # segment (a later `; echo done` is not its destination). The destination
-    # is the `-t`/`--target-directory` argument (cp only: rsync's -t is a
-    # flag), or else the last operand; every other operand is a source.
     _tree_copy_seg() {
         local v=$1 i n=${#OPW[@]} w d='' base hit=0 tnext=0 sd
         local -a pos=()
@@ -5050,7 +3931,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 --target-directory) tnext=1; continue ;;
                 -*)
                     if [ "${OPW[v]##*/}" = cp ]; then
-                        # the first t of a short cluster takes the rest (or the next word)
                         case "$w" in
                             -[!-]*) case "${w#-}" in *t*) if [ -z "${w#*t}" ]; then tnext=1; else d=${w#*t}; fi ;; esac ;;
                         esac
@@ -5102,11 +3982,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         if [ "$_had_noglob" = 1 ]; then set -f; else set +f; fi
     fi
     [ "$CD_DONE" = 1 ] || case "$cmd_lc" in *cd*|*pushd*|*popd*) _cd_bases ;; esac
-    # SEGRD[s] — J1909: 1 when segment s's command word is a literal plain
-    # read (ls, cat, head, tail, grep, wc, diff, cut: none takes an option
-    # that writes or runs). Its non-redirect operands are reads, so a cd
-    # before them never makes them a write (_check_variant RD). TOK=1 only:
-    # the fallback has no segments and fails closed as before.
     SEGRD=()
     if [ "$TOK" = 1 ]; then
         widx=0
@@ -5126,9 +4001,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         rd=0
         if [ "$TOK" = 1 ] && [ -z "${ST_RO[widx]}" ] && [ "${SEGRD[ST_S[widx]]-0}" = 1 ]; then rd=1; fi
         _check_variant "${OPW[widx]}" "${OPG[widx]}" "$rd"
-        # The fallback split leaves operators glued to a word
-        # (`…/sett?ngs.json;;` in a `case` arm, `x>~/…`), so each piece
-        # between them is judged too; `|` only outside an extglob group
         if [ "$TOK" = 0 ]; then
             w=${OPW[widx]}
             case "$w" in *'('*) w=${w//[;&<>]/ } ;; *) w=${w//[;&|<>]/ } ;; esac
@@ -5142,24 +4014,11 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     done
     [ "$write_verb" = 0 ] || _check_tree_copy
 
-    # A brace group in the text is refused outright
-    # whenever it could hide a climb that matters — the text already names
-    # a live settings file (any writer: `sed -i`, `perl -pi` and others the
-    # verb list does not know), or, under a write verb, a
-    # primary .claude dir-dest, or $cwd is itself a nested worktree a hidden
-    # `../` could climb out of.
     brace_dir_dest=0
     if has_unquoted_brace_group "$cmd_n" \
         && { [ "$mentions_settings" = "1" ] \
             || { [ "$write_verb" = 1 ] && { [ "$dir_dest" = "1" ] || [ -n "$nested_wt_primary" ]; }; }; }; then
         brace_dir_dest=1
-        # Under a write verb (no settings file named), a word the
-        # tokenizer vouches for counts only if its brace can move a directory:
-        # a climb word, or a group before the word's last `/`. A group in the
-        # leaf alone keeps the literal directory, and its leaf names are
-        # judged by _check_variant below (`/tmp/settings.{json,bak}`,
-        # `.claude/settings.{json,bak}` from a worktree). A quoted brace never
-        # expands; an interpreter body was judged in its own run.
         if [ "$mentions_settings" = 0 ] && [ "$TOK" = 1 ]; then
             brace_dir_dest=0 widx=0
             while [ "$widx" -lt "$ST_N" ]; do
@@ -5172,22 +4031,15 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             done
         fi
     fi
-    # A writer that is not a recognised verb (sed -i, perl -pi, ...) from a
-    # nested worktree: one word that is a path with a brace group that could
-    # spell a `..` climb denies whatever its leaf spells.
-    # The whole-text search above cannot see a leaf like `sett{ings,x}.json`.
     if [ "$brace_dir_dest" = 0 ] && [ "$write_verb" = 0 ] && [ -n "$nested_wt_primary" ] \
         && has_unquoted_brace_group "$cmd_n"; then
         if [ "$TOK" = 1 ]; then
-            # a word with no unquoted `{` (ST_G=0) never brace-expands: a
-            # quoted jq program (`'{c:.critic, f:(.a // "")}'`) is no climb
             widx=0
             while [ "$widx" -lt "$ST_N" ]; do
                 if [ "${ST_G[widx]}" = 1 ] && has_brace_climb_word "${ST_W[widx]}"; then brace_dir_dest=1; break; fi
                 widx=$((widx + 1))
             done
         else
-            # noglob for this loop only, as in the operand scan above
             case $- in *f*) _had_noglob=1 ;; *) _had_noglob=0 ;; esac
             set -f
             for w in $cmd_n; do
@@ -5197,9 +4049,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         fi
     fi
 
-    # An interpreter that both finds $HOME and writes a file can build the
-    # live path at run time, out of the text's sight (interp_home_write). Read
-    # from the raw text: cmd_lc has lost the quotes that mark a write mode.
     if interp_home_write "$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')" \
         && [ "${EDIT_LIVE_SETTINGS_OK:-0}" != "1" ] \
         && ! python_heredoc_scratch_write "$cmd"; then
@@ -5242,29 +4091,14 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         || [ "$harness_dest" = "1" ]; then
         live=1
     elif changes_directory "$cmd_lc" "$cmd_n"; then
-        # The worktree-relative exemption is judged against the PreToolUse
-        # cwd; a cd/pushd/popd (or a `-C <dir>`) in the same command moves the
-        # real target (`cd ../../.. && echo x > .claude/settings.json` lands
-        # on the primary), so the exemption no longer applies. Blunt on
-        # purpose: a harmless cd is denied too (accepted false
-        # deny).
         live=1
     else
         if has_traversal_dots "$cmd_lc"; then
-            # A real traversal `..` climbs out of the worktree the exemption
-            # covers — from `<primary>/.claude/worktrees/<wt>`,
-            # `../../settings.json` IS the primary's file — whatever the verb.
-            # The worktree's own copy never needs `..` to name it.
-            # A `<sha>..<sha>` git range never counts.
             live=1
         fi
         if [ "$live" = "0" ] && mentions_primary_or_home "$cmd_lc"; then
             live=1
         elif [ "$live" = "0" ] && [ -z "$primary_root_lc" ]; then
-            # No repo upward from cwd (or it did not resolve): there is no
-            # worktree to exempt, and a relative mention resolves to whatever
-            # sits under cwd — `$HOME/.claude/settings.json` when cwd is
-            # $HOME. Fail closed.
             live=1
         fi
     fi
@@ -5273,8 +4107,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         exit 0
     fi
 
-    # A command that only reached here through a glob/alias/tree-copy leaf
-    # (variant_dest) may also be a plain `ls`, which names no file's content.
     [ "$mentions_settings" = "1" ] || _RO_LS=1
     if [ "$TOK" = 1 ] && [ "$dir_dest" = "1" ] && [ "$dirdest_climb" = "0" ] \
         && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] \
@@ -5315,12 +4147,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     exit 2
 fi
 
-# Edit/Write/MultiEdit/NotebookEdit arm. MultiEdit's exact tool_input schema
-# is not documented (it does carry file_path in every observed shape, but
-# read it defensively rather than assuming) — file_path/notebook_path/path
-# cover every known and plausible field name; a target this can't find
-# simply falls through to allow, same as an unresolvable target already did
-# under the removed permission rules.
 target=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // .tool_input.path // empty' 2>/dev/null || true)
 [ -n "$target" ] || exit 0
 
@@ -5363,9 +4189,6 @@ case "$result" in
         exit 2
         ;;
     unknown)
-        # Fail CLOSED — an unresolvable target would otherwise prefix-match
-        # nothing and exit 0, re-opening the `worktrees/../foo.sh` traversal
-        # bypass (mirrors block-edit-on-main.sh's canon-failure handling).
         echo "block-edit-live-settings: canonicalisation failed for '$target' — refusing to evaluate" >&2
         exit 2
         ;;

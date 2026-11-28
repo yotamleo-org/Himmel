@@ -37,8 +37,6 @@ const CONFIGS = [
   join(REPO, 'marketplace', 'plugins', 'himmel-ops', 'hooks', 'hooks.json'),
 ];
 
-// ---------------------------------------------------------------- enumeration
-
 test('enumerateHooks flattens every command hook with its event, matcher and timeout', () => {
   const rows = enumerateHooks({
     hooks: {
@@ -59,8 +57,6 @@ test('enumerateHooks ignores non-command entries and a missing hooks tree', () =
     [],
   );
 });
-
-// -------------------------------------------------------------------- payload
 
 test('toolNameFor picks the first literal alternative, defaulting to Bash', () => {
   assert.equal(toolNameFor('Bash|PowerShell'), 'Bash');
@@ -86,7 +82,6 @@ test('payloadFor carries the event name and a BENIGN command so acting branches 
 
   const post = payloadFor('PostToolUse', 'Agent', '/repo');
   assert.equal(post.tool_response.stdout, 'himmel-hook-bench');
-  // Must NOT contain a cap sentinel — that would arm a real resume.
   assert.doesNotMatch(JSON.stringify(post).toLowerCase(), /session limit|usage limit reached/);
 
   assert.equal(payloadFor('SessionStart', '', '/repo').source, 'startup');
@@ -95,22 +90,18 @@ test('payloadFor carries the event name and a BENIGN command so acting branches 
 });
 
 test('payloadFor shapes tool_input per tool so a hook finds the field it reads', () => {
-  // A hook that cannot find its field exits early and the sample understates it.
   assert.equal(payloadFor('PreToolUse', 'Agent', '/repo').tool_input.subagent_type, 'Explore');
   assert.ok(payloadFor('PreToolUse', 'Skill', '/repo').tool_input.skill);
   assert.equal(payloadFor('PreToolUse', 'Grep', '/repo').tool_input.pattern, 'himmel-hook-bench');
   assert.match(payloadFor('PreToolUse', 'Edit|Write', '/repo').tool_input.file_path, /README\.md$/);
 });
 
-// ------------------------------------------------------------ containment env
-
 test('benchEnv redirects every write-through hook at the scratch dir', () => {
   const env = benchEnv('/scratch', '/repo');
   assert.equal(env.CLAUDE_PROJECT_DIR, '/repo');
   assert.equal(env.HIMMEL_TRUST_LEDGER_DIR, '/scratch');
   assert.match(env.HIMMEL_SESSION_RUNS_LEDGER, /session-runs\.jsonl$/);
-  assert.equal(env.AUTO_ARM_BIN, '/bin/true'); // real check path, neutered arm
-  // Every cache/ledger an injector regenerates in place must land in scratch.
+  assert.equal(env.AUTO_ARM_BIN, '/bin/true');
   for (const key of ['AUTO_ARM_STATE_DIR', 'WHERE_ARE_WE_STATE_DIR', 'UPDATE_CHECK_STATE_DIR', 'QMD_STALENESS_CACHE_DIR']) {
     assert.match(env[key], /^[\\/]scratch[\\/]/, key);
   }
@@ -123,18 +114,11 @@ test('pluginRootFor resolves <plugin>/hooks/hooks.json, and nothing else', () =>
   assert.equal(pluginRootFor('/repo/.claude/settings.json'), null);
 });
 
-// ------------------------------------------------------------------ interop
-
-// Canary, not a test of run-hook-with-bash.js: that module is CommonJS and this
-// one is ESM, so the seam that can actually break is the createRequire import —
-// and if it does, the bench silently falls back to nothing and cannot run.
 test('canary: the CJS bash resolver is reachable from this ESM module', () => {
   const { resolveBash } = createRequire(import.meta.url)('./run-hook-with-bash.js');
   assert.equal(typeof resolveBash, 'function');
   assert.ok(resolveBash(), 'no usable bash on this machine');
 });
-
-// ------------------------------------------------------------------- statistics
 
 test('percentile uses nearest-rank and tolerates an empty sample', () => {
   assert.equal(percentile([], 95), 0);
@@ -146,39 +130,28 @@ test('percentile uses nearest-rank and tolerates an empty sample', () => {
 test('summarize reports the WORST matcher alternative, not a pooled distribution', () => {
   const fast = Array(100).fill(100);
   const slow = [900];
-  // Pooled, the slow branch is 1 of 101 samples — under the p95 rank — so p95
-  // reads 100ms and a timeout sized off it would not cover that branch at all.
   assert.equal(percentile([...fast, ...slow], 95), 100);
-  // Per-branch, the slow one is the answer.
   assert.deepEqual(summarize([fast, slow]), { p50: 900, p95: 900, max: 900 });
   assert.deepEqual(summarize([fast]), { p50: 100, p95: 100, max: 100 });
   assert.deepEqual(summarize([[], []]), { p50: 0, p95: 0, max: 0 });
 });
 
-// ----------------------------------------------------------------- classification
-
 test('statusFor flags a failed run, a missing timeout, a tight timeout and an SLO breach', () => {
   assert.equal(statusFor({ skipped: true }), 'skipped');
   assert.equal(statusFor({ timeout: null, p95: 5, failures: 0 }), 'warn:no-timeout');
-  // 15s bound, p95 must stay under 15000/3 = 5000ms to be ok.
   assert.equal(statusFor({ timeout: 15, p95: 800, failures: 0 }), 'ok');
   assert.equal(statusFor({ timeout: 15, p95: 6000, failures: 0 }), 'warn:tight');
-  // Inside the headroom rule but over the per-hook latency SLO.
   assert.equal(statusFor({ timeout: 60, p95: SLO_P95_MS + 1, failures: 0 }), 'warn:slo');
-  // A failed run outranks everything: a missing binary exits in ~0ms and would
-  // otherwise be reported as the healthiest hook in the stack.
   assert.equal(statusFor({ timeout: 15, p95: 2, failures: 1 }), 'warn:failed');
 });
 
 test('isFailedRun accepts only the two hook OUTCOMES, not every protocol exit', () => {
-  assert.equal(isFailedRun({ status: 0 }), false); // allow / continue
-  assert.equal(isFailedRun({ status: 2 }), false); // block
-  // 1 is a non-blocking ERROR, not an outcome: a missing jq or a script bug
-  // lands here in a few ms and must never read as the fastest hook in the stack.
+  assert.equal(isFailedRun({ status: 0 }), false);
+  assert.equal(isFailedRun({ status: 2 }), false);
   assert.equal(isFailedRun({ status: 1 }), true);
-  assert.equal(isFailedRun({ status: 127 }), true);        // command not found
+  assert.equal(isFailedRun({ status: 127 }), true);
   assert.equal(isFailedRun({ error: new Error('ENOENT') }), true);
-  assert.equal(isFailedRun({ status: null, signal: 'SIGTERM' }), true); // harness timeout
+  assert.equal(isFailedRun({ status: null, signal: 'SIGTERM' }), true);
   assert.equal(isFailedRun({ status: null }), true);
   assert.equal(isFailedRun(null), true);
 });
@@ -196,17 +169,13 @@ test('labelFor reduces a wrapped hook command to the script it runs', () => {
     labelFor('node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" "$CLAUDE_PROJECT_DIR/scripts/hooks/block-git-stash.sh"'),
     'block-git-stash.sh',
   );
-  // A chain row names every member — the tail token alone would hide the rest.
   assert.equal(
     labelFor('node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" --chain "$CLAUDE_PROJECT_DIR/scripts/hooks/a.sh" "$CLAUDE_PROJECT_DIR/scripts/hooks/b.sh"'),
     'chain(a.sh+b.sh)',
   );
   assert.equal(labelFor('C:/Users/x/.local/bin/graphify.EXE hook-guard search'), 'graphify.EXE');
-  // No script-looking token at all: fall back to the executable, not the args.
   assert.equal(labelFor('/usr/bin/somehook --flag value'), 'somehook');
 });
-
-// ---------------------------------------------------------------- report shape
 
 test('formatReport emits the header, one tab-separated row per hook, and a SUMMARY', () => {
   const rows = [
@@ -220,14 +189,11 @@ test('formatReport emits the header, one tab-separated row per hook, and a SUMMA
   assert.equal(lines[2], 'PreToolUse\t15s\t300ms\t400ms\t500ms\tok\ta.sh');
   assert.equal(lines[3], 'PostToolUse\t60s\t-\t-\t-\tskipped\ttrigger-cr-on-push.sh');
   assert.equal(lines[4], 'Stop\t-\t1ms\t2ms\t3ms\twarn:no-timeout\tc.sh');
-  // slowest_hook_p95_ms is the MAX across measured p95s, not a percentile.
   assert.equal(lines[5], 'SUMMARY: hooks=3 measured=2 skipped=1 warn=1 no_timeout=1 failed=0 slowest_hook_p95_ms=400');
   assert.equal(lines.length, 6);
 });
 
 test('SKIP covers every hook that emits something outbound and irreversible', () => {
-  // Locked deliberately: a hook added here silently stops being measured, and a
-  // hook missing from here sends a real message on every benchmark run.
   assert.deepEqual([...SKIP].sort(), [
     'jira-nudge-on-end.sh',
     'telegram-notification.sh',
@@ -237,11 +203,6 @@ test('SKIP covers every hook that emits something outbound and irreversible', ()
   ]);
 });
 
-// Resolve EVERY script a hook command ultimately runs, expanding the two path
-// variables the configs use. Plural: a --chain entry runs
-// several scripts from one launcher, and scanning only the tail one would let a
-// chained hook reach outbound unscanned. The launcher itself is excluded — it
-// is the wrapper, not a guardrail.
 function scriptPathsFor(command, pluginRoot) {
   return command.split(/\s+/).filter(Boolean)
     .filter((p) => /\.(sh|mjs|js|ts)"?$/.test(p) && !p.includes('run-hook-with-bash.js'))
@@ -250,54 +211,19 @@ function scriptPathsFor(command, pluginRoot) {
       .replace('$CLAUDE_PROJECT_DIR', REPO));
 }
 
-// Markers for an OUTBOUND emission specifically — not for reaching the network
-// at all. A READ (`gh api` GET in branch-shipped.sh / ci-green-gate.sh, a plain
-// `curl` fetch) is fine to replay; a write is not.
-//
-// This is a tripwire for the shapes that exist, not a proof of no egress: a
-// hook could always reach out through a client nobody listed. It is here to
-// make the common case structural instead of remembered, and it is cheap to
-// extend when a new client shows up. The general case is a call-graph egress
-// analyzer, which is not what a latency benchmark should grow into.
 const OUTBOUND_MARKERS = [
   /api\.telegram\.org/,
-  // The Telegram relay specifically. NOT a bare scripts/telegram/ match:
-  // orchestrator-inline-guard.sh names dispatch-lane.sh in its advisory copy
-  // without ever running it, and that is a message about a command, not a send.
   /scripts\/telegram\/session-status\.ts/,
-  /(cr|coderabbit)-trigger-ledger/,     // posts `@coderabbitai review`, dedup keyed per head SHA
+  /(cr|coderabbit)-trigger-ledger/,
   /gh (pr|issue) comment/,
-  // Deliberately NOT `gh pr create|merge|...`: this repo's hooks guard those
-  // commands rather than run them, so the string is everywhere in guard prose
-  // and heredoc advisories (check-cr-marker-on-pr-create.sh, inject-initiative.sh)
-  // — measured, both false-positived on it. A marker that cries wolf gets
-  // deleted, and then it protects nothing.
   /gh (issue|release|api)[^\n]*(--method|-X) *(POST|PUT|PATCH|DELETE)/,
-  // `gh api -f/--field` on a REST endpoint implies POST without naming a
-  // method. `gh api graphql -f query=...` is excluded: -f is just how every
-  // GraphQL variable is passed, so review-merge-gate.sh's reviewThreads READ
-  // false-positived on it (measured). A graphql WRITE says `mutation`.
   /gh api (?!graphql\b)[^\n]*(-f |--field |--raw-field )/,
   /gh api graphql[^\n]*mutation/,
-  // `gh api --input <file>` also defaults to POST.
   /gh api[^\n]*--input /,
   /curl[^\n]*(-X|--request) *(POST|PUT|PATCH|DELETE)/,
   /curl[^\n]*(--data|-d |--form|-F |--upload-file|-T )/,
 ];
 
-// A hook's own source plus the scripts/lib helpers it names. Hooks reach
-// outbound through a lib (trigger-cr-* through coderabbit-trigger-ledger.sh), so the
-// scan follows one hop; deeper than that no hook in this repo goes.
-// Comment lines are stripped first, and that is load-bearing: a guard hook
-// necessarily NAMES the command it guards, so check-cr-marker-on-pr-create.sh's
-// header documents `gh pr create` a dozen times without ever running it. Code
-// only.
-// Line continuations are joined first so a normal multiline
-//   curl -sS \
-//     --data "$body" ...
-// is one line to the markers below; every one of them is single-line by design.
-// Comments go FIRST, then continuations: the other order lets a comment ending
-// in a backslash swallow the code line under it.
 const codeOnly = (text) => text
   .split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
   .replace(/\\\r?\n\s*/g, ' ');
@@ -310,8 +236,6 @@ function sourceOf(script) {
   return [body, ...helpers.map((p) => codeOnly(readFileSync(p, 'utf8')))].join('\n');
 }
 
-// The structural half of SKIP: keeping the denylist correct must not depend on
-// whoever adds the next hook remembering that this benchmark exists.
 test('no wired hook can emit outbound without being in SKIP', () => {
   let scanned = 0;
   for (const config of CONFIGS) {
@@ -333,10 +257,6 @@ test('no wired hook can emit outbound without being in SKIP', () => {
   assert.ok(scanned > 20, `expected to resolve most hook scripts, only scanned ${scanned}`);
 });
 
-// ------------------------------------------------- the invariant this ticket buys
-
-// The public mirror 404s .claude/settings.json (PRIVATE_PATHS), so a
-// mirror-shaped checkout has nothing to assert against — skip, don't fail.
 for (const config of CONFIGS) {
   test(`every command hook in ${config.split(/[\\/]/).slice(-2).join('/')} carries an explicit timeout`, (t) => {
     if (!existsSync(config)) return t.skip('config not present in this checkout');
@@ -344,44 +264,13 @@ for (const config of CONFIGS) {
     assert.ok(hooks.length > 0, 'expected at least one command hook');
     const untimed = hooks.filter((h) => h.timeout === null).map((h) => labelFor(h.command));
     assert.deepEqual(untimed, [], `left on Claude Code's 600s default: ${untimed.join(', ')}`);
-    // The policy is a small closed SET, not a range: 15s fast tier, 60s
-    // external-call tier, plus the 10/20/30s bounds, which are deliberately
-    // grandfathered. A range check would silently bless a
-    // 7s or 45s one-off and let the documented tiers rot.
-    //
-    // 3s is the fail-open ADVISORY-GUARD tier: a hook that
-    // exits 0 when its tool is absent and whose only job is to nudge is priced
-    // to get out of the way, not to finish. Adding the tier here — rather than
-    // raising the hook's timeout into an existing one — is the fix,
-    // because raising it would undo exactly the pricing this tier
-    // sets. It sits ON the headroom floor asserted below (1000 * 3 / 1000),
-    // so it is the smallest tier this policy can ever admit.
-    //
-    // 63s is the Bash chain: 50s plus 25 members x the 500ms floor is 62.5s,
-    // and an entry under that is SIGKILLed mid-chain.
     const ALLOWED = [3, 10, 15, 20, 30, 60, 63];
     const outOfBand = hooks.filter((h) => !ALLOWED.includes(h.timeout));
     assert.deepEqual(outOfBand.map((h) => `${labelFor(h.command)}=${h.timeout}s`), []);
-    // And the floor still has to clear the headroom rule the SLO implies.
     assert.ok(Math.min(...ALLOWED) >= SLO_P95_MS * MIN_TIMEOUT_HEADROOM / 1000);
   });
 }
 
-// ------------------------------------------- the Bash matcher count
-
-// A Bash tool call fires every PreToolUse group whose matcher pattern matches
-// Bash — not just the literal `Bash` matcher. Verified against
-// .claude/settings.json at 92ee89588 (2026-09-26): FOUR groups match — the
-// `Bash` chain (15 members, one node process), the `*` catch-all
-// (auto-arm-on-cap.sh), `Bash|Edit|Write|MultiEdit|NotebookEdit`
-// (shadow-ledger.mjs, invoked directly — not through the chain dispatcher),
-// and `Bash|Monitor` (block-subagent-park.sh) — each its own cold node
-// process, so the real per-Bash-call cost is 4 process starts, not the 1 a
-// reader of only the `Bash` chain would assume. A second `*`
-// group (guard-worker-context-handoff.sh) — its own process because
-// auto-arm-on-cap.sh stays out of every chain — so the count is now 5. Docs:
-// the hook-cost baseline. Pins the count so a future matcher
-// edit that silently drops or adds Bash coverage is caught here.
 test('exactly 5 PreToolUse matcher groups in .claude/settings.json match the Bash tool', (t) => {
   const config = join(REPO, '.claude', 'settings.json');
   if (!existsSync(config)) return t.skip('config not present in this checkout');

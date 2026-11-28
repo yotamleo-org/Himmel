@@ -39,12 +39,9 @@
 # (each gates its own check independently). CR_PROFILE=none skips the CR gate.
 # The chief-GO and trust-path gates have no bypass (see gates 3 and 4 above).
 set -uo pipefail
-# NOT set -e: fail-open hook, must never abort on a sub-call's rc 1.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# gate_anchor - the harness checkout gates 3 and 4 read (see the header). Needs
-# _go_in_harness (scripts/lib/go-gate.sh) in scope.
 gate_anchor() {
     if [ -n "${HIMMEL_REPO:-}" ] && [ -d "$HIMMEL_REPO/scripts/lib" ] \
             && ! _go_in_harness "$SCRIPT_DIR" "$HIMMEL_REPO"; then
@@ -54,25 +51,11 @@ gate_anchor() {
     fi
 }
 
-# The CR-gate bypasses (CR_MERGE_GATE_OK=1 / CR_PROFILE=none) are handled
-# INSIDE cr_merge_gate (self-bypass → rc 0), NOT with an early exit here — an
-# early `exit 0` would also skip the independent CI-green gate below, letting a
-# red/pending-CI merge through whenever a CR bypass is set (CodeRabbit, #1230).
-# The CI gate has its OWN bypass (CI_MERGE_GATE_OK=1) inside ci_green_gate. So
-# both gates are always reached; each self-bypasses its own check.
-command -v jq >/dev/null 2>&1 || exit 0   # cannot parse stdin: fail open
+command -v jq >/dev/null 2>&1 || exit 0
 
 payload=$(cat) || exit 0
 
-# Fast path: skip the jq spawn unless the raw payload could contain a merge.
-# Deliberately LOOSE (`merge` anywhere, not the exact phrase): a double-spaced
-# `gh  pr  merge` must NOT dodge the gate via the fast path (plan-critic #2);
-# non-merge commands mentioning "merge" fall through to the cheap regex below.
 case "$payload" in
-    # A JSON backslash may split the word (`mer\ge`): let jq and the normalized
-    # detector below decide instead of skipping.
-    # so may an expansion (`m${X}erge`, a backtick pair).
-    # A glob word can spell the verb (`m?rge`).
     *merge*|*\\*|*\'*|*\$*|*\`*|*\**|*\?*|*\[*) ;;
     *) exit 0 ;;
 esac
@@ -83,51 +66,16 @@ cmd=$(printf '%s' "$cmd" | tr -d '\r')
 
 _deny() { echo "block-unresolved-cr-merge: $1" >&2; exit 2; }
 
-# ONE structural rule instead of a grammar. Every parse rule this
-# hook grew for a chained, redirected, prefixed or quoted merge (including
-# then more /pr-check rounds of the same class) became a hook-vs-bash
-# disagreement and so a bypass. A command that names `gh pr merge` must BE a
-# single plain command whose RAW text is only [A-Za-z0-9], space and _ . / : = - ,
-# - no quote of any kind, $, backslash, #, newline or metacharacter - and whose
-# first word is literally `gh` (which also covers every env/command/exec/nohup/
-# time/NAME=value prefix and cd/pushd/popd). With no quotes the tokenizer below
-# needs no quote-stripping, so the hook and bash always read the same words.
-# Accepted over-denies (precedent): ANY text mention of `gh pr
-# merge` that is not a plain merge (`git commit -m "gh pr merge"`, `echo gh pr
-# merge`), a custom --subject/--body (use scripts/handover/merge-on-green.sh),
-# and a path-qualified `/usr/bin/gh`.
-# the detector is DENY-LEANING instead of a text regexp for one
-# spelling. It fires on a `gh` word (command position, or after a wrapper/
-# separator, or a /path/to/gh) followed anywhere by `merge` in a NORMALIZED
-# copy of the text (backslash-newline pairs removed, then every backslash,
-# quote, $, brace and backtick, newlines to spaces: bash joins `gh pr mer\<nl>ge`
-# and reads `mer''ge`, `{merge,8}`, `${IFS}` and an empty backtick pair as
-# `merge`). A second copy has `${..}`/`$(..)` dropped first (`m${X}erge`). Once
-# it fires, the raw-char allowlist below refuses every expansion spelling and the
-# command must parse as exactly `gh [-R v]* pr [-R v]* merge <closed tokens>`:
-# `gh api .../merge`, `gh alias set mm "pr merge"`, `bash -c`, `eval`, a prefix or
-# any other flag placement DENIES. No per-spelling grammar to drift.
 _norm() {
     printf '%s' "$1" | sed -e ':a' -e '$!N' -e '$!ba' -e 's/\\\n//g' -e 's/\\//g' -e "s/['\"\$\`{}]//g" | tr '\n' "${2:- }"
 }
-# Monotone versus main: main's own detector runs byte for byte and every rule
-# below only ADDS a deny, so nothing main denied can pass (judge r1, C1).
-# A whole `gh` word: `ghc pr merge` / `xgh pr merge` are other programs.
 merge_re='(^|[^[:alnum:]_.-])gh[[:space:]]+pr[[:space:]]+merge'
 cmd_old=$(printf '%s' "$cmd" | sed -e ':a' -e '$!N' -e '$!ba' -e 's/\\\n//g' -e 's/\\//g' -e "s/['\"\$]//g" | tr '\n' ' ')
 fires=0
 printf '%s' "$cmd_old" | grep -E "$merge_re" >/dev/null && fires=1
 cmd_norm=$(_norm "$cmd")
 cmd_sq=$(_norm "$(printf '%s' "$cmd" | sed -e 's/\$[{(][^})]*[})]//g')")
-# Whole-command substring rule, ignoring segmentation: the GraphQL mutation name is
-# never legitimate in a read, so `mergepullrequest` anywhere (dequoted, lowercased)
-# denies, whatever `(` or `;` splits around it.
 printf '%s' "$cmd_norm" | tr '[:upper:]' '[:lower:]' | grep -q 'mergepullrequest' && fires=1
-# Rule A, per segment: gh, then only flags (-R/--repo take a value) and ONE `pr`,
-# then a `merge` word; or `gh api` / `gh alias` followed by a merge-ish word
-# (`.../pulls/8/merge`, `mutation{mergePullRequest`, `alias set mm pr merge`).
-# `gh pr view`, `gh pr list --search "merge conflict"`, `gh pr diff | grep merge`
-# never reach a merge word here.
 for _n in "$cmd_norm" "$cmd_sq"; do
     # shellcheck disable=SC2020 # four separators each map to a newline, by design
     printf '%s' "$_n" | tr ';&|(' '\n\n\n\n' | awk '{ g = 0; pr = 0; skip = 0; api = 0; al = 0
@@ -148,9 +96,6 @@ if [ -n "$bb_merge_hit" ] && { [ "${CR_MERGE_GATE_OK:-0}" != "1" ] || [ "${CI_ME
     _deny "a direct Bitbucket merge skips the reviewer and CI gates. Run scripts/handover/pr-merge.sh instead (it merges at the vetted head). Bypass: CR_MERGE_GATE_OK=1 and CI_MERGE_GATE_OK=1 in the launching shell."
 fi
 [ "$fires" = "1" ] || exit 0
-# A head pin is one word to bash whether or not it is quoted: unquote a hex-only
-# value (`--match-head-commit "<sha>"`, `'<sha>'`, `=` form) before the plain-command
-# check. Anything else inside quotes still fails the check below.
 cmd_plain=$(printf '%s' "$cmd" | sed -E -e 's/(--match-head-commit[ =])"([0-9a-fA-F]+)"/\1\2/g' -e "s/(--match-head-commit[ =])'([0-9a-fA-F]+)'/\\1\\2/g")
 case "$cmd_plain" in
     *[!A-Za-z0-9\ _./:=,-]*) plain=0 ;;
@@ -164,14 +109,8 @@ if [ "$plain" != "1" ] || [ "${1-}" != "gh" ]; then
     _deny "gh pr merge must be a single plain command with no quoting (only letters, digits, space and _ . / : = - , are allowed; no chaining, redirects, pipes, substitution, prefixes or quotes) — refusing (GATE INTEGRITY). Use scripts/handover/merge-on-green.sh for a custom subject/body. (For help run: gh help pr merge)"
 fi
 
-# Extract the selector + --repo + head pin; selector = first non-flag token
-# after the `merge` verb.
 sel=""; repo=""; match_head=""
-# `gh help pr merge` (the deny text's own pointer) only prints help.
 [ "$*" = "gh help pr merge" ] && exit 0
-# up to the verb the ONLY tokens are `gh`, -R/--repo <v> (before or
-# after `pr`) and one `pr`; the repo found here is the gated repo exactly like one
-# after the verb. Anything else (api, alias, a wrapper word, another flag) denies.
 shift
 seen_pr=0; seen_merge=0
 while [ "$#" -gt 0 ] && [ "$seen_merge" = "0" ]; do
@@ -193,15 +132,9 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --repo=*) repo="${1#--repo=}" ;;
         --repo|-R) if [ "$#" -ge 2 ]; then repo="$2"; shift; fi ;;
-        # --match-head-commit is captured (not just consumed) so gate 3 can
-        # verify a worker's merge pins the head its GO was bound to (
-        # CR round). Both spellings: the space form below, and =-form here.
         --match-head-commit=*) match_head="${1#--match-head-commit=}" ;;
         --match-head-commit)
             if [ "$#" -ge 2 ]; then match_head="$2"; shift; fi ;;
-        # Closed token set (judge r3): the hook and gh must read the SAME words,
-        # and gh's pflag groups short flags (`-dt 5` = `-d -t 5`) and lets a
-        # value flag swallow the next word, so anything outside this set denies.
         -s|--squash|-m|--merge|-r|--rebase|-d|--delete-branch|--disable-auto) ;;
         -*) _deny "gh pr merge accepts only -s -m -r -d --squash --merge --rebase --delete-branch --disable-auto, -R/--repo <v> and --match-head-commit <v>; got '$1' (grouped or attached flags, -b/-t/-F/-A and unknown flags are refused): gh pr merge must be a single plain command — refusing (GATE INTEGRITY). Use scripts/handover/merge-on-green.sh for a custom subject/body. (For help run: gh help pr merge)" ;;
         *)
@@ -213,42 +146,20 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
-# No --help/-h carve-out: every spelling of it was a new bypass
-# (escaped spaces, $'..' quoting, delimiters). A help-flagged merge is gated like
-# any other; the deny text points at `gh help pr merge`, which is not a merge.
-
-# Strip surrounding quotes the tokenizer preserved: `gh pr merge "42"` must
-# not hand the literal `"42"` to gh (codex-adv-1 — quoted selector dodged the
-# gate via the pr-view fail-open).
 sel="${sel#\"}"; sel="${sel%\"}"; sel="${sel#\'}"; sel="${sel%\'}"
 repo="${repo#\"}"; repo="${repo%\"}"; repo="${repo#\'}"; repo="${repo%\'}"
 match_head="${match_head#\"}"; match_head="${match_head%\"}"
 match_head="${match_head#\'}"; match_head="${match_head%\'}"
 
-# The cwd branch — fallback anchor when no/bad selector was extracted.
 cwd_branch=""
 cwd=$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null || true)
 if [ -n "$cwd" ] && command -v git >/dev/null 2>&1; then
     cwd_branch=$(git -C "$cwd" branch --show-current 2>/dev/null || true)
 fi
 
-# No explicit selector: gh infers the current branch; do the same.
 [ -z "$sel" ] && sel="$cwd_branch"
-[ -z "$sel" ] && exit 0   # cannot resolve target: fail open
+[ -z "$sel" ] && exit 0
 
-# ── Resolve the PR (number + head, shared by gates 3 and 4) — FIRST, before any
-# gate, and BOUNDED. On a real merge command an UNRESOLVED lookup
-# (selector AND cwd-branch re-anchor) fails CLOSED for every session. It used to
-# exit 0 after the CR/CI gates, so a transient gh/auth error let a trust-path PR
-# through with no GO; and an unbounded `gh pr view` hang (here or in the gates'
-# own lookups) exhausted the hook budget, which Claude Code reads as non-blocking.
-# The api-error-fails-open contract now covers only the CR/CI gates'
-# own API reads, after this lookup has already succeeded. Each lookup is
-# bounded (10s); a timeout reads as unresolved.
-# _gate4_bounded <secs> <outfile> <cmd...> — run <cmd> with stdout to
-# <outfile> (stderr to $_gate4_err when set, else discarded), killed after <secs>; rc is the command's, or 124 on timeout. Bash
-# native (no timeout binary) so it bounds a shell function the same way on
-# every platform.
 _gate4_bounded() {
     local secs=$1 out=$2 pid ticks=0
     shift 2
@@ -273,8 +184,6 @@ _gate4_kill_tree() {
 }
 go_tmp=$(mktemp "${TMPDIR:-/tmp}/block-unresolved-cr-merge-view.XXXXXX" 2>/dev/null) || go_tmp=""
 gh_t0=$SECONDS
-# (I1): ONE 45s budget for the whole hook (Claude Code kills it at
-# 60s and reads that as non-blocking). _budget_left <cap> prints min(cap, left).
 _budget_left() {
     local left=$((45 - (SECONDS - gh_t0)))
     [ "$left" -gt "$1" ] && left=$1
@@ -283,14 +192,6 @@ _budget_left() {
 }
 gh_to_flag=$(mktemp "${TMPDIR:-/tmp}/block-unresolved-cr-merge-timeout.XXXXXX" 2>/dev/null) || gh_to_flag=""
 trap 'rm -f "$go_tmp" "$gh_to_flag" "${trust_tmp:-}"' EXIT
-# every gh call the sourced gate libraries make (review-merge-gate,
-# ci-green-gate and the coderabbit-signal / coderabbit-body-findings helpers they call) goes
-# through this shadow function, bounded (10s) like the lookup above. The libs
-# fail OPEN on a gh error, and an unbounded hang would run out the
-# hook budget, which Claude Code reads as non-blocking - so a timeout is recorded
-# in $gh_to_flag and the hook DENIES after each gate call (_gh_timed_out). Set in
-# the hook, not the libs: it also bounds the transitive calls, and the libs'
-# other callers (check-ci, pr-merge.sh) keep their own behaviour.
 # shellcheck disable=SC1091
 { [ -r "$SCRIPT_DIR/../lib/gh-read.sh" ] && . "$SCRIPT_DIR/../lib/gh-read.sh"; } 2>/dev/null || true
 declare -F gh_read_init >/dev/null 2>&1 && GH_READ_QUIET=1 gh_read_init
@@ -301,12 +202,7 @@ _gh_bounded_read() {
 }
 gh() {
     local out errf rc=0 cap _gate4_err
-    # One timeout already means deny: skip later calls so a run of hung gh calls
-    # cannot each spend another 10s of the hook budget before the deny.
     if [ -n "$gh_to_flag" ] && [ -s "$gh_to_flag" ]; then return 124; fi
-    # One shared budget (_budget_left) across every gh call in the hook: each
-    # call is capped to what remains, and none starts once it is spent, so the
-    # hook always denies before Claude Code's 60s timeout (non-blocking).
     cap=$(_budget_left 10)
     if [ "$cap" -le 0 ]; then
         [ -n "$gh_to_flag" ] && echo 1 >"$gh_to_flag"
@@ -317,9 +213,8 @@ gh() {
     if [ -z "$out" ] || [ -z "$errf" ]; then
         rm -f "$out" "$errf"
         [ -n "$gh_to_flag" ] && echo 1 >"$gh_to_flag"
-        return 124   # cannot bound the call: read as a timeout (deny)
+        return 124
     fi
-    # stderr is replayed: trust_path_check tells a 404 from an outage by it.
     _gate4_err=$errf
     _gate4_bounded "$cap" "$out" _gh_bounded_read "$@" || rc=$?
     if [ "$rc" = "124" ] && [ -n "$gh_to_flag" ]; then echo 1 >"$gh_to_flag"; fi
@@ -329,7 +224,6 @@ gh() {
     return "$rc"
 }
 _gh_timed_out() { [ -z "$gh_to_flag" ] || [ -s "$gh_to_flag" ]; }
-# _go_view <selector> [repo] — sets go_meta ("" on any failure or timeout).
 _go_view() {
     go_meta=""
     [ -n "$go_tmp" ] || return 1
@@ -340,21 +234,10 @@ _go_view() {
     fi
     go_meta=$(cat "$go_tmp" 2>/dev/null) || go_meta=""
 }
-# bind the PR number to ITS repo before anything resolves it. The
-# effective repo is the explicit -R/--repo, else the repo of the payload cwd (the
-# directory `gh pr merge` will run in); the project repo is the one this hook runs
-# in. A selector is only meaningful inside one repo, so when the two differ the
-# lookups below would read the project repo's PR of the same number: refuse, as
-# merge-on-green.sh's same-repo guard does. An unresolvable repo refuses too.
-# Both sides are read as the repo URL, so the host takes part in the comparison.
-# CR_MERGE_GATE_OK=1 (the documented bypass) merges the other repo on purpose; the
-# lookups then carry its name explicitly instead of resolving it from a cwd.
 _nwo_key() {
     local n=${1#https://}
     n=${n#http://}; n=${n%/}; n=${n%.git}
     n=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')
-    # A HOST/OWNER/REPO spelling keeps any host other than github.com, so another
-    # host's o/r never compares equal to this repo's o/r.
     case "$n" in
         github.com/*/*) n=${n#*/} ;;
     esac
@@ -420,10 +303,6 @@ if [ "$own_fork" = "1" ]; then
         || _deny "PR #$go_num on $repo has a review that requests changes — refusing (an own-fork merge needs none outstanding). Resolve it, or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
 fi
 
-# a gate library that will not load DENIES on a real merge (it
-# used to `|| exit 0`, so a missing/unreadable/truncated lib silently dropped the
-# CR and CI gates). Readability first, per scripts/hooks/CLAUDE.md: on bash 3.2 a
-# failed `.` exits the shell regardless of an `||` guard.
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/review-merge-gate.sh" ] && . "$SCRIPT_DIR/../lib/review-merge-gate.sh"; } 2>/dev/null \
         || ! declare -F cr_merge_gate >/dev/null 2>&1; then
@@ -434,13 +313,6 @@ reason=""
 rc=0
 reason=$(cr_merge_gate "$sel" "$repo") || rc=$?
 if [ "$rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
-    # The extracted token did not resolve to a PR (a value-taking flag's
-    # argument or leftover quoting mistaken for the selector — codex-1).
-    # Re-anchor to the cwd branch IN THE CWD REPO (drop the extracted repo:
-    # it may itself be a quote placeholder — coderabbit app round) so
-    # ordinary CLI syntax cannot dodge the gate; if this ALSO fails to
-    # resolve, the gate stays fail-open. Guard against re-running the
-    # identical lookup (same branch, no repo override).
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         rc=0
         reason=$(cr_merge_gate "$cwd_branch" "") || rc=$?
@@ -452,11 +324,6 @@ if [ "$rc" = "2" ]; then
     exit 2
 fi
 
-# ── CI-green merge gate — runs SECOND, after the CR gate ──
-# Same extracted selector ($sel)/$repo + rc=3 re-anchor pattern as the CR gate
-# above; the CI gate is independent (its own bypass CI_MERGE_GATE_OK=1) and
-# never coupled to CR_PROFILE. A guard bug must NEVER block a legit merge, so
-# every unresolvable/degraded path fails open (rc 0/3) inside ci_green_gate.
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/ci-green-gate.sh" ] && . "$SCRIPT_DIR/../lib/ci-green-gate.sh"; } 2>/dev/null \
         || ! declare -F ci_green_gate >/dev/null 2>&1; then
@@ -467,9 +334,6 @@ ci_reason=""
 ci_rc=0
 ci_reason=$(ci_green_gate "$sel" "$repo") || ci_rc=$?
 if [ "$ci_rc" = "3" ] && [ "$own_fork" != "1" ] && [ -n "$cwd_branch" ]; then
-    # Mirror the CR gate's re-anchor: the extracted token did not resolve to a
-    # PR, so retry once on the cwd branch (in the cwd repo) so ordinary CLI
-    # syntax cannot dodge the gate; if this also fails, ci_green_gate fails open.
     if [ "$cwd_branch" != "$sel" ] || [ -n "$repo" ]; then
         ci_rc=0
         ci_reason=$(ci_green_gate "$cwd_branch" "") || ci_rc=$?
@@ -481,29 +345,8 @@ if [ "$ci_rc" = "2" ]; then
     exit 2
 fi
 
-# ── Chief-GO merge gate — runs THIRD, after CR
-# and CI — see the header comment for gate 3. Only binds a chief-spawned worker
-# (chief_worker truthy, scripts/lib/go-gate.sh —); a non-worker
-# session (HIMMEL_CONSOLE_LEG unset/empty, by far the common case) never
-# reaches the `. go-gate.sh` below, so gate 3 never turns a broken library
-# into a blocker for sessions it was never meant to bind. (Gate 4, the
-# trust-path gate at the end, does load go-gate.sh for EVERY session — see
-# there.)
-#
-# chief_worker lives in scripts/lib/go-gate.sh beside go_gate() itself, shared
-# with merge-on-green.sh's own chief-GO gate and go.sh's own refusal, so
-# none of the three can drift on "is this a worker". The five-spelling
-# interpretation (empty/0/false/off/no, case-insensitive, whitespace-stripped)
-# is chief_worker's alone — this outer check is only "is the var non-empty at
-# all", cheap enough not to duplicate that logic, so an explicitly-set falsy
-# value (e.g. HIMMEL_CONSOLE_LEG=0) still sources go-gate.sh and gets the
-# real, shared interpretation.
 is_worker=1
 if [ -n "${HIMMEL_CONSOLE_LEG:-}" ]; then
-    # Drop any go_gate/chief_worker already in scope first (a PATH executable
-    # or an inherited `export -f` would otherwise survive the source below
-    # undetected) so only the file's own definitions can satisfy the
-    # declare -F checks below.
     unset -f go_gate chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
@@ -516,30 +359,14 @@ else
     is_worker=0
 fi
 
-# PR number + head-sha (shared by gates 3 and 4) were resolved up front
-# (see "Resolve the PR" above).
 go_url=$(printf '%s' "$go_meta" | jq -r '.url // empty' 2>/dev/null || true)
 
-# the GO mac binds the repo, and gate 4 reads the trust list from
-# it, so resolve nwo the same way merge-on-green.sh does — from an explicit
-# --repo/-R on the merge command itself when given (already extracted into
-# $repo above), else the current checkout. `gh repo view` is timeout-bounded:
-# this hook runs on a budget, and a hang here must read as a refusal, never
-# as an allow.
-# resolve the GNU-semantics `timeout` through the
-# shared resolver, which also tries `gtimeout` — a bare `timeout` check alone
-# left every merge refused on stock macOS (no coreutils). Gate 4 bounds its
-# own calls with it too.
 # shellcheck disable=SC1091
 # shellcheck source=../lib/timeout-bin.sh
-# a missing/unreadable timeout-bin.sh DENIES (readability first, as
-# for the libraries above) instead of running on with no resolver.
 if ! { [ -r "$SCRIPT_DIR/../lib/timeout-bin.sh" ] && . "$SCRIPT_DIR/../lib/timeout-bin.sh"; } 2>/dev/null; then
     _deny "cannot load scripts/lib/timeout-bin.sh — refusing (the bounded gate calls must fail closed, not silently lose their timeout resolver)"
 fi
 go_nwo="$repo"
-# (I1): through the shadow gh (10s cap, shared hook budget), never
-# the real gh - a hang here must read as a refusal, not run out the hook budget.
 if [ -z "$go_nwo" ]; then
     go_nwo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || go_nwo=""
 fi
@@ -548,13 +375,6 @@ if [ -z "$go_nwo" ]; then
     exit 2
 fi
 
-# (judge round): gates 3 and 4 use the PR's CANONICAL owner/name,
-# read from the url of the PR gh resolved — never the --repo text as typed.
-# gh accepts `-R github.com/o/r` (HOST/OWNER/REPO); fed verbatim to the trust
-# list read, that spelling 404s, and a 404 reads as "another repo"
-# (not-adopted), so a trust-path PR merged with no trust-reviewed GO. The
-# typed or resolved nwo must name the same repo as the PR url (host and .git
-# dropped, case-insensitive); anything else is refused, never guessed.
 go_canon=""
 case "$go_url" in
     https://*/*/*/pull/*)
@@ -585,19 +405,10 @@ if [ "$is_worker" -eq 1 ]; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
-    # row 1: go_resolve_root is the same resolver go.sh writes
-    # through, so a worker running `gh pr merge` directly with no HANDOVER_DIR in
-    # its own env still lands on the anchor's .env-configured root, the one a
-    # valid chief GO was actually written under — a plain handover_root()
-    # here fell back to the harness repo's inline stub instead and falsely
-    # refused a valid GO.
     if . "$SCRIPT_DIR/../lib/handover-path.sh" 2>/dev/null && declare -F go_resolve_root >/dev/null 2>&1 \
             && declare -F _go_in_harness >/dev/null 2>&1; then
         go_root=$(go_resolve_root "$(gate_anchor)" 2>/dev/null) || go_root=""
     fi
-    # go-gate.sh is already sourced above (chief_worker check) — only confirm
-    # go_gate and go_mac are defined (a truncated file could define
-    # chief_worker but not the rest).
     if ! declare -F go_gate >/dev/null 2>&1 || ! declare -F go_mac >/dev/null 2>&1; then
         echo "block-unresolved-cr-merge: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (a chief-spawned worker's GO gate must fail closed, not silently no-op)" >&2
         exit 2
@@ -613,15 +424,6 @@ if [ "$is_worker" -eq 1 ]; then
         exit 2
     fi
 
-    # A confirmed GO is bound to $go_sha, but that is THIS hook's own
-    # `gh pr view` read, not a property of the merge command that
-    # follows — a separate `gh pr merge` invocation can land a different
-    # commit unless it pins one itself (coderabbit CR round). Only this
-    # half is fail-closed (GATE INTEGRITY, same boundary as the GO-file
-    # check above): the resolution above still fails OPEN on an
-    # unresolvable selector like its siblings, but once a GO is
-    # confirmed valid, an unpinned or mismatched merge command must
-    # never pass.
     if [ -z "$match_head" ]; then
         echo "block-unresolved-cr-merge: a chief-spawned worker's merge must pin --match-head-commit $go_sha (the head the GO for PR #$go_num was bound to) — none was given" >&2
         exit 2
@@ -632,23 +434,10 @@ if [ "$is_worker" -eq 1 ]; then
     fi
 fi
 
-# ── Trust-path gate — runs FOURTH, for EVERY session. A PR
-# touching a CI trust path (scripts/ci/ci-trust-paths.txt) needs a
-# trust-reviewed chief GO, pinned to its head. merge-on-green.sh has asked
-# this; a direct `gh pr merge` used to pass the same PR on an
-# ordinary GO (a worker) or on none (the operator). The question itself is
-# trust_path_check in scripts/lib/go-gate.sh, shared with merge-on-green.sh so
-# the two entry points cannot drift. Unlike gate 3 this binds the operator too,
-# exactly as merge-on-green.sh does for every caller: go.sh --trust-reviewed is
-# the operator's route through it. Every failure below refuses — a trust check
-# that cannot run must never read as "no trust path".
 gate4_refuse() {
     echo "block-unresolved-cr-merge: $1" >&2
     exit 2
 }
-# Drop every go-gate name already in scope (a worker sourced the file for gate 3;
-# an inherited `export -f` would otherwise survive) so only the anchor file's
-# own definitions can satisfy the declare -F checks.
 unset -f trust_path_check go_trust_gate go_trust_id_ok go_gate _go_gate_verify chief_worker go_mac go_key_file go_resolve_root _go_in_harness 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
@@ -693,21 +482,12 @@ case "$trust_out" in
         fi
         trust_id=$(go_trust_gate "$go_num" "$go_sha" "$trust_root" "$go_nwo") \
             || gate4_refuse "PR #$go_num touches CI trust path $trust_hit and needs a trust-reviewed GO: ${trust_id:-go_trust_gate refused with no reason}"
-        # The trust GO is bound to $go_sha — the merge command must pin it, for
-        # the operator as for a worker (same reason as gate 3's pin).
         if [ "$match_head" != "$go_sha" ]; then
             gate4_refuse "PR #$go_num touches CI trust path $trust_hit — the merge must pin --match-head-commit $go_sha (the head its trust-reviewed GO $trust_id is bound to); got '${match_head:-none}'"
         fi
         ;;
     *) gate4_refuse "CI trust-path check gave an unrecognised answer for PR #$go_num — refusing" ;;
 esac
-# (5) — runs LAST, so each gate keeps its own reason: head TOCTOU. Every gate read the PR at $go_sha, but a
-# bare `gh pr merge 42` merges whatever head the PR has at merge time - a push in
-# that window lands unreviewed code past the gates. Gates 3 and 4 already demanded
-# the pin when they applied; it is now required of EVERY direct merge, and it must
-# equal the head this hook read (gh then aborts if the head moved).
-# merge-on-green.sh pins the head itself in its own gh subprocess and never
-# reaches this hook, so it is unaffected.
 if [ -z "$match_head" ]; then
     _deny "a direct gh pr merge must pin --match-head-commit $go_sha (the head the gates just read for PR #$go_num) — none was given; without it a push after the gates lands unreviewed. Or use scripts/handover/merge-on-green.sh. (For help run: gh help pr merge)"
 fi

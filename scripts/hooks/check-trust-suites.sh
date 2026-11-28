@@ -16,13 +16,6 @@ set -uo pipefail
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 cd "$repo_root" || { echo "check-trust-suites: cannot cd to $repo_root" >&2; exit 1; }
 
-# scrub the git environment pre-commit exports before running the
-# suites. pre-commit invokes its hooks with GIT_DIR/GIT_INDEX_FILE (and friends)
-# set; `node --test` inherits them, and every `git` the fixtures spawn then
-# resolves against THIS repository instead of the throwaway repo the fixture
-# just created. See check-hook-lib-suites.sh for the measured impact (16-of-94
-# false passes under an inherited GIT_DIR). Order matters: repo_root is derived
-# from `git rev-parse` above, so this must come AFTER that call.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX \
       GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_CONFIG_PARAMETERS
 
@@ -32,16 +25,8 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 status=0
-# One glob, so no loop — check-hook-lib-suites.sh iterates only because it owns
-# two. A single-element `for … in` also reads to shellcheck as a mistyped
-# command substitution (SC2041).
 glob='scripts/trust/tests/*.test.mjs'
 
-# ls-guard (the ci.yml:117 idiom): `node --test` reports zero tests and exits
-# 0 when the glob matches nothing, so a renamed or deleted suite would go
-# green with nothing executed. `ls` on an unexpanded pattern fails, so we do.
-# Unquoted on purpose — the SHELL must expand it here, unlike the node call
-# below where node does its own expansion.
 # shellcheck disable=SC2086
 if ! ls $glob >/dev/null 2>&1; then
   echo "check-trust-suites: no suite matched $glob" >&2

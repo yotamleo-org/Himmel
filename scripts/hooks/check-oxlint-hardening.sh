@@ -14,12 +14,6 @@ set -uo pipefail
 
 OXLINT_VERSION=1.94.0
 
-# ---- changed-files mode ---------------------------------
-# `--files PATH...` lints only those repo-relative paths, narrowed to this
-# gate's surface and to JS/TS extensions (dist/, node_modules/ and fixtures
-# stay excluded), and exits 0 when none is left. No `--files` = the full
-# surface, unchanged. OXLINT_FAIL_CLOSED=1 (CI) turns the missing-runner
-# fail-open into exit 1.
 SURFACE_RE='^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$)'
 EXCLUDE_RE='(^|/)(dist|node_modules|fixtures|__fixtures__)/'
 files_mode=0
@@ -38,14 +32,7 @@ elif [ $# -gt 0 ]; then
     exit 2
 fi
 
-# ---- rule set --------------------------------------
-# oxc/bad-bitwise-operator and eslint/no-throw-literal each had exactly one
-# hit in-scope, both VERIFIED FALSE POSITIVES (annotated with an
-# oxlint-disable, not "fixed") — see scripts/hooks/guardrail-block.mjs:880
-# and scripts/jira/src/mcp.test.ts:87. eslint/array-callback-return had one
-# genuine one-liner, fixed. Every other rule below was already at zero.
 RULES="unicorn/prefer-node-protocol oxc/bad-bitwise-operator no-self-compare no-constructor-return no-unreachable-loop no-unmodified-loop-condition no-fallthrough no-inner-declarations no-prototype-builtins no-new-wrappers no-proto accessor-pairs no-return-assign oxc/misrefactored-assign-op oxc/no-this-in-exported-function promise/no-multiple-resolved promise/no-promise-in-callback promise/no-return-wrap unicorn/no-instanceof-builtins unicorn/no-object-as-default-parameter unicorn/no-new-buffer no-throw-literal array-callback-return"
-# -------------------------------------------------------------------------
 
 cwd=$(pwd -P)
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "$cwd")
@@ -55,8 +42,6 @@ if [ -d "$repo_root" ]; then
     fi
 fi
 
-# A resolver may be stubbed or otherwise return a non-ancestor. Refuse before
-# changing directory: linting a different tree is not a successful gate.
 case "$cwd/" in
     "$repo_root/"*) ;;
     *)
@@ -66,11 +51,6 @@ case "$cwd/" in
         ;;
 esac
 
-# Hermetic tests (and callers auditing an extracted tree) can be plain
-# directories nested beneath another git checkout. If cwd itself presents one
-# of this gate's repo-relative lint surfaces, it is the intended root; otherwise
-# preserve the normal behavior of resolving the containing repository when
-# invoked from an arbitrary subdirectory.
 if [ "$cwd" != "$repo_root" ] && {
     [ -d "$cwd/scripts/lanes" ] ||
     [ -d "$cwd/scripts/jira/src" ] ||
@@ -96,8 +76,6 @@ if [ "$files_mode" = 1 ]; then
     fi
 fi
 
-# bunx is bun's alias for `bun x`; some installs (e.g. ~/.bun/bin) ship only
-# `bun`, so fall back to it before failing open.
 if command -v bunx >/dev/null 2>&1; then
     runner=(bunx)
 elif command -v bun >/dev/null 2>&1; then
@@ -133,8 +111,6 @@ stderr_file=$(mktemp "${TMPDIR:-/tmp}/check-oxlint-hardening.XXXXXX") || {
     echo "WARN check-oxlint-hardening: could not allocate stderr capture — refusing to pass an unevaluated hardening gate" >&2
     exit 1
 }
-# Keep stdout isolated for strict JSON parsing. bunx may emit benign cache or
-# package-resolution diagnostics on stderr even when oxlint evaluated cleanly.
 # shellcheck disable=SC2086 # word-split on purpose: rule flags + directory/file list
 out=$("${runner[@]}" "oxlint@$OXLINT_VERSION" -A all $warn_flags --promise-plugin \
     --format json \
@@ -152,9 +128,6 @@ if ! err=$(< "$stderr_file"); then
 fi
 rm -f -- "$stderr_file"
 
-# Slurp enforces exactly one complete JSON document covering at least one file.
-# Substring matching would accept truncated JSON, an error plus empty envelope,
-# or a syntactically valid zero-file result that evaluated none of the targets.
 diagnostic_count=$(printf '%s' "$out" | jq -ser '
   if length == 1
      and (.[0] | type) == "object"
@@ -169,9 +142,6 @@ diagnostic_count=$(printf '%s' "$out" | jq -ser '
 json_rc=$?
 stderr_error=$(printf '%s\n' "$err" | grep -Ei '^(error:|error |fatal:|No files found to lint)' || true)
 
-# rc>=2 is an oxlint/runner failure even if it emitted partial diagnostics.
-# rc 0/1 is meaningful only with one validated findings envelope and no explicit
-# error banner. Benign stderr alone is not evidence that evaluation failed.
 if [ "$rc" -ge 2 ] || [ "$json_rc" -ne 0 ] || [ -n "$stderr_error" ]; then
     echo "WARN check-oxlint-hardening: oxlint tool/JSON error — refusing to pass an unevaluated hardening gate (exit $rc)" >&2
     [ -z "$err" ] || printf '%s\n' "$err" >&2
@@ -189,7 +159,6 @@ if [ "$diagnostic_count" -eq 0 ]; then
     exit 0
 fi
 
-# A non-empty diagnostics array is a finding regardless of oxlint's status.
 echo "check-oxlint-hardening: bug-class rule violation(s) in the zero-tolerance set:" >&2
 [ -z "$err" ] || printf '%s\n' "$err" >&2
 printf '%s\n' "$out" >&2
