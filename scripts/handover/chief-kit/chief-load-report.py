@@ -51,10 +51,12 @@ def read_rows(path):
 
 def join(live, backfill):
     by_shift = {r["shift"]: r for r in backfill if isinstance(r.get("shift"), str)}
-    out = [r for r in backfill if r.get("shift") not in {x.get("shift") for x in live}]
+    live_shifts = {r["shift"] for r in live if isinstance(r.get("shift"), str)}
+    out = [r for r in backfill if not (isinstance(r.get("shift"), str) and r["shift"] in live_shifts)]
     for r in live:
         row = dict(r)
-        for k, v in by_shift.get(r.get("shift"), {}).items():
+        backed = by_shift.get(r["shift"], {}) if isinstance(r.get("shift"), str) else {}
+        for k, v in backed.items():
             if k != "backfill" and row.get(k) is None and v is not None:
                 row[k] = v
         out.append(row)
@@ -79,7 +81,7 @@ def main(argv=None):
     try:
         live = read_rows(path)
     except OSError as e:
-        if not (backfill and not os.path.exists(path)):
+        if not (backfill and not os.path.exists(path) and os.path.basename(path) == "chief-load.jsonl"):
             print("chief-load-report: cannot read %s: %s" % (path, e.strerror), file=sys.stderr)
             return 2
         live = []

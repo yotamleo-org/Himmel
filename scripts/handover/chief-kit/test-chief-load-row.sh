@@ -153,6 +153,32 @@ NW="$tmp/bucket-w"; mkdir -p "$NW"
 CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidw" bash "$W" --bucket "$NW" --shift S-W --next-shift S-X --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
 check "READY from WAKE worker-ready pr=7 and WAKE ready 8 lines, GO from a 'EL GO PR 7 at' send and a go.sh call (auto-go.sh is not one), merge from a merged=1 (#8) line; each WAKE kind counted" "$(jq -c '[.ready_to_go_min, .go_to_merge_min, .wakes_by_kind]' "$NW/chief-load.jsonl")" '[1.5,2,{"worker-ready":1,"ready":1}]'
 
+sidd=11754aaa-0000-4000-8000-000000000005; sid=$sidd
+{
+    printf '{"type":"custom-title","customTitle":"S-D1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 d1 Bash '{"command":"bash /k/chief-wait.sh"}'
+    peer 00:00:30 "READY 8 $sha GREEN"
+    peer 00:01:30 "READY 9 $sha GREEN"
+    asst 00:01:50 d2 Bash '{"command":"cat /tmp/x/tasks/c1.output"}' c1
+    res 00:01:51 c1 "WAKE tick changed=a"
+    asst 00:01:52 d3 Bash '{"command":"cat /tmp/x/tasks/c2.output"}' c2
+    res 00:01:53 c2 "WAKE tick changed=a"
+    usr 00:01:55 '"an unrelated operator line"'
+    asst 00:01:56 d4 Bash '{"command":"cat /tmp/x/tasks/c1.output"}' c3
+    res 00:01:57 c3 "WAKE tick changed=a"
+    asst 00:01:58 d5 Bash '{"command":"cat /tmp/build.output"}' c4
+    res 00:01:59 c4 "WAKE tick changed=z"
+    asst 00:02:00 d6 Bash "{\"command\":\"bash /k/auto-go.sh 9 1111111 && bash /k/go.sh 8 $sha\"}"
+} > "$N/projects/p/$sidd.jsonl"
+ND="$tmp/bucket-d"; mkdir -p "$ND"
+CLAUDE_CONFIG_DIR="$N" CLAUDE_CODE_SESSION_ID="$sidd" bash "$W" --bucket "$ND" --shift S-D1 --next-shift S-D2 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1
+check "a WAKE line counts once per waiter output file (two files, one text: two; a reread after another turn: not again; a .output outside tasks/ is no waiter output)" "$(jq -c '.wakes_by_kind' "$ND/chief-load.jsonl")" '{"tick":2}'
+check "a go.sh call chained after auto-go.sh is the GO of its own PR" "$(jq -r '.ready_to_go_min' "$ND/chief-load.jsonl")" "1.5"
+mkfifo "$N/projects/p/fifo.jsonl"
+rc=0; CLAUDE_CONFIG_DIR="$N" timeout 30 bash "$W" --bucket "$ND" --shift S-D2 --next-shift S-D3 --workers-end 1 --rulings 0 --spans-unknown 0 >/dev/null 2>&1 || rc=$?
+check "a FIFO named like a transcript under projects does not block the predecessor search" "$rc $(tail -n 1 "$ND/chief-load.jsonl" | jq -r '"\(.shift) \(.prev_tail_calls)"')" "0 S-D2 null"
+rm "$N/projects/p/fifo.jsonl"
+
 NF="$tmp/bucket-bf"; mkdir -p "$NF"; bf="$NF/chief-load-backfill.jsonl"
 sid=$sidn; fx S-BF > "$tmp/old-chief.jsonl"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/old-chief.jsonl" >/dev/null 2>&1 || rc=$?

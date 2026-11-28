@@ -80,6 +80,13 @@ check "naming the live file reads the backfill file beside it" "$(grep -c '^shif
 mkdir -p "$tmp/only-backfill"; cp "$J/chief-load-backfill.jsonl" "$tmp/only-backfill/"
 rc=0; python3 "$R" "$tmp/only-backfill" >/dev/null 2>&1 || rc=$?
 check "a bucket holding only the backfill file reads (no usable row: exit 3, not 2)" "$rc" "3"
+mkdir -p "$tmp/odd"
+printf '%s\n' '{"schema":2,"shift":["x"],"workers_mean":1,"hours":1,"ctx_start":1,"ctx_end":9}' '{"schema":2,"shift":{"a":1},"workers_mean":1,"hours":1,"ctx_start":1,"ctx_end":9}' '{"schema":2,"shift":"R1","workers_mean":1,"hours":1,"ctx_start":1,"ctx_end":9}' > "$tmp/odd/chief-load.jsonl"
+cp "$tmp/odd/chief-load.jsonl" "$tmp/odd/chief-load-backfill.jsonl"
+rc=0; out="$(python3 "$R" "$tmp/odd" 2>&1)" || rc=$?
+check "a row whose shift is an array or an object is listed unkeyed, never joined, and does not stop the join (exit 0)" "$rc $(printf '%s\n' "$out" | grep -c '^shift ')" "0 5"
+rc=0; python3 "$R" "$J/chief-load.jsnol" >/dev/null 2>&1 || rc=$?
+check "a mistyped record name beside a backfill file is an unreadable record (exit 2), not a backfill-only report" "$rc" "2"
 printf '{"schema":2,"shift":"Q1","workers_mean":5,"hours":1,"ctx_start":1,"ctx_end":5001}\n{"schema":2,"workers_mean":5,"hours":1,"ctx_start":1,"ctx_end":9}\n{"schema":2,"workers_mean":5,"hours":1,"ctx_start":1,"ctx_end":9}\n{"schema":2,"shift":"Q1","workers_mean":9,"hours":9,"ctx_start":9,"ctx_end":9}\n' > "$tmp/dup.jsonl"
 check "a repeated shift counts once, rows with no shift all stay" "$(python3 "$R" "$tmp/dup.jsonl" | grep -c '^shift ')" "3"
 

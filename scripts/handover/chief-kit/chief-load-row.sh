@@ -30,16 +30,18 @@
 #   wakes_by_kind    count per `WAKE <kind>` line, an object in first-seen order. A waiter wake
 #                    reaches the transcript as a task-notification that names no kind; the kind is
 #                    in the waiter's output file, so a `WAKE` line counts only where the transcript
-#                    holds it: in the result of a call that reads a `.output` file, or in the
-#                    <event> of a Monitor event turn. A line seen again in the same wake counts
-#                    once. A wake the chief never read adds nothing, so the counts are a floor.
+#                    holds it: in the result of a call that reads a `/tasks/<id>.output` file, or
+#                    in the <event> of a Monitor event turn. A line seen again from the same output
+#                    file counts once, however many turns later. A wake the chief never read adds
+#                    nothing, so the counts are a floor.
 #   boot_calls       calls from the session start to the first chief-wait.sh arm, the arm included;
 #                    null with no arm
 #   prev_tail_calls  calls in the predecessor's transcript after its own `chief.sh next` call. The
 #                    predecessor is the row whose next_shift is this shift (the key workers_start
-#                    uses); its transcript is the newest under the projects tree whose custom title
-#                    is that row's shift and that holds a `chief.sh next` call. Null with no such
-#                    row, no such transcript, or no such call; never estimated.
+#                    uses); its transcript is the newest regular file among the 400 newest `*.jsonl`
+#                    under the projects tree whose first 64 KiB names that row's shift as its custom
+#                    title and that holds a `chief.sh next` call. Null with no such row, no such
+#                    transcript, or no such call; never estimated.
 #   ready_to_go_min  median minutes from a PR's first READY to the chief's first GO for it: a
 #                    `go.sh ... <pr> <sha>` call, or a SendMessage starting `[<label> ]GO [PR ]<pr> [at ]<sha>`;
 #                    READY is a worker message starting `READY <pr>` or a `WAKE ready <pr>` /
@@ -70,7 +72,7 @@
 # file (a symlink, FIFO or other), refused.
 set -uo pipefail
 
-usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 bucket="" shift_name="" next_shift="" workers_end="" rulings="" spans_unknown="" reason="" fill_percent=45 window=1000000
 backfill=0 backfill_transcript=""
@@ -140,7 +142,8 @@ DUTY_GO_OWED = re.compile(PREFIX + r"(DUTY go-owed\b.*)$", re.M)
 READY_MSG = re.compile(r"^\W*READY (\d+)\b")
 MERGED_MSG = re.compile(r"^\W*MERGED #(\d+)\b")
 GO_MSG = re.compile(r"^\s*(?:\S+\s+)?GO (?:PR )?(\d+)(?: at)? [0-9a-f]{7,40}\b")
-GO_SH = re.compile(r"\bgo\.sh\b[^;&|\n]*?\s(\d+)\s+[0-9a-f]{7,40}\b")
+GO_SH = re.compile(r"(?<![\w.-])go\.sh\b[^;&|\n]*?\s(\d+)\s+[0-9a-f]{7,40}\b")
+WAITER_OUTPUT = re.compile(r"/tasks/[\w-]+\.output\b")
 MERGED_LINE = re.compile(r"\bmerged=\d+ \(([^)]*)\)")
 PEER_BODY = re.compile(r"<(?:cross-session-message|teammate-message)[^>]*>\s*(.*?)\s*(?:</(?:cross-session-message|teammate-message)>|$)", re.S)
 
@@ -231,9 +234,9 @@ def measure(file, expect):
     episode = 0
     trigger = None
 
-    def scan(text, t):
+    def scan(text, t, source):
         for w in WAKE_LINE.finditer(text):
-            key = ("W", episode, w.group(1).strip())
+            key = ("W", source, w.group(1).strip())
             if key in seen:
                 continue
             seen.add(key)
@@ -249,7 +252,7 @@ def measure(file, expect):
             for pr in re.findall(r"#(\d+)", g.group(1)):
                 merged.setdefault(int(pr), t)
         for g in DUTY_GO_OWED.finditer(text):
-            key = ("D", episode, g.group(1).strip())
+            key = ("D", source, g.group(1).strip())
             if key not in seen:
                 seen.add(key)
                 m["go_owed"] += 1
@@ -279,7 +282,7 @@ def measure(file, expect):
                         for x in block_texts(b):
                             m["hook_timeouts"] += 1 if HOOK_TIMEOUT.search(x) else 0
                             if reads_output.get(b.get("tool_use_id")):
-                                scan(x, t)
+                                scan(x, t, reads_output[b.get("tool_use_id")])
             txt = user_text(content)
             if txt is None:
                 continue
@@ -288,7 +291,7 @@ def measure(file, expect):
             m[trigger] += 1
             if trigger == "waiter":
                 for ev in re.findall(r"<event>(.*?)</event>", txt, re.S):
-                    scan(ev, t)
+                    scan(ev, t, ("event", episode))
             if trigger == "worker":
                 if "JUDGE-REQUEST" in txt:
                     m["judge_requests"] += 1
@@ -317,7 +320,7 @@ def measure(file, expect):
                 if not isinstance(b, dict) or b.get("type") != "tool_use":
                     continue
                 inp = b.get("input") or {}
-                reads_output[b.get("id")] = ".output" in json.dumps(inp)
+                reads_output[b.get("id")] = ",".join(sorted(set(WAITER_OUTPUT.findall(json.dumps(inp))))) or None
                 cmd = str(inp.get("command") or "")
                 if b.get("name") == "Bash":
                     if arm is None and runs_script(cmd, "chief-wait.sh"):
@@ -360,9 +363,11 @@ def predecessor_tail_calls(prev_shift, own):
     files = []
     for f in glob.glob(os.path.join(config_dir, "projects", "*", "*.jsonl")):
         try:
-            files.append((os.stat(f).st_mtime, f))
+            st = os.stat(f)
         except OSError:
             continue
+        if stat.S_ISREG(st.st_mode):
+            files.append((st.st_mtime, f))
     needle = ('"customTitle":"%s"' % prev_shift).encode()
     for _, f in sorted(files, reverse=True)[:400]:
         if own and os.path.abspath(f) == os.path.abspath(own):
