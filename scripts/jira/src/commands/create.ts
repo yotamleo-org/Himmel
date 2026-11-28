@@ -839,7 +839,7 @@ export async function refuseOpenDuplicate(
   };
   const parent = o.followUpOf ?? (o.residualOf !== undefined && !(o.class && o.area) ? o.residualOf : undefined);
   if (parent !== undefined) {
-    const jql = `project = ${project} AND statusCategory != Done AND labels in (residual, remainder) AND issue in linkedIssues(${jqlQuote(parent)})`;
+    const jql = `project = ${project} AND statusCategory != Done AND labels in (${jqlQuote('residual')}, ${jqlQuote('remainder')}) AND issue in linkedIssues(${jqlQuote(parent)})`;
     const sibling = (await openMatches(jql)).find((h) => !(keyNumber(h.key) < keyNumber(parent)));
     if (sibling) refuse(sibling, `already follows up ${parent}`);
   }
