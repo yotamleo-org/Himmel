@@ -7,7 +7,7 @@
 # generates that line itself; the judge's prose comes from a file it wrote to
 # its scratch, so the command a judge types names nothing the guards key on.
 #
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--delta-noop <judged-head>]
+# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--delta-noop <judged-head>] [--lane]
 #
 # `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
 # branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
@@ -16,6 +16,18 @@
 # --branch, --model or --effort: the record copies the source's model, effort,
 # branch and body, names the source in `bound-from:` and its bytes in
 # `bound-source-sha256:`, and is written as bind-pr<n>-<head>.md beside it.
+#
+# `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> --evidence-file <f>
+# --model <m> --effort <e>` records the lane verdict of a Codex-built PR (the
+# lane rubric R1-R4, docs/internals/validation-gates.md §1): the record is
+# <root>/lane/<user>/<bucket>/verdicts/lane-pr<n>/lane.md (lane-<head>.md beside a
+# NO-GO for another head) and its signed header carries `lane-rubric: R1-R4`.
+# Every other rule holds (the signature, the worker, relay and desk refusals, the
+# evidence path, the symlink walk, which starts at <root>/lane). No merge-trust
+# reader reads under <root>/lane/, so a lane GO is never merge trust; ready-check
+# item 22 reads it. --lane needs the qid lane-pr<n> with <n> the --pr number and
+# refuses --judge, --delta-noop, --bind and --repo; a lane-pr qid without --lane
+# is refused, so the two namespaces never mix.
 #
 # --repo <owner/name> rules on a PR of that adopted repo instead of this
 # checkout's: the record goes under <user>/<owner>--<name> and carries a
@@ -173,7 +185,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--lane]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -187,10 +199,11 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody=""
+LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
+        --lane) LANE=1; shift ;;
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
         --model) [ "$#" -ge 2 ] || usage; MODEL=$2; shift 2 ;;
         --effort) [ "$#" -ge 2 ] || usage; EFFORT=$2; shift 2 ;;
@@ -314,6 +327,21 @@ case "$PR" in
         fi ;;
     0*|*[!0-9]*) echo "write-verdict: --pr <n> is required and must be a PR number without a leading zero (got '$PR')" >&2; exit 2 ;;
 esac
+if [ "$LANE" -eq 1 ]; then
+    if [ "$NAME_SET" -eq 1 ] || [ -n "$DNOOP" ] || [ "$PRBIND" -eq 1 ] || [ "$VREPO_SET" -eq 1 ]; then
+        echo "write-verdict: --lane records the lane verdict of a himmel PR under its own name: it takes no --judge, --delta-noop, --bind or --repo" >&2
+        exit 2
+    fi
+    if [ -z "$PR" ] || [ "$QID" != "lane-pr$PR" ]; then
+        echo "write-verdict: --lane needs the qid lane-pr<n> with <n> the --pr number (got qid '$QID', --pr '$PR')" >&2
+        exit 2
+    fi
+    NAME=lane
+else
+    case "$QID" in
+        lane-pr*) echo "write-verdict: the qid '$QID' names a lane verdict, written only with --lane (a lane verdict is never merge trust)" >&2; exit 2 ;;
+    esac
+fi
 case "$BRANCH" in
     *[!A-Za-z0-9._/-]*|*..*|/*|*/) echo "write-verdict: --branch '$BRANCH' is not a plain branch name ([A-Za-z0-9._/-], no '..')" >&2; exit 2 ;;
 esac
@@ -648,9 +676,10 @@ if [ -n "$PR" ] && [ -z "$DNOOP" ]; then
     fi
 fi
 
-# Walk <root>/<user>/<bucket>/verdicts/<qid>, refusing a symlink at any step.
 dir=$ROOT
-for seg in "${SCOPE%%/*}" "${SCOPE#*/}" verdicts "$QID"; do
+set -- "${SCOPE%%/*}" "${SCOPE#*/}" verdicts "$QID"
+[ "$LANE" -eq 0 ] || set -- lane "$@"
+for seg in "$@"; do
     dir="$dir/$seg"
     if [ -L "$dir" ]; then
         echo "write-verdict: refusing - '$dir' is a symlink" >&2
@@ -756,6 +785,7 @@ if ! {
     { [ -z "$BRANCH" ] || printf 'branch: %s\n' "$BRANCH"; } &&
     { [ -z "$PRIOR" ] || printf 'prior: %s\nflipped: %s\n' "$PRIOR" "$([ "$PRIOR" = "$ANSWER" ] && echo n || echo y)"; } &&
     printf 'model: %s\neffort: %s\n' "$MODEL" "$EFFORT" &&
+    { [ "$LANE" -eq 0 ] || printf 'lane-rubric: R1-R4\n'; } &&
     { [ -z "$BIND_FROM" ] || printf 'bound-from: %s\nbound-source-sha256: %s\nbound-pr-head: %s\nbound-by: write-verdict --bind; no new judgement\n' "$BIND_FROM" "$BIND_SHA" "$BIND_PRHEAD"; } &&
     { [ -z "$DNOOP" ] || printf 'delta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$DNOOP"; } &&
     { [ -z "$THREADS_NOTE" ] || printf 'open-threads-ok: %s\n' "$THREADS_NOTE"; } &&

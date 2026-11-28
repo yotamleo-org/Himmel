@@ -1269,6 +1269,70 @@ check "32 row 8: ...and no verdicts/q32g/ exists" "$(gone32 q32g)" none
 rm -f "$reg32" "$tmp/grep32/grep" "$tmp/grep32.ran"
 rmdir "$root/$scope/judge-desk" "$tmp/grep32"
 
+lane_dir="$root/lane/$scope/verdicts"
+lane_rc() {
+    (
+        unset HIMMEL_CONSOLE_LEG
+        export HANDOVER_DIR="$root"
+        # shellcheck source=scripts/lib/handover-path.sh
+        # shellcheck disable=SC1091
+        . "$REPO/scripts/lib/handover-path.sh" || exit 9
+        # shellcheck source=scripts/lib/go-gate.sh
+        # shellcheck disable=SC1091
+        . "$REPO/scripts/lib/go-gate.sh" || exit 9
+        r=$(go_resolve_root "$REPO") || exit 8
+        go_trust_verdict "$r/lane" "$1" "$2" "$REPO" 501 >/dev/null
+    )
+}
+rc=0; out=$(wv lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane 2>&1) || rc=$?
+check "33 a lane GO is written rc 0" "$rc" 0
+check "33 ...at <root>/lane/<user>/<bucket>/verdicts/lane-pr501/lane.md" "${out##*$'\n'}" "$lane_dir/lane-pr501/lane.md"
+contains "33 ...with the lane-rubric header line" "$(cat "$lane_dir/lane-pr501/lane.md" 2>/dev/null)" $'\nlane-rubric: R1-R4\n'
+rc=0; lane_rc lane-pr501 "$SHA_A" || rc=$?
+check "33 ...signed, so go_trust_verdict over the lane root accepts it" "$rc" 0
+check "33 ...and nothing is written under the merge-trust verdicts/" "$([ -e "$scope_dir/lane-pr501" ] && echo written || echo none)" none
+rc=0; verdict_rc lane-pr501 "$SHA_A" || rc=$?
+check "33 ...so the merge-trust reader finds no GO for lane-pr501" "$rc" 2
+evl="$evd/evidence-lane-nogo.md"
+printf 'class: other\nclass-reason: lane rubric R2 failed\n\n## Evidence checked\n\n- R2 read\n' > "$evl"
+rc=0; out=$(wv lane-pr501 NO-GO "$SHA_B" --evidence-file "$evl" --lane 2>&1) || rc=$?
+check "33 a lane NO-GO for another head is written rc 0" "$rc" 0
+rc=0; out=$(wv lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane 2>&1) || rc=$?
+check "33 a GO beside a NO-GO for another head is written rc 0" "$rc" 0
+check "33 ...to lane-<head>.md, so the veto stays" "${out##*$'\n'}" "$lane_dir/lane-pr501/lane-$SHA_A.md"
+lane_refused() {
+    local label="$1" want="$2" why="$3" r=0
+    shift 3
+    out=$(wv "$@" 2>&1) || r=$?
+    check "33 refused: $label rc $want" "$r" "$want"
+    contains "33 refused: $label, by its own test" "$out" "$why"
+}
+L33_QID="--lane needs the qid lane-pr<n> with <n> the --pr number"
+L33_FLAG="--lane records the lane verdict of a himmel PR under its own name"
+lane_refused "a --lane qid that is not lane-pr<n>" 2 "$L33_QID" q33 GO "$SHA_A" --evidence-file "$ev" --lane
+lane_refused "a --lane qid whose number is not --pr" 2 "$L33_QID" lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane
+lane_refused "--lane with --judge" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --judge other
+lane_refused "--lane with --delta-noop" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --delta-noop "$SHA_B"
+lane_refused "--lane with --repo" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --repo acme/widget
+lane_refused "--lane with --bind" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --lane --bind
+lane_refused "a lane-pr qid without --lane" 2 "names a lane verdict, written only with --lane" lane-pr501 GO "$SHA_A" --evidence-file "$ev"
+check "33 ...and the qid without --lane wrote nothing under verdicts/" "$([ -e "$scope_dir/lane-pr501" ] && echo written || echo none)" none
+rc=0; out=$(env -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser \
+    bash "$SCRIPT" lane-pr501 GO "$SHA_B" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?
+check "33 refused: a chief worker that is not a judge rc 3" "$rc" 3
+root33="$tmp/root33"; mkdir -p "$root33"; ln -s "$root33" "$root33/lane"
+rc=0; out=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$root33" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-4689 \
+    bash "$SCRIPT" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?
+check "33 refused: <root>/lane a symlink to the root rc 4" "$rc" 4
+check "33 ...and nothing under <root>/<user>/<bucket>/verdicts/" "$([ -e "$root33/$scope/verdicts" ] && echo written || echo none)" none
+rm -f "$root33/lane"
+mkdir -p "$root/$scope/judge-desk" && printf 'sess-desk-33\n' > "$root/$scope/judge-desk/sessions"
+rc=0; out=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$root" USER_SLUG=tuser CLAUDE_CODE_SESSION_ID=sess-desk-33 \
+    bash "$SCRIPT" lane-pr501 GO "$SHA_B" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?
+check "33 refused: a judge desk session with --lane rc 3" "$rc" 3
+contains "33 ...by the desk check" "$out" "this is a judge desk session"
+rm -f "$root/$scope/judge-desk/sessions"; rmdir "$root/$scope/judge-desk"
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1

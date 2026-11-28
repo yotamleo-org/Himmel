@@ -94,6 +94,9 @@ mkchief "$tmp/chief.md" "N1 N2 N3 N4 N5"
 mkdir -p "$VERD/J102"
 printf '# VERDICT J102 - judge\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 102\n\nevidence\nmac: 00\n' "$H102" > "$VERD/J102/judge.md"
 
+mkdir -p "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103"
+printf '# VERDICT lane-pr103 - lane\n\nwriter-session: x\nwritten-at: 2026-11-25T10:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 103\nmodel: claude-opus-5-5\neffort: high\nlane-rubric: R1-R4\n\nevidence\nmac: 00\n' "$H103" > "$HANDOVER_DIR/lane/$SCOPE/verdicts/lane-pr103/lane.md"
+
 FIX="$tmp/fix"; mkdir -p "$FIX/bus" "$FIX/running"
 cat > "$tmp/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -164,6 +167,8 @@ contains "1 ordinary PR is sent" "$OUT" "GO-SENT 101 ${H101:0:8} to N1"
 contains "1 trust PR is sent with the judge qid" "$OUT" "GO-SENT 102 ${H102:0:8} to N2"
 contains "1 trust PR names its qid" "$OUT" "qid=J102"
 contains "1 no verdict is held and named" "$OUT" "HOLD 103 ${H103:0:8} no judge verdict at head"
+check "1 I8: the lane GO for 103's head is no qid, so go.sh never ran for 103" "$(grep -c '^pr=103 ' "$FIX/go.log")" "0"
+check "1 I8: no qid names the lane verdict" "$(grep -c 'qid=lane-pr103' <<< "$OUT")" "0"
 contains "1 stale head is held and named" "$OUT" "HOLD 104 ${H104:0:8} stale head: the worker's READY names ${H104OLD:0:8}"
 contains "1 contract disagreement is held and named" "$OUT" "HOLD 105 ${H105:0:8} contract: the brief says no, the PR body says yes"
 contains "1 summary" "$OUT" "go-batch: 2 GO, 3 held"

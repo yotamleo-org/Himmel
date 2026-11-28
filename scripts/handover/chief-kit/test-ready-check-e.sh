@@ -124,6 +124,7 @@ GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
 [PASS] 19. suite evidence: 0 impacted, nothing to prove
 [PASS] 20. conflicts resolved: no hand-resolved merge conflict in origin/main..${SHA:0:7}
 [WARN] 21. ticket comments of HIMMEL-100 not checked: no worker handover doc named HIMMEL-100-N*.md under $tmp/no-handovers
+[PASS] 22. lane gate: not owed — no worker launch record names branch feat/himmel-100-thing, so it reads as Claude-built
 ---
 The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it.
 owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)
