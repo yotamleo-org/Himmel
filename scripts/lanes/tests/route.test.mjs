@@ -1,7 +1,7 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -263,8 +263,7 @@ function legDoc(dir, name, withReturn) {
 function verdictFile(dir, qid, answer, pr) {
   const scratch = join('/tmp', `claude-${process.getuid()}`);
   mkdirSync(scratch, { recursive: true, mode: 0o700 });
-  chmodSync(scratch, 0o700);
-  const evidence =join(scratch, `route-evidence-${process.pid}-${qid}.txt`);
+  const evidence = join(scratch, `route-evidence-${process.pid}-${qid}.txt`);
   writeFileSync(evidence, 'class: other\nclass-reason: a fixture finding\nfinding: one\n');
   const root = join(dir, 'handovers');
   mkdirSync(root, { recursive: true });
