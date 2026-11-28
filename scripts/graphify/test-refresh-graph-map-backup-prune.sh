@@ -34,8 +34,8 @@ import pathlib
 import sys
 
 source = pathlib.Path(sys.argv[1]).read_text()
-start_marker = "# >>> backup prune protocol"
-end_marker = "# <<< backup prune protocol"
+start_marker = ": backup_prune_protocol_begin"
+end_marker = ": backup_prune_protocol_end"
 try:
     start = source.index(start_marker)
     end = source.index(end_marker, start)

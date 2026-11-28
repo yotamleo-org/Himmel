@@ -2004,4 +2004,20 @@ done
 rm -rf "$sb25" "$fakebin25"
 fi
 
+echo "== Case 26: a SKIP_LIST reason is read from SUITE_REASONS_TSV =="
+sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
+if [ -n "$sb26" ]; then
+mkdir -p "$sb26/scripts"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26/scripts/test-plugin-test.sh"
+chmod +x "$sb26/scripts/test-plugin-test.sh"
+printf 'skip\tscripts/test-plugin-test.sh\treason from the data file\n' > "$sb26/reasons.tsv"
+out26=$(HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_REASONS_TSV="$sb26/reasons.tsv" bash "$RUNNER" "$sb26/scripts" 2>&1); rc26=$?
+if grepq "$out26" -E '\[SKIP\] .*test-plugin-test\.sh .*reason from the data file'; then
+  pass "26a: the SKIP reason is the one in SUITE_REASONS_TSV"
+else
+  fail "26a: expected the TSV reason in the SKIP line; rc=$rc26; out: $out26"
+fi
+rm -rf "$sb26"
+fi
+
 rst_tally
