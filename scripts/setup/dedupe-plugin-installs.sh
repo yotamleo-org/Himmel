@@ -14,7 +14,10 @@
 # plugin with scope local/project and a missing projectPath, after a timestamped backup
 # beside the file, written atomically (prim.sh atomic_write). This script never creates a
 # directory. With no installed_plugins.json to edit, such an entry is reported STALE and
-# skipped (exit 0).
+# skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
+# existing ancestor can be searched: an entry under a directory this user cannot enter
+# is kept. The file has no lock, so run --apply while no claude session installs or
+# updates a plugin.
 #
 # Test seams: HIMMEL_CLAUDE_BIN (the claude executable) and HIMMEL_INSTALLED_PLUGINS_JSON
 # (default ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
@@ -28,7 +31,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
@@ -39,6 +42,17 @@ command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || { echo "dedupe-plugin-installs: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 BIN="${HIMMEL_CLAUDE_BIN:-claude}"
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+
+path_gone() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
 command -v "$BIN" >/dev/null 2>&1 || [ -x "$BIN" ] || { echo "dedupe-plugin-installs: claude not found ('$BIN')" >&2; exit 2; }
 
 list_json="$("$BIN" plugin list --json)" || { echo "dedupe-plugin-installs: 'claude plugin list --json' failed" >&2; exit 1; }
@@ -58,7 +72,7 @@ while IFS=$'\t' read -r scope ppath; do
     [ -n "$scope" ] || continue
     n=$((n + 1))
     if [ "$APPLY" -eq 0 ]; then
-        if [ -n "$ppath" ] && [ ! -d "$ppath" ]; then
+        if [ -n "$ppath" ] && path_gone "$ppath"; then
             if [ -f "$IPJSON" ]; then
                 printf 'would remove (gone path)  %-7s %s\n' "$scope" "$ppath"
             else
@@ -72,7 +86,7 @@ while IFS=$'\t' read -r scope ppath; do
     if [ -z "$ppath" ]; then
         printf 'SKIP  %-7s no projectPath on the entry\n' "$scope"; failed=$((failed + 1)); continue
     fi
-    if [ ! -d "$ppath" ]; then
+    if path_gone "$ppath"; then
         if [ -f "$IPJSON" ]; then
             gone_tsv="${gone_tsv}${scope}"$'\t'"${ppath}"$'\n'
         else

@@ -124,6 +124,24 @@ if [ "${#baks[@]}" = 1 ] && [ -f "${baks[0]}" ] && [ "$(cksum < "${baks[0]}")" =
 NAME="gone-path --apply still uninstalls the existing-path entry through claude from its own path"
 if [ "$(cat "$T/log")" = "$T/wt-a|plugin uninstall $ATL --scope local --keep-data" ]; then _pass "$NAME"; else _fail "$NAME" "log=[$(cat "$T/log")]"; fi
 
+mkdir -p "$T/locked"
+chmod 000 "$T/locked"
+cat > "$T/list3.json" <<EOF
+[{"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/locked/proj"}]
+EOF
+cat > "$T/ip3.json" <<EOF
+{"version":2,"plugins":{"$ATL":[{"scope":"project","projectPath":"$T/locked/proj","installPath":"$T/cache/atl"}]}}
+EOF
+sum3="$(cksum < "$T/ip3.json")"
+if [ -x "$T/locked" ]; then
+    echo "SKIP  an unreachable projectPath is never pruned (this user can search a mode-000 directory)"
+else
+    out="$(STUB_LIST="$T/list3.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip3.json" bash "$DEDUPE" --apply 2>&1)"
+    NAME="--apply never prunes an entry whose projectPath sits under a directory it cannot search"
+    if [ "$(cksum < "$T/ip3.json")" = "$sum3" ] && [[ "$out" != *pruned* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out] file=[$(cat "$T/ip3.json")]"; fi
+fi
+chmod 700 "$T/locked"
+
 # A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash
