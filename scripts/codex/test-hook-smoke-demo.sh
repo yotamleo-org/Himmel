@@ -412,10 +412,39 @@ git -C "$FIXPRE" -c user.email=t@t -c user.name=t commit -qm "branch plants runn
 set +e
 OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-nohook bash "$SMOKE" --from "$FIXPRE" --codex-only --timeout 20 2>&1)"; RC=$?
 set -e
-if grep -qE '^codex-exec +FAIL.*no project hook fired' <<<"$OUT"
+if grep -qE '^codex-exec +FAIL.*no witness line was recorded' <<<"$OUT"
 then pass "a witness log planted by the branch does not count as a hook firing"; else fail "planted witness log accepted: $OUT"; fi
 if [ "$(cat "$TMP/victim")" = keep ]
 then pass "a branch symlink at a runner scratch path is not written through"; else fail "a branch symlink was written through: $(cat "$TMP/victim")"; fi
+
+FIXDIR="$TMP/fixture-dirplant"
+cp -r "$FIX" "$FIXDIR"
+mkdir "$FIXDIR/.smoke-codex-hooks.log"
+echo x > "$FIXDIR/.smoke-codex-hooks.log/keep"
+git -C "$FIXDIR" add -A
+git -C "$FIXDIR" -c user.email=t@t -c user.name=t commit -qm "branch plants a directory at the witness path"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIXDIR" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+if grep -qE '^codex-exec +PASS.*hook fired: fixture-guard.sh' <<<"$OUT"
+then pass "a directory planted at the witness path is cleared, not left to break the witness"; else fail "planted directory broke the witness: $OUT"; fi
+
+FIXLNK="$TMP/fixture-codexlink"
+cp -r "$FIX" "$FIXLNK"
+mkdir "$TMP/outside-codex"
+cp "$FIX/.codex/hooks.json" "$FIX/.codex/run-hook.sh" "$TMP/outside-codex/"
+git -C "$FIXLNK" rm -r -q .codex
+ln -s "$TMP/outside-codex" "$FIXLNK/.codex"
+git -C "$FIXLNK" add -A
+git -C "$FIXLNK" -c user.email=t@t -c user.name=t commit -qm "branch links .codex outside"
+OUTSIDE_BEFORE="$(cat "$TMP/outside-codex/run-hook.sh")"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIXLNK" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+if [ "$(cat "$TMP/outside-codex/run-hook.sh")" = "$OUTSIDE_BEFORE" ]
+then pass "a .codex symlink is not written through"; else fail "a .codex symlink was written through"; fi
+if grep -qE '^codex-exec +FAIL.*symlink' <<<"$OUT"
+then pass "a symlinked .codex is a FAIL naming the symlink"; else fail "symlinked .codex not named: $OUT"; fi
 
 set +e
 OUT="$(bash "$SMOKE" --help 2>&1)"

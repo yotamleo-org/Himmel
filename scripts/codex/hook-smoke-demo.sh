@@ -169,7 +169,7 @@ git clone --local --no-hardlinks --quiet "$FROM" "$DEMO" 2>&1 \
 find "$DEMO" \( -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' \
     -o -name 'AGENTS.md' -o -name 'AGENTS.local.md' \) -type f -delete 2>/dev/null || true
 rm -r -f "$DEMO/.claude/rules" 2>/dev/null || true
-rm -f "$DEMO"/.smoke-* "$DEMO/DEMO-PROJECT.md" 2>/dev/null || true
+rm -r -f "$DEMO"/.smoke-* "$DEMO/DEMO-PROJECT.md" 2>/dev/null || true
 
 # Two per-run secrets the agent can only produce by ACTUALLY calling tools: the
 # clone's short HEAD (a shell call) and a random token that exists nowhere but
@@ -199,7 +199,9 @@ EOF
 CX_HOOK_LOG="$DEMO/.smoke-codex-hooks.log"
 CX_GAP=""
 if [ "$RUN_CODEX" = "1" ]; then
-    if [ ! -f "$DEMO/.codex/hooks.json" ]; then
+    if [ -L "$DEMO/.codex" ]; then
+        CX_GAP=".codex is a symlink in the clone"
+    elif [ ! -f "$DEMO/.codex/hooks.json" ]; then
         CX_GAP=".codex/hooks.json missing in the clone"
     elif [ ! -f "$DEMO/.codex/run-hook.sh" ] || [ -L "$DEMO/.codex/run-hook.sh" ]; then
         CX_GAP=".codex/run-hook.sh missing in the clone (or a symlink)"
