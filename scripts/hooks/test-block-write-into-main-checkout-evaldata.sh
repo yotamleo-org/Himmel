@@ -233,8 +233,6 @@ _lane_row "211b eval of gh output"   allow block 'eval "$(gh api repos/x/y)"'
 }
 
 echo "== the hook carries no inlined copy of the shared tokenizer =="
-if grep -q 'BEGIN shell-tokenize' "$DIRECT"; then bad "$(basename "$DIRECT") still inlines the shell-tokenize block"
-else ok "no shell-tokenize block inlined in $(basename "$DIRECT")"; fi
 if grep -qE '(^|[^_a-z])(st_tokenize|st_sed_args|st_sed_inert|ST_W|ST_OK)\b' "$DIRECT"; then bad "$(basename "$DIRECT") still names the shared tokenizer API"
 else ok "no shared-tokenizer API names in $(basename "$DIRECT")"; fi
 

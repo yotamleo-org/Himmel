@@ -61,12 +61,11 @@
 # command. A cd target that is not one literal non-glob word, `cd -`, `popd`
 # and a bare `pushd` are unknown. Past 16 candidates the set is unknown.
 #
-# The model below the BEGIN marker is a verbatim copy of the canonical
+# The model below is a verbatim copy of the canonical
 # scripts/hooks/lib/bash-ast.jq (a hook reads no .jq file at run time, so the
 # integrity pin covers it here); test-bash-ast.sh fails when they drift.
 #
 
-# >>> BEGIN bash-ast (canonical: scripts/hooks/lib/bash-ast.jq) >>>
 IFS= read -r -d '' _BASH_AST_JQ <<'BASH_AST_JQ_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
 # bash-ast.jq — the shared Bash command model. Input: the
 # `shfmt -ln bash --to-json` tree of ONE Bash command. `ba::model($env)`
