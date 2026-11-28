@@ -868,12 +868,14 @@ M4_ALL="scripts/luna/pipeline-cadence.sh scripts/upstreams/drift-fix-cadence.sh 
 M4_LINESTART=" docs/handover/chief-template.md docs/handover/running-a-chief.md scripts/hooks/auto-arm-on-cap.sh scripts/hooks/auto-arm-on-subagent-cap.sh scripts/hooks/stop-chief-idle-guard.sh scripts/hooks/block-merged-pr-commit.sh scripts/hooks/inject-worktree-nudge.sh scripts/guardrails/guard-gh.sh "
 
 M4_HITS=""
+M4_MISSING=""
 for _m in $M4_ALL; do
     _ls=0
     case "$M4_LINESTART" in *" $_m "*) _ls=1 ;; esac
-    [ -r "$REPO_ROOT/$_m" ] || { M4_HITS="$M4_HITS missing:$_m"; continue; }
+    { [ -f "$REPO_ROOT/$_m" ] && [ -r "$REPO_ROOT/$_m" ]; } || { M4_MISSING="$M4_MISSING $_m"; continue; }
     M4_HITS="$M4_HITS$(m4_scan "$REPO_ROOT/$_m" "$_ls")"
 done
+if [ -n "$M4_MISSING" ]; then fail "M4 control: a listed file is missing or unreadable:" "$M4_MISSING"; fi
 if [ -z "$M4_HITS" ]; then pass "M4 control: no run step in the unattended and chief files names one of the $(printf '%s' "$M4_MEMBERS" | wc -w | tr -d ' ') manual-only commands"; else fail "M4 control: a run step names a manual-only command:" "$M4_HITS"; fi
 
 M4F="$TMP_ROOT/m4"

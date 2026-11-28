@@ -615,7 +615,7 @@ EOF_PINS
         done
     fi
     if [ "${#hooks_files[@]}" -eq 0 ]; then
-        emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash scripts/himmel-update.sh or verify the himmel-ops plugin install"
+        emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
     local missing="" cmd rel target

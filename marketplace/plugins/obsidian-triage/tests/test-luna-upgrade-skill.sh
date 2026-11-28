@@ -61,7 +61,8 @@ if grep -qE "^description:[[:space:]]+Use when" <<<"$fm_lines"; then cso_ok=yes;
 assert "description starts with 'Use when'" "yes" "$cso_ok"
 
 echo "Test 5: no project command wraps the skill (it answers to /luna-upgrade itself)"
-if grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-upgrade"' "$COMMANDS_DIR"/*.md >/dev/null 2>&1; then wrapped=yes; else wrapped=no; fi
+grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-upgrade"' "$COMMANDS_DIR"/*.md >/dev/null
+case $? in 0) wrapped=yes ;; 1) wrapped=no ;; *) wrapped=scan-error ;; esac
 assert "no .claude/commands file dispatches obsidian-triage:luna-upgrade" "no" "$wrapped"
 
 echo "Test 7: skill body documents the upgrade contract (engine + dry-run -> confirm -> apply + --vault-dir)"
