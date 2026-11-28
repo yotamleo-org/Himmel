@@ -2,7 +2,7 @@
 # scripts/eval/lane-quality/stage.sh - the stage driver of the Opus-or-Sonnet eval.
 #
 #   stage.sh run --cells <model>:<effort>,<model>:<effort> --quote <cell>=<usd>... --cap <usd>
-#                --grant-file <path> --grant-bucket <dir> --timeout <class>=<seconds>... --out <dir>
+#                --grant-file <path> --timeout <class>=<seconds>... --out <dir>
 #
 # Runs one task at a time, every cell of a task back to back, the four classes in turn (many-file,
 # spec-backed, bug-fix, ordinary; tasks are the folders under tasks/ whose task.json carries a class).
@@ -52,7 +52,6 @@ done
 [ -n "$OUT" ] || die "--out is required"
 isnum "$CAP" || die "--cap must be a positive number"
 [ -r "$GRANT" ] || die "grant file '$GRANT' is missing or unreadable"
-[ -n "$BUCKET" ] || die "--grant-bucket is required"
 GRANT_USD="$(jq -rs 'if length == 1 and (.[0].usd | type == "number" and . > 0) then .[0].usd else empty end' "$GRANT" 2>/dev/null)" || GRANT_USD=""
 [ -n "$GRANT_USD" ] || die "grant file '$GRANT' must be JSON with a positive usd"
 SPEND="$GRANT.spent.jsonl"
@@ -132,7 +131,7 @@ while read -r class task; do
     dir="$OUT/$class/$task/$slug"
     echo "stage: $task $cell (cap $cap USD)"
     bash "$RUN" run --lane api --no-judge --model "$model" --effort "$effort" --tasks "$task" --max-usd "$cap" \
-      --timeout "$tmo" --on-timeout record --grant-file "$GRANT" --grant-bucket "$BUCKET" --out "$dir" \
+      --timeout "$tmo" --on-timeout record --grant-file "$GRANT" ${BUCKET:+--grant-bucket "$BUCKET"} --out "$dir" \
       </dev/null >"$OUT/logs/$class--$task--$slug.log" 2>&1
     rc=$?
     row=""; [ ! -s "$dir/runs.jsonl" ] || row="$(tail -n 1 "$dir/runs.jsonl")"
