@@ -123,6 +123,9 @@ ROWS = {
     "relayed-q": (qc('[T3 Code: the agent in T3 thread "thread:fixture-a" sent this message, not the user.]\n\nRELAYED-Q a relay queued behind a turn'), True),
     "relayed-tools": (user("[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\nRELAYED-X no sender named"), False),
     "contains-shapes": (user("RULING-K please read the Delegated task wake in child thread t, then /tmp/notes and $HOME/notes"), True),
+    "long-line": (cs(CHIEF, "RULING-LONG " + "word " * 880 + "end"), True),
+    "over-lines": (cs(CHIEF, "RULING-OVERL\n" + "\n".join("l%d" % i for i in range(1900))), True),
+    "over-bytes": (cs(CHIEF, "RULING-OVERB\n" + "\n".join("b" * 1400 for _ in range(150))), True),
 }
 rows, eligible = [], []
 for i, name in enumerate(names, 1):
@@ -598,6 +601,42 @@ check "gemini: control: a web row with a UUID messageId stays operator" 'grep -q
 build "$T/cs.jsonl" tokens ruling-a own-1 contains-shapes
 probe kinds "$T/cs.jsonl" "$CHIEF" >"$T/cs.kinds"
 check "control: a Claude transcript message that only contains Delegated task or a slash stays operator, eligible and a delivery" 'grep -F "RULING-K" "$T/cs.kinds" | grep -q " operator E D "'
+
+echo "pack (every delivery whole, no budget) and verify --pack"
+items_of() { grep -o '^item L[0-9]*' "$1" | sed 's/^item //' | tr '\n' ' ' | sed 's/ $//'; }
+build "$T/pk.jsonl" ruling-a own-1 chief-f-small peer-g tool-call tool-result bus-c chief-new bus-r late-user
+hb pack --transcript "$T/pk.jsonl" --doc "$DOC" --worktree "$T/wt" --upto 9 --chiefs "$CHIEF" --out "$T/out/pk.md" >"$T/pk.out" 2>&1; pkrc=$?
+check "C4: pack exits 0 and carries every chief and operator delivery up to --upto, oldest first, the last row before it included" '[ "$pkrc" = 0 ] && [ "$(items_of "$T/out/pk.md")" = "L1 L3 L7 L9" ]'
+probe whole "$T/out/pk.md" "$T/pk.jsonl" >"$T/pk.whole"
+check "C4: each carried delivery is whole (the scrubbed text, every line)" 'grep -q "bad=none" "$T/pk.whole"'
+check "pack: the history sentence comes before the first item and the git facts after the last" '[ "$(grep -n -m1 -F "Historical material is context" "$T/out/pk.md" | cut -d: -f1)" -lt "$(grep -n -m1 "^item L" "$T/out/pk.md" | cut -d: -f1)" ] && [ "$(grep -n "^Facts at restore" "$T/out/pk.md" | cut -d: -f1)" -gt "$(grep -n "^item L" "$T/out/pk.md" | tail -1 | cut -d: -f1)" ] && grep -qF "> | - **branch:** " "$T/out/pk.md"'
+check "pack: the file is mode 600" '[ "$(stat -c %a "$T/out/pk.md" 2>/dev/null || stat -f %Lp "$T/out/pk.md")" = 600 ]'
+hb verify --pack "$T/out/pk.md" --transcript "$T/pk.jsonl" --upto 9 --chiefs "$CHIEF" >"$T/pkv.out" 2>&1; pkvc=$?
+check "verify --pack accepts the pack it checks" '[ "$pkvc" = 0 ] && grep -qx "hop-brief: ok" "$T/pkv.out"'
+hb pack --transcript "$T/pk.jsonl" --doc "$DOC" --worktree "$T/wt" --upto 9 --chiefs "$CHIEF,T-new-chief" --out "$T/out/pk-succ.md" >/dev/null 2>&1
+check "a successor's delivery after a proven relay, before any quote-back bullet, is carried" '[ "$(items_of "$T/out/pk-succ.md")" = "L1 L3 L7 L8 L9" ]'
+mkdoc "$T/doc-succ.md" "$CHIEF" "- 10:05 SUCCESSION accepted: T-new-chief replaces $CHIEF"
+hb pack --transcript "$T/pk.jsonl" --doc "$T/doc-succ.md" --worktree "$T/wt" --upto 9 --chiefs "$CHIEF" --out "$T/out/pk-hand.md" >/dev/null 2>&1
+check "a hand-worded successor's ruling (the sender only in chief_names of the doc) is carried" '[ "$(items_of "$T/out/pk-hand.md")" = "L1 L3 L7 L8 L9" ]'
+cut_item "$T/out/pk.md" L1 "$T/out/pk-drop.md"
+hb verify --pack "$T/out/pk-drop.md" --transcript "$T/pk.jsonl" --upto 9 --chiefs "$CHIEF" >"$T/pkd.out" 2>&1; pkdc=$?
+check "C1: verify --pack refuses a pack with the oldest delivery dropped, exit 1 naming it" '[ "$pkdc" = 1 ] && grep -q "verify failed: dropped L1" "$T/pkd.out"'
+build "$T/pl.jsonl" ruling-a long-line
+hb pack --transcript "$T/pl.jsonl" --doc "$DOC" --worktree "$T/wt" --upto 2 --chiefs "$CHIEF" --out "$T/out/pl.md" >/dev/null 2>&1; plrc=$?
+check "fold: a 4,400-character delivery line is folded into lines of at most 1,500 characters, each continuation starting ↪" '[ "$plrc" = 0 ] && [ "$(awk "{ if (length(\$0) > m) m = length(\$0) } END { print m }" "$T/out/pl.md")" -le 1500 ] && grep -q "^↪ " "$T/out/pl.md"'
+hb verify --pack "$T/out/pl.md" --transcript "$T/pl.jsonl" --upto 2 --chiefs "$CHIEF" >"$T/plv.out" 2>&1; plvc=$?
+check "fold: the folded pack verifies (verify unfolds before it compares)" '[ "$plvc" = 0 ]'
+build "$T/ptok.jsonl" tokens chief-f-small
+hb pack --transcript "$T/ptok.jsonl" --doc "$DOC" --worktree "$T/wt" --upto 2 --chiefs "$CHIEF" --out "$T/out/ptok.md" >/dev/null 2>&1
+check "C3: a predecessor's token in a carried delivery comes out as [nonce]" 'grep -qF "[nonce]" "$T/out/ptok.md" && ! grep -qE "Q-N77-1a2b3c4d|fixturehost-pid424242|Z-N5-cafe0123" "$T/out/ptok.md"'
+for over in over-lines over-bytes; do
+    build "$T/p-$over.jsonl" ruling-a "$over"
+    hb pack --transcript "$T/p-$over.jsonl" --doc "$DOC" --worktree "$T/wt" --upto 2 --chiefs "$CHIEF" --out "$T/out/p-$over.md" >"$T/p-$over.out" 2>&1; porc=$?
+    check "over the cap ($over: 1,800 lines or 200,000 bytes): pack exits 2 naming the cap and writes no file" '[ "$porc" = 2 ] && grep -q "over the cap" "$T/p-$over.out" && [ ! -e "$T/out/p-$over.md" ] && ! ls "$T/out"/.p-"$over"* >/dev/null 2>&1'
+done
+mkdir -p "$T/not-git"
+hb pack --transcript "$T/pk.jsonl" --doc "$DOC" --worktree "$T/not-git" --upto 9 --chiefs "$CHIEF" --out "$T/out/pk-nogit.md" >/dev/null 2>&1; pngrc=$?
+check "a failing git-facts call is one line in the pack, not a refusal" '[ "$pngrc" = 0 ] && [ "$(grep -c "^> | git facts unavailable: " "$T/out/pk-nogit.md")" = 1 ] && [ "$(items_of "$T/out/pk-nogit.md")" = "L1 L3 L7 L9" ]'
 
 echo "hop-brief: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
