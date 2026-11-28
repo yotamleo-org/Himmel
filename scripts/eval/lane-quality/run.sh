@@ -112,8 +112,8 @@
 # killed mid-call keeps its reservation). A refused sweep exits 64, a call refused at its reservation 77.
 # --on-timeout record (api lane only): a call killed at --timeout is a row with "status": "timeout" and
 # its cost is the budget it reserved, and the sweep exits 0; the default stops the sweep with exit 76.
-# The Opus-or-Sonnet eval drives this script through stage.sh (one task and cell per call, under a grant)
-# and turns the output folder into its result table with stage_verdict.py.
+# The Opus-or-Sonnet eval drives this script through stage.sh (one task and cell per call, under a grant);
+# stage_verdict.py turns the output folder into its result table.
 # On the api lane LQ_LANE_BIN and LQ_REPO never pick the launcher (it is always the claude-api.sh beside
 # this harness), and acceptance runs with the API key and lane selectors removed from its environment
 # (strip-env outside timeout). This run.sh process itself still holds the key, so same-user /proc reads of it
