@@ -59,6 +59,7 @@ DISK_ROOT=""
 if . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/himmel-tmp.sh" 2>/dev/null; then
     DISK_ROOT="$(himmel_tmp_root)" || DISK_ROOT=""
 fi
+if [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then DISK_ROOT="$(cd "$DISK_ROOT" && pwd -P)" || DISK_ROOT=""; fi
 [ "$DISK_ROOT" != "$TMP_ROOT" ] || DISK_ROOT=""
 ARCHIVE="${TMP_REAP_ARCHIVE_ROOT:-$HOME/.himmel/eval/archive}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"

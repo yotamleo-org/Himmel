@@ -60,6 +60,8 @@ got=$(HIMMEL_TMP_ROOT="$TMP/ramlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CA
 check "helper: a temp root that is a symlink into /tmp is unusable" "$got" "$DEPTH $CONC"
 got=$(HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: a missing temp root below a symlink into /tmp is unusable" "$got" "$DEPTH $CONC"
+HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh" >/dev/null 2>&1
+check "helper: himmel_tmp_root itself refuses that root" "$?" "1"
 ln -s / "$TMP/rootlink"
 got=$(HIMMEL_TMP_ROOT="$TMP/rootlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: a temp root that is a symlink to / is unusable" "$got" "$DEPTH $CONC"

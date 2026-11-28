@@ -37,7 +37,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp 
 HOLD_PID=""
 cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
-T="$(cd "$T" && pwd)"
+T="$(cd "$T" && pwd -P)"
 export HIMMEL_TMP_ROOT="$T/disk"
 D_PIDS=""
 fails=0
@@ -471,6 +471,9 @@ contains "16. dry-run lists an unused old quiet-run log" "$out" "REAP temp-root 
 contains "16. dry-run lists an idle session dir whole" "$out" "REAP temp-root $DK/session.idle ("
 contains "16. dry-run keeps a run dir a live process holds open" "$out" "KEEP temp-root $DK/run.held (process"
 contains "16. dry-run keeps a run dir a live process names in its argv" "$out" "KEEP temp-root $DK/run.argv (process"
+ln -s "$DK" "$T/disklink"
+out="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
+contains "16. a root given through a symlink still keeps a run dir a live process holds open" "$out" "KEEP temp-root $DK/run.held (process"
 check "16. dry-run lists no held, argv-named, young or foreign entry" \
     "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root ($DK/run\.(held|argv|new)|$DK/other-old|$DK/session\.(live|cron|at)) ")" 0
 out="$(dreap --apply)"; rc=$?
