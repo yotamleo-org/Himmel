@@ -4530,9 +4530,8 @@ if [ "$list_only" -eq 0 ]; then
     echo "run-shell-tests.sh: cannot load $REPO_ROOT/scripts/lib/himmel-tmp.sh — refusing to run suites without a disk temp root" >&2
     exit 2
   fi
-  # swallow-ok: an empty root aborts the run below
-  live_root=$(himmel_tmp_mkdir run) || live_root=""
-  if [ -z "$live_root" ] || ! _live_reset; then
+  live_root=""
+  if ! live_root=$(himmel_tmp_mkdir run) || ! _live_reset; then
     [ -z "$live_root" ] || rm -rf "$live_root"
     live_root=""
     echo "run-shell-tests.sh: could not create the live-state sentinels — refusing to run suites against the caller's live state" >&2

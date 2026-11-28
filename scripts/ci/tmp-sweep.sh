@@ -106,14 +106,18 @@ ROOT="${ROOT%/}"
 # stricter and more portable. The whole script is one `rm -rf` behind a glob,
 # so this is checked before any listing happens.
 _root_ok=0
-HIMMEL_ROOT=""
-# shellcheck source=../lib/himmel-tmp.sh
-# shellcheck disable=SC1091
-if . "$(CDPATH='' cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh" 2>/dev/null && HIMMEL_ROOT="$(himmel_tmp_root)" && [ -d "$HIMMEL_ROOT" ]; then # swallow-ok: an unusable disk root only drops that one candidate
-    HIMMEL_ROOT=$(cd "$HIMMEL_ROOT" 2>/dev/null && pwd -P) || HIMMEL_ROOT="" # swallow-ok: an unresolvable disk root only drops that one candidate
-else
-    HIMMEL_ROOT=""
-fi
+disk_root_physical() {
+    local lib r
+    lib="$(CDPATH='' cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+    [ -r "$lib" ] || return 0
+    # shellcheck source=../lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    . "$lib" || return 0
+    r="$(himmel_tmp_root)" || return 0
+    [ -d "$r" ] || return 0
+    (cd "$r" && pwd -P)
+}
+HIMMEL_ROOT="$(disk_root_physical)"
 for _cand in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}" /tmp /var/tmp "$HIMMEL_ROOT"; do
     [ -n "$_cand" ] || continue
     _c=$(cd "$_cand" 2>/dev/null && pwd -P) || continue
