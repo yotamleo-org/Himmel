@@ -33,10 +33,16 @@ verdict=$1; read_file=$2; quoted=$3
 notice_check() {
   awk '
     {
-      if ($0 ~ /^[ \t]*```/) { fence = !fence; next }
+      t = $0; sub(/^[ \t]*/, "", t)
+      if (t ~ /^```/) {
+        n = 0; while (substr(t, n + 1, 1) == "`") n++
+        if (!fence) fence = n
+        else if (n >= fence && substr(t, n + 1) ~ /^[ \t]*$/) fence = 0
+        next
+      }
       if (fence) next
       line = $0
-      gsub(/`[^`]*`/, "", line)
+      gsub(/`+[^`]*`+/, " ", line)
       while (line != "") {
         op = index(line, "<task-notification>")
         cl = index(line, "</task-notification>")
@@ -54,7 +60,7 @@ notice_check() {
         inb = 0; line = substr(line, cl + 20)
       }
     }
-    END { if (inb && (!id || !of)) bad = 1; if (bad) print "bad" }
+    END { if (fence || (inb && (!id || !of))) bad = 1; if (bad) print "bad" }
   ' "$1"
 }
 
