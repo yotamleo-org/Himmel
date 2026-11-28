@@ -2911,8 +2911,8 @@ printf '%s-9001\n' "$KP" > "$root/tester/rif9846/specs/decisions/closed-keys.txt
 bash "$rif" record --bucket "$root/tester/rif9846" --id 906 --status in-force --date "$old9846" --line 'foxtrot older than 7 days, no topic' --path specs/decisions/verbatim-decision-906-x.txt >/dev/null
 _k9846=HIMMEL
 printf 'OPERATOR words of 907 on %s-9001.\n' "$_k9846" > "$root/tester/rif9846/specs/decisions/verbatim-decision-907-x.txt"
-bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed HIMMEL-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open HIMMEL-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed '"$_k9846"'-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open '"$_k9846"'-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 902 --status 'superseded-by 903' --date 2026-11-11 --line 'bravo superseded' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 904 --status "done" --date 2026-11-10 --line 'charlie done' --path specs/decisions/verbatim-decision-904-x.txt >/dev/null

@@ -9,6 +9,7 @@ import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, renderMarkdownHtml, splitParts, type ConsoleRouteGate } from "./chief-route";
 
+const KP = "HIMMEL";
 const root = () => mkdtempSync(join(tmpdir(), "chief-route-"));
 const NAME = "HIMMEL-nextleg-2026-09-21V-chief";
 
@@ -7245,10 +7246,10 @@ test("F3 v2 findings: a hidden indented heading, an unrated count, a duplicate i
   expect(await c3Message(c3Kind(known, "plan", knownPolicy)), "a closure class other than out-of-closure").toBe("capped-fold: ledger findings do not agree or are blocking");
 }, S1B);
 
-test("HIMMEL-11726 a recap or status bullet whose parenthetical opens on a disposition and names no severity is recap text; a severity in it still makes it a finding heading", async () => {
+test("a recap or status bullet whose parenthetical opens on a disposition and names no severity is recap text; a severity in it still makes it a finding heading", async () => {
   const route = await c3Route(); const policy = route.v2Policy([cappedKey]);
   const recap = ["Round-4 dispositions checked:", "- **R4-F1** (ceiling, D7): holds for the ACP route, with a ceilings-ledger row and F6, and dimension 8 is met there.",
-    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "- **F54** (fixed.)", "- **F55** (fixed. Not reopened)", "  - **R3-F2** (deferred → HIMMEL-11000) owned there"].join("\n");
+    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "- **F54** (fixed.)", "- **F55** (fixed. Not reopened)", "  - **R3-F2** (deferred → " + KP + "-11000) owned there"].join("\n");
   const f = await cappedFixture(); await c3Edit(f, "spec", text => text.replace("SPEC FINDINGS 1", `${recap}\nSPEC FINDINGS 1`));
   await c3Expect(f, "spec", await c3Kind(f, "spec", policy), 5, 0, [["F1", "minor"]]);
   await c3Expect(f, "spec", await c3Kind(f, "spec", route.v1Policy), 5, 0, [["F1", "minor"]]);
