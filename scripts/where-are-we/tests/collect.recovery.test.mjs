@@ -21,7 +21,7 @@ const fixture = (records = []) => {
 const quietReaders = { readJira: () => [], readPRs: () => [], readWorktrees: () => '' };
 
 test('251 active keys converge through bounded all-status queries and paged discovery', () => {
-  const keys = Array.from({ length: 251 }, (_, i) => `HIMMEL-${i + 1}`);
+  const keys = Array.from({ length: 251 }, (_, i) => `ACME-${i + 1}`);
   const { ledger } = fixture(keys.map(ticket));
   const requests = [];
   collector.main(['--ledger', ledger, '--now', NOW], { readers: {
@@ -30,16 +30,16 @@ test('251 active keys converge through bounded all-status queries and paged disc
       requests.push(request);
       assert.ok(request.limit <= 100);
       if (request.jql) {
-        const chunk = request.jql.match(/HIMMEL-\d+/g);
+        const chunk = request.jql.match(/ACME-\d+/g);
         assert.ok(chunk.length <= request.limit);
         return { issues: chunk.map((key) => ({ key, fields: { status: { name: 'Closed', statusCategory: { key: 'done', name: 'Done' } } } })), isLast: true };
       }
-      if (!request.nextPageToken) return { issues: [{ key: 'HIMMEL-900', fields: { status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }], nextPageToken: 'next' };
-      return { issues: [{ key: 'HIMMEL-901', fields: { status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }], isLast: true };
+      if (!request.nextPageToken) return { issues: [{ key: 'ACME-900', fields: { status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }], nextPageToken: 'next' };
+      return { issues: [{ key: 'ACME-901', fields: { status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }], isLast: true };
     } }),
   } });
   const state = fold(readRecords(ledger));
-  assert.deepEqual(inFlight(state).map((it) => it.key).sort(), ['HIMMEL-900', 'HIMMEL-901']);
+  assert.deepEqual(inFlight(state).map((it) => it.key).sort(), ['ACME-900', 'ACME-901']);
   assert.equal(requests.filter((r) => r.jql).length, 3);
   assert.equal(requests.filter((r) => !r.jql).length, 2);
 });
@@ -69,19 +69,19 @@ test('old tracked PRs outside discovery are batch-refreshed and terminal reads c
 
 test('terminal Jira categories handle new names while legacy and unknown statuses stay compatible', () => {
   const records = jiraRecords([
-    { key: 'HIMMEL-1', status: 'Closed', statusCategory: 'Done' },
-    { key: 'HIMMEL-2', status: 'In Public', statusCategory: 'done' },
-    { key: 'HIMMEL-3', status: "Won't Do", statusCategory: 'Done' },
-    { key: 'HIMMEL-4', status: 'Investigating', statusCategory: 'In Progress' },
-    { key: 'HIMMEL-5', status: 'Unrecognized' },
-    { key: 'HIMMEL-6', status: 'Done' },
+    { key: 'ACME-1', status: 'Closed', statusCategory: 'Done' },
+    { key: 'ACME-2', status: 'In Public', statusCategory: 'done' },
+    { key: 'ACME-3', status: "Won't Do", statusCategory: 'Done' },
+    { key: 'ACME-4', status: 'Investigating', statusCategory: 'In Progress' },
+    { key: 'ACME-5', status: 'Unrecognized' },
+    { key: 'ACME-6', status: 'Done' },
   ], NOW);
-  assert.deepEqual(inFlight(fold(records)).map((it) => it.key), ['HIMMEL-4', 'HIMMEL-5']);
-  const out = renderDock(records, { mode: 'branch', name: 'fix/HIMMEL-2-x' }, Date.parse(NOW), null);
+  assert.deepEqual(inFlight(fold(records)).map((it) => it.key), ['ACME-4', 'ACME-5']);
+  const out = renderDock(records, { mode: 'branch', name: 'fix/ACME-2-x' }, Date.parse(NOW), null);
   assert.match(out, /# Where are we/);
-  assert.doesNotMatch(out, /\*\*HIMMEL-2\*\*/);
-  const reopened = fold([...records, ...jiraRecords([{ key: 'HIMMEL-1', status: 'Investigating' }], '2026-11-17T00:00:00Z')]);
-  assert.ok(inFlight(reopened).some((it) => it.key === 'HIMMEL-1'));
+  assert.doesNotMatch(out, /\*\*ACME-2\*\*/);
+  const reopened = fold([...records, ...jiraRecords([{ key: 'ACME-1', status: 'Investigating' }], '2026-11-17T00:00:00Z')]);
+  assert.ok(inFlight(reopened).some((it) => it.key === 'ACME-1'));
 });
 
 test('locked worktree footprint participates in the current Jira status read', () => {
@@ -89,27 +89,27 @@ test('locked worktree footprint participates in the current Jira status read', (
   let keys;
   collector.main(['--ledger', ledger, '--now', NOW], { readers: {
     ...quietReaders,
-    readWorktrees: () => 'worktree /scratch\nbranch refs/heads/fix/luna-44-work\nlocked active\n',
-    readJira: (active) => { keys = active; return [{ key: 'LUNA-44', status: 'Closed', statusCategory: 'Done' }]; },
+    readWorktrees: () => 'worktree /scratch\nbranch refs/heads/fix/zed-44-work\nlocked active\n',
+    readJira: (active) => { keys = active; return [{ key: 'ZED-44', status: 'Closed', statusCategory: 'Done' }]; },
   } });
-  assert.deepEqual(keys, ['LUNA-44']);
+  assert.deepEqual(keys, ['ZED-44']);
   assert.equal(inFlight(fold(readRecords(ledger))).length, 0);
 });
 
 test('partial/missing reads preserve prior states and expose errors with last good times', () => {
-  const { ledger, marker } = fixture([ticket('HIMMEL-1'), ticket('HIMMEL-2'), { ts: OLD, source: 'pr', key: '#4', kind: 'pr', status: 'open', awaiting_operator: ['merge'] }]);
-  const good = { ...quietReaders, readJira: () => [{ key: 'HIMMEL-1', status: 'In Progress' }, { key: 'HIMMEL-2', status: 'In Progress' }], readPRs: () => [{ number: 4, state: 'OPEN', headRefName: 'feat/x' }] };
+  const { ledger, marker } = fixture([ticket('ACME-1'), ticket('ACME-2'), { ts: OLD, source: 'pr', key: '#4', kind: 'pr', status: 'open', awaiting_operator: ['merge'] }]);
+  const good = { ...quietReaders, readJira: () => [{ key: 'ACME-1', status: 'In Progress' }, { key: 'ACME-2', status: 'In Progress' }], readPRs: () => [{ number: 4, state: 'OPEN', headRefName: 'feat/x' }] };
   collector.main(['--ledger', ledger, '--now', OLD, '--marker', marker], { readers: good });
   const oldMarker = statSync(marker).mtimeMs;
   collector.main(['--ledger', ledger, '--now', NOW, '--marker', marker], { readers: {
     ...quietReaders,
-    readJira: () => ({ rows: [{ key: 'HIMMEL-1', status: 'Closed', statusCategory: 'Done' }], errors: ['page failed: unavailable'] }),
+    readJira: () => ({ rows: [{ key: 'ACME-1', status: 'Closed', statusCategory: 'Done' }], errors: ['page failed: unavailable'] }),
     readPRs: () => [],
   } });
   const records = readRecords(ledger);
   const state = fold(records);
-  assert.equal(state.items['HIMMEL-1'].status, 'closed');
-  assert.equal(state.items['HIMMEL-2'].status, 'in-progress');
+  assert.equal(state.items['ACME-1'].status, 'closed');
+  assert.equal(state.items['ACME-2'].status, 'in-progress');
   assert.equal(state.items['#4'].status, 'open');
   assert.equal(statSync(marker).mtimeMs, oldMarker);
   assert.equal(state.sources.jira.observed_at, OLD);
@@ -119,7 +119,7 @@ test('partial/missing reads preserve prior states and expose errors with last go
   assert.match(out.split('\n')[0], /stale sources:.*jira.*pr/);
   assert.match(out, /jira.*stale.*page failed/i);
   assert.match(out, /pr.*stale.*#4/i);
-  assert.ok(inFlight(state).some((it) => it.key === 'HIMMEL-2'));
+  assert.ok(inFlight(state).some((it) => it.key === 'ACME-2'));
 });
 
 test('failed and missing PR batches keep unknown obligations while other batches converge', () => {
@@ -158,32 +158,32 @@ test('Jira cursor loop cannot hang or certify a complete source', () => {
 
 test('Jira category is authoritative only from Jira and does not erase legacy fields', () => {
   const state = fold([
-    { ...ticket('HIMMEL-1'), status_category: 'in-progress' },
-    { ts: NOW, key: 'HIMMEL-1', kind: 'ticket', source: 'handover', status_category: 'done', next_action: 'investigate', blockers: ['waiting'] },
+    { ...ticket('ACME-1'), status_category: 'in-progress' },
+    { ts: NOW, key: 'ACME-1', kind: 'ticket', source: 'handover', status_category: 'done', next_action: 'investigate', blockers: ['waiting'] },
   ]);
   assert.equal(inFlight(state).length, 1);
-  assert.equal(state.items['HIMMEL-1'].next_action, 'investigate');
-  assert.deepEqual(state.items['HIMMEL-1'].blockers, ['waiting']);
+  assert.equal(state.items['ACME-1'].next_action, 'investigate');
+  assert.deepEqual(state.items['ACME-1'].blockers, ['waiting']);
 });
 
 test('failed page retains successful pages without claiming freshness', () => {
   let calls = 0;
-  const result = collector.readJira(['HIMMEL-1', 'HIMMEL-2'], { readPage: (r) => {
+  const result = collector.readJira(['ACME-1', 'ACME-2'], { readPage: (r) => {
     calls++;
     if (r.nextPageToken) throw new Error('page interrupted');
-    if (r.jql) return { issues: [{ key: 'HIMMEL-1', fields: { status: { name: 'Closed', statusCategory: { key: 'done' } } } }], nextPageToken: 'failed' };
+    if (r.jql) return { issues: [{ key: 'ACME-1', fields: { status: { name: 'Closed', statusCategory: { key: 'done' } } } }], nextPageToken: 'failed' };
     return { issues: [], isLast: true };
   } });
   assert.equal(calls, 3);
-  assert.equal(result.rows[0].key, 'HIMMEL-1');
+  assert.equal(result.rows[0].key, 'ACME-1');
   assert.match(result.errors.join(' '), /page interrupted/);
 });
 
 test('reader exception preserves other sources and prevents successful freshness', () => {
-  const { ledger, marker } = fixture([ticket('HIMMEL-1')]);
+  const { ledger, marker } = fixture([ticket('ACME-1')]);
   collector.main(['--ledger', ledger, '--now', NOW, '--marker', marker], { readers: { ...quietReaders, readJira: () => { throw new Error('interrupted'); }, readPRs: () => [{ number: 8, state: 'MERGED', headRefName: 'feat/x' }] } });
   const state = fold(readRecords(ledger));
-  assert.equal(state.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(state.items['ACME-1'].status, 'in-progress');
   assert.equal(state.items['#8'].status, 'merged');
   assert.equal(state.sources.jira.observed_at, undefined);
   assert.match(state.sources.jira.errors.join(' '), /interrupted/);
@@ -208,10 +208,10 @@ test('persistence failure leaves successful marker untouched', () => {
 test('dropped source records cannot certify that source or the successful refresh', () => {
   const { ledger, marker } = fixture();
   collector.main(['--ledger', ledger, '--marker', marker, '--now', NOW], { readers: {
-    ...quietReaders, readJira: () => [{ key: '', status: 'Done' }, { key: 'HIMMEL-1', status: 'In Progress' }],
+    ...quietReaders, readJira: () => [{ key: '', status: 'Done' }, { key: 'ACME-1', status: 'In Progress' }],
   } });
   const state = fold(readRecords(ledger));
-  assert.equal(state.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(state.items['ACME-1'].status, 'in-progress');
   assert.equal(state.sources.jira.observed_at, undefined);
   assert.match(state.sources.jira.errors.join(' '), /missing required field: key/);
   assert.throws(() => statSync(marker), /ENOENT/);
@@ -248,11 +248,11 @@ const LATER = '2026-11-16T13:00:00.000Z';
 const issue = (key, [name, category]) => ({ key, fields: { status: { name, statusCategory: { key: category } } } });
 const world = () => ({
   jira: Object.fromEntries([
-    ['HIMMEL-1', ['In Progress', 'indeterminate']],
-    ['HIMMEL-2', ['Closed', 'done']],
-    ['HIMMEL-3', ['In Public', 'done']],
-    ['HIMMEL-6', ['Closed', 'done']],
-    ['HIMMEL-9', ['In Progress', 'indeterminate']],
+    ['ACME-1', ['In Progress', 'indeterminate']],
+    ['ACME-2', ['Closed', 'done']],
+    ['ACME-3', ['In Public', 'done']],
+    ['ACME-6', ['Closed', 'done']],
+    ['ACME-9', ['In Progress', 'indeterminate']],
   ]),
   discoverable: [
     { number: 4, state: 'OPEN', headRefName: 'feat/x', title: 'old PR', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'SUCCESS' }] },
@@ -284,7 +284,7 @@ const liveSet = (ledger) => {
   };
 };
 const refresh = (ledger, now, readers) => collector.main(['--ledger', ledger, '--now', now], { readers });
-const EXPECTED_LIVE = ['#4', '#7', 'HIMMEL-1', 'HIMMEL-9'];
+const EXPECTED_LIVE = ['#4', '#7', 'ACME-1', 'ACME-9'];
 const liveKeys = (set) => set.live.map((it) => it.key);
 const EXPECTED_AWAITING = [{ key: '#4', items: ['green + mergeable: old PR'] }];
 
@@ -292,14 +292,14 @@ const collection = (source) => ({ ts: OLD, source, kind: 'collection', key: `@co
 const ledgers = {
   'current-format ledger': () => [
     ...['jira', 'pr', 'git'].map(collection),
-    ...['HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3'].map((key) => ({ ...ticket(key), status_category: 'in-progress' })),
+    ...['ACME-1', 'ACME-2', 'ACME-3'].map((key) => ({ ...ticket(key), status_category: 'in-progress' })),
     ...[4, 5].map((n) => ({ ts: OLD, source: 'pr', kind: 'pr', key: `#${n}`, status: 'open', branch: 'feat/x', awaiting_operator: ['merge'] })),
   ],
   'old-format ledger': () => [
-    ticket('HIMMEL-1'), ticket('HIMMEL-2'), ticket('HIMMEL-3'),
-    { ts: OLD, source: 'jira', kind: 'ticket', key: 'HIMMEL-6', status: 'closed' },
-    { ts: OLD, source: 'jira', kind: 'ticket', key: 'HIMMEL-8', status: 'done' },
-    { ts: OLD, source: 'handover', kind: 'ticket', key: 'HIMMEL-1', next_action: 'investigate', blockers: ['waiting'] },
+    ticket('ACME-1'), ticket('ACME-2'), ticket('ACME-3'),
+    { ts: OLD, source: 'jira', kind: 'ticket', key: 'ACME-6', status: 'closed' },
+    { ts: OLD, source: 'jira', kind: 'ticket', key: 'ACME-8', status: 'done' },
+    { ts: OLD, source: 'handover', kind: 'ticket', key: 'ACME-1', next_action: 'investigate', blockers: ['waiting'] },
     ...[4, 5].map((n) => ({ ts: OLD, source: 'pr', kind: 'pr', key: `#${n}`, status: 'open' })),
   ],
 };
@@ -311,7 +311,7 @@ const interruptions = {
   'every reader failing': (ledger, ts) => refresh(ledger, ts, { readJira: () => { throw new Error('jira unavailable'); }, readPRs: () => { throw new Error('gh unavailable'); }, readWorktrees: () => { throw new Error('git unavailable'); } }),
   'a partial pass with one Jira page and a failed PR discovery': (ledger, ts) => refresh(ledger, ts, {
     ...liveReaders(world(), { pr: false }),
-    readJira: () => ({ rows: [{ key: 'HIMMEL-2', status: 'Closed', statusCategory: 'done' }], errors: ['page failed: unavailable'] }),
+    readJira: () => ({ rows: [{ key: 'ACME-2', status: 'Closed', statusCategory: 'done' }], errors: ['page failed: unavailable'] }),
   }),
 };
 

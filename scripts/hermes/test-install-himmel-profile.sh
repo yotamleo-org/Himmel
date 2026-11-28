@@ -100,7 +100,7 @@ run --parity-guard=default >/dev/null
 assert_contains "$HOME_DIR/config.yaml" "parity_guard.py" "default now carries parity_guard"
 assert_contains "$HOME_DIR/config.yaml" "other_guard.py" "default keeps its own guard"
 
-echo "== scenario E: --parity-guard on a guard-less profile now ADDS the guard (HIMMEL-744) =="
+echo "== scenario E: --parity-guard on a guard-less profile now ADDS the guard =="
 mkdir -p "$HOME_DIR/profiles/research"
 printf 'model:\n  default: gpt-5.5\nhooks: {}\n' > "$HOME_DIR/profiles/research/config.yaml"
 run --parity-guard=research >/dev/null
@@ -167,7 +167,7 @@ for f in nested-key-fail-open:0/1 nested-key-fail-closed:1/1 nested-fail-closed-
   else fail "(I) nested secret_env mapping (${f%:*}): parity_guard fail_closed = $got, want ${f#*:}"; fi
 done
 
-echo "== model_aliases sync (HIMMEL-737): sync_model_aliases.py direct =="
+echo "== model_aliases sync: sync_model_aliases.py direct =="
 MA_TMP="$TMP/model_aliases"
 mkdir -p "$MA_TMP"
 
@@ -358,7 +358,7 @@ else
   fail "(m) profile modified despite fail-closed"
 fi
 
-echo "== scenario G: model_aliases synced onto pre-existing himmel_agent (refresh path, HIMMEL-737) =="
+echo "== scenario G: model_aliases synced onto pre-existing himmel_agent (refresh path) =="
 rm -rf "$HOME_DIR/profiles"; mkdir -p "$HOME_DIR/profiles"
 seed_default empty
 printf 'model_aliases:\n  qwen-plus:\n    model: qwen-plus\n    provider: alibaba-coding-plan\n' >> "$HOME_DIR/config.yaml"
@@ -369,7 +369,7 @@ assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "model_aliases:" "
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "alibaba-coding-plan" "(G) synced alias content matches root"
 assert_contains "$HOME_DIR/profiles/himmel_agent/config.yaml" "parity_guard.py" "(G) hook still wired after alias sync"
 
-echo "== scenario H: default root resolution with no HERMES_HOME/LOCALAPPDATA (HIMMEL-2437) =="
+echo "== scenario H: default root resolution with no HERMES_HOME/LOCALAPPDATA =="
 DEFAULT_ROOT_HOME="$TMP/default-root-home"
 mkdir -p "$DEFAULT_ROOT_HOME"
 out=$(env -u HERMES_HOME -u LOCALAPPDATA HOME="$DEFAULT_ROOT_HOME" \

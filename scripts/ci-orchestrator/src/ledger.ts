@@ -32,7 +32,7 @@ export type JobAttrs = {
 
 export type CiEvent =
   | { t: "submit"; ts: string; job: JobAttrs }
-  | { t: "claim"; ts: string; jobId: string; daemon: string; lease: string }
+  | { t: "claim"; ts: string; jobId: string; daemon: string; lease: string } // t13b-ok: event field name, not a background service
   | { t: "lease-renew"; ts: string; jobId: string; lease: string }
   | { t: "lease-expire"; ts: string; jobId: string }
   | { t: "dispatch"; ts: string; jobId: string; lane: string; runId: string }

@@ -68,7 +68,7 @@ extract_field() {
     ' "$file"
 }
 
-echo "=== 0. RULES PARITY (HIMMEL-2365): for: values match between the Grafana and Prometheus twins ==="
+echo "=== 0. RULES PARITY: for: values match between the Grafana and Prometheus twins ==="
 for pair in \
     "himmel_session_dead|- uid: himmel_session_dead|HimmelSessionDead|- alert: HimmelSessionDead" \
     "himmel_watcher_down|- uid: himmel_watcher_down|HimmelWatcherDown|- alert: HimmelWatcherDown" \
@@ -105,7 +105,7 @@ extract_keep() {
         }
     ' "$file"
 }
-echo "=== 0.2. HYSTERESIS (HIMMEL-2184): keep_firing_for is set and matches between the twins ==="
+echo "=== 0.2. HYSTERESIS: keep_firing_for is set and matches between the twins ==="
 for pair in \
     "himmel_session_dead|- uid: himmel_session_dead|- alert: HimmelSessionDead" \
     "himmel_watcher_down|- uid: himmel_watcher_down|- alert: HimmelWatcherDown"
@@ -117,7 +117,7 @@ do
     assert_eq "$label: keepFiringFor matches between rules.yaml and alerts.rules.yml" "$prom_keep" "$grafana_keep"
 done
 
-echo "=== 0.5. noDataState POLICY (HIMMEL-2478/2480): every rule matches its expected noDataState ==="
+echo "=== 0.5. noDataState POLICY: every rule matches its expected noDataState ==="
 RULES_FILE="$SCRIPT_DIR/provisioning/alerting/rules.yaml"
 
 PRIVATE_REPO_METRIC_UID="example-ws_inbox_backlog_rising"  # leak-allow: hostname sole rule uid embedding this project's private repo name; kept out of the literal list below so that list's source stays token-free
@@ -267,7 +267,7 @@ rc4=$?
 assert_eq "an invalid scrape_timeout is rejected (non-zero, exact code not asserted)" "true" \
     "$([ "$rc4" -ne 0 ] && echo true || echo false)"
 
-echo "=== 5. alerts.rules.test.yml unit-test fixture actually runs (HIMMEL-2239: before this suite, no automated path ran it) ==="
+echo "=== 5. alerts.rules.test.yml unit-test fixture actually runs (before this suite, no automated path ran it) ==="
 ( cd "$SCRIPT_DIR" && "$PROMTOOL" test rules alerts.rules.test.yml >"$TMP_DIR/out5.log" 2>&1 )
 rc5=$?
 [ "$rc5" -eq 0 ] || cat "$TMP_DIR/out5.log" >&2

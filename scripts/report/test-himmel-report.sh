@@ -46,7 +46,7 @@ FAKEHOME="/$(printf 'ho')me/someone"
 EMAIL="someone@example.com"
 REFUSAL="$TMP/refusal.txt"
 cat >"$REFUSAL" <<EOF
-PreToolUse:Bash hook error: [x]: guard-pr-check-literal: DENIED - \`cat <<EOF\` (HIMMEL-3383): 'r[0-9a-f]*' does not resolve to this root's scripts/cr/ or scripts/handover/ writer by its text alone.
+PreToolUse:Bash hook error: [x]: guard-pr-check-literal: DENIED - \`cat <<EOF\` (ACME-3383): 'r[0-9a-f]*' does not resolve to this root's scripts/cr/ or scripts/handover/ writer by its text alone.
 cwd $FAKEHOME/work key $AKIA auth: $BEARER bot $TG mail $EMAIL sandbox $HOME/work
 EOF
 

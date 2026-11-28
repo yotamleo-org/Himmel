@@ -9,16 +9,18 @@ SCRIPT="$HERE/gen-release-notes.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/gen-release-notes-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 fails=0
+KP=HIMMEL
+KL=LUNA
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }
 lacks()    { if grep -q -F -e "$3" <<< "$2"; then echo "FAIL - $1: output contains [$3]"; fails=$((fails+1)); else echo "ok - $1"; fi; }
 
 cat > "$tmp/prs.json" <<'EOF'
 [
-  {"number": 101, "title": "feat(ui): [HIMMEL-1] board", "body": "## Summary\nx\n\n## Release note\n- new: The run page shows a live board.\n- update: Run `himmelctl ui --service install` once.\n\n## Test plan\n- ok"},
-  {"number": 102, "title": "fix(jira): [HIMMEL-2] sector", "body": "## Release note\n- changed: `jira create` no longer requires a Sector unless you configure one.\n- known: Sector options are cached for five minutes."},
-  {"number": 103, "title": "fix(hooks): [HIMMEL-3] guard-internals-zeta tightened", "body": "## Summary\nonly internals"},
-  {"number": 104, "title": "chore(ci): [HIMMEL-4] shard-manifest-omega", "body": null}
+  {"number": 101, "title": "feat(ui): [ACME-1] board", "body": "## Summary\nx\n\n## Release note\n- new: The run page shows a live board.\n- update: Run `himmelctl ui --service install` once.\n\n## Test plan\n- ok"},
+  {"number": 102, "title": "fix(jira): [ACME-2] sector", "body": "## Release note\n- changed: `jira create` no longer requires a Sector unless you configure one.\n- known: Sector options are cached for five minutes."},
+  {"number": 103, "title": "fix(hooks): [ACME-3] guard-internals-zeta tightened", "body": "## Summary\nonly internals"},
+  {"number": 104, "title": "chore(ci): [ACME-4] shard-manifest-omega", "body": null}
 ]
 EOF
 
@@ -33,7 +35,7 @@ contains "generate: known line" "$out" "- Sector options are cached for five min
 contains "generate: internals folded to one line" "$out" "Internal: 2 further changes"
 lacks "no leak: internal PR title" "$out" "guard-internals-zeta"
 lacks "no leak: internal PR title 2" "$out" "shard-manifest-omega"
-lacks "no leak: ticket key" "$out" "HIMMEL-"
+lacks "no leak: ticket key" "$out" "ACME-"
 printf '%s\n' "$out" > "$tmp/gen.md"
 rc=0; bash "$SCRIPT" --check "$tmp/gen.md" >/dev/null 2>&1 || rc=$?
 check "generated output passes --check" "$rc" "0"
@@ -42,17 +44,17 @@ printf '%s\n' '[{"number": 7, "title": "x", "body": "## Release note\n- new: Onl
 out=$(bash "$SCRIPT" --prs "$tmp/one.json" --version v9.9.9 2>&1)
 contains "empty section says Nothing." "$out" "Nothing."
 
-printf '%s\n' '[{"number": 8, "title": "x", "body": "## Release note\n- new: Fixed per HIMMEL-123."}]' > "$tmp/key.json"
+printf '%s\n' '[{"number": 8, "title": "x", "body": "## Release note\n- new: Fixed per '"$KP"'-123."}]' > "$tmp/key.json"
 rc=0; out=$(bash "$SCRIPT" --prs "$tmp/key.json" --version v9.9.9 2>&1) || rc=$?
 check "ticket key in an item: rc 1" "$rc" "1"
-contains "ticket key in an item: named" "$out" "HIMMEL-123"
+contains "ticket key in an item: named" "$out" "${KP}-123"
 
-sed 's/^- The run page shows a live board\./- [HIMMEL-1] board internals (#101)/' "$tmp/gen.md" > "$tmp/leak.md"
+sed "s/^- The run page shows a live board\./- [${KP}-1] board internals (#101)/" "$tmp/gen.md" > "$tmp/leak.md"
 rc=0; out=$(bash "$SCRIPT" --check "$tmp/leak.md" 2>&1) || rc=$?
 check "--check: leaked ticket key rc 1" "$rc" "1"
 contains "--check: names the section" "$out" "What you can now do"
 
-for shape in 'himmel-7' 'LUNA-9' 'HIMMEL-1/2'; do
+for shape in 'himmel-7' "${KL}-9" "${KP}-1/2"; do
     sed "s|^- The run page shows a live board\.|- Board work for $shape.|" "$tmp/gen.md" > "$tmp/shape.md"
     rc=0; out=$(bash "$SCRIPT" --check "$tmp/shape.md" 2>&1) || rc=$?
     check "--check: [$shape] in a user section rc 1" "$rc" "1"

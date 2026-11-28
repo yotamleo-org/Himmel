@@ -51,7 +51,7 @@ export type SchedulerDeps = {
   privateMinutesHeadroom: boolean;
   githubUp: boolean;
   now: () => number;
-  daemonId?: string;
+  daemonId?: string; // t13b-ok: option name, not a background service
   leaseTtlMs?: number;
   env?: Record<string, string | undefined>;
   ledgerPath?: string;

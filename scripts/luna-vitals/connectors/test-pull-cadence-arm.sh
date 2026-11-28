@@ -181,7 +181,7 @@ echo "== test: the existing bare (no-args) pull path is untouched =="
 out=$(PULL_CMD='exit 75' bash "$CADENCE" 2>&1); rc=$?
 if [ "$rc" -eq 75 ]; then pass "bare invocation: still reaches the pull path (rc=75 via PULL_CMD)"; else fail "bare invocation: expected rc=75 got rc=$rc; output: $out"; fi
 
-echo "== test: the real pull path finds bun under cron's minimal PATH (HIMMEL-11187) =="
+echo "== test: the real pull path finds bun under cron's minimal PATH =="
 make_stub_sender() {
   cat > "$1/send.sh" <<'STUB'
 #!/bin/sh

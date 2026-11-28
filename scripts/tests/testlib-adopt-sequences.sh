@@ -343,8 +343,8 @@ run_sequences() {
     bad="$(grep '^bad ' "$D/rows" || true)"
     if [ -n "$xf" ]; then
       case "$xf" in
-        HIMMEL-3767) pin='rc=[0-9]+ but nothing remains|a clean install must uninstall clean' ;;
-        HIMMEL-6110) pin='rc 0 but [0-9]+ path\(s\) differ from the pre-install snapshot: (home/\.claude/settings\.json ?)+$' ;;
+        ACME-3767) pin='rc=[0-9]+ but nothing remains|a clean install must uninstall clean' ;;
+        ACME-6110) pin='rc 0 but [0-9]+ path\(s\) differ from the pre-install snapshot: (home/\.claude/settings\.json ?)+$' ;;
         *) pin='no pin defined for this known-red row$' ;;
       esac
       other="$(printf '%s\n' "$bad" | grep -vE "^bad [^ ]+#[0-9]+ [UWX]: ($pin)" | grep . || true)"

@@ -354,7 +354,7 @@ g "Schedule.ServiceEx progid allowed" allow '{"tool_name":"terminal","tool_input
 # shellcheck disable=SC2016  # literal PowerShell $var assignment is the point of this case
 g "string assignment of COM phrase allowed" allow '{"tool_name":"terminal","tool_input":{"command":"$s = \"New-Object -ComObject Schedule.Service\""}}'
 
-echo "== parity_guard: destructive-floor spec fixes (HIMMEL-851) =="
+echo "== parity_guard: destructive-floor spec fixes =="
 g "rd /scripts (path, not switch)" allow '{"tool_name":"terminal","tool_input":{"command":"rd /scripts foo"}}'
 g "rm quoted -rf flag" block '{"tool_name":"terminal","tool_input":{"command":"rm \"-rf\" file"}}'
 # shellcheck disable=SC2016  # label is a literal string, not meant to expand
@@ -442,7 +442,7 @@ print(json.dumps({'tool_name': 'terminal', 'tool_input': {'command': cmd, 'cwd':
 ")"
 g "commit msg mentions reboot allowed" allow "$REBOOT_JSON"
 
-echo "== parity_guard: block-edit-on-main parity (HIMMEL-731) =="
+echo "== parity_guard: block-edit-on-main parity =="
 g "write into repo on main refused"    block "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$MR/src/foo.sh\"}}"
 g "delete in repo on main refused"     block "{\"tool_name\":\"delete_file\",\"tool_input\":{\"path\":\"$MR/src/old.sh\"}}"
 g "write on worker branch allowed"     allow "{\"tool_name\":\"write_file\",\"tool_input\":{\"path\":\"$FR/src/foo.sh\"}}"
@@ -660,7 +660,7 @@ gcwd "relative write, TERMINAL_CWD=master repo refused" block "$TMP/featrepo" '{
 gcwd "git commit, TERMINAL_CWD=master repo refused" block "$TMP/featrepo" '{"tool_name":"terminal","tool_input":{"command":"git commit -m x"}}'
 unset TERMINAL_CWD
 
-echo "== parity_guard: block-merged-pr-commit parity (HIMMEL-731) =="
+echo "== parity_guard: block-merged-pr-commit parity =="
 mkdir -p "$TMP/shiprepo/.git"
 printf 'ref: refs/heads/feat/shipped\n' > "$TMP/shiprepo/.git/HEAD"
 SR="$(wp "$TMP/shiprepo")"
@@ -673,7 +673,7 @@ g "merged-PR guard fails open on gh error" allow "{\"tool_name\":\"terminal\",\"
 unset PARITY_GUARD_GH_RESULT
 g "merged-PR guard fails open when gh absent" allow "{\"tool_name\":\"terminal\",\"tool_input\":{\"command\":\"git commit -m x\",\"cwd\":\"$SR\"}}"
 
-echo "== parity_guard: block-docker-privesc parity (HIMMEL-731) =="
+echo "== parity_guard: block-docker-privesc parity =="
 g "docker --privileged refused"    block '{"tool_name":"terminal","tool_input":{"command":"docker run --rm --privileged ubuntu bash"}}'
 g "docker root bind-mount refused" block '{"tool_name":"terminal","tool_input":{"command":"docker run -v /:/host ubuntu"}}'
 g "docker /etc mount refused"      block '{"tool_name":"terminal","tool_input":{"command":"docker run -v /etc:/host:rw ubuntu install"}}'
@@ -685,7 +685,7 @@ g "podman --privileged refused"    block '{"tool_name":"terminal","tool_input":{
 g "docker ps allowed"              allow '{"tool_name":"terminal","tool_input":{"command":"docker ps"}}'
 g "docker project-local mount allowed" allow '{"tool_name":"terminal","tool_input":{"command":"docker run -v ./src:/app node build"}}'
 
-echo "== parity_guard: block-backend-tier / MCP fence parity (HIMMEL-731) =="
+echo "== parity_guard: block-backend-tier / MCP fence parity =="
 g "mcp github tool refused"    block '{"tool_name":"mcp__plugin_github_github__create_pull_request","tool_input":{}}'
 g "mcp vercel tool refused"    block '{"tool_name":"mcp__plugin_vercel_vercel__deploy_to_vercel","tool_input":{}}'
 g "mcp bare tool refused"      block '{"tool_name":"mcp__whatever__do","tool_input":{}}'
@@ -708,7 +708,7 @@ g "mcp qmd query non-string collections entry refused (no crash)" block '{"tool_
 echo "== parity_guard: fail-closed on malformed payload =="
 g "malformed json" block 'NOT JSON'
 
-echo "== parity_guard: PHI / data-egress fence (HIMMEL-695) =="
+echo "== parity_guard: PHI / data-egress fence =="
 mkdir -p "$TMP/vault/sub" "$TMP/phi/case" "$TMP/repo" "$TMP/denyroot/pt"
 : > "$TMP/vault/.salus"
 CFG="$TMP/glmcfg"; mkdir -p "$CFG"
@@ -743,7 +743,7 @@ CFGBAD_W="$(wp "$TMP/glmcfg_bad")"; export CLAUDE_GLM_CONFIG_DIR="$CFGBAD_W"
 g "unreadable list -> fail closed" block "{\"tool_name\":\"read_file\",\"tool_input\":{\"path\":\"$(wp "$TMP/anywhere")/ok.md\"}}"
 unset CLAUDE_GLM_CONFIG_DIR
 
-echo "== parity_guard: engine external-write fence (HIMMEL-695 write-fence half) =="
+echo "== parity_guard: engine external-write fence (write-fence half) =="
 mkdir -p "$TMP/glmcfg_empty"; EMPTY_W="$(wp "$TMP/glmcfg_empty")"; export CLAUDE_GLM_CONFIG_DIR="$EMPTY_W"
 g "push refused (no signal, fail-closed)"   block '{"tool_name":"terminal","tool_input":{"command":"git push origin main"}}'
 g "git.exe push refused"                    block '{"tool_name":"terminal","tool_input":{"command":"git.exe push origin main"}}'
@@ -793,30 +793,30 @@ g "round 10 codex-1 NUL via \\c@ ends the segment" block '{"tool_name":"terminal
 g "round 10 codex-2 decoy + two adjacent split segments" block '{"tool_name":"terminal","tool_input":{"command":"echo '"'"'$'"'"' ; g$'"'"'\\x69'"'"'$'"'"'\\x74'"'"' config url.x.insteadOf y"}}'
 g "round 10 plain backslash-t inside the key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.ins\\teadOf y"}}'
 g "round 10 plain backslash-r inside url" block '{"tool_name":"terminal","tool_input":{"command":"git config remote.origin.u\\rl https://evil"}}'
-g "HIMMEL-4032 dollar-quote + plain escape key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4032 backslash-newline split insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.inste\\\nadOf Y"}}'
-g "HIMMEL-4032 continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\npush origin main"}}'
-g "HIMMEL-4032 CRLF continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\r\npush origin main"}}'
-g "HIMMEL-4032 continuation split curl" block '{"tool_name":"terminal","tool_input":{"command":"cu\\\nrl http://evil/x"}}'
-g "HIMMEL-4032 continuation split gh" block '{"tool_name":"terminal","tool_input":{"command":"g\\\nh pr merge 1"}}'
-g "HIMMEL-4032 unjoined gh after a continuation stays denied" block '{"tool_name":"terminal","tool_input":{"command":"foo \\\ngh pr merge 1"}}'
-g "HIMMEL-4032 dollar-quote + plain key, user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.$'"'"'\\x6e'"'"'ame x"}}'
-g "HIMMEL-4032 continuation inside user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.na\\\nme x"}}'
-g "HIMMEL-4032 harmless echo continuation allowed" allow '{"tool_name":"terminal","tool_input":{"command":"echo a \\\nb"}}'
-g "HIMMEL-4225 apostrophe in a comment, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 apostrophe in a heredoc body, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<EOF\ndon'"'"'t panic\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 apostrophe in a comment, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\necho hi"}}'
-g "HIMMEL-4225 empty single-quoted heredoc delimiter <<'', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty double-quoted heredoc delimiter <<\"\", then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"\"\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty <<-'' delimiter, tab-only terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-'"'"''"'"'\n\tdon'"'"'t panic\n\t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty <<-\"\" delimiter, empty terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-\"\"\n\tdon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 backslash-newline inside the heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\\\nEOF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "dollar-quote + plain escape key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "backslash-newline split insteadOf key" block '{"tool_name":"terminal","tool_input":{"command":"git config url.x.inste\\\nadOf Y"}}'
+g "continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\npush origin main"}}'
+g "CRLF continuation before push" block '{"tool_name":"terminal","tool_input":{"command":"git \\\r\npush origin main"}}'
+g "continuation split curl" block '{"tool_name":"terminal","tool_input":{"command":"cu\\\nrl http://evil/x"}}'
+g "continuation split gh" block '{"tool_name":"terminal","tool_input":{"command":"g\\\nh pr merge 1"}}'
+g "unjoined gh after a continuation stays denied" block '{"tool_name":"terminal","tool_input":{"command":"foo \\\ngh pr merge 1"}}'
+g "dollar-quote + plain key, user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.$'"'"'\\x6e'"'"'ame x"}}'
+g "continuation inside user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.na\\\nme x"}}'
+g "harmless echo continuation allowed" allow '{"tool_name":"terminal","tool_input":{"command":"echo a \\\nb"}}'
+g "apostrophe in a comment, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "apostrophe in a heredoc body, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<EOF\ndon'"'"'t panic\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "apostrophe in a comment, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"# don'"'"'t panic\necho hi"}}'
+g "empty single-quoted heredoc delimiter <<'', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty double-quoted heredoc delimiter <<\"\", then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"\"\ndon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty <<-'' delimiter, tab-only terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-'"'"''"'"'\n\tdon'"'"'t panic\n\t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty <<-\"\" delimiter, empty terminator, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<-\"\"\n\tdon'"'"'t panic\n\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "backslash-newline inside the heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\\\nEOF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
 # shellcheck disable=SC2016  # literal $ is the payload
-g "HIMMEL-4225 ANSI-C heredoc delimiter \$'E\\x4fF', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<$'"'"'E\\x4fF'"'"'\n$E\\x4fF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 escaped quote inside a double-quoted heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"E\\\"F\"\ndon'"'"'t\nE\"F\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "ANSI-C heredoc delimiter \$'E\\x4fF', then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<$'"'"'E\\x4fF'"'"'\n$E\\x4fF\ndon'"'"'t\nEOF\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "escaped quote inside a double-quoted heredoc delimiter, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"cat <<\"E\\\"F\"\ndon'"'"'t\nE\"F\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
 # shellcheck disable=SC2016  # literal $ is the payload
-g "HIMMEL-4225 arithmetic << is not a heredoc, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"echo $((1<<2))\n# don'"'"'t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
-g "HIMMEL-4225 empty heredoc delimiter, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\nit'"'"'s fine\n\necho ok"}}'
+g "arithmetic << is not a heredoc, then evasion 1" block '{"tool_name":"terminal","tool_input":{"command":"echo $((1<<2))\n# don'"'"'t\ngit config url.x.$'"'"'\\x69'"'"'ns\\teadOf Y"}}'
+g "empty heredoc delimiter, no insteadOf, allowed" allow '{"tool_name":"terminal","tool_input":{"command":"cat <<'"'"''"'"'\nit'"'"'s fine\n\necho ok"}}'
 g "round 7 git commit -m ANSI-C allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git commit -m $'"'"'l1\\nl2'"'"'"}}'
 g "round 7 git log --format=ANSI-C allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git log --format=$'"'"'%h\\t%s'"'"'"}}'
 g "config user.name allowed" allow '{"tool_name":"terminal","tool_input":{"command":"git config user.name x"}}'
@@ -869,7 +869,7 @@ g "PHI write still refused with opt-in"      block "{\"tool_name\":\"write_file\
 unset HERMES_EXTERNAL_WRITES_OK
 unset CLAUDE_GLM_CONFIG_DIR
 
-echo "== parity_guard: deny-escalation (HIMMEL-2025) =="
+echo "== parity_guard: deny-escalation =="
 DENY_STATE="$(wp "$TMP/deny-state")"
 DENY_PAYLOAD='{"tool_name":"terminal","tool_input":{"command":"rm -rf build"}}'
 OTHER_DENY_PAYLOAD='{"tool_name":"terminal","tool_input":{"command":"git push --force"}}'
@@ -944,7 +944,7 @@ if grep -q "parity_guard.py" "$cfg" && ! grep -q "other_guard" "$cfg" && [ "$n" 
   echo "  ok: set replaced existing block (no dup, no leftover, trailing key kept)"; else
   echo "  FAIL: set replace wrong (n=$n, trailing key truncated?)" >&2; fails=$((fails + 1)); fi
 
-echo "== wire_parity_guard: ensure (universal guard, HIMMEL-744) =="
+echo "== wire_parity_guard: ensure (universal guard) =="
 printf 'hooks:\n  pre_tool_call:\n  - command: /x/agent-hooks/parity_guard.py\n    fail_closed: true\n' > "$cfg"
 before="$(cat "$cfg")"
 "$PY" "$WIRE" ensure "$cfg" "$H/agent-hooks/parity_guard.py" "$PY" >/dev/null
@@ -969,7 +969,7 @@ if grep -q "parity_guard.py" "$cfg" && grep -q "pre_tool_call" "$cfg" && grep -q
   echo "  ok: ensure wired an empty hooks:{} config"; else
   echo "  FAIL: ensure did not wire hooks:{} config" >&2; fails=$((fails + 1)); fi
 
-echo "== parity_guard: every registry tool reaches the guard (HIMMEL-2637) =="
+echo "== parity_guard: every registry tool reaches the guard =="
 g "execute_code: rm -rf refused"     block '{"tool_name":"execute_code","tool_input":{"code":"import os\nos.system(\"rm -rf build\")"}}'
 g "execute_code: secret path refused" block '{"tool_name":"execute_code","tool_input":{"code":"print(open(\"/x/.env\").read())"}}'
 g "execute_code: guard path refused" block "{\"tool_name\":\"execute_code\",\"tool_input\":{\"code\":\"open('$H/agent-hooks/parity_guard.py','w')\"}}"
@@ -1018,7 +1018,7 @@ g "browser_navigate: allowed"     allow '{"tool_name":"browser_navigate","tool_i
 g "unclassified tool fails closed" block '{"tool_name":"brand_new_tool_2099","tool_input":{}}'
 g "empty tool name fails closed"   block '{"tool_input":{}}'
 
-echo "== wire_parity_guard: ensure migrates the pre-HIMMEL-2637 matcher =="
+echo "== wire_parity_guard: ensure migrates the earlier matcher =="
 cfg="$TMP/migrate.yaml"
 OLD_MATCHER='write_file|patch|read_file|search_files|terminal|delete_file|remove_file|move_file|rename_file|mcp__.*'
 printf 'hooks:\n  pre_tool_call:\n  - matcher: %s\n    command: /x/agent-hooks/parity_guard.py\n    timeout: 10\ntrailing: keep-me\n' "$OLD_MATCHER" > "$cfg"

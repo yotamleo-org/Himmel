@@ -9,14 +9,14 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 test('append writes one newline-terminated line per record; read round-trips', () => {
   const dir = makeTmpDir('waw-');
   const p = join(dir, 'ledger.jsonl');
-  appendRecord(p, { ts: '2026-06-21T00:00:00Z', source: 'jira', key: 'HIMMEL-1', kind: 'ticket' });
+  appendRecord(p, { ts: '2026-06-21T00:00:00Z', source: 'jira', key: 'ACME-1', kind: 'ticket' });
   appendRecord(p, { ts: '2026-06-21T00:01:00Z', source: 'pr', key: '#2', kind: 'pr' });
   const raw = readFileSync(p, 'utf8');
   assert.equal(raw.split('\n').filter(Boolean).length, 2);
   assert.ok(raw.endsWith('\n'));
   const recs = readRecords(p);
   assert.equal(recs.length, 2);
-  assert.equal(recs[0].key, 'HIMMEL-1');
+  assert.equal(recs[0].key, 'ACME-1');
   assert.equal(recs[1].kind, 'pr');
 });
 

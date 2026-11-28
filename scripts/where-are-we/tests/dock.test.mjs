@@ -35,7 +35,7 @@ test('freshnessLine: 3h ago (floored)', () => {
 });
 
 const recs = (status) => [
-  { ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status },
+  { ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'ACME-9', kind: 'ticket', status },
 ];
 
 test('renderDock: global scope renders the digest', () => {
@@ -45,21 +45,21 @@ test('renderDock: global scope renders the digest', () => {
 });
 
 test('renderDock: active ticket-branch renders the item card, not the digest', () => {
-  const out = renderDock(recs('in-progress'), { mode: 'branch', name: 'feat/HIMMEL-9-x' }, NOW, NOW);
-  assert.match(out, /# HIMMEL-9/);
+  const out = renderDock(recs('in-progress'), { mode: 'branch', name: 'feat/ACME-9-x' }, NOW, NOW);
+  assert.match(out, /# ACME-9/);
   assert.doesNotMatch(out, /# Where are we/);
 });
 
 test('renderDock: terminal (done) ticket-branch falls back to the global digest', () => {
-  const out = renderDock(recs('done'), { mode: 'branch', name: 'feat/HIMMEL-9-x' }, NOW, NOW);
+  const out = renderDock(recs('done'), { mode: 'branch', name: 'feat/ACME-9-x' }, NOW, NOW);
   assert.match(out, /# Where are we/);
-  assert.doesNotMatch(out, /# HIMMEL-9\n/);
+  assert.doesNotMatch(out, /# ACME-9\n/);
 });
 
 test('renderDock: terminal (merged) ticket-branch also falls back to the global digest', () => {
-  const out = renderDock(recs('merged'), { mode: 'branch', name: 'feat/HIMMEL-9-x' }, NOW, NOW);
+  const out = renderDock(recs('merged'), { mode: 'branch', name: 'feat/ACME-9-x' }, NOW, NOW);
   assert.match(out, /# Where are we/);
-  assert.doesNotMatch(out, /# HIMMEL-9\n/);
+  assert.doesNotMatch(out, /# ACME-9\n/);
 });
 
 test('renderDock: branch with no ticket key (main) → global digest', () => {

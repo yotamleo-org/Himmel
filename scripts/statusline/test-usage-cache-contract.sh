@@ -199,7 +199,7 @@ run_test "(4b) producer(Branch B) -> bank-preflight: SKIPPED-BANK above threshol
   grep -q "FLEET native=0 claudex=0 openrouter=0 reserved=0 total=0/4" "$W/pf.err" || exit 1;
 '
 
-run_test "(4c) HIMMEL-1866: partial fetch cannot make stale seven_day fresh" '
+run_test "(4c) partial fetch cannot make stale seven_day fresh" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-4c.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-4c\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -215,7 +215,7 @@ run_test "(4c) HIMMEL-1866: partial fetch cannot make stale seven_day fresh" '
   grep -q "FLEET native=0 claudex=0 openrouter=0 reserved=0 total=0/4" "$W/pf.err" || exit 1;
 '
 
-run_test "(7a) HIMMEL-1712: cap-reset-time.sh treats an account-mismatched cache as UNKNOWN (same exit 3 as a missing resets_at)" '
+run_test "(7a) cap-reset-time.sh treats an account-mismatched cache as UNKNOWN (same exit 3 as a missing resets_at)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7a.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   produce_cache "$W" 63.4 12.7 || exit 1;
@@ -227,7 +227,7 @@ run_test "(7a) HIMMEL-1712: cap-reset-time.sh treats an account-mismatched cache
   grep -qi "account" "$W/stderr.log" || exit 1;
 '
 
-run_test "(7b) HIMMEL-1712: auto-arm-on-cap.sh treats an account-mismatched cache as unreadable usage -> quiet no-op, never arms" '
+run_test "(7b) auto-arm-on-cap.sh treats an account-mismatched cache as unreadable usage -> quiet no-op, never arms" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7b.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   produce_cache "$W" 95 12.7 || exit 1;
@@ -241,7 +241,7 @@ run_test "(7b) HIMMEL-1712: auto-arm-on-cap.sh treats an account-mismatched cach
   exit 0;
 '
 
-run_test "(7c) HIMMEL-1712: resume-slot.sh treats an account-mismatched cache as unusable (same exit 2/empty-stdout shape as its die() contract)" '
+run_test "(7c) resume-slot.sh treats an account-mismatched cache as unusable (same exit 2/empty-stdout shape as its die() contract)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7c.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   produce_cache "$W" 63.4 12.7 || exit 1;
@@ -253,7 +253,7 @@ run_test "(7c) HIMMEL-1712: resume-slot.sh treats an account-mismatched cache as
   grep -q "ERR resume-slot: usage cache account does not match the current session" "$W/stderr.log" || exit 1;
 '
 
-run_test "(7d) HIMMEL-1712: usage-preflight.sh treats an account-mismatched cache as BANK-UNKNOWN (same emit() shape as no usable primary)" '
+run_test "(7d) usage-preflight.sh treats an account-mismatched cache as BANK-UNKNOWN (same emit() shape as no usable primary)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-contract-7d.XXXXXX"); export HOME="$W/home-a"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   produce_cache_oauth "$W" 10 20;

@@ -116,36 +116,36 @@ const fs = require('fs');
 const path = require('path');
 const a = process.argv.slice(2);
 fs.appendFileSync(path.join(__dirname, 'calls.log'), a.join(' ') + '\n');
-if (a[0] === 'list') for (let i = 1; i <= Number(process.env.LIST_ROWS || 25); i++) console.log(`HIMMEL-${i}\tTask\tTo Do\tTitle ${i}`);
+if (a[0] === 'list') for (let i = 1; i <= Number(process.env.LIST_ROWS || 25); i++) console.log(`ACME-${i}\tTask\tTo Do\tTitle ${i}`);
 EOF
 JLOG="$FIX/scripts/jira/dist/calls.log"
-out="$(JIRA_PROJECT_KEY=HIMMEL bash "$JB" plan stale 2>&1)"; rc=$?
+out="$(JIRA_PROJECT_KEY=ACME bash "$JB" plan stale 2>&1)"; rc=$?
 printf '%s\n' "$out" > "$TMP/j-plan.txt"
 check "jira plan exits 0" [ "$rc" -eq 0 ]
 check "jira plan lists at most 20" [ "$(grep -vc '^#' "$TMP/j-plan.txt")" -eq 20 ]
-row1="HIMMEL-1"$'\t'"stale"
+row1="ACME-1"$'\t'"stale"
 check "jira plan labels each row" grepq "$out" -x "$row1"
 check "jira plan names what waits for the next run" grepq "$out" -x '# candidates=25 batch=20 next-run=5'
 check "jira plan only reads" [ "$(grep -c '^edit' "$JLOG")" -eq 0 ]
 check "jira plan quotes the label in its JQL" grepq "$(cat "$JLOG")" -F 'labels not in ("stale")'
-out="$(LIST_ROWS=500 JIRA_PROJECT_KEY=HIMMEL bash "$JB" plan version 2>&1)"; rc=$?
+out="$(LIST_ROWS=500 JIRA_PROJECT_KEY=ACME bash "$JB" plan version 2>&1)"; rc=$?
 check "jira plan marks counts cut by the list limit" grepq "$out" -x '# candidates=500+ batch=20 next-run=480+'
-out="$(JIRA_PROJECT_KEY=HIMMEL bash "$JB" apply "$TMP/no-such-file" 2>&1)"; rc=$?
+out="$(JIRA_PROJECT_KEY=ACME bash "$JB" apply "$TMP/no-such-file" 2>&1)"; rc=$?
 check "jira apply refuses an unreadable file" [ "$rc" -eq 2 ]
-out="$(JIRA_PROJECT_KEY=HIMMEL bash "$JB" apply "$TMP" 2>&1)"; rc=$?
+out="$(JIRA_PROJECT_KEY=ACME bash "$JB" apply "$TMP" 2>&1)"; rc=$?
 check "jira apply refuses a list it cannot read through" [ "$rc" -eq 2 ]
-for i in $(seq 1 21); do printf 'HIMMEL-%s\tstale\n' "$i"; done > "$TMP/j-21.txt"
-out="$(JIRA_PROJECT_KEY=HIMMEL bash "$JB" apply "$TMP/j-21.txt" 2>&1)"; rc=$?
+for i in $(seq 1 21); do printf 'ACME-%s\tstale\n' "$i"; done > "$TMP/j-21.txt"
+out="$(JIRA_PROJECT_KEY=ACME bash "$JB" apply "$TMP/j-21.txt" 2>&1)"; rc=$?
 check "jira apply refuses 21" [ "$rc" -eq 1 ]
 check "the jira refusal names the cap" grepq "$out" 'over the cap of 20'
 check "a refused jira batch writes nothing" [ "$(grep -c '^edit' "$JLOG")" -eq 0 ]
-printf 'HIMMEL-1\tstale\nHIMMEL-2\twontfix\n' > "$TMP/j-bad.txt"
-out="$(JIRA_PROJECT_KEY=HIMMEL bash "$JB" apply "$TMP/j-bad.txt" 2>&1)"; rc=$?
+printf 'ACME-1\tstale\nACME-2\twontfix\n' > "$TMP/j-bad.txt"
+out="$(JIRA_PROJECT_KEY=ACME bash "$JB" apply "$TMP/j-bad.txt" 2>&1)"; rc=$?
 check "jira apply refuses a label outside the hygiene set" [ "$rc" -eq 1 ]
 check "a refused label writes nothing" [ "$(grep -c '^edit' "$JLOG")" -eq 0 ]
-out="$(JIRA_PROJECT_KEY=HIMMEL bash "$JB" apply "$TMP/j-plan.txt" 2>&1)"; rc=$?
+out="$(JIRA_PROJECT_KEY=ACME bash "$JB" apply "$TMP/j-plan.txt" 2>&1)"; rc=$?
 check "jira apply passes 20" [ "$rc" -eq 0 ]
-check "jira apply adds the label through jira edit" grepq "$(cat "$JLOG")" -x 'edit HIMMEL-20 --add-labels stale'
+check "jira apply adds the label through jira edit" grepq "$(cat "$JLOG")" -x 'edit ACME-20 --add-labels stale'
 check "jira apply edits 20 tickets" [ "$(grep -c '^edit' "$JLOG")" -eq 20 ]
 check "jira apply never touches a title" [ "$(grep -c -- '--title' "$JLOG")" -eq 0 ]
 check "jira apply reports its counts" grepq "$out" -x 'jira-batch: labeled=20 failed=0'

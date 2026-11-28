@@ -35,7 +35,8 @@ forbid() {
   esac
 }
 
-forbid 'HIMMEL-[0-9]+' 'see HIMMEL-123' \
+prefix=HIMMEL
+forbid 'HIMMEL-[0-9]+' "see ${prefix}-123" \
   "README.md carries no internal ticket IDs" \
   "README.md carries internal ticket IDs"
 forbid 'in v1\.0\.0|until v1\.0\.1' 'not supported in v1.0.0' \

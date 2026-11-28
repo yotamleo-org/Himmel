@@ -7,9 +7,9 @@ import { readRecords } from '../lib/ledger.mjs';
 import { acquireLock, appendRecords, compactRecords, compactLedger } from '../lib/append.mjs';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 
-const VALID1 = { ts: '2026-06-21T00:00:00Z', source: 'jira', key: 'HIMMEL-1', kind: 'ticket' };
+const VALID1 = { ts: '2026-06-21T00:00:00Z', source: 'jira', key: 'ACME-1', kind: 'ticket' };
 const VALID2 = { ts: '2026-06-21T00:01:00Z', source: 'pr', key: '#42', kind: 'pr' };
-const INVALID_NO_KIND = { ts: '2026-06-21T00:02:00Z', source: 'jira', key: 'HIMMEL-2' };
+const INVALID_NO_KIND = { ts: '2026-06-21T00:02:00Z', source: 'jira', key: 'ACME-2' };
 
 test('appendRecords writes valid records and returns correct stats', () => {
   const dir = makeTmpDir('waw-append-');
@@ -20,7 +20,7 @@ test('appendRecords writes valid records and returns correct stats', () => {
   assert.deepEqual(result.dropReasons, []);
   const recs = readRecords(ledger);
   assert.equal(recs.length, 2);
-  assert.equal(recs[0].key, 'HIMMEL-1');
+  assert.equal(recs[0].key, 'ACME-1');
   assert.equal(recs[1].key, '#42');
 });
 

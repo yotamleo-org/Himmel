@@ -10,11 +10,11 @@ import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 
 const NOW = '2026-01-01T00:00:00Z';
 
-const FIXTURE_JIRA_ROWS = [{ key: 'HIMMEL-1', status: 'In Progress' }];
+const FIXTURE_JIRA_ROWS = [{ key: 'ACME-1', status: 'In Progress' }];
 const FIXTURE_PRS = [{ number: 7, state: 'OPEN', headRefName: 'feat/x' }];
-const FIXTURE_PORCELAIN = `worktree /path/to/feat-himmel-9
+const FIXTURE_PORCELAIN = `worktree /path/to/feat-acme-9
 HEAD abc123
-branch refs/heads/feat/himmel-9-active
+branch refs/heads/feat/acme-9-active
 locked active work
 `;
 
@@ -46,11 +46,11 @@ test('collectAll: passes now through to each mapper', () => {
 test('collectAll: order is jira → pr → git', () => {
   const result = collectAll(NOW, fixtureReaders);
   assert.equal(result[0].source, 'jira');
-  assert.equal(result[0].key, 'HIMMEL-1');
+  assert.equal(result[0].key, 'ACME-1');
   assert.equal(result[1].source, 'pr');
   assert.equal(result[1].key, '#7');
   assert.equal(result[2].source, 'git');
-  assert.equal(result[2].key, 'HIMMEL-9');
+  assert.equal(result[2].key, 'ACME-9');
 });
 
 test('collectAll: returns empty array when all readers return empty', () => {
@@ -136,7 +136,7 @@ test('main: dropped > 0 branch — invalid record is counted and absent from led
       readers: {
         readJira: () => [
           { key: '', status: 'In Progress' },
-          { key: 'HIMMEL-1', status: 'Done' },
+          { key: 'ACME-1', status: 'Done' },
         ],
         readPRs: () => [],
         readWorktrees: () => '',
@@ -149,7 +149,7 @@ test('main: dropped > 0 branch — invalid record is counted and absent from led
 
   const stored = readRecords(ledger).filter((r) => r.kind !== 'collection');
   assert.equal(stored.length, 1, 'ledger should hold exactly 1 valid record');
-  assert.equal(stored[0].key, 'HIMMEL-1', 'only the valid record should be in the ledger');
+  assert.equal(stored[0].key, 'ACME-1', 'only the valid record should be in the ledger');
   assert.ok(!stored.some((r) => r.key === ''), 'empty-key record must not appear in ledger');
 });
 

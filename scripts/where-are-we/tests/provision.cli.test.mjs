@@ -21,22 +21,22 @@ function withLedger(seedLines) {
 }
 
 test('parseArgs: verb is argv[0]; --for sets key; lists split on ;', () => {
-  const a = parseArgs(['emit', '--key', 'HIMMEL-1', '--blockers', 'a; b ;', '--now', NOW]);
+  const a = parseArgs(['emit', '--key', 'ACME-1', '--blockers', 'a; b ;', '--now', NOW]);
   assert.equal(a.verb, 'emit');
-  assert.equal(a.key, 'HIMMEL-1');
+  assert.equal(a.key, 'ACME-1');
   assert.deepEqual(a.blockers, ['a', 'b']);
   assert.equal(a.now, NOW);
 });
 
 test('parseArgs: slice --for sets key', () => {
-  assert.equal(parseArgs(['slice', '--for', 'HIMMEL-9']).key, 'HIMMEL-9');
+  assert.equal(parseArgs(['slice', '--for', 'ACME-9']).key, 'ACME-9');
 });
 
 test('slice: seeded substantive ledger → card on stdout', () => {
-  const L = withLedger(JSON.stringify({ ts: NOW, source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' }) + '\n');
+  const L = withLedger(JSON.stringify({ ts: NOW, source: 'jira', key: 'ACME-9', kind: 'ticket', status: 'in-progress' }) + '\n');
   try {
-    const out = main(['slice', '--ledger', L.ledger, '--for', 'HIMMEL-9'], { readRecords });
-    assert.match(out, /# HIMMEL-9/);
+    const out = main(['slice', '--ledger', L.ledger, '--for', 'ACME-9'], { readRecords });
+    assert.match(out, /# ACME-9/);
     assert.match(out, /- status: in-progress/);
   } finally { L.cleanup(); }
 });
@@ -44,7 +44,7 @@ test('slice: seeded substantive ledger → card on stdout', () => {
 test('slice: empty/absent ledger → empty string', () => {
   const L = withLedger(null);
   try {
-    assert.equal(main(['slice', '--ledger', L.ledger, '--for', 'HIMMEL-9'], { readRecords }), '');
+    assert.equal(main(['slice', '--ledger', L.ledger, '--for', 'ACME-9'], { readRecords }), '');
   } finally { L.cleanup(); }
 });
 
@@ -58,16 +58,16 @@ test('slice: missing --for → UsageError', () => {
 test('slice: malformed ledger → fail-open empty string (not a throw)', () => {
   const L = withLedger('{"ts":"x","source":"jira"  <-- bad json\n');
   try {
-    assert.equal(main(['slice', '--ledger', L.ledger, '--for', 'HIMMEL-9'], { readRecords }), '');
+    assert.equal(main(['slice', '--ledger', L.ledger, '--for', 'ACME-9'], { readRecords }), '');
   } finally { L.cleanup(); }
 });
 
 test('emit: --blockers appends 1; slice reads them back', () => {
   const L = withLedger('');
   try {
-    const summary = main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--blockers', 'waiting on VM; cred'], {});
+    const summary = main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--blockers', 'waiting on VM; cred'], {});
     assert.equal(summary, 'appended=1 dropped=0');
-    const out = main(['slice', '--ledger', L.ledger, '--for', 'HIMMEL-1'], { readRecords });
+    const out = main(['slice', '--ledger', L.ledger, '--for', 'ACME-1'], { readRecords });
     assert.match(out, /- blockers: waiting on VM; cred/);
   } finally { L.cleanup(); }
 });
@@ -75,9 +75,9 @@ test('emit: --blockers appends 1; slice reads them back', () => {
 test('emit: --clear-blockers after a set → slice no longer shows blockers', () => {
   const L = withLedger('');
   try {
-    main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--blockers', 'x', '--now', '2026-06-22T10:00:00Z'], {});
-    main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--clear-blockers', '--now', '2026-06-22T11:00:00Z'], {});
-    const out = main(['slice', '--ledger', L.ledger, '--for', 'HIMMEL-1'], { readRecords });
+    main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--blockers', 'x', '--now', '2026-06-22T10:00:00Z'], {});
+    main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--clear-blockers', '--now', '2026-06-22T11:00:00Z'], {});
+    const out = main(['slice', '--ledger', L.ledger, '--for', 'ACME-1'], { readRecords });
     assert.doesNotMatch(out, /- blockers:/);
   } finally { L.cleanup(); }
 });
@@ -92,35 +92,35 @@ test('emit: missing --key → UsageError', () => {
 test('emit: no field flags → UsageError', () => {
   const L = withLedger('');
   try {
-    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1'], {}), UsageError);
+    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'ACME-1'], {}), UsageError);
   } finally { L.cleanup(); }
 });
 
 test('emit: --next-action + --clear-next → UsageError (conflict)', () => {
   const L = withLedger('');
   try {
-    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--next-action', 'x', '--clear-next'], {}), UsageError);
+    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--next-action', 'x', '--clear-next'], {}), UsageError);
   } finally { L.cleanup(); }
 });
 
 test('emit: --blockers + --clear-blockers → UsageError (array-flag conflict via CLI)', () => {
   const L = withLedger('');
   try {
-    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--blockers', 'x', '--clear-blockers'], {}), UsageError);
+    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--blockers', 'x', '--clear-blockers'], {}), UsageError);
   } finally { L.cleanup(); }
 });
 
 test('emit: --awaiting + --clear-awaiting → UsageError (array-flag conflict via CLI)', () => {
   const L = withLedger('');
   try {
-    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--awaiting', 'x', '--clear-awaiting'], {}), UsageError);
+    assert.throws(() => main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--awaiting', 'x', '--clear-awaiting'], {}), UsageError);
   } finally { L.cleanup(); }
 });
 
 test('emit: --now seam → emitted record ts equals the passed ISO', () => {
   const L = withLedger('');
   try {
-    main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--next-action', 'ship', '--now', NOW], {});
+    main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--next-action', 'ship', '--now', NOW], {});
     const recs = readRecords(L.ledger);
     assert.equal(recs[0].ts, NOW);
     assert.equal(recs[0].next_action, 'ship');
@@ -130,7 +130,7 @@ test('emit: --now seam → emitted record ts equals the passed ISO', () => {
 test('emit: --awaiting appends awaiting_operator array (anchors the flag name)', () => {
   const L = withLedger('');
   try {
-    const summary = main(['emit', '--ledger', L.ledger, '--key', 'HIMMEL-1', '--awaiting', 'decide X; sign off'], {});
+    const summary = main(['emit', '--ledger', L.ledger, '--key', 'ACME-1', '--awaiting', 'decide X; sign off'], {});
     assert.equal(summary, 'appended=1 dropped=0');
     const recs = readRecords(L.ledger);
     assert.deepEqual(recs[0].awaiting_operator, ['decide X', 'sign off']);

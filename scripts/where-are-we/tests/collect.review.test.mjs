@@ -27,7 +27,7 @@ test('real Stop hook cannot certify a partial collector exit as successful fresh
   cpSync(join(root, 'scripts/lib/is-main.mjs'), join(repo, 'scripts/lib/is-main.mjs'));
   for (const command of ['git', 'gh']) writeFileSync(join(bin, command), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const ledger = join(state, 'ledger.jsonl'), marker = join(state, '.refreshed-at');
-  writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'HIMMEL-1', status: 'in-progress' }) + '\n');
+  writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' }) + '\n');
   const result = spawnSync('bash', [join(root, 'scripts/hooks/refresh-where-are-we-on-end.sh'), '__himmel_detached'], {
     env: { ...process.env, HIMMEL_REPO: repo, WHERE_ARE_WE_STATE_DIR: state, HIMMEL_WHERE_ARE_WE: '1',
       HIMMEL_WHERE_ARE_WE_COLLECT_CMD: '', PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 5000,
@@ -46,7 +46,7 @@ test('real Stop hook cannot certify a partial collector exit as successful fresh
 
 test('outage diagnostics over 1700 identities are bounded, counted and retain last-good observations', () => {
   const dir = makeTmpDir('waw-error-review-'), ledger = join(dir, 'ledger.jsonl');
-  const prior = Array.from({ length: 1701 }, (_, i) => ({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: `HIMMEL-${i + 1}`, status: 'in-progress' }));
+  const prior = Array.from({ length: 1701 }, (_, i) => ({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: `ACME-${i + 1}`, status: 'in-progress' }));
   writeFileSync(ledger, prior.map(JSON.stringify).join('\n') + '\n');
   const error = Object.assign(new Error('Command failed: node -e SECRET_SCRIPT ' + 'huge stderr '.repeat(50000)), { status: 1, stderr: 'secret token=private' });
   main(['--ledger', ledger], { readers: { readJira: () => { throw error; }, readPRs: () => [], readWorktrees: () => '' } });
@@ -68,11 +68,11 @@ test('old oversized collection errors cannot make injected context unbounded', (
 });
 
 test('identity-specific Jira failure isolates one bad key and refreshes valid peers', () => {
-  const keys = Array.from({ length: 6 }, (_, i) => `HIMMEL-${i + 1}`), calls = [];
+  const keys = Array.from({ length: 6 }, (_, i) => `ACME-${i + 1}`), calls = [];
   const result = readJira(keys, { readPage: (r) => {
     calls.push(r);
     if (!r.jql) return { issues: [] };
-    const batch = r.jql.match(/HIMMEL-\d+/g);
+    const batch = r.jql.match(/ACME-\d+/g);
     if (batch.includes(keys[2])) throw Object.assign(new Error('identity query rejected'), { httpStatus: 400, identityFailure: true });
     return { issues: batch.map((key) => ({ key, fields: { status: { name: 'Done', statusCategory: { key: 'done' } } } })) };
   } });
@@ -83,16 +83,16 @@ test('identity-specific Jira failure isolates one bad key and refreshes valid pe
 
 test('network failures do not bisect key batches and the whole pass has a request/deadline bound', () => {
   let calls = 0;
-  readJira(['HIMMEL-1', 'HIMMEL-2'], { readPage: () => { calls++; throw Object.assign(new Error('network timeout'), { code: 'ETIMEDOUT' }); } });
+  readJira(['ACME-1', 'ACME-2'], { readPage: () => { calls++; throw Object.assign(new Error('network timeout'), { code: 'ETIMEDOUT' }); } });
   assert.equal(calls, 2);
   calls = 0;
-  readJira(Array.from({ length: 1701 }, (_, i) => `HIMMEL-${i + 1}`), { maxRequests: 6, readPage: () => {
+  readJira(Array.from({ length: 1701 }, (_, i) => `ACME-${i + 1}`), { maxRequests: 6, readPage: () => {
     calls++;
     return { issues: [], nextPageToken: calls % 5 ? String(calls) : undefined };
   } });
   assert.ok(calls <= 6, `${calls} requests exceeded total bound`);
   let clock = 0; calls = 0;
-  readJira(['HIMMEL-1'], { deadlineMs: 10, clock: () => clock, readPage: () => { calls++; clock += 6; return { issues: [], nextPageToken: String(calls) }; } });
+  readJira(['ACME-1'], { deadlineMs: 10, clock: () => clock, readPage: () => { calls++; clock += 6; return { issues: [], nextPageToken: String(calls) }; } });
   assert.ok(calls <= 2, `${calls} requests exceeded total deadline`);
 });
 
@@ -150,18 +150,18 @@ test('real Jira client bridge only splits structured identity errors, not transp
   const dir = makeTmpDir('waw-bridge-review-'), bin = join(dir, 'bin'), repo = join(dir, 'repo');
   mkdirSync(bin); mkdirSync(join(repo, 'scripts/jira/dist'), { recursive: true });
   writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' '${repo}/.git'\n`, { mode: 0o755 });
-  writeFileSync(join(repo, 'scripts/jira/dist/client.js'), `export const projectKey=()=> 'HIMMEL'; export async function request(method,path) {
+  writeFileSync(join(repo, 'scripts/jira/dist/client.js'), `export const projectKey=()=> 'ACME'; export async function request(method,path) {
     const jql = new URL('https://fixture.invalid' + path).searchParams.get('jql');
     if (!jql.startsWith('key in')) return {issues:[]};
-    const keys = jql.match(/HIMMEL-\\d+/g);
-    if (keys.includes('HIMMEL-2')) throw new Error('HTTP 400: The value HIMMEL-2 does not exist for the field key');
+    const keys = jql.match(/ACME-\\d+/g);
+    if (keys.includes('ACME-2')) throw new Error('HTTP 400: The value ACME-2 does not exist for the field key');
     return {issues: keys.map(key=>({key,fields:{status:{name:'Done',statusCategory:{key:'done'}}}}))};
   }`);
   const saved = process.env.PATH;
   try {
     process.env.PATH = `${bin}:${saved}`;
-    const result = readJira(['HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3']);
-    assert.deepEqual(result.rows.map((r) => r.key), ['HIMMEL-1', 'HIMMEL-3']);
+    const result = readJira(['ACME-1', 'ACME-2', 'ACME-3']);
+    assert.deepEqual(result.rows.map((r) => r.key), ['ACME-1', 'ACME-3']);
     assert.equal(result.errors.length, 1);
     assert.match(result.errors[0], /HTTP 400/);
   } finally { process.env.PATH = saved; }
@@ -202,7 +202,7 @@ for (const hook of ['refresh-where-are-we-on-end.sh', 'inject-where-are-we.sh'])
       cpSync(join(root, 'scripts/where-are-we'), join(repo, 'scripts/where-are-we'), { recursive: true });
       cpSync(join(root, 'scripts/lib/is-main.mjs'), join(repo, 'scripts/lib/is-main.mjs'));
       const ledger = join(state, 'ledger.jsonl'), marker = join(state, '.refreshed-at');
-      writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'HIMMEL-1', status: 'in-progress' }) + '\n');
+      writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' }) + '\n');
       writeFileSync(marker, 'old'); utimesSync(marker, 1000, 1000);
       writeFileSync(script, `import {main} from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))};
         import {chmodSync,writeFileSync} from 'node:fs';
@@ -211,7 +211,7 @@ for (const hook of ['refresh-where-are-we-on-end.sh', 'inject-where-are-we.sh'])
           if(mode==='failure') throw new Error('source unavailable');
           if(mode==='partial') return {rows:[],errors:['partial source']};
           if(mode==='write-interrupted') chmodSync(ledger, 0o400);
-          return [{key: mode==='drop'?'':'HIMMEL-1',status:'Done',statusCategory:'Done'}];
+          return [{key: mode==='drop'?'':'ACME-1',status:'Done',statusCategory:'Done'}];
         }}}); } catch { process.exitCode=1; } finally {writeFileSync(${JSON.stringify(done)}, 'done');}`);
       const result = spawnSync('bash', [join(root, 'scripts/hooks', hook), ...(hook.startsWith('refresh') ? ['__himmel_detached'] : [])], {
         env: { ...process.env, HIMMEL_REPO: repo, HIMMEL_WHERE_ARE_WE: '1', WHERE_ARE_WE_STATE_DIR: state, WHERE_ARE_WE_BRANCH_OVERRIDE: 'main',
@@ -222,7 +222,7 @@ for (const hook of ['refresh-where-are-we-on-end.sh', 'inject-where-are-we.sh'])
       if (mode === 'success') assert.ok(statSync(marker).mtimeMs > 1000000);
       else {
         assert.equal(statSync(marker).mtimeMs, 1000000);
-        assert.equal(fold(readRecords(ledger)).items['HIMMEL-1'].status, 'in-progress');
+        assert.equal(fold(readRecords(ledger)).items['ACME-1'].status, 'in-progress');
       }
     });
   }
@@ -276,7 +276,7 @@ for (const deadlineMs of [2400, 1200.5]) test(`earlier successful rows survive a
   const dir = makeTmpDir('waw-persist-headroom-'), bin = join(dir, 'bin'), ledger = join(dir, 'ledger.jsonl'), marker = join(dir, '.refreshed-at');
   mkdirSync(bin);
   writeFileSync(ledger, [
-    { ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'HIMMEL-1', status: 'in-progress' },
+    { ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' },
     { ts: '2026-01-01T00:00:00Z', source: 'pr', kind: 'pr', key: '#7', status: 'open', awaiting_operator: ['merge'] },
   ].map(JSON.stringify).join('\n') + '\n');
   writeFileSync(marker, 'last good'); utimesSync(marker, 1000, 1000);
@@ -290,7 +290,7 @@ for (const deadlineMs of [2400, 1200.5]) test(`earlier successful rows survive a
   } finally { process.env.PATH = saved; }
   const state = fold(readRecords(ledger));
   assert.equal(state.items['#7'].status, 'merged', 'outer watchdog discarded an earlier successful source');
-  assert.equal(state.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(state.items['ACME-1'].status, 'in-progress');
   assert.equal(state.awaiting_operator.length, 0);
   assert.match(state.sources.git.errors.join(' '), /deadline|timed out/);
   assert.doesNotMatch(state.sources.git.errors.join(' '), /pending or interrupted/);

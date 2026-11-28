@@ -18,9 +18,9 @@ const jqlOf = (queries) => {
 };
 
 test('jiraQueries: active keys are re-read across ALL statuses, not just Done (cross-project harness status)', () => {
-  const jql = jqlOf(jiraQueries(['HIMMEL-1', 'LUNA-87']));
+  const jql = jqlOf(jiraQueries(['ACME-1', 'ZED-87']));
   assert.ok(jql, 'active keys → a by-key query');
-  assert.match(jql, /key in \(HIMMEL-1,LUNA-87\)/);
+  assert.match(jql, /key in \(ACME-1,ZED-87\)/);
   assert.ok(!/status\s*=\s*Done/i.test(jql), 'no longer scoped to Done — any status surfaces');
 });
 
@@ -29,13 +29,13 @@ test('collectAll: an open himmel PR on a LUNA branch seeds that key into the jir
   const readers = {
     readJira: (keys) => { captured = keys; return []; },
     readPRs: () => [
-      { number: 715, state: 'OPEN', headRefName: 'feat/luna-87-clip-lifecycle-phase2', title: 't' },
+      { number: 715, state: 'OPEN', headRefName: 'feat/zed-87-clip-lifecycle-phase2', title: 't' },
     ],
     readWorktrees: () => '',
   };
-  collectAll('2026-02-01T00:00:00Z', readers, ['HIMMEL-1']);
-  assert.ok(captured.includes('LUNA-87'), 'open LUNA PR branch key is read for its real status');
-  assert.ok(captured.includes('HIMMEL-1'), 'ledger active keys are preserved');
+  collectAll('2026-02-01T00:00:00Z', readers, ['ACME-1']);
+  assert.ok(captured.includes('ZED-87'), 'open LUNA PR branch key is read for its real status');
+  assert.ok(captured.includes('ACME-1'), 'ledger active keys are preserved');
 });
 
 test('collectAll: MERGED/CLOSED PR history is NOT re-queried (bounded — only open PRs seed keys)', () => {
@@ -43,14 +43,14 @@ test('collectAll: MERGED/CLOSED PR history is NOT re-queried (bounded — only o
   const readers = {
     readJira: (keys) => { captured = keys; return []; },
     readPRs: () => [
-      { number: 700, state: 'MERGED', headRefName: 'feat/luna-50-old', title: 't' },
-      { number: 690, state: 'CLOSED', headRefName: 'feat/luna-40-abandoned', title: 't' },
+      { number: 700, state: 'MERGED', headRefName: 'feat/zed-50-old', title: 't' },
+      { number: 690, state: 'CLOSED', headRefName: 'feat/zed-40-abandoned', title: 't' },
     ],
     readWorktrees: () => '',
   };
   collectAll('2026-02-01T00:00:00Z', readers, []);
-  assert.ok(!captured.includes('LUNA-50'), 'merged PR history is not re-queried');
-  assert.ok(!captured.includes('LUNA-40'), 'closed PR history is not re-queried');
+  assert.ok(!captured.includes('ZED-50'), 'merged PR history is not re-queried');
+  assert.ok(!captured.includes('ZED-40'), 'closed PR history is not re-queried');
   assert.deepEqual(captured, [], 'no open PRs and no ledger keys → no by-key read');
 });
 

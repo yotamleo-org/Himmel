@@ -333,7 +333,7 @@ t8_state=$(cat "$STATE_T8/$KEY_T8.state" 2>/dev/null || echo MISSING)
 if [ "$t8_rc" -ne 0 ] && grep -q "^DRY-RUN FAILED:" <<< "$t8_out" \
    && grep -q "could not power on" <<< "$t8_out" \
    && [ "$t8_state" = "poweroff" ]; then
-    pass "T8 (HIMMEL-2675) a boot that starts the VM then fails still gets powered off by cleanup"
+    pass "T8 a boot that starts the VM then fails still gets powered off by cleanup"
 else
     fail_case "T8 — rc=$t8_rc state=$t8_state out:"
     printf '%s\n' "$t8_out" | sed 's/^/    /'

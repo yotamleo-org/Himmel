@@ -158,7 +158,7 @@ export STEERING_CULL_SWEEP_CMD="$W/sweep.sh"
 INB_A="$INBOX_ROOT/consoles/old-chief.md"; INB_B="$INBOX_ROOT/consoles/new-chief.md"
 : > "$INB_A"; : > "$INB_B"
 cat > "$W/sweep.txt" <<'EOF'
-slug=u__himmel__HIMMEL-5000-worker-2026-10-14 session=s host=h age=5s status=OK
+slug=u__himmel__ACME-5000-worker-2026-10-14 session=s host=h age=5s status=OK
 slug=u__himmel__old-chief session=s host=h age=9000s status=IDLE-HELD?
 slug=u__himmel__new-chief session=s host=h age=40s status=OK
 slug=u__himmel__dead-chief session=s host=h age=1s status=STALE-DEAD
@@ -178,7 +178,7 @@ has "explicit --chief wins over the live chief" "[steering-cull]" "$INB_A"
 hasnt "override leaves the live chief alone" "[steering-cull]" "$INB_B"
 
 : > "$INB_A"
-printf 'slug=u__himmel__HIMMEL-5000-worker-2026-10-14 session=s host=h age=5s status=OK\n' > "$W/sweep.txt"
+printf 'slug=u__himmel__ACME-5000-worker-2026-10-14 session=s host=h age=5s status=OK\n' > "$W/sweep.txt"
 : > "$W/alerts.log"
 bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run7c.out" 2>&1
 check "no live chief exits 1 (alert path)" 1 $?

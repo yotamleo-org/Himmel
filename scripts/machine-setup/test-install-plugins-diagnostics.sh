@@ -62,7 +62,7 @@ plant_attack_link() {
   ln "$target" "$link" 2>/dev/null || true
   li="$(file_id "$link")"; ti="$(file_id "$target")"
   if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi
-  echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the HIMMEL-2324 case in this environment" >&2
+  echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the case in this environment" >&2
   exit 1
 }
 
@@ -111,12 +111,12 @@ out3=$(PATH="$STUB_DIR:$PATH" STUB_PRESENT="foo@mp" \
        bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS3" 2>&1)
 rc3=$?
 set -e
-[ "$rc3" -eq 0 ] || fail "HIMMEL-2324 force-enable run should exit 0 (got $rc3): $out3"
+[ "$rc3" -eq 0 ] || fail "force-enable run should exit 0 (got $rc3): $out3"
 [ "$(cat "$CANARY3")" = "CANARY-UNCHANGED" ] || fail "write landed through the predictable force-enable temp path onto the canary file"
 [ -f "$SETTINGS3" ] || fail "settings3.json missing after force-enable"
 [ ! -L "$SETTINGS3" ] || fail "settings3.json ended up as a symlink"
 [ "$(jq -r '.enabledPlugins["foo@mp"]' "$SETTINGS3")" = "true" ] || fail "drifted plugin was not force-enabled"
-echo "ok: HIMMEL-2324 — pre-planted link at the predictable force-enable temp path is not written through"
+echo "ok: pre-planted link at the predictable force-enable temp path is not written through"
 
 mkdir -p "$TMP/registration-bin" "$TMP/home"
 cat > "$TMP/registration.json" <<'JSON'

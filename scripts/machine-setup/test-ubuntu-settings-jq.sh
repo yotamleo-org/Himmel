@@ -60,7 +60,7 @@ GUARD_PRESENT_FILTER='.hooks.PreToolUse // [] | map(.hooks // [] | map(.command)
 # shellcheck disable=SC2016  # single quotes intentional: $hp is a jq variable
 WALK_LINE='| walk(if type == "string" then gsub("<himmel-path>"; $hp) else . end)'
 
-echo "Delegation guards (HIMMEL-887): ubuntu.sh dropped the settings-patch jq"
+echo "Delegation guards: ubuntu.sh dropped the settings-patch jq"
 for needle in "$BARE_RTK_RE" "$SWAP_FILTER" "$COUNT_FILTER" "$GUARD_PRESENT_FILTER" "$WALK_LINE"; do
     if grep -qF -- "$needle" "$ubuntu_sh"; then
         assert_fail "ubuntu.sh re-introduced removed settings-patch jq: $needle"

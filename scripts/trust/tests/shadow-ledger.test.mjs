@@ -1232,7 +1232,7 @@ describe('PermissionRequest is an EVENT count, not an interrupt count', () => {
   });
 });
 
-describe('HIMMEL-1547 — collector liveness and inventory gate the rate', () => {
+describe('collector liveness and inventory gate the rate', () => {
   test('one heartbeat at the end of the window does not certify the week before it', () => {
     const rows = [
       { ts: '2026-07-28T00:00:00.000Z', kind: 'notification', notification_type: 'permission_prompt' },

@@ -1456,7 +1456,7 @@ test("a session dead past SESSION_DEAD_ALERT_TTL_SECONDS drops out of session_de
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2075 CR fix (codex-1): the alert TTL is measured from when a session BECAME dead, not from raw activity — a staleness threshold >= the TTL must still let a recently-dead session count", async () => {
+test("CR fix (codex-1): the alert TTL is measured from when a session BECAME dead, not from raw activity — a staleness threshold >= the TTL must still let a recently-dead session count", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, JSON.stringify({ sessions: { stale_after_seconds: 25 * 60 * 60 } }));
@@ -1500,7 +1500,7 @@ test("a close-evidence row does NOT suppress the alert when it stranded a subage
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 CR fix (codex-1): a close row whose session went idle shortly after closed_at is still suppressed", async () => {
+test("CR fix (codex-1): a close row whose session went idle shortly after closed_at is still suppressed", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
@@ -1515,7 +1515,7 @@ test("HIMMEL-2294 CR fix (codex-1): a close row whose session went idle shortly 
   expect(body).toContain('session_dead_total{host="test-host"} 0');
 });
 
-test("HIMMEL-2294 CR fix (codex-1): a close row whose session kept advancing well past closed_at + staleAfterSeconds is COUNTED again", async () => {
+test("CR fix (codex-1): a close row whose session kept advancing well past closed_at + staleAfterSeconds is COUNTED again", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
@@ -1530,7 +1530,7 @@ test("HIMMEL-2294 CR fix (codex-1): a close row whose session kept advancing wel
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 CR fix (codex-1): a close row with a malformed/missing closed_at is not valid evidence — session is COUNTED (fail-closed)", async () => {
+test("CR fix (codex-1): a close row with a malformed/missing closed_at is not valid evidence — session is COUNTED (fail-closed)", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
@@ -1544,7 +1544,7 @@ test("HIMMEL-2294 CR fix (codex-1): a close row with a malformed/missing closed_
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 CR fix (codex-1) round 2: a close row is not valid evidence when last_activity_seconds is null (missing/unreadable transcript) — session is COUNTED (fail-closed)", async () => {
+test("CR fix (codex-1) round 2: a close row is not valid evidence when last_activity_seconds is null (missing/unreadable transcript) — session is COUNTED (fail-closed)", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");
@@ -1558,7 +1558,7 @@ test("HIMMEL-2294 CR fix (codex-1) round 2: a close row is not valid evidence wh
   expect(body).toContain('session_dead_total{host="test-host"} 1');
 });
 
-test("HIMMEL-2294 regression: a dead session with no close row is counted exactly as before this ticket", async () => {
+test("regression: a dead session with no close row is counted exactly as before this ticket", async () => {
   const ledger = join(tmp, "session-runs.jsonl");
   const config = join(tmp, "observability.json");
   writeFileSync(config, "{}");

@@ -104,12 +104,12 @@ PRIVATE_ONLY_SIGNAL="scripts/propagate-public.sh"
 FAIL=0
 marker_in_diff="$(git diff --name-only "$BASE...HEAD" -- "$PUBLIC_PROJECTION_MARKER" 2>/dev/null)"
 if [ -f "$PUBLIC_PROJECTION_MARKER" ] && [ -f "$PRIVATE_ONLY_SIGNAL" ]; then
-    echo "FAIL: $PUBLIC_PROJECTION_MARKER is present alongside $PRIVATE_ONLY_SIGNAL -- a public-only propagation marker rode back into a private tree (HIMMEL-2642). This checkout is treated as private: T12/T13 still run below." >&2
+    echo "FAIL: $PUBLIC_PROJECTION_MARKER is present alongside $PRIVATE_ONLY_SIGNAL -- a public-only propagation marker rode back into a private tree. This checkout is treated as private: T12/T13 still run below." >&2
     FAIL=$((FAIL + 1))
     PROPAGATION_SNAPSHOT=0
 elif [ -f "$PUBLIC_PROJECTION_MARKER" ] && [ -n "$marker_in_diff" ]; then
     PROPAGATION_SNAPSHOT=1
-    SNAPSHOT_REASON="$PUBLIC_PROJECTION_MARKER written by this diff -- propagate-public.sh rewrites it on every snapshot/reship, so this range IS a projection (HIMMEL-2642), not a feature branch that merely inherited the marker; T12/T13 assume the diff is PR-authored content, so skipping. T14 still runs (see file header)."
+    SNAPSHOT_REASON="$PUBLIC_PROJECTION_MARKER written by this diff -- propagate-public.sh rewrites it on every snapshot/reship, so this range IS a projection, not a feature branch that merely inherited the marker; T12/T13 assume the diff is PR-authored content, so skipping. T14 still runs (see file header)."
 else
     PROPAGATION_SNAPSHOT=0
 fi
@@ -194,8 +194,8 @@ if [ "$PROPAGATION_SNAPSHOT" -eq 1 ]; then
     echo "SKIP T13 no-always-on: $SNAPSHOT_REASON"
 else
     t13a_allow=(
-        "marketplace/plugins/i-have-adhd/hooks/hooks.json|SessionStart|HIMMEL-5239 operator always-on ruling 2026-10-11: flag-gated, prints SKILL.md, no network, no writes"
-        "marketplace/plugins/himmel-guard/hooks/hooks.json|PreToolUse|HIMMEL-5960 operator ruling 2026-10-16 (adapter split option A): guard-only plugin, opt-in, one destructive-command denial hook, no network, no writes"
+        "marketplace/plugins/i-have-adhd/hooks/hooks.json|SessionStart|operator always-on ruling 2026-10-11: flag-gated, prints SKILL.md, no network, no writes"
+        "marketplace/plugins/himmel-guard/hooks/hooks.json|PreToolUse|operator ruling 2026-10-16 (adapter split option A): guard-only plugin, opt-in, one destructive-command denial hook, no network, no writes"
         ".agents/hooks.json|PreToolUse|operator ruling 2026-11-23 (decision 1249): Antigravity single-spec guard adapter, no network"
         ".agents/hooks.json|SessionStart|operator ruling 2026-11-23 (decision 1249): Antigravity integrity and primary baseline session start, no network"
     )
@@ -483,7 +483,7 @@ else
 fi
 
 if [ "$t14b_hit" -eq 0 ] && [ "$t14c_hit" -eq 0 ]; then
-    echo "PASS T14 locks: no per-token-lane wiring; copilot/cursor deferred. (T14(a) claude-codex lock retired, HIMMEL-979.)"
+    echo "PASS T14 locks: no per-token-lane wiring; copilot/cursor deferred. (T14(a) claude-codex lock retired.)"
 else
     FAIL=$((FAIL + 1))
 fi
@@ -497,7 +497,7 @@ if [ "$FAIL" -ne 0 ]; then
     exit 1
 fi
 if [ "$PROPAGATION_SNAPSHOT" -eq 1 ]; then
-    echo "PASS: WS5 invariants test (T14 locks ran; T12 no-bloat, T13 no-always-on SKIPPED -- propagation snapshot, HIMMEL-2642)."
+    echo "PASS: WS5 invariants test (T14 locks ran; T12 no-bloat, T13 no-always-on SKIPPED -- propagation snapshot)."
 else
     echo "PASS: WS5 invariants test (T12 no-bloat, T13 no-always-on, T14 locks)."
 fi

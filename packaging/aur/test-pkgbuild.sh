@@ -85,7 +85,7 @@ hooks_fail_open() {
     if [ "$rc" -eq 127 ] && [ "$scope" = user ] && case "$err" in *"No such file or directory"*) true ;; *) false ;; esac \
        && case " $XFAIL_3574 " in *" $(basename "${cmd%\"}" .sh) "*) true ;; *) false ;; esac; then
       xfail=$((xfail+1))
-      echo "XFAIL $scope hook errors on the missing prefix, rc 127 (known: HIMMEL-3574): $cmd"
+      echo "XFAIL $scope hook errors on the missing prefix, rc 127 (known: ACME-3574): $cmd"
     elif [ "$rc" -ne 0 ]; then
       bad_n=$((bad_n+1))
       how="errors (non-blocking hook error on every $ev)"; [ "$rc" -eq 2 ] && how="fails CLOSED (blocks the tool call)"

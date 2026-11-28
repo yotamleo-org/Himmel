@@ -94,26 +94,26 @@ export GEN_CHANGELOG_SCRIPT="$CHANGELOG_CHECK_OK"
 
 echo "TEST: basic report shape + decisions-first ordering"
 printf '%s\n' \
-    $'HIMMEL-301\tfeat/HIMMEL-301-widget-a\thttps://example.com/pr/1\tdone\tShipped widget A' \
-    $'HIMMEL-302\tfix/HIMMEL-302-broken-x\thttps://example.com/pr/2\tblocked\tMerge conflict vs main' \
-    $'HIMMEL-303\tfeat/HIMMEL-303-widget-b\thttps://example.com/pr/3\tpartial\tTests red on CI\tPick retry vs revert' \
+    $'ACME-301\tfeat/ACME-301-widget-a\thttps://example.com/pr/1\tdone\tShipped widget A' \
+    $'ACME-302\tfix/ACME-302-broken-x\thttps://example.com/pr/2\tblocked\tMerge conflict vs main' \
+    $'ACME-303\tfeat/ACME-303-widget-b\thttps://example.com/pr/3\tpartial\tTests red on CI\tPick retry vs revert' \
     > "$ROWS"
 out=$(bash "$SCRIPT" --rows "$ROWS" --out "$TMP_ROOT/report.md")
 report=$(cat "$TMP_ROOT/report.md")
 assert_contains "header present"        "# Overnight shift report"     "$report"
 assert_contains "summary counts"        "**3 tickets**: 1 done, 1 partial, 1 blocked — decisions needed: **1**." "$report"
 assert_contains "decisions section"     "## Decisions needed (1)"      "$report"
-assert_contains "decision item"         "**HIMMEL-303** — Pick retry vs revert" "$report"
+assert_contains "decision item"         "**ACME-303** — Pick retry vs revert" "$report"
 assert_contains "tickets section"       "## Tickets (3)"               "$report"
 assert_contains "table header"          "| Ticket | Branch | PR | Status | Outcome |" "$report"
-assert_contains "done row"              $'| HIMMEL-301 | `feat/HIMMEL-301-widget-a` | https://example.com/pr/1 | done | Shipped widget A |' "$report"
+assert_contains "done row"              $'| ACME-301 | `feat/ACME-301-widget-a` | https://example.com/pr/1 | done | Shipped widget A |' "$report"
 assert_contains "wrote confirmation"    "morning-report: wrote"        "$out"
 table=$(printf '%s\n' "$report" | sed -n '/## Tickets/,$p')
-assert_before "decision row sorts first"   "HIMMEL-303" "HIMMEL-302" "$table"
-assert_before "blocked sorts before done"  "HIMMEL-302" "HIMMEL-301" "$table"
+assert_before "decision row sorts first"   "ACME-303" "ACME-302" "$table"
+assert_before "blocked sorts before done"  "ACME-302" "ACME-301" "$table"
 
 echo "TEST: no decisions -> placeholder"
-printf '%s\n' $'HIMMEL-310\tfeat/HIMMEL-310-thing\thttps://example.com/pr/9\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-310\tfeat/ACME-310-thing\thttps://example.com/pr/9\tdone\tShipped' > "$ROWS"
 report=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run)
 assert_contains "zero-decision heading" "## Decisions needed (0)" "$report"
 assert_contains "none placeholder"      "_None — no ticket needs a human decision._" "$report"
@@ -128,7 +128,7 @@ else
 fi
 
 echo "TEST: invalid status rejected"
-printf '%s\n' $'HIMMEL-320\tfeat/x\tpr\tshipped\tOops' > "$ROWS"
+printf '%s\n' $'ACME-320\tfeat/x\tpr\tshipped\tOops' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -138,7 +138,7 @@ esac
 assert_contains "status diagnostic" 'invalid status "shipped"' "$out"
 
 echo "TEST: too few fields rejected"
-printf '%s\n' $'HIMMEL-321\tfeat/x\tdone' > "$ROWS"
+printf '%s\n' $'ACME-321\tfeat/x\tdone' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -156,12 +156,12 @@ case "$rc" in
 esac
 
 echo "TEST: --dry-run prints body, writes nothing"
-printf '%s\n' $'HIMMEL-330\tfeat/HIMMEL-330-dry\thttps://example.com/pr/4\tdone\tShipped dry' > "$ROWS"
+printf '%s\n' $'ACME-330\tfeat/ACME-330-dry\thttps://example.com/pr/4\tdone\tShipped dry' > "$ROWS"
 dry_out_dir="$TMP_ROOT/dry-root"
 mkdir -p "$dry_out_dir"
 out=$(HANDOVER_DIR="$dry_out_dir" bash "$SCRIPT" --rows "$ROWS" --dry-run)
 assert_contains "dry-run marker" "DRY morning-report: would write to" "$out"
-assert_contains "dry-run body"   "HIMMEL-330"                         "$out"
+assert_contains "dry-run body"   "ACME-330"                         "$out"
 if find "$dry_out_dir" -name 'overnight-report-*.md' | grep -q .; then
     fail "--dry-run wrote a file"
 else
@@ -169,12 +169,12 @@ else
 fi
 
 echo "TEST: pipe chars in outcome are escaped"
-printf '%s\n' $'HIMMEL-340\tfeat/HIMMEL-340-pipes\thttps://example.com/pr/5\tdone\tA | B outcome' > "$ROWS"
+printf '%s\n' $'ACME-340\tfeat/ACME-340-pipes\thttps://example.com/pr/5\tdone\tA | B outcome' > "$ROWS"
 report=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run)
 assert_contains "escaped pipe" 'A \| B outcome' "$report"
 
 echo "TEST: too many fields rejected (literal tab inside a field)"
-printf '%s\n' $'HIMMEL-350\tfeat/x\tpr\tdone\tOutcome with\ttab\tDecision' > "$ROWS"
+printf '%s\n' $'ACME-350\tfeat/x\tpr\tdone\tOutcome with\ttab\tDecision' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -206,7 +206,7 @@ esac
 assert_contains "--out diagnostic" "--out requires a PATH" "$out"
 
 echo "TEST: broken HANDOVER_DIR fails closed (exit 2)"
-printf '%s\n' $'HIMMEL-360\tfeat/HIMMEL-360-x\thttps://example.com/pr/6\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-360\tfeat/ACME-360-x\thttps://example.com/pr/6\tdone\tShipped' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$TMP_ROOT/does-not-exist" bash "$SCRIPT" --rows "$ROWS" 2>&1) || rc=$?
 case "$rc" in
@@ -227,7 +227,7 @@ repo_a="$TMP_ROOT/mode-a-repo"
 mkdir -p "$repo_a/scripts"
 git -C "$repo_a" init -q
 : > "$repo_a/scripts/adopt.sh"
-printf '%s\n' $'HIMMEL-370\tfeat/HIMMEL-370-a\thttps://example.com/pr/7\tdone\tShipped A' > "$ROWS"
+printf '%s\n' $'ACME-370\tfeat/ACME-370-a\thttps://example.com/pr/7\tdone\tShipped A' > "$ROWS"
 out=$(cd "$repo_a" && env -u HANDOVER_DIR HOME="$mode_a_home" bash "$SCRIPT" --rows "$ROWS")
 expected_a="$repo_a/handovers/overnight-report-$(date -u +%F).md"
 if [ -f "$expected_a" ]; then
@@ -242,7 +242,7 @@ mkdir -p "$repo_dry/scripts"
 git -C "$repo_dry" init -q
 : > "$repo_dry/scripts/adopt.sh"
 out=$(cd "$repo_dry" && env -u HANDOVER_DIR HOME="$mode_a_home" bash "$SCRIPT" --rows "$ROWS" --dry-run)
-assert_contains "dry-run still prints body" "HIMMEL-370" "$out"
+assert_contains "dry-run still prints body" "ACME-370" "$out"
 assert_contains "previews real <repo>/handovers/ path" "mode-a-dry-repo/handovers/overnight-report-" "$out"
 if grepq "$out" -F '<unresolved-handover-root>'; then
     fail "Mode A --dry-run printed the placeholder instead of the real path" "$out"
@@ -256,7 +256,7 @@ else
 fi
 
 echo "TEST: broken HANDOVER_DIR + --dry-run fails closed (exit 2)"
-printf '%s\n' $'HIMMEL-371\tfeat/HIMMEL-371-x\thttps://example.com/pr/8\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-371\tfeat/ACME-371-x\thttps://example.com/pr/8\tdone\tShipped' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$TMP_ROOT/does-not-exist" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -267,7 +267,7 @@ assert_contains "fail-closed diagnostic (dry-run)" "fix HANDOVER_DIR or pass --o
 assert_contains "resolver diagnostic not suppressed" "is not a directory" "$out"
 
 echo "TEST: empty KEY / empty BRANCH rows rejected"
-printf '%s\n' $'\tfeat/HIMMEL-372-x\thttps://example.com/pr/9\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'\tfeat/ACME-372-x\thttps://example.com/pr/9\tdone\tShipped' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -275,7 +275,7 @@ case "$rc" in
     *) fail "expected rc=1, got $rc" "$out" ;;
 esac
 assert_contains "empty-KEY diagnostic" "empty KEY field" "$out"
-printf '%s\n' $'HIMMEL-373\t\thttps://example.com/pr/10\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-373\t\thttps://example.com/pr/10\tdone\tShipped' > "$ROWS"
 rc=0
 out=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -285,7 +285,7 @@ esac
 assert_contains "empty-BRANCH diagnostic" "empty BRANCH field" "$out"
 
 echo "TEST: CRLF row file parsed clean"
-printf 'HIMMEL-374\tfeat/HIMMEL-374-crlf\thttps://example.com/pr/11\tdone\tShipped CRLF\r\n' > "$ROWS"
+printf 'ACME-374\tfeat/ACME-374-crlf\thttps://example.com/pr/11\tdone\tShipped CRLF\r\n' > "$ROWS"
 report=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --dry-run)
 assert_contains "CRLF row renders clean last field" '| done | Shipped CRLF |' "$report"
 if grepq "$report" $'\r'; then
@@ -295,7 +295,7 @@ else
 fi
 
 echo "TEST: standing operator actions appended (verbatim, after tickets)"
-printf '%s\n' $'HIMMEL-380\tfeat/HIMMEL-380-x\thttps://example.com/pr/12\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-380\tfeat/ACME-380-x\thttps://example.com/pr/12\tdone\tShipped' > "$ROWS"
 acts="$TMP_ROOT/operator-actions.md"
 printf '🔴 SINGLE-SESSION-ONLY:\n- Run the leak history rewrite.\n' > "$acts"
 report=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --actions "$acts" --dry-run)
@@ -324,32 +324,32 @@ assert_contains "--actions diagnostic" "--actions requires a FILE" "$out"
 echo "TEST: default actions path = <dirname OUT_FILE>/operator-actions.md"
 out_dir="$TMP_ROOT/acts-default"
 mkdir -p "$out_dir"
-printf '%s\n' $'HIMMEL-381\tfeat/HIMMEL-381-y\thttps://example.com/pr/13\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-381\tfeat/ACME-381-y\thttps://example.com/pr/13\tdone\tShipped' > "$ROWS"
 printf -- '- Default-path standing action.\n' > "$out_dir/operator-actions.md"
 report=$(bash "$SCRIPT" --rows "$ROWS" --out "$out_dir/report.md" --dry-run)
 assert_contains "default actions path picked up" "Default-path standing action." "$report"
 
 echo "TEST: actions body appended verbatim (markdown/pipes un-escaped)"
 printf -- '- Action with a | pipe and **bold**.\n' > "$acts"
-printf '%s\n' $'HIMMEL-382\tfeat/HIMMEL-382-z\thttps://example.com/pr/14\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-382\tfeat/ACME-382-z\thttps://example.com/pr/14\tdone\tShipped' > "$ROWS"
 report=$(HANDOVER_DIR="$hroot" bash "$SCRIPT" --rows "$ROWS" --actions "$acts" --dry-run)
 assert_contains "actions body verbatim (pipe un-escaped)" "Action with a | pipe and **bold**." "$report"
 
 echo "TEST: no UNLANDED_TSV rows -> Unlanded work section shows None"
-printf '%s\n' $'HIMMEL-390\tfeat/HIMMEL-390-a\thttps://example.com/pr/15\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-390\tfeat/ACME-390-a\thttps://example.com/pr/15\tdone\tShipped' > "$ROWS"
 report=$(bash "$SCRIPT" --rows "$ROWS" --dry-run)
 assert_contains "unlanded heading present" "## Unlanded work" "$report"
 assert_contains "unlanded none placeholder" "_None — no aged unlanded branch found._" "$report"
 
 echo "TEST: UNLANDED_TSV with an AGED UNLANDED-LIVE row -> listed in the section"
 u="$TMP_ROOT/unlanded-aged.tsv"
-printf 'UNLANDED-LIVE\tfeat/himmel-9001-widget\t3\t72\t1\tno PR found; delta applies cleanly\t\n' > "$u"
-printf 'LANDED-ELSEWHERE\tglm/himmel-9002-old\t1\t500\t0\tcontent already on main\t\n' >> "$u"
+printf 'UNLANDED-LIVE\tfeat/acme-9001-widget\t3\t72\t1\tno PR found; delta applies cleanly\t\n' > "$u"
+printf 'LANDED-ELSEWHERE\tglm/acme-9002-old\t1\t500\t0\tcontent already on main\t\n' >> "$u"
 report=$(UNLANDED_TSV="$u" bash "$SCRIPT" --rows "$ROWS" --dry-run)
-assert_contains "aged row listed"     "feat/himmel-9001-widget"          "$report"
+assert_contains "aged row listed"     "feat/acme-9001-widget"          "$report"
 assert_contains "aged row evidence"   "no PR found; delta applies cleanly" "$report"
 assert_contains "aged row ahead/age"  "+3 commits, age 72h"              "$report"
-if grep -qF "himmel-9002-old" <<<"$report"; then
+if grep -qF "acme-9002-old" <<<"$report"; then
     fail "non-aged/other-class row leaked into Unlanded work section"
 else
     pass "only AGED UNLANDED-LIVE rows appear in the section"
@@ -380,7 +380,7 @@ echo "STALE gen-changelog: CHANGELOG.md is 5 entr(ies) behind - run scripts/gen-
 exit 1
 FAKEEOF
 chmod +x "$fake_changelog"
-printf '%s\n' $'HIMMEL-391\tfeat/HIMMEL-391-a\thttps://example.com/pr/16\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-391\tfeat/ACME-391-a\thttps://example.com/pr/16\tdone\tShipped' > "$ROWS"
 rc=0
 report=$(HANDOVER_DIR="$hroot" GEN_CHANGELOG_SCRIPT="$fake_changelog" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
 case "$rc" in
@@ -415,7 +415,7 @@ echo "STALE gen-changelog: CHANGELOG.md is 7 entr(ies) behind — run scripts/ge
 exit 1
 FAKEEOF
 chmod +x "$fake_changelog_noisy"
-printf '%s\n' $'HIMMEL-392\tfeat/HIMMEL-392-a\thttps://example.com/pr/17\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-392\tfeat/ACME-392-a\thttps://example.com/pr/17\tdone\tShipped' > "$ROWS"
 report=$(HANDOVER_DIR="$hroot" GEN_CHANGELOG_SCRIPT="$fake_changelog_noisy" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1)
 assert_contains "count taken from the structured line (7)" "CHANGELOG.md is 7 entries behind" "$report"
 leaked=$(printf '%s\n' "$report" | grep -F "42 entries behind") || leaked=""
@@ -434,7 +434,7 @@ echo "OK gen-changelog: CHANGELOG.md is current"
 exit 0
 FAKEEOF
 chmod +x "$caller_dir/fake-changelog.sh"
-printf '%s\n' $'HIMMEL-393\tfeat/HIMMEL-393-a\thttps://example.com/pr/18\tdone\tShipped' > "$ROWS"
+printf '%s\n' $'ACME-393\tfeat/ACME-393-a\thttps://example.com/pr/18\tdone\tShipped' > "$ROWS"
 report=$(cd "$caller_dir" && HANDOVER_DIR="$hroot" GEN_CHANGELOG_SCRIPT="fake-changelog.sh" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1)
 if grepq "$report" -F "_changelog freshness check unavailable._"; then
     fail "relative GEN_CHANGELOG_SCRIPT rendered as unavailable — the -f check and the exec disagreed on the path" "$report"
@@ -448,9 +448,9 @@ troot="$TMP_ROOT/tmpl-root"
 mkdir -p "$troot"
 printf -- '- do the thing\n' > "$troot/operator-actions.md"
 printf '%s\n' \
-    $'HIMMEL-1\tfeat/a\thttps://x/1\tdone\tShipped' \
-    $'HIMMEL-2\tfeat/b\t\tblocked\tStuck\tPick A or B' \
-    $'HIMMEL-3\tfeat/c\thttps://x/3\tpartial\tHalf' > "$ROWS"
+    $'ACME-1\tfeat/a\thttps://x/1\tdone\tShipped' \
+    $'ACME-2\tfeat/b\t\tblocked\tStuck\tPick A or B' \
+    $'ACME-3\tfeat/c\thttps://x/3\tpartial\tHalf' > "$ROWS"
 tmpl_unlanded="$TMP_ROOT/tmpl-unlanded.tsv"
 printf 'UNLANDED-LIVE\tfeat/z\t3\t50\t1\tabc\n' > "$tmpl_unlanded"
 today=$(date -u +%F)
@@ -466,15 +466,15 @@ cat > "$golden" <<GOLDEN
 
 ## Decisions needed (1)
 
-- **HIMMEL-2** — Pick A or B (status: blocked, PR: —)
+- **ACME-2** — Pick A or B (status: blocked, PR: —)
 
 ## Tickets (3)
 
 | Ticket | Branch | PR | Status | Outcome |
 |---|---|---|---|---|
-| HIMMEL-2 | \`feat/b\` | — | blocked | Stuck |
-| HIMMEL-3 | \`feat/c\` | https://x/3 | partial | Half |
-| HIMMEL-1 | \`feat/a\` | https://x/1 | done | Shipped |
+| ACME-2 | \`feat/b\` | — | blocked | Stuck |
+| ACME-3 | \`feat/c\` | https://x/3 | partial | Half |
+| ACME-1 | \`feat/a\` | https://x/1 | done | Shipped |
 
 ## Standing operator actions
 
@@ -592,9 +592,9 @@ if grepq "$report" -F "## AFK approvals"; then fail "no ledger rendered an AFK a
 AS_LEDGER="$TMP_ROOT/afk-sudo.jsonl"
 now_ts=$(date -u +%FT%TZ)
 {
-    printf '{"event": "request", "id": "aaaaaaaa", "result": "pending", "session": "S1", "ticket": "HIMMEL-1", "ts": "%s"}\n' "$now_ts"
+    printf '{"event": "request", "id": "aaaaaaaa", "result": "pending", "session": "S1", "ticket": "ACME-1", "ts": "%s"}\n' "$now_ts"
     printf '{"event": "code-check", "id": "aaaaaaaa", "result": "approved", "ts": "%s"}\n' "$now_ts"
-    printf '{"argv": ["/usr/bin/systemctl", "restart", "x.service"], "event": "run", "exit": 0, "id": "aaaaaaaa", "result": "ran", "session": "S1", "ticket": "HIMMEL-1", "ts": "%s"}\n' "$now_ts"
+    printf '{"argv": ["/usr/bin/systemctl", "restart", "x.service"], "event": "run", "exit": 0, "id": "aaaaaaaa", "result": "ran", "session": "S1", "ticket": "ACME-1", "ts": "%s"}\n' "$now_ts"
     printf '{"event": "request", "id": "bbbbbbbb", "result": "pending", "ts": "%s"}\n' "$now_ts"
     printf '{"event": "code-check", "id": "bbbbbbbb", "result": "wrong-code", "ts": "%s"}\n' "$now_ts"
     printf '{"event": "request", "id": "dddddddd", "result": "pending", "ts": "%s"}\n' "$now_ts"
@@ -607,7 +607,7 @@ report=$(HANDOVER_DIR="$hroot" AFK_SUDO_LEDGER="$AS_LEDGER" bash "$SCRIPT" --row
 assert_contains "the AFK approvals section has its heading" "## AFK approvals" "$report"
 assert_contains "requests inside 24 h are counted once each, older ones are not" "**3 requests** in the last 24 h: approved 1, expired 1, wrong-code 1." "$report"
 # shellcheck disable=SC2016  # the backticks are literal report text
-tk=HIMMEL-1
+tk=ACME-1
 assert_contains "a sudo run line defaults to root and carries its argv and exit status" "\`aaaaaaaa\` /usr/bin/systemctl restart x.service, exit 0, as root (session S1, ticket $tk)" "$report"
 # shellcheck disable=SC2016  # the backticks are literal report text
 assert_contains "an argument with a space keeps its boundary" "\`eeeeeeee\` /usr/bin/echo 'a b', exit 0" "$report"

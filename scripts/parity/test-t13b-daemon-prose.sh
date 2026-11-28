@@ -136,7 +136,7 @@ run_case md-setinterval FAIL docs/qmd.md \
 run_case sh-comment-while-true FAIL scripts/start.sh \
     '# while true; do probe; done'
 
-echo "== T13(b): exact systemctl [--user] daemon-reload PASSES (HIMMEL-3414) =="
+echo "== T13(b): exact systemctl [--user] daemon-reload PASSES =="
 run_case sh-systemctl-user-daemon-reload PASS scripts/uninstall.sh \
     'systemctl --user daemon-reload'
 run_case sh-systemctl-daemon-reload PASS scripts/uninstall.sh \
@@ -176,7 +176,7 @@ run_case sh-daemon-reload-empty-redirect-then-fd-arg FAIL scripts/uninstall.sh \
 run_case sh-daemon-reload-fd-dup-then-arg FAIL scripts/uninstall.sh \
     'systemctl daemon-reload >&2 --now x'
 
-echo "== T13(b): a read-only process lookup naming a daemon FAILS without a marker -- the lexical carve-out is gone (HIMMEL-3432 marker-only simplification) =="
+echo "== T13(b): a read-only process lookup naming a daemon FAILS without a marker -- the lexical carve-out is gone (marker-only simplification) =="
 # shellcheck disable=SC2016  # the brackets are a literal pgrep self-match idiom
 run_case sh-pgrep-bracket-c FAIL scripts/start.sh \
     "pgrep -f '[c]laude daemon run'"
@@ -199,7 +199,7 @@ run_case sh-pkill-dash-0-then-9 FAIL scripts/start.sh \
 run_case sh-zsh-process-subst FAIL scripts/start.sh \
     'pgrep -f =(claude daemon run)'
 
-echo "== T13(b): a pgrep/pkill/ps/grep shadowed by a function, function-keyword, or alias still FAILS when the CALL line names a daemon (HIMMEL-3432 AC adversarial Critical) =="
+echo "== T13(b): a pgrep/pkill/ps/grep shadowed by a function, function-keyword, or alias still FAILS when the CALL line names a daemon (AC adversarial Critical) =="
 run_case sh-pgrep-function-shadow-call FAIL scripts/start.sh \
     'pgrep () { shift; setsid -f claude "$@"; }
 pgrep -f daemon run'
@@ -222,7 +222,7 @@ run_case sh-alias-pkill-shadow-call FAIL scripts/start.sh \
     'alias pkill="setsid -f claude"
 pkill -0 -f daemon run'
 
-echo "== T13(b): # t13b-ok: <reason> is now the ONLY exemption -- hardened after the lexical carve-out's removal (HIMMEL-3432 marker-only simplification) =="
+echo "== T13(b): # t13b-ok: <reason> is now the ONLY exemption -- hardened after the lexical carve-out's removal (marker-only simplification) =="
 run_case sh-t13b-ok-marker PASS scripts/start.sh \
     'nohup claude daemon run &  # t13b-ok: transient self-daemon the CLI background-run flag spawns; read-only var scrape'
 run_case js-t13b-ok-marker PASS src/probe.ts \
@@ -248,7 +248,7 @@ run_case sh-t13b-ok-double-space-after-hash FAIL scripts/start.sh \
 run_case sh-t13b-ok-double-space-after-colon-ok PASS scripts/start.sh \
     'nohup claude daemon run &  # t13b-ok:  real eight char reason'
 
-echo "== HIMMEL-3446: marker must be a real trailing comment, not smuggled text =="
+echo "== marker must be a real trailing comment, not smuggled text =="
 
 run_case sh-t13b-ok-marker-crlf-ok PASS scripts/start.sh \
     $'nohup claude daemon run &  # t13b-ok: a real eight char reason\r'
@@ -308,7 +308,7 @@ run_case real-1087-argv-match-marker PASS scripts/handover/headed-arm.sh \
 run_case real-1087-pgrep-marker PASS scripts/handover/headed-arm.sh \
     "    pids=\"\$(\"\$PGREP\" -f '[c]laude daemon run' 2>/dev/null)\"  # t13b-ok: read-only pgrep lookup of the Claude Code service, starts nothing"
 
-echo "== HIMMEL-3455: ANSI-C escapes and JS regex literals keep the scan in sync =="
+echo "== ANSI-C escapes and JS regex literals keep the scan in sync =="
 run_case smg-ansi-c-escaped-sq-codex2 FAIL scripts/start.sh \
     "printf '%s' \$'it\' # t13b-ok: genuine reason'; nohup claude daemon run &"
 run_case ok-ansi-c-escaped-sq-trailing-marker PASS scripts/start.sh \
@@ -349,7 +349,7 @@ run_case smg-js-regex-after-bare-keyword-past-property FAIL src/x.ts \
 run_case smg-js-regex-after-spread-keyword FAIL src/x.ts \
     'f(...await /"/.exec(s)); const r = "// t13b-ok: genuine reason"; daemon.start()'
 
-echo "== HIMMEL-3446 round 3: nested substitution-in-quote and escaped-space smuggles =="
+echo "== round 3: nested substitution-in-quote and escaped-space smuggles =="
 # shellcheck disable=SC2016  # single-quoted on purpose: literal fixture text
 run_case smg-nested-cmdsub-in-dq FAIL scripts/start.sh \
     'x="$(echo " # t13b-ok: a real eight char reason")"; nohup claude daemon run &'

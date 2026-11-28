@@ -242,7 +242,7 @@ do
     if banner_hit "$s"; then pass "banner matched: ${s:0:44}"; else fail "banner MISSED: $s"; fi
 done
 for s in \
-    'a1b2c3d fix: [HIMMEL-1] hooked up the runner' \
+    'a1b2c3d fix: [ACME-1] hooked up the runner' \
     '{"type":"result","subtype":"success","result":"DONE"}' \
     'REPLAY: executing every hook above for real'
 do
@@ -479,7 +479,7 @@ shadow_smoke() {
     cat "$w" 2>/dev/null || true
 }
 if [ "$(uname -s)" = Darwin ]; then
-    echo "  SKIP: 11a2 shadowed-builtin rows: the shadowed demo hangs on macOS; tracked by HIMMEL-7925"
+    echo "  SKIP: 11a2 shadowed-builtin rows: the shadowed demo hangs on macOS"
 else
 SH_OUT="$(shadow_smoke -)"; SH_RC="$(cat "$TMP/shadow-rc")"; CTRL_RC="$SH_RC"
 echo "  [progress] 11a2: control run rc=$SH_RC" >&2

@@ -62,28 +62,28 @@ FAKE
 chmod +x "$FAKE_JIRA"
 
 echo "TEST: default plan shape with 3 tickets"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-101\tTask\tTo Do\tWidget A
-HIMMEL-102\tStory\tIn Progress\tWidget B
-HIMMEL-103\tBug\tTo Do\tBroken X' bash "$SCRIPT" --project HIMMEL --limit 3)
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-101\tTask\tTo Do\tWidget A
+ACME-102\tStory\tIn Progress\tWidget B
+ACME-103\tBug\tTo Do\tBroken X' bash "$SCRIPT" --project HIMMEL --limit 3)
 assert_contains "header present"      "# Overnight shift plan"  "$plan"
 assert_contains "filter section"      "## Filter"               "$plan"
 assert_contains "tickets section"     "## Tickets"              "$plan"
 assert_contains "dispatch tree"       "## Dispatch tree"        "$plan"
 assert_contains "after section"       "## After all subagents"  "$plan"
 assert_contains "morning report step" "morning-report.sh"       "$plan"
-assert_contains "ticket 1 HIMMEL-101" "HIMMEL-101"              "$plan"
-assert_contains "ticket 2 HIMMEL-102" "HIMMEL-102"              "$plan"
-assert_contains "ticket 3 HIMMEL-103" "HIMMEL-103"              "$plan"
-assert_contains "bug -> fix worktree" "worktree: \`fix/HIMMEL-103-broken-x\`" "$plan"
-assert_contains "story -> feat"       "worktree: \`feat/HIMMEL-102-widget-b\`" "$plan"
+assert_contains "ticket 1 ACME-101" "ACME-101"              "$plan"
+assert_contains "ticket 2 ACME-102" "ACME-102"              "$plan"
+assert_contains "ticket 3 ACME-103" "ACME-103"              "$plan"
+assert_contains "bug -> fix worktree" "worktree: \`fix/ACME-103-broken-x\`" "$plan"
+assert_contains "story -> feat"       "worktree: \`feat/ACME-102-widget-b\`" "$plan"
 
 echo "TEST: --limit shows in filter block"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-1\tTask\tTo Do\tOne' bash "$SCRIPT" --limit 1)
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-1\tTask\tTo Do\tOne' bash "$SCRIPT" --limit 1)
 assert_contains "limit echoed"     "limit: \`1\`"   "$plan"
 
 echo "TEST: Epic is marked SKIP"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-200\tEpic\tIn Progress\tBig effort' bash "$SCRIPT")
-assert_contains "epic mentioned"   "HIMMEL-200"     "$plan"
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-200\tEpic\tIn Progress\tBig effort' bash "$SCRIPT")
+assert_contains "epic mentioned"   "ACME-200"     "$plan"
 assert_contains "epic marked SKIP" "SKIP"           "$plan"
 
 echo "TEST: empty result exits 3"
@@ -98,28 +98,28 @@ assert_contains "empty result hint"        "No tickets matched"   "$out"
 
 echo "TEST: --out writes file in addition to stdout"
 out_file="$TMP_ROOT/plan.md"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-9\tTask\tTo Do\tThing' bash "$SCRIPT" --out "$out_file")
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-9\tTask\tTo Do\tThing' bash "$SCRIPT" --out "$out_file")
 if [ -f "$out_file" ]; then
     pass "file written at $out_file"
 else
     fail "--out did not write file"
 fi
 file_content=$(cat "$out_file" 2>/dev/null || true)
-assert_contains "file content has HIMMEL-9" "HIMMEL-9" "$file_content"
-assert_contains "stdout still has plan"     "HIMMEL-9" "$plan"
+assert_contains "file content has ACME-9" "ACME-9" "$file_content"
+assert_contains "stdout still has plan"     "ACME-9" "$plan"
 
 echo "TEST: invalid --limit rejected"
 rc=0
-out=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-1\tTask\tTo Do\tA' bash "$SCRIPT" --limit foo 2>&1) || rc=$?
+out=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-1\tTask\tTo Do\tA' bash "$SCRIPT" --limit foo 2>&1) || rc=$?
 case "$rc" in
     1) pass "exit 1 on non-numeric --limit" ;;
     *) fail "expected rc=1, got $rc" "$out" ;;
 esac
 
 echo "TEST: slug strips special chars + caps at 30"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-77\tTask\tTo Do\t Lots Of !!! Special @ Characters & More & Even MORE Padding Here' bash "$SCRIPT")
-assert_contains "slug applied" "feat/HIMMEL-77-lots-of-special-characters" "$plan"
-slug_line=$(printf '%s' "$plan" | grep 'worktree: `feat/HIMMEL-77')
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-77\tTask\tTo Do\t Lots Of !!! Special @ Characters & More & Even MORE Padding Here' bash "$SCRIPT")
+assert_contains "slug applied" "feat/ACME-77-lots-of-special-characters" "$plan"
+slug_line=$(printf '%s' "$plan" | grep 'worktree: `feat/ACME-77')
 if grepq "$slug_line" '[!@]'; then
     fail "special chars in worktree slug" "$slug_line"
 else
@@ -127,32 +127,32 @@ else
 fi
 
 echo "TEST: empty title falls back to 'ticket' slug"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-50\tTask\tTo Do\t' bash "$SCRIPT")
-assert_contains "empty title slug uses fallback" "feat/HIMMEL-50-ticket" "$plan"
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-50\tTask\tTo Do\t' bash "$SCRIPT")
+assert_contains "empty title slug uses fallback" "feat/ACME-50-ticket" "$plan"
 
 echo "TEST: seeded ledger embeds the prior slice in the subagent prompt"
 L3_LEDGER="$TMP_ROOT/wa-ledger.jsonl"
 {
-    printf '%s\n' '{"ts":"2026-06-22T10:00:00Z","source":"jira","key":"HIMMEL-101","kind":"ticket","status":"in-progress"}'
-    printf '%s\n' '{"ts":"2026-06-22T10:05:00Z","source":"handover","key":"HIMMEL-101","kind":"ticket","next_action":"write the dock tests"}'
+    printf '%s\n' '{"ts":"2026-06-22T10:00:00Z","source":"jira","key":"ACME-101","kind":"ticket","status":"in-progress"}'
+    printf '%s\n' '{"ts":"2026-06-22T10:05:00Z","source":"handover","key":"ACME-101","kind":"ticket","next_action":"write the dock tests"}'
 } >"$L3_LEDGER"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-101\tTask\tTo Do\tWidget A
-HIMMEL-102\tStory\tIn Progress\tWidget B' \
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-101\tTask\tTo Do\tWidget A
+ACME-102\tStory\tIn Progress\tWidget B' \
     WHERE_ARE_WE_LEDGER="$L3_LEDGER" PROVISION_CMD="$PROVISION_REAL" \
     bash "$SCRIPT" --project HIMMEL --limit 2)
 assert_contains "provisioning block present"   "prior ledger state:"        "$plan"
-assert_contains "slice shows the ticket card"  "# HIMMEL-101"               "$plan"
+assert_contains "slice shows the ticket card"  "# ACME-101"               "$plan"
 assert_contains "slice shows the next_action"  "- next: write the dock tests" "$plan"
 
 echo "TEST: absent ledger emits no provisioning block"
-plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-101\tTask\tTo Do\tWidget A' \
+plan=$(JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-101\tTask\tTo Do\tWidget A' \
     WHERE_ARE_WE_LEDGER="$TMP_ROOT/does-not-exist.jsonl" PROVISION_CMD="$PROVISION_REAL" \
     bash "$SCRIPT" --project HIMMEL --limit 1)
-assert_contains     "plan still builds"            "HIMMEL-101"          "$plan"
+assert_contains     "plan still builds"            "ACME-101"          "$plan"
 assert_not_contains "no provisioning block w/o ledger" "prior ledger state:" "$plan"
 
 echo "TEST: AFK_LIMIT sets the limit"
-plan=$(AFK_LIMIT=2 JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'HIMMEL-1\tTask\tTo Do\tOne' bash "$SCRIPT")
+plan=$(AFK_LIMIT=2 JIRA_CMD="$FAKE_JIRA" FAKE_JIRA_OUT=$'ACME-1\tTask\tTo Do\tOne' bash "$SCRIPT")
 assert_contains "AFK_LIMIT is read"      "limit: \`2\`" "$plan"
 
 echo

@@ -8,7 +8,7 @@ import { parseArgs, main } from '../dock.mjs';
 const HOUR = 3600 * 1000;
 const NOW = Date.parse('2026-06-22T12:00:00Z');
 
-const rec = { ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' };
+const rec = { ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'ACME-9', kind: 'ticket', status: 'in-progress' };
 const deps = (over = {}) => ({
   statMtime: () => NOW - 1000,
   readRecords: () => [rec],
@@ -46,8 +46,8 @@ test('main: global scope → digest, fresh marker → not stale', () => {
 });
 
 test('main: active ticket-branch → item card', () => {
-  const r = main(argv({ branch: 'feat/HIMMEL-9-x' }), deps());
-  assert.match(r.text, /# HIMMEL-9/);
+  const r = main(argv({ branch: 'feat/ACME-9-x' }), deps());
+  assert.match(r.text, /# ACME-9/);
   assert.doesNotMatch(r.text, /# Where are we/);
 });
 

@@ -50,14 +50,14 @@ export AFK_STOP_DIR="$TMP_ROOT"
 ITEMS_FILE="$TMP_ROOT/items.json"
 cat > "$ITEMS_FILE" <<'EOF'
 [
-  {"id": "HIMMEL-9001", "type": "implementation", "destructive": false, "effort": "medium", "why": "test ticket A"},
-  {"id": "HIMMEL-9002", "type": "implementation", "destructive": false, "lane": "opus", "effort": "medium", "why": "test ticket B"}
+  {"id": "ACME-9001", "type": "implementation", "destructive": false, "effort": "medium", "why": "test ticket A"},
+  {"id": "ACME-9002", "type": "implementation", "destructive": false, "lane": "opus", "effort": "medium", "why": "test ticket B"}
 ]
 EOF
 
 plan_json=$(node "$FANOUT_PLAN" "$ITEMS_FILE") || { echo "FATAL: fanout-plan.mjs exited non-zero: $plan_json" >&2; exit 1; }
-fixture_model_9001=$(printf '%s' "$plan_json" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s).find(x=>x.id==="HIMMEL-9001");process.stdout.write(p?p.model:"")})')
-fixture_model_9002=$(printf '%s' "$plan_json" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s).find(x=>x.id==="HIMMEL-9002");process.stdout.write(p?p.model:"")})')
+fixture_model_9001=$(printf '%s' "$plan_json" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s).find(x=>x.id==="ACME-9001");process.stdout.write(p?p.model:"")})')
+fixture_model_9002=$(printf '%s' "$plan_json" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s).find(x=>x.id==="ACME-9002");process.stdout.write(p?p.model:"")})')
 if [ -n "$fixture_model_9001" ] && [ -n "$fixture_model_9002" ] && [ "$fixture_model_9001" != "$fixture_model_9002" ]; then
     pass "fixture tickets resolve to DISTINCT models ($fixture_model_9001 vs $fixture_model_9002) -- a swap is detectable"
 else
@@ -107,29 +107,29 @@ run_dispatch_loop() {
 
 echo "TEST: marker set before the loop -> zero dispatches, halted line names every skipped ticket"
 bash "$STOP_MARKER" set >/dev/null 2>&1
-run_dispatch_loop "HIMMEL-9001 HIMMEL-9002"
+run_dispatch_loop "ACME-9001 ACME-9002"
 if [ -z "$DISPATCHED" ]; then pass "zero dispatches with marker armed"; else fail "expected zero dispatches" "got:$DISPATCHED"; fi
 case "$HALT_LINE" in
     *"blocked"*"stop marker armed"*) pass "halted line names the documented reporting reason (blocked / stop marker armed)" ;;
     *) fail "expected 'blocked' and 'stop marker armed' in the halt line" "got: $HALT_LINE" ;;
 esac
 case "$HALT_LINE" in
-    *"HIMMEL-9001"*"HIMMEL-9002"*) pass "halted line names BOTH skipped ticket IDs" ;;
-    *) fail "expected both HIMMEL-9001 and HIMMEL-9002 named in the halt line" "got: $HALT_LINE" ;;
+    *"ACME-9001"*"ACME-9002"*) pass "halted line names BOTH skipped ticket IDs" ;;
+    *) fail "expected both ACME-9001 and ACME-9002 named in the halt line" "got: $HALT_LINE" ;;
 esac
 bash "$STOP_MARKER" clear >/dev/null 2>&1
 
 echo "TEST: marker absent -> N dispatches, each consuming the model fanout-plan.mjs resolved for its id"
-run_dispatch_loop "HIMMEL-9001 HIMMEL-9002"
-if [ "$DISPATCHED" = " HIMMEL-9001 HIMMEL-9002" ]; then
+run_dispatch_loop "ACME-9001 ACME-9002"
+if [ "$DISPATCHED" = " ACME-9001 ACME-9002" ]; then
     pass "both tickets dispatched"
 else
     fail "expected both tickets dispatched" "got:$DISPATCHED"
 fi
 if [ -z "$HALT_LINE" ]; then pass "no halt line when marker absent"; else fail "unexpected halt line" "$HALT_LINE"; fi
 
-id_a=HIMMEL-9001
-id_b=HIMMEL-9002
+id_a=ACME-9001
+id_b=ACME-9002
 expected_9001="$id_a=$(model_for_id "$id_a")"
 expected_9002="$id_b=$(model_for_id "$id_b")"
 case "$DISPATCHED_MODELS" in
@@ -145,8 +145,8 @@ else
 fi
 
 echo "TEST: marker armed after ticket 1's poll -> ticket 2's poll halts before it starts"
-run_dispatch_loop "HIMMEL-9001 HIMMEL-9002" "HIMMEL-9001"
-if [ "$DISPATCHED" = " HIMMEL-9001" ]; then
+run_dispatch_loop "ACME-9001 ACME-9002" "ACME-9001"
+if [ "$DISPATCHED" = " ACME-9001" ]; then
     pass "ticket 1 dispatched before the marker was armed"
 else
     fail "expected only ticket 1 dispatched" "got:$DISPATCHED"
@@ -156,8 +156,8 @@ case "$DISPATCHED_MODELS" in
     *) fail "expected '$expected_9001' recorded" "got: $DISPATCHED_MODELS" ;;
 esac
 case "$HALT_LINE" in
-    *"HIMMEL-9002"*) pass "halt line names the ticket that did not start" ;;
-    *) fail "expected halt line to name HIMMEL-9002" "got: $HALT_LINE" ;;
+    *"ACME-9002"*) pass "halt line names the ticket that did not start" ;;
+    *) fail "expected halt line to name ACME-9002" "got: $HALT_LINE" ;;
 esac
 bash "$STOP_MARKER" clear >/dev/null 2>&1
 

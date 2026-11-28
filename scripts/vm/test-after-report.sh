@@ -258,7 +258,7 @@ if [ -n "$PYTHON_BIN" ] && command -v flock >/dev/null 2>&1; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" \
         HIMMEL_VM_PYTHON="$PYTHON_BIN" HIMMEL_VM_AR_GUEST_USER=testuser \
         HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-9999-x" 1 2>&1)
+        bash "$SCRIPT" "feat/ACME-9999-x" 1 2>&1)
     t2_rc=$?
     kill "$holder_pid" 2>/dev/null || true
     wait "$holder_pid" 2>/dev/null || true
@@ -480,15 +480,15 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t3" \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         GH_CMD="$FAKE_GH" HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t3_rc=$?
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
 
-    log_path=$(printf '%s\n' "$t3_out" | grep -oE '/tmp/quiet-run-ar-himmel-2623-[0-9]{8}-[0-9]{6}\.log' | head -n1)
+    log_path=$(printf '%s\n' "$t3_out" | grep -oE '/tmp/quiet-run-ar-acme-2623-[0-9]{8}-[0-9]{6}\.log' | head -n1)
     if [ "$t3_rc" -eq 0 ] && [ -n "$log_path" ] && [ -f "$log_path" ] \
        && grep -q '^== Summary ==' "$log_path" && grep -q '^GAVE UP' "$log_path"; then
-        pass "T3 log lands at /tmp/quiet-run-ar-himmel-2623-<ts>.log with both markers intact"
+        pass "T3 log lands at /tmp/quiet-run-ar-acme-2623-<ts>.log with both markers intact"
         rm -f "$log_path"
     else
         fail_case "T3 happy path — rc=$t3_rc log_path='$log_path' out:"
@@ -509,12 +509,12 @@ if [ -n "$PYTHON_BIN" ]; then
     elif ! grep -q "rm -rf '" "$FAKE_SSH_CALLS_LOG"; then
         fail_case "T3d — cleanup_guest_token's rm -rf never fired on the successful path"
     else
-        pass "T3d (HIMMEL-2678) no logged ssh command carries the credentialed URL, the token arrived intact over stdin, and cleanup fired"
+        pass "T3d no logged ssh command carries the credentialed URL, the token arrived intact over stdin, and cleanup fired"
     fi
 
     runshell_line=$(grep 'run-shell-tests.sh' "$FAKE_SSH_CALLS_LOG" | head -n1)
     if [ -n "$runshell_line" ] && assert_bun_path_prefix "$runshell_line"; then
-        pass "T3g (HIMMEL-2768) guest suite command carries the bun PATH prefix ahead of run-shell-tests.sh"
+        pass "T3g guest suite command carries the bun PATH prefix ahead of run-shell-tests.sh"
     else
         fail_case "T3g — bun PATH prefix missing or not ahead of run-shell-tests.sh in the recorded guest command:"
         echo "    ${runshell_line:-<none>}"
@@ -525,7 +525,7 @@ if [ -n "$PYTHON_BIN" ]; then
     if assert_bun_path_prefix "$stripped_line"; then
         fail_case "T3h RED control — stripping the bun PATH prefix should have failed the T3g check, but it still matched: $stripped_line"
     else
-        pass "T3h (RED control, HIMMEL-2768) the T3g check correctly fails once the bun PATH prefix is stripped from a copy of the captured command"
+        pass "T3h (RED control) the T3g check correctly fails once the bun PATH prefix is stripped from a copy of the captured command"
     fi
 else
     echo "SKIP T3/T3b/T3d/T3g/T3h: no python3 on PATH"
@@ -551,7 +551,7 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t3e" \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         HIMMEL_VM_AR_RAM_MB=64 FAKE_SSH_FETCH_RC=1 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t3e_rc=$?
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
@@ -559,7 +559,7 @@ if [ -n "$PYTHON_BIN" ]; then
     if [ "$t3e_rc" -ne 0 ] \
        && grep -q "guest checkout of branch .* failed" <<< "$t3e_out" \
        && grep -q "rm -rf '" "$FAKE_SSH_CALLS_LOG"; then
-        pass "T3e (HIMMEL-2678) cleanup_guest_token still fires when the fetch/checkout chain itself fails"
+        pass "T3e cleanup_guest_token still fires when the fetch/checkout chain itself fails"
     else
         fail_case "T3e — rc=$t3e_rc out:"
         printf '%s\n' "$t3e_out" | sed 's/^/    /'
@@ -593,7 +593,7 @@ if [ -n "$PYTHON_BIN" ]; then
         FAKE_SSH_TOKEN_DELIVERED_HOLD=5 \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 >"$T3F_OUT" 2>&1 &
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 >"$T3F_OUT" 2>&1 &
     t3f_script_pid=$!
 
     t3f_waited=0
@@ -619,7 +619,7 @@ if [ -n "$PYTHON_BIN" ]; then
            && ! grep -q "checkout -B" "$FAKE_SSH_CALLS_LOG" \
            && [ -n "$cleanup_line" ] \
            && { [ -z "$poweroff_line" ] || [ "$cleanup_line" -lt "$poweroff_line" ]; }; then
-            pass "T3f (HIMMEL-2688) a SIGTERM between token delivery and the fetch chain still runs cleanup_guest_token, before power-off, via the EXIT trap"
+            pass "T3f a SIGTERM between token delivery and the fetch chain still runs cleanup_guest_token, before power-off, via the EXIT trap"
         else
             fail_case "T3f — rc=$t3f_rc cleanup_line=${cleanup_line:-<none>} poweroff_line=${poweroff_line:-<none>}. ssh/vbox calls:"
             sed 's/^/    /' "$FAKE_SSH_CALLS_LOG"
@@ -654,7 +654,7 @@ if [ -n "$PYTHON_BIN" ]; then
             HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t4-$case_name" \
             HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
             GH_CMD="$FAKE_GH" HIMMEL_VM_AR_RAM_MB=64 "$case_name=1" \
-            bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+            bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
         t4_rc=$?
         kill "$listener_pid" 2>/dev/null || true
         wait "$listener_pid" 2>/dev/null || true
@@ -691,7 +691,7 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t4b" \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         GH_CMD="$FAKE_GH" FAKE_SSH_ENV_TRANSPORT_FAIL=1 HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t4b_rc=$?
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
@@ -732,7 +732,7 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         GH_CMD="$FAKE_GH" GUEST_LOG_FIXTURE="$GUEST_LOG_FIXTURE" FAKE_VBOX_STATE="$FAKE_VBOX_STATE" \
         FAKE_GUEST_LOG="$FAKE_GUEST_LOG" FAKE_GH_CALLS="$FAKE_GH_CALLS" HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t3c_rc=$?
     kill "$listener_pid" 2>/dev/null || true
     wait "$listener_pid" 2>/dev/null || true
@@ -768,7 +768,7 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t5" \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new HIMMEL_VM_AR_SSH_WAIT=2 \
         himmel_github_token_vm=faketoken123 HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t5_rc=$?
     if [ "$t5_rc" -ne 0 ] \
        && grep -q "did not answer ssh" <<< "$t5_out" \
@@ -784,7 +784,7 @@ fi
 
 t5b_out=$(VBOXMANAGE_PATH="$WORK/nonexistent-bin/VBoxManage" \
     HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t5b" HIMMEL_VM_AR_RAM_MB=64 \
-    bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+    bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
 t5b_rc=$?
 if [ "$t5b_rc" -ne 0 ] \
    && grep -q "VBoxManage not found" <<< "$t5b_out" \
@@ -810,7 +810,7 @@ t6_out=$(env -u VBOXMANAGE_PATH -u HIMMEL_VM_AR_LIVE \
     HIMMEL_VM_AR_TEST_CALL_COUNTER="$T6_COUNTER" FAKE_VBOXMANAGE_REAL="$FAKE_VBOXMANAGE" \
     HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t6" HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t6" \
     HIMMEL_VM_AR_RAM_MB=64 \
-    bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+    bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
 t6_rc=$?
 if [ "$t6_rc" -ne 0 ] \
    && grep -q "HIMMEL_VM_AR_LIVE is not '1'" <<< "$t6_out" \
@@ -836,7 +836,7 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_AR_BASE_PORT=2261 HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t7" \
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t7" HIMMEL_VM_AR_SOURCE_VM=ubuntu_new \
         HIMMEL_VM_AR_SSH_WAIT=1 HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t7_rc=$?
     if [ "$t7_rc" -ne 0 ] && [ -s "$T7_COUNTER" ]; then
         pass "T7 positive control: HIMMEL_VM_AR_LIVE=1 lets the run reach the real-default binary (counter mechanism proven non-vacuous)"
@@ -863,7 +863,7 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_PYTHON="$PYTHON_BIN" HIMMEL_VM_AR_GUEST_USER=testuser HIMMEL_VM_AR_MAX=1 \
         HIMMEL_VM_AR_LOCK_DIR="$WORK/locks-t8" HIMMEL_VM_LOCK_DIR="$T8_LOCKDIR" \
         HIMMEL_VM_AR_RAM_MB=64 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t8_rc=$?
     kill "$t8_holder_pid" 2>/dev/null || true
     wait "$t8_holder_pid" 2>/dev/null || true
@@ -894,11 +894,11 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t9a" \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         HIMMEL_VM_AR_RAM_MB=999999999 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t9a_rc=$?
     if [ "$t9a_rc" -ne 0 ] \
        && grep -q "below the HIMMEL_VM_AR_RAM_MB=999999999MB per-clone budget" <<< "$t9a_out"; then
-        pass "T9a (HIMMEL-2676) the RAM guard refuses below budget"
+        pass "T9a the RAM guard refuses below budget"
     else
         fail_case "T9a — rc=$t9a_rc out:"
         printf '%s\n' "$t9a_out" | sed 's/^/    /'
@@ -916,12 +916,12 @@ if [ -n "$PYTHON_BIN" ]; then
         HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t9b" \
         HIMMEL_VM_AR_SOURCE_VM=ubuntu_new himmel_github_token_vm=faketoken123 \
         HIMMEL_VM_AR_RAM_MB=1 HIMMEL_VM_AR_SSH_WAIT=1 \
-        bash "$SCRIPT" "feat/HIMMEL-2623-vm-after-report" 4242 2>&1)
+        bash "$SCRIPT" "feat/ACME-2623-vm-after-report" 4242 2>&1)
     t9b_rc=$?
     if [ "$t9b_rc" -ne 0 ] \
        && ! grep -q "per-clone budget" <<< "$t9b_out" \
        && grep -q "did not answer ssh" <<< "$t9b_out"; then
-        pass "T9b (HIMMEL-2676) the RAM guard does not fire above budget"
+        pass "T9b the RAM guard does not fire above budget"
     else
         fail_case "T9b — rc=$t9b_rc out:"
         printf '%s\n' "$t9b_out" | sed 's/^/    /'
@@ -953,7 +953,7 @@ if [ -n "$t10_ar" ] && [ -n "$t10_drr" ] && [ -n "$t10_skill" ] && [ -z "$t10_ex
    && [ "$t10_ar" != "MISSING" ] \
    && [ "$t10_ar" = "$t10_drr" ] \
    && [ "$t10_drr" = "$t10_skill" ]; then
-    pass "T10 (HIMMEL-2738) after-report.sh, dry-run-restore.sh and SKILL.md all default to the same baseline snapshot: $t10_ar"
+    pass "T10 after-report.sh, dry-run-restore.sh and SKILL.md all default to the same baseline snapshot: $t10_ar"
 else
     fail_case "T10 — default snapshot names disagree or are missing: ${t10_line:-<none>}"
 fi
@@ -973,7 +973,7 @@ if [ -n "$t10b_ar" ] && [ -n "$t10b_drr" ] && [ -n "$t10b_skill" ] && [ -z "$t10
    && [ "$t10b_ar" = "$t10b_drr" ] \
    && [ "$t10b_ar" != "$t10b_skill" ] \
    && [ "$t10b_skill" = "suite-ready-v99-does-not-exist" ]; then
-    pass "T10b (RED control, HIMMEL-2738) a doc/code snapshot-name mismatch is caught, not vacuously passed"
+    pass "T10b (RED control) a doc/code snapshot-name mismatch is caught, not vacuously passed"
 else
     fail_case "T10b — mutated doc copy did not produce a detected mismatch: ${t10b_line:-<none>}"
 fi

@@ -182,8 +182,8 @@ COST="$HERE/vm-cost.sh"
 LEDGER="$tmp/vm-cost.jsonl"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\necho "{\\"type\\":\\"result\\",\\"total_cost_usd\\":1.25}"\n' > "$tmp/bin/ssh"
 chmod +x "$tmp/bin/ssh"
-runc() { LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=HIMMEL-1 runv "$@"; }
-runo() { _l="$1"; shift; (cd "$tmp/repo" && LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_COST_LEDGER="$_l" LAUNCH_GUEST_TICKET=HIMMEL-1 PATH="$tmp/bin:$PATH" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-lane.sh" bash "$SCRIPT" "$@"); }
+runc() { LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 runv "$@"; }
+runo() { _l="$1"; shift; (cd "$tmp/repo" && LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_COST_LEDGER="$_l" LAUNCH_GUEST_TICKET=ACME-1 PATH="$tmp/bin:$PATH" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-lane.sh" bash "$SCRIPT" "$@"); }
 rows() { if [ -f "$LEDGER" ]; then wc -l < "$LEDGER" | tr -d ' '; else echo 0; fi; }
 
 fresh; rm -f "$LEDGER"
@@ -193,7 +193,7 @@ lacks "C1 stubbed run: a written row prints no ledger warning" "$(cat "$tmp/c1.e
 check "C1 stubbed run: stdout is exactly the guest result" "$out" '{"type":"result","total_cost_usd":1.25}'
 check "C1 stubbed run writes exactly one row" "$(rows)" "1"
 row="$(cat "$LEDGER" 2>/dev/null)"
-check "C1 row: ticket" "$(printf '%s' "$row" | jq -r .ticket 2>/dev/null)" "HIMMEL-1"
+check "C1 row: ticket" "$(printf '%s' "$row" | jq -r .ticket 2>/dev/null)" "ACME-1"
 check "C1 row: vm" "$(printf '%s' "$row" | jq -r .vm 2>/dev/null)" "ubuntu_new"
 check "C1 row: account label defaults to the vm" "$(printf '%s' "$row" | jq -r .account 2>/dev/null)" "ubuntu_new"
 check "C1 row: usd from the guest result" "$(printf '%s' "$row" | jq -r .usd 2>/dev/null)" "1.25"
@@ -229,13 +229,13 @@ for lbl in sk-ant-api03-abcDEF123 SK-ANT-abc sk-proj-abc; do
 done
 
 cat > "$tmp/two.jsonl" <<'J'
-{"ticket":"HIMMEL-1","vm":"ubuntu_new","account":"acct-a","seconds":100,"usd":1.5,"usd_source":"guest-json","ts":"2026-11-01T10:00:00Z"}
-{"ticket":"HIMMEL-1","vm":"ubuntu_new","account":"acct-b","seconds":200,"usd":2.25,"usd_source":"guest-json","ts":"2026-11-01T11:00:00Z"}
-{"ticket":"HIMMEL-2","vm":"ubuntu_new","account":"acct-a","seconds":50,"usd":null,"usd_source":"unknown","ts":"2026-11-01T12:00:00Z"}
+{"ticket":"ACME-1","vm":"ubuntu_new","account":"acct-a","seconds":100,"usd":1.5,"usd_source":"guest-json","ts":"2026-11-01T10:00:00Z"}
+{"ticket":"ACME-1","vm":"ubuntu_new","account":"acct-b","seconds":200,"usd":2.25,"usd_source":"guest-json","ts":"2026-11-01T11:00:00Z"}
+{"ticket":"ACME-2","vm":"ubuntu_new","account":"acct-a","seconds":50,"usd":null,"usd_source":"unknown","ts":"2026-11-01T12:00:00Z"}
 J
 rc=0; out="$(LAUNCH_GUEST_COST_LEDGER="$tmp/two.jsonl" bash "$COST" 2>&1)" || rc=$?
 check "C5 vm-cost: exit 0" "$rc" "0"
-check "C5 vm-cost: the whole report is exactly the four expected rows" "$out" "$(printf 'ticket\tHIMMEL-1\t2\t300\t3.75\t0\nticket\tHIMMEL-2\t1\t50\t0\t1\naccount\tacct-a\t2\t150\t1.5\t1\naccount\tacct-b\t1\t200\t2.25\t0')"
+check "C5 vm-cost: the whole report is exactly the four expected rows" "$out" "$(printf 'ticket\tACME-1\t2\t300\t3.75\t0\nticket\tACME-2\t1\t50\t0\t1\naccount\tacct-a\t2\t150\t1.5\t1\naccount\tacct-b\t1\t200\t2.25\t0')"
 rc=0; out="$(LAUNCH_GUEST_COST_LEDGER="$tmp/none.jsonl" bash "$COST" 2>&1)" || rc=$?
 check "C5 vm-cost: no ledger: exit 1" "$rc" "1"
 rc=0; out="$(LAUNCH_GUEST_COST_LEDGER="$tmp/two.jsonl" bash "$COST" --bogus 2>&1)" || rc=$?
@@ -256,7 +256,7 @@ pid_state() { case "$1" in ''|*[!0-9]*) echo unstarted ;; *) if kill -0 "$1" 2>/
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 30\n' > "$tmp/bin/ssh"
 export SLEEP_PID="$tmp/sleeper.pid"
 rm -f "$LEDGER" "$SLEEP_PID"
-(cd "$tmp/repo" && exec env PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=HIMMEL-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
+(cd "$tmp/repo" && exec env PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
 lpid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$SLEEP_PID" ] && break; sleep 0.25; done
 spid="$(cat "$SLEEP_PID" 2>/dev/null)"
@@ -271,7 +271,7 @@ kill "$spid" 2>/dev/null
 printf '#!/bin/sh\necho $$ > "$SLEEP_PID"\nexec sleep 8\n' > "$tmp/bin/ssh"
 for sig in INT QUIT; do
     rm -f "$LEDGER" "$SLEEP_PID"
-    (cd "$tmp/repo" && exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' env PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=HIMMEL-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
+    (cd "$tmp/repo" && exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' env PATH="$tmp/bin:$PATH" LAUNCH_GUEST_VMS_JSON="$tmp/vms.json" LAUNCH_GUEST_PREFLIGHT="$tmp/pre-ok.sh" LAUNCH_GUEST_COST_LEDGER="$LEDGER" LAUNCH_GUEST_TICKET=ACME-1 bash "$SCRIPT" ubuntu_new "$P" > /dev/null 2>&1) &
     lpid=$!
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$SLEEP_PID" ] && break; sleep 0.25; done
     spid="$(cat "$SLEEP_PID" 2>/dev/null)"
@@ -356,10 +356,10 @@ check "E7 row: the model that cost the most" "$(printf '%s' "$row" | jq -r .mode
 check "E7 row: input tokens" "$(printf '%s' "$row" | jq -r .tokens_in 2>/dev/null)" "120"
 check "E7 row: output tokens" "$(printf '%s' "$row" | jq -r .tokens_out 2>/dev/null)" "45"
 check "E7 row: cache tokens (creation + read)" "$(printf '%s' "$row" | jq -r .tokens_cache 2>/dev/null)" "4300"
-check "E7 row: the existing fields are unchanged" "$(printf '%s' "$row" | jq -r '[.ticket, .vm, .account, .usd, .usd_source] | join(" ")' 2>/dev/null)" "HIMMEL-1 ubuntu_new acct-x 1.25 guest-json"
+check "E7 row: the existing fields are unchanged" "$(printf '%s' "$row" | jq -r '[.ticket, .vm, .account, .usd, .usd_source] | join(" ")' 2>/dev/null)" "ACME-1 ubuntu_new acct-x 1.25 guest-json"
 check "E7 row: the credential-free key set" "$(printf '%s' "$row" | jq -r 'keys | join(",")' 2>/dev/null)" "account,model,seconds,ticket,tokens_cache,tokens_in,tokens_out,ts,usd,usd_source,vm"
 rc=0; sum="$(LAUNCH_GUEST_COST_LEDGER="$LEDGER" bash "$COST" 2>&1)" || rc=$?
-check "E7 vm-cost.sh still sums a row with the new fields" "$sum" "$(printf 'ticket\tHIMMEL-1\t1\t%s\t1.25\t0\naccount\tacct-x\t1\t%s\t1.25\t0' "$(jq -r .seconds "$LEDGER")" "$(jq -r .seconds "$LEDGER")")"
+check "E7 vm-cost.sh still sums a row with the new fields" "$sum" "$(printf 'ticket\tACME-1\t1\t%s\t1.25\t0\naccount\tacct-x\t1\t%s\t1.25\t0' "$(jq -r .seconds "$LEDGER")" "$(jq -r .seconds "$LEDGER")")"
 
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$SSH_LOG"\necho "{\\"type\\":\\"result\\",\\"total_cost_usd\\":1.25}"\n' > "$tmp/bin/ssh"
 fresh; rm -f "$LEDGER"

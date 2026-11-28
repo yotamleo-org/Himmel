@@ -43,24 +43,24 @@ test('jiraQueries: no by-key query when nothing is in flight', () => {
 });
 
 test('jiraQueries: the by-key status read is scoped to the active in-flight keys only', () => {
-  const byKey = jiraQueries(['HIMMEL-1', 'HIMMEL-2']).find(isKeyQuery);
+  const byKey = jiraQueries(['ACME-1', 'ACME-2']).find(isKeyQuery);
   assert.ok(byKey, 'active keys → a by-key query');
   const jql = byKey[byKey.indexOf('--jql') + 1];
-  assert.match(jql, /^key in \(HIMMEL-1,HIMMEL-2\)$/, 'all statuses — not scoped to Done');
+  assert.match(jql, /^key in \(ACME-1,ACME-2\)$/, 'all statuses — not scoped to Done');
 });
 
 test('jiraQueries: sanitizes keys so a malformed entry cannot inject JQL', () => {
-  const byKey = jiraQueries(['HIMMEL-1', 'HIMMEL-1) OR status != Done --', 'evil']).find(isKeyQuery);
+  const byKey = jiraQueries(['ACME-1', 'ACME-1) OR status != Done --', 'evil']).find(isKeyQuery);
   const jql = byKey[byKey.indexOf('--jql') + 1];
-  assert.match(jql, /^key in \(HIMMEL-1\)$/, 'only well-formed ticket keys survive');
+  assert.match(jql, /^key in \(ACME-1\)$/, 'only well-formed ticket keys survive');
 });
 
 test('main: derives active in-flight ticket keys from the ledger and scopes the by-key read to them', () => {
   const dir = makeTmpDir('waw-jira-limit-');
   const ledger = join(dir, 'ledger.jsonl');
   writeFileSync(ledger, [
-    JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress' }),
-    JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-2', kind: 'ticket', status: 'done' }),
+    JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'ACME-1', kind: 'ticket', status: 'in-progress' }),
+    JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'ACME-2', kind: 'ticket', status: 'done' }),
     JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'pr', key: '#7', kind: 'pr', status: 'open', branch: 'feat/x' }),
   ].join('\n') + '\n');
 
@@ -71,24 +71,24 @@ test('main: derives active in-flight ticket keys from the ledger and scopes the 
     readWorktrees: () => '',
   };
   main(['--ledger', ledger, '--now', '2026-02-01T00:00:00Z'], { readers });
-  assert.deepEqual(captured, ['HIMMEL-1'], 'only the non-terminal ticket key is passed for the by-key status read');
+  assert.deepEqual(captured, ['ACME-1'], 'only the non-terminal ticket key is passed for the by-key status read');
 });
 
 test('main: a footprint-bearing To-Do ticket surfaces as a to-do record via the by-key read (end-to-end, no blanket To-Do read)', () => {
   const dir = makeTmpDir('waw-jira-todo-');
   const ledger = join(dir, 'ledger.jsonl');
   writeFileSync(ledger,
-    JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'HIMMEL-9', kind: 'ticket', status: 'in-progress' }) + '\n');
+    JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', key: 'ACME-9', kind: 'ticket', status: 'in-progress' }) + '\n');
 
   const readers = {
     readJira: (activeKeys) =>
-      activeKeys.includes('HIMMEL-9') ? [{ key: 'HIMMEL-9', status: 'To Do' }] : [],
+      activeKeys.includes('ACME-9') ? [{ key: 'ACME-9', status: 'To Do' }] : [],
     readPRs: () => [],
     readWorktrees: () => '',
   };
   main(['--ledger', ledger, '--now', '2026-02-01T00:00:00Z'], { readers });
 
   const records = readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const latest = records.filter((r) => r.key === 'HIMMEL-9').at(-1);
+  const latest = records.filter((r) => r.key === 'ACME-9').at(-1);
   assert.equal(latest.status, 'to-do', 'the footprint To-Do ticket is recorded (normalized) via the by-key read');
 });

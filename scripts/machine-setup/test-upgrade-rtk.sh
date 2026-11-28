@@ -268,7 +268,7 @@ assert_contains "success line reports the version bump" "0.43.0 -> 0.44.0" "$out
 new_version=$("$RTK_FIXTURE" --version 2>&1)
 assert_contains "fixture now reports the new version" "0.44.0" "$new_version"
 
-echo "[test-upgrade-rtk] HIMMEL-3049: dpkg-owned RTK_BIN_PATH still takes the deb+apt flow, unchanged"
+echo "[test-upgrade-rtk] dpkg-owned RTK_BIN_PATH still takes the deb+apt flow, unchanged"
 reset_fixture
 TARBALL_DIR="$TMP_ROOT/tarball-assets"
 rm -rf "$TARBALL_DIR"; mkdir -p "$TARBALL_DIR"
@@ -317,7 +317,7 @@ else
 fi
 rm -f "$BIN_DIR/sudo" "$BIN_DIR/curl" "$TMP_ROOT/sudo-invoked"
 
-echo "[test-upgrade-rtk] HIMMEL-3049: non-dpkg tarball happy path -- replaced, version bumped, no sudo"
+echo "[test-upgrade-rtk] non-dpkg tarball happy path -- replaced, version bumped, no sudo"
 reset_fixture
 rm -rf "$TARBALL_DIR"; mkdir -p "$TARBALL_DIR"
 TARBALL_STAGE="$TMP_ROOT/tarball-stage"
@@ -378,7 +378,7 @@ else
 fi
 rm -f "$BIN_DIR/curl" "$BIN_DIR/sudo" "$TMP_ROOT/sudo-invoked"
 
-echo "[test-upgrade-rtk] HIMMEL-3049 RED->GREEN: checksum mismatch fails closed -- binary byte-identical, rc!=0, no partial write"
+echo "[test-upgrade-rtk] RED->GREEN: checksum mismatch fails closed -- binary byte-identical, rc!=0, no partial write"
 reset_fixture
 rm -rf "$TARBALL_DIR"; mkdir -p "$TARBALL_DIR"
 rm -rf "$TARBALL_STAGE"; mkdir -p "$TARBALL_STAGE"

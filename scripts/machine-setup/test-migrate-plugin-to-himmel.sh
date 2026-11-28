@@ -230,7 +230,7 @@ else
     chmod 755 "$LOCKED"
 fi
 
-echo '== concurrent registry write during prune (HIMMEL-3040) =='
+echo '== concurrent registry write during prune =='
 fixture "$GONE"
 jq '.plugins["concurrent@writer"] = [{scope:"user"}]' "$TMP/before.json" > "$TMP/expected.json"
 export MIGRATE_CONCURRENT_WRITE=1

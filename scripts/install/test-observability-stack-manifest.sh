@@ -68,7 +68,7 @@ outA=$(MANIFEST_PATH="$(winpath "$manifest_path")" "$node_bin" "$(winpath "$lint
 echo "ok: case a — manifest.json lints clean"
 
 obsItem=$(jq -c '[.items[] | select(.id == "observability-stack")] | .[0] // empty' "$manifest_path")
-[ -n "$obsItem" ] || fail "case b: manifest.json has no 'observability-stack' item — HIMMEL-2326 regression"
+[ -n "$obsItem" ] || fail "case b: manifest.json has no 'observability-stack' item — regression"
 [ "$(echo "$obsItem" | jq -r '.probe.type')" = "observability-stack" ] \
   || fail "case b: observability-stack item's probe.type must be 'observability-stack', got: $obsItem"
 [ "$(echo "$obsItem" | jq -r '.install.type')" = "observability" ] \

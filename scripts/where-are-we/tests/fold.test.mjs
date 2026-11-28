@@ -7,29 +7,29 @@ const R = (o) => ({ ts: o.ts, source: o.source, key: o.key, kind: o.kind, ...o }
 
 test('newest authoritative wins; omitted is a no-op', () => {
   const recs = [
-    R({ ts: '1', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', next_action: 'do X' }),
-    R({ ts: '2', source: 'jira', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress' }),
+    R({ ts: '1', source: 'handover', key: 'ACME-1', kind: 'ticket', next_action: 'do X' }),
+    R({ ts: '2', source: 'jira', key: 'ACME-1', kind: 'ticket', status: 'in-progress' }),
   ];
   const s = fold(recs);
-  assert.equal(s.items['HIMMEL-1'].next_action, 'do X');
-  assert.equal(s.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(s.items['ACME-1'].next_action, 'do X');
+  assert.equal(s.items['ACME-1'].status, 'in-progress');
 });
 
 test('non-authoritative status is ignored', () => {
   const recs = [
-    R({ ts: '1', source: 'jira', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress' }),
-    R({ ts: '2', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', status: 'done' }),
+    R({ ts: '1', source: 'jira', key: 'ACME-1', kind: 'ticket', status: 'in-progress' }),
+    R({ ts: '2', source: 'handover', key: 'ACME-1', kind: 'ticket', status: 'done' }),
   ];
-  assert.equal(fold(recs).items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(fold(recs).items['ACME-1'].status, 'in-progress');
 });
 
 test('explicit-empty clears a list; awaiting_operator drops out', () => {
   const recs = [
-    R({ ts: '1', source: 'git', key: 'HIMMEL-1', kind: 'ticket', awaiting_operator: ['merge'] }),
-    R({ ts: '2', source: 'git', key: 'HIMMEL-1', kind: 'ticket', awaiting_operator: [] }),
+    R({ ts: '1', source: 'git', key: 'ACME-1', kind: 'ticket', awaiting_operator: ['merge'] }),
+    R({ ts: '2', source: 'git', key: 'ACME-1', kind: 'ticket', awaiting_operator: [] }),
   ];
   const s = fold(recs);
-  assert.equal(s.items['HIMMEL-1'].awaiting_operator, undefined);
+  assert.equal(s.items['ACME-1'].awaiting_operator, undefined);
   assert.equal(s.awaiting_operator.length, 0);
 });
 
@@ -67,10 +67,10 @@ test('terminal status excluded from in-flight, retained in items', () => {
 
 test('ticket and pr are separate keys', () => {
   const s = fold([
-    R({ ts: '1', source: 'jira', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress', pr: 2 }),
+    R({ ts: '1', source: 'jira', key: 'ACME-1', kind: 'ticket', status: 'in-progress', pr: 2 }),
     R({ ts: '1', source: 'pr', key: '#2', kind: 'pr', status: 'merged' }),
   ]);
-  assert.equal(s.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(s.items['ACME-1'].status, 'in-progress');
   assert.equal(s.items['#2'].status, 'merged');
 });
 

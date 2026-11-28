@@ -10,25 +10,25 @@ has() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: missing [$3] 
 
 cat >"$tmp/jira" <<'EOF'
 #!/usr/bin/env bash
-printf 'HIMMEL-1\tTask\tDone\tfeature one\t\n'
-printf 'HIMMEL-2\tTask\tDone\tfeature two\t\n'
-printf 'HIMMEL-3\tTask\tDone\tfeature three\t\n'
-printf 'HIMMEL-4\tTask\tDone\tfeature four\t\n'
-printf 'HIMMEL-5\tTask\tDone\tfeature five\t\n'
-printf 'HIMMEL-6\tTask\tTo Do\tfollow-up: guard gap\tfu-escape\n'
-printf 'HIMMEL-7\tTask\tDone\tdeferred: edge case\tfu-hardening\n'
-printf 'HIMMEL-8\tTask\tTo Do\tdeferred: rare edge\tfu-hardening,roadmap\n'
-printf 'HIMMEL-9\tTask\tTo Do\tresidual: wording\tfu-polish\n'
-printf 'HIMMEL-10\tTask\tTo Do\tfollow-up: no class yet\tprocess\n'
-printf 'HIMMEL-11\tTask\tDone\tfollow-up: bit us later\tfu-escape,deferred-escape\n'
+printf 'ACME-1\tTask\tDone\tfeature one\t\n'
+printf 'ACME-2\tTask\tDone\tfeature two\t\n'
+printf 'ACME-3\tTask\tDone\tfeature three\t\n'
+printf 'ACME-4\tTask\tDone\tfeature four\t\n'
+printf 'ACME-5\tTask\tDone\tfeature five\t\n'
+printf 'ACME-6\tTask\tTo Do\tfollow-up: guard gap\tfu-escape\n'
+printf 'ACME-7\tTask\tDone\tdeferred: edge case\tfu-hardening\n'
+printf 'ACME-8\tTask\tTo Do\tdeferred: rare edge\tfu-hardening,roadmap\n'
+printf 'ACME-9\tTask\tTo Do\tresidual: wording\tfu-polish\n'
+printf 'ACME-10\tTask\tTo Do\tfollow-up: no class yet\tprocess\n'
+printf 'ACME-11\tTask\tDone\tfollow-up: bit us later\tfu-escape,deferred-escape\n'
 EOF
 chmod +x "$tmp/jira"
 
 mkdir -p "$tmp/store"
 printf '%s\n' \
-  '{"schema":1,"ticket":"HIMMEL-1","totals":{"leg":{"input":10,"output":20,"cache_create":30,"cache_read":40},"console":{"input":0,"output":0,"cache_create":0,"cache_read":0},"judge":{"input":0,"output":0,"cache_create":0,"cache_read":0}},"cr":{"rounds":2}}' \
-  '{"schema":1,"ticket":"HIMMEL-2","totals":{"leg":{"input":1,"output":2,"cache_create":3,"cache_read":4},"console":{"input":0,"output":0,"cache_create":0,"cache_read":0},"judge":{"input":0,"output":0,"cache_create":0,"cache_read":0}},"cr":{"rounds":4}}' \
-  '{"schema":1,"ticket":"HIMMEL-99","totals":{"leg":{"input":9,"output":9,"cache_create":9,"cache_read":9},"console":{"input":0,"output":0,"cache_create":0,"cache_read":0},"judge":{"input":0,"output":0,"cache_create":0,"cache_read":0}},"cr":{"rounds":9}}' \
+  '{"schema":1,"ticket":"ACME-1","totals":{"leg":{"input":10,"output":20,"cache_create":30,"cache_read":40},"console":{"input":0,"output":0,"cache_create":0,"cache_read":0},"judge":{"input":0,"output":0,"cache_create":0,"cache_read":0}},"cr":{"rounds":2}}' \
+  '{"schema":1,"ticket":"ACME-2","totals":{"leg":{"input":1,"output":2,"cache_create":3,"cache_read":4},"console":{"input":0,"output":0,"cache_create":0,"cache_read":0},"judge":{"input":0,"output":0,"cache_create":0,"cache_read":0}},"cr":{"rounds":4}}' \
+  '{"schema":1,"ticket":"ACME-99","totals":{"leg":{"input":9,"output":9,"cache_create":9,"cache_read":9},"console":{"input":0,"output":0,"cache_create":0,"cache_read":0},"judge":{"input":0,"output":0,"cache_create":0,"cache_read":0}},"cr":{"rounds":9}}' \
   > "$tmp/store/records.jsonl"
 
 out="$(FOLLOWUP_JIRA_CMD="$tmp/jira" bash "$RPT" --version v9.9.9 --store "$tmp/store" 2>&1)"; rc=$?
@@ -42,16 +42,16 @@ has "cap: 2 hardening of 5 load = 40 pct, over the 20 pct cap" "$out" "hardening
 has "claim A joins only this version's tickets, mean rounds 3" "$out" "usage-tickets 2 mean-rounds 3"
 has "claim A sums tokens" "$out" "input 11 output 22 cache_create 33 cache_read 44"
 
-printf '#!/usr/bin/env bash\nprintf "HIMMEL-1\\tTask\\tDone\\tfeature\\t\\n"\n' >"$tmp/jira2"; chmod +x "$tmp/jira2"
+printf '#!/usr/bin/env bash\nprintf "ACME-1\\tTask\\tDone\\tfeature\\t\\n"\n' >"$tmp/jira2"; chmod +x "$tmp/jira2"
 out2="$(FOLLOWUP_JIRA_CMD="$tmp/jira2" bash "$RPT" --version v1 --store "$tmp/store" 2>&1)"; rc=$?
 check "no follow-ups: exits 0" "$rc" "0"
 has "no follow-ups: hardening share 0" "$out2" "hardening-share 0% cap 20% ok"
 
-printf '#!/usr/bin/env bash\nprintf "HIMMEL-12\\tTask\\tDone\\tfix: late catch\\tdeferred-escape\\n"\n' >"$tmp/jira6"; chmod +x "$tmp/jira6"
+printf '#!/usr/bin/env bash\nprintf "ACME-12\\tTask\\tDone\\tfix: late catch\\tdeferred-escape\\n"\n' >"$tmp/jira6"; chmod +x "$tmp/jira6"
 out8="$(FOLLOWUP_JIRA_CMD="$tmp/jira6" bash "$RPT" --version v1 --store "$tmp/store" 2>&1)"
 check "deferred-escape without a class label counts" "$(printf '%s\n' "$out8" | grep -E '^deferred-escapes ')" "deferred-escapes 1"
 
-printf '#!/usr/bin/env bash\nprintf "HIMMEL-7\\tTask\\tDone\\tdeferred: x\\tfu-hardening\\n"\n' >"$tmp/jira4"; chmod +x "$tmp/jira4"
+printf '#!/usr/bin/env bash\nprintf "ACME-7\\tTask\\tDone\\tdeferred: x\\tfu-hardening\\n"\n' >"$tmp/jira4"; chmod +x "$tmp/jira4"
 out4="$(FOLLOWUP_JIRA_CMD="$tmp/jira4" bash "$RPT" --version v1 --store "$tmp/store" 2>&1)"
 has "zero load with hardening is OVER" "$out4" "OVER"
 

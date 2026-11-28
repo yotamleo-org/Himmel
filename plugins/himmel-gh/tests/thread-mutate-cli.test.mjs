@@ -257,7 +257,7 @@ describe('thread-resolve-action-cli — mandatory reason (github route)', () => 
 
   it.each([
     ['fixed 0d4ad5b8', 'Fixed at 0d4ad5b8.'],
-    ['followup HIMMEL-6394', 'Follow-up: HIMMEL-6394.'],
+    ['followup ACME-6394', 'Follow-up: ACME-6394.'],
     ['rejected the guard already covers it', 'Rejected: the guard already covers it.'],
   ])('reason %j posts reply %j, then resolves', (reason, body) => {
     const res = run(['--reason', reason], writeFakeGh());

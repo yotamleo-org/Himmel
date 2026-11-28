@@ -54,7 +54,7 @@ esac
 ROLLDIR="$TMP/roll"; mkdir -p "$ROLLDIR"
 HROOT="$TMP/handover"; mkdir -p "$HROOT/breadcrumbs"
 if [ -n "$key" ]; then
-    printf '%s\n' "{\"epic\":\"HIMMEL-654\",\"done\":7,\"total\":20,\"refreshed_at\":\"2026-07-06T00:00:00Z\"}" > "$ROLLDIR/where-are-we-rollup-$key.json"
+    printf '%s\n' "{\"epic\":\"ACME-654\",\"done\":7,\"total\":20,\"refreshed_at\":\"2026-07-06T00:00:00Z\"}" > "$ROLLDIR/where-are-we-rollup-$key.json"
     printf '%s\n' "{\"version\":1,\"ticket\":\"$key\"}" > "$HROOT/breadcrumbs/$key.json"
 fi
 
@@ -103,8 +103,8 @@ if [ -n "$key" ]; then
     else
         fail "WAW parity -> seg='$seg_line' not found in composer out"
     fi
-    if grepq "$out" -F 'HIMMEL-654 7/20'; then
-        pass "WAW rollup -> 'HIMMEL-654 7/20' present"
+    if grepq "$out" -F 'ACME-654 7/20'; then
+        pass "WAW rollup -> 'ACME-654 7/20' present"
     else
         fail "WAW rollup -> epic part missing"
     fi

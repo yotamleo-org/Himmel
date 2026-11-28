@@ -352,7 +352,7 @@ assert_eq 2 "$rc" "auth failure: exit code"
 assert_has "$out" "could not resolve identity" "auth failure: error names identity resolution"
 if [ -f "$state/himmel-state/last_seen.json" ]; then fail "auth failure: state file should not exist"; else pass "auth failure: no state file written"; fi
 
-echo "== test: node dependency guard (HIMMEL-2470, shape from HIMMEL-2426) =="
+echo "== test: node dependency guard =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 
@@ -426,7 +426,7 @@ assert_has "$out" "no handover registry entry" "bucket unresolvable (no matching
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "bucket unresolvable (no matching entry): state file untouched"
 
-echo "== test: registry path matching is case-SENSITIVE off Windows (HIMMEL-2426) =="
+echo "== test: registry path matching is case-SENSITIVE off Windows =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -448,7 +448,7 @@ case "$(uname -s)" in
     fi ;;
 esac
 
-echo "== test: registry entry that is a symlink to the checkout matches by identity (HIMMEL-2449) =="
+echo "== test: registry entry that is a symlink to the checkout matches by identity =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -462,7 +462,7 @@ else
   echo "  SKIP — cannot create a symlink on this host"
 fi
 
-echo "== test: registry entry naming a nonexistent path is skipped, later entry still matches (HIMMEL-2449) =="
+echo "== test: registry entry naming a nonexistent path is skipped, later entry still matches =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -472,7 +472,7 @@ jq -n --arg root "$state/empty-root" --arg gone "$state/does-not-exist" \
 out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 10 "$rc" "nonexistent registry path: skipped, no fatal error, next entry matches"
 
-echo "== test: an unstattable checkout root never matches an unstattable registry path (HIMMEL-6093) =="
+echo "== test: an unstattable checkout root never matches an unstattable registry path =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -484,7 +484,7 @@ out=$(UPSTREAM_WATCH_GH="$state/gh" UPSTREAM_WATCH_STATE_DIR="$state/himmel-stat
 assert_eq 2 "$rc" "unstattable root + nonexistent registry path: two failed stats are not an identity match"
 assert_has "$out" "no handover registry entry" "unstattable root: reported as unmatched"
 
-echo "== test: two stat results with inode 0 are no identity, never a match (HIMMEL-6093) =="
+echo "== test: two stat results with inode 0 are no identity, never a match =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -503,7 +503,7 @@ out=$(NODE_OPTIONS="--require $state/zero-ino.js" run_watch "$state" 2>&1); rc=$
 assert_eq 2 "$rc" "inode 0 on both sides: no identity match"
 assert_has "$out" "no handover registry entry" "inode 0: reported as unmatched"
 
-echo "== test: malformed registry entry (null) is a validation error, NOT a non-match (HIMMEL-2426) =="
+echo "== test: malformed registry entry (null) is a validation error, NOT a non-match =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -517,7 +517,7 @@ assert_not_has "$out" "no handover registry entry" "malformed registry entry: NO
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "malformed registry entry: state file untouched"
 
-echo "== test: registry bucket_name '..' is rejected as an unsafe path component (HIMMEL-2426) =="
+echo "== test: registry bucket_name '..' is rejected as an unsafe path component =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -533,7 +533,7 @@ assert_has "$out" "'..'" "bucket_name '..': error names the offending value"
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "bucket_name '..': state file untouched"
 
-echo "== test: registry bucket_name containing '/' is rejected as an unsafe path component (HIMMEL-2426) =="
+echo "== test: registry bucket_name containing '/' is rejected as an unsafe path component =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -548,7 +548,7 @@ assert_has "$out" "bucket_name" "bucket_name with '/': error names the bucket_na
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "bucket_name with '/': state file untouched"
 
-echo "== test: registry user '..' is rejected as an unsafe path component (HIMMEL-2426) =="
+echo "== test: registry user '..' is rejected as an unsafe path component =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -563,7 +563,7 @@ assert_has "$out" "REPORT_USER" "user '..': error names the REPORT_USER field"
 after=$(cat "$state/himmel-state/last_seen.json")
 assert_eq "$before" "$after" "user '..': state file untouched"
 
-echo "== test: registry user/bucket_name valid still resolves the report (positive control, HIMMEL-2426) =="
+echo "== test: registry user/bucket_name valid still resolves the report (positive control) =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 seed_baseline "$state"
@@ -582,7 +582,7 @@ assert_has "$out" "required field" "null field: error names the required-field g
 if [ -f "$state/himmel-state/last_seen.json" ]; then fail "null field: state file should not exist"; else pass "null field: no state file written"; fi
 assert_not_has "$out" "(null)" "null field: never renders a literal (null) row"
 
-echo "== test: own-org items are excluded, outside items kept (HIMMEL-10814) =="
+echo "== test: own-org items are excluded, outside items kept =="
 state=$(new_scratch)
 own_prs=$(jq -n '[range(1;5)] | map({repository:{nameWithOwner:"yotamleo-org/Himmel"}, number:., title:"own pr", url:("https://github.com/yotamleo-org/Himmel/pull/"+(.|tostring)), updatedAt:"2026-08-01T00:00:00Z", state:"open"})')
 base_world | jq --argjson own "$own_prs" '.prs = $own | .issues = [{repository:{nameWithOwner:"ggml-org/llama.cpp"}, number:99, title:"gpu bug", url:"https://github.com/ggml-org/llama.cpp/issues/99", updatedAt:"2026-08-01T00:00:00Z", state:"open"}] | .issue_views = {"ggml-org/llama.cpp#99": {comments:[], state:"OPEN", updatedAt:"2026-08-01T00:00:00Z", closedAt:null, title:"gpu bug", url:"https://github.com/ggml-org/llama.cpp/issues/99"}}' > "$state/world.json"
@@ -594,7 +594,7 @@ assert_has "$(cat "$report" 2>/dev/null)" "ggml-org/llama.cpp#99" "own-org: outs
 assert_not_has "$(cat "$report" 2>/dev/null)" "yotamleo-org/Himmel" "own-org: no own-org item in the report"
 assert_eq 0 "$(cat "$state/curl.log" 2>/dev/null | grep -c 'api.telegram.org')" "delta run: zero Telegram calls reach curl"
 
-echo "== test: the stub curl catches a configured send (control, HIMMEL-10859) =="
+echo "== test: the stub curl catches a configured send (control) =="
 state=$(new_scratch)
 base_world > "$state/world.json"
 out=$(TELEGRAM_BOT_TOKEN=tok TELEGRAM_CHAT_ID=1 run_watch "$state" 2>&1); rc=$?

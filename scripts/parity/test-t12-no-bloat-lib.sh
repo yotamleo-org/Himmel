@@ -59,7 +59,7 @@ else
     fail "add=10 del=0 -> expected FAIL rc=1 naming net=10, got rc=$rc: $out"
 fi
 
-echo "== t12_verdict: net-zero rewording PASSES (the PR #2101/HIMMEL-2413 and HIMMEL-2581 shape the old per-side cap wrongly failed) =="
+echo "== t12_verdict: net-zero rewording PASSES (the PR #2101 shape the old per-side cap wrongly failed) =="
 out="$(t12_verdict 2 2)"; rc=$?
 matched=0
 case "$out" in

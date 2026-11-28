@@ -45,7 +45,7 @@ plant_attack_link() {
   ln "$target" "$link" 2>/dev/null || true
   li="$(file_id "$link")"; ti="$(file_id "$target")"
   if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi
-  echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the HIMMEL-2324 case in this environment" >&2
+  echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the case in this environment" >&2
   exit 1
 }
 
@@ -146,13 +146,13 @@ CANARY="$TMP/canary.txt"
 printf 'CANARY-UNCHANGED\n' > "$CANARY"
 plant_attack_link "$SF.autoupdate.tmp" "$CANARY"
 ( cd "$WORK" && PATH="$STUB_DIR:$PATH" bash "$script" --scope local --template "$TEMPLATE" ) \
-  >/dev/null 2>&1 || fail "HIMMEL-2324 run exited non-zero"
+  >/dev/null 2>&1 || fail "run exited non-zero"
 [ "$(cat "$CANARY")" = "CANARY-UNCHANGED" ] || fail "write landed through the predictable temp path onto the canary file"
 [ -f "$SF" ] || fail "settings file missing after patch"
 [ ! -L "$SF" ] || fail "settings file ended up as a symlink"
 [ "$(jq -r '.extraKnownMarketplaces.flagged.autoUpdate' "$SF")" = "true" ] \
   || fail "intended autoUpdate patch did not land"
-[ "$FAILED" -eq 0 ] && echo "ok: HIMMEL-2324 — pre-planted link at the predictable temp path is not written through"
+[ "$FAILED" -eq 0 ] && echo "ok: pre-planted link at the predictable temp path is not written through"
 
 EXCL_DIR="$TMP/exclusivity"
 mkdir -p "$EXCL_DIR"

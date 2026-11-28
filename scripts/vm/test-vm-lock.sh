@@ -230,7 +230,7 @@ t12_claim_owner=$(cat "$d/himmel-vm-lock-x.claim/owner" 2>/dev/null || echo MISS
 if grep -q '^rc=1$' <<< "$t12_out" \
    && ! grep -q "RECLAIM ERROR" <<< "$t12_out" \
    && [ "$t12_claim_owner" = "pid=424242" ]; then
-    pass "T12 (HIMMEL-2674) losing the second-mkdir takeover race to a mid-brand winner is contention (rc 1), not RECLAIM ERROR"
+    pass "T12 losing the second-mkdir takeover race to a mid-brand winner is contention (rc 1), not RECLAIM ERROR"
 else
     fail_case "T12 — claim_owner='$t12_claim_owner' out:"
     printf '%s\n' "$t12_out" | sed 's/^/    /'
@@ -242,7 +242,7 @@ mkdir -p "$d/himmel-vm-lock-x" "$d/himmel-vm-lock-x.claim"
 t13_out=$(_t1213_run "$d" ': > "$1"')
 if grep -q '^rc=2$' <<< "$t13_out" \
    && grep -q "RECLAIM ERROR: could not create a takeover claim" <<< "$t13_out"; then
-    pass "T13 (HIMMEL-2674) a takeover claim path that cannot be created still returns rc 2 with RECLAIM ERROR"
+    pass "T13 a takeover claim path that cannot be created still returns rc 2 with RECLAIM ERROR"
 else
     fail_case "T13 — out:"
     printf '%s\n' "$t13_out" | sed 's/^/    /'

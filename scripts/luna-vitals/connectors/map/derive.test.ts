@@ -704,7 +704,7 @@ describe('deriveSleep', () => {
     }
   });
 
-  test('REGRESSION: malformed non-array stages on a shorter NAP session does not warn (main session wins) — HIMMEL-794 Fix B / codex-adv-2', () => {
+  test('REGRESSION: malformed non-array stages on a shorter NAP session does not warn (main session wins) — Fix B / codex-adv-2', () => {
     const fixture = {
       dataPoints: [
         {

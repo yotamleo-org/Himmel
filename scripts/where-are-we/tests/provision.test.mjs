@@ -11,96 +11,96 @@ import { UsageError } from '../lib/errors.mjs';
 import { renderSlice, buildEmitRecord } from '../lib/provision.mjs';
 
 const NOW = '2026-06-22T12:00:00Z';
-const rec = (over) => ({ ts: NOW, source: 'jira', key: 'HIMMEL-9', kind: 'ticket', ...over });
+const rec = (over) => ({ ts: NOW, source: 'jira', key: 'ACME-9', kind: 'ticket', ...over });
 
 test('renderSlice: miss (no item for key) → empty string', () => {
-  const state = fold([rec({ key: 'HIMMEL-9', status: 'in-progress' })]);
-  assert.equal(renderSlice(state, 'HIMMEL-404'), '');
+  const state = fold([rec({ key: 'ACME-9', status: 'in-progress' })]);
+  assert.equal(renderSlice(state, 'ACME-404'), '');
 });
 
 test('renderSlice: substantive hit (status) → item card', () => {
-  const state = fold([rec({ key: 'HIMMEL-9', status: 'in-progress' })]);
-  const out = renderSlice(state, 'HIMMEL-9');
-  assert.match(out, /# HIMMEL-9/);
+  const state = fold([rec({ key: 'ACME-9', status: 'in-progress' })]);
+  const out = renderSlice(state, 'ACME-9');
+  assert.match(out, /# ACME-9/);
   assert.match(out, /- status: in-progress/);
 });
 
 test('renderSlice: hit with next_action (handover) → shows next', () => {
   const state = fold([
-    rec({ key: 'HIMMEL-9', status: 'in-progress' }),
-    { ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', next_action: 'write the tests' },
+    rec({ key: 'ACME-9', status: 'in-progress' }),
+    { ts: NOW, source: 'handover', key: 'ACME-9', kind: 'ticket', next_action: 'write the tests' },
   ]);
-  const out = renderSlice(state, 'HIMMEL-9');
+  const out = renderSlice(state, 'ACME-9');
   assert.match(out, /- next: write the tests/);
 });
 
 test('renderSlice: hit with blockers (handover) → shows blockers', () => {
   const state = fold([
-    rec({ key: 'HIMMEL-9', status: 'blocked' }),
-    { ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', blockers: ['waiting on VM', 'cred'] },
+    rec({ key: 'ACME-9', status: 'blocked' }),
+    { ts: NOW, source: 'handover', key: 'ACME-9', kind: 'ticket', blockers: ['waiting on VM', 'cred'] },
   ]);
-  const out = renderSlice(state, 'HIMMEL-9');
+  const out = renderSlice(state, 'ACME-9');
   assert.match(out, /- blockers: waiting on VM; cred/);
 });
 
 test('renderSlice: hit with a lock (git) → shows lock', () => {
   const state = fold([
-    rec({ key: 'HIMMEL-9', status: 'in-progress' }),
-    { ts: NOW, source: 'git', key: 'HIMMEL-9', kind: 'ticket', lock: 'worktree locked' },
+    rec({ key: 'ACME-9', status: 'in-progress' }),
+    { ts: NOW, source: 'git', key: 'ACME-9', kind: 'ticket', lock: 'worktree locked' },
   ]);
-  const out = renderSlice(state, 'HIMMEL-9');
+  const out = renderSlice(state, 'ACME-9');
   assert.match(out, /- lock: worktree locked/);
 });
 
 test('renderSlice: substantive via next_action only, status absent → card', () => {
-  const state = fold([{ ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', next_action: 'do the thing' }]);
-  assert.equal(state.items['HIMMEL-9'].status, undefined);
-  assert.match(renderSlice(state, 'HIMMEL-9'), /- next: do the thing/);
+  const state = fold([{ ts: NOW, source: 'handover', key: 'ACME-9', kind: 'ticket', next_action: 'do the thing' }]);
+  assert.equal(state.items['ACME-9'].status, undefined);
+  assert.match(renderSlice(state, 'ACME-9'), /- next: do the thing/);
 });
 
 test('renderSlice: substantive via blockers only, status absent → card', () => {
-  const state = fold([{ ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', blockers: ['stuck'] }]);
-  assert.equal(state.items['HIMMEL-9'].status, undefined);
-  assert.match(renderSlice(state, 'HIMMEL-9'), /- blockers: stuck/);
+  const state = fold([{ ts: NOW, source: 'handover', key: 'ACME-9', kind: 'ticket', blockers: ['stuck'] }]);
+  assert.equal(state.items['ACME-9'].status, undefined);
+  assert.match(renderSlice(state, 'ACME-9'), /- blockers: stuck/);
 });
 
 test('renderSlice: substantive via lock only, status absent → card', () => {
-  const state = fold([{ ts: NOW, source: 'git', key: 'HIMMEL-9', kind: 'ticket', lock: 'worktree locked' }]);
-  assert.equal(state.items['HIMMEL-9'].status, undefined);
-  assert.match(renderSlice(state, 'HIMMEL-9'), /- lock: worktree locked/);
+  const state = fold([{ ts: NOW, source: 'git', key: 'ACME-9', kind: 'ticket', lock: 'worktree locked' }]);
+  assert.equal(state.items['ACME-9'].status, undefined);
+  assert.match(renderSlice(state, 'ACME-9'), /- lock: worktree locked/);
 });
 
 test('renderSlice: contentless hit (awaiting_operator only, no status/next/blockers/lock) → empty', () => {
   const state = fold([
-    { ts: NOW, source: 'handover', key: 'HIMMEL-9', kind: 'ticket', awaiting_operator: ['decide X'] },
+    { ts: NOW, source: 'handover', key: 'ACME-9', kind: 'ticket', awaiting_operator: ['decide X'] },
   ]);
-  assert.equal(state.items['HIMMEL-9'].status, undefined);
-  assert.equal(renderSlice(state, 'HIMMEL-9'), '');
+  assert.equal(state.items['ACME-9'].status, undefined);
+  assert.equal(renderSlice(state, 'ACME-9'), '');
 });
 
 test('buildEmitRecord: next_action only → handover/ticket record with next_action', () => {
-  const r = buildEmitRecord({ key: 'HIMMEL-1', next_action: 'ship it' }, NOW);
-  assert.deepEqual(r, { ts: NOW, source: 'handover', key: 'HIMMEL-1', kind: 'ticket', next_action: 'ship it' });
+  const r = buildEmitRecord({ key: 'ACME-1', next_action: 'ship it' }, NOW);
+  assert.deepEqual(r, { ts: NOW, source: 'handover', key: 'ACME-1', kind: 'ticket', next_action: 'ship it' });
 });
 
 test('buildEmitRecord: blockers (array) only', () => {
-  const r = buildEmitRecord({ key: 'HIMMEL-1', blockers: ['a', 'b'] }, NOW);
+  const r = buildEmitRecord({ key: 'ACME-1', blockers: ['a', 'b'] }, NOW);
   assert.deepEqual(r.blockers, ['a', 'b']);
   assert.equal(r.source, 'handover');
 });
 
 test('buildEmitRecord: awaiting only', () => {
-  const r = buildEmitRecord({ key: 'HIMMEL-1', awaiting_operator: ['decide'] }, NOW);
+  const r = buildEmitRecord({ key: 'ACME-1', awaiting_operator: ['decide'] }, NOW);
   assert.deepEqual(r.awaiting_operator, ['decide']);
 });
 
 test('buildEmitRecord: clearBlockers → blockers []', () => {
-  const r = buildEmitRecord({ key: 'HIMMEL-1', clearBlockers: true }, NOW);
+  const r = buildEmitRecord({ key: 'ACME-1', clearBlockers: true }, NOW);
   assert.deepEqual(r.blockers, []);
 });
 
 test('buildEmitRecord: clearNext → next_action null', () => {
-  const r = buildEmitRecord({ key: 'HIMMEL-1', clearNext: true }, NOW);
+  const r = buildEmitRecord({ key: 'ACME-1', clearNext: true }, NOW);
   assert.equal(r.next_action, null);
 });
 
@@ -109,32 +109,32 @@ test('buildEmitRecord: no key → UsageError', () => {
 });
 
 test('buildEmitRecord: empty (no field) → UsageError', () => {
-  assert.throws(() => buildEmitRecord({ key: 'HIMMEL-1' }, NOW), UsageError);
+  assert.throws(() => buildEmitRecord({ key: 'ACME-1' }, NOW), UsageError);
 });
 
 test('buildEmitRecord: set + clear conflict on same field → UsageError', () => {
-  assert.throws(() => buildEmitRecord({ key: 'HIMMEL-1', blockers: ['a'], clearBlockers: true }, NOW), UsageError);
-  assert.throws(() => buildEmitRecord({ key: 'HIMMEL-1', next_action: 'x', clearNext: true }, NOW), UsageError);
-  assert.throws(() => buildEmitRecord({ key: 'HIMMEL-1', awaiting_operator: ['x'], clearAwaiting: true }, NOW), UsageError);
+  assert.throws(() => buildEmitRecord({ key: 'ACME-1', blockers: ['a'], clearBlockers: true }, NOW), UsageError);
+  assert.throws(() => buildEmitRecord({ key: 'ACME-1', next_action: 'x', clearNext: true }, NOW), UsageError);
+  assert.throws(() => buildEmitRecord({ key: 'ACME-1', awaiting_operator: ['x'], clearAwaiting: true }, NOW), UsageError);
 });
 
 test('fold round-trip (positive): emitted blockers land in the folded item', () => {
-  const r = buildEmitRecord({ key: 'HIMMEL-1', blockers: ['x'] }, NOW);
+  const r = buildEmitRecord({ key: 'ACME-1', blockers: ['x'] }, NOW);
   const state = fold([r]);
-  assert.deepEqual(state.items['HIMMEL-1'].blockers, ['x']);
+  assert.deepEqual(state.items['ACME-1'].blockers, ['x']);
 });
 
 test('fold round-trip (clear): a later-ts clear erases the field', () => {
-  const set = buildEmitRecord({ key: 'HIMMEL-1', blockers: ['x'] }, '2026-06-22T10:00:00Z');
-  const clr = buildEmitRecord({ key: 'HIMMEL-1', clearBlockers: true }, '2026-06-22T11:00:00Z');
+  const set = buildEmitRecord({ key: 'ACME-1', blockers: ['x'] }, '2026-06-22T10:00:00Z');
+  const clr = buildEmitRecord({ key: 'ACME-1', clearBlockers: true }, '2026-06-22T11:00:00Z');
   const state = fold([set, clr]);
-  assert.equal(state.items['HIMMEL-1'].blockers, undefined);
+  assert.equal(state.items['ACME-1'].blockers, undefined);
 });
 
 test('authority guard: a status from source=handover does NOT win (emit is scoped)', () => {
-  const stray = { ts: NOW, source: 'handover', key: 'HIMMEL-1', kind: 'ticket', status: 'in-progress' };
+  const stray = { ts: NOW, source: 'handover', key: 'ACME-1', kind: 'ticket', status: 'in-progress' };
   const state = fold([stray]);
-  assert.equal(state.items['HIMMEL-1'].status, undefined);
+  assert.equal(state.items['ACME-1'].status, undefined);
 });
 
 const jl = (recs) => recs.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -144,18 +144,18 @@ function churnedLedger() {
   const recs = [];
   for (let i = 0; i < 40; i++) {
     const ts = `2026-06-22T10:${String(i).padStart(2, '0')}:00Z`;
-    recs.push({ ts, source: 'jira', key: 'HIMMEL-1', kind: 'ticket', status: i < 39 ? 'in-progress' : 'in-review' });
-    recs.push({ ts, source: 'handover', key: 'HIMMEL-1', kind: 'ticket', next_action: `step ${i}` });
+    recs.push({ ts, source: 'jira', key: 'ACME-1', kind: 'ticket', status: i < 39 ? 'in-progress' : 'in-review' });
+    recs.push({ ts, source: 'handover', key: 'ACME-1', kind: 'ticket', next_action: `step ${i}` });
     recs.push({ ts, source: 'pr', key: '#42', kind: 'pr', status: i % 2 ? 'open' : 'draft', pr: 42 });
     recs.push({ ts, source: 'git', key: '#42', kind: 'pr', branch: `fix/b${i}` });
   }
-  recs.push({ ts: '2026-06-22T11:00:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', blockers: ['vm'] });
-  recs.push({ ts: '2026-06-22T11:01:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', blockers: [] });
-  recs.push({ ts: '2026-06-22T11:02:00Z', source: 'handover', key: 'HIMMEL-1', kind: 'ticket', status: 'ignored' });
-  recs.push({ ts: '2026-06-22T11:03:00Z', source: 'handover', key: 'HIMMEL-2', kind: 'ticket', awaiting_operator: ['decide'] });
-  recs.push({ ts: '2026-06-22T11:04:00Z', source: 'jira', key: 'HIMMEL-3', kind: 'ticket', status: 'blocked', lock: 'vm-1' });
-  recs.push({ ts: '2026-06-22T11:05:00Z', source: 'jira', key: 'HIMMEL-4', kind: 'ticket' });
-  recs.push({ ts: '2026-06-22T11:07:00Z', source: 'jira', key: 'HIMMEL-5' });
+  recs.push({ ts: '2026-06-22T11:00:00Z', source: 'handover', key: 'ACME-1', kind: 'ticket', blockers: ['vm'] });
+  recs.push({ ts: '2026-06-22T11:01:00Z', source: 'handover', key: 'ACME-1', kind: 'ticket', blockers: [] });
+  recs.push({ ts: '2026-06-22T11:02:00Z', source: 'handover', key: 'ACME-1', kind: 'ticket', status: 'ignored' });
+  recs.push({ ts: '2026-06-22T11:03:00Z', source: 'handover', key: 'ACME-2', kind: 'ticket', awaiting_operator: ['decide'] });
+  recs.push({ ts: '2026-06-22T11:04:00Z', source: 'jira', key: 'ACME-3', kind: 'ticket', status: 'blocked', lock: 'vm-1' });
+  recs.push({ ts: '2026-06-22T11:05:00Z', source: 'jira', key: 'ACME-4', kind: 'ticket' });
+  recs.push({ ts: '2026-06-22T11:07:00Z', source: 'jira', key: 'ACME-5' });
   return recs;
 }
 
@@ -163,7 +163,7 @@ test('compact: every key slice is byte-identical before and after, and the ledge
   const dir = makeTmpDir('waw-compact-');
   const ledger = join(dir, 'ledger.jsonl');
   writeFileSync(ledger, jl(churnedLedger()));
-  const keys = ['HIMMEL-1', '#42', 'HIMMEL-2', 'HIMMEL-3', 'HIMMEL-4', 'HIMMEL-5', 'HIMMEL-404'];
+  const keys = ['ACME-1', '#42', 'ACME-2', 'ACME-3', 'ACME-4', 'ACME-5', 'ACME-404'];
   const before = slices(ledger, keys);
   const stateBefore = fold(readRecords(ledger));
   const sizeBefore = statSync(ledger).size;
@@ -187,9 +187,9 @@ test('compact: a record appended after compaction folds as it would have on the 
   writeFileSync(comp, jl(churnedLedger()));
   main(['compact', '--ledger', comp]);
   for (const l of [full, comp]) {
-    main(['emit', '--ledger', l, '--key', 'HIMMEL-1', '--next-action', 'late write', '--now', '2026-06-22T10:20:30Z']);
+    main(['emit', '--ledger', l, '--key', 'ACME-1', '--next-action', 'late write', '--now', '2026-06-22T10:20:30Z']);
   }
-  assert.deepEqual(slices(comp, ['HIMMEL-1', '#42']), slices(full, ['HIMMEL-1', '#42']));
+  assert.deepEqual(slices(comp, ['ACME-1', '#42']), slices(full, ['ACME-1', '#42']));
 });
 
 test('compact: random churn (ties, out-of-order ts, clears, kind changes) keeps the whole fold identical', () => {

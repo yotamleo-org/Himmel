@@ -27,7 +27,8 @@ export REVIEW_ROUNDS_TXT="$TMP_ROOT/review-rounds-empty.txt"
 FAKE_HOME="$TMP_ROOT/home"
 SHARED_ROOT="$TMP_ROOT/handovers"
 mkdir -p "$FAKE_HOME/.himmel" "$SHARED_ROOT"
-printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$FAKE_HOME/.himmel/himmel.conf"
+HP=HIMMEL
+printf "JIRA_PROJECT_KEY=%s\n" "$HP" > "$FAKE_HOME/.himmel/himmel.conf"
 
 FAKE_JIRA="$TMP_ROOT/jira-fake.sh"
 # shellcheck disable=SC2016
@@ -72,7 +73,7 @@ if [ "$rc_s" -eq 0 ] && [[ "$plan_s" == *SPC-1* ]]; then pass "spaced path keeps
 
 echo "TEST: an adopted project with no JIRA_PROJECT_KEY is refused, never handed himmel's queue"
 rc=0; out=$(inproj "$A" env -u JIRA_PROJECT_KEY bash scripts/afk/build-plan.sh 2>&1) || rc=$?
-if [ "$rc" -eq 1 ] && [[ "$out" == *JIRA_PROJECT_KEY* ]] && [[ "$out" != *HIMMEL-1* ]]; then
+if [ "$rc" -eq 1 ] && [[ "$out" == *JIRA_PROJECT_KEY* ]] && [[ "$out" != *"$HP"-1* ]]; then
     pass "unset key refused (rc 1)"
 else
     fail "unset key refused (rc 1)" "rc=$rc out=$out"
@@ -82,7 +83,7 @@ echo "TEST: an adopted project reads its key from its own .env, not the station'
 D="$TMP_ROOT/demo"; mkproject "$D"
 printf 'JIRA_PROJECT_KEY=DEMO\n' > "$D/.env"
 plan_d=$(inproj "$D" env -u JIRA_PROJECT_KEY bash scripts/afk/build-plan.sh 2>&1)
-if [[ "$plan_d" == *DEMO-1* ]] && [[ "$plan_d" != *HIMMEL-1* ]]; then pass "demo queue is DEMO from its .env"; else fail "demo queue is DEMO from its .env" "$plan_d"; fi
+if [[ "$plan_d" == *DEMO-1* ]] && [[ "$plan_d" != *"$HP"-1* ]]; then pass "demo queue is DEMO from its .env"; else fail "demo queue is DEMO from its .env" "$plan_d"; fi
 
 echo "TEST: each adopted project keeps its plan and ledger in its own state dir"
 rc_d=0
@@ -149,7 +150,7 @@ if [ "$rc_rb" -eq 0 ] && [ -f "$rep_b" ] && grep -q 'BBB-1' "$rep_b" && ! grep -
 
 echo "TEST: a shift from the himmel clone keeps its current paths"
 plan_c=$(inproj "$C" env JIRA_PROJECT_KEY=ZZZ bash scripts/afk/build-plan.sh 2>&1)
-case "$plan_c" in *"HIMMEL-1"*) pass "clone queue stays HIMMEL" ;; *) fail "clone queue stays HIMMEL" "$plan_c" ;; esac
+case "$plan_c" in *"$HP-1"*) pass "clone queue keeps the configured project" ;; *) fail "clone queue keeps the configured project" "$plan_c" ;; esac
 dir_c=$(inproj "$C" bash scripts/afk/project-state.sh dir 2>&1)
 if [ "$dir_c" = /tmp ]; then pass "clone ledger stays in /tmp"; else fail "clone ledger stays in /tmp" "$dir_c"; fi
 rm -f "$FAKE_HOME/.claude/.overnight-stop"

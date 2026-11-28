@@ -187,7 +187,7 @@ printf 'himmel-extra\n' > "$S/marketplaces.txt"
 run "$S" --plugins=himmel-ops >/dev/null
 assert_log_has "$S/calls.log" "marketplace add" "registers 'himmel' when only 'himmel-extra' present (no substring false-match)"
 
-echo "== scenario L: installer never rewrites external plugin hooks.json (HIMMEL-1114) =="
+echo "== scenario L: installer never rewrites external plugin hooks.json =="
 S="$TMP/L"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"; : > "$S/plugins.txt"
 HJ="$TMP/codex-home/plugins/cache/claude-plugins-official/ralph-loop/1.0.0/hooks/hooks.json"
@@ -200,7 +200,7 @@ if [ "$(cat "$HJ")" = "$before" ]; then pass "external plugin hooks.json left un
 if grepq "$out" -iE '^--- 3\. sanitize|sanitize step'; then fail "installer still runs/announces a sanitize phase"; else pass "no sanitize phase in installer output"; fi
 rm -rf "$TMP/codex-home/plugins"
 
-echo "== scenario M: Codex searches through the shared qmd server, not upstream's stdio qmd (HIMMEL-8118) =="
+echo "== scenario M: Codex searches through the shared qmd server, not upstream's stdio qmd =="
 QMD_URL="http://localhost:8181/mcp"
 unset QMD_MCP_URL
 S="$TMP/M1"; mk_state "$S"
@@ -268,7 +268,7 @@ out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CO
 # shellcheck disable=SC2016  # the literal $(cat ...) is the expected WARN text
 if grepq "$out" -F 'export QMD_HTTP_TOKEN="$(cat /x/my\ cfg/qmd/http-token)"'; then pass "M9 export line shell-quotes the token path"; else fail "M9 export line leaves the token path unquoted"; fi
 
-echo "== scenario N: the claude-obsidian-marketplace entry Codex can no longer update (HIMMEL-11349) =="
+echo "== scenario N: the claude-obsidian-marketplace entry Codex can no longer update =="
 OBS="claude-obsidian-marketplace"
 S="$TMP/N1"; mk_state "$S"
 printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"

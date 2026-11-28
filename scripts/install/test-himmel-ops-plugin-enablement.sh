@@ -64,7 +64,7 @@ himmelOpsItem=$(jq -c '[.items[] | select(.probe.type == "settings-key" and .pro
 echo "ok: case b — manifest.json has a himmel-ops item probing its live enabled value with install.type:plugins"
 
 [ "$(jq -r '.enabledPlugins["himmel-ops@himmel"] // "absent"' "$template_path")" = "true" ] \
-  || fail "case c: docs/setup/settings-template.json must flag \"himmel-ops@himmel\": true (the reconciler whitelist) — HIMMEL-2292 regression"
+  || fail "case c: docs/setup/settings-template.json must flag \"himmel-ops@himmel\": true (the reconciler whitelist) — regression"
 echo "ok: case c — settings-template.json (reconciler whitelist) flags himmel-ops@himmel true"
 
 outD=$("$node_bin" -e "

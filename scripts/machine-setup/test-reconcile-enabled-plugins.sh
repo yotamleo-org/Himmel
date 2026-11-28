@@ -39,7 +39,7 @@ plant_attack_link() {
   ln "$target" "$link" 2>/dev/null || true
   li="$(file_id "$link")"; ti="$(file_id "$target")"
   if [ -n "$li" ] && [ "$li" = "$ti" ]; then return 0; fi
-  echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the HIMMEL-2324 case in this environment" >&2
+  echo "FATAL: plant_attack_link: could not plant an attack link at '$link' -- cannot exercise the case in this environment" >&2
   exit 1
 }
 
@@ -195,6 +195,6 @@ bash "$script" --settings "$s10" --template "$tmpl" >/dev/null
 [ ! -L "$s10" ] || fail "settings.json ended up as a symlink"
 [ "$(val "$s10" demote@mkt)" = "false" ] || fail "intended patch (demote->false) did not land"
 [ "$(val "$s10" keep@mkt)"   = "true"  ] || fail "intended patch (keep stays true) did not land"
-echo "ok: HIMMEL-2324 — pre-planted link at the predictable temp path is not written through"
+echo "ok: pre-planted link at the predictable temp path is not written through"
 
 echo "PASS"

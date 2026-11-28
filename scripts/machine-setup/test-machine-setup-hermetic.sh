@@ -76,7 +76,7 @@ check_hermetic() {
   cfg="$sandbox/.claude"
   mkdir -p "$cfg"
   canary="$cfg/settings.json"
-  printf '{"HIMMEL-2353-canary": true, "label": "%s"}\n' "$label" > "$canary"
+  printf '{"ACME-2353-canary": true, "label": "%s"}\n' "$label" > "$canary"
   before="$(sha256_of "$canary")"
   outfile="$sandbox/child.out"
 
@@ -199,7 +199,7 @@ for s in "${SH_SUITES[@]}"; do
   check_hermetic "$s: hermetic (real settings.json untouched)" bash "$suite"
 done
 
-echo "──── CLAUDE_CONFIG_DIR: unset-path default + set-path case (HIMMEL-2353 EXPANSION) ────"
+echo "──── CLAUDE_CONFIG_DIR: unset-path default + set-path case (EXPANSION) ────"
 
 TWIN_TEMPLATE="$TMP/twin-template.json"
 cat > "$TWIN_TEMPLATE" <<'JSON'

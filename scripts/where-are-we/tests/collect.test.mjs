@@ -25,29 +25,29 @@ test('normalizeJiraStatus: unknown state → lowercase-hyphenated fallback', () 
 
 test('jiraRecords: maps rows to ticket records with normalized status', () => {
   const rows = [
-    { key: 'HIMMEL-1', status: 'In Progress' },
-    { key: 'HIMMEL-2', status: 'Done' },
+    { key: 'ACME-1', status: 'In Progress' },
+    { key: 'ACME-2', status: 'Done' },
   ];
   const recs = jiraRecords(rows, NOW);
   assert.equal(recs.length, 2);
   assert.deepEqual(recs[0], {
     ts: NOW,
     source: 'jira',
-    key: 'HIMMEL-1',
+    key: 'ACME-1',
     kind: 'ticket',
     status: 'in-progress',
   });
   assert.deepEqual(recs[1], {
     ts: NOW,
     source: 'jira',
-    key: 'HIMMEL-2',
+    key: 'ACME-2',
     kind: 'ticket',
     status: 'done',
   });
 });
 
 test('jiraRecords: ignores extra fields (type, title)', () => {
-  const rows = [{ key: 'HIMMEL-3', status: 'To Do', type: 'Story', title: 'Foo' }];
+  const rows = [{ key: 'ACME-3', status: 'To Do', type: 'Story', title: 'Foo' }];
   const recs = jiraRecords(rows, NOW);
   assert.equal(recs.length, 1);
   assert.ok(!Object.prototype.hasOwnProperty.call(recs[0], 'type'));
@@ -140,19 +140,19 @@ test('digest: green mergeable open PR is listed under Awaiting YOU; a later red 
   assert.match(render(down), /## Awaiting YOU \(operator\)\n\n_\(none\)_/);
 });
 
-const GIT_PORCELAIN = `worktree /path/to/feat-himmel-9
+const GIT_PORCELAIN = `worktree /path/to/feat-acme-9
 HEAD abc123
-branch refs/heads/feat/himmel-9-x
+branch refs/heads/feat/acme-9-x
 locked busy reason
 
 worktree /path/to/bare-locked
 HEAD def456
-branch refs/heads/fix/himmel-42-bare
+branch refs/heads/fix/acme-42-bare
 locked
 
 worktree /path/to/unlocked
 HEAD ghi789
-branch refs/heads/chore/himmel-10-clean
+branch refs/heads/chore/acme-10-clean
 
 worktree /path/to/main
 HEAD jkl012
@@ -162,8 +162,8 @@ locked main is special
 
 test('gitRecords: locked block with reason emits ticket record with lock reason', () => {
   const recs = gitRecords(GIT_PORCELAIN, NOW);
-  const r = recs.find((r) => r.key === 'HIMMEL-9');
-  assert.ok(r, 'expected a record for HIMMEL-9');
+  const r = recs.find((r) => r.key === 'ACME-9');
+  assert.ok(r, 'expected a record for ACME-9');
   assert.equal(r.ts, NOW);
   assert.equal(r.source, 'git');
   assert.equal(r.kind, 'ticket');
@@ -172,14 +172,14 @@ test('gitRecords: locked block with reason emits ticket record with lock reason'
 
 test('gitRecords: bare locked line emits lock with fallback text', () => {
   const recs = gitRecords(GIT_PORCELAIN, NOW);
-  const r = recs.find((r) => r.key === 'HIMMEL-42');
-  assert.ok(r, 'expected a record for HIMMEL-42');
+  const r = recs.find((r) => r.key === 'ACME-42');
+  assert.ok(r, 'expected a record for ACME-42');
   assert.equal(r.lock, 'worktree locked');
 });
 
 test('gitRecords: unlocked block emits nothing', () => {
   const recs = gitRecords(GIT_PORCELAIN, NOW);
-  assert.ok(!recs.some((r) => r.key === 'HIMMEL-10'), 'HIMMEL-10 should not appear (unlocked)');
+  assert.ok(!recs.some((r) => r.key === 'ACME-10'), 'ACME-10 should not appear (unlocked)');
 });
 
 test('gitRecords: locked main branch emits nothing (no key)', () => {
@@ -203,9 +203,9 @@ locked some reason
 });
 
 test('authority: jira ticket status survives fold', () => {
-  const recs = jiraRecords([{ key: 'HIMMEL-1', status: 'In Progress' }], NOW);
+  const recs = jiraRecords([{ key: 'ACME-1', status: 'In Progress' }], NOW);
   const state = fold(recs);
-  assert.equal(state.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(state.items['ACME-1'].status, 'in-progress');
 });
 
 test('authority: pr status and branch survive fold', () => {
@@ -216,22 +216,22 @@ test('authority: pr status and branch survive fold', () => {
 });
 
 test('authority: git lock on ticket survives fold and appears in state.locks', () => {
-  const singleBlock = `worktree /path/to/feat-himmel-9
+  const singleBlock = `worktree /path/to/feat-acme-9
 HEAD abc123
-branch refs/heads/feat/himmel-9-x
+branch refs/heads/feat/acme-9-x
 locked busy reason
 `;
   const recs = gitRecords(singleBlock, NOW);
   const state = fold(recs);
-  const lockEntry = state.locks.find((l) => l.key === 'HIMMEL-9');
-  assert.ok(lockEntry, 'expected HIMMEL-9 in state.locks');
+  const lockEntry = state.locks.find((l) => l.key === 'ACME-9');
+  assert.ok(lockEntry, 'expected ACME-9 in state.locks');
   assert.equal(lockEntry.lock, 'busy reason');
 });
 
 test('render: locked-only ticket appears in ## Locks but NOT in ## In flight or ## Blocked', () => {
-  const singleBlock = `worktree /path/to/feat-himmel-9
+  const singleBlock = `worktree /path/to/feat-acme-9
 HEAD abc123
-branch refs/heads/feat/himmel-9-x
+branch refs/heads/feat/acme-9-x
 locked busy reason
 `;
   const recs = gitRecords(singleBlock, NOW);
@@ -240,18 +240,18 @@ locked busy reason
 
   assert.ok(out.includes('## Locks'), 'output should have ## Locks section');
   const locksSection = out.split('## Locks')[1] || '';
-  assert.ok(locksSection.includes('HIMMEL-9'), 'HIMMEL-9 should appear under ## Locks');
+  assert.ok(locksSection.includes('ACME-9'), 'ACME-9 should appear under ## Locks');
 
   const inFlightSection = (out.split('## In flight')[1] || '').split('##')[0];
-  assert.ok(!inFlightSection.includes('HIMMEL-9'), 'HIMMEL-9 should not appear under ## In flight');
+  assert.ok(!inFlightSection.includes('ACME-9'), 'ACME-9 should not appear under ## In flight');
 
   const blockedSection = (out.split('## Blocked')[1] || '').split('##')[0];
-  assert.ok(!blockedSection.includes('HIMMEL-9'), 'HIMMEL-9 should not appear under ## Blocked');
+  assert.ok(!blockedSection.includes('ACME-9'), 'ACME-9 should not appear under ## Blocked');
 });
 
 test('inFlight: Done ticket is excluded', () => {
-  const recs = jiraRecords([{ key: 'HIMMEL-2', status: 'Done' }], NOW);
+  const recs = jiraRecords([{ key: 'ACME-2', status: 'Done' }], NOW);
   const state = fold(recs);
   const flight = inFlight(state);
-  assert.ok(!flight.some((it) => it.key === 'HIMMEL-2'), 'HIMMEL-2 (done) should not be in-flight');
+  assert.ok(!flight.some((it) => it.key === 'ACME-2'), 'ACME-2 (done) should not be in-flight');
 });

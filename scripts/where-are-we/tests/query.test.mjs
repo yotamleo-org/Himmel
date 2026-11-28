@@ -5,24 +5,24 @@ import { fold } from '../lib/fold.mjs';
 import { branchToKey, query } from '../lib/query.mjs';
 
 const state = fold([
-  { ts: '1', source: 'jira', key: 'HIMMEL-7', kind: 'ticket', status: 'in-progress' },
-  { ts: '1', source: 'git', key: 'HIMMEL-7', kind: 'ticket', lock: 'main: dep-sweep live' },
+  { ts: '1', source: 'jira', key: 'ACME-7', kind: 'ticket', status: 'in-progress' },
+  { ts: '1', source: 'git', key: 'ACME-7', kind: 'ticket', lock: 'main: dep-sweep live' },
 ]);
 
 test('branchToKey parses feature branches, null on main', () => {
-  assert.equal(branchToKey('feat/himmel-7-thing'), 'HIMMEL-7');
+  assert.equal(branchToKey('feat/acme-7-thing'), 'ACME-7');
   assert.equal(branchToKey('main'), null);
   assert.equal(branchToKey('chore/no-ticket'), null);
 });
 
 test('--for hit returns item + touching locks', () => {
-  const r = query(state, { mode: 'for', key: 'HIMMEL-7' });
-  assert.equal(r.item.key, 'HIMMEL-7');
+  const r = query(state, { mode: 'for', key: 'ACME-7' });
+  assert.equal(r.item.key, 'ACME-7');
   assert.equal(r.locks.length, 1);
 });
 
 test('--branch that resolves behaves as --for', () => {
-  assert.equal(query(state, { mode: 'branch', name: 'feat/himmel-7-x' }).item.key, 'HIMMEL-7');
+  assert.equal(query(state, { mode: 'branch', name: 'feat/acme-7-x' }).item.key, 'ACME-7');
 });
 
 test('--branch main falls back to global (no random assign)', () => {

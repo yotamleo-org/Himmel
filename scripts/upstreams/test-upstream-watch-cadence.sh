@@ -161,7 +161,7 @@ fi
 jobs=$(HIMMEL_PROVENANCE_DIR="$pstate/provenance" bash -c '. "$1/lib/provenance.sh" && . "$1/lib/provenance-read.sh" && prov_read_load >/dev/null && prov_read_units --kind job | jq -r ".unit + \" ours=\" + (.ours|tostring) + \" scheduler=\" + .fields.scheduler"' _ "$SCRIPT_DIR/..")
 assert_has "$jobs" "HIMMEL-UpstreamWatch ours=true scheduler=cron" "posix arm: recorded the cron job row (ours, cron)"
 
-echo "== test: POSIX runner alerts on failure, clears on success (HIMMEL-4286) =="
+echo "== test: POSIX runner alerts on failure, clears on success =="
 . "$SCRIPT_DIR/../lib/cadence-runner-exec.sh"
 for want in 2 0 10; do
   escr="$pstate/exec-$want"

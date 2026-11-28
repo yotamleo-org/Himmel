@@ -14,12 +14,12 @@ describe('extractSummary', () => {
 
   it('2. summaryRegex first capture group', () => {
     const s = extractSummary({
-      stdout: 'Created HIMMEL-105\nextra noise',
+      stdout: 'Created ACME-105\nextra noise',
       stderr: '',
       exitCode: 0,
       summaryRegex: '^Created (HIMMEL-\\d+)',
     });
-    expect(s).toBe('HIMMEL-105');
+    expect(s).toBe('ACME-105');
   });
 
   it('3. last non-empty stdout line, refusing JSON closers', () => {
