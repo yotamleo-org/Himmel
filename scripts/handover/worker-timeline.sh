@@ -41,9 +41,6 @@
 # bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
 set -uo pipefail
 
-# ---------------------------------------------------------------------------
-# Defaults.
-# ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
@@ -57,9 +54,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/prim.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
-# pin to this script's OWN checkout, never the caller's CWD repo
-# (load_dotenv with no --root resolves via the process CWD's git repo — see
-# usage-preflight.sh for the failure mode).
 load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" HANDOVER_DIR USER_SLUG
 
 claudex_dir="${WORKER_SESSION_TIMELINE_WORKER_CLAUDEX:-}"
@@ -77,12 +71,8 @@ else
   chain_ledger=""
 fi
 
-# The CR ledger lives under the PRIMARY checkout's .git, not the worktree's
-# (worktrees share the primary's .git via the common dir). An explicit env value
-# always wins.
 if [ -z "${WORKER_SESSION_TIMELINE_CR_LEDGER:-}" ]; then
   common_dir=$(git rev-parse --git-common-dir 2>/dev/null || printf '.git')
-  # A relative git-common-dir is anchored at $PWD.
   case "$common_dir" in
     /*) : ;;
     *) common_dir="$PWD/$common_dir" ;;
@@ -92,9 +82,6 @@ else
   cr_ledger="$WORKER_SESSION_TIMELINE_CR_LEDGER"
 fi
 
-# ---------------------------------------------------------------------------
-# usage
-# ---------------------------------------------------------------------------
 usage() {
   cat >&2 <<EOF
 Usage: $0 <since-ts>
@@ -114,11 +101,6 @@ if [ "$#" -ne 1 ]; then
 fi
 since_raw="$1"
 
-# ---------------------------------------------------------------------------
-# since-epoch: parse the lower bound once. Date-only input means UTC midnight;
-# append 'Z' to offset-less date-times so V8 does not read them as local time
-# (measured 4h off on an EDT host). Empty result => unparseable since-ts.
-# ---------------------------------------------------------------------------
 since_epoch=$(printf '%s' "$since_raw" | node -e '
   const s = require("fs").readFileSync(0, "utf8").trim();
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -133,29 +115,18 @@ if [ -z "$since_epoch" ]; then
   exit 1
 fi
 
-# Validate tmpdir before using $tmp: `set` has no -e, so a failed tmpdir
-# would leave $tmp empty (or a non-dir) and execution would continue into
-# "/raw.tsv". Fail loudly, and arm the cleanup trap only once $tmp is real.
 tmp=$(tmpdir) || tmp=""
 if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then
   printf 'ERROR: mktemp failed (no temp dir created); aborting.\n' >&2
   exit 1
 fi
 trap 'rm -rf "$tmp"' EXIT
-raw="$tmp/raw.tsv"          # all events, col1 = ISO ts (unsorted, unfiltered)
-allnorm="$tmp/allnorm.tsv"  # normalized ALL events (unfiltered) for summary pairing
-events="$tmp/events.tsv"    # normalized + since-filtered: the displayed table rows
+raw="$tmp/raw.tsv"
+allnorm="$tmp/allnorm.tsv"
+events="$tmp/events.tsv"
 
-# ---------------------------------------------------------------------------
-# Collect raw events into $raw. Col layout: <iso-ts>\t<source>\t<worker>\t<event>.
-# Each source degrades gracefully: a missing/unreadable path is reported and
-# skipped, never fatal.
-# ---------------------------------------------------------------------------
 : > "$raw"
 
-# --- source 1: worker dispatches (node; needs meta.json parse + file mtime) ---
-# Emits a dispatch row per session (started_at) and, for terminal statuses, a
-# land row whose ts is the meta.json mtime (the status-flip instant).
 gather_workers() {
   node -e '
     const fs = require("fs");
@@ -189,9 +160,6 @@ gather_workers() {
   ' -- "$claudex_dir" "$claudex_legacy"
 }
 
-# --- source 2: gate renders (jq over the CR ledger JSONL) ---
-# One row per ledger record that carries a ts. worker/branch = branch@head; event
-# encodes kind + model (+ severity for findings) so the table is self-describing.
 gather_gate() {
   [ -f "$cr_ledger" ] || return 0
   jq -Rr '
@@ -205,10 +173,6 @@ gather_gate() {
   ' "$cr_ledger" 2>/dev/null
 }
 
-# --- source 3: chain-ledger stamps (node; binary-tolerant, regex extraction) ---
-# The ledger is append-only markdown with non-UTF8 bytes; read as a buffer.
-# Only lines carrying an ISO timestamp become events; the event is the text
-# before the timestamp (the tag), whitespace-collapsed and capped.
 gather_ledger() {
   [ -f "$chain_ledger" ] || return 0
   node -e '
@@ -231,7 +195,6 @@ gather_ledger() {
   ' "$chain_ledger"
 }
 
-# Track which sources contributed (for the summary's gap report).
 w_claudex=0; w_gate=0; w_ledger=0; w_gate_malformed=0
 { [ -d "$claudex_dir" ] || { [ -n "$claudex_legacy" ] && [ -d "$claudex_legacy" ]; }; } && w_claudex=1
 [ -f "$cr_ledger" ]   && w_gate=1
@@ -248,17 +211,6 @@ if [ "$w_gate" -eq 1 ]; then
   ' "$cr_ledger" 2>/dev/null) || w_gate_malformed=0
 fi
 
-# ---------------------------------------------------------------------------
-# Normalize ALL events -> $allnorm (UNFILTERED): parse col1 ISO ts -> epoch ms,
-# drop rows that fail to parse, re-emit as epoch \t source \t worker \t event \t
-# session-id \t iso(seconds). Sorted numerically by epoch ascending. The since-ts
-# filter is applied separately (next block) to the DISPLAYED table rows only, so
-# the summary pairing below still sees dispatches that predate the window but
-# land inside it. One node pass over the whole file.
-# A trailing lowercase "z" is a valid offset designator (V8 accepts it; since_ts
-# does too): recognize z/Z case-insensitively so it is not re-suffixed into an
-# invalid "zZ" that Date.parse drops.
-# ---------------------------------------------------------------------------
 node -e '
   const fs = require("fs");
   const rows = [];
@@ -279,8 +231,6 @@ node -e '
   for (const r of rows) process.stdout.write(r.join("\t") + "\n");
 ' < "$raw" > "$allnorm"
 
-# Displayed table rows: events at/after since-ts only. $events is the table's
-# display contract (unchanged); the summary pairs over the unfiltered $allnorm.
 node -e '
   const since = parseInt(process.argv[1], 10);   // epoch ms or NaN
   for (const line of require("fs").readFileSync(0, "utf8").split(/\r?\n/)){
@@ -290,11 +240,6 @@ node -e '
   }
 ' "$since_epoch" < "$allnorm" > "$events"
 
-# ---------------------------------------------------------------------------
-# Helpers for the table + summary.
-# ---------------------------------------------------------------------------
-
-# fmtdur <ms> -> "+1h02m" / "+3m04s" / "+12s" / "+0s" (never negative in table).
 fmtdur() {
   local ms=${1:-0}
   [ "$ms" -lt 0 ] && ms=0
@@ -307,15 +252,10 @@ fmtdur() {
   else printf '+%ds' "$sec"; fi
 }
 
-# compacts an ISO 'YYYY-MM-DDTHH:MM:SSZ' to 'MM-DD HH:MM:SS' for the table.
 compact_ts() { printf '%s' "${1#????-}" | sed 's/T/ /; s/Z$//'; }
 
-# truncate a field to width, adding an ellipsis.
 trunc() { local s="$1" w="${2:-28}"; local n=${#s}; if [ "$n" -gt "$w" ]; then printf '%s' "${s:0:$((w-1))}…"; else printf '%s' "$s"; fi; }
 
-# ---------------------------------------------------------------------------
-# Table.
-# ---------------------------------------------------------------------------
 event_count=$(wc -l < "$events" | tr -d ' ')
 
 echo
@@ -335,14 +275,9 @@ else
   echo "(no events in window)"
 fi
 
-# ---------------------------------------------------------------------------
-# Summary block. Computed in one node pass over $events (it does the pairing
-# and interval-union arithmetic that bash 3.2 cannot do without awk).
-# ---------------------------------------------------------------------------
 echo
 echo "=== Summary ==="
 
-# Source-gap report: which configured sources were missing.
 gap=""
 [ "$w_claudex" -eq 0 ] && gap="${gap}  - worker(claudex) dir missing: $claudex_dir"$'\n'
 [ "$w_gate" -eq 0 ]    && gap="${gap}  - CR ledger missing: $cr_ledger"$'\n'
@@ -359,8 +294,6 @@ if [ -n "$gap" ]; then
   printf '%s' "$gap"
 fi
 
-# SC2016: the single-quoted JS body uses template literals (${...}); bash must
-# NOT expand them — node receives them verbatim. Intentional, hence disabled.
 # shellcheck disable=SC2016
 node -e '
   const fs = require("fs");

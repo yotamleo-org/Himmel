@@ -6,7 +6,7 @@
 # the host's MSYS/native pid namespace.
 
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"
@@ -38,44 +38,14 @@ TMP="$(mktemp -d -t worker-lifecycle.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 export UNGUARDED_LAUNCH_OK=1
 
-# arm-resume.sh now calls scripts/lib/usage-preflight.sh's
-# fleet-size cap before every real (non-dry-run) arm. Without this, every
-# case here that reaches that far would call the REAL fleet count against
-# THIS machine's own ambient process table and could spuriously refuse
-# (rc=22) on a host that genuinely has >= HIMMEL_FLEET_CAP `-n HIMMEL-*`
-# sessions running - unrelated to what these cases actually test. Only the
-# fleet count matters here (arm-resume.sh's gate ignores every other
-# bank-preflight verdict), so no bank-cache stub is needed.
 FLEET_PS_STUB="$TMP/no-fleet-ps.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'true' > "$FLEET_PS_STUB"
 chmod +x "$FLEET_PS_STUB"
 export FLEET_PS_CMD="$FLEET_PS_STUB"
 
-# usage-preflight.sh now RESERVES a fleet slot per declared launch
-# (CADENCE_USAGE_LAUNCH=1, set unconditionally by arm-resume.sh for every
-# non-dry-run arm) under ${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-$(id -u) — a
-# real, per-user, machine-shared directory this suite never pinned. Without
-# isolating it, this suite's real arms would both accumulate reservations of
-# their own across cases AND collide with any other workers/chiefs actually
-# arming on this machine right now. Both hermetic (own slot dir) and bypassed
-# (this suite doesn't test the fleet cap, only the worker-census guards).
-#
-# Separately: every real arm in this suite reuses the SAME $HANDOVER fixture.
-# arm-resume.sh releases its reservation on EVERY exit (its EXIT trap,
-# _arm_fleet_release_pending), a successful "RESUME ARMED" included — the
-# name it reserves can never match the `-n` name the scheduled task later
-# launches under, so holding it would only double-count. So a clean case leaves nothing behind for the next one.
-# reset_fleet_slots is kept as belt-and-braces for the cases that do not exit
-# cleanly (a killed arm, a stubbed preflight): a reservation left by one would
-# make the next case reusing that name a refused "duplicate declared launch",
-# unrelated to what it tests. It clears this suite's own isolated slot dir
-# before every real arm so each case starts clean.
 export XDG_RUNTIME_DIR="$TMP/xdg"
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
-# assert-only (no HIMMEL_FLEET_SLOTS export) — reset_fleet_slots
-# below clears the XDG-derived dir, so the slot dir must stay XDG-derived, under
-# this suite's TMP and never the production dir the live fleet counts.
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_assert_isolated "$TMP" || exit 1
 export FLEET_CAP_OK=1
@@ -116,39 +86,14 @@ export HANDOVER_DIR
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
-# the shipped-work preflight derives a ticket ID from
-# the handover and probes LIVE Jira/GitHub for it. This suite's fixture is
-# himmel-1463.md, so the moment that ticket itself shipped, every arm here that
-# does not pass --force started refusing with rc=11 -- T2 and T9 failed on the
-# status of the very ticket the suite was written for.
-#
-# It also only refuses where the probe can reach Jira: the CLI lives in an
-# UNTRACKED dist/, which a worktree does not have, so the probe fail-opens there
-# and the SAME COMMIT passes in a clean worktree and fails in the primary
-# checkout. That asymmetry is what made it read as a code regression.
-#
-# Shield it. This suite exercises the reconciler and the pre-arm worker guard;
-# test-arm-resume.sh owns the shipped-work gate and sets this per-case.
 export ARM_SHIPPED_OK=1
-# keep the real bank-preflight's usage-cache refresh off the live cache.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export ARM_BRIDGE_LIVE=0
 export ARM_MAX_SLOTS=0
-# This suite deliberately arms a $TMP fixture (resume_cwd is $WORK_REPO,
-# under $TMP) -- declare it, or every T2/T6/T9 arm that reaches arm-resume.sh
-# hits the temp-target refusal (rc=12). Same shield
-# test-arm-resume.sh / test-arm-resume-identity.sh / test-arm-resume-long-gap.sh
-# / test-arm-resume-queue-lock.sh carry.
 export ARM_TEMP_CWD_OK=1
 
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
-# Same fix as test-arm-resume.sh's SCHED_STUB_T17: a
-# stateless "always exit 0, never list anything" schtasks fake is internally
-# inconsistent with arm-resume's post-arm EXISTENCE verify, which re-queries
-# after /create and reads an empty answer as "the create registered nothing"
-# -> rc=2 on every real (non-dry-run) arm through this stub (T2/T6/T9 here all
-# do real arms). Give it real /create+/query+/delete state instead.
 cat > "$SCHED_STUB/schtasks" <<EOF
 #!/usr/bin/env bash
 db="$TMP/sched-stub.tasks"
@@ -179,27 +124,11 @@ case "\$cmd" in
 esac
 EOF
 chmod +x "$SCHED_STUB/schtasks"
-# Probe "unavailable" -> arm-resume's NextRunTime verify fail-opens (WARN, arm
-# stands) rather than querying a real scheduler for a task the fake /create
-# above never actually registered with the OS (same reasoning as
-# SCHED_STUB_T17's powershell stub).
 cat > "$SCHED_STUB/powershell" <<'EOF'
 #!/usr/bin/env bash
 exit 1
 EOF
 chmod +x "$SCHED_STUB/powershell"
-# this station has a real `at` binary, so schedule_arm's
-# `linux)` case takes the `at`-heredoc path (arm-resume.sh ~5122), never
-# _crontab_schedule -- there is no separate crontab-path gap to fix here.
-# The same schtasks statelessness bug the /query stub above fixes existed
-# on this path too: a stateless "discard the body, exit 0" `at` combined
-# with an always-empty `atq` is inconsistent with the post-arm EXISTENCE
-# verify, which re-queries via list_existing (atq + `at -c <id>`,
-# arm-resume.sh ~2717-2771) right after the create and reads the empty
-# answer as "the create registered nothing" -> rc=2 on every real
-# (non-dry-run) `at` arm (T2/T6/T9 here all do real arms). Give `at`/`atq`/
-# `atrm` real create+query+delete state, backed by a file per job under
-# $TMP/at-jobs instead of the real atd queue.
 AT_DB="$TMP/at-jobs"
 mkdir -p "$AT_DB"
 cat > "$SCHED_STUB/at" <<EOF
@@ -228,12 +157,6 @@ for f in "\$db"/[0-9]*; do
 done
 exit 0
 EOF
-# atrm: delete_existing's linux/at branch (arm-resume.sh ~2883) calls this on
-# a --force replace's post-commit reap (T6 exercises it). Without a stub this
-# fell through to PATH's real system atrm -- a hermetic violation, since it
-# would query/touch the REAL atd queue for a job id that only happens to
-# collide with one of ours. Remove the recorded file instead; exit 1 (like
-# real atrm on an unknown job) when there is nothing to remove.
 cat > "$SCHED_STUB/atrm" <<EOF
 #!/usr/bin/env bash
 f="$AT_DB/\${1:-}"
@@ -246,11 +169,6 @@ exit 0
 EOF
 chmod +x "$SCHED_STUB/at" "$SCHED_STUB/atq" "$SCHED_STUB/atrm" "$SCHED_STUB/claude"
 
-# macOS always takes arm-resume's crontab branch (never `at`), so
-# the arms here would land in the operator's REAL crontab and T9's second arm
-# would dedup against T6's leftover entry (rc=3). Give it a file-backed crontab
-# stub (same shape as test-arm-resume-cron.sh) plus a private runner dir and no
-# Terminal window. Linux takes the `at` stubs above and never calls it.
 CRON_STORE="$TMP/cron.store"; : > "$CRON_STORE"
 cat > "$SCHED_STUB/crontab" <<EOF
 #!/bin/sh
@@ -263,13 +181,6 @@ EOF
 chmod +x "$SCHED_STUB/crontab"
 export ARM_RUNNER_DIR="$TMP/arm-runners" ARM_TERMINAL_APP=none
 
-# mktemp shim for T1b: arm-resume's --time HH:MM
-# resolution now round-trips through py_armor_capture, which ALSO calls
-# mktemp -- so a global broken TMPDIR (the old way this case forced a
-# failure) trips that earlier, unrelated mktemp call instead of the
-# worker-reconcile one T1b means to test. Gate the injected failure to only
-# the reconcile-stderr template, behind an opt-in env var, so it fires for
-# T1b alone and every other mktemp call (py-armor's included) still succeeds.
 REAL_MKTEMP="$(command -v mktemp)"
 cat > "$SCHED_STUB/mktemp" <<EOF
 #!/usr/bin/env bash
@@ -286,8 +197,6 @@ chmod +x "$SCHED_STUB/mktemp"
 
 NEAR_HHMM=$(node -e 'const d = new Date(Date.now() + 5 * 60 * 1000); process.stdout.write(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"))')
 
-# _set_mtime_seconds_ago <path> <secs> -- portable mtime override (ceiling
-# tests need a controlled session-dir age without waiting real hours).
 _set_mtime_seconds_ago() {
     node -e '
 const fs = require("fs");
@@ -296,15 +205,10 @@ fs.utimesSync(process.argv[1], t, t);
 ' "$1" "$2"
 }
 
-# _stat_mtime_ms <path> -- print the actual on-disk mtime in epoch ms (HIMMEL-
-# 1520 exact-boundary case: fs.utimesSync's precision can be coarser than the
-# ms requested, so the boundary test reads back what was really stored rather
-# than assuming it).
 _stat_mtime_ms() {
     node -e 'process.stdout.write(String(require("fs").statSync(process.argv[1]).mtimeMs))' "$1"
 }
 
-# T1: a running row with a stub-live pid blocks and is listed.
 LIVE_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-live"
 mkdir -p "$LIVE_DIR"
 cat > "$LIVE_DIR/meta.json" <<'EOF'
@@ -324,19 +228,12 @@ assert_contains "T1 refusal lists task" "task=live-guard pid=111" "$out"
 assert_contains "T1 refusal names override" "ARM_WITH_LIVE_WORKERS=1" "$out"
 assert_file_contains "T1 live metadata remains running" '"status": "running"' "$LIVE_DIR/meta.json"
 
-# T1a: the old predictable census-stderr path is irrelevant even when already
-# occupied. The exec preserves the wrapper pid, so the seeded path is exactly
-# the /tmp/arm-resume.census-err.$$ name the vulnerable redirect would use.
 OLD_CENSUS_PATH_FILE="$TMP/old-census-path"
 SECURE_STDERR_TMP="$TMP/secure-stderr"
 mkdir -p "$SECURE_STDERR_TMP"
 out=$(OLD_CENSUS_PATH_FILE="$OLD_CENSUS_PATH_FILE" TMPDIR="$SECURE_STDERR_TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS=111 bash -c '
 old="/tmp/arm-resume.census-err.$$"
 printf "%s\n" "$old" > "$OLD_CENSUS_PATH_FILE"
-# this plants the sentinel at the same predictable shared /tmp
-# path a symlink-planting attacker would target, so guard the write itself
-# with noclobber -- an existing path (planted or otherwise) fails the setup
-# loudly instead of a blind `>` silently following a symlink onto it.
 if ! (set -o noclobber; printf "old-path-sentinel\n" > "$old"); then
     echo "T1a setup: $old already exists and noclobber refused the write" >&2
     exit 1
@@ -351,7 +248,6 @@ assert_file_contains "T1a old census path is not clobbered" "old-path-sentinel" 
 if [ -z "$(ls -A "$SECURE_STDERR_TMP" 2>/dev/null)" ]; then pass "T1a secure stderr files cleaned on refusal"; else fail "T1a secure stderr files leaked"; fi
 rm -f "$OLD_CENSUS_PATH"
 
-# T1b: mktemp failure is validated and refuses before either census command.
 reset_fleet_slots
 out=$(MKTEMP_FAIL_RECONCILE=1 PATH="$SCHED_STUB:$PATH" LIVE_PIDS=111 bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
 rc=$?
@@ -359,7 +255,6 @@ assert_rc "T1b mktemp failure refuses arm" 2 "$rc"
 assert_contains "T1b mktemp failure is diagnosable" "mktemp failed for worker reconcile stderr" "$out"
 rm -rf "$LIVE_DIR"
 
-# T2: a dead running row is reconciled before the guard, then the arm proceeds.
 DEAD_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-dead"
 mkdir -p "$DEAD_DIR"
 cat > "$DEAD_DIR/meta.json" <<'EOF'
@@ -382,7 +277,6 @@ assert_file_contains "T2 metadata marked orphaned" '"status": "orphaned"' "$DEAD
 assert_file_contains "T2 unrelated metadata preserved" '"preserve_me": "yes"' "$DEAD_DIR/meta.json"
 rm -rf "$DEAD_DIR"
 
-# T3: shared locks are released only when their own holder pid is dead.
 LOCK_REPO="$TMP/lock-repo"
 mkdir -p "$LOCK_REPO"
 git init -q "$LOCK_REPO"
@@ -416,8 +310,6 @@ assert_file_contains "T3 dead-holder worker orphaned" '"status": "orphaned"' "$D
 bash "$LOCK" release "$LOCK_REPO" "feat/keep-lock" >/dev/null 2>&1
 rm -rf "$KEEP_DIR" "$DROP_DIR"
 
-# T3b: a confirmed-dead worker with fresh metadata is still settling. Its row
-# and shared lock stay untouched until the terminal writer's grace expires.
 SETTLING_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-settling"
 mkdir -p "$SETTLING_DIR"
 cat > "$SETTLING_DIR/meta.json" <<EOF
@@ -436,8 +328,6 @@ assert_contains "T3b settling row remains guard-visible" "task=fresh-row pid=999
 bash "$LOCK" release "$LOCK_REPO" "feat/settling" >/dev/null 2>&1
 rm -rf "$SETTLING_DIR"
 
-# T4: a failed worker census leaves the row and lock untouched, warns, and
-# remains guard-visible as unprobeable/possibly alive.
 UNPROBEABLE_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-unprobeable"
 mkdir -p "$UNPROBEABLE_DIR"
 cat > "$UNPROBEABLE_DIR/meta.json" <<EOF
@@ -457,7 +347,6 @@ if [ -d "$UNPROBEABLE_LOCK" ]; then pass "T4 unprobeable lock retained"; else fa
 bash "$LOCK" release "$LOCK_REPO" "feat/unprobeable" >/dev/null 2>&1
 rm -rf "$UNPROBEABLE_DIR"
 
-# T5: a live-meta write fallback with no pid is also unprobeable, never dead.
 MARKER_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-marker"
 mkdir -p "$MARKER_DIR"
 cat > "$MARKER_DIR/meta.json" <<'EOF'
@@ -472,7 +361,6 @@ out=$(LIVE_PIDS='' UNPROBEABLE_PIDS='' bash "$RECONCILE" --list-live 2>&1)
 assert_contains "T5 missing-pid row remains guard-visible" "task=meta-write-failed pid=absent state=unprobeable" "$out"
 rm -rf "$MARKER_DIR"
 
-# T6: the explicit bypass warns loudly, lists workers, and still arms.
 BYPASS_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-bypass"
 mkdir -p "$BYPASS_DIR"
 cat > "$BYPASS_DIR/meta.json" <<'EOF'
@@ -487,10 +375,6 @@ assert_contains "T6 bypass warning lists worker" "task=bypass-live pid=777" "$ou
 assert_contains "T6 bypass reaches scheduler success" "RESUME ARMED" "$out"
 assert_file_contains "T6 live bypass metadata remains running" '"status":"running"' "$BYPASS_DIR/meta.json"
 
-# T7: an unprobeable row whose pid was NEVER written (the
-# writeLiveWorkerMeta fallback marker shape: pid=0 or the field deleted
-# entirely) ages out past the absolute ceiling backstop even though
-# liveness stays unprobeable forever.
 CEIL_OLD_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-ceil-old"
 mkdir -p "$CEIL_OLD_DIR"
 cat > "$CEIL_OLD_DIR/meta.json" <<'EOF'
@@ -504,8 +388,6 @@ assert_contains "T7 relic past ceiling is orphaned" "orphaned codex/relic-old pi
 assert_file_contains "T7 relic metadata marked orphaned" '"status": "orphaned"' "$CEIL_OLD_DIR/meta.json"
 rm -rf "$CEIL_OLD_DIR"
 
-# T8: same relic shape, but the session directory is still within the
-# ceiling window -- it stays running/unprobeable, NOT terminal-marked.
 CEIL_NEW_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-ceil-new"
 mkdir -p "$CEIL_NEW_DIR"
 cat > "$CEIL_NEW_DIR/meta.json" <<'EOF'
@@ -519,11 +401,6 @@ assert_contains "T8 relic within ceiling warns unprobeable" "unprobeable codex/r
 assert_file_contains "T8 relic metadata remains running" '"status":"running"' "$CEIL_NEW_DIR/meta.json"
 rm -rf "$CEIL_NEW_DIR"
 
-# T8x: a row sitting EXACTLY at RECONCILE_UNPROBEABLE_CEILING_SECS
-# must count as exceeded (>=), not survive one more cycle (the prior `>` bug).
-# Real elapsed time between an mtime write and the check always makes the
-# observed age strictly greater than any nominal ceiling, so this pins the
-# tie precisely via RECONCILE_TEST_NOW_MS instead of racing the wall clock.
 CEIL_EXACT_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-ceil-exact"
 mkdir -p "$CEIL_EXACT_DIR"
 cat > "$CEIL_EXACT_DIR/meta.json" <<'EOF'
@@ -531,10 +408,6 @@ cat > "$CEIL_EXACT_DIR/meta.json" <<'EOF'
 EOF
 _set_mtime_seconds_ago "$CEIL_EXACT_DIR" 10
 CEIL_EXACT_MTIME_MS=$(_stat_mtime_ms "$CEIL_EXACT_DIR")
-# bash `$(( ))` is integer-only and syntax-errors on the fractional mtimeMs a
-# sub-millisecond filesystem (ext4) returns. Do the add in node
-# instead of truncating -- truncating here would defeat the exact-tie this
-# test is built to pin (see _stat_mtime_ms's doc comment above).
 CEIL_EXACT_NOW_MS=$(node -e 'process.stdout.write(String(Number(process.argv[1]) + 5000))' "$CEIL_EXACT_MTIME_MS")
 out=$(LIVE_PIDS='' UNPROBEABLE_PIDS='' RECONCILE_UNPROBEABLE_CEILING_SECS=5 RECONCILE_TEST_NOW_MS="$CEIL_EXACT_NOW_MS" bash "$RECONCILE" 2>&1)
 rc=$?
@@ -543,8 +416,6 @@ assert_contains "T8x relic exactly at ceiling is orphaned" "orphaned codex/relic
 assert_file_contains "T8x relic metadata marked orphaned" '"status": "orphaned"' "$CEIL_EXACT_DIR/meta.json"
 rm -rf "$CEIL_EXACT_DIR"
 
-# T8a: if a row acquires its first real pid after the ceiling census but before
-# compare-and-rewrite, the marker exits 3 and leaves the live worker untouched.
 REAL_NODE=$(command -v node)
 RACE_NODE_DIR="$TMP/race-node"
 RACE_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-race"
@@ -586,25 +457,6 @@ assert_file_contains "T8a newly written pid is preserved" '"pid": 4242' "$RACE_D
 assert_contains "T8a row remains guard-visible" "unprobeable codex/pid-arrived" "$out"
 rm -rf "$RACE_DIR"
 
-# T8b: a session-dir stat failure remains fail-open (no orphaning) but now
-# emits a diagnostic instead of being indistinguishable from not-exceeded.
-#
-# the census is now ONE batched node call reading paths on
-# stdin instead of one call per meta.json, so this stub can no longer spot
-# "the call for STAT_DIR" via argv[3] -- it reads the whole piped stdin and
-# checks whether STAT_DIR's path is IN the batch instead. The race is still
-# exact: the census (and this deletion) fully completes and is captured
-# before the per-candidate while loop -- including the ceiling check this
-# test targets -- ever starts.
-#
-# Slurping stdin (`$(cat)`) is gated to ONLY the census invocation (matched
-# by the same script-body marker below). Every OTHER node call this run
-# makes (_worker_meta_is_fresh, the ceiling check, ...) is invoked without
-# its own stdin redirection, so it inherits whatever fd 0 this test process
-# itself has -- a terminal's fd 0 never hits EOF, so an unconditional
-# `$(cat)` here would hang the suite when run interactively (CI's implicit
-# `</dev/null` masked this). Route the non-census branch to /dev/null
-# instead of reading stdin at all.
 STAT_NODE_DIR="$TMP/stat-node"
 STAT_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-stat-failure"
 mkdir -p "$STAT_NODE_DIR" "$STAT_DIR"
@@ -639,29 +491,14 @@ assert_contains "T8b ceiling stat failure is diagnosable" "ERR reconcile-workers
 assert_contains "T8b stat-failed row remains unprobeable" "unprobeable codex/stat-failure" "$out"
 assert_not_contains "T8b stat failure does not authorize orphaning" "orphaned codex/stat-failure" "$out"
 
-# T9: a malformed meta.json makes the reconciler return rc=2
-# (parse failure), which used to refuse arm-resume unconditionally BEFORE
-# ARM_WITH_LIVE_WORKERS was ever evaluated -- the documented emergency
-# override could not reach this branch. Now ARM_WITH_LIVE_WORKERS=1
-# downgrades it to a loud warning (naming the offending meta path) and the
-# arm proceeds; without the override it still refuses (rc=2).
 MALFORMED_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-malformed"
 mkdir -p "$MALFORMED_DIR"
 printf '{not valid json' > "$MALFORMED_DIR/meta.json"
-# NOTE: MSYS mangles a POSIX-looking argv path into its Windows spelling
-# before node ever sees it, so match the distinctive tail rather than the
-# full $MALFORMED_DIR string (windows-git-bash-traps).
 reset_fleet_slots
 out=$(TMPDIR="$TMP" PATH="$SCHED_STUB:$PATH" LIVE_PIDS='' bash "$ARM" --time "$NEAR_HHMM" --handover "$HANDOVER" 2>&1)
 rc=$?
 assert_rc "T9 malformed meta refuses without override" 2 "$rc"
 assert_contains "T9 refusal names the offending meta path" "claudex-malformed/meta.json" "$out"
-# T6's --force arm above left its own task registered in the stateful
-# schtasks AND at stubs' state; without --force here, this arm would
-# otherwise (and correctly) hit the real dedup-block path (rc=3) instead of
-# the scenario this case means to exercise. Reset both so this arm starts
-# from a clean scheduler, like every T-case before the stubs gained real
-# state.
 rm -f "$TMP/sched-stub.tasks"
 : > "$CRON_STORE"
 rm -rf "$AT_DB"
@@ -675,9 +512,6 @@ assert_contains "T9 override still names the offending meta path" "claudex-malfo
 assert_contains "T9 override reaches scheduler success" "RESUME ARMED" "$out"
 rm -rf "$MALFORMED_DIR"
 
-# T10: one census batch mixing a terminal row, a live running
-# row, and a malformed row must reconcile the good rows exactly as before
-# and still surface the parse failure as rc=2 for the batch as a whole.
 T10_TERMINAL_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t10-terminal"
 T10_LIVE_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t10-live"
 T10_MALFORMED_DIR="$WORKER_BRIDGE_ROOT/claudex-sessions/claudex-t10-malformed"

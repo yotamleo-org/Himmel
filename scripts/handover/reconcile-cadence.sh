@@ -46,7 +46,6 @@ die() { echo "ERR reconcile-cadence: $*" >&2; exit 2; }
 for v in TIMEOUT_SECS GRACE_SECS; do
     case "${!v}" in ''|*[!0-9]*) die "$v must be a non-negative integer" ;; esac
 done
-# timeout 0 disables the deadline; SIGKILL follows SIGTERM after KILL_SECS.
 [ "$TIMEOUT_SECS" -ge 1 ] || die "RECONCILE_CADENCE_TIMEOUT_SECS must be at least 1"
 KILL_SECS=10
 
@@ -88,8 +87,6 @@ cron_read() {
     rm -f "$err"
 }
 
-# cron_write <new-entry-or-empty> -- install the current crontab minus every
-# tagged line, plus the new entry if given.
 cron_write() {
     local tab
     tab=$(mktemp -t reconcile-cadence.tab.XXXXXX) || die "mktemp failed"
@@ -118,21 +115,14 @@ cmd_arm() {
     done
     case "$interval" in ''|*[!0-9]*) die "--interval-min must be an integer" ;; esac
     interval=$((10#$interval))
-    # */N only fires every N minutes when N divides 60 (*/59 fires :59 then :00).
     case "$interval" in
         1|2|3|4|5|6|10|12|15|20|30) ;;
         *) die "--interval-min must divide 60 (1 2 3 4 5 6 10 12 15 20 30)" ;;
     esac
-    # A tick shorter than the grace window cannot confirm a death any sooner,
-    # and one shorter than the tick timeout could overlap the previous tick.
     [ $((interval * 60)) -ge "$GRACE_SECS" ] || die "--interval-min $interval is shorter than RECONCILE_GRACE_SECS=${GRACE_SECS}s"
     [ $((interval * 60)) -gt $((10#$TIMEOUT_SECS + KILL_SECS)) ] || die "--interval-min $interval does not exceed the ${TIMEOUT_SECS}s tick timeout plus ${KILL_SECS}s kill grace"
-    # Without timeout a hung tick would overlap the next one.
     command -v timeout >/dev/null 2>&1 || die "timeout not on PATH; ticks would be unbounded (macOS: brew install coreutils)"
 
-    # Bake the arming shell's PATH (cron's minimal PATH lacks node, which
-    # reconcile-workers.sh needs) and every override arm validated or the tick
-    # reads, so the job reconciles the same fleet under the same limits.
     local bash_bin entry envs="" v
     bash_bin=$(command -v bash) || die "bash not on PATH"
     for v in RECONCILE_GRACE_SECS RECONCILE_UNPROBEABLE_CEILING_SECS RECONCILE_CADENCE_TIMEOUT_SECS RECONCILE_CADENCE_LOG WORKER_BRIDGE_ROOT BRIDGE_ROOT; do

@@ -11,7 +11,7 @@
 #
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-KP=HIMMEL
+KP=ACME
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GO_SH="$HERE/chief-kit/go.sh"
@@ -28,8 +28,6 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OLD=89abcdef0123456789abcdef0123456789abcdef
 FORK=yotamleo-org/qmd
 BASE=himmel/pin-http-auth
-# The harness repo is whatever the checkout under test names as origin; the stub's
-# gh repo view answers the FORK as the default repo to prove nothing reads that.
 ORIGIN_NWO=$(git -C "$HERE" remote get-url origin | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##')
 export STUB_ORIGIN_NWO="$ORIGIN_NWO"
 export STUB_ALLOW="$tmp/allow.json" STUB_PRVIEW="$tmp/prview.json" STUB_LOG="$tmp/gh.log" STUB_THREADS="$tmp/threads.txt"
@@ -60,8 +58,6 @@ case "$1 $2" in
 esac
 STUB
 chmod +x "$tmp/bin/gh"
-# A node shim answers only the jira CLI (scripts/jira/dist/index.js is untracked in a
-# worktree); every other node call reaches the real one.
 export REAL_NODE STUB_JIRA_LOG="$tmp/jira.log"
 REAL_NODE="$(command -v node 2>/dev/null || true)"
 : > "$STUB_JIRA_LOG"
@@ -91,7 +87,7 @@ unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 
 printf '%s\n' '[{"nwo":"yotamleo-org/qmd","upstream":"tobi/qmd","himmel_branch":"himmel/pin-http-auth","pin_site":"scripts/lib/qmd-bin.sh","role":"runtime-dependency","merge_allowed":true},{"nwo":"yotamleo-org/off","upstream":"x/off","himmel_branch":"himmel/x","pin_site":null,"role":"dormant","merge_allowed":false}]' > "$STUB_ALLOW"
 GOODCHK='[{"name":"ci","status":"COMPLETED","conclusion":"SUCCESS"}]'
-prview() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","mergeStateStatus":"%s","statusCheckRollup":%s,"title":"%s"}\n' "${1:-OPEN}" "${2:-$SHA}" "${3:-MERGEABLE}" "${4:-$BASE}" "${5:-CLEAN}" "${6:-$GOODCHK}" "${STUB_TITLE:-fix(qmd): [HIMMEL-5899] pin http auth}" > "$STUB_PRVIEW"; }
+prview() { printf '{"state":"%s","headRefOid":"%s","mergeable":"%s","baseRefName":"%s","mergeStateStatus":"%s","statusCheckRollup":%s,"title":"%s"}\n' "${1:-OPEN}" "${2:-$SHA}" "${3:-MERGEABLE}" "${4:-$BASE}" "${5:-CLEAN}" "${6:-$GOODCHK}" "${STUB_TITLE:-fix(qmd): [ACME-5899] pin http auth}" > "$STUB_PRVIEW"; }
 prview
 
 fails=0
@@ -99,21 +95,18 @@ check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"
 contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
 
 ROOT="$tmp/root"; mkdir -p "$ROOT"
-# The adapter's own bucket, as go_verdict_scope names it for an owner/name.
 VSCOPE="u/$(printf '%s--%s' "${FORK%%/*}" "${FORK#*/}" | tr '[:upper:]' '[:lower:]')"
 mkdir -p "$HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 
-# verdict <qid> <word> <head> <pr> - a signed judge record, as write-verdict.sh lays it out.
 verdict() {
-  local vf="$ROOT/$VSCOPE/verdicts/$1/HIMMEL-5899-judge-$1.md" vmac
+  local vf="$ROOT/$VSCOPE/verdicts/$1/ACME-5899-judge-$1.md" vmac
   mkdir -p "$ROOT/$VSCOPE/verdicts/$1"
   # shellcheck disable=SC2016
   printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\nrepo: %s\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" "$4" "$FORK" > "$vf"
   vmac="$(cat "$vf" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../lib/go-gate.sh" "$VSCOPE" "$1" "$KP-5899-judge-$1")" || { echo "FAIL: cannot sign $vf" >&2; return 1; }
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }
-# write_go <nwo> <pr> <head> [<trust id>] - a GO file the way go.sh signs it, for hand-built cases.
 write_go() {
   local mac
   mac="$(bash -c '. "$1"; go_mac "$2" "$3" "$4" "$5"' _ "$HERE/../lib/go-gate.sh" "$2" "$3" "$1" "${4:-}")"
@@ -123,11 +116,8 @@ write_go() {
 go() { HANDOVER_DIR="$ROOT" bash "$GO_SH" "$@"; }
 merge() { HANDOVER_DIR="$ROOT" bash "$MERGE_SH" "$@"; }
 merged() { grep -c '^MERGE ' "$STUB_LOG"; }
-# A worker always runs under its claude session; without a claude ancestor the
-# chokepoint seam guard refuses a worker marker with 96 before the worker check runs.
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 
-# --- 1. go.sh --repo ---------------------------------------------------------
 verdict j1 GO "$SHA" 18
 rc=0; go --repo "$FORK" 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "go --repo without --trust-reviewed -> exit 2" "$rc" 2
@@ -176,8 +166,6 @@ check "go --repo valid -> exit 0" "$rc" 0
 check "go --repo valid prints the GO path" "$out" "$ROOT/.locks/go/18.$SHA"
 contains "go --repo valid GO is trust-reviewed" "$(cat "$ROOT/.locks/go/18.$SHA")" "trust-reviewed=j1"
 
-# e2e: the GO go.sh just signed is the one merge-fork-pr.sh accepts, and the
-# same file fails the himmel repo's own verifier (the mac binds the fork nwo).
 rc=0; bash -c '. "$1"; go_trust_gate 18 "$2" "$3" "$4" >/dev/null' _ "$HERE/../lib/go-gate.sh" "$SHA" "$ROOT" "$FORK" || rc=$?
 check "e2e: go.sh GO verifies for the fork repo" "$rc" 0
 rc=0; bash -c '. "$1"; go_trust_gate 18 "$2" "$3" "$4" >/dev/null' _ "$HERE/../lib/go-gate.sh" "$SHA" "$ROOT" "$ORIGIN_NWO" || rc=$?
@@ -189,7 +177,6 @@ check "e2e: exactly one merge ran" "$(merged)" 1
 prview
 rm -f "$ROOT/.locks/go/18.$SHA"
 
-# --- 2. merge-fork-pr.sh -----------------------------------------------------
 for args in "" "$FORK" "$FORK 18" "$FORK 18 $SHA x" "$FORK x18 $SHA" "$FORK 018 $SHA" "$FORK 18 ${SHA%?}" "a/b/c 18 $SHA"; do
   rc=0
   # shellcheck disable=SC2086  # word-splitting the args string IS the point
@@ -252,7 +239,6 @@ done
 printf '0 false\n' > "$STUB_THREADS"
 rc=0; STUB_ALLOW="$tmp/self.json" merge "$ORIGIN_NWO" 18 "$SHA" >/dev/null 2>&1 || rc=$?
 check "merge the anchor's own repo -> exit 6" "$rc" 6
-# a CLEAN fork PR with no registered check yet, or one still pending, is not ready
 for chk in '[]' 'null' '[{"name":"ci","status":"IN_PROGRESS","conclusion":null}]' '[{"context":"ci","state":"PENDING"}]'; do
   prview OPEN "$SHA" MERGEABLE "$BASE" CLEAN "$chk"
   rc=0; out="$(go --repo "$FORK" --trust-reviewed j1 18 "$SHA" 2>&1)" || rc=$?
@@ -273,13 +259,10 @@ rc=0; out="$(merge "$FORK" 18 "$SHA" 2>&1)" || rc=$?
 check "merge valid -> exit 0" "$rc" 0
 check "merge valid ran exactly one gh pr merge" "$(merged)" 1
 contains "merge valid squashes with the head pinned" "$(cat "$STUB_LOG")" "MERGE pr merge 18 --repo $FORK --squash --match-head-commit $SHA"
-# 9272: the transcript an auto-mode classifier reads must carry the review evidence the
-# script just checked, before the merge line: repo, PR, full head, the GO file, the judge
-# verdict and its signed qid, the live PR state, and the one-line verified statement.
 contains "9272 evidence: names the repo and PR" "$out" "$FORK PR #18"
 contains "9272 evidence: names the full head" "$out" "$SHA"
 contains "9272 evidence: names the GO file" "$out" "$ROOT/.locks/go/18.$SHA"
-contains "9272 evidence: names the judge verdict file" "$out" "$ROOT/$VSCOPE/verdicts/j1/HIMMEL-5899-judge-j1.md"
+contains "9272 evidence: names the judge verdict file" "$out" "$ROOT/$VSCOPE/verdicts/j1/ACME-5899-judge-j1.md"
 contains "9272 evidence: names the signed qid" "$out" "qid j1"
 contains "9272 evidence: names the live PR state" "$out" "OPEN, CLEAN"
 contains "9272 evidence: says threads are resolved" "$out" "every review thread resolved"
@@ -327,11 +310,6 @@ check "2a GH_READ_* knobs inherited: the reads still ride the read token" "$(ttn
 check "2a GH_READ_* knobs inherited: no refused-file row written" "$(ls "$tmp/refused-file" 2>/dev/null)" ""
 prview
 
-# --- 2b. --jira-transition closes the PR's ticket (completes-ticket: yes) ----------------
-# The flag is the chief's per-merge opt-in, as merge-on-green.sh's; a merge without it
-# (completes-ticket: no) never reaches Jira, and no Jira outcome fails a landed merge.
-# The jira CLI build (scripts/jira/dist) is untracked, so a copy of the script runs in a tree
-# of its own: the real scripts/ symlinked in, a stub dist/index.js, the real reconcile-config.
 JT="$tmp/jira-tree"; JREAL="$(cd "$HERE/../.." && pwd)"
 mkdir -p "$JT/scripts/handover" "$JT/scripts/jira/dist"
 git init -q "$JT"
@@ -343,36 +321,36 @@ for e in "$HERE"/*; do
   case "${e##*/}" in merge-fork-pr.sh) ;; *) ln -s "$e" "$JT/scripts/handover/${e##*/}" ;; esac
 done
 cp "$MERGE_SH" "$JT/scripts/handover/merge-fork-pr.sh"
-cp "$JREAL/scripts/jira/reconcile-config.json" "$JT/scripts/jira/reconcile-config.json"
+printf '{"ACME":{"targetStatus":"Done"}}\n' > "$JT/scripts/jira/reconcile-config.json"
 : > "$JT/scripts/jira/dist/index.js"
-jira_merge() {  # a fresh OPEN PR, then the flagged merge
+jira_merge() {
   prview; : > "$STUB_LOG"; : > "$STUB_JIRA_LOG"
   HANDOVER_DIR="$ROOT" bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition "$FORK" 18 "$SHA" 2>&1
 }
 rc=0; out="$(jira_merge)" || rc=$?
 check "merge --jira-transition -> exit 0" "$rc" 0
 check "merge --jira-transition still ran exactly one gh pr merge" "$(merged)" 1
-contains "merge --jira-transition comments on the ticket first" "$(jlog)" "JIRA comment HIMMEL-5899 --comment-file"
-contains "merge --jira-transition moves the ticket to Done" "$(jlog)" "JIRA transition HIMMEL-5899 Done"
+contains "merge --jira-transition comments on the ticket first" "$(jlog)" "JIRA comment ACME-5899 --comment-file"
+contains "merge --jira-transition moves the ticket to Done" "$(jlog)" "JIRA transition ACME-5899 Done"
 check "merge --jira-transition comments before it transitions" "$(jlog | grep -v 'JIRA get' | cut -d' ' -f2 | tr '\n' ' ')" "comment transition "
-contains "merge --jira-transition reports the outcome" "$out" "jira-transition=ok key=HIMMEL-5899 status=Done"
+contains "merge --jira-transition reports the outcome" "$out" "jira-transition=ok key=ACME-5899 status=Done"
 prview; : > "$STUB_LOG"; : > "$STUB_JIRA_LOG"; : > "$TTLOG"
 env GH_READ_ENV_ROOT="$tmp/ttroot" PATH="$tmp/tt:$PATH" GH_STUB_DELEGATE="$tmp/bin/gh" GH_STUB_READ_TOKEN="$TTREAD" GHLOG="$TTLOG" HANDOVER_DIR="$ROOT" bash "$JT/scripts/handover/merge-fork-pr.sh" --jira-transition "$FORK" 18 "$SHA" >/dev/null 2>&1
 check "2b --jira-transition: the title read logs tok=read" "$(ttn "^tok=read argv=pr view 18 --repo $FORK --json title\$")" 1
 rc=0; out="$(STUB_JIRA_TYPE=Epic jira_merge)" || rc=$?
 check "merge --jira-transition on an Epic -> exit 0" "$rc" 0
 check "merge --jira-transition never transitions an Epic" "$(grep -c '^JIRA transition' "$STUB_JIRA_LOG")" 0
-contains "merge --jira-transition on an Epic reports the skip" "$out" "jira-transition=skip=never-touch-type key=HIMMEL-5899 type=Epic"
+contains "merge --jira-transition on an Epic reports the skip" "$out" "jira-transition=skip=never-touch-type key=ACME-5899 type=Epic"
 rc=0; out="$(STUB_TITLE='fix(qmd): pin http auth' jira_merge)" || rc=$?
 check "merge --jira-transition with no ticket tag -> exit 0" "$rc" 0
 contains "merge --jira-transition with no ticket tag reports the skip" "$out" "jira-transition=skip=no-ticket-tag"
 rc=0; out="$(STUB_JIRA_TRANSITION_RC=1 jira_merge)" || rc=$?
 check "merge --jira-transition whose transition fails still exits 0 (the merge landed)" "$rc" 0
-contains "merge --jira-transition whose transition fails reports it" "$out" "jira-transition=failed key=HIMMEL-5899 status=Done rc=1"
+contains "merge --jira-transition whose transition fails reports it" "$out" "jira-transition=failed key=ACME-5899 status=Done rc=1"
 rm -f "$JT/scripts/jira/dist/index.js"
 rc=0; out="$(jira_merge)" || rc=$?
 check "merge --jira-transition with no jira CLI build -> exit 0 (the merge landed)" "$rc" 0
-contains "merge --jira-transition with no jira CLI build reports its own skip" "$out" "jira-transition=skip=no-jira-cli-build key=HIMMEL-5899"
+contains "merge --jira-transition with no jira CLI build reports its own skip" "$out" "jira-transition=skip=no-jira-cli-build key=ACME-5899"
 check "merge --jira-transition with no jira CLI build never reaches Jira" "$(jlog)" ""
 : > "$JT/scripts/jira/dist/index.js"
 rc=0; merge --jira-transition "$FORK" 18 >/dev/null 2>&1 || rc=$?
@@ -395,12 +373,9 @@ check "2c: pin_branch set, a PR on himmel_branch merged nothing" "$(merged)" 0
 : > "$STUB_LOG"
 prview
 
-# --- 3. a relative entry hands off to the anchor named by the launch env (as go.sh) ---
-# Marker copies keep everything up to the real hand-off sourcing line, then
-# echo a label: a pass proves the shipped line triggers the hand-off.
 # shellcheck disable=SC2016  # the literal line the script carries, not an expansion
 MF_SRC='. "$_ah_d/../cr/anchor-handoff.sh" || exit 2'
-mk_mf_tree() {  # <root> <label>
+mk_mf_tree() {
   mkdir -p "$1/scripts/handover" "$1/scripts/cr"
   git init -q "$1"
   cp "$HERE/../cr/anchor-handoff.sh" "$1/scripts/cr/anchor-handoff.sh"
@@ -424,9 +399,6 @@ check "merge: relative entry with the anchor unset exits 2" "$rc" 2
 out=$(jq -r '.[] | select(.nwo == "yotamleo-org/qmd") | .himmel_branch' "$HERE/../guardrails/himmel-adapters.json" 2>/dev/null)
 check "registry: yotamleo-org/qmd himmel_branch is fork main" "$out" "main"
 
-# --- 4. go.sh clears and load-checks go_fork_ready ---------------------------------
-# A go_fork_ready inherited from the caller's env must not stand in for one the
-# gate lib failed to define: the gate lib copy below lacks it, the env supplies a stale one.
 LD="$tmp/ld"
 mkdir -p "$LD/scripts/handover/chief-kit" "$LD/scripts/lib"
 cp "$GO_SH" "$LD/scripts/handover/chief-kit/go.sh"

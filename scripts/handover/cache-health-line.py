@@ -80,7 +80,7 @@ def build(rows, now):
     days = defaultdict(lambda: defaultdict(list))
     for r in rows:
         if r["ts"] > now:
-            continue  # future-dated row: outside every window
+            continue
         for s, v in series_values(r).items():
             if r["ts"] > now - 7 * DAY:
                 recent[s].append(v)
@@ -132,7 +132,6 @@ def main():
     mean7, daily = build(load_history(os.path.join(a.state_dir, "history.jsonl")), now)
     today = int(now // DAY)
     if "overall" not in mean7:
-        # no history rows in the window: fall back to the single 24h figure
         o = num(((metrics.get("overall") or {}).get("hit_pct")))
         if o is None:
             print("cache: unmonitored (no samples)")

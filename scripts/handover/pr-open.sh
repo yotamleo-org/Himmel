@@ -40,8 +40,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Forge-dispatch seam: forge_pr_find_open / forge_pr_create / forge_pr_set_body
-# route to the github or bitbucket backend per the repo's origin.
 # shellcheck source=../lib/forge.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/forge.sh"
@@ -109,16 +107,11 @@ case "$current_branch" in
         ;;
 esac
 
-# Extract ticket from branch name. Pattern: handover/<TICKET>-<slug>
-# or handover/session-YYYY-MM-DD. Best-effort — falls through cleanly
-# when the branch is a session/* form.
 ticket=""
 if [[ "$current_branch" =~ handover/([A-Z][A-Z0-9]+-[0-9]+) ]]; then
     ticket="${BASH_REMATCH[1]}"
 fi
 
-# Resolve jira CLI (best-effort). When not found we just omit the
-# ticket-title line from the Summary — the body still renders.
 if [ -z "$JIRA_CMD" ]; then
     if [ -f "$repo_root/scripts/jira/dist/index.js" ] && command -v node >/dev/null 2>&1; then
         JIRA_CMD="node $repo_root/scripts/jira/dist/index.js"
@@ -128,8 +121,6 @@ fi
 ticket_title=""
 ticket_summary=""
 if [ -n "$ticket" ] && [ -n "$JIRA_CMD" ]; then
-    # `jira get HIMMEL-N --short` prints "<KEY>\t<Type>\t<Status>\t<Title>"
-    # on a single line; we want the trailing title field.
     if jira_line=$($JIRA_CMD get "$ticket" --short 2>/dev/null); then
         ticket_title=$(printf '%s' "$jira_line" | awk -F'\t' '{print $NF}')
     fi
@@ -138,10 +129,6 @@ if [ -n "$ticket" ] && [ -n "$JIRA_CMD" ]; then
     fi
 fi
 
-# Body construction ----------------------------------------------------------
-
-# Title: handover(scope): HIMMEL-N <subject>. When no ticket, default to
-# the branch name as the subject.
 if [ -n "$ticket" ]; then
     if [ -n "$ticket_title" ]; then
         title="handover: ${ticket} ${ticket_title}"
@@ -152,8 +139,6 @@ else
     title="handover: ${current_branch#handover/}"
 fi
 
-# Files changed: git diff --name-status base..HEAD. If base is missing
-# (fresh repo) fall back to listing all tracked files.
 files_block=""
 if git -C "$repo_root" rev-parse --verify --quiet "$BASE_REF" >/dev/null 2>&1; then
     files_raw=$(git -C "$repo_root" diff --name-status "$BASE_REF"..HEAD 2>/dev/null || true)
@@ -168,7 +153,6 @@ else
     files_block="_no files changed (empty diff vs $BASE_REF)_"
 fi
 
-# Ticket section
 if [ -n "$ticket" ]; then
     if [ -n "${JIRA_BASE_URL:-}" ]; then
         ticket_block="- ${ticket}: ${JIRA_BASE_URL%/}/browse/${ticket}"
@@ -179,7 +163,6 @@ else
     ticket_block="_no ticket — session branch_"
 fi
 
-# Summary line — short ticket title when known.
 if [ -n "$ticket_summary" ]; then
     summary_block="${ticket_summary}"
 else
@@ -215,19 +198,11 @@ else
     echo 'humanizer: optional deterministic humanizer-facts.py --normalize ORIGINAL CANDIDATE; skip keeps original, --humanized-body FILE checks a candidate; no model rewrite' >&2
 fi
 
-# Idempotent open/update ------------------------------------------------------
-
-# Determining the forge needs an origin remote. If we can't, skip best-effort:
-# the branch is still pushed, so an operator can open the PR later — this is the
-# documented "best-effort wedge", not a load-bearing step.
 if ! forge=$(forge_detect 2>/dev/null); then
     echo "pr-open: cannot determine forge (need a github.com or bitbucket.org origin) — skipping (best-effort)" >&2
     exit 0
 fi
 
-# Detect an existing open PR via the forge seam. A forge/CLI failure here is
-# tolerated (treated as "no PR found") — the create attempt below is itself
-# best-effort, so an unusable CLI still exits 0 with the branch pushed.
 existing_pr=""
 if existing_pr=$(forge_pr_find_open "$current_branch" 2>/dev/null); then
     :

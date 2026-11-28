@@ -94,11 +94,11 @@ MAX_WAKES=$((10#$MAX_WAKES))
 
 STATE_DIR="${BUS_WAKER_STATE_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
 rm -f "$STATE_DIR/$NAME" 2>/dev/null # swallow-ok: a state file that cannot be cleared only leaves a stale tick flag
-end_state() { # end_state <rc3|rc4>: leave the reason for the chief tick; the waker's log is not read by it
+end_state() {
     { mkdir -p "$STATE_DIR" && printf '%s\n' "$1" > "$STATE_DIR/$NAME"; } 2>/dev/null || true # swallow-ok: the state file is advisory, the exit code still ends the waker
 }
 
-clear_capped() { # a read or a new message ends the capped set; an rc3/rc4 end state is left alone
+clear_capped() {
     [ "$(cat "$STATE_DIR/$NAME" 2>/dev/null)" = capped ] && rm -f "$STATE_DIR/$NAME" 2>/dev/null # swallow-ok: a stale advisory flag at worst
     return 0
 }
@@ -118,7 +118,6 @@ bus_stamp() {
 
 unread() {
     local b i=0 root off size stamp
-    # An unreadable count means no wake: sending nothing is the safe side.
     if stamp="$(bus_stamp)" && [ -n "$stamp" ] && [ "$stamp" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
@@ -137,7 +136,7 @@ unread() {
 }
 last_stamp="" last_b="" UNREAD_N=0
 
-konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
+konsole() {
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
         case "$out" in *org.freedesktop.DBus.Error.AccessDenied*)
             echo "bus-idle-waker: sendText denied (konsole security-sensitive D-Bus API is disabled, or this window predates enabling it; enable it, then relaunch the window): $NAME" >&2
@@ -149,9 +148,9 @@ konsole() { # konsole <method> [args]: one Session call into $out; a failure end
     fi
 }
 
-is_named_claude() { # is_named_claude <pid>: argv0 basename is claude and it was launched with -n/--name <name>
+is_named_claude() {
     local arg prev="" first=1 claude=0 named=0
-    while IFS= read -r -d '' arg; do # NUL-separated, so a newline inside an argument stays inside it
+    while IFS= read -r -d '' arg; do
         if [ "$first" -eq 1 ]; then first=0; [ "${arg##*/}" = claude ] && claude=1; fi
         if [ "$prev" = -n ] || [ "$prev" = --name ]; then [ "$arg" = "$NAME" ] && named=1; fi
         prev="$arg"
@@ -159,7 +158,7 @@ is_named_claude() { # is_named_claude <pid>: argv0 basename is claude and it was
     [ "$claude" -eq 1 ] && [ "$named" -eq 1 ]
 }
 
-in_foreground() { # in_foreground <pid>: its process group is the terminal's foreground group (stat fields pgrp and tpgid, read after the comm's closing paren)
+in_foreground() {
     local rest pgrp tpgid
     rest="$(cat "$PROC/$1/stat" 2>/dev/null)" || return 1 # swallow-ok: an unreadable stat means not provably foreground, the caller refuses
     rest="${rest##*) }"
@@ -167,7 +166,7 @@ in_foreground() { # in_foreground <pid>: its process group is the terminal's for
     num "$pgrp" && num "$tpgid" && [ "$pgrp" -gt 0 ] && [ "$pgrp" = "$tpgid" ]
 }
 
-named_target() { # exactly one process, the session's or up to 3 levels below it through foreground processes only (each below the session holds its own terminal's foreground), must be the claude launched as `-n <name>`; checked before every wake
+named_target() {
     local level=0 layer next p matches=0
     konsole processId
     layer="$out"
@@ -191,8 +190,7 @@ named_target() { # exactly one process, the session's or up to 3 levels below it
 }
 named_target
 
-at_prompt() { # the screen shows the idle, empty input box (a bare ❯ line between two ─ rules) and no running turn's spinner above it
-    # The top rule is a line starting with ─ (it carries the session name); a name wider than the window truncates it to ` <name>… ─`.
+at_prompt() {
     konsole getAllDisplayedText true
     printf '%s\n' "$out" | awk '
         { line[NR] = $0 }
@@ -218,7 +216,6 @@ while :; do
     if [ "${n:-0}" -gt 0 ]; then
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
-        # `bus unread` is a 0/1 presence flag, so a second bus message leaves n at 1: once capped, the newest bus record number tells a new message from the old set.
         if [ "$wakes" -ge "$MAX_WAKES" ] && [ -n "$cap_tip" ]; then
             tip_now="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip keeps the set capped, never wakes on a guess
             if num "$tip_now" && [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
@@ -230,9 +227,7 @@ while :; do
             && { [ "$last" = 0 ] || [ "$gap" -ge "$(awk -v g="$REWAKE" 'BEGIN{printf "%d", g*1000}')" ]; } \
             && [ "$wakes" -lt "$MAX_WAKES" ] && at_prompt; then
             named_target
-            # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
-                # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
                 konsole sendText "You have unread himmel messages: call mcp__himmel-bus__read now."
                 sleep 0.3
                 konsole sendText $'\r'

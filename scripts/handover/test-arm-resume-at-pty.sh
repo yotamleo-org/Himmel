@@ -25,14 +25,11 @@ trap 'rm -rf "$TMP"' EXIT
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
-# keep the real bank-preflight's usage-cache refresh off the live cache.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 unset HIMMEL_HEADROOM_PROXY HEADROOM_BIN ARMAUTOMERGE 2>/dev/null || true
-# Dotenv-read shield: an empty root, so a host .env carrying the
-# ARMAUTOMERGE=1 default cannot turn P4/P5 into a statement about the host.
 mkdir -p "$TMP/dotenv-empty"
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-empty"
 
@@ -62,7 +59,6 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# Scheduler stubs: `at`/`atq` present so schedule_arm takes the at branch.
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SCHED_STUB/atq"
@@ -71,8 +67,6 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$SCHED_STUB/powershell"
 chmod +x "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/powershell"
 export FLEET_PS_CMD="$SCHED_STUB/atq"
 
-# Stub claude: report what it is running under, then idle 2s on stdin. A worker
-# that sees EOF here is the death; a worker that times out is alive.
 STUB_BIN="$TMP/stub-bin"
 mkdir -p "$STUB_BIN"
 cat > "$STUB_BIN/claude" <<'EOF'
@@ -90,21 +84,16 @@ exit 3
 EOF
 chmod +x "$STUB_BIN/claude"
 
-# Extract the at job body from a dry-run and run it the way atd does.
 at_body() {
     env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(future_time)" \
         --handover "$(make_handover)" --dry-run "$@" 2>&1 \
       | awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}'
 }
-run_body() {  # $1 = shell binary, $2 = body, $3 = rec file
+run_body() {
     env PATH="$STUB_BIN:$PATH" CLAUDE_REC="$3" "$1" -c "$2" </dev/null >"$TMP/job.out" 2>&1
 }
 
 HAVE_SCRIPT=0; command -v script >/dev/null 2>&1 && HAVE_SCRIPT=1; HAVE_PTY=$HAVE_SCRIPT
-# Capability probe (macOS): BSD script(1) needs a real tty on its stdin
-# (`tcgetattr/ioctl: Operation not supported`), which a CI runner does not
-# have, so no pty can be made there. Probe through the lib itself: if it cannot
-# run `true` under a pty, the pty-dependent cases below cannot run on this host.
 if [ "$HAVE_SCRIPT" -eq 1 ] && [ -r "$LIB" ]; then
     # shellcheck source=/dev/null
     if ! ( . "$LIB"; _himmel_pty_run true </dev/null >/dev/null 2>&1 ); then
@@ -139,7 +128,6 @@ else
     echo "SKIP P1-P6: script(1) not on PATH"
 fi
 
-# ---- the lib itself: quoting + fallback ------------------------------------
 if [ -r "$LIB" ]; then
     # shellcheck disable=SC1090
     . "$LIB"
@@ -160,7 +148,6 @@ if [ -r "$LIB" ]; then
         fi
     fi
     if [ "$HAVE_SCRIPT" -eq 1 ]; then
-        # The fifo is the session's stdin: create it owner-only, whatever the umask.
         MKF_STUB="$TMP/mkfifo-stub"; mkdir -p "$MKF_STUB"
         export REAL_MKFIFO STUB_LOG="$TMP/mkfifo"
         REAL_MKFIFO=$(command -v mkfifo)
@@ -178,8 +165,6 @@ EOF
         LEFT=0; for _d in "$TMP"/himmel-pty.*; do [ -e "$_d" ] && LEFT=$((LEFT + 1)); done
         assert_eq "Q5b no private fifo dir is left behind" "0" "$LEFT"
 
-        # BSD/macOS dialect (no util-linux in --version): a stub `script` that
-        # takes `-q[e] FILE cmd...`, exits with the child's status only under -e.
         BSD_DIR="$TMP/bsd-script"; mkdir -p "$BSD_DIR"
         cat > "$BSD_DIR/script" <<'EOF'
 #!/bin/sh

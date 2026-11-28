@@ -27,11 +27,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# PROBE_ARM lets a baseline run point at a pristine copy of arm-resume.sh
-# dropped alongside this script (e.g. `git show HEAD:...`), so before/after
-# numbers can be taken without reverting the working tree. It MUST live in
-# this same directory -- arm-resume.sh resolves queue-lock.sh and friends
-# relative to its own location.
 ARM="${PROBE_ARM:-$SCRIPT_DIR/arm-resume.sh}"
 
 REPEAT=1
@@ -51,23 +46,19 @@ done
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 1
 TMP=$(tmpdir) || exit 1
 trap 'rm -rf "$TMP"' EXIT
-# every non-dry-run arm reserves a FLEET_CAP slot; redirect it off
-# the production dir the live fleet counts, and fail the suite if it could leak.
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
-# Scrub inherited GIT_* env before the first git call (check-git-env-scrub).
 . "$SCRIPT_DIR/../lib/git-clean.sh"
 git_env_scrub
 
-# --- hermetic environment (mirrors test-arm-resume-identity.sh) -------------
 HANDOVER_DIR="$TMP/statedocs/handovers"
 mkdir -p "$HANDOVER_DIR"
 export HANDOVER_DIR
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export WORKER_BRIDGE_ROOT="$TMP/bridge"
-export ARM_TEMP_CWD_OK=1     # every fixture lives under $TMP (scheduler stubbed)
-export ARM_SHIPPED_OK=1      # this probe is not the shipped-work gate's subject
+export ARM_TEMP_CWD_OK=1
+export ARM_SHIPPED_OK=1
 mkdir -p "$WORKER_BRIDGE_ROOT/glm-sessions" "$WORKER_BRIDGE_ROOT/claudex-sessions"
 unset QUEUE_LOCK_TAKEOVER QUEUE_LOCK_TTL_SECONDS ARM_DUP_OK SCHED_CREATE_FAIL 2>/dev/null || true
 
@@ -75,8 +66,6 @@ WORK_REPO="$TMP/work-repo"
 mkdir -p "$WORK_REPO"
 git init -q "$WORK_REPO"
 
-# --- stubs ------------------------------------------------------------------
-# Only the binaries an arm actually reaches.
 STUB="$TMP/stub-bin"
 mkdir -p "$STUB"
 cat > "$STUB/at" <<'EOF'
@@ -118,10 +107,6 @@ esac
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/claude"
 
-# python3 counting shim. Appends one line per interpreter spawn -- the first
-# ~70 chars of the program text, enough to identify the call SITE -- then
-# execs the real interpreter so behaviour is unchanged. Resolved by absolute
-# path so the shim cannot find itself.
 REAL_PY3="$(command -v python3 2>/dev/null || true)"
 cat > "$STUB/python3" <<EOF
 #!/usr/bin/env bash
@@ -147,12 +132,8 @@ mk_ho() {
     } > "$p"
 }
 
-# 8h out, same reason the identity suite uses that offset: far enough that no
-# arm here races the minute boundary. --long-gap sanctions the distance.
 FUTURE_TIME=$("$REAL_PY3" -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(hours=8)).strftime("%H:%M"))')
 
-# run_arm <label> <extra-arm-args...> -- times one arm, reports seconds, rc,
-# python3 spawn count and the ARM_PROFILE line.
 run_arm() {
     local label="$1"; shift
     local ho="$HANDOVER_DIR/probe-$label/h.md"
@@ -161,11 +142,6 @@ run_arm() {
     mkdir -p "${db}.atdir"; : > "$db"
     local spawnlog="$TMP/pyspawn-$label.log"; : > "$spawnlog"
     local t0 t1 rc out
-    # --trace: xtrace with an EPOCHREALTIME stamp per command, so the post-run
-    # gap analysis below can name the SLOWEST individual step. ARM_PROFILE's
-    # phase list only covers the five explicitly-instrumented phases; when
-    # those all read ~0s and the arm still takes tens of seconds, the cost is
-    # somewhere they do not reach and only the trace finds it.
     local tracelog=""
     if [ "$TRACE" = "1" ]; then
         tracelog="$TMP/trace-$label.log"

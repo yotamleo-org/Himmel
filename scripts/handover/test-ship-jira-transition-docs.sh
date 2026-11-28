@@ -29,13 +29,12 @@ fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 flat() { tr '\n' ' ' | tr -s ' '; }
-contains() {  # contains <label> <haystack> <needle>  (case-insensitive, fixed, whitespace-flattened)
+contains() {
     if printf '%s\n' "$2" | flat | grep -iF -- "$3" > /dev/null; then pass "$1"; else fail "$1 (missing '$3')"; fi
 }
-absent() {  # absent <label> <haystack> <needle>
+absent() {
     if printf '%s\n' "$2" | flat | grep -iF -- "$3" > /dev/null; then fail "$1 (found '$3')"; else pass "$1"; fi
 }
-# section <file> <heading-regex> -- the body under a heading, up to the next heading of any level
 section() {
     awk -v re="$2" '
         $0 ~ re { f = 1; next }
@@ -48,7 +47,6 @@ for f in "$PREFACE" "$BRIEF" "$CHIEF" "$RUNNING" "$CLAUDEX"; do
     [ -r "$f" ] || { printf 'FAIL - unreadable %s\n' "$f"; exit 1; }
 done
 
-# --- 1. worker-preface.md § Shipping: the rule, both branches -------------------
 ship="$(section "$PREFACE" '^## Shipping')"
 [ -n "$ship" ] || fail 'worker-preface.md has a "## Shipping" section'
 contains 'preface Shipping names the merge script the flag belongs to' "$ship" 'merge-on-green.sh'
@@ -63,43 +61,29 @@ contains 'preface Shipping: the flag closes only the FIRST [KEY] of the PR title
 contains 'preface Shipping keeps the post-merge re-read' "$ship" 're-read the ticket after merge'
 contains 'preface Shipping tells a worker with no completes-ticket line to decide it itself' "$ship" 'decide it yourself'
 
-# --- 2. worker-preface.md § Wrapping up agrees ---------------------------------
 wrap="$(section "$PREFACE" '^## Wrapping up')"
 contains 'preface Wrapping up: a ticket --jira-transition already closed is not closed twice' "$wrap" '--jira-transition'
 absent 'preface Wrapping up no longer tells every worker to close the ticket out unconditionally' "$wrap" 'close the ticket out with the PR number'
-# merge-on-green.sh skips an Epic on purpose (skip=never-touch-type) and
-# when it cannot verify the type (skip=cannot-verify-type); a worker that treated
-# "result was not ok" as "transition it by hand" would override the standing
-# never-touch-Epic invariant.
 contains 'preface Wrapping up: a skip=never-touch-type result is never closed by hand' "$wrap" 'skip=never-touch-type'
 contains 'preface Wrapping up: a skip=cannot-verify-type result is never closed by hand' "$wrap" 'skip=cannot-verify-type'
 contains 'preface Wrapping up: those deliberate skips go to the chief' "$wrap" 'report it to the chief'
 
-# --- 3. worker-brief-template.md: the chief fills the decision in ------------
 brief="$(cat "$BRIEF")"
 contains 'brief template Ship contract carries a completes-ticket: yes|no line' "$brief" 'completes-ticket: yes|no'
 contains 'brief template: yes means the worker passes --jira-transition' "$brief" '--jira-transition'
 contains 'brief template: no means the ticket spans further PRs' "$brief" 'further PRs'
 contains 'brief template explains why the line is load-bearing' "$brief" 'five were closed by hand'
 
-# --- 4. the chief docs restate the merge: keep them in step ---------------
 for pair in "chief-template.md Merges:$CHIEF" "running-a-chief.md Merges:$RUNNING"; do
     label="${pair%%:*}"; file="${pair#*:}"
     merges="$(section "$file" '^## Merges')"
     contains "$label names completes-ticket" "$merges" 'completes-ticket'
     contains "$label names --jira-transition" "$merges" '--jira-transition'
     contains "$label keeps the post-merge re-read of a multi-key PR" "$merges" 're-read'
-    # The MERGED hand-off sentence just above the rule must not tell the worker to
-    # close its ticket unconditionally, or it contradicts completes-ticket: no.
     absent "$label does not tell the worker to close out its ticket unconditionally" "$merges" 'close out its ticket'
     absent "$label does not say the worker closes out its ticket unconditionally" "$merges" 'closes out its ticket'
 done
 
-# --- 5. the initiative runbook's merge step (a fifth site, chief ruling) ---
-# It says to run merge-on-green.sh "exactly, to match the standing allow-rule",
-# so it asserts the runbook mirrors the standing invocation; silent on the
-# conditional flag it would be a false equivalence. A .md, so hook-integrity
-# (scripts/hooks/*.sh only) does not pin it.
 RUNBOOK="$HERE/../hooks/initiative-runbook.md"
 [ -r "$RUNBOOK" ] || { printf 'FAIL - unreadable %s\n' "$RUNBOOK"; exit 1; }
 runbook="$(cat "$RUNBOOK")"
@@ -108,9 +92,6 @@ contains 'initiative runbook: completes-ticket: yes -> pass the flag' "$runbook"
 contains 'initiative runbook: completes-ticket: no -> omit the flag' "$runbook" 'completes-ticket: no'
 contains 'initiative runbook says which mechanism applies when (the ticket step stays for what the flag cannot serve)' "$runbook" 'what the flag cannot serve'
 
-# --- 6. sweep: the claudex preface must not fork the rule -------------------
-# It is concatenated after worker-preface.md (headed-arm-worker.sh), overriding only
-# the coordination channel, so it must neither restate nor contradict the rule.
 absent 'claudex preface does not restate the flag (worker-preface.md is the one site)' "$(cat "$CLAUDEX")" '--jira-transition'
 
 if [ "$fails" -eq 0 ]; then

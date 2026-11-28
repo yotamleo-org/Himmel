@@ -30,9 +30,6 @@ case "$bus_secs" in
     ''|*[!0-9]*) bus_secs=15 ;;
 esac
 
-# bus_bounded <args...> -- run the bus CLI with <args>, output into bus_out.
-# Background + poll, as headed-arm.sh binds: past bus_secs the call gets TERM,
-# one second of grace, then KILL, and returns 124.
 bus_bounded() {
     local tmp pid n=0 rc=0
     tmp="$(mktemp "${TMPDIR:-/tmp}/chief-bus-exec.XXXXXX" 2>/dev/null)" || tmp=/dev/null  # swallow-ok: the output only feeds the WARN text

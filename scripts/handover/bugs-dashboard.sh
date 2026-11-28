@@ -6,7 +6,6 @@
 # epics/ before standalones/); per-item bugs stay in id order.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=/dev/null
@@ -27,9 +26,6 @@ total=0 open=0 rows=""
 while IFS= read -r bf; do
   [ -n "$bf" ] || continue
   item="$(dirname "$bf")"; label="${item#"$root"}"; label="${label#/}"
-  # No 2>/dev/null on the bug.sh subcall or find below: bug.sh already self-guards
-  # a missing file (exit 0, no output), so the only thing a redirect would hide is a
-  # genuine parser/permission failure — which must surface, not read as "no bugs".
   while IFS="$(printf '\t')" read -r id st nf sym; do
     [ -n "$id" ] || continue
     total=$((total+1))

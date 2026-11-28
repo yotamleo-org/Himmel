@@ -87,20 +87,7 @@ fail-fast-ci-quick|ci-quick'
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
 git_env_scrub
 rollup_of() { local line; while IFS= read -r line; do [ "${line%%|*}" = "$1" ] && { printf '%s\n' "${line#*|}"; return 0; }; done <<< "$ROLLUPS"; return 1; }
-# a run with no job rows, or only cancelled/skipped rows and at least one cancelled, was cancelled (a superseded pending sweep has 0 jobs)
 is_cancelled() { awk -F'\t' 'NF {n++} NF && $2=="cancelled" {c++} NF && $2!="cancelled" && $2!="skipped" {o=1} END {exit !(n==0 || (!o && c))}' "$1"; }
-# The chain-s2 reason: a separate mode, entered only when the FIRST argument is --chain-s2, so every
-# invocation below it is untouched. It ALLOWs one merge of origin/main into a GREEN PR whose S2 predecessor has
-# merged. It derives its own evidence, reads no flag and trusts no caller-written plan:
-#   merge-forward-check.sh --chain-s2 <pr> --predecessor <pred> --pr <file> --pr-sha <sha>
-# <pr> must be HEAD's PR (gh pr view --json number,headRefOid on the current branch, its head equal to HEAD). <pred>
-# must be MERGED (gh pr view <pred> --json state,mergeCommit,headRefOid) with its merge commit on origin/main. The
-# pair is rebuilt by chief-kit/chain-graph.py --pair <pred>@<premerge head> <pr> (a fresh cache, the gh seam
-# scrubbed) and planned by chief-kit/chain-plan-core.sh --evidence with <pred> ready: ALLOW only on the line
-# `MERGE-FORWARD <pr> after <pred>`. --chain-plan is dropped: a plan file the caller wrote is never trusted (REFUSE).
-# --pr/--pr-sha: the PR's own CI run, as above.
-# Exit 0 = ALLOW  1 = REFUSE  2 = usage  3 = the predecessor is already in HEAD
-# The graph's jira_links must be ok: an unread Blocks link could hide an H1 pair, so unknown links REFUSE.
 chain_s2() {
   local cpr="" pred="" jobs="" psha="" bad=0 a tip head reds view num hro state moid phead rmoid sd ghead jl out edge line
   for a in "$@"; do
@@ -272,8 +259,6 @@ for f in "$prc" "$bc"; do
 done
 lc_cmd=""; lc_log=""
 if [ -n "$lc" ]; then
-  # the file is bound to THIS merge-base (a copied PR-cases file carries no such header) and
-  # names the command and log that produced it, so the ALLOW line is checkable by the chief.
   lc_mb="$(awk '/^# merge-base /{print $3; exit}' "$lc")"
   lc_cmd="$(awk '/^# command /{sub(/^# command +/, ""); print; exit}' "$lc")"
   lc_log="$(awk '/^# log /{sub(/^# log +/, ""); print; exit}' "$lc")"
@@ -295,11 +280,6 @@ if [ -n "$lc" ]; then
   fi
 fi
 
-# Job identity is the family, not the run's spelling: the shell-unit aggregator is named
-# "shell-unit (dispatch verify) (os)" on a dispatch run, and a shard index differs between a PR
-# run (impacted suites only) and a full main run, so one case lands in different shards. Both are
-# folded to the family name in every input, which makes the existing per-job rules (base red if ANY
-# row is red, latest green only if EVERY row is success, PR case in the base's cases) span all shards.
 nd="$(tmpdir)" || { echo "usage: cannot create a scratch directory" >&2; exit 2; }
 trap 'rm -rf "$nd"' EXIT
 norm() { sed -e 's/^shell-unit (dispatch verify) (/shell-unit (/' -e 's/^\(shell-unit-shard ([^,)]*\), [0-9][0-9]*)/\1)/' "$1" > "$nd/$2" || exit 2; }
@@ -311,7 +291,6 @@ norm "$bc" bc; bc="$nd/bc"
 [ -z "$cover" ] || { norm "$cover" cover; cover="$nd/cover"; }
 [ -z "$lc" ] || { norm "$lc" lc; lc="$nd/lc"; }
 
-# a parse failure here must not read as "nothing red": it is an input error
 if ! reds="$(awk -F'\t' '($2=="failure"||$2=="timed_out"||$2=="startup_failure") && !seen[$1 ""]++ {print $1}' "$pr")"; then
   echo "usage: cannot parse $pr: a failed read must not pass as nothing red" >&2
   exit 2
@@ -319,8 +298,6 @@ fi
 [ -n "$reds" ] || { echo "nothing red on the PR — no merge-forward needed"; exit 3; }
 
 if [ "$nofetch" -eq 1 ]; then
-  # --no-fetch: the claudex developer lane forbids git fetch. Run no fetch and trust only the local origin/main,
-  # which must already contain the --latest-sha run, else it may be older than the run the verdict rests on.
   if ! tip="$(git rev-parse --verify --quiet origin/main)"; then
     echo "usage: no local origin/main in $(pwd): --no-fetch needs the worker's own repo with a fetched origin/main" >&2
     exit 2
@@ -333,8 +310,6 @@ elif ! git fetch --quiet origin main 2>/dev/null || ! tip="$(git rev-parse --ver
   echo "usage: cannot fetch origin main from $(pwd): the --latest-sha check needs the worker's own repo" >&2
   exit 2
 fi
-# main CI is a cron, so the latest completed run is usually behind the tip: it must be ON origin/main
-# (resolved to a full sha: --is-ancestor is reflexive) and, below, at or after the verdict run
 if ! rlsha="$(git rev-parse --verify --quiet "$lsha^{commit}")" || ! git merge-base --is-ancestor "$rlsha" "$tip" 2>/dev/null; then
   echo "REFUSE — the --main-latest run is for $lsha, which is not on origin/main ($tip): only a main run can stand in for latest main. Fetch the newest completed main run; do not merge forward."
   exit 1
@@ -358,8 +333,6 @@ if [ "$psha" != "$head" ]; then
   exit 1
 fi
 
-# only success and failure are completed verdicts whose rows are trusted; cancelled
-# routes to the cover below; none means no run exists, so it must come with an empty file
 case "$bconc" in
   success|failure|cancelled) ;;
   none)
@@ -389,8 +362,6 @@ if is_cancelled "$base" || [ "$bconc" = cancelled ]; then
       echo "REFUSE — the covering run at $csha concluded $cconc, not success or failure: it is not a completed run and proves nothing about the base. Use the next COMPLETED main run; do not merge forward."
       exit 1 ;;
   esac
-  # resolve both range ends to full shas: --is-ancestor is reflexive, so a short sha, S^0 or HEAD~1
-  # naming the merge-base must not slip past a string compare; the ALLOW line names the resolved sha too
   if ! rcsha="$(git rev-parse --verify --quiet "$csha^{commit}")" || ! rcfrom="$(git rev-parse --verify --quiet "$cfrom^{commit}")"; then
     echo "REFUSE — cannot resolve --base-cover-sha $csha or --base-cover-from $cfrom to a commit: a covering range that cannot be read proves nothing. Do not merge forward."
     exit 1
@@ -419,16 +390,12 @@ fi
 
 blocked=""; blocked_jobs=""; rollup_reds=""
 while IFS= read -r job; do
-  # a job name may repeat: base counts if ANY row is red, latest only if EVERY row is success
   b="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2=="failure"||$2=="timed_out"||$2=="startup_failure") {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") && !s {s=$2} END {if (!f && s) print s}' "$base")"
   l="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && $2!="success" {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") {s=1} END {if (!f && s) print "success"}' "$latest")"
   pcases="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") {print $2}' "$prc")"
   if [ -z "$pcases" ] && rollup_of "$job" > /dev/null; then rollup_reds="${rollup_reds:+$rollup_reds
 }$job"; continue; fi
   case "$b" in failure|timed_out|startup_failure) inherited=1 ;; *) inherited=0 ;; esac
-  # the covering run may already hold the fix, so it reads green though the case failed at the
-  # merge-base. Only a covering-run verdict yields to a local reproduction at the merge-base: a completed run
-  # at the merge-base itself is that commit's own verdict. Every one of the PR's failing cases must reproduce.
   local_ok=0; unrepro=""
   if [ "$inherited" -ne 1 ] && [ "$cover_used" -eq 1 ] && [ -n "$lc" ] && [ -n "$pcases" ]; then
     while IFS= read -r c; do

@@ -27,12 +27,11 @@ fails=0
 
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-contains() {  # contains <label> <haystack> <needle>  (case-insensitive, fixed)
+contains() {
     local hit
     hit="$(printf '%s\n' "$2" | grep -iF -- "$3" | head -n 1)"
     if [ -n "$hit" ]; then pass "$1"; else fail "$1 (missing '$3')"; fi
 }
-# before <label> <haystack> <first> <second> -- <first> appears, and earlier than <second>
 before() {
     local a b
     a="$(printf '%s\n' "$2" | tr '\n' ' ' | awk -v n="$3" '{ print index(tolower($0), tolower(n)) }')"
@@ -43,7 +42,6 @@ before() {
         fail "$1 ('$3' at $a must precede '$4' at $b)"
     fi
 }
-# section <file> <heading-regex> -- the body under a heading, up to the next heading of any level
 section() {
     awk -v re="$2" '
         $0 ~ re { f = 1; next }
@@ -56,7 +54,6 @@ for f in "$PREFACE" "$JUDGE" "$CHIEF" "$RUNNING" "$HANDOFF" "$RETASK"; do
     [ -r "$f" ] || { printf 'FAIL - unreadable %s\n' "$f"; exit 1; }
 done
 
-# --- 1. worker-preface.md: the succession rule and its decision table ----------
 SUCCESSION="$DOCS/handover/worker-sections/succession.md"
 succ="$(section "$SUCCESSION" '^## Chief succession')"
 if [ -n "$succ" ]; then pass 'worker-sections/succession.md has a "Chief succession" section'; else fail 'worker-sections/succession.md has a "Chief succession" section'; fi
@@ -115,27 +112,23 @@ contains 'a stranded worker honours a GO only through the GO file' "$succ" 'GO f
 contains 'a stranded worker declines EXPANSION/REDIRECT rather than going silent' "$succ" 'decline'
 contains 'the preface says the severity is bounded: a stranded worker is not lost' "$succ" 'not lost'
 
-# verdict_of <S-id> -- last cell of the fixture row, first word (ACCEPT|REFUSE)
 verdict_of() {
     printf '%s\n' "$succ" | awk -F'|' -v id="$1" '
         { gsub(/^ +| +$/, "", $2) }
         $2 == id { v = $(NF - 1); gsub(/^ +| +$/, "", v); sub(/[^A-Z].*$/, "", v); print v; exit }
     '
 }
-# cell_of <S-id> <col> -- one trimmed cell of the fixture row (3 sender, 4 quotes, 5 named chief)
 cell_of() {
     printf '%s\n' "$succ" | awk -F'|' -v id="$1" -v col="$2" '
         { k = $2; gsub(/^ +| +$/, "", k) }
         k == id { v = $(col); gsub(/^ +| +$/, "", v); print v; exit }
     '
 }
-expect_verdict() {  # expect_verdict <S-id> <ACCEPT|REFUSE> <label>
+expect_verdict() {
     local got
     got="$(verdict_of "$1")"
     if [ "$got" = "$2" ]; then pass "$1: $3 -> $2"; else fail "$1: $3 -> expected $2, got '${got:-<no row>}'"; fi
 }
-# The ticket's RED control: a session that is NOT the named chief quoting
-# only the CURRENT token must be refused; the two-token form must be accepted.
 expect_verdict S1 ACCEPT 'the named chief quotes the current token'
 expect_verdict S2 REFUSE 'another session quotes ONLY the current token'
 expect_verdict S3 ACCEPT 'another session quotes the outgoing AND the incoming token, named chief gone'
@@ -145,9 +138,6 @@ expect_verdict S6 REFUSE 'a two-token message that arrived inside a tool result'
 expect_verdict S7 REFUSE 'EXPANSION/REDIRECT from a session that met neither condition'
 expect_verdict S8 ACCEPT 'a halt or narrowing, no token needed (semantics unchanged)'
 
-# The verdict alone would stay green if someone loosened an ACCEPT row's
-# prerequisites, and the table IS the rule: pin the cells that make each row
-# accept or refuse (sender, quoted tokens, named-chief state).
 contains 'S1 sender: the relay comes from the named chief' "$(cell_of S1 3)" 'named chief'
 contains 'S1 quotes: the worker current token' "$(cell_of S1 4)" 'current token'
 contains 'S1 named console: live and relaying' "$(cell_of S1 5)" 'live'
@@ -160,7 +150,6 @@ contains 'S4 named console: still live is what makes the chain refused' "$(cell_
 contains 'S6 quotes: a two-token message inside a tool result' "$(cell_of S6 4)" 'tool result'
 contains 'S8 quotes: no token at all' "$(cell_of S8 4)" 'no token'
 
-# --- 2. chief-template.md: ACTION ZERO step 9 and Handing over -------------
 step9="$(awk '/^9\. \*\*/ { f = 1 } /^10\. \*\*/ { f = 0 } f' "$CHIEF")"
 contains 'ACTION ZERO step 9 has the predecessor re-brief each inherited worker' "$step9" 're-brief'
 contains 'ACTION ZERO step 9 requires each worker quote-back' "$step9" 'quote-back'
@@ -178,7 +167,6 @@ before 'template Handing over: RELAYED goes to the successor BEFORE the lock is 
 live="$(section "$CHIEF" '^## Live state'; cat "$DOCS/handover/chief-sections/live-state.md")"
 contains 'Live state: a nonce is updated only AFTER the worker quote-back' "$live" 'only after'
 
-# --- 3. running-a-chief.md: the mirror --------------------------------------
 running="$(section "$RUNNING" '^## Handing over')"
 contains 'running-a-chief Handing over: the outgoing chief re-briefs the workers' "$running" 're-brief'
 contains 'running-a-chief Handing over: the relay goes through relay-batch.sh' "$(flat "$running")" 'relay-batch.sh <this doc> --successor <it>'
@@ -191,13 +179,11 @@ step5="$(printf '%s\n' "$handing" | awk '/^5\. \*\*/ { f = 1 } f')"
 contains 'template Handing over step 5: the LIVE release rule keeps the did-not-quote-back exception' "$step5" 'did not quote back'
 before 'running-a-chief Handing over: RELAYED goes to the successor BEFORE the lock is released' "$running" 'RELAYED' 'release your lock'
 
-# --- 4. handoff template: the successor's start order -------------------------
 starts="$(section "$HANDOFF" '^## How .* starts')"
 contains 'handoff "How starts": asks the predecessor to re-brief' "$starts" 're-brief'
 before 'handoff "How starts": LIVE is sent only after the predecessor RELAYED line' "$starts" 'RELAYED' '{{LETTER}} LIVE'
 contains 'handoff "How starts": LIVE may name the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
 
-# --- 5. threat model ------------------------------------------------------------
 retask="$(section "$RETASK" '^## .*[Ss]uccession')"
 if [ -n "$retask" ]; then pass 'retask-channel.md records the succession case'; else fail 'retask-channel.md records the succession case'; fi
 contains 'retask-channel.md: the two-token form and why replay of one token fails' "$retask" 'replay'
@@ -214,9 +200,6 @@ contains 'retask-channel.md: relay (1) is from the session the worker last accep
 contains 'retask-channel.md: chain (2) tests the session the worker last accepted' "$(flat "$retask")" 'the chief the worker last accepted is no longer in `ListAgents`'
 
 RETASK_TEXT="$(cat "$RETASK")"
-# A relay MAY keep the worker's token: an unrotated relay is
-# valid and terminal, the fresh token adds no authentication, and only the chain
-# still needs both tokens. Prose the worker reasons from, so pin each claim.
 contains 'preface: a relay with no fresh token is complete and valid' "$succ" 'complete and valid'
 contains 'preface: with no fresh token the worker keeps the one it holds' "$succ" 'keep the one you hold'
 contains 'preface: the worker is fully authenticated without rotating' "$succ" 'fully authenticated'
@@ -226,9 +209,6 @@ contains 'S1 quotes: the fresh token is optional' "$(cell_of S1 4)" 'fresh one i
 contains 'S1 verdict: keep your token if none came' "$(cell_of S1 6)" 'keep your token'
 contains 'retask-channel.md: the relay definition makes the fresh token optional' "$RETASK_TEXT" 'fresh one is optional'
 
-# No doc may still assert the retired field state: the tick cannot observe
-# strandedness, so a doc that says it reads `nonces=STRANDED` describes a
-# tick that no longer exists.
 stale=""
 for f in "$PREFACE" "$CHIEF" "$RUNNING" "$HANDOFF" "$RETASK"; do
     hit="$(grep -F -- 'nonces=STRANDED' "$f" | head -n 1)"
@@ -238,32 +218,19 @@ if [ -z "$stale" ]; then pass 'no succession doc still names nonces=STRANDED'; e
 contains 'chief-template Live state: names the RELAYED and UNCONFIRMED reads' "$live" 'nonces=RELAYED'
 contains 'running-a-chief: an unrotated relay that the worker accepted reads RELAYED, not an incident' "$running" 'RELAYED'
 contains 'retask-channel.md: the tick reads the worker own bullet, never asserts strandedness' "$retask" 'never asserts'
-# the template states whether prose is allowed on the workers: line and
-# what a malformed entry reads as, so the doc and tick.sh's parser agree.
 contains 'chief-template Live state: prose on the workers: line is permitted and read as prose' "$live" "Prose is permitted on the \`workers:\` line"
 contains 'chief-template Live state: a malformed entry reads livestate=MALFORMED, never dropped' "$live" 'livestate=MALFORMED:<label>'
-# the template states that the workers: block may wrap and where it
-# ends, in the words tick.sh's awk enforces (first blank line or next field: line).
 contains 'chief-template Live state: the workers: block may wrap' "$live" "The \`workers:\` block may wrap"
 contains 'chief-template Live state: the block ends at the first blank line or the next field: line' "$live" "up to the first blank line or the next \`field:\` line"
 contains 'chief-template Live state: a list-marker line also ends the block' "$live" 'or the first list-marker'
 contains 'chief-template Live state: the blank line before the detail is load-bearing' "$live" 'the blank line before the per-worker detail is load-bearing'
 
-# --- 6. the chief-side text agrees with the preface ------------
-# chief.sh next copies chief-template.md into the successor stub and
-# chief-handoff-template.md into the HANDOFF, so wording that still told the
-# successor to mint and rotate a fresh nonce per worker (the pre-#967 rule) was
-# reproduced into every stub and hand-patched by each chief in turn. Pin the
-# stale shapes ABSENT and the preface's rule (a relay MAY keep the worker's token;
-# rotation is optional) PRESENT.
-absent() {  # absent <label> <haystack> <regex>  (case-insensitive, whitespace-normalised)
+absent() {
     local hit
     hit="$(printf '%s\n' "$2" | tr '\n' ' ' | tr -s ' ' | grep -iE -- "$3" | head -n 1)"
     if [ -z "$hit" ]; then pass "$1"; else fail "$1 (stale text matches '$3')"; fi
 }
 
-# Control: the pattern must be able to fire on the retired wording, or every
-# `absent` below is vacuous.
 retired_step9='So, per worker: mint a fresh B-<worker>-<hex> token, hand it to the predecessor, and ask it'
 retired_starts='Rotate nonces to B-<worker>-<hex>, quoting each A token verbatim'
 retired_step4='The successor hands you a fresh token per worker (ACTION ZERO step 9)'
@@ -304,17 +271,6 @@ absent 'handoff "How starts" does not tell the successor to rotate nonces' "$sta
 contains 'handoff "How starts": a relay MAY keep the worker token' "$(flat "$starts")" 'MAY keep'
 contains 'handoff "How starts": a worker is the successor only once it has quoted back' "$(flat "$starts")" 'only once it has quoted back'
 
-# --- 7. the preface lock instruction is not a fill-in-the-blank --
-# The prefaces once told every worker to run
-# `HANDOVER_DIR=<root> bash <repo>/scripts/handover/queue-lock.sh acquire <doc>`.
-# Two of four workers filled `<root>` or `<doc>` wrongly and their locks landed
-# under a key `status`/`--sweep` cannot see. The launcher already exports the
-# right HANDOVER_DIR into every worker, so a worker-facing lock instruction must not
-# invite a prefix or an unfilled `<root>`, and must say <doc> is absolute.
-# Scope: an env-prefixed queue-lock.sh INVOCATION, not any mention of the
-# variable (the preface explains why it is not typed). chief-template.md is
-# excluded from the prefix check on purpose: it substitutes and quotes the
-# root and only runs the read-only `status`.
 prefix_shape='HANDOVER_DIR=[^ ]+ +bash +[^ ]*queue-lock\.sh'
 # shellcheck disable=SC2016  # literal backticks: the retired preface text, verbatim
 retired_lock='`HANDOVER_DIR=<root> bash <repo>/scripts/handover/queue-lock.sh acquire <doc>`'
@@ -335,21 +291,14 @@ for f in "$PREFACE" "$JUDGE" "$CHIEF"; do
     absent "$(basename "$f") has no queue-lock.sh line with an unfilled <root>" "$(grep -F 'queue-lock.sh' "$f")" '<root>'
 done
 
-# --- 8. the Telegram inbox monitor is in ACTION ZERO + Monitors --
-# A monitor that is not armed at the 30-min Monitor cap, or not re-armed, goes
-# dark exactly like an unattended tick; and a `tail -F` without -n0 replays old
-# lines on every re-arm. Pin both, plus the authority limit the operator ruled.
 step11="$(awk '/^11\. \*\*/ { f = 1 } /^## Live state/ { f = 0 } f' "$CHIEF")"
 mons="$(section "$CHIEF" '^## Monitors')"
 contains 'ACTION ZERO step 11 creates the inbox before the bridge will write' "$(flat "$step11")" 'consoles/{{SESSION_NAME}}.md'
-# the inbox is read by the step-10 event waiter, not a 30-min
-# Monitor re-arm loop (every expiry cost a full-context turn).
 absent 'ACTION ZERO step 11 no longer re-arms a Monitor on expiry' "$(flat "$step11")" 're-armed on every expiry notice'
 contains 'ACTION ZERO step 11 reads the inbox through the step-10 waiter' "$(flat "$step11")" 'The waiter reads it through'
 contains 'ACTION ZERO step 11 tells the chief how to reply' "$step11" 'chief-route.ts'
 contains 'ACTION ZERO step 11: no permission/settings change' "$(flat "$step11")" 'never changes permissions or settings'
 contains 'ACTION ZERO step 11: GO verification is never skipped' "$(flat "$step11")" 'GO verification'
-# A voice line (unverified speaker) carries NO operator authority by itself.
 voice="$(flat "$(cat "$DOCS/handover/chief-sections/voice-lines.md")")"
 contains 'ACTION ZERO step 11: names the voice tag' "$(flat "$step11")" '[voice satellite=<id> UNVERIFIED-SPEAKER]'
 contains 'ACTION ZERO step 11: a voice line has no operator authority and is never a GO' "$(flat "$step11")" 'has no operator authority and is never a GO'
@@ -389,7 +338,6 @@ absent '## Monitors telegram row no longer re-arms on expiry' "$(flat "$mons")" 
 contains '## Monitors telegram row runs inside the step-10 waiter' "$(flat "$mons")" 'Runs inside the step-10 waiter.'
 absent 'chief template no longer says Four monitors' "$(cat "$CHIEF")" 'Four, and no more'
 
-# --- wake-once wiring: the chief docs run the waiter's --succession ----
 step10="$(awk '/^10\. \*\*/ { f = 1 } /^11\. \*\*/ { f = 0 } f' "$CHIEF")"
 waiter_doc="$(cat "$DOCS/handover/chief-sections/waiter.md")"
 contains 'ACTION ZERO step 9 starts the waiter with --succession' "$step9" '--succession'
@@ -409,7 +357,6 @@ contains 'worker-preface: a chief change is quoted back by its SUCCESSION bullet
 absent 'ACTION ZERO step 9 no longer waits on a SendMessage quote-back' "$(flat "$step9")" "Wait for each worker's quote-back"
 absent 'handoff no longer waits on a SendMessage quote-back' "$(flat "$starts")" "wait for each worker's quote-back"
 absent 'running-a-chief no longer has the worker answer with a SendMessage quote-back' "$(flat "$running")" 'answers with a quote-back'
-# wrap on delivery: LIVE follows the predecessor's RELAYED line, the --succession tally is informational
 contains 'ACTION ZERO step 9: LIVE is sent on the predecessor RELAYED line' "$step9" 'RELAYED'
 absent 'template Handing over: the outgoing chief no longer waits for each quote-back' "$(flat "$handing")" "Wait for each quote-back"
 contains 'template Handing over: the outgoing chief sends RELAYED to the successor' "$handing" 'RELAYED <n> of <m>'
@@ -418,7 +365,6 @@ contains 'ACTION ZERO step 9: the succession wake is informational' "$step9" 'in
 contains 'waiter section: the succession wake is informational' "$waiter_doc" 'informational'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'waiter section: the relay-on-live wake carries the RELAYED line' "$(flat "$waiter_doc")" '`RELAYED <n> of <m>`'
-# a relay that failed or did not resolve is relayed by hand before the predecessor wraps
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'Handing over step 4: FAILED-INBOX and UNRESOLVED are relayed by hand too' "$(flat "$step4")" '`FAILED-INBOX` and `UNRESOLVED` too'
 before 'Handing over step 5: workers LIVE names as not relayed are relayed before the wrap' "$(flat "$step5")" 'Relay any worker it names as not relayed' 'wrap with'
@@ -438,7 +384,6 @@ contains 'running-a-chief Handing over: on relay-failed every worker with no del
 contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
 before 'running-a-chief Handing over: workers LIVE names as not relayed are relayed before the wrap' "$(flat "$running")" 'Relay each worker it names as not relayed' 'Wrap only with no subagent'
 
-# relay on live is the default: `next` always leaves the marker, --no-relay-on-live opts out
 contains 'Handing over step 4: ListAgents confirms the successor before the relay' "$step4" 'ListAgents'
 contains 'Handing over step 4: the relay ends with the RELAYED message' "$step4" 'RELAYED'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
@@ -450,7 +395,6 @@ contains 'retask-channel Order: the outgoing chief relays on live by default' "$
 absent 'handoff "How starts": no wake-only LIVE condition' "$(flat "$starts")" 'Only on WAKE succession complete'
 absent 'ACTION ZERO step 9 carries no EXPANSION or REDIRECT gate' "$(flat "$step9")" 'EXPANSION or REDIRECT'
 
-# --- 9. ACTION ZERO is one batched turn --------------------------------------
 step1="$(awk '/^1\. \*\*/ { f = 1 } /^2\. \*\*/ { f = 0 } f' "$CHIEF")"
 step1flat="$(flat "$step1")"
 contains 'ACTION ZERO step 1 names action-zero.sh with --acquire --render-workers' "$step1flat" 'action-zero.sh" --doc'
@@ -476,7 +420,6 @@ az_text="$(printf '%s\n' "$step1" | awk '/^   - / { f = 0 } /^[^ ]/ && NR > 1 { 
 contains 'ACTION ZERO step 1: the action-zero.sh call stays foreground' "$(flat "$az_text")" 'foreground'
 contains 'ACTION ZERO step 1: the action-zero.sh call keeps --acquire --render-workers' "$(flat "$az_text")" '--acquire --render-workers'
 
-# --- 10. the operator types /chief, on Telegram and in Claude Code ------------
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'template step 11: the operator writes the Telegram verb /chief' "$(cat "$CHIEF")" '`/chief {{SESSION_NAME}} <text>`'
 absent 'template step 11: the Telegram verb is no longer /console' "$(cat "$CHIEF")" '`/console [{][{]SESSION_NAME'
@@ -486,7 +429,6 @@ absent 'running-a-chief: the Telegram verb is no longer /console' "$(cat "$RUNNI
 absent 'template: the start and handover commands are /chief new and /chief next --arm' "$(cat "$CHIEF")" '/console (new|next --arm)( |`)'
 absent 'running-a-chief: the start and handover commands are /chief new and /chief next' "$(cat "$RUNNING")" '/console (new|next)( |`)'
 
-# --- 11. machine markers travel by bullet only --------------------------------
 CLAUDEX="$DOCS/handover/worker-preface-claudex.md"
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'preface: LIVE, RESOLVED, CHECKPOINT, WRAPPED and READY are bullets only' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" '`LIVE`, `RESOLVED`, `CHECKPOINT`, `WRAPPED` and `READY <pr> <full head> GREEN` are bullets only, never a message'
@@ -499,7 +441,6 @@ absent 'claudex preface: no milestone goes by bus as before' "$(cat "$CLAUDEX")"
 contains 'chief template: the wake digest line' "$(cat "$CHIEF")" 'absorbed since last wake'
 # shellcheck disable=SC2016  # literal backticks in the regex, nothing to expand
 absent 'chief template: no worker WRAPPED/MERGED message to file by hand' "$(cat "$CHIEF")" "Write each worker's .MERGED. or .WRAPPED. message"
-# Pins against over-deletion: these pass on main and must stay.
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'pin: decisions, questions and blockers still go by SendMessage' "$(tr '\n' ' ' < "$PREFACE" | tr -s ' ')" 'decision, question, blocker and permission problem by `SendMessage`'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand

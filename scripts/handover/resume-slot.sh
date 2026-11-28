@@ -49,22 +49,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# python3 hang armor: the Windows Store python3 stub can wedge
-# (ignores SIGTERM, orphan child holds the $() pipe). This script sits on
-# the resume-critical path — arm-resume --time smart calls it — so every
-# python call goes through the shared armor.
 # shellcheck source=../lib/py-armor.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/py-armor.sh"
 
-# Shipped default stays 90: the threshold is how much runway is
-# left to write a handover before the bank walls, so the conservative value is
-# the right default for adopters. An operator who wants a tighter wall sets
-# RESUME_SLOT_THRESHOLD in their environment (and, separately,
-# AUTO_ARM_THRESHOLD for the watchdog wall — the two are independent).
 THRESHOLD_DEFAULT=90
 THRESHOLD="${RESUME_SLOT_THRESHOLD:-$THRESHOLD_DEFAULT}"
-THRESHOLD_FROM_ENV=1   # cleared by an explicit --threshold flag below
+THRESHOLD_FROM_ENV=1
 BUFFER_MIN=4
 CACHE_PATH="/tmp/claude/statusline-usage-cache.json"
 MAX_AGE_SEC=300
@@ -87,16 +78,6 @@ SEPARATE wall — raising one does not raise the other.
 EOF
 }
 
-# A two-arg option given with no value would reach `shift 2` with one arg left;
-# that returns nonzero and `set -e` kills the script with rc 1 and NO message —
-# so arm-resume's relay prints an EMPTY error, the exact failure this script's
-# error contract exists to prevent (see the rc relay at the bottom). Fail with
-# a usage line instead. Called as `_need_val "$@"`, so $1 is the option and $2
-# its value, if any.
-# A following token that is itself an option (`--threshold --emit epoch`) is a
-# missing value too: it would be swallowed as the value, and the REAL next arg
-# then fails as "unknown arg", pointing at the wrong token. No option here takes
-# a value that starts with `--`, so rejecting that shape is safe.
 _need_val() {
     if [ $# -lt 2 ]; then
         echo "ERR resume-slot: $1 needs a value" >&2; usage >&2; exit 1
@@ -126,20 +107,9 @@ done
 case "$EMIT" in hhmm|epoch|iso|reason|all) ;; *)
     echo "ERR resume-slot: --emit must be hhmm|epoch|iso|reason|all, got: $EMIT" >&2; exit 1 ;;
 esac
-# Numeric AND in range 0-100. The range check is not pedantry: a
-# syntactically-numeric but out-of-range value — `RESUME_SLOT_THRESHOLD=970`,
-# a fat-finger for 97 — makes every window's 0-100% utilization compare as
-# headroom, so `--time smart` picks ASAP and relaunches straight back into a
-# walled bank. As an env var that misconfiguration is PERSISTENT: it would
-# apply silently to every arm, including the auto-arm watchdog's, which is
-# exactly when parking at the reset matters. awk does the compare because the
-# threshold may be fractional and bash arithmetic is integer-only.
 if ! [[ "$THRESHOLD" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
    || ! awk -v t="$THRESHOLD" 'BEGIN { exit !(t >= 0 && t <= 100) }'; then
     if [ "$THRESHOLD_FROM_ENV" -eq 1 ]; then
-        # A typo'd RESUME_SLOT_THRESHOLD must not break the resume-critical
-        # path — fall back silently to the shipped default, mirroring the
-        # auto-arm-on-cap.sh:186 contract. An explicit FLAG typo still errors.
         THRESHOLD="$THRESHOLD_DEFAULT"
     else
         echo "ERR resume-slot: --threshold must be a number in 0-100, got: $THRESHOLD" >&2; exit 1
@@ -158,7 +128,6 @@ if [ ! -f "$CACHE_PATH" ]; then
     exit 2
 fi
 
-# Freshness check (skip if --max-age 0). Mirrors cap-reset-time.sh.
 if [ "$MAX_AGE_SEC" -gt 0 ]; then
     cache_mtime=$(py_armor_mtime "$CACHE_PATH")
     if [ -z "$cache_mtime" ]; then
@@ -173,12 +142,6 @@ if [ "$MAX_AGE_SEC" -gt 0 ]; then
     fi
 fi
 
-# a cache stamped by a different account is unusable here for
-# the same reason a stale cache is — don't arm/wait on someone else's
-# numbers. Mirrors the python die() contract below (exit 2, "ERR
-# resume-slot: ..." on stderr, empty stdout) without touching the python
-# block. A missing/unreadable helper degrades to "can't tell", which this
-# treats the same as a mismatch.
 IDLIB="$SCRIPT_DIR/../lib/usage-cache-identity.sh"
 # shellcheck source=../lib/usage-cache-identity.sh
 if ! { [ -r "$IDLIB" ] && . "$IDLIB"; } 2>/dev/null; then
@@ -189,15 +152,6 @@ if usage_cache_account_mismatch "$CACHE_PATH"; then
     exit 2
 fi
 
-# All the decision logic lives in one python3 block: parse the two windows,
-# compare utilization (floats) to the threshold, and emit the chosen target.
-# python3 is a required-env tool; keeping ISO parsing + float
-# compare + epoch math in one place avoids brittle bash float handling. The
-# block OWNS its error reporting (clean ERR lines to stderr, no traceback) and
-# exits 2 on any unusable-cache condition; the bash wrapper just relays the rc.
-# py_armor_capture caps the call AND routes stdout through a
-# file instead of $() — a wedged Store stub becomes a visible nonzero rc
-# (124/137), never an indefinite hang of the smart resolver.
 set +e
 py_armor_capture - "$CACHE_PATH" "$THRESHOLD" "$BUFFER_MIN" "$EMIT" <<'PY'
 import json, sys, time
@@ -328,12 +282,6 @@ sys.stdout.write(out + "\n")
 PY
 rc=$?
 set -e
-# python OWNS its diagnostics: on failure it already wrote a clean
-# "ERR resume-slot: ..." line to stderr (which flows straight to the terminal,
-# uncaptured), so just relay its exit code. EXCEPT rc=124/137 — the armor
-# killing a wedged interpreter means python never ran far enough to report,
-# so the wrapper owns that one ERR line (otherwise arm-resume's relay shows
-# an empty error). On success $PY_ARMOR_OUT holds the result.
 if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "ERR resume-slot: python3 timed out/killed (rc=$rc — wedged interpreter?)" >&2

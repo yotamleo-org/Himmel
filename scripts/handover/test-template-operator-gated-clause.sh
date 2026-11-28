@@ -24,9 +24,6 @@ fail=0
 ok() { pass=$((pass + 1)); echo "[OK] $1"; }
 ko() { fail=$((fail + 1)); echo "[FAIL] $1"; }
 
-# The canonical clause. Byte-identical in every *-next-session.md template.
-# Quoted here-doc: nothing inside is expanded, so the backticks and $ below are
-# literal text.
 CLAUSE=$(cat <<'CLAUSE_EOF'
 ## Operator-Gated Wrap
 
@@ -49,8 +46,6 @@ operator instead of assuming you are gone.
 CLAUSE_EOF
 )
 
-# Second canonical clause: the claudex inbox-hook preface,
-# byte-identical in every *-next-session.md template alongside CLAUSE above.
 CLAUSE2=$(cat <<'CLAUSE2_EOF'
 ## Chief Rulings
 
@@ -64,8 +59,6 @@ the record — check it, don't wait on it.
 CLAUSE2_EOF
 )
 
-# Positive control: a broken here-doc would leave a clause empty and make
-# every containment check below vacuously true.
 clause_lines=$(printf '%s\n' "$CLAUSE" | wc -l)
 if [ "$clause_lines" -ge 16 ]; then
   ok "canonical clause loaded ($clause_lines lines)"
@@ -95,7 +88,6 @@ if [ "${#templates[@]}" -eq 0 ]; then
 fi
 ok "found ${#templates[@]} next-session templates"
 
-# Contiguous-block containment, CRLF-tolerant (templates land on Windows too).
 carries_clause() {
   local body
   body=$(tr -d '\r' < "$1")
@@ -126,8 +118,6 @@ for t in "${templates[@]}"; do
   fi
 done
 
-# The launch preamble is the single copy every armed run reads, so it carries
-# the same operator-gated wrap clause.
 AFK_DOC="$ROOT/docs/handover/afk-mode.md"
 if carries_clause "$AFK_DOC"; then
   ok "docs/handover/afk-mode.md carries the operator-gated wrap clause"
@@ -135,7 +125,6 @@ else
   ko "docs/handover/afk-mode.md is MISSING the clause (or it has drifted from the canonical text in this suite)"
 fi
 
-# Negative control: prove the check can actually fail.
 tmp=$(mktemp "${TMPDIR:-/tmp}/clause-negctrl.XXXXXX") || { ko "negative control: mktemp failed"; echo "Total: pass=$pass fail=$fail"; exit 1; }
 printf 'no clause here\n' > "$tmp"
 if carries_clause "$tmp"; then
@@ -148,7 +137,6 @@ if carries_clause2 "$tmp"; then
 else
   ok "negative control: clause-free file correctly reported as missing the Chief Rulings clause"
 fi
-# Mutation control: one word changed in a copy of the clause must fail the check.
 mut=$(mktemp "${TMPDIR:-/tmp}/clause-mutctrl.XXXXXX") || { ko "mutation control: mktemp failed"; echo "Total: pass=$pass fail=$fail"; exit 1; }
 printf '%s\n' "$CLAUSE" | sed 's/at once/eventually/' > "$mut"
 if carries_clause "$mut"; then

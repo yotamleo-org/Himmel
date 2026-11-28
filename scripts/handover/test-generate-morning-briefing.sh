@@ -7,33 +7,18 @@
 # "In-flight WIP", "Stale worktrees", "Moved to Done", "TL;DR", "Suggested order").
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# lead_of <report> — the four leading answers: everything before "## TL;DR".
 lead_of() { sed '/^## TL;DR/q' <<< "$1"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPT_DIR/generate-morning-briefing.sh"
 
-# Hermetic: neutralize env the script reads, so an operator's exported
-# MORNING_REPORT_LLM (would flip on --llm → a real claude call mid-suite) or
-# FORGE (would override the per-test remote-URL forge detection) can't leak in.
 export MORNING_REPORT_LLM=0
 unset FORGE 2>/dev/null || true
-# Hermetic: running the suite inside Codex would trip the --llm no-fork guard.
 unset CODEX_THREAD_ID 2>/dev/null || true
-# Hermetic: the shift-spend reader and the worker-doc scan read the operator's real ledgers and
-# handover root; empty means "no such input" unless a test names one.
 export MORNING_SHIFT_SPEND_CMD=""
 export MORNING_WAITING_DIR=""
-# The shift record (shifts.jsonl) and the shift helper: empty means no such input unless a test names one.
 export SHIFTS_FILE=""
 export MORNING_SHIFT_CMD=""
 export CLIP_FUNNEL_VAULT=""
@@ -65,7 +50,6 @@ assert_absent() {
 
 TMP_ROOT=$(mktemp -d)
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
-# Hermetic: the operator's real failure-review digests must not leak in.
 export HIMMEL_FAILURE_REVIEW_DIR="$TMP_ROOT/failure-review"
 mkdir -p "$TMP_ROOT/emptyroot"; : > "$TMP_ROOT/emptyroot/.env"
 export GH_READ_ENV_ROOT="$TMP_ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
@@ -74,8 +58,6 @@ mkdir -p "$TMP_ROOT/emptyconf" "$TMP_ROOT/emptycache"
 export HIMMEL_CONFIG_DIR="$TMP_ROOT/emptyconf" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror"
 export HIMMELCTL_CACHE_DIR="$TMP_ROOT/emptycache" GIT_CONFIG_GLOBAL="$TMP_ROOT/emptygitconfig" GIT_CONFIG_NOSYSTEM=1
 unset HANDOVER_DIR HIMMEL_CHIEF_DOC HIMMEL_BUCKET_DIR TRACKER JIRA_PROJECT_KEY GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS 2>/dev/null || true
-
-# Fake gh + jira + claude CLIs -----------------------------------------
 
 FAKE_GH="$TMP_ROOT/gh-fake.sh"
 cat >"$FAKE_GH" <<'FAKE'
@@ -146,7 +128,7 @@ LLM TL;DR line two
 1. LLM-suggested first
 <<<ORDER_END>>>
 <<<BACKLOG_BEGIN>>>
-**theme A** — HIMMEL-801
+**theme A** — ACME-801
 <<<BACKLOG_END>>>
 trailing chrome
 OUT
@@ -154,8 +136,6 @@ exit 0
 FAKE
 chmod +x "$FAKE_CLAUDE"
 
-# Partial fake: emits ONLY the TLDR block (ORDER + BACKLOG sentinels absent) —
-# exercises per-block fail-open (TLDR from LLM, ORDER + BACKLOG fall back).
 FAKE_CLAUDE_PARTIAL="$TMP_ROOT/claude-partial.sh"
 cat >"$FAKE_CLAUDE_PARTIAL" <<'FAKE'
 #!/usr/bin/env bash
@@ -168,7 +148,6 @@ exit 0
 FAKE
 chmod +x "$FAKE_CLAUDE_PARTIAL"
 
-# ORDER block whose first line is blank: the lead's next step is the first nonblank line.
 FAKE_CLAUDE_BLANK="$TMP_ROOT/claude-blank-order.sh"
 cat >"$FAKE_CLAUDE_BLANK" <<'FAKE'
 #!/usr/bin/env bash
@@ -183,8 +162,6 @@ exit 0
 FAKE
 chmod +x "$FAKE_CLAUDE_BLANK"
 
-# Failing gh fake: the all-state PR query (no --search) exits non-zero, to
-# exercise the pr_map_ok=0 reachability path (gh down != clean garden).
 FAKE_GH_FAIL="$TMP_ROOT/gh-fail.sh"
 cat >"$FAKE_GH_FAIL" <<'FAKE'
 #!/usr/bin/env bash
@@ -200,7 +177,6 @@ exit 0
 FAKE
 chmod +x "$FAKE_GH_FAIL"
 
-# Setup a tmp git repo with a marker SHA + 3 commits referencing tickets.
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
     git init -q "$REPO"
@@ -212,16 +188,14 @@ git init -q --initial-branch=main "$REPO" 2>/dev/null || {
     git branch -m main 2>/dev/null || true
     MARKER=$(git rev-parse HEAD)
     echo "$MARKER" > "$TMP_ROOT/MARKER"
-    git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "feat(scope): HIMMEL-901 add A"
-    git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "fix(scope): HIMMEL-902 bug B"
+    git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "feat(scope): ACME-901 add A"
+    git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "fix(scope): ACME-902 bug B"
     git -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "chore: nothing"
 )
-# Forge seam: the merged-PR section is gated to a github origin.
 git -C "$REPO" remote add origin https://github.com/test/test.git
 MARKER=$(cat "$TMP_ROOT/MARKER")
 
-# Two extra worktrees: one keyed to an In-Progress ticket, one unkeyed.
-git -C "$REPO" worktree add -q -b feat/himmel-901-thing "$TMP_ROOT/wt901" >/dev/null 2>&1 || true
+git -C "$REPO" worktree add -q -b feat/acme-901-thing "$TMP_ROOT/wt901" >/dev/null 2>&1 || true
 git -C "$REPO" worktree add -q -b feat/random-slug      "$TMP_ROOT/wtrand" >/dev/null 2>&1 || true
 
 run_script() {
@@ -235,12 +209,10 @@ run_script() {
     )
 }
 
-# Test 1: default run, all sections (🌅 schema) -----------------------
-
 echo "TEST: default run produces the morning-report schema"
 OUT_DEFAULT="$TMP_ROOT/out1.md"
-out=$(FAKE_GH_PR_JSON='[{"number":42,"title":"feat(scope): HIMMEL-901 add A","mergedAt":"2026-05-25T00:00:00Z"}]' \
-    FAKE_JIRA_DONE_OUT=$'HIMMEL-901\tTask\tDone\tAdd A' \
+out=$(FAKE_GH_PR_JSON='[{"number":42,"title":"feat(scope): ACME-901 add A","mergedAt":"2026-05-25T00:00:00Z"}]' \
+    FAKE_JIRA_DONE_OUT=$'ACME-901\tTask\tDone\tAdd A' \
     run_script --since "$MARKER" --out "$OUT_DEFAULT")
 file=$(cat "$OUT_DEFAULT")
 assert_contains "header"             "Morning Report"               "$file"
@@ -252,19 +224,14 @@ assert_contains "wip section"        "In-flight WIP"                "$file"
 assert_contains "stale section"      "Stale worktrees"              "$file"
 assert_contains "order section"      "Suggested order"              "$file"
 assert_contains "PR row #42"         "#42"                          "$file"
-assert_contains "commit cited"       "HIMMEL-901"                   "$file"
+assert_contains "commit cited"       "ACME-901"                   "$file"
 assert_contains "marker echoed"      "$MARKER"                      "$file"
-# Removed section must NOT reappear:
 if grepq "$file" 'Items for operator review'; then fail "stale 'Items for operator review' section present"; else pass "operator-review section removed"; fi
-
-# Test 2: local-date default -----------------------------------------
 
 echo "TEST: default output is local-dated (no -u)"
 LOCALDATE=$(date +%F)
 assert_contains "local date in header" "Morning Report" "$file"
 assert_contains "local date present"   "$LOCALDATE"     "$file"
-
-# Test 3: --since SHA limits window -----------------------------------
 
 echo "TEST: --since SHA limits the commit window"
 LATEST=$(git -C "$REPO" rev-parse HEAD)
@@ -273,26 +240,16 @@ out=$(run_script --since "$LATEST" --out "$OUT2")
 file=$(cat "$OUT2")
 assert_contains "no-commits message" "No commits found since" "$file"
 
-# Test 4: --out writes to requested location --------------------------
-
 echo "TEST: --out PATH respected (creates parent dirs)"
 OUT3="$TMP_ROOT/sub/path/out3.md"
 out=$(run_script --since "$MARKER" --out "$OUT3")
 if [ -f "$OUT3" ]; then pass "wrote $OUT3"; else fail "did not create parent dir for --out"; fi
-
-# Test 5: PR section absent (empty gh result) -------------------------
 
 echo "TEST: empty gh PR list renders helpful message"
 OUT4="$TMP_ROOT/out4.md"
 out=$(FAKE_GH_PR_JSON='[]' run_script --since "$MARKER" --out "$OUT4")
 file=$(cat "$OUT4")
 assert_contains "empty PR fallback" "No merged PRs found" "$file"
-
-# Test 5b: gh search qualifier is inclusive of today ----
-# The FAKE_GH stub (above) does not itself filter by the qualifier's value —
-# it only branches on whether --search is present — so this test captures
-# the exact argv sent to gh and asserts the qualifier string, independent
-# of test 1's coincidental fixture date.
 
 echo "TEST: gh search qualifier is merged:>=DATE, not merged:>DATE"
 FAKE_GH_CAPTURE="$TMP_ROOT/gh-capture.sh"
@@ -322,8 +279,6 @@ else
     fail "search qualifier merged:>=\$today" "captured: $(cat "$CAPTURE" 2>/dev/null || echo '<none>')"
 fi
 
-# Test 6: jira unavailable -------------------------------------------
-
 echo "TEST: jira unavailable yields ticket-keys-only fallback"
 OUT5="$TMP_ROOT/out5.md"
 out=$(
@@ -331,14 +286,10 @@ out=$(
     GH_CMD="$FAKE_GH" JIRA_CMD="/no/such/binary" bash "$SCRIPT" --since "$MARKER" --out "$OUT5"
 )
 file=$(cat "$OUT5")
-assert_contains "ticket keys listed in fallback" "HIMMEL-901" "$file"
-# A failed jira CLI must surface a reachability banner — a 0 count means
-# "unknown", not "none" (silent-failure-hunter HIGH).
+assert_contains "ticket keys listed in fallback" "ACME-901" "$file"
 assert_contains "jira-down banner" "jira unavailable" "$file"
 assert_contains "jira-down: shipped Done gap"  "not available (jira unavailable) Done" "$(lead_of "$file")"
 assert_contains "jira-down: next in-flight gap" "In-Progress tickets: not available"   "$(lead_of "$file")"
-
-# Test 7: --dry-run touches no files ----------------------------------
 
 echo "TEST: --dry-run touches no files"
 OUT6="$TMP_ROOT/out6.md"
@@ -346,48 +297,39 @@ out=$(run_script --since "$MARKER" --out "$OUT6" --dry-run)
 if [ -f "$OUT6" ]; then fail "--dry-run created $OUT6"; else pass "--dry-run did not write file"; fi
 assert_contains "dry-run prints body" "Morning Report" "$out"
 
-# Test 8: Done block is the day's transitions ------------------------
-
 echo "TEST: Done block lists every ticket the transition query returns, not only those the commits name"
 OUT7="$TMP_ROOT/out7.md"
 out=$(FAKE_GH_PR_JSON='[]' \
-    FAKE_JIRA_DONE_OUT=$'HIMMEL-901\tTask\tDone\tA
-HIMMEL-902\tTask\tDone\tB
-HIMMEL-999\tTask\tDone\tNot in commits' \
+    FAKE_JIRA_DONE_OUT=$'ACME-901\tTask\tDone\tA
+ACME-902\tTask\tDone\tB
+ACME-999\tTask\tDone\tNot in commits' \
     run_script --since "$MARKER" --out "$OUT7")
 file=$(cat "$OUT7")
-assert_contains "Done block has HIMMEL-901" "HIMMEL-901 — Task — A" "$file"
-assert_contains "Done block has HIMMEL-902" "HIMMEL-902 — Task — B" "$file"
-assert_contains "Done block keeps HIMMEL-999 (the commits are no filter)" "HIMMEL-999 — Task — Not in commits" "$file"
-
-# Test 9: In-flight WIP join rule + catch-all ------------------------
+assert_contains "Done block has ACME-901" "ACME-901 — Task — A" "$file"
+assert_contains "Done block has ACME-902" "ACME-902 — Task — B" "$file"
+assert_contains "Done block keeps ACME-999 (the commits are no filter)" "ACME-999 — Task — Not in commits" "$file"
 
 echo "TEST: In-flight WIP correlates by ticket key + catch-all"
 OUT_WIP="$TMP_ROOT/wip.md"
-out=$(FAKE_GH_PR_ALL='[{"number":50,"state":"OPEN","headRefName":"feat/himmel-901-thing","title":"x"},{"number":51,"state":"OPEN","headRefName":"feat/random-slug","title":"y"}]' \
-    FAKE_JIRA_INPROG=$'HIMMEL-901\tTask\tIn Progress\tThing\nHIMMEL-903\tTask\tIn Progress\tNoBranch' \
+out=$(FAKE_GH_PR_ALL='[{"number":50,"state":"OPEN","headRefName":"feat/acme-901-thing","title":"x"},{"number":51,"state":"OPEN","headRefName":"feat/random-slug","title":"y"}]' \
+    FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing\nACME-903\tTask\tIn Progress\tNoBranch' \
     run_script --since "$MARKER" --out "$OUT_WIP")
 file=$(cat "$OUT_WIP")
-assert_contains "wip correlated ticket"   "HIMMEL-901" "$file"
+assert_contains "wip correlated ticket"   "ACME-901" "$file"
 assert_contains "wip correlated pr"       "#50"        "$file"
-assert_contains "wip uncorrelated ticket" "HIMMEL-903" "$file"
+assert_contains "wip uncorrelated ticket" "ACME-903" "$file"
 assert_contains "wip catchall pr"         "#51"        "$file"
-
-# Test 10: Stale worktrees = merged-PR only --------------------------
 
 echo "TEST: stale worktrees = merged-PR branch only; main/open/no-PR not flagged"
 OUT_STALE="$TMP_ROOT/stale.md"
-out=$(FAKE_GH_PR_ALL='[{"number":60,"state":"MERGED","headRefName":"feat/himmel-901-thing","title":"x"},{"number":61,"state":"OPEN","headRefName":"feat/random-slug","title":"y"}]' \
+out=$(FAKE_GH_PR_ALL='[{"number":60,"state":"MERGED","headRefName":"feat/acme-901-thing","title":"x"},{"number":61,"state":"OPEN","headRefName":"feat/random-slug","title":"y"}]' \
     run_script --since "$MARKER" --out "$OUT_STALE")
 file=$(cat "$OUT_STALE")
-assert_contains "stale flags merged" "feat/himmel-901-thing" "$file"
-# Stale-table rows are the only "| \`branch\` |" lines in the report.
+assert_contains "stale flags merged" "feat/acme-901-thing" "$file"
 stale_tbl=$(printf '%s\n' "$file" | grep -E '^\| `' || true)
 # shellcheck disable=SC2016  # literal backtick-main-backtick in the table row, no expansion intended
 if grepq "$stale_tbl" -E '`main`'; then fail "stale flagged main"; else pass "main not flagged stale"; fi
 if grepq "$stale_tbl" 'feat/random-slug'; then fail "stale flagged OPEN-PR worktree"; else pass "open-PR worktree not flagged stale"; fi
-
-# Test 11: non-github origin degrades gracefully ---------------------
 
 echo "TEST: non-github origin degrades gh sections without abort"
 REPO_BB="$TMP_ROOT/repo_bb"; cp -r "$REPO" "$REPO_BB"
@@ -400,26 +342,22 @@ bb_file=$(cat "$OUT_BB")
 assert_contains "bb still has wip header" "In-flight WIP"    "$bb_file"
 assert_contains "bb stale degraded"       "non-github forge" "$bb_file"
 
-# Test 13: TL;DR + Suggested order heuristics ------------------------
-
 echo "TEST: TL;DR + Suggested order heuristics render"
 OUT_TL="$TMP_ROOT/tldr.md"
-out=$(FAKE_JIRA_INPROG=$'HIMMEL-901\tTask\tIn Progress\tThing' \
+out=$(FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
     run_script --since "$MARKER" --out "$OUT_TL")
 file=$(cat "$OUT_TL")
-# Assert COMPUTED content (1 In-Progress, no stale, no PRs), not just
-# the static template labels — a wrong count/order must not ship green.
 assert_contains "tldr 1 in-flight" "**1** in-flight" "$file"
 assert_contains "tldr links the Board" "Backlog: on the Board" "$file"
 assert_contains "order advance"    "Advance 1 In-Progress ticket(s)." "$file"
 
 echo "TEST: 10764 — what the operator owes is numbered Needs you items, never an empty inbox"
 OW_BK="$TMP_ROOT/owed-bucket"; mkdir -p "$OW_BK"
-printf '%s\n' '{"op":"add","id":"o1","kind":"step","text":"sign the v1.1.3 release spec","key":"HIMMEL-9","actor":"operator"}' \
+printf '%s\n' '{"op":"add","id":"o1","kind":"step","text":"sign the v1.1.3 release spec","key":"ACME-9","actor":"operator"}' \
     '{"op":"add","id":"o2","kind":"proof","text":"run the VM upgrade proof","actor":"operator"}' '{"op":"add","id":"o3","kind":"proof","text":"chief validates a proof"}' > "$OW_BK/owed.jsonl"
 out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" run_script --since "$MARKER" --out "$TMP_ROOT/owed.md")
 file=$(cat "$TMP_ROOT/owed.md")
-assert_contains "10764: an open signature is the first numbered Needs you item" "1. Needs you: HIMMEL-9 sign the v1.1.3 release spec" "$file"
+assert_contains "10764: an open signature is the first numbered Needs you item" "1. Needs you: ACME-9 sign the v1.1.3 release spec" "$file"
 assert_contains "10764: an owed proof marked for the operator is listed" "2. Needs you: run the VM upgrade proof" "$file"
 assert_absent "10764: a chief-owed ledger row is not the operator's" "chief validates a proof" "$file"
 assert_absent "10764: no empty-inbox line while items are open" "Nothing waiting on you" "$file"
@@ -427,7 +365,7 @@ out=$(BRIEFING_BUN=/bin/false run_script --since "$MARKER" --out "$TMP_ROOT/owed
 assert_contains "10764: an unread owed source is said" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-unread.md")"
 out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm.md" --llm)
 file=$(cat "$TMP_ROOT/owed-llm.md")
-assert_contains "10764: --llm keeps the Needs you items" "Needs you: HIMMEL-9 sign the v1.1.3 release spec" "$file"
+assert_contains "10764: --llm keeps the Needs you items" "Needs you: ACME-9 sign the v1.1.3 release spec" "$file"
 assert_contains "10764: --llm still splices its order" "LLM-suggested first" "$file"
 out=$(BRIEFING_BUN=/bin/false CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm-unread.md" --llm)
 assert_contains "10764: --llm keeps the unread note" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-llm-unread.md")"
@@ -448,8 +386,6 @@ assert_absent "10947: a judge GO is not the operator's" "the judge GO for PR 590
 assert_absent "10947: a relaunch is not the operator's" "relaunch N70947" "$file"
 assert_absent "10947: a chief signature in the ledger is not the operator's" "chief signature on the release notes" "$file"
 
-# Test 14: --llm splices enriched blocks -----------------------------
-
 echo "TEST: --llm splices multi-line enriched blocks"
 OUT_LLM="$TMP_ROOT/llm.md"
 out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE" \
@@ -459,8 +395,6 @@ assert_contains "llm tldr spliced"   "LLM TL;DR line one"  "$file"
 assert_contains "llm tldr multiline" "LLM TL;DR line two"  "$file"
 assert_contains "llm order spliced"  "LLM-suggested first" "$file"
 assert_absent   "llm backlog block is not spliced" "theme A" "$file"
-
-# Test 15: --llm fails open to heuristic -----------------------------
 
 echo "TEST: --llm fails open to heuristic when claude errors"
 OUT_LLF="$TMP_ROOT/llmfail.md"
@@ -479,25 +413,21 @@ out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLA
 assert_contains "blank-first order: next step" "Next step: 1. FIRST NONBLANK STEP" "$(lead_of "$(cat "$OUT_BLK")")"
 OW_ROOT="$TMP_ROOT/owed-root"; mkdir -p "$OW_ROOT/slug/himmel"
 : > "$OW_ROOT/slug/himmel/a-chief.md"
-printf '%s\n' '{"op":"add","id":"c1","kind":"step","text":"sign the control spec","key":"HIMMEL-9","actor":"operator"}' > "$OW_ROOT/slug/himmel/owed.jsonl"
+printf '%s\n' '{"op":"add","id":"c1","kind":"step","text":"sign the control spec","key":"ACME-9","actor":"operator"}' > "$OW_ROOT/slug/himmel/owed.jsonl"
 OUT_BLK_C="$TMP_ROOT/blankorder-control.md"
 out=$( cd "$REPO"; HANDOVER_DIR="$OW_ROOT" GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_BLK_C" --llm )
 assert_absent "control: a handover root's owed ledger replaces the LLM next step (blank-first order: next step)" "Next step: 1. FIRST NONBLANK STEP" "$(lead_of "$(cat "$OUT_BLK_C")")"
-assert_contains "control: the owed item is the next step" "Next step: 1. Needs you: HIMMEL-9 sign the control spec" "$(lead_of "$(cat "$OUT_BLK_C")")"
-
-# Test 16: --llm per-block fail-open (only TLDR present) --------------
+assert_contains "control: the owed item is the next step" "Next step: 1. Needs you: ACME-9 sign the control spec" "$(lead_of "$(cat "$OUT_BLK_C")")"
 
 echo "TEST: --llm per-block fail-open (TLDR from LLM, ORDER falls back)"
 OUT_PARTIAL="$TMP_ROOT/partial.md"
 out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_PARTIAL" \
-       FAKE_JIRA_INPROG=$'HIMMEL-901\tTask\tIn Progress\tThing' \
+       FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_PARTIAL" --llm )
 file=$(cat "$OUT_PARTIAL")
 assert_contains "partial: llm tldr taken"    "ONLY TLDR FROM LLM"               "$file"
 assert_contains "partial: order fell back"   "Advance 1 In-Progress ticket(s)." "$file"
-
-# Test 16b: --llm under Codex never forks claude ----------
 
 echo "TEST: --llm under Codex (CODEX_THREAD_ID) never calls claude, falls back"
 CODEX_STUB_HIT="$TMP_ROOT/codex-stub-hit"
@@ -511,14 +441,12 @@ chmod +x "$CODEX_STUB"
 OUT_CODEX="$TMP_ROOT/codex.md"
 rc=0
 err=$( cd "$REPO"; CODEX_THREAD_ID=thr-test GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$CODEX_STUB" \
-       FAKE_JIRA_INPROG=$'HIMMEL-901\tTask\tIn Progress\tThing' \
+       FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_CODEX" --llm 2>&1 >/dev/null ) || rc=$?
 if [ "$rc" -eq 0 ]; then pass "codex --llm did not abort"; else fail "codex --llm aborted rc=$rc"; fi
 if [ -e "$CODEX_STUB_HIT" ]; then fail "codex --llm forked claude"; else pass "codex --llm never called claude"; fi
 assert_contains "codex: notice"             "skipping --llm under Codex"        "$err"
 assert_contains "codex: heuristic fallback" "Advance 1 In-Progress ticket(s)." "$(cat "$OUT_CODEX")"
-
-# Test 17: gh unreachable → pr_map_ok=0 banner + stale "unavailable" --
 
 echo "TEST: gh all-state query failure → reachability banner + stale unavailable"
 OUT_GHF="$TMP_ROOT/ghfail.md"
@@ -558,14 +486,11 @@ out=$( cd "$REPO"; FAKE_GH_PR_JSON="{}" GH_CMD="$FAKE_GH_FAIL" JIRA_CMD="$FAKE_J
 file=$(cat "$OUT_PRO")
 assert_contains "non-array rendered unknown" "Completed (unknown PRs merged" "$file"
 
-# BSD awk (macOS) rejects a newline inside `-v`; the catch-all
-# must not hand awk the raw newline-joined branch list.
 echo "TEST: no awk -v carries the raw multi-line annotated_branches"
 # shellcheck disable=SC2016  # the pattern is a literal, not an expansion
 raw_v=$(grep -nE 'awk .*-v [A-Za-z_]+="\$annotated_branches"' "$SCRIPT" || true)
 if [ -z "$raw_v" ]; then pass "annotated_branches not passed raw via awk -v"; else fail "raw multi-line awk -v" "$raw_v"; fi
 
-# the daily failure-review digest nests under its own section.
 echo "TEST: failure review section embeds today's digest, else says none"
 OUT_FR0="$TMP_ROOT/fr0.md"
 run_script --since "$MARKER" --out "$OUT_FR0" >/dev/null
@@ -583,7 +508,6 @@ assert_contains "failure review: demoted"       "#### Top classes"              
 if grepq "$file" -x '## Failure review'; then fail "failure review: inner heading not dropped"; else pass "failure review: inner heading dropped"; fi
 rm -rf "$HIMMEL_FAILURE_REVIEW_DIR"
 
-# The prompt-cache line is never silently absent.
 echo "TEST: prompt cache section reports unmonitored without metrics, else the ratio"
 export CACHE_HEALTH_STATE_DIR="$TMP_ROOT/cache-health"
 OUT_CH0="$TMP_ROOT/ch0.md"
@@ -649,15 +573,13 @@ assert_contains "clip funnel: they are left out of taken in" "- Taken in: **10**
 assert_contains "clip funnel: they are left out of the cited share" "- Cited by a synthesis page: **4** of 10 (**40%**)" "$file"
 if [ "$(grep -c -F -- '- Archived:' "$OUT_CF5")" = "1" ]; then pass "clip funnel: the archived count is one line"; else fail "clip funnel: the archived count is one line"; fi
 
-# The report leads with the frame 16 four answers; every older section stays below.
 echo "TEST: first four headings are the frame 16 answers, every older section kept below"
 OUT_F16="$TMP_ROOT/f16.md"
-out=$(FAKE_GH_PR_JSON='[{"number":42,"title":"feat(scope): HIMMEL-901 add A","mergedAt":"2026-05-25T00:00:00Z"}]' \
-    FAKE_GH_PR_ALL='[{"number":50,"state":"OPEN","headRefName":"feat/himmel-901-thing","title":"x"},{"number":51,"state":"OPEN","headRefName":"feat/random-slug","title":"y"}]' \
-    FAKE_JIRA_INPROG=$'HIMMEL-901\tTask\tIn Progress\tThing' \
+out=$(FAKE_GH_PR_JSON='[{"number":42,"title":"feat(scope): ACME-901 add A","mergedAt":"2026-05-25T00:00:00Z"}]' \
+    FAKE_GH_PR_ALL='[{"number":50,"state":"OPEN","headRefName":"feat/acme-901-thing","title":"x"},{"number":51,"state":"OPEN","headRefName":"feat/random-slug","title":"y"}]' \
+    FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
     run_script --since "$MARKER" --out "$OUT_F16")
 file=$(cat "$OUT_F16")
-# Headings with the multibyte emoji stripped, so the match is ASCII-only.
 h2_ascii=$(grep -E '^## ' "$OUT_F16" | LC_ALL=C sed 's/[^ -~]//g' | tr -s ' ' || true)
 first_four=$(printf '%s\n' "$h2_ascii" | sed -n '1,4p')
 rest=$(printf '%s\n' "$h2_ascii" | sed -n '5,$p')
@@ -667,7 +589,6 @@ want_rest=$'## Chiefs\n## Spend per shift\n## TL;DR\n## Completed (1 PRs merged 
 if [ "$rest" = "$want_rest" ]; then pass "every pre-change section kept below, in order"; else fail "sections below the four" "got: $(printf '%s' "$rest" | tr '\n' '|')"; fi
 assert_contains "f16: commits subsection kept" "### Commits"                  "$file"
 assert_contains "f16: done subsection kept"    "Moved to Done on"             "$file"
-# Fields with an input are computed; a field with none says so, never a guess.
 lead=$(lead_of "$file")
 assert_contains "f16: shipped counts"          "**1** PRs merged"             "$lead"
 assert_contains "f16: waits counts open PRs"   "**2** open PR(s)"             "$lead"
@@ -675,8 +596,6 @@ assert_contains "f16: spent gap is explicit"   "Claude usage of the shift: not a
 assert_contains "f16: next counts in flight"   "**1** In-Progress"            "$lead"
 assert_contains "f16: releases gap is explicit" "Release progress: not available" "$lead"
 
-# The three inputs the lead lines read: shift spend, what waits on you, release progress.
-# Each computes from its input and falls back to the "not available" line without it.
 echo "TEST: shift spend line shows the shift's computed spend, and reads not available without it"
 FAKE_SPEND="$TMP_ROOT/shift-spend-fake.sh"
 cat >"$FAKE_SPEND" <<'FAKE'
@@ -723,7 +642,6 @@ mkdir -p "$WAITD/u/repo"
 printf '## Results\n- 13:00 LIVE — x\n- 14:05 READY 77 abc GREEN\n' > "$WAITD/u/repo/a.md"
 printf '## Results\n- 08:00 LIVE — y\n- 09:30 BLOCKED — push refused\n' > "$WAITD/u/repo/b.md"
 printf '## Results\n- 08:00 FINDING — z\n- 09:00 RESOLVED — z\n- 10:00 WRAPPED — done\n' > "$WAITD/u/repo/c.md"
-# A second GO from today at an EARLIER time of day than yesterday's: only the date tells which waits longer.
 printf '## Results\n- 09:10 LIVE — w\n- 09:15 READY 78 def GREEN\n' > "$WAITD/u/repo/d.md"
 TODAY_D=$(date +%F)
 YDAY_STAMP=$(date -d '1 day ago' +%Y%m%d%H%M 2>/dev/null || date -v-1d +%Y%m%d%H%M) # gnu-ok: paired with the BSD date -v form
@@ -740,8 +658,6 @@ assert_contains "waiting: questions counted with the oldest time and the doc's d
 assert_contains "waiting: review state counted"  "**1** approved, **1** changes requested" "$lead"
 assert_contains "waiting: failing checks counted with the oldest PR date" "**2** with failing checks (oldest open PR since 2026-10-29)" "$lead"
 if grepq "$lead" -F -- "Approvals, CI and review state, worker questions: not available"; then fail "waiting: computed lines replace the gap"; else pass "waiting: computed lines replace the gap"; fi
-# BSD userland (macOS): `date -r` takes epoch seconds, not a file, `date -d` and `stat -c` do not exist, `stat -f %m` does.
-# The shim stands in for BSD on a GNU host (it delegates to the real GNU tools); a real BSD host runs the fallback natively above.
 if date -d @0 +%F >/dev/null 2>&1; then # gnu-ok: this probe decides whether the host is GNU
 BSD_SHIM="$TMP_ROOT/bsd-shim"
 mkdir -p "$BSD_SHIM"
@@ -785,14 +701,14 @@ OUT_REL="$TMP_ROOT/release.md"
 run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 assert_contains "release: absent input still says not available" "Release progress: not available" "$(lead_of "$(cat "$OUT_REL")")"
 FAKE_JIRA_VERSIONS=$'v1.0.0\ttrue\t2026-09-09\tfalse\nv1.1.3\tfalse\t\tfalse\nv9.9.9\tfalse\t\ttrue' \
-    FAKE_JIRA_JQL_OUT=$'KEY\tTYPE\tSTATUS\tSUMMARY\nHIMMEL-1\tTask\tDone\ta\nHIMMEL-2\tBug\tDone\tb\nHIMMEL-3\tTask\tTo Do\tc' \
+    FAKE_JIRA_JQL_OUT=$'KEY\tTYPE\tSTATUS\tSUMMARY\nACME-1\tTask\tDone\ta\nACME-2\tBug\tDone\tb\nACME-3\tTask\tTo Do\tc' \
     run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 lead=$(lead_of "$(cat "$OUT_REL")")
 assert_contains "release: done/total shown for the unreleased version" "Release progress: v1.1.3 **2**/3 done" "$lead"
 if grepq "$lead" -F -- "v1.0.0"; then fail "release: a released version is left out"; else pass "release: a released version is left out"; fi
 if grepq "$lead" -F -- "v9.9.9"; then fail "release: an archived version is left out"; else pass "release: an archived version is left out"; fi
 FAKE_JIRA_VERSIONS=$'2026 Q4\tfalse\t\tfalse\nbad"name\tfalse\t\tfalse' \
-    FAKE_JIRA_JQL_OUT=$'HIMMEL-1\tTask\tDone\ta\nHIMMEL-3\tTask\tTo Do\tc' \
+    FAKE_JIRA_JQL_OUT=$'ACME-1\tTask\tDone\ta\nACME-3\tTask\tTo Do\tc' \
     run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 lead=$(lead_of "$(cat "$OUT_REL")")
 assert_contains "release: a version not named vX.Y.Z is read too" "Release progress: 2026 Q4 **1**/2 done" "$lead"
@@ -805,8 +721,6 @@ FAKE_JIRA_VERSIONS=$'v1.1.3\tfalse\t\tfalse' FAKE_JIRA_JQL_OUT="" \
     run_script --since "$MARKER" --out "$OUT_REL" >/dev/null
 assert_contains "release: a version with no rows reads not available, not 0/0" "Release progress: not available" "$(lead_of "$(cat "$OUT_REL")")"
 
-# An adopted project: only adopt.sh's portable set plus the report's own files,
-# in a repo that is not himmel, with a GitHub origin and no tracker.
 echo "TEST: adopted project prints its own report with no tracker"
 HIMMEL_SRC="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ADOPTED="$TMP_ROOT/adopted"
@@ -826,7 +740,6 @@ fi
 git -C "$ADOPTED" -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "chore: first"
 git -C "$ADOPTED" -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "feat: second widget"
 OUT_AD="$TMP_ROOT/adopted-report.md"
-# Another project's digest in the shared state dir must not reach this report.
 mkdir -p "$HIMMEL_FAILURE_REVIEW_DIR"
 printf '## Failure review\n\n- failures: 9 rows\n' > "$HIMMEL_FAILURE_REVIEW_DIR/failure-review-$(date +%F).md"
 rc=0
@@ -845,7 +758,6 @@ assert_contains "adopted: no tracker said so"  "No Jira tracker configured" "$fi
 assert_contains "adopted: marker names the whole history" "Source markers: the whole history" "$file"
 if grepq "$file" -F -- "--since start of history"; then fail "adopted: marker does not offer a non-revision as --since"; else pass "adopted: marker does not offer a non-revision as --since"; fi
 for bad in "jira unavailable" "HIMMEL" "/pr-check" "/clean" "Prompt cache" "Failure review"; do
-    # An absent report must not pass the absence checks.
     if ! grepq "$file" -F -- "Morning Report" || grepq "$file" -F -- "$bad"; then fail "adopted: no '$bad' in the report"; else pass "adopted: no '$bad' in the report"; fi
 done
 
@@ -918,11 +830,6 @@ adopted_control_run "$OUT_LP" -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER GIT_CON
 file=$(cat "$OUT_LP" 2>/dev/null || true)
 assert_contains "control: git config parameters in the environment — the adopted run names an invalid tracker setting" "tracker setting is invalid" "$file"
 assert_absent "control: git config parameters in the environment — 'No Jira tracker configured' is gone (adopted: no tracker said so)" "No Jira tracker configured" "$file"
-
-# Shifts, chiefs and per-shift spend ---------------------------------
-# The generator reads the shift record (shifts.jsonl), counts each shift id in exactly one
-# report (the first made after its row is written), and prints the window, the chiefs and a
-# per-shift spend table whose columns carry a source mark and are never summed.
 
 SH_DIR="$TMP_ROOT/shifts"
 mkdir -p "$SH_DIR"
@@ -1024,28 +931,22 @@ assert_contains "shifts: a shift whose report failed to write is counted by the 
 
 echo "TEST: the Waiting snapshot is the last clock cut's, not a later idle close's empty one"
 SH_FILE4="$SH_DIR/shifts4.jsonl"
-WAIT_CUT=$(jq -c '. + {waiting:[{kind:"go",ticket:"HIMMEL-1",title:"ship the thing",chief:"IC-roadmap-chief",since:null}]}' <<<"$ROW_DAY")
+WAIT_CUT=$(jq -c '. + {waiting:[{kind:"go",ticket:"ACME-1",title:"ship the thing",chief:"IC-roadmap-chief",since:null}]}' <<<"$ROW_DAY")
 WAIT_IDLE=$(jq -c '. + {waiting:[]}' <<<"$ROW_NIGHT")
 printf '%s\n%s\n' "$WAIT_CUT" "$WAIT_IDLE" > "$SH_FILE4"
 SHIFTS_FILE="$SH_FILE4" MORNING_TODAY=2026-10-29 run_script --since "$MARKER" --out "$SH_DIR/wait.md" >/dev/null
 assert_contains "waiting snapshot: the cut's row is shown" "ship the thing" "$(cat "$SH_DIR/wait.md")"
 
-# The report is written to the handover root or not at all ----------------
-
-# mk_fixture <dir> [himmel]: a one-commit git repo; "himmel" adds scripts/handover/chief-kit/ (the himmel-checkout marker).
 mk_fixture() {
     git init -q --initial-branch=main "$1" 2>/dev/null || git init -q "$1"
     git -C "$1" -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "init"
     if [ "${2:-}" = himmel ]; then mkdir -p "$1/scripts/handover/chief-kit"; fi
 }
-# gen_in <dir> <args...>: run the generator in <dir> with HANDOVER_DIR unset (a caller sets it with env); rc in $GEN_RC, stderr in $GEN_ERR.
 gen_in() {
     local dir="$1"; shift
     GEN_RC=0
-    # A scratch HOME, config dir and cache dir keep the station's own configured root out of the run.
     GEN_ERR=$(cd "$dir" && env -u HANDOVER_DIR HOME="$RT_DIR/home" HIMMEL_CONFIG_DIR="$RT_DIR/conf" HIMMELCTL_CACHE_DIR="$RT_DIR/cache" GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" MORNING_TODAY=2026-10-29 "$@" 2>&1 >/dev/null) || GEN_RC=$?
 }
-# check <name> <detail> <command...>: pass when the command succeeds.
 check() { local name="$1" detail="$2"; shift 2; if "$@"; then pass "$name"; else fail "$name" "$detail"; fi; }
 rc_is() { [ "$GEN_RC" -eq "$1" ]; }
 gone() { [ ! -e "$1" ]; }
@@ -1107,57 +1008,50 @@ assert_contains "helper failure: WARNING carries the exit code" "exit 2" "$GEN_E
 assert_contains "helper failure: WARNING carries the first stderr line" "shift-cli: no handover root is set (HANDOVER_DIR)" "$GEN_ERR"
 if grepq "$GEN_ERR" -F -- "second line"; then fail "helper failure: only the first stderr line"; else pass "helper failure: only the first stderr line"; fi
 
-# Report day, real Done, no Backlog, remote stale rows, failure review table ----------------------------
-
-# ago <days>: the UTC time that many days before now.
 ago() { date -u -d "$1 days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$1"d +%Y-%m-%dT%H:%M:%SZ; } # gnu-ok: paired with the BSD date -v form
-# dc <repo> <iso date> <subject>: an empty commit with both dates pinned.
 dc() { GIT_AUTHOR_DATE="$2" GIT_COMMITTER_DATE="$2" git -C "$1" -c user.email=t@test.com -c user.name=test commit -q --allow-empty -m "$3"; }
-# mk_day_repo <dir>: a repo with a tagged first commit on 2026-10-30 and a github origin.
 mk_day_repo() {
     git init -q --initial-branch=main "$1" 2>/dev/null || { git init -q "$1"; git -C "$1" symbolic-ref HEAD refs/heads/main; }
     dc "$1" 2026-10-30T12:00:00Z "init"
     git -C "$1" tag v0
     git -C "$1" remote add origin https://github.com/test/test.git
 }
-# mkref <repo> <branch> <days old>: a remote-tracking branch whose last commit is that old.
 mkref() {
     local d c
     d=$(ago "$3")
     c=$(GIT_AUTHOR_DATE="$d" GIT_COMMITTER_DATE="$d" git -C "$1" -c user.email=t@test.com -c user.name=test commit-tree -m x -p "$(git -C "$1" rev-parse HEAD)" "$(git -C "$1" rev-parse 'HEAD^{tree}')")
     git -C "$1" update-ref "refs/remotes/origin/$2" "$c"
 }
-# run_day <repo> <args...>: the generator on report day 2026-11-03, station zone UTC, no operator config.
 run_day() {
     local repo="$1"; shift
     ( cd "$repo"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" MORNING_TODAY=2026-11-03 TZ=UTC \
-        HIMMEL_LUNA_CONFIG_PATH="$TMP_ROOT/no-config.json" JIRA_PROJECT_KEY=HIMMEL bash "$SCRIPT" "$@" )
+        HIMMEL_LUNA_CONFIG_PATH="$TMP_ROOT/no-config.json" JIRA_PROJECT_KEY=ACME bash "$SCRIPT" "$@" )
 }
 
 echo "TEST: Commits are the report day and Done is read from the day's transitions"
 DAYREPO="$TMP_ROOT/dayrepo"; mk_day_repo "$DAYREPO"
-dc "$DAYREPO" 2026-11-02T10:00:00Z "chore: HIMMEL-801 older day A"
-dc "$DAYREPO" 2026-11-02T12:00:00Z "chore: HIMMEL-802 older day B"
-dc "$DAYREPO" 2026-11-03T10:00:00Z "feat: HIMMEL-901 day A"
-dc "$DAYREPO" 2026-11-03T11:00:00Z "fix: HIMMEL-902 day B"
+dc "$DAYREPO" 2026-11-02T10:00:00Z "chore: ACME-801 older day A"
+dc "$DAYREPO" 2026-11-02T12:00:00Z "chore: ACME-802 older day B"
+dc "$DAYREPO" 2026-11-03T10:00:00Z "feat: ACME-901 day A"
+dc "$DAYREPO" 2026-11-03T11:00:00Z "fix: ACME-902 day B"
 JLOG="$TMP_ROOT/jira-argv.log"; : >"$JLOG"
 OUT_DAY="$TMP_ROOT/day.md"
 FAKE_JIRA_LOG="$JLOG" \
-    FAKE_JIRA_DONE_OUT=$'HIMMEL-901\tTask\tDone\tDay A\nHIMMEL-950\tBug\tDone\tNo commit' \
-    FAKE_GH_PR_JSON='[{"number":77,"title":"feat: HIMMEL-901 day A","mergedAt":"2026-11-03T10:30:00Z"}]' \
+    FAKE_JIRA_DONE_OUT=$'ACME-901\tTask\tDone\tDay A\nACME-950\tBug\tDone\tNo commit' \
+    FAKE_GH_PR_JSON='[{"number":77,"title":"feat: ACME-901 day A","mergedAt":"2026-11-03T10:30:00Z"}]' \
     run_day "$DAYREPO" --out "$OUT_DAY" >/dev/null
 file=$(cat "$OUT_DAY")
 jlog=$(cat "$JLOG")
 assert_contains "day: the Commits heading counts only the report day" "Commits (2 on Tue 3 Nov)" "$file"
 assert_absent   "day: the since-tag range is not the default window" "since v0" "$(grep -E '^### Commits' <<<"$file" || true)"
-assert_contains "day: the report day's commit is listed" "HIMMEL-901 day A" "$file"
+assert_contains "day: the report day's commit is listed" "ACME-901 day A" "$file"
 assert_absent   "day: a commit of the day before is not listed" "older day A" "$file"
-assert_contains "day: the Done query is project scoped and reads transitions" "project = HIMMEL AND status CHANGED TO Done DURING" "$jlog"
+assert_contains "day: the Done query is project scoped and reads transitions" "project = ACME AND status CHANGED TO Done DURING" "$jlog"
 assert_contains "day: the Done window is the report day to the next" '("2026-11-03", "2026-11-04")' "$jlog"
 assert_absent   "day: the Done list is no longer the status filter" "--status Done" "$jlog"
 assert_contains "day: the Done heading names the day and the count" "Moved to Done on Tue 3 Nov (2)" "$file"
-assert_contains "day: a Done row names the merged PR that carries its key" "HIMMEL-901 — Task — Day A — PR #77" "$file"
-assert_contains "day: a ticket Done without a commit is still listed" "HIMMEL-950 — Bug — No commit" "$file"
+assert_contains "day: a Done row names the merged PR that carries its key" "ACME-901 — Task — Day A — PR #77" "$file"
+assert_contains "day: a ticket Done without a commit is still listed" "ACME-950 — Bug — No commit" "$file"
 assert_contains "day: the lead counts the day's Done" "**2** Done that day" "$(lead_of "$file")"
 OUT_DAYS="$TMP_ROOT/day-since.md"
 run_day "$DAYREPO" --since v0 --out "$OUT_DAYS" >/dev/null
@@ -1200,11 +1094,11 @@ assert_contains "edge: the heading counts exactly the two commits of the day" "C
 
 echo "TEST: no Backlog section; --backlog-limit is accepted and ignored with a stderr note"
 OUT_BL2="$TMP_ROOT/nobacklog.md"
-err=$(FAKE_JIRA_TODO=$'HIMMEL-801\tTask\tTo Do\tAlpha' FAKE_JIRA_INPROG=$'HIMMEL-901\tTask\tIn Progress\tThing' \
+err=$(FAKE_JIRA_TODO=$'ACME-801\tTask\tTo Do\tAlpha' FAKE_JIRA_INPROG=$'ACME-901\tTask\tIn Progress\tThing' \
     run_day "$DAYREPO" --out "$OUT_BL2" --backlog-limit 5 2>&1 >/dev/null)
 file=$(cat "$OUT_BL2")
 if grepq "$file" -E '^## .*Backlog'; then fail "backlog: no Backlog heading"; else pass "backlog: no Backlog heading"; fi
-assert_absent   "backlog: the To Do tickets are not listed" "HIMMEL-801" "$file"
+assert_absent   "backlog: the To Do tickets are not listed" "ACME-801" "$file"
 assert_absent   "backlog: the suggested order does not offer the backlog" "Pull from the" "$file"
 assert_contains "backlog: the TL;DR links once to the Board" "Backlog: on the Board" "$file"
 assert_contains "backlog: --backlog-limit says it is ignored" "--backlog-limit is ignored" "$err"
@@ -1276,9 +1170,9 @@ echo "TEST: the failure review is a table from the digest's JSON, with no worker
 FRV="$SCRIPT_DIR/../eval/worker-digest/failure_review.py"
 FRD="$TMP_ROOT/frfix"; mkdir -p "$FRD/out"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FRD/notify"; chmod +x "$FRD/notify"
-fr_row() { # <class> <worker>
+fr_row() {
     jq -nc --arg w "$2" --arg c "$1" '{v:1, ts:"2026-11-03T08:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure",
-        session:"4713c1a5-0000-4000-8000-000000000001", leg:$w, console:"c", ticket:"HIMMEL-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
+        session:"4713c1a5-0000-4000-8000-000000000001", leg:$w, console:"c", ticket:"ACME-4713", pr:2030, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"},
         class:$c, failure:($c | split("/")[0]), count:1, identical_retry:0, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$FRD/ledger.jsonl"
 }
 i=1
@@ -1287,13 +1181,13 @@ for cls in denied/guard-a denied/guard-b denied/guard-c denied/guard-d denied/gu
     i=$((i+1))
 done
 fr_row traj/identical-retry N7771; fr_row traj/zz-other N7772; fr_row traj/zz-other N7773
-( export TZ=UTC JIRA_PROJECT_KEY=HIMMEL FAILURE_REVIEW_NOTIFY_CMD="$FRD/notify" FAILURE_REVIEW_FRICTION_CMD="" \
+( export TZ=UTC JIRA_PROJECT_KEY=ACME FAILURE_REVIEW_NOTIFY_CMD="$FRD/notify" FAILURE_REVIEW_FRICTION_CMD="" \
     HIMMEL_EVAL_RUNS_LEDGER="$FRD/never-runs.jsonl" HIMMEL_EVAL_CHANGES_LEDGER="$FRD/never-changes.jsonl" WORKER_SESSION_DIGEST_STATE_DIR="$FRD/never-digest"
   python3 -I "$FRV" --ledger "$FRD/ledger.jsonl" --state "$FRD/state.json" --log "$FRD/log.jsonl" --inbox "$FRD/inbox.md" \
     --out-dir "$FRD/out" --now 2026-11-03T12:00:00Z --jira-bin "$FRD/never-jira" >"$FRD/run.out" 2>&1 ) || fail "failure review fixture: failure_review.py ran" "$(head -c 300 "$FRD/run.out")"
 FRJSON="$FRD/out/failure-review-2026-11-03.json"
 if [ -f "$FRJSON" ] && [ -f "$FRD/out/failure-review-2026-11-03.md" ]; then pass "failure review fixture: the real writer made the .md and the .json"; else fail "failure review fixture: the real writer made the .md and the .json" "$(ls "$FRD/out")"; fi
-run_fr() { # <out file>: the report for 2026-11-03 reading the fixture digest dir
+run_fr() {
     HIMMEL_FAILURE_REVIEW_DIR="$FRD/out" run_day "$DAYREPO" --out "$1" >/dev/null
 }
 OUT_FR="$TMP_ROOT/fr-table.md"
@@ -1366,13 +1260,11 @@ GH_STUB_MAINFAIL=rate tt_brief "$TMP_ROOT/ttroot" "$TMP_ROOT/tt-spent.md"
 tt_spent=$(cat "$TMP_ROOT/tt-spent.md")
 tt_day=$(cell "2026-10-28T08:00:00+01:00" 4 "$tt_spent"); tt_night=$(cell "2026-10-28T20:00:00+01:00" 4 "$tt_spent")
 if [ "$tt_day" = "1" ] && [ "$tt_night" = "2" ]; then pass "tt: main spent: the shift merged-PR read fills the PRs cells"; else fail "tt: main spent: the shift merged-PR read fills the PRs cells" "day '$tt_day' night '$tt_night'"; fi
-assert_contains "tt: main spent: the merged-PR read fills the Completed section" "HIMMEL-901" "$tt_spent"
+assert_contains "tt: main spent: the merged-PR read fills the Completed section" "ACME-901" "$tt_spent"
 if [ "$(tt_logn '^tok=read argv=pr list ')" = "5" ]; then pass "tt: main spent: the five PR list reads log tok=read"; else fail "tt: main spent: the five PR list reads log tok=read" "got $(tt_logn '^tok=read argv=pr list ')"; fi
 if [ "$(tt_logn '^tok=main ')" = "0" ]; then pass "tt: main spent: no read logs tok=main"; else fail "tt: main spent: no read logs tok=main" "got $(tt_logn '^tok=main ')"; fi
 tt_brief "$TMP_ROOT/emptyroot" "$TMP_ROOT/tt-control.md"
 if [ "$(tt_logn '^tok=main argv=pr list ')" = "5" ] && [ "$(tt_logn '^tok=read ')" = "0" ]; then pass "tt: control, no read token: the five reads log tok=main"; else fail "tt: control, no read token: the five reads log tok=main" "main $(tt_logn '^tok=main argv=pr list ') read $(tt_logn '^tok=read ')"; fi
-
-# Summary --------------------------------------------------------------
 
 echo
 echo "===================================="

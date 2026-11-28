@@ -6,7 +6,7 @@
 # himmel-bus glossary entry. bash 3.2-safe.
 # Run: bash scripts/handover/test-retask-doc-bus.sh
 set -u
-KP=HIMMEL
+KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 DOC="$REPO_ROOT/docs/internals/retask-channel.md"
@@ -15,10 +15,10 @@ GLOSS="$REPO_ROOT/docs/glossary.md"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-has() { # file, ERE, label
+has() {
     if grep -Eqi -- "$2" "$1"; then pass "$3"; else fail "$3"; fi
 }
-lacks() { # file, ERE, label
+lacks() {
     grep -Eqi -- "$2" "$1"
     case $? in
         0) fail "$3" ;;

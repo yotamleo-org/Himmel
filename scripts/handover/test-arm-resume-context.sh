@@ -41,17 +41,9 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-context.XXXXXX") || {
     exit 1
 }
 trap 'rm -rf "$TMP"' EXIT
-# every non-dry-run arm reserves a FLEET_CAP slot; redirect it off
-# the production dir the live fleet counts, and fail the suite if it could leak.
 . "$(dirname "$ARM")/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
 
-# ---------------------------------------------------------------------------
-# Hermetic shields — copied verbatim from test-arm-resume-tier.sh's own
-# shield block (itself copied from test-arm-resume.sh) so this suite never
-# touches the operator's real telemetry sink, trust config, flow-run ledger,
-# worker census, or .env defaults.
-# ---------------------------------------------------------------------------
 export SKILL_TELEMETRY_DIR="$TMP/telemetry-default"
 unset SKILL_TELEMETRY_DISABLE 2>/dev/null || true
 unset ARM_NAME_TEMPLATE 2>/dev/null || true
@@ -60,24 +52,12 @@ unset CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK 2>/dev/null || true
 export WORKER_BRIDGE_ROOT="$TMP/worker-bridge-shield"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
-# Temp-target shield: every fixture here lives under $TMP,
-# which is exactly the shape arm-resume refuses for a REAL scheduled task.
-# This suite's scheduler is PATH-stubbed, so no real task is ever created;
-# --dry-run is exempt from rc=12 anyway, but --time smart's resume-slot.sh
-# hop can still read the work-dir before DRY_RUN is known, so keep the
-# opt-out for parity with the sibling suite.
 export ARM_TEMP_CWD_OK=1
 export UNGUARDED_LAUNCH_OK=1
-# Dotenv-read shield: defeats a FILE read (not just an env
-# var) so an operator .env carrying ARMAUTOMERGE=1 can't leak an unexpected
-# assertion-breaking prefix into the emitted command.
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK 2>/dev/null || true
 
-# ---------------------------------------------------------------------------
-# Helpers — same idiom as test-arm-resume-tier.sh
-# ---------------------------------------------------------------------------
 assert_rc() {
     local label="$1" expected="$2" actual="$3"
     if [ "$actual" = "$expected" ]; then
@@ -96,11 +76,6 @@ assert_contains() {
     esac
 }
 
-# the POSIX at-body leaves the operands bare (`--model opus `,
-# `--autocompact auto`) while the Windows .bat renderer double-quotes them
-# (`--model "opus"`, `--autocompact "auto"`, see the platform-guard note above);
-# accept whichever the host's real branch renders. Each needle still pins its
-# flag and value, so a dropped flag or a wrong value still fails.
 assert_contains_either() {
     local label="$1" bare="$2" quoted="$3" haystack="$4"
     case "$haystack" in
@@ -119,9 +94,6 @@ assert_not_contains() {
 
 FAILED=0
 
-# ---------------------------------------------------------------------------
-# Fixtures — same shape as test-arm-resume-tier.sh
-# ---------------------------------------------------------------------------
 WORK_REPO="$TMP/work-repo"
 mkdir -p "$WORK_REPO"
 git init -q "$WORK_REPO"
@@ -130,9 +102,6 @@ HANDOVER_DIR="$TMP/statedocs/handovers"
 mkdir -p "$HANDOVER_DIR"
 git init -q "$TMP/statedocs"
 
-# future_time — same near-future HH:MM cache as the sibling suites
-# so a slow box doesn't roll the target to tomorrow mid-suite and trip the
-# unrelated long-gap guard (rc=9).
 _FT_FILE="$TMP/future-time.cache"
 future_time() {
     local _now _target _value
@@ -147,9 +116,6 @@ future_time() {
     printf '%s' "$_value"
 }
 
-# make_handover [basename] — writes a minimal valid handover file. Default
-# basename is randomized (non-chief); pass an explicit basename ending in
-# -chief.md (any case) to fabricate a chief arm.
 make_handover() {
     local base="${1:-handover-$RANDOM.md}"
     local path="$HANDOVER_DIR/$base"
@@ -163,13 +129,6 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# ---------------------------------------------------------------------------
-# Scheduler stub — same empty-scheduler shape as test-arm-resume-tier.sh's
-# (itself SCHED_STUB_T17): /query reports back what /create
-# registered, /delete removes it, at/atq/powershell are no-ops. Keeps every
-# arm below from touching (or dedup-blocking against) a real HIMMEL-Resume
-# job on this machine.
-# ---------------------------------------------------------------------------
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 cat > "$SCHED_STUB/schtasks" <<EOF
@@ -213,10 +172,6 @@ cat > "$SCHED_STUB/powershell" <<'EOF'
 #!/usr/bin/env bash
 exit 1
 EOF
-# macOS routes to _crontab_schedule and Windows to the .bat
-# branch; both REFUSE (rc=2) when `claude` does not resolve on PATH at arm
-# time, and the nightly macOS/Windows runners have no claude installed. A stub
-# keeps every dry-run arm below independent of the host's claude.
 cat > "$SCHED_STUB/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -227,12 +182,6 @@ run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
 }
 
-# ---------------------------------------------------------------------------
-# (a) --context validation: a bogus value refuses (rc=2), a missing value
-#     refuses whether it's the LAST arg or immediately followed by another
-#     option (the same missing/option-looking-value trap --model guards
-#     against — a swallowed --dry-run would otherwise arm for real).
-# ---------------------------------------------------------------------------
 HO_A1=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A1" --context bogus --dry-run 2>&1)
 rc=$?
@@ -251,17 +200,12 @@ rc=$?
 assert_rc "a3: --context with no value at end of argv refused" 2 "$rc"
 assert_contains "a3: ERR names the non-option-value rule" 'ERR arm-resume: --context requires a non-empty, non-option value' "$out"
 
-# --context= spelling, same two failure shapes.
 HO_A4=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A4" --context=bogus --dry-run 2>&1)
 rc=$?
 assert_rc "a4: --context=bogus refused" 2 "$rc"
 assert_contains "a4: ERR line names the bad value" 'ERR arm-resume: --context must be 1m or standard, got: bogus' "$out"
 
-# ---------------------------------------------------------------------------
-# (b) `standard` on a non-chief arm: the emitted command carries
-#     --autocompact 200000 and NO [1m] suffix anywhere.
-# ---------------------------------------------------------------------------
 HO_B=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_B" --context standard --dry-run 2>&1)
 rc=$?
@@ -270,14 +214,6 @@ assert_contains "b: guard line reports standard, explicit source" 'context=stand
 assert_contains_either "b: relaunch command carries --autocompact 200000" '--autocompact 200000' '--autocompact "200000"' "$out"
 assert_not_contains "b: no [1m] suffix anywhere in output" '[1m]' "$out"
 
-# ---------------------------------------------------------------------------
-# (c) `1m` + --model claude-opus-4-6: the emitted command carries opus[1m] and
-#     --autocompact auto. The relaunch command itself renders the model
-#     through printf '%q' on this Linux station's POSIX `at` branch, which
-#     backslash-escapes the brackets (opus\[1m\]) -- verified against a real
-#     dry-run. The guard-line echo above it is
-#     the unescaped, human-readable report; assert both.
-# ---------------------------------------------------------------------------
 HO_C=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_C" --model claude-opus-4-6 --context 1m --dry-run 2>&1)
 rc=$?
@@ -287,33 +223,15 @@ assert_contains_either "c: relaunch command carries --autocompact auto" '--autoc
 assert_contains_either "c: relaunch command carries the suffixed model (escaped)" 'claude-opus-4-6\[1m\]' '"claude-opus-4-6[1m]"' "$out"
 assert_not_contains "c: relaunch command carries no --autocompact 200000" '--autocompact 200000' "$out"
 
-# ---------------------------------------------------------------------------
-# (d) RED CONTROL: 1m + a Fable-family model -> the CLI silently strips
-#     [1m] on Fable, so arm-resume.sh must NOT append it and must say why.
-#     --autocompact auto is still passed (the actual cost-driving lever).
-#     This assertion is the one that must fail if a future "fix" appends
-#     the suffix blindly -- assert the ABSENCE of [1m], not just the
-#     presence of the explanatory log line.
-# ---------------------------------------------------------------------------
 HO_D=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_D" --model claude-fable-5-1 --fable-ok "judgment lane" --context 1m --dry-run 2>&1)
 rc=$?
 assert_rc "d: 1m + Fable-family model exits 0" 0 "$rc"
 assert_contains "d: guard line explains the Fable no-op" 'model=claude-fable-5-1 is Fable-family -- the CLI silently strips a [1m] suffix there, so it is NOT applied' "$out"
 assert_contains_either "d: relaunch command still carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
-# RED CONTROL: no spelling of the model WITH a [1m] suffix attached anywhere
-# in the output, escaped or not -- this is the assertion that catches a
-# future blind-append regression. (A blanket "no literal [1m] anywhere"
-# check would false-FAIL here: the guard line's own explanatory prose
-# legitimately says "...strips a [1m] suffix...", so the needle has to be
-# the SUFFIXED MODEL, not the bare token.)
 assert_not_contains "d: RED CONTROL — model not suffixed (unescaped)" 'claude-fable-5-1[1m]' "$out"
 assert_not_contains "d: RED CONTROL — model not suffixed (escaped)" 'claude-fable-5-1\[1m\]' "$out"
 
-# ---------------------------------------------------------------------------
-# (e) chief handovers default to 1m/auto; ordinary arms
-#     retain standard/200000. Reverting the shared resolver breaks e1.
-# ---------------------------------------------------------------------------
 HO_E1=$(make_handover "arm-context-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_E1" --dry-run 2>&1)
 rc=$?
@@ -336,10 +254,6 @@ assert_rc "e2: non-chief handover, no --context, exits 0" 0 "$rc"
 assert_contains "e2: guard line defaults non-chief to standard" 'context=standard (default)' "$out"
 assert_contains_either "e2: relaunch command carries --autocompact 200000" '--autocompact 200000' '--autocompact "200000"' "$out"
 
-# ---------------------------------------------------------------------------
-# (e3) CHIEF_CONTEXT=1m remains supported as an explicit env choice.
-#      Non-chief handovers ignore this chief-only environment setting.
-# ---------------------------------------------------------------------------
 HO_E3=$(make_handover "arm-context-chief.md")
 out=$(CHIEF_CONTEXT=1m run_arm --time "$(future_time)" --handover "$HO_E3" --dry-run 2>&1)
 rc=$?
@@ -347,58 +261,27 @@ assert_rc "e3: chief handover, CHIEF_CONTEXT=1m, no --context, exits 0" 0 "$rc"
 assert_contains "e3: guard line resolves 1m" 'context=1m (' "$out"
 assert_contains_either "e3: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 
-# ---------------------------------------------------------------------------
-# (e3b) the retired console-context variable (standard) is ignored beside CHIEF_CONTEXT=1m:
-#       the 1m gate opens.
-# ---------------------------------------------------------------------------
 HO_E3B=$(make_handover "arm-context-chief.md")
-out=$(CHIEF_CONTEXT=1m CONSOLE_CONTEXT=standard run_arm --time "$(future_time)" --handover "$HO_E3B" --dry-run 2>&1) # old-term-ok
-rc=$?
+rc=0; out=$(CHIEF_CONTEXT=1m CONSOLE_CONTEXT=standard run_arm --time "$(future_time)" --handover "$HO_E3B" --dry-run 2>&1) || rc=$?; : old-term-ok
 assert_rc "e3b: chief handover, CHIEF_CONTEXT=1m beside the retired name exits 0" 0 "$rc"
 assert_contains "e3b: guard line resolves 1m" 'context=1m (' "$out"
 assert_contains_either "e3b: relaunch command carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 
-# ---------------------------------------------------------------------------
-# (f) --context standard strips an operator-typed [1m] suffix from --model.
-# ---------------------------------------------------------------------------
 HO_F=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_F" --model 'opus[1m]' --context standard --dry-run 2>&1)
 rc=$?
 assert_rc "f: --context standard with a pre-suffixed --model exits 0" 0 "$rc"
 assert_contains "f: guard line names the stripped suffix" 'stripped an operator-typed [1m] suffix from --model' "$out"
-# Rendering note (see case c): the plain model on this
-# Linux station's POSIX `at` branch renders bare/unquoted via printf '%q',
-# with a trailing space as its right boundary (same shape test-arm-resume-
-# tier.sh's case (a) asserts on --model opus).
 assert_contains_either "f: relaunch command carries the plain model" '--model opus ' '--model "opus"' "$out"
-# Same reasoning as case (d)'s RED CONTROL: --model's OWN pre-resolution
-# MODEL_REASON guard line legitimately echoes the operator-typed value
-# verbatim ("model=opus[1m] (explicitly pinned)"), so a blanket
-# "opus[1m] never appears" needle would false-FAIL on that line. Anchor the
-# needle on the "--model " flag prefix instead, which only the actual
-# relaunch-command rendering carries.
 assert_not_contains "f: relaunch command does not carry --model opus[1m] (unescaped)" '--model opus[1m]' "$out"
 assert_not_contains "f: relaunch command does not carry --model opus[1m] (escaped)" '--model opus\[1m\]' "$out"
 
-# ---------------------------------------------------------------------------
-# (g) RETASK follow-up: a [1m]-suffixed Fable-family --model on
-#     a NON-chief handover is still classified Fable-family by the
-#     ruling-30 guard (arm-resume.sh's *fable* case glob, ~line 794) --
-#     proving the suffix cannot smuggle a Fable pin past that guard. Refused
-#     rc=20 exactly like the unsuffixed form, unless --fable-ok is passed.
-#     This is arm-resume.sh's PRE-EXISTING fable guard, not the --context
-#     resolution itself -- no production code change was made for this case.
-# ---------------------------------------------------------------------------
 HO_G=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_G" --model 'claude-fable-5-1[1m]' --dry-run 2>&1)
 rc=$?
 assert_rc "g: [1m]-suffixed Fable model, no --fable-ok, still refused" 20 "$rc"
 assert_contains "g: stderr names --fable-ok" '--fable-ok' "$out"
 
-# ---------------------------------------------------------------------------
-# (h) --tier worker makes the standard autocompact ceiling
-#     structural. The exact argv pair matters; absence of [1m] is not enough.
-# ---------------------------------------------------------------------------
 HO_H1=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_H1" --tier worker --context standard --dry-run 2>&1)
 rc=$?
@@ -430,9 +313,6 @@ rc=$?
 assert_rc "h5: the old --tier leg refuses with exit 2" 2 "$rc"
 assert_contains "h5: the old tier value names the accepted value" '--tier must be worker, got: leg' "$out"
 
-# (i) Real non-dry-run path through a stateful at/atq stub. The stub records the
-# actual job body and makes it queryable so arm-resume's post-create verify is
-# earned; no host scheduler is touched.
 REAL_SCHED="$TMP/real-sched-stub"
 mkdir -p "$REAL_SCHED"
 cat > "$REAL_SCHED/at" <<'EOF'
@@ -455,10 +335,6 @@ exit 1
 EOF
 chmod +x "$REAL_SCHED/at" "$REAL_SCHED/atq" "$REAL_SCHED/powershell"
 
-# the stub above backs the POSIX `at` path only. macOS arms via
-# crontab and Windows via schtasks, so on those hosts a real arm here would
-# touch the runner's REAL crontab (or fail rc=2 for want of a schtasks stub) --
-# SKIP with a stdout line the runner counts, never a silent pass.
 case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
     linux*|Linux*)
         HO_I=$(make_handover)
@@ -475,24 +351,11 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         ;;
 esac
 
-# ---------------------------------------------------------------------------
-# (j) a chief arm through arm-resume.sh (the Windows schtasks
-#     station's path) records its resolved launch context DURABLY, in the same
-#     row shape headed-arm.sh writes, so the scorecard reader
-#     attributes it after the tmpfs arm log is gone. RED before the fix: no
-#     record existed, sc_launch_context said `unknown` for an arm-resume
-#     chief. The scheduler stub is the at/atq one above, so this runs the
-#     record-writing and string-emitting SHELL, not the Windows scheduling path
-#     (that one only the schtasks .bat body exercises, and only on Windows).
-# ---------------------------------------------------------------------------
 # shellcheck source=lanes/bench/scorecard/lib/scorecard-lib.sh
 . "$(dirname "$ARM")/../lanes/bench/scorecard/lib/scorecard-lib.sh"
 
-# job_title <job.body>: the `-n <title>` the relaunched session carries -- read
-# from the launch command itself, never from the record under test.
 job_title() { sed -n 's/^claude -n \([^ ]*\) .*/\1/p' "$1" | head -1; }
 
-# arm_j <cache-dir> <handover> [VAR=val...] -- real non-dry arm through the stub.
 rc_of() { "$@" 2>/dev/null; echo $?; }
 
 arm_j() {
@@ -506,8 +369,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
     linux*|Linux*)
         CACHE_J="$TMP/cache-j"
         mkdir -p "$CACHE_J/launch-logs"
-        # precondition: the record dir IS writable, so an absent record below is
-        # the code not writing one, not a fixture that could never hold it
         assert_rc "j: precondition, the record dir is writable" 0 "$(rc_of test -w "$CACHE_J/launch-logs")"
 
         HO_J1=$(make_handover "arm-context-chief.md")
@@ -528,7 +389,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
             *) echo "FAIL j1: row is not headed-arm.sh's shape: '$ROW_J1'"; FAILED=$((FAILED + 1)) ;;
         esac
 
-        # env opt-in reads `explicit`, exactly as headed-arm.sh spells it
         HO_J2=$(make_handover "arm-context-1m-chief.md")
         rm -f "$REAL_SCHED/job.body"
         out=$(arm_j "$CACHE_J" "$HO_J2" CHIEF_CONTEXT=1m)
@@ -540,7 +400,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
             "$(rc_of test "$(sc_launch_context "$CACHE_J/launch-logs" "$TITLE_J2")" = 1m)"
         assert_contains "j2: the row carries source=explicit autocompact=auto" "session=$TITLE_J2 context=1m source=explicit autocompact=auto " "$(cat "$CACHE_J/launch-logs/$TITLE_J2.log" 2>/dev/null)"
 
-        # an explicit --context reads `explicit` too
         HO_J3=$(make_handover "arm-context-explicit-chief.md")
         rm -f "$REAL_SCHED/job.body"
         out=$(FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 HIMMELCTL_CACHE_DIR="$CACHE_J" SCHTASKS_CMD="$REAL_SCHED/schtasks" PATH="$REAL_SCHED:$PATH" \
@@ -549,7 +408,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         assert_contains "j3: explicit --context spells (explicit)" 'context=standard (explicit)' "$out"
         assert_contains "j3: the row carries source=explicit" "session=$TITLE_J3 context=standard source=explicit " "$(cat "$CACHE_J/launch-logs/$TITLE_J3.log" 2>/dev/null)"
 
-        # a non-chief arm and a dry-run chief arm write NO record
         CACHE_J4="$TMP/cache-j4"
         mkdir -p "$CACHE_J4"
         HO_J4=$(make_handover)
@@ -557,8 +415,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         out=$(arm_j "$CACHE_J4" "$HO_J4")
         rc=$?
         assert_rc "j4: precondition, the non-chief real arm succeeds" 0 "$rc"
-        # A non-chief arm writes the worker-format launch record (profile, lane, role), never a chief row
-        # (the one log in the fresh cache dir is this arm's; its name is the session title)
         ROW_J4=$(cat "$CACHE_J4"/launch-logs/*.log 2>/dev/null)
         assert_contains "j4: a non-chief arm writes a worker launch record with profile, lane native and role" "headed-arm-worker: profile=user lane=native model=opus role=resume session=" "$ROW_J4"
         assert_contains "j4: the non-chief record is not a chief row" "0" "$(printf '%s\n' "$ROW_J4" | grep -c '^headed-arm: ')"
@@ -570,7 +426,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         assert_rc "j5: precondition, the chief dry-run succeeds" 0 "$rc"
         assert_contains "j5: a dry-run arm writes no record" "absent" "$([ -e "$CACHE_J5/launch-logs" ] && echo present || echo absent)"
 
-        # best-effort: an unwritable record dir never fails the arm, and says so
         printf 'x' > "$TMP/not-a-dir"
         HO_J6=$(make_handover "arm-context-nowrite-chief.md")
         rm -f "$REAL_SCHED/job.body"
@@ -586,11 +441,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         ;;
 esac
 
-# ---------------------------------------------------------------------------
-# (k) [1m] only on the 4.6 family; native-1M and non-Anthropic ids
-#     launch bare with --autocompact auto. RED before the suffix predicate:
-#     every non-Fable id got [1m].
-# ---------------------------------------------------------------------------
 for m in claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 gpt-5.6-sol glm-5.1 deepseek-v4 openrouter/foo-model; do
     HO_K=$(make_handover)
     out=$(run_arm --time "$(future_time)" --handover "$HO_K" --model "$m" --context 1m --dry-run 2>&1)
@@ -600,12 +450,6 @@ for m in claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 gpt-5.6-sol glm-5.1 
     assert_contains_either "k: $m relaunch carries --autocompact auto" '--autocompact auto' '--autocompact "auto"' "$out"
 done
 
-# ---------------------------------------------------------------------------
-# (l) a Claude Code below the version floor refuses an armed
-#     launch (rc=2, names the version and `claude update`); a dry run only
-#     warns. Stub binaries via HEADED_ARM_CLAUDE_CLI; version shape copied from
-#     the real `claude --version` (2.1.296 (Claude Code)).
-# ---------------------------------------------------------------------------
 cat > "$SCHED_STUB/claude-old" <<'EOF'
 #!/usr/bin/env bash
 echo "2.1.100 (Claude Code)"

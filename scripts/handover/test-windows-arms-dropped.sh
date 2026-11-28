@@ -21,9 +21,6 @@ FAILED=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
-# scan <regex> <file...> -- sets SCAN_OUT to the matching lines. A grep that
-# errors (rc 2, e.g. an unreadable file) fails the run: it must not read as
-# "no match".
 scan() {
     local re="$1" rc
     shift
@@ -35,8 +32,6 @@ scan() {
     fi
 }
 
-# 0. Every audited file exists and both matchers see a known hit: a rename or
-# a broken matcher must not turn the greps below vacuous.
 for f in $FILES; do
     if [ ! -f "$f" ]; then fail "W0 audited file missing: $f"; fi
 done
@@ -47,7 +42,6 @@ else
     fail "W0 matcher control saw $ctl hit(s), want 3"
 fi
 
-# 1. The audit grep: nothing but arm-resume.sh's true comment.
 # shellcheck disable=SC2086
 scan "$AUDIT_RE" $FILES_ARGS
 hits=$(printf '%s\n' "$SCAN_OUT" | grep -v -E '^scripts/handover/arm-resume\.sh:[0-9]+:# .claude\.exe \.\.\. OVERNITE MODE. session mid-chain\. It was found still armed$' | grep . || true)
@@ -58,9 +52,6 @@ else
     printf '%s\n' "$hits" | sed 's/^/    /'
 fi
 
-# 2. No schtasks / tasklist / USERPROFILE / cygpath / windows-arm shape in the
-# files (arm-resume.sh keeps one historical comment; handover-path.sh keeps one
-# line that still reaps the legacy `cygpath-avail` cache file name).
 # shellcheck disable=SC2086
 scan "$TOOLS_RE" $FILES_ARGS
 more=$(printf '%s\n' "$SCAN_OUT" | grep -v -E -e '^scripts/handover/arm-resume\.sh:[0-9]+:# A hand-run repro created a real schtasks entry pointing at a$' -e '^scripts/lib/handover-path\.sh:[0-9]+:[[:space:]]+identity\|cygpath-avail\) ;;[[:space:]]+# cygpath-avail: legacy cache file, still reaped$' | grep . || true)
@@ -71,7 +62,6 @@ else
     printf '%s\n' "$more" | sed 's/^/    /'
 fi
 
-# 3. The scheduler backend no longer maps a Windows OSTYPE to a backend.
 got=$(env -u SCHEDULER_BACKEND_OS bash -c 'source scripts/lib/scheduler-backend.sh; OSTYPE=msys; scheduler_backend_os')
 if [ "$got" = unknown ]; then
     pass "W3 OSTYPE=msys is an unknown scheduler OS"

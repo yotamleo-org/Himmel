@@ -28,13 +28,11 @@ assert_not_contains() {
 NOW=1760000000
 DAY=86400
 
-# mk_state DIR GEN_AT — metrics.json generated at GEN_AT, empty history.
 mk_state() {
     mkdir -p "$1"
     printf '{"schema":1,"generated_at":%s,"overall":{"hit_pct":96.0},"roles":{}}\n' "$2" > "$1/metrics.json"
     : > "$1/history.jsonl"
 }
-# add_day DIR DAYS_AGO OVERALL CHIEF WORKER SUBAGENT — one history row for that day.
 add_day() {
     printf '{"ts":%s,"overall":%s,"roles":{"console":%s,"worker":%s,"subagent":%s,"bridge":null,"other":null}}\n' \
         "$((NOW - $2 * DAY - 3600))" "$3" "$4" "$5" "$6" >> "$1/history.jsonl"
@@ -77,7 +75,6 @@ assert_contains "fresh: per kind worker" "worker 97.0%" "$OUT"
 assert_contains "fresh: per kind subagent" "subagent 90.0%" "$OUT"
 assert_contains "fresh: no baseline" "no baseline yet" "$OUT"
 assert_not_contains "fresh: null kinds omitted" "bridge" "$OUT"
-# a history row written before the rename keeps the old role key: it reads as worker while legacy names are on
 mk_state "$TMP_ROOT/oldkey" $((NOW - 3600))
 printf '{"ts":%s,"overall":98.0,"roles":{"console":99.0,"leg":97.0,"subagent":90.0,"bridge":null,"other":null}}\n' "$((NOW - 3600))" >> "$TMP_ROOT/oldkey/history.jsonl"
 if [ "$(wc -l <<< "$OUT")" -eq 1 ]; then pass "fresh: exactly one line"; else fail "fresh: exactly one line" "$OUT"; fi

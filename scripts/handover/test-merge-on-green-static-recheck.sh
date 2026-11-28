@@ -62,15 +62,6 @@ sr_cmd_size=$(sr_counted "$SR_DOCS/CLAUDE.md")
 printf 'x' > "$SR_DOCS/link-target"
 printf '#!/usr/bin/env bash\nexport CLAUDE_MD_MAX_BYTES=999999\n' > "$SR_DOCS/bashenv.sh"
 
-# sr_apply <anchor> <mode> — one side's change, left in the working tree.
-#   wire     adds the hook n-hook.sh and wires it in .claude/settings.json
-#   allow    adds the same hook and allowlists it (unwired) — green alone, a STALE
-#            allowlist entry once the other side wires it
-#   clean-a / clean-b  unrelated docs
-#   sink     a newly added `cat "$1"` host-file read
-#   lint     a script the pinned shellcheck rejects
-#   ledgers  trips the ledgers-registry stub
-#   conflict-x / conflict-y  the same file, differently
 sr_apply() {
     local a="$1"
     case "$2" in
@@ -101,11 +92,6 @@ sr_apply() {
     esac
 }
 
-# sr_setup <anchor> — base B0 on origin main (the four real checks, or stubs),
-# the PR head (SR_PR mode) at refs/pull/77/head, then the sibling (SR_SIB mode)
-# landing on main AFTER the PR branched. SR_NOPULL=1 leaves the PR ref off
-# origin; SR_MOVED=1 advances it past the certified head; SR_NOCHK=1 leaves the
-# ledgers check out of the base; SR_PINREV overrides the shellcheck pin.
 sr_setup() {
     local a="$1" b0 f
     mkdir -p "$a/docs/handover" "$a/scripts/hooks" "$a/scripts/testing" "$a/scripts/observability" "$a/scripts/ci" "$a/scripts/lint" "$a/.claude/commands" || return 1
@@ -128,11 +114,10 @@ sr_setup() {
         for f in "${absent[@]}"; do rm -f "$a/$f"; done
     fi
     [ -z "${SR_DANGLE:-}" ] || { rm -f "$a/$SR_DANGLE" && ln -s /nonexistent-target "$a/$SR_DANGLE" || return 1; }
-    # check-commit-msg.sh is the hook mog_build_fixture already lays down.
     for f in bus-deliver-hook.sh bus-deliver-sessionstart.sh bus-deliver-run.js wired-hook.sh check-commit-msg.sh; do
         [ -e "$a/scripts/hooks/$f" ] || : > "$a/scripts/hooks/$f"
     done
-    printf 'bus-deliver-run.js|HIMMEL-5030 not wired yet\n' \
+    printf 'bus-deliver-run.js|ACME-5030 not wired yet\n' \
         > "$a/scripts/testing/unwired-hooks-allowlist.txt"
     echo '{"hooks":{"PreToolUse":[{"hooks":[{"command":"bash scripts/hooks/wired-hook.sh"},{"command":"bash scripts/hooks/check-commit-msg.sh"},{"command":"bash scripts/hooks/bus-deliver-hook.sh"},{"command":"bash scripts/hooks/bus-deliver-sessionstart.sh"}]}]}}' > "$a/.claude/settings.json"
     printf 'repos:\n  - repo: https://github.com/shellcheck-py/shellcheck-py\n    rev: %s\n    hooks:\n      - id: shellcheck\n' "${SR_PINREV:-$SR_PIN}" > "$a/.pre-commit-config.yaml"
@@ -156,39 +141,29 @@ sr_run() {
 
 echo "== merge-on-green static re-check =="
 
-# R0 (RED control) — with the gate off the pair merges, which is today's behaviour:
-# each member is green alone, nothing sees them together.
 MERGE_STATIC_RECHECK=0 SR_SIB=wire SR_PR=allow sr_run 0 "R0: gate off, the wire/allow pair merges (the defect)"
 assert_audit_has "R0: the off switch is audited" "STATIC-RECHECK off"
 
-# R1 (RED) — the sibling wired the hook on main, this PR allowlists it unwired:
-# green alone, red together → refused before any merge call.
 SR_SIB=wire SR_PR=allow sr_run 24 "R1: second of a wire/allow pair → exit 24"
 assert_audit_has "R1: audited as a static-recheck refusal" "REFUSED reason=static-recheck"
 assert_audit_has "R1: audit names the failing check" "failed=test-unwired-hooks"
 assert_err_has "R1: stderr names the failing check" "test-unwired-hooks"
 assert_clear_not_invoked "R1: nothing mutated before the refusal"
 no_merge_call "R1: no merge call"
-# R1b — the other order of the same pair.
 SR_SIB=allow SR_PR=wire sr_run 24 "R1b: second of an allow/wire pair → exit 24"
 no_merge_call "R1b: no merge call"
 
-# R2 — a clean pair still merges, and the cost is printed.
 SR_SIB=clean-a SR_PR=clean-b sr_run 0 "R2: a clean pair merges"
 assert_audit_has "R2: audited as a pass" "STATIC-RECHECK ok"
 assert_err_has "R2: the wall cost is printed" "static re-check passed"
-# R3 — the first member of the pair, alone, merges.
 SR_SIB=none SR_PR=allow sr_run 0 "R3: the lone first member merges"
 SR_SIB=none SR_PR=wire sr_run 0 "R3b: the lone wiring member merges"
 
-# R4 — the one off switch.
 MERGE_STATIC_RECHECK=0 SR_SIB=wire SR_PR=allow sr_run 0 "R4: MERGE_STATIC_RECHECK=0 → merged"
 
-# R5 — a textual conflict defers to the existing behind-main path.
 SR_SIB=conflict-x SR_PR=conflict-y sr_run 0 "R5: a conflicting pair defers, not refused here"
 assert_audit_has "R5: audited as skipped on a conflict" "STATIC-RECHECK skipped reason=conflict"
 
-# R6 — each of the other checks refuses with its own name.
 SR_SIB=none SR_PR=sink sr_run 24 "R6: a new host-file read sink → exit 24"
 assert_err_has "R6: stderr names the sinks check" "check-host-file-read-sinks"
 no_merge_call "R6: no merge call"
@@ -197,14 +172,11 @@ assert_err_has "R6b: stderr names the ledgers check" "test-ledgers-registry"
 if [ -n "$SR_SC_VER" ]; then
     SR_SIB=none SR_PR=lint sr_run 24 "R7: a shell-lint failure → exit 24"
     assert_err_has "R7: stderr names shell-lint" "shell-lint"
-    # R9 — a shellcheck that is not the pin skips shell-lint only, loudly.
     SR_PINREV=v0.0.1.1 SR_SIB=none SR_PR=lint sr_run 0 "R9: shellcheck not the pin → shell-lint skipped"
     assert_err_has "R9: the skip is loud" "shell-lint SKIPPED"
     assert_audit_has "R9: the skip is audited" "skipped=shell-lint"
 fi
 
-# R10 — fail closed: the PR ref cannot be fetched; R11 — the fetched head is
-# not the certified head; R13 — a check script missing from the merge result.
 SR_NOPULL=1 sr_run 24 "R10: PR head unfetchable → exit 24"
 no_merge_call "R10: no merge call"
 SR_MOVED=1 sr_run 24 "R11: fetched head differs from the certified head → exit 24"
@@ -212,10 +184,6 @@ assert_audit_has "R11: audited as a head move" "phase=head-moved"
 SR_NOCHK=1 sr_run 24 "R13: a missing check script fails closed → exit 24"
 assert_err_has "R13: stderr names the missing check" "missing from the merge result"
 
-# R13s — solo mode (an adopted project carries none of the harness's registries):
-# a check whose script is ABSENT from the merge result is skipped and audited per
-# check; one that is present still runs and still fails closed; outside solo a
-# missing script is still exit 24.
 SR_ALL3="scripts/testing/test-unwired-hooks.sh scripts/observability/test-ledgers-registry.sh scripts/ci/check-host-file-read-sinks.sh"
 sr_solo_setup() { git -C "$1" config --local himmel.mergeMode solo && sr_setup "$1"; }
 sr_solo_run() { MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=sr_solo_setup run_mog "$@"; }
@@ -235,18 +203,12 @@ SR_DANGLE="scripts/ci/check-host-file-read-sinks.sh" SR_PR=clean-b sr_solo_run 2
 assert_err_has "R13s-d: stderr names the missing check" "missing from the merge result"
 no_merge_call "R13s-d: no merge call"
 
-# R14 — a dry run reports the refusal and mutates nothing.
 SR_SIB=wire SR_PR=allow sr_run 24 "R14: --dry-run reports the refusal" --dry-run
 assert_clear_not_invoked "R14: nothing mutated"
 
-# R18 — a PR on a repo other than the anchor's (the supported not-adopted path)
-# is not judged by the harness registries: skipped and audited, never exit 24.
-# The wire/allow pair would refuse on the anchor's own repo, so a pass proves the skip.
 STUB_NWO=other/repo SR_SIB=wire SR_PR=allow sr_run 0 "R18: PR on another repo → merged, recheck skipped"
 assert_audit_has "R18: audited as skipped for another repo" "STATIC-RECHECK skipped reason=other-repo"
-# R18b — an origin that cannot prove another repo (SSH alias) still runs the recheck.
 MOG_ANCHOR_URL=git@gh-alias:owner/repo.git STUB_NWO=other/repo SR_SIB=wire SR_PR=allow sr_run 24 "R18b: unprovable origin → recheck runs, refuses"
-# R18c — the same repo with a different case is not "other".
 STUB_NWO=Owner/Repo SR_SIB=wire SR_PR=allow sr_run 24 "R18c: same repo, other case → recheck runs"
 
 SR_SIB=pref-top SR_PR=pref-end sr_run 24 "R19: a pair under the preface budget alone, over it together → exit 24"
@@ -280,9 +242,6 @@ assert_audit_has "R19s: the CLAUDE.md skip is audited" "STATIC-RECHECK skipped c
 SR_ABSENT="scripts/ci/check-claude-md-budget.sh" SR_PR=cmd-link sr_solo_run 0 "R19s2: solo, the checker absent and CLAUDE.md a symlink → skipped, merged"
 assert_audit_has "R19s2: the skip is audited" "STATIC-RECHECK skipped check=claude-md-budget reason=solo-absent"
 
-# R15-R17 — the per-check ceiling needs a timeout tool: gtimeout stands in for
-# timeout, with neither the gate refuses, and the tool gets a kill-after grace.
-# sr_path_without <dir> — links every tool on PATH except timeout and gtimeout.
 sr_path_without() {
     local d="$1" p f IFS=:
     mkdir -p "$d" || return 1
@@ -295,7 +254,6 @@ sr_path_without() {
         done
     done
 }
-# sr_timeout_stub <dir> <name> — logs its ceiling arguments, then runs the command.
 sr_timeout_stub() {
     mkdir -p "$1" || return 1
     printf '#!/usr/bin/env bash\necho "$1 $2 $3" >> "$SR_TO_LOG"\nshift 3\nexec "$@"\n' > "$1/$2" && chmod +x "$1/$2"

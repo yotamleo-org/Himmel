@@ -84,7 +84,6 @@ case "$root" in
 esac
 
 self="${WRAP_SUBTREE_SELF:-$$}"
-# No backslashes: the value crosses awk -v, which processes escape sequences.
 window="${WRAP_SUBTREE_START_WINDOW:-10}"
 case "$window" in
     ''|*[!0-9]*)
@@ -93,54 +92,20 @@ case "$window" in
 esac
 harness_re="${WRAP_SUBTREE_HARNESS_RE:-(^|[ /])(mcp-server[^ ]*|[^ ]*qmd([.][a-z]+)? mcp)( |\$)|^([^ ]*/)?caffeinate( -[a-z]+( [0-9]+)?)*\$}"
 
-# the per-render statusline chain. claude-hud's real
-# launch is `sh -c [ -f P ] && exec node P || true`, so argv is exactly `node
-# <abs>/marketplace/plugins/claude-hud/dist/index.js`; it runs `bash <abs>/scripts/
-# statusline/hud-custom-lines.sh`, which runs `[timeout N] bash <abs>/scripts/
-# where-are-we/statusline-segment.sh --cwd <dir>`, which runs `[timeout N] node
-# <abs>/scripts/where-are-we/provision.mjs slice …` — all re-spawned each render
-# at etime 00:00 (a bash `$(…)` subshell shares its parent's argv). A process is
-# chain-exempt only when it AND every ancestor up to the session match one of
-# these four anchored shapes (awk ischain), so a non-chain child, or a chain
-# member beneath a non-chain parent, still withholds. A directory merely named
-# claude-hud, or a script merely named statusline-segment.sh elsewhere, is NOT
-# exempt, and a `/..` anywhere in the argv disqualifies.
-# every DESCENDANT of a chain-shaped direct child of the session is
-# exempt too (via= names that top), so claude-hud's own `git status --porcelain`
-# child does not withhold; a worker-owned git hangs under a tool-call wrapper or the
-# session, never under a chain top, and still withholds.
-# No backslashes: the value crosses awk -v.
 chain_re='^([^ ]*/)?node /[^ ]*/marketplace/plugins/claude-hud/dist/index[.]js$|^([^ ]*/)?(bash|sh) /[^ ]*/scripts/statusline/hud-custom-lines[.]sh$|^(timeout [0-9]+ )?([^ ]*/)?(bash|sh) /[^ ]*/scripts/where-are-we/statusline-segment[.]sh( --cwd [^ ].*)?$|^(timeout [0-9]+ )?([^ ]*/)?node /[^ ]*/scripts/where-are-we/provision[.]mjs slice( .*)?$'
 
-# Claude Code's own plugin refresh: a hardened `git -c core.fsmonitor= -c
-# core.hooksPath=/dev/null -c core.askPass= … <clone|fetch|ls-remote|read-tree>` that
-# is a DIRECT child of the session, whose cwd (read from /proc/<pid>/cwd) is the plugin
-# cache or marketplace dir under <home>/.claude/plugins/ (or its /tmp/claude-lsremote-*
-# probe dir), plus its git descendants (`git remote-https`, `index-pack`, `fetch`),
-# each also running in such a cwd. New pids at etime 00:00 on every run. Matched by
-# shape, cwd and parentage (no marketplace registry read); every argv may name only
 # https://github.com remotes (an ssh, scp-style or other-host remote withholds), and a
-# wrapper, a `/..` argv or cwd, or a non-refresh verb still withholds. Claude Code 2.1.303
-# puts ~40 more `-c key=value` flags between core.askPass and the verb, a `-C <dir>`, and a
-# `-c core.sshCommand=ssh -o BatchMode=yes …` value that holds spaces; the sshCommand value
-# and -C are stripped before the verb is read, and the three core.* flags may sit in any order.
-# A git whose cwd cannot be read (exited between ps and the read, or not ours) withholds;
-# the next run sees a fresh table.
-# No backslashes: the value crosses awk -v.
 mkt_top_re='^([^ ]*/)?git (-c [A-Za-z0-9_.-]+=[^ ]* )*(clone|fetch|ls-remote|read-tree)( |$)'
 mkt_cwd_re='^(marketplaces|cache)(/[^ ]*)?$|^/tmp/claude-lsremote-[A-Za-z0-9]+$'
-# the plugins dir itself is read from $HOME (WRAP_SUBTREE_HOME is the test seam); an empty home matches nothing
 mkt_home="${WRAP_SUBTREE_HOME:-${HOME:-}}"
 mkt_home="${mkt_home%/}"
 
-# -ww: a COLUMNS in the environment would otherwise cut every argv the harness test reads
 ps_out="$(ps -ww -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out="$(ps -eo pid=,ppid=,etime=,args= 2>/dev/null)" || ps_out=""
 if [ -z "$ps_out" ]; then
     printf 'WITHHELD: cannot read the process table (ps failed) — not declaring CLOSABLE\n'
     exit 2
 fi
 
-# cwd of every git / git-remote-https row, one `<pid> <cwd>` line each (WRAP_SUBTREE_PROC is the test seam).
 procdir="${WRAP_SUBTREE_PROC:-/proc}"
 cwds=""
 for gp in $(printf '%s\n' "$ps_out" | awk '$4 ~ /(^|\/)git(-remote-https)?$/ { print $1 }'); do
@@ -173,8 +138,6 @@ function githubonly(p,   a) {
     gsub(/https:\/\/github[.]com\/[A-Za-z0-9_.\/-]+/, "", a)
     return a !~ /:\/\// && a !~ /(^| )[A-Za-z0-9_.@-]+:[^ ]/ && a !~ /(^| )\[[^ ]*\]:/
 }
-# the harness'"'"'s hardened refresh git: the three core.* flags in any order, a clone/fetch/
-# ls-remote/read-tree verb once the sshCommand value (it holds spaces) and -C are stripped
 function ishardened(p,   a) {
     a = arg[p]
     gsub(/ -c core[.]sshCommand=ssh( -o [A-Za-z]+=[A-Za-z]+)+/, "", a)
@@ -194,7 +157,6 @@ function ismkt(p, d,   c) {
 function ischain(p) {
     return arg[p] ~ chainpat && index(arg[p], "/..") == 0
 }
-# [[DD-]HH:]MM:SS -> seconds; -1 for anything else (fails closed in isearly)
 function secs(e,   x, t, n, s, k, d) {
     if (e !~ /^([0-9]+-)?([0-9]+:)?[0-9]+:[0-9]+$/) return -1
     d = 0
@@ -203,8 +165,6 @@ function secs(e,   x, t, n, s, k, d) {
     for (k = 1; k <= n; k++) s = s * 60 + t[k]
     return d * 86400 + s
 }
-# A direct child of the session (the caller checks that), not a tool-call
-# wrapper, forked within win seconds of the session itself.
 function isearly(p,   a, b, d) {
     if (win + 0 == 0 || iswrap(arg[p])) return 0
     a = secs(et[root]); b = secs(et[p])
@@ -236,7 +196,6 @@ END {
     }
     if (root == "" || !(root in ppid)) { print "NOROOT"; exit }
     if (!isclaude(arg[root])) { print "NOTCLAUDE"; exit }
-    # This script'"'"'s own chain: itself and every ancestor below the session.
     p = self
     for (h = 0; h < maxh && p != "" && p != 0 && p != root; h++) { chain[p] = 1; p = ppid[p] }
     n = 0
@@ -254,16 +213,10 @@ END {
             if (q == "" || q == 0) break
             p = q
         }
-        # Ran out of hops without reaching the session or init: cannot prove this
-        # process is outside the subtree, so count it (fail closed).
         if (h >= maxh) under = 1
         if (!under || skip) continue
         if (!harness && ismkt(pid, 0)) { harness = 1; why = "marketplace-refresh"; via = pid }
         if (!harness && allchain) { harness = 1; why = "statusline-chain"; via = pid }
-        # a descendant of a chain node that is itself the session'"'"'s direct
-        # child (claude-hud'"'"'s `git status --porcelain`) inherits the ignore by its
-        # parent chain; a worker-owned process hangs under a tool-call wrapper or the
-        # session, never under a chain top, so it is not reached.
         if (!harness && top != "" && ischain(top)) { harness = 1; why = "statusline-chain"; via = top }
         cmd = substr(arg[pid], 1, 100)
         if (harness) {
