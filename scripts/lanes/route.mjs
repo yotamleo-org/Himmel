@@ -10,10 +10,14 @@
 //   node route.mjs table --lint
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
+import { loadTrust } from './cloud-route.mjs';
+import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = join(HERE, '..', '..');
 export const TABLE_PATH = join(HERE, 'routing-table.json');
 
 export function loadTable(path = TABLE_PATH) {
@@ -263,4 +267,45 @@ export function decide(table, snapshot, ask) {
   if (lane.bank_note) answer.bank_note = lane.bank_note;
   if (stepNote) answer.step = stepNote;
   return answer;
+}
+
+const BANK = { funded: 'open', spent: 'spent', unknown: 'unknown' };
+const bankOf = (status) => BANK[status?.guardState] ?? 'unknown';
+
+function egressOf(lane, corpus, matrix) {
+  if (lane.class === 'claude-tier') return 'allow';
+  if (!lane.provider) return 'deny';
+  const verdict = evaluate(matrix, corpus, lane.provider, 'inference').verdict;
+  return verdict === 'allow' || verdict === 'allow+log' ? 'allow' : 'deny';
+}
+
+export function collect(ask, { lanes = true, deps = {} } = {}) {
+  const files = (ask.files ?? []).map((f) => posix.normalize(f));
+  const trustRes = files.length ? (deps.trustRes ?? loadTrust()) : [];
+  const corpus = ask.class ?? '';
+  const snapshot = {
+    trust: files.some((f) => trustRes.some((re) => re.test(f))) ? 'yes' : 'no',
+    class: corpus,
+    session_trust: ask.session_trust === 'yes' ? 'yes' : 'no',
+    lanes: null,
+    openings: {},
+  };
+  if (!lanes) return snapshot;
+
+  const registry = deps.registry ?? loadRegistry();
+  const ctx = deps.ctx ?? buildCtx(REPO_ROOT, process.env);
+  const matrix = deps.egressMatrix ?? loadMatrix();
+  const resolved = new Set(resolveLanes(registry, ctx).map((l) => l.id));
+  const statuses = runBankStatus(REPO_ROOT, process.env, registry, deps.bankExec);
+  snapshot.lanes = {
+    parent: { up: true, bank: 'open', egress: 'allow' },
+    api: { up: deps.apiUp ?? existsSync(join(REPO_ROOT, 'scripts', 'api-lane', 'claude-api.sh')), bank: 'unknown', egress: 'allow' },
+  };
+  for (const l of registry.lanes ?? []) {
+    const dormant = l.dormant && !ctx.env?.[l.dormant.optInEnv];
+    const entry = { up: resolved.has(l.id) && !dormant, bank: bankOf(statuses.get(l.id)), egress: egressOf(l, corpus, matrix) };
+    if (l.models) entry.models = Object.fromEntries(l.models.map((m) => [m.id, { bank: bankOf(statuses.get(m.id)) }]));
+    snapshot.lanes[l.id] = entry;
+  }
+  return snapshot;
 }

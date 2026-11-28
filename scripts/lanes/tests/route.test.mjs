@@ -2,12 +2,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide } from '../route.mjs';
+import { decide, collect } from '../route.mjs';
+import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, '..', '..', '..');
 const FIXTURE = JSON.parse(readFileSync(join(HERE, 'fixtures/route/table.json'), 'utf8'));
+const REGISTRY = JSON.parse(readFileSync(join(HERE, '..', 'lanes.json'), 'utf8'));
+const CLAUDE_ONLY = { env: {}, pathHas: () => false, installed: {} };
+const WITH_AGY = { env: {}, pathHas: (c) => c === 'agy', installed: {} };
+const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const lane = (o = {}) => ({ up: true, bank: 'open', egress: 'allow', ...o });
 const snap = (o = {}) => ({
@@ -160,4 +167,70 @@ test('every answer names its rule id and table version; the id is stable per fac
   assert.equal(a.route_id, b.route_id);
   assert.notEqual(a.route_id, decide(FIXTURE, snap(), { kind: 'research' }).route_id);
   assert.notEqual(decide(FIXTURE, snap(), { kind: 'judge', phase: 'first', head: 'aaa' }).route_id, decide(FIXTURE, snap(), { kind: 'judge', phase: 'first', head: 'bbb' }).route_id);
+});
+
+const STATUS = 'opus spent measured weekly used=99% free=1%\nsonnet funded measured weekly used=10% free=90%\n';
+const deps = (o = {}) => ({ registry: REGISTRY, ctx: CLAUDE_ONLY, bankExec: () => STATUS, ...o });
+
+test('collect keeps a spent lane with a bank note', () => {
+  const s = collect({ kind: 'thinker' }, { deps: deps() });
+  assert.equal(s.lanes.opus.up, true);
+  assert.equal(s.lanes.opus.bank, 'spent');
+  assert.equal(s.lanes.sonnet.bank, 'open');
+  assert.equal(s.lanes.haiku.bank, 'unknown');
+  const r = decide(FIXTURE, s, { kind: 'thinker' });
+  assert.equal(r.lane, 'opus');
+  assert.match(r.bank_note, /spent/);
+});
+
+test('collect: no-lane comes back only when every lane is down', () => {
+  const none = collect({ kind: 'thinker' }, { deps: deps({ registry: { lanes: [] } }) });
+  assert.equal(decide(FIXTURE, none, { kind: 'thinker' }).refusal, 'no-lane');
+  const some = collect({ kind: 'thinker' }, { deps: deps() });
+  assert.equal(decide(FIXTURE, some, { kind: 'thinker' }).refusal, undefined);
+});
+
+test('a dormant lane is never up for an automatic choice', () => {
+  const s = collect({ kind: 'thinker' }, { deps: deps({ ctx: { env: { OPENROUTER_API_KEY: 'x' }, pathHas: () => false, installed: {} } }) });
+  assert.equal(s.lanes['openrouter-claude'].up, false);
+});
+
+test('the router trust answer equals classifyTicket for the same planned files', () => {
+  const trust = loadTrust();
+  const tracked = execFileSync('git', ['-C', REPO, 'ls-files'], { encoding: 'utf8' }).split('\n').filter(Boolean).filter((f) => !f.startsWith('scripts/hooks/'));
+  const hit = tracked.filter((f) => trust.some((re) => re.test(f))).slice(0, 8);
+  const miss = tracked.filter((f) => !trust.some((re) => re.test(f)) && f.startsWith('scripts/lanes/')).slice(0, 8);
+  assert.ok(hit.length > 0 && miss.length > 0);
+  for (const files of [...hit.map((f) => [f]), ...miss.map((f) => [f]), [hit[0], miss[0]]]) {
+    const cls = classifyTicket({ key: 'X-1', title: 't', description: '', status: 'To Do', files }, { trust });
+    const expected = /^touches trust path/.test(cls.reason) ? 'yes' : 'no';
+    assert.equal(collect({ kind: 'build', files }, { lanes: false, deps: deps() }).trust, expected, files.join(','));
+  }
+});
+
+test('a repo of no known class keeps native Claude and leaves the Antigravity lane out', () => {
+  const withProvider = { lanes: REGISTRY.lanes.map((l) => (l.id === 'antigravity-t3' ? { ...l, provider: 'google-antigravity' } : l)) };
+  const known = collect({ kind: 'thinker', class: 'himmel-code' }, { deps: deps({ registry: withProvider, ctx: WITH_AGY }) });
+  assert.equal(known.lanes['antigravity-t3'].egress, 'allow');
+  const unknown = collect({ kind: 'thinker', class: '' }, { deps: deps({ registry: withProvider, ctx: WITH_AGY }) });
+  assert.equal(unknown.lanes['antigravity-t3'].egress, 'deny');
+  assert.equal(unknown.lanes.sonnet.egress, 'allow');
+  assert.equal(unknown.lanes.sonnet.up, true);
+  const noProvider = collect({ kind: 'thinker', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY }) });
+  assert.equal(noProvider.lanes['antigravity-t3'].egress, 'deny', 'a lane with no known provider counts as deny');
+});
+
+test('every Antigravity model bank reads unknown until a probe reads it', () => {
+  const s = collect({ kind: 'thinker' }, { deps: deps({ ctx: WITH_AGY }) });
+  for (const m of Object.values(s.lanes['antigravity-t3'].models)) assert.equal(m.bank, 'unknown');
+});
+
+test('the lane-less mode never calls the bank probe', () => {
+  let calls = 0;
+  const started = Date.now();
+  const s = collect({ kind: 'build', files: [] }, { lanes: false, deps: deps({ bankExec: () => { calls += 1; sleepMs(12000); return STATUS; } }) });
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(calls, 0);
+  assert.equal(s.lanes, null);
+  assert.equal(s.trust, 'no');
 });

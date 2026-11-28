@@ -263,7 +263,7 @@ export function buildCtx(repoRoot, procEnv) {
   return { env, pathHas, installed: { hermes: hermesInstalled(env) } };
 }
 
-function loadRegistry() {
+export function loadRegistry() {
   if (!existsSync(REGISTRY)) die(2, `lanes: cannot evaluate — missing registry: ${REGISTRY}`);
   let base;
   try { base = JSON.parse(readFileSync(REGISTRY, 'utf8')); }
@@ -446,10 +446,10 @@ function runCodexHealth(repoRoot) {
   }
 }
 
-function runBankStatus(repoRoot, env, registry) {
+export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   const statuses = new Map();
   try {
-    const out = execFileSync('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
+    const out = run('bun', [join(repoRoot, 'scripts', 'lanes', 'usage-status.ts')], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 10000,
