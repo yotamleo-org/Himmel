@@ -1007,6 +1007,7 @@ kn 8008 'Decision 8008: a rule already classified.'
 kn 8009 'Decision 8009: 9356 is signed at r10; the comments plan follows.'
 kn 8011 "Decision 8011: ${kk}-9011 placed in v1.1.3."
 kn 8013 "Decision 8013: ${kk}-9014 moves to v1.1.4."
+kn 9000 "Decision 9000: ${kk}-9900 placed in v1.1.3."
 knr() { bash "$SUT" record --bucket "$KN" --id "$1" --status in-force --date 2026-11-28 --line "$2" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:3}" >/dev/null 2>&1; }
 knr 8001 "${kk}-9001 signed by the chief on round 5" --topic signing
 knr 8002 "${kk}-9002 moves to v1.1.4 with its epic"
@@ -1019,10 +1020,11 @@ knr 8008 'a rule already classified' --kind rule
 knr 8009 "9356 signed at r10; epic ${kk}-9426 holds the general comments plan: plan, critic, then signature"
 knr 8011 "${kk}-9011 placed in v1.1.3"
 knr 8013 "${kk}-9013 moves to v1.1.4 with ${kk}-9014"
+knr 9000 "${kk}-9900 placed in v1.1.3"
 printf '%s\n' '# Standing rules: sources and doc check' '' '## Per rule' '' '| Rule | Draft | Decisions | Dates | Tickets named |' '|---|---|---|---|---|' \
     "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" '' 'Decisions 8010 TO 8012 were folded by readers into the research paper; decisions 100 to 9000 were read once.' > "$KN/specs/standing-rules.sources.md"
 kprop="$(bash "$SUT" kinds --bucket "$KN" --propose)"; rc=$?
-same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499, and an id inside a cited range wider than 50; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range (TO), and a first key the file does not name" \
+same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key or bare (706), a copy of 1499, and an id inside a cited range wider than 50; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range (TO), the end of a wide cited range, and a first key the file does not name" \
     "$rc/$(printf '%s\n' "$kprop" | grep -v '^#' | cut -f 1-3 | tr '\t' ' ')" "0/8001 disposition ${kk}-9001
 8002 disposition ${kk}-9002
 8003 disposition ${kk}-9355
@@ -1032,9 +1034,10 @@ same "kinds --propose: disposition for a signing row, a line opening with a key,
 8007 rule -
 8009 disposition ${kk}-9356
 8011 rule -
-8013 rule -"
+8013 rule -
+9000 rule -"
 same "kinds --propose: every row carries a reason and its whole ledger line" \
-    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "10/1"
+    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "11/1"
 printf '%s\n' "$kprop" > "$W/kinds.tsv"
 { printf '# confirmed-by: HIMMEL-nextleg-2026-11-28FZ-test-chief\n'; cat "$W/kinds.tsv"; } > "$W/kinds-ok.tsv"
 sed 's/every chief restates the rulings it acts on/every chief restates the rulings/' "$W/kinds-ok.tsv" > "$W/kinds-stale.tsv"
@@ -1046,16 +1049,16 @@ KD3="$W/kinds-done"; cp -R "$KN" "$KD3"
 bash "$SUT" record --bucket "$KD3" --id 8005 --status "done" >/dev/null 2>&1
 kd3="$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")"
 same "kinds --apply: a ruling done since the proposal is refused, and nothing is written" \
-    "$(bash "$SUT" kinds --bucket "$KD3" --apply "$W/kinds-ok.tsv" 2>&1 | grep -c '8005 is done since the proposal')/$([ "$kd3" = "$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")" ] && echo unchanged)" "1/unchanged"
+    "$(bash "$SUT" kinds --bucket "$KD3" --apply "$W/kinds-ok.tsv" 2>&1 | grep -c '8005 is done since the proposal')/$(bash "$SUT" kinds --bucket "$KD3" --apply "$W/kinds-ok.tsv" >/dev/null 2>&1; echo $?)/$([ "$kd3" = "$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")" ] && echo unchanged)" "1/1/unchanged"
 same "kinds --apply: refuses a table without # confirmed-by, a stale line, a disposition for a sources-cited id and a ticket the file does not name; writes nothing" \
     "$(kap "$W/kinds.tsv" | tail -n 1)/$(kap "$W/kinds-stale.tsv" | grep -c 'no longer matches')/$(kap "$W/kinds-cited.tsv" | grep -c 'standing-rules.sources.md')/$(kap "$W/kinds-unnamed.tsv" | grep -c "names neither the key nor the number of ${kk}-9999")/$(cksum < "$KND/rulings-in-force.jsonl")" "rc=1/1/1/1/$kl0"
 same "kinds --apply: prints the count of each kind, then appends one row per id" \
-    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 5 rule, 5 disposition
-kinds: appended 10 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
-rc=0/21"
+    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 6 rule, 5 disposition
+kinds: appended 11 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
+rc=0/23"
 kl1="$(cksum < "$KND/rulings-in-force.jsonl")"
 same "kinds --apply: the same table again is refused, every row already of a kind, and writes nothing" \
-    "$(kap "$W/kinds-ok.tsv" | grep -c 'already of kind')/$([ "$kl1" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "10/unchanged"
+    "$(kap "$W/kinds-ok.tsv" | grep -c 'already of kind')/$([ "$kl1" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "11/unchanged"
 same "kinds --apply: the rows keep their ids and lines and carry their kind; a proposal lists none left" \
     "$(bash "$SUT" find --bucket "$KN" --ticket "${kk}-9355" | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$KN" 8006 | cut -d ' ' -f 1-3)/$(bash "$SUT" kinds --bucket "$KN" --propose | grep -vc '^#')" "8003 in-force/8006 2026-11-28 in-force/0"
 kl2="$(cksum < "$KND/rulings-in-force.jsonl")"

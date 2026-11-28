@@ -437,8 +437,12 @@ def spans(s):
 
 def cited():
     src = os.path.join(bucket, SOURCES)
-    if not os.path.lexists(src):
+    try:
+        os.lstat(src)
+    except FileNotFoundError:
         return set()
+    except OSError as e:
+        die("%s cannot be read (%s); repair it" % (SOURCES, e), 3)
     try:
         text = open(src, encoding="utf-8", errors="replace").read()
     except OSError as e:
