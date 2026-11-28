@@ -99,14 +99,14 @@ silent_owed_rows() {
     done < <(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
         /^- / {
             line = $0; sub(/^- ([0-9]+:[0-9][0-9][ \t]+)?/, "", line)
-            if (line ~ /^SILENT-ACT [A-Za-z0-9._#+-]+ / && index(line, " live-silent")) {
+            if (line ~ /^SILENT-ACT [A-Za-z0-9._#+-]+ / && index(line, " live-silent (pid ")) {
                 split(line, f, " "); lbl = f[2]
                 text = "none read"
                 if (match(line, /last="[^"]*"/)) text = "\"" substr(line, RSTART + 6, RLENGTH - 7) "\""
                 gsub(/::/, ":", text); gsub(/\t/, " ", text)
                 if (!(lbl in open)) order[++n] = lbl
                 open[lbl] = text
-            } else if (line ~ /^SILENT-ACTED [A-Za-z0-9._#+-]+ (unblocked|relaunched|closed)([^A-Za-z0-9-]|$)/) {
+            } else if (line ~ /^SILENT-ACTED [A-Za-z0-9._#+-]+ (unblocked|relaunched|closed)(:| |$)/) {
                 split(line, f, " "); delete open[f[2]]
             }
         }

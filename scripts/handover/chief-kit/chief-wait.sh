@@ -3598,7 +3598,8 @@ silent_next() {
     case "$2" in *' live-silent'*) ;; *) return 0 ;; esac
     last="$(printf '%s' "$2" | sed -n 's/.* \(last="[^"]*"\).*/\1/p')"
     wdoc="$(worker_doc_of "$1")"
-    printf '%s next: read %s, do its blocked step, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"' "${last:+ $last}" "${wdoc:-its doc}" "$HERE" "$console_doc" "$1"
+    [ -z "$wdoc" ] || wdoc="$(printf '%q' "$wdoc")"
+    printf '%s next: read %s, do its blocked step, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"' "${last:+ $last}" "${wdoc:-its doc}" "$(printf '%q' "$HERE")" "$(printf '%q' "$console_doc")" "$1"
 }
 silent_failed_note() {
     case "$3" in *' helper-failed '*) printf '%s helper-failed %s\n' "$1" "$2" >> "$silent_file" 2>/dev/null ;; esac

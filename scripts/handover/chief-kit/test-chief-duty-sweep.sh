@@ -728,6 +728,13 @@ sx_chief "- 10:10 SILENT-ACT N1 nudged owed=o3 silent=50m signal=capped-waker
 - 10:12 SILENT-ACT N1 relaunch=failed owed=o5 silent=95m signal=capped-waker"
 sweep
 hasnt "silent-owed: a nudge, a relaunch or a failed relaunch is not a live-silent duty" "silent-owed" "$OUT"
+sx_chief "- 10:10 SILENT-ACT N1 nudge=failed (bus send: the worker was live-silent last hour) owed=o3 silent=50m signal=capped-waker"
+sweep
+hasnt "silent-owed: a failure detail that says live-silent in prose is not a live-silent duty" "silent-owed" "$OUT"
+sx_chief "$SX_LIVE
+- 10:30 SILENT-ACTED N1 unblocked|relaunched|closed: <what you did>"
+sweep
+has "silent-owed: the displayed template pasted verbatim does not clear the row" "DUTY silent-owed N1 :: " "$OUT"
 sx_chief "$SX_LIVE"
 SX_OUT="$(bash "$SWEEP" --silent-only --doc "$CHIEF" 2>&1)"; SX_RC=$?
 check "silent-owed: --silent-only exits 0 with only a chief doc" 0 "$SX_RC"
