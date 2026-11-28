@@ -477,7 +477,8 @@ same "record: a reserved id is recorded with its real path, beside its -copied t
 printf 'OPERATOR words.\n' > "$ND/verbatim-decision-0099-a.txt"
 printf 'OPERATOR words.\n' > "$ND/verbatim-decision-99-b.txt"
 out="$(nrec --id 99 --status in-force --date 2026-11-23 --line 'ruling 99' --path specs/decisions/verbatim-decision-99-b.txt)"
-same "record: a file that spells the id with leading zeros holds the id" "$(printf '%s\n' "$out" | tail -n 1)" "rc=1"
+same "record: a file that spells the id with leading zeros is not that id" "$(printf '%s\n' "$out" | tail -n 1)" "rc=0"
+same "report: the leading-zero name is a CLASH" "$(bash "$SUT" report --bucket "$N" | grep -cxF 'CLASH 99 specs/decisions/verbatim-decision-0099-a.txt specs/decisions/verbatim-decision-99-b.txt')" "1"
 RS="$W/reserved"; RSD="$RS/specs/decisions"; mkdir -p "$RSD"
 printf 'OPERATOR words.\n' > "$RSD/verbatim-decision-950-x.txt"
 same "next-id: the fixture's real ruling 950 is recorded" "$(bash "$SUT" record --bucket "$RS" --id 950 --status in-force --date 2026-11-26 --line 'ruling 950' --path specs/decisions/verbatim-decision-950-x.txt >/dev/null 2>&1; echo $?)" "0"
@@ -500,6 +501,116 @@ for rv in '"false"' 1 1.0 null; do
     RB="$W/rsvbad"; rm -rf "$RB"; mkdir -p "$RB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "done", "path": "specs/decisions/v.txt", "reserved": %s}\n' "$rv" > "$RB/specs/decisions/rulings-in-force.jsonl"
     same "next-id: a reserved marker of $rv is an unreadable row, exit 3" "$(bash "$SUT" find --bucket "$RB" x >/dev/null 2>&1; echo $?)" "3"
+done
+
+K="$W/lookups"; KD="$K/specs/decisions"; mkdir -p "$KD"
+kr() { RULINGS_IN_FORCE_TODAY=2026-11-28 bash "$SUT" "$@"; }
+ksum() { (cd "$KD" && for f in verbatim-decision-*.txt; do [ "$f" = "$1" ] || cksum "$f"; done); }
+TH=verbatim-decision-1374-operator-11-26-tool-health.txt
+DE=verbatim-decision-1374-operator-11-26-DE.txt
+TICKETS="${kk}-11216,${kk}-11217,${kk}-11218,${kk}-11219,${kk}-11220,${kk}-11221,${kk}-8972,${kk}-9256,${kk}-8973,${kk}-9914,${kk}-9929"
+printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 ~03:05Z the operator answered in the DE chief console.' '' \
+    'Decision 1374 — operator, 2026-11-26, DE shift, on HIMMEL-11053 and HIMMEL-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
+    'Operator, verbatim:' '"yes"' > "$KD/$DE"
+kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line 'HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
+printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 the operator wrote in a T3 session (Tool health failure review), after being shown the tool-failure classes and their tickets.' '' \
+    'Decision 1374 — operator, 2026-11-26, on the Tool health failure tickets: place them in v1.1.3 at High priority.' \
+    "Keys: ${kk}-11216, ${kk}-11217, ${kk}-11218, ${kk}-11219, ${kk}-11220, ${kk}-11221 (filed this session) and ${kk}-8972, ${kk}-9256, ${kk}-8973, ${kk}-9914, ${kk}-9929 (the unversioned failure-loop tickets for the same classes)." '' \
+    'Operator, verbatim:' '"add tickets to 1.1.3 as high' 'including the new tickets."' > "$KD/$TH"
+printf 'Decision 1420: the critic round cap is 5.\n' > "$KD/verbatim-decision-1420-x.txt"
+printf 'Decision 1430: a fresh ruling dated in its name.\n' > "$KD/verbatim-decision-1430-operator-11-27-ZZ.txt"
+printf 'Decision 1431: an old chief ruling dated in its name, its file touched today.\n' > "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
+printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
+printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
+printf 'Decision 1434: a ruling whose name carries a date after today.\n' > "$KD/verbatim-decision-1434-2030-01-01-x.txt"
+printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
+touch -t 202611260310 "$KD/$TH" "$KD/$DE"
+touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
+touch -t 202611270900 "$KD/verbatim-decision-1432-x.txt" "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
+krn="$(kr next-id --bucket "$K" 2>/dev/null)"
+same "find: a number with no row and no file prints not indexed, exit 1" "$(kr find --bucket "$K" 9999; echo "rc=$?")" "9999: not indexed, status unknown
+rc=1"
+same "find: a word with no hit prints not indexed" "$(kr find --bucket "$K" nosuchword)" "nosuchword: not indexed, status unknown"
+same "find: a number with a verbatim file and no row names the file" "$(kr find --bucket "$K" 1420)" "1420: not indexed, status unknown (verbatim specs/decisions/verbatim-decision-1420-x.txt)"
+kr record --bucket "$K" --id 1433 --status in-force --date 2026-11-01 --line 'the round cap is in decision 1420' --path specs/decisions/verbatim-decision-1433-x.txt >/dev/null 2>&1
+same "find: a number with no row still says not indexed when another row's line holds it" "$(kr find --bucket "$K" 1420; echo "rc=$?")" "1433 2026-11-01 in-force the round cap is in decision 1420 (verbatim specs/decisions/verbatim-decision-1433-x.txt)
+1420: not indexed, status unknown (verbatim specs/decisions/verbatim-decision-1420-x.txt)
+rc=0"
+same "find: a next-id placeholder prints reserved" "$(kr find --bucket "$K" "$krn"; echo "rc=$?")" "$krn: reserved 2026-11-28, no ruling recorded
+rc=1"
+same "report: two files for one number, and fresh unrecorded files, one line each and a count" "$(kr report --bucket "$K"; echo "rc=$?")" "CLASH 1374 specs/decisions/$DE specs/decisions/$TH
+UNRECORDED 1430 specs/decisions/verbatim-decision-1430-operator-11-27-ZZ.txt
+UNRECORDED 1432 specs/decisions/verbatim-decision-1432-x.txt
+report: 3 problems
+rc=0"
+KC="$W/clean"; mkdir -p "$KC/specs/decisions"; printf 'Decision 7.\n' > "$KC/specs/decisions/verbatim-decision-7-x.txt"
+kr record --bucket "$KC" --id 7 --status in-force --date 2026-11-27 --line 'ruling 7' --path specs/decisions/verbatim-decision-7-x.txt >/dev/null 2>&1
+same "report: a clean bucket prints nothing" "$(kr report --bucket "$KC"; echo "rc=$?")" "rc=0"
+krec() { kr record --bucket "$K" --id 1440 --status "${1:-in-force}" --date 2026-11-27 --line 'two signings' --path specs/decisions/verbatim-decision-1440-x.txt "${@:2}" >/dev/null 2>&1; echo $?; }
+same "record: --kind disposition with no --tickets is refused" "$(krec in-force --kind disposition)" "1"
+same "record: a ticket the verbatim file does not name is refused" "$(krec in-force --kind disposition --tickets "${kk}-9355,${kk}-1")" "1"
+same "record: a number the file names only inside a longer word is refused" "$(krec in-force --kind disposition --tickets "${kk}-4200")/$(krec in-force --kind disposition --tickets "${kk}-4201")/$(krec in-force --kind disposition --tickets "${kk}-4202")/$(krec in-force --kind disposition --tickets "${kk}-4203")" "1/1/1/1"
+same "record: a --tickets entry that is not a key is refused" "$(krec in-force --kind disposition --tickets 9355)" "1"
+same "record: an unknown --kind is refused" "$(krec in-force --kind approval --tickets "${kk}-9355")" "1"
+same "record: nothing was written for 1440 by those refusals" "$(grep -c '"id": 1440' "$KD/rulings-in-force.jsonl")" "0"
+same "record: a disposition naming a key and a bare number its file names is accepted" "$(krec in-force --kind disposition --tickets "${kk}-9355,${kk}-11506")" "0"
+same "record: a later row inherits kind and tickets" "$(krec "done"; tail -n 1 "$KD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["status"], r["kind"], ",".join(r["tickets"]))')" "0
+done disposition ${kk}-9355,${kk}-11506"
+krn2() { kr renumber --bucket "$K" "$@" >/dev/null 2>&1; echo $?; }
+ks0="$(ksum none)"; kn0="$(find "$KD" -type f | wc -l | tr -d ' ')"; kl0="$(cksum < "$KD/rulings-in-force.jsonl")"
+same "renumber: a number with one file is refused" "$(krn2 --id 1420 --file verbatim-decision-1420-x.txt --date 2026-11-20 --line 'cap 5')" "1"
+same "renumber: the file the ledger row holds is refused" "$(krn2 --id 1374 --file "$DE" --date 2026-11-26 --line 'de')" "1"
+same "renumber: a missing file is refused" "$(krn2 --id 1374 --file verbatim-decision-1374-nope.txt --date 2026-11-26 --line 'x')" "1"
+same "renumber: a file of another number is refused" "$(krn2 --id 1374 --file verbatim-decision-1430-operator-11-27-ZZ.txt --date 2026-11-26 --line 'x')" "1"
+same "renumber: a ticket the file does not name is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line 'x' --kind disposition --tickets "${kk}-1")" "1"
+same "renumber: refusals write nothing" "$(ksum none)/$(find "$KD" -type f | wc -l | tr -d ' ')/$(cksum < "$KD/rulings-in-force.jsonl")" "$ks0/$kn0/$kl0"
+thsha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$KD/$TH")"
+mt() { python3 -I -c 'import os,sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$1"; }
+thmt="$(mt "$KD/$TH")"
+THLINE='Tool health failure tickets HIMMEL-11216 to 11221 and HIMMEL-8972, 9256, 8973, 9914, 9929 go to v1.1.3 at High (filed as 1374)'
+same "renumber: the tool-health file of 1374 takes the next free number" "$(kr renumber --bucket "$K" --id 1374 --file "$TH" --date 2026-11-26 --kind disposition --tickets "$TICKETS" --line "$THLINE")" "renumbered: 1374 specs/decisions/$TH is now decision 1442"
+NEW=verbatim-decision-1442-operator-11-26-tool-health.txt
+same "renumber: the new file opens with the renumber line, a blank line, then the old bytes" \
+    "$(head -n 2 "$KD/$NEW" | tr '\n' '|')/$(tail -n +3 "$KD/$NEW" | cmp -s - "$KD/$TH" && echo same)" \
+    "Renumbered 2026-11-28: filed as decision 1374 (specs/decisions/$TH, sha256 $thsha, unchanged); its number is now 1442.||/same"
+same "renumber: the old file's bytes and modification time are unchanged, and every other verbatim file too" "$(ksum "$NEW")/$(mt "$KD/$TH")" "$ks0/$thmt"
+same "renumber: the new file has the old file's modification time" "$(mt "$KD/$NEW")" "$thmt"
+same "renumber: one renumber row" "$(cat "$KD/renumbered.jsonl")" "{\"from\": 1374, \"file\": \"$TH\", \"sha256\": \"$thsha\", \"to\": 1442, \"date\": \"2026-11-28\"}"
+same "renumber: the new number is recorded in force with the ruling's date, kind and tickets" \
+    "$(kr find --bucket "$K" 1442 | head -n 1)/$(grep '"id": 1442' "$KD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["kind"], len(r["tickets"]))')" \
+    "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)/disposition 11"
+same "renumber: a file already renumbered is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line x)" "1"
+same "report: a renumbered number prints RENUMBERED and no CLASH" "$(kr report --bucket "$K" | grep -E '^(CLASH|RENUMBERED) ')" "RENUMBERED 1374 to 1442"
+same "find: a renumbered number names where its second file went" "$(kr find --bucket "$K" 1374)" "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)
+1374 2026-11-26 in-force HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
+1374: $TH is now decision 1442"
+KU="$W/unheld"; KUD="$KU/specs/decisions"; mkdir -p "$KUD"
+printf 'Decision 77: ruling a.\n' > "$KUD/verbatim-decision-77-a.txt"
+printf 'Decision 77: ruling b.\n' > "$KUD/verbatim-decision-77-b.txt"
+touch -t 202611270900 "$KUD/verbatim-decision-77-a.txt" "$KUD/verbatim-decision-77-b.txt"
+same "renumber: a number with no ledger row gives up its second file" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-b.txt --date 2026-11-27 --line 'ruling b' 2>&1)" "renumbered: 77 specs/decisions/verbatim-decision-77-b.txt is now decision 78"
+same "renumber: the last file left on a number is refused" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-a.txt --date 2026-11-27 --line 'ruling a' >/dev/null 2>&1; echo $?)" "1"
+same "report: a renumbered file is not UNRECORDED under its old number" "$(kr report --bucket "$KU" | grep '^UNRECORDED')" "UNRECORDED 77 specs/decisions/verbatim-decision-77-a.txt"
+mv "$KUD/renumbered.jsonl" "$W/renumbered.keep"; mkdir "$KUD/renumbered.jsonl"
+same "renumber: an unreadable renumber ledger stops the write" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-b.txt --date 2026-11-27 --line 'ruling b' >/dev/null 2>&1; echo $?)/$(find "$KUD" -name 'verbatim-decision-79-*' | wc -l | tr -d ' ')" "3/0"
+rmdir "$KUD/renumbered.jsonl"; printf '\377\376\n' > "$KUD/renumbered.jsonl"
+same "find: a renumber ledger that is not UTF-8 exits 3" "$(kr find --bucket "$KU" 77 >/dev/null 2>&1; echo $?)" "3"
+printf '{"from": 77, "file": "verbatim-decision-77-b.txt", "to": 78}\n' > "$KUD/renumbered.jsonl"
+same "find: a renumber row without its sha256 and date exits 3" "$(kr find --bucket "$KU" 77 >/dev/null 2>&1; echo $?)" "3"
+mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
+same "record: the renumbered file is refused under its old number" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling b' --path specs/decisions/verbatim-decision-77-b.txt 2>&1 >/dev/null; echo "rc=$?")" "rulings-in-force: specs/decisions/verbatim-decision-77-b.txt was renumbered to decision 78; record it there
+rc=1"
+same "record: the file left on a number after renumber records under it" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling a' --path specs/decisions/verbatim-decision-77-a.txt 2>&1)" "recorded: 77 in-force"
+for badmove in '"to": 0' '"to": 77'; do
+    printf '{"from": 77, "file": "verbatim-decision-77-b.txt", "sha256": "%064d", %s, "date": "2026-11-28"}\n' 0 "$badmove" > "$W/badmove.jsonl"
+    cp "$KUD/renumbered.jsonl" "$W/renumbered.keep"; cp "$W/badmove.jsonl" "$KUD/renumbered.jsonl"
+    same "record: a renumber row with $badmove is unreadable, and a row for a held id is not written" "$(kr record --bucket "$KU" --id 77 --status "done" >/dev/null 2>&1; echo $?)/$(grep -c '"status": "done"' "$KUD/rulings-in-force.jsonl")" "3/0"
+    mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
+done
+for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]'; do
+    KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
+    printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
+    same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"
 done
 
 printf 'not json\n' >> "$L"
