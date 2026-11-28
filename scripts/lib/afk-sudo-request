@@ -71,12 +71,15 @@ chars_head() { printf '%s' "$1" | perl -CSD -0777 -ne 'BEGIN { $n = shift } prin
 chars_chunks() { printf '%s' "$1" | perl -CSD -0777 -ne 'BEGIN { $n = shift } while (/(.{1,$n})/gs) { print "$1\0" }' "$CARD_CHUNK"; }
 
 cap_field() {
-    local val=${!1} len want got=0 piece head
+    local val=${!1} len want got=0 piece head chunk_file
     [ -n "$val" ] || return 0
     len=$(chars_len "$val") && [[ $len =~ ^[0-9]+$ ]] || return 1
     [ "$len" -gt "$CARD_FIELD_MAX" ] || return 0
     want=$(((len + CARD_CHUNK - 1) / CARD_CHUNK))
-    while IFS= read -r -d '' piece; do overflow+=("$2$piece"); got=$((got + 1)); done < <(chars_chunks "$val")
+    chunk_file=$(mktemp "${TMPDIR:-/tmp}/afk-chunks.XXXXXX") || return 1
+    chars_chunks "$val" > "$chunk_file" || { rm -f "$chunk_file"; return 1; }
+    while IFS= read -r -d '' piece; do overflow+=("$2$piece"); got=$((got + 1)); done < "$chunk_file"
+    rm -f "$chunk_file"
     [ "$got" -eq "$want" ] || return 1
     head=$(chars_head "$val" "$CARD_FIELD_MAX") && [ -n "$head" ] || return 1
     printf -v "$1" '%s' "$head ... (cut: the full text is in the messages above)"

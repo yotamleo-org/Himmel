@@ -364,11 +364,22 @@ out=$(req 0); id=$(rid "$out")
 assert_eq "a notice_chat_id written as a string is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
 out=$(approve_in 3 "$id" "$(code 3)" "$OP" "$SUDO_CHAT")
 assert_contains "and an approval from that chat is refused" "result=not-operator" "$out"
-for badnum in -1000000000000001 -9007199254740990.5; do
+literal_notice() {
+    local file="$R/etc/himmel/afk-sudo.json" body
+    body=$(cat "$file")
+    printf '%s, "notice_chat_id": %s}\n' "${body%\}*}" "$1" > "$file"
+}
+for badnum in -1000000000000001 -9007199254740990.5 -7.5; do
     new_root "sudo-chat-bound${badnum#-}"
-    python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$badnum"
+    literal_notice "$badnum"
     out=$(req 0); id=$(rid "$out")
     assert_eq "a notice_chat_id of $badnum is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+done
+for pair in -7.0000000000000001:-7 -1e3:-1000; do
+    new_root "sudo-chat-num${pair%%:*}"
+    literal_notice "${pair%%:*}"
+    out=$(req 0); id=$(rid "$out")
+    assert_eq "a notice_chat_id of ${pair%%:*} is read as ${pair##*:}, as the bridge reads it" "${pair##*:}" "$(tg notice sendMessage chat_id)"
 done
 new_root sudo-chat-edge
 python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "-1000000000000000"
@@ -671,8 +682,8 @@ mkdir -p "$tmp/chunkfail"
 real_perl=$(command -v perl)
 cat > "$tmp/chunkfail/perl" <<SH
 #!/bin/sh
-case "\$*" in *'print "\$1\\0"'*) exit 1 ;; esac
-exec $real_perl "\$@"
+case "\$*" in *'print "\$1\\0"'*) "$real_perl" "\$@"; exit 1 ;; esac
+exec "$real_perl" "\$@"
 SH
 chmod +x "$tmp/chunkfail/perl"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"

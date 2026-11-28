@@ -1241,6 +1241,9 @@ test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string
   expect(read('{"notice_chat_id": -1000000000000000}')).toBe(-1e15);
   expect(read('{"other": {"notice_chat_id": -5333001590}}')).toBeNull();
   expect(read('{"other": {"notice_chat_id": -5333001590}, "notice_chat_id": -7}')).toBe(-7);
+  expect(read('{"notice_chat_id": -7.0000000000000001}')).toBe(-7);
+  expect(read('{"notice_chat_id": -1e3}')).toBe(-1000);
+  expect(read('{"notice_chat_id": -7.5}')).toBeNull();
   expect(read('{"notice\\u005fchat_id": -5333001590}')).toBe(-5333001590);
   expect(read("{")).toBeNull();
   expect(noticeChatFromConfig(join(dir, "absent.json"))).toBeNull();

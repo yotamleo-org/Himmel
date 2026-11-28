@@ -3132,7 +3132,13 @@ if grepq "$out" -F 'WARN C118-sudo-chat: the sudo chat'"'"'s member count could 
 printf '{"operator_id": 7, "notice_chat_id": "-5333001590"}\n' > "$c118_t/afk.json"
 out="$(c118_run)"
 if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 string id -> WARN, treated as unset"; else fail "C118 string id -> $(printf '%s' "$out" | grep -A1 C118)"; fi
-for bad in -1000000000000001 -9007199254740990.5 -9007199254740992; do
+for ok in -7.0000000000000001 -1e3; do
+    printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$ok" > "$c118_t/afk.json"
+    printf 'result=members chat=-7 count=2\n' > "$c118_t/answer"
+    out="$(c118_run)"
+    if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 $ok is read as an integer, as the broker and the bridge read it"; else fail "C118 $ok -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+for bad in -1000000000000001 -9007199254740990.5 -9007199254740992 -7.5; do
     printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$bad" > "$c118_t/afk.json"
     out="$(c118_run)"
     if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 $bad (past the 10^15 bound or fractional) -> WARN"; else fail "C118 $bad -> $(printf '%s' "$out" | grep -A1 C118)"; fi

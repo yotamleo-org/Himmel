@@ -320,6 +320,7 @@ doctor_out "C1-new" "C99-base"
 PATH="$W/mvfail:$PATH" run_cad
 check "a baseline that cannot be published makes the run exit 1" 1 "$?"
 check "and the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+check "the failed-publish run did send the alert" 1 "$(sent_n)"
 : > "$SENT"; run_cad_ok "the run after the publish recovers"
 check "the next run re-sends the alert whose baseline was not published" 1 "$(sent_n)"
 # the sender exits 0 on a failed send unless the caller opts in to the delivery status.

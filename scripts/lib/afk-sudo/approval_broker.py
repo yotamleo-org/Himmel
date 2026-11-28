@@ -56,8 +56,11 @@ LOCKDOWN_S = 120
 
 
 def valid_notice_chat(v):
-    """The sudo chat: a JSON integer that reads as -[1-9][0-9]{0,15}; a string or anything else is unset. At most 10**15 in magnitude, so no fraction can round to it."""
-    return v if isinstance(v, int) and not isinstance(v, bool) and re.fullmatch(r"-[1-9][0-9]{0,15}", str(v)) and v >= -(10**15) else None
+    """The sudo chat: a JSON number with an integer value, read as JavaScript reads it (-1e3 and -7.0000000000000001 are integers), negative and at most 10**15 in magnitude; a string or anything else is unset."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not v.is_integer()):
+        return None
+    v = int(v)
+    return v if re.fullmatch(r"-[1-9][0-9]{0,15}", str(v)) and v >= -(10**15) else None
 
 
 def norm_nonce(s):
