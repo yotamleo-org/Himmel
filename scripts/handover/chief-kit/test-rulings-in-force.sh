@@ -772,6 +772,22 @@ same "find --ticket: both stores' dispositions and a tg- GO answer, newest first
 tg-555 2026-11-25 GO move-out v1.1.3 (release/v1.1.3/operator.jsonl O-v1.1.3-0300)
 1300 2026-11-20 in-force a two-ticket placement (verbatim specs/decisions/verbatim-decision-1300-x.txt)"
 printf '%s\n' "{\"kind\":\"decision\",\"decision\":\"tg-556\",\"keys\":\"${kk}-90010\",\"op\":\"remove\",\"from_v\":\"v1.1.3\",\"go\":{\"answer\":\"move-out\"},\"id\":\"O-v1.1.3-0301\",\"ts\":\"2026-11-26T10:00:01.000Z\"}" >> "$P/release/v1.1.3/operator.jsonl"
+python3 -I -c '
+import json, sys
+p = sys.argv[1]
+good = json.loads(open(p).readline())
+def v(n, f):
+    r = json.loads(json.dumps(good)); r["decision"] = "tg-%d" % n; r["id"] = "O-v1.1.3-%04d" % n; f(r); return r
+rows = [v(557, lambda r: r.pop("mac")),
+        v(558, lambda r: r["go"].pop("request_sha256")),
+        v(559, lambda r: r["go"].__setitem__("answer", "ship it to main now")),
+        v(560, lambda r: r.__setitem__("op", "add"))]
+with open(p, "a") as f:
+    for r in rows:
+        f.write(json.dumps(r) + "\n")
+' "$P/release/v1.1.3/operator.jsonl"
+same "find --ticket: a tg- row with no mac, a partial go object, another answer or another op is not a GO" \
+    "$(pr find --bucket "$P" --ticket "${kk}-9001" | grep -oE '^tg-[0-9]+' | tr '\n' ' ')" "tg-555 "
 same "find --ticket: a tg- row whose keys is not a list is not read as holding the key" "$(pr find --bucket "$P" --ticket "${kk}-9001" | grep -c '^tg-556 ')" "0"
 same "find --ticket: a two-ticket numbered disposition shows under its other key too" "$(pr find --bucket "$P" --ticket "${kk}-9002" | cut -d ' ' -f 1)" "1300"
 same "find --ticket: a key with none prints no disposition recorded, exit 1" "$(pr find --bucket "$P" --ticket "${kk}-9999"; echo "rc=$?")" "${kk}-9999: no disposition recorded
@@ -780,6 +796,15 @@ sed "s/${kk}-10780/${kk}-9001/g" "$CM/${kk}-10780.md" > "$PM/${kk}-9001.md"
 same "closed-keys: a store row's key reaches the file" "$(pr closed-keys --bucket "$P" --mirror "$PM" 2>&1)/$(grep -cx "${kk}-9001" "$PD/closed-keys.txt")" "closed-keys: 1 of 6 disposition keys Done, written to specs/decisions/closed-keys.txt/1"
 same "find --ticket: a store row whose ticket is closed reads as done; the two-ticket row stays" \
     "$(pr find --bucket "$P" --ticket "${kk}-9001" | cut -d ' ' -f 1,3 | tr '\n' ' ')" "$ref1 done tg-555 GO 1300 in-force "
+printf '{"ref": "%s-9008-2026-11-28-FJ", "line": "a row with no file", "path": "specs/decisions/verbatim-disposition-%s-9008-2026-11-28-FJ.txt"}\n' "$kk" "$kk" >> "$PD/dispositions.jsonl"
+printf '{"ref": "%s", "line": "a second record of one ref", "path": "specs/decisions/verbatim-disposition-%s.txt"}\n' "$ref1" "$ref1" >> "$PD/dispositions.jsonl"
+same "find --ticket: a store row whose verbatim file is gone is not printed, and stderr names it" \
+    "$(pr find --bucket "$P" --ticket "${kk}-9008" 2>"$W/nofile.err"; echo "rc=$?")/$(cat "$W/nofile.err")" \
+    "${kk}-9008: no disposition recorded
+rc=1/NOFILE ${kk}-9008-2026-11-28-FJ specs/decisions/verbatim-disposition-${kk}-9008-2026-11-28-FJ.txt"
+same "report: a store row with no verbatim file is NOFILE, and a ref recorded twice is DUPLICATE" \
+    "$(pr report --bucket "$P" | grep -E '^(NOFILE|DUPLICATE) ')" "NOFILE ${kk}-9008-2026-11-28-FJ specs/decisions/verbatim-disposition-${kk}-9008-2026-11-28-FJ.txt
+DUPLICATE $ref1"
 PN="$W/dispose-noledger"; mkdir -p "$PN"
 rn="$(pr dispose new --bucket "$PN" --key "${kk}-9001" --label FJ --words-file "$W/words.txt" 2>/dev/null)"
 pr dispose --bucket "$PN" --ref "$rn" --line 'on a bucket with no ledger' >/dev/null 2>&1

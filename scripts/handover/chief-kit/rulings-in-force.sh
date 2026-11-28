@@ -70,7 +70,9 @@
 # date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) falls in the
 # 7 days up to today; UNDISPOSED <ref> for a verbatim-disposition-<ref>.txt file with no store row,
 # except a Question file (it opens `Question: `) whose answer paragraph is not written yet;
-# UNPOSTED <ref> for a store row with no posted row; NOMINATE <n> by <M> for a ruling in force after the retire pass whose
+# UNPOSTED <ref> for a store row with no posted row; NOFILE <ref> <path> for a store row whose
+# verbatim file is gone; DUPLICATE <ref> for a ref with a second record row (the first one is
+# read); NOMINATE <n> by <M> for a ruling in force after the retire pass whose
 # number a later ruling M's line names after `supersedes|replaces|overrides|reverses decision`
 # (a list may follow, `decisions 5, 6 and 7`), read as a clause: a `never`, `not`, `no longer`,
 # `cannot` or `n't` anywhere earlier in its clause (back to a `.;:!?` or a spaced dash) cancels
@@ -203,7 +205,11 @@
 # prints a row), each store row of KEY as `<ref> <date> <in-force|done> <line> (verbatim <path>)`,
 # done when KEY is in closed-keys.txt, and each tg-<update> GO answer for KEY in
 # release/*/operator.jsonl as `tg-<n> <date> GO <answer> <from version> (<file> <row id>)`; else
-# `<KEY>: no disposition recorded`, exit 1. Exit 0 with a
+# `<KEY>: no disposition recorded`, exit 1. A tg- row reads as a GO only in the shape go-answer.ts
+# writes: keys exactly [KEY], op remove, a go object with exactly its seven fields and answer
+# move-out, and a 64-hex mac and prev. The shell does not verify the mac chain (the release engine
+# does); a row of any other shape is skipped. A store row whose verbatim file is gone is not
+# printed; stderr says NOFILE <ref> <path>. Exit 0 with a
 # match, 1 with none, 2 on usage or no ledger, 3 on a malformed ledger row or a bad renumbered.jsonl.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
@@ -447,6 +453,7 @@ def retire(rs):
 
 REF = re.compile(r"([A-Z][A-Z0-9]+-[0-9]+)-([0-9]{4}-[0-9]{2}-[0-9]{2})-([A-Za-z0-9]+)(?:-([0-9]+))?")
 STORE = "specs/decisions/dispositions.jsonl"
+TG_GO = {"answer", "update", "message_id", "ts", "asked", "code", "request_sha256"}
 
 def ref_key(r):
     m = REF.fullmatch(r)
@@ -456,12 +463,12 @@ def dfile(r):
     return "specs/decisions/verbatim-disposition-%s.txt" % r
 
 def store():
-    got, posted = {}, {}
+    got, posted, dups = {}, {}, []
     try:
         with open(os.path.join(bucket, STORE), encoding="utf-8") as f:
             text = f.read()
     except FileNotFoundError:
-        return got, posted
+        return got, posted, dups
     except (OSError, ValueError) as e:
         die("%s cannot be read (%s); repair it" % (STORE, e), 3)
     for k, raw in enumerate(text.split("\n"), 1):
@@ -478,9 +485,11 @@ def store():
             die("%s line %d is not a whole disposition row (ref, line, path; or ref, posted); repair it" % (STORE, k), 3)
         if "posted" in r:
             posted[r["ref"]] = r["posted"]
+        elif r["ref"] in got:
+            dups.append(r["ref"])
         else:
-            got.setdefault(r["ref"], r)
-    return got, posted
+            got[r["ref"]] = r
+    return got, posted, dups
 
 def store_lock():
     os.makedirs(decisions, exist_ok=True)
@@ -552,7 +561,7 @@ if verb == "dispose":
         if dref or line or word:
             die("--repost takes the ref alone")
         fd = store_lock()
-        got, posted = store()
+        got, posted, _ = store()
         os.close(fd)
         if drepost not in got:
             die("%s has no store row; record it with dispose --ref %s --line <line>" % (drepost, drepost))
@@ -743,7 +752,7 @@ if verb == "report":
     rs = {n: r for n, r in known.items() if not r.get("reserved")}
     retire(rs)
     out += ["NOMINATE %d by %d" % (n, m) for n, m in nominations(rs) if rs[n]["status"] == "in-force"]
-    got, posted = store()
+    got, posted, dups = store()
     def waiting(f):
         text = open(os.path.join(decisions, f), encoding="utf-8", errors="replace").read()
         return text.startswith("Question: ") and len([p for p in re.split(r"\n[ \t]*\n", text) if p.strip()]) < 2
@@ -752,6 +761,8 @@ if verb == "report":
         if m and ref_key(m.group(1)) and m.group(1) not in got and not waiting(f):
             out.append("UNDISPOSED %s" % m.group(1))
     out += ["UNPOSTED %s" % r for r in sorted(got) if r not in posted]
+    out += ["NOFILE %s %s" % (r, got[r]["path"]) for r in sorted(got) if not os.path.isfile(os.path.join(bucket, got[r]["path"]))]
+    out += ["DUPLICATE %s" % r for r in sorted(set(dups))]
     for l in out:
         print(l)
     if out:
@@ -780,14 +791,19 @@ if verb == "find":
             if r.get("kind") == "disposition" and dticket in r["tickets"]:
                 hits.append((r["date"], "%d %s %s %s (verbatim %s)" % (n, r["date"], r["status"], r["line"], r["path"])))
         for d_ref, r in store()[0].items():
-            if ref_key(d_ref) == dticket:
+            if ref_key(d_ref) == dticket and not os.path.isfile(os.path.join(bucket, r["path"])):
+                sys.stderr.write("NOFILE %s %s\n" % (d_ref, r["path"]))
+            elif ref_key(d_ref) == dticket:
                 d = REF.fullmatch(d_ref).group(2)
                 hits.append((d, "%s %s %s %s (verbatim %s)" % (d_ref, d, "done" if dticket in closed else "in-force", r["line"], r["path"])))
         for op in sorted(glob.glob(os.path.join(bucket, "release", "*", "operator.jsonl"))):
             for raw in open(op, encoding="utf-8", errors="replace"):
                 try:
                     o = json.loads(raw)
-                    if o.get("kind") == "decision" and str(o.get("decision", "")).startswith("tg-") and type(o.get("keys")) is list and dticket in o["keys"]:
+                    g = o.get("go")
+                    if (o.get("kind") == "decision" and re.fullmatch(r"tg-[0-9]+", str(o.get("decision", ""))) and o.get("keys") == [dticket]
+                            and o.get("op") == "remove" and type(g) is dict and set(g) == TG_GO and g["answer"] == "move-out"
+                            and all(re.fullmatch(r"[0-9a-f]{64}", str(o.get(f, ""))) for f in ("mac", "prev"))):
                         hits.append((o["ts"][:10], "%s %s GO %s %s (%s %s)" % (o["decision"], o["ts"][:10], o["go"]["answer"], o["from_v"], os.path.relpath(op, bucket), o["id"])))
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
