@@ -1,7 +1,7 @@
 ---
 description: Backfill old Claude transcripts into luna; costly.
 disable-model-invocation: true
-argument-hint: [--all | --project <path>] [--reheal | --recrystallize [--limit N]] [--dry-run] [--include-orphaned] [--only <glob>] [--exclude <glob>] [--projects-dir <dir>] [--state-file <path>] [--vault-registry <path>] [--luna-vault-path <dir>]
+argument-hint: "[--all | --project <path>] [--reheal | --recrystallize [--limit N]] [--dry-run] [--include-orphaned] [--only <glob>] [--exclude <glob>] [--projects-dir <dir>] [--state-file <path>] [--vault-registry <path>] [--luna-vault-path <dir>]"
 ---
 
 > **TOKEN-USAGE WARNING:** Backfill seeds many session notes into the vault at

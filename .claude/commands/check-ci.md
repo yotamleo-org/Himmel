@@ -1,6 +1,6 @@
 ---
 description: Watch PR CI until mergeable, or a workflow run.
-argument-hint: [pr-number|branch|url] [--grace <sec>] [--settle <sec>] [--max-wait <sec>] [--threads-only] | --run <run-id> [--job <name>] [--max-wait <sec>]
+argument-hint: "[pr-number|branch|url] [--grace <sec>] [--settle <sec>] [--max-wait <sec>] [--threads-only] | --run <run-id> [--job <name>] [--max-wait <sec>]"
 ---
 
 ## Workflow/job mode
