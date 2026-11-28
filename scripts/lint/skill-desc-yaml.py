@@ -12,9 +12,9 @@ YAML document, and reports a description that:
     it is written (` #` starts a comment) -> [desc-truncated]
 
 For a PATH whose basename is not SKILL.md (a command file) it then parses the
-whole frontmatter block as YAML and reports one that does not parse, or does
-not parse to a mapping (an unquoted `argument-hint: [--a] [--b]` is the usual
-break) -> [frontmatter-yaml-error]. A description that already failed to parse
+whole frontmatter block as YAML and reports one that does not parse, does not
+parse to a mapping (an unquoted `argument-hint: [--a] [--b]` is the usual
+break), or opens with --- and never closes -> [frontmatter-yaml-error]. A description that already failed to parse
 is reported once, as [desc-yaml-error], not again here.
 
 Output: one finding per line, `<argv index>\\t<tag>\\t<message>` (the index, not
@@ -63,13 +63,16 @@ def header_block(lines):
     for i in range(1, len(lines)):
         if lines[i].rstrip() == "---":
             return "\n".join(lines[1:i]) + "\n"
-    return None
+    return False
 
 
 def header_findings(lines):
     block = header_block(lines)
     if block is None:
         return []
+    if block is False:
+        return [("[frontmatter-yaml-error]",
+                 "frontmatter opens with --- but has no closing --- line")]
     try:
         doc = yaml.safe_load(block)
     except yaml.YAMLError as exc:
@@ -78,7 +81,7 @@ def header_findings(lines):
         where = " at line %d" % (mark.line + 2) if mark is not None else ""
         return [("[frontmatter-yaml-error]",
                  "frontmatter does not parse as YAML%s (%s) — quote the value" % (where, one_line(first)))]
-    if doc is not None and not isinstance(doc, dict):
+    if not isinstance(doc, dict) and block.strip():
         return [("[frontmatter-yaml-error]",
                  "frontmatter parses as %s, not a key: value mapping" % type(doc).__name__)]
     return []

@@ -775,6 +775,21 @@ OUTS4="$(ylint "$YD/cmds/s4-both-bad.md")"
 assert_contains "S4: a bad description still reports [desc-yaml-error]" "[desc-yaml-error]" "$OUTS4"
 assert_not_contains "S4: the same break is not reported twice" "[frontmatter-yaml-error]" "$OUTS4"
 
+printf -- '---\ndescription: An unterminated header.\n\nbody never closes the header\n' > "$YD/cmds/s6-unterminated.md"
+printf -- '---\nnull\n---\n\nbody\n' > "$YD/cmds/s7-null.md"
+printf -- '---\n---\n\nbody\n' > "$YD/cmds/s8-empty.md"
+
+OUTS6="$(ylint "$YD/cmds/s6-unterminated.md")"; ECS6=$?
+if [ "$ECS6" -eq 1 ]; then pass "S6: a command header with no closing --- exits 1"; else fail "S6: expected exit 1, got $ECS6" "$OUTS6"; fi
+assert_contains "S6: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS6"
+
+OUTS7="$(ylint "$YD/cmds/s7-null.md")"; ECS7=$?
+if [ "$ECS7" -eq 1 ]; then pass "S7: a header that parses to null exits 1"; else fail "S7: expected exit 1, got $ECS7" "$OUTS7"; fi
+assert_contains "S7: the finding is [frontmatter-yaml-error]" "[frontmatter-yaml-error]" "$OUTS7"
+
+OUTS8="$(ylint "$YD/cmds/s8-empty.md")"; ECS8=$?
+if [ "$ECS8" -eq 0 ]; then pass "S8 control: an empty header exits 0"; else fail "S8 control: expected exit 0, got $ECS8" "$OUTS8"; fi
+
 S5_PY="$TMP_ROOT/s5-strict-parse.py"
 cat > "$S5_PY" <<'EOF'
 import glob, sys, yaml
