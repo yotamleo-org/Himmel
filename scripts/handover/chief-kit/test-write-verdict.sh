@@ -1301,18 +1301,21 @@ rc=0; out=$(wv lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane 2>&1) || rc=$
 check "33 a GO beside a NO-GO for another head is written rc 0" "$rc" 0
 check "33 ...to lane-<head>.md, so the veto stays" "${out##*$'\n'}" "$lane_dir/lane-pr501/lane-$SHA_A.md"
 lane_refused() {
-    local label="$1" want="$2" r=0
-    shift 2
+    local label="$1" want="$2" why="$3" r=0
+    shift 3
     out=$(wv "$@" 2>&1) || r=$?
     check "33 refused: $label rc $want" "$r" "$want"
+    contains "33 refused: $label, by its own test" "$out" "$why"
 }
-lane_refused "a --lane qid that is not lane-pr<n>" 2 q33 GO "$SHA_A" --evidence-file "$ev" --lane
-lane_refused "a --lane qid whose number is not --pr" 2 lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane
-lane_refused "--lane with --judge" 2 lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --judge other
-lane_refused "--lane with --delta-noop" 2 lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --delta-noop "$SHA_B"
-lane_refused "--lane with --repo" 2 lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --repo acme/widget
-lane_refused "--lane with --bind" 2 lane-pr501 GO "$SHA_A" --lane --bind
-lane_refused "a lane-pr qid without --lane" 2 lane-pr501 GO "$SHA_A" --evidence-file "$ev"
+L33_QID="--lane needs the qid lane-pr<n> with <n> the --pr number"
+L33_FLAG="--lane records the lane verdict of a himmel PR under its own name"
+lane_refused "a --lane qid that is not lane-pr<n>" 2 "$L33_QID" q33 GO "$SHA_A" --evidence-file "$ev" --lane
+lane_refused "a --lane qid whose number is not --pr" 2 "$L33_QID" lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane
+lane_refused "--lane with --judge" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --judge other
+lane_refused "--lane with --delta-noop" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --delta-noop "$SHA_B"
+lane_refused "--lane with --repo" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --evidence-file "$ev" --lane --repo acme/widget
+lane_refused "--lane with --bind" 2 "$L33_FLAG" lane-pr501 GO "$SHA_A" --lane --bind
+lane_refused "a lane-pr qid without --lane" 2 "names a lane verdict, written only with --lane" lane-pr501 GO "$SHA_A" --evidence-file "$ev"
 check "33 ...and the qid without --lane wrote nothing under verdicts/" "$([ -e "$scope_dir/lane-pr501" ] && echo written || echo none)" none
 rc=0; out=$(env -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser \
     bash "$SCRIPT" lane-pr501 GO "$SHA_B" --evidence-file "$ev" --lane --pr 501 2>&1) || rc=$?

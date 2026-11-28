@@ -2851,7 +2851,7 @@ nb28() {
 }
 nb28 "detached HEAD" "$tmp/c28nd" "$tmp/repo28w-det" "PROJ-3270-N9-det"
 nb28 "feat/x+y is outside the pattern" "$tmp/c28np" "$tmp/repo28w-plus" "PROJ-3270-N10-plus"
-RUN_WORKER_ARGS='--lane claudex --no-profile' RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" \
+HEADED_ARM_REPO='' RUN_WORKER_ARGS='--lane claudex --no-profile' RUN_WORKER_WRAP="env HEADED_ARM_WORKER_CLAUDEX_BIN=$claudex_stub" \
   nb28 "--lane claudex from the primary checkout (the canary's shape)" "$tmp/c28nc" "" "PROJ-3270-N11-canary"
 
 d28b="$tmp/c28b"; mk_launch_stubs "$d28b" "PROJ-3270-N3-noprof"; mkdir -p "$tmp/repo28b"

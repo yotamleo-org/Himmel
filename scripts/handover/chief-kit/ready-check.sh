@@ -231,6 +231,20 @@
 #      ticket key, no doc, no launch record or an unreadable comment list WARNs, never FAILs.
 #      Part of `--only 7`.
 #
+# 22. Lane gate: a Codex-built PR is ready only with a signed lane verdict for its exact
+#      head. The PR is Codex-built when its head branch is `codex/*`, or when a line of
+#      <cache>/launch-logs/*.log that starts `headed-arm-worker: ` carries the tokens
+#      `role=worker`, `branch=<head branch>` and `repo=<the anchor's bucket>` (exact tokens,
+#      found with one `grep -rlF`) with `lane=claudex` or `lane=codex`
+#      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes only when
+#      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <head> and every
+#      GO record for <head> there carries the signed header lines `lane-rubric: R1-R4` and
+#      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
+#      merge-trust reader reads under `<go root>/lane/`). No matching line PASSes as
+#      Claude-built, saying so; an unreadable launch-logs dir, an unloadable classifier,
+#      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
+#      library is loaded. Not part of `--only 7`.
+#
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
 # no GO files and no PR comments. Its writes are: `git fetch` into the repo it runs in
@@ -3112,6 +3126,130 @@ if [ "$ONLY7" -eq 1 ]; then
     echo "COVERAGE-LINT FAIL"
     exit 1
 fi
+
+# shellcheck disable=SC2016  # awk program text
+C22_LINES='{
+    f = $0; nm = f; sub(/.*\//, "", nm)
+    while ((st = (getline ln < f)) > 0) {
+        if (index(ln, "headed-arm-worker: ") != 1) continue
+        n = split(ln, t, /[ \t]+/); w = 0; br = 0; rp = (repo == ""); lane = ""
+        for (i = 1; i <= n; i++) {
+            if (t[i] == "role=worker") w = 1
+            else if (t[i] == "branch=" b) br = 1
+            else if (repo != "" && t[i] == "repo=" repo) rp = 1
+            else if (index(t[i], "lane=") == 1) lane = substr(t[i], 6)
+        }
+        if (w && br && rp && lane != "") print lane "\t" nm
+    }
+    if (st < 0) { print "unreadable\t" f; exit 2 }
+    close(f)
+}'
+c22_verdict() (
+    # shellcheck source=/dev/null
+    . "$1/handover-path.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
+    # shellcheck source=/dev/null
+    . "$1/go-gate.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
+    { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot; } >/dev/null || exit 3
+    local root why scope f hdr m first="" fm=""
+    if ! root=$(go_resolve_root "$2" 2>/dev/null); then  # swallow-ok: a failure FAILs item 22, its reason read on the next line
+        why=$(go_resolve_root "$2" 2>&1 >/dev/null | tr '\n' ' ')  # swallow-ok: the reason is only quoted in the FAIL line
+        printf 'FAIL\tthe go root cannot be resolved (%s)\n' "${why% }"
+        exit 0
+    fi
+    if ! why=$(go_trust_verdict "$root/lane" "lane-pr$3" "$4" "$2" "$3"); then
+        printf 'FAIL\t%s\n' "$(printf '%s' "$why" | tr '\n' ' ' | sed 's/ *$//; s/\.$//')"
+        exit 0
+    fi
+    scope=$(go_verdict_scope "$2") || { printf 'FAIL\tcannot resolve this repo'"'"'s <user>/<bucket> verdict scope\n'; exit 0; }
+    for f in "$root/lane/$scope/verdicts/lane-pr$3"/*.md; do
+        [ -f "$f" ] || continue
+        go_verdict_snapshot "$f" || { printf 'FAIL\tthe verdict in %s cannot be read whole\n' "$f"; exit 0; }
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin | sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')" = "$4" ] || continue
+        hdr=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; print }')
+        if printf '%s\n' "$hdr" | grep -q '^delta:'; then printf 'FAIL\tthe record is a no-op carry\n'; exit 0; fi
+        if ! printf '%s\n' "$hdr" | grep -qx 'lane-rubric: R1-R4'; then printf 'FAIL\tthe record has no lane-rubric line\n'; exit 0; fi
+        m=$(printf '%s\n' "$hdr" | sed -n 's/^model: //p' | head -n 1)
+        case "$m" in
+            claude-*) ;;
+            *) printf 'FAIL\tthe lane verdict for %s declares model %s, not a Claude model\n' "$4" "${m:-<none>}"; exit 0 ;;
+        esac
+        [ -n "$first" ] || { first=$f; fm=$m; }
+    done
+    printf 'PASS\t%s\t%s\n' "$fm" "$first"
+)
+check_lane_gate() {
+    local b dir files rc=0 lines="" r="" rnote="" lib cr anchor lanes codex marker="" cls out
+    b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
+    if [ -z "$b" ]; then
+        echo "[FAIL] 22. lane gate: cannot read the PR's head branch"
+        mark_fail
+        return 0
+    fi
+    lib="$SELF_DIR/../../lib"
+    cr="$SELF_DIR/../../cr"
+    anchor=$(anchor_primary)
+    dir="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/launch-logs"
+    if [ -e "$dir" ] || [ -L "$dir" ]; then
+        files=$(grep -rlF --include='*.log' -e "branch=$b" -- "$dir" 2>/dev/null) || rc=$?  # swallow-ok: a grep error FAILs just below
+        if [ "$rc" -gt 1 ]; then
+            echo "[FAIL] 22. lane gate: cannot read the launch records under $dir"
+            mark_fail
+            return 0
+        fi
+        if [ -n "$files" ]; then
+            r=$( . "$lib/go-gate.sh" 2>/dev/null && go_repo_bucket "$anchor" ) || r=""  # swallow-ok: no bucket skips the repo= match, named in the line
+            [ -n "$r" ] || rnote=" (repo not checked: the anchor $anchor is not a git checkout)"
+            rc=0
+            lines=$(printf '%s\n' "$files" | awk -v b="$b" -v repo="$r" "$C22_LINES") || rc=$?
+            if [ "$rc" -ne 0 ]; then
+                echo "[FAIL] 22. lane gate: cannot read the launch records under $dir"
+                mark_fail
+                return 0
+            fi
+        fi
+    fi
+    if [ -z "$lines" ]; then
+        case "$b" in
+            codex/*) ;;
+            *)
+                echo "[PASS] 22. lane gate: not owed — no worker launch record names branch $b, so it reads as Claude-built$rnote"
+                return 0 ;;
+        esac
+    fi
+    lanes=$(printf '%s\n' "$lines" | cut -f1 | sed '/^$/d' | sort -u | tr '\n' ' ')
+    lanes=${lanes% }
+    # shellcheck disable=SC2086  # lanes is a word list of lane= values
+    cls=$( . "$cr/lane-classify.sh" 2>/dev/null && declare -F lane_classify_record >/dev/null && lane_classify_record "$b" $lanes ) || cls=""  # swallow-ok: an empty class FAILs just below
+    case "$cls" in
+        claude)
+            echo "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $b name lane(s) ${lanes// /, }$rnote"
+            return 0 ;;
+        cheap-codex) ;;
+        *)
+            echo "[FAIL] 22. lane gate: cannot load the lane classifier ($cr/lane-classify.sh)"
+            mark_fail
+            return 0 ;;
+    esac
+    case "$b" in codex/*) marker="branch codex/*" ;; esac
+    codex=$(printf '%s\n' "$lines" | awk -F '\t' '$1 == "claudex" || $1 == "codex" { printf "%slane=%s in %s", s, $1, $2; s = ", " }')
+    [ -z "$codex" ] || marker="${marker:+$marker, }$codex"
+    rc=0
+    out=$(c22_verdict "$lib" "$anchor" "$PR" "$SHA") || rc=$?
+    case "$rc:$out" in
+        0:PASS*)
+            out=${out#PASS	}
+            echo "[PASS] 22. lane gate: Codex-built ($marker); lane verdict GO for $SHA, model ${out%%	*} as declared by its writer (${out#*	})$rnote" ;;
+        0:FAIL*)
+            echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$rnote"
+            echo "       a Claude validating session reviews $SHA with the lane rubric R1-R4 (docs/internals/validation-gates.md §2) and records it: bash $anchor/scripts/handover/chief-kit/write-verdict.sh lane-pr$PR GO|NO-GO $SHA --lane --pr $PR --evidence-file <file> --model <id> --effort <level>"
+            mark_fail ;;
+        *)
+            echo "[FAIL] 22. lane gate: Codex-built ($marker) and the go root cannot be resolved (handover-path.sh or go-gate.sh does not load from $lib)"
+            mark_fail ;;
+    esac
+}
+check_lane_gate
 
 echo "---"
 echo "The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it."

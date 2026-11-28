@@ -178,6 +178,17 @@ go_fixred_gate() {
     fi
 }
 
+go_repo_bucket() (
+    LC_ALL=C
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
+    local common reponame bucket
+    common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 1
+    reponame=$(basename "$(dirname "$common")")
+    bucket=$(printf '%s' "$reponame" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+    [ -n "$bucket" ] || exit 1
+    printf '%s' "$bucket"
+)
+
 # go_verdict_scope <anchor> [<owner/name>]. The `<user>/<bucket>` a trust verdict
 # for the repo at <anchor> may live under: <user> = user_slug (USER_SLUG from the
 # env, else the anchor's .env, else the forge login), <bucket> = the slugified
@@ -193,7 +204,7 @@ go_verdict_scope() (
     # bracket ranges and case mapping must not follow the caller's locale
     LC_ALL=C
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
-    local here slug common reponame bucket seg
+    local here slug bucket seg
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
     # shellcheck source=scripts/lib/load-dotenv.sh
     # shellcheck disable=SC1091
@@ -210,9 +221,7 @@ go_verdict_scope() (
         case "${2%%/*}" in *[!A-Za-z0-9-]*|-*|*-|*--*) exit 1 ;; esac
         bucket=$(printf '%s--%s' "${2%%/*}" "${2#*/}" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     else
-        common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 1
-        reponame=$(basename "$(dirname "$common")")
-        bucket=$(printf '%s' "$reponame" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+        bucket=$(go_repo_bucket "$1") || exit 1
     fi
     for seg in "$slug" "$bucket"; do
         case "$seg" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*) exit 1 ;; esac

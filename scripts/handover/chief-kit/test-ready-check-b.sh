@@ -611,7 +611,7 @@ l_reset() { chmod -R u+rwx "$L_CACHE" 2>/dev/null; rm -rf "$L_CACHE" "$L_ROOT/la
 l_line() { printf '%s\n' "$2" >> "$L_LOGS/$1"; }
 l_run() {
     rc=0
-    out="$(export HANDOVER_DIR="${L_HD:-$L_ROOT}" USER_SLUG="${L_SLUG:-tester}"; RUN_LAUNCH_CACHE="$L_CACHE" run)" || rc=$?
+    out="$(export HANDOVER_DIR="${L_HD:-$L_ROOT}" USER_SLUG="${L_SLUG:-tester}"; RUN_HOME="$DISP_HOME" RUN_LAUNCH_CACHE="$L_CACHE" run)" || rc=$?
 }
 l_verdict() {
     local f="$L_DIR/$1.md" mac
