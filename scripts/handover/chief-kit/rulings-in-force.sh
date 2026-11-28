@@ -45,7 +45,8 @@
 # renumber: gives a ruling filed under a number another file already holds a number of its
 # own, under the ledger lock. --file names the verbatim-decision-<id>-<rest>.txt under
 # specs/decisions/ to move; refused (exit 1) when it is missing, is not a file of <id>, is the
-# file the ledger row of <id> holds, was renumbered before, or <id> has fewer than two files.
+# file the ledger row of <id> holds, was renumbered before, or <id> has fewer than two files
+# not yet renumbered. record then treats a renumbered file as gone from <id>.
 # It takes <N> as next-id does, writes verbatim-decision-<N>-<rest>.txt (one line `Renumbered
 # <today>: filed as decision <id> (<path>, sha256 <hex>, unchanged); its number is now <N>.`, a
 # blank line, then the old file's bytes) with the old file's modification time, appends
@@ -160,7 +161,7 @@
 # placeholder, `<n>: not indexed, status unknown (verbatim <path> ...)` for a number with a
 # verbatim file and no row, else `<id or word>: not indexed, status unknown`. A number
 # renumber moved a file from also prints `<n>: <file> is now decision <N>`. Exit 0 with a
-# match, 1 with none, 2 on usage or no ledger.
+# match, 1 with none, 2 on usage or no ledger, 3 on an unreadable ledger or renumber row.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
@@ -286,28 +287,31 @@ def next_number(known):
 def moves():
     out = []
     try:
-        f = open(os.path.join(bucket, MOVED), encoding="utf-8")
+        with open(os.path.join(bucket, MOVED), encoding="utf-8") as f:
+            text = f.read()
     except FileNotFoundError:
         return out
-    except OSError as e:
-        die("%s cannot be read (%s); repair it" % (MOVED, e.strerror), 3)
-    with f:
-        for k, raw in enumerate(f, 1):
-            if not raw.strip():
-                continue
-            try:
-                r = json.loads(raw)
-                ok = type(r["from"]) is int and type(r["to"]) is int and type(r["file"]) is str
-            except (ValueError, KeyError, TypeError):
-                ok = False
-            if not ok:
-                die("%s line %d is not a whole renumber row (from, file, sha256, to, date); repair it" % (MOVED, k), 3)
-            out.append(r)
+    except (OSError, ValueError) as e:
+        die("%s cannot be read (%s); repair it" % (MOVED, e), 3)
+    for k, raw in enumerate(text.split("\n"), 1):
+        if not raw.strip():
+            continue
+        try:
+            r = json.loads(raw)
+            ok = type(r["from"]) is int and type(r["to"]) is int and type(r["file"]) is str
+        except (ValueError, KeyError, TypeError):
+            ok = False
+        if not ok:
+            die("%s line %d is not a whole renumber row (from, file, sha256, to, date); repair it" % (MOVED, k), 3)
+        out.append(r)
     return out
+
+def moved_off(n):
+    return {"specs/decisions/" + r["file"]: r["to"] for r in moves() if r["from"] == n}
 
 def names_ticket(full, key):
     text = open(full, encoding="utf-8", errors="replace").read()
-    return bool(re.search(r"(?<![A-Za-z0-9.-])(?:%s|%s)(?![A-Za-z0-9_]|\.[0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|\.[0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
 
 def classify(prev, full):
     k = kind or prev.get("kind", "")
@@ -357,10 +361,10 @@ if verb == "renumber":
     known = load(True)[0] or {}
     if not os.path.isfile(full) or os.path.islink(full):
         die("%s is not a file" % rel)
-    gone = {r["file"]: r["to"] for r in moves() if r["from"] == n}
-    if name in gone:
-        die("%s was already renumbered to decision %d" % (rel, gone[name]))
-    if len([f for f in verbatim_files(n) if f[len("specs/decisions/"):] not in gone]) < 2:
+    gone = moved_off(n)
+    if rel in gone:
+        die("%s was already renumbered to decision %d" % (rel, gone[rel]))
+    if len([f for f in verbatim_files(n) if f not in gone]) < 2:
         die("decision %d has one verbatim file left on it; renumber moves a ruling off a number two files share" % n)
     held = known.get(n, {})
     if held and not held.get("reserved") and os.path.normpath(held["path"]) == rel:
@@ -412,8 +416,9 @@ if verb == "record":
         die("--path must name the ruling verbatim file, non-empty, under specs/decisions/ in the bucket (got %r)" % path)
     k, ts = classify(prev, full)
     if not held:
+        gone = moved_off(int(rid))
         for other in verbatim_files(int(rid)):
-            if not same_ruling(other, path):
+            if other not in gone and not same_ruling(other, path):
                 die("decision %s is already in use: %s exists, and --path names %s" % (rid, other, path))
     row = {"id": int(rid), "date": date, "line": line.strip(), "status": status, "path": path}
     if topic:
