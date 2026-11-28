@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { BASH_BIN } from "./run";
 
 export function isSalusRepo(repoName: string | undefined): boolean {
   return /salus/i.test(repoName ?? "");
@@ -87,7 +88,7 @@ export function refusedHere(env: Record<string, string | undefined>, root: strin
   if (env.TELEGRAM_GROUP_CHAT_ID === "") return "TELEGRAM_GROUP_CHAT_ID is set empty";
   if (monitorChat !== undefined && !monitorChat.trim()) return "no monitoring chat is configured (TELEGRAM_MONITOR_CHAT_ID)";
   if (env.HIMMEL_TEST_FIXTURE === "1" && !env.BRIDGE_ROOT) return "a test fixture with no BRIDGE_ROOT";
-  const guard = spawnSync("bash", [join(import.meta.dir, "..", "lib", "test-run-guard"), "check", "--quiet", "session-status", root], { stdio: "ignore" });
+  const guard = spawnSync(BASH_BIN, [join(import.meta.dir, "..", "lib", "test-run-guard"), "check", "--quiet", "session-status", root], { stdio: "ignore" });
   return guard.status === 77 ? "a test on the station" : null;
 }
 
