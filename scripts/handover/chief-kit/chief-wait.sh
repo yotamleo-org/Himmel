@@ -1460,6 +1460,7 @@ chief_window_secs=1800
 denials_window_secs="${TICK_DENIALS_WINDOW_MIN:-30}"
 case "$denials_window_secs" in ''|*[!0-9]*) denials_window_secs=30 ;; esac
 denials_window_secs=$(( 10#$denials_window_secs * 60 ))
+denials_skew_secs=300
 page_denials_stuck() {
     local d pg key label pts now end ldoc ticket rc_name act cutover unav reach cls cf chief_at woke=1
     declare -F denial_stuck_claim >/dev/null || return 1
@@ -1480,7 +1481,7 @@ page_denials_stuck() {
         [ -n "$label" ] || label="$key"
         case "$unav" in
             *",$label,"*)
-                if [ "$reach" -le $(( pts - denials_window_secs )) ] && worker_committed_since "$label" "$pts" && denial_waiter_ack "$key" "$pts"; then continue; fi ;;
+                if [ "$reach" -le $(( pts - denials_window_secs - denials_skew_secs )) ] && worker_committed_since "$label" "$pts" && denial_waiter_ack "$key" "$pts"; then continue; fi ;;
         esac
         [ -z "$cutover" ] || [ "$pts" -gt "$cutover" ] || continue
         [ $(( now - pts )) -ge "$stuck_secs" ] || continue

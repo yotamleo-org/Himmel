@@ -111,6 +111,10 @@ check "(j) a waiter ack checked against an older page ts is refused" "1:no" "$rc
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1795000000; echo $?)"
 check "(j) a waiter ack checked against the page's own ts writes by=waiter-progress" "0:waiter-progress:PAUSE-RISK" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.ack" by):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.ack" class)"
 check "(j) the waiter ack carries the checked page's ts, so a newer page stays un-acked" "1795000000" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.ack" ts)"
+mkpage feat+worker-k 3 PAUSE-RISK 1795000000
+printf 'leg=feat+worker-k\ncount=3\nclass=PAUSE-RISK\nts=1795000050\n' > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack"
+(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-k 1795000000)
+check "(k) a waiter ack never overwrites an ack already at or past the checked page" "1795000050:" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack" ts):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.ack" by)"
 
 echo "----"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-ack-denial.sh"; exit 0; fi

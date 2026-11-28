@@ -71,6 +71,7 @@ denial_waiter_ack() {
     d="$(denial_ack_dir)"; pg="$d/$1.page"
     [ -r "$pg" ] || return 1
     [ "$(denial_field "$pg" ts)" = "$2" ] || return 1
+    ! [ "$(denial_field "$d/$1.ack" ts)" -ge "$2" ] 2>/dev/null || return 0  # swallow-ok: no or a garbled ack reads as none, so the waiter writes one
     denial_record_write "$d/$1.ack" "$1" "$(denial_field "$pg" count)" "$(denial_field "$pg" class)" "$2" waiter-progress
 }
 

@@ -508,7 +508,8 @@ denial-unavail=<leg>[,<leg>]@<epoch> follows denials= and is ABSENT unless a leg
 every row in the read tail is a "Classifier unavailable" denial; <epoch> is the
 ts of the first row the tail read. Labels only, never a reason. chief-wait.sh
 acks such a leg's page itself once its worker commits after it, provided the
-tail starts before the page's TICK_DENIALS_WINDOW_MIN window; it wakes nothing.
+tail starts 5 min or more before the page's TICK_DENIALS_WINDOW_MIN window (slack
+for hook rows appended out of order); it wakes nothing.
 
 ready-mismatch=<flagged>/<ready>,nogo=<k>/<judged>[,ALERT] sits with
 flakes= and is ABSENT unless a READY (leg docs under the console doc's directory, touched
