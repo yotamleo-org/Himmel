@@ -7326,7 +7326,8 @@ test("HIMMEL-11726 a recap or status bullet whose parenthetical opens on a dispo
   await c3Expect(f, "spec", await c3Kind(f, "spec", policy), 5, 0, [["F1", "minor"]]);
   await c3Expect(f, "spec", await c3Kind(f, "spec", route.v1Policy), 5, 0, [["F1", "minor"]]);
   for (const line of ["- **R4-F1** (ceiling; major) the old finding is open again", "- **F53** (fixed; operator-critical: spend-grant) reserved", "  - **F9** (deferred; Minor) a hidden heading",
-    "- **F9** (blocking) a blocking finding", "- **F9** (unrated) an unrated finding", "- **F9** (Ceiling, nit) a nit"]) {
+    "- **F9** (blocking) a blocking finding", "- **F9** (unrated) an unrated finding", "- **F9** (Ceiling, nit) a nit", "- **F9** (fixed an unclosed heading",
+    "- **F9** (fixed (D7); major) a nested parenthetical", "- **F9** (fixed-point overflow) a compound word"]) {
     const bad = await cappedFixture(); await c3Edit(bad, "spec", text => text.replace("SPEC FINDINGS 1", `${line}\nSPEC FINDINGS 1`));
     expect(await c3Message(c3Kind(bad, "spec", policy)), line).toBe(c3Heading(line));
   }
