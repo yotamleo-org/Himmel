@@ -529,7 +529,7 @@ const PENDING = [
   ['W3 waits on the eval for its class and on Ask 1 for its review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)', review: 'Ask 1' }],
   ['W7 closure round returns Opus at high until the closure design rules', { kind: 'closure-round' }, ['W7', 'opus', 'high'], { class: 'ticket 11643', effort: 'ticket 11643' }],
   ['W9 relay returns Sonnet until the relay profile lands', { kind: 'relay' }, ['W9', 'sonnet', null], { class: 'ticket 11705', effort: 'ticket 11705' }],
-  ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258' }],
+  ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258', top_rung: 'ticket 11258' }],
   ['C3 chief judgement stays on Opus until the chief split', { kind: 'chief-judgement' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
   ['C3 chief operator stays on Opus until the chief split', { kind: 'chief-operator' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
 ];
@@ -568,3 +568,185 @@ test('the agent-type map names every agent file the fleet has', () => {
   assert.ok(names.length >= 9);
   for (const n of names) assert.ok(n in REAL.agent_types, `${n} is not in the agent-type map`);
 });
+
+const clone = (t) => JSON.parse(JSON.stringify(t));
+const routable = (t) => t.rows.filter((r) => !r.refusal);
+const rank = (list, v) => list.indexOf(v);
+const OPEN_EVIDENCE = { 'evidence:/p': { open: true } };
+
+function factsOf(row) {
+  const by = {
+    W4: { trust: 'yes' },
+    W3: { ask: { estimate: est(['M', 'L']) } },
+    W1: { ask: { estimate: est(['XS', 'S']) } },
+    J1: { ask: { phase: 'first' } },
+    J2: { ask: { phase: 're-judge', delta_class: 'finding' } },
+    H9: { ask: { step: { authority: 'tier-line', pointer: 'design: the one hard call' } } },
+  }[row.id] ?? {};
+  return { ask: { kind: row.kinds[0], ...(by.ask ?? {}) }, trust: by.trust ?? 'no' };
+}
+
+function laneIds(t) {
+  const ids = ['parent', 'api', ...Object.values(t.class_table.native)];
+  return [...ids, ...Object.keys(t.class_table).filter((k) => k !== 'native')];
+}
+
+function fullSnapshot(t, trust, spent = []) {
+  const bank = (id) => (spent === 'all' || spent.includes(id) ? 'spent' : 'open');
+  const lanes = {};
+  for (const id of laneIds(t)) {
+    lanes[id] = { up: true, bank: bank(id), egress: 'allow' };
+    if (t.class_table[id]) lanes[id].models = Object.fromEntries(Object.values(t.class_table[id]).flat().map((m) => [m, { bank: bank(id) }]));
+  }
+  return { trust, class: 'himmel-code', session_trust: 'no', lanes, openings: {} };
+}
+
+const INVARIANTS = {
+  I3(t) {
+    for (const row of routable(t)) {
+      const { ask, trust } = factsOf(row);
+      for (const a of [ask, ...(row.thread_chain ? [{ ...ask, role: 't3' }] : [])]) {
+        const base = decide(t, fullSnapshot(t, trust), a);
+        assert.equal(base.refusal, undefined, `${row.id}: ${JSON.stringify(base)}`);
+        for (const spent of [...laneIds(t).map((id) => [id]), 'all']) {
+          const r = decide(t, fullSnapshot(t, trust, spent), a);
+          assert.equal(r.refusal, undefined, `${row.id} with ${spent} spent refused: ${JSON.stringify(r)}`);
+          assert.deepEqual([r.class, r.effort], [base.class, base.effort], `${row.id} with ${spent} spent changed its class or effort`);
+        }
+      }
+    }
+  },
+  I4(t) {
+    const pairs = t.ladder.map((rung) => rung.split(':'));
+    for (let i = 0; i + 1 < pairs.length; i += 1) {
+      const [c0, e0] = pairs[i];
+      const [c1, e1] = pairs[i + 1];
+      if (c0 === c1) assert.ok(rank(t.efforts, e1) > rank(t.efforts, e0), `${c0}:${e0} to ${c1}:${e1} must raise effort before tier`);
+      else assert.ok(rank(t.classes, c1) === rank(t.classes, c0) + 1 && rank(t.efforts, e1) <= rank(t.efforts, e0), `${c0}:${e0} to ${c1}:${e1} must start the new tier at the lower effort`);
+    }
+    for (const row of routable(t)) {
+      const { ask, trust } = factsOf(row);
+      const snap0 = { trust, class: 'himmel-code', session_trust: 'no', lanes: null, openings: OPEN_EVIDENCE };
+      const base = decide(t, snap0, ask);
+      if (base.effort === null) continue;
+      const at = t.ladder.indexOf(`${base.class}:${base.effort}`);
+      assert.ok(at >= 0, `${row.id} base ${base.class}:${base.effort} is not on the ladder`);
+      const top = t.ladder.indexOf(base.top_rung);
+      assert.ok(top >= at, `${row.id} top rung ${base.top_rung} is below its base`);
+      const stepAsk = { ...ask, step: { ...(ask.step ?? {}), rung: '+1', authority: 'evidence', pointer: '/p' } };
+      const stepped = decide(t, snap0, stepAsk);
+      if (at + 1 <= top) assert.equal(`${stepped.class}:${stepped.effort}`, t.ladder[at + 1], `${row.id} must step exactly one rung`);
+      else assert.equal(stepped.refusal, 'no-authority', `${row.id} at its top rung must refuse a step`);
+      assert.equal(decide(t, { ...snap0, openings: {} }, stepAsk).refusal, 'no-authority', `${row.id} must refuse a step whose authority does not open`);
+    }
+  },
+  I5(t) {
+    const leaf = (r) => !r.refusal && (r.today.class === 'leaf' || r.proposed.class === 'leaf');
+    const live = clone(t);
+    for (const r of live.rows) r.pending = {};
+    for (const row of t.rows.filter(leaf)) {
+      for (const [name, snapshot] of [['trust session', { session_trust: 'yes' }], ['trust path', { trust: 'yes' }], ['vault', { class: 'luna-personal' }], ['clippings', { class: 'luna-clippings' }], ['PHI', { class: 'salus' }]]) {
+        for (const table of [t, live]) {
+          const base = { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {}, ...snapshot };
+          const r = decide(table, base, { kind: row.kinds[0] });
+          assert.notEqual(r.class, 'leaf', `${row.id} returned a leaf route in a ${name}`);
+          assert.equal(decide(table, base, { kind: 'research' }).rule, 'H3', `control: research in a ${name}`);
+        }
+      }
+    }
+    for (const row of t.rows.filter((r) => r.kinds.includes('judge'))) {
+      const { ask } = factsOf(row);
+      assert.notEqual(decide(t, { trust: 'no', class: 'salus', session_trust: 'no', lanes: null, openings: {} }, ask).class, 'leaf', `${row.id} is a judge row`);
+      assert.notEqual(row.proposed.class, 'leaf');
+    }
+  },
+  I6(t) {
+    for (const delta of ['trust', 'unknown', '', undefined, 'none', 'garbage']) {
+      for (const phase of ['first', 're-judge']) {
+        const r = decide(t, { trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} }, { kind: 'judge', phase, delta_class: delta });
+        assert.ok(rank(t.classes, r.class) >= rank(t.classes, 'deep'), `a ${phase} judge with delta ${JSON.stringify(delta)} is ${r.class}`);
+      }
+    }
+  },
+  I7(t) {
+    const snapshot = (o = {}) => ({ trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {}, ...o });
+    const answers = routable(t).map((row) => decide(t, snapshot({ trust: factsOf(row).trust }), factsOf(row).ask));
+    const refusals = [
+      decide(t, snapshot(), { kind: 'nope' }),
+      decide(t, snapshot(), { kind: 'build', stated_kind: 'design' }),
+      decide(t, snapshot(), { kind: 'build', estimate: est(['XS', 'XL'], { dod: { passed: false, failed: ['range_width'] } }) }),
+      decide(t, snapshot(), { kind: 'hard-call' }),
+      decide(t, snapshot({ lanes: { parent: { up: false } } }), { kind: 'research' }),
+    ];
+    assert.deepEqual(refusals.map((r) => r.refusal), ['unknown-kind', 'kind-mismatch', 'plan-first', 'no-authority', 'no-lane']);
+    for (const r of [...answers, ...refusals]) {
+      assert.ok(typeof r.rule === 'string' && r.rule !== '', `no rule id in ${JSON.stringify(r)}`);
+      assert.ok(typeof r.table_version === 'string' && r.table_version !== '', `no table version in ${JSON.stringify(r)}`);
+    }
+  },
+  I9(t) {
+    const hasAsk = /(Ask \d|ticket \d+)/;
+    for (const row of routable(t)) {
+      for (const field of Object.keys(row.proposed)) {
+        if (row.proposed[field] !== row.today[field]) assert.ok(row.ruling[field] || row.pending[field], `${row.id}.${field} differs from today and cites neither a ruling nor what it waits on`);
+      }
+      for (const [field, waits] of Object.entries(row.pending)) {
+        assert.match(waits, hasAsk, `${row.id}.${field} waits on no ask or ticket`);
+      }
+      if (!row.pending.class && !row.pending.effort && !row.pending.agent_type && !row.pending.review) continue;
+      const { ask, trust } = factsOf(row);
+      const snap0 = { trust, class: 'himmel-code', session_trust: 'no', lanes: null, openings: {} };
+      const base = decide(t, snap0, ask);
+      if (row.pending.class) {
+        const onSonnet = decide(t, snap0, { ...ask, caller_model: 'sonnet' });
+        assert.equal(onSonnet.alias, 'sonnet', `${row.id} must pass a caller on Sonnet`);
+        const onOpus = decide(t, snap0, { ...ask, caller_model: 'opus', step: { authority: 'tier-line', pointer: 'design: a multi-step design' } });
+        const noTier = decide(t, snap0, { ...ask, caller_model: 'opus' });
+        if (row.today.class === 'deep') assert.equal(noTier.alias, 'opus', `${row.id} today is Opus`);
+        else assert.equal(noTier.refusal, 'no-authority', `${row.id} must refuse Opus with no authority`);
+        if (row.today.class === 'deep' || row.tier_line) assert.equal(onOpus.alias, 'opus', `${row.id} must pass Opus with a Tier line`);
+        else assert.equal(onOpus.refusal, 'no-authority', `${row.id} must refuse Opus: a Tier line opens only on the rows 1618 left pending`);
+      }
+      if (row.pending.effort) {
+        const r = decide(t, snap0, { ...ask, caller_effort: 'high' });
+        assert.equal(r.effort, t.ladder.includes(`${base.class}:high`) ? 'high' : base.effort, `${row.id} must pass the caller effort`);
+      }
+      for (const field of ['agent_type', 'review']) {
+        if (row.pending[field]) assert.deepEqual(base[field], row.today[field], `${row.id}.${field} must return today's value`);
+      }
+    }
+  },
+  I10(t) {
+    assert.equal(t.chains.api.ends, 'refusal');
+    assert.deepEqual(t.chains.api.lanes, ['api'], 'the api chain names no subscription lane');
+    const apiKinds = routable(t).filter((r) => r.api_ok);
+    assert.ok(apiKinds.length > 0);
+    for (const row of apiKinds) {
+      const { ask, trust } = factsOf(row);
+      const up = fullSnapshot(t, trust);
+      assert.equal(decide(t, up, { ...ask, api: true }).lane, 'api', row.id);
+      const down = fullSnapshot(t, trust);
+      down.lanes.api.up = false;
+      assert.equal(decide(t, down, { ...ask, api: true }).refusal, 'no-lane', `${row.id} must stop at a refusal, never reach a subscription lane`);
+    }
+  },
+};
+
+const BREAKERS = {
+  I3(t) { t.chains.impl.fallback = { native: 'native-spent' }; },
+  I4(t) { t.ladder = t.ladder.filter((rung) => rung !== 'standard:medium'); },
+  I5(t) { t.rows.find((r) => r.id === 'J1').proposed.class = 'leaf'; t.rows.find((r) => r.id === 'J1').today.class = 'leaf'; },
+  I6(t) { for (const id of ['J1']) { const r = t.rows.find((x) => x.id === id); r.proposed.class = 'standard'; r.today.class = 'standard'; } },
+  I7(t) { delete t.version; },
+  I9(t) { t.rows.find((r) => r.id === 'W7').pending.class = 'soon'; },
+  I10(t) { t.chains.api.lanes.push('native'); },
+};
+
+for (const name of Object.keys(INVARIANTS)) {
+  test(`${name} holds on the real table and fails on a copy with one row broken`, () => {
+    assert.doesNotThrow(() => INVARIANTS[name](REAL));
+    const broken = clone(REAL);
+    BREAKERS[name](broken);
+    assert.throws(() => INVARIANTS[name](broken));
+  });
+}

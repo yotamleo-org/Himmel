@@ -175,7 +175,7 @@ function routeId(table, row, ask, snapshot, facts) {
 
 export function decide(table, snapshot, ask) {
   const tv = table.version;
-  const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule, table_version: tv, ...extra });
+  const refuse = (refusal, next, rule = null, extra = {}) => ({ refusal, next, rule: rule ?? refusal, table_version: tv, ...extra });
   const allRows = table.rows.filter((r) => r.kinds.includes(ask.kind));
   if (!allRows.length) {
     const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))].sort();
@@ -253,6 +253,7 @@ export function decide(table, snapshot, ask) {
     route_id: routeId(table, base, ask, snapshot, facts),
     rule: base.id,
     also: matched.slice(1).map((r) => r.id),
+    class: cls,
     lane: lane.lane,
     model: lane.model,
     alias: lane.alias,
