@@ -701,7 +701,7 @@ den_case() {
     unset I_SEED
 }
 den_wake() { grep '^WAKE denial-stuck ' "$WORK/$1.out" 2>/dev/null | cut -d' ' -f1-4 | paste -sd, -; }
-den_acked_by() { sed -n 's/^by=//p' "$WORK/den-$1/acks/$2.ack" 2>/dev/null; }
+den_acked_by() { sed -n 's/^by=//p' "$WORK/den-$1/acks/$2.wack" 2>/dev/null; }
 den_case dn1 N1 none none 1860
 check "(11765) a manifest denial unacked at minute 31 with no doc write wakes the chief and pages the operator nothing" "WAKE denial-stuck N1 PAUSE-RISK:0" "$(den_wake dn1):$(pk_n)"
 check "(11765) ... and records the chief's wake beside the page" "yes" "$(grep -qE '^[0-9]+$' "$WORK/den-dn1/acks/N1.$(sed -n 's/^ts=//p' "$WORK/den-dn1/acks/N1.page").chief" && echo yes)"
