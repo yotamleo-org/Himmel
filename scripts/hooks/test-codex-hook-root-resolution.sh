@@ -82,7 +82,7 @@ shell_run() {
       -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_CEILING_DIRECTORIES -u CLAUDE_PROJECT_DIR \
       -u HIMMEL_CONSOLE_LEG HOME="$ISO_HOME" XDG_CONFIG_HOME="$ISO_HOME/.config" \
       "$bin" "$flag" "$3" >"$OUT_F" 2>"$ERR_F" ); RC=$?
-  OUT="$(cat "$OUT_F")"; ERR="$(cat "$ERR_F")"
+  OUT="$(cat "$OUT_F")"; ERR="$(cat "$ERR_F")"  # read-sink-ok: scratch files this suite wrote under its own mktemp dir
 }
 deny_reason_has() {
   printf '%s' "$OUT" | jq -e --arg t "$1" \
