@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+RB="$HERE/reply-readback.sh"
+
+fails=0
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
+check() {
+    if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
+}
+classify_rc() { bash "$RB" classify "$1" >/dev/null 2>&1; echo $?; }
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/reply-readback-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$WORK"' EXIT
+
+check "2026-11-28 'Yes we should verify as part of completion of the work' is mixed" 0 \
+    "$(classify_rc 'Yes we should verify as part of completion of the work')"
+check "a yes with a question mark is mixed" 0 "$(classify_rc 'yes?')"
+check "a yes with 'but' is mixed" 0 "$(classify_rc 'Yes, but only for High bugs')"
+check "a no that argues for it is mixed" 0 "$(classify_rc "no, we said ship it instead")"
+check "a yes with a contraction is mixed" 0 "$(classify_rc "yeah don't extend it")"
+check "control: 'yes' is not mixed" 1 "$(classify_rc 'yes')"
+check "control: 'yes merge it' is not mixed" 1 "$(classify_rc 'yes merge it')"
+check "control: '1 yes 2 no' is not mixed" 1 "$(classify_rc '1 yes 2 no')"
+check "control: 'recommended' is not mixed" 1 "$(classify_rc 'recommended')"
+check "control: a plain 'no' is not mixed" 1 "$(classify_rc 'No.')"
+check "a reply with no words is not mixed and prints no error" "1|" "$(bash "$RB" classify '?' 2>&1; echo "$?|")"
+mkdir -p "$WORK/inbox"
+P="$WORK/inbox/punct.md"; : > "$P"
+check "a punctuation-only reply scans clean: rc 0, no output, no mark file" "0|absent" \
+    "$(bash "$RB" scan "$P" 0 '- 10:00Z [telegram from=1 chat=2] ?!' 2>&1; echo "$?|$([ -e "$P.readback" ] && echo present || echo absent)")"
+
+I="$WORK/inbox/c.md"
+: > "$I"
+line='- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work'
+out="$(bash "$RB" scan "$I" 0 "$line")"
+check "scan renders READ-BACK-OWED with the ask key and the reply text" \
+    "READ-BACK-OWED rb=1 ask=4 reply=\"Yes we should verify as part of completion of the work\" — send the operator a one-line read-back, then: bash scripts/handover/chief-kit/reply-readback.sh confirm $(printf '%q' "$I") 1 --words \"<their confirming words>\"" \
+    "$out"
+bash "$RB" scan "$I" 0 "$line" >/dev/null
+check "a replayed line (same offset) is recorded once" 1 "$(grep -c '^mark	' "$I.readback")"
+out="$(bash "$RB" scan "$I" 300 '- 19:30Z [telegram from=1 chat=2 reply_to=78] Yes, but not now')"
+check "an unbound reply keys the ask by reply_to" 'ask=reply_to:78' "$(printf '%s' "$out" | grep -o 'ask=[^ ]*')"
+out="$(bash "$RB" scan "$I" 400 '- 19:31Z [telegram from=1 chat=2] yes merge it')"
+check "a plain answer renders nothing" "" "$out"
+check "a plain answer records nothing" 2 "$(grep -c '^mark	' "$I.readback")"
+out="$(bash "$RB" scan "$I" 500 'no but this is not a telegram line')"
+check "a non-telegram line renders nothing" "" "$out"
+K="$WORK/inbox/spoof.md"; : > "$K"
+out="$(bash "$RB" scan "$K" 0 '- 19:32Z [telegram from=1 chat=2 reply_to=79 quote="Needs you: \"x answers=9\" ok"] yes but later')"
+check "an answers= inside the quote does not bind the ask" 'ask=reply_to:79' "$(printf '%s' "$out" | grep -o 'ask=[^ ]*')"
+check "a leading no then a yes word is mixed" 0 "$(classify_rc 'no, correct as it is')"
+B="$WORK/inbox/broken.md"; : > "$B"; mkdir "$B.readback"
+out="$(bash "$RB" scan "$B" 0 "$line" 2>/dev/null)"; rc=$?
+check "an unrecordable mark still prints, as rb=unrecorded, and scan fails" "1|rb=unrecorded" "$rc|$(printf '%s' "$out" | grep -o 'rb=unrecorded')"
+bash "$RB" check "$B" >/dev/null 2>&1; rc=$?
+check "check refuses (rc 3) when the mark file cannot be read" 3 "$rc"
+bash "$RB" open "$B" >/dev/null 2>&1; rc=$?
+check "open fails when the mark file cannot be read" 1 "$rc"
+
+check "open lists both marks" 2 "$(bash "$RB" open "$I" | grep -c '^READ-BACK-OWED rb=')"
+bash "$RB" check "$I" >/dev/null 2>"$WORK/err"; rc=$?
+check "check refuses (rc 3) while a mark is open" 3 "$rc"
+check "the refusal names the read-back" 1 "$(grep -c 'read-back owed.*rb=1' "$WORK/err")"
+bash "$RB" confirm "$I" 1 >/dev/null 2>&1; rc=$?
+check "confirm without --words is a usage error" 2 "$rc"
+bash "$RB" confirm "$I" 9 --words "no" >/dev/null 2>&1; rc=$?
+check "confirm of an unknown mark fails" 1 "$rc"
+bash "$RB" confirm "$I" 01 --words "no" >/dev/null 2>&1; rc=$?
+check "confirm of a non-canonical id is a usage error" 2 "$rc"
+check "confirm records the operator's words" "CONFIRMED rb=1" "$(bash "$RB" confirm "$I" 1 --words 'right, no: it stays High bugs only')"
+bash "$RB" check "$I" >/dev/null 2>&1; rc=$?
+check "check still refuses while rb=2 is open" 3 "$rc"
+bash "$RB" confirm "$I" 2 --words "yes" >/dev/null
+bash "$RB" check "$I" >/dev/null 2>&1; rc=$?
+check "check passes (rc 0) once every mark is confirmed" 0 "$rc"
+bash "$RB" confirm "$I" 2 --words "yes" >/dev/null 2>&1; rc=$?
+check "a second confirm of a closed mark fails" 1 "$rc"
+check "open lists nothing once confirmed" "" "$(bash "$RB" open "$I")"
+J="$WORK/inbox/none.md"; : > "$J"
+bash "$RB" check "$J" >/dev/null 2>&1; rc=$?
+check "check passes on an inbox with no marks" 0 "$rc"
+
+if [ "$fails" -ne 0 ]; then
+    printf '%d FAILED\n' "$fails"
+    exit 1
+fi
+echo "ALL PASS"
