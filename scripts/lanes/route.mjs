@@ -67,7 +67,7 @@ export function estimateProblem(table, est) {
 }
 
 function computeFacts(table, snapshot, ask) {
-  const est = ask.estimate === undefined || ask.estimate === null ? null : ask.estimate;
+  const est = ask.estimate ?? null;
   const problem = est !== null ? estimateProblem(table, est) : null;
   const guard = est?.g1 === 'yes';
   const top = sizeIndex(table, est?.range?.[1]);
@@ -318,7 +318,8 @@ function openEvidence(ask, pointer, deps) {
   if (/^# VERDICT /m.test(text)) {
     if (!/^\*\*NO-GO\*\* for head /m.test(text)) return { open: false, why: 'the verdict does not refuse' };
     const here = deps.repoSlug === undefined ? thisRepo() : deps.repoSlug;
-    const repo = text.match(/^repo: (\S+)$/m)?.[1] ?? here;
+    const header = text.match(/^repo:[ \t]*(.*?)[ \t]*$/m);
+    const repo = header ? header[1] : here;
     const wanted = ask.repo ?? here;
     if (!repo || !wanted) return { open: false, why: 'the repository of this checkout cannot be told' };
     if (repo !== wanted) return { open: false, why: `the verdict is for repository ${repo}` };

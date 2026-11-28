@@ -280,7 +280,7 @@ function verdictFile(dir, qid, answer, pr) {
 test('each evidence kind opens for this ticket and leg and is refused for another', () => {
   const dir = makeTmpDir('route-evidence-');
   const ask = (pointer, o = {}) => ({ kind: 'research', ticket: 'PROJ-77', leg: 'N2', pr: 41, step: { rung: '+1', authority: 'evidence', pointer }, ...o });
-  const opens = (pointer, o) => collect(ask(pointer, o), { lanes: false }).openings[`evidence:${pointer}`].open;
+  const opens = (pointer, o) => collect(ask(pointer, o), { lanes: false, deps: { repoSlug: 'yotamleo-org/Himmel' } }).openings[`evidence:${pointer}`].open;
 
   const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
   assert.equal(opens(prev), true, 'the previous leg document with a return note opens');
@@ -913,7 +913,7 @@ test('a verdict naming another repository opens only for an ask that names that 
   const text = readFileSync(real, 'utf8');
   const other = join(dir, 'other-repo-verdict.md');
   writeFileSync(other, text.replace(/^pr: 41$/m, 'pr: 41\nrepo: other/repo'));
-  const opens = (pointer, repo) => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer } }, { lanes: false }).openings[`evidence:${pointer}`].open;
+  const opens = (pointer, repo) => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer } }, { lanes: false, deps: { repoSlug: 'yotamleo-org/Himmel' } }).openings[`evidence:${pointer}`].open;
   assert.equal(opens(real), true, 'a verdict with no repo line is this checkout');
   assert.equal(opens(other), false);
   assert.equal(opens(other, 'yotamleo-org/Himmel'), false);
@@ -981,4 +981,19 @@ test('an estimate that is false, zero or empty is an unusable record, never no e
   }
   assert.equal(decide(REAL, rsnap(), { kind: 'build' }).rule, 'W2');
   assert.equal(decide(REAL, rsnap(), { kind: 'build', estimate: null }).rule, 'W2');
+});
+
+test('a repo header that is malformed still names a repository, so it never reads as absent', () => {
+  const dir = makeTmpDir('route-r5-header-');
+  const real = verdictFile(dir, 'q-71', 'NO-GO', 41);
+  const text = readFileSync(real, 'utf8');
+  const opensWith = (header) => {
+    const path = join(dir, `verdict-${Math.random().toString(36).slice(2)}.md`);
+    writeFileSync(path, text.replace(/^pr: 41$/m, `pr: 41\n${header}`));
+    return collect({ kind: 'research', pr: 41, step: { rung: '+1', authority: 'evidence', pointer: path } }, { lanes: false, deps: { repoSlug: 'yotamleo-org/Himmel' } }).openings[`evidence:${path}`].open;
+  };
+  assert.equal(opensWith('repo: other/repo   '), false);
+  assert.equal(opensWith('repo:'), false);
+  assert.equal(opensWith('repo: two words'), false);
+  assert.equal(opensWith('repo: yotamleo-org/Himmel  '), true);
 });
