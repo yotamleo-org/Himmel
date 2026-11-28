@@ -1200,12 +1200,12 @@ launch_cmd() {
     # The printed chief line carries the `console` plugin profile
     # (--settings), like the armed launch; fails closed (no profile, no line).
     local console_settings
-    console_settings=$(bash "$HERE/../../lanes/profile-settings.sh" console) \
+    console_settings=$(bash "$HERE/../../lanes/profile-settings.sh" chief) \
         || { err "the console plugin profile did not resolve; refusing to print a full-plugin-set console launch"; exit 2; }
     # Only the profile's MCP servers (--strict-mcp-config), as the
     # armed launch does; the flags sit between --model and --autocompact.
     local console_mcp mcp_flags=""
-    console_mcp=$(bash "$HERE/../../lanes/profile-settings.sh" console --mcp-config) \
+    console_mcp=$(bash "$HERE/../../lanes/profile-settings.sh" chief --mcp-config) \
         || { err "the console MCP allowlist did not resolve; refusing to print a console launch with every user-level MCP server"; exit 2; }
     [ -z "$console_mcp" ] || mcp_flags="$(printf -- '--mcp-config %q --strict-mcp-config ' "$console_mcp")"
     # himmel's 1 KB chief brief replaces the dropped i-have-adhd plugin.
