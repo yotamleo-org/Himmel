@@ -33,14 +33,20 @@ verdict=$1; read_file=$2; quoted=$3
 notice_check() {
   awk '
     {
-      line = $0; op = index(line, "<task-notification>")
-      if (op) { inb = 1; id = 0; of = 0; line = substr(line, op) }
-      if (inb) {
+      line = $0
+      while (line != "") {
+        if (!inb) {
+          op = index(line, "<task-notification>")
+          if (!op) break
+          inb = 1; id = 0; of = 0; line = substr(line, op + 19)
+        }
         cl = index(line, "</task-notification>")
         seg = cl ? substr(line, 1, cl - 1) : line
         if (seg ~ /<tool-use-id>[^<]+<\/tool-use-id>/) id = 1
         if (seg ~ /<output-file>[^<]+<\/output-file>/) of = 1
-        if (cl) { if (!id || !of) bad = 1; inb = 0 }
+        if (!cl) break
+        if (!id || !of) bad = 1
+        inb = 0; line = substr(line, cl + 20)
       }
     }
     END { if (inb && (!id || !of)) bad = 1; if (bad) print "bad" }
