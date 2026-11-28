@@ -988,7 +988,7 @@ OPERATOR 11-28 FJ, disposition ${kk}-9002-2026-11-28-FJ: a disposition the store
 OPERATOR 11-28 FK, decision 7003, disposition ${kk}-9001-2026-11-28-FJ: a new ruling citing the recorded ref …
 OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, disposition ${kk}-9001-2026-11-28-FJ: a serial-comma list ending in an unledgered decision …" 2>/dev/null)"; rc=$?
 same "render: a line naming a recorded disposition ref leaves with the line under it; one naming an unrecorded ref, or an unledgered decision too, stays" \
-    "$rc/$(printf '%s\n' "$drout" | grep -c -e '^OPERATOR 11-28 FJ, disposition [A-Z]*-9001-' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -e "-9002-2026-11-28-FJ: a disposition the store" -e '^OPERATOR 11-28 FK, decision 7003, ' -e '^OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, ')" "0/0/3"
+    "$rc/$(bash "$SUT" find --bucket "$DR" 7001 | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$DR" 7002 | cut -d ' ' -f 1,3)/$(printf '%s\n' "$drout" | grep -c -e '^OPERATOR 11-28 FJ, disposition [A-Z]*-9001-' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -e "-9002-2026-11-28-FJ: a disposition the store" -e '^OPERATOR 11-28 FK, decision 7003, ' -e '^OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, ')" "0/7001 in-force/7002 in-force/0/3"
 TK="$W/render-2000"; mkled "$TK" long
 tkout="$(r6 "$TK" "$wptr" 2>"$W/tk.err")"; rc=$?
 same "render: 2,000 rule rows over 120 days render a 40-line index within the byte budget" \
