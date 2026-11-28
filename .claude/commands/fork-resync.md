@@ -1,6 +1,6 @@
 ---
 description: Rebase a carried fork onto upstream.
-argument-hint: [name] [--dry-run]
+argument-hint: "[name] [--dry-run]"
 ---
 
 The third repair path. `/drift-fix` handles the two easy classes — a version pin

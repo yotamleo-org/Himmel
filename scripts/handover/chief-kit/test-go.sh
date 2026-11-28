@@ -1496,6 +1496,7 @@ BUS_NAME33=chief-33 go33 --doc "$D33/fx/missing.md" --contract yes 42 "$SHA"
 check "GD16: an unreadable --doc never falls back to HIMMEL_BUS_NAME" "$(line33 1)|$(nrec33)" "NOT-SENT 42 $H833 reason=no-chief-doc|0"
 
 LT33="$D33/libtree"; mkdir -p "$LT33/scripts/handover/chief-kit"
+git init -q "$LT33"
 for e in "$ANCHOR33"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$LT33/scripts/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$LT33/scripts/handover/${e##*/}"; done
 for e in "$ANCHOR33"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go-deliver.sh ] || ln -s "$e" "$LT33/scripts/handover/chief-kit/${e##*/}"; done
@@ -1517,6 +1518,31 @@ done
 check "TP1: go-deliver.sh is a core path" "$(tp33 "$CORE33" scripts/handover/chief-kit/go-deliver.sh)" "yes"
 check "TP1c: go.sh is a trust and a core path" "$(tp33 "$TRUST33" scripts/handover/chief-kit/go.sh)|$(tp33 "$CORE33" scripts/handover/chief-kit/go.sh)" "yes|yes"
 check "TP1c: a path no line names matches neither list" "$(tp33 "$TRUST33" zz/no-such-path)|$(tp33 "$CORE33" zz/no-such-path)" "no|no"
+
+VPR=93; rm -rf "$V29"
+go34() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" 93 "$1" >/dev/null 2>&1 ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$1"
+}
+check "11770-a: the plain GO at B with no verdict is written" "$(go34 "$B29")" "0:go"
+verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." HIMMEL-1-judge-K
+check "11770-b: a judge NO-GO at the head refuses the plain GO (exit 10, no GO)" "$(go34 "$B29")" "10:none"
+rm -rf "$V29"
+VWRITTEN=$T1_29 verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$B29\`." HIMMEL-1-judge-J
+check "11770-c: a real GO at the head written after the NO-GO supersedes it" "$(go34 "$B29")" "0:go"
+rm -rf "$V29"
+VWRITTEN=$T2_29 verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." HIMMEL-1-judge-K
+VWRITTEN=$T1_29 verdict "$ROOT29" J "**GO** for head \`$B29\`." HIMMEL-1-judge-J
+check "11770-d: a NO-GO written after the head's GO refuses (exit 10, no GO)" "$(go34 "$B29")" "10:none"
+rm -rf "$V29"
+VWRITTEN=$T1_29 verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
+VWRITTEN=$T2_29 verdict "$ROOT29" J "**GO** for head \`$B29\`." HIMMEL-1-judge-J
+check "11770-e: a NO-GO at A and a later GO at B allow the plain GO at B" "$(go34 "$B29")" "0:go"
+check "11770-f: ...and refuse it at A (exit 10, no GO)" "$(go34 "$A29")" "10:none"
+rm -rf "$V29"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
