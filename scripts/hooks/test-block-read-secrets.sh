@@ -1654,13 +1654,10 @@ assert_rc "8319 ctl grep -n '.env' 2>&1 -e TOKEN # c (plain split, redirect with
 assert_rc "8319 ctl grep -n '.env' &>/dev/null -e TOKEN # c (plain split)"                2 "$(run_case "$(j_bash "grep -n '.env' &>/dev/null -e TOKEN # c")")"
 assert_rc "8319 ctl grep -n '.env' 2>&1 -e TOKEN with a heredoc (plain split)"            2 "$(run_case "$(j_bash $'grep -n \'.env\' 2>&1 -e TOKEN <<EOF\nx\nEOF')")"
 assert_rc "8319 grep -n 'TOKEN' f 2>&1 # c (a pattern that names no secret)"              0 "$(run_case "$(j_bash "grep -n 'TOKEN' f 2>&1 # c")")"
-# TK-j4806-1: xargs supplies its arguments from a file or a pipe, so no later token shows whether a pattern option comes.
 assert_rc "8319 ctl xargs grep -n '.env' < opts (xargs, arguments from a file)"           2 "$(run_case "$(j_bash "xargs grep -n '.env' < opts")")"
 assert_rc "8319 ctl printf ... | xargs grep -n '.env' (xargs, arguments from a pipe)"      2 "$(run_case "$(j_bash "printf '%s\\n' -e TOKEN | xargs grep -n '.env'")")"
 assert_rc "8319 ctl xargs -a opts grep -n '.env' (xargs -a)"                              2 "$(run_case "$(j_bash "xargs -a opts grep -n '.env'")")"
 
-# 8319: the clause split reads quotes through the tokenizer, so a separator inside a quoted word stays in its word and
-# a real separator splits. A closing quote followed by a later opening quote is not one quoted span.
 assert_rc "8319 ctl echo 'grep '; cat .env; echo 'b' (closing then opening quote)"     2 "$(run_case "$(j_bash "echo 'grep '; cat .env; echo 'b'")")"
 assert_rc "8319 ctl echo \"grep \"; cat .env; echo \"b\" (double quotes)"              2 "$(run_case "$(j_bash 'echo "grep "; cat .env; echo "b"')")"
 assert_rc "8319 ctl echo 'grep ' | cat .env | echo 'b' (pipe)"                        2 "$(run_case "$(j_bash "echo 'grep ' | cat .env | echo 'b'")")"
@@ -1670,7 +1667,6 @@ assert_rc "8319 ctl : 'x grep '; cat .env; : 'y' (no-op command)"               
 assert_rc "8319 ctl bash -c body with the straddle"                                   2 "$(run_case "$(j_bash "bash -c \"echo 'grep '; cat .env; echo 'b'\"")")"
 assert_rc "8319 ctl substitution inside a double-quoted grep text"                    2 "$(run_case "$(j_bash "echo \"grep 'x \$(cat .env) y'\"")")"
 assert_rc "8319 : grep '; cat .env; : ' is one quoted word, nothing reads the file"   0 "$(run_case "$(j_bash ": grep '; cat .env; : '")")"
-# the ticket's quoted-separator shapes: the separator inside a quoted word no longer cuts the clause, so the .env operand is read
 assert_rc "8319 ctl cat 'a|b' .env (quoted pipe)"                                     2 "$(run_case "$(j_bash "cat 'a|b' .env")")"
 assert_rc "8319 ctl cat \"a;b\" .env (quoted semicolon)"                               2 "$(run_case "$(j_bash 'cat "a;b" .env')")"
 assert_rc "8319 ctl cat 'a&b' .env (quoted ampersand)"                                2 "$(run_case "$(j_bash "cat 'a&b' .env")")"
@@ -1679,13 +1675,8 @@ assert_rc "8319 ctl head -n 1 'a|b' .env"                                       
 assert_rc "8319 ctl grep -e 'a|b' .env"                                               2 "$(run_case "$(j_bash "grep -e 'a|b' .env")")"
 assert_rc "8319 ctl grep -m 1 'a|b' .env"                                             2 "$(run_case "$(j_bash "grep -m 1 'a|b' .env")")"
 assert_rc "8319 ctl sed -n 'a|b' .env"                                                2 "$(run_case "$(j_bash "sed -n 'a|b' .env")")"
-# a command the tokenizer did not read, or one that holds a heredoc, keeps the plain split
 assert_rc "8319 ctl unterminated quote keeps the plain split"                         2 "$(run_case "$(j_bash 'echo "grep ; cat .env')")"
 assert_rc "8319 ctl heredoc body line cat .env keeps the plain split"                 2 "$(run_case "$(j_bash $'bash <<EOF\necho \'x\'\ncat .env\nEOF')")"
-# the words stand in for the plain split only when they are what the shell runs. A # right after a closing
-# substitution is part of the word, not a comment, so the cat after it runs; and a command whose ${...} was
-# rewritten before the tokenizer could read it shows words that no longer hold the body of that expansion.
-# Both keep the plain split.
 # shellcheck disable=SC2016
 assert_rc "8319 ctl # right after a substitution is no comment, the cat runs"        2 "$(run_case "$(j_bash 'echo $(true)#; cat .env')")"
 # shellcheck disable=SC2016
@@ -1699,9 +1690,6 @@ assert_rc "8319 ctl substitution inside an unmodelled expansion reads an ssh key
 # shellcheck disable=SC2016
 assert_rc "8319 ctl same, assigned, reads a file under the secrets directory"        2 "$(run_case "$(j_bash 'X=${X:-$(cat ~/.himmel/secrets/x)}')")"
 
-# The peer-bridge state dir (~/.himmel/peer-bridge) and key dir (~/.config/himmel/peer-bridge)
-# hold a bot token, the fence key and the peer inbox: no session reads them. Real files
-# under a temp HOME, so the plain-file fast path sees them as it would on a station.
 pb_home="$(mktemp -d "${TMPDIR:-/tmp}/brs-peer.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
 mkdir -p "$pb_home/.config/himmel/peer-bridge" "$pb_home/.himmel/peer-bridge/goomal" "$pb_home/work"
 : > "$pb_home/.config/himmel/peer-bridge/env"

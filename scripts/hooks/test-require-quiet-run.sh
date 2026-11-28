@@ -252,20 +252,10 @@ bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF2")"
 assert_rc "two heredocs, only second is prose" 0 "$RC"
 
-# 27. unterminated heredoc: no closing delimiter
-# line before the command ends. Dropping everything from the intro
-# onward here (an rc=0 "assume it's prose" guess) is wrong,
-# because it's exactly what turned a MIS-CAPTURED delimiter into a silent
-# bypass (a genuinely-executing suite call after the "body" got dropped
-# along with it). Now nothing is stripped when a heredoc can't be closed -
-# the scan proceeds over that text as it did before heredoc stripping, so this
-# case denies again (a possible false positive, never a false negative).
 run_case "$(j_bash "cat <<'EOF'
 bash scripts/ci/run-shell-tests.sh scripts/hooks")"
 assert_rc "unterminated heredoc now fails closed" 2 "$RC"
 
-# 28. A quoted ';' must not create a new segment - it collapses into the
-# surrounding word instead of acting as a real command separator.
 run_case "$(j_bash 'echo "step one; bash scripts/ci/run-shell-tests.sh scripts/hooks"')"
 assert_rc "quoted semicolon inside echo" 0 "$RC"
 
@@ -275,16 +265,11 @@ assert_rc "quoted semicolon inside commit message" 0 "$RC"
 run_case "$(j_bash "printf '%s\n' 'bash scripts/test-foo.sh; done'")"
 assert_rc "quoted semicolon inside single-quoted printf arg" 0 "$RC"
 
-# 29. gh pr create --body-file heredoc - the other reported shape (a PR
-# body quoting a suite command).
 run_case "$(j_bash "gh pr create --body-file - <<'EOF'
 bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
 assert_rc "gh pr create body-file heredoc" 0 "$RC"
 
-# 30. an EARLIER, unrelated segment on the intro
-# line naming bash/sh/zsh must not make a LATER, unrelated heredoc
-# shell-fed. Only the segment containing '<<' and segments after it count.
 run_case "$(j_bash "echo hi; cat <<'EOF' > handover.md
 bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
@@ -295,11 +280,6 @@ bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
 assert_rc "sanctioned quiet-run call before an unrelated heredoc" 0 "$RC"
 
-# 31. a QUOTED `<<EOF` in prose
-# is not a real heredoc operator; the old (non-quote-aware) detector opened
-# a fake heredoc anyway and swallowed the REAL bare suite call on the next
-# line as its "body", silently allowing it. Both quote kinds close the same
-# bypass.
 run_case "$(j_bash "echo '<<EOF'
 bash scripts/ci/run-shell-tests.sh")"
 assert_rc "quoted single-quote heredoc-lookalike does not swallow the next line" 2 "$RC"
@@ -308,17 +288,11 @@ run_case "$(j_bash 'echo "<<EOF"
 bash scripts/ci/run-shell-tests.sh')"
 assert_rc "quoted double-quote heredoc-lookalike does not swallow the next line" 2 "$RC"
 
-# 32. an escaped bare
-# delimiter (`<<\EOF`) suppresses body expansion exactly like a quoted one;
-# its prose body must not be denied either.
 run_case "$(j_bash "cat <<\EOF > doc.md
 prose line bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
 assert_rc "escaped bare heredoc delimiter allows its prose body" 0 "$RC"
 
-# 33. controls proving a REAL heredoc intro is
-# still detected after the quote-aware detector change (not just the fake
-# ones above).
 run_case "$(j_bash "cat <<'EOF' > doc.md
 prose
 EOF")"
@@ -329,20 +303,11 @@ bash scripts/ci/run-shell-tests.sh
 EOF")"
 assert_rc "real single-quoted heredoc piped to bash still denies" 2 "$RC"
 
-# 34. The panel
-# claimed `cat <<EOF | env bash` reads as prose because `env` isn't
-# bash/sh/zsh. It doesn't: strip_lead already strips the `env ` prefix
-# before line_invokes_shell's own regex runs, so the segment reduces to
-# `bash` and matches. Pinned so a future round can't "fix" this back into a
-# hole.
 run_case "$(j_bash "cat <<EOF | env bash
 bash scripts/ci/run-shell-tests.sh
 EOF")"
 assert_rc "heredoc piped through env bash still denies" 2 "$RC"
 
-# 35. `source`/`.` genuinely
-# execute a heredoc body too; they were missing from the shell-fed verb
-# set, so a suite call inside one of these read as inert prose.
 run_case "$(j_bash "source /dev/stdin <<EOF
 bash scripts/ci/run-shell-tests.sh
 EOF")"
@@ -353,41 +318,23 @@ bash scripts/ci/run-shell-tests.sh
 EOF")"
 assert_rc ". /dev/stdin heredoc denies" 2 "$RC"
 
-# 36. `<<END-MARK` is a real
-# delimiter, but the old identifier-only charset captured just "END",
-# never matched the "END-MARK" terminator, and (pre round-2 fail-closed
-# fix) swallowed everything after it - including a real, separate bare
-# suite call trailing the heredoc entirely.
 run_case "$(j_bash "cat <<END-MARK > doc.md
 prose
 END-MARK
 bash scripts/ci/run-shell-tests.sh")"
 assert_rc "trailing real call after an END-MARK heredoc still denies" 2 "$RC"
 
-# 37. Same delimiter, but this time the ticket's actual goal: a suite-
-# shaped PROSE line inside the (correctly terminated) heredoc body must
-# still be stripped, not merely rendered harmless by the fail-closed net.
 run_case "$(j_bash "cat <<END-MARK > doc.md
 bash scripts/ci/run-shell-tests.sh scripts/hooks
 END-MARK")"
 assert_rc "END-MARK heredoc prose body still allows" 0 "$RC"
 
-# 38. a quoted heredoc-
-# lookalike EARLIER on the same line as a REAL heredoc operator still
-# mis-captures the delimiter (documented ceiling, see the comment above
-# HEREDOC_INTRO_RE) - but the round-2 fail-closed posture means that
-# mis-capture degrades to "strip nothing" rather than swallowing the real,
-# separate bare suite call that follows.
 run_case "$(j_bash "echo '<<FAKE' && cat <<'REAL' > doc.md
 prose
 REAL
 bash scripts/ci/run-shell-tests.sh")"
 assert_rc "quoted-then-real heredoc mis-capture still denies the trailing call" 2 "$RC"
 
-# 39. an UNQUOTED heredoc
-# delimiter leaves the body subject to command substitution, which
-# genuinely executes while bash builds the heredoc - regardless of
-# shell_fed. `$(...)` and backtick forms both count.
 run_case "$(j_bash "cat <<EOF > doc.md
 \$(bash scripts/test-check-ci.sh)
 EOF")"
@@ -399,9 +346,6 @@ run_case "$(j_bash 'cat <<EOF > doc.md
 EOF')"
 assert_rc "unquoted-delimiter body with backticks denies" 2 "$RC"
 
-# 40. A QUOTED or ESCAPED delimiter makes the body literal data - real bash
-# never expands it, so it must stay allowed even though it contains the
-# exact same \$(...) text as the denied case above.
 run_case "$(j_bash "cat <<'EOF' > doc.md
 \$(bash scripts/test-check-ci.sh)
 EOF")"
@@ -412,22 +356,17 @@ run_case "$(j_bash "cat <<\EOF > doc.md
 EOF")"
 assert_rc "escaped-delimiter body with \$(...) still allows" 0 "$RC"
 
-# 41. The ticket's original goal, unchanged: an unquoted-delimiter body
-# with plain prose (nothing to expand) is still inert and still allowed.
 run_case "$(j_bash "cat <<EOF > doc.md
 bash scripts/test-check-ci.sh
 EOF")"
 assert_rc "unquoted-delimiter plain prose body still allows" 0 "$RC"
 
-# 42. Shell-fed path is unaffected by any of the above - a \$(...) body fed
-# to bash directly still denies via the existing shell_fed=1 rule.
 run_case "$(j_bash "cat <<EOF | bash
 \$(bash scripts/test-check-ci.sh)
 EOF")"
 assert_rc "shell-fed heredoc with \$(...) body still denies" 2 "$RC"
 
 
-# --- the forms the shell runs, not the text it was given ---
 run_case "$(j_bash "bash -c 'bash scripts/test-check-ci.sh'")"
 assert_rc "4438 bash -c suite" 2 "$RC"
 run_case "$(j_bash "sh -ec 'bash scripts/test-check-ci.sh'")"
@@ -450,10 +389,6 @@ RC=$(printf '%s' "$(j_bash 'git status')" | bash "$nolib/require-quiet-run.sh" >
 assert_rc "4438 missing guard-unwrap lib denies" 2 "$RC"
 rm -rf "$nolib"
 
-# a pgrep -f wait whose pattern occurs in its own command text
-# self-matches the wrapper shell and never ends. Pid waits and the [c]lear
-# bracket trick stay allowed. The sleepless `do :; done` deny lives in the
-# himmel-ops plugin: marketplace/plugins/himmel-ops/hooks/test-block-busy-loop.sh.
 run_case "$(j_bash "until ! pgrep -f 'check-ci.sh 2152' >/dev/null; do sleep 5; done; echo done")"
 assert_rc "4970 until ! pgrep -f self-match" 2 "$RC"
 assert_contains "4970 self-match names the pid wait" "tail --pid" "$ERR"
@@ -469,8 +404,6 @@ run_case "$(j_bash "pgrep -f check-ci.sh")"
 assert_rc "4970 allow: one-shot pgrep -f" 0 "$RC"
 run_case "$(j_bash "until ! pgrep -f 'check-ci.sh 2152' >/dev/null; do sleep 5; done")" "QUIET_RUN_BYPASS=1"
 assert_rc "4970 bypass" 0 "$RC"
-# Only the polarities that hang are refused; the loop head alone is
-# scanned.
 run_case "$(j_bash "until pgrep -f check-ci.sh >/dev/null; do sleep 2; done")"
 assert_rc "4970 allow: until pgrep (self-match ends it)" 0 "$RC"
 run_case "$(j_bash "while ! pgrep -f check-ci.sh >/dev/null; do sleep 2; done")"
@@ -482,8 +415,6 @@ assert_rc "4970 deny: self-match in a later loop" 2 "$RC"
 run_case "$(j_bash "while pgrep -xf foo; do sleep 1; done")"
 assert_rc "4970 allow: pgrep -x exact match cannot self-match" 0 "$RC"
 
-# 7370. The refusal teaches what to do instead of appending a redirect/pipe to
-# see the RED/FAIL line: quiet-run prints the log path, Read that file.
 run_case "$(j_bash 'bash scripts/hooks/test-x.sh > red.log 2>&1; echo rc=$?')"
 assert_rc "7370 deny: redirect + echo rc appended" 2 "$RC"
 assert_contains "7370 names the no-append rule" "Append nothing to it" "$ERR"

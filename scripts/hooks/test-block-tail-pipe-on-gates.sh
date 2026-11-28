@@ -961,9 +961,6 @@ cat <<'"'"'EOF'"'"'
 ${_@P}
 EOF'
 
-# 6338: the hook itself must act on those shapes, not only the relief predicate.
-# An unquoted heredoc body with a live $ beside a gate the rest of the command
-# carries fails closed; a quoted body, or an unquoted body with no $, stays data.
 # shellcheck disable=SC2016 # literal command text
 deny "6338 \${_@P} in an unquoted heredoc body re-expands a gate" 'echo '"'"'$(bash scripts/check-ci.sh 1 | tail -1)'"'"'
 cat <<EOF
@@ -995,21 +992,15 @@ deny "6338 gate | tail before an unquoted heredoc" 'bash scripts/check-ci.sh 1 |
 cat <<EOF
 body
 EOF'
-# A delimiter ending in CR: the shell's heredoc runs to a line of `EOF<CR>`, the
-# hook sees the CR-stripped text and ends the body at the first `EOF`, so the
-# `${x@P}` line reads as outside the body.
 # shellcheck disable=SC2016 # literal command text
 cr_cmd=$(printf '%s\n' "echo '\$(bash scripts/check-ci.sh 1 | tail -1)'"; printf 'cat <<EOF\r\n'; printf '%s\n' body EOF '${x@P}' EOF)
 deny "6338 CR-ended heredoc delimiter keeps a live \$ line in the body" "$cr_cmd"
-# A `<<` inside a quote is not a heredoc: it must not queue a fake delimiter that
-# swallows the real body's live $ as data.
 # shellcheck disable=SC2016 # literal command text
 deny "6338 a quoted << does not hide the real unquoted body" 'echo '"'"'$(bash scripts/check-ci.sh 1 | tail -1)'"'"'
 echo '"'"'<<FAKE'"'"'
 cat <<EOF
 ${x@P}
 EOF'
-# The marker exempts the line it sits on, not the whole command.
 # shellcheck disable=SC2016 # literal command text
 deny "6338 a marker on an unrelated command does not exempt the heredoc" 'echo hi # tail-pipe-ok: unrelated
 echo '"'"'$(bash scripts/check-ci.sh 1 | tail -1)'"'"'
@@ -1041,7 +1032,6 @@ cat <<EOF # tail-pipe-ok: documented
 ${x@P}
 EOF'
 
-# --- the command-position model: a gate run from a `bash -c` body ----------
 deny "6548 a gate inside bash -c piped to tail" \
      "bash -c 'scripts/check-ci.sh 1' | tail -5"
 deny "6548 a gate inside sh -c, run by bash, piped to head" \
@@ -1056,7 +1046,6 @@ allow "6548 tail inside bash -c feeding a gate" \
       "bash -c 'tail f' | scripts/check-ci.sh 1"
 allow "6548 the opt-out marker opts out of a bash -c gate" \
       "bash -c 'scripts/check-ci.sh 1' | tail -5 # tail-pipe-ok: documented"
-# parity: what the scanner already decides, the model leaves alone
 deny "6548 parity gate | tail" 'bash scripts/check-ci.sh 1 | tail -5'
 deny "6548 parity gate | tee | tail" 'bash scripts/check-ci.sh 1 | tee f | tail -5'
 deny "6548 parity nice gate | tail" 'nice bash scripts/check-ci.sh 1 | tail -5'
@@ -1070,7 +1059,6 @@ allow "6548 parity tail | gate" 'tail f | bash scripts/check-ci.sh 1'
 allow "6548 parity git log | tail" 'git log | tail -5'
 allow "6548 parity the shape quoted as data" 'echo "bash scripts/check-ci.sh 1 | tail -5"'
 
-# a command model that runs past its bound denies: a stub timeout stands in for the slow model
 slow=$(mktemp -d "${TMPDIR:-/tmp}/btpog-slow.XXXXXX") || exit 1
 # shellcheck disable=SC2016 # $1/$5 belong to the stub
 printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) exit 124 ;; esac\nexit 0\n' >"$slow/timeout" && chmod +x "$slow/timeout"
@@ -1113,7 +1101,7 @@ recovery_message_valid() {
 
 # shellcheck disable=SC2016  # the heredoc fixture is data, never executed
 HD_CMD=$(printf '%s\n' "echo '\$(bash scripts/check-ci.sh 1 | tail -1)'" 'cat <<EOF' '${x@P}' 'EOF')
-recovery_capture() { # <command text> -> sets REC_RC, REC_OUT (stdout), REC_ERR (stderr)
+recovery_capture() {
     local out err rc
     err=$(printf '%s' "$(j_bash "$1")" | bash "$HOOK" 2>&1 >/dev/null)
     rc=$?

@@ -325,7 +325,6 @@ EOF"; do
         fail "expected rc=0 and 1 post, got rc=$rc posted=$(posted_count)" "cmd: $q out: $out"
     fi
 done
-# A quoted option or a tab separator must not hide the nested-shell signal.
 # shellcheck disable=SC2016  # literal quotes in the commands under test
 for q in "bash \"-c\" 'true; gh pr create -t t'" "bash	-c 'true; gh pr create -t t'" "eval	\"true; gh pr create -t t\"" 'bash -c"cd x && gh pr create -t t"' "sh -c'true; gh pr create -t t'" 'e\val '"'true; gh pr create -t t'" 'bash -\c '"'true; gh pr create -t t'"; do
     echo "TEST: disguised nested-shell body ($q) -> POSTS"
@@ -337,8 +336,6 @@ for q in "bash \"-c\" 'true; gh pr create -t t'" "bash	-c 'true; gh pr create -t
         fail "expected rc=0 and 1 post, got rc=$rc posted=$(posted_count)" "cmd: $q out: $out"
     fi
 done
-# Nested-shell bodies run their quoted text as code, so a masked span there
-# would ungate a real invocation: `bash -c`, `eval` and wrappers around them.
 # shellcheck disable=SC2016  # literal quotes in the commands under test
 for q in "bash -c 'cd x && gh pr create -t t'" 'eval "true; gh pr create -t t"' 'timeout 60 bash -c "true && gh pr create -t t"' "sh -c '(gh pr create -t t)'" "bash -euc 'true; gh pr create -t t'" 'sh -ec "cd x && gh pr create -t t"'; do
     echo "TEST: nested-shell body ($q) -> POSTS"
@@ -351,7 +348,6 @@ for q in "bash -c 'cd x && gh pr create -t t'" 'eval "true; gh pr create -t t"' 
     fi
 done
 
-# Test 6: post-failure stays non-blocking ------------------------------------
 echo "TEST: comment post fails -> hook stays non-blocking (rc 0), records warning"
 reset_state
 export FAKE_GH_COMMENT_FAIL=1
@@ -367,7 +363,6 @@ else
 fi
 export FAKE_GH_COMMENT_FAIL=0
 
-# Test 7: subshell anchoring — $(gh pr create …) -> POSTS --------------------
 echo "TEST: \$(gh pr create …) (command substitution) -> POSTS"
 reset_state
 # shellcheck disable=SC2016  # single quotes are intentional: pass the LITERAL '$(gh pr create …)' string, not its expansion
@@ -378,12 +373,8 @@ else
     fail "expected rc=0 and 1 post, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 8: multi-line command, indented gh pr create line -> POSTS ------------
 echo "TEST: multi-line command with an INDENTED gh pr create line -> POSTS"
 reset_state
-# Ordinary harness shape: a `&& \` continuation with the gh line indented.
-# grep anchors `^` per line, so an unindented second line already matched; the
-# indented form is the silent false negative.
 run_hook 'git add . && \
   gh pr create --title x' "https://github.com/acme/widget/pull/12"
 if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 1 ]; then
@@ -392,28 +383,16 @@ else
     fail "expected rc=0 and 1 post, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 9: jq absent -> warns + does NOT post ---------------------------------
-# A URL embedded in tool_input must never be mistaken for the new PR: the
-# pre-fix text-only fallback scanned the WHOLE payload and would post the
-# trigger on the wrong PR (#999 below). The fixed hook refuses to guess: it
-# warns and exits 0.
 echo "TEST: jq absent -> no post, warns (never guess a PR URL from tool_input)"
 reset_state
 NOJQ_BIN="$TMP_ROOT/nojqbin"
 mkdir -p "$NOJQ_BIN"
 REAL_BASH=$(command -v bash)
-# Minimal PATH that hides jq but keeps what the hook (and the gh stub, should
-# a regression let the hook reach it) needs. `dirname` is needed for the
-# SCRIPT_DIR computation that locates coderabbit-trigger-ledger.sh,
-# reached before the jq check. Wrapper scripts, not symlinks — Git Bash
-# "symlinks" are file copies, and a copied bash.exe loses its DLLs.
 for tool in bash cat grep head tail sed dirname; do
     real=$(command -v "$tool")
     printf '#!%s\nexec %s "$@"\n' "$REAL_BASH" "$real" > "$NOJQ_BIN/$tool"
     chmod +x "$NOJQ_BIN/$tool"
 done
-# Payload built WITH jq (this suite has it — see the prerequisite guard): the
-# command embeds a PR URL, the response carries none.
 nojq_payload=$(jq -nc \
     --arg cmd 'gh pr create --title "closes https://github.com/acme/widget/pull/999"' \
     '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:"",stderr:""}}')
@@ -425,10 +404,6 @@ else
     fail "expected rc=0, 0 posts, and a 'jq not in PATH' warning; got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 10: extra whitespace between argv words -> still POSTS ----------------
-# `gh  pr create` is a perfectly valid invocation. The fast-path literal used
-# to be `gh pr create`, so this exited BEFORE the anchored regex ran and the
-# trigger was silently skipped (CR codex-1). Guards the looser literal.
 echo "TEST: 'gh  pr create' (extra whitespace) -> POSTS"
 reset_state
 run_hook "gh  pr create --base main" "https://github.com/acme/widget/pull/77"
@@ -438,10 +413,6 @@ else
     fail "expected rc=0 and 1 post for 'gh  pr create', got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 11: whitespace in the OTHER gap -> still POSTS -------------------------
-# `gh pr  create` broke the `pr create` literal the way `gh  pr create` broke
-# `gh pr create` — one gap over. The fast path now matches the single token
-# `create`, so no whitespace arrangement can produce a false negative.
 echo "TEST: 'gh pr  create' (whitespace in the other gap) -> POSTS"
 reset_state
 run_hook "gh pr  create --base main" "https://github.com/acme/widget/pull/78"
@@ -451,7 +422,6 @@ else
     fail "expected rc=0 and 1 post for 'gh pr  create', got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 12: ledger path — a resolvable head SHA POSTS and RECORDS it -----------
 echo "TEST: resolvable head SHA -> posts via the ledger path and records the SHA"
 reset_state
 export FAKE_GH_HEAD_SHA="deadbeef0001"
@@ -462,11 +432,6 @@ else
     fail "expected rc=0, 1 post, and the SHA in the ledger" "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"
 fi
 
-# Test 13: ledger dedup — a SECOND create for the SAME head SHA -> no-op ------
-# This is the per-head-SHA dedup itself, exercised through the create hook
-# (the sibling push hook's suite exercises it as "second request on the same
-# head"). No existing-comment scan is even reached: the ledger check alone
-# stops the second post.
 echo "TEST: second gh pr create for the SAME head SHA -> ledger no-op, no second post"
 reset_state
 export FAKE_GH_HEAD_SHA="deadbeef0002"
@@ -479,11 +444,6 @@ else
     fail "expected exactly 1 post across two events for the same head, got posted=$(posted_count)" "out: $out"
 fi
 
-# Test 14: ordinary command positions the old anchor missed -> POSTS ---------
-# The same set the PreToolUse twin's suite pins. Here a miss is
-# not a bypassed block but a PR that never gets a CodeRabbit review at its
-# head — the exact failure this trigger exists to close, and one the merge gate
-# then refuses green on with nothing able to re-trigger it.
 echo "TEST: brace/reserved-word/wrapper command positions -> POSTS"
 pos_pr=300
 # shellcheck disable=SC2016  # literal shell syntax in a command STRING
@@ -507,10 +467,6 @@ do
     fi
 done
 
-# Test 15: the widening did NOT become "match anywhere" -> no post -----------
-# A spurious trigger comment is worse than a missing one here: the gate's
-# skipped/absent arms backstop a MISSING review, nothing catches a comment
-# posted on a PR nobody meant to touch.
 echo "TEST: quoted/searched occurrences stay negative after the widening"
 neg_pr=400
 for neg_cmd in \
@@ -529,11 +485,6 @@ do
     fi
 done
 
-# Test 16: argument-less invocation ending on a metacharacter -> POSTS -------
-# The end-of-token class used to be `[[:space:]]` in THIS twin (the
-# sibling widened it and the pair drifted), so `gh pr create;`
-# and `$(gh pr create)` were silently skipped here while the PreToolUse gate
-# blocked them.
 echo "TEST: metacharacter end-of-token invocations -> POSTS"
 meta_pr=500
 # shellcheck disable=SC2016  # literal $( in a command STRING, not an expansion
@@ -549,12 +500,6 @@ for meta_cmd in 'gh pr create;' 'gh pr create>out.txt' 'gh pr create&&echo done'
 done
 
 
-# Test F: a PR on a FOREIGN repo -> NO post, advisory on stderr --------------
-# `gh pr create` from this machine once opened an UPSTREAM PR
-# (JuliusBrussee/caveman#896) and this hook commented `@coderabbitai review` on
-# it — someone else's repo, someone else's reviewer bot. The hook parses
-# owner/repo out of whatever URL gh printed, so the guard has to be on the
-# PARSED repo, not on the command shape.
 echo "TEST: PR URL on a FOREIGN repo -> no post, advisory on stderr"
 reset_state
 saved_allow="$CR_TRIGGER_REPOS"
@@ -570,21 +515,12 @@ else
     fail "expected rc=0, 0 posts and a foreign-repo advisory, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test F3/F4: the ARMED-ORIGIN path (a), with NO allowlist ------------------
-# Every other fixture reaches the post through
-# CR_TRIGGER_REPOS, so path (a) — `git config --local himmel.coderabbit true`
-# AND the PR repo equalling this clone's origin — was untested, and it is the
-# path a real himmel checkout actually takes. These two run the hook with cwd
-# inside a throwaway repo, with CR_TRIGGER_REPOS unset and CR_APP unset, so
-# cr_app_configured reads the real git config and _cmg_local_nwo the real
-# origin.
 armed_repo="$TMP_ROOT/armedrepo"
 mkdir -p "$armed_repo"
 git -C "$armed_repo" init -q
 git -C "$armed_repo" remote add origin "https://github.com/acme/widget.git"
 git -C "$armed_repo" config --local himmel.coderabbit true
 
-# run_hook_in <dir> <command> <response-stdout> — run_hook with a different cwd.
 run_hook_in() {
     local dir="$1" command_str="$2" response_stdout="$3" payload
     payload=$(jq -nc --arg cmd "$command_str" --arg out "$response_stdout"         '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:$out,stderr:""}}')
@@ -613,7 +549,6 @@ else
 fi
 export CR_TRIGGER_REPOS="$saved_allow"
 
-# Test F2: the allowlist is what makes a non-origin repo postable ------------
 echo "TEST: a foreign repo NAMED in CR_TRIGGER_REPOS -> posts"
 reset_state
 export CR_TRIGGER_REPOS="acme/widget, upstream/notours"
@@ -625,8 +560,6 @@ else
 fi
 export CR_TRIGGER_REPOS="$saved_allow"
 
-# Test 22: gh global options before `pr`, and the `pr new` alias -> POSTS ------
-# Same spellings the PreToolUse twin gates; the trigger must fire for them too.
 echo "TEST: gh global options and the pr new alias -> POSTS"
 for gopt_cmd in \
     'gh --repo a/b pr create --base main' \
@@ -776,7 +709,6 @@ else
     fi
 fi
 
-# Summary --------------------------------------------------------------------
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

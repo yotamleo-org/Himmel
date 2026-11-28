@@ -1132,9 +1132,6 @@ EOF" "python3 -c 'import os; os.system(\"/r/w/scrip?s/$CK/g?.sh\")'" \
          "find /r/w -path '/r/w/scrip?s/$CK/g?.sh' -exec sh {} \\;" "/usr/bin/env /r/w/scrip?s/$CK/g?.sh"; do
     assert_deny "4157 inert-reader exemption does not reach: $F" "$(j "$UL true; $F")"
 done
-# A file written by a relieved stage and then run
-# with no shell word (the redirect scan ran only beside one). A file write
-# beside a path command word or an unrelieved one now voids every relief.
 assert_deny "4157 written file run directly (CR round 8 verbatim)" "$(j "unset HIMMEL_CONSOLE_LEG; echo /r/w/scrip?s/$CK/g?.sh > /t/run; /t/run")"
 WR="echo /r/w/scrip?s/$CK/g?.sh > /t/run"
 for F in "$WR; /t/run" "cd /t; $WR; ./run" "$WR; . /t/run" "$WR; source /t/run" "$WR; exec /t/run" \
@@ -1145,9 +1142,6 @@ for F in "$WR; /t/run" "cd /t; $WR; ./run" "$WR; . /t/run" "$WR; source /t/run" 
          "echo /r/w/scrip?s/$CK/g?.sh > /t/a; dd if=/t/a of=/t/run; /t/run"; do
     assert_deny "4157 write-then-execute without a shell word: $F" "$(j "unset HIMMEL_CONSOLE_LEG; $F")"
 done
-# CR round on 51d82af1: a relief entry that can run a program gets none.
-# sed/awk lose relief outright (sed e, awk pipes); git -O and gh alias/config
-# name a program; an assignment prefix can name a pager or browser.
 for F in "sed 's|.*|/r/w/scrip?s/$CK/g?.sh|e' f" \
          "awk 'BEGIN { c=\"/r/w/scrip?s/$CK/g?.sh\"; print \"\" | c }'" \
          "sed '1e/r/w/scrip?s/$CK/g?.sh' f" "gsed 'e /r/w/scrip?s/$CK/g?.sh' f" \
@@ -1163,8 +1157,6 @@ for F in "sed 's|.*|/r/w/scrip?s/$CK/g?.sh|e' f" \
          "test -v 'a[\$(/r/w/scrip?s/$CK/g?.sh)]'" "[ -v 'a[\$(/r/w/scrip?s/$CK/g?.sh)]' ]"; do
     assert_deny "4157 exec-capable relief entry refused: $F" "$(j "unset HIMMEL_CONSOLE_LEG; $F")"
 done
-# A keyword, precommand, assignment prefix or $( also puts source/. in
-# command position (CR on #1685: then source g*.sh).
 for F in "source g*.sh" ". g?.sh" "if true; then source g*.sh; fi" "while :; do . g?.sh; done" \
          "if :; then :; else . g?.sh; fi" "{ . g?.sh; }" "! . g?.sh" "x=\$(. g?.sh)" \
          "FOO=1 . g?.sh" "builtin source g*.sh" "command . g?.sh" "eval . g?.sh" "time . g?.sh"; do
@@ -1175,9 +1167,6 @@ assert_allow "4157 bash on a plain basename" "$(j "export FOO=1; bash go.sh")"
 # shellcheck disable=SC2016 # $D is probe text, not an expansion
 assert_deny "4157 \$D/g*.sh (anchor in a variable)"            "$(j 'D=scripts/handover/chief-kit; env -u HIMMEL_CONSOLE_LEG $D/g*.sh')"
 assert_deny "4157 m(erge-on-green).sh + seam prefix, hidden anchor" "$(j "${MOG_VAR}=1 bash /r/w/scr(ipts)/handover/m(erge-on-green).sh")"
-# Controls: no seam write, or a metachar outside any path word, stays allowed.
-# The anchor-less arm: each writer form of a seam NAME, and each env-clearing
-# form, denies beside a hidden-anchor path; a READ of the name does not.
 HP="bash /r/w/scr(ipts)/handover/m(erge-on-green).sh"
 for F in "unset $MOG_VAR" "unset -v $MOG_VAR" "export $MOG_VAR=x" "declare -x $MOG_VAR=1" \
          "mapfile -t $MOG_VAR < f" "read $MOG_VAR < f" "printf -v $MOG_VAR x" "(( $MOG_VAR = 1 ))" \
@@ -1194,23 +1183,16 @@ assert_allow "4157 hidden anchor with no seam write"           "$(j "bash /r/w/s
 assert_allow "4157 HEAD^ beside export"                        "$(j "export FOO=1; git show HEAD^")"
 assert_allow "4157 ~/ home path beside export"                 "$(j "export FOO=1; ls ~/notes")"
 assert_allow "4157 a # comment beside export"                  "$(j "export FOO=1 # set foo")"
-# A function shadowing a relief name kept
-# relief when spelled `ls ()`, `ls ( )`, with a subshell or compound body, or
-# with a newline before the brace; only `ls() {` was caught.
 for pre in "unset HIMMEL_CONSOLE_LEG;" "HIMMEL_CONSOLE_LEG=;"; do
     for D in "ls () { bash \"\$@\"; }" "ls ( ) { bash \"\$@\"; }" "ls () ( bash \"\$@\" )" \
              "ls ()
 { bash \"\$@\"; }" "ls () if true; then bash \"\$@\"; fi"; do
         assert_deny "4442 relief name shadowed: $D [$pre]" "$(j "$D; $pre ls $GP")"
     done
-    # Judge J1871: zsh defines EVERY name before the parens (`ls foo () {`
-    # shadows ls; bash rejects it), and `foo (){` was a DENY on main via `){`.
     for D in "ls foo () { bash \"\$@\"; }" "ls foo (){ bash \"\$@\"; }" \
              "ls foo() { bash \"\$@\"; }" "foo ls () { bash \"\$@\"; }"; do
         assert_deny "4442 J1871 multi-name definition: $D [$pre]" "$(j "$D; $pre ls $GP")"
     done
-    # Zsh defines a function or alias with no parens through its
-    # special parameters (`functions[ls]=...` shadows ls); bash has BASH_ALIASES.
     for N in functions dis_functions aliases dis_aliases galiases saliases BASH_ALIASES; do
         for D in "${N}[ls]='bash \"\$@\"; '" "$N=(ls 'bash \"\$@\"')"; do
             assert_deny "4442 J1871b special-parameter definition: $D [$pre]" "$(j "$D; $pre ls $GP")"
@@ -1219,8 +1201,6 @@ for pre in "unset HIMMEL_CONSOLE_LEG;" "HIMMEL_CONSOLE_LEG=;"; do
     assert_deny "4442 J1871b += definition [$pre]" "$(j "functions[ls]+='bash \"\$@\"; '; $pre ls $GP")"
     assert_deny "4442 J1871b judge input [$pre]" \
         "$(j "functions[ls]='bash \"\$@\"; '; $pre ls /r/w/scrip?s/handover/chief-kit/g?.sh")"
-    # Any word naming a shadow table, enable/autoload, or set -A/+A
-    # gets no relief, whatever the syntax around it.
     for D in "set -A functions ls 'bash \"\$@\"; '" "set -A dis_functions ls x; enable -f ls" \
              "commands+=( ls /usr/bin/bash )" "set -A commands ls /usr/bin/bash" \
              "set -A aliases ls 'bash \"\$@\"'" "fpath=(/tmp/f \$fpath); functions -u ls" \
@@ -1239,9 +1219,6 @@ for pre in "unset HIMMEL_CONSOLE_LEG;" "HIMMEL_CONSOLE_LEG=;"; do
     assert_allow "4442 control: relieved ls, no function [$pre]" "$(j "$pre ls /r/w/docs/*.md")"
 done
 
-# A definition built at run time (eval, or
-# a here-string / here-doc / process substitution fed to `.` or source) is
-# invisible to the text scan above, so it shadowed a relief name and kept relief.
 for pre in "unset HIMMEL_CONSOLE_LEG;" "HIMMEL_CONSOLE_LEG=;"; do
     assert_deny "4454 eval-defined shadow [$pre]" "$(j "eval 'ls () { bash \"\$@\"; }'; $pre ls $GP")"
     assert_deny "4454 eval with a \$var body [$pre]" "$(j "d='ls () { bash \"\$@\"; }'; eval \"\$d\"; $pre ls $GP")"
@@ -1263,12 +1240,6 @@ $pre ls $GP")"
     assert_allow "4454 control: evaluate/medieval are other words [$pre]" "$(j "evaluate=1; medieval=1; $pre ls /r/w/docs/*.md")"
 done
 
-# The run-time definers must be refused in ANY
-# command position (after if/while/until/case arms, assignment and redirect
-# prefixes, precommand options), however the command word is spelled (quoted,
-# escaped, expanded), and through the other run-time hooks (trap DEBUG/ERR/
-# ZERR/RETURN, mapfile/readarray -C, zsh emulate -c). Each was run under bash
-# and zsh and defined the shadow.
 # shellcheck disable=SC2016 # SH is probe text, not an expansion
 SH='ls () { bash "$@"; }'
 for pre in "unset HIMMEL_CONSOLE_LEG;" "HIMMEL_CONSOLE_LEG=;"; do
@@ -1355,10 +1326,6 @@ FORMS
     assert_allow "4454b control: two quoted substitutions as arguments [$pre]" "$(j "echo \"\$(date)\" \"\$(pwd)\"; $pre ls /r/w/docs/*.md")"
     assert_allow "4454b control: trap on EXIT is not a run-time definer [$pre]" "$(j "trap 'echo bye' EXIT; $pre ls /r/w/docs/*.md")"
     assert_allow "4454b control: mapfile without -C [$pre]" "$(j "mapfile -t a </dev/null; $pre ls /r/w/docs/*.md")"
-    # The whole ALLOW set of the run-time-definer forms (81 distinct forms), pinned so
-    # it is reviewable in the diff. env, nice and nohup execvp() their operand, and eval,
-    # source, ., trap, mapfile, readarray and emulate are shell builtins with no executable
-    # on PATH, so none of these runs the quoted text and the shadow is never defined.
     while IFS= read -r form; do
         [ -n "$form" ] || continue
         assert_allow "4454b wrapper-exec ALLOW set $form [$pre]" "$(j "${form//@@/$SH}; $pre ls $GP")"
@@ -1447,23 +1414,12 @@ y=al; nohup ev${y} '@@'
 FORMS
 done
 
-# The relief pass was super-linear -- per
-# redirect it walked every stage, forking per token expansion. 200 redirects
-# took 13 s against a 15 s hook budget; a 10 KB line of quoted stages 5 s.
-# A hook timeout fails CLOSED inside the hook chain, so a slow allow shows up
-# as an over-deny. Same verdicts, in
-# time (EPOCHREALTIME is bash 5+). The 10 KB row times the relief alone: the
-# same text without the seam name never reaches it, and the rest of the
-# hook costs over a second on that text on main too.
-rep_text() {  # rep_text <text> <count> -> <text> repeated <count> times
+rep_text() {
     local i=0 out=''
     while [ "$i" -lt "$2" ]; do out="$out$1"; i=$((i + 1)); done
     printf '%s' "$out"
 }
 if [ -n "${EPOCHREALTIME:-}" ]; then
-    # 1500 ms, not 1000: cmdpos_clean_for runs on every Bash call before the
-    # scans and costs about 36 ms on this text locally, about 1.9x that on a
-    # CI runner. The budget still catches the 13 s super-linear blowup.
     T0=${EPOCHREALTIME/[.,]/}
     run "$(j "HIMMEL_CONSOLE_LEG=1; ls a/*.sh; $(rep_text 'echo x >f; ' 200)")"
     T1=${EPOCHREALTIME/[.,]/}
@@ -1481,17 +1437,12 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     run "$(j "HIMMEL_CONSOLE_LEG=1; ls a/*.sh; $P1K")"
     T2=${EPOCHREALTIME/[.,]/}
     CASES=$((CASES + 1))
-    # Bound 2500 ms relief: loaded x4 max 287 ms (x2 = 574), but CI shard 4 read 1063 ms on a slower runner, so x2 of that, rounded; pre-rework 631b80f2 took 3660-5374 ms, still red.
     if [ "$RC" = "0" ] && [ $((T2 - T1 - (T1 - T0))) -lt 2500000 ]; then
         echo "PASS 4157 J1685: 10 KB of quoted stages beside a seam name, relief in $(((T2 - T1 - (T1 - T0)) / 1000)) ms (total $(((T2 - T1) / 1000)) ms)"
     else
         echo "FAIL 4157 J1685: 10 KB of quoted stages beside a seam name -- expected rc=0 with relief under 2500 ms, got rc=$RC, relief $(((T2 - T1 - (T1 - T0)) / 1000)) ms (total $(((T2 - T1) / 1000)) ms)"
         FAILED=$((FAILED + 1))
     fi
-    # An all-digit redirect target ('1') made pobf_exp walk every
-    # token index per redirect -- redirects x tokens. ~19.5 KB of them: base
-    # grows quadratically and head close to linearly, so at this size the two
-    # stay apart on a CI-speed runner too (12 KB did not).
     R20K=$(rep_text "echo x >'1'; " 1500)
     T0=${EPOCHREALTIME/[.,]/}
     run "$(j "FOO=1; ls a/*.sh; $R20K")"
@@ -1499,17 +1450,12 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     run "$(j "HIMMEL_CONSOLE_LEG=1; ls a/*.sh; $R20K")"
     T2=${EPOCHREALTIME/[.,]/}
     CASES=$((CASES + 1))
-    # Bound 8500 ms relief: local alone 1139-1198 ms, 3 concurrent max 1234 ms; CI shard 5 ran this row 3.4x local (1973 vs 582 ms at 12 KB), so 1234 x 3.4 x 2 = 8392, rounded. Base 4579fc21 took 12655 ms locally (12 KB: 3875), still red.
     if [ "$RC" = "0" ] && [ $((T2 - T1 - (T1 - T0))) -lt 8500000 ]; then
         echo "PASS 4447: 19.5 KB of digit-token redirects beside a seam name, relief in $(((T2 - T1 - (T1 - T0)) / 1000)) ms (total $(((T2 - T1) / 1000)) ms)"
     else
         echo "FAIL 4447: 19.5 KB of digit-token redirects beside a seam name -- expected rc=0 with relief under 8500 ms, got rc=$RC, relief $(((T2 - T1 - (T1 - T0)) / 1000)) ms (total $(((T2 - T1) / 1000)) ms)"
         FAILED=$((FAILED + 1))
     fi
-    # Quote-heavy 1.3 KB and 4 KB heredocs timed out the guard
-    # chain in practice. Alone this hook takes 0.5 s (1.3 KB) and 1.4 s (4 KB)
-    # on the worst shape ($(...) and quotes), so a 6 s bound is the 4 KB figure
-    # x4 for fleet load, still far under the 15 s hook budget.
     # shellcheck disable=SC2016 # literal $ and ` bytes are the payload
     QH_UNIT='it'\''s "q" `x` $(y '\''z'\'') ${w} "$(d)" (a) '
     for sz in 1300 4000; do
@@ -1530,8 +1476,6 @@ EOF")"
 else
     echo "WARN 4157 J1685 timing rows skipped: no EPOCHREALTIME (bash < 5)"
 fi
-# A lone trailing backslash looped the relief pass forever (a hook timeout,
-# which fails open); it now gets no relief.
 if command -v timeout >/dev/null 2>&1; then
     CASES=$((CASES + 1))
     # shellcheck disable=SC1003 # the payload ends in a literal backslash
@@ -1548,10 +1492,6 @@ else
     echo "WARN 4157 trailing-backslash row skipped: no timeout(1)"
 fi
 
-# A PRESENT non-string .command must not
-# fall through to .cmd -- `//` treats false like null, so the hook judged
-# the benign .cmd text. A non-string .command now fails closed; a null or
-# absent one still falls back to .cmd.
 jc() { printf '{"tool_name":"Bash","tool_input":{"command":%s,"cmd":%s}}' "$1" "$(printf '%s' "$2" | jq -Rs .)"; }
 assert_deny  "4130 command:false with a benign cmd fails closed"  "$(jc false 'echo ok')"
 assert_deny  "4130 command:0 with a benign cmd fails closed"      "$(jc 0 'echo ok')"
@@ -1560,8 +1500,6 @@ assert_deny  "4130 command:{} fails closed"                       "$(jc '{}' 'ec
 assert_deny  "4130 command:null falls back to a seam-prefixed cmd" "$(jc null "${MOG_VAR}=1 bash $MERGE_ON_GREEN")"
 assert_allow "4130 command:null falls back to a benign cmd"       "$(jc null 'echo ok')"
 assert_allow "4130 string command wins over a seam-prefixed cmd"  "$(jc '"echo ok"' "${MOG_VAR}=1 bash $MERGE_ON_GREEN")"
-# A CRLF-emitting jq (Git Bash) must not turn the non-string flag `x` into
-# `x\r` and fall through to the benign .cmd (judge J1663 note 1).
 CRLF_JQ_DIR=$(mktemp -d) || { echo "FAIL: mktemp for the CRLF jq shim" >&2; exit 1; }
 REAL_JQ=$(command -v jq)
 printf '#!/bin/bash\n"%s" "$@" | sed "s/\\$/\\r/"\n' "$REAL_JQ" >"$CRLF_JQ_DIR/jq"
@@ -1570,20 +1508,14 @@ assert_allow "4130 CRLF jq: string command still allowed (shim control)" "$(jc '
 assert_deny  "4130 CRLF jq: command:false still fails closed"            "$(jc false 'echo ok')" "PATH=$CRLF_JQ_DIR:$PATH"
 rm -rf "$CRLF_JQ_DIR"
 
-# --- Assignment-only segments made UNSET_NAMES append itself
-# (scan_segment's names already carried the inherited UNSET_NAMES), so it
-# doubled per segment and `a=;` x 30 pinned a CPU for hours. The list is now
-# deduped and capped at 256 distinct names; past the cap the hook DENIES.
-# Every row here runs the hook under a CPU ceiling where prlimit exists, so a
-# regression shows up as a kill, never a hang. ---
 NL=$'\n'
 if command -v prlimit >/dev/null 2>&1; then HOOK_WRAP='nice -n 10 prlimit --cpu=10'; fi
-rep() {  # rep <text> <count> -> <text> repeated <count> times
+rep() {
     local i=0 out=''
     while [ "$i" -lt "$2" ]; do out="$out$1"; i=$((i + 1)); done
     printf '%s' "$out"
 }
-distinct_asg() {  # distinct_asg <count> -> "v1=; v2=; ... v<count>=; "
+distinct_asg() {
     local i=1 out=''
     while [ "$i" -le "$1" ]; do out="${out}v$i=; "; i=$((i + 1)); done
     printf '%s' "$out"

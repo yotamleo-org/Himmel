@@ -823,7 +823,7 @@ echo Linux
 ' > "$probe_dir/uname"; chmod +x "$probe_dir/uname"
 printf '#!/bin/sh
 exit 2
-' > "$probe_dir/pgrep"; chmod +x "$probe_dir/pgrep"   # usage error
+' > "$probe_dir/pgrep"; chmod +x "$probe_dir/pgrep"
 # shellcheck disable=SC2016
 assert "broken pgrep (rc 2) -> probe returns nonzero, emits no count"   "$(command -v bash)" -c 'PATH="$1:/usr/bin:/bin"; export PATH; . "$2/graphify-bin.sh"; ! _graphify_mcp_holders >/dev/null 2>&1' _ "$probe_dir" "$SCRIPT_DIR"
 printf '#!/bin/sh

@@ -150,7 +150,7 @@ main() {
            ($ti.path | s), ($ti.notebook_path | s), ($ti.pattern | s)] as $v
         | ($v | map(index("\u0000")) | any(. != null)) as $nul
         | @sh "sid=\($v[0]) tool=\($v[1]) cmd=\($v[2]) fp=\($v[3]) pth=\($v[4]) nbp=\($v[5]) pat=\($v[6]) nul=\($nul)"
-    ' 2>/dev/null) || deny "unparsable hook input" # guard:failclosed
+    ' 2>/dev/null) || deny "unparsable hook input"
     sid="" tool="" cmd="" fp="" pth="" nbp="" pat="" nul=""
     eval "$parsed"
     if [ "$nul" != false ]; then deny "a NUL byte in the hook input"; fi
