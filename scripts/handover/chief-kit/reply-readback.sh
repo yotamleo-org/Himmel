@@ -23,7 +23,8 @@ usage() {
 }
 
 classify() {
-    local t words first w lead ws
+    local t words first w lead
+    local ws=()
     t="$(printf '%s' "$1" | sed "s/’/'/g" | tr '[:upper:]' '[:lower:]')"
     words="$(printf '%s' "$t" | tr -c "a-z0-9'" ' ')"
     read -r -a ws <<< "$words"

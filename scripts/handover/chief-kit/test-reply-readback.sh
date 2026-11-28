@@ -25,6 +25,7 @@ check "control: 'yes merge it' is not mixed" 1 "$(classify_rc 'yes merge it')"
 check "control: '1 yes 2 no' is not mixed" 1 "$(classify_rc '1 yes 2 no')"
 check "control: 'recommended' is not mixed" 1 "$(classify_rc 'recommended')"
 check "control: a plain 'no' is not mixed" 1 "$(classify_rc 'No.')"
+check "a reply with no words is not mixed, and classify does not abort" 1 "$(classify_rc '?')"
 
 I="$WORK/inbox/c.md"
 mkdir -p "$WORK/inbox"; : > "$I"
