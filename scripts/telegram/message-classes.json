@@ -897,7 +897,7 @@
       "kind": "doctor-fail",
       "class": "escalate",
       "group": "errors",
-      "sender": "docs/internals/telegram-bridge.md",
+      "sender": "scripts/doctor-cadence.sh",
       "sample": "himmel-doctor found 1 new FAIL: C16-hooks: the pre-commit hook is not installed. Blocks: nothing yet. Do: run bash scripts/himmel-doctor.sh and follow the line under the FAIL"
     },
     {

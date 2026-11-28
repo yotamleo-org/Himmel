@@ -262,7 +262,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `chief-heartbeat-stale` | escalate | `scripts/telegram/poller.ts` | A running chief's wait heartbeat has gone stale. |
 | `critic-floor-only` | monitor | `scripts/cr/critic-panel.sh` | No non-Claude critic answered, so the Claude floor reviewed the PR and its review counts. |
 | `critic-no-review` | escalate | `scripts/cr/critic-panel.sh` | No critic reviewed the PR (the Claude floor failed too, or a critic ran on the subscription and its review was dropped). |
-| `doctor-fail` | escalate | `docs/internals/telegram-bridge.md` | A new himmel-doctor FAIL. No sender passes this kind yet: the doctor cadence still sends `cadence:himmel-doctor`. |
+| `doctor-fail` | escalate | `scripts/doctor-cadence.sh` | A new himmel-doctor FAIL; a new WARN still goes as `cadence:himmel-doctor`. |
 | `auth-expired` | escalate | `docs/internals/telegram-bridge.md` | A login on the station expired. No sender passes this kind yet. |
 | `pair-request` | escalate | `docs/internals/telegram-bridge.md` | A Telegram user asked to pair with the bridge. No sender passes this kind yet. |
 | `route-ping` | monitor | `scripts/telegram/routes.ts` | The test line `routes.ts ping` sends to each configured group. |
@@ -304,6 +304,45 @@ The chats come from the `telegram` section of `~/.himmel/config.json` (`HIMMEL_C
 ```
 
 The ids above are an illustration. A group the section leaves out falls back to the old key for it (`TELEGRAM_ALERTS_CHAT_ID` fills `errors`, `TELEGRAM_STATUS_CHAT_ID` fills `needs-you`), read from `himmel.conf.local`, then `himmel.conf`, and never from the process environment. A valid chat is a negative group id that access.json `groups` does not list, or one it lists with `"mode": "reply"` when the section also says `"state": "reply"`; anything else goes to the DM. A config.json that cannot be read or parsed, or whose `telegram` section is malformed, sets no group from any layer. For a chat that is set but not valid, the route log records `operator-fallback:<group>` (a re-routed line is `group:<group>`). A conf file that exists but cannot be read, and every layer under it, sets no old key. A line with no kind or an unlisted kind, a line addressed to another chat, a line that names salus, an owed send and a file all stay where they were addressed. When Telegram does not take a re-routed line, the poller queues it to the DM with the prefix `(the <group> group did not take this)`.
+
+The full section, every chat key filled in, is [`docs/setup/telegram.example.json`](../setup/telegram.example.json); `routes.test.ts` checks that `readRoutes` reads exactly that shape.
+
+### Reply chats
+
+A chat is a reply chat when its `telegram.chats` entry says `"state": "reply"` and access.json lists it with `"mode": "reply"`. The poller hands every message there to `reply-chat.ts` before any other route (`routeInbound`), so `/go`, `/push`, `/halt`, `/chief`, console routes and bounded runs never fire in one; a slash command gets "a command does not run in a reply group". Only the operator's own typed message counts: never another member, an anonymous admin, a post sent as the chat, a forward, a caption or a voice transcript.
+
+- A reply to a line a chief sent goes to that chief's inbox word for word, with no model. Any other line goes to `default_chief`: a `chief:<project>` alias resolves within that lineage, a plain name must be an armed inbox. It never goes to "the newest chief".
+- A line with a code in it (an afk-sudo line, a six-digit word, a nonce and a code) is held and never reaches a chief.
+- `approve <PR> <sha>` answers an outside-approve request in a reply chat as in the DM.
+- `go-grants` forwards nothing: `bypass-launchd.sh` reads `go CODE` / `no CODE` from the inbound journal, from the DM or the go-grants chat, sender = operator, not forwarded, not sent as the chat.
+- An Approve / Deny tap on an afk-sudo card in a reply chat asks for the nonce and code in the private chat, since the helper takes a code only from the DM or the sudo chat.
+
+A re-routed line keeps its console in the send receipt, so a reply in its group finds the chief. The flush writes the sent ledger, `<bridge root>/sent-ledger.jsonl`: one record per delivered message with the message id, chat, kind, console, ticket, PR and the first 1 KB of text, pruned to 14 days and 5 000 records.
+
+### Profiles
+
+`scripts/telegram/profiles.json` ships four profiles; `telegram.chats.<key>.profile` picks one by name, and a name the file does not ship runs nothing. The DM always runs `general`. A chat with no profile (Salus, a tent group) keeps the tools, prompt and `context.md` it had.
+
+| Profile | Handler | Tools | Context per turn |
+|---|---|---|---|
+| `general` | bounded run | Read, Grep, Glob, Bash, WebFetch, WebSearch, qmd | the last 10 turns and the note |
+| `front-desk` | bounded run | Read, Grep, Glob and `gh pr view/list/checks`, `git log/status`; no web, no edits, no auto-allowed Bash | the last 20 turns and the note |
+| `chief-inbox` | no model: appends to the replied-to, `/chief`-named or default chief's inbox | — | the replied-to line |
+| `clip` | no model: runs `telegram-clip.mjs`, answers `saved: <title>` | — | the message only |
+
+A profile only narrows: `loadProfiles` refuses a tool that an unprofiled run does not have (`Bash`, `WebFetch`, `WebSearch` or a `Bash(<prefix>:*)` rule), and `bridgeEnvelope` takes the allow list from the profile. The cwd is the same, so vault mode is not triggered. Under `--setting-sources ""` no CLAUDE.md loads, user or project (only the auto-memory `MEMORY.md` did, in a probe against a local capture server), so a profile's rules ride in the prompt.
+
+A profiled run's prompt carries its last N turns (`turns.jsonl`, kept by the poller, each turn at most 2 000 characters) and the note `context.md`, which the run may rewrite and the poller cuts to 8 KB, oldest lines first. On first use an oversized `context.md` is copied whole to `<bridge root>/memory-archive/`. A front-desk run that needs a chief appends `{"forward":"chief","why":"..."}` to the session's `forward.jsonl` (writable only for that profile); after a clean run the poller sends the operator's own lines, unchanged, to `default_chief` tagged `[front-desk, not operator]`.
+
+Every bounded run calls `scripts/lib/usage-preflight.sh` first. `SKIPPED-BANK` (or `SKIPPED-FLEET`) backs the session off like a usage cap; any other verdict runs.
+
+### Sudo asks
+
+The afk-sudo facts card (nonce and command) and the result go through root's notice bot to `notice_chat_id` in `/etc/himmel/afk-sudo.json` when it is set to a group id, else to `operator_id`. Only root writes that file, so no session can redirect the card. The broker takes an approval from that chat only with the operator as sender; a lockdown and an op request stay private-chat only. The bridge's Approve / Deny card goes to `needs-you`, the DM when that is not a listed reply chat. The luna bot stays out of the sudo group: doctor check `C118-sudo-chat` FAILs when `afk-sudo notice-chat-members` (run as root through the notice bot) counts more than two members.
+
+### Doctor lines
+
+`doctor-cadence.sh` sends new FAIL findings as kind `doctor-fail` (the errors group) and new WARN findings as `cadence:himmel-doctor` (alerts). Doctor check `C117-telegram-old-keys` warns while `TELEGRAM_GROUP_CHAT_ID`, `TELEGRAM_ALERTS_CHAT_ID` or `TELEGRAM_STATUS_CHAT_ID` is set.
 
 `bun scripts/telegram/routes.ts show [--json]` shows each group's chat, state and source, the two-way chats and the default chief; `chief-route.ts kind-groups [--json]` prints the same rows. `routes.ts discover` runs getChat, with the bridge's own bot token, on the chat ids the poller logged as `gated out chat <id>` and on the session dirs, and prints the config section, the access.json lines, the monitoring env line and the root sudo step to paste; it writes nothing and starts no second poller. `routes.ts ping` sends one `route-ping` line to each configured group and one to the alerts chat. Routing in `chief-route.ts` takes effect at the next send; the poller's fallback and notices take effect after a bridge restart.
 

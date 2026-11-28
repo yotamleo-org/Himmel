@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { discoverText, getChat, groupChat, matchKey, ping, readRoutes, routeRows, seenIds, showText, type ChatInfo, type Routes } from "./routes";
+import { PROFILE_NAMES } from "./profiles";
+import { CHAT_KEYS, discoverText, getChat, groupChat, matchKey, ping, readRoutes, routeRows, seenIds, showText, type ChatInfo, type Routes } from "./routes";
 
 const DM = 7;
 const dir = () => mkdtempSync(join(tmpdir(), "routes-"));
@@ -16,6 +17,21 @@ const withConfig = (config: object, conf = "") => {
   if (conf) writeFileSync(join(d, "himmel.conf"), conf);
   return readRoutes(d);
 };
+
+test("docs/setup/telegram.example.json is the schema readRoutes reads: every chat key, a known state or profile, the default chief", () => {
+  const example = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "docs", "setup", "telegram.example.json"), "utf8"));
+  const routes = withConfig(example);
+  expect(routes.problem).toBeNull();
+  expect(routes.defaultChief).toBe("chief:himmel");
+  expect(Object.keys(routes.chats).sort()).toEqual([...CHAT_KEYS].sort());
+  expect(Object.keys(example.telegram).sort()).toEqual(["chats", "default_chief"]);
+  for (const [key, e] of Object.entries(example.telegram.chats) as [string, Record<string, unknown>][]) {
+    expect(Object.keys(e).every((k) => ["id", "state", "profile"].includes(k)), key).toBe(true);
+    if (e.state !== undefined) expect(["reply", "out"], key).toContain(e.state);
+    if (e.profile !== undefined) expect(PROFILE_NAMES as readonly unknown[], key).toContain(e.profile);
+    expect(routes.chats[key as keyof typeof routes.chats]?.value).toBe(String(e.id));
+  }
+});
 
 test("matchKey names each group from its chat title, and leaves other titles unmatched", () => {
   expect(matchKey("himmel needs you")).toBe("needs-you");

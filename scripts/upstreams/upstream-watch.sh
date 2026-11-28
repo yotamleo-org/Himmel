@@ -64,9 +64,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
-# shellcheck source=../lib/load-dotenv.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/load-dotenv.sh"
 # shellcheck source=../lib/user-slug.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/user-slug.sh"

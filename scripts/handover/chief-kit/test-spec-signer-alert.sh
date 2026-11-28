@@ -53,6 +53,11 @@ bash "$SUT" signature V-1 operator 1180 "$WORK/sig.txt" >/dev/null 2>&1
 check "(c) a signature line with no chief keys ends at the decision" \
     "\"the operator signs V-1 himself\" — operator signature recorded for V-1, decision 1180. Do: check you signed this" "$(last)"
 
+long="$(printf 'word%.0s ' $(seq 300))END"
+printf '%s' "$long" > "$WORK/long.txt"
+bash "$SUT" record V-1 operator 1170 "$WORK/long.txt" >/dev/null 2>&1
+case "$(last)" in "\"$long\" — spec signer:"*) pass "(g) long words go whole, never cut" ;; *) fail "(g) long words go whole, never cut" ;; esac
+
 before="$(sent)"
 TELEGRAM_ACCESS_PATH="$WORK/no-chat.json" bash "$SUT" record V-1 operator 1170 "$WORK/mark.txt" >/dev/null 2>&1; rc=$?
 check "(d) no chat id exits 1" "1" "$rc"
