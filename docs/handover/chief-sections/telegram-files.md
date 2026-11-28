@@ -9,6 +9,16 @@ characters is never cut: it goes as several messages in order, each opening `(1/
 split at a paragraph, then a line, then a sentence break. Needing the split usually means the reply is
 too long: say less, or send the detail as a file.
 
+**A mixed answer is read back before you act on it.** When an operator reply opens with yes or no but
+then argues the other way ("Yes we should verify as part of completion of the work", meant as no), or
+carries a `?`, the `WAKE telegram` block prints a `READ-BACK-OWED rb=<n> ask=<id> reply="…"` line right
+after it (`reply-readback.sh`, run by `inbox-follow.sh`). Do not sign, GO or record a ruling on that
+ask yet. Send one line that says how you read it ("I read that as no: the rule stays High bugs
+only — right?") with `chief-route.ts reply`, then record the operator's answer with the command the
+line prints: `bash scripts/handover/chief-kit/reply-readback.sh confirm <inbox> <n> --words "<their
+words>"`. `reply-readback.sh open <inbox>` lists what is still owed; `check <inbox>` exits 3 while any
+mark is open.
+
 Read on demand from `chief-template.md` step 11 (Telegram inbox). Run from the repo root:
 
 ```
