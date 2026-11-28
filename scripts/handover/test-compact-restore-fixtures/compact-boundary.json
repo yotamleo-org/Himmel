@@ -1,0 +1,26 @@
+{
+ "compactMetadata": {
+  "cumulativeDroppedTokens": 111000,
+  "durationMs": 30000,
+  "postTokens": 9000,
+  "preTokens": 120000,
+  "trigger": "manual"
+ },
+ "content": "Conversation compacted",
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "main",
+ "isSidechain": false,
+ "level": "info",
+ "logicalParentUuid": "00000000-0000-4000-8000-0000000000a9",
+ "parentUuid": null,
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "slug": "fixture",
+ "subtype": "compact_boundary",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "system",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "version": "2.1.332"
+}

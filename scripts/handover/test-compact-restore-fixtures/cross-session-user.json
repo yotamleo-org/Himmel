@@ -1,0 +1,42 @@
+{
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "main",
+ "isMeta": true,
+ "isSidechain": false,
+ "message": {
+  "content": "",
+  "role": "user"
+ },
+ "origin": {
+  "body": "",
+  "from": "uds:/run/user/1000/cc-socks/42.sock",
+  "fromMode": "prompting",
+  "kind": "peer",
+  "msg_id": "00000000-0000-4000-8000-0000000000m1",
+  "name": "TEST-GEN1-chief",
+  "verifiedLocal": true,
+  "verifiedPeerPid": 4242,
+  "verifiedPeerProcStart": "1"
+ },
+ "parentUuid": "00000000-0000-4000-8000-0000000000a9",
+ "permissionMode": "default",
+ "promptId": "p1",
+ "promptSource": "peer",
+ "queueSkipAttachments": true,
+ "queueSkipSlashCommands": true,
+ "sentAtMs": 0,
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "turnOrigin": "peer",
+ "turnPosition": {
+  "promptIndex": 0,
+  "turnIndex": 0
+ },
+ "turnPromptId": "p1",
+ "type": "user",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "version": "2.1.332"
+}

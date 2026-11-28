@@ -1,0 +1,33 @@
+{
+ "attachment": {
+  "content": [
+   ""
+  ],
+  "hookEvent": "PostToolUse",
+  "hookKinds": [
+   "command"
+  ],
+  "hookName": "PostToolUse:Bash",
+  "toolUseID": "toolu_01",
+  "type": "hook_additional_context"
+ },
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "main",
+ "isSidechain": false,
+ "parentUuid": "00000000-0000-4000-8000-0000000000a9",
+ "rendered": [
+  {
+   "content": ""
+  }
+ ],
+ "renderedRole": "user",
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "attachment",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "version": "2.1.332"
+}

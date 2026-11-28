@@ -248,6 +248,114 @@ def chief_names(doc_text):
     return chain
 
 
+RELAY_SENTENCE = re.compile(r"SUCCESSION relay from ([A-Za-z0-9][A-Za-z0-9._-]*): your chief is now ([A-Za-z0-9][A-Za-z0-9._-]*)\.")
+FRESH_TOKEN = re.compile(r"Your fresh token `([^`\s]+)`")
+BRIEF_TOKEN = re.compile(r"(?:\*\*RETASK:\*\* [Yy]our nonce is|[Yy]our RETASK token is) `([^`\s]+)`")
+
+
+def is_boundary(row):
+    """A compaction boundary: a main-chain row of type system and subtype compact_boundary."""
+    return (isinstance(row, dict) and row.get("type") == "system" and row.get("subtype") == "compact_boundary"
+            and row.get("isSidechain") is False)
+
+
+def split_bus_records(text):
+    """-> [(trusted, sender, body lines)] for each `bus #N [data ]from <X>:` record of bus hook context;
+    a body line is one of the record's own `| ` lines, without the prefix."""
+    records = []
+    for line in text.split("\n"):
+        m = BUS_HEAD.match(line)
+        if m:
+            records.append((not m.group(1), m.group(2), []))
+        elif records and line.startswith("| "):
+            records[-1][2].append(line[2:])
+    return records
+
+
+def start_parse(contract_text):
+    """-> (chief clause or None, token or None): the clause as chief_names reads it, and the brief's one
+    RETASK token; none or two different values give None (could not be read)."""
+    chain = chief_names(contract_text)
+    tokens = set(BRIEF_TOKEN.findall(contract_text))
+    return (chain[0] if chain else None), (tokens.pop() if len(tokens) == 1 else None)
+
+
+def _cross_session(d):
+    """-> (text, origin) of a user or queued_command row that starts with a cross-session tag, else None."""
+    if d.get("type") == "user":
+        content = (d.get("message") or {}).get("content")
+        text, origin = (content if isinstance(content, str) else ""), d.get("origin")
+    elif d.get("type") == "attachment" and isinstance(d.get("attachment"), dict) and d["attachment"].get("type") == "queued_command":
+        text, origin = d["attachment"].get("prompt"), d["attachment"].get("origin")
+        text = text if isinstance(text, str) else ""
+    else:
+        return None
+    if not text.startswith(CROSS_SESSION_STARTS) or not CS_TAG.search(text):
+        return None
+    return text, origin
+
+
+def succession_walk(rows, launch_chief, contract_text):
+    """-> (chief, token, generation, chain, unresolved) as the session's own transcript proves them.
+
+    Starts at the launching chief (else the brief's clause) and the brief's token, generation 1. Only a relay
+    sentence whose proven sender is the sentence's sender and the current chief moves the chief: a trusted bus
+    record, or a cross-session row whose origin is a verified local peer named as its tag names it. A cross-session
+    message from a sender outside the chain that quotes the current token, or a tag row with no origin, counts as
+    unresolved; a later proven relay naming that sender as the chief clears its rows."""
+    clause, token = start_parse(contract_text)
+    chief = launch_chief or clause
+    gen, chain, pending, no_origin = 1, ([chief] if chief else []), [], 0
+
+    def relay(sender, body):
+        """-> None with no relay sentence, True when followed or a consistent repeat, else False."""
+        nonlocal chief, token, gen
+        m = RELAY_SENTENCE.search(body)
+        if not m:
+            return None
+        s, new = m.groups()
+        if sender == s == chief and new != chief:
+            chief = new
+            chain.append(new)
+            f = FRESH_TOKEN.search(body)
+            if f:
+                token, gen = f.group(1), gen + 1
+            pending[:] = [p for p in pending if p != new]
+            return True
+        return s in chain and new in chain
+
+    for _, d in rows:
+        if not isinstance(d, dict) or d.get("isSidechain"):
+            continue
+        att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+        if d.get("type") == "attachment" and att.get("type") == "hook_additional_context":
+            content = att.get("content")
+            text = "\n".join(str(x) for x in content) if isinstance(content, list) else str(content or "")
+            for trusted, sender, body in split_bus_records(text):
+                if trusted:
+                    relay(sender, "\n".join(body))
+            continue
+        cs = _cross_session(d)
+        if cs is None:
+            continue
+        text, origin = cs
+        if not isinstance(origin, dict):
+            no_origin += 1
+            continue
+        if origin.get("kind") == "human":
+            continue
+        tag = FROM_NAME.search(CS_TAG.search(text).group(0))
+        proven = (origin.get("kind") == "peer" and origin.get("verifiedLocal") is True and tag is not None
+                  and origin.get("name") == tag.group(1))
+        sender = origin.get("name") if proven else None
+        moved = relay(sender, text) if proven else None
+        if moved:
+            continue
+        if sender != chief and (sender not in chain or moved is False) and token and token in text:
+            pending.append(sender)
+    return chief, token, gen, chain, len(pending) + no_origin
+
+
 def count(paths):
     totals = {k: 0 for k in list(KINDS) + ["cross-session-named"]}
     rows_seen = 0

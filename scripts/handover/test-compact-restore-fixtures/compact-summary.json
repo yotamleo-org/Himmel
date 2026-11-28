@@ -1,0 +1,20 @@
+{
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "main",
+ "isCompactSummary": true,
+ "isSidechain": false,
+ "isVisibleInTranscriptOnly": true,
+ "message": {
+  "content": "This session is being continued from a previous conversation. SUMMARY-FIXTURE",
+  "role": "user"
+ },
+ "parentUuid": "00000000-0000-4000-8000-0000000000aa",
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "user",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000aa",
+ "version": "2.1.332"
+}
