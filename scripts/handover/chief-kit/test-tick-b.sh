@@ -1030,7 +1030,7 @@ STUB
     git -C "$W/repo" remote add origin https://github.com/acme/repo.git
     printf '# chief\nrelease: R8843\n' > "$W/handover/cut-chief.md"
     cut_rows="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\\n' 3101 feat/himmel-8843-x false me false "$(iso_ago 1)" 0 deadbeef01 '')"
-    cut_tick() { PATH="$W/cut-bin:$PATH" NEXT_DISPATCH_MIRROR="$cut_m" HIMMEL_RELEASE_STATE_DIR="$W/cut/releases" STUB_PR_ROWS="$cut_rows" TICK_RMQ_PROBE="$W/cut/rmq-${CUT_RMQ:-ok}.sh" TOKEN='' bash "$SUT" --doc "$W/handover/cut-chief.md" "$@" 2>/dev/null; printf '%s\n' "$?" > "$W/cut/rc"; }
+    cut_tick() { PATH="$W/cut-bin:$PATH" TICK_RMRUN_LAUNCHER=no-such-launcher-8843 NEXT_DISPATCH_MIRROR="$cut_m" HIMMEL_RELEASE_STATE_DIR="$W/cut/releases" STUB_PR_ROWS="$cut_rows" TICK_RMQ_PROBE="$W/cut/rmq-${CUT_RMQ:-ok}.sh" TOKEN='' bash "$SUT" --doc "$W/handover/cut-chief.md" "$@" 2>/dev/null; printf '%s\n' "$?" > "$W/cut/rc"; }
     cut_exit() { [ "$(cat "$W/cut/rc")" = 0 ] && pass "(8843) $1 exits 0" || fail "(8843) $1 exits $(cat "$W/cut/rc")"; }
     cut_healthy="$(cut_tick | sed 's/cheap-red:[0-9]*s/cheap-red:Ns/')"
     cut_exit 'a healthy tick'
