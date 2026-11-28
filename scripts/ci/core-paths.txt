@@ -30,6 +30,5 @@
 ^scripts/handover/queue-lock\.sh$
 # Minerva produces the signed spec the gate requires, so it is core (operator 10-31).
 ^marketplace/plugins/himmel-ops/skills/minerva/
-^marketplace/plugins/himmel-ops/commands/minerva\.md$
 ^marketplace/plugins/himmel-ops/scripts/minerva-(spec-gate|trace-lint)\.sh$
 ^marketplace/plugins/himmel-ops/hooks/inject-minerva-critic\.sh$
