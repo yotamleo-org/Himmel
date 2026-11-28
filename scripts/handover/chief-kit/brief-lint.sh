@@ -58,15 +58,10 @@ field="$(awk '
     }
 ' "$doc")"
 
-# Collapse whitespace so a wrapped or padded field compares as one string.
 flat="$(printf '%s' "$field" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
 
 fail() { echo "brief-lint: $doc: $1" >&2; exit 1; }
 
-# The core gate: every brief whose title names ticket keys is checked, whatever its shape and
-# whether or not it has run. `release core-check` answers per key from the CLI and the operator records
-# alone: NOT-CORE and BYPASS pass, UNKNOWN refuses, CORE needs `release spec-check` to answer SPEC ok.
-# No line the brief writes itself can pass a key. BRIEF_LINT_JIRA_CLI and BRIEF_LINT_MIRROR are test seams.
 resolve_cli() {
     local cli common
     cli="${BRIEF_LINT_JIRA_CLI:-}"
@@ -109,7 +104,6 @@ core_rule() {
     local cli core_err core_rc=0 core_state_root=""
     [ "$judge" -eq 0 ] || return 0
     [ -n "$key_re" ] || key_re="$(title_key_re)"
-    # The handover root turns an absolute Writes path under it into a non-core stand-in; without a resolvable root no absolute path counts.
     # shellcheck source=../../lib/load-dotenv.sh
     . "$(dirname "$0")/../../lib/load-dotenv.sh"
     # shellcheck source=../../lib/handover-path.sh
@@ -132,12 +126,10 @@ keys = list(dict.fromkeys(re.findall(sys.argv[5], title)))
 if not keys:
     sys.exit(0)
 doc_state_root = os.path.realpath(sys.argv[3]) if sys.argv[3] else ''
-# The file mentions of the ticket itself, read the way next-dispatchable.sh reads them: a relative Writes token is a path only when it reads as one of these.
 FILE_RE = re.compile(r"(?<![\w./-])((?:scripts|docs|marketplace|plugins|templates|tools|\.claude|\.github|\.codex)/[\w.+@-]+(?:/[\w.+@-]+)*/?|CLAUDE\.md|AGENTS\.md|README\.md|package\.json|package-lock\.json|bun\.lock|uv\.lock|pyproject\.toml|\.gitignore|\.pre-commit-config\.yaml)")
 DOCS_FILLER = {'writes', 'write', 'and', 'or', 'plus', 'also', 'the', 'a', 'an', 'only', 'new', 'edit', 'update', 'add', 'in', 'under', 'of', 'to', 'doc', 'docs', 'file', 'files', 'section', 'sections'}
 
 def allowed_absolute(p):
-    # the test of the Writes validation below: normalized, and under the resolved handover root
     return (bool(doc_state_root) and os.path.normpath(p) == p.rstrip('/') and
             os.path.commonpath((doc_state_root, os.path.realpath(p))) == doc_state_root)
 
@@ -149,8 +141,6 @@ for i, line in enumerate(lines):
             if not nxt.startswith('> ') or nxt.startswith('> **'):
                 break
             text += ' ' + nxt[2:]
-# The path list comes from the one parser in holds.py, so the single-writer barrier and this core check read a Writes line the same
-# way; `text` above stays raw, because raw_docs_only needs the prose tokens.
 sys.path.insert(0, sys.argv[4])
 import minerva_siblings  # noqa: E402
 try:
@@ -166,7 +156,6 @@ tokens = [p for p in tokens if p not in sibling_paths]
 paths, stray_absolute = [], False
 for p in tokens:
     if p.startswith('/'):
-        # core-check refuses an absolute path: a token under the handover root is sent as a relative non-core stand-in (a .md reads as docs)
         if not allowed_absolute(p):
             stray_absolute = True
             continue
@@ -174,23 +163,20 @@ for p in tokens:
     elif FILE_RE.fullmatch(p) and not any(part in ('.', '..') for part in p.split('/')):
         q = p
     else:
-        continue  # prose, a version, n/a, and/or: names no path
+        continue
     if q not in paths:
         paths.append(q)
 
 def raw_docs_only(scope):
-    # gen-briefs.py docs_only: true only when every token of the Writes text is positively docs or a connector word
     toks = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', scope)]
     toks = [t for t in toks if t.strip('.-')]
     if not toks or not any(t.startswith('docs/') or t.endswith('.md') for t in toks):
         return False
     return all(t.startswith('docs/') or t.endswith('.md') or t.lower() in DOCS_FILLER for t in toks)
 
-# a design leg is read from the brief's own Writes tokens only: never from a filtered list or the ticket's paths
 docs_only = bool(paths) and not stray_absolute and raw_docs_only(text) and all(q.startswith('docs/') or q.endswith('.md') for q in paths)
 
 def state_spec(t):
-    # a state-repo specs/ .md file: relative to the bucket, or absolute under the handover root, never a repo path
     if not t.endswith('.md'):
         return False
     if t.startswith('/'):
@@ -198,9 +184,6 @@ def state_spec(t):
     parts = t.split('/')
     return len(parts) > 1 and parts[0] == 'specs' and not any(p in ('', '.', '..') for p in parts)
 
-# A minerva design leg: the exact `> **Design leg:** minerva` line, and every raw Writes token a state-repo specs/
-# file. It reaches core-check as non-core state stand-ins with --docs-only, so a key core by its label alone answers BYPASS
-# design; a single other token refuses the brief, because a design leg writes no repo file.
 if any(l.rstrip() == '> **Design leg:** minerva' for l in lines):
     raw = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', text)]
     raw = [t for t in raw if t.strip('.-')]
@@ -233,11 +216,9 @@ def failed(why):
     sys.exit(1)
 
 def run(args):
-    # a missing CLI, node or a timeout is never an answer
     if not os.path.isfile(cli):
         failed('no built jira CLI at %s' % cli)
     try:
-        # cwd inside the checkout that holds the CLI: it runs `git rev-parse` from its cwd
         return subprocess.run(['node', cli] + args, capture_output=True, text=True, timeout=120, cwd=os.path.dirname(os.path.abspath(cli)))
     except (OSError, subprocess.SubprocessError) as e:
         failed('node could not run %s (%s)' % (cli, e))
@@ -250,13 +231,12 @@ def per_key(out, ks, spec=False):
             got[t[2]] = line
         elif t and (t[0] in ('SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN') if spec else t[0] in ('CORE', 'NOT-CORE', 'BYPASS', 'BYPASS-NEEDS-SPEC', 'UNKNOWN')) \
                 and len(t) >= {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4, 'SPEC-NEEDS-OPERATOR': 5, 'SPEC-SIGNER-UNKNOWN': 4}.get(t[0], 2):
-            got[t[1]] = line  # a line shorter than its verb needs is no answer: a truncated BYPASS must never read as a bypass
+            got[t[1]] = line
     return {k: got[k] for k in ks if k in got}
 
 groups = {}
 for k in keys:
     mirror = mirror_root(k)
-    # no usable Writes path: classify by the paths the ticket itself names
     groups.setdefault((mirror, tuple(paths or ticket_paths(mirror, k)), docs_only and bool(paths)), []).append(k)
 verdict, spec = {}, {}
 for (mirror, kpaths, design), ks in groups.items():
@@ -281,7 +261,6 @@ log = os.path.join(os.path.dirname(os.path.abspath(doc)), 'core-gate.jsonl')
 for k in keys:
     t = verdict[k].split()
     if t[0] == 'BYPASS':
-        # a bypass is shown and logged, as gen-briefs does; the row lands beside the brief
         print('brief-lint: %s bypass=%s %s' % (k, t[2], ' '.join(t[3:])), file=sys.stderr)
         brief = os.path.abspath(doc)
         try:
@@ -292,7 +271,6 @@ for k in keys:
                         worker=os.path.basename(brief)[:-3], brief=brief, matched=None, outcome='bypass',
                         bypass=t[2], spec_check=verdict[k], chief='')) + '\n')
         except OSError as e:
-            # a bypass with no record is refused, as gen-briefs core_log refuses it (spec I3: a bypass is logged)
             refusals.append('core brief %s bypass=%s was not recorded: core-gate.jsonl not written (%s); fix the bucket directory, then re-run' % (k, t[2], e))
     if t[0] == 'BYPASS-NEEDS-SPEC':
         refusals.append('core brief %s is core and its %s bypass waives the signature, never the spec: %s; run minerva to one critic round (a docs-only design leg may write it), then jira release operator spec-review' % (k, t[2], ' '.join(t[3:])))
@@ -631,8 +609,6 @@ guard_lib_rule() {
     [ "$rc" -eq 0 ] || exit 3
 }
 
-# The directory the worker starts in, read the way headed-arm-worker.sh reads it: the front-matter line, trimmed, quotes
-# stripped, a leading ~ expanded. This block is the launcher's, line for line (test-brief-lint.sh compares them).
 cwd="$(awk '
     /^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
     fm == 1 && /^resume_cwd:[[:space:]]*/ { sub(/^resume_cwd:[[:space:]]*/, ""); print; exit }
@@ -642,9 +618,7 @@ cwd="${cwd#\'}"; cwd="${cwd%\'}"
 cwd="${cwd#\"}"; cwd="${cwd%\"}"
 case "$cwd" in \~|\~/*) cwd="${HOME:-}${cwd#\~}" ;; esac
 
-# Classify a directory: salus-marked or an adopted repo. salus_marked.py answers 0 (yes) or 10 (no); a missing or crashing
-# classifier answers neither, and the brief is refused (exit 3, which no flag clears) rather than read as not marked.
-classify() { # salus|adapter dir; returns 0 yes, 10 no
+classify() {
     local rc=0
     python3 -I "$(dirname "$0")/salus_marked.py" "$1" "$2" >/dev/null 2>&1 || rc=$?
     case "$rc" in
@@ -653,11 +627,6 @@ classify() { # salus|adapter dir; returns 0 yes, 10 no
     esac
 }
 
-# A salus-marked directory searches nothing, because a query would send text off this machine: its brief names no search
-# command anywhere (judge and resumed docs included, --core-only too), and a worker brief says so in words below. This runs
-# before the --core-only exit, so --no-prior-art-check cannot clear it, and it exits 3 so the launcher's refusal offers no
-# flag. A relative resume_cwd is classified as written (the launcher resolves it against its own directory); the Contract
-# check below still refuses it for a fresh worker brief.
 is_salus=0
 if [ -n "$cwd" ]; then
     rc=0; classify salus "$cwd" || rc=$?
@@ -668,13 +637,6 @@ if [ "$is_salus" -eq 1 ] && grep -Eq -- 'qmd-bounded|worker-graph|graphify|-c[[:
     exit 3
 fi
 
-# The front matter must parse as YAML, the way qmd reads it: a fresh brief whose block does not parse, repeats a key or
-# wraps a quoted value over lines is invisible to metadata-filtered search. Like the refusal above it runs before the
-# --core-only exit, so --no-prior-art-check cannot clear it, and it exits 3 so the launcher offers no flag. A doc that
-# has run is exempt, and so is one with no description (its own message below); the session_ids: line is blanked
-# because the lock writer owns it and heals it at launch. The refusal is exactly two lines, the problem and the fix,
-# because a generated launcher prints only the last two. Each refusal appends a row to front-matter-refusals.jsonl
-# beside the brief. No PyYAML passes and says so, on a line the launcher shows.
 # shellcheck source=../../lib/worker-identity.sh
 . "$(dirname "$0")/../../lib/worker-identity.sh"
 IFS= read -r -d '' FM_PY <<'PY' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
@@ -790,11 +752,6 @@ if [ -n "$(worker_description_field "$doc")" ] && ! worker_doc_has_run "$doc"; t
     fi
 fi
 
-# A worker brief (a `> **Contract:**` line, not --judge, fresh or resumed) names a worktree as its resume_cwd, never a
-# primary checkout, where the single-writer guard refuses the worker's writes. salus_marked.py primary answers by stat
-# alone, with the guard's own test (the nearest .git is a directory and there is no .single-writer file), and prints the
-# root. Like the two refusals above it runs before the --core-only exit and exits 3, so no flag clears it; a classifier
-# that answers neither yes nor no refuses too. The refusal is two lines, the problem and the fix, for the launcher's tail.
 if [ "$judge" -eq 0 ] && [ -n "$cwd" ] && grep -Eq '^> \*\*Contract:\*\*' "$doc"; then
     rc=0; prim_root="$(python3 -I "$(dirname "$0")/salus_marked.py" primary "$cwd" 2>/dev/null)" || rc=$?  # swallow-ok: rc is kept and any answer but 0 or 10 refuses below
     case "$rc" in
@@ -843,7 +800,6 @@ esac
 load_dotenv HANDOVER_DIR || fail "cannot load configured handover root"
 # shellcheck source=../../lib/handover-path.sh
 . "$(dirname "$0")/../../lib/handover-path.sh"
-# Without a resolved state root, only relative Writes can pass.
 state_root=""
 if resolved_root="$(handover_root)"; then
     state_root="$resolved_root"
@@ -880,10 +836,6 @@ then
     fail "'> **Writes:**' must contain repo-relative paths or normalized absolute paths under the configured handover root, without . or .. segments (or 'none named'); the chief fills an empty line from the ticket's Writes text; move parentheses and prose to '> **Writes note:**'"
 fi
 
-# a fresh brief carries a front-matter `description:` line, the
-# plain-language line every surface shows next to the worker's label. A doc whose
-# Results section already holds a bullet has run, and was briefed before the
-# field existed, so it passes without one.
 if [ -z "$(worker_description_field "$doc")" ] && ! worker_doc_has_run "$doc"; then
     fail "no front-matter 'description:' line (required: one plain-language line saying what this worker is doing and why, e.g. 'description: \"Add a description line to every worker brief\"'; put it between the leading '---' lines, the first of which must be the file's first line with no blank line or BOM before it; see docs/handover/worker-brief-template.md)"
 fi
@@ -902,14 +854,6 @@ if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_
     fi
 fi
 
-# A worker brief (one with a `> **Contract:**` line) tells its worker to search the notes (both collections) and the
-# graph before it designs, with the query and symbol named, and to report what each returned. A cited ticket key or
-# #PR does not stand in for it: naming the query is what moved use in the audit, a bare mention moved little. A judge
-# brief writes nothing and is not held to it, and a doc whose Results already holds a bullet has run (a resume that
-# only ships) and is not made to fail.
-# Each of the words "no notes search", "no Jira mirror" and "no graph lookup" stands in for its command only when it is true,
-# judged from the brief's own resume_cwd: a salus-marked directory searches nothing, an adopted repo has no Jira mirror and
-# no himmel graph, and a leg whose Writes line says none named has no symbol to look up.
 if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_has_run "$doc"; then
     [ "${cwd#/}" != "$cwd" ] || fail "no absolute front-matter 'resume_cwd:' line (got '${cwd:-nothing}'): a fresh worker brief names the directory its worker starts in, which decides whether it searches the notes and the graph"
     is_adapter=0; none_named=0
@@ -932,8 +876,6 @@ if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_
         if [ "$has_directive" -eq 0 ]; then
             fail "'> **Prior art:**' lacks the search directive (a ticket key or #PR does not replace it): add it as a continuation line naming the query and symbol: run 'bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel \"<topic>\"' and the same with '-c luna', and 'bash scripts/graphify/worker-graph.sh explain \"<symbol>\"' before designing, and report 'graph-qmd: <what each returned and whether used>' (or 'graph-qmd: n/a, shipping' on a resume that only ships) in Results; a salus-marked repo says 'no notes search and no graph lookup' instead, an adopted repo 'no Jira mirror' and 'no graph lookup', and the words count only where true; see docs/handover/worker-brief-template.md"
         fi
-        # No angle-bracket placeholder anywhere in the directive (the graph-qmd bullet's own <what ...> excepted), and no
-        # shell expansion character inside a quoted argument.
         chk="$(sed -E 's/graph-qmd: <[^>]*>//g' <<< "$flat")"
         case "$chk" in *"Before you design"*) chk="${chk#*Before you design}" ;; esac
         if [[ "$chk" =~ \<[^\>]*\> ]]; then
@@ -943,7 +885,6 @@ if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_
         if grep -Eo -- '(-c (luna|jira-himmel)|explain) "[^"]*"' <<< "$flat" | grep -Eq '[`$\\!]'; then
             fail "'> **Prior art:**' directive has a quoted query or symbol with a shell expansion character (backtick, dollar sign, backslash or exclamation mark): use plain words and paths"
         fi
-        # Each command that stands carries a quoted argument that names something: not empty, not blank.
         arg='"[^"[:space:]][^"]*"'
         bad_arg=0
         grep -Eq -- "-c luna $arg" <<< "$flat" || bad_arg=1

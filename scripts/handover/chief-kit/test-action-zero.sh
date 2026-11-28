@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 AZ="${ACTION_ZERO:-$HERE/action-zero.sh}"
 
 fails=0
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 
@@ -42,7 +42,6 @@ out2="$(bash "$AZ" --doc "$DOC" --root "$ROOT" --acquire 2>&1)"
 check "--acquire on a free lock prints the release token" "1" "$(printf '%s\n' "$out2" | grep -c 'release-token')"
 out3="$(bash "$AZ" --doc "$DOC" --root "$ROOT" --acquire 2>&1)"
 check "--acquire on a held lock does not take it over" "1" "$(printf '%s\n' "$out3" | grep -c 'NOT ACQUIRED')"
-# a held lock whose status text merely contains the word "free" is not free
 DOCF="$WORK/DEMO-freedom-chief.md"; : > "$DOCF"
 env HANDOVER_DIR="$ROOT" bash "$HERE/../queue-lock.sh" acquire "$DOCF" >/dev/null 2>&1
 out5="$(bash "$AZ" --doc "$DOCF" --root "$ROOT" --acquire 2>&1)"
@@ -50,9 +49,6 @@ check "a held lock with 'free' in its text is not treated as free" "1" "$(printf
 printf '#!/usr/bin/env bash\necho "doctor crashed"\nexit 4\n' > "$WORK/doctor-bad.sh"
 out4="$(ACTION_ZERO_DOCTOR="$WORK/doctor-bad.sh" bash "$AZ" --doc "$DOC" --root "$ROOT" 2>&1)"
 check "a failed doctor reads unavailable, not none" "1" "$(printf '%s\n' "$out4" | sed -n '/^== C29/,/^== LOAD/p' | grep -c '^unavailable')"
-# the C29 step asks the doctor for C29 only (a full sweep took
-# over 120 s on OVERLORD8 and printed TIMEOUT doctor). The real row is copied
-# from a live run.
 # shellcheck disable=SC2016 # the stub script body must keep its $ literal
 printf '#!/usr/bin/env bash\necho "$*" > "%s"\nif [ "$1" = "--only" ] && [ "$2" = "C29" ]; then echo "OK   C29-child-session: no claude child-session launchers missing persistence"; fi\n' "$WORK/doctor-args.txt" > "$WORK/doctor-argv.sh"
 out7="$(ACTION_ZERO_DOCTOR="$WORK/doctor-argv.sh" bash "$AZ" --doc "$DOC" --root "$ROOT" 2>&1)"
@@ -60,10 +56,6 @@ check "the C29 step runs the doctor with --only C29" "--only C29" "$(cat "$WORK/
 check "the C29 row reaches the summary" "1" "$(printf '%s\n' "$out7" | sed -n '/^== C29/,/^== LOAD/p' | grep -c 'OK   C29-child-session')"
 check "usage without --root exits 2" "2" "$(bash "$AZ" --doc "$DOC" >/dev/null 2>&1; echo $?)"
 
-# a hung probe is bounded, prints a stable TIMEOUT line, and the
-# remaining sections still run. The stubs sleep as a grandchild (no exec), the
-# shape that holds a $(...) pipe open if only the parent is killed.
-# Resolved in a subshell: a source edge would pull check-ci-watch.sh into the lint set.
 _TIMEOUT_BIN="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)"
 if [ -n "${_TIMEOUT_BIN:-}" ]; then
     printf '#!/usr/bin/env bash\nsleep 30\necho late\n' > "$WORK/hang.sh"
@@ -78,8 +70,6 @@ else
     echo "SKIP: hang rows (no timeout binary)"
 fi
 
-# --render-workers writes the workers: line through live-state.sh (the lock tokens
-# come from the held locks, the nonce is kept), instead of a hand edit
 LDOC="$ROOT/DEMO-1-N61-a-2026-10-16.md"; : > "$LDOC"
 LCON="$ROOT/DEMO-next-2026-10-16A-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal span markers
@@ -103,7 +93,6 @@ printf 'not json\n' > "${LCON%.md}.fleet.json"
 bash "$AZ" --doc "$LCON" --root "$ROOT" --render-workers >/dev/null 2>&1; rc11=$?
 check "a render that fails exits nonzero" "1" "$rc11"
 rm -f "${LCON%.md}.fleet.json"
-# a chief doc whose lock another session holds keeps its workers: line
 printf '{"schema": 1, "workers": [{"doc": "%s", "label": "N61", "lane": "native"}]}\n' "$LDOC" > "${LCON%.md}.fleet.json"
 # shellcheck disable=SC2016  # the backticks are literal span markers
 printf '# chief\n\n## Live state\nworkers: `N61:Z-N61-aa:stale-token:7`queue: none\n\n## Results\n' > "$LCON"
@@ -118,7 +107,6 @@ check "lock held: the run exits nonzero" "1" "$rc12"
 check "lock held: the wording does not claim another session" "0" "$(printf '%s\n' "$out12" | grep -c 'another session holds')"
 rm -f "${LCON%.md}.fleet.json"
 
-# DOC is a digest of the supplied doc, not its instructions or result history.
 DDOC="$ROOT/digest-chief.md"
 cat > "$DDOC" <<'DOC'
 # chief
@@ -165,8 +153,6 @@ check "DOC digest remains present and under 60 lines for a long document" 1 "$([
 missing_out="$(bash "$AZ" --doc "$DOC" --root "$ROOT" 2>&1)"
 check "missing Live state prints DOC unavailable and later sections still run" 2 "$(printf '%s\n' "$missing_out" | grep -cE '^DOC unavailable$|^== LOCK \(this document\)$')"
 
-# A chief doc carries no status:, head: or lock: line in its Live state, so the
-# digest leaves those out instead of printing them as unavailable.
 CDOC="$ROOT/plain-chief.md"
 # shellcheck disable=SC2016 # literal backticks
 printf '# chief\n\n## Live state\nworkers: `N61:nonce:lock:7`\nqueue: none\n\n## Results\n' > "$CDOC"
@@ -174,16 +160,12 @@ cdigest="$(bash "$AZ" --doc "$CDOC" --root "$ROOT" 2>&1 | awk '/^== DOC$/ {s=1; 
 check "DOC digest of a chief doc prints no unavailable field" "0" "$(printf '%s\n' "$cdigest" | grep -c 'unavailable')"
 check "DOC digest still prints the workers: and queue: lines" "2" "$(printf '%s\n' "$cdigest" | grep -cE '^(workers|queue): ')"
 
-# A flagged lock makes the sweep exit 20: its lines are the result, not a failure.
 SROOT="$WORK/sweeproot"; mkdir -p "$SROOT/.locks/queue/stale.lock"
 touch -t 202001010000 "$SROOT/.locks/queue/stale.lock"
 sout="$(bash "$AZ" --doc "$DOC" --root "$SROOT" 2>&1 | sed -n '/^== LOCKS/,/^== HEAD/p')"
 check "a flagged sweep lists the lock" "1" "$(printf '%s\n' "$sout" | grep -c 'status=CORRUPT')"
 check "a flagged sweep prints no unavailable line" "0" "$(printf '%s\n' "$sout" | grep -c '^unavailable$')"
 
-# PROCS prints one short row per worker process: pid, command and session name.
-# Linux only: BSD pgrep -af prints the pid alone, so the chief kit's procps
-# listing has no command column to parse on macOS.
 if [ "$(uname -s)" = Linux ]; then
 exec -a "claude --settings /very/long/settings.json --append-system-prompt-file /very/long/brief.md -n DEMOAZ-N1-worker-2026-10-21 --model x" sleep 30 &
 fake=$!
@@ -193,9 +175,6 @@ check "PROCS prints pid, command and session name" "1" "$(printf '%s\n' "$pout" 
 check "PROCS drops the argv" "0" "$(printf '%s\n' "$pout" | grep -c 'settings.json')"
 fi
 
-# --acquire records the release token in the doc's step 8 block; --lock-only
-# runs the LOCK section alone (the successor's one call once next pre-computed
-# the rest).
 TDOC="$ROOT/token-chief.md"
 # shellcheck disable=SC2016 # literal backticks
 printf '# chief\n\n   ```text\n   none yet — acquire your own at ACTION ZERO and record it here\n   ```\n\n## Live state\nworkers: none\n' > "$TDOC"

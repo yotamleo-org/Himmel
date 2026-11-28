@@ -40,7 +40,6 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/ck-e2e.XXXXXX")" || { echo "FAIL: mktemp -d" >&2
 PIDS=""
 cleanup() {
     local p
-    # children first (the with-child worker's sleep), then the fake sessions
     for p in $PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done
     rm -rf "$W"
 }
@@ -57,7 +56,6 @@ export HANDOVER_DIR="$W/root" TICKET_STATUS_STATE_DIR="$W/ts-state"
 B="$W/root/u/himmel"
 mkdir -p "$B" "$W/bin" "$W/fifo" "$W/projects/proj" "$W/sessions" "$W/launch" "$W/state" "$W/digest"
 
-# ---- offline stubs and seams ------------------------------------------------
 printf '#!/usr/bin/env bash\ncase "$*" in *"pr list"*) echo "[]" ;; *) exit 1 ;; esac\n' > "$W/bin/gh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/atq"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/bun"
@@ -68,24 +66,18 @@ printf '%s\n' '{"five_hour":{"utilization":30},"seven_day":{"utilization":28}}' 
 export TICK_BANK_CACHE_FILE="$W/bank.json" CADENCE_USAGE_CACHE="$W/bank.json" CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_LEDGER=/dev/null
 export TICK_STATE_DIR="$W/state" TICK_LAUNCH_DIR="$W/launch" TICK_TMPDIR="$W" HIMMEL_QUOTA_DIR="$W/quota"
-# no wt-orphans probe: the real worktree.sh would read this checkout's fleet
 export TICK_WORKTREE_ORPHANS_PROBE="$W/no-wt-orphans-probe"
-# no doctor probe: the real himmel-doctor.sh is never run from a suite
 export TICK_DOCTOR_TTL_MIN=0
 export HIMMEL_FAILURE_ROUTES_LOG="$W/routes.jsonl" SUITE_FLAKE_LEDGER="$W/flake.jsonl" SUITE_FLAKE_REPO_ID=ck-e2e
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl" HIMMEL_EVAL_RUNS_LEDGER="$W/eval-runs.jsonl"
-# No bus identity, so append-results never adopts on the real himmel-bus store.
 unset HIMMEL_BUS_NAME
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/close-sweep-noop"; chmod +x "$W/bin/close-sweep-noop"
 export CLOSE_SWEEP_STATE_DIR="$W/close-sweep" CLOSE_SWEEP_BIN="$W/bin/close-sweep-noop"
-# append-results.sh moves Jira on a LIVE bullet; never from a test
 export WORKER_SESSION_JIRA_STATUS=0
-# a forked non-harness child counts at once (the default skips a child forked within 10s of its session)
 export WRAP_SUBTREE_START_WINDOW=0
 
-# spawn_worker <session-name> [with-child]: sets SPAWNED (no command substitution, so PIDS survives for the trap)
 spawn_worker() {
     local name="$1" f="$W/fifo/$1" pid
     mkfifo "$f"
@@ -99,12 +91,9 @@ spawn_worker() {
     PIDS="$PIDS $pid"
     SPAWNED="$pid"
 }
-# gone <pid>: waits up to ~5 s for the process to exit
 gone() {
     local i=0
     while [ -d "/proc/$1" ] && [ "$i" -lt 50 ]; do
-        # a TERMed bash child of this shell stays a zombie until reaped
-        # (only when it is already a zombie: `wait` on a live child would block)
         if ! alive "$1"; then wait "$1" 2>/dev/null; fi
         [ -d "/proc/$1" ] || break
         i=$((i + 1)); sleep 0.1
@@ -125,13 +114,10 @@ for d in "$L1" "$L2" "$L3" "$C"; do bash "$QL" acquire "$d" >/dev/null 2>&1 || f
 spawn_worker HIMMEL-9001-N1-alpha$$-2026-10-11; P1="$SPAWNED"
 spawn_worker HIMMEL-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
 spawn_worker HIMMEL-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
-# close-wrapped-worker.sh reads the matched pid's session record, then its transcript
 SID=11111111-2222-3333-4444-555555555555
 printf '%s\n' '{"type":"user","timestamp":"2026-10-11T10:00:00Z"}' > "$W/projects/proj/$SID.jsonl"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P1.json"
 
-# The chief's Live state: N3's nonce carries the PREVIOUS chief's letter (DB);
-# this chief is DC, so tick must ask whether N3 was re-briefed.
 cat > "$C" <<EOC
 # chief
 
@@ -144,17 +130,15 @@ for d in "$L1" "$L2" "$L3"; do bash "$AR" "$d" "LIVE — working" >/dev/null; do
 bash "$AR" "$L2" "FINDING — need a ruling" >/dev/null
 
 WORKERS="$L1 $L2 $L3"
-# tick_field <field>: that field's value from one real tick run
 tick_field() {
     local out
     local rc
     out="$(bash "$CK/tick.sh" --doc "$C" --token tok --workers "$WORKERS" --repo "$REPO" 2>"$W/tick.err")"; rc=$?
-    # a failed tick must not satisfy an assertion on whatever it printed first
     if [ "$rc" -ne 0 ]; then printf 'tick-exit-%s\n' "$rc"; return 0; fi
     printf '%s\n' "$out" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 render_board() {
-    rm -f "$W/board.html"    # a failed render must not leave a prior page to read
+    rm -f "$W/board.html"
     node "$CK/board.mjs" --doc "$C" --workers "$WORKERS" --out "$W/board.html" --repo "$REPO" >/dev/null 2>&1
     cat "$W/board.html" 2>/dev/null
 }
@@ -166,7 +150,6 @@ printf '## Ticket coverage\n- the live proof: owed \342\206\222 proof by 2099-01
     | python3 -I "$CK/owed-events.py" spool --key "$spool_key" --pr 91 --repo acme/repo --spool "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
 spool_id="$(jq -r .identity "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl" 2>/dev/null)"
 
-# ---- 1. FINDING stays visible until RESOLVED --------------------------------
 check "tails: FINDING is N2's status" "$(tick_field tails)" "N1:LIVE,N2:FINDING,N3:LIVE"
 check "the tick drains the row planted in its temp TICKET_STATUS_STATE_DIR spool into its bucket" \
     "$(jq -r --arg i "$spool_id" 'select(.identity == $i) | .key' "$B/owed.jsonl" 2>/dev/null | head -n 1)" "$spool_key"
@@ -180,17 +163,14 @@ board_after="$(render_board)"
 contains "board: the re-render produced a page" "$board_after" "</html>"
 lacks "board: no ruling ask after RESOLVED" "$board_after" "FINDING — needs a ruling"
 
-# ---- 2. succession: relay, token kept ---------------------------------------
 check "nonces: a previous chief's letter reads UNCONFIRMED" "$(tick_field nonces)" "UNCONFIRMED:N3"
 bash "$AR" "$L3" "SUCCESSION accepted: HIMMEL-nextleg-2026-10-11DC-e2e-chief replaces HIMMEL-nextleg-2026-10-11DB-old" >/dev/null
 check "nonces: the worker's SUCCESSION bullet reads RELAYED" "$(tick_field nonces)" "RELAYED:N3"
 check "workers: the relayed worker is still FRESH (lock kept)" "$(tick_field workers)" "N1:FRESH,N2:FRESH,N3:FRESH"
 check "tails: a SUCCESSION bullet is not a status marker" "$(tick_field tails)" "N1:LIVE,N2:RESOLVED,N3:LIVE"
-# a bullet naming a DIFFERENT chief confirms nothing
 bash "$AR" "$L3" "SUCCESSION accepted: HIMMEL-nextleg-2026-10-11DZ-other replaces HIMMEL-nextleg-2026-10-11DC-e2e-chief" >/dev/null
 check "nonces: a succession to another chief reads UNCONFIRMED again" "$(tick_field nonces)" "UNCONFIRMED:N3"
 
-# ---- 3. a wrapped worker is closable -------------------------------------------
 bash "$AR" "$L1" "WRAPPED — done" >/dev/null
 tok1="$(bash "$QL" status "$L1" | sed -n 's/.*"session":"\([^"]*\)".*/\1/p')"
 out="$(bash "$CK/close-wrapped-worker.sh" "$L1" 2>&1)"; rc=$?
@@ -206,7 +186,6 @@ check "close: its housekeeping record is queued in the suite's sweep state, neve
 if gone "$P1"; then pass "close: the wrapped worker's session is gone"; else fail "close: pid $P1 still running"; fi
 if alive "$P2" && alive "$P3"; then pass "close: other workers' sessions untouched"; else fail "close: a sibling session died"; fi
 
-# ---- 4. a live non-harness child withholds the close ------------------------
 spawn_worker HIMMEL-9005-N5-eps$$-2026-10-11 with-child; P5="$SPAWNED"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P5.json"
 sleep 0.5
@@ -218,7 +197,6 @@ contains "close: the subtree check says WITHHELD" "$out" "WITHHELD"
 if alive "$P5"; then pass "close: the session with a live child was not killed"; else fail "close: pid $P5 was killed"; fi
 if [ -n "$K5" ] && alive "$K5"; then pass "close: the live child was not killed either"; else fail "close: child [$K5] of pid $P5 is gone"; fi
 
-# ---- 5. a misordered WRAPPED is refused -------------------------------------
 spawn_worker HIMMEL-9004-N4-delta$$-2026-10-11; P4="$SPAWNED"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P4.json"
 printf '%s\n' "- 10:00 WRAPPED — done" "- 10:05 LIVE — CHECKPOINT abc pushed" >> "$L4"

@@ -26,7 +26,6 @@ mkdir -p "$leak_home/.himmel/state/holds"
 printf '2026-01-01T00:00:00Z\tdeny\tseed\tHIMMEL-1\tHIMMEL-2\n' > "$leak_home/.himmel/state/holds/events.log"
 cp "$leak_home/.himmel/state/holds/events.log" "$leak_home/events.before"
 export HOME="$leak_home"
-# Fail closed: a missing or broken fixture must fail the suite, never run it with zero rows.
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -41,9 +40,6 @@ else
     fail '(9565) a tick run over the stub forge wrote into the real holds log or register'
 fi
 rm -rf "$leak_home"
-# A fresh heartbeat is not proof of worker activity. These rows catch removing
-# the idle override, treating an unfinished foreground suite as idle, or making
-# its label age-dependent (which would repeatedly wake the real waiter).
 idle_held_cases() (
     local stamp out fresh idle1 idle2 idle3 rc wakes
     export WORKERS=HIMMEL-111-legN61
@@ -113,9 +109,6 @@ idle_held_cases() (
     out="$(bash "$SUT")"
     contains 'missing session activity evidence leaves a held lock FRESH' "$out" 'workers=N61:FRESH'
 
-    # Replay a healthy baseline and the three real idle ticks through the real
-    # waiter, including its debounce and persisted re-arm key. All other probes
-    # are off; neither a live chief nor an external service is touched.
     mkdir -p "$W/idle-wake/consoles"
     printf '%s\n' "$fresh" "$idle1" "$idle2" "$idle3" > "$W/idle-wake/samples"
     printf '0\n' > "$W/idle-wake/count"
@@ -190,7 +183,6 @@ cachettl_cases() (
     printf '{"type":"custom-title","customTitle":"HIMMEL-6532-N1-other"}\n{"type":"assistant","timestamp":"%s"}\n' "$stamp" > "$TICK_PROJECTS_DIR/p/other.jsonl"
     out="$(WORKERS="$KP-111-legN61 $KP-6532-N1-other" bash "$SUT")"
     contains 'multiple idle workers are comma joined after terminal notifications' "$out" ' cachettl=N61,N1'
-    # one transcript pass per tick, however many workers and candidate names
     mkdir -p "$W/grepshim"
     # shellcheck disable=SC2016  # the shim script expands its own $* and "$@"
     printf '#!/bin/sh\ncase "$*" in *customTitle*) echo x >> "$GREP_COUNT_FILE" ;; esac\nexec "%s" "$@"\n' "$(command -v grep)" > "$W/grepshim/grep"
@@ -217,7 +209,6 @@ if [ "${1:-}" = --cachettl-only ]; then
     [ "$fails" -eq 0 ]; exit $?
 fi
 
-# Partial counts below the cap cannot become an exact, healthy tick sample.
 mkdir -p "$W/repo/scripts/ci"
 cat > "$W/repo/scripts/ci/queue-latency.sh" <<'STUB'
 #!/bin/sh
@@ -228,7 +219,6 @@ sampled_tick="$(STUB_CIQ_OUT="$sampled_out" bash "$SUT" 2>/dev/null)"
 contains 'a below-cap sampled probe stays unknown' "$sampled_tick" 'ciq=unknown'
 not_contains 'a below-cap sampled probe is not an exact count' "$sampled_tick" 'ciq=44/60'
 not_contains 'a below-cap sampled probe cannot claim saturation' "$sampled_tick" 'SATURATED'
-# Proven saturation keeps a parser-compatible count and a separate sample label.
 sampled_out=$'ci-queue: jobs_in_progress=64/60 macos=0/5 queued=32 oldest_wait=10m\nci-queue: sampled=true'
 rm -rf "$W/state"
 sampled_tick="$(STUB_CIQ_OUT="$sampled_out" bash "$SUT" 2>/dev/null)"
@@ -236,7 +226,6 @@ not_contains 'one proven sampled breach does not raise SATURATED' "$sampled_tick
 sampled_tick="$(STUB_CIQ_OUT="$sampled_out" bash "$SUT" 2>/dev/null)"
 contains 'two proven sampled breaches still raise SATURATED' "$sampled_tick" 'ciq=64/60,mac=0/5,q=32,wait=10m,SATURATED'
 
-# Running jobs alone never establish waiting, even above the reporting cap.
 rm -rf "$W/state"
 sampled_out='ci-queue: jobs_in_progress=136/60 macos=0/5 queued=0 oldest_wait=0m'
 STUB_CIQ_OUT="$sampled_out" bash "$SUT" >/dev/null 2>&1
@@ -244,7 +233,6 @@ sampled_tick="$(STUB_CIQ_OUT="$sampled_out" bash "$SUT" 2>/dev/null)"
 contains 'running jobs preserve the reported count above the cap' "$sampled_tick" 'ciq=136/60,mac=0/5,q=0,wait=0m'
 not_contains 'two above-cap ticks without waiting never saturate' "$sampled_tick" 'SATURATED'
 
-# Waiting is sufficient below the cap, including a labelled partial sample.
 rm -rf "$W/state"
 sampled_out=$'ci-queue: jobs_in_progress=13/500 macos=0/5 queued=1 oldest_wait=0m\nci-queue: sampled=true'
 sampled_tick="$(STUB_CIQ_OUT="$sampled_out" bash "$SUT" 2>/dev/null)"
@@ -281,7 +269,6 @@ if [ "${1:-}" = --ciq-sampled ]; then
     if [ "$fails" -eq 0 ]; then printf 'PASSED\n'; exit 0; else printf 'FAILED=%s\n' "$fails"; exit 1; fi
 fi
 
-# Missing cadence, a fresh marker, and an overlapping tick must not be confused.
 worktree_prune_cases() (
     local repo="$W/prune-repo" bin="$W/prune-bin" state="$W/prune-state" stamp out
     mkdir -p "$repo/scripts" "$bin" "$state" || exit 1
@@ -313,7 +300,6 @@ STUB
     git -C "$repo" worktree add -qb feat/clean "$W/prune-clean" || exit 1
     git -C "$repo" worktree add -qb feat/dirty "$W/prune-dirty" || exit 1
     printf 'user work\n' >> "$W/prune-dirty/README"
-    # Age both fixture reflogs so the real prune's activity gate is satisfied.
     touch -d '2 hours ago' "$repo/.git/worktrees/prune-clean/logs/HEAD" "$repo/.git/worktrees/prune-dirty/logs/HEAD"
     prune_tick() {
         PATH="$bin:$PATH" REPO="$repo" TICK_STATE_DIR="$state" TOKEN='' WORKERS='' DOC='' \
@@ -337,7 +323,6 @@ STUB
     out="$(prune_tick)"
     [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
     [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'
-    # Simulate a sweep consuming its full minute without making the suite sleep.
     cat > "$bin/date" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = +%s ] && [ -f "$PRUNE_CLOCK" ]; then cat "$PRUNE_CLOCK"; else /bin/date "$@"; fi
@@ -367,7 +352,6 @@ if [ "${1:-}" = --worktree-prune-only ]; then
     [ "$fails" -eq 0 ]; exit $?
 fi
 
-# The default stub reset epoch, rendered the way tick.sh renders it (local HH:MM).
 gql_hm="$(date -d @1790000000 +%H:%M 2>/dev/null || date -r 1790000000 +%H:%M)"
 out="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$W/denials-default-missing.jsonl" bash "$SUT")"; rc=$?
 out="$(printf '%s\n' "$out" | sed 's/ reads=[^ ]*//')"
@@ -379,8 +363,6 @@ else
     fail "default run exact line (rc=$rc lines=$lines out='$out')"
 fi
 
-# Removing required/default reader fields would break a successful sample or
-# leave persisted underfill/unowned markers uncleared. Values stay literal.
 for kv in workers=N61:FRESH,N65:FREE livestate=skip prs=#2247,#2250 tails=N61:LIVE,N65:READY \
     workerset=skip board=skip tracker=skip vault=skip cloud=skip orphans-wip=skip \
     denials=none vmrun=off unowned-prs=none usage=5h30/wk28/codex=5h12/wk34; do
@@ -392,8 +374,6 @@ for kv in hb=ok ceiling=ok ext-prs=none tick=UNKNOWN orphans=none nonces=skip pl
     not_contains "compact line omits unconsumed default $kv" " $out " " $kv "
 done
 
-# A consumed, empty or partial-only inbox has no unread complete line. Native
-# followers use <inbox>.cursor; hook delivery uses .cursor/<session> instead.
 printf '10\n' > "$W/handover/inbox/.cursor/N61"
 printf 'partial' > "$W/handover/inbox/N66.md"
 : > "$W/handover/inbox/N67.md"
@@ -431,9 +411,6 @@ not_contains 'the compact tick line carries no descriptions' "$(bash "$SUT")" 'A
 contains '--verbose labels context fill' "$verbose" 'fill: 28'
 contains '--verbose labels worker models' "$verbose" 'worker-session models: sonnet:1'
 
-# --- a chief FOR another checkout lists that checkout's PRs, not himmel's.
-# chief.sh records the project on the doc's project line; the gh stub answers
-# only from GH_STUB_CWD, so prs= is populated only when gh ran in that checkout.
 mkdir -p "$W/project"
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '> the repo you ship from is **`x`**. The project this console is FOR is **`'"$W/project"'`** — you' \
@@ -448,10 +425,6 @@ printf '%s\n' '> The project this console is FOR is **`none — this console run
 proj_out="$(TOKEN='' bash "$SUT" --doc "$W/handover/chief-himmel.md")"
 contains 'a himmel chief (project line reads none) lists the REPO PRs' "$proj_out" ' prs=#2247,#2250 '
 
-# --- unowned-prs= / ext-prs=: an open PR whose head branch no held worker,
-# live manifest row or cloud session owns is flagged with its age; drafts, fork PRs
-# and PRs inside the grace period are not. Owner = the ticket key in the branch name
-# matching a worker doc the tick reads whose lock is held (FRESH/STALE) or lockless.
 iso_ago() { date -u -d "-$1 min" +%Y-%m-%dT%H:%M:%SZ; }
 rows_5542="$(printf '%s\t%s\t%s\t%s\t%s\t%s\\n' \
     3001 feat/himmel-111-owned false me false "$(iso_ago 300)" \
@@ -474,7 +447,6 @@ contains 'a failed gh read is unowned-prs=?, not an all-clear' "$failed_read" ' 
 contains 'a failed gh read is ext-prs=?, not an all-clear' "$failed_read" ' ext-prs=? '
 contains 'a failed gh read is prs=?, not an all-clear' "$(STUB_PR_FAIL=1 bash "$SUT")" ' prs=? '
 if [ -n "$_TIMEOUT_BIN" ]; then
-    # The deadline cuts the list to its 1 s floor. Without that bound the stub answers after 5 s with its rows.
     printf '#!/usr/bin/env bash\ntouch "%s"\necho STALL 42 no-ci\n' "$W/pr-hung-stall.ran" > "$W/pr-hung-stall"
     rm -f "$W/pr-hung-stall.ran" "$W/pr-hung-stall.cache"
     pr_hung="$(STUB_PR_SLEEP=5 TICK_DEADLINE_SEC=1 TICK_STALL_PROBE="$W/pr-hung-stall" TICK_STALL_CACHE="$W/pr-hung-stall.cache" bash "$SUT" 2>/dev/null)"
@@ -486,9 +458,6 @@ else
     skip 'hung gh list rows: no timeout binary'
 fi
 contains '--verbose names unowned PRs' "$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --verbose)" 'unowned-prs: #3002:125m'
-# --- an orphan PR with a failed check is dispatch-owed: red CI has no other owner.
-# The 7th gh row field is the failed-check count; a pending/green orphan, an owned
-# red PR and a red draft keep today's output.
 rows_6358="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\\n' \
     3011 feat/himmel-991-red-orphan false me false "$(iso_ago 125)" 1 \
     3012 feat/himmel-992-pending-orphan false me false "$(iso_ago 125)" 0 \
@@ -592,15 +561,6 @@ else
     fail "10716 orphan-pr-check.sh and tick.sh disagree on HELD entries (orphan-pr-check=$opc_unowned tick=$tick_unowned)"
 fi
 
-# --- a comma-separated --workers is equivalent to space-separated -
-# `for worker in $WORKERS` word-splits on IFS whitespace only, so a comma-joined
-# value used to be one iteration over one nonexistent path -- the label was
-# derived from the tail of the whole blob, and every worker but the last vanished
-# from workers=/tails= while being reported as a single false MISSING. RED
-# control (pre-fix tick.sh, this same two-worker fixture): the comma form printed
-# 'workers=N61.md,N65:MISSING' (one collapsed entry) while the space form printed
-# the correct 'workers=N61:FRESH,N65:FREE' -- confirmed manually against
-# scripts/handover/chief-kit/tick.sh@8fa186e5 before this fix.
 comma_out="$(bash "$SUT" --workers "$KP-111-legN61,$KP-222-legN65")"; comma_rc=$?
 space_out="$(bash "$SUT" --workers "$KP-111-legN61 $KP-222-legN65")"; space_rc=$?
 if [ "$comma_rc" -eq 0 ] && [ "$space_rc" -eq 0 ] && [ "$comma_out" = "$space_out" ]; then
@@ -610,11 +570,6 @@ else
 fi
 contains 'the comma-separated form resolves every worker, not just the last' "$comma_out" 'workers=N61:FRESH,N65:FREE'
 
-# workers= must never silently disagree with how
-# many docs --workers named -- the original bug's contradiction was workers= naming
-# ONE worker while procs= (a separately-scanned live table) reported more
-# processes alive, with nothing reconciling the two. Assert the worker-entry
-# count against the docs actually passed, independent of the process table.
 workers_field="$(printf '%s\n' "$comma_out" | grep -oE 'workers=[^ ]+' | cut -d= -f2)"
 workers_count="$(printf '%s\n' "$workers_field" | awk -F',' '{print NF}')"
 if [ "$workers_count" = 2 ]; then
@@ -623,11 +578,6 @@ else
     fail "workers= entry count mismatch (workers_field='$workers_field' count=$workers_count, expected 2)"
 fi
 
-# --- --workers-from <fleet manifest> ------------------------------
-# The chief's worker set lives in one JSON file (fleet-manifest.sh writes it);
-# tick reads it on every run, so a dispatch or wrap edits the file and the
-# waiter needs no restart. RED control (tick.sh before this change): every
-# --workers-from run below exited 2 with the usage text (unknown option).
 fm="$W/handover/chief.fleet.json"
 fm_n61="$W/handover/HIMMEL-111-legN61.md"
 fm_n65="$W/handover/HIMMEL-222-legN65.md"
@@ -640,19 +590,13 @@ else
     fail "--workers-from vs --workers mismatch (rc=$from_rc/$argv_rc from='$from_out' argv='$argv_out')"
 fi
 contains '--workers-from resolves every manifest worker' "$from_out" ' workers=N61:FRESH,N65:FREE '
-# The manifest is re-read on every run: editing it between two samples changes
-# the judged worker set with the same argv -- no waiter restart.
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"}]}\n' "$fm_n61" > "$fm"
 contains 'a manifest edit between two runs changes workers= with the same argv' \
     "$(WORKERS='' bash "$SUT" --workers-from "$fm")" ' workers=N61:FRESH '
-# A worker on both --workers and the manifest is judged once, not twice.
 contains '--workers and --workers-from union without duplicates' \
     "$(WORKERS='' bash "$SUT" --workers "$fm_n61 $fm_n65" --workers-from "$fm")" ' workers=N61:FRESH,N65:FREE '
-# The same doc spelled relative on --workers and absolute in the manifest is one worker.
 contains 'a relative --workers spelling and its absolute manifest entry are judged once' \
     "$(WORKERS='' bash "$SUT" --workers $KP-111-legN61 --workers-from "$fm")" ' workers=N61:FRESH '
-# An unreadable or invalid manifest is a failed tick (no TICK line, rc != 0),
-# never an empty fleet that reads as every worker gone.
 printf 'not json\n' > "$fm"
 bad_out="$(WORKERS='' bash "$SUT" --workers-from "$fm" 2>/dev/null)"; bad_rc=$?
 if [ "$bad_rc" -ne 0 ] && [ -z "$bad_out" ]; then
@@ -668,11 +612,6 @@ else
 fi
 rm -f "$fm"
 
-# --- a lockless (eval/pilot) manifest row reads NOLOCK, not FREE,
-# and is judged by its tail marker alone. RED control (tick.sh before this
-# change): the lockless row below read workers=...P01:FREE, and an unstamped
-# `- WRAPPED —` bullet moved nothing in workers=. (The parser already read the
-# unstamped marker; tails= is pinned here so it cannot regress.)
 lk_doc="$W/handover/HIMMEL-4869-N90-pilot.md"
 printf '%s\n' '# pilot row' '- LIVE — working' > "$lk_doc"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","lane":"native"},{"doc":"%s","label":"N90","lane":"deepseek","lockless":true}]}\n' "$fm_n61" "$lk_doc" > "$fm"
@@ -683,7 +622,6 @@ printf '%s\n' '- WRAPPED — done, no stamp' >> "$lk_doc"
 lk_out2="$(WORKERS='' bash "$SUT" --workers-from "$fm")"
 contains 'an unstamped WRAPPED on a lockless row changes tails=' "$lk_out2" ' tails=N61:LIVE,N90:WRAPPED '
 contains 'a wrapped lockless row stays NOLOCK, not FREE or WRAPPED-lock' "$lk_out2" ' workers=N61:FRESH,N90:NOLOCK '
-# A manifest row with no lockless key keeps its FREE verdict.
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N90","lane":"deepseek"}]}\n' "$fm_n61" "$lk_doc" > "$fm"
 contains 'a row without the lockless key is still judged by its lock' "$(WORKERS='' bash "$SUT" --workers-from "$fm")" ' workers=N61:FRESH,N90:WRAPPED '
 rm -f "$fm" "$lk_doc"
@@ -712,12 +650,6 @@ contains '(10901) control: the tick reads the --workers typo as NOTFOUND' "$md_t
 not_contains '(10901) control: a --workers typo is not a manifest row' "$md_typo" ' workerdoc='
 rm -f "$fm" "$md_real"
 
-# --- livestate= drift field --------------------------------
-# workers=N61:FRESH,N65:FREE above -- only N61 is actually held (the stub
-# queue-lock only reports FRESH for a doc path containing "N61"). Each
-# sub-case below rewrites $W/handover/chief.md's `## Live state` section
-# and re-runs the same --workers pair, so only the doc content changes between
-# assertions.
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N61:nonce-ok:tok-ok:111`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -726,9 +658,6 @@ ok_out="$(bash "$SUT")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass 'livestate=ok run exits 0'; else fail "livestate=ok run exits 0 (rc=$rc)"; fi
 contains 'Live state agreeing with held locks reports ok' "$ok_out" 'livestate=ok'
 
-# Naming ONLY N65 here also makes N61 (the actually held lock) go unnamed --
-# both directions of the mismatch fire at once, so the drift list is BOTH
-# workers, sorted, not N65 alone.
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N65:nonce-stale:tok-stale:222`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -749,13 +678,6 @@ no_section_out="$(bash "$SUT")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass 'livestate=unknown run exits 0'; else fail "livestate=unknown run exits 0 (rc=$rc)"; fi
 contains 'a doc with no Live state section reports unknown, not ok' "$no_section_out" 'livestate=unknown'
 
-# --- nonces=<ok|RELAYED|UNCONFIRMED> -----------------------------
-# A HELD worker whose Live-state nonce still carries a PREVIOUS chief's letter
-# prefix (nonce shape `<LETTER>-<worker>-<hex>`; the letter is the chief doc's
-# own, parsed from `<prefix>-nextleg-<date><LETTER>-<name>.md`) is not rotated.
-# That is a VALID state -- a relay may keep the worker's token -- so the worker's own
-# handover doc decides: a `SUCCESSION accepted:` Results bullet naming this
-# chief = RELAYED, none = UNCONFIRMED. Only N61 is held (stub above).
 kdoc="$W/handover/HIMMEL-nextleg-2026-09-20K-chief.md"
 n61doc="$W/handover/HIMMEL-111-legN61.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
@@ -770,9 +692,6 @@ case "$unconfirmed_out" in
     *) pass 'the field never asserts STRANDED: it cannot observe that' ;;
 esac
 
-# The state that occurs in practice: the outgoing chief relayed the worker
-# WITHOUT rotating its token, and the worker accepted and wrote its bullet. The
-# Live-state nonce still carries J, and that is correct -- not an incident.
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results (newest at the bottom)' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20K-chief` replaces `HIMMEL-nextleg-2026-09-19J-chief`' > "$n61doc"
@@ -784,27 +703,22 @@ case "$relayed_out" in
 esac
 contains 'the tails census is unchanged by the acceptance bullet' "$relayed_out" 'tails=N61:LIVE'
 
-# A bullet that names ANOTHER chief does not confirm THIS one.
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-19J-chief` replaces `HIMMEL-nextleg-2026-09-18I-chief`' > "$n61doc"
 contains 'an acceptance bullet naming a different chief does not confirm this one' "$(DOC="$kdoc" bash "$SUT")" 'nonces=UNCONFIRMED:N61'
 
-# Only the INCOMING session counts: a worker that accepted a LATER chief L (which
-# replaces K) names K after `replaces`, and that must not confirm K.
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20L-chief` replaces `HIMMEL-nextleg-2026-09-20K-chief`' > "$n61doc"
 contains 'a stem after the word replaces is the OUTGOING chief and confirms nothing' "$(DOC="$kdoc" bash "$SUT")" 'nonces=UNCONFIRMED:N61'
 
-# The LATEST acceptance wins: accepted K, then moved on to L -> not K's worker.
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20K-chief` replaces `HIMMEL-nextleg-2026-09-19J-chief`' \
     '- 05:02 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20L-chief` replaces `HIMMEL-nextleg-2026-09-20K-chief`' > "$n61doc"
 contains 'a later acceptance of another chief supersedes an earlier one' "$(DOC="$kdoc" bash "$SUT")" 'nonces=UNCONFIRMED:N61'
 
-# A handover root whose path contains a space keeps its worker doc whole.
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20K-chief` replaces `HIMMEL-nextleg-2026-09-19J-chief`' > "$n61doc"
@@ -812,14 +726,9 @@ ln -s "$W/handover" "$W/hand over"
 contains 'a worker doc path containing a space is read whole (RELAYED, not UNCONFIRMED)' "$(HANDOVER_DIR="$W/hand over" DOC="$kdoc" bash "$SUT")" 'nonces=RELAYED:N61'
 rm -f "$W/hand over"
 
-# Prose that merely mentions the phrase (not a Results bullet) confirms nothing.
 printf '%s\n' '# worker' '- LIVE — working' '## Results' \
     'note: SUCCESSION accepted: HIMMEL-nextleg-2026-09-20K-chief replaces J (prose, not a bullet)' > "$n61doc"
 contains 'a non-bullet line mentioning SUCCESSION accepted confirms nothing' "$(DOC="$kdoc" bash "$SUT")" 'nonces=UNCONFIRMED:N61'
-# only the worker doc's `## Results` section is read. An
-# acceptance-shaped bullet quoted ABOVE Results (e.g. an example in a brief)
-# naming this chief must not upgrade UNCONFIRMED to RELAYED, and neither
-# must one under a later `## ` section.
 # shellcheck disable=SC2016  # backtick spans, literal fixture text
 printf '%s\n' '# worker' '## Brief' \
     '- 04:17 SUCCESSION accepted: `HIMMEL-nextleg-2026-09-20K-chief` replaces `HIMMEL-nextleg-2026-09-19J-chief`' \
@@ -850,14 +759,12 @@ printf '%s\n' '# K' '' '## Live state' '' \
     'workers: `N61:K-N61-9f8e7d:tok-61:111`, `N65:J-N65-aa11bb:tok-65:222`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
 not_contains 'a wrapped (FREE-lock) worker on an old prefix is not flagged -- nothing to rotate' "$(DOC="$kdoc" bash "$SUT")" 'nonces='
 
-# `AA` must not read as a prefix of `A`: the boundary is the dash.
 aadoc="$W/handover/HIMMEL-nextleg-2026-09-20AA-chief.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# AA' '' '## Live state' '' \
     'workers: `N61:A-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$aadoc"
 contains 'letter A is not letter AA (prefix boundary is the dash)' "$(DOC="$aadoc" bash "$SUT")" 'nonces=UNCONFIRMED:N61'
 
-# A doc whose name carries no chief letter cannot be judged: unknown, never a guess.
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N61:J-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$W/handover/chief.md"
@@ -865,14 +772,6 @@ contains 'a chief doc name with no parseable letter reads nonces=unknown' "$(bas
 
 rm -f "$W/handover/chief.md" "$kdoc" "$aadoc"
 
-# #1335: /proc absent (CLAUDE_SESSIONS_PROC pointing nowhere) falls
-# back to `pgrep -x claude` (bare pids) + `ps -o pid=,args= -p <pids>` (full
-# argv), the BSD-safe replacement for the old GNU-only `pgrep -af` scan. The
-# stubs are shaped like the REAL binaries -- pgrep prints only bare pids for
-# `-x claude` (BSD pgrep's `-a` means "include ancestors", not "print args",
-# so a stub (or a real macOS box) that still expected `-af` to hand back full
-# argv lines would silently produce zero rows here, exactly the reported
-# bug). A `(lossy)` suffix still flags the degraded read on models=.
 mkdir -p "$W/bin-lossy"
 mk_pgrep_x "$W/bin-lossy" 101 102 103
 cat > "$W/bin-lossy/ps" <<'STUB'
@@ -893,18 +792,11 @@ contains 'the /proc-absent fallback still counts the dispatched worker' "$lossy_
 contains 'the /proc-absent fallback flags the degraded read' "$lossy_out" 'models=sonnet:1(lossy)'
 not_contains 'the /proc-absent fallback omits healthy ceiling=' "$lossy_out" 'ceiling='
 
-# #1335 (ticket cause a): a chief managing a DIFFERENT repo exports
-# REPO as that repo's checkout -- tick.sh must still resolve
-# claude-sessions.sh from its OWN directory, not $REPO, or the source fails
-# (claude_sessions: command not found) and the census silently reads as a
-# scan failure on every repo but himmel's own. This fixture deliberately has
-# no scripts/lanes/lib/ at all.
 mkdir -p "$W/foreign-repo/scripts/handover" "$W/foreign-repo/scripts/lib" "$W/foreign-repo/scripts/lanes"
 cp "$W/repo/scripts/handover/queue-lock.sh" "$W/foreign-repo/scripts/handover/queue-lock.sh"
 cp "$W/repo/scripts/context-fill.sh" "$W/foreign-repo/scripts/context-fill.sh"
 cp "$W/repo/scripts/lanes/worker-burn.sh" "$W/foreign-repo/scripts/lanes/worker-burn.sh"
 cp "$W/repo/scripts/lib/usage-preflight.sh" "$W/foreign-repo/scripts/lib/usage-preflight.sh"
-# every chokepoint fails closed without its seam-guard lib.
 cp "$W/repo/scripts/lib/chokepoint-seam-guard.sh" "$W/foreign-repo/scripts/lib/chokepoint-seam-guard.sh"
 foreign_out="$(REPO="$W/foreign-repo" PATH="$W/bin:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
 contains 'a foreign REPO (no scripts/lanes/lib/) still counts a live worker (#1335)' "$foreign_out" 'procs=1'
@@ -914,11 +806,6 @@ case "$foreign_out" in
     *) pass 'a foreign REPO does not fall back to procs=unknown' ;;
 esac
 
-# #1335 (ticket cause c): with no --workers armed at all, a census that
-# cannot run (pgrep itself broken, not merely lossy) must not render the
-# same workers=none a genuinely healthy empty fleet gets -- there is no way to
-# back up "no workers" when the instrument that would have caught an unarmed
-# live worker cannot run in the first place.
 mkdir -p "$W/bin-nopgrep"
 cat > "$W/bin-nopgrep/pgrep" <<'STUB'
 #!/usr/bin/env bash
@@ -932,26 +819,14 @@ case "$unsupported_out" in
     *) pass 'workers=none is not reused for an unsupported census' ;;
 esac
 
-# The healthy empty-fleet workers=none meaning is unchanged: no --workers, and the
-# census runs fine (finds nothing to contradict it).
 healthy_empty_out="$(bash "$SUT" --workers '')"
 contains 'a healthy, census-confirmed empty fleet still reads workers=none' "$healthy_empty_out" 'workers=none'
 
-# a worker process matched by the worker filter
-# but with no --model token at all must still show up (an "unknown" bucket),
-# never silently fall out of every bucket while still counted in procs=.
 mkcmdline 104 claude -n HIMMEL-444-legN70 work
 mk_pgrep_x "$W/bin-nomodel" 101 104
 nomodel_out="$(PATH="$W/bin-nomodel:$PATH" bash "$SUT" --workers "$KP-111-legN61 $KP-444-legN70")"
 contains 'a worker with no --model token buckets as unknown, not dropped' "$nomodel_out" 'models=sonnet:1,unknown:1'
 
-# a --profile worker's argv carries `--settings
-# /run/user/1000/himmel-chief/<slug>/<name>.leg-settings.json` — the path
-# segment "himmel-chief" contains the substring "-chief", which the old
-# `!/-chief/` exclusion matched against the WHOLE line rather than just the
-# chief's own `-n <name>` token, silently dropping every --profile worker from
-# both procs= and models=. Real argv boundaries make this a non-issue by
-# construction: NAME comes only from the token immediately after "-n".
 mkcmdline 105 claude --settings /run/user/1000/himmel-chief/x/y.leg-settings.json \
     --append-system-prompt-file /run/user/1000/himmel-chief/x/worker-preface.md \
     --model claude-sonnet-5 -n HIMMEL-333-foo-legN7-2026-01-01 work
@@ -960,24 +835,11 @@ profile_out="$(PATH="$W/bin-profile:$PATH" bash "$SUT" --workers "$KP-333-foo-le
 contains 'a --profile worker is counted in procs=' "$profile_out" 'procs=1'
 contains 'a --profile worker is bucketed in models=' "$profile_out" 'models=sonnet:1'
 
-# a worker whose --autocompact drifted from 200000 surfaces in
-# ceiling= without disturbing procs=/models=.
 mkcmdline 106 claude --model claude-sonnet-5 --autocompact auto -n HIMMEL-111-legN61 work
 mk_pgrep_x "$W/bin-drift" 106
 drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
 contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:HIMMEL-111-legN61'
 
-# A single real chief session whose
-# free-text -p value contains an embedded newline plus the literal word
-# "claude" and a fake "-n <worker doc>" must NOT be
-# counted. Pre-fix, `pgrep -af` prints this one process's argv across two
-# text lines (the embedded newline survives byte-for-byte); awk then
-# evaluates the four procs= conditions per LINE, so the fake fragment lands
-# in a second "record" that independently satisfies all four -- the real
-# session's own "-n ...-chief" flag, sitting in the FIRST record, never
-# gets a chance to veto it. Real argv has no such record boundary: the whole
-# -p value is one NUL-delimited element, so "-n" from the free text is never
-# an isolated token equal to the literal flag.
 mkcmdline 107 claude --model claude-sonnet-5 --autocompact auto \
     -n HIMMEL-nextleg-2026-09-13Z-chief \
     -p "$(printf 'spoof\nclaude -n %s-999-fake-legN1-2026-01-01 more work' "$KP")"
@@ -986,10 +848,6 @@ spoof_out="$(PATH="$W/bin-spoof:$PATH" bash "$SUT" --workers "$KP-999-fake-legN1
 not_contains 'a spoofed -n inside free-text argv is not counted' "$spoof_out" 'procs='
 not_contains 'a spoofed -n inside free-text argv does not bucket a model' "$spoof_out" 'models='
 
-# a pid pgrep reports that has already vanished by the time
-# claude_sessions() reads it (no /proc/<pid> dir at all) is "not a tracked
-# session" -- no row, no effect on procs=/ceiling= -- pinning the pre-fix
-# behaviour for a genuinely gone process.
 mk_pgrep_x "$W/bin-vanished" 101 999
 vanished_out="$(PATH="$W/bin-vanished:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
 contains 'a vanished pid (no /proc dir) does not affect procs=' "$vanished_out" 'procs=1'
@@ -998,10 +856,6 @@ case "$vanished_out" in
     *) pass 'a vanished pid does not report unreadable=' ;;
 esac
 
-# an alive pid whose /proc/<pid> dir exists but whose cmdline is
-# unreadable (a permission boundary, e.g. hidepid) must not be silently
-# treated as vanished -- tick.sh surfaces it as unreadable=<n> appended to
-# procs= so the chief sees the scan is degraded, not a clean complete count.
 if [ "$(id -u)" = "0" ]; then
     printf 'SKIP - unreadable-cmdline case cannot be simulated as root (chmod 000 is still readable to root)\n'
 else
@@ -1025,11 +879,6 @@ if [ "$rc" -eq 0 ]; then
 else
     fail "missing worker document is tolerated (rc=$rc)"
 fi
-# an unresolvable --workers entry is NOTFOUND, never MISSING --
-# MISSING is reserved for a lock that is genuinely gone, which a chief
-# reads as "reclaim this worker's lock". RED control (pre-fix tick.sh, same
-# fixture): stdout printed 'workers=N61:FRESH,N66:MISSING' with an EMPTY stderr
-# -- a bare, unwarned MISSING for a typo'd/unresolvable doc.
 contains 'unresolvable worker has NOTFOUND, not MISSING, as its lock status' "$out" 'workers=N61:FRESH,N66:NOTFOUND'
 contains 'unresolvable worker has an explicit tail status' "$out" 'tails=N61:LIVE,N66:?'
 contains 'an unresolvable worker doc emits a named warning on stderr' "$(cat "$W/notfound-stderr.txt")" 'tick: no such leg doc:'
@@ -1039,26 +888,17 @@ case "$out" in *FILL_RC*) fail 'context-fill failure does not print FILL_RC chat
 missing_lines="$(printf '%s\n' "$out" | wc -l | tr -d '[:space:]')"
 if [ "$missing_lines" = 1 ]; then pass 'degraded run still emits one line'; else fail "degraded run emitted $missing_lines lines"; fi
 
-# --- --burn is opt-in and additive --------------------------
-# The whole point of the flag is that chiefs which already parse the tick
-# line keep parsing it, so the no-flag case above is the real assertion and
-# these three only pin what --burn adds.
 burn_out="$(bash "$SUT" --burn --workers "$KP-111-legN61 $KP-333-legN66")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass '--burn exits 0'; else fail "--burn exits 0 (rc=$rc)"; fi
 contains '--burn appends first-turn/avg-ctx per worker' "$burn_out" 'burn=N61:74.3k/128.1k,N66:?'
 burn_lines="$(printf '%s\n' "$burn_out" | wc -l | tr -d '[:space:]')"
 if [ "$burn_lines" = 1 ]; then pass '--burn still emits one line'; else fail "--burn emitted $burn_lines lines"; fi
 
-# A worker with no transcript must degrade to "?", never abort the tick: an armed
-# worker that has not spoken yet is the normal case on the first tick after arming.
 case "$burn_out" in *'no transcript found'*) fail '--burn leaks worker-burn stderr into the tick line' ;; *) pass '--burn keeps worker-burn stderr out of the line' ;; esac
 
-# And without the flag the field is absent entirely, not empty.
 noburn_out="$(bash "$SUT" --workers "$KP-111-legN61")"
 case "$noburn_out" in *burn=*) fail 'burn= appears without --burn' ;; *) pass 'burn= is absent without --burn' ;; esac
 
-# A worker past its cost budget carries !SOFT / !HARD on its burn token; one under it,
-# or whose worker-burn line has no cost-eq, keeps the plain token.
 budget_out="$(bash "$SUT" --burn --workers "$KP-111-legN61 $KP-777-legN77 $KP-888-legN88")"
 contains '--burn marks a worker past the soft cost budget' "$budget_out" 'N77:32.3k/100.0k!SOFT'
 contains '--burn marks a worker past the hard cost budget' "$budget_out" 'N88:32.3k/106.0k!HARD'
@@ -1066,14 +906,6 @@ contains '--burn leaves a worker with no cost-eq unmarked' "$budget_out" 'N61:74
 case "$noburn_out" in *'!SOFT'*|*'!HARD'*) fail 'a budget mark appears without --burn' ;; *) pass 'no budget mark without --burn' ;; esac
 contains '--verbose --burn labels the burn line' "$(bash "$SUT" --verbose --burn --workers "$KP-111-legN61")" 'worker-session burn (first-turn/avg-ctx): N61:74.3k/128.1k'
 
-# --- current-convention worker names (<TICKET>-N<k>-<slug>, no
-# "-worker" substring at all -- docs/handover/chief-template.md:104 is the
-# contract every chief writes) must resolve/count/compare
-# identically to the legacy -legN<k> spelling. This fixture is the ticket's
-# own RED control: two live
-# workers named this way used to report procs=0 models=none and an
-# unconditional livestate=DRIFT naming every worker twice -- confirmed against
-# scripts/handover/chief-kit/tick.sh@6ac483e4 before this fix.
 mkcmdline 110 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3144-N1-chief-idle-guard work
 mkcmdline 111 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3143-N2-merge-jira-optin work
 mk_pgrep_x "$W/bin-conv" 110 111
@@ -1093,17 +925,9 @@ case "$conv_out" in
     *) pass 'a current-convention worker must not report livestate=DRIFT' ;;
 esac
 
-# Legacy regression (ticket acceptance): an archived chief doc named in the
-# OLD -legN<k>- spelling still resolves to N<k> -- worker_label() must recognise
-# both spellings in the same namespace, not just the new one.
 legacy_out="$(bash "$SUT" --workers "$KP-3064-legN12-old-chief-format" 2>/dev/null)"
 contains 'a legacy -legN<k>- doc still resolves to N<k>' "$legacy_out" 'workers=N12:NOTFOUND'
 
-# --- (ticket root cause 3 / acceptance): a field that cannot be
-# computed must say so. A fatal census scan (pgrep itself failing, rc>1 and
-# not the degraded-scan rc=3) discards the whole session table --
-# procs=/models= must report "unknown", never a clean "0"/"none" that reads
-# as "no workers are running" when the truth is "the scan itself broke".
 mkdir -p "$W/bin-census-fail"
 cat > "$W/bin-census-fail/pgrep" <<'STUB'
 #!/usr/bin/env bash
@@ -1118,15 +942,6 @@ case "$census_fail_out" in
     *) pass 'a fatal census scan must not render procs=0' ;;
 esac
 
-# ---: the same "cannot be computed
-# must say so" rule applies to an EMPTY dispatch set, not just a broken
-# census scan. --workers is optional (usage block, :23) -- with it absent,
-# worker_names stays empty and worker_names_wrapped is ",,", so a matched-nothing
-# filter would print a clean "0" (index(",,", ","name",") is always 0,
-# since the needle is longer than the haystack) even while the default
-# fixture's two workers are live in the session table. procs=0 is only true
-# when there IS a dispatch set and it is empty of matches, never when there
-# is no dispatch set to check against.
 no_workers_out="$(WORKERS='' bash "$SUT")"
 contains 'no --workers reports procs=unknown, not a false procs=0' "$no_workers_out" 'procs=unknown'
 contains 'no --workers reports models=unknown, not a false models=none' "$no_workers_out" 'models=unknown'
@@ -1135,11 +950,6 @@ case "$no_workers_out" in
     *) pass 'no --workers must not render procs=0' ;;
 esac
 
-# --- fleet=<live>/<cap> + capacity= ------------------------------
-# fleet= is usage-preflight.sh's own census (its FLEET total=n/cap line), never a
-# second count. capacity=UNDERFILLED:<slack> fires when live < cap AND no worker has
-# launched for TICK_UNDERFILL_MIN (default 10) minutes, judged by the newest
-# <name>.launch.log mtime under the chief work dir.
 launch_log="$W/chief-work/chain/HIMMEL-9-N1-x.launch.log"
 : > "$launch_log"; touch -d '2 hours ago' "$launch_log"
 old_out="$(bash "$SUT")"
@@ -1187,10 +997,6 @@ case "$burn_cap" in
     *) fail "fleet=/capacity= not appended last under --burn (out='$burn_cap')" ;;
 esac
 
-# --- (3): procs=0 for a live headed worker. headed-arm-worker.sh names the
-# session <TICKET>-N<k>-<slug> with NO date, while the worker DOC is
-# <TICKET>-N<k>-<slug>-<YYYY-MM-DD>[-RESUME].md; the census filter matched the
-# doc stem verbatim, so a live worker read procs=0 (reproduced on N41 itself).
 mkcmdline 108 claude --settings /run/user/1000/himmel-chief/x/HIMMEL-555-N41-thing.leg-settings.json \
     --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-555-N41-thing work
 mk_pgrep_x "$W/bin-dated" 108
@@ -1202,7 +1008,6 @@ contains 'a date-suffixed -RESUME doc still counts its live session' "$dated_res
 dated_burn_out="$(PATH="$W/bin-dated:$PATH" bash "$SUT" --burn --workers "$KP-555-N41-thing-2026-09-18")"
 contains 'a date-suffixed worker doc still resolves its --burn transcript' "$dated_burn_out" 'burn=N41:60.0k/90.0k'
 
-# --- gql=<remaining>/<reset HH:MM> ----------------------------------
 qd() { rm -rf "$W/q-$1"; mkdir -p "$W/q-$1"; printf '%s' "$W/q-$1"; }
 mkdir -p "$W/noenv"
 : > "$W/gh-api.log"
@@ -1246,7 +1051,6 @@ case "$gql_burn" in
     *) fail "gql=/orphans= order under --burn (out='$gql_burn')" ;;
 esac
 
-# --- rest-main= / rest-read= ---------------------
 mkdir -p "$W/readroot"
 printf 'himmel_github_token_vm2=ghp_TICKTEST0123456789\n' > "$W/readroot/.env"  # gitleaks:allow fixture token
 seed_rest() {
@@ -1267,10 +1071,6 @@ seed_rest "$W/q-rest-ok" 4200 4000
 rest_ok="$(HIMMEL_QUOTA_DIR="$W/q-rest-ok" GH_READ_ENV_ROOT="$W/readroot" bash "$SUT")"
 case "$rest_ok" in *LOW*) fail "healthy budgets must not be flagged LOW (out='$rest_ok')" ;; *) pass 'healthy budgets carry no LOW flag' ;; esac
 
-# --- orphans=<owner>:<count>/<oldest>m ---------------------------
-# A wrapper shell older than the floor under a live session is surfaced at the
-# next tick, joined to that session's name (orphan-loops.sh; its own suite pins
-# the walk/threshold rules). Appended last, after gql=, so no field moves.
 cat > "$W/ps-orphan.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
   101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-legN61 work
@@ -1287,12 +1087,6 @@ contains '--verbose labels the orphan inventory' "$(PS_FIXTURE="$W/ps-orphan.txt
 : > "$W/ps-empty.txt"
 contains 'an unreadable process table reads orphans=? and never fails the tick' "$(PS_FIXTURE="$W/ps-empty.txt" bash "$SUT")" ' orphans=?'
 
-# --- one worker identity, used by every tick consumer ---------------
-# Names here are the ones the harness really produces, not ones invented to fit
-# the parser. Doc = docs/handover/worker-brief-template.md's stated pattern; session
-# = the <TICKET>-N<k>-<slug> the chief passes headed-arm-worker.sh
-# RED control (pre-fix tick.sh, this fixture): the old-template doc read
-# workers=<full stem>:FRESH, procs=0 and livestate=DRIFT with two live, held workers.
 l191='HIMMEL-3269-N191-scorecard-discovery-2026-09-20-RESUME'
 l192='HIMMEL-3273-stop-queue-race-leg192-2026-09-20-RESUME'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/$l191.md"
@@ -1317,9 +1111,6 @@ case "$o3277" in
 esac
 contains 'each doc counts only its own session' "$(t3277 "$l192")" 'procs=1'
 
-# The chief's disproved workaround: hyphenated full-stem labels plus a trailing
-# parenthetical of its own backticked tokens. The parser's label class used to
-# stop at the first hyphen, so no such span ever parsed and DRIFT named the stems.
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-9-odd-name-2026-09-20-RESUME.md"
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
@@ -1327,9 +1118,6 @@ printf '%s\n' '# chief' '' '## Live state' '' \
     > "$W/handover/chief.md"
 contains 'a hyphenated label span parses, trailing backticked prose and all' "$(t3277 "$KP-9-odd-name-2026-09-20-RESUME")" 'livestate=ok'
 
-# A genuinely stale Live state still fires: N192 is held but unnamed (DRIFT). N199
-# is named but the arm does not cover it, so it reads workerset=unarmed,
-# not DRIFT -- the tick has no lock for it. The fix must not make the check unable to fire.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1340,16 +1128,9 @@ contains 'a Live-state worker the arm omits reads workerset=unarmed, not DRIFT' 
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `HIMMEL-9-odd-name-2026-09-20-RESUME:n:t:1`, `HIMMEL-8-gone-2026-09-20-RESUME:n:t:2`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
-# The stale worker is ARMED here: a
-# doc with no lock, so its lock is gone while Live state still names it.
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-8-gone-2026-09-20-RESUME.md"
 contains 'a stale hyphenated label is still DRIFT, not silently dropped' "$(t3277 "$KP-9-odd-name-2026-09-20-RESUME $KP-8-gone-2026-09-20-RESUME")" "livestate=DRIFT:$KP-8-gone-2026-09-20-RESUME"
 
-# --- the legs: line is read for ENTRIES, not for every backtick span.
-# The chief's own explanatory parenthetical named the token `legs:` in
-# backticks; the span pattern only asked for "label chars, a colon, anything",
-# so it matched and read as a phantom worker named "legs" (RED control, pre-fix
-# tick.sh, first fixture below: livestate=DRIFT:workers on two real, held workers).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (each entry is `<worker>:<nonce>:<lock-token>:<pid>`; the `legs:` key, see `'"$KP"'-9`, and `see: this` are prose)' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1361,10 +1142,6 @@ case "$o3280" in
     *) pass 'prose tokens on the legs: line must read neither DRIFT nor MALFORMED' ;;
 esac
 
-# Chiefs quote tick fields and worker names in notes on this line all the time:
-# a colon-then-text span whose first field is NOT a worker label (`procs:2`,
-# `livestate=DRIFT:N192`, `bank:5h30`) is prose, and so is a bare `N191`
-# mention with no colon. Pre-fix, `procs:2` read as a phantom worker "procs".
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (last tick `procs:2`, `bank:5h30`, was `livestate=DRIFT:N192`; `N191` reported LIVE)' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1376,8 +1153,6 @@ case "$q3280" in
     *) pass 'a non-label colon span must read neither DRIFT nor MALFORMED' ;;
 esac
 
-# A genuinely stale Live state still fires with the same prose on the line, and
-# the drift names the stale workers only -- no `legs` phantom among them.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1385,9 +1160,6 @@ printf '%s\n' '# chief' '' '## Live state' '' \
 contains 'a stale Live state with prose on the line is DRIFT naming only real workers' "$(t3277 "$l191 $l192")" 'livestate=DRIFT:N192 '
 contains 'the unarmed worker is named, with no phantom worker beside it' "$(t3277 "$l191 $l192")" 'workerset=STALE:unarmed=N199'
 
-# A malformed-but-entry-shaped span must be REPORTED, never dropped: dropping it
-# trades a phantom for a disappearance (the mirror-image failure facing the other
-# way). Reported by label only -- the span carries a nonce and a lock token.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191`, `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1402,29 +1174,19 @@ case "$m3280" in
     *J-N191-0a1b2c*|*tok-191*) fail 'MALFORMED must not print the span, which carries a nonce and lock token' ;;
     *) pass 'MALFORMED must not print the span, which carries a nonce and lock token' ;;
 esac
-# Every other wrong arity / empty field is the same signal.
 for bad in 'N191:' 'N191:J-N191-0a1b2c' 'N191:J-N191-0a1b2c:tok-191:120:extra' 'N191::tok-191:120' 'N191:J-N191-0a1b2c::120' 'N191:J-N191-0a1b2c:tok-191:'; do
     printf '%s\n' '# chief' '' '## Live state' '' \
         "workers: \`$bad\`, \`N192:J-N192-3d4e5f:tok-192:121\`" 'queue: none' 'last GO: none' 'acked: none' \
         > "$W/handover/chief.md"
     contains "malformed span '$bad' reads MALFORMED, not ok" "$(t3277 "$l191 $l192")" 'livestate=MALFORMED:N191 '
 done
-# Malformed AND stale both surface; the malformed worker is named, so it is not
-# double-reported as a held-but-unnamed DRIFT.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N191:J-N191-0a1b2c:tok-191`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 contains 'a malformed span and a stale worker both surface' "$(t3277 "$l191 $l192")" 'livestate=MALFORMED:N191;DRIFT:N192 '
 
-# --- the legs: BLOCK is read, not just its first line ------------
-# The block is the legs: line(s) plus lines wrapped directly under them, up to
-# the first blank line or the next `field:` line. RED control (pre-fix tick.sh,
-# first fixture below): both workers' locks held (workers=N191:FRESH,N192:FRESH, same
-# output line) and livestate=DRIFT:N192 -- the second line was never parsed.
-# The precondition is asserted on every fixture: a "DRIFT" from a lock that was
-# never held would be a vacuous control.
-wrap_case() {  # wrap_case <desc> <expected livestate=...> <chief doc line>...
+wrap_case() {
     local desc="$1" want="$2" out
     shift 2
     printf '%s\n' '# chief' '' '## Live state' '' "$@" > "$W/handover/chief.md"
@@ -1448,8 +1210,6 @@ wrap_case 'an unindented continuation line is read' 'livestate=ok ' \
 wrap_case 'a wrapped block ended by a blank line is read' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
     '  `N192:J-N192-3d4e5f:tok-192:121`' '' 'queue: none' 'last GO: none' 'acked: none'
-# A wrapped span is judged like any other: malformed reads MALFORMED (by label),
-# a worker named but not held reads DRIFT.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a malformed span on a continuation line reads MALFORMED' 'livestate=MALFORMED:N192 ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
@@ -1458,10 +1218,6 @@ wrap_case 'a malformed span on a continuation line reads MALFORMED' 'livestate=M
 wrap_case 'a worker on a continuation line the arm omits reads workerset=unarmed' 'workerset=STALE:unarmed=N199' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
     '  `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none'
-# The block has an END, and that end reads loudly, not silently: a held worker whose
-# span sits past the blank line (a per-worker detail bullet) or on another field's
-# line is not named BY the block, so it is DRIFT -- the chief's own record was
-# never in the workers block.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a span after the blank line is not an entry (detail bullets may quote one)' 'livestate=DRIFT:N192 ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`' '' \
@@ -1470,20 +1226,11 @@ wrap_case 'a span after the blank line is not an entry (detail bullets may quote
 wrap_case 'a span on the next field: line is not an entry' 'livestate=DRIFT:N192 ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
     'queue: HIMMEL-1 (`N192:J-N192-3d4e5f:tok-192:121`)' 'last GO: none' 'acked: none'
-# A bullet written IMMEDIATELY under the legs: line (no blank between) ends the
-# block at the list marker, so its backtick spans never reach the classifier.
-# Realistic detail-bullet spans -- a file:line cite, a worktree path, a bare sha,
-# a tick.sh:line cite -- must not become entries or MALFORMED labels. This pins
-# the block terminator, not the classifier (the same cite on the legs: line
-# itself is pinned in the cases below).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'prose bullets directly under legs: (no blank line) are not entries or MALFORMED' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
     '- **N192** BLOCKED — see `stuck-playbook.md:408`, `tick.sh:234`, worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`' \
     'queue: none' 'last GO: none' 'acked: none'
-# A successor stub as `chief.sh next` seeds it: the two-line preamble (its
-# format span sits on a `>` line), the predecessor's legs: line verbatim and a
-# decisions: pointer to the bucket file. None of it is a malformed entry.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a seeded stub with a decisions: pointer reads no MALFORMED' 'livestate=ok ' \
     '> **Authority-bearing state, not a summary.** One `<worker>:<nonce>:<lock-token>:<pid>` span per worker.' \
@@ -1491,13 +1238,6 @@ wrap_case 'a seeded stub with a decisions: pointer reads no MALFORMED' 'livestat
     'workers: `N191:J-N191-0a1b2c:tok-191:120` `N192:J-N192-3d4e5f:tok-192:121`' \
     'queue: none' 'last GO: none' 'acked: none' 'board: none yet' 'tracker: none' \
     'decisions: specs/decisions/chief-decisions-2026-10-20.md (latest #91)'
-# --- a `<name>.md:<line>` cite ON the legs: line is prose. RED
-# control (pre-fix tick.sh, first fixture below): both locks held
-# (workers=N191:FRESH,N192:FRESH, asserted by wrap_case) and
-# livestate=MALFORMED:stuck-playbook.md -- worker_label reduces the doc stem
-# `stuck-playbook.md` to `stuck-playbook`, so the cite read as a label-shaped
-# first field with a colon, an invented worker. The four shapes N199 pinned; only
-# the .md cite leaked.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a .md:line cite on the legs: line is prose, not a malformed worker' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `stuck-playbook.md:408`)' \
@@ -1510,20 +1250,14 @@ wrap_case 'a .sh:line cite on the legs: line is prose' 'livestate=ok ' \
 wrap_case 'a worktree path and a bare sha on the legs: line are prose' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
     'queue: none' 'last GO: none' 'acked: none'
-# A worker doc cited by its file name is the same shape (a stem that reduces to N<k>).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a worker-doc .md:line cite on the legs: line is prose' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `'"$KP"'-3273-N192-stop-queue-race-2026-09-20-RESUME.md:12`)' \
     'queue: none' 'last GO: none' 'acked: none'
-# All four cite shapes together, one line -- a chief's real explanatory note.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'all four cite shapes together on the legs: line are prose' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (`stuck-playbook.md:408`, `tick.sh:234`, `.claude/worktrees/fix+himmel-3273-stop-queue-race`, `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
     'queue: none' 'last GO: none' 'acked: none'
-# NEGATIVE CONTROL, and the point of the ticket: the real signal survives. A
-# truncated entry (three fields) under a real worker label still reads MALFORMED by
-# label -- with the cites on the same line, and without them. Quieting the false
-# positive by quieting the label test would read this `ok` (a worker that vanishes).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a truncated entry under a real label still reads MALFORMED beside a .md cite' 'livestate=MALFORMED:N199 ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N199:O-N199-9a03e6f1:120` (see `stuck-playbook.md:408`)' \
@@ -1532,26 +1266,20 @@ wrap_case 'a truncated entry under a real label still reads MALFORMED beside a .
 wrap_case 'a truncated entry under a real label reads MALFORMED with no cite on the line' 'livestate=MALFORMED:N199 ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N199:O-N199-9a03e6f1:120`' \
     'queue: none' 'last GO: none' 'acked: none'
-# Every worker-label spelling that reads MALFORMED today still does, .md in the line or not.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a truncated entry under a lettered successor label still reads MALFORMED' 'livestate=MALFORMED:N38b ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N38b:O-N38b-9a03e6f1:120` (see `chief-template.md:105`)' \
     'queue: none' 'last GO: none' 'acked: none'
-# Every list-marker spelling ends the block: a worker span in the bullet is not an
-# entry, so the held worker it names reads DRIFT (loud), never absent-and-quiet.
 for marker in '- ' '* ' '+ ' '1. ' '  - ' '> ' '# '; do
     # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
     wrap_case "a '$marker' line ends the block" 'livestate=DRIFT:N192 ' \
         'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
         "${marker}N192 detail: \`N192:J-N192-3d4e5f:tok-192:121\`" 'queue: none' 'last GO: none' 'acked: none'
 done
-# One-line behaviour is untouched: prose, MALFORMED and DRIFT read as they did before.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a one-line block with prose still reads ok' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none'
 
-# procs=/models= guard: a HELD worker that matches no census row cannot be told
-# apart from a filter that cannot match, so it must read unknown, never 0/none.
 mk_pgrep_x "$W/bin-3277-none" 103
 g3277="$(PATH="$W/bin-3277-none:$PATH" bash "$SUT" --workers "$l191 $l192")"
 contains 'held workers matching no census row read procs=unknown' "$g3277" 'procs=unknown'
@@ -1560,15 +1288,10 @@ case "$g3277" in
     *'procs=0'*|*'models=none'*) fail 'a matched-nothing filter must not render procs=0 / models=none' ;;
     *) pass 'a matched-nothing filter must not render procs=0 / models=none' ;;
 esac
-# Population-level, not per-worker (chief ruling): when SOME held workers match, the
-# derivation demonstrably works, so the ones that do not are genuinely not
-# running -- count the live ones and NAME the unmatched. One dead worker must never
-# blank the field for the live ones.
 mk_pgrep_x "$W/bin-3277-half" 120
 half3277="$(PATH="$W/bin-3277-half:$PATH" bash "$SUT" --workers "$l191 $l192")"
 contains 'one live + one dead held worker reads a count plus the named unmatched worker' "$half3277" 'procs=1,unmatched=N192 '
 contains 'one live + one dead held worker still buckets the live model' "$half3277" 'models=sonnet:1 '
-# The legacy -legN<k>- spelling, with a slug that itself contains "-worker-" (N194's own doc).
 l194='HIMMEL-3277-tick-worker-identity-legN194-2026-09-20-RESUME'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/$l194.md"
 mkcmdline 123 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3277-N194-tick-worker-identity work
@@ -1576,20 +1299,11 @@ mk_pgrep_x "$W/bin-3277-194" 123
 o194="$(PATH="$W/bin-3277-194:$PATH" bash "$SUT" --workers "$l194")"
 contains 'a -legN<k>- doc with -worker- in its slug resolves to N<k> and its session is counted' "$o194" 'workers=N194:FRESH'
 contains 'a -legN<k>- doc is counted in procs= against the <TICKET>-N<k>-<slug> session' "$o194" 'procs=1 '
-# A worker whose session is live under a name no derivation yields is the same case.
 mkcmdline 122 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3269-worker-of-scorecard work
 mk_pgrep_x "$W/bin-3277-odd" 122
 contains 'a live session under an underivable name reads procs=unknown' "$(PATH="$W/bin-3277-odd:$PATH" bash "$SUT" --workers "$l191")" 'procs=unknown'
-# ...but a worker that is NOT held (wrapped) expects no process: 0 is a real count.
 not_contains 'a wrapped (FREE) worker with no session omits the zero procs count' "$(PATH="$W/bin-3277-none:$PATH" bash "$SUT" --workers "$KP-7-N77-wrapped-2026-09-20-RESUME" 2>/dev/null)" 'procs='
 
-# --- the chief template's own legs: placeholder must not parse.
-# The doc under test is the REAL docs/handover/chief-template.md, not a fixture
-# copy of its line: the template shipped `legs: <none dispatched yet, or
-# `N1:<nonce>:<lock-token>:<pid>`, `N2:…`>`, whose two backtick spans are exactly
-# the entry shape the parser was taught to read. RED control
-# (pre-fix template, this fixture, a chief that has dispatched nothing):
-#   livestate=MALFORMED:N2;DRIFT:N1
 tpl3287="$HERE/../../../docs/handover/chief-template.md"
 awk '/^## Live state$/ { keep = 1 } /^## Compact instructions$/ { keep = 0 } keep' "$tpl3287" > "$W/handover/chief.md"
 contains 'the template Live state section was extracted' "$(cat "$W/handover/chief.md")" 'workers: '
@@ -1599,11 +1313,6 @@ case "$o3287" in
     *MALFORMED*|*DRIFT*) fail "the template placeholder must read neither MALFORMED nor DRIFT (HIMMEL-3287) ($o3287)" ;;
     *) pass 'the template placeholder must read neither MALFORMED nor DRIFT' ;;
 esac
-# The template's other three defects, pinned against its own text. (b) the
-# tick no longer runs as a 30-min Monitor re-arm loop (a test pinned the
-# cap; chief-wait.sh replaced the loop with an event waiter);
-# (c) a bare --workers name resolves against the handover ROOT and reads
-# NOTFOUND; (d) an unquoted --model {{MODEL}} is a zsh glob (claude-opus-5[1m]).
 tick3287="$(grep -F '| tick |' "$tpl3287")"
 step3287="$(awk '/^10\. / { keep = 1 } /^11\. / { keep = 0 } keep' "$tpl3287")"
 contains 'the tick row runs inside the step-10 waiter' "$tick3287" 'Runs inside the step-10 waiter'
@@ -1621,8 +1330,6 @@ case "$tick3287$step3287" in
 esac
 contains 'the --workers example uses absolute paths' "$tick3287" '--workers "{{STATE_DIR}}/<leg1>.md {{STATE_DIR}}/<leg2>.md"'
 contains 'the row says why bare worker doc names fail' "$tick3287" 'resolves against the handover ROOT'
-# A worker doc lives in the chief's bucket, one level under the handover root:
-# the absolute path resolves, the bare name the template used to show does not.
 mkdir -p "$W/handover/bucket3287"
 l3287='HIMMEL-3287-N287-bucketed-2026-09-20-RESUME.md'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/bucket3287/$l3287"
@@ -1635,15 +1342,6 @@ case "$next3287" in
     *) pass 'the /chief next line must not carry an unquoted --model {{MODEL}}' ;;
 esac
 
-# --- one worker set -- a stale --workers arm is an INPUT problem, never
-# worker drift. The ticket's own fixture: a Live state naming THREE workers, a --workers
-# naming TWO, one of them wrapped. N301 is held and armed; N302 and N303 are held
-# and live but were dispatched after the arm (not in --workers); N300 is wrapped (its
-# lock released, its last bullet WRAPPED) and is armed but already gone from Live
-# state. RED control (pre-fix tick.sh, this fixture) read:
-#   workers=N300:FREE,N301:FRESH livestate=DRIFT:N302,N303 procs=1 models=sonnet:1
-# -- a false DRIFT on two healthy workers, procs=1 beside three live workers, N302/N303
-# absent from workers=, and the wrapped worker indistinguishable from a lost lock.
 w3293="HIMMEL-3300-N300-wrapped-2026-09-20-RESUME"
 a3293="HIMMEL-3301-N301-alpha-2026-09-20-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' '- 12:30 WRAPPED — released' > "$W/handover/$w3293.md"
@@ -1672,8 +1370,6 @@ case "$p3293" in
     *N301*|*N300*|*nextleg*|*chief*) fail "the armed worker and the chief must not read unwatched (HIMMEL-3293) ($p3293)" ;;
     *) pass 'the armed worker and the chief session are not unwatched' ;;
 esac
-# The check must still fire on real drift: an ARMED worker whose lock is gone but
-# that Live state still names (N300, wrapped), and a HELD worker Live state omits.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N300:J-N300-aaaaaa:tok-300:1`, `N302:J-N302-3d4e5f:tok-302:131`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1681,8 +1377,6 @@ printf '%s\n' '# chief' '' '## Live state' '' \
 d3293="$(t3293 "$W/handover/$w3293.md $W/handover/$a3293.md")"
 contains 'an armed wrapped worker Live state still names is DRIFT' "$d3293" 'livestate=DRIFT:N300,N301 '
 contains 'a Live-state worker outside the arm is unarmed, not drift, beside real drift' "$d3293" 'workerset=STALE:unarmed=N302'
-# A tick armed with no --workers at all (the Monitors row's own example) can see no
-# lock: every Live-state worker is unarmed, none is drift, and every live worker surfaces.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N301:J-N301-0a1b2c:tok-301:130`, `N302:J-N302-3d4e5f:tok-302:131`, `N303:J-N303-6a7b8c:tok-303:132`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1691,7 +1385,6 @@ n3293="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers '')"
 contains 'no --workers: every Live-state worker is unarmed, none is DRIFT' "$n3293" 'livestate=ok '
 contains 'no --workers: legset names all three as unarmed' "$n3293" 'workerset=STALE:unarmed=N301+N302+N303'
 contains 'no --workers: procs=unknown still surfaces the live workers' "$n3293" 'procs=unknown,unwatched=N301+N302+N303 '
-# An arm that agrees with Live state reports workerset=ok; no Live state section is unknown.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
     'workers: `N301:J-N301-0a1b2c:tok-301:130`' 'queue: none' 'last GO: none' 'acked: none' \
@@ -1701,9 +1394,6 @@ contains 'an agreeing arm still surfaces the live workers outside it' "$(t3293 "
 printf '%s\n' '# chief' '' 'no Live state section in this doc at all' > "$W/handover/chief.md"
 contains 'a chief doc with no Live state section reads workerset=unknown' "$(t3293 "$W/handover/$a3293.md")" 'workerset=unknown'
 
-# --- a live -RESUME session is the watched process of its worker ----
-# The resumed worker's doc is N4304b-...-RESUME; its window runs under the original label
-# (N4304) with -RESUME kept, or under the full doc stem. Either joins to the worker, never unwatched.
 r8424="HIMMEL-8304-N4304b-resumed-2026-10-31-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$r8424.md"
 printf '%s\n' '# chief' '' 'no Live state section in this doc at all' > "$W/handover/chief.md"
@@ -1718,29 +1408,23 @@ mk_pgrep_x "$W/bin-8424" 141
 o8424="$(PATH="$W/bin-8424:$PATH" bash "$SUT" --workers "$W/handover/$r8424.md")"
 contains '8424: a live full-doc-stem session counts as the worker process (procs=1)' "$o8424" ' procs=1 '
 rm -rf "$W/proc/141"
-# negative control: an unrelated -RESUME session is still unwatched
 mkcmdline 142 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-8304-N4399-other-2026-10-31-RESUME work
 mk_pgrep_x "$W/bin-8424" 142
 o8424="$(PATH="$W/bin-8424:$PATH" bash "$SUT" --workers "$W/handover/$r8424.md")"
 contains '8424: an unrelated -RESUME session stays unwatched' "$o8424" 'unwatched=N4399'
 rm -rf "$W/proc/142"
 
-# --- unwatched= is scoped to THIS chief. The worker's environ carries
-# HIMMEL_CONSOLE_NAME (its launching chief); the chief's name is its doc stem. N302 belongs
-# to another LIVE chief (dropped), N303 to this one (kept), N301 is armed.
 mkcmdline 134 claude --model claude-opus-5 -n other-chief work
 mk_pgrep_x "$W/bin-7811" 130 131 132 133 134
 printf 'HOME=/x\0HIMMEL_CONSOLE_NAME=other-chief\0' > "$W/proc/131/environ"
 printf 'HOME=/x\0HIMMEL_CONSOLE_NAME=chief\0' > "$W/proc/132/environ"
 o7811="$(PATH="$W/bin-7811:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains "(7811) another live chief's worker is not unwatched, this chief's is" "$o7811" 'procs=1,unwatched=N303 '
-# This chief is itself a live session (stem "chief"): a worker it owns is still unwatched.
 mkcmdline 135 claude --model claude-opus-5 -n chief work
 mk_pgrep_x "$W/bin-7811b" 130 131 132 133 134 135
 o7811="$(PATH="$W/bin-7811b:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains "(7811) this chief's own worker stays unwatched while this chief is a live session" "$o7811" 'unwatched=N303 '
 rm -f "$W/proc/135/cmdline"
-# A named chief that is no longer a live session (a succession): the worker is inherited.
 printf 'HOME=/x\0HIMMEL_CONSOLE_NAME=gone-chief\0' > "$W/proc/131/environ"
 o7811="$(PATH="$W/bin-7811:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains '(7811) a worker whose named chief is gone stays unwatched (inherited)' "$o7811" 'procs=1,unwatched=N302+N303 '
@@ -1748,19 +1432,8 @@ rm -f "$W/proc/131/environ" "$W/proc/132/environ" "$W/proc/134/cmdline"
 o7811="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains '(7811) a worker with no readable owner stays unwatched (fail open)' "$o7811" 'procs=1,unwatched=N302+N303 '
 
-# --- a resolved FINDING must read differently from an open one.
-# The ticket's case (worker N219, 2026-09-20): a worker raised a FINDING, the chief
-# accepted it the same minute, and tails= kept reading FINDING for the 23 minutes
-# the worker spent doing the authorised work. The vocabulary had no word to retire a
-# finding with, and the derivation took the FIRST marker on the last marker-bearing
-# line, so word order decided the status. RED control (pre-fix tick.sh, the
-# `resolved` case below): tails=N305:FINDING -- for a bullet that says the finding
-# is settled. Fix: RESOLVED joins the vocabulary and the bullet's status is its
-# highest-precedence marker (WRAPPED > READY > RESOLVED > BLOCKED > HALTED >
-# FINDING > LIVE), matched as a whole word. (the leading-marker rule superseded the precedence
-# half: the status is the bullet's leading marker; see the block below.)
 d3305="$W/handover/HIMMEL-3305-N305-resolved-2026-09-20-RESUME.md"
-tail3305() {  # tail3305 <bullet>... -- the tails= entry of a worker doc holding these bullets
+tail3305() {
     printf '%s\n' '# worker' '- 19:40 LIVE — working' "$@" > "$d3305"
     bash "$SUT" --workers "$d3305" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'
 }
@@ -1768,27 +1441,16 @@ open3305='- 19:51 FINDING premises refuted (the chief has not answered yet)'
 res3305='- 19:52 RESOLVED — FINDING accepted by the chief, back to work'
 contains 'an open FINDING still reads FINDING' "$(tail3305 "$open3305")" 'N305:FINDING'
 contains 'a resolved FINDING reads RESOLVED, not FINDING' "$(tail3305 "$open3305" "$res3305")" 'N305:RESOLVED'
-# The newest marker-bearing bullet still wins: work after the ruling reads as work,
-# and a new finding after a resolved one reads as open again.
 contains 'a LIVE bullet after the resolution reads LIVE' "$(tail3305 "$open3305" "$res3305" '- 20:05 LIVE — PR open, CI running')" 'N305:LIVE'
 contains 'a second FINDING after a resolved one reads FINDING' "$(tail3305 "$open3305" "$res3305" '- 20:20 FINDING the base moved under the diff')" 'N305:FINDING'
-# Word order must not decide the status: the LEADING marker does (it
-# replaced the highest-precedence-anywhere rule). RESOLVED first reads RESOLVED
-# however many other markers the sentence names; LIVE first reads LIVE.
 contains 'RESOLVED before FINDING and LIVE reads RESOLVED' "$(tail3305 '- 20:10 RESOLVED FINDING, back to LIVE')" 'N305:RESOLVED'
 contains 'LIVE before FINDING and RESOLVED reads LIVE, the leading marker' "$(tail3305 '- 20:10 LIVE again, FINDING RESOLVED')" 'N305:LIVE'
 contains 'READY first reads READY though the text names BLOCKED' "$(tail3305 '- 20:30 READY 999 abc GREEN (was BLOCKED)')" 'N305:READY'
 contains 'BLOCKED first reads BLOCKED though the text names READY' "$(tail3305 '- 20:30 BLOCKED cleared, now READY 999 abc GREEN')" 'N305:BLOCKED'
 contains 'WRAPPED first reads WRAPPED though the text names READY' "$(tail3305 '- 21:00 WRAPPED — merged after READY and GO')" 'N305:WRAPPED'
-# A marker is a whole word: UNRESOLVED (a routine CR-thread count) is not RESOLVED.
 contains 'UNRESOLVED is not the RESOLVED marker' "$(tail3305 '- 20:00 LIVE — 2 UNRESOLVED threads')" 'N305:LIVE'
-# SHIPPED and MERGED stay OUT of the vocabulary: a bullet carrying only a coined
-# word has no marker, so the tick reads the last real one. worker-preface.md tells a
-# worker between GREEN and READY to report LIVE for exactly this reason.
 contains 'a coined SHIPPED bullet is invisible to the tick' "$(tail3305 "$open3305" '- 20:05 SHIPPED to PR 999')" 'N305:FINDING'
 contains 'a LIVE bullet is how a worker between GREEN and READY reports' "$(tail3305 "$open3305" '- 20:05 LIVE — SHIPPED to PR 999, watching CI')" 'N305:LIVE'
-# The tick's regex and the documented vocabulary change TOGETHER: a marker workers
-# are not told to write is not a fix, and one the tick does not parse is worse.
 repo3305="$(cd "$HERE/../../.." && pwd)"
 for pref3305 in worker-preface.md worker-preface-claudex.md; do
     # shellcheck disable=SC2016  # backtick-quoted marker, literal doc text
@@ -1797,16 +1459,8 @@ done
 # shellcheck disable=SC2016  # backtick-quoted markers, literal doc text
 contains 'worker-preface.md says SHIPPED and MERGED are not markers' "$(cat "$repo3305/docs/handover/worker-preface.md")" '`SHIPPED` and `MERGED` are deliberately not in the'
 
-# --- a bullet's status is its LEADING token, never a word in its text.
-# The ticket's case (worker N293, 2026-09-21): the newest bullet was
-# `- 23:47 LIVE — … Judgment call, not a FINDING: …`; the derivation took the
-# highest-precedence marker anywhere in the bullet, so tails= read FINDING and the
-# board listed the worker under "Needs the chief". RED control (pre-fix tick.sh, the
-# `not a FINDING` case below): tails=N393:FINDING. Fix: the status is the marker the
-# bullet STARTS with (`- [HH:MM] <MARKER>`); a bullet that does not start with one
-# is invisible, like a coined SHIPPED.
 d3393="$W/handover/HIMMEL-3393-N393-leading-token-2026-09-21-RESUME.md"
-tail3393() {  # tail3393 <bullet>... -- the tails= entry of a worker doc holding these bullets
+tail3393() {
     printf '%s\n' '# worker' '- 23:00 LIVE — working' "$@" > "$d3393"
     bash "$SUT" --workers "$d3393" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'
 }
@@ -1820,15 +1474,9 @@ contains 'a FINDING retired by a leading RESOLVED reads RESOLVED' "$(tail3393 '-
 contains 'a leading RESOLVED that names FINDING and LIVE reads RESOLVED' "$(tail3393 '- 23:50 RESOLVED — FINDING accepted, back to LIVE')" 'N393:RESOLVED'
 contains 'a bullet without a time still reads its leading marker' "$(tail3393 '- FINDING — no time stamp')" 'N393:FINDING'
 contains 'a bold leading marker reads as that marker' "$(tail3393 '- **WRAPPED.** merged, lock released')" 'N393:WRAPPED'
-# A bullet that leads with prose carries no status: the tick reads the last real one.
 contains 'a bullet leading with prose is invisible to the tick' "$(tail3393 '- 23:47 FINDING — needs a ruling' '- 23:48 Sent the FINDING to the chief, will report READY once it rules')" 'N393:FINDING'
 contains 'a marker glued to a longer word is not a marker' "$(tail3393 '- 23:47 FINDINGS pending, no marker here')" 'N393:LIVE'
 
-# --- a worker holding at READY behind a LIVE-led bullet must read READY (only LIVE-led
-# bullets are promoted; any other leading marker keeps its own word).
-# N2524 (10-17) held READY on PR 3002 behind `LIVE — holding at READY for GO`; a
-# claudex worker cannot SendMessage, so the doc bullet is its only channel, and tails=
-# read LIVE for ~40 minutes. RED control (pre-fix tick.sh): tails=N393:LIVE.
 sha6154=0123456789abcdef0123456789abcdef01234567
 contains 'a LIVE bullet "holding at READY" reads READY' "$(tail3393 '- 23:47 LIVE — holding at READY for GO')" 'N393:READY'
 contains 'a LIVE bullet naming READY <pr> <full head> reads READY' "$(tail3393 "- 23:47 LIVE — sent READY 3002 $sha6154 GREEN, waiting")" 'N393:READY'

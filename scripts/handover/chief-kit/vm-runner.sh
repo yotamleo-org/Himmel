@@ -27,8 +27,6 @@
 #
 set -u
 
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced before the seam guard.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -70,7 +68,6 @@ vmrun_want() {
     printf '%s\n' "$w"
 }
 
-# ensure_clone <i> — himmel-ci-<i> exists, as a linked clone of the baked VM.
 ensure_clone() {
     local i="$1" name
     name="himmel-ci-$i"
@@ -94,8 +91,6 @@ ensure_clone() {
     fail() { die "$1"; }
     vm_env_init
     vm_lock_acquire_waiting "$name" || die "could not take the vm-lock on $name"
-    # Any exit while the lock is held (vm_clone_ensure failing, die, a signal)
-    # releases it; the trap clears before the normal release.
     # shellcheck disable=SC2064
     trap "vm_lock_release '$name'" EXIT
     if ! vm_clone_ensure "$SNAPSHOT"; then
@@ -105,12 +100,10 @@ ensure_clone() {
     vm_lock_release "$name"
 }
 
-# sed_esc <text> — text safe as a sed replacement with the # delimiter.
 sed_esc() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
 
 install_unit() {
     mkdir -p "$UNIT_DIR" || die "cannot create $UNIT_DIR"
-    # The units get the controller's repo and stop file, so on/off and the loops agree.
     sed -e "s#@REPO_ROOT@#$(sed_esc "$REPO_ROOT")#g" -e "s#@REPO@#$(sed_esc "$REPO")#g" -e "s#@STOP_FILE@#$(sed_esc "$STOP_FILE")#g" -e "s#@JOB_MAX@#$(sed_esc "$JOB_MAX")#g" \
         "$REPO_ROOT/scripts/vm/ci-runner/$UNIT_PREFIX@.service" \
         > "$UNIT_DIR/$UNIT_PREFIX@.service" || die "cannot write the unit template"
@@ -145,15 +138,12 @@ cmd_on() {
         systemctl --user start "$UNIT_PREFIX@$i.service" || { cmd_off >/dev/null; die "could not start $UNIT_PREFIX@$i — switched off again"; }
         i=$((i + 1))
     done
-    # Type=simple: a start that returns 0 can still die at once on a config or
-    # policy refusal. One settle, then every unit must be up, or roll back.
     sleep "${HIMMEL_VM_RUNNER_SETTLE:-5}"
     i=1
     while [ "$i" -le "$vms" ]; do
         unit_active "$i" || { cmd_off >/dev/null; die "$UNIT_PREFIX@$i exited right after start (see journalctl --user -u $UNIT_PREFIX@$i) — switched off again"; }
         i=$((i + 1))
     done
-    # A lower --vms than the last run: stop the units above the requested count.
     while [ "$i" -le "$MAX_VMS" ]; do
         if ! systemctl --user stop "$UNIT_PREFIX@$i.service" 2>/dev/null && unit_active "$i"; then
             cmd_off >/dev/null
@@ -166,7 +156,6 @@ cmd_on() {
 
 cmd_off() {
     local i=1 rc=0
-    # Variable first: routed jobs fall back to hosted runners at once.
     if ! bounded gh variable set "$VAR" --repo "$REPO" --body off >/dev/null; then
         echo "vm-runner: WARNING could not set $VAR=off on $REPO — the stop file and units still go down" >&2
         rc=1
@@ -187,15 +176,12 @@ cmd_off() {
     return "$rc"
 }
 
-# unit_journal <i> — the unit's recent log, one `<epoch> <message>` per line.
-# Returns 1 when journalctl itself fails, so "unreadable" is not read as "no lines yet".
 unit_journal() {
     local raw
     raw="$(journalctl --user -u "$UNIT_PREFIX@$1.service" -o short-unix --no-pager -n 2000 2>/dev/null)" || return 1  # swallow-ok: only stderr text is dropped; the exit status is returned, callers fail closed
     printf '%s\n' "$raw" | sed -n 's/^\([0-9][0-9]*\)\.[0-9]* [^ ]* [^ ]*: \(.*\)$/\1 \2/p'
 }
 
-# unit_job <i> — `idle`, or `<age seconds>` since the in-flight job's runner registered.
 unit_job() {
     local reg fin now
     reg="$(unit_journal "$1" | awk '/ci-runner: runner [0-9]+ registered on/ { t = $1 } END { print t }')"
@@ -210,10 +196,6 @@ unit_last_error() {
     unit_journal "$1" | grep -E 'ci-runner: ' | grep -vE 'registered on|done \(rc=0|deregistered' | tail -n 1 | cut -d' ' -f2-
 }
 
-# unit_failing <i> — true when the newest `ci-runner:` line is an error, so the
-# loop is up but minting nothing. Ephemeral runners register only while a job
-# runs, so GitHub's runner count cannot say this; the journal can. An
-# unreadable journal is failing too: nothing can be vouched for.
 unit_failing() {
     local last jr
     jr="$(unit_journal "$1")" || return 0
@@ -221,12 +203,6 @@ unit_failing() {
     [ -n "$last" ] && ! printf '%s\n' "$last" | grep -qE 'registered on|done \(rc=0|deregistered'
 }
 
-# runner_counts — "<busy> <online>" from ONE gh call, cached: the himmel-vm
-# runners GitHub reports busy, and the himmel-vm runners it reports online
-# (the ground truth the unit count is checked against; an unrelated runner
-# must not mask them). Prints nothing and caches nothing when GitHub is
-# unreadable, so the caller fails closed. Read every page under one timeout:
-# unrelated runners can fill earlier pages before the himmel-vm runners.
 runner_counts() {
     local f="$STATE_DIR/tick-vmrun-cache" now ts busy online val
     now="$(date +%s)"
@@ -243,10 +219,8 @@ runner_counts() {
     printf '%s\n' "$val"
 }
 
-# tick_token — off | ok:<up>/<want>,busy=<n> | DISAGREE:<up>/<want>,online=<n> | DEAD | STUCK | FAILING
 tick_token() {
     local var up=0 want i=1 stuck=0 failing=0 expect=0 j counts busy online
-    # Never set up on this station: no gh call, nothing to report.
     [ -e "$UNIT_DIR/$UNIT_PREFIX@.service" ] || { echo off; return; }
     var="$(vmrun_var)" || var=""
     want="$(vmrun_want)"
@@ -259,11 +233,6 @@ tick_token() {
         fi
         i=$((i + 1))
     done
-    # An unreadable variable (gh down, auth) with a unit up is judged as on, so
-    # DEAD/STUCK stay visible; an explicit off with a unit up is a shutdown.
-    # Unreadable with no unit up: the variable may still be on (a gh outage also
-    # stops the loops), so never say off. No stop file means the operator turned
-    # it on: DEAD. A stop file means it was turned off: unknown.
     if [ "$var" != on ] && [ -n "$var" ]; then echo off; return; fi
     if [ -z "$var" ] && [ "$up" -eq 0 ]; then
         if [ -e "$STOP_FILE" ]; then echo unknown; else echo DEAD; fi
@@ -272,11 +241,6 @@ tick_token() {
     if [ "$up" -eq 0 ]; then echo DEAD; return; fi
     if [ "$stuck" -eq 1 ]; then echo STUCK; return; fi
     if [ "$failing" -eq 1 ]; then echo FAILING; return; fi
-    # The unit count is this station's claim; GitHub's online-runner count is
-    # the check. An unreadable count is never ok. A loop mints its JIT runner
-    # late and deletes it after each job, so zero online is normal between jobs:
-    # it disagrees only when fewer runners are online than units with a registered,
-    # unfinished runner that has had CACHE_TTL + 60 s to connect (expect).
     counts="$(runner_counts)"
     if [ -z "$counts" ]; then echo FAILING; return; fi
     read -r busy online <<< "$counts"
@@ -307,7 +271,6 @@ cmd_status() {
     done
 }
 
-# doctor — rows for himmel-doctor C64: runner health, snapshot, NAT, policy.
 cmd_doctor() {
     local vbm="${VBOXMANAGE_PATH:-/usr/bin/VBoxManage}" var tok policy i info
     [ -x "$vbm" ] || command -v "$vbm" >/dev/null 2>&1 || { printf 'OK\tC64-vm-runner\tVirtualBox not installed (runner skipped)\n'; return; }

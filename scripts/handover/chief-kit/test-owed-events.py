@@ -24,7 +24,7 @@ class DueEvents(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.b = Path(self.tmp.name)
-        self.now = 1794873600  # 2026-11-17 00:00 UTC, hand-checked by-date boundary
+        self.now = 1794873600
 
     def owe(self, *args):
         return subprocess.check_output(['bash', str(HERE / 'owe.sh'), *args, '--bucket', str(self.b)], text=True).strip()
@@ -99,11 +99,8 @@ class DueEvents(unittest.TestCase):
         notes = self.step_due()
         self.assertEqual(len(notes), 1, 'an overdue step notifies once')
         self.assertEqual((notes[0]['source_id'], first['pending'], first['stale_ids']), (step, [notes[0]['id']], [step]))
-        # NOT acknowledged: no second notification row, but the one notification stays pending on every evaluation (the consumer's
-        # re-wake interval, not this projection, decides how often it is delivered again)
         self.settle_notification(step, [notes[0]['id']])
         self.assertEqual(len(self.step_due()), 1)
-        # acknowledged: the same unchanged step is silent on every later evaluation
         self.owe('close', '--id', notes[0]['id'], '--key', 'delivered')
         for _ in range(3):
             result = self.run_events()
@@ -117,14 +114,13 @@ class DueEvents(unittest.TestCase):
         first = self.step_due()[0]
         self.owe('close', '--id', first['id'], '--key', 'delivered')
         self.settle_notification(step, [])
-        # the owed ledger cannot edit a row: a changed owner is a new row that replaces the old one
         self.owe('close', '--id', step, '--key', 'HIMMEL-10210')
         owner = self.owed_step('run the accepted action', 'chief')
         result = self.run_events()
         notes = self.step_due()
         self.assertEqual(len(notes), 2, 'a changed owner produces exactly one new notification')
         self.assertEqual((notes[1]['source_id'], result['pending']), (owner, [notes[1]['id']]))
-        self.settle_notification(owner, [notes[1]['id']])  # repeated evaluations in between add none
+        self.settle_notification(owner, [notes[1]['id']])
         self.assertEqual(len(self.step_due()), 2)
         self.owe('close', '--id', notes[1]['id'], '--key', 'delivered')
         self.settle_notification(owner, [])
@@ -144,12 +140,12 @@ class DueEvents(unittest.TestCase):
         old = self.owed_step('run the accepted action', 'worker')
         self.run_events()
         self.owe('close', '--id', self.step_due()[0]['id'], '--key', 'delivered')
-        new = self.owed_step('run the accepted action', 'chief')  # the old row is left open and overdue
+        new = self.owed_step('run the accepted action', 'chief')
         result = self.run_events()
         notes = self.step_due()
         self.assertEqual([n['source_id'] for n in notes], [old, new])
         self.assertEqual(result['pending'], [notes[1]['id']])
-        self.assertEqual(result['stale_ids'], [new])  # the acknowledged old row is silent, though it stays open and overdue
+        self.assertEqual(result['stale_ids'], [new])
         self.settle_notification(new, [notes[1]['id']])
 
     def proof_wakes(self):

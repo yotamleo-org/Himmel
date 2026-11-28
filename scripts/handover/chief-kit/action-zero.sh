@@ -72,12 +72,9 @@ done
 if [ -z "$doc" ] || [ -z "$root" ]; then usage; fi
 ql="$repo/scripts/handover/queue-lock.sh"
 
-# Resolved in a subshell so no source edge makes shellcheck-pr-range lint
-# timeout-bin.sh's consumers (check-ci-watch.sh) without their own sources.
 tb_lib="$repo/scripts/lib/timeout-bin.sh"
 _TIMEOUT_BIN="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$tb_lib" 2>/dev/null)"
 bank_t="${ACTION_ZERO_BANK_TIMEOUT:-60}"; doctor_t="${ACTION_ZERO_DOCTOR_TIMEOUT:-120}"; workers_t="${ACTION_ZERO_WORKERS_TIMEOUT:-60}"
-# bounded <name> <secs> <cmd...>: output on stdout; a timeout prints the TIMEOUT line.
 bounded() {
     local name="$1" secs="$2" brc; shift 2
     if [ -z "${_TIMEOUT_BIN:-}" ]; then
@@ -175,7 +172,6 @@ EOF
 if [ "$lockonly" -eq 0 ]; then
     echo "== LOCKS (swept at the root)"
     env HANDOVER_DIR="$root" bash "$ql" status --sweep "$root" 2>&1; swrc=$?
-    # Exit 20 means locks were flagged: the listing above is the result.
     [ "$swrc" -eq 0 ] || [ "$swrc" -eq 20 ] || echo "unavailable"
 
     echo "== HEAD"

@@ -143,7 +143,6 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 # shellcheck source=../../lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
 # shellcheck source=session-pid.sh
@@ -181,7 +180,6 @@ elif [ "${1:-}" = --chief ]; then
     CHIEF_MODE=1; shift
 fi
 
-# Only successful close exits retire the worker; refusals and failed pruning keep it.
 close_success() {
     if [ -n "$FLEET_MANIFEST" ] && ! bash "$HERE/fleet-manifest.sh" remove "$FLEET_MANIFEST" "$DOC"; then
         echo "close-wrapped-worker: session closed but fleet manifest update failed: $FLEET_MANIFEST" >&2
@@ -190,7 +188,6 @@ close_success() {
     exit 0
 }
 
-# ---------- --sweep: close every finished worker in the manifest ----------
 if [ "$SWEEP_MODE" -eq 1 ]; then
     if [ -z "$FLEET_MANIFEST" ] || [ "$#" -ne 0 ] || [ ! -r "$FLEET_MANIFEST" ]; then
         usage
@@ -207,7 +204,6 @@ if [ "$SWEEP_MODE" -eq 1 ]; then
             0) sw_closed=$((sw_closed + 1))
                if [ "$CHECK_MODE" -eq 1 ]; then echo "sweep: would close $sw_doc"; else echo "sweep: closed $sw_doc"; fi ;;
             3|4) sw_skipped=$((sw_skipped + 1))
-                 # a doc that reads WRAPPED further down but whose Results tail is not would strand its window silently
                  case "$sw_out" in *"not the worker's tail"*) echo "sweep: skipped $sw_doc (rc=$sw_rc): $(printf '%s\n' "$sw_out" | tail -n 1)" ;; esac ;;
             *) sw_refused=$((sw_refused + 1)); echo "sweep: refused $sw_doc (rc=$sw_rc): $(printf '%s\n' "$sw_out" | tail -n 1)" ;;
         esac
@@ -285,13 +281,6 @@ elif ! bash "$HERE/../queue-lock.sh" status "$DOC" >/dev/null 2>&1; then
     exit 3
 fi
 
-# a worker relaunched under a -RESUME session has two docs, the original and
-# <stem>-RESUME.md, and WRAPPED may land on either. The sibling's lock must be free too.
-# The resumed worker's label carries a successor letter (N4426b), so the sibling is found by
-# the label with and without it: a RESUME doc looks for the original (letter dropped, with and
-# without -RESUME); an original looks for <stem>-RESUME.md, else the one -N<k>[a-z]-...-RESUME.md
-# successor (more than one is refused). A leg-named RESUME doc whose original has no leg and a
-# date finds no candidate by name: the one same-ticket, same-worker doc that names it is the original.
 # shellcheck source=scripts/lib/worker-identity.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/worker-identity.sh"; then
@@ -364,12 +353,6 @@ if ! . "$HERE/../../lib/worker-tail-status.sh"; then
     exit 1
 fi
 
-# resume_evidence <original doc> <resume doc>: success only on a record that nothing but the resumed
-# worker writes. In the original's `## Results` section: the hand-off is the first WRAPPED at or after
-# the first bullet naming the resume doc's stem; after it comes a LIVE carrying a release token
-# (`<host>-pid<N>`) other than the last LIVE token before the hand-off, then a WRAPPED. A bullet that
-# merely names the stem, a later marker of any kind, and file mtimes (a launch, a bus adopt and a vault
-# pull all rewrite them) prove nothing about a successor that has just started.
 resume_evidence() {
     local stem lab
     stem=$(basename "$2" .md)
@@ -409,12 +392,6 @@ successor_own_evidence() {
         END { exit !live }' "$1" && [ "$(doc_tail_status "$1")" = WRAPPED ]
 }
 
-# results_tail_status <doc>: the doc's tail status read from its `## Results` section and the ruling sections
-# the writers add after it (`## Chief Rulings`, `## Console Rulings`), through the one marker parser
-# (worker_tail_status). append-results.sh inserts at the end of the last of these sections, so once inbox-send
-# adds a ruling section the worker's later bullets sit below it and still count; a bullet in any other later section (a
-# `## Notes` line that mentions WRAPPED) never reads as the worker's tail. Prints `nosection` for a doc with
-# no Results heading (a legacy doc: the whole-file tail stands). Returns 1 when the text cannot be copied.
 results_tail_status() {
     local tmp out
     if ! grep -qE '^## Results( |$)' "$1" 2>/dev/null; then printf 'nosection'; return 0; fi
@@ -424,8 +401,6 @@ results_tail_status() {
     printf '%s' "$out"
 }
 
-# doc_tail_status <doc>: the status the close gates read for a doc - its Results tail (results_tail_status),
-# or the whole-file tail for a legacy doc with no Results heading. Returns 1 when the doc cannot be read.
 doc_tail_status() {
     local rt
     rt=$(results_tail_status "$1") || return 1
@@ -459,15 +434,13 @@ if ! last_marker=$(doc_tail_status "$DOC"); then
 fi
 [ "$FINISHED_MODE" -eq 0 ] || last_marker=WRAPPED
 if [ -z "$NAMED_SUCCESSOR" ] && [ "$CHIEF_MODE" -eq 0 ] && worker_terminal_tail "$last_marker" free; then last_marker=WRAPPED; fi
-tail_doc="$DOC"   # the doc last_marker is read from
+tail_doc="$DOC"
 PREDECESSOR=0
 ORPHAN_RESUME=0
 if [ -n "$NAMED_SUCCESSOR" ]; then
     case "$last_marker" in
         WRAPPED) PREDECESSOR=1 ;;
         BLOCKED)
-            # a BLOCKED tail closes only when that bullet is itself the hand-off (not negated); a later
-            # ordinary BLOCKED (waiting on CI) is a working worker
             if worker_handoff_tail "$DOC"; then PREDECESSOR=1; fi ;;
     esac
 fi
@@ -479,9 +452,6 @@ if [ -n "$SIB_DOC" ] && [ "$PREDECESSOR" -eq 0 ]; then
     fi
     [ "$res_marker" != nosection ] || res_marker=""
     if [ -z "$res_marker" ]; then
-        # the resumed worker has written nothing of its own yet, so it may be a successor that has just
-        # started: only the successor's own record on the original (a LIVE with a new release token,
-        # then its WRAPPED, after the hand-off) lets either doc close
         if ! resume_evidence "$sib_orig" "$sib_res"; then
             if [[ $DOC != *-RESUME.md ]] && [ "$last_marker" = WRAPPED ]; then
                 ORPHAN_RESUME=1
@@ -503,14 +473,11 @@ if [ -n "$SIB_DOC" ] && [ "$PREDECESSOR" -eq 0 ]; then
             last_marker=WRAPPED
         fi
     elif [ "$res_marker" != "WRAPPED" ] && [[ $DOC != *-RESUME.md ]]; then
-        # an original doc's WRAPPED is stale once its -RESUME doc reports anything newer than WRAPPED
         echo "close-wrapped-worker: refusing - the sibling doc $SIB_DOC last Results marker-bullet is '$res_marker', not WRAPPED" >&2
         exit 4
     fi
 fi
 if [ "$last_marker" != "WRAPPED" ] && [ "$PREDECESSOR" -eq 0 ]; then
-    # the whole-file tail can still read WRAPPED: a bullet in a section after Results that is not a ruling section
-    # (a ## Notes line naming WRAPPED) is no worker tail, and a sweep must say so rather than strand the window
     if [ "$(worker_tail_status "$tail_doc")" = WRAPPED ]; then
         echo "close-wrapped-worker: refusing - the ## Results tail of $tail_doc (with its Chief/Console Rulings sections) is '${last_marker:-<none>}', not WRAPPED: a WRAPPED in any other later section is not the worker's tail" >&2
         exit 4
@@ -519,9 +486,6 @@ if [ "$last_marker" != "WRAPPED" ] && [ "$PREDECESSOR" -eq 0 ]; then
     exit 4
 fi
 
-# Proof evidence debt survives both TERM and CLOSED-ALREADY manifest retirement.
-# --check reads the contract without writing, and predecessor chiefs are outside
-# the proof-worker contract. One shared recorder owns normal-event and sweep data.
 if [ "$CHIEF_MODE" -eq 0 ] && [ "$FINISHED_MODE" -eq 0 ]; then
     proof_args=(--bucket "$(dirname "${FLEET_MANIFEST:-$DOC}")" --doc "$tail_doc" --label "$(worker_label "$tail_doc")")
     [ "$CHECK_MODE" -eq 0 ] || proof_args+=(--dry-run)
@@ -532,18 +496,6 @@ if [ "$CHIEF_MODE" -eq 0 ] && [ "$FINISHED_MODE" -eq 0 ]; then
 fi
 
 # git-env-ok: every git call below goes through sc_git, which runs under env -u GIT_DIR/GIT_WORK_TREE/GIT_COMMON_DIR/GIT_INDEX_FILE
-# (the remote refresh inlines the same scrub because it also runs under timeout, and
-# adds core.hooksPath=/dev/null so a clone-planted hook never runs under the chief)
-# A clone in a session scratchpad is deleted when its session ends. A
-# WRAPPED doc that names such a clone still holding commits on no remote is losing
-# that work: refuse the close (the chief sends the worker back to push it to a
-# staging branch or move it under ~/.himmel/scratch). A clone already gone cannot
-# be checked and is skipped.
-# A named path may sit below the clone (a file) or above it (a parent holding
-# clones): walk up to the nearest existing directory, take the nearest ancestor
-# holding a .git (git need not work there: a broken clone still refuses below)
-# and any repo up to three levels below it. --all counts a detached HEAD too (a
-# rebase in progress leaves its commits there); a scan or git failure refuses.
 sc_git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git "$@"; }
 sc_grep_rc=0
 scratch_raw=$(grep -oE '[^[:space:]`"'"'"'()<>,;*]*/claude-[0-9]+/[^/[:space:]]+/[^/[:space:]]+/scratchpad/[^[:space:]`"'"'"'()<>,;*]+' "$DOC") || sc_grep_rc=$?
@@ -558,7 +510,6 @@ fi
 scratch_clones=""
 while IFS= read -r sc_orig; do
     [ -n "$sc_orig" ] || continue
-    # a path ending a sentence ("...scratchpad/fork.") carries prose punctuation: check it as written and stripped
     sc_stripped="$sc_orig"
     while :; do case "$sc_stripped" in *[.:!?]) sc_stripped="${sc_stripped%?}" ;; *) break ;; esac; done
     for sc_path in "$sc_orig" "$sc_stripped"; do
@@ -590,12 +541,7 @@ if ! scratch_clones=$(printf '%s' "$scratch_clones" | sort -u); then
 fi
 while IFS= read -r sc_dir; do
     [ -n "$sc_dir" ] || continue
-    # The clone's remote-tracking refs may be stale: a branch deleted or rewound on the
-    # remote since the last fetch would hide commits that no longer exist there. Refresh
-    # them first (pruning), bounded; a failed or timed-out refresh refuses. Each remote is
-    # fetched by name: --all skips a remote set to remote.<name>.skipFetchAll.
     sc_fetch_err=""
-    # GNU timeout treats 0 as "no limit": the bound must be a positive integer.
     sc_fetch_timeout="${CLOSE_WRAPPED_WORKER_FETCH_TIMEOUT:-30}"
     case "$sc_fetch_timeout" in
         ''|*[!0-9]*) sc_fetch_timeout=0 ;;
@@ -659,17 +605,9 @@ if ! . "$HERE/close-facts.sh"; then
 fi
 
 ident=$(worker_identity "$DOC")
-# worker_identity's names strip -RESUME, but a
-# chief may launch a worker's session under the FULL doc stem (-RESUME and
-# date intact) - accept that shape too, locally here (not in worker-identity.sh,
-# which other callers rely on for the stripped forms).
 doc_stem="$(basename "$DOC" .md)"
 names=",${ident#*$'\t'},${doc_stem},"
-own_names="$names"   # the doc's own label; names added below are derived from its predecessor or sibling
-# A RESUME doc's label carries a successor suffix (N3731c) but the window
-# still runs under the ORIGINAL worker's session name (...-N3731-...). Add each name with
-# the suffix dropped from its worker token (the -legN3731c form too); a live N3731b session
-# keeps its own name and never matches, and only a RESUME doc claims its predecessor's window.
+own_names="$names"
 orig_names=""
 if [ "$PREDECESSOR" -eq 0 ] && [[ $DOC == *-RESUME.md && ${ident%%$'\t'*} =~ ^(N[0-9]+)[a-z]+$ ]]; then
     orig_label="${BASH_REMATCH[1]}"
@@ -680,8 +618,6 @@ if [ "$PREDECESSOR" -eq 0 ] && [[ $DOC == *-RESUME.md && ${ident%%$'\t'*} =~ ^(N
     set +f
     names="$names${orig_names#,},"
 fi
-# the resumed worker's window is named <stem>-RESUME (the original doc's stem plus
-# -RESUME), or carries the sibling doc's own names (its b-suffixed label included).
 if [ "$PREDECESSOR" -eq 0 ] && [[ $DOC != *-RESUME.md ]]; then
     ident_names="${ident#*$'\t'}"
     set -f
@@ -735,7 +671,6 @@ match_sessions() {
         [ -n "$pid" ] || continue
         case "$name" in '#'*) continue ;; esac
         if pid_is_siblings_window "$pid"; then continue; fi
-        # An original and its -r<N> relaunch both alive remain ambiguous.
         base_name=$(printf '%s' "$name" | sed -E 's/-r[0-9]+$//')
         case "$names" in
             *",${name},"*|*",${base_name},"*)
@@ -781,9 +716,6 @@ if [ "$ORPHAN_RESUME" -eq 1 ] && resume_session_live; then
     exit 4
 fi
 match_sessions
-# A named hand-off closes the predecessor by its OWN names, never the successor's.
-# If only a legacy resumed window remains, its completed run must be proven before
-# broadening the names. A hand-off alone never signals a booting/live successor.
 if [ "$PREDECESSOR" -eq 1 ] && [ "$match_count" -eq 0 ]; then
     if [ "$last_marker" != WRAPPED ] || { ! resume_evidence "$DOC" "$NAMED_SUCCESSOR" && ! successor_own_evidence "$NAMED_SUCCESSOR"; }; then
         echo "close-wrapped-worker: refusing - no predecessor session and no completed successor evidence" >&2
@@ -804,9 +736,6 @@ if [ "$PREDECESSOR" -eq 1 ] && [ "$match_count" -eq 0 ]; then
     match_sessions
 fi
 
-# The lock is free and the tail says WRAPPED (both proven above), and no session
-# runs under any of the worker's names: the window already exited. That is a close, not a
-# refusal. A predecessor chief keeps the refusal (chief-wait.sh reads its rc 5).
 if [ "$match_count" -eq 0 ] && [ "$CHIEF_MODE" -eq 0 ]; then
     if [ "$FINISHED_MODE" -eq 1 ] && ! bash "$HERE/../queue-lock.sh" status "$DOC" >/dev/null 2>&1; then
         echo "close-wrapped-worker: refusing --finished - no live session matched the worker's names but the queue lock on $DOC is held, so the worker may run under a name this doc does not derive" >&2
@@ -822,9 +751,6 @@ if [ "$match_count" -eq 0 ] && [ "$CHIEF_MODE" -eq 0 ]; then
     close_success
 fi
 
-# A predecessor and its successor both still open: exactly one runs under this
-# doc's own label, the other matched only through a name derived from the predecessor or sibling doc.
-# That one is this worker's window; any other pair (both own, both derived, one by session id) stays ambiguous.
 if [ "$match_count" -eq 2 ] && [ "$name_count" -eq 2 ] && [ "$own_count" -eq 1 ]; then
     echo "close-wrapped-worker: 2 live sessions matched; closing $own_name (pid $own_pid), the one under this doc's own label, never the other"
     matched="$own_pid"; matched_name="$own_name"; match_count=1
@@ -837,11 +763,6 @@ fi
 
 TRANSCRIPT=""
 candidates=$(printf '%s\n%s\n%s\n' "${ident#*$'\t'}" "$doc_stem" "$matched_name" | tr ',' '\n' | sed '/^$/d')
-# a claudex worker runs with CLAUDE_CONFIG_DIR=~/.claude-codex, so its
-# sessions/<pid>.json and projects/ are NOT under the chief's config dir. Read
-# the matched pid's own CLAUDE_CONFIG_DIR from /proc/<pid>/environ; failing that,
-# the fleet manifest's lane (claudex -> ~/.claude-codex); else the chief's.
-# The explicit CLOSE_WRAPPED_WORKER_*_DIR overrides below still win.
 worker_cfg=""
 if [ -r "${CLAUDE_SESSIONS_PROC:-/proc}/$matched/environ" ]; then
     worker_cfg=$(tr '\0' '\n' < "${CLAUDE_SESSIONS_PROC:-/proc}/$matched/environ" 2>/dev/null \
@@ -862,13 +783,6 @@ if [ "$subtree_rc" -ne 0 ]; then
     exit 6
 fi
 
-# ---------- Session id ---------------------------
-# Captured BEFORE the TERM, while the session's own record still exists: the
-# live pid's ~/.claude/sessions/<pid>.json names its sessionId. Unreadable or
-# not a UUID (and not --check): the one transcript matching the worker's names
-# supplies it, through worker-transcripts.sh's two-pass customTitle search; 0 or
-# more than 1 match gives no id, never a guess. The subagent gate below and the
-# close record both use it.
 digest_sid=""
 sessions_json="${CLOSE_WRAPPED_WORKER_SESSIONS_DIR:-$WORKER_SESSION_CONFIG_DIR/sessions}/$matched.json"
 digest_sid=$(jq -r '.sessionId // empty' "$sessions_json" 2>/dev/null)
@@ -888,12 +802,6 @@ case "$digest_sid" in
         digest_sid="$(transcript_sid "${TRANSCRIPT:-none}")" ;;
 esac
 
-# ---------- Live in-process subagents ----------------------------
-# An Agent-tool child is not a process, so the subtree check above cannot see
-# it: TERMing its parent kills it and loses its result (a chief's judge
-# verdict). live-subagents.sh reads the session's subagent registry against its
-# transcript; anything but "none running" (a live child, or no way to tell)
-# refuses - retry once the children finish, like exit 6.
 subagents_out=$(bash "$LIVE_SUBAGENTS" --session "$digest_sid" --projects "$PROJECTS_DIR" 2>&1)
 subagents_rc=$?
 if [ "$subagents_rc" -ne 0 ]; then
@@ -906,16 +814,11 @@ if [ "$subagents_rc" -ne 0 ]; then
     exit 7
 fi
 
-# ---------- --check: every refusal above ran, nothing was signalled ----
 if [ "$CHECK_MODE" -eq 1 ]; then
     echo "SAFE-TO-CLOSE: pid $matched ($(worker_label "$DOC")) has no live subtree or subagent; nothing was signalled"
     exit 0
 fi
 
-# ---------- --chief: a wrapped predecessor chief -------------
-# Every check above ran unchanged. A chief has no worktree, cost row, scratch
-# or failure digest of its own, so it queues no close record: TERM the one
-# proven pid and stop.
 if [ "$CHIEF_MODE" -eq 1 ]; then
     if ! "$KILL" -TERM "$matched"; then
         echo "close-wrapped-worker: failed to send TERM to pid $matched" >&2
@@ -925,9 +828,6 @@ if [ "$CHIEF_MODE" -eq 1 ]; then
     exit 0
 fi
 
-# ---------- The TERM, then one queued close record -------------------
-# The start time is read before the TERM, so the sweep tells this worker's pid from
-# a later process that reuses the number.
 proc_start=""
 if [ -r "${CLAUDE_SESSIONS_PROC:-/proc}/$matched/stat" ]; then
     proc_start=$(proc_start_time "${CLAUDE_SESSIONS_PROC:-/proc}/$matched/stat")
@@ -939,9 +839,6 @@ if ! "$KILL" -TERM "$matched"; then
 fi
 echo "close-wrapped-worker: sent TERM to pid $matched (worker $(worker_label "$DOC"))"
 
-# The record's repo is the repo that registers the doc's worktree (an adopter's
-# worktree is not registered in the himmel checkout), else the path above its
-# .claude/worktrees/ when that still exists, else empty: never the close's own cwd.
 DOC_WORKTREES=$(grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$DOC" | sort -u)
 rec_wt=$(printf '%s\n' "$DOC_WORKTREES" | sed -n 1p)
 rec_repo=""
@@ -956,7 +853,6 @@ rec_label=$(worker_label "$DOC")
 rec_sid=""
 case "$digest_sid" in ????????-????-????-????-????????????) rec_sid="$digest_sid" ;; esac
 closed_at=$(date +%s)
-# the pid keeps two closes of one label in the same second (two chiefs) apart
 rec_name="$closed_at-$(printf '%s' "${rec_label:-$doc_stem}" | tr -c 'A-Za-z0-9_.-' '_')-$matched"
 rec_doc="$(cd "$(dirname "$DOC")" && pwd)/$(basename "$DOC")"
 rec_succ=""
@@ -982,9 +878,6 @@ queue_record() {
     return 1
 }
 
-# start_sweep: close-sweep.sh --drain in its own session, its stdio on sweep.log and
-# every other descriptor it would inherit closed first, so a caller's lock fd (the
-# waiter holds one on fd 9) is free the moment this close returns.
 start_sweep() {
     # shellcheck disable=SC2016  # the child shell expands $$ and $0 itself
     setsid -f bash -c 'cd / || exit 1; for fd in /proc/$$/fd/*; do fd=${fd##*/}; case $fd in ""|*[!0-9]*) continue ;; esac; [ "$fd" -le 2 ] || eval "exec $fd>&-"; done; exec bash "$0" --drain' \

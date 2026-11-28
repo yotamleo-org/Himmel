@@ -8,9 +8,8 @@
 # shellcheck disable=SC2015,SC2016  # `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
 set -uo pipefail
 
-# Platform guard: tick.sh is Linux-only (tick.sh:11-12) and this suite ages docs with GNU `touch -d` / `date -d`.
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); HIMMEL-7117"
+  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); ACME-7117"
   exit 0
 fi
 
@@ -21,7 +20,7 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -63,16 +62,14 @@ export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESS
 export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export DOC="$W/handover/chief.md" TOKEN=t WORKERS=''
 
-# mkleg <id-slug> <minutes-old> [bullet...]: a worker doc last written that many minutes ago.
 mkleg() {
-    local f="$W/handover/HIMMEL-9$1.md" age="$2"; shift 2
+    local f="$W/handover/ACME-9$1.md" age="$2"; shift 2
     printf '# worker\n' > "$f"
     local b
     for b in "$@"; do printf '%s\n' "$b" >> "$f"; done
     touch -d "$age minutes ago" "$f"
     printf '%s' "$f"
 }
-# manifest <doc>...: a fleet manifest of those workers, added 60 minutes ago.
 manifest() {
     local m="$W/handover/chief.fleet.json" workers="" d t
     t="$(/bin/date -u -d "60 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"
@@ -80,7 +77,7 @@ manifest() {
     printf '{"schema":1,"workers":[%s]}\n' "$workers" > "$m"
     printf '%s' "$m"
 }
-field() { # <field> <tick output>
+field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 run_from() { bash "$SUT" --workers-from "$1" 2>/dev/null; }
@@ -107,8 +104,6 @@ check 'TICK_HOLD_MIN=3 moves the threshold (5 min reads as a hold)' 'N922:5m' "$
 out="$(TICK_HOLD_MIN=bad run_from "$(manifest "$young" "$old")")"
 check 'a non-numeric TICK_HOLD_MIN falls back to 20' 'N921:35m' "$(field holds "$out")"
 
-# ---- hreg=<live workers with no rows>/<stale rows>/<pending trust-path asks> (holds= above stays the BLOCKED field)
-# lockless_manifest <doc>...: a manifest whose workers are lockless rows (NOLOCK = live) so the stub lock script need not say FRESH
 lockless_manifest() {
     local m="$W/handover/chief.fleet.json" workers="" d t
     t="$(/bin/date -u -d "60 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"
@@ -123,12 +118,12 @@ out="$(run_from "$m")"
 check 'hreg: no register directory at all: no hreg= field (an adopter that never used the barrier)' '' "$(field hreg "$out")"
 
 mkdir -p "$HREG/$(hesc "$REPO")"
-printf 'HIMMEL-9951\tlab\t/nowhere/HIMMEL-9951-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
+printf 'ACME-9951\tlab\t/nowhere/ACME-9951-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
 touch -d '2 hours ago' "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
-printf 'HIMMEL-9941\tlab\t/nowhere/HIMMEL-9941-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/check-ci.sh)"
-printf '%s\tdeny\tscripts/check-ci.sh\tHIMMEL-9942\tHIMMEL-9941\n' "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HREG/events.log"
+printf 'ACME-9941\tlab\t/nowhere/ACME-9941-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/check-ci.sh)"
+printf '%s\tdeny\tscripts/check-ci.sh\tACME-9942\tACME-9941\n' "$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HREG/events.log"
 mkdir -p "$W/mirror"
-printf -- '---\nkey: "HIMMEL-9951"\nstatusCategory: "Done"\n---\n' > "$W/mirror/HIMMEL-9951.md"
+printf -- '---\nkey: "ACME-9951"\nstatusCategory: "Done"\n---\n' > "$W/mirror/ACME-9951.md"
 export HOLDS_MIRROR="$W/mirror"
 out="$(run_from "$m")"
 check 'hreg: one live worker with no rows, one stale row (a Done key), one pending trust-path ask' 'hreg=1/1/1' "hreg=$(field hreg "$out")"
@@ -136,8 +131,8 @@ printf '%s\n' "$out" | grep -o 'hreg=[0-9]*/[0-9]*/[0-9]*' > /dev/null
 check 'hreg: grep -o hreg=N/N/N exits 0 on that line' '0' "$?"
 check 'the old holds= field is untouched by the new one' '' "$(field holds "$out")"
 
-: > "$HREG/$(hesc "$REPO")/$(hesc scripts/check-ci.sh).grant.HIMMEL-9942"
-printf 'HIMMEL-9931\tlab\t/nowhere/HIMMEL-9931-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/h9931.sh)"
+: > "$HREG/$(hesc "$REPO")/$(hesc scripts/check-ci.sh).grant.ACME-9942"
+printf 'ACME-9931\tlab\t/nowhere/ACME-9931-x.md\tbrief\t\n' > "$HREG/$(hesc "$REPO")/$(hesc scripts/h9931.sh)"
 rm -f "$HREG/$(hesc "$REPO")/$(hesc scripts/h9951.sh)"
 out="$(run_from "$m")"
 check 'hreg: with the worker seeded, the Done row gone and the ask granted, the field is absent (0/0/0 is elided)' '' "$(field hreg "$out")"

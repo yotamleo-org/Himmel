@@ -74,13 +74,6 @@ merged_commit_of() {
     return 0
 }
 
-# merged_proof <repo> <doc> <branch> <tip>: one `<nwo>\t<branch>\tmerged\t<tip>`
-# row when all four hold, else nothing:
-#   M1 the doc's PR n has exactly one (#n) commit S on origin/main
-#   M2 the branch tip is the doc's newest READY head H for n
-#   M3 S changes exactly the files the PR changed
-#   M4 merging H into S adds nothing (git merge-tree --write-tree S H is clean
-#      and its tree is S's tree); an old git without --write-tree fails closed
 merged_proof() {
     local repo="$1" doc="$2" branch="$3" tip="$4" pr head nwo s files_s mb files_h mt st
     pr=$(doc_pr "$doc")

@@ -15,7 +15,7 @@ ROUTE="$HERE/../../telegram/chief-route.ts"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -47,10 +47,10 @@ export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 C
 export WAIT_SWEEP_CMD="$STUB/off.sh" WAIT_FOCUS_CMD="$STUB/off.sh" CHIEF_WAIT_SILENT_ACT="$STUB/off.sh"
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
 
-tick_line() { # <workers> <board>
+tick_line() {
     printf 'TICK 03:00 hb=1m workers=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=skip fails=none\n' "$1" "$2" > "$STUB/tick.line"
 }
-wait_exit() { # <pid>: sets rc to the waiter's exit code or "running"
+wait_exit() {
     local n=0
     while [ "$n" -lt 80 ]; do
         if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
@@ -58,16 +58,15 @@ wait_exit() { # <pid>: sets rc to the waiter's exit code or "running"
     done
     rc=running
 }
-start() { # <inbox> <outfile> [waiter args...]
+start() {
     local inbox="$1" out="$2"; shift 2
     bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
     WPID=$!
 }
-# fleet <case>: sets I (inbox), WD (chief doc), WL (worker doc, aged), WM (manifest)
 fleet() {
     mkdir -p "$WORK/$1/consoles"; I="$WORK/$1/consoles/c.md"; : > "$I"
     WD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
-    WL="$WORK/$1/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WL"
+    WL="$WORK/$1/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WL"
     touch -d "2 hours ago" "$WL"  # gnu-ok: Linux-only kit
     WM="$WORK/$1/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WL" > "$WM"
     rm -f "$STUB/pages"

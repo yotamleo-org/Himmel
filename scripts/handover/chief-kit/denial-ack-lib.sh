@@ -26,9 +26,6 @@
 
 denial_ack_dir() { printf '%s' "${HIMMEL_DENIAL_ACK_DIR:-$HOME/.himmel/state/denial-acks}"; }
 
-# denial_key <label>: a filename-safe key. Path separators and anything outside
-# [A-Za-z0-9._#+-] become `_`, so a hostile label can never leave the dir; an
-# empty or all-dots result (`.`, `..`) is refused (rc 1).
 denial_key() {
     local k
     k="$(printf '%s' "$1" | tr -c 'A-Za-z0-9._#+-' '_' | cut -c1-120)"
@@ -36,9 +33,6 @@ denial_key() {
     printf '%s' "$k"
 }
 
-# denial_doc_label <handover-doc>: the worker's worktree slug from the doc's
-# frontmatter `resume_cwd:` (the segment after /worktrees/, else the cwd's
-# basename). rc 1 when the doc is unreadable or names no resume_cwd.
 denial_doc_label() {
     local cwd
     [ -r "$1" ] || return 1
@@ -51,29 +45,21 @@ denial_doc_label() {
     esac
 }
 
-# denial_field <file> <name>: the first `name=` value in a record.
 denial_field() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 
-# denial_record_write <file> <label> <count> <class> <ts>: atomic, 0600 file in
-# a 0700 dir. rc 1 when the dir or file cannot be written.
 denial_record_write() {
     local dir
     dir="$(dirname "$1")"
-    # Created 0700; an existing dir is left as the operator set it.
     [ -d "$dir" ] || { ( umask 077; mkdir -p "$dir" ) 2>/dev/null && chmod 700 "$dir" 2>/dev/null; } || return 1
     printf 'leg=%s\ncount=%s\nclass=%s\nts=%s\n' "$2" "$3" "$4" "$5" | atomic_write "$1" 2>/dev/null
 }
 
-# denial_page_write <label> <count> <class>: record that a page was sent (or
-# attempted) for this rise. rc 1 on any write failure; callers ignore it.
 denial_page_write() {
     local key
     key="$(denial_key "$1")" || return 1
     denial_record_write "$(denial_ack_dir)/$key.page" "$key" "$2" "$3" "$(date +%s)"
 }
 
-# denial_unacked <key>: rc 0 (and prints "<class> <count>") only when a
-# SHIP-STEP/PAUSE-RISK page record is newer than the key's latest ack.
 denial_unacked() {
     local d pg ak class count pts ats
     d="$(denial_ack_dir)"; pg="$d/$1.page"; ak="$d/$1.ack"

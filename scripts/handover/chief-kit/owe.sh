@@ -102,8 +102,6 @@ lock_ledger() {
 }
 
 ledger_ok() { [ ! -s "$F" ] || jq -e -s 'all(.[]; type == "object" and (.op == "add" or .op == "close"))' "$F" >/dev/null 2>&1; }
-# Keep the existing append/flock protocol; acknowledge only durable rows, including
-# a retry after the append succeeded but its response or sync was lost.
 persist() {
     python3 -c 'import os,sys
 for p in sys.argv[1:]:
@@ -123,8 +121,6 @@ case "$CMD" in
         if [ -n "$IDENTITY" ] && ! [[ $IDENTITY =~ ^[0-9a-f]{64}$ ]]; then
             echo "owe: --identity must be a full sha256" >&2; exit 2
         fi
-        # Additive fields only: never let metadata replace ledger authority/keys.
-        # Structured observations are data; their consumers still validate evidence.
         printf '%s' "$METADATA" | jq -e -s --arg kind "$KIND" '
               length == 1 and (.[0] | type == "object" and all(to_entries[];
                 . as $e | if (["evidence_path","source_doc","source_label","next_action","wake","capability","source_id","actual_status"] | index($e.key)) then ($e.value | type == "string")

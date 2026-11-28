@@ -39,7 +39,6 @@ printf '%s\n\n' '# Current direction, full text (part 1 of 1), byte for byte, wr
 rec() { bash "$SUT" record --bucket "$B" "$@" >/dev/null 2>&1; echo $?; }
 v() { printf 'specs/decisions/verbatim-decision-%s-2026-11-11.txt' "$1"; }
 
-# --- record
 same "record: a first row without --line is refused" "$(rec --id 901 --status in-force --date 2026-11-11 --path "$(v 901)")" "1"
 same "record: a non-numeric id is refused" "$(rec --id x1 --status in-force --date 2026-11-11 --line l --path "$(v 901)")" "1"
 same "record: an unknown status is refused" "$(rec --id 901 --status gone --date 2026-11-11 --line l --path "$(v 901)")" "1"
@@ -57,7 +56,6 @@ same "record: the superseding row keeps the id's line and path" \
     "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])][2]; print(r["id"], r["status"], r["line"], r["path"])' "$L")" \
     "902 superseded-by 903 bravo one line for 902 $(v 902)"
 
-# --- render
 ptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 blk="$ptr
 
@@ -149,7 +147,6 @@ same "render: an index line whose full text is in no companion stays" "$(printf 
 same "render: with those rulings left, the read-all duty stays" "$(printf '%s\n' "$out" | grep '^Full original text' | grep -c 'READ ALL OF those files in your first turn')" "1"
 same "record: superseding by a decision with no ledger row warns" "$(bash "$SUT" record --bucket "$B" --id 905 --status 'superseded-by 9999' --date 2026-11-10 --line 'delta' --path "$(v 905)" 2>&1 >/dev/null | grep -c 'decision 9999 has no ledger row yet')" "1"
 
-# --- 40 rulings in force: the index stays under 12 KB and names every id
 B40="$W/b40"; mkdir -p "$B40/specs/decisions"
 w="$(printf 'word%.0s ' $(seq 1 40))"
 printf '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next\n' > "$B40/specs/decisions/chief-direction-2026-11-11-p1.md"

@@ -30,7 +30,6 @@ check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: output contains [$3]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
 
-# A sandbox kit: the script under test beside four stubs that log their argv.
 KIT="$tmp/kit/scripts/handover/chief-kit"; LOG="$tmp/log"; mkdir -p "$KIT" "$tmp/kit/scripts/lib"
 cp "$HERE/../../lib/gate-repo-resolver.sh" "$HERE/../../lib/git-clean.sh" "$tmp/kit/scripts/lib/" 2>/dev/null || true
 cp "$SCRIPT" "$KIT/verdict-go.sh" 2>/dev/null || true
@@ -66,13 +65,12 @@ HEAD40="0123456789abcdef0123456789abcdef01234567"
 EV="/tmp/claude-$(id -u)/ev.md"
 DOC="$tmp/chief.md"; : > "$DOC"
 
-run() { # run <args...> -> sets rc, out, log
+run() {
     : > "$LOG"; rc=0
     out="$(bash "$KIT/verdict-go.sh" "$@" 2>&1)" || rc=$?
     log="$(cat "$LOG")"
 }
 
-# --- 1. GO happy path ------------------------------------------------------
 run q1 GO "$HEAD40" --pr 77 --evidence-file "$EV" --worker N2033 --doc "$DOC"
 check "1: rc 0" "$rc" 0
 order="$(cut -d' ' -f1 "$LOG" | tr '\n' ',')"
@@ -86,7 +84,6 @@ contains "1: worker message names the merge command" "$out" "merge-on-green.sh -
 contains "1: worker message names the worker" "$out" "N2033"
 contains "1: worker message carries GO pr head" "$out" "GO 77 $HEAD40"
 
-# --- 1b. the worker message names the GO file go.sh wrote ------------------------
 GO_PATH_OUT="/r/.locks/go/77.$HEAD40" run q1b GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 contains "1b: worker message carries --go with the GO file" "$out" "merge-on-green.sh --jira-transition --go /r/.locks/go/77.$HEAD40"
 run q1c GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
@@ -104,7 +101,6 @@ contains "VG2: --doc reaches go.sh" "$(grep '^go ' <<< "$log")" "[--doc] [$DOC]"
 GO_PATH_OUT="/r/.locks/go/77.$HEAD40" run vg3 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 contains "VG3: a path with no status line (a deadline cut) prints the block" "$out" "--- worker message"
 
-# --- 2. NO-GO ---------------------------------------------------------------
 run q2 NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "2: rc 0" "$rc" 0
 order="$(cut -d' ' -f1 "$LOG" | tr '\n' ',')"
@@ -113,39 +109,33 @@ lacks "2: go.sh never runs" "$log" "go ["
 contains "2: bullet records NO-GO" "$log" "q2 answer: NO-GO"
 lacks "2: no merge command printed" "$out" "merge-on-green.sh"
 
-# --- 3. go.sh refusal propagates --------------------------------------------
 GO_RC=4 run q3 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "3: go.sh exit 4 passes through" "$rc" 4
 contains "3: failing step named" "$out" "go.sh failed"
 lacks "3: no bullet after a refusal" "$log" "append-results"
 lacks "3: no board after a refusal" "$log" "board"
 
-# --- 4. --trust adds --trust-reviewed <qid> ---------------------------------
 run q4 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC" --trust
 contains "4: go gets --trust-reviewed qid" "$log" "go [--doc] [$DOC] [--trust-reviewed] [q4] [77] [$HEAD40]"
 run q4 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 lacks "4: without --trust no flag" "$log" "--trust-reviewed"
 
-# --- 5. board failure is non-fatal ------------------------------------------
 BOARD_RC=1 run q5 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "5: rc 0 despite board failure" "$rc" 0
 contains "5: warning printed" "$out" "board render failed"
 contains "5: worker message still printed" "$out" "merge-on-green.sh --jira-transition"
 
-# --- 6. write-verdict refusal propagates ------------------------------------
 WV_RC=3 run q6 GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "6: write-verdict exit 3 passes through" "$rc" 3
 contains "6: failing step named" "$out" "write-verdict.sh failed"
 lacks "6: go.sh never runs" "$log" "go ["
 
-# --- 6b. append-results refusal propagates -----------------------------------
 AR_RC=3 run q6b GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "6b: append-results exit 3 passes through" "$rc" 3
 contains "6b: failing step named" "$out" "append-results.sh failed"
 lacks "6b: no board after a bullet failure" "$log" "board"
 lacks "6b: no worker message after a bullet failure" "$out" "merge-on-green.sh"
 
-# --- 6c. --prior passes through to write-verdict only when given ----------------
 run q6c NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --prior GO
 check "6c: rc 0" "$rc" 0
 contains "6c: write-verdict gets --prior GO" "$log" "[--evidence-file] [$EV] [--prior] [GO]"
@@ -155,7 +145,6 @@ run q6c NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --prior
 check "6c: --prior with no value rc 2" "$rc" 2
 check "6c: --prior with no value ran nothing" "$(cat "$LOG")" ""
 
-# --- 6d. --residual-of passes through to write-verdict only when given ----------
 run q6d NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --residual-of HIMMEL-77
 check "6d: rc 0" "$rc" 0
 contains "6d: write-verdict gets --residual-of" "$log" "[--evidence-file] [$EV] [--residual-of] [HIMMEL-77]"
@@ -168,7 +157,6 @@ check "6d: a non-key --residual-of ran nothing" "$(cat "$LOG")" ""
 run q6d NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --residual-of
 check "6d: --residual-of with no value rc 2" "$rc" 2
 
-# --- 7. usage ----------------------------------------------------------------
 run q7 MAYBE "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "7: bad answer rc 2" "$rc" 2
 check "7: bad answer ran nothing" "$(cat "$LOG")" ""
@@ -179,7 +167,6 @@ run q7 GO abc123 --pr 77 --evidence-file "$EV" --doc "$DOC"
 check "7: short head rc 2" "$rc" 2
 check "7: short head ran nothing" "$(cat "$LOG")" ""
 
-# --- 8. residual lines must name a ticket or a no-ticket reason ---
 EVR="$tmp/ev-residual.md"
 printf '## Non-blocking\n\n- tighten the regex\n' > "$EVR"
 run q8a GO "$HEAD40" --pr 77 --evidence-file "$EVR" --doc "$DOC"
@@ -198,8 +185,6 @@ contains "8c: write-verdict ran" "$log" "write-verdict"
 run q8d GO "$HEAD40" --pr 77 --evidence-file "$tmp/no-such-evidence.md"
 contains "8d: an unreadable evidence file is left to write-verdict" "$log" "write-verdict"
 
-# --- 9. the completion contract is forwarded to go.sh; a keyed PR needs it ----------
-# go.sh refuses a PR titled with a [KEY] when no --contract is named (test-go.sh pins that); the go stub models it.
 GO_NEEDS_CONTRACT=1 run q9a GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC"
 check    "9a: a keyed PR with no --contract: go.sh's exit 4 passes through" "$rc" 4
 contains "9a: failing step named" "$out" "go.sh failed"
@@ -226,10 +211,6 @@ run q9h NO-GO "$HEAD40" --pr 77 --evidence-file "$EV" --doc "$DOC" --contract no
 check    "9h: a NO-GO accepts --contract and never runs go.sh: rc 0" "$rc" 0
 lacks    "9h: go.sh never runs" "$log" "go ["
 
-# --- 10. the caller's cwd never decides the gated repo -------------------------
-# write-verdict.sh and go.sh run in HIMMEL_REPO from any cwd; a relative --doc and
-# --evidence-file still mean the caller's path. RED control (verdict-go.sh before this
-# change): the steps run in the caller's cwd.
 GATED="$tmp/gated"; NOWHERE="$tmp/nowhere"; mkdir -p "$GATED" "$NOWHERE/rel" || { echo "FAIL: 10 setup" >&2; exit 1; }
 : > "$NOWHERE/rel/chief.md"
 for cwd10 in "$NOWHERE" "$GATED"; do

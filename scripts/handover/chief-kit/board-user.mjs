@@ -9,11 +9,8 @@ const esc = (s) => String(s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-// A worker's prose may name its own worker: that id is operator-side, so it reads "a worker".
-// A home directory path names the operator's machine, so it reads "[path]".
 const plain = (s, n) => esc(clip(redact(String(s)).replace(/\bN\d+[a-z]*\b/g, 'a worker').replace(/(?:\/(?:home|Users)\/|[A-Za-z]:\\Users\\)\S*/g, '[path]'), n));
 
-// A PR title without its conventional-commit prefix and ticket keys: the goal in plain words.
 export const goalOf = (title) => redact(String(title || '').replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/i, '').replace(/\[[A-Z][A-Z0-9]*-\d+\]\s*/g, ''));
 
 const row = ({ ticket, goal, tag, text }) => `<li>${ticket ? `<b>${esc(ticket)}</b> ` : ''}${goal ? `${plain(goal, 110)} ` : ''}${tag ? `<span class="tag">${esc(tag)}</span>` : ''}${text ? `<p>${plain(text, 140)}</p>` : ''}</li>`;
@@ -26,8 +23,6 @@ const waitingSection = (rows, unread) => {
     return `<section data-section="waiting" data-count="${rows.length}"><h2>Waiting on you <b>${rows.length}</b></h2>${note}${body}</section>`;
 };
 
-// running / waiting / shipped: arrays of { ticket, goal, tag, text }; shippedNote replaces the
-// empty line when the merged list could not be read.
 export const renderUserBoard = ({ stamp, running, waiting, shipped, shippedNote, owedUnread }) => `<!doctype html>
 <html lang="en">
 <head>

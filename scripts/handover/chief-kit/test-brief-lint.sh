@@ -29,7 +29,7 @@ set -u
 export JIRA_PROJECTS=HIMMEL,QQQ,ZZZ JIRA_PROJECT_KEY=HIMMEL
 export UNGUARDED_LAUNCH_OK=1
 unset BRIEF_LINT_TEST_ENVLOG
-unset CLAUDE_GLM_CONFIG_DIR  # the classifier reads it for its claude-glm lists: an inherited one would redirect every row
+unset CLAUDE_GLM_CONFIG_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
 WORKER="$HERE/headed-arm-worker.sh"
@@ -37,29 +37,27 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/brief-lint.XXXXXX")" || exit 1; trap 'rm -rf "
 pass=0; fail=0
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; }
-expect_rc() { # label want-rc doc
+expect_rc() {
     local rc=0 err
     err="$(bash "$LINT" "$3" 2>&1 >/dev/null)" || rc=$?
     if [ "$rc" -eq "$2" ]; then ok "$1"; else bad "$1 (rc=$rc want $2): $err"; fi
 }
-mk_raw() { # name lines...
+mk_raw() {
     local f="$tmp/$1.md"; shift
     printf '%s\n' "$@" > "$f"
 }
-mk_wt() { # dir: a linked worktree, on branch wt, of a scratch base repo <dir>.base holding one committed file `tracked`
+mk_wt() {
     git init -q "$1.base" && printf 'x\n' > "$1.base/tracked" && git -C "$1.base" add tracked \
         && git -C "$1.base" -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q -m base \
         && git -C "$1.base" worktree add -q -b wt "$1" >/dev/null 2>&1
 }
 tmp_in_repo=0; git -C "$tmp" rev-parse --git-dir >/dev/null 2>&1 && tmp_in_repo=1
-# A template brief opens with front matter carrying its description and the absolute directory its worker starts in.
 CW_HIM="$tmp/cwd-himmel"; mk_wt "$CW_HIM" || exit 1; mkdir -p "$CW_HIM/scripts/handover/chief-kit"; : > "$CW_HIM/scripts/handover/chief-kit/headed-arm-worker.sh"
-mk() { # name lines...
+mk() {
     local n="$1"; shift
     mk_raw "$n" '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' "$@"
 }
 
-# A worker brief (a `> **Contract:**` line) carries the search directive as a continuation of its Prior art field.
 # shellcheck disable=SC2016  # the backticks are literal brief text, not command substitution
 DIR_LINE='> Before you design, run `bash /x/scripts/lib/qmd-bounded.sh query -c jira-himmel "lint"` (tickets and PRs) and `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "brief-lint"`, and cite what each returned. Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships.'
 
@@ -108,16 +106,13 @@ rc=0; bash "$LINT" >/dev/null 2>&1 || rc=$?
 rc=0; bash "$LINT" "$tmp/does-not-exist.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] && ok "3b unreadable file exits 2" || bad "3b unreadable file exits 2 (rc=$rc)"
 
-# 4. Launcher call site. --dry-run exits before any launch, so no stubs needed;
-# the gate must run before the dry-run exit. A fixed preflight stub keeps the
-# bank state out of it.
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$tmp/preflight.sh"; chmod +x "$tmp/preflight.sh"
 mk tmpl_bad '# brief' '> **Why:** x' '> **Contract:** y' '## Results'
 mk tmpl_bad_judge '# brief' '> **Completion condition:** z' '## Results'
 mk tmpl_ok '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' "$DIR_LINE" '> **Contract:** y' '## Results'
 mk_raw fixture_plain '# fixture brief' '## Results'
 mk_raw fixture_plain_ok '---' 'description: a plain fixture brief' '---' '# fixture brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' '## Results'
-run_worker() { # doc args...
+run_worker() {
     local doc="$1"; shift
     HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
         bash "$WORKER" --dry-run "$@" "HIMMEL-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1
@@ -142,7 +137,6 @@ rc=0; out="$(run_worker "$tmp/fixture_plain_ok.md" --profile worker-impl)" || rc
 rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --relay)" || rc=$?
 { [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -q -- 'no-prior-art-check'; } && ok "4f relay launch is not gated" || bad "4f relay launch is not gated (rc=$rc): $out"
 
-# 5. description field.
 PA='> **Prior art:** none found (qmd -c jira-himmel "x")'$'\n'"$DIR_LINE"
 mk_raw desc_none '# brief' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
 mk_raw desc_ph '---' 'description: <one plain-language line: what this worker is doing and why>' '---' '# brief' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
@@ -164,11 +158,8 @@ rc=0; out="$(run_worker "$tmp/desc_resumed.md" --profile worker-impl)" || rc=$?
 rc=0; out="$(run_worker "$tmp/desc_none.md" --relay)" || rc=$?
 [ "$rc" -eq 0 ] && ok "5h relay launch is not gated on a description" || bad "5h relay launch gated on a description (rc=$rc): $out"
 
-# 6. Every brief template the launcher gates, filled the way a chief fills it
-#    (each `<placeholder>` replaced), launches: a template that lacks a field the
-#    gates require would refuse every brief written from it.
 DOCS="$HERE/../../../docs/handover"
-fill_template() { # template out
+fill_template() {
     awk '/^```markdown$/ { inb = 1; next } inb && /^```$/ { exit } inb' "$1" \
         | sed -E 's/<[^>]*>/filled/g; s/<[^>]*$/filled/; s/^> \*\*Writes:\*\*.*/> **Writes:** scripts\/fixture.sh/; s|^resume_cwd: filled$|resume_cwd: '"$CW_HIM"'|' > "$2"
 }
@@ -186,15 +177,13 @@ rc=0; out="$(run_worker "$tmp/b6/filled_worker.md" --profile worker-impl --fleet
 [ "$rc" -eq 0 ] && ok "6b a filled worker-brief-template launches from the chief's manifest" || bad "6b filled worker-brief-template refused (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/filled_judge.md" --judge)" || rc=$?
 [ "$rc" -eq 0 ] && ok "6c a filled judge-brief-template launches" || bad "6c filled judge-brief-template refused (rc=$rc): $out"
-# 6b and 6c pass whether or not the placeholder is quoted: put `a: b` inside its quotes and parse the line.
-tmpl_desc_parsed() { # template: the description line with `a: b` in the placeholder's place, parsed as YAML
+tmpl_desc_parsed() {
     grep -m1 '^description:' "$1" | sed -E 's/^(description: ")[^"]*(")$/\1a: b\2/' \
         | python3 -I -c 'import sys,yaml; print(yaml.safe_load(sys.stdin.read())["description"],end="")' 2>/dev/null || printf 'PARSE-ERROR'
 }
 [ "$(tmpl_desc_parsed "$DOCS/worker-brief-template.md")" = "a: b" ] && ok "6d the worker template's description placeholder is quoted" || bad "6d worker template description placeholder is not double-quoted: $(tmpl_desc_parsed "$DOCS/worker-brief-template.md")"
 [ "$(tmpl_desc_parsed "$DOCS/judge-brief-template.md")" = "a: b" ] && ok "6e the judge template's description placeholder is quoted" || bad "6e judge template description placeholder is not double-quoted: $(tmpl_desc_parsed "$DOCS/judge-brief-template.md")"
 
-# 7. Writes is a path list; prose belongs on Writes note.
 mk writes_paren "$PA" '> **Writes:** scripts/x/a.sh (no scripts/lib file until the chief rules)'
 mk writes_word "$PA" '> **Writes:** scripts/x/a.sh and scripts/x/b.sh'
 mk writes_wrapped_word "$PA" '> **Writes:** scripts/x/a.sh' '> no scripts/lib/'
@@ -243,13 +232,9 @@ grep -Fq '> **Writes note:**' <<< "$err" && ok "7g refusal names Writes note as 
 rc=0; out="$(run_worker "$tmp/writes_word.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -ne 0 ] && grep -Fq '> **Writes note:**' <<< "$out"; } && ok "7h launcher refuses prose Writes with the fix hint" || bad "7h launcher accepted prose Writes (rc=$rc): $out"
 
-# 8. The core gate's brief-lint half: every brief whose title names ticket keys is checked, whatever its shape, whether or
-# not it has run. A key core-check answers NOT-CORE or BYPASS for passes; UNKNOWN refuses; CORE passes only when
-# spec-check answers SPEC ok for it. A line the brief writes itself (Spec:, Core gate:) passes nothing. The CLI is a
-# fixture stand-in over a fixture mirror (the real dist/ is untracked, absent in CI); the rows run in CI.
 mkdir -p "$tmp/cg-mirror" "$tmp/cg-stub" "$tmp/cg-signed" "$tmp/no-dist"
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$tmp/cg-mirror/.cursor.json"
-cg_ticket() { # <KEY> <type> <priority>
+cg_ticket() {
     printf -- '---\nkey: "%s"\nstatus: "To Do"\ntype: "%s"\npriority: "%s"\nlabels: []\n---\n# %s: t\n' "$1" "$2" "$3" "$1" > "$tmp/cg-mirror/$1.md"
 }
 cg_ticket HIMMEL-9411 Task Medium   # core Writes, no spec
@@ -379,10 +364,8 @@ rm -f "$tmp/fb-home/no-config/himmel.conf" "$tmp/fb-home/.himmel/project.conf"
 expect_rc "8c a self-written Core gate: bypass= line passes nothing" 3 "$tmp/core_self_gate.md"
 expect_rc "8d a self-written Spec: line passes nothing when spec-check says NO-SPEC" 3 "$tmp/core_self_spec.md"
 expect_rc "8e a non-core brief (docs-only Writes) passes" 0 "$tmp/core_docs.md"
-# the path list is holds.py's parser (a parenthetical is not a write there); the shape lint stays raw, so the prose is still refused
 mk core_paren '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' '> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh (see the ticket)' '## Results (newest at the bottom)'
 expect_rc "8e2 a prose token on a Writes line is still refused, whatever path list holds.py reads" 1 "$tmp/core_paren.md"
-# a broken holds.py must not fail the core check: the path list falls back to the raw split of the Writes text
 KIT8="$tmp/kit8/scripts/handover"; mkdir -p "$KIT8"; cp -r "$HERE" "$KIT8/chief-kit"; ln -s "$HERE/../../lib" "$tmp/kit8/scripts/lib"
 printf 'raise RuntimeError("broken")\n' > "$KIT8/chief-kit/holds.py"
 rc=0; bash "$KIT8/chief-kit/brief-lint.sh" "$tmp/core_docs.md" >/dev/null 2>&1 || rc=$?
@@ -402,7 +385,6 @@ rc=0; bash "$LINT" --core-only "$tmp/core_none.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "8h4 --core-only runs the core rule" || bad "8h4 --core-only on a core brief (rc=$rc)"
 rc=0; bash "$LINT" --core-only "$tmp/none.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "8h5 --core-only skips the prior-art check" || bad "8h5 --core-only on a keyless no-prior-art brief (rc=$rc)"
-# a brief with no usable Writes path is classified by the paths its ticket names in the mirror, never as no path at all
 mk nw_label '# HIMMEL-9415 — core by label' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
 mk nw_ticket '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
 mk nw_none '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** none named' '## Results (newest at the bottom)'
@@ -421,7 +403,6 @@ rc=0; bash "$LINT" --core-only "$tmp/nw_dot.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "8h14 prose with a dot ('ticket.', 'v1.2') is no path and falls back to the ticket's paths" || bad "8h14 dotted prose Writes (rc=$rc)"
 rc=0; bash "$LINT" --core-only "$tmp/nw_ticket.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "8h12 --core-only resolves the same paths" || bad "8h12 --core-only no Writes (rc=$rc)"
-# an absolute handover-root Writes path is a non-core Writes path, never an argument to the CLI (core.ts refuses absolute --paths)
 mk abs_plain '# HIMMEL-9417 — absolute state Writes' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md" '## Results (newest at the bottom)'
 mk abs_design '# HIMMEL-9415 — a design leg by label' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md" '## Results (newest at the bottom)'
 mk abs_core '# HIMMEL-9411 — absolute state plus a core path' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md scripts/handover/chief-kit/next-dispatchable.sh" '## Results (newest at the bottom)'
@@ -437,15 +418,12 @@ rc=0; HANDOVER_DIR="$tmp/state" bash "$LINT" --core-only "$tmp/abs_outside.md" >
 [ "$rc" -eq 3 ] && ok "8m6 --core-only: an absolute path outside the root is no path, the ticket's own paths decide (core)" || bad "8m6 outside absolute (rc=$rc)"
 rc=0; HANDOVER_DIR="$tmp/state" bash "$LINT" --core-only "$tmp/abs_design.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "8m7 --core-only resolves the handover root too" || bad "8m7 --core-only absolute Writes (rc=$rc)"
-# docs_only comes from the brief's raw Writes tokens only: never from a filtered or ticket-derived path list
 mk dn_ticket '# HIMMEL-9418 — core by label, no Writes line, body names only docs/x.md' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
 mk dn_unknown '# HIMMEL-9415 — core by label, a code file beside a docs path' "$PA" '> **Contract:** y' '> **Writes:** docs/a.md setup.py' '## Results (newest at the bottom)'
 mk dn_docs '# HIMMEL-9415 — core by label, a docs-only leg' "$PA" '> **Contract:** y' '> **Writes:** docs/a.md' '## Results (newest at the bottom)'
 expect_rc "8n1 no Writes line on a core-labelled ticket naming only docs/x.md is not a design leg" 3 "$tmp/dn_ticket.md"
 expect_rc "8n2 'docs/a.md setup.py' on a core-labelled ticket is not a design leg" 3 "$tmp/dn_unknown.md"
 expect_rc "8n3 a docs-only Writes line on a core-labelled ticket is a design leg (control)" 0 "$tmp/dn_docs.md"
-# a minerva design leg: the `> **Design leg:** minerva` line plus Writes confined to state-repo specs/ files launches on a
-# core NO-SPEC key; the fixture ticket is core both by its label and by the core path its own body names
 printf -- '---\nkey: "HIMMEL-9419"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# HIMMEL-9419: t\n\nEdit scripts/handover/chief-kit/go.sh to add a guard.\n' > "$tmp/cg-mirror/HIMMEL-9419.md"
 DL='> **Design leg:** minerva'
 mk dl_specs '# HIMMEL-9419 — minerva spec + plan' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/HIMMEL-9419-x.md specs/plans/HIMMEL-9419-x.md' '## Results (newest at the bottom)'
@@ -464,8 +442,7 @@ err="$(bash "$LINT" "$tmp/dl_code.md" 2>&1 >/dev/null)"; rc=$?
     && ok "8q4 the marker on a brief that writes any repo file is refused, naming the file" || bad "8q4 marker plus repo code (rc=$rc): $err"
 expect_rc "8q5 specs/ Writes without the marker are no design leg: the ticket's own paths decide (core)" 3 "$tmp/dl_nomark.md"
 HANDOVER_DIR="$tmp/state" expect_rc "8q6 the marker with an absolute specs/ path under the handover root launches" 0 "$tmp/dl_abs.md"
-# each row isolates one clause of the state-repo specs/ test: a .md token that fails only that clause is refused by name
-dl_refused() { # label doc token [--core-only]
+dl_refused() {
     local err rc=0
     err="$(bash "$LINT" ${4:+"$4"} "$2" 2>&1 >/dev/null)" || rc=$?
     { [ "$rc" -eq 3 ] && grep -Fq 'design leg' <<< "$err" && grep -Fq -- "$3" <<< "$err"; } && ok "$1" || bad "$1 (rc=$rc): $err"
@@ -476,7 +453,6 @@ mk dl_dot '# HIMMEL-9419 — marker on a specs/ dot segment' "$PA" '> **Contract
 mk dl_empty '# HIMMEL-9419 — marker on a specs/ empty segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs//HIMMEL-9419-x.md' '## Results (newest at the bottom)'
 mk dl_absout '# HIMMEL-9419 — absolute bucket file outside specs/' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $tmp/state/u/r/HIMMEL-9419-x.md" '## Results (newest at the bottom)'
 dl_refused "8q7 the marker beside a repo .md file outside specs/ is refused, naming it" "$tmp/dl_repomd.md" 'marketplace/plugins/himmel-bus/SKILL.md'
-# the full lint refuses a . or .. segment first; --core-only (a launch with --no-prior-art-check) reaches the core rule alone
 dl_refused "8q8 --core-only: the marker on a specs/ path with a .. segment is refused" "$tmp/dl_dotdot.md" 'specs/../scripts/HIMMEL-9419-x.md' --core-only
 dl_refused "8q9 --core-only: the marker on a specs/ path with a . segment is refused" "$tmp/dl_dot.md" 'specs/./HIMMEL-9419-x.md' --core-only
 dl_refused "8q10 the marker on a specs/ path with an empty segment is refused" "$tmp/dl_empty.md" 'specs//HIMMEL-9419-x.md'
@@ -498,12 +474,10 @@ mk l2_ok '# HIMMEL-9415 — a minerva design leg naming its spec, estimate and p
 mk l2_data '# HIMMEL-9415 — the marker beside a .json that is no sibling' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-data.json" "$MSX"
 HANDOVER_DIR="$tmp/state" expect_rc "L2 the marker brief naming its spec, estimate and page passes" 0 "$tmp/l2_ok.md"
 HANDOVER_DIR="$tmp/state" dl_refused "L2 control: the marker beside a .json that is no sibling is refused, naming it" "$tmp/l2_data.md" "$MSD/HIMMEL-9415-data.json"
-# a relative token is a path only when it reads as a repo file: n/a and and/or name nothing
 mk na '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** n/a' '## Results (newest at the bottom)'
 mk andor '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** and/or' '## Results (newest at the bottom)'
 expect_rc "8o1 'Writes: n/a' falls back to the ticket's paths (core)" 3 "$tmp/na.md"
 expect_rc "8o2 'Writes: and/or' falls back to the ticket's paths (core)" 3 "$tmp/andor.md"
-# a BYPASS that cannot be recorded is a refusal, and the launcher shows the bypass it passes
 mkdir -p "$tmp/unwritable"
 mk unwritable '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 cp "$tmp/unwritable.md" "$tmp/unwritable/unwritable.md"; mkdir -p "$tmp/unwritable/core-gate.jsonl"
@@ -513,13 +487,11 @@ rc=0; out="$(run_worker "$tmp/unwritable/unwritable.md" --profile worker-impl)" 
 mk byp_l '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 rc=0; out="$(run_worker "$tmp/byp_l.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -eq 0 ] && grep -Fq 'bypass=bug' <<< "$out"; } && ok "8p3 the launcher shows the bypass= line at rc 0" || bad "8p3 launcher bypass echo (rc=$rc): $out"
-# a BYPASS is printed and logged beside the brief, once
 mk byp '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 rm -f "$tmp/core-gate.jsonl"
 err="$(bash "$LINT" "$tmp/byp.md" 2>&1 >/dev/null)"; bash "$LINT" "$tmp/byp.md" >/dev/null 2>&1
 { grep -Fq 'bypass=bug' <<< "$err" && [ "$(grep -c '"outcome": "bypass"' "$tmp/core-gate.jsonl")" -eq 1 ] && grep -Fq '"key": "HIMMEL-9414"' "$tmp/core-gate.jsonl"; } \
     && ok "8h13 a BYPASS prints bypass=<class> and logs one core-gate.jsonl row" || bad "8h13 bypass log: $err"
-# the launcher: --no-prior-art-check skips only the prior-art check; the core refusal stands and does not suggest the flag
 rc=0; out="$(run_worker "$tmp/core_none.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -eq 2 ] && grep -Fq 'core brief HIMMEL-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
     && ok "8i the launcher refuses a core brief without suggesting --no-prior-art-check" || bad "8i launcher core refusal (rc=$rc): $out"
@@ -934,8 +906,6 @@ hl_lint m17 bash "$LINT" "$tmp/hl_gpt.md"
 { [ "$rc" -eq 0 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ] && ! grep -Fq 'holds keys of two projects' <<< "$err"; } \
     && ok "8x9 a model version in the title does not block the heal of the brief's own root" || bad "8x9 rc=$rc: $err"
 
-# 9. A worker brief (a Contract line) carries the search directive, the notes query over BOTH collections and the graph
-# symbol named, whatever its Prior art line cites. A ticket key or #PR does not replace it.
 VAGUE='> **Prior art:** related work exists, see the ticket'
 KEYED='> **Prior art:** HIMMEL-8707 counts graph and qmd use; fixed in #4534'
 RES='## Results (newest at the bottom)'
@@ -946,7 +916,6 @@ mk s_nf '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' '' '> *
 mk s_vague_ran '# brief' "$VAGUE" '' '> **Contract:** y' "$RES" '- 10:00 LIVE — started'
 mk s_judge '# brief' "$VAGUE" '' '> **Completion condition:** z' "$RES"
 mk s_nocontract '# brief' "$KEYED" '' '> **Why:** x' "$RES"
-# the same directive with one piece removed, or left as a placeholder
 mk s_nograph '# brief' "$VAGUE" "${DIR_LINE//worker-graph.sh/graph.sh}" '' '> **Contract:** y' "$RES"
 mk s_nonotes '# brief' "$VAGUE" "${DIR_LINE//qmd-bounded.sh/qmd.sh}" '' '> **Contract:** y' "$RES"
 mk s_noresults '# brief' "$VAGUE" "${DIR_LINE//graph-qmd:/results:}" '' '> **Contract:** y' "$RES"
@@ -959,15 +928,13 @@ mk s_emptysym '# brief' "$VAGUE" "${DIR_LINE//\"brief-lint\"/\"\"}" '' '> **Cont
 mk s_blankq '# brief' "$VAGUE" "${DIR_LINE//\"lint\"/\"  \"}" '' '> **Contract:** y' "$RES"
 mk s_blanksym '# brief' "$VAGUE" "${DIR_LINE//\"brief-lint\"/\"  \"}" '' '> **Contract:** y' "$RES"
 mk s_noarg '# brief' "$VAGUE" "${DIR_LINE//explain \"brief-lint\"/explain}" '' '> **Contract:** y' "$RES"
-# a leg that writes no code names no symbol, and an adopter repo has no Jira mirror and no himmel graph: each says so
 # shellcheck disable=SC2016  # the backticks are literal brief text, not command substitution
 NOGRAPH_LINE='> Before you design, run `bash /x/scripts/lib/qmd-bounded.sh query -c jira-himmel "lint"` (tickets and PRs) and `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"` (specs, audits and decisions), and cite what each returned. This leg has no graph lookup (it names no code path). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
 # shellcheck disable=SC2016  # literal backticks again
 ADAPTER_LINE='> Before you design, run `bash /x/scripts/lib/qmd-bounded.sh query -c luna "lint"` (specs, audits and decisions; this repo has no Jira mirror, so no ticket search), and cite what each returned. This leg has no graph lookup (an adopter repo has no himmel graph). Your Results carry a `graph-qmd: <what the notes search returned and whether used>` bullet saying so.'
-# The three "no ..." phrases count only where true, judged from resume_cwd and the Writes line.
 CW_ADP="$tmp/cwd-adapter"; mk_wt "$CW_ADP" || exit 1
 CW_SAL="$tmp/cwd-salus"; mk_wt "$CW_SAL" || exit 1; : > "$CW_SAL/.salus"
-mkc() { # name cwd lines...
+mkc() {
     local n="$1" cw="$2"; shift 2
     mk_raw "$n" '---' 'description: Check the lint on a test brief' "resume_cwd: $cw" '---' "$@"
 }
@@ -1013,15 +980,13 @@ expect_rc "9w the template's <primary checkout> placeholder is refused" 1 "$tmp/
 expect_rc "9w2 any angle-bracket placeholder, not just <topic>, is refused" 1 "$tmp/s_query_ph.md"
 expect_rc "9x a quoted query with \$(...) is refused" 1 "$tmp/s_expand.md"
 expect_rc "9x2 a quoted symbol with a backtick is refused" 1 "$tmp/s_tick.md"
-# An unreadable guard list fails closed (marked); a missing one reads as not marked.
 H_BAD="$tmp/home-bad"; mkdir -p "$H_BAD/.config/claude-glm/phi-roots"; H_NONE="$tmp/home-none"; mkdir -p "$H_NONE"
 HOME="$H_BAD" python3 -I "$HERE/salus_marked.py" salus "$CW_HIM"; rc=$?
 [ "$rc" = 0 ] && ok "9y an unreadable phi-roots list reads as salus-marked" || bad "9y unreadable phi-roots rc=$rc"
 HOME="$H_NONE" python3 -I "$HERE/salus_marked.py" salus "$CW_HIM"; rc=$?
 [ "$rc" = 10 ] && ok "9y2 an absent list reads as not marked (exit 10, a code a crash cannot produce)" || bad "9y2 absent list rc=$rc"
 
-# The classifier answers yes (0) or no (10); anything else is a crash and the lint refuses.
-sal_rc() { # label want-rc home cwd [env assignments...]
+sal_rc() {
     local label="$1" want="$2" home="$3" cwd="$4" rc=0; shift 4
     env HOME="$home" "$@" python3 -I "$HERE/salus_marked.py" salus "$cwd" || rc=$?
     if [ "$rc" = "$want" ]; then ok "$label"; else bad "$label (rc=$rc want $want)"; fi
@@ -1047,7 +1012,6 @@ printf 'import sys\nsys.exit(10)\n' > "$KIT/scripts/handover/chief-kit/salus_mar
 rc=0; bash "$KLINT" "$tmp/s_kit_ok.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && ok "10e a classifier that answers no (10) passes a brief that carries the directive" || bad "10e answer-no classifier gave rc=$rc"
 
-# A salus-marked brief names none of the search, anywhere, and says it searches nothing.
 mkc s_salus_dir "$CW_SAL" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mkc s_salus_both "$CW_SAL" '# brief' "$VAGUE" "$SALUS_LINE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mkc s_salus_nowords "$CW_SAL" '# brief' "$VAGUE" '' '> **Contract:** y' "$RES"
@@ -1066,8 +1030,6 @@ err="$(bash "$LINT" "$tmp/s_salus_both.md" 2>&1 >/dev/null)"
 { grep -Fq 'salus-marked' <<< "$err" && ! grep -Fq 'worker-graph.sh' <<< "$err" && ! grep -Fq 'qmd-bounded.sh' <<< "$err"; } \
     && ok "10m the salus refusal states only the salus rule" || bad "10m salus refusal text: $err"
 
-# --no-prior-art-check (the lint's --core-only) cannot clear the salus refusal or a classifier crash, and the launcher's
-# refusal for either offers no flag. A python3 stand-in that fails only for salus_marked.py makes the classifier crash.
 FAKEBIN="$tmp/fakebin"; mkdir -p "$FAKEBIN"; REAL_PY="$(command -v python3)"
 printf '#!/bin/sh\ncase "$*" in *salus_marked.py*) exit 7 ;; esac\nexec %s "$@"\n' "$REAL_PY" > "$FAKEBIN/python3"; chmod +x "$FAKEBIN/python3"
 rc=0; bash "$LINT" --core-only "$tmp/s_salus_both.md" >/dev/null 2>&1 || rc=$?
@@ -1084,7 +1046,6 @@ rc=0; out="$(PATH="$FAKEBIN:$PATH" run_worker "$tmp/s_kit_ok.md" --profile worke
 { [ "$rc" -eq 2 ] && grep -Fq 'cannot classify' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
     && ok "10m6 a crashing classifier is refused by the launcher with the flag, and names no flag" || bad "10m6 launcher with a crashing classifier (rc=$rc): $out"
 
-# A relative resume_cwd is resolved by the launcher against its own directory, so the salus check runs on it as written.
 mkc s_rel_salus "." '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mkc s_rel_salus_nc "." '# brief' "$VAGUE" "$DIR_LINE" '' '> **Why:** x'
 rc=0; (cd "$CW_SAL" && bash "$LINT" --core-only "$tmp/s_rel_salus.md") >/dev/null 2>&1 || rc=$?
@@ -1100,9 +1061,8 @@ rc=0; out="$(cd "$CW_SAL" && run_worker "$tmp/s_rel_salus_nc.md" --profile worke
 rc=0; (cd "$CW_HIM" && bash "$LINT" --core-only "$tmp/s_rel_salus.md") >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && ok "10m11 a relative resume_cwd that resolves outside any salus-marked directory still passes --core-only" || bad "10m11 relative non-salus --core-only rc=$rc"
 
-# The lint reads resume_cwd with a copy of the launcher's parse: pin the two blocks together.
 # shellcheck disable=SC2016  # the sed patterns match literal $ in the two scripts' text
-parse_block() { # file lint|launcher: the resume_cwd parse, the launcher's names mapped to the lint's
+parse_block() {
     case "$2" in
         lint) sed -n '/^cwd="\$(awk/,/^case "\$cwd" in/p' "$1" ;;
         launcher) sed -n '/^_worker_rcwd="\$(awk/,/^case "\$_worker_rcwd" in/p' "$1" | sed 's/_worker_rcwd/cwd/g; s/"\$DOC"/"$doc"/' ;;
@@ -1118,7 +1078,6 @@ for m in 1 2 3; do
     [ "$(parse_block "$tmp/worker-mut$m.sh" launcher)" != "$PB_LINT" ] && ok "10z$m a changed launcher parse (mutation $m) no longer matches the lint's" || bad "10z$m mutation $m of the launcher parse went unnoticed"
 done
 
-# A list line that is a comment, relative, or ~-based is read as such, and a git that is not on PATH reads a repo as marked.
 H_C="$tmp/home-comment"; mkdir -p "$H_C/.config/claude-codex"; printf '# phi roots\nrelative/phi\n\n' > "$H_C/.config/claude-codex/phi-roots"
 rc=0; (cd "$CW_HIM" && env HOME="$H_C" python3 -I "$HERE/salus_marked.py" salus "$CW_HIM") || rc=$?
 [ "$rc" = 10 ] && ok "11a a comment or relative list line marks nothing" || bad "11a comment/relative list line rc=$rc (want 10)"
@@ -1130,7 +1089,6 @@ NOGIT="$tmp/nogit-bin"; mkdir -p "$NOGIT"; ln -s "$REAL_PY" "$NOGIT/python3"
 sal_rc "11c with no git on PATH a repo reads as marked" 0 "$H_NONE" "$CW_HIM" PATH="$NOGIT"
 sal_rc "11d with no git on PATH a directory outside any repo is still not marked" 10 "$H_NONE" "$tmp/not-a-repo-at-all" PATH="$NOGIT"
 
-# resume_cwd is read the way the launcher reads it, and a fresh worker brief must carry an absolute one.
 mk_raw s_nocwd '---' 'description: Check the lint on a test brief' '---' '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mk_raw s_relcwd '---' 'description: Check the lint on a test brief' 'resume_cwd: some/where' '---' '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 mk_raw s_bodycwd '---' 'description: Check the lint on a test brief' '---' '# brief' "$VAGUE" "$DIR_LINE" "resume_cwd: $CW_HIM" '' '> **Contract:** y' "$RES"
@@ -1152,7 +1110,6 @@ else
     [ "$rc" = 0 ] && ok "10t a ~/ resume_cwd is expanded against HOME" || bad "10t tilde resume_cwd rc=$rc"
 fi
 
-# A linked worktree outside a marked primary, a repo that holds a listed root, GIT_* in the env, a failing git.
 GP="$tmp/primary-marked"; git init -q "$GP"; : > "$GP/.salus"
 git -C "$GP" -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q --allow-empty -m init
 git -C "$GP" worktree add -q "$tmp/outside-wt" -b outside-wt; mkdir -p "$tmp/outside-wt/sub"
@@ -1165,7 +1122,6 @@ sal_rc "10v a directory whose .git git cannot read reads as marked" 0 "$H_NONE" 
 sal_rc "10v2 a subdirectory of it reads as marked" 0 "$H_NONE" "$GB/sub"
 sal_rc "10v3 a directory with no .git at all is not marked" 10 "$H_NONE" "$tmp/not-a-repo-at-all"
 sal_rc "10v4 a directory not made yet inside an unmarked repo is not marked" 10 "$H_NONE" "$CW_HIM/not/made/yet"
-# The walk up the parent chain, with no git in play (a plain directory tree), and the same rows against a walk that stops at the directory itself.
 MP="$tmp/marked-plain"; mkdir -p "$MP/a/b" "$tmp/marked-profile/a"; : > "$MP/.salus"; : > "$tmp/marked-profile/.salus-profile"
 sal_rc "10v5 a .salus two levels up marks a directory below it" 0 "$H_NONE" "$MP/a/b"
 sal_rc "10v6 a .salus-profile one level up marks a directory below it" 0 "$H_NONE" "$tmp/marked-profile/a"
@@ -1187,7 +1143,6 @@ rc=0; HOME="$H_R" bash "$LINT" "$tmp/s_holds_dir.md" >/dev/null 2>&1 || rc=$?
 rc=0; HOME="$H_R" bash "$LINT" "$tmp/s_holds_words.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] && ok "10w3 the lint accepts the salus words there" || bad "10w3 lint on a repo holding a listed root rc=$rc"
 
-# Every list the lanes read: claude-codex's egress-denylist, and claude-glm's directory from CLAUDE_GLM_CONFIG_DIR.
 H_D="$tmp/home-codex-deny"; mkdir -p "$H_D/.config/claude-codex"; printf '%s\n' "$CW_HIM" > "$H_D/.config/claude-codex/egress-denylist"
 sal_rc "10x a claude-codex egress-denylist root reads as marked" 0 "$H_D" "$CW_HIM"
 G_D="$tmp/glm-dir"; mkdir -p "$G_D"; printf '%s\n' "$CW_HIM" > "$G_D/phi-roots"
@@ -1209,10 +1164,6 @@ for t in qmd-bounded.sh worker-graph.sh 'graph-qmd:' '-c jira-himmel' '-c luna';
     grep -Fq -- "$t" "$tmp/filled_worker.md" && ok "9j the worker brief template carries $t" || bad "9j the worker brief template lacks $t"
 done
 
-# bash 3.2 (macOS) finds the end of a $( ... ) by counting raw quotes and parentheses and knows nothing of a heredoc
-# or a comment, so one apostrophe in a comment inside the core-gate python heredoc ran the substitution on past its real end.
-# Emulate that count and require it to end where the block does, on the line that starts with the closing parenthesis.
-# The heredoc is a statement of its own, not inside a $( ... ), for the same reason.
 rc=0; python3 -I - "$LINT" > "$tmp/m32.out" 2>&1 <<'PY' || rc=$?
 import sys
 lines = open(sys.argv[1], encoding='utf-8').read().split('\n')
@@ -1246,18 +1197,14 @@ PY
 out="$(cat "$tmp/m32.out")"
 [ "$rc" = 0 ] && ok "11a the core-gate command substitution ends where bash 3.2 counts it to end ($out)" || bad "11a bash 3.2 would end the core-gate command substitution early: $out"
 
-# 12. The front matter must parse as YAML: a fresh brief whose block does not parse, repeats a key or wraps a quoted
-#     value is refused (exit 3, with and without --core-only), two last lines name the fault and the fix, and every
-#     refusal counts itself in front-matter-refusals.jsonl beside the brief. A doc that has run, a lone session_ids:
-#     line, and a missing PyYAML never refuse.
-mkfm() { # name front-matter-lines...: a fresh brief that passes every other check
+mkfm() {
     local n="$1"; shift
     mk_raw "$n" '---' "$@" '---' '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' "$DIR_LINE" '' '> **Contract:** y' '## Results (newest at the bottom)'
 }
-fm_tail() { # lint args... : the lint's last two stderr lines
+fm_tail() {
     bash "$LINT" "$@" 2>&1 >/dev/null | tail -n 2
 }
-fm_rows() { # doc: how many refusal rows sit beside it
+fm_rows() {
     local f; f="$(dirname "$1")/front-matter-refusals.jsonl"
     if [ -f "$f" ]; then wc -l < "$f" | tr -d ' '; else echo 0; fi
 }
@@ -1292,7 +1239,6 @@ keys="$(python3 -I -c 'import sys,yaml; t=open(sys.argv[1]).read().split("\n---\
 mkfm fm_sid_bad "$RC" 'description: a: b' "$SID"
 rc=0; bash "$LINT" "$tmp/fm_sid_bad.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "12k a bad description beside session_ids:,<uuid> is exit 3" || bad "12k bad description beside the id (rc=$rc)"
-# controls: each of these must pass
 mkfm fm_good "$RC" 'description: "a plain description"' 'template_version: 3'
 expect_rc "12l a valid brief passes" 0 "$tmp/fm_good.md"
 mk_raw fm_colon_run '---' "$RC" 'description: a: b' '---' '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")' '## Results (newest at the bottom)' '- 10:00 LIVE — started'
@@ -1310,15 +1256,12 @@ expect_rc "12r a valid brief with CRLF line endings passes" 0 "$tmp/fm_crlf.md"
 mk_raw fm_noclose '---' "$RC" 'description: a: b' '# brief' '> **Prior art:** none found (qmd -c jira-himmel "x")'
 rc=0; bash "$LINT" "$tmp/fm_noclose.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -ne 3 ] && ok "12s an opening --- with no close has no block, so it is not refused for its front matter" || bad "12s unclosed front matter was refused (rc=$rc)"
-# no PyYAML: a python3 on PATH that runs with -S has no site-packages
 mkdir -p "$tmp/nopy"; printf '#!/bin/sh\nexec %s -S "$@"\n' "$(command -v python3)" > "$tmp/nopy/python3"; chmod +x "$tmp/nopy/python3"
 rc=0; out="$(PATH="$tmp/nopy:$PATH" bash "$LINT" "$tmp/fm_colon.md" 2>&1)" || rc=$?
 { [ "$rc" -eq 0 ] && grep -q "brief-lint: bypass=no-pyyaml $tmp/fm_colon.md" <<< "$out"; } && ok "12t without PyYAML the lint passes and prints bypass=no-pyyaml" || bad "12t no PyYAML (rc=$rc): $out"
-# a refusal count that cannot be written is still a refusal with the same two lines
 mkdir -p "$tmp/unw/front-matter-refusals.jsonl"; cp "$tmp/fm_colon.md" "$tmp/unw/fm_colon.md"
 rc=0; t2="$(fm_tail "$tmp/unw/fm_colon.md")"; bash "$LINT" "$tmp/unw/fm_colon.md" >/dev/null 2>&1 || rc=$?
 { [ "$rc" -eq 3 ] && [ "$(sed -n 2p <<< "$t2")" = 'replace lines 3-3 with: description: "a: b"' ]; } && ok "12u an unwritable refusal count still refuses with the same two lines" || bad "12u unwritable count (rc=$rc): $t2"
-# launcher: the refusal reaches the operator without the Prior art advice, and the flag does not clear it
 rc=0; out="$(run_worker "$tmp/fm_colon.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -eq 2 ] && grep -q 'replace lines 3-3' <<< "$out" && ! grep -q 'fill the Prior art line' <<< "$out"; } && ok "12v the launcher refuses a bad front matter without the Prior art advice" || bad "12v launcher refusal (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/fm_colon.md" --profile worker-impl --no-prior-art-check)" || rc=$?
@@ -1364,8 +1307,7 @@ mkct ct_hy_sn_judge yes "$SHIP_N"
 rc=0; bash "$LINT" --judge "$tmp/ct_hy_sn_judge.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "13i a judge brief is not held to the completes rule" || bad "13i judge brief rc=$rc"
 
-# 14. A worker brief whose resume_cwd is inside a primary checkout is refused (exit 3, which no flag clears).
-mk_prim() { # dir: a primary checkout on main holding one committed file `tracked`
+mk_prim() {
     git init -q -b main "$1" && printf 'x\n' > "$1/tracked" && git -C "$1" add tracked \
         && git -C "$1" -c user.name=t -c user.email=t@example.com -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q -m base
 }
@@ -1376,7 +1318,7 @@ CW_APRIM="$tmp/cwd-adopted-primary"; git init -q "$CW_APRIM"
 CW_SW="$tmp/cwd-single-writer"; mk_prim "$CW_SW" || exit 1; : > "$CW_SW/.single-writer"
 mkdir -p "$tmp/plain"; printf 'x\n' > "$tmp/plain/tracked"
 PRIM_L1="resume_cwd '$CW_PRIM' is inside the primary checkout $CW_PRIM_P (its .git is a directory and it has no .single-writer file)"
-lint_run() { # args...: run the lint; its stderr lands in err, its rc in lint_rc
+lint_run() {
     lint_rc=0; err="$(bash "$LINT" "$@" 2>&1 >/dev/null)" || lint_rc=$?
 }
 mkc p_prim "$CW_PRIM" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"

@@ -83,17 +83,13 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 if [ -z "$successor" ] || [ ! -f "$doc" ]; then usage; fi
-# A chief's session is its doc stem, so a successor given as its doc path is named by that.
 case "$successor" in */*|*.md) successor="$(basename "$successor" .md)" ;; esac
 sender="$(basename "$doc" .md)"
-# This run IS the relay, whoever started it: disarm the chief's relay-on-live marker for this
-# successor so the waiter never runs the batch a second time (a retry would resend).
 rol="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/${sender}.md.relay-on-live"
 [ "$(sed -n 1p "$rol" 2>/dev/null)" = "$successor" ] && rm -f "$rol"  # swallow-ok: no marker, nothing to disarm
 send="${INBOX_SEND:-$HERE/inbox-send.sh}"
 # shellcheck source=go-deliver.sh
 . "$HERE/go-deliver.sh" || { echo "relay-batch: cannot load go-deliver.sh" >&2; exit 1; }
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 JQ_W='def W: .workers;'
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
@@ -101,9 +97,7 @@ JQ_W='def W: .workers;'
 . "$HERE/../../lib/prim.sh"
 # shellcheck source=../../lib/worker-successor.sh
 . "$HERE/../../lib/worker-successor.sh"
-# Finished and explicitly replaced workers receive no further succession relays.
 wrapped() {
-    # replaced needs the doc's queue lock free: a held lock is a live session, never a replaced one
     [ -n "$(worker_named_successor "$1")" ] && bash "$HERE/../queue-lock.sh" status "$1" >/dev/null 2>&1 && return 0
     bash "$HERE/../queue-lock.sh" status "$1" >/dev/null 2>&1 && [ "$(worker_tail_status "$1")" = WRAPPED ]
 }
@@ -164,9 +158,6 @@ quoted_send() {
         printf 'SENDMESSAGE to=%s :: %s\n' "$3" "$(relay_text "$qtok" "$ftok")"; sent=$((sent + 1))
     fi
 }
-# relay_text [<nonce> [<fresh token>]]: the relay; the SendMessage form quotes the worker's
-# token (and the fresh one when the successor issued it), the bus form carries none and
-# says where it lands, so a worker never reads the hook-delivered record as tool output.
 relay_text() {
     local tok=" This himmel-bus record reaches you as hook context beside a tool result, not inside one: that is the bus channel, so S6 does not apply."
     [ -z "${1:-}" ] || tok=" Your current token \`$1\`."
@@ -176,10 +167,6 @@ relay_text() {
 not_in_live() { echo "NOT-IN-LIVE-STATE $1 ($2) — in the fleet manifest, not in ## Live state workers:; relay by hand if it is live"; }
 notice_text() { printf 'SUCCESSION bus record from %s: your chief is now %s (no token here; the S1 relay quoting your token is the instruction).%s\n' "$sender" "$successor" "${1:-}"; }
 notice_dir=""; notice_t0=0
-# send_notice <label> <session>: a claudex worker's bus record, sent as soon as its inbox
-# relay lands. The notices share ONE deadline (RELAY_BATCH_BUS_TIMEOUT), so a stalled store
-# cannot outlast relay-on-live's kill; a notice past it is skipped. Fail-soft: a failure
-# prints BUS-RELAY-FAIL only, the worker already has its inbox relay.
 send_notice() {
     local label="$1" session="$2" limit="${RELAY_BATCH_BUS_TIMEOUT:-15}" rem err rc wait_for="" body=notice
     [ -n "${HIMMEL_BUS_NAME:-}" ] || return 0
@@ -200,11 +187,6 @@ send_notice() {
         echo "BUS-RELAY-FAIL $label (${err%%$'\n'*})"
     fi
 }
-# relay_bus: sends each queued `<kind> <label> <session> <nonce> <worker doc>` line's bus
-# record: kind relay (a Live-state native worker) and offlive (a native worker missing from
-# Live state) get the relay itself. The sends run together under one deadline, so
-# a stalled store cannot outlast relay-on-live's kill. Fail-soft: a failed relay record
-# prints the SendMessage fallback; a failed offlive record is left for a hand relay.
 relay_bus() {
     local dir="" kind label session nonce ldoc res i=0 n=0 wait_for="" limit="${RELAY_BATCH_BUS_TIMEOUT:-15}"
     [ -n "$bus_queue" ] || return 0
@@ -251,7 +233,6 @@ resolve_session() {
     lsession="$GD_SESSION"; hits="$GD_HITS"; cands="$GD_CANDS"
 }
 bus_queue=""
-# The live process census (pid<TAB>name<TAB>model<TAB>autocompact), taken once.
 if [ -n "${RELAY_BATCH_CENSUS:-}" ]; then
     census_lines="$(bash "$RELAY_BATCH_CENSUS")" || { echo "relay-batch: census failed" >&2; exit 1; }
 else
@@ -261,8 +242,6 @@ else
     [ "$crc" -le 1 ] || { echo "relay-batch: process census failed (rc=$crc)" >&2; exit 1; }
 fi
 
-# The worker block of ## Live state: the `workers:` line plus the lines wrapped under it. The
-# pre-rename `legs:` line is read only while legacy names are on; `workers:` wins when both exist.
 live_key=workers
 # shellcheck disable=SC2016  # the backticks are literal markers in the Live state
 entries="$(awk -v k="$live_key" '
@@ -274,13 +253,9 @@ entries="$(awk -v k="$live_key" '
 ' "$doc" | grep -oE '`[A-Za-z0-9_.-]+:[^`:[:space:]]+:[^`:[:space:]]+:[^`:[:space:]]+`' | tr -d '`')"
 if [ -z "$entries" ]; then
     echo "relay-batch: no worker entries in $doc ## Live state" >&2
-    # manifest workers missing from Live state are still relayed or reported below.
     if [ -f "$manifest" ] && jq -e "$JQ_W"'W | length > 0' "$manifest" >/dev/null 2>&1; then :; else exit 0; fi
 fi
 
-# the claudex set comes from the manifest's per-worker lane. --claudex, when
-# given, must name exactly the Live-state workers the manifest marks claudex (lockless
-# rows are listed below, never relayed), or the relay refuses before sending anything.
 if [ -n "$claudex" ]; then
     live_labels="$(printf '%s\n' "$entries" | cut -d: -f1)"
     mclaudex=""
@@ -300,9 +275,6 @@ while IFS=: read -r label nonce _lock _pid; do
     [ -n "$label" ] || continue
     ldoc=""; lane=unknown
     if [ -f "$manifest" ]; then
-        # A live, locked worker is never a lockless row: the label is matched against the
-        # locked rows only (lockless is the boolean true; anything else is locked and
-        # visible). Two locked rows under one label are ambiguous, so nothing is sent.
         mrows="$(jq -r --arg l "$label" "$JQ_W"'W[] | select(.label == $l and (.lockless == true | not)) | [.doc, ((.lane // "") | if . == "" then "unknown" else . end)] | @tsv' "$manifest" 2>/dev/null)"
         nrows=0; [ -z "$mrows" ] || nrows="$(printf '%s\n' "$mrows" | wc -l | tr -d ' ')"
         if [ "$nrows" -gt 1 ]; then
@@ -329,8 +301,6 @@ EOR
             continue ;;
     esac
     if [ "$lane" = claudex ]; then
-        # A claudex worker is not a `claude -n` process, so the census cannot resolve it:
-        # its inbox is named for its doc stem.
         lstem="$(basename "$ldoc" .md)"; hits=1; lsession="$lstem"
     else
         resolve_session "$ldoc"
@@ -357,8 +327,6 @@ EOR
 done <<EOF
 $entries
 EOF
-# A manifest worker the Live state does not list is bus-relayed when it is a live native
-# worker and the chief has a bus identity, else reported, never silently dropped.
 total="$(printf '%s\n' "$entries" | awk 'NF' | wc -l | tr -d ' ')"
 if [ -f "$manifest" ]; then
     total=0
@@ -405,8 +373,6 @@ done <<EOFR
 $fresh
 EOFR
 if [ -f "$manifest" ]; then
-    # lockless watched rows hold no queue lock and no token, so there is
-    # nothing to relay; they are listed so the successor watches them by mechanism.
     lrows="$(jq -r "$JQ_W"'W[] | select(.lockless == true) | "LOCKLESS \(.label) lane=\((.lane // "") | if . == "" then "unknown" else . end) doc=\(.doc)"' "$manifest" 2>/dev/null)"
     if [ -n "$lrows" ]; then
         echo "== lockless watched rows (no relay; the successor's tick judges them by tail marker) =="

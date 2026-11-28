@@ -53,7 +53,6 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 JQ_W='def W: .workers;'
 # shellcheck source=../../lib/gh-quota.sh
 . "$HERE/../../lib/gh-quota.sh"
@@ -108,7 +107,6 @@ queue="$(printf '%s' "$runs" | jq '[.[] | select(.status == "queued" or .status 
 # swallow-ok: stderr only; a failed read exits 3 through unknown
 numbers="$(printf '%s' "$list" | jq -r '.[].number' 2>/dev/null)" || unknown
 
-# worker_for <pr> <branch> -> "<label>\t<session>" or empty
 worker_for() {
     [ -n "$manifest" ] && [ -r "$manifest" ] || return 0
     local doc label rows
@@ -116,7 +114,6 @@ worker_for() {
     rows="$(jq -r "$JQ_W"'W[]? | [.doc, (.label // "-")] | @tsv' "$manifest" 2>/dev/null)"
     while IFS="$TAB" read -r doc label; do
         [ -r "$doc" ] || continue
-        # whole branch token only: feat/foo must not match a doc naming feat/foo-extra
         if grep -oE '[A-Za-z0-9._/+-]+' "$doc" 2>/dev/null | grep -qxF -- "$2" || grep -Eq -- "(PR |pull/)#?$1([^0-9]|$)" "$doc" 2>/dev/null; then
             printf '%s\t%s\n' "$label" "$(worker_identity "$doc" | cut -f2 | cut -d, -f1)"
             return 0
@@ -126,7 +123,6 @@ $rows
 EOF
 }
 
-# classify: stdin one PR json -> "<classes,comma>\t<detail per class ; separated>"
 # shellcheck disable=SC2016  # jq program, not shell
 JQ_CLASSIFY='
 def secs($t): if ($t // "") == "" or ($t | startswith("0001")) then null else ($t | fromdateiso8601) end;
@@ -151,13 +147,12 @@ stuck=0
 sent_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-chief"
 sent_file="$sent_dir/pr-stall.sent"
 send="${PR_STALL_INBOX_SEND:-$HERE/inbox-send.sh}"
-# one notifying run at a time, so check-send-record below cannot double-send
 lock_dir="$sent_dir/pr-stall.lock.d"
 lock_owner=""
 release_mkdir_lock() {
     [ -n "$lock_owner" ] || return 0
     rm -f "$lock_dir/$lock_owner"
-    rmdir "$lock_dir" 2>/dev/null || : # another owner may have taken an expired lease
+    rmdir "$lock_dir" 2>/dev/null || :
 }
 take_mkdir_lock() {
     local owner pid stamp stale=0 clock
@@ -165,8 +160,6 @@ take_mkdir_lock() {
     lock_owner="$$.$clock"
     # prim-ok: this no-flock lease spans the whole notifying run, not one with_lock command
     if ! mkdir "$lock_dir" 2>/dev/null; then
-        # Remove only the observed owner's file: a concurrent takeover's new
-        # owner makes rmdir fail rather than letting us erase its live lock.
         for owner in "$lock_dir"/*; do
             [ -f "$owner" ] || continue
             pid="${owner##*/}"; stamp="${pid#*.}"
@@ -179,7 +172,6 @@ take_mkdir_lock() {
             stale=1
         done
         if [ "$stale" = 0 ]; then
-            # A crash between mkdir and publishing the owner leaves an empty lock.
             # swallow-ok: GNU/BSD stat fallback; an unreadable age refuses the lock
             stamp=$(stat -c %Y "$lock_dir" 2>/dev/null || stat -f %m "$lock_dir" 2>/dev/null) || return 1
             [ $((clock - stamp)) -ge 300 ] || return 1
@@ -189,7 +181,6 @@ take_mkdir_lock() {
     fi
     printf '\n' > "$lock_dir/$lock_owner" || return 1
     set -- "$lock_dir"/*
-    # An empty directory may have been reclaimed before we published our owner.
     if [ "$#" -ne 1 ] || [ "$1" != "$lock_dir/$lock_owner" ]; then
         release_mkdir_lock
         return 1

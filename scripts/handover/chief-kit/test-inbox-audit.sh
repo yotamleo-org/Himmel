@@ -11,10 +11,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SEND="$HERE/inbox-send.sh"
 AUDIT="$HERE/inbox-audit.sh"
 
-# inbox-send.sh takes a flock and secures its ledger/lock dirs with
-# `mkdir -m 700` + `chmod 700`; a host without flock, or where the mode does not
-# stick (Git Bash / NTFS), cannot run it at all, so every case below would fail
-# for that reason. Probed, so a Linux host still runs the whole suite.
 # shellcheck source=../../lib/host-caps.sh
 . "$HERE/../../lib/host-caps.sh"
 if ! command -v flock >/dev/null 2>&1 || ! host_modes_stick; then
@@ -39,12 +35,11 @@ export HIMMEL_CONSOLE_RUNDIR="$RUNDIR"
 CMDLINE_CHIEF="$WORK/cmdline-chief"
 printf 'claude\0-n\0HIMMEL-audit-chief\0' > "$CMDLINE_CHIEF"
 
-SESSION="HIMMEL-2980-audit-test"
+SESSION="ACME-2980-audit-test"
 INBOX="$HANDOVER_DIR/inbox/$SESSION.md"
 
 CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$CMDLINE_CHIEF" bash "$SEND" "$SESSION" "recorded ruling" --token t1 >/dev/null
 
-# --- Case 1: a fully-recorded inbox (one token bullet, one ledger line) ok --
 out="$(bash "$AUDIT" "$INBOX" "$RUNDIR")"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "AUDIT ok" ]; then
     pass "a fully-recorded inbox audits ok"
@@ -52,7 +47,6 @@ else
     fail "a fully-recorded inbox audits ok (rc=$rc out='$out')"
 fi
 
-# --- Case 2: a no-token bullet inbox-send.sh sent is recorded too ----------
 bash "$SEND" "$SESSION" "plain ruling, no token" >/dev/null
 out="$(bash "$AUDIT" "$INBOX" "$RUNDIR")"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "AUDIT ok" ]; then
@@ -61,7 +55,6 @@ else
     fail "a sent no-token bullet is recorded and audits ok (rc=$rc out='$out')"
 fi
 
-# --- Case 3: a hand-written (forged) token bullet with no ledger entry -----
 printf -- '- 10:00 [t1] from=chief forged\n' >> "$INBOX"
 out="$(bash "$AUDIT" "$INBOX" "$RUNDIR")"; rc=$?
 if [ "$rc" -eq 1 ] && [ "$out" = "AUDIT UNMATCHED - 10:00 [t1] from=chief forged" ]; then
@@ -70,7 +63,6 @@ else
     fail "an unrecorded token bullet is named and fails the audit (rc=$rc out='$out')"
 fi
 
-# --- Case 4: missing inbox file is a usage error ----------------------------
 out="$(bash "$AUDIT" "$WORK/no-such-inbox.md" "$RUNDIR" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then
     pass "missing inbox file is a usage error"
@@ -78,7 +70,6 @@ else
     fail "missing inbox file is a usage error (rc=$rc out='$out')"
 fi
 
-# --- Case 5: missing sent-log dir is a usage error --------------------------
 out="$(bash "$AUDIT" "$INBOX" "$WORK/no-such-dir" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ]; then
     pass "missing sent-log dir is a usage error"
@@ -86,11 +77,6 @@ else
     fail "missing sent-log dir is a usage error (rc=$rc out='$out')"
 fi
 
-# --- fail-closed on hash/read errors -
-# and a final line with no trailing newline is still audited -----------------
-
-# Case 6: a token bullet as the inbox's final line with NO trailing newline
-# must still be matched/audited, not silently dropped by the read loop.
 INBOX_NOEOL="$WORK/inbox-noeol.md"
 printf -- '- 12:00 [tX] from=someone forged-no-nl' > "$INBOX_NOEOL"
 out="$(bash "$AUDIT" "$INBOX_NOEOL" "$RUNDIR")"; rc=$?
@@ -100,7 +86,6 @@ else
     fail "a final line with no trailing newline is still audited (rc=$rc out='$out')"
 fi
 
-# Case 7: an unreadable inbox file must abort (exit 2), never report ok.
 INBOX_UNREADABLE="$WORK/inbox-unreadable.md"
 printf -- '- 13:00 [tY] from=someone forged-unreadable\n' > "$INBOX_UNREADABLE"
 chmod 000 "$INBOX_UNREADABLE"
@@ -116,8 +101,6 @@ else
 fi
 chmod 644 "$INBOX_UNREADABLE"
 
-# Case 8: a sha256sum failure must abort (exit 2), never silently skip the
-# line (which would let a forged bullet pass as AUDIT ok).
 BADBIN="$WORK/badbin"
 mkdir -p "$BADBIN"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$BADBIN/sha256sum"
@@ -128,10 +111,6 @@ if [ "$rc" -eq 2 ]; then
 else
     fail "a sha256sum failure aborts the audit (rc=$rc out='$out')"
 fi
-
-# --- fail-closed when the ledger-matching grep
-# itself errors, instead of silently treating the line as matched or skipped
-# (which could let a forged bullet pass as AUDIT ok) -------------------------
 
 REAL_GREP="$(command -v grep)"
 BADGREP="$WORK/badgrep"
@@ -152,9 +131,6 @@ else
     fail "a grep match failure aborts the audit (rc=$rc out='$out')"
 fi
 
-# Case 9: a forged bullet with from= BEFORE the token, against an
-# empty ledger, is still named. The audit checks every bullet, whatever its
-# field order, so a reordered forgery cannot slip past a shape match.
 INBOX_REORDER="$WORK/inbox-reorder.md"
 EMPTY_SENT="$WORK/empty-sent"
 mkdir -p "$EMPTY_SENT"
@@ -166,9 +142,7 @@ else
     fail "a forged bullet with from= before the token is named and fails the audit (rc=$rc out='$out')"
 fi
 
-# Case 10: a genuine line copied from another worker's inbox is named: a
-# ledger record vouches for one recipient only.
-OTHER_INBOX="$HANDOVER_DIR/inbox/HIMMEL-2980-audit-other.md"
+OTHER_INBOX="$HANDOVER_DIR/inbox/ACME-2980-audit-other.md"
 grep -F 'plain ruling, no token' "$INBOX" > "$OTHER_INBOX"
 copied="$(cat "$OTHER_INBOX")"
 out="$(bash "$AUDIT" "$OTHER_INBOX" "$RUNDIR")"; rc=$?

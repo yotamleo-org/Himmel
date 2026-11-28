@@ -15,7 +15,7 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -58,17 +58,15 @@ export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export DOC="$W/handover/chief.md" TOKEN=t WORKERS=''
 export TICK_BUS_PEERS_DIR="$W/peers"
 
-mkleg() { # <id-slug>
-    local f="$W/handover/HIMMEL-9$1.md"
+mkleg() {
+    local f="$W/handover/ACME-9$1.md"
     printf '# worker\n' > "$f"
     printf '%s' "$f"
 }
-field() { # <field> <tick output>
+field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 run() { bash "$SUT" --workers "$1" 2>/dev/null; }
-# peer <name> [<chief>]: a bus peer record in the shape `bus register` writes; its
-# chief defaults to this tick's own (the chief doc's stem).
 peer() { printf '{"n":"%s","role":"worker","launched":"2026-10-19T00:00:00.000Z","console":"%s"}\n' "$1" "${2:-chief}" > "$W/peers/$1.json"; }
 
 held="$(mkleg 810-N810-held)"
@@ -81,7 +79,7 @@ check 'a held worker with no peer record reads busedge=MISSING:<label>' 'MISSING
 out="$(run "$held,$held2")"
 check 'several workers without a record share one MISSING: prefix' 'MISSING:N810,N811' "$(field busedge "$out")"
 
-peer HIMMEL-9810-N810-held
+peer ACME-9810-N810-held
 check 'a held worker with a peer record has no busedge field' '' "$(field busedge "$(run "$held")")"
 
 out="$(run "$held,$held2")"
@@ -89,11 +87,11 @@ check 'only the worker without a record is listed' 'MISSING:N811' "$(field bused
 
 check 'a free worker is never busedge-missing' '' "$(field busedge "$(run "$free")")"
 
-peer HIMMEL-9811-N811-other chief-before
+peer ACME-9811-N811-other chief-before
 check 'a held worker whose record names another chief (never adopted) is listed' 'MISSING:N811' "$(field busedge "$(run "$held,$held2")")"
-peer HIMMEL-9811-N811-other chief.x
+peer ACME-9811-N811-other chief.x
 check 'a chief name is matched whole, never as a pattern' 'MISSING:N811' "$(field busedge "$(run "$held2")")"
-peer HIMMEL-9811-N811-other
+peer ACME-9811-N811-other
 check 'once it adopts this chief the worker drops out' '' "$(field busedge "$(run "$held,$held2")")"
 
 rm -rf "$W/peers"
@@ -103,25 +101,25 @@ export TICK_BUS_WAKER_DIR="$W/wstate"
 mkdir -p "$W/wstate"
 check 'no waker state file: wakerstate is absent' '' "$(field wakerstate "$(run "$held")")"
 
-printf 'rc4\n' > "$W/wstate/HIMMEL-9810-N810-held"
+printf 'rc4\n' > "$W/wstate/ACME-9810-N810-held"
 check 'a held worker whose waker ended rc4 reads wakerstate=<label>:rc4' 'N810:rc4' "$(field wakerstate "$(run "$held")")"
 
-printf 'rc3\n' > "$W/wstate/HIMMEL-9811-N811-other"
+printf 'rc3\n' > "$W/wstate/ACME-9811-N811-other"
 check 'several workers list rc3 and rc4 side by side' 'N810:rc4,N811:rc3' "$(field wakerstate "$(run "$held,$held2")")"
 
-printf 'capped\n' > "$W/wstate/HIMMEL-9811-N811-other"
+printf 'capped\n' > "$W/wstate/ACME-9811-N811-other"
 check 'a waker stopped at its rewake cap reads wakerstate=<label>:capped' 'N810:rc4,N811:capped' "$(field wakerstate "$(run "$held,$held2")")"
-printf 'rc3\n' > "$W/wstate/HIMMEL-9811-N811-other"
+printf 'rc3\n' > "$W/wstate/ACME-9811-N811-other"
 
-printf 'rc3\n' > "$W/wstate/HIMMEL-9801-N801-free"
+printf 'rc3\n' > "$W/wstate/ACME-9801-N801-free"
 check 'a free worker is never wakerstate-flagged' '' "$(field wakerstate "$(run "$free")")"
 
-printf 'junk\n' > "$W/wstate/HIMMEL-9810-N810-held"
+printf 'junk\n' > "$W/wstate/ACME-9810-N810-held"
 check 'an unknown state value is not reported' '' "$(field wakerstate "$(run "$held")")"
 
 dated="$(mkleg 812-N812-dated-2026-10-20)"
-printf 'junk\n' > "$W/wstate/HIMMEL-9812-N812-dated-2026-10-20"
-printf 'rc4\n' > "$W/wstate/HIMMEL-9812-N812-dated"
+printf 'junk\n' > "$W/wstate/ACME-9812-N812-dated-2026-10-20"
+printf 'rc4\n' > "$W/wstate/ACME-9812-N812-dated"
 check 'an unknown state under the first name does not hide a later name rc4' 'N812:rc4' "$(field wakerstate "$(run "$dated")")"
 
 rm -rf "$W/wstate"

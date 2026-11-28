@@ -9,7 +9,7 @@
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); HIMMEL-7641"
+  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); ACME-7641"
   exit 0
 fi
 
@@ -21,7 +21,7 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -57,7 +57,7 @@ chmod +x "$W/repo/scripts/handover/queue-lock.sh" "$W/repo/scripts/context-fill.
 printf '%s\n' '{"five_hour":{"utilization":30},"seven_day":{"utilization":28}}' > "$W/bank.json"
 git init -q "$W/repo"
 
-unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER  # a worker session sets the fence variables; the rows that need them set them
+unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER
 export PATH="$W/bin:$PATH"
 export HOME="$W/home"
 export HANDOVER_DIR="$W/handover" REPO="$W/repo" TICK_TMPDIR="$W" PS_FIXTURE="$W/ps-none.txt"
@@ -70,26 +70,20 @@ export NEXT_DISPATCH_MIRROR="$W/mirror/TESTKEY" JIRA_PROJECT_KEY=TESTKEY
 RDIR="$W/releases/R1"
 mkdir -p "$RDIR"
 
-# the state read: `release state <R> --json`, its body is $W/state.json; the repair stub logs its argv and JIRA_PROJECT_KEY.
 printf '#!/bin/sh\necho "$@" >> "%s/state-asked"\ncat "%s/state.json"\nexit "${TICK_RMQ_EXIT:-0}"\n' "$W" "$W" > "$W/rmq-probe.sh"
 printf '#!/bin/sh\necho "$@" >> "%s/rmrun-ran"\n' "$W" > "$W/rmrun-probe.sh"
 printf '#!/bin/sh\necho "$* key=$JIRA_PROJECT_KEY" >> "%s/repair-ran"\n' "$W" > "$W/repair-probe.sh"
-# the dead launcher: logs one line to a tally file and exits 127, so the probe never runs and no run ends
 printf '#!/bin/sh\necho x >> "%s/launch-tried"\nexit 127\n' "$W" > "$W/bin/deadlaunch"
 chmod +x "$W/bin/deadlaunch"
 export TICK_RMQ_PROBE="$W/rmq-probe.sh" TICK_RMRUN_PROBE="$W/rmrun-probe.sh" TICK_REPAIR_PROBE="$W/repair-probe.sh" TICK_RMRUN_LAUNCHER=env
 
 SIG64=abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789
-# mkstate <leaks (unauthorized) as a JSON list> <operator head> <requests head> <mirror head>; no open requests, so no rm-run.
 mkstate() { printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"lease":null,"requests":{"open":[],"claimed":[],"oldest_open":null},"leaks":{"unauthorized":%s,"ruled_in_non_member":[]},"heads":{"rulings":"x","operator":"%s","events":"e","requests":"%s","mirror":"%s"}}\n' "$1" "$2" "$3" "$4" > "$W/state.json"; }
 base_state() { mkstate '["K-1@v1.1.4"]' op1 rq1 mi1; }
 mkdoc() { printf '# chief\nrelease: %s\n' "$1" > "$W/handover/chief.md"; }
 
-# The record the jira CLI writes (release/<R>/repair-state.json); the tick only reads it.
-# rec <state> <reason|-> <reviewed 0|1> <signature|-> <launched epoch|-> <lost_count> <pid|-> [held [unfiled]]
-ident_of() { ( . "$HERE/../../lib/proc-tree.sh"; proc_tree_process_identity "$1" ); }  # <pid>: the identity the tick compares
+ident_of() { ( . "$HERE/../../lib/proc-tree.sh"; proc_tree_process_identity "$1" ); }
 json_str() { python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
-# REC_IDENT (the owner identity), REC_ATT (attempted epoch) and REC_ATTN (attempts) shape the record rec writes; unset they are null, null and 0
 rec() {
     local st="$1" why="$2" rv="$3" sg="$4" la="$5" k="$6" pid="$7" held="${8:-0}" unf="${9:-0}" keys="" i
     local idt="${REC_IDENT:--}" att="${REC_ATT:--}" atn="${REC_ATTN:-0}"
@@ -104,11 +98,10 @@ rec() {
     printf '{"release":"R1","state":"%s","reason":%s,"reviewed_at":%s,"signature":"%s","held_signature":"%s","held_keys":[%s],"unfiled":%s,"launched":%s,"pid":%s,"pid_identity":%s,"attempted":%s,"attempts":%s,"lost_count":%s,"operator_command":null,"last_exit":null,"ts":"2026-11-03T00:00:00Z"}\n' \
         "$st" "$why" "$rv" "$sg" "$SIG64" "$keys" "$unf" "$la" "$pid" "$idt" "$att" "$atn" "$k" > "$RDIR/repair-state.json"
 }
-heldrec() { rec off unreviewed 0 - - 0 - "$1" "$2"; }  # <held> <unfiled>
+heldrec() { rec off unreviewed 0 - - 0 - "$1" "$2"; }
 reviewed() { rec idle - 1 - - 0 -; }
-lostrec() { rec lost lost 1 "${3:-$SIG64}" "$(( $(date +%s) - $1 ))" "$2" -; }  # <age-secs> <lost_count> [signature]
+lostrec() { rec lost lost 1 "${3:-$SIG64}" "$(( $(date +%s) - $1 ))" "$2" -; }
 sig_now() { python3 -I "$W/emu.py" sig; }
-# What the real CLI does at the end of a run, so a probe that stands in for it leaves the record a real run would.
 cat > "$W/emu.py" <<'PY'
 import hashlib, json, os, sys
 W, RDIR = os.environ["W"], os.environ["RDIR"]
@@ -144,12 +137,10 @@ rec = {"release": "R1", "state": state, "reason": reason, "reviewed_at": "2026-1
 open(RDIR + "/repair-state.json", "w").write(json.dumps(rec))
 PY
 export W RDIR
-# the CLI stand-ins: each logs its argv and leaves the record a run of that kind leaves
 for mode in clean stop error; do
     printf '#!/bin/sh\necho "$* key=$JIRA_PROJECT_KEY" >> "%s/repair-ran"\npython3 -I "%s/emu.py" %s\n' "$W" "$W" "$mode" > "$W/$mode-probe.sh"
 done
 export TICK_REPAIR_PROBE="$W/clean-probe.sh"
-# the CLI's record read: a missing record is published as off:unreviewed with no review marker
 cat > "$W/state-read-probe.sh" <<'STUB'
 #!/bin/sh
 echo "$@" >> "$W/state-read"
@@ -166,25 +157,24 @@ reset() {
     mkdoc R1
 }
 age_log() { touch -d '20 minutes ago' "$RDIR/repair-run.log"; }
-tried() { # wait up to 5 s for the dead launcher to log <n> lines, then print how many it logged
+tried() {
     local n="$1" i=0
     while [ "$( [ -f "$W/launch-tried" ] && wc -l < "$W/launch-tried" | tr -d ' ' || echo 0)" -lt "$n" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     [ -f "$W/launch-tried" ] && wc -l < "$W/launch-tried" | tr -d ' ' || echo 0
 }
 none_tried() { sleep 1; [ -f "$W/launch-tried" ] && wc -l < "$W/launch-tried" | tr -d ' ' || echo 0; }
 tick() { bash "$SUT" --doc "$W/handover/chief.md" 2>/dev/null; }
-field() { # <field> <tick output>
+field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
-launched() { # wait up to 5 s for the detached stub to log <n> lines, then print how many it logged
+launched() {
     local n="$1" i=0
     while [ "$( [ -f "$W/repair-ran" ] && wc -l < "$W/repair-ran" | tr -d ' ' || echo 0)" -lt "$n" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     [ -f "$W/repair-ran" ] && wc -l < "$W/repair-ran" | tr -d ' ' || echo 0
 }
 none_launched() { sleep 1; [ -f "$W/repair-ran" ] && wc -l < "$W/repair-ran" | tr -d ' ' || echo 0; }
-nofile() { [ -e "$RDIR/$1" ] && echo 1 || echo 0; }  # <name>: 1 when the tick (or anyone) left that file
+nofile() { [ -e "$RDIR/$1" ] && echo 1 || echo 0; }
 
-# --- held= and unfiled= (read from repair-state.json; elided at zero)
 reset; heldrec 3 2
 out1="$(tick)"; out2="$(tick)"
 check 'held field prints each tick while nonzero, elided at zero' '3:abcdef01 3:abcdef01' "$(field held "$out1") $(field held "$out2")"
@@ -209,7 +199,6 @@ printf '{"ts":"2026-11-03T00:00:00Z","key":"K-9"}\n' >> "$W/journal.jsonl"
 out2="$(tick)"
 check 'journal head alone leaves held sig unchanged' "$(field held "$out1")" "$(field held "$out2")"
 
-# --- the wake key: chief-wait.sh names no held/unfiled/repair field (a read, not a change)
 fields_line="$(awk -F'\t' '$0 !~ /^#/ && $5 == "key" { print $1 }' "$HERE/wake-rules.tsv" | paste -sd' ' -)"
 case "$fields_line" in *workers*) ;; *) fields_line="" ;; esac
 res=absent
@@ -217,7 +206,6 @@ case " $fields_line " in *" held "*|*" unfiled "*|*" repair "*) res=present ;; e
 [ -n "$fields_line" ] || res=unread
 check 'held and repair fields stay out of the wake key' absent "$res"
 
-# --- the launch: the tick writes no repair file; the run records its own launch and signature
 reset; reviewed
 out="$(tick)"
 check 'marker present launches apply' '1' "$(launched 1)"
@@ -238,7 +226,6 @@ out="$(tick)"
 check 'no remote prints repair=off:bad-input' 'off:bad-input' "$(field repair "$out")"
 check 'no remote starts nothing' 0 "$(none_launched)"
 
-# --- off:unreviewed: the record says so (the CLI publishes it when none exists) and nothing launches
 reset
 export TICK_REPAIR_STATE_PROBE="$W/state-read-probe.sh"
 out="$(tick)"
@@ -257,8 +244,7 @@ age_log
 out="$(tick)"
 check 'unchanged signature starts no process' 1 "$(none_launched)"
 
-# each input moves the run signature; the gap is aged each time so only the signature decides
-trigger() { # <name> <leaks> <operator> <requests> <mirror> <journal line or ''>
+trigger() {
     reset; reviewed
     tick >/dev/null; launched 1 >/dev/null
     age_log
@@ -272,7 +258,6 @@ trigger 'operator head' '["K-1@v1.1.4"]' op2 rq1 mi1 ''
 trigger 'requests head' '["K-1@v1.1.4"]' op1 rq2 mi1 ''
 trigger 'mirror head' '["K-1@v1.1.4"]' op1 rq1 mi2 ''
 trigger 'journal head' '["K-1@v1.1.4"]' op1 rq1 mi1 '{"key":"K-9"}'
-# an event-head-only move is not an input
 reset; reviewed
 tick >/dev/null; launched 1 >/dev/null
 age_log
@@ -280,10 +265,9 @@ sed -i 's/"events":"e"/"events":"e2"/' "$W/state.json"  # gnu-ok: console kit is
 tick >/dev/null
 check 'leak set, operator, requests, journal and mirror heads each trigger (an events head alone does not)' 1 "$(none_launched)"
 
-# --- the gap
 reset; reviewed
 tick >/dev/null; launched 1 >/dev/null
-rec idle - 1 - 1 0 -   # a capped run with progress cleared its signature
+rec idle - 1 - 1 0 -
 out="$(tick)"
 check 'capped run with progress runs again, no sooner than the gap (inside the gap: nothing)' 1 "$(none_launched)"
 age_log
@@ -292,7 +276,7 @@ check 'capped run with progress runs again, no sooner than the gap' 2 "$(launche
 
 reset; reviewed
 tick >/dev/null; launched 1 >/dev/null
-age_log   # a capped run with no progress left the signature in place
+age_log
 tick >/dev/null
 check 'capped run with no progress does not' 1 "$(none_launched)"
 
@@ -300,7 +284,7 @@ reset; rec off error 1 - 1 0 -
 out="$(tick)"
 check 'error record prints repair=off:error' 'off:error' "$(field repair "$out")"
 reset; rec off error 1 - 1 0 -
-touch "$RDIR/repair-run.log"          # last launch just now, signature cleared
+touch "$RDIR/repair-run.log"
 tick >/dev/null
 check 'errored run is retried, no sooner than the gap (inside the gap: nothing)' 0 "$(none_launched)"
 age_log
@@ -312,7 +296,6 @@ reset; rec off mirror-unknown 1 "$SIG64" 1 0 -
 out="$(tick)"
 check 'stop prints repair=off with its reason' 'off:mirror-unknown' "$(field repair "$out")"
 
-# the stand-ins for a run that ends in a stop or an error replace the record as the CLI does
 reset; reviewed
 TICK_REPAIR_PROBE="$W/stop-probe.sh" tick >/dev/null
 check '3 stop: launched once' 1 "$(launched 1)"
@@ -321,8 +304,7 @@ out="$(TICK_REPAIR_PROBE="$W/stop-probe.sh" tick)"
 check '3 stop: no relaunch after the gap on the same signature' 1 "$(none_launched)"
 check '3 stop: the field reads off:mirror-unknown' 'off:mirror-unknown' "$(field repair "$out")"
 
-# --- a launcher that never starts the CLI: the CLI records each attempt BEFORE the start, so the retry is timed and bounded
-age_attempt() { # <secs>: move the recorded attempt back (what the passing of time does to its clock)
+age_attempt() {
     python3 -I -c 'import json,sys; p=sys.argv[1]; r=json.load(open(p)); r["attempted"]-=int(sys.argv[2]); open(p,"w").write(json.dumps(r))' "$RDIR/repair-state.json" "$1"
 }
 attempts_now() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["attempts"])' "$RDIR/repair-state.json"; }
@@ -354,7 +336,6 @@ python3 -I -c 'import json,sys; p=sys.argv[1]; r=json.load(open(p)); r["attempts
 tick >/dev/null
 check '1f dead launcher: the doubling is capped (a count of 40 waits no more than 6 h)' 4 "$(tried 4)"
 
-# the attempt cannot be recorded (the CLI is refused, busy, or absent): nothing starts and the field says why
 export TICK_RMRUN_LAUNCHER=env
 reset; reviewed
 out="$(ATTEMPT_FAIL=1 tick)"
@@ -368,15 +349,13 @@ reset; reviewed; ATTEMPT_FAIL=1 tick >/dev/null
 out="$(tick)"
 check '1i the next tick with a working CLI launches once' 1 "$(launched 1)"
 check '1i and the field is quiet again' '' "$(field repair "$out")"
-export TICK_RMRUN_LAUNCHER="$W/bin/deadlaunch"  # the lost-launch rows below count launches with the dead launcher
+export TICK_RMRUN_LAUNCHER="$W/bin/deadlaunch"
 
-# a pid that is dead and reaped, so no zombie keeps /proc/<pid>
 deadpid() { sleep 60 & local p=$!; kill "$p"; wait "$p" 2>/dev/null; echo "$p"; }
-lost_field() { # <name> <want> <tick output>
+lost_field() {
     check "$1" "$2" "$(field repair "$3")"
 }
 
-# 4 the bound (I2): wait(3) is 2400 s at the default gap
 reset; age_log; lostrec 1500 2
 out="$(tick)"
 check '4 bound: inside wait(3) nothing launches' 0 "$(none_tried 0)"
@@ -385,7 +364,6 @@ lostrec 2500 2
 tick >/dev/null
 check '4 bound: past wait(3) it launches' 1 "$(tried 1)"
 
-# 5 the cap (I2): the doubling stops at 6 h, so k=100 neither overflows nor waits longer than the cap
 reset; age_log; lostrec 21000 100
 tick >/dev/null
 check '5 cap: inside the cap nothing launches' 0 "$(none_tried 0)"
@@ -393,7 +371,6 @@ lostrec 21700 100
 tick >/dev/null
 check '5 cap: past the cap it launches' 1 "$(tried 1)"
 
-# 6 a live owner (I1): the record is running and its pid is alive
 reset; age_log
 sleep 60 &
 holder=$!
@@ -403,7 +380,6 @@ check '6 live owner: nothing launches' 0 "$(none_tried 0)"
 lost_field '6 live owner: no off:lost' '' "$out"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
-# 7 a mid-run kill: the record is running and names a dead pid
 reset; age_log
 deadp="$(deadpid)"
 rec running - 1 "$SIG64" "$(( $(date +%s) - 1200 ))" 0 "$deadp"
@@ -411,7 +387,6 @@ out="$(tick)"
 check '7 mid-run kill: it launches' 1 "$(tried 1)"
 lost_field '7 mid-run kill: the field reads off:lost' 'off:lost' "$out"
 
-# 8 a launch from before the boot, naming a live pid, is not live
 reset; age_log
 sleep 60 &
 holder=$!
@@ -421,19 +396,16 @@ check '8 pre-boot launch: it launches' 1 "$(tried 1)"
 lost_field '8 pre-boot launch: the field reads off:lost' 'off:lost' "$out"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
-# 9 after a run reached its end the record is idle: a changed signature launches with no backoff
 reset; age_log; rec idle - 1 "$SIG64" "$(( $(date +%s) - 1200 ))" 0 -
 mkstate '["K-1@v1.1.4"]' op2 rq1 mi1
 out="$(tick)"
 check '9 end reached: it launches' 1 "$(tried 1)"
 lost_field '9 end reached: no off:lost' '' "$out"
 
-# 12 precedence: a lost record shows lost, never a stale reason
 reset; age_log; rec lost lost 1 "$SIG64" "$(( $(date +%s) - 1200 ))" 0 -
 out="$(tick)"
 lost_field '12 precedence: lost shows off:lost' 'off:lost' "$out"
 
-# 13 a malformed record reads as none: no field, no launch
 for bad in garbage '{"state":"idle"}' '{"state":"nope","held_keys":[],"unfiled":0,"lost_count":0,"signature":"","held_signature":"","reason":null,"reviewed_at":"x","launched":null,"pid":null}'; do
     reset; printf '%s\n' "$bad" > "$RDIR/repair-state.json"
     out="$(tick)"
@@ -441,25 +413,21 @@ for bad in garbage '{"state":"idle"}' '{"state":"nope","held_keys":[],"unfiled":
     check "13 malformed record '${bad:0:24}': nothing launches" 0 "$(none_tried 0)"
 done
 
-# 14 a zero gap does not turn the backoff off (I2): base is floored at 60
 reset; lostrec 10 0
 out="$(TICK_RMRUN_MIN_SECS=0 tick)"
 check '14 zero gap: inside the floor nothing launches' 0 "$(none_tried 0)"
 lost_field '14 zero gap: the field reads off:lost' 'off:lost' "$out"
 
-# 15 a pending launch after a lost one (I2): a changed signature does not shorten the wait
 reset; lostrec 10 1 "$(printf '%064d' 0)"
 out="$(TICK_RMRUN_MIN_SECS=0 tick)"
 check '15 pending after lost: nothing launches' 0 "$(none_tried 0)"
 lost_field '15 pending after lost: the field reads off:lost' 'off:lost' "$out"
 
-# 16 a launch time in the future cannot time a backoff: the lost run still relaunches at the log gap, never stalls on a bad clock
 reset; age_log; rec lost lost 1 "$SIG64" "$(( $(date +%s) + 3600 ))" 1 -
 out="$(tick)"
 check '16 future launch time: a lost record still launches at the gap' 1 "$(tried 1)"
 lost_field '16 future launch time: the field reads off:lost' 'off:lost' "$out"
 
-# 18 an EPERM pid is live (I1); pid 1 is probe-able when this user may signal it, so the row is skipped then
 if kill -0 1 2>/dev/null; then
     pass '18 EPERM pid: skipped (pid 1 is probe-able for this user)'
 else
@@ -469,14 +437,12 @@ else
     lost_field '18 EPERM pid: no off:lost' '' "$out"
 fi
 
-# 19 a leading-zero gap is decimal, not octal
 reset; age_log; lostrec 900 0
 out="$(TICK_RMRUN_MIN_SECS=0800 tick)"
 check '19 leading-zero gap: it launches' 1 "$(tried 1)"
 lost_field '19 leading-zero gap: the field reads off:lost' 'off:lost' "$out"
 export TICK_RMRUN_LAUNCHER=env
 
-# --- the fence and the owner
 reset; reviewed
 for fence in HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER; do
     rm -f "$W/repair-ran"
@@ -490,19 +456,16 @@ check 'fence variables skip the launch (negative control: unset, it launches)' 1
 reset; sleep 60 &
 holder=$!
 holder_ident="$(ident_of "$holder")"
-# the live owner's record carries the current time as its launch: a launch older than the boot is never live (row 8), and a CI machine can have booted less than 20 minutes ago
 REC_IDENT="$holder_ident" rec running - 1 - "$(date +%s)" 0 "$holder"
 out="$(tick)"
 check 'second chief does not start a second run' 0 "$(none_launched)"
 lost_field 'second chief does not start a second run (the live owner does not read off:lost)' '' "$out"
 check 'second chief does not start a second run (the tick left the record as it was)' 'running' "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["state"])' "$RDIR/repair-state.json")"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
-# the owner is gone and its launch is older than the first lost backoff (600 s), so the relaunch is due
 REC_IDENT="$holder_ident" rec running - 1 - "$(( $(date +%s) - 1200 ))" 0 "$holder"
 tick >/dev/null
 check 'a record whose owner is gone does not block the launch' 1 "$(launched 1)"
 
-# 7 the owner is bound to its process identity, never the pid alone
 reset; age_log
 sleep 60 &
 holder=$!
@@ -520,7 +483,6 @@ lost_field '7 identity: a live pid showing another identity (a recycled pid) is 
 check '7 identity: ... and it relaunches' 1 "$(launched 1)"
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 
-# 8 a first run that died before any review is shown and recovered by the review-needed act, not hidden behind the marker
 reset; age_log
 deadp="$(deadpid)"
 rec running - 0 "$SIG64" "$(( $(date +%s) - 1200 ))" 0 "$deadp"
@@ -538,18 +500,15 @@ reset; rec off unreviewed 0 - - 0 -
 out="$(tick)"
 lost_field '8 control: an unreviewed idle record still reads off:unreviewed' 'off:unreviewed' "$out"
 
-# --- no release line
 reset; reviewed; heldrec 3 2
 printf '# chief\n' > "$W/handover/chief.md"
 out="$(tick)"
 check 'no release line prints nothing' '' "$(field held "$out")$(field unfiled "$out")$(field repair "$out")"
 check 'no release line launches nothing' 0 "$(none_launched)"
 
-# --- the signature the tick compares is the one the CLI records (same inputs, same sha256)
 reset; reviewed
 check 'the emulated CLI signature is the tick signature (the unchanged-signature row above relies on it)' 64 "$(sig_now | tr -d '\n' | wc -c | tr -d ' ')"
 
-# --- the doc
 doc_ok=1
 for f in 'held=' 'unfiled=' 'repair=off:'; do grep -qF "$f" "$DOCPAGE" || doc_ok=0; done
 check 'the doc names all three fields' 1 "$doc_ok"
@@ -561,8 +520,6 @@ check 'the doc states the retry in the launch rule' 1 "$doc_rule"
 doc_rec=0; case "$doc_flat" in *'repair-state.json'*'the tick reads it and writes no repair file'*) doc_rec=1 ;; esac
 check 'the doc names the one record and says the tick writes no repair file' 1 "$doc_rec"
 
-# --- 10231 / 10229 (trace T8-267ec6b7 clause 7): the repair wake carries the REAL CLI's remedy through the real tick and the real waiter.
-# Every row above uses a stand-in for the CLI; here the record is what `jira release repair-state` itself produces, never a record the test authors.
 REALCLI="$HERE/../../jira/dist/index.js"
 real_cli() { JIRA_PROJECT_KEY=TESTKEY HIMMEL_RELEASE_STATE_DIR="$W/releases" HIMMEL_RELEASE_KEY_DIR="$W/keys" node "$REALCLI" "$@"; }
 if [ ! -f "$REALCLI" ]; then
@@ -575,8 +532,6 @@ else
     if [ -e "$RDIR/repair-state.json" ]; then
         printf 'ok - the real CLI published the record itself\n'
     else
-        # A CLI in other pid or user namespaces than the host (a sandbox) is fenced: it prints the record and cannot publish it, so its own
-        # printed bytes are stored where it publishes them on a station.
         printf '%s\n' "$real" > "$RDIR/repair-state.json"
         printf 'ok - the real CLI is fenced here and printed the record; its own output is stored as the record\n'
     fi

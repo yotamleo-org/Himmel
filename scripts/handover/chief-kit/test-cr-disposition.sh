@@ -39,7 +39,6 @@ case "$*" in
 esac
 exit 91
 STUB
-# jira stub: the fixture's follow-up key exists, every other key is not found.
 cat > "$tmp/bin/jira" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = get ] && [ "$2" = HIMMEL-6352 ] && { printf 'HIMMEL-6352\tBug\tTo Do\tt\n'; exit 0; }
@@ -67,7 +66,6 @@ contains() { grep -qF -e "$3" <<< "$2" && echo "ok - $1" || { echo "FAIL - $1: o
 export USER_SLUG=u
 VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
 VSCOPE="u/$VBUCKET"
-# verdict <root> <qid> <verdict line> <pr> [ruling] [name] [evidence] -a signed judge record, as test-go.sh builds it.
 verdict() {
   local vf="$1/$VSCOPE/verdicts/$2/${6:-HIMMEL-1-judge-$2}.md" vmac
   mkdir -p "$1/$VSCOPE/verdicts/$2"
@@ -80,13 +78,10 @@ verdict() {
 
 BR=chore/himmel-5647-config-ui-playwright-ci
 FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
-# check 19 fetches origin/main and reads origin/main..<head>: real heads
 SHA=$(ready_pass_repo "$REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export READY_STUB_HEAD="$SHA" READY_STUB_BRANCH="$BR"
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
-# ready-check reads the branch from the GraphQL snapshot; a branch other than the fixture's keeps the earlier-head
-# fixture deferral out of its items 7 and 18, so this suite exercises only cr-disposition.sh's own gate
 export READY_STUB_GQL_BRANCH=gql-other
 ready_pass_ledger "$REPO" "$SHA"
 defer_finding() {
@@ -104,13 +99,11 @@ export HANDOVER_DIR="$HDIR"
 gos() { rc=0; out="$(bash "$GOSH" "$@" 2>&1)" || rc=$?; }
 nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"; }
 
-# --- 1. a worker-deferred Important never gets a GO --------------------------
 gos 90 "$SHA"
 check    "1: worker-deferred Important -> exit 9" "$rc" "9"
 contains "1: names the finding at its head" "$out" "census-reset-1@$FHEAD"
 nogo     "1: worker-deferred Important"
 
-# --- 2. record refuses a worker and a follow-up short of three attests -------
 rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "2: record from a chief worker -> exit 3" "$rc" "3"
@@ -121,7 +114,6 @@ rc=0; bash "$DISP" record 90 "$SHA" "nope-1@$FHEAD" fix-here --source chief >/de
 check "2: record for a finding not in the ledger -> exit 2" "$rc" "2"
 check "2: refusals append nothing" "$(grep -c '"disposition"' "$LEDGER")" "0"
 
-# --- 3. a follow-up naming a key that does not exist ----------------------
 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-999999 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos 90 "$SHA"
@@ -129,7 +121,6 @@ check    "3: follow-up to a missing key -> exit 9" "$rc" "9"
 contains "3: says the key does not exist" "$out" "HIMMEL-999999 does not exist"
 nogo     "3: missing key"
 
-# --- 4. a chief follow-up with three attests passes ---------------------
 rc=0; CHIEF_SESSION_NAME=chief-x bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:HIMMEL-6352 \
   --source chief --attest no-weakened-guard --attest ci-green --attest no-data-loss >/dev/null 2>&1 || rc=$?
 check "4: record follow-up with repeated --attest -> exit 0" "$rc" "0"
@@ -139,7 +130,6 @@ check "4: judged follow-up with three attests -> exit 0" "$rc" "0"
 check "4: the GO is written (its path is go.sh's last line)" "${out##*$'\n'}" "$HDIR/.locks/go/90.$SHA"
 rm -rf "$HDIR/.locks"
 
-# --- 5. head-bound, tamper-evident, fix-here never clears -----------------
 ready_pass_ledger "$REPO" "$SHA2"
 READY_STUB_HEAD="$SHA2" gos 90 "$SHA2"
 check "5: disposition recorded at another head -> exit 9" "$rc" "9"
@@ -156,7 +146,6 @@ contains "5: says fix-here" "$out" "fix-here"
 cp "$tmp/ledger.bak" "$LEDGER"
 nogo     "5: refusals"
 
-# --- 6. a Critical needs a judge --------------------------------------------
 defer_finding codex-9 crit "A deferred Critical"
 gos 90 "$SHA"
 check "6: worker-deferred Critical -> exit 9" "$rc" "9"
@@ -190,11 +179,9 @@ gos 90 "$SHA"
 check "6: judge source with a GO verdict ruling the finding -> exit 0" "$rc" "0"
 rm -rf "$HDIR/.locks"
 
-# --- 7. an Important on a trust-path PR needs a judge ----------------------
 TA="$tmp/anchor"; TO="$tmp/origin.git"
 git init -q --bare "$TO"; git init -q "$TA"
 mkdir -p "$TA/scripts/lib"; cp "$HERE/../../lib/go-gate.sh" "$TA/scripts/lib/go-gate.sh"
-# ready-check's check 19 runs the anchor's impacted-suites.sh
 mkdir -p "$TA/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$TA/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$TA/scripts/lib/"
@@ -212,11 +199,9 @@ gos --trust-reviewed JT1 90 "$SHA"
 check "7: judge follow-up on a trust-path Important -> exit 0" "$rc" "0"
 unset READY_CHECK_ANCHOR READY_STUB_TRUST_FILE
 
-# --- 8. past the first signed amend, only a signed amend lowers it ---------
 defer_finding ledger-gap-1 imp "Ledger amend rows carry no authentication"
 CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "reason=cutover row" \
   --reason "first signed amend" >/dev/null 2>&1 || { echo "FAIL: fixture signed amend was not written" >&2; exit 1; }
-# An unsigned amend: written by the sanctioned writer, then its mac stripped.
 unsigned_amend() {
   CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set "$1" \
     --reason "hand-written" >/dev/null 2>&1 || { echo "FAIL: fixture amend was not written" >&2; exit 1; }
@@ -233,7 +218,6 @@ CR_LEDGER="$LEDGER" bash "$LA" amend --head "$FHEAD" --id ledger-gap-1 --set ver
 out="$(bash "$DISP" check 90 "$SHA" 2>&1)"
 check "8: a signed disproved amend clears it" "$(grep -c 'ledger-gap-1@' <<< "$out")" "0"
 
-# --- 9. an adopter PR's judge verdict lives in the adopter's bucket ---
 defer_finding adopt-9 crit "A deferred Critical on an adopter PR"
 printf 'class: other\nclass-reason: fixture\n- adopt-9@%s follow-up:HIMMEL-6352\n\n## Evidence checked\n\n- read the diff\n' "$FHEAD" > "$evd/adopt-ev.md"
 bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:HIMMEL-6352 \
@@ -251,10 +235,7 @@ rc=0; out="$(bash "$DISP" check 90 "$SHA" --repo o/third-repo 2>&1)" || rc=$?
 contains "9: --repo of another repo does not read it" "$out" "[OPEN] crit adopt-9@$FHEAD"
 check "9: another repo's check fails" "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" nonzero
 
-# --- 10. a GitHub rate limit on the head-branch read reads as a rate limit ---
-# GH_CMD replaces gh for the one `pr view --json headRefName` call: the GraphQL answer
-# (RATE_LIMIT), the REST wording, an unrelated failure and a success.
-gh_stub() {  # <name> <stderr text, empty for success>
+gh_stub() {
   { printf '#!/usr/bin/env bash\n'
     if [ -n "$2" ]; then printf 'echo %q >&2; exit 1\n' "$2"; else printf 'printf "%%s\\n" %q; exit 0\n' "$BR"; fi
   } > "$tmp/bin/$1"

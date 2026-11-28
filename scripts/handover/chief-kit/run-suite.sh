@@ -43,8 +43,6 @@ while [ $# -gt 0 ]; do
 done
 
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-# The kit's own repo, not the cwd's: tools resolve beside this script. Resolved
-# BEFORE the cd below, so a relative $0 still finds the right directory.
 SELF="$(cd "$(dirname "$0")/../../.." && pwd)"
 TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "run-suite: not in a git work tree" >&2; exit 2; }
 cd "$TOP" || exit 2
@@ -76,9 +74,6 @@ NEXT="$(printf '%s\n' "$PLAN_LIST" | sed -n "$((IDX + 1))p")"
 
 RC=0
 if [ "$ROOT" = top ]; then
-    # Through the runner, so its machine lock, SKIP_LIST (VM and network suites)
-    # and per-suite budget all apply: scan root scripts with every nested suite
-    # skipped (--skip-extra is scan-root-relative), leaving the top-level files.
     NESTED="$(git ls-files -co --exclude-standard -- 'scripts/*test-*.sh')"
     SKIPS=()
     while IFS= read -r f; do

@@ -148,14 +148,9 @@
 #
 # Platform guard: POSIX bash 3.2+, same as headed-arm-worker.sh.
 set -u
-# a relative-entry copy that is not the anchor's hands off to it
-# (the same one-hop, fail-closed pattern scripts/cr/anchor-handoff.sh uses).
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced before the seam guard.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
-# refuse a chokepoint seam that differs from the session's launch env.
 _csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 # shellcheck disable=SC1091
@@ -166,10 +161,6 @@ fi
 chokepoint_seam_guard scripts/handover/chief-kit/go.sh || exit 96
 
 
-# The reads below (PR view, repo name) ride the read-only token via gh-read.sh
-# and a missing or refused read token falls back to the main one, so
-# a GO is never refused for it. Nothing here writes through it: the GO file is a
-# local write.
 GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-ok: a missing lib dir leaves no helper file, and the next line falls back to plain gh
 [ -f "$GH_READ" ] || GH_READ=gh
 
@@ -197,7 +188,6 @@ CHECKOUT_SET=0
 DELIVER_DOC=""
 DELIVER_DOC_SET=0
 NO_DELIVER=0
-# Each option, in any order, at most once (a repeat is a usage error).
 while :; do
     case "${1:-}" in
         --doc)
@@ -308,11 +298,6 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-# chief_worker is the same shared predicate merge-on-green.sh and
-# block-unresolved-cr-merge.sh enforce with - go.sh is the writer those two
-# gate against, so it must use their exact rule, not a hand-rolled copy of it.
-# Fail closed: this write is sensitive enough that a broken/missing shared lib
-# must never be read as "not a worker".
 unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
@@ -332,7 +317,6 @@ if [ "$TRUST_SET" -eq 1 ] && ! go_trust_id_ok "$TRUST"; then
     echo "go: --trust-reviewed needs a reviewer id of 1-128 chars from [A-Za-z0-9._:-] (got '$TRUST')" >&2
     exit 2
 fi
-# go-pr-<n> is the qid of a persisted chief GO below, never a judge's verdict.
 if [ "$TRUST_SET" -eq 1 ]; then
     case "$TRUST" in
         go-pr-*)
@@ -456,10 +440,6 @@ if ! . "$HERE/../../lib/handover-path.sh"; then
     echo "go: cannot load scripts/lib/handover-path.sh" >&2
     exit 1
 fi
-# the root merge-on-green's gate reads, not whatever this
-# chief's env happens to say - go_resolve_root skips an empty or stub
-# HANDOVER_DIR for the anchor's .env-configured root, and fails (never falls
-# back to the stub) when that configured root is gone.
 ANCHOR="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=scripts/lib/gate-repo-resolver.sh
 # shellcheck disable=SC1091
@@ -508,19 +488,11 @@ if [ "$FORK_SET" -eq 1 ]; then
     fi
 fi
 
-# a trust-reviewed GO only on the named judge's GO verdict for
-# this exact head (go_trust_verdict parses it, failing closed). and
-# for this PR - a verdict that names another PR, or none, refuses. An adopted
-# repo's verdict must also name that repo.
 if [ "$TRUST_SET" -eq 1 ] && ! REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO"); then
     echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
     exit 5
 fi
 
-# The checkout holding the PR's commits, where the NO-GO order and delta reads below ask git.
-# A himmel PR: the gated checkout. --repo: --checkout <dir>, else the first checkout whose origin names
-# $FORK under HIMMEL_FORK_ROOTS (colon list, default the harness checkout's parent) or the
-# cwd, preferring one that holds $SHA, else the cwd - where a git read that fails refuses (exit 10).
 # git-env-ok: every git call in this block runs in a subshell that unsets GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR and GIT_INDEX_FILE first
 GITDIR=$GATE_DIR
 if [ "$CHECKOUT_SET" -eq 1 ]; then
@@ -531,7 +503,7 @@ if [ "$CHECKOUT_SET" -eq 1 ]; then
     GITDIR=$(cd "$CHECKOUT" && pwd)
 elif [ "$FORK_SET" -eq 1 ]; then
     _gfc_want=$(printf '%s' "$FORK" | tr '[:upper:]' '[:lower:]') _gfc_first="" _gfc_has=""
-    _gfc_try() {  # <dir>: note the first checkout whose origin names $FORK, and the first of those holding $SHA
+    _gfc_try() {
         local u
         u=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$1" remote get-url origin) 2>/dev/null) || return 0  # swallow-ok: a directory with no origin is not a candidate, the scan moves on
         u=$(printf '%s' "$u" | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git/?$##' | tr '[:upper:]' '[:lower:]')
@@ -552,12 +524,6 @@ elif [ "$FORK_SET" -eq 1 ]; then
     GITDIR=${_gfc_has:-${_gfc_first:-$PWD}}
 fi
 
-# a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
-# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
-# the delta of every hop of its chain still classifies none. A real GO at the head is
-# vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
-# in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
-# or any read error refuses: it needs a real judge.
 if [ "$TRUST_SET" -eq 1 ]; then
     REAL=0 NOOP=0
     if ! NSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
@@ -606,12 +572,6 @@ if [ "$TRUST_SET" -eq 1 ]; then
     fi
 fi
 
-# no GO for a head ready-check does not pass. Its check 4 is the
-# CR-ledger ok row at this head (read from the gated checkout's git-common-dir:
-# ready-check.sh runs there), so a push after /pr-check cannot get a GO
-# without a fresh review. Run from $HERE: the anchor's copy, never a worktree's.
-# The merge contract is named by the caller (--contract): a merge GO that does not name it is refused
-# by ready-check item 17 by default, because merge-on-green.sh's remainder refusal depends on it.
 RC_ARGS=(--observe)
 [ "$FIX_SET" -eq 1 ] || RC_ARGS=(--require-contract)
 [ "$CONTRACT_SET" -eq 0 ] || RC_ARGS+=(--contract "$CONTRACT")
@@ -631,18 +591,12 @@ if [ "$FORK_SET" -eq 0 ]; then
     esac
 fi
 
-# ready-check COMPUTES the trust path from the PR diff and the default branch's
-# list (its TRUST-PATH line); the worker's READY prose is never read. A plain GO on
-# a yes line is refused: a trust path merges only on a trust-reviewed GO.
 if [ "$FORK_SET" -eq 0 ] && [ "$TRUST_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ] \
    && printf '%s\n' "$READY_OUT" | grep -qx 'TRUST-PATH: yes'; then
     echo "go: refusing the plain GO for PR #$PR at $SHA - ready-check computed TRUST-PATH: yes (the diff touches a CI trust path). Have an independent judge rule GO on this head, then run: go.sh --trust-reviewed <judge qid> $PR $SHA. No GO written." >&2
     exit 8
 fi
 
-# a Critical or Important finding the worker deferred on its own never merges:
-# cr-disposition.sh check refuses unless a judge (or, for an Important off a
-# trust path, the chief) recorded a follow-up with its three risk attests.
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     DTRUST=no
     printf '%s\n' "$READY_OUT" | grep -qx 'TRUST-PATH: yes' && DTRUST=yes
@@ -661,15 +615,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     esac
 fi
 
-# the mac binds the repo (himmel-go-v2|<nwo>|<pr>|<sha>) - a GO
-# minted for one repo's PR #N at a sha must not validate another repo's PR #N
-# at the same sha. Resolve nwo from the HARNESS ANCHOR (not the PR's own
-# repo), the same way merge-on-green.sh's own cwd_nwo does, so a worktree
-# copy cannot forge it.
 NWO=$(cd "$ANCHOR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || NWO=""
-# A --repo GO signs that repo's nwo (an adapter or adopted repo, allowlisted
-# above): it validates for that repo's PR only, never for a himmel PR of the
-# same number and sha.
 [ "$FORK_SET" -eq 0 ] || [ -z "$NWO" ] || NWO="$FORK"
 if [ -z "$NWO" ]; then
     if _go_quota_report "$GO_REFUSED"; then
@@ -696,7 +642,6 @@ if [ -e "$KEY" ] && ! grep -qxE '[0-9a-f]{64}' "$KEY" 2>/dev/null; then
 fi
 MAC_OK=1
 if [ "$FIX_SET" -eq 1 ]; then
-    # the fix-GO signs the red run id too, under its own domain tag.
     MAC=$(go_msg_mac himmel-go-fixred-v1 "$NWO|$PR|$SHA|$FIXRUN") || MAC_OK=0
 else
     MAC=$(go_mac "$PR" "$SHA" "$NWO" "$TRUST") || MAC_OK=0
@@ -736,11 +681,6 @@ if ! { printf 'pr=%s\nhead=%s\nby=%s\nat=%s\n' "$PR" "$SHA" "$BY" "$AT" \
     exit 1
 fi
 
-# persist the GO as a verdict record under its own qid, go-pr-<n>,
-# one file per head, so it never shares a directory with a judge's verdicts/<qid>/.
-# The deciding session's model and effort come from --model / --effort or the
-# HIMMEL_VERDICT_* env, else `unknown`. Logging never blocks the GO: a failure
-# only warns, the GO file above is already written.
 if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_MODEL" ] || GO_MODEL="${HIMMEL_VERDICT_MODEL:-}"
     [ -n "$GO_EFFORT" ] || GO_EFFORT="${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}"

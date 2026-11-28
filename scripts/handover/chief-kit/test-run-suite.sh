@@ -12,11 +12,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 RS="${RUN_SUITE:-$HERE/run-suite.sh}"
 
 fails=0
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 
-relpath_from() { # <from-dir> <target>: target's physical path relative to from-dir, bash only (BSD has no realpath --relative-to)
+relpath_from() {
     local from to up=""
     from="$(cd "$1" && pwd -P)" || return 1
     to="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")" || return 1
@@ -27,7 +27,6 @@ relpath_from() { # <from-dir> <target>: target's physical path relative to from-
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/run-suite-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
-# Fake repo: three scan roots plus one top-level suite.
 REPO="$WORK/repo"
 mkdir -p "$REPO/scripts/alpha" "$REPO/scripts/beta/deep" "$REPO/scripts/gamma"
 for f in scripts/alpha/test-a.sh scripts/beta/deep/test-b.sh scripts/gamma/test-c.sh; do
@@ -52,7 +51,6 @@ out="$(run --plan)"; rc=$?
 check "--plan rc 0" "0" "$rc"
 check "--plan lists the roots in order" "scripts/alpha scripts/beta scripts/gamma top" "$(printf '%s\n' "$out" | tr '\n' ' ' | sed 's/ $//')"
 
-# An untracked, non-ignored suite dir is a root too (the top root already counts it).
 mkdir -p "$REPO/scripts/delta"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$REPO/scripts/delta/test-d.sh"
 out="$(run --plan)"

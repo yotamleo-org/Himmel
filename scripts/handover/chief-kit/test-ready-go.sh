@@ -40,15 +40,11 @@ lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/ready-bin"
 
-# A fixture anchor: a git repo whose origin is a local bare repo at the same
-# commit, carrying the real go-gate.sh. trust_path_check reads origin's HEAD
-# from here, so the suite never touches the network.
 ANCHOR="$tmp/anchor"
 git init -q --bare "$tmp/origin.git"
 git init -q "$ANCHOR"
 mkdir -p "$ANCHOR/scripts/lib"
 cp "$HERE/../../lib/go-gate.sh" "$ANCHOR/scripts/lib/go-gate.sh"
-# ready-check's check 19 runs the anchor's impacted-suites.sh
 mkdir -p "$ANCHOR/scripts/cr"
 cp "$HERE/../../cr/impacted-suites.sh" "$HERE/../../cr/anchor-handoff.sh" "$ANCHOR/scripts/cr/"
 cp "$HERE/../../lib/review-default-base.sh" "$ANCHOR/scripts/lib/"
@@ -61,9 +57,6 @@ git -C "$tmp/origin.git" symbolic-ref HEAD refs/heads/main
 export READY_GO_ANCHOR="$ANCHOR"
 export READY_CHECK_ANCHOR="$ANCHOR"
 
-# A gh in front of the ready-pass one: the queries ready-go adds (repo name and
-# default branch, PR title, trust list and file listing). Everything else falls
-# through to the ready-pass stub, so ready-check still sees a green PR.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -83,7 +76,7 @@ esac
 case "$*" in
     "repo view --json nameWithOwner"*) printf 'o/r\n'; exit 0 ;;
     "repo view --json defaultBranchRef"*) printf 'main\n'; exit 0 ;;
-    "pr view "*"--json title"*) printf '%s\n' "${STUB_TITLE:-fix(x): [HIMMEL-1] t (#1)}"; exit 0 ;;
+    "pr view "*"--json title"*) printf '%s\n' "${STUB_TITLE:-fix(x): [ACME-1] t (#1)}"; exit 0 ;;
     # a keyed title makes ready-check read the head and author; neither stub answers them otherwise and the two bounce the call forever
     "pr view "*"--json headRefOid --jq"*) printf '%s\n' "$READY_STUB_HEAD"; exit 0 ;;
     "pr view "*"--json author"*) printf 'someone\n'; exit 0 ;;
@@ -105,7 +98,6 @@ STUB
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$tmp/ready-bin:$PATH"
 
-# a jira stub: `get <key>` prints the CLI's tab-separated first line
 cat > "$tmp/jira" <<'STUB'
 #!/usr/bin/env bash
 [ "${STUB_JIRA_FAIL:-0}" = 1 ] && exit 1
@@ -119,7 +111,6 @@ git init -q "$READY_REPO"
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 export HIMMEL_REPO="$READY_REPO"
 
-# check 19 fetches origin/main and reads origin/main..<head>: real heads
 SHA=$(ready_pass_repo "$READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$READY_REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 export READY_STUB_HEAD="$SHA"
@@ -128,7 +119,6 @@ ready_pass_ledger "$READY_REPO" "$SHA"
 
 run() { OUT=$(bash "$SCRIPT" "$@" 2>&1); RC=$?; }
 
-# --- 1. usage --------------------------------------------------------------
 for args in "" "77" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" "77 0123456789ABCDEF0123456789abcdef01234567" \
             "--to worker 77 $SHA" "--token t 77 $SHA" "--to a/b --token t 77 $SHA"; do
     # shellcheck disable=SC2086  # word-splitting the args string IS the point
@@ -136,20 +126,18 @@ for args in "" "77" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" "77 01234567
     check "usage: [$args] -> exit 2" "$RC" "2"
 done
 
-# --- 2. clean PR -------------------------------------------------------------
-run --to HIMMEL-9-worker --token BE-N1-abc 77 "$SHA"
+run --to ACME-9-worker --token BE-N1-abc 77 "$SHA"
 check "clean: exit 0" "$RC" "0"
 contains "clean: ready-check lines pass through" "$OUT" "[PASS] 4. CR ledger"
 contains "clean: READY-GO PASS" "$OUT" "READY-GO PASS"
 contains "clean: COVERAGE line" "$OUT" "COVERAGE: [PASS] 7."
 contains "clean: TRUST none" "$OUT" "TRUST: none"
-contains "clean: TICKET key and status" "$OUT" "TICKET: HIMMEL-1 In Review"
+contains "clean: TICKET key and status" "$OUT" "TICKET: ACME-1 In Review"
 contains "clean: NEXT is the relative form the chief allow rule matches" "$OUT" "NEXT: bash scripts/handover/chief-kit/go.sh 77 $SHA"
 lacks "clean: NEXT carries no absolute path" "$OUT" "bash $HERE"
 check "clean: the NEXT line is exactly the relative GO command" "$(printf '%s\n' "$OUT" | grep '^NEXT:')" "NEXT: bash scripts/handover/chief-kit/go.sh 77 $SHA"
-contains "clean: exact GO line" "$OUT" "SENDMESSAGE to=HIMMEL-9-worker :: GO 77 $SHA, token BE-N1-abc"
+contains "clean: exact GO line" "$OUT" "SENDMESSAGE to=ACME-9-worker :: GO 77 $SHA, token BE-N1-abc"
 
-# --- 3. no pair -> no guessed line -------------------------------------------
 run 77 "$SHA"
 check "no pair: exit 0" "$RC" "0"
 lacks "no pair: no SENDMESSAGE to=" "$OUT" "SENDMESSAGE to="
@@ -160,10 +148,9 @@ RG_REPO_CWD=$(cd "$READY_REPO" && pwd -P)
 OUT=$(cd "$FOREIGN" && STUB_REPO_CWD="$RG_REPO_CWD" bash "$SCRIPT" --to worker --token tok 77 "$SHA" 2>&1); RC=$?
 check    "foreign cwd: exit 0" "$RC" "0"
 contains "foreign cwd: TRUST none, the repo read found himmel" "$OUT" "TRUST: none"
-contains "foreign cwd: the title read found the PR" "$OUT" "TICKET: HIMMEL-1 In Review"
+contains "foreign cwd: the title read found the PR" "$OUT" "TICKET: ACME-1 In Review"
 contains "foreign cwd: the GO line is printed" "$OUT" "SENDMESSAGE to=worker :: GO 77 $SHA, token tok"
 
-# --- 4. no CR-ledger row at the head -------------------------------------------
 export READY_STUB_HEAD="$SHA2"
 run --to worker --token tok 77 "$SHA2"
 check "no CR row: exit 4" "$RC" "4"
@@ -173,7 +160,6 @@ lacks "no CR row: no GO line" "$OUT" "SENDMESSAGE"
 lacks "no CR row: no NEXT" "$OUT" "NEXT:"
 export READY_STUB_HEAD="$SHA"
 
-# --- 5. trust-path hit ---------------------------------------------------------
 export STUB_FILE=scripts/ci/ci-trust-paths.txt
 run --to worker --token tok 77 "$SHA"
 check "trust hit: exit 0" "$RC" "0"
@@ -184,7 +170,6 @@ contains "trust hit: the judge route is the relative form" "$OUT" "run: bash scr
 lacks "trust hit: the judge route carries no absolute path" "$OUT" "bash $HERE"
 unset STUB_FILE
 
-# --- 6. trust list unreadable: ready-check fails it before the trust step --------------------------------------------------
 export STUB_TRUST_LIST_FAIL=1
 run --to worker --token tok 77 "$SHA"
 check "trust refused: exit 4" "$RC" "4"
@@ -192,27 +177,25 @@ contains "trust refused: ready-check names check 12" "$OUT" "[FAIL] 12."
 lacks "trust refused: no GO line" "$OUT" "SENDMESSAGE"
 unset STUB_TRUST_LIST_FAIL
 
-# --- 7. ticket ----------------------------------------------------------------
 export STUB_JIRA_STATUS=Done
 run --to worker --token tok 77 "$SHA"
-contains "ticket: a Done ticket shows Done" "$OUT" "TICKET: HIMMEL-1 Done"
+contains "ticket: a Done ticket shows Done" "$OUT" "TICKET: ACME-1 Done"
 unset STUB_JIRA_STATUS
 export STUB_JIRA_FAIL=1
 run --to worker --token tok 77 "$SHA"
-contains "ticket: unreadable shows UNKNOWN" "$OUT" "TICKET: HIMMEL-1 UNKNOWN"
+contains "ticket: unreadable shows UNKNOWN" "$OUT" "TICKET: ACME-1 UNKNOWN"
 unset STUB_JIRA_FAIL
 export STUB_TITLE="chore: no key here"
 run --to worker --token tok 77 "$SHA"
 contains "ticket: a key-less title shows none" "$OUT" "TICKET: none"
 unset STUB_TITLE
 
-# --- 8. --ledger ---------------------------------------------------------------
 DOC="$tmp/x-chief.md"
 printf '# c\n\n## Results\n- 10:00 LIVE - start\n' > "$DOC"
 run --ledger "$DOC" --to worker --token tok 77 "$SHA"
 check "ledger: exit 0" "$RC" "0"
 contains "ledger: LEDGER line printed" "$OUT" "LEDGER: appended"
-contains "ledger: bullet in the doc" "$(cat "$DOC")" "ready-go PR 77 $SHA: ready-check PASS, trust none, ticket HIMMEL-1"
+contains "ledger: bullet in the doc" "$(cat "$DOC")" "ready-go PR 77 $SHA: ready-check PASS, trust none, ticket ACME-1"
 before=$(wc -l < "$DOC")
 export READY_STUB_HEAD="$SHA2"
 run --ledger "$DOC" --to worker --token tok 77 "$SHA2"
@@ -221,13 +204,9 @@ check "ledger: a failing run appends nothing" "$(wc -l < "$DOC")" "$before"
 run --ledger "$tmp/missing.md" 77 "$SHA"
 check "ledger: missing doc -> exit 2" "$RC" "2"
 
-# --- 9. read-only --------------------------------------------------------------
 check "read-only: no GO file written" "$(ls -A "$HANDOVER_DIR")" ""
 
-# --- 10. the completion contract: no GO line for a PR the merge will refuse -------------------
-# A keyed title with contract no and no recorded remainder is the merge's exit 26; ready-go passes
-# --require-contract to ready-check, so it FAILs there (exit 4, no NEXT) and both NEXT lines carry --contract.
-export READY_STUB_TITLE='fix(x): [HIMMEL-1] a partial change'
+export READY_STUB_TITLE='fix(x): [ACME-1] a partial change'
 run --to worker --token tok --contract no 77 "$SHA"
 check "contract no, no remainder: exit 4" "$RC" "4"
 contains "contract no, no remainder: names item 17" "$OUT" "[FAIL] 17."
@@ -307,8 +286,6 @@ check    "8691 control, no read token: the TRUST line equals the healthy-main ru
 check    "8691 control, no read token: no call logs tok=read" "$(ttn '^tok=read ')" "0"
 check    "8691 control, no read token: the reads log tok=main" "$(ttseen '^tok=main argv=repo view --json nameWithOwner')" "yes"
 
-# ready-check item 12 asks the same trust question and would refuse first, so only ready-go's anchor
-# carries the core list
 ANCHOR_CORE="$tmp/anchor-core"
 cp -R "$ANCHOR" "$ANCHOR_CORE"
 mkdir -p "$ANCHOR_CORE/scripts/ci"

@@ -32,8 +32,6 @@ verdict=$1; read_file=$2; quoted=$3
 [ -f "$read_file" ] || die "file the critic read not found: $read_file"
 [[ "$quoted" =~ ^[0-9a-f]{64}$ ]] || die "not a sha256 (64 lowercase hex): $quoted"
 
-# Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
-# at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
 return_text=$(grep -v '^CONTENT-SHA256 ' "$verdict")
 grep -qwF -- "$quoted" <<<"$return_text" || die "$verdict does not quote $quoted; the critic's return must quote the sha256 of the file it read, or the seal would only vouch for whatever is on disk now"
 

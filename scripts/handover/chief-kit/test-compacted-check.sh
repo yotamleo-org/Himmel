@@ -33,7 +33,6 @@ lacks()    { printf '%s' "$2" | grep -qF -e "$3" && { echo "FAIL - $1: output un
 
 sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 
-# mk_snap <dir> <n> <workers> <queue> <last-go> [acked] -- a well-formed snap.
 mk_snap() {
     local d="$1" n="$2" body
     mkdir -p "$d"
@@ -48,7 +47,6 @@ tick fixture line"
     { printf 'sha256=%s\n' "$(printf '%s\n' "$body" | sha_of)"; printf '%s\n' "$body"; } > "$d/precompact-$n.snap"
 }
 
-# mk_doc <file> <bullet-line> -- a chief doc carrying one bullet.
 mk_doc() {
     printf '# chief\n\n## Results (newest at the bottom)\n- 10:00 LIVE fixture\n%s\n' "$2" > "$1"
 }
@@ -57,14 +55,12 @@ WORKERS='N1:nA:lA:111'
 GOOD="- COMPACTED 12:00 — workers: \`$WORKERS\`, queue: 12,13, last GO: 12:abc1234"
 OLDB="- COMPACTED 12:00 — legs: \`$WORKERS\`, queue: 12,13, last GO: 12:abc1234"
 
-# --- 1. matching bullet ------------------------------------------------------
 s1="$tmp/s1"; mk_snap "$s1" 1 "$WORKERS" "12,13" "12:abc1234"
 d1="$tmp/d1.md"; mk_doc "$d1" "$GOOD"
 rc=0; out="$(bash "$SCRIPT" "$d1" "$s1" 2>&1)" || rc=$?
 check    "1: matching bullet rc 0" "$rc" 0
 contains "1: matching bullet prints G11 ok" "$out" "G11 ok"
 
-# --- 2. corrupted queue order + dropped last GO ------------------------------
 d2="$tmp/d2.md"; mk_doc "$d2" "- COMPACTED 12:00 — workers: \`$WORKERS\`, queue: 13,12, last GO: none"
 rc=0; out="$(bash "$SCRIPT" "$d2" "$s1" 2>&1)" || rc=$?
 check    "2: corrupted bullet rc 1" "$rc" 1
@@ -72,21 +68,18 @@ contains "2: names the queue loss" "$out" "G11 LOSS queue"
 contains "2: names the last-go loss" "$out" "G11 LOSS last-go"
 lacks    "2: does not blame workers (which matched)" "$out" "G11 LOSS workers"
 
-# --- 3. two snaps: the newest is used ----------------------------------------
 s3="$tmp/s3"; mk_snap "$s3" 1 "$WORKERS" "12,13" "12:abc1234"; mk_snap "$s3" 2 "$WORKERS" "13" "12:abc1234"
 d3="$tmp/d3.md"; mk_doc "$d3" "- COMPACTED 12:05 — workers: \`$WORKERS\`, queue: 13, last GO: 12:abc1234"
 rc=0; out="$(bash "$SCRIPT" "$d3" "$s3" 2>&1)" || rc=$?
 check    "3: newest snap wins rc 0" "$rc" 0
 contains "3: newest snap wins G11 ok" "$out" "G11 ok"
 
-# --- 4. corrupt snap ---------------------------------------------------------
 s4="$tmp/s4"; mk_snap "$s4" 1 "$WORKERS" "12,13" "12:abc1234"
 sed -i.bak 's/^queue=.*/queue=99/' "$s4/precompact-1.snap" && rm -f "$s4/precompact-1.snap.bak"
 rc=0; out="$(bash "$SCRIPT" "$d1" "$s4" 2>&1)" || rc=$?
 check    "4: tampered snap rc 2" "$rc" 2
 contains "4: tampered snap says snapshot corrupt" "$out" "snapshot corrupt"
 
-# --- 5. no snap --------------------------------------------------------------
 s5="$tmp/s5"; mkdir -p "$s5"
 rc=0; out="$(bash "$SCRIPT" "$d1" "$s5" 2>&1)" || rc=$?
 check    "5: empty dir rc 2" "$rc" 2
@@ -95,23 +88,19 @@ rc=0; out="$(bash "$SCRIPT" "$d1" "$tmp/does-not-exist" 2>&1)" || rc=$?
 check    "5: missing dir rc 2" "$rc" 2
 contains "5: missing dir says no snapshot" "$out" "no snapshot"
 
-# --- 6. no COMPACTED bullet ---------------------------------------------------
 d6="$tmp/d6.md"; mk_doc "$d6" "- 12:00 something else"
 rc=0; out="$(bash "$SCRIPT" "$d6" "$s1" 2>&1)" || rc=$?
 check    "6: no bullet rc 1" "$rc" 1
 contains "6: no bullet names the bullet" "$out" "G11 LOSS bullet"
 
-# --- 7. backticks stripped ----------------------------------------------------
 d7="$tmp/d7.md"; mk_doc "$d7" "- COMPACTED 12:00 — workers: \`$WORKERS\`, queue: 12,13, last GO: \`12:abc1234\`"
 rc=0; out="$(bash "$SCRIPT" "$d7" "$s1" 2>&1)" || rc=$?
 check    "7: backticked bullet rc 0" "$rc" 0
 
-# --- 8. numeric n ordering ----------------------------------------------------
 s8="$tmp/s8"; mk_snap "$s8" 9 "$WORKERS" "12,13" "12:abc1234"; mk_snap "$s8" 10 "$WORKERS" "13" "12:abc1234"
 rc=0; out="$(bash "$SCRIPT" "$d3" "$s8" 2>&1)" || rc=$?
 check    "8: precompact-10 beats precompact-9 (rc 0)" "$rc" 0
 
-# --- 9. optional acked trailer -------------------------------------------------
 s9="$tmp/s9"; mk_snap "$s9" 1 "$WORKERS" "12,13" "12:abc1234" "e1,e2"
 d9="$tmp/d9.md"; mk_doc "$d9" "$GOOD, acked: e1,e2"
 rc=0; out="$(bash "$SCRIPT" "$d9" "$s9" 2>&1)" || rc=$?
@@ -123,13 +112,11 @@ contains "9: names the acked loss" "$out" "G11 LOSS acked"
 rc=0; out="$(bash "$SCRIPT" "$d1" "$s9" 2>&1)" || rc=$?
 check    "9: bullet with no acked trailer is not judged on acked (rc 0)" "$rc" 0
 
-# --- 10. prose mention of the word is not a bullet ------------------------------
 d10="$tmp/d10.md"
 printf '# chief\n\n- 11:00 note: the COMPACTED bullet format is described above\n%s\n- 12:30 wrote the COMPACTED check line\n' "$GOOD" > "$d10"
 rc=0; out="$(bash "$SCRIPT" "$d10" "$s1" 2>&1)" || rc=$?
 check    "10: prose bullets after the real one are ignored (rc 0)" "$rc" 0
 
-# --- 10b. M1a: a `workers:` bullet reads, and so does a `legs:` one already in history ---------
 NEWB="- COMPACTED 12:00 — workers: \`$WORKERS\`, queue: 12,13, last GO: 12:abc1234"
 d10b="$tmp/d10b.md"; mk_doc "$d10b" "$NEWB"
 rc=0; out="$(bash "$SCRIPT" "$d10b" "$s1" 2>&1)" || rc=$?
@@ -149,7 +136,6 @@ contains "10b: the refused legs: bullet reads as no bullet" "$out" "G11 LOSS bul
 rc=0; out="$(bash "$SCRIPT" "$d10b" "$s1" 2>&1)" || rc=$?
 check    "10b: a workers: bullet still reads (rc 0)" "$rc" 0
 
-# --- 11. usage ---------------------------------------------------------------
 rc=0; out="$(bash "$SCRIPT" 2>&1)" || rc=$?
 check    "11: no args rc 64" "$rc" 64
 

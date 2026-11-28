@@ -12,13 +12,13 @@ SS="${STUCK_SCAN:-$HERE/stuck-scan.sh}"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
-has() { # <name> <pattern> <text>
+has() {
     if printf '%s\n' "$3" | grep -Eq -- "$2"; then pass "$1"; else fail "$1 (no match for '$2' in: $3)"; fi
 }
-hasnt() { # <name> <pattern> <text>
+hasnt() {
     printf '%s\n' "$3" | grep -Eq -- "$2"; local rc=$?
     case "$rc" in
         0) fail "$1 (unexpected '$2' in: $3)" ;;
@@ -34,7 +34,7 @@ NOW="2026-10-19T20:00:00+00:00"
 M="$WORK/mirror"
 mkdir -p "$M" "$WORK/bin"
 
-mk() { # <key> <status> <updated> <fixver> [comment-body ...]  (one ### block per body)
+mk() {
     local key="$1" st="$2" upd="$3" ver="$4"; shift 4
     {
         printf -- '---\nkey: "%s"\ntype: "Bug"\nstatus: "%s"\nfixVersions: ["%s"]\nupdated: "%s"\n---\n\n# %s: t\n\n## Description\n\nbody\n\n## Comments\n\n' "$key" "$st" "$ver" "$upd" "$key"
@@ -47,7 +47,7 @@ mk() { # <key> <status> <updated> <fixver> [comment-body ...]  (one ### block pe
     } > "$M/$key.md"
 }
 
-OLD="2026-10-19T15:00:00.000+0000"   # 5h before NOW
+OLD="2026-10-19T15:00:00.000+0000"
 mk HIMMEL-9001 "In Progress" "$OLD" v1.1.3                 # orphan
 mk HIMMEL-9002 "In Progress" "$OLD" v1.1.3                 # owned by a worker
 mk HIMMEL-9003 "In Review"   "$OLD" v1.1.3                 # owned by an open PR
@@ -147,7 +147,6 @@ out="$(STUCK_SCAN_PR_LIMIT=2 bash "$SS" 2>&1)"; rc=$?
 check "a PR list as long as the limit exits 3 (it may be truncated)" 3 "$rc"
 has   "a possibly truncated PR list prints STUCK-UNKNOWN" '^STUCK-UNKNOWN open PRs reach the limit' "$out"
 
-# --- dispose
 : > "$WORK/jira.log"
 out="$(bash "$SS" dispose "$KP"-9001 BLOCKED-BY 3206 2>&1)"; rc=$?
 check "dispose BLOCKED-BY exits 0" 0 "$rc"

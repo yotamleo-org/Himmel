@@ -5,11 +5,6 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
 jira_db_bug_rows
-# ── 16. outside-PR full review ─────────────────────────────
-# The rows run a copy of ready-check in a temp anchor tree: the real lib/,
-# ci/, testing/ and cr/blast-scope.cjs, plus a stub scripts/check-ci.sh, and
-# a temp HOME whose allowlist lists Goomal (login and id) unless a row says
-# otherwise. No PR code runs: every input is a synthetic fixture.
 OUT_ANCHOR="$tmp/out-anchor"
 OUT_SCRIPT="$OUT_ANCHOR/scripts/handover/chief-kit/ready-check.sh"
 OUT_HOME="$tmp/out-home"
@@ -20,12 +15,9 @@ mkdir -p "$OUT_ANCHOR/scripts/handover/chief-kit" "$OUT_ANCHOR/scripts/cr/perspe
 cp "$SCRIPT" "$OUT_SCRIPT"
 cp -R "$HERE/../../lib" "$HERE/../../ci" "$HERE/../../testing" "$OUT_ANCHOR/scripts/"
 [ ! -f "$HERE/../../cr/blast-scope.cjs" ] || cp "$HERE/../../cr/blast-scope.cjs" "$OUT_ANCHOR/scripts/cr/blast-scope.cjs"
-# item 18 runs the anchor's clear-review-marker.sh --check-findings
 cp "$HERE/../../cr/clear-review-marker.sh" "$HERE/../../cr/anchor-handoff.sh" "$HERE/../../cr/ledger-amend-auth.js" "$HERE/../../cr/review-round.sh" "$OUT_ANCHOR/scripts/cr/"
 cp "$HERE/../../chokepoints.json" "$OUT_ANCHOR/scripts/chokepoints.json"
-# item 19 runs the anchor's impacted-suites.sh: the same stub as the other anchor (it lists nothing)
 cp "$TP_ANCHOR/scripts/cr/impacted-suites.sh" "$OUT_ANCHOR/scripts/cr/impacted-suites.sh"
-# a fixture perspective: B3 has not written the real one
 printf 'fixture outside-security perspective\n' > "$OUT_ANCHOR/scripts/cr/perspectives/outside-security.md"
 cat > "$OUT_ANCHOR/scripts/check-ci.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -40,18 +32,17 @@ out_list_goomal() { printf '[{"login":"Goomal","id":"%s"}]\n' "$GOOMAL_ID" > "$O
 OUT_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-04T00:00:00Z"},{"context":"legacy-ci","state":"SUCCESS"}]'
 OUT_BRANCH=feat/himmel-100-thing
 BASE40=2222222222222222222222222222222222222222
-row_scope() {  # row_scope <scope> [head] [branch] [from] [pr] [round]
+row_scope() {
     local from_json=null pr_json=null src=panel-first-pass
     [ -z "${4:-}" ] || from_json="\"$4\""
     [ -z "${5:-}" ] || { pr_json="$5"; src="pr-diff"; }
     printf '{"kind":"round-scope","ts":"2026-11-04T00:00:01Z","branch":"%s","head":"%s","scope":"%s","base_sha":"%s","from":%s,"round":%s,"source":"%s","pr":%s,"status":"ok"}\n' \
         "${3:-$OUT_BRANCH}" "${2:-$SHA}" "$1" "$BASE40" "$from_json" "${6:-1}" "$src" "$pr_json" >> "$LEDGER"
 }
-row_impacted() {  # row_impacted [rc] [skip_n] [head] [branch]
+row_impacted() {
     printf '{"kind":"impacted","ts":"2026-11-04T00:00:02Z","branch":"%s","head":"%s","impacted_n":3,"unverdicted_n":0,"skip_n":%s,"rc":%s,"status":"ok"}\n' \
         "${4:-$OUT_BRANCH}" "${3:-$SHA}" "${2:-0}" "${1:-0}" >> "$LEDGER"
 }
-# out_reset: an outside PR (a fork, by the listed Goomal) with every 16b-16g record at $SHA
 out_reset() {
     reset_stubs
     out_list_goomal
@@ -62,7 +53,6 @@ out_reset() {
 }
 run_out() { RUN_SCRIPT="$OUT_SCRIPT" RUN_HOME="$OUT_HOME" run; }
 
-# T1.1: an outside PR whose only round-scope row at the head is a delta row is refused
 out_reset
 seed_ledger_ok; row_scope delta "$SHA" "$OUT_BRANCH" "$BASE40" "" 2; row_impacted
 rc=0; out="$(run_out)" || rc=$?
@@ -72,17 +62,16 @@ contains "T1.1 outside PR with only a delta round at the head: 16b fails" "$out"
 OUT_PERSP_SHA=$(sha256sum "$OUT_ANCHOR/scripts/cr/perspectives/outside-security.md" | awk '{print $1}')
 H2=1111111111111111111111111111111111111111
 OUT_REPORT="$tmp/audit-report.md"
-row_blast() {  # row_blast [status] [head] [branch]
+row_blast() {
     printf '{"kind":"blast","ts":"2026-11-04T00:00:03Z","branch":"%s","head":"%s","status":"%s","duration_secs":60}\n' "${3:-$OUT_BRANCH}" "${2:-$SHA}" "${1:-ran}" >> "$LEDGER"
 }
-row_audit() {  # row_audit <verdict> [head] [pr] [perspective sha]
+row_audit() {
     printf 'fixture audit report\n' > "$OUT_REPORT"
     printf '{"kind":"security-audit","ts":"2026-11-04T00:00:04Z","branch":"%s","head":"%s","pr":%s,"verdict":"%s","perspective_sha256":"%s","report":"%s","report_sha256":"%s","status":"ok"}\n' \
         "$OUT_BRANCH" "${2:-$SHA}" "${3:-$PR}" "$1" "${4:-$OUT_PERSP_SHA}" "$OUT_REPORT" "$(sha256sum "$OUT_REPORT" | awk '{print $1}')" >> "$LEDGER"
 }
 out_unlist() { rm -f "$OUT_HOME/.himmel/outside-contributors.json"; }
 OUT_CR_OK='Review completed'
-# path_without <name>...: a PATH dir of links to every command on PATH but the named ones
 path_without() {
     local d="$tmp/pathwo-$*" dir f
     d="${d// /-}"
@@ -102,7 +91,6 @@ path_without() {
 printf "console.log('codeowner-review-gate: PASS — yotamleo has admin permission — not an outside PR');\n" > "$tmp/or-gate-owner.mjs"
 export STUB_OR_GATE_FILE="$tmp/or-gate-owner.mjs"
 
-# T1.3/T1.3b: the base ready-check's output on this fixture, captured before item 16 existed
 mkdir -p "$tmp/no-handovers"
 export HANDOVER_DIR="$tmp/no-handovers"
 GOLD_MEMBER="[PASS] 1. head=$SHA matches, mergeStateStatus=CLEAN
@@ -143,7 +131,6 @@ reset_stubs
 out="$(STUB_AUTHOR=app/github-actions STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"chore: unkeyed","messageBody":""}]' run; echo "rc=$?")"
 check "T1.3b a same-repo Bot PR's item 6 FAIL is byte-identical to base" "$out" "$GOLD_BOT6"
 
-# T1.5/T1.10-T1.13: --outside prints the predicate
 reset_stubs
 out="$(RUN_MODE=outside run)"; check "T1.5 --outside: an internal same-repo author is not outside" "$out" "outside-pr: no"
 out="$(STUB_FORK=true RUN_MODE=outside run)"; check "T1.10 --outside: a fork by an internal login is outside" "$out" "outside-pr: yes"
@@ -167,7 +154,6 @@ notcontains "T1.5 --outside: an unreadable snapshot prints no verdict" "$out" "o
 rc=0; out="$(RUN_MODE=outside run 2>&1)" || rc=$?
 check "T1.5 --outside: exit 0" "$rc" "0"
 
-# 6b: scripts/cr/pr-check-outside.sh, the /pr-check step-0 question, answers as --outside does
 WRAP="$HERE/../../cr/pr-check-outside.sh"
 cp "$WRAP" "$OUT_ANCHOR/scripts/cr/pr-check-outside.sh"
 out="$(RUN_SCRIPT="$WRAP" RUN_MODE=wrapper run)"; check "T1.14 wrapper: an internal same-repo author is not outside" "$out" "outside-pr: no"
@@ -183,7 +169,6 @@ notcontains "T1.14 wrapper: an unreadable snapshot prints no verdict" "$out" "ou
 rc=0; out="$(RUN_SCRIPT="$WRAP" RUN_MODE=none run 2>&1)" || rc=$?
 check "T1.14 wrapper: no pr-number exits 2" "$rc" "2"
 
-# 7b: 16b, the full round at the head
 out_reset; seed_ledger_ok; row_scope delta "$SHA" "$OUT_BRANCH" "$BASE40" "" 2; row_impacted
 out="$(run_out)"; contains "T1.6 a delta-only head FAILs 16b naming its from" "$out" "only a delta round (from 2222222)"
 out_reset; seed_ledger_ok; row_scope delta "$SHA" "$OUT_BRANCH" "$BASE40" "" 4; row_impacted
@@ -199,7 +184,6 @@ out="$(run_out)"; contains "T1.14 control: a full row for this PR passes 16b" "$
 out_reset; rm -f "$LEDGER"
 out="$(run_out)"; contains "T1.15 a missing ledger FAILs 16b" "$out" "[FAIL] 16b. cannot read the CR ledger"
 
-# 7c: 16c, the lint run, and 16d, the lint surface
 out_reset
 out="$(STUB_ROLLUP='[{"name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-04T00:00:00Z"},{"name":"lint","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-04T01:00:00Z"}]' run_out)"
 contains "T1.16 an older lint SUCCESS under a newer FAILURE FAILs 16c" "$out" "[FAIL] 16c. the latest lint run of workflow CI at ${SHA:0:7} is COMPLETED/FAILURE"
@@ -256,7 +240,6 @@ contains "T1.44 a non-boolean isCrossRepository fails the snapshot" "$out" "[FAI
 contains "T1.44 a non-boolean isCrossRepository FAILs item 16" "$out" "[FAIL] 16. outside-PR full review: cannot tell"
 check "T1.44 a non-boolean isCrossRepository: exit 1" "$rc" "1"
 
-# 7d: 16e threads, 16f impacted, 16g blast
 out_reset
 out="$(STUB_RESOLVED_BY=Goomal run_out)"
 contains "T1.22 a thread the author resolved FAILs 16e" "$out" "unresolve, then resolve as a maintainer"
@@ -304,7 +287,6 @@ out="$(STUB_FILES=scripts/x/moved.sh STUB_RENAMES='scripts/x/moved.sh scripts/ho
 contains "T1.26 a rename out of scripts/hooks/ still needs the blast row" "$out" "[FAIL] 16g. the diff touches the blast scope"
 out="$(run_out)"; contains "T1.27 a non-scope diff needs no blast row" "$out" "[PASS] 16g. the diff does not touch the blast scope"
 
-# 7e
 out_reset
 rc=0; out="$(run_out)" || rc=$?
 check "T1.28 an outside PR with every record at the head: exit 0" "$rc" "0"
@@ -326,7 +308,6 @@ rc=0; out="$(PATH="$(path_without jq)" run_out 2>&1)" || rc=$?
 check "T1.39 a missing jq: exit 2 (cannot evaluate)" "$rc" "2"
 notcontains "T1.39 a missing jq prints no PASS" "$out" "READY-CHECK PASS"
 
-# 7g: 16h, an unlisted author's CodeRabbit status
 out_reset; out_unlist
 out="$(run_out)"
 contains "T1.46 an unlisted author with an unreadable CodeRabbit status passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
@@ -345,7 +326,7 @@ out="$(STUB_CR_DESC="$OUT_CR_OK" STUB_CR_SLEEP=1 run_out)"
 t1=$(date +%s)
 contains "T1.55 a CodeRabbit read past the bound passes 16h with a note" "$out" "[PASS] 16h. CodeRabbit at ${SHA:0:7} is unreadable"
 check "T1.55 a hung CodeRabbit read is cut off within the bound" "$([ $((t1 - t0)) -lt 80 ] && echo yes || echo no)" "yes"
-cr_row() {  # cr_row <id> <context> <state> <description>
+cr_row() {
     printf '{"context":"%s","state":"%s","description":"%s","created_at":"2026-11-04T00:00:00Z","creator":{"id":%s,"login":"x[bot]","type":"Bot"}}' "$2" "$3" "$4" "$1"
 }
 out="$(CR_OK_DESC_RE=. STUB_CR_STATUSES="[$(cr_row 136622811 CodeRabbit success 'Review in progress')]" run_out)"
@@ -360,7 +341,6 @@ out="$(STUB_CHECKCI_RC=1 CR_APP=0 run_out)"; contains "T1.63 an exported CR_APP=
 out="$(STUB_CHECKCI_RC=1 CR_PROFILE=none CR_BOT_USER_ID=4242 run_out)"; contains "T1.63 an exported CR_PROFILE=none does not skip 16e's findings read" "$out" "--threads-only exited 1"
 contains "T1.63 check-ci saw CR_APP, CR_PROFILE and CR_BOT_USER_ID unset" "$(tail -n 1 "$OUT_CHECKCI_LOG")" "CR_APP=unset CR_PROFILE=unset CR_BOT_USER_ID=unset"
 
-# 7h: 16i, the outside security audit
 out_reset; out_unlist
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.48 CodeRabbit OK but no audit row FAILs 16i" "$out" "[FAIL] 16i. no passed outside security audit"
 out_reset; out_unlist; row_audit fail
@@ -397,9 +377,6 @@ out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.60 a pass row whose rep
 out_reset; out_unlist; row_audit pass; printf 'edited\n' >> "$OUT_REPORT"
 out="$(STUB_CR_DESC="$OUT_CR_OK" run_out)"; contains "T1.60 a pass row whose report was edited FAILs 16i" "$out" "[FAIL] 16i."
 
-# --- 17. a partial merge records what remains: the merge's exit 26, read at GO time ---
-# Item 17 reads the PR body through the merge's own reader (scripts/lib/pr_remainder.py, from the anchor) for the key
-# the merge's own reader (ticket_key_from_title) finds in the title. GREEN_BODY lists only `done` asks, no `Remaining:`.
 reset_stubs
 RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
@@ -407,7 +384,6 @@ check "17a contract no, keyed title, no Remaining line: exit 1" "$R17_RC" "1"
 contains "17a: item 17 fails" "$R17_OUT" "[FAIL] 17."
 contains "17a: names the missing remainder" "$R17_OUT" "Remaining:"
 contains "17a: the verdict is FAIL" "$R17_OUT" "READY-CHECK FAIL"
-# controls
 R17_RC=0; R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: the docs follow in a later PR\n' run)" || R17_RC=$?
 check "17b a Remaining line passes: exit 0" "$R17_RC" "0"
 contains "17b: item 17 passes" "$R17_OUT" "[PASS] 17."
@@ -419,7 +395,6 @@ RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='chore: no ticket key in this title' run)" || R17_RC=$?
 check "17d a title with no key is not a partial merge: exit 0" "$R17_RC" "0"
 contains "17d: item 17 passes as not applicable" "$R17_OUT" "[PASS] 17."
-# the merge's key reader, not a grep of the title: a bare KEY-n without brackets is no key
 R17_RC=0; R17_OUT="$(STUB_PR_TITLE='feat(x): HIMMEL-100 thing without brackets' run)" || R17_RC=$?
 check "17e an unbracketed key is no key to the merge, so no remainder is read: exit 0" "$R17_RC" "0"
 R17_HANDED='## Ticket coverage\n- ask one: done\n- ask two: deferred \xe2\x86\x92 HIMMEL-2\n'
@@ -473,7 +448,6 @@ RUN_FLAGS="--observe"
 R17_RC=0; R17_OUT="$(run)" || R17_RC=$?
 check "17g2 --observe (a waiter or shepherd read, no GO is written): exit 0 (a warning, not a verdict)" "$R17_RC" "0"
 contains "17g2: item 17 warns" "$R17_OUT" "[WARN] 17."
-# a reader the anchor lacks refuses, as the merge refuses on a broken anchor
 NR_ORIGIN="$tmp/tp-origin-nr.git"; NR_ANCHOR="$tmp/tp-nr"
 git init -q --bare "$NR_ORIGIN"
 git clone -q "$TP_ANCHOR" "$NR_ANCHOR" 2>/dev/null
@@ -486,16 +460,11 @@ RUN_FLAGS="--contract no --require-contract"
 R17_RC=0; R17_OUT="$(STUB_BODY="$GREEN_BODY"'\nRemaining: x\n' READY_CHECK_ANCHOR="$NR_ANCHOR" run)" || R17_RC=$?
 check "17h the anchor has no remainder reader: exit 1" "$R17_RC" "1"
 contains "17h: item 17 fails naming the reader" "$R17_OUT" "pr_remainder.py"
-# --only 7 is the worker's body lint: it never runs items 17 or 18
 RUN_FLAGS=""
 R17_OUT="$(run7 || true)"
 notcontains "17i --only 7 does not run item 17" "$R17_OUT" "] 17."
 notcontains "17i --only 7 does not run item 18" "$R17_OUT" "] 18."
 
-# --- 18. open blocking findings: the merge's gates 4 and 4b, read at GO time ---
-# Item 18 asks scripts/cr/clear-review-marker.sh --check-findings, the merge's own ledger verdict, at the head the
-# merge will gate on, with and without the chief's GO assumed. The PR 4611 shape: an Important raised at the reviewed
-# head A and never ruled; B (a non-test delta on top of A) carries its own ok row, so item 4 passes at B.
 RUN_FLAGS="--observe"
 SHA_SAVE="$SHA"
 R18_A=$(git -C "$REPO" rev-parse HEAD)
@@ -505,7 +474,7 @@ git -C "$REPO" commit -q -m "feat: B on top of A"
 R18_B=$(git -C "$REPO" rev-parse HEAD)
 R18_BRANCH="feat/himmel-100-thing"
 mkdir -p "$REPO/.git/cr-review-rounds/feat"
-r18_ledger() { # <verdict of the finding at A>: ok rows at A and B, one Important at A
+r18_ledger() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"%s","head":"%s","model":"codex","status":"ok"}\n' "$R18_BRANCH" "$R18_A" "$R18_BRANCH" "$R18_B" > "$LEDGER"
     printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","file":"a.sh","line":1,"verdict":"%s"}\n' "$R18_BRANCH" "$R18_A" "$1" >> "$LEDGER"
 }
@@ -518,7 +487,6 @@ check "18a an unruled Important at the reviewed head, tip with its own ok row: e
 contains "18a: item 18 fails" "$R18_OUT" "[FAIL] 18."
 contains "18a: names the finding" "$R18_OUT" "codex-1"
 contains "18a: item 4 passed at the tip (the 4611 shape: the old gates were green)" "$R18_OUT" "[PASS] 4."
-# controls
 r18_ledger "disproved"
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18b the same finding ruled disproved: exit 0" "$R18_RC" "0"
@@ -529,7 +497,6 @@ R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
 check "18c with no recorded round head, gates 4 and 4b read the tip's own rows, but gate 4c (promote --check) still refuses the unruled Important at A: exit 1" "$R18_RC" "1"
 contains "18c: item 18 fails" "$R18_OUT" "[FAIL] 18."
 contains "18c: names the still-open finding gate 4c reports" "$R18_OUT" "still-open codex-1@"
-# control: the same shape with the Important ruled passes, and the check leaves the ledger as it was
 r18_ledger "disproved"
 R18_BEFORE=$(ledger_cksum); R18_LINES=$(ledger_lines)
 R18_RC=0; R18_OUT="$(run)" || R18_RC=$?
@@ -550,7 +517,6 @@ r18_ledger ""
 R18_BEFORE=$(ledger_cksum)
 run >/dev/null 2>&1 || true
 check "18f the check writes nothing to the ledger" "$(ledger_cksum)" "$R18_BEFORE"
-# the marker reads findings by head, not by branch: an unruled Important at the tip filed under ANOTHER branch still blocks
 rm -f "$REPO/.git/cr-review-rounds/feat/himmel-100-thing.head"
 printf '{"kind":"avail","ts":"2026-01-01T00:00:00Z","branch":"%s","head":"%s","model":"codex","status":"ok"}\n' "$R18_BRANCH" "$R18_B" > "$LEDGER"
 printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"other/branch","head":"%s","model":"codex","finding_id":"codex-9","severity":"imp","file":"a.sh","line":1}\n' "$R18_B" >> "$LEDGER"

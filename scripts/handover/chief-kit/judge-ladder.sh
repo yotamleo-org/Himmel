@@ -30,7 +30,6 @@ state_file() {
   if [ -n "${JUDGE_LADDER_STATE:-}" ]; then printf '%s\n' "$JUDGE_LADDER_STATE"; return 0; fi
   # shellcheck source=/dev/null
   . "$(cd "$(dirname "$0")/../../lib" && pwd)/handover-path.sh" || return 2
-  # A shell without HANDOVER_DIR would write the ladder under the stub folder; read the configured root first.
   # shellcheck source=/dev/null
   . "$(cd "$(dirname "$0")/../../lib" && pwd)/load-dotenv.sh" || return 2
   load_dotenv --root "$(_load_dotenv_primary_for "$(cd "$(dirname "$0")/../../.." && pwd)" 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
@@ -77,7 +76,6 @@ case "$cmd" in
     fi
     state="$(state_file)" || { echo "judge-ladder: no state dir" >&2; exit 2; }
     mkdir -p "$(dirname "$state")" || exit 2
-    # mkdir is atomic: one convening at a time reads, checks and appends.
     lock="$state.lock"
     tries=0
     # prim-ok: a bounded ~10 s try that refuses with exit 3; with_lock waits without a deadline
@@ -89,7 +87,6 @@ case "$cmd" in
     trap 'rmdir "$lock" 2>/dev/null' EXIT
     used=0
     if [ -f "$state" ]; then
-      # ENVIRON, not -v: awk -v would interpret backslash escapes in the seat.
       used="$(JL_SEAT="$seat" awk -v now="$NOW" -v win="$WINDOW" -v t="$tier" \
         '$2 == ENVIRON["JL_SEAT"] && $3 == t && now - $1 < win { n++ } END { print n + 0 }' "$state")" \
         || { echo "judge-ladder: cannot count the budget; refusing" >&2; exit 3; }

@@ -29,7 +29,6 @@ reg() {
 }
 reset() { rm -rf "$M" "$S"; mkdir -p "$M" "$S"; reg; }
 
-# issue <KEY> <status> [type=|parent=|labels=|versions=|bb=|resolved=]...
 issue() {
     local key="$1" status="$2" type=Task parent=null labels='[]' versions='["v1"]' bb='[]' resolved=null cat kv
     shift 2
@@ -54,7 +53,6 @@ cs() { node "$SUT" --json --registry "$tmp/registry.json" --mirror "$M" --state 
 q()  { jq -r "$1" "$tmp/out" 2>/dev/null; }
 tk() { q ".tickets[\"$1\"]$2"; }
 
-# --- E25: blocked means a real block ----------------------------------------
 reset
 reg chain-mem=1,2,3,4
 issue HIMMEL-1 "In Progress" labels='["chain-mem"]'
@@ -71,7 +69,6 @@ check "E25: the earlier step is in flight" "$(tk "$KP"-1 .state)" "in flight"
 check "E25: an open blocker outside the version is a real block" "$(tk "$KP"-3 .state)" "blocked"
 check "E25: nothing open stops a ticket: can launch" "$(tk "$KP"-4 .state)" "can launch"
 check "E25: a ticket in no chain is not listed" "$(tk "$KP"-9 .key)" "null"
-# Each link carries its blocker's fixVersions so a page narrowed to one version can tell a wait on an earlier version from a block
 check "E25b: a link to a blocker in a later version names that version" "$(tk HIMMEL-3 '.links[0].onVersions | join(",")')" "v2"
 check "E25b: a link to a blocker in the picked version names it" "$(tk HIMMEL-2 '.links[0].onVersions | join(",")')" "v1"
 reset
@@ -88,7 +85,6 @@ check "E25b: a blocker with no version has an empty list, and it is still blocke
 check "E25b: a hold that names no ticket has no blocker versions" "$hold_vs" "null"
 check "E25b: the word blocked and the exit code are unchanged" "$nov_state" "blocked"
 
-# --- E29: the order check at the completing merge ----------------------------
 reset
 reg chain-8004=8005,7379,7125,7380
 issue HIMMEL-8004 "To Do" type=Epic
@@ -147,7 +143,6 @@ ev '{"ts":"2026-11-02T14:00:05Z","event":"merge","key":"HIMMEL-7379","pr":"999",
 cs
 check "E29: a contract-less derive row under event merge is not read as the merge" "$(tk "$KP"-7379 .check.merge.pr)" "103"
 
-# --- E29b: a merge row written before the merge call counts once its PR is proven merged ---
 cat > "$tmp/mrgh" <<'EOF'
 #!/usr/bin/env bash
 # the merge-rows filter gh seam: pr view <n> --json ...
@@ -178,7 +173,6 @@ for _ in $(seq 1 12000); do printf '%s\n' "$pad"; done >> "$S/status-events.json
 MERGE_ROWS_GH="$tmp/mrgh" cs
 check "E29b: a ledger past 1 MiB still reads the merged PR's pre-merge row" "$(tk "$KP"-7382 .check.merge.pr)" "106"
 
-# --- E30: a chain changes ----------------------------------------------------
 reset
 reg chain-mem=8009,8010,8011
 issue HIMMEL-8009 "To Do" labels='["chain-mem"]'
@@ -209,7 +203,6 @@ cs
 check "E30: a hold released before its target completed, and one not yet set, add no step" \
     "$(tk "$KP"-8010 '.chains[0].step') $(tk "$KP"-8009 '.chains[0].step')" "1 1"
 
-# --- E33: links across other work ---------------------------------------------
 reset
 reg chain-6000=6713 chain-macos=7120,7101
 issue HIMMEL-6000 "To Do" type=Epic
@@ -230,7 +223,6 @@ issue HIMMEL-7101 "To Do" labels='["chain-macos"]'
 cs
 check "E33: removing it from Jira removes it from both chains" "$(q '[.chains[].across[] | select(.kind == "jira-link")] | length')" "0"
 
-# --- E24: step, steps and the badge cap ---------------------------------------
 reset
 reg chain-8004=8016,8005,8006 chain-a=8005 chain-b=8005
 issue HIMMEL-8004 "To Do" type=Epic
@@ -243,7 +235,6 @@ check "E24: a ticket in three chains shows two badges" "$(tk "$KP"-8005 '.badges
 check "E24: then +1" "$(tk "$KP"-8005 .more)" "1"
 check "E24: next is the lowest step that can launch" "$(q '.chains[] | select(.id == "chain-8004") | .next')" "null"
 
-# --- hold kinds: waits on you, date-gated --------------------------------------
 reset
 reg chain-x=1,2,3
 issue HIMMEL-1 "To Do" labels='["chain-x"]'
@@ -274,7 +265,6 @@ ev '{"ts":"2026-11-01T00:00:00Z","event":"hold","key":"HIMMEL-1","kind":"date","
 NOW=2026-11-08T00:00:00Z cs
 check "kinds: and a date hold read from its event row clears past its date" "$(tk "$KP"-1 .state)" "can launch"
 
-# --- an absent chain-log is no holds; one that cannot be read is no answer ------
 reset
 reg chain-x=1
 issue HIMMEL-1 "To Do" labels='["chain-x"]'

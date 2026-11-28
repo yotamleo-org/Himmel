@@ -20,7 +20,7 @@ lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fail
 if ! command -v node >/dev/null 2>&1; then echo "SKIP - test-focus-refresh-chains.sh (node not installed)"; exit 0; fi
 
 unset GH_REPO HIMMEL_CONSOLE_DOC HANDOVER_DIR HIMMEL_CONFIG_DIR
-export HOME="$tmp/home"; mkdir -p "$HOME"   # no row reads the operator's own config
+export HOME="$tmp/home"; mkdir -p "$HOME"
 export FX="$tmp/fx" TICKET_STATUS_STATE_DIR="$tmp/state" JIRA_PROJECT_KEY=HIMMEL USER_SLUG=fxuser
 export HANDOVER_DIR="$tmp/handover"
 export HIMMEL_CORE_CHECK_BATCH=off
@@ -81,11 +81,11 @@ export TICK_TRACKER_MIRROR_DIR="$tmp/mir/HIMMEL"
 
 DOC="$tmp/doc/chief.md"
 REGISTRY="$HANDOVER_DIR/fxuser/himmel/chains.json"
-mir() { # <n> <labels json>: an open v1.1.3 ticket
+mir() {
     local n="$1" labels="$2" blocked_by="${3:-[]}"
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: %s\nfixVersions: ["v1.1.3"]\nresolution: null\nblocked_by: %s\n---\n\n# HIMMEL-%s: t\n' "$n" "$labels" "$blocked_by" "$n" > "$tmp/mir/HIMMEL/HIMMEL-$n.md"
 }
-reset() { # fresh doc dir, mirror, registry and logs
+reset() {
     rm -rf "$tmp/doc" "$tmp/mir" "$HANDOVER_DIR" "${FX:?}"/*
     mkdir -p "$tmp/doc" "$tmp/mir/HIMMEL" "$HANDOVER_DIR/fxuser/himmel"
     printf '# chief\n\n## Live state\nfocus-version: v1.1.3\n' > "$DOC"
@@ -96,11 +96,9 @@ refresh() { bash "$FOCUS" --doc "$DOC" --repo example-org/example-repo "$@" >"$t
 out() { cat "$tmp/out"; }
 st() { sed -n "s/^$1=//p" "$tmp/doc/focus-state" | head -n 1; }
 CH="$tmp/doc/focus-chains.json"
-# drain_of <file>: the drain line of focus-chains.json
 drain_of() { python3 -I -c 'import json, sys
 print(" ".join(c["drain"] for c in json.load(open(sys.argv[1])) if "drain" in c))' "$1"; }
 
-# --- a valid registry: the file is regenerated, the tracker reads it, the drain line holds the invariant
 reset
 refresh
 check "a refresh with a registry prints ok" "$(out)" "focus=ok"
@@ -118,7 +116,6 @@ stage_left=""
 for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && stage_left=yes; done
 check "the stage left no staged file behind" "$stage_left" ""
 
-# --- the registry path comes from handover_root, not from the doc dir
 reset
 mv "$REGISTRY" "$tmp/doc/chains.json"
 refresh
@@ -127,7 +124,6 @@ check "so no focus-chains.json is written" "$([ -e "$CH" ] && echo yes || echo n
 graph_calls="$(grep -c '^graph' "$FX/log" 2>/dev/null)"
 check "and the graph is not read" "${graph_calls:-0}" 0
 
-# --- no registry at all: the stage is skipped and a hand-kept file stays
 reset
 rm -f "$REGISTRY"
 printf '[{"name":"hand kept","steps":[]}]\n' > "$CH"
@@ -136,7 +132,6 @@ refresh
 check "no registry prints ok" "$(out)" "focus=ok"
 check "a hand-kept focus-chains.json is left as it is" "$(cmp -s "$CH" "$tmp/hand.json" && echo same)" same
 
-# --- a malformed registry: WARN, the last good file byte-identical, the page still published
 reset
 refresh
 cp "$CH" "$tmp/good.json"
@@ -152,7 +147,6 @@ check "the state is ok with the warning recorded" "$(st status):$(st warn)" "ok:
 refresh --status
 contains "--status reports the warning" "$(out)" "focus=WARN:chains registry"
 
-# --- a failing graph read is a WARN too, and the file stays
 reset
 refresh
 cp "$CH" "$tmp/good.json"
@@ -165,7 +159,6 @@ refresh
 check "the next refresh recovers" "$(out)" "focus=ok"
 check "and clears the warning" "$(st warn)" ""
 
-# --- a registry with no chains is valid: the old chains go and the drain row stays
 reset
 refresh
 printf '{"schema":"himmel.chain-registry/1","chains":[]}\n' > "$REGISTRY"
@@ -175,7 +168,6 @@ check "and the file holds no chain row" "$(python3 -I -c 'import json, sys
 print(sum(1 for c in json.load(open(sys.argv[1])) if "steps" in c))' "$CH")" 0
 contains "and the drain row stays" "$(drain_of "$CH")" "drain: open 3"
 
-# --- a graph the renderer cannot read is a render WARN, and the file stays
 reset
 refresh
 cp "$CH" "$tmp/good.json"
@@ -210,7 +202,6 @@ check "stale-focus: stale rows leave the last good focus-chains.json byte for by
 contains "stale-focus: stderr names the pause" "$(cat "$tmp/err")" "gh-stall GH-STALL"
 rm -f "$FX/dispo.pause"
 
-# --- focus-plan set: the priority line comes from a hand-kept plan, not the registry
 reset
 printf 'focus-plan: %s/plan.md\n' "$tmp/doc" >> "$DOC"
 printf 'priority: 9101 | rest of v1.1.3 | 9999\n' > "$tmp/doc/plan.md"
@@ -220,8 +211,6 @@ reset
 refresh
 lacks "no focus-plan, no priority-source warning" "$(cat "$tmp/err")" "priority-source"
 
-# --- a shell with no HANDOVER_DIR still finds the root the repo's .env configures
-# A fixture repo (its scripts copied from FR_FIXTURE_SCRIPTS, default this tree) whose .env names a root elsewhere.
 SRC="${FR_FIXTURE_SCRIPTS:-$(cd "$HERE/../.." && pwd)}"
 FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
 rm -rf "$FXR" "$CFG" "${tmp:?}/home"
@@ -246,7 +235,6 @@ contains "a wrong root: the skip is named on stderr" "$(cat "$tmp/err")" "chains
 check "no HANDOVER_DIR: the judge ladder is written under the configured root" "$([ -f "$CFG/.judge-ladder" ] && echo yes)" yes
 check "no HANDOVER_DIR: nothing is written under the stub folder" "$([ -e "$FXR/handovers/.judge-ladder" ] && echo yes || echo no)" no
 
-# --- run from a linked worktree (no .env of its own), the primary-env lookup leaves no advisory on stderr
 PRIM="$tmp/primrepo"; WTR="$tmp/primwt"
 rm -rf "$PRIM" "$WTR"
 mkdir -p "$PRIM/scripts/handover" "$PRIM/handovers" "$CFG/fxuser/himmel"
@@ -281,7 +269,6 @@ cgrrc=0; (cd "$ELSE" && env -u FR_CHAIN_GRAPH CHAIN_GRAPH_JIRA="$tmp/bin/jira" b
 check "outside the checkout: the real chains graph is read, the refresh prints ok" "$cgrrc $(out)" "0 focus=ok"
 check "outside the checkout: focus-chains.json is regenerated" "$([ -f "$CH" ] && echo yes)" yes
 
-# --- no exit leaves a .focus-stage.* folder in the doc dir (the vault sync stages whatever sits there)
 stages_left() { local f n=0; for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
 cat >"$tmp/bin/sweep-fail" <<'EOS'
 #!/usr/bin/env bash
@@ -304,7 +291,6 @@ reset
 FR_SWEEP="$tmp/bin/sweep-hang" FOCUS_REFRESH_BUDGET=3 refresh
 check "a refresh killed on its budget ends FAILED:timeout" "$(out)" "focus=FAILED:timeout"
 check "and no stage folder is left (SIGTERM runs the EXIT trap)" "$(stages_left)" 0
-# a run killed outright (SIGKILL, OOM, a closed session) cannot run its trap: the next run sweeps what it left
 reset
 mkdir -p "$tmp/doc/.focus-stage.dead" "$tmp/doc/.focus-stage.live"
 touch_ago 7200 "$tmp/doc/.focus-stage.dead"
@@ -313,7 +299,6 @@ check "a refresh sweeps a stage folder left by a killed run" "$([ -e "$tmp/doc/.
 check "and leaves a recent stage folder alone (it may belong to a live run)" "$([ -e "$tmp/doc/.focus-stage.live" ] && echo kept || echo gone)" kept
 check "and leaves nothing of its own behind" "$(stages_left)" 1
 
-# --- the drift stage is report-only: its failure is a WARN, the page still publishes
 cat >"$tmp/bin/drift-budget" <<'EOS'
 #!/usr/bin/env bash
 echo "HEALTH - drift: the pass was cut off after 90s | writer=- | fix=bash scripts/handover/chief-kit/status-drift.sh"
@@ -333,7 +318,7 @@ cat >"$tmp/bin/drift-silent" <<'EOS'
 echo "HEALTH - nothing useful"
 EOS
 chmod +x "$tmp"/bin/drift-*
-drift_case() { # <name> <stub> <warn detail> <sdrift in state>
+drift_case() {
     reset
     echo "$1" > "$FX/vfp"
     FR_DRIFT="$tmp/bin/$2" refresh

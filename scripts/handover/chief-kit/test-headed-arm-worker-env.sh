@@ -78,7 +78,6 @@ check "W6 HIMMEL_WORKER=1 changes nothing in the launch report" "$marked" "$base
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
-# the single-writer register lives under HOME: pinned, so nothing here can reach the real one
 export HOME="$T/home"
 mkdir -p "$HOME"
 printf '# PROJ-9999 brief with no test VM named\n' >"$T/doc.md"
@@ -88,7 +87,6 @@ for p in worker-vm leg-vm; do
     contains "W7 --profile $p names the VM refusal" "$out" "refusing a worker-vm launch"
 done
 
-# W8. the repo and A/B seams.
 mkdir -p "$T/newrepo"
 out="$(WORKER_SESSION_REPO="$T/newrepo" dry)"
 contains "W8 WORKER_SESSION_REPO alone picks the repo" "$out" "HEADED_ARM_REPO=$T/newrepo"
@@ -96,7 +94,6 @@ rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=300000 dry)" || rc=$?
 check "W8 WORKER_SESSION_AUTOCOMPACT_AB is validated (exit 2)" "$rc" "2"
 contains "W8 the validation sees the value" "$out" "got: 300000"
 
-# W9. a consult refuses its caller-chosen seams.
 mkdir -p "$T/repo9"
 printf '# PROJ-9999 consult brief\n' >"$T/consult.md"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$T/other.sh"
@@ -106,9 +103,6 @@ for seam9 in HEADED_ARM_WORKER_CLAUDE_BIN HEADED_ARM_WORKER_SYSTEMD_RUN HEADED_A
     contains "W9 the $seam9 refusal says so" "$out" "--consult refuses"
 done
 
-# W10. a Sonnet worker profile exports its own guard share (73, so the
-# deny lands 33 % = 330000 tokens, ahead of the earliest 450000 compaction at 343158);
-# the share rides the same native-lane claude-sonnet-5 gate as the 850000 ceiling.
 mkdir -p "$T/notcore-jira"
 cat >"$T/notcore-jira/index.js" <<'NCEOF'
 const a = process.argv.slice(2);
@@ -132,7 +126,7 @@ out="$(dry10 worker-impl "$T/opus-doc10.md" claude-opus-5-5)"
 contains "W10 impl on Opus takes the 850000 ceiling (decision 844)" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
 contains "W10 impl on Opus exports the profile share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=87"
 contains "W10 impl on Opus turns the compaction guard on" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-{ cat "$T/opus-doc10.md"; printf 'Test VM: ubuntu_new\n'; } >"$T/opus-vm-doc10.md"   # worker-vm refuses a brief naming no VM
+{ cat "$T/opus-doc10.md"; printf 'Test VM: ubuntu_new\n'; } >"$T/opus-vm-doc10.md"
 for prof10 in worker-docs worker-bus worker-vm worker-e2e; do
     out="$(dry10 "$prof10" "$T/opus-vm-doc10.md" claude-opus-5-5)"
     contains "W10 $prof10 on Opus takes the 850000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
@@ -175,8 +169,6 @@ for bad10 in 0 101 73.5 '"73"'; do
     contains "W10 the refusal names opusContextShare" "$out" "opusContextShare"
 done
 
-# W11. a worker launch carries its holder key, its launch doc and its label; a role that
-# implements nothing carries none, and a key inherited from the worker that armed it is dropped.
 fx10 >"$T/PROJ-9377-N5-case-2026-11-02.md"
 fx10 >"$T/PROJ-9378-plain-notes.md"
 out="$(cd "$T" && bash "$SCRIPT" --dry-run --no-profile PROJ-9377-N5-case PROJ-9377-N5-case-2026-11-02.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
@@ -197,9 +189,6 @@ mkdir -p "$T/repo11"
 out="$(cd "$T" && HIMMEL_HOLD_KEY=PROJ-1 WORKER_SESSION_REPO="$T/repo11" bash "$SCRIPT" --dry-run --consult --profile design-motion PROJ-9377-N5-c "$T/consult.md" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)"
 contains "W11 a --consult launch carries no key" "$out" "HIMMEL_HOLD_KEY=<unset> HIMMEL_HOLD_DOC=<unset> HIMMEL_HOLD_LABEL=<unset>"
 
-# W12. a settings env pin of CLAUDE_CODE_EFFORT_LEVEL overrides the asked effort (claude 2.1.319,
-# sandboxed HOME, mock API: pin high + `--effort medium` or env medium both still sent high). The launcher
-# warns, never refuses, and stays quiet when the pin matches or there is none. HOME is the sandbox from W7.
 unset CLAUDE_CONFIG_DIR CLAUDE_DIR 2>/dev/null || true
 mkdir -p "$HOME/.claude" "$T/repo12/.claude"
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
@@ -219,7 +208,6 @@ printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}\n' >"$T/repo12/.claude/settin
 out="$(HEADED_ARM_REPO="$T/repo12" WORKER_SESSION_EFFORT=medium dry)"
 contains "W12 a project-settings pin warns too" "$out" "$T/repo12/.claude/settings.json"
 rm -f "$T/repo12/.claude/settings.json"
-# a higher-precedence file that restates the asked effort wins over a user pin: nothing to warn about
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"medium"}}\n' >"$T/repo12/.claude/settings.local.json"
 out="$(HEADED_ARM_REPO="$T/repo12" WORKER_SESSION_EFFORT=medium dry)"
@@ -229,14 +217,12 @@ out="$(HEADED_ARM_REPO="$T/repo12" WORKER_SESSION_EFFORT=medium dry)"
 contains "W12 the warning names the winning (project-local) pin" "$out" "$T/repo12/.claude/settings.local.json pins max"
 not_contains "W12 ... and not the overridden user pin" "$out" "$HOME/.claude/settings.json pins"
 rm -f "$HOME/.claude/settings.json" "$T/repo12/.claude/settings.local.json"
-# a settings file the scan cannot read as a pin never changes the launch: same exit, no warning
 for bad12 in '{ not json' '{"env":"high"}' '{"env":["high"]}' '[]'; do
     printf '%s\n' "$bad12" >"$HOME/.claude/settings.json"
     rc=0; out="$(WORKER_SESSION_EFFORT=medium dry)" || rc=$?
     check "W12 an unreadable pin ($bad12) leaves the launch exit 0" "$rc" "0"
     not_contains "W12 an unreadable pin ($bad12) is silent" "$out" "WARNING"
 done
-# no jq on PATH: the scan is skipped, the launch is unchanged even with a real pin present
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
 mkdir -p "$T/nojq-bin"
 for nj12 in /usr/bin/* /bin/*; do
@@ -273,7 +259,7 @@ check "W13 a malformed own= list refuses the launch (exit 2)" "$rc" "2"
 contains "W13 the refusal names the own= list" "$out" "own=himmel-1"
 n13=0
 while IFS= read -r row13; do
-    v13="${row13%%$'\t'*}" want13="${row13#*$'\t'}"   # split by hand: read would drop the empty value's leading tab
+    v13="${row13%%$'\t'*}" want13="${row13#*$'\t'}"
     n13=$((n13 + 1))
     fx10 "$(lt_line "$v13")" >"$T/lt-row$n13.md"
     rc=0; out="$(dry13 "$T/lt-row$n13.md")" || rc=$?

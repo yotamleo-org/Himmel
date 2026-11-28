@@ -9,7 +9,7 @@
 #
 # Run: bash scripts/handover/chief-kit/test-gen-judge-brief.sh
 set -u
-KP=HIMMEL
+KP=ACME
 export UNGUARDED_LAUNCH_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${GEN_JUDGE_BRIEF:-$HERE/gen-judge-brief.py}"
@@ -29,7 +29,6 @@ BUCKET="$WORK/bucket"
 HEAD40="0123456789abcdef0123456789abcdef01234567"
 CHIEF="HIMMEL-nextleg-2026-10-13Z-roadmap-chief"
 
-# brief-lint's core gate asks the jira CLI for every key in the title (scripts/jira/dist is untracked, absent in CI): a fixture stand-in calls every key NOT-CORE
 mkdir -p "$WORK/stub-jira"
 cat > "$WORK/stub-jira/index.js" <<'STUBEOF'
 const a = process.argv.slice(2);
@@ -40,12 +39,12 @@ STUBEOF
 export BRIEF_LINT_JIRA_CLI="$WORK/stub-jira/index.js"
 
 cat > "$WORK/spec.json" <<EOF
-{"qid": "j2599a", "ticket": "HIMMEL-3746", "pr": 2599, "head": "$HEAD40",
- "tickets": ["HIMMEL-3746", "HIMMEL-3254"],
+{"qid": "j2599a", "ticket": "ACME-3746", "pr": 2599, "head": "$HEAD40",
+ "tickets": ["ACME-3746", "ACME-3254"],
  "author_doc": "$WORK/author-doc.md",
  "question": "Does PR 2599 parse the SUCCESSION bullet strictly enough that an ambiguous line reads missing?",
  "reason": "Disputed review finding: the worker and the reviewer disagree on a trailing-text bullet.",
- "prior": "HIMMEL-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.",
+ "prior": "ACME-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.",
  "description": "Rule on whether the succession tracker's bullet parse is strict",
  "tier": {"category": "unverified-finding", "reason": "a finding the chief could not verify at Sonnet"},
  "attack": ["a bullet with trailing prose after the replaces clause", "two bullets, the older one naming the successor"],
@@ -58,7 +57,7 @@ run() { python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --bucket "$BUCKET" --d
 
 out="$(run)"; rc=$?
 [ "$rc" = 0 ] && pass "a valid spec generates (rc 0)" || fail "rc=$rc: $out"
-DOC="$BUCKET/HIMMEL-3746-judge-j2599a-2026-10-13-RESUME.md"
+DOC="$BUCKET/ACME-3746-judge-j2599a-2026-10-13-RESUME.md"
 [ -f "$DOC" ] && pass "the brief is named <TICKET>-judge-<qid>-<date>-RESUME.md" || fail "no $DOC; ls: $(ls "$BUCKET" 2>&1)"
 b="$(cat "$DOC" 2>/dev/null)"
 has "the printed output names the doc" "$out" "$DOC"
@@ -73,7 +72,7 @@ has "the chief is named" "$b" "$CHIEF"
 has "the handover root is named" "$b" "$WORK/handovers"
 has "the Tier line is exact" "$b" "> **Tier:** opus — unverified-finding: a finding the chief could not verify at Sonnet"
 has "the PR head is evidence" "$b" "$HEAD40"
-has "the ticket is evidence" "$b" "HIMMEL-3254"
+has "the ticket is evidence" "$b" "ACME-3254"
 has "the author doc is evidence" "$b" "$WORK/author-doc.md"
 has "an attack-list item is carried" "$b" "a bullet with trailing prose after the replaces clause"
 has "a chief-supplied evidence item is carried" "$b" "the reviewer's finding text"
@@ -87,7 +86,6 @@ lacks "no <TICKET> placeholder is left" "$b" "# <TICKET>"
 lacks "no unfilled <free text> tier is left" "$b" "<category>: <free text>"
 lacks "the chief's own conclusion field never appears" "$b" "conclusion"
 
-# the launcher's own Tier gate: a copy arms through headed-arm-worker.sh --dry-run
 printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$WORK/preflight.sh"
 mkdir -p "$WORK/arm" "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
 rc=0; arm_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" HANDOVER_DIR="$WORK/handovers" bash "$HERE/headed-arm-worker.sh" --dry-run --judge --chief "$CHIEF" "$KP"-3746-judge-j2599a "$DOC" "$WORK/sig" 9999999999 "$WORK/arm.log" claude-opus-5-5 2>&1)" || rc=$?
@@ -97,16 +95,15 @@ else
     fail "headed-arm-worker --judge did not complete a dry run on the generated brief (rc=$rc): $arm_out"
 fi
 
-# refusals: nothing written
 rm -rf "$BUCKET"
 run >/dev/null; rc=$?
 run >/dev/null 2>&1; rc=$?
 [ "$rc" = 1 ] && pass "re-running over an existing brief refuses (rc 1)" || fail "overwrite rc=$rc"
 
-mutate() { # <name> <python expr over d> -> $WORK/<name>.json
+mutate() {
     python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(d,open(sys.argv[3],"w"))' "$WORK/spec.json" "$2" "$WORK/$1.json"
 }
-refuse() { # <label> <name> <stderr fragment>
+refuse() {
     rm -rf "$BUCKET"
     python3 "$SUT" "$WORK/$2.json" --chief "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/$2.err"; rc=$?
     if [ "$rc" = 1 ] && grep -q "$3" "$WORK/$2.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1; then pass "$1"; else fail "$1 (rc=$rc, err: $(cat "$WORK/$2.err"))"; fi
@@ -163,8 +160,7 @@ mutate dbad 'd["delta_class"]="full"';                               refuse "an 
 mutate dnopr 'd["delta_class"]="finding"; del d["pr"]; del d["head"]'; refuse "a finding delta with no PR head is refused" dnopr "delta_class"
 mutate dopus 'd["delta_class"]="finding"; d["model"]="claude-opus-5-5"'; refuse "a finding delta pinned to opus is refused" dopus "delta_class"
 
-# The nonce <letter>-<qid>-<hex> must stay inside the vault token grammar (1-3 upper-case letters).
-jletter() { # <label> <stderr fragment> <args...>: refused, rc 1, nothing written
+jletter() {
     local n="$1" frag="$2"; shift 2
     rm -rf "$BUCKET"
     python3 "$SUT" "$WORK/spec.json" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" "$@" >/dev/null 2>"$WORK/jl.err"; rc=$?
@@ -176,9 +172,8 @@ jletter "an explicitly empty --letter is refused" "letter" --chief "$CHIEF" --le
 jletter "a letter derived from the chief name that is 4 letters long is refused" "letter" --chief HIMMEL-nextleg-2026-10-13ABCD-roadmap-chief
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --letter ABC --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>&1; rc=$?
-[ "$rc" = 0 ] && grep -q 'ABC-j2599a-' "$BUCKET"/HIMMEL-3746-judge-j2599a-*.md && pass "a 3-letter --letter is accepted and minted" || fail "3-letter letter rc=$rc"
+[ "$rc" = 0 ] && grep -q 'ABC-j2599a-' "$BUCKET"/ACME-3746-judge-j2599a-*.md && pass "a 3-letter --letter is accepted and minted" || fail "3-letter letter rc=$rc"
 
-# The removal release refuses --console even with compatibility enabled.
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --console "$CHIEF" --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/old.err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'unrecognized arguments: --console' "$WORK/old.err" && ! ls "$BUCKET"/*.md >/dev/null 2>&1 && pass "the old --console is unknown and writes no brief" || fail "old --console rc=$rc: $(cat "$WORK/old.err")"
@@ -188,7 +183,6 @@ python3 "$SUT" "$WORK/spec.json" --bucket "$BUCKET" --date 2026-10-13 --handover
 [ "$rc" = 2 ] && grep -q 'required: --chief' "$WORK/none.err" && pass "no chief flag at all is still refused (rc 2)" || fail "missing chief rc=$rc: $(cat "$WORK/none.err")"
 python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --letter ABC --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>&1
 
-# the judge reads pin to the PR head sha directly, never FETCH_HEAD
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 gb="$(cat "$BUCKET"/"$KP"-3746-judge-j2599a-*.md 2>/dev/null)"
 has "generated brief names the sha-pinned read" "$gb" "git cat-file -t $HEAD40"
@@ -215,7 +209,7 @@ CHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\tthe a.sh helper never handles CRLF\ta CRLF report\t\topen\t2026-11-08\t\t\n' > "$WORK/ceilings.tsv"
 cp "$(command -v bash)" "$WORK/claude"
 sed -e "s/\"head\": \"$HEAD40\"/\"head\": \"$CHEAD\"/" -e 's/"qid": "j2599a"/"qid": "j2599c"/' "$WORK/spec.json" > "$WORK/cspec.json"
-cbrief() { # <ledger> <letter> [env...]: generate the ceilings brief under a claude-named shell, cwd in the fixture repo
+cbrief() {
     local led=$1 letter=$2
     shift 2
     rm -rf "$WORK/cbucket"
@@ -247,15 +241,14 @@ nb="$(cat "$WORK"/nbucket/*-judge-j2599d-2026-10-13-RESUME.md 2>/dev/null)"
 has "ceilings: control, the no-pr brief was written" "$nb" "j2599d"
 lacks "ceilings: a spec with no pr carries no ceilings item" "$nb" "Recorded ceilings"
 
-# --dispatch-json: one native Agent input object on stdout, no bucket, lock or RESUME write.
 HOOKS_DIR="$(cd "$HERE/../../hooks" && pwd)"
 DBUCKET="$WORK/dbucket"; DSCRATCH="$WORK/dverdicts"
-dj() { # <spec name>: run dispatch mode; stdout -> $dj_out, stderr -> $WORK/dj.err, rc -> $dj_rc
+dj() {
     dj_out="$(python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json --bucket "$DBUCKET" --date 2026-10-13 \
         --scratch-root "$DSCRATCH" 2>"$WORK/dj.err")"; dj_rc=$?
 }
 jf() { printf '%s' "$dj_out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); v=d.get(sys.argv[1]); print(json.dumps(v) if not isinstance(v, str) else v)' "$1" 2>/dev/null; }
-guards() { # <payload json>: "<agent-model rc> <subagent-model rc> <agent-model stdout bytes>"
+guards() {
     local o1 r1 r2
     o1="$(printf '%s' "$1" | bash "$HOOKS_DIR/guard-agent-model.sh" 2>/dev/null)"; r1=$?
     printf '%s' "$1" | env -u SUBAGENT_MODEL_OK bash "$HOOKS_DIR/guard-subagent-model.sh" >/dev/null 2>&1; r2=$?
@@ -323,7 +316,7 @@ dj dtrust
 g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "dispatch: a trust delta passes both model guards" || fail "trust delta guards: $g"
 
-djrefuse() { # <label> <spec name> <stderr fragment>
+djrefuse() {
     dj "$2"
     if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q "$3" "$WORK/dj.err" && [ ! -e "$DBUCKET" ]; then pass "$1"; else fail "$1 (rc=$dj_rc, out=$dj_out, err: $(cat "$WORK/dj.err"))"; fi
 }
@@ -385,7 +378,7 @@ masked() {
             -e 's/Z-j2599a-[0-9a-f]\{8\}/Z-j2599a-@MASKED@/g' -e 's/^CEILINGS: .*/CEILINGS: @MASKED@/' -e "s/$HEAD40/@HEAD@/g"
 }
 cat > "$WORK/golden.txt" <<'GOLDEN'
-{"description": "Judge j2599a on HIMMEL-3746", "model": "opus", "run_in_background": false, "subagent_type": "judge-ro"}
+{"description": "Judge j2599a on ACME-3746", "model": "opus", "run_in_background": false, "subagent_type": "judge-ro"}
 You are a judge call (judge-ro) for `j2599a`: rule on ONE question, read-only. Your reply follows the contract in your agent definition.
 
 JUDGE-BRIEF: @MASKED@
@@ -396,7 +389,7 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 
 **Reason (why this needs a judge):** Disputed review finding: the worker and the reviewer disagree on a trailing-text bullet.
 
-**Prior art:** HIMMEL-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.
+**Prior art:** ACME-3254 (tick nonces=RELAYED). Source: qmd jira-himmel succession tracker.
 
 **Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused.
 
@@ -407,8 +400,8 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 ```text
 CEILINGS: @MASKED@
 ```
-3. Ticket HIMMEL-3746: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=HIMMEL node <primary checkout>/scripts/jira/dist/index.js get HIMMEL-3746`, comments included).
-4. Ticket HIMMEL-3254: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=HIMMEL node <primary checkout>/scripts/jira/dist/index.js get HIMMEL-3254`, comments included).
+3. Ticket ACME-3746: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=ACME node <primary checkout>/scripts/jira/dist/index.js get ACME-3746`, comments included).
+4. Ticket ACME-3254: the ask(s) the change claims to meet (`JIRA_PROJECT_KEY=ACME node <primary checkout>/scripts/jira/dist/index.js get ACME-3254`, comments included).
 5. Author handover doc `@WORK@/author-doc.md`: the worker's own account of what it did; read it for its claims, then check them against the diff.
 6. `@WORK@/extra.txt`: the reviewer's finding text.
 

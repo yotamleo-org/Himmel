@@ -165,7 +165,7 @@ writes_of() { line_of '> **Writes:**'; }
 
 mkdir -p "$W/lint-mirror" "$W/lint-stub"
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$W/lint-mirror/.cursor.json"
-printf -- '---\nkey: "HIMMEL-1"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# HIMMEL-1: t\n' > "$W/lint-mirror/HIMMEL-1.md"
+printf -- '---\nkey: "ACME-1"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# ACME-1: t\n' > "$W/lint-mirror/ACME-1.md"
 cat > "$W/lint-stub/index.js" <<'STUBEOF'
 const fs = require('fs');
 const a = process.argv.slice(2);
@@ -184,25 +184,25 @@ keyed_lint() { LINT_STUB_LOG="$W/lint.log" BRIEF_LINT_MIRROR="$W/lint-mirror" BR
 
 TRIAGE=marketplace/plugins/obsidian-triage/tools/requirements.txt
 {
-    mk_pr 11 'chore(deps): [HIMMEL-7588]: Bump pyyaml from 6.0.3 to 6.0.4' '' "$TRIAGE"
+    mk_pr 11 'chore(deps): [ACME-7588]: Bump pyyaml from 6.0.3 to 6.0.4' '' "$TRIAGE"
     mk_pr 12 'Bump certifi from 1.0 to 1.1' '' marketplace/plugins/obsidian-triage/tools/requirements-scrapling.txt
     mk_pr 13 'Bump av from 1.0 to 1.1' '' marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt
 } | prs_file
 mk_holds 2026-11-25T08:00Z
 mk_body "$ROW_TASTE
 $ROW_STATION" ''
-comb '#11,#12' --key HIMMEL-1
+comb '#11,#12' --key ACME-1
 same 'B1: a combined brief is written' "$comb_rc" '0'
-case "$comb_brief" in */HIMMEL-1-D1-dependabot-drift-4470-2026-11-24.md) pass 'B1: the doc stem names the combined drift leg' ;; *) fail "B1: stem '$comb_brief' ($comb_err)" ;; esac
+case "$comb_brief" in */ACME-1-D1-dependabot-drift-4470-2026-11-24.md) pass 'B1: the doc stem names the combined drift leg' ;; *) fail "B1: stem '$comb_brief' ($comb_err)" ;; esac
 same 'B1: the Dependabot block lists the given PRs only' "$(block_of '> **Dependabot PRs:**' | grep -oE '^> - #[0-9]+' | tr -d '> -' | paste -sd, -)" '#11,#12'
 contains 'B1: a PR line carries its title and head' "$comb_text" '> - #12 Bump certifi from 1.0 to 1.1 (dependabot/x/p12)'
 contains 'B1: the station row is in its own block' "$(block_of '> **Station tools (VM-first, listed apart):**')" 'cli-proxy-api'
 same 'B1: the station row appears once' "$(printf '%s\n' "$comb_text" | grep -c '^> - cli-proxy-api')" '1'
 same 'B1: the description counts PRs and rows' "$(line_of 'description:')" 'description: "Land the 2 open Dependabot bumps and the 2 actionable fork-drift rows of the open drift issue (2026-11-24) in one bump PR; completes-ticket: no"'
-KP=HIMMEL
+KP=ACME
 contains 'B1: the title names both' "$(line_of "# $KP-1 ")" "# $KP-1 - the open Dependabot bumps and the actionable 4470 drift rows land together - "
 # shellcheck disable=SC2016  # literal backticks from the brief
-contains 'B1: the commit subject names both' "$comb_text" 'commit `chore(deps): [HIMMEL-1] the open Dependabot bumps and the actionable 4470 drift rows land together`'
+contains 'B1: the commit subject names both' "$comb_text" 'commit `chore(deps): [ACME-1] the open Dependabot bumps and the actionable 4470 drift rows land together`'
 rm -f "$W/lint.log"
 lint_err="$(keyed_lint "$comb_brief")" && pass 'B1: the keyed combined brief passes brief-lint.sh' || fail "B1: brief-lint refused: $lint_err"
 contains 'B1: the lint reached its core gate' "$(cat "$W/lint.log" 2>/dev/null)" 'release core-check'
@@ -256,7 +256,7 @@ contains 'B3: the Writes note still forbids other workflow files' "$(line_of '> 
 
 BUS=marketplace/plugins/himmel-bus/package.json
 { mk_pr 31 'Bump zod from 4 to 5' '' "$BUS"; mk_pr 32 'Bump a from 1 to 2' '' "$X_REQ"; } | prs_file
-comb '#31,#32' --key HIMMEL-1
+comb '#31,#32' --key ACME-1
 same 'B5: the core-path PR is left out of the Dependabot block' "$(block_of '> **Dependabot PRs:**' | grep -oE '^> - #[0-9]+' | tr -d '> -' | paste -sd, -)" '#32'
 case "$(writes_of)" in *himmel-bus*) fail 'B5: a core path is in Writes' ;; *"$X_REQ"*) pass 'B5: no core path in Writes' ;; *) fail "B5: no Writes line ($comb_err)" ;; esac
 not_contains 'B5: no close line for it' "$comb_text" 'gh pr close 31'

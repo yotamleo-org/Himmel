@@ -27,15 +27,12 @@ fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]: [$2]"; fails=$((fails+1)) ;; esac; }
 sl()  { python3 -I "$SCRIPT" "$@"; }
-# jq-free JSON probe: jget <file> <python expression over d>
 jget() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }
 
-# an operator's own timeout must not change what the ordinary writes below do
 unset SERIES_LEDGER_LOCK_TIMEOUT
 
 L="$tmp/s1.json"
 
-# --- 1. create + read ----------------------------------------------------
 rc=0; out="$(sl create --ledger "$L" --sid s1 --completes-ticket no --writer /docs/a.md --grant 'scripts/ui (operator decision 388)' 2>&1)" || rc=$?
 check "1: create rc 0" "$rc" 0
 check "1: sid" "$(jget "$L" 'd["sid"]')" s1
@@ -61,7 +58,6 @@ rc=0; sl create --ledger "$tmp/bad.json" --sid "" --completes-ticket no --writer
 check "1: an empty sid refuses rc 2" "$rc" 2
 check "1: refused creates write nothing" "$([ -e "$tmp/bad.json" ] && echo yes || echo no)" no
 
-# --- 2. add-item ---------------------------------------------------------
 rc=0; sl add-item --ledger "$L" --key HIMMEL-1 --branch series/s1/HIMMEL-1 --writes a.js,b.js >/dev/null 2>&1 || rc=$?
 check "2: add-item rc 0" "$rc" 0
 check "2: item state defaults to planned" "$(jget "$L" 'd["items"][0]["state"]')" planned
@@ -83,7 +79,6 @@ for st in authoring committed published abandoned; do
     check "2: state $st accepted" "$rc" 0
 done
 
-# --- 2b. add-item records an item's own scope, do-not lines and commit text; set still refuses them -------
 S="$tmp/scope.json"
 sl create --ledger "$S" --sid sc --completes-ticket no --writer /docs/a.md >/dev/null 2>&1
 rc=0; sl add-item --ledger "$S" --key HIMMEL-A >/dev/null 2>&1 || rc=$?
@@ -103,7 +98,6 @@ for f in scope do_not commit_text; do
 done
 check "2b: the set refusals leave the file byte-identical" "$(cat "$S")" "$before"
 
-# --- 3. set --------------------------------------------------------------
 rc=0; sl set --ledger "$L" --key HIMMEL-1 state=authoring worktree=/wt/1 wip=abc123 writes=x.js,y.js >/dev/null 2>&1 || rc=$?
 check "3: set item rc 0" "$rc" 0
 check "3: set item state" "$(jget "$L" 'd["items"][0]["state"]')" authoring
@@ -135,7 +129,6 @@ rc=0; sl set --ledger "$L" --key "" state=authoring >/dev/null 2>&1 || rc=$?
 check "3: an empty --key is an item selector, not the top level, rc 4" "$rc" 4
 check "3: refusals leave the file byte-identical" "$(cat "$L")" "$before"
 
-# --- 4. pass -------------------------------------------------------------
 check "4: writer before pass" "$(jget "$L" 'd["writer"]')" /docs/a.md
 rc=0; out="$(sl pass --ledger "$L" --from /docs/not-the-writer.md --to /docs/b.md 2>&1)" || rc=$?
 check "4: pass from a non-writer refuses rc 4" "$rc" 4
@@ -160,7 +153,6 @@ check "4: set and add-item leave writer unchanged" "$(jget "$L" 'd["writer"]')" 
 rc=0; sl pass --ledger "$L" --from /docs/a.md --to /docs/c.md >/dev/null 2>&1 || rc=$?
 check "4: the old writer can no longer pass rc 4" "$rc" 4
 
-# --- 5. F11: concurrent writers lose no update ---------------------------
 C="$tmp/conc.json"
 sl create --ledger "$C" --sid conc --completes-ticket no --writer /docs/a.md >/dev/null 2>&1
 n=12
@@ -178,7 +170,6 @@ for f in "$tmp"/conc.json.*; do
     [ -e "$f" ] && [ "$f" != "$tmp/conc.json.lock" ] && leftover=$((leftover+1))
 done
 check "5: F11 no temp file is left behind" "$leftover" 0
-# two writers of different verbs at once: an add-item and a set must both apply
 D="$tmp/mix.json"
 sl create --ledger "$D" --sid mix --completes-ticket no --writer /docs/a.md >/dev/null 2>&1
 sl add-item --ledger "$D" --key M-0 >/dev/null 2>&1
@@ -192,7 +183,6 @@ wait
 check "5: F11 mixed verbs keep every add-item" "$(jget "$D" 'len(d["items"])')" 7
 contains "5: F11 mixed verbs applied a set" "$(jget "$D" 'd["items"][0]["branch"]')" b
 
-# --- 6. lock timeout -----------------------------------------------------
 T="$tmp/lock.json"
 sl create --ledger "$T" --sid lock --completes-ticket no --writer /docs/a.md >/dev/null 2>&1
 before="$(cat "$T")"
@@ -216,7 +206,6 @@ kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 rc=0; sl add-item --ledger "$T" --key LK-1 >/dev/null 2>&1 || rc=$?
 check "6: add-item works once the lock is released" "$rc" 0
 
-# --- 7. read errors ------------------------------------------------------
 rc=0; out="$(sl read --ledger "$tmp/missing.json" 2>&1)" || rc=$?
 check "7: read of a missing ledger rc 1" "$rc" 1
 printf '{not json' > "$tmp/corrupt.json"
@@ -234,7 +223,6 @@ check "7: a ledger with no writer is rc 1, not a traceback" "$rc" 1
 rc=0; out="$(sl bogus-verb --ledger "$L" 2>&1)" || rc=$?
 check "7: unknown verb rc 2" "$rc" 2
 
-# --- 8. find -------------------------------------------------------------
 BK="$tmp/bk"; mkdir -p "$BK/series" "$tmp/realdocs"
 ln -s "$BK" "$tmp/bk-link"; ln -s "$tmp/realdocs" "$tmp/linkdocs"
 DA="$tmp/realdocs/HIMMEL-1-N8-a.md"; DB="$tmp/realdocs/HIMMEL-1-N9-b.md"; DX="$tmp/realdocs/HIMMEL-2-N1-x.md"

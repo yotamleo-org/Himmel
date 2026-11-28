@@ -35,7 +35,7 @@ n=0
 bucket() {
     n=$((n + 1))
     B="$HANDOVER_DIR/u/b$n"; mkdir -p "$B"
-    D="$B/HIMMEL-1-N1-demo-2026-01-01.md"
+    D="$B/ACME-1-N1-demo-2026-01-01.md"
     REC="$B/worker-tokens.jsonl"
 }
 mkdoc() { printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE — started\n' > "$1"; }
@@ -185,13 +185,13 @@ wt current "$D" >/dev/null; rc=$?
 eq "WT9d: a record directory that cannot be entered is bad (rc 6), not a fallback" "$rc" 6
 chmod 700 "$B"
 bucket; mkdir -p "$B/deeper"; chmod 000 "$B"
-wt current "$B/deeper/HIMMEL-1-N1-demo-2026-01-01.md" >/dev/null; rc=$?
+wt current "$B/deeper/ACME-1-N1-demo-2026-01-01.md" >/dev/null; rc=$?
 eq "WT9d: a directory under one that denies traversal is bad (rc 6), not absent" "$rc" 6
 chmod 700 "$B"
-wt current "$B/never-made/HIMMEL-1-N1-demo-2026-01-01.md" >/dev/null; rc=$?
+wt current "$B/never-made/ACME-1-N1-demo-2026-01-01.md" >/dev/null; rc=$?
 eq "WT9d: a directory that does not exist is still no record (rc 1)" "$rc" 1
 bucket; mkdir -p "$B/No such file or directory/deeper"; chmod 000 "$B/No such file or directory"
-wt current "$B/No such file or directory/deeper/HIMMEL-1-N1-demo-2026-01-01.md" >/dev/null; rc=$?
+wt current "$B/No such file or directory/deeper/ACME-1-N1-demo-2026-01-01.md" >/dev/null; rc=$?
 eq "WT9d: a denied path that itself holds the absence words is still bad (rc 6)" "$rc" 6
 chmod 700 "$B/No such file or directory"
 bucket; wt mint "$D" Y-N1 >/dev/null; mkdir -p "$D"
@@ -213,10 +213,10 @@ eq "and exits 1" "$rc" 1
 bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"
 wt current "$D" >/dev/null
 eq "WT9c: a clean record prints no note" "$(err)" ""
-printf '{"v":1,"stem":"HIMMEL-1-N2-torn' >> "$REC"
+printf '{"v":1,"stem":"ACME-1-N2-torn' >> "$REC"
 eq "WT9: a torn last line is skipped and the other stems read" "$(wt current "$D")" "$t1"
 has "WT9: with a note naming its line" "$(err)" "line 2"
-D2="$B/HIMMEL-2-N2-other-2026-01-01.md"
+D2="$B/ACME-2-N2-other-2026-01-01.md"
 u1="$(wt mint "$D2" Y-N2)"; rc=$?
 eq "WT9b: mint after a torn line is rc 0" "$rc" 0
 has "WT9b: and its row parses and gen reports it" "$(wt gen "$D2")" "current=1 pending=-:- state=ok"
@@ -229,7 +229,7 @@ chmod 600 "$REC"
 
 bucket; a="$(wt mint "$D" Y-N1)"; bucket; b="$(wt mint "$D" Y-N1)"
 [ -n "$a" ] && [ "$a" != "$b" ] && pass "WT13: one stem in two buckets gets two different tokens" || fail "WT13: got '$a' and '$b'"
-OUT="$WORK/outside"; mkdir -p "$OUT"; OD="$OUT/HIMMEL-3-N3-out-2026-01-01.md"
+OUT="$WORK/outside"; mkdir -p "$OUT"; OD="$OUT/ACME-3-N3-out-2026-01-01.md"
 a="$(wt mint "$OD" Y-N3)"; mkdoc "$OD"
 eq "WT13c: a bucket outside the root: mint and a later current agree" "$(wt current "$OD")" "$a"
 mkdir -p "$WORK/root2"

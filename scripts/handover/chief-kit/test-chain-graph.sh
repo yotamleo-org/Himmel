@@ -25,7 +25,6 @@ mkdir -p "$R" "$F" "$W/bin" "$W/cache"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
-# gh stub: pr view N / pr list / api .../pulls/N/files / run list, all from $CG_FIX.
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -57,7 +56,6 @@ seq 1 8 | awk '{printf "k%d\t%d\n", $1, $1}' > "$R/scripts/ci/suite-tiers.tsv"
 echo i1 > "$R/i1.txt"; echo i2 > "$R/i2.txt"
 g add -A; g commit -q -m base
 
-# branch <name> <number>: a PR from the commands on stdin, run in the repo on a branch cut from main.
 N=0
 branch() {
     N=$((N + 1)); local name="$1"
@@ -99,7 +97,6 @@ EOF
 branch inb <<'EOF'
 echo b >> i2.txt
 EOF
-# row registry on a trust path: ra adds at the end, rb at the top, rm1 modifies a row, rk2 re-uses rk1's key
 branch ra <<'EOF2'
 printf 'newa\t1\n' >> scripts/ci/suite-tiers.tsv
 EOF2
@@ -115,9 +112,8 @@ EOF2
 branch rk2 <<'EOF2'
 { printf 'dup\t2\n'; cat scripts/ci/suite-tiers.tsv; } > t.tmp && mv t.tmp scripts/ci/suite-tiers.tsv
 EOF2
-# pr numbers: s1a=1 s1b=2 h2a=3 h2b=4 tra=5 trb=6 h1a=7 h1b=8 ina=9 inb=10 ra=11 rb=12 rm1=13 rk1=14 rk2=15
 
-edge() { # edge <prA> <prB> [extra args]: prints "kind det" of the single edge
+edge() {
     local a="$1" b="$2"; shift 2
     python3 "$SUT" --prs "$a,$b" --base main --repo-dir "$R" --cache-dir "$W/cache" --json "$@" 2>"$W/err" |
         python3 -c 'import json,sys; e=json.load(sys.stdin)["edges"][0]; print(e["kind"], e["det"], e["from"], e["to"])'
@@ -179,7 +175,6 @@ printf '1\tBlocks\tinward=HIMMEL-909\toutward=HIMMEL-910\tHIMMEL-909 blocks HIMM
 same 'H1: Jira Blocks link (D1) beats independent' "$(edge 9 10)" 'H1 D1 #9 #10'
 rm -f "$F/links-HIMMEL-909.txt"
 
-# a second call reads the (headA, headB) cache, so a missing head object cannot change the verdict
 same 'cache: same verdict on a repeat call' "$(edge 1 2)" 'S1 D4 #1 #2'
 
 out="$(python3 "$SUT" --prs 1,2,3,4 --base main --repo-dir "$R" --cache-dir "$W/cache" 2>&1)"
@@ -195,7 +190,6 @@ out="$(python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cach
 contains 'gates: main-red shows on every node' "$out" 'main-red=yes'
 printf 'success\n' > "$F/main-run.txt"
 
-# read-only: no new ref, and a failed files read exits 2 with nothing guessed
 before="$(g for-each-ref | md5sum)"
 python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cache" >/dev/null 2>&1
 same 'read-only: refs unchanged' "$(g for-each-ref | md5sum)" "$before"
@@ -208,7 +202,6 @@ else
 fi
 mv "$F/files-2.tsv.gone" "$F/files-2.tsv"
 
-# jira CLI discovery follows --repo-dir, not the working directory: run from outside any checkout
 rm -rf "$W/cache"; mkdir "$W/cache"
 if (cd "$W" && env -u CHAIN_GRAPH_JIRA python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cache" >/dev/null 2>&1); then
     pass 'jira CLI discovery uses --repo-dir, not the cwd'
@@ -217,7 +210,6 @@ else
 fi
 same 'the jira CLI runs in the repo, not the caller cwd' "$(cat "$F/jira-cwd")" "$(cd "$R" && pwd -P)"
 
-# the files cache is keyed on the base: a moved base re-reads the PR files
 rm -rf "$W/cache"; mkdir "$W/cache"
 same 'cache warm-up: S1 on the first base' "$(edge 1 2)" 'S1 D4 #1 #2'
 g checkout -q -b cache-probe main
@@ -228,14 +220,12 @@ g checkout -q main
 printf 'other.txt\tmodified\t\n' > "$F/files-2.tsv"
 same 'a moved base re-reads the PR files, not the cached list' "$(edge 1 2 --base cache-probe)" 'independent  #1 #2'
 
-# a pinned head reads git, an unpinned one the files API: the two never share a cached list
 rm -rf "$W/cache"; mkdir "$W/cache"
 printf 'shared.txt\tmodified\t\n' > "$F/files-2.tsv"
 printf 'other.txt\tmodified\t\n' > "$F/files-1.tsv"
 same 'cache: the API list for PR 1 says independent' "$(edge 1 2)" 'independent  #1 #2'
 same 'a pinned head does not reuse the cached API list' "$(edge 1 2 --head "1=$(g rev-parse s1a)")" 'S1 D4 #1 #2'
 
-# both directions of a Jira Blocks link are reported, not just the first
 printf '1\tBlocks\tinward=HIMMEL-901\toutward=HIMMEL-902\tHIMMEL-901 blocks HIMMEL-902\n' > "$F/links-HIMMEL-901.txt"
 printf '1\tBlocks\tinward=HIMMEL-902\toutward=HIMMEL-901\tHIMMEL-902 blocks HIMMEL-901\n' > "$F/links-HIMMEL-902.txt"
 out="$(python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cache" 2>&1)"
@@ -244,9 +234,6 @@ cyc="$(python3 "$SUT" --prs 1,2 --base main --repo-dir "$R" --cache-dir "$W/cach
 same 'the JSON edge carries cycle for a mutual Blocks link' "$cyc" 'True'
 rm -f "$F/links-HIMMEL-901.txt" "$F/links-HIMMEL-902.txt"
 
-# --pair <pred>@<premerge> <pr>: after the predecessor squash-merges, the pair is rebuilt from its
-# premerge head against the main it merged into, so the S2 row-registry pair stays S2 (the merged main already
-# holds the predecessor's rows, and read against it the pair would look like a key collision)
 g checkout -q -b merged11 main
 g merge -q --squash ra; g commit -q -m "[HIMMEL-911] ra (#11)"
 M11="$(g rev-parse HEAD)"
@@ -265,7 +252,6 @@ contains '--pair: the graph carries generated_at (UTC)' "$pj" '"generated_at": "
 same 'control: the same pair read against the merged main is not S2' "$(edge 11 12 --base merged11 --head "11=$(g rev-parse ra)")" 'H2 D3 #11 #12'
 if pair "11" 12 >/dev/null; then fail '--pair without @<sha> must exit 2'; else pass '--pair without @<sha> exits non-zero'; fi
 
-# ROW_REGISTRIES is read from holds-exempt.txt beside the script, the one list the holds register shares
 reg_of() { python3 -I -c "
 import importlib.util
 s = importlib.util.spec_from_file_location('cg', '$1/chain-graph.py'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)

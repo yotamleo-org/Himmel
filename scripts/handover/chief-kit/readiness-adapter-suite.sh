@@ -21,12 +21,6 @@ check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; f
 export HOME="$tmp/home"
 mkdir -p "$HOME"
 
-# --- 9. the adapter's MCP envelope, over the configuration this very launcher generates (and the registration of its suite)
-# readiness-tools.test.mjs runs the real launcher in its own contained fixture worlds, then spawns the adapter with exactly the
-# command and argv of each GENERATED strict MCP config and speaks MCP to it. The WHOLE file runs here, no name filter: the
-# C0 envelope group and the credential, port and adoption groups (those drive a private byte-copy of the built primary Jira CLI
-# against a loopback fixture with fake credentials, so they need the primary checkout's untracked build; without it the file
-# FAILS loudly in its own setup - there is no stand-in client and no skip). Its summary must show real passes and no skip.
 rc=0
 env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" node --test --test-reporter=spec "$HERE/readiness-tools.test.mjs" > "$tmp/envelope.out" 2>&1 || rc=$?
 env_pass="$(sed -n 's/^ℹ pass \([0-9]*\)$/\1/p' "$tmp/envelope.out" | tail -n 1)"
@@ -36,13 +30,7 @@ env_todo="$(sed -n 's/^ℹ todo \([0-9]*\)$/\1/p' "$tmp/envelope.out" | tail -n 
 [ "$rc" -eq 0 ] || tail -n 30 "$tmp/envelope.out"
 check "the adapter suite exits 0 with no failure, skip or todo" "$rc:${env_fail:-?}:${env_skip:-?}:${env_todo:-?}" "0:0:0:0"
 check "the adapter suite really ran its rows (not a vacuous pass)" "$([ "${env_pass:-0}" -ge 20 ] && echo ran || echo "only:${env_pass:-0}")" "ran"
-# The registration runs the WHOLE adapter suite. What the file declares is derived from the file itself and checked against what the
-# runner printed, so the credential, port and adoption rows cannot go unrun behind a green exit:
-#   groups  every top-level group the file declares, whatever its modifier (describe, describe.skip, ...), must report passed;
-#           a top-level opener whose name this derivation cannot read is itself a miss, never silently dropped
-#   skips   the runner's SKIP and TODO lines at any depth (its own `skipped` counter does not see a skipped group)
-#   rows    the passes are at least the file's own test( count (loops only add rows, so this is a floor, never the proof)
-adapter_fact() { # <groups|skips|rows> <test file> <node --test output>
+adapter_fact() {
     local fact="$1" file="$2" out="$3" grp missing="" named=0 openers declared pass
     case "$fact" in
         groups)
@@ -64,17 +52,12 @@ adapter_fact() { # <groups|skips|rows> <test file> <node --test output>
 check "every top-level group of the adapter suite ran and passed (the credential, port and adoption rows included)" "$(adapter_fact groups "$HERE/readiness-tools.test.mjs" "$tmp/envelope.out")" "none"
 check "no group, test or todo of the adapter suite was skipped, at any depth" "$(adapter_fact skips "$HERE/readiness-tools.test.mjs" "$tmp/envelope.out")" "0"
 check "the adapter suite passed at least as many rows as the file declares" "$(adapter_fact rows "$HERE/readiness-tools.test.mjs" "$tmp/envelope.out")" "enough"
-# The prerequisite of the credential and port groups is the primary checkout's untracked build of the Jira CLI (scripts/jira, npm run
-# build): a clean checkout has none, and then these rows fail by name - they are never stood in for, skipped or run against a host.
 check "the adapter suite's named prerequisite is present: the built primary Jira CLI (no PREREQUISITE-ABSENT in the run)" "$(grep -c 'PREREQUISITE-ABSENT' "$tmp/envelope.out" || true)" "0"  # swallow-ok: grep -c exits 1 when it counts zero lines; the printed count is the value compared
 rc=0
 env -i PATH="$PATH" HOME="$HOME" TMPDIR="$tmp" READINESS_PRIMARY_CLI="$tmp/no-such-build/index.js" node --test --test-reporter=spec --test-name-pattern='C0 fixture sanity' "$HERE/readiness-tools.test.mjs" > "$tmp/prereq.out" 2>&1 || rc=$?
 check "prerequisite control: with no build the sanity row fails (rc != 0) and names PREREQUISITE-ABSENT and the missing path" "$([ "$rc" -ne 0 ] && echo failed):$(grep -c "PREREQUISITE-ABSENT: the built primary Jira CLI is required at $tmp/no-such-build/index.js" "$tmp/prereq.out" | sed 's/^[1-9][0-9]*$/named/')" "failed:named"
 
-# The accounting is itself checked on tiny fixtures run by the same runner (no adapter, no primary CLI, nothing of the file above):
-# a valid file is accounted clean, and each way a group or row stops running behind a green exit is seen. The fixture keeps more
-# passing rows than it declares, as the real file does, so the row floor alone could never notice a skipped group.
-fx_write() { # <file> <legacy suffix> <nested suffix> <last-test suffix>: each '' or .skip or .todo
+fx_write() {
     cat > "$1" <<FX_EOF
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -89,7 +72,7 @@ describe('envelope group', () => {
 });
 FX_EOF
 }
-fx_facts() { # <name> <legacy> <nested> <test> [double-quote the legacy group name] [reason form]: groups|skips|rows|runner's own skipped count
+fx_facts() {
     local f="$tmp/acct-$1.test.mjs" o="$tmp/acct-$1.out"
     fx_write "$f" "$2" "$3" "$4"
     case "${6:-}" in
@@ -107,8 +90,6 @@ check "accounting control: a skipped test is a skip" "$(fx_facts test-skipped ''
 check "accounting control: a todo test is seen in its row and the summary" "$(fx_facts test-todo '' '' .todo)" "none|2|enough|0"
 check "accounting control: a nested group skipped with a reason is seen despite zero skipped rows" "$(fx_facts nested-reason '' '' '' '' nested-reason)" "none|1|enough|0"
 check "accounting control: a todo test with a reason is seen despite zero skipped rows" "$(fx_facts todo-reason '' '' '' '' todo-reason)" "none|1|enough|0"
-# and on the REAL file: its legacy adoption/ownership group skipped in a copy of the text, with the real run's own output rewritten
-# the way the runner prints a skipped suite; the unmodified pair is the valid full-file control (the three checks above)
 sed "s/^describe('C0s2 adopted ownership'/describe.skip('C0s2 adopted ownership'/" "$HERE/readiness-tools.test.mjs" > "$tmp/real-skipped.test.mjs"
 sed "s/^✔ \(C0s2 adopted ownership ([0-9.]*ms)\)$/﹣ \1 # SKIP/" "$tmp/envelope.out" > "$tmp/real-skipped.out"
 check "accounting control (the real file): its skipped C0s2 adopted ownership group is a missing group and a skip" "$(adapter_fact groups "$tmp/real-skipped.test.mjs" "$tmp/real-skipped.out")|$(adapter_fact skips "$tmp/real-skipped.test.mjs" "$tmp/real-skipped.out")" "[C0s2 adopted ownership]|1"

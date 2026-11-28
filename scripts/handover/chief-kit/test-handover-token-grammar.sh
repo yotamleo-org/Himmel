@@ -31,7 +31,6 @@ trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home"; mkdir -p "$HOME" "$WORK/handovers"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 
-# The grammar is the line after the `handover-token grammar` marker comment.
 GRAMMAR="$(awk '/# handover-token grammar/ { getline; print; exit }' "$CONFIG" \
     | sed -e "s/^[[:space:]]*'''//" -e "s/''',[[:space:]]*\$//")"
 [ -n "$GRAMMAR" ] && pass "the template carries the handover-token grammar rule" \
@@ -39,11 +38,8 @@ GRAMMAR="$(awk '/# handover-token grammar/ { getline; print; exit }' "$CONFIG" \
 
 fullmatch() { python3 -I -c 'import re,sys; sys.exit(0 if re.fullmatch(sys.argv[1], sys.argv[2]) else 1)' "$GRAMMAR" "$1"; }
 
-# scan <file> -> gitleaks rc (0 clean, 42 finding)
 scan() { gitleaks dir "$1" --config "$CONFIG" --no-banner --redact --exit-code 42 >/dev/null 2>&1; }
 
-# allowed <site> <token>: the token is in the grammar and a bucket file
-# quoting it the ways workers and chiefs write it scans clean.
 allowed() {
     local f="$WORK/bucket.md"
     if [ -n "$GRAMMAR" ] && fullmatch "$2"; then pass "$1: $2 is in the grammar"
@@ -53,14 +49,12 @@ allowed() {
     [ "$rc" -eq 0 ] && pass "$1: a bucket file quoting $2 scans clean" || fail "$1: gitleaks rc=$rc on a bucket file quoting $2"
 }
 
-# caught <name> <line>: a bucket file holding the line still fails.
 caught() {
     printf '%s\n' "$2" > "$WORK/secret.md"
     scan "$WORK/secret.md"; local rc=$?
     [ "$rc" -eq 42 ] && pass "RED $1 is still caught" || fail "RED $1: gitleaks rc=$rc, expected 42"
 }
 
-# --- 1. queue-lock.sh release tokens ---------------------------------------
 mint_lock() {
     local h="$WORK/h$1"; mkdir -p "$h/u"; printf '# d\n' > "$h/u/doc.md"
     local out; out="$(HANDOVER_DIR="$h" XDG_RUNTIME_DIR="$WORK/run" PATH="$2" \
@@ -78,9 +72,7 @@ for host in fv-az123-456 DESKTOP-7F3K2LQ Ubuntu_VM.local runner--x; do
     [ -n "$tok" ] && allowed "queue-lock (hostname $host)" "$tok" || fail "queue-lock minted no token for hostname $host"
 done
 
-# --- 2. gen-briefs.py worker nonces --------------------------------------------
 printf '#!/usr/bin/env bash\necho "created worktree $1"\n' > "$WORK/wt.sh"; chmod +x "$WORK/wt.sh"
-# the core gate always asks the jira CLI (scripts/jira/dist is untracked, absent in CI): a fixture stand-in calls every key NOT-CORE
 mkdir -p "$WORK/stub-jira"
 cat > "$WORK/stub-jira/index.js" <<'STUBEOF'
 const a = process.argv.slice(2);
@@ -89,7 +81,7 @@ else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync(p
 else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
 STUBEOF
 export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" LT_NONE="$HERE/../../jira/src/fixtures/live-test-none.json"
-printf '%s\n' '[{"label":"N901","keys":["HIMMEL-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"HIMMEL-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [HIMMEL-9001] fix the plain thing"}]' > "$WORK/workers.json"
+printf '%s\n' '[{"label":"N901","keys":["ACME-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"ACME-9000 (the earlier fix). Source: `git log -3 -- scripts/x`.","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [ACME-9001] fix the plain thing"}]' > "$WORK/workers.json"
 n=0
 for letter in "" ABC; do
     n=$((n + 1)); mkdir -p "$WORK/repo$n"
@@ -101,11 +93,10 @@ for letter in "" ABC; do
     [ -n "$tok" ] && allowed "gen-briefs (letter ${letter:-derived})" "$tok" || fail "gen-briefs minted no nonce (letter ${letter:-derived})"
 done
 
-# --- 3. gen-judge-brief.py judge nonces -------------------------------------
 n=0
-for qid_letter in j2599a: HIMMEL-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:ABC; do
+for qid_letter in j2599a: ACME-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:ABC; do
     n=$((n + 1)); qid="${qid_letter%%:*}"; letter="${qid_letter#*:}"
-    printf '{"qid": "%s", "ticket": "HIMMEL-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "HIMMEL-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$qid" > "$WORK/spec$n.json"
+    printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$qid" > "$WORK/spec$n.json"
     out="$(python3 "$HERE/gen-judge-brief.py" "$WORK/spec$n.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief \
         --bucket "$WORK/judge$n" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" \
         ${letter:+--letter "$letter"} 2>/dev/null)"
@@ -113,18 +104,12 @@ for qid_letter in j2599a: HIMMEL-4999: J12_tune: jX3206m: J12A: legN9b: j2599a:A
     [ -n "$tok" ] && allowed "gen-judge-brief (qid $qid, letter ${letter:-derived})" "$tok" || fail "gen-judge-brief minted no nonce for qid $qid"
 done
 
-# --- 4. shas and digests ------------------------------------------------------
 allowed "git commit sha" "$(git -C "$ROOT" rev-parse HEAD)"
 allowed "sha256 digest (GO mac= line)" "$(printf 'go' | sha256sum | cut -d' ' -f1)"
 allowed "legacy 6-hex RETASK nonce" "Y-N204-a68d71"
 allowed "fresh-worker recovery nonce" "V-N236b-1d281f74"
-# Copied from the live handover corpus (yotamleo/himmel/resume-himmelctl-A-close-5.md):
-# a one-segment station hostname, which the old two-segment lock-token rule missed.
 allowed "release token from the yotamasus station" "yotamasus-pid11439"
 
-# --- 5. RED: real secret shapes in a bucket file still fail ------------------
-# Each value is assembled at run time so the repo's own gitleaks scan of this
-# file sees no secret.
 aws="AKIA""Z4X7Q2M3KDLPW3NB"
 pat="ghp_""8fK2mQ9xLr4TzW7vNb3Hc6Jd1Ys5Pg0AeU2i"
 gen="Zx8qL2vN7pR4tY6wK9""mB3cF5hJ1sD0gQ"
@@ -134,7 +119,6 @@ caught "GitHub PAT" "export GITHUB_TOKEN=$pat"
 caught "generic api key" "api_key = \"$gen\""
 caught "nonce-prefixed secret" "token=S-N2802-7023775e$gen"
 caught "lock-token-prefixed secret" "token=cachyos-x8664-pid2124755$gen"
-# A fixed value, not HEAD: whether an upper-cased sha trips the entropy rule depends on the sha.
 low_entropy_sha="D0DA1B9A3E6A26FE42830EE3AFF8033321830E3F"
 printf 'secret = %s\n' "$low_entropy_sha" > "$WORK/low-entropy.md"
 scan "$WORK/low-entropy.md"; rc=$?
@@ -148,14 +132,10 @@ caught "secret after a fixture segment" "key = \"wq-fixture-$gen\""
 lowsec="q7xk2mz9""wp4t"
 caught "lowercase secret after a fixture segment" "secret = \"fixture-$lowsec\""
 caught "split secret after a fixture segment" "secret = \"fixture-a8k2m9x7q3wz-p4n7r2v8t5yb-k3j9w2q7z1xm\""
-# 41 body characters, so the rule's match takes in the trailing =0.
 duffel="duffel_""live_zx8ql2vn7pr4ty6wk9mb3""cf5hj1sd0gqab3de5fg7"
 caught "provider token shaped as a counter" "$duffel=0"
 caught "high-entropy counter value" "secret_count=$gen"
 
-# --- 7. quoted test-fixture text -----------------------------------------------
-# Lines copied from the 2026-11-18 luna stall, assembled at run time so the
-# repo's own gitleaks scan of this file sees no finding.
 counter="launch_""markers=0"
 stem="-fix""ture-epoch1"
 printf '%s\n' "Prose said \"keys scrubbed, \`$counter\`\" in a session note." \
@@ -177,14 +157,12 @@ for t in "S-N2802-7023775e$gen" "ab-$gen-pid1" "$aws" "$pat" "S-$gen-abcd" "Z-$s
     n=$((n + 1))
     if [ -n "$GRAMMAR" ] && fullmatch "$t"; then fail "RED grammar admits secret-shaped token #$n"; else pass "RED grammar refuses a secret-shaped token"; fi
 done
-# the judge-brief qid validator refuses the same label-slot secret
-printf '{"qid": "%s", "ticket": "HIMMEL-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "HIMMEL-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$gen" > "$WORK/spec-secret.json"
+printf '{"qid": "%s", "ticket": "ACME-3746", "pr": 2599, "head": "0123456789abcdef0123456789abcdef01234567", "question": "Is it?", "reason": "a dispute", "prior": "ACME-3254. Source: qmd.", "tier": {"category": "design", "reason": "a design call"}}\n' "$gen" > "$WORK/spec-secret.json"
 err="$(python3 "$HERE/gen-judge-brief.py" "$WORK/spec-secret.json" --chief HIMMEL-nextleg-2026-10-13Z-roadmap-chief \
     --bucket "$WORK/judge-secret" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" 2>&1 >/dev/null)"
 case "$err" in *"qid '$gen' must be"*) pass "RED gen-judge-brief refuses a high-entropy qid" ;;
     *) fail "RED gen-judge-brief did not refuse the high-entropy qid (stderr: ${err:-none})" ;; esac
 
-# --- 6. one grammar everywhere -------------------------------------------------
 shapes="$(sed -n "/^CLOSED_SHAPES=/,/'\$/p" "$STALL")"
 case "$shapes" in *"	$GRAMMAR'"*) pass "vault-stall CLOSED_SHAPES carries the grammar verbatim" ;;
     *) fail "vault-stall CLOSED_SHAPES does not carry the grammar verbatim" ;; esac

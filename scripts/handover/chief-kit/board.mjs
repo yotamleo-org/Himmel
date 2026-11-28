@@ -66,9 +66,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 const USAGE = 'usage: board.mjs --doc <console doc> [--workers "<worker doc> ..."] [--out <file>] [--repo <dir>] [--json <file>] [--changed] [--view user]';
 const rawArgs = process.argv.slice(2);
-// --changed (Ask 1) is the one chief step that both re-renders
-// and says whether the render moved: a boolean flag, pulled out before the
-// --opt pairs below so it never consumes the next pair's value.
 const changedFlag = rawArgs.includes('--changed');
 const args = rawArgs.filter((a) => a !== '--changed');
 const opt = {};
@@ -79,7 +76,6 @@ for (let i = 0; i < args.length; i += 2) {
     }
     opt[args[i].slice(2)] = args[i + 1];
 }
-// The user page embeds no fingerprint and writes no json, so --changed and --json have nothing to act on.
 if (!opt.doc || (opt.view !== undefined && opt.view !== 'user') || (opt.view === 'user' && (changedFlag || opt.json !== undefined))) {
     console.error(USAGE);
     process.exit(2);
@@ -91,27 +87,18 @@ if (!existsSync(docPath)) {
 }
 const bucket = dirname(docPath);
 const repo = resolve(opt.repo || join(HERE, '..', '..', '..'));
-// The HTML page is opt-in: only --out writes it (and its archive). The board file is always written.
 const writePage = opt.out !== undefined;
 const outPath = resolve(opt.out || join(bucket, 'board.html'));
 const jsonPath = resolve(opt.json || join(bucket, `${basename(docPath, '.md')}.board.json`));
 
-// ---------------------------------------------------------------- redaction
-// Nonces, lock tokens and `token \`...\`` spans never reach a published page;
-// the patterns live in redact.mjs (shared with himmel-bus lib/agui.mjs). Runs BEFORE escaping.
 const esc = (s) => String(s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-// Redact BEFORE clipping: a clip that cuts a lock token in half would leave a
-// fragment the patterns no longer match.
 const safe = (s, n = Infinity) => esc(clip(redact(String(s)), n));
 
-// ---------------------------------------------------------------- chief doc
 const docText = readFileSync(docPath, 'utf8');
 const docLines = docText.split('\n');
-// A section runs from its heading to the next `## ` heading -- never past it. The
-// tick reads `## Live state` by exact heading, so `exact` mirrors that.
 const sectionOf = (lines, title, exact = false) => {
     const out = [];
     let on = false;
@@ -128,19 +115,9 @@ const liveField = (key) => {
     const l = live.find((x) => x.startsWith(`${key}:`));
     return l ? l.slice(key.length + 1).trim() : '';
 };
-// The workers: BLOCK, read by tick.sh's own grammar: every `workers:` line
-// plus the lines wrapped under it, up to the first blank line, the next `word:`
-// field, or a list-marker / `>` / `#` line (a detail bullet may quote a span
-// freely). An entry is a backtick span of exactly four non-empty colon fields
-// `<label>:<nonce>:<lock-token>:<pid>`, no whitespace, the label all
-// WORKER_SESSION_LABEL_CLASS (scripts/lib/worker-identity.sh: letters, digits, `_`, `.`, `-`),
-// so a worker doc stem parses too. Only the label and the nonce are kept: the nonce
-// picks the worker's doc among docs sharing a label, and is never rendered.
 const WORKER_SESSION_LABEL_CLASS = /^[A-Za-z0-9_.-]+$/;
 const liveEntries = [];
 {
-    // The line is `workers:`; the pre-rename `legs:` line is read only while legacy names are on,
-    // and `workers:` wins when a doc carries both.
     const lineRe = /^workers:/;
     let inBlock = false;
     for (const l of live) {
@@ -158,11 +135,8 @@ const epicsDeclared = liveField('epics').split(/[,\s]+/).filter(Boolean).map((e)
     const m = /^([A-Z][A-Z0-9]*-\d+)=(\d+)$/.exec(e);
     return m ? { key: m[1], total: Number(m[2]) } : null;
 }).filter(Boolean);
-// A version name lands inside a JQL string: only a plain release token is accepted.
 const versionsDeclared = liveField('versions').split(/[,\s]+/).filter((v) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v));
-// The release the release manager rules: the same plain-token rule.
 const releaseDeclared = [liveField('release')].find((v) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v)) || '';
-// Split on ';' only at parenthesis depth 0, so "A (x; y); B?" -> ["A (x; y)", "B?"].
 const splitTopLevel = (s) => {
     const out = [];
     let depth = 0;
@@ -175,9 +149,6 @@ const splitTopLevel = (s) => {
     out.push(cur);
     return out;
 };
-// A `decisions:` line naming bucket decisions files lists the `(N) ` entries of
-// those files and of the line itself, never the path as one row; a named file
-// that does not exist is one row saying so.
 const numberedEntries = (text) => text.split('\n')
     .flatMap((l) => l.split(/(?=\(\d+\) )/)).filter((e) => /^\(\d+\) /.test(e)).map((e) => e.trim());
 const decisionsLine = liveField('decisions');
@@ -193,12 +164,6 @@ const queueLine = liveField('queue');
 const lastGo = liveField('last GO').replace(/`/g, '');
 const consoleResults = section('## Results').filter((l) => l.startsWith('- ')).slice(-8);
 
-// ---------------------------------------------------------------- worker docs
-// A worker's label comes from worker-identity.sh, the ONE derivation the tick uses for
-// worker docs and its own workers= (a local regex here is how the two drift). One bash
-// call labels every name.
-// A lookup that fails, or labels fewer names than it was given, is not an empty
-// fleet: it is reported on stderr and the board renders "worker labels unavailable".
 const LEGID = process.env.BOARD_LEGID || join(HERE, '..', '..', 'lib', 'worker-identity.sh');
 const legLabel = new Map();
 let labelFailure = '';
@@ -216,9 +181,6 @@ const primeLabels = (names) => {
     if (!labelFailure && got < todo.length) labelFailure = `the lookup returned ${got} of ${todo.length} labels`;
 };
 const labelOf = (name) => legLabel.get(name) || '';
-// A worker's description comes from worker_description (worker-identity.sh): the field, then
-// the ticket title, the PR title, the H1, the stem. One bash call describes every doc; a
-// failed lookup leaves the descriptions empty and the label alone on its row.
 const descOf = new Map();
 const primeDescriptions = (files) => {
     const todo = [...new Set(files)].filter((f) => existsSync(f));
@@ -233,10 +195,6 @@ const primeDescriptions = (files) => {
 };
 const ticketOf = (file) => (/^([A-Z][A-Z0-9]*-\d+)/.exec(basename(file)) || [])[1] || '';
 const newer = (a, b) => (statSync(a).mtimeMs >= statSync(b).mtimeMs ? a : b);
-// with no --workers, the chief's fleet manifest (<chief doc stem>.fleet.json,
-// the file tick.sh --workers-from reads) IS the worker set. It is read through
-// fleet-manifest.sh list -- the one validation -- never a second parser here. No manifest
-// keeps the Live-state scan below; one that fails validation is reported and falls back.
 const manifestPath = join(bucket, `${basename(docPath).replace(/\.md$/, '')}.fleet.json`);
 let manifestDocs = null;
 if (opt.workers === undefined && existsSync(manifestPath)) {
@@ -245,9 +203,6 @@ if (opt.workers === undefined && existsSync(manifestPath)) {
             { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean);
     } catch { console.error(`board: warning: fleet manifest unreadable (${manifestPath}); falling back to the Live-state worker scan`); }
 }
-// --changed folds this in: the tick fingerprint only moves with a lock or tail, so a worker
-// added to the manifest before it holds a lock would otherwise read UNCHANGED.
-// A digest, not the paths: a fleet of 40 docs would put kilobytes of file names on the page.
 const manifestSig = manifestDocs ? createHash('sha256').update(manifestDocs.join(',')).digest('hex').slice(0, 16) : '';
 let legFiles;
 if (opt.workers !== undefined || manifestDocs) {
@@ -256,16 +211,12 @@ if (opt.workers !== undefined || manifestDocs) {
 } else {
     const docs = readdirSync(bucket).filter((f) => f.endsWith('-RESUME.md'));
     primeLabels([...liveEntries.map((e) => e.stem), ...docs]);
-    // One doc per Live-state entry, from the worker's identity: the doc its stem names,
-    // else -- among docs sharing the label -- the one holding the entry's nonce,
-    // else the newest by mtime (a label alone cannot tell two chiefs' N1 apart).
     const byLabel = new Map();
     for (const e of liveEntries) {
         const label = labelOf(e.stem);
         if (!label || byLabel.has(label)) continue;
         const exact = docs.find((f) => f === `${e.stem}.md` || f === `${e.stem}-RESUME.md`);
         const cands = docs.filter((f) => labelOf(f) === label).map((f) => join(bucket, f));
-        // The nonce must stand alone as a token: a longer token that merely starts with it is another worker's.
         const tokenRe = new RegExp(`(?<![A-Za-z0-9_.-])${e.nonce.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_.-])`);
         const holders = cands.filter((f) => tokenRe.test(readFileSync(f, 'utf8')));
         const pool = holders.length ? holders : cands;
@@ -284,9 +235,6 @@ for (const f of legFiles) {
     if (!label || !existsSync(f)) continue;
     const bullets = sectionOf(readFileSync(f, 'utf8').split('\n'), '## Results').filter((l) => l.startsWith('- '));
     let pr = null;
-    // A worker's PR comes only from the canonical grammar, anchored at the bullet's own
-    // marker: `LIVE — PR <n> open`, `READY <pr> <head>`, `MERGED #<n>`. A FINDING or
-    // prose that merely cites a PR (`#1039`, `PR 1039 merged`, a /pull/ URL) owns none.
     for (const b of bullets) {
         const m = /^- (?:\d{1,2}:\d{2}\s+)?(?:LIVE\s*[-–—:]?\s*PR\s*#?(\d{2,})\s+open\b|READY\s+#?(\d{2,})\s+[0-9a-f]{7,}|MERGED\s+#(\d{2,})\b)/.exec(b);
         if (m) pr = Number(m[1] || m[2] || m[3]);
@@ -295,13 +243,10 @@ for (const f of legFiles) {
     legInfo.set(label, { file: f, ticket: ticketOf(f), desc: descOf.get(f) || '', last: last.slice(2), marker: markerOf(last), bullets, pr });
 }
 
-// ---------------------------------------------------------------- tick
 const tickBin = process.env.BOARD_TICK || join(HERE, 'tick.sh');
 const tickArgs = ['--doc', docPath, '--repo', repo, '--emit-fp'];
 if (opt.workers !== undefined) tickArgs.push('--workers', opt.workers);
 else if (legFiles.length) tickArgs.push('--workers', legFiles.join(' '));
-// tick's own DOC/TOKEN/WORKERS env must not leak in: a board render sends no
-// heartbeat (no token) and reads exactly the arm passed above.
 const tickEnv = { ...process.env };
 for (const k of ['DOC', 'TOKEN', 'WORKERS']) delete tickEnv[k];
 if (tickEnv.TICK_DEADLINE_SEC === undefined) tickEnv.TICK_DEADLINE_SEC = '30';
@@ -322,15 +267,12 @@ try {
         console.error(`board: tick.sh did not finish within ${Math.round(tickTimeoutMs / 1000)}s (stalled); the board was not refreshed`);
         process.exit(3);
     }
-    /* degraded: the board still renders, marked tick-unavailable, with no fingerprint */
 }
 if (!tickLine) fp = '';
 const field = {};
 for (const m of tickLine.matchAll(/(?:^|\s)([a-z]+)=(\S*)/g)) field[m[1]] = m[2];
 const pairs = (v) => new Map((v || '').split(',').map((p) => p.split(':')).filter((p) => /^N\d+[a-z]*$/.test(p[0] || '')).map((p) => [p[0], p.slice(1).join(':')]));
-// workers=, or legs= from an older tick.sh.
 const locks = pairs(field.workers ?? field.legs);
-// usage=, or bank= from an older tick.sh.
 const usage = field.usage ?? field.bank;
 const tails = pairs(field.tails);
 const [fleetLive, fleetCap] = (field.fleet || '').split('/').map(Number);
@@ -340,12 +282,6 @@ const poolValues = /^(\d+)\/(\d+)\/(\d+)\/(\d+)$/.exec(field.pool || '');
 const pool = poolValues ? Object.fromEntries(['open', 'in_flight', 'dispositioned', 'undispositioned'].map((k, i) => [k, Number(poolValues[i + 1])])) : null;
 const poolSig = pool ? field.pool : '?';
 
-// ---------------------------------------------------------------- gh
-// A chief always runs in himmel; the checkout it is FOR is recorded on the
-// doc's project line (chief.sh writes it, `none — ...` for himmel itself).
-// Its PRs are the ones the board shows, so gh asks that checkout. A recorded
-// path that is gone reads `gh unavailable`, never himmel's PRs. tick.sh reads
-// the same line for prs=, so the board fingerprint stays in step.
 const projectLine = /The project this console is FOR is \*\*`([^`]*)`\*\*/.exec(docText);
 const prRepo = projectLine && projectLine[1].startsWith('/') ? projectLine[1] : repo;
 const readHelper = fileURLToPath(new URL('../../lib/gh-read.sh', import.meta.url));
@@ -368,24 +304,17 @@ const epics = epicsDeclared.map((e) => {
     return { ...e, merged };
 });
 
-// ---------------------------------------------------------------- releases
-// One Jira CLI `list` per declared version, by the PRIMARY checkout's absolute path
-// (a worktree has no dist/). BOARD_JIRA overrides it (test seam, mirrors BOARD_TICK).
-// Any failure -- missing CLI, non-zero exit, timeout, unparseable output -- is that
-// version's `unavailable`; the render never fails on it.
 const primaryRoot = () => {
     try {
         const common = gitClean(['-C', HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
             { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
         if (common) return dirname(common);
-    } catch { /* fall through to the tree this script sits in */ }
+    } catch { }
     return resolve(HERE, '..', '..', '..');
 };
 const JIRA_CLI = process.env.BOARD_JIRA || (versionsDeclared.length || releaseDeclared ?join(primaryRoot(), 'scripts', 'jira', 'dist', 'index.js') : '');
-// the workers' Jira ladder, in the order a Release panel shows it.
 const WORKER_SESSION_STATUSES = ['To Do', 'In Progress', 'In Review', 'IN CI', 'Done'];
 const DONE_STATUS = /^(done|resolved|in public)$/i;
-// Closed and won't do are out of every count, as the tracker has it.
 const OUT_STATUS = /^(closed|won['’]?t do|won['’]?t fix)$/i;
 const RESIDUAL_LABEL = /(^|-)residual(-|$)/;
 const RELEASE_LIMIT = 5000;
@@ -396,8 +325,6 @@ const releaseOf = (version) => {
         out = execFileSync(...(JIRA_CLI.endsWith('.js') ? ['node', [JIRA_CLI, ...a]] : [JIRA_CLI, a]),
             { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch { return { version, unavailable: true }; }
-    // `list --labels` rows: key, type, status, title, labels (tab-separated).
-    // The CLI prints only ticket rows, so any other non-blank line means a garbled answer.
     const lines = out.split('\n').filter((l) => l.trim()).map((l) => l.split('\t'));
     const rows = lines.filter((f) => f.length >= 5 && /^[A-Z][A-Z0-9]*-\d+$/.test(f[0]))
         .map((f) => ({ key: f[0], status: f[2].trim(), title: f[3], labels: (f[4] || '').split(',').map((x) => x.trim()) }));
@@ -409,9 +336,6 @@ const releaseOf = (version) => {
     return { version, done: counted.length - open.length, total: counted.length, open: open.length, residual: residual.length, byStatus, blockers: open.filter((r) => r.labels.includes('v1-blocker')) };
 };
 const releases = versionsDeclared.map(releaseOf);
-// The release manager's state: ONE `release state <R> --json` call, the engine's own
-// counts. Exit 3 is the CLI's not-OK status and still prints the state; any other
-// failure reads unavailable.
 const rmState = (() => {
     if (!releaseDeclared) return null;
     const a = ['release', 'state', releaseDeclared, '--json'];
@@ -428,23 +352,18 @@ const rmState = (() => {
         return s && s.burndown && s.trend && s.leaks ? s : { release: releaseDeclared, unavailable: true };
     } catch { return { release: releaseDeclared, unavailable: true }; }
 })();
-// A separate fingerprint (as the census one is): tick.sh never sees these counts.
 const releaseSig = releases.map((r) => (r.unavailable ? `${r.version}=unavailable`
     : `${r.version}=${r.done}/${r.total}/${r.open}/${r.residual}:${WORKER_SESSION_STATUSES.map((st) => r.byStatus[st]).join('/')}:${r.blockers.map((b) => `${b.key}@${b.status}@${redact(b.title)}`).join('+')}`))
     .concat(rmState ? [`rm:${rmState.unavailable ? 'unavailable' : JSON.stringify([rmState.status, rmState.burndown, rmState.leaks, rmState.trend])}`] : []).join(',');
 const ciOf = (pr) => {
     const rollup = (pr && pr.statusCheckRollup) || [];
-    // No checks reported yet is not a green build: it reads pending.
     if (!rollup.length) return 'pending';
-    // A rollup mixes CheckRuns (status + conclusion) and StatusContexts (state only).
     const verdict = (c) => c.conclusion || c.state || '';
     if (rollup.some((c) => ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE'].includes(verdict(c)))) return 'failing';
     if (rollup.some((c) => (c.status ? c.status !== 'COMPLETED' : false) || ['', 'PENDING', 'EXPECTED'].includes(verdict(c)))) return 'pending';
     return 'green';
 };
 const openByNum = new Map((openPrs || []).map((p) => [p.number, p]));
-// Merge state is asked of each PR a worker names (`gh pr view`), not read off the
-// 24 h merged panel: a worker whose PR merged yesterday must still read MERGED.
 const mergedNums = new Set((mergedPrs || []).map((p) => p.number));
 const mergedAtByNum = new Map((mergedPrs || []).map((p) => [p.number, Date.parse(p.mergedAt)]).filter(([, t]) => Number.isFinite(t)));
 for (const n of new Set([...legInfo.values()].map((i) => i.pr).filter(Boolean))) {
@@ -453,17 +372,13 @@ for (const n of new Set([...legInfo.values()].map((i) => i.pr).filter(Boolean)))
     if (v && v.state === 'MERGED') mergedNums.add(n);
 }
 
-// ---------------------------------------------------------------- phases
 const LADDER = ['LIVE', 'PARKED-USAGE', 'READY-TO-OPEN', 'PR open', 'READY', 'BLOCKED','MERGED', 'WRAPPED', 'WRAPPED, window still open'];
 const labels = [...new Set([...liveLabels, ...locks.keys(), ...tails.keys(), ...legInfo.keys()])]
     .sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10) || a.localeCompare(b));
 const workers = labels.map((label) => {
     const info = legInfo.get(label) || { ticket: '', last: '', pr: null };
-    // tick marks a READY past the GO-hold `READY!stale`; the board's phase is READY either way.
     const tail = (tails.get(label) || '').replace(/!stale$/, '');
     const lock = locks.get(label) || '';
-    // A judge's label is its doc stem, which tick's tails= never carries: with no tail,
-    // the doc's own last marker says whether it finished (WRAPPED, or a judge's VERDICT).
     const docDone = !tails.has(label) && (info.marker === 'WRAPPED' || info.marker === 'VERDICT');
     let phase;
     if (tail === 'WRAPPED' || lock === 'WRAPPED' || docDone) phase = 'WRAPPED';
@@ -479,29 +394,14 @@ const workers = labels.map((label) => {
     return { label, ticket: info.ticket, desc: info.desc || '', phase, tail, lock, prNum: info.pr, ci: pr ? ciOf(pr) : '', last: info.last, needs, lostLock };
 });
 
-// ------------------------------------------------- WRAPPED window still open
-// Ask 3: tick.sh's procs= counts only HELD (FRESH/STALE) workers,
-// so a worker whose lock/tail already reads WRAPPED (the normal end of a worker) can
-// still own a live claude window nobody is watching -- invisible to tick.sh.
-// This reads the SAME process census tick.sh's procs= builds from
-// (claude-sessions.sh's claude_sessions()) and the SAME candidate-name
-// derivation (worker-identity.sh's worker_identity(), not worker_label() -- a label
-// alone cannot be matched against a census row), independently of tick.sh, so
-// tick.sh itself is never touched. BOARD_SESSIONS overrides the sourced file
-// (test seam, mirrors BOARD_TICK/BOARD_LEGID); its absence from the census (or
-// the census itself being unavailable) is never treated as "still open".
 const SESSIONS_BIN = process.env.BOARD_SESSIONS || join(HERE, '..', '..', 'lanes', 'lib', 'claude-sessions.sh');
-let censusNames = null; // null = census unavailable -- never read as "nothing is running"
+let censusNames = null;
 try {
     const out = execFileSync('bash', ['-c', 'source "$1" || exit 1; claude_sessions', 'bash', SESSIONS_BIN],
         { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
     censusNames = new Set(out.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')[1]).filter(Boolean));
 } catch { censusNames = null; }
-// The pre-close checks a hand-close needs: close-wrapped-worker.sh --check signals nothing,
-// exits 0 when safe, and otherwise names what is still running. A check that cannot run
-// reads as unknown, never as safe.
 const CLOSE_CHECK = process.env.BOARD_CLOSE_CHECK || join(HERE, 'close-wrapped-worker.sh');
-// One board render waits at most CLOSE_BUDGET_MS in all, so several slow checks cannot stall it.
 const CLOSE_BUDGET_MS = 60000;
 let closeBudgetLeft = CLOSE_BUDGET_MS;
 const closeNote = (doc) => {
@@ -535,27 +435,13 @@ if (censusNames && wrappedLegs.length) {
         }
     });
 }
-// This census runs after tick's --emit-fp is already captured, so a window
-// closing/reopening on an otherwise-unchanged tick fingerprint is invisible to
-// board-fp; --changed folds this signature in separately (below) rather than
-// asking tick.sh to account for a read it never performs.
 const censusSig = workers.filter((l) => l.phase === 'WRAPPED, window still open').map((l) => l.label).sort().join(',');
-// tick keeps CI colour and fleet capacity out of board-fp on purpose (they
-// move without a chief act), but the page shows them, so --changed must see them too.
-// board.mjs is the only reader that knows what it rendered; tick.sh stays untouched.
 const ciFleetSig = [fleetOk ? `${fleetLive}/${fleetCap}` : '', ...(openPrs || []).map((p) => `#${p.number}=${ciOf(p)}`), ...workers.filter((l) => l.ci).map((l) => `${l.label}=${l.ci}`)].join(',');
 
-// ---------------------------------------------------------------- render
 const now = new Date();
 const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 const consoleName = basename(docPath, '.md');
 
-// --view user (frame 15): the same reads, three sections, written to its own file. A worker waits on
-// the user for a GO (READY with its PR) or a question (BLOCKED, or a FINDING tail); a worker that
-// needs only the chief (a lost lock, an unopened PR, an open window) is not the
-// user's to act on. A READY-TO-OPEN worker (no PR yet) and a PARKED-USAGE worker (waiting on the usage
-// budget) are in no section on purpose: neither is running, and neither is the user's to answer.
-// The operator board, its archive and its json are not touched.
 if (opt.view === 'user') {
     const owedRun = spawnSync(process.env.BOARD_BUN || 'bun', ['-e', `const { readOwed } = await import(${JSON.stringify(join(HERE, '..', '..', 'config-ui', 'board.ts'))}); console.log(JSON.stringify(readOwed(process.env)));`],
         { encoding: 'utf8', timeout: 30000, env: { ...process.env, HIMMEL_BUCKET_DIR: bucket, HIMMEL_CHIEF_DOC: docPath } });
@@ -588,8 +474,6 @@ if (opt.view === 'user') {
     process.exit(0);
 }
 
-// One compact card per live worker: a 25-worker fleet must fit the 15 KB page. The description
-// The description takes its bytes out of the bullet's clip, so a card never grows past its budget.
 const legCard = (l) => `<li data-label="${esc(l.label)}" data-phase="${esc(l.phase)}"${l.ci ? ` data-ci="${l.ci}"` : ''}><b>${esc(l.label)}</b> <span class="tk">${esc(l.ticket)}</span> <span class="ph">${esc(l.phase)}</span>${l.prNum ? ` <span class="pr">PR #${l.prNum}${l.ci ? ` · ${l.ci}` : ''}</span>` : ''}<p>${l.last ? safe(l.last, l.desc ? Math.max(40, 108 - Math.min(l.desc.length, 60)) : 130) : '<i>no handover bullet yet</i>'}</p>${l.desc ? `<p class="ds">${safe(l.desc, 60)}</p>` : ''}</li>`;
 const ladder = LADDER.map((p) => `<li data-ladder="${esc(p)}" data-count="${workers.filter((l) => l.phase === p).length}"><span>${esc(p)}</span><b>${workers.filter((l) => l.phase === p).length}</b></li>`).join('\n');
 const needRows = workers.filter((l) => l.needs).map((l) => {
@@ -599,16 +483,10 @@ const needRows = workers.filter((l) => l.needs).map((l) => {
                 : l.phase === 'WRAPPED, window still open' ? 'WRAPPED, window still open — ' + (l.closeNote || 'close the worker window')
                     : l.tail === 'FINDING' ? 'FINDING — needs a ruling'
                         : '';
-    // A lost/stale lock is its own rendered signal, never displaced by the tail/phase
-    // why-text above (or hidden behind its truncation): a worker can be FINDING, BLOCKED,
-    // etc. AND lock-lost at once, and the lock is the one thing the chief must never miss.
     const lockWhy = l.lostLock ? `lock ${l.lock} — lost or stale` : '';
     const why = [tailWhy, lockWhy].filter(Boolean).join(' · ');
-    // The bullet itself is on the worker's own card below; repeating it here doubled the page.
     return `<li data-need="${esc(l.label)}"><b>${esc(l.label)}</b> ${esc(why)}</li>`;
 }).join('\n');
-// orphans-wip=<n[:KEY,...]> from the tick: In Progress / In Review tickets with no worker and no
-// open PR. Keys are named for n <= 5; above that only the count is known. 0, `?` and `skip` add no row.
 const orphanField = /(?:^|\s)orphans-wip=(\S*)/.exec(tickLine);
 const orphanMatch = orphanField && /^([1-9]\d*)(?::(\S+))?$/.exec(orphanField[1]);
 const orphanRows = !orphanMatch ? ''
@@ -625,7 +503,6 @@ const releasePanel = (r) => {
     const blockers = r.blockers.map((b) => `<li data-blocker="${esc(b.key)}"><b>${esc(b.key)}</b> ${safe(b.title, 90)} <span class="pr">${safe(b.status)}</span></li>`).join('\n');
     return `<section data-release="${esc(r.version)}" data-open="${r.open}" data-residual="${r.residual}"><h2>Release ${safe(r.version)}</h2><b>open ${r.open}</b> · <span class="residual">residual ${r.residual}</span><p class="status">${breakdown}</p>${blockers ? `<ul>${blockers}</ul>` : '<p class="none">no open v1-blocker tickets</p>'}</section>`;
 };
-// M4 burn-down per version, the leaks and the M1 trend (last 7 days): display only, no count gate.
 const rmPanel = (s) => {
     if (s.unavailable) return `<section data-rm-release="${esc(s.release)}" data-unavailable="1"><h2>Release manager ${safe(s.release)}</h2><p class="none">unavailable</p></section>`;
     const n = Number;
@@ -634,9 +511,6 @@ const rmPanel = (s) => {
     const trend = Object.keys(s.trend).sort().slice(-7).map((day) => `<li data-trend="${esc(day)}">${safe(day)}: ${Object.keys(s.trend[day]).sort().map((k) => `${safe(k)} ${n(s.trend[day][k])}`).join(' · ')}</li>`);
     return `<section data-rm-release="${esc(s.release)}" data-status="${esc(s.status)}"><h2>Release manager ${safe(s.release)} · ${safe(s.status)}</h2><ul>${[...bd, ...leaks, ...trend].join('\n')}</ul></section>`;
 };
-// The version repair's held classes: one row per class of release/<R>/repair-held.json, ten at most;
-// no file, an unreadable one or zero classes render nothing, and an answered class is gone when the repair rewrites
-// the file. Display only: not in the fingerprint, never fatal, no alert.
 const repairPanel = (() => {
     if (!releaseDeclared) return '';
     try {
@@ -648,31 +522,21 @@ const repairPanel = (() => {
     } catch { return ''; }
 })();
 const prRows = (openPrs || []).map((p) => `<li data-ci="${ciOf(p)}"><b>#${p.number}</b> ${safe(p.title, 90)} <span class="pr">${ciOf(p)}${p.isDraft ? ' · draft' : ''}</span></li>`).join('\n');
-// Done work never reaches the published page: a WRAPPED or MERGED worker and the merged PRs
-// go to a local archive file beside it (written below), one self-contained line each.
 const doneLegs = workers.filter((l) => l.phase === 'WRAPPED' || l.phase === 'MERGED');
 const liveLegs = workers.filter((l) => l.phase !== 'WRAPPED' && l.phase !== 'MERGED');
 const archivePath = `${outPath.replace(/\.html$/, '')}-archive.html`;
 const logRows = consoleResults.map((l) => `<li>${safe(l.slice(2), 200)}</li>`).join('\n');
 const panel = (title, body, empty) => `<section><h2>${title}</h2>${body ? `<ul>${body}</ul>` : `<p class="none">${empty}</p>`}</section>`;
 
-// Cloud sessions: each session in the bucket's cloud-sessions.tsv with the
-// state cloud-liveness.mjs derives -- the same derivation as tick.sh's cloud= field. No
-// tsv, no panel. Display-only like the bank-lift line: not in the fingerprint, never fatal.
 const cloudPanel = (() => {
     if (!existsSync(join(bucket, 'cloud-sessions.tsv'))) return '';
     let r = { skip: true };
-    try { r = collectCloud({ bucket, repo: prRepo, ...(process.env.CLOUD_LIVENESS_NOW ? { now: Date.parse(process.env.CLOUD_LIVENESS_NOW) } : {}) }); } catch { /* unreadable: the panel says so */ }
+    try { r = collectCloud({ bucket, repo: prRepo, ...(process.env.CLOUD_LIVENESS_NOW ? { now: Date.parse(process.env.CLOUD_LIVENESS_NOW) } : {}) }); } catch { }
     if (r.skip) return `<section data-cloud-panel="unavailable"><h2>Cloud sessions</h2><p class="none">unavailable — gh or the sessions file could not be read</p></section>`;
     const rows = r.states.map((s) => `<li data-cloud-ticket="${esc(s.ticket)}" data-state="${esc(s.state)}" data-stall="${s.stall ? 'yes' : 'no'}"><b>${esc(s.ticket)}</b> ${esc(s.state)}${s.pr ? ` · PR #${esc(s.pr)}` : ''}${s.detail ? ` — ${safe(s.detail, 140)}` : ''}</li>`).join('\n');
     return panel('Cloud sessions', rows, 'no cloud session launched in the last 48 hours');
 })();
 
-// Usage lift: one read-only line from the lift's `show` output -- the
-// same reason source as the doctor's C34 row. BOARD_USAGE_LIFT
-// overrides the script (test seam, mirrors BOARD_LEGID/BOARD_SESSIONS).
-// Reads the usage-lift: prefix. Never renders the account or any
-// field but until/standing; not part of the fingerprint; never fatal.
 const USAGE_LIFT_BIN = process.env.BOARD_USAGE_LIFT || join(HERE, '..', '..', 'lib', 'usage-lift.sh');
 const bankLiftLine = (() => {
     const row = (kind, text) => `<p class="sub" data-bank-lift="${kind}">weekly budget override: ${text}</p>`;
@@ -697,7 +561,6 @@ const bankLiftLine = (() => {
                 else blocks[blocks.length - 1].push(l);
             }
             const js = blocks.filter((b) => b.join('').trim()).map((b) => JSON.parse(b.join('\n')));
-            // A standing policy's stored until is ignored by the validator: a window lift's binds.
             const windows = js.filter((j) => j.standing !== true);
             const untils = (windows.length ? windows : js).map((j) => j.until).filter((u) => typeof u === 'number' && Number.isFinite(u));
             if (untils.length) {
@@ -711,15 +574,9 @@ const bankLiftLine = (() => {
     } catch { return row('?', 'unavailable'); }
 })();
 
-// The stats sections below also leave their numbers here for --json, and their full
-// tables for the archive: the live page shows only the top rows.
 const trend = { cost: null, exploration: null, failures: null };
 const archiveTables = [];
 
-// Cost today: one line from the worker cost ledger close-wrapped-worker.sh
-// appends to (WORKER_SESSION_COST_LEDGER, else $HANDOVER_DIR/.ledger/leg-cost.jsonl). An absent
-// or unreadable ledger, or no usable row dated today, renders nothing and never fails
-// the render. Not part of the fingerprint: --changed does not move on a new ledger row.
 const costSection = (() => {
     try {
         const ledger = process.env.WORKER_SESSION_COST_LEDGER
@@ -747,13 +604,6 @@ const costSection = (() => {
     } catch { return ''; }
 })();
 
-// Exploration cost: the weighted tokens each session spent before its first
-// edit or commit, read from the digest markers worker_ledger.py leaves in
-// WORKER_SESSION_DIGEST_STATE_DIR (else ~/.himmel/state/leg-digest) -- the digest's own `exploration`
-// field, not tick data. Sessions that started in the last BOARD_EXPLORATION_HOURS (24) and
-// were cut by an edit or commit: fleet median, worst 5, and a FLAG on any session over
-// WORKER_SESSION_EXPLORATION_FLAG_TOKENS (100000). No such session, or an unreadable dir, renders
-// nothing and never fails the render; not part of the fingerprint.
 const explorationSection = (() => {
     try {
         const dir = process.env.WORKER_SESSION_DIGEST_STATE_DIR || join(process.env.HOME || '', '.himmel', 'state', 'leg-digest');
@@ -789,14 +639,6 @@ const explorationSection = (() => {
     } catch { return ''; }
 })();
 
-// Failure classes this shift: the worker-failures
-// ledger (HIMMEL_WORKER_SESSION_FAILURES_LEDGER, the seam worker_ledger.py writes through) since
-// the chief lock's `started`, grouped by class -- distinct workers, events (sum of
-// count), recovered share, and the failure router's latest decision for the class
-// from its log (HIMMEL_FAILURE_ROUTES_LOG; "signal" until P5 routes one). At most 10
-// rows, by workers then events. A line under the table counts the memory inbox's `- `
-// lines (<bucket>/failure-loop/memory-inbox.md). No lock start or an unreadable
-// ledger reads "worker failures unavailable"; never fatal; not part of the fingerprint.
 const failuresSection = (() => {
     const title = '<h2>Failure classes — this shift</h2>';
     const unavailable = `<section data-failures="?">${title}<p class="none">worker failures unavailable</p></section>`;
@@ -857,11 +699,6 @@ const failuresSection = (() => {
     } catch { return unavailable; }
 })();
 
-// Suite flakes: this checkout's suite-flake ledger rows over the last
-// BOARD_FLAKE_DAYS (default 7) days, one row per suite, most-flaked first. The rows
-// come from the checkout's own scripts/observability/suite-flake-summary.sh (repo id
-// filtered, bounded tail); a checkout without it renders no panel. An unreadable
-// ledger reads "suite flakes unavailable"; never fatal; not part of the fingerprint.
 const flakesSection = (() => {
     const reader = join(repo, 'scripts', 'observability', 'suite-flake-summary.sh');
     if (!existsSync(reader)) return '';
@@ -879,10 +716,6 @@ const flakesSection = (() => {
     } catch { return `<section data-flakes="?">${title}<p class="none">suite flakes unavailable</p></section>`; }
 })();
 
-// Red main: merges on this checkout's main over the last 30 days whose body names a
-// red main, from the checkout's own scripts/insights/self-review.sh (its red-main:
-// line). A checkout without it renders no panel; a failed run reads "red-main count
-// unavailable" and a null count. Never fatal; not part of the fingerprint.
 const RED_MAIN_DAYS = 30;
 const redMain = (() => {
     const reader = join(repo, 'scripts', 'insights', 'self-review.sh');
@@ -901,16 +734,6 @@ const redMainSection = (() => {
     return `<section data-red-main="${redMain.merges}">${title}<p>${redMain.merges} merge${redMain.merges === 1 ? '' : 's'} named a red main</p></section>`;
 })();
 
-// CR loop, last 7 days: rounds per merged PR (distinct ledger `score` heads per merged
-// branch), preflight adoption and hits per PR (`preflight` rows' `hits[]`; n/a until the pre-round pass writes them),
-// residuals per merged PR as the CR_BEFORE baseline counted them (distinct ledger `deferred_to` keys on merged
-// branches, created in the window, over merged PRs; the residual-labelled part is `labelled_share`),
-// residual inflow/outflow from the Jira mirror, each version's residual slots against the
-// soft cap (a warning colour, never a refusal), open restructure tickets, cadence staleness
-// (days since the newest cr-tune/proposals-*.md and since the newest restructure-class ticket
-// created or updated, stale past CR_CADENCE_STALE_DAYS; CR_TUNE_DIR is the proposals seam),
-// and the plan's "before" row. CR_LEDGER and BOARD_MIRROR are the seams. Anything unreadable is n/a (null),
-// never a failure; not part of the fingerprint. The mirror's `updated` is no proxy for Done.
 const CR_SOFT_CAP = 15;
 const CR_CADENCE_STALE_DAYS = 8;
 const CR_BEFORE = { window: '2026-10-04..2026-10-18', rounds_mean: 2.71, rounds_p50: 2, rounds_p90: 5, residuals_per_merged_pr: 0.41, residual_inflow_per_week: 200 };
@@ -943,7 +766,7 @@ const crLoopSection = (() => {
             if (!Number.isNaN(t) && (newest === null || t > newest)) newest = t;
         }
         setCadence('proposals', newest);
-    } catch { /* no proposals dir: never run, stale */ }
+    } catch { }
     let newestRestructure = null;
     const since = Date.now() - 7 * 86400e3;
     const round2 = (v) => Math.round(v * 100) / 100;
@@ -963,7 +786,6 @@ const crLoopSection = (() => {
             rows.push(r);
         }
         for (const r of rows) {
-            // an amend row can carry an empty branch; its finding row names the branch
             const branch = r.branch || (r.kind === 'amend' ? owner.get(`${r.target_head}|${r.finding_id}`) : r.branch);
             if (!branches.has(branch)) continue;
             if (r.kind === 'score') (heads.get(branch) || heads.set(branch, new Set()).get(branch)).add(r.head);
@@ -977,7 +799,7 @@ const crLoopSection = (() => {
         out.preflight.prs = pre.size;
         out.preflight.merged = mergedWin ? mergedWin.length : null;
         if (pre.size) { const hits = [...pre.values()].reduce((s, n) => s + n, 0); out.preflight.hits = hits; out.preflight.per_pr = round2(hits / pre.size); }
-    } catch { /* no readable ledger: rounds and preflight stay n/a */ }
+    } catch { }
     try {
         const dir = boardMirrorDir();
         const released = new Set();
@@ -986,7 +808,7 @@ const crLoopSection = (() => {
                 const f = l.split('\t');
                 if (f[1] === 'true') released.add(f[0]);
             }
-        } catch { /* no version list: every version with residual slots shows */ }
+        } catch { }
         let inflow = 0, restructure = 0, doneMissing = 0, outflow = 0;
         const slots = new Map(), tickets = new Map();
         for (const name of readdirSync(dir)) {
@@ -1026,7 +848,7 @@ const crLoopSection = (() => {
         setCadence('restructure', newestRestructure);
         out.versions = [...slots].filter(([v]) => !released.has(v)).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
             .map(([version, n]) => ({ version: redact(version), slots: n, over: n > CR_SOFT_CAP }));
-    } catch { /* no readable mirror: residual fields stay n/a */ }
+    } catch { }
     const na = (v, f) => (v === null ? 'n/a' : f(v));
     const cadenceTxt = (days, stale) => (days === null ? 'never' : days + 'd') + (stale ? ' (stale)' : '');
     const r = out.residual;
@@ -1035,15 +857,8 @@ const crLoopSection = (() => {
     const rows = out.versions.map((v) => `<li data-cr-version="${esc(v.version)}" data-over="${v.over ? 1 : 0}">${esc(v.version)} ${v.slots}/${CR_SOFT_CAP} slots${v.over ? ' — past the soft cap' : ''}</li>`).join('\n');
     return `<section class="wide" data-cr-loop="1"><h2>CR loop (7d)</h2><p class="sub">${esc(line)}</p>${rows ? `<ul class="crv">${rows}</ul>` : ''}</section>`;
 })();
-// Versions past the soft cap, folded into --changed (and the page's meta) so a cap over-run
-// wakes a chief that waits on the board, as a CI or fleet move does; not part of board-fp.
 const capSig = (trend.cr_loop.versions || []).filter((v) => v.over).map((v) => `${v.version}=${v.slots}`).join(',');
 
-// ICE-parked follow-ups: HIMMEL keys cited as follow-ups in the last 14 days of comments
-// that now live in the icebox, from ice-followups.sh over the Jira mirror (BOARD_MIRROR is
-// the seam; local files only, no network). The panel shows only when a key is parked, to
-// keep the live page small (--json still carries count null for an unreadable mirror and 0
-// for none); never fatal; not part of the fingerprint.
 const iceFollowupsSection = (() => {
     const title = '<h2>ICE-parked follow-ups (14d)</h2>';
     const na = '';
@@ -1061,11 +876,6 @@ const iceFollowupsSection = (() => {
     } catch { return na; }
 })();
 
-// Classes overdue for escalation: the PROPOSE lines of `known-findings.sh --ladder`, read
-// as printed -- the ladder is never recomputed here. A `retire` proposal is not an escalation
-// and is left out. BOARD_KNOWN_FINDINGS overrides the
-// script (test seam). The panel shows only when a class is proposed; an unreadable ladder
-// renders nothing; never fatal; not part of the fingerprint.
 const KNOWN_FINDINGS_BIN = process.env.BOARD_KNOWN_FINDINGS || join(HERE, '..', '..', 'cr', 'known-findings.sh');
 const overdueClassesSection = (() => {
     trend.overdue_classes = [];
@@ -1176,18 +986,12 @@ ${panel('Supervisor session log — newest last', logRows, 'no Results yet')}
 </html>
 `;
 
-// ---------------------------------------------------------------- --json model
-// himmel.board/1: the reads above as data, for the always-on UI to render. Fields are
-// only ever added within /1; a rename or removal bumps the schema. Times are ISO with
-// the local offset, or null. Every bullet passes redact(): no nonce, no lock token.
 const p2 = (n) => String(n).padStart(2, '0');
 const isoOf = (ms) => {
     if (!Number.isFinite(ms)) return null;
     const d = new Date(ms), o = -d.getTimezoneOffset();
     return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}${o < 0 ? '-' : '+'}${p2(Math.floor(Math.abs(o) / 60))}:${p2(Math.abs(o) % 60)}`;
 };
-// A bullet's first HH:MM on its doc's date (the stem's YYYY-MM-DD, else fallbackMs's day);
-// a time earlier than the bullet before it rolled past midnight.
 const bulletTimes = (bullets, file, fallbackMs) => {
     const ymd = /(\d{4})-(\d{2})-(\d{2})/.exec(basename(file));
     const day = ymd ? new Date(+ymd[1], +ymd[2] - 1, +ymd[3]) : Number.isFinite(fallbackMs) ? new Date(fallbackMs) : null;
@@ -1208,7 +1012,6 @@ docResults.forEach((b, i) => {
     const m = /^- \d{1,2}:\d{2}(?:\s+\d{1,2}:\d{2})?\s+GO\s+#?(\d{2,})\s+[0-9a-f]{7,}/.exec(b);
     if (m && docTimes[i] !== null && !goAt.has(Number(m[1]))) goAt.set(Number(m[1]), docTimes[i]);
 });
-// GitHub blob/PR links from a checkout's origin remote; anything else reads null.
 const githubOf = (dir) => {
     try {
         const url = gitClean(['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -1218,7 +1021,6 @@ const githubOf = (dir) => {
         return { base: `https://github.com/${m[1]}/${m[2]}`, top };
     } catch { return null; }
 };
-// The model's extra reads (git remotes, transcripts) run only for --json.
 const bucketGh = opt.json ? githubOf(bucket) : null;
 const prGh = opt.json ? githubOf(prRepo) : null;
 const briefUrl = (file) => (bucketGh && file && file.startsWith(`${bucketGh.top}/`) ? `${bucketGh.base}/blob/main/${file.slice(bucketGh.top.length + 1)}` : null);
@@ -1283,10 +1085,6 @@ const mergedToday = mergedPrs === null ? null : mergedPrs.filter((p) => p.merged
 const milestones = releases.map((r) => (r.unavailable ? { version: r.version, unavailable: true }
     : { version: r.version, done: r.done, total: r.total, open: r.open, residual: r.residual, open_blockers: r.blockers.map((b) => b.key) }));
 
-// Session transcripts: one jsonl per session under BOARD_TRANSCRIPTS (else this checkout's
-// ~/.claude/projects dir); line 1 names the session (custom-title = a chief doc stem).
-// Only files touched in the last 48 h are opened. A message is counted once by id, in
-// Opus-eq: input + cache_read x0.1 + cache_write x2 + output x5. Unreadable reads empty.
 const txByTitle = new Map();
 if (opt.json) try {
     const TX_DIR = process.env.BOARD_TRANSCRIPTS || join(process.env.HOME || '', '.claude', 'projects', primaryRoot().replace(/[^A-Za-z0-9]/g, '-'));
@@ -1301,9 +1099,9 @@ if (opt.json) try {
             closeSync(fd);
             const t = JSON.parse(buf.toString('utf8', 0, n).split('\n')[0]).customTitle;
             if (typeof t === 'string') txByTitle.set(t, [...(txByTitle.get(t) || []), p]);
-        } catch { /* not a titled transcript */ }
+        } catch { }
     }
-} catch { /* no transcript dir: no console cost, no succession row */ }
+} catch { }
 const messagesOf = (title) => {
     const byId = new Map();
     for (const p of txByTitle.get(title) || []) {
@@ -1336,10 +1134,6 @@ const consoleCost = (() => {
     return { unit: 'opus-eq', since: isoOf(consoleMsgs[0].ts), messages: consoleMsgs.length, eq, per_hour: Math.round(eq / Math.max(1, span)),
         hourly: [...hourly].sort((a, b) => a[0] - b[0]).map(([h, v]) => ({ hour: isoOf(h), eq: v })), fleet_eq: trend.cost ? Math.round(trend.cost.total) : null };
 })();
-// The succession into this chief as a tool-eval row: the predecessor is the one the
-// live workers' `SUCCESSION accepted: <this chief> replaces <pred>` bullets name. The window
-// runs from this session's first message to its first `LIVE` Results bullet (the
-// `<code> LIVE sent to <pred>` line), for both sessions.
 const SUCCESSION_TARGET = { eq: 457000, turns: 20 };
 const succession = (() => {
     const accepts = liveLegs.map((l) => [...(legInfo.get(l.label)?.bullets || [])].reverse()
@@ -1360,7 +1154,6 @@ const succession = (() => {
         turns, eq, legs_quoted: accepts.length, legs_silent: silent, target: SUCCESSION_TARGET, pass, recommendation }];
 })();
 
-// The legend keys every colour the UI draws; colours are theme token names (--acc, --ok, ...).
 const LEGEND = {
     stage: { dispatch: ['mut', 'dispatched'], live: ['acc', 'LIVE'], pr: ['vio', 'PR open'], ready: ['warn', 'READY'], go: ['ok', 'GO'], merged: ['ok', 'merged'] },
     state: { building: ['acc', 'building'], 'in-review': ['vio', 'in review · CI'], 'needs-decision': ['bad', 'needs a decision'], 'needs-operator': ['bad', 'needs the operator'],
@@ -1373,7 +1166,6 @@ const LEGEND = {
 };
 const legend = Object.fromEntries(Object.entries(LEGEND).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([n, [color, label]]) => [n, { color, label }]))]));
 
-// One recommended action per report card, derived from the data above; the UI only renders it.
 const countState = (s) => legsOut.filter((l) => l.state === s).length;
 const cards = {
     velocity: { recommendation: countState('ready-for-go') ? `${mergedToday === null ? 'merged today unavailable' : `${mergedToday} merged today`}; ${countState('ready-for-go')} READY wait for GO: judge them first`
@@ -1419,16 +1211,9 @@ const boardModel = {
     trends: { worker_time: { unit: 'min', today: legTimeToday }, cost: trend.cost, console_cost: consoleCost, exploration: trend.exploration, failures: trend.failures, cr_loop: trend.cr_loop, ice_followups: trend.ice_followups, overdue_classes: trend.overdue_classes, tools: succession },
     legend,
     cards,
-    // What tick.sh's board= and --changed compare, kept in the board file itself: board_fp is
-    // tick's fingerprint (null when tick was unavailable); the rest are the signatures of what the
-    // page shows that the fingerprint leaves out. Every value is a string, '' when there is none.
     freshness: { board_fp: fp || null, pool: poolSig, census: censusSig, ci_fleet: ciFleetSig, versions: releaseSig, manifest: manifestSig, cap: capSig },
 };
 
-// Ask 1: --changed reads the PREVIOUS render's freshness out of the board file
-// before overwriting it, so a chief can call this after every Live-state
-// mutation and know from one line whether the render moved. No previous file, or one
-// without a freshness object, is a change.
 let prevFresh = null;
 if (changedFlag && existsSync(jsonPath)) {
     try { prevFresh = JSON.parse(readFileSync(jsonPath, 'utf8')).freshness || null; } catch { prevFresh = null; } // swallow-ok: an unreadable previous board is a change
@@ -1442,7 +1227,6 @@ if (writePage) {
     writeFileSync(archiveTmp, archiveHtml);
     renameSync(archiveTmp, archivePath);
 }
-// The AG-UI board and the Shift page read <chief doc>.board.json beside the doc, so every render refreshes it.
 {
     const jsonTmp = `${jsonPath}.tmp${process.pid}`;
     writeFileSync(jsonTmp, `${JSON.stringify(boardModel, null, 1)}\n`);

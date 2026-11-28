@@ -40,7 +40,6 @@ git_env_scrub
 # shellcheck source=../../lib/sha256-bin.sh
 . "$SCRIPT_DIR/../../lib/sha256-bin.sh" || exit 2
 
-# iso_epoch <ISO-Z>: epoch seconds via GNU date, else BSD date -j.
 iso_epoch() {
   date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null
 }
@@ -51,7 +50,6 @@ usage() {
   exit 2
 }
 
-# the done-category status names a live `get` read can carry (next-dispatchable.sh's LIVE_DONE)
 DONE_RE='^(Done|Closed|wont do|wont fix|Resolved|In Public)$'
 
 jira() {
@@ -150,7 +148,6 @@ fi
 plan="$(printf '%s\n' "$rows" | awk -F'\t' -v ready=" ${ready//,/ } " '
 function num(s) { return s ~ /^[0-9]+$/ }
 function ready_p(a) { return index(ready, " " a " ") > 0 }
-# higher priority: mergeable now, then more dependants, then PR numbers by value, then keys
 function before(a, b) {
   if (ready_p(a) != ready_p(b)) return ready_p(a)
   if (dep[a] != dep[b]) return dep[a] > dep[b]
@@ -167,7 +164,6 @@ END {
     if (!(ef[e] in known) || !(et[e] in known)) { print "edge names a node the graph does not list: " ef[e] " " et[e] > "/dev/stderr"; exit 2 }
     if (ek[e] == "H1" || ek[e] == "H2") dep[ef[e]]++
   }
-  # only the hard edges constrain; an S2 pair takes its direction from the one total order below
   for (e = 1; e <= ne; e++) if (ek[e] == "H1" || ek[e] == "H2") { nc++; cf[nc] = ef[e]; ct[nc] = et[e] }
   for (placed_n = 0; placed_n < n; placed_n++) {
     best = ""

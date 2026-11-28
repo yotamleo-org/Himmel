@@ -33,13 +33,10 @@ check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; f
 
 mkdoc() { printf -- '---\ntemplate_version: 3\n---\n\n# worker\n\n## Results (newest at the bottom)\n' > "$1"; }
 sid() { printf '%08d-0000-4000-8000-%012d' "$1" "$1"; }
-# rewrite <doc> <n>: the launcher's session_ids: rewrite, as headed-arm-worker.sh runs it.
 # shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
 rewrite() { ( . "$LIB"; worker_doc_add_session_id "$1" "$(sid "$2")" ); }
 sids_in() { awk 'NR == 1 { next } /^---$/ { exit } { print }' "$1" | sed -n 's/^session_ids: *//p' | tr ',' '\n' | grep -c .; }
 
-# --- 1. an append inside the rewrite's re-check-to-mv gap ----------------
-# A PATH-stub mv pauses the rewrite just before its mv until the test says go.
 mkdir -p "$tmp/pause-bin"
 cat > "$tmp/pause-bin/mv" <<STUB
 #!/usr/bin/env bash
@@ -64,7 +61,6 @@ check "1c the append succeeded (rc 0)" "$ap_rc" "0"
 check "1d the bullet appended mid-rewrite survives" "$(grep -c 'FINDING appended mid-rewrite' "$d1")" "1"
 check "1e the id is in the front matter" "$(sids_in "$d1")" "1"
 
-# --- 2. concurrent appends and rewrites ----------------------------------
 d2="$tmp/d2.md"; mkdoc "$d2"
 pids=""
 n=1
@@ -81,14 +77,12 @@ check "2b all 40 racing bullets survive" "$(grep -c '^- [0-9][0-9]:[0-9][0-9] FI
 check "2c all 20 racing ids are recorded" "$(sids_in "$d2")" "20"
 check "2d the doc still opens on its front matter" "$(head -n 1 "$d2")" "---"
 
-# --- 3. no temp file left, mode kept -------------------------------------
 d3="$tmp/d3.md"; mkdoc "$d3"; chmod 640 "$d3"
 rewrite "$d3" 3
 left=0; for f in "$tmp"/d3.md?*; do [ -e "$f" ] && left=$((left+1)); done
 check "3a no temp file is left beside the doc" "$left" "0"
 check "3b the rewrite keeps the doc's mode" "$(stat -c %a "$d3" 2>/dev/null || stat -f %Lp "$d3")" "640"
 
-# --- 4. no flock: today's unlocked writes, never a failure ---------------
 mkdir -p "$tmp/noflock-bin"
 for t in bash env grep date tail dirname cat cksum cp awk mv rm mktemp realpath sha256sum mkdir chmod sed tr head; do
     p="$(command -v "$t")" && ln -s "$p" "$tmp/noflock-bin/$t"
@@ -103,20 +97,15 @@ rc=0
 check "4c the rewrite records without flock (rc 0)" "$rc" "0"
 check "4d the unlocked id is written" "$(sids_in "$d4")" "1"
 
-# --- 5. the other rewriters wait for the same lock -----------------------
-# Hold the doc's lock from the test, start each writer, and check it has not
-# written until the lock is released.
 # shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
 hold() { ( . "$LIB"; doc_lock "$1" test && { : > "$tmp/held"; while [ ! -e "$tmp/release" ]; do sleep 0.05; done; } ) & }
-# wait_held: the holder must have the lock before a writer starts, or a
-# "waits" check below could pass on a slow writer with no lock held at all.
 held_n=0
 wait_held() {
     held_n=$((held_n+1))
     i=0; while [ ! -e "$tmp/held" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done
     check "5.$held_n the test holds the lock before the writer starts" "$([ -e "$tmp/held" ] && echo yes)" "yes"
 }
-d5="$tmp/HIMMEL-5-N5-x-chief.md"
+d5="$tmp/ACME-5-N5-x-chief.md"
 printf '# chief\n\n## Live state\nworkers: none\n\n## Results\n' > "$d5"
 rm -f "$tmp/held" "$tmp/release"; hold "$d5"; hp=$!
 wait_held
@@ -125,7 +114,6 @@ sleep 0.5
 check "5a append-results.sh waits while the lock is held" "$(grep -c 'MERGED held' "$d5")" "0"
 : > "$tmp/release"; wait "$hp"; wait "$ap"
 check "5b append-results.sh writes once it is released" "$(grep -c 'MERGED held' "$d5")" "1"
-# live-state.sh with an empty fleet manifest rewrites `workers: old` to `workers: none old`.
 printf '{"workers":[]}\n' > "${d5%.md}.fleet.json"
 printf '# chief\n\n## Live state\nworkers: old\n\n## Results\n' > "$d5"
 rm -f "$tmp/held" "$tmp/release"; hold "$d5"; hp=$!
@@ -135,7 +123,6 @@ sleep 0.5
 check "5c live-state.sh waits while the lock is held" "$(grep -c '^workers: none old$' "$d5")" "0"
 : > "$tmp/release"; wait "$hp"; wait "$lp"
 check "5d live-state.sh rewrites once it is released" "$(grep -c '^workers: none old$' "$d5")" "1"
-# inbox-send.sh --doc mirrors the ruling into the doc's Chief Rulings section.
 d6="$tmp/d6.md"; mkdoc "$d6"
 mkdir -p "$tmp/root"
 rm -f "$tmp/held" "$tmp/release"; hold "$d6"; hp=$!
@@ -146,8 +133,6 @@ check "5e inbox-send.sh --doc waits while the lock is held" "$(grep -c 'ruling h
 : > "$tmp/release"; wait "$hp"; wait "$ip"; ip_rc=$?
 check "5f inbox-send.sh --doc mirrors once it is released (rc 0)" "$ip_rc:$(grep -c 'ruling held' "$d6")" "0:1"
 
-# --- 6. the rewrite never writes session_ids:, and the front matter parses --
-# fmsids <doc>: the parsed session_ids value of the doc's front matter, or PARSE-ERROR.
 fmsids() {
     python3 -I -c 'import sys,yaml
 t=open(sys.argv[1],encoding="utf-8").read().split("\n---\n")[0].lstrip("-\n")

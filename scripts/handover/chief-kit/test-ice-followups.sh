@@ -17,7 +17,6 @@ same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')
 
 M="$W/HIMMEL"
 mkdir -p "$M"
-# issue <key> <comments-body>: a mirror file shaped like the real writer's.
 issue() {
     printf -- '---\nkey: "%s"\nstatus: "To Do"\n---\n\n# %s: t\n\n## Description\n\nbody HIMMEL-9999 follow-up deferred\n\n## Comments\n%s\n' "$1" "$1" "${2:-}" > "$M/$1.md"
 }

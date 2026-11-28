@@ -31,14 +31,9 @@ import { promisify } from 'node:util';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
 
-// ---------------------------------------------------------------- args
 const USAGE = 'usage: fleet.mjs --doc <console doc> (--serve [--port 7788] | --out <file.html> | --json) [--logs <dir>] [--handover-root <dir>] [--repo <dir>]';
 const args = process.argv.slice(2);
 
-// parseReadyLine <line> — the mirror of go-gate.sh's
-// parse_ready_line (read its comment for the grammar); the shared fixture
-// scripts/lib/fixtures/ready-lines.tsv pins the two to the same answers.
-// Returns { kind, id, sha } (sha '' for MERGED) or null.
 function parseReadyLine(line) {
     const s = String(line).replace(/\r$/, '');
     const pre = '^(?:- )?(?:[0-9]{1,2}:[0-9]{2}[ \\t]+)?';
@@ -55,8 +50,6 @@ function parseReadyLine(line) {
     return r.id === 'br-' ? null : r;
 }
 
-// --ready-lines <tsv>: print parseReadyLine's answer for column 1 of every
-// non-blank, non-# line, as `<kind>\t<id>\t<sha>` or `-\t\t` (no match).
 if (args[0] === '--ready-lines') {
     if (args.length !== 2) {
         console.error('usage: fleet.mjs --ready-lines <tsv>');
@@ -110,10 +103,6 @@ const PROC = process.env.FLEET_PROC || '/proc';
 const LEGID = process.env.FLEET_LEGID || join(repo, 'scripts', 'lib', 'worker-identity.sh');
 const AGENTS = process.env.FLEET_AGENTS ? [process.env.FLEET_AGENTS, []] : ['claude', ['agents', '--json']];
 
-// ---------------------------------------------------------------- redaction
-// Same patterns as board.mjs: `V-N255-93f72f64` nonces, `cachyos-x8664-pid909468`
-// lock tokens, bare `pid<N>` and a `token \`...\`` span. Redact BEFORE clipping so a
-// clip cannot cut a token into a fragment the patterns no longer match.
 const redact = (s) => String(s)
     .replace(/\b[A-Z]{1,2}-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]{6,}\b/g, '[nonce]')
     .replace(/\b[A-Za-z0-9_]+-[A-Za-z0-9_]+-pid\d+\b/g, '[lock]')
@@ -128,7 +117,6 @@ const deepRedact = (v) => {
     return v;
 };
 
-// ---------------------------------------------------------------- helpers
 const sh = async (cmd, cmdArgs, o = {}) => {
     try {
         const r = await run(cmd, cmdArgs, { encoding: 'utf8', timeout: o.timeout || 30000, cwd: o.cwd, env: o.env, maxBuffer: 16 << 20 });
@@ -172,16 +160,10 @@ const sectionOf = (lines, title, exact = false) => {
 const ticketOf = (name) => (/^([A-Z][A-Z0-9]*-\d+)/.exec(name) || [])[1] || '';
 const LABEL_RE = /^N\d+[a-z]*$/;
 
-// ---------------------------------------------------------------- chief doc
-// The workers: block, read by tick.sh's grammar (mirrored in board.mjs): an entry is a
-// backtick span of exactly four non-empty colon fields <label>:<nonce>:<lock>:<pid>.
-// Only the label and the pid are kept; the nonce picks the doc, and is never rendered.
 const WORKER_SESSION_LABEL_CLASS = /^[A-Za-z0-9_.-]+$/;
 const parseLive = (text) => {
     const live = sectionOf(text.split('\n'), '## Live state', true);
     const entries = [];
-    // The line is `workers:`; the pre-rename `legs:` line is read only while legacy names are on,
-    // and `workers:` wins when a doc carries both.
     const lineRe = /^workers:/;
     let inBlock = false;
     for (const l of live) {
@@ -197,8 +179,6 @@ const parseLive = (text) => {
     return entries;
 };
 
-// One bash call derives every worker's identity (label + the session names it may run
-// under) from scripts/lib/worker-identity.sh, the one derivation the tick uses.
 const identities = new Map();
 const primeIdentities = async (names) => {
     const todo = [...new Set(names)].filter((n) => !identities.has(n));
@@ -207,16 +187,11 @@ const primeIdentities = async (names) => {
     const lines = r.out.split('\n');
     todo.forEach((n, i) => {
         const [label, names2] = (lines[i] || '').split('\t');
-        // Cache only a successful lookup, so a transient helper failure is retried (and re-warned) next snapshot.
         if (label) identities.set(n, { label, names: (names2 || '').split(',').filter(Boolean) });
     });
     return r.ok && todo.every((n) => identities.has(n));
 };
 const idOf = (name) => identities.get(name) || { label: '', names: [] };
-// The same resolver gives each worker its description (the field, the ticket
-// title, the PR title, the H1, the stem). One bash call for every doc; a failed lookup
-// leaves the descriptions empty and the label alone on its row. Cached per doc path and
-// mtime: an edited brief is read again, an untouched one is not.
 const descs = new Map();
 const mtimeOf = (f) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
 const primeDescriptions = async (files) => {
@@ -228,10 +203,7 @@ const primeDescriptions = async (files) => {
     todo.forEach((f, i) => { if (lines[i]) descs.set(f, { mtime: mtimeOf(f), text: lines[i].trim() }); });
 };
 
-// ---------------------------------------------------------------- worker docs
 const STATUS_RE = /^- (?:(\d{1,2}):(\d{2})\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE)(?![A-Za-z0-9_])(.*)$/;
-// READY and MERGED lines go through parseReadyLine (the mirror of
-// go-gate.sh's parse_ready_line); PR_RE keeps only the LIVE "PR #n open" form.
 const PR_RE = /^- (?:\d{1,2}:\d{2}\s+)?LIVE\s*[-–—:]?\s*PR\s*#?(\d{2,})\s+open\b/;
 const readLegDoc = (file, now) => {
     const text = readText(file);
@@ -243,7 +215,6 @@ const readLegDoc = (file, now) => {
     for (const b of bullets) {
         const pm = PR_RE.exec(b);
         if (pm) pr = Number(pm[1]);
-        // A br-<branch> change (local-git) has no PR number, so it leaves pr null.
         const rl = parseReadyLine(b);
         if (rl) pr = /^[0-9]+$/.test(rl.id) ? Number(rl.id) : null;
         const sm = STATUS_RE.exec(b);
@@ -264,10 +235,6 @@ const readLegDoc = (file, now) => {
     return { pr, status, model };
 };
 
-// ---------------------------------------------------------------- launch logs
-// A worker's launch log: <name>.launch.log (or launch-<name>.log) under --logs, joined by
-// file name or by a `name=` / `session=` / `for <name>` mention. Fields are read
-// tolerantly: `headless=1`, the last `pid=`, `model=`, and a session-log path.
 const indexLogs = () => {
     const files = [];
     const walk = (dir, depth) => {
@@ -277,14 +244,12 @@ const indexLogs = () => {
             const p = join(dir, e.name);
             if (e.isDirectory() && depth < 2) walk(p, depth + 1);
             else if (e.isFile() && e.name.endsWith('.log')) {
-                try { files.push({ path: p, mtime: statSync(p).mtimeMs }); } catch { /* raced away */ }
+                try { files.push({ path: p, mtime: statSync(p).mtimeMs }); } catch { }
             }
         }
     };
     walk(logsDir, 0);
     return files.sort((a, b) => b.mtime - a.mtime).slice(0, 400).map((f) => {
-        // A late field (e.g. a background pid appended once the launcher forks) can
-        // land past the first 8192 bytes, so read the tail too when the file is bigger.
         let head = '';
         let tail = '';
         try {
@@ -299,7 +264,7 @@ const indexLogs = () => {
                 tail = tbuf.toString('utf8', 0, readSync(fd, tbuf, 0, tailLen, size - tailLen));
             }
             closeSync(fd);
-        } catch { /* unreadable: matched by name only */ }
+        } catch { }
         const stem = basename(f.path).replace(/\.log$/, '').replace(/\.launch$/, '').replace(/^launch-/, '').replace(/-launch$/, '');
         return { ...f, stem, head, tail };
     });
@@ -325,7 +290,6 @@ const parseLaunch = (f) => {
     };
 };
 
-// ---------------------------------------------------------------- /proc
 const procInfo = (pid) => {
     if (!pid) return { alive: false, known: false, argv: [], uptimeSec: null };
     const cmd = readText(join(PROC, String(pid), 'cmdline'));
@@ -345,13 +309,9 @@ const modelFromArgv = (argv) => {
     return eq ? eq.slice(8) : '';
 };
 
-// ---------------------------------------------------------------- sweep / bank / gh
 const slugOf = (docFile) => relative(handoverRoot, docFile).replace(/\.md$/, '').split('/').join('__');
 const readSweep = async () => {
     const r = await sh('bash', [QUEUE_LOCK, 'status', '--sweep', handoverRoot], { timeout: 30000 });
-    // 0 = clean, 20 = a flagged lock — both are a complete sweep. Any other rc
-    // (crash, timeout, partial output) leaves workers unknown rather than trusting
-    // a partial map.
     if (r.code !== 0 && r.code !== 20) return null;
     const map = new Map();
     if (!r.out.includes('slug=')) return map;
@@ -362,10 +322,6 @@ const readSweep = async () => {
     }
     return map;
 };
-// `claude agents --json` lists the daemon's sessions, background ones included. A
-// background-mode worker runs under the daemon with comm = the version string and its own
-// argv/env, so neither a process-table census nor the launcher's cmdline finds it; the
-// session NAME (-n) is the join key. null = command absent, failing, or not JSON.
 const AG_DONE = /^(done|completed?|failed|error(ed)?|stopped|killed|exited|cancel(l)?ed|dead)$/i;
 const readAgents = async () => {
     const r = await sh(AGENTS[0], AGENTS[1], { timeout: 20000 });
@@ -415,7 +371,6 @@ const prState = (n) => cached(`pr-state-${n}`, 300000, async () => {
     return v && v.state ? String(v.state).toLowerCase() : '';
 });
 
-// ---------------------------------------------------------------- snapshot
 const ATTN = {
     blocked: 'needs a ruling (BLOCKED)',
     finding: 'needs a ruling (FINDING)',
@@ -440,8 +395,6 @@ const buildSnapshot = async () => {
     if (bankInfo === null) warnings.push('bank-preflight unavailable — fleet and bank unknown');
     if (openPrs === null) warnings.push('gh unavailable — PR and CI state unknown');
 
-    // One doc per Live-state entry: the doc its stem names, else -- among docs sharing
-    // the label -- the one holding the entry's nonce, else the newest by mtime.
     const picked = new Map();
     for (const e of entries) {
         const label = idOf(e.stem).label;
@@ -454,8 +407,6 @@ const buildSnapshot = async () => {
         const file = exact ? join(bucket, exact) : (pool.length ? pool.reduce((a, b) => (statSync(a).mtimeMs >= statSync(b).mtimeMs ? a : b)) : null);
         picked.set(label, { entry: e, file, listed: true });
     }
-    // A worker that holds a lock but is not in Live state still gets a row (the chief
-    // may have dispatched it and not yet edited the block).
     if (sweep) {
         for (const f of docs) {
             const label = idOf(f).label;
@@ -475,13 +426,8 @@ const buildSnapshot = async () => {
         const lk = file && sweep ? sweep.get(slugOf(file)) : undefined;
         const launch = (() => { const f = findLaunchLog(logs, names.length ? names : [stem]); return f ? parseLaunch(f) : null; })();
         const lockPid = lk ? Number((/pid(\d+)$/.exec(lk.session || '') || [])[1]) || null : null;
-        // The daemon's row for this session (by name) is authoritative for a background
-        // worker: its pid is the real session, not the launcher's wrapper.
         const ag = agents ? (names.length ? names : [stem]).map((n) => agents.get(n)).find(Boolean) || null : null;
         const agBg = !!ag && ag.kind === 'background';
-        // A finished bg row says nothing about a live process (its pid may be reused or
-        // stale); it only hints at the mode. Only take agPid when the row isn't
-        // background, or it's background and still running.
         const agRun = agBg && !AG_DONE.test(ag.state || '');
         const agPid = ag && Number.isInteger(ag.pid) && (!agBg || agRun) ? ag.pid : null;
         const pid = (agRun && agPid) || (entry && entry.pid) || (launch && launch.pid) || lockPid || agPid || null;
@@ -542,7 +488,6 @@ const buildSnapshot = async () => {
             attention: attention.map((code) => ({ code, text: ATTN[code] })),
         });
     }
-    // Attention first, then live workers, then wrapped ones; by worker number within each.
     const rank = (l) => (l.attention.length ? 0 : l.lock.state === 'WRAPPED' ? 2 : 1);
     workers.sort((a, b) => rank(a) - rank(b) || parseInt(a.label.slice(1), 10) - parseInt(b.label.slice(1), 10) || a.label.localeCompare(b.label));
     return deepRedact({
@@ -555,10 +500,6 @@ const buildSnapshot = async () => {
     });
 };
 
-// ---------------------------------------------------------------- page
-// The page renders the snapshot with textContent only (never innerHTML), so nothing a
-// bullet or a log line says can become markup. The static snapshot embeds the same
-// JSON with < > & escaped; the live page fetches api/fleet every 10 s.
 const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const page = (snap, live) => String.raw`<!doctype html>
 <html lang="en">
@@ -709,7 +650,6 @@ async function poll() {
     else { const b = document.getElementById('banner'); b.hidden = false; b.className = 'banner bad'; b.textContent = 'Waiting for the fleet server…'; }
   }
 }
-// Chained rather than a fixed interval: the next poll starts 10 s after the last one ends, so a slow fetch never overlaps it.
 function loop() { poll().then(() => setTimeout(loop, 10000)); }
 if (LIVE) { document.getElementById('s-when-k').textContent = 'Refreshed'; loop(); }
 else { const s = JSON.parse(document.getElementById('snap').textContent); document.getElementById('s-when-k').textContent = 'Snapshot'; render(s, 'Static snapshot from ' + clock(s.generatedAt) + ' — not live.'); }
@@ -718,7 +658,6 @@ else { const s = JSON.parse(document.getElementById('snap').textContent); docume
 </html>
 `;
 
-// ---------------------------------------------------------------- snapshot cache
 let inflight = null;
 let lastSnap = null;
 let lastAt = 0;
@@ -728,7 +667,6 @@ const getSnapshot = async () => {
     return inflight;
 };
 
-// ---------------------------------------------------------------- modes
 if (opt.json) {
     process.stdout.write(`${JSON.stringify(await buildSnapshot(), null, 1)}\n`);
 } else if (opt.out !== undefined) {
@@ -738,9 +676,6 @@ if (opt.json) {
     renameSync(tmp, outPath);
     console.log(outPath);
 } else {
-    // Loopback only, by construction: the host is a constant, not an option. The Host
-    // header is checked too, so a page on another origin cannot read this server
-    // through a DNS-rebinding name that resolves to 127.0.0.1.
     const HOST_OK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
     const send = (res, status, type, body, extra = {}) => {
         res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra });

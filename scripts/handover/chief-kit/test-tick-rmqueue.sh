@@ -20,7 +20,7 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -64,21 +64,19 @@ export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester
 mkdir -p "$HIMMEL_RELEASE_STATE_DIR"
 
-# the state read: `release state <R> --json`, its body is $W/state.json; the rm-run logs its argv and stops.
 printf '#!/bin/sh\necho "$@" >> "%s/state-asked"\ncat "%s/state.json"\nexit "${TICK_RMQ_EXIT:-0}"\n' "$W" "$W" > "$W/rmq-probe.sh"
 printf '#!/bin/sh\necho "$@" >> "%s/rmrun-ran"\n' "$W" > "$W/rmrun-probe.sh"
 export TICK_RMQ_PROBE="$W/rmq-probe.sh" TICK_RMRUN_PROBE="$W/rmrun-probe.sh" TICK_RMRUN_LAUNCHER=env
 
 ago() { /bin/date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%SZ; }
-# state <open ids as a JSON list> <oldest open ts|null> <lease JSON>
 state() { printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"lease":%s,"requests":{"open":%s,"claimed":[],"oldest_open":%s}}\n' "$3" "$1" "$2" > "$W/state.json"; }
 mkdoc() { printf '# chief\nrelease: %s\n' "$1" > "$W/handover/chief.md"; }
 reset() { rm -f "$W/rmrun-ran" "$W/state-asked"; rm -rf "$W/state"; }
 tick() { bash "$SUT" --doc "$W/handover/chief.md" 2>/dev/null; }
-field() { # <field> <tick output>
+field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
-ran() { # wait up to 5 s for the detached stub to log, then print how many lines it logged
+ran() {
     local i=0
     while [ ! -s "$W/rmrun-ran" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     [ -s "$W/rmrun-ran" ] && wc -l < "$W/rmrun-ran" | tr -d ' ' || echo 0
@@ -115,9 +113,7 @@ out="$(tick)"
 sleep 1
 check 'a released lease is free: the tick launches the rm-run' '1' "$(ran)"
 
-# 8731 U2 (review F2): a ruling interrupted after the Jira write leaves its request in ruled:<R>, not open, so an empty queue says nothing.
-# The state read lists it under unfinished_rulings: status replay = a normal rm-run finishes it; blocked = the chief repairs by hand.
-stateu() { # <open ids as a JSON list> <oldest open ts|null> <lease JSON> <unfinished_rulings JSON list>
+stateu() {
     printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"lease":%s,"requests":{"open":%s,"claimed":[],"oldest_open":%s},"unfinished_rulings":%s}\n' "$3" "$1" "$2" "$4" > "$W/state.json"
 }
 u_row() { printf '{"ruling":"R-R1-0007","req":"Q-R1-0007","key":"K-1","phase":"applied","op":"add backlog→v1.1.3","status":"%s","owner":"%s","next":"x","observed":null}' "$1" "$2"; }
@@ -143,8 +139,6 @@ out="$(tick)"
 sleep 1
 check '8731 U2: a held lease (the writing run is between its writes) shows the ruling and launches nothing' '0,0m,replay=1' "$(field rm-queue "$out")"
 check '8731 U2: and no rm-run ran' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
-# 8731 V3 (fix review F1): a hard-killed rm-run leaves its lease held. The state names an owner it can prove gone (owner_gone: true, the same
-# helper rm-run's own reclaim uses); only that reads as free for the launch. The tick never judges a pid itself.
 dead_lease() { printf '{"epoch":3,"owner_doc":"/rm.md","released":false,"owner_pid":4242,"owner_host":"h"%s}' "$1"; }
 reset; stateu '[]' null "$(dead_lease ',"owner_gone":true')" "$U_REPLAY"
 out="$(tick)"
@@ -160,10 +154,6 @@ for variant in ',"owner_gone":false' ',"owner_gone":"true"' ',"owner_gone":1' ''
     check "8731 V3: a held lease with owner_gone absent or not literally true (${variant:-absent}) stays held: no launch" '0,0m,replay=1' "$(field rm-queue "$out")"
     check "8731 V3: and no rm-run ran (${variant:-absent})" '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 done
-# 8731 V4 (fix review F2): a replay that rm-run cannot finish stays in the state. What the tick PRINTS for it is the consumer contract:
-# the same field text on every tick, the open count and the oldest-open age stay 0 and 0m (a ruling has no age here), replay=<n> names
-# the count, and ,run marks only the ticks that launch (one per TICK_RMRUN_MIN_SECS). The waiter's rule reads a positive open count
-# first (wake-rules.py), so a lingering replay with an empty queue is not woken on today; that is the waiter's to change.
 reset; stateu '[]' null null "$U_REPLAY"
 out="$(tick)"
 check '8731 V4: a replay that keeps failing: the first tick launches and prints 0,0m,replay=1,run' '0,0m,replay=1,run' "$(field rm-queue "$out")"
@@ -180,7 +170,6 @@ touch -d '11 minutes ago' "$W"/state/tick-rm-run-*
 out="$(tick)"
 check '8731 V4: once the interval has passed the unchanged replay is retried: ,run again, the field otherwise unchanged' '0,0m,replay=1,run' "$(field rm-queue "$out")"
 check '8731 V4: the retry ran' '1' "$(ran)"
-# the waiter's rule reads the suffix after a positive open count and age: replay=<n> after them is tolerated (the producer side of that contract)
 wr() { printf 'TICK x rm-queue=%s\n' "$1" | python3 -I "$HERE/wake-rules.py" --inbox "$W/wr-inbox-$2" --doc "$W/handover/chief.md" --release-root "$W/releases"; }
 check '8731 V4: the waiter still wakes on an aged open request when replay=<n> and ,run follow it' 'WAKE rm-queue rm-queue=1,45m,replay=1,run' "$(wr '1,45m,replay=1,run' a)"
 
@@ -202,9 +191,7 @@ out="$(tick)"
 sleep 1
 check '8731 U2: control: an empty unfinished list and an empty queue still launch nothing' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 
-# 8731 U3: a blocked unfinished ruling needs a person, so the tick prints rm-blocked=<n>:<KEY>@<ruling>,... (sorted, one pair per ruling),
-# absent when none, ? while the state read is not OK. It never launches an rm-run and never enters rm-queue.
-u_row2() { # <ruling> <key> <status> <owner>
+u_row2() {
     printf '{"ruling":"%s","req":"Q-%s","key":"%s","phase":"applied","op":"add backlog→v1.1.3","status":"%s","owner":"%s","next":"x","observed":null}' "$1" "$1" "$2" "$3" "$4"
 }
 reset; stateu '[]' null null "$U_BLOCKED"
@@ -244,7 +231,6 @@ out="$(tick)"
 check '8731 U3: no declared release prints no rm-blocked' '' "$(field rm-blocked "$out")"
 mkdoc R1
 
-# 8731 U3: a state read that fails is unknown, never an empty set and never a launch, whatever the body lists
 UNF="[$(u_row2 R-R1-0007 K-1 replay release-manager),$(u_row2 R-R1-0008 K-2 blocked chief)]"
 for variant in '3:UNKNOWN:off' '124:OK:?' '137:OK:?' '1:OK:off'; do
     rc="${variant%%:*}"; rest="${variant#*:}"; body="${rest%%:*}"; want="${rest#*:}"
@@ -259,7 +245,6 @@ reset; printf 'broken\n' > "$W/state.json"
 out="$(tick)"
 check '8731 U3: an unparseable state prints rm-queue=off and rm-blocked=?' 'off ?' "$(field rm-queue "$out") $(field rm-blocked "$out")"
 
-# 8731 U3: the run in flight holds the lease: the next tick launches nothing even once the interval has passed
 reset; stateu '[]' null null "$U_REPLAY"
 tick > /dev/null
 check '8731 U3: an interrupted ruling with an empty queue launches its one rm-run' '1' "$(ran)"
@@ -271,9 +256,7 @@ sleep 1
 check '8731 U3: the same tick, interval passed, lease held by the run in flight: no second rm-run' '' "$([ -e "$W/rmrun-ran" ] && echo ran)"
 check '8731 U3: and the ruling still shows' '0,0m,replay=1' "$(field rm-queue "$out")"
 
-# 8731 U4: rm-blocked prints ? when the state cannot be read as a set of blocked rulings: the mirror input is UNKNOWN (the engine then lists every
-# ruling as replay while the status stays OK) or unfinished_rulings has no readable shape. A readable state prints its set.
-stateum() { # <mirror input> <unfinished_rulings JSON>
+stateum() {
     printf '{"status":"OK","versions":["v1.1.3","v1.1.4"],"inputs":{"mirror":"%s"},"lease":null,"requests":{"open":[],"claimed":[],"oldest_open":null},"unfinished_rulings":%s}\n' "$1" "$2" > "$W/state.json"
 }
 reset; stateum UNKNOWN "$U_REPLAY"
@@ -295,7 +278,6 @@ reset; stateum FRESH '[]'
 out="$(tick)"
 check '8731 U4: control: a FRESH mirror input with nothing blocked prints no rm-blocked' '' "$(field rm-blocked "$out")"
 
-# 8731 U4: an unfinished_rulings that is not a list of rows with a key and a ruling id prints ?, never a partial set, an empty field or None@None
 while IFS='|' read -r -u 3 shape body; do
     reset; stateu '[]' null null "$body"
     out="$(tick)"
@@ -312,8 +294,7 @@ a row with an empty key|[{"ruling":"R-R1-0007","key":"","status":"blocked"}]
 a good blocked row beside a broken one|[{"ruling":"R-R1-0007","key":"K-1","status":"blocked"},{"status":"blocked"}]
 SHAPES
 
-# 8731 U4: the set prints in sorted order whichever way the state lists it, and beside an open request
-ids_json() { # <numbers in the order to list>
+ids_json() {
     local n out=''
     for n in "$@"; do out="$out${out:+,}$(u_row2 "R-R1-000$n" "K-$n" blocked chief)"; done
     printf '[%s]' "$out"
@@ -344,7 +325,6 @@ sleep 1
 check 'a chief doc with no release: line shows no rm-queue field' '' "$(field rm-queue "$out")"
 check 'and asks no state and runs no rm-run' '' "$([ -e "$W/rmrun-ran" ] || [ -e "$W/state-asked" ] && echo ran)"
 
-# A real declaration with no usable chief line is broken wiring, not an empty queue.
 mkdir -p "$HIMMEL_RELEASE_STATE_DIR/R1"
 printf '{}\n' > "$HIMMEL_RELEASE_STATE_DIR/R1/release.json"
 reset
@@ -387,7 +367,6 @@ out="$(tick)"
 check 'open requests still wake while claimed work is visible' '1,45m,claimed=1,run' "$(field rm-queue "$out")"
 check 'mixed queue launches just one run' 1 "$(ran)"
 
-# No override: the declaration belongs to the primary checkout, not the chief bucket.
 unset HIMMEL_RELEASE_STATE_DIR
 checkout="$(git rev-parse --path-format=absolute --git-common-dir)"
 checkout="${checkout%/.git}"
@@ -406,7 +385,6 @@ rc=0; out="$(tick)" || rc=$?
 check 'missing chief doc tick succeeds' 0 "$rc"
 check 'a missing chief doc still elides the field' '' "$(field rm-queue "$out")"
 
-# Inline handovers belong to the script's primary checkout, not the observed --repo.
 inline="$W/anchor"
 mkdir -p "$inline/scripts/handover/chief-kit" "$inline/scripts/lanes" "$inline/handovers/tester/anchor/release/Rinline"
 cp "$SUT" "$inline/scripts/handover/chief-kit/tick.sh"
@@ -455,7 +433,7 @@ printf '#!/usr/bin/env bash\ncat "%s/cw.line"\n' "$W" > "$W/cw-tick.sh"
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$W/cw-bank.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/cw-off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$W/cw-budget.sh"
-cw_wait() { # <timeout secs>: one chief-wait run against the tick line in cw.line
+cw_wait() {
     CHIEF_WAIT_TICK="$W/cw-tick.sh" CHIEF_WAIT_USAGE="$W/cw-bank.sh" CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2 CHIEF_WAIT_FAIL_WAKE=1000 \
     CHIEF_WAIT_PAGE_CMD="$W/cw-off.sh" CHIEF_WAIT_BUDGET="$W/cw-budget.sh" CHIEF_WAIT_ORPHAN="$W/cw-off.sh" CHIEF_WAIT_DISPATCH="$W/cw-off.sh" \
     WAIT_SWEEP_CMD="$W/cw-off.sh" WAIT_FOCUS_CMD="$W/cw-off.sh" HIMMEL_DENIAL_ACK_DIR="$W/acks" \
@@ -465,9 +443,7 @@ cw_out="$(cw_wait 20)"
 check "the tick's real tsv feeds chief-wait: one operator wake naming key, ruling, cause and the exact remedy, then the digest with its remedy" \
     "WAKE rm-refused ABC-2@R-R1-0001 — fix: $(gold ABC-2 reason) — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy)|WAKE rm-refused-digest 2 new: ABC-3@R-R1-0002,ABC-4@R-R1-0003 — remedy: $(gold ABC-3 remedy)" \
     "$(printf '%s\n' "$cw_out" | grep '^WAKE ' | paste -sd'|' -)"
-# one delivery: the same refusals do not wake again
 check 'the same pairs wake once: a second run on the unchanged tsv delivers nothing' '' "$(cw_wait 5 | grep '^WAKE ' || true)"
-# changed evidence is a new ruling and so a new pair: it wakes once, with its own remedy, and the old pairs stay quiet
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); a=d["refused_asks"][0]; a["ruling"]="R-R1-0004"; a["reason"]="the operator words changed"; a["remedy"]=a["remedy"].replace("--why \"<why>\"", "--why \"<why>\" --required-by P-1"); print(json.dumps(d))' "$GOLDEN" > "$W/state.json"
 out="$(tick)"
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none rm-refused=%s\n' \
@@ -475,7 +451,6 @@ printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=
 check 'a changed ruling re-notifies once with the new cause and remedy; the old and unchanged pairs stay quiet' \
     "WAKE rm-refused ABC-2@R-R1-0004 — fix: the operator words changed — ground: $(gold ABC-2 ground) — remedy: $(gold ABC-2 remedy | sed 's/--why "<why>"/--why "<why>" --required-by P-1/')" \
     "$(cw_wait 20 | grep '^WAKE ' | paste -sd'|' -)"
-# an older four-column row wakes as it always did, and control characters never reach the line
 printf 'ABC-9\tR-R1-0009\told row reason\t1\nABC-8\tR-R1-0008\tbad\033[31m reason\t1\t\033[2Jground\tremedy with\033[0m escapes\n' > "$W/state/rm-refused-chief.tsv"
 printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none rm-refused=2:ABC-9@R-R1-0009,ABC-8@R-R1-0008\n' > "$W/cw.line"
 cw_old="$(cw_wait 20 | grep '^WAKE ' | paste -sd'|' -)"
@@ -505,8 +480,6 @@ check 'an unknown mirror shows no rm-refused field' '' "$(field rm-refused "$out
 check 'and leaves the tsv as the last known read' "$rf_before" "$(cat "$W/state/rm-refused-chief.tsv" 2>/dev/null)"
 check 'and deletes release-state-<stem>.json rather than claim no operator keys' 'gone' "$([ -e "$W/state/release-state-chief.json" ] || echo gone)"
 
-# 8731 U3: the waiter wakes for a blocked ruling through the table row: once for a set, again only when the set changes.
-# Every sample runs the real tick and carries its rm-blocked= token onto a fixed line, so a value that moved on every tick would wake every run.
 printf '%s' 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none' > "$W/cw-base.line"
 cat > "$W/cw-tick.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -528,8 +501,6 @@ check '8731 U3: a set that empties wakes nothing' '' "$(cw_wait 8 | grep '^WAKE 
 stateu '[]' null null "[$(u_row2 R-R1-0007 K-1 blocked chief)]"
 check '8731 U3: a ruling that blocks again after the set emptied wakes again' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
 
-# 8731 U4: a member swapped at the same count is a changed set; an unknown mirror input keeps the last known set, so the same set returning wakes
-# nobody and a different set after it wakes once. The saved set going in is the one the previous row woke for.
 stateu '[]' null null "[$(u_row2 R-R1-0008 K-2 blocked chief)]"
 check '8731 U4: a member swapped at the same count (K-1 for K-2) wakes' 'WAKE tick changed=rm-blocked usage=PROCEED' "$(cw_wait 25 | grep '^WAKE ' || true)"
 stateum UNKNOWN "[$(u_row2 R-R1-0008 K-2 replay release-manager)]"

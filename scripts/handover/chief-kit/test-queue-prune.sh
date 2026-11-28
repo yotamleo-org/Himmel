@@ -24,7 +24,7 @@ export GH_READ_ENV_ROOT="$WORK/emptyroot" HIMMEL_SECRETS_KEYRING=off TICKET_STAT
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY QUEUE_PRUNE_PRE_APPLY_HOOK
 export NEXT_DISPATCH_MIRROR="$WORK/mirror"
 mkey() {
-    printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: []\n---\n\n# HIMMEL-%s: t\n' "$1" "$2" "$1" > "$WORK/mirror/HIMMEL-$1.md"
+    printf -- '---\nkey: "ACME-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "%s"\npriority: "Medium"\nlabels: []\nfixVersions: []\n---\n\n# ACME-%s: t\n' "$1" "$2" "$1" > "$WORK/mirror/ACME-$1.md"
 }
 mkey 901 Done; mkey 902 "To Do"; mkey 903 "In Progress"
 PRSALL="$WORK/prs-all.json"
@@ -33,8 +33,8 @@ export ORPHAN_PR_CHECK_PRS_ALL="$PRSALL"
 
 LIVEQ='#4402 HELD by F2'
 DEADQ='#4401 HELD by F1 (judge owed) '
-DEADP='pool-disposition: HIMMEL-901 hold HIMMEL-900'
-LIVEP='pool-disposition: HIMMEL-902 hold PR 4410'
+DEADP='pool-disposition: ACME-901 hold ACME-900'
+LIVEP='pool-disposition: ACME-902 hold PR 4410'
 FIX="$WORK/fix"
 DOC="$FIX/HIMMEL-nextleg-2026-11-01A-chief.md"
 STEM="HIMMEL-nextleg-2026-11-01A-chief"
@@ -58,7 +58,7 @@ tree() { find "$FIX" "$WORK/mirror" "$WORK/scratch" -type f -exec sha256sum {} +
 
 mkdoc "$DEADQ| $LIVEQ || tail text" "$DEADP" "$LIVEP"
 run --apply
-check "10777 P1 --apply exits 0 and prints the counts line with the history path" "0:queue-prune: dead-queue=1 done-pool=1:HIMMEL-901 history=$HIST" "$rc:$err"
+check "10777 P1 --apply exits 0 and prints the counts line with the history path" "0:queue-prune: dead-queue=1 done-pool=1:ACME-901 history=$HIST" "$rc:$err"
 check "10777 P1 --apply keeps the live segment and the tail" "$LIVEQ || tail text" "$(qline)"
 check "10777 P1 --apply drops the Done pool line and keeps the live one" "0:1" "$(grep -cxF "$DEADP" "$DOC"):$(grep -cxF "$LIVEP" "$DOC")"
 check "10777 P1 the history file holds the header, the dead segment and the pool line, byte for byte" "1:1:1" \
@@ -75,7 +75,7 @@ err="$(cat "$WORK/err")"
 after="$(tree)"
 check "10777 P3 print mode prints the pruned queue: line and the dropped pool line" "0:queue: $LIVEQ || tail text
 $DEADP" "$rc:$out"
-check "10777 P3 print mode reports the counts and no history path" "queue-prune: dead-queue=1 done-pool=1:HIMMEL-901" "$err"
+check "10777 P3 print mode reports the counts and no history path" "queue-prune: dead-queue=1 done-pool=1:ACME-901" "$err"
 check "10777 P3 print mode writes no file anywhere in the fixture tree" "$before" "$after"
 
 mkdoc "$DEADQ| $LIVEQ || tail text" "$DEADP" "$LIVEP"
@@ -99,7 +99,7 @@ hook_edit() {
 QUEUE_PRUNE_PRE_APPLY_HOOK="$(hook_edit 's/PR 4410/PR 4411/')" run --apply
 check "10777 P6 a pool line edited before the re-read exits 4" "4" "$rc"
 check "10777 P6 the doc then holds exactly the hook's edit: the dead segment and Done line are still there" "1:1:1" \
-    "$(grep -cxF 'pool-disposition: HIMMEL-902 hold PR 4411' "$DOC"):$(grep -cF "$DEADQ" "$DOC"):$(grep -cxF "$DEADP" "$DOC")"
+    "$(grep -cxF 'pool-disposition: ACME-902 hold PR 4411' "$DOC"):$(grep -cF "$DEADQ" "$DOC"):$(grep -cxF "$DEADP" "$DOC")"
 check "10777 P6 exit 4 writes no history file" "no" "$([ -e "$HIST" ] && echo yes || echo no)"
 mkdoc "$DEADQ| $LIVEQ || tail text" "$DEADP" "$LIVEP"
 QUEUE_PRUNE_PRE_APPLY_HOOK="$(hook_edit 's/^last GO: none/last GO: edited by the hook/')" run --apply
@@ -114,7 +114,7 @@ ORPHAN_PR_CHECK_PRS_ALL="$WORK/prs-empty.json" run --apply
 check "10777 P7 an empty PR seam exits 3" "3" "$rc"
 check "10777 P7 nothing is written" "$d1" "$(tree)"
 
-TAIL='|| #4401 HELD by F1 (judge owed) | MERGED under AV: #4410 | pool-disposition: HIMMEL-901 hold HIMMEL-900'
+TAIL='|| #4401 HELD by F1 (judge owed) | MERGED under AV: #4410 | pool-disposition: ACME-901 hold ACME-900'
 mkdoc "$DEADQ| $LIVEQ $TAIL" "$DEADP" "$LIVEP"
 run --apply
 check "10777 P8 the tail after the first || is untouched by --apply" "$LIVEQ $TAIL" "$(qline)"
@@ -137,7 +137,7 @@ bash "$OPC" --stale-report --doc "$DOC" > "$WORK/report.txt" 2>/dev/null
 got="$(printf '%s\n' "$DEADQ| $LIVEQ || tail text" | bash "$QP" --drop-segments "$WORK/report.txt" 2>/dev/null)"
 check "10777 P9.lines a full --stale-report file drops exactly the DEAD-QUEUE segments" "$LIVEQ || tail text" "$got"
 check "10777 P9.lines the output holds no input=, dead-queue= or done-pool= text" "0" "$(printf '%s\n' "$got" | grep -cE 'input=|dead-queue=|done-pool=')"
-printf 'DONE-POOL\tHIMMEL-901\t%s\ndead-queue=0\ndone-pool=1:HIMMEL-901\ninput=1-2\n' "$DEADP" > "$WORK/report-nodead.txt"
+printf 'DONE-POOL\tACME-901\t%s\ndead-queue=0\ndone-pool=1:ACME-901\ninput=1-2\n' "$DEADP" > "$WORK/report-nodead.txt"
 check "10777 P9.lines a report with no DEAD-QUEUE line drops no segment" "$DEADQ| $LIVEQ" \
     "$(printf '%s\n' "$DEADQ| $LIVEQ" | bash "$QP" --drop-segments "$WORK/report-nodead.txt" 2>/dev/null)"
 

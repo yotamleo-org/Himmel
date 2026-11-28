@@ -58,8 +58,6 @@ def run(inbox, doc, chief):
                                    env=dict(os.environ, CHIEF_ROUTE_RECEIPT_WAIT_SEC='0'))
                 except (OSError, subprocess.TimeoutExpired):
                     pass
-        # Receipt reconciliation never enqueues, and is independent of the
-        # send-attempt bound (including the longest outage backoff).
         if not delivered:
             invoke(helper('receipt'))
             delivered = receipt(doc, key)
@@ -78,14 +76,11 @@ def run(inbox, doc, chief):
         except (OSError, ValueError) as exc:
             notes.append(row['id'] + ' operator-state-unread reconcile=' + str(attempt) + ' ' + str(exc))
             continue
-        # Older markers were empty files; their mtime still bounds the first retry.
         next_try = retry.get('next', attempt.stat().st_mtime + float(os.getenv('CHIEF_WAIT_OPERATOR_RETRY_SEC', '60')) if attempt.exists() else 0)
         if not delivered and not attempted and time.time() >= next_try:
             count = min(6, retry.get('attempts', 0) + 1)
             retry.update(attempts=count, next=time.time() + min(1800, float(os.getenv('CHIEF_WAIT_OPERATOR_RETRY_SEC', '60')) * 2 ** (count - 1)))
             retry.setdefault('first', attempt.stat().st_mtime if attempt.exists() else time.time())
-            # The helper only enqueues/reconciles an identity. It never waits for
-            # the poller here; delayed receipts are checked on a later pass.
             try:
                 attempt.write_text(json.dumps(retry))
             except OSError as exc:

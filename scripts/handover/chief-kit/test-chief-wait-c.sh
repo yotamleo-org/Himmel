@@ -114,7 +114,7 @@ if [ -s "$STUB/ql.out" ]; then cat "$STUB/ql.out"; else echo 'sweep: no held loc
 EOF
 export HOLDS_QUEUE_LOCK="$STUB/ql.sh"
 ql_live() { local k; : > "$STUB/ql.out"; for k in "$@"; do printf 'slug=u__himmel__%s-F1-case-2026-11-22 session=s host=h age=5s status=OK\n' "$k" >> "$STUB/ql.out"; done; }
-ql_live HIMMEL-9942 PROJ-9942 PROJ-9012
+ql_live ACME-9942 PROJ-9942 PROJ-9012
 cat > "$STUB/pagek.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s|%s\n' "${2-}" "$1" >> "$STUB/pagek"
@@ -617,12 +617,12 @@ check "(p5c) a second worker's SHIP-STEP pages under its own label" "DENIAL-PAGE
 
 RCPROC="$WORK/rc-proc"; rm -rf "$RCPROC"; mkdir -p "$RCPROC/7001" "$RCPROC/7002" "$WORK/rc-wt/worktrees/N1" "$WORK/rc-wt/worktrees/N2"
 ln -s "$WORK/rc-wt/worktrees/N1" "$RCPROC/7001/cwd"
-printf 'claude\0--remote-control\0HIMMEL-8320-n1-session\0--model\0x\0-n\0HIMMEL-8320-n1-session\0load doc and continue\0' > "$RCPROC/7001/cmdline"
+printf 'claude\0--remote-control\0ACME-8320-n1-session\0--model\0x\0-n\0ACME-8320-n1-session\0load doc and continue\0' > "$RCPROC/7001/cmdline"
 ln -s "$WORK/rc-wt/worktrees/N2" "$RCPROC/7002/cwd"
-printf 'claude\0--model\0x\0-n\0HIMMEL-8320-n2-session\0load doc and continue\0' > "$RCPROC/7002/cmdline"
+printf 'claude\0--model\0x\0-n\0ACME-8320-n2-session\0load doc and continue\0' > "$RCPROC/7002/cmdline"
 export CHIEF_WAIT_PROC="$RCPROC"
 denials_rise p5e none 'N1:1:SHIP-STEP'
-check "(p5e) a native worker with Remote Control: the page names its session" "DENIAL-PAGE N1 SHIP-STEP x1 - a classifier denial parked this worker. Open the Remote Control session HIMMEL-8320-n1-session in the Claude app and answer there, or review it and: ack-denial.sh N1" "$(head -n1 "$STUB/pages" 2>/dev/null)"
+check "(p5e) a native worker with Remote Control: the page names its session" "DENIAL-PAGE N1 SHIP-STEP x1 - a classifier denial parked this worker. Open the Remote Control session ACME-8320-n1-session in the Claude app and answer there, or review it and: ack-denial.sh N1" "$(head -n1 "$STUB/pages" 2>/dev/null)"
 denials_rise p5f none 'N2:1:SHIP-STEP'
 check "(p5f) a worker without Remote Control keeps the plain page" "DENIAL-PAGE N2 SHIP-STEP x1 - a classifier denial parked this worker. Review it, then: ack-denial.sh N2" "$(head -n1 "$STUB/pages" 2>/dev/null)"
 export CHIEF_WAIT_PROC="$P_NOPROC"

@@ -37,7 +37,6 @@
 #
 # Platform guard: POSIX bash 3.2+, no mapfile.
 set -u
-# an inherited gh-read knob must not decide a read this gate makes (it runs by hand too)
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,7 +66,6 @@ PR="$1"; SHA="$2"
 case "$PR" in ''|0*|*[!0123456789]*) usage ;; esac
 case "$SHA" in *[!0123456789abcdef]*) usage ;; esac
 [ "${#SHA}" -eq 40 ] || usage
-# the token and session go into a message line verbatim: keep them one plain word
 case "$TO$TOKEN" in *[!A-Za-z0-9._:-]*) echo "ready-go: --to and --token must be [A-Za-z0-9._:-]" >&2; exit 2 ;; esac
 { [ -z "$TO" ] && [ -z "$TOKEN" ]; } || { [ -n "$TO" ] && [ -n "$TOKEN" ]; } || usage
 [ -z "$LEDGER" ] || [ -f "$LEDGER" ] || { echo "ready-go: --ledger doc not found: $LEDGER" >&2; exit 2; }
@@ -76,7 +74,6 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH_BIN="${GH_CMD:-$GH_READ_BIN}"
 
-# 1. the gate go.sh runs: head, CI, threads, CR-ledger ok row, trailers, tickets, coverage
 rc=0
 RC_ARGS="--require-contract"; CONTRACT_ARG=""
 [ -z "$CONTRACT" ] || { RC_ARGS="$RC_ARGS --contract $CONTRACT"; CONTRACT_ARG=" --contract $CONTRACT"; }
@@ -94,7 +91,6 @@ fi
 echo "READY-GO PASS"
 printf 'COVERAGE: %s\n' "$(printf '%s\n' "$READY_OUT" | grep -E '^\[[A-Z]+\] 7\.' | head -n 1)"
 
-# 2. trust path: the same question merge-on-green asks, on the default branch's list
 TRUST_RC=0
 # shellcheck source=scripts/lib/gate-repo-resolver.sh
 # shellcheck disable=SC1091
@@ -118,7 +114,6 @@ else
     # shellcheck source=scripts/lib/go-gate.sh
     # shellcheck disable=SC1091
     if . "$ANCHOR/scripts/lib/go-gate.sh" 2>/dev/null && declare -F trust_path_check >/dev/null 2>&1; then
-        # go-gate captures stderr into its data (the settings and trust-list reads), so a gh-read warning must not print
         TRUST_OUT=$(GH_READ_QUIET=1 GH="$GH_BIN" trust_path_check "$NWO" "$PR" "$SHA" "$DEFAULT_BRANCH" "$ANCHOR") || TRUST_RC=$?
     else
         TRUST_RC=2; TRUST_OUT="go-lib cannot load trust_path_check from scripts/lib/go-gate.sh"
@@ -131,7 +126,6 @@ if [ "$TRUST_RC" -ne 0 ]; then
 fi
 printf 'TRUST: %s\n' "$TRUST_OUT"
 
-# 3. the ticket: first key of the PR title and its Jira status
 TITLE=$(cd "$GATE_DIR" && "$GH_BIN" pr view "$PR" --json title --jq .title 2>/dev/null) || TITLE=""  # swallow-ok: an unreadable title prints TICKET: none
 KEY=$(printf '%s' "$TITLE" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | head -n 1)
 if [ -z "$KEY" ]; then
@@ -140,23 +134,19 @@ else
     if [ -n "${JIRA_CMD:-}" ]; then
         JOUT=$("$JIRA_CMD" get "$KEY" 2>&1) || JOUT=""
     else
-        # dist/ is an untracked build in the primary checkout, absent from a worktree
         JCOMMON=$(git -C "$ANCHOR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || JCOMMON=""
         JANCHOR="$ANCHOR"; [ -z "$JCOMMON" ] || JANCHOR=$(dirname "$JCOMMON")
         JOUT=$(node "$JANCHOR/scripts/jira/dist/index.js" get "$KEY" 2>&1) || JOUT=""
     fi
-    # the first line is "<KEY>\t<type>\t<status>\t<summary>"
     STATUS=$(printf '%s\n' "$JOUT" | head -n 1 | awk -F'\t' -v k="$KEY" '$1 == k { print $3 }')
     printf 'TICKET: %s %s\n' "$KEY" "${STATUS:-UNKNOWN}"
 fi
 
-# 4. the GO: file by go.sh (chief only), notification by SendMessage (chief only)
 case "$TRUST_OUT" in
     "hit "*)
         printf 'NEXT: trust-path hit (%s) - no plain GO. Dispatch the opus judge; on its GO verdict for this head run: bash scripts/handover/chief-kit/go.sh --trust-reviewed <judge qid>%s %s %s\n' \
             "${TRUST_OUT#hit }" "$CONTRACT_ARG" "$PR" "$SHA" ;;
     *)
-        # the relative form from the himmel checkout root: the project allow rule matches it, an absolute path or a cd falls to the classifier
         printf 'NEXT: bash scripts/handover/chief-kit/go.sh%s %s %s\n' "$CONTRACT_ARG" "$PR" "$SHA"
         if [ -n "$TO" ]; then
             printf 'SENDMESSAGE to=%s :: GO %s %s, token %s\n' "$TO" "$PR" "$SHA" "$TOKEN"
@@ -165,7 +155,6 @@ case "$TRUST_OUT" in
         fi ;;
 esac
 
-# 5. the ledger bullet, on request, only for a clean result
 if [ -n "$LEDGER" ]; then
     bash "$HERE/append-results.sh" "$LEDGER" "ready-go PR $PR $SHA: ready-check PASS, trust ${TRUST_OUT%% *}, ticket ${KEY:-none}" >/dev/null \
         || { echo "ready-go: could not append the ledger bullet to $LEDGER" >&2; exit 1; }

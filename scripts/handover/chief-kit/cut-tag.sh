@@ -149,17 +149,12 @@ case "$VERSION" in
         echo "cut-tag: version must be v<X>.<Y>.<Z> or v<X>.<Y>.<Z>-pre.<N> (got '$VERSION')" >&2
         exit 2 ;;
 esac
-# The case glob above only anchors the literal "-pre." - a bare `[0-9]*` glob
-# lets `*` swallow non-digit characters too (e.g. "v0a.3.0-pre.9" would pass),
-# so each component is re-checked as ALL-DIGIT below rather than trusting the
-# glob shape alone.
-_vrest="${VERSION#v}"              # X.Y.Z[-pre.N]
+_vrest="${VERSION#v}"
 if [ "$IS_PRE" -eq 1 ]; then
-    _vcore="${_vrest%-pre.*}"          # X.Y.Z
+    _vcore="${_vrest%-pre.*}"
     _vn="${_vrest##*-pre.}"
 else
-    _vcore="$_vrest"                   # X.Y.Z - must be the WHOLE rest, so a
-                                        # trailing suffix (v1.0.0-rc1) refuses
+    _vcore="$_vrest"
     case "$_vcore" in
         *-*)
             usage
@@ -174,7 +169,6 @@ _vy="${_vyz%%.*}"
 _vz="${_vyz#*.}"
 if [ "$IS_PRE" -ne 1 ]; then
     if [ "$_vy" = "$_vyz" ] || [ "$_vz" = "$_vyz" ]; then
-        # fewer than 3 dot-separated components (e.g. "v1.0")
         usage
         echo "cut-tag: version must be v<X>.<Y>.<Z> or v<X>.<Y>.<Z>-pre.<N> (got '$VERSION')" >&2
         exit 2
@@ -186,9 +180,6 @@ case "$_vz" in
         echo "cut-tag: version must be v<X>.<Y>.<Z> or v<X>.<Y>.<Z>-pre.<N> (got '$VERSION')" >&2
         exit 2 ;;
 esac
-# Checked individually, quoted, rather than word-split over a joined string -
-# an empty component (e.g. the leading "" in "v.1.2") would silently vanish
-# from an unquoted `for _vcomp in $_vcomps` loop instead of being rejected.
 case "$_vx" in
     ''|*[!0123456789]*)
         usage
@@ -225,11 +216,9 @@ if [ "$SHA_OK" -ne 1 ] || [ "${#SHA}" -ne 40 ]; then
     exit 2
 fi
 
-SERIES="v${_vx}.${_vy}.${_vz}-pre."   # "v0.3.0-pre." - the pre-release series
-                                       # for this X.Y.Z, whether VERSION itself
-                                       # is a pre-release or a bare release
+SERIES="v${_vx}.${_vy}.${_vz}-pre."
 if [ "$IS_PRE" -eq 1 ]; then
-    N="$_vn"                          # "9"
+    N="$_vn"
 fi
 
 NWO=$("$GH_RD" repo view --json owner,name --jq '"\(.owner.login)/\(.name)"' 2>/dev/null)  # swallow-ok: an empty result is refused on the next line
@@ -258,15 +247,11 @@ if ! git merge-base --is-ancestor "$SHA" origin/main 2>/dev/null; then
     exit 3
 fi
 
-# the tagged commit's VERSION file must already read the tag's
-# X.Y.Z, or himmelctl --version and the config feed's himmel.version
-# mis-attribute the build. Not waived by --version-override (that flag is about
-# tag sequence only); the bump lands by PR BEFORE the cut.
 if ! sha_version=$(git show "$SHA:VERSION" 2>/dev/null); then
     echo "cut-tag: refusing - could not read VERSION at $SHA" >&2
     exit 7
 fi
-sha_version="${sha_version%$'\r'}"   # $(...) already dropped trailing newlines; internal whitespace must fail the compare
+sha_version="${sha_version%$'\r'}"
 if [ "$sha_version" != "${_vx}.${_vy}.${_vz}" ]; then
     echo "cut-tag: refusing - VERSION at $SHA is ${sha_version:-empty} but $VERSION is ${_vx}.${_vy}.${_vz} - land the VERSION bump (release step 1) on main first" >&2
     exit 7
@@ -357,10 +342,6 @@ if [ "${combined_count:-0}" -gt 0 ] 2>/dev/null; then
     esac
 fi
 
-# check-runs above can pass vacuously on a commit whose CI workflow run has
-# not started yet - e.g. only the Pages check-runs (build/deploy/
-# report-build-status) exist and are green. The CI workflow
-# run itself, read via the Actions API, is the authoritative signal.
 if ! ci_runs_json=$("$GH_RD" api "repos/$NWO/actions/runs?head_sha=$SHA&per_page=100" 2>/dev/null); then  # swallow-ok: the failed read is refused below (exit 4)
     echo "cut-tag: refusing - gh api actions/runs failed at $SHA" >&2
     exit 4
@@ -376,8 +357,6 @@ ci_run=$(printf '%s' "$ci_runs_json" | jq -r '
 case "$ci_run" in
     completed/success) : ;;
     missing/*)
-        # main runs CI on a cron, not per merge, so a sha with no
-        # run is expected; the cron run covers it only if it started after.
         echo "cut-tag: refusing - no CI workflow run found at $SHA" >&2
         echo "cut-tag: dispatch one on the tip, wait for green, retry: gh workflow run ci.yml --ref main" >&2
         exit 4 ;;

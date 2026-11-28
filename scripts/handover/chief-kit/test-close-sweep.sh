@@ -219,13 +219,13 @@ build_world() {
     for k in $(seq 1 "$nm"); do squash_main "$R" "feat$k" "feat: $k (#$((100 + k)))"; done
     for k in $(seq 1 "$nm"); do
         wt="$R/.claude/worktrees/wm$k"; eval "tip=\$TIP_$k"
-        mk_doc "$DD/HIMMEL-9-N$k-sweep-2026-11-10.md" "$wt" "$((100 + k))" "$tip"
-        mk_rec "$S" "$k" "$DD/HIMMEL-9-N$k-sweep-2026-11-10.md" "$wt" "$R"
+        mk_doc "$DD/ACME-9-N$k-sweep-2026-11-10.md" "$wt" "$((100 + k))" "$tip"
+        mk_rec "$S" "$k" "$DD/ACME-9-N$k-sweep-2026-11-10.md" "$wt" "$R"
     done
     for k in $(seq 1 "$nn"); do
         br="nw$k"; wt=$(mk_wt "$R" "wn$k" "$br"); NOWORK_WTS="$NOWORK_WTS $wt"
-        mk_doc "$DD/HIMMEL-9-N$((nm + k))-sweep-2026-11-10.md" "$wt"
-        mk_rec "$S" "$((nm + k))" "$DD/HIMMEL-9-N$((nm + k))-sweep-2026-11-10.md" "$wt" "$R"
+        mk_doc "$DD/ACME-9-N$((nm + k))-sweep-2026-11-10.md" "$wt"
+        mk_rec "$S" "$((nm + k))" "$DD/ACME-9-N$((nm + k))-sweep-2026-11-10.md" "$wt" "$R"
     done
 }
 
@@ -233,9 +233,9 @@ echo "ROW: 10 records, 2 residue: 1 list call"
 reset_logs
 build_world a 6 2
 wt=$(mk_wt "$R" wr9 push9); tip=$(wt_commit "$wt" g9.txt "pushed, no PR"); push_ref "$R" push9 "$tip"
-mk_doc "$DD/HIMMEL-9-N9-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 9 "$DD/HIMMEL-9-N9-sweep-2026-11-10.md" "$wt" "$R"
+mk_doc "$DD/ACME-9-N9-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 9 "$DD/ACME-9-N9-sweep-2026-11-10.md" "$wt" "$R"
 wt10=$(mk_wt "$R" wr10 open10); tip10=$(wt_commit "$wt10" h10.txt "open PR"); push_ref "$R" open10 "$tip10"
-mk_doc "$DD/HIMMEL-9-N10-sweep-2026-11-10.md" "$wt10" 900 "$tip10"; mk_rec "$S" 10 "$DD/HIMMEL-9-N10-sweep-2026-11-10.md" "$wt10" "$R"
+mk_doc "$DD/ACME-9-N10-sweep-2026-11-10.md" "$wt10" 900 "$tip10"; mk_rec "$S" 10 "$DD/ACME-9-N10-sweep-2026-11-10.md" "$wt10" "$R"
 list_row owner/repo owner/repo open10 open "$tip10"
 rc=0; run_sweep "$S" || rc=$?
 check "10 records: the drain returns 0" "$rc" "0"
@@ -267,8 +267,8 @@ reset_logs
 RA="$W/repo-ta"; RB="$W/repo-tb"; S="$W/state-two"; DD="$W/docs-two"
 mk_repo "$RA" owner/repo; wta=$(mk_wt "$RA" wa pusha); tipa=$(wt_commit "$wta" a1.txt "A"); push_ref "$RA" pusha "$tipa"
 mk_repo "$RB" adopt/other; wtb=$(mk_wt "$RB" wb openb); tipb=$(wt_commit "$wtb" b1.txt "B"); push_ref "$RB" openb "$tipb"
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$wta"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$wta" "$RA"
-mk_doc "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" "$wtb" 77 "$tipb"; mk_rec "$S" 2 "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" "$wtb" "$RB"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" "$wta"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$wta" "$RA"
+mk_doc "$DD/ACME-9-N2-sweep-2026-11-10.md" "$wtb" 77 "$tipb"; mk_rec "$S" 2 "$DD/ACME-9-N2-sweep-2026-11-10.md" "$wtb" "$RB"
 list_row adopt/other adopt/other openb open "$tipb"
 run_sweep "$S"
 check "two repos, each with residue: 2 list calls" "$(lines "$PRCACHE_LOG")" "2"
@@ -282,9 +282,9 @@ reset_logs
 export CLEAN_SH_BIN="$W/stubs/clean.sh" GIT_REFUSE=1
 build_world c 1 1
 wt=$(mk_wt "$R" wr3 push3); tip=$(wt_commit "$wt" g3.txt "p"); push_ref "$R" push3 "$tip"
-mk_doc "$DD/HIMMEL-9-N3-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 3 "$DD/HIMMEL-9-N3-sweep-2026-11-10.md" "$wt" "$R"
+mk_doc "$DD/ACME-9-N3-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 3 "$DD/ACME-9-N3-sweep-2026-11-10.md" "$wt" "$R"
 RC2="$W/repo-c2"; mk_repo "$RC2" adopt/two; wt2=$(mk_wt "$RC2" w2 nw9)
-mk_doc "$DD/HIMMEL-9-N4-sweep-2026-11-10.md" "$wt2"; mk_rec "$S" 4 "$DD/HIMMEL-9-N4-sweep-2026-11-10.md" "$wt2" "$RC2"
+mk_doc "$DD/ACME-9-N4-sweep-2026-11-10.md" "$wt2"; mk_rec "$S" 4 "$DD/ACME-9-N4-sweep-2026-11-10.md" "$wt2" "$RC2"
 run_sweep "$S"
 check "I3: one clean.sh call per record" "$(grep -c '^/' "$CLEAN_LOG" 2>/dev/null)" "4"
 for k in 1 2 3; do
@@ -317,17 +317,17 @@ w_r1=$(mk_wt "$R" r1 r1-br); t_r1=$(wt_commit "$w_r1" f1.txt "r1"); push_ref "$R
 w_r5=$(mk_wt "$R" r5 r5-br); wt_commit "$w_r5" f5a.txt "5a" >/dev/null; wt_commit "$w_r5" f5b.txt "5b" >/dev/null
 w_r6=$(mk_wt "$R" r6 r6-br); t_r6a=$(wt_commit "$w_r6" f6.txt "6a"); push_ref "$R" r6-br "$t_r6a"; wt_commit "$w_r6" f6b.txt "6b" >/dev/null
 w_15a=$(mk_wt "$R" r15a r15a-br); w_15b=$(mk_wt "$R" r15b r15b-br)
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$w_m" 301 "$t_m"
-mk_doc "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" "$w_r2" 302 "$h_r2"
-mk_doc "$DD/HIMMEL-9-N3-sweep-2026-11-10.md" "$w_r7" 307 "$t_r7"
-mk_doc "$DD/HIMMEL-9-N4-sweep-2026-11-10.md" "$w_r8" 308 "$t_r8"
-mk_doc "$DD/HIMMEL-9-N5-sweep-2026-11-10.md" "$w_r17" 317 "$t_r17"
-mk_doc "$DD/HIMMEL-9-N6-sweep-2026-11-10.md" "$w_r1" 906 "$t_r1"
-mk_doc "$DD/HIMMEL-9-N7-sweep-2026-11-10.md" "$w_r5"
-mk_doc "$DD/HIMMEL-9-N8-sweep-2026-11-10.md" "$w_r6"
-mk_doc "$DD/HIMMEL-9-N9-sweep-2026-11-10.md" "$(printf '%s\n%s' "$w_15a" "$w_15b")"
-n=1; for w in "$w_m" "$w_r2" "$w_r7" "$w_r8" "$w_r17" "$w_r1" "$w_r5" "$w_r6"; do mk_rec "$S" "$n" "$DD/HIMMEL-9-N$n-sweep-2026-11-10.md" "$w" "$R"; n=$((n + 1)); done
-mk_rec "$S" 9 "$DD/HIMMEL-9-N9-sweep-2026-11-10.md" "$(printf '%s\n%s' "$w_15a" "$w_15b")" "$R"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" "$w_m" 301 "$t_m"
+mk_doc "$DD/ACME-9-N2-sweep-2026-11-10.md" "$w_r2" 302 "$h_r2"
+mk_doc "$DD/ACME-9-N3-sweep-2026-11-10.md" "$w_r7" 307 "$t_r7"
+mk_doc "$DD/ACME-9-N4-sweep-2026-11-10.md" "$w_r8" 308 "$t_r8"
+mk_doc "$DD/ACME-9-N5-sweep-2026-11-10.md" "$w_r17" 317 "$t_r17"
+mk_doc "$DD/ACME-9-N6-sweep-2026-11-10.md" "$w_r1" 906 "$t_r1"
+mk_doc "$DD/ACME-9-N7-sweep-2026-11-10.md" "$w_r5"
+mk_doc "$DD/ACME-9-N8-sweep-2026-11-10.md" "$w_r6"
+mk_doc "$DD/ACME-9-N9-sweep-2026-11-10.md" "$(printf '%s\n%s' "$w_15a" "$w_15b")"
+n=1; for w in "$w_m" "$w_r2" "$w_r7" "$w_r8" "$w_r17" "$w_r1" "$w_r5" "$w_r6"; do mk_rec "$S" "$n" "$DD/ACME-9-N$n-sweep-2026-11-10.md" "$w" "$R"; n=$((n + 1)); done
+mk_rec "$S" 9 "$DD/ACME-9-N9-sweep-2026-11-10.md" "$(printf '%s\n%s' "$w_15a" "$w_15b")" "$R"
 list_row owner/repo owner/repo r1-br open "$t_r1"
 list_row owner/repo owner/repo r2-br merged "$h_r2"
 list_row owner/repo owner/repo r17-br merged "$h2_tip"
@@ -351,8 +351,8 @@ echo "ROW: R10 a successor holds its lock before the sweep: no reap, no prune, d
 reset_logs
 build_world e 1 0
 rm -f "$S"/pending/*.json
-RES="$HANDOVER_DIR/u/e/HIMMEL-9-N1b-sweep-2026-11-10-RESUME.md"
-DOC1="$HANDOVER_DIR/u/e/HIMMEL-9-N1-sweep-2026-11-10.md"
+RES="$HANDOVER_DIR/u/e/ACME-9-N1b-sweep-2026-11-10-RESUME.md"
+DOC1="$HANDOVER_DIR/u/e/ACME-9-N1-sweep-2026-11-10.md"
 mk_doc "$DOC1" "$R/.claude/worktrees/wm1" 101 "$TIP_1"
 mk_doc "$RES" "/nowhere/else"; printf -- '- 10:40 LIVE - resumed\n' >> "$RES"
 mk_rec "$S" 1 "$DOC1" "$R/.claude/worktrees/wm1" "$R" >/dev/null
@@ -368,8 +368,8 @@ echo "ROW: successor takes its lock between phase A and phase B"
 reset_logs
 build_world f 1 0
 rm -f "$S"/pending/*.json
-RES="$HANDOVER_DIR/u/f/HIMMEL-9-N1b-between-2026-11-10-RESUME.md"
-DOC1="$HANDOVER_DIR/u/f/HIMMEL-9-N1-between-2026-11-10.md"
+RES="$HANDOVER_DIR/u/f/ACME-9-N1b-between-2026-11-10-RESUME.md"
+DOC1="$HANDOVER_DIR/u/f/ACME-9-N1-between-2026-11-10.md"
 mk_doc "$DOC1" "$R/.claude/worktrees/wm1" 101 "$TIP_1"
 mk_doc "$RES" "/nowhere/else"; printf -- '- 10:40 LIVE - resumed\n' >> "$RES"
 mk_rec "$S" 1 "$DOC1" "$R/.claude/worktrees/wm1" "$R" >/dev/null
@@ -399,13 +399,13 @@ echo "ROW: pr-cache failure keeps (R12) and a refused cache is kept, not PRUNE-F
 reset_logs
 R="$W/repo-h"; S="$W/state-h"; DD="$W/docs-h"; mk_repo "$R" owner/repo
 w1=$(mk_wt "$R" h1 hpush); t1=$(wt_commit "$w1" h1.txt "h1"); push_ref "$R" hpush "$t1"
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$w1"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$w1" "$R"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" "$w1"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$w1" "$R"
 export PRCACHE_FAIL=1
 run_sweep "$S"
 exists "R12: the worktree is kept" "$w1"
 check "R12: prune=kept-unknown" "$(rec_field "$S" N1 prune)" "kept-unknown"
 unset PRCACHE_FAIL
-rm -rf "$S"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$w1" "$R"
+rm -rf "$S"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$w1" "$R"
 export PRCACHE_NWO=yotamleo-org/Himmel
 run_sweep "$S"
 exists "refused cache (rc 2): the worktree is kept" "$w1"
@@ -418,7 +418,7 @@ reset_logs
 export CLEAN_SH_BIN="$W/stubs/clean.sh"
 build_world i 1 1
 wt=$(mk_wt "$R" wi3 pushi); tip=$(wt_commit "$wt" gi.txt "p"); push_ref "$R" pushi "$tip"
-mk_doc "$DD/HIMMEL-9-N3-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 3 "$DD/HIMMEL-9-N3-sweep-2026-11-10.md" "$wt" "$R"
+mk_doc "$DD/ACME-9-N3-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 3 "$DD/ACME-9-N3-sweep-2026-11-10.md" "$wt" "$R"
 printf '# nwo=owner/repo\n# scope=all\n# complete rows=0\n' > "$S/stale.all"
 run_sweep "$S"
 check "cache files: the planted stale file is never passed to clean.sh" "$(grep -c 'stale.all' "$CLEAN_LOG")" "0"
@@ -443,7 +443,7 @@ reset_logs
 export CLEAN_SH_BIN="$W/stubs/clean.sh"
 build_world k 3 0
 wt=$(mk_wt "$R" wk4 pushk); tip=$(wt_commit "$wt" gk.txt "p"); push_ref "$R" pushk "$tip"
-mk_doc "$DD/HIMMEL-9-N4-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 4 "$DD/HIMMEL-9-N4-sweep-2026-11-10.md" "$wt" "$R"
+mk_doc "$DD/ACME-9-N4-sweep-2026-11-10.md" "$wt"; mk_rec "$S" 4 "$DD/ACME-9-N4-sweep-2026-11-10.md" "$wt" "$R"
 run_sweep "$S"
 last_a=$(grep -n '^ORDER \(digest\|cost\|capture\)$' "$ORDER_LOG" | tail -n 1 | cut -d: -f1)
 first_b=$(grep -n '^ORDER \(fetch\|prcache\)$' "$ORDER_LOG" | head -n 1 | cut -d: -f1)
@@ -459,8 +459,8 @@ g "$R" push -q "$W/m-origin.git" main 2>/dev/null
 g "$R" config remote.origin.url "$W/m-origin.git"
 : > "$R/.git/FETCH_HEAD"; touch -d '2020-01-01 00:00:00' "$R/.git/FETCH_HEAD" # gnu-ok: Linux-only suite
 w1=$(mk_wt "$R" m1 mfeat); w2=$(mk_wt "$R" m2 mfeat2)
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$w1"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$w1" "$R"
-mk_doc "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" "$w2"; mk_rec "$S" 2 "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" "$w2" "$R"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" "$w1"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$w1" "$R"
+mk_doc "$DD/ACME-9-N2-sweep-2026-11-10.md" "$w2"; mk_rec "$S" 2 "$DD/ACME-9-N2-sweep-2026-11-10.md" "$w2" "$R"
 export REAL_FETCH=1
 before=$(stat -c %Y "$R/.git/FETCH_HEAD") # gnu-ok: Linux-only suite (platform guard above)
 run_sweep "$S"
@@ -490,7 +490,7 @@ reset_logs
 S="$W/state-cc"; DD="$W/docs-cc"
 SID=4670c3a0-1111-4000-8000-000000000001
 printf '{"type":"x","cwd":"/x","sessionId":"%s"}\n' "$SID" > "$PROJECTS/-x/$SID.jsonl"
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(now)" "$SID"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(now)" "$SID"
 run_sweep "$S"
 check "capture: the transcript is found by session id and captured once" "$(grep -c '"transcript_path"' "$CAPTURE_LOG")" "1"
 contains "capture: the payload names the transcript, session and reason" "$(cat "$CAPTURE_LOG")" "\"session_id\": \"$SID\"" # read-sink-ok: a log the suite itself created under its own scratch dir
@@ -498,7 +498,7 @@ contains "capture: reason worker-close" "$(cat "$CAPTURE_LOG")" "worker-close" #
 check "capture: recorded as ok" "$(rec_field "$S" N1 capture)" "ok"
 check "cost: one ledger row for the session" "$(grep -c "\"session\":\"$SID\"" "$WORKER_SESSION_COST_LEDGER")" "1"
 S="$W/state-cc2"
-mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(now)" "$SID"
+mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(now)" "$SID"
 slug="$(printf '%s' "$SID" | tr -c 'A-Za-z0-9_-' '_')-$(printf '%s' "$SID" | cksum | awk '{print $1}')"
 mkdir -p "$HOME/.claude/logs/end-session-wiki/captured/$slug"
 run_sweep "$S"
@@ -511,7 +511,7 @@ reset_logs
 echo "ROW: a sweep killed after record 4 and re-run digests 5 to 10 once, 1 to 4 not again"
 reset_logs
 S="$W/state-kill"; DD="$W/docs-kill"
-for k in 1 2 3 4 5 6 7 8 9 10; do mk_doc "$DD/HIMMEL-9-N$k-sweep-2026-11-10.md" ""; mk_rec "$S" "$k" "$DD/HIMMEL-9-N$k-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(( $(now) - 100 + k ))"; done
+for k in 1 2 3 4 5 6 7 8 9 10; do mk_doc "$DD/ACME-9-N$k-sweep-2026-11-10.md" ""; mk_rec "$S" "$k" "$DD/ACME-9-N$k-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(( $(now) - 100 + k ))"; done
 export DIGEST_KILL_AT=5
 run_sweep "$S"
 unset DIGEST_KILL_AT
@@ -562,7 +562,7 @@ echo "ROW: pid stays alive"
 reset_logs
 S="$W/state-alive"; DD="$W/docs-alive"
 sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
 rc=0; timeout 60 env CLOSE_SWEEP_STATE_DIR="$S" bash "$SWEEP" --drain > "$W/sweep.out" 2>&1 || rc=$? # gnu-ok: Linux-only suite
 check "pid alive: the first drain returns" "$rc" "0"
 check "pid alive: left in pending/ with sweeps_seen=1" "$(rec_where "$S" N1)/$(rec_field "$S" N1 sweeps_seen)" "pending/1"
@@ -578,7 +578,7 @@ echo "ROW: reused pid"
 reset_logs
 build_world n 1 0
 sleep 300 & LP=$!; PIDS="$PIDS $LP"
-rm -rf "$S"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$R/.claude/worktrees/wm1" "$R" "$LP" "1"
+rm -rf "$S"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$R/.claude/worktrees/wm1" "$R" "$LP" "1"
 run_sweep "$S"
 check "reused pid: counted gone, the digest got --pid \"\"" "$(grep -c '\[--pid\]\[\]\[--projects\]' "$DIGEST_LOG")" "1"
 check "reused pid: reaped (dry run, then apply)" "$(lines "$REAP_LOG")" "2"
@@ -589,7 +589,7 @@ echo "ROW: 10-minute bound"
 reset_logs
 S="$W/state-600"; DD="$W/docs-600"
 sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps" "$(( $(now) - 601 ))"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps" "$(( $(now) - 601 ))"
 CLOSE_SWEEP_PID_WAIT=60 run_sweep "$S"
 check "10-minute bound: leaves pending/ on its first sweep, kept-alive" "$(rec_where "$S" N1)/$(rec_field "$S" N1 prune)" "done/kept-alive"
 kill "$LP" 2>/dev/null
@@ -598,7 +598,7 @@ echo "ROW: pid gone during the digest"
 reset_logs
 build_world p 1 0
 sleep 2 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
-rm -rf "$S"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$R/.claude/worktrees/wm1" "$R" "$LP" "$ps"
+rm -rf "$S"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$R/.claude/worktrees/wm1" "$R" "$LP" "$ps"
 export DIGEST_SLEEP=3
 CLOSE_SWEEP_PID_WAIT=1 run_sweep "$S"
 unset DIGEST_SLEEP
@@ -612,8 +612,8 @@ reset_logs
 S="$W/state-dl"; DD="$W/docs-dl"; t=$(now)
 for k in 1 2 3 4 5; do
     sleep 60 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
-    mk_doc "$DD/HIMMEL-9-N$k-sweep-2026-11-10.md" ""
-    mk_rec "$S" "$k" "$DD/HIMMEL-9-N$k-sweep-2026-11-10.md" "" "" "$LP" "$ps" "$((t + 2 * (k - 1)))"
+    mk_doc "$DD/ACME-9-N$k-sweep-2026-11-10.md" ""
+    mk_rec "$S" "$k" "$DD/ACME-9-N$k-sweep-2026-11-10.md" "" "" "$LP" "$ps" "$((t + 2 * (k - 1)))"
 done
 t0=$(now); CLOSE_SWEEP_PID_WAIT=4 run_sweep "$S"; t1=$(now)
 el=$((t1 - t0))
@@ -625,13 +625,13 @@ echo "ROW: drain race (the pause seam)"
 reset_logs
 S="$W/state-race"; DD="$W/docs-race"
 sleep 300 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
-mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
+mk_doc "$DD/ACME-9-N1-sweep-2026-11-10.md" ""; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "" "" "$LP" "$ps"
 mkdir -p "$S/run.$GONE_PID" "$S/run.$$"
 PAUSE="$W/pause"; : > "$PAUSE"
 CLOSE_SWEEP_STATE_DIR="$S" CLOSE_SWEEP_TEST_PAUSE_FILE="$PAUSE" bash "$SWEEP" --drain > "$W/sweep.out" 2>&1 & DR=$!
 i=0; while [ ! -e "$PAUSE.blocked" ] && [ "$i" -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
 check "drain race: the drain blocks on the pause file between its last scan and its release" "$([ -e "$PAUSE.blocked" ] && echo blocked)" "blocked"
-mk_doc "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" ""; mk_rec "$S" 2 "$DD/HIMMEL-9-N2-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(( $(now) + 1 ))"
+mk_doc "$DD/ACME-9-N2-sweep-2026-11-10.md" ""; mk_rec "$S" 2 "$DD/ACME-9-N2-sweep-2026-11-10.md" "" "" "$GONE_PID" "" "$(( $(now) + 1 ))"
 rm -f "$PAUSE"
 i=0; while kill -0 "$DR" 2>/dev/null && [ "$i" -lt 60 ]; do sleep 0.5; i=$((i + 1)); done
 check "drain race: the new record was processed before the holder exited" "$(rec_where "$S" N2)" "done"
@@ -654,7 +654,7 @@ printf '{"type":"x","cwd":"/x","sessionId":"%s"}\n' "$SID25" > "$PROJECTS/-x/$SI
 printf '#!/usr/bin/env bash\nprintf '"'"'{"digest_v":1,"mapper_v":1,"trajectory_v":null,"session":"%s","status":"ok","model":null,"metrics":{},"failures":[]}\\n'"'"'\n' "$SID25" > "$W/stubs/digestbin.sh"
 chmod +x "$W/stubs/digestbin.sh"
 sleep 25 & LP=$!; PIDS="$PIDS $LP"; ps=$(proc_start_of "$LP")
-rm -rf "$S"; mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$R/.claude/worktrees/wm1" "$R" "$LP" "$ps" "$(now)" "$SID25"
+rm -rf "$S"; mk_rec "$S" 1 "$DD/ACME-9-N1-sweep-2026-11-10.md" "$R/.claude/worktrees/wm1" "$R" "$LP" "$ps" "$(now)" "$SID25"
 CLOSE_SWEEP_PID_WAIT=60 run_sweep "$S"
 check "pid exits at 25 s: one drain ends with the record in done/" "$(rec_where "$S" N1)" "done"
 contains "pid exits at 25 s: digest=ok" "$(rec_field "$S" N1 digest)" "digest=ok"

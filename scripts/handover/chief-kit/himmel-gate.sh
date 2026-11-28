@@ -69,7 +69,6 @@ if ! { [ -r "$lib" ] && [ -r "$gitclean" ]; }; then
     echo "himmel-gate: the anchor ($repo) carries no scripts/hooks/lib/anchor-bytes.sh or scripts/lib/git-clean.sh" >&2
     exit 2
 fi
-# The scrub stays inside the subshell: the gate itself gets the caller's env.
 if ! (
     # shellcheck source=/dev/null # the anchor's copies, not this tree's
     . "$gitclean" && git_env_scrub && . "$lib" || exit 1

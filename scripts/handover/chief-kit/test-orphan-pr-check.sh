@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OPC="${ORPHAN_PR_CHECK:-$HERE/orphan-pr-check.sh}"
 
 fails=0
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 
@@ -30,37 +30,35 @@ ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$WORK/tt/gh"
 export GH_READ_ENV_ROOT="$WORK/emptyroot" HIMMEL_SECRETS_KEYRING=off
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 mkdir -p "$TICKET_STATUS_STATE_DIR/workers"
-record() { # <KEY> <state> — one worker record
+record() {
     printf '{"key":"%s","state":"%s","prs":{"1":{"open":true}}}\n' "$1" "$2" > "$TICKET_STATUS_STATE_DIR/workers/$1.json"
 }
 
 DOC="$WORK/HIMMEL-nextleg-2026-11-01A-chief.md"
-write_doc() { # <queue line value>
+write_doc() {
     # shellcheck disable=SC2016  # the backticks are literal markdown
     printf '# chief\n\n## Live state\n\nworkers: `N1:n:t:1`\nqueue: %s\nlast GO: none\n\n## Results\n- 08:00 LIVE — one\n' "$1" > "$DOC"
 }
 
 PRS="$WORK/prs.json"
-pr() { # <number> <branch> [author login] [isCrossRepository] — one fixture entry
+pr() {
     printf '{"number":%s,"headRefName":"%s","author":{"login":"%s"},"isCrossRepository":%s}' "$1" "$2" "${3:-yotamleo}" "${4:-false}"
 }
-prs() { # <entry>... — write the gh fixture
+prs() {
     local sep="" out="["
     while [ "$#" -ge 1 ]; do out="$out$sep$1"; sep=","; shift; done
     printf '%s]\n' "$out" > "$PRS"
 }
-run() { # sets rc and out
+run() {
     out="$(ORPHAN_PR_CHECK_PRS="$PRS" bash "$OPC" --doc "$DOC" 2>"$WORK/err")"; rc=$?
 }
 
-# --- an orphan: its ticket has no record and nothing holds it (RED on main: no check exists)
 write_doc "none"
 prs "$(pr 103 fix/himmel-333-gamma)"
 run
 check "no record: exits 1" "1" "$rc"
 check "no record: names the PR and its branch" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
 
-# --- a record that reads wrapped or none leaves the PR unowned; every other state owns it
 record HIMMEL-333 wrapped
 run
 check "record state wrapped: unowned" "UNMAPPED 103 fix/himmel-333-gamma" "$out"
@@ -73,18 +71,15 @@ for st in live idle IDLE-HELD parked unknown; do
     check "record state $st: owned, exits 0" "0" "$rc"
 done
 
-# --- a PR's open flag in the record is not read: a stale open:true on a wrapped record stays unowned
 record HIMMEL-333 wrapped
 run
 check "a wrapped record with a stale open flag is still unowned" "1" "$rc"
 
-# --- a draft is still an open PR (the fixture carries no draft filter)
 prs "$(pr 104 fix/himmel-444-delta)"
 record HIMMEL-444 wrapped
 run
 check "a PR of a wrapped ticket is unowned whether or not it is a draft" "UNMAPPED 104 fix/himmel-444-delta" "$out"
 
-# --- Dependabot's PRs are not a worker's: by author and by branch
 prs "$(pr 4439 dependabot/npm_and_yarn/foo-1.2 app/dependabot)"
 run
 check "a Dependabot PR (app/dependabot author) is not an orphan" "0" "$rc"
@@ -98,12 +93,10 @@ prs "$(pr 4442 chore/hand-bump yotamleo)"
 run
 check "a non-Dependabot PR with no ticket in its branch is an orphan" "UNMAPPED 4442 chore/hand-bump" "$out"
 
-# --- a fork PR is not ours
 prs "$(pr 4500 fix/himmel-555-fork contributor true)"
 run
 check "a fork PR is not an orphan" "0" "$rc"
 
-# --- a PR held on the queue: line, by ticket key and by PR number
 RESUME_DOC=/h/N1-beta-RESUME.md
 write_doc "HIMMEL-222, hold wake=pr:4951 resume=$RESUME_DOC"
 prs "$(pr 102 feat/himmel-222-beta)"
@@ -167,7 +160,6 @@ run
 check "a longer number or key does not hold the PR" "1" "$rc"
 write_doc "none"
 
-# --- several PRs: only the orphans print, in order
 record HIMMEL-111 live
 prs "$(pr 101 fix/himmel-111-alpha)" "$(pr 103 fix/himmel-333-gamma)" "$(pr 4439 dependabot/x app/dependabot)" "$(pr 105 chore/no-key)"
 record HIMMEL-333 wrapped
@@ -175,12 +167,10 @@ run
 check "mixed set: one line per orphan" "UNMAPPED 103 fix/himmel-333-gamma
 UNMAPPED 105 chore/no-key" "$out"
 
-# --- no open PR
 prs
 run
 check "no open PR: exits 0" "0" "$rc"
 
-# --- an unreadable or malformed PR list is neither an orphan nor an all-clear
 rm -f "$PRS"
 run
 check "unavailable PR list: exits 3" "3" "$rc"
@@ -193,18 +183,15 @@ run
 check "a PR entry with no number: exits 3, no fictitious orphan" "3" "$rc"
 check "a PR entry with no number: prints no UNMAPPED line" "" "$out"
 
-# --- a malformed author field is not an all-clear: the PR is still read, as a non-Dependabot one
 printf '[{"number":107,"headRefName":"fix/himmel-777-odd","author":"someone"}]\n' > "$PRS"
 run
 check "a PR whose author is not an object is still checked, never an all-clear" "UNMAPPED 107 fix/himmel-777-odd" "$out"
 
-# --- an unreadable chief doc cannot name a hold, so the check is unavailable, not a pile of orphans
 prs "$(pr 108 fix/himmel-888-held)"
 out="$(ORPHAN_PR_CHECK_PRS="$PRS" bash "$OPC" --doc "$WORK/no-such-chief-doc.md" 2>/dev/null)"; rc=$?
 check "an unreadable chief doc: exits 3" "3" "$rc"
 check "an unreadable chief doc: prints no UNMAPPED line" "" "$out"
 
-# --- an unparsable worker record cannot show the PR unowned
 prs "$(pr 106 fix/himmel-666-broken)"
 printf 'not json\n' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-666.json"
 run
@@ -487,7 +474,6 @@ io="$(env -u ORPHAN_PR_CHECK_PRS_ALL bash "$OPC" --stale-report --input-only --d
 check "10777 Q15 a changed pool line or queue: line changes input=; an unrelated line does not; --input-only agrees" "yes:yes:yes:yes:yes" \
     "$([ "${in0#input=}" != "$in0" ] && echo yes):$([ "$in0" != "$in1" ] && echo yes):$([ "$in0" != "$in2" ] && echo yes):$([ "$in0" = "$in3" ] && echo yes):$([ "$io" = "$in0" ] && echo yes)"
 
-# --- chief-wait.sh: an underfilled wake adds `WAKE orphan-pr <n>` while a PR is unmapped
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 STUB="$WORK/stub"; mkdir -p "$STUB"
 export STUB
@@ -497,7 +483,6 @@ printf '#!/usr/bin/env bash\necho PROCEED\n' > "$STUB/bank.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/off.sh"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB/budget-off.sh"
 printf '#!/usr/bin/env bash\nprintf "# pool=0/7,LOW\\nPOOL-EMPTY\\n"\n' > "$STUB/dispatch.sh"
-# the orphan stub: orphans.out holds its UNMAPPED lines; empty means a clean read
 cat > "$STUB/orphan.sh" <<'EOF'
 #!/usr/bin/env bash
 echo x >> "$STUB/orphan.calls"

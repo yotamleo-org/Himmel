@@ -115,7 +115,6 @@ fi
 ROWREASON=$(printf '%s' "$REASON" | tr -d '|\t\r\n')
 row() { status_event event="$EVENT" key="$KEY" ${OWNER:+owner="$OWNER"} ${REASON:+reason="$ROWREASON"} ${KIND:+kind="$KIND"} ${ON:+on="$ON"} ${THREAD:+thread="$THREAD"} ${UNTIL:+until="$UNTIL"} "$@"; }
 
-# chain_log <k=v>... - one row in chain-log.jsonl, beside status-events.jsonl.
 chain_log() {
     # shellcheck disable=SC2016  # $ts and $<k> are jq variables
     local kv k line log obj='{ts:$ts'

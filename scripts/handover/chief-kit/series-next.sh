@@ -28,7 +28,7 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 GH="${GH_CMD:-$GH_READ_BIN}"
 # shellcheck source=../../lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "series-next: cannot source scripts/lib/git-clean.sh" >&2; exit 1; }
-git_env_scrub   # an inherited GIT_DIR would make every worktree and ahead count answer about the wrong repo
+git_env_scrub
 
 refuse() { echo "series-next: $*" >&2; exit 2; }
 fail()   { echo "series-next: $*" >&2; exit 1; }
@@ -56,7 +56,6 @@ else
     [ -n "$ARG" ] || { echo "series-next: the $VERB argument (item key or resume doc) is required" >&2; usage; }
 fi
 
-# --- ledger access: read-only JSON probes over the one `series-ledger.py read` ---------------------------------------
 LJ="$(python3 -I "$LEDGER_PY" read --ledger "$LEDGER")" || exit 1
 top()    { python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]])' "$LJ" "$1"; }
 keys()   { python3 -I -c 'import json,sys; [print(i["key"]) for i in json.loads(sys.argv[1])["items"]]' "$LJ"; }
@@ -66,7 +65,7 @@ d = json.loads(sys.argv[1])
 it = [i for i in d["items"] if i["key"] == sys.argv[2]]
 v = it[0].get(sys.argv[3]) if it else None
 print("" if v is None else v)' "$LJ" "$1" "$2"; }
-KEYS="$(keys)"   # captured once: a pipe into an early-exiting grep or head reads as failure under pipefail
+KEYS="$(keys)"
 has_item() { grep -qxF -- "$1" <<< "$KEYS"; }
 rp()     { python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 ledger_set() { python3 -I "$LEDGER_PY" set --ledger "$LEDGER" "$@" || fail "series-ledger.py set failed: $*"; }
@@ -82,12 +81,10 @@ need_item() {
 PRIMARY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || fail "not in a git repository"   # swallow-ok: the failure is reported by fail
 PRIMARY="${PRIMARY%/.git}"
 
-# tracked changes and untracked files both count; a git failure reads as dirty, never as clean
 wt_dirty() { local s; s="$(git -C "$1" status --porcelain)" || return 0; [ -n "$s" ]; }
 wt_head()  { git -C "$1" rev-parse HEAD 2>/dev/null; }
 wt_ok()    { [ -n "$1" ] && [ -d "$1" ] && git -C "$1" rev-parse --git-dir >/dev/null 2>&1; }
 
-# drift_lines: SERIES-DRIFT rows for every unpublished or published item whose worktree HEAD is not what the ledger recorded
 drift_lines() {
     local k st wt exp fld head
     while IFS= read -r k; do
@@ -98,7 +95,7 @@ drift_lines() {
             *) continue ;;
         esac
         if ! wt_ok "$wt"; then
-            [ "$st" = published ] || echo "SERIES-DRIFT $k worktree"   # a published item's worktree may be pruned after the merge
+            [ "$st" = published ] || echo "SERIES-DRIFT $k worktree"
             continue
         fi
         head="$(wt_head "$wt")"
@@ -106,11 +103,9 @@ drift_lines() {
     done < <(keys)
 }
 
-# --- status ----------------------------------------------------------------------------------------------------------
 cmd_status() {
     local k st wip cut pb ahead pr rows n state oid root short prevst="" gos=""
     echo "SERIES $(top sid) writer=$(top writer)"
-    # a shell without HANDOVER_DIR reads the configured root from the primary checkout's .env, never the stub folder
     root="$(. "$HERE/../../lib/handover-path.sh" 2>/dev/null && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null && { load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true; } && handover_root 2>/dev/null)" || root=""   # swallow-ok: no handover root means no GO-FILE rows, never a wrong path
     while IFS= read -r k; do
         st="$(field "$k" state)"; wip="$(field "$k" wip)"; cut="$(field "$k" cut_from)"; pb="$(field "$k" publish_branch)"
@@ -132,7 +127,7 @@ cmd_status() {
                 done <<< "$rows"
                 [ -n "$pr" ] || pr="none"
             else
-                pr="unknown"   # gh could not say: never a guess
+                pr="unknown"
             fi
         fi
         short="${wip:0:12}"; [ -n "$short" ] || short="-"
@@ -144,7 +139,6 @@ cmd_status() {
     [ -z "$gos" ] || printf '%s\n' "${gos#$'\n'}"
 }
 
-# --- start -----------------------------------------------------------------------------------------------------------
 print_scope() {
     python3 -I -c '
 import json, sys
@@ -169,8 +163,6 @@ cmd_start() {
     local key="$ARG" sid st idx prev cut def wt branch me
     need_writer
     need_item "$key"
-    # The doc's one start is CLAIMED first, atomically (noclobber create), so two starts racing from the same doc cannot both
-    # pass, and a claim that cannot be written refuses the start. Any exit before the ledger records the item releases the claim.
     me="$(rp "$DOC")"
     mkdir -p "$LEDGER.starts.d" || fail "cannot create $LEDGER.starts.d"
     CLAIM="$LEDGER.starts.d/$(python3 -I -c 'import hashlib,sys; print(hashlib.sha1(sys.argv[1].encode()).hexdigest())' "$me")"
@@ -182,7 +174,6 @@ cmd_start() {
     st="$(field "$key" state)"
     [ "$st" = planned ] || refuse "item $key is $st; only a planned item starts"
     idx="$(grep -nxF -- "$key" <<< "$KEYS")"; idx="${idx%%:*}"
-    # cut from the nearest earlier item that has a wip; an abandoned item that never got one is skipped over
     cut=""; i=$((idx - 1))
     while [ "$i" -ge 1 ] && [ -z "$cut" ]; do
         prev="$(sed -n "${i}p" <<< "$KEYS")"
@@ -216,13 +207,12 @@ cmd_start() {
     print_scope "$key"
 }
 
-# --- commit ----------------------------------------------------------------------------------------------------------
 cmd_commit() {
     local key="$ARG" st wt head
     need_writer
     need_item "$key"
     st="$(field "$key" state)"
-    case "$st" in authoring|committed) ;; *) refuse "item $key is $st; only an authoring or committed item commits" ;; esac   # committed: a later fix commit refreshes wip
+    case "$st" in authoring|committed) ;; *) refuse "item $key is $st; only an authoring or committed item commits" ;; esac
     wt="$(field "$key" worktree)"
     wt_ok "$wt" || refuse "item $key has no usable worktree ($wt)"
     wt_dirty "$wt" && refuse "item $key worktree is dirty: git add and commit its work first ($wt)"
@@ -232,7 +222,6 @@ cmd_commit() {
     echo "COMMITTED $key wip=$head"
 }
 
-# --- pass ------------------------------------------------------------------------------------------------------------
 cmd_pass() {
     local k st wt bad="" drift to
     need_writer
@@ -248,14 +237,11 @@ cmd_pass() {
         [ -z "$drift" ] || printf '%s\n' "$drift"
         refuse "pass refused: unrecorded work in an unpublished item; nothing moved"
     fi
-    # need_writer compared realpaths, so the ledger gets the recorded writer (its raw string compare then matches) and an
-    # absolute resume doc (a relative one would resolve against the next worker's cwd)
     case "$ARG" in /*) to="$ARG" ;; *) to="$PWD/$ARG" ;; esac
     python3 -I "$LEDGER_PY" pass --ledger "$LEDGER" --from "$(top writer)" --to "$to" || fail "series-ledger.py pass failed"
     echo "PASSED $DOC to $ARG"
 }
 
-# --- abandon ---------------------------------------------------------------------------------------------------------
 cmd_abandon() {
     local key="$ARG" st
     need_writer

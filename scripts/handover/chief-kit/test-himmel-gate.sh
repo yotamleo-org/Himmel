@@ -25,10 +25,10 @@ FAILED=0
 
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
 
-check() { # check <label> <want-rc> <got-rc>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS $1 (rc=$3)"; else echo "FAIL $1 - expected rc=$2, got rc=$3"; FAILED=$((FAILED + 1)); fi
 }
-contains() { # contains <label> <haystack> <fixed-string>
+contains() {
     case "$2" in *"$3"*) echo "PASS $1" ;; *) echo "FAIL $1 - '$3' not in: $2"; FAILED=$((FAILED + 1)) ;; esac
 }
 
@@ -41,10 +41,8 @@ cp "$SRC/scripts/handover/chief-kit/himmel-gate.sh" "$ORIGIN/scripts/handover/ch
 cp "$SRC/scripts/cr/anchor-handoff.sh" "$ORIGIN/scripts/cr/"
 cp "$SRC/scripts/lib/git-clean.sh" "$ORIGIN/scripts/lib/"
 cp "$SRC/scripts/hooks/lib/anchor-bytes.sh" "$ORIGIN/scripts/hooks/lib/"
-# A stand-in gate: says whose copy ran, with what argv, from which cwd.
 # shellcheck disable=SC2016 # written verbatim into the fixture
 printf '%s\n' '#!/usr/bin/env bash' 'echo "copy=anchor argv=$* cwd=$PWD"' 'exit "${GATE_RC:-0}"' >"$ORIGIN/scripts/cr/orphan-check.sh"
-# Gates that run or source more than themselves, and what they reach.
 mkdir -p "$ORIGIN/scripts/guardrails"
 for f in scripts/cr/pr-check-context.sh scripts/cr/pr-check-env.sh scripts/handover/chief-kit/go.sh; do
     cp "$ORIGIN/scripts/cr/orphan-check.sh" "$ORIGIN/$f"
@@ -63,8 +61,6 @@ g clone -q "$ORIGIN" "$ANCHOR"
 g -C "$ANCHOR" worktree add -q -b feat/x "$WT" refs/remotes/origin/main
 GATE="$ANCHOR/scripts/handover/chief-kit/himmel-gate.sh"
 
-# runf <cwd> <command...> - run with stdout on a FILE, as the Bash tool does:
-# a $(...) capture is a pipe, which the dispatcher refuses. Sets out and rc.
 runf() {
     local d=$1
     shift
@@ -73,28 +69,24 @@ runf() {
     out=$(cat "$tmp/out")
 }
 
-# 1. registered name: anchor copy, argv, cwd, honest rc.
 runf "$WT" env HIMMEL_REPO="$ANCHOR" GATE_RC=7 bash "$GATE" orphan-check 12 'a b'
 check "1. registered name passes the gate's rc through" 7 "$rc"
 contains "1. argv reaches the gate" "$out" "argv=12 a b"
 contains "1. the gate runs from the caller's cwd" "$out" "cwd=$WT"
 contains "1. the anchor's copy runs" "$out" "copy=anchor"
 
-# 2. unknown name, no name.
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" rm-rf
 check "2. unknown name refuses" 2 "$rc"
 contains "2. the refusal names the name" "$out" "'rm-rf' is not a registered gate"
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE"
 check "2. no name refuses" 2 "$rc"
 
-# 3. HIMMEL_REPO unset or relative.
 runf "$WT" env -u HIMMEL_REPO bash "$GATE" orphan-check
 check "3. HIMMEL_REPO unset refuses" 2 "$rc"
 case "$out" in *copy=anchor*) echo "FAIL 3. the gate ran with HIMMEL_REPO unset"; FAILED=$((FAILED + 1)) ;; esac
 runf "$ANCHOR" env HIMMEL_REPO=. bash "$GATE" orphan-check
 check "3. relative HIMMEL_REPO refuses" 2 "$rc"
 
-# 4. anchor copy differs from main.
 echo 'echo tampered' >>"$ANCHOR/scripts/cr/orphan-check.sh"
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" orphan-check
 check "4. a dirty anchor gate refuses" 2 "$rc"
@@ -105,14 +97,12 @@ runf "$WT" env HIMMEL_REPO="$ANCHOR" bash "$GATE" orphan-check
 check "4. an anchor off main refuses" 2 "$rc"
 g -C "$ANCHOR" checkout -q main
 
-# 5. piped stdout.
 out="$(cd "$WT" && HIMMEL_REPO="$ANCHOR" bash "$GATE" orphan-check 12 2>&1 | cat)"
 contains "5. a piped run refuses" "$out" "stdout is a pipe"
 case "$out" in *copy=anchor*) echo "FAIL 5. the piped gate ran"; FAILED=$((FAILED + 1)) ;; esac
 out="$(cd "$WT" && HIMMEL_REPO="$ANCHOR" bash "$GATE" orphan-check --help 2>&1 | cat)"
 contains "5. a piped lone --help runs" "$out" "argv=--help"
 
-# 6. relative entry from a worktree whose gate copy differs.
 # shellcheck disable=SC2016 # written verbatim into the fixture
 printf '%s\n' '#!/usr/bin/env bash' 'echo copy=branch' >"$WT/scripts/cr/orphan-check.sh"
 runf "$WT" env HIMMEL_REPO="$ANCHOR" bash scripts/handover/chief-kit/himmel-gate.sh orphan-check 3
@@ -120,7 +110,6 @@ check "6. relative entry runs" 0 "$rc"
 contains "6. relative entry runs the anchor's gate" "$out" "copy=anchor argv=3"
 case "$out" in *copy=branch*) echo "FAIL 6. the branch's gate ran"; FAILED=$((FAILED + 1)) ;; esac
 
-# 7. a dirty file the gate runs or sources refuses, as the guard's set has it.
 for row in pr-check-context:scripts/guardrails/lib.sh pr-check-context:scripts/cr/sibling.sh \
     pr-check-env:scripts/lib/load-dotenv.sh go:scripts/lib/go-gate.sh go:scripts/lib/handover-path.sh; do
     echo ': tampered' >>"$ANCHOR/${row#*:}"

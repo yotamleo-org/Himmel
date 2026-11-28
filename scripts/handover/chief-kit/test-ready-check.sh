@@ -12,7 +12,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-# --- usage -------------------------------------------------------------
 for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" \
             "77 0123456789ABCDEF0123456789abcdef01234567" "77 g123456789abcdef0123456789abcdef01234567"; do
   rc=0
@@ -21,7 +20,6 @@ for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA
   check "usage: [$args] -> exit 2" "$rc" "2"
 done
 
-# a usage error names where to run it and the expected arguments
 for args in "" "77 ${SHA%?}"; do
   # shellcheck disable=SC2086  # word-splitting the args string IS the point
   uout="$(bash "$SCRIPT" $args 2>&1)" || true
@@ -29,7 +27,6 @@ for args in "" "77 ${SHA%?}"; do
   contains "usage [$args]: quotes the real primary checkout's script path, no cd" "$uout" "from any directory: bash '$test_primary/scripts/handover/chief-kit/ready-check.sh' <pr-number> <full-40-hex-head-sha>"
 done
 
-# --- 0. all-green PR: exit 0, READY-CHECK PASS, all six PASS lines ------
 reset_stubs
 : > "$GH_LOG"
 rc=0; out="$(run)" || rc=$?
@@ -45,7 +42,6 @@ contains "green: check 5 passes" "$out" "[PASS] 5."
 contains "green: check 6 passes" "$out" "[PASS] 6."
 contains "green: names the diff read as the chief's job" "$out" "stays the chief's own judgement"
 
-# An unreadable shared snapshot must fail every dependent check, not just head.
 reset_stubs
 STUB_SNAPSHOT_FAIL=1
 rc=0; out="$(run)" || rc=$?
@@ -54,7 +50,6 @@ for item in 1 2 3 5 6 7; do
     contains "unreadable snapshot: check $item fails" "$out" "[FAIL] $item."
 done
 
-# --- 1a. check 1 fails: head mismatch -----------------------------------
 reset_stubs
 STUB_HEAD=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 rc=0; out="$(run)" || rc=$?
@@ -62,14 +57,12 @@ check "head-mismatch: exit 1" "$rc" "1"
 contains "head-mismatch: check 1 fails" "$out" "[FAIL] 1."
 contains "head-mismatch: overall verdict" "$out" "READY-CHECK FAIL"
 
-# --- 1b. check 1 fails: mergeStateStatus not CLEAN ----------------------
 reset_stubs
 STUB_MSS=DIRTY
 rc=0; out="$(run)" || rc=$?
 check "dirty-merge: exit 1" "$rc" "1"
 contains "dirty-merge: check 1 fails" "$out" "[FAIL] 1."
 
-# --- 1c. check 1 fails: a head behind main says what to do --------------
 reset_stubs
 STUB_MSS=BEHIND
 rc=0; out="$(run)" || rc=$?
@@ -79,7 +72,6 @@ contains "behind-main: says merge origin/main into the branch" "$out" "git merge
 contains "behind-main: says to re-run at the new head" "$out" "re-run with the new head sha"
 contains "behind-main: says nothing to do when CLEAN and the head matches" "$out" "nothing to do when mergeStateStatus is CLEAN and the head matches"
 
-# --- 12a. check 12 fails: a stale anchor says to run from the primary checkout ---
 reset_stubs
 STALE_ANCHOR="$tmp/tp-stale"
 git clone -q "$TP_ANCHOR" "$STALE_ANCHOR"
@@ -93,7 +85,6 @@ contains "stale-anchor: says to pull the primary checkout" "$out" "pull the prim
 notcontains "stale-anchor: never sends the worker out of its worktree" "$out" "not from a worktree"
 notcontains "stale-anchor: the refusal prints no TRUST-PATH line" "$out" "TRUST-PATH:"
 
-# --- 12b-12d. check 12 run from a linked worktree, READY_CHECK_ANCHOR unset ---
 WT_PRIM="$tmp/wt-prim"; WT_LINKED="$tmp/wt-linked"
 git init -q --bare "$tmp/wt-origin.git"
 git init -q "$WT_PRIM"
@@ -134,7 +125,6 @@ contains "worktree-run stale primary: check 12 still refuses" "$out" "[FAIL] 12.
 contains "worktree-run stale primary: names the primary as the stale anchor" "$out" "the anchor $(cd "$WT_PRIM" && pwd -P) is behind origin"
 notcontains "worktree-run stale primary: the refusal prints no TRUST-PATH line" "$out" "TRUST-PATH:"
 
-# --- 2. check 2 fails: a red check in the rollup ------------------------
 reset_stubs
 STUB_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"FAILURE"}]'
 rc=0; out="$(run)" || rc=$?
@@ -142,23 +132,18 @@ check "red-check: exit 1" "$rc" "1"
 contains "red-check: check 2 fails" "$out" "[FAIL] 2."
 contains "red-check: names the offender" "$out" "build=COMPLETED/FAILURE"
 
-# --- 2b. check 2 fails: empty rollup (CI not registered yet) ------------
 reset_stubs
 STUB_ROLLUP='[]'
 rc=0; out="$(run)" || rc=$?
 check "empty-rollup: exit 1" "$rc" "1"
 contains "empty-rollup: check 2 fails" "$out" "[FAIL] 2. statusCheckRollup: no checks reported yet"
 
-# --- 2c. same check name CANCELLED earlier, SUCCESS later —
-# item 2 must PASS (judge the LATEST run per check identity, not any row) --
 reset_stubs
 STUB_ROLLUP='[{"name":"pr-title-lint","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-01-01T08:15:00Z","completedAt":"2026-01-01T08:19:58Z"},{"name":"pr-title-lint","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-01-01T08:24:00Z","completedAt":"2026-01-01T08:26:47Z"}]'
 rc=0; out="$(run)" || rc=$?
 check "superseded-cancelled: exit 0" "$rc" "0"
 contains "superseded-cancelled: check 2 passes on the later SUCCESS run" "$out" "[PASS] 2."
 
-# --- 2d. control: same name SUCCESS earlier, CANCELLED later — the later
-# run still governs, so item 2 FAILs ----------------------------------------
 reset_stubs
 STUB_ROLLUP='[{"name":"pr-title-lint","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-01-01T08:10:00Z","completedAt":"2026-01-01T08:12:00Z"},{"name":"pr-title-lint","status":"COMPLETED","conclusion":"CANCELLED","startedAt":"2026-01-01T08:20:00Z","completedAt":"2026-01-01T08:22:00Z"}]'
 rc=0; out="$(run)" || rc=$?
@@ -166,8 +151,6 @@ check "later-cancelled: exit 1" "$rc" "1"
 contains "later-cancelled: check 2 fails on the later run" "$out" "[FAIL] 2."
 contains "later-cancelled: names the latest run's detail" "$out" "pr-title-lint=COMPLETED/CANCELLED"
 
-# --- 2e. control: two DIFFERENT check names, one FAILURE — each keeps its
-# own verdict; grouping must not merge unrelated names ----------------------
 reset_stubs
 STUB_ROLLUP='[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"lint","status":"COMPLETED","conclusion":"FAILURE"}]'
 rc=0; out="$(run)" || rc=$?
@@ -241,8 +224,6 @@ contains "deadline: a stalled confirmation fails item 2 closed" "$out" "[FAIL] 2
 notcontains "deadline: a stalled confirmation prints no CodeRabbit WARN" "$out" "[WARN] 2. CodeRabbit"
 check "deadline: both stalled status reads are cut at 20 s each, run took ${crb_dt}s, under 50" "$((crb_dt < 50))" "1"
 
-# --- 2f. non-gating contexts: the exact-match list in scripts/lib/non-gating-contexts.txt.
-# Only the listed status context in ERROR: row 2 passes and names it ----------
 SNYK_ERR='{"context":"security/snyk (yotamleo)","state":"ERROR","createdAt":"2026-01-01T08:10:00Z"}'
 BUILD_OK='{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}'
 BUILD_RED='{"name":"build","status":"COMPLETED","conclusion":"FAILURE"}'
@@ -253,7 +234,6 @@ check "nongating-error-only: exit 0" "$rc" "0"
 contains "nongating-error-only: check 2 passes" "$out" "[PASS] 2."
 contains "nongating-error-only: check 2 names the skipped context" "$out" "security/snyk (yotamleo)=ERROR"
 
-# UNSTABLE with only the listed context failing: row 1 passes ----------------
 reset_stubs
 STUB_MSS=UNSTABLE
 STUB_ROLLUP="[$BUILD_OK,$SNYK_ERR]"
@@ -262,7 +242,6 @@ check "nongating-unstable: exit 0" "$rc" "0"
 contains "nongating-unstable: check 1 passes" "$out" "[PASS] 1."
 contains "nongating-unstable: check 1 names the context" "$out" "security/snyk (yotamleo)"
 
-# An unlisted failure still fails, with or without the listed one ------------
 reset_stubs
 STUB_ROLLUP="[$BUILD_RED,$SNYK_ERR]"
 rc=0; out="$(run)" || rc=$?
@@ -273,7 +252,6 @@ fail2="$(printf '%s\n' "$out" | grep -F '[FAIL] 2.' || true)"
 contains "nongating-plus-unlisted-red: the check 2 line was extracted" "$fail2" "[FAIL] 2."
 notcontains "nongating-plus-unlisted-red: the listed context is not an offender" "$fail2" "security/snyk"
 
-# A CheckRun that shares the listed name is a different check and still gates --
 SNYK_CHECKRUN='{"name":"security/snyk (yotamleo)","status":"COMPLETED","conclusion":"FAILURE"}'
 reset_stubs
 STUB_ROLLUP="[$BUILD_OK,$SNYK_CHECKRUN]"
@@ -282,7 +260,6 @@ check "nongating-checkrun-same-name: exit 1" "$rc" "1"
 contains "nongating-checkrun-same-name: check 2 fails" "$out" "[FAIL] 2."
 contains "nongating-checkrun-same-name: names the check run" "$out" "security/snyk (yotamleo)=COMPLETED/FAILURE"
 
-# UNSTABLE with an unlisted failure fails row 1 ------------------------------
 reset_stubs
 STUB_MSS=UNSTABLE
 STUB_ROLLUP="[$BUILD_RED,$SNYK_ERR]"
@@ -290,7 +267,6 @@ rc=0; out="$(run)" || rc=$?
 check "unstable-unlisted-red: exit 1" "$rc" "1"
 contains "unstable-unlisted-red: check 1 fails" "$out" "[FAIL] 1."
 
-# UNSTABLE with nothing non-green to explain it fails row 1 ------------------
 reset_stubs
 STUB_MSS=UNSTABLE
 STUB_ROLLUP="[$BUILD_OK]"
@@ -298,7 +274,6 @@ rc=0; out="$(run)" || rc=$?
 check "unstable-all-green: exit 1" "$rc" "1"
 contains "unstable-all-green: check 1 fails" "$out" "[FAIL] 1."
 
-# Exact match only: a longer or shorter name is a normal check ---------------
 for ctx in 'security/snyk (yotamleo) extra' 'security/snyk' 'x security/snyk (yotamleo)'; do
     reset_stubs
     STUB_MSS=UNSTABLE
@@ -309,17 +284,12 @@ for ctx in 'security/snyk (yotamleo) extra' 'security/snyk' 'x security/snyk (yo
     contains "lookalike [$ctx]: check 2 fails" "$out" "[FAIL] 2."
 done
 
-# The listed context alone proves nothing: no real check, no pass ------------
 reset_stubs
 STUB_ROLLUP="[$SNYK_ERR]"
 rc=0; out="$(run)" || rc=$?
 check "nongating-only-rollup: exit 1" "$rc" "1"
 contains "nongating-only-rollup: check 2 fails" "$out" "[FAIL] 2."
 
-# --- 2f. control: same name in two different workflows, one FAILURE — a
-# different workflowName means a different identity, so the earlier failing
-# workflow's run must not be superseded by the other workflow's later
-# success (a grouping-by-name-only bug would hide this) ---------------------
 reset_stubs
 STUB_ROLLUP='[{"name":"test","workflowName":"CI-B","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-01-01T08:00:00Z","completedAt":"2026-01-01T08:02:00Z"},{"name":"test","workflowName":"CI-A","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-01-01T08:05:00Z","completedAt":"2026-01-01T08:07:00Z"}]'
 rc=0; out="$(run)" || rc=$?
@@ -327,8 +297,6 @@ check "same-name-two-workflows: exit 1" "$rc" "1"
 contains "same-name-two-workflows: check 2 fails" "$out" "[FAIL] 2."
 contains "same-name-two-workflows: names the failing workflow's run" "$out" "test=COMPLETED/FAILURE"
 
-# --- 2g. control: an in-progress later run after an earlier SUCCESS — the
-# later, unfinished run governs, so item 2 FAILs ----------------------------
 reset_stubs
 STUB_ROLLUP='[{"name":"pr-title-lint","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-01-01T08:10:00Z","completedAt":"2026-01-01T08:12:00Z"},{"name":"pr-title-lint","status":"IN_PROGRESS","conclusion":null,"startedAt":"2026-01-01T08:20:00Z"}]'
 rc=0; out="$(run)" || rc=$?
@@ -336,11 +304,6 @@ check "later-in-progress: exit 1" "$rc" "1"
 contains "later-in-progress: check 2 fails on the still-running later run" "$out" "[FAIL] 2."
 contains "later-in-progress: names the in-progress run" "$out" "pr-title-lint=IN_PROGRESS/null"
 
-# --- 2h. control: a later QUEUED run (no startedAt/completedAt at all) after
-# an earlier timestamped SUCCESS — a run that has not started yet has no
-# timestamp to lose a max_by comparison with, so it must still govern and
-# item 2 FAILs (an untimed later run must not lose to an
-# earlier timestamped one) --------------------------------------------------
 reset_stubs
 STUB_ROLLUP='[{"name":"pr-title-lint","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-01-01T08:10:00Z","completedAt":"2026-01-01T08:12:00Z"},{"name":"pr-title-lint","status":"QUEUED","conclusion":null}]'
 rc=0; out="$(run)" || rc=$?
@@ -348,11 +311,6 @@ check "later-queued-untimed: exit 1" "$rc" "1"
 contains "later-queued-untimed: check 2 fails on the still-queued later run" "$out" "[FAIL] 2."
 contains "later-queued-untimed: names the queued run" "$out" "pr-title-lint=QUEUED/null"
 
-# --- 2i. superseded runs: a green fresh run clears an old run's rows that
-# the fresh run never re-reports. The rows are PR 4277's real rollup at
-# head 212754674539 (CI runs 41005958845 and 41057072476 failed lint, 41059698017
-# is green; fail-fast-lint only runs when lint fails, so the green run reports no
-# row under that name). Repo slug rewritten to acme/repo. ----------------------
 R4277='[{"completedAt":"2026-10-30T05:02:41Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/repo/actions/runs/41005958845/job/123900901871","name":"plan","startedAt":"2026-10-30T05:00:31Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T12:42:09Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/repo/actions/runs/41057072476/job/124067191535","name":"plan","startedAt":"2026-10-30T12:40:12Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T13:03:12Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/repo/actions/runs/41059698017/job/124076049152","name":"plan","startedAt":"2026-10-30T13:00:38Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T05:12:41Z","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/repo/actions/runs/41005958845/job/123900901660","name":"lint","startedAt":"2026-10-30T05:00:32Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T12:55:10Z","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/repo/actions/runs/41057072476/job/124067191570","name":"lint","startedAt":"2026-10-30T12:40:13Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T13:15:56Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/repo/actions/runs/41059698017/job/124076049669","name":"lint","startedAt":"2026-10-30T13:00:39Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T05:12:46Z","conclusion":"CANCELLED","detailsUrl":"https://github.com/acme/repo/actions/runs/41005958845/job/123904504863","name":"fail-fast-lint","startedAt":"2026-10-30T05:12:43Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T12:55:16Z","conclusion":"CANCELLED","detailsUrl":"https://github.com/acme/repo/actions/runs/41057072476/job/124073676920","name":"fail-fast-lint","startedAt":"2026-10-30T12:55:12Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T05:14:09Z","conclusion":"CANCELLED","detailsUrl":"https://github.com/acme/repo/actions/runs/41005958845/job/123904939618","name":"(!(github.event_name == '\''pull_request'\'' && github.event.action == '\''labeled'\'') || (github.event.label.name == (vars.CI_GO_LABEL || '\''ci:go'\'') && vars.CI_GO_GATE == '\''on'\'')) && '\''fail-fast-shell-unit-shard'\'' || '\''fail-fast-shell-unit-shard (deferred)'\''","startedAt":"2026-10-30T05:14:09Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T12:56:15Z","conclusion":"CANCELLED","detailsUrl":"https://github.com/acme/repo/actions/runs/41057072476/job/124074152290","name":"(!(github.event_name == '\''pull_request'\'' && github.event.action == '\''labeled'\'') || (github.event.label.name == (vars.CI_GO_LABEL || '\''ci:go'\'') && vars.CI_GO_GATE == '\''on'\'')) && '\''fail-fast-shell-unit-shard'\'' || '\''fail-fast-shell-unit-shard (deferred)'\''","startedAt":"2026-10-30T12:56:16Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T13:23:40Z","conclusion":"SKIPPED","detailsUrl":"https://github.com/acme/repo/actions/runs/41059698017/job/124086698085","name":"(!(github.event_name == '\''pull_request'\'' && github.event.action == '\''labeled'\'') || (github.event.label.name == (vars.CI_GO_LABEL || '\''ci:go'\'') && vars.CI_GO_GATE == '\''on'\'')) && '\''fail-fast-shell-unit-shard'\'' || '\''fail-fast-shell-unit-shard (deferred)'\''","startedAt":"2026-10-30T13:23:41Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T05:14:22Z","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/repo/actions/runs/41005958845/job/123904938080","name":"shell-unit (ubuntu-latest)","startedAt":"2026-10-30T05:14:10Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T12:56:29Z","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/repo/actions/runs/41057072476/job/124074150849","name":"shell-unit (ubuntu-latest)","startedAt":"2026-10-30T12:56:17Z","status":"COMPLETED","workflowName":"CI"},{"completedAt":"2026-10-30T13:25:17Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/acme/repo/actions/runs/41059698017/job/124086694892","name":"shell-unit (ubuntu-latest)","startedAt":"2026-10-30T13:23:42Z","status":"COMPLETED","workflowName":"CI"}]'
 FFL='fail-fast-lint=COMPLETED/CANCELLED'
 reset_stubs
@@ -360,47 +318,38 @@ STUB_ROLLUP="$R4277"
 rc=0; out="$(run)" || rc=$?
 check "4277-real-rollup: exit 0" "$rc" "0"
 contains "4277-real-rollup: check 2 passes" "$out" "[PASS] 2."
-# the snapshot query must ask for each CheckRun's detailsUrl, or the run id is never readable
 contains "4277-real-rollup: the snapshot query requests detailsUrl" "$(cat "$GH_LOG")" "completedAt detailsUrl checkSuite"
 
-# a newer run that is wholly skipped (the ci:go label) supersedes nothing
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if (.detailsUrl | contains("/runs/41059698017/")) then .conclusion = "SKIPPED" else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "newer-run-wholly-skipped: exit 1" "$rc" "1"
 contains "newer-run-wholly-skipped: the old cancelled fail-fast row stays judged" "$out" "$FFL"
 
-# a newer run still in progress supersedes nothing
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if (.detailsUrl | contains("/runs/41059698017/")) and .name == "lint" then .status = "IN_PROGRESS" | .conclusion = "" else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "newer-run-in-progress: exit 1" "$rc" "1"
 contains "newer-run-in-progress: the old cancelled fail-fast row stays judged" "$out" "$FFL"
 
-# a newer run that failed supersedes nothing
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if (.detailsUrl | contains("/runs/41059698017/")) and .name == "plan" then .conclusion = "FAILURE" else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "newer-run-failed: exit 1" "$rc" "1"
 contains "newer-run-failed: the old cancelled fail-fast row stays judged" "$out" "$FFL"
 
-# a row with no readable run id stays judged
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if .name == "fail-fast-lint" then del(.detailsUrl) else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "row-without-run-id: exit 1" "$rc" "1"
 contains "row-without-run-id: the cancelled fail-fast row stays judged" "$out" "$FFL"
 
-# a newer green run of ANOTHER workflow supersedes nothing
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if (.detailsUrl | contains("/runs/41059698017/")) then .workflowName = "Other" else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "newer-run-other-workflow: exit 1" "$rc" "1"
 contains "newer-run-other-workflow: the old cancelled fail-fast row stays judged" "$out" "$FFL"
 
-# only a COMPLETED/CANCELLED row is dropped: a re-run of a LOWER run id (later
-# startedAt, lower id) that is still running or failed must not hide behind the
-# higher run id's green rows
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if (.detailsUrl | contains("/runs/41005958845/")) and .name == "plan" then .startedAt = "2026-10-30T14:00:00Z" | .status = "IN_PROGRESS" | .conclusion = "" else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
@@ -412,29 +361,24 @@ rc=0; out="$(run)" || rc=$?
 check "lower-run-rerun-failure: exit 1" "$rc" "1"
 contains "lower-run-rerun-failure: the failed row stays judged" "$out" "plan=COMPLETED/FAILURE"
 
-# a green newer run with a narrower job set (it never re-reports lint) leaves the
-# older run's FAILURE row judged
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(select((.detailsUrl | contains("/runs/41059698017/")) and .name == "lint" | not))' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "newer-run-narrower-job-set: exit 1" "$rc" "1"
 contains "newer-run-narrower-job-set: the older failed lint row stays judged" "$out" "lint=COMPLETED/FAILURE"
 
-# a detailsUrl that is not an actions job URL carries no run id: the row stays judged
 reset_stubs
 STUB_ROLLUP="$(jq -c 'map(if .name == "fail-fast-lint" then .detailsUrl = "https://github.com/acme/repo/actions/runs/abc/job/1" else . end)' <<< "$R4277")"
 rc=0; out="$(run)" || rc=$?
 check "malformed-details-url: exit 1" "$rc" "1"
 contains "malformed-details-url: the cancelled fail-fast row stays judged" "$out" "$FFL"
 
-# --- 3. check 3 fails: unresolved review threads > 0 --------------------
 reset_stubs
 STUB_UNRESOLVED=2
 rc=0; out="$(run)" || rc=$?
 check "unresolved-threads: exit 1" "$rc" "1"
 contains "unresolved-threads: check 3 fails" "$out" "[FAIL] 3. unresolved review threads = 2"
 
-# --- 3 fresh. the decision reads the PR live, never a same-head cached snapshot ---
 reset_stubs
 RUN_CACHE=$(mktemp -d "$tmp/cache.XXXXXX") || exit 1
 STUB_UNRESOLVED=1
@@ -456,7 +400,6 @@ check "stale-cache-thread-opened: exit 1" "$rc" "1"
 contains "stale-cache-thread-opened: check 3 fails" "$out" "[FAIL] 3. unresolved review threads = 1"
 RUN_CACHE=
 
-# --- 4. check 4 fails: no ledger row for this head ----------------------
 reset_stubs
 seed_ledger_missing
 rc=0; out="$(run)" || rc=$?
@@ -464,7 +407,6 @@ check "no-ledger-row: exit 1" "$rc" "1"
 contains "no-ledger-row: check 4 fails" "$out" "[FAIL] 4."
 seed_ledger_ok
 
-# A session-authored ok row is not evidence that a critic reviewed the head.
 reset_stubs
 saved_sha="$SHA"
 SHA=$(git -C "$REPO" rev-parse HEAD)
@@ -505,15 +447,12 @@ for kind in evidence judge-go; do
     unset STUB_PR_BRANCH
 done
 
-# --- 4b. check 4 takes the audit row a signed judge GO leaves:
-# kind=judge-go, status ok, source=judge:<qid>/<name>, at the exact head.
 reset_stubs
 printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/himmel-100-thing","head":"%s","status":"ok","source":"judge:q1/judge"}\n' "$SHA" > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "judge-go-row: exit 0" "$rc" "0"
 contains "judge-go-row: check 4 passes" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok"
 
-# --- 4c. a judge-go row at a DIFFERENT head buys nothing -----------------
 printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"b","head":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef","status":"ok","source":"judge:q1/judge"}\n' > "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "judge-go-other-head: exit 1" "$rc" "1"
@@ -535,8 +474,6 @@ check "carry-row-other-branch: exit 1" "$rc" "1"
 contains "carry-row-other-branch: check 4 fails" "$out" "[FAIL] 4."
 seed_ledger_ok
 
-# --- 4d. Guards for the rows the docs-audit lane leaves: its critic's row passes,
-# no record or an unavailable critic fails.
 reset_stubs
 : > "$LEDGER"
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
@@ -552,7 +489,6 @@ rc=0; out="$(run)" || rc=$?
 check "no-review-record: exit 1" "$rc" "1"
 contains "no-review-record: check 4 fails" "$out" "[FAIL] 4."
 
-# The critic out of quota leaves only the inline audit and an unavailable row.
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
     --branch feat/himmel-100-thing --head "$SHA" --model claude --status ok) || exit 1
 (cd "$REPO" && CR_LEDGER="$LEDGER" bash "$HERE/../../cr/ledger-append.sh" avail \
@@ -562,21 +498,18 @@ check "docs-audit critic-unavailable: exit 1" "$rc" "1"
 contains "docs-audit critic-unavailable: check 4 fails" "$out" "[FAIL] 4."
 seed_ledger_ok
 
-# --- 5a. check 5 fails: sensitive files, no Platforms tested trailer ----
 reset_stubs
 STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Security reviewed: manual"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "missing-platforms: exit 1" "$rc" "1"
 contains "missing-platforms: check 5 fails" "$out" "missing 'Platforms tested:'"
 
-# --- 5b. check 5 fails: non-docs files, no Security reviewed trailer ----
 reset_stubs
 STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux"},{"messageHeadline":"fix(x): [HIMMEL-2] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 check "missing-security: exit 1" "$rc" "1"
 contains "missing-security: check 5 fails" "$out" "missing 'Security reviewed:'"
 
-# --- 5c. docs-only PR needs neither trailer ------------------------------
 reset_stubs
 STUB_FILES="docs/handover/running-a-chief.md"
 STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""}]'
@@ -584,7 +517,6 @@ rc=0; out="$(run)" || rc=$?
 check "docs-only: exit 0" "$rc" "0"
 contains "docs-only: check 5 passes" "$out" "[PASS] 5."
 
-# --- 5c2. Markdown/text under scripts/ needs no Platforms ---
 reset_stubs
 STUB_FILES="scripts/telegram/README.md"
 STUB_COMMITS='[{"messageHeadline":"docs: [HIMMEL-1] note","messageBody":""}]'
@@ -608,7 +540,6 @@ rc=0; out="$(run)" || rc=$?
 check "scripts-mixed: exit 1" "$rc" "1"
 contains "scripts-mixed: check 5 fails" "$out" "missing 'Platforms tested:'"
 
-# --- 5d. check 5 fails: PR files unreadable (API call failed) -----------
 reset_stubs
 STUB_FILES_FAIL=1
 rc=0; out="$(run)" || rc=$?
@@ -667,7 +598,6 @@ rc=0; out="$(run)" || rc=$?
 check "incident-shape: exit 1" "$rc" "1"
 contains "incident-shape: check 5 names security" "$out" "missing 'Security reviewed:'"
 
-# --- 6. check 6 fails: a commit subject with no ticket ID ---------------
 reset_stubs
 STUB_COMMITS='[{"messageHeadline":"feat(x): [HIMMEL-1] add thing","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"messageHeadline":"fix(x): tweak with no ticket","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
@@ -693,8 +623,6 @@ STUB_COMMITS='[{"messageHeadline":"feat(x): a genuine subject that really ends i
 rc=0; out="$(run)" || rc=$?
 contains "truncated-subject: a body without the continuation marker is not joined" "$out" "[FAIL] 6."
 
-# --- 6b. a merge commit (>1 parent) is exempt from check 6,
-# even though its subject carries no ticket ID -------------------------
 reset_stubs
 MERGE_OID=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 STUB_FILES="docs/handover/running-a-chief.md"
@@ -708,8 +636,6 @@ rc=0; out="$(run)" || rc=$?
 check "merge-commit exempt: exit 0" "$rc" "0"
 contains "merge-commit exempt: check 6 passes" "$out" "[PASS] 6."
 
-# --- 6c. an unticketed NON-merge commit still fails check 6 even when a
-# merge commit is present elsewhere in the range ------------------------
 reset_stubs
 STUB_MERGE_OIDS="$MERGE_OID"
 STUB_COMMITS='[{"oid":"'"$MERGE_OID"'","messageHeadline":"Merge remote-tracking branch '"'"'origin/main'"'"' into fix/x","messageBody":""},{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(x): tweak with no ticket","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"}]'
@@ -718,15 +644,11 @@ check "merge-plus-unticketed: exit 1" "$rc" "1"
 contains "merge-plus-unticketed: check 6 fails" "$out" "[FAIL] 6."
 contains "merge-plus-unticketed: names the offending subject, not the merge" "$out" "tweak with no ticket"
 
-# --- 6d. an EXTERNAL PR author's unkeyed commits pass check 6
-# when the PR title is keyed (the squash lands the title); internal, bot,
-# unkeyed-title and unreadable-input cases keep the FAIL -----------------
 EXT_ALLOW="$tmp/ticket-id-internal-authors.txt"
 printf '# test allowlist\nyotamleo\n' > "$EXT_ALLOW"
 export TICKET_ID_INTERNAL_AUTHORS_FILE="$EXT_ALLOW"
 EXT_COMMITS='[{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(hooks): [SCRUM-1] [#4078] one","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"222222222222222222222222222222222222222b","messageHeadline":"fix(hooks): [SCRUM-1] [#4078] two","messageBody":""},{"oid":"333333333333333333333333333333333333333c","messageHeadline":"test(hooks): [SCRUM-1] [#4079] three","messageBody":""}]'
 
-# (i) the 4100-shaped fixture: external author, unkeyed commits, keyed title
 reset_stubs
 STUB_AUTHOR=Goomal STUB_PR_TITLE='fix(hooks): [HIMMEL-100] thing' STUB_COMMITS="$EXT_COMMITS"
 rc=0; out="$(run)" || rc=$?
@@ -734,32 +656,27 @@ contains "external-author keyed title: check 6 passes" "$out" "[PASS] 6."
 contains "external-author keyed title: exemption line is not silent" "$out" "external contributor and the PR title carries a ticket ID"
 contains "external-author keyed title: names the author" "$out" "PR author Goomal"
 
-# (ii) same author and commits, UNKEYED title: the title is what lands
 STUB_PR_TITLE='fix(hooks): a title with no ticket'
 rc=0; out="$(run)" || rc=$?
 contains "external-author unkeyed title: check 6 fails" "$out" "[FAIL] 6."
 
-# (iii) the worker row: internal author, unkeyed commit, keyed title
 STUB_AUTHOR=yotamleo STUB_PR_TITLE='fix(hooks): [HIMMEL-100] thing'
 rc=0; out="$(run)" || rc=$?
 contains "internal-author keyed title: check 6 fails" "$out" "[FAIL] 6."
 contains "internal-author keyed title: names the subject" "$out" "[#4078] one"
 
-# (iv) external author, a merge commit plus keyed commits: still passes
 MERGE_OID=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 STUB_AUTHOR=Goomal STUB_MERGE_OIDS="$MERGE_OID"
 STUB_COMMITS='[{"oid":"'"$MERGE_OID"'","messageHeadline":"Merge remote-tracking branch '"'"'origin/main'"'"' into fix/x","messageBody":"Platforms tested: linux\nSecurity reviewed: manual"},{"oid":"111111111111111111111111111111111111111a","messageHeadline":"fix(x): [HIMMEL-1] tweak","messageBody":""}]'
 rc=0; out="$(run)" || rc=$?
 contains "external-author merge + keyed: check 6 passes" "$out" "[PASS] 6. every commit subject carries a ticket ID"
 
-# (v) fail closed: empty author, unreadable allowlist
 STUB_COMMITS="$EXT_COMMITS"; unset STUB_MERGE_OIDS
 rc=0; out="$(STUB_AUTHOR_EMPTY=1 run)" || rc=$?
 contains "empty author: check 6 fails closed" "$out" "[FAIL] 6."
 rc=0; out="$(TICKET_ID_INTERNAL_AUTHORS_FILE="$tmp/no-such-allowlist" run)" || rc=$?
 contains "unreadable allowlist: check 6 fails closed" "$out" "[FAIL] 6."
 
-# (vi) a bot author never takes the exemption
 STUB_AUTHOR=dependabot
 rc=0; out="$(run)" || rc=$?
 contains "bot author: check 6 fails" "$out" "[FAIL] 6."
@@ -768,9 +685,6 @@ rc=0; out="$(run)" || rc=$?
 contains "app/ bot author: check 6 fails" "$out" "[FAIL] 6."
 unset TICKET_ID_INTERNAL_AUTHORS_FILE
 
-# --- 7. ticket coverage. The PR body needs a `## Ticket coverage`
-# section, one line per ask, each `done` or `deferred → <KEY>`; a deferred key
-# must exist and be open. A Jira error reads UNKNOWN, never PASS. ------------
 reset_stubs
 rc=0; out="$(run)" || rc=$?
 contains "coverage all-done: check 7 passes" "$out" "[PASS] 7."
@@ -874,7 +788,6 @@ STUB_BODY='## Ticket coverage\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage empty section: exit 1" "$rc" "1"
 
-# `done` must be the line's terminal disposition, not a substring
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: not done\n'
 rc=0; out="$(run)" || rc=$?
@@ -891,14 +804,12 @@ STUB_BODY='## Ticket coverage\n- ask one: done.\n- ask two: **done**\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage 'done.' / bold done: exit 0" "$rc" "0"
 
-# a successful jira get with a blank status is UNKNOWN, never open
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-54\n'
 rc=0; out="$(run)" || rc=$?
 check "coverage blank jira status: exit 1" "$rc" "1"
 contains "coverage blank jira status: reads UNKNOWN" "$out" "UNKNOWN"
 
-# a deferral must also END the line, and a delimiter-free jira reply is not a status
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50 pending verification\n'
 seed_deferral HIMMEL-50
@@ -926,7 +837,6 @@ contains "only 7 clean body: check 7 passes" "$out" "[PASS] 7."
 contains "only 7 clean body: says PASS" "$out" "COVERAGE-LINT PASS"
 notcontains "only 7 clean body: runs no other check" "$out" "[PASS] 1."
 
-# checks 1-6 must not gate it: a head the stub does not know is irrelevant here
 reset_stubs
 STUB_HEAD=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef STUB_UNRESOLVED=3
 rc=0; out="$(run7)" || rc=$?
@@ -943,13 +853,9 @@ contains "only 7 trailing text: prints the deferred shape" "$out" "- <ask>: defe
 contains "only 7 trailing text: says marker LAST" "$out" "marker LAST"
 contains "only 7 trailing text: says FAIL" "$out" "COVERAGE-LINT FAIL"
 
-# --- 7c. (slice S4a of the in-progress drift fixes) `- <ask>: owed → chief|operator by YYYY-MM-DD` is a third accepted shape. Item 7 holds no owed
-# grammar: it pipes each owed line alone to the anchor's scripts/lib/pr_remainder.py and checks only the window, today to today
-# plus 14 days. Every row pins TICKET_STATUS_NOW to one epoch computed here, and every date derives from it.
 O_READER="$(cd "$(dirname "$SCRIPT")/../../.." && pwd)/scripts/lib/pr_remainder.py"
 o_ar='\xe2\x86\x92'
 o_body() { printf '## Ticket coverage\\n- ask one: done\\n- %s\\n' "$1"; }
-# the BSD `date` shim (copied from test-status-drift.sh): -d is refused, -j -f '%Y-%m-%d' rolls the day over, -r <epoch> and every other form go to the real date
 o_bsdpath=$PATH
 if date -u -d 2026-01-01 +%s >/dev/null 2>&1; then # gnu-ok: the probe itself, the shim below needs a GNU date
     mkdir -p "$tmp/bsd"
@@ -987,7 +893,7 @@ EOS
     export BSD_SHIM_REAL_DATE
     o_bsdpath="$tmp/bsd:$PATH"
 fi
-o7() { # <name> <exit> <body-line> [PATH]: one owed line through --only 7 with the clock pinned
+o7() {
     reset_stubs
     STUB_BODY="$(o_body "$3")"
     rc=0; out="$(TICKET_STATUS_NOW=${O_NOW_ROW:-$O_NOW} PATH="${4:-$PATH}" run7)" || rc=$?
@@ -1007,21 +913,17 @@ o7 "9561 S4a 7c: yesterday fails" 1 "x: owed $o_ar chief by $(o_day -1)"
 o7 "9561 S4a 7c: 15 days out fails" 1 "x: owed $o_ar chief by $(o_day 15)"
 o7 "9561 S4a 7c: 15 days out fails under the BSD date shim" 1 "x: owed $o_ar chief by $(o_day 15)" "$o_bsdpath"
 contains "9561 S4a 7c: a failing owed line prints the owed shape" "$out" "owed → chief|operator|proof by YYYY-MM-DD"
-# item 7 never reads TICKET_STATUS_AWAIT_MAX: the window is a fixed 14 days
 TICKET_STATUS_AWAIT_MAX=7d o7 "9561 S4a 7c: AWAIT_MAX=7d does not shrink the window (10 days out passes)" 0 "x: owed $o_ar chief by $(o_day 10)"
 TICKET_STATUS_AWAIT_MAX=30d o7 "9561 S4a 7c: AWAIT_MAX=30d does not widen the window (15 days out fails)" 1 "x: owed $o_ar chief by $(o_day 15)"
-# the seam: the clock 20 days back makes real today + 2 more than 14 days out
 O_NOW_ROW=$((O_NOW - 20 * 86400)) o7 "9561 S4a 7c: item 7 reads TICKET_STATUS_NOW, not the wall clock" 1 "x: owed $o_ar chief by $(o_day 2)"
 O_NOW_ROW=$((O_NOW - 20 * 86400)) o7 "9561 S4a 7c: the seam row's control: a date inside the seam window passes" 0 "x: owed $o_ar chief by $(o_day -19)"
 O_NOW_ROW="0$O_NOW" o7 "9561 S4a 7c: a clock with a leading zero is read as decimal, so a date 20 days out still fails" 1 "x: owed $o_ar chief by $(o_day 20)"
 O_NOW_ROW="0$O_NOW" o7 "9561 S4a 7c: a clock with a leading zero is read as decimal, so a date 2 days out passes" 0 "x: owed $o_ar chief by $(o_day 2)"
-# a date that prints no epoch leaves item 7 no clock: it fails closed instead of skipping the check
 mkdir -p "$tmp/nodate"
 printf '#!/usr/bin/env bash\ncase "$*" in *+%%s*) exit 0 ;; esac\nexec %s "$@"\n' "$(command -v date)" > "$tmp/nodate/date"
 chmod +x "$tmp/nodate/date"
 O_NOW_ROW=x o7 "9561 S4a 7c: a date that prints no epoch fails item 7 closed" 1 "x: owed $o_ar chief by $(o_day 2)" "$tmp/nodate:$PATH"
 contains "9561 S4a 7c: the no-epoch failure says the window cannot be computed" "$out" "cannot compute the owed window"
-# agreement (spec S5-1): item 7 decides an owed line's shape only by what the reader says of that line alone
 o_d=$(o_day 3)
 for o_pair in "owed $o_ar operator by $o_d|operator" "owed -> operator by $o_d|operator" "owed  $o_ar  operator  by  $o_d|operator" \
     "owed $o_ar\\toperator by $o_d|operator" "OWED $o_ar Operator By $o_d|operator" "Owed->chief by $o_d|chief"; do
@@ -1039,7 +941,7 @@ for o_pair in "owed $o_ar bob by $o_d|remaining" "owed $o_ar chief by 2026-02-30
     check "9561 S4a 7c agree: the reader reads '$o_line' as $o_kind, never owed" "$o_said" ok
 done
 
-o7raw() { # <name> <exit> <body escapes>: a whole body, one line a section the awk cuts away from the owed line
+o7raw() {
     reset_stubs
     STUB_BODY="$3"
     rc=0; out="$(TICKET_STATUS_NOW=$O_NOW run7)" || rc=$?
@@ -1082,7 +984,6 @@ contains "10656 F1a: says the owed line is not accepted" "$out" "owed line is no
 notcontains "10656 F1a: no whole-body read failure" "$out" "cannot read the body's owed line"
 o7raw "10656 F1b: owed prose outside the coverage section passes" 0 "## Summary\\nowed $o_ar chief by 2000-01-01\\n\\n## Ticket coverage\\n- a: done\\n"
 
-# the full run prints the same shape message on the same failure
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done pending verification\n'
 rc=0; out="$(run)" || rc=$?
@@ -1091,9 +992,6 @@ contains "full run trailing text: prints the accepted shape" "$out" "- <ask>: do
 rc=0; out="$(cd "$REPO" && HIMMEL_REPO="$REPO" bash "$SCRIPT" --only 6 "$PR" 2>&1)" || rc=$?
 check "only 6 refused: exit 2" "$rc" "2"
 
-# --- 7c. the CR ledger's deferred_to rows for the PR head must agree with the
-# body's coverage deferrals, and a deferral target the PR's own ticket links to
-# is accepted without a residual label. ------------------------------------
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
 seed_deferral HIMMEL-200

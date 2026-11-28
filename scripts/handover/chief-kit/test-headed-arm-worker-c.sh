@@ -27,8 +27,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
-# Row 48f reads the konsole env-record of a --lane claudex launch. This is that launch, the one section 16 of
-# test-headed-arm-worker.sh asserts on, run here so the record exists in this part; a launch that left no record fails the part.
 d16="$tmp/c16"; mk_launch_stubs "$d16" "PROJ-5555-worker"; mkdir -p "$tmp/repo16"
 IMPL_GUARD_OK='' \
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
@@ -39,25 +37,18 @@ WORKER_SESSION_REPO="$tmp/repo16" HEADED_ARM_LOCK_DIR="$d16/locks" HEADED_ARM_PR
   bash "$SCRIPT" --lane claudex --no-profile "PROJ-5555-worker" "some/doc.md" "$d16/signal-never" "$PAST" "$d16/log" >/dev/null 2>&1 || true
 wait_record "$d16" || true
 [ -s "$d16/env-record" ] || { echo "FAIL - the --lane claudex launch that row 48f reads left no env-record"; fails=$((fails+1)); }
-# What the earlier parts leave behind for the rows below (their definitions are in testlib-headed-arm-worker.sh).
 haw_ready26_env
 haw_consult_env
 haw_fx_38
 haw_fx_39
-# the consult repo section 41 of test-headed-arm-worker-b.sh builds: the --dry-run --consult launches of the memory-cap rows run against it
 mkdir -p "$tmp/repo41c/.claude" "$tmp/repo41c/docs"; : > "$tmp/repo41c/docs/in-repo-consult.md"
 
-# --- 42. A doc whose resume_cwd names a worker worktree path
-# (.../.claude/worktrees/<type>+<slug>) that is not an existing git worktree is
-# refused with exit 2, on --dry-run and a real launch alike, and the refusal
-# prints the exact create command. An existing worktree launches; a doc with no
-# resume_cwd and a non-worktree scratch path (judge scratch) are unaffected.
 repo42="$tmp/repo42"; mkdir -p "$repo42/.claude/worktrees"
 git -C "$repo42" init -q
 git -C "$repo42" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$repo42" worktree add -q -b feat/worker-42 "$repo42/.claude/worktrees/feat+worker-42"
 mkdir -p "$repo42/.claude/worktrees/fix+plain-dir"
-dry42() { # <resume_cwd> -> sets rc42/out42
+dry42() {
   printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$1" > "$tmp/c42-doc.md"
   rc42=0
   out42="$(bash "$SCRIPT" --dry-run --no-profile PROJ-42-worker "$tmp/c42-doc.md" /tmp/nosig 99999999999 "$tmp/c42.log" claude-sonnet-5 2>&1)" || rc42=$?
@@ -124,9 +115,6 @@ else
   echo "ok - 42f a refused launch never reaches the launcher"
 fi
 
-# --- 43. each real launch mints a session uuid, records it in the
-# doc's front matter (session_ids:, appended on a relaunch) and hands it to the
-# shim, which passes it to claude as --session-id.
 uuid_re='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 doc43="$tmp/PROJ-43-N43-sid-2026-10-07.md"
 printf -- '---\ntemplate_version: 3\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n\n# body\n\n## Results\n- 10:00 LIVE body line\n' > "$doc43"
@@ -164,8 +152,6 @@ check "43g the shim passes WORKER_SESSION_ID as --session-id" \
   "--session-id 22222222-2222-2222-2222-222222222222 "
 check "43h the shim adds nothing without a session id" \
   "$(env -u WORKER_SESSION_ID WORKER_SESSION_CLAUDE_BIN="$shim43" bash "$HERE/../../lanes/worker-claude-launcher.sh" -n x | tr '\n' ' ')" "-n x "
-# A symlinked doc is never replaced by the temp file's mv (the link would
-# become a plain copy): no id is recorded and the link survives.
 lnk43t="$tmp/PROJ-43-N45-target.md"
 printf -- '---\ntemplate_version: 3\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n\n# body\n\n## Results\n- 10:00 LIVE x\n' > "$lnk43t"
 lnk43="$tmp/PROJ-43-N45-link.md"; ln -s "$lnk43t" "$lnk43"
@@ -175,7 +161,6 @@ wait_record "$d43l" || true
 check "43i0 the symlinked-doc launch reached the launcher" "$([ -s "$d43l/record" ] && echo yes)" "yes"
 check "43i a symlinked doc stays a symlink" "$([ -L "$lnk43" ] && echo link)" "link"
 check "43j a symlinked doc's target is left untouched" "$(grep -c '^session_ids:' "$lnk43t")" "0"
-# The rewrite keeps the doc's mode (the temp file would otherwise take the umask).
 mode43="$tmp/PROJ-43-N46-mode.md"
 printf -- '---\ntemplate_version: 3\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n\n# body\n\n## Results\n- 10:00 LIVE x\n' > "$mode43"; chmod 600 "$mode43"
 d43m="$tmp/c43-m"; mk_launch_stubs "$d43m" "PROJ-43-mode"
@@ -184,9 +169,6 @@ wait_record "$d43m" || true
 check "43k0 the mode-doc launch recorded an id" "$(grep -c '^session_ids:' "$mode43")" "1"
 check "43k the rewrite keeps the doc's mode" "$(stat -c %a "$mode43" 2>/dev/null || stat -f %Lp "$mode43")" "600"  # gnu-ok: BSD stat -f fallback on the same line
 
-# --- 44. a real launch pre-accepts folder/hooks trust ------------
-# The cwd of a chief-created worktree is trusted before konsole starts, on the
-# lane's own config; a cwd outside the allowlist is left alone and still launches.
 pt_home="$tmp/pt-home"; pt_primary="$tmp/pt-primary"
 mkdir -p "$pt_home"
 git init -q "$pt_primary"
@@ -207,17 +189,10 @@ WORKER_SESSION_PRETRUST_HOME="$pt_home" RUN_WORKER_ARGS=--no-profile run_worker 
 wait_record "$d44b" || true
 check "44d out-of-allowlist cwd: launch still exits 0" "$rc" "0"
 check "44e out-of-allowlist cwd: not trusted" "$([ "$(pt_key "$pt_home/.claude.json" "$tmp/repo44b")" = true ] && echo trusted || echo untrusted)" "untrusted"
-# --dry-run never writes
 rm -f "$pt_home/.claude.json"
 WORKER_SESSION_PRETRUST_HOME="$pt_home" WORKER_SESSION_REPO="$pt_primary/.claude/worktrees/pt-wt" bash "$SCRIPT" --dry-run --no-profile PROJ-44-dry "$some_doc" "$tmp/sig44" "$PAST" "$tmp/log44" claude-sonnet-5 >/dev/null 2>&1 || true
 check "44f --dry-run writes no config" "$([ -e "$pt_home/.claude.json" ] && echo yes || echo no)" "no"
 
-# --- 45. himmel-bus register + env scrub --------------------------
-# An opted-in profile (mcpServers lists himmel-bus) registers the worker on the REAL
-# bus CLI before launch (peer file 0600, no secret in it) and hands the launched
-# env exactly HIMMEL_BUS_NAME, whatever HIMMEL_BUS_* the caller preset or left in
-# its ambient env. An opted-out profile registers nothing and carries no
-# HIMMEL_BUS_* either; a failed register refuses the launch.
 bus45="$tmp/c45"; mkdir -p "$bus45"
 cat > "$bus45/headed" <<'HEADED_EOF'
 #!/usr/bin/env bash
@@ -242,7 +217,6 @@ switch (process.argv[3]) {
 }
 PROFILE_EOF
 done
-# run45 <variant> <name>: launches with HIMMEL_BUS_* preset both ways.
 run45() {
   rm -f "$bus45/seen"
   XDG_STATE_HOME="$bus45/state" HIMMEL_BUS_NAME=ambient-name \
@@ -271,20 +245,15 @@ check "45h opted-out: no peer file" "$([ -e "$bus45/state/himmel/bus/peers/PROJ-
 check "45i opted-out: no HIMMEL_BUS_* in the launched env" "$(bus45_toks)" ""
 check "45j opted-out: headed-arm.sh is not told to bind" "$(sed -n 's/^BUS_FLAG=//p' "$bus45/seen")" "<unset>"
 check "45k opted-out: the ambient HIMMEL_BUS_NAME does not reach the target" "$(sed -n 's/^AMBIENT=//p' "$bus45/seen")" "<unset>"
-# a profile with no mcpServers field (null: every user MCP server, himmel-bus
-# among them, as the design profiles resolve) registers like an opted-in one.
 rc=0; run45 null PROJ-45-null || rc=$?
 check "45k1 null-mcpServers launch: exit 0" "$rc" "0"
 check "45k2 null-mcpServers: the worker is registered under its chief" \
   "$(jq -r '.role + " " + .console' "$bus45/state/himmel/bus/peers/PROJ-45-null.json" 2>/dev/null || echo none)" "worker HIMMEL-chief-45"
 check "45k3 null-mcpServers: the launched env carries HIMMEL_BUS_NAME=<name>" "$(bus45_toks)" "HIMMEL_BUS_NAME=PROJ-45-null"
 check "45k4 null-mcpServers: headed-arm.sh is told to bind" "$(sed -n 's/^BUS_FLAG=//p' "$bus45/seen")" "1"
-# the worker role is the canonical name, so it registers with the legacy-names switch off.
 rc=0; run45 in PROJ-45-nolegacy || rc=$?
 check "45k5 legacy names off: a worker registers as role worker" \
   "$(jq -r '.role' "$bus45/state/himmel/bus/peers/PROJ-45-nolegacy.json" 2>/dev/null || echo none)" "worker"
-# only a judge or consult takes --pair: a worker launched with a pair named records none,
-# a judge launched with it records the pair.
 rc=0; WORKER_SESSION_BUS_PAIR=PROJ-45-in run45 in PROJ-45-nopair || rc=$?
 check "45k6 a worker launched with a pair named records no pair" \
   "$(jq -r '.pair // "none"' "$bus45/state/himmel/bus/peers/PROJ-45-nopair.json" 2>/dev/null || echo missing)" "none"
@@ -294,18 +263,13 @@ HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" WORKER_SESSION_BUS_PAIR=PROJ-45
   bash "$SCRIPT" --judge --chief HIMMEL-chief-45 PROJ-45-judge "$doc_tier_judge" "$bus45/signal" "$PAST" "$bus45/log" claude-opus-5-5 >/dev/null 2>&1 || rc=$?
 check "45k7 a judge launched with a pair named records the pair and its role" \
   "$(jq -r '.role + " " + (.pair // "none")' "$bus45/state/himmel/bus/peers/PROJ-45-judge.json" 2>/dev/null || echo missing)" "judge PROJ-45-in"
-# a re-arm of a name that was registered but never bound (the first
-# launch was refused later, or died before the bind) adopts the entry and binds.
 rc=0; run45 in PROJ-45-in || rc=$?
 check "45l re-arm of an unbound name: launch exits 0" "$rc" "0"
 check "45m re-arm of an unbound name: the launched env carries HIMMEL_BUS_NAME" "$(bus45_toks)" "HIMMEL_BUS_NAME=PROJ-45-in"
 check "45n re-arm of an unbound name: headed-arm.sh is told to bind" "$(sed -n 's/^BUS_FLAG=//p' "$bus45/seen")" "1"
-# the same name registered under another chief is refused: the launch is refused too
 rc=0; run45 in PROJ-45-in HIMMEL-chief-45-other || rc=$?
 check "45o refused register (changed chief): launch exits 2" "$rc" "2"
 check "45q refused register: nothing launched" "$([ -e "$bus45/seen" ] && echo launched || echo none)" "none"
-# the refused register is no longer log-only: it is on the launcher's
-# stdout and a bus=FAIL: bullet sits in the worker doc, still not a status marker.
 bus45_doc="$bus45/worker-doc.md"; fx_brief '# fixture doc' > "$bus45_doc"
 printf '\n## Results\n\n- 00:00 LIVE - start\n' >> "$bus45_doc"
 bus45_out="$(XDG_STATE_HOME="$bus45/state" \
@@ -315,8 +279,6 @@ bus45_out="$(XDG_STATE_HOME="$bus45/state" \
 check "45w failed register: bus=FAIL: on the launcher stdout" "$(printf '%s\n' "$bus45_out" | grep -c 'bus=FAIL:')" "1"
 check "45x failed register: bus=FAIL: bullet in the worker doc" "$(grep -c '^- [0-9:]* bus=FAIL:' "$bus45_doc")" "1"
 check "45y failed register: the doc's tail status (worker_tail_status) is still LIVE" "$(. "$HERE/../../lib/worker-tail-status.sh"; worker_tail_status "$bus45_doc")" "LIVE"
-# A register error that contains WRAPPED must not turn the unmarked bus=FAIL:
-# bullet into a wrap: the word is stripped before the bullet is written.
 bus45_stub="$bus45/bus-wrapped-stub"
 printf '#!/usr/bin/env bash\necho "register failed: WRAPPED state"\nexit 1\n' > "$bus45_stub"; chmod +x "$bus45_stub"
 bus45_doc2="$bus45/worker-doc2.md"; fx_brief '# fixture doc' > "$bus45_doc2"
@@ -327,10 +289,6 @@ HEADED_ARM_BUS_CLI="$bus45_stub" XDG_STATE_HOME="$bus45/state" \
     bash "$SCRIPT" --profile worker-impl --chief HIMMEL-chief-45-other3 PROJ-45-in3 "$bus45_doc2" "$bus45/signal" "$PAST" "$bus45/log" claude-sonnet-5-5 >/dev/null 2>&1 || true
 check "45z failed register naming WRAPPED: bullet written, word stripped" "$(grep -c '^- [0-9:]* bus=FAIL:.*WRAPPED' "$bus45_doc2"):$(grep -c '^- [0-9:]* bus=FAIL:' "$bus45_doc2")" "0:1"
 check "45z2 failed register naming WRAPPED: tail status stays LIVE" "$(. "$HERE/../../lib/worker-tail-status.sh"; worker_tail_status "$bus45_doc2")" "LIVE"
-# A relaunch of a bound name never launches unbound. Its previous
-# holder dead (9071a), the name comes up registered again and a fresh pid binds
-# it (a bus read answers live); its holder live (9071b), the launch is refused,
-# nothing is launched and the refusal names the worker and the holder pid.
 if [ -r /proc/self/stat ]; then
   bus9071_cli="$HERE/../../../marketplace/plugins/himmel-bus/bin/bus"
   rc=0; run45 in PROJ-9071-dead || rc=$?
@@ -363,8 +321,6 @@ if [ -r /proc/self/stat ]; then
   check "9071b live holder relaunch: the holder stays bound and live" \
     "$(XDG_STATE_HOME="$bus45/state" "$bus9071_cli" status PROJ-9071-live 2>&1)" "live"
   kill "$bus9071_live" 2>/dev/null; wait "$bus9071_live" 2>/dev/null || true
-  # A successor chief re-arming a dead worker its predecessor registered: the
-  # dead worker never adopted the successor, and the name still comes back.
   XDG_STATE_HOME="$bus45/state" "$bus9071_cli" register HIMMEL-chief-9071a --role chief >/dev/null 2>&1
   rc=0; run45 in PROJ-9071-succ HIMMEL-chief-9071a || rc=$?
   sleep 30 & bus9071_succ=$!
@@ -377,8 +333,6 @@ if [ -r /proc/self/stat ]; then
   check "9071c successor chief re-arms a dead worker: the name now belongs to the successor" \
     "$(jq -r '.console' "$bus45/state/himmel/bus/peers/PROJ-9071-succ.json" 2>/dev/null)" "HIMMEL-chief-9071b"
 fi
-# A broken bus: the refusal names the override, which launches unbound when set
-# in the launching shell; a held name is never overridden; a hung bus is bounded.
 bus45_broken="$bus45/bus-broken-stub"
 printf '#!/usr/bin/env bash\necho "bus store unreadable"\nexit 1\n' > "$bus45_broken"; chmod +x "$bus45_broken"
 rm -f "$bus45/seen"; rc=0
@@ -417,8 +371,6 @@ bus9071_out="$(BUS_EXEC_SECS=08 HEADED_ARM_BUS_CLI="$bus45_hung" XDG_STATE_HOME=
   HEADED_ARM_WORKER_TARGET="$bus45/headed" HEADED_ARM_WORKER_PROFILES="$bus45/profiles-in.mjs" \
   HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
     bash "$SCRIPT" --profile worker-impl --chief HIMMEL-chief-45 PROJ-9071-hung "$some_doc" "$bus45/signal" "$PAST" "$bus45/log" claude-sonnet-5-5 2>&1)" || rc=$?
-# the stub sleeps 120s and the bus times out after 8s; a macOS runner adds far more launch overhead than Linux does, so the bound
-# sits well under the stub's sleep (an unbounded wait would take all 120s) rather than just above the 8s timeout
 bus9071_secs=$((SECONDS - bus9071_t0))
 check "9071g hung bus: refused within the bound" "$rc:$([ "$bus9071_secs" -lt 60 ] && echo bounded || echo "slow:${bus9071_secs}s")" "2:bounded"
 contains "9071g hung bus: the refusal says it timed out, a leading zero read as decimal" "$bus9071_out" "timed out after 8s"
@@ -452,8 +404,6 @@ bus9537_out="$(HEADED_ARM_BUS_CLI="$bus45_broken" XDG_STATE_HOME="$bus45/state" 
     bash "$SCRIPT" --profile worker-impl --chief HIMMEL-chief-45 PROJ-9537-broken "$some_doc" "$bus45/signal" "$PAST" "$bus45/log" claude-sonnet-5-5 2>&1)" || rc=$?
 contains "9537b a real bus error keeps the broken-bus text" "$bus9537_out" "bus store unreadable - the bus is broken"
 not_contains "9537b a real bus error is not called a name-length error" "$bus9537_out" "over the bus limit"
-# an opted-out profile launched from a shell that carries a live
-# bind flag and an extra HIMMEL_BUS_* leaks neither to the launched env.
 rm -f "$bus45/seen"
 rc=0
 XDG_STATE_HOME="$bus45/state" HEADED_ARM_BUS=1 HEADED_ARM_BUS_CLI=/nonexistent-bus HIMMEL_BUS_EXTRA=ambient \
@@ -465,7 +415,6 @@ check "45s opted-out: HEADED_ARM_BUS is absent from the target env" "$(sed -n 's
 check "45u opted-out: an ambient HIMMEL_BUS_EXTRA is dropped" "$(sed -n 's/^EXTRA=//p' "$bus45/seen")" "<unset>"
 check "45v opted-out: no bind flag or HIMMEL_BUS_* in the launched env" "$(sed -n 's/^LAUNCHER_ENV=//p' "$bus45/seen" | tr ' ' '\n' | grep -c '^HIMMEL_BUS_\|^HEADED_ARM_BUS' || true)" "0"
 
-# --- worker-vm: the brief must name a registered, non-station test VM.
 vm_json="$tmp/vms-fixture.json"
 printf '%s\n' '{"ubuntu_new":{"os":"ubuntu","ssh_port":2222,"user":"himmel"},"win2":{"os":"windows","kind":"station","host":"win2"}}' > "$vm_json"
 vm_novm="$tmp/vm-brief-none.md"; fx_brief '# fixture brief' 'no machine named here' > "$vm_novm"
@@ -482,9 +431,6 @@ check "worker-vm brief naming ubuntu_new: accepted" "$rc" "0"
 rc=0; out="$(HEADED_ARM_WORKER_VMS_JSON="$vm_json" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$vm_novm" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "worker-impl is not subject to the VM-name check" "$rc" "0"
 
-# --- 46. one bus-idle-waker per headed worker, with that worker's --name, --service
-# and --pid. The konsole stub records its own pid, which headed-arm.sh backgrounds
-# as KPID; the waker stub records its argv.
 d46="$tmp/c46"; mk_launch_stubs "$d46" "PROJ-46-worker"; mkdir -p "$tmp/repo46"
 cat > "$d46/konsole" <<'KONSOLE_EOF'
 #!/usr/bin/env bash
@@ -496,7 +442,6 @@ sleep 5
 KONSOLE_EOF
 chmod 755 "$d46/konsole"
 rc=0
-# HEADED_ARM_UNAME=Linux pins the non-shim branch: on a real Darwin host headed-arm.sh skips the waker.
 HEADED_ARM_UNAME=Linux WAKER_CALLS="$d46/waker-calls" run_worker "$d46" "$tmp/repo46" "PROJ-46-worker" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 n=0; while [ ! -s "$d46/waker-calls" ] && [ "$n" -lt 60 ]; do sleep 0.05; n=$((n+1)); done
 kpid46="$(cat "$d46/kpid" 2>/dev/null || true)"
@@ -506,8 +451,6 @@ check "46c waker carries the worker's --name, --service, --session and --pid" "$
 contains "46d control: the konsole stub recorded its env" "$(cat "$d46/env-record" 2>/dev/null || true)" "recorded"
 not_contains "46d the waker path never reaches the worker's env" "$(cat "$d46/env-record" 2>/dev/null || true)" "HEADED_ARM_WAKER"
 
-# --- a worker runs under its own MemoryMax scope, so a runaway test
-# is killed alone instead of taking the station and every other worker with it.
 rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-6119-worker "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 contains "memcap: dry-run reports the default 12G cap" "$out" "memory-max=12G"
 rc=0; out="$(HIMMEL_WORKER_SESSION_MEMORY_MAX=256M bash "$SCRIPT" --dry-run --no-profile PROJ-6119-worker "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
@@ -537,7 +480,6 @@ for badcap in 12g 0 00 01 1k; do
   rc=0; out="$(HIMMEL_WORKER_SESSION_MEMORY_MAX="$badcap" bash "$SCRIPT" --dry-run --no-profile PROJ-6119-worker "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
   check "memcap: cap '$badcap' is refused" "$rc" "2"
 done
-# The uncapped fallback is visible: stdout, the launch log and a worker-doc bullet.
 d6119w="$tmp/c6119w"; mk_launch_stubs "$d6119w" "PROJ-6119-warn"; mkdir -p "$tmp/repo6119w"
 some_doc_6119="$some_doc"; some_doc="$tmp/memcap-doc.md"; cp "$some_doc_6119" "$some_doc"
 printf '\n## Results\n\n- 00:00 LIVE - start\n' >> "$some_doc"
@@ -553,7 +495,6 @@ some_doc="$some_doc_6119"
 contains "memcap: fallback still launches the konsole" "$(cat "$d6119w/record" 2>/dev/null || true)" "--workdir $tmp/repo6119w"
 rc=0; out="$(HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-6119-worker "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 not_contains "memcap: a dry-run writes no WARN" "$out" "WARN memory cap"
-# --consult never honours the systemd-run seam and never execs a PATH systemd-run.
 rc=0; out="$(HEADED_ARM_WORKER_SYSTEMD_RUN="$tmp/systemd-run-nobus" WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run --consult --profile design-motion --chief PROJ-4014-chief PROJ-4014-c "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "memcap: --consult with the systemd-run seam set refuses" "$rc" "2"
 contains "memcap: --consult seam refusal says why" "$out" "--consult refuses HEADED_ARM_WORKER_SYSTEMD_RUN"
@@ -562,11 +503,7 @@ printf '#!%s\n: > "%s/shadow-ran"\nexit 0\n' "$(command -v bash)" "$tmp/shadow61
 rc=0; out="$(PATH="$tmp/shadow6119:$PATH" HEADED_ARM_UNAME=Linux WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run --consult --profile design-motion --chief PROJ-4014-chief PROJ-4014-c "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "memcap: --consult with a PATH-shadowed systemd-run still launches" "$rc" "0"
 check "memcap: --consult never execs a PATH-shadowed systemd-run" "$([ -e "$tmp/shadow6119/shadow-ran" ] && echo ran || echo not-run)" "not-run"
-# Real environment: the argv the wrapper built, run against the real
-# systemd-run, must land the process in a cgroup whose memory.max is the cap.
-real_xdg="/run/user/$(id -u)"  # the suite pins XDG_RUNTIME_DIR to a tmp dir; the real bus lives here
-# real_scope_row RECORDING SYSD_BIN: an empty or user-less recording must never
-# reach the system bus (a bare systemd-run prompts for a root password).
+real_xdg="/run/user/$(id -u)"
 real_scope_row() {
   local recording="$1" sysd_bin="$2" sysd_argv sysd_cap_argv a real_cap
   case "$recording" in
@@ -584,7 +521,6 @@ real_scope_row() {
     echo "ok - memcap: real scope row skipped (no systemd user bus)"
   fi
 }
-# RED control: an empty recording skips and never invokes systemd-run.
 mkdir -p "$tmp/loud-sysd"
 printf '#!%s\n: > "%s/loud-sysd/called"\nexit 99\n' "$(command -v bash)" "$tmp" > "$tmp/loud-sysd/systemd-run"; chmod 755 "$tmp/loud-sysd/systemd-run"
 empty_row_out="$(real_scope_row "" "$tmp/loud-sysd/systemd-run")"
@@ -592,10 +528,6 @@ contains "memcap: an empty recording skips the real scope row" "$empty_row_out" 
 check "memcap: an empty recording never invokes systemd-run" "$([ -e "$tmp/loud-sysd/called" ] && echo called || echo not-called)" "not-called"
 real_scope_row "$sysd6119" /usr/bin/systemd-run
 
-# --- 47. A doc whose resume_cwd is a worktree of a REGISTERED adopter repo (the
-# handover registry lists the repo's primary checkout) launches with that worktree
-# as its cwd, so a step never runs against the adopter's main. Fixture repos only.
-# An unregistered repo and an explicit WORKER_SESSION_REPO are left as they were.
 adopter47="$tmp/adopter47"; mkdir -p "$adopter47"
 git -C "$adopter47" init -q
 git -C "$adopter47" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -625,7 +557,6 @@ HANDOVER_REGISTRY="$reg47" RUN_WORKER_ARGS=--no-profile run_worker "$d47c" "$tmp
 wait_record "$d47c" || true
 check "47c an explicit WORKER_SESSION_REPO launch: exit 0" "$rc" "0"
 contains "47c an explicit WORKER_SESSION_REPO still wins" "$(cat "$d47c/record" 2>/dev/null || true)" "--workdir $tmp/repo47c"
-# A same-repo worktree must not fall back to the launcher's primary checkout.
 harness47="$tmp/harness47"; mkdir -p "$harness47"
 git -C "$harness47" init -q
 git -C "$harness47" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -644,7 +575,6 @@ wait_record "$d47h" || true
 check "47d same-repo worktree launch: exit 0" "$rc" "0"
 contains "47d same-repo session starts in resume_cwd, not main" \
   "$(cat "$d47h/record" 2>/dev/null || true)" "--workdir $wt47h"
-# Relative launch logs still yield profile files readable from the selected worktree.
 for lane47 in native claudex; do
   name47="PROJ-47-relative-$lane47"
   d47r="$tmp/c47r-$lane47"; mk_launch_stubs "$d47r" "$name47"
@@ -678,10 +608,6 @@ for lane47 in native claudex; do
 done
 some_doc="$some_doc_47"
 
-# 48. A native worker is reachable by Remote Control. The shim turns
-# WORKER_SESSION_REMOTE_CONTROL=<name> into `--remote-control <name>` PREPENDED
-# (unset or empty = byte-identical argv); headed-arm-worker.sh sets it to the
-# session name on a native, non-consult, non-headless profiled launch only.
 rm -f "$tmp/shim-argv"
 WORKER_SESSION_CLAUDE_BIN="$shim_argv" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' WORKER_SESSION_REMOTE_CONTROL=PROJ-9999-leg \
   bash "$SHIM" --model claude-sonnet-5 -n PROJ-9999-leg "load doc" || true
@@ -720,10 +646,6 @@ not_contains "48h dry-run --lane claudex --profile: no Remote Control" "$out" "r
 rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-8320-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 not_contains "48i dry-run --no-profile: no Remote Control (no shim carries it)" "$out" "remote-control="
 
-# 48j-48k. An ambient WORKER_SESSION_REMOTE_CONTROL, plain or inside a preset
-# HEADED_ARM_LAUNCHER_ENV token, never reaches a launch that is not a profiled native
-# worker: the global sibling-arming scrub drops it before any branch, so a --no-profile
-# launch (on either lane) carries neither the env var nor the token.
 for lane48 in claudex native; do
   m48=""; [ "$lane48" = native ] && m48="claude-sonnet-5"
   d48x="$tmp/c48x-$lane48"; mk_launch_stubs "$d48x" "PROJ-8320-$lane48"; mkdir -p "$tmp/repo48x-$lane48"
@@ -742,8 +664,6 @@ for lane48 in claudex native; do
   not_contains "48k $lane48 --no-profile: neither var nor token is on the launched argv" "$(cat "$d48x/record" 2>/dev/null || true)" "leaked-"
 done
 
-# 48l. The shim refuses the flag on a non-native lane (the lane binary is a
-# claude-codex / claude-openrouter / claude-deepseek launcher): nothing is exec'd.
 for bin48 in claude-codex claude-openrouter claude-deepseek; do
   mkdir -p "$tmp/lanebin48"
   printf '%s\n' '#!/usr/bin/env bash' 'printf "[%s]" "$@" > "'"$tmp"'/lane48-argv"' > "$tmp/lanebin48/$bin48"
@@ -754,15 +674,12 @@ for bin48 in claude-codex claude-openrouter claude-deepseek; do
     bash "$SHIM" --model m "load doc" >/dev/null 2>&1 || rc=$?
   check "48l shim: Remote Control on a $bin48 lane is refused (exit 2)" "$rc" "2"
   check "48l shim: $bin48 is never exec'd with the flag" "$([ -e "$tmp/lane48-argv" ] && echo ran || echo none)" "none"
-  # without the variable the same lane binary launches as before
   rc=0
   (unset WORKER_SESSION_REMOTE_CONTROL; WORKER_SESSION_CLAUDE_BIN="$tmp/lanebin48/$bin48" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
     bash "$SHIM" --model m "load doc") >/dev/null 2>&1 || rc=$?
   check "48l shim: $bin48 without Remote Control still launches (exit 0)" "$rc" "0"
 done
 
-# 48m-48r. Only a plain worker is reachable: a judge, relay, release manager, consult and a
-# headless session never carry the flag, and no dry-run report names remote-control=.
 rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK bash "$SCRIPT" --dry-run --judge PROJ-8320-j "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "48m dry-run --judge: exit 0" "$rc" "0"
 not_contains "48m dry-run --judge: no Remote Control" "$out" "remote-control="
@@ -780,9 +697,6 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --headless --profile worker-impl PROJ-8320
 check "48q dry-run --headless --profile: exit 0" "$rc" "0"
 not_contains "48q dry-run --headless --profile: no Remote Control" "$out" "remote-control="
 
-# --- 49. single-writer barrier: a worker launch carries its holder key, seeds its file holds and refuses an overlap ----
-# The wrapper sets HIMMEL_HOLD_KEY/_DOC/_LABEL for a worker that implements; headed-arm.sh seeds them (its own suite
-# proves the seed rows). Here: the env reaches the launched process, and a refusal or a pre-launch refusal leaves no row.
 HOLDS49="$HERE/holds.py"
 hold49() { HIMMEL_CONSOLE_LEG='' HANDOVER_DIR="$tmp/hroot49" python3 -I "$HOLDS49" "$@"; }
 mkdir -p "$tmp/hroot49/u/r"
@@ -800,7 +714,6 @@ contains "49c ... and prints the grant line to run" "$out49" "holds.py grant --k
 check "49d the refused launch started no konsole" "$([ -e "$d49/record" ] && echo launched || echo none)" "none"
 check "49e a refusal on a later file leaves no row of this seed" "$([ -e "$(hrow49 scripts/w49a.sh "$repo49")" ] && echo row || echo none)" "none"
 
-# the launched process carries the three names; WRITE_HOLD_OK from the launching shell reaches it past the scrub
 doc49c="$tmp/PROJ-9603-N3-plain.md"; fx_brief '# PROJ-9603 plain' '> **Writes:** scripts/w49c.sh' > "$doc49c"
 d49c="$tmp/c49c"; mk_launch_stubs "$d49c" "PROJ-9603-N3-plain"; mkdir -p "$tmp/repo49c"
 rc=0
@@ -814,7 +727,6 @@ contains "49i HIMMEL_HOLD_LABEL is the worker label" "$env49c" "HIMMEL_HOLD_LABE
 contains "49j WRITE_HOLD_OK=1 reaches the launched process" "$env49c" "WRITE_HOLD_OK=1"
 check "49k the seed made the row, under the worker's key" "$(cut -f1,2 "$(hrow49 scripts/w49c.sh "$tmp/repo49c")" | tr '\t' ' ')" "PROJ-9603 N3"
 
-# a launch refused before headed-arm.sh runs seeds nothing: the fleet cap, and a SKIPPED-BANK refusal
 doc49d="$tmp/PROJ-9604-N1-capped.md"; fx_brief '# PROJ-9604 capped' '> **Writes:** scripts/w49d.sh' > "$doc49d"
 d49d="$tmp/c49d"; mk_launch_stubs "$d49d" "PROJ-9604-N1-capped"; mkdir -p "$tmp/repo49d"
 rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_FLEET_PREFLIGHT" >/dev/null 2>&1 || rc=$?
@@ -822,21 +734,14 @@ check "49l a fleet-cap refusal seeds nothing" "$([ "$rc" -ne 0 ] && echo refused
 rc=0; some_doc="$doc49d" RUN_WORKER_ARGS=--no-profile run_worker "$d49d" "$tmp/repo49d" "PROJ-9604-N1-capped" "claude-sonnet-5" "$SKIPPED_BANK_PREFLIGHT" >/dev/null 2>&1 || rc=$?
 check "49m a SKIPPED-BANK refusal (exit 11) seeds nothing" "$rc|$([ -e "$(hrow49 scripts/w49d.sh "$tmp/repo49d")" ] && echo row || echo none)" "11|none"
 
-# a judge and a release manager carry none, and a key inherited from the worker that armed them is dropped
 out49j="$(HIMMEL_HOLD_KEY=PROJ-1 HIMMEL_HOLD_DOC=/x/y.md HIMMEL_HOLD_LABEL=N99 env -u IMPL_GUARD_OK -u INLINE_IMPL_OK bash "$SCRIPT" --dry-run --judge PROJ-9605-N1-j "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)"
 contains "49n a --judge launch carries no key (an inherited one is dropped)" "$out49j" "HIMMEL_HOLD_KEY=<unset> HIMMEL_HOLD_DOC=<unset> HIMMEL_HOLD_LABEL=<unset>"
 out49r="$(HIMMEL_HOLD_KEY=PROJ-1 env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_RM_EFFORT bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9605-N1-rm "$doc_tier_rm" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)"
 contains "49o a release-manager launch carries no key" "$out49r" "HIMMEL_HOLD_KEY=<unset> HIMMEL_HOLD_DOC=<unset> HIMMEL_HOLD_LABEL=<unset>"
-# a before/after compare of the live register fails when a real worker writes during the run. This suite's rows live in
-# the private register under the pinned HOME and name docs under $tmp, a path unique to this run: none may appear in the real one.
 h49_priv="$(grep -rlF "$tmp" "$HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"
 h49_real="$(grep -rlF "$tmp" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"
 check "49p the suite's rows are in the private register and none reached the real ~/.himmel/state/holds" "$([ "${h49_priv:-0}" -gt 0 ] && echo private || echo none)|${h49_real:-0}" "private|0"
 
-# --- 50. A launch whose session folder would not load the guard hooks is refused (exit 18) before the
-# dry-run report and before every side effect: no preflight/slot, no doc edit, no launch log, no pretrust
-# write, no konsole. UNGUARDED_LAUNCH_OK=1 launches it with exactly one WARN. This suite opts in at its top,
-# so every row below drops it from its own environment.
 scratch50="$tmp/scratch50"; mkdir -p "$scratch50"
 doc50="$tmp/PROJ-9026-N3-guard.md"; fx_brief '# guard fixture' > "$doc50"
 doc50_sum="$(cksum < "$doc50")"
@@ -859,7 +764,6 @@ rc=0; out50d="$(env -u UNGUARDED_LAUNCH_OK WORKER_SESSION_REPO="$scratch50" bash
 check "guard_worker_dry_run: --dry-run exits 18 too" "$rc" "18"
 not_contains "guard_worker_dry_run: no would-exec report" "$out50d" "would exec"
 
-# a resume_cwd worktree of a registered repo folds into the session folder; the folded folder is judged
 adopter50="$tmp/adopter50"; mkdir -p "$adopter50"
 git -C "$adopter50" init -q
 git -C "$adopter50" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -873,7 +777,6 @@ check "guard_worker_folded_worktree_checked: exit 18" "$rc" "18"
 contains "guard_worker_folded_worktree_checked: the folded worktree is the folder judged" "$out50f" "$wt50 does not load the himmel guard hooks"
 contains "guard_worker_folded_worktree_checked: the refusal reason is the check's" "$out50f" "does not load the himmel guard hooks (user guard layer incomplete (run himmelctl ensure))."
 
-# opt-out through the real headed-arm.sh: exactly one WARN across stderr
 d50o="$tmp/c50o"; mk_launch_stubs "$d50o" "PROJ-9026-N3-optout"
 rc=0; out50o="$(UNGUARDED_LAUNCH_OK=1 some_doc="$doc50" RUN_WORKER_ARGS=--no-profile run_worker "$d50o" "$scratch50" "PROJ-9026-N3-optout" "claude-sonnet-5" 2>&1 >/dev/null)" || rc=$?
 wait_record "$d50o" || true
@@ -881,7 +784,6 @@ check "optout_chain_single_warn: opted-out launch exits 0" "$rc" "0"
 check "optout_chain_single_warn: exactly one WARN reaches stderr" "$(printf '%s\n' "$out50o" | grep -c '^WARN unguarded launch of PROJ-9026-N3-optout')" "1"
 contains "optout_chain_single_warn: the WARN names the reason" "$out50o" "WARN unguarded launch of PROJ-9026-N3-optout in $scratch50 (not a git work tree; UNGUARDED_LAUNCH_OK=1)"
 
-# control: the real, fully wired worktree under test launches with the opt-out dropped, and no WARN
 gwt50="$(cd "$HERE/../../.." && pwd -P)"
 d50g="$tmp/c50g"; mk_launch_stubs "$d50g" "PROJ-9026-N3-ctl"
 rc=0; out50g="$(RUN_WORKER_WRAP="env -u UNGUARDED_LAUNCH_OK" some_doc="$doc50" RUN_WORKER_ARGS=--no-profile run_worker "$d50g" "$gwt50" "PROJ-9026-N3-ctl" "claude-sonnet-5" 2>&1 >/dev/null)" || rc=$?
@@ -889,17 +791,10 @@ wait_record "$d50g" || true
 check "guard_control_worker_passes: guarded folder, opt-out dropped: exit 0, launcher reached" "$rc|$([ -s "$d50g/record" ] && echo konsole || echo none)" "0|konsole"
 not_contains "guard_control_worker_passes: no WARN" "$out50g" "WARN unguarded launch"
 
-# --consult is not exempt in code: a consult on an unguarded folder is refused like any launch (its usual
-# folder, the chief checkout, passes; a test cannot stand in the checkout, since --consult refuses a worktree cwd)
 rc=0; out50c="$(env -u UNGUARDED_LAUNCH_OK WORKER_SESSION_REPO="$scratch50" bash "$SCRIPT" --dry-run --consult --profile design-motion --chief PROJ-9026-chief PROJ-9026-N3-c "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "consult_guard_applies: a --consult on an unguarded folder exits 18" "$rc" "18"
 contains "consult_guard_applies: the refusal names the folder" "$out50c" "$scratch50 does not load the himmel guard hooks"
 
-# --- 51. a launch refused AFTER its fleet slot is reserved releases the reservation it owns ---
-# usage-preflight.sh reserves the slot before headed-arm.sh runs; headed-arm.sh can still refuse (a single-writer hold,
-# a duplicate name, a ticket rival). Main left the reservation to lapse by TTL, so the chief's relaunch after a grant
-# was refused as a duplicate and logged as the fleet cap. The preflight below stands in for the real reserve/duplicate
-# shape (mkdir of the worker's slot, the pid file the releasers check, the duplicate refusal text).
 RESV51="$tmp/resv51-preflight.sh"
 cat > "$RESV51" <<'RESV51_EOF'
 #!/usr/bin/env bash
@@ -913,13 +808,11 @@ printf '%s\n' "$CADENCE_USAGE_CALLER_PID" > "$slots/$CADENCE_USAGE_WORKER/pid"
 echo PROCEED
 RESV51_EOF
 chmod 755 "$RESV51"
-# the FLEET_CAP_OK shape: admitted without creating a reservation of its own
 NOCREATE51="$tmp/nocreate51-preflight.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$NOCREATE51"
 chmod 755 "$NOCREATE51"
 slot51() { [ -d "$HIMMEL_FLEET_SLOTS/$1" ] && echo held || echo free; }
 
-# 51a-f: the 2026-11-05 sequence through the real headed-arm.sh: refused on a hold, grant, relaunch the same worker
 repo51="$tmp/repo51"; mkdir -p "$repo51" "$tmp/hroot49/u/r"
 doc51h="$tmp/PROJ-9611-N1-holder.md"; fx_brief '# PROJ-9611 holder' > "$doc51h"
 hold49 claim --key PROJ-9611 --label N1 --doc "$doc51h" --repo "$repo51" scripts/w51.sh >/dev/null 2>&1
@@ -939,7 +832,6 @@ not_contains "51d ... and the relaunch is not refused as the fleet cap" "$out51b
 not_contains "51e ... nor as a duplicate reservation" "$(cat "$d51/log" 2>/dev/null)" "already exists"
 check "51f the admitted launch keeps its reservation (the census consumes it, not the launcher)" "$(slot51 "$n51")" "held"
 
-# 51g: a duplicate-reservation refusal says what it is in the launcher log, and never the fleet cap
 n51g="PROJ-9613-N1-dup"; doc51g="$tmp/$n51g.md"; fx_brief "# $n51g" > "$doc51g"
 mkdir -p "$HIMMEL_FLEET_SLOTS/$n51g"; printf '%s\n' 424242 > "$HIMMEL_FLEET_SLOTS/$n51g/pid"
 tgt51="$tmp/target51.sh"
@@ -953,7 +845,7 @@ case "${TGT51_MODE:-rc}" in
 esac
 TGT51_EOF
 chmod 755 "$tgt51"
-t51() { # t51 <preflight> <name> <doc>
+t51() {
   HEADED_ARM_WORKER_TARGET="$tgt51" HEADED_ARM_WORKER_PREFLIGHT="$1" bash "$SCRIPT" --no-profile "$2" "$3" "$tmp/sig51" "$PAST" "$tmp/log51-$2" claude-sonnet-5-5
 }
 rc=0; t51 "$RESV51" "$n51g" "$doc51g" >/dev/null 2>&1 || rc=$?
@@ -963,7 +855,6 @@ contains "51h ... and the launcher log names it as a duplicate reservation" "$lo
 not_contains "51i ... and does not say the fleet cap was reached" "$log51g" "fleet-size cap reached"
 check "51j ... and the other launch's reservation (another pid) is untouched" "$(cat "$HIMMEL_FLEET_SLOTS/$n51g/pid" 2>/dev/null)" "424242"
 rm -rf "${HIMMEL_FLEET_SLOTS:?}/$n51g"
-# control: a genuine SKIPPED-FLEET with no duplicate text still reads as the fleet cap
 rc=0; t51 "$SKIPPED_FLEET_PREFLIGHT" "$n51g" "$doc51g" >/dev/null 2>&1 || rc=$?
 contains "51k control: a plain SKIPPED-FLEET still says fleet-size cap reached" "$(cat "$tmp/log51-$n51g" 2>/dev/null)" "fleet-size cap reached"
 
@@ -982,8 +873,6 @@ contains "51v a lost admission lock is logged as itself" "$log51v" "not the flee
 log51w="$(why51 PROJ-9616-N1-atcap 'bank-preflight: fleet at/over cap (9/9) — skipping worker=w (bypass: FLEET_CAP_OK=1 in the LAUNCHING shell)')"
 contains "51w control: the preflight's own cap refusal still says fleet-size cap reached" "$log51w" "fleet-size cap reached"
 
-# 51l-o: the launcher returns headed-arm.sh's status; it releases what it owns on a pre-launch refusal and keeps it
-# where a session may really be coming up (7: konsole alive, claude not yet seen; 9: the scan was indeterminate)
 for rc51 in 2 16; do
   n51r="PROJ-9614-N1-rc$rc51"; doc51r="$tmp/$n51r.md"; fx_brief "# $n51r" > "$doc51r"
   rc=0; TGT51_RC=$rc51 t51 "$RESV51" "$n51r" "$doc51r" >/dev/null 2>&1 || rc=$?
@@ -997,27 +886,22 @@ done
 n51o="PROJ-9616-N1-ok"; doc51o="$tmp/$n51o.md"; fx_brief "# $n51o" > "$doc51o"
 rc=0; t51 "$RESV51" "$n51o" "$doc51o" >/dev/null 2>&1 || rc=$?
 check "51n an admitted launch (exit 0) keeps its reservation" "$rc|$(slot51 "$n51o")" "0|held"
-# a reservation this launcher did not create (the FLEET_CAP_OK shape) is never released, even on a refusal
 n51p="PROJ-9617-N1-foreign"; doc51p="$tmp/$n51p.md"; fx_brief "# $n51p" > "$doc51p"
 mkdir -p "$HIMMEL_FLEET_SLOTS/$n51p"; printf '%s\n' 424242 > "$HIMMEL_FLEET_SLOTS/$n51p/pid"
 rc=0; TGT51_RC=2 t51 "$NOCREATE51" "$n51p" "$doc51p" >/dev/null 2>&1 || rc=$?
 check "51o a refusal leaves a reservation another process owns" "$rc|$(slot51 "$n51p")" "2|held"
 
-# 51p: the --fleet hand-off releases on a refusal too
 n51q="PROJ-9618-N1-fleetrel"; doc51q="$tmp/$n51q.md"; fx_brief "# $n51q" > "$doc51q"
 rc=0; TGT51_RC=2 HEADED_ARM_WORKER_TARGET="$tgt51" HEADED_ARM_WORKER_PREFLIGHT="$RESV51" bash "$SCRIPT" --no-profile --fleet "$tmp/fleet51.json" "$n51q" "$doc51q" "$tmp/sig51" "$PAST" "$tmp/log51-$n51q" claude-sonnet-5-5 >/dev/null 2>&1 || rc=$?
 check "51p --fleet: an unbound managed launch refuses before reservation" "$rc|$(slot51 "$n51q")" "10|free"
 
-# 51q: the process headed-arm.sh runs as is the process HEADED_ARM_CONTEXT_PID names (headed-arm.sh compares it to its own $$)
 n51s="PROJ-9619-N1-pids"; doc51s="$tmp/$n51s.md"; fx_brief "# $n51s" > "$doc51s"
 rm -f "$tmp/pids51"
 TGT51_PIDS="$tmp/pids51" t51 "$RESV51" "$n51s" "$doc51s" >/dev/null 2>&1 || true
 check "51q the launched process is the one HEADED_ARM_CONTEXT_PID names" "$(awk '{ print ($1 == $2) ? "same" : "differ" }' "$tmp/pids51" 2>/dev/null)" "same"
 
-# 51r: TERM to the launcher while headed-arm.sh runs reaches headed-arm.sh, the launcher exits, the reservation is released
 n51t="PROJ-9620-N1-term"; doc51t="$tmp/$n51t.md"; fx_brief "# $n51t" > "$doc51t"
 rm -f "$tmp/pids51t"
-# the launcher itself in the background (a function call would background a subshell, and $! would not be the launcher)
 TGT51_MODE=hang TGT51_PIDS="$tmp/pids51t" HEADED_ARM_WORKER_TARGET="$tgt51" HEADED_ARM_WORKER_PREFLIGHT="$RESV51" \
   bash "$SCRIPT" --no-profile "$n51t" "$doc51t" "$tmp/sig51" "$PAST" "$tmp/log51-$n51t" claude-sonnet-5-5 >/dev/null 2>&1 &
 lpid51=$!
@@ -1134,7 +1018,6 @@ kill -TERM "$lpid9625" 2>/dev/null
 rc=0; wait "$lpid9625" 2>/dev/null || rc=$?
 check "9625-skip forwarded TERM: the launcher exits non-zero" "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
 check "9696-signal a forwarded TERM: one indeterminate attempt in the handoff phase, cause signal, never a refusal" "$(( $(lr_n) - b ))|$(lr_last '[.outcome, .phase, .cause] | join(" ")')" "1|indeterminate handoff signal"
-# A launcher killed outright runs no EXIT trap: its attempt stays attempt-started, which a reader counts as unknown.
 n9696k="PROJ-9696-N3-kill"; doc9696k="$tmp/$n9696k.md"; fx_brief "# $n9696k" > "$doc9696k"; rm -f "$tmp/pids9696k"
 TGT51_MODE=hang TGT51_PIDS="$tmp/pids9696k" HEADED_ARM_WORKER_TARGET="$tgt51" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
   bash "$SCRIPT" --no-profile "$n9696k" "$doc9696k" "$tmp/sig9696k" "$PAST" "$tmp/log9696-$n9696k" claude-sonnet-5-5 >/dev/null 2>&1 &
@@ -1511,12 +1394,6 @@ fi
 chmod 700 "$blocked53" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-# --- 17r. The readiness launcher (C0s cycle 1): worker-claude-launcher.sh is the ONE owner of the
-# final claude argv for the readiness role. Its real exec and its validation-only render (an env
-# switch that prints the same array NUL-terminated and execs nothing) come from one construction, so
-# every case below drives the REAL shim against a recording stub: the stub is the seam, the shim and
-# the profile wrapper are not stubbed. This section proves the argv owner alone (the wrapper's own use of it is
-# 17s below). Each case runs under `env -i`, so no ambient role marker leaks in.
 RL="$tmp/rl"; mkdir -p "$RL/home/.claude" "$RL/bin" "$RL/other"
 rl_stub="$RL/bin/claude"
 # shellcheck disable=SC2016 # literal $@ and $0 belong to the stub script, not this one
@@ -1528,8 +1405,6 @@ rl_grants='"mcp__readiness__inspect","mcp__readiness__act"'
 rl_deny='"Agent","Artifact","Bash","Edit","Glob","Grep","NotebookEdit","Read","WebFetch","WebSearch","Write"'
 printf '{"enabledPlugins":{},"permissions":{"allow":[%s],"deny":[%s]}}\n' "$rl_grants" "$rl_deny" > "$rl_settings"
 rl_sid="11111111-2222-4333-8444-555555555555"
-# the --session-id is bound to the trusted private startup config: the adapter starts against one private file
-# (mode 0600, in a mode-0700 directory) whose session scope is the minted id
 rl_att="$RL/attempt"; mkdir -p "$rl_att"; chmod 700 "$rl_att"
 printf '{"schema":"readiness-startup-v1","lane":"native","session_scope":"%s"}\n' "$rl_sid" > "$rl_att/startup.json"; chmod 600 "$rl_att/startup.json"
 rl_adapter="$(cd "$HERE" && pwd -P)/readiness-tools.mjs"
@@ -1537,7 +1412,6 @@ rl_mcp="$RL/mcp.json"
 printf '{"mcpServers":{"readiness":{"command":"node","args":["%s","--startup-config","%s/startup.json"]}}}\n' "$rl_adapter" "$rl_att" > "$rl_mcp"
 rl_caller_default=(--model claude-sonnet-5-5 --autocompact 200000 -n PROJ-9999-readiness "load doc and continue")
 rl_tail_default='[--model][claude-sonnet-5-5][--autocompact][200000][-n][PROJ-9999-readiness][load doc and continue]'
-# rl_run [ENV=val ...] [-- caller argv ...]: later ENV=val wins; an empty value reads as unset.
 rl_run() {
   local envs=() caller=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
@@ -1549,14 +1423,12 @@ rl_run() {
 rl_decode() { local el; while IFS= read -r -d '' el; do printf '[%s]' "$el"; done; printf '\n'; }
 rl_pre="[--settings][$rl_settings][--mcp-config][$rl_mcp][--strict-mcp-config][--tools][][--permission-mode][auto][--allowedTools][mcp__readiness__inspect][mcp__readiness__act][--session-id][$rl_sid]"
 
-# the exec path: exactly the signed hard-boundary argv, then the caller's argv untouched and in order
 rm -f "$rl_rec"; rc=0
 rl_run >/dev/null 2>&1 || rc=$?
 check "readiness exec: exit 0" "$rc" "0"
 check "readiness exec: empty --tools, strict immutable MCP config, exactly the two grants, one explicit auto mode, then the caller argv in order" \
   "$(cat "$rl_rec" 2>/dev/null || true)" "$rl_pre$rl_tail_default"
 
-# the render path: the SAME array, NUL-terminated (the empty --tools value survives), and nothing executed
 rm -f "$rl_rec"; rc=0
 rl_run WORKER_SESSION_RENDER_ARGV=1 > "$RL/render.out" 2>/dev/null || rc=$?
 check "readiness render: exit 0" "$rc" "0"
@@ -1566,7 +1438,6 @@ check "readiness render: the array is binary + the exact exec argv (one construc
 check "readiness render: every element is NUL-terminated, the empty --tools value included (one NUL per element)" \
   "$(tr -dc '\0' < "$RL/render.out" | wc -c | tr -d ' ')" "$(( $(grep -o '\]\[' <<< "[$rl_stub]$rl_pre$rl_tail_default" | wc -l) + 1 ))"
 
-# a caller that already carries exactly one auto mode keeps it in place; none is added
 for mode_args in "--permission-mode auto" "--permission-mode=auto"; do
   rm -f "$rl_rec"; rc=0
   # shellcheck disable=SC2086 # the mode spelling splits into its flag and value on purpose
@@ -1577,12 +1448,10 @@ for mode_args in "--permission-mode auto" "--permission-mode=auto"; do
     "$(cat "$rl_rec" 2>/dev/null || true)" "[--settings][$rl_settings][--mcp-config][$rl_mcp][--strict-mcp-config][--tools][][--allowedTools][mcp__readiness__inspect][mcp__readiness__act][--session-id][$rl_sid][--model][claude-sonnet-5-5]${want_mode}[load doc]"
 done
 
-# a bare positional prompt still never sits next to a variadic option's values: a flag always follows the grants
 rm -f "$rl_rec"; rl_run -- "load doc" >/dev/null 2>&1 || true
 check "readiness: a caller whose argv starts with a bare prompt keeps a flag between the grants and the prompt" \
   "$(cat "$rl_rec" 2>/dev/null || true)" "${rl_pre}[load doc]"
 
-# the shipped profile, resolved by the REAL profile wrapper under a scratch HOME, drives the launcher unchanged
 rl_real="$(env HOME="$RL/home" CLAUDE_CONFIG_DIR="$RL/home/.claude" HIMMEL_PROFILE_SETTINGS_DIR="$RL/prof" bash "$HERE/../../lanes/profile-settings.sh" readiness 2>/dev/null || true)"
 rm -f "$rl_rec"; rc=0
 rl_run WORKER_SESSION_PROFILE_SETTINGS="$rl_real" >/dev/null 2>&1 || rc=$?
@@ -1590,7 +1459,6 @@ check "readiness: the shipped profile's real resolved settings pass the launcher
 check "readiness: ... and the argv names that resolved settings file" \
   "$(cat "$rl_rec" 2>/dev/null || true)" "[--settings][$rl_real]${rl_pre#"[--settings][$rl_settings]"}$rl_tail_default"
 
-# existing behavior is untouched: without the marker the same inputs give the old prepend-only argv
 rm -f "$rl_rec"; rc=0
 rl_run WORKER_SESSION_PROFILE_READINESS= >/dev/null 2>&1 || rc=$?
 check "readiness off: exit 0" "$rc" "0"
@@ -1600,8 +1468,7 @@ rm -f "$rl_rec"
 env -i PATH="$PATH" WORKER_SESSION_CLAUDE_BIN="$rl_stub" bash "$SHIM" --model claude-sonnet-5-5 "load doc" >/dev/null 2>&1 || true
 check "readiness off: no profile at all is still a byte-identical pass-through" "$(cat "$rl_rec" 2>/dev/null || true)" "[--model][claude-sonnet-5-5][load doc]"
 
-# every refusal is exit 2, executes nothing and renders nothing
-rl_refuse() { # rl_refuse <label> [ENV=val ...] [-- caller argv ...]
+rl_refuse() {
   local label="$1" rrc=0; shift
   rm -f "$rl_rec"; rl_run "$@" >/dev/null 2>&1 || rrc=$?
   check "readiness refuses $label (exec: exit 2)" "$rrc" "2"
@@ -1642,8 +1509,7 @@ printf '{"mcpServers":{}}\n' > "$RL/mcp-empty.json"
 rl_refuse "an empty MCP config (the profile's static one)" WORKER_SESSION_PROFILE_MCP_CONFIG="$RL/mcp-empty.json"
 printf 'not json\n' > "$RL/mcp-bad.json"
 rl_refuse "an unparseable MCP config" WORKER_SESSION_PROFILE_MCP_CONFIG="$RL/mcp-bad.json"
-# the startup binding: the generated server args name exactly the adapter and ONE private startup config that holds the minted id
-rl_bind() { # rl_bind <file> <jq filter over the MCP config>
+rl_bind() {
   jq "$2" "$rl_mcp" > "$1"
 }
 rl_bind "$RL/mcp-noargs.json" 'del(.mcpServers.readiness.args)'
@@ -1709,7 +1575,6 @@ rl_refuse "unparseable settings" WORKER_SESSION_PROFILE_SETTINGS="$RL/set-bad.js
 rl_refuse "a render request on a launch that is not the readiness role" WORKER_SESSION_PROFILE_READINESS= WORKER_SESSION_RENDER_ARGV=1
 rl_refuse "a render switch that is not exactly 1" WORKER_SESSION_RENDER_ARGV=2
 
-# the render never executes a native binary: with no seam and a PATH claude, render does not run it, exec does
 rm -f "$rl_rec"; rc=0
 env -i PATH="$RL/bin:$PATH" HOME="$RL/home" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
   WORKER_SESSION_PROFILE_SETTINGS="$rl_settings" WORKER_SESSION_PROFILE_MCP_CONFIG="$rl_mcp" WORKER_SESSION_ID="$rl_sid" \

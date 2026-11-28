@@ -88,6 +88,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+HASH='#'
 # shellcheck source=scripts/handover/chief-kit/residual-lines.sh
 . "$HERE/residual-lines.sh"
 # shellcheck source=scripts/lib/worker-identity.sh
@@ -102,9 +103,7 @@ if [ -n "${LE_GH:-}" ]; then GH=("$LE_GH"); elif [ -f "$HERE/../../lib/gh-read.s
 if [ -n "${LE_LOCK:-}" ]; then LOCK=("$LE_LOCK"); else LOCK=(bash "$HERE/../queue-lock.sh"); fi
 # shellcheck disable=SC2016
 if [ -n "${LE_SESSIONS:-}" ]; then SESSIONS=("$LE_SESSIONS"); else SESSIONS=(bash -c '. "$1/../../lanes/lib/claude-sessions.sh" && claude_sessions' _ "$HERE"); fi
-# the auto_go flag (scripts/lib/flags.sh): an unregistered flag reads as off
 auto_go_on() { ( . "$HERE/../../lib/flags.sh" && himmel_flag auto_go ) >/dev/null 2>&1; }
-# exit 0 on, 1 off, 2 the flag could not be read (an unknown name, an unreadable registry or an invalid value)
 stacked_series_state() { ( . "$HERE/../../lib/flags.sh" && himmel_flag stacked_series ) >/dev/null 2>&1; }
 
 # shellcheck source=scripts/lib/timeout-bin.sh
@@ -184,7 +183,6 @@ trap heal_station EXIT
 if [ "$MSG" = "-" ]; then body="$(cat)"; else body="$(cat "$MSG")" || usage; fi  # read-sink-ok: MSG is the message file the caller asks to post
 line="$(printf '%s\n' "$body" | grep -m1 -E '[^[:space:]]')" || line=""
 line="${line#- }"
-# a message may lead with its own N<k> label and ticket key before the marker
 while [[ "$line" =~ ^(N[0-9]+[a-z]*|[A-Z]+-[0-9]+)[[:space:]]+ ]]; do line="${line#"${BASH_REMATCH[0]}"}"; done
 marker="${line%%[^A-Za-z-]*}"
 
@@ -232,8 +230,6 @@ if [ "$marker" = WRAPPED ]; then
     fi
 fi
 
-# the worker is named by its N<k> label, or failing that by its session name (the
-# worker doc's stem, which a wrap message may quote without any N<k>)
 labels="$(printf '%s\n' "$body" | grep -oE '\<N[0-9]+[a-z]*\>' | sort -u)" || labels=""
 if [ -n "$labels" ]; then
     listing="$("${LIST[@]}" "$FLEET" 2>/dev/null)" || listing=""
@@ -254,21 +250,16 @@ EOF
     if [ -z "$worker" ]; then
         succ="$(successor_docs "$label" "$listing")"
         [ "$(printf '%s' "$succ" | grep -c .)" -le 1 ] || escalate "ambiguous-label"
-        # a label already recorded closed cannot tell the closed worker from its successor: a replay escalates
         if [ -n "$succ" ] && grep -qE "(^|[^A-Za-z0-9_])$label WRAPPED, window closed\." "$DOC" 2>/dev/null; then
             escalate "ambiguous-label"
         fi
         worker="$succ"
     fi
-    # A lost response may arrive after manifest removal. Reconcile proof data
-    # against the same owed identity before acknowledging that replay.
     if [ -z "$worker" ] && [ "$marker" = WRAPPED ] && [[ $body =~ proof[[:space:]]+[A-Z]+-[0-9]+ ]]; then
         proof_out=$(printf '%s\n' "$body" | python3 "$HERE/proof-validate.py" --bucket "$(dirname "$FLEET")" --label "$label" --message-stdin 2>&1); proof_rc=$?
         [ "$proof_rc" -eq 0 ] || escalate "proof-handoff-failed $proof_out"
         if [ -n "$proof_out" ]; then echo "HANDLED proof-handoff $label"; exit 0; fi
     fi
-    # a worker already wrapped has left the manifest; wrap-merged's chief-doc bullet
-    # (`<label> WRAPPED, window closed.`) says so, and a re-run is then a noop.
     if [ -z "$worker" ] && grep -qE "(^|[^A-Za-z0-9_])$label WRAPPED, window closed\." "$DOC" 2>/dev/null; then
         echo "HANDLED noop $label"; exit 0
     fi
@@ -278,7 +269,6 @@ else
     while IFS= read -r cand; do
         [ -n "$cand" ] || continue
         stem="${cand##*/}"; stem="${stem%.md}"
-        # the stem must stand alone: a longer, unlisted session name never matches a listed one
         [[ $body =~ (^|[^A-Za-z0-9_-])"$stem"([^A-Za-z0-9_-]|$) ]] && workers="$workers$cand"$'\n'
     done <<EOF
 $("${LIST[@]}" "$FLEET" 2>/dev/null)
@@ -349,31 +339,23 @@ if [ "$marker" = WRAPPED ] && [ -r "$worker" ] \
     fi
 fi
 
-# Record before any cleanup implementation (including an injected close). The
-# direct close/sweep repeats this gate with the same idempotent writer.
 if [ "$marker" = WRAPPED ] && { [ -r "$worker" ] || [[ $body =~ proof[[:space:]]+[A-Z]+-[0-9]+ ]]; }; then
     proof_out=$(printf '%s\n' "$body" | python3 "$HERE/proof-validate.py" --bucket "$(dirname "$FLEET")" --doc "$worker" --label "$(worker_label "$worker")" --message-stdin 2>&1); proof_rc=$?
     [ "$proof_rc" -eq 0 ] || escalate "proof-handoff-failed $proof_out"
 fi
 
-# stacked_series only: the ledger says whether this worker's doc is a series' writer or passed it on, and who the
-# writer's manifest label is. This script reads series-ledger.py find's one line and nothing else of the ledger.
 series_role=""; series_label=""
 series_flag=0; stacked_series_state || series_flag=$?
-# an unreadable flag is not an off flag: off routes a series READY to the doc that sent it
 [ "$series_flag" -le 1 ] || escalate "series-flag-unreadable rc=$series_flag"
 if [ "$series_flag" -eq 0 ] && [ -n "$worker" ]; then
     fout="$(python3 -I "$HERE/series-ledger.py" find --bucket "$(dirname "$FLEET")" --doc "$worker" --manifest "$FLEET" 2>&1)"; frc=$?
-    # a ledger that cannot be read could be hiding the series: no guess at a route
     [ "$frc" -eq 0 ] || escalate "series-find-failed rc=$frc $(printf '%s' "$fout" | tr '\n' ' ')"
-    # fields: sid ledger role label, read from the right: the ledger path may hold a space, role and label never do
     if [ -n "$fout" ]; then
         series_label="${fout##* }"; fout="${fout% *}"; series_role="${fout##* }"
     fi
 fi
 
 if [ "$marker" = READY ]; then
-    # a series READY addresses the ledger writer's one manifest label, whoever sent it
     if [ -n "$series_role" ]; then
         [ -n "$series_label" ] && [ "$series_label" != "-" ] || escalate "series-writer-unlisted"
         label="$series_label"
@@ -383,20 +365,16 @@ if [ "$marker" = READY ]; then
     [[ $line =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})([^0-9a-f]|$) ]] || escalate "ready-unparsed"
     rpr="${BASH_REMATCH[1]}"; rhead="${BASH_REMATCH[2]}"
     aout="$("${AUTOGO[@]}" --doc "$DOC" --fleet "$FLEET" --worker "$label" "$rpr" "$rhead" 2>&1)"; arc=$?
-    # the answer is auto-go's first answer line: a stderr warning printed before it must not hide it
     afirst="$(printf '%s\n' "$aout" | grep -m1 -E '^(GO-SENT|GO-WRITTEN|ESCALATE|WOULD-GO) ')" || afirst=""
-    # bullet <text>: the chief doc's record of the scripted answer; a failed append is reported, never fatal
     bullet() { local e; e="$(bash "$HERE/append-results.sh" "$DOC" "$1" 2>&1)" || echo " doc-bullet=failed $(printf '%s' "$e" | tr '\n' ' ')"; }
     go_re="^GO-SENT $rpr $rhead to [^ ]+ bus=#[0-9]+ qid=([A-Za-z0-9._-]+)\$"
     gw_re="^GO-WRITTEN $rpr $rhead qid=([A-Za-z0-9._-]+) bus-failed: "
     if [ "$arc" -eq 0 ] && [[ $afirst =~ $go_re ]]; then
-        echo "HANDLED auto-go $label$(bullet "AUTO-GO #$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label")"
+        echo "HANDLED auto-go $label$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label")"
         exit 0
     fi
     if [ "$arc" -eq 11 ] && [[ $afirst =~ $gw_re ]]; then
-        # the SENDMESSAGE line stays whole: a failed append is reported on a line of its own
-        bres="$(bullet "AUTO-GO #$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label bus-failed")"
-        # the answer lines first (the relay wakes on the first line), any warning after them
+        bres="$(bullet "AUTO-GO ${HASH}$rpr ${rhead:0:8} qid=${BASH_REMATCH[1]} to $label bus-failed")"
         printf '%s\n' "$aout" | grep -E '^(GO-WRITTEN|SENDMESSAGE) '
         printf '%s\n' "$aout" | grep -vE '^(GO-WRITTEN|SENDMESSAGE) |^[[:space:]]*$'
         [ -z "$bres" ] || printf '%s\n' "${bres# }"
@@ -413,7 +391,7 @@ if [ "$marker" = READY ]; then
         fi
     fi
     if [ "$arc" -eq 10 ] && [[ $afirst =~ ^ESCALATE\ auto-go\ ([0-9]+)\  ]]; then
-        echo "$afirst$(bullet "AUTO-GO-REFUSED #$rpr ${BASH_REMATCH[1]}")"
+        echo "$afirst$(bullet "AUTO-GO-REFUSED ${HASH}$rpr ${BASH_REMATCH[1]}")"
         exit 10
     fi
     escalate "auto-go-error rc=$arc $(printf '%s' "$aout" | tr '\n' ' ')"
@@ -424,26 +402,13 @@ if [ "$marker" = MERGED ]; then
     pr="$(printf '%s\n' "$line" | grep -oE 'MERGED #?[0-9]+' | grep -oE '[0-9]+' | head -n 1)" || pr=""
 fi
 
-# a WRAPPED worker whose doc names no PR (a research worker) has nothing to merge-check:
-# close its window directly. close-wrapped-worker.sh itself refuses unless the worker's
-# queue lock is free and its tail marker is WRAPPED.
 close_only=""
 if [ "$marker" = WRAPPED ] && [ "$series_role" = from ]; then
-    # a doc that passed its series on has nothing to merge: the PRs belong to the series' writer
     close_only=1
 elif [ "$marker" = WRAPPED ] && [ -r "$worker" ] \
     && ! grep -qE '^- .*(READY|PR) #?[0-9]+' "$worker"; then
     close_only=1
-    # a resumed worker's PR may be named only in the doc of the worker it continues (or of a
-    # sibling successor): any doc of the same worker base naming a PR keeps the merge verification
-    # a listing or read that fails keeps the verified path: the direct close is the one that kills
     wk_base="$(worker_base "$worker")"
-    # every doc in the directory is listed: the worker_base filter below decides who is a sibling, so a
-    # legacy -legN<k>-/-leg<k>- original or a multi-letter successor is never missed by a name glob
-    # worker_base forks several processes and the live handovers directory holds thousands of docs, so a
-    # pure-bash prefilter runs first: every doc of an N<digits> base carries those digits in its name (a
-    # canonical N<k>[a-z]*, a legacy -legN<k>- or -leg<k>-), so a name without them is no sibling. Any
-    # other base (a whole-stem fallback label) skips the prefilter.
     sib_key=""
     if [[ $wk_base =~ ^N[0-9]+$ ]]; then sib_key="${wk_base#N}"; fi
     if ! sibs="$(find "$(dirname "$worker")" -maxdepth 1 -type f -name '*.md')"; then
@@ -491,22 +456,15 @@ if [ "$rc" -ne 0 ]; then
     rm -f "$errf" "${outf:-}"
     escalate "$what-failed rc=$rc $msg"
 fi
-# a WRAPPED line carries no PR: take the one wrap-merged proved merged
 if [ -z "$pr" ] && [ -n "${outf:-}" ]; then
     pr="$(sed -n 's/^wrap-merged: merged pr=\([0-9][0-9]*\) sha=.*/\1/p' "$outf" | head -n 1)" || pr=""
 fi
 rm -f "$errf" "${outf:-}"
-# A merged PR leaves the station behind main until its components are updated:
-# station-sync.sh runs the matching himmel-update steps and checks --versions. Those
-# fetch and rebuild without a bound, so it runs detached: the line returns at once
-# with station=pending, the sync's output (STEP, LOCAL-DIFF, STATION=) goes to the
-# log, and its verdict lands in the state file tick.sh reads as station=.
 station=""
 if [ -n "$pr" ]; then
     station_started=1
     slog="${LE_STATION_LOG:-$HOME/.himmel/state/station-sync.out}"
     mkdir -p "$(dirname "$slog")" 2>/dev/null || true
-    # setsid is util-linux: absent on macOS, where the sync stays in this process group
     if command -v setsid >/dev/null 2>&1; then
         setsid "${STATION[@]}" --pr "$pr" >>"$slog" 2>&1 </dev/null &
     else
@@ -514,7 +472,6 @@ if [ -n "$pr" ]; then
     fi
     station=" station=pending log=$slog"
 fi
-# re-render the legs: line so a wrapped worker is dropped by the script, not by a chief Edit turn
 live=""
 if ! lerr="$("${LIVE[@]}" "$DOC" 2>&1 >/dev/null)"; then
     live=" live-state=failed $(printf '%s' "$lerr" | tr '\n' ' ')"

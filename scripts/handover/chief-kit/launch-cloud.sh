@@ -68,10 +68,8 @@ if [ -L "$rundir" ] || [ ! -O "$rundir" ]; then
     echo "launch-cloud: run dir $rundir is not a directory we own" >&2
     exit 2
 fi
-# mkdir -m leaves an existing dir's mode alone; make sure no one else can write.
 chmod 700 "$rundir"
 
-# per-invocation files: two launches of one ticket must not share a log.
 log="$rundir/cloud-$t.$$.log"
 inner="$rundir/cloud-$t.$$.run.sh"
 : > "$log"
@@ -94,7 +92,6 @@ out=$(grep -a -E 'Created cloud session|View:|teleport|rror' "$log" 2>/dev/null 
 [ -n "$out" ] || { echo "launch-cloud: no output yet in $log"; exit 1; }
 echo "$out"
 
-# Durable record for teleport/shepherding: one line per session in the bucket.
 sid=$(printf '%s\n' "$out" | grep -o 'session_[A-Za-z0-9]*' | head -n 1) || true
 [ -n "$sid" ] || { echo "launch-cloud: no session id in the output; nothing recorded" >&2; exit 1; }
 printf '%s\tHIMMEL-%s\t%s\tclaude --teleport %s\n' "$(date +%FT%T)" "$t" "$sid" "$sid" >> "$bucket/cloud-sessions.tsv"

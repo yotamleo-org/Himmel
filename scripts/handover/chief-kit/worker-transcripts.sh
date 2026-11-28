@@ -24,11 +24,6 @@ match_transcripts() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         if [ "$hw" -eq 0 ]; then
-            # the all-time fallback scans whole-repo-age
-            # transcripts, so grep the file directly per candidate
-            # instead of slurping it into a shell variable first --
-            # a multi-GB transcript otherwise loads entirely into memory
-            # just to be thrown away after one match.
             while IFS= read -r cand; do
                 [ -n "$cand" ] || continue
                 if grep -qF "\"customTitle\":\"$cand\"" "$f" 2>/dev/null; then
@@ -60,22 +55,9 @@ EOF
 
 resolve_worker_transcripts() {
     local dir="$1" candidates="$2" mtime_window="${3:-1}" head_window="${4:-40}" scan_files found
-    # a plain `grep -rlF ... "$dir"` reads every byte of every
-    # transcript ever written across the whole projects tree (5.6 GB) -
-    # minutes per close. A wrapped worker's own transcript is always from TODAY,
-    # and customTitle (when set) is near the top of the file, so bound both
-    # axes: only today's files (mtime), only their first N lines (head).
     scan_files=$(find "$dir" -type f -name '*.jsonl' -mtime "-${mtime_window}" 2>/dev/null)
     found=$(match_transcripts "$scan_files" "$head_window" "$candidates")
     if [ -z "$found" ]; then
-        # F3/codex-3: -mtime is a rolling window, not "today", and a target
-        # transcript outside it can be missed even while OTHER, unrelated
-        # transcripts fall inside it (an empty-scan_files check alone would
-        # miss that case). Retry against the full tree whenever the SCOPED
-        # search found no MATCH, not only when it found no files at all.
-        # the fallback must also drop the head-window
-        # bound - a customTitle past line $head_window is unmatchable in
-        # either pass otherwise. Pass 0 = unbounded (whole file).
         scan_files=$(find "$dir" -type f -name '*.jsonl' 2>/dev/null)
         found=$(match_transcripts "$scan_files" 0 "$candidates")
     fi
