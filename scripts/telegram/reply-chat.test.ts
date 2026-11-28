@@ -149,3 +149,15 @@ test("the sent ledger is pruned at 14 days and at 5000 records", async () => {
   expect(kept.some((k) => k.text === "old")).toBe(false);
   expect(kept.at(-1).message_id).toBe(10 + SENT_LEDGER_MAX_RECORDS + 9);
 });
+
+test("a record appended while the ledger is being pruned is kept", async () => {
+  const r = bridge();
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const rows: string[] = [];
+  for (let i = 0; i < 2000; i++) rows.push(JSON.stringify({ at: new Date(now - 60_000).toISOString(), message_id: 10 + i, chat: OP, text: "t" }));
+  writeFileSync(sentLedgerPath(r), rows.join("\n") + "\n");
+  const appended = Array.from({ length: 5 }, (_, i) => rememberSent(r, OP, 90_000 + i, { text: `late ${i}` }, now));
+  await Promise.all([pruneSentLedger(r, now), ...appended]);
+  const ids = readFileSync(sentLedgerPath(r), "utf8").trim().split("\n").map((l) => JSON.parse(l).message_id);
+  for (let i = 0; i < 5; i++) expect(ids).toContain(90_000 + i);
+});

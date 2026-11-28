@@ -456,7 +456,16 @@ function firstBytes(text: string, n: number): string {
   const b = Buffer.from(text, "utf8");
   return b.length <= n ? text : b.subarray(0, n).toString("utf8").replace(/�+$/, "");
 }
-export async function pruneSentLedger(root: string, now = Date.now()): Promise<void> {
+let sentLedgerChain: Promise<unknown> = Promise.resolve();
+function withSentLedgerLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = sentLedgerChain.then(fn, fn);
+  sentLedgerChain = run.catch(() => undefined);
+  return run;
+}
+export function pruneSentLedger(root: string, now = Date.now()): Promise<void> {
+  return withSentLedgerLock(() => pruneSentLedgerLocked(root, now));
+}
+async function pruneSentLedgerLocked(root: string, now: number): Promise<void> {
   let raw = "";
   try { raw = await readFile(sentLedgerPath(root), "utf8"); } catch { return; }
   const keep = raw.split("\n").filter((l) => {
@@ -478,9 +487,11 @@ export async function rememberSent(root: string, chat: number, message: number, 
     text: firstBytes(o.text, SENT_TEXT_BYTES),
   };
   await mkdir(root, { recursive: true });
-  await appendFile(sentLedgerPath(root), JSON.stringify(rec) + "\n", { mode: 0o600 });
-  sentSincePrune++;
-  if (sentSincePrune === 0 || sentSincePrune >= SENT_PRUNE_EVERY) { sentSincePrune = 1; await pruneSentLedger(root, now); }
+  await withSentLedgerLock(async () => {
+    await appendFile(sentLedgerPath(root), JSON.stringify(rec) + "\n", { mode: 0o600 });
+    sentSincePrune++;
+    if (sentSincePrune === 0 || sentSincePrune >= SENT_PRUNE_EVERY) { sentSincePrune = 1; await pruneSentLedgerLocked(root, now); }
+  });
 }
 export async function sentSince(root: string, chat: number, sinceMs: number): Promise<SentRecord[]> {
   let raw = "";
