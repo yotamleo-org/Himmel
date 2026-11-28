@@ -267,17 +267,12 @@ assert_rc "4126f an earlier unquoted heredoc body is not code" 2 "$(run_case "$(
 assert_rc "4126g \$\$' is not an ANSI-C quote" 2 "$(run_case "$(j_bash $'echo $$\'\\\' \'\ncat <<"EOF"\n\'\nrm -rf d\nEOF')")"
 assert_rc "4126h a lone CR does not end a comment" 2 "$(run_case "$(j_bash $'# x\r\'\necho \'\ncat <<"EOF"\n\'\nrm -rf d\nEOF')")"
 assert_rc "4126i a quote nested in \"\$( )\" " 2 "$(run_case "$(j_bash $'x="$(echo ")\ncat <<\'EOF\'\n")"\nrm -rf d\nEOF')")"
-# J1664: a masked opener keeps the space main's strip puts after it, so a
-# flag glued to the opener (`rm <<'EOF'-rf d`) still matches as main's did.
 assert_rc "4126j masked <<'EOF'-rf after a backtick line" 2 "$(run_case "$(j_bash $'echo `x`\nrm <<\'EOF\'-rf d\nEOF')")"
 assert_rc "4126k masked <<\"EOF\"-rf after a backtick line" 2 "$(run_case "$(j_bash $'echo `x`\nrm <<"EOF"-rf d\nEOF')")"
 assert_rc "4126l masked <<'EOF''-rf' after a backtick line" 2 "$(run_case "$(j_bash $'echo `x`\nrm <<\'EOF\'\'-rf\' d\nEOF')")"
 assert_rc "4126m masked <<'EOF'-rf after a \$'x' line" 2 "$(run_case "$(j_bash $'echo $\'x\'\nrm <<\'EOF\'-rf d\nEOF')")"
-# A masked opener can let an earlier heredoc take the rm line as its body;
-# main denied this, so the head must too (never allow what main refused).
 assert_rc "4126n masked opener's line taken by an earlier heredoc" 2 "$(run_case "$(j_bash $'cat <<"EOF"\nrm <<\'EOF\'${IFS}-rf d\nEOF')")"
 assert_rc "4126o a \\-newline before # still starts a comment" 2 "$(run_case "$(j_bash $'echo \'x\'\n\\\n# \'\necho \'\ncat <<"EOF"\n\'\nrm -rf d\nEOF')")"
-# Ordinary heredocs keep their body stripped (an rm in the body is data).
 assert_rc "4126 cat <<'EOF' to f, rm in body" 0 "$(run_case "$(j_bash $'cat <<\'EOF\' > f\nrm -rf build\nEOF')")"
 assert_rc "4126 git commit -F - heredoc" 0 "$(run_case "$(j_bash $'git commit -F - <<\'EOF\'\nfix: rm -rf build\nEOF')")"
 assert_rc "4126 cat <<EOF with \$var" 0 "$(run_case "$(j_bash $'cat <<EOF\n$HOME\nEOF')")"
@@ -285,8 +280,6 @@ assert_rc "4126 heredoc after a one-line ' quote" 0 "$(run_case "$(j_bash $'echo
 assert_rc "4126 heredoc after a \"it's\" line" 0 "$(run_case "$(j_bash $'echo "it\'s"\ncat <<\'EOF\' > f\nrm -rf build\nEOF')")"
 assert_rc "4126 two heredocs, rm in the second body" 0 "$(run_case "$(j_bash $'cat <<\'A\' > f\nx\nA\ncat <<\'B\' > g\nrm -rf build\nB')")"
 assert_rc "4126 heredoc inside \$( )" 0 "$(run_case "$(j_bash $'git commit -m "$(cat <<\'EOF\'\nfix: thing\nEOF\n)"')")"
-# An opener inside an unquoted ${, $(( or $[ left open on an
-# earlier line is part of that expansion's text; the lines after it run.
 assert_rc "4146a opener inside a carried \${x#" 2 "$(run_case "$(j_bash $'echo ${x#\ncat <<\'EOF\'\n}\nrm -rf d\nEOF')")"
 assert_rc "4146b opener inside a carried \${x:-" 2 "$(run_case "$(j_bash $'echo ${x:-\ncat <<\'EOF\'\n}\nrm -rf d\nEOF')")"
 assert_rc "4146c opener inside a carried \${x#'}'" 2 "$(run_case "$(j_bash $'echo ${x#\'}\'\ncat <<\'EOF\'\n}\nrm -rf d\nEOF')")"
@@ -296,48 +289,27 @@ assert_rc "4146f opener inside a carried \$((" 2 "$(run_case "$(j_bash $'echo $(
 assert_rc "4146g opener inside a carried \$[" 2 "$(run_case "$(j_bash $'echo $[1+\ncat <<\'EOF\'\n]\nrm -rf d\nEOF')")"
 assert_rc "4146h opener inside a carried \${a[']}'" 2 "$(run_case "$(j_bash $'a=(x); echo ${a[\']}\'\ncat <<\'EOF\'\n]}\nrm -rf d\nEOF')")"
 assert_rc "4146i opener on the line of an open \${x:-" 2 "$(run_case "$(j_bash $'echo ${x:- cat <<\'EOF\'\n}\nrm -rf d\nEOF')")"
-# The skip must not walk past a # (zsh reads `$((true)` as a
-# subshell, so the # opens a comment and the quotes pair differently).
 assert_rc "4146j # inside a skipped \$((" 2 "$(run_case "$(j_bash $'echo $((true)#)\'\n\'"\'"cat <<\'EOF\'\n"\nrm -rf d\n)\nEOF\n')")"
 assert_rc "4146k # inside a skipped \$(( (EOF before ))" 2 "$(run_case "$(j_bash $'echo $((true)#)\'\n\'"\'"cat <<\'EOF\'\n"\nrm -rf d\nEOF\n)\n')")"
 assert_rc "4146l # inside a skipped \$[" 2 "$(run_case "$(j_bash $'\'q\' $[1)#]\n: cat <<\'EOF\'\nrm -rf d\nEOF\n')")"
-# A closed expansion before the opener keeps the body stripped.
 assert_rc "4146 heredoc after a closed \${HOME}" 0 "$(run_case "$(j_bash $'d=${HOME}/x\ncat <<\'EOF\' > "$d"\nrm -rf build\nEOF')")"
 assert_rc "4146 heredoc after a closed \$((1+2))" 0 "$(run_case "$(j_bash $'n=$((1+2))\ncat <<\'EOF\' > f\nrm -rf build\nEOF')")"
-# No-heredoc path now sets rm_scrub="$cmd_lc" directly instead of
-# re-deriving it via the printf|tr|tr pipeline. cmd_lc folds CR and LF to ';'
-# independently in one `tr` pass; the old pipeline folded CR->LF first, then
-# LF->';' after lowering. A real CR (e.g. Windows jq.exe CRLF output) must
-# still deny identically either way.
 crlf_rm=$'echo hi\r\nrm -rf /tmp/x'
 assert_rc "3030a real CR before rm -rf still denies" 2 "$(run_case "$(j_bash "$crlf_rm")")"
-# (f) The earlier bypasses must still deny post-anchor (already covered above,
-# cited here for the ticket's control list): quoted-flag L104, \${IFS} L106,
-# backslash-continuation L110-112.
-# R5 disk/boot mutation (CMDPOS-anchored).
 assert_rc "R5+ sudo diskpart"               2 "$(run_case "$(j_bash 'sudo diskpart')")"
 assert_rc "R5+ bcdedit /set testsigning on" 2 "$(run_case "$(j_bash 'bcdedit /set testsigning on')")"
 assert_rc "R5- echo diskpart (not cmd pos)" 0 "$(run_case "$(j_bash 'echo diskpart is dangerous')")"
-# R6 disk wipe.
 assert_rc "R6+ cipher /w:c:\\temp"          2 "$(run_case "$(j_bash 'cipher /w:c:\temp')")"
 assert_rc "R6- cipher /e /a c:\\temp"       0 "$(run_case "$(j_bash 'cipher /e /a c:\temp')")"
-# R7 scheduled-task mutation — /config completes the verb set (/create,/change,
-# /delete,/end,/run already covered above); /query stays allowed above.
 assert_rc "R7+ schtasks /config"            2 "$(run_case "$(j_bash 'schtasks /config /tn x /enable')")"
-# R8 process termination (CMDPOS atoms). `$`-anchored trailing atom + a
-# non-command-position near-miss.
 assert_rc "R8+ x; taskkill (end anchor)"    2 "$(run_case "$(j_bash 'echo hi; taskkill')")"
 assert_rc "R8- grep -n taskkill file"       0 "$(run_case "$(j_bash 'grep -n taskkill scripts/hooks/x.sh')")"
-# R9 kill -9.
 assert_rc "R9+ kill -9 1234"                2 "$(run_case "$(j_bash 'kill -9 1234')")"
 assert_rc "R9- kill -TERM 1234"             0 "$(run_case "$(j_bash 'kill -TERM 1234')")"
 assert_rc "R9- pkill -9 node (no boundary)" 0 "$(run_case "$(j_bash 'pkill -9 node')")"
-# R10 system shutdown — the negated bracket `[^[:alnum:]_.-]` must reject `-`.
 assert_rc "R10- logoff-script.sh run"       0 "$(run_case "$(j_bash 'logoff-script.sh run')")"
-# R11 registry mutation.
 assert_rc "R11+ reg add hklm\\software"     2 "$(run_case "$(j_bash 'reg add hklm\software\x /v y /d z')")"
 assert_rc "R11- reg query hklm\\software"   0 "$(run_case "$(j_bash 'reg query hklm\software\x')")"
-# R12 permission mutation.
 assert_rc "R12+ icacls c:\\data /grant"     2 "$(run_case "$(j_bash 'icacls c:\data /grant user:f')")"
 assert_rc "R12- echo icacls hint"           0 "$(run_case "$(j_bash 'echo icacls hint')")"
 

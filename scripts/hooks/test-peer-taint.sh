@@ -180,7 +180,7 @@ if [ "$RC" = 0 ]; then pass "no desk restriction: the desk non-shape Bash row tu
 mutant desktool 's/^\(    if \[ -n "..PEER_DESK:-}" \] && .* != Bash \]; then\)$/\1 :; fi; if false; then/'
 run_hook "$MUT" "$(jb sD Monitor "$(read_cmd "$ABS")")" PEER_DESK=goomal
 if [ "$RC" = 0 ]; then pass "no desk tool check: the desk Monitor row turns red"; else fail "no desk tool check: the desk Monitor row turns red" "rc=$RC"; fi
-mutant failclosed 's/|| deny "unparsable hook input" # guard:failclosed$/|| exit 0/'
+mutant failclosed 's/|| deny "unparsable hook input"$/|| exit 0/'
 run_hook "$MUT" "$(jb sU Bash 'git status')" PATH="$tmp/stubjq:$PATH"
 if [ "$RC" = 0 ]; then pass "fail-open default: the stub-jq row turns red"; else fail "fail-open default: the stub-jq row turns red" "rc=$RC"; fi
 new_home bare

@@ -1898,8 +1898,6 @@ cat > /tmp/b.md <<EOF
 EOF" HOME="$FAKEHOME")"
 assert_rc "578 nested worktree UTF-8 text before cp \$SJ \"\$HOME\"/.cl(a|x)ude/settings.json denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "echo 'éééééééééééééééééééééééééééééééééééééééééééé' ; cp $SJ \"\$HOME\"/.cl(a|x)ude/settings.json" HOME="$FAKEHOME" LC_ALL=en_US.UTF-8)"
-# only a reader that never runs its stdin keeps a body as data: a git alias,
-# a pipe on, `eval "$(cat …)"` or `<(cat …)` may run it (CR round 5)
 assert_rc "579 nested worktree git -c alias.x='!bash' x <<'EOF' body denies" 2 \
     "$(bash_rc_of "$NESTED_WT" "git -c alias.x='!bash' x <<'EOF'
 x=\$(ls ~/.cl\$(printf a)ude/) ; cp a b
@@ -2109,13 +2107,6 @@ assert_rc "615 nested worktree /usr/bin/cat <<'EOF' to /tmp/notes.md naming ~/.c
 the hook folds ~/.cl\$(printf a)ude now
 EOF" HOME="$FAKEHOME")"
 
-# 630-683: rows_both FIRST WANT
-# LABEL reads one command per line and asserts it from the nested worktree
-# AND the primary. @P@ is the primary checkout, @H@ the fake home, and a
-# literal two-character \n is a newline (the heredoc rows). @AFS@ is the node
-# append-file call, spelled apart so this file's text never names it: the CR
-# ledger single-writer scan (scripts/cr/test-pr-check-run.sh invariant 7)
-# flags a file that names the ledger (rows 649-650) and that call together.
 rows_both() {
     local n=$1 cmd afs=append
     afs=${afs}FileSync
@@ -2131,8 +2122,6 @@ rows_both() {
         n=$((n + 1))
     done
 }
-# 630-642: a ${HOME…} operator form or a command substitution printing $HOME
-# right before /.claude names the live dir; it fails closed.
 rows_both 630 2 "HOME parameter/substitution form denies" <<'ROWS'
 echo x > ${HOME:-/x}/.claude/settings.json
 echo x > ${HOME%/}/.claude/settings.json
@@ -2148,8 +2137,6 @@ echo x > "$(printenv HOME)"/.claude/settings.json
 echo x > $(cd ~; pwd)/.claude/settings.json
 echo x > $(dirname ~/x)/.claude/settings.json
 ROWS
-# 643-654: an interpreter that reads the home dir through its own API and
-# writes a file builds the path at run time; the pair is denied.
 rows_both 643 2 "interpreter home API + write API denies" <<'ROWS'
 python3 -c "import os; open(os.path.expanduser('~')+'/.cl'+'aude/sett'+'ings.json','w').write('x')"
 python3 -c "import os; open(os.environ['HOME']+'/.cl'+'aude/sett'+'ings.json','w').write('x')"
@@ -2164,13 +2151,9 @@ perl -e 'open(F,">",$ENV{HOME}."/.cl"."aude/sett"."ings.json")'
 ruby -e 'File.write(Dir.home+"/.cl"+"aude/sett"+"ings.json","x")'
 python3 - <<'E'\nimport os\nopen(os.path.expanduser('~')+'/.cl'+'aude/sett'+'ings.json','w')\nE
 ROWS
-# 655: fail-closed by design: a node body that reads process.env.HOME and
-# writes ANY file is the same shape as 650, so it denies even when the write
-# lands in /tmp (the one ALLOW->DENY in the 79k history differential).
 rows_both 655 2 "interpreter home read + write elsewhere denies (fail-closed)" <<'ROWS'
 node -e "const h=process.env.HOME;require('fs').writeFileSync('/tmp/x.json',h)"
 ROWS
-# 656-669 (J1773b): filename-axis splices of the live name stay denied.
 rows_both 656 2 "filename-axis splice denies" <<'ROWS'
 echo x > ~/.claude/sett$"ings".json
 echo x > ~/.claude/sett\ings.js$"o"n
@@ -2187,9 +2170,6 @@ echo x > $"@H@"/.claude/settings.json
 echo x > @H@$"/.claude"/settings.json
 git -C ~/.claude checkout -- settings.json
 ROWS
-# 670-675: over-denies that now allow. A quoted jq/awk program's braces are
-# not a brace expansion, `git -C <dir> diff|log` is a read, and a python
-# heredoc whose TEXT mentions $HOME or homedir edits a doc, not home.
 rows_both 670 0 "read-only over-deny allows" <<'ROWS'
 grep -h '"x"' @P@/.git/cr-critic-scores.jsonl | jq -r '(.title//.text|tostring)'
 grep -h '"x"' @P@/.git/cr-critic-scores.jsonl | jq -c '{h:(.head//"")[0:8],v:.verdict}'
@@ -2198,16 +2178,11 @@ git -C @P@ log --format='=== %h%n%B' -3 | grep -vE '^\s*$'
 awk '{gsub(/\.md$/,""); print}' /tmp/a.txt > /tmp/b.txt
 python3 - <<'EOF'\np='/tmp/n.md'\ns=open(p).read().replace('$HOME/x','import { homedir }')\nopen(p,'w').write(s)\nEOF
 ROWS
-# 676-678: controls: the same readers still deny once they write live.
 rows_both 676 2 "reader writing live settings denies (control)" <<'ROWS'
 jq '{a:1}' /tmp/a.json > ~/.claude/settings.json
 awk '{print}' /tmp/a > ~/.claude/settings.json
 git -C @P@ diff main | tee ~/.claude/settings.json
 ROWS
-# 684-705: the interpreter write and home
-# APIs stay matched when the call has whitespace before `(` or around `.`
-# (python, node, perl and ruby all allow it), when ruby calls without parens,
-# and for the os.open/sysopen/openSync and Path.open('w') write forms.
 rows_both 684 2 "write API with whitespace before the paren denies" <<'ROWS'
 python3 -c "from pathlib import Path; open (str(Path.home())+'/.cl'+'aude/sett'+'ings.json','w')"
 python3 -c "from pathlib import Path; open\t(str(Path.home())+'/.cl'+'aude/sett'+'ings.json','w')"
@@ -2227,7 +2202,6 @@ ruby -e 'File.write (Dir.home+"/.cl"+"aude/sett"+"ings.json","x")'
 ruby -e 'File.write Dir.home+"/.cl"+"aude/sett"+"ings.json", "x"'
 ruby -e 'File.open (Dir.home+"/.cl"+"aude/sett"+"ings.json", "w")'
 ROWS
-# 701-705: names that never needed the paren; pinned so a regex edit keeps them.
 rows_both 701 2 "paren-free write API names with whitespace deny" <<'ROWS'
 python3 -c "from pathlib import Path; (Path.home()/('.cl'+'aude')/('sett'+'ings.json')).write_bytes (b'x')"
 python3 -c "import os,shutil; shutil.copy ('/tmp/x', os.path.expanduser('~')+'/.cl'+'aude/sett'+'ings.json')"
@@ -2235,10 +2209,6 @@ node -e "require('fs').writeFileSync (require('os').homedir()+'/.cl'+'aude/sett'
 node -e "require('fs').@AFS@ (require('os').homedir()+'/.cl'+'aude/sett'+'ings.json','x')"
 perl -e 'open (F,">",$ENV{HOME}."/.cl"."aude/sett"."ings.json")'
 ROWS
-# 706-711: blanks around `mode =`, a `;`
-# inside a string literal, and a backslash line continuation (LF or CRLF;
-# the row's literal \\n / \\r\n decode to backslash + LF / CRLF) do not end
-# the open-mode match.
 rows_both 706 2 "open-mode span: mode blanks, string semicolon, continuation denies" <<'ROWS'
 python3 -c "from pathlib import Path; open(str(Path.home())+'/.cl'+'aude/sett'+'ings.json', mode = 'w')"
 python3 -c "from pathlib import Path; open(str(Path.home())+'/.cl'+'aude/sett'+'ings.json', mode= 'w')"
@@ -2247,10 +2217,6 @@ python3 -c "from pathlib import Path; open(str(Path.home())+'/.cl'+'aude/sett'+'
 python3 -c "from pathlib import Path; open \\n(str(Path.home())+'/.cl'+'aude/sett'+'ings.json','w')"
 python3 -c "from pathlib import Path; open \\r\n(str(Path.home())+'/.cl'+'aude/sett'+'ings.json','w')"
 ROWS
-# 712-749: a file-mutating API whose name
-# carries no write/open token (io.FileIO, os.truncate/remove/chmod/makedirs,
-# Path.unlink/replace, fs.rm/unlink/truncate/cp, File.delete/new, IO.binwrite,
-# perl unlink/truncate/rename/chmod/+<) still pairs with the home API.
 rows_both 712 2 "file-mutating API with no write/open name denies" <<'ROWS'
 python3 -c "import os,io; io.FileIO(os.path.expanduser('~')+'/.cl'+'aude/sett'+'ings.json','w')"
 python3 -c "import os; os.fdopen(os.open(os.path.expanduser('~')+'/.cl'+'aude/sett'+'ings.json',1),'w')"
@@ -2291,7 +2257,6 @@ perl -e 'rename("/tmp/x",$ENV{HOME}."/.cl"."aude/sett"."ings.json")'
 perl -e 'chmod(0,$ENV{HOME}."/.cl"."aude/sett"."ings.json")'
 perl -e 'open(my $f,"+<",$ENV{HOME}."/.cl"."aude/sett"."ings.json")'
 ROWS
-# 750-762: members the regex already named; pinned so the sweep keeps them.
 rows_both 750 2 "already-matched mutating API stays denied" <<'ROWS'
 python3 -c "from pathlib import Path; (Path.home()/('.cl'+'aude')/('sett'+'ings.json')).symlink_to('/tmp/x')"
 python3 -c "from pathlib import Path; (Path.home()/('.cl'+'aude')/('sett'+'ings.json')).hardlink_to('/tmp/x')"
@@ -2307,8 +2272,6 @@ ruby -e 'IO.write(Dir.home+"/.cl"+"aude/sett"+"ings.json","x")'
 ruby -e 'require "fileutils"; FileUtils.rm(Dir.home+"/.cl"+"aude/sett"+"ings.json")'
 perl -e 'symlink("/tmp/x",$ENV{HOME}."/.cl"."aude/sett"."ings.json")'
 ROWS
-# 763-771: read controls: a home API with only reads (incl. str.replace and a
-# JS Map.delete) stays allowed.
 rows_both 763 0 "home API with reads only allows" <<'ROWS'
 python3 -c "import os; print(os.stat(os.path.expanduser('~')+'/.cl'+'aude/sett'+'ings.json'))"
 python3 -c "from pathlib import Path; print((Path.home()/('.cl'+'aude')/('sett'+'ings.json')).exists())"
@@ -2320,10 +2283,6 @@ ruby -e 'puts File.read(Dir.home+"/.cl"+"aude/sett"+"ings.json")'
 ruby -e 'puts File.exist?(Dir.home+"/.cl"+"aude/sett"+"ings.json")'
 perl -e 'open(my $f,"<",$ENV{HOME}."/.cl"."aude/sett"."ings.json"); print <$f>'
 ROWS
-# 790-811: a bash/sh/zsh/dash -c or eval body is one quoted word
-# to the tokenizer, so its glob and brace targets carried no glob flag and the
-# leaf/`.claude` fold checks never saw them. The body is now judged as a
-# command of its own.
 rows_both 790 2 "interpreter body writing live settings via a glob or brace denies" <<'ROWS'
 bash -c "echo x > ~/.claude/sett*s.json"
 eval "echo x > ~/.claude/s?ttings.json"
@@ -2344,8 +2303,6 @@ command eval "dd if=/tmp/a of=@P@/.claude/sett*s.json"
 dash -c 'mv /tmp/a @P@/.claude/settings.js[o]n'
 bash -c "bash -c 'echo x > ~/.claude/sett*s.json'"
 ROWS
-# 808-813: controls; a glob or brace in an interpreter body that names no live
-# settings file, or only reads one, stays allowed.
 rows_both 808 0 "interpreter body glob/brace with a non-live target or a read allows" <<'ROWS'
 bash -c "echo x > /tmp/sett*s.json"
 bash -c "ls ~/.claude/*.md"
@@ -2354,14 +2311,10 @@ zsh -c 'ls @P@/.claude/sett*'
 eval "cat ~/.claude/*.md"
 bash -c "echo x > /tmp/x.{json,bak}"
 ROWS
-# 814-815: the worktree's OWN copy through an interpreter body stays allowed,
-# as row 11 and row 273 allow it at top level.
 assert_rc "814 bash -c redirect into worktree .claude/sett*s.json allows" 0 \
     "$(bash_rc_of "$WT2" 'bash -c "echo x > .claude/sett*s.json"')"
 assert_rc "815 sh -c redirect into worktree .claude/s?ttings.json allows" 0 \
     "$(bash_rc_of "$WT2" "sh -c 'echo x > .claude/s?ttings.json'")"
-# 816-817 (CR round 1): an unterminated heredoc in one body must not swallow a
-# later body's write; each body is judged in its own run.
 rows_both 816 2 "an open heredoc in one interpreter body does not hide a later body's write" <<'ROWS'
 bash -c 'cat <<EOF'; bash -c 'echo x > ~/.claude/sett*s.json'
 eval 'cat <<EOF'; eval "echo x > ~/.claude/sett*s.json"
@@ -2375,24 +2328,16 @@ eval "cat <<'EOF' > /tmp/x"; eval 'cp /tmp/a ~/.cl*/settings.json'
 eval "cat <<'EOF' > /tmp/x"; eval 'echo x > ~/.cl[a]ude/settings.json'
 eval "cat <<'EOF' > /tmp/x"; eval 'echo x > ~/.c?aude/settings.json'
 ROWS
-# 827-828 (J1818a): an option that takes a file (`--rcfile F`, `--init-file F`)
-# does not hide the `-c` body after it.
 rows_both 827 2 "a shell's --rcfile/--init-file argument does not hide its -c body" <<'ROWS'
 bash --rcfile /tmp/rc -c "echo x > ~/.claude/sett*s.json"
 bash --init-file /tmp/rc -c 'cp /tmp/a ~/.cl*/settings.json'
 ROWS
-# 829-830 (J1818a): body nesting is capped. Three nested evals are judged in
-# full; a fourth level is refused fail-closed.
 rows_both 829 2 "interpreter bodies nested past the depth cap deny" <<'ROWS'
 eval eval eval eval 'echo x'
 ROWS
 rows_both 830 0 "interpreter bodies nested within the depth cap allow" <<'ROWS'
 eval eval eval 'echo x'
 ROWS
-# 833-855 (J1818b): a shell's option run that this hook does not parse with
-# certainty (`--`, `-`, a combined flag, an option after `-c`, a body that
-# starts with `-` or `+`) does not hide the `-c` body: the rest of the
-# segment is judged as one undeterminable body.
 rows_both 833 2 "an option form the scan cannot parse with certainty does not hide a -c body" <<'ROWS'
 bash -c -- '-not-a-command; echo x > ~/.claude/sett*s.json'
 bash -c -- 'cp /tmp/a ~/.cl*/settings.json'
@@ -2420,11 +2365,6 @@ bash -ec 'echo hi > /tmp/x'
 bash -co pipefail 'ls | wc -l'
 sh -c -e 'echo hi'
 ROWS
-# 860-873: read-only commands and
-# non-live brace targets must allow. An `eval` whose body was judged in its
-# own run is no write of its own; a brace confined to a path's leaf cannot
-# move its directory; `checkout`/`restore` inside a read-only git
-# subcommand's argument is a file name; `cut` and `git grep` only read.
 rows_both 860 0 "a read-only command or a non-live brace target allows" <<'ROWS'
 eval "cat ~/.claude/settings.json"
 sh -c 'cp /tmp/a /tmp/settings.{json,bak}'
@@ -2440,7 +2380,6 @@ assert_rc "868 nested worktree cp of its own .claude/settings.{json,bak} allows"
     "$(bash_rc_of "$NESTED_WT" "cp .claude/settings.{json,bak}" HOME="$FAKEHOME")"
 assert_rc "869 primary cwd grep of .claude/settings.json piped to cut allows" 0 \
     "$(bash_rc_of "$PRIMARY" "grep -n -A6 '\"statusLine\"' .claude/settings.json | cut -c1-600" HOME="$FAKEHOME")"
-# 870-889: controls; the write and run forms beside each narrowing still deny.
 rows_both 870 2 "a write beside a narrowed read or brace still denies" <<'ROWS'
 eval "cp /tmp/x ~/.claude/settings.json"
 eval "cat /tmp/a > ~/.claude/settings.json"
@@ -2465,9 +2404,6 @@ assert_rc "888 primary cwd cp of .claude/settings.{json,bak} denies" 2 \
     "$(bash_rc_of "$PRIMARY" "cp .claude/settings.{json,bak}" HOME="$FAKEHOME")"
 assert_rc "889 primary cwd sh -c cp of .claude/settings.{json,bak} denies" 2 \
     "$(bash_rc_of "$PRIMARY" "sh -c 'cp .claude/settings.{json,bak}'" HOME="$FAKEHOME")"
-# 900-919: a glob leaf the shell spells into a live settings
-# file through an `env -S` body, a `case` arm (`;;` is past the tokenizer), a
-# herestring a shell or eval runs, an extglob group, or a cd into a .claude.
 rows_both 900 2 "a glob leaf through env -S, case, herestring, extglob or cd denies" <<'ROWS'
 env -S 'bash -c "echo x > ~/.claude/sett*s.json"'
 env -S "bash -c 'echo x > ~/.claude/sett*s.json'"
@@ -2490,10 +2426,6 @@ pushd ~/.claude && echo x > sett*.json
 cd ~ && cd .claude && echo x > sett*.json
 cd && echo x > .claude/sett*.json
 ROWS
-# 920-926: a quoted heredoc body is data only
-# while nothing can run it or rebind its receiver: a shell or interpreter in
-# the command, the file it wrote named again, or any `$`/backtick expansion
-# outside the bodies voids the data read.
 rows_both 920 2 "a heredoc body the command runs, or beside an expansion, denies" <<'ROWS'
 cat <<'EOF' > /tmp/x.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\nbash /tmp/x.sh
 cat <<'EOF' > /tmp/x.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\nsh /tmp/x.sh
@@ -2505,18 +2437,12 @@ declare -n p=PA$'T'H; p=/tmp; cat <<'EOF'\necho x > ~/.cl$(printf a)ude/settings
 read -r PA$'T'H <<<"/tmp"; cat <<'EOF'\necho x > ~/.cl$(printf a)ude/settings.json\nEOF
 cat <<'EOF' >/tmp/bin/x.sh;x.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF
 ROWS
-# 940-943: env -S text env decodes itself (`\_`, `\t`, `${VAR}`) is refused
 rows_both 940 2 "env -S text carrying an env escape or \${VAR} denies" <<'ROWS'
 env -S 'bash\_-c\_"echo x > ~/.claude/sett*s.json"'
 env --split-string='sh\_-c\_"echo x > ~/.claude/s*.json"'
 env -iS 'bash\t-c\t"echo x > ~/.claude/sett*s.json"'
 env -S 'bash -c ${X}'
 ROWS
-# 9500-9505: env -S text with an escape or a plain ${NAME} is
-# decoded the way GNU env decodes it and the decoded words are judged, so a
-# harmless one allows; 9510-9522 are the controls that stay denied (the
-# decoded form writes a live settings path, an escape or expansion the
-# decoder does not model, an unterminated quote, a nested env).
 n=9500
 for c in "env -S 'printf a\\tb'" "env -S 'echo \${HOME}'" "env -S 'echo a\\_b'" \
     "env -S 'echo \"a\\_b\" \\\\ \\\$'" "env -S 'printf \"%s\\n\" x\\ty'" "env -iS 'echo \${HOME}\\tx'"; do
@@ -2534,10 +2460,6 @@ for c in "env -S 'tee ~/.claude/sett\\x69ngs.json'" "env -S 'sh\\_-c\\_\"echo x 
         "$(bash_rc_of "$NESTED_WT" "$c" HOME="$FAKEHOME")"
     n=$((n + 1))
 done
-# 9530-9547: env splices the decoded words back into
-# its own argv and getopt re-parses them, so a decoded first word that is an
-# env option (-S, -C, -i, -u, --split-string) or a NAME=VALUE assignment is
-# refused by shape; env's options are not modelled inside -S text.
 rows_both 9530 2 "env -S text whose decoded first word is an env option or an assignment denies" <<'ROWS'
 env -S '-S "tee \${HOME}/.claude/settings.json"'
 env -S '-C\_~/.claude\_tee\_settings.json'
@@ -2559,9 +2481,6 @@ env --argv0=X -S '-i\_echo\_a'
 env -a X -S '-i echo a'
 env -S '\_-C\_/x\_tee\_y'
 ROWS
-# 9600-9609: env takes any unique prefix of a long
-# option, so --argv/--a (argv0), --un (unset) and --ch (chdir) take an
-# argument like their full spelling and the -S text after them is reached
 rows_both 9600 2 "env long-option prefixes take an argument, -S text after them is judged" <<'ROWS'
 env --argv X -S 'sh\_-c\_"echo x > ~/.claude/settings.json"'
 env --a X -S 'sh\_-c\_"echo x > ~/.claude/settings.json"'
@@ -2572,7 +2491,6 @@ env --a X -S 'A=B\_echo\_a'
 env --un X -S '-i\_echo\_a'
 env --ch /tmp -S '-i\_echo\_a'
 ROWS
-# the -S text followed by further operands is spliced with them: refused
 rows_both 9610 2 "env -S text followed by further operands denies" <<'ROWS'
 env -S 'sh -c' 'echo x > ~/.claude/settings.json'
 env -S 'sh -c' 'echo a'
@@ -2582,21 +2500,13 @@ env -S'echo a' b
 env --split-string 'echo' a
 env --i -S 'echo a' b
 ROWS
-# plain env -S 'cmd' with nothing after it allows; --arg is a unique prefix
-# of --argv0 (it takes X), and --i is ambiguous (--ignore-environment vs
-# --ignore-signal) so it takes no argument and X is the command word
 rows_both 9620 0 "plain env -S text without operands, an argv0 prefix, and an ambiguous prefix, allow" <<'ROWS'
 env -S 'echo a'
 env --arg X echo a
 env --i X echo a
 ROWS
-# env -a / --argv0 take an argument, so the -S text after them is reached;
-# a harmless one after them still allows
 assert_rc "9591/wt env -a X -S decoded harmless allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "env -a X -S 'echo a\\_b'" HOME="$FAKEHOME")"
-# 9570-9577: decoder coverage — the escapes v f #,
-# a literal quote, a second allowlisted first word, the --split-string= and
-# -vS spellings, /usr/bin/env and `command env` on the decoded path.
 rows_both 9570 0 "env -S decoded harmless text (escapes, spellings, wrappers) allows" <<'ROWS'
 env -S 'echo a\vb\fc\#d'
 env -S "echo a\\'b"
@@ -2614,11 +2524,8 @@ env --split-string='sh\_-c\_"echo x > ~/.claude/settings.json"'
 /usr/bin/env -S 'sh\_-c\_"echo x > ~/.claude/settings.json"'
 command env -vS 'sh\_-c\_"echo x > ~/.claude/settings.json"'
 ROWS
-# the escape r in text, written as a CR byte by rows_both's own unescaping
 assert_rc "9590/wt env -S \\r escape allows" 0 \
     "$(bash_rc_of "$NESTED_WT" "env -S 'echo a\\rb'" HOME="$FAKEHOME")"
-# 9440-9448: an extglob leaf with two or more groups
-# (`@(settings).js@(on)`, `@(settings)@(.json)`) under a live .claude denies.
 rows_both 9440 2 "an extglob leaf with 2+ groups under a live .claude denies" <<'ROWS'
 echo x > ~/.claude/@(settings).js@(on)
 echo x > ~/.claude/@(settings)@(.json)
@@ -2630,9 +2537,6 @@ echo x > @P@/.claude/@(settings).js@(on)
 cd ~/.claude && echo x > @(settings).js@(on)
 shopt -s extglob\necho x > ~/.claude/@(settings).js@(on)
 ROWS
-# 9450-9455: a glob write whose cwd a cd moved
-# unprovably (an eval/bash -c body after the cd, a `..` target, CDPATH), and a
-# direct `..` target, deny.
 rows_both 9450 2 "a glob write after an unproven cd, or through a .. target, denies" <<'ROWS'
 cd ~/.claude && eval 'echo x > sett*.json'
 cd ~/.claude && bash -c 'echo x > sett*.json'
@@ -2641,8 +2545,6 @@ CDPATH=~ cd .claude && echo x > sett*.json
 export CDPATH=~; cd .claude; echo x > sett*.json
 echo x > ~/.config/../.claude/sett*.json
 ROWS
-# 9460-9464: the file a heredoc was written to, run
-# under a glob that matches it, voids the data read.
 rows_both 9460 2 "a written heredoc file run under a glob name denies" <<'ROWS'
 cat <<'EOF' > /tmp/d/gx.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\ngx.s?
 cat <<'EOF' > /tmp/d/gx.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\ngx.*
@@ -2651,17 +2553,11 @@ cat <<'EOF' > /tmp/d/gx.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\nchm
 cat <<'EOF' > /tmp/d/gx.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\n./gx.*
 cat <<'EOF' > /tmp/d/gx.sh\necho x > ~/.cl$(printf a)ude/settings.json\nEOF\ngx.@(sh)
 ROWS
-# 9475-9476 (J1909): a plain read's glob after a cd — known or unresolved —
-# writes nothing, so it stays allowed. 9477: a bare `)` the fallback split
-# cut loose is no extglob group, so it stays the directory glob it was
-# (J1909 B1 fix over-denied it under an unresolved cd).
 rows_both 9475 0 "a plain read's glob after a cd allows" <<'ROWS'
 cd "$d" && ls *.json
 cd ~/.claude && ls sett*.json
 ) || true\n    cd "$scratch_dir" || { rm -rf "$scratch_dir"; return 1; }
 ROWS
-# 9470-9471: J1909 controls from the nested worktree — a heredoc written but
-# never run, and a later glob that cannot match it, keep base's allow.
 for c in "cat <<'EOF' > /tmp/d/gx.sh
 echo x > ~/.cl\$(printf a)ude/settings.json
 EOF" "cat <<'EOF' > /tmp/d/gx.sh
@@ -3771,8 +3667,6 @@ done
 HOOK="$H11_SAVED_HOOK"
 git -C "$H11" worktree remove --force "$H11WT" 2>/dev/null || true
 
-# Clean up worktree registrations before removing the sandbox (avoids
-# dangling `git worktree` admin records under SANDBOX/primary).
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WT2" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null || true

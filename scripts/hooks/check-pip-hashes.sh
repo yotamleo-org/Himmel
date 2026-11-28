@@ -33,7 +33,7 @@ for file in "$@"; do
         END {
             if (buf != "") check(buf)
         }
-    ' <"$file")  # stdin, not an operand: awk reads `requirements=x.txt` as an assignment
+    ' <"$file")
 
     if [ -n "$bad" ]; then
         echo "ERROR: $file has package lines without --hash=sha256: pins:" >&2
