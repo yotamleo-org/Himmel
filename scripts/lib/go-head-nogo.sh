@@ -8,6 +8,7 @@
 go_head_nogo() {
     local LC_ALL=C qids q t cut="" rf cf frc tmpd cr=$'\r'
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
+    [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4" ""; return; }
     tmpd=$(mktemp -d "${TMPDIR:-/tmp}/go-head-nogo.XXXXXX") || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
     while IFS= read -r q; do
         [ -n "$q" ] || continue
@@ -19,7 +20,7 @@ go_head_nogo() {
             frc=0; grep -qxE -e "pr: ${2}${cr}?" "$cf" || frc=$?
             case "$frc" in
                 0) ;;
-                1) rm -f "$cf" ;;
+                1) rm -f "$cf" || { rm -rf "$tmpd"; printf 'cannot set aside the verdict %s of another PR\n' "$rf"; return 2; } ;;
                 *) rm -rf "$tmpd"; printf 'cannot read the verdict %s\n' "$rf"; return 2 ;;
             esac
         done
