@@ -167,6 +167,7 @@ scripts/handover/chief-kit/live-subagents.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/hooks/test-record-subagent-state.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
+scripts/handover/chief-kit/test-chief-kit-e2e.sh
 docs/handover/running-a-chief.md
 scripts/hooks/CLAUDE.md
 docs/handover/chief-sections/judge.md"
