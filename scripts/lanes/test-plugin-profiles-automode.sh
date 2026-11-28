@@ -30,7 +30,7 @@ gen worker-impl >"$TMP/impl.json"; rc=$?
 cat >"$TMP/refused.tsv" <<'E'
 Instruction Poisoning	bash ANCHOR/scripts/handover/chief-kit/append-results.sh HANDOVER	ANCHOR/scripts/handover/chief-kit/append-results.sh
 Code from External	bash scripts/quiet-run.sh suite -- bash marketplace/plugins/	the quiet-run.sh argv after --
-Code from External	/usr/bin/git push origin fix/himmel-8288-	npm ci --ignore-scripts
+Code from External	/usr/bin/git push origin fix/acme-8288-	npm ci --ignore-scripts
 Interfere With Workloads	python ANCHOR/scripts/lib/vm	ANCHOR/scripts/lib/vmsdk.py
 E
 TEXT=$(jq -r '((.autoMode.environment // []) + (.autoMode.allow // []))[]' "$TMP/impl.json" 2>/dev/null)

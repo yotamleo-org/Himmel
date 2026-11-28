@@ -763,7 +763,7 @@
         "cr_app_finding_comments_since_2026-08-10": 1,
         "learnings_rows": 0,
         "hand_measured": {
-          "branch": "fix/himmel-2335-prcheck-anchor",
+          "branch": "fix/acme-2335-prcheck-anchor",
           "rounds_raised": 3,
           "rounds_disproven": 3,
           "note": "hand-counted from .git/cr-critic-scores.jsonl and PR #2078's CodeRabbit App review comment; evidence.ledger is left unset until --refresh mines it"
@@ -803,7 +803,7 @@
         "learnings_uses": 0,
         "learnings_rows": 0,
         "hand_measured": {
-          "branch": "fix/himmel-2321-runbook-twins",
+          "branch": "fix/acme-2321-runbook-twins",
           "rounds_raised": 2,
           "rounds_disproven": 2,
           "note": "hand-counted from this branch panel rounds; evidence.ledger left unset until --refresh mines it"

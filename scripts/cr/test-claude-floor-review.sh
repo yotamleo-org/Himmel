@@ -64,13 +64,13 @@ mk_repo() {
     ( cd "$R" && git init -q -b main . && git config user.email t@t.t && git config user.name t &&
       echo hi > f.txt && git add f.txt && git commit -qm base &&
       git init -q --bare .git/origin.git && git remote add origin .git/origin.git && git push -q origin main &&
-      git checkout -qb feat/himmel-9-x && echo more >> f.txt && git commit -qam work ) >/dev/null 2>&1
+      git checkout -qb feat/acme-9-x && echo more >> f.txt && git commit -qam work ) >/dev/null 2>&1
     HEAD_SHA=$(git -C "$R" rev-parse HEAD)
     export CR_LEDGER="$R/.git/cr-critic-scores.jsonl"; : > "$CR_LEDGER"
     REC="$W/rec.$1"; rm -rf "$REC"; mkdir -p "$REC"; export REC
 }
 row() { printf '{"kind":"avail","head":"%s","model":"%s","status":"%s","reason":"%s"}\n' "$HEAD_SHA" "$1" "$2" "${3:-}" >> "$CR_LEDGER"; }
-run_sut() { RC=0; ( cd "$R" && bash "$SUT" --branch feat/himmel-9-x --base main ) > "$W/out" 2>&1 || RC=$?; }
+run_sut() { RC=0; ( cd "$R" && bash "$SUT" --branch feat/acme-9-x --base main ) > "$W/out" 2>&1 || RC=$?; }
 
 mk_repo 1; row coderabbit unavailable rate-limit; row codex unavailable quota-5h
 export FAKE_OUT='{"findings":[{"severity":"imp","file":"f.txt","line":2,"text":"more is vague"}]}'
@@ -188,7 +188,7 @@ check "11 snapshot still holds the export-ignored f.txt" yes "$(grep -qx f.txt "
 mk_repo 12
 ( cd "$R" && echo tip >> f.txt && git commit -qam tip ) >/dev/null 2>&1
 HEAD_SHA=$(git -C "$R" rev-parse HEAD); row codex unavailable quota
-RC=0; ( cd "$R" && bash "$SUT" --branch feat/himmel-9-x --base HEAD~1 ) > "$W/out" 2>&1 || RC=$?
+RC=0; ( cd "$R" && bash "$SUT" --branch feat/acme-9-x --base HEAD~1 ) > "$W/out" 2>&1 || RC=$?
 check "12 mid-branch base -> exit 3" 3 "$RC"
 check "12 claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
 

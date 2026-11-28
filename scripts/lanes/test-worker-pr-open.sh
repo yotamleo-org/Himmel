@@ -361,18 +361,18 @@ echo "TEST: refuses a title whose ticket is not in the branch name"
 unset STUB_OPEN_PR 2>/dev/null || true
 MISMATCH_TITLE="$TMP_ROOT/mismatch-title.txt"
 printf 'fix(x): [ACME-1] foo\n' > "$MISMATCH_TITLE"
-git -C "$REPO" checkout -q -b fix/himmel-2-other
-git -C "$REPO" push -q -u origin fix/himmel-2-other
+git -C "$REPO" checkout -q -b fix/acme-2-other
+git -C "$REPO" push -q -u origin fix/acme-2-other
 err_p=$(run_sut "$MISMATCH_TITLE" "$BODY_FILE" 2>&1 >/dev/null); rc_p=$?
 assert_eq "title/branch ticket mismatch refused (rc=1)" "1" "$rc_p"
 contains "refusal is an ERR worker-pr-open line" "$err_p" "ERR worker-pr-open:"
 contains "refusal names the title key" "$err_p" "ACME-1"
-contains "refusal names the branch" "$err_p" "fix/himmel-2-other"
+contains "refusal names the branch" "$err_p" "fix/acme-2-other"
 assert_eq "gh is never invoked on a branch mismatch" "" "$(cat "$ARGV_LOG")"
-git -C "$REPO" checkout -q -b fix/himmel-10-other
-git -C "$REPO" push -q -u origin fix/himmel-10-other
+git -C "$REPO" checkout -q -b fix/acme-10-other
+git -C "$REPO" push -q -u origin fix/acme-10-other
 run_sut "$MISMATCH_TITLE" "$BODY_FILE" >/dev/null 2>&1; rc_p2=$?
-assert_eq "title on a himmel-10 branch refused (rc=1)" "1" "$rc_p2"
+assert_eq "title on a acme-10 branch refused (rc=1)" "1" "$rc_p2"
 git -C "$REPO" checkout -q feat/acme-3031-x
 
 echo "TEST: refuses to edit an open PR whose title cites another ticket"
