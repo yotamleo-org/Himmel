@@ -4,10 +4,14 @@
 #
 #   rulings-in-force.sh record --bucket <dir> --id <N> --status <in-force|superseded-by <M>|done>
 #                              [--date <YYYY-MM-DD>] [--line <one line>] [--path <file>] [--topic <word>]
+#                              [--kind <rule|disposition>] [--tickets <KEY,KEY>]
 #   rulings-in-force.sh render --bucket <dir> [--recent <days>]   (a Current direction block on stdin)
 #   rulings-in-force.sh check --bucket <dir> [--before <file>]    (a rendered block on stdin)
 #   rulings-in-force.sh find --bucket <dir> <id or word>
 #   rulings-in-force.sh next-id --bucket <dir>
+#   rulings-in-force.sh report --bucket <dir>
+#   rulings-in-force.sh renumber --bucket <dir> --id <N> --file <verbatim-decision-N-*.txt> --date <YYYY-MM-DD>
+#                                --line <one line> [--kind <rule|disposition>] [--tickets <KEY,KEY>]
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -20,19 +24,41 @@
 #
 # <dir> is the bucket directory holding specs/ (the chief doc's directory). The ledger is
 # <dir>/specs/decisions/rulings-in-force.jsonl, append-only, one JSON row per record:
-# id, date, line, status, path (the verbatim file, relative to <dir>), and an optional topic.
-# The newest row of an id is its state, so superseding or finishing a ruling is one more
-# `record`.
+# id, date, line, status, path (the verbatim file, relative to <dir>), and the optional topic,
+# kind (rule: binds beyond named tickets; disposition: an approval or placement for named
+# tickets; absent: unclassified) and tickets (a list of one or more KEY-<n> keys, required
+# when the kind is disposition). The newest row of an id is its state, so superseding or
+# finishing a ruling is one more `record`. A decision file is named
+# verbatim-decision-<n>-<rest>.txt, <n> decimal with no leading zero, and <n> is matched exactly.
 #
 # record: the first row of an id needs --date, --line and --path; a later row carries any
-# of the three, and the topic, it omits from the id's newest row. A topic is one word of
+# of the three, and the topic, kind and tickets, it omits from the id's newest row. A topic is one word of
 # letters, digits, dots, dashes and underscores. The path must be a readable, non-empty
-# file under <dir>/specs/decisions/. Refused (exit 1): a bad id, date or status, a line
-# that is empty or more than one line, a missing verbatim file, an id that a ledger row already
+# file under <dir>/specs/decisions/. Refused (exit 1): a bad id, date, status, kind or ticket key, a line
+# that is empty or more than one line, a missing verbatim file, kind disposition with no tickets,
+# a ticket the verbatim file names neither as its key nor as its bare number, an id that a ledger row already
 # holds with a different path, and the first row of an id when another
 # verbatim-decision-<id>-*.txt file exists under a different path (the two paths are named; a
 # file that differs only by a -copied suffix is the same ruling). Superseding by a decision
 # with no ledger row yet is recorded with a warning.
+#
+# renumber: gives a ruling filed under a number another file already holds a number of its
+# own, under the ledger lock. --file names the verbatim-decision-<id>-<rest>.txt under
+# specs/decisions/ to move; refused (exit 1) when it is missing, is not a file of <id>, is the
+# file the ledger row of <id> holds, was renumbered before, or <id> has fewer than two files.
+# It takes <N> as next-id does, writes verbatim-decision-<N>-<rest>.txt (one line `Renumbered
+# <today>: filed as decision <id> (<path>, sha256 <hex>, unchanged); its number is now <N>.`, a
+# blank line, then the old file's bytes) with the old file's modification time, appends
+# {from, file, sha256, to, date} to specs/decisions/renumbered.jsonl and records <N> in force
+# with --date, --line, --kind and --tickets, checked as record checks them. The old file is
+# never touched, so a record that pinned its path and hash still resolves.
+#
+# report: prints one line per problem, then `report: <k> problems`, and nothing on a clean
+# bucket; exit 0 (it never refuses). CLASH <n> <path> ... for a number two files share or a
+# file whose number has a leading zero (RENUMBERED <n> to <N> instead once renumber moved the
+# second file away); UNRECORDED <n> <path> for a verbatim decision file of no ledger row whose
+# date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) is within 7
+# days of today.
 #
 # retire pass (render, check and find read it, the ledger is never rewritten): a ruling whose
 # ledger status is in-force is read as done when its line names at least one HIMMEL-<n> key
@@ -130,21 +156,28 @@
 #
 # find: prints each ruling whose id is <id or word> or whose ledger line holds the word (any
 # case), newest row per id, newest id first, as `<id> <date> <status> <line> (verbatim
-# <path>)`. Exit 0 with a match, 1 with none, 2 on usage or no ledger.
+# <path>)`. With none it prints `<n>: reserved <date>, no ruling recorded` for a next-id
+# placeholder, `<n>: not indexed, status unknown (verbatim <path> ...)` for a number with a
+# verbatim file and no row, else `<id or word>: not indexed, status unknown`. A number
+# renumber moved a file from also prints `<n>: <file> is now decision <N>`. Exit 0 with a
+# match, 1 with none, 2 on usage or no ledger.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent=""
+bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent)
+        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file)
             [ "$#" -ge 2 ] || usage
             case "$1" in
+                --kind) kind="$2" ;;
+                --tickets) tickets="$2" ;;
+                --file) file="$2" ;;
                 --bucket) bucket="$2" ;;
                 --id) id="$2" ;;
                 --status) status="$2" ;;
@@ -161,19 +194,25 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 [ -n "$bucket" ] && [ -d "$bucket" ] || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
-case "$verb" in record|render|check|next-id) ;; find) [ -n "$word" ] || usage ;; *) usage ;; esac
+case "$verb" in record|render|check|next-id|report|renumber) ;; find) [ -n "$word" ] || usage ;; *) usage ;; esac
+[ -z "$kind$tickets" ] || [ "$verb" = record ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --kind and --tickets need record or renumber" >&2; exit 2; }
+[ -z "$file" ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --file needs renumber" >&2; exit 2; }
 [ -z "$recent" ] || { { [ "$verb" = render ] || [ "$verb" = check ]; } && case "$recent" in *[!0-9]*|0*) false ;; *) true ;; esac; } || { echo "rulings-in-force: --recent <days> needs render or check and a whole number of days, 1 or more" >&2; exit 2; }
 [ -z "$before" ] || { [ "$verb" = check ] && [ -r "$before" ]; } || { echo "rulings-in-force: --before <file> needs check and a readable file" >&2; exit 2; }
 
 exec python3 -I -c '
-import datetime, fcntl, json, os, re, sys, time
-verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent = sys.argv[1:13]
+import datetime, fcntl, hashlib, json, os, re, sys, time
+verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile = sys.argv[1:16]
 budget = int(budget)
 RESERVE, FLOOR, WIDTH = 6000, 16, 100
 LEDGER = "specs/decisions/rulings-in-force.jsonl"
 CLOSED = "specs/decisions/closed-keys.txt"
+MOVED = "specs/decisions/renumbered.jsonl"
 TOPIC = r"[A-Za-z0-9._-]+"
+KEY = r"[A-Z][A-Z0-9]+-[0-9]+"
+KINDS = ("rule", "disposition")
 ledger = os.path.join(bucket, LEDGER)
+decisions = os.path.join(bucket, "specs", "decisions")
 
 def die(msg, rc=1):
     sys.stderr.write("rulings-in-force: %s\n" % msg)
@@ -193,6 +232,10 @@ def load(reserved=False):
                       and r["line"].strip() and "\n" not in r["line"] and r["path"].strip()
                       and re.fullmatch(r"in-force|done|superseded-by [0-9]+", r["status"])
                       and (r.get("topic") is None or re.fullmatch(TOPIC, r["topic"]))
+                      and (r.get("kind") is None or r["kind"] in KINDS)
+                      and (r.get("tickets") is None or (type(r["tickets"]) is list and r["tickets"]
+                           and all(type(t) is str and re.fullmatch(KEY, t) for t in r["tickets"])))
+                      and (r.get("kind") != "disposition" or r.get("tickets"))
                       and ("reserved" not in r or r["reserved"] is True))
             except (ValueError, KeyError, TypeError, AttributeError):
                 ok = False
@@ -217,28 +260,125 @@ def take_lock():
     fcntl.flock(fd, fcntl.LOCK_EX)
     return fd
 
+def names():
+    return sorted(os.listdir(decisions)) if os.path.isdir(decisions) else []
+
 def verbatim_files(n):
-    names = os.listdir(os.path.join(bucket, "specs", "decisions"))
-    return sorted("specs/decisions/" + f for f in names if re.fullmatch(r"verbatim-decision-0*%d-.*\.txt" % n, f))
+    return ["specs/decisions/" + f for f in names() if re.fullmatch(r"verbatim-decision-%d-.*\.txt" % n, f)]
 
 def same_ruling(a, b):
     return re.sub(r"(-copied)?\.txt$", "", os.path.normpath(a)) == re.sub(r"(-copied)?\.txt$", "", os.path.normpath(b))
 
-if verb == "next-id":
-    lock = take_lock()
-    known = load(True)[0] or {}
+def today():
+    t = os.environ.get("RULINGS_IN_FORCE_TODAY") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", t):
+        die("RULINGS_IN_FORCE_TODAY must be YYYY-MM-DD", 2)
+    return t
+
+def next_number(known):
     ids = set(known)
-    for f in os.listdir(os.path.join(bucket, "specs", "decisions")):
+    for f in names():
         m = re.fullmatch(r"verbatim-decision-([0-9]+)-.*\.txt", f)
         if m:
             ids.add(int(m.group(1)))
-    n = max(ids, default=0) + 1
-    today = os.environ.get("RULINGS_IN_FORCE_TODAY") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", today):
-        die("RULINGS_IN_FORCE_TODAY must be YYYY-MM-DD", 2)
-    append({"id": n, "date": today, "line": RESERVED, "status": "done",
+    return max(ids, default=0) + 1
+
+def moves():
+    out = []
+    try:
+        f = open(os.path.join(bucket, MOVED), encoding="utf-8")
+    except OSError:
+        return out
+    with f:
+        for k, raw in enumerate(f, 1):
+            if not raw.strip():
+                continue
+            try:
+                r = json.loads(raw)
+                ok = type(r["from"]) is int and type(r["to"]) is int and type(r["file"]) is str
+            except (ValueError, KeyError, TypeError):
+                ok = False
+            if not ok:
+                die("%s line %d is not a whole renumber row (from, file, sha256, to, date); repair it" % (MOVED, k), 3)
+            out.append(r)
+    return out
+
+def names_ticket(full, key):
+    text = open(full, encoding="utf-8", errors="replace").read()
+    return bool(re.search(r"(?<![A-Za-z0-9.-])(?:%s|%s)(?![0-9]|\.[0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+
+def classify(prev, full):
+    k = kind or prev.get("kind", "")
+    ts = [t.strip() for t in tickets.split(",")] if tickets else prev.get("tickets", [])
+    if k and k not in KINDS:
+        die("--kind must be rule or disposition")
+    if any(not re.fullmatch(KEY, t) for t in ts):
+        die("--tickets must be ticket keys (KEY-<n>), comma-separated")
+    if k == "disposition" and not ts:
+        die("--kind disposition needs --tickets, the tickets it binds")
+    unnamed = [t for t in ts if not names_ticket(full, t)]
+    if unnamed:
+        die("the verbatim file %s names neither the key nor the number of %s" % (os.path.relpath(full, bucket), ", ".join(unnamed)))
+    return k, ts
+
+def first_fields(d, l):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", d):
+        die("--date must be YYYY-MM-DD (needed on the first row of a ruling)")
+    if not l.strip() or "\n" in l or "\r" in l:
+        die("--line must be one non-empty line (needed on the first row of a ruling)")
+
+def with_kind(row, k, ts):
+    if k:
+        row["kind"] = k
+    if ts:
+        row["tickets"] = ts
+    return row
+
+if verb == "next-id":
+    lock = take_lock()
+    n = next_number(load(True)[0] or {})
+    append({"id": n, "date": today(), "line": RESERVED, "status": "done",
             "path": "specs/decisions/verbatim-decision-%d-reserved.txt" % n, "reserved": True})
     print(n)
+    sys.exit(0)
+
+if verb == "renumber":
+    if not re.fullmatch(r"[1-9][0-9]*", rid):
+        die("--id must be a decision number")
+    n = int(rid)
+    name = vfile[len("specs/decisions/"):] if vfile.startswith("specs/decisions/") else vfile
+    fm = re.fullmatch(r"verbatim-decision-%d-(.+\.txt)" % n, name)
+    if not fm or "/" in name:
+        die("--file must name a verbatim-decision-%d-*.txt file of decision %d under specs/decisions/" % (n, n))
+    rel, full = "specs/decisions/" + name, os.path.join(decisions, name)
+    lock = take_lock()
+    known = load(True)[0] or {}
+    if not os.path.isfile(full) or os.path.islink(full):
+        die("%s is not a file" % rel)
+    if len(verbatim_files(n)) < 2:
+        die("decision %d has one verbatim file; renumber moves a ruling off a number two files share" % n)
+    held = known.get(n, {})
+    if held and not held.get("reserved") and os.path.normpath(held["path"]) == rel:
+        die("%s is the file the ledger row of decision %d holds; renumber the other file" % (rel, n))
+    gone = [r for r in moves() if r["from"] == n and r["file"] == name]
+    if gone:
+        die("%s was already renumbered to decision %d" % (rel, gone[0]["to"]))
+    first_fields(date, line)
+    k, ts = classify({}, full)
+    to = next_number(known)
+    data = open(full, "rb").read()
+    sha = hashlib.sha256(data).hexdigest()
+    day = today()
+    nrel = "specs/decisions/verbatim-decision-%d-%s" % (to, fm.group(1))
+    st = os.stat(full)
+    with os.fdopen(os.open(os.path.join(bucket, nrel), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb") as f:
+        f.write(("Renumbered %s: filed as decision %d (%s, sha256 %s, unchanged); its number is now %d.\n\n" % (day, n, rel, sha, to)).encode())
+        f.write(data)
+    os.utime(os.path.join(bucket, nrel), ns=(st.st_atime_ns, st.st_mtime_ns))
+    with os.fdopen(os.open(os.path.join(bucket, MOVED), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644), "wb") as f:
+        f.write((json.dumps({"from": n, "file": name, "sha256": sha, "to": to, "date": day}) + "\n").encode())
+    append(with_kind({"id": to, "date": date, "line": line.strip(), "status": "in-force", "path": nrel}, k, ts))
+    print("renumbered: %d %s is now decision %d" % (n, rel, to))
     sys.exit(0)
 
 if verb == "record":
@@ -263,14 +403,12 @@ if verb == "record":
     topic = topic or prev.get("topic", "")
     if topic and not re.fullmatch(TOPIC, topic):
         die("--topic must be one word of letters, digits, dots, dashes and underscores")
-    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
-        die("--date must be YYYY-MM-DD (needed on the first row of a ruling)")
-    if not line.strip() or "\n" in line or "\r" in line:
-        die("--line must be one non-empty line (needed on the first row of a ruling)")
+    first_fields(date, line)
     full = os.path.realpath(os.path.join(bucket, path)) if path else ""
-    top = os.path.realpath(os.path.join(bucket, "specs", "decisions")) + os.sep
+    top = os.path.realpath(decisions) + os.sep
     if not path or os.path.isabs(path) or not full.startswith(top) or not os.path.isfile(full) or os.path.getsize(full) == 0:
         die("--path must name the ruling verbatim file, non-empty, under specs/decisions/ in the bucket (got %r)" % path)
+    k, ts = classify(prev, full)
     if not held:
         for other in verbatim_files(int(rid)):
             if not same_ruling(other, path):
@@ -278,8 +416,52 @@ if verb == "record":
     row = {"id": int(rid), "date": date, "line": line.strip(), "status": status, "path": path}
     if topic:
         row["topic"] = topic
-    append(row)
+    append(with_kind(row, k, ts))
     print("recorded: %d %s" % (row["id"], status))
+    sys.exit(0)
+
+def file_day(name):
+    m = re.search(r"(?<![0-9])([0-9]{4})-([0-9]{2})-([0-9]{2})(?![0-9])", name)
+    o = re.search(r"-(?:operator|chief)-([0-9]{2})-([0-9]{2})(?![0-9])", name)
+    try:
+        if m:
+            return datetime.date(*map(int, m.groups())).isoformat()
+        if o:
+            now = datetime.date.fromisoformat(today())
+            d = datetime.date(now.year, *map(int, o.groups()))
+            return (d if d <= now else d.replace(year=now.year - 1)).isoformat()
+    except ValueError:
+        pass
+    return datetime.datetime.fromtimestamp(os.stat(os.path.join(decisions, name)).st_mtime, datetime.timezone.utc).date().isoformat()
+
+if verb == "report":
+    known = load(True)[0] or {}
+    held = {n for n, r in known.items() if not r.get("reserved")}
+    moved = {}
+    for r in moves():
+        moved.setdefault(r["from"], []).append(r)
+    by_n = {}
+    for f in names():
+        m = re.fullmatch(r"verbatim-decision-([0-9]+)-.*\.txt", f)
+        if m:
+            by_n.setdefault(int(m.group(1)), []).append((m.group(1), f))
+    out, since = [], (datetime.date.fromisoformat(today()) - datetime.timedelta(days=7)).isoformat()
+    for n in sorted(by_n):
+        fs = by_n[n]
+        if len(fs) < 2 and fs[0][0] == str(n):
+            continue
+        left = [f for s, f in fs if f not in {r["file"] for r in moved.get(n, [])}]
+        if moved.get(n) and len(left) == 1 and all(s == str(n) for s, f in fs):
+            out.append("RENUMBERED %d to %s" % (n, ", ".join(str(r["to"]) for r in moved[n])))
+        else:
+            out.append("CLASH %d %s" % (n, " ".join("specs/decisions/" + f for s, f in fs)))
+    for n in sorted(by_n):
+        if n not in held:
+            out += ["UNRECORDED %d specs/decisions/%s" % (n, f) for s, f in by_n[n] if file_day(f) >= since]
+    for l in out:
+        print(l)
+    if out:
+        print("report: %d problem%s" % (len(out), "" if len(out) == 1 else "s"))
     sys.exit(0)
 
 rows, hist = load()
@@ -325,6 +507,19 @@ if verb == "find":
     for n in hits:
         r = rows[n]
         print("%d %s %s %s (verbatim %s)" % (n, r["date"], r["status"], r["line"], r["path"]))
+    num = int(word) if re.fullmatch(r"[0-9]+", word) else None
+    if not hits:
+        mark = (load(True)[0] or {}).get(num, {}) if num is not None else {}
+        files = verbatim_files(num) if num is not None else []
+        if mark.get("reserved"):
+            print("%d: reserved %s, no ruling recorded" % (num, mark["date"]))
+        elif files:
+            print("%d: not indexed, status unknown (verbatim %s)" % (num, " ".join(files)))
+        else:
+            print("%s: not indexed, status unknown" % word)
+    for r in moves():
+        if r["from"] == num:
+            print("%d: %s is now decision %d" % (num, r["file"], r["to"]))
     sys.exit(0 if hits else 1)
 
 NOTE = re.compile(r"^Full original text")
@@ -677,4 +872,4 @@ text = "\n".join(out)
 if len(text.encode()) > budget:
     sys.stderr.write("rulings-in-force: the block is %d bytes, over its %d-byte budget (reserve %d, reading cap %d)\n" % (len(text.encode()), budget, RESERVE, cap))
 sys.stdout.write(text)
-' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent"
+' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file"
