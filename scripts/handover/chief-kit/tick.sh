@@ -5265,7 +5265,7 @@ rest_compact() { # <line> -> 4200/5000@14:05[!LOW]; nothing when the line is not
 # slug it captured) -- NOT reconciled against this tick's --workers labels.
 # SHIP-STEP fires immediately on a denied ship-step command; PAUSE-RISK on 3+
 # in the window or an all-time total approaching the auto-mode pause
-# threshold (20); REPEAT on 2+ in the window with neither of the above.
+# threshold (20); REPEAT on 2+ in the window with neither; a "Classifier unavailable" row never counts.
 # denials=skip when jq is missing or the log is unreadable; denials=none when
 # the window is empty or the log does not exist yet. Grouping: a worktree
 # row by its slug, any other row by <dir>#<session_id[0:8]> so a re-dispatched
@@ -5279,6 +5279,7 @@ denials_window_min="${TICK_DENIALS_WINDOW_MIN:-30}"
 case "$denials_window_min" in ''|*[!0-9]*) denials_window_min=30 ;; esac
 denials_log="${HIMMEL_CLASSIFIER_DENIALS_LOG:-$HOME/.himmel/state/classifier-denials.jsonl}"
 denials_summary=skip
+denials_unavail=""
 if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
     denials_cutoff="$(date -u -d "-${denials_window_min} minutes" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"  # gnu-ok: Linux-only kit
     if [ -n "$denials_cutoff" ]; then
@@ -5312,7 +5313,9 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
                 | ((.session_id // "") | tostring | .[0:8]) as $sid
                 | if (((.cwd // "") | tostring | test("/worktrees/")) or $sid == "") then $t
                   else "\($t)#\($sid)" end;
-            . as $all
+            def unavailable: ((.reason_tag // "") | tostring | startswith("Classifier unavailable"));
+            (group_by(leg) | map(select(all(.[]; unavailable)) | .[0] | leg) | join(",")) as $unav
+            | map(select(unavailable | not)) as $all
             | ($all | group_by(leg)
                | map({key: (.[0] | leg), value: length})
                | from_entries) as $totals
@@ -5334,7 +5337,11 @@ if command -v jq >/dev/null 2>&1 && [ -f "$denials_log" ]; then
                   )
                 | join(",")
               end
+            | "\(.)\t\($unav)"
         ' 2>/dev/null)" || denials_summary=""
+        denials_unavail="${denials_summary#*$'\t'}"
+        [ "$denials_unavail" != "$denials_summary" ] || denials_unavail=""
+        denials_summary="${denials_summary%%$'\t'*}"
         [ -n "$denials_summary" ] || denials_summary=skip
     fi
 elif command -v jq >/dev/null 2>&1 && [ ! -e "$denials_log" ]; then
@@ -5731,6 +5738,7 @@ else
     compact_field chains "$chains_summary"
     compact_field residual-unversioned "$residual_unversioned"
     compact_field denials "$denials_summary"
+    compact_field denial-unavail "$denials_unavail"
     compact_field ciq "$ciq_summary"
     compact_field ciguard "$ciguard_summary"
     compact_field ciguard-age "$ciguard_age"

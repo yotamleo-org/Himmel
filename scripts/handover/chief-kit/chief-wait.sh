@@ -409,6 +409,11 @@
 # 45 s, plus a 2 s kill grace), the most hung senders can delay the WAKE block;
 # a worker past the budget still gets its page record, just no message. It pages what THIS
 # waiter saw rise: a denial that lands while no waiter runs is not paged.
+# A page still un-acked 30 min on, with no doc write or commit by its worker since, wakes
+# the chief (`WAKE denial-stuck <worker> <class> ...`); the operator's denial-stuck page goes
+# only when it is still parked 30 min after that wake. tick.sh never classes a "Classifier
+# unavailable" denial, and a page whose denials were all that kind (denial-unavail=) is acked
+# by the waiter itself once its worker commits after it.
 # closable=<n> (tick.sh: finished windows still open past
 # TICK_CLOSABLE_MIN minutes) wakes when it appears or changes; absent means none.
 # deadwin=<label>:closed|held (tick.sh: a worker window whose session died) wakes
@@ -1349,12 +1354,26 @@ page_send() {  # <text> <deadline epoch> [route kind]: the timeout is what is le
 # record is written FIRST, so the re-dispatch refusal holds even when the send
 # fails; both steps fail open. The page text is the worker label, count and class
 # only: this file never reads the denial log, only tick.sh's denials= field.
+worker_committed_since() {
+    local root ct
+    case "$1" in ''|.|..|*/*) return 1 ;; esac
+    root="${CHIEF_WAIT_WORKTREE_ROOT:-}"
+    if [ -z "$root" ]; then
+        root="$(cd "$REPO" && . "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1  # swallow-ok: no primary checkout reads as no progress
+        root="${root%/.git}/.claude/worktrees"
+    fi
+    [ -d "$root/$1" ] || return 1
+    ct="$(. "$REPO/scripts/lib/git-clean.sh" && git_env_scrub && git -C "$root/$1" log -1 --format=%ct HEAD 2>/dev/null)" || return 1  # swallow-ok: an unreadable worktree reads as no progress
+    case "$ct" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$ct" -gt "$2" ]
+}
 denial_still_parked() {
     local pg pts label ldoc
     pg="$(denial_ack_dir)/$1.page"
     pts="$(denial_field "$pg" ts)"
     label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
     [ -n "$label" ] || label="$1"
+    ! worker_committed_since "$label" "$pts" || return 1
     ldoc="$(worker_doc_of "$label")"
     if [ -z "$ldoc" ]; then [ $(( $(stuck_now) - pts )) -le "$stuck_bound_secs" ]; return; fi
     ! doc_written_since "$ldoc" "$pts"
@@ -1437,33 +1456,50 @@ ticket_of_doc() {
     t="$(basename "${1:-x}" | grep -oE '^[A-Z][A-Z0-9]*-[0-9]+')" || t="its ticket"
     printf '%s' "$t"
 }
+chief_window_secs=1800
 page_denials_stuck() {
-    local d pg key label pts now end ldoc ticket rc_name act cutover
-    declare -F denial_stuck_claim >/dev/null || return 0
+    local d pg key label pts now end ldoc ticket rc_name act cutover unav cls cf chief_at woke=1
+    declare -F denial_stuck_claim >/dev/null || return 1
     d="$(denial_ack_dir)"
-    [ -d "$d" ] || return 0
+    [ -d "$d" ] || return 1
     cutover="$(denial_stuck_cutover)"
     now="$(stuck_now)"
+    unav=",$(field denial-unavail "$tick_line" | tr -cd 'A-Za-z0-9._#+,-'),"
     for pg in "$d"/*.page; do
         [ -r "$pg" ] || continue
         key="$(basename "$pg" .page)"
         denial_unacked "$key" >/dev/null || continue
         pts="$(denial_field "$pg" ts)"
+        label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
+        [ -n "$label" ] || label="$key"
+        case "$unav" in
+            *",$label,"*) if worker_committed_since "$label" "$pts"; then denial_waiter_ack "$key"; continue; fi ;;
+        esac
         [ -z "$cutover" ] || [ "$pts" -gt "$cutover" ] || continue
         [ $(( now - pts )) -ge "$stuck_secs" ] || continue
         denial_still_parked "$key" || continue
-        label="$(denial_field "$pg" leg | tr -cd 'A-Za-z0-9._#+-')"
-        [ -n "$label" ] || label="$key"
+        cls="$(denial_field "$pg" class)"
         ldoc="$(worker_doc_of "$label")"
         ticket="$(ticket_of_doc "$ldoc")"
+        cf="$d/$key.$pts.chief"
+        if [ ! -e "$cf" ]; then
+            ( set -C; printf '%s\n' "$now" > "$cf" ) 2>/dev/null || continue  # swallow-ok: another waiter on this station woke its chief first
+            printf 'WAKE denial-stuck %s %s parked %s min on %s. Review it, then: bash %s/ack-denial.sh %s (the operator is paged if it is still parked in %s min)\n' \
+                "$label" "$cls" $(( (now - pts) / 60 )) "$ticket" "$HERE" "$label" $(( chief_window_secs / 60 ))
+            woke=0
+            continue
+        fi
+        chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time reads as long past
+        case "$chief_at" in ''|*[!0-9]*) chief_at=0 ;; esac
+        [ $(( now - chief_at )) -ge "$chief_window_secs" ] || continue
         rc_name="$(rc_session_for "$label")"
         act="run ack-denial.sh $label"
         [ -z "$rc_name" ] || act="open the Remote Control session $rc_name in the Claude app, or run ack-denial.sh $label"
         denial_stuck_claim "$key" "$pts" || continue
         end=$(( $(date +%s) + page_timeout ))
-        page_send "Worker $label on $ticket has been parked 30 min by a classifier denial ($(denial_field "$pg" class)). Blocks: $ticket. Do: $act" "$end" denial-stuck
+        page_send "Worker $label on $ticket has been parked $(( (now - pts) / 60 )) min by a classifier denial ($cls) and the chief has not cleared it. Blocks: $ticket. Do: $act" "$end" denial-stuck
     done
-    return 0
+    return "$woke"
 }
 
 # rc_session_for: <worker label> - prints the Remote Control session name of the live
@@ -3876,7 +3912,7 @@ while :; do
             hold_out=""
             case "$(field hreg "$tick_line")" in ''|'?'|*/*/0) ;; *) hold_out="$(page_hold_asks)" || hold_out="" ;; esac
             if [ -n "$hold_out" ]; then printf '%s\n%s\n' "$hold_out" "$tick_line"; exit_reason='wake-hold-ask'; exit 0; fi
-            page_denials_stuck
+            if denial_out="$(page_denials_stuck)"; then printf '%s\n%s\n' "$denial_out" "$tick_line"; exit_reason='wake-denial-stuck'; exit 0; fi
             # a capped waker on a doc quiet past the bound: wake the chief, alert the operator
             if silent_out="$(silent_wake)"; then
                 printf '%s\n%s\n' "$silent_out" "$tick_line"

@@ -7,8 +7,10 @@
 # Records live in ONE directory, ${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}
 # (dir 0700, files 0600), one pair of files per worker key:
 #   <key>.page   written by chief-wait.sh when it pages a SHIP-STEP/PAUSE-RISK rise
-#   <key>.ack    written by ack-denial.sh when the operator has looked
-# Both are `name=value` lines: leg=, count=, class=, ts= (epoch seconds).
+#   <key>.ack    written by ack-denial.sh when the operator has looked, or by
+#                chief-wait.sh (by=waiter-progress) when every denial behind the page
+#                was "Classifier unavailable" and the worker committed after it
+# Both are `name=value` lines: leg=, count=, class=, ts= (epoch seconds), [by=].
 #
 # The records hold the worker label, count and class ONLY -- exactly what the
 # Telegram page carries. Nothing here reads the classifier-denial log (its
@@ -54,14 +56,21 @@ denial_doc_label() {
 # denial_field <file> <name>: the first `name=` value in a record.
 denial_field() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
 
-# denial_record_write <file> <label> <count> <class> <ts>: atomic, 0600 file in
-# a 0700 dir. rc 1 when the dir or file cannot be written.
+# denial_record_write <file> <label> <count> <class> <ts> [by]: atomic, 0600 file in
+# a 0700 dir; `by=` is written only when given. rc 1 when the dir or file cannot be written.
 denial_record_write() {
     local dir
     dir="$(dirname "$1")"
     # Created 0700; an existing dir is left as the operator set it.
     [ -d "$dir" ] || { ( umask 077; mkdir -p "$dir" ) 2>/dev/null && chmod 700 "$dir" 2>/dev/null; } || return 1
-    printf 'leg=%s\ncount=%s\nclass=%s\nts=%s\n' "$2" "$3" "$4" "$5" | atomic_write "$1" 2>/dev/null
+    { printf 'leg=%s\ncount=%s\nclass=%s\nts=%s\n' "$2" "$3" "$4" "$5"; [ -z "${6:-}" ] || printf 'by=%s\n' "$6"; } | atomic_write "$1" 2>/dev/null
+}
+
+denial_waiter_ack() {
+    local d pg
+    d="$(denial_ack_dir)"; pg="$d/$1.page"
+    [ -r "$pg" ] || return 1
+    denial_record_write "$d/$1.ack" "$1" "$(denial_field "$pg" count)" "$(denial_field "$pg" class)" "$(date +%s)" waiter-progress
 }
 
 # denial_page_write <label> <count> <class>: record that a page was sent (or

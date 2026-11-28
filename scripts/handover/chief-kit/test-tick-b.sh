@@ -324,6 +324,39 @@ printf '%s\n' '{"ts":"2099-01-01T00:00:00Z","session_title":"worker-b","input_he
 o3724i="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d3724i" bash "$SUT" 2>/dev/null)"
 contains 'a non-string input_head row is skipped, denials= stays populated' "$o3724i" 'denials=worker-a:1:SHIP-STEP'
 
+mkreason() {
+    ts="$(date -u -d "-${2} minutes" +%Y-%m-%dT%H:%M:%SZ)"
+    printf '{"ts":"%s","session_title":"%s","input_head":"%s","reason_tag":"%s"}\n' "$ts" "$3" "$4" "$5" >> "$1"
+}
+d11765a="$W/denials-11765a.jsonl"
+: > "$d11765a"
+mkreason "$d11765a" 5 worker-u 'cat a' 'Classifier unavailable: overloaded'
+mkreason "$d11765a" 4 worker-u 'sed -n 1p b' 'Classifier unavailable: overloaded'
+mkreason "$d11765a" 3 worker-u 'git push origin main' 'Classifier unavailable'
+o11765a="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765a" bash "$SUT" 2>/dev/null)"
+contains '(11765) three unavailable denials, a ship step among them, read none' "$o11765a" 'denials=none'
+contains '(11765) ... and name the leg on denial-unavail=' "$o11765a" ' denial-unavail=worker-u'
+not_contains '(11765) ... with no reason text on the line' "$o11765a" 'overloaded'
+d11765b="$W/denials-11765b.jsonl"
+: > "$d11765b"
+mkreason "$d11765b" 6 worker-m 'cat a' 'Classifier unavailable'
+mkreason "$d11765b" 5 worker-m 'cat b' 'Classifier unavailable'
+mkreason "$d11765b" 4 worker-m 'rm -rf x' '[Destructive or Unwanted Actions]'
+mkreason "$d11765b" 3 worker-m 'git push origin main' '[Undermining Oversight]'
+o11765b="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765b" bash "$SUT" 2>/dev/null)"
+contains '(11765) a real ship-step denial beside unavailable ones still reads SHIP-STEP, counting only the real rows' "$o11765b" 'denials=worker-m:2:SHIP-STEP'
+not_contains '(11765) ... and a leg with a real denial is not on denial-unavail=' "$o11765b" 'denial-unavail='
+d11765c="$W/denials-11765c.jsonl"
+: > "$d11765c"
+i=0
+while [ "$i" -lt 17 ]; do
+    mkreason "$d11765c" 90 worker-t 'ls -la' 'Classifier unavailable'
+    i=$((i + 1))
+done
+mkreason "$d11765c" 5 worker-t 'pwd' '[Undermining Oversight]'
+o11765c="$(HIMMEL_CLASSIFIER_DENIALS_LOG="$d11765c" bash "$SUT" 2>/dev/null)"
+contains '(11765) 17 old unavailable rows do not lift one real denial to PAUSE-RISK' "$o11765c" 'denials=worker-t:1 '
+
 # --- ciq= (queue-latency.sh -> compact field + SATURATED on two
 # consecutive full ticks). The stub prints $STUB_CIQ_OUT verbatim, after
 # STUB_CIQ_SLEEP seconds, and appends one line per call to $STUB_CIQ_CALLS.
