@@ -15,7 +15,6 @@ set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 GUARD="$root/scripts/lib/test-run-guard"
-# A run dir under the disk temp root: the guard counts every other place, /tmp included, as real.
 # shellcheck source=lib/himmel-tmp.sh
 . "$root/scripts/lib/himmel-tmp.sh" || exit 1
 TMP="$(himmel_tmp_mkdir run)" || { echo "FAIL - no usable disk temp root"; exit 1; }

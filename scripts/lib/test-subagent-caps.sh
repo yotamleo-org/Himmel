@@ -51,6 +51,10 @@ got=$(HIMMEL_TMP_ROOT="rel/root" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_E
 check "helper: an unusable temp root adds no TMPDIR pair" "$got" "$DEPTH $CONC"
 got=$(HIMMEL_TMP_ROOT="/" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: a bare / temp root is unusable too" "$got" "$DEPTH $CONC"
+for r in // /./ /tmp/../ /x/. /tmp /tmp/himmel /dev/shm/x ; do
+    got=$(HIMMEL_TMP_ROOT="$r" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
+    check "helper: the temp root $r is unusable" "$got" "$DEPTH $CONC"
+done
 got=$(env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS \
     bash -c '. "$1"; subagent_caps_export; printf "%s %s" "$CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH" "$CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"' _ "$LIB")
 check "helper: subagent_caps_export exports 2 and 20" "$got" "2 20"

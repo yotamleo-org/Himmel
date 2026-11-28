@@ -7,12 +7,13 @@
 # Functions:
 #   himmel_tmp_root            print the root; non-zero when it is not an
 #                              absolute path of plain characters (launchers
-#                              splice it into an env line unquoted)
+#                              splice it into an env line unquoted), holds a
+#                              . or .. or // component, is / itself, or lies
+#                              under /tmp, /var/tmp or /dev/shm
 #   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
 #                              made mode 700 when absent) and print it;
 #                              non-zero, printing nothing, when it cannot
 #
-# Entries under the root are reaped by scripts/tmp-reap.sh.
 # Platform guard: bash 3.2+, mkdir and mktemp. Sourceable; no set -e.
 
 himmel_tmp_root() {
@@ -26,7 +27,8 @@ himmel_tmp_root() {
         *) return 1 ;;
     esac
     case "$root" in
-        *[!A-Za-z0-9._/+-]*) return 1 ;;
+        *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..) return 1 ;;
+        /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*) return 1 ;;
     esac
     root="${root%/}"
     [ -n "$root" ] || return 1

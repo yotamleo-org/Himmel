@@ -4524,9 +4524,6 @@ if [ "$witness_on" -eq 1 ] && [ "$list_only" -eq 0 ]; then
   [ ! -e "$HIMMEL_CANARY_HOME/.env" ] || witness_env="$HIMMEL_CANARY_HOME/.env"
 fi
 if [ "$list_only" -eq 0 ]; then
-  # Every temp root this runner makes is a run.* dir under the disk temp root
-  # (scripts/lib/himmel-tmp.sh), never /tmp: test-run-guard lets a test write
-  # only there, and /tmp is RAM on a station.
   # shellcheck source=../lib/himmel-tmp.sh
   # shellcheck disable=SC1091
   if ! { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
@@ -4659,21 +4656,11 @@ _suite_attempts() {
   # deletes the whole tree below, so a killed suite costs one entry, not
   # hundreds. TMP/TEMP as well as TMPDIR: node's os.tmpdir() reads TEMP/TMP on
   # Windows, and several suites drive node/bun children.
-  # The root is a run.* dir under the disk temp root (himmel_tmp_mkdir), never
-  # /tmp and never ${TMPDIR:-/tmp} — on macOS, TMPDIR defaults to a per-process
-  # dir under /private/var/folders, and uninstall.sh's protected_path()
-  # hard-refuses anything under /var. Children inherit TMPDIR/TMP/TEMP=$suite_tmp below.
-  # When it cannot be made the suite still runs, but never in /tmp and never
-  # SILENTLY: TMPDIR is the temp root itself, where test-run-guard refuses
-  # every guarded write, so the suite fails closed instead of losing isolation.
   suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
-  suite_tmp_dir="$suite_tmp"
-  if [ -z "$suite_tmp" ]; then
-    suite_tmp_dir="$(himmel_tmp_root)"
-    printf '[NOTE] %s — could not create a per-suite temp root; running in %s, where guarded writes refuse\n' "$suite" "$suite_tmp_dir"
-  fi
+  [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
   set -m
-  { if [ -n "$suite_tmp_dir" ]; then export TMPDIR="$suite_tmp_dir" TMP="$suite_tmp_dir" TEMP="$suite_tmp_dir"; fi
+  { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
+    export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     # Marks every suite as a test fixture, so a tool that can
     # reach real operator state (restart-bridge.sh) REFUSES when the suite
     # forgot to sandbox its root, instead of trusting it.

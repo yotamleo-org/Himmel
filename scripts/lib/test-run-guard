@@ -78,7 +78,6 @@ real_path() {
     p="$(realpath -m -- "$1" 2>/dev/null)" || return 0
     [ -n "$p" ] || return 0
     in_list "$p" "${HIMMEL_REAL_STATE_EXTRA_ROOTS:-}" && return 0
-    # /tmp is RAM on a station: a test never writes there, so it counts as real
     case "$p" in /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*) return 0 ;; esac
     [ -n "$home" ] || return 0
     case "$p" in */.claude/worktrees/*) return 1 ;; esac
@@ -86,16 +85,12 @@ real_path() {
     under "$p" "$home"
 }
 
-# scratch_path <resolved path>: a quiet-run or run-shell-tests run dir, or a launched session's
-# TMPDIR (scripts/lib/himmel-tmp.sh). Built from the passwd home, never HIMMEL_TMP_ROOT, so no
-# seam can widen it.
 scratch_path() {
     [ -n "$home" ] || return 1
     case "$1" in "$home"/himmel_tmp/run.[!/]*|"$home"/himmel_tmp/session.[!/]*) return 0 ;; esac
     return 1
 }
 
-# A test runs its scratch only from those dirs: a TMPDIR anywhere else (unset is /tmp) refuses.
 scratch_outside() {
     local t
     t="$(realpath -m -- "${TMPDIR:-/tmp}" 2>/dev/null)" || return 0
