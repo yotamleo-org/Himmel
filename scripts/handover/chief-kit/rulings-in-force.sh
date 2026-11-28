@@ -208,8 +208,7 @@
 # `<KEY>: no disposition recorded`, exit 1. A tg- row reads as a GO only in the shape go-answer.ts
 # writes: keys exactly [KEY], op remove, a go object with exactly its seven fields of their
 # types (update the number in tg-<n>, request_sha256 64-hex) and answer move-out, and a 64-hex
-# mac and prev. The shell does not verify the mac chain (the release engine
-# does); a row of any other shape is skipped. A store row whose verbatim file is gone is not
+# mac and prev; a row of any other shape is skipped. A store row whose verbatim file is gone is not
 # printed; stderr says NOFILE <ref> <path>. Exit 0 with a
 # match, 1 with none, 2 on usage or no ledger, 3 on a malformed ledger row or a bad renumbered.jsonl.
 #
