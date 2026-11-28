@@ -634,6 +634,7 @@ check "policy min_reason_chars is honoured (4)" allow "$(agent general-purpose f
 polset '{"blocked_model_patterns":["("],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "invalid regex in policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
 polset '{"blocked_model_patterns":["^(claude-)?opus"],"min_reason_chars":10,"placeholder_reasons":[]}'
+check "policy blocks opus: an ordinary general-purpose dispatch on opus is denied (control: the pattern is live)" block "$(agent general-purpose opus 'x')"
 check "policy blocks opus: a closure-critic on opus with a usable ESCALATION line is allowed (the marker overrides a blocked model)" allow "$(agent closure-critic opus "$CCMARK")"
 check "policy blocks opus: a closure-critic on opus with no ESCALATION line is denied" block "$(agent closure-critic opus 'x')"
 case "$(agent closure-critic haiku "$CCMARK" | bash "$HOOK" 2>/dev/null)" in
