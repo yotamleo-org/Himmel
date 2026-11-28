@@ -49,7 +49,6 @@ PROXY_IP="10.10.0.10"  # leak-allow: private-lan-ip the proxy's fixed address in
 PROXY_PORT=3128
 GCLOUD="${GCLOUD:-$HOME/google-cloud-sdk/bin/gcloud}"
 
-# Rule priorities: lower wins. Allows sit below the denies.
 PRIO_IAP=500
 PRIO_RUNNER_PROXY=1000
 PRIO_PROXY_IN=1010
@@ -58,8 +57,6 @@ PRIO_GCP=1020
 PRIO_DENY_IN=60000
 PRIO_DENY_OUT=60001
 
-# Squid dstdomain entries: a leading dot is the domain and every subdomain. Never
-# list a name and a dot-suffix that covers it (squid rejects the overlap).
 PROXY_HOSTS=(
     github.com api.github.com codeload.github.com ghcr.io
     github-cloud.s3.amazonaws.com dependabot-actions.githubapp.com api.snapcraft.io
@@ -76,11 +73,8 @@ die() { echo "gcp-net: $1" >&2; exit "${2:-1}"; }
 
 gc() { "$GCLOUD" "$@" --project="$PROJECT" --impersonate-service-account="$SA"; }
 
-# join_csv <host>... -> comma-joined
 join_csv() { local IFS=,; echo "$*"; }
 
-# present <describe args...>: 0 = present, 1 = confirmed absent (gcloud says not
-# found), 2 = the lookup itself failed (auth, permission, API): never absence.
 present() {
     local err
     [ "$1" = assoc ] && { assoc_present; return; }
@@ -92,8 +86,6 @@ present() {
     return 2
 }
 
-# assoc_present: gcloud has no `associations describe`, so read the association off the
-# policy itself. Same 0/1/2 contract as present(); a failed policy lookup is never absence.
 assoc_present() {
     local json rc
     json="$(gc compute network-firewall-policies describe "$POLICY" --global --format=json 2> /dev/null)" || {
@@ -103,12 +95,11 @@ assoc_present() {
         json="$(gc compute network-firewall-policies describe "$POLICY" --global --format=json 2> /dev/null)" || return 2
     }
     case "$(printf '%s' "$json" | tr -d ' \n')" in
-        *'/networks/'"$NET"'","name":"'"$ASSOC"'"'*) return 0 ;;  # gcloud emits sorted keys: attachmentTarget, then name
+        *'/networks/'"$NET"'","name":"'"$ASSOC"'"'*) return 0 ;;
     esac
     return 1
 }
 
-# ensure <label> <describe args...> -- <create args...>: create only when confirmed absent.
 ensure() {
     local label="$1"; shift
     local -a dsc=()
@@ -123,7 +114,6 @@ ensure() {
     esac
 }
 
-# drop <label> <describe args...> -- <delete args...>: delete only when confirmed present.
 drop() {
     local label="$1"; shift
     local -a dsc=()
@@ -140,8 +130,6 @@ drop() {
 
 POL=(--firewall-policy="$POLICY" --global-firewall-policy)
 
-# rule <priority> <label> <rule args...>: create the rule, or update it in place
-# when it exists, so an edited allowlist reaches the deployed policy on re-run.
 rule() {
     local prio="$1" label="$2"; shift 2
     present compute network-firewall-policies rules describe "$prio" "${POL[@]}"
@@ -156,8 +144,6 @@ rule() {
     esac
 }
 
-# startup_script <file>: the proxy VM's boot script, which installs squid and
-# writes a config that allows only PROXY_HOSTS on ports 80/443.
 startup_script() {
     local h
     {
@@ -170,7 +156,6 @@ startup_script() {
         echo "http_port $PROXY_PORT"
         echo 'acl safe_ports port 80 443'
         echo 'http_access deny !safe_ports'
-        # -n: match the name the client sent, never a reverse-DNS name of an IP literal.
         echo 'acl ip4_dst dstdom_regex -n ^[0-9.]+$'
         echo 'acl ip6_dst dstdom_regex -n :'
         echo 'http_access deny ip4_dst'
@@ -187,8 +172,6 @@ startup_script() {
     } > "$1"
 }
 
-# proxy_vm <script file>: create the squid VM when confirmed absent, else refresh
-# its startup script in place.
 proxy_vm() {
     present compute instances describe "$PROXY_VM" --zone="$PROXY_ZONE"
     case $? in
@@ -250,14 +233,12 @@ cmd_net_up() {
         --layer4-configs=all --dest-ip-ranges=0.0.0.0/0 --enable-logging \
         --description="deny all egress not allowlisted above"
 
-    # Last, so the network is never enforced by a half-built policy.
     ensure "policy association $ASSOC" assoc -- \
         compute network-firewall-policies associations create --name="$ASSOC" "${POL[@]}" --network="$NET"
     echo "gcp-net: net-up done; runners belong on subnet $SUBNET ($REGION) with --no-address and the output of: bash scripts/ci/gcp-net.sh proxy-env"
 }
 
 cmd_net_down() {
-    # NAT and router first: cut the internet before the deny policy comes off.
     drop "nat $NAT" compute routers nats describe "$NAT" --router="$ROUTER" --region="$REGION" -- \
         compute routers nats delete "$NAT" --router="$ROUTER" --region="$REGION" --quiet
     drop "router $ROUTER" compute routers describe "$ROUTER" --region="$REGION" -- \
@@ -302,7 +283,6 @@ cmd_debug_off() {
 }
 
 cmd_proxy_env() {
-    # Both cases: the Linux runner, apt and curl read the lowercase names.
     local no_proxy="169.254.169.254,metadata.google.internal,.googleapis.com"
     echo "HTTPS_PROXY=http://$PROXY_IP:$PROXY_PORT"
     echo "HTTP_PROXY=http://$PROXY_IP:$PROXY_PORT"

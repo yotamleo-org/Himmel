@@ -29,11 +29,9 @@
 # that PR, and the distinct heads are the rounds. Measurement only: it sets no
 # budget and blocks nothing — you cannot budget what you cannot yet measure.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
-# ── Named threshold constants (referenced by test-cr-scores.sh) ────────────
 CR_SCORES_DROP_BELOW="${CR_SCORES_DROP_BELOW:-40}"
 WINDOW=20
 FILTER_ARTIFACT=""
@@ -54,7 +52,6 @@ while [ $# -gt 0 ]; do
     --perspective) [ $# -ge 2 ] || { echo "cr-scores.sh: --perspective requires an argument" >&2; exit 2; }; FILTER_PERSPECTIVE="$2"; shift 2;;
     --by-branch)
       BY_BRANCH=1; shift
-      # Optional positional branch. Do NOT swallow a following flag.
       if [ $# -gt 0 ]; then
         case "$1" in -*) ;; *) BRANCH_FILTER="$1"; shift ;; esac
       fi ;;
@@ -82,12 +79,7 @@ if [ "$JSON" = 1 ]; then
   exit $?
 fi
 
-# The default ledger lives in .git/ — untracked, machine-local, lost
-# on a re-clone and absent on other stations — so a scorecard read from it is
-# THIS checkout's history only, never a durable evidence base. Say so up front
-# (zeros can mean "history gone", not "first run").
 if [ -f "$ledger" ] && [ -s "$ledger" ]; then
-  # `score` rows are ignored by every scorecard reader, so they stay out of the count too.
   _rows="$(grep -vc '"kind":"score"' "$ledger" | tr -d ' ')"
   _since="$(grep -v '"kind":"score"' "$ledger" | grep -m1 -o '"ts":"[0-9-]*' | cut -c7-)"
   echo "NOTE: machine-local ledger, not backed up; other stations/clones and any pre-reclone history are NOT included."
@@ -131,10 +123,6 @@ for (const r of records) {
   }
 }
 
-// unadjudicated[branch] = # findings at the LATEST head of that
-// branch (the head of the row with the max ts for that branch, across any
-// record kind) with no EFFECTIVE verdict. Mirrors clear-review-marker.sh gate 4b:
-// amend supersede records are applied before a finding verdict is judged.
 const lastRow = Object.create(null);
 for (const r of records) {
   const b = r.branch;

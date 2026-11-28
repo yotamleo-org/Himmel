@@ -20,21 +20,8 @@
 # Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 set -uo pipefail
 
-# run-shell-tests.sh exports its whole environment to every child suite, and
-# a queued after-report is launched with SUITE_LOCK_WAIT=21600 -- so a suite
-# invocation of THIS suite inherits that value unless we clear it. Several
-# cases below (W1, 2m) assert the knob is absent and fail if the inner
-# runner queues instead of refusing on sight. Explicit per-case prefixes
-# (e.g. W2's SUITE_LOCK_WAIT=0) still apply after this unset.
 unset SUITE_LOCK_WAIT
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 CI_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -50,11 +37,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
-# Must resolve the host EXACTLY as the runner's _suite_lock_host does. The two
-# sources disagree in case on Windows (HOSTNAME=overlord8 vs
-# COMPUTERNAME=OVERLORD8), and a mismatch here would silently disable the
-# runner's same-host liveness check — the abandoned-lock cases would then pass
-# for the wrong reason, via the TTL, and stop testing what they name.
 this_host() {
   printf '%s' "${HOSTNAME:-${COMPUTERNAME:-$(hostname 2>/dev/null || echo unknown)}}"
 }
@@ -62,21 +44,12 @@ this_host() {
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/himmel-suite-concurrency.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
-# Each case gets a fresh sandbox + a lock path inside it.
 new_sandbox() {
   local d
   d=$(mktemp -d "$WORK/sbXXXXXX")
   printf '%s' "$d"
 }
 
-# ticket_list <queue-dir> -- the ticket directory names directly under a FIFO
-# queue dir, one per line, unsorted. Each name is its owner's
-# pid (no allocated sequence numbers), so `sort -n` on the output
-# sorts by PID VALUE, not by arrival order -- callers that need arrival order
-# read `started` from each ticket's own owner file instead (see Case W11).
-# Empty output (and rc 0) when the dir does not exist yet or holds none --
-# callers combine this with `sort -n`/`wc -l` rather than treating a missing
-# queue dir as an error.
 ticket_list() {
   local qdir="$1" f
   for f in "$qdir"/*; do
@@ -88,15 +61,6 @@ ticket_list() {
   done
 }
 
-# --------------------------------------------------------------------------
-# Case 1 -- a second concurrent full-suite run REFUSES with rc 2.
-#
-# The holder is simulated by branding the lock with a pid that is genuinely
-# alive and genuinely ours to observe: this test's own $$. That is a live
-# process on this host, so the staleness check must NOT clear it, which is the
-# distinction the case is really pinning down -- refusing a live holder while
-# still reclaiming a dead one (Case 2).
-# --------------------------------------------------------------------------
 echo "== Case 1: second concurrent run refuses (rc 2) =="
 sb1=$(new_sandbox)
 cat > "$sb1/test-pass.sh" <<'SHEOF'
@@ -125,66 +89,38 @@ if grepq "$out1" -F "pid=$$"; then
 else
   fail "refusal message does not name the holding pid; output: $out1"
 fi
-# The refusal must say WHICH case it is in: this holder's pid
-# answered the probe, so the message carries the PRESENT verdict — not the
-# unverifiable one whose advice would counsel waiting on a guess.
 if grepq "$out1" -F 'PID PRESENT'; then
   pass "refusal message distinguishes a probed holder (PID PRESENT verdict)"
 else
   fail "refusal message missing the PID PRESENT verdict for a probed holder; output: $out1"
 fi
-# kill -0 proves the pid EXISTS, not that it is still the original holder
-# (pids recycle), so the verdict must not overclaim aliveness.
-# Grepped in caps: the honest wording may say "not proof of life",
-# which a case-sensitive -F for the verdict token must not trip on.
 if grepq "$out1" -F 'ALIVE'; then
   fail "refusal overclaims ALIVE for a merely-present pid; output: $out1"
 else
   pass "refusal claims presence, not aliveness"
 fi
-# The verdict names what this host resolved to, which also pins that the
-# fixture's this_host branding really matched the runner's resolution — the
-# assertion above would pass for the wrong reason if it ever did not.
 if grepq "$out1" -F 'this host='; then
   pass "present-pid verdict names what this host resolved to"
 else
   fail "present-pid verdict does not name this host; output: $out1"
 fi
-# The refused run must not have executed anything.
 if grepq "$out1" -F '[PASS]'; then
   fail "refused run executed a suite anyway"
 else
   pass "refused run executed nothing"
 fi
-# ...and it must not have stolen the lock it refused.
 if [ -f "$lock1/owner" ] && grep -qF "pid=$$" "$lock1/owner"; then
   pass "refused run left the holder's lock intact"
 else
   fail "refused run clobbered the holder's lock"
 fi
 
-# --------------------------------------------------------------------------
-# Case 1b -- the DEFAULT lock path is keyed by scan root.
-#
-# Every other case here passes SUITE_LOCK_DIR explicitly, which bypasses the
-# derivation entirely — so without this case the keying would be untested and
-# the refusal message's "scope this run to the subtree you changed" advice
-# would be unverified. Drive the real derivation by pointing TMPDIR at a
-# sandbox and leaving SUITE_LOCK_DIR unset.
-#
-# The keying is what makes that advice actionable, and it is also why the key
-# is the scan root AS GIVEN rather than its absolute path: the runs this
-# bounds come from different worktrees, and an absolute key would give each
-# worktree its own lock and bound nothing.
-# --------------------------------------------------------------------------
 echo "== Case 1b: the default lock path is keyed by scan root =="
 sb1b=$(new_sandbox)
 mkdir -p "$sb1b/tmp" "$sb1b/a" "$sb1b/b"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb1b/a/test-pass.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb1b/b/test-pass.sh"
 
-# Mirrors the runner's derivation. Duplicated deliberately: this IS the
-# contract under test, so a silent change to either side must fail here.
 lock_path_for() {
   local s="${1#./}" key
   key=$(printf '%s' "$s" | sed 's#/#__#g' | tr -c 'A-Za-z0-9_-' '-')
@@ -196,14 +132,6 @@ mkdir -p "$lock_a"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=%s\n' \
   "$$" "$(this_host)" "$(date +%s)" "$sb1b/a" > "$lock_a/owner"
 
-# `env -u SUITE_LOCK_DIR` is load-bearing, not tidiness: this is the ONLY case
-# that exercises the derivation, and if the operator happens to have
-# SUITE_LOCK_DIR exported the runner would use theirs and this case would pass
-# while testing the override path it exists to avoid — a test that silently
-# stops testing its own subject.
-#
-# Same scan root as the held lock -> refused, which also proves the runner
-# derived the very path this test computed.
 out1b=$(env -u SUITE_LOCK_DIR TMPDIR="$sb1b/tmp" bash "$RUNNER" "$sb1b/a" 2>&1)
 rc1b=$?
 if [ "$rc1b" -eq 2 ]; then
@@ -212,7 +140,6 @@ else
   fail "derived lock path unused: expected rc 2 got $rc1b; output: $out1b"
 fi
 
-# A DIFFERENT scan root -> different key -> runs now, not queued behind it.
 out1b2=$(env -u SUITE_LOCK_DIR TMPDIR="$sb1b/tmp" bash "$RUNNER" "$sb1b/b" 2>&1)
 rc1b2=$?
 if [ "$rc1b2" -eq 0 ]; then
@@ -221,12 +148,6 @@ else
   fail "scoped run queued behind an unrelated scan root: expected rc 0 got $rc1b2; output: $out1b2"
 fi
 
-# Root `.` is the whole-repo run (scripts + templates + marketplace + packaging)
-# and must take the SAME lock as a `scripts` run — a third key would let a
-# whole-repo run overlap a scripts run over the same trees. The runner cds to
-# ITS repo root, so drive a copy inside a throwaway root holding one trivial
-# suite per tree: a wrongly-keyed `.` then runs three no-op suites, never the
-# real repo.
 fake1b="$sb1b/root"
 mkdir -p "$fake1b/scripts/ci" "$fake1b/scripts/lib"
 cp "$RUNNER" "$fake1b/scripts/ci/run-shell-tests.sh"
@@ -248,8 +169,6 @@ if [ "$rc1b3" -eq 2 ]; then
 else
   fail "scan root '.' did not honour the scripts lock: expected rc 2 got $rc1b3; output: $out1b3"
 fi
-# Control: with the scripts lock released, the same fake-root `.` run proceeds
-# and covers all four trees — so the rc 2 above was the lock, not a broken root.
 rm -rf "$lock_scripts"
 out1b4=$(env -u SUITE_LOCK_DIR -u SUITE_TIER_MODE TMPDIR="$sb1b/tmp" bash "$fake1b/scripts/ci/run-shell-tests.sh" --scan-repo-of-script . 2>&1)
 rc1b4=$?
@@ -259,18 +178,6 @@ else
   fail "scan root '.' unlocked: expected rc 0 and 4 PASS, got rc $rc1b4; output: $out1b4"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2 -- an ABANDONED lock is reclaimed, not honoured forever.
-#
-# A crashed run that left its lock behind must not wedge the box until someone
-# notices.
-#
-# The dead pid is one we OBSERVED die, not a large constant hoped to be out of
-# range: pid_max is tunable up to 4194304 on Linux, so a hardcoded 999999 can
-# name a live process and make this case fail for a reason that has nothing to
-# do with the lock. Spawn a trivial child, reap it, and reuse its pid — dead by
-# construction on every platform.
-# --------------------------------------------------------------------------
 echo "== Case 2: abandoned lock is reclaimed =="
 sb2=$(new_sandbox)
 cat > "$sb2/test-pass.sh" <<'SHEOF'
@@ -297,8 +204,6 @@ else
   fail "reclaim was silent; output: $out2"
 fi
 
-# Same again via the TTL, for a lock whose pid still answers but is far too
-# old to be this run (the recycled-pid backstop).
 echo "== Case 2b: TTL expiry reclaims a lock whose pid still answers =="
 sb2b=$(new_sandbox)
 cat > "$sb2b/test-pass.sh" <<'SHEOF'
@@ -319,16 +224,6 @@ else
   fail "TTL-expired lock -> expected rc 0 got $rc2b; output: $out2b"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2c -- an UNBRANDED lock dir (no owner file) is cleared, not honoured.
-#
-# The lock is made in two steps: mkdir, then brand. A crash in between leaves
-# a directory nobody owns and no staleness check can judge -- no pid to probe,
-# no timestamp to age out. Reading that as "held" would refuse every future
-# run on the machine until a human noticed a stray directory in /tmp, which is
-# a worse outage than the contention the lock exists to prevent. This is an
-# advisory scheduling lock, so it fails OPEN with a trail.
-# --------------------------------------------------------------------------
 echo "== Case 2c: an unbranded lock dir is cleared =="
 sb2c=$(new_sandbox)
 cat > "$sb2c/test-pass.sh" <<'SHEOF'
@@ -336,7 +231,7 @@ cat > "$sb2c/test-pass.sh" <<'SHEOF'
 exit 0
 SHEOF
 lock2c="$sb2c/suite.lock"
-mkdir -p "$lock2c"   # directory only -- no owner file, as a crashed claim leaves it
+mkdir -p "$lock2c"
 
 out2c=$(SUITE_LOCK_DIR="$lock2c" bash "$RUNNER" "$sb2c" 2>&1)
 rc2c=$?
@@ -351,22 +246,12 @@ else
   fail "unbranded-lock clearing was silent; output: $out2c"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2d -- a mis-set SUITE_LOCK_DIR must never destroy data.
-#
-# SUITE_LOCK_DIR is env-controlled, and the abandoned-lock path clears an
-# unbranded directory. Recursively, that is a loaded gun: point the override at
-# a real directory by typo and the runner would erase it. The lock only ever
-# creates one file, so clearing is `owner` + rmdir — and rmdir refuses a
-# non-empty directory, which IS the "this is not my lock" signal.
-# --------------------------------------------------------------------------
 echo "== Case 2d: a mis-set SUITE_LOCK_DIR does not delete a real directory =="
 sb2d=$(new_sandbox)
 cat > "$sb2d/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
 exit 0
 SHEOF
-# Stand in for the typo target: a directory with real content and no owner file.
 precious="$sb2d/precious"
 mkdir -p "$precious/nested"
 printf 'do not delete me\n' > "$precious/keep.txt"
@@ -380,12 +265,6 @@ else
   fail "the runner DELETED a non-empty directory named by SUITE_LOCK_DIR"
 fi
 
-# The harder shape: the mis-pointed directory happens to contain a file named
-# `owner` whose content parses as an ancient `started=`, so the lock reads as
-# ABANDONED and the takeover path engages. Relying on rmdir to refuse the
-# non-empty directory is too late here — `owner` is unlinked first, so the
-# file is already gone by the time the guard fires. Nothing may be deleted
-# until the directory has been proven to be a lock.
 echo "== Case 2d2: a foreign directory containing an 'owner' file is untouched =="
 sb2d2=$(new_sandbox)
 cat > "$sb2d2/test-pass.sh" <<'SHEOF'
@@ -409,15 +288,6 @@ if [ "$rc2d2" -eq 2 ]; then
 else
   fail "foreign owner-file dir -> expected rc 2 got $rc2d2; output: $out2d2"
 fi
-# _suite_lock_reclaim's delete now goes through _suite_lock_drop,
-# the same shape-check the ordinary release path already relies on -- it wins
-# the .reclaim guard (the CAS still matches: nothing touched the decoy in the
-# interim) but refuses to delete a directory holding anything besides `owner`,
-# so _suite_lock_reclaim returns 2 having deleted nothing (an
-# earlier version of this case folded this into an ordinary lost race, so a
-# caller retrying on the "re-run in a moment" advice would never converge --
-# nothing about a foreign directory changes on its own). The caller now tells
-# the two apart and prints a dedicated operational-error message instead.
 if grepq "$out2d2" -F 'cannot be reclaimed automatically'; then
   pass "the undroppable-foreign-directory case gets its own operational-error verdict"
 else
@@ -439,14 +309,6 @@ else
   fail "refusal did not explain itself; output: $out2d"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2d2b -- the foreign-lock refusal above is PERMANENT: SUITE_LOCK_WAIT
-# must not spend its budget retrying it. The
-# round-1 fix that gave the foreign-directory case its own verdict (Case 2d2
-# above) never told the SUITE_LOCK_WAIT retry loop that the refusal is a
-# safety refusal, not a held lock -- so a caller that waits would burn the
-# whole budget printing WAITING: for a directory nothing will ever release.
-# --------------------------------------------------------------------------
 echo "== Case 2d2b: a foreign-lock refusal is not queued behind SUITE_LOCK_WAIT =="
 sb2d2b=$(new_sandbox)
 cat > "$sb2d2b/test-pass.sh" <<'SHEOF'
@@ -484,18 +346,6 @@ else
   fail "spent ${elapsed2d2b}s on a foreign-lock refusal waiting cannot clear; output: $out2d2b"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2e -- a takeover is EXCLUSIVE: a live reclaim guard blocks it.
-#
-# The old two-step protocol (a `.claim` sibling, branded and
-# raced against separately from the lock itself) is gone. The exclusivity
-# guarantee now lives entirely in _suite_lock_reclaim's own `.reclaim` mkdir
-# mutex -- the same shape suite-semaphore.sh's _suite_sem_reclaim already
-# uses. A second run whose reclaim attempt finds that guard already standing
-# cannot know whether the first is about to succeed or fail, so it must not
-# proceed either way: it loses the guard mkdir outright and reports the
-# ordinary lost-race verdict, without touching the guard.
-# --------------------------------------------------------------------------
 echo "== Case 2e: a live reclaim guard blocks a concurrent reclaim =="
 sb2e=$(new_sandbox)
 cat > "$sb2e/test-pass.sh" <<'SHEOF'
@@ -508,8 +358,6 @@ bash -c 'exit 0' & dead2e=$!
 wait "$dead2e" 2>/dev/null
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=crashed\n' \
   "$dead2e" "$(this_host)" "$(date +%s)" > "$lock2e/owner"
-# Another run is already mid-reclaim of this same abandoned lock: the guard
-# is freshly made, so _suite_lock_reclaim's own age check must not clear it.
 mkdir -p "$lock2e.reclaim"
 
 out2e=$(SUITE_LOCK_DIR="$lock2e" bash "$RUNNER" "$sb2e" 2>&1)
@@ -535,30 +383,8 @@ else
   fail "losing the reclaim guard missing the TAKEOVER IN PROGRESS verdict; output: $out2e"
 fi
 
-# A guard a crashed reclaimer left behind must not wedge every future
-# takeover forever -- _suite_lock_reclaim frees it once its mtime is over a
-# minute old (the same backstop suite-semaphore.sh's own guard uses), but only
-# for the NEXT attempt: a single invocation that finds the guard standing
-# always loses this attempt (Case 2e above covers that), whether the guard is
-# fresh or stale. Aging the guard by real wall-clock time is not worth a slow
-# and platform-fragile test on top of Case 2e's coverage of the mkdir mutex
-# itself; the freeing behaviour is a direct structural analog of the semaphore's
-# already-covered _suite_sem_reclaim (scripts/lib/test-suite-semaphore.sh) and
-# is documented, not separately unit-tested, here.
 pass "a stranded reclaim guard's eventual clearing mirrors suite-semaphore.sh's own guard (documented, not separately timed here)"
 
-# --------------------------------------------------------------------------
-# Case 2e2 -- the reclaim guard's own mkdir fails for a reason OTHER than
-# another reclaimer holding it (permission denied, a missing parent, ...):
-# a permanent failure, not contention. Before
-# this fix, _suite_lock_reclaim treated ANY failed guard mkdir as "someone
-# else is reclaiming" (Case 2e's ordinary-contention verdict) even when the
-# guard directory was never created at all -- so a genuinely broken
-# filesystem would spend the whole SUITE_LOCK_WAIT budget retrying a mkdir
-# that can never succeed. The injected fault fails the guard mkdir outright
-# (no real directory left behind), distinct from Case 2e's pre-existing
-# guard.
-# --------------------------------------------------------------------------
 echo "== Case 2e2: the reclaim guard's own mkdir fails outright, not contention =="
 sb2e2=$(new_sandbox)
 cat > "$sb2e2/test-pass.sh" <<'SHEOF'
@@ -625,17 +451,6 @@ else
   fail "spent ${elapsed2e2}s on a refusal waiting cannot clear; output: $out2e2"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2d3 -- a SYMLINKED lock path is refused outright.
-#
-# The sharpest shape of the mis-set-override class: globbing inspects the
-# TARGET while `rm` writes through the link, so the content checks that prove
-# "this is my lock" are answered by one directory and acted on in another.
-# This script only ever creates real directories, so a symlink is always wrong.
-#
-# Skipped where symlinks cannot be created (Windows without the privilege) —
-# the same guard the other symlink-using suites use.
-# --------------------------------------------------------------------------
 echo "== Case 2d3: a symlinked lock path is refused =="
 sb2d3=$(new_sandbox)
 cat > "$sb2d3/test-pass.sh" <<'SHEOF'
@@ -668,23 +483,6 @@ else
   echo "  SKIP  symlink creation unavailable on this host"
 fi
 
-# Case 2g (an unbranded TAKEOVER CLAIM must not wedge reclaim forever) is
-# removed: the separate `.claim` takeover-claim directory it
-# exercised no longer exists as a distinct object with its own unbranded-husk
-# state. The lock directory's own unbranded-husk case is Case 2c, unaffected
-# by this change and still covering the equivalent shape for the one object
-# that remains.
-
-# --------------------------------------------------------------------------
-# Case 2h -- a FOREIGN-host holder is refused until the TTL.
-#
-# A pid from another machine says nothing about liveness here, so the probe
-# is skipped by design and the lock is honoured until its TTL expires -- even
-# when the pid is one this test OBSERVED die. The refusal must say that
-# case: the holder is UNVERIFIABLE, not alive, and the message names what
-# this host resolved to, so a same-machine host-string divergence is
-# diagnosable from the output instead of silent.
-# --------------------------------------------------------------------------
 echo "== Case 2h: a foreign-host holder is refused until the TTL =="
 sb2h=$(new_sandbox)
 cat > "$sb2h/test-pass.sh" <<'SHEOF'
@@ -727,8 +525,6 @@ else
   fail "foreign-host refusal missing the TTL advice; output: $out2h"
 fi
 
-# The "until the TTL" half: the SAME foreign shape, aged past its TTL, is
-# reclaimed -- the backstop really is the only way a foreign lock frees.
 echo "== Case 2h2: a foreign-host lock past its TTL is reclaimed =="
 lock2h2="$sb2h/suite2.lock"
 mkdir -p "$lock2h2"
@@ -743,26 +539,7 @@ else
   fail "foreign-host lock past TTL -> expected rc 0 got $rc2h2; output: $out2h2"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2i -- a host differing only in CASE is still this host.
-#
-# _suite_lock_host's sources disagree in case on Windows (bash's own
-# HOSTNAME=overlord8 vs the COMPUTERNAME=OVERLORD8 fallback), and an
-# inherited HOSTNAME survives into child bash -- so two runs on the SAME
-# machine can brand and probe under different spellings. A case-strict
-# compare silently skipped the liveness probe and refused a provably dead
-# same-machine pid until the TTL: the exact observed incident. The match is
-# case-insensitive; a genuinely different name (Case 2h) still mismatches.
-# --------------------------------------------------------------------------
 echo "== Case 2i: a case-variant host still counts as this host =="
-# The variant must actually VARY, or this case is vacuous: on a host whose
-# resolved name has no lowercase letters (the COMPUTERNAME=OVERLORD8 fallback
-# is all-caps), upper-casing is a no-op and the "variant" would silently test
-# the plain same-host path — green, but not testing what it names. Fold the
-# other way when the first fold changes nothing; a name with no letters at
-# all cannot be varied, and the case says so instead of passing quietly.
-# (this_host, defined at the top of this file, resolves EXACTLY as the
-# runner's _suite_lock_host does.)
 variant_host=$(printf '%s' "$(this_host)" | tr '[:lower:]' '[:upper:]')
 if [ "$variant_host" = "$(this_host)" ]; then
   variant_host=$(printf '%s' "$(this_host)" | tr '[:upper:]' '[:lower:]')
@@ -775,7 +552,6 @@ cat > "$sb2i/test-pass.sh" <<'SHEOF'
 exit 0
 SHEOF
 
-# Dead pid under the case-variant spelling -> probed, found dead, RECLAIMED.
 bash -c 'exit 0' & dead2i=$!
 wait "$dead2i" 2>/dev/null
 lock2i="$sb2i/suite.lock"
@@ -791,8 +567,6 @@ else
   fail "case-variant host: expected reclaim rc 0 got $rc2i; output: $out2i"
 fi
 
-# LIVE pid under the case-variant spelling -> probed, answers, still refuses:
-# case-folding widens the probe to same-machine spellings, never past them.
 lock2i2="$sb2i/suite2.lock"
 mkdir -p "$lock2i2"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=live\n' \
@@ -814,24 +588,6 @@ else
   echo "  SKIP  host name has no letters to case-vary on this host"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2j -- a LIVE holder the probe may not signal is NOT reclaimed
-#
-# POSIX kill -0 fails for ESRCH (no such process) AND for EPERM (the caller
-# may not signal it): a live holder running under another account fails the
-# probe exactly like a dead one, so reading every failure as "holder dead"
-# reclaims a live holder's lock out from under it -- a fail-OPEN, the opposite
-# direction of every other defect in this arc, all of which merely withheld a
-# warning. A refusal the probe cannot explain must fall through to the TTL
-# instead (the convention: unknown never takes the permissive
-# path).
-#
-# The holder is THIS TEST'S pid: genuinely alive on this host. An exported
-# kill() shim makes `kill -0 <that pid>` fail the way it fails for such a
-# holder -- refused with a reason that is not "no such process" -- while every
-# other call delegates to the real builtin, so the runner's watchdog and
-# termination behaviour is unchanged.
-# --------------------------------------------------------------------------
 echo "== Case 2j: a live holder the probe may not signal is not reclaimed =="
 sb2j=$(new_sandbox)
 cat > "$sb2j/test-pass.sh" <<'SHEOF'
@@ -875,9 +631,6 @@ if grepq "$out2j" -F 'UNVERIFIABLE'; then
 else
   fail "refused-probe refusal missing the UNVERIFIABLE verdict; output: $out2j"
 fi
-# The probe was REFUSED, not answered: claiming the pid was probed present
-# would be the same overread this case exists to catch, in the other
-# direction.
 if grepq "$out2j" -F 'PID PRESENT'; then
   fail "refused-probe refusal claims a probed-present pid; output: $out2j"
 else
@@ -889,19 +642,6 @@ else
   fail "refused-probe refusal missing the TTL advice; output: $out2j"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2j2 -- the UNDATED sibling of 2j: a same-host holder whose probe was
-# refused AND whose owner file carries no "started" line at all.
-#
-# age starts at -1 and only becomes a duration when the owner's started field
-# parses, so this shape -- a pid, this host, a probe refused for a reason that
-# is not "no such process", and no timestamp -- is the one refusal path where
-# age stays the sentinel: not stale (a refused probe is not death), not
-# datable. Printed as "-1s" it reads as a measurement, and the TTL sentence
-# it anchored named a backstop that can never fire -- age=-1 never reaches
-# the TTL -- so the refusal must say the age is unknown instead of quoting
-# arithmetic out of the sentinel.
-# --------------------------------------------------------------------------
 echo "== Case 2j2: an undated holder with a refused probe gets no TTL advice =="
 sb2j2=$(new_sandbox)
 cat > "$sb2j2/test-pass.sh" <<'SHEOF'
@@ -956,8 +696,6 @@ else
   pass "undated refusal does not print the raw age sentinel"
 fi
 
-# A non-numeric pid is not probeable owner metadata. Treat it exactly like a
-# missing pid, so an undated same-host lock cannot be wedged by a corrupt value.
 echo "== Case 2j3: an undated holder with a non-numeric pid is reclaimed =="
 sb2j3=$(new_sandbox)
 cat > "$sb2j3/test-pass.sh" <<'SHEOF'
@@ -976,41 +714,6 @@ else
   fail "undated holder with a non-numeric pid -> expected rc 0 got $rc2j3; output: $out2j3"
 fi
 
-# --------------------------------------------------------------------------
-# Cases 2l/2m -- a failed re-mkdir of the LOCK ITSELF answered by a LIVE
-# WINNER is contention, not an operational failure.
-#
-# The lock no longer has a separate `.claim` sibling and its own mkdir step
-# (the former Case 2k raced exactly that step and is removed with it -- its
-# scenario is now identical in shape to 2m, since there is only ever one
-# mkdir of the lock itself to race). What remains: the noclobber brand can
-# lose to the uutils co-winner of the LOCK's own mkdir this code explicitly
-# anticipates (2l); and after the stale lock is dropped, a normal
-# acquirer can win the re-acquire before _suite_lock_claim does (2m). Both
-# used to print RECLAIM FAILED with advice to remove the lock by hand --
-# while a live runner may own it, the exact starvation the lock exists to
-# prevent, then actively recommended by the refusal.
-#
-# Each race is injected deterministically by shadowing mkdir ON PATH for the
-# one runner invocation: a shim directory is prepended to PATH carrying a
-# `mkdir` script that delegates to the real binary unless this is the exact
-# target path on the exact Nth call -- in which case the "other party" wins
-# by creating the directory AND branding a fresh foreign owner into it. "A
-# live winner exists" is precisely what the classification must check before
-# calling a failed step operational. A PATH shim, not an exported mkdir()
-# function (the Case 2j kill() technique): a function named mkdir defined
-# here would make every earlier mkdir -p fixture call in this file resolve
-# to it statically (shellcheck SC2218), while the shim is live only for the
-# prefixed invocation. The call counter lives in a file because each shim
-# invocation is its own process.
-#
-# Shared assertions per case: the refusal carries the TAKEOVER IN PROGRESS
-# verdict (retry advice), NOT the RECLAIM FAILED verdict (dead-end advice),
-# the co-winner's brand is left intact, and the shim's own call counter
-# proves the race fired (race_shim_fired) — a shim PATH refused to execute
-# must FAIL the case rather than assert against a scenario that never
-# happened.
-# --------------------------------------------------------------------------
 race_shim_prepare() {
   RACE_SHIM_DIR=$(mktemp -d "$WORK/shimXXXXXX")
   RACE_REAL_MKDIR=$(command -v mkdir)
@@ -1031,23 +734,9 @@ if [ "$#" -eq 1 ] && [ "$1" = "${RACE_TARGET:-}" ]; then
 fi
 exec "${RACE_REAL_MKDIR:?}" "$@"
 SHEOF
-  # The heredoc creates the shim mode 644, and PATH lookup needs the execute
-  # bit on Linux/macOS — without this the shim is silently skipped, mkdir
-  # resolves to the real binary, and the races below never happen. MSYS /tmp
-  # is noacl (a created file reads as +x whatever its bits), which is why the
-  # hole was invisible on the dev box; race_shim_fired in each case is the
-  # tripwire that turns any future skip back into a failure that names itself.
   chmod +x "$RACE_SHIM_DIR/mkdir"
 }
 
-# race_shim_fired <hits-file> <hit-no> — the case's race really happened.
-#
-# The hits file is written ONLY by the shim, so a missing file — or a count
-# that never reached the injection call — means PATH resolved mkdir to the
-# real binary and no race was injected. The verdict assertions around this
-# check would then be evaluated against a scenario that did not occur, so the
-# case FAILS here, naming the cause, before they can lend a vacuous result
-# any credibility.
 race_shim_fired() {
   if [ -f "$1" ] && [ "$(cat "$1" 2>/dev/null || printf '0')" -ge "$2" ]; then
     pass "the injected race fired (shim reached mkdir call $2)"
@@ -1070,12 +759,6 @@ wait "$dead2l" 2>/dev/null
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=crashed\n' \
   "$dead2l" "$(this_host)" "$(date +%s)" > "$lock2l/owner"
 
-# Hit #1 on the LOCK path is the runner's initial claim, which fails on its
-# own (the stale lock dir already exists); hit #2 is the re-mkdir inside
-# _suite_lock_claim's retry after the reclaim drops it. uutils coreutils
-# resolves two concurrent mkdirs of the same path to BOTH rc=0,
-# so the shim returns SUCCESS on that retry -- having branded the co-winner's
-# owner first, which is what makes the runner's own noclobber brand lose.
 out2l=$(PATH="$RACE_SHIM_DIR:$PATH" RACE_TARGET="$lock2l" RACE_HIT_NO=2 \
   RACE_SIM_RC=0 RACE_SCAN=case2l-co-winner RACE_HITS="$sb2l/hits" \
   SUITE_LOCK_DIR="$lock2l" bash "$RUNNER" "$sb2l" 2>&1)
@@ -1116,9 +799,6 @@ wait "$dead2m" 2>/dev/null
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=crashed\n' \
   "$dead2m" "$(this_host)" "$(date +%s)" > "$lock2m/owner"
 
-# Hit #1 on the LOCK path is the runner's initial claim (the stale lock dir
-# makes the real mkdir fail on its own); hit #2 is the re-acquire after the
-# reclaim dropped it -- where a normal acquirer wins the gap.
 out2m=$(PATH="$RACE_SHIM_DIR:$PATH" RACE_TARGET="$lock2m" RACE_HIT_NO=2 \
   RACE_SIM_RC=1 RACE_SCAN=case2m-acquirer RACE_HITS="$sb2m/hits" \
   SUITE_LOCK_DIR="$lock2m" bash "$RUNNER" "$sb2m" 2>&1)
@@ -1146,31 +826,6 @@ else
   fail "the run destroyed an acquirer's freshly-won lock; output: $out2m"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2m2 -- the re-claim after a successful reclaim fails to WRITE its own
-# owner file (an IO/permission error), and NO ONE ELSE branded the dir either.
-# _suite_lock_claim distinguishes this from an
-# ordinary lost race (Case 2m above, where a co-winner's brand IS on the dir):
-# before this fix both were folded into the same "someone else won" verdict,
-# so a caller retrying on that advice would spin forever on a write path that
-# is simply broken -- re-running does not fix filesystem permissions. This
-# also exercises the SUITE_LOCK_WAIT interaction: like a foreign lock (Case
-# 2d2b), a claim failure is a permanent refusal and must not be queued.
-#
-# The injected fault is a `mkdir` shim on PATH, distinct from race_shim's:
-# from the SECOND call onward targeting the lock path (the re-claim after the
-# reclaim dropped the stale dir, AND the one further re-attempt
-# suite_lock_acquire_waiting makes after breaking out of its wait loop on
-# suite_lock_permanent), it mkdirs for real but then
-# strips write permission from the fresh, empty directory before the runner's
-# own owner-file write gets a chance to run -- so the write fails every time,
-# and nothing brands the dir. A one-shot fault (only the second call) is NOT
-# this scenario: the runner's own final re-attempt after breaking out of the
-# wait loop would then hit an unshimmed mkdir and self-heal, silently passing
-# on a fault an operator's genuinely-broken filesystem would keep failing.
-# Skipped running as root: root bypasses the permission check being tested,
-# same guard scripts/lib/test-vm-guest-excludes.sh already uses for chmod.
-# --------------------------------------------------------------------------
 if [ "$(id -u)" -ne 0 ]; then
 echo "== Case 2m2: reclaim succeeds but the re-claim write fails (rc 2, not a race) =="
 sb2m2=$(new_sandbox)
@@ -1246,21 +901,6 @@ else
   echo "SKIP Case 2m2 running as root (chmod 555 does not deny)"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2m3 -- the re-claim's mkdir call ITSELF fails, not just its later
-# owner-file write.
-# Before the mkdir failure was handled, _suite_lock_claim treated any
-# failed mkdir as "another racer won" (Case 2m's ordinary-lost-race verdict)
-# even when nothing branded the directory at all -- so a genuinely broken
-# filesystem (mkdir itself denied, not merely the write that follows it)
-# would be advised to retry a race that was never happening.
-#
-# The injected fault, distinct from Case 2m2's chmod-after-mkdir shim, fails
-# the mkdir call outright on the second hit (the re-claim after the reclaim
-# dropped the stale dir) so no directory is ever created. Unlike Case 2m2
-# (a chmod-based permission denial), this is a plain PATH shim and is not
-# affected by running as root.
-# --------------------------------------------------------------------------
 echo "== Case 2m3: the re-claim's mkdir call itself fails (rc 2, not a race) =="
 sb2m3=$(new_sandbox)
 cat > "$sb2m3/test-pass.sh" <<'SHEOF'
@@ -1325,16 +965,6 @@ else
   fail "spent ${elapsed2m3}s on a refusal waiting cannot clear; output: $out2m3"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2n -- the reclaim guard is held across BOTH the drop and the re-claim.
-# Before this fix, the guard was released right
-# after the stale lock was dropped, and the re-claim happened as a separate
-# step the CALLER took only once the guard was already gone -- reopening the
-# exact takeover window the guard exists to close. A PATH-shimmed mkdir pins
-# the moment the re-claim itself calls mkdir on the lock path and records
-# whether the guard sibling is still standing at that instant: gone means the
-# window reopened, present means one guard covered the whole takeover.
-# --------------------------------------------------------------------------
 echo "== Case 2n: the reclaim guard is held across the drop AND the re-claim =="
 sb2n=$(new_sandbox)
 cat > "$sb2n/test-pass.sh" <<'SHEOF'
@@ -1381,16 +1011,6 @@ else
   fail "the guard was left behind after a completed takeover"
 fi
 
-# --------------------------------------------------------------------------
-# Case 2n2 -- the reclaim guard's mkdir is not a reliable mutex on its own:
-# uutils coreutils 0.8.0 can resolve two
-# concurrent `mkdir` of the SAME directory to both rc=0. A PATH-shimmed mkdir
-# forces exactly that co-win deterministically -- reporting success on the
-# guard path even though it already exists and is already owned by another
-# (simulated) reclaimer -- so this racer must fall back to the `set -C`
-# owner-file brand as the real arbiter, not the mkdir return code, and must
-# never touch the lock or the other reclaimer's guard on losing that brand.
-# --------------------------------------------------------------------------
 echo "== Case 2n2: a forced guard co-win falls back to the set -C brand, not the mkdir rc =="
 sb2n2=$(new_sandbox)
 cat > "$sb2n2/test-pass.sh" <<'SHEOF'
@@ -1403,9 +1023,6 @@ bash -c 'exit 0' & dead2n2=$!
 wait "$dead2n2" 2>/dev/null
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=crashed\n' \
   "$dead2n2" "$(this_host)" "$(date +%s)" > "$lock2n2/owner"
-# Another reclaimer already won the guard slot for real and branded it --
-# this is the guard as it stands the instant BEFORE this racer's forced
-# co-win mkdir fires.
 mkdir -p "$lock2n2.reclaim"
 printf 'pid=999999\nhost=other\nstarted=1\nscan=other-racer\n' > "$lock2n2.reclaim/owner"
 
@@ -1443,15 +1060,6 @@ else
   fail "losing the brand race missing the TAKEOVER IN PROGRESS verdict; output: $out2n2"
 fi
 
-# --------------------------------------------------------------------------
-# Case 3 -- the lock is RE-ENTRANT for nested runs.
-#
-# The scripts/ci/test-run-shell-tests*.sh family, six suites,
-# invokes the runner roughly twenty
-# times between them and is itself part of the full suite. If the holder's own
-# descendants could not pass through, the lock would deadlock the suites it
-# exists to protect.
-# --------------------------------------------------------------------------
 echo "== Case 3: nested run under the holder passes through =="
 sb3=$(new_sandbox)
 cat > "$sb3/test-pass.sh" <<'SHEOF'
@@ -1472,8 +1080,6 @@ else
   fail "nested run -> expected rc 0 got $rc3; output: $out3"
 fi
 
-# A nested run pointed at a DIFFERENT lock must still have to acquire: the
-# pass-through keys on the lock PATH, not on "am I nested at all".
 echo "== Case 3b: pass-through does not leak to a different lock =="
 sb3b=$(new_sandbox)
 cat > "$sb3b/test-pass.sh" <<'SHEOF'
@@ -1494,9 +1100,6 @@ else
   fail "foreign-lock pass-through leaked: expected rc 2 got $rc3b; output: $out3b"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4 -- SUITE_LOCK=0 opts out entirely (the documented escape hatch).
-# --------------------------------------------------------------------------
 echo "== Case 4: SUITE_LOCK=0 bypasses a held lock =="
 sb4=$(new_sandbox)
 cat > "$sb4/test-pass.sh" <<'SHEOF'
@@ -1516,13 +1119,6 @@ else
   fail "SUITE_LOCK=0 -> expected rc 0 got $rc4; output: $out4"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4b -- an explicitly EMPTY expected identity refuses to signal.
-#
-# The timeout harvest can have a pid but no readable identity sidecar. That is
-# not enough authority to signal a possibly-recycled pid: rc 2 means the helper
-# sent neither its POSIX group/bare-pid signal nor the Windows fallback.
-# --------------------------------------------------------------------------
 echo "== Case 4b: empty identity refuses to signal =="
 empty_identity_result=$(
   # shellcheck source=scripts/lib/proc-tree.sh
@@ -1543,12 +1139,6 @@ else
   fail "empty identity -> expected rc 2 and zero signals, got $empty_identity_result"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4b2 -- the initial guard must not collapse a CONFIRMED
-# exit/recycle (identity_matches rc 1) and a merely unavailable probe
-# (identity_matches rc 2) into the same outcome. Confirmed-gone gets its own
-# rc 3; unavailable keeps rc 2. Neither sends a signal.
-# --------------------------------------------------------------------------
 echo "== Case 4b2: confirmed-gone identity before any signal -> rc 3, no signal sent =="
 confirmed_gone_result=$(
   # shellcheck source=scripts/lib/proc-tree.sh
@@ -1593,13 +1183,6 @@ else
   fail "unavailable identity probe -> expected rc 2 and zero signals, got $unavailable_identity_result"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4c -- a guarded leader recycled during TERM grace is never targeted.
-#
-# The first identity check authorizes TERM for the original group. Before KILL,
-# the leader identity has changed: cleanup returns unverified without sending
-# KILL to either the recycled group id or the recycled bare pid.
-# --------------------------------------------------------------------------
 echo "== Case 4c: recycled guarded leader blocks KILL and bare-pid fallback =="
 recycled_identity_result=$(
   # shellcheck source=scripts/lib/proc-tree.sh
@@ -1628,7 +1211,6 @@ else
   fail "recycled guarded leader -> expected only group TERM then rc 2, got $recycled_identity_result"
 fi
 
-# A failed guarded group signal must not retry against the bare leader pid.
 guarded_fallback_result=$(
   # shellcheck source=scripts/lib/proc-tree.sh
   # shellcheck disable=SC1091  # runtime path; library is checked separately
@@ -1650,9 +1232,6 @@ else
   fail "guarded group signal failure -> expected no bare-pid fallback, got $guarded_fallback_result"
 fi
 
-# A leader that exits during the grace does not revoke authority over member
-# identities captured before TERM. Escalate the still-matching child by pid,
-# never the now-unowned numeric group id.
 leader_exit_survivor_result=$(
   # shellcheck source=scripts/lib/proc-tree.sh
   # shellcheck disable=SC1091  # runtime path; library is checked separately
@@ -1692,13 +1271,6 @@ else
   fail "guarded leader exit -> expected group TERM then verified survivor KILL, got $leader_exit_survivor_result"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4d -- leader-exit cleanup revalidates every observed member.
-#
-# The numeric group id has no surviving ownership anchor after leader exit.
-# Snapshot member identities, signal only identity-matching pids, and return rc 2
-# rather than group-KILLing or taskkilling a member whose identity changed.
-# --------------------------------------------------------------------------
 echo "== Case 4d: leader-exit group sweep verifies each member identity =="
 group_member_identity_result=$(
   # shellcheck source=scripts/lib/proc-tree.sh
@@ -1734,11 +1306,6 @@ else
   fail "leader-exit sweep -> expected only verified pid signals and rc 2, got $group_member_identity_result"
 fi
 
-# --------------------------------------------------------------------------
-# Case 4e -- a guarded leader that exits on TERM must not strand an ignoring
-# descendant. The guarded helper snapshots member identities before TERM, then
-# escalates only the still-matching survivor after the leader identity is gone.
-# --------------------------------------------------------------------------
 echo "== Case 4e: guarded leader exit escalates verified survivors =="
 sb4e=$(new_sandbox)
 cat > "$sb4e/leader.sh" <<'SHEOF'
@@ -1782,16 +1349,6 @@ else
   fi
 fi
 
-# --------------------------------------------------------------------------
-# Case 5 -- a deliberately-blocking suite is TIMED OUT, and its DESCENDANTS
-# die with it.
-#
-# This is the core of the ticket. The fixture spawns a long sleeper, publishes
-# its pid, and then blocks forever; the runner's cap must reap both. The
-# descendant is checked by pid AFTER the runner returns -- signalling the
-# suite wrapper alone would leave the sleeper behind, which is exactly the
-# leak that accumulated 200 live bash processes on the box.
-# --------------------------------------------------------------------------
 echo "== Case 5: blocking suite is capped, descendants reaped =="
 sb5=$(new_sandbox)
 cat > "$sb5/test-block.sh" <<'SHEOF'
@@ -1817,8 +1374,6 @@ if [ "$rc5" -eq 1 ]; then
 else
   fail "blocking suite -> expected rc 1 got $rc5; output: $out5"
 fi
-# The cap is 5s and there are two suites; anything near the 600s the fixture
-# asked for means the cap did not fire at all.
 if [ "$elapsed5" -lt 120 ]; then
   pass "blocking suite -> run finished in ${elapsed5}s (cap fired)"
 else
@@ -1829,8 +1384,6 @@ if grepq "$out5" -F '[TIME]'; then
 else
   fail "no [TIME] marker in output: $out5"
 fi
-# The suite AFTER the blocking one must still have run -- a cap that takes the
-# whole run down with it is just a slower hang.
 if grepq "$out5" -F '[PASS]'; then
   pass "run continued past the capped suite"
 else
@@ -1847,18 +1400,6 @@ else
   pass "descendant reaping -- the sleeper died with its suite"
 fi
 
-# --------------------------------------------------------------------------
-# Case 5b -- a suite that IGNORES TERM is still capped.
-#
-# This is the case the old harness got wrong. It capped with `timeout` and no
-# --kill-after, so TERM was the only signal a suite ever saw; any suite with a
-# cleanup trap simply ignored it and ran to completion while the log still
-# claimed rc=124. Measured against the pre-fix runner: 41s of work under a 5s
-# cap. The cap must escalate to KILL, which cannot be trapped.
-#
-# The fixture self-exits after 40s so a REGRESSION here fails the assertion
-# instead of leaving a process behind for someone else to clean up.
-# --------------------------------------------------------------------------
 echo "== Case 5b: a TERM-ignoring suite is still capped =="
 sb5b=$(new_sandbox)
 cat > "$sb5b/test-stubborn.sh" <<'SHEOF'
@@ -1880,29 +1421,12 @@ if [ "$rc5b" -eq 1 ]; then
 else
   fail "TERM-ignoring suite -> expected rc 1 got $rc5b; output: $out5b"
 fi
-# 40s is the fixture's own exit. Finishing at or past it means the cap did not
-# enforce and the suite simply finished on its own terms.
 if [ "$elapsed5b" -lt 35 ]; then
   pass "TERM-ignoring suite -> killed at ${elapsed5b}s, before its own 40s exit"
 else
   fail "TERM-ignoring suite -> ran ${elapsed5b}s under a 5s cap; TERM was ignored and nothing escalated"
 fi
 
-# --------------------------------------------------------------------------
-# Case 5c -- a suite that HANDLES the cap's TERM and exits 0 is still a timeout.
-#
-# Case 5b covers `trap '' TERM` (ignore). This is the other shape: the suite
-# exits CLEANLY on the signal, so its own status is 0 and an over-time run
-# could be recorded as a PASS.
-#
-# It is not, and the reason is structural rather than lucky: the wrapper that
-# writes the rc file sits in the same process group as the suite, so the group
-# signal takes it too and it never reaches the write. The rc file therefore
-# stays empty and the runner reads a timeout. That is worth an assertion
-# precisely BECAUSE it is a side effect of the grouping — a later refactor that
-# moved the rc write out of the killed group would turn every polite suite into
-# a silent PASS, and nothing else here would notice.
-# --------------------------------------------------------------------------
 echo "== Case 5c: a suite that exits 0 on the cap's TERM is still a timeout =="
 sb5c=$(new_sandbox)
 cat > "$sb5c/test-polite.sh" <<'SHEOF'
@@ -1934,14 +1458,6 @@ else
   pass "no PASS recorded for the over-time suite"
 fi
 
-# --------------------------------------------------------------------------
-# Case 6 -- a suite that reads stdin cannot eat the suite list.
-#
-# With the loop's list on the body's stdin, a `cat`-like suite consumed the
-# remaining suite paths and the runner reported OK over a list it had silently
-# swallowed. The sandbox holds three suites; all three must run, and the
-# stdin-reading one must see EOF rather than a suite path.
-# --------------------------------------------------------------------------
 echo "== Case 6: a stdin-reading suite neither blocks nor eats the list =="
 sb6=$(new_sandbox)
 cat > "$sb6/test-a-greedy.sh" <<'SHEOF'
@@ -1979,21 +1495,12 @@ if [ -s "$sb6/swallowed.txt" ]; then
 else
   pass "the stdin reader saw EOF (stdin is /dev/null)"
 fi
-# All three must be accounted for in the summary.
 if grepq "$out6" -F 'OK: all 3 run suites passed'; then
   pass "summary counts all three suites"
 else
   fail "summary did not count three suites; output: $out6"
 fi
 
-# --------------------------------------------------------------------------
-# Case 7 -- the whole-run budget stops a long run and names what did not run.
-#
-# Two suites, each sleeping past a 1s budget: the first runs (the budget is
-# checked BETWEEN suites, so no suite is ever truncated mid-assertion), the
-# second is reported unrun, and the run fails rather than greening over the
-# coverage it never obtained.
-# --------------------------------------------------------------------------
 echo "== Case 7: run budget stops the run and reports the gap =="
 sb7=$(new_sandbox)
 cat > "$sb7/test-a-slow.sh" <<'SHEOF'
@@ -2027,7 +1534,6 @@ else
   fail "expired budget -> unrun suites not named; output: $out7"
 fi
 
-# A budget that is NOT exceeded must leave the run alone.
 echo "== Case 7b: an ample budget changes nothing =="
 sb7b=$(new_sandbox)
 cat > "$sb7b/test-pass.sh" <<'SHEOF'
@@ -2044,9 +1550,6 @@ else
   fail "ample budget -> expected rc 0 got $rc7b; output: $out7b"
 fi
 
-# --------------------------------------------------------------------------
-# Case 8 -- the lock is released when the run ends, so the next run is free.
-# --------------------------------------------------------------------------
 echo "== Case 8: the lock is released on exit =="
 sb8=$(new_sandbox)
 cat > "$sb8/test-pass.sh" <<'SHEOF'
@@ -2060,7 +1563,6 @@ if [ ! -d "$lock8" ]; then
 else
   fail "lock directory survived a clean run at $lock8"
 fi
-# A failing run must release too, or one red suite wedges the box.
 sb8b=$(new_sandbox)
 cat > "$sb8b/test-fail.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -2074,19 +1576,6 @@ else
   fail "lock directory survived a failing run at $lock8b"
 fi
 
-# --------------------------------------------------------------------------
-# Case 8c -- a holder that was TAKEN OVER must not delete its successor's lock.
-#
-# "I acquired this once" is not "I hold it now". A run that overruns the TTL is
-# reclaimed by another run, which removes this dir and creates its own; an
-# unconditional release would then delete the live successor on the way out and
-# admit a third run alongside it — the concurrency this file exists to prevent,
-# caused by its own cleanup.
-#
-# The fixture simulates the takeover from inside the run by re-branding the
-# lock with a foreign owner. It can find the lock because the holder exports
-# HIMMEL_SUITE_LOCK_HELD, which its suites inherit.
-# --------------------------------------------------------------------------
 echo "== Case 8c: a taken-over holder leaves the successor's lock alone =="
 sb8c=$(new_sandbox)
 cat > "$sb8c/test-a-steal.sh" <<'SHEOF'
@@ -2115,15 +1604,6 @@ else
   fail "the skipped release was silent; output: $out8c"
 fi
 
-# --------------------------------------------------------------------------
-# Case 9 -- a malformed numeric knob warns and falls back, it does not
-# silently disable the guard it configures.
-#
-# Every knob feeds arithmetic or `sleep`, where a typo fails quietly in the
-# worst direction: SUITE_TIMEOUT=abc makes `sleep abc` return immediately (no
-# cap at all) and SUITE_RUN_BUDGET=08 dies as an invalid octal constant. Both
-# leave a guard disabled while looking configured.
-# --------------------------------------------------------------------------
 echo "== Case 9: malformed numeric knobs warn and fall back =="
 sb9=$(new_sandbox)
 cat > "$sb9/test-pass.sh" <<'SHEOF'
@@ -2144,11 +1624,6 @@ else
   fail "no warning naming the bad SUITE_TIMEOUT; output: $out9"
 fi
 
-# ZERO must be rejected, not honoured. SUITE_LOCK_TTL=0 makes `age -ge 0` true
-# for a lock created microseconds ago, so every LIVE lock reads as abandoned
-# and the concurrency guard silently ceases to exist — the guard disabled by a
-# value that looks like configuration. The lock below is held by a live pid
-# (this test), so a correct runner still refuses.
 echo "== Case 9b: SUITE_LOCK_TTL=0 does not make every live lock stale =="
 sb9c=$(new_sandbox)
 cat > "$sb9c/test-pass.sh" <<'SHEOF'
@@ -2173,8 +1648,6 @@ else
   fail "no warning rejecting the zero TTL; output: $out9c"
 fi
 
-# Zero-padded values must read as decimal, not octal: 08 is not a valid octal
-# constant and would abort the arithmetic outright.
 out9b=$(SUITE_LOCK_DIR="$sb9/suite9b.lock" SUITE_TIMEOUT=08 bash "$RUNNER" "$sb9" 2>&1)
 rc9b=$?
 if [ "$rc9b" -eq 0 ]; then
@@ -2188,17 +1661,6 @@ else
   pass "no octal parse error on a zero-padded value"
 fi
 
-# --------------------------------------------------------------------------
-# Case W1 -- SUITE_LOCK_WAIT unset: the new knob is genuinely opt-in. A held
-# lock must still refuse ON SIGHT with the historical single-shot BEHAVIOUR —
-# same decision, same rc 2, nothing waited.
-#
-# Behaviour, deliberately not byte-identical TEXT: the refusal gained three
-# lines naming SUITE_LOCK_WAIT as the way to queue instead. So this case
-# asserts the decision (rc 2), the verdict marker (REFUSED), and the ABSENCE
-# of any heartbeat — never an exact-output match, which would fail on the
-# intended new lines and would have to be re-baselined on every message edit.
-# --------------------------------------------------------------------------
 echo "== Case W1: default is unchanged -- a held lock still refuses on sight =="
 sbw1=$(new_sandbox)
 cat > "$sbw1/test-pass.sh" <<'SHEOF'
@@ -2228,10 +1690,6 @@ else
   pass "no WAITING: heartbeat when the knob is unset"
 fi
 
-# --------------------------------------------------------------------------
-# Case W2 -- SUITE_LOCK_WAIT=0 is explicitly the same as unset: 0 is the
-# meaningful OFF value for this budget, not a degenerate "wait zero seconds".
-# --------------------------------------------------------------------------
 echo "== Case W2: SUITE_LOCK_WAIT=0 is explicitly the same as unset =="
 sbw2=$(new_sandbox)
 cat > "$sbw2/test-pass.sh" <<'SHEOF'
@@ -2256,15 +1714,8 @@ else
   pass "no WAITING: heartbeat with SUITE_LOCK_WAIT=0"
 fi
 
-# A leading-zero value is a valid decimal budget, not a malformed one --
-# "0060" must parse as 60, not trip the WARN fallback. Use "0003" (a 3s
-# budget) rather than "0060" so this sub-case does not cost the suite a full
-# minute; SUITE_LOCK_WAIT_INTERVAL=1 keeps the heartbeat cadence tight too.
 outw2z=$(SUITE_LOCK_DIR="$lockw2" SUITE_LOCK_WAIT=0003 SUITE_LOCK_WAIT_INTERVAL=1 bash "$RUNNER" "$sbw2" 2>&1)
 rcw2z=$?
-# rc 5, not rc 2: this sub-case genuinely SPENT its budget
-# against a still-held lock, the EXPIRED class -- rc 2 stays reserved for the
-# instant/permanent refusals that never waited at all.
 if [ "$rcw2z" -eq 5 ]; then
   pass "SUITE_LOCK_WAIT=0003 -> still refuses once its budget is spent (rc 5)"
 else
@@ -2281,13 +1732,6 @@ else
   fail "no WAITING: heartbeat; 0003 should have queued for its 3s budget; output: $outw2z"
 fi
 
-# --------------------------------------------------------------------------
-# Case W3 -- LIVE TWO-PROCESS PROBE: a genuine race between a real holder and
-# a real waiter, not a simulation. This is the done-criterion evidence for
-# The waiter must queue, heartbeat repeatedly naming the
-# holder, and eventually acquire once the holder exits, all without ever
-# touching the lock while the holder still has it.
-# --------------------------------------------------------------------------
 echo "== Case W3: a live waiter queues behind a live holder, then acquires =="
 sbw3=$(new_sandbox)
 cat > "$sbw3/test-hold.sh" <<'SHEOF'
@@ -2300,8 +1744,6 @@ lockw3="$sbw3/suite.lock"
 SUITE_LOCK_DIR="$lockw3" bash "$RUNNER" "$sbw3" >"$sbw3/holder.log" 2>&1 &
 holder_pid=$!
 
-# The lock is a DIRECTORY with an owner FILE; test with `-f` on the owner
-# file, never `cat` -- the file may not exist yet.
 _spin=0
 while [ ! -f "$lockw3/owner" ] && [ "$_spin" -lt 100 ]; do
   sleep 0.1
@@ -2368,14 +1810,6 @@ else
     fail "W3g: no ACQUIRED: in waiter output: $outw3"
   fi
 
-  # The two checks above are necessary but NOT sufficient on their own: a
-  # waiter that stole the lock mid-hold is invisible to both. suite_lock_release
-  # compares the owner file against its own pid/host before deleting anything,
-  # so a holder whose lock was taken over does not fail -- it prints
-  # "NOTE: not releasing ... it was taken over" and exits 0. That NOTE is the
-  # runner's own evidence of a theft, and it is emitted no matter WHEN in the
-  # hold the takeover happened, so it is a stronger and more deterministic
-  # check than sampling the owner file at some arbitrary mid-flight moment.
   if grepq "$holder_log" -F 'REFUSED'; then
     fail "W3h: holder log shows REFUSED -- the waiter contended the lock while held; holder log: $holder_log"
   elif [ "$holder_rc" -ne 0 ]; then
@@ -2386,11 +1820,6 @@ else
     pass "W3h: the waiter did not steal the lock while the holder held it (holder released its own lock cleanly)"
   fi
 
-  # W3i pins the accuracy fix: `waited` used to be assigned only on the
-  # failure path (before the sleep), so the ACQUIRED: line could report a
-  # duration lower than the real wait -- 0 in the worst case, which the
-  # `-gt 0` guard would then suppress entirely. W3 waits ~8s, so a real
-  # measurement taken at acquisition must read at least 1s.
   acq_secs=$(printf '%s\n' "$outw3" | sed -n 's/.*after waiting \([0-9][0-9]*\)s\..*/\1/p' | head -1)
   case "$acq_secs" in ''|*[!0-9]*) acq_secs=-1 ;; esac
   if [ "$acq_secs" -ge 1 ]; then
@@ -2400,11 +1829,6 @@ else
   fi
 fi
 
-# --------------------------------------------------------------------------
-# Case W4 -- the wait budget is honoured (the run actually spends it) and the
-# give-up verdict is loud: the last attempt against a still-held lock must
-# print the full REFUSED block, not a quiet retry.
-# --------------------------------------------------------------------------
 echo "== Case W4: the wait budget is honoured and the give-up verdict is loud =="
 sbw4=$(new_sandbox)
 cat > "$sbw4/test-pass.sh" <<'SHEOF'
@@ -2421,8 +1845,6 @@ outw4=$(SUITE_LOCK_DIR="$lockw4" SUITE_LOCK_WAIT=3 SUITE_LOCK_WAIT_INTERVAL=1 ba
 rcw4=$?
 elapsed4=$(( $(date +%s) - start4 ))
 
-# rc 5: a budget that actually ran out against a still-held
-# lock is the EXPIRED class, distinct from the instant-refusal rc 2.
 if [ "$rcw4" -eq 5 ]; then
   pass "budget exhausted -> rc 5"
 else
@@ -2455,10 +1877,6 @@ else
   fail "the run returned in ${elapsed4}s, budget not honoured; output: $outw4"
 fi
 
-# --------------------------------------------------------------------------
-# Case W5 -- a malformed SUITE_LOCK_WAIT falls back to no wait, loudly: a
-# typo must not silently convert a refusal into an hours-long block.
-# --------------------------------------------------------------------------
 echo "== Case W5: a malformed SUITE_LOCK_WAIT falls back to no wait, loudly =="
 sbw5=$(new_sandbox)
 cat > "$sbw5/test-pass.sh" <<'SHEOF'
@@ -2493,13 +1911,6 @@ else
   pass "no WAITING: heartbeat -- typo did not become an unbounded block"
 fi
 
-# --------------------------------------------------------------------------
-# Case W6 -- an out-of-range SUITE_LOCK_WAIT falls back to no wait, loudly.
-# An all-digit value is not the same as an in-range one: bash arithmetic
-# WRAPS past intmax instead of failing, so a fat-fingered digit run must be
-# caught separately from the non-digit case Case W5 already covers -- a typo
-# here must not silently become an unbounded block either.
-# --------------------------------------------------------------------------
 echo "== Case W6: an out-of-range SUITE_LOCK_WAIT falls back to no wait, loudly =="
 sbw6=$(new_sandbox)
 cat > "$sbw6/test-pass.sh" <<'SHEOF'
@@ -2539,14 +1950,6 @@ else
   fail "the holder's owner file no longer shows pid=$$; refusal must not have touched it"
 fi
 
-# --------------------------------------------------------------------------
-# Case W7 -- a permanent safety refusal does NOT queue.
-# SUITE_LOCK_DIR pointed at a directory that exists, has no owner
-# file, and is not empty is a safety refusal, not "someone else holds it" --
-# waiting can never clear it. Before this fix the wait loop could not tell the
-# two apart and would spend the whole SUITE_LOCK_WAIT budget printing
-# WAITING: lines naming a holder that does not exist.
-# --------------------------------------------------------------------------
 echo "== Case W7: a permanent safety refusal does NOT queue =="
 sbw7=$(new_sandbox)
 cat > "$sbw7/test-pass.sh" <<'SHEOF'
@@ -2587,13 +1990,6 @@ else
   fail "spent ${elapsed7}s on a refusal waiting cannot clear; output: $outw7"
 fi
 
-# --------------------------------------------------------------------------
-# Case W8 -- the wait budget has a ceiling. A
-# near-intmax SUITE_LOCK_WAIT round-trips the existing validation (it IS
-# intmax), but `start + SUITE_LOCK_WAIT` then overflows into a NEGATIVE
-# deadline and the run refuses instantly instead of waiting -- so the ceiling
-# must reject it as out-of-range, same as an ordinary overflow.
-# --------------------------------------------------------------------------
 echo "== Case W8: the wait budget has a ceiling =="
 sbw8=$(new_sandbox)
 cat > "$sbw8/test-pass.sh" <<'SHEOF'
@@ -2661,18 +2057,6 @@ else
   fail "the holder's owner file no longer shows pid=$$; refusal must not have touched it"
 fi
 
-# --------------------------------------------------------------------------
-# Case W9 -- a huge SUITE_LOCK_WAIT_INTERVAL cannot outlive the wait budget.
-# SUITE_LOCK_WAIT_INTERVAL only
-# validates as a positive integer, with no upper bound. The clamp used to be
-# written as `now + nap > deadline`; with a near-intmax interval that SUM
-# wraps negative, so it is never greater than the deadline, the clamp is
-# skipped, and `sleep` gets the near-intmax value -- blocking far past the
-# SUITE_LOCK_WAIT budget the clamp exists to enforce. The fix compares
-# against the remaining budget instead of a sum. A held lock forces the
-# queue path (not the NOT-QUEUED safety-refusal path), and the run must
-# still give up once SUITE_LOCK_WAIT is spent, well under a minute.
-# --------------------------------------------------------------------------
 echo "== Case W9: a huge SUITE_LOCK_WAIT_INTERVAL cannot outlive the wait budget =="
 sbw9=$(new_sandbox)
 cat > "$sbw9/test-pass.sh" <<'SHEOF'
@@ -2691,14 +2075,6 @@ if [ -n "$_TIMEOUT_BIN" ]; then
   rcw9=$?
   w9_ran=1
 else
-  # SKIPPED, deliberately -- never run this one unguarded. The case exists to
-  # prove a near-intmax interval cannot outlive the budget; without a watchdog
-  # a regression in exactly that code path hands `sleep` a near-intmax argument
-  # and wedges the whole suite, so the unguarded fallback risks the very hang
-  # the case is testing for. A hand-rolled bash watchdog is not the answer
-  # either: reaping a runner's whole process tree on Git Bash is the problem
-  # scripts/lib/proc-tree.sh exists to solve, and reimplementing it inline in a
-  # test is worse than declaring the gap.
   echo "  SKIP  W9 needs the 'timeout' binary to bound a possible hang -- not present, case skipped"
   w9_ran=0
 fi
@@ -2709,8 +2085,6 @@ if [ "$w9_ran" -eq 1 ]; then
   if [ "$rcw9" -eq 124 ]; then
     fail "the interval clamp was skipped; sleep outlived the budget (timed out after ${elapsedw9}s)"
   else
-    # rc 5: this genuinely waited out its budget against a
-    # still-held lock -- the EXPIRED class, not the instant-refusal rc 2.
     if [ "$rcw9" -eq 5 ]; then
       pass "huge SUITE_LOCK_WAIT_INTERVAL -> rc 5 (budget spent, refused)"
     else
@@ -2734,19 +2108,6 @@ if [ "$w9_ran" -eq 1 ]; then
   fi
 fi
 
-# --------------------------------------------------------------------------
-# Case W10 -- RED CONTROL: an older ticket is never jumped, even
-# when the lock is completely FREE. Deterministic, no race window: the
-# planted ticket is what blocks the new waiter, not lock contention. This is
-# the done-criterion evidence for the FIFO fix -- before it existed, the
-# runner had no notion of a ticket at all and acquired a free lock instantly
-# regardless of who else was "waiting."
-#
-# Ticket dir is named for the helper's OWN pid -- the
-# shipped scheme has no allocated sequence numbers, a ticket IS its owner's
-# pid -- and `started` is stamped a few seconds in the PAST, unambiguously
-# earlier than whatever second the real waiter joins in.
-# --------------------------------------------------------------------------
 echo "== Case W10: an older ticket is never jumped (deterministic RED control) =="
 sbw10=$(new_sandbox)
 cat > "$sbw10/test-pass.sh" <<'SHEOF'
@@ -2756,9 +2117,6 @@ exit 0
 SHEOF
 lockw10="$sbw10/suite.lock"
 
-# A real, live pid this case owns -- not a simulation. Same host, `started` a
-# few seconds in the past: nothing about this ticket looks abandoned, and its
-# arrival time is unambiguously earlier than the real waiter's.
 sleep 60 &
 w10_helper_pid=$!
 mkdir -p "$lockw10.q/$w10_helper_pid"
@@ -2786,9 +2144,6 @@ if [ -e "$sbw10/ran" ]; then
 else
   pass "W10c: the suite never ran -- the older ticket was never jumped"
 fi
-# W10d/e: the lock here is FREE -- the block
-# is entirely a queue-position matter -- so the GAVE UP wording must say so,
-# not claim a holder that does not exist.
 if grepq "$outw10" -F 'still behind an older waiter in the queue'; then
   pass "W10d: GAVE UP names the queue-position reason, naming the blocking ticket"
 else
@@ -2800,11 +2155,6 @@ else
   pass "W10e: GAVE UP does not falsely claim the lock is held"
 fi
 
-# --------------------------------------------------------------------------
-# Case W10b -- a DEAD older waiter does not wedge the queue. No manual sweep:
-# the very next poll must prune this ticket on its own (PRUNING, above the
-# queue helpers) and let this run through.
-# --------------------------------------------------------------------------
 echo "== Case W10b: a DEAD older waiter does not wedge the queue =="
 sbw10b=$(new_sandbox)
 cat > "$sbw10b/test-pass.sh" <<'SHEOF'
@@ -2814,11 +2164,6 @@ exit 0
 SHEOF
 lockw10b="$sbw10b/suite.lock"
 
-# Same idiom as Case 2's dead pid: a trivial child spawned and reaped by this
-# case, dead by construction on every platform (never a hardcoded constant --
-# pid_max is tunable and could name a live process). The ticket dir is named
-# for that SAME dead pid -- matching the shipped scheme, where a ticket's
-# directory name IS its owner's pid.
 bash -c 'exit 0' & w10b_dead_pid=$!
 wait "$w10b_dead_pid" 2>/dev/null
 
@@ -2845,14 +2190,6 @@ else
   pass "W10bc: the stale ticket directory is gone"
 fi
 
-# --------------------------------------------------------------------------
-# Case W11 -- two REAL waiters, the OLDER wins. Live two-process(-pair) race,
-# not a simulation: this is the done-criterion evidence that the queue
-# actually orders concurrent contenders, not just a single planted ticket.
-# Ticket dirs are pid-named, so "ticket_a"/"ticket_b"
-# below are the two waiters' OS pids, not a 1/2 sequence -- ordering is
-# asserted on `started`, the actual invariant, never on pid magnitude.
-# --------------------------------------------------------------------------
 echo "== Case W11: two real waiters, the older wins =="
 sbw11a=$(new_sandbox)
 sbw11b=$(new_sandbox)
@@ -2897,13 +2234,6 @@ else
     sleep 0.1
     _spin=$((_spin + 1))
   done
-  # Select ticket B by IDENTITY -- "whichever ticket is not ticket_a" --
-  # never by pid magnitude. Pids wrap and are
-  # not monotonic, so "the larger pid" can silently RE-SELECT A when B
-  # happens to land on a lower pid than A -- a spurious, load- and
-  # wraparound-dependent red reported as "waiter B never took a distinct
-  # ticket," which would be maddening to chase since it is not reproducible
-  # on demand. Assert exactly one non-A candidate rather than guessing.
   ticket_b_candidates=$(ticket_list "$lockw11.q" 2>/dev/null | grep -v -x -F "$ticket_a")
   ticket_b_count=0
   [ -n "$ticket_b_candidates" ] && ticket_b_count=$(printf '%s\n' "$ticket_b_candidates" | wc -l)
@@ -2920,12 +2250,6 @@ else
     wait "$w11b_pid" 2>/dev/null
   else
     ticket_b="$ticket_b_candidates"
-    # NOT a ticket-NUMBER comparison: tickets are now
-    # named for their owner's pid, which carries no ordering guarantee
-    # relative to another process's pid. Order comes from `started` in each
-    # ticket's own owner file -- assert THAT instead, which is the actual
-    # invariant the shipped design provides (A joined strictly before B was
-    # even launched, so A's `started` must not be later than B's).
     started_a=$(grep '^started=' "$lockw11.q/$ticket_a/owner" 2>/dev/null | cut -d= -f2)
     started_b=$(grep '^started=' "$lockw11.q/$ticket_b/owner" 2>/dev/null | cut -d= -f2)
     if [ -n "$started_a" ] && [ -n "$started_b" ] && [ "$started_a" -le "$started_b" ]; then
@@ -2934,16 +2258,9 @@ else
       fail "W11a: waiter A started=$started_a, waiter B started=$started_b -- A should not sort after B"
     fi
 
-    # Free the lock -- the case planted it directly (like W1/W2/W4), so
-    # freeing it is a plain removal, not signalling a process.
     rm -rf "$lockw11"
 
     _spin=0
-    # `wc -l < missing-file` fails in the SHELL's redirection, before wc runs,
-    # so the command's own 2>/dev/null cannot suppress the resulting "No such
-    # file or directory" — it has to be silenced at the substitution. Test for
-    # the file first instead, which keeps the poll quiet until the waiters
-    # create it.
     while [ "$([ -f "$orderw11" ] && wc -l < "$orderw11" || echo 0)" -lt 2 ] && [ "$_spin" -lt 200 ]; do
       sleep 0.1
       _spin=$((_spin + 1))
@@ -2969,10 +2286,6 @@ else
   fi
 fi
 
-# --------------------------------------------------------------------------
-# Case W12 -- the expiry line and its rc: printed to STDOUT (not stderr, where
-# GAVE UP already lives), matching the exact regex, with a distinct rc 5.
-# --------------------------------------------------------------------------
 echo "== Case W12: the expiry line and its rc =="
 sbw12=$(new_sandbox)
 cat > "$sbw12/test-pass.sh" <<'SHEOF'
@@ -3018,12 +2331,6 @@ else
   fail "W12e: the holder's owner file was disturbed; owner: $ownerw12"
 fi
 
-# --------------------------------------------------------------------------
-# Case W13 -- coexistence with the OLD (pre-queue) lock layout: a held
-# lock with no .q sibling at all, exactly what a not-yet-upgraded holder
-# leaves behind. A new waiter must still wait, never acquire early, and never
-# add anything to the holder's own directory.
-# --------------------------------------------------------------------------
 echo "== Case W13: coexistence with the OLD lock layout =="
 sbw13=$(new_sandbox)
 cat > "$sbw13/test-pass.sh" <<'SHEOF'
@@ -3072,16 +2379,6 @@ else
   fail "W13e: owner file changed -- before: $ownerw13_before; after: $ownerw13_after"
 fi
 
-# --------------------------------------------------------------------------
-# Case W14 -- RE-ENTRANCY beats the queue (a
-# DEADLOCK the queue introduced into exactly the after-report path it exists
-# to fix). HIMMEL_SUITE_LOCK_HELD is EXPORTED by _suite_lock_claim, and
-# SUITE_LOCK_WAIT is inherited by every child suite process -- this file's own
-# header unsets it for exactly that reason. A nested runner invocation under a
-# real holder must pass straight through (suite_lock_acquire's own
-# re-entrancy short-circuit), never join the queue, and never be blocked by
-# an older waiter's ticket -- even a genuinely live one.
-# --------------------------------------------------------------------------
 echo "== Case W14: re-entrancy beats the queue =="
 sbw14=$(new_sandbox)
 cat > "$sbw14/test-pass.sh" <<'SHEOF'
@@ -3122,11 +2419,6 @@ else
   fail "W14c: took ${elapsedw14}s -- spent (part of) the budget, meaning it queued instead of passing straight through; output: $outw14"
 fi
 
-# --------------------------------------------------------------------------
-# Case W15 -- SUITE_LOCK=0 beats the queue:
-# the documented escape hatch (Case 4) must never be gated by a queue a
-# lock-disabled run does not participate in.
-# --------------------------------------------------------------------------
 echo "== Case W15: SUITE_LOCK=0 beats the queue =="
 sbw15=$(new_sandbox)
 cat > "$sbw15/test-pass.sh" <<'SHEOF'
@@ -3159,22 +2451,6 @@ else
   fail "W15b: the suite never ran; output: $outw15"
 fi
 
-# --------------------------------------------------------------------------
-# Case W16: scan-then-mkdir was NOT
-# an atomic FIFO allocation -- a stalled contender's delayed mkdir could land
-# on a ticket number freed out from under it, jumping a genuinely older,
-# still-queued waiter. The fix drops the scan entirely: a ticket's identity
-# is its owner's pid (unique by construction, no scan needed) and its ORDER
-# is `started`, read fresh from the owner file on every comparison. This case
-# is the deterministic regression proof of that property under the SHIPPED
-# design: an older ticket (by `started`, planted a few seconds in the past on
-# a real live pid) must still block a brand-new waiter, with no scan step
-# left to race. The RED-control reproduction of the ORIGINAL bug (a scratch
-# copy of the pre-round-3 scan+mkdir allocator, with a deterministic stall
-# injected between the scan and the mkdir) is not committed here -- it lives
-# only in the round-3 investigation notes; it is not repeatable against this
-# shipped code because the scan it exploited no longer exists.
-# --------------------------------------------------------------------------
 echo "== Case W16: an older ticket (by started, not by pid magnitude) is never jumped =="
 sbw16=$(new_sandbox)
 cat > "$sbw16/test-pass.sh" <<'SHEOF'
@@ -3212,16 +2488,6 @@ else
   fail "W16c: output does not name the blocking helper's pid; output: $outw16"
 fi
 
-# --------------------------------------------------------------------------
-# Case W17: a NO-WAIT run yields to
-# a queued waiter even though the lock is completely FREE. Before this fix, a
-# no-wait run made one direct attempt regardless of who was queued -- so the
-# starvation this whole file exists to remove would have survived even a
-# fleet where every runner is upgraded, because an ad-hoc no-wait invocation
-# could always win a freshly-freed lock ahead of the oldest waiter's next
-# poll. This is the RED-control-shaped regression proof: lock free, one live
-# older ticket queued, a brand-new NO-WAIT run must refuse, not acquire.
-# --------------------------------------------------------------------------
 echo "== Case W17: a no-wait run yields to a queued waiter, even with a FREE lock =="
 sbw17=$(new_sandbox)
 cat > "$sbw17/test-pass.sh" <<'SHEOF'
@@ -3238,7 +2504,6 @@ printf 'pid=%s\nhost=%s\nstarted=%s\n' "$w17_helper_pid" "$(this_host)" "$(( $(d
   > "$lockw17.q/$w17_helper_pid/owner"
 ownerw17_before=$(cat "$lockw17.q/$w17_helper_pid/owner")
 
-# No SUITE_LOCK_WAIT at all -- the default no-wait, ad-hoc path.
 outw17=$(SUITE_LOCK_DIR="$lockw17" bash "$RUNNER" "$sbw17" 2>&1)
 rcw17=$?
 
@@ -3265,8 +2530,6 @@ if [ -e "$sbw17/ran" ]; then
 else
   pass "W17d: the suite never ran"
 fi
-# READ-ONLY: a no-wait run must not take a ticket of its own. The queue must
-# still hold EXACTLY the one ticket this case planted -- nothing added.
 qcontentsw17=""
 for f in "$lockw17.q"/*; do
   [ -d "$f" ] || continue
@@ -3284,12 +2547,6 @@ else
   fail "W17f: the planted ticket's owner file changed -- before: $ownerw17_before; after: $ownerw17_after"
 fi
 
-# --------------------------------------------------------------------------
-# Case W18 -- CONTROL for W17: a no-wait run against a FREE lock with an
-# EMPTY queue still acquires immediately. Without this, W17 alone would not
-# distinguish "no-wait now refuses unconditionally" from "no-wait correctly
-# yields only when something is actually queued."
-# --------------------------------------------------------------------------
 echo "== Case W18: control -- a no-wait run still acquires when the queue is empty =="
 sbw18=$(new_sandbox)
 cat > "$sbw18/test-pass.sh" <<'SHEOF'
@@ -3313,18 +2570,6 @@ else
   fail "W18b: the suite never ran; output: $outw18"
 fi
 
-# --------------------------------------------------------------------------
-# Case W19: a waiter whose own
-# ticket is deleted out from under it -- another runner's SUITE_QUEUE_TTL
-# prune in production, simulated here by just removing the directory, so the
-# case is deterministic and fast rather than waiting out a real multi-hour
-# TTL -- must RESTORE its own ticket at its ORIGINAL arrival stamp on its
-# next poll, and must NOT treat the gap as "our turn": it still yields to
-# the older waiter it was already behind. Before this fix,
-# suite_lock_queue_is_our_turn read the missing owner file as empty,
-# returned "our turn" (fail-open), and the waiter would have jumped the
-# older ticket the instant the lock (which is FREE here) let it.
-# --------------------------------------------------------------------------
 echo "== Case W19: a waiter restores its own vanished ticket, and still yields =="
 sbw19=$(new_sandbox)
 cat > "$sbw19/test-pass.sh" <<'SHEOF'
@@ -3334,24 +2579,16 @@ exit 0
 SHEOF
 lockw19="$sbw19/suite.lock"
 
-# An older, live, still-queued waiter this case owns directly.
 sleep 60 &
 w19_helper_pid=$!
 mkdir -p "$lockw19.q/$w19_helper_pid"
 printf 'pid=%s\nhost=%s\nstarted=%s\n' "$w19_helper_pid" "$(this_host)" "$(( $(date +%s) - 5 ))" \
   > "$lockw19.q/$w19_helper_pid/owner"
 
-# The REAL waiter under test -- budget long enough to survive the deletion
-# and one full poll interval, short enough to keep this case fast.
 SUITE_LOCK_DIR="$lockw19" SUITE_LOCK_WAIT=8 SUITE_LOCK_WAIT_INTERVAL=1 \
   bash "$RUNNER" "$sbw19" >"$sbw19/waiter.log" 2>&1 &
 w19_pid=$!
 
-# Wait for the BRANDED owner file, not the directory: the join
-# is mkdir then a temp-write + mv brand, and deleting the ticket inside that
-# window makes the brand fail, so the waiter gives up its ticket ("proceeding
-# without one") and jumps the queue -- the setup racing the waiter, not the
-# restore under test. Under load that was 4-6 of 24 runs red.
 _spin=0
 while ! grep -q '^started=.' "$lockw19.q/$w19_pid/owner" 2>/dev/null && [ "$_spin" -lt 100 ]; do
   sleep 0.1
@@ -3365,15 +2602,8 @@ if ! grep -q '^started=.' "$lockw19.q/$w19_pid/owner" 2>/dev/null; then
 else
   w19_started_orig=$(grep '^started=' "$lockw19.q/$w19_pid/owner" 2>/dev/null | cut -d= -f2)
 
-  # Delete it out from under the still-running waiter -- the deterministic
-  # stand-in for a TTL prune by another runner.
   rm -rf "$lockw19.q/$w19_pid"
 
-  # Wait for the BRANDED owner file, not the directory: the restore path
-  # (run-shell-tests.sh: mkdir -p, then _suite_lock_queue_brand's temp-write
-  # + mv) opens a window where the directory exists and owner does not --
-  # polling the directory alone reads a false-empty started= inside that
-  # window. Same 5s budget as before.
   _spin=0
   while ! grep -q '^started=.' "$lockw19.q/$w19_pid/owner" 2>/dev/null && [ "$_spin" -lt 50 ]; do
     sleep 0.1
@@ -3411,19 +2641,7 @@ else
   wait "$w19_helper_pid" 2>/dev/null
 fi
 
-# --------------------------------------------------------------------------
-# Case W19e: replays the exact mkdir->mv window
-# the restore path opens -- a PATH shim delays a _suite_lock_queue_brand
-# `mv` by 0.5s, but ONLY once armed by a trigger file this case creates
-# right after deleting the ticket (never sooner), so it is always the
-# restore's own brand call that gets delayed -- never the initial join's or
-# an interceding heartbeat refresh, whichever happens to land second. W19's
-# own restore-wait above is the only thing standing between a correct
-# started= read and the empty-started= misread that failed CI shard 5. Its
-# own shim, not the shared race_shim_prepare one above (that shadows mkdir;
-# this needs mv) -- same MSYS +x rationale applies.
-# --------------------------------------------------------------------------
-echo "== Case W19e: the restore-wait survives the mkdir->mv window (HIMMEL-2921) =="
+echo "== Case W19e: the restore-wait survives the mkdir->mv window =="
 sbw19e=$(new_sandbox)
 cat > "$sbw19e/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -3476,9 +2694,6 @@ if ! grep -q '^started=.' "$lockw19e.q/$w19e_pid/owner" 2>/dev/null; then
   wait "$w19e_helper_pid" 2>/dev/null
 else
   w19e_started_orig=$(grep '^started=' "$lockw19e.q/$w19e_pid/owner" 2>/dev/null | cut -d= -f2)
-  # Arm the shim BEFORE deleting the ticket (codex-2): the restore's brand
-  # call happens strictly after the delete, so this leaves no gap where it
-  # could slip through undelayed.
   : > "$sbw19e/mv-trigger"
   rm -rf "$lockw19e.q/$w19e_pid"
 
@@ -3513,38 +2728,6 @@ else
   wait "$w19e_helper_pid" 2>/dev/null
 fi
 
-# --------------------------------------------------------------------------
-# Case W20:
-# a ticket whose owner keeps REFRESHING its heartbeat (`seen`)
-# survives real pruning attempts well past a tiny SUITE_QUEUE_TTL, no matter
-# how long the total wait. The waiter is a REAL runner process, kept blocked
-# (and therefore still actively polling every SUITE_LOCK_WAIT_INTERVAL) by a
-# lock this case holds and controls directly.
-#
-# STRENGTHENED: an earlier version of this case launched no peer
-# to actually judge the ticket -- suite_lock_queue_prune always skips the
-# CALLER's own ticket, so nothing here ever evaluated it for staleness, and
-# the case passed for the wrong reason. It now fires real,
-# cheap no-wait probes against the SAME lock during the wait window; each one
-# runs suite_lock_queue_prune as a side effect (via suite_lock_queue_live_count,
-# the no-wait yield check) before refusing, so the
-# refreshing ticket is genuinely re-judged on every probe, not merely left
-# alone.
-#
-# SCOPE, checked honestly rather than asserted: this is a regression guard on
-# the HEARTBEAT-REFRESH MECHANISM ITSELF (a future bug that silently breaks
-# `_suite_lock_queue_brand`'s refresh, or reverts staleness to judging
-# `started` again, would still be caught here) -- it is NOT, and cannot be, a
-# old-vs-new-rule discriminator. Checked directly against the old
-# commit (0fd3f8f8): the "confirmed-alive pid exempts from TTL
-# unconditionally" rule ALSO protects a real, continuously-alive,
-# same-host process regardless of whether anything ever refreshes it, so this
-# exact scenario passes under BOTH implementations -- the old rule was never wrong
-# about protecting a genuinely healthy waiter; it was wrong about the
-# CONVERSE (failing to reclaim a stopped-but-resident one), which is Case
-# W21's job below, and which DOES fail against that same pre-round-5 commit
-# (verified: rc 5, ticket survives -- the wedge -- instead of rc 0, pruned).
-# --------------------------------------------------------------------------
 echo "== Case W20: a ticket that keeps refreshing survives real pruning attempts =="
 sbw20=$(new_sandbox)
 cat > "$sbw20/test-pass.sh" <<'SHEOF'
@@ -3572,11 +2755,6 @@ if [ ! -d "$lockw20.q/$w20_pid" ]; then
   wait "$w20_pid" 2>/dev/null
   rm -rf "$lockw20"
 else
-  # A PEER -- cheap no-wait probes against the same lock -- actually attempts
-  # a prune of the refreshing ticket several times, well past SUITE_QUEUE_TTL=2s,
-  # while the waiter keeps polling/refreshing every 1s (it is still blocked --
-  # we still hold the lock, so each probe's own acquire attempt refuses too,
-  # but suite_lock_queue_live_count has already pruned by then regardless).
   sbw20probe=$(new_sandbox)
   cat > "$sbw20probe/test-pass.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -3612,13 +2790,6 @@ SHEOF
   fi
 fi
 
-# --------------------------------------------------------------------------
-# Case W21: a ticket whose owner
-# is CONFIRMED ALIVE but has STOPPED refreshing (stopped, wedged, hung) is
-# reclaimed past a tiny SUITE_QUEUE_TTL -- restoring the wedge backstop
-# the old alive-exempts-forever rule cost. Deterministic: a live helper
-# pid the case owns, with `seen` planted stale, never a real hang.
-# --------------------------------------------------------------------------
 echo "== Case W21: a confirmed-alive but non-refreshing ticket IS pruned past TTL =="
 sbw21=$(new_sandbox)
 cat > "$sbw21/test-pass.sh" <<'SHEOF'
@@ -3658,14 +2829,6 @@ fi
 kill "$w21_helper_pid" 2>/dev/null
 wait "$w21_helper_pid" 2>/dev/null
 
-# --------------------------------------------------------------------------
-# Case W22: SUITE_QUEUE_STALE_AFTER
-# clamps the effective staleness window to comfortably more than one
-# SUITE_LOCK_WAIT_INTERVAL, so a waiter configured with an interval LONGER
-# than SUITE_QUEUE_TTL cannot have its own heartbeat judged stale between
-# its own polls. Deterministic: a planted ticket whose `seen` is already
-# past the RAW TTL but well within the CLAMPED window.
-# --------------------------------------------------------------------------
 echo "== Case W22: the staleness window is clamped against a long wait interval =="
 sbw22=$(new_sandbox)
 cat > "$sbw22/test-pass.sh" <<'SHEOF'
@@ -3675,8 +2838,6 @@ exit 0
 SHEOF
 lockw22="$sbw22/suite.lock"
 
-# seen is 3s stale. Raw TTL=1 would prune it (3 >= 1). Interval=5 means the
-# clamp widens the effective window to max(1, 5*3=15)=15s, so it must survive.
 sleep 60 &
 w22_helper_pid=$!
 mkdir -p "$lockw22.q/$w22_helper_pid"
@@ -3707,15 +2868,6 @@ fi
 kill "$w22_helper_pid" 2>/dev/null
 wait "$w22_helper_pid" 2>/dev/null
 
-# --------------------------------------------------------------------------
-# Case W23: the expiry window
-# belongs to the TICKET, not to whoever is reading it. A ticket branded with
-# a LONG `stale_after` must not be pruned by a reader whose OWN window
-# (computed from its own short SUITE_QUEUE_TTL/SUITE_LOCK_WAIT_INTERVAL)
-# would otherwise be far shorter -- the clamp protected a process only
-# from ITSELF; this protects a slow-polling owner's ticket from a
-# fast-polling reader that would otherwise judge it by the wrong yardstick.
-# --------------------------------------------------------------------------
 echo "== Case W23: a ticket's own LONG stale_after protects it from a short-window reader =="
 sbw23=$(new_sandbox)
 cat > "$sbw23/test-pass.sh" <<'SHEOF'
@@ -3725,9 +2877,6 @@ exit 0
 SHEOF
 lockw23="$sbw23/suite.lock"
 
-# Declares stale_after=20; seen is 10s stale -- well within ITS OWN window,
-# but the READER below (SUITE_QUEUE_TTL=1, SUITE_LOCK_WAIT_INTERVAL=1) would
-# compute its own SUITE_QUEUE_STALE_AFTER as only 3s for itself.
 sleep 60 &
 w23_helper_pid=$!
 mkdir -p "$lockw23.q/$w23_helper_pid"
@@ -3758,12 +2907,6 @@ fi
 kill "$w23_helper_pid" 2>/dev/null
 wait "$w23_helper_pid" 2>/dev/null
 
-# --------------------------------------------------------------------------
-# Case W24 -- CONTROL for W23: the ticket's own recorded window is not a
-# license for immortality. The SAME declared `stale_after` (20), but `seen`
-# genuinely older than that OWN window, must still be pruned -- proving the
-# field is honoured as a real threshold, not read once and ignored.
-# --------------------------------------------------------------------------
 echo "== Case W24: control -- a ticket's own window, once genuinely elapsed, is still pruned =="
 sbw24=$(new_sandbox)
 cat > "$sbw24/test-pass.sh" <<'SHEOF'
@@ -3773,7 +2916,6 @@ exit 0
 SHEOF
 lockw24="$sbw24/suite.lock"
 
-# Same stale_after=20, but seen is 25s stale -- past its OWN window this time.
 sleep 60 &
 w24_helper_pid=$!
 mkdir -p "$lockw24.q/$w24_helper_pid"
@@ -3804,18 +2946,6 @@ fi
 kill "$w24_helper_pid" 2>/dev/null
 wait "$w24_helper_pid" 2>/dev/null
 
-# --------------------------------------------------------------------------
-# Case W25: the round-8 cap must be
-# an ABSOLUTE, reader-independent ceiling, not a multiple of the READER's own
-# SUITE_QUEUE_STALE_AFTER. A reader configured with a tiny TTL/interval has a
-# tiny window of its own (here: 3s); under the round-8 cap (100x that = 300),
-# a DEFAULT-configuration ticket's real stale_after=14400 exceeds the cap,
-# falls back to the reader's tiny 3s window, and gets wrongly pruned between
-# its normal polls -- a healthy waiter jumped by the very guard meant to
-# protect it. This is the regression this finding names; it fails against
-# the pre-round-9 code (confirmed: see the RED control in this round's
-# report) and must pass against the fixed absolute ceiling.
-# --------------------------------------------------------------------------
 echo "== Case W25: a reader with a tiny window still honours a default-sized stale_after =="
 sbw25=$(new_sandbox)
 cat > "$sbw25/test-pass.sh" <<'SHEOF'
@@ -3825,8 +2955,6 @@ exit 0
 SHEOF
 lockw25="$sbw25/suite.lock"
 
-# A ticket branded exactly as the DEFAULT config would (stale_after=14400),
-# `seen` only 50s stale -- trivially healthy by any sane standard.
 sleep 60 &
 w25_helper_pid=$!
 mkdir -p "$lockw25.q/$w25_helper_pid"
@@ -3834,7 +2962,6 @@ printf 'pid=%s\nhost=%s\nstarted=%s\nstale_after=14400\nseen=%s\n' "$w25_helper_
   "$(( $(date +%s) - 100 ))" "$(( $(date +%s) - 50 ))" \
   > "$lockw25.q/$w25_helper_pid/owner"
 
-# A reader with a tiny TTL/interval -> its OWN SUITE_QUEUE_STALE_AFTER=3.
 outw25=$(SUITE_LOCK_DIR="$lockw25" SUITE_QUEUE_TTL=1 SUITE_LOCK_WAIT_INTERVAL=1 \
   bash "$RUNNER" "$sbw25" 2>&1)
 rcw25=$?
@@ -3858,18 +2985,10 @@ fi
 kill "$w25_helper_pid" 2>/dev/null
 wait "$w25_helper_pid" 2>/dev/null
 
-# --------------------------------------------------------------------------
-# Leak guard -- this suite must not leave processes behind. Anything the
-# harness failed to reap was already reported as a FAIL above; naming it here
-# too makes the leak visible to whoever reads the log.
-# --------------------------------------------------------------------------
 if [ -n "${LEAKED_PIDS:-}" ]; then
   printf '  NOTE  leaked pids from failed reaping:%s\n' "$LEAKED_PIDS"
 fi
 
-# --------------------------------------------------------------------------
-# Final tally
-# --------------------------------------------------------------------------
 echo
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"

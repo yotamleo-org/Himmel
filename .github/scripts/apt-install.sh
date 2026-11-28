@@ -29,15 +29,9 @@ T_PLAIN="${APT_T_PLAIN:-120}"
 T_ALT="${APT_T_ALT:-180}"
 
 mkdir -p "$ARCHIVES/partial"
-# root apt leaves partial/ owned by _apt (0700): the unprivileged cache save
-# could not read it, so drop partial/ and lock on every exit path.
 trap '$SUDO rm -rf "$ARCHIVES/partial" "$ARCHIVES/lock"' EXIT
 opts=(-y --no-install-recommends -o DPkg::Lock::Timeout=60 -o "Dir::Cache::archives=$ARCHIVES")
 
-# Primary mirror: read only live (non-comment) `URIs:` / `deb` lines; the
-# cloud-init header of ubuntu.sources carries a help.ubuntu.com link. GitHub's
-# ubuntu-24.04 runners point URIs: at `mirror+file:<list>`, so the host is the
-# first live URL in that list and the fallback must rewrite the list itself.
 live() { grep -Ev '^[[:space:]]*#' "$1"; }
 host_of() { grep -Eo 'https?://[^/[:space:]]+' | head -n 1 | sed -E 's#^https?://##'; }
 primary=""; mlist=""
@@ -51,7 +45,6 @@ for f in $SOURCES; do
   [ -n "$primary" ] && break
 done
 primary="${primary:-unknown}"
-# an alternate identical to the primary would retry the same stalled host
 if [ -z "${APT_ALT_MIRROR:-}" ] && [ "$primary" = archive.ubuntu.com ]; then
   ALT=us.archive.ubuntu.com
 fi
@@ -73,15 +66,12 @@ fi
 
 echo "apt-install: $primary failed or stalled, switching to $ALT"
 if [ -n "$mlist" ] && [ -f "$mlist" ]; then
-  # replace the list with the alternate alone: a priority tie would let apt keep trying the stalled host
   tmp="$(mktemp)" || { echo "apt-install: FAILED mirrors=$primary,$ALT packages=$* (mktemp)" >&2; exit 1; }
   printf 'http://%s/ubuntu/\tpriority:1\n' "$ALT" > "$tmp"
   $SUDO cp "$tmp" "$mlist"; rm -f "$tmp"
 fi
 for f in $SOURCES; do
   [ -f "$f" ] || continue
-  # no `sed -i`: its argument shape differs between GNU and BSD, and a fixed backup suffix
-  # would overwrite then delete an operator's own $f.bak
   new="$(mktemp "${TMPDIR:-/tmp}/apt-sources.XXXXXX")" || { echo "apt-install: FAILED mirrors=$primary,$ALT packages=$* (temp file)" >&2; exit 1; }
   sed "/^[[:space:]]*#/! s#//${primary//./\\.}#//$ALT#g" "$f" > "$new" && $SUDO cp "$new" "$f"
   rm -f "$new"

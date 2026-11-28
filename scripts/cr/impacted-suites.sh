@@ -155,13 +155,10 @@
 #
 # Platform guard: POSIX bash 3.2+ (no mapfile / associative arrays); git + grep.
 set -uo pipefail
-# A relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 is_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 
-# io_fail <what> — a step that builds the impacted list or the verdict set did
-# not run; an empty or partial list must never read as "nothing to run".
 io_fail() {
     echo "impacted-suites: ${1} failed — cannot trust the impacted list" >&2
     exit 2
@@ -194,11 +191,6 @@ lister_id() {
     printf '%sctype=%s\ncollate=%s\n' "$ids" "$ctype" "$collate" | git hash-object --no-filters --stdin || return 2
 }
 
-# runner_for <path> — print the ONE command CI uses to run a JS/TS suite path,
-# read off .github/workflows/ci.yml. Exit 2, naming the path,
-# for anything this table does not cover — never a guessed default (a
-# node:test suite can genuinely disagree with `bun test` on an unrelated bun
-# fs quirk, so guessing is not a safe fallback here).
 runner_for() {
     local path="$1" rel
     case "$path" in
@@ -247,16 +239,6 @@ runner_for() {
     esac
 }
 
-# runner_known_markers — one `label|kind|locate` row per JS/TS invocation
-# ci.yml is known to run today. `locate` is the literal substring that
-# identifies the line (a path/glob, or the bare command for the ambiguous
-# multi-directory cases); `kind` is the runner family runner_for's own
-# command for that suite belongs to (node-test, bun-test, vitest, npm-test,
-# or hook-lib — a script call, not a runner). Keep this list in lockstep with
-# runner_for by hand; there is no way to derive one from the other without
-# reimplementing the YAML.
-#
-#
 runner_known_markers() {
     cat <<'EOF'
 lanes-node-suites|node-test|scripts/lanes/tests/**/*.test.mjs
@@ -278,10 +260,6 @@ observability|bun-test|scripts/observability --path-ignore-patterns=
 EOF
 }
 
-# line_kind <line> — which runner family a run: line invokes, by literal
-# substring, bash 3.2/grep-level (no YAML parsing). "ambiguous" when more than
-# one family's substring appears on the same line — that line cannot be
-# attributed to one runner, so runner_check fails it closed rather than guess.
 line_kind() {
     local line="$1" n=0 kind=""
     case "$line" in *"node --test"*) n=$((n + 1)); kind=node-test ;; esac
@@ -329,10 +307,6 @@ runner_check() {
     [ "$missing" -eq 0 ]
 }
 
-# pkg_dir_for <suite_path> — the nearest ancestor directory (repo-relative,
-# walking from the suite's own directory up to the repo root) that owns a
-# package.json. Prints it and returns 0; returns 1 with no output when the
-# suite has no package.json ancestor (a suite with no npm/bun deps at all).
 pkg_dir_for() {
     local dir parent
     dir=$(dirname -- "$1")
@@ -348,16 +322,6 @@ pkg_dir_for() {
     done
 }
 
-# install_cmd_for <pkg_dir> — the ONE offline-first, frozen-lockfile install
-# command for a package dir, chosen by the lockfile it commits
-# (package-lock.json -> npm ci; bun.lock/bun.lockb -> bun install
-# --frozen-lockfile). --ignore-scripts on both: a dependency's own postinstall
-# reaching the network (a Playwright browser download N446) must
-# never block or slow a test-dep install; nothing this table maps needs its
-# own postinstall to run to be test-ready: every
-# mapped package.json builds its TS via an explicit `pretest`/`build` script,
-# never npm lifecycle). Exit 2, naming the dir, when NEITHER lockfile exists —
-# a missing lockfile is a hard fail, never a guessed install.
 install_cmd_for() {
     local dir="$1"
     if [ -f "$dir/package-lock.json" ]; then
@@ -372,14 +336,6 @@ install_cmd_for() {
     return 2
 }
 
-# ensure_deps <suite_path> — install a suite's owning package's deps when its
-# node_modules is missing (a fresh worktree is created with
-# --no-install, so every package but the jira CLI starts with none). No-op
-# (exit 0, silent) for a suite with no package.json ancestor, or one whose
-# node_modules already exists — "no change to suites that need no npm deps".
-# Exit 2 on a missing lockfile or a failed install command: a loud, named
-# failure carrying the package dir and the install command, never a SKIP and
-# never a bare FAIL a worker could mislabel "pre-existing".
 ensure_deps() {
     local suite="$1" dir cmd rc
     dir=$(pkg_dir_for "$suite") || return 0
@@ -396,10 +352,6 @@ ensure_deps() {
     return 0
 }
 
-# run_suite <suite_path> — ensure_deps, then run the suite: its own CI runner
-# command for a JS/TS path (via runner_for), or `bash <path>` for a
-# test-*.sh. Propagates ensure_deps's exit 2 (never runs a suite whose deps
-# failed to install) and otherwise the suite's own exit code.
 run_suite() {
     local path="$1" cmd
     case "$path" in
@@ -517,13 +469,6 @@ if [ -n "$red_file" ]; then
         echo "impacted-suites.sh: --red-file is not a readable regular file (symlinks refused): $red_file" >&2; exit 2
     fi
 fi
-# Same fail-closed contract as write-verdicts.sh's
-# --from-file — refuse a symlinked, missing or unreadable path before the
-# --check awk ever reads it. A genuinely empty regular file is NOT refused:
-# /pr-check's own runbook mandates an empty --from-file when zero suites are
-# impacted, and --check's own n_impacted/n_missing reconciliation below
-# already catches an empty file paired with a NON-empty impacted set (it is
-# computed independently, from the diff, not from this file).
 if [ -n "$from_file" ]; then
     if [ -L "$from_file" ]; then
         echo "impacted-suites.sh: refusing to read through a symlink at $from_file" >&2; exit 2
@@ -561,9 +506,6 @@ if [ -n "$run_path" ]; then
     exit $?
 fi
 
-# No range = merge-base(default branch, HEAD)..HEAD, announced on
-# stderr. Sourced only here: CI always passes a range, and its base-extracted
-# copy (scripts/ci/impacted-selection.sh) carries no scripts/lib.
 if [ -z "$range" ]; then
     # shellcheck source=scripts/lib/review-default-base.sh
     # shellcheck disable=SC1091
@@ -593,13 +535,11 @@ case "$range" in
 esac
 base="${range%%..*}"
 head="${range#*..}"
-head="${head#.}"   # tolerate <base>...<head>
+head="${head#.}"
 if [ -z "$base" ] || [ -z "$head" ]; then
     echo "impacted-suites.sh: expected <base>..<head>, got '${range}'" >&2; exit 2
 fi
 
-# git ls-tree and git grep are scoped to the cwd while git diff emits
-# repo-relative paths: from a subdirectory the suites above it would drop out.
 if ! top=$(git rev-parse --show-toplevel) || ! cd "$top"; then
     echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2
 fi
@@ -613,9 +553,6 @@ fi
 if ! mb=$(git merge-base "$base_sha" "$head_sha"); then
     echo "impacted-suites.sh: no merge-base between '${base}' and '${head}'" >&2; exit 2
 fi
-# -z, because without it git C-quotes a name holding a double quote,
-# backslash or tab ("a\"b.sh"): no needle matched it and the run listed nothing
-# and exited 0. -z output is raw; tr turns it into the one-per-line lists the
 if [ "$record" -eq 1 ]; then
     if [ "$head_sha" != "$rec_head" ]; then
         echo "impacted-suites.sh: --record --head ${rec_head} is not the range's head (${head_sha})" >&2; exit 2
@@ -646,39 +583,23 @@ found="$work/found"
 : > "$found"
 
 suite_re='(^|/)test-[^/]*\.sh$|\.test\.(mjs|js|ts)$'
-# No here-string or here-document below carries the tree, the changed
-# list or the suite list. A here-string goes through a temp file once it outgrows a
-# pipe (always, on bash before 5.1); on a full temp dir it fails, the command never
-# runs and its rc 1 read as "no match" — a short list at rc 0. A checked write to a
-# file under $work fails closed instead, and every later read is a plain file.
 printf '%s\n' "$tree" > "$work/tree" || io_fail "writing the tree listing"
 printf '%s\n' "$changed" > "$work/changed" || io_fail "writing the changed-file list"
-suites="$work/suites"   # the suite paths at head, one per line
-# Create each output file in a checked step first: a redirect that cannot open its
-# target also returns rc 1, which `|| grep_rc=$?` below would read as "none".
+suites="$work/suites"
 : > "$suites" || io_fail "creating the suite list"
 grep_rc=0
-grep -E "$suite_re" "$work/tree" > "$suites" || grep_rc=$?   # rc 1 = none
+grep -E "$suite_re" "$work/tree" > "$suites" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing suites"
-# Basenames that name nothing on their own: match them by "<parent>/<name>"
-# (a repo-root file has no parent, so it falls back to the bare name).
 generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|\.gitignore|LICENSE)$'
 
-# needle_ere <literal> — one ERE per needle: a literal bounded so `install.sh`
-# never matches `uninstall.sh` and `/pr-check` never matches `/pr-check_x`.
 needle_ere() {
     local esc
     esc=$(printf '%s' "$1" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a needle"
     case "$1" in
-        # A `/name` needle (extensionless file) is its own boundary:
-        # it matches `guard-corpus/diff`, the full path and a variable-built
-        # `$HERE/diff`, but never a bare `diff -u`.
         /*) printf '%s($|[^A-Za-z0-9_-])' "$esc" ;;
         *) printf '(^|[^A-Za-z0-9_.-])%s($|[^A-Za-z0-9_-])' "$esc" ;;
     esac
 }
-# needle_tail_ere <literal> — the needle without its leading boundary, for a
-# caller whose own pattern already ends in the separating character.
 needle_tail_ere() {
     local esc
     esc=$(printf '%s' "$1" | sed 's/[.[\*^$+?(){}|]/\\&/g') || io_fail "escaping a needle"
@@ -688,13 +609,6 @@ add_needle() {
     { needle_ere "$1"; printf '\n'; } >> "$pats" || io_fail "writing a needle"
     printf '%s\n' "$1" >> "$lits" || io_fail "writing a needle literal"
 }
-# add_stem_needle <path> — a suite often names a script without its
-# extension (`guard_rc block-chokepoint-env-prefix`), so a changed *.sh whose
-# stem holds a `-` or `_` also gets its bare stem as a needle. A one-word stem
-# (`gate`, `run`) is a common word and is skipped. The leading boundary is
-# needle_ere's, so `test-<stem>` and `x-<stem>` are other words; the trailing one
-# also refuses `.`, so `<stem>.bak` and a longer `<stem>-extra` are not matched
-# (the basename needle already matches `<stem>.sh`).
 add_stem_needle() {
     local st="${1##*/}" esc
     case "$st" in *.sh) st="${st%.sh}" ;; *) return 0 ;; esac
@@ -704,26 +618,14 @@ add_stem_needle() {
     printf '%s\n' "$st" >> "$lits" || io_fail "writing a stem needle literal"
 }
 
-# file_literal <path> [src] — the text a suite would use to name the file: its
-# basename, or "<parent>/<name>" for a generic one. A single-word extensionless
-# basename (`diff`, `gen`, `gh`: no `.`, `-` or `_`) is a common word, so it is
-# named `/<name>` (scripts/eval/guard-corpus/diff listed 362 suites
-# on a bare `diff`). A distinctive one (`claude-deepseek`, `BASE_SHA`) keeps the
-# bare name, since a quoted `'claude-deepseek'` has no `/` before it. The source
-# and assignment closures take the same literal (a bare `diff` on an assignment
-# line pulled in hundreds of suites); `cg` wants the parent too.
 file_literal() {
     local f="$1" name="${1##*/}" parent
     if [[ $name =~ $generic_re ]]; then
         case "$f" in
             */*) parent="${f%/*}"; printf '%s/%s\n' "${parent##*/}" "$name" ;;
-            # Repo root: no parent to qualify it, so the bare name is the only
-            # needle — it also matches sub-directory copies (over-approximates).
             *) printf '%s\n' "$name" ;;
         esac
     elif [ "${f#*/}" != "$f" ] && case "$name" in *[-_.]*) false ;; *) true ;; esac; then
-        # `cg` (the guarded closure scans non-test scripts, where `</diff>` and
-        # `head/diff` matched a bare `/diff`) wants the parent too.
         if [ "${2:-}" = cg ]; then
             parent="${f%/*}"; printf '%s/%s\n' "${parent##*/}" "$name"
         else
@@ -735,32 +637,19 @@ file_literal() {
 }
 
 src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
-# bare_source_ere <path> for a nested single-word extensionless
-# file (the ones file_literal names `/<name>`), two EREs that match a reference
-# with no `/` before the name, which `/<name>` misses: a `source`/`.` operand
 # after a `cd` (`cd dir && source diff`) and `# shellcheck source=diff`. Only a
-# line that sources it counts, so a plain `diff a b` command stays unselected.
-# Prints nothing for any other file.
 bare_source_ere() {
     local f="$1" name="${1##*/}"
     [ "${f#*/}" != "$f" ] || return 0
     [[ $name =~ $generic_re ]] && return 0
     case "$name" in *[-_.]*) return 0 ;; esac
-    # $2: the literal file the caller's grep_narrowed pass reads (the bare name).
     printf '%s\n' "$name" >> "$2" || return 1
     { printf '%s(source|\\.)[[:space:]]+(--[[:space:]]+)?["'"'"']?([^[:space:]"'"'"']*/)?' "$src_lead"; needle_tail_ere "$name"; printf '\n'; } || return 1
     { printf 'shellcheck[[:space:]]+source=([^[:space:]]*/)?'; needle_tail_ere "$name"; printf '\n'; } || return 1
 }
 
-varsrc="$work/varsrc"   # every .sh file that sources a "$variable"
-# The start of a source-edge match. The keyword is preceded by the
-# line start / an indent, or by a separator after a first character that is not
-# `#` — so the word "source" in a full-line comment (usage-preflight.sh:
-# "# Same source and spelling as tick.sh's ...") is prose, never an edge. Only a
-# line whose first non-blank character is `#` is skipped: a `#` later in a line
-# (a quoted string, a trailing comment after a real source) never hides one.
-# (src_lead is defined above bare_source_ere, which the changed-file loop needs.)
-: > "$work/varsrc.raw" || io_fail "creating the variable-sourcer list"   # a failed open is rc 1 below
+varsrc="$work/varsrc"
+: > "$work/varsrc.raw" || io_fail "creating the variable-sourcer list"
 grep_rc=0
 git grep -z -l -E "${src_lead}"'(source|\.)[[:space:]]+["'"'"']?\$' "$head_sha" -- ':(glob)**/*.sh' > "$work/varsrc.raw" || grep_rc=$?
 if [ "$grep_rc" -gt 1 ]; then
@@ -776,7 +665,6 @@ HIMMEL_UNINSTALL_[^A-Za-z]{0,3}REAL_HOME|scripts/test-uninstall-real-home-caller
 \.himmel/([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.log|scripts/observability/test-ledgers-registry.sh
 EOF
 }
-# A process substitution's rc is lost: write the rows to a checked file first.
 content_rules > "$work/content-rules" || io_fail "writing the content rules"
 
 scan_roots() {
@@ -936,16 +824,8 @@ if [ "$cg_rc" -eq 0 ]; then
     sed -n '/^cr_guarded="/,/"$/p' "$work/ctx" | sed 's/^cr_guarded="//; s/"$//' | tr ' ' '\n' | sed '/^$/d' > "$work/guarded" || io_fail "reading cr_guarded"
 fi
 
-# Imports are a reverse dependency index at this head, shared by batch queries.
 : > "$work/importers" || io_fail "creating the importer list"
 : > "$work/import-edges" || io_fail "creating the import index"
-# One git grep prints every import-shaped line of every importer ("<head>:<path>"
-# NUL "<line>") and one awk indexes them: a git show + awk per importer file spawned
-# over a thousand processes on a wide diff. A file with no such line has no edge.
-# -a reads a file git calls binary as text. tr turns the NUL after the path into
-# \001, the one separator awk can hold. The -c overrides pin the output shape against a
-# user's grep.lineNumber / grep.column / color.grep, which would prefix or colour the
-# lines the awk reads (the edges would vanish at exit 0); -l never printed lines.
 grep_rc=0
 git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a -E '(^|[^A-Za-z0-9_])(import|from|require)([^A-Za-z0-9_]|$)' "$head_sha" -- \
     ':(glob)**/*.js' ':(glob)**/*.mjs' ':(glob)**/*.cjs' ':(glob)**/*.ts' ':(glob)**/*.py' > "$work/importers" || grep_rc=$?
@@ -985,10 +865,6 @@ awk -v pre="${head_sha}:" '
     }
 ' "$work/import.lines" >> "$work/import-edges" || io_fail "indexing imports"
 
-# Whether git archive may rewrite a blob it unpacks (see grep_narrowed): a .gitattributes
-# at head naming an attribute that changes content, or one that is not a regular file.
-# git grep over a tree skips a symlink blob, but git archive reads it as attribute text,
-# so the modes are listed too.
 attr_slow=0
 grep_rc=0
 git grep -q -a -E 'working-tree-encoding|export-subst|filter=|crlf|(^|[[:space:]])ident([[:space:]]|$)' "$head_sha" -- ':(glob)**/.gitattributes' || grep_rc=$?
@@ -1000,23 +876,19 @@ LC_ALL=C tr '\0' '\n' < "$work/tree.modes" | awk -F '\t' '{ n = split($2, p, "/"
 
 select_changed() {
     cp "$1" "$work/changed" || io_fail "reading the queried paths"
-    # Normal mode starts with fresh files; only batch calls reuse them.
     if [ -n "$paths_file" ]; then
         : > "$pats" || io_fail "resetting patterns"
         : > "$lits" || io_fail "resetting literals"
         : > "$found" || io_fail "resetting selected suites"
     fi
-seen="$work/seen"     # every file already in the source closure (visited set)
-front="$work/front"   # the files whose sourcers the next round looks for
+seen="$work/seen"
+front="$work/front"
 : > "$seen"
 : > "$front"
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     if [[ $f =~ $suite_re ]]; then
-        # A changed suite is impacted by itself (unless the PR deleted it) —
-        # and falls through so its basename is also a needle: a wrapper that
-        # invokes it (test-arm-resume-fast.sh -> test-arm-resume.sh) is reached.
         if grep -Fxq -- "$f" "$suites"; then printf '%s\n' "$f" >> "$found" || io_fail "recording a changed suite"; fi
     fi
     name="${f##*/}"
@@ -1033,17 +905,7 @@ while IFS= read -r f; do
     esac
 done < "$work/changed"
 
-# Source closure: a shell file joins the closure as a sourcer when
-# (a) a `source`/`.` line names a file already in the closure, (b) it assigns a
-# name containing one (`_LIB="$DIR/x.sh"`, `libs=(x.sh y.sh)`) AND has a
-# `source`/`.` line whose operand is a `$var` — the repo idiom, `. "$_lib"` —
 # or (c) it carries a `# shellcheck source=<path>` directive for it. Its own
-# name then becomes a needle, so a suite that names only the outermost helper is
-# still reached. Fail-wide: a variable-sourcing file that assigns the helper's
-# name joins even if the variable is not the one sourced. Naming the helper
-# anywhere plus any source line was tried and cascades to every suite (557 of
-# 557 on a 2-file diff), so (b) is deliberately the narrower idiom.
-# The visited set ($seen) makes a source cycle terminate; each round is a few greps.
 
 comment_lexer() {
     cat <<'EOF'
@@ -1157,21 +1019,12 @@ EOF
 comment_lexer > "$work/comment-lexer.awk" || io_fail "writing the comment lexer"
 read_comments_apart=0
 
-# grep_narrowed <patfile> <litfile> <outfile> <what> <pathspec>... — write to
-# <outfile>, one path per line, the files at head under <pathspec>... holding a
-# line that matches any ERE in <patfile>. The answer of
-# `git grep -z -l -E -f <patfile> <head> -- <pathspec>...`, without its cost: that
-# runs EVERY pattern over EVERY line, which on a 321-file vendored diff (~1.2k
-# patterns, ~1.7k files, 26 rounds) was 3184 CPU-seconds and a cancelled CI job.
-# Every pattern holds one literal of <litfile> as a required substring, so a file
-# or a line with none of them cannot match: one fixed-string pass keeps those
-# files, a second keeps those lines, and the unchanged ERE runs over what is left.
 grep_narrowed() {
     local pf="$1" lf="$2" out="$3" what="$4" p narrow="$work/narrow.d" src="$work/narrow.src" gflags
     shift 4
-    case "$pf" in /* | [A-Za-z]:[\\/]*) ;; *) pf="$PWD/$pf" ;; esac   # the ERE pass runs from $narrow
-    case "$lf" in /* | [A-Za-z]:[\\/]*) ;; *) lf="$PWD/$lf" ;; esac   # the fixed-string pass runs from $src
-    : > "$out" || io_fail "creating the ${what} hit list"   # a failed open is rc 1 below
+    case "$pf" in /* | [A-Za-z]:[\\/]*) ;; *) pf="$PWD/$pf" ;; esac
+    case "$lf" in /* | [A-Za-z]:[\\/]*) ;; *) lf="$PWD/$lf" ;; esac
+    : > "$out" || io_fail "creating the ${what} hit list"
     if [ "$read_comments_apart" -eq 1 ]; then
         : > "$out.comment" || io_fail "creating the ${what} comment hit list"
     fi
@@ -1185,18 +1038,6 @@ grep_narrowed() {
     [ -s "$work/narrow.cand" ] || return 0
     rm -rf "$narrow"
     mkdir "$narrow" || io_fail "creating the ${what} scratch tree"
-    # A git show + grep + mkdir per candidate is 3.8k spawns on a wide diff, over half
-    # the read. So the candidates at head are unpacked by a few git archive batches and
-    # ONE grep prints the literal-bearing lines of every one. git grep -F -f cannot do
-    # that pass: it tests the patterns one at a time per line.
-    # git archive writes the working-tree form of a blob, by the attributes of the tree
-    # it archives, and that tree is the PR's own head: working-tree-encoding=UTF-16LE on
-    # a suite would hand the narrowing a copy holding no literal and drop the suite at
-    # exit 0. So when any .gitattributes at head could rewrite content (an encoding,
-    # export-subst, ident, a filter, crlf, or a file that is not a regular one: attr_slow,
-    # set once above), no candidate is unpacked: all take the
-    # per-file path below, which reads the raw blob. A candidate the unpack lacks
-    # (export-ignore), or holds as a symlink, takes that path too.
     LC_ALL=C tr '\0' '\n' < "$work/narrow.cand" | sed "s/^${head_sha}://" | LC_ALL=C tr '\n' '\0' > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
     : > "$work/narrow.reg" || io_fail "creating the ${what} candidate list"
     : > "$work/narrow.irr" || io_fail "creating the ${what} candidate list"
@@ -1205,15 +1046,10 @@ grep_narrowed() {
     if [ "$attr_slow" -eq 1 ]; then
         cp "$work/narrow.rel" "$work/narrow.irr" || io_fail "recording the ${what} candidates"
     else
-        # --literal-pathspecs: a name holding * ? [ is itself, not a glob. A failed batch
-        # (a name past NAME_MAX cannot be unpacked) stops the run: no suite is dropped.
-        # core.autocrlf=false: a user's setting must not add a CR to the unpacked lines.
         # shellcheck disable=SC2016  # the child shell expands its own $1 $2 $@
         xargs -0 sh -c 'h=$1; d=$2; shift 2; git -c core.autocrlf=false --literal-pathspecs archive --format=tar "$h" -- "$@" > "$d.tar" && tar -x -f "$d.tar" -C "$d"' sh "$head_sha" "$src" < "$work/narrow.rel" \
             || io_fail "creating the ${what} scratch copy of the candidates"
-        # Split the candidates the unpack holds as regular files from the rest.
         while IFS= read -r -d '' p; do
-            # A write that fails (a full disk) must not drop the candidate: it stops the run.
             if [ -f "$src/$p" ] && [ ! -L "$src/$p" ]; then
                 printf '%s\0' "$p" >&3 || io_fail "recording a ${what} candidate"
             else
@@ -1221,25 +1057,18 @@ grep_narrowed() {
             fi
         done < "$work/narrow.rel" 3> "$work/narrow.reg" 4> "$work/narrow.irr" || io_fail "splitting the ${what} candidates"
     fi
-    # "<path>" NUL "<line>" for each matching line. -H: a lone file still names itself.
-    # LC_ALL=C -a: byte-exact, and a line that is not valid UTF-8 is still text.
     : > "$work/narrow.lines" || io_fail "creating the ${what} candidate list"
     gflags=-HaF
     [ "$read_comments_apart" -eq 0 ] || gflags=-HnaF
     : > "$work/narrow.cmt" || io_fail "creating the ${what} comment-line list"
     if [ -s "$work/narrow.reg" ]; then
-        # xargs reports 123 for any batch that exited 1-125, and grep's 1 is "no match":
-        # the wrapper turns rc 1 into success so that only a real error (rc 2) reaches it.
         # shellcheck disable=SC2016  # the child shell expands its own $0 $1 $@
         ( cd "$src" && LC_ALL=C xargs -0 sh -c 'f=$1; shift; grep "$f" --null -f "$0" -- "$@" || [ $? -eq 1 ]' "$lf" "$gflags" ) < "$work/narrow.reg" > "$work/narrow.lines" || io_fail "narrowing the candidates for ${what}"
         if [ "$read_comments_apart" -eq 1 ]; then
-            # Each name goes to awk as ./<name>: a bare `a=b.sh` would read as an assignment.
             # shellcheck disable=SC2016  # the child shell expands its own $0 $@
             ( cd "$src" && LC_ALL=C xargs -0 sh -c 'for f do shift; set -- "$@" "./$f"; done; awk -f "$0" "$@"' "$work/comment-lexer.awk" ) < "$work/narrow.reg" > "$work/narrow.cmt" || io_fail "finding the comment lines for ${what}"
         fi
     fi
-    # The NUL after the path becomes \001 (a byte awk can hold). LC_ALL=C: byte-exact
-    # index/substr on a line that is not valid UTF-8.
     LC_ALL=C tr '\0' '\001' < "$work/narrow.lines" > "$work/narrow.tagged" || io_fail "reading the ${what} candidates"
     if [ "$read_comments_apart" -eq 1 ]; then
         while IFS= read -r -d '' p; do
@@ -1255,7 +1084,6 @@ grep_narrowed() {
         mv "$work/narrow.tagged" "$work/narrow.numbered" || io_fail "reading the ${what} candidates"
         : > "$work/narrow.tagged" || io_fail "creating the ${what} candidate copy"
         : > "$work/narrow.ctagged" || io_fail "creating the ${what} comment-line copy"
-        # FILENAME, not NR == FNR: an empty comment list would read the lines as the list.
         LC_ALL=C awk -v code="$work/narrow.tagged" -v cmt="$work/narrow.ctagged" '
             FILENAME == ARGV[1] { c[$0] = 1; next }
             {
@@ -1283,8 +1111,6 @@ grep_narrowed() {
 }
 narrow_write() {
     local tagged="$1" narrow="$2" what="$3"
-    # Each candidate's directory, once, created by one mkdir -p batch. Every name
-    # starts with $narrow/, so none reads as an option.
     NARROW_DIR="$narrow" LC_ALL=C awk '
         {
             i = index($0, "\001")
@@ -1296,10 +1122,6 @@ narrow_write() {
     if [ -s "$work/narrow.dirs" ]; then
         xargs -0 mkdir -p < "$work/narrow.dirs" || io_fail "creating the ${what} scratch tree"
     fi
-    # One scratch copy per candidate, holding its literal-bearing lines. Lines of a
-    # file are contiguous in the grep output, so one file is open at a time. A
-    # redirect that cannot open its target is rc 1, the code for "no match", and an
-    # awk one exits non-zero: either way the suite is never dropped silently.
     NARROW_DIR="$narrow" LC_ALL=C awk '
         {
             i = index($0, "\001")
@@ -1322,7 +1144,6 @@ narrow_ere() {
     fi
     LC_ALL=C tr '\0' '\n' < "$work/narrow.hits" | sed 's|^\./||' > "$out" || io_fail "reading ${what}"
 }
-# closure_grep <patfile> <outfile> <what> — the .sh files at head matching any pattern.
 closure_grep() {
     grep_narrowed "$1" "$work/srclits" "$2" "$3" ':(glob)**/*.sh'
 }
@@ -1344,7 +1165,6 @@ while [ -s "$front" ]; do
         fi
         lit=$(file_literal "$f" src)
         printf '%s\n' "$lit" >> "$work/srclits" || io_fail "writing a source-edge literal"
-        # A `/name` needle brings its own boundary: let the prefix reach right up to it.
         case "$lit" in
             /*) src_pre='[^#]*'; dir_pre='[^[:space:]]*' ;;
             *) src_pre='([^#]*[^A-Za-z0-9_.-])?'; dir_pre='([^[:space:]]*/)?' ;;
@@ -1374,26 +1194,14 @@ while [ -s "$front" ]; do
         if grep -Fxq -- "$hit" "$seen"; then continue; fi
         printf '%s\n' "$hit" >> "$seen" || io_fail "growing the source closure"
         printf '%s\n' "$hit" >> "$work/next" || io_fail "growing the source closure"
-        # The closure hit is the SOURCER, not the sourced file, and a
-        # suite may invoke it by its stem alone (`guard_rc <hook>`, the hook sourcing
-        # a changed lib), so it gets the stem needle too.
         add_needle "$(file_literal "$hit")"
         add_stem_needle "$hit"
     done < "$work/src.out"
     cp "$work/next" "$front" || io_fail "advancing the source closure"
 done
 
-# content_rules — one `ERE|suite` row per path-scanning suite that never names
-# the files it guards: a changed file whose text (at the base or
-# the head) matches the ERE lists the suite. Add a row, not a new mechanism.
-# The row splits on its first `|`, so an ERE never spells one: an alternation is
-# one row per branch (the two ledger rows, mirror the registry
-# lint's own ~/.himmel ledger pattern, .jsonl and .log).
-
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    # A side that does not exist (file added or deleted) is skipped; a side that
-    # exists but cannot be read fails closed rather than dropping the suite.
     : > "$work/content" || io_fail "resetting the content-rule scratch file"
     for rev in "$head_sha" "$mb"; do
         git ls-tree --name-only "$rev" -- "$f" > "$work/lstree" || io_fail "probing ${f} at ${rev} for the content rules"
@@ -1401,11 +1209,6 @@ while IFS= read -r f; do
             git show "${rev}:${f}" >> "$work/content" || io_fail "reading ${f} at ${rev} for the content rules"
         fi
     done
-    # Also match the text as the shell sees it, continuations
-    # joined and every quote and backslash deleted, so a name split by quotes or
-    # a continuation (`HIMMEL""_UNINSTALL_...`) still reaches its row. This is
-    # the normalisation test-uninstall-real-home-callers.sh's sets_var applies.
-    # LC_ALL=C: BSD sed dies on a non-UTF-8 byte in a UTF-8 locale.
     LC_ALL=C sed -e ':a' -e '/\\$/N' -e 's/\\\n//' -e 'ta' "$work/content" \
         | LC_ALL=C sed -e "s/\\\$\\([\"']\\)/\\1/g" -e "s/[\"'\\\\]//g" > "$work/content.norm" \
         || io_fail "normalising ${f} for the content rules"
@@ -1424,32 +1227,8 @@ while IFS= read -r f; do
     done < "$work/content-rules"
 done < "$work/changed"
 
-# scan_roots — one `<glob> <suite>` row per suite that WALKS a repo tree —
-# a file added, changed or deleted under the tree changes the
-# suite's result though no suite names it (PR 1734 added
-# scripts/lanes/lib/worker-cost-row.sh; lint-fail-open scans scripts/lanes/ and
-# main went red). <glob> is a `case` pattern on the repo-relative
-# path, and its `*` crosses `/`. Add a row, not a new mechanism.
-# A `!<glob> <suite>` row vetoes a file the suite's walk skips; a
-# glob with no `/` matches the basename. Mirror the suite's own skip rule
-# exactly, never wider: a veto that over-reaches is an under-selection.
-# The WS5 rows cover its shell and JS/TS sources (.sh .bash .js .mjs .cjs .ts,
-# extension case-insensitive as WS5 classifies it; test-*, *.tsv and
-# *.test.<js|ts|mjs|cjs> skipped). WS5's diff scan also reads other non-md files
-# (.py, .mts, .tsx, .json, extensionless) that no row selects it for; upgrade
-# path: a row here once a --selector-miss ledger row names one. A VENDORED.md
-# tree it skips is not mirrored, so a vendored file over-selects a 0 s suite.
-# The docs rows mirror the page walks of test-docs-dropped-terms.sh (git
-# ls-files docs README.md site, .md .mdx .html .astro) and
-# test-docs-current-version.sh (the docs/ pages site/allowlist.txt lists), so a
-# content-only page edit selects them. docs/internals/ and docs/release/ get no
-# veto: dropped-terms reads each internals page a user page names, and a
-# release page can add such a name.
-
 while IFS= read -r f; do
     [ -n "$f" ] || continue
-    # A `!<glob> <suite>` row vetoes that suite for a file the suite's walk
-    # skips. A glob with no `/` is matched against the basename.
     : > "$work/vetoed" || io_fail "resetting the veto list"
     while read -r glob rule_suite; do
         case "$glob" in !*) ;; *) continue ;; esac
@@ -1464,7 +1243,6 @@ while IFS= read -r f; do
     while read -r glob rule_suite; do
         [ -n "$glob" ] || continue
         case "$glob" in !*) continue ;; esac
-        # $glob unquoted on purpose: it is the case pattern.
         # shellcheck disable=SC2254
         case "$f" in
             $glob) if grep -Fxq -- "$rule_suite" "$suites" && ! grep -Fxq -- "$rule_suite" "$work/vetoed"; then
@@ -1482,19 +1260,9 @@ while IFS="$(printf '\t')" read -r ti_suite ti_re; do
     fi
 done < "$work/tree-invariants"
 
-# The CR guarded closure: scripts/cr/test-cr-guarded-closure.sh
-# DERIVES its file set by walking the runbook + scripts/cr call graph and never
-# names what it reaches, so no reference grep selects it. Every file that walk
-# reaches must lie inside pr-check-context.sh's cr_guarded set (the suite fails
-# otherwise), so a change that adds or alters an edge is one of: a file inside
-# cr_guarded (the file holding the edge), or a file a cr_guarded file names (the
-# newly reached target, e.g. #1851's worker-jira-status.sh). Select the suite for
-# both. The runbook twins are seeds, rows in scan_roots.
 closure_suite=scripts/cr/test-cr-guarded-closure
 closure_suite="${closure_suite}.sh"
 if grep -Fxq -- "$closure_suite" "$suites"; then
-    # A head whose cr_guarded set cannot be read or parses empty is not proof the
-    # closure is untouched: select the suite, which fails loudly on its own.
     if [ ! -s "$work/guarded" ]; then
         printf '%s\n' "$closure_suite" >> "$found" || io_fail "recording the closure suite"
     else
@@ -1515,11 +1283,8 @@ if grep -Fxq -- "$closure_suite" "$suites"; then
             file_literal "$f" cg >> "$work/cg-lits" || io_fail "writing a guarded-closure literal"
         done < "$work/changed"
         if [ "$cg_hit" -eq 0 ] && [ -s "$work/cg-pats" ]; then
-            # One search for every changed file; any path a guarded file can name
-            # counts, not just scripts/handover|lanes|lib.
             cg_specs=$(tr '\n' ' ' < "$work/guarded-specs") || io_fail "converting the guarded pathspecs"
             # shellcheck disable=SC2086  # one pathspec per line, split on purpose
-            # The suite's seeds skip test-*, so a test naming the file is no edge.
             grep_narrowed "$work/cg-pats" "$work/cg-lits" "$work/cg.out" "searching the guarded files for the changed files" $cg_specs ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*'
             [ ! -s "$work/cg.out" ] || cg_hit=1
         fi
@@ -1528,13 +1293,6 @@ if grep -Fxq -- "$closure_suite" "$suites"; then
 fi
 
 if [ -s "$pats" ]; then
-    # git grep on the resolved <head> tree, not the working tree: the answer is
-    # about the PR as pushed. -l prefixes each path with "<head_sha>:".
-    # rc 1 is "no match"; anything higher is a search that did not run, which
-    # must not read as an empty impacted set.
-    # grep_narrowed searches with -z like the diff and ls-tree above:
-    # a suite path holding a non-ASCII byte, double quote, backslash or tab must
-    # come back as itself, not as a quoted "\303\251" the runner cannot open.
     read_comments_apart=1
     grep_narrowed "$pats" "$lits" "$work/grep.out" "searching the suites for the changed files" \
         ':(glob)**/test-*.sh' ':(glob)**/*.test.mjs' ':(glob)**/*.test.js' ':(glob)**/*.test.ts'
@@ -1547,17 +1305,9 @@ else
     : > "$work/grep.out.comment" || io_fail "creating the comment hit list"
 fi
 
-# A tree-scan suite asserts a property of the WHOLE tree (every
-# script, every launch site, every ledger), so a file it never names can still
-# break it, and the textual match above would skip it. A suite that carries the
-# header line `# selector: tree-scan` is therefore listed whenever the range adds,
-# deletes, renames or retypes (regular file to symlink) any file. The marker is
-# read at BOTH the merge-base and the head; a PR that removes a suite's marker
-# must also change that suite, which the changed-suite rule already selects, so
-# the merge-base read is a second guard, not the only one. A suite no longer in
 if [ -s "$2" ]; then
     for ts_rev in "$mb" "$head_sha"; do
-        : > "$work/treescan.out" || io_fail "creating the tree-scan list"   # a failed open is rc 1 below
+        : > "$work/treescan.out" || io_fail "creating the tree-scan list"
         ts_rc=0
         git grep -z -l -E '^# selector: tree-scan$' "$ts_rev" -- \
             ':(glob)**/test-*.sh' > "$work/treescan.out" || ts_rc=$?
@@ -1575,9 +1325,9 @@ fi
 
 impacted="$work/impacted"
 if [ "$shell_only" -eq 1 ]; then
-    : > "$work/shell" || io_fail "creating the shell-suite list"   # a failed open is rc 1 below
+    : > "$work/shell" || io_fail "creating the shell-suite list"
     grep_rc=0
-    grep -E '(^|/)test-[^/]*\.sh$' "$found" > "$work/shell" || grep_rc=$?   # rc 1 = no shell suite
+    grep -E '(^|/)test-[^/]*\.sh$' "$found" > "$work/shell" || grep_rc=$?
     [ "$grep_rc" -le 1 ] || io_fail "filtering to shell suites"
     sort -u "$work/shell" > "$impacted" || io_fail "sorting the impacted list"
 else
@@ -1622,7 +1372,6 @@ if ! tree_shape=$(git diff -z --diff-filter=ADT --name-only --no-renames "$mb" "
     echo "impacted-suites.sh: git diff ${mb}..${head_sha} failed" >&2; exit 2
 fi
 printf '%s' "$tree_shape" > "$work/diff.shape" || io_fail "writing the tree-shape list"
-# Keep the diff input separate: select_changed resets work/changed.
 printf '%s\n' "$changed" > "$work/diff.changed" || io_fail "writing the diff list"
 select_changed "$work/diff.changed" "$work/diff.shape"
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
@@ -1645,14 +1394,6 @@ if [ "$selector_miss" -eq 1 ]; then
     exit "$miss"
 fi
 
-# js_ci_refusal <path> — why CI cannot take a JS/TS suite the PR did not change,
-# or nothing when CI runs it. --check and --plan call it after their
-# HIMMEL_SUITES_LOCAL and changed-suite checks; it reads their range ($mb,
-# $head_sha) and $work. Three tests, in order: --runner maps it, it is not on
-# the CI-skips list (one exact path per entry), and a vitest suite's
-# node_suites gate is on in the plan CI makes for this diff. Only the answer
-# `run_node_suites=true` lets a vitest suite go; a plan that cannot be read
-# refuses. ready-check item 19 is the gate that reads CI's line for the suite.
 js_ci_refusal() {
     local cmd
     if ! cmd=$(runner_for "$1" 2>/dev/null); then # swallow-ok: a failed lookup is the refusal below; its stderr repeats it
@@ -1740,7 +1481,6 @@ if [ "$check" -eq 0 ]; then
     exit 0
 fi
 
-# --check: every impacted suite needs a valid verdict line on stdin.
 have="$work/have"
 blocked_raw="$work/blocked.raw"
 ci_raw="$work/ci.raw"
@@ -1753,8 +1493,6 @@ ruled_raw="$work/ruled.raw"
 : > "$pass_raw"
 : > "$ruled_raw"
 awk -v blockedf="$blocked_raw" -v cif="$ci_raw" -v skipf="$skip_raw" -v passf="$pass_raw" -v ruledf="$ruled_raw" '
-    # The path is everything between "SUITE " and the FIRST " = " (a suite path
-    # may contain spaces); the verdict word and reason rules follow it.
     /^SUITE +/ {
         i = index($0, " = ")
         if (i == 0) next
@@ -1764,7 +1502,6 @@ awk -v blockedf="$blocked_raw" -v cif="$ci_raw" -v skipf="$skip_raw" -v passf="$
         rest = substr($0, i + 3)
         sub(/^ +/, "", rest)
         if (path == "") next
-        # `= CI` hands the suite on to CI; it is checked below, never taken as is.
         if (rest ~ /^CI[ \t\r]*$/) { print path > cif; next }
         if (rest !~ /^(PASS|SKIP|BLOCKED)( +.*)?$/) next
         verdict = rest
@@ -1776,7 +1513,6 @@ awk -v blockedf="$blocked_raw" -v cif="$ci_raw" -v skipf="$skip_raw" -v passf="$
             if (verdict == "BLOCKED") print path > blockedf
             if (verdict == "SKIP") print path > skipf
             if (verdict == "PASS") print path > passf
-            # a ruled SKIP names a chief session and a reason; the form is checked, not the truth
             ruled = rest
             sub(/\r$/, "", ruled)
             if (ruled ~ /^SKIP ruled [A-Za-z0-9._-]*chief[A-Za-z0-9._-]* .*[^ ].*$/) print path > ruledf
@@ -1816,10 +1552,8 @@ if [ -s "$ci_cand" ]; then
     while IFS= read -r s; do ci_args+=("$s"); done < "$ci_cand"
     cov_rc=0
     bash "$top/scripts/handover/suite-coverage.sh" "${ci_args[@]}" > "$work/cov" 2> "$work/cov.err" || cov_rc=$?
-    # rc 3 = some path is unknown, judged per path below; anything else is a failed read.
     case "$cov_rc" in 0|3) ;; *) io_fail "suite-coverage.sh (rc ${cov_rc}: $(head -n 1 "$work/cov.err"))" ;; esac
     while IFS= read -r s; do
-        # The line whose exact prefix is "<path>: "; none (a truncated answer) is unknown.
         line=$(awk -v p="$s: " 'index($0, p) == 1 { print substr($0, length(p) + 1); exit }' "$work/cov") || io_fail "reading suite-coverage.sh's answer"
         case "$line" in
             "runs in PR CI"*) printf '%s\n' "$s" >> "$ci_ok" || io_fail "writing the CI verdicts" ;;
@@ -1874,8 +1608,6 @@ rec_list() {
     fi
     rec_blob="$id"
 }
-# check_exit <rc>: with --record, one impacted row on the git-common ledger
-# first (ready-check item 16 reads it); a failed append exits 4.
 check_exit() {
     local rc="$1" rec_common rec_l2 rec_l2_rc=0 why=""
     if [ "$record" -eq 1 ]; then
@@ -1922,7 +1654,6 @@ if [ "$n_missing" -gt 0 ]; then
     check_exit 1
 fi
 [ "$ci_bad" -eq 0 ] || check_exit 1
-# Every suite has a verdict; a BLOCKED one is accounted for but did not run.
 blocked="$work/blocked"
 sort -u "$blocked_raw" | comm -12 "$impacted" - > "$blocked" || io_fail "finding BLOCKED verdicts"
 if [ -s "$blocked" ]; then

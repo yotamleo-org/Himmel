@@ -74,7 +74,6 @@ age() { TZ=UTC touch -m -t 197001010016.40 "$1" && TZ=UTC touch -a -t 1970010100
 
 age "$FAKE_HOME/.env" || { echo "home-canary: cannot age the honeytoken .env" >&2; exit 2; }
 
-# Does this filesystem move atime on a read?
 probe="$SANDBOX/atime-probe"
 { : > "$probe" && age "$probe" && cat "$probe" > /dev/null; } || { echo "home-canary: cannot create the atime probe" >&2; exit 2; }
 probe_atime="$(atime_of "$probe")"
@@ -91,14 +90,11 @@ else
 fi
 env_atime_before="$(atime_of "$FAKE_HOME/.env")"
 
-# Python's user site follows $HOME; resolve it before the swap or a --user launcher on
-# PATH dies with ModuleNotFoundError.
 USER_BASE="${PYTHONUSERBASE:-}"
 if [ -z "$USER_BASE" ] && command -v python3 >/dev/null 2>&1; then
   USER_BASE="$(python3 -m site --user-base 2>/dev/null)" || USER_BASE="" # swallow-ok: empty leaves PYTHONUSERBASE unset, the pre-fix behaviour
 fi
 
-# The witness requirement: the default runner always owes the line.
 REQUIRE_WITNESS=0
 if [ "$RUNNER" = "$ROOT/scripts/ci/run-shell-tests.sh" ]; then
   REQUIRE_WITNESS=1
@@ -112,8 +108,6 @@ else
 fi
 live_witness_account_begin "$SANDBOX" home-canary || { echo "home-canary: cannot start the account-home watch" >&2; exit 2; }
 
-# Output goes to a file, not a pipe: an orphaned suite child holding a pipe open would
-# keep the step alive past the timeout. The redacted log is printed after the run.
 timeout -k 30 "$TIMEOUT_S" env HOME="$FAKE_HOME" USERPROFILE="$FAKE_HOME" HIMMEL_CANARY_HOME="$FAKE_HOME" ${USER_BASE:+PYTHONUSERBASE="$USER_BASE"} bash "$RUNNER" "$@" > "$LOG" 2>&1
 rc=$?
 sed "s/$TOKEN/<honeytoken>/g" "$LOG"

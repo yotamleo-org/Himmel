@@ -46,10 +46,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# mk_flake_sandbox <dir> <flaky-header-extra> <fail-runs>
-#   test-pass.sh   always passes
-#   test-flaky.sh  fails its first <fail-runs> runs, then passes; counts runs in
-#                  <dir>/scripts/flaky.count
 mk_flake_sandbox() {
   local sb="$1" header="$2" fail_runs="$3"
   mkdir -p "$sb/scripts"
@@ -65,7 +61,6 @@ mk_flake_sandbox() {
   chmod +x "$sb/scripts/test-pass.sh" "$sb/scripts/test-flaky.sh"
 }
 
-# run_flake <dir> [env...]  -> sets out/rc; ledger is <dir>/ledger.jsonl
 run_flake() {
   local sb="$1"; shift
   out=$(env -u SUITE_TIER_MODE SUITE_FLAKE_REPO_ID=repo-a SUITE_FLAKE_LEDGER="$sb/ledger.jsonl" "$@" bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
@@ -73,7 +68,6 @@ run_flake() {
 runs_of() { cat "$1/scripts/flaky.count" 2>/dev/null || echo 0; }
 ledger_rows() { [ -f "$1/ledger.jsonl" ] && grep -c . "$1/ledger.jsonl" || echo 0; }
 
-# --- F1 -------------------------------------------------------------------------
 echo "== F1: fail then pass is a FLAKE =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake1.XXXXXX") || { fail "F1: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -94,7 +88,6 @@ if [ "$(ledger_rows "$sb")" = 1 ] && grepq "$(cat "$sb/ledger.jsonl")" -F '"suit
 else
   fail "F1: ledger: $(cat "$sb/ledger.jsonl" 2>&1)"
 fi
-# The ledgers.json registry requires the v/ts/host/source/kind envelope.
 row=$(cat "$sb/ledger.jsonl" 2>/dev/null)
 if grepq "$row" -F '"v":1' && grepq "$row" -E '"host":"[^"]+"' \
     && grepq "$row" -F '"source":"run-shell-tests"' && grepq "$row" -F '"kind":"flake"'; then
@@ -105,7 +98,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F2 -------------------------------------------------------------------------
 echo "== F2: fail then fail is FAIL =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake2.XXXXXX") || { fail "F2: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -120,7 +112,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F3 / F8 ----------------------------------------------------------------------
 echo "== F3: a # no-retry suite is never retried =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake3.XXXXXX") || { fail "F3: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -135,7 +126,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F4 / F5 ----------------------------------------------------------------------
 echo "== F4: a second flake inside the window prints the ticket line =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake4.XXXXXX") || { fail "F4: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -167,7 +157,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F9 -------------------------------------------------------------------------
 echo "== F9: a leading-zero window (08) is decimal, not an octal error =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake9.XXXXXX") || { fail "F9: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -184,7 +173,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F6 -------------------------------------------------------------------------
 echo "== F6: a flake beside a real failure keeps the run red =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake6.XXXXXX") || { fail "F6: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -201,7 +189,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F7 -------------------------------------------------------------------------
 echo "== F7: a suite killed at its cap is retried once =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake7.XXXXXX") || { fail "F7: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -219,8 +206,7 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F10 ------------------------------------------------------------------------
-echo "== F10: a flake is visible on a green CI run (HIMMEL-5116 delta) =="
+echo "== F10: a flake is visible on a green CI run =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake10.XXXXXX") || { fail "F10: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
 mk_flake_sandbox "$sb" "" 1
@@ -246,7 +232,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F11 ------------------------------------------------------------------------
 echo "== F11: a retry that only prints SKIP and exits 0 stays FAIL =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake11.XXXXXX") || { fail "F11: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -270,7 +255,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F12 ------------------------------------------------------------------------
 echo "== F12: an unwritable ledger path WARNs and leaves the verdict alone =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake12.XXXXXX") || { fail "F12: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -286,7 +270,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F13 ------------------------------------------------------------------------
 echo "== F13: another repo's (or a repo-less old) row never raises the ticket line =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake13.XXXXXX") || { fail "F13: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -304,7 +287,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F14 ------------------------------------------------------------------------
 echo "== F14: a suite that fails twice keeps both attempt logs =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake14.XXXXXX") || { fail "F14: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -328,7 +310,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F15 ------------------------------------------------------------------------
 echo "== F15: a repo id override with a backslash or quote still matches its own rows =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake15.XXXXXX") || { fail "F15: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -344,23 +325,16 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F16 ------------------------------------------------------------------------
-# The default repo id is computed by _flake_repo_id (scripts/lib/flake-repo-id.sh,
-# shared with the reader); the runner cannot be pointed at a fixture repo (it
-# always means its own checkout), so the lib is sourced here and run against
-# throwaway repos.
 echo "== F16: one repo is one id across URL spellings and worktrees =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake16.XXXXXX") || { fail "F16: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
 RUNNER_ROOT=$(cd "$(dirname "$RUNNER")/../.." && pwd)
 # shellcheck source=scripts/lib/flake-repo-id.sh
 . "$RUNNER_ROOT/scripts/lib/flake-repo-id.sh"
-# The runner drops these before any git call; a direct run of this suite (a hook
-# or wrapper that exported them) must not point the fixtures at another repo.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_CEILING_DIRECTORIES
 gq() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
-mk_url_repo() { # <dir> <origin-url>
+mk_url_repo() {
   mkdir -p "$1" && git -C "$1" init -q && git -C "$1" remote add origin "$2"
 }
 mk_url_repo "$sb/u1" "https://GitHub.com/o/r.git"
@@ -379,8 +353,6 @@ else
   fail "F16: ids: [$i1] [$i2] [$i3] [$i4] [$i5] vs other [$i6]"
 fi
 case "$i1" in *github*|*tok*) fail "F16: the id leaks the URL: $i1" ;; esac
-# A plain relative or absolute path origin keeps its case and its
-# .git (two distinct dirs on a case-sensitive fs); a default port drops, others stay.
 mk_url_repo "$sb/p1" "Repo/project";  mk_url_repo "$sb/p2" "repo/project"
 mk_url_repo "$sb/p3" "/srv/r";        mk_url_repo "$sb/p4" "/srv/r.git"
 mk_url_repo "$sb/p5" "/srv/r/"
@@ -390,8 +362,6 @@ mk_url_repo "$sb/q3" "http://github.com:80/o/r.git"
 mk_url_repo "$sb/q4" "http://github.com/o/r"
 mk_url_repo "$sb/q5" "ssh://git@github.com:2222/o/r.git"
 mk_url_repo "$sb/q6" "https://github.com:22/o/r"
-# A relative origin is resolved against the checkout, so the case
-# row compares the normaliser's output for one shared base, not two directories.
 p1=$(_flake_norm_url "Repo/project" "$sb" 2>&1); p2=$(_flake_norm_url "repo/project" "$sb" 2>&1)
 p3=$(_flake_repo_id "$sb/p3" 2>&1); p4=$(_flake_repo_id "$sb/p4" 2>&1); p5=$(_flake_repo_id "$sb/p5" 2>&1)
 if [ -n "$p1" ] && [ "$p1" != "$p2" ]; then
@@ -404,10 +374,6 @@ if [ -n "$p3" ] && [ "$p3" != "$p4" ] && [ "$p3" = "$p5" ]; then
 else
   fail "F16: local path ids: /srv/r [$p3] /srv/r.git [$p4] /srv/r/ [$p5]"
 fi
-# File:// is a local path, not a network URL, so file:///srv/r.git
-# is the /srv/r.git directory (not /srv/r), and a relative origin is resolved
-# against the main checkout, so one repo's worktrees share an id and the same
-# relative text from two parents does not.
 mk_url_repo "$sb/f1" "file:///srv/r.git"
 mk_url_repo "$sb/f2" "file:///srv/r"
 f1=$(_flake_repo_id "$sb/f1" 2>&1); f2=$(_flake_repo_id "$sb/f2" 2>&1)
@@ -416,9 +382,6 @@ if [ -n "$f1" ] && [ "$f1" != "$p3" ] && [ "$f1" = "$p4" ] && [ "$f2" = "$p3" ];
 else
   fail "F16: file:// ids: file:///srv/r.git [$f1] /srv/r [$p3] /srv/r.git [$p4] file:///srv/r [$f2]"
 fi
-# An absolute local origin is lexically normalised like a relative
-# one, a file:// path is percent-decoded and its scheme is case-insensitive, and
-# file://host/path drops the host like git.
 mk_url_repo "$sb/a1" "/srv/x/../r.git"
 mk_url_repo "$sb/a2" "/srv/./r.git"
 mk_url_repo "$sb/a3" "/srv//r.git"
@@ -462,8 +425,6 @@ mk_url_repo "$sb/h8" "file://HOST.example:99/srv/r.git"
 h1=$(_flake_repo_id "$sb/h1" 2>&1); h2=$(_flake_repo_id "$sb/h2" 2>&1); h3=$(_flake_repo_id "$sb/h3" 2>&1)
 h4=$(_flake_repo_id "$sb/h4" 2>&1); h5=$(_flake_repo_id "$sb/h5" 2>&1); h6=$(_flake_repo_id "$sb/h6" 2>&1)
 h7=$(_flake_repo_id "$sb/h7" 2>&1); h8=$(_flake_repo_id "$sb/h8" 2>&1)
-# Git ignores the host of file://host/path, so the host never
-# enters the id; the path after it is the whole directory.
 if [ -n "$h1" ] && [ "$h1" = "$h2" ] && [ "$h1" = "$h6" ] && [ "$h1" != "$h3" ] && [ "$h1" != "$p4" ]; then
   pass "F16: file://host/r.git is /r.git (host dropped like git), not the checkout-relative host/r.git"
 else
@@ -474,10 +435,6 @@ if [ "$h7" = "$p3" ] && [ "$h8" = "$p4" ] && [ "$h4" = "$p4" ] && [ "$h5" = "$p4
 else
   fail "F16: host dropped: host/srv/r [$h7] want [$p3]; HOST.example:99 [$h8], localhost [$h4], localhostx [$h5] want [$p4]"
 fi
-# A decoded trailing newline is part of the path, so
-# file:///srv/r%0A is a different directory from file:///srv/r (command
-# substitution would strip it); %00 stays escaped, so it is not /srv/r either;
-# file://LOCALHOST/... is the local path; file://host/r.git is not /host/r.git.
 mk_url_repo "$sb/nl1" "file:///srv/r%0A"
 mk_url_repo "$sb/nl2" "file:///srv/r%0A%0A"
 mk_url_repo "$sb/nl3" "file:///srv/r%00"
@@ -485,7 +442,6 @@ mk_url_repo "$sb/nl4" "file://LOCALHOST/srv/r.git"
 mk_url_repo "$sb/nl5" "/host/r.git"
 nl1=$(_flake_repo_id "$sb/nl1" 2>&1); nl2=$(_flake_repo_id "$sb/nl2" 2>&1); nl3=$(_flake_repo_id "$sb/nl3" 2>&1)
 nl4=$(_flake_repo_id "$sb/nl4" 2>&1); nl5=$(_flake_repo_id "$sb/nl5" 2>&1)
-# an id is origin-<digits>: captured stderr from a failed lookup is not one
 _isid() { case "$1" in origin-*[!0-9]*|origin-) return 1 ;; origin-[0-9]*) return 0 ;; *) return 1 ;; esac; }
 if _isid "$nl1" && _isid "$nl2" && [ "$nl1" != "$f2" ] && [ "$nl1" != "$nl2" ] && [ "$nl2" != "$f2" ]; then
   pass "F16: file:///srv/r%0A and %0A%0A are distinct from file:///srv/r and each other"
@@ -502,7 +458,6 @@ if _isid "$nl4" && _isid "$nl5" && [ "$nl4" = "$p4" ] && [ "$h1" != "$nl5" ]; th
 else
   fail "F16: LOCALHOST [$nl4] want [$p4]; host form [$h1] vs /host/r.git [$nl5] must differ"
 fi
-# the host is dropped whatever it holds, a decoded newline included
 mk_url_repo "$sb/nl6" "file://host%0A/r"
 mk_url_repo "$sb/nl7" "file://host/r"
 nl6=$(_flake_repo_id "$sb/nl6" 2>&1); nl7=$(_flake_repo_id "$sb/nl7" 2>&1)
@@ -511,9 +466,6 @@ if _isid "$nl6" && _isid "$nl7" && [ "$nl6" = "$nl7" ]; then
 else
   fail "F16: host newline: %0A [$nl6] vs plain [$nl7] must match"
 fi
-# Git rejects a path-less file:// origin (file://host, file://a,
-# file://), so no usable repo has one; they are pinned to the root id, the same
-# as file:/// and /, instead of left to drift.
 mk_url_repo "$sb/pl1" "file://host"
 mk_url_repo "$sb/pl2" "file://a"
 mk_url_repo "$sb/pl3" "file://"
@@ -527,10 +479,6 @@ if _isid "$pl1" && [ "$pl1" = "$pl5" ] && [ "$pl2" = "$pl5" ] && [ "$pl3" = "$pl
 else
   fail "F16: path-less: host [$pl1] a [$pl2] empty [$pl3] file:/// [$pl4] / [$pl5] [a] [$pl6] must match"
 fi
-# Git's host_end skips a bracketed host, so the path is what
-# follows the ] (git ls-remote 'file://[a/b]/p' runs upload-pack on /p); the
-# first @[ anywhere in the URL starts the bracket, as in git; an unclosed [ is
-# not skipped.
 mk_url_repo "$sb/br1" "file://[a/b]/p"
 mk_url_repo "$sb/br2" "file://u@[a/b]/p"
 mk_url_repo "$sb/br3" "file://[a]/p"
@@ -552,8 +500,6 @@ if _isid "$br7" && [ "$br4" = "$br7" ] && [ "$br5" = "$br8" ] && [ "$br7" != "$b
 else
   fail "F16: bracket edges: [a/b [$br4] want /b [$br7]; /x@[y]/z [$br5] want /z [$br8]"
 fi
-# an @[ with no closing ] opens no bracket: git keeps /x@[y/z whole for
-# file:///x@[y/z, and reads x@[y as the host (path /z) for file://x@[y/z
 mk_url_repo "$sb/br9" "file:///x@[y/z"
 mk_url_repo "$sb/br10" "file://x@[y/z"
 mk_url_repo "$sb/br11" "/x@[y/z"
@@ -563,8 +509,6 @@ if _isid "$br11" && [ "$br9" = "$br11" ] && [ "$br10" = "$br8" ] && [ "$br11" !=
 else
   fail "F16: unclosed @[: file:///x@[y/z [$br9] want /x@[y/z [$br11]; file://x@[y/z [$br10] want /z [$br8]"
 fi
-# once an @[ exists git never falls back to a leading [: file://[a/b]@[c/d is
-# host [a, path /b]@[c/d (never /d, the id of file:///d)
 mk_url_repo "$sb/br12" "file://[a/b]@[c/d"
 mk_url_repo "$sb/br13" "/b]@[c/d"
 mk_url_repo "$sb/br14" "file:///d"
@@ -574,8 +518,6 @@ if _isid "$br13" && [ "$br12" = "$br13" ] && [ "$br12" != "$br14" ]; then
 else
   fail "F16: file://[a/b]@[c/d [$br12] want /b]@[c/d [$br13], never /d [$br14]"
 fi
-# The origin is read with a sentinel, so a literal trailing
-# newline in the config value (not a decoded one) stays part of the path
 mk_url_repo "$sb/ln1" "/srv/r"
 git -C "$sb/ln1" config remote.origin.url $'/srv/r\n'
 mk_url_repo "$sb/ln2" "/srv/r"
@@ -586,9 +528,6 @@ if _isid "$ln1" && _isid "$ln2" && [ "$ln1" != "$p3" ] && [ "$ln1" != "$ln2" ] &
 else
   fail "F16: literal newline: /srv/r\\n [$ln1] /srv/r\\n\\n [$ln2] vs /srv/r [$p3] must all differ"
 fi
-# The relative join keeps a trailing newline too (its own
-# sentinel); the origin below ends in a slash after the newline, so only the
-# join, not the config read, could drop it
 rl1=$(_flake_norm_url $'r\n/' /srv/co; printf x); rl1=${rl1%x}
 rl2=$(_flake_norm_url "r" /srv/co; printf x); rl2=${rl2%x}
 if [ "$rl1" = $'/srv/co/r\n' ] && [ "$rl2" = "/srv/co/r" ]; then
@@ -598,8 +537,6 @@ else
 fi
 mk_url_repo "$sb/ra/co" "../r.git"; mk_url_repo "$sb/rb/co" "../r.git"
 gq -C "$sb/ra/co" commit -q --allow-empty -m x
-# The worktree sits under a parent other than the checkout's, so a lib that
-# resolved the relative origin against the worktree would give another id.
 mkdir -p "$sb/rw"
 git -C "$sb/ra/co" worktree add -q "$sb/rw/co-wt" -b rwt 2>/dev/null
 r1=$(_flake_repo_id "$sb/ra/co" 2>&1); r2=$(_flake_repo_id "$sb/rb/co" 2>&1); r3=$(_flake_repo_id "$sb/rw/co-wt" 2>&1)
@@ -608,8 +545,6 @@ if [ -n "$r1" ] && [ "$r1" != "$r2" ] && [ "$r1" = "$r3" ]; then
 else
   fail "F16: relative origin ids: parent a [$r1] parent b [$r2] a's worktree [$r3]"
 fi
-# --separate-git-dir: the common dir is not the checkout, so a relative origin
-# resolves against the checkout (the first worktree), never the git dir.
 mkdir -p "$sb/rs" "$sb/rt" "$sb/gd"
 git init -q --separate-git-dir "$sb/gd/s.git" "$sb/rs/co" 2>/dev/null
 git init -q --separate-git-dir "$sb/gd/t.git" "$sb/rt/co" 2>/dev/null
@@ -648,10 +583,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F17 ------------------------------------------------------------------------
-# Runner level, no SUITE_FLAKE_REPO_ID override: the row's repo is the lib's id
-# for the runner's own checkout, so a runner that hard-codes an id (or stops
-# sourcing the lib) fails here.
 echo "== F17: the runner's default repo id is the lib's id for its own checkout =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake17.XXXXXX") || { fail "F17: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -667,9 +598,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F18 ------------------------------------------------------------------------
-# A runner that cannot read the id lib fails closed — it writes no
-# ledger row (never "repo":""), names the lib, and the run's verdict is unchanged.
 echo "== F18: a missing id lib writes no ledger row =="
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-flake18.XXXXXX") || { fail "F18: mktemp failed"; sb=""; }
 if [ -n "$sb" ]; then
@@ -688,10 +616,6 @@ fi
 rm -rf "$sb"
 fi
 
-# --- F19 ------------------------------------------------------------------------
-# The lib is the one definition. F17 and R5 run
-# with the checkout's own plain-https origin, which a stale copy hashes the same
-# way, so only a structural check catches a re-added copy in either caller.
 echo "== F19: neither caller defines the id functions itself =="
 f19_re='^[[:space:]]*(function[[:space:]]+)?(_flake_norm_url|_flake_repo_id)[[:space:]]*(\(\))?[[:space:]]*(\{|$)'
 f19_ctl=$(mktemp) || exit 1

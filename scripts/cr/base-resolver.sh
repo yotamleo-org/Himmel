@@ -31,16 +31,6 @@ cr_fetch_base() {
         "+refs/heads/$_cfr_branch:refs/remotes/origin/$_cfr_branch"
 }
 
-# cr_resolve_base_ref <repo> <branch-or-ref>
-# Prefer the remote-tracking ref whenever it exists. Fall back to the local
-# branch only when origin/<branch> is absent. If neither exists, preserve the
-# caller's name so git produces the useful failing-ref diagnostic. Always
-# returns a FULLY QUALIFIED ref (refs/remotes/origin/<b> or refs/heads/<b>),
-# never the short origin/<b> or bare <b> form: an unqualified name is resolved
-# through git's ambiguous-ref precedence, where refs/tags/<name> and
-# refs/heads/<name> are checked BEFORE refs/remotes/<name> — a tag or branch
-# literally named origin/main would shadow the verified tracking ref and send
-# callers to the wrong commit.
 cr_resolve_base_ref() {
     local _crr_repo="$1" _crr_input="$2" _crr_branch
     case "$_crr_input" in

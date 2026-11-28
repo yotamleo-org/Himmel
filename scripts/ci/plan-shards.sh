@@ -27,15 +27,11 @@
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
 
-# The lint and leak-classes jobs take ~11-12 min on a PR, so a shard finishing
-# inside 10 min does not lengthen the run.
 TARGET_S=600
 LANES=4
 
 n="${1:-}"
 case "$n" in ''|*[!0-9]*|0*) echo "usage: plan-shards.sh <n> [<root>] [-- <runner args>] (n is CI_MAX_SHARDS: a positive integer)" >&2; exit 2 ;; esac
-# A cap past MAX_SHARDS is clamped, not refused: a refusal sends the plan job to 8 workers.
-# 64 is a quarter of GitHub's 256-job limit for one matrix.
 MAX_SHARDS=64
 if [ "${#n}" -gt 3 ] || [ "$n" -gt "$MAX_SHARDS" ]; then
   echo "plan-shards.sh: CI_MAX_SHARDS=$n exceeds the cap of $MAX_SHARDS; planning at $MAX_SHARDS" >&2
@@ -101,7 +97,6 @@ fi
 
 case "$total" in
   [1-9]*" "*)
-    # Stderr, not the GITHUB_OUTPUT lines: the plan step's log shows what the ledger predicts.
     echo "plan-shards.sh: predicted longest shard ${total#* }s at N=${total%% *} of $n" >&2
     total=${total%% *} ;;
 esac

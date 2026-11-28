@@ -14,7 +14,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh
 . "$SCRIPT_DIR/../lib/git-clean.sh"
 
-# The jira CLI finds its .env through git from its cwd, so run it from the primary checkout.
 jira() {
     if [ -n "${ESCAPE_CLASSES_JIRA_CMD:-}" ]; then bash -c "$ESCAPE_CLASSES_JIRA_CMD \"\$@\"" _ "$@"; return; fi
     local common
@@ -27,7 +26,6 @@ rows="$(jira list --jql 'project = HIMMEL AND labels = deferred-escape' --labels
 [ -n "$rows" ] || { echo "escape classes: no deferred-escape tickets"; exit 0; }
 [ "$(printf '%s\n' "$rows" | grep -c .)" -lt 500 ] || echo "WARN escape-classes: the query hit its 500-row cap, the tally below is partial" >&2
 
-# Rows are key, type, status, summary, labels (tab separated).
 printf '%s\n' "$rows" | awk -F'\t' '
 NF {
     total++

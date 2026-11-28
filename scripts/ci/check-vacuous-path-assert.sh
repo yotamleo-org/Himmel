@@ -63,8 +63,6 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# himmel-dev only: an adopter who vendored the repo never agreed to this
-# check and maintains their own test suites. Mirrors check-claude-md-budget.
 # shellcheck source=scripts/guardrails/lib.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/guardrails/lib.sh"
@@ -77,9 +75,6 @@ if [ "$rc" -eq 2 ]; then echo "→ vacuous-path-assert: cannot resolve repo root
 if [ "$#" -gt 0 ]; then
     files=("$@")
 else
-    # Tree walk: every git-tracked scripts/**/test-*.sh, mirroring
-    # run-shell-tests.sh's own `find -H ... -name 'test-*.sh'` discovery, then
-    # filtered to tracked paths so a scratch/untracked fixture is never scanned.
     tmp_list="$(mktemp "${TMPDIR:-/tmp}/vacuous-path-assert-list.XXXXXX")" || {
         echo "→ vacuous-path-assert: mktemp failed — fail-closed" >&2; exit 2
     }
@@ -102,60 +97,27 @@ for f in "${files[@]}"; do
     out="$(LC_ALL=C awk '
         function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 
-        # Parse the value of one NAME=value assignment starting at rest.
-        # Sets tv_val (the value), tv_rem (what follows it) and tv_pres (1
-        # when a verbatim PATH reference means the value can only ADD
-        # entries).
         function take_value(rest) {
             tv_val = ""; tv_rem = ""; tv_pres = 0
             if (match(rest, /^"\$\(.*\)"/)) {
-                # A quoted command substitution, e.g.
-                # PATH="$(scrub_path "$PATH" tool)" -- the greedy .*
-                # reaches the LAST )" on the line, so an inner quoted
-                # $PATH argument does not truncate the match early
-                # (the plain quoted-string branch
-                # below stops at that inner quote and silently misses
-                # this ambient scrub).
                 tv_val = substr(rest, RSTART, RLENGTH)
                 tv_rem = substr(rest, RSTART + RLENGTH)
                 tv_pres = 0
             } else if (match(rest, /^"[^"]*"/)) {
                 tv_val = substr(rest, RSTART, RLENGTH)
                 tv_rem = substr(rest, RSTART + RLENGTH)
-                # A $PATH/${PATH} reference only preserves the ORIGINAL
-                # entries when it sits at a complete path-component
-                # boundary (start/end of the value, or a colon) on both
-                # sides -- `"/nonexistent$PATH"` and `"${PATH}/suffix"`
-                # instead MERGE a bogus segment onto the first/last real
-                # entry with no colon between them, silently dropping it.
-                # This boundary requirement also
-                # resolves the round-2 codex-1 single-quote-literal gap:
-                # a single-quoted PATH assignment has a quote character
-                # immediately before the reference, which is not a
-                # boundary char either.
                 tv_pres = (tv_val ~ /(^|[:"])\$\{?PATH\}?([:"]|$)/)
             } else if (match(rest, /^\$\(.*\)/)) {
                 tv_val = substr(rest, RSTART, RLENGTH)
                 tv_rem = substr(rest, RSTART + RLENGTH)
-                # A command substitution (e.g. scrub_path) may REDUCE
-                # PATH even when it takes $PATH as an input argument --
-                # never treat this branch as preserving.
                 tv_pres = 0
             } else if (match(rest, /^[^ \t;]+/)) {
-                # An unquoted word ends at an unquoted `;` -- the command
-                # separator is not part of the value, so `PATH=/stub; cmd`
-                # leaves `; cmd` as the remainder.
                 tv_val = substr(rest, RSTART, RLENGTH)
                 tv_rem = substr(rest, RSTART + RLENGTH)
                 tv_pres = (tv_val ~ /(^|[:"])\$\{?PATH\}?([:"]|$)/)
             }
         }
 
-        # 1 when an `export` line assigns a non-preserving PATH among its
-        # operands and the statement ends cleanly (end of line, comment, `;`,
-        # `&&`, `||`); 0 otherwise. Each operand is NAME or NAME=value, so
-        # `export PATH=/stub OTHER=1` and `export OTHER=1 PATH=/stub` both
-        # count, while PATH_X is a different name.
         function export_scrubs(s,   name, hit) {
             sub(/^[ \t]*export[ \t]+/, "", s)
             hit = 0
@@ -175,12 +137,6 @@ for f in "${files[@]}"; do
         {
             line = $0
 
-            # ── Heredoc bodies are DATA, not code the enclosing shell runs
-            # ambiently -- a fixture inside a quoted heredoc can legitimately
-            # contain the exact vacuous shape under test without being a live
-            # assertion (a self-scan false positive: this
-            # detectors own test suite embeds such fixtures as heredoc
-            # bodies). Skip pattern A/B entirely while inside one.
             if (in_heredoc) {
                 term_check = line
                 if (heredoc_dash) { sub(/^\t+/, "", term_check) }
@@ -188,33 +144,22 @@ for f in "${files[@]}"; do
                 next
             }
 
-            # ── Detect an ambient PATH mutation (pattern A) ──────────────────
             isA = 0
             if (line ~ /^[ \t]*\(.*PATH=.*\)[ \t]*(#.*)?$/) {
-                # A one-line ( … ) subshell scopes the whole thing to itself.
                 isA = 0
             } else if (line ~ /^[ \t]*env[ \t]/) {
                 isA = 0
             } else if (line ~ /^[ \t]*export[ \t]/) {
-                # Every operand of the export is scanned, so a trailing
-                # `OTHER=1` (or PATH in a later position) cannot hide the
-                # scrub behind a leading operand.
                 isA = export_scrubs(line)
             } else if (match(line, /^[ \t]*PATH=/)) {
                 take_value(substr(line, RSTART + RLENGTH))
                 remainder = trim(tv_rem)
                 if (remainder == "" || remainder ~ /^#/ || remainder ~ /^;/ || remainder ~ /^(&&|\|\|)/) {
-                    # A verbatim $PATH / ${PATH} reference retained in the
-                    # assigned value means this assignment can only ADD
-                    # entries, never remove one -- no later assertions tool
-                    # lookup can be made vacuous by it (a tree-run
-                    # false positives: export PATH="$stub:$PATH" idioms).
                     if (!tv_pres) { isA = 1 }
                 }
             }
             if (isA) { lastA = NR }
 
-            # ── Detect an emptiness assertion (pattern B) ────────────────────
             if (lastA > 0 && line ~ /\[\[?[ \t]+-[zn][ \t]+"?\$\(/) {
                 if (line !~ /#[ \t]*vacuous-path-ok:/) {
                     printf "%s:%d: vacuous-path-assert: emptiness assertion after ambient PATH scrub at line %d\n", FILENAME, NR, lastA
@@ -222,20 +167,6 @@ for f in "${files[@]}"; do
                 }
             }
 
-            # ── Enter a heredoc: everything up to the matching terminator is
-            # DATA for the enclosing shell, not statements it runs. A
-            # commented mention (`# see: cat <<EOF`, or a trailing
-            # `echo ready # example: cat <<EOF`) is not a live redirect --
-            # without stripping the comment first, either shape would
-            # falsely open heredoc state and silently skip every real line
-            # after it, including the assertion this detector exists to
-            # catch (both whole-line and trailing). A here-string
-            # (`cat <<<EOF`) is a single self-contained expression, never a
-            # multi-line redirect -- its third `<` would otherwise let the
-            # `<<` half of the pattern match starting one character in,
-            # wrongly opening heredoc-skip state with no real terminator to
-            # ever close it. So strip any `<<<` run before the heredoc-open
-            # check, so only a genuine `<<`/`<<-` survives.
             hd_line = line
             sub(/(^[ \t]*|[ \t])#.*$/, "", hd_line)
             gsub(/<<</, "", hd_line)

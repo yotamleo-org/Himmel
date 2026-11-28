@@ -16,7 +16,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 tmpd="$(mktemp -d -t macos-matrix.XXXXXX)" || exit 1
 trap 'rm -rf "$tmpd"' EXIT
 
-# check_wf <workflow file>: prints one line per failed assertion, rc 1 if any.
 check_wf() {
   python3 -I - "$1" <<'PY'
 import sys, yaml
@@ -97,12 +96,9 @@ sys.exit(1 if bad else 0)
 PY
 }
 
-# 1. the real workflow.
 if out="$(check_wf "$WF")"; then ok "a suites dispatch is plan -> one named job and one failed-log artifact per suite; summary waits on all; full path kept"
 else bad "macos-cadence.yml: $out"; fi
 
-# 2. RED control: the workflow as it stood on main (554788c), jobs head copied
-# verbatim -- one `shell` job whose matrix shrinks to [1] and runs the whole list.
 old="$tmpd/old.yml"
 cat > "$old" <<'YML'
 jobs:
@@ -139,7 +135,6 @@ else
   esac
 fi
 
-# 3. the plan job's script, run for real: it splits, dedups, slugs and rejects.
 python3 -I - "$WF" "$tmpd/plan.sh" <<'PY'
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))

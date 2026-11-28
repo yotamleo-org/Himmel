@@ -4,7 +4,7 @@
 # promoted classes show before/after rates, stale proposals expire and re-fire, known-findings.json is untouched.
 set -uo pipefail
 
-grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }   # no pipeline: see test-cr-tune.sh (printf|grep -q under pipefail fails on a successful early match)
+grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/standards-cadence.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/sc-test.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
 fails=0
@@ -27,15 +27,12 @@ cat > "$tmp/kf.json" <<'EOF'
 EOF
 row() { printf '{"kind":"finding","ts":"%s","branch":"%s","head":"%s","model":"m","finding_id":"%s","file":"%s","verdict":"agreed","text":"%s"}\n' "$@"; }
 {
-  # jq-bool: 3 real findings over 3 branches inside the window
   row 2026-10-15T10:00:00Z b1 aaaaaaa f1 scripts/a.sh "jq swallows false"
   row 2026-10-16T10:00:00Z b2 bbbbbbb f2 scripts/b.sh "jq swallows false again"
   row 2026-10-17T10:00:00Z b3 ccccccc f3 scripts/c.sh "jq alternative"
-  # stub-fidelity (human->prompt): 3 across 2 branches
   row 2026-10-15T11:00:00Z b1 aaaaaaa s1 scripts/a.sh "stub fidelity"
   row 2026-10-16T11:00:00Z b2 bbbbbbb s2 scripts/b.sh "stub fidelity"
   row 2026-10-17T11:00:00Z b2 ccccccc s3 scripts/c.sh "stub over-verification"
-  # fence-lang (prompt->advisory): 3 across 2 branches
   row 2026-10-15T12:00:00Z b1 aaaaaaa g1 docs/a.md "fence without lang"
   row 2026-10-16T12:00:00Z b2 bbbbbbb g2 docs/b.md "fence without lang"
   row 2026-10-17T12:00:00Z b2 ccccccc g3 docs/c.md "fence no lang"
@@ -56,7 +53,6 @@ cp "$tmp/kf.json" "$tmp/kf.before.json"
 
 run() { HANDOVER_DIR="$tmp/handovers" KNOWN_FINDINGS_FILE="$tmp/kf.json" CR_LEDGER="$tmp/ledger.jsonl" STANDARDS_CADENCE_TODAY="$1" bash "$SCRIPT" --since 7d 2>&1; }
 
-# RED today: no script, so no file and no target
 out="$(run "$TODAY")"; rc=$?
 check "run: exit 0" "$rc" "0"
 f="$tmp/handovers/cr-tune/proposals-$TODAY.md"
@@ -79,7 +75,6 @@ contains "file: findings after promotion with no baseline are not falling" "$bod
 contains "stdout: prints the written path"              "$out" "$f"
 check "known-findings.json untouched" "$(cmp -s "$tmp/kf.json" "$tmp/kf.before.json" && echo same)" "same"
 
-# Expiry: a 20-day-old file whose class still recurs re-fires; one whose class stopped recurring expires.
 mkdir -p "$tmp/handovers/cr-tune"
 printf '# CR standards proposals 2026-09-29\nproposed: 2026-09-29\nexpires: 2026-10-13\n\n## Proposals\n- [jq-bool] target: lint or check\n- [quiet-class] target: lint or check\n- [promoted-ok] target: lint or check\n' > "$tmp/handovers/cr-tune/proposals-2026-09-29.md"
 run "$TODAY" > /dev/null; check "expiry: rerun exits 0" "$?" "0"
@@ -93,19 +88,16 @@ run "$TODAY" > /dev/null; check "expiry: second rerun exits 0" "$?" "0"
 contains "expiry: an unexpired proposal is not re-listed" "$(cat "$f")" "EXPIRED [quiet-class] first proposed 2026-09-29"
 not_contains "expiry: a 4-day-old proposal is not expired" "$(cat "$f")" "first proposed 2026-10-15"
 
-# A same-day file written by /cr-tune step 4 is never overwritten
 rm -f "$f"; printf '# hand-written cr-tune proposals\n' > "$f"
 run "$TODAY" > /dev/null; check "clobber: rerun exits 0" "$?" "0"
 check "clobber: foreign same-day file kept" "$(cat "$f")" "# hand-written cr-tune proposals"
 [ -f "$tmp/handovers/cr-tune/proposals-$TODAY-standards.md" ] && echo "ok - cadence wrote the -standards sibling" || { echo "FAIL - sibling file missing"; fails=$((fails+1)); }
 
-# ...nor a foreign -standards sibling
 sib="$tmp/handovers/cr-tune/proposals-$TODAY-standards.md"
 printf '# hand-written sibling\n' > "$sib"
 run "$TODAY" > /dev/null; check "clobber: foreign sibling makes the run exit 2" "$?" "2"
 check "clobber: foreign sibling kept" "$(cat "$sib")" "# hand-written sibling"
 
-# Usage contract
 out="$(HANDOVER_DIR="$tmp/handovers" bash "$SCRIPT" --since 7x 2>&1)"; rc=$?
 check "usage: bad --since exits 2" "$rc" "2"
 out="$(HANDOVER_DIR="$tmp/handovers" bash "$SCRIPT" --bogus 2>&1)"; rc=$?

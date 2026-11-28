@@ -12,7 +12,7 @@ if [ "${1:-}" = --part ]; then
     shift 2
 fi
 _rounds_part() { [ "$rounds_part" = "$1" ]; }
-_TK='HIMMEL-'
+_TK='ACME-'
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -21,7 +21,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fails=0
-# the fixture's verdict writer refuses a verdict without the judge's model and effort
 export HIMMEL_VERDICT_MODEL=test-model HIMMEL_VERDICT_EFFORT=high
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
@@ -47,18 +46,14 @@ cp "$HERE/note-polish.sh" "$fx/scripts/cr/note-polish.sh"
 cp "$HERE/ledger-append.sh" "$fx/scripts/cr/ledger-append.sh"
 cp "$HERE/write-verdicts.sh" "$fx/scripts/cr/write-verdicts.sh"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
-# Gate 4f reads its scope from blast-scope.cjs beside the script; without it the gate refuses closed.
 cp "$HERE/blast-scope.cjs" "$fx/scripts/cr/blast-scope.cjs"
 cp "$HERE/ledger-amend-auth.js" "$fx/scripts/cr/ledger-amend-auth.js"
 cp "$HERE/known-findings.sh" "$HERE/known-findings.json" "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"
-# Every chokepoint fails closed without its seam-guard lib.
 cp "$HERE/../lib/chokepoint-seam-guard.sh" "$fx/scripts/lib/chokepoint-seam-guard.sh"
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../lib/load-dotenv.sh" "$fx/scripts/lib/load-dotenv.sh"
 cp "$HERE/../lib/shared-branch-lock.sh" "$fx/scripts/lib/shared-branch-lock.sh"
 cp "$HERE/../lib/go-gate.sh" "$fx/scripts/lib/go-gate.sh"
-# review-round reads GitHub through the second, read-only token. The
-# fixture carries the router and a fixture .env root; only that token is visible.
 cp "$HERE/../lib/gh-read.sh" "$fx/scripts/lib/gh-read.sh"
 for fx_lib in project-mode.sh ticket-status.sh required-checks.sh prim.sh status-marker.sh; do
     cp "$HERE/../lib/$fx_lib" "$fx/scripts/lib/$fx_lib"
@@ -248,8 +243,6 @@ write_real_marker() {
 }
 if _rounds_part a; then
 
-# Removing residual creation, choosing the wrong parent/class, or clearing the
-# marker after a failed create must fail these recovery checks.
 install_clear_stub
 mkdir -p "$fx/scripts/jira/dist"
 cp "$HERE/deferred-ticket-body.md" "$fx/scripts/cr/deferred-ticket-body.md"
@@ -279,11 +272,11 @@ if (process.argv[2] === 'create' && !process.argv.includes('--new-reason')) {
         .map((l) => JSON.parse(l))
         .some((a) => a[0] === 'create' && a[a.indexOf('--residual-of') + 1] === parent);
     if (sibling === '1' || (sibling === 'log' && earlier)) {
-        console.error('Refused: HIMMEL-9499 is an open residual linked to ' + parent + ', so this create would repeat it. Nothing was filed. Pass --new-reason to file it anyway.');
+        console.error('Refused: ACME-9499 is an open residual linked to ' + parent + ', so this create would repeat it. Nothing was filed. Pass --new-reason to file it anyway.');
         process.exit(1);
     }
 }
-console.log('Created HIMMEL-9500');
+console.log('Created ACME-9500');
 STUB
 recovery_repo="$tmp/residual-repo"
 mkdir -p "$recovery_repo"
@@ -303,26 +296,24 @@ mkdir -p "$recovery_git/cr-review-rounds" "$recovery_git/cr-pending"
 printf '4\n' > "$recovery_git/cr-review-rounds/recovery.round"
 printf '%s %s fix\n' "$recovery_head" "$recovery_head" > "$recovery_git/cr-review-rounds/recovery.delta"
 recovery_log="$tmp/residual-jira.log"
-# A hardening finding with no recorded fu_why fails closed: no ticket is filed, the marker stays pending.
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"imp","fu_class":"hardening","class":"reader-allowlist","artifact":"spec","perspective":"on"}\n' \
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 : > "$recovery_log"
 nowhy_rc=0
-nowhy_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' \
+nowhy_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" 2>&1)" || nowhy_rc=$?
 assert_eq "$nowhy_rc" 6 "hardening recovery without fu_why fails closed"
 assert_has "$nowhy_out" "--fu-why <" "hardening recovery without fu_why names the --fu-why recovery"
 assert_eq "$(cat "$recovery_log")" "" "hardening recovery without fu_why files nothing"
 if [ -e "$recovery_git/cr-pending/recovery" ]; then pass "hardening recovery without fu_why leaves the marker pending"; else fail "hardening recovery without fu_why leaves the marker pending"; fi
-# with a valid fu_why but no named override, hardening files nothing either.
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"imp","fu_class":"hardening","fu_why":"no-check","class":"reader-allowlist","artifact":"spec","perspective":"on"}\n' \
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 : > "$recovery_log"
 noov_rc=0
-noov_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' \
+noov_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" 2>&1)" || noov_rc=$?
 assert_eq "$noov_rc" 6 "9498 hardening recovery without --fu-override fails closed"
@@ -331,7 +322,7 @@ assert_eq "$(cat "$recovery_log")" "" "9498 hardening recovery without --fu-over
 assert_lacks "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"verdict":"deferred"' "9498 hardening recovery without --fu-override writes no deferral"
 if [ -e "$recovery_git/cr-pending/recovery" ]; then pass "9498 hardening recovery without --fu-override leaves the marker pending"; else fail "9498 hardening recovery without --fu-override leaves the marker pending"; fi
 noov_bad_rc=0
-(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' \
+(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" --fu-override 'because I said so' >/dev/null 2>&1) || noov_bad_rc=$?
 assert_eq "$noov_bad_rc" 6 "9498 hardening recovery with an unnamed override fails closed"
@@ -339,17 +330,16 @@ assert_eq "$(cat "$recovery_log")" "" "9498 hardening recovery with an unnamed o
 assert_has "$noov_out" "jira link <PR ticket> <plain ticket>" "9498 the refusal names the jira link recovery for a plain ticket"
 for bad_override in because-i-said-so decision-abc decision-762x judge-1 DU-j3603 du-j3603-4; do
     bad_rc=0
-    bad_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' \
+    bad_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' \
         RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
         --branch recovery --head "$recovery_head" --fu-override "$bad_override" 2>&1)" || bad_rc=$?
     assert_eq "$bad_rc" 6 "9498 an override of the wrong shape ($bad_override) fails closed"
     assert_has "$bad_out" "jira link <PR ticket> <plain ticket>" "9498 the refusal for $bad_override names the jira link recovery"
     assert_eq "$(cat "$recovery_log")" "" "9498 an override of the wrong shape ($bad_override) files nothing"
 done
-# A CLI build from before --fu-override rejects the flag: defer fails closed with the CLI's message, once.
 : > "$recovery_log"
 old_rc=0
-old_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' RECOVERY_JIRA_OLD=1 \
+old_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' RECOVERY_JIRA_OLD=1 \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" --fu-override decision-762 2>&1)" || old_rc=$?
 assert_eq "$old_rc" 6 "9498 an older CLI build that rejects --fu-override fails closed, it does not loop"
@@ -358,13 +348,12 @@ assert_has "$old_out" "--defer-to <ticket>" "9498 the older-CLI failure names th
 assert_eq "$(wc -l < "$recovery_log" | tr -d ' ')" 1 "9498 the older CLI is asked once"
 assert_lacks "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"verdict":"deferred"' "9498 the older-CLI failure writes no deferral"
 if [ -e "$recovery_git/cr-pending/recovery" ]; then pass "9498 the older-CLI failure leaves the marker pending"; else fail "9498 the older-CLI failure leaves the marker pending"; fi
-# An invalid recorded fu_why yields to a valid supplied --fu-why.
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"imp","fu_class":"hardening","fu_why":"bogus","class":"reader-allowlist","artifact":"spec","perspective":"on"}\n' \
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 : > "$recovery_log"
 badwhy_rc=0
-(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' \
+(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" --fu-why no-check --fu-override decision-762 >/dev/null 2>&1) || badwhy_rc=$?
 assert_eq "$badwhy_rc" 0 "hardening recovery with an invalid recorded fu_why takes the supplied --fu-why"
@@ -379,7 +368,7 @@ for recovery_spec in 'sug polish' 'imp hardening'; do
     printf 'pending\n' > "$recovery_git/cr-pending/recovery"
     : > "$recovery_log"
     recovery_rc=0
-    recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up [HIMMEL-456]' \
+    recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up [ACME-456]' \
         RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
         --branch recovery --head "$recovery_head" ${recovery_why[@]+"${recovery_why[@]}"} 2>&1)" || recovery_rc=$?
     assert_eq "$recovery_rc" 0 "$recovery_class recovery dispositions without a supplied ticket"
@@ -388,12 +377,11 @@ for recovery_spec in 'sug polish' 'imp hardening'; do
         assert_has "$recovery_args" '"--fu-why","no-check"' "hardening recovery passes --fu-why to the residual verb"
         assert_has "$recovery_args" '"--fu-override","decision-762"' "9498 hardening recovery passes the named override to the residual verb"
         assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"fu_why":"no-check"' "hardening recovery records fu_why on the amend"
-        assert_has "$recovery_args" '"--residual-of","HIMMEL-123"' "$recovery_class recovery uses the first PR-title key"
+        assert_has "$recovery_args" '"--residual-of","ACME-123"' "$recovery_class recovery uses the first PR-title key"
         assert_has "$recovery_args" "\"--fu-class\",\"$recovery_class\"" "$recovery_class recovery delegates follow-up routing"
         assert_has "$recovery_args" '"--class","reader-allowlist"' "$recovery_class recovery preserves the finding class"
-        assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"deferred_to":"HIMMEL-9500"' "$recovery_class recovery records the created ticket"
+        assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"deferred_to":"ACME-9500"' "$recovery_class recovery records the created ticket"
     else
-        # a polish Suggestion files nothing. The row is amended deferred with no ticket and the marker clears.
         assert_eq "$recovery_args" "" "9498 polish recovery asks the residual verb for nothing"
         assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"verdict":"deferred"' "9498 polish recovery records a deferred verdict"
         assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"fu_class":"polish"' "9498 polish recovery records the polish class"
@@ -403,7 +391,6 @@ for recovery_spec in 'sug polish' 'imp hardening'; do
     if [ -e "$recovery_git/cr-pending/recovery" ]; then fail "$recovery_class recovery clears the marker"; else pass "$recovery_class recovery clears the marker"; fi
     assert_lacks "$recovery_out" 'create --type Task' "$recovery_class recovery does not print a raw-create command"
 done
-# A noted polish row is already dispositioned: a rerun after the amend persisted is idempotent and still clears.
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"sug","fu_class":"polish","class":"reader-allowlist","artifact":"spec","perspective":"on"}\n' \
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
@@ -411,14 +398,13 @@ for note_pass in first rerun; do
     printf 'pending\n' > "$recovery_git/cr-pending/recovery"
     : > "$recovery_log"
     note_rc=0
-    (cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
+    (cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
         bash "$fx/scripts/cr/review-round.sh" defer --branch recovery --head "$recovery_head" >/dev/null 2>&1) || note_rc=$?
     assert_eq "$note_rc" 0 "9498 a polish-only round finishes on the $note_pass defer"
     if [ -e "$recovery_git/cr-pending/recovery" ]; then fail "9498 the $note_pass polish-only defer clears the marker"; else pass "9498 the $note_pass polish-only defer clears the marker"; fi
     assert_eq "$(wc -c < "$recovery_log" | tr -d ' ')" 0 "9498 the $note_pass polish-only defer never reaches Jira"
 done
 assert_eq "$(grep -c '"kind":"amend"' "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')" 1 "9498 the rerun of a polish-only defer adds no second amend"
-# A hand-written polish amend with any other reason does not count as noted: in a delta round the Suggestion still blocks.
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"sug","fu_class":"polish","class":"reader-allowlist","artifact":"spec","perspective":"on"}\n' \
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 CR_LEDGER="$recovery_git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
@@ -427,7 +413,7 @@ CR_LEDGER="$recovery_git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-app
     --reason 'hand-written polish amend' >/dev/null 2>&1 || fail "9498 seed a hand-written polish amend"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 hand_rc=0
-(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
+(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
     bash "$fx/scripts/cr/review-round.sh" defer --branch recovery --head "$recovery_head" >/dev/null 2>&1) || hand_rc=$?
 assert_eq "$hand_rc" 4 "9498 a hand-written polish amend with another reason still blocks in a delta round"
 if [ -e "$recovery_git/cr-pending/recovery" ]; then pass "9498 the hand-written polish amend leaves the marker pending"; else fail "9498 the hand-written polish amend leaves the marker pending"; fi
@@ -439,7 +425,7 @@ delta_row() {
         --set verdict="$4" --reason "9892 $1 fixture" >/dev/null 2>&1 || fail "9892 $1 seed the $4 amend"
     printf 'pending\n' > "$recovery_git/cr-pending/recovery"
     delta_rc=0
-    (cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
+    (cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] follow-up' RECOVERY_JIRA_LOG="$recovery_log" \
         bash "$fx/scripts/cr/review-round.sh" defer --branch recovery --head "$recovery_head" >/dev/null 2>&1) || delta_rc=$?
     delta_amends="$(grep -c '"kind":"amend"' "$recovery_git/cr-critic-scores.jsonl" || true)"
 }
@@ -456,25 +442,24 @@ assert_eq "$delta_amends" 1 "9892 C3d writes nothing beyond the seeded amend"
 delta_row C3e imp escape disproved
 assert_eq "$delta_rc" 0 "9892 C3e the same escape-class Important disproved exits 0"
 assert_eq "$delta_amends" 1 "9892 C3e writes nothing beyond the seeded amend"
-# A missing class is recorded in the body, never invented as a class label.
 printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-unclassified","severity":"imp","fu_class":"hardening","fu_why":"no-check","text":"- [critic-unclassified]: a gap [a.sh:3]"}\n' \
     "$recovery_head" > "$recovery_git/cr-critic-scores.jsonl"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 : > "$recovery_log"
 recovery_rc=0
-recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] recovery' \
+recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] recovery' \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" --fu-override decision-762 2>&1)" || recovery_rc=$?
 assert_eq "$recovery_rc" 0 "classless recovery files without inventing a class label"
 assert_lacks "$(cat "$recovery_log")" '"--class"' "classless recovery omits the class option"
 assert_has "$(cat "$recovery_log.body")" 'class: unclassified' "classless recovery records classification in the body"
 assert_has "$(cat "$recovery_log.body")" '- [critic-unclassified]: a gap [a.sh:3]' "8425 a per-finding residual body carries the finding's text and location"
-assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"deferred_to":"HIMMEL-9500"' "classless recovery records the created ticket"
+assert_has "$(cat "$recovery_git/cr-critic-scores.jsonl")" '"deferred_to":"ACME-9500"' "classless recovery records the created ticket"
 if [ -e "$recovery_git/cr-pending/recovery" ]; then fail "classless recovery clears the marker"; else pass "classless recovery clears the marker"; fi
 
 for recovery_failure in create-failed no-parent; do
     recovery_class_id=reader-allowlist
-    recovery_title='fix: [HIMMEL-123] recovery'
+    recovery_title='fix: [ACME-123] recovery'
     recovery_create_fail=0
     case "$recovery_failure" in
         create-failed) recovery_create_fail=1 ;;
@@ -502,7 +487,7 @@ for recovery_sib_id in critic-1 critic-2; do
         "$recovery_head" "$recovery_sib_id"
 done > "$recovery_git/cr-critic-scores.jsonl"
 recovery_rc=0
-recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] recovery' RECOVERY_JIRA_SIBLING=log \
+recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] recovery' RECOVERY_JIRA_SIBLING=log \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" --fu-override decision-762 2>&1)" || recovery_rc=$?
 assert_eq "$recovery_rc" 0 "11016 per-finding sibling files both findings ($recovery_out)"
@@ -514,25 +499,23 @@ if [ -e "$recovery_git/cr-pending/recovery" ]; then fail "11016 per-finding sibl
 recovery_lines="$(wc -l < "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')"
 printf 'pending\n' > "$recovery_git/cr-pending/recovery"
 recovery_rc=0
-recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [HIMMEL-123] recovery' RECOVERY_JIRA_SIBLING=log \
+recovery_out="$(cd "$recovery_repo" && GH_PR_TITLE='fix: [ACME-123] recovery' RECOVERY_JIRA_SIBLING=log \
     RECOVERY_JIRA_LOG="$recovery_log" bash "$fx/scripts/cr/review-round.sh" defer \
     --branch recovery --head "$recovery_head" --fu-override decision-762 2>&1)" || recovery_rc=$?
 assert_eq "$recovery_rc" 0 "11016 per-finding sibling rerun succeeds ($recovery_out)"
 assert_eq "$(grep -c '"create"' "$recovery_log" | tr -d ' ')" 2 "11016 per-finding sibling rerun files no further residual"
 assert_eq "$(wc -l < "$recovery_git/cr-critic-scores.jsonl" | tr -d ' ')" "$recovery_lines" "11016 per-finding sibling rerun writes no new amend"
-# The early close: a Suggestions-only count of 2 or 3 closes the loop on a
-# PR whose diff touches no pattern in the default branch's ci-trust-paths.txt.
 rm -f "$recovery_git/cr-review-rounds/recovery.delta"
 GH_TRUST_LIST="$HERE/../ci/ci-trust-paths.txt" GH_PR_HEAD="$recovery_head"
 export GH_TRUST_LIST GH_PR_HEAD
 early_reason='Suggestion deferred: a Suggestions-only round 2 or later closes the review loop on a PR that touches no CI trust path.'
-early_run() { # early_run <round> <pr files> <ledger rows> <env assignment>
+early_run() {
     printf '%s\n' "$1" > "$recovery_git/cr-review-rounds/recovery.round"
     printf '%s' "$3" > "$recovery_git/cr-critic-scores.jsonl"
     printf 'pending\n' > "$recovery_git/cr-pending/recovery"
     early_rc=0
     early_out="$(cd "$recovery_repo" && env GH_PR_FILES="$2" "$4" \
-        bash "$fx/scripts/cr/review-round.sh" defer --branch recovery --head "$recovery_head" --defer-to HIMMEL-9600 2>&1)" || early_rc=$?
+        bash "$fx/scripts/cr/review-round.sh" defer --branch recovery --head "$recovery_head" --defer-to ACME-9600 2>&1)" || early_rc=$?
     early_ledger="$(cat "$recovery_git/cr-critic-scores.jsonl")"
 }
 early_sug="$(printf '{"kind":"finding","branch":"recovery","head":"%s","finding_id":"critic-1","severity":"sug","class":"reader-allowlist"}' "$recovery_head")"$'\n'
@@ -541,15 +524,10 @@ early_marker() { if [ -e "$recovery_git/cr-pending/recovery" ]; then printf kept
 for early_round in 2 3; do
     early_run "$early_round" 'docs/guide/x.md' "$early_sug" GH_X=1
     assert_eq "$early_rc" 0 "7345 a non-trust PR at round $early_round with only Suggestions closes the loop ($early_out)"
-    assert_has "$early_ledger" '"deferred_to":"HIMMEL-9600"' "7345 round $early_round early close defers the Suggestion to the follow-up ticket"
+    assert_has "$early_ledger" '"deferred_to":"ACME-9600"' "7345 round $early_round early close defers the Suggestion to the follow-up ticket"
     assert_has "$early_ledger" "\"reason\":\"$early_reason\"" "7345 round $early_round early close records the early-close reason"
     assert_eq "$(early_marker)" cleared "7345 round $early_round early close clears the marker"
 done
-# the early close reads the PR (gh pr list --head) and the repo; with the main
-# token spent both ride the read token. The trust list read inside lib/go-gate.sh
-# (trust_path_check, `api .../contents/scripts/ci/ci-trust-paths.txt`) is the merge gate's
-# own and still uses the main token (a follow-up ticket), so the close itself may end refused here:
-# the row pins review-round's reads, not the verdict.
 spent_log="$tmp/spent-early.log"
 : > "$spent_log"
 GH_CALL_LOG="$spent_log"; export GH_CALL_LOG
@@ -558,8 +536,6 @@ unset GH_CALL_LOG
 assert_has "$(cat "$spent_log")" 'read pr list --head recovery' "8644 the early close resolves the PR on the read token"
 assert_has "$(cat "$spent_log")" 'read repo view' "8644 the early close reads the repo on the read token"
 assert_eq "$(grep '^main ' "$spent_log" | grep -v 'ci-trust-paths.txt' | cut -c1-120 | tr '\n' ';')" "" "8644 no early-close read of review-round ran on the main token"
-# trust_path_check answers a hit only from an anchor checkout at its origin's
-# HEAD, so the fixture anchor is one for this row.
 git -C "$fx" -c init.defaultBranch=main init -q
 git -C "$fx" -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q --allow-empty -m anchor
 git -c init.defaultBranch=main init -q --bare "$tmp/fx-origin.git"
@@ -581,8 +557,6 @@ early_run 2 'docs/guide/x.md' "$early_sug$early_crit" GH_X=1
 assert_eq "$early_rc" 4 "7345 a round-2 non-trust PR with an open Critical does not close early ($early_out)"
 assert_lacks "$early_ledger" '"verdict":"deferred"' "7345 an open Critical at round 2 defers nothing"
 assert_eq "$(early_marker)" kept "7345 an open Critical at round 2 keeps the marker"
-# 8425: with no open PR the local trust mode answers; this repo has no main
-# branch to read the list from, so the check refuses and the cap holds.
 early_run 2 'docs/guide/x.md' "$early_sug" GH_PR_NONE=1
 assert_eq "$early_rc" 2 "8425 a no-PR branch whose default branch has no trust list does not close early"
 assert_has "$early_out" 'a trust-path answer of none for branch recovery, and the check said: refused list cannot read branch main' "8425 the no-PR refusal comes from the local trust check ($early_out)"
@@ -605,9 +579,6 @@ for early_ref_file in 40-step4-crosscheck.md 48-step4.8-threads.md 50-step5-deci
 done
 assert_has "$early_ref" 'ci-trust-paths.txt' "7345 the early close names the trust-path exclusion"
 
-# A Suggestion-only first round closes early. Any gh answer
-# but exactly one open PR takes trust_path_check's local-git mode, which reads
-# the trust list from the default branch (main), never from the branch.
 rl1_repo="$tmp/rl1-repo"
 mkdir -p "$rl1_repo"
 (
@@ -621,25 +592,25 @@ mkdir -p "$rl1_repo"
     printf 'base\n' > docs/guide/x.md
     printf 'base\n' > scripts/cr/review-round.sh
     git add -A
-    git commit -q -m 'chore: [HIMMEL-1] base'
+    git commit -q -m 'chore: [ACME-1] base'
     git checkout -q -b feat/rl1
     printf 'one\n' >> docs/guide/x.md
-    git commit -q -am 'feat: [HIMMEL-700] first change'
+    git commit -q -am 'feat: [ACME-700] first change'
     printf 'two\n' >> docs/guide/x.md
-    git commit -q -am 'fix: [HIMMEL-800] second change'
+    git commit -q -am 'fix: [ACME-800] second change'
     git checkout -q -b feat/rl1-onekey main
     printf 'one\n' >> docs/guide/x.md
-    git commit -q -am 'feat: [HIMMEL-900] the only key'
+    git commit -q -am 'feat: [ACME-900] the only key'
     git checkout -q -b feat/rl1-nokey main
     printf 'one\n' >> docs/guide/x.md
     git commit -q -am 'chore: no ticket key'
     git checkout -q -b feat/rl1-trust main
     printf 'one\n' >> scripts/cr/review-round.sh
-    git commit -q -am 'feat: [HIMMEL-700] trust change'
+    git commit -q -am 'feat: [ACME-700] trust change'
     git checkout -q -b feat/rl1-exempt feat/rl1-trust
     grep -v -e '^\^scripts/ci/$' -e '^\^scripts/cr/(write-verdicts' scripts/ci/ci-trust-paths.txt > list.tmp
     mv list.tmp scripts/ci/ci-trust-paths.txt
-    git commit -q -am 'feat: [HIMMEL-700] drop my own trust patterns'
+    git commit -q -am 'feat: [ACME-700] drop my own trust patterns'
 ) || { printf 'FAIL - rl1 fixture setup\n' >&2; exit 1; }
 rl1_git="$rl1_repo/.git"
 rl1_log="$tmp/rl1-jira.log"
@@ -650,7 +621,7 @@ rl1_sug='{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"critic-
 rl1_crit='{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"critic-3","severity":"crit","class":"reader-allowlist"}
 '
 rl1_flags=(--fu-override decision-762)
-rl1_run() { # rl1_run <branch> <round> <ledger rows> [<env assignment>...]
+rl1_run() {
     rl1_branch="$1"
     git -C "$rl1_repo" checkout -q "$rl1_branch"
     rl1_head="$(git -C "$rl1_repo" rev-parse HEAD)"
@@ -684,7 +655,6 @@ assert_eq "$rl1_rc" 0 "8425 a second early close on the branch succeeds ($rl1_ou
 assert_eq "$(rl1_creates)" 0 "9498 two polish-only closes on one branch file no ticket"
 assert_eq "$(wc -c < "$rl1_log" | tr -d ' ')" 0 "9498 a second polish-only close does not comment on a ticket either"
 assert_eq "$(rl1_marker)" cleared "9498 the second polish-only close clears the marker"
-# A rerun after the amend persisted but the marker came back: the noted row is already dispositioned, and a non-delta round still clears.
 printf 'pending\n' > "$rl1_git/cr-pending/$rl1_branch"
 rl1_rerun_rc=0
 (cd "$rl1_repo" && env RECOVERY_JIRA_LOG="$rl1_log" GH_PR_NONE=1 \
@@ -756,7 +726,7 @@ for rl1_v in agreed conflict unaddressed deferred; do
 done
 
 i9_note_reason='Polish finding noted in the PR body: no ticket filed (decisions 746, 762).'
-i9_pr='GH_PR_JSON=[{"title":"fix: [HIMMEL-123] x"}]'
+i9_pr='GH_PR_JSON=[{"title":"fix: [ACME-123] x"}]'
 i9_f() { printf '{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"%s","severity":"%s","class":"reader-allowlist","file":"docs/guide/x.md","line":1,"text":"- [%s]: a 9511 finding [docs/guide/x.md:1]"%s}\n' "$1" "$2" "$1" "${3:+,$3}"; }
 i9_a() { printf '{"kind":"amend","branch":"@BR@","target_head":"@HEAD@","finding_id":"%s","artifact":"diff","perspective":"off","set":{%s}}\n' "$1" "$2"; }
 i9_calls() { { grep -c "^\[\"$1\"" "$2" || true; } | tr -d ' '; }
@@ -770,7 +740,7 @@ i9_delta() {
     : > "$recovery_log"
     shift
     i9_rc=0
-    i9_out="$(cd "$recovery_repo" && env JIRA_PROJECT_KEY=HIMMEL GH_PR_TITLE='fix: [HIMMEL-123] x' RECOVERY_JIRA_LOG="$recovery_log" \
+    i9_out="$(cd "$recovery_repo" && env JIRA_PROJECT_KEY=HIMMEL GH_PR_TITLE='fix: [ACME-123] x' RECOVERY_JIRA_LOG="$recovery_log" \
         bash "$fx/scripts/cr/review-round.sh" defer --branch recovery --head "$recovery_head" "$@" 2>&1 </dev/null)" || i9_rc=$?
     i9_ledger="$(cat "$recovery_git/cr-critic-scores.jsonl")"
 }
@@ -781,7 +751,7 @@ i9_gh_log="$tmp/9511-gh.log"
 i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' JIRA_PROJECT_KEY=HIMMEL "$i9_pr" GH_CALL_LOG="$i9_gh_log"
 assert_eq "$rl1_rc" 0 "9511 I1 a noted polish row exits 0 ($rl1_out)"
 assert_eq "$(i9_calls comment "$rl1_log")" 1 "9511 I1 a noted polish row has a polish-noted comment on the PR ticket"
-assert_has "$(cat "$rl1_log")" '["comment","HIMMEL-123","--comment-file"' "9511 I1 the note goes on the PR title's ticket"
+assert_has "$(cat "$rl1_log")" '["comment","ACME-123","--comment-file"' "9511 I1 the note goes on the PR title's ticket"
 assert_has "$(cat "$rl1_log.comment" 2>/dev/null)" "polish-noted: feat/rl1 $rl1_head" "9511 I1 the note's line 1 names the branch and head"
 assert_has "$(cat "$rl1_log.comment" 2>/dev/null)" '- critic-1 docs/guide/x.md:1 [sug, class default]: - [critic-1]: a 9511 finding' "9511 I1 the note names critic-1"
 assert_has "$(cat "$i9_gh_log")" 'read pr list --head feat/rl1 --state open --json title -q .[].title' "9511 I1 the note's PR lookup rides the read token"
@@ -791,7 +761,7 @@ printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$rl1_repo/.env"
 i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' "$i9_pr"
 rm -f "$rl1_repo/.env"
 assert_eq "$rl1_rc" 0 "9511 I1 the key only in .env exits 0 ($rl1_out)"
-assert_has "$(cat "$rl1_log")" '["comment","HIMMEL-123","--comment-file"' "9511 I1 the key only in .env still posts the note"
+assert_has "$(cat "$rl1_log")" '["comment","ACME-123","--comment-file"' "9511 I1 the key only in .env still posts the note"
 
 rl1_flags=(--fu-override decision-762)
 i9_run feat/rl1 2 "$(i9_f critic-8 imp)"$'\n'"$(i9_a critic-8 '"pre_existing":true')"$'\n'"$(i9_a critic-8 '"fu_class":"hardening","fu_why":"no-check"')"$'\n'"$(i9_f critic-1 sug)"$'\n' \
@@ -887,10 +857,10 @@ i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' TRACKER=bogus
 assert_eq "$rl1_rc" 6 "9511 D4 a tracker resolver error exits 6 ($rl1_out)"
 assert_eq "$(i9_amends "$rl1_ledger")" 0 "9511 D4 a tracker resolver error amends nothing"
 
-rl1_flags=(--defer-to HIMMEL-456)
+rl1_flags=(--defer-to ACME-456)
 i9_run feat/rl1 1 "$(i9_f critic-1 sug)"$'\n' JIRA_PROJECT_KEY=HIMMEL "$i9_pr"
 assert_eq "$rl1_rc" 0 "9511 D4 a --defer-to run exits 0 ($rl1_out)"
-assert_has "$rl1_ledger" '"deferred_to":"HIMMEL-456"' "9511 D4 a --defer-to run attaches the row to HIMMEL-456"
+assert_has "$rl1_ledger" '"deferred_to":"ACME-456"' "9511 D4 a --defer-to run attaches the row to ACME-456"
 assert_eq "$(i9_calls comment "$rl1_log")" 0 "9511 D4 a --defer-to run posts no polish note"
 
 rl1_flags=()
@@ -912,10 +882,6 @@ rl1_flags=(--fu-override decision-762)
 rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
 : > "$rl1_log"
 
-# I1 and I4: only the structured pre_existing field (an amend row
-# the tagger writes) lets defer defer an Important, at rounds 2 and 3, to the
-# branch's batch residual. A Critical never is, and an Important whose text
-# merely says [pre-existing] still blocks.
 rl1_pre_reason='Important finding deferred: the cited code is older than this PR (tagged pre-existing).'
 rl1_pre_imp='{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"critic-8","severity":"imp","class":"reader-allowlist","text":"- [critic-8]: old helper ignores errors [docs/guide/x.md:1]"}
 '
@@ -924,13 +890,9 @@ rl1_reached_before="$(rl1_reached)"
 rl1_run feat/rl1 3 "$rl1_sug$rl1_fixed_imp"$'\n'"$(rl1_pre_amend critic-6)"$'\n'
 rl1_assert_settled_defer "9892 R1p a fixed pre-existing-tagged Important plus declined Suggestions at round 3"
 assert_eq "$(rl1_amends_for critic-6)" 2 "9892 R1p critic-6 keeps only its seeded fixed and pre_existing amends"
-# The adjudicator's own class for the finding (and, for hardening, its fu_why).
-# The leading newline keeps it a row of its own after a $(...) that lost its last one.
 rl1_class_amend() { printf '\n{"kind":"amend","branch":"@BR@","target_head":"@HEAD@","finding_id":"%s","artifact":"diff","perspective":"off","set":{"fu_class":"%s"%s}}\n' "$1" "$2" "${3:+,\"fu_why\":\"$3\"}"; }
 rl1_text_imp='{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"critic-9","severity":"imp","class":"reader-allowlist","text":"- [critic-9]: [pre-existing] old helper ignores errors [pre-existing] [docs/guide/x.md:1]"}
 '
-# an Important classed polish cannot be noted without a ticket (the marker gate wants one
-# for every Critical/Important deferral) and polish is never filed, so defer refuses and names both roads.
 rl1_creates_before="$(rl1_creates)"
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 polish)"
 assert_eq "$rl1_rc" 6 "9498 a pre-existing Important classed polish is refused, not filed ($rl1_out)"
@@ -941,12 +903,12 @@ assert_has "$rl1_out" 'critic-8' "9498 the polish-Important refusal names the fi
 assert_eq "$(rl1_creates)" "$rl1_creates_before" "9498 the polish-Important refusal files nothing"
 assert_lacks "$rl1_ledger" '"verdict":"deferred"' "9498 the polish-Important refusal writes no deferral"
 assert_eq "$(rl1_marker)" kept "9498 the polish-Important refusal keeps the marker"
-rl1_flags=(--defer-to HIMMEL-9500)
+rl1_flags=(--defer-to ACME-9500)
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 polish)"
 rl1_flags=(--fu-override decision-762)
 assert_eq "$rl1_rc" 0 "8429 a pre-existing Important at round 2 is deferred to a ticket the worker named ($rl1_out)"
 assert_has "$rl1_ledger" '"verdict":"deferred"' "8429 the pre-existing Important gets a deferred amend row"
-assert_has "$rl1_ledger" '"deferred_to":"HIMMEL-9500"' "8429 it is deferred to the named ticket"
+assert_has "$rl1_ledger" '"deferred_to":"ACME-9500"' "8429 it is deferred to the named ticket"
 rl1_deferral="$(printf '%s\n' "$rl1_ledger" | grep '"verdict":"deferred"')"
 assert_has "$rl1_deferral" '"fu_class":"polish"' "8429 it keeps the polish class its adjudicator gave it"
 assert_has "$rl1_ledger" "\"reason\":\"$rl1_pre_reason\"" "8429 the deferral says why: the code predates the PR"
@@ -954,12 +916,10 @@ assert_has "$rl1_ledger" '"severity":"imp"' "8429 the finding keeps severity imp
 assert_lacks "$rl1_ledger" '"severity":"sug"' "8429 nothing lowers the finding to a Suggestion (I4)"
 assert_eq "$(rl1_marker)" cleared "8429 the pre-existing deferral clears the marker"
 assert_eq "$(rl1_creates)" "$rl1_creates_before" "9498 a named --defer-to files nothing"
-rl1_flags=(--defer-to HIMMEL-9500)
+rl1_flags=(--defer-to ACME-9500)
 rl1_run feat/rl1 3 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 polish)"
 rl1_flags=(--fu-override decision-762)
 assert_eq "$rl1_rc" 0 "8429 a pre-existing Important at round 3 is deferred ($rl1_out)"
-# The finding's own class decides; none is forced. Hardening is kept, escape-class
-# is fixed in the PR (it blocks), and no class at all cannot be told from escape.
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)"
 assert_eq "$rl1_rc" 0 "8429 a pre-existing hardening Important is deferred ($rl1_out)"
 rl1_deferral="$(printf '%s\n' "$rl1_ledger" | grep '"verdict":"deferred"')"
@@ -967,19 +927,18 @@ assert_has "$rl1_deferral" '"fu_class":"hardening"' "8429 the deferral keeps the
 assert_lacks "$rl1_deferral" '"fu_class":"polish"' "8429 the deferral of a hardening Important is not polish"
 assert_eq "$(rl1_creates)" "$((rl1_creates_before + 1))" "8425 one batch residual is filed for the hardening Important"
 rl1_args="$(tail -n 1 "$rl1_log")"
-assert_has "$rl1_args" '"--residual-of","HIMMEL-700"' "8425 with no PR and two keys the parent is the first commit's key"
+assert_has "$rl1_args" '"--residual-of","ACME-700"' "8425 with no PR and two keys the parent is the first commit's key"
 assert_has "$rl1_args" '"--fu-override","decision-762"' "9498 the batch residual carries the named override"
 assert_has "$(cat "$rl1_log.body")" '1. critic-8 (class: reader-allowlist)' "8425 the batch body lists the finding with its class"
 assert_has "$(cat "$rl1_log.body")" '   - [critic-8]: old helper ignores errors [docs/guide/x.md:1]' "8425 the batch body carries each finding's text and location on one line"
-assert_eq "$(rl1_key)" HIMMEL-9500 "8425 the batch key is remembered in .deferred-to"
-# A later close on the branch reuses the remembered ticket and comments on it.
+assert_eq "$(rl1_key)" ACME-9500 "8425 the batch key is remembered in .deferred-to"
 rl1_pre_imp11="$(printf '%s' "$rl1_pre_imp" | sed 's/critic-8/critic-11/g')"$'\n'
 rl1_hard11="$rl1_pre_imp11$(rl1_pre_amend critic-11)$(rl1_class_amend critic-11 hardening no-check)"
 rl1_run feat/rl1 3 "$rl1_hard11"
 assert_eq "$rl1_rc" 0 "8425 a second close on the branch succeeds ($rl1_out)"
 assert_eq "$(rl1_creates)" "$((rl1_creates_before + 1))" "8425 two closes on one branch file one ticket"
-assert_has "$rl1_ledger" '"deferred_to":"HIMMEL-9500"' "8425 the second close reuses the remembered key"
-assert_has "$(tail -n 1 "$rl1_log")" '["comment","HIMMEL-9500","--comment-file",' "8425 the second close comments on the remembered ticket"
+assert_has "$rl1_ledger" '"deferred_to":"ACME-9500"' "8425 the second close reuses the remembered key"
+assert_has "$(tail -n 1 "$rl1_log")" '["comment","ACME-9500","--comment-file",' "8425 the second close comments on the remembered ticket"
 assert_has "$(cat "$rl1_log.comment")" '1. critic-11 (class: reader-allowlist)' "8425 the reuse comment lists the second close's findings"
 rl1_pre_imp12="$(printf '%s' "$rl1_pre_imp" | sed 's/critic-8/critic-12/g')"$'\n'
 rl1_run feat/rl1 3 "$rl1_pre_imp12$(rl1_pre_amend critic-12)$(rl1_class_amend critic-12 hardening no-check)" RECOVERY_JIRA_COMMENT_FAIL=1
@@ -992,7 +951,7 @@ rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)" RECOVERY_JIRA_SIBLING=1
 assert_eq "$rl1_rc" 0 "11016 batch sibling files past an open sibling ($rl1_out)"
 assert_eq "$(rl1_marker)" cleared "11016 batch sibling clears the marker"
-assert_eq "$(rl1_key)" HIMMEL-9500 "11016 batch sibling remembers the filed key"
+assert_eq "$(rl1_key)" ACME-9500 "11016 batch sibling remembers the filed key"
 assert_has "$(tail -n 1 "$rl1_log")" "\"--new-reason\",\"review-round: early-close batch residual for feat/rl1 at $rl1_head; no batch key was remembered for this branch\"" "11016 batch sibling create carries the new-reason"
 rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)" RECOVERY_JIRA_FAIL=1
@@ -1000,8 +959,7 @@ assert_eq "$rl1_rc" 6 "11016 batch create-failed fails closed ($rl1_out)"
 assert_eq "$(rl1_marker)" kept "11016 batch create-failed keeps the marker"
 assert_lacks "$rl1_ledger" '"verdict":"deferred"' "11016 batch create-failed writes no deferred row"
 assert_eq "$(rl1_key)" "" "11016 batch create-failed remembers no key"
-printf 'HIMMEL-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to" || fail "11016 the key restore could not write the remembered key"
-# A polish Suggestion beside a hardening Important is noted; only the Important reaches the batch.
+printf 'ACME-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to" || fail "11016 the key restore could not write the remembered key"
 rl1_sug13='{"kind":"finding","branch":"@BR@","head":"@HEAD@","finding_id":"critic-13","severity":"sug","class":"reader-allowlist","text":"- [critic-13]: wording"}
 '
 rl1_run feat/rl1 3 "$rl1_sug13$rl1_pre_imp12$(rl1_pre_amend critic-12)$(rl1_class_amend critic-12 hardening no-check)"
@@ -1009,7 +967,7 @@ assert_eq "$rl1_rc" 0 "9498 a polish Suggestion beside a hardening Important fin
 assert_lacks "$(cat "$rl1_log.comment")" 'critic-13' "9498 the polish Suggestion is not listed on the batch ticket"
 assert_has "$(printf '%s\n' "$rl1_ledger" | grep 'critic-13' | grep '"verdict":"deferred"')" 'Polish finding noted in the PR body' "9498 the polish Suggestion is noted, not filed"
 assert_lacks "$(printf '%s\n' "$rl1_ledger" | grep 'critic-13' | grep '"verdict":"deferred"')" 'deferred_to' "9498 the noted Suggestion names no ticket"
-assert_has "$(printf '%s\n' "$rl1_ledger" | grep 'critic-12' | grep '"verdict":"deferred"')" '"deferred_to":"HIMMEL-9500"' "9498 the hardening Important still goes to the batch ticket"
+assert_has "$(printf '%s\n' "$rl1_ledger" | grep 'critic-12' | grep '"verdict":"deferred"')" '"deferred_to":"ACME-9500"' "9498 the hardening Important still goes to the batch ticket"
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 escape)"
 assert_eq "$rl1_rc" 4 "8429 a pre-existing escape-class Important still blocks ($rl1_out)"
 assert_has "$rl1_out" 'critic-8' "8429 the blocking escape-class Important is named"
@@ -1054,8 +1012,6 @@ assert_has "$rl1_ledger" 'Finding deferred in the one delta round' "10578 defer-
 assert_lacks "$rl1_ledger" 'the cited code is older than this PR (tagged pre-existing)' "10578 defer-pre-ok-scope: a round past the cap at .round 3 never takes the pre-existing path ($rl1_out)"
 rm -f "$rl1_git/cr-review-rounds/feat/rl1.scope" "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
 
-# A batch that holds a hardening finding is filed with that class and its reason,
-# not as polish. One with no valid reason files nothing and keeps the marker.
 rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
 rl1_run feat/rl1 2 "$rl1_pre_imp$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)"
 assert_eq "$rl1_rc" 0 "8429 a new batch holding a hardening Important is filed ($rl1_out)"
@@ -1070,8 +1026,6 @@ assert_eq "$rl1_rc" 6 "8429 a hardening Important with no fu_why fails closed ($
 assert_has "$rl1_out" '--fu-why <' "8429 the refusal names the --fu-why recovery"
 assert_eq "$(rl1_creates)" "$rl1_creates_before" "8429 a hardening batch with no fu_why files no ticket"
 assert_eq "$(rl1_marker)" kept "8429 a hardening batch with no fu_why keeps the marker"
-# One hardening finding with a valid reason beside one with none: nothing is
-# filed or commented before the second is refused, so a retry repeats nothing.
 rl1_pre_imp10="$(printf '%s' "$rl1_pre_imp" | sed 's/critic-8/critic-10/g')"$'\n'
 rl1_mixed="$rl1_pre_imp$rl1_pre_imp10$(rl1_pre_amend critic-8)$(rl1_class_amend critic-8 hardening no-check)"$'\n'"$(rl1_pre_amend critic-10)$(rl1_class_amend critic-10 hardening)"
 rm -f "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
@@ -1082,16 +1036,15 @@ assert_has "$rl1_out" 'critic-10' "8429 the hardening finding with no fu_why is 
 assert_eq "$(rl1_creates)" "$rl1_creates_before" "8429 a mixed hardening batch files no ticket before it is refused"
 assert_lacks "$rl1_ledger" '"verdict":"deferred"' "8429 a mixed hardening batch defers none of its findings"
 assert_eq "$(rl1_marker)" kept "8429 a mixed hardening batch keeps the marker"
-printf 'HIMMEL-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to" || fail "8429 the reused-ticket setup could not write the remembered key"
-assert_eq "$(rl1_key)" HIMMEL-9500 "8429 the reuse rows start from a remembered batch ticket"
+printf 'ACME-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to" || fail "8429 the reused-ticket setup could not write the remembered key"
+assert_eq "$(rl1_key)" ACME-9500 "8429 the reuse rows start from a remembered batch ticket"
 rl1_comments_before="$(grep -c '"comment"' "$rl1_log" | tr -d ' ')"
 rl1_run feat/rl1 2 "$rl1_mixed"
 assert_eq "$rl1_rc" 6 "8429 a mixed hardening batch on a reused ticket fails closed ($rl1_out)"
 assert_eq "$(grep -c '"comment"' "$rl1_log" | tr -d ' ')" "$rl1_comments_before" "8429 a mixed hardening batch adds no comment to the reused ticket before it is refused"
 assert_lacks "$rl1_ledger" '"verdict":"deferred"' "8429 a mixed hardening batch on a reused ticket defers none of its findings"
-printf 'HIMMEL-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
+printf 'ACME-9500\n' > "$rl1_git/cr-review-rounds/feat/rl1.deferred-to"
 
-# S5: a reset moves the key aside, so the next early close files a new batch.
 cat > "$tmp/bin/rl1-reset-gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' '{"headRefName":"feat/rl1","isCrossRepository":false,"state":"OPEN"}'
@@ -1107,8 +1060,7 @@ rl1_run feat/rl1 2 "$rl1_hard8"
 assert_eq "$rl1_rc" 0 "8425 the first close after a reset succeeds ($rl1_out)"
 assert_eq "$(rl1_creates)" "$((rl1_creates_before + 1))" "8425 after a reset the next close files a new batch residual"
 
-# S5: a round-1 start removes the key.
-assert_eq "$(rl1_key)" HIMMEL-9500 "8425 the post-reset close remembers its new key"
+assert_eq "$(rl1_key)" ACME-9500 "8425 the post-reset close remembers its new key"
 rm -f "$rl1_git/cr-review-rounds/feat/rl1.round"
 (cd "$rl1_repo" && bash "$fx/scripts/cr/review-round.sh" start --branch feat/rl1 --head "$rl1_head" >/dev/null 2>&1) \
     || fail "8425 a round-1 start runs"
@@ -1116,7 +1068,7 @@ assert_eq "$(rl1_key)" "" "8425 a round-1 start removes .deferred-to"
 
 rl1_run feat/rl1-onekey 2 "$rl1_hard8"
 assert_eq "$rl1_rc" 0 "8425 a one-key branch closes ($rl1_out)"
-assert_has "$(tail -n 1 "$rl1_log")" '"--residual-of","HIMMEL-900"' "8425 one key in the commit subjects gives that parent"
+assert_has "$(tail -n 1 "$rl1_log")" '"--residual-of","ACME-900"' "8425 one key in the commit subjects gives that parent"
 : > "$rl1_log"
 rl1_run feat/rl1-nokey 1 "$rl1_sug"
 assert_eq "$rl1_rc" 0 "9498 a polish-only round needs no parent ticket: nothing is filed ($rl1_out)"
@@ -1128,9 +1080,6 @@ assert_has "$rl1_out" 'no parent ticket' "8425 the no-key refusal says it found 
 assert_eq "$(rl1_creates)" 0 "8425 the no-key branch files nothing"
 assert_eq "$(rl1_marker)" kept "8425 the no-key branch keeps the marker"
 
-# I5: a trust-path branch never closes early, even when it drops its own
-# patterns from its copy of the list, and whatever gh says about its PRs. The
-# fixture anchor is at its origin's HEAD so the check reaches the hit.
 git -C "$fx" -c init.defaultBranch=main init -q
 git -C "$fx" -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q --allow-empty -m anchor
 git -c init.defaultBranch=main init -q --bare "$tmp/fx-origin.git"
@@ -1225,10 +1174,6 @@ git -C "$repo" checkout -q feature
 git_dir="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd)"
 if _rounds_part a; then
 
-# Concurrent starts on one branch must serialize the read/increment/write. The
-# cat shim snapshots the old value before waiting, so an unlocked implementation
-# deterministically makes both workers increment the same 0. A branch-scoped
-# lock lets only the first worker reach that snapshot until the release opens.
 real_cat="$(command -v cat)"
 mkdir -p "$git_dir/cr-review-rounds" "$tmp/counter-arrivals"
 printf '0\n' > "$git_dir/cr-review-rounds/contended.round"
@@ -1249,8 +1194,6 @@ case "${1:-}" in
 esac
 STUB
 chmod +x "$tmp/bin/cat"
-# review-round only writes the branch checked out in cwd, so each
-# branch runs from its own linked worktree; the state dir is the shared one.
 git -C "$repo" worktree add -q -b contended "$tmp/wt-contended" main
 git -C "$repo" worktree add -q -b independent "$tmp/wt-independent" main
 (cd "$tmp/wt-contended" && bash "$fx/scripts/cr/review-round.sh" start --branch contended >"$tmp/contended-1.out" 2>"$tmp/contended-1.err") &
@@ -1273,11 +1216,8 @@ assert_eq "$(cat "$git_dir/cr-review-rounds/contended.round")" "2" "contended st
 assert_eq "$independent_rc" "0" "different branch starts while contended branch is locked"
 assert_eq "$independent_out" "1" "different branch keeps an independent counter"
 
-# review-round writes shared per-branch state, so every verb
-# refuses a --branch other than the one checked out in cwd, and a detached
-# HEAD. Run from the feature checkout against the `other` branch's state.
 other_round_before="$(cat "$git_dir/cr-review-rounds/other.round")"
-for verb_args in "start" "defer --head $other_head --defer-to HIMMEL-9000" "promote --head $other_head"; do
+for verb_args in "start" "defer --head $other_head --defer-to ACME-9000" "promote --head $other_head"; do
     # shellcheck disable=SC2086 # verb_args splits into the verb and its flags on purpose
     foreign_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" $verb_args --branch other 2>&1)"; foreign_rc=$?
     assert_eq "$foreign_rc" "2" "review-round ${verb_args%% *} refuses a branch not checked out in cwd"
@@ -1293,8 +1233,6 @@ assert_eq "$panel_foreign_rc" "2" "panel-first-pass refuses a --branch not check
 assert_has "$panel_foreign_out" "not the branch checked out" "panel-first-pass foreign-branch refusal names the reason"
 assert_eq "$(cat "$git_dir/cr-review-rounds/other.round")" "$other_round_before" "a refused panel run leaves the other branch's round untouched"
 
-# A 4th FULL round is refused. Re-reviewing the round-3 head is
-# a full round of code three rounds already saw, so it never runs the panel.
 before_full4_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
 full4_out="$(cd "$repo" && bash "$SCRIPT" --head "$head3" --branch feature 2>&1)"; full4_rc=$?
 assert_eq "$full4_rc" "8" "a 4th full round at the round-3 head is refused"
@@ -1348,7 +1286,7 @@ printf 'injected verdict scratch failure\n' >&2
 exit 9
 STUB
 chmod +x "$fx/scripts/cr/write-verdicts.sh"
-(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$head5" --branch feature --defer-to HIMMEL-9000 >"$tmp/defer5-first.out" 2>"$tmp/defer5-first.err"); defer5_first_rc=$?
+(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$head5" --branch feature --defer-to ACME-9000 >"$tmp/defer5-first.out" 2>"$tmp/defer5-first.err"); defer5_first_rc=$?
 if [ "$defer5_first_rc" -ne 0 ]; then pass "post-amendment scratch failure leaves disposition incomplete"; else fail "post-amendment scratch failure leaves disposition incomplete"; fi
 assert_has "$(cat "$git_dir/cr-critic-scores.jsonl" 2>/dev/null)" '"verdict":"deferred"' "failed disposition already persisted the deferred amendment"
 if [ -e "$git_dir/cr-pending/feature" ]; then pass "failed disposition leaves the marker pending"; else fail "failed disposition leaves the marker pending"; fi
@@ -1365,16 +1303,15 @@ else
 fi
 ledger="$(cat "$git_dir/cr-critic-scores.jsonl" 2>/dev/null)"
 assert_has "$ledger" '"verdict":"deferred"' "delta-round suggestions record a deferred verdict"
-assert_has "$ledger" '"deferred_to":"HIMMEL-9000"' "delta-round suggestions record the shared defer ticket"
+assert_has "$ledger" '"deferred_to":"ACME-9000"' "delta-round suggestions record the shared defer ticket"
 assert_has "$ledger" '"reason":"Finding deferred in the one delta round after the three-round /pr-check cap."' "delta-round suggestions record a finding reason"
 identity_amends="$(LEDGER="$git_dir/cr-critic-scores.jsonl" node -e 'const fs=require("fs"),e=process.env;let n=0;for(const l of fs.readFileSync(e.LEDGER,"utf8").trim().split("\n")){const o=JSON.parse(l);if(o.kind==="amend"&&o.finding_id==="stub-1"&&o.artifact==="spec"&&o.perspective==="on")n++}process.stdout.write(String(n))')"
 assert_eq "$identity_amends" "1" "delta-round recovery preserves non-default artifact and perspective identity"
 assert_has "$(cat "$git_dir/cr-prior-blocking/feature" 2>/dev/null)" "VERDICT [kept-1] = disproved" "delta-round recovery preserves prior-blocking verdicts"
 assert_has "$(cat "$git_dir/cr-aggregate-verdicts/feature" 2>/dev/null)" "VERDICT [kept-1] = disproved" "delta-round recovery preserves aggregate verdicts"
-assert_has "$(cat "$git_dir/cr-prior-blocking/feature" 2>/dev/null)" "VERDICT [stub-1] = deferred -> HIMMEL-9000" "delta-round recovery repairs prior-blocking verdict scratch"
-assert_has "$(cat "$git_dir/cr-aggregate-verdicts/feature" 2>/dev/null)" "VERDICT [stub-1] = deferred -> HIMMEL-9000" "delta-round recovery repairs aggregate verdict scratch"
+assert_has "$(cat "$git_dir/cr-prior-blocking/feature" 2>/dev/null)" "VERDICT [stub-1] = deferred -> ACME-9000" "delta-round recovery repairs prior-blocking verdict scratch"
+assert_has "$(cat "$git_dir/cr-aggregate-verdicts/feature" 2>/dev/null)" "VERDICT [stub-1] = deferred -> ACME-9000" "delta-round recovery repairs aggregate verdict scratch"
 
-# A second delta round after the delta round is refused.
 printf 'feature-6\n' >> "$repo/f.txt"
 git -C "$repo" commit -q -am feature-6
 head6="$(git -C "$repo" rev-parse feature)"
@@ -1386,18 +1323,12 @@ assert_eq "$(wc -l < "$PANEL_CALLS" | tr -d ' ')" "$before_delta2_calls" "a refu
 assert_eq "$(cat "$git_dir/cr-review-rounds/feature.round")" "4" "a refused second delta round leaves the counter at 4"
 
 fi
-# three_rounds <branch> <round-3 panel mode>: a fresh branch off main with
-# three full rounds at one head (cap_r3_head); fix_commit adds the commit
-# that answers a round-3 finding (cap_fix_head).
 three_rounds() {
     git -C "$repo" checkout -q -b "$1" main
     printf '%s\n' "$1" > "$repo/$1.txt"
     git -C "$repo" add "$1.txt"
-    # An optional third argument bumps the branch's plugin.json.
     [ -z "${3:-}" ] || write_plugin "$1" "$3"
     git -C "$repo" commit -q -m "$1"
-    # An empty commit per round: a start at an already-counted head reuses its
-    # round, so each of the three rounds needs its own head.
     for n in 1 2; do
         cap_r3_head="$(git -C "$repo" rev-parse "$1")"
         (cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$cap_r3_head" --branch "$1" >/dev/null 2>"$tmp/$1-$n.err") || fail "$1 fixture setup round $n"
@@ -1412,8 +1343,6 @@ fix_commit() {
     cap_fix_head="$(git -C "$repo" rev-parse "$1")"
 }
 
-# Start is idempotent per head: a second start at the head the counted round
-# ran on reuses that round and spends nothing; a new head counts as before.
 RR="$fx/scripts/cr/review-round.sh"
 reaped_pid() { sh -c 'exit 0' & sn_reaped=$!; wait "$sn_reaped"; }
 snap_f() { printf '%s\n' "$git_dir/cr-review-rounds/$1.start.bak"; }
@@ -1443,8 +1372,6 @@ CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.s
 idem_out3="$(cd "$repo" && bash "$RR" start --branch idem --head "$(git -C "$repo" rev-parse idem)" 2>&1)"
 assert_eq "$idem_out3" "2" "5233 a new head still counts the next round"
 
-# The evidence verb records an ok ledger row for a head that only adds tests
-# to a critic-reviewed head, spends no round, and refuses anything else.
 three_rounds evid clean
 evid_ledger="$git_dir/cr-critic-scores.jsonl"
 printf 'echo t\n' > "$repo/test-evid.sh"
@@ -1466,9 +1393,6 @@ evid_code_head="$(git -C "$repo" rev-parse evid)"
 assert_eq "$evid_rc2" "8" "5233 evidence refuses a head that changes code"
 assert_lacks "$(cat "$evid_ledger")" "$evid_code_head\",\"status\":\"ok\",\"source\":\"evidence" "5233 a refused evidence head gets no row"
 
-# Evidence clears with no critic review of the delta, so a comment-prefixed
-# line in a non-test file (it can sit inside a heredoc) is refused, and so is a
-# .head that is not a full hex sha.
 three_rounds evidc clean
 printf '# looks like a comment\n' >> "$repo/evidc.txt"
 git -C "$repo" commit -q -am "evidc comment line"
@@ -1485,7 +1409,6 @@ printf 'not-a-sha\n' > "$git_dir/cr-review-rounds/evidh.head"
 (cd "$repo" && bash "$RR" evidence --branch evidh --head "$evidh_head" >/dev/null 2>&1); evidh_rc=$?
 assert_eq "$evidh_rc" "8" "5233 evidence refuses a .head that is not a full hex sha"
 
-# Resolvable refs and abbreviations are still mutable sidecars, not full SHAs.
 git -C "$repo" update-ref refs/heads/reviewed-evidh "$cap_r3_head"
 for sidecar in reviewed-evidh "${cap_r3_head:0:12}"; do
     printf '%s\n' "$sidecar" > "$git_dir/cr-review-rounds/evidh.head"
@@ -1502,7 +1425,6 @@ assert_eq "$evidh_rc" 8 "evidence refuses a symlinked full-SHA sidecar"
 rm -f "$git_dir/cr-review-rounds/evidh.head"
 printf '%s\n' "$cap_r3_head" > "$git_dir/cr-review-rounds/evidh.head"
 
-# An evidence-only tip still needs the marker gate to fall back to its critic.
 three_rounds evidfallback clean
 printf 'echo t\n' > "$repo/test-evidfallback.sh"
 git -C "$repo" add test-evidfallback.sh
@@ -1517,7 +1439,6 @@ assert_eq "$evidfallback_rc" 0 "an evidence-only tip clears through the reviewed
 assert_has "$evidfallback_out" "gating on the reviewed head" "an evidence-only tip uses its critic-reviewed ancestor"
 if [ -e "$git_dir/cr-pending/evidfallback" ]; then fail "evidence-only fallback removes the marker"; else pass "evidence-only fallback removes the marker"; fi
 
-# Replacement objects must not turn a code delta into tests-only evidence.
 three_rounds evidreplace clean
 replace_from="$cap_r3_head"
 printf 'echo t\n' > "$repo/test-evidreplace.sh"
@@ -1539,12 +1460,8 @@ assert_eq "$replace_rc" 1 "trivial-descendant ignores replacement objects"
 git -C "$repo" replace -d "$replace_tip" >/dev/null
 
 fi
-# 7266: a hook-forced plugin version bump beside test files keeps a delta
-# tests-only; any other plugin.json change, a non-test file, or a bump alone
-# does not.
 write_plugin() {
     mkdir -p "$repo/marketplace/plugins/$1/.claude-plugin"
-    # plugin_nested=1 nests the only version key under "meta".
     if [ -n "${plugin_nested:-}" ]; then
         printf '{\n  "name": "%s",\n  "meta": {\n    "version": "%s"\n  },\n  "description": "%s"\n}\n' \
             "$1" "$2" "${3:-fixture}" > "$repo/marketplace/plugins/$1/.claude-plugin/plugin.json"
@@ -1557,7 +1474,7 @@ write_plugin() {
 if _rounds_part a; then
 three_rounds tvb clean 0.1.0
 tvb_from="$cap_r3_head"
-tvb_commit() { # tvb_commit <branch> <plugin version> <description> [file...]
+tvb_commit() {
     tvb_branch="$1"
     git -C "$repo" checkout -q -b "$tvb_branch" "$tvb_from"
     write_plugin tvb "$2" "$3"
@@ -1566,7 +1483,7 @@ tvb_commit() { # tvb_commit <branch> <plugin version> <description> [file...]
     git -C "$repo" commit -q -m "$tvb_branch delta"
     tvb_to="$(git -C "$repo" rev-parse HEAD)"
 }
-tvb_rc() { # tvb_rc <expected rc> <label>
+tvb_rc() {
     tvb_got=0
     (cd "$repo" && bash "$RR" trivial-descendant --tests-only "$tvb_from" "$tvb_to" >/dev/null 2>&1) || tvb_got=$?
     assert_eq "$tvb_got" "$1" "$2"
@@ -1587,8 +1504,6 @@ tvb_commit tvb-alone 0.1.1 fixture
 tvb_rc 1 "7266 a version bump alone stays refused"
 tvb_commit tvb-down 0.0.9 fixture test-tvb.sh
 tvb_rc 1 "7266 a version downgrade stays refused"
-# A plugin named "tests" puts its manifest under a tests/ path segment: it must
-# still be judged as a manifest, never counted as the test path.
 git -C "$repo" checkout -q -b tvb-t0 "$tvb_from"
 write_plugin tests 0.1.0 fixture
 git -C "$repo" commit -q -m "tvb-t0 plugin named tests"
@@ -1609,8 +1524,6 @@ if [ "${1:-}" = --ledger-hardening-only ]; then
     exit $?
 fi
 
-# A reviewed head whose critic finding is still open passes nothing on: its
-# test-only descendant gets no evidence row.
 three_rounds evidf suggestion
 printf 'echo t\n' > "$repo/test-evidf.sh"
 git -C "$repo" add test-evidf.sh
@@ -1619,9 +1532,6 @@ evidf_head="$(git -C "$repo" rev-parse evidf)"
 (cd "$repo" && bash "$RR" evidence --branch evidf --head "$evidf_head" >/dev/null 2>&1); evidf_rc=$?
 assert_eq "$evidf_rc" "8" "5233 evidence refused while the reviewed head has an open finding"
 
-# The RED: three rounds, the third raised a finding, the worker fixed
-# it at a new head. clear-cr-marker refuses that head (no critic reviewed it)
-# until the one delta round runs; then it clears through the real gate.
 three_rounds fixpath suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch fixpath --head "$cap_r3_head" --id stub-1 --set verdict=fixed \
@@ -1645,11 +1555,6 @@ if [ -e "$git_dir/cr-pending/fixpath" ]; then fail "the delta round's rows clear
 assert_has "$(cat "$git_dir/cr-review-rounds/fixpath.delta")" " fix" "the fix trigger still records fix"
 
 fi
-# The delta round itself raised findings and the worker fixed them.
-# postcap_setup <branch> <delta panel mode>: the third round raised a finding that was
-# fixed at the fix commit, the one delta round ran there in <mode> (stub-1, plus
-# a second critic finding stub-2), and every row sits at the delta head
-# (postcap_d_head). postcap_fix <branch> adds the commit that answers them.
 postcap_amend() {
     CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
         --branch "$1" --head "$2" --id "$3" --set verdict="$4" \
@@ -1677,8 +1582,6 @@ postcap_start() {
 }
 if _rounds_part a; then
 
-# a review round whose only leftover is a polish Suggestion finishes through the REAL marker
-# gates with no ticket: nothing is filed, so nothing can be refused and nothing loops.
 three_rounds notereal suggestion
 postcap_amend notereal "$cap_r3_head" stub-1 fixed
 printf '%s\n' "SWEEP [stub-1@$cap_r3_head] class=stub :: single-site search=git grep -n stub" \
@@ -1764,7 +1667,6 @@ PC_MODE=clean
 assert_eq "$postcap_rc" "0" "every delta-round finding fixed buys one post-cap delta round"
 assert_has "$postcap_out" "pr-check: delta round 5 on postcap (from $postcap_d_head)" "the post-cap round names its scope"
 assert_has "$(cat "$git_dir/cr-review-rounds/postcap.delta" 2>/dev/null)" "$postcap_d_head $postcap_f_head postcap-fixed" "the post-cap round is recorded in .delta"
-# Consumed once: the findings that round raised, fixed too, buy nothing more.
 postcap_amend postcap "$postcap_f_head" stub-1 fixed
 printf 'fix-third\n' >> "$repo/postcap.txt"
 git -C "$repo" commit -q -am "fix third postcap"
@@ -1773,18 +1675,16 @@ postcap_out="$(postcap_start postcap)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "a second post-cap round is refused"
 assert_eq "$(cat "$git_dir/cr-review-rounds/postcap.round")" "5" "a refused second post-cap round leaves the counter at 5"
 
-# One delta finding deferred, one fixed: nothing.
 postcap_setup postcapdef suggestion
 postcap_amend postcapdef "$postcap_d_head" stub-1 fixed
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-    --branch postcapdef --head "$postcap_d_head" --id stub-2 --set verdict=deferred --set deferred_to=HIMMEL-9 \
+    --branch postcapdef --head "$postcap_d_head" --id stub-2 --set verdict=deferred --set deferred_to=ACME-9 \
     --set fu_class=polish --set class=new:postcap-fixture --set 'reason=deferred in the delta round' --reason 'postcap fixture deferred' \
     >/dev/null 2>"$tmp/postcapdef-amend.err" || fail "postcapdef defer stub-2"
 postcap_fix postcapdef
 postcap_out="$(postcap_start postcapdef)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "a deferred delta-round finding buys no post-cap round"
 
-# A finding still open (agreed): nothing.
 postcap_setup postcapopen suggestion
 postcap_amend postcapopen "$postcap_d_head" stub-1 fixed
 postcap_amend postcapopen "$postcap_d_head" stub-2 agreed
@@ -1792,7 +1692,6 @@ postcap_fix postcapopen
 postcap_out="$(postcap_start postcapopen)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "an unfixed delta-round finding buys no post-cap round"
 
-# A zero-finding delta round: new work, nothing.
 three_rounds postcapzero suggestion
 postcap_amend postcapzero "$cap_r3_head" stub-1 fixed
 fix_commit postcapzero
@@ -1816,7 +1715,6 @@ postcap_fix postcapforge
 postcap_out="$(postcap_start postcapforge)"; postcap_rc=$?
 assert_eq "$postcap_rc" "0" "documented ceiling: a worker-written fixed finding under a non-excluded model buys the post-cap round"
 
-# The excluded names stay excluded: the same row under model claude buys nothing.
 three_rounds postcapclaude suggestion
 postcap_amend postcapclaude "$cap_r3_head" stub-1 fixed
 fix_commit postcapclaude
@@ -1829,14 +1727,12 @@ postcap_fix postcapclaude
 postcap_out="$(postcap_start postcapclaude)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "a claude-model fixed finding buys no post-cap round"
 
-# A fixed amend recorded against another head does not count for the reviewed one.
 postcap_setup postcaphead suggestion
 postcap_amend postcaphead "$cap_r3_head" stub-1 fixed
 postcap_fix postcaphead
 postcap_out="$(postcap_start postcaphead)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "a fixed amend on another head buys no post-cap round"
 
-# A new commit after a CLEAN third round is new work, not a fix: no delta round.
 three_rounds newwork clean
 fix_commit newwork
 newwork_out="$(cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch newwork 2>&1)"; newwork_rc=$?
@@ -1844,7 +1740,6 @@ assert_eq "$newwork_rc" "8" "new work after a clean round 3 gets no delta round"
 assert_has "$newwork_out" "neither answers a round-3 finding nor only merges" "no-trigger refusal names the reason"
 assert_eq "$(cat "$git_dir/cr-review-rounds/newwork.round")" "3" "a refused delta leaves the counter at 3"
 
-# A round-3 finding disproved needs no fix, so a commit after it is new work.
 three_rounds disproved suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch disproved --head "$cap_r3_head" --id stub-1 --set verdict=disproved \
@@ -1855,17 +1750,15 @@ disproved_out="$(cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch di
 assert_eq "$disproved_rc" "8" "a disproved round-3 finding authorizes no delta round"
 assert_has "$disproved_out" "neither answers a round-3 finding nor only merges" "disproved refusal names the reason"
 
-# J1943 P1: a round-3 finding already deferred needs no fix either.
 three_rounds deferredr3 suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
-    --branch deferredr3 --head "$cap_r3_head" --id stub-1 --set verdict=deferred --set deferred_to=HIMMEL-9 \
+    --branch deferredr3 --head "$cap_r3_head" --id stub-1 --set verdict=deferred --set deferred_to=ACME-9 \
     --set fu_class=polish --set class=new:round3-fixture --set 'reason=deferred at round 3' --reason 'deferred by /pr-check step 4.5' >/dev/null 2>"$tmp/deferredr3-amend.err" \
     || fail "deferred round-3 finding disposition"
 fix_commit deferredr3
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch deferredr3 >/dev/null 2>&1); deferredr3_rc=$?
 assert_eq "$deferredr3_rc" "8" "a deferred round-3 finding authorizes no delta round"
 
-# J1943 P2: a finding the worker itself wrote (model claude) is not a critic finding.
 three_rounds forgedr3 clean
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch forgedr3 --head "$cap_r3_head" --model claude --id forged-1 --severity sug --file f.txt --line 1 \
@@ -1874,7 +1767,6 @@ fix_commit forgedr3
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch forgedr3 >/dev/null 2>&1); forgedr3_rc=$?
 assert_eq "$forgedr3_rc" "8" "a claude-model round-3 finding authorizes no delta round"
 
-# J1943 P3: a finding once disproved stays disproved for the trigger.
 three_rounds flipr3 suggestion
 for v in disproved agreed; do
     CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
@@ -1885,8 +1777,6 @@ fix_commit flipr3
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch flipr3 >/dev/null 2>&1); flipr3_rc=$?
 assert_eq "$flipr3_rc" "8" "a disproved-then-agreed round-3 finding authorizes no delta round"
 
-# J1943 P4: an unreviewed commit plus a worker-written avail row cannot move the
-# delta scope past itself; a merge-forward on top is still refused.
 three_rounds evilavail clean
 printf 'EVIL\n' >> "$repo/evilavail.txt"
 git -C "$repo" commit -q -am EVIL
@@ -1903,7 +1793,6 @@ git -C "$repo" merge -q --no-edit main
 (cd "$repo" && bash "$SCRIPT" --head "$(git -C "$repo" rev-parse evilavail)" --branch evilavail >/dev/null 2>&1); evilavail_rc=$?
 assert_eq "$evilavail_rc" "8" "a worker-written avail row at an unreviewed commit cannot scope a merge-forward delta"
 
-# J1943 P4b: the same with a worker-written claude finding at the unreviewed commit.
 three_rounds evilfind clean
 printf 'EVIL\n' >> "$repo/evilfind.txt"
 git -C "$repo" commit -q -am EVIL
@@ -1917,7 +1806,6 @@ fix_commit evilfind
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch evilfind >/dev/null 2>&1); evilfind_rc=$?
 assert_eq "$evilfind_rc" "8" "a worker-written avail and finding at an unreviewed commit authorize no delta round"
 
-# A merge of main that also carries its own edit is new work, not a merge-forward.
 three_rounds evilmerge clean
 git -C "$repo" checkout -q main
 printf 'main-forward-evil\n' > "$repo/main-evil.txt"
@@ -1935,15 +1823,6 @@ assert_eq "$evil_rc" "8" "a merge that adds its own edit gets no merge-forward d
 assert_has "$evil_out" "neither answers a round-3 finding nor only merges" "evil-merge refusal names the reason"
 assert_eq "$(cat "$git_dir/cr-review-rounds/evilmerge.round")" "3" "a refused evil merge leaves the counter at 3"
 
-# plugin-version-bump-required makes a plugin PR bump its
-# plugin.json version inside the merge of main, so that merge never equals a
-# clean merge tree. Only a version-only resolution above both parents passes.
-# plugin_case <branch> <main version> <branch version> [main-bumps [file [spent]]]:
-# plugin.json at 0.1.0 on main, three rounds on a branch at <branch version>,
-# optionally spending the delta round on a fix before main moves (a plugin
-# file, the version when main-bumps is set, and its own copy of <file> when
-# given) and the branch merges it with --no-commit, leaving the resolution to
-# the caller.
 plugin_case() {
     git -C "$repo" checkout -q main
     write_plugin "$1" 0.1.0
@@ -1976,7 +1855,6 @@ plugin_merge_commit() {
     plugin_head="$(git -C "$repo" rev-parse HEAD)"
 }
 
-# (1a) Both sides bumped (a conflict), resolved to a version above both: accepted.
 plugin_case pvconflict 0.1.1 0.1.2 main-bumps
 write_plugin pvconflict 0.1.3
 plugin_merge_commit
@@ -1986,7 +1864,6 @@ assert_has "$pv1_out" "pr-check: delta round 3 on pvconflict (from " "version-on
 assert_eq "$(cat "$git_dir/cr-review-rounds/pvconflict.free")" "$cap_r3_head $plugin_head merge-resolution" "version-only conflict resolution is recorded as a free merge-resolution round"
 if [ -e "$git_dir/cr-review-rounds/pvconflict.delta" ]; then fail "a version-only conflict resolution leaves the delta round unspent"; else pass "a version-only conflict resolution leaves the delta round unspent"; fi
 
-# (1b) A clean merge whose merge commit bumps the version above both: accepted.
 plugin_case pvclean 0.1.0 0.1.2
 write_plugin pvclean 0.1.10
 plugin_merge_commit
@@ -1995,7 +1872,6 @@ assert_eq "$pv2_rc" "0" "a clean merge plus a version-only bump gets the merge-f
 assert_has "$pv2_out" "pr-check: delta round 3 on pvclean (from " "clean merge plus bump is a free round past the cap"
 if [ -e "$git_dir/cr-review-rounds/pvclean.delta" ]; then fail "a clean merge plus a version-only bump leaves the delta round unspent"; else pass "a clean merge plus a version-only bump leaves the delta round unspent"; fi
 
-# A version-only resolution is free even after a real fix spent the delta.
 plugin_case pvused 0.1.1 0.1.2 main-bumps "" spent
 pvused_from="$cap_fix_head"
 pvused_delta="$(cat "$git_dir/cr-review-rounds/pvused.delta")"
@@ -2008,7 +1884,6 @@ assert_has "$(cat "$git_dir/cr-review-rounds/pvused.free")" "$pvused_from $plugi
 assert_eq "$(cat "$git_dir/cr-review-rounds/pvused.delta")" "$pvused_delta" "a version-only resolution preserves the spent delta pair"
 assert_eq "$(cat "$git_dir/cr-review-rounds/pvused.round")" "4" "a version-only resolution is free: the counter stays"
 
-# (2) The version bump plus one other byte in plugin.json: refused.
 plugin_case pvextra 0.1.1 0.1.2 main-bumps
 write_plugin pvextra 0.1.3 fixturE
 plugin_merge_commit
@@ -2016,7 +1891,6 @@ pv3_out="$(cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvextra 2
 assert_eq "$pv3_rc" "8" "a version bump plus another plugin.json byte gets no merge-forward delta round"
 assert_has "$pv3_out" "neither answers a round-3 finding nor only merges" "version-plus-byte refusal keeps today's message"
 
-# (2b) The version bump plus a byte in another file: refused.
 plugin_case pvother 0.1.1 0.1.2 main-bumps
 write_plugin pvother 0.1.3
 printf 'smuggled\n' >> "$repo/pvother.txt"
@@ -2025,7 +1899,6 @@ plugin_merge_commit
 (cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvother >/dev/null 2>&1); pv4_rc=$?
 assert_eq "$pv4_rc" "8" "a version bump plus an edit to another file gets no merge-forward delta round"
 
-# (3) A resolved version equal to, or below, either parent: refused.
 plugin_case pvequal 0.1.1 0.1.2 main-bumps
 write_plugin pvequal 0.1.2
 plugin_merge_commit
@@ -2038,8 +1911,6 @@ plugin_merge_commit
 assert_eq "$pv6_rc" "8" "a resolved version below main's gets no merge-forward delta round"
 assert_eq "$(cat "$git_dir/cr-review-rounds/pvlower.round")" "3" "a refused version resolution leaves the counter at 3"
 
-# (4) A conflict outside plugin.json, even with a valid version bump: refused.
-# main also adds the branch's own pvoutside.txt, so the merge conflicts there.
 plugin_case pvoutside 0.1.1 0.1.2 main-bumps pvoutside.txt
 printf 'pvoutside\n' > "$repo/pvoutside.txt"
 git -C "$repo" add pvoutside.txt
@@ -2049,8 +1920,6 @@ pv7_out="$(cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvoutside
 assert_eq "$pv7_rc" "8" "a conflict outside plugin.json gets no merge-forward delta round"
 assert_has "$pv7_out" "neither answers a round-3 finding nor only merges" "outside-conflict refusal keeps today's message"
 
-# The refusals the merge judge read in the code.
-# (5) A prerelease or v-prefixed resolved version: refused.
 for pv in pvrc:0.1.3-rc1 pvvprefix:v0.1.3; do
     plugin_case "${pv%%:*}" 0.1.1 0.1.2 main-bumps
     write_plugin "${pv%%:*}" "${pv#*:}"
@@ -2059,7 +1928,6 @@ for pv in pvrc:0.1.3-rc1 pvvprefix:v0.1.3; do
     assert_eq "$pv_rc" "8" "a resolved version of ${pv#*:} gets no merge-forward delta round"
 done
 
-# (6) A symlink, or a mode change, on plugin.json: refused.
 plugin_case pvlink 0.1.1 0.1.2 main-bumps
 rm -f "$repo/marketplace/plugins/pvlink/.claude-plugin/plugin.json"
 ln -s ../SKILL.md "$repo/marketplace/plugins/pvlink/.claude-plugin/plugin.json"
@@ -2075,8 +1943,6 @@ plugin_merge_commit
 (cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvmode >/dev/null 2>&1); pv_rc=$?
 assert_eq "$pv_rc" "8" "a valid version bump plus a mode change on plugin.json gets no merge-forward delta round"
 
-# (7) Two plugin.json files, one valid and one with an invalid version: the
-# merge is refused as a whole.
 git -C "$repo" checkout -q main
 write_plugin pvtwo-b 0.1.0
 git -C "$repo" commit -q -m "pvtwo-b plugin base"
@@ -2088,9 +1954,6 @@ plugin_merge_commit
 (cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvtwo >/dev/null 2>&1); pv_rc=$?
 assert_eq "$pv_rc" "8" "a valid bump beside a second plugin.json with an invalid version gets no merge-forward delta round"
 
-# (8) A criss-cross merge (two merge bases): refused. The reviewed head X
-# merges main's Q into the branch's P, main then merges P back (Y), and the
-# branch merges Y with a version-only bump that would otherwise pass.
 git -C "$repo" checkout -q main
 write_plugin pvcross 0.1.0
 git -C "$repo" commit -q -m "pvcross plugin base"
@@ -2109,7 +1972,6 @@ git -C "$repo" checkout -q pvcross
 git -C "$repo" merge -q --no-edit main >/dev/null 2>&1 || fail "pvcross fixture merge X"
 cap_r3_head="$(git -C "$repo" rev-parse pvcross)"
 (cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$cap_r3_head" --branch pvcross >/dev/null 2>"$tmp/pvcross-1.err") || fail "pvcross fixture setup round 1"
-# A repeat start at one head reuses its round, so seed the other two.
 printf '3\n' > "$git_dir/cr-review-rounds/pvcross.round"
 git -C "$repo" checkout -q main
 git -C "$repo" merge -q --no-ff --no-edit "$cross_p" >/dev/null 2>&1 || fail "pvcross fixture merge Y"
@@ -2122,7 +1984,6 @@ assert_eq "$(git -C "$repo" merge-base --all "$cap_r3_head" main | wc -l | tr -d
 (cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvcross >/dev/null 2>&1); pv_rc=$?
 assert_eq "$pv_rc" "8" "a criss-cross merge with a version-only bump gets no merge-forward delta round"
 
-# (9) A plugin.json whose only "version" key is nested: refused.
 plugin_nested=1
 plugin_case pvnested 0.1.1 0.1.2 main-bumps
 write_plugin pvnested 0.1.3
@@ -2131,9 +1992,6 @@ plugin_nested=
 (cd "$repo" && bash "$SCRIPT" --head "$plugin_head" --branch pvnested >/dev/null 2>&1); pv_rc=$?
 assert_eq "$pv_rc" "8" "a plugin.json with only a nested version key gets no merge-forward delta round"
 
-# A delta round whose panel produced no rows is still pending, so
-# the SAME <from> <to> pair may start again without a second counter bump; once
-# a critic reviewed the head, or for any other pair, the one delta round is used.
 three_rounds pendingdelta suggestion
 fix_commit pendingdelta
 pd_r3="$cap_r3_head"
@@ -2158,8 +2016,6 @@ assert_eq "$pdo_rc" "8" "a pending delta round is never reused for a different h
 assert_lacks "$pdo_out" "younger than two hours" "10578 the fallback settled the round: a different head does not wait"
 assert_has "$pdo_out" "delta round was already used" "different-pair refusal names the reason"
 
-# Round-3 findings are keyed by id + artifact + perspective, so
-# settling one finding does not hide another that shares its id.
 three_rounds keyedr3 clean
 for ap in "diff off" "spec on"; do
     # shellcheck disable=SC2086 # ap splits into the artifact and the perspective on purpose
@@ -2175,8 +2031,6 @@ fix_commit keyedr3
 (cd "$repo" && bash "$SCRIPT" --head "$cap_fix_head" --branch keyedr3 >/dev/null 2>&1); keyedr3_rc=$?
 assert_eq "$keyedr3_rc" "0" "settling one finding does not hide another with the same id"
 
-# In the delta round an Important counts as classified only when
-# fu_class is exactly hardening.
 three_rounds polishimp suggestion
 fix_commit polishimp
 polishimp_head="$cap_fix_head"
@@ -2185,13 +2039,11 @@ printf 'pending\n' > "$git_dir/cr-pending/polishimp"
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch polishimp --head "$polishimp_head" --id stub-1 --set fu_class=polish \
     --reason 'adjudicated polish' >/dev/null 2>"$tmp/polish-amend.err" || fail "polish amend"
-(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$polishimp_head" --branch polishimp --defer-to HIMMEL-9005 >"$tmp/defer-polish.out" 2>"$tmp/defer-polish.err"); defer_polish_rc=$?
+(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$polishimp_head" --branch polishimp --defer-to ACME-9005 >"$tmp/defer-polish.out" 2>"$tmp/defer-polish.err"); defer_polish_rc=$?
 assert_eq "$defer_polish_rc" "4" "a delta-round Important classed polish is refused"
 assert_has "$(cat "$tmp/defer-polish.err")" "explicit fu_class amend" "polish Important refusal names the remedy"
 if [ -e "$git_dir/cr-pending/polishimp" ]; then pass "polish Important leaves the marker pending"; else fail "polish Important leaves the marker pending"; fi
 
-# The delta Important deferral clears the new head through the
-# REAL clear-review-marker.sh, not the stub installed below.
 three_rounds important suggestion
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch important --head "$cap_r3_head" --id stub-1 --set verdict=fixed \
@@ -2206,7 +2058,7 @@ write_real_marker important "$important_head"
 out6="$(cd "$repo" && PANEL_MODE=important bash "$SCRIPT" --head "$important_head" --branch important 2>"$tmp/err6")"; rc6=$?
 assert_eq "$rc6" "0" "delta-round Important producer run completes for adjudication"
 assert_has "$out6" "pr-check: delta round 4 on important" "Important run is the delta round"
-(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$important_head" --branch important --defer-to HIMMEL-9001 >/dev/null 2>"$tmp/defer6u.err"); defer6u_rc=$?
+(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$important_head" --branch important --defer-to ACME-9001 >/dev/null 2>"$tmp/defer6u.err"); defer6u_rc=$?
 assert_eq "$defer6u_rc" "4" "a delta-round Important without an fu_class amend is refused"
 assert_has "$(cat "$tmp/defer6u.err")" "explicit fu_class amend" "unclassified Important refusal names the remedy"
 if [ -e "$git_dir/cr-pending/important" ]; then pass "an unclassified Important leaves the marker pending"; else fail "an unclassified Important leaves the marker pending"; fi
@@ -2219,23 +2071,19 @@ assert_has "$defer6" "clear-cr-marker CLEARED branch=important sha=$important_he
 if [ -e "$git_dir/cr-pending/important" ]; then fail "the real gate clears the delta-round Important marker"; else pass "the real gate clears the delta-round Important marker"; fi
 assert_has "$(cat "$git_dir/cr-critic-scores.jsonl")" '"fu_class":"hardening"' "delta-deferred Important findings are classed hardening"
 
-# Later controls only need to observe whether clearance was attempted; the
-# successful paths above deliberately used the real gate.
 install_clear_stub
 
-# A Critical finding still blocks the delta round.
 three_rounds critical suggestion
 fix_commit critical
 critical_head="$cap_fix_head"
 printf 'pending\n' > "$git_dir/cr-pending/critical"
 (cd "$repo" && PANEL_MODE=critical bash "$SCRIPT" --head "$critical_head" --branch critical >/dev/null 2>"$tmp/err-crit") || fail "critical delta producer run"
-(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$critical_head" --branch critical --defer-to HIMMEL-9003 >"$tmp/defer-crit.out" 2>"$tmp/defer-crit.err"); defer_crit_rc=$?
+(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$critical_head" --branch critical --defer-to ACME-9003 >"$tmp/defer-crit.out" 2>"$tmp/defer-crit.err"); defer_crit_rc=$?
 assert_eq "$defer_crit_rc" "4" "delta-round Critical finding blocks disposition"
 assert_has "$(cat "$tmp/defer-crit.err")" "remain blocking in the delta round" "Critical disposition explains the block"
 assert_lacks "$(cat "$CLEAR_CALLS" 2>/dev/null)" "critical" "Critical finding never invokes marker clearance"
 if [ -e "$git_dir/cr-pending/critical" ]; then pass "Critical finding leaves the marker pending"; else fail "Critical finding leaves the marker pending"; fi
 
-# An Important finding the adjudicator classes escape still blocks it.
 three_rounds escape suggestion
 fix_commit escape
 escape_head="$cap_fix_head"
@@ -2244,12 +2092,10 @@ printf 'pending\n' > "$git_dir/cr-pending/escape"
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch escape --head "$escape_head" --id stub-1 --set fu_class=escape \
     --reason 'adjudicated escape-class' >/dev/null 2>"$tmp/escape-amend.err" || fail "escape amend"
-(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$escape_head" --branch escape --defer-to HIMMEL-9004 >"$tmp/defer-esc.out" 2>"$tmp/defer-esc.err"); defer_esc_rc=$?
+(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" defer --head "$escape_head" --branch escape --defer-to ACME-9004 >"$tmp/defer-esc.out" 2>"$tmp/defer-esc.err"); defer_esc_rc=$?
 assert_eq "$defer_esc_rc" "4" "delta-round escape-class finding blocks disposition"
 assert_lacks "$(cat "$CLEAR_CALLS" 2>/dev/null)" "escape" "escape-class finding never invokes marker clearance"
 
-# A missing parent ticket stops after the producer writes findings and can be
-# resumed against those rows with an explicit ticket, without another panel call.
 three_rounds capped suggestion
 fix_commit capped
 capped_head="$cap_fix_head"
@@ -2269,7 +2115,6 @@ ledger="$(grep '"kind":"amend"' "$git_dir/cr-critic-scores.jsonl" 2>/dev/null | 
 assert_has "$ledger" 'Polish finding noted in the PR body: no ticket filed' "9498 the polish-only round records the noted reason"
 assert_lacks "$ledger" 'deferred_to' "9498 the polish-only round records no ticket"
 
-# An explicit ticket still takes every pending finding, as before (recovery without rerunning the panel).
 three_rounds capped2 suggestion
 fix_commit capped2
 capped2_head="$cap_fix_head"
@@ -2283,7 +2128,7 @@ assert_has "$recover_out" "clear-cr-marker: CR clean" "recovery clears through t
 recover_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
 assert_eq "$recover_calls" "$after_missing_calls" "recovery dispositions recorded results without rerunning the panel"
 ledger="$(grep '"branch":"capped2"' "$git_dir/cr-critic-scores.jsonl" 2>/dev/null)"
-assert_has "$ledger" '"deferred_to":"HIMMEL-9002"' "recovery records the environment-supplied ticket"
+assert_has "$ledger" '"deferred_to":"ACME-9002"' "recovery records the environment-supplied ticket"
 assert_has "$ledger" '"fu_class":"polish"' "cap-deferred Suggestions are classed polish"
 if [ -e "$git_dir/cr-pending/capped2" ]; then fail "recovery clears the marker"; else pass "recovery clears the marker"; fi
 
@@ -2291,8 +2136,6 @@ calls="$(cat "$PANEL_CALLS" 2>/dev/null)"
 expected_prefix="$(printf '%s\n%s\n%s\n%s' "$head1" "$head2" "$head3" "$other_head")"
 assert_has "$calls" "$expected_prefix" "early rounds run the actual captured heads"
 
-# review-round.sh promote: agreed findings absent at a clean
-# round head become terminal `fixed` amends, idempotently.
 promote_ledger="$git_dir/cr-critic-scores.jsonl"
 git -C "$repo" checkout -q -b promote main
 printf 'promote-a\n' > "$repo/promote.txt"
@@ -2303,7 +2146,6 @@ printf 'promote-b\n' >> "$repo/promote.txt"
 git -C "$repo" commit -q -am promote-b
 promote_head_b="$(git -C "$repo" rev-parse promote)"
 
-# (a) agreed, not re-raised at the clean head -> promoted to fixed.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-a \
     --severity sug --file promote.txt --line 1 --verdict "" \
@@ -2312,7 +2154,6 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-a \
     --set verdict=agreed --reason "worker agrees with alpha"
 
-# (b) agreed, re-raised (same fingerprint reappears) at the clean head -> still-open.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-b \
     --severity sug --file promote.txt --line 2 --verdict "" \
@@ -2325,7 +2166,6 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --severity sug --file promote.txt --line 2 --verdict "" \
     --text "tidy up the promote fixture beta"
 
-# (c) already terminal (fixed) -> untouched.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-c \
     --severity sug --file promote.txt --line 3 --verdict "" \
@@ -2334,18 +2174,14 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-c \
     --set verdict=fixed --reason "already fixed by hand"
 
-# (d) deferred -> untouched, deferred_to intact.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-d \
     --severity sug --file promote.txt --line 4 --verdict "" \
     --text "tidy up the promote fixture delta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_a" --id find-d \
-    --set verdict=deferred --set deferred_to=HIMMEL-9010 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "deferred by hand"
+    --set verdict=deferred --set deferred_to=ACME-9010 --set fu_class=hardening --set fu_why=no-check --set class=new:promote-fixture --reason "deferred by hand"
 
-# (h) agreed at an earlier head, its fingerprint reappears at the clean head
-# but that reappearance is deferred, not resolved
-# -> still-open: deferred means the issue is still real.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-h \
     --severity sug --file promote.txt --line 7 --verdict "" \
@@ -2359,11 +2195,8 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --text "tidy up the promote fixture theta"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_b" --id find-h2 \
-    --set verdict=deferred --set deferred_to=HIMMEL-9011 --reason "tracked, out of scope"
+    --set verdict=deferred --set deferred_to=ACME-9011 --reason "tracked, out of scope"
 
-# (i) agreed on a DIVERGENT commit that is not an ancestor of the clean head
-# -> still-open even with no fingerprint
-# match: --head never reviewed past that commit, so its absence proves nothing.
 git -C "$repo" checkout -q -b promote-divergent main
 printf 'divergent\n' > "$repo/divergent.txt"
 git -C "$repo" add divergent.txt
@@ -2378,8 +2211,6 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_divergent" --id find-i \
     --set verdict=agreed --reason "worker agrees with iota"
 
-# (f) agreed AT the clean head itself ->
-# still-open: no later commit could have fixed a finding raised THIS round.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_b" --model stub --id find-f \
     --severity sug --file promote.txt --line 5 --verdict "" \
@@ -2388,9 +2219,6 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_b" --id find-f \
     --set verdict=agreed --reason "worker agrees with zeta"
 
-# (g) agreed at an earlier head, its fingerprint reappears at the clean head
-# but that reappearance is already disproved
-# -> promoted: a DISPOSITIONED occurrence is not a live re-raise.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-g \
     --severity sug --file promote.txt --line 6 --verdict "" \
@@ -2406,9 +2234,6 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch promote --head "$promote_head_b" --id find-g2 \
     --set verdict=disproved --reason "not reproducible at this head"
 
-# (m) no amend at all, no verdict on the finding row (the exact #617 shape)
-# -> still-open, tagged unadjudicated: nobody dispositioned it,
-# so the round is not certified clean over it either.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-m \
     --severity sug --file promote.txt --line 9 --verdict "" \
@@ -2429,11 +2254,10 @@ promote_ledger_content="$(cat "$promote_ledger" 2>/dev/null)"
 assert_has "$promote_ledger_content" '"finding_id":"find-a"' "promoted amend targets find-a"
 assert_has "$promote_ledger_content" '"verdict":"fixed"' "promote writes a fixed verdict"
 assert_has "$promote_ledger_content" 'Promoted from agreed: no re-raise at clean round head' "promote amend carries the promotion reason"
-assert_has "$promote_ledger_content" '"deferred_to":"HIMMEL-9010"' "promote (d) leaves deferred_to intact"
+assert_has "$promote_ledger_content" '"deferred_to":"ACME-9010"' "promote (d) leaves deferred_to intact"
 find_a_amends="$(LEDGER="$promote_ledger" node -e 'const fs=require("fs"),e=process.env;let n=0;for(const l of fs.readFileSync(e.LEDGER,"utf8").trim().split("\n")){const o=JSON.parse(l);if(o.kind==="amend"&&o.finding_id==="find-a"&&o.set&&o.set.verdict==="fixed")n++}process.stdout.write(String(n))')"
 assert_eq "$find_a_amends" "1" "promote (a) writes exactly one fixed amend"
 
-# (e) second run is idempotent: no new amend, same decisions.
 promote_out2="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch promote --head "$promote_head_b")"; promote_rc2=$?
 assert_eq "$promote_rc2" "3" "second promote run still reports the unresolved re-raise"
 assert_lacks "$promote_out2" "promoted find-a@" "second promote run does not re-promote find-a"
@@ -2444,9 +2268,6 @@ assert_has "$promote_out2" "still-open find-m@" "second promote run still report
 find_m_amends="$(LEDGER="$promote_ledger" node -e 'const fs=require("fs"),e=process.env;let n=0;for(const l of fs.readFileSync(e.LEDGER,"utf8").trim().split("\n")){const o=JSON.parse(l);if(o.kind==="amend"&&o.finding_id==="find-m")n++}process.stdout.write(String(n))')"
 assert_eq "$find_m_amends" "0" "an unadjudicated (empty-verdict) row is never written to"
 
-# CR_LEDGER pin: an ambient CR_LEDGER in the
-# caller's environment must not redirect the amend write to a different file
-# than the one promote just read and evaluated.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch promote --head "$promote_head_a" --model stub --id find-j \
     --severity sug --file promote.txt --line 8 --verdict "" \
@@ -2460,28 +2281,14 @@ assert_has "$promote_out_env" "promoted find-j@" "an ambient CR_LEDGER does not 
 if [ -e "$bogus_ledger" ]; then fail "ambient CR_LEDGER redirected the amend write"; else pass "ambient CR_LEDGER never gets a write"; fi
 assert_has "$(cat "$promote_ledger" 2>/dev/null)" '"finding_id":"find-j"' "find-j's fixed amend lands in the real ledger promote evaluated"
 
-# review-round.sh's own amendsByKey gains the branch dimension,
-# mirroring ledger-append.sh / clear-review-marker.sh / handover-bridge.sh.
-# Two branches can legitimately share a head, so
-# an amend recorded while judging one branch must never leak into another
-# branch's promote decision.
 git -C "$repo" branch branchkey-b "$promote_head_a"
 
-# (n) cross-branch: an amend recorded for branch "promote" at promote_head_a
-# must NOT apply to a same-id finding on branch "branchkey-b" at the same
-# head, even though the two branches share both the head and the finding id.
-# ledger-append.sh itself now refuses to WRITE a mismatched --branch amend,
-# so this exercises review-round.sh's READ side directly by
-# injecting the raw ledger row an older writer (or a foreign branch's
-# own legitimate amend that later collided) could have produced.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch branchkey-b --head "$promote_head_a" --model stub --id find-n \
     --severity sug --file promote.txt --line 10 --verdict "" \
     --text "tidy up the promote fixture nu"
 printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","branch":"promote","target_head":"%s","finding_id":"find-n","artifact":"diff","perspective":"off","set":{"verdict":"agreed"},"reason":"worker agrees with nu on the OTHER branch"}\n' "$promote_head_a" >> "$promote_ledger"
 
-# (o) same-branch positive control: an amend recorded for branch
-# "branchkey-b" at promote_head_a DOES apply while judging branchkey-b.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch branchkey-b --head "$promote_head_a" --model stub --id find-o \
     --severity sug --file promote.txt --line 11 --verdict "" \
@@ -2490,8 +2297,6 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch branchkey-b --head "$promote_head_a" --id find-o \
     --set verdict=agreed --reason "worker agrees with xi on its own branch"
 
-# (p) legacy back-compat: an amend row with NO branch field at all (written
-# before branches were stamped) still applies to ANY branch.
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch branchkey-b --head "$promote_head_a" --model stub --id find-p \
     --severity sug --file promote.txt --line 12 --verdict "" \
@@ -2501,13 +2306,10 @@ printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","target_head":"%s","finding_
 git -C "$repo" checkout -q branchkey-b
 branchkey_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch branchkey-b --head "$promote_head_b")"
 git -C "$repo" checkout -q promote
-assert_has "$branchkey_out" "$(printf 'still-open find-n@%s (unadjudicated)' "$(printf '%s' "$promote_head_a" | cut -c1-8)")" "HIMMEL-3461 (n) a different branch's amend does not merge into this branch's finding"
-assert_has "$branchkey_out" "promoted find-o@" "HIMMEL-3461 (o) a same-branch amend still merges (positive control)"
-assert_has "$branchkey_out" "promoted find-p@" "HIMMEL-3461 (p) a legacy branchless amend still applies (back-compat)"
+assert_has "$branchkey_out" "$(printf 'still-open find-n@%s (unadjudicated)' "$(printf '%s' "$promote_head_a" | cut -c1-8)")" "(n) a different branch's amend does not merge into this branch's finding"
+assert_has "$branchkey_out" "promoted find-o@" "(o) a same-branch amend still merges (positive control)"
+assert_has "$branchkey_out" "promoted find-p@" "(p) a legacy branchless amend still applies (back-compat)"
 
-# (q) past the ledger's first signed amend, a hand-written amend that disproves
-# a re-raised finding is dropped (still-open); the same verdict written through
-# ledger-append.sh, which signs it, is honoured (skip-terminal).
 _rr_home="$HOME"
 export HOME="$tmp/qhome"
 mkdir -p "$HOME/.config/himmel"
@@ -2527,16 +2329,15 @@ CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" finding \
 printf '{"kind":"amend","ts":"2020-01-01T00:00:00Z","branch":"authq","target_head":"%s","finding_id":"find-q","artifact":"diff","perspective":"off","set":{"verdict":"disproved"},"reason":"hand-written"}\n' "$promote_head_a" >> "$promote_ledger"
 git -C "$repo" checkout -q authq
 authq_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch authq --head "$promote_head_b")"
-assert_has "$authq_out" "still-open find-q@" "HIMMEL-6511 (q) an unsigned disproved amend after the cutover does not settle the re-raised finding"
+assert_has "$authq_out" "still-open find-q@" "(q) an unsigned disproved amend after the cutover does not settle the re-raised finding"
 CR_LEDGER="$promote_ledger" bash "$fx/scripts/cr/ledger-append.sh" amend \
     --branch authq --head "$promote_head_a" --id find-q \
     --set verdict=disproved --reason "rho is unreachable from the fixture"
 authq_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch authq --head "$promote_head_b")"
-assert_has "$authq_out" "skip-terminal find-q@" "HIMMEL-6511 (q) a signed disproved amend still settles the finding"
+assert_has "$authq_out" "skip-terminal find-q@" "(q) a signed disproved amend still settles the finding"
 git -C "$repo" checkout -q promote
 export HOME="$_rr_home"
 
-# Negative control: a malformed ledger row refuses automatic promotion and writes nothing.
 promote_lines_before="$(wc -l < "$promote_ledger" | tr -d ' ')"
 printf 'not-json-at-all\n' >> "$promote_ledger"
 (cd "$repo" && bash "$fx/scripts/cr/review-round.sh" promote --branch promote --head "$promote_head_b" >/dev/null 2>"$tmp/promote3.err"); promote_rc3=$?
@@ -2546,10 +2347,6 @@ assert_has "$(cat "$tmp/promote3.err")" "malformed CR ledger row" "malformed-led
 assert_eq "$promote_lines_after" "$((promote_lines_before + 1))" "malformed-ledger run appends nothing beyond the injected garbage line"
 
 fi
-# A judge NO-GO on the last reviewed head, as the chief-kit
-# verdict writer records it, buys exactly one delta round. The records are
-# written by the real writer from the fixture anchor, so the scope the writer
-# and review-round.sh resolve must agree.
 mkdir -p "$fx/scripts/handover/chief-kit"
 cp "$HERE/../handover/chief-kit/write-verdict.sh" "$fx/scripts/handover/chief-kit/write-verdict.sh"
 cp "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/delta-class.sh"
@@ -2561,21 +2358,18 @@ vroot="$tmp/hroot"
 mkdir -p "$vroot"
 HANDOVER_DIR="$vroot" USER_SLUG=tuser
 export HANDOVER_DIR USER_SLUG
-# Records carry a mac under the GO key; the fixture gets its own.
 mkdir -p "$tmp/jhome/.config/himmel"
 printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n' > "$tmp/jhome/.config/himmel/go-hmac.key"
 chmod 600 "$tmp/jhome/.config/himmel/go-hmac.key"
 HOME="$tmp/jhome"
 export HOME
 vscope="$vroot/tuser/fx/verdicts"
-# resign <qid> <file>: re-mac a record the test edited to model an older shape.
 resign() {
     local rs_body rs_mac
     rs_body="$(sed '/^mac: /d' "$2"; printf x)"; rs_body="${rs_body%x}"
     rs_mac="$(printf '%s' "$rs_body" | bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$fx/scripts/lib/go-gate.sh" tuser/fx "$1" "$(basename "$2" .md)")" || fail "resign $1"
     { printf '%s' "$rs_body"; printf 'mac: %s\n' "$rs_mac"; } > "$2"
 }
-# The writer takes evidence only from /tmp/claude-<uid>/.
 jscratch="/tmp/claude-$(id -u)"
 [ -d "$jscratch" ] || mkdir -m 700 "$jscratch" || fail "cannot create $jscratch"
 jev="$(mktemp -d "$jscratch/pr-check-rounds.XXXXXX")" || { fail "mktemp -d in $jscratch"; exit 1; }
@@ -2596,7 +2390,6 @@ judge_go() {
 }
 if _rounds_part a; then
 
-# RED: a judge NO-GO on the round-3 head enables the delta round for its fix.
 three_rounds judgenogo clean
 jn_r3="$cap_r3_head"
 fix_commit judgenogo
@@ -2608,7 +2401,6 @@ jn_out="$(start_round "$jn_fix" clean judgenogo)"; jn_rc=$?
 assert_eq "$jn_rc" "0" "a judge NO-GO on the last reviewed head enables the delta round"
 assert_has "$jn_out" "pr-check: delta round 4 on judgenogo (from $jn_r3)" "the judge-triggered round is a delta from the last reviewed head"
 assert_has "$(cat "$git_dir/cr-review-rounds/judgenogo.delta")" "verdict:jn-1" "the delta state names the judge record"
-# Each record buys one round: the reviewed delta head needs its own NO-GO.
 printf 'second fix\n' >> "$repo/judgenogo.txt"
 git -C "$repo" commit -q -am "judgenogo second fix"
 jn_fix2="$(git -C "$repo" rev-parse judgenogo)"
@@ -2621,9 +2413,6 @@ jn3_out="$(start_round "$jn_fix2" clean judgenogo)"; jn3_rc=$?
 assert_eq "$jn3_rc" "0" "a fresh judge NO-GO on the reviewed delta head buys one more delta round"
 assert_has "$jn3_out" "pr-check: delta round 5 on judgenogo (from $jn_fix)" "the next judge round is scoped from the delta head"
 
-# Guards of the post-cap round, each shown RED by deleting it.
-# (a) A head a judge record already bought a round from is not eligible: the
-# .verdicts history carries a record keyed on the reviewed head.
 postcap_setup pcjudged suggestion
 postcap_amend pcjudged "$postcap_d_head" stub-1 fixed
 postcap_amend pcjudged "$postcap_d_head" stub-2 fixed
@@ -2632,8 +2421,6 @@ postcap_fix pcjudged
 postcap_out="$(postcap_start pcjudged)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "a head a judge record already bought a round from gets no post-cap round"
 
-# (b) The post-cap round never consumes a judge record: with a NO-GO on the
-# reviewed head AND every finding fixed, the round runs and the record stays.
 postcap_setup pcjkeep suggestion
 postcap_amend pcjkeep "$postcap_d_head" stub-1 fixed
 postcap_amend pcjkeep "$postcap_d_head" stub-2 fixed
@@ -2649,10 +2436,6 @@ else
     pass "the post-cap round never consumes the judge record"
 fi
 
-# (c) The post-cap round needs the used delta pair to END on the reviewed head.
-# A delta round whose panel left no critic rows leaves the pair ending on an
-# unreviewed head; the scope falls back to the round-3 head, whose findings are
-# all fixed, yet no round ran there: nothing.
 three_rounds pcunrev suggestion
 postcap_amend pcunrev "$cap_r3_head" stub-1 fixed
 fix_commit pcunrev
@@ -2664,9 +2447,6 @@ postcap_fix pcunrev
 postcap_out="$(postcap_start pcunrev)"; postcap_rc=$?
 assert_eq "$postcap_rc" "8" "a used pair ending on another head buys no post-cap round"
 
-# The record binds to this branch's PR (its pr: line, and its
-# branch: line when present); a GO, another head, another PR, a record with no
-# pr: line, or an unresolvable PR buys no delta round.
 printf 'class: tool-defaults\n\nthe fix does not hold\n' > "$jev/judge-evidence.md"
 for pb_case in pb-accept pb-branch-ok pb-go pb-other-head pb-other-pr pb-no-pr-line pb-gh-fails pb-other-branch pb-unsigned pb-edited; do
     three_rounds "$pb_case" clean
@@ -2686,12 +2466,10 @@ for pb_case in pb-accept pb-branch-ok pb-go pb-other-head pb-other-pr pb-no-pr-l
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$pb_case" "$pb_word" "$pb_head" \
         --pr "$pb_pr" ${pb_branch:+--branch "$pb_branch"} --evidence-file "$jev/judge-evidence.md" \
         >/dev/null 2>"$tmp/judge-$pb_case.err" || fail "judge writes $pb_case"
-    # A hand-copied exact-format record (no mac) or an edited one.
     [ "$pb_case" != pb-unsigned ] || sed -i.bak '/^mac: /d' "$vscope/$pb_case/judge.md"
     [ "$pb_case" != pb-edited ] || sed -i.bak 's/does not hold/holds/' "$vscope/$pb_case/judge.md"
     rm -f "$vscope/$pb_case/judge.md.bak"
     if [ "$pb_case" = pb-no-pr-line ]; then
-        # Model a record written before the pr: line existed.
         sed -i.bak '/^pr: /d' "$vscope/$pb_case/judge.md"
         rm -f "$vscope/$pb_case/judge.md.bak"
         resign "$pb_case" "$vscope/$pb_case/judge.md"
@@ -2707,9 +2485,6 @@ for pb_case in pb-accept pb-branch-ok pb-go pb-other-head pb-other-pr pb-no-pr-l
         assert_has "$(cat "$git_dir/cr-review-rounds/$pb_case.delta")" "verdict:$pb_case" "$pb_case delta names the record"
     fi
 done
-# The binding only chooses which record BUYS the round: an unbound NO-GO at
-# the last head still feeds the class veto, so a repeated class
-# refuses even when an unsettled round-3 finding would admit the fix trigger.
 pb_anc="$(git -C "$repo" rev-parse main)"
 for pb_case in pv-bound pv-gh-fails pv-no-pr-line pv-other-pr pv-other-branch; do
     three_rounds "$pb_case" suggestion
@@ -2742,8 +2517,6 @@ done
 
 fi
 if _rounds_part b; then
-# Real writer records on two reviewed heads must not buy
-# repeated rounds for the same class. Without the class stop this reaches 5.
 three_rounds classrepeat clean
 cr_first="$cap_r3_head"
 fix_commit classrepeat
@@ -2761,8 +2534,6 @@ cr_out="$(start_round "$cr_third" clean classrepeat)"; cr_rc=$?
 assert_eq "$cr_rc" "8" "class-repeat-across-heads-refused"
 assert_has "$cr_out" "option-parsing" "class repeat refusal names the class"
 assert_has "$cr_out" "layer-decision:" "class repeat refusal names the way out"
-# Keep the first head's history on this branch, but use a different class
-# for other positive controls so unrelated fixture qids cannot stop them.
 for class_case in different-class-allowed layer-decision-unlocks other-repeat-refused class-set-overlap-refused legacy-classless-nogo-never-matches finding-trigger-history-retained second-candidate-repeat-refused candidate-class-history-retained unsigned-nogo-still-vetoes forged-layer-decision-refused foreign-pr-layer-decision-refused unreadable-sibling-fails-closed go-layer-round-head-unlocks go-layer-edited-refused go-layer-unsigned-refused go-layer-other-head-refused go-layer-foreign-pr-refused go-layer-unbound-nogo-buys-nothing go-layer-malformed-hint go-layer-scope-go-refused go-layer-delta-from-go-refused go-layer-noop-go-refused go-layer-nogo-at-round-head-refused go-layer-unsigned-nogo-at-round-head-refused go-layer-unreadable-at-round-head-refused go-layer-veto-keeps-stdout-clean; do
     cc_L='layer-decision: os same-uid file access belongs at the OS layer'
     cc_panel=clean
@@ -2792,7 +2563,6 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
         judge "a-$class_case-first" NO-GO "$cc_first"
     fi
     if [ "$class_case" = legacy-classless-nogo-never-matches ]; then
-        # Model a record written before class: existed, retaining its stamp.
         sed -i.bak '/^class:/d' "$vscope/$class_case-first/judge.md"
         rm -f "$vscope/$class_case-first/judge.md.bak"
         resign "$class_case-first" "$vscope/$class_case-first/judge.md"
@@ -2815,24 +2585,17 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
         judge "a-$class_case-next" NO-GO "$cc_second"
     fi
     if [ "$class_case" = forged-layer-decision-refused ]; then
-        # A hand-written NO-GO for the same head carrying a
-        # layer-decision beside a signed repeated-class NO-GO must not lift the stop.
         printf 'class: option-parsing\nlayer-decision: os forged unsigned escape\n\nforged\n' > "$jev/judge-evidence.md"
         judge "a-$class_case-next" NO-GO "$cc_second"
         sed -i.bak '/^mac: /d' "$vscope/a-$class_case-next/judge.md"
     fi
     if [ "$class_case" = foreign-pr-layer-decision-refused ]; then
-        # A signed layer-decision written for another PR does not
-        # lift this PR's repeated-class stop.
         printf 'class: option-parsing\nlayer-decision: os signed for another PR\n\nforeign\n' > "$jev/judge-evidence.md"
         env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-4700 \
             bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "a-$class_case-next" NO-GO "$cc_second" \
             --pr 2 --evidence-file "$jev/judge-evidence.md" >/dev/null 2>"$tmp/judge-foreign.err" || fail "judge writes foreign-pr record"
     fi
     if [ "$class_case" = unreadable-sibling-fails-closed ]; then
-        # A repeated-class NO-GO whose qid also holds an empty (unreadable
-        # whole) sibling keeps its qid in the class history; the round is refused,
-        # not granted on the readable different-class record alone.
         printf 'class: option-parsing\n\nrepeat in a qid with a broken sibling\n' > "$jev/judge-evidence.md"
         judge "b-$class_case" NO-GO "$cc_second"
         : > "$vscope/b-$class_case/z-empty.md"
@@ -2894,7 +2657,6 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
                     cc_round="$cc_fourth" ;;
             esac ;;
     esac
-    # An unsigned NO-GO buys no round but still feeds the class veto.
     [ "$class_case" != unsigned-nogo-still-vetoes ] || sed -i.bak '/^mac: /d' "$vscope/$class_case-next/judge.md"
     cc_out="$(start_round "$cc_round" clean "$class_case")"; cc_rc=$?
     assert_eq "$cc_rc" "$cc_want" "$class_case"
@@ -2921,8 +2683,6 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
             assert_eq "$(awk '{ print $3 }' "$git_dir/cr-review-rounds/$class_case.delta")" "verdict:$class_case-next" "$class_case keeps the delta trigger clean" ;;
     esac
 done
-# A consumed qid cannot buy another round, but later NO-GOs in that
-# same-PR qid must still veto a fresh, different-class judge trigger.
 for consumed_case in consumed-qid-repeat-refused consumed-qid-layer-unlocks; do
     three_rounds "$consumed_case" clean
     cq_first="$cap_r3_head"
@@ -2957,9 +2717,6 @@ for consumed_case in consumed-qid-repeat-refused consumed-qid-layer-unlocks; do
         assert_has "$cq_out" "layer-decision:" "$consumed_case names class remedy"
     fi
 done
-# A git error (exit 128: the earlier head is missing from this
-# clone) is not proof the earlier NO-GO is off this PR. The record must keep
-# its class veto; only a clean exit 1 drops it.
 three_rounds ancestry-error-keeps-record clean
 ae_first="$cap_r3_head"
 fix_commit ancestry-error-keeps-record
@@ -2992,7 +2749,6 @@ assert_eq "$sh_rc" "0" "same-head-not-a-repeat"
 assert_has "$sh_out" "delta round 4" "same-head NO-GOs buy the first delta only"
 printf 'class: option-parsing\n\nthe fix does not hold\n' > "$jev/judge-evidence.md"
 
-# The same record never buys a second round, even while its round is pending.
 three_rounds judgeonce clean
 jo_r3="$cap_r3_head"
 fix_commit judgeonce
@@ -3006,12 +2762,10 @@ assert_eq "$jo_rc" "8" "a second delta round on the same judge record is refused
 assert_has "$jo_out" "delta round was already used" "same-record refusal names the used delta"
 assert_eq "$(cat "$git_dir/cr-review-rounds/judgeonce.round")" "4" "the refused second delta leaves the counter at 4"
 
-# A delta round that fails to record does not spend the judge record.
 three_rounds judgekeep clean
 jk_r3="$cap_r3_head"
 fix_commit judgekeep
 judge jk-1 NO-GO "$jk_r3"
-# A read-only directory at the .delta path fails only the delta write.
 mkdir "$git_dir/cr-review-rounds/judgekeep.delta"
 chmod a-w "$git_dir/cr-review-rounds/judgekeep.delta"
 jk_out="$(start_round "$cap_fix_head" clean judgekeep)"; jk_rc=$?
@@ -3022,8 +2776,7 @@ jk_out="$(start_round "$cap_fix_head" clean judgekeep)"; jk_rc=$?
 assert_eq "$jk_rc" "0" "the judge record survives a failed delta write and buys the round on retry"
 assert_has "$jk_out" "pr-check: delta round 4 on judgekeep (from $jk_r3)" "the retried judge round is the delta round"
 
-# Forged, unsigned or malformed records are refused.
-judge_refused() {  # <branch> <label>: the fix head after a clean round 3 stays refused
+judge_refused() {
     _jr_out="$(start_round "$cap_fix_head" clean "$1")"; _jr_rc=$?
     assert_eq "$_jr_rc" "8" "$2"
     assert_eq "$(cat "$git_dir/cr-review-rounds/$1.round")" "3" "$2 (counter stays at 3)"
@@ -3066,7 +2819,6 @@ judge jlink-1 NO-GO "$cap_r3_head"
 mv "$vscope/jlink-1" "$tmp/jlink-real"
 ln -s "$tmp/jlink-real" "$vscope/jlink-1"
 judge_refused jlink "a symlinked verdict directory is refused"
-# A record with the writer's layout but a bad stamp is refused.
 three_rounds jstamp clean
 fix_commit jstamp
 judge jstamp-1 NO-GO "$cap_r3_head"
@@ -3080,10 +2832,6 @@ sed -i.bak 's/^written-at: .*/written-at: yesterday/' "$vscope/jwhen-1/judge.md"
 rm -f "$vscope/jwhen-1/judge.md.bak"
 judge_refused jwhen "a laid-out record with a malformed written-at stamp is refused"
 
-# One record buys one round even when .head never moved. The
-# counter write fails after the delta and verdict writes landed, so the
-# .verdicts line is the only thing refusing a second round from that head,
-# even when a fresh, unconsumed record exists for it.
 real_mv="$(command -v mv)"
 mkdir -p "$tmp/mvshim"
 cat > "$tmp/mvshim/mv" <<SHIM
@@ -3100,7 +2848,6 @@ jy_rc=0; PATH="$tmp/mvshim:$PATH" start_round "$cap_fix_head" clean jonly >/dev/
 assert_eq "$jy_rc" "5" "a failed counter write fails the judge-triggered round"
 assert_has "$(cat "$git_dir/cr-review-rounds/jonly.verdicts" 2>/dev/null)" " jy-1/" "the judge record was consumed before the counter write"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jonly.head" 2>/dev/null)" "$jy_r3" "the failed round leaves the last reviewed head in place"
-# A fresh record for the same head: only the per-head .verdicts line refuses it.
 judge jy-2 NO-GO "$jy_r3"
 printf 'another\n' >> "$repo/jonly.txt"
 git -C "$repo" commit -q -am "jonly another"
@@ -3108,16 +2855,11 @@ jy_rc=0; start_round "$(git -C "$repo" rev-parse jonly)" clean jonly >/dev/null 
 assert_eq "$jy_rc" "8" "the consumed record alone refuses a second round from the same head"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jonly.round")" "3" "the refused round leaves the counter at 3"
 
-# A record is consumed by qid across branches, so two branches
-# with the same last reviewed head cannot each spend the same NO-GO.
 three_rounds jbr1 clean
 jbr_r3="$cap_r3_head"
 git -C "$repo" checkout -q -b jbr2 "$jbr_r3"
 (start_round "$jbr_r3" clean jbr2 >/dev/null) || fail "jbr2 fixture setup round 1"
-# A repeat start at one head reuses its round, so seed the other two.
 printf '3\n' > "$git_dir/cr-review-rounds/jbr2.round"
-# The ledger dedups avail on (head,model), so the stub's jbr1 row hides jbr2's:
-# give jbr2 its own critic row at the shared head.
 CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" avail \
     --branch jbr2 --head "$jbr_r3" --model stub-jbr2 --status ok >/dev/null 2>"$tmp/jbr2-avail.err" || fail "jbr2 avail setup"
 judge jbr-1 NO-GO "$jbr_r3"
@@ -3133,9 +2875,6 @@ jbr_rc=0; start_round "$cap_fix_head" clean jbr2 >/dev/null || jbr_rc=$?
 assert_eq "$jbr_rc" "8" "the same judge record buys no round on a second branch with the same reviewed head"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jbr2.round")" "3" "the refused second-branch round leaves its counter at 3"
 
-# A consumed-qid scan that fails refuses the record rather than
-# reading as "not consumed". chmod is ignored by root, so a grep shim fails
-# the cross-branch scan and a directory stands in for the per-head file.
 real_grep="$(command -v grep)"
 mkdir -p "$tmp/grepshim"
 cat > "$tmp/grepshim/grep" <<SHIM
@@ -3162,9 +2901,6 @@ assert_has "$jh_out" "cannot read" "the unreadable per-head .verdicts is named"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jhscan.round")" "3" "the refused per-head scan-failure round leaves the counter at 3"
 
 fi
-# A judge-signed record admits ONE post-cap delta round for a
-# test- or lint-only delta. The record is a GO written by the real writer for
-# the delta's NEW head, carrying `delta-scope:` and `delta-from:` evidence lines.
 scope_commit() {
     printf '%s %s tests\n' "$cap_r3_head" "$cap_r3_head" "$cap_r3_head" "$cap_r3_head" "$cap_r3_head" "$cap_r3_head" \
         "$cap_r3_head" "$cap_r3_head" "$cap_r3_head" "$cap_r3_head" > "$git_dir/cr-review-rounds/$1.free"
@@ -3175,7 +2911,6 @@ scope_commit() {
     scope_head="$(git -C "$repo" rev-parse "$1")"
 }
 scope_judge() {
-    # scope_judge <qid> <head> <scope> <from>
     printf 'delta-scope: %s\ndelta-from: %s\n\nthe delta changes no production path\n' "$3" "$4" > "$jev/judge-evidence.md"
     judge "$1" GO "$2"
 }
@@ -3425,7 +3160,6 @@ rm -rf "$vscope"/fill-* "$vscope"/VE-x-evidence.md
 fi
 if _rounds_part b; then
 
-# RED: without a record a clean test-only commit after the cap gets no round.
 three_rounds scopeok clean
 sc_r3="$cap_r3_head"
 scope_commit scopeok tests/test-scope.sh
@@ -3437,14 +3171,12 @@ sc_out="$(start_round "$sc_head" clean scopeok)"; sc_rc=$?
 assert_eq "$sc_rc" "0" "a judge-signed test-only delta is admitted after the cap"
 assert_has "$sc_out" "pr-check: delta round 4 on scopeok (from $sc_r3)" "the scope round is a delta from the last reviewed head"
 assert_has "$(cat "$git_dir/cr-review-rounds/scopeok.delta")" "scope:sc-1" "the delta state names the scope record"
-# Second use: the record is spent, and a further test-only commit needs its own.
 scope_commit scopeok tests/test-scope-two.sh
 sc_head2="$scope_head"
 sc_out="$(start_round "$sc_head2" clean scopeok)"; sc_rc=$?
 assert_eq "$sc_rc" "8" "a spent scope record buys no second round"
 assert_has "$sc_out" "delta round was already used" "the second-use refusal names the used delta"
 
-# A delta that touches production code is refused even with a test-only record.
 three_rounds scopeprod clean
 sp_r3="$cap_r3_head"
 scope_commit scopeprod scopeprod.txt
@@ -3454,7 +3186,6 @@ sp_out="$(start_round "$sp_head" clean scopeprod)"; sp_rc=$?
 assert_eq "$sp_rc" "8" "a test-only record cannot admit a delta that changes a non-test path"
 assert_has "$sp_out" "non-test" "the refusal names the non-test path"
 
-# A record for another head is refused.
 three_rounds scopehead clean
 sh_r3="$cap_r3_head"
 scope_commit scopehead tests/test-scope-a.sh
@@ -3465,7 +3196,6 @@ scope_judge sh-1 "$sh_a" test-only "$sh_r3"
 sh_out="$(start_round "$sh_b" clean scopehead)"; sh_rc=$?
 assert_eq "$sh_rc" "8" "a scope record for another head is refused"
 
-# A record whose delta-from is not the last reviewed head is refused.
 three_rounds scopefrom clean
 scope_commit scopefrom tests/test-scope-f.sh
 sf_head="$scope_head"
@@ -3473,7 +3203,6 @@ scope_judge sf-1 "$sf_head" test-only "$sf_head"
 sf_rc=0; start_round "$sf_head" clean scopefrom >/dev/null || sf_rc=$?
 assert_eq "$sf_rc" "8" "a scope record naming another delta-from is refused"
 
-# A hand-written file (not the writer's format) is refused.
 three_rounds scopeforge clean
 sg_r3="$cap_r3_head"
 scope_commit scopeforge tests/test-scope-g.sh
@@ -3485,8 +3214,6 @@ sg_rc=0; start_round "$sg_head" clean scopeforge >/dev/null || sg_rc=$?
 assert_eq "$sg_rc" "8" "a hand-written scope record is refused"
 rm -rf "$vscope/sg-1"
 
-# A record admits a scope round only when it carries a valid mac
-# and binds to this branch and PR; any NO-GO for the new head blocks it.
 for sx_case in sx-ok sx-unsigned sx-edited sx-other-pr sx-other-branch sx-nogo-beside sx-bound-nogo-beside sx-unreadable-sibling; do
     three_rounds "$sx_case" clean
     sx_r3="$cap_r3_head"
@@ -3508,13 +3235,11 @@ for sx_case in sx-ok sx-unsigned sx-edited sx-other-pr sx-other-branch sx-nogo-b
         sx-unsigned) sed -i.bak '/^mac: /d' "$vscope/$sx_case/judge.md"; rm -f "$vscope/$sx_case/judge.md.bak" ;;
         sx-edited) sed -i.bak 's/no production path/no prod/' "$vscope/$sx_case/judge.md"; rm -f "$vscope/$sx_case/judge.md.bak" ;;
         sx-unreadable-sibling)
-            # a record that cannot be read whole may be a NO-GO: it vetoes, never skips
             mkdir -p "$vscope/$sx_case-other"; : > "$vscope/$sx_case-other/judge.md" ;;
         sx-nogo-beside)
             printf 'class: tool-defaults\n\na NO-GO for the same head\n' > "$jev/judge-evidence.md"
             judge "$sx_case-nogo" NO-GO "$sx_head" ;;
         sx-bound-nogo-beside)
-            # A NO-GO written with --bind-reviewed still vetoes its judged head
             printf 'class: tool-defaults\n\na bound NO-GO for the same head\n' > "$jev/judge-evidence.md"
             (cd "$repo" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY HIMMEL_REPO="$repo" CLAUDE_CODE_SESSION_ID=judge-sess-5109 \
                 bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$sx_case-nogo" NO-GO "$sx_head" \
@@ -3540,7 +3265,6 @@ assert_eq "$su2_rc" "8" "sx-unreadable-scan-text"
 assert_has "$su2_out" "_x/judge.md cannot be read whole" "sx-unreadable-scan-text names the unreadable record"
 assert_has "$su2_out" "the scope round is refused" "sx-unreadable-scan-text refuses the scope round"
 
-# An unknown scope word is refused.
 three_rounds scopeword clean
 sw_r3="$cap_r3_head"
 scope_commit scopeword tests/test-scope-w.sh
@@ -3549,8 +3273,6 @@ scope_judge sw-1 "$sw_head" anything "$sw_r3"
 sw_rc=0; start_round "$sw_head" clean scopeword >/dev/null || sw_rc=$?
 assert_eq "$sw_rc" "8" "a scope record with an unknown delta-scope is refused"
 
-# Moving a production file into tests/ is a rename git reports as its
-# destination only; the scope check must still see the production path leave.
 three_rounds scoperen clean
 sn_r3="$cap_r3_head"
 mkdir -p "$repo/tests"
@@ -3562,7 +3284,6 @@ sn_out="$(start_round "$sn_head" clean scoperen)"; sn_rc=$?
 assert_eq "$sn_rc" "8" "a rename of a production file into tests/ is not a test-only delta"
 assert_has "$sn_out" "non-test" "the rename refusal names the removed production path"
 
-# A second, conflicting delta-from line in the evidence is refused.
 three_rounds scopedup clean
 sd_r3="$cap_r3_head"
 scope_commit scopedup tests/test-scope-d.sh
@@ -3572,7 +3293,6 @@ judge sd-1 GO "$sd_head"
 start_round "$sd_head" clean scopedup >/dev/null; sd_rc=$?
 assert_eq "$sd_rc" "8" "a scope record with two delta-from lines is refused"
 
-# A test path with a non-ASCII name is still a test path (git would quote it).
 three_rounds scopeuni clean
 su_r3="$cap_r3_head"
 scope_commit scopeuni "tests/test-caf$(printf '\303\251').sh"
@@ -3581,8 +3301,6 @@ scope_judge su-1 "$su_head" test-only "$su_r3"
 start_round "$su_head" clean scopeuni >/dev/null; su_rc=$?
 assert_eq "$su_rc" "0" "a test-only delta with a non-ASCII test path is admitted"
 
-# A filename pattern must not match across a directory: a production file under
-# a test-named directory is not a test file.
 three_rounds scopedir clean
 sdr_r3="$cap_r3_head"
 scope_commit scopedir src/module.test.js/production.js
@@ -3592,8 +3310,6 @@ sdr_out="$(start_round "$sdr_head" clean scopedir)"; sdr_rc=$?
 assert_eq "$sdr_rc" "8" "a production file under a .test.js directory is not a test-only delta"
 assert_has "$sdr_out" "non-test" "the directory-pattern refusal names the non-test path"
 
-# lint-only: the judge's record alone admits it (no path rule can tell lint
-# from behaviour).
 three_rounds scopelint clean
 sl_r3="$cap_r3_head"
 scope_commit scopelint scopelint.txt
@@ -3605,11 +3321,7 @@ assert_has "$(cat "$git_dir/cr-review-rounds/scopelint.delta")" "scope:sl-1" "th
 
 
 fi
-# A CLEAN merge of main past the cap is admitted without spending
-# the one delta round; a merge that changes the PR's own diff or resolves a
-# conflict is not, unless a judge-signed merge-resolution record binds it.
 main_commit() {
-    # main_commit <file> <content>: commit <file> on main, push, return to the branch
     mm_back="$(git -C "$repo" branch --show-current)"
     git -C "$repo" checkout -q main
     printf '%s\n' "$2" > "$repo/$1"
@@ -3635,7 +3347,6 @@ cm_head2="$(git -C "$repo" rev-parse cmok)"
 cm_out="$(start_round "$cm_head2" clean cmok)"; cm_rc=$?
 assert_eq "$cm_rc" "0" "a second clean merge is admitted too"
 
-# The one delta round is still there for a real fix after the clean merges.
 printf 'fix\n' >> "$repo/cmok.txt"
 git -C "$repo" commit -q -am "fix cmok"
 cm_fix="$(git -C "$repo" rev-parse cmok)"
@@ -3646,8 +3357,6 @@ cm_out="$(start_round "$cm_fix" clean cmok)"; cm_rc=$?
 assert_eq "$cm_rc" "0" "the unspent delta round still buys a fix after clean merges"
 assert_has "$(cat "$git_dir/cr-review-rounds/cmok.delta" 2>/dev/null)" " fix" "that fix records the fix trigger"
 
-# A clean merge over a head with an unresolved finding carries no fix, so it
-# must not spend the delta round on the fix trigger.
 three_rounds cmfind suggestion
 main_commit cm-find-1.txt one
 git -C "$repo" merge -q --no-edit main
@@ -3689,7 +3398,6 @@ cc_out="$(start_round "$cc_head" clean cmconf)"; cc_rc=$?
 assert_eq "$cc_rc" "0" "a judge-signed merge-resolution record admits the conflict merge"
 assert_has "$(cat "$git_dir/cr-review-rounds/cmconf.delta")" "scope:cc-1" "the delta state names the merge-resolution record"
 
-# A merge-resolution record for another head, or another delta-from, is refused.
 three_rounds cmhead clean
 ch_r3="$cap_r3_head"
 printf '%s %s tests\n' "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" "$ch_r3" > "$git_dir/cr-review-rounds/cmhead.free"
@@ -3706,7 +3414,6 @@ scope_judge ch-2 "$ch_head" merge-resolution "$ch_head"
 ch_rc=0; start_round "$ch_head" clean cmhead >/dev/null || ch_rc=$?
 assert_eq "$ch_rc" "8" "a merge-resolution record naming another delta-from is refused"
 
-# A merge-resolution record cannot admit a delta that is not a merge of main.
 three_rounds cmplain clean
 cp_r3="$cap_r3_head"
 scope_commit cmplain cmplain-extra.txt
@@ -3715,8 +3422,6 @@ scope_judge cp-1 "$cp_head" merge-resolution "$cp_r3"
 cp_rc=0; start_round "$cp_head" clean cmplain >/dev/null || cp_rc=$?
 assert_eq "$cp_rc" "8" "a merge-resolution record cannot admit a delta that is not a merge of main"
 
-# A merge whose parents are both the PR's own commits (no parent on main) is not
-# a merge of main, so a merge-resolution record cannot admit it either.
 git -C "$repo" checkout -q -b cmoff main
 printf 'a\n' > "$repo/cmoff.txt"
 git -C "$repo" add cmoff.txt
@@ -3726,7 +3431,6 @@ printf 'b\n' >> "$repo/cmoff.txt"
 git -C "$repo" commit -q -am "cmoff b"
 co_b="$(git -C "$repo" rev-parse cmoff)"
 (cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$co_b" --branch cmoff >/dev/null 2>"$tmp/cmoff-1.err") || fail "cmoff fixture setup round 1"
-# A repeat start at one head reuses its round, so seed the other two.
 printf '3\n' > "$git_dir/cr-review-rounds/cmoff.round"
 printf 'edited\n' >> "$repo/cmoff.txt"
 git -C "$repo" add cmoff.txt
@@ -3737,11 +3441,6 @@ scope_judge co-1 "$co_m" merge-resolution "$co_b"
 co_rc=0; start_round "$co_m" clean cmoff >/dev/null || co_rc=$?
 assert_eq "$co_rc" "8" "a merge-resolution record cannot admit a merge with no parent on main"
 
-# The merge shape is the reviewed head first and a NEWER point on main second:
-# swapped parents, a second parent older than the merged base point, or a
-# second parent that forks main instead of being on it are not a merge-forward.
-# mfs_build <branch> <spent|fresh> <swap|stale|fork|ok> <clean|resolved>
-# commits the merge on <branch>; mfs_from is the reviewed head, mfs_head the merge.
 mfs_build() {
     mfs_b="$1"
     if [ "$2" = spent ]; then
@@ -3784,14 +3483,12 @@ mfs_build() {
 for mfs_case in swap stale fork; do
     for mfs_delta in spent fresh; do
         if [ "$mfs_case" != swap ] && [ "$mfs_delta" = fresh ]; then continue; fi
-        # a stale second parent adds nothing, so only a resolution can carry it
         if [ "$mfs_case" = stale ]; then mfs_content=resolved; else mfs_content=clean; fi
         mfs_build "mfs-$mfs_case-$mfs_delta" "$mfs_delta" "$mfs_case" "$mfs_content"
         mfs_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
         mfs_round0="$(cat "$git_dir/cr-review-rounds/mfs-$mfs_case-$mfs_delta.round")"
         mfs_out="$(start_round "$mfs_head" clean "mfs-$mfs_case-$mfs_delta")"; mfs_rc=$?
         if [ "$mfs_case" = stale ]; then
-            # a clean merge cannot be stale; a resolution without a record is refused as before
             assert_eq "$mfs_rc" "8" "$mfs_case/$mfs_delta: a resolving merge without a record gets no round"
         elif [ "$mfs_case" = swap ]; then
             assert_eq "$mfs_rc" "0" "$mfs_case/$mfs_delta: a merge with a swapped second parent whose tree is the clean merge is carried"
@@ -3802,14 +3499,11 @@ for mfs_case in swap stale fork; do
             assert_eq "$mfs_rc" "8" "$mfs_case/$mfs_delta: a merge with a $mfs_case second parent gets no round"
         fi
     done
-    # the merge-resolution record cannot admit the same shape either
     mfs_build "mfs-$mfs_case-rec" spent "$mfs_case" resolved
     scope_judge "mfs-$mfs_case" "$mfs_head" merge-resolution "$mfs_from"
     mfs_rc=0; start_round "$mfs_head" clean "mfs-$mfs_case-rec" >/dev/null || mfs_rc=$?
     assert_eq "$mfs_rc" "8" "$mfs_case: a merge-resolution record cannot admit that merge shape"
 done
-# control: the proper shape, first parent the reviewed head and second a newer
-# point on main, is still admitted free and still admitted by a record.
 mfs_build mfs-ok-clean spent ok clean
 mfs_rc=0; start_round "$mfs_head" clean mfs-ok-clean >/dev/null || mfs_rc=$?
 assert_eq "$mfs_rc" "0" "control: a first-parent reviewed head plus newer main second parent is admitted"
@@ -3818,8 +3512,6 @@ scope_judge mfs-ok "$mfs_head" merge-resolution "$mfs_from"
 mfs_rc=0; start_round "$mfs_head" clean mfs-ok-rec >/dev/null || mfs_rc=$?
 assert_eq "$mfs_rc" "0" "control: a merge-resolution record admits the proper merge shape"
 
-# control: two merges of main in one delta (each first parent is the previous
-# merge, each second parent a newer point on main) are one merge-forward.
 three_rounds mfchain clean
 main_commit mfchain-1.txt one
 git -C "$repo" merge -q --no-edit main
@@ -3829,8 +3521,6 @@ mfc_rc=0; start_round "$(git -C "$repo" rev-parse mfchain)" clean mfchain >/dev/
 assert_eq "$mfc_rc" "0" "control: a chain of two merges of main is admitted free"
 if [ -e "$git_dir/cr-review-rounds/mfchain.delta" ]; then fail "control: a chain of clean merges leaves the delta round unspent"; else pass "control: a chain of clean merges leaves the delta round unspent"; fi
 
-# control: a merge commit that main itself gained (a side branch merged with
-# --no-ff) comes in with the merge-forward; it is on main, not part of the shape.
 three_rounds mfbasemerge clean
 git -C "$repo" checkout -q -b mfbasemerge-side main
 printf 'side\n' > "$repo/mfbasemerge-side.txt"
@@ -3844,15 +3534,11 @@ git -C "$repo" merge -q --no-edit main
 mfb_rc=0; start_round "$(git -C "$repo" rev-parse mfbasemerge)" clean mfbasemerge >/dev/null || mfb_rc=$?
 assert_eq "$mfb_rc" "0" "a merge-forward that imports a merge commit main gained is admitted free"
 
-# An inherited delta_reuse never skips the counter bump on a
-# round before the cap (delta_reuse was only initialised inside delta_check).
 git -C "$repo" checkout -q -b t1init main
 (cd "$repo" && delta_reuse=1 bash "$fx/scripts/cr/review-round.sh" start --branch t1init >/dev/null 2>&1); t1_rc=$?
 assert_eq "$t1_rc" "0" "an exported delta_reuse does not break a round-1 start"
 assert_eq "$(cat "$git_dir/cr-review-rounds/t1init.round")" "1" "an exported delta_reuse does not skip the round-1 counter bump"
 
-# A pending delta pair is reusable only while no critic finding
-# row exists at its head, even if the avail row never landed.
 three_rounds t2row suggestion
 fix_commit t2row
 (start_round "$cap_fix_head" fail t2row >/dev/null) || fail "t2row pending delta setup"
@@ -3863,8 +3549,6 @@ t2_out="$(start_round "$cap_fix_head" clean t2row)"; t2_rc=$?
 assert_eq "$t2_rc" "8" "a critic finding row at the pending head makes the delta round used"
 assert_has "$t2_out" "delta round was already used" "finding-row refusal names the used delta"
 
-# A second start on a pending pair whose first start's caller
-# is still alive is refused; once that caller is gone the pair restarts.
 three_rounds t3conc suggestion
 fix_commit t3conc
 (start_round "$cap_fix_head" fail t3conc >/dev/null) || fail "t3conc pending delta setup"
@@ -3884,9 +3568,6 @@ assert_has "$t3b_out" "delta round 4 on t3conc" "the restarted pair is still the
 
 fi
 if _rounds_part c; then
-# A judge NO-GO on a test- or comment-only descendant of the last
-# reviewed head is bound to that head and buys the one round; a descendant
-# that changes code does not. A layer-decision without its keyword is named.
 for td_case in td-testpath td-comment td-code td-mode td-coding td-define td-gobuild td-rustattr td-psreq td-cssid; do
     three_rounds "$td_case" clean
     td_r3="$cap_r3_head"
@@ -3933,8 +3614,6 @@ tm_out="$(start_round "$tm_next" clean td-malformed)"; tm_rc=$?
 assert_eq "$tm_rc" "8" "a layer-decision without its keyword does not lift the class stop"
 assert_has "$tm_out" "lacks a layer keyword" "the refusal names the malformed layer-decision"
 
-# Class veto: a repeated NO-GO class on a comment-only descendant
-# is still vetoed (the alt binding reaches judge_class_check).
 printf 'class: option-parsing\n\nfirst\n' > "$jev/judge-evidence.md"
 three_rounds jcl clean
 jcl_r3="$cap_r3_head"
@@ -3951,10 +3630,6 @@ jo="$(start_round "$jcl_f2" clean jcl)"; jrc=$?
 assert_eq "$jrc" "8" "JCL repeated class on a comment-only descendant NO-GO is vetoed"
 assert_has "$jo" "repeated NO-GO class option-parsing" "JCL names the class"
 
-# A delta round whose panel left no critic rows still advanced
-# .head to the unreviewed pair head, so a later judge NO-GO for the last
-# critic-reviewed head was never consulted. The scope base falls back to the
-# pending pair's <from> when .head has no critic avail row.
 printf 'class: shell-parsing\n\nthe fix does not hold\n' > "$jev/judge-evidence.md"
 three_rounds stranded suggestion
 sd_r3="$cap_r3_head"
@@ -3982,10 +3657,6 @@ assert_eq "$sd2_rc" "8" "the fallback buys no second round on the consumed recor
 assert_has "$sd2_out" "no judge NO-GO for $sd_fix2 is recorded" "the refusal names the check against the reviewed delta head"
 
 fi
-# A CI-red last reviewed head buys one bounded post-cap round.
-# cired_case <branch> <rows>: the delta round ran and left a finding open (so
-# the post-cap-fixed trigger stays closed), the head it reviewed is
-# postcap_d_head, and gh api reports <rows> for it; a small commit follows.
 cired_rows() {
     printf '%b' "$1" > "$tmp/checkruns.tsv"
     GH_CHECKRUNS_FILE="$tmp/checkruns.tsv"
@@ -4005,7 +3676,6 @@ assert_has "$cired_out" "pr-check: delta round 5 on cired (from $postcap_d_head)
 assert_has "$(cat "$git_dir/cr-review-rounds/cired.delta" 2>/dev/null)" "$postcap_d_head $postcap_f_head postcap-ci-red" "the CI-red round is recorded in .delta"
 assert_has "$(cat "$git_dir/cr-critic-scores.jsonl")" '"kind":"ci-red-unlock","ts"' "the unlock is a ledger row"
 assert_has "$(grep '"ci-red-unlock"' "$git_dir/cr-critic-scores.jsonl")" '"reason":"shell-unit (2)"' "the ledger row names the failing check"
-# At most one per PR: a further commit on a still-red head gets nothing.
 cired_rows "$RED"
 printf 'again\n' >> "$repo/cired.txt"
 git -C "$repo" commit -q -am "cired again"
@@ -4023,8 +3693,6 @@ cired_case ciredrun 'in_progress\t\tlint\ncompleted\tfailure\tshell-unit (2)\n'
 cired_out="$(postcap_start ciredrun)"; cired_rc=$?
 assert_eq "$cired_rc" "8" "a check-run still in progress refuses the CI-red round"
 
-# With no delta state and no finding at the reviewed head, no fix or
-# merge-forward trigger fits: the CI-red unlock alone admits the one bounded round.
 three_rounds cirednd clean
 git -C "$repo" push -q -u origin cirednd
 cired_rows "$RED"
@@ -4069,9 +3737,6 @@ assert_eq "$cired_rc" "8" "an unreadable check-run list refuses the CI-red round
 
 fi
 if _rounds_part c; then
-# The base side of a merge-forward is not the PR's own change: a 60-line file
-# that main added does not count against the cap (panel-first-pass hands
-# review-round the captured base).
 postcap_setup ciredmf suggestion
 cired_rows "$RED"
 git -C "$repo" checkout -q main
@@ -4089,8 +3754,6 @@ cired_out="$(postcap_start ciredmf)"; cired_rc=$?
 assert_eq "$cired_rc" "0" "the base side of a merge-forward does not count against the CI-red cap ($cired_out)"
 assert_has "$(cat "$git_dir/cr-review-rounds/ciredmf.delta" 2>/dev/null)" "postcap-ci-red" "the merge-forward round is the CI-red one"
 
-# A binary change is one "Binary files differ" line however big it
-# is, so the captured-base measure cannot bound it and refuses.
 postcap_setup ciredbin suggestion
 cired_rows "$RED"
 head -c 4096 /dev/zero > "$repo/ciredbin.dat"
@@ -4101,9 +3764,6 @@ cired_out="$(postcap_start ciredbin)"; cired_rc=$?
 assert_eq "$cired_rc" "8" "a binary change refuses the CI-red round on the captured-base path ($cired_out)"
 assert_eq "$(ls "$git_dir/cr-review-rounds/ciredbin.cired" 2>/dev/null)" "" "a binary-refused unlock leaves no marker"
 
-# A caller-supplied --base-sha is checked against the base this
-# repository resolves; the reviewed head as its own base measures 0 lines.
-# Control first: the real base, a 5-line delta, is granted by a direct call.
 postcap_setup ciredforgeok suggestion
 cired_rows "$RED"
 postcap_fix ciredforgeok
@@ -4117,14 +3777,10 @@ n=0
 while [ "$n" -lt 45 ]; do printf 'line %s\n' "$n" >> "$repo/ciredforge.txt"; n=$((n + 1)); done
 git -C "$repo" commit -q -am "ciredforge big"
 postcap_f_head="$(git -C "$repo" rev-parse ciredforge)"
-# the reviewed head is not on the remote default branch, so the remote refuses it
 cired_out="$(cd "$repo" && GH_COMPARE_STATUS=diverged bash "$fx/scripts/cr/review-round.sh" start --branch ciredforge --head "$postcap_f_head" --base-sha "$postcap_f_head" 2>&1)"; cired_rc=$?
 assert_eq "$cired_rc" "8" "a --base-sha that is the reviewed head cannot shrink the delta to 0 ($cired_out)"
 assert_eq "$(ls "$git_dir/cr-review-rounds/ciredforge.cired" 2>/dev/null)" "" "a forged-base refusal leaves no marker"
 
-# The base is verified once at argument intake, so
-# every consumer (merge-forward shape, clean-merge, the CI-red measure) gets a
-# verified base. A merge-forward head given as its own base is refused up front.
 postcap_setup ciredintake suggestion
 cired_rows "$RED"
 postcap_fix ciredintake
@@ -4135,9 +3791,6 @@ assert_eq "$cired_rc" "8" "a merge head given as its own --base-sha is refused a
 assert_has "$cired_out" "not on the remote main history" "the intake refusal names the remote base check"
 assert_eq "$(cat "$git_dir/cr-review-rounds/ciredintake.round")" "4" "an intake refusal does not advance the round counter"
 
-# No local ref names or vouches for the base: the remote default branch
-# is read through gh and the remote compare is the only authority. A rewritten
-# refs/remotes/origin/main is simply not consulted.
 postcap_setup ciredref suggestion
 cired_rows "$RED"
 postcap_fix ciredref
@@ -4161,8 +3814,6 @@ cired_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" start --branch 
 unset GH_COMPARE_RC
 assert_eq "$cired_rc" "8" "a gh that cannot answer fails the base check closed ($cired_out)"
 
-# Offline / no usable gh: the remote default branch cannot be read, so every
-# --base-sha round refuses (exit 8), even for a base the fixture would vouch for.
 postcap_setup ciredoff suggestion
 cired_rows "$RED"
 postcap_fix ciredoff
@@ -4171,9 +3822,6 @@ cired_out="$(cd "$repo" && GH_DEFAULT_RC=1 bash "$fx/scripts/cr/review-round.sh"
 assert_eq "$cired_rc" "8" "an unreadable remote default branch refuses the base round ($cired_out)"
 assert_has "$cired_out" "cannot be verified" "the offline refusal says the base cannot be verified"
 
-# the main token is spent (every call on it is HTTP 403). The default
-# branch read, the remote compare and the check-runs read of the CI-red unlock
-# ride the read token, so the same round the control above grants still grants.
 postcap_setup ciredspent suggestion
 cired_rows "$RED"
 postcap_fix ciredspent
@@ -4186,11 +3834,6 @@ assert_has "$(cat "$spent_log")" 'read api repos/{owner}/{repo} --jq .default_br
 assert_has "$(cat "$spent_log")" '/check-runs' "8644 the check-runs read happened"
 assert_eq "$(grep -c '^main ' "$spent_log")" "0" "8644 no review-round read ran on the main token"
 
-# RED: a worker retargets refs/remotes/origin/HEAD at its own pushed PR
-# branch. The old code read the default branch name from that local ref, so the
-# local equality passed and `compare H...<pr-branch>` came back identical. The
-# stub honours its branch argument (the remote default stays main and does not
-# contain H), so only a check that reads the default from the remote refuses.
 postcap_setup ciredhead suggestion
 cired_rows "$RED"
 postcap_fix ciredhead
@@ -4202,9 +3845,6 @@ git -C "$repo" update-ref -d refs/remotes/origin/ciredhead
 assert_eq "$cired_rc" "8" "a retargeted origin/HEAD cannot name the base ($cired_out)"
 assert_has "$cired_out" "not on the remote main history" "the remote default (main), not the local ref, is compared"
 
-# RED: --base-sha must be exactly 40 lowercase hex. A ref name or short
-# sha passes the commit check on a good commit and every later consumer would
-# re-resolve the raw string, so a racing update-ref could retarget them.
 postcap_setup ciredname suggestion
 cired_rows "$RED"
 postcap_fix ciredname
@@ -4217,13 +3857,9 @@ cired_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" start --branch 
 assert_eq "$cired_rc" "8" "a short-sha --base-sha is refused ($cired_out)"
 cired_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" start --branch ciredname --head "$postcap_f_head" --base-sha "$(printf '%s' "$real_base" | tr a-f A-F)" 2>&1)"; cired_rc=$?
 assert_eq "$cired_rc" "8" "an uppercase-hex --base-sha is refused ($cired_out)"
-# control: the same base spelled as its full lowercase sha is granted, and the
-# consumers measure from that verified value (a 5-line delta, under the cap)
 cired_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" start --branch ciredname --head "$postcap_f_head" --base-sha "$real_base" 2>&1)"; cired_rc=$?
 assert_eq "$cired_rc" "0" "control: the full lowercase sha of the real base is granted ($cired_out)"
 
-# own_diff must not run a textconv driver: one that prints nothing would
-# otherwise measure a 45-line change as 0 lines.
 postcap_setup ciredtc suggestion
 cired_rows "$RED"
 printf '*.tc diff=fake\n' > "$repo/.gitattributes"
@@ -4241,11 +3877,8 @@ git -C "$repo" config --unset diff.fake.textconv
 assert_eq "$cired_rc" "8" "a textconv driver cannot hide a 45-line change from the CI-red cap ($cired_out)"
 assert_has "$cired_out" "CI-red cap" "the textconv-hidden delta is measured and refused by the cap"
 
-# A signed judge GO at the exact head stands in for the review of a
-# post-cap delta. RED on main: the verb does not exist, so every clear is refused.
 printf 'class: other\nclass-reason: judge-go fixture\n\nreviewed the delta\n' > "$jev/judge-evidence.md"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
-# The promote negative control above left an unparseable row in the shared ledger.
 grep -v '^not-json-at-all$' "$git_dir/cr-critic-scores.jsonl" > "$tmp/jgo-ledger.jsonl"
 cp "$tmp/jgo-ledger.jsonl" "$git_dir/cr-critic-scores.jsonl"
 jgo_setup() {
@@ -4277,18 +3910,15 @@ assert_has "$(cat "$git_dir/cr-critic-scores.jsonl")" "judge:jgo-2/judge" "6303 
 jgo_clear jg63a; jgo_rc=$?
 assert_eq "$jgo_rc" "0" "6303 (e) the judge GO clears the post-cap delta ($(cat "$tmp/jg63a-clear.out"))"
 if [ -e "$git_dir/cr-pending/jg63a" ]; then fail "6303 (e) the marker is cleared"; else pass "6303 (e) the marker is cleared"; fi
-# A NO-GO at the same head vetoes the GO.
 jgo_setup jg63b
 judge jg63b-1 GO "$jgo_head"
 judge jg63b-2 NO-GO "$jgo_head"
 jgo_out="$(jgo_verb jg63b "$jgo_head")"; jgo_vrc=$?
 if [ "$jgo_vrc" -ne 0 ]; then pass "6303 (f) a NO-GO at the head vetoes the judge GO"; else fail "6303 (f) a NO-GO at the head vetoes the judge GO"; fi
-# Before the cap a round is still available: no judge shortcut.
 git -C "$repo" checkout -q -b jg63c main
 printf 'e\n' > "$repo/jg63c.txt"; git -C "$repo" add jg63c.txt; git -C "$repo" commit -q -m jg63c
 jge_head="$(git -C "$repo" rev-parse jg63c)"
 (cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$jge_head" --branch jg63c >/dev/null 2>"$tmp/jg63c-1.err") || fail "jg63c fixture setup round 1"
-# A repeat start at one head reuses its round, so seed the second.
 printf '2\n' > "$git_dir/cr-review-rounds/jg63c.round"
 assert_eq "$(cat "$git_dir/cr-review-rounds/jg63c.round")" "2" "6303 (g) fixture: two full rounds, one below the cap"
 printf 'f\n' >> "$repo/jg63c.txt"; git -C "$repo" commit -q -am "jg63c delta"
@@ -4296,12 +3926,9 @@ jge_head="$(git -C "$repo" rev-parse jg63c)"
 judge jg63c-1 GO "$jge_head"
 jgo_out="$(jgo_verb jg63c "$jge_head")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "1" "6303 (g) no judge shortcut while a full round is still available ($jgo_out)"
-# A GO written with --repo for an adopter repo lives in that repo's bucket, so
-# judge-go finds it for a PR whose origin remote names that repo; a PR on the
-# harness's own repo still reads the harness bucket.
 jga_origin="$(git -C "$repo" remote get-url origin)"
 jga_fx_origin="$(git -C "$fx" remote get-url origin 2>/dev/null)" || jga_fx_origin=""
-jga_rec() {  # <qid> <head> [--repo <owner/name>]
+jga_rec() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-7828 \
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" \
         --pr 1 ${3:+"$3" "$4"} --evidence-file "$jev/judge-evidence.md" \
@@ -4338,14 +3965,9 @@ assert_eq "$jgo_vrc" "1" "7828 (d) a harness PR does not take a GO from an adopt
 git -C "$repo" remote set-url origin "$jga_origin"
 git -C "$repo" checkout -q jg63c
 if [ -n "$jga_fx_origin" ]; then git -C "$fx" remote set-url origin "$jga_fx_origin"; else git -C "$fx" remote remove origin; fi
-# The delta-round NO-GO record and the scope-round record read the same bucket:
-# an adopter PR takes its round from a record written with --repo, and does not
-# take one from the harness bucket.
 jga_url=https://github.com/yotamleo-org/himmel-voice.git
-# An earlier row left a failing check-run exported, which would buy a CI-red
-# round by itself; these rows must be bought by the record alone.
 cired_rows 'completed\tsuccess\tlint\n'
-jna_rec() {  # <qid> <word> <head> [--repo <owner/name>]
+jna_rec() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-7828 \
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" \
         --pr 1 ${4:+"$4" "$5"} --evidence-file "$jev/judge-evidence.md" \
@@ -4393,8 +4015,6 @@ jna_out="$(cd "$repo" && bash "$RR" start --branch sc7828b --head "$jna_sb" 2>&1
 assert_eq "$jna_rc" "8" "7828 (h) an adopter PR gets no scope round from a harness-bucket record ($jna_out)"
 git -C "$repo" remote set-url origin "$jga_origin"
 git -C "$repo" checkout -q jg63c
-# A GO that only the record checks can refuse: each case has a reviewed head
-# below the delta and a GO at the delta, so a deleted check accepts it.
 jgo_rec() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-6303 \
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" "$2" "$3" \
@@ -4423,20 +4043,16 @@ done
 jgo_rec jgx-ok GO "$jgo_head" 1 ""
 jgo_out="$(jgo_verb jg63x "$jgo_head")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "0" "6303 (h) control: the same GO written properly is accepted ($jgo_out)"
-# A NO-GO in a symlinked qid dir still vetoes the GO beside it: it only narrows.
 jgo_rec jgx-nogo NO-GO "$jgo_head" 1 ""
 mv "$vscope/jgx-nogo" "$tmp/jgx-nogo"; ln -s "$tmp/jgx-nogo" "$vscope/jgx-nogo"
 jgo_out="$(jgo_verb jg63x "$jgo_head")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "8" "6303 (j) a NO-GO in a symlinked qid dir still vetoes ($jgo_out)"
 rm -rf "${vscope:?}/jgx-nogo" "${vscope:?}/jgx-ok"
-# A branch name holding a double quote would break the JSON row: refused before any state is read.
 git -C "$repo" checkout -q -b 'jg"q' "$jgo_head"
 jgo_out="$(jgo_verb 'jg"q' "$jgo_head")"; jgo_vrc=$?
 git -C "$repo" checkout -q jg63x
 assert_eq "$jgo_vrc" "2" "6303 (i) a branch name that breaks the JSON row is refused ($jgo_out)"
 assert_has "$jgo_out" "cannot be written into a ledger row" "6303 (i) the refusal names the ledger row"
-# A branch capped before its PR exists. A GO bound to the branch
-# (branch: line, no pr: line) clears that exact head; nothing else does.
 jgo_recb() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess-6427 \
         bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" \
@@ -4477,7 +4093,6 @@ unset GH_PR_NONE
 jgo_out="$(jgo_verb jg64p "$jgo_head")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "1" "6427 (h) once a PR exists a branch-only record no longer binds ($jgo_out)"
 rm -rf "${vscope:?}/jg64-other" "${vscope:?}/jg64-stale" "${vscope:?}/jg64-ok"
-# A post-cap delta that only adds a test file, with a judge GO at its head.
 three_rounds jg62 clean
 printf 'echo t\n' > "$repo/jg62-test.sh"
 git -C "$repo" add jg62-test.sh
@@ -4489,9 +4104,6 @@ judge jg62-1 GO "$jgo_head"
 jgo_clear jg62; jgo_rc=$?
 assert_eq "$jgo_rc" "0" "6262 a post-cap test-only delta clears on a judge GO at its head ($(cat "$tmp/jg62-clear.out"))"
 
-# A round whose panel aborts after start (exit 7) reviewed nothing, so it
-# spends nothing: .head goes back to the last critic-reviewed head and the full
-# round is uncounted.
 git -C "$repo" checkout -q -b ab77 main
 printf 'ab77\n' > "$repo/ab77.txt"; git -C "$repo" add ab77.txt; git -C "$repo" commit -q -m ab77
 ab_w="$(git -C "$repo" rev-parse ab77)"
@@ -4506,14 +4118,11 @@ ab_out="$(start_round "$ab_x" clean ab77)"; ab_rc=$?
 assert_eq "$ab_rc" "0" "7753 (a) the re-run at the aborted head runs ($ab_out)"
 assert_has "$ab_out" "round 2 of 3" "7753 (a) the re-run takes the round the abort gave back"
 assert_eq "$(cat "$git_dir/cr-review-rounds/ab77.head")" "$ab_x" "7753 (a) the reviewed re-run records its head"
-# abort gives back only a round that reviewed nothing, and only the one on .head.
 ab_out="$(cd "$repo" && bash "$RR" abort --branch ab77 --head "$ab_x" 2>&1)"; ab_rc=$?
 assert_eq "$ab_rc" "8" "7753 (c) abort refuses a round a critic reviewed ($ab_out)"
 assert_eq "$(cat "$git_dir/cr-review-rounds/ab77.round")" "2" "7753 (c) a refused abort keeps the count"
 ab_out="$(cd "$repo" && bash "$RR" abort --branch ab77 --head "$ab_w" 2>&1)"; ab_rc=$?
 assert_eq "$ab_rc" "1" "7753 (c) abort at a head that is not .head gives nothing back ($ab_out)"
-# abort never gives back a round whose start caller is still running, nor one
-# with no caller on record.
 printf 'more\n' >> "$repo/ab77.txt"; git -C "$repo" commit -q -am "ab77 live"
 ab_y="$(git -C "$repo" rev-parse ab77)"
 (cd "$repo" && bash "$RR" start --branch ab77 --head "$ab_y" >/dev/null 2>&1) || fail "ab77 fixture start at the live head"
@@ -4536,8 +4145,6 @@ for ab_run in missing '' x12; do
     assert_eq "$ab_rc" "8" "7753 (g) abort refuses with no start caller on record (delta.run ${ab_run:-empty}: $ab_out)"
     assert_eq "$(cat "$git_dir/cr-review-rounds/ab77.round")" "3" "7753 (g) the unrecorded round keeps its count (delta.run ${ab_run:-empty})"
 done
-# Any panel row at the head means the round reviewed something, whichever model
-# wrote it and whatever its status.
 for ab_row in unavailable claude; do
     git -C "$repo" checkout -q -b "ab77$ab_row" main
     printf '%s\n' "$ab_row" > "$repo/ab77$ab_row.txt"; git -C "$repo" add "ab77$ab_row.txt"; git -C "$repo" commit -q -m "ab77$ab_row"
@@ -4552,7 +4159,6 @@ for ab_row in unavailable claude; do
     assert_eq "$ab_rc" "8" "7753 (h) abort refuses a head with only a $ab_row row ($ab_out)"
     assert_eq "$(cat "$git_dir/cr-review-rounds/ab77$ab_row.round")" "1" "7753 (h) the $ab_row-row round keeps its count"
 done
-# A ledger abort cannot read is not proof the round reviewed nothing.
 git -C "$repo" checkout -q -b ab77node main
 printf 'ab77node\n' > "$repo/ab77node.txt"; git -C "$repo" add ab77node.txt; git -C "$repo" commit -q -m ab77node
 ab_h="$(git -C "$repo" rev-parse ab77node)"
@@ -4563,7 +4169,6 @@ ab_out="$(cd "$repo" && PATH="$tmp/nonode:$PATH" bash "$RR" abort --branch ab77n
 assert_eq "$ab_rc" "8" "7753 (i) abort refuses when the panel ledger cannot be read ($ab_out)"
 assert_has "$ab_out" "cannot read the panel ledger" "7753 (i) the refusal is the ledger read, not another guard"
 assert_eq "$(cat "$git_dir/cr-review-rounds/ab77node.round")" "1" "7753 (i) the unreadable-ledger round keeps its count"
-# A ledger file node cannot open is not an empty ledger either.
 if [ "$(id -u)" -eq 0 ]; then
     echo "SKIP 7753 (j) root reads a mode-000 ledger, so the row cannot fail it"
 else
@@ -4575,9 +4180,6 @@ else
     assert_eq "$(cat "$git_dir/cr-review-rounds/ab77node.round")" "1" "7753 (j) the unopenable-ledger round keeps its count"
 fi
 
-# PR 4004's state: the delta round's start ran but its panel never reviewed
-# (an abort whose give-back did not run), so .head names an unreviewed head.
-# judge-go scopes from the reviewed head the delta started from.
 three_rounds jg77 suggestion
 jg77_r3="$cap_r3_head"
 postcap_amend jg77 "$jg77_r3" stub-1 fixed
@@ -4593,7 +4195,6 @@ assert_eq "$(cat "$git_dir/cr-review-rounds/jg77.head")" "$jg77_fix" "7753 (b) f
 judge jg77-1 GO "$jg77_fix"
 jgo_out="$(jgo_verb jg77 "$jg77_fix")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "0" "7753 (b) judge-go accepts a signed GO after an aborted delta round ($jgo_out)"
-# clear-review-marker gates on .head itself, so abort is the sanctioned repair.
 snap_dead jg77
 jg77_out="$(cd "$repo" && bash "$RR" abort --branch jg77 --head "$jg77_fix" 2>&1)"; jg77_rc=$?
 assert_eq "$jg77_rc" "8" "10578 7753 (b) a by-hand abort of a young dead round is refused ($jg77_out)"
@@ -4606,8 +4207,6 @@ assert_eq "$(cat "$git_dir/cr-review-rounds/jg77.round")" "3" "10578 7753 (b) th
 jgo_clear jg77; jgo_rc=$?
 assert_eq "$jgo_rc" "0" "7753 (b) the judge GO then clears the marker ($(cat "$tmp/jg77-clear.out"))"
 
-# Never weaker: with no critic-reviewed head in any start record the same
-# state still refuses the GO.
 git -C "$repo" checkout -q -b jg77n main
 printf 'jg77n\n' > "$repo/jg77n.txt"; git -C "$repo" add jg77n.txt; git -C "$repo" commit -q -m jg77n
 for n in 1 2 3; do
@@ -4620,8 +4219,6 @@ judge jg77n-1 GO "$jg77n_head"
 jgo_out="$(jgo_verb jg77n "$jg77n_head")"; jgo_vrc=$?
 assert_eq "$jgo_vrc" "8" "7753 (d) with no critic-reviewed ancestor the GO is still refused ($jgo_out)"
 
-# evidence falls back the same way: the second start ran at a tests-only head
-# and aborted, and the first reviewed head still scopes it.
 git -C "$repo" checkout -q -b ev77 main
 printf 'ev77\n' > "$repo/ev77.txt"; git -C "$repo" add ev77.txt; git -C "$repo" commit -q -m ev77
 (cd "$repo" && PANEL_MODE=clean bash "$SCRIPT" --head "$(git -C "$repo" rev-parse ev77)" --branch ev77 >/dev/null 2>"$tmp/ev77-1.err") || fail "ev77 fixture round 1"

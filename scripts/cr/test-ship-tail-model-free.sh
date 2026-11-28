@@ -18,16 +18,11 @@ SHIP_TAIL_FILES=(
     "scripts/check-ci.sh"
 )
 
-# Word-bounded `claude ... -p`/`--print`/`--bg` detection. Broadened past an
-# immediately-after-`claude` match so a flag appearing after other
-# flags on the same invocation (`claude --output-format json -p`) still trips
-# it.
 PATTERN='(^|[^A-Za-z0-9_-])claude([^A-Za-z0-9_-].*)?[^A-Za-z0-9_-](-p|--print|--bg)($|[^A-Za-z0-9_-])'
 
 pass=0
 fail=0
 check() {
-    # $1 = got  $2 = want  $3 = label
     if [ "$1" = "$2" ]; then
         pass=$((pass + 1))
         echo "PASS: $3"
@@ -43,9 +38,6 @@ if ! tmp="$(mktemp -d -t test-ship-tail-model-free.XXXXXX)"; then
 fi
 trap 'rm -rf "$tmp"' EXIT
 
-# --- RED proof: an injected headless call in a fixture copy of a real
-# ship-tail file must trip the pattern, so a future regression here would
-# actually fail this test rather than pass vacuously. -----------------------
 fixture="$tmp/merge-on-green.sh"
 cp "$REPO/scripts/handover/merge-on-green.sh" "$fixture"
 printf '\nclaude -p "drive the merge"\n' >>"$fixture"
@@ -57,19 +49,12 @@ else
 fi
 check "$got" "matched" "T1 injected headless call in fixture is caught"
 
-# --- RED proof: a headless call split across a backslash-continued line
-# (`claude \` / `  -p ...`) is invisible to line-based grep, so the per-line
-# check alone would pass it vacuously; the continuation-joined fallback below
-# must catch it. ------------------------------------------------------------
 fixture2="$tmp/tick.sh"
 cp "$REPO/scripts/handover/chief-kit/tick.sh" "$fixture2"
 printf '\nclaude \\\n  -p "drive the merge"\n' >>"$fixture2"
 
 if joined2="$(sed -e ':a' -e 'N' -e '$!ba' -e 's/\\\n/ /g' -- "$fixture2")"; then
     # pipefail-ok: capture full grep output (no -q) instead of piping into
-    # `grep -q` — under `set -o pipefail`, `grep -q`'s early exit on first
-    # match SIGPIPEs the producer, and the pipeline status can then reflect
-    # the producer's SIGPIPE exit rather than grep's own match.
     match2="$(printf '%s\n' "$joined2" | grep -E "$PATTERN")"
     if [ -n "$match2" ]; then
         got2="matched"
@@ -81,8 +66,6 @@ else
 fi
 check "$got2" "matched" "T3 line-continuation-split headless call in fixture is caught"
 
-# --- Real assertion: none of the named ship-tail files contain a headless
-# call today. -----------------------------------------------------------
 violations=()
 for f in "${SHIP_TAIL_FILES[@]}"; do
     path="$REPO/$f"
@@ -100,11 +83,6 @@ for f in "${SHIP_TAIL_FILES[@]}"; do
             violations+=("$f:$line_no")
         done <<<"$grep_out"
     else
-        # rc=1 (no single-line match): a call can still be split across a
-        # backslash-continued line, invisible to line-based grep — collapse
-        # only genuine continuations (not every line) and re-check, so
-        # unrelated `claude`/`-p` mentions elsewhere in the file can't pair up
-        # into a false positive.
         if ! joined="$(sed -e ':a' -e 'N' -e '$!ba' -e 's/\\\n/ /g' -- "$path")"; then
             violations+=("$f:sed-error")
             continue

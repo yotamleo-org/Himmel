@@ -26,13 +26,6 @@ assert_eq() {
 
 TAG="$HERE/critic-pre-existing-tag.py"
 
-# --- fixture: main holds a.txt (base1..base10) and b.txt (b1..b10). The first
-# feature commit (P1) appends pr-line to a.txt. The second (P2, the delta)
-# prepends delta-line to a.txt and deletes b.txt line 5 (a deletion-only hunk).
-# At P2 a.txt line 1 is the delta, lines 2..11 are base code, line 12 is the
-# PR's round-1 code. The delta diff shows a.txt lines 1..4 and b.txt lines 2..7
-# (hunks with their three lines of context); the whole PR diff adds a.txt lines
-# 9..12.
 repo="$tmp/repo"
 mkdir -p "$repo"
 (
@@ -57,7 +50,6 @@ db_sha="$(git -C "$repo" rev-parse main)"
 p1="$(git -C "$repo" rev-parse feature~1)"
 p2="$(git -C "$repo" rev-parse feature)"
 
-# A recording stand-in for ledger-append.sh: logs its argv, exits FAKE_AMEND_RC.
 stub="$tmp/ledger-append-stub.sh"
 cat > "$stub" <<'EOF'
 #!/usr/bin/env bash
@@ -123,8 +115,6 @@ assert_lacks "$out" "[outside-delta]" "T2 without a delta there is nothing to be
 assert_has "$out" "- [codex-10]: imp on an unchanged context line of the delta hunk [a.txt:3]" "T2 a context line of the whole-PR diff is not tagged either"
 assert_has "$out" "- [codex-11]: imp on a context line beside a deletion-only hunk [b.txt:4]" "T2 a deletion-only hunk's neighbour is not tagged either"
 
-# --- the repository's own diff.context: the panel's plain git diff reads it, so the tagger must too.
-# With diff.context=10 the delta hunk of a.txt shows lines 1..11, so base line 8 was shown.
 git -C "$repo" config diff.context 10
 run_tag --increment --from "$p1"
 git -C "$repo" config diff.context 3
@@ -138,13 +128,11 @@ run_tag --increment --from "$p1"
 assert_has "$out" "[codex-2]: imp on base code far from the change [pre-existing] [a.txt:8]" "10578 tag-on-increment-flag: --increment tags whatever the round"
 assert_has "$amends" "--id codex-2 --set pre_existing=true" "10578 tag-on-increment-flag: --increment writes the amend"
 
-# --- a failed amend leaves the finding untagged (it keeps blocking) -----------
 FAKE_AMEND_RC=1 run_tag --increment --from "$p1"
 assert_has "$out" "- [codex-2]: imp on base code far from the change [a.txt:8]" "T4 a refused amend leaves the finding untagged"
 assert_lacks "$out" "[pre-existing]" "T4 no tag without the ledger field"
 assert_has "$err" "codex-2" "T4 the refusal names the finding on stderr"
 
-# --- the real ledger writer end to end ----------------------------------------
 real="$tmp/real"
 mkdir -p "$real"
 cp "$HERE/ledger-append.sh" "$HERE/anchor-handoff.sh" "$HERE/known-findings.json" "$HERE/ledger-amend-auth.js" "$real/"
@@ -157,7 +145,6 @@ assert_eq "$rc" "0" "T5 the real writer: exit 0 ($(cat "$tmp/err"))"
 assert_has "$out" "[codex-2]: imp on base code far from the change [pre-existing] [a.txt:8]" "T5 the real writer: tagged"
 assert_has "$(cat "$led")" '"pre_existing":true' "T5 the real writer: the amend row carries pre_existing true"
 
-# --- usage ---------------------------------------------------------------------
 python3 -I "$TAG" --increment </dev/null >/dev/null 2>&1
 assert_eq "$?" "2" "T6 missing --head/--db-sha/--branch is a usage error"
 

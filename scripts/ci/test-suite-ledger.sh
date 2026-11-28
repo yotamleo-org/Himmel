@@ -38,7 +38,6 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/test-green.sh"
 printf '#!/usr/bin/env bash\nexit 7\n' > "$WORK/test-red.sh"
 REL="${WORK#"$SRC_ROOT"/}"
 
-# --- L1. one row per suite run, six fields ------------------------------------
 LEDGER="$SANDBOX/l1/suite-runs.jsonl"
 out=$(cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$LEDGER" bash "$QUIET_RUN" suite -- bash "$REL/test-green.sh" 2>&1); rc=$?
 rows=0; [ -f "$LEDGER" ] && rows=$(grep -c '' "$LEDGER")
@@ -56,7 +55,6 @@ else
   fail "L1: rc=$rc rows=$rows row=$row out=$out"
 fi
 
-# --- L2. a red suite keeps its exit code and logs it --------------------------
 LEDGER="$SANDBOX/l2/suite-runs.jsonl"
 out=$(cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$LEDGER" bash "$QUIET_RUN" suite -- bash "$REL/test-red.sh" 2>&1); rc=$?
 row=""; [ -f "$LEDGER" ] && row=$(head -n 1 "$LEDGER")
@@ -66,7 +64,6 @@ else
   fail "L2: rc=$rc row=$row out=$out"
 fi
 
-# --- L3. a missing ledger directory is created --------------------------------
 LEDGER="$SANDBOX/does/not/exist/yet/suite-runs.jsonl"
 (cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$LEDGER" bash "$QUIET_RUN" suite -- bash "$REL/test-green.sh" >/dev/null 2>&1)
 if [ -s "$LEDGER" ]; then
@@ -75,7 +72,6 @@ else
   fail "L3: no ledger at $LEDGER"
 fi
 
-# --- L4. an unwritable ledger never changes the exit code ----------------------
 : > "$SANDBOX/a-file"
 out=$(cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$SANDBOX/a-file/sub/suite-runs.jsonl" bash "$QUIET_RUN" suite -- bash "$REL/test-green.sh" 2>&1); rc=$?
 outr=$(cd "$SRC_ROOT" && env -u HIMMEL_TEST_FIXTURE HIMMEL_SUITE_LEDGER="$SANDBOX/a-file/sub/suite-runs.jsonl" bash "$QUIET_RUN" suite -- bash "$REL/test-red.sh" 2>&1); rcr=$?
@@ -85,7 +81,6 @@ else
   fail "L4: rc=$rc rcr=$rcr out=$out $outr"
 fi
 
-# --- L5. a fixture-marked run with no override writes nothing ------------------
 FAKEHOME="$SANDBOX/home5"; mkdir -p "$FAKEHOME"
 (cd "$SRC_ROOT" && env -u HIMMEL_SUITE_LEDGER HOME="$FAKEHOME" HIMMEL_TEST_FIXTURE=1 bash "$QUIET_RUN" suite -- bash "$REL/test-green.sh" >/dev/null 2>&1)
 if [ ! -e "$FAKEHOME/.himmel/state/suite-runs.jsonl" ]; then
@@ -93,7 +88,6 @@ if [ ! -e "$FAKEHOME/.himmel/state/suite-runs.jsonl" ]; then
 else
   fail "L5: a fixture-marked run wrote $FAKEHOME/.himmel/state/suite-runs.jsonl"
 fi
-# the default path is HOME-relative and created on demand
 (cd "$SRC_ROOT" && env -u HIMMEL_SUITE_LEDGER -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS HOME="$FAKEHOME" bash "$QUIET_RUN" suite -- bash "$REL/test-green.sh" >/dev/null 2>&1)
 if [ -s "$FAKEHOME/.himmel/state/suite-runs.jsonl" ]; then
   pass "L5: default path \$HOME/.himmel/state/suite-runs.jsonl created on demand"
@@ -101,7 +95,6 @@ else
   fail "L5: default ledger missing under $FAKEHOME"
 fi
 
-# --- L6. run-shell-tests: one row per suite -----------------------------------
 LEDGER="$SANDBOX/l6/suite-runs.jsonl"
 SCANDIR="$SANDBOX/scan6"; mkdir -p "$SCANDIR"
 cp "$WORK/test-green.sh" "$SCANDIR/test-a-green.sh"
@@ -118,7 +111,6 @@ else
   fail "L6: rc=$rc rows=$rows content=$content out=$out"
 fi
 
-# --- L7. summary: per-suite red counts over --days -----------------------------
 LEDGER="$SANDBOX/l7.jsonl"
 today=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 old=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-30d +%Y-%m-%dT%H:%M:%SZ)
@@ -149,7 +141,6 @@ else
   fail "L7: absent ledger rc=$rc out=$out"
 fi
 
-# --- L8. a basename-only override is a file; control characters stay one row --
 # shellcheck source=suite-ledger.sh
 # shellcheck disable=SC1091
 . "$RST_FIXTURE_DIR/suite-ledger.sh"

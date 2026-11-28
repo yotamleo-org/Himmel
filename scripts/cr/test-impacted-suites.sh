@@ -11,8 +11,6 @@
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — `grep -q` with no pipeline (pipefail SIGPIPE
-# trap).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -30,13 +28,10 @@ if [ ! -f "$IS" ]; then
     exit 1
 fi
 
-# SHD is first assigned in row 36b but named in the EXIT traps of rows 36/36a; declared
-# here so an early exit cannot abort that cleanup on an unbound variable.
 SHD=""
 FX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX"' EXIT
 
-# --- fixture repo ---------------------------------------------------------
 mkf() { mkdir -p "$FX/$(dirname "$1")"; printf '%s\n' "${2:-# $1}" > "$FX/$1"; }
 (
     fixture_enter_git_init_dir "$FX" || exit 1
@@ -100,7 +95,6 @@ mkf scripts/test-clo-stem.sh 'guard_rc block-clo-hook "x"'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: base"
 
-# change <file> — append a line to <file>, commit, set $range to that commit.
 change() {
     printf '# changed\n' >> "$FX/$1" || return 1
     git -C "$FX" add -A || return 1
@@ -109,7 +103,6 @@ change() {
 }
 run_is() { ( cd "$FX" && bash "$IS" "$@" 2>/dev/null ); }
 
-# --- 1. the #2261 shape: the far-away end-to-end suite is listed -----------
 change scripts/machine-setup/uninstall-plugins.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-uninstall\.sh$'; then pass "uninstall-plugins.sh -> scripts/test-uninstall.sh (one dir up)"; else fail "test-uninstall.sh not listed: $out"; fi
@@ -118,43 +111,35 @@ if ! grepq "$out" 'test-other\.sh'; then pass "suite naming only uninstall.sh is
 out="$(run_is "$range" --shell)"
 if ! grepq "$out" '\.mjs$' && grepq "$out" '^scripts/test-uninstall\.sh$'; then pass "--shell keeps only test-*.sh"; else fail "--shell output wrong: $out"; fi
 
-# --- 2. word boundary: install.sh must not match uninstall.sh ---------------
 change scripts/machine-setup/install.sh
 out="$(run_is "$range")"
 if [ "$out" = "scripts/test-installer.sh" ]; then pass "install.sh change lists only its own suite (not uninstall.sh mentions)"; else fail "install.sh boundary: $out"; fi
 
-# --- 3. command form: /pr-check, and /pr-check_extra is a different word -----
 change .claude/commands/pr-check.md
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-cmd\.sh$'; then pass "commands/pr-check.md -> suite naming /pr-check"; else fail "/pr-check suite not listed: $out"; fi
 if ! grepq "$out" 'test-clean-cmd\.sh'; then pass "/pr-check_extra is not /pr-check"; else fail "boundary broke on /pr-check_extra: $out"; fi
 
-# --- 4. generic basename (README.md) needs its parent dir --------------------
 change docs/foo/README.md
 out="$(run_is "$range")"
 if [ "$out" = "scripts/test-readme-foo.sh" ]; then pass "README.md matched via foo/README.md, bare README.md mention ignored"; else fail "generic basename: $out"; fi
 
-# --- 5. a changed suite lists itself ----------------------------------------
 change scripts/test-other.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-other\.sh$'; then pass "a changed suite is impacted by itself"; else fail "changed suite not listed: $out"; fi
 if grepq "$out" '^scripts/test-wrapper\.sh$'; then pass "a suite that invokes the changed suite is impacted too"; else fail "caller of the changed suite not listed: $out"; fi
 
-# --- 6. a deleted file still lists the suites that reference it --------------
 git -C "$FX" rm -q scripts/machine-setup/install.sh
 git -C "$FX" commit -q -m "chore: drop install.sh"
 range="$(git -C "$FX" rev-parse HEAD~1)..$(git -C "$FX" rev-parse HEAD)"
 out="$(run_is "$range")"
 if [ "$out" = "scripts/test-installer.sh" ]; then pass "deleted install.sh still lists test-installer.sh"; else fail "deleted file: $out"; fi
 
-# --- 7. fail-closed on a range that does not resolve ------------------------
 out="$( cd "$FX" && bash "$IS" 'nope..alsonope' 2>/dev/null )"; rc=$?
 if [ "$rc" -eq 2 ] && [ -z "$out" ]; then pass "unresolvable range -> rc2, empty stdout"; else fail "bad range rc=$rc out=$out"; fi
 ( cd "$FX" && bash "$IS" 'HEAD' >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "range without .. -> rc2"; else fail "no-dots range rc=$rc"; fi
 
-# --- 8. --check: RED control for the ticket ----------------------------------
-# The #2261 PR: uninstall-plugins.sh touched, test-uninstall.sh never run.
 change scripts/machine-setup/uninstall-plugins.sh
 ( cd "$FX" && printf '' | bash "$IS" --check "$range" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 1 ]; then pass "RED control: impacted suites with NO verdict -> row NOT clean (rc1)"; else fail "no-verdict fixture PR passed the row: rc=$rc"; fi
@@ -181,7 +166,6 @@ if [ "$rc" -eq 1 ]; then pass "an unknown verdict word is not a verdict (rc1)"; 
 ( cd "$FX" && printf '%s\n' 'SUITE scripts/test-uninstall.sh = PASS' 'SUITE scripts/test-elsewhere.sh = PASS' | bash "$IS" --check "$range" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 1 ]; then pass "a verdict for a suite that is not impacted does not cover the one that is (rc1)"; else fail "stray verdict covered a missing suite: rc=$rc"; fi
 
-# --- T1.41. --check --record appends one impacted row; without it nothing changes.
 REC_LEDGER="$(git -C "$FX" rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
 rec_head="${range##*..}"
 git -C "$FX" update-ref refs/remotes/origin/main "${range%%..*}"
@@ -217,7 +201,6 @@ other_head="${range%%..*}"
 if [ "$rc" -eq 2 ] && [ ! -e "$REC_LEDGER" ]; then pass "T1.41 --record refuses a --head the range does not end at (rc2, no row)"; else fail "T1.41 head mismatch: rc=$rc"; fi
 ( cd "$FX" && printf '' | bash "$IS" --check "$rec_head..$rec_head" --record --branch feat/x --head "$rec_head" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$REC_LEDGER" ]; then pass "T1.41 --record refuses a range not from the default branch's merge-base (rc2, no row)"; else fail "T1.41 partial range: rc=$rc"; fi
-# T5: the row also lists the PASS paths (local_pass) and the chief-ruled SKIP paths (ruled_skip); both count in skip_n only as SKIPs.
 rm -rf "$REC_LEDGER"
 ( cd "$FX" && printf '%s\n%s\n' "$V1" 'SUITE scripts/lanes/tests/plugins.test.mjs = SKIP ruled HIMMEL-x-roadmap-chief no bun on this host' | bash "$IS" --check "$range" --record --branch feat/x --head "$rec_head" >/dev/null 2>&1 ); rc=$?
 rows="$(grep -F '"kind":"impacted"' "$REC_LEDGER" 2>/dev/null)"
@@ -226,7 +209,6 @@ if [ "$rc" -eq 0 ] && grepq "$rows" -F '"local_pass":["scripts/test-uninstall.sh
 else
     fail "T5 local_pass / ruled_skip: rc=$rc $rows"
 fi
-# T5d: a ruled SKIP needs a session token naming a chief and a reason; anything else is a bare SKIP
 for bare in 'SKIP ruled out by flake' 'SKIP ruled' 'SKIP ruled worker-1 flaky' 'SKIP ruled x-chief'; do
     rm -rf "$REC_LEDGER"
     ( cd "$FX" && printf '%s\n%s\n' "$V1" "SUITE scripts/lanes/tests/plugins.test.mjs = $bare" | bash "$IS" --check "$range" --record --branch feat/x --head "$rec_head" >/dev/null 2>&1 ); rc=$?
@@ -240,14 +222,10 @@ done
 rm -rf "$REC_LEDGER"
 git -C "$FX" update-ref -d refs/remotes/origin/main
 
-# --- 9. --check with nothing impacted is clean, and says so -----------------
 change docs/foo/other.md
 out="$( cd "$FX" && printf '' | bash "$IS" --check "$range" 2>&1 )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" '0 impacted'; then pass "no impacted suites -> rc0 '0 impacted'"; else fail "empty impacted set: rc=$rc out=$out"; fi
 
-# --- 10. a search that fails is an error, never an empty impacted set --------
-# A `git` shim that fails only `grep` (fatal, rc 128); every other subcommand
-# reaches the real git so the range still resolves and needles are built.
 SHIM="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM"' EXIT
 printf '#!/usr/bin/env bash\nfor a in "$@"; do if [ "$a" = grep ]; then echo "fatal: injected" >&2; exit 128; fi; done\nexec "%s" "$@"\n' "$(command -v git)" > "$SHIM/git"
@@ -258,17 +236,10 @@ if [ "$rc" -eq 2 ] && [ -z "$out" ]; then pass "a failing git grep -> rc2, empty
 err="$( cd "$FX" && PATH="$SHIM:$PATH" bash "$IS" "$range" 2>&1 >/dev/null )"
 if grepq "$err" 'git grep failed'; then pass "the failed search is named on stderr"; else fail "git grep failure not named: $err"; fi
 
-# --- 11. a root-level generic file has no parent to qualify it ---------------
-# package.json / CLAUDE.md at the repo root: the bare name is the only needle.
 change package.json
 out="$(run_is "$range")"
 if [ "$out" = "scripts/test-pkg.sh" ]; then pass "root-level package.json -> suite naming package.json"; else fail "root-level generic file reached nothing: $out"; fi
 
-# --- 11a. an extensionless reference to a changed script -------
-# A suite that names a hook by its stem (`guard_rc block-foo-guard`) exercises it
-# as surely as one naming `block-foo-guard.sh`. Only a stem holding `-` or `_`
-# counts (a one-word stem is a common word), and a longer name or a dotted
-# variant that merely starts with the stem is a different word.
 change scripts/hooks/block-foo-guard.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-stem-ext\.sh$'; then pass "changed hook -> suite naming it without .sh"; else fail "extensionless stem reference not listed: $out"; fi
@@ -280,8 +251,6 @@ if grepq "$out" '^scripts/test-stem-underscore\.sh$'; then pass "underscore stem
 change scripts/hooks/gate.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-stem-gate-full\.sh$' && ! grepq "$out" 'test-stem-word\.sh'; then pass "one-word stem (gate) is not matched extensionless"; else fail "one-word stem over-listed or control missing: $out"; fi
-# The leading boundary and the escaping of
-# the stem needle are each pinned by a row that goes RED when that piece is removed.
 change scripts/hooks/block-foo-guard.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-stem-ext\.sh$' && ! grepq "$out" 'test-stem-lead\.sh'; then pass "stem needle has a leading boundary: x-block-foo-guard is another word"; else fail "stem matched x-block-foo-guard (no leading boundary) or control missing: $out"; fi
@@ -289,32 +258,22 @@ change scripts/hooks/a+b-c.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-stem-plus\.sh$'; then pass "stem with a regex metacharacter (a+b-c) matches its own literal"; else fail "escaped stem a+b-c did not select its own suite: $out"; fi
 if ! grepq "$out" 'test-stem-plus-wild\.sh'; then pass "stem a+b-c is a literal, not the pattern a+b-c (aab-c unlisted)"; else fail "stem metacharacter acted as a pattern: $out"; fi
-# The closure sourcer is named by its own stem
-# in a suite (`guard_rc block-clo-hook`), never with .sh, so it needs its stem needle.
 change scripts/lib/clo-lib.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-clo-stem\.sh$'; then pass "a changed lib -> its sourcing hook named by stem only in a suite"; else fail "closure sourcer's stem reference not listed: $out"; fi
 
-# --- 11b. an extensionless basename takes the path rule ---------
-# `diff` is a common word: a suite that merely says `diff -u` must not be listed,
-# one that names guard-corpus/diff (or the full path) must.
 change scripts/eval/guard-corpus/diff
 out="$(run_is "$range")"
 if ! grepq "$out" 'test-diff-word\.sh'; then pass "extensionless diff: a bare common-word mention is not listed"; else fail "bare 'diff' suite over-listed: $out"; fi
 if grepq "$out" '^scripts/test-guard-corpus\.sh$' && grepq "$out" '^scripts/test-diff-fullpath\.sh$'; then pass "extensionless diff: suites naming guard-corpus/diff or the full path stay listed"; else fail "path-naming suite under-listed: $out"; fi
-# A distinctive extensionless name (a `-` in it) keeps the bare match: a quoted
-# 'claude-fake' has no `/` before it, and dropping it was an under-list (J1939 B1).
 change scripts/claude-fake
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-claude-fake\.sh$'; then pass "extensionless distinctive name: a quoted bare reference stays listed"; else fail "claude-fake suite under-listed: $out"; fi
 change scripts/eval/guard-corpus/diff
 out="$(run_is "$range")"
-# A suite-local variable ($HERE/diff) still ends in /diff, so it stays listed.
 if grepq "$out" '^scripts/test-diff-var\.sh$'; then pass "extensionless diff: a variable-built \$HERE/diff reference stays listed"; else fail "\$HERE/diff suite under-listed: $out"; fi
 
 # --- 11c. a bare source / . / shellcheck source= of a single-word file ---
-# After a `cd`, the operand is the bare name with no `/` before it. Only a line
-# that sources it counts: a plain `diff a b` command and prose stay unlisted.
 if grepq "$out" '^scripts/test-diff-source\.sh$'; then pass "bare 'source diff' after a cd is listed"; else fail "source diff suite under-listed: $out"; fi
 if grepq "$out" '^scripts/test-diff-dot\.sh$'; then pass "bare '. \"diff\"' after a cd is listed"; else fail ". diff suite under-listed: $out"; fi
 if grepq "$out" '^scripts/test-diff-directive\.sh$'; then pass "'# shellcheck source=diff' is listed"; else fail "shellcheck source=diff suite under-listed: $out"; fi
@@ -322,9 +281,6 @@ if grepq "$out" '^scripts/test-diff-dashdash\.sh$'; then pass "'source -- diff' 
 if grepq "$out" '^scripts/test-diff-helper\.sh$'; then pass "a suite reaching diff through a sourcing helper is listed"; else fail "source-closure bare-name suite under-listed: $out"; fi
 if ! grepq "$out" 'test-diff-plain\.sh' && ! grepq "$out" 'test-diff-prose\.sh' && ! grepq "$out" 'test-diff-word\.sh'; then pass "a plain 'diff a b' command and comment prose stay unlisted"; else fail "plain diff over-listed: $out"; fi
 
-# --- 11d. a changed path git would C-quote ---------------------
-# `git diff --name-only` quotes a name holding a double quote, backslash or tab,
-# so no needle matched and the selector listed nothing and exited 0.
 change 'scripts/q/we"ird.sh'
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-q-dquote\.sh$'; then pass "changed path with a double quote selects its suite"; else fail "double-quote path selected nothing: $out"; fi
@@ -335,16 +291,10 @@ change $'scripts/q/ta\tb.sh'
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-q-tab\.sh$'; then pass "changed path with a tab selects its suite"; else fail "tab path selected nothing: $out"; fi
 
-# --- 12. the answer does not depend on the cwd it is run from ----------------
-# git ls-tree / git grep are cwd-scoped; from a subdirectory the suites one
-# level up would silently drop out and --check would pass on a partial set.
 change scripts/machine-setup/uninstall-plugins.sh
 out="$( cd "$FX/scripts/machine-setup" && bash "$IS" "$range" 2>/dev/null )"
 if grepq "$out" '^scripts/test-uninstall\.sh$'; then pass "run from a subdirectory: repo-relative list still reaches test-uninstall.sh"; else fail "subdirectory run dropped suites: $out"; fi
 
-# --- 13. a non-ASCII suite path comes back as itself, not quoted -------------
-# git grep -l quotes such a path ("scripts/test-caf\303\251.sh") unless
-# core.quotepath is off; the runner would then filter it out as "not a suite".
 mkf scripts/uniq-widget.sh
 mkf 'scripts/test-café.sh' 'bash "$d/uniq-widget.sh"'
 git -C "$FX" add -A
@@ -353,9 +303,6 @@ change scripts/uniq-widget.sh
 out="$(run_is "$range" --shell)"
 if [ "$out" = "scripts/test-café.sh" ]; then pass "non-ASCII suite path is emitted verbatim"; else fail "non-ASCII suite path mangled: $out"; fi
 
-# --- 13b. a SUITE path git grep -l would C-quote ----------------
-# A suite file name holding a double quote, backslash or tab came back quoted
-# ("scripts/test-q\"x.sh") and the runner filtered it out as "not a suite".
 mkf scripts/uniq-quoter.sh
 mkf 'scripts/test-qg"x.sh' 'bash "$d/uniq-quoter.sh"'
 mkf 'scripts/test-qg\y.sh' 'bash "$d/uniq-quoter.sh"'
@@ -367,9 +314,6 @@ out="$(run_is "$range" --shell)"
 want=$'scripts/test-qg\tz.sh\nscripts/test-qg"x.sh\nscripts/test-qg\\y.sh'
 if [ "$(printf '%s\n' "$out" | LC_ALL=C sort)" = "$(printf '%s\n' "$want" | LC_ALL=C sort)" ]; then pass "suite paths with a double quote, backslash and tab are emitted verbatim"; else fail "quoted suite paths mangled: $out"; fi
 
-# --- 14. a step that builds the list and fails is an error, not a short list --
-# A `sort` shim that fails: the shell-only filter used to end in `|| true`, so
-# an empty impacted set (rc 0) was the result of a pipeline that never ran.
 SHIM2="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2"' EXIT
 printf '#!/usr/bin/env bash\necho "sort: injected" >&2\nexit 2\n' > "$SHIM2/sort"
@@ -379,9 +323,6 @@ if [ "$rc" -eq 2 ] && [ -z "$out" ]; then pass "a failing sort -> rc2, empty std
 err="$( cd "$FX" && PATH="$SHIM2:$PATH" bash "$IS" "$range" --shell 2>&1 >/dev/null )"
 if grepq "$err" 'sorting the impacted list failed'; then pass "the failed step is named on stderr"; else fail "sort failure not named: $err"; fi
 
-# --- 15. a suite path containing spaces can receive a verdict --
-# The verdict path is everything between "SUITE " and the FIRST " = ", so a
-# spaced path is accepted; a " = " inside the reason must not move the split.
 mkf scripts/uniq-gadget.sh
 mkf 'scripts/test-with space.sh' 'bash "$d/uniq-gadget.sh"'
 mkf 'scripts/test-a=b.sh' 'bash "$d/uniq-gadget.sh"'
@@ -399,15 +340,9 @@ if [ "$rc" -eq 1 ]; then pass "a spaced suite without its own verdict stays miss
 ( cd "$FX" && printf '%s\n%s\n' "$SP1" 'SUITE scripts/test-a=b.sh = SKIP' | bash "$IS" --check "$range" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 1 ]; then pass "a reasonless SKIP on a spaced-path row is still no verdict (rc1)"; else fail "reasonless SKIP accepted on spaced path: rc=$rc"; fi
 
-# --- 16. --runner-check: direct vitest steps + runner drift ---
-# Fixture workflow files in a scratch dir under $FX, never the real
-# .github/workflows (case (c) below reads the real one as a control).
 mkdir -p "$FX/.github/workflows"
 run_rc() { ( cd "$FX" && bash "$IS" --runner-check 2>&1 ); }
 
-# (a) a direct `npx vitest run` step for an unmapped directory is invisible
-# to the old grep (it only looked for node --test/bun test/npm test/
-# check-hook-lib-suites.sh) and passed silently; it must now fail, naming it.
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -420,10 +355,6 @@ YAML
 out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'newthing'; then pass "unmapped direct vitest step fails --runner-check, naming it"; else fail "unmapped vitest step: rc=$rc out=$out"; fi
 
-# (b) a mapped suite whose invocation drifted from node --test to bun test:
-# the old marker matched by path substring alone (still present after the
-# swap), so drift went undetected. --runner still emits `node --test` for
-# this path.
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -436,7 +367,6 @@ YAML
 out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'lanes'; then pass "runner drift (node --test -> bun test) fails --runner-check, naming the suite"; else fail "runner drift: rc=$rc out=$out"; fi
 
-# Wrapped Bun invocations must be checked, including unknown paths and drift.
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -479,12 +409,9 @@ YAML
 out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'ambiguous'; then pass "wrapped Bun plus node fails closed as ambiguous"; else fail "wrapped Bun ambiguity: rc=$rc out=$out"; fi
 
-# (c) control: today's real .github/workflows/ci.yml still passes.
 out="$( cd "$REPO_ROOT" && bash "$IS" --runner-check 2>&1 )"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "control: today's real ci.yml still passes --runner-check"; else fail "real ci.yml regressed: rc=$rc out=$out"; fi
 
-# (d) an ambiguous line — two runner families on one `run:` line — cannot be
-# attributed to a single runner; fail closed and name it, never guess.
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -497,9 +424,6 @@ YAML
 out="$(run_rc)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'ambiguous'; then pass "a line naming two runner families fails closed as ambiguous"; else fail "ambiguous line: rc=$rc out=$out"; fi
 
-# --- 16b. CI guards per-directory test presence and globs the
-# observability node tests. The guard prefixes are extracted from the REAL
-# ci.yml and executed in a scratch tree, so the row tracks the live step text.
 CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
 bun_guard="$(sed -nE 's/^[ -]*run:(.*) && bash scripts\/ci\/run-bun-tests\.sh scripts\/observability .*/\1/p' "$CI_YML")"
 node_guard="$(sed -n 's/^[ -]*run:\(.*\) && \(bash "\$GITHUB_WORKSPACE\/scripts\/ci\/live-witness\.sh" run --label [^ ]* -- \)\{0,1\}node --test .*scripts\/observability\/\*\.test\.mjs.*/\1/p' "$CI_YML")"
@@ -521,7 +445,6 @@ if [ "$rc" -ne 0 ]; then pass "node guard fails when no observability .test.mjs 
 : > "$GT/scripts/observability/new-thing.test.mjs"
 guard_rc "$node_guard"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "node guard passes with a new observability .test.mjs"; else fail "node guard failed with a new .test.mjs: rc=$rc"; fi
-# the glob step must also be a known --runner-check marker (kind node-test).
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -536,10 +459,6 @@ if [ "$rc" -eq 0 ]; then pass "observability node glob step is a known --runner-
 out="$(bash "$IS" --runner scripts/observability/new-thing.test.mjs 2>&1)"
 if grepq "$out" 'node --test'; then pass "--runner maps a new observability .test.mjs to node --test"; else fail "--runner observability mjs: $out"; fi
 
-# --- 17. --run: a fresh worktree's missing npm deps install before the
-# suite runs (worktrees are created with --no-install, so a worker
-# running an impacted suite raw sees a false SKIP/FAIL it mislabels
-# "pre-existing" — N441/N440/N446 in one shift). -----------------------------
 mkdir -p "$FX/pkg-npm"
 cat > "$FX/pkg-npm/package.json" <<'JSON'
 {
@@ -579,8 +498,6 @@ chmod +x "$FX/pkg-npm/test-uses-dep.sh"
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: add npm fixture package"
 
-# RED control: today (no --run), the suite run raw with no node_modules
-# fails MODULE_NOT_FOUND — the base bug, not something --check can rescue.
 if (cd "$FX" && bash pkg-npm/test-uses-dep.sh >/dev/null 2>&1); then
     fail "RED control: raw suite should fail without node_modules installed"
 else
@@ -594,11 +511,9 @@ if [ "$rc" -eq 0 ] && grepq "$out_plain" '^ok$'; then pass "--run installs missi
 if [ -d "$FX/pkg-npm/node_modules/picocolors" ]; then pass "--run left node_modules installed from the lockfile"; else fail "--run did not install node_modules"; fi
 if grepq "$out" 'installing deps for pkg-npm'; then pass "--run names the package dir it is installing"; else fail "--run install message missing: $out"; fi
 
-# idempotent second run: node_modules already present -> no reinstall.
 out2="$( cd "$FX" && bash "$IS" --run pkg-npm/test-uses-dep.sh 2>&1 )"; rc2=$?
 if [ "$rc2" -eq 0 ] && ! grepq "$out2" 'installing deps'; then pass "--run is idempotent: no reinstall once node_modules exists"; else fail "--run second run: rc=$rc2 out=$out2"; fi
 
-# --- 18. --run: a bun.lock package installs via bun, --ignore-scripts ------
 mkdir -p "$FX/pkg-bun"
 cat > "$FX/pkg-bun/package.json" <<'JSON'
 {
@@ -644,8 +559,6 @@ if [ "$rc" -eq 0 ] && grepq "$out_plain" '^ok-bun$'; then pass "--run installs a
 if [ -d "$FX/pkg-bun/node_modules/picocolors" ]; then pass "--run left node_modules installed from bun.lock"; else fail "--run did not install bun node_modules"; fi
 if grepq "$out" 'bun install --frozen-lockfile --ignore-scripts'; then pass "--run picks the frozen, script-ignoring bun install command"; else fail "--run bun install command not named: $out"; fi
 
-# --- 19. --run: a missing lockfile is a hard FAIL naming the package dir and
-# the suite never runs — never a SKIP, never a bare FAIL. ------
 mkdir -p "$FX/pkg-nolock"
 cat > "$FX/pkg-nolock/package.json" <<'JSON'
 { "name": "fixture-nolock", "version": "1.0.0", "dependencies": { "left-pad": "1.0.0" } }
@@ -661,9 +574,6 @@ out="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'no lockfile' && grepq "$out" 'pkg-nolock'; then pass "--run: missing lockfile is a hard FAIL naming the package dir (rc2), never a SKIP"; else fail "--run missing-lockfile: rc=$rc out=$out"; fi
 if ! grepq "$out" 'should-not-run'; then pass "--run: the suite itself never ran after a failed install"; else fail "suite ran despite a missing lockfile: $out"; fi
 
-# --- 20. --run: a suite with no package.json ancestor runs unchanged -------
-# (fixture step 9 left a root-level package.json in $FX for a naming test;
-# drop it here so this suite genuinely has no package.json ancestor.)
 rm -f "$FX/package.json"
 mkf scripts/test-no-deps.sh 'echo unaffected'
 git -C "$FX" add -A
@@ -671,26 +581,18 @@ git -C "$FX" commit -q -m "chore: add no-deps suite, drop root package.json"
 out="$( cd "$FX" && bash "$IS" --run scripts/test-no-deps.sh 2>&1 )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'unaffected'; then pass "--run: a suite with no package.json ancestor runs unchanged"; else fail "--run no-deps suite: rc=$rc out=$out"; fi
 
-# --- 21. --check --from-file reads verdict lines from a
-# path instead of stdin. -------------------------------------------------
 change scripts/machine-setup/uninstall-plugins.sh
 FF="$FX/from-file-21.txt"
 printf 'SUITE scripts/test-uninstall.sh = PASS\nSUITE scripts/lanes/tests/plugins.test.mjs = SKIP no node on this host\n' > "$FF"
 err="$( cd "$FX" && bash "$IS" --check "$range" --from-file "$FF" 2>&1 >/dev/null )"; rc=$?
 if [ "$rc" -eq 0 ]; then pass "--check --from-file with the impacted suite's verdict -> clean (rc0)"; else fail "--from-file full verdict set refused: rc=$rc err=$err"; fi
 
-# --- 22. --from-file without --check refuses (rc2). -------------------------
 ( cd "$FX" && bash "$IS" "$range" --from-file "$FF" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "--from-file without --check refuses (rc2)"; else fail "--from-file sans --check: rc=$rc"; fi
 
-# --- 23. --from-file naming a missing path refuses (rc2), fails closed. -----
 err="$( cd "$FX" && bash "$IS" --check "$range" --from-file "$FX/nope-23.txt" 2>&1 >/dev/null )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$err" 'does not exist'; then pass "--from-file missing path -> rc2, names the reason"; else fail "--from-file missing path: rc=$rc err=$err"; fi
 
-# --- 24. --from-file naming a symlink refuses (rc2) without reading through
-# it. `ln -s` silently falls back to a plain copy without admin/Developer-Mode
-# privilege on Windows — skip the assertion there (same probe idiom as T4e in
-# test-write-verdicts.sh). --------------------------------------------------
 printf 'SUITE scripts/test-uninstall.sh = PASS\n' > "$FX/real-24.txt"
 ln -s "$FX/real-24.txt" "$FX/link-24.txt" 2>/dev/null
 if [ -L "$FX/link-24.txt" ]; then
@@ -700,20 +602,10 @@ else
     echo "SKIP 24: platform cannot create symlinks without elevated privilege"
 fi
 
-# --- 25. --from-file naming a genuinely empty regular
-# file is ALLOWED (same "no candidates" semantics as empty stdin, test 9) —
-# but --check's own n_impacted/n_missing reconciliation, computed independently
-# from the diff rather than from this file, still catches it as a missing
-# verdict (rc1) when the impacted set from `change scripts/machine-setup/
-# uninstall-plugins.sh` (test 21) is non-empty: this is the downstream catch
-# for a wrongly-empty --from-file when real candidates exist. -----------------
 : > "$FX/empty-25.txt"
 out="$( cd "$FX" && bash "$IS" --check "$range" --from-file "$FX/empty-25.txt" 2>&1 )"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" 'without a verdict'; then pass "--from-file empty path with a non-empty impacted set -> rc1, names the gap"; else fail "--from-file empty path against impacted suites: rc=$rc out=$out"; fi
 
-# --- 26. --from-file naming a genuinely empty file against a genuinely empty
-# impacted set is clean (rc0) — the case the runbook's own zero-candidate
-# instruction relies on. ------------------------------------------------------
 mkdir -p "$FX/docs/bar"
 if change docs/bar/other-26.md; then
     out="$( cd "$FX" && bash "$IS" --check "$range" --from-file "$FX/empty-25.txt" 2>&1 )"; rc=$?
@@ -722,8 +614,6 @@ else
     fail "fixture setup failed for section 26 (docs/bar/other-26.md)"
 fi
 
-# --- 27. Source closure. A suite that names only mid.sh must be
-# listed when far.sh (two source hops behind mid.sh) changes. -----------------
 mkf scripts/lib/far.sh
 mkf scripts/lib/deep.sh '. "$here/far.sh"'
 mkf scripts/lib/mid.sh 'source "$here/deep.sh"'
@@ -733,7 +623,7 @@ mkf scripts/test-noise.sh 'bash "$d/lib/noise.sh"'
 mkf scripts/lib/cyc-a.sh '. "$here/cyc-b.sh"'
 mkf scripts/lib/cyc-b.sh '. "$here/cyc-a.sh"'
 mkf scripts/test-cyc.sh 'bash "$d/lib/cyc-a.sh"'
-gv_a=HIMMEL_UNINSTALL_   # name split across two variables so this file never matches the callers scan itself
+gv_a=HIMMEL_UNINSTALL_
 gv_b=REAL_HOME
 mkf scripts/guard-setter.sh "${gv_a}${gv_b}=1 bash x"
 mkf scripts/guard-plain.sh 'echo nothing'
@@ -769,8 +659,6 @@ change scripts/lib/cyc-b.sh
 if command -v timeout >/dev/null 2>&1; then out="$( cd "$FX" && timeout 20 bash "$IS" "$range" 2>/dev/null )"; rc=$?; else out="$(run_is "$range")"; rc=0; fi
 if [ "$rc" -eq 0 ] && grepq "$out" '^scripts/test-cyc\.sh$'; then pass "source cycle terminates and still lists test-cyc.sh"; else fail "cycle rc=$rc out=$out"; fi
 
-# --- 28. A file that sets the fence-lifting variable pulls in the
-# path-scanning callers suite, which never names it. -------------------------
 change scripts/guard-setter.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-uninstall-real-home-callers\.sh$'; then pass "fence-lifting setter -> callers scan listed"; else fail "3868 miss: $out"; fi
@@ -778,9 +666,7 @@ change scripts/guard-plain.sh
 out="$(run_is "$range")"
 if ! grepq "$out" 'real-home-callers'; then pass "a file without the variable does not pull the callers scan"; else fail "callers scan over-selected: $out"; fi
 
-# --- 28b. A file spelling a ~/.himmel ledger path pulls in the
-# ledger registry lint, which scans every script and names none of them. ------
-lg_dir=.himmel   # split so this file never spells a ledger path itself
+lg_dir=.himmel
 mkf scripts/observability/test-ledgers-registry.sh 'git ls-files scripts'
 mkf scripts/new-jsonl-writer.sh "echo x"
 mkf scripts/new-log-writer.sh "echo x"
@@ -799,7 +685,6 @@ change scripts/no-ledger.sh
 out="$(run_is "$range")"
 if ! grepq "$out" 'test-ledgers-registry'; then pass "a file without a ledger literal does not pull the registry lint"; else fail "registry lint over-selected: $out"; fi
 
-# --- 29. selector-miss: a red suite the PR's selection skipped is recorded. --
 change scripts/lib/far.sh
 printf 'scripts/test-other.sh\nscripts/test-top.sh\n' > "$FX/red-29.txt"
 out="$( cd "$FX" && bash "$IS" --selector-miss "$range" --red-file "$FX/red-29.txt" 2>/dev/null )"; rc=$?
@@ -810,11 +695,6 @@ if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "every red suite was selected -> 
 ( cd "$FX" && bash "$IS" --selector-miss "$range" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "--selector-miss without --red-file -> rc2"; else fail "selector-miss usage rc=$rc"; fi
 
-# --- 30. The word "source" in a full-line COMMENT is prose, not a
-# source edge. A comment naming the changed helper must not join the closure
-# (usage-preflight.sh:1084 "# Same source and spelling as tick.sh's ..." pulled
-# ~136 suites in for a tracker.py change); a real source line, however it is
-# indented or chained, still must. ------------------------------------------
 mkf scripts/lib/cm-lib.sh
 mkf scripts/lib/cm-prose.sh $'# Same source and spelling as cm-lib.sh\'s field\n  # source cm-lib.sh is the real one\necho prose'
 mkf scripts/test-cm-prose.sh 'bash "$d/lib/cm-prose.sh"'
@@ -958,9 +838,6 @@ done
 git -C "$FX" rm -q scripts/docs/test-dev-graph.sh scripts/hooks/test-escape-class-corpus.sh scripts/docs/test-workflow-page-drift.sh scripts/docs/test-how-a-change-ships.sh
 git -C "$FX" commit -q -m "chore: drop the real widening suites"
 
-# --- 31. The PR-1734 shape. A NEW file under a tree that a suite
-# walks (lint-fail-open scans scripts/lanes/) lists that suite, though no suite
-# names the file; a new file outside every declared tree does not. -----------
 mkf scripts/guardrails/test-lint-fail-open.sh 'bash "$d/lint-fail-open.sh"'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: scan-roots fixtures"
@@ -972,9 +849,6 @@ change docs/scan-31/new.sh
 out="$(run_is "$range")"
 if ! grepq "$out" 'test-lint-fail-open'; then pass "a new file outside every scan root does not list the scanning suite"; else fail "scan root over-selected: $out"; fi
 
-# --- 31b. The wired-hook resolution sweep reads every hook script,
-# its libs and the two wiring files without naming any of them, so a change to
-# any of those lists it. ------------------------------------------------------
 mkf scripts/hooks/test-wired-hooks-integrity-resolution.sh 'echo sweep'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: wired-hook sweep fixture"
@@ -986,10 +860,6 @@ for f in scripts/hooks/some-guard.sh scripts/lib/some-lib.sh scripts/guardrails/
   if grepq "$out" '^scripts/hooks/test-wired-hooks-integrity-resolution\.sh$'; then pass "$f -> test-wired-hooks-integrity-resolution.sh (scan root)"; else fail "wired-hook sweep not selected for $f: $out"; fi
 done
 
-# --- 31c. check-unwired-hooks walks scripts/hooks/ and reads the
-# wiring files without naming any hook, so a hook file ADDED (or renamed) there,
-# or a wiring file edited, lists test-unwired-hooks.sh (PR 2401 merged an unwired
-# hook green; main went red on A1). RED on main: no row, suite never listed. ---
 mkf scripts/testing/test-unwired-hooks.sh 'echo unwired'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: unwired-hooks fixture"
@@ -1000,8 +870,6 @@ for f in scripts/hooks/brand-new-guard.sh scripts/hooks/new-guard.mjs .claude/se
   out="$(run_is "$range")"
   if grepq "$out" "$UWH"; then pass "$f -> test-unwired-hooks.sh (scan root)"; else fail "unwired-hooks suite not selected for $f: $out"; fi
 done
-# Parity: every entry of check-unwired-hooks.sh's WIRING array must list the suite,
-# so a root added there without a scan_roots row fails here, not on main.
 wiring_entries="$(awk '/^WIRING=\(/{on=1;next} on&&/^\)/{exit} on{gsub(/^[ \t]+|[ \t]+$/,"");print}' "$REPO_ROOT/scripts/testing/check-unwired-hooks.sh")"
 if [ -z "$wiring_entries" ]; then fail "could not read WIRING from check-unwired-hooks.sh"; fi
 while IFS= read -r f; do
@@ -1020,7 +888,6 @@ change docs/setup/unrelated.md
 out="$(run_is "$range")"
 if ! grepq "$out" "$UWH"; then pass "a file outside hooks and wiring does not list test-unwired-hooks.sh"; else fail "unwired-hooks over-selected: $out"; fi
 
-# --- 32. npm-licenses row (RED control) and the veto rows. -----
 NPM=scripts/hooks/test-check-npm-licenses\\.sh
 PCR=scripts/cr/test-pr-check-run\\.sh
 LSP=scripts/lanes/test-launch-site-profiles\\.sh
@@ -1054,10 +921,6 @@ out="$(run_is "$range")"
 if ! grepq "$out" "^${LSP}\$"; then pass "a dist/ file does not select launch-site-profiles"; else fail "launch-site veto (dist) missed: $out"; fi
 if grepq "$out" "^${PCR}\$"; then pass "a dist/ file still selects pr-check-run"; else fail "pr-check-run lost dist/ file: $out"; fi
 
-# --- 33b. WS5 T13(b) scans every shipped (non-test) shell or JS source the diff
-# adds and names none of them: a one-file change to a scanned source selects it
-# (RED control: PR 2217 changed scripts/telegram/break-glass.sh and the suite
-# never ran), and the files its own scan skips do not. -------------------------
 WS5=scripts/parity/test-ws5-invariants\\.sh
 mkf scripts/parity/test-ws5-invariants.sh 'echo ws5'
 git -C "$FX" add -A
@@ -1073,7 +936,6 @@ for ws5_skip in scripts/telegram/test-break-glass.sh tools/ws5/data.tsv tools/ws
   out="$(run_is "$range")"
   if ! grepq "$out" "^${WS5}\$"; then pass "$ws5_skip (skipped by WS5's own scan) does not select test-ws5-invariants.sh"; else fail "WS5 over-selected for $ws5_skip: $out"; fi
 done
-# the !test-* veto must not stop WS5 selecting itself when its own file changes
 if change scripts/parity/test-ws5-invariants.sh; then
   out="$(run_is "$range")"
   if grepq "$out" "^${WS5}\$"; then pass "a change to test-ws5-invariants.sh itself selects it (the test-* veto does not hide it)"; else fail "WS5 self-change not selected: $out"; fi
@@ -1081,9 +943,6 @@ else
   fail "fixture setup failed for the WS5 self-change"
 fi
 
-# --- 34. A change to the CR guarded closure selects
-# test-cr-guarded-closure.sh (#1851: worker-jira-status.sh, reached from the
-# guarded scripts/lanes/worker-pr-open.sh, was added without selecting it). --------
 GC=scripts/cr/test-cr-guarded-closure\\.sh
 mkf scripts/cr/test-cr-guarded-closure.sh 'echo gc'
 mkf scripts/cr/pr-check-context.sh 'cr_guarded="scripts/cr scripts/lib
@@ -1112,18 +971,12 @@ change scripts/lanes/unrelated.sh
 out="$(run_is "$range")"
 if ! grepq "$out" "^${GC}\$"; then pass "an unreferenced scripts/lanes file does not select the closure suite"; else fail "closure row over-selected scripts/lanes: $out"; fi
 
-# --- 35. Closure arms. -------------------------------
-# 4534: arm 1 alone. brand-new.sh sits under the guarded scripts/lib dir, no
-# guarded file names it (arm 2 cannot fire) and no scan_roots row maps
-# scripts/lib/* to the closure suite (scripts/cr/* does, so it cannot be used).
 mkf scripts/lib/brand-new.sh 'echo new'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: arm-1 fixture"
 change scripts/lib/brand-new.sh
 out="$(run_is "$range")"
 if grepq "$out" "^${GC}\$"; then pass "arm 1 alone: a file inside a guarded dir that nothing names -> closure suite"; else fail "arm 1 alone missed: $out"; fi
-# 4533: arm 2 is not limited to handover/lanes/lib: a guarded file naming
-# scripts/telegram/status.sh makes a change to it select the closure suite.
 mkf scripts/lanes/names-tg.sh 'bash "$d/../telegram/status.sh"'
 mkf scripts/telegram/status.sh 'echo status'
 mkf scripts/cr/pr-check-context.sh 'cr_guarded="scripts/cr scripts/lib
@@ -1133,21 +986,12 @@ git -C "$FX" commit -q -m "chore: telegram fixtures"
 change scripts/telegram/status.sh
 out="$(run_is "$range")"
 if grepq "$out" "^${GC}\$"; then pass "arm 2 beyond handover/lanes/lib: scripts/telegram/status.sh -> closure suite"; else fail "telegram edge missed: $out"; fi
-# 4535: a head without pr-check-context.sh must not silently skip the suite.
 git -C "$FX" rm -q scripts/cr/pr-check-context.sh
 git -C "$FX" commit -q -m "chore: drop pr-check-context.sh"
 change scripts/lanes/unrelated.sh
 out="$(run_is "$range")"
 if grepq "$out" "^${GC}\$"; then pass "a head with no pr-check-context.sh still selects the closure suite"; else fail "closure suite skipped on an unreadable guarded set: $out"; fi
 
-# --- 36. A temp write that fails is an error, never a short list ---
-# A full /tmp (2026-10-10, PR 2301: 56 suites against 60) made a bash here-string
-# fail with "cannot create temp file for here-document"; its rc was read as "no
-# suites" and the selector exited 0 with a partial list. RLIMIT_FSIZE (ulimit -f,
-# SIGXFSZ ignored so the write returns EFBIG) is the user-space stand-in for
-# ENOSPC: the same failing write(2), no root and no real disk filled. The fixture
-# tree is sized like the real one (about 200 KB of path names, over a pipe's
-# capacity, so a here-string must go through a temp file on every bash).
 BIG="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG"' EXIT
 (
@@ -1173,7 +1017,6 @@ trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG"' EXIT
     git commit -q -m "fix: change big-target and a suite"
 )
 big_range="$(git -C "$BIG" rev-parse HEAD~1)..$(git -C "$BIG" rev-parse HEAD)"
-# Probe: does a file-size limit bite here (Git Bash on Windows may not enforce it)?
 probe="$BIG/.fsize-probe"
 ( ulimit -f 1; trap '' XFSZ; head -c 4096 /dev/zero > "$probe" ) 2>/dev/null
 if [ "$(wc -c < "$probe" 2>/dev/null | tr -d ' ')" -ge 4096 ] 2>/dev/null; then
@@ -1187,11 +1030,6 @@ else
     if grepq "$err" 'cannot trust the impacted list'; then pass "the failed temp write is named on stderr"; else fail "failing temp write not named: $err"; fi
 fi
 
-# --- 36a. every checked create fails closed ---
-# Row 36 pins only the first temp write. Here a mktemp shim makes the work dir
-# with a DIRECTORY already sitting at one scratch file's name, so that file's
-# create cannot open: each name below must end the run at rc 2 with no list. A
-# create that read its failure as rc 1 ("no match") would exit 0 with a short list.
 SHIM3="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3"' EXIT
 printf '#!/usr/bin/env bash\nd="$(%s "$@")" || exit $?\nif [ -n "${PRECREATE_DIR:-}" ]; then mkdir "$d/$PRECREATE_DIR" || exit 1; fi\nif [ -n "${PRECREATE_FULL:-}" ]; then ln -s /dev/full "$d/$PRECREATE_FULL" || exit 1; fi\nprintf "%%s\\n" "$d"\n' "$(command -v mktemp)" > "$SHIM3/mktemp"
@@ -1199,9 +1037,6 @@ chmod +x "$SHIM3/mktemp"
 change scripts/lib/clo-lib.sh
 out="$( cd "$FX" && PRECREATE_DIR=unused PATH="$SHIM3:$PATH" bash "$IS" "$range" 2>"$SHIM3/err" )"; rc=$?
 if [ "$rc" -eq 0 ] && [ -n "$out" ] && [ ! -s "$SHIM3/err" ]; then pass "unused scratch directory: shim permits rc 0 and a non-empty list (36a control)"; else fail "36a control: rc=$rc out=$out err=$(cat "$SHIM3/err")"; fi
-# For grep.out and *.raw, rc 2/no list alone pins only the fail-closed outcome:
-# a later read also fails after a removed create check. The diagnostic below
-# additionally pins the expected first failing step, not just that outcome.
 while IFS='|' read -r name step; do
     out="$( cd "$FX" && PRECREATE_DIR="$name" PATH="$SHIM3:$PATH" bash "$IS" "$range" 2>"$SHIM3/err" )"; rc=$?
     err="$(cat "$SHIM3/err")"
@@ -1248,9 +1083,6 @@ out="$( cd "$FX" && PRECREATE_DIR=impacted PATH="$SHIM3:$PATH" bash "$IS" "$rang
 err="$(cat "$SHIM3/err")"
 if [ "$rc" -eq 2 ] && [ -z "$out" ] && grepq "$err" -F 'impacted-suites: sorting the impacted list failed'; then pass "impacted-list file cannot open -> rc 2, no list, named step"; else fail "impacted-list file: rc=$rc out=$out err=$err"; fi
 
-# --- 36b. Final stdout write must fail closed ------------------
-# /dev/full rejects writes, but can be opened: the failure must reach the final
-# cat, not the shell redirect. Dropping cat's || io_fail returns rc 0 instead.
 if [ -c /dev/full ]; then
     ( cd "$FX" && bash "$IS" "$range" >/dev/full 2>"$SHIM3/err" ); rc=$?
     err="$(cat "$SHIM3/err")"
@@ -1259,11 +1091,7 @@ else
     echo "SKIP 36b: /dev/full is unavailable on this platform"
 fi
 
-# --- no range argument defaults to merge-base(default)..HEAD ----
-# The default branch is resolved by scripts/lib/review-default-base.sh (origin/HEAD,
-# else origin/main).
 run_is_err() { ( cd "$FX" && { bash "$IS" "$@" >/dev/null; } 2>&1 ); }
-# (a) no origin ref at all: refuse non-zero, name the filled fetch command.
 err="$(run_is_err)"
 if ( cd "$FX" && bash "$IS" >/dev/null 2>&1 ); then
     fail "no-arg run with no default ref exited 0"
@@ -1271,7 +1099,6 @@ else
     pass "no-arg run with no default ref exits non-zero"
 fi
 if grepq "$err" -F 'git fetch origin'; then pass "no default ref: error names the filled fetch command"; else fail "no default ref: no fetch command in: $err"; fi
-# (b) origin/main behind HEAD: the default is merge-base..HEAD, printed to stderr.
 mb_sha="$(git -C "$FX" rev-parse HEAD)"
 git -C "$FX" update-ref refs/remotes/origin/main "$mb_sha"
 change scripts/machine-setup/uninstall-plugins.sh
@@ -1282,14 +1109,12 @@ err="$(run_is_err)"
 if grepq "$err" -F "${mb_sha}..HEAD"; then pass "no-arg run prints the chosen range to stderr"; else fail "chosen range not on stderr: $err"; fi
 err="$(run_is_err "${mb_sha}..HEAD")"
 if [ -z "$err" ]; then pass "explicit range: stderr unchanged (empty)"; else fail "explicit range wrote to stderr: $err"; fi
-# (c) origin/HEAD names another branch: it wins over origin/main.
 git -C "$FX" update-ref refs/remotes/origin/trunk "$(git -C "$FX" rev-parse HEAD~3)"
 git -C "$FX" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
 trunk_mb="$(git -C "$FX" rev-parse HEAD~3)"
 err="$(run_is_err)"
 if grepq "$err" -F "${trunk_mb}..HEAD"; then pass "origin/HEAD's target is the default branch"; else fail "origin/HEAD ignored: $err"; fi
 git -C "$FX" symbolic-ref -d refs/remotes/origin/HEAD
-# (d) default ref shares no history with HEAD: refuse with a filled command.
 orphan="$(git -C "$FX" commit-tree -m orphan "$(git -C "$FX" mktree </dev/null)")"
 git -C "$FX" update-ref refs/remotes/origin/main "$orphan"
 err="$(run_is_err)"
@@ -1299,11 +1124,8 @@ else
     pass "no-arg run with no merge-base exits non-zero"
 fi
 if grepq "$err" -F 'pass an explicit range' && ! grepq "$err" -F 'unshallow'; then pass "unrelated history: error asks for an explicit range, not --unshallow"; else fail "unrelated history: wrong remedy in: $err"; fi
-# (e) the same in a shallow clone: --unshallow is the remedy.
 SHD="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3"' EXIT
-# This replacement must retain the earlier fixture cleanup.
-# Source-level assertion; CI also runs the actual EXIT trap.
 exit_trap="$(trap -p EXIT)"
 if grepq "$exit_trap" -F '"$BIG"' && grepq "$exit_trap" -F '"$SHIM3"'; then pass "active EXIT trap retains BIG and SHIM3 cleanup"; else fail "active EXIT trap drops earlier fixtures: $exit_trap"; fi
 SH="$SHD/c"
@@ -1314,25 +1136,17 @@ err="$( ( cd "$SH" && { bash "$IS" >/dev/null; } 2>&1 ) )"
 if grepq "$err" -F 'git fetch --unshallow origin'; then pass "shallow clone: error names git fetch --unshallow origin"; else fail "shallow clone: no unshallow command in: $err"; fi
 git -C "$FX" update-ref -d refs/remotes/origin/main
 
-# --- 37. A large diff must not run the full ERE over every file --
-# `git grep -E -f` with ~1k patterns over ~1.7k .sh files was 3184 CPU-seconds on
-# PR 2430's 321-file diff. The ERE may now run only over the pre-narrowed tree
-# (--no-index); this shim logs every git grep so a full-tree ERE pass is a FAIL.
 SHIM4="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4"' EXIT
 REAL_GIT="$(command -v git)"
 printf '#!/usr/bin/env bash\nif [ "${1:-}" = grep ]; then printf "%%s\\n" "$*" >> "%s/calls"; fi\nexec "%s" "$@"\n' "$SHIM4" "$REAL_GIT" > "$SHIM4/git"
 chmod +x "$SHIM4/git"
-# a suite whose referencing line holds a byte that is not valid UTF-8
 printf 'bash "$d/lib/clo-lib.sh" \377\n' > "$FX/scripts/test-nonutf8.sh"
 change scripts/lib/clo-lib.sh
 ctl="$(run_is "$range")"
 : > "$SHIM4/calls"
 out="$( cd "$FX" && PATH="$SHIM4:$PATH" bash "$IS" "$range" 2>"$SHIM4/stderr" )"
 if [ "$out" = "$ctl" ] && grepq "$out" '^scripts/test-clo-stem\.sh$'; then pass "git shim: same list, closure suite listed (37 control)"; else fail "37 control: $out [stderr: $(head -c 600 "$SHIM4/stderr")]"; fi
-# The control above compares the new selector with itself; this one compares it
-# with the selector as it was before the batching change (a full `git grep -E -f` per
-# round), read from the immutable base commit when this clone holds it.
 OLD_IS_SHA=dd22dd9f51730a1cac08ab7593f0e639160829a1
 mkdir -p "$SHIM4/oldcr"
 if ! git -C "$(dirname "$IS")" cat-file -e "$OLD_IS_SHA^{commit}" 2>/dev/null; then
@@ -1342,11 +1156,9 @@ elif ! cp "$(dirname "$IS")/anchor-handoff.sh" "$SHIM4/oldcr/anchor-handoff.sh";
 elif ! git -C "$(dirname "$IS")" show "$OLD_IS_SHA:scripts/cr/impacted-suites.sh" > "$SHIM4/oldcr/impacted-suites.sh"; then
     fail "old-selector control setup: $OLD_IS_SHA is present but its selector could not be read"
 else
-    # LC_ALL=C: that selector predates the byte-safe sed and BSD sed rejects the fixture's non-UTF-8 byte.
     old_out="$( cd "$FX" && LC_ALL=C bash "$SHIM4/oldcr/impacted-suites.sh" "$range" 2>/dev/null )"
-    # The WS5 scan_roots rows postdate that selector, so its row is not compared.
     cmp_out="$(grep -vxF scripts/parity/test-ws5-invariants.sh <<< "$out")"
-    if [ "$old_out" = "$cmp_out" ] && [ -n "$old_out" ]; then pass "same list as the pre-HIMMEL-5363 selector (old-selector control)"; else fail "old selector differs: old=[$old_out] new=[$out]"; fi
+    if [ "$old_out" = "$cmp_out" ] && [ -n "$old_out" ]; then pass "same list as the pre-change selector (old-selector control)"; else fail "old selector differs: old=[$old_out] new=[$out]"; fi
 fi
 if grepq "$out" '^scripts/test-nonutf8\.sh$'; then pass "a suite line with a non-UTF-8 byte is still matched"; else fail "non-UTF-8 suite not listed: $out"; fi
 mkf scripts/cr/pr-check-context.sh 'cr_guarded="scripts/cr scripts/lib
@@ -1392,14 +1204,9 @@ else
     sm_out="$( cd "$SM" && bash "$IS" "$smrange" 2>/dev/null )"
     if [ "$prev_out" = "$sm_out" ] && [ "$(grep -c . <<< "$sm_out")" -eq 7 ]; then pass "the grep -E -f read lists the same suites as the git grep -E -f read it replaced"; else fail "grep -E -f read differs from the git grep read: prev=[$prev_out] new=[$sm_out]"; fi
 fi
-# One inline-pattern -E over the tree (the variable-sourcer scan) is a single
-# regex and cheap; the cost was the -f pattern FILE, so that is what must not
-# run against the head tree.
 full_pass="$(grep -F -e ' -E ' "$SHIM4/calls" | grep -F -e ' -f ' | grep -v -F -e '--no-index')"
 if [ -s "$SHIM4/calls" ] && [ -z "$full_pass" ]; then pass "no full-tree git grep -E -f: every pattern-file pass is --no-index over the narrowed tree"; else fail "full-tree ERE -f pass: $(cat "$SHIM4/calls")"; fi
 
-# --- 37a. a PR-2430-shaped diff (300+ changed files, many suites) stays in budget
-# The budget is the loaded figure x2.
 LARGE_N=320
 for i in $(seq 1 "$LARGE_N"); do mkf "vendor/big/src/f$i.js" "// v$i"; done
 for i in $(seq 1 120); do mkf "scripts/test-bulk-$i.sh" "bash \"\$d/lib/clo-lib.sh\"; echo f$i.js"; done
@@ -1414,11 +1221,6 @@ out="$(run_is "$range")"; rc=$?
 elapsed=$((SECONDS - t0))
 if [ "$rc" -eq 0 ] && [ "$elapsed" -le 90 ] && grepq "$out" '^scripts/test-bulk-1\.sh$' && grepq "$out" '^scripts/test-bulk-120\.sh$'; then pass "a $LARGE_N-file diff finishes in ${elapsed}s (budget 90s) and lists its impacted suites"; else fail "large diff: rc=$rc elapsed=${elapsed}s lines=$(printf '%s\n' "$out" | wc -l)"; fi
 
-# --- 37a2. the read spawns a bounded number of `git show` processes -----------
-# ready-check item 19 gives the read 30 s, so its time must not grow with one process
-# per narrowing candidate or per importer file. Here 120 candidate suites and 40
-# importer files sit around ONE changed file: the count of `git show` calls must not
-# follow them.
 for i in $(seq 1 40); do mkf "vendor/imp/m$i.js" "import x from './clo-lib'; // m$i"; done
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: importer files"
@@ -1434,9 +1236,6 @@ n_show="$(wc -l < "$SC/shows" | tr -d ' ')"
 if [ "$out" = "$ctl" ] && grepq "$out" '^scripts/test-bulk-120\.sh$'; then pass "git show shim: same list, a bulk suite listed (37a2 control)"; else fail "37a2 control: $out [stderr: $(head -c 600 "$SC/stderr")]"; fi
 if [ "$n_show" -le 12 ]; then pass "160 candidates and importers cost $n_show git show calls (bound 12)"; else fail "git show calls follow the candidate count: $n_show (bound 12)"; fi
 
-# A suite that `git archive` leaves out (export-ignore) is not in the unpacked copy,
-# so it takes the per-file path: its text still names the changed file, so it is
-# still listed.
 mkf scripts/test-export-ignored.sh 'bash "$d/lib/clo-lib.sh"'
 printf 'scripts/test-export-ignored.sh export-ignore\n' > "$FX/.gitattributes"
 git -C "$FX" add -A
@@ -1445,11 +1244,6 @@ change scripts/lib/clo-lib.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-export-ignored\.sh$' && grepq "$out" '^scripts/test-bulk-120\.sh$'; then pass "a suite git archive leaves out is listed beside the unpacked ones"; else fail "export-ignored suite not listed: $out"; fi
 
-# The import index reads the lines `git grep` prints, so a user's grep.* output settings
-# must not reach it. A Python and a JS importer of a changed module, each reached by a
-# suite that names only the importer, run once plain and once with a git shim that
-# turns grep.lineNumber and grep.column on (a mutation that drops the
-# overrides, or the importer parse, loses the suites).
 mkf scripts/lib/pymod.py 'X = 1'
 mkf scripts/pyuser.py 'import pymod'
 mkf scripts/test-pyuser.sh 'python3 "$d/pyuser.py"'
@@ -1470,10 +1264,6 @@ for chg in scripts/lib/pymod.py:test-pyuser scripts/lib/jsmod.mjs:test-jsuser; d
     if grepq "$out" "^scripts/${chg##*:}\\.sh\$"; then pass "${chg%%:*}: still listed with grep.lineNumber and grep.column set"; else fail "import closure of ${chg%%:*} under grep.* settings: $out"; fi
 done
 
-# A root-level file whose name starts with `-` is a candidate like any other: the
-# batched grep must not read it as an option (a grep may exit 1, "no match", on that
-# usage error, which would drop the candidate without a word). It sources the changed
-# file, so a suite naming only it must be listed.
 mkf -dash-lib.sh 'source "$d/lib/clo-lib.sh"'
 mkf scripts/test-names-dash.sh 'bash "$d/../-dash-lib.sh"'
 git -C "$FX" add -A
@@ -1482,8 +1272,6 @@ change scripts/lib/clo-lib.sh
 out="$( cd "$FX" && bash "$IS" "$range" 2>"$SC/dash.err" )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" '^scripts/test-names-dash\.sh$'; then pass "a sourcer named -dash-lib.sh is not read as an option: the suite naming it is listed"; else fail "dash-named candidate: rc=$rc err=$(head -c 400 "$SC/dash.err")"; fi
 
-# The import index reads a file git calls binary (a NUL byte) as text: `git grep`
-# without -a prints "Binary file matches" for it and its edge would vanish at exit 0.
 printf 'import pymod\n\000\n' > "$FX/scripts/binuser.py"
 mkf scripts/test-binuser.sh 'python3 "$d/binuser.py"'
 git -C "$FX" add -A
@@ -1492,10 +1280,6 @@ change scripts/lib/pymod.py
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-binuser\.sh$'; then pass "an importer git calls binary still indexes its import lines"; else fail "binary importer dropped: $out"; fi
 
-# The candidate split writes two lists. A write that fails (a full disk) must stop the
-# run: dropping the candidate would drop its suite at exit 0. narrow.reg holds the
-# candidates the unpack has as regular files, narrow.irr the export-ignored one; the
-# mktemp shim makes the scratch file a symlink to /dev/full, which opens and rejects writes.
 if [ -c /dev/full ]; then
     change scripts/lib/clo-lib.sh
     for name in narrow.reg narrow.irr; do
@@ -1507,12 +1291,6 @@ else
     echo "SKIP split writes: /dev/full is unavailable on this platform"
 fi
 
-# --- 37b. a candidate whose scratch copy cannot be created fails closed ------
-# The narrowing writes each candidate's matching lines to a scratch file; a
-# failed open of that file is rc 1, the code `grep` uses for "no match", so
-# without a checked create the suite was silently dropped at exit 0. A suite
-# whose name component is longer than NAME_MAX (committed through the index, so
-# the worktree never has to hold it) cannot be created under the scratch tree.
 LONGNAME="scripts/test-$(printf 'x%.0s' $(seq 1 300)).sh"
 long_blob="$(printf 'bash "$d/lib/clo-lib.sh"\n' | git -C "$FX" hash-object -w --stdin)"
 git -C "$FX" update-index --add --cacheinfo "100644,$long_blob,$LONGNAME"
@@ -1521,13 +1299,6 @@ change scripts/lib/clo-lib.sh
 out="$( cd "$FX" && bash "$IS" "$range" 2>"$SHIM4/long.err" )"; rc=$?
 if [ "$rc" -ne 0 ] && grepq "$(cat "$SHIM4/long.err")" -F 'scratch copy of'; then pass "uncreatable scratch copy: exits $rc naming the file, not a short list at 0"; else fail "uncreatable scratch copy: rc=$rc err=$(cat "$SHIM4/long.err") out=$out"; fi
 
-# --- 37c. an attribute committed in the head cannot narrow its own list ---------
-# `git archive` applies the attributes of the tree it archives, and that tree is the
-# PR's own head: working-tree-encoding=UTF-16LE on a suite would hand the narrowing
-# a UTF-16 copy that holds no literal, and the suite would drop out of the list at
-# exit 0. The suite's blob is committed first, the attribute in the same commit as
-# the change, so the head holds both. The index is written directly: the worktree
-# never has to hold a file git would convert.
 enc_blob="$(printf 'bash "$d/lib/clo-lib.sh"\n' | git -C "$FX" hash-object -w --stdin)"
 git -C "$FX" update-index --add --cacheinfo "100644,$enc_blob,scripts/test-enc.sh"
 git -C "$FX" commit -q -m "chore: suite naming clo-lib.sh"
@@ -1535,15 +1306,12 @@ attr_blob="$(printf 'scripts/test-enc.sh working-tree-encoding=UTF-16LE\n' | git
 lib_blob="$( { git -C "$FX" show HEAD:scripts/lib/clo-lib.sh; printf '# changed\n'; } | git -C "$FX" hash-object -w --stdin)"
 git -C "$FX" update-index --add --cacheinfo "100644,$attr_blob,.gitattributes"
 git -C "$FX" update-index --cacheinfo "100644,$lib_blob,scripts/lib/clo-lib.sh"
-git -C "$FX" update-index --force-remove -- "$LONGNAME"   # row 37b's file cannot be unpacked
+git -C "$FX" update-index --force-remove -- "$LONGNAME"
 git -C "$FX" commit -q -m "fix: change clo-lib.sh and set an encoding attribute on the suite"
 range="$(git -C "$FX" rev-parse HEAD~1)..$(git -C "$FX" rev-parse HEAD)"
 out="$( cd "$FX" && bash "$IS" "$range" 2>"$SC/enc.err" )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" '^scripts/test-enc\.sh$'; then pass "a suite the head marks working-tree-encoding=UTF-16LE is still listed"; else fail "encoding attribute narrowed the list: rc=$rc out=$out err=$(head -c 400 "$SC/enc.err")"; fi
 
-# The same attribute, in a .gitattributes committed as a symlink (mode 120000) whose
-# target text is the attribute line: `git grep` over a tree skips a symlink blob, but
-# git archive may still read it as attribute text.
 sym_blob="$(printf 'scripts/test-enc.sh working-tree-encoding=UTF-16LE' | git -C "$FX" hash-object -w --stdin)"
 lib_blob="$( { git -C "$FX" show HEAD:scripts/lib/clo-lib.sh; printf '# changed again\n'; } | git -C "$FX" hash-object -w --stdin)"
 git -C "$FX" update-index --cacheinfo "120000,$sym_blob,.gitattributes"
@@ -1553,9 +1321,6 @@ range="$(git -C "$FX" rev-parse HEAD~1)..$(git -C "$FX" rev-parse HEAD)"
 out="$( cd "$FX" && bash "$IS" "$range" 2>"$SC/enc.err" )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" '^scripts/test-enc\.sh$'; then pass "a suite a symlinked .gitattributes marks working-tree-encoding=UTF-16LE is still listed"; else fail "symlinked attribute file narrowed the list: rc=$rc out=$out err=$(head -c 400 "$SC/enc.err")"; fi
 
-# --- 38. `SUITE <p> = CI` hands an untouched PR-CI suite on to CI -------------
-# A fresh repo with real copies of run-shell-tests.sh (its SKIP_LIST gains one
-# fixture suite) and suite-coverage.sh, so the pre-filter reads real tables.
 CX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX"' EXIT
 (
@@ -1584,46 +1349,33 @@ V_B='SUITE scripts/test-cx-b.sh = PASS'
 V_VM='SUITE scripts/test-cx-vm.sh = PASS'
 V_JS='SUITE scripts/lib/cx.test.mjs = PASS'
 V_C='SUITE scripts/test-cx-c.sh = PASS'
-# T1: an untouched PR-CI test-*.sh given = CI is accepted and counted
 out="$(cx_check "$V_A" "$V_B" "$V_VM" "$V_JS")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 5 impacted, 0 without a verdict, 1 to CI'; then pass "T1 = CI accepted for an untouched PR-CI suite (1 to CI)"; else fail "T1 = CI: rc=$rc out=$out"; fi
-# T2: a SKIP_LIST suite given = CI is refused (DoD-2)
 out="$(cx_check "$V_A" "$V_B" 'SUITE scripts/test-cx-vm.sh = CI' "$V_JS")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/test-cx-vm.sh (not run in CI (SKIP_LIST)'; then pass "T2 a SKIP_LIST suite given = CI is refused"; else fail "T2 SKIP_LIST = CI: rc=$rc out=$out"; fi
-# T2b: a suite the PR changed given = CI is refused (DoD-2)
 out="$(cx_check "$V_A" 'SUITE scripts/test-cx-b.sh = CI' "$V_VM" "$V_JS")"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/test-cx-b.sh (the PR changed it'; then pass "T2b a changed suite given = CI is refused"; else fail "T2b changed = CI: rc=$rc out=$out"; fi
 out="$(cx_check "$V_A" "$V_B" "$V_VM" 'SUITE scripts/lib/cx.test.mjs = CI')"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 5 impacted, 0 without a verdict, 2 to CI' && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J1a an unchanged node --test suite given = CI is accepted without the plan"; else fail "J1a mjs = CI: rc=$rc out=$out"; fi
-# T4: HIMMEL_SUITES_LOCAL=1 turns = CI off (DoD-3)
 out="$( cd "$CX" && printf '%s\n' "$V_A" "$V_B" "$V_C" "$V_VM" "$V_JS" | HIMMEL_SUITES_LOCAL=1 bash "$IS" --check "$crange" 2>&1 )"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/test-cx-a.sh (HIMMEL_SUITES_LOCAL=1'; then pass "T4 HIMMEL_SUITES_LOCAL=1 refuses every = CI"; else fail "T4 local flag: rc=$rc out=$out"; fi
-# T2c: a path suite-coverage.sh calls unknown (rc 3) is refused as unknown
 mv "$CX/scripts/test-cx-a.sh" "$CX/test-cx-a.sh.off"
 out="$(cx_check "$V_A" "$V_B" "$V_VM" "$V_JS")"; rc=$?
 mv "$CX/test-cx-a.sh.off" "$CX/scripts/test-cx-a.sh"
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/test-cx-a.sh (unknown'; then pass "T2c a suite suite-coverage.sh calls unknown is refused"; else fail "T2c unknown: rc=$rc out=$out"; fi
-# T2d: a truncated suite-coverage.sh answer (one line for two = CI paths) fails closed
 cp "$CX/scripts/handover/suite-coverage.sh" "$CX/sc.real"
 printf '#!/usr/bin/env bash\necho "scripts/test-cx-a.sh: runs in PR CI (cap 60s)"\n' > "$CX/scripts/handover/suite-coverage.sh"
 out="$(cx_check "$V_A" "$V_B" "$V_VM" "$V_JS" 'SUITE scripts/test-cx-c.sh = CI')"; rc=$?
 cp "$CX/sc.real" "$CX/scripts/handover/suite-coverage.sh"
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/test-cx-c.sh (unknown' && ! grepq "$out" -F 'NOT ACCEPTED scripts/test-cx-a.sh'; then pass "T2d a path with no coverage line is refused as unknown"; else fail "T2d truncated coverage: rc=$rc out=$out"; fi
 
-# --- --plan: the local/CI split is computed, not prose -------------
-# A worker runs locally only the suite its PR changed (with the failing-first proof) and a
-# suite CI cannot run (named reason); every other impacted suite is left to CI.
 plan_cx() { ( cd "$CX" && bash "$IS" --plan "$crange" 2>&1 ); }
-# P1: the suite the PR changed stays local and the plan says the failing-first proof is required
 out="$(plan_cx)"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/test-cx-b.sh (changed: failing-first proof required)'; then pass "P1 a changed suite is planned LOCAL with the failing-first proof required"; else fail "P1 changed suite plan: rc=$rc out=$out"; fi
 if grepq "$out" -F 'LOCAL scripts/test-cx-vm.sh (not run in CI (SKIP_LIST)' && grepq "$out" -Fx 'CI scripts/lib/cx.test.mjs'; then pass "P3 a suite CI cannot run is planned LOCAL with its named reason, the node suite CI"; else fail "P3 named reasons: out=$out"; fi
-# P1b: untouched PR-CI suites go to CI, and the summary counts both sides
 if grepq "$out" -F 'CI scripts/test-cx-a.sh' && grepq "$out" -F 'CI scripts/test-cx-c.sh' && grepq "$out" -F 'impacted-suites: plan 5 impacted, 2 local, 3 to CI'; then pass "P1b untouched PR-CI suites are planned CI (2 local, 3 to CI)"; else fail "P1b plan summary: out=$out"; fi
-# P4: HIMMEL_SUITES_LOCAL=1 plans every suite local
 out="$( cd "$CX" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$crange" 2>&1 )"
 if grepq "$out" -F 'impacted-suites: plan 5 impacted, 5 local, 0 to CI'; then pass "P4 HIMMEL_SUITES_LOCAL=1 plans every suite local"; else fail "P4 local flag plan: out=$out"; fi
-# P2: a PR with many impacted suites (a changed shared lib, 14 callers, 1 changed suite) plans 5 or fewer local
 CY="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY"' EXIT
 (
@@ -1647,7 +1399,6 @@ yrange="$(git -C "$CY" rev-parse HEAD~1)..$(git -C "$CY" rev-parse HEAD)"
 out="$( cd "$CY" && bash "$IS" --plan "$yrange" 2>&1 )"; rc=$?
 n_local=$(grep -c '^LOCAL ' <<< "$out")
 if [ "$rc" -eq 0 ] && [ "$n_local" -le 5 ] && [ "$n_local" -ge 1 ] && grepq "$out" -F 'impacted-suites: plan 14 impacted, 1 local, 13 to CI'; then pass "P2 a PR with 14 impacted suites plans 1 local and 13 to CI"; else fail "P2 many impacted: rc=$rc local=$n_local out=$out"; fi
-# P5: --plan is a read mode: it refuses --check and a missing range
 ( cd "$CY" && bash "$IS" --plan --check "$yrange" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "P5 --plan with --check is a usage error (rc 2)"; else fail "P5 --plan --check: rc=$rc"; fi
 

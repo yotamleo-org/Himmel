@@ -68,12 +68,9 @@
 #
 # bash 3.2-safe (Git Bash on Windows and Linux).
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced or run.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -112,24 +109,12 @@ done
 head="$HEAD_ARG"
 branch="$BRANCH_ARG"
 
-# CR_PROFILE is behaviour config, so load_dotenv keeps it, process env first,
-# same as the full lane's CR_PROFILE bridge.
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HIMMEL_ROOT/scripts/lib/load-dotenv.sh"
 load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" CR_PROFILE || true
 export CR_PROFILE
 
-# $head and $branch are the values STEP 1 captured - this fence runs
-# independently (see step 3.0's identical note): substitute those literals
-# here, never re-derive them in this fence.
-# Validate the INPUT PIN first. `git rev-parse` WITHOUT
-# --verify happily echoes a well-formed 40-hex string back that names no
-# object, so the bare call below cannot tell a real pin from a hand-expanded
-# short hash; the bad value then reaches `git diff`, which fails rc=128, and
-# the lane reports "cross-model critic unavailable" - a caller error wearing
-# a reviewer outage's clothes, at exit 0. Same class as the panel's own pin
-# mismatch, so the same exit: 7, ABORT.
 if ! git rev-parse --verify --quiet "$head^{commit}" >/dev/null 2>&1; then
     echo "docs-audit-panel ABORT - --head $head does not resolve to a commit in this repo. This is an input-pin failure, NOT a critic outage: nothing was reviewed and nothing was recorded. Re-check the SHA step 0 printed and re-run /pr-check from step 1." >&2
     exit 7
@@ -137,19 +122,12 @@ fi
 docs_audit_head=$(git rev-parse "$head")
 docs_audit_panel_avail_lines=""
 docs_audit_panel_findings=""
-# Fail-open degrade: no temp file means no panel run, so nothing was reviewed.
 no_panel_tmp() {
     [ -z "$docs_audit_panel_avail_lines" ] || printf '%s\n' "$docs_audit_panel_avail_lines" >&2
     echo "docs-audit cross-model critic unavailable (mktemp failed - check free space in TMPDIR) - ready-check item 4 and the merge gate hold this head until a re-run records avail ok" >&2
     exit 0
 }
 if [ "${CR_PROFILE:-}" = "none" ]; then
-    # Same precedence as step 3.0: an explicit claude-only opt-out wins
-    # even under CR_REQUIRE_CROSS_MODEL. The marker stays closed under
-    # the cross-model floor until CR_PROFILE is unset (the two settings
-    # are genuinely contradictory; we do not spend the paid critic to
-    # satisfy one at the expense of the other). With the policy off the marker
-    # clears, yet item 4 still wants a non-Claude row, so say both.
     echo "docs-audit: claude-only (CR_PROFILE=none) - cross-model critic not launched; marker stays closed under CR_REQUIRE_CROSS_MODEL until a non-Claude responder exists or CR_PROFILE is unset; with the policy off the marker clears and the merge gate passes, but ready-check item 4 still fails with no non-Claude row at the head" >&2
 else
     # shellcheck source=scripts/cr/base-resolver.sh
@@ -157,9 +135,6 @@ else
     . "$HIMMEL_ROOT/scripts/cr/base-resolver.sh"
     # shellcheck disable=SC1091
     db=$(. "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null && default_branch || echo main) # swallow-ok: main is the documented default
-    # Fetch once, then pin through the origin-first resolver critic-panel.sh
-    # verifies with. A repo with an origin must not certify a stale cached ref
-    # when the refresh failed; one with no origin falls back to its local branch.
     review_root=$(git rev-parse --show-toplevel 2>/dev/null) || review_root="" # swallow-ok: the empty value aborts just below
     if [ -z "$review_root" ] || ! cr_fetch_base "$review_root" "$db"; then
         echo "docs-audit-panel ABORT - could not fetch origin/$db, so the current diff base cannot be pinned safely. Nothing was reviewed and nothing was recorded. Re-run /pr-check from step 1." >&2
@@ -212,10 +187,6 @@ PINABORTRETRY
         fi
         if [ "$panel_rc" -ne 0 ]; then
             if [ "$panel_rc" -eq 6 ]; then
-                # exit 6 is the panel's deliberate certify
-                # refusal, recorded on the ledger; not a
-                # failed panel. If that write failed there is nothing to
-                # hold the marker, so abort instead.
                 case "$docs_audit_panel_avail_lines" in
                 *"could not record certify-refused"*)
                     echo "/pr-check ABORT - docs-audit critic-panel.sh exit 6 and the refusal could not be recorded on the CR ledger, so nothing would hold the CR marker closed. Fix the ledger path and re-run /pr-check from step 1." >&2
@@ -226,8 +197,6 @@ PINABORTRETRY
             elif [ "$panel_rc" -eq 5 ]; then
                 echo "docs-audit critic panel could not record its result on the CR ledger (exit 5: CR-ledger append failed); this run is not certified, so re-run the panel once the ledger path is fixed" >&2
             elif [ "$panel_rc" -eq 2 ]; then
-                # exit 2 is a usage error or a mktemp failure, not a
-                # failed critic: name the cause the panel printed.
                 case "$docs_audit_panel_avail_lines" in
                 *"mktemp failed"*)
                     echo "docs-audit cross-model critic unavailable (exit 2: critic-panel: mktemp failed - check free space in TMPDIR) - record any panel-availability unavailable rows; under CR_REQUIRE_CROSS_MODEL the marker will stay closed until a non-Claude critic records avail ok" >&2
@@ -243,20 +212,8 @@ PINABORTRETRY
             docs_audit_panel_findings=""
         fi
     fi
-    # critic-panel.sh's own "panel-availability: ..." lines were captured
-    # off its stderr above (docs_audit_panel_avail_lines); re-emit them to
-    # OUR stderr now so a caller capturing this script's stderr (step 4.5
-    # in the old fence, a test fixture here) still sees them - the fence
-    # left them in a variable for the same session to read later; a
-    # script has no variable to leave them in, so stderr is the channel.
     [ -n "$docs_audit_panel_avail_lines" ] && printf '%s\n' "$docs_audit_panel_avail_lines" >&2
     [ -n "$docs_audit_panel_findings" ] && printf '%s\n' "$docs_audit_panel_findings"
 fi
 
-# The fence above ends with `[ -n "$docs_audit_panel_findings" ] && printf ...`,
-# whose own exit status (1 when there are no findings) would otherwise become
-# THIS script's exit status. The inline fence never cared because later
-# runbook steps ran after it regardless; a standalone script must not report
-# an empty-findings SUCCESS path as a failure, so pin the exit code
-# explicitly for every non-abort path.
 exit 0

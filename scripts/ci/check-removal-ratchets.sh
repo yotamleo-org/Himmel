@@ -66,7 +66,6 @@ else
   flag "cannot read $tiers"
 fi
 
-# has <grep-flag> <text> <file>: 0 found, 1 not found; an unreadable file is a FAIL.
 has() {
   grep -q"$1" -- "$2" "$3"; local rc=$?
   [ "$rc" -le 1 ] || flag "cannot read $3 (grep rc=$rc)"

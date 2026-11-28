@@ -29,8 +29,6 @@ git -C "$repo" config user.email t@example.invalid
 git -C "$repo" config user.name t
 git -C "$repo" config commit.gpgsign false
 
-# run_case <name> <want rc> <path> <content> [gate args...]: a fresh tree holding
-# only <path>, then the gate over it.
 run_case() {
     local name="$1" want="$2" path="$3" content="$4" rc out
     shift 4
@@ -43,9 +41,7 @@ run_case() {
     LAST_OUT="$out"
 }
 
-# The register row of docs/himmel-bus.md, in the words the parser accepts.
 BUS_DOC_ROW='| `register <name> --role worker\|chief\|judge\|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]` | Reserve an identity (launcher use) |'
-# The same row with the retired role value: the parser accepts it only as a read alias, so a doc may not show it.
 BUS_OLD_ROW='| `register <name> --role worker\|console\|judge\|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]` | Reserve an identity (launcher use) |' # old-term-ok: the retired role value
 
 echo "== RED: a doc literal the CLI refuses =="
@@ -107,7 +103,6 @@ if [ "$rc" -eq 0 ]; then pass "a missing last file does not fail the scan (rc=0)
 
 echo "== declared accept lists match each CLI's own source =="
 sorted() { tr ' ' '\n' | grep -E '^--' | sort | uniq | tr '\n' ' '; }
-# Case-label flags of a shell parser (a label line ends in ) or carries a ;).
 sh_flags() {
     awk '/^[[:space:]]*-[-a-zA-Z0-9|=*]*\)/ {
         head = $0; sub(/\).*/, "", head); rest = $0; sub(/^[^)]*\)/, "", rest)

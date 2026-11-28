@@ -14,23 +14,9 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# run_lines <runner --list output> -- the suite paths on its [RUN ] lines (the
-# same one-liner test-run-shell-tests.sh defines for Cases 22 onward).
 run_lines() { grep -F '[RUN ] ' <<< "$1" | sed 's/^\[RUN \] //'; }
 
-# Case 22-fresh — the COMMITTED ledger keeps the real shard split balanced.
-#
-# 22i..22m pin the packing algorithm against synthetic ledgers; none of them
-# can notice the committed ledger going stale, which is how the real split
-# drifted to a 2800s slowest shard against a 2304s floor. The
-# fixture below is copied from the real CI logs of green main run 41928036090
-# (head 11b19d623ec945b58496257457804e390f5cecaa, the first full run after the
-# run-shell-tests and uninstall-provenance split, shell-unit-shard 1..8): every suite
-# that ran >= 10s, with its measured seconds, except test-chief-wait-b.sh (392s, its passing attempt in run 44304233310; its CI attempts run 374-430s)
-# and test-chief-wait-pool.sh (379s, its passing attempt in run 45534820819).
-# The sandbox holds a stub for each, the runner packs them with the
-# committed ledger, and the measured seconds of each shard are summed.
-echo "== Case 22-fresh (HIMMEL-4075): the committed ledger balances measured shard time =="
+echo "== Case 22-fresh: the committed ledger balances measured shard time =="
 sb22w=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22w.XXXXXX") || { fail "22w: mktemp failed"; sb22w=""; }
 if [ -n "$sb22w" ]; then
 fix22w="$sb22w/measured.tsv"
@@ -357,38 +343,25 @@ while IFS=$'\t' read -r _p _s; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$sb22w/stubs/$_p"
   chmod +x "$sb22w/stubs/$_p"
 done < "$fix22w"
-# The runner keys the ledger by the path it prints, which for a scan root other
-# than `.` is "<root>/<suite>"; re-root the committed ledger's keys the same way.
 awk -F'\t' -v r="$sb22w/stubs/" '/^[[:space:]]*#/ { next } { print r $1 "\t" $2 }' \
   "$RST_FIXTURE_DIR/suite-durations.tsv" > "$sb22w/ledger.tsv"
 fakebin22w=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22w-fakebin.XXXXXX") || { fail "22w: fakebin mktemp failed"; fakebin22w=""; }
 if [ -n "$fakebin22w" ]; then
 printf '#!/usr/bin/env bash\necho Darwin\n' > "$fakebin22w/uname"
-# Darwin refuses to list the sandboxed corpus suites without sandbox-exec.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fakebin22w/sandbox-exec"
 chmod +x "$fakebin22w/uname" "$fakebin22w/sandbox-exec"
 fi
 nfix22w=$(grep -c . "$fix22w")
-# SKIP_LIST suites are kept out of the plan on purpose, so a fixture row named
-# there is expected unplaced: count those out of the expectation.
 skip22w=$(awk '/^SKIP_LIST="$/{f=1; next} f && /^"$/{exit} f && /^scripts\//{print $1}' "$RUNNER")
 nonlinux22w=$(awk '/^SKIP_LIST_NON_LINUX="$/{f=1; next} f && /^"$/{exit} f && /^scripts\//{print $1}' "$RUNNER")
-# The real pass uses the host's own uname; the Darwin pass stubs it so every
-# host covers the off-Linux plan. Darwin+notool also gives a fixture suite a
-# required tool the host lacks: on a real macOS runner flock is absent, so
-# test-worker-doc-lock.sh is a capability [SKIP] there (run 41010394001) and is
-# expected unplaced, which no Linux host would otherwise show.
 deny22w=$(awk '!/^[[:space:]]*(#|$)/ { print $1 }' "$RST_FIXTURE_DIR/parallel-deny.txt")
 for os22w in "" Darwin Darwin+notool Linux+notool; do
-# Both +notool passes inject a tool a Linux host has but a macOS host lacks. On a
-# real macOS runner flock is already absent, so its real and Darwin passes show
-# the tool-absent case themselves; replaying it there only spends the suite's cap.
 case "$os22w" in *+notool) [ "$(uname -s)" = "Linux" ] || continue ;; esac
 tot22w=0; max22w=0; slow22w=0; n22w=0; rc22w=0; capl22w=""
 _pass22w="${os22w:-$(uname -s)}"
 _uname22w="${_pass22w%%+*}"
 _req22w=""
-[ "${os22w%+notool}" = "$os22w" ] || _req22w="scripts/handover/chief-kit/test-worker-doc-lock.sh  no-such-tool-22w  # HIMMEL-8148: a required tool the host lacks"
+[ "${os22w%+notool}" = "$os22w" ] || _req22w="scripts/handover/chief-kit/test-worker-doc-lock.sh  no-such-tool-22w  # a required tool the host lacks"
 _skips22w="$skip22w"
 [ "$_uname22w" = "Linux" ] || _skips22w="$skip22w
 $nonlinux22w"
@@ -414,11 +387,6 @@ for _i in 1 2 3 4 5 6 7 8; do
   tot22w=$((tot22w + _t))
   [ "$_t" -gt "$slow22w" ] && slow22w=$_t
 done
-# A fixture suite the runner loud-[SKIP]s as "capability: <tool> not on PATH" is
-# expected unplaced, but only when the tool is really absent from this pass's
-# PATH: a skip the host's tools do not explain still counts as dropped. Linux is
-# never excused: it is the gate, so a required tool going missing there must
-# leave the suite short and turn 22w red.
 ncap22w=0
 while IFS= read -r _l; do
   _l="${_l#"[SKIP] $sb22w/stubs/"}"
@@ -433,9 +401,6 @@ done <<< "$(grep -F "[SKIP] $sb22w/stubs/" <<< "$capl22w" | grep -F ' — capabi
 [ "$_uname22w" = "Linux" ] || nexp22w=$((nexp22w - ncap22w))
 floor22w=$(( tot22w / 8 )); [ "$max22w" -gt "$floor22w" ] && floor22w=$max22w
 bound22w=$(( floor22w * 105 / 100 ))
-# A +notool pass must see its one injected suite skipped, or it proves nothing.
-# Linux+notool is the negative control: a tool-absent skip on Linux is NOT
-# subtracted, so the suite comes up one short, which is what makes 22w red there.
 want22w=$nexp22w; [ "$os22w" != "Linux+notool" ] || want22w=$((nexp22w - 1))
 if [ "$rc22w" -eq 0 ] && [ "$n22w" -eq "$want22w" ] && [ "$slow22w" -le "$bound22w" ] \
    && { [ "${os22w%+notool}" = "$os22w" ] || [ "$ncap22w" -eq 1 ]; }; then

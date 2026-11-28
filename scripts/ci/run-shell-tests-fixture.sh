@@ -47,13 +47,6 @@ if [ ! -f "$RUNNER" ]; then
   exit 1
 fi
 
-# Point every invocation in the family at a throwaway lock.
-# Without this, the cases would contend for the real machine-wide lock with any
-# full-suite run happening elsewhere on the box and refuse with rc 2 — a red
-# suite that says nothing about the behaviour under test. Lock ACQUISITION is
-# covered on purpose in test-suite-concurrency.sh, against its own sandbox.
-# Every path below is built on this result, so a failure has to stop the suite
-# here rather than surface as a sandbox rooted at "/suite.lock".
 # shellcheck source=../lib/prim.sh
 # shellcheck disable=SC1091
 . "$RST_FIXTURE_DIR/../lib/prim.sh" || { echo "FAIL: cannot load scripts/lib/prim.sh"; exit 1; }
@@ -62,47 +55,12 @@ SUITE_LOCK_SANDBOX=$(tmpdir) || {
   exit 1
 }
 export SUITE_LOCK_DIR="$SUITE_LOCK_SANDBOX/suite.lock"
-# Same reasoning for the rotation cursor: no case in the family
-# may write the real $HOME/.himmel cursor. Case 17 -- the three
-# test-run-shell-tests-rotation*.sh suites -- overrides this per sub-case with
-# its own cursor path to exercise rotation itself.
-#
-# Sharing ONE path across every case other than Case 17 is safe only because
-# none of them ever truncates: SUITE_RUN_BUDGET is set nowhere outside Case
-# 17, so the runner never reaches the write branch that would use this path.
-# Any FUTURE case that sets a truncating budget must pass its own
-# SUITE_ROTATE_STATE, exactly as every Case 17 sub-case does — otherwise it
-# inherits this shared sandbox path and its cursor write collides with
-# whatever else happens to share it.
 export SUITE_ROTATE_STATE="$SUITE_LOCK_SANDBOX/rotate.cursor"
 trap 'rm -rf "$SUITE_LOCK_SANDBOX"' EXIT
 
-# Neutralize the ambient suite-control environment for every
-# nested $RUNNER invocation. CI's shell-unit job (.github/workflows/ci.yml)
-# exports SUITE_TIER_MODE and SUITE_CHANGED_SINCE on every pull_request/push
-# worker so the OUTER run-shell-tests.sh call narrows its own plan --
-# but the family's nested calls inherited them too, silently narrowing THEIR
-# plans (SUITE_TIER_MODE=fast tier-skips, --changed-since-shaped filtering) and
-# short-circuiting the very rotation/conditional-suite code paths under test.
-# Some cases already neutralize SUITE_TIER_MODE per-call (`env -u
-# SUITE_TIER_MODE`) where they need it explicit and local;
-# unsetting both here once, for every suite that sources this, closes the gap
-# for every OTHER call site instead of requiring each new case to remember its
-# own `env -u`. A case that wants to exercise these vars still sets them
-# explicitly on its own invocation, which overrides an unset ambient value the
-# same way it would override an inherited one.
-# SUITE_STOP_ON_FAIL joins them: ci.yml exports it on pull_request, and a nested
-# run that stops at its first failing suite hides the later suites a case checks.
 unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_STOP_ON_FAIL
 
-# Case 18m-R's mutation control goes through the
-# RED-control contract helper rather than a hand-rolled inequality — the helper
-# asserts the mutant RAN, PRODUCED a value, and produced the SPECIFIC wrong
-# value predicted, the three properties a `!=` check cannot establish.
-# RED_CONTROL_TMPDIR keeps its stderr captures inside $SUITE_LOCK_SANDBOX, so
-# the EXIT trap above already cleans them.
 # shellcheck disable=SC2034  # read by red-control.sh, which the repo's lint
-# runs shellcheck WITHOUT -x and therefore cannot see.
 RED_CONTROL_TMPDIR="$SUITE_LOCK_SANDBOX"
 # shellcheck source=../lib/red-control.sh
 # shellcheck disable=SC1091
@@ -112,8 +70,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
-# rst_tally — the family's shared final tally. Every suite ends with it, so the
-# six files report identically and a reader can diff their summaries.
 rst_tally() {
   echo
   if [ "$failures" -eq 0 ]; then
@@ -125,25 +81,9 @@ rst_tally() {
   fi
 }
 
-# mk_rotate_sandbox <dir> <order-log> — Case 17's shared fixture: six suites
-# test-a.sh .. test-f.sh, each appending its own name to <order-log> as it
-# runs, so a later assertion can read the ORDER the runner chose. test-a.sh
-# sleeps $RST_ROTATE_SLEEP s and the rest not at all; that gap is the whole point,
-# because a SUITE_RUN_BUDGET of $RST_ROTATE_BUDGET truncates the run after the
-# first suite and sends the runner down its cursor-writing branch.
-#
-# Every 17x sub-case drives this same sandbox, so test-a.sh's sleep is paid on
-# every full run. The sleep is the 3s floor the budget arithmetic needs (the
-# runner's budget is whole seconds, checked between suites), not the 25s the
-# eleven sub-cases once paid -- 327s of the original file's 382s. The cases
-# live in three files -- test-run-shell-tests-rotation.sh (17a-17f),
-# -rotation-guards.sh (17g-17j) and -rotation-cursor.sh (17k-17m) -- which is
-# why this builder is here rather than copied into each of them.
 RST_ROTATE_SLEEP=3
 # shellcheck disable=SC2034  # read by the test-run-shell-tests-rotation*.sh suites that source this file
 RST_ROTATE_BUDGET=2
-# The runner's pre-first-suite setup takes longer than 2s on the macOS runner, so the
-# budget expired before test-a.sh ran (17a/17b). Same shape, larger floor, only where it is needed.
 if [ "$(uname -s)" = Darwin ]; then
   RST_ROTATE_SLEEP=12
   # shellcheck disable=SC2034  # read by the test-run-shell-tests-rotation*.sh suites that source this file
@@ -151,10 +91,6 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 mk_rotate_sandbox() {
   local _d="$1" _order="$2" _c _dur
-  # Refuse an empty or non-existent target rather than writing the six suites
-  # to "/test-a.sh" and truncating "/order.log": every caller builds both
-  # paths from a `mktemp -d` whose failure leaves the variable EMPTY, and this
-  # is the last place that can still catch it.
   if [ -z "$_d" ] || [ ! -d "$_d" ]; then
     echo "FAIL: mk_rotate_sandbox: '$_d' is not a directory"
     return 1

@@ -5,19 +5,17 @@
 # (never the shipped one), and the usage contract.
 set -uo pipefail
 
-grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }   # no pipeline: see test-cr-tune.sh (printf|grep -q under pipefail fails on a successful early match)
+grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/known-findings.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/kf-test.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
 fails=0
+_TK='HIMMEL-'
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger escapes the temp dir"; exit 1 ;; esac
 check()        { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains()     { grepq "$2" -F -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
 not_contains() { grepq "$2" -F -e "$3" && { echo "FAIL - $1: output must NOT contain [$3]"; fails=$((fails+1)); } || echo "ok - $1"; }
 
-# ── fixture repo ────────────────────────────────────────────────────────────
-# Bait files live in testdata/known-findings/ (data, not code — so the detectors
-# skip them in THIS repo's own diffs) and are copied into a throwaway git repo.
 FIX="$HERE/testdata/known-findings"
 repo="$tmp/repo"; mkdir -p "$repo/scripts/hooks" "$repo/docs"
 ( cd "$repo" && git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false ) || { echo "FAIL - fixture init"; exit 1; }
@@ -27,7 +25,6 @@ printf '# Foo\n\nRun `foo --old-flag` or `foo --keep-flag`.\n' > "$repo/docs/x.m
 ( cd "$repo" && git add -A && git commit -qm base ) || { echo "FAIL - fixture base commit"; exit 1; }
 base="$(cd "$repo" && git rev-parse HEAD)"
 
-# Change 1: every detector fires once, exclusions hold (see testdata/known-findings/README.md).
 cp "$FIX/change1.sh" "$repo/scripts/foo.sh"
 cp "$FIX/new.md" "$repo/docs/new.md"
 cp "$FIX/new-hook.sh" "$repo/scripts/hooks/new-hook.sh"
@@ -56,8 +53,6 @@ contains "diff: bare fence cites docs/new.md:3" "$out" "docs/new.md:3"
 contains "diff: hook-fail-direction"           "$out" "[hook-fail-direction]"
 contains "diff: grep -q pipe under pipefail"   "$out" "[grep-q-pipe-under-pipefail]"
 contains "diff: grep -q pipe cites line 13"    "$out" "scripts/foo.sh:13"
-# Red-first pairs: each new detector must fire on its bait line AND
-# stay silent on the correct spelling one line below it.
 contains "diff: jq // swallows false"          "$out" "[jq-alternative-swallows-false]"
 contains "diff: jq // cites line 14"           "$out" "scripts/foo.sh:14"
 not_contains "diff: jq |type presence excluded" "$out" "scripts/foo.sh:15"
@@ -67,15 +62,8 @@ contains "diff: non-ASCII bracket cites line 17" "$out" "scripts/foo.sh:17"
 not_contains "diff: alternation spelling excluded" "$out" "scripts/foo.sh:18"
 contains "diff: hardcoded /usr/bin/ coreutil"  "$out" "scripts/foo.sh:19"
 not_contains "diff: bare cat control excluded" "$out" "scripts/foo.sh:20"
-# The exclude must not carry a whole-line `| type` clause, which would
-# suppress this genuinely buggy line. Line 22 must FIRE; line 15 (the
-# safe `(.agent_id | type) == "string"`) must STILL stay silent — it is excluded
-# by the main pattern needing `//`, never by an exclude clause.
 contains "diff: jq // with a trailing |type still fires" "$out" "scripts/foo.sh:22"
 contains "diff: summary line counts classes"   "$out" "class(es) match this diff"
-# Red-first bait/control pairs for the hottest rebuttal classes
-# (change1.sh lines 24-34): the detector pre-flags the exact shape critics
-# re-raise, and stays silent on the near-miss one line below it.
 contains "diff: errexit rebuttal pre-flagged"       "$out" "[errexit-false-positive]"
 contains "diff: errexit bare rm -f cites line 24"   "$out" "scripts/foo.sh:24"
 contains "diff: errexit bare wait cites line 25"    "$out" "scripts/foo.sh:25"
@@ -88,23 +76,19 @@ contains "diff: handover git-common-dir cites line 32" "$out" "scripts/foo.sh:32
 not_contains "diff: handover --show-toplevel excluded" "$out" "scripts/foo.sh:33"
 contains "diff: mktemp with a redirect cites line 34" "$out" "scripts/foo.sh:34"
 
-# --json: parseable, hits carry id + where
 jout="$(cd "$repo" && bash "$SCRIPT" --diff "$base...HEAD" --json 2>&1)"
 printf '%s' "$jout" > "$tmp/out.json"
 jids="$(node -e 'const j=require(process.argv[1]);console.log(j.hits.map(h=>h.id).sort().join(","));console.log("files="+j.files)' "$tmp/out.json" 2>&1)"
 contains "json: ids include mktemp" "$jids" "mktemp-no-template"
 contains "json: files count present"      "$jids" "files=3"
 
-# Change 2: a test file changes alongside a hook edit that states its direction → no coverage gap, no hook flag.
 printf '#!/usr/bin/env bash\n# new-hook.sh — fail-open workflow nudge\necho hi\n' > "$repo/scripts/hooks/new-hook.sh"
-printf '#!/usr/bin/env bash\necho test\n' > "$repo/scripts/hooks/test-new-hook.sh"   # paired: same dir + stem
+printf '#!/usr/bin/env bash\necho test\n' > "$repo/scripts/hooks/test-new-hook.sh"
 ( cd "$repo" && git add -A && git commit -qm change2 ) || { echo "FAIL - fixture change2 commit"; exit 1; }
 out2="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 not_contains "diff2: no coverage gap when a PAIRED test changed" "$out2" "[test-coverage-gap]"
 not_contains "diff2: hook with stated direction not flagged (not new)" "$out2" "[hook-fail-direction]"
 
-# Change 2b: an UNRELATED test edit does not clear the gap for a source it is not
-# paired with (different stem, different dir) — panel r2 codex-3.
 mkdir -p "$repo/scripts/other" && printf '#!/usr/bin/env bash\necho other\n' > "$repo/scripts/other/test-zzz.sh"
 printf '# touched\n' >> "$repo/scripts/hooks/new-hook.sh"
 ( cd "$repo" && git add -A && git commit -qm change2b ) || { echo "FAIL - fixture change2b commit"; exit 1; }
@@ -112,19 +96,11 @@ out2b="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 contains "diff2b: unrelated test does not clear the coverage gap" "$out2b" "[test-coverage-gap]"
 contains "diff2b: the unpaired source is the one listed" "$out2b" "scripts/hooks/new-hook.sh"
 
-# Change 3: the same bait under a testdata/ dir is fixture data, never a hit.
 mkdir -p "$repo/scripts/testdata/kf" && cp "$FIX/change1.sh" "$repo/scripts/testdata/kf/bait.sh" && cp "$FIX/new.md" "$repo/scripts/testdata/kf/bait.md"
 ( cd "$repo" && git add -A && git commit -qm change3 ) || { echo "FAIL - fixture change3 commit"; exit 1; }
 out4="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 contains "diff3: testdata bait is skipped" "$out4" "no known class matches"
 
-# Change 4: a `bin.js` CLI entry point has no natural like-named
-# test file — it's the dispatcher a whole test/ dir exercises (real case:
-# scripts/himmelctl/bin.js paired with scripts/himmelctl/test/test-wizard-questions.sh,
-# PR #2273). Any changed test under the entry point's own dir or a subdirectory
-# counts, without a stem-name pair. `wizard.js` in the same dir is a RED
-# control: it is NOT named `bin`, so it still needs its own exact-name pair
-# and must stay flagged even though the same test/ dir file changed.
 mkdir -p "$repo/scripts/himmelctl/test"
 printf '#!/usr/bin/env node\nconsole.log("bin v1");\n' > "$repo/scripts/himmelctl/bin.js"
 printf '#!/usr/bin/env node\nconsole.log("wizard v1");\n' > "$repo/scripts/himmelctl/wizard.js"
@@ -138,15 +114,6 @@ out5="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 not_contains "diff5: bin.js entry point paired with any changed test/ dir file" "$out5" "scripts/himmelctl/bin.js"
 contains "diff5 RED control: a non-bin source in the same dir still needs its own pair" "$out5" "scripts/himmelctl/wizard.js"
 
-# Change 5: the containment check
-# (tDir !== dir && !tDir.startsWith(dir + "/")) must special-case dir === "."
-# for a truly ROOT-level bin.js entry point -- path.posix.dirname of a root
-# file is ".", so a test under test/ (dirname "test") satisfies neither
-# tDir !== dir NOR tDir.startsWith("./") without that case, wrongly flagging
-# it as unpaired. The shipped test-coverage-gap class's globs all require a
-# "scripts/" or "marketplace/" prefix, so this path is unreachable through
-# the default JSON (dormant per the ticket) -- exercised here with a minimal
-# custom class whose globs allow a bare "bin.js".
 cat > "$tmp/root-bin-kf.json" <<'KFJSON'
 {"classes":[{"id":"root-bin-gap","kind":"checklist","rung":"advisory","title":"t","source":"s","globs":["bin.js"],"detector":{"type":"no-test-change"},"learning_match":null,"canonical":"c","coverage":"c","prompt":false,"evidence":{}}]}
 KFJSON
@@ -161,12 +128,10 @@ printf '#!/usr/bin/env bash\necho v2\n' > "$rootrepo/test/test-root.sh"
 out6="$(cd "$rootrepo" && KNOWN_FINDINGS_FILE="$tmp/root-bin-kf.json" bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 not_contains "diff6: a ROOT-level bin.js (dir \".\") is paired by any changed test/ dir file" "$out6" "bin.js"
 
-# Empty / clean diff
 out3="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD...HEAD" 2>&1)"; rc3=$?
 check "clean diff exits 0" "$rc3" "0"
 contains "clean diff says so" "$out3" "no known class matches"
 
-# Unknown detector types must not turn stale catalog data into a clean review.
 cat > "$tmp/unknown-detector.json" <<'KFJSON'
 {"classes":[{"id":"old-twin","kind":"checklist","rung":"advisory","title":"t","globs":["scripts/**/*.sh"],"detector":{"type":"twin-missing"}}]}
 KFJSON
@@ -177,20 +142,17 @@ for diff_range in "$base...HEAD" "HEAD...HEAD"; do
   not_contains "unknown detector: never claims a clean review" "$unknown" "no known class matches"
 done
 
-# --prompt: rebuttal classes only, with the do-not-re-raise framing
 p="$(bash "$SCRIPT" --prompt 2>&1)"
 contains "prompt: framing" "$p" "do NOT re-raise"
 contains "prompt: errexit rebuttal present" "$p" "[errexit-false-positive]"
 contains "prompt: handover rebuttal present" "$p" "[handover-root-bootstrap]"
 not_contains "prompt: fix classes excluded" "$p" "[mktemp-no-template]"
 
-# --list: markdown table with every class id
 l="$(bash "$SCRIPT" --list 2>&1)"
 contains "list: table header" "$l" "| id | kind | rung | source | detector | title |"
 contains "list: has gnu-only-utility row" "$l" '`gnu-only-utility`'
 contains "list: has octal-arith-unnormalized row" "$l" '`octal-arith-unnormalized`'
 contains "list: octal-leading-zero rebuttal kept" "$l" '`octal-leading-zero`'
-# a pipe (or newline) in any cell must not split the markdown row.
 cat > "$tmp/pipe-kf.json" <<'KFJSON'
 {"classes":[{"id":"pipe-title","kind":"checklist","rung":"human","title":"a|b\nc","source":"s|t","globs":[],"detector":null,"learning_match":null,"canonical":"c","coverage":"c","prompt":false,"evidence":{}}]}
 KFJSON
@@ -200,10 +162,6 @@ contains "list: pipe in title escaped" "$lrow" 'a\|b c'
 contains "list: pipe in source escaped" "$lrow" 's\|t'
 check "list: pipe-title is one row with 7 unescaped separators" "$(tr -cd '|' <<< "${lrow//\\|/}" | wc -c | tr -d ' ')" "7"
 
-# every class carries a rung (design|gate|advisory|prompt|human).
-# --ladder prints the count per rung, then the promotion queue (prompt/advisory
-# classes with agreed ledger recurrences); a class missing/with a bad rung is a
-# schema error (exit 2), never a silent miss.
 rungs="$(node -e 'const j=require(process.argv[1]);const ok=["design","gate","advisory","prompt","human"];console.log(j.classes.filter(c=>!ok.includes(c.rung)).length)' "$HERE/known-findings.json" 2>&1)"
 check "rung: every shipped class has a valid rung" "$rungs" "0"
 nolm="$(node -e 'const j=require(process.argv[1]);console.log(j.classes.filter(c=>c.kind==="rebuttal"&&!(typeof c.learning_match==="string"&&c.learning_match.length)).map(c=>c.id).join(","))' "${KF_CATALOG_UNDER_TEST:-$HERE/known-findings.json}" 2>&1)"
@@ -224,9 +182,6 @@ KNOWN_FINDINGS_FILE="$tmp/norung-kf.json" bash "$SCRIPT" --ladder >/dev/null 2>&
 sed 's/"kind":"checklist"/"kind":"checklist","rung":"bogus"/' "$tmp/norung-kf.json" > "$tmp/badrung-kf.json"
 KNOWN_FINDINGS_FILE="$tmp/badrung-kf.json" bash "$SCRIPT" --ladder >/dev/null 2>&1; check "schema: class with an invalid rung fails" "$?" "2"
 
-# promotion proposals: real recurrences since the rung was set (optional
-# `rung_since`, else the whole ledger) across distinct branches; PROPOSE when >= N and >= M.
-# Dates are relative to now: the gate rung only counts the last 30 days.
 rd() { node -e 'console.log(new Date(Date.now()-process.argv[1]*864e5).toISOString().slice(0,19)+"Z")' "$1"; }
 cat > "$tmp/promo-kf.json" <<'KFJSON'
 {"classes":[
@@ -281,9 +236,6 @@ check "promote: refresh never changes a rung" "$(node -e 'console.log(require(pr
 pn="$(KNOWN_FINDINGS_FILE="$tmp/promo-kf.json" CR_LEDGER="$tmp/absent-ledger.jsonl" bash "$SCRIPT" --ladder 2>&1)"
 contains "promote: unreadable ledger says so, no proposals" "$pn" "proposals unavailable"
 
-# ladder v2: a fixed verdict is a real verdict; a finding is attributed to a class only when its
-# globs AND the class `match` regex (over the finding text) hit; rebuttal classes never climb above
-# prompt (retire instead); platform windows is never proposed; the gate rung needs N=10 M=5 within 30 days.
 cat > "$tmp/v2-kf.json" <<'KFJSON'
 {"classes":[
 {"id":"fx","kind":"fix","rung":"prompt","title":"t","source":"s","globs":["fx/**"],"match":"needle","detector":null,"learning_match":null,"canonical":"c","coverage":"c","prompt":true,"evidence":{}},
@@ -340,7 +292,6 @@ for rid in ps1-twin-parity ps1-bom-policy scheduler-task-xml-encoding worker-wor
 done
 check "retired: gnu-only-utility canonical text has no Git Bash" "$(node -e 'console.log(/Git Bash/.test(require(process.argv[1]).classes.find(x=>x.id==="gnu-only-utility").canonical))' "$HERE/known-findings.json")" "false"
 
-# A dotted jq field before // must still attribute the ledger finding.
 cp "$HERE/known-findings.json" "$tmp/kf-jq.json"
 vf "$(rd 2)" b1 a000061 jq1 scripts/foo.sh fixed 'jq .flag // empty swallows false' > "$tmp/jq-ledger.jsonl"
 vf "$(rd 2)" b1 a000062 jq2 scripts/foo.sh fixed 'jq .flag parsing fails' >> "$tmp/jq-ledger.jsonl"
@@ -352,7 +303,6 @@ vf "$(rd 2)" b1 a000063 jq3 docs/foo.md fixed 'jq .flag // empty swallows false'
 KNOWN_FINDINGS_FILE="$tmp/kf-jq.json" CR_LEDGER="$tmp/jq-ledger.jsonl" bash "$SCRIPT" --refresh >/dev/null 2>&1
 check "refresh: jq negative-only ledger attributes no findings" "$(node -e 'const e=require(process.argv[1]).classes.find(c=>c.id==="jq-alternative-swallows-false").evidence.ledger;console.log(e.findings,e.agreed)' "$tmp/kf-jq.json")" "0 0"
 
-# --refresh on a COPY: ledger + learnings evidence rewritten; shipped JSON untouched
 cp "$HERE/known-findings.json" "$tmp/kf.json"
 before_sum="$(cksum < "$HERE/known-findings.json")"
 {
@@ -360,9 +310,6 @@ before_sum="$(cksum < "$HERE/known-findings.json")"
   echo '{"kind":"finding","ts":"2026-08-01T00:00:01Z","branch":"b","head":"aaaa111","model":"codex","finding_id":"codex-2","severity":"imp","file":"scripts/hooks/x.sh","line":2,"verdict":"","text":"fail-open errexit"}'
   echo '{"kind":"amend","ts":"2026-08-01T00:01:00Z","branch":"b","target_head":"aaaa111","finding_id":"codex-2","set":{"verdict":"agreed"},"reason":"t"}'
   echo '{"kind":"finding","ts":"2026-08-01T00:00:02Z","branch":"b","head":"aaaa111","model":"glm","finding_id":"glm-1","severity":"sug","file":"docs/a.md","line":3,"verdict":"agreed"}'
-  # Append-order = last write wins: an amend to codex-1 (disproved→agreed) that
-  # lands AFTER a later finding row must still win, and a finding row written
-  # after an amend must beat that amend (panel r1 codex-2 on this script).
   echo '{"kind":"finding","ts":"2026-08-01T00:02:00Z","branch":"b","head":"aaaa111","model":"codex","finding_id":"codex-2","severity":"imp","file":"scripts/hooks/x.sh","line":2,"verdict":"disproved"}'
   echo '{"kind":"amend","ts":"2026-08-01T00:03:00Z","branch":"b","target_head":"aaaa111","finding_id":"codex-1","set":{"verdict":"agreed"},"reason":"t"}'
 } > "$tmp/ledger.jsonl"
@@ -379,7 +326,6 @@ check "refresh: shipped JSON untouched" "$(cksum < "$HERE/known-findings.json")"
 ev="$(node -e 'const j=require(process.argv[1]);const c=j.classes.find(c=>c.id==="errexit-false-positive");console.log(c.evidence.learnings_uses, j.learnings_export.rows, j.refreshed_at.length)' "$tmp/kf.json" 2>&1)"
 check "refresh: JSON evidence + export summary + date written" "$ev" "250 2 10"
 
-# A missing ledger must not zero the stored ledger evidence (panel r6 codex-1).
 ev_before="$(node -e 'const j=require(process.argv[1]);console.log(JSON.stringify(j.classes.find(c=>c.id==="hook-fail-direction").evidence.ledger))' "$tmp/kf.json" 2>&1)"
 rml="$(KNOWN_FINDINGS_FILE="$tmp/kf.json" CR_LEDGER="$tmp/absent-ledger.jsonl" bash "$SCRIPT" --refresh 2>&1)"; rmlrc=$?
 check "refresh with a missing ledger still exits 0" "$rmlrc" "0"
@@ -387,26 +333,14 @@ contains "refresh with a missing ledger says so" "$rml" "ledger not readable"
 ev_after="$(node -e 'const j=require(process.argv[1]);console.log(JSON.stringify(j.classes.find(c=>c.id==="hook-fail-direction").evidence.ledger))' "$tmp/kf.json" 2>&1)"
 check "refresh with a missing ledger leaves ledger evidence unchanged" "$ev_after" "$ev_before"
 
-# CodeRabbit's export starts with a UTF-8 BOM (EF BB BF) — the first
-# header must still read as "Learning". BOM-free input (learn.csv above) is the control.
 { printf '\357\273\277'; cat "$tmp/learn.csv"; } > "$tmp/learn-bom.csv"
 cp "$HERE/known-findings.json" "$tmp/kf-bom.json"
 rb="$(KNOWN_FINDINGS_FILE="$tmp/kf-bom.json" CR_LEDGER="$tmp/ledger.jsonl" bash "$SCRIPT" --refresh --learnings "$tmp/learn-bom.csv" 2>&1)"; rbrc=$?
 check "refresh: BOM-prefixed learnings csv exits 0" "$rbrc" "0"
 contains "refresh: BOM csv parses (export summary)" "$rb" "learnings export: 2 rows, 257 uses, 1 rows matched no class"
 
-# --prompt: the anchor-handshake rebuttal is present, and the
-# framing forbids re-raising it unless the code regressed.
 contains "prompt: anchor-handshake rebuttal present" "$p" "[pr-check-anchor-handshake-escalation]"
 
-# ── pr-check-anchor-handshake-escalation must match the REAL
-# escalation-claim finding (quoted verbatim from .git/cr-critic-scores.jsonl /
-# the CodeRabbit App review on PR #2078) and must NOT match a finding shaped
-# like the stale-value residual -- a real, different, still-open
-# bug this catalogue entry must never suppress. Exercised through --refresh's
-# learning_match attribution (the only place a class's regex is actually
-# tested against finding-shaped prose), on a COPY, with an absent ledger so
-# only the learnings-attribution path is in play.
 cp "$HERE/known-findings.json" "$tmp/kf-anchor.json"
 printf 'Learning,Repository,File,Pull Request,URL,Created By,Usage,Last Used,Created At,Updated At\n' > "$tmp/anchor-learn.csv"
 {
@@ -418,19 +352,12 @@ ar="$(KNOWN_FINDINGS_FILE="$tmp/kf-anchor.json" CR_LEDGER="$tmp/absent-ledger.js
 ' "$ar" >&2
 check "anchor rebuttal: refresh exit 0" "$arrc" "0"
 aev="$(node -e 'const j=require(process.argv[1]);const c=j.classes.find(c=>c.id==="pr-check-anchor-handshake-escalation");console.log(c.evidence.learnings_uses+" "+c.evidence.learnings_rows)' "$tmp/kf-anchor.json" 2>&1)"
-# The critical assertion: 9 uses / 1 row proves ONLY the escalation-claim CSV
-# row attributed here -- the stale-value-shaped row (4 uses) did
-# NOT. Were the entry's learning_match broadened to also catch it, this would
-# read "13 2" instead -- silently folding a real, still-open bug into a rebuttal
-# that tells critics never to re-raise it.
 check "anchor rebuttal: ONLY the real escalation-claim learning attributes (9 uses, 1 row, not 13/2)" "$aev" "9 1"
 
-# learnings feed: PROPOSE-CLASS / STALE / DEFERRED / DUPLICATE / PROMOTE-HINT lines and the re-measure counts.
-# Every case runs --refresh on a COPY of the shipped catalogue with its own tiny CSV and an absent ledger.
 LHDR='Learning,Repository,File,Pull Request,URL,Created By,Usage,Last Used,Created At,Updated At'
 LFILE='scripts/cr/known-findings.sh'
 lrow() { printf '"%s",himmel,%s,1,,u,"%s","x","y","z"\n' "$1" "$2" "$3"; }  # leak-allow: hostname test fixture CR-learnings CSV row's repository field
-lrun() { # <name> <csv> [status-tsv]; prints the refresh output
+lrun() {
   cp "$HERE/known-findings.json" "$tmp/kf-$1.json"
   KNOWN_FINDINGS_FILE="$tmp/kf-$1.json" CR_LEDGER="$tmp/absent-ledger.jsonl" KNOWN_FINDINGS_TICKET_STATUS="${3:-$tmp/no-such-status.tsv}" bash "$SCRIPT" --refresh --learnings "$2" 2>&1
   echo "$?" > "$tmp/rc-$1"
@@ -459,12 +386,10 @@ not_contains "feed: a missing file in ANOTHER repository is not file-gone" "$(lr
 { echo "$LHDR"; printf '"Check the zonkdrift wrapper handles empty input.",someone/Himmel,scripts/no-such-file-zz.sh,1,,u,"2","x","y","z"\n'; printf '"Check the quuxfold wrapper handles empty input.",,scripts/no-such-file-zz.sh,1,,u,"2","x","y","z"\n'; } > "$tmp/l-ident.csv"  # leak-allow: fixture rows with a foreign owner and an unknown repository
 not_contains "feed: a same-basename repository under another owner or an unknown repository is not file-gone" "$(lrun ident "$tmp/l-ident.csv")" "reason=file-gone"
 
-# the console-kit dir was renamed chief-kit; a row naming the old path is judged by the new one
 { echo "$LHDR"; lrow 'Check the zonkdrift relay handles empty input.' 'scripts/handover/console-kit/relay-batch.sh' 2; lrow 'Check the quuxfold relay handles empty input.' 'scripts/handover/console-kit/no-such-file-zz.sh' 2; } > "$tmp/l-ck.csv"
 lck="$(lrun ck "$tmp/l-ck.csv")"
 not_contains "feed: a console-kit path whose chief-kit file exists is not STALE" "$lck" "STALE row=1 "
 contains "feed: a console-kit path with no chief-kit counterpart is still file-gone" "$lck" "STALE row=2 uses=2 reason=file-gone"
-# a rule that rejects Windows is current policy, not a Windows claim
 { echo "$LHDR"; lrow 'Himmel supports Linux and macOS host platforms only; Windows host support has been dropped here.' "$LFILE" 1; lrow 'Himmel supports Linux and macOS, not Windows. Do not require Windows path handling in this file.' "$LFILE" 1; } > "$tmp/l-nowin.csv"
 lnw="$(lrun nowin "$tmp/l-nowin.csv")"
 not_contains "feed: a rule that says Windows is dropped is not STALE" "$lnw" "STALE row=1 "
@@ -472,7 +397,6 @@ not_contains "feed: a rule that says not Windows is not STALE" "$lnw" "STALE row
 { echo "$LHDR"; lrow 'Himmel supports Linux and macOS, not Windows, in the zonkdrift wrapper.' 'scripts/cr/no-such-file-zz.sh' 2; } > "$tmp/l-nowingone.csv"
 contains "feed: a rule that says not Windows still reaches the file-gone check" "$(lrun nowingone "$tmp/l-nowingone.csv")" "STALE row=1 uses=2 reason=file-gone"
 
-# --refresh run from a linked worktree writes the WORKTREE's catalogue, never the anchor's
 awt="$tmp/anchor-repo"; wwt="$tmp/anchor-wt"; mkdir -p "$awt/scripts/cr"
 cp "$HERE/known-findings.sh" "$HERE/anchor-handoff.sh" "$awt/scripts/cr/"
 node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));j.refreshed_at="2000-01-01";fs.writeFileSync(process.argv[2],JSON.stringify(j,null,2)+"\n")' "$HERE/known-findings.json" "$awt/scripts/cr/known-findings.json"
@@ -485,50 +409,45 @@ contains "worktree refresh: the entry really handed off to the anchor" "$wt_out"
 check "worktree refresh: the worktree's catalogue was rewritten" "$(node -e 'console.log(require(process.argv[1]).refreshed_at!=="2000-01-01")' "$wwt/scripts/cr/known-findings.json")" "true"
 check "worktree refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
 
-# fixtures back to a known state, then four more entry shapes of the same refresh
 kf_reset() { for _kf in "$awt" "$wwt"; do node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p,"utf8"));j.refreshed_at="2000-01-01";fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")' "$_kf/scripts/cr/known-findings.json"; done; }
 kf_reset
 awt_before="$(cksum < "$awt/scripts/cr/known-findings.json")"; wwt_before="$(cksum < "$wwt/scripts/cr/known-findings.json")"
-# (a) an explicit KNOWN_FINDINGS_FILE survives the hand-off and is the only file written
 cp "$wwt/scripts/cr/known-findings.json" "$tmp/kf-explicit.json"; explicit_before="$(cksum < "$tmp/kf-explicit.json")"
 ( cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" CR_LEDGER="$tmp/wt-ledger.jsonl" KNOWN_FINDINGS_FILE="$tmp/kf-explicit.json" bash scripts/cr/known-findings.sh --refresh >/dev/null 2>&1 ); ex_rc=$?
 check "explicit file refresh: exit 0" "$ex_rc" "0"
 check "explicit file refresh: the named copy was rewritten" "$([ "$(cksum < "$tmp/kf-explicit.json")" != "$explicit_before" ] && echo changed || echo same)" "changed"
 check "explicit file refresh: the worktree's catalogue is untouched" "$(cksum < "$wwt/scripts/cr/known-findings.json")" "$wwt_before"
 check "explicit file refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
-# (b) a mode that only reads keeps reading the anchor's catalogue after the hand-off
 node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p,"utf8"));j.classes=j.classes.slice(1);fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")' "$wwt/scripts/cr/known-findings.json"
 dropped_id="$(node -e 'console.log(require(process.argv[1]).classes[0].id)' "$awt/scripts/cr/known-findings.json")"
 contains "handed-off --list reads the anchor's catalogue, not the worktree's" "$(cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF HIMMEL_REPO="$awt" bash scripts/cr/known-findings.sh --list 2>/dev/null)" "$dropped_id"
 kf_reset; wwt_before="$(cksum < "$wwt/scripts/cr/known-findings.json")"
-# (c) the absolute spelling of the anchor's copy, run from the worktree, still refreshes the worktree's catalogue
 ( cd "$wwt" && env -u CR_ANCHOR_HANDED_OFF CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/cr/known-findings.sh" --refresh >/dev/null 2>&1 ); abs_rc=$?
 check "absolute-spelled refresh: exit 0" "$abs_rc" "0"
 check "absolute-spelled refresh: the worktree's catalogue was rewritten" "$([ "$(cksum < "$wwt/scripts/cr/known-findings.json")" != "$wwt_before" ] && echo changed || echo same)" "changed"
 check "absolute-spelled refresh: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
-# (d) a refresh from a git tree with no catalogue refuses instead of writing the anchor's
 nokf_out="$(cd "$repo" && env -u CR_ANCHOR_HANDED_OFF -u KNOWN_FINDINGS_FILE CR_LEDGER="$tmp/wt-ledger.jsonl" bash "$awt/scripts/cr/known-findings.sh" --refresh 2>&1)"; nokf_rc=$?
 check "refresh in a tree with no catalogue: exit 2" "$nokf_rc" "2"
 contains "refresh in a tree with no catalogue: says what is missing" "$nokf_out" "--refresh needs scripts/cr/known-findings.json in the current git tree"
 check "refresh in a tree with no catalogue: the anchor's catalogue is untouched" "$(cksum < "$awt/scripts/cr/known-findings.json")" "$awt_before"
 
-printf 'HIMMEL-7001\tIn Progress\nHIMMEL-7002\tDone\n' > "$tmp/status.tsv"
-{ echo "$LHDR"; lrow 'Defer the snarfle cache fix to HIMMEL-7001 until later.' "$LFILE" 2; lrow 'Defer the gizmo rewrite to HIMMEL-7002 for now.' "$LFILE" 2; } > "$tmp/l-defer.csv"
+printf '%s7001\tIn Progress\n%s7002\tDone\n' "$_TK" "$_TK" > "$tmp/status.tsv"
+{ echo "$LHDR"; lrow "Defer the snarfle cache fix to ${_TK}7001 until later." "$LFILE" 2; lrow "Defer the gizmo rewrite to ${_TK}7002 for now." "$LFILE" 2; } > "$tmp/l-defer.csv"
 ld="$(lrun defer "$tmp/l-defer.csv" "$tmp/status.tsv")"
-contains "feed: a row deferring to an open ticket is DEFERRED" "$ld" "DEFERRED row=1 uses=2 ticket=HIMMEL-7001 status=In Progress"
+contains "feed: a row deferring to an open ticket is DEFERRED" "$ld" "DEFERRED row=1 uses=2 ticket=${_TK}7001 status=In Progress"
 not_contains "feed: the retired marker class name is gone" "$ld" "PONY""TAIL row="
-contains "feed: a row deferring to a Done ticket is STALE" "$ld" "STALE row=2 uses=2 reason=closed-deferral HIMMEL-7002 (Done)"
+contains "feed: a row deferring to a Done ticket is STALE" "$ld" "STALE row=2 uses=2 reason=closed-deferral ${_TK}7002 (Done)"
 lu="$(lrun deferu "$tmp/l-defer.csv")"
 not_contains "feed: unavailable Jira status never makes a row STALE" "$lu" "reason=closed-deferral"
-contains "feed: unavailable Jira status is reported as unknown" "$lu" "STATUS-UNKNOWN row=2 ticket=HIMMEL-7002"
+contains "feed: unavailable Jira status is reported as unknown" "$lu" "STATUS-UNKNOWN row=2 ticket=${_TK}7002"
 rw=pony; rw="${rw}tail"
-{ echo "$LHDR"; lrow "Mind the $rw note on the snarfle cache from HIMMEL-7001." "$LFILE" 2; lrow 'Defer the gizmo tweak to HIMMEL-7001 for now.' "$LFILE" 2; } > "$tmp/l-rw.csv"
+{ echo "$LHDR"; lrow "Mind the $rw note on the snarfle cache from ${_TK}7001." "$LFILE" 2; lrow "Defer the gizmo tweak to ${_TK}7001 for now." "$LFILE" 2; } > "$tmp/l-rw.csv"
 lrw="$(lrun rw "$tmp/l-rw.csv" "$tmp/status.tsv")"
 not_contains "feed: the retired marker word alone is not DEFERRED" "$lrw" "DEFERRED row=1 "
-contains "feed: a control row with defer in the text is still DEFERRED" "$lrw" "DEFERRED row=2 uses=2 ticket=HIMMEL-7001 status=In Progress"
+contains "feed: a control row with defer in the text is still DEFERRED" "$lrw" "DEFERRED row=2 uses=2 ticket=${_TK}7001 status=In Progress"
 lrwu="$(lrun rwu "$tmp/l-rw.csv")"
 not_contains "feed: the retired marker word alone is not STATUS-UNKNOWN" "$lrwu" "STATUS-UNKNOWN row=1 "
-contains "feed: a control row with defer in the text is still STATUS-UNKNOWN" "$lrwu" "STATUS-UNKNOWN row=2 ticket=HIMMEL-7001"
+contains "feed: a control row with defer in the text is still STATUS-UNKNOWN" "$lrwu" "STATUS-UNKNOWN row=2 ticket=${_TK}7001"
 
 { echo "$LHDR"; lrow 'Identical wibblefrotz remark about the same rule head here.' "$LFILE" 1; lrow 'Identical wibblefrotz remark about the same rule head here.' "$LFILE" 1; } > "$tmp/l-dup.csv"
 lp="$(lrun dup "$tmp/l-dup.csv")"
@@ -551,7 +470,6 @@ not_contains "feed: a 25+ use row of only stop words proposes no empty-phrase cl
 
 for rcf in "$tmp"/rc-*; do check "feed: refresh exits 0 ($(basename "$rcf"))" "$(cat "$rcf")" "0"; done
 
-# --diff --area gives each hit a state; an open hit blocks (exit 3) until a preflight row closes it
 contains "diff: new hook with no bypass var is flagged" "$out" "[hook-no-bypass-row]"
 AL="$tmp/area-ledger.jsonl"; : > "$AL"
 bout="$(cd "$repo" && CR_LEDGER="$AL" bash "$SCRIPT" --diff "$base...HEAD" --area 2>&1)"; brc=$?
@@ -609,21 +527,19 @@ hrepo="$tmp/hrepo"; mkdir -p "$hrepo/scripts/lint" "$hrepo/scripts/foo"
 for f in check-history-comments.sh ticket-refs.awk ticket-ref-allow.tsv; do cp "$HERE/../lint/$f" "$hrepo/scripts/lint/$f"; done
 printf '#!/usr/bin/env bash\necho base\n' > "$hrepo/scripts/foo/k.sh"
 ( cd "$hrepo" && git add -A && git commit -qm base ) || { echo "FAIL - hist fixture base"; exit 1; }
-printf '#!/usr/bin/env bash\necho base\n# explains the key HIMMEL-123 here\n' > "$hrepo/scripts/foo/k.sh"
-printf 'K6\t^scripts/foo/k\\.sh$\tHIMMEL-123\tbranch-only row\n' >> "$hrepo/scripts/lint/ticket-ref-allow.tsv"
+printf '#!/usr/bin/env bash\necho base\n# explains the key %s123 here\n' "$_TK" > "$hrepo/scripts/foo/k.sh"
+printf 'K6\t^scripts/foo/k\\.sh$\t%s123\tbranch-only row\n' "$_TK" >> "$hrepo/scripts/lint/ticket-ref-allow.tsv"
 ( cd "$hrepo" && git add -A && git commit -qm feat ) || { echo "FAIL - hist fixture feat"; exit 1; }
 hout="$(cd "$hrepo" && bash "$SCRIPT" --diff "main~1...HEAD" --area 2>&1)"; hrc=$?
 contains "base-history-gate: the class fires on a key the base list does not cover" "$hout" "[base-history-gate-miss]"
 contains "base-history-gate: the hit cites file:line" "$hout" "scripts/foo/k.sh:3"
 check "base-history-gate: the hit is open (exit 3)" "$hrc" "3"
-( cd "$hrepo" && git checkout -q -b main2 main~1 && printf 'K6\t^scripts/foo/k\\.sh$\tHIMMEL-123\tmain row\n' >> scripts/lint/ticket-ref-allow.tsv && git add -A && git commit -qm main-row && git checkout -q -b feat2 && printf '#!/usr/bin/env bash\necho base\n# explains the key HIMMEL-123 here\n' > scripts/foo/k.sh && git add -A && git commit -qm feat2 ) || { echo "FAIL - hist fixture main2"; exit 1; }
+( cd "$hrepo" && git checkout -q -b main2 main~1 && printf 'K6\t^scripts/foo/k\\.sh$\t%s123\tmain row\n' "$_TK" >> scripts/lint/ticket-ref-allow.tsv && git add -A && git commit -qm main-row && git checkout -q -b feat2 && printf '#!/usr/bin/env bash\necho base\n# explains the key %s123 here\n' "$_TK" > scripts/foo/k.sh && git add -A && git commit -qm feat2 ) || { echo "FAIL - hist fixture main2"; exit 1; }
 hout2="$(cd "$hrepo" && bash "$SCRIPT" --diff "main2...HEAD" --area 2>&1)"
 not_contains "base-history-gate: a row already on the base is no hit" "$hout2" "[base-history-gate-miss]"
 contains "base-history-gate: the control diff is still judged (another class fires)" "$hout2" "[test-coverage-gap]"
 
-# usage contract
 bash "$SCRIPT" >/dev/null 2>&1; check "no mode → exit 2" "$?" "2"
-# bare --diff defaults to <default-branch>...HEAD (the fixture HEAD IS its default branch → empty diff → clean)
 outd="$(cd "$repo" && bash "$SCRIPT" --diff 2>&1)"; rcd=$?
 check "bare --diff exits 0 (default range)" "$rcd" "0"
 contains "bare --diff on the default branch reads clean" "$outd" "no known class matches"

@@ -68,7 +68,6 @@ touch "$LEDGER" || { echo "cr-thread-recorder: cannot write $LEDGER" >&2; exit 2
 WORK="$(mktemp -d -t cr-recorder.XXXXXX)" || exit 2 # prim-ok: standalone script, the template form is portable
 trap 'rm -rf "$WORK"' EXIT
 
-# slot 0 is the ambient gh auth; every further slot is one token from the env list.
 TOKS=(""); LOW=(0)
 set -f
 for _tok in $(printf '%s' "${CR_RECORDER_GH_TOKENS:-}" | tr ',' ' '); do TOKS+=("$_tok"); LOW+=(0); done
@@ -79,8 +78,6 @@ _gh() {
   if [ -n "${TOKS[$CUR]}" ]; then GH_TOKEN="${TOKS[$CUR]}" "$GH" "$@"; else "$GH" "$@"; fi
 }
 
-# _pick_slot — leave CUR on a slot that is not parked; sleep to the earliest reset
-# when every slot is. rc 1 = that reset is beyond MAX_WAIT.
 _pick_slot() {
   local now i best wait_s
   while :; do
@@ -99,7 +96,6 @@ _pick_slot() {
   done
 }
 
-# _park <reset-epoch> — park the current slot until then (60 s when unknown).
 _park() {
   local until_="${1:-}"
   case "$until_" in ''|*[!0-9]*) until_=$(( $(date +%s) + 60 )) ;; esac
@@ -126,7 +122,6 @@ SHAPE='.data.repository.pullRequest as $p
          author:.comments.nodes[0].author.login,createdAt:.comments.nodes[0].createdAt,
          oid:.comments.nodes[0].originalCommit.oid,body:.comments.nodes[0].body}]}'
 
-# _fetch_pr <num> <out-file> — the PR with ALL its threads as one JSON document.
 _fetch_pr() {
   local num="$1" out="$2" after="" resp err page tries rem rst
   : > "$out"
@@ -162,8 +157,6 @@ _fetch_pr() {
   done
 }
 
-# _outside <num> <final-head> <out-tsv> — head<TAB>id<TAB>sev<TAB>file<TAB>line<TAB>title for the
-# outside-diff findings of every head whose review carries them. rc 1 = a read failed.
 # shellcheck disable=SC2030,SC2031  # GH_TOKEN is set in a subshell on purpose: it must not leak to later calls
 _outside() {
   local num="$1" fhead="$2" out="$3" heads h rows rc bad=0
@@ -198,8 +191,6 @@ if [ -n "$SINCE" ]; then
   PRS="$PRS $(printf '%s\n' "$listed" | sort -n | tr '\n' ' ')"
 fi
 
-# _record_pr — runs under the lock: read the ledger, write this PR's new rows to $bf, then hand them to
-# ledger-append.sh, the only writer of the CR ledger (its batch mode dedups again and refuses a bad row).
 # shellcheck disable=SC2329  # called through with_lock
 _record_pr() {
   # shellcheck disable=SC2016  # JS program, not shell
@@ -279,7 +270,6 @@ for num in $PRS; do
     echo "cr-thread-recorder: PR #$num: outside-diff findings may be missing (a read failed or a review body no longer parses)" >&2
     rc_all=3
   fi
-  # The ledger read and the append share one lock, so two recorder runs cannot both miss a row and both add it.
   bf="$WORK/batch-$num.jsonl"
   with_lock "$LEDGER.lock" _record_pr | sed "s/^/cr-thread-recorder: PR #$num: /" || {
     echo "cr-thread-recorder: PR #$num: could not read or append the ledger — re-run to retry" >&2

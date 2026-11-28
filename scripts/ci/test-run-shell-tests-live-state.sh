@@ -46,26 +46,20 @@ export SUITE_LIVE_HARD='*'
 
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-live.XXXXXX") || { fail "L: mktemp failed"; rst_tally; }
 trap 'rm -rf "$SUITE_LOCK_SANDBOX" "$sb"' EXIT
-# A row that drops its env prefix, or a runner that does not yet move HOME,
-# writes this sandbox and never the station's real ~/.himmel or ~/.claude.
 export HOME="$sb/outer-home"
 mkdir -p "$HOME"
 mkdir -p "$sb/scripts" "$sb/live/handovers" "$sb/live/claude" "$sb/live/codex" "$sb/live/workdir" "$sb/outerbin"
 
-# The caller's live state, as a chief worker carries it on the station.
 printf '# chief\n\n## Results\n- 00:00 LIVE — caller\n' > "$sb/live/chief.md"
 cp "$sb/live/chief.md" "$sb/live/chief.orig"
-# The next scheduler on PATH after the runner's shim: records, never schedules.
 for _t in crontab at atq atrm; do
   printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "%s"\nexit 0\n' "$_t" "$sb/outer-sched.log" > "$sb/outerbin/$_t"
   chmod +x "$sb/outerbin/$_t"
 done
 
-# The bullet merge-on-green appended to the inherited chief doc on 6079's
-# parent, copied from that replay's output.
 cat > "$sb/scripts/test-a-chief-doc.sh" <<'SHEOF'
 #!/usr/bin/env bash
-printf -- '- 22:03 PARTIAL HIMMEL-374: next slice not dispatched\n' >> "$HIMMEL_CONSOLE_DOC"
+printf -- '- 22:03 PARTIAL ACME-374: next slice not dispatched\n' >> "$HIMMEL_CONSOLE_DOC"
 exit 0
 SHEOF
 cat > "$sb/scripts/test-b-clean.sh" <<'SHEOF'
@@ -305,12 +299,10 @@ SHEOF
 fi
 
 echo "== L8: only a hard-fail suite fails on a leak; any other suite WARNs and passes =="
-# The call test-arm-resume-proxy.sh made on CI shard 8, copied from its log.
 mkdir -p "$sb/root8/scripts/handover" "$sb/root8/scripts/cloud"
 printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root8/scripts/handover/test-merge-on-green.sh"
 printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root8/scripts/cloud/test-x-leaks.sh"
 chmod +x "$sb/root8/scripts/handover/test-merge-on-green.sh" "$sb/root8/scripts/cloud/test-x-leaks.sh"
-# The real scheduler as an unlisted suite meets it: a listing it can check.
 mkdir -p "$sb/realbin"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\necho "0 3 * * * fake-job"\n' "$sb/real-crontab.log" > "$sb/realbin/crontab"
 chmod +x "$sb/realbin/crontab"
@@ -333,7 +325,6 @@ fi
 echo "== L9: an unlisted suite's scheduler call reaches the next scheduler on PATH; a hard-fail suite's never does =="
 mkdir -p "$sb/root9/scripts/handover" "$sb/root9/scripts/himmelctl"
 printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root9/scripts/handover/test-merge-on-green.sh"
-# Uninstall enumerates the crontab and stops when it cannot (test-standalone-bundle.sh on CI).
 printf '#!/usr/bin/env bash\ncrontab -l | grep -q fake-job || { echo "could not enumerate crontab"; exit 1; }\nexit 0\n' > "$sb/root9/scripts/himmelctl/test-x-uninstall.sh"
 chmod +x "$sb/root9/scripts/handover/test-merge-on-green.sh" "$sb/root9/scripts/himmelctl/test-x-uninstall.sh"
 rm -f "$sb/real-crontab.log"
@@ -353,7 +344,6 @@ fi
 
 echo "== L10: a dir sentinel replaces only a caller's value; an unset one stays unset =="
 mkdir -p "$sb/root10/scripts" "$sb/root10b/scripts"
-# himmel-update.sh's settings lookup, as test-himmel-update-plugin-update.sh meets it on CI.
 cat > "$sb/root10/scripts/test-home-fixture.sh" <<'SHEOF'
 #!/usr/bin/env bash
 HOME=$(mktemp -d "${TMPDIR:-/tmp}/rst-home.XXXXXX") || exit 1
@@ -412,8 +402,6 @@ else
   fail "L11: the nested runner did not run test-x-leaks.sh; inner: $(cat "$sb/inner11.out" 2>/dev/null)"
 fi
 
-# w_run <name> <body> [env args...] — one fixture suite test-k-<name>.sh in its own
-# scan root, the inner runner started as home-canary starts it. Sets w_out, w_rc.
 : > "$sb/exempt.txt"
 w_repo=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
 w_run() {
@@ -423,8 +411,6 @@ w_run() {
   mkdir -p "$sb/w-$_n/scripts" "$sb/home-$_n"
   printf '#!/usr/bin/env bash\nREPO=%q\n%s\nexit 0\n' "$w_repo" "$_body" > "$sb/w-$_n/scripts/test-k-$_n.sh"
   chmod +x "$sb/w-$_n/scripts/test-k-$_n.sh"
-  # -u NAME drops a variable; NAME=value overrides a default below; CANARY=off
-  # starts the runner without HIMMEL_CANARY_HOME, as a station run does.
   _a="HIMMEL_CANARY_HOME=$_canary"
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -438,7 +424,6 @@ w_run() {
     ${_set[@]+"${_set[@]}"} bash "$RUNNER" "$sb/w-$_n/scripts" 2>&1)
   w_rc=$?
 }
-# w_expect <row> <name> <path-regex> — the run failed, named the suite and the path.
 w_expect() {
   if [ "$w_rc" -eq 1 ] \
     && grepq "$w_out" -E "\[LIVE-STATE\] .*test-k-$2\.sh — .*$3" \

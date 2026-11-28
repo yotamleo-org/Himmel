@@ -26,8 +26,6 @@ stripped="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$CI
 blk="$(awk '$0 == "  shell-unit-shard:" {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f' <<< "$stripped")"
 runs_on="$(sed -n 's/^[[:space:]]*runs-on:[[:space:]]*//p' <<< "$blk")"
 
-# resolve <event> <head_repo> <ci_gcp> <vm_runner> -> JSON of the runs-on value;
-# ACTOR, TACTOR (triggering actor) and AUTHOR (PR author) default to the operator.
 resolve() {
     python3 -I - "$runs_on" "$1" "$2" "$3" "$4" <<'PY'
 import json, os, re, sys
@@ -52,7 +50,7 @@ PY
 
 GCP='["self-hosted", "gcp"]'
 HOSTED='"ubuntu-24.04"'
-chk() { # <label> <want> <event> <head> <ci_gcp> <vm>
+chk() {
     got="$(resolve "$3" "$4" "$5" "$6" 2>&1)"
     if [ "$got" = "$2" ]; then ok "$1"; else bad "$1: want $2 got $got"; fi
 }
@@ -69,7 +67,6 @@ chk "schedule, CI_GCP on -> hosted"           "$HOSTED" schedule     ""         
 chk "workflow_dispatch, CI_GCP on -> gcp"     "$GCP"    workflow_dispatch "" on ""
 chk "fork PR, CI_GCP on, VM switch on -> hosted" "$HOSTED" pull_request someone/Himmel on on
 
-# Actor gate: the same three conjunctions as the VM-runner branch.
 export AUTHOR=someone
 chk "same-repo PR by a non-operator author, CI_GCP on -> hosted" "$HOSTED" pull_request yotamleo/Himmel on ""
 unset AUTHOR

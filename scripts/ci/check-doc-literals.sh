@@ -37,9 +37,7 @@ set -uo pipefail
 accept_table() {
     local t="	"
     local bt='`'
-    # `bus <verb>`, or a table cell opening with a verb only the bus has (adopt, status, send ... also name other tools' verbs)
     local cmd_bus="(((^|[^A-Za-z0-9_-])bus )(register|bind|rebind|adopt|succeed|status|peers|send|wait|unread|gc)|$bt(register|bind|rebind|succeed|unread))([^A-Za-z0-9_.-]|\$)"
-    # name | source | command ERE | accepted flags | accepted roles | refused flags
     printf '%s\n' "bus${t}marketplace/plugins/himmel-bus/bin/bus${t}${cmd_bus}${t}--role --chief --console --pair --predecessor --re --summary --doc --for --timeout --unacked${t}worker chief judge consult${t}-" # old-term-ok: --console is the parser's read alias under HIMMEL_LEGACY_NAMES
     printf '%s\n' "tick.sh${t}scripts/handover/chief-kit/tick.sh${t}(^|[^A-Za-z0-9_-])tick\\.sh([^A-Za-z0-9_-]|\$)${t}--burn --doc --emit-fp --handover-dir --help --mirror --open-prs --pool-dispositions --pool-holds --pool-stale --prior --ready-dir --ready-mismatch --repo --seed-age --state-file --token --verbose --workers --workers-from${t}-${t}-"
     printf '%s\n' "board.mjs${t}scripts/handover/chief-kit/board.mjs${t}(^|[^A-Za-z0-9_-])board\\.mjs([^A-Za-z0-9_-]|\$)${t}--changed --doc --json --out --repo --view --workers${t}-${t}-"
@@ -66,8 +64,6 @@ git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || { echo "check-doc-literals
 
 table="$(accept_table)"
 
-# awk prints one line per finding and always exits 0, so any non-zero status of the
-# pipeline (git, xargs, awk) is a broken scan; a finding is a non-empty output.
 # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
 out=$(git -C "$root" -c core.quotePath=false ls-files -z -- 'docs/*.md' ':(glob)marketplace/**/SKILL.md' '.claude/commands/*.md' \
     | { while IFS= read -r -d '' f; do
@@ -76,7 +72,6 @@ out=$(git -C "$root" -c core.quotePath=false ls-files -z -- 'docs/*.md' ':(glob)
         done; } \
     | (cd "$root" && ACCEPT_TABLE="$table" xargs -0 awk '
 BEGIN {
-    # ENVIRON, not -v: -v would rewrite the backslashes in the command EREs
     n = split(ENVIRON["ACCEPT_TABLE"], rows, "\n")
     for (i = 1; i <= n; i++) {
         if (rows[i] == "") continue
@@ -89,8 +84,6 @@ BEGIN {
     }
     ncli = k
 }
-# A line ending in a backslash continues on the next: the pieces are checked as one
-# invocation and reported at the first line.
 function flushpend() { if (pend != "") { check(pendfile, pendln, pend); pend = "" } }
 FNR == 1 { flushpend() }
 {
@@ -108,10 +101,8 @@ function check(file, ln, text,   line, c, rest, after, seg) {
     gsub(/\\\|/, "\001", line)
     for (c = 1; c <= ncli; c++) {
         rest = line
-        # every occurrence of the command on the line starts its own invocation
         while (match(rest, cre[c])) {
             after = substr(rest, RSTART + RLENGTH)
-            # a separator the match consumed (a closing backtick, `;`, `|`, `&`) ends the invocation
             if (substr(rest, RSTART + RLENGTH - 1, 1) ~ /[`;|&]/) after = ""
             rest = after
             seg = after

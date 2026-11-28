@@ -19,7 +19,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 PR_ONLY="\${{ github.event_name == 'pull_request' }}"
 
-# The 'fail-fast:' value of a job's strategy block.
 failfast_of() {
   awk -v job="$1" '
     /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { cur = $1; sub(/:$/, "", cur) }
@@ -34,7 +33,6 @@ v="$(failfast_of shell-unit-shard)"
 if [ "$v" = "$PR_ONLY" ]; then ok "shell-unit-shard fail-fast is pull_request only"
 else bad "shell-unit-shard fail-fast is '${v:-<absent>}' (expected: $PR_ONLY)"; fi
 
-# The aggregator's rollup step: extract its run: body and execute it per rollup value.
 body="$(awk '
   /^  shell-unit:/ { j = 1; next }
   j && /^  [A-Za-z0-9_-]+:/ { j = 0 }
@@ -57,17 +55,7 @@ else
   else bad "rollup 'success' exited $rc (expected 0)"; fi
 fi
 
-# Run-level fail-fast on pull_request: every job a PR run starts has a
-# fail-fast-<job> twin that needs only that job, starts only when it failed, and
-# cancels the run (the matrix fail-fast above only reaches sibling workers). A green
-# run gives no runner to any twin. A twin holds actions: write and nothing else
-# and runs no PR code: no checkout, no uses:. Fixtures are the real jobs-API
-# payloads of two CI runs (name/status/conclusion kept):
-# pr-fail-fast-jobs-green.json = run 39034533470 (every job finished green),
-# pr-fail-fast-jobs-failed.json = run 39045466700 (plugin-version-bump red).
 NO_TWIN=" shell-unit guard-corpus-full "
-# needs.<job>.result, not failure() alone: failure() is also true when only an
-# ancestor (plan) failed, which would fire every twin downstream of it.
 twin_if() { echo "failure() && needs.$1.result == 'failure' && github.event_name == 'pull_request'"; }
 
 job_block() {
@@ -81,7 +69,6 @@ job_ids="$(awk '
   /^jobs:/ { in_jobs = 1; next }
   in_jobs && /^  [A-Za-z0-9_-]+:[ ]*(#.*)?$/ { s = $1; sub(/:$/, "", s); print s }
 ' "$CI_YML")"
-# The run: body of a block's only step.
 run_body() {
   awk '
     /^        run: \|/ { r = 1; next }
@@ -106,7 +93,6 @@ for job in $job_ids; do
   else ok "fail-fast-$job cancels the run when $job fails"; twin_body="$body"; fi
 done
 
-# Every job of a real PR run, and the red job of a real red run, has a twin.
 fixture_jobs() { jq -r "$2" "$ROOT/scripts/ci/fixtures/pr-fail-fast-jobs-$1.json" | sed 's/ (.*//' | sort -u; }
 missing=""
 for job in $(fixture_jobs green '.jobs[].name'); do
@@ -119,8 +105,6 @@ red="$(fixture_jobs failed '.jobs[] | select(.conclusion == "failure" or .conclu
 if [ -n "$red" ] && [ -n "$(job_block "fail-fast-$red")" ]; then ok "run 39045466700's red $red would cancel the run"
 else bad "run 39045466700's red '${red:-<none>}' has no twin"; fi
 
-# No job but a twin holds actions: write, so no job that runs PR code does,
-# and no watcher holds a runner from the start of the run.
 writers=""
 for job in $job_ids; do
   case "$job" in fail-fast-*) continue ;; esac
@@ -129,8 +113,6 @@ done
 if [ -z "$writers" ]; then ok "only fail-fast twins hold actions: write"
 else bad "jobs other than the twins hold actions: write:$writers"; fi
 
-# The shared twin step cancels this run once and never fails, even when the
-# token cannot cancel (a fork PR's token is read-only).
 if [ -z "$twin_body" ]; then
   bad "no well-formed twin step to run"
 else

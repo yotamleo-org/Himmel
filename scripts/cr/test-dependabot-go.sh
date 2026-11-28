@@ -23,9 +23,6 @@ export HOME="$tmp/home"; mkdir -p "$HOME/.config/himmel"
 mkdir -p "$tmp/ghr-root"; export GH_READ_ENV_ROOT="$tmp/ghr-root" HIMMEL_SECRETS_KEYRING=off GH_READ_QUIET=1
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
 
-# gh stub: STUB_PR_JSON is the `gh pr view` body, STUB_FILES the names the files
-# endpoint's --jq prints; STUB_PR_FAIL makes the PR read fail; once `pr diff` has
-# run, a set STUB_DIFF_MOVES makes every later `pr view` print STUB_PR_JSON_LATER.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -63,9 +60,8 @@ VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolut
 VSCOPE="u/$VBUCKET"
 HDIR="$tmp/root"; mkdir -p "$HDIR"
 export HANDOVER_DIR="$HDIR"
-# verdict <qid> <verdict line> <pr> - a signed judge record, as test-cr-disposition.sh builds it.
 verdict() {
-    local vf="$HDIR/$VSCOPE/verdicts/$1/HIMMEL-7572-judge-$1.md" vmac
+    local vf="$HDIR/$VSCOPE/verdicts/$1/ACME-7572-judge-$1.md" vmac
     mkdir -p "$HDIR/$VSCOPE/verdicts/$1"
     printf '# VERDICT %s - judge\n\n## Reason (scope asked)\n\nq\n\n## Verdict\n\n%s\n\npr: %s\n\nreason\n\n## Evidence checked\n\ne\n' "$1" "$2" "$3" > "$vf"
     # shellcheck disable=SC2094  # the read finishes before the append below
@@ -73,14 +69,12 @@ verdict() {
     printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 
-# Copied from the real PR 3861 (numpy 2.5.3 to 2.5.4): `gh pr view 3861 --json
-# author,headRefName,headRefOid,state,changedFiles` and its one changed file.
 PR=3861
 SHA=9d87a2790a6b7d12146a113a17ad8a612446fba1
 OTHER=1111111111111111111111111111111111111111
 BRANCH=dependabot/pip/marketplace/plugins/obsidian-triage/tools/numpy-2.5.4
 FILE=marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt
-pr_json() { # pr_json <login> <state> <head> <changedFiles> [mergeStateStatus]
+pr_json() {
     printf '{"author":{"is_bot":true,"login":"%s"},"changedFiles":%s,"headRefName":"%s","headRefOid":"%s","mergeStateStatus":"%s","state":"%s"}' "$1" "$4" "$BRANCH" "$3" "${5:-CLEAN}" "$2"
 }
 reset() {
@@ -94,7 +88,6 @@ rows() { grep -c . "$LEDGER" 2>/dev/null || true; }
 
 verdict j1 "**GO** for head \`$SHA\`." "$PR"
 
-# --- 1. the real PR with a signed GO at its head --------------------------
 reset
 writer "$PR" "$SHA" --judge j1
 check    "1: dependency-only PR with a judge GO -> exit 0" "$rc" "0"
@@ -107,7 +100,6 @@ check    "1: the row's pr is a JSON number" "$(jq -r '.pr | type' "$LEDGER")" "n
 writer "$PR" "$SHA" --judge j1
 check    "1: a second run is a no-op" "$(rows)" "1"
 
-# a row of another kind or branch at this head must not stand in for the row
 reset
 printf '{"kind":"judge-go","ts":"t","branch":"%s","head":"%s","status":"ok","source":"judge:j1","pr":%s}\n' "$BRANCH" "$SHA" "$PR" > "$LEDGER"
 printf '{"kind":"dependabot-go","ts":"t","branch":"other/branch","head":"%s","status":"ok","source":"judge:j1","pr":%s}\n' "$SHA" "$PR" >> "$LEDGER"
@@ -115,7 +107,6 @@ writer "$PR" "$SHA" --judge j1
 check    "1: other-kind and other-branch rows do not suppress the row" "$(rows)" "3"
 contains "1: the new row is the PR's own" "$(tail -n 1 "$LEDGER")" "\"kind\":\"dependabot-go\",\"ts\""
 
-# --- 2. refused PRs (RED controls: the ledger stays empty) ----------------
 reset; STUB_PR_JSON="$(pr_json yotamleo OPEN "$SHA" 1)"
 writer "$PR" "$SHA" --judge j1
 check    "2: a human author -> exit 2" "$rc" "2"
@@ -177,7 +168,6 @@ check    "2: an unreadable PR -> exit 2" "$rc" "2"
 check    "2: an unreadable PR appends nothing" "$(rows)" "0"
 unset STUB_PR_FAIL
 
-# --- 3. the judge verdict -------------------------------------------------
 reset
 writer "$PR" "$SHA" --judge nojudge
 check    "3: no verdict under the qid -> exit 2" "$rc" "2"
@@ -196,7 +186,6 @@ writer "$PR" "$SHA" --judge j4
 check    "3: a GO naming another PR -> exit 2" "$rc" "2"
 check    "3: no refused verdict appends anything" "$(rows)" "0"
 
-# --- 4. arguments and the shared allowlist --------------------------------
 writer "$PR" "$SHA"
 check    "4: no --judge -> exit 2" "$rc" "2"
 writer abc "$SHA" --judge j1
@@ -207,9 +196,6 @@ ALLOW='(^|/)(package\.json|package-lock\.json|bun\.lock|requirements[A-Za-z0-9._
 check    "4: ready-check.sh holds the same allowlist" "$(grep -cF -e "$ALLOW" "$HERE/../handover/chief-kit/ready-check.sh")" "1"
 check    "4: dependabot-go.sh holds the same allowlist" "$(grep -cF -e "$ALLOW" "$WRITER")" "1"
 
-# --- 5. --sweep: merge only behind every guard, at the judged head, now -------
-# The judge is a stub of judge-call.sh: it logs its argv and records a signed
-# STUB_JUDGE verdict (GO or NO-GO) for the qid and head it is given.
 cat > "$tmp/bin/judge-call" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_JUDGED"
@@ -220,12 +206,8 @@ printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" api-judge' _ "$G
 STUB
 chmod +x "$tmp/bin/judge-call"
 export DEPENDABOT_JUDGE_CALL="$tmp/bin/judge-call" GO_GATE="$HERE/../lib/go-gate.sh" VSCOPE
-# the CR merge gate stands down (no_code_review) outside its own row, so no row reaches the real repo
 export CR_PROFILE=none; unset CR_MERGE_GATE_OK
 export STUB_JUDGED="$tmp/judged" STUB_MERGED="$tmp/merged"
-# STUB_LIST lines take the shape the sweep's `pr list --jq` printed on the real repo
-# (`3960 5d509ca9090a644424d7d0245538175a2c93ec10 true`); GREEN is `pr checks --required
-# --json bucket --jq '.[].bucket'` on a green PR (4071: one `pass` per required check).
 GREEN='pass
 pass'
 sreset() {
@@ -248,7 +230,6 @@ contains "5: the summary counts it" "$out" "dependabot-go sweep: merged=1 skippe
 sweep
 check    "5: a second sweep does not judge the head again" "$(judged)" "1"
 
-# RED controls, one per guard: any miss means no arm
 sreset; STUB_FILES="$FILE
 scripts/x/run.sh"; STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 2)"
 sweep
@@ -256,7 +237,6 @@ check    "5: a non-manifest file is never merged" "$(merged)" ""
 check    "5: a non-manifest file spends no judge" "$(judged)" "0"
 contains "5: the summary counts the skip" "$out" "merged=0 skipped=1"
 
-# the CR merge gate every other merge passes holds here too: a critics config that does not parse blocks it
 printf '{\n' > "$tmp/critics-bad.json"
 sreset; export CR_PROFILE="" CRITICS_JSON="$tmp/critics-bad.json"
 sweep
@@ -264,7 +244,6 @@ export CR_PROFILE=none; unset CRITICS_JSON
 check    "5: a PR the CR merge gate holds is never merged" "$(merged)" ""
 contains "5: the gate's hold is logged" "$out" "the CR merge gate did not allow the merge (rc=2): cr-reviewer-gate: config error"
 
-# a gate that cannot read the PR (rc 3) has checked nothing, so it holds an unattended merge too
 mkdir -p "$tmp/gatebin"
 # shellcheck disable=SC2016  # the stub's own text, expanded when the stub runs
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$STUB_GATE_ARGS"\nexit 1\n' > "$tmp/gatebin/gh"
@@ -312,7 +291,6 @@ sweep
 check    "5: a judge that records nothing is never merged" "$(merged)" ""
 export DEPENDABOT_JUDGE_CALL="$tmp/bin/judge-call"
 
-# a judge call that exits 3 with no verdict, as judge-call.sh does on a lane that is off
 # shellcheck disable=SC2016  # the stub's own text, expanded when the stub runs
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_JUDGED"\necho "judge-call: HIMMEL_API_LANE is off" >&2\nexit 3\n' > "$tmp/bin/judge-fail"
 chmod +x "$tmp/bin/judge-fail"
@@ -326,7 +304,6 @@ check    "5: a head whose retry failed too is not judged again" "$(judged)" "2"
 check    "5: a failed judge call is never merged" "$(merged)" ""
 export DEPENDABOT_JUDGE_CALL="$tmp/bin/judge-call"
 
-# a judge that reads stdin, as `claude -p` does, must not swallow the rest of the PR list
 # shellcheck disable=SC2016  # the stub's own text, expanded when the stub runs
 printf '#!/usr/bin/env bash\ncat > "$STUB_STDIN"\nexec "$STUB_JUDGE_CALL" "$@"\n' > "$tmp/bin/judge-stdin"
 chmod +x "$tmp/bin/judge-stdin"
@@ -338,7 +315,6 @@ contains "5: a judge reading stdin leaves the next PR to the sweep" "$out" "merg
 check    "5: the judge reads no PR list on its stdin" "$(cat "$tmp/stdin" 2>&1)" ""
 export DEPENDABOT_JUDGE_CALL="$tmp/bin/judge-call"
 
-# a directory where the ledger file goes: the row write fails, as root too
 sreset; rm -f "$LEDGER"; mkdir "$LEDGER"
 sweep
 check    "5: a GO with no dependabot-go row is never merged" "$(merged)" ""
@@ -346,20 +322,17 @@ check    "5: the GO head is judged before the row write fails" "$(judged)" "1"
 contains "5: a GO with no row is refused at the row guard" "$out" "no dependabot-go row"
 rmdir "$LEDGER"
 
-# a file where the judged-head claims go: no claim is made, so no judge is paid for
 sreset; : > "$(dirname "$LEDGER")/dependabot-judged"
 sweep
 check    "5: an unrecordable judged head spends no judge" "$(judged)" "0"
 check    "5: an unrecordable judged head is never merged" "$(merged)" ""
 rm -f "$(dirname "$LEDGER")/dependabot-judged"
 
-# a head another sweep already claimed is never judged twice, and is merged only on its row
 sreset; mkdir -p "$(dirname "$LEDGER")/dependabot-judged/dbot-$PR-$(printf '%.12s' "$SHA")"
 sweep
 check    "5: a head another sweep claimed spends no judge" "$(judged)" "0"
 check    "5: a claimed head with no verdict is never merged" "$(merged)" ""
 
-# a push between the head check and the diff read: the diff is not the judged head's
 sreset; export STUB_DIFF_MOVES="$tmp/moved" STUB_PR_JSON_LATER; STUB_PR_JSON_LATER="$(pr_json app/dependabot OPEN "$OTHER" 1)"
 sweep
 check    "5: a head that moves while its diff is read spends no judge" "$(judged)" "0"
@@ -389,7 +362,6 @@ sweep
 check    "5: no open Dependabot PR -> exit 0" "$rc" "0"
 contains "5: no open Dependabot PR summary" "$out" "merged=0 skipped=0"
 
-# --- 6. the tick launches the sweep only when DEPENDABOT_AUTOLAND=on -----------
 TICK="$HERE/../handover/chief-kit/tick.sh"
 # shellcheck disable=SC2016  # the literal tick.sh text, not an expansion
 check    "6: tick.sh gates the sweep on DEPENDABOT_AUTOLAND=on" "$(grep -c '"${DEPENDABOT_AUTOLAND:-off}" = on' "$TICK")" "1"

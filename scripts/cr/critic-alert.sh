@@ -54,9 +54,6 @@ critic_loud_alert() {
     return 0
 }
 
-# One line to the chief's bridge inbox (<bridge root>/consoles/<HIMMEL_CONSOLE_NAME>.md),
-# the path merge-block-alert.sh routes a merge-watch red through; the inbox is
-# appended to only when it already exists. BRIDGE_ROOT is the seam.
 _cra_route_chief() {
     local root file guard_rc=0
     [ -r "$_cra_dir/../lib/merge-block-alert.sh" ] || return 1

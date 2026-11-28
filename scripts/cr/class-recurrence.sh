@@ -45,7 +45,6 @@ RESIDUAL_MIN=3
 PR_MIN=5
 DEFER_MIN=2
 
-# Class -> existing structural-fix epic member that already owns the fix.
 BUILTIN_MEMBERS="eval-tokenizer-split HIMMEL-5061
 hook-adhoc-parse HIMMEL-5061
 gnu-only-utility HIMMEL-5062
@@ -94,7 +93,6 @@ jira_run() {
     node "$(dirname "$common")/scripts/jira/dist/index.js" "$@" </dev/null
 }
 
-# ── merged PRs: fail closed, an unmerged branch must never count ────────────
 if [ -n "$MERGED_FILE" ]; then
     [ -r "$MERGED_FILE" ] || die "merged list not readable: $MERGED_FILE"
     cp "$MERGED_FILE" "$W/merged.txt"
@@ -106,8 +104,6 @@ else
         || die "cannot list merged PRs (pass --merged-file): $(cat "$W/gh.err")"
 fi
 
-# ── ledger arm: pairs that recur in >= PR_MIN merged PRs, >= DEFER_MIN deferring ─
-# out: class <TAB> area <TAB> n_prs <TAB> n_deferred <TAB> prs <TAB> deferred_prs
 LEDGER="$LEDGER" MERGED="$W/merged.txt" DAYS="$DAYS" PR_MIN="$PR_MIN" DEFER_MIN="$DEFER_MIN" node -e '
 const fs = require("fs");
 const e = process.env;
@@ -142,8 +138,6 @@ for (const p of Object.keys(pairs).sort()) {
     console.log([p, v.prs.size, v.def.size, [...v.prs].sort().join(","), [...v.def].sort().join(",")].join("\t"));
 }' >"$W/pairs.tsv" || die "cannot read the ledger: $LEDGER"
 
-# ── residual arm: open `residual` tickets not yet folded, by class-<id> label ──
-# out: class <TAB> key <TAB> title
 if ! jira_run list --project "$PROJECT" --limit 500 --labels \
         --jql "project = ${PROJECT} AND labels = residual AND statusCategory != Done" >"$W/residuals.raw" 2>"$W/err"; then
     echo "class-recurrence: residual lookup failed — fail-closed: $(cat "$W/err")" >&2
@@ -171,7 +165,6 @@ else
     printf '%s\n' "$BUILTIN_MEMBERS" >"$W/members.txt"
 fi
 
-# new tickets this rolling week, whatever their class: the cap is on the trigger, not on a class
 if ! jira_run list --project "$PROJECT" --limit 50 \
         --jql "project = ${PROJECT} AND labels = \"restructure-trigger\" AND created >= -7d" >"$W/week.raw" 2>"$W/err"; then
     echo "class-recurrence: weekly count lookup failed — fail-closed: $(cat "$W/err")" >&2
@@ -181,14 +174,13 @@ new_this_week=$(awk 'NF' "$W/week.raw" | wc -l | tr -d ' ')
 
 filed=0 updated=0 labelled=0 folded=0 capped=0 failed=0
 
-# evidence <class> -> markdown bullets on stdout: the recurring pairs, then a RED row per residual
 evidence() {
     local id="$1"
     awk -F'\t' -v c="$id" '$1 == c { printf "- %s: %s merged PRs (%s), %s deferred (%s)\n", $2, $3, $5, $4, $6 }' "$W/pairs.tsv"
     awk -F'\t' -v c="$id" '$1 == c { printf "- RED: %s %s — shown impossible or covered by the restructure\n", $2, $3 }' "$W/residuals.tsv"
 }
 
-write_ticket_body() {  # <class> <file>
+write_ticket_body() {
     local id="$1" out="$2" ev
     ev="$(evidence "$id")"
     printf '%s\n' \
@@ -215,7 +207,7 @@ write_ticket_body() {  # <class> <file>
         "Class label: restructure-class-${id}. Folded residuals stay open until this merges and proves them." >"$out"
 }
 
-fold_residual() {  # <residual key> <restructure key>
+fold_residual() {
     local r="$1" t="$2"
     if ! jira_run link "$r" "$t" >/dev/null 2>"$W/err"; then echo "  FAILED link $r $t: $(cat "$W/err")" >&2; failed=$((failed+1)); return; fi
     if ! jira_run edit "$r" --add-labels "folded-into-${t}" >/dev/null 2>"$W/err"; then echo "  FAILED label $r: $(cat "$W/err")" >&2; failed=$((failed+1)); return; fi

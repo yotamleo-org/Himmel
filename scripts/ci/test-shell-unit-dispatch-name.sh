@@ -22,8 +22,6 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# The `shell-unit:` job block: from its column-2 key line up to the next
-# column-2 key (comments stripped so a comment can't satisfy a check).
 block="$(awk '/^  shell-unit:$/ {f=1; next} f && /^  [a-zA-Z_-]+:/ {f=0} f' "$CI_YML" | sed 's/[[:space:]][[:space:]]*#.*$//')"
 
 if [ -n "$block" ]; then ok "ci.yml has a shell-unit: job block"
@@ -37,9 +35,6 @@ else
   bad "shell-unit job has no name: override -- its check-run name is the bare job id + matrix value, identical across every trigger event"
 fi
 
-# Behavioural check: evaluate the name expression for the four trigger events
-# this workflow handles and assert the workflow_dispatch name never
-# collides with the pull_request/push/schedule name (the PR's required check).
 if [ -n "$name_expr" ] && python3 - "$name_expr" <<'PY'
 import re, sys
 from types import SimpleNamespace as NS

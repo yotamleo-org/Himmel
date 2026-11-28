@@ -88,44 +88,34 @@ H_BASE=$(branch baseline scripts/guardrails/git-env-baseline.txt '# edit')
 
 plan() { (cd "$SB" && bash "$SB/scripts/ci/pr-plan.sh" "$@" 2>/dev/null); }
 val() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -1; }
-all_is() { # all_is <output> <true|false> — every run_ line has that value
+all_is() {
   printf '%s\n' "$1" | grep '^run_' | grep -qv "=$2\$" && return 1  # pipefail-ok: a few lines of output
   printf '%s\n' "$1" | grep -q '^run_'  # pipefail-ok: a few lines of output
 }
 
-# P1
 out=$(plan "$BASE" "$H_TRUST")
 if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P1 trust path: all gates true, mode full"
 else fail "P1 trust path: $out"; fi
 
-# P2
 out=$(plan "$BASE" "$H_DOCS")
 if all_is "$out" false && [ "$(val "$out" mode)" = impacted ]; then pass "P2 docs-only: all gates false"
 else fail "P2 docs-only: $out"; fi
 
-# P3
 out=$(plan "$BASE" "$H_JIRA")
 if [ "$(val "$out" run_node_suites)" = true ] && [ "$(val "$out" run_jira_cli_smoke)" = true ] \
    && [ "$(val "$out" run_bwk_gate)" = false ] && [ "$(val "$out" run_guardrail_matrices)" = false ]; then
   pass "P3 scripts/jira file: node_suites + jira_cli_smoke only"
 else fail "P3 scripts/jira file: $out"; fi
 
-# P4
 out=$(plan "$BASE" "$H_ODD")
 if all_is "$out" true; then pass "P4 unnamed path: all gates true"
 else fail "P4 unnamed path: $out"; fi
 
-# P4b: the git-env baseline is the data input of
-# check-git-env-scrub.sh; a baseline-only diff must run the job, not skip it.
-# The baseline exists at BASE (a missing file made this plan all-true
-# whatever the gates said), so the branch edits a tracked file and only the
-# gate line can turn git_env_scrub on while docs-only stays all-false.
 out=$(plan "$BASE" "$H_BASE")
 if [ "$(val "$out" run_git_env_scrub)" = true ] && [ "$(val "$out" mode)" = impacted ] \
    && [ "$(val "$out" run_deps_audit)" = false ]; then pass "P4b baseline-only diff runs git_env_scrub and nothing else is all-true"
 else fail "P4b baseline-only diff: $out"; fi
 
-# P5: a base whose tree has no pr-job-gates.txt
 g checkout -q -B noinputs "$PRE"
 mkdir -p "$SB/scripts/ci" "$SB/scripts/cr"
 cp "$SRC_ROOT/scripts/ci/impacted-selection.sh" "$SB/scripts/ci/impacted-selection.sh"
@@ -145,23 +135,19 @@ if all_is "$out" true; then pass "P5 base without inputs file: all gates true"
 else fail "P5 base without inputs file: $out"; fi
 g update-ref refs/remotes/origin/main "$BASE"
 
-# P6
 out=$(plan "$BASE" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef)
 if all_is "$out" true; then pass "P6 unresolvable head: all gates true"
 else fail "P6 unresolvable head: $out"; fi
 
-# P7
 out=$(plan "" "$H_DOCS")
 if all_is "$out" true; then pass "P7 no base: all gates true"
 else fail "P7 no base: $out"; fi
 
-# P8
 out=$(plan "$BASE" "$H_SH")
 if [ "$(val "$out" run_bwk_gate)" = true ] && [ "$(val "$out" run_node_suites)" = false ]; then
   pass "P8 .sh edit: bwk_gate true, node_suites false"
 else fail "P8 .sh edit: $out"; fi
 
-# P10: an invalid regex in the base's list is a broken gate list, not a miss
 g checkout -q -B badre "$BASE"
 printf 'node_suites\t[\n' >> "$SB/scripts/ci/pr-job-gates.txt"
 g commit -q -am "gates list with an invalid regex"
@@ -175,7 +161,6 @@ if all_is "$out" true && [ "$(val "$out" mode)" = full ]; then pass "P10 invalid
 else fail "P10 invalid regex in the list: $out"; fi
 g update-ref refs/remotes/origin/main "$BASE"
 
-# P9: every needs.plan.outputs.run_X the workflow reads is a gate the planner prints
 CI_YML="$SRC_ROOT/.github/workflows/ci.yml"
 want=$(grep -oE 'needs\.plan\.outputs\.run_[a-z_]+' "$CI_YML" | sed 's/.*outputs\.//' | sort -u)
 have=$(grep -oE '^[a-z_]+' "$SRC_ROOT/scripts/ci/pr-job-gates.txt" | grep -v '^benign$' | sed 's/^/run_/' | sort -u)
@@ -183,12 +168,6 @@ missing=$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have"))
 if [ -n "$want" ] && [ -z "$missing" ]; then pass "P9 ci.yml reads only gates the input list defines"
 else fail "P9 ci.yml reads undefined gates: ${missing:-<none read>}"; fi
 
-# A1-A11: gate-completeness audit. A gated job that skips because the diff
-# touched none of its listed paths is only safe if every file its entry suites
-# EXECUTE (the file plus the files it names, one hop, comments stripped) falls in
-# its own gate group or is a trust path (trust paths force every gate true).
-# Regression: claude-startup ran headed-arm-worker.sh and
-# plugin-profiles.mjs, which the group did not name, so it skipped and passed.
 TRACKED="$SB/tracked.txt"
 git -C "$SRC_ROOT" ls-files > "$TRACKED"
 cat > "$SB/refs.awk" <<'AWK'
@@ -220,30 +199,29 @@ BEGIN { while ((getline p < tracked) > 0) T[p] = 1 }
 END { for (k in out) print k }
 AWK
 TRUST_ALT=$(grep -vE '^[[:space:]]*(#|$)' "$SRC_ROOT/scripts/ci/ci-trust-paths.txt" | sed -E 's/.*/(&)/' | paste -sd'|' -)
-audit_closure() { # audit_closure <entries-file> — entries plus the files they name
+audit_closure() {
   awk -v tracked="$TRACKED" -v root="$SRC_ROOT" -f "$SB/refs.awk" "$1" | sort -u
 }
-audit_gap() { # audit_gap <group> <entries-file> — executed files outside the group
+audit_gap() {
   local alt
   alt=$(grep -E "^$1[[:space:]]" "$INPUTS_SRC" | sed -E 's/^[^[:space:]]+[[:space:]]+//; s/.*/(&)/' | paste -sd'|' -)
   if [ -z "$alt" ]; then echo "<group $1 has no gate lines>"; return; fi
   audit_closure "$2" | grep -E '\.(sh|bash|mjs|cjs|json|js|ts|txt|yaml|yml|py|awk)$' \
     | { grep -vE "$alt" || true; } | { grep -vE "$TRUST_ALT" || true; } | { grep -v '^\.github/' || true; }
 }
-audit_case() { # audit_case <label> <group> <entries-file>
+audit_case() {
   local gap
   gap=$(audit_gap "$2" "$3" | head -8 | paste -sd' ' -)
   if [ -z "$gap" ]; then pass "$1 gate $2 covers every file its suites execute"
   else fail "$1 gate $2 misses executed files: $gap"; fi
 }
-tests_under() { # tests_under <ERE of dirs> — tracked test files under those dirs
+tests_under() {
   grep -E "^($1)/" "$TRACKED" | grep -E '(\.test\.|\.spec\.|/tests?/|/test-[^/]*$)' | grep -E '\.(ts|js|mjs|sh)$' || true  # pipefail-ok: filtered listing
 }
 EF="$SB/entries.txt"
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh scripts/testing/test-claude-mock-turn.sh \
   scripts/testing/test-mock-consult-sandbox.sh scripts/testing/test-mock-hook-smoke.sh \
   scripts/testing/test-mock-hook-live-turn.sh > "$EF"
-# A1 (claude_startup) is gone: the job is ungated.
 printf '%s\n' scripts/hooks/check-guardrail-matrices.sh > "$EF"
 audit_case A2 guardrail_matrices "$EF"
 printf '%s\n' scripts/guardrails/check-git-env-scrub.sh > "$EF"
@@ -255,23 +233,13 @@ printf '%s\n' scripts/hooks/check-lockfile-integrity.sh scripts/hooks/check-uv-l
 audit_case A5 deps_audit "$EF"
 printf '%s\n' scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh > "$EF"
 audit_case A6 plugin_version_bump "$EF"
-# A7 (lint) is gone: the job is ungated.
-# A8 (lanes_and_trust) is gone: the job is ungated. The A8 test below
-# pins that no gate group or ci.yml output brings it back.
 tests_under 'scripts/jira|scripts/bitbucket|scripts/himmel-run|scripts/ci-orchestrator|plugins/himmel-gh|plugins/himmel-jira|marketplace/plugins/himmel-bus|marketplace/plugins/luna-mcp' > "$EF"
 audit_case A9 node_suites "$EF"
-# A10 (bun_suites) is gone: the job is ungated.
-# A11 control: the audit sees the one-hop reference the judge found (a vacuous
-# closure would pass every A case above).
 printf '%s\n' scripts/testing/test-fakekey-claude-startup.sh > "$EF"
 if audit_closure "$EF" | grep -qx 'scripts/lanes/plugin-profiles.mjs'; then
   pass "A11 audit closure reaches scripts/lanes/plugin-profiles.mjs from test-fakekey-claude-startup.sh"
 else fail "A11 audit closure missed a known reference (vacuous audit)"; fi
-# A8: structural pin. Jobs whose suites glob or run files no
-# gate group can enumerate stay ungated: parse each job's block in ci.yml for a
-# plan dependency or an if: on the plan outputs, and require no gate group of
-# their old name and no run_<group> plan output.
-job_block() { # job_block <job> — the lines of one top-level job in ci.yml
+job_block() {
   awk -v j="  $1:" '$0 == j { on = 1; next } on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { exit } on { print }' "$CI_YML"
 }
 plan_gated() { grep -qE 'needs:[[:space:]]*(\[[^]]*)?plan|needs\.plan'; }
@@ -287,8 +255,6 @@ for pair in lanes-and-trust-suites:lanes_and_trust lint:lint claude-startup:clau
   else pass "A8 job $job is ungated"; fi
 done
 
-# S1-S5: scripts/ci/shard-has-work.sh against a stub run-shell-tests.sh whose
-# --list output STUB_MODE picks (the real selector is covered by its own suite).
 SHW="$SB/shw"
 mkdir -p "$SHW"
 cp "$SRC_ROOT/scripts/ci/shard-has-work.sh" "$SHW/shard-has-work.sh"
@@ -304,7 +270,7 @@ case "$STUB_MODE" in
 esac
 STUB
 shw() { STUB_MODE="$1" bash "$SHW/shard-has-work.sh" 1/8 . 2>/dev/null; }
-s_case() { # s_case <label> <mode> <expected>
+s_case() {
   got=$(shw "$2")
   if [ "$got" = "$3" ]; then pass "$1: $3"; else fail "$1 got: $got"; fi
 }
@@ -313,7 +279,6 @@ s_case "S2 a [RUN ] line" run has_work=true
 s_case "S3 --list failure (fail closed)" fail has_work=true
 s_case "S4 no summary footer (fail closed)" nofooter has_work=true
 s_case "S5 listing over 64 KiB with an early [RUN ]" big has_work=true
-# S6: runner args after the root reach the --list that decides the shard.
 ARGS_OUT="$SHW/args.out" STUB_MODE=args bash "$SHW/shard-has-work.sh" 1/8 /some/root -- --impacted a..b >/dev/null 2>&1
 if [ "$(cat "$SHW/args.out" 2>/dev/null)" = "--list --shard 1/8 --impacted a..b /some/root" ]; then pass "S6 runner args reach the --list"; else fail "S6 got: $(cat "$SHW/args.out" 2>/dev/null)"; fi
 ARGS_OUT="$SHW/args.out" STUB_MODE=args bash "$SHW/shard-has-work.sh" 1/8 >/dev/null 2>&1

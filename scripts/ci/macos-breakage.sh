@@ -42,27 +42,17 @@ die() { echo "macos-breakage: $*" >&2; exit 2; }
 
 cmd_suites_from_logs() {
   local dir="${1:?suites-from-logs <dir>}"
-  # Run-shell-tests writes .run-complete only when its suite loop ran
-  # to the end. Without it the logs are a killed shard's partial set: emit no
-  # report (rc 3) so `summary` flags the shard infra_suspect instead of reading
-  # the suites it never ran as green.
   if [ ! -f "$dir/.run-complete" ]; then
     echo "macos-breakage: $dir has no .run-complete sentinel (run killed mid-loop?): no report" >&2
     return 3
   fi
-  # run-shell-tests' own self-tests leave fixture logs (test-127-3.sh,
-  # test-slowpoke.sh) in FAIL_LOG_DIR; keep only git-tracked test-*.sh suites so
-  # they do not count as reds. Dropped names go to stderr (count + names).
   local tracked decoded name kept="" dropped="" ndrop=0
-  # list from this script's own checkout root, not the caller's cwd (a subdir
-  # would yield cwd-relative paths); an unreadable index must not read as "no reds"
   tracked="$(git -C "$(dirname "$0")/../.." ls-files)" || die "suites-from-logs: git ls-files failed"
   # shellcheck disable=SC2012 # names are run-shell-tests' escaped suite paths (alnum + _), never odd bytes
   decoded="$(ls "$dir" 2>/dev/null | sed -n -e 's/\.log$//p' | sed -e 's/_s/\//g' -e 's/_u/_/g' | sort)"
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     case "${name##*/}" in test-*.sh) ;; *) name="" ;; esac
-    # here-string, not a pipe: grep -q exiting early would SIGPIPE printf and fail under pipefail
     if [ -n "$name" ] && grep -Fxq -- "$name" <<<"$tracked"; then
       kept="$kept$name"$'\n'
     else
@@ -141,10 +131,6 @@ cmd_record() {
     "| \(.run_id) | \(.head_sha[0:9]) | \(if .prev_head_sha then .prev_head_sha[0:9] else "baseline" end) | \(.shards_result)\(if .infra_suspect then " (infra suspect: incomplete shard reports)" else "" end) | \(.failed | length) | \(if (.new_breakages | length) > 0 then (.new_breakages | join(", ")) else "none" end) |"' "$out"
 }
 
-# Downloads the record of one run into <dir>/record.json.
-# rc 0 = fetched, 1 = the run has no unexpired record, 2 = the lookup or the
-# download itself failed (auth, network, API). Callers fail closed on 2 and
-# never read it as "no record".
 fetch_record() {
   local repo="$1" id="$2" dir="$3" found
   mkdir -p "$dir"
@@ -156,7 +142,6 @@ fetch_record() {
 
 list_run_ids() {
   local repo="$1" limit="$2"
-  # main only: a feature-branch dispatch must not become main's predecessor.
   gh run list --workflow "$WORKFLOW" -R "$repo" --branch "${MACOS_BREAKAGE_BRANCH:-main}" --status completed --limit "$limit" \
     --json databaseId,headSha --jq '.[].databaseId'
 }
@@ -178,13 +163,11 @@ cmd_prev_record() {
   tmp="$(tmpdir)" || die "mktemp failed"
   ids="$(list_run_ids "$repo" 30)" || { rm -rf "$tmp"; die "prev-record: gh run list failed"; }
   for id in $ids; do
-    # only runs before this one: a rerun of an older run must not pick a newer predecessor
     [ "$id" -ge "$run_id" ] && continue
     rc=0
     fetch_record "$repo" "$id" "$tmp/$id" || rc=$?
     [ "$rc" = 1 ] && continue
     [ "$rc" = 0 ] || { rm -rf "$tmp"; die "prev-record: could not read the record of run $id"; }
-    # skip an incomplete predecessor: suites missing from its report would read as green
     if jq -e '.infra_suspect | not' "$tmp/$id/record.json" >/dev/null 2>&1; then
       cp "$tmp/$id/record.json" "$dest" || { rm -rf "$tmp"; die "prev-record: could not write $dest"; }
       rm -rf "$tmp"

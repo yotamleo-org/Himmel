@@ -99,7 +99,6 @@
 #   stderr). Panel exit 6 (a refusal to certify) gets its own note
 #   instead of the all-critics-failed text.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
@@ -130,7 +129,6 @@ BRANCH=""
 PR=""
 CONTEXT_FILE=""
 FULL=0
-# The context file a later round builds for itself, removed on every exit.
 ctx_tmp=""
 trap '[ -z "$ctx_tmp" ] || rm -f "$ctx_tmp"' EXIT
 while [ $# -gt 0 ]; do
@@ -145,12 +143,9 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { echo "panel-first-pass: --pr requires a PR number" >&2; exit 2; }
             PR="$2"; shift 2 ;;
         --context-file)
-            # Code beyond the diff for every critic (critic-first-pass.sh
-            # --context-file); forwarded to critic-panel.sh as given.
             [ $# -ge 2 ] || { echo "panel-first-pass: --context-file requires a file" >&2; exit 2; }
             CONTEXT_FILE="$2"; shift 2 ;;
         --full)
-            # Rounds 1-3 review the whole branch (an outside PR); never lifts the cap.
             FULL=1; shift ;;
         *)
             echo "panel-first-pass: unknown arg: $1" >&2; exit 2 ;;
@@ -162,15 +157,11 @@ if [ -n "$CONTEXT_FILE" ] && { [ ! -f "$CONTEXT_FILE" ] || [ ! -r "$CONTEXT_FILE
 fi
 [ -n "$HEAD_SHA" ] || { echo "panel-first-pass: --head is required (step 1's captured SHA)" >&2; exit 2; }
 [ -n "$BRANCH" ]   || { echo "panel-first-pass: --branch is required (step 1's captured branch)" >&2; exit 2; }
-# the round counter and ledger are per-branch shared state; only
-# the branch checked out in cwd may be written (review-round.sh refuses too).
 if [ -n "$PR" ]; then
-    # An outside PR's branch is never checked out: its head is the fetched ref, which --head must equal.
     if ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
         echo "panel-first-pass: --pr needs a plain PR number and a full 40-hex --head" >&2
         exit 2
     fi
-    # The branch is substituted as a literal into later fences and echoed in messages: keep it to the safe alphabet.
     if [[ "$BRANCH" =~ [^A-Za-z0-9._/+-] ]] || ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
         echo "panel-first-pass: --branch is outside the safe alphabet [A-Za-z0-9._/+-] or is not a branch name. Nothing was reviewed and nothing was recorded." >&2
         exit 2
@@ -185,7 +176,6 @@ if [ -n "$PR" ]; then
         echo "panel-first-pass ABORT - --branch collides with a local branch of this repo (names compared without case), or the local branches cannot be listed, and the ledger keys on that name; use the maintainer takeover instead. Nothing was reviewed and nothing was recorded." >&2
         exit 7
     fi
-    # A panel that cannot pin to the ref would verify the live checkout instead and certify the wrong tree.
     pin_probe_err="$(printf 'pin-probe\n' | bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --branch pin-probe --pin-ref refs/himmel/outside/0..0 2>&1 >/dev/null)"
     pin_probe_rc=$?
     case "$pin_probe_err" in *"REFUSING --pin-ref"*) ;; *) pin_probe_rc=1 ;; esac
@@ -206,28 +196,14 @@ else
     fi
 fi
 
-# validate the INPUT PIN before any git command consumes it.
-# A --head naming no commit in this repo is a CALLER error, not a reviewer
-# outage, and the two are indistinguishable downstream: `git diff
-# <base>...<bad-head>` fails rc=128, the fail-open branch below reports
-# "critic panel unavailable - claude-only review", and the run exits 0 in
-# under a second having reviewed nothing. A session that trusts rc=0 then
-# records a claude-only round and clears the marker. An unresolvable pin is
-# a stronger failure than the MISMATCH critic-panel.sh reports at exit 7, so
-# it takes the same exit: ABORT, never a degrade. This runs BEFORE the diff,
-# so it never competes with the rc=128 fail-open, which keeps its own job
-# (a diff that fails for some reason OTHER than an unresolvable pin).
 if ! git rev-parse --verify --quiet "$HEAD_SHA^{commit}" >/dev/null 2>&1; then
     echo "panel-first-pass ABORT - --head $HEAD_SHA does not resolve to a commit in this repo. This is an input-pin failure, NOT a critic outage: nothing was reviewed and nothing was recorded. Re-check the SHA step 1 printed (never expand a short hash by hand) and re-run /pr-check from step 1." >&2
     exit 7
 fi
 
-# Resolve the protected default (main OR master) for the diff base.
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
 if [ -n "$PR" ]; then
-    # The base is the PR's own base branch as the forge names it, and the diff base the merge base of
-    # that branch with the fetched PR ref (the one helper the security audit uses too).
     # shellcheck source=scripts/lib/timeout-bin.sh
     # shellcheck disable=SC1091
     . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
@@ -240,7 +216,6 @@ if [ -n "$PR" ]; then
     case "$pr_names" in
         *$'\n'*) db="${pr_names%%$'\n'*}"; pr_head_name="${pr_names#*$'\n'}" ;;
     esac
-    # The ledger rows are keyed on --branch, so it must be the branch the forge names for this PR.
     if [ -n "$pr_head_name" ] && [ "$pr_head_name" != "$BRANCH" ]; then
         echo "panel-first-pass ABORT - --branch is not PR #$PR's headRefName as the forge names it. Nothing was reviewed and nothing was recorded." >&2
         exit 7
@@ -259,10 +234,6 @@ if [ -n "$PR" ]; then
     fi
 else
 db=$(. "$HIMMEL_ROOT/scripts/guardrails/lib.sh" 2>/dev/null && default_branch || echo main)
-# Fetch ONCE at the start of the row, then capture the BASE commit through the
-# shared origin-first resolver. A repository with no origin falls
-# back to its local branch; a repository that HAS origin must not silently
-# certify a stale cached ref when the refresh itself failed.
 review_root="$(git rev-parse --show-toplevel 2>/dev/null)" || review_root=""
 if [ -z "$review_root" ] || ! cr_fetch_base "$review_root" "$db"; then
     echo "panel-first-pass ABORT - could not fetch origin/$db, so the current diff base cannot be pinned safely. Nothing was reviewed and nothing was recorded. Re-run /pr-check from step 1." >&2
@@ -275,15 +246,8 @@ if [ -z "$db_sha" ]; then
     exit 7
 fi
 fi
-echo "captured diff base: $db ($db_sha)"   # carry this literal into step 3.2
+echo "captured diff base: $db ($db_sha)"
 
-# load CR_PROFILE from the PRIMARY checkout's .env (a live process
-# env var wins) so /pr-check honours it DETERMINISTICALLY - even from a
-# worktree, where the gitignored .env is not present (load_dotenv resolves the
-# primary checkout via git-common-dir). We do NOT hand-compute a tier filter:
-# the panel derives its tiers from CR_PROFILE itself and treats it as
-# authoritative (closes the free-only drift). Just export CR_PROFILE and
-# honour the none skip below.
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HIMMEL_ROOT/scripts/lib/load-dotenv.sh"
@@ -291,18 +255,12 @@ load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" CR_PROFILE || tr
 export CR_PROFILE
 
 diff_rc=0
-# review the SHA the ledger will certify, not live HEAD.
-# --head "$HEAD_SHA" plus --branch "$BRANCH" on the panel below make a moved
-# checkout a REFUSAL (exit 7) instead of a silently-wrong review.
-# Diff from the CAPTURED base SHA, not the live $db name: $db
-# stays the operator-visible name in messages.
 diff_range="$db_sha...$HEAD_SHA"
 scoped_from=""
 scope_kind=""
 round_note=""
 diff_out=$(git diff "$diff_range") || diff_rc=$?
-# Bytes the critics count in a diff: they measure the diff text plus one trailing newline.
-pr_over_cap() { # diff text: sets pr_diff_bytes and pr_cap; true when over the cap
+pr_over_cap() {
     pr_cap="${CRITIC_FIRST_PASS_CAP_BYTES:-204800}"
     case "$pr_cap" in ''|*[!0-9]*) pr_cap=204800 ;; esac
     pr_diff_bytes="$(printf '%s\n' "$1" | wc -c | tr -d ' ')"
@@ -313,15 +271,10 @@ pr_over_cap_abort() {
     exit 7
 }
 if [ -n "$PR" ] && [ "$diff_rc" -eq 0 ]; then
-    # The critics read only the first cap bytes of a diff: a full-scope row over a longer one would certify text nobody read.
     if pr_over_cap "$diff_out"; then pr_over_cap_abort; fi
 fi
-panel_avail_lines=""   # "panel-availability: <slug> ok|unavailable (rc=N)" lines
-panel_findings=""      # the merged findings block
-# elapsed tell: a real panel round takes ~2 minutes, so an empty
-# findings block that arrived in ~0s is a bad pin or an outage, never a clean
-# review. Only meaningful once the panel was actually INVOKED - the skip paths
-# (CR_PROFILE=none, empty diff) legitimately return instantly.
+panel_avail_lines=""
+panel_findings=""
 panel_ran=0
 panel_t0=$SECONDS
 
@@ -340,11 +293,9 @@ ceilings_header() {
 }
 
 if [ "${CR_PROFILE:-}" = "none" ]; then
-    # Explicit claude-only opt-out. Skip panel.
     echo "claude-only review (CR_PROFILE=none)"
     ceilings_header
 elif [ "$diff_rc" -ne 0 ]; then
-    # git itself failed - treat as panel unavailable, not empty-diff skip.
     echo "critic panel unavailable - claude-only review (git diff failed rc=$diff_rc: $diff_out)" >&2
     ceilings_header
 elif [ -z "$diff_out" ]; then
@@ -352,7 +303,6 @@ elif [ -z "$diff_out" ]; then
     ceilings_header
 else
     if [ -n "$PR" ]; then
-        # Authorization first: a refused author must leave no preflight row. This only asks; start --pr below decides again.
         pr_auth_rc=0
         bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" check --pr "$PR" --head "$HEAD_SHA" >/dev/null || pr_auth_rc=$?
         if [ "$pr_auth_rc" -ne 0 ]; then
@@ -360,11 +310,6 @@ else
             exit 5
         fi
     fi
-    # step 2.8 is structural: a branch with no preflight row gets the
-    # known-findings pass run (and, when clean, recorded) before a score row
-    # can exist. Open hits cannot be closed here, so they stop the run
-    # with the commands that close them. clear-review-marker.sh gate 4e stays
-    # the backstop.
     pf_ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl" # swallow-ok: a failed rev-parse names no ledger, so the preflight runs and ledger-append refuses (exit 9)
     pf_found=0
     if [ -n "$PR" ]; then
@@ -393,7 +338,6 @@ else
         fi
     fi
     if [ -n "$PR" ]; then
-        # review-round.sh start --pr authorizes the PR itself and owns the cap; it takes no base.
         review_round="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" start --pr "$PR" --head "$HEAD_SHA")"
         round_rc=$?
         if [ "$round_rc" -eq 5 ]; then
@@ -419,8 +363,6 @@ else
         echo "panel-first-pass ABORT - could not persist the review round for $BRANCH (rc=$round_rc). Nothing was reviewed." >&2
         exit "$round_rc"
     fi
-    # give_back <rc>: an abort from here on reviewed nothing, so the round
-    # just started is given back before the exit.
     give_back() {
         if [ -n "$PR" ]; then
             gb_args=(--pr "$PR" --head "$HEAD_SHA")
@@ -500,19 +442,11 @@ else
     ceilings_header
     panel_ran=1
     panel_tmp=$(mktemp -t cr-panel-avail.XXXXXX)
-    # CR_USAGE_LOG=1: each critic logs a chars/4 ESTIMATED usage
-    # ledger record. No CRITIC_PANEL_TIERS here: the panel
-    # resolves tiers from the exported CR_PROFILE.
-    # --pr: the seam critic-first-pass.sh already honours carries the PR's branch, head and number.
     [ -z "$PR" ] || export CR_TARGET_BRANCH="$BRANCH" CR_TARGET_HEAD="$HEAD_SHA" CR_TARGET_PR="$PR" CR_TRIVIALITY_OVERRIDE=full
     panel_findings=$(printf '%s' "$diff_out" | CR_USAGE_LOG=1 CR_REVIEW_ROUND="$review_round" bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --head "$HEAD_SHA" --branch "$BRANCH" ${PR:+--pin-ref "refs/himmel/outside/$PR"} --base "$db" --base-sha "$db_sha" --context-file "$CONTEXT_FILE" 2>"$panel_tmp")
     panel_rc=$?
     panel_avail_lines=$(cat "$panel_tmp"); rm -f "$panel_tmp"
     if [ "$panel_rc" -eq 7 ]; then
-        # the checkout or the base branch moved
-        # since step 1. Every later step is keyed to the captured
-        # branch/SHA/base, so continuing would certify a review of code
-        # nobody reviewed. ABORT the whole run; do NOT degrade to claude-only.
         cat >&2 <<'PINABORT'
 /pr-check ABORT - critic-panel.sh exit 7: the checkout or the diff base moved since
 step 1, so the review inputs no longer match the branch/SHA/base the ledger would
@@ -522,21 +456,8 @@ PINABORT
         give_back 7
     fi
     if [ "$panel_rc" -ne 0 ]; then
-        # rc=1 collapses two causes: a genuine all-critics-failed panel, OR
-        # (in an rtk-proxied environment) the plain `git diff` above returning
-        # a stat summary instead of a unified diff, which critic-panel.sh
-        # rejects as "no valid diff" and exits 1 on. Re-fetch the diff through
-        # the rtk proxy and retry the panel ONCE before falling back. The
-        # retry's output REPLACES (overwrites, not appends) both
-        # panel_findings and panel_avail_lines from the first attempt, so a
-        # stale first-attempt availability line can never leak into the
-        # aggregate. rc=1 after the retry still degrades to claude-only,
-        # loudly (same fail-open contract as below). Only rc=1 retries: an
-        # exit-6 refusal is not a diff problem, and a retry would overwrite it.
         if [ "$panel_rc" -eq 1 ] && command -v rtk >/dev/null 2>&1; then
-            # Same captured-base rule as the first attempt.
             retry_diff=$(rtk proxy git diff "$diff_range" 2>/dev/null) || retry_diff=""
-            # the retry diff is a second diff the panel would read: measure it like the first
             if [ -n "$PR" ] && [ -n "$retry_diff" ] && pr_over_cap "$retry_diff"; then
                 echo "panel-first-pass ABORT - PR #$PR's rtk retry diff is $pr_diff_bytes bytes, over the $pr_cap-byte cap the critics read. Nothing was reviewed; the round this run started stays counted (an over-cap PR goes to a maintainer takeover)." >&2
                 exit 7
@@ -546,11 +467,6 @@ PINABORT
                 panel_findings=$(printf '%s' "$retry_diff" | CR_USAGE_LOG=1 CR_REVIEW_ROUND="$review_round" bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --head "$HEAD_SHA" --branch "$BRANCH" ${PR:+--pin-ref "refs/himmel/outside/$PR"} --base "$db" --base-sha "$db_sha" --context-file "$CONTEXT_FILE" 2>"$retry_tmp")
                 panel_rc=$?
                 panel_avail_lines=$(cat "$retry_tmp"); rm -f "$retry_tmp"
-                # The retry is a SECOND panel invocation, so it has its own
-                # pin window: the checkout can move between the first attempt
-                # and this one. Without this check a retry-time exit 7 falls
-                # through to the fail-open branch below and certifies stale
-                # inputs.
                 if [ "$panel_rc" -eq 7 ]; then
                     cat >&2 <<'PINABORTRETRY'
 /pr-check ABORT - critic-panel.sh exit 7 on the rtk retry: the checkout or the
@@ -563,12 +479,7 @@ PINABORTRETRY
             fi
         fi
         if [ "$panel_rc" -ne 0 ]; then
-            # rc=1 after retry (or rtk absent / retry-diff empty) - fail-open.
             if [ "$panel_rc" -eq 6 ]; then
-                # exit 6 is a deliberate fail-closed refusal, not
-                # a failed panel. The panel recorded certify-refused on the
-                # ledger, so clear-review-marker.sh holds this SHA closed. If that
-                # write failed there is nothing to hold, so ABORT instead.
                 case "$panel_avail_lines" in
                 *"could not record certify-refused"*)
                     echo "/pr-check ABORT - critic-panel.sh exit 6 and the refusal could not be recorded on the CR ledger, so nothing would hold the CR marker closed. Fix the ledger path and re-run /pr-check from step 1." >&2
@@ -577,8 +488,6 @@ PINABORTRETRY
                 esac
                 echo "critic panel REFUSED to certify this run (exit 6: the citation-guard digest could not be computed - fix sha256sum/shasum) - claude-only review; the CR marker stays held at this SHA until the panel is re-run on a new HEAD" >&2
             elif [ "$panel_rc" -eq 2 ]; then
-                # exit 2 is a usage error or a mktemp failure, not a failed
-                # critic: name the cause the panel printed.
                 case "$panel_avail_lines" in
                 *"mktemp failed"*)
                     echo "critic panel unavailable (exit 2: critic-panel: mktemp failed - check free space in TMPDIR) - claude-only review" >&2
@@ -598,12 +507,6 @@ PINABORTRETRY
     fi
 fi
 
-# write_round_scope <source> <pr>: one round-scope row for a run whose panel
-# ran and exited 0, read from the final diff range: full exactly when it is the
-# captured base...HEAD, otherwise delta from the range's left side. A claude-only
-# fallback (panel rc 1, 2 or 6) writes no row. It decides nothing about which
-# critics answered (item 4 owns that). A failed write is reported and leaves no
-# row, so ready-check item 16 refuses that head.
 write_round_scope() {
     [ "$panel_ran" -eq 1 ] && [ "${panel_rc:-1}" -eq 0 ] || return 0
     wrs_source="$1" wrs_pr="$2"
@@ -636,22 +539,12 @@ if [ "$tag_round" -eq 1 ] && [ -n "$panel_findings" ]; then
     fi
 fi
 
-# Surface the captured availability lines to our own stderr
-# step 4.5 records these): this script's process exits when it returns, so -
-# unlike the original inline fence, whose shell variables lived on for later
-# fences in the same session - the calling session can only carry
-# panel_avail_lines forward by reading it here.
 [ -n "$panel_avail_lines" ] && printf '%s\n' "$panel_avail_lines" >&2
 
-# elapsed tell next to the availability rows, so a reader who
-# sees an empty findings block also sees how long it took to produce one.
 if [ "$panel_ran" -eq 1 ] && [ -z "$panel_findings" ]; then
     echo "panel-elapsed: $((SECONDS - panel_t0))s with an EMPTY findings block (a real round is ~2min; a sub-second empty round means the panel did not review anything)" >&2
 fi
 
-# Surface $panel_findings on stdout (same pattern as $codex_findings in 3.1 /
-# $coderabbit_findings in 3.2) so the orchestrating session can carry it into
-# step 3.2 phase A and adjudicate it before the conservation decision.
 if [ -n "$panel_findings" ]; then
     printf '%s\n' "$panel_findings"
 fi

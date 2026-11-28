@@ -76,7 +76,6 @@ fi
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty fails closed on the next line
 [ -n "$common" ] || { echo "dependabot-go: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 
-# sweep_one <pr> <head> <auto-merge on: true|false> - merge when every guard holds; 0 = merged
 sweep_one() {
     local pr="$1" sha="$2" qid q jout state buckets now row gate grc=0 judged="$common/dependabot-judged"
     skip() { echo "dependabot-go sweep: #$pr skipped - $*"; }
@@ -85,7 +84,6 @@ sweep_one() {
     bash "$0" "$pr" "$sha" --check || { skip "not a dependency-only Dependabot PR at $sha"; return 1; }
     state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
     [ "$state" = "CLEAN $sha" ] || { skip "GitHub reports '${state:-unreadable}', not CLEAN at $sha"; return 1; }
-    # gh exits 1 on a failed check and 8 on a pending one: only exit 0 with every bucket pass arms
     buckets=$("$GH" pr checks "$pr" --required --json bucket --jq '.[].bucket' 2>/dev/null) || { skip "a required check is not pass"; return 1; }  # swallow-ok: a failed read refuses here, never a value
     if [ -z "$buckets" ] || grep -qvx pass <<<"$buckets"; then
         skip "a required check is not pass"; return 1
@@ -98,15 +96,11 @@ sweep_one() {
             printf 'Rule GO only if the diff is a plain version bump: changed versions, hashes, integrity and resolved URLs on the same registry. Rule NO-GO for a new or changed install script or lifecycle hook, a git, URL, file or tarball dependency, a new registry or index URL, a new package that is not a transitive of the bumped one, or anything you cannot account for.\n\n'
             "$GH" pr diff "$pr" 2>/dev/null || echo "DIFF-UNREADABLE"
         } > "$q"
-        # the diff is read from the PR, not the head: a head that moved since is not the head judged
         now=$("$GH" pr view "$pr" --json headRefOid 2>/dev/null | jq -r '.headRefOid // empty' 2>/dev/null) || now=""  # swallow-ok: empty fails the equality below
         [ "$now" = "$sha" ] || { rm -f "$q"; skip "the head moved to '${now:-unknown}' while its diff was read"; return 1; }
         if grep -qx DIFF-UNREADABLE "$q" || [ "$(wc -c < "$q")" -gt 60000 ]; then
             rm -f "$q"; skip "the diff is unreadable or too big for one judge question"; return 1
         fi
-        # claimed before the call by one atomic mkdir, so sweeps sharing this ledger pay one judge
-        # spend per head; a call that records no verdict releases the claim once, so a lane that is
-        # down for one sweep does not park the head, and one that keeps failing is not paid every tick
         { mkdir -p "$judged" && mkdir "$judged/$qid"; } 2>/dev/null || { rm -f "$q"; skip "the head is claimed by another sweep or the claim cannot be made"; return 1; }  # swallow-ok: a failed claim refuses here
         if ! jout=$(bash "${DEPENDABOT_JUDGE_CALL:-$ANCHOR/scripts/api-lane/judge-call.sh}" --qid "$qid" --pr "$pr" --head "$sha" --question-file "$q" \
             --model claude-sonnet-5-5 --max-budget-usd 0.50 --effort medium --timeout 600 --judge dbot-judge 2>&1); then
@@ -123,8 +117,6 @@ sweep_one() {
     bash "$0" "$pr" "$sha" --judge "$qid" || { skip "no dependabot-go row (judge $qid)"; return 1; }
     row=$(jq -cR --arg h "$sha" --argjson p "$pr" 'fromjson? | select(.kind == "dependabot-go" and .head == $h and .pr == $p and .status == "ok")' "$common/cr-critic-scores.jsonl" 2>/dev/null) || row=""  # swallow-ok: an unreadable ledger reads as no row and refuses below
     [ -n "$row" ] || { skip "the dependabot-go row is not in the ledger"; return 1; }
-    # the CR merge gate every other merge passes: it reads the row above for the hard reviewers,
-    # and holds on an open CodeRabbit thread or outside-diff finding; unattended, only rc 0 merges
     gate=$(cr_merge_gate "$pr") || grc=$?
     [ "$grc" -eq 0 ] || { skip "the CR merge gate did not allow the merge (rc=$grc): ${gate%%$'\n'*}"; return 1; }
     "$GH" pr merge "$pr" --squash --match-head-commit "$sha" >/dev/null 2>&1 || { skip "GitHub refused the merge"; return 1; }
@@ -143,7 +135,6 @@ if [ "$MODE" = sweep ]; then
     merged=0 skipped=0
     while read -r n h a; do
         [ -n "$n" ] || continue
-        # stdin is the PR list: a judge that reads stdin (claude -p does) would swallow the rest
         if sweep_one "$n" "$h" "$a" 2>&1 </dev/null; then merged=$((merged + 1)); else skipped=$((skipped + 1)); fi
     done <<EOF
 $list
@@ -164,7 +155,6 @@ esac
 want=$(printf '%s' "$pr_json" | jq -r '.changedFiles // empty' 2>/dev/null) || want=""  # swallow-ok: empty fails the count check
 nwo=$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || nwo=""  # swallow-ok: empty fails closed on the next line
 [ -n "$nwo" ] || refuse "cannot resolve the repository"
-# every changed name (counted against changedFiles) and each rename's old name; same name pattern as ready-check.sh dep_pr_generated
 files=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || refuse "cannot read PR #$PR's files"  # swallow-ok: rc is checked, an unreadable list refuses
 prev=$("$GH" api --paginate "repos/$nwo/pulls/$PR/files" --jq '.[].previous_filename // empty' 2>/dev/null) || refuse "cannot read PR #$PR's renamed paths"  # swallow-ok: rc is checked, an unreadable list refuses
 [ -n "$files" ] || refuse "PR #$PR lists no changed files"
@@ -187,7 +177,6 @@ fi
 [ -n "$ROOT" ] || refuse "cannot resolve the handover root to read judge $QID's verdict"
 why=$(go_trust_verdict "$ROOT" "$QID" "$SHA" "$ANCHOR" "$PR") || refuse "judge $QID has no signed GO for this head: $why"
 
-# the files were read after the head check; a head that moved since is not the head the GO signed
 now=$("$GH" pr view "$PR" --json headRefOid 2>/dev/null | jq -r '.headRefOid // empty' 2>/dev/null) || now=""  # swallow-ok: empty fails the equality below
 [ "$now" = "$SHA" ] || refuse "PR #$PR's head moved to '${now:-unknown}' while its files were read"
 
