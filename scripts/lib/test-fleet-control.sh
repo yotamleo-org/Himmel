@@ -16,7 +16,7 @@ mkdir -p "$tmp/bucket"
 m="$tmp/bucket/chief.fleet.json"
 a="$tmp/bucket/fleet-control.json"
 check 'missing manifest reads paused' missing:paused "$(mode "$m")"
-run add "$m" /scratch/HIMMEL-1-N1-worker.md --lane api || exit 1
+run add "$m" /scratch/ACME-1-N1-worker.md --lane api || exit 1
 check 'legacy manifest is unbound and paused' unbound:paused "$(mode "$m")"
 run control init "$m" --target 1; rc=$?
 check 'init creates paused binding' 0 "$rc"

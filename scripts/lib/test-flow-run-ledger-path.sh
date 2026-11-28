@@ -43,7 +43,7 @@ else
 fi
 
 echo
-echo "== HIMMEL-2241 suite-marker quarantine =="
+echo "== suite-marker quarantine =="
 q_home="$out/q-home"
 q_tmp="$tmp/q-tmp"
 mkdir -p "$q_home" "$q_tmp"
@@ -103,7 +103,7 @@ else
 fi
 
 echo
-echo "== HIMMEL-2687 quarantine net: ledger outside the suite temp root =="
+echo "== quarantine net: ledger outside the suite temp root =="
 a_tmp="$tmp/a-tmp"; a_home="$tmp/a-home"; a_out="$out/a-operator/flow-runs.jsonl"
 mkdir -p "$a_tmp" "$a_home"
 a_err="$tmp/a-err.txt"

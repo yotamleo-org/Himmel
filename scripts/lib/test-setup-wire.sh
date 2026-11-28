@@ -57,7 +57,7 @@ check "SC8 rtk still single"      "$(jq -r '[.hooks.PreToolUse[].hooks[].command
 
 aa="$repo_root/scripts/hooks/auto-approve-safe-bash.sh"
 outdir="$td/somewhere-else"; mkdir -p "$outdir"
-sc2_in="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"node $repo_root/scripts/jira/dist/index.js transition HIMMEL-1 Done\"}}"
+sc2_in="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"node $repo_root/scripts/jira/dist/index.js transition ACME-1 Done\"}}"
 sc2_out=$(cd "$outdir" && printf '%s' "$sc2_in" | bash "$aa" 2>/dev/null)
 printf '%s' "$sc2_out" | grep -q '"permissionDecision"[: ]*"allow"' \
   && check "SC2 out-of-repo jira call auto-approved" yes yes \

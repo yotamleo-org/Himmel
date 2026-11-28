@@ -193,17 +193,17 @@ fi
 
 ROOT8A="$TMP/layout-a/handovers"
 ROOT8B="$TMP/layout-b/handovers"
-mkdir -p "$ROOT8A/HIMMEL-1344-test" "$ROOT8B/HIMMEL-1344-test"
-HO8A="$ROOT8A/HIMMEL-1344-test/next-session-1.md"
-HO8B="$ROOT8B/HIMMEL-1344-test/next-session-1.md"
+mkdir -p "$ROOT8A/ACME-1344-test" "$ROOT8B/ACME-1344-test"
+HO8A="$ROOT8A/ACME-1344-test/next-session-1.md"
+HO8B="$ROOT8B/ACME-1344-test/next-session-1.md"
 : > "$HO8A"
 : > "$HO8B"
-key8a=$(_arm_registry_identity_path "$ROOT8A/HIMMEL-1344-test/../HIMMEL-1344-test/next-session-1.md" "$ROOT8A")
+key8a=$(_arm_registry_identity_path "$ROOT8A/ACME-1344-test/../ACME-1344-test/next-session-1.md" "$ROOT8A")
 key8b=$(_arm_registry_identity_path "$HO8B" "$ROOT8B")
-expected8="root-relative:himmel-1344-test/next-session-1.md"
+expected8="root-relative:acme-1344-test/next-session-1.md"
 assert_eq "T8a alternate spelling canonicalizes to the folded root-relative key" "$expected8" "$key8a"
 assert_eq "T8b different absolute layouts share one registry key" "$key8a" "$key8b"
-MIXED8="$ROOT8A/HiMmEl-1344-TeSt/NeXt-SeSsIoN-1.Md"
+MIXED8="$ROOT8A/AcMe-1344-TeSt/NeXt-SeSsIoN-1.Md"
 key8_linux=$(PLATFORM=linux _arm_registry_identity_path "$MIXED8" "$ROOT8A")
 key8_macos=$(PLATFORM=macos _arm_registry_identity_path "$MIXED8" "$ROOT8A")
 assert_eq "T8c mixed-case registry key is equal across simulated platforms" "$key8_linux" "$key8_macos"
@@ -222,7 +222,7 @@ fi
 
 TMPDIR="$TMP" HOME="$TMP/home" _arm_cache_dir_ensure
 rm -f "${_ARM_CACHE_DIR:?}/identity" 2>/dev/null || true
-T9PATH="$TMP/layout-a/handovers/HIMMEL-1344-test/next-session-1.md"
+T9PATH="$TMP/layout-a/handovers/ACME-1344-test/next-session-1.md"
 first9=$(PLATFORM=linux _arm_identity_path "$T9PATH")
 if [ -n "${_ARM_CACHE_DIR:-}" ] && [ -s "$_ARM_CACHE_DIR/identity" ]; then
     echo "PASS T9a identity-path cache dir/file is created and populated on first call"
@@ -305,7 +305,7 @@ fi
 T9I_SAVED_CACHE_DIR="$_ARM_CACHE_DIR"
 _ARM_CACHE_DIR="$TMP/arm-resume-cache.GONE-$$"
 T9I_STDERR="$TMP/t9i-stderr"
-T9I_PATH="$TMP/layout-a/handovers/HIMMEL-1344-test/next-session-1.md"
+T9I_PATH="$TMP/layout-a/handovers/ACME-1344-test/next-session-1.md"
 t9i_expected=$(_arm_realpath "$T9I_PATH")
 t9i_id1=$(PLATFORM=linux _arm_identity_path "$T9I_PATH" 2>"$T9I_STDERR")
 t9i_id2=$(PLATFORM=linux _arm_identity_path "$T9I_PATH" 2>>"$T9I_STDERR")
@@ -361,7 +361,7 @@ t9k_sb=$(t9x_sandbox)
 t9x_run "$t9k_sb" "$t9k_sb/tmp" "$T9X_SRC; handover_root >/dev/null 2>&1"
 assert_eq "T9K sourcing the library runs 0 GC finds" "0" "$(t9x_calls "$t9k_sb")"
 
-T9X_P="$TMP/layout-a/handovers/HIMMEL-1344-test/next-session-1.md"
+T9X_P="$TMP/layout-a/handovers/ACME-1344-test/next-session-1.md"
 t9l_sb=$(t9x_sandbox)
 t9x_run "$t9l_sb" "$t9l_sb/tmp" "$T9X_SRC; _arm_cache_dir_ensure; $T9X_LOOKUPS"
 assert_eq "T9L ensure plus 5 lookups mint exactly 1 directory" "1" "$(t9x_dirs "$t9l_sb/tmp")"

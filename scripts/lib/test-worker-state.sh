@@ -190,9 +190,9 @@ check 'gather: a self-halt leaves halt_swept 0' "$(lib ws_gather "$selfh" | tr "
 check 'gather: a doc with no marker has the tail ?' "$(lib ws_gather "$tmp/docs/free-empty.md" | tr "$tab" ' ')" '1 0 FREE ? 0 0 - - - -'
 check 'gather: a missing doc' "$(lib ws_gather "$tmp/docs/nope.md" | tr "$tab" ' ')" '0 0 UNKNOWN ? 0 0 - - - -'
 check 'gather: a NOLOCK label takes no lock reading' "$(lib ws_gather "$tmp/docs/lock-fresh-swept.md" NOLOCK | tr "$tab" ' ')" '1 1 FREE HALTED 0 1 - - - -'
-succ="$tmp/docs/HIMMEL-9001-N660b-handoff-2026-11-04-RESUME.md"
+succ="$tmp/docs/ACME-9001-N660b-handoff-2026-11-04-RESUME.md"
 printf '%s\n' '# successor' '' '## Results' '' '- 13:05 LIVE — resumed' > "$succ"
-ho="$tmp/docs/HIMMEL-9001-N660-handoff-2026-11-04.md"
+ho="$tmp/docs/ACME-9001-N660-handoff-2026-11-04.md"
 printf '%s\n' '# worker' '' '## Results' '' '- 12:00 LIVE — working' "- 13:00 BLOCKED — context 80 %, RESUME written: $succ" > "$ho"
 check 'gather: a BLOCKED hand-off naming its successor sets handoff' "$(lib ws_gather "$ho" | tr "$tab" ' ')" '1 0 FREE BLOCKED 1 0 - - - -'
 check 'cli: a BLOCKED hand-off with a free lock reads WRAPPED' "$(jget "$(cli --json "$ho")" state)" WRAPPED

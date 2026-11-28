@@ -40,14 +40,14 @@ case "$op" in
     get)
         key="$1"
         # the CLI prints the raw Jira JSON body (get.ts + client.ts: `HTTP <status>: <body>`)
-        [ "$key" != HIMMEL-404 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue does not exist or you do not have permission to see it.\"],\"errors\":{}}" >&2; exit 1; }
-        [ "$key" != HIMMEL-506 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue Does Not Exist\"]}" >&2; exit 1; }
-        [ "$key" != HIMMEL-502 ] || { echo "jira: get $key failed: HTTP 404: <html><body><h1>Not Found</h1>nginx</body></html>" >&2; exit 1; }
-        [ "$key" != HIMMEL-507 ] || { echo "jira: get $key failed: HTTP 404: <html><body>Issue does not exist</body></html>" >&2; exit 1; }
-        [ "$key" != HIMMEL-508 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Upstream failure\"],\"errors\":{\"detail\":\"issue does not exist\"}}" >&2; exit 1; }
-        [ "$key" != HIMMEL-503 ] || { echo "jira: get $key failed: HTTP 404:" >&2; exit 1; }
-        [ "$key" != HIMMEL-505 ] || { echo "Issue Does Not Exist" >&2; exit 1; }
-        [ "$key" != HIMMEL-500 ] || { echo "401 Unauthorized" >&2; exit 1; }
+        [ "$key" != ACME-404 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue does not exist or you do not have permission to see it.\"],\"errors\":{}}" >&2; exit 1; }
+        [ "$key" != ACME-506 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue Does Not Exist\"]}" >&2; exit 1; }
+        [ "$key" != ACME-502 ] || { echo "jira: get $key failed: HTTP 404: <html><body><h1>Not Found</h1>nginx</body></html>" >&2; exit 1; }
+        [ "$key" != ACME-507 ] || { echo "jira: get $key failed: HTTP 404: <html><body>Issue does not exist</body></html>" >&2; exit 1; }
+        [ "$key" != ACME-508 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Upstream failure\"],\"errors\":{\"detail\":\"issue does not exist\"}}" >&2; exit 1; }
+        [ "$key" != ACME-503 ] || { echo "jira: get $key failed: HTTP 404:" >&2; exit 1; }
+        [ "$key" != ACME-505 ] || { echo "Issue Does Not Exist" >&2; exit 1; }
+        [ "$key" != ACME-500 ] || { echo "401 Unauthorized" >&2; exit 1; }
         st="To Do"
         [ ! -f "$STUB_STATE/status.$key" ] || st=$(cat "$STUB_STATE/status.$key")
         case "$st" in
@@ -56,8 +56,8 @@ case "$op" in
             Backlog) f=get-backlog.json ;;
             *) f=get-todo.json ;;
         esac
-        [ "$key" != HIMMEL-9002 ] || f=get-child.json
-        sed -e "s/HIMMEL-4759/$key/g" -e "s/\"name\": \"To Do\"/\"name\": \"$st\"/" "$STUB_FIX/$f"
+        [ "$key" != ACME-9002 ] || f=get-child.json
+        sed -e "s/ACME-4759/$key/g" -e "s/\"name\": \"To Do\"/\"name\": \"$st\"/" "$STUB_FIX/$f"
         ;;
     transition) printf '%s\n' "$2" > "$STUB_STATE/status.$1"; echo "$1 -> $2" ;;
     create) cat "$STUB_FIX/create.txt" ;;
@@ -76,7 +76,7 @@ fresh_env() {
     mkdir "$R/repo" "$R/state"
     git init -q "$R/repo"
     cd "$R/repo" || exit 1
-    export TRACKER="$1" JIRA_PROJECT_KEY=HIMMEL
+    export TRACKER="$1" JIRA_PROJECT_KEY=ACME
     export TRACKER_STORE="$R/store"
     export JIRA_CMD="$STUB" STUB_STATE="$R/state" STUB_FIX="$FIX"
     # shellcheck source=tracker.sh
@@ -97,7 +97,7 @@ run_cases() {
     pat=$(tracker_id_pattern); rc=$?
     eq "$kind C1 rc" 0 "$rc"
     case "$kind" in
-        jira) eq "$kind C1 pattern" 'HIMMEL-[0-9]+' "$pat" ;;
+        jira) eq "$kind C1 pattern" 'ACME-[0-9]+' "$pat" ;;
         local) has "$kind C1 pattern" 'LOCAL-' "$pat" ;;
         none) eq "$kind C1 pattern empty" '' "$pat" ;;
     esac
@@ -107,7 +107,7 @@ run_cases() {
     id2=$(tracker_id_new Task "second item")
     case "$kind" in
         jira)
-            eq "$kind C2 id" HIMMEL-9001 "$id"
+            eq "$kind C2 id" ACME-9001 "$id"
             has "$kind C2 create argv" "create --type Task --title first item" "$(cat "$STUB_STATE/log")"
             ;;
         local|none)
@@ -120,7 +120,7 @@ run_cases() {
     fi
 
     case "$kind" in
-        jira) id=HIMMEL-4759 ;;
+        jira) id=ACME-4759 ;;
         local) id=LOCAL-1 ;;
         none) id=LOCAL-1 ;;
     esac
@@ -136,11 +136,11 @@ run_cases() {
     esac
     out=$(tracker_title "$id"); rc=$?
     case "$kind" in
-        jira) eq "$kind C3 title" "HIMMEL-4748 WP2: tracker seam with jira/local/none backends, JIRA_CMD seam, contract suite" "$out" ;;
+        jira) eq "$kind C3 title" "ACME-4748 WP2: tracker seam with jira/local/none backends, JIRA_CMD seam, contract suite" "$out" ;;
         local) eq "$kind C3 title" "first item" "$out" ;;
         none) eq "$kind C3 title rc" 4 "$rc" ;;
     esac
-    out=$(tracker_get HIMMEL-404 2>/dev/null); rc=$?
+    out=$(tracker_get ACME-404 2>/dev/null); rc=$?
     case "$kind" in
         none) eq "$kind C3b rc" 4 "$rc" ;;
         local) out=$(tracker_get LOCAL-404 2>/dev/null); rc=$?; eq "$kind C3b rc" 3 "$rc" ;;
@@ -184,7 +184,7 @@ run_cases() {
     q=$(tracker_query status="To Do"); rc=$?
     eq "$kind C6 rc" 0 "$rc"
     case "$kind" in
-        jira) has "$kind C6 rows" "HIMMEL-5384" "$q"; has "$kind C6 jql" "status" "$(cat "$STUB_STATE/log")" ;;
+        jira) has "$kind C6 rows" "ACME-5384" "$q"; has "$kind C6 jql" "status" "$(cat "$STUB_STATE/log")" ;;
         local) has "$kind C6 rows" "LOCAL-2" "$q" ;;
         none) eq "$kind C6 empty" '' "$q" ;;
     esac
@@ -331,19 +331,19 @@ fi
 mkdir -p "$TRACKER_STORE"; printf '08\n' > "$TRACKER_STORE/next-id"
 eq "leading-zero next-id is decimal" LOCAL-8 "$(tracker_id_new Task "zero")"
 fresh_env jira
-tracker_get HIMMEL-404 >/dev/null 2>&1; eq "jira absent issue is rc 3" 3 "$?"
-tracker_get HIMMEL-500 >/dev/null 2>&1; eq "jira CLI failure is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-503 >/dev/null 2>&1; eq "jira bare 404 with no not-found text is rc 1" 1 "$?"
-tracker_get HIMMEL-502 >/dev/null 2>&1; eq "jira proxy HTML Not Found body is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-506 >/dev/null 2>&1; eq "jira 404 JSON body naming Issue Does Not Exist in any case is rc 3" 3 "$?"
-tracker_get HIMMEL-507 >/dev/null 2>&1; eq "jira 404 HTML body that says Issue does not exist is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-508 >/dev/null 2>&1; eq "jira 404 JSON with the phrase outside errorMessages is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-505 >/dev/null 2>&1; eq "jira not-found text outside the CLI's own line is rc 1" 1 "$?"
+tracker_get ACME-404 >/dev/null 2>&1; eq "jira absent issue is rc 3" 3 "$?"
+tracker_get ACME-500 >/dev/null 2>&1; eq "jira CLI failure is rc 1, not absent" 1 "$?"
+tracker_get ACME-503 >/dev/null 2>&1; eq "jira bare 404 with no not-found text is rc 1" 1 "$?"
+tracker_get ACME-502 >/dev/null 2>&1; eq "jira proxy HTML Not Found body is rc 1, not absent" 1 "$?"
+tracker_get ACME-506 >/dev/null 2>&1; eq "jira 404 JSON body naming Issue Does Not Exist in any case is rc 3" 3 "$?"
+tracker_get ACME-507 >/dev/null 2>&1; eq "jira 404 HTML body that says Issue does not exist is rc 1, not absent" 1 "$?"
+tracker_get ACME-508 >/dev/null 2>&1; eq "jira 404 JSON with the phrase outside errorMessages is rc 1, not absent" 1 "$?"
+tracker_get ACME-505 >/dev/null 2>&1; eq "jira not-found text outside the CLI's own line is rc 1" 1 "$?"
 
 mkdir "$R/tmp"; : > "$R/victim"
 ln -s "$R/victim" "$R/tmp/tracker-jira-err.$$"
 ln -s "$R/victim" "$R/tmp/tracker-jira-err"
-TMPDIR="$R/tmp" tracker_get HIMMEL-500 >/dev/null 2>&1
+TMPDIR="$R/tmp" tracker_get ACME-500 >/dev/null 2>&1
 eq "jira get stderr never goes through a predictable path" 0 "$(wc -c < "$R/victim" | tr -d ' ')"
 eq "jira get leaves no stderr temp file" 2 "$(find "$R/tmp" -mindepth 1 | wc -l | tr -d ' ')"
 

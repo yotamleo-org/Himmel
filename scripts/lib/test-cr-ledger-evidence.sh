@@ -54,26 +54,26 @@ variant() {
 fresh() { : > "$LEDGER"; }
 add_line() { { cat "$LEDGER"; printf '%s\n' "$1"; } > "$LEDGER.new" && mv "$LEDGER.new" "$LEDGER"; }
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 chk d1-deferred-tracked-with-reason-clears       0 "$H" "$ID" "$FILE" "$LINE"
 fresh; write_row disproved "" "the exclusion is intentional"
 chk d2-disproved-with-reason-clears              0 "$H" "$ID" "$FILE" "$LINE"
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 chk d3-different-line-not-cleared                1 "$H" "$ID" "$FILE" 460
 chk d4-different-file-not-cleared                1 "$H" "$ID" other/file.yaml "$LINE"
 chk d5-different-id-not-cleared                  1 "$H" cr-od-000000000000 "$FILE" "$LINE"
 chk d6-row-at-other-head-not-cleared             1 "$H2" "$ID" "$FILE" "$LINE"
 chk d6b-unrelated-head-string-not-cleared        1 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$ID" "$FILE" "$LINE"
 variant '.reason=""';                          chk d7-empty-reason-refused            1 "$H" "$ID" "$FILE" "$LINE"
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 variant '.reason="   "';                       chk d7b-whitespace-reason-refused      1 "$H" "$ID" "$FILE" "$LINE"
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 variant 'del(.deferred_to)';                   chk d8-deferred-without-ticket-refused 1 "$H" "$ID" "$FILE" "$LINE"
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 variant '.deferred_to="not-a-ticket"';         chk d8b-deferred-bad-ticket-refused    1 "$H" "$ID" "$FILE" "$LINE"
 for v in fixed agreed unaddressed conflict; do
-    fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+    fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
     variant ".verdict=\"$v\""
     chk "d9-verdict-$v-refused"                  1 "$H" "$ID" "$FILE" "$LINE"
 done
@@ -94,13 +94,13 @@ fresh; write_row fixed "" "fixed in $H"
 chk f6-fixed-naming-the-prior-head-refused       1 "$H" "$ID" "$FILE" "$LINE" "$H2"
 fresh; write_row fixed "" "fixed in ${H2:0:10}"
 chk f7-fixed-abbreviated-ancestor-sha-clears     0 "$H" "$ID" "$FILE" "$LINE" "$H2"
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 chk f8-deferred-still-clears-on-prior-head-path  0 "$H" "$ID" "$FILE" "$LINE" "$H2"
 
 fresh
 CR_LEDGER="$LEDGER" bash "$APPEND" finding --branch feat/x --head "$H" --model coderabbit-outside \
     --id cr-od-2b1a31ba0692 --severity imp --file marketplace/plugins/himmel-ops/README.md --line 80-91 \
-    --text x --verdict deferred --deferred-to HIMMEL-9001 --fu-class hardening --fu-why no-check --reason "tracked" >/dev/null 2>&1 \
+    --text x --verdict deferred --deferred-to ACME-9001 --fu-class hardening --fu-why no-check --reason "tracked" >/dev/null 2>&1 \
     || { echo "FATAL: range-line fixture row refused"; exit 1; }
 chk d11-range-line-string-match-clears           0 "$H" cr-od-2b1a31ba0692 marketplace/plugins/himmel-ops/README.md 80-91
 chk d11b-range-start-only-not-cleared            1 "$H" cr-od-2b1a31ba0692 marketplace/plugins/himmel-ops/README.md 80
@@ -109,30 +109,30 @@ fresh
 FORGED="$TMP/forged.jsonl"
 CR_LEDGER="$FORGED" bash "$APPEND" finding --branch feat/x --head "$H" --model coderabbit-outside \
     --id "$ID" --severity sug --file "$FILE" --line "$LINE" --text x --verdict deferred \
-    --deferred-to HIMMEL-9001 --fu-class hardening --fu-why no-check --reason "forged" >/dev/null 2>&1
+    --deferred-to ACME-9001 --fu-class hardening --fu-why no-check --reason "forged" >/dev/null 2>&1
 [ -s "$FORGED" ] || { echo "FATAL: forged ledger not written"; exit 1; }
 CR_LEDGER="$FORGED" chk d12-env-pointed-forged-ledger-ignored 1 "$H" "$ID" "$FILE" "$LINE"
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 CR_LEDGER="$TMP/empty.jsonl" chk d12b-env-does-not-hide-real-row 0 "$H" "$ID" "$FILE" "$LINE"
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set "head=$H2" \
     --reason "re-key attempt" >/dev/null 2>"$TMP/amend.err" \
     || { echo "FATAL: amend --set head= refused: $(cat "$TMP/amend.err")"; exit 1; }
 chk d13-amend-rekey-does-not-clear-new-head      1 "$H2" "$ID" "$FILE" "$LINE"
 chk d13b-amend-rekey-keeps-original-head-bound   0 "$H"  "$ID" "$FILE" "$LINE"
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set verdict=agreed \
     --reason "re-adjudicated: not deferrable" >/dev/null 2>"$TMP/amend.err" \
     || { echo "FATAL: amend --set verdict= refused: $(cat "$TMP/amend.err")"; exit 1; }
 chk d14-amended-verdict-applies-and-refuses       1 "$H" "$ID" "$FILE" "$LINE"
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 variant ".head=\"${H:0:10}\""
 chk d15-abbreviated-ledger-head-resolves         0 "$H" "$ID" "$FILE" "$LINE"
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 add_line 'not json at all'
 chk d16-malformed-ledger-line-fails-closed       1 "$H" "$ID" "$FILE" "$LINE"
 rm -f "$LEDGER"
@@ -140,7 +140,7 @@ chk d17-missing-ledger-fails-closed              1 "$H" "$ID" "$FILE" "$LINE"
 fresh
 chk d18-empty-ledger-no-disposition              1 "$H" "$ID" "$FILE" "$LINE"
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 add_line "$(jq -c '.verdict="unaddressed"' "$LEDGER")"
 chk d19-later-undisposed-row-not-outvoted        1 "$H" "$ID" "$FILE" "$LINE"
 
@@ -149,7 +149,7 @@ rekey() {
     CR_LEDGER="$LEDGER" bash "$APPEND" rekey --branch feat/x --head "$h" --id "$i" --line "$l" \
         --reason "wrong line token" "$@" >/dev/null 2>"$TMP/rekey.err"
 }
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 chk d20-wrong-line-token-not-dispositioned       1 "$H" "$ID" "$FILE" 459-459
 rekey "$H" "$ID" 459-459 || { echo "FATAL: rekey refused: $(cat "$TMP/rekey.err")"; exit 1; }
 chk d20b-rekeyed-line-token-dispositioned        0 "$H" "$ID" "$FILE" 459-459
@@ -160,12 +160,12 @@ chk d21-latest-rekey-wins                        0 "$H" "$ID" "$FILE" 460-461
 chk d21b-superseded-rekey-no-longer-matches      1 "$H" "$ID" "$FILE" 459-459
 rekey "$H" "$ID" 460-461 --file other/file.yaml || { echo "FATAL: rekey --file refused: $(cat "$TMP/rekey.err")"; exit 1; }
 chk d22-rekey-file-token-applies                 0 "$H" "$ID" other/file.yaml 460-461
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 before=$(cat "$LEDGER"); rekey "$H" "$ID" 459-459
 chk_n=$(head -n 1 "$LEDGER" | cmp -s - <(printf '%s\n' "$before") && echo same || echo changed)
 if [ "$chk_n" = same ] && [ "$(wc -l < "$LEDGER" | tr -d ' ')" = 2 ]; then pass=$((pass+1)); echo "ok   d23-rekey-is-append-only"
 else fail=$((fail+1)); echo "FAIL d23-rekey-is-append-only ($chk_n)"; fi
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 before=$(wc -l < "$LEDGER" | tr -d ' ')
 rc=0; rekey "$H2" "$ID" 459-459 || rc=$?
 if [ "$rc" != 0 ] && [ "$(wc -l < "$LEDGER" | tr -d ' ')" = "$before" ]; then pass=$((pass+1)); echo "ok   d24-rekey-other-head-refused-writes-nothing"
@@ -173,17 +173,17 @@ else fail=$((fail+1)); echo "FAIL d24-rekey-other-head-refused-writes-nothing (r
 rc=0; rekey "$H" cr-od-000000000000 459-459 || rc=$?
 if [ "$rc" != 0 ] && [ "$(wc -l < "$LEDGER" | tr -d ' ')" = "$before" ]; then pass=$((pass+1)); echo "ok   d25-rekey-absent-finding-refused-writes-nothing"
 else fail=$((fail+1)); echo "FAIL d25-rekey-absent-finding-refused-writes-nothing (rc=$rc)"; fi
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 add_line "$(jq -nc --arg h "$H2" --arg id "$ID" '{kind:"amend",branch:"feat/x",target_head:$h,finding_id:$id,artifact:"diff",perspective:"off",set:{rekey:true,line:"459-459"},reason:"x"}')"
 add_line "$(jq -nc --arg h "$H" '{kind:"amend",branch:"feat/x",target_head:$h,finding_id:"cr-od-000000000000",artifact:"diff",perspective:"off",set:{rekey:true,line:"459-459"},reason:"x"}')"
 chk d26-rekey-rows-for-other-head-or-finding-ignored 1 "$H" "$ID" "$FILE" 459-459
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set line=459-459 \
     --reason "amend line attempt" >/dev/null 2>"$TMP/amend.err" \
     || { echo "FATAL: amend --set line= refused: $(cat "$TMP/amend.err")"; exit 1; }
 chk d27-plain-amend-line-still-ignored           1 "$H" "$ID" "$FILE" 459-459
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 before=$(wc -l < "$LEDGER" | tr -d ' ')
 rc=0; CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set rekey=true --set line=459-459 \
     --reason "forge a rekey through amend" >/dev/null 2>&1 || rc=$?
@@ -196,26 +196,26 @@ hand_rekey() {
     add_line "$(jq -nc --arg h "$H" --arg id "$ID" --arg l "$1" --arg p "${2:-off}" \
         '{kind:"amend",branch:"feat/x",target_head:$h,finding_id:$id,artifact:"diff",perspective:$p,set:{rekey:true,line:$l},reason:"hand"}')"
 }
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set reason=signed-cutover \
     --reason "signed cutover row" >/dev/null 2>"$TMP/amend.err" \
     || { echo "FATAL: signed amend refused: $(cat "$TMP/amend.err")"; exit 1; }
 chk d29-go-key-wrong-token-still-not-dispositioned 1 "$H" "$ID" "$FILE" 459-459
 hand_rekey 459-459
 chk d29b-unsigned-rekey-dropped-under-go-key     1 "$H" "$ID" "$FILE" 459-459
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set reason=signed-cutover \
     --reason "signed cutover row" >/dev/null 2>"$TMP/amend.err" \
     || { echo "FATAL: signed amend refused: $(cat "$TMP/amend.err")"; exit 1; }
 rekey "$H" "$ID" 459-459 || { echo "FATAL: signed rekey refused: $(cat "$TMP/rekey.err")"; exit 1; }
 chk d29c-signed-rekey-honoured-under-go-key      0 "$H" "$ID" "$FILE" 459-459
 
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 add_line "$(jq -c '.verdict="unaddressed"|.perspective="on"|del(.deferred_to)' "$LEDGER")"
 chk d30-blocking-twin-blocks                     1 "$H" "$ID" "$FILE" "$LINE"
 rekey "$H" "$ID" 0 --perspective on || { echo "FATAL: signed rekey refused: $(cat "$TMP/rekey.err")"; exit 1; }
 chk d30b-rekey-cannot-hide-a-blocking-twin       1 "$H" "$ID" "$FILE" "$LINE"
-fresh; write_row deferred HIMMEL-9001 "pre-existing, tracked separately"
+fresh; write_row deferred ACME-9001 "pre-existing, tracked separately"
 add_line "$(jq -c '.verdict="unaddressed"|.perspective="on"|del(.deferred_to)' "$LEDGER")"
 CR_LEDGER="$LEDGER" bash "$APPEND" amend --branch feat/x --head "$H" --id "$ID" --set reason=signed-cutover \
     --reason "signed cutover row" >/dev/null 2>"$TMP/amend.err" \

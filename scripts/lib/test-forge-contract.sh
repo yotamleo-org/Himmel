@@ -151,7 +151,7 @@ expect() {
     if [ "$#" -ge 4 ]; then assert_eq "$f: $c stdout" "$4" "$OUT"; fi
 }
 
-GH_VIEW='{"id":"2464","head":"59d4d28d3b892290672c5e923f3b4d3b25ca8cf4","base":"main","title":"fix(lib): [HIMMEL-3571] git-clean scrub helpers clear the remaining repository-redirecting GIT_* variables","state":"MERGED","merged":true}'
+GH_VIEW='{"id":"2464","head":"59d4d28d3b892290672c5e923f3b4d3b25ca8cf4","base":"main","title":"fix(lib): [ACME-3571] git-clean scrub helpers clear the remaining repository-redirecting GIT_* variables","state":"MERGED","merged":true}'
 GH_CHECKS=$(printf 'pass\tshell-unit (ubuntu-latest)\npass\tjira-cli-smoke\npass\tleak-classes\npass\tgit-env-scrub')
 BB_CHECKS=$(printf 'pass\tUnit tests\npass\tLint\nfail\tDeploy preview')
 BB_VIEW='{"id":"42","head":"59d4d28d3b89","base":"main","title":"feat: example change","state":"MERGED","merged":true}'

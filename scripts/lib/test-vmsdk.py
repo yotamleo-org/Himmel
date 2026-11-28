@@ -78,6 +78,8 @@ _LTV_STUB.write_text(
     "if (process.env.LTV_LOG) fs.appendFileSync(process.env.LTV_LOG, process.argv.slice(2).join(' ') + '\\n');\n"
     "if (process.env.LTV_RC) process.exit(Number(process.env.LTV_RC));\n"
     f"process.stdout.write(fs.readFileSync(process.env.LTV_FILE || {json.dumps(str(_LT_FIXTURES / 'live-test-ok.json'))}, 'utf8'));\n")
+_LT_MARKED = Path(_KSTUB_DIR) / "live-test-marked.json"
+_LT_MARKED.write_text(json.dumps({"context": True, "own_keys": ["ACME-9577"], "test_project": "HTEST", "problem": None, "jira_configured": True}))
 os.environ["HIMMEL_VMSDK_JIRA_CLI"] = str(_LTV_STUB)
 os.environ.pop("HIMMEL_JIRA_LIVE_TEST", None)
 
@@ -2865,8 +2867,8 @@ class TestLiveTestMarker(unittest.TestCase):
         return rec["cmd"], err.getvalue()
 
     def test_a_marked_host_exports_the_marker_before_the_guest_command(self):
-        sent, _ = self._sent(self._vm(), LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
-        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; ls")
+        sent, _ = self._sent(self._vm(), LTV_FILE=str(_LT_MARKED))
+        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; ls")
 
     def test_no_own_keys_export_none(self):
         sent, _ = self._sent(self._vm(), LTV_FILE=str(_LT_FIXTURES / "live-test-marked-none.json"))
@@ -2878,13 +2880,13 @@ class TestLiveTestMarker(unittest.TestCase):
         self.assertEqual(err, "")
 
     def test_a_sudo_command_carries_the_marker_inside_the_sudo_shell(self):
-        sent, _ = self._sent(self._vm(), "apt-get update", sudo=True, LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
+        sent, _ = self._sent(self._vm(), "apt-get update", sudo=True, LTV_FILE=str(_LT_MARKED))
         self.assertIn("sudo -S bash -c", sent)
-        self.assertIn("export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; apt-get update", sent)
+        self.assertIn("export HIMMEL_JIRA_LIVE_TEST=ACME-9577; apt-get update", sent)
 
     def test_the_verb_failing_forwards_the_own_env_marker_and_notes_it_on_stderr(self):
-        sent, err = self._sent(self._vm(), LTV_RC="1", HIMMEL_JIRA_LIVE_TEST="HIMMEL-1")
-        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-1; ls")
+        sent, err = self._sent(self._vm(), LTV_RC="1", HIMMEL_JIRA_LIVE_TEST="ACME-1")
+        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-1; ls")
         self.assertIn("live-test", err)
 
     def test_the_verb_failing_with_no_own_env_marker_sends_unchanged_and_notes_it(self):
@@ -2898,13 +2900,13 @@ class TestLiveTestMarker(unittest.TestCase):
 
     def test_the_verb_is_asked_once_per_process(self):
         vm = self._vm()
-        self._sent(vm, LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
-        sent, _ = self._sent(vm, "pwd", LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
-        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; pwd")
+        self._sent(vm, LTV_FILE=str(_LT_MARKED))
+        sent, _ = self._sent(vm, "pwd", LTV_FILE=str(_LT_MARKED))
+        self.assertEqual(sent, "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; pwd")
         self.assertEqual(self.verb_log.read_text().splitlines(), ["live-test --json"])
 
     def test_a_windows_guest_command_is_sent_unchanged(self):
-        sent, _ = self._sent(self._vm("win11_base_himmel"), "whoami", LTV_FILE=str(_LT_FIXTURES / "live-test-marked.json"))
+        sent, _ = self._sent(self._vm("win11_base_himmel"), "whoami", LTV_FILE=str(_LT_MARKED))
         self.assertEqual(sent, "whoami")
 
     def test_guest_exec_sends_the_marked_command_and_logs_it_as_sent(self):
@@ -2917,13 +2919,13 @@ class TestLiveTestMarker(unittest.TestCase):
                 rec["cmd"] = c
                 return (None, _FakeStream("", 0), _FakeStream(""))
 
-        with mock.patch.dict(os.environ, {"LTV_FILE": str(_LT_FIXTURES / "live-test-marked.json")}, clear=False), \
+        with mock.patch.dict(os.environ, {"LTV_FILE": str(_LT_MARKED)}, clear=False), \
              mock.patch.object(vmsdk, "_running_vms", return_value=["ubuntu_new"]), \
              mock.patch.object(vmsdk.vbox, "_info", return_value='name="ubuntu_new"\n' + _GE_FIXTURE.read_text().splitlines()[1] + "\n"), \
              mock.patch.object(vm, "ssh", return_value=_FakeC()):
             vm.guest_exec("ls")
-        self.assertEqual(rec["cmd"], "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; ls")
-        self.assertEqual(json.loads(self.log.read_text().splitlines()[0])["cmd"], "export HIMMEL_JIRA_LIVE_TEST=HIMMEL-9577; ls")
+        self.assertEqual(rec["cmd"], "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; ls")
+        self.assertEqual(json.loads(self.log.read_text().splitlines()[0])["cmd"], "export HIMMEL_JIRA_LIVE_TEST=ACME-9577; ls")
 
 
 class TestGuestUsage(unittest.TestCase):

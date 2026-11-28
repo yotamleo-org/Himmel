@@ -137,7 +137,7 @@ done
 cfg '{"vm":{"mode":"remote","remote":{"ssh":"ops@h","identity":null}}}'
 check "identity null -> the default" "$(printf 'ops@h\t22\t%s' "$T/home/.ssh/id_ed25519")" 0 target
 
-echo "== HIMMEL-4636: one vm.remote character rule, no trimming (the JS validator uses the same class)"
+echo "== one vm.remote character rule, no trimming (the JS validator uses the same class)"
 bs=$'\\'
 tilde='~'
 jcfg_ssh() { cfg "$(printf '{"vm":{"mode":"remote","remote":{"ssh":"%s"}}}' "$1")"; }
@@ -155,13 +155,13 @@ done
 jcfg_ssh " ops@h"
 check "leading space ssh -> fix-config, not stripped" "$bad_route" 2 route
 
-echo "== HIMMEL-4636: a quote in an identity is one error for ssh and rsync -e"
+echo "== a quote in an identity is one error for ssh and rsync -e"
 for ident in "${bs}\"/keys/k${bs}\"" "'/keys/k'" "/keys/k'" "$tilde/${bs}\".ssh${bs}\"/k"; do
     jcfg_ident "$ident"
     check "quoted identity $ident -> fix-config" "$bad_route" 2 route
 done
 
-echo "== HIMMEL-4636: HOME is validated before the default identity or ~ expands from it"
+echo "== HOME is validated before the default identity or ~ expands from it"
 printf '{"vm":{"mode":"local"}}\n' > "$T/none.json"
 home_route() {
     local name="$1" out rc

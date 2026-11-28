@@ -337,9 +337,9 @@ OUT=$(qr "$SEM" HIMMEL_SUITE_SLOTS=1 "PATH=$FAKE_PS_DIR:$PATH" -- \
     "$QUIET_RUN" "$SEM" "$SNAP" 2>&1); RC=$?
 OWNER_ID=$(sed -n 's/^identity=//p' "$SNAP" 2>/dev/null)
 if [ ! -s "$SNAP" ]; then
-    fail "HIMMEL-3778 fault-injection setup: owner snapshot $SNAP was not captured (cp failed) -- cannot verify the ps shim fired, an empty OWNER_ID here would be a false pass"
+    fail "fault-injection setup: owner snapshot $SNAP was not captured (cp failed) -- cannot verify the ps shim fired, an empty OWNER_ID here would be a false pass"
 elif [ -n "$OWNER_ID" ]; then
-    fail "HIMMEL-3778 fault-injection setup: holder's owner identity is [$OWNER_ID], expected empty -- the ps shim was not exercised, skip is not a pass"
+    fail "fault-injection setup: holder's owner identity is [$OWNER_ID], expected empty -- the ps shim was not exercised, skip is not a pass"
 elif [ "$RC" = "0" ]; then
     pass "nested quiet-run under an empty-identity live holder proceeds (re-entrant)"
 else
@@ -348,7 +348,7 @@ fi
 
 if grep -q 'SUITE_LOCK_TTL' "$REPO_ROOT/scripts/ci/run-shell-tests.sh" \
     && grep -q 'HIMMEL_SUITE_SLOT_TTL' "$REPO_ROOT/scripts/lib/suite-semaphore.sh"; then
-    pass "TTL-overlap documented: scan lock (SUITE_LOCK_TTL) and semaphore (HIMMEL_SUITE_SLOT_TTL) remain two independent, independently-overridable 14400s-default clocks, not unified by HIMMEL-1838"
+    pass "TTL-overlap documented: scan lock (SUITE_LOCK_TTL) and semaphore (HIMMEL_SUITE_SLOT_TTL) remain two independent, independently-overridable 14400s-default clocks, not unified by ACME-1838"
 else
     fail "TTL-overlap documentation row: expected both SUITE_LOCK_TTL (scan lock) and HIMMEL_SUITE_SLOT_TTL (semaphore) to still exist as distinct env knobs"
 fi

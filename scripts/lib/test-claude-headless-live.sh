@@ -35,7 +35,7 @@ EOF
 
 echo "test-claude-headless-live: dispatching trivial live claude/-p job (artifact: $ARTIFACT)"
 HIMMEL_REGISTRY_DIR="$REGISTRY_DIR" bash "$SUT" \
-  --role live-selftest --ticket HIMMEL-2178 --worktree "$W" --cwd "$W" \
+  --role live-selftest --ticket ACME-2178 --worktree "$W" --cwd "$W" \
   --artifact "$ARTIFACT" --permission-mode acceptEdits \
   --allowed-tools "Write" --model haiku --prompt-file "$PROMPT_FILE"
 RC=$?

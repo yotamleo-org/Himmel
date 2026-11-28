@@ -77,7 +77,7 @@ else
 fi
 rm -rf "$tmp"
 
-echo "== run-node: the wired plugin-hook launcher chain fires with node off PATH (HIMMEL-2047) =="
+echo "== run-node: the wired plugin-hook launcher chain fires with node off PATH =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/test-run-node-plugin-launcher.XXXXXX")"
 real_node="$(command -v node 2>/dev/null || true)"
 if [ -z "$real_node" ]; then
@@ -108,7 +108,7 @@ COPIES=("$REPO_ROOT/scripts/lib/run-node.sh" "$PLUGIN_HOOKS/run-node.sh")
 SOURCED_COPIES=("$REPO_ROOT/scripts/lib/resolve-node.sh" "$PLUGIN_HOOKS/resolve-node.sh")
 ALL_COPIES=("${COPIES[@]}" "${SOURCED_COPIES[@]}")
 
-echo "== run-node: zero args -> refuse loudly with rc=2, one stderr line (HIMMEL-2758) =="
+echo "== run-node: zero args -> refuse loudly with rc=2, one stderr line =="
 for f in "${COPIES[@]}"; do
     rel="${f#"$REPO_ROOT/"}"
     for shell in bash dash; do
@@ -128,7 +128,7 @@ for f in "${COPIES[@]}"; do
     done
 done
 
-echo "== run-node: no bash-only expansions in any sourced file's CODE (HIMMEL-2692/2741) =="
+echo "== run-node: no bash-only expansions in any sourced file's CODE =="
 BASHISM_PATTERN='BASH_SOURCE|\$\{[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?(//|\^\^|,,)'
 for f in "${ALL_COPIES[@]}"; do
     rel="${f#"$REPO_ROOT/"}"
@@ -136,7 +136,7 @@ for f in "${ALL_COPIES[@]}"; do
     if [ "$n" = "0" ]; then pass "no bash-only expansion in executable lines of $rel"; else fail "$rel still uses a bash-only expansion in code (${n}x) — dash cannot parse it"; fi
 done
 
-echo "== run-node: shellcheck -s sh is clean on every copy, including what it sources (HIMMEL-2692/2741) =="
+echo "== run-node: shellcheck -s sh is clean on every copy, including what it sources =="
 if command -v shellcheck >/dev/null 2>&1; then
     for f in "${ALL_COPIES[@]}"; do
         rel="${f#"$REPO_ROOT/"}"
@@ -150,7 +150,7 @@ else
     echo "  SKIP: shellcheck not installed"
 fi
 
-echo "== run-node: run (via sh, not sourced via .) under a NON-BASH POSIX shell the launcher chain still fires (HIMMEL-2692/2758) =="
+echo "== run-node: run (via sh, not sourced via .) under a NON-BASH POSIX shell the launcher chain still fires =="
 posix_shells=''
 for _c in dash "busybox sh" "/usr/lib/initcpio/busybox sh" "zsh --emulate sh" mksh yash posh ksh; do
     # shellcheck disable=SC2086  # deliberate word-split: $_c is a shell + flags
@@ -215,7 +215,7 @@ EOF
     IFS="$_save_ifs"
 fi
 
-echo "== run-node: a damaged plugin install NEVER sources the repo under review (HIMMEL-2702) =="
+echo "== run-node: a damaged plugin install NEVER sources the repo under review =="
 ltmp="$UTILS_ROOT/lane"
 mkdir -p "$ltmp/plugin/hooks" "$ltmp/hostile/scripts/lib" "$ltmp/claude"
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-node.sh" "$ltmp/plugin/hooks/run-node.sh"
@@ -239,7 +239,7 @@ else
     fail "damaged plugin install did not fail open -> rc=$lane_rc out='$lane_out'"
 fi
 
-echo "== run-node: the wired \`command -p sh\` launcher resolves under a HOSTILE PATH (HIMMEL-2758) =="
+echo "== run-node: the wired \`command -p sh\` launcher resolves under a HOSTILE PATH =="
 if ! command -v node >/dev/null 2>&1; then
     echo "  SKIP: no real node on PATH to resolve against"
 else
@@ -282,7 +282,7 @@ EOF
     fi
 fi
 
-echo "== run-node: no LIVE hook command wires run-node.sh via dot-source (HIMMEL-2758) =="
+echo "== run-node: no LIVE hook command wires run-node.sh via dot-source =="
 DOT_WIRE_RE='\. \\?"[^"]*run-node\.sh\\?"'
 BARE_SH_WIRE_RE='(then |": \\?")sh \\?"[^"]*run-node\.sh\\?"'
 for f in "$REPO_ROOT/.claude/settings.json" "$PLUGIN_HOOKS/hooks.json"; do
@@ -305,7 +305,7 @@ for f in "$REPO_ROOT/.claude/settings.json" "$PLUGIN_HOOKS/hooks.json"; do
     fi
 done
 
-echo "== run-node: a minimal hook-shell PATH (GUI-launch-shaped) is widened before exec, so a spawned hook child can still see gh (HIMMEL-3073) =="
+echo "== run-node: a minimal hook-shell PATH (GUI-launch-shaped) is widened before exec, so a spawned hook child can still see gh =="
 real_node="$(command -v node 2>/dev/null || true)"
 if [ -z "$real_node" ]; then
     echo "  SKIP: no real node on PATH to resolve against"
@@ -359,7 +359,7 @@ EOF
     fi
 fi
 
-echo "== run-node: an EMPTY inherited PATH does not leave a trailing colon after the widen (HIMMEL-3073 codex-1) =="
+echo "== run-node: an EMPTY inherited PATH does not leave a trailing colon after the widen =="
 real_node="$(command -v node 2>/dev/null || true)"
 if [ -z "$real_node" ]; then
     echo "  SKIP: no real node on PATH to resolve against"
@@ -400,7 +400,7 @@ EOF
     fi
 fi
 
-echo "== run-node: fallback dirs are APPENDED after the inherited PATH, never prepended (HIMMEL-3096) =="
+echo "== run-node: fallback dirs are APPENDED after the inherited PATH, never prepended =="
 real_node="$(command -v node 2>/dev/null || true)"
 if [ -z "$real_node" ]; then
     echo "  SKIP: no real node on PATH to resolve against"
@@ -439,7 +439,7 @@ EOF
     fi
 fi
 
-echo "== run-node: node in a SHARED dir (not on PATH) does not shadow a caller wrapper (HIMMEL-3246) =="
+echo "== run-node: node in a SHARED dir (not on PATH) does not shadow a caller wrapper =="
 if [ -z "$real_node" ]; then
     echo "  SKIP: no real node on PATH to resolve against"
 else
@@ -486,7 +486,7 @@ EOF
     fi
 fi
 
-echo "== run-node: an EMPTY inherited PATH still reaches node AND gh via the appended fallbacks (HIMMEL-3096 guard for HIMMEL-3073) =="
+echo "== run-node: an EMPTY inherited PATH still reaches node AND gh via the appended fallbacks =="
 if [ -z "$real_node" ]; then
     echo "  SKIP: no real node on PATH to resolve against"
 else
@@ -558,7 +558,7 @@ EOF
     done
 fi
 
-echo "== run-node: HIMMEL_READINESS=1 and no usable node -> exit 2 (the fail-closed marker), any other value stays fail-open (HIMMEL-10368) =="
+echo "== run-node: HIMMEL_READINESS=1 and no usable node -> exit 2 (the fail-closed marker), any other value stays fail-open =="
 fc="$UTILS_ROOT/failclosed"; rm -rf "$fc"; mkdir -p "$fc/plugin/hooks" "$fc/claude"
 cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-node.sh" "$fc/plugin/hooks/run-node.sh"
 for marker in 1 0 "" yes "1 "; do

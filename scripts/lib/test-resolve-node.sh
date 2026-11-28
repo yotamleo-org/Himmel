@@ -30,7 +30,7 @@ make_fake_node() {
     chmod +x "$dir/$name"
 }
 
-echo "== resolve_node: PATH wins over a former nvm-windows install (HIMMEL-8171) =="
+echo "== resolve_node: PATH wins over a former nvm-windows install =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/resolve-node-test.XXXXXX")" || exit 1
 make_fake_node "$tmp/c/nvm4w/nodejs"
 make_fake_node "$tmp/chosen-on-path"
@@ -67,7 +67,7 @@ out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/bin" RESOLVE_NODE_NVM_ROO
 if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "node.exe is not a POSIX candidate"; else fail "node.exe -> rc=$rc out='$out' (want rc1 empty)"; fi
 rm -rf "$tmp"
 
-echo "== resolve_node: a generic OTHER absolute location does NOT beat a chosen PATH node (codex CR round on HIMMEL-2077) =="
+echo "== resolve_node: a generic OTHER absolute location does NOT beat a chosen PATH node =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/resolve-node-test.XXXXXX")"
 make_fake_node "$tmp/chosen-on-path"
 make_fake_node "$tmp/generic-other-location"
@@ -94,7 +94,7 @@ out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" RESOLVE_NODE_NVM_ROOT="$nvm"
 if [ "$rc" -eq 0 ] && [ "$out" = "$nvm/v20.5.0/bin/node" ]; then pass "nvm newest -> '$out'"; else fail "nvm newest -> rc=$rc out='$out' (want v20.5.0; lexical bug would give v8.9.0)"; fi
 rm -rf "$tmp"
 
-echo "== resolve_node: POSIX-safe scoping, no \`local\` (HIMMEL-3182 slice 3) =="
+echo "== resolve_node: POSIX-safe scoping, no \`local\` =="
 PLUGIN_LIB="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/resolve-node.sh"
 for _f in "$LIB" "$PLUGIN_LIB"; do
     _hits="$(grep -nE '(^|[[:space:];&|(])local([[:space:]]|$)' "$_f" | grep -vE '^[0-9]+:[[:space:]]*#')"

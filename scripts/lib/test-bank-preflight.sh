@@ -248,17 +248,17 @@ fleet_verdict() {
 }
 
 p4="$W/ps4"; mk_ps_stub "$p4" \
-  '9001:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n HIMMEL-1002-worker load doc' \
-  '9004:claude:--model claude-opus-5 -n HIMMEL-1003-worker load doc'
+  '9001:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n HIMMEL-w1002-worker load doc' \
+  '9004:claude:--model claude-opus-5 -n HIMMEL-w1003-worker load doc'
 check "4 workers, cap=4 -> SKIPPED-FLEET" SKIPPED-FLEET \
   "$(fleet_verdict "$p4" HIMMEL_FLEET_CAP=4)"
 
 p3="$W/ps3"; mk_ps_stub "$p3" \
-  '9001:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n LUNA-2000-worker load doc'
+  '9001:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n LUNA-w2000-worker load doc'
 check "3 workers (HIMMEL+LUNA), cap=4 -> PROCEED" PROCEED \
   "$(fleet_verdict "$p3" HIMMEL_FLEET_CAP=4)"
 
@@ -266,26 +266,26 @@ check "4 workers, cap=4, FLEET_CAP_OK=1 -> PROCEED (bypass)" PROCEED \
   "$(fleet_verdict "$p4" HIMMEL_FLEET_CAP=4 FLEET_CAP_OK=1)"
 
 pconsole="$W/psconsole"; mk_ps_stub "$pconsole" \
-  '9001:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n HIMMEL-1002-worker load doc' \
+  '9001:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n HIMMEL-w1002-worker load doc' \
   '9004:claude:--model claude-opus-5 -n HIMMEL-nextleg-2026-09-05V-console load doc'
 check "3 workers + 1 console-named chief, cap=4 -> PROCEED (console excluded)" PROCEED \
   "$(fleet_verdict "$pconsole" HIMMEL_FLEET_CAP=4)"
 
 pchief="$W/pschief"; mk_ps_stub "$pchief" \
-  '9001:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n HIMMEL-1002-worker load doc' \
+  '9001:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n HIMMEL-w1002-worker load doc' \
   '9004:claude:--model claude-opus-5 -n HIMMEL-nextleg-2026-10-25A-roadmap-chief load doc'
 check "3 workers + 1 chief, cap=4 -> PROCEED (chief excluded)" PROCEED \
   "$(fleet_verdict "$pchief" HIMMEL_FLEET_CAP=4)"
 
 pslug="$W/psslug"; mk_ps_stub "$pslug" \
-  '9001:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n HIMMEL-7600-N3001-chief-handoff-2026-10-26 load doc' \
-  '9004:claude:--model claude-opus-5 -n HIMMEL-7601-N3002-console-wait-fix-2026-10-26 load doc'
+  '9001:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n HIMMEL-w7600-N3001-chief-handoff-2026-10-26 load doc' \
+  '9004:claude:--model claude-opus-5 -n HIMMEL-w7601-N3002-console-wait-fix-2026-10-26 load doc'
 check "2 workers + 2 workers with chief/console in the slug, cap=4 -> SKIPPED-FLEET" SKIPPED-FLEET \
   "$(fleet_verdict "$pslug" HIMMEL_FLEET_CAP=4)"
 
@@ -326,8 +326,8 @@ mk_ps_stub_environ() {
   chmod +x "$dir/ps"
 }
 pclaudex="$W/psclaudex"; mk_ps_stub_environ "$pclaudex" \
-  '9001:claude:HOME=/home/x,CLAUDEX_LANE_OK=1:--model gpt-6.1-sol -n HIMMEL-1000-worker load doc' \
-  '9002:claude:HOME=/home/x:--model claude-opus-5 -n HIMMEL-1001-worker load doc'
+  '9001:claude:HOME=/home/x,CLAUDEX_LANE_OK=1:--model gpt-6.1-sol -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:HOME=/home/x:--model claude-opus-5 -n HIMMEL-w1001-worker load doc'
 fleet_verdict "$pclaudex" HIMMEL_FLEET_CAP=4 >/dev/null
 if grep -q 'FLEET native=1 claudex=1 openrouter=0 reserved=0 total=2/4' "$W/err.log" 2>/dev/null; then
   PASS=$((PASS+1)); echo "ok - claudex candidate named separately in the FLEET line"
@@ -336,8 +336,8 @@ else
 fi
 
 plarge="$W/pslarge"; mk_ps_stub_environ "$plarge" \
-  '9001:claude:CLAUDEX_LANE_OK=1:--model gpt-6.1-sol -n HIMMEL-1000-worker load doc' \
-  '9002:claude:WORKER_SESSION_LANE=openrouter:--model sonnet -n HIMMEL-1001-worker load doc'
+  '9001:claude:CLAUDEX_LANE_OK=1:--model gpt-6.1-sol -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:WORKER_SESSION_LANE=openrouter:--model sonnet -n HIMMEL-w1001-worker load doc'
 for pid in 9001 9002; do
   awk 'BEGIN { for (i=0;i<32768;i++) printf "%cFILLER_%d=padding-padding-padding", 0, i }' >> "$plarge/proc/$pid/environ"
 done
@@ -349,17 +349,17 @@ else
 fi
 
 pminimal="$W/psminimal"; mk_ps_stub "$pminimal" \
-  '9001:claude:-n HIMMEL-1000-worker load doc' \
-  '9002:claude:-n HIMMEL-1001-worker load doc' \
-  '9003:claude:-n HIMMEL-1002-worker load doc' \
-  '9004:claude:-n HIMMEL-1003-worker load doc'
+  '9001:claude:-n HIMMEL-w1000-worker load doc' \
+  '9002:claude:-n HIMMEL-w1001-worker load doc' \
+  '9003:claude:-n HIMMEL-w1002-worker load doc' \
+  '9004:claude:-n HIMMEL-w1003-worker load doc'
 check "4 workers with NO args before -n, cap=4 -> SKIPPED-FLEET (codex-1)" SKIPPED-FLEET \
   "$(fleet_verdict "$pminimal" HIMMEL_FLEET_CAP=4)"
 
 pwrapper="$W/pswrapper"; mk_ps_stub "$pwrapper" \
-  '9001:konsole:--workdir /repo -e env -u X claude --model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc'
+  '9001:konsole:--workdir /repo -e env -u X claude --model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc'
 check "wrapper + its real child count as ONE worker, cap=3 -> PROCEED (comm-filtered, codex-3)" PROCEED \
   "$(with_cap 3 fleet_verdict "$pwrapper")"
 
@@ -384,9 +384,9 @@ else
 fi
 
 ppartial="$W/pspartial"; mk_ps_stub "$ppartial" \
-  '9001:claude:--model claude-opus-5 -n HIMMEL-1000-worker load doc' \
-  '9002:claude:--model claude-opus-5 -n HIMMEL-1001-worker load doc' \
-  '9003:claude:--model claude-opus-5 -n HIMMEL-1002-worker load doc'
+  '9001:claude:--model claude-opus-5 -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:--model claude-opus-5 -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:--model claude-opus-5 -n HIMMEL-w1002-worker load doc'
 rm -f "$ppartial/proc/9003/comm"
 check "readable procfs root, one unreadable comm file, cap=3 -> SKIPPED-FLEET (per-candidate fallback, codex-2 round 3)" SKIPPED-FLEET \
   "$(with_cap 3 fleet_verdict "$ppartial")"
@@ -485,7 +485,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
 
   S_WK="$(stub_status codex-wk "printf '%s\n' 'claudex funded measured weekly used=6% free=94% resets=2026-10-20T05:00:09.000Z'")"
   native_codex_run "$S_WK" >/dev/null
-  case "$(bank_line)" in *' codex=5hnone/wk6') PASS=$((PASS+1)); echo "ok - weekly-only codex reading (real row, HIMMEL-5670) -> codex=5hnone/wk6" ;;
+  case "$(bank_line)" in *' codex=5hnone/wk6') PASS=$((PASS+1)); echo "ok - weekly-only codex reading (real row) -> codex=5hnone/wk6" ;;
     *) FAIL=$((FAIL+1)); echo "FAIL - weekly-only codex reading: '$(bank_line)'" ;; esac
 else
   echo "skip - funded codex readings: no timeout binary on this host (codex=? asserted below)"
@@ -554,9 +554,9 @@ check "native lane without lane env, native bank 99 -> SKIPPED-BANK" SKIPPED-BAN
 check "OpenRouter launch still refuses fleet at cap" SKIPPED-FLEET \
   "$(fleet_verdict "$p4" HIMMEL_FLEET_CAP=4 CADENCE_USAGE_LANE=openrouter WORKER_SESSION_LANE=openrouter)"
 por="$W/psopenrouter"; mk_ps_stub_environ "$por" \
-  '9001:claude:WORKER_SESSION_LANE=openrouter:--model sonnet -n HIMMEL-1000-worker load doc' \
-  '9002:claude:CLAUDEX_LANE_OK=1:--model gpt-6.1-sol -n HIMMEL-1001-worker load doc' \
-  '9003:claude:HOME=/home/x:--model claude-opus-5 -n HIMMEL-1002-worker load doc'
+  '9001:claude:WORKER_SESSION_LANE=openrouter:--model sonnet -n HIMMEL-w1000-worker load doc' \
+  '9002:claude:CLAUDEX_LANE_OK=1:--model gpt-6.1-sol -n HIMMEL-w1001-worker load doc' \
+  '9003:claude:HOME=/home/x:--model claude-opus-5 -n HIMMEL-w1002-worker load doc'
 fleet_verdict "$por" HIMMEL_FLEET_CAP=4 >/dev/null
 check "fleet reports all three lanes and total" \
   'bank-preflight: FLEET native=1 claudex=1 openrouter=1 reserved=0 total=3/4' \

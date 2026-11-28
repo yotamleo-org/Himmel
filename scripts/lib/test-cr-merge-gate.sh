@@ -363,7 +363,7 @@ grep -qi "degraded" "$TMP/err-body-infra-error-fails-open" || { echo "FAIL body-
 
 FIXD="$SCRIPT_DIR/fixtures/cr-body"
 OD_LEDGER="$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl"
-OD_ROW='{"kind":"finding","ts":"2026-09-19T00:00:00Z","branch":"feat/x","head":"abc123","model":"coderabbit-outside","finding_id":"cr-od-39c3193c8945","severity":"sug","file":".pre-commit-config.yaml","line":459,"verdict":"deferred","artifact":"diff","perspective":"off","deferred_to":"HIMMEL-9001","reason":"tracked separately"}'
+OD_ROW='{"kind":"finding","ts":"2026-09-19T00:00:00Z","branch":"feat/x","head":"abc123","model":"coderabbit-outside","finding_id":"cr-od-39c3193c8945","severity":"sug","file":".pre-commit-config.yaml","line":459,"verdict":"deferred","artifact":"diff","perspective":"off","deferred_to":"ACME-9001","reason":"tracked separately"}'
 od_ledger() { printf '%s\n' "$CRIT_OK" "$@" > "$OD_LEDGER"; }
 od_variant() { printf '%s' "$OD_ROW" | jq -c "$1"; }
 export GH_STUB_BODY_FILE="$FIXD/pr-777-outside-diff-blockquote.body.txt"
@@ -543,7 +543,7 @@ cfg "$TMP/m10.json" '{"panel":[{"slug":"codex","provider":"openai-codex","mode":
 led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-1","severity":"imp","verdict":""}'
 CRITICS_JSON="$TMP/m10.json" GH_STUB_MODE=clean rg M10-best-effort-claude-finding-holds 1
 has "$TMP/out-M10-best-effort-claude-finding-holds" '^HOLD: .*claude.*claude-1' "M10 HOLD names the finding"
-led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-1","severity":"imp","verdict":"deferred","deferred_to":"HIMMEL-9001","reason":"tracked"}'
+led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-1","severity":"imp","verdict":"deferred","deferred_to":"ACME-9001","reason":"tracked"}'
 CRITICS_JSON="$TMP/m10.json" GH_STUB_MODE=clean rg M10-deferred-finding-go 0
 led "$(av abc123 codex ok)" "$(av abc123 claude unavailable claude-credit-exhausted)" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-2","severity":"imp","verdict":""}'
 CRITICS_JSON="$TMP/m10.json" GH_STUB_MODE=clean rg M10-finding-without-ok-row-holds 1

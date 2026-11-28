@@ -126,7 +126,7 @@ if [ "\${RED53_FORCE_JQ_FAIL:-}" = "1" ]; then
 fi
 if [ "\${RED54_FORCE_JQ_FAIL:-}" = "1" ]; then
     for a in "\$@"; do
-        case "\$a" in *HIMMEL-3637-pu-json*) exit 5 ;; esac
+        case "\$a" in *ACME-3637-pu-json*) exit 5 ;; esac
     done
 fi
 exec "$REAL_JQ" "\$@"

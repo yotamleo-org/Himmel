@@ -269,10 +269,10 @@ prov_record noop json-key "$HS" --unit /env/HANDOVER_DIR --pre-json '"/h/one"' -
 prov_end ok
 prov_read_load
 u=$(u_for --path "$HS")
-check "HIMMEL-3363 re-adopt json-key: one unit" "$(prov_read_units --path "$HS" | wc -l | tr -d ' ')" "1"
-check "HIMMEL-3363 re-adopt json-key: governed by the first install's create" "$(field "$u" .governed)" "true"
-check "HIMMEL-3363 re-adopt json-key: not noop-preexisted-only" "$(field "$u" .preexisted_only)" "false"
-check "HIMMEL-3363 re-adopt json-key: verdict is remove ours" "$(prov_read_verdict "$u")" "remove ours"
+check "re-adopt json-key: one unit" "$(prov_read_units --path "$HS" | wc -l | tr -d ' ')" "1"
+check "re-adopt json-key: governed by the first install's create" "$(field "$u" .governed)" "true"
+check "re-adopt json-key: not noop-preexisted-only" "$(field "$u" .preexisted_only)" "false"
+check "re-adopt json-key: verdict is remove ours" "$(prov_read_verdict "$u")" "remove ours"
 prov_read_cleanup
 
 reset
@@ -282,8 +282,8 @@ prov_record noop json-key "$HS" --unit /env/HANDOVER_DIR --pre-json '"/h/op"' --
 prov_end ok
 prov_read_load
 u=$(u_for --path "$HS")
-check "HIMMEL-3363 control: lone noop json-key is ungoverned" "$(field "$u" .governed)" "false"
-check "HIMMEL-3363 control: lone noop json-key verdict is keep noop-preexisted" "$(prov_read_verdict "$u")" "keep noop-preexisted"
+check "control: lone noop json-key is ungoverned" "$(field "$u" .governed)" "false"
+check "control: lone noop json-key verdict is keep noop-preexisted" "$(prov_read_verdict "$u")" "keep noop-preexisted"
 prov_read_cleanup
 
 reset
@@ -725,13 +725,13 @@ printf '%s' '{"cmd":"tampered"}' > "$bkje"
 BEFORE_JE=$(cat "$S9")
 prov_read_apply "$u" restore
 rcje=$?
-check "HIMMEL-3386 (1): json-elem restore with corrupted (wrong-element) backup returns non-zero" "$rcje" "1"
-check "HIMMEL-3386 (1): json-elem target byte-identical after the refused restore" "$(cat "$S9")" "$BEFORE_JE"
+check "(1): json-elem restore with corrupted (wrong-element) backup returns non-zero" "$rcje" "1"
+check "(1): json-elem target byte-identical after the refused restore" "$(cat "$S9")" "$BEFORE_JE"
 cp -p "$td/je1.bk.orig" "$bkje"
 prov_read_apply "$u" restore
 rcje2=$?
-check "HIMMEL-3386 (1) control: json-elem restore with the untouched backup succeeds" "$rcje2" "0"
-check "HIMMEL-3386 (1) control: json-elem target holds the pre-element after the restore" "$(jq -c . "$S9")" '{"hooks":{"PreToolUse":[{"cmd":"pre"}]}}'
+check "(1) control: json-elem restore with the untouched backup succeeds" "$rcje2" "0"
+check "(1) control: json-elem target holds the pre-element after the restore" "$(jq -c . "$S9")" '{"hooks":{"PreToolUse":[{"cmd":"pre"}]}}'
 prov_read_cleanup
 rm -f "$td/je1.bk.orig"
 
@@ -749,9 +749,9 @@ prov_end ok
 printf '%s' '{"hooks":{"PreToolUse":[{"cmd":"b"}]}}' > "$S10"
 prov_read_load
 u=$(u_for --path "$S10")
-check "HIMMEL-3386 (3): folded chain carries container_created from the insert row" "$(field "$u" '.fields.container_created // false')" "true"
+check "(3): folded chain carries container_created from the insert row" "$(field "$u" '.fields.container_created // false')" "true"
 prov_read_apply "$u" remove
-check "HIMMEL-3386 (3): remove drops the container the insert created" "$(jq -c . "$S10")" '{"hooks":{}}'
+check "(3): remove drops the container the insert created" "$(jq -c . "$S10")" '{"hooks":{}}'
 prov_read_cleanup
 
 reset
@@ -766,9 +766,9 @@ prov_end ok
 printf '%s' '{"hooks":{"PreToolUse":[{"cmd":"b"}]}}' > "$S11"
 prov_read_load
 u=$(u_for --path "$S11")
-check "HIMMEL-3386 (3) control: no container_created anywhere in the chain -> flag absent" "$(field "$u" '.fields.container_created // false')" "false"
+check "(3) control: no container_created anywhere in the chain -> flag absent" "$(field "$u" '.fields.container_created // false')" "false"
 prov_read_apply "$u" remove
-check "HIMMEL-3386 (3) control: remove leaves the empty container" "$(jq -c . "$S11")" '{"hooks":{"PreToolUse":[]}}'
+check "(3) control: remove leaves the empty container" "$(jq -c . "$S11")" '{"hooks":{"PreToolUse":[]}}'
 prov_read_cleanup
 
 reset
@@ -783,8 +783,8 @@ printf 'b\n' > "$pbdir/foo.bak.extra"
 prov_read_outcome restored '{}' ours "$pbdir/foo.bak.extra"
 prov_read_session_end ok
 prov_read_prune_backups
-check "HIMMEL-3386 (4): finished foo.bak.extra is deleted" "$([ -f "$pbdir/foo.bak.extra" ] && echo yes || echo no)" "no"
-check "HIMMEL-3386 (4): foo.bak (only a prefix of the finished name) survives" "$([ -f "$pbdir/foo.bak" ] && echo yes || echo no)" "yes"
+check "(4): finished foo.bak.extra is deleted" "$([ -f "$pbdir/foo.bak.extra" ] && echo yes || echo no)" "no"
+check "(4): foo.bak (only a prefix of the finished name) survives" "$([ -f "$pbdir/foo.bak" ] && echo yes || echo no)" "yes"
 prov_read_cleanup
 
 reset

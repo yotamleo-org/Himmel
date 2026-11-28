@@ -113,7 +113,7 @@ check "composed PATH resolves the interpreter" \
   env PATH="$composed" bash -c 'command -v bash >/dev/null'
 check "composed PATH excludes the scrubbed tool" hermetic_path_excludes "$composed" bun
 
-echo "[test-hermetic-path] HIMMEL-2538: PATH splitting must not glob-expand a segment"
+echo "[test-hermetic-path] PATH splitting must not glob-expand a segment"
 globdir="$tmpdir/globdir"; mkdir -p "$globdir"
 realmatch="$globdir/xAAA"; mkdir -p "$realmatch"
 printf '#!/bin/sh\nexit 0\n' > "$realmatch/bun$HERMETIC_EXE_SUFFIX"
@@ -126,7 +126,7 @@ check "hermetic_path_excludes must not glob-expand the segment into a real match
 check "scrub_path must not drop a dir it glob-expanded into by accident" \
   test "$(scrub_path "$globseg" bun)" = "$globseg"
 
-echo "[test-hermetic-path] HIMMEL-2538: the caller's noglob (\$-'s f flag) state is restored"
+echo "[test-hermetic-path] the caller's noglob (\$-'s f flag) state is restored"
 set +f
 hermetic_path_excludes "$tmpdir" bun >/dev/null 2>&1
 case "$-" in

@@ -27,9 +27,9 @@ fake_cmdline() {
     export CLAUDE_PID="12345"
 }
 
-fake_cmdline claude --model claude-sonnet-5 -n HIMMEL-2788-legN54 load doc.md
+fake_cmdline claude --model claude-sonnet-5 -n ACME-2788-legN54 load doc.md
 out="$(current_session_name)"; rc=$?
-if [ "$rc" -eq 0 ] && [ "$out" = "HIMMEL-2788-legN54" ]; then
+if [ "$rc" -eq 0 ] && [ "$out" = "ACME-2788-legN54" ]; then
     pass "resolves -n value from argv"
 else
     fail "resolves -n value from argv (rc=$rc out='$out')"

@@ -671,7 +671,7 @@ exit 1''')
         env.update(KONSOLE_CMD=konsole, HEADED_ARM_LAUNCHER=str(launcher), HEADED_ARM_REPO=str(ROOT),
                    HEADED_ARM_LOCK_DIR=str(self.bucket / 'locks'), KONSOLE_HOLD_LAUNCH='0')
         for number in range(3):
-            doc = self.bucket / ('HIMMEL-' + str(900 + number) + '-N1-worker.md')
+            doc = self.bucket / ('ACME-' + str(900 + number) + '-N1-worker.md')
             doc.write_text('# offline worker\n')
             self.call('add', self.m, doc, '--lane', 'native', '--pending')
             p = self.entry('scripts/handover/headed-arm.sh',
@@ -717,7 +717,7 @@ exit 1''')
                     'if a!="pending": subprocess.run(base+[{"handoff":"handoff","committed":"commit"}[a]]+opts,check=True)\n'
                     'Path(os.environ["HOME"],"kill-"+a).touch()\n'
                     'time.sleep(60)\n')
-            doc = self.bucket / ('HIMMEL-' + str(910 + len(boundary)) + '-' + boundary + '.md')
+            doc = self.bucket / ('ACME-' + str(910 + len(boundary)) + '-' + boundary + '.md')
             doc.write_text('# worker\n')
             self.call('add', self.m, doc, '--lane', 'native', '--pending')
             p = subprocess.Popen([sys.executable, '-c', code, str(self.anchorless_tree() / 'scripts/handover/chief-kit/fleet-manifest.sh'),
@@ -772,7 +772,7 @@ exit 1''')
         loose = self.bucket / 'unregistered-loose'
         loose.mkdir()
         worker = loose / 'worker.md'
-        worker.write_text('> **Proof leg:** HIMMEL-992\n')
+        worker.write_text('> **Proof leg:** ACME-992\n')
         self.call('runtime', 'check', '--doc', worker, ok=False)
         self.active()
         self.call('runtime', 'resolve', '--doc', generated, ok=False)
@@ -990,7 +990,7 @@ exit 1''')
 
     def test_administrative_docs_still_obey_native_hard_cap(self):
         for number in range(4):
-            doc = self.bucket / ('HIMMEL-%d-N%d-worker.md' % (number + 10, number + 10))
+            doc = self.bucket / ('HIMMEL-w%d-N%d-worker.md' % (number + 10, number + 10))
             doc.write_text('# offline worker\n')
             self.real_worker(aid='cap-%d' % number, doc=doc)
         for name in ('chief-handover.md', 'nonexistent-notes.md'):
@@ -1029,7 +1029,7 @@ exit 1''')
             self.assertNotIn('attempt', owners[0])
 
     def test_pause_ack_retains_unverified_sibling(self):
-        live_doc = self.bucket / 'HIMMEL-994-N2-live.md'
+        live_doc = self.bucket / 'ACME-994-N2-live.md'
         live_doc.write_text('# live worker\n')
         self.real_worker('unbound-live', live_doc)
         sibling = self.bucket / 'unbound.fleet.json'
@@ -1091,7 +1091,7 @@ exit 1''')
                    FLEET_CONTROL_GENERATION='2', WORKER_SESSION_ROLE='chief', HIMMEL_FLEET_CAP='999')
         workers = []
         for number in range(4):
-            doc = self.bucket / ('HIMMEL-' + str(950 + number) + '-N1-census.md')
+            doc = self.bucket / ('HIMMEL-w' + str(950 + number) + '-N1-census.md')
             doc.write_text('# real census fixture\n')
             workers.append(self.real_worker('census-' + str(number), doc))
             if number == 0:
@@ -1147,7 +1147,7 @@ exit 1''')
         self.rt('begin')
         self.rt('commit')
         self.rt('outcome', extra=('--phase', 'launched'))
-        doc = self.bucket / 'HIMMEL-980-N2-next.md'
+        doc = self.bucket / 'ACME-980-N2-next.md'
         doc.write_text('# next worker\n')
         self.call('add', self.m, doc, '--lane', 'native', '--pending')
         self.rt('begin', aid='two', doc=doc)
@@ -2132,24 +2132,24 @@ exit 1''')
         self.stop(opaque)
 
     def bundle_docs(self, title):
-        first, second = self.bucket / 'HIMMEL-101-N1-worker.md', self.bucket / 'HIMMEL-102-N2-worker.md'
+        first, second = self.bucket / 'ACME-101-N1-worker.md', self.bucket / 'ACME-102-N2-worker.md'
         first.write_text(title + '\n')
-        second.write_text('# HIMMEL-102 worker\n')
+        second.write_text('# ACME-102 worker\n')
         for doc in (first, second):
             self.call('add', self.m, doc, '--lane', 'native', '--pending')
         return first, second
 
     def test_a_second_doc_for_a_ticket_a_bundle_h1_names_by_shorthand_is_refused(self):
         self.active()
-        first, second = self.bundle_docs('# HIMMEL-101 / 102 — bundle')
-        self.assertEqual(json.loads(self.rt('begin', aid='first', doc=first).stdout)['keys'], ['HIMMEL-101', 'HIMMEL-102'])
+        first, second = self.bundle_docs('# ACME-101 / 102 — bundle')
+        self.assertEqual(json.loads(self.rt('begin', aid='first', doc=first).stdout)['keys'], ['ACME-101', 'ACME-102'])
         p = self.rt('begin', aid='second', doc=second, ok=False)
         self.assertIn('family already owns worker or ticket', p.stderr)
         self.assertEqual(list(self.anchor_attempts()), ['first'])
 
     def test_a_second_doc_for_a_ticket_a_bundle_h1_writes_out_in_full_is_refused(self):
         self.active()
-        first, second = self.bundle_docs('# HIMMEL-101 / HIMMEL-102 — bundle')
+        first, second = self.bundle_docs('# ACME-101 / ACME-102 — bundle')
         self.rt('begin', aid='first', doc=first)
         p = self.rt('begin', aid='second', doc=second, ok=False)
         self.assertIn('family already owns worker or ticket', p.stderr)
@@ -2175,35 +2175,35 @@ exit 1''')
     def test_the_runtime_reads_a_doc_title_as_the_dispatcher_does(self):
         runtime = self.runtime_module()
         dispatcher = self.dispatcher_title_expression(runtime)
-        titles = ['HIMMEL-101 / 102 — bundle', 'HIMMEL-101 + 102', 'HIMMEL-101 (+102, +103)', 'HIMMEL-101, 102 & 103',
-                  'HIMMEL-101 / HIMMEL-102', 'HIMMEL-101 — worker', 'HIMMEL-101 worker 7', 'worker 7 — HIMMEL-101 / 2']
-        self.assertIn('HIMMEL-103', dispatcher['title_keys'](['# ' + titles[2]]))
+        titles = ['ACME-101 / 102 — bundle', 'ACME-101 + 102', 'ACME-101 (+102, +103)', 'ACME-101, 102 & 103',
+                  'ACME-101 / ACME-102', 'ACME-101 — worker', 'ACME-101 worker 7', 'worker 7 — ACME-101 / 2']
+        self.assertIn('ACME-103', dispatcher['title_keys'](['# ' + titles[2]]))
         for number, title in enumerate(titles):
-            doc = self.bucket / ('HIMMEL-900-N%d-parity.md' % number)
+            doc = self.bucket / ('ACME-900-N%d-parity.md' % number)
             doc.write_text('# ' + title + '\n')
-            expected = sorted({'HIMMEL-900', *dispatcher['title_keys'](['# ' + title])})
+            expected = sorted({'ACME-900', *dispatcher['title_keys'](['# ' + title])})
             self.assertEqual(runtime.worker_keys(doc), expected, title)
 
     def test_a_brief_file_name_year_tail_is_not_a_ticket_key(self):
         runtime = self.runtime_module()
-        for name, expected in (('HIMMEL-10441-part1-vm-proof-RESUME-2026-11-22.md', ['HIMMEL-10441']),
-                               ('HIMMEL-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md', ['HIMMEL-6497'])):
+        for name, expected in (('ACME-10441-part1-vm-proof-RESUME-2026-11-22.md', ['ACME-10441']),
+                               ('ACME-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md', ['ACME-6497'])):
             self.assertEqual(runtime.worker_keys(self.bucket / 'absent' / name), expected, name)
 
     def test_a_sibling_row_named_resume_year_does_not_refuse_an_unrelated_brief(self):
         self.active()
-        old = self.bucket / 'HIMMEL-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md'
+        old = self.bucket / 'ACME-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md'
         old.write_text('# worker\n')
         (self.bucket / 'old.fleet.json').write_text(json.dumps({'schema': 1, 'workers': [{'doc': str(old), 'label': 'N1'}]}))
-        doc = self.bucket / 'HIMMEL-10441-part1-vm-proof-RESUME-2026-11-22.md'
+        doc = self.bucket / 'ACME-10441-part1-vm-proof-RESUME-2026-11-22.md'
         doc.write_text('# worker\n')
         self.call('runtime', 'admit', '--doc', doc, '--manifest', self.m, '--name', doc.stem)
 
     def begin_beside_old_sibling(self, key, empty=None, results='- 09:00 LIVE\n', session=True, lock=None, ok=False):
         self.active()
-        old, new = self.bucket / 'HIMMEL-101-N1-old.md', self.bucket / 'HIMMEL-101-N2-new.md'
-        old.write_text('# HIMMEL-101 old worker\n' + results)
-        new.write_text('# HIMMEL-101 new worker\n')
+        old, new = self.bucket / 'ACME-101-N1-old.md', self.bucket / 'ACME-101-N2-new.md'
+        old.write_text('# ACME-101 old worker\n' + results)
+        new.write_text('# ACME-101 new worker\n')
         sibling = {'schema': 1, key: [dict(doc=str(old), label='N1', added='2026-11-01T00:00:00Z', lane='native')]}
         if empty:
             sibling[empty] = []
@@ -2256,12 +2256,12 @@ exit 1''')
         slow.chmod(0o755)
         self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-free', 'exit 0'),
                         PATH=str(shim) + os.pathsep + self.env['PATH'])
-        new = self.bucket / 'HIMMEL-300-N1-multi.md'
-        new.write_text('# ' + ' '.join('HIMMEL-%d' % (400 + n) for n in range(14)) + ' multi-key worker\n')
+        new = self.bucket / 'ACME-300-N1-multi.md'
+        new.write_text('# ' + ' '.join('ACME-%d' % (400 + n) for n in range(14)) + ' multi-key worker\n')
         self.call('add', self.m, new, '--lane', 'native', '--pending')
         rows = []
         for n in range(count):
-            old = self.bucket / ('HIMMEL-%d-N%d-old.md' % (400 + n % 14, 100 + n))
+            old = self.bucket / ('ACME-%d-N%d-old.md' % (400 + n % 14, 100 + n))
             old.write_text('# worker\n## Results\n\n- 09:00 LIVE\n- 10:00 WRAPPED — merged\n')
             rows.append(dict(doc=str(old), label='N%d' % n, lane='native', added='2026-11-01T00:00:00Z'))
         half = count // 2
@@ -2277,7 +2277,7 @@ exit 1''')
 
     def test_a_dead_unwrapped_row_still_refuses_among_wrapped_rows_and_the_refusal_names_its_file_and_why(self):
         new = self.wrapped_sibling_rows(20)
-        dead = self.bucket / 'HIMMEL-405-N999-dead.md'
+        dead = self.bucket / 'ACME-405-N999-dead.md'
         dead.write_text('# worker\n')
         listed = json.loads((self.bucket / 'older-b.fleet.json').read_text())
         listed['workers'].append(dict(doc=str(dead), label='N999', lane='native', added='2026-11-01T00:00:00Z'))
@@ -2479,7 +2479,7 @@ exit 1''')
         self.assertEqual((anchor.read_text(), self.m.read_text(), history.read_text()), before)
 
     def sibling_owners(self, outcome, *lines, pending=True):
-        doc = self.bucket / 'HIMMEL-111-N1-resumed.md'
+        doc = self.bucket / 'ACME-111-N1-resumed.md'
         doc.write_text('# worker\n' + ''.join(line + '\n' for line in lines))
         row = dict(doc=str(doc), label='P1', added='2026-11-18T08:00:00Z', lane='native')
         if pending:
@@ -2496,14 +2496,14 @@ exit 1''')
         return [Path(owner['doc']).name for owner in json.loads(self.call('runtime', 'owners', '--manifest', sibling).stdout)]
 
     def test_a_complete_receipt_does_not_hide_a_pending_row_whose_doc_was_resumed(self):
-        self.assertEqual(self.sibling_owners('complete', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand'), ['HIMMEL-111-N1-resumed.md'])
+        self.assertEqual(self.sibling_owners('complete', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand'), ['ACME-111-N1-resumed.md'])
 
     def test_a_row_that_is_not_pending_stays_owned_when_its_doc_was_resumed(self):
-        self.assertEqual(self.sibling_owners('', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand', pending=False), ['HIMMEL-111-N1-resumed.md'])
+        self.assertEqual(self.sibling_owners('', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand', pending=False), ['ACME-111-N1-resumed.md'])
 
     def test_a_terminal_receipt_does_not_hide_a_pending_row_whose_newest_marker_is_not_an_end_marker(self):
         for outcome, lines in (('refused', ['- 11:00 LIVE - worker started']), ('complete', ['- 10:00 WRAPPED - done', '- 11:30 PARKED-USAGE - usage limit'])):
-            self.assertEqual(self.sibling_owners(outcome, *lines), ['HIMMEL-111-N1-resumed.md'], outcome + ' ' + lines[-1])
+            self.assertEqual(self.sibling_owners(outcome, *lines), ['ACME-111-N1-resumed.md'], outcome + ' ' + lines[-1])
 
     def test_a_terminal_receipt_releases_a_pending_row_whose_newest_marker_is_absent_or_an_end_marker(self):
         for outcome, lines in (('complete', ['- 10:00 LIVE - working', '- 12:00 WRAPPED - done']), ('complete', ['- 10:00 HALTED - stopped']),

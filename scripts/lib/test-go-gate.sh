@@ -96,7 +96,7 @@ for site in "$MERGE_ON_GREEN_SRC" "$BLOCK_CR_MERGE_SRC" "$GO_SCRIPT"; do
         fail "$site still hand-rolls a HIMMEL_CONSOLE_LEG case statement instead of calling chief_worker"
     fi
     if ! grep -vE '^[[:space:]]*#' "$site" | grep -vE 'declare -F chief_worker|unset -f' | grep -q 'chief_worker'; then
-        fail "$site never calls chief_worker -- HIMMEL-3149 predicate not wired in"
+        fail "$site never calls chief_worker -- predicate not wired in"
     fi
 done
 
@@ -174,7 +174,7 @@ gate() {
 
 printf 'pr=%s\nhead=%s\nby=worker\nat=2026-09-24T00:00:00Z\n' 91 "$SHA" > "$GROOT/.locks/go/91.$SHA"
 rc=0; out=$(gate 91 "$SHA") || rc=$?
-[ "$rc" -eq 2 ] || fail "4a: a worker-planted GO (no mac) was accepted by go_gate (rc=$rc) -- HIMMEL-3543"
+[ "$rc" -eq 2 ] || fail "4a: a worker-planted GO (no mac) was accepted by go_gate (rc=$rc)"
 case "$out" in *mac*) ;; *) fail "4a: refusal does not name the mac as the cause: $out" ;; esac
 
 rc=0; HANDOVER_DIR="$GROOT" bash "$GO_SCRIPT" 92 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -218,7 +218,7 @@ rc=0; bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harne
 
 rc=0; GIT_DIR="$DECOY_GIT_DIR" bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harness "$2" "$3"' \
     _ "$GO_GATE_SRC" "$REAL_A" "$REAL_B" || rc=$?
-[ "$rc" -ne 0 ] || fail "5b: an exported GIT_DIR (decoy repo) flipped _go_in_harness(A, B) to true (rc=0) -- HIMMEL-3570"
+[ "$rc" -ne 0 ] || fail "5b: an exported GIT_DIR (decoy repo) flipped _go_in_harness(A, B) to true (rc=0)"
 
 REAL_A_SUB="$REAL_A/handovers"; mkdir -p "$REAL_A_SUB"
 
@@ -228,7 +228,7 @@ rc=0; bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harne
 
 rc=0; GIT_CEILING_DIRECTORIES="$REAL_A" bash -c 'unset -f _go_in_harness 2>/dev/null || true; . "$1"; _go_in_harness "$2" "$3"' \
     _ "$GO_GATE_SRC" "$REAL_A_SUB" "$REAL_A" || rc=$?
-[ "$rc" -eq 0 ] || fail "5c: an exported GIT_CEILING_DIRECTORIES (anchor top) flipped _go_in_harness(REAL_A/handovers, REAL_A) to false (rc=$rc) -- HIMMEL-3572 round 2"
+[ "$rc" -eq 0 ] || fail "5c: an exported GIT_CEILING_DIRECTORIES (anchor top) flipped _go_in_harness(REAL_A/handovers, REAL_A) to false (rc=$rc)"
 
 PINHOME="$ROOT/pinhome"; mkdir -p "$PINHOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$PINHOME/.config/himmel/go-hmac.key"

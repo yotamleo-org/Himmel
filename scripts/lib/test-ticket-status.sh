@@ -44,14 +44,14 @@ check "bold parked bullet overrides WRAPPED" "$(ts_marker_newest "$tmp/worker.md
 
 export TICKET_STATUS_STATE_DIR="$tmp/state" TS_SNAPSHOT_DIR="$tmp/snap" TS_EVENT=sweep
 mkdir -p "$TICKET_STATUS_STATE_DIR/workers" "$TS_SNAPSHOT_DIR"
-printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+printf 'ACME-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 printf '[]\n' > "$TS_SNAPSHOT_DIR/prs.json"
 printf -- '- 10:00 WRAPPED — primary ended\n' > "$tmp/owner.md"
 for marker in PARKED-USAGE PARKED-BANK; do
     printf -- '- 10:00 LIVE\n- 10:20 %s — usage limit\n' "$marker" > "$tmp/parked.md"
     jq -nc --arg doc "$tmp/owner.md" --arg other "$tmp/parked.md" \
-        '{doc:$doc,docs:[$doc,$other],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    ts_derive HIMMEL-9001
+        '{doc:$doc,docs:[$doc,$other],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    ts_derive ACME-9001
     check "$marker second owner keeps the ticket In Progress" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'parked/D5/In Progress'
     check "$marker second owner is recorded as the lock holder" "$TS_OWNER_DOC" "$tmp/parked.md"
 done
@@ -59,8 +59,8 @@ done
 brief() {
     { [ "$1" = - ] || printf '> **Completes ticket:** %s\n\n' "$1"
       printf '## Results (newest at the bottom)\n- 10:00 WRAPPED — ended\n'; } > "$tmp/owner.md"
-    jq -nc --arg doc "$tmp/owner.md" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    ts_derive HIMMEL-9001
+    jq -nc --arg doc "$tmp/owner.md" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    ts_derive ACME-9001
 }
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/lock-free.sh"
 printf '#!/usr/bin/env bash\necho "status: HELD"; exit 11\n' > "$tmp/lock-held.sh"
@@ -79,10 +79,10 @@ brief yes
 check "completes yes: To Do" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
 brief -
 check "no flag line: To Do" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
-printf 'HIMMEL-9001\tTask\tIn Review\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+printf 'ACME-9001\tTask\tIn Review\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 brief no
 check "completes no with Jira In Review: To Do" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
-printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+printf 'ACME-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/lock-free.sh"
 chmod +x "$tmp/lock-free.sh"
@@ -90,8 +90,8 @@ rbrief() {
     { printf '> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n- 10:00 WRAPPED — ended\n' "$1"; } > "$tmp/rb.md"
     jq -nc --arg doc "$tmp/gone.md" --arg rb "$2" \
         '{doc:$doc,docs:[$doc],lock_seen:true,lock_gone_sweeps:1,prs:{}} | if $rb != "-" then .resume_brief = $rb else . end' \
-        > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+        > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive ACME-9001
 }
 rbrief no "$tmp/rb.md"
 check "9323 unreadable owner doc: the resume_brief says completes no, so D6n, and no live lock, so To Do" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6n/To Do'
@@ -103,14 +103,14 @@ rbrief no "$tmp/missing-brief.md"
 check "9323 unreadable owner doc, the resume_brief names an unreadable file: D6 (control)" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
 
 gonerec() {
-    jq -nc --arg doc "$1" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    TICKET_STATUS_QUEUE_LOCK="$2" ts_derive HIMMEL-9001
+    jq -nc --arg doc "$1" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$2" ts_derive ACME-9001
 }
 mkdir -p "$tmp/bucket11376"
-for gone in "$tmp/bucket11376/HIMMEL-9001-N1-archived.md" "$tmp/vanished-11376/pa/HIMMEL-9001-N2-relay.md"; do
+for gone in "$tmp/bucket11376/ACME-9001-N1-archived.md" "$tmp/vanished-11376/pa/ACME-9001-N2-relay.md"; do
     gonerec "$gone" "$tmp/lock-free.sh"
     check "11376 ${gone##*/}: a missing recorded doc with a free lock ends ownership" "$TS_WORKER_STATE/$TS_DERIVED" 'wrapped/To Do'
-    ts_owner HIMMEL-9001 >/dev/null
+    ts_owner ACME-9001 >/dev/null
     check "11376 ${gone##*/}: the ticket has no owner" "$TS_OWNER_ANS" none
     check "11376 ${gone##*/}: ts_worker_state still reads it unknown, so the dispatcher holds an unreadable sibling doc" "$(TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_worker_state "$gone")" unknown
     gonerec "$gone" "$tmp/lock-held.sh"
@@ -129,7 +129,7 @@ EOF
 chmod +x "$tmp/sdbin/python3"
 SD_REAL_PYTHON=$(command -v python3)
 export SD_REAL_PYTHON
-launched_gone="$tmp/bucket11376/HIMMEL-9001-N3-launched.md"
+launched_gone="$tmp/bucket11376/ACME-9001-N3-launched.md"
 PATH="$tmp/sdbin:$PATH" SD_DOC="$launched_gone" SD_WORD='"launched"' gonerec "$launched_gone" "$tmp/lock-free.sh"
 check "11376 a missing doc with a launched attempt and a free lock stays owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
 printf '#!/usr/bin/env bash\nexit 3\n' > "$tmp/lock-err.sh"
@@ -140,8 +140,8 @@ sib() {
     printf -- '\n' > "$tmp/sc.md"
     if [ "${4:-}" = dir ]; then b="$tmp/sbdir.md"; mkdir -p "$b"; else printf -- '%s\n' "$2" > "$b"; fi
     [ "${4:-}" != unreadable ] || chmod 000 "$b"
-    jq -nc --arg a "$tmp/sa.md" --arg b "$b" --arg c "${5:+$tmp/sc.md}" '{doc:$a,docs:([$a,$b] + (if $c == "" then [] else [$c] end)),prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    PATH="$tmp/sdbin:$PATH" SD_DOC="${1:+$b}" SD_WORD="$1" TICKET_STATUS_QUEUE_LOCK="${3:-$tmp/lock-free.sh}" ts_derive HIMMEL-9001
+    jq -nc --arg a "$tmp/sa.md" --arg b "$b" --arg c "${5:+$tmp/sc.md}" '{doc:$a,docs:([$a,$b] + (if $c == "" then [] else [$c] end)),prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    PATH="$tmp/sdbin:$PATH" SD_DOC="${1:+$b}" SD_WORD="$1" TICKET_STATUS_QUEUE_LOCK="${3:-$tmp/lock-free.sh}" ts_derive ACME-9001
     [ "${4:-}" != unreadable ] || chmod 644 "$b"
 }
 for word in pending committed unknown; do
@@ -174,18 +174,18 @@ sib '' '- 10:00 WRAPPED — sibling ended' "$tmp/lock-err.sh"
 check "X07-3 control: a sibling that wrapped itself leaves the primary's wrap whatever its lock read says" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
 check "X07-3 control: a sibling that wrapped itself is no owner doc whatever its lock read says" "$TS_OWNER_DOC" ''
 mkdir -p "$tmp/bk"
-printf -- '- 10:00 WRAPPED — primary ended\n' > "$tmp/bk/HIMMEL-9001-N1-a.md"
-printf -- '- 10:00 LIVE — running\n' > "$tmp/bk/HIMMEL-9001-N2-b.md"
-jq -nc --arg a "$tmp/bk/HIMMEL-9001-N1-a.md" '{doc:$a,docs:[$a],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" ts_derive HIMMEL-9001
+printf -- '- 10:00 WRAPPED — primary ended\n' > "$tmp/bk/ACME-9001-N1-a.md"
+printf -- '- 10:00 LIVE — running\n' > "$tmp/bk/ACME-9001-N2-b.md"
+jq -nc --arg a "$tmp/bk/ACME-9001-N1-a.md" '{doc:$a,docs:[$a],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" ts_derive ACME-9001
 check "11128 an unrecorded bucket sibling holding its lock keeps the ticket In Progress" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'live/D5/In Progress'
-check "11128 the unrecorded sibling is the owner doc" "$TS_OWNER_DOC" "$tmp/bk/HIMMEL-9001-N2-b.md"
-TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+check "11128 the unrecorded sibling is the owner doc" "$TS_OWNER_DOC" "$tmp/bk/ACME-9001-N2-b.md"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive ACME-9001
 check "11128 control: the same sibling with a free lock leaves the wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
-TICKET_STATUS_QUEUE_LOCK="$tmp/lock-err.sh" ts_derive HIMMEL-9001
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-err.sh" ts_derive ACME-9001
 check "11128 an unrecorded bucket sibling whose lock read fails keeps the ticket In Progress" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
-rm -f "$tmp/bk/HIMMEL-9001-N2-b.md"
-TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" ts_derive HIMMEL-9001
+rm -f "$tmp/bk/ACME-9001-N2-b.md"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" ts_derive ACME-9001
 check "11128 control: a single doc in the bucket still leaves the wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
 printf x > "$tmp/probe-un.md"
 chmod 000 "$tmp/probe-un.md"
@@ -229,7 +229,7 @@ check "X07-3 control: a sibling with a complete attempt and a HALTED marker leav
 sib '"launched"' '- 10:00 WRAPPED — sibling ended' '' '' any
 check "X07-3 control: a launched sibling that wrapped itself leaves no sign behind for the next sibling (none, no marker, free lock)" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
 rt_sib() {
-    local a="$tmp/rtb-$1/HIMMEL-9001-N1-a.md" b="$tmp/rtb-$1/HIMMEL-9001-N2-b.md" m="$tmp/rtb-$1/chief.fleet.json" fm="$HERE/../handover/chief-kit/fleet-manifest.sh"
+    local a="$tmp/rtb-$1/ACME-9001-N1-a.md" b="$tmp/rtb-$1/ACME-9001-N2-b.md" m="$tmp/rtb-$1/chief.fleet.json" fm="$HERE/../handover/chief-kit/fleet-manifest.sh"
     mkdir -p "$tmp/rtb-$1" "$tmp/rth-$1"
     printf -- '---\ndescription: a\n---\n> **Prior art:** none found (offline fixture)\n\n# a\n## Results\n- 10:00 WRAPPED — primary ended\n' > "$a"
     printf -- '---\ndescription: b\n---\n> **Prior art:** none found (offline fixture)\n\n# b\n## Results\n' > "$b"
@@ -249,8 +249,8 @@ rt_sib() {
         bash "$fm" runtime outcome --doc "$b" --manifest "$m" --name b --attempt-id one --pid $$ --phase launched >/dev/null 2>&1 || { printf 'fixture failed: outcome'; return 0; }
     fi
     [ "$(python3 -I "$HERE/fleet_runtime.py" disposition --doc="$b")" = "\"$1\"" ] || { printf 'fixture failed: phase'; return 0; }
-    jq -nc --arg a "$a" --arg b "$b" '{doc:$a,docs:[$a,$b],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+    jq -nc --arg a "$a" --arg b "$b" '{doc:$a,docs:[$a,$b],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive ACME-9001
     printf '%s/%s/%s' "$TS_WORKER_STATE" "$TS_RULE" "$TS_DERIVED"
 }
 check "X07-3 a sibling with a real pending managed attempt keeps the ticket owned" "$(rt_sib pending)" 'unknown/D5/In Progress'
@@ -277,15 +277,15 @@ check "10673 a WRAPPED doc with a later SUCCESSION and a free lock reads wrapped
 sib '' "$(printf -- '- 10:00 LIVE — x\n- 22:30 WRAPPED — merged\n- 09:00 SUCCESSION accepted: AQ replaces AP')"
 check "10673 a sibling that wrapped before a SUCCESSION leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
 
-n5870="$(printf -- '# HIMMEL-9001 — abandoned worker\n\n## Results (newest at the bottom)\n- 09:10 LIVE — started\n- 11:40 FINDING — a question\n- 11:55 RESOLVED — ruling received\n- 12:30 LIVE — still working')"
+n5870="$(printf -- '# ACME-9001 — abandoned worker\n\n## Results (newest at the bottom)\n- 09:10 LIVE — started\n- 11:40 FINDING — a question\n- 11:55 RESOLVED — ruling received\n- 12:30 LIVE — still working')"
 if [ "$proc_ok" = yes ]; then
     sib '' "$n5870"
     check "10682 an abandoned sibling (newest LIVE, never wrapped, free lock, no session) does not own the ticket" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
-    printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+    printf 'ACME-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
     printf '> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:00 WRAPPED — primary ended\n' > "$tmp/sa-no.md"
     printf -- '%s\n' "$n5870" > "$tmp/sb.md"
-    jq -nc --arg a "$tmp/sa-no.md" --arg b "$tmp/sb.md" '{doc:$a,docs:[$a,$b],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+    jq -nc --arg a "$tmp/sa-no.md" --arg b "$tmp/sb.md" '{doc:$a,docs:[$a,$b],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive ACME-9001
     check "10682 an abandoned sibling beside a completes-no primary keeps D6n, not D5" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6n/To Do'
     session_up "$tmp/sb.md"
     sib '' "$n5870"
@@ -302,7 +302,7 @@ mkdir -p "$hd/-state/workers"
 for f in -f -- plain; do
     printf '> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:10 WRAPPED — ended\n' > "$hd/$f"
 done
-rk=HIMMEL-9001
+rk=ACME-9001
 printf '{"doc":"in-the-record"}\n' > "$hd/-state/workers/$rk.json"
 check "9323 a plain relative doc path is read (control)" "$(cd "$hd" && ts_marker_newest plain </dev/null)" WRAPPED
 check "9323 a doc path -f is read as a file" "$(cd "$hd" && ts_marker_newest -f </dev/null)" WRAPPED
@@ -314,33 +314,33 @@ check "9323 a record under a state dir named -state is read" \
     "$(cd "$hd" && TICKET_STATUS_STATE_DIR=-state ts_record_read "$rk" </dev/null && jq -r '.doc' <<<"$TS_REC")" in-the-record
 
 for jstatus in "To Do" "In Progress"; do
-    printf 'HIMMEL-9001\tTask\t%s\n' "$jstatus" > "$TS_SNAPSHOT_DIR/jira.tsv"
-    jq -nc '{prs:{"7":{head:"abc",ci:"green",red_latch:false,open:false}}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    ts_derive HIMMEL-9001
+    printf 'ACME-9001\tTask\t%s\n' "$jstatus" > "$TS_SNAPSHOT_DIR/jira.tsv"
+    jq -nc '{prs:{"7":{head:"abc",ci:"green",red_latch:false,open:false}}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    ts_derive ACME-9001
     check "never had a worker, closed PRs only, Jira $jstatus: D7 no-write, not D5" "$TS_RULE/$TS_DERIVED" 'D7/no-write'
 done
 
 nodoc() {
-    printf 'HIMMEL-9001\tTask\t%s\n' "$1" > "$TS_SNAPSHOT_DIR/jira.tsv"
+    printf 'ACME-9001\tTask\t%s\n' "$1" > "$TS_SNAPSHOT_DIR/jira.tsv"
     printf '%s' "$2" > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
-    jq -nc '{prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
-    ts_derive HIMMEL-9001
+    jq -nc '{prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
+    ts_derive ACME-9001
 }
-nd_partial='{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop"}'
+nd_partial='{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"ACME-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop"}'
 nodoc "IN CI" "$nd_partial"$'\n'
 check "10538 no worker doc, a contract=no merge row, Jira IN CI: D5c, not D7, and no lock, so To Do (10955)" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
-nodoc "IN CI" '{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"chief","owed_due":"2026-11-22"}'$'\n'
+nodoc "IN CI" '{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"ACME-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"chief","owed_due":"2026-11-22"}'$'\n'
 check "10538 no worker doc, a contract=no merge row whose remainder names its owner, Jira IN CI: D5d To Do" "$TS_RULE/$TS_DERIVED/$TS_D5D_OWNER" 'D5d/To Do/chief by 2026-11-22'
 for jstatus in "To Do" "In Progress" "In Review"; do
     nodoc "$jstatus" "$nd_partial"$'\n'
     check "10538 no worker doc, a contract=no merge row, Jira $jstatus: skip D7, a hand-set status is never moved" "$TS_RESULT/$TS_RULE/$TS_DERIVED" 'skip/D7/no-write'
 done
-nodoc "In Progress" '{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"chief","owed_due":"2026-11-22"}'$'\n'
+nodoc "In Progress" '{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"ACME-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"chief","owed_due":"2026-11-22"}'$'\n'
 check "10538 no worker doc, a contract=no merge row whose remainder names its owner, Jira In Progress: skip D7, not D5d To Do" "$TS_RESULT/$TS_RULE/$TS_DERIVED" 'skip/D7/no-write'
-nodoc "IN CI" '{"ts":"t","event":"sweep","key":"HIMMEL-9001","result":"moved","rule":"D5c","stage":"merged-no-row","merged_pr":"31"}'$'\n'
+nodoc "IN CI" '{"ts":"t","event":"sweep","key":"ACME-9001","result":"moved","rule":"D5c","stage":"merged-no-row","merged_pr":"31"}'$'\n'
 check "10538 no worker doc, no merge row, a logged merged-no-row PR, Jira IN CI: D5c with stage merged-no-row" "$TS_RULE/$TS_DERIVED/$TS_STAGE/$TS_MERGED_PR" 'D5c/To Do/merged-no-row/31'
-nodoc "IN CI" '{"ts":"t","event":"sweep","key":"HIMMEL-9001","result":"moved","rule":"D5d","stage":"merged-no-row","merged_pr":"31","owner":"HIMMEL-9002"}'$'\n'
-check "10538 no worker doc, no merge row, a logged merged-no-row PR whose owner is logged, Jira IN CI: D5d with stage merged-no-row" "$TS_RULE/$TS_DERIVED/$TS_STAGE/$TS_D5D_OWNER" 'D5d/To Do/merged-no-row/HIMMEL-9002'
+nodoc "IN CI" '{"ts":"t","event":"sweep","key":"ACME-9001","result":"moved","rule":"D5d","stage":"merged-no-row","merged_pr":"31","owner":"ACME-9002"}'$'\n'
+check "10538 no worker doc, no merge row, a logged merged-no-row PR whose owner is logged, Jira IN CI: D5d with stage merged-no-row" "$TS_RULE/$TS_DERIVED/$TS_STAGE/$TS_D5D_OWNER" 'D5d/To Do/merged-no-row/ACME-9002'
 for jstatus in "To Do" "In Progress" "IN CI"; do
     nodoc "$jstatus" ''
     check "10538 control: no PR, no worker doc, no merge row, Jira $jstatus: skip D7" "$TS_RESULT/$TS_RULE/$TS_DERIVED" 'skip/D7/no-write'
@@ -349,25 +349,25 @@ done
 live_nodoc() { (
     unset TS_SNAPSHOT_DIR
     : > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
-    jq -nc '{prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    jq -nc '{prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9001.json"
     ts_read_jira() { TS_J_STATUS="IN CI"; TS_J_TYPE=Task; }
     ts_scan_gate() { return 0; }
     ts_read_prs() { TS_PRS=""; }
     _ts_gh() { [ "$1 $2" = "pr list" ] && [ -n "${LIVE_GH+x}" ] || return 1; printf '%s\n' "$LIVE_GH"; }
-    ts_derive HIMMEL-9001
+    ts_derive ACME-9001
     printf '%s/%s/%s/%s/%s' "$TS_RESULT" "$TS_RULE" "$TS_DERIVED" "$TS_STAGE" "$TS_MERGED_PR"
 ) }
 check "10538 no worker doc, no merge row, a merged PR found by the title search, Jira IN CI: D5c with stage merged-no-row" \
-    "$(LIVE_GH='[{"number":31,"title":"fix(x): [HIMMEL-9001] y"}]' live_nodoc)" '/D5c/To Do/merged-no-row/31'
+    "$(LIVE_GH='[{"number":31,"title":"fix(x): [ACME-9001] y"}]' live_nodoc)" '/D5c/To Do/merged-no-row/31'
 check "10538 no worker doc, the merged-PR list unreadable: a miss, not D7" "$(live_nodoc)" 'miss//no-write/gh/'
 check "10538 control: no worker doc, no merged PR in the title search: skip D7" "$(LIVE_GH='[]' live_nodoc)" 'skip/D7/no-write//'
 check "10538 control: no worker doc, a merged PR whose first key is another ticket: skip D7" \
-    "$(LIVE_GH='[{"number":32,"title":"fix(x): [HIMMEL-9002] [HIMMEL-9001] y"}]' live_nodoc)" 'skip/D7/no-write//'
+    "$(LIVE_GH='[{"number":32,"title":"fix(x): [ACME-9002] [ACME-9001] y"}]' live_nodoc)" 'skip/D7/no-write//'
 rm -f "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
-printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+printf 'ACME-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 
 owed_merge() {
-    printf '{"ts":"2026-11-15T10:00:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"%s","owed_due":"%s"}\n' "$1" "$2" \
+    printf '{"ts":"2026-11-15T10:00:00Z","event":"merge","key":"ACME-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"%s","owed_due":"%s"}\n' "$1" "$2" \
         > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
     brief no
 }
@@ -415,15 +415,15 @@ mrow() {
     printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","head":"%s","contract":"%s","result":"%s","stage":"%s"}\n' "$@" >> "$log"
 }
 : > "$log"
-mrow HIMMEL-9101 11 h11 yes pending pre-merge
-mrow HIMMEL-9102 12 h12 yes pending pre-merge
-mrow HIMMEL-9103 13 h13 yes pending pre-merge
-printf '{"ts":"t","event":"merge","key":"HIMMEL-9103","pr":"13","head":"h13","result":"not-merged","stage":"merge-failed"}\n' >> "$log"
-mrow HIMMEL-9104 14 h14 yes pending pre-merge
-mrow HIMMEL-9105 15 h15 no pending pre-merge
-mrow HIMMEL-9105 15 h15 no noop ""
-mrow HIMMEL-9108 17 h17 yes pending pre-merge
-printf '{"ts":"t","event":"merge","key":"HIMMEL-9108","pr":"17","head":"h17","result":"moved"}\n' >> "$log"
+mrow ACME-9101 11 h11 yes pending pre-merge
+mrow ACME-9102 12 h12 yes pending pre-merge
+mrow ACME-9103 13 h13 yes pending pre-merge
+printf '{"ts":"t","event":"merge","key":"ACME-9103","pr":"13","head":"h13","result":"not-merged","stage":"merge-failed"}\n' >> "$log"
+mrow ACME-9104 14 h14 yes pending pre-merge
+mrow ACME-9105 15 h15 no pending pre-merge
+mrow ACME-9105 15 h15 no noop ""
+mrow ACME-9108 17 h17 yes pending pre-merge
+printf '{"ts":"t","event":"merge","key":"ACME-9108","pr":"17","head":"h17","result":"moved"}\n' >> "$log"
 printf 'not json\n' >> "$log"
 check "merge-rows: a pre-merge row whose PR is open is dropped" "$(ts_merge_rows "$log" | grep -c '"pr":"11"')" 0
 check "merge-rows: one whose PR GitHub reports MERGED at its head is kept" "$(ts_merge_rows "$log" | grep -c '"pr":"12"')" 1
@@ -436,19 +436,19 @@ check "merge-rows: an unparseable line passes through" "$(ts_merge_rows "$log" |
 export TICKET_STATUS_STATE_DIR="$tmp/mrstate"
 mkdir -p "$TICKET_STATUS_STATE_DIR"
 cp "$log" "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
-ts_done_pending HIMMEL-9101; check "merge-rows: ts_done_pending ignores an open PR's pre-merge row" "$?" 1
-ts_done_pending HIMMEL-9102; check "merge-rows: ts_done_pending counts a pre-merge row of a merged PR" "$?" 0
-ts_done_pending HIMMEL-9103; check "merge-rows: ts_done_pending ignores a not-merged PR" "$?" 1
-ts_partial_merge HIMMEL-9105; check "merge-rows: ts_partial_merge reads the row that followed the pre-merge row" "$?" 0
-printf '{"ts":"t","event":"merge","key":"HIMMEL-9106","pr":"16","head":"h16","repo":"owner/r16","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/repo.jsonl"
-printf '{"ts":"t","event":"merge","key":"HIMMEL-9107","pr":"16","head":"h16","repo":"owner/other","contract":"yes","result":"pending","stage":"pre-merge"}\n' >> "$tmp/repo.jsonl"
+ts_done_pending ACME-9101; check "merge-rows: ts_done_pending ignores an open PR's pre-merge row" "$?" 1
+ts_done_pending ACME-9102; check "merge-rows: ts_done_pending counts a pre-merge row of a merged PR" "$?" 0
+ts_done_pending ACME-9103; check "merge-rows: ts_done_pending ignores a not-merged PR" "$?" 1
+ts_partial_merge ACME-9105; check "merge-rows: ts_partial_merge reads the row that followed the pre-merge row" "$?" 0
+printf '{"ts":"t","event":"merge","key":"ACME-9106","pr":"16","head":"h16","repo":"owner/r16","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/repo.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-9107","pr":"16","head":"h16","repo":"owner/other","contract":"yes","result":"pending","stage":"pre-merge"}\n' >> "$tmp/repo.jsonl"
 check "merge-rows: the read names the row's repo, so a same-numbered PR elsewhere is not credited" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -cE '"key":"[A-Z]+-910(6|7)"')" 1
 check "merge-rows: and only the row of the repo that merged is kept" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -c 'owner/r16')" 1
 : > "$MRGH_LOG"
 check "merge-rows: a spent read budget asks GitHub nothing and counts no unproven row" "$(MERGE_ROWS_BUDGET_SECS=0 ts_merge_rows "$tmp/repo.jsonl" 2>/dev/null | wc -l | tr -d ' ')" 0
 check "merge-rows: and the budget run made no GitHub call" "$(wc -l < "$MRGH_LOG" | tr -d ' ')" 0
-_TS_LIB_DIR="$tmp/nolib" ts_partial_merge HIMMEL-9105; check "merge-rows: ts_partial_merge reports rc 2, not no-partial, when the filter cannot run" "$?" 2
-_TS_LIB_DIR="$tmp/nolib" ts_done_pending HIMMEL-9102; check "merge-rows: ts_done_pending reports an unreadable state (rc 2) when the filter cannot run" "$?" 2
+_TS_LIB_DIR="$tmp/nolib" ts_partial_merge ACME-9105; check "merge-rows: ts_partial_merge reports rc 2, not no-partial, when the filter cannot run" "$?" 2
+_TS_LIB_DIR="$tmp/nolib" ts_done_pending ACME-9102; check "merge-rows: ts_done_pending reports an unreadable state (rc 2) when the filter cannot run" "$?" 2
 
 mkdir -p "$tmp/countlib"
 cat > "$tmp/countlib/merge-rows-effective.py" <<'EOF'
@@ -468,15 +468,15 @@ cl_all() {
     done
     printf '%s' "$out"
 }
-ans=$(cl_all HIMMEL-9101 HIMMEL-9102 HIMMEL-9105)
+ans=$(cl_all ACME-9101 ACME-9102 ACME-9105)
 check "9436: the answers over the counting filter are right: 9101 none, 9102 done-pending + a row, 9105 partial + a row" "$ans" "111010100"
 check "9436: nine merge-row questions over one unchanged log run the filter once" "$(wc -l < "$MRC_LOG" | tr -d ' ')" 1
-printf '{"ts":"t","event":"merge","key":"HIMMEL-9190","pr":"90","head":"h90","contract":"yes","result":"moved","stage":"x"}\n' >> "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
-_TS_LIB_DIR="$tmp/countlib" ts_has_merge_row HIMMEL-9190; check "9436: a log that grew since the last read is read again and the new row seen" "$?:$(wc -l < "$MRC_LOG" | tr -d ' ')" "0:2"
-sed 's/HIMMEL-9190/HIMMEL-9191/' "$TICKET_STATUS_STATE_DIR/status-events.jsonl" > "$TICKET_STATUS_STATE_DIR/status-events.new"
+printf '{"ts":"t","event":"merge","key":"ACME-9190","pr":"90","head":"h90","contract":"yes","result":"moved","stage":"x"}\n' >> "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
+_TS_LIB_DIR="$tmp/countlib" ts_has_merge_row ACME-9190; check "9436: a log that grew since the last read is read again and the new row seen" "$?:$(wc -l < "$MRC_LOG" | tr -d ' ')" "0:2"
+sed 's/ACME-9190/ACME-9191/' "$TICKET_STATUS_STATE_DIR/status-events.jsonl" > "$TICKET_STATUS_STATE_DIR/status-events.new"
 mv "$TICKET_STATUS_STATE_DIR/status-events.new" "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
-_TS_LIB_DIR="$tmp/countlib" ts_has_merge_row HIMMEL-9190; a=$?
-_TS_LIB_DIR="$tmp/countlib" ts_has_merge_row HIMMEL-9191; b=$?
+_TS_LIB_DIR="$tmp/countlib" ts_has_merge_row ACME-9190; a=$?
+_TS_LIB_DIR="$tmp/countlib" ts_has_merge_row ACME-9191; b=$?
 check "9436: a log replaced by a file of the same size is read again, not served from the cache" "$a$b:$(wc -l < "$MRC_LOG" | tr -d ' ')" "10:3"
 
 NOW=1794139200
@@ -486,7 +486,7 @@ iso_at() {
     date -u -d "@$e" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$e" +%Y-%m-%dT%H:%M:%SZ
 }
 ODUE=$(date -u -d "@$((NOW + 86400))" +%Y-%m-%d 2>/dev/null || date -u -r "$((NOW + 86400))" +%Y-%m-%d)
-OK=HIMMEL-9301
+OK=ACME-9301
 OD="$tmp/odocs"
 export TICKET_STATUS_STATE_DIR="$tmp/ostate" TS_SNAPSHOT_DIR="$tmp/osnap" TS_EVENT=sweep
 olog="$TICKET_STATUS_STATE_DIR/status-events.jsonl"
@@ -697,17 +697,17 @@ pk() {
     jq -nc --arg ts "$(iso_at "$2")" --arg k "$1" --arg e "$3" --arg r "$4" --arg rule "$5" --argjson x "${6:-$empty}" \
         '{ts: $ts, event: $e, key: $k, result: $r} + (if $rule == "-" then {} else {rule: $rule} end) + $x' >> "$plog" || { echo "FAIL - fixture: pk jq failed ($*)"; exit 1; }
 }
-pk HIMMEL-9401 90000 wrapped noop D6n; pk HIMMEL-9401 7200 live skip RM; pk HIMMEL-9401 7200 live disabled -; pk HIMMEL-9401 7200 sweep deferred - '{"stage":"lock"}'; pk HIMMEL-9401 7200 sweep noop D5; pk HIMMEL-9401 60 sweep noop D6n
-pk HIMMEL-9402 108000 wrapped noop D6n; pk HIMMEL-9402 7200 live noop D5; pk HIMMEL-9402 3600 wrapped noop D6n; pk HIMMEL-9402 60 sweep noop D6n
-pk HIMMEL-9403 7200 wrapped noop D6n; pk HIMMEL-9403 3600 live deferred D5; pk HIMMEL-9403 60 sweep noop D6n
-pk HIMMEL-9404 7200 wrapped noop D6n; pk HIMMEL-9404 3600 pr-open moved D5
-pk HIMMEL-9405 90000 wrapped noop D6n; pk HIMMEL-9405 7200 hold moved D6n; pk HIMMEL-9405 60 sweep noop D6n
-pk HIMMEL-9406 3600 wrapped moved D6n
-pk HIMMEL-9407 90000 wrapped noop D6n; pk HIMMEL-9407 7200 merge pending - '{"pr":"11","head":"h11","contract":"no","stage":"pre-merge"}'; pk HIMMEL-9407 60 sweep noop D6n
-pk HIMMEL-9408 7200 wrapped noop D6n; pk HIMMEL-9408 60 sweep noop D6n
-pk HIMMEL-9409 7200 wrapped noop D6n; pk HIMMEL-9409 3600 wrapped noop D5c
+pk ACME-9401 90000 wrapped noop D6n; pk ACME-9401 7200 live skip RM; pk ACME-9401 7200 live disabled -; pk ACME-9401 7200 sweep deferred - '{"stage":"lock"}'; pk ACME-9401 7200 sweep noop D5; pk ACME-9401 60 sweep noop D6n
+pk ACME-9402 108000 wrapped noop D6n; pk ACME-9402 7200 live noop D5; pk ACME-9402 3600 wrapped noop D6n; pk ACME-9402 60 sweep noop D6n
+pk ACME-9403 7200 wrapped noop D6n; pk ACME-9403 3600 live deferred D5; pk ACME-9403 60 sweep noop D6n
+pk ACME-9404 7200 wrapped noop D6n; pk ACME-9404 3600 pr-open moved D5
+pk ACME-9405 90000 wrapped noop D6n; pk ACME-9405 7200 hold moved D6n; pk ACME-9405 60 sweep noop D6n
+pk ACME-9406 3600 wrapped moved D6n
+pk ACME-9407 90000 wrapped noop D6n; pk ACME-9407 7200 merge pending - '{"pr":"11","head":"h11","contract":"no","stage":"pre-merge"}'; pk ACME-9407 60 sweep noop D6n
+pk ACME-9408 7200 wrapped noop D6n; pk ACME-9408 60 sweep noop D6n
+pk ACME-9409 7200 wrapped noop D6n; pk ACME-9409 3600 wrapped noop D5c
 parks=$(ts_park_since_rows "$plog")
-prow() { printf '%s' "$parks" | awk -F'\t' -v k="HIMMEL-$1" '$1 == k { printf "%s%s=%s", (n++ ? "," : ""), $2, $3 }'; }
+prow() { printf '%s' "$parks" | awk -F'\t' -v k="ACME-$1" '$1 == k { printf "%s%s=%s", (n++ ? "," : ""), $2, $3 }'; }
 check "park rows: rows that are no anchor inside the run do not restart it" "$(prow 9401)" "D6n=$(iso_at 90000)"
 check "park rows: an event=live row is an anchor" "$(prow 9402)" "D6n=$(iso_at 3600)"
 check "park rows: an event=live result=deferred row is one too" "$(prow 9403)" "D6n=$(iso_at 60)"
@@ -813,13 +813,13 @@ printf '%s\n' "$*" >> "$QGH_LOG"
 printf '%s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" >> "$QGH_LOG.tok"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${QGH_READ_RL:-}" ]; then echo 'GraphQL: API rate limit already exceeded for user ID 2.' >&2; exit 1; fi
 if [ -n "${QGH_ONE_PR:-}" ] && [ "$1 $2" = "pr list" ]; then
-    case "$*" in *"--state open"*) echo '[{"number":7,"title":"fix: [HIMMEL-9201] x","headRefOid":"h7","baseRefName":"main","reviewDecision":""}]'; exit 0 ;; esac
+    case "$*" in *"--state open"*) echo '[{"number":7,"title":"fix: [ACME-9201] x","headRefOid":"h7","baseRefName":"main","reviewDecision":""}]'; exit 0 ;; esac
 fi
 [ "$1 $2" != "pr list" ] || echo '[]'
 EOF
 chmod +x "$tmp/qjira" "$tmp/qbin/gh"
 printf -- '- 10:00 LIVE — started\n' > "$tmp/qowner.md"
-jq -nc --arg doc "$tmp/qowner.md" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9201.json"
+jq -nc --arg doc "$tmp/qowner.md" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/ACME-9201.json"
 qplant() {
     local now; now=$(date +%s)
     mkdir -p "$1"
@@ -827,7 +827,7 @@ qplant() {
 }
 printf '. %q\n' "$HERE/ticket-status.sh" > "$tmp/qderive.sh"
 cat >> "$tmp/qderive.sh" <<'EOF'
-ts_derive HIMMEL-9201
+ts_derive ACME-9201
 printf '%s/%s/%s/%s' "$TS_DERIVED" "$TS_RESULT" "$TS_STAGE" "$TS_RULE"
 EOF
 qderive() {
@@ -899,7 +899,7 @@ mr_t11() {
     env -u MERGE_ROWS_GH -u himmel_github_token_vm2 PATH="$tmp/mrbin:$PATH" GH_READ_ENV_ROOT="$root" MR_TOK_LOG="$tmp/mrtok.log" "$@" \
         python3 -I "$HERE/merge-rows-effective.py" "$tmp/mr12.jsonl" 2>/dev/null | grep -c '"pr":"12"'
 }
-printf '{"ts":"t","event":"merge","key":"HIMMEL-9102","pr":"12","head":"h12","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/mr12.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-9102","pr":"12","head":"h12","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/mr12.jsonl"
 check "9479 T11: merge-rows keeps a merged PR's pre-merge row read through the router" "$(mr_t11 "$tmp/qroot")" 1
 check "9479 T11: merge-rows' PR read goes out on the read token" "$(grep -c '^ghp_TSREAD0123456789 pr view 12$' "$tmp/mrtok.log")" 1
 check "9479 T11 RED control: with no read token configured merge-rows reads on main" "$(mr_t11 "$tmp/qnoroot")" 1
