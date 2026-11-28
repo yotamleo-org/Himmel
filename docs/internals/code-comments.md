@@ -72,11 +72,12 @@ quote (a double quote, backslash or control character in its name), a classifier
 that prints no count, or a baseline row whose count is not a plain number of at most
 nine digits makes the gate exit 2 (cannot evaluate), as does any lookup or compare
 that itself fails. The paths left out are the
-whole-file rows of `scripts/lint/ticket-ref-allow.tsv` (fixtures, archives, generated
-trees) and its `vendor` rows: verbatim upstream trees whose comments are upstream's, not
-ours (the claude-hud fork, lean-skills, the pstack skills, the i-have-adhd hooks). A
-`vendor` row leaves the new-comment gate only; the ticket-key refusal still reads the
-tree. A tree joins by a `vendor` row when `VENDORED.md` records it as copied unchanged
+whole-file rows of `scripts/lint/ticket-ref-allow.tsv` and its `vendor` rows: verbatim
+upstream trees whose comments are upstream's, not ours (the claude-hud fork,
+lean-skills, the pstack skills, the i-have-adhd hooks), and fixtures, test data,
+archives and generated trees, whose comments are input a test reads or output a tool
+wrote. A `vendor` row leaves the new-comment gate only; the ticket-key refusal still
+reads the tree. A tree joins by a `vendor` row when `VENDORED.md` records it as copied unchanged
 apart from the listed deviations; a tree we modified freely (telegram-himmel,
 `scripts/statusline`) does not.
 
@@ -108,17 +109,16 @@ and in CI (`--range <base>`, run from the BASE copies). It reads one classifier,
 `scripts/lint/ticket-ref-allow.tsv`, which owns the ticket-key pattern in its `key`
 row. An added line carrying a key in any tracked text file (code, comments, output,
 Markdown, YAML, JSON, TSV) is refused unless a row of the list covers it. The
-other rows are kinds of kept text: K1 dated history records (changelog, release and
-migration docs), K2 fixture inputs a test reads verbatim, K3 ticket mirror copies,
-K4 provenance records and generated trees, K6 data a program reads (one row per
-file and line shape, found by tracing which program parses the key), K7 the list
-itself. A key a program reads needs a K6 row, landed in its own change before the
+only other rows are K6, data a program reads (one row per file and line shape, found by
+tracing which program parses the key), and `vendor` rows, which leave the comment gate
+only. Fixtures, mirror copies, changelogs, release and migration docs, archives and
+the list itself carry no key row: a key there is refused like any other. A key a program reads needs a K6 row, landed in its own change before the
 change that needs it, because CI judges a PR with the base list. In a test file a
 key is data (K5), refused only on a whole-line comment and in four citation shapes:
 keys in parentheses right before a closing quote, `SKIP` or `FAIL` followed by a
 key, a quoted message that opens with a key and a colon, and a trailing comment
 outside every quote. The escape for a test that asserts product text carrying a key
-is a fixture file or a key built at runtime. Review-round, "CR fix" and judge-qid
+is a key built at runtime. Review-round, "CR fix" and judge-qid
 wording is refused on whole-line comments in code files only. Binary files are
 skipped by content; there is no `history-ok` or `ticket-ok` exemption. Detection is
 line-based, not a language parser: split calls and strings on continuation lines

@@ -19,6 +19,7 @@ repo="$tmp/repo"; mkdir -p "$repo/scripts/lint" "$repo/scripts/foo" "$repo/docs/
 git -C "$repo" init -q -b main . || { echo "FAIL - fixture init"; exit 1; }
 git -C "$repo" config user.email t@t; git -C "$repo" config user.name t; git -C "$repo" config commit.gpgsign false
 for f in check-history-comments.sh ticket-refs.awk ticket-ref-allow.tsv; do cp "$LINT/$f" "$repo/scripts/lint/$f"; done
+printf 'K1\t^docs/release/\t\ta release record, the covered path of this fixture\n' >> "$repo/scripts/lint/ticket-ref-allow.tsv"
 printf '#!/usr/bin/env bash\necho base\n' > "$repo/scripts/foo/uncovered.sh"
 git -C "$repo" add -A && git -C "$repo" commit -qm base || { echo "FAIL - fixture base commit"; exit 1; }
 
@@ -26,7 +27,7 @@ run() { (cd "$repo" && bash "$SCRIPT" "$@" 2>&1); }
 
 git -C "$repo" checkout -q -b feat
 printf '#!/usr/bin/env bash\necho base\n# explains the key %s123 here\n' "$_TK" > "$repo/scripts/foo/uncovered.sh"
-printf 'K6\t^scripts/foo/uncovered\\.sh$\t%s123\tfixture row, branch only\n' "$_TK" >> "$repo/scripts/lint/ticket-ref-allow.tsv"
+printf 'K6\t^scripts/foo/uncovered\\.sh$\t[A-Z]+-123\tfixture row, branch only\n' >> "$repo/scripts/lint/ticket-ref-allow.tsv"
 git -C "$repo" add -A && git -C "$repo" commit -qm feat1 || { echo "FAIL - fixture feat commit"; exit 1; }
 own="$(cd "$repo" && bash scripts/lint/check-history-comments.sh --range main 2>&1)"; own_rc=$?
 check "control: the branch's own list lets the key through" "$own_rc" "0"
@@ -44,7 +45,7 @@ check "base list: a key on a covered path exits 0" "$rc" "0"
 not_contains "base list: nothing reported for a covered path" "$out" "docs/release"
 
 git -C "$repo" checkout -q main
-printf 'K6\t^scripts/foo/uncovered\\.sh$\t%s123\tfixture row, on main\n' "$_TK" >> "$repo/scripts/lint/ticket-ref-allow.tsv"
+printf 'K6\t^scripts/foo/uncovered\\.sh$\t[A-Z]+-123\tfixture row, on main\n' >> "$repo/scripts/lint/ticket-ref-allow.tsv"
 git -C "$repo" add -A && git -C "$repo" commit -qm row-on-main || { echo "FAIL - fixture row commit"; exit 1; }
 git -C "$repo" checkout -q -b feat-row-on-main
 printf '#!/usr/bin/env bash\necho base\n# explains the key %s123 here\n' "$_TK" > "$repo/scripts/foo/uncovered.sh"
