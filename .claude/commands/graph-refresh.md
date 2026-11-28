@@ -92,6 +92,6 @@ Environment:
 Exit codes:
 - `0` all selected corpora refreshed successfully
 - `1` usage error (unknown corpus / unknown flag)
-- `2` environment error (`refresh-graph-map.sh` not found, `--vault` is not a directory, or the vault preflight refused it -- PHI/denylisted/root/non-vault)
+- `2` environment error (`refresh-graph-map.sh` not found, the vault override is not a directory, or the vault preflight refused it -- PHI/denylisted/root/non-vault)
 - `3` one or more corpus refresh runs FAILED (`refresh-graph-map.sh` exited non-zero, not a usage skip) -- investigate
 - `4` no failures, but one or more runs were SKIPPED (usage at/over threshold, runner exited 3) and nothing else failed -- benign, retry later
