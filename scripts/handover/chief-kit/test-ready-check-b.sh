@@ -599,6 +599,173 @@ rc=0; out="$(run)" || rc=$?
 check "chain: eleven hops from the PR head are past the cap: exit 1" "$rc" "1"
 
 
+L_CACHE="$tmp/l22-cache"; L_LOGS="$L_CACHE/launch-logs"
+L_ROOT="$tmp/l22-root"; mkdir -p "$L_ROOT"
+L_BR=feat/himmel-100-thing
+L_SCOPE=tester/tp-anchor
+L_DIR="$L_ROOT/lane/$L_SCOPE/verdicts/lane-pr$PR"
+L_LOG=HIMMEL-100-N7-thing.log
+L_HDR=$'model: claude-opus-5-5\neffort: high\nlane-rubric: R1-R4'
+L_CODEX="headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=worker session=HIMMEL-100-N7-thing session_id=s1 branch=$L_BR repo=tp-anchor launched=2026-11-28T10:00:00Z"
+l_reset() { chmod -R u+rwx "$L_CACHE" 2>/dev/null; rm -rf "$L_CACHE" "$L_ROOT/lane"; mkdir -p "$L_LOGS"; reset_stubs; }
+l_line() { printf '%s\n' "$2" >> "$L_LOGS/$1"; }
+l_run() {
+    rc=0
+    out="$(export HANDOVER_DIR="${L_HD:-$L_ROOT}" USER_SLUG="${L_SLUG:-tester}"; RUN_LAUNCH_CACHE="$L_CACHE" run)" || rc=$?
+}
+l_verdict() {
+    local f="$L_DIR/$1.md" mac
+    mkdir -p "$L_DIR"
+    {
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        printf '# VERDICT lane-pr%s - %s\n\nwriter-session: s\nwritten-at: 2026-11-28T10:00:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n' "$PR" "$1" "$2" "$3" "$PR"
+        printf '%s\n\n' "$4"
+        printf '%s\n' "${6:-R1-R4 read}"
+    } > "$f"
+    [ -z "${5:-}" ] || return 0
+    mac=$(HOME="$DISP_HOME" bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$TP_ANCHOR/scripts/lib/go-gate.sh" "$L_SCOPE" "lane-pr$PR" "$1" < "$f") || mac=x
+    printf 'mac: %s\n' "$mac" >> "$f"
+}
+L_FAIL="[FAIL] 22. lane gate: Codex-built (lane=claudex in $L_LOG)"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"
+l_run
+check "B-R1 a claudex launch line for the branch, no lane verdict: exit 1" "$rc" "1"
+contains "B-R1 ...item 22 names the marker" "$out" "$L_FAIL"
+contains "B-R1 ...and the hint names the writer's --lane shape" "$out" "write-verdict.sh lane-pr$PR GO|NO-GO $SHA --lane --pr $PR"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
+l_run
+check "B-G1 the same with a signed lane GO for the head: exit 0" "$rc" "0"
+contains "B-G1 ...item 22 passes and names the declared model" "$out" "[PASS] 22. lane gate: Codex-built (lane=claudex in $L_LOG); lane verdict GO for $SHA, model claude-opus-5-5 as declared by its writer"
+
+L_G2="$tmp/l22-g2/tp-anchor"
+mkdir -p "$L_G2/scripts/handover/chief-kit"
+git init -q "$L_G2"
+for e in "$REPO_ROOT"/scripts/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$L_G2/scripts/$b"; done
+for e in "$REPO_ROOT"/scripts/handover/*; do b="${e##*/}"; [ "$b" = chief-kit ] || ln -s "$e" "$L_G2/scripts/handover/$b"; done
+for e in "$REPO_ROOT"/scripts/handover/chief-kit/*; do b="${e##*/}"; [ "$b" = write-verdict.sh ] || ln -s "$e" "$L_G2/scripts/handover/chief-kit/$b"; done
+cp "$REPO_ROOT/scripts/handover/chief-kit/write-verdict.sh" "$L_G2/scripts/handover/chief-kit/write-verdict.sh"
+L_SCRATCH="/tmp/claude-$(id -u)"
+[ -d "$L_SCRATCH" ] || mkdir -m 700 "$L_SCRATCH"
+L_EVD="$(mktemp -d "$L_SCRATCH/ready-check-b22.XXXXXX")" || { echo "FAIL: mktemp -d in $L_SCRATCH failed"; exit 1; }
+trap 'rm -rf "$tmp" "$L_EVD"' EXIT
+printf 'R1-R4 read at the head\n' > "$L_EVD/evidence.md"
+l_reset; l_line "$L_LOG" "$L_CODEX"
+wrc=0
+wout=$(cd "$tmp" && env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT -u HIMMEL_CONSOLE_JUDGE_QID -u HIMMEL_REPO \
+    HOME="$DISP_HOME" HANDOVER_DIR="$L_ROOT" USER_SLUG=tester HIMMEL_CEILINGS_LEDGER="$tmp/l22-ceilings.tsv" CLAUDE_CODE_SESSION_ID=sess-l22 \
+    bash "$L_G2/scripts/handover/chief-kit/write-verdict.sh" "lane-pr$PR" GO "$SHA" --lane --pr "$PR" --evidence-file "$L_EVD/evidence.md" --model claude-opus-5-5 --effort high 2>&1) || wrc=$?
+check "B-G2 the real write-verdict.sh --lane writes the lane GO: exit 0" "$wrc" "0"
+check "B-G2 ...under the lane root item 22 reads" "${wout##*$'\n'}" "$L_DIR/lane.md"
+l_run
+check "B-G2 ...and ready-check passes on it: exit 0" "$rc" "0"
+contains "B-G2 ...item 22 passes" "$out" "[PASS] 22. lane gate: Codex-built (lane=claudex in $L_LOG); lane verdict GO for $SHA"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$REVHEAD" "$L_HDR"
+l_run
+check "B-R2 a lane GO for another head only: exit 1" "$rc" "1"
+contains "B-R2 ...item 22 fails" "$out" "$L_FAIL and no verdict under"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane NO-GO "$SHA" "$L_HDR"
+l_run
+check "B-R3 a lane NO-GO for the head: exit 1" "$rc" "1"
+contains "B-R3 ...item 22 names the NO-GO" "$out" "is NO-GO for head $SHA"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"
+l_verdict lane GO "$SHA" $'model: gpt-6.1-sol\neffort: high\nlane-rubric: R1-R4' "" $'model: claude-opus-5-5\nlane-rubric: R1-R4'
+l_run
+check "B-R4 a lane GO whose signed header declares a GPT model: exit 1" "$rc" "1"
+contains "B-R4 ...read from the signed header, not the evidence body" "$out" "$L_FAIL and the lane verdict for $SHA declares model gpt-6.1-sol, not a Claude model"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR" unsigned
+l_run
+check "B-R5 an unsigned lane GO: exit 1" "$rc" "1"
+contains "B-R5 ...item 22 fails on the mac" "$out" "carries no valid mac"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"$'\ndelta: no-op'
+l_run
+check "B-R6 a delta: no-op lane record: exit 1" "$rc" "1"
+contains "B-R6 ...a no-op carry is refused" "$out" "$L_FAIL and the record is a no-op carry"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" $'model: claude-opus-5-5\neffort: high'
+l_run
+check "B-R7 a signed GO with no lane-rubric line: exit 1" "$rc" "1"
+contains "B-R7 ...item 22 names the missing line" "$out" "$L_FAIL and the record has no lane-rubric line"
+
+l_reset
+STUB_PR_BRANCH=codex/x l_run
+check "B-R8 a codex/* head branch, no launch line, no verdict: exit 1" "$rc" "1"
+contains "B-R8 ...item 22 names the branch marker" "$out" "[FAIL] 22. lane gate: Codex-built (branch codex/*)"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"
+chmod 000 "$L_LOGS"
+if [ "$(id -u)" = 0 ]; then
+    echo "SKIP B-R9: an unreadable launch-logs dir (root reads it anyway)"
+else
+    STUB_PR_BRANCH=feat/x l_run
+    check "B-R9 an unreadable launch-logs dir on an ordinary branch: exit 1" "$rc" "1"
+    contains "B-R9 ...never read as no lines" "$out" "[FAIL] 22. lane gate: cannot read the launch records under $L_LOGS"
+fi
+chmod 755 "$L_LOGS"
+
+L_T="$tmp/l22-tree"
+mkdir -p "$L_T/scripts/handover/chief-kit" "$L_T/scripts/cr"
+for e in "$REPO_ROOT"/scripts/*; do b="${e##*/}"; case "$b" in handover|cr) ;; *) ln -s "$e" "$L_T/scripts/$b" ;; esac; done
+for e in "$REPO_ROOT"/scripts/handover/*; do b="${e##*/}"; [ "$b" = chief-kit ] || ln -s "$e" "$L_T/scripts/handover/$b"; done
+for e in "$REPO_ROOT"/scripts/handover/chief-kit/*; do b="${e##*/}"; [ "$b" = ready-check.sh ] || ln -s "$e" "$L_T/scripts/handover/chief-kit/$b"; done
+for e in "$REPO_ROOT"/scripts/cr/*; do b="${e##*/}"; [ "$b" = lane-classify.sh ] || ln -s "$e" "$L_T/scripts/cr/$b"; done
+cp "$SCRIPT" "$L_T/scripts/handover/chief-kit/ready-check.sh"
+l_reset; l_line "$L_LOG" "$L_CODEX"
+RUN_SCRIPT="$L_T/scripts/handover/chief-kit/ready-check.sh" l_run
+check "B-R10 a Codex line and no classifier to load: exit 1" "$rc" "1"
+contains "B-R10 ...item 22 names the classifier" "$out" "[FAIL] 22. lane gate: cannot load the lane classifier"
+l_reset
+RUN_SCRIPT="$L_T/scripts/handover/chief-kit/ready-check.sh" l_run
+contains "B-C2 no launch record, in the tree with no classifier: not owed (nothing was loaded)" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch $L_BR, so it reads as Claude-built"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
+L_SLUG='../x' l_run
+check "B-R11 a passing lane GO but an invalid USER_SLUG: exit 1" "$rc" "1"
+contains "B-R11 ...the scope refusal" "$out" "$L_FAIL and cannot resolve this repo's"
+
+l_reset; l_line "$L_LOG" "$L_CODEX"; l_verdict lane GO "$SHA" "$L_HDR"
+: > "$tmp/l22-not-a-dir"
+L_HD="$tmp/l22-not-a-dir" l_run
+check "B-R12 a go root that is a regular file: exit 1" "$rc" "1"
+contains "B-R12 ...item 22 names the go root" "$out" "$L_FAIL and the go root cannot be resolved"
+
+l_reset
+l_run; rc0=$rc; out0=$(grep -v '^\[PASS\] 22\. ' <<< "$out")
+l_reset; l_line "$L_LOG" "${L_CODEX/lane=claudex/lane=native}"
+l_run
+check "B-C1 a native launch line for the branch: the exit is the no-log run's" "$rc" "$rc0"
+contains "B-C1 ...item 22 is not owed and names the lane" "$out" "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $L_BR name lane(s) native"
+check "B-C1 ...every other line is the no-log run's" "$(grep -v '^\[PASS\] 22\. ' <<< "$out")" "$out0"
+
+l_c3() {
+    l_reset; l_line "$L_LOG" "$2"
+    l_run
+    contains "B-C3 $1: not owed" "$out" "[PASS] 22. lane gate: not owed"
+}
+l_c3 "a longer branch (prefix)" "${L_CODEX/branch=$L_BR/branch=$L_BR-2}"
+l_c3 "a role=judge line" "${L_CODEX/role=worker/role=judge}"
+l_c3 "a headed-arm: role=chief line" "headed-arm: profile=chief lane=claudex model=m role=chief session=c branch=$L_BR repo=tp-anchor launched=2026-11-28T10:00:00Z"
+l_c3 "a repo=other line" "${L_CODEX/repo=tp-anchor/repo=other}"
+l_c3 "the prefix not at the line start" "note: $L_CODEX"
+
+l_reset
+python3 -I -c 'import os, sys
+d = sys.argv[1]
+for i in range(9000):
+    with open(os.path.join(d, ("%05d-" % i) + "x" * 234 + ".log"), "w") as f:
+        f.write("headed-arm-worker: lane=native role=worker session=s branch=other repo=tp-anchor\n")' "$L_LOGS"
+l_line "$L_LOG" "$L_CODEX"
+l_run
+check "B-C4 9000 launch logs with long names, one Codex line: exit 1" "$rc" "1"
+contains "B-C4 ...the Codex FAIL, not a read error" "$out" "$L_FAIL"
+l_reset
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
     echo "ALL PASS"
