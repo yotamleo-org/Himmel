@@ -3739,6 +3739,7 @@ mog_nogo_run() {
 MOG_NOGO="" mog_nogo_run 0 "11770-a0: control - the GO with no verdict merges"
 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-a: a judge NO-GO at the head refuses the merge on a valid GO → exit 17"
 assert_err_has "11770-a: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
+assert_err_has "11770-a: a real NO-GO asks for a new judge round" "for a new judge round"
 assert_audit_has "11770-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-nogo"
 no_merge_call "11770-a: no merge call"
 MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
@@ -3752,6 +3753,9 @@ no_merge_call "11770-d: no merge call"
 nogo_scope=u/inherited HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" \
     run_mog 0 "11770-e: an inherited nogo_scope does not reach an operator merge with no GO"
 assert_audit_has "11770-e: MERGED recorded" "MERGED repo="
+MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-f: an unparsed verdict at the head refuses as a read failure → exit 17"
+assert_err_has "11770-f: stderr says nothing was judged" "could not be read, so nothing was judged"
+assert_err_lacks "11770-f: stderr asks for no new judge round" "for a new judge round"
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.

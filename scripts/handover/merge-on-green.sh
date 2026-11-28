@@ -1228,8 +1228,10 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         nogo_rc=2
     fi
     [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
+    nogo_do="the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round"
+    [ "$nogo_rc" -eq 1 ] || nogo_do="the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
     if [ "$nogo_rc" -ne 0 ]; then
-        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round." >&2
+        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-nogo repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
         exit 17
     fi
@@ -2114,8 +2116,10 @@ if [ -n "${nogo_scope:-}" ]; then
     else
         nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
     fi
+    nogo_do="checked again just before the merge; send READY to your chief for a new judge round"
+    [ "$nogo_rc" -eq 1 ] || nogo_do="checked again just before the merge, but the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
     if [ "$nogo_rc" -ne 0 ]; then
-        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — checked again just before the merge; send READY to your chief for a new judge round." >&2
+        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-nogo-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
         exit 17
     fi
