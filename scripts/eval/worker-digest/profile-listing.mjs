@@ -4,7 +4,7 @@
 // Never spawns claude. MCP tool schemas have no source yet, so MCP tools carry no cost.
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { loadRegistry, resolveProfile, validateRegistry, PROFILE_ALIASES } from '../../lanes/plugin-profiles.mjs';
+import { loadRegistry, resolveProfile, validateRegistry } from '../../lanes/plugin-profiles.mjs';
 import { scanSkillCosts, pluginCacheOf } from '../../lanes/skill-cost.mjs';
 
 export const LISTING_TOOL = 'Skill';
@@ -40,7 +40,6 @@ export function estimateProfileListing({ configDir = join(homedir(), '.claude'),
       const tokens = Object.entries(resolved.enabledPlugins).filter(([, on]) => on).reduce((n, [id]) => n + (perPlugin.get(id) ?? 0), 0);
       if (tokens > 0) listing[name] = { [LISTING_TOOL]: tokens };
     }
-    for (const [alias, name] of Object.entries(PROFILE_ALIASES)) if (listing[name]) listing[alias] = listing[name];
   } catch { /* registry or plugin cache unreadable: no estimate, the page reads "not measured" */ }
   memo.set(configDir, { at: now, listing });
   return listing;

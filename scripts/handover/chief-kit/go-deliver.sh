@@ -34,9 +34,6 @@ _GD_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
 # shellcheck source=scripts/handover/chief-kit/close-facts.sh
 # shellcheck disable=SC1091
 . "$_GD_HERE/close-facts.sh" || return 1
-# shellcheck source=scripts/lib/legacy-names.sh
-# shellcheck disable=SC1091
-. "$_GD_HERE/../../lib/legacy-names.sh" || return 1
 _GD_TIMEOUT=""
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
@@ -60,9 +57,6 @@ _gd_block_token() {
 gd_live_token() {
     local t
     t=$(_gd_block_token "$1" workers "$2") || t=""  # swallow-ok: no workers: span falls to the legs: block below
-    if ! gd_token_usable "$t" && legacy_names_on; then
-        t=$(_gd_block_token "$1" legs "$2") || t=""  # swallow-ok: no span is rc 1 below
-    fi
     [ -n "$t" ] || return 1
     printf '%s\n' "$t"
 }

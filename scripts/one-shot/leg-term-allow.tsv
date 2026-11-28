@@ -36,14 +36,12 @@
 .	-leg\(N\??\)	K5 legacy -leg[N] doc spelling regexes; leaves with the rename forwarders and read-both paths
 .	HIMMEL-[0-9]+ leg [a-z]	K5 old sub-ticket leg-letter reference; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/worker-digest-step\.sh$	state/leg-digest	K5 legacy state-dir read; leaves with the rename forwarders and read-both paths
-^scripts/lib/legacy-names\.sh$	\(console, leg, 	K5 legacy-name reader; leaves with the rename forwarders and read-both paths
 ^scripts/lib/worker-identity\.sh$	`legs:`|legs: line	K5 legacy-name reader; leaves with the rename forwarders and read-both paths
 .	rename-aliases	K5 rename-alias table readers; leaves with the rename forwarders and read-both paths
 ^marketplace/plugins/himmel-bus/lib/edges\.mjs$	=== 'leg'	K5 reader maps a stored role leg record to worker; leaves with the rename forwarders and read-both paths
 ^marketplace/plugins/himmel-bus/tests/test-identity\.mjs$	M2|role: 'leg'|'--role', 'leg'|invalid role: leg	K5 tests pin the old role spelling (alias and refusal); leave with the rename forwarders and read-both paths
 ^scripts/hooks/test-guard-bus-store\.sh$	old role spelling	K5 guard test pins that the old role spelling is still refused; leaves with the rename forwarders and read-both paths
 ^scripts/handover/test-bus-idle-waker\.sh$	cmdline-leg	K5 fixture file name; leaves with the rename forwarders and read-both paths
-^scripts/config-ui/(agui(-web/src/board-model|/fleet)|tests/e2e/agui-fixtures)\.ts$	legacy wire fallback$	K5 reader fallbacks for the old manifest and board keys and the e2e fixture that feeds them (renamed-identifiers.md N44, N45); leaves with the rename forwarders and read-both paths
 ^docs/internals/cache-health\.md$	rename say .leg.	K5 documents the pre-rename history and alert-key read; leaves with the rename forwarders and read-both paths
 ^scripts/eval/cache-health\.py$	leg\[A-Z\]|role name .leg.|== .leg.|role-drop:leg|:leg\$	K5 session-title classifier and the pre-rename role and alert-key reads; leaves with the rename forwarders and read-both paths
 ^scripts/handover/cache-health-line\.py$	roles\.get\(.leg.\)	K5 reader maps a pre-rename history role to worker; leaves with the rename forwarders and read-both paths
@@ -54,7 +52,6 @@
 ^scripts/eval/test-handover-cost\.sh$	legs-after	K5 test pins that the retired --legs-after flag is refused; leaves with the rename forwarders and read-both paths
 ^scripts/eval/worker-digest/worker_ledger\.py$	headed-arm-\(\?:worker\|leg\)	K5 legacy launch-line read; leaves with the rename forwarders and read-both paths
 ^docs/glossary\.md$	\| leg \(initiative sense\) \|	K5 glossary old-to-new map row (the old-name column); leaves with the rename forwarders and read-both paths
-^scripts/config-ui/(roadmap\.ts|tests/roadmap\.test\.ts)$	leg-blocked|\[leg-sync\]	K5 the old Jira label and bot tag are read on purpose; leaves with the rename forwarders and read-both paths
 ^scripts/handover/chief-kit/denied-launch-alert\.sh$	headed-arm\(-leg	K5 old forwarder name in a launch-line match; leaves with the rename forwarders and read-both paths
 ^scripts/cr/test-pr-check-pair\.sh$	scripts/lanes/leg-\(pr-open	K5 matches the old forwarder paths; leaves with the rename forwarders and read-both paths
 ^marketplace/plugins/himmel-bus/tests/test-lint\.sh$	retired leg-\*|OLD_PROFILE=	K5 test pins that the old leg-* profile ids are refused; leaves with the rename forwarders and read-both paths

@@ -41,9 +41,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 
 usage() { echo "usage: succession-tracker.sh <chief doc> --successor <session> [--relayed <label>[,<label>...]]" >&2; exit 2; }
 [ "$#" -ge 3 ] || usage
@@ -73,7 +71,6 @@ fi
 # The worker block of ## Live state (the `workers:` line plus the lines wrapped under it). The
 # pre-rename `legs:` line is read only while legacy names are on; `workers:` wins when both exist.
 live_key=workers
-if ! awk '$0 == "## Live state" { s = 1; next } s && /^## / { exit } s && /^workers:/ { f = 1 } END { exit !f }' "$doc" && legacy_names_on; then live_key=legs; fi
 # shellcheck disable=SC2016  # the backticks are literal markers in the Live state / the bullet
 block="$(awk -v k="$live_key" '
     $0 == "## Live state" { s = 1; next }

@@ -563,9 +563,6 @@ READONLY_ROLE=0   # judge, consult or release manager: no implementation permiss
 NO_PROFILE=0
 IGNORE_DENIALS=0
 NO_PRIOR_ART_CHECK=0
-# shellcheck source=scripts/lib/env-alias.sh
-# shellcheck disable=SC1091
-. "$_csg_dir/../../lib/env-alias.sh"
 HEADLESS=0
 [ "${WORKER_SESSION_HEADLESS:-}" = "1" ] && HEADLESS=1
 LANE="${WORKER_SESSION_LANE:-native}"
@@ -943,14 +940,6 @@ fi
 # chief-relay registry keys (plugin-profiles.mjs PROFILE_ALIASES); map them here
 # so the worker-vm check below and every profile consumer see one name. With
 # legacy names off an old id stays as typed and fails as an unknown profile.
-case "$PROFILE" in
-    *leg-*|*console*)
-        if legacy_names_on; then
-            PROFILE="$(printf '%s' "$PROFILE" | sed -E 's/(^|,)leg-(impl|bus|vm|e2e)(,|$)/\1worker-\2\3/g; s/(^|,)leg-(impl|bus|vm|e2e)(,|$)/\1worker-\2\3/g; s/(^|,)console-relay(,|$)/\1chief-relay\2/g; s/(^|,)console(,|$)/\1chief\2/g; s/(^|,)console(,|$)/\1chief\2/g')"
-        fi
-        ;;
-esac
-
 # --profile release-manager: a judge-shaped role session bound to one release.
 # It is read-only like a judge, native-lane only, never composed into a profile
 # list, and requires --rm-release <R>, which names its state dir

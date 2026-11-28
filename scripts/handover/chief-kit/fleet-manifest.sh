@@ -137,10 +137,8 @@ fi
 . "$HERE/../../lib/prim.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
 # the worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 
 usage() {
     cat <<'USAGE'

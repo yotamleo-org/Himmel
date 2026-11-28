@@ -31,9 +31,6 @@ if [ "$#" -ne 2 ]; then
     exit 64
 fi
 DOC="$1"; SNAPDIR="$2"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
 
 sha_of() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1
@@ -75,17 +72,14 @@ snap_field() {
 # mandatory segments, so a prose bullet that merely mentions the word is never
 # picked. Backticks are stripped up front.
 # A bullet already in a doc's history says `legs:`; the pre-rename word is read only while legacy names are on.
-wk_re=workers; if legacy_names_on; then wk_re='(workers|legs)'; fi
+wk_re=workers
 bullet="$(grep -E "^- .*COMPACTED.* $wk_re: .*, queue: .*, last GO: " "$DOC" 2>/dev/null | tail -n 1 | tr -d '`')"
 if [ -z "$bullet" ]; then
     echo "G11 LOSS bullet: no COMPACTED bullet found in $DOC"
     exit 1
 fi
 
-case "$bullet" in
-    *" workers: "*) rest="${bullet#* workers: }" ;;
-    *) rest="${bullet#* legs: }" ;;
-esac
+rest="${bullet#* workers: }"
 b_workers="${rest%%, queue: *}"
 rest="${rest#*, queue: }"
 b_queue="${rest%%, last GO: *}"

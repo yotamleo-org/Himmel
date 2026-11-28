@@ -32,7 +32,6 @@ import { backendModelOf, codexStartOf, costRowOf, evalRowOf, laneOf, readCodexBa
 import { busRootOf, registerConfigRoot, resolveJournal } from "./sse.ts";
 import { busEvents, EXPIRY_MS } from "../../../marketplace/plugins/himmel-bus/lib/agui.mjs";
 import { loadPeers } from "../../../marketplace/plugins/himmel-bus/lib/identity.mjs";
-import { legacyNamesOn } from "../../lib/env-alias.mjs";
 
 export const RECENT_MS = 60 * 60 * 1000;
 const SCRIPT_TIMEOUT_MS = 30_000;
@@ -544,7 +543,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     if (!console) continue;
     try {
       const m = JSON.parse(await readFile(file, "utf8"));
-      const list = m.workers ?? (legacyNamesOn(opts.env) ? m.legs : undefined); // legacy wire fallback
+      const list = m.workers;
       if (m.schema !== 1 || !Array.isArray(list)) continue;
       for (const l of list) if (typeof l.doc === "string") {
         const at = Date.parse(l.added);

@@ -73,11 +73,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/git-clean.sh
 . "$SCRIPT_DIR/../lib/git-clean.sh"
 git_env_scrub
-# shellcheck source=../lib/legacy-names.sh
-. "$SCRIPT_DIR/../lib/legacy-names.sh"
 # the fleet manifest worker array is `workers`; a manifest not yet rewritten by
 # fleet-manifest.sh still holds the pre-rename array, read only while legacy names are on
-if legacy_names_on; then FLEET_WORKERS='(.workers // .legs)'; else FLEET_WORKERS='.workers'; fi
+FLEET_WORKERS='.workers'
 
 OP="${1:-}"; ARG="${2:-}"; TIME="${3:-}"
 if [ -z "$OP" ] || [ -z "$ARG" ] || [ -z "$TIME" ]; then

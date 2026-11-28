@@ -141,9 +141,7 @@ declare -F git_env_scrub >/dev/null 2>&1 || { echo "auto-go: scripts/lib/git-cle
 git_env_scrub || { echo "auto-go: cannot scrub the git environment - refusing" >&2; exit 1; }
 # the fleet manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename
 # `legs`, read only while legacy names are on (off: that manifest is unreadable, check 1 escalates)
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/legacy-names.sh - refusing" >&2; exit 1; }
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 ANCHOR="${AUTO_GO_ANCHOR:-$(cd "$HERE/../../.." && pwd)}"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh

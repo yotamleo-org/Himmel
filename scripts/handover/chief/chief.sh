@@ -67,11 +67,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 # shellcheck source=../../lib/prim.sh
 . "$HERE/../../lib/prim.sh"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 
 # The launch line below is PASTED by an operator, and the terminal
 # they paste it into was itself spawned from a claude session -- so
@@ -1930,7 +1928,6 @@ check_direction_companions() {
 # Args: outgoing doc, outgoing Live state.
 check_workers_listed() {
     local doc="$1" live="$2" key=workers value rows label ldoc rc named="" cmd="" NL=$'\n'
-    if ! printf '%s\n' "$live" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then key=legs; fi
     printf '%s\n' "$live" | awk -v k="$key:" 'index($0, k) == 1 { f = 1 } END { exit !f }' || return 0
     value="$(seeded_live_field "$live" "$key")"
     case "$value" in "<"*) return 0 ;; esac
@@ -2894,7 +2891,6 @@ seed_live_fields() {
     # the predecessor's worker line is `workers:`; the pre-rename `legs:` is read only while legacy
     # names are on, and `workers:` wins when it has both. The successor's own line keeps the
     # name its template ships.
-    if ! printf '%s\n' "$live" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then wkey=legs; fi
     workers="$(seeded_live_field "$live" "$wkey")"
     go="$(seeded_live_field "$live" "last GO")"
     new_legs="$(open_legs_block "$workers" "${5:-${doc%.md}.fleet.json}")"

@@ -1,8 +1,6 @@
 // The Fleet page's board model: the join of himmel.board/1 workers to /api/agui/fleet rows, the drawer's keyboard
 // reducer, the deep-link fragment, and the stage segments the drill-in strip draws.
 import { test, expect } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
 import type { Row } from "../agui-web/src/fleet-model";
 
@@ -95,18 +93,6 @@ test("needsShown: the needs-you list honours the rail's filters; with none every
   const none = { lanes: [], states: [], text: "" };
   expect(needsShown(j, rows, none).map((x) => x.worker.worker)).toEqual(["N1", "N2", "N3"]);
   expect(needsShown(j, rows, { ...none, lanes: ["native"] }).map((x) => x.worker.worker)).toEqual(["N2"]);
-});
-
-// board.mjs still emits the old wire keys until its writer flips: the page must show the same board from either shape.
-test("normalizeBoard: the old wire shape from board.mjs yields the same board as the new one", () => {
-  const old = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "agui", "board-old-wire.json"), "utf8"));
-  const want = {
-    ...board([worker("N1"), worker("N2")], [{ worker: "N1", verb: "go", action: "GO", detail: "", command: null, since: null }]),
-    sections: [], // a payload with no sections key reads as an empty list
-    trends: { worker_time: { unit: "min", today: [{ worker: "N1", live_at: null, merged_at: null, live_to_merged_min: null, to_pr_min: null, ready_to_merged_min: null }] } },
-  };
-  expect(normalizeBoard(old)).toEqual(want);
-  expect(normalizeBoard(want)).toEqual(want); // the new shape passes through untouched
 });
 
 // The chief's sections (the route's `sections` key): shape coercion only, the stored order is kept.

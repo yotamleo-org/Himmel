@@ -57,7 +57,6 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, r
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitClean } from '../../lanes/git-clean.mjs';
-import { legacyNamesOn } from '../../lib/env-alias.mjs';
 import { readToolHealth } from '../../eval/worker-digest/tool-health.mjs';
 import { redact } from './redact.mjs';
 import { collect as collectCloud } from './cloud-liveness.mjs';
@@ -142,7 +141,7 @@ const liveEntries = [];
 {
     // The line is `workers:`; the pre-rename `legs:` line is read only while legacy names are on,
     // and `workers:` wins when a doc carries both.
-    const lineRe = live.some((l) => /^workers:/.test(l)) || !legacyNamesOn() ? /^workers:/ : /^legs:/;
+    const lineRe = /^workers:/;
     let inBlock = false;
     for (const l of live) {
         if (lineRe.test(l)) inBlock = true;
@@ -1252,7 +1251,7 @@ const legModel = (l) => {
                     : l.phase === 'PR open' ? 'in-review' : 'building';
     const pr = l.prNum ? openByNum.get(l.prNum) : null;
     const goal = pr ? goalOf(pr.title) : '';
-    return { leg: l.label, ticket: l.ticket || '', goal, description: redact(info.desc || ''), state, stage, stages: Object.fromEntries(STAGES.map((s) => [s, isoOf(stages[s] ?? NaN)])),
+    return { worker: l.label, ticket: l.ticket || '', goal, description: redact(info.desc || ''), state, stage, stages: Object.fromEntries(STAGES.map((s) => [s, isoOf(stages[s] ?? NaN)])),
         pr: l.prNum ? { number: l.prNum, url: prGh ? `${prGh.base}/pull/${l.prNum}` : null } : null,
         links: { ticket: l.ticket && process.env.JIRA_BASE_URL ? `${process.env.JIRA_BASE_URL.replace(/\/$/, '')}/browse/${l.ticket}` : null, brief: briefUrl(info.file) },
         timeline, lastAt: [...times].reverse().find((t) => t !== null) ?? null };
@@ -1267,12 +1266,12 @@ const needOf = ({ l, m }) => {
                 : l.lostLock ? ['act', `lock ${l.lock.toLowerCase()}: re-arm or wrap the worker`, null]
                     : l.phase === 'READY-TO-OPEN' ? ['act', 'open the PR', null]
                         : ['act', 'close the worker window', null];
-    return { leg: l.label, verb, action: action.slice(0, 90), detail: redact(l.last || ''), command, since: isoOf(m.lastAt ?? NaN) };
+    return { worker: l.label, verb, action: action.slice(0, 90), detail: redact(l.last || ''), command, since: isoOf(m.lastAt ?? NaN) };
 };
 const needsYou = legRows.filter(({ l }) => l.needs).map(needOf).sort((a, b) => String(a.since).localeCompare(String(b.since)));
 const STAGE_RANK = Object.fromEntries(STAGES.map((s, i) => [s, i]));
-const needSet = new Set(needsYou.map((n) => n.leg));
-const legsOut = legRows.map(({ m }) => m).sort((a, b) => (needSet.has(b.leg) - needSet.has(a.leg)) || STAGE_RANK[b.stage] - STAGE_RANK[a.stage])
+const needSet = new Set(needsYou.map((n) => n.worker));
+const legsOut = legRows.map(({ m }) => m).sort((a, b) => (needSet.has(b.worker) - needSet.has(a.worker)) || STAGE_RANK[b.stage] - STAGE_RANK[a.stage])
     .map(({ lastAt, ...m }) => m);
 const ciRows = (openPrs || []).map((p) => (!(p.statusCheckRollup || []).length ? 'no_checks' : ciOf(p) === 'failing' ? 'red' : ciOf(p)));
 const ciOut = { open: ciRows.length, green: 0, pending: 0, no_checks: 0, red: 0 };
@@ -1381,7 +1380,7 @@ const cards = {
         : countState('in-review') ? `${mergedToday === null ? 'merged today unavailable' : `${mergedToday} merged today`}; ${countState('in-review')} in review: keep /pr-check and CI moving`
             : mergedToday === null ? 'merged today unavailable: GitHub did not answer'
                 : mergedToday ? `${mergedToday} merged today; nothing waits for GO` : 'none merged today: check what the live workers are stuck on' },
-    health: { recommendation: needsYou.length ? `${needsYou.length} worker${needsYou.length === 1 ? '' : 's'} need you: start with ${needsYou[0].leg} (${needsYou[0].verb})`
+    health: { recommendation: needsYou.length ? `${needsYou.length} worker${needsYou.length === 1 ? '' : 's'} need you: start with ${needsYou[0].worker} (${needsYou[0].verb})`
         : ciOut.red ? `${ciOut.red} open PR${ciOut.red === 1 ? '' : 's'} red: triage the CI`
             : bankOut.week_pct !== null && bankOut.week_pct >= 85 ? `weekly budget at ${bankOut.week_pct} %: hold new dispatches`
                 : idle ? `${idle} idle slot${idle === 1 ? '' : 's'}: dispatch the next ticket` : 'fleet healthy: nothing to do' },
@@ -1403,7 +1402,7 @@ const legTimeToday = legRows.map(({ m }) => m).concat(doneLegs.map((l) => legMod
     .filter((m) => m.stages.merged && m.stages.merged.slice(0, 10) === todayKey)
     .map((m) => {
         const min = (a, b) => (m.stages[a] && m.stages[b] ? Math.round((Date.parse(m.stages[b]) - Date.parse(m.stages[a])) / 60000) : null);
-        return { leg: m.leg, live_at: m.stages.live, merged_at: m.stages.merged, live_to_merged_min: min('live', 'merged'), to_pr_min: min('live', 'pr'), ready_to_merged_min: min('ready', 'merged') };
+        return { worker: m.worker, live_at: m.stages.live, merged_at: m.stages.merged, live_to_merged_min: min('live', 'merged'), to_pr_min: min('live', 'pr'), ready_to_merged_min: min('ready', 'merged') };
     });
 const boardModel = {
     schema: 'himmel.board/1',
@@ -1416,8 +1415,8 @@ const boardModel = {
     red_main: redMain,
     milestones,
     needs_you: needsYou,
-    legs: legsOut,
-    trends: { leg_time: { unit: 'min', today: legTimeToday }, cost: trend.cost, console_cost: consoleCost, exploration: trend.exploration, failures: trend.failures, cr_loop: trend.cr_loop, ice_followups: trend.ice_followups, overdue_classes: trend.overdue_classes, tools: succession },
+    workers: legsOut,
+    trends: { worker_time: { unit: 'min', today: legTimeToday }, cost: trend.cost, console_cost: consoleCost, exploration: trend.exploration, failures: trend.failures, cr_loop: trend.cr_loop, ice_followups: trend.ice_followups, overdue_classes: trend.overdue_classes, tools: succession },
     legend,
     cards,
     // What tick.sh's board= and --changed compare, kept in the board file itself: board_fp is

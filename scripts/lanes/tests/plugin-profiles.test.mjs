@@ -981,22 +981,15 @@ test('CLI: node plugin-profiles.mjs bare prints exactly the three shipped floor 
   assert.deepEqual(trueKeys, [...FLOOR].sort());
 });
 
-test('old leg-* profile ids resolve exactly like their worker-* names', () => {
+test('an old leg-* profile id is an unknown profile', () => {
   for (const id of ['impl', 'bus', 'vm', 'e2e']) {
-    assert.equal(PP.canonicalProfileName(`leg-${id}`), `worker-${id}`);
-    assert.deepEqual(resolveProfile(REG, `leg-${id}`), resolveProfile(REG, `worker-${id}`));
-    assert.deepEqual(mcpServersForProfile(REG, `leg-${id}`), mcpServersForProfile(REG, `worker-${id}`));
-    assert.deepEqual(PP.contextForProfile(REG, `leg-${id}`), PP.contextForProfile(REG, `worker-${id}`));
+    assert.throws(() => resolveProfile(REG, `leg-${id}`), new RegExp(`unknown profile "leg-${id}"`));
   }
-  assert.equal(PP.canonicalProfileName('leg-impl,lane-review'), 'worker-impl,lane-review');
-  assert.equal(PP.canonicalProfileName('constructor'), 'constructor');
   assert.throws(() => resolveProfile(REG, 'worker-bogus'), /unknown profile "worker-bogus"/);
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const run = (name) => spawnSync(process.execPath, [cli, name, '--mcp-servers'], { encoding: 'utf8' });
-  const worker = run('worker-vm'), old = run('leg-vm');
-  assert.equal(worker.status, 0, worker.stderr);
-  assert.equal(old.status, 0, old.stderr);
-  assert.equal(worker.stdout, old.stdout);
+  assert.equal(run('worker-vm').status, 0);
+  assert.notEqual(run('leg-vm').status, 0);
 });
 
 test('CLI: --list includes bare', () => {

@@ -90,9 +90,7 @@ if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 # the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 # shellcheck source=../../lib/jira-project.sh
 . "$HERE/../../lib/jira-project.sh"
 tick_mirror_default="$(jira_mirror_dir)"
@@ -2532,7 +2530,6 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     # The worker line is `workers:`; the pre-rename `legs:` line is read only while legacy
     # names are on, and `workers:` wins when a doc carries both.
     live_key=workers
-    if ! printf '%s\n' "$live_state_body" | awk '/^workers:/ { f = 1 } END { exit !f }' && legacy_names_on; then live_key=legs; fi
     legs_line="$(printf '%s\n' "$live_state_body" | awk -v k="$live_key" '
         index($0, k ":") == 1 { f = 1; print; next }
         f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { f = 0 }

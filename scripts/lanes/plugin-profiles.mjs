@@ -10,7 +10,6 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { legacyNamesOn } from '../lib/env-alias.mjs';
 import { isMain } from '../lib/is-main.mjs';
 // skill-listing.mjs / skill-cost.mjs are imported lazily, only by a
 // caller that opts in via opts.skillEntries. The telegram poller's cachebust loader
@@ -597,18 +596,8 @@ export function validateRegistry(registry) {
 // Old profile ids (leg-*, console*) map to their renamed registry keys; each
 // member of a comma list maps before any lookup. With legacy names off an old
 // id stays as typed and fails as an unknown profile.
-export const PROFILE_ALIASES = {
-  'leg-impl': 'worker-impl', 'leg-bus': 'worker-bus', 'leg-vm': 'worker-vm', 'leg-e2e': 'worker-e2e',
-  console: 'chief', 'console-relay': 'chief-relay',
-};
-
-export function canonicalProfileName(name) {
-  if (!legacyNamesOn()) return String(name);
-  return String(name).split(',').map((m) => (Object.hasOwn(PROFILE_ALIASES, m) ? PROFILE_ALIASES[m] : m)).join(',');
-}
-
 export function resolveProfile(registry, name, opts = {}) {
-  name = canonicalProfileName(name);
+  name = String(name);
   if (String(name).includes(',')) return composeProfiles(registry, name, opts);
   const profiles = registry.profiles ?? {};
   // Own-property test, NOT `name in profiles` — `in` walks the prototype chain,
@@ -714,7 +703,7 @@ const disableOf = (spec) => (spec?.disableWorkflows === true ? { disableWorkflow
 // Sibling output, never extra Claude settings keys. Resolve the
 // names through the same composition gate, then take the largest declared cap.
 export function contextForProfile(registry, name) {
-  name = canonicalProfileName(name);
+  name = String(name);
   const errors = validateRegistry(registry);
   if (errors.length) throw new Error(`plugin-profiles: registry invalid:\n  - ${errors.join('\n  - ')}`);
   resolveProfile(registry, name);
@@ -954,7 +943,7 @@ export function resolveProfileByName(name, opts = {}, path = REGISTRY) {
 // distinct from an explicit [], which means "strip everything"). Mirrors
 // resolveProfile's own-property fail-closed check on an unknown name.
 export function mcpServersForProfile(registry, name) {
-  name = canonicalProfileName(name);
+  name = String(name);
   if (String(name).includes(',')) {
     const members = name.split(',');
     if (members.some((m) => !/^[A-Za-z0-9._-]+$/.test(m)) || new Set(members).size !== members.length) {
@@ -1087,7 +1076,7 @@ if (isMain(import.meta.url)) {
       process.stdout.write('plugin-profiles: registry valid\n');
       process.exit(0);
     }
-    const name = argv[0] && canonicalProfileName(argv[0]);
+    const name = argv[0];
     if (!name) die(2, 'usage: plugin-profiles.mjs <profile> [--add-plugins a@m,b@m] | --mcp-servers | --mcp-config | --list | --validate');
     if (argv[1] === '--context') {
       if (argv.length > 2) die(2, `plugin-profiles: unknown argument "${argv[2]}"`);

@@ -29,7 +29,6 @@ import argparse, glob, json, os, re, subprocess, sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from env_alias import legacy_names_on
 from burn_weights import cache_read_weight
 
 W_CR = cache_read_weight(None)  # the unknown-model default, for importers (compaction-defects.py)
@@ -325,10 +324,8 @@ def main():
             mdata = json.load(open(mf))
             # the worker array is `workers`; the pre-rename `legs` is read only while legacy names are on
             mworkers = mdata.get("workers")
-            if mworkers is None and "legs" in mdata and not legacy_names_on():
-                raise ValueError("manifest carries the pre-rename legs array and the legacy-names switch is off")
-            if mworkers is None:
-                mworkers = mdata.get("legs")
+            if mworkers is None and "legs" in mdata:
+                raise ValueError("manifest carries the pre-rename legs array")
             for worker in mworkers or []:
                 workers.append((worker.get("doc"), worker.get("arm")))
         except (OSError, ValueError) as e:

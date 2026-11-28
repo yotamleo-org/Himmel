@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { estimateProfileListing } from './profile-listing.mjs';
-import { canonicalProfileName } from '../../lanes/plugin-profiles.mjs';
 import { memberOfGuardClass, rollupChain } from './chain-incidents.mjs';
 
 export const LANES = ['native', 'claudex', 'openrouter', 'cloud', 'unknown'];
@@ -138,7 +137,7 @@ const PROFILE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // A row recorded before the rename carries the old profile id; it rolls up under the renamed one.
 const profileOf = (...candidates) => {
   const c = candidates.find((x) => typeof x === 'string' && PROFILE.test(x));
-  return c ? canonicalProfileName(c) : 'unknown';
+  return c ?? 'unknown';
 };
 
 // listing: {profile: {tool: listing tokens}} from profile-listing.mjs; absent = no drop candidates.

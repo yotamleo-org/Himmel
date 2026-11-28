@@ -76,9 +76,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import worker_ledger  # noqa: E402
 
-sys.path.insert(0, os.path.join(HERE, "..", "..", "lib"))
-from env_alias import legacy_names_on  # noqa: E402
-
 TABLE = os.path.join(HERE, "failure-routes.table.json")
 PLAYBOOK = os.path.join(HERE, "..", "..", "..", "docs", "internals", "stuck-playbook.md")
 LOG_ENV, STATE_ENV, INBOX_ENV = "HIMMEL_FAILURE_ROUTES_LOG", "HIMMEL_FAILURE_ROUTES_STATE", "HIMMEL_FAILURE_INBOX"
@@ -567,9 +564,7 @@ def route(a):
             n = len(workers)
             c = state["classes"].setdefault(cls, {}) if state_ok else {}
             if "last_legs" in c:  # a state file written before the rename
-                old = c.pop("last_legs")
-                if legacy_names_on():
-                    c.setdefault("last_workers", old)
+                c.pop("last_legs")
             if not special and set(workers) <= set(c.get("acted", [])):
                 continue
             inbox = a.inbox if not special and t.get("inbox") and state_ok and not c.get("inbox") else None

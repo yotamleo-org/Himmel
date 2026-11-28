@@ -599,7 +599,6 @@ describe('jira release rm-run', () => {
     vi.stubEnv('HIMMEL_CONSOLE', '1');
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--ruling', '98')).rejects.toThrow(/unknown option '--ruling'/);
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--chief-override', 'big pass')).rejects.toThrow(/unknown option '--chief-override'/);
-    vi.stubEnv('HIMMEL_LEGACY_NAMES', '1');
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--console-override', 'big pass')).rejects.toThrow(/unknown option '--console-override'/);
   });
 

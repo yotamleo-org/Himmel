@@ -5,7 +5,7 @@ import { fleetSections, type Filters, type Row } from "./fleet-model";
 export const STAGES = ["dispatch", "live", "pr", "ready", "go", "merged"] as const;
 export type Stage = (typeof STAGES)[number];
 export const BOARD_URL = (console: string) => `/api/agui/board?console=${encodeURIComponent(console)}`;
-export const BRIEF_URL = (worker: string) => `/api/agui/brief?leg=${encodeURIComponent(worker)}`;
+export const BRIEF_URL = (worker: string) => `/api/agui/brief?worker=${encodeURIComponent(worker)}`;
 
 export type Legend = Record<string, Record<string, { color: string; label: string }>>;
 const FAILURE_KINDS = new Map([["denied", "denial"], ["error", "error"], ["traj", "traj"], ["suite", "suite"], ["blocked", "blocked"]]);
@@ -50,17 +50,12 @@ const sectionsOf = (raw: unknown): Section[] => !Array.isArray(raw) ? [] : raw.f
 // The one reader of board.mjs's old wire keys, which it emits until its writer flips. The browser has no
 // HIMMEL_LEGACY_NAMES switch, so the fallback is always on. The removal of the legacy names deletes this whole function.
 export function normalizeBoard(raw: any): Board {
-  const { legs: oldWorkers, sections: rawSections, sections_error: rawError, ...rest } = raw; // legacy wire fallback
-  const workerOf = ({ leg: oldName, ...r }: any) => ({ ...r, worker: r.worker ?? oldName }); // legacy wire fallback
-  const { leg_time: oldTime, ...trends } = raw.trends; // legacy wire fallback
-  const time = trends.worker_time ?? oldTime ?? { unit: "min", today: [] }; // legacy wire fallback
+  const { sections: rawSections, sections_error: rawError, ...rest } = raw;
   return {
     ...rest,
     sections: sectionsOf(rawSections),
     ...(typeof rawError === "string" ? { sections_error: rawError } : {}),
-    workers: (rest.workers ?? oldWorkers).map(workerOf), // legacy wire fallback
-    needs_you: raw.needs_you.map(workerOf),
-    trends: { ...trends, worker_time: { ...time, today: time.today.map(workerOf) } },
+    trends: { ...raw.trends, worker_time: raw.trends.worker_time ?? { unit: "min", today: [] } },
   };
 }
 

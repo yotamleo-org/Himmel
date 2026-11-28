@@ -40,10 +40,7 @@ import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from html import escape as esc
-import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
-from env_alias import legacy_names_on
 
 MIRROR = LUNA = HANDOVERS = ''
 LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib')
@@ -183,10 +180,8 @@ def _leg_marker(path):
 def manifest_workers(m):
     """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
+    if w is None and 'legs' in m:
+        raise ValueError('fleet manifest carries the pre-rename legs array')
     return w or []
 
 
