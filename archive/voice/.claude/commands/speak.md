@@ -3,7 +3,7 @@ description: BETA — speak text aloud through the local voice daemon; the last 
 argument-hint: [text to speak]
 ---
 
-Speak through the local voice daemon (HIMMEL-1522). This is the **primary**
+Speak through the local voice daemon. This is the **primary**
 voice-output path and needs no hook, no configuration, and no always-on state —
 you ask, it speaks.
 
