@@ -655,6 +655,40 @@ RC86=$(run_hook plan-research-then-edit-low "$REG_CLAUDEX" "$(payload Plan sonne
 assert_rc "Plan 'research, then edit' at low bank remains allowed" 0 "$RC86"
 assert_empty "Plan 'research, then edit' at low bank is silent" "$(combined_output plan-research-then-edit-low)"
 
+CLOSURE_BRIEF='Fix the findings in the spec, commit the changes and write the return.'
+for ct in closure-writer closure-critic; do
+    RCCL=$(run_hook "closure-lane-$ct" "$REG_CLAUDEX" "$(payload "$ct" sonnet 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_LOW")
+    assert_rc "$ct (pinned tools line) is lane-exempt with claudex available" 0 "$RCCL"
+    assert_empty "$ct lane exemption is silent at low bank" "$(combined_output "closure-lane-$ct")"
+    RCCH=$(run_hook "closure-hard-$ct" "$REG_CLAUDEX" "$(payload "$ct" sonnet 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
+    assert_rc "$ct under a HARD bank refusal is still refused" 2 "$RCCH"
+    assert_contains "$ct bank refusal names its shape" "$ct/sonnet" "$(combined_output "closure-hard-$ct")"
+    RCCO=$(run_hook "closure-hard-opus-$ct" "$REG_NONE" "$(payload "$ct" opus 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
+    assert_rc "$ct on opus with no lane and a HARD bank is refused" 2 "$RCCO"
+done
+
+CLT_ROOT="$TMP/closure-tools-repo"
+mkdir -p "$CLT_ROOT/scripts/hooks" "$CLT_ROOT/scripts/lib" "$CLT_ROOT/.claude/agents"
+cp "$HOOK" "$CLT_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+cp "$REPO_ROOT/scripts/lib/py-armor.sh" "$REPO_ROOT/scripts/lib/usage-lift.sh" "$REPO_ROOT/scripts/lib/usage-cache-identity.sh" "$CLT_ROOT/scripts/lib/"
+REAL_HOOK="$HOOK"
+closure_exempt_rc() {
+    rm -f "$CLT_ROOT/.claude/agents/$2.md"
+    [ "$3" = "-" ] || printf -- '---\nname: %s\ntools: %s\nmodel: sonnet\n---\n' "$2" "$3" > "$CLT_ROOT/.claude/agents/$2.md"
+    HOOK="$CLT_ROOT/scripts/hooks/guard-implementor-dispatch.sh"
+    run_hook "$1" "$REG_CLAUDEX" "$(payload "$2" sonnet 'Closure round' "$CLOSURE_BRIEF")" IMPL_GUARD_CACHE_PATH="$CACHE_LOW"
+    HOOK="$REAL_HOOK"
+}
+assert_rc "closure-writer pinned to Read, Edit is lane-exempt" 0 "$(closure_exempt_rc clw-ok closure-writer 'Read, Edit')"
+assert_rc "closure-writer that also grants Write is not exempt" 2 "$(closure_exempt_rc clw-write closure-writer 'Read, Edit, Write')"
+assert_rc "closure-writer that also grants Bash is not exempt" 2 "$(closure_exempt_rc clw-bash closure-writer 'Read, Edit, Bash')"
+assert_rc "closure-writer with the critic's tools line is not exempt" 2 "$(closure_exempt_rc clw-critic-tools closure-writer 'Read, Bash, Write')"
+assert_rc "closure-writer with no agent file is not exempt" 2 "$(closure_exempt_rc clw-missing closure-writer -)"
+assert_rc "closure-critic pinned to Read, Bash, Write is lane-exempt" 0 "$(closure_exempt_rc ccr-ok closure-critic 'Read, Bash, Write')"
+assert_rc "closure-critic that also grants Edit is not exempt" 2 "$(closure_exempt_rc ccr-edit closure-critic 'Read, Bash, Write, Edit')"
+assert_rc "closure-critic with the writer's tools line is not exempt" 2 "$(closure_exempt_rc ccr-writer-tools closure-critic 'Read, Edit')"
+assert_rc "closure-critic with no agent file is not exempt" 2 "$(closure_exempt_rc ccr-missing closure-critic -)"
+
 RC29=$(run_hook haiku "$REG_CLAUDEX" "$(payload general-purpose HaIkU 'Implement the fix' 'Write the code.')" IMPL_GUARD_CACHE_PATH="$CACHE_HARD")
 assert_rc "Haiku always allows despite lane and HARD bank" 0 "$RC29"
 assert_empty "Haiku always-allow is silent" "$(combined_output haiku)"

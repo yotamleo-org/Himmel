@@ -2909,8 +2909,10 @@ old9846="$(python3 -I -c 'import datetime; print(datetime.date.today() - datetim
 for _n in 906 907 908; do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/rif9846/specs/decisions/verbatim-decision-$_n-x.txt"; done
 printf '%s-9001\n' "$KP" > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
 bash "$rif" record --bucket "$root/tester/rif9846" --id 906 --status in-force --date "$old9846" --line 'foxtrot older than 7 days, no topic' --path specs/decisions/verbatim-decision-906-x.txt >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line "golf on closed $KP-9001 only" --path specs/decisions/verbatim-decision-907-x.txt >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line "hotel on open $KP-9002" --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
+_k9846=HIMMEL
+printf 'OPERATOR words of 907 on %s-9001.\n' "$_k9846" > "$root/tester/rif9846/specs/decisions/verbatim-decision-907-x.txt"
+bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed HIMMEL-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open HIMMEL-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 902 --status 'superseded-by 903' --date 2026-11-11 --line 'bravo superseded' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 904 --status "done" --date 2026-11-10 --line 'charlie done' --path specs/decisions/verbatim-decision-904-x.txt >/dev/null
@@ -3375,6 +3377,21 @@ printf '%s\n' 'not json' > "$root/tester/own10006f/owed.jsonl"; run91 own10006f
 check "10006 an unreadable ledger does not refuse next" "$rc91" "0"
 check "10006 an unreadable ledger is said on stderr" "$(printf '%s\n' "$out91" | grep -c 'owed ledger .* is unreadable')" "1"
 check "10006 an unreadable ledger is said in the HANDOFF" "$(grep -c 'owed.jsonl could not be read' "$(ow_handoff own10006f)")" "1"
+
+sx_live='- 10:10 SILENT-ACT N1 live-silent (pid 4, never ended) owed=o3 last="the hook table is stale; run bash fix.sh" silent=95m signal=capped-waker'
+sx_doc() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief.md"; }
+mkq own11528a "$q_new"; printf '%s\n' "$sx_live" >> "$(sx_doc own11528a)"; run91 own11528a
+check "11528 a live-silent worker with no act recorded refuses next (exit 12)" "$rc91" "12"
+check "11528 the refusal names the worker and its last words" "$(printf '%s\n' "$out91" | grep -c 'silent-owed N1 .*the hook table is stale; run bash fix.sh')" "1"
+check "11528 the refusal names the bullet that records the act" "$(printf '%s\n' "$out91" | grep -cF 'SILENT-ACTED N1 unblocked|relaunched|closed')" "1"
+check "11528 the refusal writes no HANDOFF" "$([ -f "$(ow_handoff own11528a)" ] && echo yes || echo no)" "no"
+printf '%s\n' '- 10:30 SILENT-ACTED N1 unblocked: ran fix.sh from the chief session' >> "$(sx_doc own11528a)"; run91 own11528a
+check "11528 a SILENT-ACTED bullet for the worker lets next through" "$rc91" "0"
+mkq own11528b "$q_new"
+printf '%s\n' '- 10:10 SILENT-ACT N1 nudged silent=50m signal=capped-waker' '- 10:11 SILENT-ACT N1 relaunched silent=95m signal=capped-waker' >> "$(sx_doc own11528b)"; run91 own11528b
+check "11528 a nudge or a relaunch is not a live-silent worker: next is not refused" "$rc91" "0"
+mkq own11528c "$q_new"; printf '%s\n' "$sx_live" '- 10:30 SILENT-ACTED N2 unblocked: another worker' >> "$(sx_doc own11528c)"; run91 own11528c
+check "11528 another worker's act leaves the refusal in place (exit 12)" "$rc91" "12"
 
 sr_template="$fixture_repo/docs/handover/standing-rules-template.md"
 sr_file="$root/tester/seedrules/specs/standing-rules.md"

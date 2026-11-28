@@ -111,6 +111,7 @@ test('frontmatter reader joins folded and continued routing scalars', () => {
     name: 'wrapped',
     description: 'first physical line second physical line',
     whenToUse: 'use when wrapping matters',
+    disableModelInvocation: false,
   });
 });
 
@@ -686,4 +687,52 @@ test('plugin walk still visits a directory reached twice once (control)', (t) =>
   }
   const names = scanSkillCosts({ cwd: join(root, 'repo'), configDir }).entries.map((entry) => entry.name);
   assert.deepEqual(names, ['a-skill']);
+});
+
+test('S1: a disable-model-invocation entry counts in chars and not in listedChars', (t) => {
+  const root = makeTmpDir('skill-cost-listed-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const configDir = join(root, 'config');
+  write(join(cwd, '.claude', 'commands', 'manual-bare.md'), skill('description: Manual bare\ndisable-model-invocation: true'));
+  write(join(cwd, '.claude', 'commands', 'manual-quoted.md'), skill('description: Manual quoted\ndisable-model-invocation: "true"'));
+  write(join(cwd, '.claude', 'commands', 'manual-single.md'), skill("description: Manual single\ndisable-model-invocation: 'true'"));
+  write(join(cwd, '.claude', 'commands', 'listed.md'), skill('description: Listed command'));
+  const { entries } = scanSkillCosts({ cwd, configDir });
+  const byName = Object.fromEntries(entries.map((entry) => [entry.name, entry]));
+  assert.equal(byName['manual-bare'].modelInvocable, false);
+  assert.equal(byName['manual-quoted'].modelInvocable, false);
+  assert.equal(byName['manual-single'].modelInvocable, false);
+  const scope = summarizeSkillCosts(entries).scopes.find((s) => s.scope === 'project-commands');
+  assert.equal(scope.entries, 4);
+  assert.equal(scope.chars, entries.reduce((sum, entry) => sum + entry.chars, 0));
+  assert.equal(scope.listedEntries, 1);
+  assert.equal(scope.listedChars, byName.listed.chars);
+});
+
+test('S2: an entry without the field counts in both, in the scope, the total and the CLI', (t) => {
+  const root = makeTmpDir('skill-cost-listed2-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'repo');
+  const configDir = join(root, 'config');
+  write(join(cwd, '.claude', 'commands', 'listed.md'), skill('description: Listed command'));
+  write(join(cwd, '.claude', 'commands', 'off.md'), skill('description: Off\ndisable-model-invocation: false'));
+  write(join(cwd, '.claude', 'commands', 'manual.md'), skill('description: Manual\ndisable-model-invocation: true'));
+  const { entries } = scanSkillCosts({ cwd, configDir });
+  const byName = Object.fromEntries(entries.map((entry) => [entry.name, entry]));
+  assert.equal(byName.listed.modelInvocable, true);
+  assert.equal(byName.off.modelInvocable, true);
+  const summary = summarizeSkillCosts(entries);
+  assert.equal(summary.total.listedEntries, 2);
+  assert.equal(summary.total.listedChars, byName.listed.chars + byName.off.chars);
+  assert.equal(summary.total.chars, summary.total.listedChars + byName.manual.chars);
+
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'skill-cost.mjs');
+  const run = (mode = []) => spawnSync(process.execPath, [cli, ...mode, '--cwd', cwd, '--config-dir', configDir], { encoding: 'utf8' });
+  const table = run();
+  assert.equal(table.status, 0, table.stderr);
+  assert.match(table.stdout, /listed chars/);
+  const estimate = run(['--estimate']);
+  assert.equal(estimate.status, 0, estimate.stderr);
+  assert.match(estimate.stdout, new RegExp(`listed: ${summary.total.listedChars} chars`));
 });

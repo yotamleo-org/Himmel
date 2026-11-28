@@ -384,7 +384,11 @@
 #                               doc write time): a nudge past bound one, the relaunch from the RESUME doc past
 #                               twice it, an owed row for a failed step, in a succession as in any other wait.
 #                               Its `SILENT-ACT <worker> ...` result line follows the WAKE line
-#                               (CHIEF_WAIT_SILENT_ACT replaces the helper). What the helper left undone, the
+#                               (CHIEF_WAIT_SILENT_ACT replaces the helper). When that line says live-silent
+#                               the WAKE line itself ends ` last="<its last words>" next: <command>`: the worker's
+#                               doc to read and the `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet that
+#                               closes the sweep's silent-owed row (a nudge, a relaunch or a failure adds neither).
+#                               What the helper left undone, the
 #                               chief does and says which it did (chief-template.md). The tick line follows a
 #                               capped-waker wake.
 #
@@ -3294,7 +3298,7 @@ silent_emit() {
     if grep -qxF -- "$key" "$silent_file" 2>/dev/null; then  # swallow-ok: no marker yet reads empty, so the first sight wakes
         act_line="$(silent_act "$label" "$signal" "$m")"
         case "$act_line" in ''|*' done'|*' none'|*' fresh'|*' busy') return 1 ;; esac
-        printf 'WAKE worker-silent %s signal=%s silent=%sm\n' "$label" "$signal" "$(( ( $(date +%s) - m ) / 60 ))"
+        printf 'WAKE worker-silent %s signal=%s silent=%sm%s\n' "$label" "$signal" "$(( ( $(date +%s) - m ) / 60 ))" "$(silent_next "$label" "$act_line")"
         printf '%s\n' "$act_line"
         silent_failed_note "$label" "$m" "$act_line"
         return 0
@@ -3305,9 +3309,17 @@ silent_emit() {
     [ -z "$console_doc" ] || bash "$HERE/append-results.sh" "$console_doc" "WORKER-SILENT $label signal=$signal$detail: $act; the chief was woken" >/dev/null 2>&1 9>&- || true  # swallow-ok: a doc that cannot take the bullet still wakes and pages
     page_send "WORKER-SILENT $label signal=$signal$detail - $act" $(( $(date +%s) + page_timeout )) worker-silent
     act_line="$(silent_act "$label" "$signal" "$m")"
-    printf 'WAKE worker-silent %s signal=%s%s\n' "$label" "$signal" "$detail"
+    printf 'WAKE worker-silent %s signal=%s%s%s\n' "$label" "$signal" "$detail" "$(silent_next "$label" "$act_line")"
     [ -z "$act_line" ] || printf '%s\n' "$act_line"
     silent_failed_note "$label" "$m" "$act_line"
+}
+silent_next() {
+    local last wdoc
+    case "$2" in *' live-silent'*) ;; *) return 0 ;; esac
+    last="$(printf '%s' "$2" | sed -n 's/.* \(last="[^"]*"\).*/\1/p')"
+    wdoc="$(worker_doc_of "$1")"
+    [ -z "$wdoc" ] || wdoc="$(printf '%q' "$wdoc")"
+    printf '%s next: read %s, check its blocked step against its brief, do it, then bash %s/append-results.sh %s "SILENT-ACTED %s unblocked|relaunched|closed: <what you did>"' "${last:+ $last}" "${wdoc:-its doc}" "$(printf '%q' "$HERE")" "$(printf '%q' "$console_doc")" "$1"
 }
 silent_failed_note() {
     case "$3" in *' helper-failed '*) printf '%s helper-failed %s\n' "$1" "$2" >> "$silent_file" 2>/dev/null ;; esac

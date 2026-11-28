@@ -31,6 +31,7 @@ tmp="$(cd "$tmp" && pwd)"
 ROOT14="$tmp/root14"; ROOT15="$tmp/root15"; ROOT16="$tmp/root16"; ROOT18="$tmp/root18"
 NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$tmp/d33"
 export HOME="$tmp/home"; mkdir -p "$HOME"
+export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
 
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'STUB'
@@ -386,6 +387,9 @@ verdict "$ROOT15" J7 "**GO.**" second
 t15 "a second judge file is unparsed" J7
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J8"
 t15 "an empty verdict dir" J8
+verdict "$ROOT15/lane" lane-pr83 "**GO** for head \`$SHA\`." lane
+t15 "a lane GO alone is not merge trust (I8)" lane-pr83
+contains "3832: a lane GO alone: no verdict rules GO" "$out" "rules **GO**"
 verdict "$ROOT15" "judge:J9" "**GO** for head \`$SHA\`."
 t15 "an id that is not a qid path segment" "judge:J9"
 rm -f "$ROOT15/$VSCOPE/verdicts/J2/$KP-1-judge-J2.md" "$ROOT15/$VSCOPE/verdicts/J6/second.md" \

@@ -70,6 +70,8 @@ fi
 command -v git >/dev/null 2>&1 || { echo "git not on PATH - required for this test" >&2; exit 1; }
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
 [ -f "$ADAPTER" ]    || { echo "adapter not found: $ADAPTER" >&2; exit 1; }
+[ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ] \
+  || { echo "precondition: $REPO_ROOT is not the top of a git checkout" >&2; exit 1; }
 
 TMP_ROOT="$(mktemp -d 2>/dev/null || mktemp -d -t himmel599)"
 trap 'rm -rf "$TMP_ROOT" 2>/dev/null || true' EXIT
@@ -98,7 +100,7 @@ hook_event() {
   esac
 }
 
-ENV_CLEAN="-u CLAUDE_PROJECT_DIR -u HIMMEL_INITIATIVE -u HIMMEL_WHERE_ARE_WE -u HIMMEL_JIRA_NUDGE"
+ENV_CLEAN=(-u CLAUDE_PROJECT_DIR -u HIMMEL_INITIATIVE -u HIMMEL_WHERE_ARE_WE -u HIMMEL_JIRA_NUDGE)
 
 STOP_HOOKS="refresh-where-are-we-on-end.sh jira-nudge-on-end.sh end-session-wiki.sh telegram-session-end.sh"
 
@@ -130,11 +132,10 @@ for h in $STOP_HOOKS; do
   out="$TMP_ROOT/smoke-$h.out"
   ev="$(hook_event "$h")"
   payload="$(stop_payload "$REPO_ROOT" "" "$ev")"
-  # shellcheck disable=SC2086 # $ENV_CLEAN flags + $cmd are intentional splits
   ( cd "$REPO_ROOT" && printf '%s' "$payload" \
-      | env $ENV_CLEAN HOME="$TMP_ROOT" HIMMEL_WHERE_ARE_WE=0 HIMMEL_JIRA_NUDGE=0 CLAUDE_END_SESSION_WIKI=0 \
+      | env "${ENV_CLEAN[@]}" HOME="$TMP_ROOT" HIMMEL_WHERE_ARE_WE=0 HIMMEL_JIRA_NUDGE=0 CLAUDE_END_SESSION_WIKI=0 \
         HIMMEL_STOP_QUEUE_DIR="$TMP_ROOT/stop-queue" TELEGRAM_GROUP_CHAT_ID= \
-        bash $cmd >"$out" 2>/dev/null ); rc=$?
+        env -u BASH_ENV bash -c "$cmd" >"$out" 2>/dev/null ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "$h smoke ($ev): exit 0 (advisory, never blocks teardown)"; else bad "$h smoke ($ev): exit 0 (got rc=$rc)"; fi
   if ! grep -q 'hookSpecificOutput' "$out" 2>/dev/null; then ok "$h smoke ($ev): no hookSpecificOutput on stdout"; else bad "$h smoke ($ev): stdout leaked hookSpecificOutput ($(cat "$out"))"; fi
 done
@@ -166,10 +167,9 @@ else
 printf '%s\n' "\$1" >> "$NUDGE_RELAY_LOG"
 RELAYEOF
   chmod +x "$NUDGE_RELAY"
-  # shellcheck disable=SC2086 # $ENV_CLEAN flags + $nudge_cmd are intentional splits
   ( cd "$REPO_ROOT" && printf '%s' "$NUDGE_PAYLOAD" \
-      | env $ENV_CLEAN HOME="$TMP_ROOT" HIMMEL_JIRA_NUDGE=1 JIRA_PROJECT_KEY=TESTKEY JIRA_NUDGE_RELAY_CMD="$NUDGE_RELAY" \
-        bash $nudge_cmd >"$nout" 2>"$nerr" ); rc=$?
+      | env "${ENV_CLEAN[@]}" HOME="$TMP_ROOT" HIMMEL_JIRA_NUDGE=1 JIRA_PROJECT_KEY=TESTKEY JIRA_NUDGE_RELAY_CMD="$NUDGE_RELAY" \
+        env -u BASH_ENV bash -c "$nudge_cmd" >"$nout" 2>"$nerr" ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "jira-nudge positive: adapter exit 0"; else bad "jira-nudge positive: adapter exit 0 (got rc=$rc)"; fi
   _w=0; while [ ! -f "$NUDGE_RELAY_LOG" ] && [ "$_w" -lt 10 ]; do sleep 1; _w=$((_w + 1)); done
   if grep -q 'TESTKEY-1' "$NUDGE_RELAY_LOG" 2>/dev/null; then

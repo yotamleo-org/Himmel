@@ -162,14 +162,14 @@ useless, revoke it there (see the `the token was revoked` row above).
 
 ## Part 2: away launches
 
-This part arrives in a later update. Run `/himmel-update` from time to time; this page then gets
+This part arrives in a later update. Run `/himmel-ops:himmel-update` from time to time; this page then gets
 its steps.
 
 <a id="part-3"></a>
 
 ## Part 3: sudo bot
 
-This part arrives in a later update. Run `/himmel-update` from time to time; this page then gets
+This part arrives in a later update. Run `/himmel-ops:himmel-update` from time to time; this page then gets
 its steps.
 
 <a id="part-4"></a>

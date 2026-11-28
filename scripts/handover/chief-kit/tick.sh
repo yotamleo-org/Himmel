@@ -2549,6 +2549,14 @@ while IFS=$'\t' read -r u_name u_pid; do
     case "$leg_names_wrapped" in *",$u_name,"*) continue ;; esac
     u_label="$(worker_label "$u_name")"
     [[ $u_label =~ $re_unwatched_label ]] || continue
+    if [ -n "$root" ] && [ -n "$u_pid" ]; then
+        u_root="$(tr '\0' '\n' < "${CLAUDE_SESSIONS_PROC:-/proc}/$u_pid/environ" 2>/dev/null | sed -n 's/^HANDOVER_DIR=//p' | head -n 1)" || u_root=""  # swallow-ok: an unreadable environ keeps the worker listed
+        if [ -n "$u_root" ]; then
+            u_real="$(cd "$u_root" 2>/dev/null && pwd -P)" || u_real="$u_root"  # swallow-ok: a root that no longer exists still names another root
+            root_real="$(cd "$root" 2>/dev/null && pwd -P)" || root_real="$root"  # swallow-ok: an unreadable own root compares as typed
+            [ "$u_real" = "$root_real" ] || continue
+        fi
+    fi
     if [ -n "$this_chief" ] && [ -n "$u_pid" ]; then
         u_owner="$(tr '\0' '\n' < "${CLAUDE_SESSIONS_PROC:-/proc}/$u_pid/environ" 2>/dev/null | sed -n 's/^HIMMEL_CONSOLE_NAME=//p' | head -n 1)" || u_owner=""  # swallow-ok: an unreadable environ keeps the worker listed
         if [ -n "$u_owner" ] && [ "$u_owner" != "$this_chief" ] && grep -Fxq -- "$u_owner" <<< "$census_names"; then

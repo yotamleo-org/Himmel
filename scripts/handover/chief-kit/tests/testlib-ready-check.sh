@@ -376,7 +376,7 @@ run() {
         *) set -- ${RUN_FLAGS:-} "$PR" "$SHA" ;;
     esac
     (cd "${RUN_CWD:-$REPO}" && env -u TICKET_ID_PATTERN \
-        JIRA_PROJECT_KEY=HIMMEL HOME="${RUN_HOME:-$HOME}" \
+        JIRA_PROJECT_KEY=HIMMEL HOME="${RUN_HOME:-$HOME}" HIMMELCTL_CACHE_DIR="${RUN_LAUNCH_CACHE:-$tmp/launch-cache}" \
         HIMMEL_REPO="${RUN_HIMMEL_REPO-$REPO}" STUB_NWO_BY_CWD="${STUB_NWO_BY_CWD:-}" \
         STUB_NWO="$NWO" \
         STUB_HEAD="${STUB_HEAD:-$SHA}" STUB_MSS="${STUB_MSS:-CLEAN}" \

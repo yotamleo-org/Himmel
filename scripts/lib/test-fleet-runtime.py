@@ -18,6 +18,9 @@ import unittest
 from unittest import mock
 
 os.environ['HIMMEL_CORE_CHECK_BATCH'] = 'off'
+for _worker_var in ('FLEET_LAUNCH_WORKER_INTENT', 'FLEET_LAUNCH_ATTEMPT', 'FLEET_LAUNCH_DOC', 'FLEET_LAUNCH_MANIFEST',
+                    'HIMMEL_CONSOLE_LEG', 'WORKER_SESSION_PROFILE', 'WORKER_SESSION_DOC', 'WORKER_SESSION_ATTEMPT_ID'):
+    os.environ.pop(_worker_var, None)
 ROOT = Path(__file__).resolve().parents[2]
 WRITER =ROOT / 'scripts/handover/chief-kit/fleet-manifest.sh'
 ENTRYPOINTS = Path(os.environ.get('FLEET_RUNTIME_ENTRYPOINTS', ROOT))

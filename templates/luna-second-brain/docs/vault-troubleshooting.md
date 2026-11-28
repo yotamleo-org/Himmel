@@ -65,6 +65,34 @@ template, or keep it on purpose with `--keep <path>`; a later template change
 to that file surfaces it again. `_CLAUDE.md` is merged three-way instead, so
 your own sections survive an upgrade.
 
+## Upgrading the vault when the obsidian-triage plugin is off
+
+`/luna-upgrade` is the `obsidian-triage:luna-upgrade` skill. Where the lean
+plugin floor disables `obsidian-triage@himmel`, the skill is not there, but the
+engine it wraps is. First find out why it is missing: the plugin's files exist
+in every himmel checkout, so only `enabledPlugins` says whether it is on. Read
+`.claude/settings.local.json` first, then `~/.claude/settings.json`, for an
+`"obsidian-triage@himmel"` entry (local wins).
+
+- `false`: disabled by policy. Set it to `true` in the file that holds the
+  `false`.
+- No entry: the state is unknown. Add `"obsidian-triage@himmel": true` to
+  `.claude/settings.local.json`, or install the plugin from the himmel
+  marketplace if it was never registered.
+
+The same upgrade also runs as step 6 of the himmel update
+(`bash "$HIMMEL_DIR/scripts/himmel-update.sh"`). To run the
+engine by hand, with `$HIMMEL_DIR` the himmel checkout and the template
+directory `$HIMMEL_DIR/templates/luna-second-brain` unless you name another:
+
+1. `bash "$HIMMEL_DIR/templates/luna-second-brain/scripts/upgrade.sh" --template-dir "<template-dir>" --vault-dir "<vault>" --dry-run`
+   prints the plan (`--check` instead gives a one-line status and changes
+   nothing).
+2. Read the plan and decide.
+3. Run the same command with `--yes` instead of `--dry-run`.
+4. Read its output, not only its exit code: `aborted — no changes made.` with
+   exit 0 means nothing was applied.
+
 ## Auditing clips
 
 <!-- mem:9993e75c03ba -->

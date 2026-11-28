@@ -54,7 +54,7 @@ These are non-negotiable. The pass is zero-loss **only** if you keep this order.
 6. **Run in a DEDICATED session.** A hurried inline trim loses recall hooks,
    and the judgement (what compounds, what is disposable) deserves its own
    context. When the size warning fires mid-task: note it, finish the task,
-   run `/memory-compound` in its own session. (Adding a genuinely NEW entry
+   run the `himmel-ops:memory-compound` skill in its own session. (Adding a genuinely NEW entry
    mid-task stays fine.) **Cache cost is small, not a reason to defer:**
    `MEMORY.md` is read at session start and after compaction and lives in
    that session's message history, so an edit on disk does NOT invalidate a

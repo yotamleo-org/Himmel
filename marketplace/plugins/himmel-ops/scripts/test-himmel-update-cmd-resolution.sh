@@ -51,11 +51,7 @@ check "(v) stale HIMMEL_REPO -> git-toplevel fallback" "$top" "$got"
 
 repo_root="$(git -C "$here" rev-parse --show-toplevel)"
 extract(){ awk '/^REPO="/{f=1} f{print} /cannot locate himmel checkout/{exit}' "$1"; }
-for f in \
-  "$repo_root/marketplace/plugins/himmel-ops/commands/himmel-update-all.md" \
-  "$repo_root/.claude/commands/himmel-update.md" \
-  "$repo_root/.claude/commands/himmel-update-all.md"; do
-  check "snippet parity: ${f#"$repo_root"/}" "$snippet" "$(extract "$f")"
-done
+f="$repo_root/marketplace/plugins/himmel-ops/commands/himmel-update-all.md"
+check "snippet parity: ${f#"$repo_root"/}" "$snippet" "$(extract "$f")"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

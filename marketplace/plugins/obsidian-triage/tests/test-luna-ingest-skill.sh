@@ -25,7 +25,7 @@ PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_DIR="$(cd "$PLUGIN_DIR/../../.." && pwd)"
 
 SKILL="$PLUGIN_DIR/skills/luna-ingest/SKILL.md"
-WRAPPER="$REPO_DIR/.claude/commands/luna-ingest.md"
+COMMANDS_DIR="$REPO_DIR/.claude/commands"
 
 pass=0
 fail=0
@@ -82,37 +82,10 @@ else
 fi
 assert "description starts with 'Use when'" "yes" "$cso_ok"
 
-echo "Test 5: slash-command wrapper still exists"
-[ -r "$WRAPPER" ] && wrap_exists=yes || wrap_exists=no
-assert "$WRAPPER exists" "yes" "$wrap_exists"
-
-echo "Test 6: wrapper delegates via actual Skill-tool invocation (does NOT duplicate runbook body)"
-if [ "$wrap_exists" = "yes" ]; then
-    # shellcheck disable=SC2016
-    if grep -qE 'Skill[[:space:]]*\{[[:space:]]*skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$WRAPPER" \
-       && grep -qE 'args:[[:space:]]*"\$ARGUMENTS"' "$WRAPPER"; then
-        invokes=yes
-    else
-        invokes=no
-    fi
-    assert "wrapper issues Skill { skill: \"obsidian-triage:luna-ingest\", args: \"\$ARGUMENTS\" }" "yes" "$invokes"
-
-    if awk '/^---$/{c++; next} c==1' "$WRAPPER" | grep -qE "^allowed-tools:.*\bSkill\b"; then
-        allowed=yes
-    else
-        allowed=no
-    fi
-    assert "wrapper frontmatter allowed-tools: includes Skill" "yes" "$allowed"
-
-    skill_lines=$(wc -l < "$SKILL" | tr -d ' ')
-    wrap_lines=$(wc -l < "$WRAPPER" | tr -d ' ')
-    if [ "$wrap_lines" -lt $((skill_lines / 5)) ]; then
-        is_thin=yes
-    else
-        is_thin=no
-    fi
-    assert "wrapper is ≥5x shorter than the skill (no body duplication)" "yes" "$is_thin"
-fi
+echo "Test 5: no project command wraps the skill (it answers to /luna-ingest itself)"
+grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$COMMANDS_DIR"/*.md >/dev/null
+case $? in 0) wrapped=yes ;; 1) wrapped=no ;; *) wrapped=scan-error ;; esac
+assert "no .claude/commands file dispatches obsidian-triage:luna-ingest" "no" "$wrapped"
 
 echo "Test 7: skill preserves the documented Phase structure"
 for phase in "## Phase 1" "## Phase 2" "## Phase 3" "## Phase 4" "## Dry-run mode" "## Exit codes"; do

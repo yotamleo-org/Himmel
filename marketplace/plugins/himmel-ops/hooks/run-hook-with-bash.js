@@ -8,7 +8,9 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 const {
   RUNNER_LIBS,
@@ -219,16 +221,41 @@ function resolveBash(options = {}) {
   return null;
 }
 
+const ENTRY_TIMEOUT_OPTION = '--entry-timeout-s';
+const ENTRY_TIMEOUT_DIGITS = /^[1-9][0-9]*$/;
+const MIN_DECLARED_ENTRY_S = 61;
+const MAX_DECLARED_ENTRY_S = 600;
+
+function declaredEntryTimeout(argv, index, current) {
+  const word = argv[index];
+  const prefix = `${ENTRY_TIMEOUT_OPTION}=`;
+  if (!word.startsWith(prefix)) throw new Error(`${ENTRY_TIMEOUT_OPTION} takes its value after '=' in the same word: ${word}`);
+  if (current !== null) throw new Error(`${ENTRY_TIMEOUT_OPTION} given twice`);
+  if (index === 0 || argv[index - 1] !== '--chain') throw new Error(`${word} must come right after --chain`);
+  const text = word.slice(prefix.length);
+  const seconds = ENTRY_TIMEOUT_DIGITS.test(text) ? Number(text) : NaN;
+  if (!(seconds >= MIN_DECLARED_ENTRY_S && seconds <= MAX_DECLARED_ENTRY_S)) {
+    throw new Error(`${word}: the value must be whole seconds from ${MIN_DECLARED_ENTRY_S} to ${MAX_DECLARED_ENTRY_S}`);
+  }
+  return seconds;
+}
+
 function parseHookArgs(argv) {
   let optional = false;
   let failClosedWhen = null;
   let chain = false;
   let lifecycle = false;
+  let entryTimeoutS = null;
   let index = 0;
 
   while (index < argv.length && argv[index].startsWith('--')) {
     if (argv[index] === '--chain') {
       chain = true;
+      index += 1;
+      continue;
+    }
+    if (argv[index].startsWith(ENTRY_TIMEOUT_OPTION)) {
+      entryTimeoutS = declaredEntryTimeout(argv, index, entryTimeoutS);
       index += 1;
       continue;
     }
@@ -260,7 +287,11 @@ function parseHookArgs(argv) {
     throw new Error('--chain cannot be combined with --optional/--fail-closed-when');
   }
   if (lifecycle && !chain) throw new Error('--lifecycle requires --chain');
-  return { hookArgs, optional, failClosedWhen, chain, lifecycle };
+  if (entryTimeoutS !== null && lifecycle) throw new Error(`${ENTRY_TIMEOUT_OPTION} cannot be combined with --lifecycle`);
+  if (chain && hookArgs.some((arg) => arg.startsWith(ENTRY_TIMEOUT_OPTION))) {
+    throw new Error(`${ENTRY_TIMEOUT_OPTION} must come right after --chain, before the members`);
+  }
+  return { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS };
 }
 
 const MERGEABLE_TOP_KEYS = new Set(['hookSpecificOutput', 'systemMessage', 'continue', 'stopReason']);
@@ -347,6 +378,59 @@ function entryTimeoutMs() {
 
 function entrySafetyMarginMs() {
   return envMs('RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS', DEFAULT_ENTRY_SAFETY_MARGIN_MS);
+}
+
+const SLOW_PACE_MS = 500;
+const SLOW_LOAD_RATIO = 2.0;
+const SLOW_HOST_STRETCH = 4;
+
+function envRatio(name, fallback) {
+  const text = process.env[name];
+  if (typeof text !== 'string' || text.trim() === '') return fallback;
+  const raw = Number(text);
+  return Number.isFinite(raw) && raw >= 0 ? raw : fallback;
+}
+
+function slowPaceMs() {
+  return envMs('RUN_HOOK_CHAIN_SLOW_PACE_MS', SLOW_PACE_MS);
+}
+
+function slowLoadRatio() {
+  return envRatio('RUN_HOOK_CHAIN_SLOW_LOAD_RATIO', SLOW_LOAD_RATIO);
+}
+
+function declaredMarginMs(declaredS) {
+  const pinned = Number(process.env.RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS);
+  if (Number.isFinite(pinned) && pinned > 0) return pinned;
+  return Math.max(DEFAULT_ENTRY_SAFETY_MARGIN_MS, Math.ceil((declaredS * 1000) / 12));
+}
+
+function readLoadRatio(osApi = os) {
+  try {
+    const load = osApi.loadavg()[0];
+    if (typeof load !== 'number' || !Number.isFinite(load)) return null;
+    let cpus = 1;
+    if (typeof osApi.availableParallelism === 'function') cpus = osApi.availableParallelism();
+    else if (typeof osApi.cpus === 'function') cpus = osApi.cpus().length;
+    return load / (cpus >= 1 ? cpus : 1);
+  } catch (_e) {
+    return null;
+  }
+}
+
+function hostSlow(ctx, st) {
+  try {
+    const samples = st.paceSamples;
+    if (samples.length >= 2) {
+      const sorted = [...samples].sort((a, b) => a - b);
+      st.pace = sorted[Math.floor((sorted.length - 1) / 2)];
+      return st.pace >= slowPaceMs();
+    }
+    st.pace = null;
+    return typeof ctx.loadRatio === 'number' && ctx.loadRatio >= slowLoadRatio();
+  } catch (_e) {
+    return false;
+  }
 }
 
 function skipLogPath() {
@@ -479,6 +563,13 @@ function logChainRun(ctx, st, code) {
       invocation: ctx.invocation,
       exit: code,
       elapsed: Date.now() - ctx.startedAt,
+      host: {
+        declaredS: ctx.declaredS,
+        loadRatio: typeof ctx.loadRatio === 'number' ? Math.round(ctx.loadRatio * 100) / 100 : null,
+        pace: st.pace,
+        stretched: st.stretched,
+        preClockMs: ctx.preClockMs,
+      },
       members: st.runs,
     };
     fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
@@ -683,16 +774,32 @@ function gateMemberIntegrity(member, ctx, st) {
   return undefined;
 }
 
-function memberTimeBounds(mustRun, input, ctx) {
+function memberTimeBounds(mustRun, input, ctx, st) {
   const memberWindow = memberTimeoutMs(Buffer.byteLength(input));
   const budgetBound = Math.max(MIN_MEMBER_TIMEOUT_MS, Math.min(memberWindow, ctx.chainDeadline - Date.now()));
   const sharedBound = Math.max(1, Math.min(budgetBound, ctx.entryDeadline - Date.now()));
   const starved = mustRun && sharedBound < memberWindow;
   const mustRunWindow = Math.min(Math.max(memberWindow, MIN_MEMBER_TIMEOUT_MS), ctx.entryDeadline - Date.now());
-  return { bound: mustRun ? mustRunWindow : sharedBound, starved };
+  if (mustRun && ctx.declaredS !== null && hostSlow(ctx, st)) {
+    const now = Date.now();
+    const floored = Math.max(memberWindow, MIN_MEMBER_TIMEOUT_MS);
+    ctx.entryDeadline = ctx.declaredDeadline;
+    st.stretched += 1;
+    return {
+      bound: Math.min(floored * SLOW_HOST_STRETCH, ctx.declaredDeadline - now),
+      starved,
+      stretched: true,
+      baseBudget: Math.min(floored, ctx.fastDeadline - now),
+    };
+  }
+  return { bound: mustRun ? mustRunWindow : sharedBound, starved, stretched: false };
 }
 
-function denyIfEntryExhausted(basename, bound, ctx, st) {
+function windowFields(win) {
+  return { budget: win.bound, ...(win.stretched ? { stretched: true, baseBudget: win.baseBudget } : {}) };
+}
+
+function denyIfEntryExhausted(basename, bound, ctx, st, fields) {
   recordIncident(ctx, st, basename, {
     action: 'deny',
     reason: 'ENTRY_DEADLINE',
@@ -700,6 +807,7 @@ function denyIfEntryExhausted(basename, bound, ctx, st) {
     elapsed: 0,
     starved: true,
     message: 'must-run guard was left no safe window before the entry deadline; failing closed',
+    fields,
   });
   const consumer = budgetConsumer(st.memberTimings, ctx.chainDeadline);
   const consumerNote = consumer
@@ -710,7 +818,7 @@ function denyIfEntryExhausted(basename, bound, ctx, st) {
 }
 
 function recordIncident(ctx, st, basename, incident) {
-  const { action, reason, budget, elapsed, starved, message } = incident;
+  const { action, reason, budget, elapsed, starved, message, fields = {} } = incident;
   const deny = action === 'deny' ? { denyLine: denyLine(message) } : {};
   logChainSkip({
     ts: new Date().toISOString(),
@@ -725,11 +833,11 @@ function recordIncident(ctx, st, basename, incident) {
     ...rowIdentity(ctx.hookInput, ctx.invocation, st.occurrence),
     ...deny,
   });
-  st.runs.push({ member: basename, occurrence: st.occurrence, outcome: action, reason, elapsed, budget, ...deny });
+  st.runs.push({ member: basename, occurrence: st.occurrence, outcome: action, reason, elapsed, budget, ...fields, ...deny });
 }
 
 function handleMemberRunError(result, basename, memberStart, elapsed, win, ctx, st) {
-  const { bound, starved, mustRun } = win;
+  const { bound, starved, mustRun, fields } = win;
   const overran = { ETIMEDOUT: true, ENOBUFS: true };
   if (!overran[result.error.code]) {
     st.runs.push({
@@ -738,6 +846,7 @@ function handleMemberRunError(result, basename, memberStart, elapsed, win, ctx, 
       outcome: 'deny',
       reason: 'SPAWN',
       elapsed,
+      ...fields,
       denyLine: denyLine('the hook interpreter failed to start; failing closed'),
     });
     process.stderr.write(`run-hook-with-bash: failed to start ${ctx.bash}: ${result.error.message}\n`);
@@ -750,6 +859,7 @@ function handleMemberRunError(result, basename, memberStart, elapsed, win, ctx, 
     elapsed,
     starved: mustRun && starved,
     message: `must-run guard did not evaluate this call within its ${bound}ms window; failing closed`,
+    fields,
   });
   if (mustRun) {
     const consumer = starved ? budgetConsumer(st.memberTimings, ctx.chainDeadline) : null;
@@ -851,19 +961,22 @@ function runChainMember(member, ctx, st) {
     return gated === NEXT_MEMBER ? undefined : gated;
   }
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(basename);
-  const { bound, starved } = memberTimeBounds(mustRun, ctx.input, ctx);
-  if (mustRun && bound < MIN_MEMBER_TIMEOUT_MS) return denyIfEntryExhausted(basename, bound, ctx, st);
+  const win = memberTimeBounds(mustRun, ctx.input, ctx, st);
+  const { bound, starved } = win;
+  const fields = mustRun ? windowFields(win) : {};
+  if (mustRun && bound < MIN_MEMBER_TIMEOUT_MS) return denyIfEntryExhausted(basename, bound, ctx, st, fields);
   const memberStart = Date.now();
   const result = spawnMember(ctx.bash, member, ctx.input, bound);
   const elapsed = Date.now() - memberStart;
   if (result.error && !isRecoverableEpipe(result)) {
-    const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun }, ctx, st);
+    const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
   }
   st.memberTimings.push({ basename, elapsedMs: elapsed, startedAt: memberStart });
+  st.paceSamples.push(elapsed);
   const stdout = result.stdout || '';
   const stderr = result.stderr || '';
-  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed };
+  const run = { member: basename, occurrence: st.occurrence, outcome: 'allow', elapsed, ...fields };
   st.runs.push(run);
   if (mustRun) {
     const crashed = denyCrashedMustRun(result, basename, stderr);
@@ -1136,7 +1249,7 @@ function translatedInput(input, sessionId) {
   return result;
 }
 
-function runChain(members, lifecycle = false) {
+function runChain(members, lifecycle = false, entryTimeoutS = null) {
   const refusal = chainRefusal(members);
   if (refusal !== null) return refusal;
 
@@ -1157,6 +1270,9 @@ function runChain(members, lifecycle = false) {
   if (lifecycle) return runLifecycleChain(members, bash, memberInput, sessionId, hookInput);
 
   const chainStartedAt = Date.now();
+  const fastDeadline = chainStartedAt + entryTimeoutMs() - entrySafetyMarginMs();
+  const declared = entryTimeoutS !== null;
+  const declaredDeadline = declared ? Math.floor(performance.timeOrigin + entryTimeoutS * 1000 - declaredMarginMs(entryTimeoutS)) : null;
   const ctx = {
     bash,
     input: guardPayload(memberInput, memberCall),
@@ -1165,7 +1281,12 @@ function runChain(members, lifecycle = false) {
     startedAt: chainStartedAt,
     invocation: newInvocationId(),
     chainDeadline: chainStartedAt + chainBudgetMs(),
-    entryDeadline: chainStartedAt + entryTimeoutMs() - entrySafetyMarginMs(),
+    entryDeadline: declared ? Math.min(fastDeadline, declaredDeadline) : fastDeadline,
+    fastDeadline,
+    declaredS: entryTimeoutS,
+    declaredDeadline,
+    loadRatio: declared ? readLoadRatio() : null,
+    preClockMs: Math.max(0, Math.round(chainStartedAt - performance.timeOrigin)),
   };
   const st = {
     emitters: [],
@@ -1173,6 +1294,9 @@ function runChain(members, lifecycle = false) {
     held: [],
     carriedStatus: 0,
     memberTimings: [],
+    paceSamples: [],
+    pace: null,
+    stretched: 0,
     runs: [],
     occurrences: new Map(),
     occurrence: 0,
@@ -1197,9 +1321,9 @@ function main() {
     process.exit(2);
   }
 
-  const { hookArgs, optional, failClosedWhen, chain, lifecycle } = parsed;
+  const { hookArgs, optional, failClosedWhen, chain, lifecycle, entryTimeoutS } = parsed;
   if (chain) {
-    process.exitCode = runChain(hookArgs, lifecycle);
+    process.exitCode = runChain(hookArgs, lifecycle, entryTimeoutS);
     return;
   }
 
@@ -1294,6 +1418,9 @@ function main() {
 
 module.exports = {
   DEFAULT_CHAIN_BUDGET_MS,
+  DEFAULT_ENTRY_TIMEOUT_MS,
+  readLoadRatio,
+  hostSlow,
   DEFAULT_LONE_GUARD_TIMEOUT_MS,
   loneGuardTimeoutMs,
   MIN_MEMBER_TIMEOUT_MS,

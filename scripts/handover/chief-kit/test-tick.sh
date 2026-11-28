@@ -1436,7 +1436,17 @@ rm -f "$W/proc/131/environ" "$W/proc/132/environ" "$W/proc/134/cmdline"
 o7811="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains '(7811) a worker with no readable owner stays unwatched (fail open)' "$o7811" 'procs=1,unwatched=N302+N303 '
 
-d3305="$W/handover/${KP}-3305-N305-resolved-2026-09-20-RESUME.md"
+mkdir -p "$W/other-root"
+printf 'HOME=/x\0HANDOVER_DIR=%s\0' "$W/other-root" > "$W/proc/131/environ"
+printf 'HOME=/x\0HANDOVER_DIR=%s/\0' "$W/handover" > "$W/proc/132/environ"
+o11717="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$W/handover/$a3293.md")"
+contains '(11717) a session under another handover root (a suite stub) is not unwatched' "$o11717" 'procs=1,unwatched=N303 '
+contains '(11717) a real unregistered worker under this root still raises unwatched' "$o11717" 'unwatched=N303 '
+rm -f "$W/proc/131/environ" "$W/proc/132/environ"
+o11717="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$W/handover/$a3293.md")"
+contains '(11717) a worker with no readable HANDOVER_DIR stays unwatched (fail open)' "$o11717" 'procs=1,unwatched=N302+N303 '
+
+d3305="$W/handover/HIMMEL-3305-N305-resolved-2026-09-20-RESUME.md"
 tail3305() {
     printf '%s\n' '# worker' '- 19:40 LIVE — working' "$@" > "$d3305"
     bash "$SUT" --workers "$d3305" 2>/dev/null | sed -E 's/.* tails=([^ ]*) .*/\1/'

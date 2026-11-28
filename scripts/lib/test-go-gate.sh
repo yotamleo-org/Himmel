@@ -320,6 +320,20 @@ got=$(sc_scope "$SCW" "$SCC")
 [ "$got" = "envuser/scoperepo" ] || fail "8a: linked-worktree anchor did not take USER_SLUG from the primary's .env (got '$got')"
 got=$(sc_scope "$SCN" "$SCC")
 [ "$got" = "anchor-name/scopenoenv" ] || fail "8b: the user-slug fallback ran in the caller's cwd, not the anchor's (got '$got')"
+# shellcheck disable=SC2016
+sc_bucket() { env -i HOME="$SCHOME" PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 bash -c '. "$1"; go_repo_bucket "$2"' _ "$GO_GATE_SRC" "$1" 2>/dev/null; }
+SCX="$ROOT/Himmel_X"; SCXW="$ROOT/hx-wt"
+mkdir -p "$SCX"; sc_git -C "$SCX" init -q; sc_git -C "$SCX" config user.name "Anchor Name"
+sc_git -C "$SCX" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+sc_git -C "$SCX" worktree add -q "$SCXW" -b hxwt
+got=$(sc_bucket "$SCX")
+[ "$got" = "himmel-x" ] || fail "8c: go_repo_bucket of the primary Himmel_X is not himmel-x (got '$got')"
+got=$(sc_bucket "$SCXW")
+[ "$got" = "himmel-x" ] || fail "8c: go_repo_bucket of a linked worktree does not name its repo (got '$got')"
+got=$(sc_scope "$SCXW" "$SCC")
+[ "$got" = "anchor-name/himmel-x" ] || fail "8c: go_verdict_scope's bucket for the linked worktree changed (got '$got')"
+rc=0; sc_bucket "$ROOT/no-such-repo" >/dev/null || rc=$?
+[ "$rc" -ne 0 ] || fail "8c: go_repo_bucket of a directory that is no git checkout printed a bucket"
 
 G9="$ROOT/g9"; mkdir -p "$G9/.locks/go"
 g9_gate() {

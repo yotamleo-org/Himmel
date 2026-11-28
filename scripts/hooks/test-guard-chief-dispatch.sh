@@ -278,6 +278,34 @@ RC7L=$(run_tree tree-old-id "$(payload console-judge-ro 'judge' "$SHIP_FLOW_PROM
 assert_rc "console-judge-ro (old id, even with a read-only agent file) gets no read-only carve-out" 2 "$RC7L"
 rm -f "$FT/.claude/agents/console-judge-ro.md"
 
+RCCW=$(run_hook closure-writer-repo "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
+assert_rc "chief + closure-writer (the repo's own agent file) + ship-flow markers allowed" 0 "$RCCW"
+RCCC=$(run_hook closure-critic-repo "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
+assert_rc "chief + closure-critic (the repo's own agent file) + ship-flow markers allowed" 0 "$RCCC"
+
+agent_md closure-writer 'Read, Edit'
+assert_rc "closure-writer pinning Read/Edit allowed" 0 "$(run_tree tree-clw-ok "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-writer 'Read, Edit, Write'
+assert_rc "closure-writer that also grants Write gets no carve-out" 2 "$(run_tree tree-clw-write "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-writer 'Read, Edit, Bash'
+assert_rc "closure-writer that also grants Bash gets no carve-out" 2 "$(run_tree tree-clw-bash "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-writer 'Read, Bash, Write'
+assert_rc "closure-writer with the critic's tools line gets no carve-out" 2 "$(run_tree tree-clw-critic-tools "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+rm -f "$FT/.claude/agents/closure-writer.md"
+assert_rc "closure-writer with no agent file gets no carve-out" 2 "$(run_tree tree-clw-missing "$(payload closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+
+agent_md closure-critic 'Read, Bash, Write'
+assert_rc "closure-critic pinning Read/Bash/Write allowed" 0 "$(run_tree tree-ccr-ok "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-critic 'Read, Bash, Write, Edit'
+assert_rc "closure-critic that also grants Edit gets no carve-out" 2 "$(run_tree tree-ccr-edit "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+agent_md closure-critic 'Read, Edit'
+assert_rc "closure-critic with the writer's tools line gets no carve-out" 2 "$(run_tree tree-ccr-writer-tools "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+rm -f "$FT/.claude/agents/closure-critic.md"
+assert_rc "closure-critic with no agent file gets no carve-out" 2 "$(run_tree tree-ccr-missing "$(payload closure-critic 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)"
+
+RCCX=$(run_hook x-closure-writer "$(payload x-closure-writer 'closure round' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief)
+assert_rc "x-closure-writer does not match the closure-writer carve-out" 2 "$RCCX"
+
 BD_LOG="$TMP/bd-dispatch.jsonl"
 RC9A=$(run_hook brief-drafter-repo "$(payload brief-drafter 'draft briefs' "$SHIP_FLOW_PROMPT")" HIMMEL_SESSION_ROLE=chief CHIEF_DISPATCH_LOG="$BD_LOG")
 assert_rc "chief + subagent_type brief-drafter (repo agent file) + ship-flow markers allowed" 0 "$RC9A"

@@ -339,25 +339,32 @@ same "template: the first batch reads an indexed ruling's verbatim file before a
 same "template: compaction recovery reads the companions only while a line sits outside the index" "$(grep -c 'line sits outside the `Rulings in force` index, each direction companion file' <<< "$cz")" "1"
 
 R="$W/retire"; RD="$R/specs/decisions"; mkdir -p "$RD"
-for n in 971 972 973 974 975 976 977 980 981 982 984 985 986 987 988; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$RD/verbatim-decision-$n-operator-11-12-ZK.txt"; done
+kk=HIMMEL
+for n in 971 972 973 974 975 976 977 978 980 981 982 984 985 986 987 988 989 990 992 994; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$RD/verbatim-decision-$n-operator-11-12-ZK.txt"; done
+printf 'OPERATOR words of ruling 971 on %s-9001.\n' "$kk" > "$RD/verbatim-decision-971-operator-11-12-ZK.txt"
+printf 'OPERATOR words of ruling 978 on %s-9001 and %s-9002.\n' "$kk" "$kk" > "$RD/verbatim-decision-978-operator-11-12-ZK.txt"
 rr() { bash "$SUT" record --bucket "$R" --id "$1" --status "${2:-in-force}" --date 2026-11-12 --line "$3" --path "specs/decisions/verbatim-decision-$1-operator-11-12-ZK.txt" "${@:4}" >/dev/null 2>&1; }
-rr 971 in-force 'only key '"$KP"'-9001 is closed'
-rr 972 in-force 'key '"$KP"'-9002 is still open'
-rr 973 in-force 'keys '"$KP"'-9001 and '"$KP"'-9002, one still open'
+rr 971 in-force 'only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
+rr 972 in-force 'key HIMMEL-9002 is still open'
+rr 973 in-force 'keys HIMMEL-9001 and HIMMEL-9002, one still open'
 rr 974 in-force 'a ruling that names no ticket'
 rr 975 in-force 'the golf rule, later replaced'
 rr 976 in-force 'the golf rule again, replaced by a later ruling'
-rr 977 in-force 'the hotel rule replaces decision 975 and decision 976'
-rr 980 in-force 'first of three on '"$KP"'-9100' --topic ninek
-rr 981 in-force 'second of three on '"$KP"'-9100' --topic ninek
-rr 982 in-force 'third of three on '"$KP"'-9100' --topic ninek
+rr 977 in-force 'the hotel rule replaces decision 975 and decision 976' --replaces 975
+rr 978 in-force 'a placement on HIMMEL-9001 and HIMMEL-9002, one still open' --kind disposition --tickets "${kk}-9001,${kk}-9002"
+rr 989 in-force 'a rule whose line names only closed HIMMEL-9001' --kind rule
+rr 990 in-force 'an unclassified ruling whose line names only closed HIMMEL-9001'
+rr 992 in-force 'the juliet rule never, in any case, replaces decision 972'
+rr 994 in-force 'the kilo rule not only replaces decision 973 but adds a step'
+rr 980 in-force 'first of three on HIMMEL-9100' --topic ninek
+rr 981 in-force 'second of three on HIMMEL-9100' --topic ninek
+rr 982 in-force 'third of three on HIMMEL-9100' --topic ninek
 rr 984 in-force 'fnord one, no ticket key' --topic fnord
 rr 985 in-force 'fnord two, no ticket key' --topic fnord
 rr 986 in-force 'a lone ruling on '"$KP"'-9200'
 rr 987 in-force 'a second ruling on '"$KP"'-9200, another scope'
 rr 988 in-force 'the india rule never replaces decision 974'
-printf '# closed tickets\n'"$KP"'-9001\n' > "$RD/closed-keys.txt"
-kk=HIMMEL
+printf '# closed tickets\nHIMMEL-9001\n' > "$RD/closed-keys.txt"
 rptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 rblk="$rptr
 
@@ -366,13 +373,21 @@ sums() { (cd "$RD" && cat verbatim-decision-*.txt | cksum); }
 sum0="$(sums)"
 rout="$(render "$rblk" "$R")"; rc=$?
 same "retire: render exits 0" "$rc" "0"
-same "retire: a ruling whose only key is closed leaves the index" "$(printf '%s\n' "$rout" | grep -c '^971 ')" "0"
+same "retire: a disposition whose tickets are all closed leaves the index" "$(printf '%s\n' "$rout" | grep -c '^971 ')" "0"
+same "retire: a disposition with one ticket still open stays" "$(printf '%s\n' "$rout" | grep -c '^978 ')" "1"
+same "retire: a rule row and an unclassified row whose lines name only a closed key stay" "$(printf '%s\n' "$rout" | grep -cE '^(989|990) ')" "2"
 same "retire: a ruling on a key still open stays" "$(printf '%s\n' "$rout" | grep -c '^972 ')" "1"
 same "retire: a ruling naming a closed and an open key stays" "$(printf '%s\n' "$rout" | grep -c '^973 ')" "1"
 same "retire: a ruling with no ticket key stays" "$(printf '%s\n' "$rout" | grep -c '^974 ')" "1"
-same "retire: a ruling a later ruling supersedes leaves the index" "$(printf '%s\n' "$rout" | grep -cE '^(975|976) ')" "0"
+same "retire: a ruling a later ruling lists in its replaces field leaves the index" "$(printf '%s\n' "$rout" | grep -c '^975 ')/$(bash "$SUT" find --bucket "$R" 975 | grep '^975 ' | cut -d ' ' -f 1-4)" "0/975 2026-11-12 superseded-by 977"
+same "retire: a replaces decision N line with no replaces field for N leaves N in force" "$(printf '%s\n' "$rout" | grep -c '^976 ')" "1"
 same "retire: the superseding ruling stays" "$(printf '%s\n' "$rout" | grep -c '^977 ')" "1"
-same "retire: the head counts the retired rulings as left out (1 done, 2 superseded)" "$(printf '%s\n' "$rout" | grep -c '^Rulings in force (12; left out: 1 done, 2 superseded;')" "1"
+same "retire: the head counts the retired rulings as left out (1 done, 1 superseded)" "$(printf '%s\n' "$rout" | grep -c '^Rulings in force (18; left out: 1 done, 1 superseded;')" "1"
+same "report: a replaces phrase only nominates, as a clause: never, in any case, nominates nothing; not only nominates" \
+    "$(bash "$SUT" report --bucket "$R" | grep -E '^NOMINATE |^report: ')" "NOMINATE 973 by 994
+NOMINATE 976 by 977
+report: 2 problems"
+same "retire: the never, in any case and the not only rulings retire nothing" "$(printf '%s\n' "$rout" | grep -cE '^(972|973|992|994) ')" "4"
 same "retire: find shows the retired ruling as done" "$(bash "$SUT" find --bucket "$R" 971 | cut -d ' ' -f 1-3)" "971 2026-11-12 done"
 same "retire: a bucket with no closed-keys file retires nothing by key" "$(mkdir -p "$W/noclosed" && cp -R "$R/specs" "$W/noclosed/" && rm "$W/noclosed/specs/decisions/closed-keys.txt" && render "$rblk" "$W/noclosed" | grep -c '^971 ')" "1"
 same "retire: a negated supersede phrase retires nothing" "$(printf '%s\n' "$rout" | grep -c '^974 ')/$(printf '%s\n' "$rout" | grep -c '^988 ')" "1/1"
@@ -384,11 +399,83 @@ same "fold: two rulings of different scope on one ticket key stay apart, each wi
 same "fold: the standing rules come under their own head, before the dated heads" \
     "$(printf '%s\n' "$rout" | para | sed -n '2p')" "Standing rules:"
 same "fold: a second render of its own output changes nothing" "$(render "$rout" "$R")" "$rout"
-same "fold: check passes on the render with every live ruling named" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=12 named=12"
+same "fold: check passes on the render with every live ruling named" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=18 named=18"
 same "fold: check reports a folded id missing from its line" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 982, 981, 980)/ (rulings 982, 981)/')" "$R" | grep -c '^MISSING 980$')" "1"
 same "fold: check reports an id folded under the wrong topic" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 985, 984)/ (rulings 985, 984, 986)/')" "$R" | grep -c '^TOPIC 986 ')" "1"
 same "retire and fold: no verbatim file is changed or removed" "$(sums)" "$sum0"
-same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "15"
+same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "20"
+rrc() { bash "$SUT" record --bucket "$R" --id "$1" --status in-force "${@:2}" >/dev/null 2>&1; echo $?; }
+same "record: --replaces with its own id, a later id, a word or two numbers with no comma is refused" "$(rrc 977 --replaces 977)/$(rrc 977 --replaces 980)/$(rrc 977 --replaces x)/$(rrc 977 --replaces '97 5')/$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "1/1/1/1/20"
+same "record: a later row inherits replaces" "$(rrc 977; tail -n 1 "$RD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["replaces"])')" "0
+[975]"
+
+CK="$W/closedkeys"; CKD="$CK/specs/decisions"; CM="$W/mirror"; mkdir -p "$CKD" "$CM"
+printf 'Decision 61: both tickets %s-10780 and %s-11657.\n' "$kk" "$kk" > "$CKD/verbatim-decision-61-x.txt"
+printf 'Decision 62: on %s-10780 only.\n' "$kk" > "$CKD/verbatim-decision-62-x.txt"
+printf 'Decision 63: a rule on %s-11698.\n' "$kk" > "$CKD/verbatim-decision-63-x.txt"
+ckr() { bash "$SUT" record --bucket "$CK" --id "$1" --status in-force --date 2026-11-27 --line "$2" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:3}" >/dev/null 2>&1; }
+ckr 61 'a placement on two tickets' --kind disposition --tickets "${kk}-10780,${kk}-11657"
+ckr 62 'a placement on one ticket' --kind disposition --tickets "${kk}-10780"
+ckr 63 "a rule on ${kk}-11698" --kind rule
+cat > "$CM/${kk}-10780.md" <<EOF
+---
+key: "${kk}-10780"
+type: "Task"
+status: "Done"
+statusCategory: "Done"
+priority: "Medium"
+labels: ["operator-directed","standalone"]
+fixVersions: ["v1.1.3"]
+parent: null
+created: "2026-11-23T03:02:01.977+0100"
+updated: "2026-11-28T16:43:03.243+0100"
+resolution: "Done"
+resolved: "2026-11-28T16:43:02.562+0100"
+sector: "Knowledge & steering"
+links:
+  blocks: []
+  blocked_by: []
+  relates: ["relates to ${kk}-11100","relates to ${kk}-11657"]
+---
+EOF
+cat > "$CM/${kk}-11657.md" <<EOF
+---
+key: "${kk}-11657"
+type: "Task"
+status: "In Progress"
+statusCategory: "In Progress"
+priority: "Highest"
+labels: ["core","operator-directed","phase:sliced","residual","standalone"]
+fixVersions: ["v1.1.3"]
+parent: null
+created: "2026-11-28T05:29:01.783+0100"
+updated: "2026-11-28T17:01:37.065+0100"
+resolution: null
+resolved: null
+sector: "Knowledge & steering"
+links:
+  blocks: []
+  blocked_by: []
+  relates: ["relates to ${kk}-10780","relates to ${kk}-11696","relates to ${kk}-11697","relates to ${kk}-11698","relates to ${kk}-11300","relates to ${kk}-9704"]
+---
+EOF
+cp "$CM/${kk}-10780.md" "$CM/${kk}-11698.md"
+same "closed-keys: writes the Done keys of the tickets dispositions bind, from the mirror" \
+    "$(bash "$SUT" closed-keys --bucket "$CK" --mirror "$CM" 2>&1; echo "rc=$?"; grep -v '^#' "$CKD/closed-keys.txt")" "closed-keys: 1 of 2 disposition keys Done, written to specs/decisions/closed-keys.txt
+rc=0
+${kk}-10780"
+same "closed-keys: the disposition whose tickets are all Done is done; the one with an open ticket and the rule stay" \
+    "$(bash "$SUT" find --bucket "$CK" placement | cut -d ' ' -f 1,3 | tr '\n' ' ')/$(bash "$SUT" find --bucket "$CK" 63 | cut -d ' ' -f 3)" "62 done 61 in-force /in-force"
+ck0="$(cksum < "$CKD/closed-keys.txt")"
+same "closed-keys: with no mirror the file is left as it was, with a warning, exit 0" \
+    "$(bash "$SUT" closed-keys --bucket "$CK" --mirror "$W/no-mirror" >/dev/null 2>"$W/ck.err"; echo "rc=$?")/$(grep -c 'warning: no Jira mirror' "$W/ck.err")/$(cksum < "$CKD/closed-keys.txt")" "rc=0/1/$ck0"
+NM="$W/nominate"; NMD="$NM/specs/decisions"; TM="$W/mirror-cut"; mkdir -p "$NMD" "$TM"
+for n in 1 2 3 4; do printf 'Decision %s on %s-10780.\n' "$n" "$kk" > "$NMD/verbatim-decision-$n-x.txt"; done
+for n in 1 2 3; do bash "$SUT" record --bucket "$NM" --id "$n" --status in-force --date 2026-11-27 --line "rule $n" --path "specs/decisions/verbatim-decision-$n-x.txt" >/dev/null 2>&1; done
+bash "$SUT" record --bucket "$NM" --id 4 --status in-force --date 2026-11-27 --line 'this rule replaces decisions 1, 2, and 3' --path specs/decisions/verbatim-decision-4-x.txt --kind disposition --tickets "${kk}-10780" >/dev/null 2>&1
+same "report: a list with a serial comma nominates every number in it" "$(bash "$SUT" report --bucket "$NM" | grep '^NOMINATE' | tr '\n' ' ')" "NOMINATE 1 by 4 NOMINATE 2 by 4 NOMINATE 3 by 4 "
+sed '$d' "$CM/${kk}-10780.md" > "$TM/${kk}-10780.md"
+same "closed-keys: a mirror file whose front matter never closes is not Done" "$(bash "$SUT" closed-keys --bucket "$NM" --mirror "$TM" 2>&1)" "closed-keys: 0 of 1 disposition keys Done, written to specs/decisions/closed-keys.txt"
 
 V="$W/window"; VD="$V/specs/decisions"; mkdir -p "$VD"
 for n in 991 992 993 994 995 996 997; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$VD/verbatim-decision-$n-x.txt"; done
@@ -398,7 +485,8 @@ vr 992 2026-11-18 'ruling on the first day of the window'
 vr 993 2026-11-10 'older ruling with no topic'
 vr 994 2026-11-05 'older ruling one on a topic' --topic wintopic
 vr 995 2026-11-05 'older ruling two on a topic' --topic wintopic
-vr 996 2026-11-24 'recent ruling whose only key '"$KP"'-9001 is closed'
+printf 'OPERATOR words of ruling 996 on %s-9001.\n' "$kk" > "$VD/verbatim-decision-996-x.txt"
+vr 996 2026-11-24 'recent ruling whose only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
 vr 997 2026-11-17 'ruling one day before the window'
 printf ''"$KP"'-9001\n' > "$VD/closed-keys.txt"
 wrender() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" render --bucket "$V" "${@:2}"; }
@@ -476,7 +564,8 @@ same "record: a reserved id is recorded with its real path, beside its -copied t
 printf 'OPERATOR words.\n' > "$ND/verbatim-decision-0099-a.txt"
 printf 'OPERATOR words.\n' > "$ND/verbatim-decision-99-b.txt"
 out="$(nrec --id 99 --status in-force --date 2026-11-23 --line 'ruling 99' --path specs/decisions/verbatim-decision-99-b.txt)"
-same "record: a file that spells the id with leading zeros holds the id" "$(printf '%s\n' "$out" | tail -n 1)" "rc=1"
+same "record: a file that spells the id with leading zeros is not that id" "$(printf '%s\n' "$out" | tail -n 1)" "rc=0"
+same "report: the leading-zero name is a CLASH" "$(bash "$SUT" report --bucket "$N" | grep -cxF 'CLASH 99 specs/decisions/verbatim-decision-0099-a.txt specs/decisions/verbatim-decision-99-b.txt')" "1"
 RS="$W/reserved"; RSD="$RS/specs/decisions"; mkdir -p "$RSD"
 printf 'OPERATOR words.\n' > "$RSD/verbatim-decision-950-x.txt"
 same "next-id: the fixture's real ruling 950 is recorded" "$(bash "$SUT" record --bucket "$RS" --id 950 --status in-force --date 2026-11-26 --line 'ruling 950' --path specs/decisions/verbatim-decision-950-x.txt >/dev/null 2>&1; echo $?)" "0"
@@ -499,6 +588,116 @@ for rv in '"false"' 1 1.0 null; do
     RB="$W/rsvbad"; rm -rf "$RB"; mkdir -p "$RB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "done", "path": "specs/decisions/v.txt", "reserved": %s}\n' "$rv" > "$RB/specs/decisions/rulings-in-force.jsonl"
     same "next-id: a reserved marker of $rv is an unreadable row, exit 3" "$(bash "$SUT" find --bucket "$RB" x >/dev/null 2>&1; echo $?)" "3"
+done
+
+K="$W/lookups"; KD="$K/specs/decisions"; mkdir -p "$KD"
+kr() { RULINGS_IN_FORCE_TODAY=2026-11-28 bash "$SUT" "$@"; }
+ksum() { (cd "$KD" && for f in verbatim-decision-*.txt; do [ "$f" = "$1" ] || cksum "$f"; done); }
+TH=verbatim-decision-1374-operator-11-26-tool-health.txt
+DE=verbatim-decision-1374-operator-11-26-DE.txt
+TICKETS="${kk}-11216,${kk}-11217,${kk}-11218,${kk}-11219,${kk}-11220,${kk}-11221,${kk}-8972,${kk}-9256,${kk}-8973,${kk}-9914,${kk}-9929"
+printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 ~03:05Z the operator answered in the DE chief console.' '' \
+    'Decision 1374 — operator, 2026-11-26, DE shift, on HIMMEL-11053 and HIMMEL-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
+    'Operator, verbatim:' '"yes"' > "$KD/$DE"
+kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line 'HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
+printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 the operator wrote in a T3 session (Tool health failure review), after being shown the tool-failure classes and their tickets.' '' \
+    'Decision 1374 — operator, 2026-11-26, on the Tool health failure tickets: place them in v1.1.3 at High priority.' \
+    "Keys: ${kk}-11216, ${kk}-11217, ${kk}-11218, ${kk}-11219, ${kk}-11220, ${kk}-11221 (filed this session) and ${kk}-8972, ${kk}-9256, ${kk}-8973, ${kk}-9914, ${kk}-9929 (the unversioned failure-loop tickets for the same classes)." '' \
+    'Operator, verbatim:' '"add tickets to 1.1.3 as high' 'including the new tickets."' > "$KD/$TH"
+printf 'Decision 1420: the critic round cap is 5.\n' > "$KD/verbatim-decision-1420-x.txt"
+printf 'Decision 1430: a fresh ruling dated in its name.\n' > "$KD/verbatim-decision-1430-operator-11-27-ZZ.txt"
+printf 'Decision 1431: an old chief ruling dated in its name, its file touched today.\n' > "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
+printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
+printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
+printf 'Decision 1434: a ruling whose name carries a date after today.\n' > "$KD/verbatim-decision-1434-2030-01-01-x.txt"
+printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
+touch -t 202611260310 "$KD/$TH" "$KD/$DE"
+touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
+touch -t 202611270900 "$KD/verbatim-decision-1432-x.txt" "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
+krn="$(kr next-id --bucket "$K" 2>/dev/null)"
+same "find: a number with no row and no file prints not indexed, exit 1" "$(kr find --bucket "$K" 9999; echo "rc=$?")" "9999: not indexed, status unknown
+rc=1"
+same "find: a word with no hit prints not indexed" "$(kr find --bucket "$K" nosuchword)" "nosuchword: not indexed, status unknown"
+same "find: a number with a verbatim file and no row names the file" "$(kr find --bucket "$K" 1420)" "1420: not indexed, status unknown (verbatim specs/decisions/verbatim-decision-1420-x.txt)"
+kr record --bucket "$K" --id 1433 --status in-force --date 2026-11-01 --line 'the round cap is in decision 1420' --path specs/decisions/verbatim-decision-1433-x.txt >/dev/null 2>&1
+same "find: a number with no row still says not indexed when another row's line holds it" "$(kr find --bucket "$K" 1420; echo "rc=$?")" "1433 2026-11-01 in-force the round cap is in decision 1420 (verbatim specs/decisions/verbatim-decision-1433-x.txt)
+1420: not indexed, status unknown (verbatim specs/decisions/verbatim-decision-1420-x.txt)
+rc=0"
+same "find: a next-id placeholder prints reserved" "$(kr find --bucket "$K" "$krn"; echo "rc=$?")" "$krn: reserved 2026-11-28, no ruling recorded
+rc=1"
+same "report: two files for one number, and fresh unrecorded files, one line each and a count" "$(kr report --bucket "$K"; echo "rc=$?")" "CLASH 1374 specs/decisions/$DE specs/decisions/$TH
+UNRECORDED 1430 specs/decisions/verbatim-decision-1430-operator-11-27-ZZ.txt
+UNRECORDED 1432 specs/decisions/verbatim-decision-1432-x.txt
+report: 3 problems
+rc=0"
+KC="$W/clean"; mkdir -p "$KC/specs/decisions"; printf 'Decision 7.\n' > "$KC/specs/decisions/verbatim-decision-7-x.txt"
+kr record --bucket "$KC" --id 7 --status in-force --date 2026-11-27 --line 'ruling 7' --path specs/decisions/verbatim-decision-7-x.txt >/dev/null 2>&1
+same "report: a clean bucket prints nothing" "$(kr report --bucket "$KC"; echo "rc=$?")" "rc=0"
+krec() { kr record --bucket "$K" --id 1440 --status "${1:-in-force}" --date 2026-11-27 --line 'two signings' --path specs/decisions/verbatim-decision-1440-x.txt "${@:2}" >/dev/null 2>&1; echo $?; }
+same "record: --kind disposition with no --tickets is refused" "$(krec in-force --kind disposition)" "1"
+same "record: a ticket the verbatim file does not name is refused" "$(krec in-force --kind disposition --tickets "${kk}-9355,${kk}-1")" "1"
+same "record: a number the file names only inside a longer word is refused" "$(krec in-force --kind disposition --tickets "${kk}-4200")/$(krec in-force --kind disposition --tickets "${kk}-4201")/$(krec in-force --kind disposition --tickets "${kk}-4202")/$(krec in-force --kind disposition --tickets "${kk}-4203")" "1/1/1/1"
+same "record: a --tickets entry that is not a key is refused" "$(krec in-force --kind disposition --tickets 9355)" "1"
+same "record: an unknown --kind is refused" "$(krec in-force --kind approval --tickets "${kk}-9355")" "1"
+same "record: nothing was written for 1440 by those refusals" "$(grep -c '"id": 1440' "$KD/rulings-in-force.jsonl")" "0"
+same "record: a disposition naming a key and a bare number its file names is accepted" "$(krec in-force --kind disposition --tickets "${kk}-9355,${kk}-11506")" "0"
+same "record: a later row inherits kind and tickets" "$(krec "done"; tail -n 1 "$KD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["status"], r["kind"], ",".join(r["tickets"]))')" "0
+done disposition ${kk}-9355,${kk}-11506"
+krn2() { kr renumber --bucket "$K" "$@" >/dev/null 2>&1; echo $?; }
+ks0="$(ksum none)"; kn0="$(find "$KD" -type f | wc -l | tr -d ' ')"; kl0="$(cksum < "$KD/rulings-in-force.jsonl")"
+same "renumber: a number with one file is refused" "$(krn2 --id 1420 --file verbatim-decision-1420-x.txt --date 2026-11-20 --line 'cap 5')" "1"
+same "renumber: the file the ledger row holds is refused" "$(krn2 --id 1374 --file "$DE" --date 2026-11-26 --line 'de')" "1"
+same "renumber: a missing file is refused" "$(krn2 --id 1374 --file verbatim-decision-1374-nope.txt --date 2026-11-26 --line 'x')" "1"
+same "renumber: a file of another number is refused" "$(krn2 --id 1374 --file verbatim-decision-1430-operator-11-27-ZZ.txt --date 2026-11-26 --line 'x')" "1"
+same "renumber: a ticket the file does not name is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line 'x' --kind disposition --tickets "${kk}-1")" "1"
+same "renumber: refusals write nothing" "$(ksum none)/$(find "$KD" -type f | wc -l | tr -d ' ')/$(cksum < "$KD/rulings-in-force.jsonl")" "$ks0/$kn0/$kl0"
+thsha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$KD/$TH")"
+mt() { python3 -I -c 'import os,sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$1"; }
+thmt="$(mt "$KD/$TH")"
+THLINE='Tool health failure tickets HIMMEL-11216 to 11221 and HIMMEL-8972, 9256, 8973, 9914, 9929 go to v1.1.3 at High (filed as 1374)'
+same "renumber: the tool-health file of 1374 takes the next free number" "$(kr renumber --bucket "$K" --id 1374 --file "$TH" --date 2026-11-26 --kind disposition --tickets "$TICKETS" --line "$THLINE")" "renumbered: 1374 specs/decisions/$TH is now decision 1442"
+NEW=verbatim-decision-1442-operator-11-26-tool-health.txt
+same "renumber: the new file opens with the renumber line, a blank line, then the old bytes" \
+    "$(head -n 2 "$KD/$NEW" | tr '\n' '|')/$(tail -n +3 "$KD/$NEW" | cmp -s - "$KD/$TH" && echo same)" \
+    "Renumbered 2026-11-28: filed as decision 1374 (specs/decisions/$TH, sha256 $thsha, unchanged); its number is now 1442.||/same"
+same "renumber: the old file's bytes and modification time are unchanged, and every other verbatim file too" "$(ksum "$NEW")/$(mt "$KD/$TH")" "$ks0/$thmt"
+same "renumber: the new file has the old file's modification time" "$(mt "$KD/$NEW")" "$thmt"
+same "renumber: one renumber row" "$(cat "$KD/renumbered.jsonl")" "{\"from\": 1374, \"file\": \"$TH\", \"sha256\": \"$thsha\", \"to\": 1442, \"date\": \"2026-11-28\"}"
+same "renumber: the new number is recorded in force with the ruling's date, kind and tickets" \
+    "$(kr find --bucket "$K" 1442 | head -n 1)/$(grep '"id": 1442' "$KD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["kind"], len(r["tickets"]))')" \
+    "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)/disposition 11"
+same "renumber: a file already renumbered is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line x)" "1"
+same "report: a renumbered number prints RENUMBERED and no CLASH" "$(kr report --bucket "$K" | grep -E '^(CLASH|RENUMBERED) ')" "RENUMBERED 1374 to 1442"
+same "find: a renumbered number names where its second file went" "$(kr find --bucket "$K" 1374)" "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)
+1374 2026-11-26 in-force HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
+1374: $TH is now decision 1442"
+KU="$W/unheld"; KUD="$KU/specs/decisions"; mkdir -p "$KUD"
+printf 'Decision 77: ruling a.\n' > "$KUD/verbatim-decision-77-a.txt"
+printf 'Decision 77: ruling b.\n' > "$KUD/verbatim-decision-77-b.txt"
+touch -t 202611270900 "$KUD/verbatim-decision-77-a.txt" "$KUD/verbatim-decision-77-b.txt"
+same "renumber: a number with no ledger row gives up its second file" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-b.txt --date 2026-11-27 --line 'ruling b' 2>&1)" "renumbered: 77 specs/decisions/verbatim-decision-77-b.txt is now decision 78"
+same "renumber: the last file left on a number is refused" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-a.txt --date 2026-11-27 --line 'ruling a' >/dev/null 2>&1; echo $?)" "1"
+same "report: a renumbered file is not UNRECORDED under its old number" "$(kr report --bucket "$KU" | grep '^UNRECORDED')" "UNRECORDED 77 specs/decisions/verbatim-decision-77-a.txt"
+mv "$KUD/renumbered.jsonl" "$W/renumbered.keep"; mkdir "$KUD/renumbered.jsonl"
+same "renumber: an unreadable renumber ledger stops the write" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-b.txt --date 2026-11-27 --line 'ruling b' >/dev/null 2>&1; echo $?)/$(find "$KUD" -name 'verbatim-decision-79-*' | wc -l | tr -d ' ')" "3/0"
+rmdir "$KUD/renumbered.jsonl"; printf '\377\376\n' > "$KUD/renumbered.jsonl"
+same "find: a renumber ledger that is not UTF-8 exits 3" "$(kr find --bucket "$KU" 77 >/dev/null 2>&1; echo $?)" "3"
+printf '{"from": 77, "file": "verbatim-decision-77-b.txt", "to": 78}\n' > "$KUD/renumbered.jsonl"
+same "find: a renumber row without its sha256 and date exits 3" "$(kr find --bucket "$KU" 77 >/dev/null 2>&1; echo $?)" "3"
+mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
+same "record: the renumbered file is refused under its old number" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling b' --path specs/decisions/verbatim-decision-77-b.txt 2>&1 >/dev/null; echo "rc=$?")" "rulings-in-force: specs/decisions/verbatim-decision-77-b.txt was renumbered to decision 78; record it there
+rc=1"
+same "record: the file left on a number after renumber records under it" "$(kr record --bucket "$KU" --id 77 --status in-force --date 2026-11-27 --line 'ruling a' --path specs/decisions/verbatim-decision-77-a.txt 2>&1)" "recorded: 77 in-force"
+for badmove in '"to": 0' '"to": 77'; do
+    printf '{"from": 77, "file": "verbatim-decision-77-b.txt", "sha256": "%064d", %s, "date": "2026-11-28"}\n' 0 "$badmove" > "$W/badmove.jsonl"
+    cp "$KUD/renumbered.jsonl" "$W/renumbered.keep"; cp "$W/badmove.jsonl" "$KUD/renumbered.jsonl"
+    same "record: a renumber row with $badmove is unreadable, and a row for a held id is not written" "$(kr record --bucket "$KU" --id 77 --status "done" >/dev/null 2>&1; echo $?)/$(grep -c '"status": "done"' "$KUD/rulings-in-force.jsonl")" "3/0"
+    mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
+done
+for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]' '"replaces": []' '"replaces": ["5"]' '"replaces": 5' '"replaces": [1]'; do
+    KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
+    printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
+    same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"
 done
 
 printf 'not json\n' >> "$L"

@@ -104,7 +104,7 @@ commands:
                           any other non-zero code = the teardown script's own rc.
   update                  update this himmel checkout — thin wrapper around
                           scripts/himmel-update.sh (same engine as
-                          /himmel-update): full dependency-chain check/update
+                          /himmel-ops:himmel-update): full dependency-chain check/update
                           with per-item status + abort-on-first-failure. A
                           release-tarball install in the versioned layout
                           (<base>/<version>/ + <base>/current) instead

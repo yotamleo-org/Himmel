@@ -47,6 +47,9 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "jq not on PATH — required for this test" >&2; exit 1
 fi
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "git not on PATH — required for this test" >&2; exit 1; }
+[ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ] \
+  || { echo "precondition: $REPO_ROOT is not the top of a git checkout" >&2; exit 1; }
 
 wired_cmd() {
   jq -r --arg h "$1" \
@@ -54,14 +57,13 @@ wired_cmd() {
     "$HOOKS_JSON" 2>/dev/null | head -1
 }
 
-HOOK_ENV_CLEAN="-u CLAUDE_PROJECT_DIR"
+HOOK_ENV_CLEAN=(-u CLAUDE_PROJECT_DIR)
 run_codex_hook() {
   local hook="$1"; shift
   local cmd; cmd="$(wired_cmd "$hook")"
   if [ -z "$cmd" ]; then printf '__NOT_WIRED__'; return; fi
-  # shellcheck disable=SC2086 # $HOOK_ENV_CLEAN flags + $cmd are intentional splits
   ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' \
-      | env $HOOK_ENV_CLEAN "$@" bash $cmd 2>/dev/null )
+      | env "${HOOK_ENV_CLEAN[@]}" "$@" env -u BASH_ENV bash -c "$cmd" 2>/dev/null )
 }
 
 for h in inject-initiative.sh inject-where-are-we.sh inject-doc-freshness.sh check-update-available.sh; do
@@ -99,14 +101,15 @@ case "$off_out" in
   *) ok "inject-initiative: gate OFF → no directive";;
 esac
 off_cmd="$(wired_cmd inject-initiative.sh)"
-# shellcheck disable=SC2086 # $HOOK_ENV_CLEAN flags + $off_cmd are intentional splits
-( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env $HOOK_ENV_CLEAN HIMMEL_INITIATIVE=off bash $off_cmd >/dev/null 2>&1 ); off_rc=$?
+if [ -z "$off_cmd" ]; then off_rc=127; else
+( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env "${HOOK_ENV_CLEAN[@]}" HIMMEL_INITIATIVE=off env -u BASH_ENV bash -c "$off_cmd" >/dev/null 2>&1 ); off_rc=$?
+fi
 if [ "$off_rc" -eq 0 ]; then ok "inject-initiative: gate OFF → exit 0 (advisory, never blocks)"; else bad "inject-initiative: gate OFF → exit 0 (got rc=$off_rc)"; fi
 
 for h in inject-where-are-we.sh inject-doc-freshness.sh; do
   h_cmd="$(wired_cmd "$h")"
-  # shellcheck disable=SC2086 # $HOOK_ENV_CLEAN flags + $h_cmd are intentional splits
-  ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env $HOOK_ENV_CLEAN bash $h_cmd >/dev/null 2>&1 ); rc=$?
+  if [ -z "$h_cmd" ]; then bad "$h: not wired (cannot run)"; continue; fi
+  ( cd "$REPO_ROOT" && printf '{"hook_event_name":"SessionStart"}' | env "${HOOK_ENV_CLEAN[@]}" env -u BASH_ENV bash -c "$h_cmd" >/dev/null 2>&1 ); rc=$?
   if [ "$rc" -eq 0 ]; then ok "$h: runs through run-hook.sh, exit 0 (advisory)"; else bad "$h: runs through run-hook.sh, exit 0 (got rc=$rc)"; fi
 done
 

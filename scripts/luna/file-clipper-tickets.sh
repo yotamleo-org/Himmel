@@ -42,13 +42,13 @@ Deps: none. First chunk; unblocks calibration.
 EOF
 
 read -r -d '' D2 <<'EOF' || true
-Move .claude/commands/luna-ingest.md content to skill location so Skill tool can dispatch it from inside /harvest-clips runbook. Required because the no-headless-claude billing rule forbids headless claude invocations (would route to separate Agent SDK billing bucket on Max-X5).
+Move the /luna-ingest project command's content to a skill location so Skill tool can dispatch it from inside /harvest-clips runbook. Required because the no-headless-claude billing rule forbids headless claude invocations (would route to separate Agent SDK billing bucket on Max-X5).
 
 Skill path likely plugins/obsidian-triage/skills/luna-ingest/SKILL.md OR new top-level skill. Preserve /luna-ingest <url> at user prompt (skills are user-invokable).
 
 DoD:
 - Skill exists at chosen path; passes lean-skills:writing-skills checklist
-- .claude/commands/luna-ingest.md removed or thinned to wrapper
+- the /luna-ingest project command removed or thinned to wrapper
 - Skill tool invocation skill:"obsidian-triage:luna-ingest" works inside runbook (smoke test)
 - All existing /luna-ingest tests still pass
 

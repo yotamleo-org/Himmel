@@ -1207,8 +1207,8 @@ chmod +x "$tmp/bin/jira-comments-stub"
 ts_run() {
     rc=0
     out="$(
-        export HANDOVER_DIR="$TS_ROOT" HIMMELCTL_CACHE_DIR="$TS_CACHE" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1" STUB_COMMENTS_FAIL="${TS_FAIL:-}"
-        RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
+        export HANDOVER_DIR="$TS_ROOT" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1" STUB_COMMENTS_FAIL="${TS_FAIL:-}"
+        RUN_LAUNCH_CACHE="$TS_CACHE" RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
     )" || rc=$?
 }
 TS_NEW='[{"id":"10001","created":"2026-11-24T12:30:00.000+0100","author":"Yotam","body":"steer: widen the Writes"}]'

@@ -141,6 +141,9 @@ function hookEntries(settings) {
         if (c.kind === 'impostor') {
           fail(`${entryPath} invokes unrecognised hook script: ${c.script}`);
         }
+        if (c.kind === 'malformed-ceiling') {
+          fail(`${entryPath} carries --entry-timeout-s outside its one form: --chain --entry-timeout-s=<61..600> right before the members`);
+        }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
         }
@@ -160,9 +163,12 @@ function wrapWithFallback(argsSuffix) {
 
 function launcherSuffixScripts(rest) {
   let m = rest.match(/^"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)"$/);
-  if (m) return [m[1]];
-  m = rest.match(/^--chain (?:--lifecycle )?((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")$/);
-  if (m) return [...m[1].matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((x) => x[1]);
+  if (m) return { scripts: [m[1]], declaredS: null };
+  m = rest.match(/^--chain (?:--lifecycle |--entry-timeout-s=([1-9][0-9]*) )?((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")$/);
+  if (m) {
+    const scripts = [...m[2].matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((x) => x[1]);
+    return { scripts, declaredS: m[1] === undefined ? null : Number(m[1]) };
+  }
   return null;
 }
 
@@ -178,7 +184,7 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
-function classifyCommand(command) {
+export function classifyCommand(command) {
   if (typeof command !== 'string') return { kind: 'foreign' };
 
   let match = command.match(/^bash \$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)$/);
@@ -204,11 +210,13 @@ function classifyCommand(command) {
     argsSuffix = ` ${command.slice(LEGACY_LAUNCHER.length + 1)}`;
   }
   if (argsSuffix !== null) {
-    const scripts = launcherSuffixScripts(argsSuffix.slice(1));
-    if (scripts) {
+    const parsed = launcherSuffixScripts(argsSuffix.slice(1));
+    if (parsed) {
+      const { scripts, declaredS } = parsed;
       const unknown = scripts.find((s) => !KNOWN_HOOK_SCRIPTS.has(s));
-      return unknown ? { kind: 'impostor', script: unknown } : { kind: 'owned', scripts, wired };
+      return unknown ? { kind: 'impostor', script: unknown } : { kind: 'owned', scripts, wired, declaredS };
     }
+    if (argsSuffix.includes('--entry-timeout')) return { kind: 'malformed-ceiling' };
   }
 
   return { kind: 'foreign' };
@@ -375,9 +383,20 @@ export function assertOnlyHookCommandsChanged(before, after, insertedScripts = [
   }
 }
 
+function assertDeclaredCeilings(entries) {
+  for (const { path: where, hook, classified } of entries) {
+    const declared = classified.declaredS;
+    if (!declared) continue;
+    if (declared < 61 || declared > 600 || hook.timeout !== declared) {
+      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${hook.timeout}, from 61 to 600`);
+    }
+  }
+}
+
 export function rewriteSettingsText(text) {
   const originalBefore = parseJson(text, 'settings input');
   const originalEntries = hookEntries(originalBefore);
+  assertDeclaredCeilings(originalEntries);
 
   const missing = missingOwnedScripts(originalEntries);
   assertInventory(originalEntries, missing, '');

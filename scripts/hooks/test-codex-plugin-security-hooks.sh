@@ -37,6 +37,8 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "jq not on PATH — required for this test" >&2; exit 1
 fi
 [ -f "$HOOKS_JSON" ] || { echo ".codex/hooks.json not found: $HOOKS_JSON" >&2; exit 1; }
+[ "$(git -C "$REPO_ROOT" rev-parse --show-toplevel 2>/dev/null)" -ef "$REPO_ROOT" ] \
+  || { echo "precondition: $REPO_ROOT is not the top of a git checkout" >&2; exit 1; }
 
 wired_cmd() {
   jq -r --arg g "$1" \
@@ -53,10 +55,9 @@ run_codex_hook() {
   local guard="$1" json="$2"; shift 2
   local cmd; cmd="$(wired_cmd "$guard")"
   if [ -z "$cmd" ]; then printf '__NOT_WIRED__'; return; fi
-  # shellcheck disable=SC2086
   ( cd "$REPO_ROOT" && printf '%s' "$json" \
       | env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$BOGUS_PLUGIN" "$@" \
-        bash $cmd 2>/dev/null )
+        env -u BASH_ENV bash -c "$cmd" 2>/dev/null )
 }
 
 assert_deny() {

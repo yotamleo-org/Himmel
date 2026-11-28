@@ -3,7 +3,7 @@
 # tools that the drift guard reads BEHIND.
 #
 # Before this ticket the updater never called apply-tool-upgrade.sh, so an
-# operator running /himmel-update got "everything current" while the drift guard
+# operator running /himmel-ops:himmel-update got "everything current" while the drift guard
 # still showed rtk BEHIND until the nightly cadence ran.
 #
 # Hermetic: the mock clone gets a STUB check-plugin-drift.sh (reads the stub

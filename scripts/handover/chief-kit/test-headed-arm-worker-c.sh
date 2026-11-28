@@ -28,6 +28,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
+unset HEADED_ARM_REPO WORKER_SESSION_REPO WORKER_SESSION_ID WORKER_SESSION_REMOTE_CONTROL \
+  WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID WORKER_SESSION_PROFILE HIMMEL_CONSOLE_LEG
+
 d16="$tmp/c16"; mk_launch_stubs "$d16" "PROJ-5555-worker"; mkdir -p "$tmp/repo16"
 IMPL_GUARD_OK='' \
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
