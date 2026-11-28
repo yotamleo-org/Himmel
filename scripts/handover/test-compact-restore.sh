@@ -328,7 +328,7 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 DOC1="$WDIR/PROJ-1-N1-restore-2026-11-28.md"; mkworker "$DOC1" "$T/c12.md"
 build "$T/r1.jsonl" operator chief-ruling boundary summary
 restore "$DOC1" "$T/r1.jsonl" "$O"
-check "the header starts HIMMEL-RESTORE v1 n=1, is under 2,000 bytes, and the hook exits 0" '[ "$(line1)" = "HIMMEL-RESTORE v1 n=1" ] && [ "$(wc -c <"$HDR")" -lt 2000 ] && [ "$(cat "$HDR.rc")" = 0 ]'
+check "the header starts HIMMEL-RESTORE v1 n=1, is under 2,000 bytes, and the hook exits 0" '[ "$(line1)" = "HIMMEL-RESTORE v1 n=1" ] && [ "$(wc -c <"$T/hdr-$rn")" -lt 2000 ] && [ "$(cat "$HDR.rc")" = 0 ]'
 check "contract-1.md and pack-1.md exist, mode 600, and the header names both" '[ "$(mode_of "$RD/contract-1.md")" = 600 ] && [ "$(mode_of "$RD/pack-1.md")" = 600 ] && grep -qx "contract: $RD/contract-1.md" "$HDR" && grep -qx "pack: $RD/pack-1.md" "$HDR"'
 probe unfold "$RD/contract-1.md" 3 >"$T/r1.unfolded"
 check "the copy holds the whole contract after the three banner lines, folded so no line passes 1,500 characters" 'cmp -s "$T/r1.unfolded" "$T/c12.md" && [ "$(awk "{ if (length(\$0) > m) m = length(\$0) } END { print m }" "$RD/contract-1.md")" -le 1500 ]'
