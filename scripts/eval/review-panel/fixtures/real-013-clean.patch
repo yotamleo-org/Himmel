@@ -11,11 +11,11 @@ index 138f365f1..86a1b9f9c 100644
  import { breakStaleLock, withLockAsync } from './ledger.js';
 
  class FakeJira implements JiraPort {
-@@ -320,6 +320,68 @@ describe('release engine (HIMMEL-6796)', () => {
+@@ -320,6 +320,68 @@ describe('release engine (ACME-6796)', () => {
      expect(() => admit(q.req, { authority: { kind: 'operator', ref: o.id } })).toThrow(/does not cover K-2/);
    });
 
-+  describe('a newer operator record supersedes an older operator-authority ruling (HIMMEL-8348)', () => {
++  describe('a newer operator record supersedes an older operator-authority ruling (ACME-8348)', () => {
 +    const at = (iso: string): Ctx => ({ ...ctx(), now: () => new Date(iso) });
 +    const decide = (iso: string, op: string, from_v: string | null, to_v: string | null) =>
 +      operatorDecision(at(iso), { decision: '383', keys: ['K-2'], op, from_v, to_v, verbatim: 'pull it in' });
@@ -80,16 +80,16 @@ index 138f365f1..86a1b9f9c 100644
    it('keeps operator acts and requests out of the RM and of chief-spawned workers', () => {
      expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
        .toThrow(/chief-spawned worker/);
-@@ -669,7 +731,7 @@ describe('rm-run: the on-demand release manager (HIMMEL-7201)', () => {
+@@ -669,7 +731,7 @@ describe('rm-run: the on-demand release manager (ACME-7201)', () => {
      expect(readMirror(mirror).issues?.get('K-9')?.sector).toBe('Ship loop');
    });
 
 -  it('a decision the engine refuses is reported and its request stays claimed', async () => {
-+  it('a decision the engine refuses is reported, its request is closed, and a re-file opens a new qid (HIMMEL-8348)', async () => {
++  it('a decision the engine refuses is reported, its request is closed, and a re-file opens a new qid (ACME-8348)', async () => {
      vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10500');
      declared();
      ask('K-2');
-@@ -677,6 +739,14 @@ describe('rm-run: the on-demand release manager (HIMMEL-7201)', () => {
+@@ -677,6 +739,14 @@ describe('rm-run: the on-demand release manager (ACME-7201)', () => {
        req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: '', ground: 'regression', reason: 'x',
      })));
      expect(lines).toEqual([expect.stringMatching(/^REFUSED Q-R1-0001: release rule: a ruling without a sector/)]);
@@ -104,7 +104,7 @@ index 138f365f1..86a1b9f9c 100644
      expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']);
    });
 
-@@ -688,7 +758,7 @@ describe('rm-run: the on-demand release manager (HIMMEL-7201)', () => {
+@@ -688,7 +758,7 @@ describe('rm-run: the on-demand release manager (ACME-7201)', () => {
        req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'none', ground: 'regression', reason: 'x',
      })));
      expect(lines).toEqual([expect.stringMatching(/^REFUSED Q-R1-0001: release rule: a ruling without a sector/)]);

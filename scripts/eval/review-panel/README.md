@@ -372,8 +372,9 @@ checks the diff applies to `base` and that a seeded case carries no line of its
 checkout); `lint --min-real N` refuses a set with fewer than N real cases.
 
 - `run.sh --case-repo <id> --out <dest>` builds the scratch repo a critic
-  reviews: the `base` tree without `scripts/eval/review-panel/`, one commit,
-  then the case diff as a second commit. No later history, no CR ledger, no key.
+  reviews: the `base` tree without `scripts/eval/review-panel/` (a ticket key in
+  a file the diff touches is rewritten to `ACME-<n>`, as the shipped patches
+  already are), one commit, then the case diff as a second commit. No later history, no CR ledger, no key.
 - `harvest.py --prs <gh pr list json>` lists candidate escapes (reverts,
   caused-by bugs, fix-forwards, judge NO-GOs, `deferred-escape` tickets), one
   JSON line each with the escaped `head`, its `base` and its `fix`. It builds no

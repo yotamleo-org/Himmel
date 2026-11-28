@@ -4,7 +4,7 @@
 # workers). House check style, per test-scorecard.sh.
 #
 # Platform guard: POSIX bash 3.2+ and python3.
-KP=HIMMEL
+KP=ACME
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

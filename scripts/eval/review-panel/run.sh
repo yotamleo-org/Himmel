@@ -96,6 +96,9 @@ if [ -n "$case_repo" ]; then
         -c core.hooksPath=/dev/null -c commit.gpgsign=false)
     git -C "$src" archive "$base" -- . ':(exclude)scripts/eval/review-panel' | tar -x -C "$out" \
         || { echo "run.sh: cannot export $base from $src" >&2; exit 2; }
+    sed -nE 's#^diff --git a/([^ ]+) b/.*#\1#p' "$patch" | while IFS= read -r touched; do
+        [ -f "$out/$touched" ] && perl -pi -e 's/(?<![A-Z0-9])(?:HIMMEL|LUNA|SALUS)-(\d+)/ACME-$1/g; s/(?<![A-Za-z0-9])himmel-(\d+)/acme-$1/g; s/(?<![A-Za-z0-9])Himmel-(\d+)/Acme-$1/g' "$out/$touched"
+    done
     "${gc[@]}" add -A && "${gc[@]}" commit -q -m "base $base" || exit 2
     "${gc[@]}" apply --index "$patch" || { echo "run.sh: $case_repo does not apply to $base" >&2; exit 2; }
     "${gc[@]}" commit -q -m "$case_repo" || exit 2
