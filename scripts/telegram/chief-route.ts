@@ -1486,10 +1486,13 @@ export function signShapeProblems(path: string, text: string, spec: boolean): st
 const cappedPathKeys = (path: string) => [KEY_FOLDER.test(basename(dirname(path))) ? basename(dirname(path)) : null,
   /^([A-Z][A-Z0-9]+-[0-9]+)(?=[-.])/.exec(basename(path))?.[1]].filter((key): key is string => !!key);
 
+const recapBullet = (parenthetical: string) => /^\s*(?:fixed|assumption|ceiling|ponytail|deferred)\b/i.test(parenthetical)
+  && !/\b(?:blocking|blocker|critical|major|medium|minor|nit|unrated)\b/i.test(parenthetical);
+
 function cappedFindings(text: string, kind: Kind, round: number, row: LedgerRow, headingOk: (parenthetical: string) => boolean): Finding[] {
   const count = lastLine(text) === CLEAN[kind] ? 0 : Number(new RegExp(`^${kind.toUpperCase()} FINDINGS ([0-9]+)$`).exec(lastLine(text))?.[1]);
   if (!Number.isSafeInteger(count) || count < 0 || count > 4096) throw new Error("capped-fold: invalid finding count");
-  const candidates = text.split("\n").filter(l => /^[ \t]*[-*][ \t]+\*\*[A-Za-z][\w.-]*\*\*[ \t]*\(/.test(l));
+  const candidates = text.split("\n").filter(l => { const m = /^[ \t]*[-*][ \t]+\*\*[A-Za-z][\w.-]*\*\*[ \t]*\(([^)]*)/.exec(l); return !!m && !recapBullet(m[1]); });
   for (const line of candidates) {
     const match = FINDING_LINE.exec(line);
     if (!match || !headingOk(match[2])) throw new Error(`capped-fold: ineligible finding heading: ${line}`);
