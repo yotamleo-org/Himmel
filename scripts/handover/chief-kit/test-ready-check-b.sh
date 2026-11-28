@@ -718,6 +718,15 @@ else
     contains "B-R9b ...never read as no launch-logs dir" "$out" "[FAIL] 22. lane gate: cannot read the launch records under $L_LOGS ($L_CACHE cannot be searched)"
 fi
 chmod 755 "$L_CACHE"
+l_reset; rm -rf "$L_LOGS"; chmod 311 "$L_CACHE"
+STUB_PR_BRANCH=feat/x l_run
+contains "B-C5 a search-only cache dir with no launch-logs dir: not owed" "$out" "[PASS] 22. lane gate: not owed — no worker launch record names branch feat/x"
+chmod 755 "$L_CACHE"
+l_reset; rm -rf "$L_CACHE"; : > "$L_CACHE"
+STUB_PR_BRANCH=feat/x l_run
+check "B-R9c a cache path that is a regular file: exit 1" "$rc" "1"
+contains "B-R9c ...never read as no launch-logs dir" "$out" "[FAIL] 22. lane gate: cannot read the launch records under $L_LOGS ($L_CACHE cannot be searched)"
+rm -f "$L_CACHE"
 
 L_T="$tmp/l22-tree"
 mkdir -p "$L_T/scripts/handover/chief-kit" "$L_T/scripts/cr"

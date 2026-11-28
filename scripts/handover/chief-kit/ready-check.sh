@@ -3164,8 +3164,13 @@ c22_verdict() (
     for f in "$root/lane/$scope/verdicts/lane-pr$3"/*.md; do
         [ -f "$f" ] || continue
         go_verdict_snapshot "$f" || { printf 'FAIL\tthe verdict in %s cannot be read whole\n' "$f"; exit 0; }
+        hdr=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-        [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin | sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')" = "$4" ] || continue
+        case "$hdr" in
+            '**NO-GO** for head `'"$4"'`'|'**NO-GO** for head `'"$4"'`.') printf 'FAIL\tthe verdict in %s is NO-GO for head %s\n' "$f" "$4"; exit 0 ;;
+            '**GO** for head `'"$4"'`'|'**GO** for head `'"$4"'`.') ;;
+            *) continue ;;
+        esac
         name=${f##*/}; name=${name%.md}
         go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "lane-pr$3" "$name" || { printf 'FAIL\tthe verdict in %s carries no valid mac\n' "$f"; exit 0; }
         hdr=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; print }')
@@ -3197,7 +3202,7 @@ check_lane_gate() {
     while [ -n "$up" ] && [ ! -e "$up" ] && [ ! -L "$up" ]; do
         case "$up" in */*) up=${up%/*} ;; *) up="" ;; esac
     done
-    if [ -n "$up" ] && [ "$up" != "$dir" ] && { [ ! -x "$up" ] || [ ! -r "$up" ]; }; then
+    if [ -n "$up" ] && [ "$up" != "$dir" ] && { [ ! -d "$up" ] || [ ! -x "$up" ]; }; then
         echo "[FAIL] 22. lane gate: cannot read the launch records under $dir ($up cannot be searched)"
         mark_fail
         return 0
