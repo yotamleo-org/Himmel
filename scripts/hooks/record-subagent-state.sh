@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
 # scripts/hooks/record-subagent-state.sh - the one writer of the fleet's subagent
-# record, ${HIMMEL_SUBAGENT_STATE_DIR:-$HOME/.himmel/state/subagent-state}/<session-id>.jsonl:
-# one v1 JSON line per documented Claude Code hook event, which
-# scripts/handover/chief-kit/live-subagents.sh folds to tell, from outside a
-# session, whether it still runs an in-process subagent.
-#
-# Wired (.claude/settings.json) on SessionStart, PreToolUse/PostToolUse/
-# PostToolUseFailure `Agent`, SubagentStart, SubagentStop and Stop. Lines:
-#   SessionStart          session, src SessionStart:<source>, with cwd and rh
-#   PreToolUse Agent      open call:<tool_use_id> (in = the containing child's id)
-#   PostToolUse Agent     completed: close call:<id> returned; async_launched:
-#                         open agent:<agentId>, then (only once that open is in)
-#                         close call:<id> backgrounded
-#   PostToolUseFailure    close call:<id> failed
-#   SubagentStart / Stop  open / close agent:<agent_id>
-#   Stop                  sweep * when every background task is a shell or monitor,
-#                         else sweep call:* with the held labels; both name the
-#                         recorded processes found not running (dead)
-# Every line carries proc, <pid>@<start> of the Claude Code process that fired the
-# hook: the nearest ancestor of $PPID whose command is `claude`, `claude.exe` (a
-# background session, under its claude.exe supervisor and daemon) or a bare version.
+# record, ${HIMMEL_SUBAGENT_STATE_DIR:-$HOME/.himmel/state/subagent-state}/<session-id>.jsonl,
+# which scripts/handover/chief-kit/live-subagents.sh reads.
 #
 # FAIL-OPEN, the documented exception to "hooks fail closed" in scripts/hooks/CLAUDE.md,
 # beside auto-arm-on-cap.sh: every path exits 0 and nothing reaches stdout. An exit 2
@@ -28,25 +10,14 @@
 # safe instead: a lost `open` leaves a poison marker for the session (the answer is
 # then unknown), and a lost `close` or `sweep` only holds a key open.
 #
-# A line is appended only inside a deadline measured from the hook's spawn (the 10 s
-# entry timeout starts there): 3 s from the spawned command shell on Linux, 2 s of
-# `ps etime` on macOS, else under 2 s of this script's own run (`SECONDS` counts whole
-# wall-clock seconds, hence `-lt 2`). A hook that ran slow writes no late line, and a
-# lost `open` marks the session in every poison directory. Sources no file: the reader
-# hashes this one file (rh) to know the record still comes from the recorder its session
-# pinned, and `poison_dirs` is kept byte-identical with live-subagents.sh's copy (it
-# reads no environment variable but the suites' state-dir seam, so a writer and a
-# reader in different environments agree).
-#
-# A sweep's `dead` list names the recorded processes found not running (pid gone, or
-# alive with another start value), and stays [] unless this process's own probe first
-# answers its own start value: a failed probe never marks a process dead.
-#
-# Seams (the suites only): RECORD_SUBAGENT_PS (the ps command), RECORD_SUBAGENT_PROC_ROOT
-# (default /proc), RECORD_SUBAGENT_UPTIME (default /proc/uptime).
+# Sources no file: the reader hashes this one file (rh) to know the record still comes
+# from the recorder its session pinned, so `poison_dirs` is a copy of the reader's.
 #
 # Platform: bash 3.2+ and jq; Linux reads /proc, macOS reads ps.
 T0=$SECONDS
+SPAWN_DEADLINE_SECS=3
+ETIME_DEADLINE_SECS=2
+OWN_RUN_DEADLINE_SECS=2
 exec 1>/dev/null
 umask 077
 set -f
@@ -98,16 +69,15 @@ EOF
 is_version() { grep -q -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$1"; }
 
 start_of() {
-    local stat rest
+    local stat rest f
     case "$1" in ''|*[!0-9]*) return 1 ;; esac
     if [ "$OS" = Linux ]; then
         [ -r "$PROC_ROOT/$1/stat" ] || return 1
         stat="$(cat "$PROC_ROOT/$1/stat")" || return 1
         rest="${stat##*) }"
-        # shellcheck disable=SC2086  # field split on purpose
-        set -- $rest
-        case "${20:-}" in ''|*[!0-9]*) return 1 ;; esac
-        printf '%s' "${20}"
+        read -r -a f <<< "$rest"
+        case "${f[19]:-}" in ''|*[!0-9]*) return 1 ;; esac
+        printf '%s' "${f[19]}"
     else
         rest="$(LC_ALL=C TZ=UTC "$PS_CMD" -o lstart= -p "$1")" || return 1
         rest="$(printf '%s' "$rest" | sed -e 's/^ *//' -e 's/ *$//')"
@@ -122,11 +92,10 @@ walk() {
     while [ "$i" -lt 12 ]; do
         i=$((i + 1))
         out="$(LC_ALL=C TZ=UTC "$PS_CMD" -o ppid=,comm= -p "$pid")" || return 1
-        # shellcheck disable=SC2086  # field split on purpose
-        set -- $out
-        [ "$#" -ge 2 ] || return 1
-        ppid="$1"; shift; comm="$*"; comm="${comm##*/}"
-        case "$ppid" in *[!0-9]*) return 1 ;; esac
+        read -r ppid comm <<< "$out"
+        comm="${comm##*/}"
+        case "$ppid" in ''|*[!0-9]*) return 1 ;; esac
+        [ -n "$comm" ] || return 1
         if [ "$comm" = claude ] || [ "$comm" = claude.exe ] || is_version "$comm"; then
             st="$(start_of "$pid")" || return 1
             PROC="$pid@$st"; SPAWN="$prev"
@@ -144,7 +113,7 @@ in_time() {
     if [ -n "$SPAWN" ] && [ "$OS" = Linux ] && [ -n "$SPAWN_TICKS" ] && [ -n "$CLK" ]; then
         if read -r up _ 2>/dev/null < "$UPTIME_FILE"; then
             case "$up" in ''|*[!0-9.]*) ;; *)
-                LC_ALL=C awk -v u="$up" -v s="$SPAWN_TICKS" -v c="$CLK" 'BEGIN { exit !(u - s / c < 3) }'
+                LC_ALL=C awk -v u="$up" -v s="$SPAWN_TICKS" -v c="$CLK" -v d="$SPAWN_DEADLINE_SECS" 'BEGIN { exit !(u - s / c < d) }'
                 return ;;
             esac
         fi
@@ -152,11 +121,11 @@ in_time() {
         et="$(LC_ALL=C "$PS_CMD" -o etime= -p "$SPAWN" | tr -d ' ')"
         case "$et" in ''|*[!0-9:-]*) ;; *)
             et="$(printf '%s' "$et" | LC_ALL=C awk -F'[-:]' '{ n = NF; s = $n; m = (n > 1) ? $(n - 1) : 0; h = (n > 2) ? $(n - 2) : 0; d = (n > 3) ? $(n - 3) : 0; print ((d * 24 + h) * 60 + m) * 60 + s }')"
-            [ "$et" -lt 2 ] 2>/dev/null
+            [ "$et" -lt "$ETIME_DEADLINE_SECS" ] 2>/dev/null
             return ;;
         esac
     fi
-    [ $((SECONDS - T0)) -lt 2 ]
+    [ $((SECONDS - T0)) -lt "$OWN_RUN_DEADLINE_SECS" ]
 }
 
 payload="$(cat)"

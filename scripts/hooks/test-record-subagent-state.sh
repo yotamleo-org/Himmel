@@ -1,18 +1,7 @@
 #!/usr/bin/env bash
-# scripts/hooks/test-record-subagent-state.sh - suite: record-subagent-state.sh,
-# the one writer of the subagent record that live-subagents.sh reads.
-#
+# scripts/hooks/test-record-subagent-state.sh - suite: record-subagent-state.sh.
 # Hermetic: the record, its poison dir, the hook-integrity pins and the fixture
 # project live in a mktemp dir; the hook's `ps`, /proc and uptime are stubbed.
-# The R-numbers are the design plan's RED rows. The fold rules themselves
-# (sweeps, dead processes, poison, completeness) are covered by
-# scripts/handover/chief-kit/test-live-subagents.sh, which drives this hook too.
-#
-# R5 replays fixtures/record-subagent-state/: replay.jsonl holds one hook payload
-# per line in the order Claude Code fired them, expected.jsonl the record lines
-# they must produce (ts, proc, cwd and rh removed), and source.txt says where the
-# payloads came from. R6 runs each of the seven wired commands from the worktree's
-# .claude/settings.json, R7 checks the foreign entries' shape, R8 the one writer.
 #
 # Platform guard: Linux bash 3.2+ (jq, node for the wired-command rows).
 set -uo pipefail

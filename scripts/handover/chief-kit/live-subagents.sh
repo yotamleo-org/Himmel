@@ -142,9 +142,8 @@ record_complete() {
     [ -n "$cwd" ] && [ -n "$rh" ] && [ -f "$s" ] || return 1
     jq -e '
         def records: any(.hooks[]?; (.command // "") | tostring | contains("/scripts/hooks/record-subagent-state.sh"));
-        def matches($names): (.matcher // "" | tostring) as $m | $m == "" or $m == "*" or (try all($names[]; test("^(" + $m + ")$")) catch false);
-        def agent: matches(["Agent"]);
-        def every: matches(["", "general-purpose", "judge-ro", "startup", "compact", "x"]);
+        def every: (.matcher // "" | tostring) | IN("", "*", ".*", "^.*$");
+        def agent: every or ((.matcher | tostring) as $m | try ("Agent" | test("^(" + $m + ")$")) catch false);
         (.disableAllHooks != true) and (. as $s
             | all(("SessionStart", "SubagentStart", "SubagentStop", "Stop"); . as $e | any($s.hooks[$e][]?; records and every))
             and all(("PreToolUse", "PostToolUse", "PostToolUseFailure"); . as $e | any($s.hooks[$e][]?; records and agent)))' "$s" >/dev/null 2>&1 || return 1

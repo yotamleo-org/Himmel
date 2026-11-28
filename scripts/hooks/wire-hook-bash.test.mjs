@@ -291,10 +291,7 @@ test('refuses a missing owned hook script without writing', () => {
     // shortfall is fully explained by the one script removed above). It is
     // still refused, but via a DIFFERENT gate: auto-arm-on-subagent-cap.sh is
     // a PostToolUse script, and install only knows how to insert into
-    // hooks.SessionStart, where a preceding inventory script's entry anchors it
-    // and the post-install inventory check refuses the misplaced entry before
-    // anything is written. See the dedicated install tests below for the case
-    // this capability DOES handle.
+    // hooks.SessionStart.
     assert.match(result.stderr, /script inventory mismatch: expected auto-arm-on-subagent-cap\.sh, found record-subagent-state\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });

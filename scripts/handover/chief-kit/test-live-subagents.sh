@@ -608,6 +608,10 @@ start_X
 jq '.hooks.SubagentStart[0].matcher = ".*"' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
 rc=0; out=$(read_rec 2>&1) || rc=$?
 contains "R3n: a SubagentStart matcher of .* still matches every agent and keeps the record" "$out" "live-subagents-source=record"
+start_X
+jq '.hooks.SubagentStop[0].matcher = "^(|general-purpose|judge-ro|startup|compact|x)$"' "$FIXPROJ/.claude/settings.json" > "$W/s.json" && mv "$W/s.json" "$FIXPROJ/.claude/settings.json"
+rc=0; out=$(read_rec 2>&1) || rc=$?
+contains "R3n: a SubagentStop matcher listing some agent types is narrowed -> the fallback answers" "$out" "live-subagents-source=fallback"
 reset_record; reset_procs; make_fixproj
 feed "$(p_session startup)"
 feed "$(p_pre toolu_PF)"
