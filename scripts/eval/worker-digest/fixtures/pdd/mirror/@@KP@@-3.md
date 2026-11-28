@@ -1,11 +1,11 @@
 ---
-key: "HIMMEL-6"
+key: "@@KP@@-3"
 status: "Done"
-created: "2026-10-10T12:00:00.000+0200"
+created: "2026-10-20T12:00:00.000+0200"
 updated: "2026-10-24T12:00:00.000+0200"
 ---
 
-# HIMMEL-6: a ticket filed between a PR's first and last commit
+# @@KP@@-3: a ticket filed after the work began
 
 ## Description
 

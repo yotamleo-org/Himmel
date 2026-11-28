@@ -2,9 +2,9 @@
 # test-autocompact-ab.sh: scripts/eval/autocompact-ab.py over the
 # fixture workers (one 200k control with a compaction, one 400k arm with a
 # handoff and a second READY, one unwrapped worker). Linux-only like the console kit.
-KP=HIMMEL
+KP=ACME
 set -u
-_TK='HIMMEL-'
+_TK='ACME-'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/autocompact-ab.py"
 FX="$HERE/fixtures/autocompact-ab"

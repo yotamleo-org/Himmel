@@ -5,7 +5,7 @@ With the opt-in claudex classifier flag on, an operator who picks a cli-proxy al
 What
 Make scripts/claude-codex (and the .ps1 twin) refuse a --classifier-model alias that cli-proxy does not serve through its Claude OAuth provider.
 Why
-Judge j2403a (PR 2403, HIMMEL-5273) found the launcher checks only that the alias is served, not by which provider. The operator ruling depends on picking the right alias, and no code enforces it.
+Judge j2403a (PR 2403, ACME-5273) found the launcher checks only that the alias is served, not by which provider. The operator ruling depends on picking the right alias, and no code enforces it.
 Agent detail
 Files: scripts/claude-codex (served-alias check, about line 584), scripts/claude-codex.ps1 (about lines 567-576), scripts/test-claude-codex.sh. Read the provider from cli-proxy's /v1/models owned_by field (or its config), and exit 2 unless it is the Claude OAuth provider. RED row: an alias served by an OpenRouter provider exits 2. Done when the RED row passes and the existing flag-on row still launches.
 

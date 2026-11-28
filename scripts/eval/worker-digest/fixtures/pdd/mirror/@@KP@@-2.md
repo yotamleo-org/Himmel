@@ -1,11 +1,11 @@
 ---
-key: "HIMMEL-2"
+key: "@@KP@@-2"
 status: "Done"
 created: "2026-10-01T12:00:00.000+0200"
 updated: "2026-10-24T12:00:00.000+0200"
 ---
 
-# HIMMEL-2: a ticket with a DoD but no Proof
+# @@KP@@-2: a ticket with a DoD but no Proof
 
 ## Description
 

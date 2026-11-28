@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/lanes/tests/fixtures/bench-fake-launcher.sh — HIMMEL-1723 P2.9 test fixture
+# scripts/lanes/tests/fixtures/bench-fake-launcher.sh — ACME-1723 P2.9 test fixture
 # Stands in for scripts/claude-codex in bench-run-batch.test.mjs (via
 # BENCH_CLAUDE_CODEX_BIN) so the retry-cap and bank-abort behavior can be
 # exercised WITHOUT a real codex dispatch. Accepts the same argv shape
