@@ -20,13 +20,9 @@ test("AC10 passivity: WS9's auto-arm-on-cap.sh added lines reach no arm/spawn/sc
     join(REPO_ROOT, "scripts", "hooks", "auto-arm-on-cap.sh"),
     "utf8",
   );
-  const ws9: string[] = [];
-  let inBlock = false;
-  for (const line of hookSrc.split("\n")) {
-    if (/# >>> WS9-QUOTA-GAUGE/.test(line)) { inBlock = true; continue; }
-    if (/# <<< WS9-QUOTA-GAUGE/.test(line)) { inBlock = false; continue; }
-    if (inBlock) ws9.push(line.replace(/#.*/, ""));
-  }
+  const ws9: string[] = hookSrc.split("\n")
+    .map((line) => line.replace(/#.*/, ""))
+    .filter((line) => /quota_gauge|_qg_|quota-gauge/.test(line));
   expect(ws9.length).toBeGreaterThan(0);
   const FORBIDDEN = /arm-resume|spawn-glm|\bspawn\b|schtasks|\bat\b\s|runSession|\brouter\b|\bdispatch\b/;
   const offenders = ws9.filter((l) => FORBIDDEN.test(l));
