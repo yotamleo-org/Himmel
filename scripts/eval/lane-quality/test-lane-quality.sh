@@ -194,6 +194,7 @@ TREE="$TMP/tree"; mkdir -p "$TREE/scripts/eval" "$TREE/scripts/lib" "$TREE/scrip
 cp -R "$(dirname "$RUN")" "$TREE/scripts/eval/lane-quality"
 cp -R "$(dirname "$RUN")/../lib" "$TREE/scripts/eval/lib"
 cp "$(dirname "$RUN")/../../lib/native-auth-pin.sh" "$TREE/scripts/lib/native-auth-pin.sh"
+cp "$(dirname "$RUN")/../../lib/prim.sh" "$TREE/scripts/lib/prim.sh"
 cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
 RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'
@@ -204,6 +205,12 @@ if [ -n "${LQ_FAKE_FSMON:-}" ]; then # an agent-written core.fsmonitor: git runs
   git config core.fsmonitor "$LQ_FAKE_FSMON.sh"
 fi
 [ -z "${LQ_FAKE_API_REFUSE:-}" ] || { echo "claude-api: refused: fake refusal" >&2; exit 2; }
+[ -z "${LQ_FAKE_SEEN:-}" ] || cp "$LQ_FAKE_SPENT" "$LQ_FAKE_SEEN"
+if [ -n "${LQ_FAKE_BUMP:-}" ] && [ ! -e "$LQ_FAKE_SPENT.bumped" ]; then
+  : >"$LQ_FAKE_SPENT.bumped"; printf '{"id":"other","state":"settled","usd":%s}\n' "$LQ_FAKE_BUMP" >>"$LQ_FAKE_SPENT"
+fi
+[ -z "${LQ_FAKE_KILLPID:-}" ] || { kill -9 "$(cat "$LQ_FAKE_KILLPID")"; exit 1; }
+if [ -n "${LQ_FAKE_HOLD:-}" ]; then echo ready >"$LQ_FAKE_HOLD.ready"; read -r _ <"$LQ_FAKE_HOLD.go"; fi
 exec "$LQ_CLAUDE_BIN" "$@"
 FAKE
 chmod +x "$TREE/scripts/api-lane/claude-api.sh"
@@ -245,6 +252,69 @@ rm -f "$APIENV"
 LQ_FAKE_API_REFUSE=1 api_run "$TMP/out-api6" --no-judge --tasks cr-fix,class-sweep >"$TMP/api6.log" 2>&1
 rc=$?
 check "a launcher refusal is recorded as an error and stops the sweep" '[ "$(wc -l <"$TMP/out-api6/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -s ".[0].is_error" "$TMP/out-api6/runs.jsonl")" = true ] && grep -q "unknown" "$TMP/api6.log"'
+
+echo "api grant: the granted amount bounds everything run under it"
+GF="$TMP/grant.json"; GB="$TMP/bucket"; SF="$GF.spent.jsonl"; mkdir -p "$GB"
+printf '{"decision": 1700, "usd": 2}\n' >"$GF"
+printf '#!/usr/bin/env bash\ncat "%s"\n' "$TMP/rulings.out" >"$TMP/rulings-stub.sh"; chmod +x "$TMP/rulings-stub.sh"
+inforce() { printf '1700 2026-11-28 in-force the operator grants a stage (verbatim specs/decisions/x.txt)\n' >"$TMP/rulings.out"; }
+fresh() { rm -f "$SF" "$SF.lock" "$SF.bumped" "$APIENV"; }
+grant_run() { local out="$1"; shift; LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$out" --grant-file "$GF" --grant-bucket "$GB" --no-judge "$@"; }
+api_run_pid() {
+  local pf="$1" out="$2"; shift 2
+  HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=B HIMMEL_API_KEY_ID=key-b ANTHROPIC_API_KEY=sk-ant-dummy-0000 LQ_FAKE_APIENV="$APIENV" \
+    LQ_RULINGS_BIN="$TMP/rulings-stub.sh" LQ_FAKE_KILLPID="$pf" \
+    bash -c 'echo $$ >"$LQ_FAKE_KILLPID"; exec bash "$@"' _ "$RUN_API" run --lane api --model claude-sonnet-5-5 --out "$out" \
+    --grant-file "$GF" --grant-bucket "$GB" --no-judge "$@"
+}
+inforce; fresh
+api_run "$TMP/out-g0" --grant-file "$TMP/no-such-grant.json" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g0.log" 2>&1; rc=$?
+check "a missing grant file refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "grant file" "$TMP/g0.log" && [ ! -e "$APIENV" ]'
+printf '1700 2026-11-28 superseded-by 1701 the grant was replaced\n' >"$TMP/rulings.out"
+grant_run "$TMP/out-g1" --tasks cr-fix >"$TMP/g1.log" 2>&1; rc=$?
+check "a grant whose decision is no longer in force refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1.log" && [ ! -e "$APIENV" ]'
+: >"$TMP/rulings.out"
+grant_run "$TMP/out-g1b" --tasks cr-fix >"$TMP/g1b.log" 2>&1; rc=$?
+check "a grant whose decision the ledger does not show refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1b.log" && [ ! -e "$APIENV" ]'
+inforce
+api_run "$TMP/out-g1c" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1c.log" 2>&1; rc=$?
+check "a grant with no bucket to read the decision from refuses the run" '[ "$rc" -eq 64 ] && grep -q "grant-bucket" "$TMP/g1c.log" && [ ! -e "$APIENV" ]'
+grant_run "$TMP/out-g2" --max-usd 3 --tasks cr-fix >"$TMP/g2.log" 2>&1; rc=$?
+check "a cap above the file's amount refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "above the grant" "$TMP/g2.log" && [ ! -e "$APIENV" ]'
+printf '{"id":"earlier","state":"settled","usd":1.5}\n' >"$SF"
+grant_run "$TMP/out-g3" --max-usd 1 --tasks cr-fix >"$TMP/g3.log" 2>&1; rc=$?
+check "a cap that fits the amount but not what its spend file leaves refuses the run" '[ "$rc" -eq 64 ] && grep -q "leaves" "$TMP/g3.log" && [ ! -e "$APIENV" ]'
+LQ_FAKE_SPENT="$SF" LQ_FAKE_SEEN="$TMP/seen.jsonl" grant_run "$TMP/out-g4" --max-usd 0.5 --tasks cr-fix >"$TMP/g4.log" 2>&1; rc=$?
+check "a cap equal to what is left runs" '[ "$rc" -eq 0 ] && [ "$(wc -l <"$TMP/out-g4/runs.jsonl" | tr -d " ")" = 1 ]'
+check "the call's reservation, its asked cap, is on the spend file before the launcher runs" '[ "$(grep -c "\"state\":\"reserved\"" "$TMP/seen.jsonl")" = 1 ] && jq -s -e "map(select(.state == \"reserved\"))[0].usd == 0.5" "$TMP/seen.jsonl" >/dev/null && [ "$(jq -s -r "last.state" "$TMP/seen.jsonl")" = reserved ]'
+check "the reservation is replaced by the call's real cost: the spend file adds up to the amount" 'jq -s -e "(reduce .[] as \$r ({}; .[\$r.id] = \$r.usd) | add) == 2 and (last.state == \"settled\")" "$SF" >/dev/null'
+fresh
+LQ_FAKE_NOJSON=1 grant_run "$TMP/out-g5" --on-timeout record --max-usd 1 --tasks cr-fix >"$TMP/g5.log" 2>&1; rc=$?
+check "--on-timeout record: a killed call is a row with status timeout and the sweep exits 0" '[ "$rc" -eq 0 ] && jq -e ".status == \"timeout\" and .plumbing == \"timeout\"" "$TMP/out-g5/runs.jsonl" >/dev/null'
+check "--on-timeout record: the timed-out call costs the budget it reserved, in its row and on the spend file" 'jq -e ".cost_usd == 1" "$TMP/out-g5/runs.jsonl" >/dev/null && jq -s -e "last | .state == \"timeout\" and .usd == 1" "$SF" >/dev/null'
+fresh
+LQ_FAKE_NOJSON=1 grant_run "$TMP/out-g5b" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g5b.log" 2>&1; rc=$?
+check "without --on-timeout a timeout still stops the sweep with exit 76" '[ "$rc" -eq 76 ] && [ "$(wc -l <"$TMP/out-g5b/runs.jsonl" | tr -d " ")" = 1 ]'
+check "a stopped timeout still counts its reserved budget against the grant" 'jq -s -e "(reduce .[] as \$r ({}; .[\$r.id] = \$r.usd) | add) == 1" "$SF" >/dev/null'
+fresh; rm -f "$TMP/run.pid"
+api_run_pid "$TMP/run.pid" "$TMP/out-g6" --max-usd 1 --tasks cr-fix >"$TMP/g6.log" 2>&1; rc=$?
+check "a sweep killed mid-call leaves its reservation on the spend file" '[ "$rc" -eq 137 ] && [ "$(jq -s "map(select(.state == \"reserved\")) | length" "$SF")" = 1 ] && [ "$(jq -s "map(select(.state != \"reserved\")) | length" "$SF")" = 0 ]'
+grant_run "$TMP/out-g6b" --max-usd 1.5 --tasks cr-fix >"$TMP/g6b.log" 2>&1; rc=$?
+check "the killed sweep's reservation still counts: a later sweep is capped at what it leaves" '[ "$rc" -eq 64 ] && grep -q "leaves" "$TMP/g6b.log"'
+fresh; rm -f "$TMP/hold.ready" "$TMP/hold.go"; mkfifo "$TMP/hold.ready" "$TMP/hold.go"
+( LQ_FAKE_HOLD="$TMP/hold" grant_run "$TMP/out-g7" --max-usd 1.5 --tasks cr-fix >"$TMP/g7.log" 2>&1 ) &
+first=$!
+timeout 20 cat "$TMP/hold.ready" >/dev/null
+grant_run "$TMP/out-g7b" --max-usd 1 --tasks cr-fix >"$TMP/g7b.log" 2>&1; rc2=$?
+timeout 10 bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
+wait "$first"; rc1=$?
+check "a second sweep started while the first holds its reservation is refused" '[ "$rc2" -eq 64 ] && grep -q "leaves" "$TMP/g7b.log" && [ "$rc1" -eq 0 ] && [ "$(wc -l <"$TMP/out-g7/runs.jsonl" | tr -d " ")" = 1 ]'
+fresh
+LQ_FAKE_SPENT="$SF" LQ_FAKE_BUMP=1.5 grant_run "$TMP/out-g8" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g8.log" 2>&1; rc=$?
+check "a call whose reservation no longer fits is refused at the call, the sweep stops with exit 77 and one row" '[ "$rc" -eq 77 ] && [ "$(wc -l <"$TMP/out-g8/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "grant refused" "$TMP/g8.log"'
+bash "$RUN" run --lane native --model claude-sonnet-5-5 --no-judge --grant-file "$GF" --tasks cr-fix --out "$TMP/out-g9b" >"$TMP/g9b.log" 2>&1; rc=$?
+check "a grant file is for the api lane only" '[ "$rc" -eq 64 ] && grep -q "api lane only" "$TMP/g9b.log"'
+fresh
 
 # acceptance runs agent-written code; the API key must not be in its environment.
 ACCENV="$TMP/accept.env"; rm -f "$ACCENV" "$APIENV"
