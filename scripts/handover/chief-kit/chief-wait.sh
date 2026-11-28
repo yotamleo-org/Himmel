@@ -1499,6 +1499,7 @@ page_denials_stuck() {
                 woke=0
                 continue
             fi
+            [ ! -s "$cf" ] || continue
         else
             chief_at="$(sed -n 1p "$cf" 2>/dev/null)"  # swallow-ok: an unreadable wake time falls back to the marker's mtime
             case "$chief_at" in ''|*[!0-9]*) chief_at="$(stat -c %Y "$cf" 2>/dev/null)" || chief_at="$now" ;; esac  # gnu-ok: Linux-only kit; swallow-ok: no mtime holds the window open this pass

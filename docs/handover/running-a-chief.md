@@ -254,14 +254,16 @@ failing under load, so it never counts toward a class.
 
 A page still un-acked after 30 minutes, whose worker has made no doc write or
 commit since, wakes you with `WAKE denial-stuck <worker> <class> …`. The
-operator is paged only if it is still parked 30 minutes after that wake.
+operator is paged only if it is still parked 30 minutes after that wake. If the
+waiter cannot record the wake, it pages the operator at once instead.
 
 A paged worker is **refused** on re-dispatch (`headed-arm-worker.sh` exits 14)
 until someone has looked and run
 `bash scripts/handover/chief-kit/ack-denial.sh <worker-label-or-doc>`;
 `--ignore-denials` overrides. The one exception is a page whose denials were
 all "Classifier unavailable": the waiter acks it itself once the worker commits
-after it. Detail:
+after it. It does this only when the denial log it read reaches back 5 minutes or
+more past the page's classing window. Detail:
 [`../internals/enforcement.md`](../internals/enforcement.md#log-classifier-denialsh--classifier-denial-tap).
 
 ## Dispatching workers
