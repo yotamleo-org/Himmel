@@ -305,6 +305,23 @@ if [ "$(id -u)" -ne 0 ]; then
     chmod 600 "$STATE/alerted.tsv"; rm -f "$WARN_DOWN"
     check "a baseline read error publishes nothing: the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
 fi
+mkdir -p "$W/mvfail"
+cat > "$W/mvfail/mv" <<'SH'
+#!/bin/sh
+for last; do :; done
+case "$last" in */alerted.tsv) exit 1 ;; esac
+exec /bin/mv "$@"
+SH
+chmod +x "$W/mvfail/mv"
+rm -rf "$STATE" "$HOME/.himmel/state/cadence-alert-sent"; : > "$SENT"
+doctor_out "" "C99-base"; run_cad_ok "the publish-failure baseline run"
+before="$(cat "$STATE/alerted.tsv")"
+doctor_out "C1-new" "C99-base"
+PATH="$W/mvfail:$PATH" run_cad
+check "a baseline that cannot be published makes the run exit 1" 1 "$?"
+check "and the old baseline stays" "$before" "$(cat "$STATE/alerted.tsv")"
+: > "$SENT"; run_cad_ok "the run after the publish recovers"
+check "the next run re-sends the alert whose baseline was not published" 1 "$(sent_n)"
 # the sender exits 0 on a failed send unless the caller opts in to the delivery status.
 CADENCE_ALERT_SEND_CMD="$W/send-fail.sh" CADENCE_ALERT_DEDUPE_DIR="$W/sent-rc" CADENCE_ALERT_FILE="$W/a-rc.log" bash "$P/scripts/luna/cadence-alert.sh" fail legy why /x.log 2>/dev/null
 check "a failed send exits 0 by default" 0 "$?"

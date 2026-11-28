@@ -297,11 +297,11 @@ cmd_run() (
             grep "^$want " "$src" >> "$merged"; grep_rc=$?
             [ "$grep_rc" -le 1 ] || { rm -f "$merged" "$kf"; return 1; }
         done
-        mv -f "$merged" "$STATE_DIR/alerted.tsv"
+        mv -f "$merged" "$STATE_DIR/alerted.tsv" || rm -f "$merged"
         rm -f "$kf"
         return 1
     fi
-    mv -f "$kf" "$STATE_DIR/alerted.tsv"
+    mv -f "$kf" "$STATE_DIR/alerted.tsv" || { rm -f "$kf"; return 1; }
     return 0
 )
 

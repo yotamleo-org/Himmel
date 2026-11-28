@@ -396,7 +396,7 @@ export const AFK_SUDO_CONFIG ="/etc/himmel/afk-sudo.json";
 export function noticeChatFromConfig(path = AFK_SUDO_CONFIG): number | null {
   try {
     const n = JSON.parse(readFileSync(path, "utf8")).notice_chat_id;
-    return typeof n === "number" && Number.isSafeInteger(n) && n < 0 && /^-[1-9][0-9]{0,15}$/.test(String(n)) ? n : null;
+    return typeof n === "number" && Number.isInteger(n) && n < 0 && n >= -1e15 && /^-[1-9][0-9]{0,15}$/.test(String(n)) ? n : null;
   } catch { return null; }
 }
 // The helper's operator id, from its world-readable config; null when unreadable.

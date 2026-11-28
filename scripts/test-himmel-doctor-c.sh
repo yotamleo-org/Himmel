@@ -3132,13 +3132,18 @@ if grepq "$out" -F 'WARN C118-sudo-chat: the sudo chat'"'"'s member count could 
 printf '{"operator_id": 7, "notice_chat_id": "-5333001590"}\n' > "$c118_t/afk.json"
 out="$(c118_run)"
 if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 string id -> WARN, treated as unset"; else fail "C118 string id -> $(printf '%s' "$out" | grep -A1 C118)"; fi
-printf '{"operator_id": 7, "notice_chat_id": -9007199254740992}\n' > "$c118_t/afk.json"
+for bad in -1000000000000001 -9007199254740990.5 -9007199254740992; do
+    printf '{"operator_id": 7, "notice_chat_id": %s}\n' "$bad" > "$c118_t/afk.json"
+    out="$(c118_run)"
+    if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 $bad (past the 10^15 bound or fractional) -> WARN"; else fail "C118 $bad -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+done
+printf '{"operator_id": 7, "notice_chat_id": -1000000000000000}\n' > "$c118_t/afk.json"
+printf 'result=members chat=-1000000000000000 count=2\n' > "$c118_t/answer"
 out="$(c118_run)"
-if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 -9007199254740992 (past the safe-integer bound) -> WARN"; else fail "C118 past the bound -> $(printf '%s' "$out" | grep -A1 C118)"; fi
-printf '{"operator_id": 7, "notice_chat_id": -9007199254740991}\n' > "$c118_t/afk.json"
-printf 'result=members chat=-9007199254740991 count=2\n' > "$c118_t/answer"
+if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 -1000000000000000 (the bound itself) is accepted"; else fail "C118 at the bound -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590}{"x"' > "$c118_t/afk.json"
 out="$(c118_run)"
-if grepq "$out" -F 'C118-sudo-chat: the sudo chat has 2 members'; then pass "C118 -9007199254740991 (the bound itself) is accepted"; else fail "C118 at the bound -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 a valid object then malformed JSON -> WARN unverified"; else fail "C118 object then garbage -> $(printf '%s' "$out" | grep -A1 C118)"; fi
 : > "$c118_t/afk.json"
 out="$(c118_run)"
 if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 empty config -> WARN unverified"; else fail "C118 empty config -> $(printf '%s' "$out" | grep -A1 C118)"; fi

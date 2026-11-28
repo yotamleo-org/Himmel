@@ -364,6 +364,16 @@ out=$(req 0); id=$(rid "$out")
 assert_eq "a notice_chat_id written as a string is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
 out=$(approve_in 3 "$id" "$(code 3)" "$OP" "$SUDO_CHAT")
 assert_contains "and an approval from that chat is refused" "result=not-operator" "$out"
+for badnum in -1000000000000001 -9007199254740990.5; do
+    new_root "sudo-chat-bound${badnum#-}"
+    python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$badnum"
+    out=$(req 0); id=$(rid "$out")
+    assert_eq "a notice_chat_id of $badnum is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+done
+new_root sudo-chat-edge
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = json.loads(sys.argv[2]); json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "-1000000000000000"
+out=$(req 0); id=$(rid "$out")
+assert_eq "a notice_chat_id of exactly -10^15 is the sudo chat" "-1000000000000000" "$(tg notice sendMessage chat_id)"
 new_root sudo-chat-unset
 out=$(req 0); id=$(rid "$out")
 assert_eq "with notice_chat_id unset, the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
@@ -631,6 +641,17 @@ rebuilt() {
         cmd) grep '^text=AFK grant abcdefgh, command (unverified, in full): [$] ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, command (unverified, in full): [$] //' | tr -d '\n' ;;
     esac
 }
+chunk_stats() {
+    case "$1" in
+        desc) grep '^text=AFK grant abcdefgh, the agent says (in full): ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, the agent says (in full): //' ;;
+        cmd) grep '^text=AFK grant abcdefgh, command (unverified, in full): [$] ' "$tmp/curl.args.all" | sed 's/^text=AFK grant abcdefgh, command (unverified, in full): [$] //' ;;
+    esac | perl -CSD -ne 'chomp; $n++; $m = length($_) if length($_) > $m; END { print "$n $m" }'
+}
+for kind in desc cmd; do
+    read -r cn cm <<<"$(chunk_stats "$kind")"
+    assert_eq "$kind: the overflow is more than one chunk" 1 "$([ "${cn:-0}" -gt 1 ] && echo 1 || echo 0)"
+    assert_eq "$kind: no overflow chunk is over 3000 characters" 1 "$([ "${cm:-9999}" -le 3000 ] && echo 1 || echo 0)"
+done
 assert_eq "the follow-ups rebuild the whole description exactly" "$HUGE" "$(rebuilt desc)"
 assert_eq "the follow-ups rebuild the whole command exactly" "echo $HUGE" "$(rebuilt cmd)"
 assert_eq "the last curl call is the card, with the Approve button" 1 "$(grep -c 'afk:approve:abcdefgh' "$tmp/curl.args")"
@@ -640,8 +661,24 @@ card_out=$(LC_ALL=C card --card abcdefgh --operator 4242 --session S1 --desc "$M
 assert_eq "a multi-byte description and command under LC_ALL=C: the card is still sent" 0 "$card_rc"
 assert_eq "multi-byte: every message is valid UTF-8, so no chunk cuts a character" 0 "$(grep '^text=' "$tmp/curl.args.all" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
 assert_eq "multi-byte: the card text is valid UTF-8" 0 "$(card_text | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; echo $?)"
+for kind in desc cmd; do
+    read -r cn cm <<<"$(chunk_stats "$kind")"
+    assert_eq "multi-byte $kind: more than one chunk, none over 3000 characters" 1 "$([ "${cn:-0}" -gt 1 ] && [ "${cm:-9999}" -le 3000 ] && echo 1 || echo 0)"
+done
 assert_eq "multi-byte: the follow-ups rebuild the description exactly" "$MB" "$(rebuilt desc)"
 assert_eq "multi-byte: the follow-ups rebuild the command exactly" "echo $MB" "$(rebuilt cmd)"
+mkdir -p "$tmp/chunkfail"
+real_perl=$(command -v perl)
+cat > "$tmp/chunkfail/perl" <<SH
+#!/bin/sh
+case "\$*" in *'print "\$1\\0"'*) exit 1 ;; esac
+exec $real_perl "\$@"
+SH
+chmod +x "$tmp/chunkfail/perl"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(PATH="$tmp/chunkfail:$PATH" card --card abcdefgh --operator 4242 --session S1 --desc "$HUGE" --cmd "echo $HUGE"); card_rc=$?
+assert_eq "a failing chunker fails the request visibly: --card exits 5" 5 "$card_rc"
+assert_eq "and no card claiming the full text was sent above goes out" 0 "$(grep -c 'afk:approve:abcdefgh\|the full text is in the messages above' "$tmp/curl.args.all")"
 : > "$tmp/curl.args"
 card_out=$(card --card abcdefgh --operator 4242 --session S1 --desc $'first line\nsecond line SECONDLINE' --cmd $'echo one\necho TWOLINE'); card_rc=$?
 text=$(card_text)
