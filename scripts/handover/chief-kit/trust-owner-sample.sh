@@ -89,7 +89,7 @@ docs=""
 if [ "${#manifests[@]}" -eq 0 ]; then
     unknown+=("manifests")
 else
-    docs="$(jq -r 'if ((.workers // .legs) | type) == "array" then (.workers // .legs)[] | .doc? // empty else error("rows") end' "${manifests[@]}" 2>/dev/null | sort -u)" || unknown+=("manifests")  # swallow-ok: a jq failure is the UNKNOWN manifests answer
+    docs="$(jq -r 'if (.workers | type) == "array" then .workers[] | .doc? // empty else error("rows") end' "${manifests[@]}" 2>/dev/null | sort -u)" || unknown+=("manifests")  # swallow-ok: a jq failure is the UNKNOWN manifests answer
 fi
 [ -r "$bucket/cloud-sessions.tsv" ] || unknown+=("cloud-sessions")
 sess_ok=0
@@ -207,7 +207,7 @@ for ln in os.environ['SO_PROOFS'].split('\n'):
 for mf in sorted(glob.glob(os.path.join(bucket, '*.fleet.json'))):
     with open(mf, encoding='utf-8') as fh:
         mdoc = json.load(fh)
-    rows = mdoc.get('workers') or mdoc.get('legs') or []
+    rows = mdoc.get('workers') or []
     for w in rows:
         doc = w.get('doc') or ''
         keys = set((w.get('attempt') or {}).get('keys') or [])

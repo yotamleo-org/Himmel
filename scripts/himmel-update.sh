@@ -1135,6 +1135,20 @@ report_pending_migrations() {
             done
         ' _ "$ROOT" 2>/dev/null || true
 
+        # shellcheck disable=SC2016 # Expansion belongs to the bounded child shell.
+        "$_TIMEOUT_BIN" -k 1 10 bash -c '
+            helper="$1/scripts/lib/handover-path.sh"
+            script="$1/scripts/setup/migrate-renamed-names.py"
+            [ -r "$helper" ] && [ -r "$script" ] && command -v python3 >/dev/null 2>&1 || exit 0
+            . "$helper" # read-sink-ok: path is built from the checkout ROOT, not operator input
+            state=$(handover_root) || exit 0
+            [ -d "$state" ] || exit 0
+            n=$(find "$state" -name "*.fleet.json" -type f -exec python3 -I "$script" --check {} + | wc -l | tr -d " ")
+            [ "$n" -gt 0 ] || exit 0
+            printf "renamed-names migration needed: %s fleet manifests under %s; preview: find %q -name %q -type f -exec python3 -I %q --dry-run {} +\n" \
+                "$n" "$state" "$state" "*.fleet.json" "$script"
+        ' _ "$ROOT" 2>/dev/null || true
+
         local vault="${LUNA_VAULT_PATH:-}"
         local script="$ROOT/marketplace/plugins/obsidian-triage/tools/migrate-clip-lifecycle.mjs"
         [ -n "$vault" ] && [ -r "$vault" ] && [ -x "$vault" ] && [ -r "$script" ] || exit 0

@@ -94,7 +94,7 @@ const eligibleFingerprint = (eligible) => eligible && typeof eligible === 'objec
 const ROLE_OF = { chief: 'chief', 'chief-relay': 'chief-relay', 'worker-impl': 'worker', 'worker-bus': 'worker', 'worker-vm': 'worker',
   'worker-e2e': 'worker', design: 'worker', 'lane-impl': 'worker', code: 'worker', 'code-ui': 'worker', 'lane-content': 'worker',
   'console-judge': 'judge', 'release-manager': 'release-manager', 'lane-review': 'critic', user: 'interactive',
-  console: 'chief', 'console-relay': 'chief-relay', 'leg-impl': 'worker', 'leg-bus': 'worker', 'worker-docs': 'worker', 'worker-eval': 'worker' };
+  'worker-docs': 'worker', 'worker-eval': 'worker' };
 export const TEAMS = ['chief', 'chief-relay', 'worker', 'judge', 'release-manager', 'critic', 'interactive', 'other'];
 export const teamOf = (profile) => Object.hasOwn(ROLE_OF, profile) ? ROLE_OF[profile] : /^design-[a-z0-9-]+$/.test(profile) ? 'worker' : 'other';
 function addTiming(raw, row) {

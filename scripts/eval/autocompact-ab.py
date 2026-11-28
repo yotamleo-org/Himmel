@@ -308,9 +308,9 @@ def main():
         try:
             mdata = json.load(open(mf))
             mworkers = mdata.get("workers")
-            if mworkers is None and "legs" in mdata:
-                raise ValueError("manifest carries the pre-rename legs array")
-            for worker in mworkers or []:
+            if not isinstance(mworkers, list):
+                raise ValueError("manifest has no workers array")
+            for worker in mworkers:
                 workers.append((worker.get("doc"), worker.get("arm")))
         except (OSError, ValueError) as e:
             print("autocompact-ab: unreadable manifest %s: %s" % (mf, e), file=sys.stderr)

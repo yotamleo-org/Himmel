@@ -4098,9 +4098,8 @@ manifest(chain % '16C', rows('wrapped', 'halted', 'live', 'stale', 'unknown'))
 manifest(chain % '16A', rows('wrapped', 'halted', 'live', 'stale', 'unknown', pending=('pending',)))
 manifest(chain % '15A', rows('wrapped', 'halted', 'live', 'stale', 'unknown', pending=('rereg', 'refused')))
 manifest('HIMMEL-nextleg-2026-11-17A-other-chief.fleet.json', rows('wrapped', 'live'))
-# a manifest still written with the pre-rename array: the docs only it names are answered the same way
 with open(os.path.join(bucket, chain % '15B'), 'w') as stream:
-    json.dump({'schema': 1, 'legs': rows('legs_live', 'legs_wrapped'), 'control': control}, stream)
+    json.dump({'schema': 1, 'workers': rows('legs_live', 'legs_wrapped'), 'control': control}, stream)
 attempts = {}
 for key, phase in (('pending', 'pending'), ('committed', 'committed'), ('attempt_unknown', 'unknown')):
     attempts['a-' + key] = dict(attempt_id='a-' + key, phase=phase, doc=D[key], name=os.path.basename(D[key])[:-3])
@@ -4854,12 +4853,10 @@ done
 ow_sbdir sb6x; printf '{"schema":1,"workers":[]}\n' > "$OW_SIB"; ow_sbnone SB6.ctl
 ow_sbdir sb7x; ow_doc "$OW_SD/$KP-63-N17-legs.md" "- 10:00 LIVE - started"
 printf '{"schema":1,"legs":[{"doc":"%s/'"$KP"'-63-N17-legs.md","label":"N17"}]}\n' "$OW_SD" > "$OW_SIB"
-ow_go2 --why --workers-from "$OW_OWN"
-lacks "9335 SB7.ctl: a legs-only sibling passes the guard" "$OW_OUT" "malformed"
-lacks "9335 SB7.ctl: the reader read the legs row, so its ticket is held" "$OW_OUT" "RESUME${TAB}$KP-63"
+ow_sbn2 SB7.ctl malformed
 
 ow_sbdir sb8
-for ow_body in '"workers":[],"legs":"x"' '"workers":[],"legs":{}' '"workers":[],"legs":null' '"workers":"x"' '"workers":7'; do
+for ow_body in '"workers":"x"' '"workers":7' '"watch":[]'; do
     printf '{"schema":1,%s}\n' "$ow_body" > "$OW_SIB"; ow_sbn2 SB8 malformed
 done
 ow_sbdir sb8x; printf '{"schema":1,"workers":[],"legs":[]}\n' > "$OW_SIB"; ow_sbnone SB8.ctl

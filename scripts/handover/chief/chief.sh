@@ -128,9 +128,7 @@ next appends the outgoing shift's load row to the bucket's load record
 chief-kit/chief-load-report.py <bucket> prints tokens per live worker-hour and T(N) from it.
 --name on next selects which supervisor-session succession to continue; defaults to the name
 implied by --doc's own basename when --doc is given and --name is not,
-else "chief". A name must be "chief" or end in "-chief"; a pre-rename
-"console" / "*-console" name maps to its chief spelling, and every lookup
-still finds a predecessor doc that carries the console spelling.
+else "chief". A name must be "chief" or end in "-chief".
 --date on next overrides the day used for the successor's own name and
 starts that day's succession at letter A; without --date the successor
 continues the predecessor's own bijective letter sequence (rolling past Z
@@ -240,25 +238,9 @@ render_template() {
 find_free_letter() {
     local l="A"
     while :; do
-        { [ -e "$state_dir/${prefix}-nextleg-${date}${l}-${name}.md" ] || [ -e "$state_dir/${prefix}-nextleg-${date}${l}-${old_name}.md" ]; } || { printf '%s' "$l"; return 0; }
+        [ -e "$state_dir/${prefix}-nextleg-${date}${l}-${name}.md" ] || { printf '%s' "$l"; return 0; }
         l="$(next_letter "$l")" || return 1
     done
-}
-
-chief_name() {
-    case "$1" in
-        console) printf 'chief' ;;
-        *-console) printf '%s-chief' "${1%-console}" ;;
-        *) printf '%s' "$1" ;;
-    esac
-}
-
-console_name() {
-    case "$1" in
-        chief) printf 'console' ;;
-        *-chief) printf '%s-console' "${1%-chief}" ;;
-        *) printf '%s' "$1" ;;
-    esac
 }
 
 console_metadata() {
@@ -272,7 +254,7 @@ bus_probe_out=""
 console_bus_opted_in() {
     local bus_names
     bus_probe_out=""
-    bus_names="$(node "${CHIEF_BUS_PROFILES_MJS:-$HERE/../../lanes/plugin-profiles.mjs}" console --mcp-servers 2>&1)" || { bus_probe_out="$bus_names"; return 2; }
+    bus_names="$(node "${CHIEF_BUS_PROFILES_MJS:-$HERE/../../lanes/plugin-profiles.mjs}" chief --mcp-servers 2>&1)" || { bus_probe_out="$bus_names"; return 2; }
     case "$bus_names" in
         *'"himmel-bus"'*) return 0 ;;
     esac
@@ -576,8 +558,7 @@ repoint_resume_rows() {
         [ -f "$doc" ] && [ -f "$sib" ] && [ "$sib" -nt "$doc" ] || continue
         [ -z "$(worker_tail_status "$doc")" ] && [ -n "$(worker_tail_status "$sib")" ] || continue
         cur="$(printf '%s\n' "$cur" | jq --arg d "$doc" --arg s "$sib" --arg l "$(worker_label "$sib")" \
-            '(if has("workers") then "workers" else "legs" end) as $k
-             | .[$k] |= map(if (type == "object") and .doc == $d then .doc = $s | .label = $l else . end)')" \
+            '.workers |= map(if (type == "object") and .doc == $d then .doc = $s | .label = $l else . end)')" \
             || { err "warning: could not re-point $doc to $sib in $m"; return 0; }
         moved=1
     done <<EOF
@@ -713,16 +694,14 @@ fi
 repo="$(resolve_repo)"
 
 if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CHIEF_DOC:-}" ] && [ -z "$BUCKET" ] && [ -z "${CHIEF_BUCKET:-}" ] && [ -z "$PREFIX" ]; then
-    _auto_name="$(chief_name "$(slugify "$NAME")")"
-    _auto_old="$(console_name "$_auto_name")"
+    _auto_name="$(slugify "$NAME")"
     if [ -n "$_auto_name" ]; then
         _auto_newest="" _auto_newest_key=""
-        for _auto_cand in "$root/$slug/"*/*"-nextleg-"*"-${_auto_name}.md" "$root/$slug/"*/*"-nextleg-"*"-${_auto_old}.md"; do
+        for _auto_cand in "$root/$slug/"*/*"-nextleg-"*"-${_auto_name}.md"; do
             [ -f "$_auto_cand" ] || continue
             _auto_base="${_auto_cand##*/}"
             _auto_stem="${_auto_base%.md}"
             _auto_prefix_part="${_auto_stem%-"$_auto_name"}"
-            [ "$_auto_prefix_part" = "$_auto_stem" ] && _auto_prefix_part="${_auto_stem%-"$_auto_old"}"
             [ "$_auto_prefix_part" = "$_auto_stem" ] && continue
             if [[ "$_auto_prefix_part" =~ ^[A-Z0-9]+-nextleg-([0-9]{4}-[0-9]{2}-[0-9]{2})([A-Z]{1,2})$ ]]; then
                 _auto_cdate="${BASH_REMATCH[1]}"
@@ -752,7 +731,7 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CH
                 fi
             done
             if [ -n "$_auto_newer" ]; then
-                err "the newest nextleg doc under $root/$slug is not named '$_auto_name' (or '$_auto_old'), so a bare next would take an older chain; pass --name or --doc. Newer candidates:"
+                err "the newest nextleg doc under $root/$slug is not named '$_auto_name', so a bare next would take an older chain; pass --name or --doc. Newer candidates:"
                 printf '%s' "$_auto_newer" | sort -r | head -n 5 | sed 's/^[^ ]* /  /' >&2
                 exit 1
             fi
@@ -760,7 +739,7 @@ if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ] && [ -z "$DOC_ARG" ] && [ -z "${CH
         [ -n "$_auto_newest" ] && DOC_ARG="$_auto_newest"
         unset _auto_cand _auto_base _auto_stem _auto_prefix_part _auto_cdate _auto_cletter _auto_key _auto_newest _auto_newest_key _auto_newer
     fi
-    unset _auto_name _auto_old
+    unset _auto_name
 fi
 
 if [ "$CMD" = next ] && [ -z "$PROJECT_ARG" ]; then
@@ -933,14 +912,12 @@ if [ -z "$name" ]; then
     err "--name resolved to an empty slug (got '$NAME')"
     exit 1
 fi
-name="$(chief_name "$name")"
 case "$name" in
     chief|*-chief) ;;
     *)
         err "--name '$NAME' (slug '$name') must be 'chief' or end in '-chief' (the chief guards key on that suffix)"
         exit 1 ;;
 esac
-old_name="$(console_name "$name")"
 date="$(date +%F)"
 successor_date="$date"
 if [ "$DATE_GIVEN" -eq 1 ]; then
@@ -1192,10 +1169,6 @@ cmd_new() {
     local letter="A" doc create_error claimed=0
     set -C
     while :; do
-        if [ -e "$state_dir/${prefix}-nextleg-${date}${letter}-${old_name}.md" ]; then
-            letter="$(next_letter "$letter")" || break
-            continue
-        fi
         doc="$state_dir/${prefix}-nextleg-${date}${letter}-${name}.md"
         if create_error="$( { : > "$doc"; } 2>&1 )"; then
             claimed=1
@@ -1285,12 +1258,11 @@ resolve_predecessor() {
         return 0
     fi
     local cand best_cand="" best_val=0 base stem letter_part val
-    for cand in "$state_dir/${prefix}-nextleg-${date}"*"-${name}.md" "$state_dir/${prefix}-nextleg-${date}"*"-${old_name}.md"; do
+    for cand in "$state_dir/${prefix}-nextleg-${date}"*"-${name}.md"; do
         [ -f "$cand" ] || continue
         base="$(basename "$cand")"
         stem="${base%.md}"
         letter_part="${stem%-"$name"}"
-        [ "$letter_part" = "$stem" ] && letter_part="${stem%-"$old_name"}"
         [ "$letter_part" = "$stem" ] && continue
         letter_part="${letter_part#"${prefix}-nextleg-${date}"}"
         case "$letter_part" in
@@ -1305,12 +1277,11 @@ resolve_predecessor() {
     done
     [ -n "$best_cand" ] && { printf '%s' "$best_cand"; return 0; }
     local newest="" newest_key="" prefix_part cdate cletter key
-    for cand in "$state_dir/${prefix}-nextleg-"*"-${name}.md" "$state_dir/${prefix}-nextleg-"*"-${old_name}.md"; do
+    for cand in "$state_dir/${prefix}-nextleg-"*"-${name}.md"; do
         [ -f "$cand" ] || continue
         base="$(basename "$cand")"
         stem="${base%.md}"
         prefix_part="${stem%-"$name"}"
-        [ "$prefix_part" = "$stem" ] && prefix_part="${stem%-"$old_name"}"
         [ "$prefix_part" = "$stem" ] && continue
         if [[ "$prefix_part" =~ ^.*-nextleg-([0-9]{4}-[0-9]{2}-[0-9]{2})([A-Z]{1,2})$ ]]; then
             cdate="${BASH_REMATCH[1]}"
@@ -1814,7 +1785,7 @@ carried_residual_must() {
 }
 
 seeded_live_field() {
-    printf '%s\n' "$1" | awk -v k="$2:" -v block="$({ [ "$2" = legs ] || [ "$2" = workers ]; } && echo 1)" '
+    printf '%s\n' "$1" | awk -v k="$2:" -v block="$([ "$2" = workers ] && echo 1)" '
         !f && index($0, k) == 1 { f = 1; sub(/^[^:]*:[[:space:]]*/, ""); print; if (!block) exit; next }
         f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { exit }
         f { print }
@@ -2089,7 +2060,7 @@ EOF
             && mv -f "$moved.tmp" "$moved" \
             && out="$(jq --arg d "$docs" --slurpfile n "$pend" 'def resume: sub("\\.md$"; "-RESUME.md");
                 ($d | split("\n")) as $c | $n[0].workers as $p
-                | .workers = [(.workers // .legs)[] | . as $r
+                | .workers = [.workers[] | . as $r
                     | if type != "object" then $r
                       else ($r.doc | resume) as $o
                       | (first($p[] | select(.doc == $r.doc))
@@ -2098,8 +2069,7 @@ EOF
                              else $r end))
                       end]
                 | [.workers[] | objects | .doc] as $s
-                | .workers += [$p[] | .doc as $x | select((any($c[]; . == $x) or any($s[]; . == $x or resume == $x)) | not)]
-                | del(.legs)' "$staged")" \
+                | .workers += [$p[] | .doc as $x | select((any($c[]; . == $x) or any($s[]; . == $x or resume == $x)) | not)]' "$staged")" \
             && printf '%s\n' "$out" > "$staged"; }; then
             rm -f "$pend.tmp" "$moved.tmp"
             err "could not save the outgoing rows of $pred to $moved; nothing was moved"
@@ -2127,7 +2097,7 @@ EOF
 
 drop_listed_rows() {
     local out
-    out="$(jq --slurpfile l "$2" '($l[0].workers // $l[0].legs // [] | map(.doc?)) as $has | .workers |= map(select(.doc as $x | any($has[]; . == $x) | not))' "$1")" \
+    out="$(jq --slurpfile l "$2" '($l[0].workers // [] | map(.doc?)) as $has | .workers |= map(select(.doc as $x | any($has[]; . == $x) | not))' "$1")" \
         && printf '%s\n' "$out" > "$1.tmp" && mv -f "$1.tmp" "$1"
 }
 
@@ -2385,8 +2355,8 @@ seed_live_fields() {
     SL_last_GO="$new_go" SL_acked="$(seeded_live_field "$live" acked)" awk '
         $0 == "## Live state" { f = 1; print; next }
         f && /^## / { f = 0 }
-        f && /^(workers|legs|queue|last GO|acked): </ {
-            name = substr($0, 1, index($0, ":") - 1); v = ENVIRON["SL_" (name == "last GO" ? "last_GO" : (name == "legs" ? "workers" : name))]
+        f && /^(workers|queue|last GO|acked): </ {
+            name = substr($0, 1, index($0, ":") - 1); v = ENVIRON["SL_" (name == "last GO" ? "last_GO" : name)]
             if (v != "") { print name ": " v; next }
         }
         { print }' "$doc" > "$doc.seed" || { rm -f "$doc.seed"; err "could not seed the Live state into $doc"; exit 1; }
@@ -2485,7 +2455,7 @@ cmd_next() {
     CHIEF_BUS_PREDECESSOR="$predecessor_stem"
     if [[ "$predecessor_stem" =~ ^[A-Z0-9]+-nextleg-[0-9]{4}-[0-9]{2}-[0-9]{2}([A-Z]{1,2})-(.+)$ ]]; then
         predecessor_letter="${BASH_REMATCH[1]}"
-        [ "$(chief_name "${BASH_REMATCH[2]}")" = "$name" ] || CHAIN_RENAMED=1
+        [ "${BASH_REMATCH[2]}" = "$name" ] || CHAIN_RENAMED=1
     else
         err "cannot parse predecessor doc name '$predecessor_base' (expected <prefix>-nextleg-<date><letter>-<name>.md)"
         exit 1
@@ -2542,11 +2512,6 @@ cmd_next() {
 
     mkdir -p "$state_dir"
     seed_standing_rules
-    local legacy_doc="$state_dir/${prefix}-nextleg-${successor_date}${successor_letter}-${old_name}.md"
-    if [ -e "$legacy_doc" ]; then
-        err "successor letter ${successor_letter} is already held by $legacy_doc, refusing to claim it twice"
-        exit 1
-    fi
     set -C
     if ! : 2>/dev/null > "$doc"; then
         set +C
@@ -2573,7 +2538,7 @@ cmd_next() {
             kept_from="$(jq -r '.carried_from // empty' "$successor_manifest")" || { err "cannot read the leftover $successor_manifest; move it aside and run next again"; exit 1; }
         fi
         if [ "$kept_from" = "$predecessor_manifest" ]; then
-            if carried="$(jq --slurpfile e "$successor_manifest" '(.workers // .legs // []) as $w | .workers = $w + [($e[0].workers // $e[0].legs // [])[] | select(.doc as $x | any($w[]; .doc == $x) | not)] | del(.legs)' "$staged_manifest")"; then
+            if carried="$(jq --slurpfile e "$successor_manifest" '(.workers // []) as $w | .workers = $w + [($e[0].workers // [])[] | select(.doc as $x | any($w[]; .doc == $x) | not)]' "$staged_manifest")"; then
                 printf '%s\n' "$carried" > "$staged_manifest"
             else
                 err "could not keep the rows of $successor_manifest"; exit 1

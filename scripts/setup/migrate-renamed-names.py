@@ -3,7 +3,10 @@
 
   migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE...
 
-A settings file (*.json) has every slice W `path` row rewritten in its hook commands: an old script or hook
+A fleet manifest (*.fleet.json) has its pre-rename worker array renamed to `workers`, rows and key order kept;
+one that already carries `workers` loses the old array, which no reader took over `workers`. --apply rewrites a
+manifest under its own lock (<manifest>.lock, the one fleet-manifest.sh takes) and skips one whose lock is a link.
+Any other *.json FILE is a settings file: every slice W `path` row is rewritten in its hook commands: an old script or hook
 path becomes its new path, matched as a whole path run (the rule of move-renamed-dirs.sh). A permissions rule
 naming an old path stays and gains the renamed rule beside it. A script name the registry marks for
 removal (remove-at X) whose file is gone from this checkout is renamed the same way. Any other FILE is an env file: a line
@@ -14,6 +17,7 @@ that assigns an old slice W `env` name (`NAME=` or `export NAME=`) is renamed to
 A missing FILE is skipped. Exit 0 done or nothing pending, 1 --check found work, 2 usage or a bad registry.
 """
 import difflib
+import fcntl
 import json
 import os
 import re
@@ -23,6 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT_EXT = (".sh", ".ts", ".mjs", ".js", ".py")
 SKIP_DIRS = {"fixtures", "node_modules", "testdata", "dist", ".git"}
+OLD_ROWS_KEY = "legs"  # old-term-ok: the pre-rename fleet manifest key this migration rewrites
 
 
 def live_names(root):
@@ -107,6 +112,19 @@ def rewrite_settings(text, paths):
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n" if n else text), n
 
 
+def rewrite_manifest(text):
+    data = json.loads(text)
+    if not isinstance(data, dict) or OLD_ROWS_KEY not in data:
+        return text, 0
+    out = {}
+    for k, v in data.items():
+        if k != OLD_ROWS_KEY:
+            out[k] = v
+        elif "workers" not in data:
+            out["workers"] = v
+    return json.dumps(out, indent=2, ensure_ascii=False) + "\n", 1
+
+
 def rewrite_env(text, envs):
     n = 0
     for old, new in envs:
@@ -145,26 +163,44 @@ def main(argv):
     for f in files:
         if not os.path.isfile(f) or os.path.islink(f):
             continue
-        with open(f, encoding="utf-8") as fh:
-            before = fh.read()
-        try:
-            after, n = (rewrite_settings(before, paths) if f.endswith(".json") else rewrite_env(before, envs))
-        except ValueError as e:
-            print(f"migrate-renamed-names: {f}: not valid JSON ({e}); skipped", file=sys.stderr)
+        locked = f.endswith(".fleet.json") and mode == "apply"
+        if locked and os.path.islink(f + ".lock"):
+            print(f"migrate-renamed-names: {f}: its lock is a link; skipped", file=sys.stderr)
             continue
-        if not n:
-            continue
-        pending = 1
-        if mode == "check":
-            print(f"{n}\t{f}")
-        elif mode == "dry-run":
-            sys.stdout.writelines(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f, f + " (renamed)"))
-        else:
-            shutil.copy2(f, f + ".bak-renamed-names")
-            with open(f, "w", encoding="utf-8") as fh:
-                fh.write(after)
-            print(f"rewrote {n} old names in {f} (backup {f}.bak-renamed-names)")
+        with open(f + ".lock", "a") if locked else open(os.devnull) as lock:
+            if locked:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            pending |= migrate_file(f, mode, paths, envs)
     return 1 if (mode == "check" and pending) else 0
+
+
+def migrate_file(f, mode, paths, envs):
+    with open(f, encoding="utf-8") as fh:
+        before = fh.read()
+    try:
+        if f.endswith(".fleet.json"):
+            after, n = rewrite_manifest(before)
+        elif f.endswith(".json"):
+            after, n = rewrite_settings(before, paths)
+        else:
+            after, n = rewrite_env(before, envs)
+    except ValueError as e:
+        print(f"migrate-renamed-names: {f}: not valid JSON ({e}); skipped", file=sys.stderr)
+        return 0
+    if not n:
+        return 0
+    if mode == "check":
+        print(f"{n}\t{f}")
+    elif mode == "dry-run":
+        sys.stdout.writelines(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f, f + " (renamed)"))
+    else:
+        shutil.copy2(f, f + ".bak-renamed-names")
+        with open(f + ".tmp-renamed-names", "w", encoding="utf-8") as fh:
+            fh.write(after)
+        shutil.copymode(f, f + ".tmp-renamed-names")
+        os.replace(f + ".tmp-renamed-names", f)
+        print(f"rewrote {n} old names in {f} (backup {f}.bak-renamed-names)")
+    return 1
 
 
 if __name__ == "__main__":

@@ -221,8 +221,6 @@ def manifest_label(manifest, doc):
     except (ValueError, OSError) as e:
         raise Refused(1, "manifest unreadable (%s): %s" % (e, manifest))
     rows = data.get("workers") if isinstance(data, dict) else None
-    if rows is None and isinstance(data, dict):
-        rows = data.get("legs")
     if not isinstance(rows, list):
         raise Refused(1, "manifest is not a fleet manifest: %s" % manifest)
     labels = [r.get("label") for r in rows

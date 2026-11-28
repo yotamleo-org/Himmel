@@ -213,7 +213,7 @@ def resolve(doc, manifest=''):
     candidates = []
     for path in paths:
         data = read(path)
-        rows = data.get('workers', data.get('legs', []))
+        rows = data.get('workers', [])
         if any(row.get('doc') == doc for row in rows):
             candidates.append(path)
     if manifest:
@@ -329,7 +329,7 @@ def owned_rows(manifest):
     """Include unknown ownership even after legacy manifest removal."""
     manifest = Path(manifest)
     data = read(manifest)
-    rows = data.get('workers', data.get('legs', []))
+    rows = data.get('workers', [])
     anchor = manifest.parent / 'fleet-control.json'
     if anchor.exists():
         control = read(anchor)
@@ -899,7 +899,7 @@ def ownership_check(attempts, manifest, doc, name, keys):
     own_row = False
     for sibling in manifest.parent.glob('*.fleet.json'):
         listed = read(sibling)
-        for row in listed.get('workers', []) + listed.get('legs', []):
+        for row in listed.get('workers', []):
             if row.get('registration') != 'pending' and (row.get('doc') == doc or set(worker_keys(row['doc'])) & set(keys)):
                 if sibling.resolve() == manifest.resolve() and row.get('doc') == doc and not row.get('attempt') and unlaunched(doc):
                     own_row = True
@@ -943,7 +943,7 @@ def peer_rows_of(manifest, data):
     rows = []
     for source in {manifest, *manifest.parent.glob('*.fleet.json')}:
         peer = read(source)
-        for row in peer.get('workers', peer.get('legs', [])):
+        for row in peer.get('workers', []):
             rows.append(dict(row, ownership='unverified') if peer.get('control') != data.get('control') else row)
     return rows
 
