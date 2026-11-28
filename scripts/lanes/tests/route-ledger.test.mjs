@@ -141,6 +141,11 @@ test('a pointer longer than the ledger keeps is still recognised as used under a
   const reused = helper(ledger, stepLine(prev), ['--tool-use-id', 'toolu_b', '--session', 's1']);
   assert.equal(reused.status, 1, reused.stdout + reused.stderr);
   assert.equal(ofEvent(ledger, 'step').length, 1);
+  const longId = `toolu_${'x'.repeat(250)}`;
+  const other = legDoc('PROJ-77-N1-b-2026-11-28.md');
+  assert.equal(helper(ledger, stepLine(other), ['--tool-use-id', longId, '--session', 's1']).status, 0);
+  const again = helper(ledger, stepLine(other), ['--tool-use-id', longId, '--session', 's1']);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
 });
 
 test('a forged row opens nothing', () => {
