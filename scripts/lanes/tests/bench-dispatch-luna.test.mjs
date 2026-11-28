@@ -34,8 +34,6 @@ test('dispatch-luna.sh --dry-run prints the launcher argv, env, and cwd without 
   assert.match(out, /DRY-RUN env: CODEX_MODEL=gpt-6-luna CLAUDE_CODE_EFFORT_LEVEL=high/);
   assert.match(out, /DRY-RUN cwd: /);
   assert.match(out, /DRY-RUN stdin: closed/);
-  // Never the telegram claudex worker-spawner path (structural invariant,
-  // spec §2.1-2.2) — the exact substring is defined once, in this test only.
   const spawnerSubstring = ['spawn', 'claudex'].join('-');
   assert.doesNotMatch(out, new RegExp(spawnerSubstring));
 });

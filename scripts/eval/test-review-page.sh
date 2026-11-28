@@ -19,7 +19,6 @@ has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; 
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-review-page: python3 not on PATH"; exit 0; }
 
-# A review-panel series of two runs (same config), one judge-accuracy run, one measured change.
 python3 -I - "$HERE/lib" "$TMP/runs.jsonl" "$TMP/changes.jsonl" <<'PY' || { echo "test-review-page: writing the fixture ledgers failed" >&2; exit 1; }
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -131,7 +130,6 @@ case "$out" in *"Proof first"*) fail "proof first: the old display name is gone"
 has "proof first: the ticket half on its own" "$out" "The ticket was written first: 23 of 120: 19 % (likely between 13 % and 27 %)"
 has "proof first: the RED-then-GREEN half on its own" "$out" "RED then GREEN named in the PR body: 71 of 120: 59 % (likely between 50 % and 68 %)"
 
-# Bottom line: the first section, each eval's headline with its run day.
 bottom="$(printf '%s\n' "$out" | awk '/^## /{n++} n==1')"
 eq "bottom line: the first section" "$(printf '%s\n' "$out" | grep -m1 '^## ')" "## Bottom line"
 has "bottom line: the key-match catch with its run day" "$bottom" "- The codex critic key-matched 3 of 5 labelled target defects: 60 % (likely between 30 % and 90 %), up 20 points since the last run (40 %). Run of 24 Oct 2026."
@@ -187,7 +185,6 @@ has "revision_not_prev_run: the trend is against the previous execution, not the
 has "revision_not_prev_run: a rescore of an older execution stays at that execution's place: the newest run is the later one" "$(revpage rev-old)" "down 30 points since the last run (90 %)"
 case "$(revpage rev-cycle)" in *"since the last run"*) fail "supersession_cycle: a cycle's rows were read as a series";; *) pass "supersession_cycle: the ambiguous execution is set aside, no trend from it";; esac
 
-# CodeRabbit absent from the critic list: the page says it is not measured, never a silent gap.
 python3 -I - "$HERE/lib" "$TMP/codex-only.jsonl" <<'PY' || { echo "test-review-page: writing the codex-only ledger failed" >&2; exit 1; }
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -202,7 +199,6 @@ out2="$(python3 -I "$PAGE" --ledger "$TMP/codex-only.jsonl" --changes "$TMP/abse
 has "CodeRabbit: history reported separately, controlled recall not measured here" "$out2" "CodeRabbit history is reported separately; controlled recall is not measured here"
 has "bottom line: the whole panel's catch when it was scored" "$(printf '%s\n' "$out2" | awk '/^## /{n++} n==1')" "- The whole panel key-matched 4 of 5 labelled target defects"
 
-# A run that scored nothing still shows in the Bottom line, with its run day.
 python3 -I - "$HERE/lib" "$TMP/unscored.jsonl" <<'PY' || { echo "test-review-page: writing the unscored ledger failed" >&2; exit 1; }
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -220,7 +216,6 @@ bottom3="$(python3 -I "$PAGE" --ledger "$TMP/unscored.jsonl" --changes "$TMP/abs
 has "bottom line: an unscored key-match run is not dropped" "$bottom3" "- Labelled target defects (key match): no score in this run. Run of 23 Oct 2026."
 has "bottom line: an unscored proof-first run is not dropped" "$bottom3" "- Proof-first share (self-reported): no score in this run. Run of 25 Oct 2026."
 
-# The answers script: five questions from fixture ledgers, before and after a cut.
 python3 -I - "$HERE/lib" "$TMP/ans-runs.jsonl" "$TMP/cr.jsonl" <<'PY' || { echo "test-review-page: writing the answers fixtures failed" >&2; exit 1; }
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -279,7 +274,6 @@ cp "$TMP/ans-runs.jsonl" "$TMP/ans-partial.jsonl"
 python3 -I "$HERE/decision-158-answers.py" --ledger "$TMP/ans-partial.jsonl" --cr-ledger "$TMP/no-such-cr.jsonl" --record >/dev/null 2>&1; rc=$?
 eq "answers --record with an unreadable CR ledger exits 3" "$rc" "3"
 eq "answers --record with an unreadable CR ledger writes a partial row that names the gap" "$(grep decision-158 "$TMP/ans-partial.jsonl" | tail -n 1 | grep -c '"status":"partial".*coderabbit')" "1"
-# The default CR ledger is found from the script's own checkout, not from the caller's directory (cron runs from $HOME).
 dflt="$(cd "$TMP" && env -u CR_LEDGER python3 -I -c '
 import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("d158", sys.argv[1])
@@ -289,7 +283,6 @@ p = m.default_cr_ledger()
 print("ok" if p and os.path.isabs(p) and os.path.basename(p) == "cr-critic-scores.jsonl" and os.path.isdir(os.path.dirname(p)) else "bad:%s" % p)' "$HERE/decision-158-answers.py" 2>&1)"
 eq "answers: with CR_LEDGER unset and the caller outside any repo, the CR ledger path is still found" "$dflt" "ok"
 
-# No raw field name: no metric or interval key from the fixture rows, no dotted or snake_case identifier.
 leak="$(printf '%s' "$out" | python3 -I -c 'import json, re, sys
 page = sys.stdin.read()
 PAGE_WORDS_THAT_ARE_ALSO_KEYS = {"defects"}
@@ -380,9 +373,6 @@ eq "keep_revert_render: the page spawns no process by any path" "$(grep -cE 'sub
 python3 -I "$PAGE" --ledger "$TMP/runs.jsonl" --changes "$TMP/changes.jsonl" --out "$TMP/page.md" >/dev/null 2>&1
 eq "--out writes the page" "$(head -1 "$TMP/page.md" 2>/dev/null)" "# How good are our reviewers?"
 
-# --panel: the CR ledger's headline, one count per finding. PR b1 raises one claim three times (codex at
-# heads h1 and h2, CodeRabbit at h2) and one other claim; PR b2 has a deferral and two findings with no
-# text on one line; PR b3 was reviewed and drew nothing.
 python3 -I - "$TMP/cr-panel.jsonl" <<'PY' || { echo "test-review-page: writing the panel CR ledger failed" >&2; exit 1; }
 import json, sys
 def fin(br, head, model, fid, line, text, ts, sev="imp"):
@@ -643,7 +633,6 @@ printf '{"taken_at":"2026-11-10T00:00:00Z"}\n' > "$M8/empty-snap.jsonl"
 has "collection_gap_visible: a snapshot with no PR merged in the window says so, never 0 of 0" "$(env -i PATH="$M8/bin" HOME="$M8" "$PY3" -I "$PAGE" --reviewers-only --ledger "$M7/runs.jsonl" --changes "$M7/changes.jsonl" --cr-ledger "$M8/cr.jsonl" --now "$NOW" --expected-prs "$M8/empty-snap.jsonl" 2>&1)" "Capture: no expected PR merged in the window, snapshot as of 10 Nov 2026"
 case "$Z$G" in *SECRET-BODY-TEXT*|*"gh api"*) fail "zero_thread_pr_vs_uncaptured: no review text or receipt reason text reaches the report";; *) pass "zero_thread_pr_vs_uncaptured: no review text or receipt reason text reaches the report";; esac
 
-# The evals page must not tell a reader to run a script that is not in the tree.
 ROOT="$(cd "$HERE/../.." && pwd)"
 python3 -I "$ROOT/scripts/cr/evals-page-gen.py" render --out "$TMP/evals-page.md" >/dev/null 2>&1
 missing=""

@@ -52,18 +52,9 @@ set -uo pipefail
 
 NOTE_PATH="${1:-}"
 TRANSCRIPT_PATH="${2:-}"
-# Optional operator rules/context file: 3rd positional arg, overridden by env
-# CRYSTALLIZE_RULES_FILE (env wins — same precedence as CRYSTALLIZE_MODEL). When
-# set and readable its content is appended to the crystallizer prompt; an
-# unreadable / missing file appends nothing (fail-open, matches the contract).
 RULES_FILE="${CRYSTALLIZE_RULES_FILE:-${3:-}}"
 [ -n "$NOTE_PATH" ] || exit 0
 
-# Recursion guards: the throwaway claude session we spawn must not itself re-fire
-# the session-end hooks. CLAUDE_END_SESSION_WIKI=0 silences end-session-wiki;
-# HIMMEL_WHERE_ARE_WE=0 silences the where-are-we session-end refresh
-# (refresh-where-are-we-on-end.sh) so a crystallizer subsession does
-# not kick off a synchronous jira/gh/git ledger refresh.
 export CLAUDE_END_SESSION_WIKI=0
 export HIMMEL_WHERE_ARE_WE=0
 
@@ -71,7 +62,6 @@ HIMMEL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
 DEFAULT_MODEL="claude-opus-4-8"
 DEFAULT_BUDGET_USD="1.00"
 
-# Backend gate. The one resolver (unknown value -> exit 2, nothing runs).
 # shellcheck source=../lib/llm-backend.sh
 { [ -r "$HIMMEL_ROOT/scripts/lib/llm-backend.sh" ] && . "$HIMMEL_ROOT/scripts/lib/llm-backend.sh"; } 2>/dev/null \
     || { echo "crystallize-note: refusing: scripts/lib/llm-backend.sh is missing -- note untouched" >&2; exit 2; }
@@ -82,8 +72,6 @@ BACKEND="$(llm_backend_resolve "$WANT_BACKEND")" \
     || { echo "crystallize-note: refusing: CRYSTALLIZE_BACKEND='$WANT_BACKEND' is not accepted (claude-cli or claude-api) -- note untouched" >&2; exit 2; }
 case "$BACKEND" in
     claude-api)
-        # Explicit opt-in. A refusal leaves the mechanical note untouched and never falls
-        # back to the subscription. The test override replaces the launcher, not the gate.
         llm_backend_api_ready \
             || { echo "crystallize-note: refusing claude-api: the API lane is off (HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=$LLM_API_ACCOUNTS_TEXT are required; auto is not accepted) -- note untouched, no claude-cli fallback" >&2; exit 2; }
         LAUNCHER="${CRYSTALLIZE_CLAUDE_BIN:-$HIMMEL_ROOT/scripts/api-lane/claude-api.sh}"
@@ -91,7 +79,6 @@ case "$BACKEND" in
             || { echo "crystallize-note: refusing claude-api: $LAUNCHER is missing -- note untouched" >&2; exit 2; }
         ;;
     claude-cli)
-        # The preflight runs just before the launch (below), so a skipped note costs nothing.
         LAUNCHER="${CRYSTALLIZE_CLAUDE_BIN:-$(command -v claude 2>/dev/null)}"
         ;;
     *)
@@ -100,8 +87,6 @@ case "$BACKEND" in
         ;;
 esac
 
-# Concurrency cap — never pile up N full claude processes for N simultaneous
-# session-ends. Best-effort pidfile counting; stale entries are pruned.
 MAX="${CRYSTALLIZE_MAX_CONCURRENCY:-2}"
 PID_DIR="${CRYSTALLIZE_PID_DIR:-${TMPDIR:-/tmp}/himmel-crystallize}"
 mkdir -p "$PID_DIR" 2>/dev/null || true
@@ -118,8 +103,6 @@ done
 [ "$live" -ge "$MAX" ] && exit 0
 MY_PID="$PID_DIR/$$.pid"
 printf '%s' "$$" > "$MY_PID" 2>/dev/null || true
-# SNAP_TMP is the refresh-mode pre-run snapshot, cleaned up here so it never
-# leaks even on early exit.
 SNAP_TMP=""
 # shellcheck disable=SC2317,SC2329  # invoked via trap
 _cleanup() {
@@ -128,8 +111,6 @@ _cleanup() {
 }
 trap _cleanup EXIT
 
-# Retry-read: the live hook may have just written the note via the Obsidian REST
-# API, which flushes to disk asynchronously.
 i=0
 while [ ! -r "$NOTE_PATH" ] && [ "$i" -lt 3 ]; do
     sleep 1
@@ -137,16 +118,9 @@ while [ ! -r "$NOTE_PATH" ] && [ "$i" -lt 3 ]; do
 done
 [ -r "$NOTE_PATH" ] || exit 0
 
-# Already crystallized -> nothing to do, UNLESS refresh (re-consolidation) mode
-# (CRYSTALLIZE_REFRESH=1) deliberately re-runs an already-synthesized note.
 if [ "${CRYSTALLIZE_REFRESH:-}" != "1" ]; then
     grep -q '^crystallized: true$' "$NOTE_PATH" 2>/dev/null && exit 0
 else
-    # Loss-proofing (refresh only): a refresh rewrites PREVIOUSLY-GOOD synthesis,
-    # so a partial/failed claude edit (quota kill, permission-EOF) must never be
-    # accepted as a "refresh". Snapshot the note pre-run; the result is validated
-    # structurally below and restored from this snapshot if it fails. Can't
-    # snapshot -> can't roll back -> don't run (fail-open, note untouched).
     SNAP_TMP="${NOTE_PATH}.snap.$$"
     if ! cp "$NOTE_PATH" "$SNAP_TMP" 2>/dev/null; then
         SNAP_TMP=""
@@ -154,12 +128,8 @@ else
     fi
 fi
 
-# Structural validity of a refreshed note: frontmatter intact (first line is
-# `---` and a second `---` delimiter exists), all four body section headers
-# present, and the Raw Conversation callout the renderer emits
-# (scripts/lib/session-note.sh) still there. Refresh-mode only.
 # shellcheck disable=SC2317,SC2329  # invoked only on the refresh path
-_refresh_valid() { # <note>
+_refresh_valid() {
     [ "$(head -n 1 "$1" 2>/dev/null)" = "---" ] || return 1
     [ "$(grep -c '^---$' "$1" 2>/dev/null)" -ge 2 ] || return 1
     grep -q '^## Summary$' "$1" 2>/dev/null || return 1
@@ -170,23 +140,7 @@ _refresh_valid() { # <note>
     return 0
 }
 
-# The note lives in the luna vault, OUTSIDE the himmel repo. The original
-# crystallizer ran `claude` in HIMMEL_ROOT, but `--permission-mode acceptEdits`
-# only auto-approves edits to files INSIDE the spawned run's workspace — so the
-# out-of-workspace note Edit fell through to a permission prompt, `</dev/null`
-# EOFed it, and the note was left BYTE-UNCHANGED with `crystallized: false`
-# (confirmed by capturing the spawned run's stdout: "each write to
-# the note is waiting on your permission grant"). The stub-based suite masked it
-# because the stub edits the note directly.
-#
-# Fix: put the note's directory in the workspace by running `claude` with
-# cwd = the note's directory (Edit is also pre-granted on the lane). The LLM rewrites only the four body sections;
-# the `crystallized` flag is owned DETERMINISTICALLY by this script, set only
-# when the note body actually changed (T1d) — so a no-op never falsely flags and
-# a real synthesis always does, regardless of what the model touched.
 if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ]; then
-    # Refresh (re-consolidation): the note was already synthesized. CONSOLIDATE —
-    # update/extend the four sections, preserving prior synthesis still correct.
     PROMPT="You are re-consolidating an already-synthesized Claude Code session note for an Obsidian vault.
 Read the session transcript at: ${TRANSCRIPT_PATH}
 Read the note at: ${NOTE_PATH}
@@ -238,13 +192,8 @@ finishing the required sections above. It is checked later by a lean-invoke
 validation pass (scripts/lessons/validate-lesson.mjs --capture), not at capture time."
 fi
 
-# Operator rules/context injection: when a readable rules file was supplied,
-# append its content as a clearly delimited block. Unreadable / missing / empty
-# -> append nothing (fail-open). Trim whitespace before the emptiness guard
-# so whitespace-only files are skipped.
 if [ -n "$RULES_FILE" ] && [ -r "$RULES_FILE" ]; then
     _rules_content="$(cat "$RULES_FILE" 2>/dev/null)"
-    # Trim whitespace (spaces, tabs, newlines) before the emptiness check
     _rules_trimmed="${_rules_content//[$'\t\r\n ']/}"
     if [ -n "$_rules_trimmed" ]; then
         PROMPT="$PROMPT
@@ -260,24 +209,18 @@ MODEL="${CRYSTALLIZE_MODEL:-$DEFAULT_MODEL}"
 BUDGET_USD="${CRYSTALLIZE_MAX_BUDGET_USD:-$DEFAULT_BUDGET_USD}"
 NOTE_DIR="$(cd "$(dirname "$NOTE_PATH")" 2>/dev/null && pwd)"
 
-# Pre-hash: the edit-confirmed flag-set keys off whether the body actually moved.
 _hash() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{print $1}'; }
 HASH_BEFORE="$(_hash "$NOTE_PATH")"
 
-# The API lane removes the other credential sources itself and pins its own endpoint.
-# It allows no --add-dir or --settings: the transcript is read through the granted Read
-# tool, and Read,Edit are the only tools (hooks are off on the lane, so a Bash grant
-# would be unguarded). Subshell function: its `exit 0` ends only the launch.
 launch_api_lane() {
     cd "$NOTE_DIR" 2>/dev/null || exit 0
+    # launch-profile-ok: the API lane pins its own endpoint, allows no --settings, tools Read,Edit only
     CRYSTALLIZE_NOTE="$NOTE_PATH" CRYSTALLIZE_TRANSCRIPT="$TRANSCRIPT_PATH" \
         HIMMEL_API_TOOLS=Read,Edit HIMMEL_API_KIND=bulk \
         bash "$LAUNCHER" -p "$PROMPT" --model "$MODEL" \
         --permission-mode acceptEdits --max-budget-usd "$BUDGET_USD" </dev/null >/dev/null
 }
 
-# The bank preflight, pinned to the native bank (the subscription this call draws on)
-# whatever lane the session runs in, as scripts/api-lane/claude-api.sh pins its own.
 crystallize_preflight() {
     if [ -n "${CRYSTALLIZE_PREFLIGHT_CMD:-}" ]; then
         env -u ANTHROPIC_API_KEY "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
@@ -292,12 +235,6 @@ crystallize_preflight() {
     fi
 }
 
-# The subscription launch. Native auth only: the pin removes every ANTHROPIC_* and
-# CLAUDE_CODE_USE_* variable and the launch is gated on a keyword-only test that none
-# survives (the native-auth-pin.sh LAUNCH GATE). Tools are Read,Edit only (no Bash),
-# the permission mode is explicit, stdout is the JSON result, and a deadline bounds it.
-# The exit code and an is_error result are reported on stderr; the hash comparison
-# below decides the flag. Subshell function.
 launch_subscription() {
     cd "$NOTE_DIR" 2>/dev/null || exit 0
     # shellcheck source=../lib/native-auth-pin.sh
@@ -309,8 +246,6 @@ launch_subscription() {
     for v in $(compgen -e); do
         case "$v" in
             CLAUDE_CODE_OAUTH_TOKEN) ;;
-            # the calling session's markers, plugin toggles and API-lane variables stay out of a child that reads untrusted transcripts
-            # CLAUDE_CONFIG_DIR too: the preflight read the native bank, so the call must spend that login, not another directory's
             CLAUDECODE|AI_AGENT|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_JOB_DIR|CLAUDE_CONFIG_DIR|CLAUDE_CODE_*|HIMMEL_API_*|LQ_API_*) unset "$v" ;;
         esac
     done
@@ -353,19 +288,8 @@ else
     ( launch_api_lane ) || true
 fi
 
-# Edit-confirmed flag-set (T1d): only stamp crystallized:true when the note body
-# actually changed. A failed/no-op run leaves the note byte-unchanged and the
-# flag stays false; a real synthesis always flips it, with a deterministic UTC
-# timestamp this script owns (CRYSTALLIZE_NOW overridable for hermetic tests).
 HASH_AFTER="$(_hash "$NOTE_PATH")"
-# Both hashes must be measurable (errs toward leaving the flag false when a hash
-# can't be taken — never fabricates a crystallized:true).
 if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_AFTER" ]; then
-    # Refresh loss-proofing: a changed-but-structurally-broken result (truncated
-    # note, lost frontmatter/sections — the shape of a half-applied edit) is
-    # ROLLED BACK to the pre-run snapshot and NOT re-stamped. The note ends
-    # byte-identical to before, so a hash-based caller naturally counts a skip.
-    # Non-refresh runs are untouched by this branch (no snapshot exists).
     if [ "${CRYSTALLIZE_REFRESH:-}" = "1" ] && ! _refresh_valid "$NOTE_PATH"; then
         if [ -n "$SNAP_TMP" ] && [ -r "$SNAP_TMP" ]; then
             # prim-ok: rollback reuses the saved inode when no space remains for atomic_write's extra copy.

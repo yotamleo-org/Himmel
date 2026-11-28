@@ -18,13 +18,11 @@ FX="$HERE/fixtures"
 REPO="$(cd "$HERE/../../.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/worker-digest-test.XXXXXX")" || { echo "test-worker-digest: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# No case reads this checkout's real hook-chain logs: both point at an absent file unless a case overrides them.
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/no-chain-skips.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$TMP/no-chain-runs.jsonl"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
-# absent: grep found no match (status 1); a grep error (status 2) is not proof of absence.
 absent() { grep -q "$@"; [ $? = 1 ]; }
 
 SID=4670c1a5-0000-4000-8000-000000000001
@@ -54,9 +52,7 @@ check "per-tool calls sum to the session total and unknown lane never comes from
 check "per-tool failures exclude text reports and grep no-match" 'jq -e ".metrics.tool_failures_by_tool.Edit == 1 and .metrics.tool_failures_by_tool.mcp__qmd__query == 1" "$TMP/classes.json" >/dev/null'
 
 echo "2. classifier sub-class: ledger, then the journal bracket against the fixed list"
-# The fixture's ledger row and journal bracket for toolu_c1 share one category, so a broken ledger join
-# would still pass via the bracket fallback. Rewrite the bracket to another listed category; the ledger's must win.
-mkdir -p "$TMP/lw"  # the digest keys the ledger by the journal basename, so the copy keeps "$SID.jsonl"
+mkdir -p "$TMP/lw"
 sed 's/Reason: \[Merge Without Review\]\./Reason: [Security Weaken]./' "$TMP/$SID.jsonl" >"$TMP/lw/$SID.jsonl"
 digest "$TMP/lw/$SID.jsonl" >"$TMP/ledger-wins.json" 2>/dev/null || bad "the ledger-priority digest exits 0"
 check "a ledger row with a listed category keys it" '[ "$(grep -c "Reason: \[Security Weaken\]" "$TMP/lw/$SID.jsonl")" = 1 ] && [ "$(jq -c "[.failures[] | select(.class | startswith(\"denied/classifier:\")) | [.class, .tool_call_ids]] | map(select(.[1] | index(\"toolu_c1\")))" "$TMP/ledger-wins.json")" = "[[\"denied/classifier:merge-without-review\",[\"toolu_c1\"]]]" ]'
@@ -87,16 +83,12 @@ check "the canary fixture carries the canary" '[ "$(grep -c CANARY4670zq "$FX/ca
 digest "$TMP/$SID.c.jsonl" >"$TMP/canary.json" 2>"$TMP/canary.err" || bad "the canary digest exits 0"
 check "the canary digest is non-empty" 'jq -e ".failures | length > 10" "$TMP/canary.json" >/dev/null'
 check "the canary appears nowhere in the digest or its stderr" 'absent CANARY4670zq "$TMP/canary.json" "$TMP/canary.err"'
-# input_head and the raw reason_tag never leave the host. The digest maps reason_tag onto the closed
-# category list (slugged); every row here also carries input_head, and the off-list tag is a canary.
 jq -c '. + {input_head: "IHEAD4670zq"} | if .reason_tag == "unknown" then .reason_tag = "RTAG4670zq" else . end' "$FX/classifier-denials.jsonl" >"$TMP/egress-ledger.jsonl"
 bun "$DIG" --transcript "$TMP/$SID.jsonl" --denials-ledger "$TMP/egress-ledger.jsonl" >"$TMP/egress.json" 2>"$TMP/egress.err" || bad "the egress digest exits 0"
 check "the egress ledger carries input_head and the canary tag" '[ "$(grep -c IHEAD4670zq "$TMP/egress-ledger.jsonl")" = 4 ] && [ "$(grep -c RTAG4670zq "$TMP/egress-ledger.jsonl")" = 1 ]'
 check "the egress digest still keys the ledger category" '[ "$(jq -c "[.failures[] | select(.class == \"denied/classifier:merge-without-review\")] | length" "$TMP/egress.json")" = 1 ]'
 check "no input_head key or value reaches the digest or its stderr" 'absent -e input_head -e IHEAD4670zq "$TMP/egress.json" "$TMP/egress.err"'
 check "no raw reason_tag reaches the digest or its stderr, only the slugged category" 'absent -e RTAG4670zq -e "Merge Without Review" -e "Session Transcript Tampering" -e reason_tag "$TMP/egress.json" "$TMP/egress.err"'
-# An off-list tag falls back to the journal bracket, so the class alone cannot show the canary row joined.
-# The same row (ts, tool, session) with an on-list tag must key toolu_c2, else the absence check above is vacuous.
 jq -c 'if .reason_tag == "RTAG4670zq" then .reason_tag = "Merge Without Review" else . end' "$TMP/egress-ledger.jsonl" >"$TMP/probe-ledger.jsonl"
 bun "$DIG" --transcript "$TMP/$SID.jsonl" --denials-ledger "$TMP/probe-ledger.jsonl" >"$TMP/probe.json" 2>/dev/null || bad "the join-probe digest exits 0"
 check "the canary ledger row is matched to toolu_c2" '[ "$(jq -c "[.failures[] | select(.class == \"denied/classifier:merge-without-review\") | .tool_call_ids[]]" "$TMP/probe.json")" = "[\"toolu_c1\",\"toolu_c2\"]" ]'
@@ -163,7 +155,6 @@ check "an unknown hook is still denied/other" '[ "$(berow denied/other | jq -c .
 check "every sub-class key passes the router alphabet" 'jq -r ".failures[].class" "$TMP/be.json" | grep -Ev "^(denied|suite|blocked|error|run_error|traj)/[A-Za-z0-9._:+-]{1,80}$" | wc -l | tr -d " " | grep -qx 0'
 
 echo "10. by-design exit codes come from the registry, not the failure count"
-# fixtures/exit-codes.jsonl: 14 non-zero Bash results. Before the registry all 14 were failures (12 error + 2 suite).
 S10=4853c1a5-0000-4000-8000-000000000001
 cp "$FX/exit-codes.jsonl" "$TMP/$S10.jsonl"
 digest "$TMP/$S10.jsonl" >"$TMP/ec.json" 2>"$TMP/ec.err" || bad "digest of exit-codes.jsonl exits 0: $(head -c 300 "$TMP/ec.err")"
@@ -176,21 +167,17 @@ check "a refusal rc (merge-on-green 17) and an unlisted rc (check-ci 9) stay err
 check "no failure row exists for a result or retry rc, so the router never sees one" 'jq -e "[.failures[] | select(.failure == \"error\" or .failure == \"suite\")] | map(.count) | add == 7" "$TMP/ec.json" >/dev/null'
 
 echo "11. exploration cost: weighted tokens before the first edit"
-# fixtures/exploration.jsonl: Read (1650) + Grep (1300, one message streamed over two lines) + the Edit's own message (1950)
-# = 4900 weighted (cache_read at the Sonnet 5.5 price x0.05, haiku x0.1; cache_creation x1); a 500 subagent turn before the cut; a 99999 turn after it.
 S11=5516e0a1-0000-4000-8000-000000000001
 cp "$FX/exploration.jsonl" "$TMP/$S11.jsonl"
 digest "$TMP/$S11.jsonl" >"$TMP/ex.json" 2>"$TMP/ex.err" || bad "digest of exploration.jsonl exits 0: $(head -c 300 "$TMP/ex.err")"
 check "tokens are the weighted sum up to and including the first Edit's message" 'jq -e ".exploration.tokens == 4900" "$TMP/ex.json" >/dev/null'
 check "Read and Bash cat are 2 reads, Grep and Bash git grep are 2 searches, cut by an edit" 'jq -e ".exploration | .reads == 2 and .searches == 2 and .cut == \"edit\"" "$TMP/ex.json" >/dev/null'
 check "subagent turns before the cut are counted apart and never added to tokens" 'jq -e ".exploration.sub_tokens == 500" "$TMP/ex.json" >/dev/null'
-# A git commit cuts like an edit; a session with neither reports cut "none" and the whole-session sum.
 sed -e '/toolu_x3/d' -e 's/"name": "Read", "input": {"file_path": "\/b"}/"name": "Bash", "input": {"command": "git commit -m x"}/' "$TMP/$S11.jsonl" >"$TMP/$S11.c.jsonl"
 mkdir -p "$TMP/ex2" && mv "$TMP/$S11.c.jsonl" "$TMP/ex2/$S11.jsonl"
 digest "$TMP/ex2/$S11.jsonl" >"$TMP/ex2.json" 2>/dev/null || bad "the commit-cut digest exits 0"
 check "a git commit tool call is the cut when no edit came first" 'jq -e ".exploration | .cut == \"commit\" and .tokens == 2950 + 100000" "$TMP/ex2.json" >/dev/null'
-# Only a real git commit command cuts. Same commit-cut fixture, other Bash commands in the cut slot.
-cutwith() { # <dir> <json-escaped command>: digest the commit-cut fixture with that Bash command in the cut slot
+cutwith() {
   sed -e '/toolu_x3/d' -e "s/\"name\": \"Read\", \"input\": {\"file_path\": \"\\/b\"}/\"name\": \"Bash\", \"input\": {\"command\": \"$2\"}/" "$TMP/$S11.jsonl" >"$TMP/$1.jsonl"
   mkdir -p "$TMP/$1" && mv "$TMP/$1.jsonl" "$TMP/$1/$S11.jsonl"
   digest "$TMP/$1/$S11.jsonl" 2>/dev/null | jq -r .exploration.cut
@@ -245,7 +232,6 @@ check "with since set, the per-day trend has one entry per day of that range" '[
 check "without since, window_days and the trend stay at the days switch (7)" '[ "$(jq -c "[.drop_candidates[].window_days] | unique" "$TMP/prof.json")" = "[7]" ] && [ "$(jq -c "[.tools[].trend | length] | unique" "$TMP/prof.json")" = "[7]" ]'
 
 echo "14. split tool keys and Bash command heads"
-# fixtures/split-keys.jsonl: 3 Skill, 2 Agent + 1 Task, 3 MCP and 5 Bash calls; one failure in each collapsed group but Bash (3).
 S14=8509c1a5-0000-4000-8000-000000000001
 cp "$FX/split-keys.jsonl" "$TMP/$S14.jsonl"
 digest "$TMP/$S14.jsonl" >"$TMP/sk.json" 2>"$TMP/sk.err" || bad "digest of split-keys.jsonl exits 0: $(head -c 300 "$TMP/sk.err")"
@@ -261,7 +247,6 @@ check "Bash rows carry [id, head, cause] per call, plus the exit code of a comma
 check "no argument, prompt or command text reaches the digest" 'absent -E "SECRET|rm -rf|example.invalid|run build" "$TMP/sk.json"'
 
 echo "15. time to result per call: a single call, a batched call and a call with no result"
-# fixtures/call-timing.jsonl: Read alone (400 ms), Bash and Read sharing one API message (1200 and 490 ms), Grep with no result.
 S15=8510c1a5-0000-4000-8000-000000000001
 cp "$FX/call-timing.jsonl" "$TMP/$S15.jsonl"
 digest "$TMP/$S15.jsonl" >"$TMP/ct.json" 2>"$TMP/ct.err" || bad "digest of call-timing.jsonl exits 0: $(head -c 300 "$TMP/ct.err")"
@@ -272,8 +257,6 @@ check "a call with no result has no time, counted as missing and never 0" '[ "$(
 check "no call text reaches the timing" 'absent -E "/x/|ls|pattern" <<<"$(jq -c "[.tool_health[].timing]" "$TMP/ct.json")"'
 
 echo "16. a tool behind bash -c, cd, env and rtk is counted under its own name"
-# fixtures/graph-heads.jsonl: 21 Bash calls, ids toolu_<g|q|r|k><n>. q3 to q7 are the forms the qmd hook allows:
-# qmd-bounded.sh by bash, sh, an env prefix, its path alone, and after a cd. q1 and q2 are forms the hook refuses.
 S16=8707c1a5-0000-4000-8000-000000000001
 cp "$FX/graph-heads.jsonl" "$TMP/$S16.jsonl"
 digest "$TMP/$S16.jsonl" >"$TMP/gh.json" 2>"$TMP/gh.err" || bad "digest of graph-heads.jsonl exits 0: $(head -c 300 "$TMP/gh.err")"
@@ -286,8 +269,6 @@ check "rtk own commands (gain, proxy, recall), bare or behind bash -c and cd, co
 check "a real unknown stays under its own first word, other heads read as before" '[ "$(gh k1)" = weirdtool ] && [ "$(gh k2)" = bash ] && [ "$(gh k3)" = git ] && [ "$(gh k4)" = other ]'
 
 echo "17. a refused call's digest row carries the runner's redacted deny line"
-# fixtures/chain-refusal: a journal of eleven refusals and the hook-chain run log that goes with it. make-chain-log.sh has the REAL launcher
-# write the secret-bearing, long and huge identifier-like rows (the one field it sets to test is rewritten to production) and adds the static rows.
 CR="$FX/chain-refusal"; S17=8575c1a5-0000-4000-8000-000000000001
 mkdir -p "$TMP/cr/j"
 cp "$CR/journal.jsonl" "$TMP/cr/j/$S17.jsonl"
@@ -316,8 +297,6 @@ check "control: apart from refusal_line the digest is the same with and without 
 check "control: the classes fixture digest gains only a null refusal_line on its denied rows" '[ "$(jq "[.failures[] | select(.failure == \"denied\") | .refusal_line] | all(. == null)" "$TMP/classes.json")" = true ] && [ "$(jq "[.failures[] | select(.failure == \"denied\" and (has(\"refusal_line\") | not))] | length" "$TMP/classes.json")" = 0 ]'
 
 echo "9. a PreToolUse hook deny on an mcp tool or an Agent call is a denial, not an error"
-# fixtures/hook-deny: an mcp__himmel-bus__read refused by the context hand-off guard (hyphen in the tool name), a real read error,
-# an Agent refused with no hook prefix (only the hook-chain log says a guard refused it), and an Agent that really failed.
 S9=9072c1a5-0000-4000-8000-000000000001
 mkdir -p "$TMP/hd"
 cp "$FX/hook-deny/journal.jsonl" "$TMP/hd/$S9.jsonl"

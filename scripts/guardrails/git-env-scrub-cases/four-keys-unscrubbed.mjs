@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 
-// RED: the call's env drops only the ORIGINAL four variables.
 export function status(repoRoot, fullEnv) {
   return execFileSync('git', ['-C', repoRoot, 'status'], {
     encoding: 'utf8',

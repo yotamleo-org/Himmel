@@ -18,7 +18,6 @@ const registry = () => ({
     design: { enable: [], contextBudget: 50000, contextMode: '1m', autocompact: 400000 },
   },
 });
-// the arming gate lints every brief (description + Prior art line).
 const BRIEF_HEAD = '---\ndescription: hermetic fixture\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n';
 function fixture(t, reg = registry()) {
   const dir = mkdtempSync(join(tmpdir(), 'profile-ceiling-'));
@@ -31,7 +30,6 @@ function fixture(t, reg = registry()) {
     PLUGIN_PROFILES_REGISTRY: join(dir, 'registry.json'), HANDOVER_DIR: join(dir, 'handovers'),
     WORKER_SESSION_REPO: dir, HEADED_ARM_REPO: dir, HIMMELCTL_CACHE_DIR: join(dir, 'cache'),
     HIMMEL_DENIAL_ACK_DIR: join(dir, 'acks'), XDG_RUNTIME_DIR: dir,
-    // The fixture dir is no git work tree; the launch guard would refuse it.
     UNGUARDED_LAUNCH_OK: '1' } };
 }
 function launch(f, profile, extra = {}) {
@@ -48,7 +46,6 @@ test('context resolver keeps legacy defaults without widening settings JSON', ()
   assert.equal(typeof PP.contextForProfile, 'function');
   assert.deepEqual(PP.contextForProfile(r, 'worker-impl'), { contextMode: 'standard', autocompact: 200000 });
   assert.deepEqual(PP.contextForProfile(r, 'operator'), { contextMode: 'standard', autocompact: 200000 });
-  // No context field leaks into the settings; the only addition is the default Artifact deny.
   assert.deepEqual(PP.resolveProfile(r, 'worker-impl'), { enabledPlugins: { 'qmd@himmel': true }, permissions: { deny: ['Artifact'] } });
 });
 test('composed profile ceiling takes the explicitly declared 1m member', () => {
@@ -165,7 +162,6 @@ for (const extra of [
 ]) {
   test(`direct console ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
     const f = fixture(t);
-    // Dry-run validates these binaries but never executes them.
     f.env.KONSOLE_CMD = BASH_BIN;
     f.env.PGREP_CMD = BASH_BIN;
     const launchConsole = (env) => spawnSync(BASH_BIN,

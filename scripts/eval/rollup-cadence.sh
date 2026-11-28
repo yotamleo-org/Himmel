@@ -49,8 +49,6 @@ cmd_run() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear rollup
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -97,7 +95,6 @@ cmd_arm() {
         fi
     fi
     runner="$RUNNER_DIR/rollup-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     ARM_FORCE="$force"; ARM_ENTRY="$entry"
     if [ "$dry" -eq 1 ]; then

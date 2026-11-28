@@ -25,7 +25,6 @@ fetch_health = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = fetch_health
 SPEC.loader.exec_module(fetch_health)
 
-# --- stub keyring: every row that reaches himmel-secrets runs over this ---
 import atexit
 import shutil
 
@@ -62,7 +61,6 @@ os.environ.update({"PATH": _KSTUB_DIR + os.pathsep + os.environ["PATH"],
                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + _KSTUB_DIR + "/stub-bus"})
 os.environ.pop("CREDENTIALS_DIRECTORY", None)
 os.environ.pop("HIMMEL_SECRETS_KEYRING", None)
-# Suite guard: abort unless the stubs are what resolve, so no row reaches a real keyring.
 for _n in ("secret-tool", "busctl"):
     if not (shutil.which(_n) or "").startswith(_KSTUB_DIR):
         sys.exit(f"test_fetch_health: {_n} does not resolve to the stub keyring; aborting")
@@ -168,8 +166,6 @@ class FetchHealthTests(unittest.TestCase):
         self.assertNotIn("cookie file", result.reason)
 
     def test_reddit_plain_403_is_the_expected_wall_not_a_page(self):
-        # The fetch path reaches Reddit through Scrapling; a cookieless plain GET
-        # is walled by design, so a 403 must not read as an outage.
         with tempfile.TemporaryDirectory() as tmp:
             result = fetch_health.probe_reddit({"HOME": tmp}, lambda *a, **k: fetch_health.HttpResult(403, b""))
         self.assertEqual(result.status, "ok")
@@ -202,11 +198,6 @@ class FetchHealthTests(unittest.TestCase):
         self.assertEqual(seen, ["/bin/gh", "api", "repos/cli/cli", "--jq", ".full_name"])
 
     def test_run_command_scrubs_pythonhome_and_pythonpath_from_child_env(self):
-        # a uv python stub injects its own PYTHONHOME into
-        # os.environ. Foreign CLIs (gh) may embed a DIFFERENT
-        # Python runtime, so inheriting it crashes them (SRE module mismatch).
-        # run_command is the single chokepoint all command probes route
-        # through — assert the env handed to subprocess.run lacks both keys.
         seen_env = {}
 
         def fake_run(args, *, capture_output, text, env, timeout, check):
@@ -220,7 +211,6 @@ class FetchHealthTests(unittest.TestCase):
         self.assertNotIn("PYTHONPATH", seen_env)
         self.assertEqual(seen_env["PATH"], "/bin")
         self.assertEqual(seen_env["SOME_KEY"], "tok")
-        # The caller's own env dict (used for config lookups) is untouched.
         self.assertEqual(outer_env["PYTHONHOME"], "/uv/cpython")
         self.assertEqual(outer_env["PYTHONPATH"], "/uv/lib")
 
@@ -246,29 +236,20 @@ class FetchHealthTests(unittest.TestCase):
                 seen.update(kwargs)
                 return fetch_health.HttpResult(200, b'{"uuid":"{abc}"}')
 
-            # the merge is the registry's job now, so the probe
-            # is handed the effective dict the registry would build.
             result = fetch_health.probe_bitbucket(fetch_health.load_repo_env({}, root), http)
             self.assertEqual(result.status, "ok")
             self.assertTrue(seen["headers"]["Authorization"].startswith("Basic "))
             self.assertNotIn("token", seen["headers"]["Authorization"])
 
     def test_load_repo_env_strips_quotes_and_inline_comments(self):
-        # a raw value.strip() left a quoted dotenv value holding
-        # its literal quotes (Basic auth then fails on non-cron paths) and kept
-        # an inline `# comment` on the value. Covered: double + single quoted
-        # values, a quoted value with a trailing comment, an inline comment, a
-        # bare mid-token `#` (kept), and an unmatched opening quote (verbatim).
         clean = fetch_health._clean_dotenv_value
         self.assertEqual(clean('"secret"'), "secret")
-        self.assertEqual(clean(r'"abc\"def"'), r'abc\"def')  # an escaped quote is not the delimiter
+        self.assertEqual(clean(r'"abc\"def"'), r'abc\"def')
         self.assertEqual(clean("'secret'"), "secret")
         self.assertEqual(clean('"value" # trailing comment'), "value")
         self.assertEqual(clean("tok_abc # scoped to fetch-health"), "tok_abc")
-        self.assertEqual(clean("a#b"), "a#b")  # no whitespace before # → kept
-        self.assertEqual(clean('"unmatched'), '"unmatched')  # leave unmatched alone
-        # End-to-end via load_repo_env: a quoted token + inline comment parse
-        # to the bare secret, and a leading export stays part of an unquoted value.
+        self.assertEqual(clean("a#b"), "a#b")
+        self.assertEqual(clean('"unmatched'), '"unmatched')
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
@@ -281,8 +262,6 @@ class FetchHealthTests(unittest.TestCase):
             self.assertEqual(loaded["BITBUCKET_EMAIL"], "ops@example.com")
 
     def test_firecrawl_probes_free_credit_usage_not_scrape(self):
-        # the nightly probe must not spend a credit — it reads the
-        # free GET /v2/team/credit-usage, never POST /v2/scrape.
         seen = {}
         with tempfile.TemporaryDirectory() as tmp:
             ledger = Path(tmp) / "ledger.jsonl"
@@ -317,9 +296,6 @@ class FetchHealthTests(unittest.TestCase):
             self.assertEqual(fetch_health.probe_firecrawl(env, http).status, "auth-or-cookie-expired")
 
     def test_firecrawl_normalizes_base_url_with_v2_suffix(self):
-        # a FIRECRAWL_BASE_URL set WITH a /v2 suffix (or a trailing
-        # slash) used to compose /v2/v2/<path>. Each variant must collapse to the
-        # single canonical /v2 path.
         for base_url in (
             "https://api.firecrawl.dev/v2",
             "https://api.firecrawl.dev/v2/",
@@ -538,9 +514,6 @@ class FetchHealthTests(unittest.TestCase):
             self.assertTrue(all(result.status in fetch_health.STATUSES for result in results.values()))
 
     def test_probe_mode_matches_full_run_for_every_source(self):
-        # spec V2 "probe parity": --probe must return the same verdict as the
-        # full scheduled run for every source, driven off the registry itself
-        # so a newly added source cannot silently escape the assertion.
         with tempfile.TemporaryDirectory() as tmp:
             env = {"HOME": tmp, "PATH": ""}
 
@@ -555,13 +528,11 @@ class FetchHealthTests(unittest.TestCase):
             registry = fetch_health.build_probe_registry(env, http, command, root)
             self.assertEqual(set(registry), set(full))
             for source in registry:
-                # Instagram probes share throttle + cache state, so
-                # each comparison starts from the same fresh state the full run had.
                 fresh = dict(env, HIMMEL_IG_THROTTLE_STATE=str(root / f"{source}-t.json"),
                              HIMMEL_IG_PROBE_CACHE=str(root / f"{source}-c.json"))
                 single = fetch_health.run_single_probe(source, fresh, http=http, command=command, repo_root=root)
                 if source in fetch_health.IG_PROBE_SOURCES and full[source].status == "cooldown":
-                    continue  # an earlier Instagram probe in the same run opened the shared cooldown
+                    continue
                 self.assertEqual(single, full[source], source)
 
     def test_probe_unknown_source_is_a_usage_error(self):
@@ -611,12 +582,6 @@ class FetchHealthTests(unittest.TestCase):
             self.assertEqual(payload, {"status": "ok", "reason": "command probe succeeded"})
 
     def test_main_probe_reads_keys_that_live_only_in_the_repo_dotenv(self):
-        # load_repo_env used to be called from probe_bitbucket
-        # ALONE, so every other probe saw the raw process env. The cron wrapper
-        # sources nothing, so a key that lives only in the checkout's .env — the
-        # documented place — read as "missing" on every scheduled and manual
-        # run. Drive this through main() so the fix has to sit at the loader
-        # boundary, not in one more probe.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
@@ -626,10 +591,6 @@ class FetchHealthTests(unittest.TestCase):
             firecrawl_body = b'{"success":true,"data":{"remainingCredits":109}}'
 
             def run_probe(source):
-                # main() reaches fetch_http through a DEFAULT ARGUMENT bound at
-                # def time, so patching the module attribute would not take and
-                # the probe would hit the real network. Stub the opener that
-                # fetch_http builds instead — that is the actual socket seam.
                 with patch.object(fetch_health, "primary_repo_root", return_value=root):
                     with patch.object(fetch_health.urllib.request, "build_opener", lambda *a, **k: _StubOpener(firecrawl_body)):
                         with patch.dict(os.environ, {"HOME": tmp, "PATH": "/bin", "HIMMEL_SECRETS_KEYRING": "off", "HIMMEL_FIRECRAWL_LEDGER": str(root / "ledger.jsonl")}, clear=True):
@@ -644,9 +605,6 @@ class FetchHealthTests(unittest.TestCase):
                 self.assertEqual(payload["status"], "ok", source)
                 self.assertEqual(code, 0, source)
 
-            # Control: with the .env gone the same probe must still report
-            # the credential as missing — the fix must read the FILE, not
-            # invent a default.
             (root / ".env").unlink()
             for source, expected in (("firecrawl", "Firecrawl API key missing"),):
                 code, payload = run_probe(source)
@@ -654,11 +612,6 @@ class FetchHealthTests(unittest.TestCase):
                 self.assertIn(expected, payload["reason"], source)
 
     def test_load_repo_env_keeps_first_occurrence_and_treats_empty_as_absent(self):
-        # Duplicate-key policy: FIRST occurrence in the file wins,
-        # matching the awk `key in seen` guard in scripts/lib/load-dotenv.sh.
-        # A set-but-EMPTY process value counts as ABSENT (also matching that
-        # loader) — an exported `KEY=` placeholder used to shadow
-        # the real .env value and every probe then reported "missing".
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text(
@@ -668,7 +621,6 @@ class FetchHealthTests(unittest.TestCase):
             loaded = fetch_health.load_repo_env({"BITBUCKET_EMAIL": "", "BITBUCKET_API_TOKEN": "live"}, root)
             self.assertEqual(loaded["FIRECRAWL_API_KEY"], "first")
             self.assertEqual(loaded["BITBUCKET_EMAIL"], "from-file")
-            # A live NON-empty process value still wins over the file.
             self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "live")
 
     def test_load_repo_env_asks_the_keyring_for_the_bitbucket_email(self):
@@ -686,14 +638,6 @@ class FetchHealthTests(unittest.TestCase):
             self.assertEqual(loaded["BITBUCKET_EMAIL"], "from-keyring")
 
     def test_load_repo_env_treats_a_whitespace_only_process_value_as_present(self):
-        # "empty" means ZERO-LENGTH, exactly
-        # like bash's `[ -z "${KEY-}" ]` (the documented shell-side policy
-        # this mirrors) — confirmed live: `KEY="   "; [ -z "${KEY-}" ]` is
-        # FALSE, i.e. present, so load_dotenv.sh does NOT load from the file.
-        # A prior `.strip()` check here disagreed (treated it as absent and
-        # loaded from the file), breaking the parity this function exists to
-        # guarantee. The zero-length ("") case is the DIFFERENT, correct
-        # behaviour — see the test above, which must stay green.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text("FIRECRAWL_API_KEY=from-file\n", encoding="utf-8")
@@ -701,13 +645,6 @@ class FetchHealthTests(unittest.TestCase):
             self.assertEqual(loaded["FIRECRAWL_API_KEY"], "   ")
 
     def test_child_process_probes_never_see_the_merged_dotenv_secrets(self):
-        # build_probe_registry's merged .env dict
-        # (`effective`) is for CONFIG LOOKUP only. A probe that shells out to
-        # a third-party binary (gh) must receive the PRE-MERGE process env as
-        # its child environment, never `effective` -- the checkout's real .env
-        # carries ~120 keys (ROUTER_PASS, WIFI_5_PASS, JIRA_API_TOKEN, ...)
-        # that no child has any business seeing. ROUTER_PASS stands in for that
-        # whole class of unrelated repo secret.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".env").write_text("FIRECRAWL_API_KEY=fc\nROUTER_PASS=should-not-leak\n", encoding="utf-8")
@@ -752,7 +689,7 @@ class KeyringReaderTests(unittest.TestCase):
         self.assertEqual(loaded["BITBUCKET_API_TOKEN"], "dummy-bb-s0")
         log = Path(_KSTUB_LOG).read_text()
         self.assertIn("secret-tool lookup", log)
-        self.assertNotIn("dummy-bb-s0", log)  # a lookup argv carries no value
+        self.assertNotIn("dummy-bb-s0", log)
 
     def test_s0_r2_keyring_wins_over_dotenv(self):
         _kput("FIRECRAWL_API_KEY", "dummy-from-keyring")
@@ -882,10 +819,6 @@ class XYouTubeScraplingProbeTests(unittest.TestCase):
         self.assertNotIn("--cookies", args)
 
     def test_x_probe_tweet_still_carries_media(self):
-        # the old pin (Twitter/1354143047324299264) lost its media, so
-        # the helper correctly said no_media and the probe alerted nightly. The
-        # fixture is the recorded api.fxtwitter.com response for the pinned tweet;
-        # re-record it when re-pinning DEFAULT_URLS["x"].
         fx = json.loads((Path(__file__).with_name("fixtures") / "x-media-probe-fxtwitter.json").read_text())["tweet"]
         self.assertEqual(fetch_health.DEFAULT_URLS["x"].rstrip("/").split("/")[-1], fx["id"])
         self.assertTrue((fx.get("media") or {}).get("all"), "the pinned probe tweet must carry media")
@@ -986,7 +919,7 @@ class InstagramGuardTests(unittest.TestCase):
         self.assertEqual(self.calls, 2)
 
     def test_a_failed_verdict_is_only_cached_for_an_hour(self):
-        self.env["HIMMEL_IG_BACKOFF_BASE_S"] = "0"  # isolate the cache TTL from the throttle backoff
+        self.env["HIMMEL_IG_BACKOFF_BASE_S"] = "0"
         bad = self.http(503, b"")
         self.assertEqual(self.probe("instagram-embed", http=bad).status, "transport-fail")
         self.probe("instagram-embed", http=bad)
@@ -1008,7 +941,7 @@ class InstagramGuardTests(unittest.TestCase):
 
     def test_a_probe_never_waits_for_a_slot_it_reports_cooldown(self):
         self.env["HIMMEL_IG_MIN_GAP_S"] = "600"
-        self.probe("instagram-embed")  # takes the slot
+        self.probe("instagram-embed")
         r = self.probe("instagram-scrapling")
         self.assertEqual(r.status, "cooldown")
         self.assertEqual(self.calls, 1)

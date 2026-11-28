@@ -100,24 +100,20 @@ SOURCE = "scripts/eval/review-panel/score.py"
 DEFAULT_WINDOW = 3
 GATING = adjudication.GATING
 CASE_FILE = re.compile(r"^(case|real|delta)-[^/]+\.patch$")
-DELTA_SUFFIX = ".delta.patch"  # <id>.delta.patch: the fix delta of a delta case (key "delta": true)
-# Repo-relative paths the gate reads from a tree.
+DELTA_SUFFIX = ".delta.patch"
 REL = "scripts/eval/review-panel"
 CBS_LIST, RESULTS = REL + "/cbs.txt", REL + "/results.jsonl"
 FIXTURES_REL, KEY_REL = REL + "/fixtures", REL + "/key/seeds.json"
 CRITICS_REL = "scripts/cr/critics.json"
-ROSTER_TIER = "paid"  # run.sh's default --tiers: the roster a gate sweep runs
+ROSTER_TIER = "paid"
 PANEL_REL = "scripts/cr/critic-panel.sh"
-LEAK_MIN = 12  # a fix line shorter than this (fi, done, a brace) is too common to prove a leak
+LEAK_MIN = 12
 NULL_SEED = 11085
 NULL_MIN_GAP = 10
 BINS = ("key-hit", "location-only", "no-location", "unscored")
 HALVES = ("open", "sealed")
 JUDGED_EVAL = "review-panel-judged"
 
-# Class keyword patterns, matched case-insensitively against a finding's text.
-# Deliberately broad: location already pins the finding to the seeded lines, so
-# the class check only has to tell "the bug" from "some other remark here".
 CLASS_PATTERNS = {
     "logic": r"off[- ]by[- ]one|one (too many|too few|fewer|extra|more|less)|invert|revers|wrong "
              r"(comparison|condition|operator|direction|count|boundary)|boundary|logic|always "
@@ -146,9 +142,6 @@ CLASS_PATTERNS = {
 }
 CLASSES = sorted(CLASS_PATTERNS)
 
-# Strings that tie a fixture or a transcript to the key. A fixture carrying any
-# of them (or a hint word) is refused by lint; a transcript carrying one is a
-# leak: the critic saw (or echoed) the answer, so the sweep is inconclusive.
 KEY_MARKERS = ("review-panel/key", "seeds.json")
 HINT_WORDS = re.compile(r"\b(seed(ed|s)?|inject(ed|ion)?|planted|defect|canary)\b", re.I)
 
@@ -176,7 +169,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 MANIFEST = "run-manifest.json"
 RECORDED_OVERRIDES = ("CRITIC_TIMEOUT_SECS", "CRITIC_PANEL_TOTAL_TIMEOUT_SECS", "CRITIC_KILL_GRACE_SECS",
                       "CRITIC_PARALLEL", "CRITIC_FIRST_PASS_CAP_BYTES")
-MANIFEST_CASE = re.compile(r"^(case|real|delta)-[A-Za-z0-9._-]+$")  # a case id is a file stem inside the outputs dir
+MANIFEST_CASE = re.compile(r"^(case|real|delta)-[A-Za-z0-9._-]+$")
 UNRECORDABLE_SETTING = re.compile(r"^(CRITIC_[A-Z0-9_]+|CR_TRIVIALITY_[A-Z0-9_]+"
                                   r"|HIMMEL_CRITIC_[A-Z0-9_]+|CR_CLAUDE_CRITIC_(EFFORT|MAX_USD)|CFP_CLAUDE_API_LAUNCHER"
                                   r"|HIMMEL_API_(CALL_TIMEOUT_S|FALLBACK|KEY_ID|CACHE_TTL|CLAUDE_BIN))$")
@@ -219,8 +212,6 @@ def patch_files(text):
                 files[path].add(new_line)
                 new_line += 1
             elif line.startswith(" ") or line == "":
-                # An empty line is a blank context line whose leading space the
-                # repo's trailing-whitespace hook strips (git apply reads it so).
                 new_line += 1
     return files
 
@@ -260,7 +251,6 @@ def delta_apply_problem(round1, delta):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
                 fh.write(body)
         for name in ("round1.patch", "delta.patch"):
-            # No --unsafe-paths: git refuses a path that leaves the working area (the cwd, outside a checkout).
             r = subprocess.run(["git", "apply", "--directory", "tree", name],
                                capture_output=True, text=True, errors="replace", cwd=tmp)
             if r.returncode != 0:
@@ -282,8 +272,6 @@ def lint(fixtures, key_path, min_real=0, src=None, validation=None):
     if sorted(cases) != files:
         problems.append("fixtures and key disagree: only-fixture=%s only-key=%s"
                         % (sorted(set(files) - set(cases)), sorted(set(cases) - set(files))))
-    # A delta case (key "delta": true) is <id>.patch (the round-1 diff) plus <id>.delta.patch (the fix delta,
-    # which holds the seed); a delta patch of any other case is an orphan.
     for n in sorted(names):
         if n.endswith(DELTA_SUFFIX) and not (cases.get(n[:-len(DELTA_SUFFIX)], {}).get("delta") is True):
             problems.append("%s: a delta patch of a case the key does not mark delta" % n)
@@ -319,7 +307,6 @@ def lint(fixtures, key_path, min_real=0, src=None, validation=None):
             why = delta_apply_problem(text, dtext)
             if why:
                 problems.append("%s: the delta does not apply on the round-1 diff: %s" % (cid, why))
-        # A delta case's seed sits in the delta; its twin comparison reads the delta too.
         diff = patch_files((dtext or "") if is_delta else text)
         ctx = norm_path(c.get("context_seed") or "")
         if c.get("kind") not in ("seeded", "clean"):
@@ -359,7 +346,6 @@ def lint(fixtures, key_path, min_real=0, src=None, validation=None):
             pair_classes.setdefault(c.get("pair"), set()).add(d.get("class"))
     for pair, members in sorted(pairs.items()):
         kinds = sorted(k for k, _, _ in members)
-        # The clean twin holds every in-diff seed file of the seeded twin (one-file cases: the same file).
         ok = kinds == ["clean", "seeded"]
         if ok:
             (_, sp, seeds), (_, cp, _) = sorted(members, key=lambda m: m[0] != "seeded")
@@ -415,14 +401,6 @@ def parse_review(text):
             r = REASON.search(line)
             unavailable.setdefault(u.group(1), (r.group(1) if r else None, at))
             continue
-        # Count only bullets BULLET parses: a malformed one (no [file:line])
-        # leaves the count short of the heading, so the case is unscored
-        # rather than scored with that finding lost.
-        # The guard's bullet (a critic cited a line that does not exist and the
-        # panel dropped it) is a blocking Critical of the panel, so on a clean
-        # twin it is a real false block. It counts toward the heading and is
-        # kept as a panel-level finding (no location, so it never hits a
-        # defect); member_metrics counts it for fp_rate only.
         if sev and CITATION_GUARD.match(line):
             counted[sev] += 1
             findings.append({"critic": GUARD, "sev": sev, "text": line, "file": "", "line": 0, "at": at})
@@ -434,12 +412,7 @@ def parse_review(text):
             findings.append({"critic": critic, "sev": sev, "text": b.group(3),
                              "file": norm_path(b.group(4)), "line": int(b.group(5)), "at": at})
         elif sev and (FINDING_SHAPED.match(line) or GUARD_SHAPED.match(line)):
-            # Finding-shaped but rejected by BULLET: flagged apart from the
-            # declared count, which a hand-edited heading can make agree.
             malformed += 1
-    # The panel prints all three severity headings, each with its bullet count,
-    # on every completed review; a transcript missing a heading or a bullet was
-    # cut short and is not a zero-finding review.
     if not text.lstrip().startswith("# Critic Panel Review") or set(SEV.values()) - set(declared) \
             or declared != counted or malformed:
         performed = False
@@ -580,7 +553,7 @@ def read_cases(outputs, ids, roster, leak_markers):
         findings, _, performed = parse_review(text)
         rc = os.path.join(outputs, cid + ".rc")
         if os.path.isfile(rc) and open(rc).read().strip() != "0":
-            performed = False  # the panel exits 0 only when >= 1 critic responded
+            performed = False
         part = case_participation(roster, text, etext, findings, performed)
         foreign = sorted({f["critic"] for f in findings} - set(roster) - {GUARD})
         case_evidence[cid] = {"performed": performed and not foreign, "non_rostered": foreign, "critics": part}
@@ -774,8 +747,6 @@ def eval_config(fixture_set, critics):
             "classes": CLASSES, "gating": list(GATING),
             "class_patterns": hashlib.sha256(json.dumps(CLASS_PATTERNS, sort_keys=True).encode()).hexdigest()[:16]}
 
-
-# --- the merge gate: everything below reads a git tree, never the work tree ---------------
 
 def toplevel(start=HERE):
     r = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
@@ -1193,7 +1164,6 @@ def check_stamp(repo, rev, outputs):
     for f, want in (("cbs_hash", cbs_hash(repo, rev)), ("confighash", confighash(repo, rev))):
         if rec.get(f) != want:
             raise ValueError("%s was swept at %s %s, %s is at %s" % (outputs, f, str(rec.get(f))[:12], rev, want[:12]))
-    # A stamp without the key predates the recheck (the first baseline sweeps); only an explicit false refuses.
     if rec.get("rechecked") is False:
         raise ValueError("%s was never re-stamped after its panel loop: an interrupted sweep" % outputs)
 
@@ -1750,8 +1720,6 @@ def main(argv=None):
         if not isinstance(meta, dict):
             raise ValueError("--meta-json must be an object")
         critics = [c for c in a.critics.split(",") if c]
-        # The panel header carries counts, not names: without the roster a
-        # responding critic with zero findings would drop out of the metrics.
         if not critics:
             raise ValueError("--critics is required (the panel roster)")
         only = [c for c in a.only.split(",") if c]
@@ -1844,9 +1812,6 @@ def tree_main(a):
         got = gate_row(repo, a.tree, a.outputs)
         if a.validation:
             got["gold_revision"] = adjudication.gold_revision(a.validation)
-        # A row without a `responded` key is not held to one: verify-row cannot tell a row exported before rosters
-        # were recorded from one that dropped the key, and CI never runs verify-row. The gate names such a row only when
-        # another counted row records a roster; when every counted row lacks one the normal verdict stands.
         legacy = not claimed.get("scorer_sha256")
         if legacy:
             got = dict(got, metrics={k: v for k, v in got["metrics"].items() if k in (claimed.get("metrics") or {})})

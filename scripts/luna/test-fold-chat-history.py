@@ -19,8 +19,6 @@ sys.modules["fold_chat_history"] = fch
 _spec.loader.exec_module(fch)
 
 
-# ---------- fixture builders ----------
-
 def chain(*msgs, conv_id="conv-1", title="Test chat", create_time=1755500000.0,
           update_time=None, model="gpt-5"):
     """Build a raw conversation dict whose mapping is a linear chain of msgs.
@@ -74,9 +72,7 @@ class TestParseConversation(unittest.TestCase):
         self.assertEqual(conv.model, "gpt-5")
 
     def test_edit_branch_dropped(self):
-        # main thread = current_node parent chain; abandoned sibling not rendered
         raw = chain(u("keep-q"), a("keep-a"))
-        # graft an abandoned branch off root
         raw["mapping"]["orphan"] = {
             "id": "orphan",
             "message": {"author": {"role": "assistant"},
@@ -98,7 +94,7 @@ class TestParseConversation(unittest.TestCase):
             {"role": "assistant", "ctype": "reasoning_recap", "parts": ["recap"]},
             {"role": "tool", "parts": ["tool out"]},
             {"role": "assistant", "parts": ["real answer"]},
-            {"role": "user", "parts": [""]},          # empty text -> skipped
+            {"role": "user", "parts": [""]},
             {"role": "user", "parts": ["hidden"], "hidden": True},
         )
         conv = fch.parse_conversation(raw)
@@ -130,23 +126,22 @@ class TestParseConversation(unittest.TestCase):
 
     def test_null_author_skipped_not_raised(self):
         raw = chain(u("keep"), a("also-keep"))
-        raw["mapping"]["n0"]["message"]["author"] = None  # explicit JSON null
+        raw["mapping"]["n0"]["message"]["author"] = None
         conv = fch.parse_conversation(raw)
         self.assertIsNotNone(conv)
         self.assertEqual([t.role for t in conv.turns], ["assistant"])
 
     def test_null_metadata_not_raised(self):
         raw = chain(u("hi"), a("hello"))
-        raw["mapping"]["n0"]["message"]["metadata"] = None  # explicit JSON null
+        raw["mapping"]["n0"]["message"]["metadata"] = None
         conv = fch.parse_conversation(raw)
         self.assertIsNotNone(conv)
         self.assertEqual([t.role for t in conv.turns], ["user", "assistant"])
 
     def test_cyclic_parent_chain_returns_fast(self):
         raw = chain(u("a"), a("b"))
-        # corrupt mapping into a 2-node cycle (n0 <-> n1) with no path to root
         raw["mapping"]["n0"]["parent"] = "n1"
-        conv = fch.parse_conversation(raw)  # must return, not hang
+        conv = fch.parse_conversation(raw)
         self.assertIsNotNone(conv)
 
 
@@ -203,9 +198,6 @@ class TestParseGemini(unittest.TestCase):
             self.assertEqual(conv.updated, conv.created)
 
     def test_synthetic_id_stable_across_reexport(self):
-        # A re-export changes volatile fields (exported_at) but not the chat;
-        # the synthetic id must stay identical so a re-fold dedups instead of
-        # duplicating.
         with tempfile.TemporaryDirectory() as td:
             ed = Path(td)
             first = gemini_chat()
@@ -277,10 +269,6 @@ class TestMultimodalSegments(unittest.TestCase):
         ])
 
     def test_voice_chat_transcription_renders(self):
-        # spec round-2: voice chats are NOT empty — transcription is the body
-        # real export shape: user-side real_time parts have NO top-level
-        # asset_pointer (it is nested under part["audio_asset_pointer"]) ->
-        # segment value is "" but the placeholder must still render
         raw = chain(
             {"role": "user", "ctype": "multimodal_text", "parts": [
                 {"content_type": "real_time_user_audio_video_asset_pointer",
@@ -394,7 +382,6 @@ class TestSlugAndRender(unittest.TestCase):
         self.assertIn("## 🤖 Assistant\n\nhello", text)
 
     def test_render_note_default_provider_is_chatgpt(self):
-        # existing 2-arg call sites (no provider kwarg) must stay byte-identical
         conv = fch.parse_conversation(chain(u("hi"), a("hello"), conv_id="cid-2",
                                             title="X", create_time=1755500000.0))
         text_default = fch.render_note(conv, "chats/gpt/_assets", {})
@@ -427,7 +414,7 @@ class TestAssets(unittest.TestCase):
             {"content_type": "image_asset_pointer",
              "asset_pointer": "sediment://file_absent"},
             {"content_type": "image_asset_pointer",
-             "asset_pointer": "file-service://file-MAPPED"},  # dup -> once
+             "asset_pointer": "file-service://file-MAPPED"},
         ]})
         return [fch.parse_conversation(raw)]
 
@@ -442,12 +429,10 @@ class TestAssets(unittest.TestCase):
             assets = Path(td) / "vault-assets"
             available, copied, skipped, missing, unrecognized = fch.copy_assets(
                 self._convs(), ed, assets, dry_run=False)
-            # mapped name wins; sniff fallback works; mystery -> unrecognized, absent -> missing
             self.assertEqual(available, {"file-MAPPED": "file-MAPPED.jpg",
                                          "file_sniffed": "file_sniffed.png"})
             self.assertEqual((copied, skipped, missing, unrecognized), (2, 0, 1, 1))
             self.assertTrue((assets / "file-MAPPED.jpg").exists())
-            # idempotent second run: 0 copied, 2 skipped-existing
             available2, copied2, skipped2, missing2, unrecognized2 = fch.copy_assets(
                 self._convs(), ed, assets, dry_run=False)
             self.assertEqual(available2, available)
@@ -463,15 +448,10 @@ class TestAssets(unittest.TestCase):
             self.assertFalse(assets.exists())
 
     def test_copy_assets_junk_extension_in_map_falls_back_to_sniff(self):
-        # a .dat file with PNG magic whose map entry has junk
-        # (e.g. "x.png/../../evil") should sniff the magic and return "png",
-        # not the crafted string
         with tempfile.TemporaryDirectory() as td:
             ed = Path(td) / "export"
             ed.mkdir()
-            # .dat file with PNG magic
             (ed / "file_junk.dat").write_bytes(PNG_MAGIC)
-            # map entry with path separator in the extension
             (ed / "conversation_asset_file_names.json").write_text(
                 json.dumps({"file_junk.dat": "x.png/../../evil"}), encoding="utf-8")
             assets = Path(td) / "vault-assets"
@@ -482,17 +462,12 @@ class TestAssets(unittest.TestCase):
             convs = [fch.parse_conversation(raw)]
             available, copied, skipped, missing, unrecognized = fch.copy_assets(
                 convs, ed, assets, dry_run=False)
-            # should copy as file_junk.png, not file_junk.png/../../evil
             self.assertEqual(available, {"file_junk": "file_junk.png"})
             self.assertEqual((copied, skipped, missing, unrecognized), (1, 0, 0, 0))
-            # verify only the safe file exists
             self.assertTrue((assets / "file_junk.png").exists())
             self.assertFalse((Path(td) / "evil").exists())
 
     def test_copy_assets_unsafe_id_rejected(self):
-        # a crafted asset_pointer with path-traversal segments must never be
-        # interpolated into a filesystem path — counted as missing (renders
-        # the existing "not in export archive" placeholder)
         with tempfile.TemporaryDirectory() as td:
             ed = Path(td) / "export"
             ed.mkdir()
@@ -552,11 +527,8 @@ class TestFold(unittest.TestCase):
             self.assertEqual(report.notes_created, 2)
             self.assertEqual(report.convs_skipped_empty, 1)
             self.assertEqual(report.assets_copied, 1)
-            # named-only count: the empty-pointer real_time part renders a
-            # placeholder but does NOT increment the counter
             self.assertEqual(report.audio_placeholders, 1)
             gpt = vault / "chats" / "gpt"
-            # Derive expected dates via the same UTC conversion the module uses.
             d1 = datetime.fromtimestamp(1755500000.0, timezone.utc)
             d2 = datetime.fromtimestamp(1758200000.0, timezone.utc)
             heb_name = f"{d1:%Y-%m-%d}-שיחה-בעברית.md"
@@ -569,13 +541,11 @@ class TestFold(unittest.TestCase):
             self.assertIn("שיחה בעברית", index)
             gi = (vault / ".gitignore").read_text(encoding="utf-8")
             self.assertIn("chats/*/_assets/", gi)
-            # second run: nothing new
             report2 = fch.fold("chatgpt", ed, vault, dry_run=False)
             self.assertEqual(report2.notes_created, 0)
             self.assertEqual(report2.notes_skipped_existing, 2)
             self.assertEqual(report2.assets_copied, 0)
             self.assertEqual(report2.assets_skipped_existing, 1)
-            # gitignore rule not duplicated
             gi2 = (vault / ".gitignore").read_text(encoding="utf-8")
             self.assertEqual(gi2.count("chats/*/_assets/"), 1)
 
@@ -603,13 +573,9 @@ class TestFold(unittest.TestCase):
             self.assertEqual(list(vault.iterdir()), [])
 
     def test_fold_same_title_same_time_no_id_no_overwrite(self):
-        # three conversations, same title + create_time, conversation_id absent
-        # but different mapping sizes -> different synthetic ids, each creates
-        # a distinct note via the filename collision loop
         with tempfile.TemporaryDirectory() as td:
             ed = Path(td) / "export"
             ed.mkdir()
-            # vary message count so mapping sizes differ: 1, 2, 3 messages
             convs = [
                 chain(u("q0"), title="Same title",
                       create_time=1755500000.0, conv_id=None),
@@ -628,13 +594,9 @@ class TestFold(unittest.TestCase):
             self.assertEqual(len(notes), 3)
 
     def test_fold_same_title_same_time_same_size_different_content_no_collision(self):
-        # two conversations with identical title + create_time +
-        # message count but DIFFERENT text must NOT collide (old seed bug:
-        # title|create_time|mapping-size would collide; full-record hash fixes)
         with tempfile.TemporaryDirectory() as td:
             ed = Path(td) / "export"
             ed.mkdir()
-            # Both have 1 user message (2-node mapping: root + n0), but different content
             convs = [
                 chain(u("aaa"), title="Same title",
                       create_time=1755500000.0, conv_id=None),
@@ -646,11 +608,9 @@ class TestFold(unittest.TestCase):
             vault = Path(td) / "vault"
             vault.mkdir()
             report = fch.fold("chatgpt", ed, vault, dry_run=False)
-            # without the fix, these would collide into 1 note; with fix, 2 distinct notes
             self.assertEqual(report.notes_created, 2)
             notes = list((vault / "chats" / "gpt").rglob("*.md"))
             self.assertEqual(len(notes), 2)
-            # verify they have different ids
             ids = []
             for note in sorted(notes):
                 text = note.read_text(encoding="utf-8")
@@ -661,27 +621,22 @@ class TestFold(unittest.TestCase):
             self.assertNotEqual(ids[0], ids[1], "distinct conversations should have distinct ids")
 
     def test_fold_missing_conversation_id_idempotent_with_synthetic_id(self):
-        # conversation with missing conversation_id -> synthetic id generated
-        # from title, create_time, mapping size. Reruns are idempotent.
         with tempfile.TemporaryDirectory() as td:
             ed = Path(td) / "export"
             ed.mkdir()
             raw = chain(u("hello"), a("hi"), title="Test", create_time=1755500000.0)
-            del raw["conversation_id"]  # simulate missing id in export
+            del raw["conversation_id"]
             (ed / "conversations-000.json").write_text(
                 json.dumps([raw]), encoding="utf-8")
             vault = Path(td) / "vault"
             vault.mkdir()
-            # first run
             report1 = fch.fold("chatgpt", ed, vault, dry_run=False)
             self.assertEqual(report1.notes_created, 1)
             self.assertEqual(report1.notes_skipped_existing, 0)
-            # verify synthetic id is in frontmatter
             notes = list((vault / "chats" / "gpt").rglob("*.md"))
             self.assertEqual(len(notes), 1)
             note_text = notes[0].read_text(encoding="utf-8")
             self.assertIn("conversation_id: synthetic-", note_text)
-            # second run: idempotent (no duplicates)
             report2 = fch.fold("chatgpt", ed, vault, dry_run=False)
             self.assertEqual(report2.notes_created, 0)
             self.assertEqual(report2.notes_skipped_existing, 1)
@@ -701,26 +656,19 @@ class TestFold(unittest.TestCase):
             self.assertEqual(report.convs_skipped_empty, 2)
 
     def test_fold_intra_run_duplicate_conversation_ids_deduped(self):
-        # Fix 1: one export file containing the SAME conversation dict twice
-        # -> fold reports notes_created 1, notes_skipped_existing 1 (second
-        # occurrence counted as intra-run duplicate via known set)
         with tempfile.TemporaryDirectory() as td:
             same_conv = chain(u("hello"), a("hi"), conv_id="c-dup",
                             title="Duplicate test", create_time=1755500000.0)
-            # include the same conversation dict twice
             ed = self._make_export(td, convs=[same_conv, same_conv])
             vault = Path(td) / "vault"
             vault.mkdir()
             report = fch.fold("chatgpt", ed, vault, dry_run=False)
-            # first run: should create 1, skip 0 (intra-run dedup)
             self.assertEqual(report.notes_created, 1)
             self.assertEqual(report.notes_skipped_existing, 1)
             notes = list((vault / "chats" / "gpt").rglob("*.md"))
             self.assertEqual(len(notes), 1)
 
     def test_fold_unsafe_conversation_id_sanitized_to_synthetic(self):
-        # Fix 2: conversation with newline/colon in conversation_id gets
-        # redirected to synthetic-id path; fold twice stays idempotent
         with tempfile.TemporaryDirectory() as td:
             unsafe_conv = chain(u("test"), title="Evil ID test",
                               create_time=1755500000.0,
@@ -730,20 +678,16 @@ class TestFold(unittest.TestCase):
             vault.mkdir()
             report1 = fch.fold("chatgpt", ed, vault, dry_run=False)
             self.assertEqual(report1.notes_created, 1)
-            # verify unsafe id was replaced with synthetic
             notes = list((vault / "chats" / "gpt").rglob("*.md"))
             self.assertEqual(len(notes), 1)
             note_text = notes[0].read_text(encoding="utf-8")
             self.assertIn("conversation_id: synthetic-", note_text)
             self.assertNotIn("evil\nout:", note_text)
-            # second run: idempotent (0 created, 1 skipped)
             report2 = fch.fold("chatgpt", ed, vault, dry_run=False)
             self.assertEqual(report2.notes_created, 0)
             self.assertEqual(report2.notes_skipped_existing, 1)
 
     def test_fold_unsafe_model_slug_omitted_from_frontmatter(self):
-        # Fix 3: conversation with newline/colon in model slug ->
-        # parsed model is None, renders NO model: line in frontmatter
         with tempfile.TemporaryDirectory() as td:
             unsafe_conv = chain(u("test"), title="Evil Model test",
                               create_time=1755500000.0,
@@ -756,7 +700,6 @@ class TestFold(unittest.TestCase):
             notes = list((vault / "chats" / "gpt").rglob("*.md"))
             self.assertEqual(len(notes), 1)
             note_text = notes[0].read_text(encoding="utf-8")
-            # model line should be absent, no injection
             self.assertNotIn("model:", note_text)
             self.assertNotIn("evil: x", note_text)
             self.assertNotIn("evil:\n", note_text)
@@ -768,7 +711,6 @@ class TestFold(unittest.TestCase):
             vault.mkdir()
             report1 = fch.fold("chatgpt", ed, vault, dry_run=False)
             self.assertEqual(report1.notes_created, 2)
-            # drop a non-UTF-8 .md file into the provider dir between folds
             gpt = vault / "chats" / "gpt"
             (gpt / "corrupt.md").write_bytes(b"\xff\xfe garbage")
             report2 = fch.fold("chatgpt", ed, vault, dry_run=False)
@@ -890,12 +832,6 @@ class TestCli(unittest.TestCase):
             self.assertIn("assets copied: 0", report)
 
 
-# ---------- Telegram HTML group export ----------
-
-# Minimal Telegram Desktop HTML export shape: a page_header group name, one
-# `service` date separator (must be skipped), one message with <b>+<br> in the
-# text, one `joined` message (no from_name -> inherits previous sender), and one
-# message with a full-res photo_wrap href (thumb lives in src=, must be ignored).
 TG_HTML = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"></head><body>
 <div class="page_wrap">
@@ -953,7 +889,6 @@ class TestParseTelegram(unittest.TestCase):
     def test_service_skipped_timestamps_parsed(self):
         with tempfile.TemporaryDirectory() as td:
             _, msgs = fch.parse_telegram(_tg_export(td))
-            # 4 message divs, but the `service` date separator is skipped -> 3
             self.assertEqual(len(msgs), 3)
             self.assertEqual([m.ts for m in msgs], [
                 datetime(2026, 7, 18, 9, 0, 0),
@@ -965,20 +900,18 @@ class TestParseTelegram(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             _, msgs = fch.parse_telegram(_tg_export(td))
             self.assertEqual(msgs[0].sender, "Alice")
-            self.assertEqual(msgs[1].sender, "Alice")  # joined, no from_name
+            self.assertEqual(msgs[1].sender, "Alice")
             self.assertEqual(msgs[2].sender, "Bob")
 
     def test_br_to_newline_tags_stripped_unescaped(self):
         with tempfile.TemporaryDirectory() as td:
             _, msgs = fch.parse_telegram(_tg_export(td))
-            # <b>world</b> stripped, <br> -> newline
             self.assertEqual(msgs[0].body, "Hello world\nsecond line")
             self.assertEqual(msgs[1].body, "follow-up")
 
     def test_media_full_res_captured_thumb_ignored(self):
         with tempfile.TemporaryDirectory() as td:
             _, msgs = fch.parse_telegram(_tg_export(td))
-            # href = full-res; the _thumb lives in src= and is never matched
             self.assertEqual(msgs[2].media, ["photos/photo_1@18-07-2026.jpg"])
 
     def test_no_messages_returns_empty(self):
@@ -1005,12 +938,9 @@ class TestFoldTelegram(unittest.TestCase):
             self.assertEqual(report.tg_months, 1)
             self.assertEqual(report.notes_created, 1)
             self.assertEqual(report.assets_copied, 1)
-            # monthly note path: chats/telegram/<group-slug>/<YYYY-MM>.md
-            # slugify preserves case -> "Test Group" becomes "Test-Group"
             note = vault / "chats" / "telegram" / "Test-Group" / "2026-07.md"
             self.assertTrue(note.exists())
             text = note.read_text(encoding="utf-8")
-            # frontmatter keys (no enriched: key for telegram)
             self.assertIn("type: chat-import", text)
             self.assertIn("source: telegram", text)
             self.assertIn('group: "Test Group"', text)
@@ -1019,20 +949,15 @@ class TestFoldTelegram(unittest.TestCase):
             self.assertIn("messages: 3", text)
             self.assertIn("tags: [chat-import, telegram]", text)
             self.assertNotIn("enriched:", text)
-            # body: title + day header + per-message header + preserved body
             self.assertIn("# Test Group — 2026-07", text)
-            self.assertIn("## 2026-07-18 (", text)  # weekday is locale-dependent
+            self.assertIn("## 2026-07-18 (", text)
             self.assertIn("**09:00 · Alice**", text)
-            self.assertIn("**09:05 · Alice**", text)  # joined sender preserved
+            self.assertIn("**09:05 · Alice**", text)
             self.assertIn("**10:00 · Bob**", text)
-            self.assertIn("Hello world\nsecond line", text)  # <br> -> newline
-            # media embed + copied file are GROUP-SCOPED (<slug>__) to avoid
-            # cross-group basename collisions (Telegram numbers photos from 1)
+            self.assertIn("Hello world\nsecond line", text)
             self.assertIn("![[chats/telegram/_assets/Test-Group__photo_1@18-07-2026.jpg]]", text)
-            # full-res media copied (thumb was not)
             self.assertTrue((vault / "chats" / "telegram" / "_assets"
                              / "Test-Group__photo_1@18-07-2026.jpg").exists())
-            # gitignore + index refreshed
             self.assertIn("chats/*/_assets/",
                           (vault / ".gitignore").read_text(encoding="utf-8"))
             self.assertIn("Test Group",
@@ -1046,7 +971,6 @@ class TestFoldTelegram(unittest.TestCase):
             fch.fold("telegram", ed, vault, dry_run=False, group_slug="custom-slug")
             self.assertTrue(
                 (vault / "chats" / "telegram" / "custom-slug" / "2026-07.md").exists())
-            # derived slug dir is NOT used when override is given
             self.assertFalse((vault / "chats" / "telegram" / "Test-Group").exists())
 
     def test_fold_dry_run_writes_nothing(self):
@@ -1057,7 +981,7 @@ class TestFoldTelegram(unittest.TestCase):
             report = fch.fold("telegram", ed, vault, dry_run=True)
             self.assertEqual(report.tg_messages, 3)
             self.assertEqual(report.tg_months, 1)
-            self.assertEqual(report.assets_copied, 1)  # would have copied
+            self.assertEqual(report.assets_copied, 1)
             self.assertEqual(report.notes_created, 1)
             self.assertEqual(list(vault.iterdir()), [])
 
@@ -1068,7 +992,6 @@ class TestFoldTelegram(unittest.TestCase):
             vault.mkdir()
             fch.fold("telegram", ed, vault, dry_run=False)
             report2 = fch.fold("telegram", ed, vault, dry_run=False)
-            # month note re-written (no skip); asset already present -> skipped
             self.assertEqual(report2.notes_created, 1)
             self.assertEqual(report2.assets_copied, 0)
             self.assertEqual(report2.assets_skipped_existing, 1)
@@ -1096,16 +1019,11 @@ class TestFoldTelegram(unittest.TestCase):
         self.assertNotEqual(fch._tg_note_signature(a), fch._tg_note_signature(b))
 
     def test_note_signature_preserves_media_presence(self):
-        # Same message text, media re-hashed (same COUNT) -> equal signature:
-        # an idempotent re-import must still overwrite (documented intent).
         a = ("---\nmessages: 3\n---\n# G — 2026-07\n\n## day\n"
              "**09:00 · Alice**\nhello\n![[chats/telegram/_assets/g__photo_1.jpg]]\n")
         b = ("---\nmessages: 3\n---\n# G — 2026-07\n\n## day\n"
              "**09:00 · Alice**\nhello\n![[chats/telegram/_assets/g__photo_1.abc123.jpg]]\n")
         self.assertEqual(fch._tg_note_signature(a), fch._tg_note_signature(b))
-        # Same text but media REMOVED (fewer embeds) -> different signature, so
-        # the overwrite guard treats it as a different note and won't silently
-        # drop the existing media embed (codex + CodeRabbit, PR #1295).
         c = ("---\nmessages: 3\n---\n# G — 2026-07\n\n## day\n"
              "**09:00 · Alice**\nhello\n")
         self.assertNotEqual(fch._tg_note_signature(a), fch._tg_note_signature(c))
@@ -1156,9 +1074,6 @@ class TestTelegramRobustness(unittest.TestCase):
         self.assertLess(k(Path("messages2.html")), k(Path("messages10.html")))
 
     def test_joined_sender_across_pages_uses_natural_order(self):
-        # page1 ends Alice; messages2 opens with a joined msg that must inherit
-        # Alice; messages10 has Bob. Lexical order (messages10 < messages2)
-        # would mis-attribute the joined msg to Bob.
         def msg(mid, ts, sender=None, text="x"):
             frm = f'<div class="from_name">{sender}</div>' if sender else ""
             cls = "message default clearfix" + ("" if sender else " joined")
@@ -1177,11 +1092,9 @@ class TestTelegramRobustness(unittest.TestCase):
                 msg("m3", "18.07.2026 10:00:00", "Bob"), encoding="utf-8")
             _, msgs = fch.parse_telegram(ed)
             by_ts = {m.ts.strftime("%H:%M"): m.sender for m in msgs}
-            self.assertEqual(by_ts["09:05"], "Alice")  # not Bob
+            self.assertEqual(by_ts["09:05"], "Alice")
 
     def test_assets_group_scoped_no_cross_group_alias(self):
-        # two groups share a photo basename with DIFFERENT bytes -> both survive
-        # under <slug>__ names; neither note aliases the other's media.
         with tempfile.TemporaryDirectory() as td:
             vault = Path(td) / "luna"
             (vault / "chats").mkdir(parents=True)
@@ -1199,7 +1112,6 @@ class TestTelegramRobustness(unittest.TestCase):
             self.assertNotIn("ga__photo_1", note_b)
 
     def test_slug_cannot_escape_telegram_dir(self):
-        # a group named `.`/`..`/path-sep must never yield a traversal slug
         self.assertEqual(fch._tg_clean_slug(".."), "")
         self.assertEqual(fch._tg_clean_slug("."), "")
         self.assertEqual(fch._tg_clean_slug("untitled"), "")
@@ -1208,7 +1120,7 @@ class TestTelegramRobustness(unittest.TestCase):
             slug = fch._tg_group_slug(bad, Path("/x/ChatExport"), None)
             self.assertNotIn("..", slug)
             self.assertNotIn("/", slug)
-            self.assertTrue(slug)  # non-empty (fallback)
+            self.assertTrue(slug)
 
     def test_group_name_yaml_escaped(self):
         entry = fch.TgMessage(datetime(2026, 7, 18, 9, 0, 0), "Alice", "hi", [])
@@ -1224,7 +1136,6 @@ class TestTelegramRobustness(unittest.TestCase):
             fch.fold("telegram", _tg_export(str(base)), vault, False, group_slug="g")
             note = vault / "chats" / "telegram" / "g" / "2026-07.md"
             self.assertIn("messages: 3", note.read_text(encoding="utf-8"))
-            # partial re-export of the SAME month (1 msg) must NOT clobber the 3
             partial = (
                 '<div class="page_header"><div class="text bold">Test Group</div></div>'
                 '<div class="message default clearfix" id="p1"><div class="body">'
@@ -1238,8 +1149,6 @@ class TestTelegramRobustness(unittest.TestCase):
             self.assertIn("messages: 3", note.read_text(encoding="utf-8"))
 
     def test_reserved_assets_slug_rejected(self):
-        # --group-slug _assets (any case on a case-insensitive FS) would make
-        # group_dir == assets_dir and drop notes into the gitignored media dir.
         for slug in ("_assets", "_Assets", "_assets/", "_assets\\", "_assets."):
             self.assertEqual(fch._tg_clean_slug(slug), "")
         with tempfile.TemporaryDirectory() as td:
@@ -1256,8 +1165,6 @@ class TestTelegramRobustness(unittest.TestCase):
             self.assertNotEqual(notes[0].parent.name, "_assets")
 
     def test_asset_same_basename_diff_bytes_no_alias(self):
-        # Telegram renumbers per export: a re-export reusing photo_1 for DIFFERENT
-        # bytes must not alias the stale asset — both survive, note embeds the new.
         with tempfile.TemporaryDirectory() as td:
             vault = Path(td) / "luna"
             (vault / "chats").mkdir(parents=True)
@@ -1273,20 +1180,18 @@ class TestTelegramRobustness(unittest.TestCase):
             fch.fold("telegram", ed2, vault, False, group_slug="g")
             adir = vault / "chats" / "telegram" / "_assets"
             names = sorted(p.name for p in adir.iterdir())
-            self.assertEqual(len(names), 2)  # stale kept + new distinct
+            self.assertEqual(len(names), 2)
             self.assertIn("g__photo_1@18-07-2026.jpg", names)
             note = (vault / "chats" / "telegram" / "g" / "2026-07.md").read_text(
                 encoding="utf-8")
             m = re.search(r"g__photo_1@18-07-2026-[0-9a-f]{12}\.jpg", note)
-            self.assertIsNotNone(m)  # note embeds the content-hashed name
+            self.assertIsNotNone(m)
             self.assertIn(m.group(0), names)
             self.assertEqual((adir / m.group(0)).read_bytes(), b"NEW-BYTES")
             self.assertEqual(
                 (adir / "g__photo_1@18-07-2026.jpg").read_bytes(), b"OLD-BYTES")
 
     def test_dry_run_reports_shrink_skip(self):
-        # dry-run must report the SAME notes_created a real run would: the
-        # shrink-guard applies in dry-run, so a shrinking month isn't counted.
         with tempfile.TemporaryDirectory() as td:
             vault = Path(td) / "luna"
             (vault / "chats").mkdir(parents=True)
@@ -1302,8 +1207,8 @@ class TestTelegramRobustness(unittest.TestCase):
             pbase = Path(td) / "partial"
             pbase.mkdir()
             report = fch.fold("telegram", _tg_export(str(pbase), html=partial),
-                              vault, True, group_slug="g")  # dry_run=True
-            self.assertEqual(report.notes_created, 0)  # shrinking month skipped
+                              vault, True, group_slug="g")
+            self.assertEqual(report.notes_created, 0)
 
 
 if __name__ == "__main__":

@@ -37,9 +37,6 @@ not_contains() {
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/worker-pr-open-test.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); fi
 
-# The PR claim writes rows under ~/.himmel/state/holds and judges holders through queue-lock.sh: HOME, the handover root
-# and the lock runtime dirs are pinned to the temp dir, and a worker's own hold variables are dropped, so no row of this
-# run lands in the real register (a row at the end proves it) and a worker running this suite does not feed its key in.
 REAL_HOME="$HOME"
 export HOME="$TMP_ROOT/home" HANDOVER_DIR="$TMP_ROOT/h" XDG_RUNTIME_DIR="$TMP_ROOT/xdg" HIMMELCTL_CACHE_DIR="$TMP_ROOT/cache" HIMMEL_CONFIG_DIR="$TMP_ROOT/cfg"
 mkdir -p "$HOME" "$HANDOVER_DIR/u/r" "$XDG_RUNTIME_DIR" "$HIMMELCTL_CACHE_DIR" "$HIMMEL_CONFIG_DIR" "$TMP_ROOT/bin"
@@ -47,7 +44,6 @@ chmod 700 "$XDG_RUNTIME_DIR"
 : > "$HIMMELCTL_CACHE_DIR/.env"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_DOC HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK HOLDS_QUEUE_LOCK HOLDS_GH QUEUE_LOCK_TTL_SECONDS
 
-# ── fixture: a real bare "origin" + a pushed feature branch (no network) ────
 BARE="$TMP_ROOT/origin.git"
 git init -q --bare "$BARE"
 REPO="$TMP_ROOT/repo"
@@ -62,8 +58,6 @@ echo change > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change
 git -C "$REPO" push -q -u origin feat/himmel-3031-x
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 
-# The SUT re-derives the title's ticket status through the status funnel; a
-# stub funnel keeps every run here off the real tracker and records its calls.
 JIRA_LOG="$TMP_ROOT/jira.log"
 FUNNEL_STUB="$TMP_ROOT/funnel-stub.sh"
 cat >"$FUNNEL_STUB" <<'STUB'
@@ -80,8 +74,6 @@ BODY_MARKER="body-text-marker-$$-never-on-the-bash-argv-claude-typed"
 printf '## Summary\n\n%s\n\n## diff --stat\n f | 1 +\n\nleg-burn: calls=5 avg-ctx=1.0k\n' \
     "$BODY_MARKER" > "$BODY_FILE"
 
-# GH_CMD stub: records every argv line it is called with, then answers just
-# enough to drive pr_find_open / pr_create / pr_edit / repo_view.
 ARGV_LOG="$TMP_ROOT/argv.log"
 GH_STUB="$TMP_ROOT/gh-stub.sh"
 cat >"$GH_STUB" <<'STUB'
@@ -120,33 +112,25 @@ esac
 STUB
 chmod +x "$GH_STUB"
 
-# The SUT opens a PR only for a head /pr-check reviewed: an `avail ... ok` row
-# at that head in <git-common-dir>/cr-critic-scores.jsonl. stamp_review writes
-# that row; run_sut stamps the current head unless REVIEW_ROW=0.
 LEDGER="$REPO/.git/cr-critic-scores.jsonl"
 LEDGER_ROWS=""
 reset_ledger() { LEDGER_ROWS=""; printf '' > "$LEDGER"; }
-stamp_review() {  # <head> [status]
+stamp_review() {
     LEDGER_ROWS="${LEDGER_ROWS}$(printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"feat/himmel-3031-x","head":"%s","model":"codex","status":"%s","artifact":"diff","perspective":"off"}' \
         "$1" "${2:-ok}")"$'\n'
     printf '%s' "$LEDGER_ROWS" > "$LEDGER"
 }
 
-run_sut() {  # args passed straight through to the SUT
+run_sut() {
     if [ "${REVIEW_ROW:-1}" != 0 ]; then stamp_review "$(git -C "$REPO" rev-parse HEAD)"; fi
     (
         cd "$REPO" || exit 99
-        # JIRA_PROJECT_KEY drives check-commit-msg.sh's ticket
-        # pattern (HIMMEL-N) via the new title gate — the fixture title below
-        # carries a HIMMEL-style ticket, so this must be set for every run,
-        # not just the title-gate-specific cases.
         FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" \
             HEAD_SHA_STUB="$HEAD_SHA" JIRA_PROJECT_KEY=HIMMEL \
             bash "$SUT" "$@"
     )
 }
 
-# A candidate may change prose, never facts; refusal still publishes the original.
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows() {
     local original="$TMP_ROOT/original.md" candidate="$TMP_ROOT/candidate.md" output rc body_text
@@ -177,7 +161,6 @@ if [ "${1:-}" = --humanizer-only ]; then
     [ "$FAIL" -eq 0 ]; exit $?
 fi
 
-# ── (a) create path: no open PR -> pr create, never pr edit ─────────────────
 echo "TEST: create path (no existing PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -192,14 +175,11 @@ contains "argv contains --title with the title text" "$argv_a" "--title feat(lan
 contains "the body text reaches gh as the --body value" "$argv_a" "$BODY_MARKER"
 not_contains "no pr edit is called on the create path" "$argv_a" "pr edit"
 
-# The utility's OWN invocation (what a worker's Bash tool call actually contains)
-# is exactly two file paths — never the body text.
 inv_args=("$TITLE_FILE" "$BODY_FILE")
 assert_eq "the utility invocation is exactly two args" "2" "${#inv_args[@]}"
 invocation_line="bash $SUT $TITLE_FILE $BODY_FILE"
 not_contains "the utility invocation line carries no body text" "$invocation_line" "$BODY_MARKER"
 
-# ── (b) update path: an open PR exists -> pr edit, never pr create ──────────
 echo "TEST: update path (existing open PR)"
 : > "$ARGV_LOG"
 out_b=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$BODY_FILE"); rc_b=$?
@@ -211,7 +191,6 @@ contains "argv contains pr edit 42" "$argv_b" "pr edit 42"
 contains "the body text reaches gh as the --body value on update too" "$argv_b" "$BODY_MARKER"
 not_contains "no pr create is called on the update path" "$argv_b" "pr create"
 
-# ── (c) refuses on main ──────────────────────────────────────────────────────
 echo "TEST: refuses on main"
 git -C "$REPO" checkout -q main
 err_c=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_c=$?
@@ -219,7 +198,6 @@ if [ "$rc_c" -ne 0 ]; then pass "refuses on main (rc!=0)"; else fail "refuses on
 contains "refusal on main names main" "$err_c" "main"
 git -C "$REPO" checkout -q feat/himmel-3031-x
 
-# ── (d) refuses when the branch has no upstream ─────────────────────────────
 echo "TEST: refuses when the branch has no upstream"
 git -C "$REPO" checkout -q -b feat/himmel-3031-no-upstream
 err_d=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_d=$?
@@ -228,7 +206,6 @@ contains "refusal names upstream" "$err_d" "has no upstream"
 git -C "$REPO" checkout -q feat/himmel-3031-x
 git -C "$REPO" branch -q -D feat/himmel-3031-no-upstream
 
-# ── (e) refuses an empty body file ───────────────────────────────────────────
 echo "TEST: refuses an empty body file"
 EMPTY_BODY="$TMP_ROOT/empty-body.txt"
 : > "$EMPTY_BODY"
@@ -236,7 +213,6 @@ err_e=$(run_sut "$TITLE_FILE" "$EMPTY_BODY" 2>&1 >/dev/null); rc_e=$?
 if [ "$rc_e" -ne 0 ]; then pass "refuses an empty body file (rc!=0)"; else fail "refuses an empty body file (rc!=0)" "got rc=$rc_e"; fi
 contains "refusal names the empty body" "$err_e" "empty"
 
-# ── (f) create path survives a stderr warning racing the stdout URL (codex-1) ──
 echo "TEST: create path survives a stderr warning during create"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -247,7 +223,6 @@ assert_eq "stderr-warning create path exits 0" "0" "$rc_f"
 assert_eq "stderr-warning create path prints exactly the success line" \
     "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_f"
 
-# ── (g) refuses when local HEAD has not been pushed to upstream (codex-2) ───
 echo "TEST: refuses when local HEAD is unpushed relative to upstream"
 echo change2 > "$REPO/f"; git -C "$REPO" add f; git -C "$REPO" commit -qm change2
 err_g=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>&1 >/dev/null); rc_g=$?
@@ -255,7 +230,6 @@ if [ "$rc_g" -ne 0 ]; then pass "refuses when HEAD unpushed (rc!=0)"; else fail 
 contains "refusal names push" "$err_g" "push"
 git -C "$REPO" push -q origin feat/himmel-3031-x
 
-# ── (h) find-open lookup survives a stderr warning on a CLEAN success ──
 echo "TEST: find-open lookup survives a stderr warning on success (no open PR)"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -263,8 +237,6 @@ export STUB_FIND_OPEN_STDERR="warn: rate limit at 4999/5000"
 out_h=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_h=$?
 unset STUB_FIND_OPEN_STDERR
 assert_eq "find-open-stderr path exits 0" "0" "$rc_h"
-# HEAD_SHA was captured before test (g) advanced the branch with a further
-# commit — re-derive the CURRENT head rather than reuse the stale constant.
 head_sha_h=$(git -C "$REPO" rev-parse HEAD)
 assert_eq "find-open-stderr path prints exactly the success line (creates, not a bogus update)" \
     "PR 9 https://github.com/owner/repo/pull/9 $head_sha_h" "$out_h"
@@ -272,10 +244,6 @@ argv_h=$(cat "$ARGV_LOG")
 contains "find-open-stderr path still creates (stderr warning did not fake an existing PR)" "$argv_h" "pr create"
 not_contains "find-open-stderr path never edits" "$argv_h" "pr edit"
 
-# ── (i) worker-pr-open computes worker-burn itself, body gets the line
-# even when the caller supplied none. A worker typing `worker-burn.sh` by hand was
-# denied [Session Transcript Tampering] — the line must come from inside this
-# script (a script, not a worker-typed ad-hoc command), never a separate step.
 echo "TEST: PR body gets a worker-burn: line even when the caller supplied none"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -292,8 +260,6 @@ assert_eq "worker-burn-insertion path exits 0" "0" "$rc_i"
 argv_i=$(cat "$ARGV_LOG")
 contains "gh receives a worker-burn: line though the body file had none" "$argv_i" "worker-burn:"
 
-# ── (j) an unresolvable session never fails the PR open — WARN
-# plus a `worker-burn: unavailable (<reason>)` line takes its place.
 echo "TEST: an unresolvable worker-burn session falls back to 'unavailable', never fails the open"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -308,10 +274,6 @@ assert_eq "unavailable-fallback path still exits 0" "0" "$rc_j"
 argv_j=$(cat "$ARGV_LOG")
 contains "gh receives the unavailable-fallback worker-burn line" "$argv_j" "worker-burn: unavailable ("
 
-# ── (k) when a transcript RESOLVES but worker-burn.sh
-# itself fails on it, the PR body's fallback line must never carry the local
-# transcript path (home dir + username + session ID, a leak
-# class) — only a generic reason. The full path stays in the WARN on stderr.
 echo "TEST: a resolvable-but-broken transcript falls back to a generic reason, never the local path"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -333,7 +295,6 @@ contains "gh receives a generic unavailable reason" "$argv_k" "worker-burn: unav
 not_contains "gh never receives the fake claude home path" "$argv_k" "$FAKE_CLAUDE_HOME"
 not_contains "gh never receives the session ID as a path fragment" "$argv_k" "$FAKE_SID.jsonl"
 
-# ── (l) refuses a type-less title before ever calling gh ──────
 echo "TEST: refuses a title with no conventional-commit type prefix"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -345,7 +306,6 @@ contains "refusal names the expected shape" "$err_l" "type(scope)"
 argv_l=$(cat "$ARGV_LOG")
 assert_eq "gh is never invoked when the title gate refuses" "" "$argv_l"
 
-# ── (m) a conventional title with a ticket still opens the PR ──
 echo "TEST: a conventional title with a ticket still opens the PR"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -356,7 +316,6 @@ assert_eq "conventional title still opens the PR (rc=0)" "0" "$rc_m" || echo "  
 argv_m=$(cat "$ARGV_LOG")
 contains "gh receives the conventional title" "$argv_m" "--title fix(x): [HIMMEL-3031] foo"
 
-# Exercise the real burn computation against a known transcript.
 cp "$HERE/tests/fixtures/leg-burn-sample.jsonl" "$FAKE_CLAUDE_HOME/projects/-fake-project/$FAKE_SID.jsonl"
 for supplied_profile in worker-impl design,design-motion '' 'bad profile' 'bad/profile'; do
     : > "$ARGV_LOG"
@@ -380,7 +339,6 @@ for supplied_profile in worker-impl design,design-motion '' 'bad profile' 'bad/p
 done
 not_contains "unavailable fallback remains profile-less" "$argv_k" "profile="
 
-# A KNOWN-model transcript: calls= must be the call count, not the unknown-model-calls= tail of the raw line.
 printf '%s\n' \
     '{"type":"assistant","message":{"id":"k1","model":"claude-opus-5-5-20261001","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":1}}}' \
     '{"type":"assistant","message":{"id":"k2","model":"claude-opus-5-5-20261001","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":1}}}' \
@@ -398,7 +356,6 @@ known_line=$(grep '^worker-burn:' "${ARGV_LOG}.body")
 contains "known-model transcript: calls= is the call count" "$known_line" "worker-burn: calls=2 "
 not_contains "known-model transcript: no unknown-model note" "$known_line" "unknown-model-calls="
 
-# ── the ticket in the title must match the branch (and the PR it edits)
 echo "TEST: refuses a title whose ticket is not in the branch name"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -412,7 +369,6 @@ contains "refusal is an ERR worker-pr-open line" "$err_p" "ERR worker-pr-open:"
 contains "refusal names the title key" "$err_p" "HIMMEL-1"
 contains "refusal names the branch" "$err_p" "fix/himmel-2-other"
 assert_eq "gh is never invoked on a branch mismatch" "" "$(cat "$ARGV_LOG")"
-# same prefix, different ticket: key 1 must not match himmel-10
 git -C "$REPO" checkout -q -b fix/himmel-10-other
 git -C "$REPO" push -q -u origin fix/himmel-10-other
 run_sut "$MISMATCH_TITLE" "$BODY_FILE" >/dev/null 2>&1; rc_p2=$?
@@ -427,7 +383,6 @@ contains "refusal names the PR number" "$err_q" "42"
 contains "refusal names the PR's key" "$err_q" "HIMMEL-7"
 not_contains "the PR is never edited" "$(cat "$ARGV_LOG")" "pr edit"
 
-# ── opening the PR re-derives the ticket's status ──────────────
 unset STUB_OPEN_PR 2>/dev/null || true
 : > "$JIRA_LOG"
 out_n=$(run_sut "$TITLE_FILE" "$BODY_FILE"); rc_n=$?
@@ -440,7 +395,6 @@ assert_eq "PR open fires a pr-open event for the title's ticket" \
 WORKER_SESSION_JIRA_STATUS=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null
 assert_eq "WORKER_SESSION_JIRA_STATUS=0 makes no Jira call" "0" "$(wc -c < "$JIRA_LOG" | tr -d ' ')"
 
-# ── a PR opens only for a head /pr-check reviewed ──────────────
 echo "TEST: refuses to open a PR for a head with no pr-check record"
 : > "$ARGV_LOG"
 unset STUB_OPEN_PR 2>/dev/null || true
@@ -519,8 +473,6 @@ git -C "$REPO" remote set-url origin "$orig_url"
 not_contains "no PR is created for a refused open" "$(cat "$ARGV_LOG")" "pr create"
 
 echo "TEST: a sync PR on a registered fork is refused in-script (the Bash hook never sees the seam's gh call)"
-# The fork check calls `gh api` from PATH: 100 commits in the PR, ITS_OURS of
-# them ours (ahead of upstream v8 at the head, none at the merge-base mb0).
 mkdir -p "$TMP_ROOT/hookbin"
 cat > "$TMP_ROOT/hookbin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -550,7 +502,7 @@ NOTE_STUB="$TMP_ROOT/size-note-stub.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$NOTE_LOG"\n' > "$NOTE_STUB"
 chmod +x "$NOTE_STUB"
 export NOTE_LOG SIZE_NOTE_SH="$NOTE_STUB"
-size_branch() {  # <name> <file-count> <lines-per-file>: a pushed branch cut from origin/main
+size_branch() {
     git -C "$REPO" checkout -q -b "$1" origin/main
     local d="$REPO/sz-$1" i
     mkdir -p "$d"
@@ -703,8 +655,6 @@ assert_eq "unfetched base: refused (rc=1)" "1" "$rc_s6"
 contains "unfetched base: says the size could not be measured" "$err_s6" "could not measure"
 not_contains "unfetched base: no pr create call" "$(cat "$ARGV_LOG")" "pr create"
 
-# ── a PR claims its files and names those outside Writes (holds.py narrow) ───────────────────────────────────────
-# A separate fixture repo, HOME pinned above. Locks are real queue-lock.sh locks under the temp handover root; gh is a stub.
 HOLDS_PY="$HERE/../handover/chief-kit/holds.py"
 QL="$HERE/../handover/queue-lock.sh"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP_ROOT/bin/gh-fail"
@@ -734,19 +684,19 @@ hrow() { cat "$(hfile "$1")" 2>/dev/null; }
 trow() { printf '%s\t%s\t%s\t%s\t%s' "$@"; }
 hreset() { rm -rf "$H_REG"; : > "$ARGV_LOG"; }
 age_file() { python3 -I -c 'import os, sys, time; t = time.time() - 7200; os.utime(sys.argv[1], (t, t))' "$1"; }
-put_hrow() {  # <path> <key> <label> <doc> <source> <pr>: a row written by hand, aged past the arm grace
+put_hrow() {
     local f
     f=$(hfile "$1")
     mkdir -p "$(dirname "$f")"
     printf '%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "$6" > "$f"
     age_file "$f"
 }
-hdoc() {  # <name> <writes text> [extra line]: a worker doc under the temp handover bucket; prints its path
+hdoc() {
     local f="$HANDOVER_DIR/u/r/$1"
     { printf '# worker doc\n\n> **Writes:** %s\n' "$2"; [ -z "${3:-}" ] || printf '\n%s\n' "$3"; } > "$f"
     printf '%s' "$f"
 }
-hbranch() {  # <branch> <file>...: a pushed branch cut from origin/main that changes each file; left checked out in H_REPO
+hbranch() {
     local br="$1" f
     shift
     git -C "$H_REPO" checkout -q -b "$br" origin/main
@@ -755,7 +705,7 @@ hbranch() {  # <branch> <file>...: a pushed branch cut from origin/main that cha
     git -C "$H_REPO" commit -qm "fixture $br"
     git -C "$H_REPO" push -q -u origin "$br"
 }
-run_h() {  # the SUT from H_DIR at its current head; the body is H_BODY or the shared one
+run_h() {
     local head
     head=$(git -C "$H_DIR" rev-parse HEAD)
     printf '{"kind":"avail","ts":"2026-10-25T00:00:00Z","branch":"b","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' "$head" >> "$H_LEDGER"
@@ -773,7 +723,7 @@ export HIMMEL_HOLD_KEY="$H_KEY" HIMMEL_HOLD_DOC="$D1" HIMMEL_HOLD_LABEL=N1
 DR=$(hdoc HIMMEL-9999-r.md "scripts/a.sh")
 bash "$QL" acquire "$DR" sess-rival >/dev/null 2>&1
 H_RIVAL=HIMMEL-9999
-put_rival() {  # <path>: a live rival's row (aged past the grace, its lock held)
+put_rival() {
     put_hrow "$1" "$H_RIVAL" rival "$DR" brief ""
 }
 
@@ -868,7 +818,7 @@ contains "rival: a granted open reaches pr create" "$(cat "$ARGV_LOG")" "pr crea
 
 echo "TEST: PR claim — a doc with no Writes line still refuses a rival's file and claims the PR's files (F2)"
 hreset
-D1="$HANDOVER_DIR/u/r/HIMMEL-8801-w.md"  # the doc HIMMEL_HOLD_DOC names, rewritten without its Writes line
+D1="$HANDOVER_DIR/u/r/HIMMEL-8801-w.md"
 printf '# worker doc, no Writes line\n' > "$D1"
 put_rival scripts/a.sh
 hbranch feat/himmel-3031-h6w scripts/a.sh scripts/b.sh

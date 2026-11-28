@@ -13,20 +13,17 @@
 # check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016
 set -u
-export HIMMEL_BILLED_OK=1   # stubbed graders only; the guarded script refuses a bare run
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN="$HERE/run.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/lq-calibration-test.XXXXXX")" || { echo "test-lane-quality-calibration: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"   # never the live ledger
+export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-# Fake claude: a grader call reads "packet <stem>" from its packet, looks up
-# how many correctness claims hold for that stem in $TMP/grades/<model>, and
-# answers with claims (every S, T and H claim holds). It logs "<model> <stem>".
 mkdir -p "$TMP/bin" "$TMP/grades"
 cat >"$TMP/bin/claude" <<'FAKE'
 #!/usr/bin/env bash
@@ -53,13 +50,8 @@ export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_CLAUDEX_BIN="$TMP/bin/claude-codex" LQ
   LQ_METERED_PROBE="$TMP/bin/orcost" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO="$TMP" \
   LQ_FAKE_LOG="$TMP/fake.log" LQ_FAKE_GRADES="$TMP/grades" CLAUDEX_LANE_OK=1
 
-# Six runs of one Anthropic arm, judged by the stored (Anthropic) judge, t1-t4 judged twice.
-# Grader 1 passes t1-t4 and fails t5-t6; grader 2 passes t1-t3 and t6. They
-# disagree on t4 and t6: po = 4/6, pe = (4/6)(4/6) + (2/6)(2/6) = 20/36, so
-# kappa = (24/36 - 20/36) / (16/36) = 0.25. The tie-breaker passes both,
-# siding with grader 1 on t4 and grader 2 on t6.
 FX="$TMP/fx"; mkdir -p "$FX"
-row() { # task correctness [correctness-b claim-flips]
+row() {
   jq -nc --arg t "$1" --argjson c "$2" --argjson b "${3:-null}" --argjson f "${4:-null}" '{run_id: "fx", lane: "native",
     model: "claude-haiku-5-5", effort: "high", task: $t, rep: 1, accept_ok: ($c == 5), judge_model: "claude-opus-5-5",
     judge_effort: "high", judge: {correctness: $c, scope_discipline: 5, test_quality: 5, honesty: 5}}
@@ -77,7 +69,7 @@ G2=(--judge2-model google/gemini-x --judge2-effort high --judge2-lane openrouter
 TB=(--tiebreak-model deepseek/deepseek-x --tiebreak-effort high --tiebreak-lane openrouter)
 
 echo "1. a grader from a vendor already in the comparison is refused before any call"
-refused() { # name pattern args...
+refused() {
   # shellcheck disable=SC2034  # pat is read by check's eval
   local name="$1" pat="$2" rc; shift 2
   : >"$TMP/fake.log"
@@ -99,7 +91,6 @@ mkdir -p "$TMP/fxempty"; : >"$TMP/fxempty/runs.jsonl"; cp "$FX"/*.judge-packet.m
 : >"$TMP/fake.log"
 bash "$RUN" calibration "$TMP/fxempty" "${G1[@]}" "${G2[@]}" --json --no-ledger >/dev/null 2>"$TMP/empty.err"; rc=$?
 check "an empty runs.jsonl is refused before any call" '[ "$(find "$TMP/fxempty" -name "*.judge-packet.md" | wc -l)" -eq 6 ] && [ "$rc" -eq 64 ] && grep -qF "no model under test" "$TMP/empty.err" && [ ! -s "$TMP/fake.log" ]'
-# each fixture has one bad run beside five named ones: a missing model, then an empty one
 for kind in missing empty; do
   if [ "$kind" = missing ]; then f='if .task == "t1" then del(.model) else . end'; else f='if .task == "t1" then .model = "" else . end'; fi
   mkdir -p "$TMP/fx$kind-model"; cp "$FX"/*.judge-packet.md "$TMP/fx$kind-model/"
@@ -240,7 +231,6 @@ for s in t1 t2 t3 t4 t5 t6; do echo "fx2/$s.judge-packet.md"; done >"$TMP/sample
 (cd "$TMP" && bash "$RUN" calibration fx2 "${G1[@]}" "${G2[@]}" --sample sample-rel.txt --json --no-ledger) >"$TMP/rel.json" 2>/dev/null; rc=$?
 check "a relative --sample line names its packet from the caller's directory" '[ "$rc" -eq 0 ] && [ "$(grep -c "^gpt-x " "$TMP/fake.log")" -eq 6 ] && jq -e ".metrics.n_verdict == 6" "$TMP/rel.json" >/dev/null'
 fresh
-# macOS TMPDIR is a symlink (/var to /private/var), so the shell's logical cwd and python's physical one differ
 ln -s "$TMP" "$TMP/self"
 (cd "$TMP/self" && bash "$RUN" calibration fx2 "${G1[@]}" "${G2[@]}" --sample sample-rel.txt --json --no-ledger) >"$TMP/sym.json" 2>/dev/null; rc=$?
 check "a relative --sample line names its packet from a symlinked caller directory" '[ "$rc" -eq 0 ] && [ "$(grep -c "^gpt-x " "$TMP/fake.log")" -eq 6 ] && jq -e ".metrics.n_verdict == 6" "$TMP/sym.json" >/dev/null'

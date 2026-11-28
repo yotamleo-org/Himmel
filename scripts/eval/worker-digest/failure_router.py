@@ -87,8 +87,8 @@ NOTIFY_ENV = "FAILURE_ROUTER_NOTIFY_CMD"
 NOTIFY = os.path.join(HERE, "failure-route-notify.sh")
 DONE = ("done", "closed", "resolved", "won't do", "cancelled", "canceled")
 JIRA_TIMEOUT = 60
-MAX_BODY_WORKERS = 500  # Jira refuses a body past its text limit; the count line still names every worker
-MAX_BODY_REFS = 200  # the same cap for the ticket and PR lists; a "not listed" line counts the cut
+MAX_BODY_WORKERS = 500
+MAX_BODY_REFS = 200
 
 CLASS = re.compile(r"^(denied|suite|blocked|error|run_error|traj)/[A-Za-z0-9._:+-]{1,80}$")
 SUB = r"[A-Za-z0-9._:+-]{1,80}"
@@ -327,7 +327,7 @@ def refusal(text):
     return excerpt(text)
 
 
-TITLE_MAX = 90  # the CLI warns past this (scripts/jira/src/plain-block.ts)
+TITLE_MAX = 90
 
 
 def fit_title(title, sector):
@@ -431,7 +431,7 @@ def search(jbin, project, cls):
         f = line.split("\t")
         if len(f) < 3 or not TICKET.match(f[0]):
             JIRA_ERR = "unexpected output: " + excerpt(line)
-            return None  # the CLI prints only ticket rows (nothing on zero hits): anything else is an error
+            return None
         hits.append((f[0], f[2].strip().lower()))
     return hits
 
@@ -453,7 +453,6 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
     if c.get("ticket") and c.get("last_comment_day") == today:
         return "skipped:comment-daily", c["ticket"]
     if collide and not c.get("ticket"):
-        # The label search would match the other class's ticket too: never adopt it.
         return "skipped:slug-collision", None
     if a.dry_run:
         if c.get("ticket"):
@@ -489,8 +488,6 @@ def decide(a, table, cls, t, workers, counted, c, state, state_ok, today, jbin, 
     if not intent("file"):
         return "skipped:log-error", None
     sector = ["--sector", table["sector"]] if table.get("sector") else []
-    # The CLI refuses an unplaced Task. The backlog is a placement that needs no version lookup; the
-    # release manager moves it with the INTAKE request the notifier files.
     place = ["--backlog", "--proposed-version", "backlog", "--why", "filed by the daily failure review, awaiting triage"]
     out = with_file(body, lambda f: jira(jbin, ["create", "--type", "Task", "--title", fit_title(title, table.get("sector")), "--desc-file", f,
                                                  "--labels", "failure-loop,fl-%s,standalone" % slug(cls)]
@@ -566,7 +563,7 @@ def route(a):
                 special = ("skipped:noise" if counted else "skipped:no-evidence", None)
             n = len(workers)
             c = state["classes"].setdefault(cls, {}) if state_ok else {}
-            if "last_legs" in c:  # a state file written before the rename
+            if "last_legs" in c:
                 old = c.pop("last_legs")
                 if legacy_names_on():
                     c.setdefault("last_workers", old)
@@ -580,7 +577,6 @@ def route(a):
                     append_inbox(inbox, line)
                     c["inbox"] = True
             def intent(kind, cls=cls, n=n):
-                # The intent line is written before the Jira call; the decision line after it confirms.
                 try:
                     worker_ledger._append(a.log, [{"v": 1, "ts": iso(now), "host": socket.gethostname(),
                                                 "source": SOURCE, "kind": "route-intent", "class": cls,
@@ -603,7 +599,6 @@ def route(a):
                 if state_ok:
                     save_state(a.state, state)
                 continue
-            # Log before saving the state: a failed log write must leave the class unacted, not a silent send.
             worker_ledger._append(a.log, [{"v": 1, "ts": iso(now), "host": socket.gethostname(), "source": SOURCE,
                                         "kind": "route-decision", "class": cls, "workers": n, "decision": dec,
                                         "ticket": ticket}])

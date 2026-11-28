@@ -35,11 +35,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$out" ] && [ "${#cases[@]}" -gt 0 ] || { echo "usage: run.sh --out <dir> [--model m] [--cap-usd n] [--canary-only] <case>..." >&2; exit 2; }
-# billed-opt-in: HIMMEL_BILLED_OK
 [ "$canary_only" = 1 ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] ||
     { echo "run.sh: one billed api-lane call per case; set HIMMEL_BILLED_OK=1 (on-demand only), or pass --canary-only" >&2; exit 2; }
-# Operator decision 525: only the himmel graph pass asks the API lane for account auto, so a billed run
-# names the account it spends from before anything else runs. --canary-only makes no billed call.
 # shellcheck source=../../lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh"
 [ "$canary_only" = 1 ] || llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" ||
@@ -62,7 +59,7 @@ if [ "$canary_only" = 0 ]; then
     [ "$verdict" = PROCEED ] || { echo "run.sh: usage-preflight said $verdict; batch not started" >&2; exit 3; }
 fi
 
-prompt_for() { # case base head has-comments
+prompt_for() {
     printf 'Review one docs change with the docs-reviewer procedure below. This is an eval run.\n\n'
     printf 'Eval setup (it replaces the procedure'"'"'s input commands):\n'
     printf -- '- The current directory is the repository at the head commit %s. There is no git and no gh: read a page at the head with Read, and search the code with Grep and Glob.\n' "$3"
@@ -79,12 +76,12 @@ prompt_for() { # case base head has-comments
     printf '</procedure>\n'
 }
 
-base_env() { # config-dir
+base_env() {
     BASE_ENV=(PATH="$PATH" HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}" TERM=dumb
               LANG="${LANG:-C.UTF-8}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" TMPDIR="${TMPDIR:-/tmp}" CLAUDE_CONFIG_DIR="$1")
 }
 
-run_canary() { # dir fixture prompt
+run_canary() {
     local d="$1" srv port
     mkdir -p "$d/canary/capture"
     python3 -I "$HERE/helper.py" capture "$d/canary/port" "$d/canary/capture" & srv=$!

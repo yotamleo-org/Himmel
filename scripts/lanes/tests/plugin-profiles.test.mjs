@@ -15,8 +15,6 @@ import { ROLE_REQUIRES } from '../role-requires.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
-// A tiny synthetic registry keeps the invariant tests independent of the shipped
-// data (which the "real registry" tests below pin separately).
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
   catalog: ['handover@himmel', 'qmd@himmel', 'obsidian@x', 'skill-creator@y', 'coderabbit@y'],
@@ -26,46 +24,25 @@ const MINI = {
   },
 };
 
-// Removing an opt-in/rule loses a deterministic gate permission;
-// widening a rule must fail registry load before any settings reach a child.
 const WORKER_SESSION_PROFILES = ['lane-impl', 'worker-impl', 'worker-bus', 'lane-review', 'lane-content', 'chief-relay'];
 const GATE_RULES = [
   'Bash(bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh":*)',
-  // Step 0's own invocation of pr-check-context.sh, the
-  // trusted-anchor entry point itself — no relative <himmel_dir> form exists
-  // yet, so like the merge gate it is an exact-string $HIMMEL_REPO literal,
-  // no ':*' tail (the script takes no arguments).
   'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh")',
-  // pr-check-step0.sh is what /pr-check step 0 types today; it execs
-  // pr-check-context.sh from the anchor. Same exact no-arg literal, so no
-  // classifier (client-side on claudex) ever decides it.
   'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh")',
   'Bash(bash scripts/handover/queue-lock.sh:*)',
   'Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)',
   'Bash(bash scripts/cr/write-verdicts.sh:*)',
   'Bash(bash scripts/cr/clear-review-marker.sh:*)',
   'Bash(bash scripts/cr/panel-first-pass.sh:*)',
-  // Operator ruling 2026-09-21: workers may send review diffs to Codex; these are
-  // the /pr-check external-critic steps. Exact literals except
-  // docs-audit-panel, which takes --head/--branch like panel-first-pass.
   'Bash(bash scripts/cr/docs-audit-panel.sh:*)',
   'Bash(bash scripts/cr/doc-freshness-advisory.sh)',
   'Bash(bash scripts/cr/known-findings.sh --diff)',
-  // The himmel-lane step-0 entry. Exact literal — the script
-  // resolves HIMMEL_REPO and hands off to the anchor's copy itself.
   'Bash(bash scripts/cr/pr-check-context.sh)',
-  // The one fixed var-set the runbook spells (steps 2.5 / 3.5).
-  // Exact literal — the script hands a non-anchor copy off to the anchor's.
   'Bash(bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS)',
   'Bash(bash scripts/cr/ledger-append.sh:*)',
-  // dynamic-arg /pr-check gates, each granted after a full-file
-  // safety read (range/branch/head arguments cannot be exact literals).
   'Bash(bash scripts/cr/impacted-suites.sh:*)',
   'Bash(bash scripts/cr/orphan-check.sh:*)',
   'Bash(bash scripts/cr/review-round.sh:*)',
-  // previously-absent scripts, documented only via a
-  // resolved-path placeholder (never $HIMMEL_REPO directly), so they take
-  // the pre-existing relative gate-rule shapes.
   'Bash(bash scripts/cr/cr-scores.sh:*)',
   'Bash(bash scripts/handover/resolve-active-item.sh)',
   'Bash(bash scripts/check-ci.sh:*)',
@@ -94,7 +71,6 @@ for (const tail of SUITE_TAILS) {
   });
 }
 
-// The headed worker profiles opt in to himmel-bus and also allow its tools, both name forms.
 const BUS_PROFILES = ['worker-impl', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
 const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__read'];
 const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
@@ -105,7 +81,6 @@ for (const name of WORKER_SESSION_PROFILES) {
     const settings = resolveProfile(REG, name);
     assert.ok(Array.isArray(settings.permissions?.allow), 'missing permissions.allow');
     assert.ok(settings.permissions.allow.length > 0);
-    // Every one of these profiles denies Artifact, by name or by the default.
     assert.deepEqual(settings.permissions, { allow: expectedAllow(name), deny: BUS_PROFILES.includes(name) ? REG.profiles[name].denyTools : ['Artifact'] });
     assert.notEqual(settings.permissions.allow, REG.gateAllow, 'callers must not mutate the registry');
   });
@@ -120,24 +95,14 @@ for (const rule of [...GATE_RULES, ...SUITE_RULES]) {
 
 for (const name of ['operator', 'user', 'bare']) {
   test(`${name} output stays byte-identical to its pre-gateAllow shape`, () => {
-    // Baseline captured before implementation: user = four base ids + three
-    // authoring ids; bare = three floor ids; catalog order stays unchanged.
     const on = name === 'bare' ? ['handover@himmel', 'himmel-ops@himmel', 'qmd@himmel'] : [
-      // superpowers/mattpocock-skills dropped from catalog (replaced
-      // by lean-skills@himmel, now in base — every non-bare profile gets it);
-      // plannotator-effective-html@himmel moved out of the user always-tier into
-      // the design profile.
       'handover@himmel', 'himmel-ops@himmel', 'qmd@himmel',
       'lean-skills@himmel',
-      // pstack@himmel and himmel-guard@himmel are user-only and added below.
-      // find-docs was a user-scope skill; the user profile carries it.
       'find-docs@himmel',
-      // graphify was a user-scope skill written by himmel-update; same.
       'graphify@himmel',
     ];
     const expected = name === 'operator' ? null : {
       enabledPlugins: Object.fromEntries(REG.catalog.map((id) => [id, on.includes(id) || (name === 'user' && (id === 'pstack@himmel' || id === 'himmel-guard@himmel'))])),
-      // bare is the one of the three that does not publish, so it carries the default Artifact deny.
       ...(name === 'bare' ? { permissions: { deny: ['Artifact'] } } : {}),
     };
     const settings = resolveProfile(REG, name);
@@ -147,8 +112,6 @@ for (const name of ['operator', 'user', 'bare']) {
 }
 
 test('worker settings leave pushes on the classifier path', () => {
-  // A trailing wildcard also covers options such as --no-verify; rejecting
-  // that token in a rule string does not constrain the matched command.
   for (const name of WORKER_SESSION_PROFILES) {
     assert.ok(!resolveProfile(REG, name).permissions.allow.some((rule) => rule.startsWith('Bash(git push')));
   }
@@ -182,62 +145,34 @@ const BAD_GATE_RULES = [
   ['test push wildcard absorbs hook-skipping options', 'Bash(git push -u origin test/*)'],
   ['worker-written GO', 'Bash(bash scripts/handover/chief-kit/go.sh:*)'],
   ['unlisted script', 'Bash(bash scripts/uninstall.sh:*)'],
-  // The relative merge-on-green rule was retired — only the
-  // anchored literal is admitted now.
   ['retired relative merge-on-green rule', 'Bash(bash scripts/handover/merge-on-green.sh:*)'],
-  // The anchor literal is an EXACT-STRING exception, not a
-  // general $VAR admission — a different var or a different path under the
-  // anchor still falls through to the '$' ban.
   ['anchor literal with a different var', 'Bash(bash "$FOO/scripts/handover/merge-on-green.sh":*)'],
   ['anchor literal with a different path under the anchor', 'Bash(bash "$HIMMEL_REPO/scripts/handover/queue-lock.sh":*)'],
-  // The pr-check-context anchor literal is its own EXACT-STRING
-  // exception too — a different var, a different script under the SAME
-  // anchor, a wildcard tail, or an appended command must all still fall
-  // through to the '$' ban.
   ['pr-check-context anchor literal with a different var', 'Bash(bash "$FOO/scripts/cr/pr-check-context.sh")'],
   ['pr-check-context anchor literal with a different script under the anchor', 'Bash(bash "$HIMMEL_REPO/scripts/cr/write-verdicts.sh")'],
   ['pr-check-context anchor literal gains a wildcard tail', 'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh":*)'],
   ['pr-check-context anchor literal with an appended command', 'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-context.sh"; rm -rf /)'],
-  // The pr-check-step0 anchor literal is exact too: no argument, no tail,
-  // no other var, no other path, no relative spelling.
   ['pr-check-step0 anchor literal with a different var', 'Bash(bash "$FOO/scripts/cr/pr-check-step0.sh")'],
   ['pr-check-step0 anchor literal gains an argument', 'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh" --head)'],
   ['pr-check-step0 anchor literal gains a wildcard tail', 'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh":*)'],
   ['pr-check-step0 anchor literal with an appended command', 'Bash(bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"; rm -rf /)'],
   ['pr-check-step0 at a different path under the anchor', 'Bash(bash "$HIMMEL_REPO/scripts/pr-check-step0.sh")'],
   ['pr-check-step0 relative spelling', 'Bash(bash scripts/cr/pr-check-step0.sh)'],
-  // resolve-active-item.sh is admitted exact-literal only — no
-  // documented call site ever passes it an argument.
   ['resolve-active-item gains a wildcard', 'Bash(bash scripts/handover/resolve-active-item.sh:*)'],
   ['resolve-active-item gains an argument', 'Bash(bash scripts/handover/resolve-active-item.sh --foo)'],
-  // The exact-literal external-critic rules must not gain a `:*`
-  // tail, and the scripts the operator ruling left out stay out.
   ['exact-literal advisory gains a wildcard', 'Bash(bash scripts/cr/doc-freshness-advisory.sh:*)'],
   ['exact-literal doc-freshness gains a wildcard', 'Bash(bash scripts/cr/doc-freshness-advisory.sh:*)'],
   ['known-findings without --diff', 'Bash(bash scripts/cr/known-findings.sh)'],
   ['known-findings gains a wildcard', 'Bash(bash scripts/cr/known-findings.sh --diff:*)'],
   ['known-findings blanket prefix', 'Bash(bash scripts/cr/known-findings.sh:*)'],
-  // pr-check-env is admitted as ONE exact var-set literal only.
   ['pr-check-env gains a wildcard', 'Bash(bash scripts/cr/pr-check-env.sh:*)'],
   ['pr-check-env no-arg (the full default set)', 'Bash(bash scripts/cr/pr-check-env.sh)'],
   ['pr-check-env widened var set', 'Bash(bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS CR_PROFILE)'],
   ['pr-check-env wildcard var tail', 'Bash(bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS:*)'],
   ['pr-check-env other var', 'Bash(bash scripts/cr/pr-check-env.sh CR_PROFILE)'],
-  // Spawns a fresh
-  // BILLED headless claude session (claude-floor-review.sh:194) — never a
-  // blanket auto-approval, see CLAUDE.md's Claude-invocation-billing rule.
   ['claude-floor-review stays out', 'Bash(bash scripts/cr/claude-floor-review.sh:*)'],
-  // --notes/--bugs are caller-supplied destination PATHS with no
-  // containment check (handover-bridge.sh:36; scripts/handover/append-cr-findings.sh:17-21
-  // only checks the parent dir exists, never that it's under a handover
-  // root) — a wildcard tail would be an arbitrary-file-write primitive.
   ['handover-bridge stays out', 'Bash(bash scripts/cr/handover-bridge.sh:*)'],
-  // --input reads an arbitrary caller-named file and files
-  // matching lines as a live GitHub issue title+body
-  // (file-deferred-issues.sh:133-145,371-397) — an externally-visible,
-  // hard-to-reverse side effect on attacker-influenceable content.
   ['file-deferred-issues stays out', 'Bash(bash scripts/cr/file-deferred-issues.sh:*)'],
-  // The step-0 entry is admitted as an exact literal only.
   ['pr-check-context gains a wildcard', 'Bash(bash scripts/cr/pr-check-context.sh:*)'],
   ['pr-check-context gains an argument', 'Bash(bash scripts/cr/pr-check-context.sh --head)'],
   ['absolute-path critic rule', 'Bash(bash /home/x/scripts/cr/doc-freshness-advisory.sh)'],
@@ -270,8 +205,6 @@ for (const [shape, rule] of BAD_GATE_RULES) {
 }
 
 test('wildcard-before-separator RED control retains the non-suite execution repro', () => {
-  // A wildcard model, NOT proof of Claude Code matcher semantics. The old
-  // label wildcard absorbed the non-suite command before a second separator.
   const command = 'bash scripts/quiet-run.sh n195-rule-shape -- printf NON_SUITE_EXECUTED -- bash scripts/test-permission-shape.sh';
   assert.match(command, /^bash scripts\/quiet-run\.sh .* -- bash scripts\/test-.*\.sh$/);
   const registry = structuredClone(REG);
@@ -317,7 +250,7 @@ test('operator profile resolves to null (never injected)', () => {
 test('floor is always true — even when no profile enables it', () => {
   for (const name of Object.keys(REG.profiles)) {
     const r = resolveProfile(REG, name);
-    if (r === null) continue; // operator
+    if (r === null) continue;
     for (const id of FLOOR) assert.equal(r.enabledPlugins[id], true, `${name}: floor ${id} must be true`);
   }
 });
@@ -330,9 +263,6 @@ test('resolved map is COMPLETE — every catalog id is present', () => {
 
 test('lane-impl keeps its base surface (now including lean-skills) and disables operator always-tier extras', () => {
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl');
-  // lean-skills@himmel is in `base`, so every non-bare profile
-  // (including a lane worker) gets it — it is not an "operator always-tier
-  // extra" the way superpowers/mattpocock-skills used to be.
   assert.equal(p['lean-skills@himmel'], true);
   assert.equal(p['plannotator-effective-html@himmel'], false);
   assert.equal(p['claude-obsidian@himmel'], false);
@@ -347,7 +277,6 @@ test('lane-content adds obsidian-triage on top of the impl floor, without claude
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-content');
   assert.equal(p['claude-obsidian@himmel'], false);
   assert.equal(p['obsidian-triage@himmel'], true);
-  // still lean on dev-authoring
   assert.equal(p['skill-creator@claude-plugins-official'], false);
 });
 
@@ -360,12 +289,10 @@ test('telegram drops claude-obsidian but keeps the plugins the bridge actually c
 
 test('per-dispatch overlay enables a plugin over the base profile', () => {
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { addPlugins: ['claude-obsidian@himmel'] });
-  assert.equal(p['claude-obsidian@himmel'], true); // overlaid on
+  assert.equal(p['claude-obsidian@himmel'], true);
 });
 
 test('overlay can never drop the floor (floor forced last)', () => {
-  // Even if a caller tries to name a floor plugin, it stays true; and a normal
-  // overlay leaves the floor intact.
   const { enabledPlugins: p } = resolveProfile(MINI, 'lean', { addPlugins: ['obsidian@x'] });
   for (const id of MINI.floor) assert.equal(p[id], true);
   assert.equal(p['obsidian@x'], true);
@@ -393,14 +320,11 @@ test('overlay ids carrying shell metacharacters are rejected (no injection into 
 
 test('overlay id that is shape-valid but not in the catalog is rejected (typo protection)', () => {
   assert.throws(() => resolveProfile(REG, 'lane-impl', { addPlugins: ['valid-looking@marketplace'] }), /missing from catalog/);
-  // a real catalog id still resolves
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { addPlugins: ['claude-obsidian@himmel'] });
   assert.equal(p['claude-obsidian@himmel'], true);
 });
 
 test('CLI arg parsing: unknown/dangling args die instead of being silently ignored', () => {
-  // The CLI is a thin wrapper, but a typo'd flag that LOOKS applied while doing
-  // nothing is the opposite of this resolver's fail-closed contract.
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const env = { ...process.env, PLUGIN_PROFILES_ADAPTERS: join(dirname(cli), '..', 'guardrails', 'himmel-adapters.json') };
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env });
@@ -410,7 +334,6 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
   const dangling = run(['lane-impl', '--add-plugins']);
   assert.equal(dangling.status, 2);
   assert.match(dangling.stderr, /--add-plugins requires a value/);
-  // repeated --add-plugins accumulate, and the happy path still emits the map
   const ok = run(['lane-impl', '--add-plugins', 'claude-obsidian@himmel', '--add-plugins', 'obsidian-triage@himmel']);
   assert.equal(ok.status, 0);
   const p = JSON.parse(ok.stdout).enabledPlugins;
@@ -418,7 +341,6 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
   assert.equal(p['obsidian-triage@himmel'], true);
 });
 
-// A profile's nativeDrop turns a plugin off on the native lane only; claudex keeps it.
 const LEAN = 'lean-skills@himmel';
 const NATIVE_DROP_PROFILES = ['worker-impl', 'worker-eval', 'worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
 
@@ -491,28 +413,20 @@ test('parseAddPlugins splits, trims, drops empties', () => {
 });
 
 test('opts.installed widens the deny-by-default baseline beyond the static catalog', () => {
-  // A plugin present on the machine but NOT in the checked-in catalog must still
-  // be turned OFF for a lane — otherwise it inherits `true` (version-skew gap).
   const skew = 'brand-new@somewhere';
   const bare = resolveProfile(REG, 'lane-impl');
   assert.ok(!(skew in bare.enabledPlugins), 'precondition: unknown to the catalog');
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-impl', { installed: [skew] });
   assert.equal(p[skew], false, 'installed-but-uncatalogued plugin must be explicitly disabled');
-  // the floor still wins over the widened baseline
   for (const id of FLOOR) assert.equal(p[id], true);
 });
 
 test('opts.installed cannot disable the floor or an enabled profile plugin', () => {
   const { enabledPlugins: p } = resolveProfile(REG, 'lane-content', { installed: [...FLOOR, 'obsidian-triage@himmel'] });
   for (const id of FLOOR) assert.equal(p[id], true);
-  assert.equal(p['obsidian-triage@himmel'], true); // profile enable beats the baseline
+  assert.equal(p['obsidian-triage@himmel'], true);
 });
 
-// NOTE: the cwd walk goes to the FILESYSTEM ROOT (matching Claude Code / the
-// claude-codex screen), so on a machine whose tmpdir sits under $HOME the walk
-// legitimately also picks up the real ~/.claude ids. These tests therefore assert
-// INCLUSION of the seeded ids (and the fail-closed behaviour), not exact equality —
-// asserting equality would be asserting the test host's own config.
 test('readEnabledPluginIds unions USER + PROJECT + LOCAL settings layers', () => {
   const home = makeTmpDir('pp-home-');
   const cwd = makeTmpDir('pp-cwd-');
@@ -521,16 +435,12 @@ test('readEnabledPluginIds unions USER + PROJECT + LOCAL settings layers', () =>
   writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'user@m': true } }));
   writeFileSync(join(cwd, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'proj@m': true } }));
   writeFileSync(join(cwd, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'local@m': false } }));
-  // project/local scopes OVERRIDE user, so ids from all three must be in the universe
   const ids = readEnabledPluginIds(home, cwd);
   for (const id of ['user@m', 'proj@m', 'local@m']) assert.ok(ids.includes(id), `${id} must be in the universe`);
-  // no cwd => user layer only (hermetic: no walk)
   assert.deepEqual(readEnabledPluginIds(home).sort(), ['user@m']);
 });
 
 test('readEnabledPluginIds honours an explicit configDir (the child\'s effective CLAUDE_CONFIG_DIR)', () => {
-  // The child reads whatever CLAUDE_CONFIG_DIR it inherits — not always <home>/.claude.
-  // Scanning the wrong dir would miss an uncatalogued plugin enabled in the ACTIVE one.
   const home = makeTmpDir('pp-home4-');
   const alt = makeTmpDir('pp-altcfg-');
   mkdirSync(join(home, '.claude'), { recursive: true });
@@ -542,8 +452,6 @@ test('readEnabledPluginIds honours an explicit configDir (the child\'s effective
 });
 
 test('readEnabledPluginIds walks ANCESTORS (a worktree inherits the main checkout layers)', () => {
-  // himmel worktrees live INSIDE the main checkout, so an ancestor's settings are
-  // active for the worker — reading only the leaf dir would miss them.
   const home = makeTmpDir('pp-home3-');
   const root = makeTmpDir('pp-root-');
   const leaf = join(root, '.claude', 'worktrees', 'glm+x');
@@ -557,14 +465,10 @@ test('readEnabledPluginIds walks ANCESTORS (a worktree inherits the main checkou
 test('readEnabledPluginIds: an ABSENT layer is no-opinion; an UNPARSEABLE layer FAILS CLOSED', () => {
   const home = makeTmpDir('pp-home2-');
   const cwd = makeTmpDir('pp-cwd2-');
-  // absent layers must not throw (the normal case: most repos have no settings.local.json)
   assert.doesNotThrow(() => readEnabledPluginIds(home, cwd));
-  // a layer that EXISTS but cannot be parsed must throw — we cannot know the
-  // universe, so we must not inject a profile that may leave plugins enabled
   mkdirSync(join(cwd, '.claude'), { recursive: true });
   writeFileSync(join(cwd, '.claude', 'settings.local.json'), 'not json');
   assert.throws(() => readEnabledPluginIds(home, cwd), /cannot determine the active plugin universe/);
-  // a non-object enabledPlugins is parseable => contributes no ids, no throw
   writeFileSync(join(cwd, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: [] }));
   assert.doesNotThrow(() => readEnabledPluginIds(home, cwd));
   assert.ok(!readEnabledPluginIds(home, cwd).includes('nothing@m'));
@@ -573,10 +477,8 @@ test('readEnabledPluginIds: an ABSENT layer is no-opinion; an UNPARSEABLE layer 
 test('resolveProfileByName FAILS CLOSED on an invalid registry (guard, not just --validate)', () => {
   const dir = makeTmpDir('pp-reg-');
   const bad = join(dir, 'bad.json');
-  // floor id missing from catalog => the complete-map guarantee cannot hold
   writeFileSync(bad, JSON.stringify({ floor: ['a@m', 'b@m'], catalog: ['a@m'], profiles: { operator: null, 'lane-impl': { enable: [] } } }));
   assert.throws(() => resolveProfileByName('lane-impl', {}, bad), /registry invalid/);
-  // a valid registry still resolves through the same wrapper
   const good = join(dir, 'good.json');
   writeFileSync(good, JSON.stringify({ floor: ['a@m'], catalog: ['a@m', 'b@m'], profiles: { operator: null, bare: { enable: [], contextBudget: 5000 }, 'lane-impl': { enable: ['b@m'], contextBudget: 5000 } } }));
   assert.equal(resolveProfileByName('lane-impl', {}, good).enabledPlugins['a@m'], true);
@@ -584,7 +486,6 @@ test('resolveProfileByName FAILS CLOSED on an invalid registry (guard, not just 
 
 test('the shipped registry passes validateRegistry', () => {
   assert.deepEqual(validateRegistry(REG), []);
-  // loadRegistry reads the same shipped file
   assert.deepEqual(validateRegistry(loadRegistry()), []);
 });
 
@@ -601,33 +502,25 @@ test('validateRegistry requires the operator null sentinel', () => {
 test('only "operator" may be null — a null on another profile is rejected + never masquerades as operator', () => {
   const bad = { floor: ['a@m'], catalog: ['a@m'], profiles: { operator: null, 'lane-impl': null } };
   assert.ok(validateRegistry(bad).some((e) => /lane-impl.*only "operator" may be null/.test(e)));
-  // resolveProfile recognizes operator BY NAME — a null non-operator profile does
-  // NOT silently no-inject; it yields the lean floor map (never null).
   assert.equal(resolveProfile(bad, 'operator'), null);
   const r = resolveProfile(bad, 'lane-impl');
   assert.notEqual(r, null);
-  assert.equal(r.enabledPlugins['a@m'], true); // floor still forced on
+  assert.equal(r.enabledPlugins['a@m'], true);
 });
 
 test('operator resolves to null even if the registry mistakenly gave it a spec', () => {
   const reg = { floor: ['a@m'], catalog: ['a@m', 'b@m'], profiles: { operator: { enable: ['b@m'] } } };
-  assert.equal(resolveProfile(reg, 'operator'), null); // by name — never injected
+  assert.equal(resolveProfile(reg, 'operator'), null);
 });
 
 test('operator + --add-plugins is REFUSED, and a malformed overlay still throws under operator', () => {
-  // operator injects nothing, so an overlay cannot be honoured — refuse rather than
-  // silently drop a capability the caller explicitly asked for.
   assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['claude-obsidian@himmel'] }), /incompatible with --add-plugins/);
-  // overlay validation runs BEFORE the operator return, so garbage is still caught
   assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['garbage'] }), /not a valid plugin@marketplace/);
   assert.throws(() => resolveProfile(REG, 'operator', { addPlugins: ['a@m;rm'] }), /not a valid plugin@marketplace/);
-  // operator with NO overlay is still the plain no-injection sentinel
   assert.equal(resolveProfile(REG, 'operator', { addPlugins: [] }), null);
 });
 
 test('validateRegistry collects errors (never throws) on malformed shapes', () => {
-  // non-iterable floor/catalog, null profiles, missing keys, {} — each returns a
-  // problem list, not a thrown TypeError.
   for (const bad of [{}, { floor: 5, catalog: 'x', profiles: null }, { floor: {}, catalog: {}, profiles: 7 }, null, undefined]) {
     const out = validateRegistry(bad);
     assert.ok(Array.isArray(out) && out.length > 0, `expected collected errors for ${JSON.stringify(bad)}`);
@@ -637,8 +530,6 @@ test('validateRegistry collects errors (never throws) on malformed shapes', () =
 test('user profile matches the installer always tier and leaves on-demand plugins disabled', () => {
   const { enabledPlugins: p } = resolveProfile(REG, 'user');
   for (const id of [
-    // lean-skills@himmel replaces superpowers + mattpocock-skills
-    // in the always tier (vendored subset, same win at a fraction of the cost).
     'lean-skills@himmel',
     'handover@himmel',
     'himmel-ops@himmel',
@@ -653,8 +544,6 @@ test('user profile matches the installer always tier and leaves on-demand plugin
     'obsidian-triage@himmel',
     'telegram-himmel@himmel',
     'codex@openai-codex',
-    // Moved out of the always tier into the design profile — the
-    // design/UI kit opts in per-dispatch instead of every session paying for it.
     'plannotator-effective-html@himmel',
   ]) assert.equal(p[id], false, `${id} must stay on demand`);
   assert.ok(!('superpowers@claude-plugins-official' in p), 'superpowers dropped from catalog entirely');
@@ -679,37 +568,26 @@ test('design profile enables the full design pack', () => {
   }
 });
 
-// obsidian-second-brain was removed from the registry: 0 skill calls in 457
-// bridge runs / 30 days and lane-content never launched, yet it cost ~2.4k-3.5k
-// tokens per spawn. Its one used piece, validate-ai-first.sh, now lives in
-// obsidian-triage.
 test('no profile and no catalog entry names obsidian-second-brain', () => {
   const id = 'obsidian-second-brain@himmel';
   assert.ok(!REG.catalog.includes(id), `${id} must not be in the catalog`);
   for (const [name, def] of Object.entries(REG.profiles)) {
-    if (def === null) continue; // operator: everything installed
+    if (def === null) continue;
     assert.ok(!JSON.stringify(def).includes('obsidian-second-brain'), `${name} must not name obsidian-second-brain`);
     assert.equal(resolveProfile(REG, name, { installed: [] }).enabledPlugins[id], undefined, `${name} must not resolve ${id}`);
   }
 });
 
-// find-docs was a user-scope skill (library-docs lookup) that loaded
-// in every session. As a plugin it is catalogued and enabled only in the
-// operator's interactive `user` profile; every other profile resolves it false.
 test('find-docs@himmel is enabled only in the user profile', () => {
   const id = 'find-docs@himmel';
   assert.ok(REG.catalog.includes(id));
   for (const [name, def] of Object.entries(REG.profiles)) {
-    if (def === null) continue; // operator: everything installed
+    if (def === null) continue;
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     assert.equal(p[id], name === 'user', `${name}: ${id} enabled must be ${name === 'user'}`);
   }
 });
 
-// The design core plus the add-on kit profiles. The core is
-// the always-with-design set; every add-on stacks on base only (never on the
-// core), so an unproven manifest-less shape in an add-on cannot break
-// `--profile design`.
 const DESIGN_CORE = ['plannotator-effective-html@himmel', 'frontend-design@claude-plugins-official',
   'ui-ux-pro-max@himmel', 'impeccable@himmel', 'taste-skill-core@himmel', 'shadcn-mcp@himmel', 'builder-visual@himmel',
   'context7@claude-plugins-official', 'domain-modeling@himmel', 'unslop-ui@himmel'];
@@ -742,7 +620,7 @@ test('each design add-on profile enables its set on base, never the design core 
 });
 
 test('no add-on id leaks into the design core and the superseded ui-ux-pro-max id is gone (PR2b)', () => {
-  const addonIds = Object.values(DESIGN_ADDONS).flat().filter((i) => i !== 'playground@claude-plugins-official' && i !== 'taste-skill-core@himmel' && i !== 'builder-visual@himmel'); // taste-skill-core is deliberately in the core AND the imagegen/reference add-ons
+  const addonIds = Object.values(DESIGN_ADDONS).flat().filter((i) => i !== 'playground@claude-plugins-official' && i !== 'taste-skill-core@himmel' && i !== 'builder-visual@himmel');
   for (const id of addonIds) assert.ok(!REG.profiles.design.enable.includes(id), `${id} must stay out of the design core`);
   assert.ok(!REG.catalog.includes('ui-ux-pro-max@ui-ux-pro-max-skill'), 'old ui-ux-pro-max id replaced by the pinned himmel entry');
 });
@@ -758,9 +636,6 @@ test('every design kit himmel id is in the catalog, enabledPlugins:false and onD
   }
 });
 
-// Upstream ships a plugin.json for these, so strict:false + a marketplace
-// skills list is a manifest conflict (the plugin loads nothing), and the upstream default
-// skills/ dir loads in full anyway, so a subset split never restricted anything.
 test('ui-ux-pro-max and taste-skill-core are strict:true with no skills list; the taste split entries are gone', () => {
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const mp = JSON.parse(readFileSync(join(REPO_ROOT, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
@@ -773,11 +648,6 @@ test('ui-ux-pro-max and taste-skill-core are strict:true with no skills list; th
   assert.ok(!JSON.stringify(REG).includes('taste-skill-imagegen') && !JSON.stringify(REG).includes('taste-skill-styles'), 'no profile references a dropped taste entry');
 });
 
-// The old form of this test demanded an explicit skills list on every strict:false entry.
-// That belief was wrong: Claude Code always loads a plugin's upstream default skills/ dir in full, so a
-// marketplace subset list restricts nothing (no-op when upstream has no plugin.json, a 'conflicting
-// manifests' load failure when it has one). The only list that does work is ['./'], which designates a
-// repo whose root is itself a SKILL.md (no skills/ dir).
 test('marketplace kit entries are pinned; a skills list is only the root-skill form ./ (PR2b)', () => {
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const mp = JSON.parse(readFileSync(join(REPO_ROOT, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
@@ -786,11 +656,9 @@ test('marketplace kit entries are pinned; a skills list is only the root-skill f
   for (const name of kit) {
     const e = byName.get(name);
     assert.ok(e, `${name} missing from marketplace.json`);
-    if (typeof e.source === 'string') continue; // himmel-owned local plugin (shadcn-mcp)
+    if (typeof e.source === 'string') continue;
     assert.match(e.source.url, /^https:\/\/github\.com\/[^/]+\/[^/]+\.git$/, `${name}: explicit HTTPS git url`);
     assert.ok(/^[0-9a-f]{40}$/.test(e.source.sha ?? '') || typeof e.source.ref === 'string', `${name}: pinned by full sha or release tag`);
-    // higgsfield keeps its skills in root dirs (no skills/ dir) and declares none in its
-    // plugin.json, so its explicit list is the only loader; its own test pins that shape.
     if (name === 'higgsfield-skills') continue;
     if ('skills' in e) {
       assert.equal(e.strict, false, `${name}: a skills list beside strict:true is meaningless`);
@@ -802,10 +670,6 @@ test('marketplace kit entries are pinned; a skills list is only the root-skill f
   }
 });
 
-// The Higgsfield skills ride the design-imagegen add-on as a sha-pinned vendor
-// entry for higgsfield-ai/skills. They run the higgsfield CLI through Bash, so
-// there is no MCP server and no mcp-policy row; the egress provider and the hard
-// salus deny must exist so the CLI call is not unfenced.
 test('higgsfield-skills@himmel vendors the Higgsfield skills, in the imagegen add-on only', () => {
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const mp = JSON.parse(readFileSync(join(REPO_ROOT, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
@@ -830,13 +694,6 @@ test('higgsfield-skills@himmel vendors the Higgsfield skills, in the imagegen ad
   assert.ok(matrix.rules.some((r) => r.corpus === 'salus' && r.provider === 'higgsfield' && r.purpose === '*' && r.verdict === 'deny' && r.hard === true), 'hard salus x higgsfield deny');
 });
 
-// Role-coverage table: what each profile's ROLE requires, so a
-// profile that ships without its role's tools fails here instead of passing a
-// test that merely pins whatever the profile happens to contain (the
-// design profile shipped with one plugin and its test pinned exactly that one).
-// The table lives in role-requires.mjs; profile-context-probe.mjs checks the same
-// ids against a live init event.
-
 test('every shipped profile declares its role requirements and resolves them', () => {
   const shipped = Object.keys(REG.profiles).filter((n) => REG.profiles[n] !== null);
   assert.deepEqual([...shipped].sort(), Object.keys(ROLE_REQUIRES).sort(), 'a profile with no ROLE_REQUIRES row is untested');
@@ -847,8 +704,6 @@ test('every shipped profile declares its role requirements and resolves them', (
 });
 
 test('no role requires a himmel plugin whose skills are all disable-model-invocation', () => {
-  // such a skill never reaches the model's skill listing, so the live probe's
-  // listing check could never pass for the row that names it
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const hidden = (plugin) => {
     const dir = join(REPO_ROOT, 'marketplace', 'plugins', plugin, 'skills');
@@ -892,31 +747,19 @@ test('catalog carries no url-sourced official id that has no install path', () =
 });
 
 test('settings-template enabledPlugins mirrors the registry `user` profile (wiring)', () => {
-  // The adopter-facing docs/setup/settings-template.json is the human-readable
-  // mirror of the registry's `user` profile. They are
-  // hand-maintained and MUST NOT silently drift: the template's true entries
-  // are the always tier, while installed on-demand plugins stay false. This
-  // locks both tiers together so an adopter and the resolver get the same set.
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const tmpl = JSON.parse(readFileSync(join(REPO_ROOT, 'docs', 'setup', 'settings-template.json'), 'utf8'));
   const user = resolveProfile(REG, 'user').enabledPlugins;
-  // Forward: every plugin the adopter template has an opinion on must agree with
-  // the registry's user profile.
   for (const [id, on] of Object.entries(tmpl.enabledPlugins)) {
     assert.ok(Object.hasOwn(user, id), `template plugin ${id} is missing from the registry catalog`);
     assert.equal(on, user[id], `template/registry drift on ${id}: template=${on} registry-user=${user[id]}`);
   }
-  // Reverse: every plugin the registry enables for a user must also be enabled
-  // in the adopter template (catches the template dropping an always-tier plugin).
   const tmplTrue = new Set(Object.entries(tmpl.enabledPlugins).filter(([, v]) => v).map(([k]) => k));
   for (const id of Object.keys(user).filter((k) => user[k])) {
     assert.ok(tmplTrue.has(id), `registry user enables ${id} but the adopter template does not — drift`);
   }
 });
 
-// ── Schema: base / drop / disallowedTools / mcpCatalog / bare ──
-// A synthetic registry, independent of the shipped data, so these tests pin the
-// ORDER of operations rather than any particular catalog content.
 const SCHEMA_REG = {
   floor: ['floor@m'],
   base: ['floor@m', 'base-only@m'],
@@ -944,9 +787,6 @@ test('the dispatch overlay overrides a profile drop — overlay applies AFTER dr
 });
 
 test('the floor survives a drop naming a floor id — floor is forced true LAST regardless of validity', () => {
-  // validateRegistry rejects a floor id in drop (below); this proves the
-  // RESOLVER's floor-forced-last guarantee holds at resolve time too — nothing,
-  // not even a mis-declared drop, can turn the floor off.
   const evil = { ...SCHEMA_REG, profiles: { ...SCHEMA_REG.profiles, evil: { enable: [], drop: ['floor@m'] } } };
   const { enabledPlugins: p } = resolveProfile(evil, 'evil');
   assert.equal(p['floor@m'], true);
@@ -961,11 +801,6 @@ test('"bare" skips base and resolves to floor-only, but still honours --add-plug
 });
 
 test('CLI: node plugin-profiles.mjs bare prints exactly the three shipped floor ids as true', () => {
-  // Sandboxed HOME/cwd (glm-3): the CLI now calls readEnabledPluginIds, which
-  // throws on an unparseable settings layer — running against the real dev
-  // machine's HOME/cwd would make this test's pass/fail depend on whatever
-  // happens to be on that machine. Point it at a clean tmpdir fixture instead,
-  // the same pattern the codex-adv-1 regression test below already uses.
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const home = makeTmpDir('pp-cli-bare-home-');
   const configDir = join(home, '.claude');
@@ -1032,12 +867,6 @@ test('validateRegistry: mcpCatalog shape + $VAR-reference rule (a literal is a c
   assert.deepEqual(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { env: { TOKEN: '$TOKEN' }, headers: { Authorization: '$AUTH_HEADER' } } } }), []);
 });
 
-// ── mcpServers ──────────────
-// A per-worker MCP-server allowlist, orthogonal to mcpCatalog (T3.1, still
-// schema-only): mcpServers names servers to COPY from an external source
-// (readEnabledPluginIds's caller resolves those files), never definitions
-// stored in the registry itself.
-
 test('validateRegistry: mcpServers must be an array of non-empty strings, or absent', () => {
   assert.ok(validateRegistry({ ...SCHEMA_REG, profiles: { ...SCHEMA_REG.profiles, bad: { enable: [], mcpServers: 'qmd', contextBudget: 5000 } } }).some((e) => /"bad" mcpServers must be an array of non-empty strings/.test(e)));
   assert.ok(validateRegistry({ ...SCHEMA_REG, profiles: { ...SCHEMA_REG.profiles, bad: { enable: [], mcpServers: [''], contextBudget: 5000 } } }).some((e) => /"bad" mcpServers must be an array of non-empty strings/.test(e)));
@@ -1054,9 +883,6 @@ test('mcpServersForProfile: absent field or operator -> undefined; present field
   assert.throws(() => mcpServersForProfile(SCHEMA_REG, 'no-such-profile'), /unknown profile/);
 });
 
-// Composing profiles must never widen the MCP allowlist. Different
-// lists refuse; identical lists and no lists still compose; exactly one declared
-// list is kept (the member without one never widens it to "load everything").
 const MCP_COMPOSE_REG = { ...SCHEMA_REG, profiles: { ...SCHEMA_REG.profiles,
   a: { enable: [], mcpServers: ['qmd'], contextBudget: 5000 },
   a2: { enable: [], mcpServers: ['qmd'], contextBudget: 5000 },
@@ -1096,7 +922,7 @@ test('collectMcpServerDefs: copies a definition byte-for-byte, home before repo 
   const cfg = collectMcpServerDefs(['fromHome', 'fromRepo', 'qmd'], { homeConfigPath: home, repoMcpPath: repo, marketplaceDir });
   assert.deepEqual(cfg, {
     mcpServers: {
-      fromHome: { type: 'http', url: 'http://home' }, // home wins over repo's shadowing entry
+      fromHome: { type: 'http', url: 'http://home' },
       fromRepo: { type: 'http', url: 'http://repo' },
       qmd: { type: 'http', url: 'http://localhost:8181/mcp' },
     },
@@ -1178,11 +1004,10 @@ test('CLI: --mcp-servers prints the profile\'s allowlist, or null when the field
 
 test('CLI: --mcp-config resolves worker-impl\'s qmd definition from the marketplace plugin manifest', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
-  const cwd = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'); // repo root: marketplace/plugins/qmd/.mcp.json lives here
+  const cwd = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const home = makeTmpDir('pp-cli-mcp-home-');
   const run = spawnSync(process.execPath, [cli, 'worker-impl', '--mcp-config'], { encoding: 'utf8', cwd, env: { ...process.env, HOME: home, USERPROFILE: home } });
   assert.equal(run.status, 0, run.stderr);
-  // headersHelper is expanded to the plugin dir (a standalone --mcp-config has no ${CLAUDE_PLUGIN_ROOT}).
   const qmd = JSON.parse(run.stdout).mcpServers.qmd;
   assert.deepEqual({ ...qmd, headersHelper: undefined }, { type: 'http', url: 'http://localhost:8181/mcp', headersHelper: undefined });
   assert.equal(qmd.headersHelper, `bash "${join(cwd, 'marketplace', 'plugins', 'qmd')}/scripts/qmd-auth-headers.sh"`);
@@ -1210,8 +1035,6 @@ test('CLI: --mcp-config alone (no trailing argv) still succeeds', () => {
 });
 
 test('CLI: --mcp-config resolves the repo placeholder from a non-git copy with HIMMEL_REPO unset', () => {
-  // A scratch checkout (no .git, e.g. test-chief.sh's fixture) must resolve to its own
-  // absolute path, never refuse; the primary-checkout lookup only wins when git can find one.
   const here = dirname(fileURLToPath(import.meta.url));
   const copy = makeTmpDir('pp-cli-nongit-copy-');
   mkdirSync(join(copy, 'scripts'), { recursive: true });
@@ -1260,7 +1083,7 @@ test('validateRegistry: contextBudget is required on every non-operator profile 
 
 test('validateRegistry: the shipped registry\'s non-operator profiles all carry a positive-integer contextBudget', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
-    if (spec === null) continue; // operator
+    if (spec === null) continue;
     assert.ok(Number.isInteger(spec.contextBudget) && spec.contextBudget > 0, `${name} must carry a positive-integer contextBudget`);
   }
 });
@@ -1275,7 +1098,6 @@ test('absent drop/disallowedTools on an existing profile is a clean no-op', () =
 test('base is OPTIONAL (absent -> clean; a custom pre-upgrade registry must not hard-fail)', () => {
   const { base, ...noBase } = SCHEMA_REG;
   assert.deepEqual(validateRegistry(noBase), []);
-  // resolve-time: absent base behaves as [] — nothing base-only ends up on
   const p = resolveProfile(noBase, 'schema');
   assert.equal(p.enabledPlugins['base-only@m'], false);
 });
@@ -1291,15 +1113,10 @@ test('validateRegistry: base contains duplicate ids is an error', () => {
 });
 
 test('validateRegistry: mcpCatalog url/command/args reject malformed $-interpolation and obvious secret shapes; plain literals are fine', () => {
-  // plain literals — no $ at all — are fine, including a bare URL
   assert.deepEqual(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { command: 'npx', args: ['-y', '@foo/bar'], url: 'http://localhost:8181/mcp' } } }), []);
-  // an embedded bare $VAR reference inside a larger literal is fine
   assert.deepEqual(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { url: 'https://$HOST:$PORT/mcp' } } }), []);
-  // malformed interpolation
   assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { command: '${TOKEN}' } } }).some((e) => /mcpCatalog entry "x" command contains a malformed \$-interpolation/.test(e)));
-  // an obvious secret shape embedded in a literal
   assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { args: ['--token', 'sk-abcdefghijklmnop'] } } }).some((e) => /mcpCatalog entry "x" args\[1\] looks like it contains an embedded credential literal/.test(e)));
-  // args must be an array of strings
   assert.ok(validateRegistry({ ...SCHEMA_REG, mcpCatalog: { x: { args: 'nope' } } }).some((e) => /mcpCatalog entry "x" args must be an array of strings/.test(e)));
 });
 
@@ -1338,8 +1155,6 @@ test('regression (finding 2, codex-adv-2): validateRegistry rejects a non-empty 
   const bad = { ...REG, profiles: { ...REG.profiles, bare: { enable: ['playwright@claude-plugins-official'] } } };
   const errs = validateRegistry(bad);
   assert.ok(errs.some((e) => /"bare" enable must be empty/.test(e)));
-  // the same mis-edit resolved by hand (bypassing the validator) really would
-  // have leaked the plugin — this is exactly what the validator now blocks
   const leaked = resolveProfile(bad, 'bare');
   assert.equal(leaked.enabledPlugins['playwright@claude-plugins-official'], true);
 });
@@ -1354,51 +1169,30 @@ test('validateRegistry: "bare", when present, must not declare a non-empty enabl
   assert.ok(validateRegistry({ ...REG, profiles: { ...REG.profiles, bare: { enable: [], disallowedTools: ['Write'] } } }).some((e) => /"bare" must not declare disallowedTools/.test(e)));
 });
 
-// ── Golden baseline ─────────────────────────────────────
-// Pins what the CURRENT resolver produces for every shipped profile, so a
-// later registry-schema change is provably resolution-preserving. REGISTRY_PATH
-// is passed POSITIONALLY, not via PLUGIN_PROFILES_REGISTRY: that env var is
-// read once at module load and ESM imports are hoisted, so setting it in this
-// file would land after evaluation and be silently ignored — the generator
-// would then read the real registry while claiming to be pinned.
-// "bare" included (glm-4): its resolution is deterministic under the golden's
-// explicit { installed: [] }, and pinning floor-only here turns any future
-// regression of the floor-only promise into a golden diff.
 const REGISTRY_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json');
 const GOLDEN_PROFILES = ['operator', 'user', 'lane-impl', 'lane-review', 'lane-content', 'bare'];
 const GOLDEN_FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'golden-profiles.json');
 
 test('golden baseline — resolveProfile output for shipped profiles is pinned (T2.1a)', () => {
-  // installed: [] — omitting it would make the result depend on the machine's
-  // live plugin universe and the fixture would go red on every other clone.
   const registry = loadRegistry(REGISTRY_PATH);
   const actual = {};
   for (const name of GOLDEN_PROFILES) {
     actual[name] = resolveProfile(registry, name, { installed: [] });
     if (WORKER_SESSION_PROFILES.includes(name)) {
-      // The worker profiles deliberately add this field. Pin its exact rule set
-      // separately, keeping the historical plugin/output fixture unchanged.
       assert.deepEqual(actual[name].permissions, { allow: actual[name].permissions.allow, deny: ['Artifact'] });
       assert.deepEqual([...actual[name].permissions.allow].sort(), [...GATE_RULES, ...SUITE_RULES].sort());
       delete actual[name].permissions;
     }
   }
 
-  // Regenerate with: PLUGIN_PROFILES_UPDATE_GOLDEN=1 node --test scripts/lanes/tests/plugin-profiles.test.mjs
   if (process.env.PLUGIN_PROFILES_UPDATE_GOLDEN) {
     writeFileSync(GOLDEN_FIXTURE, JSON.stringify(actual, null, 2) + '\n');
   }
 
-  // deepEqual, never a JSON.stringify comparison — key order is not part of
-  // the contract this fixture pins.
   const expected = JSON.parse(readFileSync(GOLDEN_FIXTURE, 'utf8'));
   assert.deepEqual(actual, expected);
 });
 
-// ── chief-relay ─────────────────────────────────────────────
-// Plugin-less profile for the Sonnet relay half of a split chief. Not in
-// GOLDEN_PROFILES above (same reasoning as worker-impl, its sibling omission):
-// resolveProfileByName/mcpServersForProfile coverage lives here instead.
 test('chief-relay resolves via resolveProfileByName/resolveProfile to the floor only, no mcp servers', () => {
   const settings = resolveProfileByName('chief-relay', {}, REGISTRY_PATH);
   const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
@@ -1408,11 +1202,6 @@ test('chief-relay resolves via resolveProfileByName/resolveProfile to the floor 
   assert.deepEqual(mcpServersForProfile(REG, 'chief-relay'), []);
 });
 
-// ── console-judge ─────────────────────────────────────────────
-// Plugin-less profile for a judge session ("the judge is a worker", design
-// §3.2), launched via headed-arm-worker.sh --judge. Not in WORKER_SESSION_PROFILES: unlike
-// chief-relay it carries no gateAllow — a judge's gate-shaped calls take
-// the ordinary classifier path — so it emits no permissions.allow at all.
 test('console-judge resolves via resolveProfileByName/resolveProfile to the floor plus qmd, no gateAllow', () => {
   const settings = resolveProfileByName('console-judge', {}, REGISTRY_PATH);
   const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
@@ -1424,9 +1213,6 @@ test('console-judge resolves via resolveProfileByName/resolveProfile to the floo
   assert.ok(!REG.profiles['console-judge'].gateAllow, 'console-judge must not set gateAllow');
 });
 
-// ── release-manager ───────────────────────────────────────────
-// Judge-shaped role session (headed-arm-worker.sh --profile release-manager):
-// floor plus qmd, no gateAllow, never composed into a profile list.
 test('release-manager resolves to the floor plus qmd, no gateAllow, and requires himmel-ops', () => {
   const settings = resolveProfileByName('release-manager', {}, REGISTRY_PATH);
   const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
@@ -1447,17 +1233,6 @@ test('validateRegistry: the shipped registry (chief-relay included) validates cl
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-// ── /pr-check external-critic call shape ──────────────────────
-// permissions.allow matches the LITERAL command text. The runbook spells every
-// himmel script as `bash "<himmel_dir>/scripts/cr/<x>.sh"`, and step 0 prints
-// himmel_dir as an ABSOLUTE worktree path — so a worker's real command never
-// matched the relative gateAllow rule and fell to the auto-mode classifier
-// ([Out-of-Place Publication], 47 denials over two days). On the himmel lane
-// himmel_dir == repo, and the runbook now tells the session to drop the
-// `"<himmel_dir>/` prefix there. This test applies that same substitution to
-// every external-critic call line and requires a worker-impl rule to match it.
-// The matcher below models the documented rule forms only (`X:*` = X or X plus
-// a space-separated tail; `X` = exact); it is a model, not the harness matcher.
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const EXTERNAL_CRITICS = ['panel-first-pass', 'docs-audit-panel', 'doc-freshness-advisory', 'known-findings'];
 const CRITIC_LINE_RE = new RegExp(`scripts/cr/(?:${EXTERNAL_CRITICS.join('|')})\\.sh`);
@@ -1474,8 +1249,6 @@ function allowRuleMatches(rules, command) {
   });
 }
 
-// The shell lines of a runbook: ```bash fences (Claude twin) or 4-space
-// indented blocks (Codex twin, no fences) — the same split test-pr-check-pair.sh uses.
 function runbookCodeLines(text) {
   const lines = text.split('\n');
   if (!lines.some((l) => /^\s*```/.test(l))) return lines.filter((l) => l.startsWith('    '));
@@ -1489,9 +1262,6 @@ function runbookCodeLines(text) {
   return out;
 }
 
-// The Claude runbook is a driver (.claude/commands/pr-check.md)
-// plus per-stage reference files in scripts/cr/pr-check-ref/. Its text is the
-// driver followed by the reference files in name order.
 const REF_DIR = join(REPO_ROOT, 'scripts', 'cr', 'pr-check-ref');
 const readRunbook = (relPath) => {
   const text = readFileSync(join(REPO_ROOT, relPath), 'utf8');
@@ -1503,8 +1273,6 @@ const readRunbook = (relPath) => {
 const criticCalls = (relPath) => runbookCodeLines(readRunbook(relPath))
   .map((l) => l.trim())
   .filter((l) => !l.startsWith('#') && CRITIC_LINE_RE.test(l));
-// The documented himmel-lane substitution: drop the `"<himmel_dir>/` prefix and
-// its closing quote, leaving the cwd-relative literal.
 const HIMMEL_LANE = (line) => line.replace(/^bash "<himmel_dir>\/(scripts\/[^"\s]+)"/, 'bash $1');
 
 test('/pr-check (Claude twin): every external-critic call matches a worker-impl allow rule on the himmel lane', () => {
@@ -1519,9 +1287,6 @@ test('/pr-check (Claude twin): every external-critic call matches a worker-impl 
 });
 
 test('/pr-check (Codex twin): its external-critic calls name only scripts that have a worker-impl rule', () => {
-  // The twin wraps panel-first-pass in `panel_out=$(...)` because its harness
-  // runs each block as a separate process; Claude-side allow rules are not its
-  // gate, so only the script NAMES are pinned here.
   const calls = criticCalls('.agents/skills/pr-check/SKILL.md');
   assert.ok(calls.length > 0, 'anti-vacuity: expected at least the panel-first-pass call');
   for (const line of calls) {
@@ -1539,35 +1304,11 @@ for (const file of ['.claude/commands/pr-check.md', '.agents/skills/pr-check/SKI
   });
 }
 
-// A worker's merge is typed with the primary checkout's ABSOLUTE path
-// (merge-on-green.sh runs from the anchor), and the permission
-// matcher compares literal text, so the worker settings must carry that exact
-// absolute literal. It must name the PRIMARY checkout — never a worker worktree,
-// whose bytes the worker controls — and it adds nothing beyond merge-on-green.sh:
-// the GO gate (exit 17) stays the only authority on whether a merge happens.
 const ANCHOR = '/home/u/himmel';
 const ANCHOR_RULE = 'Bash(bash /home/u/himmel/scripts/handover/merge-on-green.sh:*)';
 
-// clear-review-marker.sh's own denial (guard-pr-check-literal.sh)
-// teaches a worker the identical absolute-anchor spelling once the relative
-// entry can't self-verify, and plugin-profiles.json's gateAllow comment
-// confirms that spelling matched no existing rule — so a worker running it fell
-// to the classifier and was denied [Out-of-Place Publication]. Mirror the
-// merge literal exactly: same anchor, same mechanism.
 const MARKER_ANCHOR_RULE = 'Bash(bash /home/u/himmel/scripts/cr/clear-review-marker.sh:*)';
 
-// N651 (worker-pr-open.sh) and N649 (panel-first-pass.sh) each fell
-// to the classifier the same way merge-on-green/clear-cr-marker used to —
-// every OTHER wildcard-tail (GATE_SCRIPT_RE) ship-step allow needs the same
-// anchor-absolute twin, plus worker-pr-open.sh (its own relative allow lives in
-// .claude/settings.json, not registry.gateAllow). Independent of the
-// production regex — a literal, hand-maintained expectation, same style as
-// GATE_RULES above — so this fails if the generator's coverage drifts either
-// way. Deliberately excludes GATE_EXACT_RE's no-argument literals
-// (doc-freshness-advisory.sh, pr-check-context.sh, pr-check-env.sh
-// CR_CLAUDE_AGENTS, known-findings.sh --diff, resolve-active-item.sh): those
-// hand off to the anchor's own copy internally rather than
-// being typed by a worker as an absolute Bash command.
 const SHIP_STEP_ANCHOR_RULES = [
   'Bash(bash /home/u/himmel/scripts/handover/queue-lock.sh:*)',
   'Bash(bash /home/u/himmel/scripts/handover/chief-kit/inbox-send.sh:*)',
@@ -1600,7 +1341,6 @@ for (const name of WORKER_SESSION_PROFILES) {
 }
 
 for (const name of ['operator', 'user', 'bare']) {
-  // bare carries the default Artifact deny and nothing else.
   test(`HIMMEL-3567: ${name} gets no allow rules even with an anchor`, () => {
     const out = resolveProfile(REG, name, { anchor: ANCHOR, installed: [] });
     assert.equal(out?.permissions?.allow, undefined);
@@ -1648,9 +1388,6 @@ test('primaryCheckout resolves a worktree to its primary checkout', () => {
   assert.equal(PP.primaryCheckout(root), null);
 });
 
-// A caller's GIT_DIR / GIT_COMMON_DIR must not steer the anchor: git honours
-// them over `-C`, which would emit an allow rule for another checkout's
-// merge-on-green.sh (bytes the GO gate never vetted).
 for (const key of ['GIT_DIR', 'GIT_COMMON_DIR']) {
   test(`HIMMEL-3567: primaryCheckout ignores an inherited ${key} pointing at another repo`, () => {
     const { repo, wt } = primaryWithWorktree();
@@ -1692,9 +1429,6 @@ test('CLI run from a worker worktree emits the PRIMARY absolute merge literal, n
   for (const rule of REG.gateAllow) assert.ok(allow.includes(rule), `lost ${rule}`);
 });
 
-// Jira is CLI-first (block-backend-tier), so no shipped profile may
-// enable the atlassian plugin. It stays a catalog member so deny-by-default
-// writes it `false`; a floor/base/enable entry would flip that to `true`.
 const ATLASSIAN = 'atlassian@claude-plugins-official';
 const noProfileEnablesAtlassian = (reg) => {
   return Object.keys(reg.profiles).filter((n) => resolveProfile(reg, n)?.enabledPlugins?.[ATLASSIAN] === true);
@@ -1710,9 +1444,6 @@ test('the atlassian guard detects a profile that enables it (control)', () => {
   assert.deepEqual(noProfileEnablesAtlassian(bad), ['__probe']);
 });
 
-// The opt-in code kit. `code` (LSPs + code-simplifier, 0-150 listing tokens) and
-// `code-ui` (playwright MCP, the one meaningful delta) each stack on base only, so they compose
-// per task: `--profile worker-impl,code`. No profile enables them by default.
 const CODE_KIT = {
   code: ['typescript-lsp@claude-plugins-official', 'pyright-lsp@claude-plugins-official', 'code-simplifier@claude-plugins-official'],
   'code-ui': ['playwright@claude-plugins-official'],
@@ -1755,9 +1486,6 @@ test('i-have-adhd is in no base and no profile except telegram, alone or compose
   }
 });
 
-// Operator decision 52: the reading-style ruleset is for the operator's windows. A lane worker
-// is read by a chief, not the operator, so lane-impl, lane-review and lane-content drop it
-// (measured 2430 first-turn tokens each); telegram's output is read by the operator and keeps it.
 test('lane-impl, lane-review and lane-content drop i-have-adhd; telegram keeps it; the chief carries its own brief instead', () => {
   for (const name of ['lane-impl', 'lane-review', 'lane-content']) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
@@ -1769,8 +1497,6 @@ test('lane-impl, lane-review and lane-content drop i-have-adhd; telegram keeps i
   }
 });
 
-// v3.0.0 (c621ef21) is never the pin; v3.0.1 is 6414e1a232a00515dc0b89f61b1d792b3dc93237. A tag, not the sha, is what
-// `claude plugin install` can clone, so the row pins the ref and both drift registries to the same tag.
 test('claude-obsidian is pinned to upstream tag v3.0.1, in the install pin and both drift registries', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const mp = JSON.parse(readFileSync(join(root, 'marketplace', '.claude-plugin', 'marketplace.json'), 'utf8'));
@@ -1799,7 +1525,6 @@ test('code kit CLIs (ast-grep, shfmt, bats) have drift rows, a catalog entry and
   const up = JSON.parse(readFileSync(join(root, 'scripts', 'upstreams.json'), 'utf8'));
   const cat = readFileSync(join(root, 'docs', 'tooling-catalog.md'), 'utf8');
   const byName = new Map(up.entries.map((e) => [e.name, e]));
-  // The nightly bump rewrites synced_base and the install pin together, so assert they agree, not a literal.
   const astGrep = byName.get('ast-grep');
   assert.match(astGrep?.synced_base ?? '', /^\d+\.\d+\.\d+$/);
   assert.ok(readFileSync(join(root, astGrep?.version_pin?.file ?? 'missing'), 'utf8').includes(`AST_GREP_VERSION:-${astGrep.synced_base}`), 'install pin matches synced_base');
@@ -1808,9 +1533,6 @@ test('code kit CLIs (ast-grep, shfmt, bats) have drift rows, a catalog entry and
   assert.ok(existsSync(join(root, 'scripts', 'machine-setup', 'install-code-kit-clis.sh')), 'install step');
 });
 
-// A headed e2e worker needs the Playwright MCP under --strict-mcp-config. The
-// plugin's own .mcp.json is flat-form and lives in the plugin cache, so the server def is
-// resolved from the registry mcpCatalog, the tier after home / repo / marketplace manifest.
 test('worker-e2e carries the Playwright MCP in its composed --mcp-config', () => {
   assert.deepEqual(mcpServersForProfile(REG, 'worker-e2e'), ['qmd', 'playwright', 'himmel-bus']);
   const dir = makeTmpDir('pp-e2e-');
@@ -1835,7 +1557,6 @@ test('worker-e2e matches worker-impl plugins and leaves the Playwright plugin OF
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-// No profile listed himmel-bus and nothing could define it, so no worker ever registered.
 test('worker-bus is worker-impl plus a himmel-bus stdio def that starts through the plugin start script, no placeholder left', () => {
   assert.deepEqual(mcpServersForProfile(REG, 'worker-bus'), ['qmd', 'himmel-bus']);
   assert.deepEqual(resolveProfile(REG, 'worker-bus', { installed: [] }).enabledPlugins, resolveProfile(REG, 'worker-impl', { installed: [] }).enabledPlugins, 'plugins are worker-impl\'s (adds none)');
@@ -1849,7 +1570,6 @@ test('worker-bus is worker-impl plus a himmel-bus stdio def that starts through 
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-// headed-arm-worker.sh registers a worker on the bus only when its profile lists himmel-bus.
 test('every headed worker profile opts in to himmel-bus and allows its tools', () => {
   for (const name of BUS_PROFILES) {
     assert.ok(mcpServersForProfile(REG, name)?.includes('himmel-bus'), `${name} must list himmel-bus`);
@@ -1859,9 +1579,6 @@ test('every headed worker profile opts in to himmel-bus and allows its tools', (
   assert.deepEqual(validateRegistry(REG), []);
 });
 
-// chief.sh registers a chief only when `plugin-profiles.mjs chief --mcp-servers`
-// lists himmel-bus; the chief profile had no mcpServers, so no chief was ever on the bus and a
-// worker's send was refused with "no edge". Reads the real registry, the same one chief.sh resolves.
 test('chief profile opts in to himmel-bus so chief.sh registers the console on launch', () => {
   assert.ok(mcpServersForProfile(REG, 'console')?.includes('himmel-bus'), 'chief must list himmel-bus');
   assert.deepEqual(validateRegistry(REG), []);
@@ -1876,9 +1593,6 @@ test('collectMcpServerDefs: the mcpCatalog tier loses to home/repo/manifest and 
   assert.throws(() => collectMcpServerDefs(['z'], opts), /not defined/);
 });
 
-// himmel-bus T7. A catalog def may carry a ${HIMMEL_REPO} placeholder that the real
-// collector resolves to the primary checkout's absolute path; permissions.allow carries both
-// tool-name forms for a profile that opts in, and nothing for one that does not.
 const BUS_REG = {
   floor: ['floor@m'],
   base: ['floor@m'],
@@ -1958,9 +1672,6 @@ test('--list and --validate reject trailing args; bare flags still exit 0', () =
   }
 });
 
-// The himmel-owned design-core member (shadcn-mcp) carries a short
-// motion-budget skill so a plain `--profile design` worker sees the duration and
-// frequency rules without the design-motion add-on.
 test('design core carries the motion-budget note', () => {
   const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
   const plugin = join(REPO_ROOT, 'marketplace', 'plugins', 'shadcn-mcp');
@@ -1976,8 +1687,6 @@ test('design core carries the motion-budget note', () => {
   assert.notEqual(ver, '0.1.0', 'plugin version bumped for the new skill');
 });
 
-// Workers on our own registered forks get the classifier's
-// autoMode.environment trust through the resolved --settings file, never blanket.
 test('forkNwos adds one exact autoMode.environment entry per fork on a gateAllow profile', () => {
   const s = resolveProfile(REG, 'worker-impl', { forkNwos: ['yotamleo-org/qmd', 'yotamleo-org/graphify'] });
   assert.equal(s.autoMode.environment[0], '$defaults');
@@ -2056,7 +1765,7 @@ test('PLUGIN_PROFILES_ADAPTERS reads the fork registry of the tree under test; u
     writeFileSync(join(base, 'scripts', 'guardrails', 'himmel-adapters.json'), JSON.stringify([{ nwo }]));
     return join(base, 'scripts', 'guardrails', 'himmel-adapters.json');
   };
-  put(repo, 'not-our-org/stale'); // the primary on an older registry the resolver refuses
+  put(repo, 'not-our-org/stale');
   const treeRegistry = put(wt, 'yotamleo-org/qmd');
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
   const run = (override) => {
@@ -2073,7 +1782,6 @@ test('PLUGIN_PROFILES_ADAPTERS reads the fork registry of the tree under test; u
   assert.match(station.stderr, /fork nwo/);
 });
 
-// worker-vm: worker-impl plus ONE rule for the sanctioned guest-launch script.
 const VM_LAUNCH_RULE = 'Bash(bash scripts/vm/launch-guest.sh:*)';
 test('worker-vm emits the guest-launch rule on top of every worker-impl rule; worker-impl lacks it', () => {
   const vm = resolveProfile(REG, 'worker-vm', { installed: [] });
@@ -2103,12 +1811,10 @@ for (const [shape, rule] of [
     assert.ok(validateRegistry(registry).some((e) => e.includes('vmLaunchAllow')), rule);
   });
 }
-// R14: the allow rule now launches the claudex lane in auto mode, and the comment says so.
 test('_comment_vmLaunchAllow documents the claudex lane and auto mode', () => {
   assert.match(REG._comment_vmLaunchAllow, /--lane claudex/);
   assert.match(REG._comment_vmLaunchAllow, /--permission-mode auto/);
 });
-// R15: the classifier trust names the claudex test VM and its provisioner.
 test('the Test VMs trust entry names himmel-claudex and claudex-guest.sh is the last trusted script', () => {
   const env = resolveProfile(REG, 'worker-impl', { anchor: ANCHOR, installed: [] }).autoMode.environment;
   const vms = env.filter((e) => e.startsWith('Test VMs:'));
@@ -2118,9 +1824,7 @@ test('the Test VMs trust entry names himmel-claudex and claudex-guest.sh is the 
   const tooling = env.filter((e) => e.startsWith('Trusted repo tooling:'));
   assert.equal(tooling.length, 1);
   assert.ok(tooling[0].includes(`marketplace/plugins/himmel-bus/bin/bus, ${ANCHOR}/scripts/vm/claudex-guest.sh. Not covered:`), 'claudex-guest.sh is the last named script');
-  // provision runs vmsdk.py clone, which reads the GitHub token: trusting the wrapper must not lift that carve-out
   assert.match(tooling[0], /Not covered:.*vmsdk\.py clone, claudex-guest\.sh provision \(it runs vmsdk\.py clone\), a secrets reader/);
-  // the exact-scripts allow entry must not re-grant provision either
   const allow = resolveProfile(REG, 'worker-impl', { anchor: ANCHOR, installed: [] }).autoMode.allow.filter((e) => e.startsWith('Running one of the exact scripts'));
   assert.equal(allow.length, 1);
   assert.match(allow[0], /Nor does it cover claudex-guest\.sh provision, which runs vmsdk\.py clone/);
@@ -2142,29 +1846,21 @@ test('worker family drops i-have-adhd, keeps the floor, and keeps lean-skills on
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'claudex' }).enabledPlugins['lean-skills@himmel'], true, `${name}: claudex keeps lean-skills`);
     assert.deepEqual(ROLE_REQUIRES[name], ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
   }
-  // The chief swaps the plugin for its own 1 KB brief (docs/handover/chief-adhd-brief.md).
   const chief = resolveProfile(REG, 'console', { installed: [] }).enabledPlugins;
   for (const id of ['i-have-adhd@himmel', 'lean-skills@himmel']) assert.equal(chief[id], false, `chief drops ${id}`);
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
 
-// graphify's skill was a user-scope copy written by himmel-update into
-// ~/.claude/skills/graphify, which ignores enabledPlugins. As a plugin it is
-// catalogued and enabled only in the operator's interactive `user` profile.
 test('graphify@himmel is enabled only in the user profile', () => {
   const id = 'graphify@himmel';
   assert.ok(REG.catalog.includes(id));
   for (const [name, def] of Object.entries(REG.profiles)) {
-    if (def === null) continue; // operator: everything installed
+    if (def === null) continue;
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     assert.equal(p[id], name === 'user', `${name}: ${id} enabled must be ${name === 'user'}`);
   }
 });
 
-// A profile with no required plugin gets no skillOverrides, so it lists about 7.4k more
-// first-turn tokens (worker-impl note in plugin-profiles.json). The 35000 budgets cannot be met
-// that way: the live probe measured console-judge and chief-relay at 36886 before they
-// required the floor plugin whose skills they call, 29950 after.
 test('a profile on the 35000 budget requires a plugin, so skillOverrides engage', () => {
   for (const [name, def] of Object.entries(REG.profiles)) {
     if (def === null || def.contextBudget > 35000) continue;
@@ -2175,8 +1871,6 @@ test('a profile on the 35000 budget requires a plugin, so skillOverrides engage'
   }
 });
 
-// A worker composes an add-on onto a worker profile (`worker-impl,design`); the composed list keeps the
-// worker member's allowlist, so the add-on workers register on the bus too.
 test('worker profiles composed with design, code and code-ui keep himmel-bus and its tool allow', () => {
   for (const list of ['worker-impl,design', 'worker-impl,code', 'worker-impl,code-ui']) {
     assert.ok(mcpServersForProfile(REG, list)?.includes('himmel-bus'), `${list} must list himmel-bus`);
@@ -2185,8 +1879,6 @@ test('worker profiles composed with design, code and code-ui keep himmel-bus and
   }
 });
 
-// The claudex and openrouter lanes concatenate their preface after the standing one; both forbid
-// SendMessage, so a worker registered on the bus needs the preface to say the bus tools are fine.
 test('the claudex and openrouter lane prefaces let a registered worker use the bus tools beside the doc channel', () => {
   const docs = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'handover');
   for (const lane of ['claudex', 'openrouter']) {
@@ -2205,8 +1897,6 @@ test('himmel-guard is on by default in the starter install and the user profile'
   assert.equal(resolveProfile(REG, 'user').enabledPlugins['himmel-guard@himmel'], true, 'the user profile must enable himmel-guard');
 });
 
-// A bare tool name in permissions.deny removes the definition from the request
-// payload (a scoped rule only blocks calls); disableWorkflows drops Workflow.
 const TRIM_DENY = ['NotebookEdit', 'DesignSync', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'RemoteTrigger', 'Artifact', 'AskUserQuestion', 'SendFeedback'];
 const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent'];
 
@@ -2268,7 +1958,6 @@ test('a profile list denies a tool only when every member does', () => {
   assert.ok(!Object.hasOwn(mixed, 'disableWorkflows'));
 });
 
-// Artifact is denied in every profile unless the profile sets artifact: true.
 const ARTIFACT_PROFILES = ['user', 'design', 'design-motion', 'design-3d', 'design-imagegen', 'design-a11y', 'design-diagram', 'design-slides', 'design-reference', 'design-trial'];
 const denies = (settings, tool) => (settings.permissions?.deny ?? []).includes(tool);
 
@@ -2320,10 +2009,6 @@ test('resolveProfile hides the skills the chief never invokes as user-invocable-
   assert.ok(!Object.values(worker.skillOverrides).includes('user-invocable-only'));
 });
 
-// ── capability tags and chiefAllow ───────────
-// Every himmel-script rule the registry holds names the capability it grants, so a
-// later task can switch a capability off. The chief profile renders chiefAllow the
-// way a worker renders gateAllow.
 const CAPABILITIES = ['go', 'merge', 'ship', 'fleet', 'release', 'infra', 'housekeeping'];
 const CHIEF_RULES = {
   'Bash(bash scripts/handover/chief-kit/go.sh:*)': 'go',
@@ -2355,7 +2040,6 @@ test('the chief profile renders chiefAllow', () => {
   assert.deepEqual(REG.chiefAllow, Object.keys(CHIEF_RULES), 'the chief holds exactly its go and merge rules');
   for (const [rule, capability] of Object.entries(CHIEF_RULES)) assert.equal(REG.ruleCapabilities[rule], capability, rule);
   for (const name of ['chief', 'console']) {
-    // the chief lists himmel-bus, so its tool allows follow the chief's own rules
     assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions.allow, [...REG.chiefAllow, ...BUS_TOOL_ALLOW], name);
   }
   for (const name of [...WORKER_SESSION_PROFILES, 'console-judge', 'release-manager', 'bare']) {
@@ -2392,11 +2076,6 @@ test('chiefAllow is restricted to the chief profile', () => {
   assert.ok(validateRegistry(registry).some((e) => e.includes('chiefAllow')));
 });
 
-// ── readiness (C0s cycle 1) ───────────────────────────────────
-// The readiness role's settings: floor plugins only, exactly the two named MCP tool grants, and a
-// deny of every native shell/file/web tool. The strict MCP config is launcher-generated per attempt
-// (it binds a private adapter configuration), so the registry's own allowlist is the empty list.
-// Nothing here launches a model; it pins what the resolver emits and refuses.
 const READINESS_GRANTS = ['mcp__readiness__inspect', 'mcp__readiness__act'];
 const READINESS_NATIVE_DENY = ['Agent', 'Artifact', 'Bash', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'WebFetch', 'WebSearch', 'Write'];
 

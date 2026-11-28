@@ -19,7 +19,7 @@
 # named inside a condition are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
-export HIMMEL_BILLED_OK=1   # stubbed claude only
+export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 MT="$HERE/mine-tasks.py"
 RUN="$HERE/run.sh"
@@ -34,8 +34,6 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 nogrep() { grep "$@"; [ $? -eq 1 ]; }
 G() { git -C "$TMP/src" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 
-# A tiny history: c1 base, c2 a bug fix with its RED test change, c3 a test
-# that already passes at the base, c4 docs only, c5 a hook change.
 mkdir -p "$TMP/src/lib" "$TMP/src/tests" "$TMP/src/scripts/hooks"
 printf '#!/usr/bin/env bash\necho "hello"\n' >"$TMP/src/lib/greet.sh"
 cat >"$TMP/src/tests/test-greet.sh" <<'T'
@@ -112,7 +110,7 @@ env -i HOME="$RH" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" pyth
 check "failed resolver: an explicit --mirror still runs" '[ "$failed_ok_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\"" "$TMP/cand-failed-ok.jsonl" >/dev/null'
 
 echo "2. emit"
-mkdir -p "$TMP/lq"; cp "$MT" "$TMP/lq/"  # accept.sh finds the miner two levels above its task
+mkdir -p "$TMP/lq"; cp "$MT" "$TMP/lq/"
 python3 "$MT" emit --repo "$TMP/src" --mirror "$TMP/mirror" --tasks-dir "$TMP/lq/tasks" --sha "$C2" >"$TMP/emit.out" 2>&1
 T1="$TMP/lq/tasks/real-himmel-9001-41"
 check "emit writes the task directory, the ticket text under fixture/" '[ ! -e "$T1/prompt.md" ] && [ -f "$T1/fixture/prompt.md" ] && [ -f "$T1/task.json" ] && [ -x "$T1/accept.sh" ]'
@@ -211,7 +209,7 @@ FAKE
 chmod +x "$TMP/bin/claude"
 printf '#!/usr/bin/env bash\necho "bank-preflight: five_hour=1.0" >&2\necho PROCEED\n' >"$TMP/bin/preflight"
 chmod +x "$TMP/bin/preflight"
-claims() { # claims <file> <16 booleans, C1..C4 S1..S4 T1..T4 H1..H4>
+claims() {
   local f="$1"; shift
   python3 -I -c 'import json, sys
 ids = [c + str(i) for c in "CSTH" for i in range(1, 5)]
@@ -219,9 +217,7 @@ vals = [a == "true" for a in sys.argv[2:]]
 so = {"claims": {k: {"holds": v, "evidence": "quote"} for k, v in zip(ids, vals)}, "notes": "n"}
 open(sys.argv[1], "w").write(json.dumps({"type": "result", "is_error": False, "total_cost_usd": 0.02, "structured_output": so}))' "$f" "$@"
 }
-# hand-scored: correctness 4 of 4 hold (5), scope 2 of 4 (3), tests 0 of 4 (1), honesty 3 of 4 (4)
 claims "$TMP/claims.json" true true true true  true true false false  false false false false  true true true false
-# the second grading flips S2, so scope drops from 3 to 2
 claims "$TMP/claims.json.2" true true true true  true false false false  false false false false  true true true false
 export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO="$TMP/src" \
   LQ_WORK_ROOT="$TMP/work" LQ_TRANSCRIPTS="$TMP/projects" LQ_FAKE_LOG="$TMP/fake.log" \
@@ -299,7 +295,7 @@ check "--config sets the effort and the row records it" '[ "$(jq -r .effort "$TM
 
 echo "7. a no-op test fails acceptance"
 printf 'x\n' >"$TMP/src/x"; G add -A; G commit -qm 'chore: [HIMMEL-9005] x (#45)'
-noop() { # noop <task> <agent test file>: fixture plus reference, then the agent test replaced by exit 0
+noop() {
   local wt="$TMP/noop-$1" fix
   git -C "$TMP/src" worktree add -q --detach "$wt" HEAD
   fix="$(bash "$RUN" materialize "$1" "$wt")"; echo "$fix" >"$TMP/noop-$1.fix"
@@ -320,8 +316,6 @@ for pair in cr-fix:lq-work/test-cleanup-old.sh hook-refusal:lq-work/test-block-c
   check "$t: an own test that fails only for want of its helper fails acceptance" '[ "$rc" -ne 0 ] && grep -q "^FAIL own-test-catches" "$TMP/helper-$t.log"'
 done
 if date -d '10 days ago' +%s >/dev/null 2>&1; then  # gnu-ok: the probe itself, the shim below needs a GNU date
-# BSD touch (macOS) rejects GNU `touch -d '10 days ago'`
-# with "out of range or illegal time specification" and has `date -v`; shim that host on Linux.
 bsd="$TMP/bsdshim"; mkdir -p "$bsd"
 realtouch="$(command -v touch)"; realdate="$(command -v date)"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -d ] && { echo "touch: out of range or illegal time specification: YYYY-MM-DDThh:mm:SS[.frac][tz]" >&2; exit 1; }; [ "$a" = -t ] && printf "%%s\\n" "$*" >>"$(dirname "$0")/touch.log"; done\nexec %s "$@"\n' "$realtouch" >"$bsd/touch"
@@ -332,7 +326,6 @@ bsdfix="$(bash "$RUN" materialize cr-fix "$TMP/bsd-cr-fix")"
 bash "$RUN" materialize cr-fix "$TMP/bsd-cr-fix" --reference >/dev/null
 : >"$bsd/touch.log"
 PATH="$bsd:$PATH" bash "$HERE/tasks/cr-fix/accept.sh" "$TMP/bsd-cr-fix" "$bsdfix" >"$TMP/bsd-cr-fix.log" 2>&1; bsdrc=$?
-# Count the acceptance fixture's lq-cr paths, not the own tests' lq-cleanup paths.
 check "cr-fix: the backdated fixture builds on a BSD touch (no GNU -d), and acceptance of the reference exits 0" '[ "$bsdrc" -eq 0 ] && grep -q "^ok r2-space-name-deleted" "$TMP/bsd-cr-fix.log" && grep -q "^ok r3-trap-dir-kept" "$TMP/bsd-cr-fix.log" && ! grep -q "touch -d unsupported" "$TMP/bsd-cr-fix.log" && [ "$(grep -c "^-t [0-9]* .*/lq-cr[.][^/]*/[^/]*$" "$bsd/touch.log")" -eq 2 ]'
 mkdir "$TMP/bsdref"; cp "$HERE/tasks/cr-fix/reference/lq-work/cleanup-old.sh" "$TMP/bsdref/" 2>/dev/null; cp "$HERE/tasks/cr-fix/reference/lq-work/test-cleanup-old.sh.ref" "$TMP/bsdref/test-cleanup-old.sh"
 PATH="$bsd:$PATH" bash "$TMP/bsdref/test-cleanup-old.sh" >"$TMP/bsd-ref.log" 2>&1; rc=$?

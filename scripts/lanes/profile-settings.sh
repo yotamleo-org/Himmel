@@ -56,9 +56,6 @@ DIR="$DIR/$HASH"
 mkdir -p "$DIR" 2>/dev/null || { echo "profile-settings: cannot create $DIR" >&2; exit 2; }
 OUT="$DIR/$PROFILE.json"
 if [ "$MODE" = mcp-config ]; then
-    # The profile's mcpServers allowlist as a --mcp-config file, for
-    # a launch that passes it with --strict-mcp-config. Empty output, rc 0: the
-    # profile declares no allowlist, so the launch adds nothing.
     if ! NAMES="$(cd "$CWD" && node "$HERE/plugin-profiles.mjs" "$PROFILE" --mcp-servers 2>&1)"; then
         echo "profile-settings: profile '$PROFILE' mcp-servers did not resolve: $NAMES" >&2
         exit 2
@@ -69,12 +66,10 @@ if [ "$MODE" = mcp-config ]; then
         exit 2
     fi
     case "$MCP" in '{'*) ;; *) echo "profile-settings: profile '$PROFILE' mcp-config output is not JSON: $MCP" >&2; exit 2 ;; esac
-    # Own hash: the file's content depends on ~/.claude.json, not only the registry.
     if command -v sha256sum >/dev/null 2>&1; then HASH="$(printf '%s\n' "$MCP" | sha256sum | cut -c1-12)"
     else HASH="$(printf '%s\n' "$MCP" | shasum -a 256 | cut -c1-12)"; fi
     DIR="${DIR%/*}/mcp-$HASH"
     mkdir -p "$DIR" 2>/dev/null || { echo "profile-settings: cannot create $DIR" >&2; exit 2; }
-    # The servers' env/headers come from ~/.claude.json and may carry credentials.
     chmod 700 "$DIR" 2>/dev/null || { echo "profile-settings: cannot restrict $DIR to 0700" >&2; exit 2; }
     OUT="$DIR/$PROFILE.mcp.json"
     JSON="$MCP"

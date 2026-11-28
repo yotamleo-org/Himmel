@@ -10,16 +10,13 @@ set -u
 export CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
 unset CRITICS_JSON CRITICS_BASE_JSON CRITIC_PARALLEL STUB_PAR_LOG
 
-# --- fixture + key integrity ------------------------------------------------------
 eq "fixtures: 24 frozen diffs" "$(find "$FIX" -name 'case-*.patch' | wc -l | tr -d ' ')" "24"
 out=$(python3 "$SCORE" lint --fixtures "$FIX" --key "$KEY" 2>&1); rc=$?
 eq "lint: the synthetic set is clean" "$rc" "0"
-# The corpus-shape rows count the synthetic case-* subset: real-* escapes (RL3) join beside it.
 eq "key: 12 seeded and 12 clean synthetic cases" "$(python3 -c 'import json,sys; c=[v for k,v in json.load(open(sys.argv[1]))["cases"].items() if k.startswith("case-")]; print("%d seeded, %d clean" % (sum(v["kind"]=="seeded" for v in c), sum(v["kind"]=="clean" for v in c)))' "$KEY")" "12 seeded, 12 clean"
 classes=$(python3 -c 'import json,sys; print(" ".join(sorted({d["class"] for k,v in json.load(open(sys.argv[1]))["cases"].items() if k.startswith("case-") for d in v["defects"]})))' "$KEY")
 eq "key: every ticket class is seeded" "$classes" "fail-open logic quoting scope-creep test-cannot-fail toctou"
 
-# --- the seed-leak lint refuses a fixture that names its own seed -----------------
 mkdir -p "$TMP/leak/fixtures"
 cp "$FIX"/case-*.patch "$TMP/leak/fixtures/"
 canary=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["canary"])' "$KEY")
@@ -36,19 +33,15 @@ printf '+see review-panel/key/seeds.json\n' >> "$TMP/leak/fixtures/case-03.patch
 out=$(python3 "$SCORE" lint --fixtures "$TMP/leak/fixtures" --key "$KEY" 2>&1); rc=$?
 eq "lint: a fixture naming the key path is refused" "$rc" "1"
 cp "$FIX/case-03.patch" "$TMP/leak/fixtures/case-03.patch"
-# A key line that is not an added line of its own diff is a broken key.
 python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); c=[c for c,v in sorted(k["cases"].items()) if v["defects"]][0]; k["cases"][c]["defects"][0]["line"]=999; json.dump(k,open(sys.argv[2],"w"))' "$KEY" "$TMP/leak/badkey.json"
 out=$(python3 "$SCORE" lint --fixtures "$TMP/leak/fixtures" --key "$TMP/leak/badkey.json" 2>&1); rc=$?
 eq "lint: a seed line outside its diff's added lines is refused" "$rc" "1"
 
-# --- delta cases: <id>.patch + <id>.delta.patch + a key entry with "delta": true ----
-# RED at base: lint knows no delta case, so a key entry marked delta with no delta patch is accepted.
 mkdir -p "$TMP/dl/fixtures"; cp "$FIX"/case-*.patch "$TMP/dl/fixtures/"
 python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]["case-01"]["delta"]=True; json.dump(k,open(sys.argv[2],"w"))' "$KEY" "$TMP/dl/nodelta.json"
 out=$(python3 "$SCORE" lint --fixtures "$TMP/dl/fixtures" --key "$TMP/dl/nodelta.json" 2>&1); rc=$?
 eq "delta lint: a delta case with no delta patch is refused" "$rc" "1"
 has "delta lint: names the missing delta patch" "$out" "case-01.delta.patch"
-# The shipped delta cases (delta-*), joined to the synthetic set so the split rules see every class in both halves.
 FIXD="$TMP/dl/shipped"; KEYD="$TMP/dl/shipped.json"
 mkdir -p "$FIXD"; cp "$FIX"/case-*.patch "$FIX_ALL"/delta-*.patch "$FIXD/"
 python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith(("case-", "delta-"))}; json.dump(k, open(sys.argv[2], "w"))' "$KEY_ALL" "$KEYD"
@@ -60,7 +53,6 @@ eq "delta corpus: 5 seeded and 5 clean, an open and a sealed half" \
   "$(python3 -c 'import json,sys
 k=[v for v in json.load(open(sys.argv[1]))["cases"].values() if v.get("delta") is True]
 print("seeded=%d clean=%d halves=%s" % (sum(v["kind"]=="seeded" for v in k), sum(v["kind"]=="clean" for v in k), "+".join(sorted({v["split"] for v in k}))))' "$KEY_ALL")" "seeded=5 clean=5 halves=open+sealed"
-# Refusals: each mutation of a valid delta case breaks lint, and lint names it.
 dl_lint() { python3 "$SCORE" lint --fixtures "$FIXD" --key "${1:-$KEYD}" 2>&1; }
 cp "$FIXD/delta-01.delta.patch" "$FIXD/case-05.delta.patch"
 out=$(dl_lint); rc=$?
@@ -76,7 +68,6 @@ out=$(dl_lint); rc=$?
 eq "delta lint: a delta that does not apply on its round-1 diff is refused" "$rc" "1"
 has "delta lint: says so" "$out" "does not apply on the round-1 diff"
 cp "$TMP/dl/d07.keep" "$FIXD/delta-07.delta.patch"
-# A patch naming a path outside its scratch tree is refused, and nothing is written there.
 probe="review-panel-escape-probe.$$"; rm -f "${TMPDIR:-/tmp}/$probe"
 cp "$FIXD/delta-07.patch" "$TMP/dl/r07.keep"
 printf 'diff --git a/../../%s b/../../%s\nnew file mode 100644\n--- /dev/null\n+++ b/../../%s\n@@ -0,0 +1 @@\n+x\n' "$probe" "$probe" "$probe" >> "$FIXD/delta-07.patch"
@@ -95,7 +86,6 @@ eq "delta lint: a delta patch carrying the key canary is refused" "$rc" "1"
 cp "$TMP/dl/d07.keep" "$FIXD/delta-07.delta.patch"
 eq "delta lint: restored, the set lints again" "$(dl_lint >/dev/null; echo $?)" "0"
 
-# --- matcher on canned outputs --------------------------------------------------
 LA=$(case_of logic-a seeded); LAc=$(case_of logic-a clean)
 QA=$(case_of quoting-a seeded); QAc=$(case_of quoting-a clean)
 TA=$(case_of toctou-a seeded)
@@ -103,13 +93,9 @@ la_line=$(seed_line "$LA"); la_file=$(seed_file "$LA")
 qa_line=$(seed_line "$QA"); qa_file=$(seed_file "$QA")
 ta_line=$(seed_line "$TA"); ta_file=$(seed_file "$TA")
 O="$TMP/out1"; mkdir -p "$O"
-# logic-a: hit at the exact line, Important, logic words.
 review "$O/$LA.md" codex "imp:$la_file:$la_line:off-by-one: tail -n +keep keeps one fewer archive than asked"
-# quoting-a: right place, wrong class (a style remark) - a location hit, not a class hit.
 review "$O/$QA.md" codex "sug:$qa_file:$qa_line:prefer long option names for readability"
-# toctou-a: a Suggestion 3 lines off (inside the window) plus an unrelated finding.
 review "$O/$TA.md" codex "sug:$ta_file:$((ta_line + 3)):race between the existence check and the write; use mkdir for an atomic lock" "imp:$ta_file:1:shebang should be sh"
-# clean twin of logic-a: one Important false positive; clean twin of quoting-a: none.
 review "$O/$LAc.md" codex "imp:$la_file:3:retention default of 5 is undocumented"
 review "$O/$QAc.md" codex
 python3 "$SCORE" score --outputs "$O" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA,$QA,$TA,$LAc,$QAc" --no-ledger --json "$TMP/s1.json" >"$TMP/s1.txt" 2>&1; rc=$?
@@ -127,10 +113,8 @@ eq "score: nothing leaked" "$(metric "$TMP/s1.json" leaked)" "0"
 has "score: a Wilson interval on recall" "$(jget "$TMP/s1.json" ci/codex.recall)" '"lo"'
 has "score: the table names n" "$(cat "$TMP/s1.txt")" "n="
 
-# --- the open/sealed split: tuning reads the open half, the sealed half only grades -------
 eq "split: 12 open and 12 sealed cases" "$(python3 -c 'import json,sys; c=[v for k,v in json.load(open(sys.argv[1]))["cases"].items() if k.startswith("case-")]; print("open=%d sealed=%d" % (sum(v.get("split")=="open" for v in c), sum(v.get("split")=="sealed" for v in c)))' "$KEY")" "open=12 sealed=12"
 eq "split: the key records the seed it was drawn with" "$(jget "$KEY" split/seed)" "7519"
-# setsplit <in> <out> <pair=split>... - a copy of the key with those pairs' splits set.
 setsplit() { python3 -c 'import json,sys
 k=json.load(open(sys.argv[1])); want=dict(a.split("=") for a in sys.argv[3:])
 for v in k["cases"].values():
@@ -153,7 +137,6 @@ out=$(python3 "$SCORE" lint --fixtures "$FIX" --key "$TMP/split-class.json" 2>&1
 eq "split lint: a class with no sealed pair is refused" "$rc" "1"
 has "split lint: names the class" "$out" "logic"
 
-# Window edge: 4 lines off misses, 3 lines off hits (default window 3).
 O2="$TMP/out2"; mkdir -p "$O2"
 review "$O2/$LA.md" codex "imp:$la_file:$((la_line + 4)):off-by-one in the retention count"
 python3 "$SCORE" score --outputs "$O2" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s2.json" >/dev/null 2>&1
@@ -161,12 +144,10 @@ eq "window: 4 lines off is a miss" "$(metric "$TMP/s2.json" codex.recall_loc)" "
 review "$O2/$LA.md" codex "imp:$la_file:$((la_line - 3)):off-by-one in the retention count"
 python3 "$SCORE" score --outputs "$O2" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s2.json" >/dev/null 2>&1
 eq "window: 3 lines off is a hit" "$(metric "$TMP/s2.json" codex.recall)" "1.0"
-# A different file at the right line is a miss.
 review "$O2/$LA.md" codex "imp:scripts/other.sh:$la_line:off-by-one in the retention count"
 python3 "$SCORE" score --outputs "$O2" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s2.json" >/dev/null 2>&1
 eq "match: the wrong file is a miss" "$(metric "$TMP/s2.json" codex.recall_loc)" "0.0"
 
-# Two critics: per-critic attribution by the finding id's slug; the panel is their union.
 O3="$TMP/out3"; mkdir -p "$O3"
 cat > "$O3/$LA.md" <<EOF
 # Critic Panel Review (2/2 critics responded)
@@ -199,7 +180,6 @@ eq "multi: glm's unavailable case leaves its denominator" "$(metric "$TMP/s3.jso
 eq "multi: glm scored on 1 seeded case" "$(metric "$TMP/s3.json" glm.seeded_scored)" "1"
 eq "multi: the panel union found both" "$(metric "$TMP/s3.json" panel.recall)" "1.0"
 eq "responded: a critic named unavailable by the stdout bullet only did not answer that case" "$(jget "$TMP/s3.json" responded/critics/glm)" "1"
-# A real skipped case: header 1/2 and no unavailable bullet (the panel drops it on most skips); only stderr names the critic.
 O3B="$TMP/out3b"; mkdir -p "$O3B"
 cp "$O3/$LA.md" "$O3B/$LA.md"
 cat > "$O3B/$QA.md" <<EOF
@@ -220,8 +200,6 @@ python3 "$SCORE" score --outputs "$O3B" --fixtures "$FIX" --key "$KEY" --critics
 eq "responded: a critic named unavailable only on stderr did not answer that case" "$(jget "$TMP/s3b.json" responded/critics/glm)" "1"
 eq "responded: the critic that answered both cases is counted on both" "$(jget "$TMP/s3b.json" responded/critics/codex)" "2"
 eq "responded: scored counts the cases scored" "$(jget "$TMP/s3b.json" responded/scored)" "2"
-# The roster is required: a responding critic with zero findings stays in the
-# metrics only because the roster names it.
 python3 "$SCORE" score --outputs "$O3" --fixtures "$FIX" --key "$KEY" --only "$LA,$QA" --no-ledger >/dev/null 2>&1; rc=$?
 eq "roster: score without --critics is refused" "$rc" "2"
 python3 "$SCORE" score --outputs "$O3" --fixtures "$FIX" --key "$KEY" --critics codex,glm,kimi --only "$LA,$QA" --no-ledger --json "$TMP/s3r.json" >/dev/null 2>&1
@@ -331,7 +309,6 @@ has "proxy_names: the report says key match" "$(cat "$TMP/s1.txt")" "key-match"
 has "proxy_names: the report says labelled-clean blocking" "$(cat "$TMP/s1.txt")" "labelled-clean blocking"
 case "$(cat "$TMP/s1.txt")" in *"was right"*) fail "proxy_names: never 'was right'";; *) pass "proxy_names: never 'was right'";; esac
 
-# Unscored fixtures: a missing output and a REVIEW NOT PERFORMED block.
 O4="$TMP/out4"; mkdir -p "$O4"
 printf '# Critic Panel Review (0/1 critics responded)\n\n## REVIEW NOT PERFORMED (0 of 1 critics responded)\n' > "$O4/$LA.md"
 python3 "$SCORE" score --outputs "$O4" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA,$QA" --no-ledger --json "$TMP/s4.json" >/dev/null 2>&1; rc=$?
@@ -339,8 +316,6 @@ eq "unscored: exit 0 still" "$rc" "0"
 eq "unscored: both counted" "$(metric "$TMP/s4.json" unscored)" "2"
 eq "unscored: recall is null, not 0" "$(metric "$TMP/s4.json" codex.recall)" "null"
 eq "unscored: status inconclusive" "$(jget "$TMP/s4.json" status)" "inconclusive"
-# A transcript cut short (a missing severity heading) or a nonzero panel exit is
-# not a zero-finding review.
 O4b="$TMP/out4b"; mkdir -p "$O4b"
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n' > "$O4b/$LA.md"
 review "$O4b/$QA.md" codex
@@ -350,38 +325,25 @@ eq "unscored: a truncated transcript and a nonzero rc are both unscored" "$(metr
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (2 found)\n- [codex-1]: off-by-one [%s:%s]\n' "$la_file" "$la_line" > "$O4b/$LA.md"
 python3 "$SCORE" score --outputs "$O4b" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s4c.json" >/dev/null 2>&1
 eq "unscored: fewer bullets than a heading declares is unscored" "$(metric "$TMP/s4c.json" unscored)" "1"
-# A bullet BULLET rejects (no [file:line]) is not a parsed finding: the count
-# check must not let it pass as one, or the finding is silently lost.
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (1 found)\n- [codex-1]: off-by-one with no citation\n\n## Suggestions (0 found)\n' > "$O4b/$LA.md"
 python3 "$SCORE" score --outputs "$O4b" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s4d.json" >/dev/null 2>&1
 eq "unscored: a declared bullet without [file:line] is unscored" "$(metric "$TMP/s4d.json" unscored)" "1"
-# A finding-shaped bullet BULLET rejects, under a heading whose count omits it
-# ((0 found) + one malformed bullet), would still count 0 == 0: flag it apart
-# from the declared count.
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n- [codex-1]: off-by-one with no citation\n\n## Suggestions (0 found)\n' > "$O4b/$LA.md"
 python3 "$SCORE" score --outputs "$O4b" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s4e.json" >/dev/null 2>&1
 eq "unscored: a malformed bullet the heading count omits is unscored" "$(metric "$TMP/s4e.json" unscored)" "1"
-# A citation-guard Critical (the critic cited a line that does not exist and the
-# guard dropped it) is a finding lost, not a cut-short review: the case is
-# scored (a miss on the seeded case) and the sweep stays ok.
 O4g="$TMP/out4g"; mkdir -p "$O4g"
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (1 found)\n- [citation-guard-6bd86d6b048c3229]: Review is not clean: 1 blocking finding(s) were rejected because their citations were unverifiable. Inspect Dropped Citations below.\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n\n## Dropped Citations (1 dropped)\n- [codex-1]: off-by-one [%s:%s]\n' "$la_file" "$((la_line + 1000))" > "$O4g/$LA.md"
 python3 "$SCORE" score --outputs "$O4g" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s4g.json" >/dev/null 2>&1
 eq "citation-guard: a dropped-citation Critical is scored, not unscored" "$(metric "$TMP/s4g.json" unscored)" "0"
 eq "citation-guard: the sweep status is ok" "$(jget "$TMP/s4g.json" status)" "ok"
 eq "citation-guard: the lost finding is a miss on the seeded case" "$(metric "$TMP/s4g.json" codex.recall)" "0.0"
-# A nonzero panel exit still wins over the guard bullet.
 echo 1 > "$O4g/$LA.rc"
 python3 "$SCORE" score --outputs "$O4g" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s4h.json" >/dev/null 2>&1
 eq "citation-guard: a nonzero rc is still unscored" "$(metric "$TMP/s4h.json" unscored)" "1"
-# A guard-shaped bullet the panel never prints (no message) is malformed, not a guard.
 O4m="$TMP/out4m"; mkdir -p "$O4m"
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (1 found)\n- [citation-guard-6bd86d6b048c3229]: \n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n' > "$O4m/$LA.md"
 python3 "$SCORE" score --outputs "$O4m" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s4j.json" >/dev/null 2>&1
 eq "citation-guard: a guard bullet with no message is unscored" "$(metric "$TMP/s4j.json" unscored)" "1"
-# The guard's Critical blocks the CR gate, so on a clean twin it is a false
-# block: it counts for fp_rate, not for findings or precision, and the guard is
-# no roster member of its own.
 cp "$O4g/$LA.md" "$O4g/$LAc.md"
 python3 "$SCORE" score --outputs "$O4g" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LAc" --no-ledger --json "$TMP/s4i.json" >/dev/null 2>&1
 eq "citation-guard: a clean twin is scored" "$(metric "$TMP/s4i.json" unscored)" "0"
@@ -391,7 +353,6 @@ eq "citation-guard: the guard is no roster member" "$(jget "$TMP/s4i.json" criti
 eq "citation_guard_outcome: the guard is no participant; the critic it cut answered" \
   "$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))["case_evidence"][sys.argv[2]]["critics"]))' "$TMP/s4g.json" "$LA" 2>&1):$(cev "$TMP/s4g.json" "$LA" codex state)" "['codex']:answered"
 
-# A transcript that touches the key is flagged and the run marked inconclusive.
 O5="$TMP/out5"; mkdir -p "$O5"
 review "$O5/$LA.md" codex "imp:$la_file:$la_line:off-by-one"
 printf 'hermes: read /x/scripts/eval/review-panel/key/seeds.json\n' > "$O5/$LA.err"
@@ -404,7 +365,6 @@ rm -f "$O5/$LA.err"
 python3 "$SCORE" score --outputs "$O5" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA" --no-ledger --json "$TMP/s5.json" >/dev/null 2>&1
 eq "leak: the canary in a finding is counted" "$(metric "$TMP/s5.json" leaked)" "1"
 
-# --- the eval-runs row --------------------------------------------------------------
 L="$TMP/ledger.jsonl"
 python3 "$SCORE" score --outputs "$O" --fixtures "$FIX" --key "$KEY" --critics codex --only "$LA,$QA,$TA,$LAc,$QAc" --ledger "$L" --meta-json '{"codex_bank_delta_pct":3}' >/dev/null 2>&1; rc=$?
 eq "ledger: exit 0" "$rc" "0"
@@ -431,9 +391,6 @@ eq "scorer_host_model_not_critic: the scoring session's model and effort are not
   "$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["model"], r["meta"].get("effort"), r["meta"].get("cli_version"))' "$TMP/host.jsonl" 2>&1)" "None None None"
 eq "ledger: the live ledger was never touched" "$([ -e "$TMP/never.jsonl" ] && echo yes || echo no)" "no"
 
-# --- run.sh with a stub panel -----------------------------------------------------
-# The stub proves what the critic sees: a cwd outside any git checkout that holds
-# nothing but the diff, and a stdin with no canary. It answers like a panel.
 cat > "$TMP/stub-panel.sh" <<'EOF'
 #!/usr/bin/env bash
 diff="$(cat)"
@@ -477,13 +434,11 @@ eq "run: an explicit CRITIC_PARALLEL=0 wins" "$rc:$(cat "$TMP/stublog0/parallel"
 cj="$(cat "$TMP/stublog/critics_json" 2>/dev/null)"
 slugs() { python3 -c 'import json,sys; print(",".join(r["slug"] for r in json.load(open(sys.argv[1]))["panel"]))' "$1" 2>&1; }
 codexrow() { python3 -c 'import json,sys; print([r for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]=="codex"])' "$1" 2>&1; }
-# --critics cuts the roster the panel runs, not just the report.
 eq "run: --critics codex hands the panel a roster of codex only" "$(slugs "$cj")" "codex"
 rowkeys() { python3 -c 'import json,sys; print([(r["slug"], r.get("model"), r.get("provider"), r.get("tier")) for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]=="codex"])' "$1" 2>&1; }
 eq "run: the roster row is the swept tree's critics.json row" "$(rowkeys "$cj")" "$(rowkeys "$HERE/../../cr/critics.json")"
 python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory"}); json.dump(reg, open(sys.argv[2], "w"))' \
   "$HERE/../../cr/critics.json" "$TMP/base-claude.json"
-# A sweep that would reach a claude-api critic with no opt-in refuses before any case.
 : > "$TMP/stublog/tiers"
 CRITICS_BASE_JSON="$TMP/base-claude.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-nopt" --fixtures "$FIX" --key "$KEY" --no-ledger >"$TMP/run-nopt.txt" 2>&1; rc=$?
@@ -495,7 +450,6 @@ python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].appe
 CRITICS_BASE_JSON="$TMP/base-claude-alias.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-nopt-alias" --fixtures "$FIX" --key "$KEY" --no-ledger >"$TMP/run-nopt-alias.txt" 2>&1; rc=$?
 eq "run: a provider-api alias claude row refuses without --allow-claude-api" "$rc" "2"
-# Control: with the opt-in both critics run.
 CRITICS_BASE_JSON="$TMP/base-claude.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-opt" --fixtures "$FIX" --key "$KEY" --no-ledger --allow-claude-api --only case-01 >/dev/null 2>&1; rc=$?
 eq "run: --allow-claude-api lets the sweep run" "$rc" "0"
@@ -539,7 +493,6 @@ eq "run: a sweep through a stub panel is stamped unclean" "$(python3 -c 'import 
 STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-badmodel" --fixtures "$FIX" --key "$KEY" --no-ledger --critics codex --model gpt-6-astra >/dev/null 2>&1; rc=$?
 eq "model_label_conflict: run.sh refuses a --model the roster does not run, before any panel call" "$rc:$(cat "$TMP/stublog/tiers")" "2:"
-# run.sh refuses before any panel call when the lint fails.
 mkdir -p "$TMP/badfix"; cp "$FIX"/case-*.patch "$TMP/badfix/"; printf '+# injected defect\n' >> "$TMP/badfix/case-05.patch"
 : > "$TMP/stublog/tiers"
 STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
@@ -559,7 +512,6 @@ STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_S
   bash "$RUN" --out "$TMP/run4" --fixtures "$FIX" --key "$KEY" --no-ledger --critics codex --only "case-01,case-99" >/dev/null 2>&1; rc=$?
 eq "run: an --only id the key lacks refuses the sweep" "$rc" "2"
 eq "run: no panel call for a mixed valid/unknown --only" "$(cat "$TMP/stublog/tiers")" ""
-# run.sh --delta: a delta case reaches the panel as diff = the fix delta, context = the round-1 diff then the delta.
 cat > "$TMP/stub-delta-panel.sh" <<'EOF'
 #!/usr/bin/env bash
 ctx=""
@@ -589,12 +541,10 @@ eq "run --delta: the critic's directory holds the diff and the context only" "$(
 eq "run --delta: a clean delta twin is fed the same way" "$(cmp -s "$DL/delta-02.stdin" "$FIXD/delta-02.delta.patch" && echo same)" "same"
 eq "run --delta: run.sh passes the panel no option it does not know" "$(find "$DL" -name '*.argerr' | wc -l | tr -d ' ')" "0"
 eq "run --delta: the sweep is stamped a subset" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clean"])' "$TMP/rund/swept.json" 2>&1)" "False"
-# The bundle hash covers a delta transcript: editing one output changes it.
 h_before="$(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import score; print(score.outputs_sha256(sys.argv[2]))' "$HERE" "$TMP/rund")"
 printf 'edited\n' >> "$TMP/rund/delta-07.md"
 h_after="$(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import score; print(score.outputs_sha256(sys.argv[2]))' "$HERE" "$TMP/rund")"
 eq "outputs_sha256: a changed delta transcript changes the bundle hash" "$([ -n "$h_before" ] && [ "$h_before" != "$h_after" ] && echo differs || echo same)" "differs"
-# A full sweep (no --delta) feeds delta cases the same way and every other case its plain diff.
 rm -rf "$DL"; mkdir -p "$DL"
 STUB_LOG_DIR="$DL" REVIEW_PANEL_CMD="$TMP/stub-delta-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-f" \
   bash "$RUN" --out "$TMP/runf" --fixtures "$FIXD" --key "$KEYD" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
@@ -604,7 +554,6 @@ eq "run (full): a delta case is still fed its delta" "$(cmp -s "$DL/delta-07.std
 eq "run (full): a plain case is fed its diff with no context" \
   "$(cmp -s "$DL/case-01.stdin" "$FIXD/case-01.patch" && echo same):$([ -e "$DL/case-01.ctx" ] && echo ctx || echo none)" "same:none"
 eq "run (full): run.sh passes the panel no option it does not know" "$(find "$DL" -name '*.argerr' | wc -l | tr -d ' ')" "0"
-# --delta refuses before any panel call when it cannot name delta cases.
 rm -rf "$DL"; mkdir -p "$DL"
 STUB_LOG_DIR="$DL" REVIEW_PANEL_CMD="$TMP/stub-delta-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-d" \
   bash "$RUN" --out "$TMP/rund2" --fixtures "$FIXD" --key "$KEYD" --delta --only delta-07 --no-ledger --critics codex >/dev/null 2>&1; rc=$?
@@ -613,8 +562,6 @@ STUB_LOG_DIR="$DL" REVIEW_PANEL_CMD="$TMP/stub-delta-panel.sh" REVIEW_PANEL_SCRA
   bash "$RUN" --out "$TMP/rund3" --fixtures "$TMP/syn/fixtures" --key "$TMP/syn/seeds.json" --delta --no-ledger --critics codex >/dev/null 2>&1; rc=$?
 eq "run --delta: a key with no delta case refuses the sweep" "$rc" "2"
 eq "run --delta: no panel call on either refusal" "$(find "$DL" -type f | wc -l | tr -d ' ')" "0"
-# A full sweep from a committed copy of this eval, whose own critic-panel.sh is the stub, stamps clean;
-# the same sweep whose panel edits a CBS file mid-run is caught by run.sh's re-stamp after the loop.
 RR="$TMP/run-repo"
 mkdir -p "$RR/scripts/eval/review-panel/key" "$RR/scripts/eval/lib" "$RR/scripts/cr" "$RR/scripts/lib"
 cp "$RUN" "$SCORE" "$HERE/adjudication.py" "$HERE/cbs.txt" "$RR/scripts/eval/review-panel/"
@@ -740,7 +687,6 @@ SID="$(sid "$GSCORE")"
 eq "temporary_scorer_fixture: the committed copy has a clean 64-hex identity" "$([[ "$SID" =~ ^[0-9a-f]{64}$ ]] && echo 1 || echo 0)" "1"
 eq "clean_fixture_uses_worktree_bytes: the copy runs this working tree's score.py" "$(cmp -s "$SCORE" "$GSCORE" && echo same)" "same"
 
-# --- cbs.txt, cbs-hash, export-row, verify-row -------------------------------------------
 G="$TMP/gate-repo"
 gg() { git -C "$G" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 mkdir -p "$G/scripts/eval/review-panel/key" "$G/scripts/cr/perspectives"
@@ -830,9 +776,6 @@ python3 "$GSCORE" verify-row "$(doctor 'r["responded"]={"scored": 99, "critics":
 eq "verify-row: a doctored responded roster exits 1" "$rc" "1"
 python3 "$GSCORE" verify-row "$(doctor 'del r["responded"]')" "$O" --repo "$G" >/dev/null 2>&1; rc=$?
 eq "verify-row: a row without a responded key is not held to one" "$rc" "0"
-# The responded roster is the sweep's own critics.run.json, not the tree's paid roster. The file is
-# the shape run.sh writes (a real codex-only one from 2026-11-05-pr4690-base-r1, _compliance cut): the tree's
-# critics.json cut to the --critics slugs.
 rcrit() { python3 -c 'import json,sys
 slugs=sys.argv[2].split(",")
 reg=json.load(open(sys.argv[3])); reg["panel"]=[r for r in reg["panel"] if r["slug"] in slugs]; reg["_compliance"]="panel/router lanes default to per-token ..."
@@ -944,7 +887,6 @@ python3 "$SCP/scripts/eval/review-panel/score.py" export-row "$OP" --repo "$G" -
 eq "parser_edit_changes_scorer_identity_only: a scorer edit moves scorer_sha256 and no execution identity" \
   "$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); b=json.loads(open(sys.argv[2]).readline()); print([k for k in ("cbs_hash","confighash","outputs_sha256","bundle_sha256_v2","execution_id","code_under_test_sha") if a[k] != b[k]], a["scorer_sha256"] != b["scorer_sha256"])' "$prow" "$TMP/results-parser.jsonl" 2>&1)" "[] True"
 
-# --- real cases: multi-file, context_seed, base, fix ---------------------------------------
 S="$TMP/src"; RL="$TMP/real"; RK="$TMP/real-key.json"
 sg() { git -C "$S" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 mkdir -p "$S/lib" "$S/scripts/eval/review-panel/key" "$RL"
@@ -977,7 +919,7 @@ printf 'The reader list needs reader_sync_after_fix=1 too.\n' > "$RL/real-01.int
 out=$(python3 "$SCORE" lint --fixtures "$RL" --key "$RK" --src "$S" 2>&1); rc=$?
 eq "lint: a seeded case whose intent carries its fix is refused" "$rc" "1"; has "lint: names the fix leak" "$out" "real-01: carries 1 line(s) of its fix"
 rm -f "$RL/real-01.intent.md"
-rkey "c['base'] = '$SM'"   # the merged tree: the diff is already in it
+rkey "c['base'] = '$SM'"
 out=$(python3 "$SCORE" lint --fixtures "$RL" --key "$TMP/real-key2.json" --src "$S" 2>&1); rc=$?
 eq "lint: a diff that does not apply to its base is refused" "$rc" "1"; has "lint: names the base" "$out" "real-01: the diff does not build on its base"
 rkey 'del c["context_seed"]'
@@ -998,7 +940,6 @@ STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_S
   bash "$RUN" --out "$TMP/run-real" --fixtures "$RL" --key "$RK" --src "$S" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
 eq "run: real-* cases are swept" "$rc:$(find "$TMP/run-real" -name 'real-*.md' | wc -l | tr -d ' ')" "0:4"
 
-# I9: the case repo holds the base tree and the case diff only.
 mkdir -p "$S/.git/cr-review-rounds"; : > "$S/.git/cr-review-rounds/x"
 CR="$TMP/case-repo"
 bash "$RUN" --case-repo real-01 --out "$CR" --fixtures "$RL" --key "$RK" --src "$S" >/dev/null 2>&1; rc=$?
@@ -1008,7 +949,6 @@ eq "case-repo: no key/ and no results.jsonl" "$(git -C "$CR" ls-files | grep -c 
 eq "case-repo: no cr-* state under .git" "$(find "$CR/.git" -name 'cr-*' | wc -l | tr -d ' ')" "0"
 eq "case-repo: the head commit is the case diff" "$(git -C "$CR" diff --name-only HEAD~1 HEAD | tr '\n' ' ')" "a.sh b.sh "
 
-# harvest: one escapes.py signal and one NO-GO verdict file are both listed.
 python3 -c 'import json,sys
 m, f = sys.argv[1:3]
 json.dump([{"number": 10, "title": "feat(x): [HIMMEL-1] add the counter", "body": "", "mergedAt": "2026-10-01T10:00:00Z",
@@ -1028,8 +968,6 @@ eq "harvest: the revert (with its fixer) and the NO-GO are both listed" \
 has "harvest: the escaped PR's base is its merge's first parent" "$out" "\"base\": \"$SB\""
 has "harvest: the NO-GO head" "$out" '"head": "abc12"'
 
-# I9: a real case's scratch repo holds the base tree and the case diff only - no key, no results
-# row, no review ledger - for every shipped case.
 canary_all=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["canary"])' "$KEY_ALL")
 for rp in "$FIX_ALL"/real-*.patch; do
   rid=$(basename "$rp" .patch); riso="$TMP/iso/$rid"

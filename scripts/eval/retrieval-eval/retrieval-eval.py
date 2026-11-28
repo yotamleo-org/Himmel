@@ -147,8 +147,6 @@ LUNA_ARMS = ["qmd-hybrid", "qmd-lex", "graphify-ast", "fused-no-grep"]
 FUSED_LUNA = ["qmd-hybrid", "graphify-ast"]
 FUSED_OF = {"combined": FUSED, "fused-no-grep": FUSED_LUNA}
 TOKEN_CEILING = 7161
-# The question set holds every question and reason phrase verbatim; vendored
-# plugin bundles and minified files fill a top 5 with one-line noise.
 OWN_DIR = "scripts/eval/retrieval-eval/"
 GREP_SCOPE = [".", ":(exclude)" + OWN_DIR, ":(exclude,glob)templates/**/.obsidian/plugins/**",
               ":(exclude)*.min.js", ":(exclude)*.min.css"]
@@ -235,7 +233,7 @@ def arm_grep(q, repo, timeout, k):
 
 def arm_path(q, repo, timeout, k):
     kws = []
-    for w in words(q):  # worker_tail_status names worker-tail-status.sh: match its parts
+    for w in words(q):
         for p in re.split(r"[_.\-]", w):
             if len(p) >= 3 and p not in STOP and p not in kws:
                 kws.append(p)
@@ -469,7 +467,7 @@ def qmd_rows_or_failed_result(args, timeout, may_send):
     else:
         try:
             rows = qmd_server(args, timeout)
-        except Exception as e:  # a timeout or a dead server is a scored miss, not a crash
+        except Exception as e:
             to = "timed out" in str(e).lower() or isinstance(e, TimeoutError)
             return None, ([], "", to, not to, str(e)[:100])
     if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
@@ -1183,8 +1181,6 @@ def cmd_replay(a):
     return 0
 
 
-# ---- census -------------------------------------------------------------------
-
 SWEEP = re.compile(r"(?:^|[;&|(\n]\s*)(?:rtk\s+(?:grep\b|rg\b|find\b)|(?:rtk\s+proxy\s+)?(?:git\s+grep\b|grep\s+-\w*[rR]|rg\s|find\s))")
 QMD_BASH = re.compile(r"(?:qmd-bounded\.sh|(?:^|[;&|(\n]\s*)qmd)\s+(?:query|search|vsearch)\b")
 GRAPH_BASH = re.compile(r"(?:(?:^|[;&|(\n]\s*)graphify|(?:leg|worker)-graph\.sh)\s+(?:query|explain|path)\b")
@@ -1368,8 +1364,6 @@ def result_paths(cl):
     """Paths a retrieval call surfaced; a qmd path also counts without its leading collection name."""
     qmd = cl["name"].startswith("mcp__")
     if qmd and not cl["name"].endswith("__query"):
-        # get/multi_get echo the document body, which names unrelated paths: the input and the
-        # per-document "[Resource from ...]" headers (a glob pattern expands there) name the documents.
         inp = cl["input"]
         found = [x.strip() for x in str(inp.get("file") or inp.get("pattern") or "").split(",")]
         found += RESOURCE.findall(cl["result"])
@@ -1585,8 +1579,6 @@ def write_census_row(a, out):
                              cases=cases, repo=repo)
     eval_runs.append_safe(row, who="retrieval-census")
 
-
-# ---- labelled sample ------------------------------------------------------------
 
 SECRETISH = re.compile(r"ghp_|gho_|github_pat_|sk-[A-Za-z0-9]{16,}|xox[abprs]-|AKIA[0-9A-Z]{12,}|-----BEGIN|eyJ[A-Za-z0-9_-]{20,}"
                        r"|(?i:bearer\s+[A-Za-z0-9._-]{16,})|(?i:(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,})"
@@ -1854,7 +1846,6 @@ SOURCES = ("qmd", "direct", "written")
 
 def luna_reached(cl):
     if cl["name"].startswith("mcp__") and not cl["name"].endswith("__query"):
-        # get and multi_get echo the document body, which can quote other paths: only the input names notes.
         text = " ".join(str(cl["input"].get(k) or "") for k in ("file", "pattern"))
     else:
         text = cl["result"]

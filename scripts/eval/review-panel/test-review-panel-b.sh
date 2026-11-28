@@ -4,13 +4,10 @@ set -u
 # shellcheck source=test_review_panel_lib.sh
 . "$(cd "$(dirname "$0")" && pwd)/test_review_panel_lib.sh"
 
-# --- the shipped real-escape corpus -----------------------------------------------------------
-# Thirty review escapes frozen from merged history, each with a clean twin and an intent file.
 n_seeded=$(find "$FIX_ALL" -name 'real-*.patch' ! -name 'real-*-clean.patch' | wc -l | tr -d ' ')
 n_clean=$(find "$FIX_ALL" -name 'real-*-clean.patch' | wc -l | tr -d ' ')
 eq "real corpus: 30 escapes and 30 clean twins" "$n_seeded:$n_clean" "30:30"
 eq "real corpus: every case carries an intent file" "$(find "$FIX_ALL" -name 'real-*.intent.md' | wc -l | tr -d ' ')" "60"
-# --min-real counts case files, so 30 pairs are 60 real-* cases.
 out=$(python3 "$SCORE" lint --fixtures "$FIX_ALL" --key "$KEY_ALL" --min-real 60 2>&1); rc=$?
 eq "real corpus: lint --min-real 60 (30 pairs) passes on the shipped set" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
@@ -31,7 +28,6 @@ for k, v in json.load(open(sys.argv[1]))["cases"].items():
         h[v["defects"][0]["class"]].add(v["split"])
 print(" ".join("%s:%s" % (c, "+".join(sorted(s))) for c, s in sorted(h.items())))' "$KEY_ALL")" \
   "cross-file:open+sealed fail-open:open+sealed logic:open+sealed quoting:open+sealed spec-miss:open+sealed test-cannot-fail:open+sealed toctou:open+sealed"
-# real-007 is the LT-j4386-1 escape: a bus reader and its writers changed in one diff.
 eq "real corpus: real-007 changes the bus reader and the chief writers together" \
   "$(grep -cE '^diff --git a/(marketplace/plugins/himmel-bus/lib/identity\.mjs|scripts/handover/chief/chief\.sh) ' "$FIX_ALL/real-007.patch")" "2"
 

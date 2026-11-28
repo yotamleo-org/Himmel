@@ -71,12 +71,10 @@ test('HIMMEL-4014/4401: composed mcpServers refuses differing allowlists, keeps 
   reg.profiles.__m2 = { enable: [], mcpServers: ['qmd', 'context7'] };
   reg.profiles.__m3 = { enable: [] };
   assert.throws(() => mcpServersForProfile(reg, '__m1,__m2'), /different mcpServers allowlists.*__m1.*__m2/s);
-  // a member with no allowlist never widens another member's list to "all servers"
   assert.deepEqual(mcpServersForProfile(reg, '__m1,__m3'), ['qmd']);
   assert.deepEqual(mcpServersForProfile(reg, '__m3,__m1'), ['qmd']);
   reg.profiles.__m4 = { enable: [] };
   assert.equal(mcpServersForProfile(reg, '__m3,__m4'), undefined);
-  // an explicit [] is a declared strip-everything allowlist: differing from ['qmd'] refuses
   reg.profiles.__m5 = { enable: [], mcpServers: [] };
   assert.throws(() => mcpServersForProfile(reg, '__m1,__m5'), /different mcpServers allowlists/);
 });

@@ -97,17 +97,16 @@ else
     fail "lookalike host -> expected verbatim api.anthropic.com.evil.example got [$out]"
 fi
 
-phi_home() { # <case> -> a fresh fixture HOME with both config parents
+phi_home() {
     local h="$WS/$1"
     mkdir -p "$h/.config/himmel/phi" "$h/.config/claude-glm"
     printf '%s' "$h"
 }
-expect_paths() { # <label> <want> <got>
+expect_paths() {
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 -> expected [$2] got [$3]"; fi
 }
 
 echo "== _guard_phi_list_entries =="
-# Only the two list names are read, whichever dir the path comes from.
 H="$(phi_home entries)"; printf '/synthetic/phi\n' > "$H/.config/claude-glm/phi-roots"; printf '/synthetic/phi\n' > "$H/.config/claude-glm/other-file"
 got="$(_guard_phi_list_entries "$H/.config/claude-glm/phi-roots")"; rc=$?
 expect_paths "a list name is read" "0:/synthetic/phi" "$rc:$got"
@@ -115,13 +114,11 @@ got="$(_guard_phi_list_entries "$H/.config/claude-glm/other-file")"; rc=$?
 expect_paths "any other file name is refused, rc 2 and nothing printed" "2:" "$rc:$got"
 
 echo "== _guard_phi_decision =="
-# The egress decision, not the path: rc 0 clear, 1 listed (deny), 2 unreadable
-# (deny), 3 none declared.
-decision_of() { # <home> <path> -> rc
+decision_of() {
     ( unset CLAUDE_GLM_CONFIG_DIR; HOME="$1" _guard_phi_decision "$2" )
     printf '%s' "$?"
 }
-expect_rc() { # <label> <want> <got>
+expect_rc() {
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1 -> expected rc $2 got rc $3"; fi
 }
 ROOT="$WS/phi-root"; OTHER="$WS/other-root"; mkdir -p "$ROOT/sub" "$OTHER"
@@ -225,10 +222,6 @@ else
 fi
 
 echo "== _guard_phi_dir_provable =="
-# A dir that cannot be traversed (or a path that cannot be followed to an existing
-# ancestor) is unprovable: a list inside it must read as unreadable, never as a miss.
-# Skipped where chmod cannot drop traversal (root); every dir is restored before the
-# EXIT trap removes the tree.
 PV_ROOT="$WS/pv"; mkdir -p "$PV_ROOT/open" "$PV_ROOT/locked-self/cfg" "$PV_ROOT/locked-parent/cfg" "$PV_ROOT/cwd"
 printf '%s\n' "$ROOT" > "$PV_ROOT/locked-self/cfg/phi-roots"
 mkdir -p "$PV_ROOT/cwd/cfg"; printf '%s\n' "$ROOT" > "$PV_ROOT/cwd/cfg/phi-roots"
@@ -236,7 +229,7 @@ chmod 000 "$PV_ROOT/locked-self/cfg" "$PV_ROOT/locked-parent"
 ln -s "$PV_ROOT/locked-self/cfg" "$PV_ROOT/link-to-locked"
 ln -s "$PV_ROOT/locked-parent/cfg" "$PV_ROOT/link-through-locked-parent"
 ln -s "$PV_ROOT/nowhere" "$PV_ROOT/dangling-dir"
-prov_rc() { # <dir> -> rc of _guard_phi_dir_provable, run in the working directory of the caller
+prov_rc() {
     local rc=0; _guard_phi_dir_provable "$1" || rc=$?; printf '%s' "$rc"
 }
 expect_rc "an open dir -> provable" 0 "$(prov_rc "$PV_ROOT/open")"
@@ -249,13 +242,11 @@ else
     expect_rc "a symlinked dir whose target is at mode 000 -> unprovable" 1 "$(prov_rc "$PV_ROOT/link-to-locked")"
     expect_rc "a symlinked dir whose target sits under a locked parent -> unprovable" 1 "$(prov_rc "$PV_ROOT/link-through-locked-parent")"
     expect_rc "a dangling symlinked dir -> unprovable" 1 "$(prov_rc "$PV_ROOT/dangling-dir")"
-    # relative paths end at the working directory, which is locked after the cd
-    rel_locked() { # <relative dir> -> rc, from a working directory made untraversable
+    rel_locked() {
         ( cd "$PV_ROOT/cwd" && chmod 000 "$PV_ROOT/cwd" && rc=0; _guard_phi_dir_provable "$1" || rc=$?; chmod 755 "$PV_ROOT/cwd"; printf '%s' "$rc" )
     }
     expect_rc "a relative dir in a locked working directory -> unprovable" 1 "$(rel_locked cfg)"
     expect_rc "a deeper relative dir in a locked working directory -> unprovable" 1 "$(rel_locked cfg/deeper)"
-    # a list the locked relative override would hold: the decision must deny, not clear
     H="$(phi_home d-relative-locked)"
     got="$( cd "$PV_ROOT/cwd" && chmod 000 "$PV_ROOT/cwd" && rc=0; CLAUDE_GLM_CONFIG_DIR="cfg" HOME="$H" _guard_phi_decision "$ROOT/sub" || rc=$?; chmod 755 "$PV_ROOT/cwd"; printf '%s' "$rc" )"
     expect_rc "a relative override in a locked working directory -> unreadable, deny" 2 "$got"
@@ -265,7 +256,7 @@ expect_rc "a relative dir in an open working directory -> provable" 0 "$( cd "$P
 expect_rc "a dir whose parent is the root -> provable (the root is tested)" 0 "$(prov_rc /no-such-phi-dir-8923)"
 
 echo "== _guard_phi_unenforced_roots =="
-unenforced_of() { # <home> -> "<rc>:<roots joined by a space>"
+unenforced_of() {
     local out rc
     out="$(unset CLAUDE_GLM_CONFIG_DIR; HOME="$1" _guard_phi_unenforced_roots)"
     rc=$?

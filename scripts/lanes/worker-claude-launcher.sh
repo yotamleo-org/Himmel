@@ -100,8 +100,6 @@ WORKER_SESSION_PROFILE_NO_SETTING_SOURCES="${WORKER_SESSION_PROFILE_NO_SETTING_S
 WORKER_SESSION_PROFILE_READINESS="${WORKER_SESSION_PROFILE_READINESS:-}"
 WORKER_SESSION_RENDER_ARGV="${WORKER_SESSION_RENDER_ARGV:-}"
 
-# --- READINESS role: validate everything the final argv depends on before any of it is built. ---
-# With neither variable set none of this runs and the launcher is the byte-identical pass-through below.
 _ready_refuse() {
     echo "worker-claude-launcher: refusing to launch the readiness role: $*" >&2
     exit 2
@@ -122,13 +120,10 @@ esac
 [ "$_render" = 0 ] || [ "$_readiness" = 1 ] || _ready_refuse "the validation-only render is readiness-only (WORKER_SESSION_PROFILE_READINESS=1 is not set)"
 
 if [ "$_readiness" = 1 ]; then
-    # Supported lane: native only (the isolation of every other lane's tool surface is unproved).
     case "${WORKER_SESSION_LANE:-native}" in
         native) ;;
         *) _ready_refuse "unsupported lane '${WORKER_SESSION_LANE}': native only" ;;
     esac
-    # Supported binary: the plain `claude` on PATH, or an absolute executable (the suites' recording seam and
-    # the VM wrapper). A lane launcher (claude-codex, claude-openrouter, ...) is never accepted.
     case "${CLAUDE_BIN##*/}" in
         claude-*) _ready_refuse "the lane launcher ${CLAUDE_BIN##*/} is not a supported binary" ;;
     esac
@@ -137,20 +132,16 @@ if [ "$_readiness" = 1 ]; then
         /*) { [ -f "$CLAUDE_BIN" ] && [ -x "$CLAUDE_BIN" ]; } || _ready_refuse "the binary $CLAUDE_BIN is not an executable file" ;;
         *) _ready_refuse "the binary must be 'claude' or an absolute path (got '$CLAUDE_BIN')" ;;
     esac
-    # No mixed roles: any other role's marker in this launch refuses it.
     for _role_marker in "HIMMEL_CONSOLE_JUDGE=${HIMMEL_CONSOLE_JUDGE:-}" "HIMMEL_CONSOLE_RELAY=${HIMMEL_CONSOLE_RELAY:-}" \
         "HIMMEL_RELEASE_MANAGER=${HIMMEL_RELEASE_MANAGER:-}" "CHIEF_CONTEXT=${CHIEF_CONTEXT:-}" \
         "WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" \
         "WORKER_SESSION_REMOTE_CONTROL=${WORKER_SESSION_REMOTE_CONTROL:-}"; do
         [ -z "${_role_marker#*=}" ] || _ready_refuse "${_role_marker%%=*} is set: a judge, relay, release-manager, chief, consult or remote-control launch cannot also be the readiness role"
     done
-    # The restrictions must exist: the settings, the strict MCP config and a minted session id.
     [ -n "$WORKER_SESSION_PROFILE_SETTINGS" ] && [ -f "$WORKER_SESSION_PROFILE_SETTINGS" ] || _ready_refuse "WORKER_SESSION_PROFILE_SETTINGS is unset or missing"
     [ -n "$WORKER_SESSION_PROFILE_MCP_CONFIG" ] && [ -f "$WORKER_SESSION_PROFILE_MCP_CONFIG" ] || _ready_refuse "WORKER_SESSION_PROFILE_MCP_CONFIG is unset or missing"
     [[ "${WORKER_SESSION_ID:-}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || _ready_refuse "WORKER_SESSION_ID must be the minted session UUID"
     command -v node >/dev/null 2>&1 || _ready_refuse "node is required to check the generated settings and MCP config"
-    # The two generated files must carry exactly the role: two grants, the native tools denied, one MCP server.
-    # The grant and deny lists mirror READINESS_GRANTS / READINESS_DENY in plugin-profiles.mjs; a suite pins both.
     _ready_why="$(node -e '
 const fs = require("fs");
 const grants = ["mcp__readiness__inspect", "mcp__readiness__act"];
@@ -184,7 +175,6 @@ try { c = JSON.parse(fs.readFileSync(a[2], "utf8")); } catch (e) { why("the priv
 if (!c || c.schema !== "readiness-startup-v1" || c.lane !== "native") why("the private startup config is not a native readiness startup config");
 if (c.session_scope !== process.argv[3]) why("the private startup config binds a different session id than the minted one");
 ' "$WORKER_SESSION_PROFILE_SETTINGS" "$WORKER_SESSION_PROFILE_MCP_CONFIG" "$WORKER_SESSION_ID" 2>&1)" || _ready_refuse "$_ready_why"
-    # The caller's argv: no availability, settings, session or run-mode override, and at most one auto mode.
     _expect_value=""
     for _a in "$@"; do
         if [ -n "$_expect_value" ]; then
@@ -209,16 +199,6 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
     [ "$_caller_modes" -le 1 ] || _ready_refuse "the caller's argv names --permission-mode more than once"
 fi
 
-# Under a consult the caller's PATH must not pick the binary: a
-# foreign `claude` first on PATH could ignore `--setting-sources ""`. Resolve it
-# once from the pinned PATH in consult-env.sh (its home part comes from the
-# passwd entry, not the caller-set $HOME). A consult reaches here through
-# worker-claude-launcher-consult.sh, which already ran this on an absolute
-# `bash -p` with the startup variables and exported functions stripped, so
-# `type -P` below is a plain PATH search. WORKER_SESSION_CLAUDE_BIN stays the suite's
-# seam: headed-arm-worker.sh scrubs it (var + token) and refuses its
-# HEADED_ARM_WORKER_CLAUDE_BIN source before a consult launches, so no consult
-# reaches here with it set.
 if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" = 1 ] && [ -z "${WORKER_SESSION_CLAUDE_BIN:-}" ]; then
     # shellcheck source=consult-env.sh
     if ! . "${BASH_SOURCE[0]%/*}/consult-env.sh"; then
@@ -234,9 +214,6 @@ if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" = 1 ] && [ -z "${WORKER_SE
             echo "worker-claude-launcher: refusing to launch: WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 (a consult) but no claude on the pinned PATH ($_pin_path); a consult never runs the caller's PATH claude" >&2
             exit 2 ;;
     esac
-    # An npm-installed claude is a `#!/usr/bin/env node` script, and claude
-    # spawns helpers by name: the consult runs on the pinned PATH alone, so
-    # neither can resolve through a caller-chosen dir.
     PATH="$_pin_path"
     export PATH
     unset -v _pin_path
@@ -271,27 +248,17 @@ if [ -n "${WORKER_SESSION_PROFILE_MCP_CONFIG:-}" ]; then
     PRE+=(--mcp-config "$WORKER_SESSION_PROFILE_MCP_CONFIG" --strict-mcp-config)
 fi
 
-# The readiness role's hard boundary: no native tool at all (an EMPTY --tools value, kept as an empty argv
-# element), one explicit auto mode unless the caller already carries its one, and exactly the two grants.
-# --session-id follows immediately (it is required above), so a flag always ends the variadic grant list.
 if [ "$_readiness" = 1 ]; then
     PRE+=(--tools "")
     [ "$_caller_modes" -eq 1 ] || PRE+=(--permission-mode auto)
     PRE+=(--allowedTools mcp__readiness__inspect mcp__readiness__act)
 fi
 
-# headed-arm-worker.sh minted this id and already recorded it in the
-# worker doc's front matter, so the digest step finds the session by id.
 _session_id="${WORKER_SESSION_ID:-}"
 [ -z "$_session_id" ] || PRE+=(--session-id "$_session_id")
 
-# The operator reaches a native worker from the Claude app by its
-# session name. Set by headed-arm-worker.sh on native launches only; unset or
-# empty adds nothing (clause 3).
 _remote_control="${WORKER_SESSION_REMOTE_CONTROL:-}"
 if [ -n "$_remote_control" ]; then
-    # A lane launcher (claudex, openrouter, deepseek) is not a Remote Control endpoint:
-    # refuse rather than hand it a flag it would misread or drop.
     case "${CLAUDE_BIN##*/}" in
         claude-codex|claude-openrouter|claude-deepseek)
             echo "worker-claude-launcher: refusing to launch: WORKER_SESSION_REMOTE_CONTROL is set but the lane launcher ${CLAUDE_BIN##*/} is not a Remote Control endpoint (native lane only)" >&2
@@ -301,10 +268,6 @@ if [ -n "$_remote_control" ]; then
 fi
 if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" = 1 ]; then
     PRE+=(--setting-sources "")
-    # The consult is confined only if the FINAL argv carries
-    # `--setting-sources ""` and nothing after it names the flag again (the
-    # last occurrence wins, so a caller-built `--setting-sources user,project`
-    # would load the scopes this exists to cut). Refuse rather than launch.
     for _nss_arg in "$@"; do
         case "$_nss_arg" in
             --setting-sources|--setting-sources=*)
@@ -314,8 +277,6 @@ if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" = 1 ]; then
     done
 fi
 
-# The readiness role's real exec and its validation-only render are ONE array: build it once, then either
-# print it (NUL-terminated, binary first; nothing runs) or exec it.
 if [ "$_readiness" = 1 ]; then
     _final=("$CLAUDE_BIN" "${PRE[@]}" "$@")
     if [ "$_render" = 1 ]; then

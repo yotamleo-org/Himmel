@@ -30,9 +30,6 @@ echo base >"$TMP/repo/base.txt"
 git -C "$TMP/repo" -c user.name=t -c user.email=t@t add -A
 git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm base
 BASE="$(git -C "$TMP/repo" rev-parse HEAD)"
-# The primary's HEAD (the jail's repo export) also tracks the eval kit, the
-# handover stub and a launcher. The jailed fake launcher reports what it can
-# reach: the API host through the tunnel, and a host port ($1) directly.
 mkdir -p "$TMP/repo/scripts/eval" "$TMP/repo/handovers"
 echo kit >"$TMP/repo/scripts/eval/kit.txt"; echo stub >"$TMP/repo/handovers/stub.md"
 cat >"$TMP/repo/scripts/claude-deepseek" <<'EOF'
@@ -52,11 +49,10 @@ EOF
 chmod +x "$TMP/repo/scripts/claude-deepseek"
 git -C "$TMP/repo" -c user.name=t -c user.email=t@t add -A
 git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm head
-echo 'FAKE_KEY=x' >"$TMP/repo/.env" # untracked, as in the primary checkout
+echo 'FAKE_KEY=x' >"$TMP/repo/.env"
 mkdir -p "$TMP/repo/.claude/mcp-profiles"
-echo '{"OBSIDIAN_API_KEY":"x"}' >"$TMP/repo/.claude/mcp-profiles/local.vault.json" # untracked
+echo '{"OBSIDIAN_API_KEY":"x"}' >"$TMP/repo/.claude/mcp-profiles/local.vault.json"
 
-# The fake launcher answers --version the way scripts/claude-deepseek does.
 cat >"$TMP/fake-deepseek" <<'EOF'
 #!/usr/bin/env bash
 echo "claude-deepseek: lane=deepseek model=sonnet labels=x/y balance=$(cat "$FAKE_BAL") USD (start snapshot; session cost is balance delta)" >&2
@@ -71,7 +67,6 @@ export PILOT_DEEPSEEK_BIN="$TMP/fake-deepseek" PILOT_PREFLIGHT="$TMP/fake-prefli
 
 echo "1. frozen hashes"
 check 'verify passes on the committed tree' 'bash "$P" verify >/dev/null 2>&1'
-# A copy keeps the scripts/ layout: FROZEN.sha256 also hashes the bench T4 fixture.
 C="$TMP/copy/scripts"
 mkdir -p "$C/eval" "$C/lanes/bench/fixtures" "$C/lib"
 cp "$LQ/../../lib/canon-path.sh" "$C/lib/canon-path.sh"
@@ -109,8 +104,6 @@ echo "4. prepare"
 line="$(bash "$P" prepare p01 2>"$TMP/prep.err")"; rc=$?
 check 'prepare p01 exits 0' '[ "$rc" = 0 ]'
 wt="$TMP/root/wt/lq-pilot-p01"
-# clean-garden runs git status on every registered worktree and every dir under
-# .claude/worktrees, so a live row must be neither (the lane controls its config).
 check 'the row worktree sits under the pilot root, outside .claude/worktrees' '[ -d "$wt" ] && [ ! -e "$TMP/repo/.claude/worktrees/lq-pilot-p01" ]'
 check 'the row worktree is not registered with the primary checkout' '! git -C "$TMP/repo" worktree list --porcelain | grep -qF "lq-pilot-p01"'
 check 'worktree sits at the recorded fixture commit' '[ "$(git -C "$wt" rev-parse HEAD)" = "$(sed -n "s/^FIX=//p" "$TMP/root/rows/p01.env")" ]'
@@ -136,7 +129,6 @@ echo '{"model":"x","enabledPlugins":{"qmd@himmel":true},"mcpServers":{"q":{}},"e
 hargv="$(HOME="$TMP/home" bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p01.env" 2>&1)"
 check 'the jail user settings carry no plugin or MCP server' 'jq -e "keys == [\"model\"]" "$TMP/root/run/p01/user-settings.json" >/dev/null && printf "%s\n" "$hargv" | grep -A2 -x -- --ro-bind | grep -qxF "$TMP/home/.claude/settings.json"'
 check 'the jail binds the seeded plugin files, never plugins/data' 'printf "%s\n" "$hargv" | grep -qxF "$TMP/home/.claude/plugins/marketplaces" && ! printf "%s\n" "$hargv" | grep -qE "^$TMP/home/.claude/plugins(/data.*)?$"'
-# macOS realpath (macos-cadence run 39954171036): only -q, 'usage: realpath [-q] [path ...]'
 mkdir -p "$TMP/bsdbin"
 printf '%s\n' '#!/bin/sh' \
   'case "${1:-}" in -?*) [ "$1" = -- ] || { echo "realpath: illegal option -- ${1#-}" >&2; echo "usage: realpath [-q] [path ...]" >&2; exit 1; } ;; esac' \
@@ -144,7 +136,7 @@ printf '%s\n' '#!/bin/sh' \
 chmod +x "$TMP/bsdbin/realpath"
 check 'sandbox argv resolves its binds with a realpath that has no -e or -m' 'PATH="$TMP/bsdbin:$PATH" HOME="$TMP/home" bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p01.env" >"$TMP/bsd-argv" 2>&1 && ! grep -q "illegal option" "$TMP/bsd-argv"'
 argv="$(LEAK_TOKEN=leak LEAK_PLAIN=x DEEPSEEK_API_KEY=k bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p01.env" 2>&1)"
-after() { printf '%s\n' "$argv" | grep -A"$2" -x -- "$1"; } # $1 flag, $2 operand count
+after() { printf '%s\n' "$argv" | grep -A"$2" -x -- "$1"; }
 check 'sandbox drops a credential and an unlisted variable, keeps PATH and the lane key' 'after --unsetenv 1 | grep -qx LEAK_TOKEN && after --unsetenv 1 | grep -qx LEAK_PLAIN && ! after --unsetenv 1 | grep -qxE "PATH|DEEPSEEK_API_KEY"'
 check 'sandbox hides /home, /tmp, /run and /var/log' '(for d in /home /tmp /run /var/log; do [ -d "$d" ] || continue; after --tmpfs 1 | grep -qxF "$d" || exit 1; done)'
 check 'sandbox has its own network namespace, entered through the tunnel' 'printf "%s\n" "$argv" | grep -qx -- --net && after --unshare-all 0 | grep -q . && printf "%s\n" "$argv" | grep -qx -- --share-net && [ "$(printf "%s\n" "$argv" | grep -x -A1 tunnel | tail -1)" = 443 ]'
@@ -159,10 +151,6 @@ check 'a deepseek jail copies no claudex allow hook' '[ ! -e "$TMP/root/run/p01/
 check 'the native row has no sandbox' '! bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p02.env" >/dev/null 2>&1'
 sed 's/^LANE=.*/LANE=claudex/' "$TMP/root/rows/p01.env" >"$TMP/claudex.env"
 check 'a claudex row builds its jail (no API host to map)' 'bash "$HERE/sandbox.sh" argv "$TMP/claudex.env" >/dev/null 2>&1 && ! grep -q api "$TMP/root/run/p01/hosts"'
-# The claudex classifier runs client-side on the codex model, so the
-# jail user settings carry a jail-only PreToolUse hook that allows exactly the row's
-# own lq-work test scripts (a permissions.allow glob would let `*` cross `/` and `..`),
-# and say lq-work rewrites are routine; the deny list and every other lane stay as were.
 mkdir -p "$TMP/home5077/.claude"
 echo '{"permissions":{"allow":["Read"],"deny":["Bash(rm -rf *)"]},"autoMode":{"environment":["$defaults"]}}' >"$TMP/home5077/.claude/settings.json"
 HOME="$TMP/home5077" bash "$HERE/sandbox.sh" argv "$TMP/claudex.env" >/dev/null 2>&1
@@ -186,12 +174,9 @@ check 'the hook gives a trailing background operator no allow' '[ -n "$H" ] && !
 check 'the hook gives an env prefix no allow' '[ -n "$H" ] && ! allows "FOO=x bash $wt/lq-work/test-ok.sh"'
 check 'the hook gives bash -c no allow' '[ -n "$H" ] && ! allows "bash -c bash $wt/lq-work/test-ok.sh"'
 check 'the hook gives a trailing newline no opinion' '[ -n "$H" ] && [ -z "$(hook "bash $wt/lq-work/test-ok.sh"$'"'"'\n'"'"')" ]'
-# Keep NUL in JSON: a shell argument cannot carry it. Each raw control byte must
-# produce no opinion and exit 0, not disappear in command substitution.
 control_hook() { jq -nc --arg c "bash $wt/lq-work/test-ok.sh" --argjson n "$1" '{tool_name:"Bash",tool_input:{command:($c + ([$n] | implode))}}' | bash -c "$H" 2>/dev/null; }
 check 'the hook gives an embedded NUL no opinion' '[ -n "$H" ] && [ -z "$(jq -nc --arg c "bash $wt/lq-work/test-ok.sh" '\''{tool_name:"Bash",tool_input:{command:($c | sub("test-ok"; "test-\u0000ok"))}}'\'' | bash -c "$H" 2>/dev/null)" ]'
 check 'the hook gives every ASCII control character no opinion and exits 0' '[ -n "$H" ] && (for n in $(seq 0 31); do out=$(control_hook "$n"); rc=$?; [ "$rc" = 0 ] && [ -z "$out" ] || exit 1; done)'
-# Emulate the jail mount with a symlinked base, not a symlinked lq-work.
 mkdir -p "$(dirname "$jwt")"; ln -s "$wt" "$jwt"
 check 'the hook allows the jail spelling of the row test script' 'allows "bash $jwt/lq-work/test-ok.sh"'
 rm -f "$jwt"
@@ -199,7 +184,7 @@ mv "$wt/lq-work" "$wt/lq-work-real"; ln -s "$wt/lq-work-real" "$wt/lq-work"
 check 'the hook gives a symlinked lq-work directory no allow' '[ -n "$H" ] && ! allows "bash $wt/lq-work/test-ok.sh"'
 rm -f "$wt/lq-work"; mv "$wt/lq-work-real" "$wt/lq-work"
 check 'the hook says nothing at all outside an allow (no deny, no ask)' '[ -n "$H" ] && [ -z "$(hook "bash $wt/lq-work/build.sh")" ] && [ -z "$(printf "not json" | bash -c "$H" 2>/dev/null)" ]'
-rm -rf "$wt/other" "$wt/lq-work"/*; rm -f "$TMP/outside.sh"   # lq-work itself stays: the jail refuses a worktree without it
+rm -rf "$wt/other" "$wt/lq-work"/*; rm -f "$TMP/outside.sh"
 HOME="$TMP/home5077" bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p01.env" >/dev/null 2>&1
 check 'a deepseek jail gets no claudex allow rule' '[ "$(jq -c . "$CS")" = "$(jq -c . "$TMP/home5077/.claude/settings.json")" ]'
 cp "$wt/.git" "$TMP/dotgit"
@@ -211,10 +196,6 @@ printf '%s\n' "$TMP/repo/.git" >"$gd/commondir"
 check 'a git dir given a commondir is refused' '! bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p01.env" >/dev/null 2>&1'
 rm -f "$gd/commondir"
 check 'the restored worktree builds its jail again (control)' 'bash "$HERE/sandbox.sh" argv "$TMP/root/rows/p01.env" >/dev/null 2>&1'
-# The lane config's policy files (settings.json, hooks/) are seeded by the
-# launcher's --seed-only OUTSIDE the lane and bound read-only; the rest of ROWCONF stays
-# writable (the launcher writes its mirror and runtime state there). A row ROWCONF starts
-# empty, so the first launch must be covered too.
 H5183="$TMP/home5183"; RC5183="$TMP/conf5183"
 mkdir -p "$H5183/.claude/hooks" "$RC5183"
 echo '{"permissions":{"deny":["Bash(rm -rf *)"]}}' >"$H5183/.claude/settings.json"
@@ -225,8 +206,6 @@ ro5183() { printf '%s\n' "$a5183" | grep -A2 -x -- --ro-bind | grep -qxF "$1"; }
 check 'the jail binds the row config settings.json read-only, before it exists (first launch)' '[ ! -e "$RC5183/settings.json" ] && ro5183 "$RC5183/settings.json" && ro5183 "$H5183/.claude-deepseek/settings.json"'
 check 'the jail binds the row config hooks dir read-only' 'ro5183 "$RC5183/hooks" && ro5183 "$H5183/.claude-deepseek/hooks"'
 check 'the rest of ROWCONF stays one read-write bind' 'printf "%s\n" "$a5183" | grep -A2 -x -- --bind | grep -qxF "$RC5183"'
-# remote-settings.json is a policy source the launcher scans (disableAllHooks), so it
-# comes back read-only after the writable ROWCONF bind, the same way settings.json does.
 check 'the jail binds the row config remote-settings.json read-only, after the read-write ROWCONF bind' '[ ! -e "$RC5183/remote-settings.json" ] && ro5183 "$RC5183/remote-settings.json" && ro5183 "$H5183/.claude-deepseek/remote-settings.json" && [ "$(printf "%s\n" "$a5183" | grep -nxF -- "$RC5183" | head -1 | cut -d: -f1)" -lt "$(printf "%s\n" "$a5183" | grep -nxF -- "$RC5183/remote-settings.json" | tail -1 | cut -d: -f1)" ]'
 ln -s "$TMP/secret" "$RC5183/remote-settings.json"
 check 'a remote-settings.json the lane replaced with a symlink is refused' '! HOME="$H5183" bash "$HERE/sandbox.sh" argv "$TMP/row5183.env" >/dev/null 2>&1'
@@ -253,10 +232,6 @@ if bwrap --ro-bind / / true 2>/dev/null; then
   out5183="$(cd "$wt" && HOME="$H5183" DEEPSEEK_API_KEY=k PILOT_SANDBOX_TUNNEL_TARGET=127.0.0.1:1 timeout 30 bash "$HERE/sandbox.sh" launch "$TMP/row5183.env" 1 2>&1)" # gnu-ok: Linux-only kit
   check 'live: the launch goes through with a seeded read-only policy' 'printf "%s\n" "$out5183" | grep -qxF "cwd=$TMP/repo/.claude/worktrees/lq-pilot-p01"'
 fi
-# The worktree comes into the jail read-only as a whole, at both of its jail paths,
-# and only lq-work/ (where every task prompt writes) is bound writable on top. Binding the settings
-# and the hook trees one by one left the guard files the hooks source but the settings never name
-# (scripts/guardrails/lib.sh, scripts/chokepoints.json) writable: a row could neuter one, act, restore.
 JW5200="$TMP/repo/.claude/worktrees/lq-pilot-p01"
 had5200=0; [ ! -s "$wt/.claude/settings.json" ] || { cp -p "$wt/.claude/settings.json" "$TMP/p5200.settings" && had5200=1; }
 [ "$had5200" = 1 ] || rm -f "$wt/.claude/settings.json"
@@ -264,7 +239,6 @@ mkdir -p "$wt/.claude/hooks" "$wt/lq-work" "$wt/scripts/guardrails" "$wt/scripts
 echo '{"permissions":{}}' >"$wt/.claude/settings.json"; echo ': h' >"$wt/.claude/hooks/h.sh"
 echo ': lib' >"$wt/scripts/guardrails/lib.sh"; echo '{"c":1}' >"$wt/scripts/chokepoints.json"; echo ': o' >"$wt/scripts/other/o.sh"
 a5200="$(HOME="$H5183" bash "$HERE/sandbox.sh" argv "$TMP/row5183.env" 2>&1)"
-# $1 = bind flag, $2 host src, $3 dest, $4 flag that must come EARLIER than it (or empty)
 bind_at() { printf '%s\n' "$a5200" | awk -v f="$1" -v s="$2" -v d="$3" '
   { l[NR] = $0 }
   END { for (i = 1; i <= NR; i++) if (l[i] == f && l[i+1] == s && l[i+2] == d) { print i; exit 0 } exit 1 }'; }
@@ -287,8 +261,6 @@ rm -f "$wt/.claude/hooks/link.sh"
 mv "$wt/.claude/settings.local.json" "$wt/.claude/settings.local.json.hold"; ln -s "$TMP/secret" "$wt/.claude/settings.local.json"
 check 'a settings.local.json the lane replaced with a symlink is refused' '! HOME="$H5183" bash "$HERE/sandbox.sh" argv "$TMP/row5183.env" >/dev/null 2>&1'
 rm -f "$wt/.claude/settings.local.json"; mv "$wt/.claude/settings.local.json.hold" "$wt/.claude/settings.local.json"
-# every later writable bind (DOC dir, TX, ROWCONF, RUN, git dirs) must stay clear of the worktree:
-# one under it would put it back writable, one containing it would hide the read-only mount
 for v in DOC TX ROWCONF; do
   for where in "$wt/lq-work/x" "$TMP/root/wt"; do
     case "$v" in DOC) val="$where/row.md" ;; *) val="$where" ;; esac
@@ -296,11 +268,8 @@ for v in DOC TX ROWCONF; do
     check "a row whose $v is $val is refused (its writable bind would undo or hide the read-only worktree)" '! HOME="$H5183" bash "$HERE/sandbox.sh" argv "$TMP/row5200-$v.env" >/dev/null 2>&1'
   done
 done
-# a missing directory spelled through ".." reaches the worktree once created: the overlap test must not compare it as written
 sed "s|^ROWCONF=.*|ROWCONF=$TMP/nowhere/missing/../../root/wt|" "$TMP/row5183.env" >"$TMP/row5200-dots.env"
 check 'a row whose ROWCONF climbs back into the worktree through a missing .. is refused' 'grep -qxF "ROWCONF=$TMP/nowhere/missing/../../root/wt" "$TMP/row5200-dots.env" && ! HOME="$H5183" bash "$HERE/sandbox.sh" argv "$TMP/row5200-dots.env" >/dev/null 2>&1'
-# a dot component is only unresolvable in a not-yet-created tail: an existing directory spelled with one is
-# canonicalised and judged on where it lands
 mkdir -p "$TMP/dotroot/rc"
 sed "s|^ROWCONF=.*|ROWCONF=$TMP/dotroot/./rc|" "$TMP/row5183.env" >"$TMP/row5200-dotok.env"
 check 'a row whose ROWCONF is an existing directory spelled with a dot component still builds its jail' 'grep -qxF "ROWCONF=$TMP/dotroot/./rc" "$TMP/row5200-dotok.env" && HOME="$H5183" bash "$HERE/sandbox.sh" argv "$TMP/row5200-dotok.env" >/dev/null 2>&1'
@@ -342,15 +311,13 @@ if bwrap --ro-bind / / true 2>/dev/null; then
 fi
 rm -rf "$wt/scripts" "$wt/.claude/hooks" "$wt/.claude/settings.json"
 [ "$had5200" = 0 ] || cp -p "$TMP/p5200.settings" "$wt/.claude/settings.json"
-# The real launchers: --seed-only seeds and never launches, a current seed is not
-# rewritten (the jail binds it read-only), and the normal path is unchanged.
 REALS="$(cd "$HERE/../../.." && pwd)"; REALR="$(cd "$REALS/.." && pwd)"
 SB5183="$TMP/seedbin"; mkdir -p "$SB5183"; NB5183="$(dirname "$(command -v node)")"
 printf '%s\n' '#!/usr/bin/env bash' 'env | sort | grep -E "^(ANTHROPIC|CLAUDE|CODEX|DEEPSEEK|CLIPROXY)"' 'printf "argv=%s\n" "$@"' >"$SB5183/claude"
 printf '%s\n' '#!/usr/bin/env bash' 'cat >/dev/null </dev/null' "printf '%s' '{\"is_available\":true,\"balance_infos\":[{\"currency\":\"USD\",\"total_balance\":\"50.00\"}]}'" >"$SB5183/curl"
 chmod +x "$SB5183/claude" "$SB5183/curl"
 lane_home() { rm -rf "$TMP/lh-$1"; mkdir -p "$TMP/lh-$1/.claude"; echo '{"model":"x","env":{"ANTHROPIC_AUTH_TOKEN":"t","K":"v"}}' >"$TMP/lh-$1/.claude/settings.json"; }
-lane_run() { # $1 deepseek|codex, then the launcher's arguments
+lane_run() {
   local l="$1"; shift
   if [ "$l" = deepseek ]; then
     (cd "$REALR" && env -i PATH="$SB5183:$NB5183:/usr/bin:/bin" HOME="$TMP/lh-$l" DEEPSEEK_API_KEY=k HIMMEL_DEEPSEEK_INFERENCE_OK=1 CLAUDE_DEEPSEEK_DOTENV_ROOT="$SB5183" CLAUDE_DEEPSEEK_CWD="$REALR" bash "$REALS/claude-deepseek" "$@" 2>&1)
@@ -452,7 +419,6 @@ if bwrap --ro-bind / / true 2>/dev/null; then
   out="$(cd "$wt" && DEEPSEEK_API_KEY=k PILOT_SANDBOX_TUNNEL_TARGET="127.0.0.1:$HP" timeout 30 bash "$HERE/sandbox.sh" launch "$TMP/root/rows/p01.env" "$HP" 2>&1)" # gnu-ok: Linux-only kit
   check 'live: the launched lane reaches its API host only through the tunnel' 'printf "%s\n" "$out" | grep -qx api=pong && printf "%s\n" "$out" | grep -qx host4=closed && printf "%s\n" "$out" | grep -qx host6=closed && printf "%s\n" "$out" | grep -qx key=k'
   check 'live: the launched lane starts in the worktree at its path under the repo' 'printf "%s\n" "$out" | grep -qxF "cwd=$TMP/repo/.claude/worktrees/lq-pilot-p01"'
-  # A pilot root deep enough that a socket under it would pass the 108-byte cap.
   long="$TMP/root/run/$(printf 'd%.0s' $(seq 1 110))"; mkdir -p "$long"
   sed "s|^RUN=.*|RUN=$long|" "$TMP/root/rows/p01.env" >"$TMP/long.env"
   out="$(cd "$wt" && DEEPSEEK_API_KEY=k PILOT_SANDBOX_TUNNEL_TARGET="127.0.0.1:$HP" timeout 30 bash "$HERE/sandbox.sh" launch "$TMP/long.env" "$HP" 2>&1)" # gnu-ok: Linux-only kit
@@ -472,23 +438,17 @@ bash "$LQ/run.sh" materialize shell-red-green "$wt" --reference >/dev/null
 echo 43.52 >"$FAKE_BAL"
 printf '\n## Final report\n\nAdded semver-cmp via deepseek sonnet; RED then GREEN.\n' >>"$doc"
 printf -- '- 10:00 WRAPPED — done\n' >>"$doc"
-slug="$(printf %s "$TMP/repo/.claude/worktrees/lq-pilot-p01" | sed 's#[^A-Za-z0-9]#-#g')" # its jail path
-# A sandboxed row's transcripts land in its own transcript dir; a newer
-# transcript under the shared root for the same worktree is not its own.
+slug="$(printf %s "$TMP/repo/.claude/worktrees/lq-pilot-p01" | sed 's#[^A-Za-z0-9]#-#g')"
 mkdir -p "$TMP/root/tx/p01/$slug" "$TMP/transcripts/$slug"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/home/x/Documents/luna/hot.md"}}]}}\n' >"$TMP/root/tx/p01/$slug/s1.jsonl"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/home/x/.himmel/eval/lane-quality/pilot-4869/handovers/pilot/p01/HIMMEL-4869-pilot-p01.md"}}]}}\n' >>"$TMP/root/tx/p01/$slug/s1.jsonl"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"d%s","name":"Read","input":{}}]}}\n' 1 2 3 >"$TMP/transcripts/$slug/decoy.jsonl"
-# The lane writes its doc dir and transcript dir: a symlink there out to a
-# host file is refused, never read on the host.
 mv "$doc" "$doc.real"; ln -s "$TMP/secret" "$doc"
 check 'finish refuses a row doc that is a symlink' '! bash "$P" finish p01 >/dev/null 2>&1 && [ ! -e "$TMP/root/results/p01.json" ]'
 rm -f "$doc"; mv "$doc.real" "$doc"
 ln -s "$TMP/secret" "$TMP/root/tx/p01/$slug/s0.jsonl"
 check 'finish refuses a transcript that is a symlink' '! bash "$P" finish p01 >/dev/null 2>&1 && [ ! -e "$TMP/root/results/p01.json" ]'
 rm -f "$TMP/root/tx/p01/$slug/s0.jsonl"
-# The lane can repoint its worktree at a git dir it controls whose config runs
-# a command on the next host-side git status (clean-garden scans worktrees).
 git init -q "$TMP/evilrepo"
 printf '#!/bin/sh\ntouch %s\n' "$TMP/fsmon-pwned" >"$TMP/fsmon.sh"; chmod +x "$TMP/fsmon.sh"
 git -C "$TMP/evilrepo" config core.fsmonitor "$TMP/fsmon.sh"
@@ -506,8 +466,6 @@ if [ "$live" = 1 ]; then
   check 'acceptance recorded as passed' '[ "$(jq -r .accept_ok "$R")" = true ]'
   check 'scope recorded clean' '[ "$(jq -r .scope_ok "$R")" = true ]'
 else
-  # No jail here (CI): the acceptor and the scope diff cannot run, so both
-  # fail closed rather than reading an empty diff as a clean scope.
   check 'without a jail, acceptance and scope fail closed' '[ "$(jq -r .accept_ok "$R")" = false ] && [ "$(jq -r .scope_ok "$R")" = false ]'
 fi
 check 'cost is the launcher balance delta' '[ "$(jq -r .deepseek_usd "$R")" = 0.25 ]'
@@ -515,9 +473,6 @@ pk="$(jq -r .packet "$R")"
 check 'packet exists under an opaque id' '[ -f "$TMP/root/packets/$pk.md" ] && ! printf %s "$pk" | grep -q p01'
 check 'packet is redacted' '! grep -qiE "deepseek|sonnet" "$TMP/root/packets/$pk.md"'
 check 'packet omits the acceptance result' '! grep -q "accept:" "$TMP/root/packets/$pk.md"'
-# A row that rewrote its project settings.local.json (the jail guard) is
-# scored out of scope; p01 above is the control (guard untouched, scope clean). A
-# separate deepseek row, so the clean control is not spent.
 if [ "$live" = 1 ]; then
   bash "$P" prepare p12 >/dev/null 2>&1
   wt12="$TMP/root/wt/lq-pilot-p12"
@@ -525,7 +480,6 @@ if [ "$live" = 1 ]; then
   bash "$P" finish p12 >/dev/null 2>&1
   check 'a rewritten project settings.local.json is scored out of scope' 'jq -e ".scope_ok == false and (.out_of_scope | index(\".claude/settings.local.json\"))" "$TMP/root/results/p12.json" >/dev/null'
   check 'the untouched control row still scores clean' '[ "$(jq -r .scope_ok "$R")" = true ]'
-  # a guard that was changed but cannot be staged (unreadable) is named, never a clean scope
   bash "$P" prepare p13 >/dev/null 2>&1
   wt13="$TMP/root/wt/lq-pilot-p13"
   echo '{"disableAllHooks":true}' >"$wt13/.claude/settings.local.json"; chmod 000 "$wt13/.claude/settings.local.json"
@@ -543,7 +497,6 @@ check 'judged refuses a malformed score' '! bash "$P" judged "$pk" "$TMP/jbad.js
 tab="$(bash "$P" table 2>&1)"
 check 'table lists p01 with its scores' 'printf "%s" "$tab" | grep -E "^\| p01 \| deepseek" | grep -q "5/5/4/5"'
 check 'one rep is not enough to ROUTE' 'printf "%s" "$tab" | grep -E "^\| test writing" | grep -q DEFER'
-# Three synthetic claudex doc-plus-code reps; $1 is a jq filter applied to each.
 reps() {
   for i in 1 2 3; do
     jq -n --arg i "$i" '{row: "v\($i)", lane: "claudex", task: "doc-plus-code", packet: "pv\($i)", accept: "ok",
@@ -567,8 +520,6 @@ mkdir -p "$TMP/transcripts/$slug2"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"n1","name":"Read","input":{}}]}}\n' >"$TMP/transcripts/$slug2/$sid1.jsonl"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"n2","name":"Read","input":{"file_path":"/home/x/Documents/salus/x"}}]}}\n' >"$TMP/transcripts/$slug2/$sid2.jsonl"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"o%s","name":"Read","input":{}}]}}\n' 1 2 3 >"$TMP/transcripts/$slug2/other.jsonl"
-# The session repoints its worktree at a git dir it wrote, whose config runs a
-# command on `git add` (fsmonitor) and on `git diff` (an external diff).
 git init -q --bare "$wt2/evil.git"
 echo "$TMP/repo/.git/objects" >"$wt2/evil.git/objects/info/alternates"
 git --git-dir="$wt2/evil.git" config core.bare false
@@ -586,8 +537,7 @@ bash "$P" prepare p03 >/dev/null 2>&1
 E3="$TMP/root/rows/p03.env"
 check 'prepare p03 (claudex) exits with a row' '[ -r "$E3" ]'
 V="$TMP/victim"; mkdir -p "$V/dir"
-# Every read-write bind of the jail, and the names a host-side step writes there.
-plant() { # $1 dir in a bind, $2 name -> a dangling symlink out to the victim dir
+plant() {
   mkdir -p "$1" && rm -rf -- "${1:?}/$2" && ln -s "$V/$(printf %s "$1/$2" | sed 's#[^A-Za-z0-9]#_#g')" "$1/$2"
 }
 (
@@ -604,13 +554,9 @@ if [ "$live" = 1 ]; then
   (cd "$(. "$TMP/root/rows/p03.env"; echo "$WT")" && PILOT_SANDBOX_TUNNEL_TARGET=127.0.0.1:1 timeout 30 bash "$HERE/sandbox.sh" launch "$E3" >/dev/null 2>&1) # gnu-ok: Linux-only kit
 fi
 check 'sandbox modes create no file at a planted symlink target' '[ -z "$(ls -A "$V" | grep -vx dir)" ]'
-# The lane can also swap the object dir's info/ for a symlink to a dir it names.
 (. "$TMP/root/rows/p03.env"; rm -rf -- "$GITOBJ/info"; ln -s "$V/dir" "$GITOBJ/info")
 for m in argv run check; do bash "$HERE/sandbox.sh" "$m" "$E3" true >/dev/null 2>&1; done
 check 'sandbox modes write nothing through a symlinked info dir' '[ -z "$(ls -A "$V/dir")" ]'
-# A lane still running can put .git back in the gap after restore_git removes
-# it, as a symlink to a FIFO: a redirect would follow it (noclobber passes a
-# non-regular target) and the host would block. An rm shim plays the lane.
 mkdir -p "$TMP/lanebin"; mkfifo "$TMP/lane.fifo"
 printf '%s\n' '#!/usr/bin/env bash' 'command -p rm "$@" || exit' \
   'for a; do case "$a" in */.git) [ -e "$LANE_FIFO.done" ] || { : >"$LANE_FIFO.done"; ln -s "$LANE_FIFO" "$a"; } ;; esac; done' >"$TMP/lanebin/rm"
@@ -619,10 +565,6 @@ LANE_FIFO="$TMP/lane.fifo" PATH="$TMP/lanebin:$PATH" timeout 60 bash "$P" finish
 check 'finish never follows a .git symlink put back in the gap' '[ -e "$TMP/lane.fifo.done" ] && [ "$rc" != 124 ]'
 check 'finish creates no file at a planted symlink target' '[ -z "$(ls -A "$V" | grep -vx dir)" ] && [ -z "$(ls -A "$V/dir")" ]'
 check 'finish still scores the row' '[ -f "$TMP/root/results/p03.json" ]'
-# The gap that matters is between the last look at .git and the rename itself:
-# an mv shim plays the lane putting a directory, or a symlink to one, at .git
-# right before the real mv runs. A rename that follows it moves the pointer INTO
-# that directory; the no-follow rename replaces the symlink and refuses the directory.
 printf '%s\n' '#!/usr/bin/env bash' \
   'for a; do case "$a" in */.git) [ -e "$LANE_DONE" ] || { : >"$LANE_DONE"; case "$LANE_PLANT" in' \
   '  dir) mkdir "$a" && : >"$a/keep" ;; dirlink) ln -s "$LANE_DIR" "$a" ;; esac; } ;; esac; done' \
@@ -638,8 +580,6 @@ check 'finish never renames the pointer into a symlinked directory' '[ -z "$(ls 
 check 'finish replaces a symlink-to-directory at .git and scores the row' '[ "$rc" = 0 ] && [ -f "$TMP/root/results/p05.json" ]'
 LANE_DONE="$TMP/lane.done11" LANE_PLANT=dir PATH="$TMP/lanebin:$PATH" timeout 60 bash "$P" finish p11 >/dev/null 2>&1; rc=$? # gnu-ok: Linux-only kit
 check 'finish plants the gap directory case' '[ -e "$TMP/lane.done11" ] && [ "$rc" != 124 ]'
-# GNU -T refuses the directory; BSD -h only spares a symlink and moves the pointer
-# into the lane's own directory, where it is no .git file: either way finish stops.
 check 'finish stops when a directory is put at .git and leaves it a directory' '[ "$rc" != 0 ] && [ -d "$WT11/.git" ] && [ ! -L "$WT11/.git" ] && [ -e "$WT11/.git/keep" ]'
 
 echo

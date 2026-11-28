@@ -49,7 +49,6 @@ Cohesion: 0.06
 Nodes (20): a, b (+18 more)
 '
 
-# stub graphify: writes graphify-out/graph.json + GRAPH_REPORT.md for the target.
 BIN="$WS/bin"; mkdir -p "$BIN"
 cat > "$BIN/graphify" <<STUB
 #!/usr/bin/env bash
@@ -76,11 +75,6 @@ run_refresh() {
     --scratch "$SP"
 }
 
-# --- S1: a finished graph at the exact path the OLD scheme would compute for
-# this run's PID must survive. The run is started through a wrapper that
-# publishes its own PID and then `exec`s the script (exec keeps the PID), so
-# the fixture can be planted at graphify-refresh-luna-<that pid> before the
-# script's first line runs -- a deterministic PID collision, no script seam. ---
 echo "S1: a pre-existing scratch dir at the run's PID-suffix path survives startup"
 PIDF="$WS/s1.pid"; GO="$WS/s1.go"
 export S1_PIDF="$PIDF" S1_GO="$GO" S1_SCRIPT="$SCRIPT" S1_CORPUS="$CORPUS" S1_MAPS="$MAPS" S1_SP="$SP"
@@ -112,9 +106,6 @@ grep -q "leftover.* $VICTIM " "$WS/s1.err" \
   || fail "S1 stderr should name the leftover scratch $VICTIM: $(cat "$WS/s1.err")"
 rm -rf "$VICTIM"
 
-# --- S2: leftovers holding a finished graph.json (an unpromoted workdir AND a
-# quarantine dir) are REPORTED on stderr, named, and never deleted; a leftover
-# for a different --name and one with no graph.json are not reported. ---
 echo "S2: leftover scratches/quarantines holding a graph.json are named, not deleted"
 LEFT1="$SP/graphify-refresh-luna-4242"; mkdir -p "$LEFT1/graphify-out"
 printf '{"nodes":[{"id":"left1"}]}' > "$LEFT1/graphify-out/graph.json"
@@ -135,10 +126,6 @@ echo "$out" | grep -q "$EMPTY" && fail "S2 reported a leftover with no graph.jso
   || pass "S2 a leftover with no graph.json is not reported"
 rm -rf "$LEFT1" "$LEFT2" "$OTHER" "$EMPTY"
 
-# --- S3: the failure-path quarantine must never overwrite an older quarantine.
-# A mktemp shim pins the scratch dir name (the only way a "$SCRATCH.quarantine"
-# collision can happen) and a pre-existing quarantine sits at exactly that
-# path; a host-path leak in the report forces this run to quarantine. ---
 echo "S3: a failing run's quarantine does not clobber an older quarantine dir"
 LBIN="$WS/lbin"; mkdir -p "$LBIN"
 cat > "$LBIN/graphify" <<'STUB'

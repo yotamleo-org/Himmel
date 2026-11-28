@@ -67,7 +67,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 1
 
-# Source shared libs
 _ST_LIB="$SCRIPT_DIR/../lib/session-transcript.sh"
 _SN_LIB="$SCRIPT_DIR/../lib/session-note.sh"
 _VR_LIB="$SCRIPT_DIR/../lib/vault-resolve.sh"
@@ -77,9 +76,6 @@ for _lib in "$_ST_LIB" "$_SN_LIB" "$_VR_LIB"; do
     . "$_lib" || { printf 'backfill: cannot source %s\n' "$_lib" >&2; exit 1; }
 done
 
-# ---------------------------------------------------------------------------
-# Defaults
-# ---------------------------------------------------------------------------
 DRY_RUN=false
 INCLUDE_ORPHANED=false
 SCOPE_ALL=false
@@ -88,18 +84,13 @@ EXCLUDE_GLOB=""
 REHEAL=false
 RECRYSTALLIZE=false
 RECRYS_LIMIT=0
-RECRYS_STOPPED=false   # a real recrystallize run found the crystallizer unavailable: later notes skip with no preflight
-BACKEND_WARNED=false   # the unknown-backend reason is printed once per run, not per note
+RECRYS_STOPPED=false
+BACKEND_WARNED=false
 REFRESH=false
 RULES_FILE=""
 
-# Progress cadence: print a periodic scan heartbeat to stderr every
-# N notes during the reheal/recrystallize loop so a long run on a large vault
-# (~800+ candidate notes, each globbing ~188 project dirs in _find_transcript) is
-# observably-working, not silent-for-minutes. Overridable for tests only.
 PROGRESS_EVERY="${BACKFILL_PROGRESS_EVERY:-50}"
 
-# Home resolution (cross-platform)
 if [ -n "${HOME:-}" ]; then
     _HOME="$HOME"
 elif [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
@@ -112,13 +103,9 @@ PROJECTS_DIR="$_HOME/.claude/projects"
 STATE_FILE="$_HOME/.claude/luna-backfill-state.json"
 VAULT_REGISTRY="$_HOME/.claude/luna-vaults.json"
 
-# Project paths to process (newline-separated absolute paths built during arg parse)
 EXPLICIT_PROJECTS_LIST=""
 PROJECTS_DIR_OVERRIDE=""
 
-# ---------------------------------------------------------------------------
-# Argument parsing
-# ---------------------------------------------------------------------------
 while [ $# -gt 0 ]; do
     case "$1" in
         --all)
@@ -171,31 +158,18 @@ done
 
 [ -n "$PROJECTS_DIR_OVERRIDE" ] && PROJECTS_DIR="$PROJECTS_DIR_OVERRIDE"
 
-# --refresh is a recrystallize-only modifier (re-consolidate already-crystallized
-# notes); it is meaningless without --recrystallize.
 if [ "$REFRESH" = "true" ] && [ "$RECRYSTALLIZE" != "true" ]; then
     printf 'backfill: --refresh requires --recrystallize\n' >&2
     exit 1
 fi
 
-# --rules <file>: operator rules/context appended to the crystallizer prompt.
-# Validated readable; exported so the crystallize-note.sh calls in the reheal /
-# recrystallize loops pick it up (env wins over any positional arg).
 if [ -n "$RULES_FILE" ]; then
     [ -r "$RULES_FILE" ] || { printf 'backfill: --rules file not readable: %s\n' "$RULES_FILE" >&2; exit 1; }
     export CRYSTALLIZE_RULES_FILE="$RULES_FILE"
 fi
 
-# ---------------------------------------------------------------------------
-# Temp files (cleaned up on exit)
-# ---------------------------------------------------------------------------
 TMP_JSONL_LIST="$(mktemp 2>/dev/null)" || TMP_JSONL_LIST="/tmp/backfill-jl-$$"
-# Per-vault session_id set cache: one file per resolved vault_hash,
-# holding the session_id of every note already in that vault's sessions/ tree.
 TMP_VAULTSETS_DIR="$(tmpdir 2>/dev/null)" || TMP_VAULTSETS_DIR="/tmp/backfill-vsets-$$"
-# The literal fallback path must actually EXIST (tmpdir creates its dir; the
-# fallback string does not) — otherwise every set-file write fails silently and
-# the dedup no-ops for the whole run.
 [ -d "$TMP_VAULTSETS_DIR" ] || mkdir -p "$TMP_VAULTSETS_DIR" 2>/dev/null || true
 _cleanup() {
     rm -f "$TMP_JSONL_LIST" 2>/dev/null || true
@@ -203,17 +177,6 @@ _cleanup() {
 }
 trap _cleanup EXIT
 
-# ---------------------------------------------------------------------------
-# Path-to-project-slug (mirrors Claude Code's path->slug encoding)
-# On Windows (cygpath available): convert POSIX -> Windows form first.
-# Then replace EVERY non-alphanumeric char with - and strip leading -.
-# Claude Code encodes a project dir as the cwd with every [^a-zA-Z0-9] char
-# mapped to '-' (verified empirically against ~/.claude/projects: '.claude' ->
-# '-claude', 'work_notes' -> 'work-notes'). Mapping only : \ / (the old
-# behaviour) produced the wrong slug for any path containing a dot / underscore
-# / space, so the project dir was never found and the whole project was silently
-# skipped.
-# ---------------------------------------------------------------------------
 _path_to_slug() {
     local p="$1"
     if command -v cygpath >/dev/null 2>&1; then
@@ -222,9 +185,6 @@ _path_to_slug() {
     printf '%s' "$p" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); print}'
 }
 
-# ---------------------------------------------------------------------------
-# Enumerate JSONL files in a project directory (portable glob)
-# ---------------------------------------------------------------------------
 _jsonl_in_dir() {
     local pd="$1"
     [ -d "$pd" ] || return 0
@@ -234,9 +194,6 @@ _jsonl_in_dir() {
     done
 }
 
-# ---------------------------------------------------------------------------
-# Collect all JSONL paths into TMP_JSONL_LIST (avoids pipe-subshell problem)
-# ---------------------------------------------------------------------------
 _collect_jsonl_paths() {
     if [ -n "$EXPLICIT_PROJECTS_LIST" ]; then
         printf '%s' "$EXPLICIT_PROJECTS_LIST" | while IFS= read -r repo_path; do
@@ -270,9 +227,6 @@ _collect_jsonl_paths() {
     fi
 }
 
-# ---------------------------------------------------------------------------
-# Cross-platform ISO 8601 -> Unix epoch (jq; bash 3.2-safe)
-# ---------------------------------------------------------------------------
 _ts_to_epoch() {
     local ts="$1"
     [ -z "$ts" ] && { printf '0'; return; }
@@ -282,7 +236,6 @@ _ts_to_epoch() {
     || printf '0'
 }
 
-# Compute DURATION_SECONDS / DURATION_MINUTES from first+last timestamps
 _compute_backfill_duration() {
     local first_ts="$1" last_ts="$2"
     DURATION_SECONDS=0
@@ -300,16 +253,10 @@ _compute_backfill_duration() {
     DURATION_MINUTES=$(( (delta + 30) / 60 ))
 }
 
-# ---------------------------------------------------------------------------
-# Portable sha256 helper (sha256sum on Linux/Windows; shasum -a 256 on macOS)
-# ---------------------------------------------------------------------------
 _sha256() {
     sha256sum "$@" 2>/dev/null || shasum -a 256 "$@" 2>/dev/null
 }
 
-# ---------------------------------------------------------------------------
-# Ledger helpers — flat file: one "<vault_hash>:<session_id>" line per entry
-# ---------------------------------------------------------------------------
 _vault_hash() {
     local h
     h="$(printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | awk '{print substr($1,1,16)}')"
@@ -336,42 +283,20 @@ _ledger_add() {
     printf '%s\n' "${vhash}:${session_id}" >> "$STATE_FILE"
 }
 
-# ---------------------------------------------------------------------------
-# Vault session_id set — dedup against live-captured notes.
-# The ledger only tracks sessions backfill itself imported; a note written live
-# by end-session-wiki.sh is invisible to it, and the filename-collision check in
-# _process_one almost never fires because the live hook names notes by session-
-# END time + repo-branch slug while backfill uses transcript-START time + repo-
-# only slug. So we scan the resolved vault's existing notes' `session_id:`
-# frontmatter into a per-vault set and skip a session already captured live.
-# Lazily built (only when a session first reaches the check for that vault) and
-# cached per run — existence of the set file == "already scanned".
-# ---------------------------------------------------------------------------
-_vault_set_file() { # <vault_hash>
+_vault_set_file() {
     printf '%s/%s' "$TMP_VAULTSETS_DIR" "$1"
 }
 
-_vault_set_build() { # <vault_root> <vault_hash>
+_vault_set_build() {
     local vault_root="$1" vhash="$2" setf
     setf="$(_vault_set_file "$vhash")"
-    [ -e "$setf" ] && return 0   # already scanned this vault this run
+    [ -e "$setf" ] && return 0
     : > "$setf"
     local sessions_dir="$vault_root/sessions"
-    [ -d "$sessions_dir" ] || return 0   # nothing to scan
-    # session_id lines only appear in frontmatter in practice; bound the match to
-    # lines starting exactly "session_id: " and strip that prefix. Portable
-    # find -exec grep {} + (no GNU-only flags). Format contract: the single
-    # emitter of this line is render_session_note (scripts/lib/session-note.sh),
-    # column-0 `session_id: <id>` — the same shape the filename-collision check
-    # in _process_one greps. If the note template ever changes that line, update
-    # both call sites together.
+    [ -d "$sessions_dir" ] || return 0
     { find "$sessions_dir" -type f -name '*.md' \
         -exec grep -h '^session_id: ' {} + ; } 2>/dev/null \
         | sed 's/^session_id: //' > "$setf"
-    # Broken-scan visibility: an EMPTY set for a vault
-    # that visibly holds notes means the dedup is inactive for this vault
-    # (failed/partial scan, or frontmatter drift) and duplicates are possible
-    # again — say so instead of silently degrading. stderr advisory only.
     if [ ! -s "$setf" ] \
         && [ -n "$(find "$sessions_dir" -type f -name '*.md' 2>/dev/null | head -n 1)" ]; then
         printf 'backfill: warning: no session_id frontmatter found under %s — already-in-vault dedup inactive for this vault (duplicates possible)\n' \
@@ -380,16 +305,13 @@ _vault_set_build() { # <vault_root> <vault_hash>
     return 0
 }
 
-_vault_set_has() { # <vault_hash> <session_id>
+_vault_set_has() {
     local setf
     setf="$(_vault_set_file "$1")"
     [ -f "$setf" ] || return 1
     grep -qxF "$2" "$setf" 2>/dev/null
 }
 
-# ---------------------------------------------------------------------------
-# Slugify for filenames (bash 3.2-safe via awk)
-# ---------------------------------------------------------------------------
 _slugify() {
     printf '%s' "$1" | awk '{
         v = tolower($0)
@@ -400,17 +322,14 @@ _slugify() {
     }'
 }
 
-# Parse first non-null cwd from JSONL
 _parse_first_cwd() {
     jq -r 'select(.cwd != null and .cwd != "") | .cwd' "$1" 2>/dev/null | head -n1
 }
 
-# Normalize path separators to /
 _norm_path() {
     printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
 }
 
-# Get min_duration_seconds from config (default 60)
 _get_min_duration() {
     local config="$1"
     local val=60
@@ -423,7 +342,6 @@ _get_min_duration() {
     printf '%s' "$val"
 }
 
-# --only / --exclude glob check (patterns are intentionally unquoted globs)
 _should_include_repo() {
     local repo_path="$1"
     if [ -n "$ONLY_GLOB" ]; then
@@ -437,9 +355,6 @@ _should_include_repo() {
     return 0
 }
 
-# ---------------------------------------------------------------------------
-# Counters (must live in the main shell, not a pipe subshell)
-# ---------------------------------------------------------------------------
 CNT_NEW=0
 CNT_LEDGER=0
 CNT_INVAULT=0
@@ -448,15 +363,11 @@ CNT_ORPHANED=0
 CNT_UNDERMIN=0
 CNT_HUSK=0
 
-# ---------------------------------------------------------------------------
-# Process one JSONL file (called from main shell loop — counters propagate)
-# ---------------------------------------------------------------------------
 _process_one() {
     local jl="$1"
     local session_id
     session_id="$(basename "$jl" .jsonl)"
 
-    # Parse transcript (sets FIRST_TS, LAST_TS, LAST_ASSISTANT, COMMANDS, TRANSCRIPT_READABLE)
     parse_session_transcript "$jl"
     # shellcheck disable=SC2153  # globals set by the sourced session-transcript.sh lib
     local first_ts="$FIRST_TS" last_ts="$LAST_TS"
@@ -467,21 +378,15 @@ _process_one() {
     # shellcheck disable=SC2153
     local has_content="$HAS_CONTENT"
 
-    # Husk-skip gate: a transcript with no salvageable content would
-    # render a content-free "Transcript unavailable" husk note (FILES_COUNT is
-    # always 0 in backfill, so the live hook's files_touched term doesn't apply).
-    # Skip it — this is what kills the same-minute collision flood.
     if [ "${has_content:-0}" -eq 0 ]; then
         CNT_HUSK=$((CNT_HUSK + 1))
         return 0
     fi
 
-    # Parse cwd
     local cwd_raw cwd
     cwd_raw="$(_parse_first_cwd "$jl")"
     cwd="$(_norm_path "$cwd_raw")"
 
-    # Resolve repo context
     local repo_path="" repo_config="" repo_name="" worktree_abs=""
     if [ -n "$cwd" ] && [ -d "$cwd" ]; then
         repo_path="$cwd"
@@ -491,7 +396,6 @@ _process_one() {
         repo_config="$cwd/.claude/end-session-wiki.json"
         worktree_abs="$cwd"
     else
-        # Orphaned cwd
         if [ "$INCLUDE_ORPHANED" = "false" ]; then
             CNT_ORPHANED=$((CNT_ORPHANED + 1))
             return 0
@@ -502,12 +406,10 @@ _process_one() {
         worktree_abs=""
     fi
 
-    # --only / --exclude
     if [ -n "$repo_path" ] && ! _should_include_repo "$repo_path"; then
         return 0
     fi
 
-    # Opt-out: enabled:false
     if [ -n "$repo_config" ] && [ -r "$repo_config" ]; then
         local enabled
         enabled="$(jq -r 'if has("enabled") then .enabled else true end' \
@@ -518,11 +420,6 @@ _process_one() {
         fi
     fi
 
-    # Vault resolution.
-    # Pass the config path only when it points at a real readable file — the
-    # resolver is fail-closed on a readable-but-empty path (like /dev/null).
-    # For orphaned sessions (no config) use a non-existent path so the resolver
-    # falls through to LUNA_VAULT_PATH / registry default.
     local cfg_arg="/backfill-no-config-placeholder"
     [ -n "$repo_config" ] && [ -r "$repo_config" ] && cfg_arg="$repo_config"
     local vault_root
@@ -531,23 +428,14 @@ _process_one() {
         printf 'backfill: skipped %s (vault unresolved)\n' "$session_id" >&2
         return 0
     fi
-    # Expand leading ~/
     # shellcheck disable=SC2088
     case "$vault_root" in "~/"*) vault_root="$_HOME/${vault_root#\~/}" ;; esac
 
-    # Idempotency
     if _ledger_has "$vault_root" "$session_id"; then
         CNT_LEDGER=$((CNT_LEDGER + 1))
         return 0
     fi
 
-    # Already-in-vault: a session captured live by end-session-wiki.sh
-    # is absent from the (backfill-only) ledger, so it slips past the check above.
-    # Scan the vault's existing notes once (lazy, cached per vault) and skip a
-    # session already present. Self-healing: ledger the hit so a later run skips it
-    # via the cheap ledger check without re-hitting the scan path (NOT under
-    # --dry-run — _ledger_add is dry-run-guarded, but the read-only scan still runs
-    # so --dry-run counts already-in-vault correctly).
     local vhash
     vhash="$(_vault_hash "$vault_root")"
     _vault_set_build "$vault_root" "$vhash"
@@ -557,7 +445,6 @@ _process_one() {
         return 0
     fi
 
-    # Min-duration
     local min_dur
     min_dur="$(_get_min_duration "${repo_config:-}")"
     _compute_backfill_duration "$first_ts" "$last_ts"
@@ -566,11 +453,9 @@ _process_one() {
         return 0
     fi
 
-    # Count new
     CNT_NEW=$((CNT_NEW + 1))
     [ "$DRY_RUN" = "true" ] && return 0
 
-    # Compute output path
     local date_str year_str month_str hhmm_str
     date_str="$(printf '%s' "$first_ts" | awk -F'T' '{print $1}')"
     year_str="$(printf '%s' "$date_str" | awk -F'-' '{print $1}')"
@@ -600,23 +485,14 @@ _process_one() {
     local base_name="${date_str}-${hhmm_str}-${raw_slug}"
     local abs_path="${vault_root}/${rel_dir}/${base_name}.md"
 
-    # CREATE-only — resolve filename collision with suffix-dedup loop.
-    # If the candidate path already exists, check whether it belongs to THIS
-    # session (grep for "session_id: <id>" in the frontmatter).  If it does,
-    # treat it as already-imported (don't write).  If it belongs to a DIFFERENT
-    # session (or has no session_id line), advance to -2, -3, … (up to 100)
-    # just like end-session-wiki.sh, so two sessions that share the same
-    # date+minute don't silently lose one note.
     local suffix=2
     while [ -e "$abs_path" ]; do
         if grep -q "^session_id: ${session_id}$" "$abs_path" 2>/dev/null; then
-            # This file already contains our session — genuinely already imported.
             _ledger_add "$vault_root" "$session_id"
             CNT_NEW=$((CNT_NEW - 1))
             CNT_LEDGER=$((CNT_LEDGER + 1))
             return 0
         fi
-        # Different session occupies this path — try the next suffix.
         local suffix_str="-${suffix}"
         local max_slug
         max_slug=$(( 80 - ${#suffix_str} ))
@@ -668,29 +544,20 @@ _process_one() {
     fi
 }
 
-# ===========================================================================
-# Reheal mode — recover husk notes already in the vault.
-# ===========================================================================
 CNT_REHEAL=0
 CNT_REHEAL_INERT=0
 CNT_REHEAL_SKIP=0
 CNT_RECRYS=0
 CNT_RECRYS_SKIP=0
 
-# Read a frontmatter field's value from a note (between the first two `---`
-# lines). Echoes the value (may be empty); nothing if the key is absent.
-_note_fm() { # <field> <note>
+_note_fm() {
     awk -v key="$1" '
         /^---$/ { c++; if (c==2) exit; next }
         c==1 && $0 ~ "^"key":" { sub("^"key": ?", "", $0); print; exit }
     ' "$2" 2>/dev/null
 }
 
-# Husk-note predicate (note-level, distinct from the transcript-level
-# HAS_CONTENT gate): crystallized is NOT true AND the Raw Conversation carries
-# the literal "_Transcript unavailable._" AND the Files Touched section is
-# exactly "_None._".  Returns 0 (husk) / 1 (not a husk).
-_is_husk_note() { # <note>
+_is_husk_note() {
     local f="$1"
     grep -q '^crystallized: true$' "$f" 2>/dev/null && return 1
     grep -qF '_Transcript unavailable._' "$f" 2>/dev/null || return 1
@@ -703,9 +570,7 @@ _is_husk_note() { # <note>
     return 0
 }
 
-# Locate the transcript JSONL for a session_id under PROJECTS_DIR/*/<id>.jsonl.
-# Echoes the first match; nothing if none.
-_find_transcript() { # <session_id>
+_find_transcript() {
     local sid="$1" d cand
     [ -n "$sid" ] || return 1
     for d in "$PROJECTS_DIR"/*/; do
@@ -715,13 +580,7 @@ _find_transcript() { # <session_id>
     return 1
 }
 
-# Can crystallize-note.sh launch?  It follows the crystallizer's backend rule: an
-# explicit CRYSTALLIZE_BACKEND wins, else HIMMEL_API_LANE=on means claude-api, else
-# claude-cli. A launcher (the test override or a `claude` binary) is needed either way.
-# The subscription path also needs a passing bank preflight, pinned to the native bank
-# as crystallize-note.sh pins it; `--no-preflight` (a dry run only counts) skips that
-# call, so a dry run never runs one per note. claude-api needs the lane on with a named account (never auto).
-_claude_available() { # [--no-preflight]
+_claude_available() {
     local backend want pf
     [ -n "${CRYSTALLIZE_CLAUDE_BIN:-}" ] || command -v claude >/dev/null 2>&1 || return 1
     # shellcheck source=../lib/llm-backend.sh
@@ -760,10 +619,7 @@ _claude_available() { # [--no-preflight]
     return 0
 }
 
-# Mechanical re-render fallback (no claude): overwrite the husk note in place
-# from the now-content-bearing transcript, preserving the note's identity
-# frontmatter.  Stays crystallized: false (no LLM synthesis).
-_mechanical_reheal() { # <note> <transcript>
+_mechanical_reheal() {
     local note="$1" jl="$2"
     parse_session_transcript "$jl"
     # shellcheck disable=SC2153  # globals set by the sourced session-transcript.sh lib
@@ -797,9 +653,6 @@ _mechanical_reheal() { # <note> <transcript>
         CRYSTALLIZED_AT="" \
         render_session_note
     )"
-    # Guarded, atomic overwrite (this clobbers an existing note, unlike the
-    # create path): refuse an empty render, write to a temp, and promote with
-    # mv only on success — a failed/partial write never truncates the husk.
     [ -n "$markdown" ] || return 1
     local tmp="${note}.reheal.$$"
     # prim-ok: the temp is named by PID and takes the umask mode; atomic_write would reset it to 0600
@@ -810,10 +663,7 @@ _mechanical_reheal() { # <note> <transcript>
     return 1
 }
 
-# Reheal one note: skip non-husks; for a husk, find its transcript, and if that
-# transcript now has content, heal it (crystallizer or mechanical re-render);
-# otherwise leave it as-is (inert).
-_reheal_one() { # <note>
+_reheal_one() {
     local note="$1"
     if ! _is_husk_note "$note"; then
         CNT_REHEAL_SKIP=$((CNT_REHEAL_SKIP + 1))
@@ -824,7 +674,6 @@ _reheal_one() { # <note>
     sid="$(_note_fm session_id "$note")"
     jl="$(_find_transcript "$sid")"
     if [ -z "$jl" ]; then
-        # Transcript gone — cannot recover.
         CNT_REHEAL_INERT=$((CNT_REHEAL_INERT + 1))
         return 0
     fi
@@ -832,65 +681,33 @@ _reheal_one() { # <note>
     parse_session_transcript "$jl"
     # shellcheck disable=SC2153  # global set by the sourced lib
     if [ "${HAS_CONTENT:-0}" -eq 0 ]; then
-        # Genuinely contentless transcript — leave the husk as-is.
         CNT_REHEAL_INERT=$((CNT_REHEAL_INERT + 1))
         return 0
     fi
 
-    # Recoverable in principle (a content-bearing transcript). In dry-run this is
-    # the count the operator wants — how many husks could be lifted.
     if [ "$DRY_RUN" = "true" ]; then
         CNT_REHEAL=$((CNT_REHEAL + 1))
         return 0
     fi
 
-    # Apply. The husk predicate clears only two ways:
-    #   * the LLM crystallizer sets `crystallized: true`, OR
-    #   * a mechanical re-render produces a real Raw Conversation, which needs a
-    #     non-empty final assistant turn (a tool/thinking-only transcript still
-    #     renders "_Transcript unavailable._", so a mechanical pass cannot lift
-    #     it out of husk-hood — only the crystallizer can).
     local healed=0
     # shellcheck disable=SC2153  # LAST_ASSISTANT set by parse_session_transcript
     if _claude_available; then
-        # Trust the crystallizer when claude is available. Synchronous (not
-        # detached): reheal is a batch op, one note at a time; crystallize-note.sh
-        # is idempotent and fail-open. If it does NOT clear the husk (cap / race /
-        # error), LEAVE the note as-is for a later run — never mechanically
-        # overwrite after a claude attempt, which could clobber a partial LLM edit.
         bash "$SCRIPT_DIR/crystallize-note.sh" "$note" "$jl" || true
         _is_husk_note "$note" || healed=1
     elif [ -n "${LAST_ASSISTANT:-}" ]; then
-        # No claude: a mechanical re-render recovers a real Summary/Commands and
-        # clears the husk (the prose turn fills Raw Conversation). Guarded write —
-        # only counts healed when the overwrite actually succeeds.
         if _mechanical_reheal "$note" "$jl"; then healed=1; fi
     fi
     if [ "$healed" -eq 1 ]; then
         CNT_REHEAL=$((CNT_REHEAL + 1))
-        # Per-note line: show each heal as it lands on a real run.
         printf 'reheal: healed %s (%d)\n' "$(basename "$note")" "$CNT_REHEAL" >&2
     else
-        # Couldn't clear the husk this run (crystallizer unavailable/failed, or
-        # no claude AND no prose turn). Left byte-unchanged — idempotent; a later
-        # run with claude available can still crystallize it.
         CNT_REHEAL_INERT=$((CNT_REHEAL_INERT + 1))
     fi
 }
 
-# ===========================================================================
-# Recrystallize mode — crystallize ANY note with crystallized != true
-# that has a recoverable (content-bearing) transcript, NOT just husks. --reheal is
-# husk-only (crystallized!=true AND "_Transcript unavailable._" AND Files None), so
-# it SKIPS content-bearing-but-uncrystallized notes — which is the common shape of
-# both an F1-affected live note and a backfilled prose-session note. This mode
-# closes that gap. Crystallization needs the LLM (a mechanical re-render stays
-# crystallized:false), so a missing `claude` skips rather than degrades.
-# ===========================================================================
-_recrystallize_one() { # <note>
+_recrystallize_one() {
     local note="$1"
-    # Already crystallized -> nothing to do (idempotent), UNLESS --refresh
-    # re-consolidates already-crystallized notes too.
     if [ "$REFRESH" != "true" ] && grep -q '^crystallized: true$' "$note" 2>/dev/null; then
         CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         return 0
@@ -899,77 +716,58 @@ _recrystallize_one() { # <note>
     sid="$(_note_fm session_id "$note")"
     jl="$(_find_transcript "$sid")"
     if [ -z "$jl" ]; then
-        CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))   # transcript gone — can't crystallize
+        CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         return 0
     fi
     parse_session_transcript "$jl"
     # shellcheck disable=SC2153  # global set by the sourced lib
     if [ "${HAS_CONTENT:-0}" -eq 0 ]; then
-        CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))   # no salvageable content to distil
+        CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         return 0
     fi
     local avail_arg=""
     if [ "$DRY_RUN" = "true" ]; then
-        avail_arg="--no-preflight"   # a dry run only counts: no preflight per note
+        avail_arg="--no-preflight"
     else
-        # A real run tests --limit (the token-cost guard; remaining notes are recoverable
-        # on a later run) and a stopped run BEFORE the availability check, because each
-        # real preflight is a live usage fetch and a note past the limit must cost none.
         if [ "$RECRYS_STOPPED" = "true" ] || { [ "$RECRYS_LIMIT" -gt 0 ] && [ "$CNT_RECRYS" -ge "$RECRYS_LIMIT" ]; }; then
             CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
             return 0
         fi
     fi
     if ! _claude_available $avail_arg; then
-        CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))   # recrystallize is LLM-only
+        CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         if [ "$DRY_RUN" != "true" ]; then
-            RECRYS_STOPPED=true   # the bank or backend said no: do not ask again for every remaining note
+            RECRYS_STOPPED=true
             printf 'recrystallize: stopped, the crystallizer is unavailable (bank preflight, backend or launcher); the remaining notes are left for a later run\n' >&2
         fi
         return 0
     fi
-    # Dry-run reports the FULL recoverable count (limit not applied) so the operator
-    # can size --limit batches against the real token cost.
     if [ "$DRY_RUN" = "true" ]; then
         CNT_RECRYS=$((CNT_RECRYS + 1))
         return 0
     fi
-    # Synchronous (not detached): batch op, one note at a time; crystallize-note.sh
-    # is idempotent + fail-open.
     if [ "$REFRESH" = "true" ]; then
-        # Refresh re-runs an already-crystallized note, so the "did the flag flip"
-        # test can't detect success (it was already true). Count a real run by a
-        # note-content-hash change instead (same portable _sha256 helper).
         local h_before h_after
         h_before="$(_sha256 "$note" | awk '{print $1}')"
         CRYSTALLIZE_REFRESH=1 bash "$SCRIPT_DIR/crystallize-note.sh" "$note" "$jl" || true
         h_after="$(_sha256 "$note" | awk '{print $1}')"
-        # Benign race: a concurrent live-hook crystallization of the SAME note
-        # could flip the hash between these two reads and get counted as a refresh
-        # here. Acceptable for a batch op — worst case a +1 miscount in the summary,
-        # never data loss (the crystallizer is idempotent + snapshot-restoring).
         if [ -n "$h_before" ] && [ -n "$h_after" ] && [ "$h_before" != "$h_after" ]; then
             CNT_RECRYS=$((CNT_RECRYS + 1))
             printf 'recrystallize: refreshed %s (%d)\n' "$(basename "$note")" "$CNT_RECRYS" >&2
         else
-            CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))   # no-op/cap/error — left for a later run
+            CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         fi
     else
-        # Count crystallized only when the flag actually flips (false -> true).
         bash "$SCRIPT_DIR/crystallize-note.sh" "$note" "$jl" || true
         if grep -q '^crystallized: true$' "$note" 2>/dev/null; then
             CNT_RECRYS=$((CNT_RECRYS + 1))
-            # Per-note line: on a real run, show each crystallization as
-            # it lands so --limit chunk progress is visible note-by-note. stderr only;
-            # the machine-parseable summary stays on stdout.
             printf 'recrystallize: crystallized %s (%d)\n' "$(basename "$note")" "$CNT_RECRYS" >&2
         else
-            CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))   # cap/race/error — left for a later run
+            CNT_RECRYS_SKIP=$((CNT_RECRYS_SKIP + 1))
         fi
     fi
 }
 
-# Enumerate husk-candidate notes (all sessions/**/*.md) into TMP_JSONL_LIST.
 _run_reheal() {
     local vault_root
     vault_root="$(resolve_vault_root "/reheal-no-config-placeholder" "$VAULT_REGISTRY" "$DRY_RUN")"
@@ -994,13 +792,8 @@ _run_reheal() {
         return 0
     fi
 
-    # Collect note paths first (avoid the pipe-subshell counter problem).
     find "$sessions_dir" -type f -name '*.md' 2>/dev/null > "$TMP_JSONL_LIST"
 
-    # Total candidate count drives the X/total heartbeat below. Perf follow-up
-    # (NOT built here): _find_transcript globs all ~188 project dirs
-    # per note -> the scan is O(notes * projectdirs); a one-time project-dir index
-    # (session_id -> path) would cut it to O(N + projectdirs).
     local total scanned=0
     total="$(awk 'END{print NR}' "$TMP_JSONL_LIST" 2>/dev/null)"
     [ -n "$total" ] || total=0
@@ -1013,9 +806,6 @@ _run_reheal() {
         else
             _reheal_one "$note"
         fi
-        # Periodic heartbeat to stderr: every PROGRESS_EVERY notes,
-        # report scanned X/total + running counts so a multi-minute run is
-        # observably alive. Summary line (stdout) is unaffected.
         if [ "$PROGRESS_EVERY" -gt 0 ] && [ $((scanned % PROGRESS_EVERY)) -eq 0 ]; then
             if [ "$mode" = "recrystallize" ]; then
                 printf 'recrystallize: scanned %d/%d (crystallized %d, skipped %d)\n' \
@@ -1043,9 +833,6 @@ if [ "$REHEAL" = "true" ] || [ "$RECRYSTALLIZE" = "true" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------------------
-# Main: collect paths to temp file, then loop in main shell (no pipe!)
-# ---------------------------------------------------------------------------
 _collect_jsonl_paths > "$TMP_JSONL_LIST"
 
 while IFS= read -r jl; do
@@ -1053,21 +840,9 @@ while IFS= read -r jl; do
     _process_one "$jl"
 done < "$TMP_JSONL_LIST"
 
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
 printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d\n' \
     "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK"
 
-# Crystallization nudge: plain backfill writes
-# MECHANICAL notes (crystallized: false) — only the live end-session hook and the
-# crystallize passes run the LLM crystallizer. Auto-spawning it per imported note
-# during a bulk `--all` import would fan out an unbounded number of billed
-# `claude` runs, so backfill deliberately does NOT; instead it points the operator
-# at the explicit, concurrency-capped, idempotent pass. A backfilled prose-session
-# note is content-bearing (NOT a husk), so `--recrystallize` (not `--reheal`,
-# which is husk-only) is the mode that crystallizes it. Printed only when notes
-# landed.
 if [ "$DRY_RUN" != "true" ] && [ "$CNT_NEW" -gt 0 ]; then
     printf '\nbackfill: %d new note(s) are mechanical (crystallized: false).\n' "$CNT_NEW"
     printf 'backfill: preview the crystallize cost, then run it (one real claude run per note):\n'

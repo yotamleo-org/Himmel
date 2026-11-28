@@ -27,7 +27,7 @@ git -C "$REPO" config user.email t@example.com
 git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
 n=0
-merge() { # <date> <subject> [cost-eq]
+merge() {
   n=$((n + 1))
   local body="no burn line"
   [ -n "${3:-}" ] && body="worker-burn s.jsonl: calls=9 avg-ctx=1k first-turn=1k out=1k compactions=0 cost-eq=$3 floor-share=1%"
@@ -43,7 +43,6 @@ merge 2026-09-10 'feat(x): [HIMMEL-4] e' 100k
 GIT_COMMITTER_DATE="2026-09-12T12:00:00Z" git -C "$REPO" tag -a v1.1.0 -m v1.1.0
 merge 2026-09-15 'fix(x): [HIMMEL-5] f main-red'
 
-# The self-review stub keeps 6865's output shape; it counts first-parent subjects.
 cat >"$W/self-review.sh" <<'E'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do
@@ -67,11 +66,9 @@ echo "sprawl: none"
 echo "red-main: $r"
 E
 
-# Cache history: two runs in W37 (90 and 94), none elsewhere.
 ts() { python3 -c 'import sys, datetime as d; print(int(d.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp()))' "$1"; }
 printf '{"ts": %s, "overall": 90.0, "roles": {}}\n{"ts": %s, "overall": 94.0, "roles": {}}\n' \
   "$(ts 2026-09-09T10:00:00Z)" "$(ts 2026-09-10T10:00:00Z)" >"$W/cache.jsonl"
-# Flake ledger (run-shell-tests.sh schema): one row in W36, two in W37, one other repo.
 {
   printf '{"kind":"flake","repo":"fx","ts":%s,"suite":"a.sh"}\n' "$(ts 2026-09-03T10:00:00Z)"
   printf '{"kind":"flake","repo":"fx","ts":%s,"suite":"a.sh"}\n' "$(ts 2026-09-09T10:00:00Z)"
@@ -84,7 +81,6 @@ export SELF_REVIEW_SCRIPT="$W/self-review.sh"
 export CACHE_HEALTH_HISTORY="$W/cache.jsonl"
 export SUITE_FLAKE_LEDGER="$W/flake.jsonl" SUITE_FLAKE_REPO_ID=fx
 export WEEKLY_ROLLUP_NOW="2026-09-24T00:00:00Z"
-# Per-ticket usage store fixture (usage-compute.sh records): see the hand sums below.
 export HIMMEL_USAGE_STORE="$DIR/fixtures/weekly-rollup"
 OUT="$W/rollup.jsonl"
 run() { python3 -I "$PY" "$@"; }
@@ -127,15 +123,6 @@ check "unsourced series are named" '["failure_rate_pct","denial_rate_pct","ship_
 check "the week holding now is partial" true "$(f 2026-W39 partial)"
 check "a finished week is not partial" false "$(f 2026-W36 partial)"
 
-# Start vs build cost per ticket, from the usage store (weights: input 1, cache-read 0.1,
-# cache-create 1.25, output 5; subagent counters included; last record per ticket wins).
-# Hand sums, W37 (fixture tickets 3 and 4):
-#   ticket 3 start (console) 1000 + 1000 + 500 + 500 + 500 (sub output) = 3500
-#            build (worker 2000+2000+1000+1000 = 6000, judge 1000) = 7000, total 10500
-#   ticket 4 start 0, build 4000 + 1000 = 5000
-#   week: start 3500, build 12000, start share 3500/15500 = 22.58%, median ticket 7750
-# W36 (ticket 1 has a record, ticket 2 none): start 2000, build 6000, share 25, median 8000.
-# The _chief pool (500 + 500 + 500 = 1500) is tied to no ticket; _unattributed is not chief cost.
 check "a chief session for ticket X is counted against X (start cost)" 3500 "$(f 2026-W37 start_cost_eq)"
 check "build cost is separate from start cost" 12000 "$(f 2026-W37 build_cost_eq)"
 check "the record lists start and build per ticket" '[{"ticket":"HIMMEL-3","start":3500,"build":7000},{"ticket":"HIMMEL-4","start":0,"build":5000}]' \
@@ -153,8 +140,6 @@ HIMMEL_USAGE_STORE="$W/no-store" run write --repo "$REPO" --ref main --weeks 4 -
 check "an absent usage store still exits 0" 0 $?
 check "an absent usage store nulls the start cost and is named" "null null absent" \
   "$(jq -r 'select(.key=="2026-W37") | [.start_cost_eq, .chief_pool_cost_eq, .sources.usage] | map(tostring) | join(" ")' "$W/nostore.jsonl")"
-# A finished week keeps its per-ticket columns when the store no longer matches its tickets,
-# but the chief pool is a store-wide figure and always follows the store.
 mkdir -p "$W/store2"
 printf '{"schema":1,"ticket":"_chief","totals":{"console":{"input":700}}}\n' >"$W/store2/records.jsonl"
 cp "$OUT" "$W/kept-usage.jsonl"
@@ -207,7 +192,6 @@ vrow() { jq -r --arg k "$1" "select(.kind==\"version\" and .key==\$k) | .$2" "$O
 check "v1.1.0 merges are the tag window" 3 "$(vrow v1.1.0 merges)"
 check "v1.1.0 delta merges vs v1.0.0" 1 "$(vrow v1.1.0 delta.merges)"
 
-# A commit landed after the tag but dated inside its window must not enter the version row.
 git clone -q "$REPO" "$W/repo2"
 git -C "$W/repo2" config user.email t@example.com
 git -C "$W/repo2" config user.name t
@@ -223,7 +207,6 @@ check "a post-tag commit stays out of the version cost" 400000 \
 check "rows carry ts, host and source" "true true weekly-rollup" \
   "$(jq -r 'select(.key=="v1.1.0") | [(.ts|type=="number"), (.host|length>0), .source] | map(tostring) | join(" ")' "$OUT3")"
 
-# Merges dated out of order: git stops at a run of commits older than --since unless told to filter.
 git init -q -b main "$W/repo3"
 git -C "$W/repo3" config user.email t@example.com
 git -C "$W/repo3" config user.name t

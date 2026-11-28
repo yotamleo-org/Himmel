@@ -105,10 +105,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=0
 BASE_REF="${GRAPH_PUBLISH_BASE:-main}"
 DO_FETCH=1
-# --ticket: the commit subject must carry a ticket ID, because this repo's CI
-# commit-range gate (check-commit-msg.sh) requires one on every commit.
-# Defaults to the standing ticket that tracks this publish flow; overridable
-# so the standing ticket can change without editing code.
 TICKET="${GRAPH_PUBLISH_TICKET:-HIMMEL-2095}"
 
 usage() {
@@ -160,8 +156,6 @@ GRAPH_PATH="graphify-out/graph.json"
 REPORT_PATH="graphify-out/GRAPH_REPORT.md"
 corpus=$(basename "$repo_root")
 
-# --- 1. repo tracks the graph at all -----------------------------------------
-# graphify-out/ is REMOVED from the git tree entirely and gitignored outright
 if ! git ls-files --error-unmatch "$GRAPH_PATH" >/dev/null 2>&1; then
     CADENCE_CMD="${GRAPH_PUBLISH_CADENCE:-$HERE/graph-cadence.sh}"
     echo "graph-publish: graphify-out/ is not tracked; the graph publishes to the graph-data branch -- running graph-cadence.sh (no model call unless --semantic)"
@@ -172,40 +166,16 @@ if ! git ls-files --error-unmatch "$GRAPH_PATH" >/dev/null 2>&1; then
     exec bash "$CADENCE_CMD"
 fi
 
-# --- 2. a local graph exists on disk -----------------------------------------
 [ -f "$GRAPH_PATH" ] || { echo "ERR graph-publish: no local $GRAPH_PATH on disk — run refresh-graph-map.sh first." >&2; exit 3; }
 
-# --- 2a. the report is REQUIRED, never optional ------------------------------
-# refresh-graph-map.sh's promote sequence copies + moves graph.json and
-# GRAPH_REPORT.md unconditionally together (verified by reading its promote
-# block, same read that grounded the 2b manifest check below) -- there is no
-# legitimate completed-refresh state with graph.json present and
-# GRAPH_REPORT.md absent. Treating the report as "optional, publish graph.json
-# alone if it's missing" would let a deleted/corrupted report through: the
-# published graph.json would then sit on the base branch paired with whatever
-# OLD GRAPH_REPORT.md is already committed there -- a silently mismatched pair.
 [ -f "$REPORT_PATH" ] || { echo "ERR graph-publish: $GRAPH_PATH is present but $REPORT_PATH is missing -- refresh-graph-map.sh always promotes both together, so this is anomalous (report deleted after a completed refresh?). Restore $REPORT_PATH or re-run refresh-graph-map.sh, then retry." >&2; exit 11; }
 
-# --- 2b. refresh-graph-map.sh's transaction must be COMPLETE ----------------
-# refresh-graph-map.sh's promote sequence: it first
-# `rm -f`s graphify-out/manifest.json (invalidating the old stamp), THEN
-# promotes graph.json + GRAPH_REPORT.md, and ONLY THEN, last, promotes a fresh
-# manifest.json (each step an atomic same-dir rename). manifest.json's
-# PRESENCE is therefore exactly "the last promote fully completed" -- its
-# ABSENCE means either no refresh ever ran here, or one crashed mid-promote
-# (disk full, killed process), in which case graph.json and GRAPH_REPORT.md
-# may be an inconsistent pair (one replaced, the other not). Publishing that
-# pair would ship a graph without its matching report, or vice versa, with no
-# signal anything was wrong. manifest.json itself is intentionally NOT
-# published (its mtimes are machine-local) -- this is a LOCAL
-# precondition check only, never committed.
 MANIFEST_PATH="graphify-out/manifest.json"
 if [ ! -f "$MANIFEST_PATH" ]; then
     echo "ERR graph-publish: $MANIFEST_PATH is missing — refresh-graph-map.sh's transaction marker is absent, so $GRAPH_PATH/$REPORT_PATH may be an inconsistent pair (no refresh has completed here, or one crashed mid-promote). Re-run refresh-graph-map.sh, then retry." >&2
     exit 10
 fi
 
-# --- 3. resolve the base ref -------------------------------------------------
 if [ "$DO_FETCH" -eq 1 ]; then
     git fetch -q origin "$BASE_REF" 2>/dev/null || echo "graph-publish: WARN git fetch origin $BASE_REF failed — falling back to whatever is known locally" >&2
 fi
@@ -219,7 +189,6 @@ else
     exit 7
 fi
 
-# --- 4. is there anything newer than the shipped graph? (content hash, not mtime) ---
 local_graph_sha=$(git hash-object "$GRAPH_PATH")
 base_graph_sha=$(git rev-parse --verify --quiet "${base_ref}:${GRAPH_PATH}" 2>/dev/null || echo "")
 local_report_sha=$(git hash-object "$REPORT_PATH")
@@ -229,7 +198,6 @@ if [ "$local_graph_sha" = "$base_graph_sha" ] && [ "$local_report_sha" = "$base_
     exit 5
 fi
 
-# --- 5. working tree must be clean OUTSIDE the two graph paths --------------
 dirty_other=$(git status --porcelain -- . ":!${GRAPH_PATH}" ":!${REPORT_PATH}" 2>/dev/null || true)
 if [ -n "$dirty_other" ]; then
     echo "ERR graph-publish: working tree has uncommitted changes outside graphify-out/{graph.json,GRAPH_REPORT.md} — commit or stash them first, then re-run:" >&2
@@ -240,10 +208,6 @@ fi
 files_block="- \`$GRAPH_PATH\`
 - \`$REPORT_PATH\`"
 
-# Sanitize the corpus (repo dirname) into a valid, unambiguous branch-name
-# component: a repo dir containing spaces or other
-# branch-hostile characters would otherwise reach `git checkout -B` verbatim
-# and fail there with a confusing generic rc=8, instead of a clear cause.
 corpus_slug=$(printf '%s' "$corpus" | tr -c 'A-Za-z0-9._-' '-' | sed -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//')
 [ -n "$corpus_slug" ] || corpus_slug="repo"
 
@@ -293,38 +257,11 @@ restore_branch() {
     fi
 }
 
-# Record the publish branch's CURRENT remote OID NOW, before any local
-# mutation, and pin the push below to EXACTLY this value.
-# Fetching right before push would be racy:
-# a concurrent publisher's newer commit landing between our checkout/commit
-# and a LATE fetch would be picked up AS our own "expected" baseline, and
-# force-with-lease would then happily let us overwrite it with our (older)
-# snapshot -- a SILENT regression to a stale graph, with git's own safety
-# mechanism defeated by its own freshness. Recording the OID here and pinning
-# the push to it means a concurrent advance is DETECTED (the recorded OID no
-# longer matches what force-with-lease finds on push) and REJECTED, not
-# silently absorbed. remote_oid="" (branch does not exist yet on origin) pins
-# to `--force-with-lease=<ref>:` (git's own "must not already exist" form),
-# which is a STRONGER guarantee than a bare --force-with-lease gives a
-# first-ever publish.
 git fetch -q origin "$BRANCH" 2>/dev/null || true
 remote_oid=$(git rev-parse --verify --quiet "origin/$BRANCH" 2>/dev/null || echo "")
 
-# TEST-ONLY seam (never set this in production): lets test-graph-publish.sh
-# deterministically land a "concurrent publisher" commit on the bare test
-# origin between the OID recorded above and the push below, proving the
-# pinned lease actually rejects a stale-vs-current mismatch rather than
-# silently winning. A no-op unless the env var is set.
-# Contract (security hardening): GRAPH_PUBLISH_TEST_RACE_HOOK is a PATH to an
-# executable hook FILE, never a string of shell to eval -- an eval here would
-# let any caller inject arbitrary code into a script that pushes with
-# operator credentials. We execute that file directly, and refuse anything
-# that is not a present, executable regular file.
 if [ -n "${GRAPH_PUBLISH_TEST_RACE_HOOK:-}" ]; then
     hook_path="$GRAPH_PUBLISH_TEST_RACE_HOOK"
-    # Force a path-form invocation: a slash-less relative value would pass the
-    # -f/-x checks against ./name but PATH-search on execution, so the file
-    # validated and the file run could differ.
     case "$hook_path" in
         */*) : ;;
         *) hook_path="./$hook_path" ;;
@@ -363,10 +300,6 @@ fi
 
 restore_branch
 
-# From here down, any failure is a PARTIAL success (branch pushed, PR step
-# incomplete) -> rc=9, never rc=0. rc=0 must mean "commit + PR" both happened;
-# folding a silent PR-open miss into rc=0 is exactly the false-green class a
-# cadence/scripted caller could never see.
 if ! forge_detect >/dev/null 2>&1; then
     echo "graph-publish: pushed $BRANCH but cannot determine forge (need a github.com/bitbucket.org origin) — open the PR manually." >&2
     exit 9

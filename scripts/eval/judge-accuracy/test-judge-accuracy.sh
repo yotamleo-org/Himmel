@@ -9,12 +9,9 @@ JA="$HERE/judge_accuracy.py"
 RUNS="$HERE/../lib/eval_runs.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/judge-accuracy-test.XXXXXX")" || { echo "test-judge-accuracy: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# Never the live files, whatever a case forgets to pass.
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-runs.jsonl"
 export HIMMEL_JUDGE_ADJUDICATION="$TMP/never-queue.jsonl"
-# the bug-origin ledger resolves through these; neither exists, so no case reads the real bucket or registry
 export HANDOVER_DIR="$TMP/never-handover" HANDOVER_REGISTRY="$TMP/never-registry.json"
-# ...and so does the root's own fallback chain (himmel.conf under HIMMEL_CONFIG_DIR, else ~/.himmel): neither holds anything
 mkdir -p "$TMP/home"
 export HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/never-conf"
 
@@ -26,13 +23,11 @@ has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; 
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-judge-accuracy: python3 not on PATH"; exit 0; }
 
-# field <ledger> <row index> <key>; the key is one metrics/ci/top-level name, looked up whole
 field() { python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()][int(sys.argv[2])]
 k=sys.argv[3]; v=r["metrics"].get(k, r.get(k)) if not k.startswith("ci:") else r["ci"].get(k[3:])
 print(json.dumps(v) if isinstance(v,(dict,list,bool)) or v is None else v)' "$@"; }
 rows() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
 
-# verdict <qid> <name> <GO|NO-GO> <head> <written-at> <header lines...> -- <evidence lines...>
 verdict() {
   local qid="$1" name="$2" v="$3" head="$4" at="$5"; shift 5
   mkdir -p "$TMP/v/$qid"
@@ -89,7 +84,6 @@ cat >"$TMP/runs.json" <<'EOF'
  {"databaseId":505,"headSha":"m102","conclusion":"failure","createdAt":""}]
 EOF
 mkdir -p "$TMP/mirror"
-# mirror <key> <type> <labels json> <created> <description>
 mirror() {
   printf -- '---\nkey: "%s"\ntype: "%s"\nlabels: %s\ncreated: "%s"\n---\n\n# %s: t\n\n## Description\n\n%s\n' \
     "$1" "$2" "$3" "$4" "$1" "$5" >"$TMP/mirror/$1.md"
@@ -108,7 +102,6 @@ L="$TMP/ledger.jsonl"; Q="$TMP/queue.jsonl"
 ja() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/mirror" \
   --queue "$Q" --until 2026-10-21T00:00:00Z --days 28 --ledger "$L"; }
 
-# --- run 1: a GO'd PR with a caused-by bug is an escape in the ledger row --------------------------
 out=$(ja 2>&1); rc=$?
 eq "run 1: exit 0" "$rc" "0"
 eq "run 1: one eval-runs row" "$(rows "$L")" "1"
@@ -136,7 +129,6 @@ has "run 1: prints the escape rate" "$out" "escape_rate"
 python3 -I "$RUNS" validate "$L" >/dev/null 2>&1
 eq "row: a valid eval-runs row" "$?" "0"
 
-# --- the queue: one row per candidate, shown until ruled ---------------------------------------------
 eq "queue: four candidate rows" "$(rows "$Q")" "4"
 q=$(python3 -I "$JA" queue --queue "$Q" 2>&1)
 has "queue: the bug that cites the PR without caused-by" "$q" "esc:106:bug:HIMMEL-9002"
@@ -155,7 +147,6 @@ ja >/dev/null 2>&1
 eq "rerun: exit 0" "$?" "0"
 eq "rerun: a queued candidate is not queued again" "$(rows "$Q")" "4"
 
-# --- rulings: once each, and the next run counts them ------------------------------------------------
 rule_ok() {
   python3 -I "$JA" rule "$1" "$2" --evidence "fixture ruling" --queue "$Q" >/dev/null 2>&1
   eq "rule $1: exit 0" "$?" "0"
@@ -184,7 +175,6 @@ eq "run 2: a red main run is a ci-selection escape" "$(field "$L" 2 cause.ci-sel
 eq "run 2: an N on an overturned NO-GO is no false NO-GO" "$(field "$L" 2 false_nogo)" "0"
 eq "run 2: same series as run 1" "$(field "$L" 2 confighash)" "$(field "$L" 0 confighash)"
 
-# --- refused input ---------------------------------------------------------------------------------
 python3 -I "$JA" run --verdicts "$TMP/nope" --prs "$TMP/prs.json" --mirror "$TMP/mirror" --queue "$Q" --no-ledger >/dev/null 2>&1
 eq "a missing verdict dir is refused" "$?" "2"
 python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --mirror "$TMP/nope" --queue "$Q" --no-ledger >/dev/null 2>&1
@@ -198,7 +188,6 @@ eq "a PR snapshot row without an integer number is refused" "$?" "2"
 python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/not-rows.json" --mirror "$TMP/mirror" --queue "$Q" --no-ledger >/dev/null 2>&1
 eq "a main-run snapshot row that is not an object is refused" "$?" "2"
 
-# --- a class filter on the escapes, by the bug's fix row in the bug-origin ledger ------------
 mkdir -p "$TMP/ledj"
 printf -- '---\npr: 9100\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #9100 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledj/9100.md"
 jac() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/mirror" \
@@ -210,7 +199,6 @@ eq "negative control: a class with no rows returns none, not all" "$(jac --bug-o
 python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --mirror "$TMP/mirror" --queue "$TMP/q-class.jsonl" --no-ledger --class test-gap >/dev/null 2>&1
 eq "a class filter with no ledger to read is refused" "$?" "2"
 
-# --- a filtered run is its own series, never the unfiltered one
 LC="$TMP/class-runs.jsonl"
 jal() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/mirror" \
   --queue "$TMP/q-class.jsonl" --until 2026-10-21T00:00:00Z --days 28 --ledger "$LC" "$@" >/dev/null 2>&1; }
@@ -226,7 +214,6 @@ has "series: the refusal says why" "$out" "--class"
 eq "series: the refused filtered run wrote nothing to the default ledger" "$([ -e "$HIMMEL_EVAL_RUNS_LEDGER" ] && echo written || echo absent)" "absent"
 if [ "$(field "$LC" 0 confighash)" != "$(field "$LC" 1 confighash)" ]; then pass "series: the filtered and unfiltered confighash differ"; else fail "series: the filtered and unfiltered confighash differ"; fi
 
-# --- a bug with two ledger rows stays in both classes
 mkdir -p "$TMP/ledm"
 ledm_row() { printf -- '---\npr: %s\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "%s"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #%s bug-origin: #101 %s — x\n' "$1" "$2" "$1" "$2" > "$TMP/ledm/$1.md"; }
 ledm_row 9100 test-gap
@@ -234,25 +221,21 @@ ledm_row 9101 design-gap
 eq "two rows on a bug: the first row's class keeps it" "$(jac --bug-origin-dir "$TMP/ledm" --class test-gap)" "judge-accuracy: escapes=1"
 eq "two rows on a bug: the later row's class keeps it" "$(jac --bug-origin-dir "$TMP/ledm" --class design-gap)" "judge-accuracy: escapes=1"
 
-# a red main run has no fix row, so no class: with the ruled queue (501 ruled S) it still counts for no class
 jaq() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/mirror" \
   --queue "$Q" --until 2026-10-21T00:00:00Z --days 28 --no-ledger "$@" 2>&1 | grep '^judge-accuracy: escapes=' ; }
 eq "unfiltered, with the ruled queue: the S-ruled red main run is an escape" "$(jaq)" "judge-accuracy: escapes=2"
 eq "class filter: a ruled red main run counts for no class" "$(jaq --bug-origin-dir "$TMP/ledj" --class design-gap)" "judge-accuracy: escapes=0"
 
-# --- a class no row can have is refused, not read as empty
 rc=0; python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --mirror "$TMP/mirror" --queue "$TMP/q-class.jsonl" --no-ledger \
   --bug-origin-dir "$TMP/ledj" --class bogus >/dev/null 2>&1 || rc=$?
 eq "an unknown --class is refused" "$rc" "2"
 
-# --- a class filter needs no Jira mirror: the ledger rows give the bugs
 mkdir -p "$TMP/ledb"
 printf -- '---\npr: 9200\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-10-16T09:00:00Z"\nsynced: false\n---\nPR #9200 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledb/9200.md"
 jacn() { python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --main-runs "$TMP/runs.json" --mirror "$TMP/no-such-mirror" \
   --queue "$TMP/q-class.jsonl" --until 2026-10-21T00:00:00Z --days 28 --no-ledger "$@" 2>&1 | grep '^judge-accuracy: escapes=' ; }
 eq "no mirror: the ledger row's escape counts" "$(jacn --bug-origin-dir "$TMP/ledb" --class test-gap)" "judge-accuracy: escapes=1"
 eq "negative control: no mirror, another class counts none" "$(jacn --bug-origin-dir "$TMP/ledb" --class design-gap)" "judge-accuracy: escapes=0"
-# a backfilled row (ingested after --until, the PR merged before) counts by its merge time; an old row with no merge time falls to its ingest time
 mkdir -p "$TMP/ledbk" "$TMP/ledbo"
 printf -- '---\npr: 9200\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nmerged: "2026-10-16T09:00:00Z"\nsynced: false\n---\nPR #9200 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledbk/9200.md"
 printf -- '---\npr: 9200\nbug_key: "HIMMEL-9001"\norigin: "#101"\nclass: "test-gap"\nreason: "x"\nsource: "body"\ningested: "2026-11-02T00:00:00Z"\nsynced: false\n---\nPR #9200 (HIMMEL-9001) bug-origin: #101 test-gap — x\n' > "$TMP/ledbo/9200.md"
@@ -261,7 +244,6 @@ eq "backfill: negative control, an old row with no merge time counts by its inge
 rc=0; python3 -I "$JA" run --verdicts "$TMP/v" --prs "$TMP/prs.json" --mirror "$TMP/no-such-mirror" --queue "$TMP/q-class.jsonl" --no-ledger >/dev/null 2>&1 || rc=$?
 eq "no mirror and no class filter is still refused" "$rc" "2"
 
-# --- the shared ledger readers
 rm -f "$TMP/units.out"
 python3 -I - "$HERE" "$TMP" > "$TMP/units.out" 2>&1 <<'PY'
 import os, subprocess, sys
@@ -435,7 +417,6 @@ PASS=$((PASS + $(grep -c '^PASS ' "$TMP/units.out")))
 FAIL=$((FAIL + $(grep -c '^FAIL ' "$TMP/units.out")))
 eq "readers: ran to its end" "$(grep -c '^PASS ledger dir: a HANDOVER_DIR' "$TMP/units.out")" "1"
 
-# --- Jira's +0200 offset, which fromisoformat reads only from 3.11 on ----------------------------------
 eq "a +0200 stamp parses where fromisoformat reads only +HH:MM" "$(python3 -I -c '
 import re, sys
 from datetime import datetime

@@ -23,7 +23,6 @@ literal is truthful even before the gate/ledger run.
 Usage:
   python scripts/luna/enrich-chat-notes.py --vault <vault-dir> [--limit N] [--dry-run]
 """
-# billed-opt-in: HIMMEL_BILLED_OK
 import argparse
 import json
 import os
@@ -35,13 +34,10 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-if hasattr(sys.stdout, "reconfigure"):  # Windows cp1252 trap
+if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-# deepseek-v4-flash defaults to thinking mode; this direct OpenAI-compatible
-# request path has no verified local toggle, so enrichment accepts that behavior
-# delta from legacy deepseek-chat.
 MODEL = "deepseek-v4-flash"
 VOCAB_TOP = 200
 RELATED_MIN_SHARED = 2
@@ -50,13 +46,6 @@ PEAK_HOURS_UTC = (1, 2, 3, 6, 7, 8, 9)
 API_URL = "https://api.deepseek.com/chat/completions"
 SKIP_DIRS = {".obsidian", ".trash", ".git", "graphify-out", "_assets", "assets"}
 
-# Provider registry: the LLM backend is selectable so adopters
-# enrich on whichever provider their egress matrix ratifies. claude is the
-# default (shipped default Claude-only; anthropic is the
-# always-allowed operating substrate on luna-personal; DeepSeek de-listed). Each cell pins the api_style (which HTTP path),
-# endpoint url, model id, the env var holding the API key, the egress-matrix
-# provider id the gate+ledger are queried/recorded under, and — for the
-# anthropic api_style only — the auth header scheme.
 PROVIDERS = {
     "deepseek": {
         "api_style": "openai",
@@ -279,7 +268,7 @@ def primary_root(script_dir):
             capture_output=True, text=True, timeout=15)
         if out.returncode == 0 and out.stdout.strip():
             gd = Path(out.stdout.strip())
-            if not gd.is_absolute():  # git may print a relative '.git'
+            if not gd.is_absolute():
                 gd = (script_dir / gd).resolve()
             return gd.parent
     except (OSError, subprocess.SubprocessError):
@@ -438,7 +427,7 @@ def _strip_fence(text):
     if not text.startswith("```"):
         return text
     lines = text.split("\n")
-    lines = lines[1:]  # drop the opening fence (incl. any ```json lang tag)
+    lines = lines[1:]
     if lines and lines[-1].strip() == "```":
         lines = lines[:-1]
     return "\n".join(lines).strip()
@@ -470,12 +459,6 @@ def call_anthropic(url, api_key, model, title, payload, vocab, auth, post=None):
     native) or "bearer" (z.ai compat). Same retry/backoff and exception set as
     call_openai."""
     post = post or _http_post
-    # 1024, not 500: GLM-5 enables thinking by default (z.ai), and max_tokens
-    # bounds thinking + answer combined. z.ai's documented recommended minimum
-    # is 1024 — at 500 a verbose thinking block can truncate the (tiny) JSON
-    # answer, which then fails json.loads, retries (double egress), and skips
-    # the note. The openai path (deepseek) has no default thinking, so it keeps
-    # the tighter 500 budget.
     body = {
         "model": model,
         "max_tokens": 1024,
@@ -531,7 +514,7 @@ def validate_result(raw, vocab):
             seen.add(k)
             kept.append(by_lower[k])
     if not kept:
-        return None  # every model tag failed the vocab filter: no enrichment
+        return None
     return {"summary": " ".join(summary.split()), "tags": kept[:8]}
 
 
@@ -549,10 +532,10 @@ def enrich_note_text(text, summary, new_tags, related, today, model=MODEL):
     fm, body = parts
     raw_tags = fm_value(fm, "tags")
     if raw_tags is None:
-        return None, "no-tags-key"  # contract: exactly what fold-chat-history emits (tags: always present)
+        return None, "no-tags-key"
     existing = parse_flow_tags(raw_tags)
     if existing is None:
-        return None, "block-style-tags"  # skip rather than risk corruption
+        return None, "block-style-tags"
     merged = list(existing or [])
     lower = {t.lower() for t in merged}
     for t in new_tags:
@@ -628,24 +611,8 @@ def main(argv=None):
         return 2
     script_dir = Path(__file__).resolve().parent
     root = primary_root(script_dir)
-    # Policy is read from the PRIMARY checkout, not this worktree: a worktree
-    # cannot self-approve egress by editing its local matrix copy, so a
-    # pre-merge worktree run sees the old matrix and fails closed (default deny).
     verdict, vnote = egress_gate(root, cfg["egress"])
     if verdict not in ("allow", "allow+log"):
-        # Accept BOTH permitted verdicts: `allow+log` (a cell carrying the
-        # matrix ledger obligation) and plain `allow` (the anthropic cell —
-        # Claude is the operating substrate). Only the
-        # anthropic cell is open here: deepseek is de-listed, so
-        # `--provider deepseek` reaches this
-        # branch and is refused. Its PROVIDERS entry stays so the refusal is
-        # legible rather than a KeyError. This tool calls
-        # ledger_append UNCONDITIONALLY below regardless of which verdict, so
-        # the audit trail holds even for a plain-allow provider — accepting
-        # `allow` never yields an unaudited enrichment run. Only
-        # deny/conditional/error/pending-operator refuse here.
-        # (CR coderabbit: `!= "allow+log"` made --provider claude — whose cell
-        # is plain `allow` — permanently unusable.)
         print(f"enrich-chat-notes: REFUSE egress (verdict={verdict}: {vnote})",
               file=sys.stderr)
         return 2
@@ -655,7 +622,7 @@ def main(argv=None):
               file=sys.stderr)
         return 2
     if args.provider == "deepseek":
-        offpeak_warn()  # DeepSeek-peak-specific 2x advisory; other providers don't peak-bill
+        offpeak_warn()
     vocab, index = scan_vault_index(vault)
     gset = generic_tags(vault)
     if not ledger_append(vault / "chats", len(candidates), len(vocab), cfg["egress"]):
@@ -671,7 +638,7 @@ def main(argv=None):
         title = note_title(text, p.stem)
         result = None
         last_exc = None
-        for _ in range(2):  # one extra attempt on unparseable/invalid shape
+        for _ in range(2):
             try:
                 if cfg["api_style"] == "anthropic":
                     raw = call_anthropic(cfg["url"], key, cfg["model"], title,
@@ -706,7 +673,6 @@ def main(argv=None):
                   file=sys.stderr)
             continue
         write_atomic(p, new_text)
-        # later notes in THIS run see this note's fresh tags (spec: in-run index)
         merged = set(parse_flow_tags(
             fm_value(split_frontmatter(new_text)[0], "tags")) or [])
         index[p] = (p.stem, merged)

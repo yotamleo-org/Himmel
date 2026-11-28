@@ -18,7 +18,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 FR="$HERE/failure_router.py"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-router-test.XXXXXX")" || { echo "test-failure-router: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# Never the live files, whatever a case forgets to pass.
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$TMP/never-log.jsonl"
 export HIMMEL_FAILURE_ROUTES_STATE="$TMP/never-state.json"
@@ -28,16 +27,12 @@ ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 lines() { if [ -f "$1" ]; then grep -c . "$1"; else echo 0; fi; }
-# Decision rows only; the route-intent rows are the pre-send lines.
 dlines() { if [ -f "$1" ]; then grep -c '"kind":"route-decision"' "$1"; else echo 0; fi; }
 decs() { jq -c 'select(.kind == "route-decision")' "$1"; }
 CANARY=CANARY4670zq
-# The router fails closed without a project key; the suite names one, and the no-key cases unset it.
 export JIRA_PROJECT_KEY=HIMMEL
 NOW=2026-10-07T12:00:00Z
 
-# The stub Jira: records every call, answers list from $STUB/list.<label> (and its rc from $STUB/list.rc),
-# create with a fresh key, comment with success. Bodies are copied out for the checks.
 STUB="$TMP/stub"; mkdir -p "$STUB"
 cat >"$STUB/jira" <<'EOF'
 #!/usr/bin/env bash
@@ -79,7 +74,6 @@ case "$op" in
 esac
 EOF
 chmod +x "$STUB/jira"
-# The stub notifier: the router's only door to the chief inbox and the release manager. Never the real one.
 cat >"$STUB/notify" <<'EOF2'
 #!/usr/bin/env bash
 case "${1:-}:$#" in
@@ -94,7 +88,6 @@ export FAILURE_ROUTER_NOTIFY_CMD="$STUB/notify"
 LED="$TMP/ledger.jsonl"; ST="$TMP/state.json"; LOG="$TMP/routes.log.jsonl"; INBOX="$TMP/inbox.md"
 calls() { if [ -f "$STUB/calls.log" ]; then grep -c "^$1 " "$STUB/calls.log"; else echo 0; fi; }
 route() { python3 "$FR" route --ledger "$LED" --state "$ST" --log "$LOG" --inbox "$INBOX" --now "$NOW" --jira-bin "$STUB/jira" "$@"; }
-# row <worker|null> <class> [identical_retry] [recovered] [role] [ts] [final_red]
 SEQ=0
 row() {
   SEQ=$((SEQ + 1))
@@ -115,7 +108,6 @@ check "failure_router.py is present" '[ -f "$FR" ]'
 echo "a. two distinct workers with identical retry file exactly one ticket"
 row N100 denied/guard-pr-check-literal 1
 row N200 denied/guard-pr-check-literal 2
-# Chained sessions of one worker (e), never-routed classes, a filtered role and an aged row ride along.
 row N500 denied/guard-gh 1
 row N500b denied/guard-gh 1
 row N100 traj/claim-unverified; row N200 traj/claim-unverified
@@ -158,7 +150,6 @@ check "one commented line" '[ "$(dlines "$LOG")" = 2 ] && [ "$(decs "$LOG" | jq 
 row N400 denied/guard-pr-check-literal 1
 route >/dev/null 2>&1
 check "a fourth worker the same day does not comment twice" '[ "$(calls comment)" = 1 ] && [ "$(decs "$LOG" | jq -r "select(.workers == 4) | .decision")" = skipped:comment-daily ]'
-# a state file written before the rename keeps last_legs: it still dedupes the repeated decision while legacy names are on
 nd="$(dlines "$LOG")"
 if jq '(.classes[] | select(has("last_workers"))) |= (.last_legs = .last_workers | del(.last_workers))' "$ST" >"$ST.old"; then mv "$ST.old" "$ST"; else bad "the legacy last_legs state fixture is written"; fi
 check "the fixture carries last_legs and no last_workers before the route" 'jq -e "[.classes[] | select(has(\"last_legs\"))] | length > 0" "$ST" >/dev/null && ! grep -q last_workers "$ST"'
@@ -252,7 +243,6 @@ echo "a decision-log write that fails leaves the class unacted, so the next run 
 F6="$TMP/f6"; mkdir -p "$F6/log"
 SAVE="$LED"; LED="$F6/l.jsonl"; row N1 denied/guard-w 1; row N2 denied/guard-w 1; LED="$SAVE"
 python3 "$FR" route --ledger "$F6/l.jsonl" --state "$F6/s.json" --log "$F6/log" --inbox "$F6/inbox" --now "$NOW" --jira-bin "$STUB/jira" >"$F6/out" 2>&1; rc6=$?
-# An absent or unreadable state would also leave no acted workers, so pin the failure to the log write.
 check "the route call exits non-zero with the log-write error" '[ "$rc6" != 0 ] && grep -q "Is a directory" "$F6/out"'
 check "no acted workers are saved for a decision whose log line failed" '[ -z "$(jq -r ".classes[\"denied/guard-w\"].acted // empty" "$F6/s.json" 2>/dev/null)" ]'
 python3 "$FR" route --ledger "$F6/l.jsonl" --state "$F6/s.json" --log "$F6/ok.jsonl" --inbox "$F6/inbox" --now "$NOW" --jira-bin "$STUB/jira" >/dev/null 2>&1

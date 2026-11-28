@@ -15,7 +15,6 @@ export const EVENT_CAP = 300;
 export const MEMBER_EVENT_CAP = 20;
 export const KINDS = ['rule', 'timeout', 'deadline', 'buffer', 'other'];
 const KIND_OF = { RULE: 'rule', ETIMEDOUT: 'timeout', ENTRY_DEADLINE: 'deadline', ENOBUFS: 'buffer' };
-// A run-record entry with one of these reasons names a guard the chain never started: it is a refusal or a skip, not a run.
 const NEVER_STARTED = new Set(['INTEGRITY', 'ENTRY_DEADLINE', 'SPAWN']);
 const DENY_LINE_MAX_CODE_POINTS = 240;
 const CALL_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -24,17 +23,12 @@ const MEMBER = /^[A-Za-z0-9_.-]{1,120}$/;
 const REASON = /^[A-Za-z0-9_=.:-]{1,40}$/;
 const TOOL = /^[A-Za-z0-9_.:-]{1,160}$/;
 const SESSION = /^[A-Za-z0-9_.:-]{1,128}$/;
-// A control character or a line separator has no place in a one-line field; the renderer escapes the rest.
 // eslint-disable-next-line no-control-regex
 const NOT_PRINTABLE = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
 const nonNegative = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const count = (n) => Number.isSafeInteger(n) && n >= 0;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// ----------------------------------------------------------------- reading
-
-// Where the logs live: the one file an override names, else the checkout's own log plus every worktree's own log
-// (a worktree session writes to its own .claude/logs, which the primary checkout's log never sees).
 export function chainLogPaths(env, repoRoot) {
   const skipOverride = (env.RUN_HOOK_CHAIN_SKIP_LOG || '').trim();
   const runOverride = (env.RUN_HOOK_CHAIN_RUN_LOG || '').trim();
@@ -47,7 +41,7 @@ export function chainLogPaths(env, repoRoot) {
       try {
         for (const name of readdirSync(worktrees)) {
           const dir = join(worktrees, name);
-          try { if (statSync(dir).isDirectory()) dirs.push(join(dir, '.claude', 'logs')); } catch (e) { if (e?.code !== 'ENOENT') worktreesUnreadable = true; /* ENOENT: a vanished worktree */ }
+          try { if (statSync(dir).isDirectory()) dirs.push(join(dir, '.claude', 'logs')); } catch (e) { if (e?.code !== 'ENOENT') worktreesUnreadable = true; }
         }
       } catch { worktreesUnreadable = true; }
     }
@@ -59,13 +53,12 @@ export function chainLogPaths(env, repoRoot) {
   };
 }
 
-// The last TAIL_BYTES of one file as lines; a window that begins mid-row drops that row and says it was cut.
 function readTail(file) {
   let fd;
   try { fd = openSync(file, 'r'); } catch (e) { return { state: e?.code === 'ENOENT' ? 'absent' : 'error' }; }
   try {
     const size = fstatSync(fd).size, start = Math.max(0, size - TAIL_BYTES);
-    const from = Math.max(0, start - 1); // one byte early: tells a window that begins on a line start from one cut mid-row
+    const from = Math.max(0, start - 1);
     const buf = Buffer.alloc(size - from);
     readSync(fd, buf, 0, buf.length, from);
     let text = buf.toString('utf8');
@@ -97,11 +90,8 @@ export function readChainLogs(env = process.env, repoRoot = null) {
   return { skip, run, worktreesUnreadable: paths.worktreesUnreadable };
 }
 
-// ---------------------------------------------------------------- auditing
-
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-// The skip-log row names one member and one action; null when it lacks any part of the call's identity.
 function skipIdentity(r) {
   const ok = (r.action === 'deny' || r.action === 'skip') && MEMBER.test(r.member ?? '') && REASON.test(r.reason ?? '')
     && SESSION.test(r.sessionId ?? '') && CALL_ID.test(r.callId ?? '') && INVOCATION.test(r.invocation ?? '') && count(r.occurrence);
@@ -118,7 +108,6 @@ function runIdentity(r) {
   return ok ? `${r.session}\0${r.callId}\0${r.invocation}` : null;
 }
 
-// A lifecycle chain (session start, and the like) has no tool call to attribute anything to.
 const nonToolRow = (r) => typeof r.event === 'string' && !/ToolUse|Permission/.test(r.event);
 
 const clipLine = (v) => {
@@ -135,19 +124,12 @@ function makeEvent(ts, base, entry) {
     ts, outcome: entry.outcome, reason, kind: KIND_OF[reason] ?? 'other', member: base.member, occurrence: base.occurrence,
     tool: TOOL.test(base.tool ?? '') ? base.tool : null, session: base.session, call_id: base.callId, invocation: base.invocation,
     deny_line: entry.outcome === 'deny' ? clipLine(entry.denyLine) : null, elapsed_ms: elapsed, budget_ms: budget, not_started: notStarted,
-    // A ratio needs a recorded budget above zero and a call that started; it is never inferred from the member's name.
     ratio: elapsed !== null && budget !== null && budget > 0 && !notStarted ? elapsed / budget : null,
   };
 }
 
 const blankMember = (member) => ({ member, denials: 0, skips: 0, by_reason: Object.fromEntries(KINDS.map((k) => [k, 0])), runs: 0, errors: 0, run_ms: 0, max_ms: 0, events: [] });
 
-// chain: {skip: {state, rows, malformed?, truncated?}, run: {...}} as readChainLogs returns it; absent = not read.
-// firstDay/lastDay (YYYY-MM-DD, inclusive) bound the window; rows outside it are counted, not audited.
-// refused: Map<member, [{count, ids, first, last}]>, the counted refusals of each guard (the call log's rows). Each member then gets a
-// gap that splits its Refused count into: refusals with a chain deny row (by reason), refusals older than the first
-// run-log row ("recorded before reasons were logged") and the rest ("no reason row, cause not established"). A refusal is matched to
-// its chain row by exact call id, once. The three parts add up to the count of refusals.
 export function rollupChain(chain, { firstDay = null, lastDay = null, refused = null, eventCap = EVENT_CAP } = {}) {
   if (!isObject(chain)) return { state: 'not-read' };
   const sources = {};
@@ -159,12 +141,12 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
   audit.total = sources.skip.malformed + sources.run.malformed; audit.malformed = audit.total;
   const events = new Map(), members = new Map(), seen = new Set();
   let invocations = 0, joined = 0, runStart = null;
-  const hookMs = new Map(); // tool -> the chain time of each verified run row, for the hook time shown beside time to result
+  const hookMs = new Map();
   const member = (name) => { if (!members.has(name)) members.set(name, blankMember(name)); return members.get(name); };
   const addEvent = (ts, base, entry) => {
     const ev = makeEvent(ts, base, entry), key = `${base.callId}\0${base.invocation}\0${base.member}\0${base.occurrence}`, prev = events.get(key);
     if (!prev) { events.set(key, ev); return; }
-    joined++; // the same incident seen in both logs counts once; the skip log's timing wins, the run log fills a missing deny line
+    joined++;
     if (!prev.deny_line && ev.deny_line) prev.deny_line = ev.deny_line;
   };
 
@@ -174,7 +156,6 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
       const ms = isObject(r) ? Date.parse(r.ts) : NaN;
       if (!isObject(r) || !Number.isFinite(ms) || Math.abs(ms) > 8640000000000000) { audit.malformed++; continue; }
       const day = dayOf(ms);
-      // The run log starts at its earliest verified production row, wherever that row falls against the window.
       if (name === 'run' && r.origin === 'production' && !nonToolRow(r) && runIdentity(r) !== null && (runStart === null || ms < runStart)) runStart = ms;
       if ((firstDay && day < firstDay) || (lastDay && day > lastDay)) { audit.outside_window++; continue; }
       if (r.origin === 'test') { audit.excluded_fixture++; continue; }
@@ -219,19 +200,15 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
   }
   const infra = byReason.timeout + byReason.deadline + byReason.buffer + byReason.other;
   const usable = sources.skip.state === 'ok' || sources.run.state === 'ok';
-  // A worktree folder that could not be listed may hold logs this read never saw, so the counts cannot be called complete.
   const worktreesUnreadable = chain.worktreesUnreadable === true;
   const complete = sources.skip.state === 'ok' && sources.run.state === 'ok' && audit.unverified === 0 && audit.malformed === 0 && !sources.skip.truncated && !sources.run.truncated && !worktreesUnreadable;
   const state = !usable ? (sources.skip.state === 'error' || sources.run.state === 'error' ? 'error' : 'absent') : complete ? 'ok' : 'partial';
-  const unknown = (n, known) => known ? n : null; // a count the sources cannot show is "—", never 0
-  // The skip log carries only timeouts, buffer overflows and entry deadlines; rule denials, integrity skips, spawn failures and crashes
-  // are written to the run log alone, so a count that includes them is unknown without it.
+  const unknown = (n, known) => known ? n : null;
   const reasonView = (r) => ({ ...r, rule: unknown(r.rule, ruleKnown), timeout: unknown(r.timeout, infraKnown), deadline: unknown(r.deadline, infraKnown), buffer: unknown(r.buffer, infraKnown), other: unknown(r.other, ruleKnown) });
   const runLogStart = runStart === null ? null : new Date(runStart).toISOString();
   const gaps = {};
   if (ruleKnown && refused instanceof Map) {
     for (const [name, rows] of refused) {
-      // A reason joins by session AND call id: a call id reused in another session never matches.
       const denies = list.filter((ev) => ev.member === name && ev.outcome === 'deny');
       const keyOf = (session, id) => `${session}\0${id}`;
       const kindOf = new Map();
@@ -248,10 +225,7 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
           used.add(k); reasoned++; byReason[kindOf.get(k)]++;
         }
         const rest = want - reasoned;
-        // Older than the first run-log row: the writer had not started to log reasons, so there is no row to find.
         if (runStart !== null && Number.isFinite(row.last) && row.last < runStart) before += rest;
-        // A refusal with no call id to try (a capped sample, a legacy row) cannot be joined: that is missing metadata,
-        // not a missing log row.
         else notJoinable += Math.min(rest, Math.max(0, want - ids.length));
         total += want; withReason += reasoned;
       }
@@ -260,7 +234,6 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
         unmatched_chain: denies.filter((ev) => !used.has(keyOf(ev.session, ev.call_id))).length, run_log_start: runLogStart };
     }
   }
-  // Nearest-rank percentile of the kept times; the run row's elapsed is the whole chain for that call, not one guard.
   const nearest = (xs, p) => xs.slice().sort((a, b) => a - b)[Math.ceil(p * xs.length) - 1];
   const hookByTool = ruleKnown ? Object.fromEntries([...hookMs].map(([tool, xs]) => [tool, { n: xs.length, p50_ms: nearest(xs, 0.5), p95_ms: nearest(xs, 0.95) }])) : null;
   return {
@@ -275,9 +248,6 @@ export function rollupChain(chain, { firstDay = null, lastDay = null, refused = 
   };
 }
 
-// The clipped deny line of each refused call, found by its exact call id and member: (callId, member) => line | null.
-// It reads the same audited events as rollupChain (production origin, a named call, no duplicates) without the page's
-// EVENT_CAP, so a call past the newest 300 still has its line. Deny events only; the first event of a call and member that has a line.
 export function denyLinesByCall(chain) {
   const lines = new Map();
   for (const ev of rollupChain(chain, { eventCap: Infinity }).events ?? []) {

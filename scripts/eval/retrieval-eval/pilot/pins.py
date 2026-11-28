@@ -19,9 +19,6 @@ Exit 0 ok, 2 usage, 3 refusal (with a one-line reason on stderr).
 import argparse, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
 
 DIGEST_SCHEMA = "qmd-corpus-digest/1"
-# Every table the pinned qmd layout may hold, by class. llm_cache is the one application-cache
-# exclusion: its rows never enter the digest. Virtual tables are covered by their shadow tables
-# and their schema SQL. Anything else is unknown and refuses.
 CACHE_TABLES = {"llm_cache"}
 CORPUS_TABLES = {
     "content", "content_vectors", "documents", "document_metadata", "document_metadata_values",
@@ -80,7 +77,7 @@ def digest(path):
             if name in CACHE_TABLES or name in CORPUS_TABLES or name in VIRTUAL_TABLES or VEC_CHUNK_RE.match(name):
                 tables.add(name)
             elif name.startswith("sqlite_stat"):
-                continue  # SQLite planner statistics, not qmd data
+                continue
             else:
                 raise Refuse("unrecognized schema: table %s is not in %s" % (name, DIGEST_SCHEMA))
         h = hashlib.sha256()

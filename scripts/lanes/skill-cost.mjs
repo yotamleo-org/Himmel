@@ -22,8 +22,6 @@ import {
   resolve,
   sep,
 } from 'node:path';
-// inline (not ../lib/is-main.mjs) — plugin-profiles.mjs imports this
-// module from sandboxes that copy scripts/lanes/ alone (arm-resume suites).
 function isMain(importMetaUrl) {
   try {
     return process.argv[1] && realpathSync(fileURLToPath(importMetaUrl)) === realpathSync(process.argv[1]);
@@ -48,10 +46,6 @@ const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 const IGNORABLE_FS_ERROR_CODES = new Set(['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP']);
 const isIgnorableFsError = (error) => IGNORABLE_FS_ERROR_CODES.has(error?.code);
-// ENOENT/ENOTDIR mean the root simply doesn't exist - pre-existing, benign
-// tolerance, not data loss. EACCES/EPERM mean a real permission denial hid
-// data, and ELOOP means a cyclic/self-referential symlink hid a real entry -
-// all three get recorded in `skipped` and surfaced to the caller.
 const SURFACED_SKIP_CODES = new Set(['EACCES', 'EPERM', 'ELOOP']);
 const isSurfacedSkip = (error) => SURFACED_SKIP_CODES.has(error?.code);
 
@@ -71,8 +65,6 @@ function statThroughLink(path, scope, skipped, options) {
   try {
     return statSync(path, options);
   } catch (error) {
-    // A broken user-skill link is common enough to be an invalid entry, not a
-    // reason to lose the rest of the measurement.
     if (isIgnorableFsError(error)) {
       if (isSurfacedSkip(error)) skipped.push({ path: resolve(path), code: error.code, scope });
       return null;
@@ -106,10 +98,6 @@ function decodeScalar(value) {
   return trimmed;
 }
 
-// This intentionally reads only the three routing fields. It is not a YAML
-// parser, but it does join indented continuation/folded lines so wrapped skill
-// descriptions are measured as one scalar instead of being silently truncated
-// at the first physical line.
 export function readSkillFrontmatter(markdown) {
   const frontmatter = markdown.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
   const fields = { name: '', description: '', whenToUse: '' };
@@ -141,25 +129,12 @@ export function readSkillFrontmatter(markdown) {
   return fields;
 }
 
-// Exported only for the disappears-after-discovery regression test (see
-// skill-cost.test.mjs): there is no deterministic, non-racy way to trigger
-// that scenario through the full scanSkillCosts() call chain (fs builtins'
-// properties are non-configurable, so mock.method cannot intercept the
-// intervening statSync), so the test calls makeEntry directly instead.
 export function makeEntry(scope, markdownPath, fallbackName, symlinked, skipped) {
   let buf;
   try {
     buf = readFileSync(markdownPath);
   } catch (error) {
     if (isIgnorableFsError(error)) {
-      // Unlike directoryEntries/statThroughLink, makeEntry ONLY ever runs on
-      // a path that enumeration already proved exists (readdirSync listed
-      // it, and for skills statThroughLink confirmed SKILL.md is a file).
-      // So ANY ignorable error here - including ENOENT/ENOTDIR - means the
-      // entry was removed/replaced between discovery and this read, not a
-      // root that was never there. Surface every one of them; do not gate
-      // through isSurfacedSkip, which exists to keep benign "root doesn't
-      // exist" cases quiet at the other two call sites.
       skipped.push({ path: resolve(markdownPath), code: error.code, scope });
       return null;
     }
@@ -215,8 +190,6 @@ function findPluginSkillDirectories(root, skipped) {
   const visited = new Set();
 
   function walk(path, depth) {
-    // bigint: a Number inode loses precision above 2**53 and two distinct
-    // directories would then share an identity.
     const pathStat = statThroughLink(path, PLUGIN_SKILLS_SCOPE, skipped, { bigint: true });
     if (!pathStat?.isDirectory()) return;
     const identity = `${pathStat.dev}:${pathStat.ino}`;
@@ -239,11 +212,6 @@ function findPluginSkillDirectories(root, skipped) {
   return skillDirectories;
 }
 
-// the plugin-cache DIRECTORY COMPONENT of a scanned path —
-// `<configDir>/plugins/cache/<marketplace>/<plugin>/<version>/...` — as
-// { marketplace, plugin, version }, or null for a path outside that layout. Matching this
-// component (not a `/<plugin>/` substring) keeps a skill directory that merely
-// shares a plugin's name from being attributed to that plugin.
 export function pluginCacheOf(path) {
   const parts = resolve(path).split(sep);
   for (let i = 0; i + 4 < parts.length; i++) {
@@ -252,19 +220,10 @@ export function pluginCacheOf(path) {
   return null;
 }
 
-// an installed_plugins.json install applies to a session in `cwd` when it is
-// user scope, or a project install whose projectPath is cwd. Shared by installedVersionsOf
-// (profile-context-probe) and runtimeNamesOf so the two cannot disagree.
 export function installApplies(install, cwd) {
   return install?.scope === 'user' || Boolean(cwd && install?.projectPath === cwd);
 }
 
-// under strict:true Claude Code namespaces a plugin's skills by the
-// upstream plugin.json `name`, not the marketplace entry name. Map `<entry>@<mkt>`
-// -> that manifest name, for installs whose installPath ships one (read from
-// <configDir>/plugins/installed_plugins.json); an id absent from the map falls
-// back to the id's own name. Empty when the file is unreadable. Only installs that
-// apply to `cwd` count (installApplies) — an omitted cwd leaves user scope only.
 export function runtimeNamesOf(configDir, cwd) {
   const out = new Map();
   try {
@@ -275,18 +234,13 @@ export function runtimeNamesOf(configDir, cwd) {
         try {
           const name = JSON.parse(readFileSync(join(i.installPath, '.claude-plugin', 'plugin.json'), 'utf8'))?.name;
           if (typeof name === 'string' && name) { out.set(id, name); break; }
-        } catch { /* no manifest at this install: the entry name applies */ }
+        } catch {}
       }
     }
-  } catch { /* unreadable: every id falls back to its entry name */ }
+  } catch {}
   return out;
 }
 
-// listing entries of skills-dir command trees
-// (`<configDir>/skills/<tree>/commands/*.md`, surfaced as `<tree>:<command>`),
-// which scanSkillCosts does not see. Returns null when <configDir>/skills is
-// unreadable, so the caller can fall back to a constant. Paths the scan could not
-// read (EACCES/EPERM/ELOOP) are pushed onto `skipped`, as scanSkillCosts reports them.
 export function scanCommandTrees(configDir, skipped = []) {
   const root = join(resolve(configDir), 'skills');
   let trees;
@@ -326,21 +280,6 @@ export function scanSkillCosts(options = {}) {
   };
 }
 
-// a VENDORED.md-marked directory is upstream prose this repo
-// mirrors verbatim, not himmel's own surface; walked up from the file's own
-// directory (no hardcoded plugin list) so any vendored tree is covered. The
-// search stops at the repo root — an ancestor OUTSIDE the checkout is never
-// consulted, so a stray VENDORED.md above the repo can't launder an
-// over-limit himmel-owned file as vendored.
-//
-// The marker is a directory boundary, but a
-// VENDORED.md also declares that tree's own himmel-authored exceptions as
-// `local=<path>` lines relative to itself (lean-skills' context7-mcp is one).
-// Those are shipped-by-writing-it, not upstream prose, so the nearest marker
-// must NOT exempt them: without this, a plugin-root VENDORED.md laundered a
-// 265-char himmel-authored description straight past the 120-char cap. The
-// nearest marker's own declaration is authoritative — a `local=` hit returns
-// null rather than continuing the walk to some outer marker.
 function localExceptions(root) {
   const text = readFileSync(join(root, 'VENDORED.md'), 'utf8');
   return [...text.matchAll(/^local=(\S+)/gm)].map((m) => resolve(join(root, m[1])));
@@ -362,9 +301,6 @@ export function vendoredRoot(filePath, repoRoot = resolve(process.cwd())) {
   }
 }
 
-// the listing pays for every description byte on every session
-// start, so a cap needs a gate. Takes explicit paths (pre-commit passes staged
-// filenames; CI passes the tracked globs) rather than re-scanning a whole tree.
 export function lintDescriptions(files, maxDesc) {
   return files
     .map((file) => ({ file, length: readSkillFrontmatter(readFileSync(file, 'utf8')).description.length }))
@@ -379,66 +315,9 @@ export function lintDescriptions(files, maxDesc) {
     });
 }
 
-// Claude Code substitutes $ARGUMENTS/$<digit> for the caller's
-// Skill-tool args throughout a command's ENTIRE body (fenced code included).
-// Evidence (no local Claude Code source tree; extracted via `grep -a` over
-// the installed claude.exe binary's string constants): the substitution
-// regex is built from `(?<!\\)\$`, `ARGUMENTS\[(\d+)\]`, `ARGUMENTS`, and
-// `(\d+)(?!\w)` fragments — i.e. it matches a bare `$1`/`$2`/... not preceded
-// by a backslash. A bare positional/field ref inside a fenced awk/shell
-// snippet gets clobbered into the literal argument text and stops being
-// runnable. `${1}` (bash) and `$(1)` (awk) are semantically
-// identical but don't match that regex (no digit immediately after `$`), so
-// they are the prescribed fix.
-//
-// This lint deliberately does NOT mirror the `(?<!\\)` half of Claude Code's
-// own regex: a `\$1` here is skipped by the harness's
-// substitution, but nothing shows the backslash itself is stripped from the
-// rendered text afterward — and inside a SINGLE-QUOTED awk program (the
-// common case this lint guards) a literal backslash before `$1` is not valid
-// awk syntax either way, so an "escaped" ref can still land broken. The lint
-// refuses every bare-or-escaped `$<digit>` and only accepts `${N}`/`$(N)`.
 const BARE_POSITIONAL_RE = /\$[0-9]+(?!\w)/;
-// CommonMark fence matching: a
-// fence-looking line only OPENS/CLOSES the current fence when its marker
-// char matches, its run length is >= the opening run length, nothing but
-// whitespace follows the marker, AND its own indentation does not EXCEED the
-// opening marker's indentation — an over-indented fence-looking line is
-// CONTENT under CommonMark (e.g. an example shown "    ```" deep inside an
-// already-open, less-indented fence), and treating it as a close would end
-// tracking early and let real content after it evade the lint (a false
-// negative). Anything that fails any of those checks (a
-// different char, a shorter run of the same char, trailing content, or
-// over-indentation) is literal content of the still-open fence, e.g. a ```
-// example nested inside an outer ```` fence.
-//
-// Deliberately NOT capping OPENING indentation at CommonMark's <=3-space
-// top-level rule: this corpus's own numbered-list fences are
-// legitimately indented 5-6 spaces (list-relative, not absolute-column, per
-// CommonMark's container rules — e.g. .claude/commands/pr-check.md:1461,
-// .claude/commands/afk-shift.md:73, both open AND close at that same
-// indent). Full container-relative indentation tracking is out of proportion
-// for this lint; staying permissive about what counts as an OPEN can only
-// ever over-scan. Closing is the opposite risk (ending protection too
-// early), which is why it alone is bounded against the opener's own indent.
-//
-// Deliberately not handled: recognizing a fence prefixed
-// by a blockquote marker (`> \`\`\`bash`). No command file in this repo uses
-// one today, and blockquote-nested fences add another layer of CommonMark
-// container tracking for a markdown shape this corpus has never had a
-// reason to produce — chasing every remaining CommonMark construct this way
-// has no natural stopping point. Revisit if a real command ever needs one.
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 
-// pr-check.md itself proved that the Skill
-// tool substitutes args into a command regardless of whether it declares
-// `argument-hint`/`$ARGUMENTS` — so gating this lint on that declaration left
-// the identical hazard undetected in any other command (confirmed: a bare
-// $1/$2 JS/PowerShell `.replace()`/`-replace` backreference sits unguarded in
-// marketplace/plugins/claude-hud/commands/setup.md, which declares neither).
-// Every scanned command file is checked unconditionally; callers exclude
-// files this lint must not touch (e.g. claude-hud's byte-pinned vendor tree,
-// byte-pinned) via their own file selection, same as the other doc gates do.
 export function lintPositionalArgs(files) {
   const offenders = [];
   for (const file of files) {
@@ -455,24 +334,17 @@ export function lintPositionalArgs(files) {
         const marker = fenceMatch[2];
         const rest = fenceMatch[3];
         if (fenceChar === null) {
-          // Opening fence: an info string (rest) is allowed here.
           fenceChar = marker[0];
           fenceLen = marker.length;
           fenceIndent = indent;
           continue;
         }
         if (marker[0] === fenceChar && marker.length >= fenceLen && indent <= fenceIndent && /^\s*$/.test(rest)) {
-          // Closing fence: same-or-longer run of the same char, indented no
-          // MORE than the opener, and NOTHING but whitespace after it — an
-          // info string here means this line is content (e.g. a literal
-          // "```bash" example), not a real close.
           fenceChar = null;
           fenceLen = 0;
           fenceIndent = 0;
           continue;
         }
-        // Not a valid close (different char, shorter run, trailing content,
-        // or over-indented) — it's content; fall through.
       }
       if (fenceChar === null) continue;
       const match = line.match(BARE_POSITIONAL_RE);
@@ -634,9 +506,6 @@ function runCli(argv) {
   } else {
     process.stdout.write(formatTable(summary) + '\n');
   }
-  // Print the full output first (above), then signal incompleteness via a
-  // distinct exit code - 3, never 2 (usage/runtime error) - uniformly across
-  // all three modes so a caller can rely on one rule.
   if (skipped.length > 0) process.exitCode = 3;
 }
 

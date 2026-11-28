@@ -102,7 +102,6 @@ def cmd_check(_a):
         if n != 1:
             bad.append("%s occurs %d times" % (r["id"], n))
     for s in ("repo", "user"):
-        # the spans must not overlap: cutting them one by one leaves no old span half-applied
         t = baseline(s, doc)
         for r in [x for x in doc["rows"] if x["scope"] == s]:
             t = t.replace(r["old"], "\0", 1)

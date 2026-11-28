@@ -30,13 +30,6 @@ trap cleanup EXIT
 
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
-# Match with a HERE-STRING, not `printf … | grep -q`. Under the
-# `set -o pipefail` in force here, grep -q exits early on a match, printf takes
-# SIGPIPE (141), and pipefail surfaces 141 as the pipeline status — so a
-# SUCCESSFUL match reads as a FAILURE as soon as the haystack outgrows the pipe
-# buffer. Today's haystacks are small enough to fit, which is exactly what makes
-# it a latent trap: the suite would start failing on genuine matches only once a
-# runner/output grew, and the failure would look like a real regression.
 assert_contains() {
     local name="$1" needle="$2" haystack="$3"
     if grep -qF -- "$needle" <<<"$haystack"; then pass "$name"; else fail "$name" "missing: $needle"; fi
@@ -58,46 +51,10 @@ summary() {
 }
 
 TMP_ROOT=$(mktemp -d)
-# PHYSICALLY resolve the root (public-PR CR). _qmd_abs_path now canonicalizes
-# with `pwd -P`, so every path this suite compares against the resolver's output
-# has to be spelled the same way. `mktemp -d` returns the LOGICAL path, and on
-# macOS that differs: /var/folders/… vs the physical /private/var/folders/…
-# ($TMPDIR lives behind a /var -> /private/var symlink). The assertions would
-# then compare two correct spellings of the same file and fail — on macOS only,
-# invisibly to Windows and Linux CI. Resolving once here makes every derived
-# path (BUN_FIX, BUN_JS, STATE, …) canonical by construction.
 TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
 STATE="$TMP_ROOT/state"
 mkdir -p "$STATE"
 
-# --- the fake qmd -----------------------------------------------------------
-#
-# Behaviour is driven by marker files in $STATE, so each test sets up the exact
-# qmd behaviour it needs. Shebang is /bin/sh (ABSOLUTE, POSIX body) — an
-# `#!/usr/bin/env bash` shebang would be re-resolved through a shadowed PATH,
-# the failure mode documented at length in test-graphmap-cadence.sh.
-#
-# Markers:
-#   fail-update   `qmd update` exits nonzero
-#   busy-update   `qmd update` dies on SQLITE_BUSY; the file holds how many
-#                 calls fail that way before it succeeds (-1 = every call)
-#   fail-embed    the FIRST `qmd embed` exits nonzero
-#   fail-verify   the SECOND `qmd embed` (the completeness assert) exits nonzero
-#   incomplete    every `qmd embed` reports work remaining (never the all-clear)
-#   backlog       the first N `qmd embed` calls (N in the file) embed chunks, the
-#                 next reports the all-clear: a backlog larger than one session
-#   provider-503  every `qmd embed` logs failed attempts with HTTP 503 and
-#                 embeds nothing
-#   busy-slow-once the first `qmd embed` sleeps 3s, then reports the embed lock held
-#   fail-recount  a `qmd update` after the first embed prints a hash count, then exits 1
-#   slow-recount  a `qmd update` after the first embed sleeps 60s (the rc 5 recount)
-#   slow-embed    every `qmd embed` prints a progress line, then sleeps 60s
-#   no-progress   every `qmd embed` ends having embedded 0 chunks, no error line
-#   tail-once     the first verify pass finds a small tail; the
-#                 retry pass reports the all-clear
-#   fail-cleanup  `qmd cleanup` exits nonzero
-#   did-work      the first embed reports it embedded chunks (the realistic
-#                 happy path); the verify pass still reports the all-clear
 FAKE_QMD="$TMP_ROOT/qmd"
 cat >"$FAKE_QMD" <<FAKE
 #!/bin/sh
@@ -232,11 +189,6 @@ reset_state() {
 
 calls() { cat "$STATE/calls" 2>/dev/null || true; }
 
-# A PATH with every dir carrying a real `qmd` filtered out — the not-found probe
-# must not be satisfied by an operator's actually-installed qmd. Filtering the
-# real PATH beats replacing it: a bare stub dir strips coreutils and the script
-# dies on `date`/`grep` before reaching the check under test (the lesson baked
-# into test-graphmap-cadence.sh's PATH_NOCLAUDE).
 PATH_NOQMD=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do
@@ -246,31 +198,12 @@ for _d in $PATH; do
 done
 IFS=$_oldifs
 
-# HERMETICITY: PATH filtering ALONE is no longer sufficient.
-# The no-flag fallback now resolves through scripts/lib/qmd-bin.sh, whose
-# preference order checks the bun-served install at
-# $BUN_INSTALL/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js BEFORE
-# consulting PATH at all — and BUN_INSTALL defaults to $HOME/.bun. On a
-# developer machine that path is the operator's REAL qmd, so a suite that only
-# sanitises PATH will reach straight past its fake and run `qmd update` +
-# `qmd embed` against the LIVE index. That is not a hypothetical: it happened
-# while writing this change, and a real `qmd embed` is a multi-hour job.
-#
-# Point HOME, USERPROFILE and BUN_INSTALL at the temp dir so the bun branch
-# cannot resolve anything real. Tests that want the bun branch exercised set
-# BUN_INSTALL explicitly to a fixture (see the bun-preference test below).
 export HOME="$TMP_ROOT/home"
 mkdir -p "$HOME"
 export USERPROFILE="$HOME"
 export BUN_INSTALL="$TMP_ROOT/bun-none"
-# The embed-model precheck resolves qmd's config the way qmd does; CI runners
-# export XDG_CONFIG_HOME, which would point it past the fixture HOME.
 unset QMD_CONFIG_DIR XDG_CONFIG_HOME XDG_CACHE_HOME INDEX_PATH QMD_EMBED_MODEL HIMMEL_QMD_EMBED_USAGE QMD_OPENAI_BASE_URL
 export QMD_REINDEX_KEY_USAGE_CMD=/bin/false
-
-# ============================================================================
-# Argument handling
-# ============================================================================
 
 echo "TEST: --help exits 0 and documents the exit codes"
 rc=0; out=$(bash "$SCRIPT" --help 2>&1) || rc=$?
@@ -294,8 +227,6 @@ assert_rc "--qmd-bin --dry-run rc 1" 1 "$rc"
 assert_contains "flag-as-operand explains itself" "requires an absolute path operand" "$out"
 
 echo "TEST: an EXPLICITLY EMPTY --qmd-bin operand is refused (not silently PATH-resolved)"
-# `--qmd-bin ""` must not quietly fall through to PATH resolution — that ignores
-# the flag the caller deliberately passed.
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "" 2>&1) || rc=$?
 assert_rc "empty --qmd-bin operand rc 1" 1 "$rc"
 assert_contains "empty operand explains itself" "requires an absolute path operand" "$out"
@@ -305,8 +236,6 @@ assert_rc "empty --qmd-bin=VALUE rc 1" 1 "$rc"
 echo "TEST: qmd not found (absent from PATH, no --qmd-bin) exits 2"
 rc=0; out=$(env PATH="$PATH_NOQMD" bash "$SCRIPT" 2>&1) || rc=$?
 assert_rc "missing qmd rc 2" 2 "$rc"
-# Wording follows the resolver, not PATH: the fallback checks
-# the bun-served install too, so "not found on PATH" would have been a lie.
 assert_contains "missing-qmd error is actionable" "no usable qmd found" "$out"
 
 echo "TEST: --qmd-bin pointing at a non-existent file exits 2"
@@ -315,8 +244,6 @@ assert_rc "bad --qmd-bin rc 2" 2 "$rc"
 assert_contains "bad --qmd-bin says not executable" "is not an executable file" "$out"
 
 echo "TEST: a RELATIVE --qmd-bin is refused (rc 2)"
-# A relative path is meaningless once a scheduled runner has cd'd elsewhere —
-# the same class the sibling cadence guards against for `claude`.
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "./qmd" 2>&1) || rc=$?
 assert_rc "relative --qmd-bin rc 2" 2 "$rc"
 assert_contains "relative --qmd-bin explains why" "non-absolute path" "$out"
@@ -326,10 +253,6 @@ reset_state
 rc=0; out=$(bash "$SCRIPT" "--qmd-bin=$FAKE_QMD" --dry-run 2>&1) || rc=$?
 assert_rc "--qmd-bin=VALUE rc 0" 0 "$rc"
 assert_contains "--qmd-bin=VALUE resolves the fake" "$FAKE_QMD" "$out"
-
-# ============================================================================
-# --dry-run executes nothing
-# ============================================================================
 
 echo "TEST: --dry-run prints the plan and invokes qmd zero times"
 reset_state
@@ -344,10 +267,6 @@ else
     fail "dry-run invoked qmd" "$(calls)"
 fi
 
-# ============================================================================
-# Happy path
-# ============================================================================
-
 echo "TEST: happy path runs update, then embed, then the verify embed"
 reset_state
 touch "$STATE/did-work"
@@ -357,7 +276,6 @@ assert_contains "reports success" "index refreshed, all content hashes embedded"
 assert_contains "step 1 labelled" "[1/3] qmd update" "$out"
 assert_contains "step 2 labelled" "[2/3] qmd embed" "$out"
 assert_contains "step 3 labelled" "[3/3] verifying embed completeness" "$out"
-# Order + count: exactly `update`, then `embed`, then `embed`.
 got_calls=$(calls | tr '\n' ',')
 if [ "$got_calls" = "update,embed,embed,cleanup," ]; then
     pass "call sequence is update -> embed -> embed(verify) -> cleanup"
@@ -441,9 +359,6 @@ else
 fi
 
 echo "TEST: happy path passes NO -c flag (all collections is the default scope)"
-# Collection scope is deliberately not hardcoded: `qmd update`/`qmd embed`
-# default to every configured collection and take -c only to NARROW, so a
-# collection added later must be picked up with no edit to the runner.
 assert_not_contains "no -c narrowing on any call" "-c " "$(calls)"
 
 echo "TEST: an already-complete index (no embedding work) still succeeds"
@@ -459,12 +374,6 @@ rc=0; out=$(env PATH="$TMP_ROOT:$PATH" bash "$SCRIPT" 2>&1) || rc=$?
 assert_rc "PATH-resolved qmd rc 0" 0 "$rc"
 assert_contains "banner names the resolved qmd" "$FAKE_QMD" "$out"
 
-# with no --qmd-bin, the fallback goes through the SHARED resolver,
-# which prefers the bun-served install over whatever is first on PATH — the same
-# preference order qmd_cmd uses, and the whole point of the ticket (a bare
-# `command -v qmd` finds the broken Claude-plugin stub). Assert the preference
-# actually holds AND that it is invoked as TWO tokens (`bun <qmd.js> update`),
-# which is why --qmd-js exists at all.
 echo "TEST: the bun-served install WINS over a PATH qmd, pinned as two tokens"
 reset_state
 touch "$STATE/did-work"
@@ -472,9 +381,6 @@ BUN_FIX="$TMP_ROOT/bunfix"
 BUN_JS="$BUN_FIX/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
 mkdir -p "$(dirname "$BUN_JS")" "$TMP_ROOT/bunbin"
 printf 'stub\n' > "$BUN_JS"
-# Fake `bun`: records "<js-basename> <args>" so we can prove it was invoked with
-# the js path as its FIRST argument, then behaves like the fake qmd for the
-# update/embed calls the runner makes.
 cat >"$TMP_ROOT/bunbin/bun" <<BUNFAKE
 #!/bin/sh
 STATE="$STATE"
@@ -489,10 +395,6 @@ esac
 exit 0
 BUNFAKE
 chmod +x "$TMP_ROOT/bunbin/bun"
-# BOTH PATH entries need POSIX form on Windows, not just the bun one: TMP_ROOT
-# carries the fake qmd, and a mixed-form (C:/...) entry is unresolvable to
-# Git-Bash — leaving it raw makes the fake unreachable, so the test would prove
-# "bun beat nothing" instead of "bun beat a PATH qmd".
 BUNBIN_PATH="$TMP_ROOT/bunbin"
 TMP_ROOT_PATH="$TMP_ROOT"
 if command -v cygpath >/dev/null 2>&1; then
@@ -504,15 +406,7 @@ rc=0; out=$(env BUN_INSTALL="$BUN_FIX" PATH="$BUNBIN_PATH:$TMP_ROOT_PATH:$PATH_N
 assert_rc "bun-served resolution rc 0" 0 "$rc"
 assert_contains "banner names the two-token bun invocation" "$BUN_JS" "$out"
 assert_contains "bun was invoked with the js path first" "bun-js:$BUN_JS update" "$(calls)"
-# Assert against the CALL RECORDER, not stdout: the recorder is the direct
-# evidence of what actually executed, whereas stdout only shows what a banner
-# happened to print — a fake qmd that ran silently would slip past a stdout
-# check entirely.
 assert_not_contains "the PATH qmd was NOT what ran" "$FAKE_QMD" "$(calls)"
-
-# ============================================================================
-# Failure paths — each must be LOUD and carry its own exit code
-# ============================================================================
 
 echo "TEST: 'qmd update' failure exits 3 and never embeds"
 reset_state
@@ -690,9 +584,6 @@ else
 fi
 
 echo "TEST: a PRE-EXISTING stamp is invalidated when this run mutates the index but fails before verified-complete ([codex-1])"
-# 'qmd update' has already re-indexed changed files by the time 'qmd embed'
-# fails -- the on-disk index is no longer what the OLD stamp certified, so
-# that stamp must not survive to be read as this run's freshness.
 reset_state
 rm -rf "$HOME/.cache/qmd" 2>/dev/null || true
 mkdir -p "$HOME/.cache/qmd"
@@ -731,10 +622,6 @@ fi
 
 rm -rf "$HOME/.cache/qmd" 2>/dev/null || true
 echo "TEST: an INCOMPLETE embed exits 5 (this is the whole point of the periodic reindex)"
-# A `qmd embed` that hits its session cap exits 0 having embedded only PART of
-# the pending set. Without the completeness assert the cadence would report
-# success while vectors lag lex — the silently-stale state the ticket exists to
-# eliminate, just with a fresher timestamp on it.
 reset_state
 touch "$STATE/incomplete"
 rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
@@ -749,16 +636,6 @@ else
     fail "incomplete embed writes no refresh stamp" "stamp exists after an incomplete embed"
 fi
 
-# a REWORDED verifier is not an incomplete index -----------------
-#
-# This is the whole ticket. Before, anything that was not the exact sentinel
-# read as "embed INCOMPLETE" (rc 5) — so the day qmd rewords its no-op line, a
-# fully COMPLETE index reports a loud failure with a WRONG diagnosis, nightly,
-# and the rational operator response to a cadence that cries wolf every night
-# is to disarm it. That re-opens the staleness hole the cadence closed. The
-# fixture below says "the index IS complete", just differently: the runner must
-# still refuse (fail-closed), but say what is actually true — it cannot READ the
-# verifier — and it must NOT claim the index is stale.
 echo "TEST: a REWORDED verifier exits 6 (unreadable), NOT 5 (incomplete)"
 reset_state
 rm -rf "$HOME/.cache/qmd" 2>/dev/null || true
@@ -792,8 +669,6 @@ else
     fail "failing verify pass writes no refresh stamp" "stamp exists after a failing verify pass"
 fi
 
-# a 1-2 doc tail after the first verify pass must not fail the run,
-# and orphaned embedding chunks must be cleaned up -----------------------------
 echo "TEST: a small tail after the first verify pass is retried once, then OK"
 reset_state
 rm -rf "$HOME/.cache/qmd" 2>/dev/null || true
@@ -883,8 +758,6 @@ assert_rc "no progress rc 5" 5 "$rc"
 assert_contains "rc 5 names no progress" "cause: no progress" "$out"
 assert_contains "rc 5 says no provider error was seen" "last provider error: none" "$out"
 
-# The runner persists the remaining hash count and the last provider
-# error for himmel-doctor, beside the refresh stamp.
 echo "TEST: rc 5 persists remaining=<n> and last_error=<text> to the reindex state file"
 reset_state
 rm -rf "$HOME/.cache/qmd" 2>/dev/null || true
@@ -932,7 +805,6 @@ rc=0; out=$(bash "$SCRIPT" --qmd-bin "$FAKE_QMD" 2>&1) || rc=$?
 assert_rc "update failure rc 3" 3 "$rc"
 if [ -e "$RSTATE" ]; then fail "update failure clears the old state" "state file survived"; else pass "update failure clears the old state"; fi
 
-# The embed time budget bounds a SESSION, not just the loop between sessions.
 echo "TEST: QMD_REINDEX_EMBED_MAX_SECS cuts a running session at the budget plus the kill grace"
 reset_state
 rm -rf "$HOME/.cache/qmd" 2>/dev/null || true
@@ -1009,7 +881,6 @@ else
     fail "cleanup failure keeps the refresh stamp (vectors ARE complete)" "no stamp"
 fi
 
-# busy is contention, not a reworded verifier or embed failure.
 for busy_case in busy busy-verify busy-nonzero; do
     echo "TEST: $busy_case exits BUSY with bounded retries and no success stamp"
     reset_state
@@ -1046,8 +917,6 @@ assert_not_contains "hash count does not claim pending vectors" "33515 unique ha
 assert_contains "hash count explicitly disclaims pending chunk count" "not a pending chunk count" "$out"
 assert_contains "hash count preserves upstream diagnostic count" "33515 unique hashes" "$out"
 
-# a configured embed model that differs from the index's vectors
-# must FAIL loud before `qmd update`, never embed a mixed index.
 echo "TEST: an index embedded with another model exits 7 BEFORE qmd update"
 if command -v sqlite3 >/dev/null 2>&1; then
     reset_state
@@ -1071,9 +940,6 @@ else
     pass "model precheck skipped: sqlite3 not installed"
 fi
 
-# A remote model must pass the egress gate against the DATABASE too: an active
-# salus document refuses the refresh before qmd update, even if the config no
-# longer lists salus.
 echo "TEST: a Jina index that still holds active salus documents exits 10 BEFORE qmd update"
 if command -v sqlite3 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
     reset_state
@@ -1106,8 +972,6 @@ else
     pass "egress gate check skipped: sqlite3 or node not installed"
 fi
 
-# The CLI embed must reach the provider with the key the daemon uses
-# (~/.himmel/state/qmd-daemon.env), and refuse BEFORE any work when it has none.
 echo "TEST: an OpenRouter index embeds with the key from the daemon env file"
 if command -v node >/dev/null 2>&1; then
     OR_CFG='collections:\n  himmel:\n    path: /x\nmodels:\n  embed: openai:qwen/qwen3-embedding-8b\n  openai_base_url: https://openrouter.ai/api/v1\n'
@@ -1359,10 +1223,6 @@ CURL
 else
     pass "usage-row checks skipped: node or python3 not installed"
 fi
-
-# ============================================================================
-# A named index (--index salus)
-# ============================================================================
 
 echo "TEST: --index salus runs the same steps against the named index"
 reset_state

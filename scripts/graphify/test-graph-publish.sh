@@ -48,13 +48,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PUBLISH="$SCRIPT_DIR/graph-publish.sh"
 
-# Hermeticity: graph-publish.sh resolves its ticket from GRAPH_PUBLISH_TICKET
-# with a default, so the LAUNCHING shell wins
-# over the default this suite asserts. An inherited GRAPH_PUBLISH_TICKET would
-# flip the three ticket-ID assertions in case 6 for a reason that has nothing
-# to do with the code under test (a suite reading
-# live host state instead of its own fixture). Cleared once here, for every
-# case, rather than per-invocation.
 unset GRAPH_PUBLISH_TICKET
 
 PASS=0
@@ -105,7 +98,6 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 echo "test: TMP_ROOT=$TMP_ROOT"
 
-# Fake gh CLI (identical shape to test-pr-open.sh's fake) ---------------------
 FAKE_GH="$TMP_ROOT/gh-fake.sh"
 cat >"$FAKE_GH" <<'FAKEGH'
 #!/usr/bin/env bash
@@ -141,32 +133,12 @@ chmod +x "$FAKE_GH"
 export FAKE_GH_LOG="$TMP_ROOT/gh.log"
 : > "$FAKE_GH_LOG"
 
-# seed_repo <dir> <bare-origin> [--no-report] — a repo on `main` with
-# graphify-out/{graph.json,GRAPH_REPORT.md} committed and pushed to a local
-# bare "origin", PLUS a local graphify-out/manifest.json (the refresh-graph-
-# map.sh transaction-complete marker graph-publish.sh now requires) and a
-# .gitignore matching himmel's real graphify-out/* pattern (manifest.json
-# stays untracked/ignored, mirroring the real repo — its mtimes are
-# machine-local so it is never committed). Without the matching .gitignore,
-# manifest.json would show up as an untracked file in `git status
-# --porcelain` and spuriously trip the "dirty outside graph paths" refusal.
-# Returns the repo ready for the caller to dirty further.
 seed_repo() {
     local repo="$1" bare="$2" with_report="${3:-yes}"
     git init -q --bare "$bare" >/dev/null 2>&1
     git init -q --initial-branch=main "$repo" 2>/dev/null || git init -q "$repo"
     (
         cd "$repo"
-        # pin a REPO-LOCAL committer identity. graph-publish.sh's
-        # own publish `git commit` (unlike seed_repo's -c user.email/-c
-        # user.name commits below) inherits the repo config, so on a CLEAN
-        # gitconfig -- the public mirror's ubuntu CI ships NO global
-        # user.email/user.name -- that commit dies "unable to auto-detect
-        # email address" (rc=8) before the push. The branch is then never
-        # created and the happy-path's later `git show
-        # refs/heads/chore/graph-publish-t6-repo` aborts the whole suite at
-        # rc=128. The operator's Windows box has a global identity, so this is
-        # a no-op there (the local value just shadows it inside the fixture).
         git config user.email t@test.com
         git config user.name test
         git symbolic-ref HEAD refs/heads/main 2>/dev/null || true
@@ -186,8 +158,6 @@ seed_repo() {
     )
 }
 
-# Test 1/2: --dry-run announces a real diff, makes no mutating calls ---------
-
 echo "TEST: --dry-run on a real diff announces intent and makes no mutating calls"
 REPO="$TMP_ROOT/t1-repo"; BARE="$TMP_ROOT/t1-origin.git"
 seed_repo "$REPO" "$BARE"
@@ -204,8 +174,6 @@ remote_sha=$(git -C "$REPO" rev-parse --verify --quiet "origin/main:graphify-out
 work_sha=$(git -C "$REPO" hash-object graphify-out/graph.json)
 if [ "$remote_sha" != "$work_sha" ]; then pass "dry-run did not push the change"; else fail "dry-run did not push the change" "remote already matches work tree"; fi
 
-# Test: --dry-run with nothing to publish refuses rc=5 ------------------------
-
 echo "TEST: --dry-run refuses (rc=5) when local graph already matches shipped"
 REPO="$TMP_ROOT/t2-repo"; BARE="$TMP_ROOT/t2-origin.git"
 seed_repo "$REPO" "$BARE"
@@ -213,8 +181,6 @@ rc=0
 out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --dry-run --no-fetch 2>&1) || rc=$?
 assert_eq        "nothing-to-publish rc=5" "5" "$rc"
 assert_contains  "nothing-to-publish message" "nothing to publish" "$out"
-
-# Test: refuses (rc=3) when tracked graph.json is missing from disk ----------
 
 echo "TEST: refuses (rc=3) when graphify-out/graph.json is missing from disk"
 REPO="$TMP_ROOT/t3-repo"; BARE="$TMP_ROOT/t3-origin.git"
@@ -224,8 +190,6 @@ rc=0
 out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --dry-run --no-fetch 2>&1) || rc=$?
 assert_eq        "missing-graph rc=3" "3" "$rc"
 assert_contains  "missing-graph message" "no local" "$out"
-
-# Test: refuses (rc=4) when the repo never tracked graphify-out/graph.json ---
 
 echo "TEST: a repo that never tracked graphify-out/graph.json runs graph-cadence.sh (graph-data publish) instead of refusing"
 REPO="$TMP_ROOT/t4-repo"; BARE="$TMP_ROOT/t4-origin.git"
@@ -263,11 +227,6 @@ rc=0
 out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" GRAPH_PUBLISH_CADENCE="$FAKE_CADENCE" FAKE_CADENCE_RC=3 bash "$PUBLISH" 2>&1) || rc=$?
 assert_eq        "untracked-graph returns the cadence's non-zero rc" "3" "$rc"
 
-# Test: refuses (rc=10) when the refresh transaction marker is missing -------
-# A missing graphify-out/manifest.json means
-# refresh-graph-map.sh's promote either never ran or crashed mid-way, so
-# graph.json/GRAPH_REPORT.md could be an inconsistent pair.
-
 echo "TEST: refuses (rc=10) when graphify-out/manifest.json (transaction marker) is missing"
 REPO="$TMP_ROOT/t4b-repo"; BARE="$TMP_ROOT/t4b-origin.git"
 seed_repo "$REPO" "$BARE"
@@ -280,8 +239,6 @@ rc=0
 out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --dry-run --no-fetch 2>&1) || rc=$?
 assert_eq        "missing-manifest rc=10" "10" "$rc"
 assert_contains  "missing-manifest message" "transaction marker is absent" "$out"
-
-# Test: refuses (rc=6) when the working tree is dirty outside the graph paths -
 
 echo "TEST: refuses (rc=6) on uncommitted changes outside graphify-out/*"
 REPO="$TMP_ROOT/t5-repo"; BARE="$TMP_ROOT/t5-origin.git"
@@ -296,8 +253,6 @@ out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --dry-run --n
 assert_eq        "dirty-elsewhere rc=6" "6" "$rc"
 assert_contains  "dirty-elsewhere message" "outside graphify-out" "$out"
 assert_contains  "dirty-elsewhere names README.md" "README.md" "$out"
-
-# Test: happy path — real push to local bare origin, gh pr create routed -----
 
 echo "TEST: happy path pushes a real commit and routes to gh pr create"
 REPO="$TMP_ROOT/t6-repo"; BARE="$TMP_ROOT/t6-origin.git"
@@ -316,25 +271,12 @@ assert_contains  "bare origin received the new content" '"id":1' "$pushed_conten
 commit_body=$(git -C "$BARE" log -1 --format='%B' refs/heads/chore/graph-publish-t6-repo)
 assert_contains  "commit carries Security reviewed trailer" "Security reviewed: ad-hoc" "$commit_body"
 assert_contains  "commit subject is conventional" "chore(graphify): [HIMMEL-2095] publish refreshed t6-repo graph" "$commit_body"
-# the commit subject must carry a ticket ID, since this repo's CI
-# commit-range gate (check-commit-msg.sh) requires one on every commit -- the
-# standing default ticket is asserted below, overridable via --ticket /
-# GRAPH_PUBLISH_TICKET.
 assert_contains  "commit subject carries a ticket ID" "HIMMEL-2095" "$commit_body"
 assert_contains  "gh pr create log carries the ticket ID (in the --title arg)" "HIMMEL-2095" "$log"
-# The PR this script opens declares its own review class, and the
-# script NEVER posts a review-trigger comment on open. Both pins are on the gh
-# log: the body goes to `gh pr create --body <inline>`, so the whole PR body is
-# in "$log", and a trigger would have to be a `gh pr comment` / `gh api` POST.
 assert_contains  "PR body declares the machine-generated review class" "not CodeRabbit-reviewable" "$log"
 assert_contains  "PR body says the class is read from the diff shape" "from that diff shape" "$log"
-# The literal trigger phrase must not appear ANYWHERE in the log — not as a
-# comment the script posts, and not inside the body either, where GitHub would
-# read it as the very request the body is telling readers not to make.
 assert_not_contains "graph-publish never emits a CodeRabbit trigger phrase" "@coderabbitai" "$log"
 assert_not_contains "graph-publish posts no comment on open" "pr comment" "$log"
-
-# Test: refresh path — an existing open PR routes to gh pr edit -------------
 
 echo "TEST: refresh path routes to gh pr edit when a PR is already open"
 REPO="$TMP_ROOT/t7-repo"; BARE="$TMP_ROOT/t7-origin.git"
@@ -348,11 +290,6 @@ log=$(cat "$FAKE_GH_LOG")
 assert_contains  "log has 'pr edit 42'" "pr edit 42" "$log"
 assert_not_contains "log has no 'pr create'" "pr create" "$log"
 
-# Test: pr-create failure after a successful push is rc=9, not rc=0 ----------
-# rc=0 must mean "commit + PR", never a silent partial
-# success. The branch must still land on the bare origin even though the
-# command overall reports failure.
-
 echo "TEST: pr-create failure after a successful push exits 9 (branch still pushed)"
 REPO="$TMP_ROOT/t9-repo"; BARE="$TMP_ROOT/t9-origin.git"
 seed_repo "$REPO" "$BARE"
@@ -364,10 +301,6 @@ assert_eq        "pr-create-failure rc=9" "9" "$rc"
 assert_contains  "pr-create-failure message names the branch as still pushed" "still pushed" "$out"
 pushed_content=$(git -C "$BARE" show "refs/heads/chore/graph-publish-t9-repo:graphify-out/graph.json" 2>/dev/null || echo MISSING)
 assert_contains  "branch landed on bare origin despite PR failure" '"id":1' "$pushed_content"
-
-# Test: refuses (rc=11) when GRAPH_REPORT.md is missing but graph.json +
-# manifest.json are present. The report
-# is REQUIRED, never optional (there is no have_report=no code path).
 
 echo "TEST: refuses (rc=11) when GRAPH_REPORT.md is missing though graph.json+manifest.json are present"
 REPO="$TMP_ROOT/t10-repo"; BARE="$TMP_ROOT/t10-origin.git"
@@ -381,23 +314,14 @@ out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --dry-run --n
 assert_eq        "missing-report rc=11" "11" "$rc"
 assert_contains  "missing-report message" "GRAPH_REPORT.md is missing" "$out"
 
-# Test: --base passthrough actually targets the given branch -----------------
-# Publish against a non-default base and confirm the
-# script diffed/branched off THAT ref, not the default `main`.
-
 echo "TEST: --base passthrough diffs/branches off the given ref, not main"
 REPO="$TMP_ROOT/t11-repo"; BARE="$TMP_ROOT/t11-origin.git"
 seed_repo "$REPO" "$BARE"
 (
     cd "$REPO"
-    # develop = same commit as main (no divergence needed): the assertion
-    # below checks WHICH ref the dry-run message names, which is a direct,
-    # unambiguous proof of --base passthrough on its own.
     git branch develop
     git push -q origin develop
     git checkout -q develop
-    # An UNCOMMITTED local change vs whatever develop/main both point at --
-    # this is the "something to publish" a correct --base develop must see.
     echo '{"nodes":[{"id":"local-uncommitted"}],"v":2}' > graphify-out/graph.json
 )
 : > "$FAKE_GH_LOG"
@@ -406,10 +330,6 @@ out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --dry-run --n
 git -C "$REPO" checkout -q main
 assert_eq        "base-passthrough rc=0 (something to publish against develop)" "0" "$rc"
 assert_contains  "base-passthrough dry-run names develop" "against origin/develop" "$out"
-
-# Test: a repo dirname with spaces sanitizes into a valid branch slug --------
-# A branch-hostile corpus name must not reach `git
-# checkout -B` verbatim and fail there with a confusing generic rc=8.
 
 echo "TEST: corpus dirname with spaces sanitizes into a valid branch-name slug"
 REPO="$TMP_ROOT/t12 space repo"; BARE="$TMP_ROOT/t12-origin.git"
@@ -428,31 +348,12 @@ case "$sanitized_branch" in
     *) fail "spaced-corpus branch name has no spaces" "unexpected branch: $sanitized_branch" ;;
 esac
 
-# Test: an interleaved (concurrent) publisher is DETECTED and REJECTED, never
-# silently overwritten. GRAPH_PUBLISH_TEST_RACE_HOOK
-# is a TEST-ONLY seam that runs right after graph-publish.sh records the
-# publish branch's remote OID and BEFORE it checks out/commits/pushes -- here
-# it simulates a concurrent publisher landing on that SAME (not-yet-existing)
-# branch in that exact window, by pushing a commit to it from a separate clone
-# of the same bare origin.
-
 echo "TEST: an interleaved concurrent publisher is detected and rejected (rc=8), not overwritten"
 REPO="$TMP_ROOT/t13-repo"; BARE="$TMP_ROOT/t13-origin.git"
 seed_repo "$REPO" "$BARE"
 ( cd "$REPO" && echo '{"nodes":[{"id":"ours"}],"v":2}' > graphify-out/graph.json )
 RACE_CLONE="$TMP_ROOT/t13-race-clone"
 RACE_BRANCH="chore/graph-publish-t13-repo"
-# The race hook is an EXECUTABLE SCRIPT FILE, and GRAPH_PUBLISH_TEST_RACE_HOOK
-# passes its PATH (the new contract, CR security hardening) -- graph-publish.sh
-# runs that file directly, never eval'ing a string of shell, so a
-# code-injection seam can never sit in a script that pushes with operator
-# credentials. Executing the file forks a CHILD shell, so the `cd` inside it
-# cannot leak into graph-publish.sh's OWN working directory (the old eval form
-# needed an explicit subshell wrap for exactly that reason). Cloned with an
-# explicit `-b main`: seed_repo's `git init --bare` leaves the bare's HEAD at
-# an unborn default branch (master), so a branchless clone checks out NOTHING
-# ("remote HEAD refers to nonexistent ref") and the hook would die writing
-# graphify-out/graph.json into an empty working tree.
 RACE_HOOK_FILE="$TMP_ROOT/t13-race-hook.sh"
 cat > "$RACE_HOOK_FILE" <<RACE_EOF
 #!/usr/bin/env bash
@@ -478,16 +379,12 @@ else
     pass "our stale commit did NOT overwrite the concurrent publisher's"
 fi
 
-# Test: unknown flag is a usage error -----------------------------------------
-
 echo "TEST: unknown flag exits 1"
 REPO="$TMP_ROOT/t8-repo"; BARE="$TMP_ROOT/t8-origin.git"
 seed_repo "$REPO" "$BARE"
 rc=0
 out=$(cd "$REPO" && FORGE=github GH_CMD="$FAKE_GH" bash "$PUBLISH" --bogus-flag 2>&1) || rc=$?
 assert_eq        "usage-error rc=1" "1" "$rc"
-
-# Summary ----------------------------------------------------------------------
 
 echo
 echo "===================================="

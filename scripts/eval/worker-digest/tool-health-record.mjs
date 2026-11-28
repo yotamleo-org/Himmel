@@ -12,24 +12,20 @@ const ratio = (n, d) => num(n) && num(d) && d > 0 ? n / d : null;
 const GUARD = /^denied\/(?!classifier|other$|permission-prompt$)(.+)$/;
 const REASONS = ['rule', 'timeout', 'deadline', 'buffer', 'other'];
 
-// The page's roll-up over exactly one UTC day: window = [day, day].
 export function recordRollup(evals, failures, day, { eligible, chain } = {}) {
   return rollupToolHealth(evals, failures, new URLSearchParams({ since: day }), Date.parse(`${day}T23:59:59.999Z`), {}, { eligible, chain });
 }
 
-// Pooled rate over several days: sum the counts, then divide. Zero or an unknown denominator, or an unknown count, gives null.
 export function poolRate(pairs) {
   if (!pairs.length || pairs.some(([n, d]) => !num(n) || !num(d))) return null;
   return ratio(pairs.reduce((s, [n]) => s + n, 0), pairs.reduce((s, [, d]) => s + d, 0));
 }
 
-// The same over daily records of one series. Only an ok record enters the pool: a partial day is not a count to sum.
 export function poolRecords(records, caseId, numField, denField) {
   const rows = records.filter((r) => r && r.status === 'ok' && r.cases && r.cases[caseId]);
   return poolRate(rows.map((r) => [r.cases[caseId][numField], r.cases[caseId][denField]]));
 }
 
-// rollup: recordRollup's result. Returns the record body, or null when nobody ran that day.
 export function buildRecord(rollup, { day }) {
   if (!rollup || rollup.state !== 'ok') return null;
   const chain = rollup.chain || {}, tools = rollup.tools || [];
@@ -73,7 +69,6 @@ export function buildRecord(rollup, { day }) {
   const a = chain.audit || {};
   return {
     day, status, n: totalKnown ? rollup.totalCalls : null,
-    // What a count MEANS, never the day or a measured count: a changed wiring starts a new series.
     config: { count_definition_version: RECORD_VERSION, day_window: 'utc-day', population: 'all-production-sessions', selection: { model: '', lane: '', role: '', profile: '', team: '' }, denominator_policy: 'option-b-effective-matchers', wiring: rollup.eligible_fingerprint ?? null },
     metrics, cases,
     meta: { day, record_version: RECORD_VERSION, n_is: 'scored tool-call attempts',

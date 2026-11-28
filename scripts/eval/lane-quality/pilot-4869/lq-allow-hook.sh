@@ -9,7 +9,6 @@ set -u
 cmd="$(jq -r '.tool_input.command // empty | select(test("[\u0000-\u001f]") | not)' 2>/dev/null)" || exit 0
 case "$cmd" in "bash "?*) ;; *) exit 0 ;; esac
 p="${cmd#bash }"
-# one plain path: no space, quote, glob, $, ;, &, |, <, >, backtick, newline
 case "$p" in *[!A-Za-z0-9_./+-]*) exit 0 ;; esac
 case "/$p/" in */../*) exit 0 ;; esac
 name="${p##*/}"

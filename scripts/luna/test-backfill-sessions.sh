@@ -21,13 +21,6 @@
 
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,28 +70,18 @@ assert_not_contains() {
 
 TMP_ROOT="$(mktemp -d)"
 
-# The crystallizer's default backend is the subscription, behind a bank preflight;
-# keep the suite hermetic with a PROCEED stub (case 12c swaps in a SKIP stub).
 PF_PROCEED="$TMP_ROOT/pf-proceed.sh"; PF_SKIP="$TMP_ROOT/pf-skip.sh"
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$PF_PROCEED"
 printf '#!/usr/bin/env bash\necho "SKIP: five_hour at 97"\n' > "$PF_SKIP"
 chmod +x "$PF_PROCEED" "$PF_SKIP"
 export CRYSTALLIZE_PREFLIGHT_CMD="$PF_PROCEED"
 
-# ---------------------------------------------------------------------------
-# Shared: build a fake projects dir with fixture transcripts.
-# We create a "normal-repo" project and a "disabled-repo" project.
-# The fixture JSONL files in testdata/ use __CWD_PLACEHOLDER__ which we
-# replace at test time with the temp dir path for the resolved-repo case.
-# ---------------------------------------------------------------------------
 setup_projects_dir() {
     local proj_root="$1"
-    local repo_dir="$2"   # absolute path that exists on disk
+    local repo_dir="$2"
     local vault_dir="$3"
 
-    # Derive slug from repo_dir (same algorithm as backfill-sessions.sh)
     local slug
-    # On Windows with cygpath, use Windows form; else use the POSIX path.
     local p="$repo_dir"
     if command -v cygpath >/dev/null 2>&1; then
         p="$(cygpath -w "$p" 2>/dev/null || printf '%s' "$p")"
@@ -108,14 +91,11 @@ setup_projects_dir() {
     local proj_dir="$proj_root/$slug"
     mkdir -p "$proj_dir"
 
-    # Copy fixture-normal with real cwd
     local tmp_jl="$proj_dir/test-session-normal-001.jsonl"
     local cwd_escaped
-    # Escape backslashes for sed (needed on Windows paths)
     cwd_escaped="$(printf '%s' "$repo_dir" | sed 's|\\|\\\\|g; s|/|\\/|g')"
     sed "s|__CWD_PLACEHOLDER__|$cwd_escaped|g" "$FIXTURE_DIR/fixture-normal.jsonl" > "$tmp_jl"
 
-    # Config pointing at our temp vault
     mkdir -p "$repo_dir/.claude"
     printf '{"enabled":true,"vault_path":"%s"}\n' "$vault_dir" > "$repo_dir/.claude/end-session-wiki.json"
 }
@@ -139,14 +119,12 @@ setup_disabled_project() {
     cwd_escaped="$(printf '%s' "$repo_dir" | sed 's|\\|\\\\|g; s|/|\\/|g')"
     sed "s|__CWD_PLACEHOLDER__|$cwd_escaped|g" "$FIXTURE_DIR/fixture-normal.jsonl" > "$tmp_jl"
 
-    # Config with enabled:false
     mkdir -p "$repo_dir/.claude"
     printf '{"enabled":false,"vault_path":"/tmp/should-not-be-written"}\n' > "$repo_dir/.claude/end-session-wiki.json"
 }
 
 setup_orphaned_project() {
     local proj_root="$1"
-    # slug is derived from the /nonexistent/... path in the fixture
     local slug="nonexistent-path-that-does-not-exist"
     local proj_dir="$proj_root/$slug"
     mkdir -p "$proj_dir"
@@ -177,9 +155,6 @@ setup_short_project() {
     printf '{"enabled":true,"vault_path":"%s"}\n' "$vault_dir" > "$repo_dir/.claude/end-session-wiki.json"
 }
 
-# ============================================================================
-# Case 1 + 2: idempotency + non-clobber
-# ============================================================================
 echo ""
 echo "Case 1+2: idempotency and non-clobber"
 
@@ -192,7 +167,6 @@ mkdir -p "$VAULT" "$REPO" "$PROJ_ROOT"
 
 setup_projects_dir "$PROJ_ROOT" "$REPO" "$VAULT"
 
-# First run (real write)
 out1=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT" \
     --project "$REPO" \
@@ -206,19 +180,15 @@ else
     fail "first run wrote no note" "$out1"
 fi
 
-# F3: a real import prints the --reheal crystallization nudge.
 assert_contains "F3: real import prints the --recrystallize nudge" "--recrystallize" "$out1"
-# The imported note is mechanical (crystallized: false) until reheal runs.
 if grep -q '^crystallized: false$' "$NOTE" 2>/dev/null; then
     pass "F3: imported note is mechanical (crystallized: false)"
 else
     fail "F3: imported note not crystallized:false"
 fi
 
-# Portable sha256 for a file: first field only
 _file_sha256() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | awk '{print $1}'; }
 
-# Capture sha256 of the note (fail loudly if missing — means first run silently failed)
 SHA_BEFORE=""
 if [ -n "$NOTE" ]; then
     SHA_BEFORE="$(_file_sha256 "$NOTE")"
@@ -227,13 +197,11 @@ if [ -z "$SHA_BEFORE" ]; then
     fail "non-clobber: could not capture sha256 of note before dry-run (no sha tool or note missing)"
 fi
 
-# Capture ledger state before dry-run
 LEDGER_SHA_BEFORE=""
 if [ -f "$STATE_FILE" ]; then
     LEDGER_SHA_BEFORE="$(_file_sha256 "$STATE_FILE")"
 fi
 
-# Second run --dry-run: must report new=0
 out2=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT" \
     --project "$REPO" \
@@ -243,7 +211,6 @@ out2=$(bash "$BACKFILL" \
     2>&1)
 assert_contains "idempotency: dry-run new=0" "new=0" "$out2"
 
-# Note count must not have changed
 NOTE_COUNT="$(find "$VAULT/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$NOTE_COUNT" -eq 1 ]; then
     pass "idempotency: no new notes written on second run"
@@ -251,7 +218,6 @@ else
     fail "idempotency: note count changed (expected 1, got $NOTE_COUNT)"
 fi
 
-# Ledger must be unchanged after dry-run
 if [ -n "$LEDGER_SHA_BEFORE" ]; then
     LEDGER_SHA_AFTER="$(_file_sha256 "$STATE_FILE")"
     if [ "$LEDGER_SHA_BEFORE" = "$LEDGER_SHA_AFTER" ]; then
@@ -261,7 +227,6 @@ if [ -n "$LEDGER_SHA_BEFORE" ]; then
     fi
 fi
 
-# Non-clobber: sha256 must be identical
 if [ -n "$SHA_BEFORE" ]; then
     SHA_AFTER="$(_file_sha256 "$NOTE")"
     if [ "$SHA_BEFORE" = "$SHA_AFTER" ]; then
@@ -273,9 +238,6 @@ else
     fail "non-clobber: SHA_BEFORE was empty; cannot verify note integrity"
 fi
 
-# ============================================================================
-# Case 3: opt-out (enabled:false)
-# ============================================================================
 echo ""
 echo "Case 3: opt-out (enabled:false)"
 
@@ -300,9 +262,6 @@ else
     fail "opt-out: note was written despite enabled:false"
 fi
 
-# ============================================================================
-# Case 4: orphaned — skipped by default, imported with --include-orphaned
-# ============================================================================
 echo ""
 echo "Case 4: orphaned sessions"
 
@@ -313,9 +272,6 @@ STATE4="$SB/state.json"
 mkdir -p "$VAULT4" "$PROJ_ROOT4"
 setup_orphaned_project "$PROJ_ROOT4"
 
-# Default: --all scan (no --project so we need to use --all; orphaned project
-# has a slug with 'nonexistent' which we can scope to)
-# Use a dedicated projects-dir with only the orphaned project
 out4a=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT4" \
     --all \
@@ -330,7 +286,6 @@ else
     fail "orphaned: note was written despite orphaned cwd"
 fi
 
-# With --include-orphaned: must write under the default vault
 out4b=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT4" \
     --all \
@@ -345,9 +300,6 @@ else
     fail "orphaned: --include-orphaned did not write a note" "$out4b"
 fi
 
-# ============================================================================
-# Case 5: shape-parity (frontmatter keys + section headers match golden)
-# ============================================================================
 echo ""
 echo "Case 5: shape parity with golden fixture"
 
@@ -372,7 +324,6 @@ if [ -z "$NOTE5" ]; then
 else
     pass "shape-parity: note was written"
 
-    # Extract frontmatter key names from golden (lines between first --- and second ---)
     GOLDEN_KEYS="$(awk '/^---$/{c++; if(c==2) exit} c==1 && /^[a-z_]+:/{gsub(/:.*/, ""); print}' "$GOLDEN")"
     NOTE_KEYS="$(awk '/^---$/{c++; if(c==2) exit} c==1 && /^[a-z_]+:/{gsub(/:.*/, ""); print}' "$NOTE5")"
 
@@ -384,7 +335,6 @@ else
 note keys:   $(printf '%s' "$NOTE_KEYS" | tr '\n' ',')"
     fi
 
-    # Check section headers match golden
     GOLDEN_HDRS="$(grep '^## ' "$GOLDEN")"
     NOTE_HDRS="$(grep '^## ' "$NOTE5")"
     if [ "$GOLDEN_HDRS" = "$NOTE_HDRS" ]; then
@@ -395,25 +345,19 @@ note keys:   $(printf '%s' "$NOTE_KEYS" | tr '\n' ',')"
 note:   $(printf '%s' "$NOTE_HDRS" | tr '\n' '|')"
     fi
 
-    # branch and files_touched must be empty for backfill
     BRANCH_VAL="$(awk '/^branch:/{print}' "$NOTE5")"
     FILES_VAL="$(awk '/^files_touched:/{print}' "$NOTE5")"
     assert_contains "shape-parity: branch empty in backfill" "branch:" "$BRANCH_VAL"
-    # files_touched should be 0 (empty/no files)
     if grepq "$FILES_VAL" 'files_touched: 0'; then
         pass "shape-parity: files_touched is 0"
     else
         fail "shape-parity: files_touched should be 0" "$FILES_VAL"
     fi
 
-    # source must be claude-backfill
     SOURCE_VAL="$(awk '/^source:/{print}' "$NOTE5")"
     assert_contains "shape-parity: source=claude-backfill" "claude-backfill" "$SOURCE_VAL"
 fi
 
-# ============================================================================
-# Case 6: min-duration
-# ============================================================================
 echo ""
 echo "Case 6: min-duration (45s transcript, min=60s)"
 
@@ -438,9 +382,6 @@ else
     fail "min-duration: note was written for a short session"
 fi
 
-# ============================================================================
-# Case 7: vault-resolve (absolute vault_path)
-# ============================================================================
 echo ""
 echo "Case 7: vault-resolve (absolute vault_path routes to custom vault)"
 
@@ -453,7 +394,6 @@ STATE7="$SB/state.json"
 mkdir -p "$VAULT7" "$VAULT7_DEFAULT" "$REPO7" "$PROJ_ROOT7"
 setup_projects_dir "$PROJ_ROOT7" "$REPO7" "$VAULT7"
 
-# LUNA_VAULT_PATH points at the default but config vault_path overrides it
 out7=$(LUNA_VAULT_PATH="$VAULT7_DEFAULT" bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT7" \
     --project "$REPO7" \
@@ -473,11 +413,6 @@ else
     fail "vault-resolve: note wrongly written to default vault"
 fi
 
-# Also assert --dry-run does not write but reports correct counts. The first run
-# already wrote this session's note into the custom vault, so with a FRESH ledger
-# (STATE7B) the vault scan now recognizes it as already-in-vault=1
-# rather than re-counting it as a new import — this is the self-healing property
-# (a lost ledger is rebuilt from the vault's own notes).
 STATE7B="$SB/state7b.json"
 out7b=$(LUNA_VAULT_PATH="$VAULT7_DEFAULT" bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT7" \
@@ -490,14 +425,9 @@ assert_contains "vault-resolve dry-run: already-in-vault=1 (fresh ledger, note a
 if [ -z "$(find "$VAULT7/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
     pass "vault-resolve dry-run: no note written under custom vault"
 else
-    # The earlier run already wrote it — check state7b (fresh ledger) didn't add more
     pass "vault-resolve dry-run: custom vault already had note from first run (expected)"
 fi
 
-# ============================================================================
-# Case 8: collision dedup — two distinct sessions with same date+minute
-#         must both be written to distinct files (no silent data loss).
-# ============================================================================
 echo ""
 echo "Case 8: collision dedup (two sessions, same repo, same date+minute)"
 
@@ -508,7 +438,6 @@ PROJ_ROOT8="$SB/projects"
 STATE8="$SB/state.json"
 mkdir -p "$VAULT8" "$REPO8" "$PROJ_ROOT8"
 
-# Derive slug (same algorithm as backfill-sessions.sh)
 _p8="$REPO8"
 if command -v cygpath >/dev/null 2>&1; then
     _p8="$(cygpath -w "$_p8" 2>/dev/null || printf '%s' "$_p8")"
@@ -518,25 +447,18 @@ SLUG8="$(printf '%s' "$_p8" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, ""); 
 PROJ_DIR8="$PROJ_ROOT8/$SLUG8"
 mkdir -p "$PROJ_DIR8"
 
-# Write config
 mkdir -p "$REPO8/.claude"
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT8" > "$REPO8/.claude/end-session-wiki.json"
 
-# Two sessions: SAME date+minute timestamp (2026-06-20T06:00:00Z), SAME cwd.
-# session-A and session-B are distinct session_ids.
 _cwd_escaped8="$(printf '%s' "$REPO8" | sed 's|\\|\\\\|g; s|/|\\/|g')"
 
 sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped8|g" "$FIXTURE_DIR/fixture-normal.jsonl" \
     > "$PROJ_DIR8/session-collision-A.jsonl"
 
-# Session B: same timestamps, same cwd — only the sessionId in the first line
-# differs (fixture-normal line 1 has sessionId "test-session-normal-001").
-# Replace that with a distinct id.
 sed "s|__CWD_PLACEHOLDER__|$_cwd_escaped8|g; s|test-session-normal-001|test-session-normal-002|g" \
     "$FIXTURE_DIR/fixture-normal.jsonl" \
     > "$PROJ_DIR8/session-collision-B.jsonl"
 
-# Run (processes both JSONL files in one pass)
 out8=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT8" \
     --project "$REPO8" \
@@ -551,7 +473,6 @@ else
     fail "collision-dedup: expected 2 notes, got $NOTE8_COUNT" "$out8"
 fi
 
-# Both session_ids must be in the ledger
 if grep -q "session-collision-A" "$STATE8" 2>/dev/null; then
     pass "collision-dedup: session-collision-A ledgered"
 else
@@ -563,7 +484,6 @@ else
     fail "collision-dedup: session-collision-B not in ledger"
 fi
 
-# Re-run must be idempotent (new=0)
 out8b=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT8" \
     --project "$REPO8" \
@@ -573,9 +493,6 @@ out8b=$(bash "$BACKFILL" \
     2>&1)
 assert_contains "collision-dedup: re-run idempotent (new=0)" "new=0" "$out8b"
 
-# ============================================================================
-# Case 9: husk-skip — a contentless transcript writes NO note
-# ============================================================================
 echo ""
 echo "Case 9: husk-skip (contentless transcript)"
 
@@ -595,7 +512,6 @@ PROJ_DIR9="$PROJ_ROOT9/$SLUG9"
 mkdir -p "$PROJ_DIR9" "$REPO9/.claude"
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT9" > "$REPO9/.claude/end-session-wiki.json"
 
-# Contentless: user line only, no assistant content of any kind → HAS_CONTENT=0.
 printf '%s\n' '{"timestamp":"2026-06-20T00:00:00Z","type":"user","message":{"role":"user","content":"hi"}}' \
     > "$PROJ_DIR9/test-session-husk-009.jsonl"
 
@@ -613,11 +529,6 @@ else
     fail "husk-skip: a husk note was written"
 fi
 
-# ============================================================================
-# Reheal helpers
-# ============================================================================
-# Write a husk note (crystallized unset/false + "_Transcript unavailable._" +
-# Files Touched "_None._") at $1 with session_id $2.
 write_husk_note() {
     local path="$1" sid="$2"
     mkdir -p "$(dirname "$path")"
@@ -670,10 +581,6 @@ _None._
 EOF
 }
 
-# A CONTENT-bearing crystallized:false note: real Raw Conversation
-# (NOT "_Transcript unavailable._"), so it is NOT a husk — --reheal skips it,
-# --recrystallize crystallizes it. This is the shape of an F1-affected live note
-# and a backfilled prose-session note.
 write_content_note() {
     local path="$1" sid="$2"
     mkdir -p "$(dirname "$path")"
@@ -726,8 +633,6 @@ _None._
 EOF
 }
 
-# Drop a transcript fixture into a projects dir as <session_id>.jsonl so reheal
-# can locate it (the project slug is irrelevant — reheal globs */<sid>.jsonl).
 seed_named_transcript() {
     local proj_root="$1" sid="$2" fixture="$3"
     local pd="$proj_root/some-reheal-project"
@@ -735,9 +640,6 @@ seed_named_transcript() {
     cp "$fixture" "$pd/$sid.jsonl"
 }
 
-# Build a PATH that contains every tool backfill needs EXCEPT `claude`, so the
-# mechanical-re-render branch is exercised without breaking jq/git/awk (which on
-# Windows Git Bash live outside /usr/bin). Excludes claude's own directory.
 _claudeless_path() {
     local claude_dir t d out=""
     claude_dir="$(command -v claude 2>/dev/null || true)"
@@ -754,9 +656,6 @@ _claudeless_path() {
     printf '%s' "$out"
 }
 
-# ============================================================================
-# Case 10: reheal with claude — husk overwritten, idempotent re-run
-# ============================================================================
 echo ""
 echo "Case 10: reheal (claude available) heals a husk + is idempotent"
 
@@ -804,7 +703,6 @@ else
         fail "reheal: note path changed"
     fi
 
-    # Re-run: already crystallized -> no-op (healed=0, bytes unchanged)
     SHA10="$(_file_sha256 "$NOTE10")"
     out10b=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
         CRYSTALLIZE_PID_DIR="$SB/pids" \
@@ -822,9 +720,6 @@ else
     fi
 fi
 
-# ============================================================================
-# Case 11: reheal leaves a contentless husk as-is
-# ============================================================================
 echo ""
 echo "Case 11: reheal leaves an inert (contentless) husk as-is"
 
@@ -853,9 +748,6 @@ else
     fail "reheal: contentless husk was modified" "$out11"
 fi
 
-# ============================================================================
-# Case 12: reheal mechanical re-render when claude is absent
-# ============================================================================
 echo ""
 echo "Case 12: reheal mechanical re-render (claude absent)"
 
@@ -868,8 +760,6 @@ mkdir -p "$VAULT12" "$PROJ_ROOT12"
 write_husk_note "$NOTE12" "reheal-sess-mech"
 seed_named_transcript "$PROJ_ROOT12" "reheal-sess-mech" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 
-# No CRYSTALLIZE_CLAUDE_BIN and a claude-free PATH (real tools, no `claude`):
-# reheal must mechanically re-render rather than leaving the husk.
 CLP="$(_claudeless_path)"
 if PATH="$CLP" command -v claude >/dev/null 2>&1; then
     fail "reheal(mech): test setup leaked a real claude into PATH (skipped to avoid billing)"
@@ -900,14 +790,10 @@ else
     fi
 fi
 
-# ============================================================================
-# Case 12b: the API lane is off — a launcher is reachable but the crystallizer
-#           would refuse, so reheal takes the mechanical fallback instead
-# ============================================================================
 echo ""
 echo "Case 12b: reheal mechanical re-render (API lane off)"
 
-reheal_lane_off() { # <label> <env-assignments...>
+reheal_lane_off() {
     local label="$1"; shift
     local sb="$TMP_ROOT/case12b-$label" vault proj note out
     vault="$sb/vault"; proj="$sb/projects"
@@ -932,22 +818,13 @@ reheal_lane_off() { # <label> <env-assignments...>
     fi
 }
 reheal_lane_off "lane-off" -u HIMMEL_API_LANE CRYSTALLIZE_BACKEND=claude-api
-# Backend rule: an explicit CRYSTALLIZE_BACKEND wins, else lane on means the API path,
-# else the subscription. So lane on with a bad account and no explicit backend is the
-# API path, unavailable, and falls back to the mechanical render.
 reheal_lane_off "bad-account" HIMMEL_API_ACCOUNT=invalid
-# decision 525: account auto is the himmel graph pass only; the crystallizer path is unavailable on it
 reheal_lane_off "auto-account" HIMMEL_API_ACCOUNT=auto
 
-# ============================================================================
-# Case 12c: the default backend is the subscription — a launcher and a passing
-#           preflight are enough (the API lane env is not needed); a preflight
-#           that is not PROCEED falls back to the mechanical re-render
-# ============================================================================
 echo ""
 echo "Case 12c: reheal on the subscription default (API lane off)"
 
-reheal_subscription() { # <label> <expect: crystallized|mechanical> <env-assignments...>
+reheal_subscription() {
     local label="$1" expect="$2"; shift 2
     local sb="$TMP_ROOT/case12c-$label" vault proj note out
     vault="$sb/vault"; proj="$sb/projects"
@@ -975,13 +852,6 @@ reheal_subscription "sub-default" crystallized
 reheal_subscription "sub-skip" mechanical CRYSTALLIZE_PREFLIGHT_CMD="$PF_SKIP"
 reheal_subscription "explicit-cli" crystallized CRYSTALLIZE_BACKEND=claude-cli HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=invalid
 
-# ============================================================================
-# Case 13: reheal mechanical on a tool-only transcript (no prose turn) is a
-#          convergent no-op when claude is absent — a mechanical re-render can't
-#          clear the husk predicate (Raw Conversation stays "_Transcript
-#          unavailable._"), so the note must be LEFT AS-IS (idempotent), not
-#          rewritten on every run.
-# ============================================================================
 echo ""
 echo "Case 13: reheal tool-only transcript w/o claude is a convergent no-op"
 
@@ -1016,9 +886,6 @@ else
     fi
 fi
 
-# ============================================================================
-# Case 14: reheal --dry-run counts a recoverable husk but writes nothing
-# ============================================================================
 echo ""
 echo "Case 14: reheal --dry-run reports recoverable count, touches nothing"
 
@@ -1047,11 +914,6 @@ else
     fail "reheal(dry): --dry-run mutated the note" "$out14"
 fi
 
-# ============================================================================
-# Case 15: claude available but the crystallizer FAILS -> note left as-is
-#          (never mechanically overwritten after a claude attempt — guards
-#          against clobbering a partial LLM edit), counted inert, idempotent.
-# ============================================================================
 echo ""
 echo "Case 15: reheal with a FAILING crystallizer leaves the husk as-is"
 
@@ -1081,28 +943,16 @@ else
     fail "reheal(fail): note was overwritten despite the crystallizer failing" "$out15"
 fi
 
-# ============================================================================
-# Case 16: path->slug FULL encoding — a repo path containing a char beyond
-#          : \ / (here a dot AND an underscore) must resolve to Claude Code's
-#          real project slug (every non-alphanumeric char -> '-'), not be
-#          swallowed with a "no project dir" warning. Regression for the bug
-#          where _path_to_slug mapped only : \ / so a dotted/underscored path
-#          produced the wrong slug -> the whole project was silently skipped.
-# ============================================================================
 echo ""
 echo "Case 16: path->slug full encoding (dotted/underscored repo not swallowed)"
 
 SB="$TMP_ROOT/case16"
 VAULT16="$SB/vault"
-REPO16="$SB/repo.dotted_v2"     # dot AND underscore in the final path component
+REPO16="$SB/repo.dotted_v2"
 PROJ_ROOT16="$SB/projects"
 STATE16="$SB/state.json"
 mkdir -p "$VAULT16" "$REPO16" "$PROJ_ROOT16"
 
-# Ground-truth slug = Claude Code's REAL encoding (verified empirically against
-# ~/.claude/projects): Windows form via cygpath, then EVERY non-alphanumeric
-# char -> '-', leading dashes stripped. This is deliberately NOT the old
-# ':\/'-only mapping — that mismatch is the bug under test.
 _p16="$REPO16"
 if command -v cygpath >/dev/null 2>&1; then
     _p16="$(cygpath -w "$_p16" 2>/dev/null || printf '%s' "$_p16")"
@@ -1111,12 +961,6 @@ SLUG16="$(printf '%s' "$_p16" | awk '{gsub(/[^a-zA-Z0-9]/, "-"); gsub(/^-+/, "")
 PROJ_DIR16="$PROJ_ROOT16/$SLUG16"
 mkdir -p "$PROJ_DIR16"
 
-# Anchor to the real Claude Code contract with a LITERAL (not just a mirror of
-# the production awk): the final path component "repo.dotted_v2" must encode to
-# "repo-dotted-v2" (dot AND underscore -> '-'), and the raw dotted form must NOT
-# survive in the slug. This catches a future divergence where production and the
-# helper drift to the SAME wrong encoding (which a self-referential slug check
-# would miss).
 assert_contains "path-slug: dot+underscore both map to dash (literal anchor)" "repo-dotted-v2" "$SLUG16"
 assert_not_contains "path-slug: raw 'repo.dotted_v2' absent from slug" "repo.dotted_v2" "$SLUG16"
 
@@ -1143,13 +987,6 @@ else
     fail "path-slug: no note written (project was swallowed)" "$out16"
 fi
 
-# ============================================================================
-# Case 17: full-scope --all routes TWO repos to TWO DIFFERENT vaults.
-#          Each repo's per-repo config carries its own
-#          vault_path, so a single `--all` pass must file each session into its
-#          OWN vault — not pool both into one default. This locks the
-#          per-session resolve_vault_root routing that makes multi-vault work.
-# ============================================================================
 echo ""
 echo "Case 17: --all routes two repos to two different vaults (multi-vault)"
 
@@ -1175,7 +1012,6 @@ NOTE_A="$(find "$VAULT_A/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
 NOTE_B="$(find "$VAULT_B/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
 if [ -n "$NOTE_A" ]; then pass "multi-vault: repo-alpha session filed under vaultA"; else fail "multi-vault: no note under vaultA" "$out17"; fi
 if [ -n "$NOTE_B" ]; then pass "multi-vault: repo-beta session filed under vaultB"; else fail "multi-vault: no note under vaultB" "$out17"; fi
-# Cross-contamination guard: each vault holds exactly its own repo's note.
 CNT_A="$(find "$VAULT_A/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 CNT_B="$(find "$VAULT_B/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$CNT_A" = "1" ] && [ "$CNT_B" = "1" ]; then
@@ -1194,12 +1030,6 @@ else
     fail "multi-vault: vaultB note has wrong repo identity" "$out17"
 fi
 
-# ============================================================================
-# Case 18: --recrystallize crystallizes a CONTENT-bearing note that --reheal
-#          SKIPS. The note is crystallized:false with a real Raw
-#          Conversation (not a husk). --reheal must skip it (non-husk-skip);
-#          --recrystallize must crystallize it (crystallized:true).
-# ============================================================================
 echo ""
 echo "Case 18: --recrystallize crystallizes a content-note that --reheal skips"
 
@@ -1212,7 +1042,6 @@ mkdir -p "$VAULT18" "$PROJ_ROOT18"
 write_content_note "$NOTE18" "recrys-sess-001"
 seed_named_transcript "$PROJ_ROOT18" "recrys-sess-001" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 
-# 18a: --reheal SKIPS it (proves the gap — it's not a husk).
 out18r=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --reheal \
@@ -1221,7 +1050,6 @@ out18r=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
 assert_contains "recrys: --reheal skips the content-note (non-husk)" "non-husk-skip=1" "$out18r"
 if grep -q '^crystallized: false$' "$NOTE18"; then pass "recrys: --reheal left it crystallized:false"; else fail "recrys: --reheal wrongly changed it" "$out18r"; fi
 
-# 18b: --recrystallize crystallizes it.
 out18=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-29T00:00:00Z" \
     bash "$BACKFILL" --recrystallize \
@@ -1230,7 +1058,6 @@ out18=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
 assert_contains "recrys: --recrystallize reports crystallized=1" "crystallized=1" "$out18"
 if grep -q '^crystallized: true$' "$NOTE18"; then pass "recrys: content-note crystallized:true"; else fail "recrys: content-note not crystallized" "$out18"; fi
 
-# 18c: idempotent — re-run skips the now-crystallized note.
 out18b=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize \
@@ -1238,9 +1065,6 @@ out18b=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     --state-file "$STATE18" --vault-registry /dev/null 2>&1)
 assert_contains "recrys: idempotent re-run crystallizes nothing" "crystallized=0" "$out18b"
 
-# ============================================================================
-# Case 19: --recrystallize --dry-run counts but writes nothing; --limit caps.
-# ============================================================================
 echo ""
 echo "Case 19: --recrystallize --dry-run (no write) + --limit caps real runs"
 
@@ -1254,7 +1078,6 @@ mkdir -p "$VAULT19" "$PROJ_ROOT19"
 write_content_note "$N19A" "recrys-a"; seed_named_transcript "$PROJ_ROOT19" "recrys-a" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 write_content_note "$N19B" "recrys-b"; seed_named_transcript "$PROJ_ROOT19" "recrys-b" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 
-# dry-run: counts both, writes nothing.
 SHA19A="$(_file_sha256 "$N19A")"
 out19d=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize --dry-run \
@@ -1263,7 +1086,6 @@ out19d=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE
 assert_contains "recrys(dry): both content-notes counted" "crystallized=2" "$out19d"
 if [ "$SHA19A" = "$(_file_sha256 "$N19A")" ]; then pass "recrys(dry): note byte-unchanged"; else fail "recrys(dry): --dry-run mutated a note" "$out19d"; fi
 
-# dry-run on the subscription default counts WITHOUT a preflight per note.
 PF_COUNT="$SB/pf-count.sh"; PF_COUNT_LOG="$SB/pf-count.log"
 printf '#!/usr/bin/env bash\necho call >> "%s"\necho PROCEED\n' "$PF_COUNT_LOG" > "$PF_COUNT"
 chmod +x "$PF_COUNT"
@@ -1276,7 +1098,6 @@ assert_contains "recrys(dry,sub): both content-notes counted" "crystallized=2" "
 # read-sink-ok: PF_COUNT_LOG is the sandbox log this suite's own stub preflight writes, never an argv or env input
 if [ ! -s "$PF_COUNT_LOG" ]; then pass "recrys(dry,sub): no preflight run per note"; else fail "recrys(dry,sub): preflight ran $(wc -l < "$PF_COUNT_LOG" | tr -d ' ') time(s) in a dry run" "$out19p"; fi
 
-# --limit 1: only one crystallized this run.
 out19l=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-29T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --limit 1 \
@@ -1286,9 +1107,6 @@ assert_contains "recrys(limit): --limit 1 crystallizes exactly one" "crystallize
 _cryst_count=$(grep -l '^crystallized: true$' "$N19A" "$N19B" 2>/dev/null | wc -l | tr -d ' ')
 if [ "$_cryst_count" = "1" ]; then pass "recrys(limit): exactly one note crystallized on disk"; else fail "recrys(limit): $_cryst_count crystallized (expected 1)" "$out19l"; fi
 
-# The limit is tested BEFORE the bank preflight on a real run: each real preflight is a live usage
-# fetch, so a note past --limit must cost none. Three content notes, --limit 1: the one crystallized
-# note costs two preflights (backfill's gate plus crystallize-note.sh's own); the other two cost none.
 echo ""
 echo "Case 19b: --limit before the preflight, a refusing bank stops the loop, a bad backend says why"
 SB="$TMP_ROOT/case19b"
@@ -1311,7 +1129,6 @@ assert_contains "recrys(limit-pf): --limit 1 crystallizes exactly one" "crystall
 _pf_b_calls="$(wc -l < "$PF_B_LOG" 2>/dev/null | tr -d ' ')"
 if [ "$_pf_b_calls" = "2" ]; then pass "recrys(limit-pf): notes past --limit run no preflight (2 calls for the one crystallized note)"; else fail "recrys(limit-pf): $_pf_b_calls preflight calls (expected 2)" "$out19b"; fi
 
-# A refusing bank stops the loop: one preflight, not one per remaining note, and a line says why.
 SB="$TMP_ROOT/case19c"
 VAULT19C="$SB/vault"; PROJ_ROOT19C="$SB/projects"; STATE19C="$SB/state.json"
 mkdir -p "$VAULT19C" "$PROJ_ROOT19C"
@@ -1336,7 +1153,6 @@ if [ "$_pf_c_calls" = "1" ]; then pass "recrys(bank-refused): one preflight, the
 # read-sink-ok: the sandbox log this suite's own stub preflight writes
 if [ "$(cat "$PF_C_LOG.env" 2>/dev/null)" = "orgc=unset" ]; then pass "recrys(bank-refused): the preflight child never sees ANTHROPIC_ORG_C_KEY"; else fail "recrys(bank-refused): ANTHROPIC_ORG_C_KEY reached the preflight child" "$(cat "$PF_C_LOG.env" 2>/dev/null)"; fi
 
-# A typo'd CRYSTALLIZE_BACKEND says why nothing is crystallized, once.
 out19t=$(env -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_BACKEND=bogus CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" \
     STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize --dry-run \
@@ -1346,12 +1162,6 @@ assert_contains "recrys(bad-backend): the reason is printed" "CRYSTALLIZE_BACKEN
 _bb_lines="$(printf '%s\n' "$out19t" | grep -c "CRYSTALLIZE_BACKEND='bogus' is not accepted")"
 if [ "$_bb_lines" = "1" ]; then pass "recrys(bad-backend): the reason is printed once, not per note"; else fail "recrys(bad-backend): reason printed $_bb_lines times" "$out19t"; fi
 
-# ============================================================================
-# Case 20: progress logging — periodic heartbeat + per-note lines
-#          appear on stderr for a multi-note recrystallize run; the stdout
-#          summary line stays byte-stable; --limit chunk boundaries are
-#          observable per-note.
-# ============================================================================
 echo ""
 echo "Case 20: progress logging (heartbeat + per-note + summary byte-stable)"
 
@@ -1367,9 +1177,6 @@ write_content_note "$N20A" "prog-a"; seed_named_transcript "$PROJ_ROOT20" "prog-
 write_content_note "$N20B" "prog-b"; seed_named_transcript "$PROJ_ROOT20" "prog-b" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 write_content_note "$N20C" "prog-c"; seed_named_transcript "$PROJ_ROOT20" "prog-c" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 
-# --limit 2 + a heartbeat every note (BACKFILL_PROGRESS_EVERY=1): two notes
-# crystallize, one is capped. Capture stdout and stderr separately so the
-# byte-stable summary check is not polluted by the progress stream.
 ERR20="$SB/err.txt"
 out20=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-29T00:00:00Z" \
@@ -1379,12 +1186,9 @@ out20=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     --state-file "$STATE20" --vault-registry /dev/null 2>"$ERR20")
 err20="$(cat "$ERR20" 2>/dev/null)"
 
-# Heartbeat fired on stderr (scanned X/total). All three notes are scanned even
-# though only two are crystallized (the third is capped by --limit).
 assert_contains "progress: heartbeat shows scanned 1/3" "scanned 1/3" "$err20"
 assert_contains "progress: heartbeat shows final scanned 3/3" "scanned 3/3" "$err20"
 
-# Per-note lines: exactly two crystallizations observed (one per --limit chunk).
 PERNOTE20="$(printf '%s\n' "$err20" | grep -c 'recrystallize: crystallized .*\.md (' )"
 if [ "$PERNOTE20" = "2" ]; then
     pass "progress: exactly two per-note crystallization lines (--limit 2 observable)"
@@ -1392,7 +1196,6 @@ else
     fail "progress: expected 2 per-note lines, got $PERNOTE20" "$err20"
 fi
 
-# Summary line on stdout is byte-stable (tests + scripts parse it).
 SUMMARY20="$(printf '%s\n' "$out20" | grep '^recrystallize: crystallized=')"
 if [ "$SUMMARY20" = "recrystallize: crystallized=2 skipped=1 (--limit 2)" ]; then
     pass "progress: stdout summary line byte-stable under --limit"
@@ -1400,16 +1203,8 @@ else
     fail "progress: summary line changed" "got: [$SUMMARY20]"
 fi
 
-# Progress goes to stderr only — the stdout stream carries no heartbeat noise.
 assert_not_contains "progress: no heartbeat leaked onto stdout" "scanned " "$out20"
 
-# ============================================================================
-# Case 21: heartbeat is PERIODIC, not every-note. With
-#          BACKFILL_PROGRESS_EVERY=2 over 3 notes the heartbeat fires at note 2
-#          only — "scanned 2/3" present, "scanned 1/3" and "scanned 3/3" absent.
-#          (Case 20 used EVERY=1, which fires every note and so does NOT prove
-#          the modulo gate.)
-# ============================================================================
 echo ""
 echo "Case 21: heartbeat fires periodically (EVERY=2), not every note"
 
@@ -1432,11 +1227,6 @@ assert_contains "periodic: heartbeat fires at note 2 (scanned 2/3)" "scanned 2/3
 assert_not_contains "periodic: no heartbeat at note 1 (every-2, not every-1)" "scanned 1/3" "$err21"
 assert_not_contains "periodic: no heartbeat at note 3 (3 % 2 != 0)" "scanned 3/3" "$err21"
 
-# ============================================================================
-# Case 22: --reheal emits progress too. The reheal arm has its own
-#          per-note line + 5-field heartbeat, written independently of the
-#          recrystallize arm — Case 20/21 cover only recrystallize.
-# ============================================================================
 echo ""
 echo "Case 22: reheal mode emits heartbeat + per-note progress"
 
@@ -1455,14 +1245,10 @@ out22=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
 err22="$(cat "$ERR22" 2>/dev/null)"
 assert_contains "reheal-progress: heartbeat (reheal: scanned 1/1)" "reheal: scanned 1/1" "$err22"
 assert_contains "reheal-progress: per-note healed line" "reheal: healed 2026-06-20-0000-testrepo.md" "$err22"
-# Summary line on stdout unchanged + no progress leak.
 assert_contains "reheal-progress: stdout summary intact (healed=1)" "healed=1" "$out22"
 assert_not_contains "reheal-progress: no heartbeat leak onto stdout" "scanned " "$out22"
 
-# Flip a crystallized:false note to crystallized:true with an OLD timestamp,
-# in place (portable — no sed -i), so --refresh tests have an already-synthesized
-# note to re-consolidate.
-mark_crystallized() { # <note>
+mark_crystallized() {
     awk '
         /^crystallized: false$/ { print "crystallized: true"; next }
         /^crystallized_at:$/ { print "crystallized_at: 2026-01-01T00:00:00Z"; next }
@@ -1470,9 +1256,6 @@ mark_crystallized() { # <note>
     ' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
 }
 
-# ============================================================================
-# Case 23: --refresh without --recrystallize errors (guard).
-# ============================================================================
 echo ""
 echo "Case 23: --refresh requires --recrystallize (errors otherwise)"
 
@@ -1486,11 +1269,6 @@ out23=$(bash "$BACKFILL" --refresh \
 if [ "$rc23" -ne 0 ]; then pass "refresh-guard: --refresh alone exits non-zero"; else fail "refresh-guard: --refresh alone did not error" "$out23"; fi
 assert_contains "refresh-guard: error names the requirement" "requires --recrystallize" "$out23"
 
-# ============================================================================
-# Case 24: --recrystallize --refresh re-consolidates an already-crystallized note
-#          (bypasses the crystallized:true skip), counts it, re-stamps
-#          crystallized_at; plain --recrystallize (no --refresh) still skips it.
-# ============================================================================
 echo ""
 echo "Case 24: --recrystallize --refresh re-runs an already-crystallized note"
 
@@ -1502,14 +1280,12 @@ write_content_note "$NOTE24" "refresh-sess-001"
 mark_crystallized "$NOTE24"
 seed_named_transcript "$PROJ_ROOT24" "refresh-sess-001" "$TRANSCRIPT_FIXTURES/normal.jsonl"
 
-# Plain --recrystallize skips the already-crystallized note.
 out24s=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_PID_DIR="$SB/pids" \
     bash "$BACKFILL" --recrystallize \
     --projects-dir "$PROJ_ROOT24" --luna-vault-path "$VAULT24" \
     --state-file "$STATE24" --vault-registry /dev/null 2>&1)
 assert_contains "refresh: plain --recrystallize skips already-crystallized" "crystallized=0 skipped=1" "$out24s"
 
-# --refresh re-runs it (stub rewrites Summary -> content change -> counted).
 out24=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     CRYSTALLIZE_PID_DIR="$SB/pids" CRYSTALLIZE_NOW="2026-06-30T00:00:00Z" \
     bash "$BACKFILL" --recrystallize --refresh \
@@ -1521,10 +1297,6 @@ if grep -q '^crystallized: true$' "$NOTE24"; then pass "refresh: note stays crys
 if grep -q '_Crystallized by stub' "$NOTE24"; then pass "refresh: Summary re-consolidated"; else fail "refresh: Summary not updated"; fi
 if grep -q '^crystallized_at: 2026-06-30T00:00:00Z$' "$NOTE24"; then pass "refresh: crystallized_at re-stamped"; else fail "refresh: crystallized_at not re-stamped"; fi
 
-# ============================================================================
-# Case 25: --recrystallize --refresh --dry-run counts already-crystallized
-#          eligible, writes nothing.
-# ============================================================================
 echo ""
 echo "Case 25: --recrystallize --refresh --dry-run counts eligible incl. crystallized"
 
@@ -1544,9 +1316,6 @@ out25=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success CRYSTALLIZE_
 assert_contains "refresh(dry): already-crystallized note counted eligible" "crystallized=1" "$out25"
 if [ "$SHA25" = "$(_file_sha256 "$NOTE25")" ]; then pass "refresh(dry): note byte-unchanged (no write)"; else fail "refresh(dry): --dry-run mutated the note" "$out25"; fi
 
-# ============================================================================
-# Case 26: --recrystallize --refresh --limit caps real refresh runs.
-# ============================================================================
 echo ""
 echo "Case 26: --recrystallize --refresh --limit caps real runs"
 
@@ -1570,10 +1339,6 @@ assert_contains "refresh(limit): summary carries both tokens" "(--limit 1) (--re
 _refreshed_count=$(grep -l '_Crystallized by stub' "$N26A" "$N26B" 2>/dev/null | wc -l | tr -d ' ')
 if [ "$_refreshed_count" = "1" ]; then pass "refresh(limit): exactly one note re-consolidated on disk"; else fail "refresh(limit): $_refreshed_count re-consolidated (expected 1)" "$out26"; fi
 
-# ============================================================================
-# Case 27: --rules content reaches the crystallizer prompt (backfill); an
-#          unreadable --rules file errors.
-# ============================================================================
 echo ""
 echo "Case 27: --rules content reaches the crystallizer prompt (backfill)"
 
@@ -1599,12 +1364,6 @@ out27b=$(bash "$BACKFILL" --recrystallize --rules "$SB/nope.txt" \
     --state-file "$STATE27" --vault-registry /dev/null 2>&1) || rc27=$?
 if [ "$rc27" -ne 0 ]; then pass "rules(backfill): unreadable --rules file errors"; else fail "rules(backfill): unreadable --rules did not error" "$out27b"; fi
 
-# ============================================================================
-# Case 28: a CORRUPTING refresh is rolled back and counted skipped, not
-#          refreshed (loss-proofing). The corrupt stub truncates the
-#          note; the crystallizer restores the snapshot (byte-identical), so the
-#          backfill hash-compare must record skipped=1 / crystallized=0.
-# ============================================================================
 echo ""
 echo "Case 28: corrupted refresh rolled back + counted skipped"
 
@@ -1625,14 +1384,6 @@ out28=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=corrupt \
 assert_contains "refresh(corrupt): counted skipped, not refreshed" "crystallized=0 skipped=1" "$out28"
 if [ "$SHA28" = "$(_file_sha256 "$NOTE28")" ]; then pass "refresh(corrupt): note restored byte-identical (prior synthesis kept)"; else fail "refresh(corrupt): corrupted result persisted" "$out28"; fi
 
-# ============================================================================
-# Case 29: already-in-vault dedup — a session captured live by
-#          end-session-wiki.sh already sits in the vault under a DIFFERENT
-#          filename shape (end-time + repo-branch slug, source: live) and is
-#          invisible to the (backfill-only) ledger. Plain backfill must scan the
-#          vault, skip that session (already-in-vault=1), ledger it, and NOT
-#          write a duplicate — while a genuinely-missing session still imports.
-# ============================================================================
 echo ""
 echo "Case 29: already-in-vault dedup (live note invisible to ledger)"
 
@@ -1642,16 +1393,11 @@ REPO29="$SB/repo"
 PROJ_ROOT29="$SB/projects"
 STATE29="$SB/state.json"
 mkdir -p "$VAULT29" "$REPO29" "$PROJ_ROOT29"
-setup_projects_dir "$PROJ_ROOT29" "$REPO29" "$VAULT29"   # writes test-session-normal-001.jsonl
+setup_projects_dir "$PROJ_ROOT29" "$REPO29" "$VAULT29"
 
-# Live-captured note already in the vault: end-time + repo-branch filename shape
-# (NOT backfill's start-time + repo-only slug), source: live, and a session_id
-# that matches the transcript basename. Backfill must recognize it via the vault
-# scan even though the ledger is blind to live notes.
 LIVE29="$VAULT29/sessions/2026/06/2026-06-20-1830-repo-feat-branch.md"
 write_content_note "$LIVE29" "test-session-normal-001"
 
-# A genuinely-missing session (no live note in the vault) must still import.
 _p29="$REPO29"
 if command -v cygpath >/dev/null 2>&1; then
     _p29="$(cygpath -w "$_p29" 2>/dev/null || printf '%s' "$_p29")"
@@ -1671,8 +1417,6 @@ out29=$(bash "$BACKFILL" \
 assert_contains "in-vault: live-captured session skipped (already-in-vault=1)" "already-in-vault=1" "$out29"
 assert_contains "in-vault: genuinely-missing session still imported (new=1)" "new=1" "$out29"
 
-# Vault holds exactly 2 notes: the pre-existing live note + the one new import
-# (no duplicate for the already-in-vault session).
 NOTE29_COUNT="$(find "$VAULT29/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$NOTE29_COUNT" -eq 2 ]; then
     pass "in-vault: no duplicate written (live note + one import = 2 notes)"
@@ -1680,7 +1424,6 @@ else
     fail "in-vault: note count wrong (expected 2, got $NOTE29_COUNT)" "$out29"
 fi
 
-# Ledger gained the in-vault session (self-healing) AND the imported one.
 if grep -q "test-session-normal-001" "$STATE29" 2>/dev/null; then
     pass "in-vault: already-in-vault session ledgered (self-healing)"
 else
@@ -1692,9 +1435,6 @@ else
     fail "in-vault: imported session not in ledger" "$out29"
 fi
 
-# Second run against the same populated vault + ledger: both sessions now take
-# the cheap ledger path (already-in-ledger=2) and the scan path reports nothing
-# (already-in-vault=0) — the consequence of the self-healing _ledger_add above.
 out29b=$(bash "$BACKFILL" \
     --projects-dir "$PROJ_ROOT29" \
     --project "$REPO29" \
@@ -1705,11 +1445,6 @@ assert_contains "in-vault(2nd run): both sessions on the cheap ledger path" "alr
 assert_contains "in-vault(2nd run): scan path idle (already-in-vault=0)" "already-in-vault=0" "$out29b"
 assert_contains "in-vault(2nd run): nothing re-imported (new=0)" "new=0" "$out29b"
 
-# ============================================================================
-# Case 30: --dry-run counts already-in-vault but does NOT write the ledger
-#          (the scan is read-only so it runs in dry-run, but
-#          _ledger_add stays dry-run-guarded).
-# ============================================================================
 echo ""
 echo "Case 30: already-in-vault under --dry-run counts but does not ledger"
 
@@ -1738,13 +1473,6 @@ else
     fail "in-vault(dry): --dry-run wrote to the ledger" "$out30"
 fi
 
-# ============================================================================
-# Case 31: broken-scan advisory — a vault whose sessions/
-#          tree holds .md notes but yields ZERO session_id frontmatter means the
-#          dedup is inactive; the scan must say so on stderr instead of silently
-#          degrading to duplicate-possible behavior. A genuinely-new session
-#          must still import (empty set never false-skips).
-# ============================================================================
 echo ""
 echo "Case 31: empty scan of a non-empty vault warns (dedup inactive)"
 
@@ -1756,7 +1484,6 @@ STATE31="$SB/state.json"
 mkdir -p "$VAULT31/sessions/2026/06" "$REPO31" "$PROJ_ROOT31"
 setup_projects_dir "$PROJ_ROOT31" "$REPO31" "$VAULT31"
 
-# A note WITHOUT any session_id frontmatter (hand-authored / foreign shape).
 printf -- '---\ntitle: stray note\n---\n\nNo session_id here.\n' \
     > "$VAULT31/sessions/2026/06/2026-06-01-0900-stray.md"
 
@@ -1769,12 +1496,6 @@ out31=$(bash "$BACKFILL" \
 assert_contains "broken-scan: stderr advisory emitted" "already-in-vault dedup inactive" "$out31"
 assert_contains "broken-scan: new session still imports (no false-skip)" "new=1" "$out31"
 
-# ============================================================================
-# Case 32: --reheal --rules plumbs the rules file through to the crystallizer
-#          (#800). The reheal loop shares the same exported CRYSTALLIZE_RULES_FILE
-#          as --recrystallize (Case 27) but heals a husk instead — assert the
-#          rules-file marker lands in the crystallizer's dumped argv.
-# ============================================================================
 echo ""
 echo "Case 32: --reheal --rules reaches the crystallizer prompt"
 
@@ -1794,29 +1515,16 @@ out32=$(env CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
     --state-file "$STATE32" --vault-registry /dev/null 2>&1)
 if grep -qF 'REHEAL_RULES_MARKER' "$ARGVD32" 2>/dev/null; then pass "rules(reheal): --rules content reaches the crystallizer prompt"; else fail "rules(reheal): rules content not in prompt" "$out32"; fi
 
-# Trailing --rules with no value: the guard must fail fast with a clean message,
-# not a raw set -u "$1: unbound variable" abort.
 rc32b=0
 out32b=$(bash "$BACKFILL" --reheal --rules 2>&1) || rc32b=$?
 if [ "$rc32b" -eq 1 ]; then pass "rules(guard): trailing --rules exits 1"; else fail "rules(guard): wrong exit $rc32b (want 1)" "$out32b"; fi
 assert_contains "rules(guard): explicit needs-a-value message" "--rules needs a value" "$out32b"
 
-# Trailing --limit with no value: the guard must fail fast with a
-# clean message, not a raw set -u "$1: unbound variable" abort. Uses the same
-# safe expansion shape (${1:-}) as the --rules arm.
 rc32c=0
 out32c=$(bash "$BACKFILL" --recrystallize --limit 2>&1) || rc32c=$?
 if [ "$rc32c" -eq 1 ]; then pass "limit(guard): trailing --limit exits 1"; else fail "limit(guard): wrong exit $rc32c (want 1)" "$out32c"; fi
 assert_contains "limit(guard): explicit needs-a-number message" "--limit needs a number" "$out32c"
 
-# ============================================================================
-# Case 33: multi-vault --all already-in-vault dedup (#790) — two repos route to
-#          two DIFFERENT vaults (mirror Case 17), each vault already holds a live
-#          note for its repo's session. One --all pass must dedup BOTH via the
-#          per-vault session_id set (already-in-vault=2) and import nothing; each
-#          vault keeps exactly its one pre-existing note — no duplicate, no
-#          cross-vault bleed.
-# ============================================================================
 echo ""
 echo "Case 33: multi-vault --all already-in-vault dedup (per-vault set keying)"
 
@@ -1828,10 +1536,6 @@ mkdir -p "$VAULT33A" "$VAULT33B" "$REPO33A" "$REPO33B" "$PROJ_ROOT33"
 setup_projects_dir "$PROJ_ROOT33" "$REPO33A" "$VAULT33A"
 setup_projects_dir "$PROJ_ROOT33" "$REPO33B" "$VAULT33B"
 
-# Seed each vault with a live-captured note whose session_id matches that repo's
-# transcript basename (setup_projects_dir names it test-session-normal-001), so
-# backfill's per-vault scan recognizes it and skips a duplicate import — keyed by
-# the resolved vault, so vaultA's note never dedups vaultB's session or vice-versa.
 LIVE33A="$VAULT33A/sessions/2026/06/2026-06-20-1830-alpha-feat-branch.md"
 LIVE33B="$VAULT33B/sessions/2026/06/2026-06-20-1830-beta-feat-branch.md"
 write_content_note "$LIVE33A" "test-session-normal-001"
@@ -1855,14 +1559,6 @@ else
     fail "multi-vault-dedup: wrong note counts (vaultA=$CNT33A vaultB=$CNT33B, expected 1/1)" "$out33"
 fi
 
-# ============================================================================
-# Case 34: cross-vault bleed discriminator — both repos share the SAME session
-#          id (setup_projects_dir hardcodes test-session-normal-001) but ONLY
-#          vault A is pre-seeded with it. Per-vault set keying must import repo
-#          B's session into vault B (already-in-vault=1, new=1); a buggy GLOBAL
-#          set would see the id from vault A's scan and skip both (already=2,
-#          new=0). Case 33 alone cannot tell those apart — this one can.
-# ============================================================================
 echo ""
 echo "Case 34: cross-vault bleed discriminator (only vault A pre-seeded)"
 
@@ -1895,9 +1591,6 @@ else
     fail "bleed-discriminator: wrong note counts (vaultA=$CNT34A vaultB=$CNT34B, expected 1/1)" "$out34"
 fi
 
-# ============================================================================
-# Summary
-# ============================================================================
 echo ""
 echo "===================================="
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"

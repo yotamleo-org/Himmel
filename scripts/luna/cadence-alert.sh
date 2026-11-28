@@ -49,22 +49,13 @@ dedupe_dir="${CADENCE_ALERT_DEDUPE_DIR:-$state/cadence-alert-sent}"
 send_cmd="${CADENCE_ALERT_SEND_CMD:-$_here/vault-stall-alert.sh}"
 send_failed_mark="${CADENCE_ALERT_SEND_FAILED_MARK:-$state/cadence-alert-send-failed}"
 
-# The default sender needs bun (~/.bun/bin), which cron's minimal PATH lacks: without it
-# every cadence alert from a runner that did not pin the arm-time PATH failed to send.
 # shellcheck source=../lib/resolve-bun.sh
 [ -n "${HOME:-}" ] && . "$_here/../lib/resolve-bun.sh" 2>/dev/null && prefer_bun_on_path
 
-# A worker or reason becomes part of a sentinel filename: keep it to safe bytes.
-# No `.` survives, so `<worker>.<reason>` splits unambiguously and `clear a`
-# cannot match worker `a.b`'s sentinels.
 _slug() { printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_'; }
-# A reason can run to thousands of characters, past the 255-byte file-name limit:
-# the sentinel carries a fixed-length hash of it instead.
 _hash() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null || cksum; } | cut -d' ' -f1 | cut -c1-16; }
 
-# Writes the sentinel only after a delivered send, so a failed send retries the
-# DM on the next failure; an unwritable sentinel still counts as delivered.
-send_then_mark() { # <sentinel> <message> <kind>
+send_then_mark() {
     HIMMEL_ALERT_KIND="$3" "$send_cmd" "$2" || return $?
     : > "$1" 2>/dev/null \
         || echo "cadence-alert: could not record dedupe sentinel $1" >&2
@@ -74,13 +65,9 @@ case "${1:-}" in
     fail)
         worker="${2:-unknown}" reason="${3:-unknown}" log="${4:-}"
         send_rc=0
-        # A qmd-reindex rc 5 (embed incomplete) quotes the runner's own one-line
-        # summary: the remaining hash count and the last provider error.
         if [ -z "${5:-}" ] && [ "$worker" = qmd-reindex ] && [ "$reason" = rc-5 ]; then
             qmd_state="${CADENCE_ALERT_QMD_STATE:-$(dirname "${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/qmd/index.sqlite}}")/reindex-state}"
             qmd_sum="$(sed -n 's/^summary=//p' "$qmd_state" 2>/dev/null | head -1)"
-            # Only an rc-5 record describes this failure: the default index's
-            # state after a clean run (or a failed named-index run) is not it.
             [ "$(sed -n 's/^rc=//p' "$qmd_state" 2>/dev/null | head -1)" = 5 ] || qmd_sum=""
             if [ -n "$qmd_sum" ]; then
                 set -- "$1" "$2" "$3" "${4:-}" "$qmd_sum" "${6:-bash scripts/luna/qmd-reindex.sh}"
@@ -92,10 +79,6 @@ case "${1:-}" in
         printf '%s %s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$worker" "$reason" "$log" >> "$alert_file" \
             || echo "cadence-alert: could not append to $alert_file" >&2
         sentinel="$dedupe_dir/$(_slug "$worker").$(_hash "$reason")"
-        # The sentinel is written only AFTER a delivered send: an unwritable
-        # dedupe dir, a failed send or an interrupted one never suppresses the
-        # next alert. Two concurrent failures of one worker could both send; one
-        # runner per worker per night makes that a harmless double DM at worst.
         if [ ! -e "$sentinel" ]; then
             mark_rc=0
             send_then_mark "$sentinel" "$worker: $reason. Cause: $cause. Do: $todo. Log: $log" "cadence:$(_slug "$worker")" || mark_rc=$?

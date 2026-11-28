@@ -5,7 +5,6 @@
 # Provenance record: this ran once (2026-05-26) and is not idempotent.
 set -e
 
-# Re-running files a duplicate of every ticket, so it needs an explicit opt-in.
 if [ "${FILE_CLIPPER_TICKETS_RERUN:-}" != 1 ]; then
   echo "file-clipper-tickets: already ran on 2026-05-26; a re-run duplicates every ticket (set FILE_CLIPPER_TICKETS_RERUN=1 to proceed)" >&2
   exit 1
@@ -15,8 +14,6 @@ cd "$(dirname "$0")/../.."
 
 mkfile=$(mktemp)
 
-# Invoke the jira CLI as node + path (the global `jira` shim points at an
-# unrelated package). Wrapped in a function so word-splitting is correct.
 JIRA_run() {
   node scripts/jira/dist/index.js "$@"
 }

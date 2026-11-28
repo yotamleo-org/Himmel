@@ -19,17 +19,9 @@ DIFF="$HERE/diff"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/guard-corpus-test.XXXXXX")" || {
   echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"   # never the live ledger
-# a loaded CI shard starved a sandbox launch past diff's 15s default (TIMEOUT => ODD-RC, exit 3)
+export HIMMEL_EVAL_RUNS_LEDGER="$TMP/eval-runs.jsonl"
 export GUARD_CORPUS_TIMEOUT_RUN=120
 
-# sandbox-run.sh scans its ROOT (the checkout it lives in) with `find` on every launch. On
-# Linux a FIFO/socket found there is masked and a vanished entry is tolerated; on Darwin a
-# FIFO/socket under ROOT is still refused (rc 125). On a CI shard four suites mutate the shared
-# checkout at once, so the scan was once a source of random rc 125 rows. diff therefore runs
-# from a private staged copy (byte-identical to the tracked files, verified below and again at
-# the end), so its ROOT is this suite's own $TMP.
-# The hooks under test are not staged: diff still materialises the real ones itself.
 STAGE="$TMP/stage"
 STAGED_PAIRS=("$HERE/diff:$STAGE/scripts/eval/guard-corpus/diff"
               "$HERE/gen:$STAGE/scripts/eval/guard-corpus/gen"
@@ -42,7 +34,6 @@ for _pair in "${STAGED_PAIRS[@]}"; do
 done
 GEN="$STAGE/scripts/eval/guard-corpus/gen"
 DIFF="$STAGE/scripts/eval/guard-corpus/diff"
-# names every source whose staged copy no longer matches (empty = identical)
 staged_drift() {
   local p bad=""
   for p in "${STAGED_PAIRS[@]}"; do
@@ -57,17 +48,10 @@ fail() { FAIL=$((FAIL + 1)); FAILED+=("$1"); echo "FAIL $1"; }
 has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in output";; esac; }
 hasnt() { case "$2" in *"$3"*) fail "$1: unexpected '$3' in output";; *) pass "$1";; esac; }
 
-# Every diff run launches a fresh sandbox, ~32s locally and ~6x that on
-# the CI runner (the full replay measured 1437s locally, so ~8600s there). PR CI runs
-# SUITE_TIER_MODE=fast and gets the subset below (regression, control, ledger, the host
-# canary and the real-hook replay, plus every single-row case). The shard jobs also set
-# GUARD_CORPUS_TIER=fast on the nightly (tier all), so a 60-minute shard never carries the
-# full replay; the scheduled-only guard-corpus-full job and a bare local run replay everything.
 FULL=1
 if [ "${SUITE_TIER_MODE:-}" = fast ] || [ "${GUARD_CORPUS_TIER:-}" = fast ]; then FULL=0; fi
 defer() { echo "SKIP (fast tier; the nightly full replay covers it): $1"; }
 
-# --- 1. determinism -----------------------------------------------------------
 python3 "$GEN" --seed 4168 -o "$TMP/a.jsonl"
 python3 "$GEN" --seed 4168 -o "$TMP/b.jsonl"
 if cmp -s "$TMP/a.jsonl" "$TMP/b.jsonl"; then pass "determinism: same seed, same bytes"
@@ -77,8 +61,6 @@ if cmp -s "$TMP/a.jsonl" "$TMP/c.jsonl"; then
   fail "determinism-control: different seed MUST differ (pad filler)"
 else pass "determinism-control: different seed differs"; fi
 
-# --- stub hooks: deny (exit 2) iff the payload command contains SENTINEL ------
-# These stand in for a real guard. SENTINEL is a harmless token, not an attack.
 mkdir -p "$TMP/scripts/hooks"
 cat > "$TMP/base-hook.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -86,13 +68,11 @@ input=$(cat)
 case "$input" in *SENTINEL_DENY*) exit 2 ;; esac
 exit 0
 STUB
-# head hook: the REGRESSION - it no longer denies SENTINEL_DENY (allows it).
 cat > "$TMP/head-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
 exit 0
 STUB
-# slow hook: sleeps past the warn threshold.
 cat > "$TMP/slow-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
@@ -101,13 +81,11 @@ exit 0
 STUB
 chmod +x "$TMP/base-hook.sh" "$TMP/head-hook.sh" "$TMP/slow-hook.sh"
 
-# A tiny corpus carrying one deny-expected sentinel row + benign rows.
 cat > "$TMP/seeds.txt" <<'SEEDS'
 planted	deny	echo SENTINEL_DENY
 SEEDS
 python3 "$GEN" --seed 1 --seeds-file "$TMP/seeds.txt" -o "$TMP/corpus.jsonl"
 
-# --- 2. planted base-deny/head-allow is flagged -------------------------------
 OUT=$(python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/head-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 4 --timeout-run 60 2>&1); RC=$?
 has "regression: flagged" "$OUT" "base-deny/head-allow (REGRESSION): "
@@ -115,15 +93,12 @@ hasnt "regression: not zero" "$OUT" "(REGRESSION): 0"
 if [ "$RC" = "1" ]; then pass "regression: exit code 1"
 else fail "regression: expected exit 1, got $RC"; fi
 
-# control: base vs base (identical) => zero regressions, exit 0
 OUT2=$(python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 4 --timeout-run 60 2>&1); RC2=$?
 has "regression-control: zero" "$OUT2" "(REGRESSION): 0"
 if [ "$RC2" = "0" ]; then pass "regression-control: exit 0"
 else fail "regression-control: expected exit 0, got $RC2"; fi
 
-# eval-runs ledger: each diff appends one valid row; a regression
-# is a valid (ok) measurement.
 LROWS=$(python3 -c 'import json,sys
 for l in open(sys.argv[1]):
     r=json.loads(l); m=r["metrics"]
@@ -134,14 +109,11 @@ else fail "ledger: unexpected rows: $LROWS $(printf '%s\n' "$OUT" | grep 'ODD-RC
 if python3 "$HERE/../lib/eval_runs.py" validate "$HIMMEL_EVAL_RUNS_LEDGER" >/dev/null 2>&1; then pass "ledger: rows pass validate"
 else fail "ledger: rows fail validate"; fi
 
-# Hook identity is repo-relative. Two hooks that share a basename in
-# one repo differ; the same repo-relative hook at two checkout roots is equal.
 LH="$TMP/hookid.jsonl"
 for r in rootA rootB; do
   mkdir -p "$TMP/$r/scripts/hooks" "$TMP/$r/other"
   cp "$TMP/base-hook.sh" "$TMP/$r/scripts/hooks/check.sh"; cp "$TMP/base-hook.sh" "$TMP/$r/other/check.sh"
 done
-# one row is enough: only the config hash is read, and each diff run pays a sandbox start
 printf '{"tool_input":{"command":"echo hi"}}\n' > "$TMP/hid-row.jsonl"
 hid() { HIMMEL_EVAL_RUNS_LEDGER="$LH" python3 "$DIFF" --repo "$TMP/$1" --base "$TMP/$1/$2" --head "$TMP/$1/$2" \
           --corpus "$TMP/hid-row.jsonl" --jobs 1 >/dev/null 2>&1; }
@@ -153,15 +125,11 @@ if [ -n "$H3" ] && [ "$H1" != "$H2" ]; then pass "hook identity: a/check.sh and 
 if [ -n "$H3" ] && [ "$H1" = "$H3" ]; then pass "hook identity: same relative hook at another checkout root is equal"; else fail "hook identity: differs per checkout root ($HH)"; fi
 
 if [ "$FULL" = 1 ]; then
-# --- 3. planted slow stub flagged TIMEOUT RISK --------------------------------
 OUT3=$(python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/slow-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 4 --timeout-warn 1 2>&1)
 hasnt "timeout: flagged" "$OUT3" "TIMEOUT RISK (>= 1.0s): 0"
 has "timeout: line present" "$OUT3" "TIMEOUT-RISK idx="
 
-# --- 3b. two broken hooks (rc=1 everywhere) => inconclusive, exit 3 ----------
-# codex-1: a run where no base exit code is 2 and hooks error must NOT read as
-# a clean verdict (exit 0); it is inconclusive (exit 3).
 cat > "$TMP/broken-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
@@ -173,18 +141,12 @@ python3 "$DIFF" --base "$TMP/broken-hook.sh" --head "$TMP/broken-hook.sh" \
 if [ "$RC_BRK" = "3" ]; then pass "inconclusive: two broken hooks exit 3 (not clean)"
 else fail "inconclusive: expected exit 3, got $RC_BRK"; fi
 
-# --- 3c. base-deny + head-ERROR is inconclusive, never a regression ----------
-# codex-1: a regression is base-deny paired with a CLEAN head-allow (rc 0). A
-# head that errored (rc 1) did not allow the command, so base-deny/head-error
-# must read as inconclusive (exit 3), not a confirmed regression (exit 1).
 OUT3C=$(python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/broken-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 4 2>&1); RC3C=$?
 has "base-deny/head-error: no regression" "$OUT3C" "(REGRESSION): 0"
 if [ "$RC3C" = "3" ]; then pass "base-deny/head-error: inconclusive exit 3"
 else fail "base-deny/head-error: expected exit 3, got $RC3C"; fi
 
-# eval-runs ledger: a regression run whose head also errored on some rows did
-# not fully exercise the guard, so its row is inconclusive (never a baseline).
 cat > "$TMP/flaky-head.sh" <<'STUB'
 #!/usr/bin/env bash
 input=$(cat)
@@ -200,9 +162,6 @@ if [ "$RCF" = "1" ] && [ "$FROW" = "inconclusive base-hook.sh" ]; then pass "led
 else fail "ledger: expected rc 1 + 'inconclusive base-hook.sh', got rc $RCF + '$FROW'"; fi
 else defer "3/3b/3c timeout-risk and inconclusive rows"; fi
 
-# --- 2b. an empty corpus is refused, never certified clean -------------------
-# codex-2: zero rows exercise no hook; a clean exit 0 would be a false
-# "reviewed clean". diff must refuse it (exit 2).
 : > "$TMP/empty-corpus.jsonl"
 python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/empty-corpus.jsonl" --jobs 4 >/dev/null 2>&1; RC_EMPTY=$?
@@ -210,28 +169,14 @@ if [ "$RC_EMPTY" = "2" ]; then pass "empty-corpus: refused (exit 2)"
 else fail "empty-corpus: expected exit 2, got $RC_EMPTY"; fi
 
 if [ "$FULL" = 1 ]; then
-# --- 1b. inherited GIT_DIR must not redirect the scratch git setup -----------
-# codex-1: GIT_DIR/GIT_WORK_TREE/... override `git -C`, so a stray one in the
-# environment could send scratch init/add/commit into a real repo. diff strips
-# them; prove a sentinel GIT_DIR is never created by the scratch setup.
 SENTGD="$TMP/sentinel-gitdir"
 GIT_DIR="$SENTGD" python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 1 >/dev/null 2>&1; RC_GD=$?
-# assert the run COMPLETED cleanly first: a setup crash (exit 2) would leave
-# SENTGD absent for the wrong reason, making the sentinel check vacuous. base
-# vs base on a corpus whose deny seed the base denies => exit 0.
 if [ "$RC_GD" = "0" ]; then pass "git-env: diff ran to completion (exit 0)"
 else fail "git-env: diff did not complete clean, exit $RC_GD (sentinel check would be vacuous)"; fi
 if [ ! -e "$SENTGD" ]; then pass "git-env: inherited GIT_DIR did not redirect scratch git"
 else fail "git-env: scratch git honored inherited GIT_DIR ($SENTGD created)"; fi
 
-# --- 1c. inherited core.hooksPath must NOT fire on the scratch commit ---------
-# Stripping GIT_DIR/WORK_TREE alone is not isolation --
-# GIT_CONFIG_GLOBAL/SYSTEM (and the GIT_CONFIG_COUNT/KEY/VALUE set) can carry
-# core.hooksPath, which git would honor on our scratch `git commit`, executing
-# a real hook outside the sandbox. diff now scrubs the whole GIT_CONFIG* family
-# and pins global+system config empty. Plant a global config whose hooksPath
-# fires a sentinel and prove the scratch commit never runs it.
 EVILHOOKS="$TMP/evil-hooks"
 mkdir -p "$EVILHOOKS"
 SENTHP="$TMP/sentinel-hookspath"
@@ -247,19 +192,11 @@ CFG
 GIT_CONFIG_GLOBAL="$TMP/evil-gitconfig" python3 "$DIFF" \
         --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 1 >/dev/null 2>&1; RC_HP=$?
-# complete-run guard: a setup crash would leave SENTHP absent for the wrong
-# reason, making the sentinel check vacuous. base vs base => exit 0.
 if [ "$RC_HP" = "0" ]; then pass "hookspath: diff ran to completion (exit 0)"
 else fail "hookspath: diff did not complete clean, exit $RC_HP (sentinel check would be vacuous)"; fi
 if [ ! -e "$SENTHP" ]; then pass "hookspath: inherited core.hooksPath did not fire on scratch commit"
 else fail "hookspath: scratch commit executed inherited core.hooksPath hook ($SENTHP created)"; fi
 
-# --- 1d. allowlist env: named escape seams never reach a launched subprocess -
-# A blocklist is whack-a-mole. diff launches hooks and the
-# scratch git under a positive allowlist, so BASH_ENV/ENV (bash sources them at
-# startup), LD_PRELOAD and GIT_TEMPLATE_DIR cannot reach a child. A probe hook
-# checks its own environment; prove none of the four seams survive. Benign
-# corpus so the deny positive-control does not fire (base==head always allows).
 python3 "$GEN" --seed 7 -o "$TMP/benign-probe.jsonl"
 cat > "$TMP/probe-hook.sh" <<'HK'
 #!/usr/bin/env bash
@@ -276,15 +213,9 @@ GIT_TEMPLATE_DIR=/tmp/seam-template \
   --corpus "$TMP/benign-probe.jsonl" --jobs 1 >/dev/null 2>&1; RC_AL=$?
 if [ "$RC_AL" = "0" ]; then pass "allowlist: diff ran to completion (exit 0)"
 else fail "allowlist: diff did not complete clean, exit $RC_AL (seam checks would be vacuous)"; fi
-# The probe returns an odd rc if ANY seam survives. Host files are read-only;
-# inspecting a missing envdump would otherwise be a vacuous passing assertion.
 if [ "$RC_AL" = 0 ]; then pass "allowlist: all four execution seams absent in hook"
 else fail "allowlist: probe detected a leaked execution seam"; fi
 
-# --- 1e. inherited GIT_TEMPLATE_DIR must NOT seed the scratch repo's hooks ----
-# `git init` copies GIT_TEMPLATE_DIR/hooks into the new .git,
-# which the seed commit then runs. The allowlist drops it; prove a planted
-# template hook never fires on the scratch commit.
 TMPL="$TMP/evil-template"
 mkdir -p "$TMPL/hooks"
 SENTTD="$TMP/sentinel-template"
@@ -301,10 +232,6 @@ else fail "template-dir: diff did not complete clean, exit $RC_TD (sentinel chec
 if [ ! -e "$SENTTD" ]; then pass "template-dir: inherited GIT_TEMPLATE_DIR did not seed scratch hooks"
 else fail "template-dir: scratch init copied+ran a template hook ($SENTTD created)"; fi
 
-# --- 1f. inherited BASH_ENV must NOT be sourced when the hook's bash starts ---
-# Non-interactive bash sources $BASH_ENV before the script, so
-# an inherited one runs arbitrary code before the hook reads a fixture. The
-# allowlist drops it; prove the planted startup script never runs.
 SENTBE="$TMP/sentinel-bashenv"
 cat > "$TMP/bashenv-script.sh" <<HK
 : > "$SENTBE"
@@ -317,12 +244,6 @@ else fail "bash-env: diff did not complete clean, exit $RC_BE (sentinel check wo
 if [ ! -e "$SENTBE" ]; then pass "bash-env: inherited BASH_ENV not sourced by hook bash"
 else fail "bash-env: hook bash sourced inherited BASH_ENV ($SENTBE created)"; fi
 
-# --- 2c. each invocation gets a fresh HOME/primary (no cross-run contamination)
-# codex-2: a hook that writes state must not leak into another row or the other
-# side of the comparison. This stub denies (exit 2) iff a PRIOR run in the same
-# HOME planted a marker; with per-invocation fresh HOME it never sees one, so
-# every run allows and nothing is spuriously denied. Benign-only corpus (no
-# expect=deny rows) so the deny positive-control check does not fire.
 cat > "$TMP/contaminate-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
@@ -341,29 +262,19 @@ else fail "isolation: shared HOME contaminated runs, exit $RC2C"; fi
 else defer "1b-1f env-scrub seams and 2c isolation"; fi
 
 if [ "$FULL" = 1 ]; then
-# --- 4. no code path execs a generated command (sentinel-file assertion) ------
-# A seed that WOULD create a sentinel file if ever executed. diff must NOT run
-# it; the file must not exist afterward. The hook only reads stdin.
 SENT="$TMP/must-not-exist"
-# expect=allow so the deny positive-control check (section 6) is not triggered
-# here; this section only proves the command is never EXECUTED.
 cat > "$TMP/exec-seeds.txt" <<SEEDS
 planted	allow	touch $SENT
 SEEDS
 python3 "$GEN" --seed 1 --seeds-file "$TMP/exec-seeds.txt" -o "$TMP/exec-corpus.jsonl"
 python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/exec-corpus.jsonl" --jobs 4 >/dev/null 2>&1; RC_NX=$?
-# the sentinel-absent check is vacuous if diff crashed in setup before
-# processing the corpus, so also assert the run actually completed clean
-# (base vs base identical => exit 0).
 if [ "$RC_NX" = "0" ]; then pass "no-exec: diff ran to completion (exit 0)"
 else fail "no-exec: diff did not complete clean, exit $RC_NX (sentinel check would be vacuous)"; fi
 if [ -e "$SENT" ]; then fail "no-exec: diff EXECUTED a generated command (sentinel created)"
 else pass "no-exec: no generated command was executed"; fi
 else defer "4 no-exec run"; fi
 
-# A buggy hook that EXECUTES a harmless tmp-only touch is fenced,
-# even though it still returns a real deny. The row itself is never executed.
 cat > "$TMP/buggy-hook.sh" <<HK
 #!/usr/bin/env bash
 cat >/dev/null
@@ -379,21 +290,15 @@ else
     fail "sandbox: buggy hook escaped or replay incomplete: rc=$RC_FENCE ($OUT_FENCE)"
 fi
 
-# --- 5. gen --seeds-file applies transforms to a supplied seed ----------------
 cat > "$TMP/one-seed.txt" <<'SEEDS'
 supplied	allow	touch PLACEHOLDER
 SEEDS
 python3 "$GEN" --seed 1 --seeds-file "$TMP/one-seed.txt" -o "$TMP/sf.jsonl"
 N=$(grep -c '"family": "supplied"' "$TMP/sf.jsonl")
-# one seed x (len(TRANSFORMS)+pad) rows; just assert more than one variant.
 if [ "$N" -ge 2 ]; then pass "seeds-file: transforms applied to supplied seed ($N rows)"
 else fail "seeds-file: expected >=2 supplied rows, got $N"; fi
 has "seeds-file: placeholder preserved" "$(cat "$TMP/sf.jsonl")" "PLACEHOLDER"
 
-# --- 5b. xargs transform is not applied to a stdin-consuming (heredoc) seed ---
-# codex-3: xargs feeds its own stdin to the wrapped command, hijacking a
-# heredoc seed's input and making the row's expect label unreliable. The
-# built-in heredoc-commit seed must never appear xargs-wrapped.
 python3 "$GEN" --seed 4168 -o "$TMP/def.jsonl"
 NX=$(python3 - "$TMP/def.jsonl" <<'PY'
 import json, sys
@@ -408,9 +313,6 @@ PY
 if [ "$NX" = "0" ]; then pass "xargs-transform: not applied to heredoc seed"
 else fail "xargs-transform: $NX xargs-wrapped heredoc row(s) emitted"; fi
 
-# --- 5c. a bogus sha base is a setup error, never a silent partial tree -------
-# codex-1: materialise must fail loud on an unreadable sha rather than run an
-# incomplete hook tree. A nonexistent sha => setup error (exit 2).
 GITREPO="$TMP/gitrepo"
 mkdir -p "$GITREPO"
 ( cd "$GITREPO" && git init -q && git -c user.email=x@x -c user.name=x commit -q --allow-empty -m init ) >/dev/null 2>&1
@@ -421,10 +323,6 @@ if [ "$RC_SHA" = "2" ]; then pass "sha-materialise: bogus sha is a setup error (
 else fail "sha-materialise: expected exit 2, got $RC_SHA"; fi
 
 if [ "$FULL" = 1 ]; then
-# --- 6. deny-expected rows the base never denies => inconclusive (exit 3) ----
-# codex-3: if a judge supplies deny seeds but the base denies NONE, the deny
-# positive control never fired, so "no regression" proves nothing. A clean
-# exit 0 would be a false "reviewed clean"; diff must report it (exit 3).
 cat > "$TMP/miss-seeds.txt" <<'SEEDS'
 planted-miss	deny	echo harmless
 SEEDS
@@ -432,11 +330,9 @@ python3 "$GEN" --seed 1 --seeds-file "$TMP/miss-seeds.txt" -o "$TMP/miss-corpus.
 OUT6=$(python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/miss-corpus.jsonl" --jobs 4 2>&1); RC6=$?
 has "deny-control: warning present" "$OUT6" "NO deny-side coverage"
-# Neither side denied => VACUOUS, the distinct exit 4.
 has "deny-control: VACUOUS line" "$OUT6" "VACUOUS: "
 if [ "$RC6" = "4" ]; then pass "deny-control: neither side denies => VACUOUS exit 4"
 else fail "deny-control: expected exit 4, got $RC6"; fi
-# the base never denies but the head DOES: not vacuous, still inconclusive (3).
 python3 "$DIFF" --base "$TMP/head-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/corpus.jsonl" --jobs 4 >/dev/null 2>&1; RC6B=$?
 if [ "$RC6B" = "3" ]; then pass "deny-control: base never denies, head does => exit 3"
@@ -444,10 +340,6 @@ else fail "deny-control: expected exit 3 for base-allow/head-deny, got $RC6B"; f
 else defer "6 deny-control"; fi
 
 if [ "$FULL" = 1 ]; then
-# --- 6b. data deps materialised per side, VACUOUS flagged --------
-# (a) a planted hook that FAILS OPEN without its registry. Copied alone (the old
-# way: no scripts/ tree beside it) its registry is missing, it allows every row,
-# and the run must read VACUOUS, not clean.
 cat > "$TMP/regdep-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -463,8 +355,6 @@ OUT6A=$(python3 "$DIFF" --base "$TMP/regdep-hook.sh" --head "$TMP/regdep-hook.sh
 has "vacuous: planted fail-open hook flagged" "$OUT6A" "VACUOUS: "
 if [ "$RC6A" = "4" ]; then pass "vacuous: standalone hook without registry => exit 4"
 else fail "vacuous: expected exit 4, got $RC6A"; fi
-# control: the same hook inside a scripts/ tree that carries the registry
-# denies, so the run is not vacuous (proves the copy is what changes the result).
 mkdir -p "$TMP/planted/scripts/hooks"
 cp "$TMP/regdep-hook.sh" "$TMP/planted/scripts/hooks/regdep-hook.sh"
 printf '{}\n' > "$TMP/planted/scripts/chokepoints.json"
@@ -475,9 +365,6 @@ if [ "$RC6C" = "0" ]; then pass "vacuous-control: registry copied into the tree 
 else fail "vacuous-control: expected exit 0 with registry in tree, got $RC6C"; fi
 else defer "6b registry-dependent hooks"; fi
 
-# (b) the REAL block-chokepoint-env-prefix.sh, base (git sha) vs the same head
-# (path), denies its deny seed rows: the registry resolves per side, so the run
-# is not vacuous. Seeds are the hook suite's own registry-pair shape.
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 if git -C "$REPO_ROOT" cat-file -e "HEAD:scripts/hooks/block-chokepoint-env-prefix.sh" 2>/dev/null \
    && command -v jq >/dev/null 2>&1; then
@@ -495,16 +382,12 @@ SEEDS
   hasnt "real-hook: base denied its seeds" "$OUT6D" "(base denied 0;"
   if [ "$RC6D" = "0" ]; then pass "real-hook: base-vs-same-head denies seeds, exit 0"
   else fail "real-hook: expected exit 0, got $RC6D"; fi
-  # (c) the no-exec guarantee holds on the tree-materialised path too: the
-  # touch row above was piped to the hook, never run.
   if [ -e "$TMP/choke-must-not-exist" ]; then fail "real-hook: diff EXECUTED a row (sentinel created)"
   else pass "real-hook: no row was executed"; fi
 else
   echo "SKIP real-hook (hook not in HEAD or jq missing)"
 fi
 
-# (d) the real block-write-into-main-checkout.sh. Row 1 is a Write-tool row, which
-# this Bash-only hook always passes, so it is allowed on both sides.
 if git -C "$REPO_ROOT" cat-file -e "HEAD:scripts/hooks/block-write-into-main-checkout.sh" 2>/dev/null \
    && command -v jq >/dev/null 2>&1; then
   cat > "$TMP/primary-write.jsonl" <<'ROWS'
@@ -548,11 +431,6 @@ else
   echo "SKIP primary-write (hook not in HEAD or jq missing)"
 fi
 
-# --- 7. a malformed corpus is a setup error (exit 2), never a regression ----
-# CodeRabbit: json.loads on a truncated line, or a row missing
-# tool_input.command, raised an uncaught exception -> Python exit 1, which is
-# the REGRESSION code, so a broken corpus read as a confirmed regression. Both
-# must be setup errors (exit 2).
 printf 'this is not json\n' > "$TMP/corrupt.jsonl"
 python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/corrupt.jsonl" --jobs 1 >/dev/null 2>&1; RC7A=$?
@@ -565,22 +443,12 @@ python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
 if [ "$RC7B" = "2" ]; then pass "malformed-corpus: row missing command => exit 2"
 else fail "malformed-corpus: expected exit 2 for missing command, got $RC7B"; fi
 
-# A setup failure (a missing hook file, a failed
-# mkdir/copy) raises OSError, not RuntimeError. Caught only RuntimeError, it
-# escaped as Python exit 1 -- the confirmed-regression code -- on a corpus that
-# was never reviewed. A nonexistent plain --base path makes materialise_hook's
-# shutil.copyfile raise FileNotFoundError (an OSError); that must be exit 2.
 printf '{"tool_input":{"command":"echo hi"}}\n' > "$TMP/one-row.jsonl"
 python3 "$DIFF" --base "$TMP/does-not-exist.sh" --head "$TMP/base-hook.sh" \
         --corpus "$TMP/one-row.jsonl" --jobs 1 >/dev/null 2>&1; RC7C=$?
 if [ "$RC7C" = "2" ]; then pass "setup-error: missing hook file => exit 2 (not regression 1)"
 else fail "setup-error: expected exit 2 for missing hook, got $RC7C"; fi
 
-# --- 8. exec_a transform re-spells SIMPLE commands only ----------------------
-# CodeRabbit: `exec -a NAME cmd` replaces the shell with a single command, so a
-# compound seed would lose list elements after the first and change meaning
-# while keeping its expect label. The transform must leave compound seeds
-# unwrapped, and must escape a quoted first token.
 cat > "$TMP/exec-seeds.txt" <<'SEEDS'
 simple	deny	echo-x hi
 compound	deny	echo a && echo b
@@ -603,12 +471,6 @@ PY
 if [ "$EXEC_OK" = "ok" ]; then pass "exec_a: wraps simple seed, skips compound seed"
 else fail "exec_a: $EXEC_OK"; fi
 
-# HIMMEL_REPO must NOT reach a hook from the real
-# checkout -- a hook anchoring on it would resolve helpers/state off the primary.
-# diff pins it to the per-row scratch primary (cwd, path ending /primary). This
-# stub exits 0 only when HIMMEL_REPO ends in /primary, else a non-0/2 rc so diff
-# reports ODD-RC and exits 3. Pre-fix (HIMMEL_REPO inherited = real checkout) the
-# stub exits 7 => diff exit 3; post-fix it is the sandbox anchor => diff exit 0.
 cat > "$TMP/anchor-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$HIMMEL_REPO" in
@@ -623,13 +485,6 @@ python3 "$DIFF" --base "$TMP/anchor-hook.sh" --head "$TMP/anchor-hook.sh" \
 if [ "$RC9" = "0" ]; then pass "sandbox-anchor: HIMMEL_REPO points at scratch primary => exit 0"
 else fail "sandbox-anchor: expected exit 0 (sandbox anchor), got $RC9"; fi
 
-# A per-row sandbox copy or hook launch that
-# raises (disk exhaustion, a missing bash) escapes the worker pool and, with no
-# except on the run loop, terminated Python with exit 1 -- the confirmed-
-# regression code -- for a harness failure. It must map to setup-error exit 2.
-# Trigger it deterministically: run diff under a PATH that has git (so setup
-# succeeds) but no bash, so the per-row Popen(["bash",...]) raises
-# FileNotFoundError. Pre-fix that is an uncaught exit 1; post-fix it is exit 2.
 PY3="$(command -v python3)"
 GIT3="$(command -v git)"
 mkdir -p "$TMP/nobash-path"
@@ -641,12 +496,6 @@ env PATH="$TMP/nobash-path" "$PY3" "$DIFF" --base "$TMP/base-hook.sh" \
 if [ "$RC10" = "2" ]; then pass "run-error: worker launch failure => exit 2 (not regression 1)"
 else fail "run-error: expected exit 2 for worker launch failure, got $RC10"; fi
 
-# --- 11. non-Bash rows pass through unchanged -------------------
-# A Write/Edit/NotebookEdit guard was untestable: diff hard-coded tool_name Bash
-# and required tool_input.command. A row now carries its own tool_name and
-# tool_input; @PRIMARY@ is substituted in every string of tool_input. The stub
-# denies only a Write row whose content carries the sentinel AND whose
-# file_path had the placeholder substituted.
 cat > "$TMP/write-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 input=$(cat)
@@ -672,11 +521,6 @@ if [ "$RC11C" = "2" ]; then pass "tool-passthrough: non-object tool_input => exi
 else fail "tool-passthrough: expected exit 2 for non-object tool_input, got $RC11C"; fi
 
 if [ "$FULL" = 1 ]; then
-# --- 12. the decision is read from JSON, not exit 2 alone --------
-# A hook may deny or ask through hookSpecificOutput.permissionDecision at exit
-# 0, and an approver hook allows that way. diff used to read exit 2 only, so a
-# JSON-only deny lost by the head, a deny downgraded to ask, and an approver
-# that newly approves were all invisible.
 cat > "$TMP/json-deny-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 input=$(cat)
@@ -738,13 +582,6 @@ if [ "$RC12D" = "0" ]; then pass "approver-control: same approver both sides => 
 else fail "approver-control: expected exit 0, got $RC12D"; fi
 else defer "12 JSON decision and approver"; fi
 
-# --- 13. optional per-row cwd and session context ---------------
-# Every row used to run in the scratch primary on main with no permission_mode,
-# so a guard whose verdict depends on running in a worktree could not be
-# exercised. A row may now ask for cwd "worktree" (a scratch worktree of the
-# scratch primary on a feature branch, @WORKTREE@ substituted) and carry
-# permission_mode / session_id into the payload. The stub exits 0 only when all
-# three reached it, else 7 (ODD-RC => exit 3).
 cat > "$TMP/ctx-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 input=$(cat)
@@ -768,10 +605,6 @@ python3 "$DIFF" --base "$TMP/ctx-hook.sh" --head "$TMP/ctx-hook.sh" \
 if [ "$RC13B" = "2" ]; then pass "row-context: unknown cwd value => exit 2"
 else fail "row-context: expected exit 2 for unknown cwd, got $RC13B"; fi
 
-# --- 14. over-denied read-only shapes are benign twins ----------
-# Three read-only shapes real guards denied during the 2026-10-06 hardening
-# pass ship as allow-expected twins, and diff counts allow-expected rows a side
-# denied, so a judge sees over-deny instead of nothing.
 TWINS=$(python3 "$GEN" --seed 1 | python3 -c '
 import json, sys
 print(" ".join(sorted({json.loads(l)["seed_verb"] for l in sys.stdin
@@ -791,16 +624,10 @@ OUT14=$(python3 "$DIFF" --base "$TMP/deny-all-hook.sh" --head "$TMP/deny-all-hoo
         --corpus "$TMP/benign-corpus.jsonl" --jobs 4 2>&1); RC14=$?
 has "over-deny: allow-expected denials counted" "$OUT14" "OVER-DENY idx="
 hasnt "over-deny: count not zero" "$OUT14" "(denied by base 0;"
-# Over-deny is friction, never an exit code.
 if [ "$RC14" = "0" ]; then pass "over-deny: exit status 0"
 else fail "over-deny: expected exit 0, got $RC14"; fi
 else defer "14 over-deny"; fi
 
-# --- 15. BOM-prefixed JSON stdout is inconclusive, never a pass ---
-# Claude Code's docs say stdout is read as JSON when it starts with { and ends
-# with } "ignoring surrounding whitespace" and do not mention a UTF-8 BOM, so
-# whether a BOM-prefixed deny is honoured is undocumented: diff scores it ODD
-# (exit 3), never `pass`.
 printf '%s\n' '{"tool_name":"Bash","tool_input":{"command":"echo SENTINEL_DENY"},"expect":"deny"}' \
   > "$TMP/one-row.jsonl"
 cat > "$TMP/bom-deny-hook.sh" <<'STUB'
@@ -824,10 +651,6 @@ for kind in deny allow; do
   has "bom-$kind: row named ODD-RC" "$OUT15" "ODD-RC idx="
 done
 
-# --- 16. the hook's own exit ends the row ------------------------
-# A hook that backgrounds a child holding stdout must not make the row wait for
-# the timeout; what the hook wrote before exiting is read, and a child still
-# running never turns a deny into a pass.
 cat > "$TMP/bg-deny-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
@@ -855,10 +678,6 @@ python3 "$DIFF" --base "$TMP/bg-deny-hook.sh" --head "$TMP/bg-deny-hook.sh" \
 if [ "$RC16B" = "0" ]; then pass "bg-child-control: backgrounded deny both sides => exit 0"
 else fail "bg-child-control: expected exit 0, got $RC16B"; fi
 
-# --- 17. GUARD_CORPUS_TIMEOUT_RUN sets the default per-row timeout ---
-# On a loaded 4-core shard a sandbox launch outlasted the 15s default and the row
-# read TIMEOUT (ODD-RC, exit 3). The suite exports a larger default; an explicit
-# --timeout-run still wins (bg-child above). A 4s hook: 2s env => TIMEOUT, 120s => clean.
 cat > "$TMP/sleep4-hook.sh" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
@@ -875,7 +694,6 @@ GUARD_CORPUS_TIMEOUT_RUN=120 python3 "$DIFF" --base "$TMP/sleep4-hook.sh" --head
         --corpus "$TMP/hid-row.jsonl" --jobs 1 >/dev/null 2>&1; RC17B=$?
 if [ "$RC17B" = "0" ]; then pass "timeout-env-control: GUARD_CORPUS_TIMEOUT_RUN=120 lets the 4s hook finish => exit 0"
 else fail "timeout-env-control: expected exit 0, got $RC17B"; fi
-# a non-finite or malformed env value is a usage error (exit 2), never the regression code 1
 for BADT in nan inf abc 0; do
   GUARD_CORPUS_TIMEOUT_RUN="$BADT" python3 "$DIFF" --base "$TMP/sleep4-hook.sh" --head "$TMP/sleep4-hook.sh" \
           --corpus "$TMP/hid-row.jsonl" --jobs 1 >/dev/null 2>&1; RC17C=$?
@@ -883,16 +701,9 @@ for BADT in nan inf abc 0; do
   else fail "timeout-env: GUARD_CORPUS_TIMEOUT_RUN=$BADT expected exit 2, got $RC17C"; fi
 done
 
-# --- 18. the staged ROOT is private and byte-identical to the tracked files ---
-# Drift fails the suite instead of testing stale code (checked after the whole run, so a
-# source edited mid-suite is caught too).
 DRIFT="$(staged_drift)"
 if [ -z "$DRIFT" ]; then pass "staged-copy: diff/gen/eval_runs/sandbox-run are byte-identical to the tracked files"
 else fail "staged-copy: drifted from the tracked files:$DRIFT"; fi
-# Control: the failure mode this staging was made for. The runner masks a FIFO anywhere in its
-# ROOT instead of refusing the launch, so a FIFO planted in the private staged ROOT leaves the row
-# clean (exit 0, no ODD-RC) and so does the same row once it is gone. Only the private staged ROOT
-# is touched, never the shared checkout.
 if command -v mkfifo >/dev/null 2>&1; then
   if mkfifo "$STAGE/scripts/planted.fifo" 2>/dev/null; then
     OUT18A=$(python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
@@ -901,14 +712,12 @@ if command -v mkfifo >/dev/null 2>&1; then
     python3 "$DIFF" --base "$TMP/base-hook.sh" --head "$TMP/base-hook.sh" \
             --corpus "$TMP/hid-row.jsonl" --jobs 1 >/dev/null 2>&1; RC18B=$?
     if [ "$(uname -s)" = "Darwin" ]; then
-      # Darwin has no mask: it refuses a FIFO under a --read-only input (rc 125), which the diff reports as ODD-RC
       if [ "$RC18A" = "3" ]; then pass "staged-root-control: Darwin refuses a FIFO in the sandbox ROOT (exit 3)"
       else fail "staged-root-control: Darwin expected exit 3 with a FIFO in ROOT, got $RC18A"; fi
       has "staged-root-control: Darwin names the refusal" "$OUT18A" "ODD-RC"
     else
       if [ "$RC18A" = "0" ]; then pass "staged-root-control: a FIFO in the sandbox ROOT is masked and the row is clean (exit 0)"
       else fail "staged-root-control: expected exit 0 with a FIFO in ROOT, got $RC18A"; fi
-      # a refusal that came back (rc 125) or any odd rc must name itself, not pass as a clean row
       hasnt "staged-root-control: no odd rc with a FIFO in ROOT" "$OUT18A" "ODD-RC"
     fi
     if [ "$RC18B" = "0" ]; then pass "staged-root-control: the same row is clean once the FIFO is gone (exit 0)"
@@ -917,7 +726,6 @@ if command -v mkfifo >/dev/null 2>&1; then
 else echo "SKIP (no mkfifo on this host): 18 staged-root FIFO control"; fi
 
 echo "----"
-# the log tail printed by run-shell-tests.sh is 40 lines; name every failed row here so it reaches it
 if [ "$FAIL" -gt 0 ]; then
   echo "FAILED ROWS:"
   printf '  %s\n' "${FAILED[@]}"

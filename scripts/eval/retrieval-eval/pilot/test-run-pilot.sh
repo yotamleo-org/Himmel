@@ -250,7 +250,7 @@ out=$(g0 "$W/g0/ready.json" "$CARD" --stance eval-only-reachable); rc=$?
 eq "G0: a complete record under the recorded reachable stance is READY (P2 not required for R5)" 0 "$rc"
 has "G0: READY names the stance and never claims isolation" "never called isolation" "$out"
 eq "G0: a bare passed:true record proves nothing" 3 "$(g0 "$W/g0/bare.json" >/dev/null; echo $?)"
-mut() { # <label> <reason fragment> <python mutation of r>
+mut() {
   python3 -I -c 'import json,sys; r=json.load(open(sys.argv[1])); exec(sys.argv[3]); json.dump(r, open(sys.argv[2],"w"))' "$W/g0/ready.json" "$W/g0/m.json" "$3"
   local o; o=$(g0 "$W/g0/m.json" "$CARD" --stance eval-only-reachable); local rc=$?
   eq "G0: $1 blocks paid work" 3 "$rc"

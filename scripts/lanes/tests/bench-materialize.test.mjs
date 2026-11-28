@@ -20,8 +20,6 @@ function makeFixtureTaskDir() {
   return taskDir;
 }
 
-// Recursive checksum of a directory tree (path + content), so a materialize
-// bug that mutates the SOURCE fixture is caught even if file counts match.
 function treeChecksum(dir) {
   const hash = createHash('sha256');
   function walk(d, rel) {
@@ -66,13 +64,12 @@ test('two materialize.sh runs produce independent directories', () => {
   const scratchRoot = makeTmpDir('bench-materialize-scratch2-');
 
   const destA = runMaterialize(taskDir, 'T1-luna-1', scratchRoot);
-  const destB = runMaterialize(taskDir, 'T1-luna-1', scratchRoot); // same run-id, still independent
+  const destB = runMaterialize(taskDir, 'T1-luna-1', scratchRoot);
   const destC = runMaterialize(taskDir, 'T1-luna-2', scratchRoot);
 
   assert.notEqual(destA, destB, 'a repeated call for the same run-id must not collide');
   assert.notEqual(destA, destC);
 
-  // Editing one materialized copy must not affect the others.
   writeFileSync(join(destA, 'a.txt'), 'mutated-in-A\n');
   assert.equal(readFileSync(join(destB, 'a.txt'), 'utf8'), 'hello\n');
   assert.equal(readFileSync(join(destC, 'a.txt'), 'utf8'), 'hello\n');

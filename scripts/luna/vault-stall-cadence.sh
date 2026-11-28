@@ -100,9 +100,6 @@ EDIT_ALREADY_PRESENT=3 EDIT_UNSAFE=4
 PHASE_STOP=1
 CANON_EXCLUDE='^handovers/'
 SKIP_FIXERS="trailing-whitespace,end-of-file-fixer"
-# The CLOSED list: id<TAB>regex, a verbatim copy of the handover-token
-# grammar rule in templates/luna-second-brain/.gitleaks.toml
-# (docs/internals/handover-token-grammar.md). Never extended at runtime.
 CLOSED_SHAPES='handover-token	^(?:[a-z0-9]+(?:-[a-z0-9]+)*-pid[0-9]+|[A-Z]{1,3}-(?:[A-Za-z]{1,4}[0-9]{1,5}[A-Za-z]{0,2}|[A-Z]{2,8}-[0-9]{1,6})(?:_[a-z]{1,8})?-[0-9a-f]{4,16}|[0-9a-f]{40}|[0-9a-f]{64})[.,;:)]?$'
 
 default_vault() { printf '%s\n' "${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}"; }
@@ -115,8 +112,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# gitleaks_findings <vault> — one TSV row per finding: rule, file, line, shape
-# id ("" when the secret fits no closed shape). rc 1 = the scan itself failed.
 gitleaks_findings() {
     local vault="$1" shapes cfg=()
     shapes="$(printf '%s\n' "$CLOSED_SHAPES" | jq -Rn '[inputs | split("\t") | {id: .[0], re: .[1]}]')" || return 1
@@ -130,16 +125,12 @@ gitleaks_findings() {
     [ "${rcs[0]}" -eq 0 ] && [ "${rcs[1]}" -eq 0 ]
 }
 
-# classify <repo> <hook-output> — FINDINGS rows: verdict, class, hook, rule,
-# file, line, joined by US (\x1f: not IFS whitespace, so empty fields survive).
 US=$'\x1f'
 row() { local IFS="$US"; printf '%s' "$*"; }
 classify() {
     local vault="$1" out="$2" hook files rows f l rule file line shape verdict ids
     FINDINGS=""
     ids="$(printf '%s\n' "$out" | sed -n 's/^- hook id: //p' | sort -u)"
-    # The vault's wrapper runs gitleaks itself after pre-commit: its finding carries RuleID
-    # lines but no `- hook id:` line, and was alerted as "unclassified refusal".
     local rule_line
     rule_line="$(printf '%s\n' "$out" | sed -n '/^RuleID:/{p;q;}')"
     case $'\n'"$ids"$'\n' in
@@ -181,21 +172,15 @@ classify() {
                     on && sub(/^Fixing /, "")' | sort -u)"
                 while IFS= read -r f; do
                     [ -n "$f" ] || continue
-                    # A state file under handovers/ left without its final newline (an agent's Write
-                    # tool, a JSON.stringify) is machine output, never content: only end-of-file-fixer.
                     verdict=alert; case "$hook:$f" in end-of-file-fixer:handovers/*) verdict=benign ;; esac
                     rows="$rows$(row "$verdict" "$hook" "$hook" "" "$f" "")"$'\n'
                 done <<<"$files" ;;
         esac
-        # A failed hook this script cannot attribute to a file is never benign.
         [ -n "$rows" ] || rows="$(row alert "$hook" "$hook" no-file-reported "" "")"$'\n'
         FINDINGS="$FINDINGS$rows"
     done < <(printf '%s\n' "$ids")
 }
 
-# refusal_cause <hook-output> <rc> — the alert reason for a refusal with no hook id and no
-# finding: the wrapper's `error:` or pre-commit's `An error has occurred:` message, else the
-# exit code. Message lines only, never source or a match.
 refusal_cause() {
     local msg
     msg="$(printf '%s\n' "$1" | sed -n -E 's/^error: (.*)$/\1/p; s/^An (unexpected )?error has occurred: ([A-Za-z]+Error).*$/\2/p' | head -n 1)"
@@ -204,11 +189,6 @@ refusal_cause() {
     else printf 'unclassified refusal rc=%s (no hook id, %s output lines)' "$2" "$(printf '%s\n' "$1" | grep -c .)"; fi
 }
 
-# replay_hook <vault> <gitdir> — sets HOOK_OUT to the vault's pre-commit output
-# over a scratch checkout of the staged blobs (see DETECT); rc = the hook's.
-# The scratch repo borrows the vault's objects read-only; REPLAY_DIR names it so
-# classify scans the same staged config, and the caller removes it after.
-# REPLAY_ERR is set when the scratch could not be built.
 replay_hook() {
     local vault="$1" gitdir="$2" hooks scratch ref rc
     HOOK_OUT="" REPLAY_ERR="" REPLAY_DIR=""
@@ -232,9 +212,6 @@ replay_hook() {
     return "$rc"
 }
 
-# hook_log <hook-output> — its structural lines only (see CLASSIFY). Source
-# text never reaches the allowlist: shellcheck's blocks after "In <f> line N:"
-# and "Did you mean:", and gitleaks' Finding/Secret span, are dropped first.
 hook_log() {
     printf '%s\n' "$1" | awk '
         src && /^$/ { src = 0; next }
@@ -246,16 +223,12 @@ hook_log() {
         !leak' | grep -E '^([^ ].*\.{3,}(Passed|Failed|Skipped)$|- hook id: |- exit code: |- files were modified by this hook$|Fixing |In .+ line [0-9]+:$|.+: Failed to json decode|error: |An (unexpected )?error has occurred: |(RuleID|File|Line|Fingerprint):|[0-9:]+(AM|PM) (ERR|FTL|WRN) )'
 }
 
-# describe <row> — "hook [rule] file:line", the only shape that leaves this script.
 describe() {
     local v c hook rule file line
     IFS="$US" read -r v c hook rule file line <<<"$1"
     printf '%s%s%s%s' "$hook" "${rule:+ $rule}" "${file:+ $file}" "${line:+:$line}"
 }
 
-# yaml_exclude <file> <hook> <out> — writes the edited config to <out>.
-# rc 0 = changed, EDIT_ALREADY_PRESENT = the canonical alternative is already there,
-# EDIT_UNSAFE = cannot edit safely.
 yaml_exclude() {
     awk -v id="$2" -v canon="$CANON_EXCLUDE" -v already="$EDIT_ALREADY_PRESENT" -v unsafe="$EDIT_UNSAFE" '
         function flush_insert() { if (on && !done) { print pad "exclude: '\''" canon "'\''"; done = 1; changed = 1 } }
@@ -272,8 +245,6 @@ yaml_exclude() {
                 if (index(v, "'\''")) bad = 1
                 done = 1
                 if (v == canon || index(v, canon "|") == 1) { same = 1; print; next }
-                # An empty exclude takes the canonical regex alone: "canon|" would add
-                # an empty alternative that matches every path.
                 if (!bad) { print pad "exclude: '\''" canon (v == "" ? "" : "|" v) "'\''"; changed = 1; next }
             }
             print
@@ -286,12 +257,9 @@ yaml_exclude() {
         }' "$1" > "$3"
 }
 
-# toml_regex <file> <regex> <out> — rc as yaml_exclude.
 toml_regex() {
-    # An empty regex would write '''''' , which allowlists every secret.
     [ -n "$2" ] || return "$EDIT_UNSAFE"
     if grep -qF "'''$2'''" "$1"; then return "$EDIT_ALREADY_PRESENT"; fi
-    # Only the global [allowlist] table's regexes; a rule-scoped array is not it.
     awk -v re="$2" -v q="'''" '
         /^[ \t]*\[/ { sec = $0; sub(/[ \t]*(#.*)?$/, "", sec); sub(/^[ \t]*/, "", sec) }
         { print }
@@ -299,9 +267,6 @@ toml_regex() {
         END { exit !done }' "$1" > "$3" || return "$EDIT_UNSAFE"
 }
 
-# unstage_focus_stage <vault> <dry> — a focus refresh keeps scratch under handovers/<user>/<repo>/.focus-stage.*/
-# and the sync can stage it mid-run; the folder is gone (or half-written) by the time the hooks run, so a fixer refuses a
-# blob nobody owns. It is never content: drop it from the index (the working tree is not touched) before the replay.
 FOCUS_STAGE_RE='(^|/)\.focus-stage\.[^/]+/'
 unstage_focus_stage() {
     local vault="$1" dry="$2" n
@@ -321,17 +286,12 @@ alert() {
     CADENCE_ALERT_SEND_CMD="${CADENCE_ALERT_SEND_CMD:-$SCRIPT_DIR/vault-stall-chief.sh}" bash "$ALERT" fail "$WORKER" "$reason" "$STATE_DIR/last-run.log"
 }
 
-# A remediation runs as four phases that share cmd_run's vault, dry, now, classes,
-# work and files. Each returns 0 to continue, PHASE_STOP once it has alerted or
-# finished, or any other rc for cmd_run to return.
-
-# Plan: every edit lands in a scratch copy first; nothing is live until all succeed.
 plan_edits() {
     local rc f re
     work="$(tmpdir)" || return 2
     cp "$vault/.pre-commit-config.yaml" "$work/yaml" 2>/dev/null
     cp "$vault/.gitleaks.toml" "$work/toml" 2>/dev/null
-    [ -f "$work/yaml" ] && cp "$work/yaml" "$work/yaml.orig"   # the plan's own baseline
+    [ -f "$work/yaml" ] && cp "$work/yaml" "$work/yaml.orig"
     [ -f "$work/toml" ] && cp "$work/toml" "$work/toml.orig"
     for c in $classes; do
         case "$c" in
@@ -353,18 +313,13 @@ plan_edits() {
     done
 }
 
-# Apply: write the plan into the vault, unless an operator or the sync got there first.
 apply_edits() {
     local f wf dirty
-    # An operator's own uncommitted edit to a config file would be overwritten
-    # and then committed under the cadence's name: never touch a dirty one.
     # shellcheck disable=SC2086  # $files is a space-separated list of fixed names
     dirty="$(git -C "$vault" status --porcelain -- $files 2>/dev/null)"
     if [ -n "$dirty" ]; then rm -rf "$work"; alert "config-dirty $files (uncommitted edits; not remediated)" "$dry"; return "$PHASE_STOP"; fi
     if [ "$dry" -eq 1 ]; then rm -rf "$work"; echo "vault-stall: would commit $files"; return "$PHASE_STOP"; fi
 
-    # The sync may have committed a config change since planning (the tree is
-    # clean again): writing the stale plan would revert it.
     for f in $files; do
         case "$f" in .pre-commit-config.yaml) wf="$work/yaml.orig" ;; .gitleaks.toml) wf="$work/toml.orig" ;; esac
         if ! cmp -s "$wf" "$vault/$f"; then
@@ -376,9 +331,6 @@ apply_edits() {
     done
 }
 
-# Restore a file only while it still holds exactly this run's edit and HEAD
-# does not: another writer's change, or a commit that landed the edit
-# (the sync shares no lock with this run), is left alone.
 rollback_edits() {
     local f new orig
     for f in $files; do
@@ -392,16 +344,12 @@ rollback_edits() {
     done
 }
 
-# Verify: the hook must pass on the edited config, and the edit must still be ours.
 verify_edits() {
     local f wf skip
-    # The fixer being remediated runs for real, so the exclude is proven on the staged set.
     skip="$SKIP_FIXERS"; case " $classes " in *" end-of-file-fixer "*) skip="trailing-whitespace" ;; esac
     if ! (cd "$vault" && SKIP="$skip" git hook run pre-commit </dev/null >/dev/null 2>&1); then
         rollback_edits; rm -rf "$work"; alert "still-refused-after-remediation $classes (rolled back)" 0; return "$PHASE_STOP"
     fi
-    # Another writer may have changed a config file since it was written: never
-    # commit someone else's edit under this cadence's name.
     for f in $files; do
         case "$f" in .pre-commit-config.yaml) wf="$work/yaml" ;; .gitleaks.toml) wf="$work/toml" ;; esac
         if ! cmp -s "$wf" "$vault/$f"; then
@@ -410,14 +358,10 @@ verify_edits() {
     done
 }
 
-# Commit: only the edited config files, then record the remediation for the loop cap.
 commit_edits() {
     local c
     # shellcheck disable=SC2086  # $files is a space-separated list of fixed names
     if ! SKIP="$SKIP_FIXERS" git -C "$vault" commit -q --only -m "chore(vault): remediate stall class ${classes// /, }" -- $files >/dev/null 2>&1; then
-        # The vault sync shares no lock with this run: it may have staged and
-        # committed the edit itself between the re-run and this commit. Then
-        # HEAD already holds it, and a rollback would revert a landed fix.
         # shellcheck disable=SC2086  # $files is a space-separated list of fixed names
         if ! git -C "$vault" diff --quiet HEAD -- $files; then
             rollback_edits; rm -rf "$work"; alert "remediation-commit-refused $classes (rolled back)" 0; return "$PHASE_STOP"
@@ -479,8 +423,6 @@ commit_or_index_empty() {
         || git -C "$1" diff --cached --quiet
 }
 
-# One record per vault (STATE_DIR is shared by every --vault): the vault's real
-# path, then the staged entries (mode, old and new blob id, path) a hook refused.
 owned_file() {
     printf '%s/autocommit-owned.%s' "$STATE_DIR" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
 }
@@ -569,9 +511,8 @@ cmd_run() {
     done
     gitdir="$(git -C "$vault" rev-parse --absolute-git-dir 2>/dev/null)" \
         || { echo "ERR vault-stall: not a git repo: $vault" >&2; return 2; }
-    vault="$(cd "$vault" && pwd -P)" || return 2   # later steps cd into it
+    vault="$(cd "$vault" && pwd -P)" || return 2
     if [ "$dry" -eq 0 ]; then
-        # A test on the station never edits or commits into the real vault or writes its state; only exit 77 refuses.
         local door_rc=0
         bash "$SCRIPT_DIR/../lib/test-run-guard" check vault-stall-cadence-run "$vault" "$STATE_DIR" || door_rc=$?
         [ "$door_rc" -ne 77 ] || return 77
@@ -652,7 +593,6 @@ cmd_run() {
     if [ -n "$bad" ]; then alert "unremediable: ${bad%; }" "$dry"; return 0; fi
     [ -n "$classes" ] || { alert "$cause" "$dry"; return 0; }
 
-    # Loop cap: one remediation per class per vault per 24 h.
     for c in $classes; do
         if [ -f "$STATE_DIR/remediated.tsv" ] && awk -F'\t' -v c="$c" -v t="$((now - CAP_SECS))" \
             -v v="$vault" '$2 == c && $3 == v && $1 + 0 >= t { f = 1 } END { exit !f }' "$STATE_DIR/remediated.tsv"; then
@@ -664,8 +604,6 @@ cmd_run() {
     run_phases
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -695,7 +633,7 @@ cmd_arm() {
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR vault-stall: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     command -v flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (every run needs it; on macOS: brew install flock)" >&2; return 2; }
     git -C "$vault" rev-parse --git-dir >/dev/null 2>&1 || { echo "ERR vault-stall: not a git repo: $vault" >&2; return 2; }
-    vault="$(cd "$vault" && pwd -P)" || return 2   # cron runs from $HOME: bake an absolute path
+    vault="$(cd "$vault" && pwd -P)" || return 2
     root="$(resolve_primary)" || { echo "ERR vault-stall: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"
     cron_read || return 4
@@ -704,7 +642,6 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/vault-stall-cadence.sh"
-    # Single-quote the path for cron's sh, then escape %: cron reads a bare % as a newline.
     local pct='%' q="'" quoted
     quoted="'${runner//"$q"/"'\\''"}'"
     entry="*/15 * * * * ${quoted//"$pct"/\\%} # $TASK_NAME"
@@ -712,7 +649,6 @@ cmd_arm() {
         echo "DRY vault-stall: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" vault-stall-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -733,7 +669,7 @@ cmd_arm() {
     echo "vault-stall ARMED: every 15 min — $runner (status: bash scripts/luna/vault-stall-cadence.sh status)"
 }
 
-status_log() { # <log>: the run log's last write and last line, in the shape every cadence prints
+status_log() {
     local log="$1" mtime last
     if [ -f "$log" ]; then
         mtime=$(date -r "$log" '+%Y-%m-%d %H:%M' 2>/dev/null \
@@ -767,7 +703,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "vault-stall: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY vault-stall: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" vault-stall-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

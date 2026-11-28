@@ -441,7 +441,6 @@ def distinct(rows):
     """One record per (PR, file, line, claim): its critics, and the bucket of its earliest ruled raise."""
     raw = [r for r in rows if r.get("kind") == "finding"]
     groups = {}
-    # fold() keeps ledger order, one entry per finding row, so it pairs with raw.
     for f, r in zip(cr_ledger_eval.fold(rows), raw):
         c = claim(r.get("text"))
         anchor = re.sub(r"^\./", "", re.sub(r":l?\d+(?:-\d+)?$", "", str(r.get("file") or "").strip().replace("\\", "/")))

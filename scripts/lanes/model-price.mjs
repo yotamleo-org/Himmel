@@ -218,7 +218,6 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const URI = /^[a-z][a-z0-9+.-]*:\/\//i;
 const REAL_IO = { readFileSync, lstatSync, statSync, realpathSync, openSync, fstatSync, closeSync };
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-// RFC3339 with an offset, and a date that exists: Date.parse alone rolls 2026-02-30 over into March.
 function rfc3339Ms(s) {
   const m = typeof s === 'string' ? RFC3339.exec(s) : null;
   if (!m) return NaN;

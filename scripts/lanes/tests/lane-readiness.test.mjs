@@ -12,8 +12,6 @@ import { trailingPasses, laneStates, remedyFor, REMEDY_HINTS } from '../lane-rea
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '../lane-readiness.mjs');
 
-// Build one verify-return end-row as verify-return.mjs writes it; only the
-// fields the probe reads are load-bearing.
 function row(note, extra = {}) {
   return JSON.stringify({
     v: 1, ev: 'end', flow: 'verify-return',
@@ -104,8 +102,6 @@ test('a registry without a lanes array yields no states', () => {
   assert.deepEqual(laneStates({}, ''), []);
   assert.deepEqual(laneStates(null, ''), []);
 });
-
-// --- remedy hints --------------------------------------------
 
 test('remedyFor names the claudex-on-Linux fix verbatim', () => {
   assert.equal(remedyFor('claudex'), 'bash scripts/setup/cli-proxy-lane.sh --status');

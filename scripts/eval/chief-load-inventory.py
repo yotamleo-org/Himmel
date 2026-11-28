@@ -67,7 +67,7 @@ ACTIONS = [
 ]
 
 
-EPISODES = collections.Counter()  # trigger class -> number of triggers seen
+EPISODES = collections.Counter()
 
 
 def title_of(path):

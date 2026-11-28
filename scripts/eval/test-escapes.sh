@@ -19,10 +19,6 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-escapes: python3 not on PATH"; exit 0; }
 
-# PR 10 is reverted by PR 11; PR 20 is named by a later fix PR 21; PR 30 is the caused-by of a Bug;
-# PR 40 is clean (a revert cites it only as context); PR 70 is reverted by a PR naming its merge commit.
-# codex reviewed 10, 20 and 40; CodeRabbit reviewed 20; one judge passed 10 at its merged head, another
-# passed 20 at a head that was not merged and 30 after it merged.
 python3 -I - "$TMP" <<'PY' || { echo "test-escapes: writing the fixtures failed" >&2; exit 1; }
 import json, os, sys
 d = sys.argv[1]

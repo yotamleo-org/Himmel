@@ -12,15 +12,7 @@ import { pluginCacheOf, scanCommandTrees, runtimeNamesOf } from './skill-cost.mj
 
 export const DEFAULT_FRACTION = 0.01;
 export const MAX_FRACTION = 0.05;
-const WINDOW = 200_000; // the binding case: 1M windows get 5x the same fraction
-// The fraction is a CEILING, not a spend: extra headroom costs nothing until the
-// listing actually grows into it. Headroom for listing entries the scan cannot
-// see (measured 2026-10-01: a user skills-dir plugin with 47 commands = 1850 tok,
-// a synced plugin 25 tok; neither is a SKILL.md under the plugin cache), so
-// the required skills are not starved by them.
-// A caller passing configDir gets its skills-dir command trees scanned plus a
-// small margin for the rest (a synced plugin); an unscannable configDir, or none
-// passed, falls back to the fixed constant.
+const WINDOW = 200_000;
 const UNSCANNED_RESERVE = 2500;
 const UNSCANNED_MARGIN = 250;
 
@@ -28,7 +20,6 @@ const commandTreeReserve = (configDir) => {
   const skipped = [];
   const cmds = configDir === undefined ? null : scanCommandTrees(configDir, skipped);
   if (!cmds) return UNSCANNED_RESERVE;
-  // the reserve is understated by whatever the scan could not read: say so
   for (const s of skipped) process.stderr.write(`skill-listing: command tree path skipped (${s.code}): ${s.path}\n`);
   return UNSCANNED_MARGIN + cmds.reduce((a, e) => a + describedTokens(e, e.tree), 0);
 };
@@ -41,17 +32,10 @@ export const BUILTIN_SKILL_NAMES = [
 ];
 
 const pluginName = (id) => id.split('@')[0];
-const nameOnlyTokens = (name) => Math.ceil(name.length / 3) + 2; // matches isNameOnlySkill's heuristic
+const nameOnlyTokens = (name) => Math.ceil(name.length / 3) + 2;
 
-// uncapped listing cost of one plugin skill: `<plugin>:<name> <description>`, chars/4
 const describedTokens = (e, plugin) => Math.ceil((plugin.length + 1 + e.name.length + 2 + (e.countedRoutingChars ?? 0)) / 4);
 
-// entries = scanSkillCosts().entries. Returns {} when the profile requires no
-// plugin (nothing to protect), else { skillOverrides, skillListingBudgetFraction }.
-// runtimeNames (skill-cost's runtimeNamesOf, read from configDir when omitted): the
-// plugin.json name Claude lists a strict:true plugin's skills under, which sets
-// each listing line's length; the cache DIRECTORY (entry name)
-// still selects the entries.
 export function skillListingSettings({ entries, enabledIds, requiredIds, hiddenSkills = [], window = WINDOW, configDir, cwd, runtimeNames = configDir === undefined ? undefined : runtimeNamesOf(configDir, cwd) }) {
   if (!requiredIds.length) return {};
   const skillOverrides = {};
@@ -60,10 +44,8 @@ export function skillListingSettings({ entries, enabledIds, requiredIds, hiddenS
   for (const e of entries) {
     if (e.scope !== 'plugin-skills') skillOverrides[e.name] = 'name-only';
   }
-  // A hidden skill leaves the listing (and the budget); the operator can still type `/name`.
   for (const name of hiddenSkills) skillOverrides[name] = 'user-invocable-only';
   for (const [name, v] of Object.entries(skillOverrides)) if (v === 'name-only') tokens += nameOnlyTokens(name);
-  // several cached versions of one plugin can match: count each plugin skill once, largest wins
   const best = new Map();
   for (const id of enabledIds) {
     const plugin = pluginName(id);
@@ -84,11 +66,6 @@ export function skillListingSettings({ entries, enabledIds, requiredIds, hiddenS
 
 export const requiredIdsFor = (profile) => ROLE_REQUIRES[profile] ?? [];
 
-// Skills a role never invokes, hidden from its model as
-// 'user-invocable-only'. Never list a skill that a chief doc or command tells
-// the model to invoke. The value is from Claude Code's settings schema
-// (2.1.316, skillOverrides): "user-invocable-only" hides it from the model but
-// keeps /name.
 export const ROLE_HIDDEN_SKILLS = {
   chief: [
     'artifact-design', 'artifact-diagramming', 'artifact-capabilities', 'plugin-authoring', 'adversarial-verify',

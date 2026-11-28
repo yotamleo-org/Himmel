@@ -77,9 +77,6 @@ def build_ast_index(nodes):
 
 
 def strip_leading_dot_slash(path):
-    # str.lstrip("./") strips a CHARACTER CLASS, not the literal prefix -- it
-    # would mangle ".config/tool.sh" into "config/tool.sh".
-    # Only a literal leading "./" is ever meant to be dropped here.
     return path[2:] if path.startswith("./") else path
 
 
@@ -239,12 +236,6 @@ def load_allowlist(path):
 
 
 def find_code_facts(by_path, allowlist):
-    # Allowlist entries carry a full path the operator curated -- unlike a doc
-    # ghost's bare-basename label, there is no ambiguity to resolve here, so
-    # this requires an EXACT source_file match and never falls back to
-    # resolve_code_file's basename heuristic (a corpus missing the allowlisted
-    # file but containing an unrelated same-named one would otherwise get a
-    # false, confidence-1.0 "calls" edge).
     facts = []
     for entry in allowlist:
         src_id = by_path.get(strip_leading_dot_slash(entry["source_file"]))
@@ -314,10 +305,6 @@ def main(argv):
     edges = graph.get(ekey, [])
     bridges, skipped_ambiguous, skipped_path_mismatch = find_ghost_bridges(nodes, by_path, by_base)
 
-    # An explicitly-supplied --allowlist that doesn't exist is a typo, not the
-    # normal "no allowlist for this corpus yet" case (only the DEFAULT path is
-    # allowed to be silently absent) -- reporting success while a typo
-    # suppresses every code-fact edge would hide the failure.
     if args.allowlist and not os.path.exists(args.allowlist):
         print(f"harden-graph: --allowlist path not found: {args.allowlist}", file=sys.stderr)
         return 1
@@ -327,9 +314,6 @@ def main(argv):
     facts = find_code_facts(by_path, load_allowlist(allowlist_path))
     shell_edges, shell_unresolved = find_shell_edges(nodes, args.root) if args.root else ([], 0)
 
-    # graph.json is "directed": false, "multigraph": false -- (u, v) and (v, u)
-    # are the SAME edge, so dedup keys must be order-independent or a pre-existing reverse-order edge between the
-    # same two nodes would not be recognized as a duplicate.
     existing_pairs = {frozenset((e.get("source"), e.get("target"))) for e in edges}
     seen = set()
     new_edges = []

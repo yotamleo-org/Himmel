@@ -31,9 +31,7 @@ trap cleanup EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 unset CLAUDE_GLM_CONFIG_DIR
-# No case reads this checkout's real hook-chain logs: both point at an absent file unless a case overrides them.
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/no-chain-skips.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$TMP/no-chain-runs.jsonl"
-# Never the live ledgers, whatever a case forgets to pass.
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval.jsonl"
 unset HIMMEL_WORKER_SESSION_FAILURES_LEDGER
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-fail.jsonl"
@@ -149,7 +147,6 @@ check "both backfill ledgers validate" 'python3 "$LL" validate "$BF" >/dev/null 
 n1="$(lines "$BF")"
 bf >"$TMP/bf2.out" 2>&1
 check "a second backfill appends 0 rows" '[ "$(lines "$BE")" = 3 ] && [ "$(lines "$BF")" = "$n1" ] && grep -qE "failures\+=0 eval\+=0" "$TMP/bf2.out"'
-# A session recorded with its lane known but no profile is asked again once its launch record names a profile.
 mkdir -p "$TMP/bfp-cache/launch-logs"
 printf 'headed-arm-worker: profile=none lane=native model=m role=worker session=HIMMEL-4670-N1365-agui-spec launched=2026-10-23T00:00:00Z\n' >"$TMP/bfp-cache/launch-logs/HIMMEL-4670-N1365-agui-spec.log"
 bfp() { HIMMELCTL_CACHE_DIR="$TMP/bfp-cache" python3 "$LL" backfill --since 2026-10-01 --projects "$P" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/bfp-f.jsonl" --eval-ledger "$TMP/bfp-e.jsonl" --state-dir "$TMP/bfp-s"; }
@@ -182,7 +179,6 @@ for id in $(phi_dirs_cases); do
   if [ "$(phi_dirs_expect "$id" rc_roots)" = 2 ]; then check "PHI $id: the error names the dir it cannot prove" 'grep -q "cannot be proven: " "$d/out"'; fi
 done
 check "PHI module that cannot be loaded: _roots raises, it never reads as no list" '! python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; w.PHI_LIST_PATHS_MODULE = sys.argv[2]; w._roots(\"phi-roots\")" "$HERE" "$TMP/no-such-module.py" >/dev/null 2>&1'
-# Lane labels can name codex; check the subprocess call and its argv instead.
 check "the writer spawns only bun, never a model CLI" 'python3 -c "import ast,sys; t=ast.parse(open(sys.argv[1]).read()); calls=[n for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and isinstance(n.func.value,ast.Name) and n.func.value.id==\"subprocess\"]; assert len(calls)==1 and calls[0].func.attr==\"run\" and isinstance(calls[0].args[0],ast.Name) and calls[0].args[0].id==\"cmd\"; assignments=[n for n in ast.walk(t) if isinstance(n,ast.Assign) and any(isinstance(x,ast.Name) and x.id==\"cmd\" for x in n.targets)]; assert len(assignments)==1 and isinstance(assignments[0].value,ast.List) and assignments[0].value.elts[0].value==\"bun\"" "$LL"'
 
 echo "7. --digest-error: a closed-vocabulary reason in meta"
@@ -262,7 +258,6 @@ check "a launch with no profile (profile=none) reads unknown, never the literal 
 check "the saved digest marker carries the stamped profile too" 'jq -e "all(.tool_health[]; .profile == \"worker-impl\")" "$LS/$LP.json" >/dev/null'
 lrec --digest "$TMP/lp-$LP.json" --launch-name ../../etc/passwd >/dev/null 2>&1; rcp=$?
 check "a launch name with a path separator is refused" '[ "$rcp" != 0 ]'
-# A -RESUME doc's session is filed without the suffix, a chief's launch line carries a role, a native launch carries its lane
 LC=4670c1a5-0000-4000-8000-0000000000f5; LZ=4670c1a5-0000-4000-8000-0000000000f6; LX=4670c1a5-0000-4000-8000-0000000000f7
 printf 'headed-arm: role=chief session=lp-chief context=1m source=default autocompact=auto launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-chief.log"
 printf 'headed-arm-worker: profile=worker-impl lane=claudex model=m role=worker session=lp-lane launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-lane.log"
@@ -274,15 +269,12 @@ check "a chief launch line gives its role as the profile" 'jq -e "select(.run_id
 check "a -RESUME launch name finds the launch record filed without the suffix" 'jq -e "select(.run_id == \"$LZ\") | .meta.profile == \"worker-impl\"" "$LE" >/dev/null'
 check "a native launch gets its lane from the launch record" 'jq -e "select(.run_id == \"$LP\") | .lane == \"native\" and all(.meta.tool_health[]; .lane == \"native\")" "$LE" >/dev/null'
 check "a claudex launch record gives claudex" 'jq -e "select(.run_id == \"$LX\") | .lane == \"claudex\"" "$LE" >/dev/null'
-# the chief row the launchers really write (chief_context_write_record) carries the lane, so a chief reads native, not unknown
 LK=4670c1a5-0000-4000-8000-0000000000fc
 ( HIMMELCTL_CACHE_DIR="$TMP/cache"; . "$HERE/../../lib/chief-context.sh"; chief_context_write_record lp-chief-real 1m default auto )
 jq -c --arg s "$LK" '.session = $s | del(.lane)' "$TMP/digest.json" >"$TMP/lp-$LK.json"
 lrec --digest "$TMP/lp-$LK.json" --launch-name lp-chief-real >/dev/null 2>&1
 check "a chief row written by chief_context_write_record gives lane native and profile chief" 'jq -e "select(.run_id == \"$LK\") | .lane == \"native\" and .meta.profile == \"chief\" and (.meta | has(\"launch_gap\") | not)" "$LE" >/dev/null'
 
-# A session with no launch name still finds its launch record by the session id the launcher writes, then by its doc's stem;
-# a session found by neither names the kind of session it was; a later record fills an unknown lane once the launch record exists.
 S1=4670c1a5-0000-4000-8000-0000000000f8; S2=4670c1a5-0000-4000-8000-0000000000f9; S3=4670c1a5-0000-4000-8000-0000000000fa; S4=4670c1a5-0000-4000-8000-0000000000fb
 printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=lp-by-sid session_id=%s launched=2026-10-23T00:00:00Z\n' "$S1" >"$TMP/cache/launch-logs/lp-by-sid.log"
 printf 'headed-arm-worker: profile=worker-e2e lane=claudex model=m role=worker session=lp-by-doc launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-by-doc.log"
@@ -342,7 +334,6 @@ thw 2026-10-18 ok w2 >/dev/null 2>&1
 check "an older day under another wiring is stored partial too, because feedback picks its newest ok row across every series" 'jq -e "select(.meta.day == \"2026-10-18\") | .status == \"partial\" and .meta.revision == \"backfill\"" "$TL" >/dev/null && [ "$(newest_ok_day)" = 2026-10-29 ]'
 
 echo "13. the ledger row carries the refusal line of a denied row only"
-# The chain-refusal journal and its run log (the REAL launcher writes the secret-bearing and long rows); the ledger row is the digest row's line.
 CR="$FX/chain-refusal"; RS=8575c1a5-0000-4000-8000-000000000001
 mkdir -p "$TMP/rl/j"
 cp "$CR/journal.jsonl" "$TMP/rl/j/$RS.jsonl"
@@ -366,20 +357,14 @@ check "validate takes 240 code points and null" 'vrow "$(jq -c ".refusal_line = 
 check "validate still refuses a free-text key such as message beside a valid refusal_line" '! vrow "$(jq -c ". + {message: \"x\"}" <<<"$drow")"'
 
 echo "14. a refusal_line canary is not forwarded"
-# Pinned: the failure router's Jira calls and body files, the daily review file, the router and review notifier lines,
-# and the tool-health rollup as the real reader (readToolHealth) returns it. NOT pinned: worker_ledger.py's marker dump and
-# tool-health.mjs's in-memory row spread, which hold the whole row and stay on this host by design (never sent).
 export JIRA_PROJECT_KEY=HIMMEL
 FRT="$HERE/failure_router.py"; FRV="$HERE/failure_review.py"; TH="$HERE/tool-health.mjs"
 PIN="$TMP/pin"; mkdir -p "$PIN/stub"
-# Hermetic seams, the same as test-failure-review.sh: the review's router child takes its notifier from the environment
-# (the review forwards none), so without these a live review files a real INTAKE and writes a real chief inbox line.
 export TZ=UTC
 export FAILURE_ROUTER_NOTIFY_CMD="$PIN/stub/route-notify"
 export FAILURE_REVIEW_FRICTION_CMD=""
 export HIMMEL_EVAL_CHANGES_LEDGER="$PIN/never-changes.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$PIN/never-log.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$PIN/never-state.json" HIMMEL_FAILURE_INBOX="$PIN/never-inbox.md" HIMMEL_FAILURE_REVIEW_DIR="$PIN/never-review"
-# Tripwires behind the notifier's own seams: if the stubbed notifier were ever bypassed and the real one ran, these record it.
 export FAILURE_ROUTE_SWEEP_CMD="$PIN/stub/tripwire" FAILURE_ROUTE_INBOX_SEND="$PIN/stub/tripwire" FAILURE_ROUTE_JIRA="$PIN/stub/tripwire"
 export CADENCE_ALERT_FILE="$PIN/cadence-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$PIN/alert-sent" CADENCE_ALERT_SEND_CMD="$PIN/stub/tripwire" CADENCE_ALERT_SEND_FAILED_MARK="$PIN/alert-send-failed"
 cat >"$PIN/stub/jira" <<'EOF'
@@ -404,7 +389,6 @@ printf '%s\n' "$0 $*" >>"$(dirname "$0")/../tripwire.log"
 EOF
 chmod +x "$PIN/stub/jira" "$PIN/stub/notify" "$PIN/stub/route-notify" "$PIN/stub/tripwire"
 PNOW=2026-10-07T12:00:00Z
-# pinrows <ledger> <class> <refusal_line json>: two distinct workers, an identical retry each, so the class fires.
 pinrows() {
   local n
   for n in 1 2; do
@@ -414,7 +398,6 @@ pinrows() {
        class:$cls, failure:"denied", count:2, identical_retry:1, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"], refusal_line:$rl}' >>"$1"
   done
 }
-# pinrun <case>: the router, the review (live, so its notifier line is sent) and the tool-health reader over <case>/ledger.jsonl.
 pinrun() {
   local c="$PIN/$1"
   python3 "$FRT" route --ledger "$c/ledger.jsonl" --state "$c/state.json" --log "$c/log.jsonl" --inbox "$c/inbox.md" --now "$PNOW" --jira-bin "$PIN/stub/jira" --notify-cmd "$PIN/stub/notify" >"$c/route.out" 2>&1
@@ -422,7 +405,6 @@ pinrun() {
   python3 "$FRV" --live --ledger "$c/ledger.jsonl" --state "$c/rv/state.json" --log "$c/rv/log.jsonl" --inbox "$c/rv/inbox.md" --out-dir "$c/rv/out" --now "$PNOW" --jira-bin "$PIN/stub/jira" --notify-cmd "$PIN/stub/notify" >"$c/review.out" 2>&1
   HOME="$PIN/home" HIMMEL_EVAL_RUNS_LEDGER="$TMP/rl/eval.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$c/th-fail.jsonl" TH_PATH="$TH" bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-11-03T00:00:00Z"))))' >"$c/tool-health.json" 2>"$c/tool-health.err"
 }
-# pinleaks <case> <canary>: every artifact a sender or reader wrote, searched for the canary (case-insensitive).
 pinleaks() { grep -ril -e "$2" "$PIN/stub" "$PIN/$1" 2>/dev/null | grep -Ev '/(ledger|th-fail)\.jsonl$'; }
 mkdir -p "$PIN/green" "$PIN/red"
 pinrows "$PIN/green/ledger.jsonl" denied/guard-pr-check-literal '"CANARY8575fw"'
@@ -432,7 +414,6 @@ check "precondition: the router filed, the review ran live and sent its line, an
 check "the review's router lines reach the stub notifier (chief line and INTAKE), and no real notifier seam, alert or friction scan ran" '[ -s "$PIN/stub/route-notify.log" ] && grep -q "^chief failure-router: " "$PIN/stub/route-notify.log" && grep -q "^intake HIMMEL-9001 " "$PIN/stub/route-notify.log" && [ ! -e "$PIN/tripwire.log" ] && [ ! -e "$PIN/never-changes.jsonl" ] && [ ! -e "$PIN/cadence-alerts.log" ]'
 check "precondition: the ledger rows under test do carry the canary" 'grep -qi CANARY8575fw "$PIN/green/ledger.jsonl" && grep -qi CANARY8575fw "$PIN/green/th-fail.jsonl"'
 check "canary in refusal_line: absent from the Jira stub arguments and bodies, the review file, the notifier lines and the tool-health output" '[ -z "$(pinleaks green CANARY8575fw)" ]'
-# RED control: the same assertion fails when the canary rides in a field the router does send (the class).
 rm -f "$PIN/stub/calls.log" "$PIN/stub/notify.log" "$PIN"/stub/body.*
 pinrows "$PIN/red/ledger.jsonl" denied/guard-canary8575fw null
 jq -c 'select(.failure == "denied") | .class = "denied/guard-canary8575fw"' "$RF" >"$PIN/red/th-fail.jsonl"
@@ -440,23 +421,15 @@ pinrun red
 check "RED control: the same canary in the class is found in the Jira stub, the review and the notifier output, so the pin is not vacuous" '[ -n "$(pinleaks red CANARY8575fw)" ] && grep -qi canary8575fw "$PIN/stub/calls.log"'
 
 echo "15. a salus-rooted session records no refusal_line"
-# Pinned, with the chain-log overrides CLEARED so the digest resolves its logs by default: the digest reads only the chain logs
-# of the checkout it runs from (its own REPO), never a log at the session's cwd. So a deny row in a salus root's own log never
-# reaches the digest, the ledger or the marker. The pin is the root the digest runs from: a copy of the digest rooted at the
-# salus root (the RED control) does read that log. NOT pinned: a himmel-cwd session that names a salus path (it stays
-# host-only), and there is no wrap-path gate on salus; both are the follow-up ticket's work.
 SR="$TMP/salus-root"; mkdir -p "$SR/.claude/logs"
 SS=8575c1a5-0000-4000-8000-0000000000a1
 sed 's#"sessionId"#"cwd": "'"$SR"'/w", "sessionId"#; s#8575c1a5-0000-4000-8000-000000000001#'"$SS"'#g' "$CR/journal.jsonl" >"$TMP/$SS.jsonl"
-# mklayout <root>: a checkout layout whose own copy of the digest takes REPO = <root> (import.meta.dir is the copy's directory).
 mklayout() {
   mkdir -p "$1/scripts/eval/worker-digest" "$1/.claude/logs" || return 1
   cp "$HERE/worker-digest.ts" "$HERE/chain-incidents.mjs" "$1/scripts/eval/worker-digest/" || return 1
   ln -s "$HERE/../../config-ui" "$1/scripts/config-ui" && ln -s "$HERE/../../hooks" "$1/scripts/hooks" && ln -s "$HERE/../../observability" "$1/scripts/observability" && ln -s "$HERE/../lane-quality" "$1/scripts/eval/lane-quality" && ln -s "$HERE/../../lib" "$1/scripts/lib" && ln -s "$HERE/../../lanes" "$1/scripts/lanes"
 }
-# chainrow <call id> <member> <deny line>: one production hook-runs row.
 chainrow() { jq -cn --arg c "$1" --arg m "$2" --arg l "$3" '{ts:"2026-11-02T12:00:09.000Z",v:1,origin:"production",event:"PreToolUse",session:"sess-8575",callId:$c,tool:"Bash",invocation:"000000000c01",exit:2,elapsed:20,members:[{member:$m,occurrence:1,outcome:"deny",reason:"RULE",elapsed:11,denyLine:$l}]}'; }
-# layout_digest <root>: the layout's digest of the salus-rooted journal, both overrides cleared.
 layout_digest() { env -u RUN_HOOK_CHAIN_SKIP_LOG -u RUN_HOOK_CHAIN_RUN_LOG bun "$1/scripts/eval/worker-digest/worker-digest.ts" --transcript "$TMP/$SS.jsonl" --denials-ledger "$FX/classifier-denials.jsonl" 2>/dev/null; }
 ISO="$TMP/iso-checkout"; ISO2="$TMP/iso-checkout-2"
 if ! { mklayout "$ISO" && mklayout "$ISO2" && mklayout "$SR"; }; then bad "the checkout layouts build"; fi
@@ -481,8 +454,6 @@ check "backfill refuses the salus-rooted journal (salus=1) and writes nothing, t
 echo "16. backfill --refresh: a corrected classifier reaches an old session without moving it in time"
 R1=4670b000-0000-4000-8000-0000000000f1
 OLD_E=2026-10-06T12:30:00Z; OLD_F=2026-10-06T12:31:00Z
-# setup_refresh <dir>: one backfilled session made old (original times) and of an older generation (no digest_id,
-# plus a stale error/TaskStop class the current digest no longer writes).
 setup_refresh() {
     local d="$1"; mkdir -p "$d/p/-home-x-himmel"
     { title HIMMEL-4670-N1365-refresh "$R1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$R1.jsonl"

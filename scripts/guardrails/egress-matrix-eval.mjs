@@ -37,10 +37,9 @@ export function evaluate(m, c, p, u) {
       r.verdict === "allow" ? "allow" :
       r.verdict === "allow+log" ? "allow+log" :
       r.verdict === "conditional" ? "conditional" :
-      "deny"; // deny, pending-operator, and any UNKNOWN verdict fail closed
+      "deny";
     return { verdict, note: r.why || r.condition || "" };
   }
-  // m.default is asserted "deny" by test-egress-matrix.mjs; treated as effective.
   return { verdict: m.default, note: "default (no rule matched)" };
 }
 
@@ -63,8 +62,6 @@ function main() {
   process.stdout.write(`${verdict}\t${note}\n`);
 }
 
-// Real paths on both sides: a caller may reach this file through a symlinked dir,
-// and node reports the main module's real path in import.meta.url.
 function invokedAsScript() {
   try {
     return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));

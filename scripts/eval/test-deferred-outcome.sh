@@ -19,9 +19,6 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: expected '$3', got '$2
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-deferred-outcome: python3 not on PATH"; exit 0; }
 
-# Seven findings: deferred to a Done ticket (by amend), to an open ticket (on the finding row), to a
-# Won't Do ticket, to a ticket the mirror lacks, to a ticket closed as a duplicate, deferred with no
-# ticket, and deferred then fixed.
 python3 -I - "$TMP/cr.jsonl" "$TMP/mirror" <<'PY' || { echo "test-deferred-outcome: writing the fixtures failed" >&2; exit 1; }
 import json, os, sys
 def fin(fid, br, model, **kw):

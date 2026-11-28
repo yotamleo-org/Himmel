@@ -53,7 +53,7 @@ MATERIALIZE="$HERE/materialize.sh"
 
 DRY_RUN=0
 EFFORT="${BENCH_LUNA_EFFORT:-high}"
-TIMEOUT_SECS="${BENCH_LUNA_TIMEOUT_SECS:-1200}"   # 20 minutes, spec §4.1
+TIMEOUT_SECS="${BENCH_LUNA_TIMEOUT_SECS:-1200}"
 task_dir=""
 run_id=""
 while [ $# -gt 0 ]; do
@@ -84,11 +84,6 @@ prompt_text="$(cat "$prompt_file")"
 
 fixture_path="$("$MATERIALIZE" "$task_dir" "$run_id")" || { echo "dispatch-luna.sh: materialize failed" >&2; exit 3; }
 
-# dontAsk refuses anything not pre-allowed; pre-allow the
-# bench's tools. --allowedTools was tried first but the launcher's CLI parses
-# it as a variadic list that swallows the trailing prompt argument (verified:
-# "Error: Input must be provided either through stdin or as a prompt argument
-# when using --print"), so this uses --settings instead.
 ALLOWED_TOOLS='{"permissions":{"allow":["Bash","Read","Edit","Write","Glob","Grep"]}}'
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -116,18 +111,6 @@ now_ms() {
 
 started_ms="$(now_ms)"
 
-# Job control gives the launcher (and every descendant it spawns) a
-# dedicated process group on POSIX and Git Bash, which proc_tree_terminate
-# relies on for a real TREE kill on timeout (spec §4.1: 20-minute budget,
-# tree-kill on overrun).
-#
-# "${BASH:-bash}" (never a bare `bash`): on Windows a bare `bash` on PATH can
-# resolve to the WSL launcher instead of Git Bash (confirmed empirically —
-# WSL bash cannot even read a C:/Users/... Windows-form path). $BASH is a
-# bash builtin always set to the CONCRETE interpreter currently running this
-# very script, so re-using it to launch $LAUNCHER guarantees the same,
-# already-correct interpreter rather than repeating a fresh, ambiguous PATH
-# lookup.
 # launch-guard-ok: unattended bench run (dontAsk, stdin from /dev/null)
 set -m
 ( cd "$fixture_path" && CODEX_MODEL=gpt-6-luna CLAUDE_CODE_EFFORT_LEVEL="$EFFORT" \
@@ -156,16 +139,6 @@ fi
 ended_ms="$(now_ms)"
 duration_ms=$((ended_ms - started_ms))
 
-# Resolve the transcript this dispatch wrote (spec §6.1): cwd is
-# $fixture_path, unique per run-id (materialize.sh mints a fresh scratch dir
-# every call), so the session's project slug names AT MOST one dispatch's
-# worth of transcripts. Slug algorithm mirrors scripts/luna/backfill-sessions.sh
-# :_path_to_slug: convert to Windows drive-letter form first (cygpath -w — a
-# no-op off Windows), then map every non-[a-zA-Z0-9] char to '-'.
-# A leading '/' on a POSIX path encodes to a leading '-' in the real
-# ~/.claude-codex/projects directory name (verified empirically against a live
-# run) — an earlier version of this stripped that leading '-', which never
-# matched the real directory and left transcript_path unresolved.
 win_path="$fixture_path"
 if command -v cygpath >/dev/null 2>&1; then
     win_path="$(cygpath -w "$fixture_path" 2>/dev/null)"
@@ -176,9 +149,6 @@ codex_home="${HOME:-$USERPROFILE}"
 proj_dir="$codex_home/.claude-codex/projects/$slug"
 transcript_path="-"
 if [ -d "$proj_dir" ]; then
-    # find + sort on mtime (shellcheck SC2012: `ls -t` mishandles
-    # non-alphanumeric filenames) — GNU -printf first (Git Bash), BSD
-    # `stat -f` fallback, mirroring proc-tree.sh's newest_mtime convention.
     newest="$(find "$proj_dir" -maxdepth 1 -type f -name '*.jsonl' -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -1 | cut -f2-)"
     if [ -z "$newest" ]; then
         newest="$(find "$proj_dir" -maxdepth 1 -type f -name '*.jsonl' -exec stat -f '%m %N' {} + 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)"

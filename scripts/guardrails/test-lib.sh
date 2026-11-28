@@ -14,22 +14,11 @@
 # shellcheck disable=SC1091
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 LIB="$REPO_ROOT/scripts/guardrails/lib.sh"
 
-# a worker's shell can export guard overrides (EDIT_ON_MAIN_OK, ...)
-# that reach the predicates under test and flip every "override UNSET" case
-# (main_checkout_verdict). Clear them before any case runs; the case that needs
-# one still sets it explicitly on its own invocation.
 # shellcheck source=scripts/lib/override-env.sh
 . "$REPO_ROOT/scripts/lib/override-env.sh"
 scrub_override_env
@@ -50,7 +39,6 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 setup_repo() {
-    # $1 = branch name to leave HEAD on
     local dir
     dir="$(fixture_mktemp_dir)" || return 1
     git -C "$dir" init -q -b main
@@ -94,7 +82,6 @@ if is_merged_into_main "$d"; then fail "unmerged -> expected 1 got 0"; else pass
 rm -rf "$d"
 
 echo "== is_behind_origin_main =="
-# Simulate origin via a bare repo + clone
 origin=$(fixture_mktemp_dir) || exit 1
 git -C "$origin" init -q --bare -b main
 work=$(fixture_mktemp_dir) || exit 1
@@ -104,7 +91,6 @@ git -C "$work" config user.name t
 git -C "$work" commit --allow-empty -q -m "base"
 git -C "$work" push -q origin main
 git -C "$work" checkout -q -b feat/z
-# Advance origin/main by one commit
 git -C "$work" checkout -q main
 git -C "$work" commit --allow-empty -q -m "advance"
 git -C "$work" push -q origin main
@@ -114,9 +100,6 @@ if is_behind_origin_main "$work"; then pass "behind -> true"; else fail "behind 
 rm -rf "$work" "$origin"
 
 echo "== rc=2 fail-closed contract =="
-# Non-git dir: every predicate that touches git must return rc=2 (not 1).
-# is_dirty is the deliberate exception: it never
-# returns rc=2 at all - a `git status` it cannot run is fail-safe dirty (0).
 ngd=$(mktemp -d)
 is_on_main "$ngd"; rc=$?
 if [ "$rc" -eq 2 ]; then pass "is_on_main non-git -> rc=2"; else fail "is_on_main non-git -> expected 2 got $rc"; fi
@@ -125,12 +108,6 @@ if [ "$rc" -eq 2 ]; then pass "is_merged_into_main non-git -> rc=2"; else fail "
 rm -rf "$ngd"
 
 echo "== is_dirty: a git-status failure fails safe (HIMMEL-3101) =="
-# Pre-fix, is_dirty returned rc=2 on a `git status` it could not run - every
-# caller uses `if is_dirty "$dir"; then`, which collapses rc=1 (clean) and
-# rc=2 (uninspectable) into the same "not dirty" branch. This must FAIL on
-# pre-fix code (rc=2, no stderr) and pass after: rc=0 (dirty) plus a stderr
-# warning naming the dir. A non-git dir is used to make `git status` itself
-# fail, per the same shape as the existing rc=2 contract case above.
 ngd2=$(mktemp -d "${TMPDIR:-/tmp}/is-dirty-test.XXXXXX")
 warn=$(is_dirty "$ngd2" 2>&1 >/dev/null); rc=$?
 if [ "$rc" -eq 0 ]; then pass "is_dirty git-status-fails -> rc=0 (treated as dirty)"; else fail "is_dirty git-status-fails -> expected rc=0 got $rc"; fi
@@ -141,7 +118,6 @@ else
 fi
 rm -rf "$ngd2"
 
-# is_merged_into_main: missing local `main` ref -> rc=2 (cannot evaluate).
 d=$(setup_repo feat/x) || exit 1
 git -C "$d" commit --allow-empty -q -m "feat"
 git -C "$d" branch -D main 2>/dev/null || true
@@ -163,25 +139,13 @@ if [ "$rc" -eq 1 ]; then pass "is_merged_into_main detached -> false"; else fail
 rm -rf "$d"
 
 echo "== is_merged_into_main: regex-metachar branch names not interpreted =="
-# Branch name `feat.x` (dot is regex meta). After branch creation but
-# NOT merged into main, is_merged_into_main must return 1, not be fooled
-# by `feat.x` matching any 6-char string in `branch --merged main`.
 d=$(setup_repo "feat.x") || exit 1
 git -C "$d" commit --allow-empty -q -m "feat"
-# Sanity: only `main` is in branch --merged main (feat.x not merged).
 is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "regex-meta branch unmerged -> false"; else fail "regex-meta branch -> expected 1 got $rc"; fi
 rm -rf "$d"
 
 echo "== is_merged_into_main: HIMMEL-114 FF-merged + no main advance -> false (chosen tradeoff) =="
-# Pin the chosen tradeoff: an FF-merged branch where main has NOT advanced
-# since produces ahead=0 + behind=0 (referentially identical to a fresh
-# branch). This treats both as "not merged" because blocking fresh
-# branches' first commit was the more painful failure mode.
-# If a future "fix" tries to restore FF-merge detection by removing the
-# ahead=0+behind=0 short-circuit, this test will start failing - that's
-# the signal to reconsider the tradeoff (and re-fix the fresh-branch
-# regression separately).
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
 git -C "$d" checkout -q -b feat/ff
@@ -189,22 +153,11 @@ git -C "$d" commit --allow-empty -q -m "feat: x"
 git -C "$d" checkout -q main
 git -C "$d" merge --ff-only -q feat/ff
 git -C "$d" checkout -q feat/ff
-# feat/ff at main's SHA: ahead=0, behind=0 (main FF'd to feat/ff exactly).
 is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "FF-merged + no advance -> false (chosen tradeoff)"; else fail "FF-merged + no advance -> expected 1 (tradeoff) got $rc"; fi
 rm -rf "$d"
 
 echo "== is_merged_into_main: HIMMEL-1947 FF-merged + main advances after -> false (widened tradeoff) =="
-# Pins the WIDENED tradeoff beyond FF-merge-no-advance
-# (above): the first-parent-chain check (not a behind-count)
-# extends the same "not merged" tradeoff to
-# FF-merged branches where main has since advanced too - an FF-merge creates
-# no new commit, so the feature tip stays on main's first-parent chain
-# permanently and remains referentially indistinguishable from a fresh
-# branch. Not a bug: this is the accepted tradeoff, same as the case above.
-# If a future "fix" tries to reinstate FF-merge detection here, this test
-# will start failing - that's the signal to re-read the tradeoff (and re-fix
-# the fresh-branch regression separately), not to silently delete the case.
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
 git -C "$d" checkout -q -b feat/ff2
@@ -219,28 +172,17 @@ if [ "$rc" -eq 1 ]; then pass "FF-merged + main advances after -> false (chosen 
 rm -rf "$d"
 
 echo "== is_merged_into_main: HIMMEL-114 fresh branch at main SHA (no unique commits) -> false =="
-# Bug repro: a brand-new branch at main's SHA (no divergent commit yet,
-# typical of staged-but-uncommitted state) was false-flagged as merged by
-# the direct-merge arm because `git branch --merged main` lists every ref
-# at main's SHA. Post-fix: ahead=0 short-circuits to return 1 (not merged).
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
-git -C "$d" checkout -q -b feat/fresh   # branch is now at main's SHA, ahead=0
+git -C "$d" checkout -q -b feat/fresh
 is_merged_into_main "$d"; rc=$?
 if [ "$rc" -eq 1 ]; then pass "fresh branch at main SHA -> false"; else fail "fresh branch -> expected 1 got $rc"; fi
 rm -rf "$d"
 
 echo "== is_merged_into_main: HIMMEL-1947 fresh branch, main advances -> false (regression repro) =="
-# Regression repro: a fresh branch with no commits of its own, where main
-# advances past the branch point before the branch's first commit. Pre-fix
-# this produced ahead=0 + behind>0 and a behind=0
-# short-circuit didn't fire, so the direct-merge arm's `git branch
-# --merged main` - which lists every ref reachable from main, including
-# this still-empty branch - returned 0 (merged): hard-blocking the first
-# commit on every fresh worktree branch as soon as main moved.
 d=$(setup_repo main) || exit 1
 git -C "$d" commit --allow-empty -q -m "base"
-git -C "$d" checkout -q -b feat/behind   # branch point, ahead=0
+git -C "$d" checkout -q -b feat/behind
 git -C "$d" checkout -q main
 git -C "$d" commit --allow-empty -q -m "advance 1"
 git -C "$d" commit --allow-empty -q -m "advance 2"
@@ -250,11 +192,6 @@ if [ "$rc" -eq 1 ]; then pass "fresh branch, main advanced -> false (main moving
 rm -rf "$d"
 
 echo "== is_merged_into_main: HIMMEL-1947 direct merge + main advances further -> true (gate still bites) =="
-# Hardens the existing --no-ff merge case against the new short-circuit:
-# after a direct merge, main keeps moving, so HEAD (the merge's second
-# parent) reads ahead=0 + behind>0 - the same shape as the regression case
-# above, but here HEAD is OFF main's first-parent chain, so the
-# short-circuit must not fire and the direct-merge arm must still block.
 d=$(setup_repo feat/w) || exit 1
 git -C "$d" commit --allow-empty -q -m "feat: w"
 git -C "$d" checkout -q main
@@ -277,12 +214,6 @@ if [ "$rc" -eq 0 ]; then pass "squash-merged -> true"; else fail "squash-merged 
 rm -rf "$d"
 
 echo "== is_merged_into_main: HIMMEL-2027 large first-parent history (>64 KiB) does not hang =="
-# Regression fixture for the here-string wedge: `git rev-list --first-parent
-# main` must print more than 64 KiB for the old `grep -qFx -- "$head_sha"
-# <<< "$first_parents"` here-string to reproduce the MSYS hang. 1650 lines *
-# 41 bytes/line (40-hex SHA1 + newline) = 67650 > 65536. Built via a single
-# `git fast-import` call (not 1650 `git commit` forks) to keep the fixture
-# cheap on Windows.
 big_history_repo() {
     local dir n i
     n="${1:-1650}"
@@ -309,9 +240,7 @@ big_history_repo() {
 }
 
 d=$(big_history_repo 1650) || exit 1
-git -C "$d" checkout -q -b feat/big-fresh   # branch off tip, ahead=0, no commits of its own
-# stock macOS ships neither timeout nor gtimeout: run unbounded there (the bound
-# only turns a would-be hang into a failure), shared resolver scripts/lib/timeout-bin.sh.
+git -C "$d" checkout -q -b feat/big-fresh
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$REPO_ROOT/scripts/lib/timeout-bin.sh"
 # shellcheck disable=SC2016 # $1/$2 are for the inner `bash -c` script, not this shell.
@@ -319,8 +248,6 @@ ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash -c '. "$1"; is_merged_into_main "$2"' _
 rc=$?
 if [ "$rc" -eq 1 ]; then pass "big-history fresh branch (ahead=0) -> false, no hang"; else fail "big-history fresh branch -> expected 1 got $rc (124 = timed out)"; fi
 
-# Inverse: a branch that IS the second parent of a --no-ff merge on the same
-# big-history repo must still be caught by the direct-merge arm.
 git -C "$d" checkout -q main
 git -C "$d" checkout -q -b feat/big-merged
 git -C "$d" commit --allow-empty -q -m "feat: big merged"
@@ -333,11 +260,7 @@ rc=$?
 if [ "$rc" -eq 0 ]; then pass "big-history direct-merged branch -> true"; else fail "big-history direct-merged branch -> expected 0 got $rc (124 = timed out)"; fi
 rm -rf "$d"
 
-# master is a protected default too. A repo whose default branch is
-# `master` (no `main` ref at all) must resolve default_branch=master, treat
-# master as on-main, and use master as the merge/behind base.
 setup_master_repo() {
-    # $1 = branch name to leave HEAD on
     local dir
     dir="$(fixture_mktemp_dir)" || return 1
     git -C "$dir" init -q -b master
@@ -375,8 +298,6 @@ if [ "$rc" -eq 1 ]; then pass "unmerged (master base) -> false"; else fail "unme
 rm -rf "$d"
 
 echo "== is_behind_origin_main: master default =="
-# Bare origin whose default is master; clone wires origin/HEAD -> origin/master,
-# so default_branch resolves master and the behind check reads origin/master.
 origin=$(fixture_mktemp_dir) || exit 1
 git -C "$origin" init -q --bare -b master
 work=$(fixture_mktemp_dir) || exit 1
@@ -395,15 +316,12 @@ if is_behind_origin_main "$work"; then pass "behind (master default) -> true"; e
 rm -rf "$work" "$origin"
 
 echo "== default_branch: both local main+master, origin/HEAD unset -> main + stderr ambiguity note (HIMMEL-323) =="
-# A repo with NO remote (so origin/HEAD is unset) that has BOTH local main and
-# master. The local-ref order returns main, but with a
-# stderr ambiguity note so the wrong-on-a-master-default-mirror guess is visible.
 d=$(fixture_mktemp_dir) || exit 1
 git -C "$d" init -q -b main
 git -C "$d" config user.email t@t
 git -C "$d" config user.name t
 git -C "$d" commit --allow-empty -q -m "init"
-git -C "$d" branch master   # both refs/heads/main and refs/heads/master now exist
+git -C "$d" branch master
 errf=$(mktemp)
 db_out=$(default_branch "$d" 2>"$errf")
 db_err=$(cat "$errf"); rm -f "$errf"
@@ -412,7 +330,6 @@ case "$db_err" in
     *"both local 'main' and 'master' exist"*) pass "ambiguous main+master -> stderr ambiguity note emitted (no longer silent)" ;;
     *) fail "ambiguous main+master -> expected stderr ambiguity note, got [$db_err]" ;;
 esac
-# Counter-case: only one default-candidate ref present -> NO note (no ambiguity).
 git -C "$d" branch -D master >/dev/null 2>&1
 errf=$(mktemp)
 db_out=$(default_branch "$d" 2>"$errf")
@@ -431,25 +348,18 @@ if ( cd "$td" && . "$REPO_ROOT/scripts/guardrails/lib.sh" && ! is_himmel_dev_rep
   pass "is_himmel_dev_repo false when marker absent"; else fail "is_himmel_dev_repo false when marker absent"; fi
 rm -rf "$td"
 
-# Honors the optional DIR arg (called from a DIFFERENT cwd, no cd) like every
-# other predicate in this lib.
 td=$(fixture_mktemp_dir) || exit 1; git -C "$td" init -q; : > "$td/.himmel-dev"
 if is_himmel_dev_repo "$td"; then pass "is_himmel_dev_repo honors DIR arg (marker present)"; else fail "is_himmel_dev_repo honors DIR arg (marker present)"; fi
 rm -f "$td/.himmel-dev"
 if ! is_himmel_dev_repo "$td"; then pass "is_himmel_dev_repo honors DIR arg (marker absent)"; else fail "is_himmel_dev_repo honors DIR arg (marker absent)"; fi
 rm -rf "$td"
 
-# A repo using --separate-git-dir keeps its common git dir outside the checkout.
-# The primary worktree entry must still resolve the marker at the checkout root,
-# not at the separate git dir's parent.
 sep_checkout=$(fixture_mktemp_dir) || exit 1; sep_git_parent=$(fixture_mktemp_dir) || exit 1
 git init -q --separate-git-dir="$sep_git_parent/repo.git" "$sep_checkout"
 : > "$sep_checkout/.himmel-dev"
 if is_himmel_dev_repo "$sep_checkout"; then pass "is_himmel_dev_repo separate git dir -> marker at checkout root"; else fail "is_himmel_dev_repo separate git dir -> expected marker at checkout root"; fi
 rm -rf "$sep_checkout" "$sep_git_parent"
 
-# A bare repo has no worktree root, so marker resolution must fail closed even
-# when a .himmel-dev file exists in the bare repo's parent directory.
 bare_parent=$(fixture_mktemp_dir) || exit 1
 bare="$bare_parent/repo.git"
 git init --bare -q "$bare"; : > "$bare_parent/.himmel-dev"
@@ -457,10 +367,6 @@ is_himmel_dev_repo "$bare"; rc=$?
 if [ "$rc" -eq 2 ]; then pass "is_himmel_dev_repo bare repo -> rc=2"; else fail "is_himmel_dev_repo bare repo -> expected 2 got $rc"; fi
 rm -rf "$bare_parent"
 
-# the marker is gitignored and lives ONLY in the primary worktree,
-# so detection must resolve it from --git-common-dir, not the current worktree
-# root — else every himmel-dev gate silently no-ops inside a worktree (where
-# himmel work happens). Prove the gate FIRES from a linked worktree.
 td=$(fixture_mktemp_dir) || exit 1; git -C "$td" init -q -b main
 git -C "$td" config user.email t@t; git -C "$td" config user.name t
 git -C "$td" commit --allow-empty -q -m init
@@ -469,7 +375,6 @@ wtparent=$(mktemp -d); wtd="$wtparent/wt"
 git -C "$td" worktree add -q "$wtd" -b wt-branch
 if ( cd "$wtd" && . "$REPO_ROOT/scripts/guardrails/lib.sh" && is_himmel_dev_repo ); then
   pass "is_himmel_dev_repo true from a worktree (marker on primary)"; else fail "is_himmel_dev_repo true from a worktree (marker on primary)"; fi
-# No false positive: marker removed from primary -> false from the worktree too.
 rm -f "$td/.himmel-dev"
 if ( cd "$wtd" && . "$REPO_ROOT/scripts/guardrails/lib.sh" && ! is_himmel_dev_repo ); then
   pass "is_himmel_dev_repo false from a worktree when primary marker absent"; else fail "is_himmel_dev_repo false from a worktree when primary marker absent"; fi
@@ -486,9 +391,6 @@ out=$( . "$REPO_ROOT/scripts/guardrails/lib.sh"; warn_doc_guard_off "$R" 2>&1 );
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "silent when marker present"; else fail "silent when marker present (rc=$rc)"; fi
 rm -rf "$R"
 
-# The source checkout files live in the linked worktree, but the untracked marker
-# lives only in the primary. The warning must use the same common-dir resolution
-# as is_himmel_dev_repo instead of falsely reporting that doc-guard is off.
 td=$(fixture_mktemp_dir) || exit 1; git -C "$td" init -q -b main
 git -C "$td" config user.email t@t; git -C "$td" config user.name t
 mkdir -p "$td/docs"; : > "$td/docs/commands-catalog.md"; : > "$td/.pre-commit-config.yaml"
@@ -505,16 +407,6 @@ if [ "$rc" -eq 0 ] && grepq "$out" -i "\.himmel-dev"; then pass "warns from a wo
 git -C "$td" worktree remove --force "$wtd" 2>/dev/null
 rm -rf "$td" "$wtparent"
 
-# ============================================================================
-# guard_canon_path / repo_root_for_path / primary_checkout_root /
-# main_checkout_verdict — the shared destination-based write-fence predicate
-# family.
-#
-# FIXTURE RULE: built under the REAL home (a temp dir there), NOT under /tmp
-# — a /tmp-rooted fixture is exempted by a downstream temp-path check and
-# would make several rows here vacuous or silently green. HOME goes hermetic
-# only AFTER the fixture root is captured from the real $HOME.
-# ============================================================================
 echo "== HIMMEL-2526: guard_canon_path / repo_root_for_path / primary_checkout_root / main_checkout_verdict =="
 _REAL_HOME="$HOME"
 # shellcheck source=../hooks/lib-fixture-root.sh
@@ -545,39 +437,18 @@ if [ "$out" = "$GC_BASE_REAL/a" ]; then pass "guard_canon_path: relative path re
 out=$(guard_canon_path ""); rc=$?
 if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "guard_canon_path: empty input -> rc=1, no output"; else fail "guard_canon_path: empty input -> expected rc=1+empty got rc=$rc out=[$out]"; fi
 
-# codex-1: an EXISTING REGULAR FILE must canonicalise too — the
-# walk must pop the file's basename into the tail and cd into its containing
-# DIRECTORY, not try (and fail) to cd into the file itself.
 touch "$GC_BASE/a/existing-file.txt"
 out=$(guard_canon_path "$GC_BASE/a/existing-file.txt" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$GC_BASE_REAL/a/existing-file.txt" ]; then pass "guard_canon_path: EXISTING regular file canonicalises (codex-1)"; else fail "guard_canon_path: EXISTING regular file -> expected rc=0+$GC_BASE_REAL/a/existing-file.txt got rc=$rc out=[$out]"; fi
 
-# codex-3: a symlink at the FINAL path component
-# whose target is a regular file (not a directory) must be FOLLOWED to its
-# referent — the ancestor walk's `cd`+`pwd -P` only dereferences a symlink
-# that resolves to a DIRECTORY; a symlink to a regular file fell out of the
-# walk as a plain textual tail component and was returned unresolved,
-# letting a worktree symlink pointing at a primary-checkout file read back
-# as a worktree-local path.
 ln -sf "$GC_BASE_REAL/a/existing-file.txt" "$GC_BASE/a/link-to-file"
 out=$(guard_canon_path "$GC_BASE/a/link-to-file" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$GC_BASE_REAL/a/existing-file.txt" ]; then pass "guard_canon_path: final-component symlink resolves to its referent (codex-3, CR round 3)"; else fail "guard_canon_path: final-component symlink -> expected rc=0+$GC_BASE_REAL/a/existing-file.txt got rc=$rc out=[$out]"; fi
 
-# codex-3: a DANGLING symlink (target does not
-# exist) must NOT make guard_canon_path return 1 — every caller in this file
-# treats rc=1 as "cannot canonicalise" and fails CLOSED on it, so a dangling
-# symlink would become a false-positive DENY on an ordinary write.
 ln -sf "$GC_BASE/a/does-not-exist.txt" "$GC_BASE/a/dangling-link"
 out=$(guard_canon_path "$GC_BASE/a/dangling-link" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ -n "$out" ]; then pass "guard_canon_path: dangling symlink does NOT return 1 (codex-3, CR round 3)"; else fail "guard_canon_path: dangling symlink -> expected rc=0+non-empty got rc=$rc out=[$out]"; fi
 
-# exhausting the depth cap is NOT success.
-# A chain of MORE than 40 hops ending at a real file must return rc=1 with NO
-# output — printing the still-symlinked head as though fully resolved would
-# let an over-cap chain from a worktree into the primary checkout classify as
-# worktree-local and be ALLOWED, the exact write this fence exists to refuse.
-# 42 hops gives the same +2 margin above the cap the original 10-hop row gave
-# above the old cap of 8.
 touch "$GC_BASE/a/long-chain-target.txt"
 ln -sf "$GC_BASE_REAL/a/long-chain-target.txt" "$GC_BASE/a/long-chain-41"
 i=41
@@ -588,11 +459,6 @@ done
 out=$(guard_canon_path "$GC_BASE/a/long-chain-0" 2>/dev/null); rc=$?
 if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "guard_canon_path: >40-hop chain -> rc=1, no output (cap=40, depth-cap exhaustion is not success)"; else fail "guard_canon_path: >40-hop chain -> expected rc=1+empty got rc=$rc out=[$out] (cap=40)"; fi
 
-# Control: a ~10-hop chain — RED under the OLD
-# cap of 8, but well inside the NEW cap of 40 — must now RESOLVE (rc=0,
-# correct referent). This is the whole point of the ruled-on cap raise: a
-# legitimate long chain that never leaves the worktree is a false positive
-# at cap=8, not a safety win, and must stop being denied at cap=40.
 touch "$GC_BASE/a/mid-chain-target.txt"
 ln -sf "$GC_BASE_REAL/a/mid-chain-target.txt" "$GC_BASE/a/mid-chain-9"
 i=9
@@ -603,27 +469,12 @@ done
 out=$(guard_canon_path "$GC_BASE/a/mid-chain-0" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$GC_BASE_REAL/a/mid-chain-target.txt" ]; then pass "guard_canon_path: a ~10-hop chain now resolves at rc=0 under cap=40 (cap-raise control; was rc=1 under cap=8)"; else fail "guard_canon_path: ~10-hop chain -> expected rc=0+$GC_BASE_REAL/a/mid-chain-target.txt got rc=$rc out=[$out] (cap-raise control)"; fi
 
-# Control: a SHORT chain (2 hops) well inside the cap must still resolve to
-# the final referent at rc=0 — the task-1 fix must not touch the ordinary,
-# well-inside-budget case.
 touch "$GC_BASE/a/short-chain-target.txt"
 ln -sf "$GC_BASE_REAL/a/short-chain-target.txt" "$GC_BASE/a/short-chain-1"
 ln -sf "$GC_BASE_REAL/a/short-chain-1" "$GC_BASE/a/short-chain-0"
 out=$(guard_canon_path "$GC_BASE/a/short-chain-0" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$GC_BASE_REAL/a/short-chain-target.txt" ]; then pass "guard_canon_path: a short (2-hop) chain still resolves to its referent at rc=0 (control)"; else fail "guard_canon_path: short chain -> expected rc=0+$GC_BASE_REAL/a/short-chain-target.txt got rc=$rc out=[$out] (control)"; fi
 
-# A symlink LOOP (A -> B -> A)
-# must terminate rather than hang the hook — the depth cap (40, raised from
-# the original 8) must fire, and the call must FAIL CLOSED (rc=1, no output):
-# the capped walk never settles on a non-symlink, so printing its last
-# landing spot as though resolved would be exactly the exhaustion-is-not
-# -success bug. Raising the cap does not weaken this row —
-# a genuine A<->B cycle never resolves no matter how many hops are allowed,
-# so it still exhausts whatever the cap is and still denies; only the
-# iteration count before it fires changes. Run under `timeout` in a fresh
-# subshell so a regression that reintroduces an unbounded chase fails this
-# row with a clearly-distinguished timeout message instead of wedging the
-# whole suite or being conflated with an ordinary non-zero failure.
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "  SKIP guard_canon_path symlink-loop row: no 'timeout'/'gtimeout' on PATH (hang-guard: never run unbounded)"
 else
@@ -639,10 +490,6 @@ else
     fi
 fi
 
-# a link whose referent sits inside a symlinked
-# DIRECTORY must have that ancestor physically re-canonicalised — not just
-# the original call's own ancestor prefix. Two hops max (well inside the
-# depth-40 budget), so a pass here cannot be masked by the depth cap.
 mkdir -p "$GC_BASE/a/symdir-real"
 touch "$GC_BASE/a/symdir-real/target.txt"
 ln -sf "$GC_BASE_REAL/a/symdir-real" "$GC_BASE/a/symdir-alias"
@@ -650,33 +497,12 @@ ln -sf "$GC_BASE_REAL/a/symdir-alias/target.txt" "$GC_BASE/a/link-through-symdir
 out=$(guard_canon_path "$GC_BASE/a/link-through-symdir" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$GC_BASE_REAL/a/symdir-real/target.txt" ]; then pass "guard_canon_path: a hop through a symlinked ANCESTOR directory is physically resolved (symlinked ancestor)"; else fail "guard_canon_path: hop through symlinked ancestor -> expected rc=0+$GC_BASE_REAL/a/symdir-real/target.txt (real dir, not the alias) got rc=$rc out=[$out] (symlinked ancestor)"; fi
 
-# the per-hop step must resolve
-# the LONGEST existing ancestor, not just try the referent's IMMEDIATE
-# parent directory. `deep-missing -> alias-to-primary/missing-dir/f.txt`
-# where `missing-dir` does not exist: the immediate parent
-# (alias-to-primary/missing-dir) can't be `cd`'d into, so a resolver that
-# only tries that one directory keeps the WHOLE path textual — including the
-# `alias-to-primary` symlinked ancestor, which then never gets dereferenced.
-# The correct result climbs past `missing-dir/f.txt` (neither exists yet)
-# and physically resolves `alias-to-primary` itself.
 mkdir -p "$GC_BASE/a/deep-primary"
 ln -sf "$GC_BASE_REAL/a/deep-primary" "$GC_BASE/a/alias-to-deep-primary"
 ln -sf "$GC_BASE_REAL/a/alias-to-deep-primary/missing-dir/f.txt" "$GC_BASE/a/deep-missing"
 out=$(guard_canon_path "$GC_BASE/a/deep-missing" 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$GC_BASE_REAL/a/deep-primary/missing-dir/f.txt" ]; then pass "guard_canon_path: a hop with a non-existent tail still resolves its symlinked ANCESTOR, not just the immediate parent (per-hop ancestor fix)"; else fail "guard_canon_path: hop with non-existent tail -> expected rc=0+$GC_BASE_REAL/a/deep-primary/missing-dir/f.txt (real dir, not the alias) got rc=$rc out=[$out] (per-hop ancestor fix)"; fi
 
-# guard_canon_path_nofollow must return the directory
-# ENTRY's own canonical path (preserving its name) on a final-component
-# symlink, while guard_canon_path on the SAME input still dereferences to the
-# referent — assert both in the same block so the pair is the assertion.
-# Matrix over BOTH link kinds: a pair that only covered a FILE symlink is
-# what let the directory-symlink case (below) through — `-d` FOLLOWS a
-# symlink, so a directory symlink never fell into the ancestor walk's own
-# not-a-directory pop the way a file symlink does, and nofollow silently
-# dereferenced it. `rm <primary>/dirlink -> <worktree>/dir` is the directory
-# twin of the file case: unlinking the ENTRY, not its referent.
-
-# 3a. file symlink (the pair as originally landed).
 out_follow=$(guard_canon_path "$GC_BASE/a/link-to-file" 2>/dev/null); rc_follow=$?
 out_nofollow=$(guard_canon_path_nofollow "$GC_BASE/a/link-to-file" 2>/dev/null); rc_nofollow=$?
 if [ "$rc_follow" -eq 0 ] && [ "$out_follow" = "$GC_BASE_REAL/a/existing-file.txt" ] \
@@ -686,8 +512,6 @@ else
     fail "guard_canon_path/guard_canon_path_nofollow pair (file symlink) -> expected follow=rc0:$GC_BASE_REAL/a/existing-file.txt nofollow=rc0:$GC_BASE_REAL/a/link-to-file, got follow=rc$rc_follow:[$out_follow] nofollow=rc$rc_nofollow:[$out_nofollow] (file symlink pair)"
 fi
 
-# 3b. RED row: DIRECTORY symlink — same pair, over a symlink whose target is
-# a directory rather than a file.
 mkdir -p "$GC_BASE/a/nf-realdir"
 ln -sf "$GC_BASE_REAL/a/nf-realdir" "$GC_BASE/a/nf-dirlink"
 out_follow=$(guard_canon_path "$GC_BASE/a/nf-dirlink" 2>/dev/null); rc_follow=$?
@@ -699,9 +523,6 @@ else
     fail "guard_canon_path/guard_canon_path_nofollow pair (DIRECTORY symlink) -> expected follow=rc0:$GC_BASE_REAL/a/nf-realdir nofollow=rc0:$GC_BASE_REAL/a/nf-dirlink, got follow=rc$rc_follow:[$out_follow] nofollow=rc$rc_nofollow:[$out_nofollow] (directory symlink pair)"
 fi
 
-# 3c. trailing-slash carve-out: `dirlink/` forces directory resolution at the
-# shell/kernel level (`[ -L "dirlink/" ]` is false even though `[ -L "dirlink" ]`
-# is true) — nofollow must NOT special-case this form; it stays FOLLOW.
 out_nofollow=$(guard_canon_path_nofollow "$GC_BASE/a/nf-dirlink/" 2>/dev/null); rc_nofollow=$?
 if [ "$rc_nofollow" -eq 0 ] && [ "$out_nofollow" = "$GC_BASE_REAL/a/nf-realdir" ]; then
     pass "guard_canon_path_nofollow: a trailing-slash directory-symlink path still FOLLOWs (trailing-slash form)"
@@ -709,10 +530,6 @@ else
     fail "guard_canon_path_nofollow: trailing-slash form -> expected rc=0+$GC_BASE_REAL/a/nf-realdir got rc=$rc_nofollow out=[$out_nofollow] (trailing-slash form)"
 fi
 
-# 3d. nofollow entry reached through a symlinked ANCESTOR directory: the
-# entry's own name must be preserved (not dereferenced) while its ancestor
-# IS physically resolved — reuses the symdir-alias/symdir-real fixture from
-# task 2.
 ln -sf "$GC_BASE_REAL/a/symdir-real/target.txt" "$GC_BASE/a/symdir-real/entry-link"
 out_nofollow=$(guard_canon_path_nofollow "$GC_BASE/a/symdir-alias/entry-link" 2>/dev/null); rc_nofollow=$?
 if [ "$rc_nofollow" -eq 0 ] && [ "$out_nofollow" = "$GC_BASE_REAL/a/symdir-real/entry-link" ]; then
@@ -721,25 +538,6 @@ else
     fail "guard_canon_path_nofollow: entry through symlinked ancestor -> expected rc=0+$GC_BASE_REAL/a/symdir-real/entry-link (real ancestor, entry name kept) got rc=$rc_nofollow out=[$out_nofollow] (entry name kept, ancestor resolved)"
 fi
 
-# codex-7: a Windows drive-absolute path (C:/...) must be
-# recognised as ALREADY absolute, matching block-write-into-main-checkout.sh's
-# own _bwimc_resolve_abs — otherwise it gets prefixed with $PWD, resolving a
-# DIFFERENT location on Git Bash. Real Git-Bash `cd`/`pwd -P` semantics for a
-# drive letter are UNVERIFIED on this Linux station; this row only asserts the
-# $PWD-prefix bug is gone, not full Windows-correct resolution.
-#
-# codex-5: the property this row wants is "not
-# $PWD-prefixed", NOT "does not start with /". On a REAL Git Bash where the
-# `C:/win-repo` ancestor actually EXISTS, `cd "C:/win-repo" && pwd -P`
-# correctly resolves through MSYS's own drive-letter translation to
-# `/c/win-repo` — a path that legitimately starts with `/` for entirely
-# correct reasons unrelated to the $PWD-prefix bug this row exists to catch.
-# The OLD `case "$out" in /*) fail` assertion would have flagged that CORRECT
-# resolution as broken, making this suite RED on Git Bash for behaviour that
-# is right. Assert against $PWD directly instead: the bug this row guards
-# against is `path="$PWD/$path"` when the drive-absolute case is not
-# recognised, so the only thing that must never happen is the output being
-# rooted under this process's own $PWD.
 out=$(guard_canon_path "C:/win-repo/file.txt" 2>/dev/null); rc=$?
 case "$out" in
     "$PWD"|"$PWD"/*) fail "guard_canon_path: Windows drive path -> got \$PWD-prefixed [$out] (codex-7)" ;;
@@ -803,14 +601,6 @@ printf 'A\n' > "$MV_MAIN/a.txt"
 git -C "$MV_MAIN" add a.txt
 GITID -C "$MV_MAIN" commit -q -m init
 MV_MAIN_C=$(cd "$MV_MAIN" && pwd -P)
-# Ignore patterns for the untracked+gitignored rows below (info/exclude, so no
-# tracked .gitignore is needed).
-# mkdir -p guard: this append is otherwise silently dependent on `git init`
-# having populated the template with info/exclude already in place — under an
-# empty GIT_TEMPLATE_DIR (or, apparently, some other as-yet-unidentified
-# condition seen once under a ~200-suite load run) `git init` does NOT create
-# .git/info/, and the bare `>>` then fails ENOENT, turning this row from
-# meaningful into a hard failure rather than a vacuous pass.
 mkdir -p "$MV_MAIN/.git/info"
 printf 'ignored.local\n.env\n.single-writer\n' >> "$MV_MAIN/.git/info/exclude"
 if git -C "$MV_MAIN" check-ignore -q -- .single-writer; then
@@ -868,10 +658,6 @@ if [ "$rc" -eq 0 ] && [ "$out" = "$MV_SW_C" ]; then pass "main_checkout_verdict:
 out=$(main_checkout_verdict "$HOME/nowhere/file.txt"); rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "main_checkout_verdict: path in no repo -> rc=0, no output"; else fail "main_checkout_verdict: no repo -> expected rc=0+empty got rc=$rc out=[$out]"; fi
 
-# A standalone clone inside the session scratchpad
-# (<tmp>/claude-<uid>/<project>/<session>/scratchpad/...) is not a protected
-# checkout. TMPDIR=$FIX pins the temp root to the fixture so the layout is built
-# here, never under the real /tmp.
 MV_SCR="$FIX/claude-$(id -u)/proj/sess/scratchpad"
 mkdir -p "$MV_SCR"
 MV_SCR_FEAT="$MV_SCR/gfork/feat"
@@ -895,7 +681,6 @@ if [ "$rc" -eq 0 ]; then pass "main_checkout_verdict: .single-writer in a scratc
 out=$(TMPDIR="$FIX" main_checkout_verdict "$MV_SCR_MAIN_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 0 ]; then pass "main_checkout_verdict: scratchpad clone on main -> rc=0 (scratchpad-root carve-out)"; else fail "main_checkout_verdict: scratch clone on main -> expected rc=0 got rc=$rc out=[$out]"; fi
 
-# Refuse rows: these stay denied with the same TMPDIR.
 out=$(TMPDIR="$FIX" main_checkout_verdict "$MV_PRIMFEAT_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: clone outside the scratch roots, TMPDIR set -> rc=2 (scratchpad-root carve-out)"; else fail "main_checkout_verdict: non-scratch primary-feature with TMPDIR -> expected rc=2 got rc=$rc out=[$out]"; fi
 
@@ -915,8 +700,6 @@ if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: scratchpad clone carrying 
 out=$(TMPDIR="$FIX" CLAUDE_PROJECT_DIR="$MV_SCR_FEAT_C" main_checkout_verdict "$MV_SCR_FEAT_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: the session's own project checkout stays denied even under the scratchpad -> rc=2 (scratchpad-root carve-out)"; else fail "main_checkout_verdict: scratch clone == CLAUDE_PROJECT_DIR -> expected rc=2 got rc=$rc out=[$out]"; fi
 
-# A symlink or `..` inside the scratchpad that resolves into a primary checkout
-# is canonicalised by the caller first, so the verdict sees the real repo.
 ln -sfn "$MV_PRIMFEAT_C" "$MV_SCR/linkprim"
 canon=$(guard_canon_path "$MV_SCR/linkprim/newfile.txt")
 out=$(TMPDIR="$FIX" main_checkout_verdict "$canon"); rc=$?
@@ -926,8 +709,6 @@ canon=$(guard_canon_path "$MV_SCR/gfork/../../../../../mv-primfeat/newfile.txt")
 out=$(TMPDIR="$FIX" main_checkout_verdict "$canon"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: scratchpad .. path into a primary checkout -> rc=2 (scratchpad-root carve-out)"; else fail "main_checkout_verdict: scratch .. into primary -> expected rc=2 got rc=$rc canon=[$canon] out=[$out]"; fi
 
-# A scratch dir whose git setup leads into a primary checkout borrows nothing.
-# Each shape reaches the same primary-feature verdict (rc=2) a direct hit would.
 MV_SCR_LN="$MV_SCR/gfork/lnk"
 mkdir -p "$MV_SCR_LN"
 ln -s "$MV_PRIMFEAT_C/.git" "$MV_SCR_LN/.git"
@@ -953,8 +734,6 @@ MV_SCR_CW_C=$(cd "$MV_SCR_CW" && pwd -P)
 out=$(TMPDIR="$FIX" main_checkout_verdict "$MV_SCR_CW_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: scratchpad clone with core.worktree set -> rc=2 (refuse)"; else fail "main_checkout_verdict: scratch core.worktree -> expected rc=2 got rc=$rc out=[$out]"; fi
 
-# Anything inside .git that is a symlink or a hard link to a primary's own file
-# (config, index, refs, hooks, objects ...) is refused too.
 for MV_KIND in config index refs hooks objects config-hardlink objects-info-hardlink objects-fanout-symlink; do
     MV_D="$MV_SCR/gfork/dotgit-$MV_KIND"
     mkdir -p "$MV_D"
@@ -978,8 +757,6 @@ for MV_KIND in config index refs hooks objects config-hardlink objects-info-hard
     if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: scratchpad clone with .git/$MV_KIND leading into a primary -> rc=2 (refuse)"; else fail "main_checkout_verdict: scratch .git/$MV_KIND into primary -> expected rc=2 got rc=$rc out=[$out]"; fi
 done
 
-# A clone of a local path hard-links the source's objects, so it is refused; the
-# same clone made with --no-hardlinks is an ordinary scratch clone and is exempt.
 MV_HL="$MV_SCR/gfork/localclone"
 if git clone -q "$MV_PRIMFEAT_C" "$MV_HL" >/dev/null 2>&1 && MV_HL_C=$(cd "$MV_HL" && pwd -P); then
     out=$(TMPDIR="$FIX" main_checkout_verdict "$MV_HL_C/newfile.txt"); rc=$?
@@ -996,9 +773,6 @@ else
     fail "main_checkout_verdict fixture: the --no-hardlinks clone failed - the row would test a missing clone"
 fi
 
-# The persistent scratch root ~/.himmel/scratch/<clone> (HOME is the
-# fixture's $FIX/home here) is exempt like the session scratchpad, with the same
-# refusals; it survives a relaunch where the scratchpad does not.
 MV_PER="$HOME/.himmel/scratch"
 mkdir -p "$MV_PER/gfork"
 git -C "$MV_PER/graphify" init -q -b main 2>/dev/null || { mkdir -p "$MV_PER/graphify"; git -C "$MV_PER/graphify" init -q -b main; }
@@ -1024,9 +798,6 @@ rm -f "$MV_PER_C/.himmel-dev"
 out=$(CLAUDE_PROJECT_DIR="$MV_PER_C" main_checkout_verdict "$MV_PER_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: the project checkout stays denied under the persistent root -> rc=2 (persistent-root carve-out)"; else fail "main_checkout_verdict: persistent clone == CLAUDE_PROJECT_DIR -> expected rc=2 got rc=$rc out=[$out]"; fi
 
-# The primary checkout and a persistent-root dir whose git setup leads into another
-# checkout keep their refusals (a linked worktree has a `.git` file, never the
-# standalone `.git` directory the exemption requires).
 out=$(main_checkout_verdict "$MV_PRIMFEAT_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: a primary outside the persistent root stays denied -> rc=2 (persistent-root carve-out)"; else fail "main_checkout_verdict: primary with a persistent root present -> expected rc=2 got rc=$rc out=[$out]"; fi
 
@@ -1037,16 +808,12 @@ MV_PER_LN_C=$(cd "$MV_PER_LN" && pwd -P)
 out=$(main_checkout_verdict "$MV_PER_LN_C/newfile.txt"); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: persistent-root dir with a symlinked .git into a primary -> rc=2 (persistent-root carve-out)"; else fail "main_checkout_verdict: persistent symlinked .git -> expected rc=2 got rc=$rc out=[$out]"; fi
 
-# The adopted-primary helper gates this root too: a library copy with no helper
-# beside it refuses the same clone the real tree allows.
 MV_NOAP2="$FIX/noap2/scripts/guardrails"
 mkdir -p "$MV_NOAP2"
 cp "$LIB" "$MV_NOAP2/lib.sh"
 out=$( ( . "$MV_NOAP2/lib.sh"; main_checkout_verdict "$MV_PER_C/newfile.txt" ) ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "main_checkout_verdict: persistent-root clone refused when adopted-primary.sh is missing -> rc=2 (persistent-root carve-out)"; else fail "main_checkout_verdict: persistent root, missing adopted-primary.sh -> expected rc=2 got rc=$rc out=[$out]"; fi
 
-# A copy of the library with no chief-kit/adopted-primary.sh beside it refuses
-# (the helper is missing), where the real tree allows the same clone.
 MV_NOAP="$FIX/noap/scripts/guardrails"
 mkdir -p "$MV_NOAP"
 cp "$LIB" "$MV_NOAP/lib.sh"

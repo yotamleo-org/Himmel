@@ -19,8 +19,7 @@ export function signTestP(up: number, down: number): number {
   const n = up + down;
   if (n === 0) return 1;
   const k = Math.min(up, down);
-  // P(X <= k) for X ~ Bin(n, 0.5), summed in log space so a large n cannot overflow.
-  let lg = 0; // log C(n, i), starting at i = 0
+  let lg = 0;
   let tail = 0;
   for (let i = 0; i <= k; i++) {
     tail += Math.exp(lg - n * Math.LN2);
@@ -29,7 +28,6 @@ export function signTestP(up: number, down: number): number {
   return Math.min(1, 2 * tail);
 }
 
-// Standard normal upper tail, via the Abramowitz-Stegun 7.1.26 erfc approximation.
 function normSf(z: number): number {
   const x = Math.abs(z) / Math.SQRT2;
   const t = 1 / (1 + 0.3275911 * x);
@@ -126,7 +124,6 @@ if (import.meta.main) {
   }
   const bad = validateGolden(golden);
   if (bad) { console.error(`compare: ${bad}`); process.exit(2); }
-  // Same refusal as score.ts: a mode where every query errored is a broken run, not a zero.
   for (const [label, runs] of [["a", a], ["b", b]] as const) {
     const only = arg("--mode");
     const broken = [...new Set(runs.map((r) => r.mode))].filter((m) => (!only || m === only) && runs.every((r) => r.mode !== m || r.error));

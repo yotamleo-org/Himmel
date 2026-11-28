@@ -91,8 +91,6 @@ test('reserve: an unscannable configDir falls back to the fixed constant', () =>
   assert.deepEqual(skillListingSettings({ ...base, configDir: '/nonexistent/claude-config-4060' }), skillListingSettings(base));
 });
 
-// symlinkSync throws EPERM on Windows without Developer Mode. Skip the two ELOOP
-// tests explicitly (never a silent pass) instead of erroring the suite. FORCE_EPERM simulates it.
 const selfLoop = (t, dir) => {
   try {
     if (process.env.SKILL_LISTING_FORCE_EPERM) throw Object.assign(new Error('forced'), { code: 'EPERM' });

@@ -20,8 +20,6 @@ test('the sanctioned /lanes pointer line mentioning lanes.json is NOT drift', ()
   assert.equal(detectInventoryDrift(md), null);
 });
 test('EACH inventory needle individually trips drift (guard covers all four, not just the first)', () => {
-  // detectInventoryDrift returns on the FIRST match, so multi-needle inputs only
-  // exercise needle[0]. Assert each needle alone → a deleted needle can't stay green.
   for (const needle of ['spawn-glm', 'gemini-subagent', 'CR_PROFILE=paid', 'qwen3coder']) {
     assert.notEqual(detectInventoryDrift(`prose mentioning ${needle} inline\n`), null, `needle not caught: ${needle}`);
   }

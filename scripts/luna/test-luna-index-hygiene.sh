@@ -11,8 +11,6 @@ W="$(mktemp -d -t luna-index-hygiene.XXXXXX)" || exit 1; trap 'rm -rf "$W"' EXIT
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
   else FAIL=$((FAIL+1)); echo "FAIL - $1: expected '$2' got '$3'"; fi; }
 
-# The luna block is copied from the live ~/.config/qmd/index.yml (a sibling
-# collection with its own ignore list included), not hand-written.
 write_cfg() {
   cat > "$1" <<EOF
 collections:
@@ -33,7 +31,6 @@ models:
 EOF
 }
 
-# The fixture the ticket names: a graph export note and a graphify report.
 make_vault() {
   mkdir -p "$1/60-Maps/graph" "$1/graphify-out/d" "$1/notes"
   echo "# x" > "$1/60-Maps/graph/x.md"
@@ -44,11 +41,10 @@ make_vault() {
 REAL_CORPUS="$REPO/scripts/qmd/qmd-collection-corpus.json"
 unset LUNA_HYGIENE_CORPUS
 
-indexed() {  # indexed <cfg-dir> : the collection's file list as the real qmd sees it
+indexed() {
   QMD_CONFIG_DIR="$1" XDG_CACHE_HOME="$1/cache" qmd ls luna 2>/dev/null | sed 's|.*qmd://luna/||' | sort | tr '\n' ' '
 }
 
-# --- RED: with no ignore list both generated files are indexed ----------------
 if command -v qmd >/dev/null 2>&1; then
   V="$W/qv"; C="$W/qc"; mkdir -p "$C/cache"; make_vault "$V"
   write_cfg "$C/index.yml" "$V"
@@ -58,7 +54,6 @@ if command -v qmd >/dev/null 2>&1; then
   bash "$SUT" --vault "$V" --qmd-config "$C/index.yml" --apply >/dev/null 2>&1
   QMD_CONFIG_DIR="$C" XDG_CACHE_HOME="$C/cache" qmd update >/dev/null 2>&1
   check "after apply + qmd update only the note stays indexed" "notes/n.md " "$(indexed "$C")"
-  # an archived doc leaves `luna` and is found through `luna-archive`
   mkdir -p "$V/handovers/u/archive/2026-01" "$V/sessions/_archive/2026-01"
   echo "# a" > "$V/handovers/u/archive/2026-01/a.md"
   echo "# s" > "$V/sessions/_archive/2026-01/s.md"
@@ -70,7 +65,6 @@ else
   SKIP=$((SKIP+1)); echo "skip - qmd not installed: qmd-backed rows"
 fi
 
-# --- config rewrite ----------------------------------------------------------
 V="$W/v1"; make_vault "$V"; CFG="$W/c1.yml"; write_cfg "$CFG" "$V"
 cp "$CFG" "$W/c1.orig"
 bash "$SUT" --vault "$V" --qmd-config "$CFG" >/dev/null 2>&1
@@ -94,14 +88,12 @@ cp "$CFG" "$W/c1.once"
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "a second apply is a no-op" 0 "$(cmp -s "$CFG" "$W/c1.once" && echo 0 || echo 1)"
 
-# --- the archive collection joins the collections block, whatever follows it --
 V="$W/v1b"; make_vault "$V"; CFG="$W/c1b.yml"; write_cfg "$CFG" "$V"
 awk '/^models:/{print "settings:"; print "  keep: 1"} {print}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check "luna-archive sits inside collections, before the next section" "collections:|luna-archive:|settings:|models:" \
   "$(grep -E '^collections:$|^  luna-archive:$|^models:$|^settings:$' "$CFG" | tr -d ' ' | paste -sd'|' -)"
 
-# --- a pre-existing luna ignore list is merged, not replaced ------------------
 V="$W/v2"; make_vault "$V"; CFG="$W/c2.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "      - \"Clippings/_raw/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
@@ -109,12 +101,10 @@ luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^      - /{print $2}
 check "existing luna ignore entry kept, new ones appended" \
   '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" "handovers/**/verdicts/*/scratch/**" "handovers/**/archive/**" "sessions/_archive/**" ' "$luna_ign"
 
-# --- a config without the collection is refused -------------------------------
 printf 'collections:\n  other:\n    path: /x\n' > "$W/c3.yml"
 bash "$SUT" --vault "$V" --qmd-config "$W/c3.yml" --apply >/dev/null 2>&1
 check "missing collection exits nonzero" 3 "$?"
 
-# --- .graphifyignore: corpus exclusion, existing lines kept, idempotent -------
 V="$W/v4"; make_vault "$V"; CFG="$W/c4.yml"; write_cfg "$CFG" "$V"
 printf '# keep me\nsessions/\n' > "$V/.graphifyignore"
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
@@ -124,7 +114,6 @@ cp "$V/.graphifyignore" "$W/gi.once"
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --apply >/dev/null 2>&1
 check ".graphifyignore second apply is a no-op" 0 "$(cmp -s "$V/.graphifyignore" "$W/gi.once" && echo 0 || echo 1)"
 
-# --- offload: a move, never a delete -----------------------------------------
 V="$W/v5"; make_vault "$V"; CFG="$W/c5.yml"; write_cfg "$CFG" "$V"; OFF="$W/off"
 touch -t 202001010000 "$V/graphify-out/d/GRAPH_REPORT.md" || exit 1
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$OFF" >/dev/null 2>&1
@@ -142,7 +131,6 @@ touch -t 202001010000 "$V/graphify-out/d/GRAPH_REPORT.md" || exit 1; mkdir "$V/g
 bash "$SUT" --vault "$V" --qmd-config "$CFG" --offload-root "$W/off7" --apply >/dev/null 2>&1
 check "a held promote lock blocks the offload" 0 "$([ -d "$V/graphify-out/.promote.lock" ] && echo 0 || echo 1)"
 
-# --- an ignore list indented four spaces is refused, not corrupted ------------
 V="$W/v10"; make_vault "$V"; CFG="$W/c10.yml"; write_cfg "$CFG" "$V"
 awk '{print} /^  luna:/{f=1} f&&/pattern:/{print "    ignore:"; print "    - \"Clippings/_raw/**\""; f=0}' "$CFG" > "$CFG.n" && mv "$CFG.n" "$CFG"
 cp "$CFG" "$W/c10.orig"
@@ -164,7 +152,6 @@ luna_ign="$(awk '/^  luna:/{f=1;next} f&&/^  [^ ]/{f=0} f&&/^      - /{print $2}
 check "a comment inside a six-space list: no duplicate, new entries after the last item" \
   '"Clippings/_raw/**" "graphify-out/**" "60-Maps/graph/**" "handovers/**/verdicts/*/scratch/**" "handovers/**/archive/**" "sessions/_archive/**" ' "$luna_ign"
 
-# --- failure paths: a missing value, an unwritable ignore file, an unreadable tree
 if command -v timeout >/dev/null 2>&1; then
   timeout 5 bash "$SUT" --vault >/dev/null 2>&1
   check "an option with no value exits 2 instead of looping" 2 "$?"
@@ -189,7 +176,6 @@ else
   check "and it says it could not scan" 0 "$(printf '%s' "$err9" | grep -q 'could not scan' && echo 0 || echo 1)"
 fi
 
-# --- an offload root inside graphify-out is refused before anything moves -----
 V="$W/v13"; make_vault "$V"; CFG="$W/c13.yml"; write_cfg "$CFG" "$V"
 mkdir -p "$V/graphify-out/inner" || exit 1
 touch -t 202001010000 "$V/graphify-out/inner" "$V/graphify-out/d/GRAPH_REPORT.md" || exit 1

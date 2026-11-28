@@ -47,7 +47,7 @@ def github(url):
         argv = ["gh", "issue" if parts[2] == "issues" else "pr", "view", parts[3], "-R", repo]
     elif len(parts) == 2:
         argv = ["gh", "repo", "view", repo]
-    else:  # blob/tree/other paths: gh has no keyless file read here, so use the generic web route
+    else:
         return web(url)
     p = run(argv)
     err = p.stderr.lower()

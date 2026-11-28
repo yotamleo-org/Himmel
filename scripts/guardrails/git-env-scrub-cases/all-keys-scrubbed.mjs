@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process';
 
-// GREEN: every repository-redirecting variable is dropped from the env this
-// call is given, as real code inside the call's own argument list.
 export function status(repoRoot, fullEnv) {
   return execFileSync('git', ['-C', repoRoot, 'status'], {
     encoding: 'utf8',

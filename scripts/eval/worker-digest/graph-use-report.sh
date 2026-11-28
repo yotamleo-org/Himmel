@@ -42,8 +42,6 @@ if [ -n "$HDIR" ] && [ ! -d "$HDIR" ]; then
 fi
 command -v jq >/dev/null || { echo "graph-use-report: jq is required" >&2; exit 2; }
 
-# One row per journal: tools search query explain path mcp bare bare_fail wrapper wrapper_fail wrapper_miss. A bad journal LINE is
-# skipped by fromjson?; a journal jq cannot read at all fails the program and is counted by the caller.
 # shellcheck disable=SC2016  # jq program, $x, $t, $g and $errs are jq variables
 JQ='
   def lead: "(^|[;&|(\n]|\\b(ba|z)?sh\\s+-l?c\\s+[\"'"'"'])\\s*((do|then|else)\\s+)?(\\w+=\\S*\\s+)*(timeout\\s+\\d+\\s+)?(rtk\\s+(proxy\\s+)?)?((ba)?sh\\s+)?(\\S*/)?";
@@ -95,7 +93,6 @@ JQ='
 TAB="$(printf '\t')"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/graph-use-report.XXXXXX")" || { echo "graph-use-report: mktemp failed" >&2; exit 2; } # prim-ok: a standalone read-only report, one scratch directory, no sourced lib
 trap 'rm -rf "$WORK"' EXIT
-# Each bound is a reference file stamped with its epoch (GNU date -d @N, else BSD date -r N), so find needs only -newer.
 if [ -n "$UNTIL" ]; then
   for _b in lo hi; do
     if [ "$_b" = lo ]; then _e=$((10#$UNTIL - 10#$DAYS * 86400)); else _e=$((10#$UNTIL)); fi
@@ -112,7 +109,6 @@ rows=""; njournals=0; unread=0; unwalked=0
 for root in "${ROOTS[@]}"; do
   root="${root%/}"
   lane="$(basename "$(dirname "$root")")"; lane="${lane#.}"; lane="${lane#claude-}"
-  # find's own errors (a directory it cannot read) are kept, one line each, and reported below
   find "$root" -type f -name '*.jsonl' "${WIN[@]}" -print0 >"$WORK/list" 2>"$WORK/err"
   unwalked=$((unwalked + $(grep -c . "$WORK/err")))
   while IFS= read -r -d '' f; do
@@ -124,7 +120,6 @@ for root in "${ROOTS[@]}"; do
     esac
     proj="${rel%%/*}"
     case "$proj" in *[Hh]immel*) hm=1 ;; *) hm=0 ;; esac
-    # role: a subagent by its .meta.json agentType, a session by the name its journal records
     if [ "$kind" = sub ]; then
       role=sub
       if [ -r "${f%.jsonl}.meta.json" ]; then
@@ -138,7 +133,6 @@ for root in "${ROOTS[@]}"; do
         *) role=other ;;
       esac
     fi
-    # a bad journal LINE is skipped inside jq; a journal jq cannot read at all is counted and reported
     if one="$(jq -nrR "$JQ" "$f" 2>/dev/null)"; then
       njournals=$((njournals + 1))
       rows="$rows$lane$TAB$kind$TAB$hm$TAB$role$TAB$one"$'\n'
@@ -154,9 +148,6 @@ echo "bullets: one row per role over the handover docs under --handovers (defaul
 echo "not counted: a call behind any other wrapper (xargs, env -i, sudo, a function), a call whose command is not a string, a call that only a pipe builds, and the second graph call (or second qmd call) of a command that holds two (one command counts once per tool, a bare call before a wrapper call), so those are missed; a line inside a here-doc that begins like a call is counted by mistake; a substitution body with nested parentheses is missed, and an apostrophe, double quote or backtick inside a here-doc body can hide a later call, so the numbers are approximate, not a floor."
 [ "$unread" -gt 0 ] && echo "journals that could not be read, left out of every number: $unread"
 [ "$unwalked" -gt 0 ] && echo "directories that could not be walked, journals under them left out of every number: $unwalked"
-# A journal row is: lane kind himmel role, then tools searched query explain path mcp bare bare_fail wrapper wrapper_fail wrapper_miss,
-# then qmd shell_search shell_other mcp_search mcp_other bare bare_fail wrapper wrapper_fail, then graph_ok and search_ok (calls that were
-# answered: not failed, a wrapper miss counts as answered).
 echo "== graph =="
 printf 'scope\tlane\tkind\trole\tjournals\twith_tools\twith_graph\tgraph_pct\twith_graph_ok\tgraph_ok_pct\tcalls\tquery\texplain\tpath\tmcp\tbare\tbare_fail\twrapper\twrapper_fail\twrapper_miss\tsearched\tsearched_no_graph\n'
 printf '%s' "$rows" | awk -F'\t' -v mt="$MINTOOLS" '
@@ -205,9 +196,6 @@ printf '%s' "$rows" | awk -F'\t' -v mt="$MINTOOLS" '
         c[k], ss[k], ms[k], so[k], mo[k], b[k], bf[k], w[k], wf[k]
   }' | sort -t "$TAB" -k1,1 -k2,2 -k3,3 -k4,4
 
-# The graph-qmd: Results bullets: the only record of whether a worker cited or used what the notes search and the graph
-# returned. One row per role over the handover docs (a doc with a ## Results heading) changed in the window. A doc with no
-# bullet is no_data, never a zero; a bullet that is n/a (shipping) is na_shipping and carries no signal either.
 if [ -n "$HDIR" ]; then
   hrows=""
   while IFS= read -r -d '' d; do

@@ -18,10 +18,7 @@ fail() { echo "  FAIL: $1"; FAILS=$((FAILS+1)); }
 WS="$(mktemp -d "${TMPDIR:-/tmp}/test-semantic-update.XXXXXX")" || exit 1; trap '[ ! -d "$WS/o16-base" ] || git -C "$REAL_REPO" worktree remove --force "$WS/o16-base" >/dev/null 2>&1; rm -rf "$WS"' EXIT
 REPO="$WS/repo"
 mkdir -p "$REPO/scripts/graphify" "$REPO/scripts/lib" "$REPO/scripts/api-lane" "$WS/bin" "$WS/tmp" "$WS/glm"
-# the copied repo is a git repo of its own: a corpus inside it is "the himmel graph", one beside it is another repo
 git init -q "$REPO"
-# Other tools share TMPDIR (handover-path.sh's arm-resume-cache.* in CI): the
-# scratch checks look only for this script's own graphify-semantic-* dirs.
 mkdir "$WS/tmp/arm-resume-cache.foreign"
 for f in semantic-update.sh semantic-merge.py harden-graph.py harden-allowlist.json semantic-batch-shim.mjs semantic-batch.mjs; do
   cp "$HERE/$f" "$REPO/scripts/graphify/$f" 2>/dev/null || true
@@ -33,16 +30,12 @@ cat > "$REPO/scripts/graphify/seed-claude-config.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-# Bank stub: verdict from $WS/bank (default PROCEED); every call logged. The real launcher's fallback asks
-# with CADENCE_USAGE_LANE=native: $WS/bank-native answers it when present (the T68c rows).
 cat > "$REPO/scripts/lib/usage-preflight.sh" <<EOF
 #!/usr/bin/env bash
 echo bank >> "$WS/calls.log"
 [ "\${CADENCE_USAGE_LANE:-}" = native ] && [ -r "$WS/bank-native" ] && { cat "$WS/bank-native"; exit 0; }
 cat "$WS/bank" 2>/dev/null || echo PROCEED
 EOF
-# API-lane stub: records its argv, stdin, cwd and whether `claude`
-# still resolves to the semantic-update shim, then answers with a claude envelope.
 cat > "$REPO/scripts/api-lane/claude-api.sh" <<EOF
 #!/usr/bin/env bash
 echo "lane-tools=\${HIMMEL_API_TOOLS-UNSET}" >> "$WS/calls.log"
@@ -84,11 +77,6 @@ if (process.argv[2] === 'walk' && process.argv[3] === 'graphify') {
 }
 EOF
 cp "$WS/roles.stub.mjs" "$REPO/scripts/lib/api-roles.mjs"
-# graphify stub: `extract <scratch> ...` writes one semantic concept node per
-# copied .md (label = first line), plus an AST heading node, plus an edge to
-# the existing AST node "code_a". GRAPHIFY_STUB_RC fails it; GRAPHIFY_STUB_LEAK
-# writes the absolute scratch path into a node field other than source_file
-# (source_file is written absolute on purpose; the merge must normalize it).
 cat > "$WS/bin/graphify" <<EOF
 #!/usr/bin/env bash
 echo "graphify \$*" >> "$WS/calls.log"
@@ -196,8 +184,6 @@ export GRAPHIFY_LEDGER="$WS/ledger.jsonl" CLAUDE_GLM_CONFIG_DIR="$WS/glm" TMPDIR
 export GRAPHIFY_SEMANTIC_LOCK_WAIT=0
 unset ANTHROPIC_BASE_URL GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_API_KEY
 
-# new_corpus <dir>: two docs + a live graph holding an AST node per doc, the
-# code node "code_a", and one stale semantic node for a.md.
 new_corpus() {
   local c="$1"
   mkdir -p "$c/graphify-out/cache/semantic" "$c/sub"
@@ -210,7 +196,6 @@ new_corpus() {
  "links": [{"source": "stale_a", "target": "code_a", "relation": "references", "_origin": "semantic", "source_file": "a.md"}]}
 EOF
 }
-# claude-cli is an explicit opt-in (the default is claude-api); a later --backend in "$@" wins.
 run() { PATH="$WS/bin:$PATH" bash "$SCRIPT" --backend claude-cli "$@" 2>&1; }
 ids() { python3 -c 'import json,sys;print(" ".join(sorted(n["id"] for n in json.load(open(sys.argv[1]))["nodes"])))' "$1/graphify-out/graph.json"; }
 scratch() { find "$WS/tmp" -maxdepth 1 -name 'graphify-semantic-*'; }
@@ -394,7 +379,6 @@ export PYTHONPATH="$WS/pyfail" FAIL_MANIFEST_FLAG="$WS/fail-manifest"
 out=$(run --name t22 --corpus-root "$C22" --corpus-class himmel-code); rc=$?
 unset PYTHONPATH FAIL_MANIFEST_FLAG
 norm() { python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));print(json.dumps([sorted(n["id"] for n in g["nodes"]),sorted((e["source"],e["target"]) for e in g["links"])]))' "$1/graphify-out/graph.json"; }
-# graph.json must already hold the new content: the failure came AFTER the graph write.
 [ "$rc" -ne 0 ] && [ ! -e "$C22/graphify-out/semantic-manifest.json" ] && [ "$(norm "$C22")" = "$(norm "$C22B")" ] \
   && pass "T22 failure is non-zero, graph.json landed, files stay unstamped" || fail "T22 (rc=$rc): $out"
 rm -f "$WS/fail-manifest"
@@ -411,23 +395,15 @@ ext=$(grep '^graphify extract' "$WS/calls.log")
 case "$ext" in *"--backend ollama"*"--max-concurrency 1"*) pass "T23 extract args" ;; *) fail "T23 extract args: $ext" ;; esac
 grep -qx 'OLLAMA_MODEL=qwen3.6:27b' "$WS/env.log" && pass "T23 model qwen3.6:27b" || fail "T23 model: $(cat "$WS/env.log")"
 grep -qx bank "$WS/calls.log" && fail "T23 bank-preflight called on the ollama path" || pass "T23 ollama path does not call bank-preflight"
-# T23b: graphify warns "no OLLAMA_API_KEY set" on every local
-# run; the loopback-verified path hands it the documented placeholder so the log
-# stays quiet, and a caller-set key is never overwritten.
 grep -qx 'OLLAMA_API_KEY=ollama' "$WS/env.log" && pass "T23b local ollama gets the placeholder OLLAMA_API_KEY" || fail "T23b placeholder key: $(cat "$WS/env.log")"
 C23B="$WS/c23b"; new_corpus "$C23B"; : > "$WS/env.log"
 out=$(OLLAMA_API_KEY=real-key run --name t23b --corpus-root "$C23B" --corpus-class himmel-code --backend ollama); rc=$?
 grep -qx 'OLLAMA_API_KEY=real-key' "$WS/env.log" && pass "T23c a caller-set OLLAMA_API_KEY is preserved" || fail "T23c caller key: $(cat "$WS/env.log")"
-# T23d: the claude-cli path never receives the placeholder.
 C23D="$WS/c23d"; new_corpus "$C23D"; : > "$WS/env.log"
 out=$(run --name t23d --corpus-root "$C23D" --corpus-class himmel-code --backend claude-cli); rc=$?
 grep -qx 'OLLAMA_API_KEY=unset' "$WS/env.log" && pass "T23d claude-cli path gets no OLLAMA_API_KEY" || fail "T23d claude-cli key leak: $(cat "$WS/env.log")"
 grep -qx 'OLLAMA_NUM_CTX=unset' "$WS/env.log" && pass "T23h claude-cli path gets no GRAPHIFY_OLLAMA_NUM_CTX" || fail "T23h num_ctx leak: $(cat "$WS/env.log")"
 
-# T23e-g: qwen3.6:27b at graphify's auto-derived num_ctx
-# spilled 55% to CPU and every request outran graphify's 600 s default timeout.
-# The ollama path pins a GPU-fitting num_ctx and a raised request timeout; a
-# caller-set value of either wins.
 C23E="$WS/c23e"; new_corpus "$C23E"; : > "$WS/env.log"
 out=$(run --name t23e --corpus-root "$C23E" --corpus-class himmel-code --backend ollama); rc=$?
 grep -qx 'OLLAMA_NUM_CTX=16384' "$WS/env.log" && pass "T23e ollama path pins GRAPHIFY_OLLAMA_NUM_CTX=16384" || fail "T23e num_ctx: $(cat "$WS/env.log")"
@@ -436,8 +412,6 @@ C23G="$WS/c23g"; new_corpus "$C23G"; : > "$WS/env.log"
 out=$(GRAPHIFY_OLLAMA_NUM_CTX=8192 GRAPHIFY_API_TIMEOUT=300 run --name t23g --corpus-root "$C23G" --corpus-class himmel-code --backend ollama); rc=$?
 grep -qx 'OLLAMA_NUM_CTX=8192' "$WS/env.log" && grep -qx 'API_TIMEOUT=300' "$WS/env.log" && pass "T23g caller-set num_ctx and timeout are preserved" || fail "T23g caller override: $(cat "$WS/env.log")"
 
-# ollama_refused <name> <VAR=val...>: the script's OWN endpoint/model check
-# refuses before the fence, the bank, the copy and graphify.
 ollama_refused() {
   local name="$1"; shift
   local c="$WS/c-$name"; new_corpus "$c"; : > "$WS/calls.log"
@@ -470,8 +444,6 @@ out=$(unset GRAPHIFY_NO_AUTO_REFRESH; PATH="$WS/bin:$PATH" bash "$SCRIPT" --name
 [ "$rc" -eq 0 ] && grep -qx 'NO_AUTO_REFRESH=1' "$WS/env.log" && pass "T31 graphify saw GRAPHIFY_NO_AUTO_REFRESH=1" \
   || fail "T31 (rc=$rc): $(cat "$WS/env.log") $out"
 
-# --- --backend claude-api through the API lane -----------------
-# GRAPHIFY_API_BATCH=0: these rows exercise the synchronous lane path; the batch path has its own rows (T70+).
 LANE_ENV=(HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A GRAPHIFY_API_BATCH=0)
 run_api() { env "${LANE_ENV[@]}" PATH="$WS/bin:$PATH" bash "$SCRIPT" "$@" 2>&1; }
 
@@ -545,7 +517,6 @@ case "$h37" in 1) pass "T37 shim --help omits --json-schema" ;; 0) fail "T37 shi
 echo "T37b: the lane call is tagged kind=graphify and the fixed addendum sits between graphify's instructions and the chunk"
 addendum() { sed -n "/<<'ADD'/,/^ADD\$/p" "$SCRIPT" | sed '1d;$d'; }
 reset_lane() { : > "$WS/calls.log"; : > "$WS/claude.out"; : > "$WS/lane-stdin"; : > "$WS/lane-sys-paths"; rm -rf "$WS/lane-sys"; }
-# same_bytes <label> <expected file> <got file>: a byte comparison; the flattened form is only the failure message
 same_bytes() {
   if cmp -s "$2" "$3"; then pass "$1"
   # read-sink-ok: both paths are this suite's own files under $WS
@@ -558,7 +529,6 @@ out=$(GRAPHIFY_STUB_PROMPT="SCHEMA TEXT\\n\\n---\\n$TAIL37B" GRAPHIFY_STUB_CALL_
 grep -qx 'lane-kind=graphify' "$WS/calls.log" && pass "T37b lane kind is graphify" || fail "T37b kind: $(grep lane-kind "$WS/calls.log")"
 ADD37B="$(addendum)"
 [ "${#ADD37B}" -gt 200 ] && pass "T37b positive control: the addendum text was read from the script" || fail "T37b addendum text not read from the script (${#ADD37B} chars)"
-# the expected prompt: instructions, "---", the whole addendum, "---", then graphify's own request and the chunk, unchanged
 { printf 'SCHEMA TEXT\n\n---\n'; addendum; printf '\n\n---\n'; printf '%b' "$TAIL37B"; } > "$WS/exp37b"
 same_bytes "T37b the lane gets exactly: instructions, whole addendum, graphify's request, chunk" "$WS/exp37b" "$WS/lane-stdin"
 [ ! -s "$WS/lane-sys-paths" ] && pass "T37b unset opt-in: no system-prompt file" || fail "T37b unset opt-in passed a system-prompt file: $(cat "$WS/lane-sys-paths")"
@@ -705,7 +675,6 @@ out=$(run --name t46 --corpus-root "$C46" --corpus-class himmel-code); rc=$?
 case " $(ids "$C46") " in *" stale_a "*) fail "T46 stale node kept" ;; *" sem_a.md_alpha "*) pass "T46 stale replaced by the new extraction" ;; *) fail "T46 (rc=$rc): $(ids "$C46")" ;; esac
 
 echo "T47: the claude-api prompt demands a rationale on every node and the three doc-to-code edge types"
-# FIXTURE: the relation enumeration of graphify's real extraction schema (installed llm.py _EXTRACTION_SYSTEM, copied verbatim)
 REAL_SCHEMA_RELATIONS='"relation":"calls|implements|references|cites|conceptually_related_to|shares_data_with|semantically_similar_to"'
 C47="$WS/c47"; new_corpus "$C47"; : > "$WS/calls.log"; : > "$WS/claude.out"
 out=$(GRAPHIFY_STUB_CALL_CLAUDE=1 run_api --name t47 --corpus-root "$C47" --corpus-class himmel-code --backend claude-api); rc=$?
@@ -787,9 +756,6 @@ out=$(env HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPHIFY_API_BATCH=0 GRAPHI
 [ "$rc" -eq 5 ] && pass "T68b the run exits 5 too" || fail "T68b exit (got $rc): $out"
 [ "$(grep -c '^lane ' "$WS/calls.log")" -eq 3 ] && pass "T68b three lane calls: one rejection per account in play" || fail "T68b lane calls: $(grep -c '^lane ' "$WS/calls.log") (rc=$rc)"
 
-# --- the real launcher (scripts/api-lane/claude-api.sh) under the shim, only `claude` stubbed ---
-# The rows above stub the whole lane, so they cannot show what the launcher really does with a rejection: replay
-# it on the subscription (exit 0, the fallback's own cost) or, when the fallback does not run, exit 6.
 RL="$WS/rl"
 real_lane_on() {
   mkdir -p "$RL/alerts" "$RL/slots" "$WS/home"
@@ -801,7 +767,6 @@ real_lane_on() {
   printf '{"version":1,"accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","grant_usd":"50.00","remaining_usd":"50.00","reconciled_spent_usd":"0","starts_at":%d,"expires_at":%d,"observed_at":%d,"source":"operator-console-snapshot","exclusive_org":true,"discrepancy":false}}}' $((now-1000)) $((now+3600)) "$now" > "$RL/snapshot.json"
   printf 'ANTHROPIC_API_KEY=sk-ant-dummy-not-a-real-key-0000\n' > "$RL/key-A.env"; chmod 600 "$RL/key-A.env"
   printf '#!/bin/bash\nexit 0\n' > "$RL/alert-stub"; chmod +x "$RL/alert-stub"
-  # a call with the API key is the API call; one without it is the subscription fallback
   cat > "$RL/claude-stub" <<STUB
 #!/usr/bin/env bash
 cat > /dev/null
@@ -1032,9 +997,6 @@ out=$(GRAPHIFY_OUT="$WS/link64" run --name t64 --corpus-root "$C64" --corpus-cla
 [ "$rc" -eq 3 ] && [[ "$out" == *"SYMLINK"* ]] && [ ! -e "$WS/real64/semantic-manifest.json" ] \
   && pass "T64 symlinked override refused, nothing written through it" || fail "T64 (rc=$rc): $out"
 
-# --- --backend claude-api through the Message Batches API (the default) -----
-# The real client (semantic-batch.mjs) is covered by semantic-batch.test.mjs against a loopback stub of the endpoint;
-# here a stand-in client and credit-state with the same command line prove the wiring around them.
 cp "$HERE/semantic-batch.mjs" "$REPO/scripts/graphify/semantic-batch.real.mjs"
 cat > "$REPO/scripts/graphify/semantic-batch.mjs" <<'EOF'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -1167,7 +1129,6 @@ grep -q '^graphify extract' "$WS/calls.log" && fail "T71 graphify ran on a pendi
 
 echo "T72: an ended batch is replayed through graphify, merged with batch id, request count and cost on the run row"
 : > "$WS/calls.log"; echo ended > "$WS/batch-status"
-# a retried resume finds the match log of the attempt before it: its lines must not count into this run
 mkdir -p "$P70/results"; printf 'body\nbody\n' > "$P70/results/replay-matches.log"
 out=$(GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t70 --corpus-root "$C70" --corpus-class himmel-code --backend claude-api); rc=$?
 [ "$rc" -eq 0 ] && [[ "$(ids "$C70")" == *sem_a.md_alpha* ]] && [[ "$(ids "$C70")" != *stale_a* ]] \
@@ -1185,8 +1146,6 @@ grep -q 'claude-shim-rc' "$WS/calls.log" && fail "T72 the replay shim missed an 
   && pass "T72 the run log says how many chunks matched by full hash and by chunk-body key" || fail "T72 replay match line: $out"
 
 echo "T72c: a batch recorded under one set of graphify instructions is replayed under another and still answers, counted as a chunk-body match"
-# FIXTURE: the boundary paragraph and the <untrusted_source> wrapper are copied from a graphify 0.9.103+himmel.1 record run
-# on the frozen corpus of the 2026-10-29 batch (the prompt's own text); only the instructions above the boundary differ.
 BOUND72C='Now extract the knowledge graph from the following source file(s) and output ONLY the JSON object described above. No prose, no preamble, no markdown fences.'
 CHUNK72C='<untrusted_source path="a.md" sha256="4da4ea7e34cf5ba0423d5c7d2b9768c31d2e7b1cf3b868b0e391456f4f81b77b">\nalpha text\n</untrusted_source>'
 C72C="$WS/c72c"; new_corpus "$C72C"; batch_reset
@@ -1326,9 +1285,6 @@ out=$(ACCT=auto BATCH_STUB_MARKFAIL=1 BATCH_STUB_EXHAUSTED=A,B,C GRAPHIFY_STUB_C
 [ "$rc" -eq 2 ] && [ "$(batch_accounts)" = "A B C " ] && [[ "$out" == *"credit exhausted, but the marker was not saved"* ]] && [[ "$out" == *"every account tried is out of credit or rejected its key (A credit exhausted, B credit exhausted, C credit exhausted)"* ]] \
   && pass "T91 a marker that fails to save does not repeat an account" || fail "T91 (rc=$rc) accounts '$(batch_accounts)': $out"
 
-# --- the role map (roles.json beside the account config) narrows the auto batch pick ---
-# These rows run the REAL api-credit-state.mjs and api-roles.mjs over a temp config and snapshot (A, B and C all
-# roomy, A expiring first); only the batch client stays the stand-in. The stub credit-state is put back afterwards.
 cp "$REPO/scripts/lib/api-credit-state.mjs" "$WS/credit-state.stub.mjs"
 RC="$WS/roles-cfg"
 roles_fixture() {
@@ -1418,7 +1374,6 @@ out=$(ACCT=auto GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t77f --corpus-root 
 [ "$(batch_accounts)" = "A " ] && pass "T77f without the --only filter the batch submits on A, so T77c is a real check" || fail "T77f accounts '$(batch_accounts)' (rc=$rc): $out"
 roles_real_off
 
-# the sync path: the shim's breaker counts the accounts in play on auto, so a role mapped to one account gets one lane call
 sync_rejecting() { : > "$WS/calls.log"; : > "$WS/claude.out"
   env HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPHIFY_API_BATCH=0 GRAPHIFY_STUB_CHUNKFAIL=1 LANE_STUB_REJECT=1 GRAPHIFY_STUB_CALL_N=5 GRAPHIFY_STUB_CALL_CLAUDE=1 PATH="$WS/bin:$PATH" bash "$SCRIPT" "$@" 2>&1; }
 echo "T92: auto sync with graphify mapped to C and the lane rejecting: exactly one lane call, not one per default account"
@@ -1444,10 +1399,8 @@ out=$(sync_rejecting --name o23 --corpus-root "$CO" --corpus-class himmel-code -
   && pass "O23 rc 2, the role-map line once, no extraction and no lane call" || fail "O23 (rc=$rc) calls '$(cat "$WS/calls.log")': $out"
 roles_real_off
 
-# the exhausted marker clears on its own: a marker older than the TTL no longer counts when the reading is older than the marker
-# (so the reading cannot be what clears it), and a longer TTL would still skip A. The real pick, a temp config and snapshot.
 pick_acct() { node "$1" pick --usd 0.25 | sed -n 's/.*"account":"\([A-Z]\)".*/\1/p'; }
-mark_a() { # $1 = how many seconds ago A was marked; every reading is older than the mark
+mark_a() {
   roles_fixture; local now; now=$(date +%s)
   HIMMEL_API_ACCOUNT=A node "$REAL_REPO/scripts/lib/api-credit-state.mjs" exhausted >/dev/null
   python3 -c 'import json,sys

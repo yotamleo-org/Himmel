@@ -23,11 +23,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-# the Instagram throttle lives with the obsidian-triage tools.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "marketplace" / "plugins" / "obsidian-triage" / "tools" / "lib"))
 try:
     import ig_throttle
-except ImportError:  # fail closed: no throttle module, no Instagram request
+except ImportError:
     ig_throttle = None
 
 STATUSES = (
@@ -35,23 +34,16 @@ STATUSES = (
     "auth-or-cookie-expired",
     "blocked-or-rate-limited",
     "transport-fail",
-    # the Instagram throttle is holding requests back. Not a fault.
     "cooldown",
 )
 TIMEOUT_SECONDS = 30
 USER_AGENT = "himmel-fetch-health/1.0"
 
-# Fixed known-good URLs send no Luna corpus content. The egress matrix governs
-# corpus-to-provider content, so no matrix row or ledger applies; response bodies
-# stay in memory and only the classification state below is persisted.
 DEFAULT_URLS = {
     "reddit": "https://www.reddit.com/r/reddit.com/comments/87/the_downing_street_memo/",
     "x-fxtwitter": "https://api.fxtwitter.com/jack/status/20",
     "instagram-embed": "https://www.instagram.com/p/CG0UU3ylXnv/embed/captioned/",
     "instagram": "https://www.instagram.com/p/CG0UU3ylXnv/",
-    # a 2012 photo tweet from a head-of-state account; the old pin
-    # (Twitter/1354143047324299264) lost its media. Re-record the fxtwitter fixture
-    # scripts/luna/fixtures/x-media-probe-fxtwitter.json when re-pinning.
     "x": "https://x.com/BarackObama/status/266031293945503744",
     "youtube": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     "jina-reader": "https://example.com/",
@@ -153,8 +145,6 @@ def _json(body: bytes):
 
 
 def probe_reddit(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    # Cookieless. The fetch path reaches Reddit through Scrapling, so a plain
-    # unauthenticated GET is walled by design: 403 is expected, not an outage.
     url = env.get("FETCH_HEALTH_REDDIT_URL", DEFAULT_URLS["reddit"]).rstrip("/") + ".json?raw_json=1"
     try:
         result = http(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
@@ -212,13 +202,6 @@ def classify_command(returncode: int, stderr: str) -> ProbeResult:
 
 
 def run_command(args: list[str], *, env: dict[str, str], timeout: int = TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
-    # Foreign CLIs (gh) may embed their own Python runtime. A
-    # PYTHONHOME/PYTHONPATH inherited from the invoking interpreter (e.g. a uv
-    # python stub that injects its own PYTHONHOME) points that runtime at the
-    # WRONG stdlib and crashes it (SRE module mismatch class); PYTHONPATH is
-    # stripped alongside it defensively (no observed repro, same failure class).
-    # Scrub only what reaches subprocess.run — the caller's `env` dict (used for
-    # config lookups) is left untouched.
     child_env = {k: v for k, v in env.items() if k not in ("PYTHONHOME", "PYTHONPATH")}
     return subprocess.run(args, capture_output=True, text=True, env=child_env, timeout=timeout, check=False)
 
@@ -233,9 +216,6 @@ def probe_github(
     if not binary:
         return ProbeResult("transport-fail", "gh CLI missing")
     try:
-        # gh authenticates from its own
-        # config, needing no .env key — child_env (pre-merge process env)
-        # unchanged, never `env` (the whole-checkout-.env lookup dict).
         completed = command(
             [binary, "api", "repos/cli/cli", "--jq", ".full_name"],
             env=child_env if child_env is not None else env,
@@ -267,19 +247,6 @@ def primary_repo_root() -> Path:
 
 
 def _clean_dotenv_value(raw: str) -> str:
-    # Normalize a dotenv value: the prior raw value.strip() left
-    # BITBUCKET_API_TOKEN="secret" holding literal quotes, so Basic auth failed
-    # on any non-cron path where no shell pre-sources the file, and an inline
-    # `# comment` was kept on the value. Strip MATCHED surrounding single or
-    # double quotes (an unmatched opening quote is left verbatim — don't guess
-    # where it closes), then drop a trailing unquoted inline comment: a `#`
-    # preceded by whitespace, mirroring python-dotenv so a bare mid-token `#`
-    # (KEY=a#b) is preserved and a quoted value keeps the `#` inside its quotes.
-    # Scan for the first UNESCAPED closing quote (prev char not a
-    # backslash) so an embedded `\"` no longer counts as the delimiter — the
-    # prior value.find(value[0], 1) truncated `"abc\"def"` to `abc\`. A full
-    # escape parser is out of scope, so `\\"` (escaped backslash, then the real
-    # closing quote) still reads as escaped and over-runs — accepted here.
     value = raw.strip()
     if value and value[0] in ('"', "'"):
         quote = value[0]
@@ -298,14 +265,11 @@ DOTENV_KEYS = frozenset({
 })
 
 
-# The names among DOTENV_KEYS asked of the keyring before .env.
 SECRET_KEYS = ("BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY")
 
 
 def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
     loaded = dict(env)
-    # Order: live process value, the keyring (himmel-secrets), then .env. A name
-    # the keyring serves is already in `loaded`, so the .env loop below skips it.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
     import vmsdk
     missing = [k for k in SECRET_KEYS if not loaded.get(k, "")]
@@ -313,29 +277,6 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
     env_file = repo_root / ".env"
     if not env_file.is_file():
         return loaded
-    # Duplicate/absent policy, mirroring scripts/lib/load-dotenv.sh
-    # so the two loaders cannot disagree about the same file:
-    #   * the FIRST occurrence of a key in the file wins (that loader's awk
-    #     `key in seen` guard) — including an empty `KEY=` placeholder, which
-    #     therefore shadows a value appended lower down, in BOTH loaders;
-    #   * an existing value that is set-but-EMPTY counts as ABSENT (its
-    #     rule). A plain setdefault would let a bare `KEY=` exported
-    #     into the process env win, and every probe would then read "missing" while
-    #     the .env held the real value.
-    # A live NON-empty process value still wins over the file.
-    #
-    # "empty" here means ZERO-LENGTH, exactly like
-    # bash's `[ -z "${KEY-}" ]` (the documented shell-side policy this
-    # mirrors) — NOT `.strip()`-empty. A whitespace-only exported value
-    # (`KEY="   "`) makes `[ -z ]` false, so load_dotenv.sh treats it as
-    # PRESENT and does not load from the file; a `.strip()` check here would
-    # have disagreed and loaded from the file anyway, breaking the parity
-    # this function exists to guarantee. Confirmed both ways:
-    # `KEY="   "; [ -z "${KEY-}" ]` -> false (present) in bash. The FILE side
-    # is unaffected by this distinction: `_clean_dotenv_value` (this file)
-    # and `_load_dotenv_trim` (load-dotenv.sh) both strip a file value before
-    # it is ever compared, so a whitespace-only line in the .env still reads
-    # as the trimmed value on both sides either way.
     seen: set[str] = set()
     try:
         for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -354,8 +295,6 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
 
 
 def probe_bitbucket(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    # The .env merge happens in build_probe_registry, so this
-    # probe is no longer the only one that can see the checkout's config.
     email = env.get("BITBUCKET_EMAIL", "").rstrip()
     token = env.get("BITBUCKET_API_TOKEN", "").rstrip()
     if not email or not token:
@@ -409,13 +348,8 @@ def probe_firecrawl(env: dict[str, str], http: Callable[..., HttpResult]) -> Pro
     api_key = env.get("FIRECRAWL_API_KEY", "").strip()
     if not api_key:
         return ProbeResult("auth-or-cookie-expired", "Firecrawl API key missing")
-    # Normalize the base: rstrip("/") alone left a FIRECRAWL_BASE_URL
-    # set WITH a /v2 suffix composing /v2/v2/scrape. Drop a trailing /v2 (then any
-    # newly-exposed slash) before appending the /v2 path ourselves.
     base_url = re.sub(r"/v2$", "", env.get("FIRECRAWL_BASE_URL", "").strip().rstrip("/")) or "https://api.firecrawl.dev"
     api_host = (urllib.parse.urlparse(base_url).hostname or "").lower()
-    # probe the FREE credit-usage endpoint — a scrape probe cost a
-    # credit every night. A valid response proves the key and the API are live.
     endpoint = "/v2/team/credit-usage"
     try:
         result = http(
@@ -439,8 +373,6 @@ def probe_firecrawl(env: dict[str, str], http: Callable[..., HttpResult]) -> Pro
 
 
 def probe_jina_reader(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    # Keyless Jina Reader scrape rung: fetch a known public page
-    # through r.jina.ai and check the page text comes back.
     url = env.get("FETCH_HEALTH_JINA_URL", DEFAULT_URLS["jina-reader"])
     try:
         result = http(f"https://r.jina.ai/{url}", headers={"User-Agent": USER_AGENT})
@@ -541,7 +473,7 @@ def probe_harvest_article_fetch(env: dict[str, str], today: datetime | None = No
     return ProbeResult("ok", f"{waiting} thin article clip(s) partial, all tried within {ARTICLE_RETRY_MAX_AGE_DAYS} days{note}")
 
 
-SCRAPLING_TIMEOUT_SECONDS = 120  # the helper's 60 s page load plus browser start-up
+SCRAPLING_TIMEOUT_SECONDS = 120
 IG_SCRAPLING_HELPER = Path("marketplace/plugins/obsidian-triage/tools/ig-scrapling-media.py")
 
 
@@ -589,7 +521,6 @@ def probe_instagram_scrapling(
 
 X_SCRAPLING_HELPER = Path("marketplace/plugins/obsidian-triage/tools/x-scrapling-media.py")
 YT_SCRAPLING_HELPER = Path("marketplace/plugins/obsidian-triage/tools/yt-scrapling-meta.py")
-# The YouTube helper runs yt-dlp after the page load (its own 180 s budget).
 YT_SCRAPLING_TIMEOUT_SECONDS = SCRAPLING_TIMEOUT_SECONDS + 180
 SCRAPLING_PYTHON_OVERRIDE = {"x": "X_SCRAPLING_PYTHON", "youtube": "YT_SCRAPLING_PYTHON"}
 
@@ -761,20 +692,6 @@ def build_probe_registry(
     command: Callable[..., subprocess.CompletedProcess[str]],
     repo_root: Path,
 ) -> dict[str, Callable[[], ProbeResult]]:
-    # Merge the primary checkout's .env HERE — the one boundary
-    # where the process env and the resolved repo root meet — so every probe,
-    # the FETCH_HEALTH_* URL overrides included, sees the
-    # same effective config on both the `--probe` and the scheduled path. The
-    # cron wrapper sources nothing, so without it only a probe that called
-    # load_repo_env itself could read a key that lives only in .env.
-    #
-    # That merge is for CONFIG LOOKUP only. The checkout's
-    # .env carries ~120 keys (router/wifi/sudo passwords, Jira/Confluence/Codex
-    # tokens, Grafana/VM credentials, a dozen vendor API keys...) that a
-    # third-party child process (gh) has no business seeing. `effective` is the merged
-    # lookup dict every probe reads config from; `child_env` is the ORIGINAL,
-    # pre-merge process env — the only thing a command probe's subprocess is
-    # ever handed.
     effective = load_repo_env(env, repo_root)
     child_env = env
     registry = {
@@ -848,9 +765,6 @@ def write_state(path: Path, results: dict[str, ProbeResult], now: datetime) -> N
     for source, result in sorted(results.items()):
         old = previous.get(source, {}) if isinstance(previous, dict) else {}
         if not isinstance(old, dict):
-            # A malformed per-source entry (e.g. a corrupt state file with a
-            # string value) must not crash write_state — that would wedge every
-            # future run on the same bad file (CR r1 codex-1).
             old = {}
         last_success = checked_epoch if result.status == "ok" else old.get("last_success_timestamp")
         row = {"status": result.status, "checked_at": checked_at, "reason": result.reason}

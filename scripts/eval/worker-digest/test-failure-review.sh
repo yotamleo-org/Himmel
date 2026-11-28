@@ -24,7 +24,6 @@ CAD="$HERE/failure-review-cadence.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/failure-review-test.XXXXXX")" || { echo "test-failure-review: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export TZ=UTC
-# Never the live files, whatever a case forgets to pass.
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-ledger.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$TMP/never-log.jsonl"
 export HIMMEL_FAILURE_ROUTES_STATE="$TMP/never-state.json"
@@ -33,30 +32,22 @@ export HIMMEL_FAILURE_REVIEW_DIR="$TMP/never-review"
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-runs.jsonl"
 export HIMMEL_EVAL_CHANGES_LEDGER="$TMP/never-changes.jsonl"
 export FAILURE_REVIEW_NOTIFY_CMD="$TMP/stub/notify"
-# The friction subsection reads the real session transcripts; off unless a case sets a stub.
 export FAILURE_REVIEW_FRICTION_CMD=""
-# The router fails closed without a project key; the suite names one, the no-key cases unset it.
 export JIRA_PROJECT_KEY=HIMMEL
 export CADENCE_ALERT_FILE="$TMP/cadence-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$TMP/stub/notify" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
-# Every call that takes the notify lock runs under this bound, so a lock regression (a self-deadlock)
-# fails the suite with a message instead of hanging it. Measured: the whole suite runs in ~2 s, so no single call
-# takes more than a second; 30 s is well above any loaded run.
 BOUND=30
 exec 3>&1
-# fd 3 is the suite's own stdout: review() runs with its output redirected, and the message must still show.
 hung() { if [ "$1" = 124 ]; then FAIL=$((FAIL + 1)); echo "  FAIL $2 hit the ${BOUND}s bound (rc 124): the notify lock is held or deadlocked" >&3; fi; }
 NOW=2026-10-07T12:00:00Z
 DAY=2026-10-07
 
 STUB="$TMP/stub"; mkdir -p "$STUB"
-# A cadence run digests sessions first; no case reads the real ~/.claude/projects or writes the real state dir.
 printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB/backfill-noop"; chmod +x "$STUB/backfill-noop"
 export FAILURE_REVIEW_BACKFILL="$STUB/backfill-noop"
-# worker_ledger.py reads this first, so even a case that unsets the seam never writes the real state dir.
 export WORKER_SESSION_DIGEST_STATE_DIR="$TMP/never-digest-state"
 cat >"$STUB/jira" <<'EOF'
 #!/usr/bin/env bash
@@ -80,12 +71,10 @@ cat >"$STUB/route-notify" <<'EOF'
 printf '%s\n' "$*" >>"$(dirname "$0")/route-notify.log"
 EOF
 chmod +x "$STUB/jira" "$STUB/notify" "$STUB/route-notify"
-# The router's chief line and INTAKE request: never the real notifier.
 export FAILURE_ROUTER_NOTIFY_CMD="$STUB/route-notify"
 calls() { if [ -f "$STUB/calls.log" ]; then grep -c "^$1 " "$STUB/calls.log"; else echo 0; fi; }
 sends() { if [ -f "$STUB/notify.log" ]; then grep -c . "$STUB/notify.log"; else echo 0; fi; }
 
-# row <ledger> <worker> <class> [identical_retry] [ts]
 SEQ=0
 row() {
   SEQ=$((SEQ + 1))
@@ -96,7 +85,6 @@ row() {
      class:$cls, failure:($cls | split("/")[0]), count:1, identical_retry:$ir, recovered:false,
      first_ts:1, last_ts:2, tool_call_ids:["t"]}' >>"$1"
 }
-# review <case dir> [args...]: one run with every path inside the case dir.
 review() {
   local d="$1"; shift
   timeout "$BOUND" python3 "$FRV" --ledger "$d/ledger.jsonl" --state "$d/state.json" --log "$d/log.jsonl" --inbox "$d/inbox.md" \
@@ -172,12 +160,10 @@ printf '{"v":1,"classes":{},"created":{"day":"%s","n":3}}\n' "$DAY" >"$C4b/state
 review "$C4b" >/dev/null 2>&1
 check "dry-run: the digest says would-file and has no capped line" 'digest "$C4b" | grep -q "would-file denied/guard-pr-check-literal" && ! digest "$C4b" | grep -q "capped"'
 check "an ordinary day's digest has no capped line" '! digest "$C2" | grep -q "capped"'
-# a class that already has a ticket would be commented on, not filed: the "would be" count is tickets only.
 C4c="$TMP/c4c"; mkdir -p "$C4c"; cp "$C2/ledger.jsonl" "$C4c/ledger.jsonl"
 printf '{"v":1,"classes":{"denied/guard-pr-check-literal":{"ticket":"HIMMEL-9100"}},"created":{}}\n' >"$C4c/state.json"
 review "$C4c" >/dev/null 2>&1
 check "a would-comment decision is not counted as a ticket that would be filed" 'digest "$C4c" | grep -q "would-comment denied/guard-pr-check-literal" && tail -n 1 "$STUB/notify.log" | grep -q "dry run, nothing filed (0 would be)"'
-# live, but the class already has a ticket: the router comments, files nothing, and the step is not "triage what it filed".
 C4d="$TMP/c4d"; mkdir -p "$C4d"; cp "$C2/ledger.jsonl" "$C4d/ledger.jsonl"
 cp "$C4c/state.json" "$C4d/state.json"
 s4="$(sends)"
@@ -212,7 +198,6 @@ row "$C6/ledger.jsonl" N300 blocked/merge-hold
 review "$C6" >/dev/null 2>&1
 check "a class first seen today is new" 'digest "$C6" | grep -q "blocked/merge-hold: 1 rows, workers N300 (new)"'
 check "a new class sends one line naming it" '[ "$(sends)" = "$((s0 + 1))" ] && tail -n 1 "$STUB/notify.log" | grep -q "1 new class first seen today .*: blocked/merge-hold (1 failure)"'
-# the line is the plain shape; four new classes show the top three with counts and "1 more".
 C6p="$TMP/c6p"; mkdir -p "$C6p"
 for i in 1 2 3 4 5; do row "$C6p/ledger.jsonl" "N5$i" error/Bash:usage:check-doc-links; done
 for i in 1 2 3 4; do row "$C6p/ledger.jsonl" "N6$i" error/Edit; done
@@ -223,7 +208,6 @@ plain="$(tail -n 1 "$STUB/notify.log")"
 check "the line is the plain shape" 'printf "%s\n" "$plain" | grep -qE "^failure review $DAY \(dry-run\): 13 failures in 4 classes over 24 h; dry run, nothing filed \([0-9]+ would be\)\. Cause: .* Do: .* Log: $C6p/out/failure-review-$DAY\.md$"'
 check "the top three new classes carry their counts" 'printf "%s\n" "$plain" | grep -q "error/Bash:usage:check-doc-links (5 failures), error/Edit (4 failures), blocked/merge-hold (3 failures) and 1 more"'
 check "the line gives a next step and drops the word routed" 'printf "%s\n" "$plain" | grep -q "Do: open the digest and file a ticket" && ! printf "%s\n" "$plain" | grep -qi "routed"'
-# suite rows carry final_red: false = red inside the worker then green, true = left red at wrap.
 C6d="$TMP/c6d"; mkdir -p "$C6d"
 row "$C6d/ledger.jsonl" N400 suite/test-green-again.sh
 row "$C6d/ledger.jsonl" N400 suite/test-left-red.sh
@@ -328,7 +312,6 @@ FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8/out" H
   HIMMEL_FAILURE_ROUTES_STATE="$C8/state.json" timeout "$BOUND" bash "$CAD" run >"$C8/run2.out" 2>&1; rc=$?
 hung "$rc" "cadence run (proceed)"
 check "a PROCEED preflight runs the review dry-run" '[ "$rc" = 0 ] && ls "$C8/out"/failure-review-*.md >/dev/null 2>&1 && [ ! -e "$C8/state.json" ]'
-# the daily pass first digests the last week's undigested sessions; a failing digest never stops the review.
 BFLOG="$TMP/bf.log"; printf '#!/usr/bin/env bash\necho "$*" >>%q\n' "$BFLOG" >"$STUB/backfill"; chmod +x "$STUB/backfill"
 C8d="$TMP/c8d"; mkdir -p "$C8d"
 FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8d/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
@@ -344,20 +327,17 @@ FAILURE_REVIEW_BACKFILL="$STUB/backfill-fail" FAILURE_REVIEW_PREFLIGHT="$STUB/pr
 hung "$rc" "cadence run (session digest fails)"
 check "a failed session digest is logged and the review still runs" '[ "$rc" = 0 ] && grep -q "session digest failed (exit 5)" "$C8e/run.out" && ls "$C8e/out"/failure-review-*.md >/dev/null 2>&1'
 check "a failed session digest is its own cadence alert" 'grep -q "failure-review-digest the daily session digest failed (exit 5)" "$CADENCE_ALERT_FILE"'
-# a hung digest is cut at the total bound (1 s here, 1800 s in production): rc 124 logged, alerted, the review still runs.
 printf '#!/usr/bin/env bash\nexec sleep 30\n' >"$STUB/backfill-hung"; chmod +x "$STUB/backfill-hung"
 C8h="$TMP/c8h"; mkdir -p "$C8h"
 FAILURE_REVIEW_DIGEST_BOUND=1 FAILURE_REVIEW_BACKFILL="$STUB/backfill-hung" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8h/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" \
   HIMMEL_FAILURE_ROUTES_STATE="$C8h/state.json" timeout "$BOUND" bash "$CAD" run >"$C8h/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (session digest hangs)"
 check "a hung session digest is cut at the bound, logged as rc 124, alerted, and the review still runs" '[ "$rc" = 0 ] && grep -q "session digest failed (exit 124)" "$C8h/run.out" && grep -q "failure-review-digest the daily session digest failed (exit 124)" "$CADENCE_ALERT_FILE" && ls "$C8h/out"/failure-review-*.md >/dev/null 2>&1'
-# the seam unset: the real worker_ledger.py runs against a scratch HOME and state dir (no journals there), before the review.
 C8s="$TMP/c8s"; mkdir -p "$C8s/home"
 env -u FAILURE_REVIEW_BACKFILL HOME="$C8s/home" WORKER_SESSION_DIGEST_STATE_DIR="$C8s/state" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" HIMMEL_FAILURE_REVIEW_DIR="$C8s/out" \
   HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C2/ledger.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$C8s/state.json" timeout "$BOUND" bash "$CAD" run >"$C8s/run.out" 2>&1; rc=$?
 hung "$rc" "cadence run (real digest, scratch HOME)"
 check "with the seam unset the real digest runs on a scratch HOME before the review, and writes nothing outside it" '[ "$rc" = 0 ] && grep -q "^backfill: journals=0 " "$C8s/run.out" && ls "$C8s/out"/failure-review-*.md >/dev/null 2>&1 && [ ! -e "$C8s/home/.himmel/state/leg-digest" ]'
-# a host whose date cannot take the window: the digest is skipped with a message and the review still runs.
 mkdir -p "$STUB/nodate"; REALDATE="$(command -v date)"
 printf '#!/usr/bin/env bash\ncase "$*" in *"7 days ago"*|*-v-7d*) exit 1;; esac\nexec %q "$@"\n' "$REALDATE" >"$STUB/nodate/date"; chmod +x "$STUB/nodate/date"
 : >"$BFLOG"; C8x="$TMP/c8x"; mkdir -p "$C8x"
@@ -369,7 +349,6 @@ printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' >"$STUB/preflight-skip"; chmod
 : >"$BFLOG"
 FAILURE_REVIEW_BACKFILL="$STUB/backfill" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-skip" timeout "$BOUND" bash "$CAD" run >/dev/null 2>&1
 check "a SKIPPED-BANK night digests nothing either" '[ ! -s "$BFLOG" ]'
-# a failed Telegram send (rc 3) leaves the digest written: the alert says only the send failed.
 C8n="$TMP/c8n"; mkdir -p "$C8n"; row "$C8n/ledger.jsonl" N900 error/Notify 0 "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 FAILURE_REVIEW_PREFLIGHT="$STUB/preflight" FAILURE_REVIEW_NOTIFY_CMD="$STUB/notify-fail" HIMMEL_FAILURE_REVIEW_DIR="$C8n/out" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$C8n/ledger.jsonl" \
   HIMMEL_FAILURE_ROUTES_STATE="$C8n/state.json" timeout "$BOUND" bash "$CAD" run >"$C8n/run.out" 2>&1; rc=$?
@@ -485,7 +464,6 @@ check "an empty command turns the subsection off" '! digest "$CH" | grep -q "Fri
 
 echo "the review also writes failure-review-<date>.json beside the markdown"
 J2="$C2/out/failure-review-$DAY.json"
-# Control: the markdown for the C2 fixture is byte-identical to what the review wrote before the sidecar existed.
 cat >"$TMP/golden-c2.md" <<'EOF'
 ## Failure review
 
@@ -512,7 +490,6 @@ EOF
 check "control: the markdown is byte-identical to the pre-sidecar output" 'cmp -s "$TMP/golden-c2.md" "$C2/out/failure-review-$DAY.md"'
 check "the JSON file is written beside the markdown" '[ -f "$J2" ]'
 check "the JSON parses" 'jq -e . "$J2" >/dev/null 2>&1'
-# 12 classes: error/Edit has 7 workers and an older row (recurring); 11 single-row new classes.
 C92="$TMP/c92"; mkdir -p "$C92"
 row "$C92/ledger.jsonl" N100 error/Edit 0 2026-10-03T08:00:00Z
 for i in 1 2 3 4 5 6 7; do row "$C92/ledger.jsonl" "N10$i" error/Edit; done

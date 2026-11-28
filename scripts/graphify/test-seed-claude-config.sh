@@ -270,8 +270,6 @@ else
   fail "missing credentials message does not name the Keychain: $(cat "$WS/missing-creds.log")"
 fi
 
-# macOS: Claude Code keeps the subscription login in the login Keychain, so the
-# source config has no .credentials.json. Stub uname=Darwin and a security CLI.
 KC_BIN="$WS/kc-bin"
 mkdir -p "$KC_BIN"
 printf '#!/usr/bin/env bash\necho Darwin\n' > "$KC_BIN/uname"
@@ -445,10 +443,6 @@ else
   fail "fresh foreign-owned seed lock was changed or did not time out (rc=$fresh_lock_rc)"
 fi
 
-# Deterministic interleaving: the original holder's release races a contender's
-# steal-and-reacquire. The hook fires once, at the holder's first lock-touching
-# command (cat after the read, mv before the rename), and the replacement lock
-# must survive with its owner token intact and nothing orphaned.
 RELEASE_RACE_DIR="$WS/release-race"
 mkdir -p "$RELEASE_RACE_DIR"
 awk '/^seed_lock_release\(\)/,/^}/' "$HELPER" > "$RELEASE_RACE_DIR/release-fn.sh"

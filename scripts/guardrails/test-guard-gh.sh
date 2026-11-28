@@ -3,17 +3,8 @@
 # Builds throwaway repos, invokes the dispatcher with verb+state+flags,
 # asserts rc and stderr signal-words.
 set -uo pipefail
-# An inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE would override `-C`
-# below and redirect fixture git calls at the wrong repo or index.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -33,7 +24,6 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 setup_repo() {
-    # $1 = branch
     local dir
     dir="$(fixture_mktemp_dir)" || return 1
     git -C "$dir" init -q -b main
@@ -47,7 +37,6 @@ setup_repo() {
 }
 
 run_in() {
-    # $1 = dir; rest = args to guard
     local dir="$1"; shift
     (cd "$dir" && bash "$GUARD" "$@") 2>&1
     return $?
@@ -220,10 +209,8 @@ if [ "$rc" -eq 1 ] && grepq "$out" -i "behind"; then
 else
     fail "expected rc=1 + 'behind' got rc=$rc out=$out"
 fi
-# --allow-stale bypass
 out=$(run_in "$work" pr-push --allow-stale); rc=$?
 if [ "$rc" -eq 0 ]; then pass "--allow-stale proceeds"; else fail "expected rc=0 got rc=$rc"; fi
-# --allow-stale stripped from cleaned argv
 stdout=$(cd "$work" && bash "$GUARD" pr-push --allow-stale --foo bar 2>/dev/null); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$stdout" '^--foo$' && ! grepq "$stdout" '^--allow-stale$'; then
     pass "--allow-stale stripped"

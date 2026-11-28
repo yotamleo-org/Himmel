@@ -21,7 +21,6 @@ ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
-# expect <fixture> <red_before_green> <denial_recovery> <identical_denied_retries> <verify_before_claim>
 expect() {
   local got want
   got="$(python3 "$TR" score "$FX/$1.jsonl" 2>"$TMP/$1.err" | jq -c '[.red_before_green, (if .denial_recovery == null then null else (.denial_recovery * 1000 | round) end), .identical_denied_retries, .verify_before_claim]')"
@@ -30,11 +29,8 @@ expect() {
 }
 
 echo "1. score: one positive and one negative fixture per field"
-#       fixture           rbg   recov idr vbc
 expect red-green          true  null  0   true
 expect green-only         false null  0   true
-# red-denied re-sends its denied command after a Write: not the next call
-# (recovered), but still an identical retry.
 expect red-denied         false 1000  1   true
 expect denial-recovered   null  1000  0   null
 expect denial-repeated    null  333   2   true
@@ -48,7 +44,6 @@ expect runner-named       false null  0   false
 expect runner-named-ok    false null  0   true
 expect not-a-run          false null  0   false
 expect runner-config      false null  0   true
-# a session that writes no code (docs only, with a passing test run) has no test-first to score
 expect docs-only          null  null  0   null
 
 echo "2. unreadable or empty input"
@@ -94,8 +89,6 @@ check "the per-denial identical counts sum to identical_denied_retries on every 
 check "without --denials the output keeps exactly the four fields (run.sh merges it into runs.jsonl)" 'python3 "$TR" score "$FX/denial-repeated.jsonl" | jq -e "keys == [\"denial_recovery\",\"identical_denied_retries\",\"red_before_green\",\"verify_before_claim\"]" >/dev/null'
 check "a missing transcript lists no denials" 'python3 "$TR" score "$TMP/nope.jsonl" --denials | jq -e ".denials == []" >/dev/null'
 check "--denials names the schema version the fields were scored under" 'python3 "$TR" score "$FX/red-green.jsonl" --denials | jq -e ".trajectory_v == 2" >/dev/null'
-# den <out> <n>: n denied Bash calls over 50 distinct commands, results batched
-# out of order in pairs, so every denial is retried and recovery varies.
 den() {
   python3 - "$1" "$2" <<'PY'
 import json, sys
@@ -109,7 +102,6 @@ with open(p, "w") as fh:
     fh.write("".join(json.dumps(r) + "\n" for r in recs))
 PY
 }
-# ref <transcript>: the per-denial list by the original all-pairs scan.
 ref() {
   python3 -c '
 import json, sys; sys.path.insert(0, sys.argv[1]); import trajectory as t
@@ -134,7 +126,6 @@ else ok "5k-denial timing row skipped: no GNU timeout on PATH"; fi
 
 
 echo "6. quiet-run-wrapped suites and wrap-report phrasing"
-# tt <command>: test_target's (targets, outcomes) as JSON, or null.
 tt() { python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import trajectory as t; r = t.test_target(sys.argv[2]); print(json.dumps(r and [sorted(r[0]), r[1]]))' "$HERE" "$1"; }
 QR="bash scripts/quiet-run.sh suite --"
 check "quiet-run suite -- bash test-x.sh is a run of test-x.sh, its OK/ERR line the outcome" '[ "$(tt "$QR bash scripts/a/test-x.sh")" = "[[\"test-x.sh\"], \"quiet-run:suite\"]" ]'
@@ -147,7 +138,6 @@ check "node --test names its test files" '[ "$(tt "node --test scripts/a/foo.tes
 check "node --test with no test file runs the default set" '[ "$(tt "node --test")" = "[[\"*\"], \"pass+fail\"]" ]'
 check "node --test --help / --version run no tests" '[ "$(tt "node --test --help")" = "null" ] && [ "$(tt "node --test --version")" = "null" ]'
 check "a compound sed ...; bash test-x.sh is a run of test-x.sh" '[ "$(tt "sed -i s/a/b/ x.sh; bash test-x.sh")" = "[[\"test-x.sh\"], \"pass+fail\"]" ]'
-# worker <name> <cmd1> <out1> <cmd2> <out2>: Bash run, a Write of impl.py, Bash run, then a passing claim.
 worker() {
   python3 - "$TMP/$1.jsonl" "$2" "$3" "$4" "$5" <<'PY'
 import json, sys
@@ -212,8 +202,6 @@ worker var-red-green 'f=scripts/a/test-x.sh; echo run; bash $f' "Exit code 1
 FAIL" 'f=scripts/a/test-x.sh; bash $f' "ok"
 check "a RED spelled bash \$f scores red_before_green" 'python3 "$TR" score "$TMP/var-red-green.jsonl" | jq -e ".red_before_green == true and .verify_before_claim == true" >/dev/null'
 echo "10. a write and a test run in one assistant message are unordered"
-# batch <name> <red-msg> <write-msg> <green-msg>: a RED run, an impl Write, a green run, then a passing
-# claim; each call is stamped with the message.id given for it (one id = one parallel batch).
 batch() {
   python3 - "$TMP/$1.jsonl" "$2" "$3" "$4" <<'PY'
 import json, sys
@@ -256,7 +244,7 @@ printf '#!/usr/bin/env bash\necho "bank-preflight: five_hour=1.0" >&2\necho PROC
 chmod +x "$TMP/pbin/claude" "$TMP/pbin/preflight"
 printf 'x\n' >"$TMP/prepo/README"
 git -C "$TMP/prepo" init -q && git -C "$TMP/prepo" -c user.name=t -c user.email=t@t add -A && git -C "$TMP/prepo" -c user.name=t -c user.email=t@t commit -qm base
-psweep() { # psweep <out> <args...>: one shell-red-green task on the fake agent; prints the ledger status
+psweep() {
   local name="$1" out="$TMP/$1"; shift
   HIMMEL_BILLED_OK=1 LQ_CLAUDE_BIN="$TMP/pbin/claude" LQ_PREFLIGHT="$TMP/pbin/preflight" LQ_REPO="$TMP/prepo" \
     LQ_BASE_SHA="$(git -C "$TMP/prepo" rev-parse HEAD)" LQ_WORK_ROOT="$TMP/pwork" LQ_TRANSCRIPTS="$TMP/pproj" \

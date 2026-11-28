@@ -17,8 +17,6 @@ py() { python3 -I "$@"; }
 EV="$HERE/retrieval-eval.py"
 export HIMMEL_EVAL_RUNS_LEDGER="$W/ledger.jsonl"
 
-# A stub rtk on PATH: `rtk rewrite "<cmd>"` answers `rtk <cmd>` the way the hook does for grep, and
-# `rtk grep ...` runs grep. Every call is logged to $RTK_LOG so a row can assert the argv.
 mkdir -p "$W/bin"
 cat > "$W/bin/rtk" <<'STUB'
 #!/usr/bin/env bash
@@ -31,7 +29,6 @@ STUB
 chmod +x "$W/bin/rtk"
 export RTK_LOG="$W/rtk.log" PATH="$W/bin:$PATH"
 
-# A one-second subprocess floor must not extend a sub-second arm budget.
 if py - "$EV" "$W" <<'PY'
 import json, os, pathlib, shutil, subprocess, sys
 
@@ -89,20 +86,16 @@ then pass "grep count, identifier and snippet subprocesses honour a sub-second b
 else fail "grep count, identifier and snippet subprocesses honour a sub-second budget"; fi
 if [ "${1:-}" = --budget-only ]; then exit "$fails"; fi
 
-# A scratch repo: the reason for q1 is in docs/lock.md, q2's answer in bin/run.sh.
 R="$W/repo"; mkdir -p "$R/docs" "$R/bin"
 printf 'The queue lock keeps one session per handover doc.\nA halt needs no token: a mild DoS, not a compromise.\n' > "$R/docs/lock.md"
 printf '#!/bin/sh\nrelay_batch() { :; }\n' > "$R/bin/run.sh"
 printf 'unrelated words only\n' > "$R/docs/other.md"
-# Vendored noise: a plugin bundle and a minified file both name relay_batch and the lock words.
 mkdir -p "$R/templates/vault/.obsidian/plugins/p"
 printf 'relay_batch queue lock halt token relay_batch\n' > "$R/templates/vault/.obsidian/plugins/p/main.js"
 printf 'relay_batch queue lock halt token relay_batch\n' > "$R/docs/vendor.min.js"
-# A Python variable definition must outrank a file that merely uses the name more often.
 mkdir -p "$R/lib"
 printf 'retry_limit: int = 3\n' > "$R/lib/conf.py"
 printf 'retry_limit retry_limit retry_limit\n' > "$R/docs/a-use.md"
-# The question set itself is tracked; grep must never rank it.
 mkdir -p "$R/scripts/eval/retrieval-eval"
 printf 'why does a halt need no token mild DoS relay_batch defined\n' > "$R/scripts/eval/retrieval-eval/questions.jsonl"
 git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.email=t@t -c user.name=t commit -q -m init
@@ -115,8 +108,6 @@ cat > "$Q" <<'EOF'
 {"id":"q2","kind":"where","q":"where is relay_batch defined","gold":["bin/run.sh"],"reason":[]}
 EOF
 
-# Stubs: graphify answers q1 with a NODE line for the gold file; qmd answers with
-# an MCP result naming a wrong file for q1 and the gold file for q2.
 cat > "$W/graph" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
@@ -140,18 +131,15 @@ EOF
 chmod +x "$W/graph" "$W/qmd"
 export RETRIEVAL_EVAL_GRAPH_CMD="$W/graph" RETRIEVAL_EVAL_QMD_CMD="$W/qmd"
 
-# 1. a full run over the nine arms writes scores.tsv with one row per arm.
 py "$EV" run --repo "$R" --questions "$Q" --out "$W/out" --label t1 > "$W/run.txt" 2>&1
 eq "run exits 0" "0" "$?"
 eq "scores.tsv has a header and nine arm rows" "10" "$(wc -l < "$W/out/scores.tsv" | tr -d ' ')"
 eq "scores.tsv lists the path and ident-grep arms" "ident-grep path" "$(awk -F'\t' 'NR>1 && ($1=="path" || $1=="ident-grep"){print $1}' "$W/out/scores.tsv" | sort | tr '\n' ' ' | sed 's/ $//')"
 s() { awk -F'\t' -v a="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $1==a{print $h[c]}' "$W/out/scores.tsv"; }
 
-# 2. grep finds both gold files from the question words.
 eq "grep hit@5 is 1.00" "1.00" "$(s grep hit@5)"
 eq "grep carries the q1 reason" "1.00" "$(s grep reason_carried)"
 
-# 2b. path ranks tracked file names by the question words; ident-grep ranks the defining file of an identifier first.
 printf '{"id":"p1","kind":"where","q":"where does the lock doc live","gold":["docs/lock.md"],"reason":[]}\n{"id":"p2","kind":"where","q":"where is relay_batch defined","gold":["bin/run.sh"],"reason":[]}\n' > "$W/qp.jsonl"
 HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-2b.jsonl" py "$EV" run --repo "$R" --questions "$W/qp.jsonl" --out "$W/outp" --arms path,ident-grep > /dev/null 2>&1
 hit() { py -c 'import json,sys
@@ -168,19 +156,14 @@ eq "ident-grep ranks a Python variable definition first" "1 lib/conf.py" "$(py -
 HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-2b.jsonl" py "$EV" run --repo "$R" --questions "$W/qp3.jsonl" --out "$W/outp4" --arms ident-grep --timeout 0 > /dev/null 2>&1
 eq "ident-grep with an exhausted budget is a timeout row, not a late search" "True" "$(py -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["timeout"])' "$W/outp4/results.jsonl")"
 
-# 3. graphify: q1 hit with its rationale, q2 miss (RED control: a wrong file is no hit).
 eq "graphify hit@5 is 0.50" "0.50" "$(s graphify hit@5)"
 eq "graphify carries the q1 reason" "1.00" "$(s graphify reason_carried)"
 
-# 4. qmd: qmd:// paths map to repo paths; q1 names a wrong file.
 eq "qmd-hybrid hit@5 is 0.50" "0.50" "$(s qmd-hybrid hit@5)"
 eq "qmd-lex reason not carried" "0.00" "$(s qmd-lex reason_carried)"
 
-# 5. combined fuses the three lists: every gold file is in its top 5.
 eq "combined hit@5 is 1.00" "1.00" "$(s combined hit@5)"
 
-# 5a. rank-aware metrics: hit@5 forgives noise, so precision@5, MRR, gold-share and tokens-per-hit are scored too.
-# qmd-hybrid: q1 misses (other.md), q2 hits at rank 1; graphify: q1 hits at rank 1 beside one wrong file, q2 misses.
 hdr() { head -1 "$W/out/scores.tsv" | tr '\t' '\n' | grep -cx "$1"; }
 eq "scores.tsv names hit@5" "1" "$(hdr 'hit@5')"
 eq "scores.tsv no longer names recall@5" "0" "$(hdr 'recall@5')"
@@ -210,8 +193,6 @@ eq "mrr is the reciprocal of the first gold rank" "0.33" "$(py -c 'import import
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print("%.2f" % m.reciprocal_rank(["a.md", "b.md", "bin/run.sh"], {"gold": ["bin/run.sh"]}, 5))' "$EV")"
 
-# 5b. the live qmd server names a file himmel/docs/lock.md (no qmd:// scheme); grep names docs/lock.md.
-# The combined top 5 holds that file once, not twice.
 cat > "$W/qmd-bare" <<'EOF'
 #!/usr/bin/env bash
 cat > /dev/null
@@ -225,27 +206,22 @@ eq "fuse merges paths that differ only in case" "1" "$(py -c 'import importlib.u
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print(len(m.fuse([["Docs/X.md"], ["docs/x.md"]], 5)))' "$EV")"
 
-# 6. per-case rows: one per question x arm, with tokens and ms.
 eq "results.jsonl has 18 rows" "18" "$(wc -l < "$W/out/results.jsonl" | tr -d ' ')"
 eq "every row carries tokens and ms" "18" "$(py -c 'import json,sys; print(sum(1 for l in open(sys.argv[1]) if {"tokens","ms","files","hit","reason"} <= set(json.loads(l))))' "$W/out/results.jsonl")"
 
-# 7. the eval-runs ledger row validates and is labelled.
 eq "ledger row validates" "0" "$(python3 -I "$HERE/../lib/eval_runs.py" validate "$HIMMEL_EVAL_RUNS_LEDGER" > /dev/null 2>&1; echo $?)"
 eq "ledger row carries the label" "t1" "$(py -c 'import json,sys; print(json.loads(open(sys.argv[1]).readlines()[-1])["meta"]["label"])' "$HIMMEL_EVAL_RUNS_LEDGER")"
 
-# 8. a timed-out arm is a miss with timeout set, not a crash.
 printf '{"id":"q3","kind":"where","q":"sleep forever","gold":["bin/run.sh"],"reason":[]}\n' > "$W/q3.jsonl"
 py "$EV" run --repo "$R" --questions "$W/q3.jsonl" --out "$W/out3" --arms qmd-lex --timeout 1 > /dev/null 2>&1
 eq "timeout run exits 0" "0" "$?"
 eq "timed-out row is flagged" "True False" "$(py -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["timeout"], r["hit"])' "$W/out3/results.jsonl")"
 
-# 8b. a timeout kills the arm's whole process group, not only its direct child.
 printf '{"id":"q4","kind":"where","q":"orphan child","gold":["bin/run.sh"],"reason":[]}\n' > "$W/q4.jsonl"
 py "$EV" run --repo "$R" --questions "$W/q4.jsonl" --out "$W/out4" --arms qmd-lex --timeout 1 > /dev/null 2>&1
 if [ -s "$W/child.pid" ] && ! kill -0 "$(cat "$W/child.pid")" 2> /dev/null; then pass "timeout leaves no grandchild behind"
 else fail "timeout leaves no grandchild behind"; kill "$(cat "$W/child.pid" 2> /dev/null)" 2> /dev/null; fi
 
-# 8c. a backend that exits non-zero is an error row, not a plain miss.
 printf '{"id":"q5","kind":"where","q":"broken backend","gold":["bin/run.sh"],"reason":[]}\n' > "$W/q5.jsonl"
 py "$EV" run --repo "$R" --questions "$W/q5.jsonl" --out "$W/out5" --arms qmd-lex > /dev/null 2>&1
 eq "failed backend row carries error" "True" "$(py -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline()).get("error"))' "$W/out5/results.jsonl")"
@@ -291,11 +267,9 @@ eq "lex leg drops filler words and quotes the dash words, which qmd would read a
 eq "vec leg drops the single-dash word qmd rejects" "how does the waiter wake the chief --bg" "$(sent vec)"
 eq "intent keeps the whole question" "how does the waiter wake the chief -p --bg" "$(sent intent)"
 
-# 8d. grep never returns the tracked question set.
 eq "grep skips the question set" "0" "$(grep -c 'retrieval-eval/questions' "$W/out/results.jsonl")"
 eq "no arm returns a plugin bundle or a minified file" "0" "$(grep -cE '\.obsidian/plugins/|\.min\.js' "$W/out/results.jsonl")"
 
-# 8e. an MCP error reply (JSON-RPC error or isError) raises, so the arm scores an error.
 mcp() { py -c 'import importlib.util,json,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 try:
@@ -306,23 +280,19 @@ eq "MCP isError result raises" "raised" "$(mcp '{"result":{"isError":true,"conte
 eq "MCP JSON-RPC error raises" "raised" "$(mcp '{"error":{"code":-32603,"message":"boom"}}')"
 eq "MCP results parse" "ok" "$(mcp '{"result":{"structuredContent":{"results":[]}}}')"
 
-# 8f. the hit column names the --k cutoff.
 py "$EV" run --repo "$R" --questions "$Q" --out "$W/out6" --arms grep --k 3 > /dev/null 2>&1
 eq "hit column follows --k" "hit@3" "$(head -1 "$W/out6/scores.tsv" | cut -f3)"
 
-# 8g. qmd lowercases paths: qmd://himmel/claude.md is a hit for gold CLAUDE.md; the row keeps the question's src.
 printf '{"id":"q7","kind":"where","src":"selfq","q":"casefold rules","gold":["CLAUDE.md"],"reason":[]}\n' > "$W/q7.jsonl"
 py "$EV" run --repo "$R" --questions "$W/q7.jsonl" --out "$W/out7" --arms qmd-lex > /dev/null 2>&1
 eq "lowercased qmd path hits a mixed-case gold" "True selfq" "$(py -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["hit"], r.get("src"))' "$W/out7/results.jsonl")"
 
-# 8h. the qmd token helper runs once per run, not once per query.
 eq "qmd token fetched once" "1" "$(py -c 'import importlib.util,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 n = []
 m.subprocess.run = lambda *a, **k: n.append(1) or type("R", (), {"stdout": "t"})()
 m.qmd_token(); m.qmd_token(); print(len(n))' "$EV")"
 
-# 8i. qmd-hybrid-norerank: --arms accepts it, it sends lex+vec with rerank false; qmd-hybrid sends rerank true explicitly.
 cat > "$W/qmd-log" <<'EOF'
 #!/usr/bin/env bash
 cat >> "$(dirname "$0")/qmd-in.log"; echo >> "$(dirname "$0")/qmd-in.log"
@@ -337,13 +307,11 @@ eq "norerank sends lex+vec with rerank false" "lex,vec False" "$(py -c 'import j
 eq "qmd-hybrid sends lex+vec with rerank true" "lex,vec True" "$(py -c 'import json,sys; a=json.loads(open(sys.argv[1]).readlines()[0]); print(",".join(s["type"] for s in a["searches"]), a.get("rerank", "absent"))' "$W/qmd-in.log")"
 eq "default arms are the nine" "10" "$(wc -l < "$W/out/scores.tsv" | tr -d ' ')"
 
-# 9. usage errors.
 py "$EV" run --repo "$R" --questions "$Q" --out "$W/o9" --arms nosuch > /dev/null 2>&1
 eq "unknown arm exits 64" "64" "$?"
 py "$EV" run --repo "$R" --questions "$W/missing.jsonl" --out "$W/o9" > /dev/null 2>&1
 eq "missing question file exits 64" "64" "$?"
 
-# 9b. every ledger row carries an in-sample and a held-out slice; a row with no split is in-sample.
 cat > "$W/qh.jsonl" <<'EOF'
 {"id":"s1","kind":"why","q":"why does a halt need no token","gold":["docs/lock.md"],"reason":[]}
 {"id":"h1","kind":"where","split":"heldout","q":"where is relay_batch defined","gold":["bin/run.sh"],"reason":[]}
@@ -366,7 +334,6 @@ eq "ledger row names the frozen held-out set" "2" "$(py -c 'import json,sys; pri
 eq "scores-by-slice.tsv has one row per arm, split, stratum and split x stratum" "9" "$(wc -l < "$W/outh/scores-by-slice.tsv" | tr -d ' ')"
 eq "the run prints both slices" "2" "$(grep -cE '^grep	(insample|heldout)	' "$W/outh.txt")"
 eq "results.jsonl rows carry their split" "insample heldout heldout" "$(py -c 'import json,sys; print(" ".join(json.loads(l)["split"] for l in open(sys.argv[1])))' "$W/outh/results.jsonl")"
-# A run over a set with no held-out question still carries the held-out keys: n 0, scores null.
 HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-9c.jsonl" py "$EV" run --repo "$R" --questions "$Q" --out "$W/outq" --arms grep > /dev/null 2>&1
 eq "no held-out question: held-out n is 0" "0" "$(lm "$W/ledger-9c.jsonl" grep.heldout.n)"
 eq "no held-out question: held-out hit is null" "None" "$(lm "$W/ledger-9c.jsonl" 'grep.heldout.hit@5')"
@@ -399,24 +366,19 @@ eq "scores-by-slice.tsv: the code row shows hit 0.00 over its real n" "3 0.00" "
 eq "the run prints the stratum rows" "2" "$(grep -cE '^qmd-hybrid	(code|doc)	' "$W/outs.txt")"
 eq "results.jsonl rows carry their stratum" "code code doc code doc doc" "$(py -c 'import json,sys; print(" ".join(json.loads(l)["stratum"] for l in open(sys.argv[1])))' "$W/outs/results.jsonl")"
 eq "a split x stratum with no question: n 0, hit null" "0 None 0 None" "$(lm "$W/ledger-9c.jsonl" grep.heldout.code.n) $(lm "$W/ledger-9c.jsonl" 'grep.heldout.code.hit@5') $(lm "$W/ledger-9c.jsonl" grep.heldout.doc.n) $(lm "$W/ledger-9c.jsonl" 'grep.heldout.doc.hit@5')"
-# check refuses a bad split, a missing grade-1 file and a file graded twice.
 chk() { printf '%s\n' "$1" > "$W/qc.jsonl"; py "$EV" check --repo "$R" --questions "$W/qc.jsonl" > /dev/null 2>&1; echo $?; }
 eq "check refuses an unknown split" "1" "$(chk '{"id":"c1","split":"dev","q":"x","gold":["docs/lock.md"],"reason":[]}')"
 eq "check refuses a missing grade-1 file" "1" "$(chk '{"id":"c2","q":"x","gold":["docs/lock.md"],"gold1":["docs/nope.md"],"reason":[]}')"
 eq "check refuses a file graded 2 and 1" "1" "$(chk '{"id":"c3","q":"x","gold":["docs/lock.md"],"gold1":["docs/lock.md"],"reason":[]}')"
 eq "check accepts a held-out row with a grade-1 file" "0" "$(chk '{"id":"c4","split":"heldout","q":"x","gold":["docs/lock.md"],"gold1":["docs/other.md"],"reason":[]}')"
-# run does not call check, so a path graded 2 and 1 (any case) must still count once in ndcg.
 eq "ndcg counts a path graded 2 and 1 once" "1.0" "$(py -c 'import importlib.util,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print(round(m.ndcg(["docs/lock.md"], {"gold": ["docs/lock.md"], "gold1": ["Docs/Lock.md"]}, 5), 2))' "$EV")"
 
-# 10. the shipped question set is well-formed: 75 rows, unique ids, gold and gold1 files exist.
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 n="$(py "$EV" check --repo "$REPO_ROOT" --questions "$HERE/questions.jsonl")"
 eq "shipped question set checks clean" "75 rc=0" "$n rc=$?"
 
-# 10b. the frozen held-out slice: at least 20 questions, at least half with no path or identifier word,
-# none quoted verbatim outside this directory (a quoted question could be tuned against).
 eq "shipped held-out slice: at least 20, half with no path or identifier word, none quoted elsewhere" "ok" "$(py -c 'import importlib.util,json,re,subprocess,sys
 s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 rows = [json.loads(l) for l in open(sys.argv[2]) if l.strip()]
@@ -433,7 +395,6 @@ rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 g = lambda sp: any(r.get("gold1") for r in rows if r.get("split", "insample") == sp)
 print(g("insample"), g("heldout"))' "$HERE/questions.jsonl")"
 
-# 11. census: a qmd call that errors, then a grep, is a fallback; graphify via worker-graph counts.
 P="$W/projects/-home-x-himmel"; mkdir -p "$P"
 cat > "$P/s1.jsonl" <<'EOF'
 {"type":"custom-title","customTitle":"HIMMEL-1-N1-x"}
@@ -454,7 +415,6 @@ eq "census: grep fallback after the failed qmd call" "1" "$(cz fallback_after_mi
 eq "census: one graphify call" "1" "$(cz graphify_calls)"
 eq "census: graphify answer used (its file was read next)" "1" "$(cz graphify_used)"
 
-# 12. the census window applies to each call's timestamp, not the file's mtime.
 P2="$W/projects2/-home-x-himmel"; mkdir -p "$P2"
 cat > "$P2/s2.jsonl" <<'EOF'
 {"type":"custom-title","customTitle":"HIMMEL-2-N2-y"}
@@ -464,8 +424,6 @@ EOF
 py "$EV" census --projects "$W/projects2" --days 7 --out "$W/census2.json" > /dev/null 2>&1
 eq "census: a call older than the window is not counted" "0" "$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["roles"]["worker"]["qmd_calls"])' "$W/census2.json")"
 
-# 13. census used/failed heuristics: a full path decides used, the is_error flag decides failed,
-# and qmd get / multi_get (either tool prefix) are counted.
 P3="$W/projects3/-home-x-himmel"; mkdir -p "$P3"
 cat > "$P3/s3.jsonl" <<'EOF'
 {"type":"custom-title","customTitle":"HIMMEL-3-N3-z"}
@@ -499,8 +457,6 @@ eq "census: only an empty results envelope (any spacing) fails; a body with erro
 eq "census: a README.md in another directory is not used; get is used by its input path, a glob multi_get by its result headers" "2" "$(c3 qmd_used)"
 eq "census: graphify answer with error: in the body is used when its file is read" "1" "$(c3 graphify_used)"
 
-# 14. the RTK arms: the same query goes through rtk the way the hook rewrites it (grep -> rtk grep), and the
-# row is scored on what rtk returns. Without rtk on PATH the arms are skipped with a recorded reason.
 : > "$RTK_LOG"
 printf '{"id":"r1","kind":"why","q":"why does a halt need no token","gold":["docs/lock.md"],"reason":["mild DoS"]}\n{"id":"r2","kind":"where","q":"where is relay_batch defined","gold":["bin/run.sh"],"reason":[]}\n' > "$W/qr.jsonl"
 HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-14.jsonl" py "$EV" run --repo "$R" --questions "$W/qr.jsonl" --out "$W/outr" --arms grep,grep-rtk,ident-grep,ident-grep-rtk > /dev/null 2>&1

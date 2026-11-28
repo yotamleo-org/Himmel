@@ -22,12 +22,11 @@ while IFS= read -r a; do rargs+=("$a"); done <"$render_args"
 
 while [ ! -f "$scratch/broker.stop" ]; do
     for f in "$scratch"/req/*.push "$scratch"/req/*.domain; do
-        [ -f "$f" ] && [ -r "$f" ] || continue # unreadable request stays unanswered = denied
-        [ -L "$f" ] && continue                # a symlinked request stays unanswered = denied
+        [ -f "$f" ] && [ -r "$f" ] || continue
+        [ -L "$f" ] && continue
         base="${f%.*}"
         kind="${f##*.}"
         [ -f "$base.rc" ] && continue
-        # the worker owns this directory: never write through a symlink it planted
         if [ -L "$base.out" ] || [ -L "$base.rc" ]; then continue; fi
         case "$kind" in
             push)

@@ -54,7 +54,7 @@ for w in hf_ggml-org_embeddinggemma-300M-Q8_0.gguf hf_ggml-org_qwen3-reranker-0.
 printf 'fixture-key-1\n' > "$W/key"; chmod 600 "$W/key"
 sed "s/@H0@/$H0/" "$FX/graph.json" > "$W/graph/graph.json"
 
-cfg_id() { # <config dir> -> "<config_hash> <bytes sha256>" from the pinned loader
+cfg_id() {
   python3 -I - "$HERE/pins.py" "$QDIST" "$1" <<'EOF'
 import importlib.util, sys
 s = importlib.util.spec_from_file_location("pins", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
@@ -64,7 +64,7 @@ EOF
 read -r SH SB <<<"$(cfg_id "$W/cfg-s")"
 read -r QH QB <<<"$(cfg_id "$W/cfg-q")"
 
-bind() { # <out> <S|Q> [key=json]...  -- the trusted launcher's binding, with overrides
+bind() {
   python3 -I - "$@" <<EOF
 import hashlib, json, sys
 out, arm = sys.argv[1], sys.argv[2]
@@ -93,7 +93,7 @@ b["socket"] = b.get("socket", "$W/b.sock")
 json.dump(b, open(out, "w"), indent=1)
 EOF
 }
-broker() { # <name> <arm> [serve args]... -- a fresh host broker; socket $W/<name>.sock, meta $W/meta-<name>
+broker() {
   "$T/s-qmd" serve --socket "$W/$1.sock" --meta "$W/meta-$1" --phase answer --arm "$2" "${@:3}" &
   BROKERS+=($!)
   for _ in $(seq 100); do [ -S "$W/$1.sock" ] && break; sleep 0.02; done
@@ -137,7 +137,7 @@ has "cap: the refusal says so" "query limit reached (12 per task)" "$err"
 eq "cap: the thirteenth started no qmd process" $((n0 + 12)) "$(calls)"
 eq "cap: the host counter holds 12 admitted, 1 refused" "12 1" "$(summ cap | field admitted) $(summ cap | field cap_refused)"
 
-n2() { # <label> <arm> [binding overrides]...
+n2() {
   broker n2 "$2"; bind "$W/b-n2.json" "$2" 'socket="'"$W"'/n2.sock"' "${@:3}"
   local n0; n0=$(calls)
   sq "$W/b-n2.json" "queue lock" >/dev/null 2>&1; local rc=$?
@@ -174,7 +174,7 @@ broker envq Q; bind "$W/b-envq.json" Q 'socket="'"$W"'/envq.sock"'
 QMD_OPENAI_API_KEY=ambient-junk sq "$W/b-envq.json" "queue lock" >/dev/null 2>&1
 eq "env: the Q child never receives a key" '""' "$(tail -1 "$W/fakebin/calls.log" | field key)"
 
-mode() { # <mode> <arm> [serve args]... -> summary JSON; agent stdout in $W/agent.out, stderr in $W/agent.err
+mode() {
   printf '%s\n' "$1" > "$W/fakebin/mode"
   broker "m" "$2" "${@:3}"; bind "$W/b-m.json" "$2" 'socket="'"$W"'/m.sock"'
   sq "$W/b-m.json" "queue lock" >"$W/agent.out" 2>"$W/agent.err"; echo $? > "$W/agent.rc"
@@ -214,7 +214,7 @@ for m in ok expand-fail cpu-fallback strong-bm25; do
 done
 printf 'ok\n' > "$W/fakebin/mode"
 
-client() { # <sock> <argv0> <json line>... -- a hand-rolled client speaking to the broker
+client() {
   python3 -I - "$@" <<'EOF'
 import json, socket, sys
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile("rwb")
@@ -271,7 +271,7 @@ else
   python3 -I "$HERE/pins.py" snapshot "$W/build.sqlite" "$W/real-master.sqlite"
   python3 -I "$HERE/pins.py" finalize "$W/real-master.sqlite" --qmd "$QMD" --config-dir "$W/cfg-s" --expect-collection himmel="$W/work/himmel" --seal "$W/real.seal.json" >/dev/null
   eq "P13-S: the fixture master finalized and sealed" "yes" "$([ -f "$W/real.seal.json" ] && echo yes || echo no)"
-  real() { # <name> [STUB_MODE] -> runs the real s-qmd path on a fresh disposable copy inside the stub namespace
+  real() {
     python3 -I "$HERE/pins.py" disposable "$W/real-master.sqlite" "$W/$1.sqlite" --seal "$W/real.seal.json" >/dev/null
     broker "$1" S; bind "$W/b-$1.json" S 'socket="'"$W/$1"'.sock"' 'qmd="'"$QMD"'"' 'index="'"$W/$1.sqlite"'"' \
       'forbidden_targets=["'"$W"'/real-master.sqlite"]' 'child_path="/usr/bin:/bin:'"$(dirname "$QMD")"'"' 'deadline_term_ms=120000' 'deadline_kill_ms=125000'

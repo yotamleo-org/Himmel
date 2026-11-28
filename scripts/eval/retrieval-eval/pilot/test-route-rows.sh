@@ -18,7 +18,7 @@ fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
 python3 -I "$HERE/fixtures/route/build.py" "$W/fx"
-row() { # <scenario> <arm> -> row JSON in $W/<scenario>.json, rc in $W/<scenario>.rc
+row() {
   python3 -I "$RR" row --arm "$2" --transcript "$W/fx/$1/transcript.jsonl" --meta "$W/fx/$1/meta" \
     --result "$W/fx/$1/result.json" --policy "$POL" > "$W/$1.json" 2>"$W/$1.err"
   echo $? > "$W/$1.rc"

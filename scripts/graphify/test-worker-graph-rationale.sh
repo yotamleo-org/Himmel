@@ -25,8 +25,6 @@ run() { (cd "$P" && PATH="$T/bin:$PATH" bash "$SCRIPT" "$@" 2>"$T/err"); }
 HALT='Halt/narrowing needs no token (fail-safe asymmetry)'
 REASON='An attacker who can only make the child do less has a mild DoS'
 
-# Every stub below prints the rationale text only when --rationale is passed, as graphify does.
-# Stub graphify: verbatim shape of the real query / explain output on the fixture.
 cat > "$T/bin/graphify" <<'STUB'
 #!/bin/sh
 [ "$1" = --help ] && { echo "  --rationale"; exit 0; }
@@ -49,19 +47,16 @@ esac
 STUB
 chmod +x "$T/bin/graphify"
 
-# T1: query shows the stored reason on the semantic node's line, and only there.
 out="$(run query "why does a halt need no token")"
 if grep "^NODE $HALT" <<<"$out" | grep -q "\] WHY $REASON"; then pass "T1 query prints the rationale on its NODE line"
 else fail "T1 out='$out'"; fi
 if [ "$(grep -c '^NODE ' <<<"$out")" = 2 ] && [ "$(grep -c '\] WHY ' <<<"$out")" = 1 ]; then pass "T1b NODE lines unchanged, one rationale"
 else fail "T1b out='$out'"; fi
 
-# T2: explain gets a Rationale line.
 out="$(run explain "$HALT")"
 if grep -q "^  Rationale: $REASON" <<<"$out"; then pass "T2 explain prints the rationale"
 else fail "T2 out='$out'"; fi
 
-# Stub graphify for the ranking rows: name-matched code nodes come first, as on the live graph.
 cat > "$T/bin/graphify" <<'STUB'
 #!/bin/sh
 [ "$1" = --help ] && { echo "  --rationale"; exit 0; }
@@ -77,13 +72,11 @@ echo "EDGE Need --calls [EXTRACTED]--> Need"
 STUB
 chmod +x "$T/bin/graphify"
 
-# T7: a why question lists the rationale node first, then the doc node, then code.
 out="$(run query "why does a halt need no token")"
 order="$(grep "^NODE " <<<"$out" | sed "s/^NODE //; s/ \[src=.*//" | tr "\n" "|")"
 if [ "$order" = "$HALT|RETASK channel|Need|Token|" ] && grep "^NODE $HALT" <<<"$out" | grep -q "\] WHY $REASON" && [ "$(tail -1 <<<"$out")" = "EDGE Need --calls [EXTRACTED]--> Need" ]; then pass "T7 why question ranks rationale, then doc, then code nodes"
 else fail "T7 order='$order' out='$out'"; fi
 
-# T8: a question that is not why/how keeps graphify's order byte for byte.
 want="$(PATH="$T/bin:$PATH" graphify query x --rationale)"
 for q in "what is the RETASK channel" "Token" "show me how-to docs" "how-to docs for jira" "reason codes for transition"; do
   out="$(run query "$q")"
@@ -91,13 +84,11 @@ for q in "what is the RETASK channel" "Token" "show me how-to docs" "how-to docs
   else fail "T8 '$q' out='$out'"; fi
 done
 
-# T10: a flag before the question still ranks the answer: the question is the first non-flag argument.
 out="$(run query --budget 6000 "why does a halt need no token")"
 order="$(grep "^NODE " <<<"$out" | sed "s/^NODE //; s/ \[src=.*//" | tr "\n" "|")"
 if [ "$order" = "$HALT|RETASK channel|Need|Token|" ]; then pass "T10 --budget before the question still ranks it"
 else fail "T10 order='$order'"; fi
 
-# T11: a start node the caller gave stays first, ahead of the doc and rationale tiers.
 cat > "$T/bin/graphify" <<'STUB'
 #!/bin/sh
 [ "$1" = --help ] && { echo "  --rationale"; exit 0; }
@@ -115,8 +106,6 @@ order="$(grep "^NODE " <<<"$out" | sed "s/^NODE //; s/ \[src=.*//" | tr "\n" "|"
 if [ "$order" = "queue-lock.sh|$HALT|RETASK channel|Need|" ]; then pass "T11 a given start node stays above the ranked tiers"
 else fail "T11 order='$order'"; fi
 
-# T12: added doc nodes never push the answer past the requested budget (3 chars per token);
-# trailing code nodes make room for them instead.
 cat > "$T/bin/graphify" <<'STUB'
 #!/bin/sh
 [ "$1" = --help ] && { echo "  --rationale"; exit 0; }
@@ -136,7 +125,6 @@ out="$(run query "why does the jira transition at merge need an explicit flag" -
 if [ "${#out}" -le "$limit" ] && grep -q '^NODE completes-ticket' <<<"$out" && grep -q '^NODE Transition ' <<<"$out"; then pass "T12 added nodes stay inside the budget (${#out} of $limit chars)"
 else fail "T12 ${#out} chars over limit $limit: out='$out'"; fi
 
-# T9: a why question whose answer misses the reason node gets it added, from the words of the question.
 cat > "$T/bin/graphify" <<'STUB'
 #!/bin/sh
 [ "$1" = --help ] && { echo "  --rationale"; exit 0; }
@@ -150,7 +138,6 @@ first="$(grep -m1 '^NODE ' <<<"$out")"
 if [ "${first%% \[src=*}" = "NODE completes-ticket line and Ticket coverage" ] && grep '^NODE completes-ticket' <<<"$out" | grep -q '\] WHY The merge script closes the ticket only on --jira-transition' && [ "$(grep -c '^NODE ' <<<"$out")" -le 5 ] && grep -q '| 2 nodes found (+[1-3] doc/rationale nodes added for a why/how question)$' <<<"$out"; then pass "T9 the reason node missing from the answer is added first, and the header says so"
 else fail "T9 out='$out'"; fi
 
-# T5: the five spot-check questions against the fixture, real graphify.
 if command -v graphify >/dev/null 2>&1 && graphify --help 2>&1 | grep -q -- '--rationale'; then
   rm -f "$T/bin/graphify"
   carried=0

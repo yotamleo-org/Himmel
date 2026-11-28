@@ -19,7 +19,7 @@ T="$HERE/tools"
 MODELS="${PILOT_Q_MODELS:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/models}"
 WEIGHTS=(hf_ggml-org_embeddinggemma-300M-Q8_0.gguf hf_ggml-org_qwen3-reranker-0.6b-q8_0.gguf hf_tobil_qmd-query-expansion-1.7B-q4_k_m.gguf)
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-QGPU="${PILOT_Q_GPU:-vulkan}"   # the station's locked QMD_LLAMA_GPU (this station's cuda prebuilt does not load)
+QGPU="${PILOT_Q_GPU:-vulkan}"
 missing=""
 [ -n "${CI:-}" ] && missing="$missing CI=$CI"
 [ -n "$QMD" ] || missing="$missing qmd"
@@ -67,7 +67,7 @@ eq "P13-Q: the Q-ready manifest is a real (embedded) build with vectors" "true y
 QC=(check --ready "$R" --master "$W/q/q-master.sqlite" --config-dir "$W/cfg-q" --models-dir "$MODELS" --runtime)
 eq "P13-Q: the runtime readiness check passes before any query" 0 "$(python3 -I "$HERE/q-lists.py" "${QC[@]}" >/dev/null 2>&1; echo $?)"
 
-binding() { # <out> <index> <socket> <child prefix json> [extra key=json]
+binding() {
   python3 -I - "$@" <<EOF
 import importlib.util, json, sys
 out, index, sock, prefix = sys.argv[1:5]
@@ -92,7 +92,7 @@ EOF
 GPU='["bwrap", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--unshare-net", "--die-with-parent"]'
 NODEV='["bwrap", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--die-with-parent"]'
 NVML="nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits"
-realq() { # <name> <prefix> [binding extra]... -- one real Q call on a fresh disposable copy, fresh broker
+realq() {
   python3 -I "$HERE/pins.py" disposable "$W/q/q-master.sqlite" "$W/$1.sqlite" --seal "$W/q/q-master.seal.json" >/dev/null
   "$T/s-qmd" serve --socket "$W/$1.sock" --meta "$W/meta-$1" --phase probe --arm Q --cap 12 --nvml-cmd "$NVML" &
   BROKERS+=($!)

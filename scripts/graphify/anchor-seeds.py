@@ -55,7 +55,7 @@ def renamed(anchor):
         prs = vx.pairs()
         alts = [vx.swap(anchor, d, prs).lower() for d in ("to-new", "to-old")]
         return [a for a in dict.fromkeys(alts) if a != anchor], vx.other_sense()
-    except Exception as exc:  # fail open: the anchor as written still resolves
+    except Exception as exc:
         print(f"anchor-seeds: {exc}; anchor not renamed", file=sys.stderr)
         return [], set()
 
@@ -142,7 +142,6 @@ def merge(given_text, keyword_text, budget):
     out = [head, ""]
     cut = gcut + kcut
     if cut:
-        # Each half gets half the budget, so a re-run needs twice the larger half's need.
         need = 2 * max(gfull, kfull, budget // 2)
         out += [f"[!] TRUNCATED: showing {len(blocks)} of {len(blocks) + cut} nodes (~{budget}-token budget). The answer "
                 f"may be among the {cut} cut nodes — raise the token budget to {need} to get all {len(blocks) + cut} "
@@ -159,7 +158,7 @@ def main():
         try:
             with open(sys.argv[2], encoding="utf-8") as fh:
                 graph = json.load(fh)
-        except Exception as exc:  # fail open: graphify's own seeding still answers
+        except Exception as exc:
             print(f"anchor-seeds: {exc}; no anchor seeds", file=sys.stderr)
             return 0
         for nid in seeds(graph, sys.argv[3]):

@@ -113,35 +113,13 @@ set -euo pipefail
 TASK_PREFIX="HIMMEL-GraphMap-"
 TASK_LUNA="${TASK_PREFIX}Luna"
 TASK_HIMMEL="${TASK_PREFIX}Himmel"
-# Structural (AST) pair: a DISTINCT prefix so these can
-# never collide with the semantic pair above.
 TASK_AST_PREFIX="HIMMEL-GraphMapAst-"
 TASK_AST_LUNA="${TASK_AST_PREFIX}Luna"
 TASK_AST_HIMMEL="${TASK_AST_PREFIX}Himmel"
-# Publish task: a FIFTH, standalone task -- refresh+publish+
-# auto-merge himmel's own graphify graph via scripts/graphify/graph-cadence.sh.
-# Distinct prefix from both the semantic and structural pairs above, same
-# rationale as TASK_AST_PREFIX: it must never collide with an operator's own
-# task, and its own dedicated match keeps it out of --ast-only's scope (see
-# every "AST_ONLY" gate below -- this task is unconditional, like the AST
-# pair, but tracked separately so a future v2 multi-corpus config need not
-# touch the --ast-only semantics of the other two pairs).
 TASK_PUBLISH_PREFIX="HIMMEL-GraphPublish-"
 TASK_PUBLISH_HIMMEL="${TASK_PUBLISH_PREFIX}Himmel"
-# Luna semantic task: batch-capped claude-api semantic-update.sh over the vault.
-# Opt-in (--with-luna-semantic), cron-only, arms PAUSED. Own prefix, same exact-name rule as above.
 TASK_SEMANTIC_LUNA="HIMMEL-GraphSemantic-Luna"
-# Exact-name match for "does this task/cron-entry belong to THIS cadence"
-# is built from the owned names only, used by
-# list_existing/cron_existing/the crontab own-entry filters so arm/status/
-# disarm treat exactly these as one cadence family. A dash-less PREFIX
-# match used to sit here and would catch an operator's own unrelated
-# "HIMMEL-GraphMap*" task/cron-entry too — collateral delete on disarm, or a
-# false dedup-block on arm. Adding a task later means adding it to this
-# alternation, not widening a prefix.
 TASK_MATCH_RE="(${TASK_LUNA}|${TASK_HIMMEL}|${TASK_AST_LUNA}|${TASK_AST_HIMMEL}|${TASK_PUBLISH_HIMMEL}|${TASK_SEMANTIC_LUNA})"
-# --luna-only scope: the three Luna-corpus names, so disarm/arm can switch the Luna rows alone
-# while every himmel row stays (decision 449 keeps graphify off Luna).
 TASK_LUNA_MATCH_RE="(${TASK_LUNA}|${TASK_AST_LUNA}|${TASK_SEMANTIC_LUNA})"
 TASK_POST_MERGE="HIMMEL-PostMergeRefresh"
 POST_MERGE_CADENCE_SECS=604800
@@ -149,23 +127,10 @@ POST_MERGE_STALL_SECS=3600
 POST_MERGE_LOG_MAX_BYTES=1048576
 CRONTAB_BIN="${GRAPHMAP_CRONTAB:-crontab}"
 
-# User-home resolution (mirrors pipeline-cadence's resolve_user_home). /tmp is
-# the last-resort floor when HOME is unset.
 resolve_user_home() {
     printf '%s' "${HOME:-/tmp}"
 }
 
-# The billed API lane (HIMMEL_API_LANE=on, the claude-api backend) renders into a
-# runner only on a station that opted in: graphify.semantic_api_ok is the JSON literal true in
-# ~/.himmel/config.json. An API key in .env is NOT an opt-in: an adopter may hold one for a later,
-# explicit use, and a re-render must never turn it into a daily draw (decision 525). The file is
-# operator-owned (block-himmel-config-writes.sh keeps agents off it, the same home as
-# graphify.salus_ollama_cloud_ok) and no env var overrides it. Absent, unreadable, malformed, a
-# symlink, or any value but true means no opt-in. The himmel station opts in once, by hand:
-#   {"graphify": {"semantic_api_ok": true}}
-# The opt-in is read at render time: a runner already armed keeps its lane until the next arm --rewrite-armed
-# (--leave-publisher while the config reads unreadable). Meanwhile semantic-update.sh refuses claude-api at fire time
-# whenever the config reads unreadable.
 SEMANTIC_API_SKIP_PREFIX="semantic skipped: API lane not opted in"
 SEMANTIC_API_SKIP_TEXT="$SEMANTIC_API_SKIP_PREFIX; on this station the himmel graph comes from us with each update"
 graph_role() {
@@ -194,110 +159,46 @@ lane_runner_kept() {
     case "$KEPT_LANE_RUNNERS" in *" $(basename "$1") "*) return 0 ;; esac
     return 1
 }
-# One stderr line at arm and rewrite time, so a skipped lane is never a silent downgrade.
 note_semantic_api_off() {
     echo "NOTE graphmap-cadence: the API lane is not opted in on this station: it is not the graph publisher, so the semantic runners render without the lane and log a skip line on every fire; the himmel graph comes from us with each update" >&2
 }
 
-# Persistent runner home (.sh runners) — NOT mktemp: these
-# tasks recur daily and %TEMP% / /tmp are subject to cleanup sweeps that would
-# silently kill the cadence (same rationale as pipeline-cadence's BAT_DIR).
 BAT_DIR="${GRAPHMAP_BAT_DIR:-$(resolve_user_home)/.claude/graphmap-cadence}"
-# touch "$BAT_DIR/$SEMANTIC_PAUSE_MARKER" pauses the publish worker's semantic pass; rm resumes it.
 SEMANTIC_PAUSE_MARKER="semantic.paused"
 
-# Resolve the himmel root from this script's own location (scripts/luna/..),
-# so the runner fires the shipped refresh-graph-map.sh by absolute path.
 HIMMEL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
 REFRESH_SCRIPT="$HIMMEL_ROOT/scripts/graphify/refresh-graph-map.sh"
-# ONE resolver for the out-of-corpus promote destination — see
-# graph-out-root.sh for why (Obsidian hangs on the vault-internal
-# graphify-out/ churn). Empty for himmel (its graphify-out/ stays tracked +
-# in-corpus). Used by both the semantic pair (cron_payload --out-root) and
-# the structural pair (ast_cron_payload GRAPHIFY_OUT=) below, so the two workers
-# that share one promote lock keep resolving the SAME directory.
 # shellcheck source=../graphify/graph-out-root.sh
 # shellcheck disable=SC1091
 . "$HIMMEL_ROOT/scripts/graphify/graph-out-root.sh"
-# Structural (AST) pair: routes through the promote-lock
-# wrapper, by absolute path, same rationale as REFRESH_SCRIPT above -- see
-# ast-update.sh's own header for why (promote lock, shared graphify-out).
 AST_UPDATE_SCRIPT="$HIMMEL_ROOT/scripts/graphify/ast-update.sh"
-# Publish task: fires by absolute path, same rationale as
-# AST_UPDATE_SCRIPT/REFRESH_SCRIPT above.
 PUBLISH_CADENCE_SCRIPT="$HIMMEL_ROOT/scripts/graphify/graph-cadence.sh"
-# Luna semantic task: graph-cadence.sh only wires himmel, so this worker calls semantic-update.sh directly.
 SEMANTIC_UPDATE_SCRIPT="$HIMMEL_ROOT/scripts/graphify/semantic-update.sh"
-# The observability-registry FLOW NAME must be DERIVED from the same
-# corpus-slug computation graph-cadence.sh itself uses (basename(HIMMEL_ROOT),
-# sanitized) -- never hardcoded separately: a LITERAL
-# "graph-publish-himmel" agreed on both sides still drifts the moment either side's corpus resolution changes -- e.g. a
-# checkout named anything but "himmel" -- because a literal is not a
-# derivation. Identical sanitization to graph-cadence.sh's own CORPUS_SLUG /
-# graph-publish.sh's own corpus_slug (documented duplication, small + stable
-# -- same rationale as those two). ONE source (this variable), used at every
-# register/unregister call site below.
 _publish_corpus_basename="$(basename "$HIMMEL_ROOT")"
 PUBLISH_CORPUS_SLUG="$(printf '%s' "$_publish_corpus_basename" | tr -c 'A-Za-z0-9._-' '-' | sed -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//')"
 [ -n "$PUBLISH_CORPUS_SLUG" ] || PUBLISH_CORPUS_SLUG="repo"
 PUBLISH_FLOW_NAME="graph-publish-${PUBLISH_CORPUS_SLUG}"
 
-# Runner-format version stamp: emit_bat / emit_runner stamp
-# CADENCE_RUNNER_FORMAT_VERSION into every runner so a stale-format armed cadence
-# is detectable. Reused from the shared lib (same as pipeline-cadence).
 # shellcheck source=../lib/cadence-format.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/cadence-format.sh"
 # shellcheck source=../lib/observability-registry.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/observability-registry.sh"
-# macOS cron Full Disk Access arm-time warning.
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/macos-fda-warning.sh"
-# llm_backend_api_account_ok: the one check for a named API account.
 # shellcheck source=../lib/llm-backend.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/llm-backend.sh"
 
-# Off-peak defaults for the WEEKLY semantic workers (see the header for the
-# Sunday 13:00 / 13:20 local rationale).
 LUNA_TIME="13:00"
 HIMMEL_TIME="13:20"
-# Weekly day-of-week, luna semantic worker only (himmel runs daily). Sunday: quiet, low odds
-# of colliding with weekday operator work; ONE fixed day shared by both workers
-# (the 20-min stagger still separates them within that day).
-WEEKLY_DAY_CRON="0"        # cron day-of-week field (0 = Sunday)
+WEEKLY_DAY_CRON="0"
 
-# Structural (AST) tasks: free, no bank, no claude session.
-# Fixed offsets, not operator flags — there's no cost/off-peak reason to make
-# these configurable (see the header's WHY :05/:15); 10 minutes apart so the two
-# corpora's `graphify update` calls never start in the same instant.
-#
-# CADENCE IS ASYMMETRIC: himmel fires
-# HOURLY, luna only DAILY. Both workers are free either way — the asymmetry is
-# about the artifact, not the cost. luna is a live personal vault with an
-# auto-committer, so an hourly in-place `graphify update` meant ~24 commits a
-# day of graph churn in it; himmel has no auto-committer (/graph-publish owns
-# shipping its graph), so nothing accumulates there. For luna these times are
-# a time-of-day; for himmel AST_HIMMEL_TIME is the hourly repetition's
-# start-of-day anchor, so its minute is what actually recurs.
 AST_LUNA_TIME="00:05"
 AST_HIMMEL_TIME="00:15"
 
-# Publish task: every 6 hours, anchored at :35 past. Stagger
-# rationale, extending the header's WHY :05/:15-PAST-THE-HOUR note: this worker
-# is NOT free like the AST pair -- it can run ast-update.sh, open/refresh a
-# PR, and drive merge-on-green.sh's own check-ci watch, all in one fire, so
-# it gets the WIDEST offset of any worker on this file (20 min clear of
-# AST_HIMMEL_TIME's :15, vs the AST pair's own 10-min mutual stagger) to
-# minimize the odds of overlapping a concurrent AST_HIMMEL fire on the SAME
-# corpus (both would otherwise contend for ast-update.sh's
-# promote lock — skip-not-wait, so a collision just means the publish worker's
-# refresh is skipped-and-retried next fire, not a failure, but the wider
-# offset makes that the exception rather than the rule). :35 keeps it inside
-# the same hour as the other himmel workers (readable in `status`) without
-# landing on either one's own minute.
 GRAPH_PUBLISH_TIME="00:35"
 LUNA_SEMANTIC_MINUTE="50"
 LUNA_SEMANTIC_EVERY_HOURS=2
@@ -305,8 +206,6 @@ LUNA_SEMANTIC_MAX_FILES=20
 LUNA_SEMANTIC_RUN_USD="2.00"
 LUNA_SEMANTIC_PAUSE_MARKER="semantic-luna.paused"
 
-# Default vault resolution (mirrors pipeline-cadence). Honors
-# LUNA_VAULT_PATH first, else <home>/Documents/luna. Explicit --vault overrides.
 default_vault() {
     if [ -n "${LUNA_VAULT_PATH:-}" ]; then
         printf '%s' "$LUNA_VAULT_PATH"
@@ -320,31 +219,16 @@ REWRITE_ARMED=0
 LEAVE_PUBLISHER=0
 PUBLISH_EVERY_SET=0
 DRY_RUN=0
-# --ast-only: arm/dedup-check ONLY the free structural (AST)
-# pair, leaving the weekly semantic pair (and its backend credential
-# requirement) untouched/absent. Lets the free workers re-arm independently of
-# an operator ruling on the semantic pair's backend/egress. arm-only flag;
-# ignored by status/disarm (both already report/remove per-task).
 AST_ONLY=0
-# --luna-only: scope arm/disarm to the Luna-corpus rows alone (HIMMEL-GraphMap-Luna,
-# HIMMEL-GraphMapAst-Luna and, when armed, HIMMEL-GraphSemantic-Luna); himmel rows are never touched.
 LUNA_ONLY=0
 
-# --with-publish: the publish worker
-# (HIMMEL-GraphPublish-Himmel) opens graph-refresh PRs on a schedule, so
-# `arm` registers it only when asked for explicitly. disarm still removes
-# it unconditionally if present (idempotent either way).
 WITH_PUBLISH=0
-# --publish-every-hours N / --publish-semantic: the publish worker's cron interval
-# (default 6) and the claude-api semantic pass on top of it.
 PUBLISH_EVERY_HOURS=6
 PUBLISH_SEMANTIC=0
 SEMANTIC_ACTIVE=0
 WITH_LUNA_SEMANTIC=0
-# --api-account <letter>: the account the luna semantic runner names (decision 525: never auto).
 API_ACCOUNT=""
 
-# Fixed per-corpus map identity (titles/slugs/tags).
 LUNA_TITLE="Graphify Luna Map"
 LUNA_SLUG="graphify-luna-map"
 LUNA_TAG="luna"
@@ -354,13 +238,6 @@ HIMMEL_TAG="himmel"
 BACKEND="claude-api"
 LUNA_MAP_BACKEND="claude-cli"
 
-# Resolved by validate_arm_inputs (both arm paths call it): `graphify` itself,
-# and its directory. ALL FIVE tasks need it on PATH at fire time — the
-# semantic workers (refresh-graph-map.sh shells graphify with --backend
-# $BACKEND) and the structural/publish workers (ast-update.sh shells `graphify
-# update`) — the scheduler's minimal PATH carries
-# neither node nor graphify by default. Both runner formats prepend the
-# directory to PATH — see the note in validate_arm_inputs.
 GRAPHIFY_BIN=""
 GRAPHIFY_DIR=""
 CLAUDE_BIN=""
@@ -546,7 +423,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Platform detect (same matrix as pipeline-cadence.sh).
 case "${OSTYPE:-$(uname -s 2>/dev/null || echo unknown)}" in
     linux*|Linux*)               PLATFORM=linux ;;
     darwin*|Darwin*)             PLATFORM=macos ;;
@@ -573,17 +449,12 @@ esac
 if [ "$PUBLISH_SEMANTIC" -eq 1 ] && [ "$WITH_PUBLISH" -ne 1 ]; then
     echo "ERR graphmap-cadence: --publish-semantic needs --with-publish" >&2; exit 1
 fi
-# The Luna graph tasks are off unless `arm --luna-only` asks for them (decision 449).
 if [ "$WITH_LUNA_SEMANTIC" -eq 1 ] && [ "$LUNA_ONLY" -ne 1 ]; then
     echo "ERR graphmap-cadence: --with-luna-semantic needs --luna-only (the Luna graph tasks are off unless arm --luna-only asks for them)" >&2; exit 1
 fi
-# --luna-only scopes to the Luna corpus: the publish worker is himmel-only, and --rewrite-armed rebuilds
-# every existing runner regardless of corpus.
 if [ "$LUNA_ONLY" -eq 1 ] && { [ "$WITH_PUBLISH" -eq 1 ] || [ "$REWRITE_ARMED" -eq 1 ]; }; then
     echo "ERR graphmap-cadence: --luna-only cannot combine with --with-publish or --rewrite-armed (the publish worker is himmel-only; --rewrite-armed rebuilds every runner)" >&2; exit 1
 fi
-# --rewrite-armed only regenerates runner files that already exist; every flag that
-# adds, replaces or reschedules a crontab row contradicts it.
 if [ "$REWRITE_ARMED" -eq 1 ] && { [ "$FORCE" -eq 1 ] || [ "$AST_ONLY" -eq 1 ] || [ "$WITH_PUBLISH" -eq 1 ] \
         || [ "$PUBLISH_SEMANTIC" -eq 1 ] || [ "$WITH_LUNA_SEMANTIC" -eq 1 ] || [ "$SEMANTIC_ACTIVE" -eq 1 ] \
         || [ "$PUBLISH_EVERY_SET" -eq 1 ] || [ -n "$API_ACCOUNT" ]; }; then
@@ -597,7 +468,6 @@ if [ "$LEAVE_PUBLISHER" -eq 1 ]; then
         echo "ERR graphmap-cadence: --leave-publisher refused: remove graphify.semantic_api_ok first (then bash scripts/lib/config-audit.sh accept); nothing was rewritten" >&2; exit 2
     fi
 fi
-# The luna semantic runner spends an API account the operator names: auto is the himmel graph pass alone (decision 525).
 if [ "$WITH_LUNA_SEMANTIC" -eq 1 ] && ! llm_backend_api_account_ok "$API_ACCOUNT"; then
     echo "ERR graphmap-cadence: --with-luna-semantic needs --api-account $LLM_API_ACCOUNTS_TEXT (got '${API_ACCOUNT:-}'): the luna semantic worker never runs on auto" >&2; exit 2
 fi
@@ -611,15 +481,6 @@ if [ "$SUBCMD" = post-merge ]; then
     esac
 fi
 
-# The semantic pair's backend label must come from the INSTALLED runner's
-# baked-in --backend, not this script's current BACKEND constant -- a runner
-# armed under an older BACKEND still carries it until re-armed, so reading
-# BACKEND here would assert a migration that has not happened on that
-# station. "installed: X" (read from the runner file) vs "configured: X"
-# (BACKEND, no runner armed yet) stay visually distinct so a reader can tell
-# which one they are looking at; a runner that exists but carries no
-# --backend flag gets its own explicit label rather than silently falling
-# back to "configured".
 installed_semantic_backend() {
     local name="$1" fallback="${2:-$BACKEND}" runner match
     runner="$BAT_DIR/$name.sh"
@@ -649,28 +510,7 @@ task_summary() {
     esac
 }
 
-# Runaway summary for one run log. Prints ONE line, or
-# nothing when the file carries none of the three markers (not a graphify run
-# log, or a run that died before its first chunk).
-#
-# Why post-hoc from the log instead of "emit tokens: on abnormal termination":
-# graphify accumulates the token counters in memory and prints its `tokens:`
-# line only on the normal write path, so a run killed by the run deadline --
-# or by the 2026-08-17 reboot -- leaves no token totals ANYWHERE. The numbers
-# do not exist to be emitted, by us or by the runner. What the log does carry,
-# line by line as it happens, is the runaway's own signature: every hollow
-# response graphify reclassifies as truncation so adaptive retry bisects the
-# chunk. Counting those alongside the last chunk-progress line reconstructs
-# the storm after ANY termination mode -- including the one where no shell of
-# ours survives to print anything -- which is what "visible without reading
-# the whole log" needs. Emitting real totals on an abnormal exit, and not
-# treating hollow as truncation in the first place, are upstream
-# (Graphify-Labs/graphify#2880; this repo has read-only access there).
 log_summary() {
-    # A trailing CR, if any, is stripped before matching.
-    # STORM threshold: one chunk bisecting to graphify's max_retry_depth=3 cap
-    # issues at most 15 calls, so >15 hollow responses is more than a single
-    # bad chunk -- i.e. the sustained storm this ticket exists to catch.
     awk '
         { sub(/\r$/, "") }
         /returned a hollow response/ { hollow++ }
@@ -682,9 +522,6 @@ log_summary() {
             if (hollow == 0 && tok == "" && chunk == "") exit 0
             out = (tok != "" ? tok : "NO tokens summary (run did not finish)")
             if (chunk != "") out = out " | last " chunk
-            # Coerced on its own line: concatenating hollow + 0 inline leans on
-            # concatenation binding looser than +, which POSIX awk does but is
-            # not worth betting the mawk run on the public mirror against.
             n = hollow + 0
             out = out " | " n " hollow responses"
             if (hollow > 15) out = out " -- HOLLOW-BISECT STORM"
@@ -693,11 +530,6 @@ log_summary() {
     ' "$1" 2>/dev/null || true
 }
 
-# Surface fire-time evidence: each runner writes its output to a .log next to the
-# runner (rotated per fire), so "armed but never succeeding" is visible here.
-#
-# $2 = "partial" for the two refresh-graph-map logs: their exit 4 is the chunk cap
-# (finished chunks kept, the next run resumes), which is progress, not a failure.
 status_log() {
     local log="$1" kind="${2:-}" mtime last summary
     if [ -f "$log" ]; then
@@ -735,7 +567,6 @@ status_log() {
     fi
 }
 
-# Input validation for the cron arm path.
 validate_arm_inputs() {
     if ! [[ "$LUNA_TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
         echo "ERR graphmap-cadence: --luna-time must be HH:MM (24h), got: $LUNA_TIME" >&2
@@ -761,18 +592,6 @@ validate_arm_inputs() {
         echo "ERR graphmap-cadence: graph-cadence.sh not found at $PUBLISH_CADENCE_SCRIPT" >&2
         exit 2
     fi
-    # FAIL FAST on a missing `graphify`. ALL
-    # FIVE tasks need graphify itself on PATH at fire time — the semantic pair
-    # via refresh-graph-map.sh (which shells it with --backend $BACKEND), the
-    # structural/publish pair via ast-update.sh (`graphify update ...`).
-    # Resolving graphify HERE, at arm time, is what makes the failure
-    # visible: cron fires with a MINIMAL PATH (no
-    # npm-global/cargo bin dir), so without this the arm "succeeds" and the
-    # first unattended fire dies in a log nobody reads with "graphify:
-    # command not found". The resolved directory is prepended to PATH in
-    # the generated .sh runner. `claude` itself is resolved
-    # separately below (semantic pair only -- BACKEND is
-    # claude-cli).
     if ! GRAPHIFY_BIN=$(command -v graphify 2>/dev/null); then
         {
             echo "ERR graphmap-cadence: 'graphify' not on PATH at arm time, but every armed task shells it at fire time."
@@ -782,13 +601,6 @@ validate_arm_inputs() {
         } >&2
         exit 2
     fi
-    # `command -v` resolves more than on-PATH executables: a shell FUNCTION or
-    # ALIAS resolves to its own name/definition, and a relative PATH entry
-    # resolves to a relative path. Either would make GRAPHIFY_DIR meaningless in
-    # a runner that has cd'd elsewhere and runs under a different PATH — the
-    # exact failure this check exists to prevent, silently reintroduced.
-    # Demand a real, absolute, executable
-    # file.
     case "$GRAPHIFY_BIN" in
         /*) : ;;
         *)
@@ -800,13 +612,6 @@ validate_arm_inputs() {
         exit 2
     fi
     GRAPHIFY_DIR=$(dirname "$GRAPHIFY_BIN")
-    # --ast-only: the semantic pair is not being armed, so
-    # neither its backend credential nor its `claude` resolution is
-    # relevant here -- requiring either would defeat the whole point of the
-    # flag (arm the free workers without the semantic pair's egress/credential
-    # ruling).
-    # --rewrite-armed rebuilds only the runners already on disk, so a station that armed no
-    # semantic runner needs neither (the same reasoning as --ast-only).
     local LUNA_MAP_NEEDS_CLAUDE=0
     if [ "$LUNA_ONLY" -eq 1 ] || { [ "$REWRITE_ARMED" -eq 1 ] && [ -f "$CRON_RUNNER_LUNA" ]; }; then LUNA_MAP_NEEDS_CLAUDE=1; fi
     if [ "$AST_ONLY" -eq 0 ] && { [ "$REWRITE_ARMED" -ne 1 ] || [ -f "$CRON_RUNNER_LUNA" ] \
@@ -839,61 +644,13 @@ validate_arm_inputs() {
     fi
 }
 
-# FAIL FAST on a missing backend credential. Sibling of the
-# graphify check above and there for the same reason: an API-key backend
-# (glm/deepseek) with
-# nothing verifying its credential could let `arm` succeed while EVERY weekly
-# semantic run then died unattended. An armed-and-inert cadence is worse than
-# a refused arm -- it reports ARMED in `status` while producing nothing.
-#
-# WHAT COUNTS AS PROOF is the whole subtlety here. A key exported
-# into the ARMING shell proves nothing about fire time: cron starts with a
-# minimal environment, and the generated runners deliberately carry
-# no secrets (refresh-graph-map.sh re-resolves the key itself when it fires).
-# The only source that survives to fire time on its own is the primary
-# checkout's .env -- which is the fallback refresh-graph-map.sh already uses. So
-# .env is what this checks, in a SUBSHELL with the variable unset, because
-# load_dotenv deliberately does not clobber a live non-empty value and would
-# otherwise report the arming shell's own export back to us.
-#
-# A live env var is NOT accepted: bash cannot tell a persistent variable
-# apart from a transient `export`, and a gate whose only job is to stop a SILENT unattended failure
-# must not rest on an unverifiable guess. .env costs the operator one line, in
-# the file this repo already keeps such keys in. Env-only -> refuse; nothing at
-# all -> refuse.
-#
-# Only backends that need a key are checked. The structural pair needs none
-# (it never calls a model), so this gates the semantic pair alone.
-#
-# GRAPHMAP_DOTENV_ROOT is a TEST SEAM (sibling of GRAPHMAP_CRONTAB /
-# GRAPHMAP_BAT_DIR): it pins which .env is consulted so the
-# suite can assert both outcomes without depending on whether the operator's
-# real .env happens to carry the key. It is honoured ONLY alongside a fake
-# scheduler, so a real arm can never reach it; set in production it is ignored
-# and says so.
 validate_backend_credential() {
     local key_var=""
-    # Every backend refresh-graph-map.sh can be handed, classified. `BACKEND`
-    # is a fixed constant in this script today (claude-cli) with no flag to
-    # change it, so only that row is live -- but the default branch used to
-    # `return 0` SILENTLY, which meant a future one-word edit to BACKEND would
-    # have switched the gate off without a word. An
-    # unclassified backend now says so instead of quietly passing: this whole
-    # check exists because a credential problem that stays silent becomes an
-    # armed-and-inert cadence.
     case "$BACKEND" in
         glm|zai-glm)   key_var="ZAI_API_KEY" ;;
         deepseek)      key_var="DEEPSEEK_API_KEY" ;;
-        # Subscription/local backends need no API key at arm time: claude-cli
-        # uses the operator's own Claude Code auth, ollama is local.
         claude|claude-cli|ollama) return 0 ;;
         claude-api)    return 0 ;;
-        # Fail CLOSED on anything unclassified. A warning here would be
-        # read at arm time and forgotten; the cadence it permits fails silently
-        # weeks later, which is the whole failure mode this gate exists for. A
-        # refusal instead forces whoever changes BACKEND to classify the new
-        # provider in the same edit — the cost today is zero, because the only
-        # value BACKEND can hold is classified above.
         *)
             {
                 echo "ERR graphmap-cadence: backend '$BACKEND' is not classified by the arm-time credential check, so arming cannot verify it will reach its provider unattended."
@@ -906,19 +663,6 @@ validate_backend_credential() {
         return 0
     fi
 
-    # A live env var is NOT accepted as proof: "is this export persistent?"
-    # is exactly the question bash cannot answer here, and
-    # a gate whose whole purpose is to stop a SILENT unattended failure must
-    # not itself rest on an unverifiable guess.
-    #
-    # .env needs no guessing: refresh-graph-map.sh loads it at fire time on
-    # both platforms (that is where its own API-key fallback, e.g.
-    # ZAI_API_KEY, reads from), so a key present there provably reaches the
-    # run. An operator who
-    # keeps the key in a persistent environment variable loses nothing by also
-    # putting it in .env, which is where this repo keeps such keys anyway --
-    # a one-line workaround against a failure that would otherwise surface
-    # weeks later, in a log nobody reads.
     {
         echo "ERR graphmap-cadence: the semantic pair runs on the '$BACKEND' backend, which needs $key_var, but it is not in the primary checkout's .env."
         echo "    Arming now would register tasks that report ARMED while every weekly semantic run fails unattended."
@@ -930,44 +674,10 @@ validate_backend_credential() {
     exit 2
 }
 
-# True when <key> is readable from the .env that will still be there at fire
-# time. Runs in a SUBSHELL with the key unset so load_dotenv's non-clobbering
-# behaviour cannot mistake this shell's own export for a .env hit, and so the
-# probe never leaks a value into the arming shell. The value is never printed.
 credential_in_dotenv() {
     local key_var="$1"
-    # A seam that can satisfy a SAFETY gate must never do so silently.
-    # GRAPHMAP_DOTENV_ROOT points this check at a different .env than the one
-    # scheduled runs read, so with it set an arm can pass while the real
-    # primary-checkout credential is missing -- the precise armed-and-inert
-    # outcome this gate exists to prevent, reached through the gate's own test
-    # hook. It stays (the suite needs both outcomes deterministically), but it
-    # announces itself, so a redirected verdict can never be mistaken for a
-    # verified one.
-    # The seam is honoured ONLY inside the hermetic suite. Warning was
-    # not enough: an unrestricted override that can satisfy this gate IS the
-    # armed-and-inert failure, just with a note attached. A real arm registers
-    # against the real scheduler, so it never sets GRAPHMAP_CRONTAB;
-    # requiring it present makes the redirect
-    # unreachable in production while leaving the suite (which always sets it)
-    # exactly as deterministic as before. Set in production it is IGNORED, and
-    # says so -- never silently obeyed, never silently dropped.
     local dotenv_root=""
     if [ -n "${GRAPHMAP_DOTENV_ROOT:-}" ]; then
-        # THREE conditions, none of which a production arm sets.
-        # Presence of a scheduler seam was too weak (GRAPHMAP_CRONTAB=crontab
-        # names the REAL scheduler and would register real tasks); requiring it
-        # to be a file on disk was better but an absolute path to the real
-        # scheduler, or a forwarding wrapper, still satisfies it. So the
-        # redirect also needs GRAPHMAP_TEST_MODE=1 -- a variable whose only
-        # purpose is to say "this is the hermetic suite", which nothing else
-        # sets and no legitimate value coincides with.
-        #
-        # This bounds MISTAKES, which is what the gate is for: no forgotten
-        # credential slips through because a variable happened to be set. An
-        # operator who deliberately exports three variables to defeat their own
-        # arm-time check still can, and no environment-variable scheme fixes
-        # that -- it is out of scope, stated rather than papered over.
         if [ "${GRAPHMAP_TEST_MODE:-}" = "1" ] \
            && [ -f "${GRAPHMAP_CRONTAB:-}" ]; then
             dotenv_root="$GRAPHMAP_DOTENV_ROOT"
@@ -989,13 +699,6 @@ credential_in_dotenv() {
     )
 }
 
-# --- POSIX (cron) implementation -------------------------------------------
-#
-# arm/status/disarm against the user crontab. Both cadence entries live in ONE crontab rewrite (snapshot -> filter
-# -> append -> install), so there is no half-armed state to roll back. Each runner
-# .sh file does log rotation, fire stamp, cd-into-himmel,
-# then bash + refresh-graph-map.sh.
-
 CRON_RUNNER_LUNA="$BAT_DIR/graphmap-luna.sh"
 CRON_RUNNER_HIMMEL="$BAT_DIR/graphmap-himmel.sh"
 CRON_RUNNER_AST_LUNA="$BAT_DIR/graphmap-ast-luna.sh"
@@ -1005,9 +708,6 @@ CRON_RUNNER_SEMANTIC_LUNA="$BAT_DIR/graphmap-semantic-luna.sh"
 CRON_RUNNER_POST_MERGE="$BAT_DIR/post-merge-refresh.sh"
 POST_MERGE_SCRIPT="$HIMMEL_ROOT/scripts/luna/post-merge-refresh.sh"
 
-# Shell-quote a value for a cron command line (mirrors pipeline-cadence
-# cron_escape): printf %q survives the /bin/sh re-parse; the extra % -> \% pass
-# is cron(5) syntax. Control characters are rejected (rc=2).
 cron_escape() {
     if printf '%s' "$1" | grep -qP '[[:cntrl:]]' 2>/dev/null \
        || printf '%s' "$1" | LC_ALL=C grep -q $'[\x01-\x1f\x7f]'; then
@@ -1019,7 +719,6 @@ cron_escape() {
     printf '%s' "${s//%/\\%}"
 }
 
-# Read the current crontab into CRON_TAB. Fail-CLOSED like list_existing.
 CRON_TAB=""
 cron_read() {
     local err_file rc
@@ -1044,8 +743,6 @@ cron_read() {
     rm -f "$err_file"
 }
 
-# Install a new crontab from the given file. Returns 4 on failure; the rejected
-# tab is kept for forensics.
 cron_install() {
     local tab_file="$1" err_file
     err_file=$(mktemp -t graphmap-cadence.err.XXXXXX)
@@ -1059,18 +756,10 @@ cron_install() {
     rm -f "$err_file" "$tab_file"
 }
 
-# Marker-tagged cadence lines in the current CRON_TAB (empty if none). Every
-# entry this script writes carries a trailing "# <task-name>" comment (see
-# entry_luna et al below); matching on that comment anchored at end-of-line
-# against TASK_MATCH_RE (the four owned names) means an
-# operator's own unrelated "# HIMMEL-GraphMap*" entry is never swept up.
 cron_existing() {
     printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK_MATCH_RE}\$" || true
 }
 
-# Build the argv the runner .sh hands to /bin/sh: bash + refresh-graph-map.sh +
-# flags. bash/script/corpus/maps/title arrive pre-quoted (printf %q);
-# name/slug/tag/backend are fixed ASCII literals.
 cron_payload() {
     local q_bash="$1" q_script="$2" name="$3" q_corpus="$4" q_maps="$5" q_title="$6" slug="$7" tag="$8" q_out_root="${9:-}"
     local backend="$LUNA_MAP_BACKEND" lane=""
@@ -1081,40 +770,20 @@ cron_payload() {
         fi
         backend="claude-api" lane="HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto "
     fi
-    # refresh-graph-map.sh falls back to
-    # GRAPHIFY_OUT_ROOT from the environment when --out-root is absent -- clear
-    # it whenever this worker omits --out-root, so an ambient value left over from
-    # the OTHER worker's out-of-corpus run can't redirect this one.
     if [ -z "$q_out_root" ]; then printf 'unset GRAPHIFY_OUT_ROOT; '; fi
     printf '%s%s %s --name %s --corpus-root %s --maps-dir %s --title %s --slug %s --backend %s --corpus-tag %s' \
         "$lane" "$q_bash" "$q_script" "$name" "$q_corpus" "$q_maps" "$q_title" "$slug" "$backend" "$tag"
     if [ -n "$q_out_root" ]; then printf ' --out-root %s' "$q_out_root"; fi
-    # himmel's live graph is mostly AST code nodes the hourly structural worker
-    # keeps; this refresh extracts markdown only, so it must merge into the live
-    # graph, not promote over it (the shrink guard refuses a plain promote).
     if [ "$name" = himmel ]; then printf ' --merge-into-live'; fi
 }
 
-# Structural (AST) payload builder, POSIX form (routed
-# through the promote-lock wrapper): bash + ast-update.sh +
-# corpus-root. q_bash/q_script/q_corpus arrive pre-quoted (printf %q).
-# --force lives INSIDE ast-update.sh, not on this command line.
 ast_cron_payload() {
     local q_bash="$1" q_script="$2" q_corpus="$3" q_out_dir="${4:-}"
-    # ast-update.sh reads GRAPHIFY_OUT from its environment exactly the way
-    # graphify itself does (paths.py) -- an absolute value is used as-is, so
-    # this is the FULL out dir (out-root/graphify-out), not just the root, to
-    # land on the same directory refresh-graph-map.sh's --out-root resolves to.
-    # Mirror cron_payload's unset -- clear
-    # an ambient GRAPHIFY_OUT whenever this worker omits its own GRAPHIFY_OUT=.
     if [ -z "$q_out_dir" ]; then printf 'unset GRAPHIFY_OUT; '; fi
     if [ -n "$q_out_dir" ]; then printf 'GRAPHIFY_OUT=%s ' "$q_out_dir"; fi
     printf '%s %s %s' "$q_bash" "$q_script" "$q_corpus"
 }
 
-# Publish worker payload builder, POSIX form: unlike ast-update.sh,
-# graph-cadence.sh takes its corpus root via an explicit --corpus-root flag,
-# not a bare positional.
 publish_cron_payload() {
     local q_bash="$1" q_script="$2" q_corpus="$3"
     local base
@@ -1123,31 +792,22 @@ publish_cron_payload() {
         printf '%s' "$base"
         return 0
     fi
-    # No opt-in: no lane. The fire logs why and runs the free publish worker alone.
     if ! semantic_api_opted_in; then
         printf 'echo "[%s]"; %s' "$SEMANTIC_API_SKIP_TEXT" "$base"
         return 0
     fi
-    # The pause marker is read at fire time: while it exists the fire runs the
-    # publish worker without --semantic and without the api-lane env.
     local q_pause
     q_pause=$(printf '%q' "$BAT_DIR/$SEMANTIC_PAUSE_MARKER")
     printf 'if [ -e %s ]; then echo "[semantic paused: marker present]"; %s; else echo "[semantic active]"; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto GRAPH_CADENCE_SEMANTIC_BACKEND=claude-api %s --semantic; fi' "$q_pause" "$base" "$base"
 }
 
-# The account an armed luna semantic runner names, read back from the runner file: the lane form
-# (HIMMEL_API_ACCOUNT=<acct>) or the skip form ("; api account <acct>]"). Empty when it names none.
 armed_luna_semantic_account() {
     sed -n -e 's/.*HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=\([^ ]*\) .*/\1/p' -e 's/.*; api account \([^]]*\)\].*/\1/p' "$1" | head -n 1
 }
 
-# Luna semantic worker payload, POSIX form: semantic-update.sh on the live luna graph (GRAPHIFY_OUT, the same
-# out dir the luna AST worker writes), batch- and spend-capped, behind its own pause marker read at fire time.
 luna_semantic_cron_payload() {
     local q_bash="$1" q_script="$2" q_corpus="$3" q_out_dir="${4:-}" q_account="${5:-}"
     local q_pause base
-    # No opt-in: no lane, and semantic-update.sh (claude-api only) is never called. The skip line
-    # remembers the account, so a rewrite after the station opts in renders the same one.
     if ! semantic_api_opted_in; then
         printf 'echo "[%s%s]"' "$SEMANTIC_API_SKIP_TEXT" "${q_account:+; api account $q_account}"
         return 0
@@ -1160,15 +820,6 @@ luna_semantic_cron_payload() {
     printf 'if [ -e %s ]; then echo "[semantic paused: marker present]"; else %s%s %s; fi' "$q_pause" "$unset_out" "$env_prefix" "$base"
 }
 
-# Emit the runner .sh body for one cadence task: stamp the format version,
-# rotate the run log, stamp the fire time, cd into the himmel root, then fire the
-# payload with output captured to the log. PATH prepends for nvm-managed node
-# (refresh-graph-map.sh calls node, semantic pair only — q_node_dir is empty
-# for the structural pair), for `graphify` itself (every
-# task needs graphify on PATH), and (semantic pair only) for the
-# `claude` CLI graphify's claude-cli backend shells internally — under cron's
-# minimal PATH. The dirs are frequently the same bin dir — a duplicate PATH
-# entry is harmless, so they are emitted independently rather than deduped.
 # shellcheck disable=SC2016  # single-quoted $log/$(date)/_rc are emitted literally for the runner's own /bin/sh
 emit_runner() {
     local name="$1" payload="$2" q_log="$3" q_himmel="$4" q_node_dir="${5:-}" q_graphify_dir="${6:-}" declare_ollama="${7:-0}" q_claude_dir="${8:-}" flow="${9:-}" skip_rcs="${10:-}"
@@ -1183,14 +834,8 @@ emit_runner() {
     fi
     if [ -n "$q_claude_dir" ]; then
         printf 'export PATH=%s:$PATH\n' "$q_claude_dir"
-        # The semantic pair shells claude, which cron cannot log in on macOS
-        # without a token (SCRUM-4, runner format v24).
         cadence_oauth_token_lines
     fi
-    # Luna's structural worker only — see emit_bat's identical
-    # rationale: satisfies the fence's LLM-free-subcommand backend declaration
-    # requirement in-policy (ollama -> local-ollama, luna-personal x
-    # local-ollama = allow, zero egress).
     if [ "$declare_ollama" -eq 1 ]; then
         printf 'export GRAPHIFY_DECLARED_BACKEND=ollama\n'
     fi
@@ -1201,12 +846,6 @@ emit_runner() {
     printf '{\n'
     printf '    echo "[fired $(date '\''+%%Y-%%m-%%d %%H:%%M:%%S'\'')]"\n'
     printf '    cd %s || exit 1\n' "$q_himmel"
-    # Shared emitter (runner format v22): a flow-run row for the
-    # worker and a cadence-alert fail/clear on its outcome. An empty flow name (the
-    # publish worker) skips it: graph-cadence.sh alerts and writes its own rows.
-    # skip_rcs are the payload's benign non-failures (semantic rc 3 = bank
-    # skip, structural rc 4 = promote lock busy, refresh-graph-map rc 4 = chunk
-    # cap reached with the finished chunks kept): neither page nor clear.
     local q_flow_lib q_alert_lib
     if [ -n "$flow" ]; then
         q_flow_lib=$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")
@@ -1388,7 +1027,6 @@ disarm_remove_runners() {
     [ "$LUNA_ONLY" -eq 1 ] || rm -f "$CRON_RUNNER_HIMMEL" "$CRON_RUNNER_AST_HIMMEL" "$CRON_RUNNER_PUBLISH_HIMMEL" "$CRON_RUNNER_POST_MERGE"
 }
 
-# Unregister the observability names in scope (the himmel ones only without --luna-only).
 disarm_unregister() {
     observability_unregister_cadence graphmap-luna "$TASK_LUNA"
     observability_unregister_cadence graphmap-ast-luna "$TASK_AST_LUNA"
@@ -1407,8 +1045,6 @@ cmd_disarm() {
     existing=$(printf '%s\n' "$CRON_TAB" | grep -E "# ${scope_re}\$" || true)
     if [ -z "$existing" ]; then
         if [ "$LUNA_ONLY" -eq 1 ]; then
-            # A Luna-only disarm still cleans up: the Luna rows may already be gone (removed by hand) while
-            # the registry still expects them, which is exactly what C24 warns about.
             if [ "$DRY_RUN" -eq 1 ]; then
                 echo "DRY graphmap-cadence: no Luna crontab entry armed; would remove any Luna runners and unregister the Luna names from the registry"
                 echo "DRY graphmap-cadence: no changes made"
@@ -1437,8 +1073,6 @@ cmd_disarm() {
     local newtab
     newtab=$(mktemp -t graphmap-cadence.cron.XXXXXX)
     printf '%s\n' "$CRON_TAB" | grep -vE "# ${scope_re}\$" > "$newtab" || true
-    # Install must succeed BEFORE the runners are removed — a failed install
-    # leaves the entries live and they must keep pointing at existing runners.
     cron_install "$newtab" || exit 4
     disarm_remove_runners
     disarm_unregister
@@ -1452,9 +1086,6 @@ cmd_disarm() {
 cmd_arm() {
     validate_arm_inputs
 
-    # Resolve bash to an absolute path so the runner doesn't depend on cron's
-    # minimal PATH. Capture node's directory so the runner can prepend it (nvm
-    # node won't be in cron's PATH; refresh-graph-map.sh needs node).
     local bash_bin node_dir node_bin
     if ! bash_bin=$(command -v bash 2>/dev/null); then
         echo "ERR graphmap-cadence: 'bash' not on PATH at arm time" >&2
@@ -1465,16 +1096,9 @@ cmd_arm() {
         node_dir=$(dirname "$node_bin")
     fi
 
-    # Dedup guard — never double-register the cadence. --ast-only
-    # scopes both the dedup check AND --force's replacement to the two AST
-    # entries only — a pre-existing semantic pair survives an --ast-only
-    # (re-)arm untouched.
     cron_read
     local existing
     existing=$(cron_existing)
-    # --ast-only: see cmd_arm's identical
-    # comment -- the publish worker is grouped with the AST pair here too, but
-    # only when --with-publish is also asking for it this run.
     if [ "$AST_ONLY" -eq 1 ]; then
         local ast_scope_re="${TASK_AST_HIMMEL}"
         [ "$LUNA_ONLY" -ne 1 ] || ast_scope_re="${TASK_AST_LUNA}"
@@ -1482,9 +1106,6 @@ cmd_arm() {
         [ "$WITH_LUNA_SEMANTIC" -ne 1 ] || ast_scope_re="${ast_scope_re}|${TASK_SEMANTIC_LUNA}"
         existing=$(printf '%s\n' "$existing" | grep -E "# (${ast_scope_re})\$" || true)
     fi
-    # --luna-only: the dedup guard and --force look at the Luna rows alone, so himmel rows already armed
-    # neither block the re-arm nor get replaced by it. A bare arm is the mirror: it looks at the himmel
-    # rows alone, so an operator-armed Luna row neither blocks it nor gets replaced (Luna is opt-in).
     if [ "$LUNA_ONLY" -eq 1 ]; then
         existing=$(printf '%s\n' "$existing" | grep -E "# ${TASK_LUNA_MATCH_RE}\$" || true)
     else
@@ -1524,9 +1145,6 @@ cmd_arm() {
     q_semantic_script=$(printf '%q' "$SEMANTIC_UPDATE_SCRIPT")
     q_node_dir=$([ -n "$node_dir" ] && printf '%q' "$node_dir" || printf '')
     q_graphify_dir=$(printf '%q' "$GRAPHIFY_DIR")
-    # CLAUDE_DIR is only resolved (validate_arm_inputs) for the semantic pair
-    # (empty under --ast-only). Only the luna/himmel semantic
-    # emit_runner calls below pass this through.
     q_claude_dir=$([ -n "$CLAUDE_DIR" ] && printf '%q' "$CLAUDE_DIR" || printf '')
     q_vault=$(printf '%q' "$VAULT")
     q_himmel=$(printf '%q' "$HIMMEL_ROOT")
@@ -1540,10 +1158,6 @@ cmd_arm() {
     q_log_publish_himmel=$(printf '%q' "$BAT_DIR/graphmap-publish-himmel.log")
     q_log_semantic_luna=$(printf '%q' "$BAT_DIR/graphmap-semantic-luna.log")
 
-    # luna's out-of-corpus destination, resolved ONCE and shared
-    # by both the semantic (--out-root) and structural (GRAPHIFY_OUT=) workers
-    # below -- see graph-out-root.sh. Empty when no override is configured
-    # (today's in-corpus default, byte-for-byte unchanged).
     local luna_out_root q_out_root_luna q_out_dir_ast_luna
     luna_out_root="$(graphify_out_root_for luna)"
     q_out_root_luna=""
@@ -1556,18 +1170,9 @@ cmd_arm() {
     local payload_luna payload_himmel payload_ast_luna payload_ast_himmel payload_publish_himmel payload_semantic_luna
     payload_luna=$(cron_payload "$q_bash" "$q_script" luna "$q_vault" "$q_maps" "$q_luna_title" "$LUNA_SLUG" "$LUNA_TAG" "$q_out_root_luna")
     payload_himmel=$(cron_payload "$q_bash" "$q_script" himmel "$q_himmel" "$q_maps" "$q_himmel_title" "$HIMMEL_SLUG" "$HIMMEL_TAG")
-    # Structural (AST) payloads (routed through the
-    # promote-lock wrapper): same asymmetric corpus roots as the
-    # semantic pair (luna = vault, himmel = repo).
     payload_ast_luna=$(ast_cron_payload "$q_bash" "$q_ast_script" "$q_vault" "$q_out_dir_ast_luna")
     payload_ast_himmel=$(ast_cron_payload "$q_bash" "$q_ast_script" "$q_himmel")
-    # Publish task: himmel repo only (v1).
     payload_publish_himmel=$(publish_cron_payload "$q_bash" "$q_publish_script" "$q_himmel")
-    # Luna semantic task: writes the same out dir the luna AST worker does.
-    # --rewrite-armed keeps the account the luna runner was armed with; a runner armed with auto or
-    # none cannot be rewritten once the station is opted in (decision 525), and nothing is rewritten
-    # before that is known. Without the opt-in the render has no lane and no semantic call, so there
-    # is nothing to protect: the rewrite goes ahead and the skip line names no account.
     if [ "$REWRITE_ARMED" -eq 1 ] && [ -f "$CRON_RUNNER_SEMANTIC_LUNA" ]; then
         API_ACCOUNT=$(armed_luna_semantic_account "$CRON_RUNNER_SEMANTIC_LUNA")
         if ! llm_backend_api_account_ok "$API_ACCOUNT"; then
@@ -1579,14 +1184,11 @@ cmd_arm() {
         fi
     fi
     payload_semantic_luna=$(luna_semantic_cron_payload "$q_bash" "$q_semantic_script" "$q_vault" "$q_out_dir_ast_luna" "$API_ACCOUNT")
-    # A semantic runner asked for without the opt-in renders without the lane; say so once.
     if { [ "$PUBLISH_SEMANTIC" -eq 1 ] || [ "$WITH_LUNA_SEMANTIC" -eq 1 ] \
             || { [ "$REWRITE_ARMED" -ne 1 ] && [ "$AST_ONLY" -eq 0 ] && [ "$LUNA_ONLY" -eq 0 ]; }; } && ! semantic_api_opted_in; then
         note_semantic_api_off
     fi
 
-    # --rewrite-armed: regenerate only the runner files that already exist, so an armed station
-    # picks up a new runner format without any crontab row being added, removed or rescheduled.
     if [ "$REWRITE_ARMED" -eq 1 ]; then
         local rw_name rw_runner rw_tmp rw_n=0 rw_noted=0 pm_mode="" pm_dirs=""
         if [ -f "$CRON_RUNNER_POST_MERGE" ]; then
@@ -1619,10 +1221,6 @@ cmd_arm() {
                 continue
             fi
             rw_tmp="$rw_runner.tmp.$$"
-            # A publish runner armed with --publish-semantic keeps its semantic branch: the mode
-            # lives only in the runner text, so read it from the file being replaced. A runner
-            # rendered without the opt-in carries the skip line instead of the lane env, so that
-            # line remembers the mode until the station opts in.
             if [ "$rw_name" = publish-himmel ] && grep -qF -e 'GRAPH_CADENCE_SEMANTIC_BACKEND' -e "[$SEMANTIC_API_SKIP_PREFIX" "$rw_runner"; then
                 PUBLISH_SEMANTIC=1
                 payload_publish_himmel=$(publish_cron_payload "$q_bash" "$q_publish_script" "$q_himmel")
@@ -1673,17 +1271,10 @@ cmd_arm() {
     q_runner_publish_himmel=$(cron_escape "$CRON_RUNNER_PUBLISH_HIMMEL")
     q_runner_semantic_luna=$(cron_escape "$CRON_RUNNER_SEMANTIC_LUNA")
     local entry_luna entry_himmel entry_ast_luna entry_ast_himmel entry_publish_himmel entry_semantic_luna
-    # Weekly (luna semantic): day-of-week field pinned to
-    # WEEKLY_DAY_CRON instead of "*".
     entry_luna="$luna_mm $luna_hh * * $WEEKLY_DAY_CRON $q_runner_luna # $TASK_LUNA"
-    # The himmel semantic worker runs DAILY ("*"); luna stays weekly.
     entry_himmel="$himmel_mm $himmel_hh * * * $q_runner_himmel # $TASK_HIMMEL"
-    # Structural pair: himmel hourly (fixed minute, every
-    # hour); luna DAILY at its full HH:MM.
     entry_ast_luna="$ast_luna_mm $ast_luna_hh * * * $q_runner_ast_luna # $TASK_AST_LUNA"
     entry_ast_himmel="$ast_himmel_mm * * * * $q_runner_ast_himmel # $TASK_AST_HIMMEL"
-    # Publish task: every 6h at its fixed minute (cron's
-    # `*/6` hour-field step, standard vixie-cron syntax).
     entry_publish_himmel="$publish_himmel_mm */$PUBLISH_EVERY_HOURS * * * $q_runner_publish_himmel # $TASK_PUBLISH_HIMMEL"
     entry_semantic_luna="$LUNA_SEMANTIC_MINUTE */$LUNA_SEMANTIC_EVERY_HOURS * * * $q_runner_semantic_luna # $TASK_SEMANTIC_LUNA"
 
@@ -1734,30 +1325,17 @@ cmd_arm() {
     fi
 
     mkdir -p "$BAT_DIR"
-    # Arm --publish-semantic PAUSED: the marker exists before the first fire, so
-    # billed semantic never starts on its own; resume is a manual rm.
     if [ "$PUBLISH_SEMANTIC" -eq 1 ] && [ "$SEMANTIC_ACTIVE" -ne 1 ]; then
         : > "$BAT_DIR/$SEMANTIC_PAUSE_MARKER"
         echo "graphmap-cadence: semantic armed PAUSED ($BAT_DIR/$SEMANTIC_PAUSE_MARKER); rm it to resume"
     fi
-    # --with-luna-semantic arms PAUSED the same way: billed semantic never starts on its own.
     if [ "$WITH_LUNA_SEMANTIC" -eq 1 ] && [ "$SEMANTIC_ACTIVE" -ne 1 ]; then
         : > "$BAT_DIR/$LUNA_SEMANTIC_PAUSE_MARKER"
         echo "graphmap-cadence: luna semantic armed PAUSED ($BAT_DIR/$LUNA_SEMANTIC_PAUSE_MARKER); rm it to resume"
     fi
-    # Stage the runners at temp paths and promote (mv) them only after the
-    # crontab install succeeds: writing them in place first would let a failed
-    # install (exit 4) leave the OLD crontab live while the runner files already
-    # carry the NEW config — a silent half-state under --force re-arm.
-    # --ast-only: the semantic runners are neither built nor
-    # promoted, and their entries never enter $own_match_re below, so a
-    # PRE-EXISTING semantic pair's crontab lines and runner files survive an
-    # --ast-only (re-)arm untouched.
     local tmp_ast_luna="" tmp_ast_himmel=""
     local tmp_publish_himmel="" tmp_semantic_luna=""
     local own_match_re new_entries
-    # The Luna graph tasks are off by default (decision 449): --luna-only arms the Luna structural row
-    # and leaves every himmel row alone; a bare arm arms the himmel structural row and leaves Luna alone.
     if [ "$LUNA_ONLY" -eq 1 ]; then
         tmp_ast_luna="$CRON_RUNNER_AST_LUNA.tmp.$$"
         emit_runner "$TASK_AST_LUNA" "$payload_ast_luna" "$q_log_ast_luna" "$q_himmel" "" "$q_graphify_dir" 1 "" graphmap-ast-luna 4 > "$tmp_ast_luna"
@@ -1771,10 +1349,6 @@ cmd_arm() {
         own_match_re="(${TASK_AST_HIMMEL})"
         new_entries="$entry_ast_himmel"
     fi
-    # --with-publish: opt-in, like the semantic pair under
-    # --ast-only -- left out of own_match_re/new_entries entirely so a
-    # pre-existing publish entry (armed by an earlier --with-publish run)
-    # survives an arm that doesn't ask for it untouched.
     if [ "$WITH_PUBLISH" -eq 1 ]; then
         tmp_publish_himmel="$CRON_RUNNER_PUBLISH_HIMMEL.tmp.$$"
         emit_runner "$TASK_PUBLISH_HIMMEL" "$payload_publish_himmel" "$q_log_publish_himmel" "$q_himmel" "" "$q_graphify_dir" > "$tmp_publish_himmel"
@@ -1782,7 +1356,6 @@ cmd_arm() {
         own_match_re="(${own_match_re}|${TASK_PUBLISH_HIMMEL})"
         new_entries="$new_entries"$'\n'"$entry_publish_himmel"
     fi
-    # --with-luna-semantic: opt-in like --with-publish; a pre-existing entry survives an arm that does not ask.
     if [ "$WITH_LUNA_SEMANTIC" -eq 1 ]; then
         tmp_semantic_luna="$CRON_RUNNER_SEMANTIC_LUNA.tmp.$$"
         emit_runner "$TASK_SEMANTIC_LUNA" "$payload_semantic_luna" "$q_log_semantic_luna" "$q_himmel" "" "$q_graphify_dir" 0 "" graphmap-semantic-luna "3 4" > "$tmp_semantic_luna"
@@ -1814,9 +1387,6 @@ cmd_arm() {
     if [ -n "$tmp_publish_himmel" ] && lane_runner_kept "$CRON_RUNNER_PUBLISH_HIMMEL"; then rm -f "$tmp_publish_himmel"; tmp_publish_himmel=""; fi
     if [ -n "$tmp_semantic_luna" ] && lane_runner_kept "$CRON_RUNNER_SEMANTIC_LUNA"; then rm -f "$tmp_semantic_luna"; tmp_semantic_luna=""; fi
 
-    # Single atomic rewrite: everything that isn't ours (scoped by
-    # own_match_re: the structural row of the scope being armed, plus the
-    # semantic/opt-in rows this arm asks for), then this arm's own entries.
     local newtab
     newtab=$(mktemp -t graphmap-cadence.cron.XXXXXX)
     {
@@ -1830,13 +1400,10 @@ cmd_arm() {
         echo "    existing runner files left untouched" >&2
         exit 4
     fi
-    # --semantic-active lifts a pause marker only once the live crontab carries the new entries.
     if [ "$SEMANTIC_ACTIVE" -eq 1 ]; then
         [ "$PUBLISH_SEMANTIC" -eq 1 ] && rm -f "$BAT_DIR/$SEMANTIC_PAUSE_MARKER"
         [ "$WITH_LUNA_SEMANTIC" -eq 1 ] && rm -f "$BAT_DIR/$LUNA_SEMANTIC_PAUSE_MARKER"
     fi
-    # luna weekly (604800s), himmel daily (86400s): each must match its cron entry, or
-    # cadence-based staleness tooling flags a healthy job as stalled (or misses a stalled one).
     if [ -n "$tmp_luna" ]; then
         mv -f "$tmp_luna" "$CRON_RUNNER_LUNA"  # prim-ok: publish the pre-chmod-ed runner after cron succeeds; atomic_write resets executable permissions.
         observability_register_cadence graphmap-luna 604800 "$TASK_LUNA"
@@ -1857,13 +1424,6 @@ cmd_arm() {
         observability_register_cadence graphmap-ast-himmel 3600 "$TASK_AST_HIMMEL"
         cadence_prov_record "$TASK_AST_HIMMEL"
     fi
-    # Publish task: opt-in via --with-publish.
-    # $PUBLISH_FLOW_NAME ("graph-publish-<slug>"), NOT the
-    # "graphmap-*.sh/.log" runner-file naming this file's OTHER workers use --
-    # it must match graph-cadence.sh's OWN FLOW_NAME byte-for-byte, or the
-    # observability registry's .flows[] entry can never be joined against the
-    # flow-run-ledger rows the runner actually emits (both sides DERIVE the name from
-    # the same corpus-slug computation instead of a hardcoded literal).
     if [ "$WITH_PUBLISH" -eq 1 ]; then
         if [ -n "$tmp_publish_himmel" ]; then mv -f "$tmp_publish_himmel" "$CRON_RUNNER_PUBLISH_HIMMEL"; fi  # prim-ok: preserve the staged executable mode at publication.
         observability_register_cadence "$PUBLISH_FLOW_NAME" $((PUBLISH_EVERY_HOURS * 3600)) "$TASK_PUBLISH_HIMMEL"
@@ -1877,14 +1437,6 @@ cmd_arm() {
 
     local semantic_lines arming_note
     if [ "$AST_ONLY" -eq 1 ]; then
-        # Report the
-        # semantic pair's REAL post-install crontab state, not a blanket
-        # "NOT armed" — an --ast-only (re-)arm never touches it, but it can
-        # already be armed from an earlier full arm.
-        # Don't
-        # restate this arm's $BACKEND/$LUNA_TIME/$HIMMEL_TIME for a task this
-        # run never touched — point at `status` for its real config instead
-        # of guessing.
         cron_read
         local luna_line himmel_line
         if printf '%s\n' "$CRON_TAB" | grep -q -E "# ${TASK_LUNA}\$"; then
@@ -1932,12 +1484,10 @@ cmd_arm() {
   $TASK_SEMANTIC_LUNA  every ${LUNA_SEMANTIC_EVERY_HOURS}h at :$LUNA_SEMANTIC_MINUTE   -> semantic SKIPPED: API lane not opted in (no semantic-update call)"
         fi
     fi
-    # --luna-only armed the Luna rows alone: say so, and offer the matching Luna-only disarm.
     local ast_lines luna_hint="" ast_himmel_line disarm_cmd="disarm"
     ast_himmel_line="  $TASK_AST_HIMMEL  hourly at :$ast_himmel_mm   -> graphify update himmel (structural, free)"
     ast_lines="$ast_himmel_line"
     if [ "$LUNA_ONLY" -eq 0 ]; then
-        # Luna is off by default (decision 449): a bare arm never registers it; say how to opt in.
         luna_hint="  The Luna graph tasks are off unless you arm them with --luna-only:
       bash scripts/luna/graphmap-cadence.sh arm --luna-only"
     else
@@ -1971,11 +1521,6 @@ EOF
     macos_fda_warn_if_needed "$VAULT" "$HIMMEL_ROOT"
 }
 
-# Runtime preflight on the ARM path only: arming hands this
-# machine's runtime to an unattended schedule that will re-run for weeks with
-# nobody reading the output, so drift gets named at the one moment a human is
-# still here. status/disarm change nothing and stay silent. Advisory by default;
-# HIMMEL_RUNTIME_PREFLIGHT=strict refuses, =0 silences.
 if [ "$SUBCMD" = "arm" ]; then
     # shellcheck source=../lib/runtime-preflight.sh
     # shellcheck disable=SC1091

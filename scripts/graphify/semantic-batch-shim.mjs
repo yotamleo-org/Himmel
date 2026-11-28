@@ -29,11 +29,6 @@ const mode = process.env.GRAPHIFY_BATCH_MODE;
 const dir = process.env.GRAPHIFY_BATCH_DIR;
 if (!['record', 'replay'].includes(mode) || !dir) { console.error('batch shim: GRAPHIFY_BATCH_MODE and GRAPHIFY_BATCH_DIR are required'); process.exit(2); }
 
-// A batch is replayed days after it was recorded, when graphify's instruction text or the addendum may have changed
-// and the whole-prompt hash then matches nothing. The chunk body (everything after graphify's "Now extract ..."
-// paragraph: each file's path, sha256 and text, never the instructions or the addendum) is the second key: it
-// changes only when the chunk's own content does. semantic-batch.mjs submit reads the <sha>.key sidecar written here
-// and results hands the key map back as bodies.json. The same pattern is in semantic-batch.mjs (INSTRUCTION_END).
 const INSTRUCTION_END = /^Now extract the knowledge graph from the following source file[^\n]*\n\n/m;
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const input = readFileSync(0, 'utf8');
@@ -50,13 +45,12 @@ if (mode === 'record') {
   const placeholder = { nodes: [{ id: 'batch_record_placeholder', label: 'placeholder', file_type: 'document', source_file: 'placeholder.md' }], edges: [] };
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(placeholder), usage: {}, total_cost_usd: 0 }));
 } else {
-  // The match kind is never silent: one line per answered chunk, counted by semantic-update.sh into the run log.
   let file = join(dir, `${sha}.json`);
   let kind = 'full';
   if (!existsSync(file)) {
     kind = 'body';
     let id = '';
-    try { id = bodyKey ? JSON.parse(readFileSync(join(dir, 'bodies.json'), 'utf8'))[bodyKey] ?? '' : ''; } catch { /* no map: whole-prompt hash only */ }
+    try { id = bodyKey ? JSON.parse(readFileSync(join(dir, 'bodies.json'), 'utf8'))[bodyKey] ?? '' : ''; } catch {}
     file = /^[a-f0-9]{64}$/.test(id) ? join(dir, `${id}.json`) : '';
   }
   if (!file || !existsSync(file)) { console.error(`batch shim: the batch holds no answer for prompt ${sha}`); process.exit(1); }

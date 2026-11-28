@@ -35,8 +35,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API = 'https://api.anthropic.com';
 const ID = /^[a-f0-9]{64}$/;
-// Batch price, USD per million tokens (input, output, cache-read multiplier of input): half the list price. Cache reads
-// bill at 0.1 x input (0.05 x on Sonnet 5.5 and Opus 5.5), 5-minute cache writes at 1.25 x input, 1h cache writes at 2 x.
 const PRICE = {
   'claude-sonnet-5-5': [1, 5, 0.05], 'claude-sonnet-5': [1, 5], 'claude-sonnet-4-6': [1.5, 7.5],
   'claude-haiku-5-5': [0.05, 0.25], 'claude-opus-5-5': [2, 10, 0.05],
@@ -49,13 +47,6 @@ class Refusal extends Error {
 }
 const refuse = (m, code = 2) => { throw new Refusal(code, m); };
 
-// Every chunk prompt opens with graphify's fixed extraction instructions, so the prompts of one batch share a long
-// prefix. It goes once as a cached system block and each chunk alone as the user message. A batch runs
-// long, so the block asks for the 1h tier (write 2 x input, read a tenth or less), which pays once items share it.
-// The system block ends where graphify's instructions end (its "Now extract ..." paragraph), never later: source text
-// that happens to open every chunk alike stays in the user message and is not promoted to the system role.
-// Fails closed to the unsplit prompt, which is still correct: a lone prompt, no instruction boundary in the shared
-// head, a prefix under the cache minimum, or a prompt that is nothing but the prefix.
 const CACHE_TTL = '1h';
 const MIN_PREFIX = 4000;
 const INSTRUCTION_END = /^Now extract the knowledge graph from the following source file[^\n]*\n\n/m;
@@ -120,7 +111,6 @@ async function call(key, method, path, body) {
   } catch (e) { refuse(`network failure: ${e.name}`, 3); }
   const text = await res.text();
   if (!res.ok) {
-    // only a client error other than a rate limit is a credit answer; a server error or a 429 with billing text must not walk the accounts
     if (res.status < 500 && res.status !== 429 && /credit balance|insufficient.{0,20}credit|billing/i.test(text)) refuse(`credit exhausted (HTTP ${res.status})`, 5);
     if (res.status === 401 || res.status === 403) refuse(`API key rejected (HTTP ${res.status}): ${text.slice(0, 300).replace(/\s+/g, ' ')}`, 6);
     refuse(`HTTP ${res.status}: ${text.slice(0, 300).replace(/\s+/g, ' ')}`, 3);
@@ -159,15 +149,12 @@ async function submit(o) {
     if (createHash('sha256').update(text).digest('hex') !== id) refuse(`prompt file '${f}' does not hash to its name`);
     return { id, text };
   });
-  // The shim's chunk-body key per prompt (sidecar <sha>.key), kept so a replay after a template or addendum change
-  // still finds the answer; a prompt recorded without one (no instruction boundary) is matched by its hash alone.
   const bodies = {};
   for (const { id } of prompts) {
     const side = join(o.prompts, `${id}.key`);
     const key = existsSync(side) ? readFileSync(side, 'utf8').trim() : '';
     if (ID.test(key)) bodies[key] = id;
   }
-  // The hash above covers the whole recorded text; the split below only changes how the same bytes are carried.
   const prefix = sharedPrefix(prompts.map((p) => p.text));
   const requests = prompts.map(({ id, text }) => ({ custom_id: id, params: { model, max_tokens: maxTokens, output_config: { effort },
     ...(prefix && { system: [{ type: 'text', text: prefix, cache_control: { type: 'ephemeral', ttl: CACHE_TTL } }] }),
@@ -200,7 +187,6 @@ async function poll(o) {
 
 function cost(model, u) {
   const [pin, pout, readMult = 0.1] = PRICE[model];
-  // a cache write bills 1.25 x input at the 5-minute tier and 2 x at the 1h tier; the split is in usage.cache_creation
   const write = u.cache_creation
     ? 1.25 * (u.cache_creation.ephemeral_5m_input_tokens ?? 0) + 2 * (u.cache_creation.ephemeral_1h_input_tokens ?? 0)
     : 1.25 * (u.cache_creation_input_tokens ?? 0);
@@ -246,7 +232,6 @@ async function results(o) {
     writeFileSync(join(o.out, `${r.custom_id}.json`), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text,
       stop_reason: m?.stop_reason ?? '', usage, modelUsage: { [m?.model ?? state.model]: {} }, total_cost_usd: Number(usd.toFixed(6)) })}\n`, { mode: 0o600 });
   }
-  // the chunk-body key map for the replay shim, limited to chunks that have an answer file
   const answered = Object.fromEntries(Object.entries(state.bodies ?? {}).filter(([, id]) => existsSync(join(o.out, `${id}.json`))));
   if (Object.keys(answered).length > 0) writeFileSync(join(o.out, 'bodies.json'), `${JSON.stringify(answered)}\n`, { mode: 0o600 });
   state.cost_usd = total.toFixed(6);

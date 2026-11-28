@@ -20,7 +20,7 @@ import { loadRegistry, resolveProfile } from '../plugin-profiles.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = JSON.parse(readFileSync(join(HERE, 'fixtures', 'profile-manifests.json'), 'utf8'));
-const registry = loadRegistry(); // default path: relative to plugin-profiles.mjs, not this test file
+const registry = loadRegistry();
 
 const nonOperatorProfiles = Object.keys(registry.profiles).filter((name) => name !== 'operator');
 
@@ -33,7 +33,7 @@ for (const name of nonOperatorProfiles) {
     const expected = FIXTURE[name];
     assert.ok(expected, `profile "${name}" is in the registry but has no fixture entry — manifest drift`);
 
-    const { enabledPlugins } = resolveProfile(registry, name); // catalog-only, no opts.installed
+    const { enabledPlugins } = resolveProfile(registry, name);
     const actualEnabled = new Set(Object.entries(enabledPlugins).filter(([, on]) => on).map(([id]) => id));
     const expectedEnabled = new Set(expected.enabled);
 
