@@ -20,7 +20,8 @@
 #   correct {op:"correct", ref:<id>, ts, epoch, chief, field:"key", value, reason}
 # A close appends a row; no row is ever rewritten. `add` prints the new id (o1, o2, ...).
 # A key that is 7-40 hex characters is a commit id: close and correct refuse it unless it names a
-# commit (git cat-file -e <key>^{commit}) in the checkout that holds this script.
+# commit object whose id starts with the key (git rev-parse --disambiguate, then cat-file -t) in the
+# checkout that holds this script; a ref or tag named like the key does not count.
 # `correct` fixes the key of an already closed row (exit 1 if the row is not closed): it appends a
 # correction row under the same lock and never touches the close row; the newest correction of a
 # row is the key `list` shows.
@@ -118,10 +119,12 @@ lock_ledger() {
 ledger_ok() { [ ! -s "$F" ] || jq -e -s 'all(.[]; type == "object" and (.op == "add" or .op == "close" or .op == "correct"))' "$F" >/dev/null 2>&1; }
 not_a_commit() {
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
-    local want got
-    want="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
-    got="$(git_clean -C "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" rev-parse --verify --quiet "$1^{commit}" 2>/dev/null)" || return 0  # swallow-ok: a failed lookup means no such commit, so the key is refused
-    [[ $got == "$want"* ]] && return 1
+    local dir key id
+    dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
+    while read -r id; do
+        [ "$(git_clean -C "$dir" cat-file -t "$id" 2>/dev/null)" = commit ] && return 1  # swallow-ok: a failed lookup is not a commit, so the key is refused
+    done < <(git_clean -C "$dir" rev-parse --disambiguate="$key" 2>/dev/null)
     return 0
 }
 refuse_not_a_commit() {

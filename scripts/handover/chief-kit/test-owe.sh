@@ -326,6 +326,25 @@ bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'upper sha' >/dev/nul
 bash "$OWE" close --bucket "$S" --id o4 --key "$(printf '%s' "$SHA" | tr 'a-f' 'A-F')" >/dev/null 2>&1; rc=$?
 check "11774 control: an upper-case real commit id still closes" "$rc" "0"
 
+T="$WORK/tree"; mkdir -p "$T/scripts/handover/chief-kit"
+ln -s "$HERE/../../lib" "$T/scripts/lib"
+cp "$OWE" "$T/scripts/handover/chief-kit/owe.sh"
+git_t() { git -C "$T" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+git_t init -q . && git_t commit -q --allow-empty -m one && git_t commit -q --allow-empty -m two
+C1="$(git_t rev-parse HEAD~1)"; C2="$(git_t rev-parse HEAD)"
+git_t branch "$(printf '%s' "$C2" | cut -c1-7)" "$C1"
+git_t tag -a -m tagged annotated "$C1"
+TAG="$(git_t rev-parse annotated)"
+TB="$WORK/t-bucket"; mkdir -p "$TB"
+for t in branch tag fake; do bash "$OWE" add --bucket "$TB" --chief Z --kind step --text "$t" >/dev/null; done
+TOWE="$T/scripts/handover/chief-kit/owe.sh"
+bash "$TOWE" close --bucket "$TB" --id o1 --key "$(printf '%s' "$C2" | cut -c1-7)" >/dev/null 2>&1; rc=$?
+check "11774 a prefix of a real commit closes although a branch of that name points elsewhere" "$rc" "0"
+bash "$TOWE" close --bucket "$TB" --id o2 --key "$TAG" >/dev/null 2>&1; rc=$?
+check "11774 the id of an annotated tag is no commit id and exits 2" "$rc" "2"
+bash "$TOWE" close --bucket "$TB" --id o3 --key 8b4a6d2e >/dev/null 2>&1; rc=$?
+check "11774 a made-up id exits 2 in the scratch checkout" "$rc" "2"
+
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
 bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key HIMMEL-9525 --text 'live proof' >/dev/null
@@ -356,9 +375,10 @@ check "11774 a correction of an unknown row exits 1" "$rc" "1"
 check "11774 refused corrections append nothing" "$(cat "$S2F")" "$before"
 bash "$OWE" correct --bucket "$S" --id o2 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of a row closed with a real sha works" "$rc" "0"
-bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'still open' >/dev/null
+open_id="$(bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'still open')"
+check "11774 the open row exists" "$open_id" "o5"
 before="$(cat "$SF")"
-bash "$OWE" correct --bucket "$S" --id o5 --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
+bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value HIMMEL-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
 
