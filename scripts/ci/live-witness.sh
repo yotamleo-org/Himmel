@@ -147,17 +147,17 @@ live_witness_reset() {
 LW_EXEMPT=""
 LW_EXEMPT_ERR=""
 live_witness_exempt_load() {
-  local _f="${1:-}" _line _glob _key _rest _last _keyre='^HIMMEL-[0123456789]+$'
+  local _f="${1:-}" _line _glob _rest _last
   LW_EXEMPT=""
   LW_EXEMPT_ERR=""
   [ -n "$_f" ] || return 0
   if [ ! -r "$_f" ]; then LW_EXEMPT_ERR="cannot read the exempt file $_f"; return 2; fi
   while IFS= read -r _line || [ -n "$_line" ]; do
-    _glob="" _key="" _rest=""
-    read -r _glob _key _rest <<< "$_line"
+    _glob="" _rest=""
+    read -r _glob _rest <<< "$_line"
     case "$_glob" in ''|'#'*) continue ;; esac
-    if ! [[ "$_key" =~ $_keyre ]]; then
-      LW_EXEMPT_ERR="exempt line has no HIMMEL-<n> key: $_line"
+    if [ -z "$_rest" ]; then
+      LW_EXEMPT_ERR="exempt line has no reason: $_line"
       return 2
     fi
     _last="${_glob##*/}"
