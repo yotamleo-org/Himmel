@@ -531,6 +531,10 @@ same "find: a number with no row and no file prints not indexed, exit 1" "$(kr f
 rc=1"
 same "find: a word with no hit prints not indexed" "$(kr find --bucket "$K" nosuchword)" "nosuchword: not indexed, status unknown"
 same "find: a number with a verbatim file and no row names the file" "$(kr find --bucket "$K" 1420)" "1420: not indexed, status unknown (verbatim specs/decisions/verbatim-decision-1420-x.txt)"
+kr record --bucket "$K" --id 1433 --status in-force --date 2026-11-01 --line 'the round cap is in decision 1420' --path specs/decisions/verbatim-decision-1433-x.txt >/dev/null 2>&1
+same "find: a number with no row still says not indexed when another row's line holds it" "$(kr find --bucket "$K" 1420; echo "rc=$?")" "1433 2026-11-01 in-force the round cap is in decision 1420 (verbatim specs/decisions/verbatim-decision-1433-x.txt)
+1420: not indexed, status unknown (verbatim specs/decisions/verbatim-decision-1420-x.txt)
+rc=0"
 same "find: a next-id placeholder prints reserved" "$(kr find --bucket "$K" "$krn"; echo "rc=$?")" "$krn: reserved 2026-11-28, no ruling recorded
 rc=1"
 same "report: two files for one number, and fresh unrecorded files, one line each and a count" "$(kr report --bucket "$K"; echo "rc=$?")" "CLASH 1374 specs/decisions/$DE specs/decisions/$TH

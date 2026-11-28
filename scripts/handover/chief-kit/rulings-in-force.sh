@@ -56,7 +56,7 @@
 # never touched, so a record that pinned its path and hash still resolves.
 #
 # report: prints one line per problem, then `report: <k> problems`, and nothing on a clean
-# bucket; exit 0 (it never refuses), 3 on an unreadable ledger or renumber row. CLASH <n> <path> ... for a number two files share or a
+# bucket; exit 0 (it never refuses), 3 on a malformed ledger row or a bad renumbered.jsonl. CLASH <n> <path> ... for a number two files share or a
 # file whose number has a leading zero (RENUMBERED <n> to <N> instead once renumber moved the
 # second file away); UNRECORDED <n> <path> for a verbatim decision file, not renumbered, of no ledger row whose
 # date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) is within 7
@@ -158,11 +158,13 @@
 #
 # find: prints each ruling whose id is <id or word> or whose ledger line holds the word (any
 # case), newest row per id, newest id first, as `<id> <date> <status> <line> (verbatim
-# <path>)`. With none it prints `<n>: reserved <date>, no ruling recorded` for a next-id
-# placeholder, `<n>: not indexed, status unknown (verbatim <path> ...)` for a number with a
-# verbatim file and no row, else `<id or word>: not indexed, status unknown`. A number
+# <path>)`. A number with no ruling row of its own then gets one more line, even when other
+# rows' lines hold it: `<n>: reserved <date>, no ruling recorded` for a next-id placeholder,
+# `<n>: not indexed, status unknown (verbatim <path> ...)` for a number with a verbatim file,
+# else `<n>: not indexed, status unknown`; a word with no hit prints `<word>: not indexed,
+# status unknown`. A number
 # renumber moved a file from also prints `<n>: <file> is now decision <N>`. Exit 0 with a
-# match, 1 with none, 2 on usage or no ledger, 3 on an unreadable ledger or renumber row.
+# match, 1 with none, 2 on usage or no ledger, 3 on a malformed ledger row or a bad renumbered.jsonl.
 #
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
@@ -521,15 +523,17 @@ if verb == "find":
         r = rows[n]
         print("%d %s %s %s (verbatim %s)" % (n, r["date"], r["status"], r["line"], r["path"]))
     num = int(word) if re.fullmatch(r"[0-9]+", word) else None
-    if not hits:
-        mark = (load(True)[0] or {}).get(num, {}) if num is not None else {}
-        files = verbatim_files(num) if num is not None else []
+    if num is not None and num not in rows:
+        mark = (load(True)[0] or {}).get(num, {})
+        files = verbatim_files(num)
         if mark.get("reserved"):
             print("%d: reserved %s, no ruling recorded" % (num, mark["date"]))
         elif files:
             print("%d: not indexed, status unknown (verbatim %s)" % (num, " ".join(files)))
         else:
             print("%s: not indexed, status unknown" % word)
+    elif not hits:
+        print("%s: not indexed, status unknown" % word)
     for r in moves():
         if r["from"] == num:
             print("%d: %s is now decision %d" % (num, r["file"], r["to"]))
