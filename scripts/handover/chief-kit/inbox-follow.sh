@@ -17,6 +17,9 @@
 # the cursor, then follows live, and the cursor advances after each emitted line.
 # Nothing is lost, and a re-arm replays nothing.
 #
+# A delivered `[telegram …]` line whose words point both ways is followed by its
+# READ-BACK-OWED line (reply-readback.sh scan), before the cursor moves past it.
+#
 # --once drains the unread tail and exits (no live follow).
 # --peek delivers nothing and leaves the cursor alone: rc 0 when a complete
 # unread line is waiting, rc 1 when not, rc 3 when the inbox cannot be read (chief-wait.sh prints its
@@ -53,6 +56,7 @@ if [ "$#" -ne 1 ] || [ -z "$1" ]; then
 fi
 inbox="$1"
 cursor_file="$inbox.cursor"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 poll="${INBOX_FOLLOW_POLL_SEC:-1}"
 
 if ! mkdir -p "$(dirname "$inbox")" || ! : >> "$inbox"; then
@@ -92,6 +96,9 @@ drain() {
             printf '%s\n' '{"event":"inbox-wake"}' || exit 1
         else
             printf '%s\n' "$line" || exit 1
+            case "$line" in
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" || exit 1 ;;
+            esac
         fi
         cur=$((cur + ${#line} + 1))
         save_cursor "$cur" || exit 1
