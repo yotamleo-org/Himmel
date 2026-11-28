@@ -119,12 +119,14 @@ lock_ledger() {
 ledger_ok() { [ ! -s "$F" ] || jq -e -s 'all(.[]; type == "object" and (.op == "add" or .op == "close" or .op == "correct"))' "$F" >/dev/null 2>&1; }
 not_a_commit() {
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
-    local dir key id
+    local dir key id n=0 kind=""
     dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
     key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
     while read -r id; do
-        [ "$(git_clean -C "$dir" cat-file -t "$id" 2>/dev/null)" = commit ] && return 1  # swallow-ok: a failed lookup is not a commit, so the key is refused
+        n=$((n + 1))
+        kind="$(git_clean -C "$dir" cat-file -t "$id" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no kind, so the key is refused
     done < <(git_clean -C "$dir" rev-parse --disambiguate="$key" 2>/dev/null)
+    [ "$n" -eq 1 ] && [ "$kind" = commit ] && return 1
     return 0
 }
 refuse_not_a_commit() {

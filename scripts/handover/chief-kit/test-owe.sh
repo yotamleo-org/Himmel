@@ -332,7 +332,10 @@ cp "$OWE" "$T/scripts/handover/chief-kit/owe.sh"
 git_t() { git -C "$T" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
 git_t init -q . && git_t commit -q --allow-empty -m one && git_t commit -q --allow-empty -m two
 C1="$(git_t rev-parse HEAD~1)"; C2="$(git_t rev-parse HEAD)"
-git_t branch "$(printf '%s' "$C2" | cut -c1-7)" "$C1"
+git_t branch "$(printf '%s' "$C2" | cut -c1-7)" "$C1"; rc=$?
+check "11774 the colliding branch was created" "$rc" "0"
+git_t branch abcdef1 "$C1"; rc=$?
+check "11774 the ref-only branch was created" "$rc" "0"
 git_t tag -a -m tagged annotated "$C1"
 TAG="$(git_t rev-parse annotated)"
 TB="$WORK/t-bucket"; mkdir -p "$TB"
@@ -344,6 +347,8 @@ bash "$TOWE" close --bucket "$TB" --id o2 --key "$TAG" >/dev/null 2>&1; rc=$?
 check "11774 the id of an annotated tag is no commit id and exits 2" "$rc" "2"
 bash "$TOWE" close --bucket "$TB" --id o3 --key 8b4a6d2e >/dev/null 2>&1; rc=$?
 check "11774 a made-up id exits 2 in the scratch checkout" "$rc" "2"
+bash "$TOWE" close --bucket "$TB" --id o3 --key abcdef1 >/dev/null 2>&1; rc=$?
+check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
