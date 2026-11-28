@@ -340,15 +340,23 @@ same "template: the first batch reads an indexed ruling's verbatim file before a
 same "template: compaction recovery reads the companions only while a line sits outside the index" "$(grep -c 'line sits outside the `Rulings in force` index, each direction companion file' <<< "$cz")" "1"
 
 R="$W/retire"; RD="$R/specs/decisions"; mkdir -p "$RD"
-for n in 971 972 973 974 975 976 977 980 981 982 984 985 986 987 988; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$RD/verbatim-decision-$n-operator-11-12-ZK.txt"; done
+kk=HIMMEL
+for n in 971 972 973 974 975 976 977 978 980 981 982 984 985 986 987 988 989 990 992 994; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$RD/verbatim-decision-$n-operator-11-12-ZK.txt"; done
+printf 'OPERATOR words of ruling 971 on %s-9001.\n' "$kk" > "$RD/verbatim-decision-971-operator-11-12-ZK.txt"
+printf 'OPERATOR words of ruling 978 on %s-9001 and %s-9002.\n' "$kk" "$kk" > "$RD/verbatim-decision-978-operator-11-12-ZK.txt"
 rr() { bash "$SUT" record --bucket "$R" --id "$1" --status "${2:-in-force}" --date 2026-11-12 --line "$3" --path "specs/decisions/verbatim-decision-$1-operator-11-12-ZK.txt" "${@:4}" >/dev/null 2>&1; }
-rr 971 in-force 'only key HIMMEL-9001 is closed'
+rr 971 in-force 'only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
 rr 972 in-force 'key HIMMEL-9002 is still open'
 rr 973 in-force 'keys HIMMEL-9001 and HIMMEL-9002, one still open'
 rr 974 in-force 'a ruling that names no ticket'
 rr 975 in-force 'the golf rule, later replaced'
 rr 976 in-force 'the golf rule again, replaced by a later ruling'
-rr 977 in-force 'the hotel rule replaces decision 975 and decision 976'
+rr 977 in-force 'the hotel rule replaces decision 975 and decision 976' --replaces 975
+rr 978 in-force 'a placement on HIMMEL-9001 and HIMMEL-9002, one still open' --kind disposition --tickets "${kk}-9001,${kk}-9002"
+rr 989 in-force 'a rule whose line names only closed HIMMEL-9001' --kind rule
+rr 990 in-force 'an unclassified ruling whose line names only closed HIMMEL-9001'
+rr 992 in-force 'the juliet rule never, in any case, replaces decision 972'
+rr 994 in-force 'the kilo rule not only replaces decision 973 but adds a step'
 rr 980 in-force 'first of three on HIMMEL-9100' --topic ninek
 rr 981 in-force 'second of three on HIMMEL-9100' --topic ninek
 rr 982 in-force 'third of three on HIMMEL-9100' --topic ninek
@@ -358,7 +366,6 @@ rr 986 in-force 'a lone ruling on HIMMEL-9200'
 rr 987 in-force 'a second ruling on HIMMEL-9200, another scope'
 rr 988 in-force 'the india rule never replaces decision 974'
 printf '# closed tickets\nHIMMEL-9001\n' > "$RD/closed-keys.txt"
-kk=HIMMEL
 rptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 rblk="$rptr
 
@@ -367,13 +374,21 @@ sums() { (cd "$RD" && cat verbatim-decision-*.txt | cksum); }
 sum0="$(sums)"
 rout="$(render "$rblk" "$R")"; rc=$?
 same "retire: render exits 0" "$rc" "0"
-same "retire: a ruling whose only key is closed leaves the index" "$(printf '%s\n' "$rout" | grep -c '^971 ')" "0"
+same "retire: a disposition whose tickets are all closed leaves the index" "$(printf '%s\n' "$rout" | grep -c '^971 ')" "0"
+same "retire: a disposition with one ticket still open stays" "$(printf '%s\n' "$rout" | grep -c '^978 ')" "1"
+same "retire: a rule row and an unclassified row whose lines name only a closed key stay" "$(printf '%s\n' "$rout" | grep -cE '^(989|990) ')" "2"
 same "retire: a ruling on a key still open stays" "$(printf '%s\n' "$rout" | grep -c '^972 ')" "1"
 same "retire: a ruling naming a closed and an open key stays" "$(printf '%s\n' "$rout" | grep -c '^973 ')" "1"
 same "retire: a ruling with no ticket key stays" "$(printf '%s\n' "$rout" | grep -c '^974 ')" "1"
-same "retire: a ruling a later ruling supersedes leaves the index" "$(printf '%s\n' "$rout" | grep -cE '^(975|976) ')" "0"
+same "retire: a ruling a later ruling lists in its replaces field leaves the index" "$(printf '%s\n' "$rout" | grep -c '^975 ')/$(bash "$SUT" find --bucket "$R" 975 | grep '^975 ' | cut -d ' ' -f 1-4)" "0/975 2026-11-12 superseded-by 977"
+same "retire: a replaces decision N line with no replaces field for N leaves N in force" "$(printf '%s\n' "$rout" | grep -c '^976 ')" "1"
 same "retire: the superseding ruling stays" "$(printf '%s\n' "$rout" | grep -c '^977 ')" "1"
-same "retire: the head counts the retired rulings as left out (1 done, 2 superseded)" "$(printf '%s\n' "$rout" | grep -c '^Rulings in force (12; left out: 1 done, 2 superseded;')" "1"
+same "retire: the head counts the retired rulings as left out (1 done, 1 superseded)" "$(printf '%s\n' "$rout" | grep -c '^Rulings in force (18; left out: 1 done, 1 superseded;')" "1"
+same "report: a replaces phrase only nominates, as a clause: never, in any case, nominates nothing; not only nominates" \
+    "$(bash "$SUT" report --bucket "$R" | grep -E '^NOMINATE |^report: ')" "NOMINATE 973 by 994
+NOMINATE 976 by 977
+report: 2 problems"
+same "retire: the never, in any case and the not only rulings retire nothing" "$(printf '%s\n' "$rout" | grep -cE '^(972|973|992|994) ')" "4"
 same "retire: find shows the retired ruling as done" "$(bash "$SUT" find --bucket "$R" 971 | cut -d ' ' -f 1-3)" "971 2026-11-12 done"
 same "retire: a bucket with no closed-keys file retires nothing by key" "$(mkdir -p "$W/noclosed" && cp -R "$R/specs" "$W/noclosed/" && rm "$W/noclosed/specs/decisions/closed-keys.txt" && render "$rblk" "$W/noclosed" | grep -c '^971 ')" "1"
 same "retire: a negated supersede phrase retires nothing" "$(printf '%s\n' "$rout" | grep -c '^974 ')/$(printf '%s\n' "$rout" | grep -c '^988 ')" "1/1"
@@ -385,11 +400,76 @@ same "fold: two rulings of different scope on one ticket key stay apart, each wi
 same "fold: the standing rules come under their own head, before the dated heads" \
     "$(printf '%s\n' "$rout" | para | sed -n '2p')" "Standing rules:"
 same "fold: a second render of its own output changes nothing" "$(render "$rout" "$R")" "$rout"
-same "fold: check passes on the render with every live ruling named" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=12 named=12"
+same "fold: check passes on the render with every live ruling named" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=18 named=18"
 same "fold: check reports a folded id missing from its line" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 982, 981, 980)/ (rulings 982, 981)/')" "$R" | grep -c '^MISSING 980$')" "1"
 same "fold: check reports an id folded under the wrong topic" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 985, 984)/ (rulings 985, 984, 986)/')" "$R" | grep -c '^TOPIC 986 ')" "1"
 same "retire and fold: no verbatim file is changed or removed" "$(sums)" "$sum0"
-same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "15"
+same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "20"
+rrc() { bash "$SUT" record --bucket "$R" --id "$1" --status in-force "${@:2}" >/dev/null 2>&1; echo $?; }
+same "record: --replaces with its own id, a later id or a word is refused" "$(rrc 977 --replaces 977)/$(rrc 977 --replaces 980)/$(rrc 977 --replaces x)/$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "1/1/1/20"
+same "record: a later row inherits replaces" "$(rrc 977; tail -n 1 "$RD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["replaces"])')" "0
+[975]"
+
+CK="$W/closedkeys"; CKD="$CK/specs/decisions"; CM="$W/mirror"; mkdir -p "$CKD" "$CM"
+printf 'Decision 61: both tickets %s-10780 and %s-11657.\n' "$kk" "$kk" > "$CKD/verbatim-decision-61-x.txt"
+printf 'Decision 62: on %s-10780 only.\n' "$kk" > "$CKD/verbatim-decision-62-x.txt"
+printf 'Decision 63: a rule on %s-11698.\n' "$kk" > "$CKD/verbatim-decision-63-x.txt"
+ckr() { bash "$SUT" record --bucket "$CK" --id "$1" --status in-force --date 2026-11-27 --line "$2" --path "specs/decisions/verbatim-decision-$1-x.txt" "${@:3}" >/dev/null 2>&1; }
+ckr 61 'a placement on two tickets' --kind disposition --tickets "${kk}-10780,${kk}-11657"
+ckr 62 'a placement on one ticket' --kind disposition --tickets "${kk}-10780"
+ckr 63 "a rule on ${kk}-11698" --kind rule
+cat > "$CM/${kk}-10780.md" <<EOF
+---
+key: "${kk}-10780"
+type: "Task"
+status: "Done"
+statusCategory: "Done"
+priority: "Medium"
+labels: ["operator-directed","standalone"]
+fixVersions: ["v1.1.3"]
+parent: null
+created: "2026-11-23T03:02:01.977+0100"
+updated: "2026-11-28T16:43:03.243+0100"
+resolution: "Done"
+resolved: "2026-11-28T16:43:02.562+0100"
+sector: "Knowledge & steering"
+links:
+  blocks: []
+  blocked_by: []
+  relates: ["relates to ${kk}-11100","relates to ${kk}-11657"]
+---
+EOF
+cat > "$CM/${kk}-11657.md" <<EOF
+---
+key: "${kk}-11657"
+type: "Task"
+status: "In Progress"
+statusCategory: "In Progress"
+priority: "Highest"
+labels: ["core","operator-directed","phase:sliced","residual","standalone"]
+fixVersions: ["v1.1.3"]
+parent: null
+created: "2026-11-28T05:29:01.783+0100"
+updated: "2026-11-28T17:01:37.065+0100"
+resolution: null
+resolved: null
+sector: "Knowledge & steering"
+links:
+  blocks: []
+  blocked_by: []
+  relates: ["relates to ${kk}-10780","relates to ${kk}-11696","relates to ${kk}-11697","relates to ${kk}-11698","relates to ${kk}-11300","relates to ${kk}-9704"]
+---
+EOF
+cp "$CM/${kk}-10780.md" "$CM/${kk}-11698.md"
+same "closed-keys: writes the Done keys of the tickets dispositions bind, from the mirror" \
+    "$(bash "$SUT" closed-keys --bucket "$CK" --mirror "$CM" 2>&1; echo "rc=$?"; grep -v '^#' "$CKD/closed-keys.txt")" "closed-keys: 1 of 2 disposition keys Done, written to specs/decisions/closed-keys.txt
+rc=0
+${kk}-10780"
+same "closed-keys: the disposition whose tickets are all Done is done; the one with an open ticket and the rule stay" \
+    "$(bash "$SUT" find --bucket "$CK" placement | cut -d ' ' -f 1,3 | tr '\n' ' ')/$(bash "$SUT" find --bucket "$CK" 63 | cut -d ' ' -f 3)" "62 done 61 in-force /in-force"
+ck0="$(cksum < "$CKD/closed-keys.txt")"
+same "closed-keys: with no mirror the file is left as it was, with a warning, exit 0" \
+    "$(bash "$SUT" closed-keys --bucket "$CK" --mirror "$W/no-mirror" >/dev/null 2>"$W/ck.err"; echo "rc=$?")/$(grep -c 'warning: no Jira mirror' "$W/ck.err")/$(cksum < "$CKD/closed-keys.txt")" "rc=0/1/$ck0"
 
 V="$W/window"; VD="$V/specs/decisions"; mkdir -p "$VD"
 for n in 991 992 993 994 995 996 997; do printf 'OPERATOR words of ruling %s.\n' "$n" > "$VD/verbatim-decision-$n-x.txt"; done
@@ -399,7 +479,8 @@ vr 992 2026-11-18 'ruling on the first day of the window'
 vr 993 2026-11-10 'older ruling with no topic'
 vr 994 2026-11-05 'older ruling one on a topic' --topic wintopic
 vr 995 2026-11-05 'older ruling two on a topic' --topic wintopic
-vr 996 2026-11-24 'recent ruling whose only key HIMMEL-9001 is closed'
+printf 'OPERATOR words of ruling 996 on %s-9001.\n' "$kk" > "$VD/verbatim-decision-996-x.txt"
+vr 996 2026-11-24 'recent ruling whose only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
 vr 997 2026-11-17 'ruling one day before the window'
 printf 'HIMMEL-9001\n' > "$VD/closed-keys.txt"
 wrender() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" render --bucket "$V" "${@:2}"; }
@@ -607,7 +688,7 @@ for badmove in '"to": 0' '"to": 77'; do
     same "record: a renumber row with $badmove is unreadable, and a row for a held id is not written" "$(kr record --bucket "$KU" --id 77 --status "done" >/dev/null 2>&1; echo $?)/$(grep -c '"status": "done"' "$KUD/rulings-in-force.jsonl")" "3/0"
     mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
 done
-for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]'; do
+for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]' '"replaces": []' '"replaces": ["5"]' '"replaces": 5' '"replaces": [1]'; do
     KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
     same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"
