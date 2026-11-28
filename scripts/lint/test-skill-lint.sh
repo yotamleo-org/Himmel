@@ -26,10 +26,6 @@
 #  15. tab in path     : a path containing a TAB is linted by its real path
 #  Y1-Y10 description parse check ([desc-truncated], [desc-yaml-error],
 #      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
-#  S1-S5 whole command header strict parse ([frontmatter-yaml-error]): an
-#      unquoted multi-bracket argument-hint fails, the quoted form passes, a
-#      SKILL.md is out of scope, a bad description is not reported twice, and
-#      an independent strict parse over the real command files is clean.
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 

@@ -14,8 +14,9 @@ YAML document, and reports a description that:
 For a PATH whose basename is not SKILL.md (a command file) it then parses the
 whole frontmatter block as YAML and reports one that does not parse, does not
 parse to a mapping (an unquoted `argument-hint: [--a] [--b]` is the usual
-break), or opens with --- and never closes -> [frontmatter-yaml-error]. A description that already failed to parse
-is reported once, as [desc-yaml-error], not again here.
+break), or opens with --- and never closes -> [frontmatter-yaml-error]. A
+description that already failed to parse is reported once, as
+[desc-yaml-error], not again here.
 
 Output: one finding per line, `<argv index>\\t<tag>\\t<message>` (the index, not
 the path, names the file: a path may hold a TAB). Messages hold no TAB or
