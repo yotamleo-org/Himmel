@@ -14,6 +14,7 @@ READER = sys.argv[1]
 NOW = '2026-11-05T00:00:00Z'
 STAMP = 1793836800  # 2026-11-05T00:00:00Z
 ENV = dict(os.environ, HIMMEL_FLAG_CHAIN_RENDER='1')
+KP = 'HIMMEL'
 failures = 0
 
 
@@ -27,7 +28,7 @@ def check(name, actual, expected):
 
 
 def keys(numbers):
-    return sorted('HIMMEL-%s' % n for n in numbers)
+    return sorted(KP + '-%s' % n for n in numbers)
 
 
 def invoke(root, registry=True, mirror=None):
@@ -59,7 +60,7 @@ def prepare(root, case):
     (root / 'registry.json').write_text(json.dumps(registry))
     nodes, edges = [], []
     for number, fields in case['issues'].items():
-        key = 'HIMMEL-' + number
+        key = KP + '-' + number
         issue = dict(key=key, type='Task', status='To Do', statusCategory='To Do',
                      fixVersions=['v1.1.3'], labels=[], blocked_by=[], resolved=None)
         issue.update(fields)
@@ -82,7 +83,7 @@ def prepare(root, case):
 
 with tempfile.TemporaryDirectory(prefix='chain-parity-') as temp:
     temp = Path(temp)
-    for index, case in enumerate(json.loads((HERE / 'cases.json').read_text())):
+    for index, case in enumerate(json.loads((HERE / 'cases.json').read_text().replace('@@KP@@', KP))):
         root = temp / str(index)
         root.mkdir()
         prepare(root, case)
@@ -106,26 +107,26 @@ with tempfile.TemporaryDirectory(prefix='chain-parity-') as temp:
                   hashlib.sha256((root / 'registry.json').read_bytes()).hexdigest())
             check(case['name'] + ' source_age_min', header['source_age_min'], 10)
         for n in case.get('unknown', []):
-            key = 'HIMMEL-%s' % n
+            key = KP + '-%s' % n
             actual = data['tickets'].get(key, {'state': 'missing'})['state'] if READER == 'state' else (
                 'unknown' if any(key in c['unknown'] for c in chains) else 'not unknown')
             check(case['name'] + ' unknown ' + key, actual, 'unknown')
         if 'cycle' in case:
             check(case['name'] + ' named cycle diagnostic', 'cycle ' + ' '.join(keys(case['cycle'])) in result.stderr, True)
         if 'unchained' in case and READER == 'state':
-            check(case['name'] + ' unchained warning', 'unchained=1 HIMMEL-2' in result.stderr, True)
+            check(case['name'] + ' unchained warning', 'unchained=1 %s-2' % KP in result.stderr, True)
         if 'out_of_order' in case and READER == 'state':
             check(case['name'] + ' historical order uses new Done epoch',
-                  data['tickets']['HIMMEL-%s' % case['out_of_order']]['check']['result'], 'out-of-order')
+                  data['tickets'][KP + '-%s' % case['out_of_order']]['check']['result'], 'out-of-order')
         for n, pr in case.get('audit_merge', {}).items():
             if READER == 'state':
                 check(case['name'] + ' retains merge identity for order audit',
-                      (data['tickets']['HIMMEL-' + n]['check'].get('merge') or {}).get('pr'), pr)
+                      (data['tickets'][KP + '-' + n]['check'].get('merge') or {}).get('pr'), pr)
         if 'order_held' in case and READER == 'state':
             check(case['name'] + ' preserves historical completion before reopen',
-                  data['tickets']['HIMMEL-%s' % case['order_held']]['check']['result'], 'order-held')
+                  data['tickets'][KP + '-%s' % case['order_held']]['check']['result'], 'order-held')
         if case['name'] == 'partial mirror member':
-            check('unknown member warns', 'WARN unknown-member HIMMEL-1' in result.stderr, True)
+            check('unknown member warns', 'WARN unknown-member %s-1' % KP in result.stderr, True)
 
     root = temp / 'validation'
     root.mkdir()
@@ -133,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix='chain-parity-') as temp:
     bad_rows = [('blank goal', 'goal', ' '), ('goal equals id', 'goal', 'chain-0'),
                 ('goal equals spaced id', 'goal', 'chain 0'), ('too few goal words', 'goal', 'Safe changes'),
                 ('too long goal', 'goal', 'Every change ' + 'x' * 80),
-                ('bad id', 'id', 'UPPER'), ('duplicate member', 'members', ['HIMMEL-1', 'HIMMEL-1']),
+                ('bad id', 'id', 'UPPER'), ('duplicate member', 'members', [KP + '-1', KP + '-1']),
                 ('empty members', 'members', []), ('bad member', 'members', ['OTHER-1'])]
     for name, field, value in bad_rows:
         bad = copy.deepcopy(valid)
@@ -169,13 +170,13 @@ with tempfile.TemporaryDirectory(prefix='chain-parity-') as temp:
         root = temp / 'pr-edge'
         root.mkdir()
         prepare(root, {'members': [[1], [2]], 'issues': {'1': {}, '2': {}}})
-        (root / 'graph.json').write_text(json.dumps({'nodes': [{'id': '#1', 'key': 'HIMMEL-1'},
-            {'id': '#2', 'key': 'HIMMEL-2'}], 'edges': [{'from': '#2', 'to': '#1', 'kind': 'H2'}]}))
+        (root / 'graph.json').write_text(json.dumps({'nodes': [{'id': '#1', 'key': KP + '-1'},
+            {'id': '#2', 'key': KP + '-2'}], 'edges': [{'from': '#2', 'to': '#1', 'kind': 'H2'}]}))
         result, data = invoke(root)
         check('PR edge exits 0', result.returncode, 0)
         if data:
             check('external PR blocker removes next', data[0]['next'], [])
-            check('independent PR still next', data[1]['next'], ['HIMMEL-2'])
+            check('independent PR still next', data[1]['next'], [KP + '-2'])
 
 print('%d registry/%s failure(s)' % (failures, READER))
 sys.exit(bool(failures))

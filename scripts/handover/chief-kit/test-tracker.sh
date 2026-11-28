@@ -766,7 +766,9 @@ equals 'a legs-key fleet manifest renders (exit status)' "$lrc" 0
 not_contains 'a legs-key fleet manifest is skipped' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
 rm -f "$bk/test-console.fleet.json"
 
-pf="$HERE/fixtures/tracker-parity"
+. "$HERE/testlib-kp-fixtures.sh"
+pf="$W/tracker-parity"
+kp_materialize "$HERE/fixtures/tracker-parity" "$pf" "$KP"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s"\ncat "%s"\n' "$W/jira-args" "$pf/jira-list-v1.1.3.tsv" > "$W/fakejira"
 chmod +x "$W/fakejira"
 pstdout="$(TRACKER_JIRA="$W/fakejira" render --mirror-dir "$pf/mirror" --versions-file "$pf/mirror.versions.tsv")"
@@ -1406,7 +1408,7 @@ contains 'a missing pool-holds file is named as unread' "$w9611" 'pool holds unr
 
 mkdir -p "$TICK_STATE_DIR"
 gd_stem=HIMMEL-nextleg-2026-11-15GD-roadmap-chief
-cp "$HERE/fixtures/pool-holds-golden.json" "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
+sed "s/@@KP@@/$KP/g" "$HERE/fixtures/pool-holds-golden.json" > "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
 gd_key=HIMMEL
 gd_doc() {
     printf '%s\n' '# chief' '## Live state' "pool-disposition: $gd_key-1 $1" "pool-disposition: $gd_key-2 park operator words: hold it" \
@@ -1435,7 +1437,7 @@ printf '{"rows":1}\n' > "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
 gd_doc 'question one more round authority=O-v1.1.3-0001'
 v9611render --owed-dir "$bk" --chief-doc "$bk/$gd_stem.md"
 contains 'a holds file with no rows list is named as unread' "$(grep -F 'data-section="waiting"' "$v9611out")" "pool holds unread: pool-holds-$gd_stem.json"
-cp "$HERE/fixtures/pool-holds-golden.json" "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
+sed "s/@@KP@@/$KP/g" "$HERE/fixtures/pool-holds-golden.json" > "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
 touch_ago 1860 "$TICK_STATE_DIR/pool-holds-$gd_stem.json"
 v9611render --owed-dir "$bk" --chief-doc "$bk/$gd_stem.md"
 contains 'a holds file over 30 minutes old is named as unread' "$(grep -F 'data-section="waiting"' "$v9611out")" "pool holds unread: pool-holds-$gd_stem.json"
@@ -1887,7 +1889,7 @@ import importlib.util, json, os, pathlib, sys
 here, scratch = map(pathlib.Path, sys.argv[1:])
 spec = importlib.util.spec_from_file_location('tracker', here / 'tracker.py')
 t = importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
-f = json.loads((here / 'fixtures/t1-views.json').read_text())
+f = json.loads((here / 'fixtures/t1-views.json').read_text().replace('@@KP@@', 'HIMMEL'))
 for r in f['statuses']:
     got = t.bucket({'sn': r['status'], 'cat': r['category'], 'res': ''})
     assert got == r['bucket'], (r, got)

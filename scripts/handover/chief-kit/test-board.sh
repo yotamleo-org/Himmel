@@ -968,7 +968,9 @@ same 'bank lift: a followed standing lift ends · standing' "$(case "$fline" in 
 lacks 'bank lift: the origin account prefix never reaches the board' "$html" "${FHA:0:4}"
 lacks 'bank lift: the current account prefix never reaches the board' "$html" "${FHB:0:4}"
 
-printf '%s\n' '#!/bin/sh' "cat '$HERE/fixtures/cloud-liveness-prs.json'" > "$W/bin/cloud-gh"
+CLOUD_PRS="$W/cloud-liveness-prs.json"
+sed -e "s/@@KP@@/$KP/g" -e "s/@@kp@@/$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')/g" "$HERE/fixtures/cloud-liveness-prs.json" > "$CLOUD_PRS"
+printf '%s\n' '#!/bin/sh' "cat '$CLOUD_PRS'" > "$W/bin/cloud-gh"
 printf '%s\n' '#!/bin/sh' "printf '%s\n' 'aaaa	refs/heads/main'" > "$W/bin/cloud-git"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$W/bin/cloud-gh-down"
 chmod +x "$W/bin/cloud-gh" "$W/bin/cloud-git" "$W/bin/cloud-gh-down"
@@ -1534,7 +1536,7 @@ chmod +x "$W/bin/gh-s8a" "$W/bin/gh-s8a-rec" "$W/bin/cloud-gh-rec"
 ttboard() {
     env -u BOARD_GH -u CLOUD_LIVENESS_GH_CMD -u GH_TOKEN -u GITHUB_TOKEN -u himmel_github_token_vm2 -u CREDENTIALS_DIRECTORY -u GH_READ_NO_MAIN_FALLBACK \
         PATH="$W/tt:$PATH" GH_READ_ENV_ROOT="$W/ttroot" GH_STUB_READ_TOKEN="$READTOK" GHLOG="$TTLOG" HIMMEL_SECRETS_KEYRING=off \
-        GH_STUB_DELEGATE="$W/bin/gh-s8a" S8A_DELEGATE="$W/bin/gh" CLOUD_FIXTURE="$HERE/fixtures/cloud-liveness-prs.json" \
+        GH_STUB_DELEGATE="$W/bin/gh-s8a" S8A_DELEGATE="$W/bin/gh" CLOUD_FIXTURE="$CLOUD_PRS" \
         S8A_ENVLOG="$ENVLOG" S8A_CLOUD_ENVLOG="$CENVLOG" \
         TZ=Europe/Berlin CLOUD_LIVENESS_NOW='2026-10-10T16:30:00Z' CLOUD_LIVENESS_GIT_CMD="$W/bin/cloud-git" \
         BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \

@@ -3,7 +3,7 @@
 // worker -> Jira sync plan the chief kit writes, and the librarian's ready-to-approve lists. Read-only throughout.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { legSync, readRoadmap, SYNC_LABEL } from "../roadmap";
@@ -1553,7 +1553,7 @@ test("view parity: operator-labelled roadmap rows follow shared terminal buckets
 
 test("T1 responsibility: board and tracker fixtures keep chief work out of the operator count", async () => {
   const { readOwed } = await import("../board");
-  const fixture = JSON.parse(readFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/t1-views.json"), "utf8"));
+  const fixture = JSON.parse(readFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/t1-views.json"), "utf8").replaceAll("@@KP@@", KP));
   const s = station(), bucket = join(s.d, "bucket"), designs = join(bucket, "specs", "designs"), state = join(s.d, "tick");
   mkdirSync(designs, { recursive: true }); mkdirSync(state);
   const doc = join(bucket, "chief.md"), handoff = join(bucket, "chief-HANDOFF.md");
@@ -1772,7 +1772,7 @@ test("readOwed: the tick's pool-holds file adds the Blocked-on-you rows of the g
   const bucket = join(s.d, "ho", "u", "himmel"), state = join(s.d, "tick-state"), stem = "HIMMEL-nextleg-2026-11-15GD-roadmap-chief";
   mkdirSync(join(bucket, "specs", "designs"), { recursive: true }); mkdirSync(state, { recursive: true });
   seedSpecs(join(bucket, "specs"));
-  copyFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/pool-holds-golden.json"), join(state, `pool-holds-${stem}.json`));
+  writeFileSync(join(state, `pool-holds-${stem}.json`), readFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/pool-holds-golden.json"), "utf8").replaceAll("@@KP@@", KP));
   const gdDoc = (one: string) => writeFileSync(join(bucket, `${stem}.md`), `# GD\n\n## Live state\n\n${[`${K(1)} ${one}`, `${K(2)} park operator words: hold it`,
     `${K(3)} hold on the merge wake=pr:4999`, `${K(4)} hold on the other merge wake=pr:4998`, `${K(5)} park until then wake=date:2026-11-18`,
     `${K(6)} question operator words: still asked`].map((l) => `pool-disposition: ${l}\n`).join("")}\n## Next\n`);

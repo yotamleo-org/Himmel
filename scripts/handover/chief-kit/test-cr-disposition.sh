@@ -360,7 +360,7 @@ D1FIX="$HERE/fixtures/cr-disposition/d1-ruling-line.txt"
 VD="$HDIR/$VSCOPE/verdicts"
 FUKEY=$KP-6352
 OTHERKEY=$KP-6353
-d1() { sed -e "s/<fid>/$1/" -e "s/<fhead>/$FHEAD/" "$D1FIX"; }
+d1() { sed -e "s/<fid>/$1/" -e "s/<fhead>/$FHEAD/" -e "s/@@KP@@/$KP/" "$D1FIX"; }
 export READY_STUB_BRANCH=t14
 defer_finding t14-imp imp "A deferred Important on a trust path" t14
 defer_finding t14-crit crit "A deferred Critical on a trust path" t14
@@ -606,7 +606,7 @@ rc=0; out="$(READY_STUB_BRANCH=t14b HANDOVER_DIR="$tmp/missing" bash "$DISP" che
 check "14 R12: a row-route pass reads no verdict, even with no handover root -> exit 0" "$rc" "0"
 
 d1norm() { tr '\n' ' ' | sed 's/> //g; s/  */ /g'; }
-d1doc=$(sed 's/'"$KP"'-6352/<KEY>/' "$D1FIX" | d1norm)
+d1doc=$(sed 's/@@KP@@-6352/<KEY>/' "$D1FIX" | d1norm)
 d1doc=${d1doc% }
 check "14 R13: the absence matcher fires on the old template wording" \
   "$(printf '%s\n' '> that head carries that line. The chief (never the worker) records it with `cr-disposition.sh record … --source' '> judge:<qid>`.' | d1norm | grep -c -e '--source judge:')" "1"

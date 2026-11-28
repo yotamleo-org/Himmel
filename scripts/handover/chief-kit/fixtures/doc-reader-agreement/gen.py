@@ -257,7 +257,7 @@ def build_console_doc(rng, template, name):
     labels = ["N%d%s" % (rng.randrange(1, 3000), rng.choice(["", "", "", "b"])) for _ in range(nlab)]
     labels = sorted(set(labels))
     # Console entries may name a full doc stem rather than the short N<k> label.
-    labels = ["HIMMEL-9000-%s-reader-RESUME" % lab if i % 3 == 0 else lab for i, lab in enumerate(labels)]
+    labels = ["ACME-9000-%s-reader-RESUME" % lab if i % 3 == 0 else lab for i, lab in enumerate(labels)]
     entries = [entry(rng, lab, i) for i, lab in enumerate(labels)]
     # tokens on the legs: lines: entries, prose cites, backticked non-entries, malformed entries
     toks = list(entries)

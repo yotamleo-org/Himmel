@@ -16,6 +16,9 @@ TAB=$'\t'
 W="$(mktemp -d "${TMPDIR:-/tmp}/not-ready-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 W="$(cd "$W" && pwd -P)"
 trap 'rm -rf "$W"' EXIT
+. "$HERE/testlib-kp-fixtures.sh"
+kp_materialize "$FX" "$W/fixtures" "$KP"
+FX="$W/fixtures"
 unset GIT_DIR GIT_WORK_TREE HANDOVER_DIR USER_SLUG TICK_STATE_DIR TICK_POOL_TTL NEXT_DISPATCH_MIRROR HIMMEL_JIRA_MIRROR \
     HIMMEL_TEST_FIXTURE NOT_READY_PRIMARY NOT_READY_STATE_DIR NOT_READY_NOW NOT_READY_DEADLINE NOT_READY_TICK_CMD \
     NOT_READY_JIRA_CLI NOT_READY_ROUNDS_CMD

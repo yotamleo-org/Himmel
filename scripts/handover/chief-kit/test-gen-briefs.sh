@@ -1698,7 +1698,7 @@ while IFS=$'\t' read -r want line; do
     else
         { [ "$rc" = 1 ] && case "$cgo" in *"$exp"*) true ;; *) false ;; esac; } && pass "fixture line $n parses to its answer: $want" || fail "fixture [$line] want [$want] (rc=$rc want 1, missing '$exp'): $cgo"
     fi
-done < "$HERE/fixtures/spec-check-lines.txt"
+done < <(sed "s/@@KP@@/$KP/g" "$HERE/fixtures/spec-check-lines.txt")
 [ "$n" -ge 11 ] && pass "every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
     || fail "the fixture held $n lines, want at least 11"
 rm -f "$CG_STUB_SPECLINE/$SK"
