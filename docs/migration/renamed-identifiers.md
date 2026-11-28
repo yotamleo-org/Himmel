@@ -1,22 +1,22 @@
-# Renamed identifiers (HIMMEL-5689): old names, new names, where they are used
+# Renamed identifiers: old names, new names, where they are used
 
-**This page is temporary.** It exists for the HIMMEL-5689 rename and is deleted with the removal step
-(HIMMEL-6647) once `git grep` finds none of the old names below outside this page, the glossary (its
+**This page is temporary.** It exists for the identifier rename and is deleted with the removal step
+once `git grep` finds none of the old names below outside this page, the glossary (its
 family map keeps the old names on purpose), the changelog, the frozen fixtures (`*/fixtures/**`, see
 Class below) and the handover records (`handovers/`, which keep the history and are never rewritten).
 
 **This migration is a known breaking change** (operator ruling 2026-10-24). From here on a rename PR
 leaves no read-both alias, no wrapper at the old path and no alias-pin test. A script, an `.env` file,
 a shell alias or a habit that uses an old name below must move to the new name when the rename PR for
-its family lands. The release changelog (HIMMEL-7006) names the breaking change. The plan's rules
+its family lands. The release changelog names the breaking change. The plan's rules
 and the family map live in [the glossary](../glossary.md#identifier-renames).
 
-**Four slices merged before the ruling, with aliases.** V3 (HIMMEL-6638), V1 (HIMMEL-6639), V2
-(HIMMEL-6640) and V5 (HIMMEL-6641) are Done, and V4a-1 (#3608, HIMMEL-6642 still open) is merged.
+**Four slices merged before the ruling, with aliases.** V3, V1, V2
+and V5 are Done, and V4a-1 (#3608, still open) is merged.
 They renamed their names but kept the old ones working: a forwarder or redirect at each old path,
 a `/console` and `/overnight-shift` command alias, and read-both env names through
-`scripts/lib/env-alias.sh`. Column At head says how far each family got. HIMMEL-6647 owns the
-leftovers of every Done family (and of V4a-1 once HIMMEL-6642 lands): delete the forwarders and
+`scripts/lib/env-alias.sh`. Column At head says how far each family got. The removal step owns the
+leftovers of every Done family (and of V4a-1 once the V4a-1 slice closes): delete the forwarders and
 aliases, move every old-name caller, and rename the names those slices missed.
 
 Measured at `c47a157eedd196e75fc6331c1dd4d5a8cb21a9fe` over tracked files with `git grep -n -I -o -P`, excluding `docs/glossary.md`,
@@ -28,7 +28,7 @@ the rename PR that touches a file renames its local names with it.
 **Row grain.** One row per old name and file; the Lines column lists every matching line of that file
 (`file:line` for each hit is the file plus one number). Class: `code`, `test`, `fixture` (frozen
 recorded data: the glossary's do-not-rename list keeps `*/fixtures/**`, so a rename PR leaves these
-alone unless a test needs the new name), `docs`, `config`.
+alone unless a test needs the new name), `docs`, `config`. A fixture whose file name carries a ticket key is written with `<key>` in its place, and its row merges every such file.
 
 **At head.** For each distinct old string the new name is looked up (the registry
 `scripts/lib/rename-aliases.tsv` first, then the family's rule). "New name live k/n" counts the old
@@ -36,60 +36,60 @@ strings whose new name already appears as a whole name in a tracked file name or
 config (not markdown), outside the registry, its pin test and fixtures.
 A name the registry marks pending-N2892 has no ruled new name yet.
 
-**Owner.** The ticket that owns the family; for a Done slice, HIMMEL-6647 (console ruling 2026-10-24). <!-- old-term-ok: this page inventories the old names -->
+**Owner.** The ticket that owns the family; for a Done slice, the removal step (console ruling 2026-10-24). <!-- old-term-ok: this page inventories the old names -->
 
 ## Old names
 
 | # | Family | Slice | Old name | New name | Kind | Owner | At head | Hits (lines / files) | Pattern (`git grep -n -I -P`) | Note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| N01 | F1c | V5 | `CONSOLE_* (operator-typed and script-local)` | `CHIEF_*` | env var | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 59/60 | 314 / 49 | `(?<![A-Za-z0-9_])CONSOLE_(?!(?:KIT_FIXTURE\|ROLE\|VERB)(?![A-Z0-9_]))[A-Z0-9_]+` | HIMMEL_CONSOLE_* (OD-1) and the registry keeps CONSOLE_KIT_FIXTURE, CONSOLE_ROLE, CONSOLE_VERB are excluded; CONSOLE_WAIT_BANK goes to CHIEF_WAIT_USAGE and CONSOLE_WAIT_LEG_EVENT to CHIEF_WAIT_WORKER_EVENT |
-| N02 | F2 | V4a | `HIMMEL_LEG_*` | `HIMMEL_WORKER_SESSION_*` | env var | HIMMEL-6642 / HIMMEL-7139 | new name live 8/9 | 136 / 33 | `HIMMEL_LEG_[A-Z0-9_]+` | never HIMMEL_WORKER_* (live security marker) |
-| N03 | F2 | V4a | `HIMMEL_LEAN_LEG` | `HIMMEL_LEAN_WORKER_SESSION` | env var | HIMMEL-6642 / HIMMEL-7139 | new name live 1/1 | 55 / 16 | `HIMMEL_LEAN_LEG` |  |
-| N04 | F2 | V4a | `LEG_*` | `WORKER_SESSION_*` | env var | HIMMEL-6642 / HIMMEL-7139 | new name live 85/94 | 497 / 60 | `(?<![A-Za-z0-9_])LEG_[A-Z0-9_]+` | LEG_SESSION_ID goes to WORKER_SESSION_ID; LEG_DIGEST_CHAIN_SLACK_MIN goes to WORKER_SESSION_DIGEST_CHAIN_SLACK_MIN (the registry's name, which `leg-digest-step.sh` already reads) |
-| N05 | F2 | V4a | `HEADED_ARM_LEG_*` | `HEADED_ARM_WORKER_*` | env var | HIMMEL-6642 / HIMMEL-7139 | new name live 15/17 | 68 / 9 | `HEADED_ARM_LEG[A-Z0-9_]*` |  |
-| N06 | F2 | V4a | `profile ids leg-impl, leg-bus, leg-vm` | `worker-impl, worker-bus, worker-vm` | flag value | HIMMEL-6642 | new name live 3/3 | 391 / 60 | `(?<![A-Za-z0-9-])leg-(impl\|bus\|vm)(?![A-Za-z0-9-])` |  |
-| N07 | F3 | V1 | `CADENCE_BANK_*` | `CADENCE_USAGE_*` | env var | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 13/13; 1 without a ruled name | 334 / 69 | `(?<![A-Za-z0-9_])CADENCE_BANK[A-Z0-9_]*` | the bare CADENCE_BANK has no ruled name (registry: pending-N2892); the registry's new name for CADENCE_BANK_LEG is CADENCE_USAGE_WORKER | <!-- old-term-ok: this page inventories the old names -->
-| N08 | F3 | V1 | `BANK_LIFT_*` | `USAGE_LIFT_*` | env var | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 6/6 | 39 / 10 | `(?<![A-Za-z0-9_])BANK_LIFT_[A-Z0-9_]*` |  |
-| N09 | F3 | V1 | `CODEX_BANK_*` | `CODEX_USAGE_*` | env var | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 7/7; 3 without a ruled name | 114 / 18 | `(?<![A-Za-z0-9_])CODEX_BANK_[A-Z0-9_]*` |  |
-| N10 | F3 | V1 | `CLAUDEX_BANK_*` | `CLAUDEX_USAGE_*` | env var | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 3/4 | 36 / 8 | `(?<![A-Za-z0-9_])CLAUDEX_BANK_[A-Z0-9_]*` |  |
-| N11 | F3 | V1 | `PARKED-BANK` | `PARKED-USAGE` | id (marker token) | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 1/1 | 61 / 29 | `PARKED-BANK` | marker token the tick parses; written handover docs also carry it |
-| N12 | F4 | V1 | `bank-preflight.sh, bank-lift.sh (+ bank-lift.json), bank-monitor.sh, bank-attribution.sh, bank-status*, codex-bank-probe.ts` | `usage-preflight.sh, usage-lift.sh (+ usage-lift.json), usage-monitor.sh, usage-attribution.sh, usage-status*, codex-usage-probe.ts` | script/file name, command | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 12/37; 32 without a ruled name | 794 / 230 | `(?<![A-Za-z0-9-])[a-z-]*bank-(?:preflight\|lift\|monitor\|attribution\|status\|probe)(?:[A-Za-z0-9-]\|\.(?=[A-Za-z0-9]))*` | a longer name that only contains one of these (`test-bank-preflight.sh`, `block-bank-lift-writes.sh`) has no ruled name unless its usage- twin exists |
-| N13 | F5 | V2 | `clear-cr-marker.sh and cr-*.sh` | `clear-review-marker.sh, review-*.sh, coderabbit-*.sh (per the registry)` | script/file name | HIMMEL-6647 (V2 HIMMEL-6640 Done) | new name live 9/9; 14 without a ruled name | 474 / 128 | `(?<![A-Za-z0-9-])(clear-)?cr-[a-z0-9-]+\.sh` | the registry names nine; every other cr-*.sh has no ruled name (see unruled file names). `scripts/cr/cr-trigger-ledger.sh` is the CI-release ledger, not the CodeRabbit one, so the registry's `cr-trigger-ledger.sh` row (the `scripts/lib/` alias) does not apply to it. AMBIGUOUS: the pattern can catch a third-party cr-*.sh; read each hit |
-| N14 | F5 | V2 | `CR_MARKER*, CLEAR_CR_MARKER_*, SETUP_CR_MARKER` | `REVIEW_MARKER*, CLEAR_REVIEW_MARKER_*, SETUP_REVIEW_MARKER` | env var | HIMMEL-6647 (V2 HIMMEL-6640 Done) | new name live 3/4 | 17 / 7 | `(?<![A-Za-z0-9_])[A-Z_]*CR_MARKER[A-Z0-9_]*` | SETUP_CR_MARKER is a test-local name; the <git-dir>/cr-pending/ dir keeps its name (OD-3) |
-| N15 | F6 | V4b | `headed-arm-leg.sh` | `headed-arm-worker.sh` | script/file name | HIMMEL-6643 | new name live 1/2; 2 without a ruled name | 360 / 140 | `(?<![A-Za-z0-9-])[a-z-]*headed-arm-leg[a-z-]*\.sh` |  |
-| N16 | F7 | V4b | `leg-identity, leg-doc-lock, leg-event, leg-jira-status, leg-pretrust, leg-transcripts, leg-graph (.sh)` | `worker-identity, worker-doc-lock, worker-event, worker-jira-status, worker-pretrust, worker-transcripts, worker-graph` | script/file name | HIMMEL-6643 | new name live 0/7; 7 without a ruled name | 268 / 107 | `(?<![A-Za-z0-9-])[a-z-]*leg-(?:identity\|doc-lock\|event\|jira-status\|pretrust\|transcripts\|graph)[a-z-]*\.sh` | only the seven helpers plan row 28-36 names; every other leg-*.sh is N42 |
-| N17 | F7 | V4b | `leg-digest*` | `worker-digest*` | script/file name, directory | HIMMEL-6643 (dir: HIMMEL-6646) | new name live 0/3 | 130 / 55 | `leg-digest[a-z-]*` |  |
-| N18 | F7 | V4b | `close-wrapped-leg.sh` | `close-wrapped-worker.sh` | script/file name | HIMMEL-6643 | new name live 0/1; 1 without a ruled name | 113 / 60 | `(?<![A-Za-z0-9-])[a-z-]*close-wrapped-leg[a-z-]*\.sh` | the CLOSE_WRAPPED_LEG_* env names are in N38 |
-| N19 | F8 | M | `console-kit (directory)` | `chief-kit` | directory | HIMMEL-6646 | new name live 0/1 | 1462 / 388 | `console-kit` | largest blast radius; rename last. The plan's symlink at the old path is dropped by the no-alias ruling |
-| N20 | F8 | T | `leg-preface*.md` | `worker-preface*.md` | file name | HIMMEL-6644 | new name live 0/5 | 180 / 48 | `leg-preface[a-z-]*(?:\.md)?` |  |
-| N21 | F8 | T | `console-template.md` | `chief-template.md` | file name | HIMMEL-6644 | new name live 0/1 | 79 / 39 | `(?<![a-z-])console-template\.md` | console-handoff-template.md has no ruled name (unruled file names) |
-| N22 | F8 | T | `leg-brief-template.md` | `worker-brief-template.md` | file name | HIMMEL-6644 | new name live 0/1 | 28 / 23 | `leg-brief-template\.md` |  |
-| N23 | F9 | V5 | `/console` | `/chief` | command | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 1/1 | 132 / 34 | `(?<![A-Za-z0-9_/.-])/console(?![A-Za-z0-9_/-])` | /supervisor-session was deleted with the /console command alias by HIMMEL-8314 (R0-5) |
-| N24 | F9 | V5 | `console.sh` | `chief.sh` | script/file name | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 1/1 | 152 / 63 | `(?<![A-Za-z0-9_-])console\.sh` |  |
-| N25 | F9 | V5 | `console-context.sh` | `chief-context.sh` | script/file name | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 1/1 | 8 / 3 | `console-context\.sh` |  |
-| N26 | F9 | V5 | `skill himmel-ops:console` | `himmel-ops:chief` | skill id | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 0/1 | 1 / 1 | `himmel-ops:console(?![A-Za-z0-9_-])` | himmel-ops:supervisor-session was deleted by HIMMEL-8314 (R0-5), like /supervisor-session |
-| N27 | F9 | V5 | `agents console-judge, console-judge-ro` | `judge, judge-ro` | id (agent) | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 2/2 | 81 / 36 | `console-judge(-ro)?` | never chief-judge* | <!-- old-term-ok: this page inventories the old names -->
-| N28 | F10 | V3 | `overnight-shift` | `afk-shift` | command, directory | HIMMEL-6647 (V3 HIMMEL-6638 Done) | new name live 1/1 | 9 / 7 | `overnight-shift` |  |
-| N29 | F10 | V3 | `overnight-mode.md` | `afk-mode.md` | file name | HIMMEL-6647 (V3 HIMMEL-6638 Done) | new name live 1/1 | 5 / 4 | `overnight-mode\.md` |  |
-| N30 | F10 | V3 | `OVERNIGHT_*, OVERNIGHT, HIMMEL_OVERNIGHT, HIMMEL_INITIATIVE_OVERNIGHT, IL_OVERNIGHT_ALL` | `AFK_*, AFK, HIMMEL_AFK, HIMMEL_INITIATIVE_AFK, IL_AFK_ALL` | env var | HIMMEL-6647 (V3 HIMMEL-6638 Done) | new name live 11/13 | 106 / 31 | `(?<![A-Za-z0-9_])[A-Z0-9_]*OVERNIGHT[A-Z0-9_]*` |  |
+| N01 | F1c | V5 | `CONSOLE_* (operator-typed and script-local)` | `CHIEF_*` | env var | the removal step (V5 Done) | new name live 59/60 | 314 / 49 | `(?<![A-Za-z0-9_])CONSOLE_(?!(?:KIT_FIXTURE\|ROLE\|VERB)(?![A-Z0-9_]))[A-Z0-9_]+` | HIMMEL_CONSOLE_* (OD-1) and the registry keeps CONSOLE_KIT_FIXTURE, CONSOLE_ROLE, CONSOLE_VERB are excluded; CONSOLE_WAIT_BANK goes to CHIEF_WAIT_USAGE and CONSOLE_WAIT_LEG_EVENT to CHIEF_WAIT_WORKER_EVENT |
+| N02 | F2 | V4a | `HIMMEL_LEG_*` | `HIMMEL_WORKER_SESSION_*` | env var | the V4a-1 slice / the V4a-2 slice | new name live 8/9 | 136 / 33 | `HIMMEL_LEG_[A-Z0-9_]+` | never HIMMEL_WORKER_* (live security marker) |
+| N03 | F2 | V4a | `HIMMEL_LEAN_LEG` | `HIMMEL_LEAN_WORKER_SESSION` | env var | the V4a-1 slice / the V4a-2 slice | new name live 1/1 | 55 / 16 | `HIMMEL_LEAN_LEG` |  |
+| N04 | F2 | V4a | `LEG_*` | `WORKER_SESSION_*` | env var | the V4a-1 slice / the V4a-2 slice | new name live 85/94 | 497 / 60 | `(?<![A-Za-z0-9_])LEG_[A-Z0-9_]+` | LEG_SESSION_ID goes to WORKER_SESSION_ID; LEG_DIGEST_CHAIN_SLACK_MIN goes to WORKER_SESSION_DIGEST_CHAIN_SLACK_MIN (the registry's name, which `leg-digest-step.sh` already reads) |
+| N05 | F2 | V4a | `HEADED_ARM_LEG_*` | `HEADED_ARM_WORKER_*` | env var | the V4a-1 slice / the V4a-2 slice | new name live 15/17 | 68 / 9 | `HEADED_ARM_LEG[A-Z0-9_]*` |  |
+| N06 | F2 | V4a | `profile ids leg-impl, leg-bus, leg-vm` | `worker-impl, worker-bus, worker-vm` | flag value | the V4a-1 slice | new name live 3/3 | 391 / 60 | `(?<![A-Za-z0-9-])leg-(impl\|bus\|vm)(?![A-Za-z0-9-])` |  |
+| N07 | F3 | V1 | `CADENCE_BANK_*` | `CADENCE_USAGE_*` | env var | the removal step (V1 Done) | new name live 13/13; 1 without a ruled name | 334 / 69 | `(?<![A-Za-z0-9_])CADENCE_BANK[A-Z0-9_]*` | the bare CADENCE_BANK has no ruled name (registry: pending-N2892); the registry's new name for CADENCE_BANK_LEG is CADENCE_USAGE_WORKER | <!-- old-term-ok: this page inventories the old names -->
+| N08 | F3 | V1 | `BANK_LIFT_*` | `USAGE_LIFT_*` | env var | the removal step (V1 Done) | new name live 6/6 | 39 / 10 | `(?<![A-Za-z0-9_])BANK_LIFT_[A-Z0-9_]*` |  |
+| N09 | F3 | V1 | `CODEX_BANK_*` | `CODEX_USAGE_*` | env var | the removal step (V1 Done) | new name live 7/7; 3 without a ruled name | 114 / 18 | `(?<![A-Za-z0-9_])CODEX_BANK_[A-Z0-9_]*` |  |
+| N10 | F3 | V1 | `CLAUDEX_BANK_*` | `CLAUDEX_USAGE_*` | env var | the removal step (V1 Done) | new name live 3/4 | 36 / 8 | `(?<![A-Za-z0-9_])CLAUDEX_BANK_[A-Z0-9_]*` |  |
+| N11 | F3 | V1 | `PARKED-BANK` | `PARKED-USAGE` | id (marker token) | the removal step (V1 Done) | new name live 1/1 | 61 / 29 | `PARKED-BANK` | marker token the tick parses; written handover docs also carry it |
+| N12 | F4 | V1 | `bank-preflight.sh, bank-lift.sh (+ bank-lift.json), bank-monitor.sh, bank-attribution.sh, bank-status*, codex-bank-probe.ts` | `usage-preflight.sh, usage-lift.sh (+ usage-lift.json), usage-monitor.sh, usage-attribution.sh, usage-status*, codex-usage-probe.ts` | script/file name, command | the removal step (V1 Done) | new name live 12/37; 32 without a ruled name | 794 / 230 | `(?<![A-Za-z0-9-])[a-z-]*bank-(?:preflight\|lift\|monitor\|attribution\|status\|probe)(?:[A-Za-z0-9-]\|\.(?=[A-Za-z0-9]))*` | a longer name that only contains one of these (`test-bank-preflight.sh`, `block-bank-lift-writes.sh`) has no ruled name unless its usage- twin exists |
+| N13 | F5 | V2 | `clear-cr-marker.sh and cr-*.sh` | `clear-review-marker.sh, review-*.sh, coderabbit-*.sh (per the registry)` | script/file name | the removal step (V2 Done) | new name live 9/9; 14 without a ruled name | 474 / 128 | `(?<![A-Za-z0-9-])(clear-)?cr-[a-z0-9-]+\.sh` | the registry names nine; every other cr-*.sh has no ruled name (see unruled file names). `scripts/cr/cr-trigger-ledger.sh` is the CI-release ledger, not the CodeRabbit one, so the registry's `cr-trigger-ledger.sh` row (the `scripts/lib/` alias) does not apply to it. AMBIGUOUS: the pattern can catch a third-party cr-*.sh; read each hit |
+| N14 | F5 | V2 | `CR_MARKER*, CLEAR_CR_MARKER_*, SETUP_CR_MARKER` | `REVIEW_MARKER*, CLEAR_REVIEW_MARKER_*, SETUP_REVIEW_MARKER` | env var | the removal step (V2 Done) | new name live 3/4 | 17 / 7 | `(?<![A-Za-z0-9_])[A-Z_]*CR_MARKER[A-Z0-9_]*` | SETUP_CR_MARKER is a test-local name; the <git-dir>/cr-pending/ dir keeps its name (OD-3) |
+| N15 | F6 | V4b | `headed-arm-leg.sh` | `headed-arm-worker.sh` | script/file name | the V4b slice | new name live 1/2; 2 without a ruled name | 360 / 140 | `(?<![A-Za-z0-9-])[a-z-]*headed-arm-leg[a-z-]*\.sh` |  |
+| N16 | F7 | V4b | `leg-identity, leg-doc-lock, leg-event, leg-jira-status, leg-pretrust, leg-transcripts, leg-graph (.sh)` | `worker-identity, worker-doc-lock, worker-event, worker-jira-status, worker-pretrust, worker-transcripts, worker-graph` | script/file name | the V4b slice | new name live 0/7; 7 without a ruled name | 268 / 107 | `(?<![A-Za-z0-9-])[a-z-]*leg-(?:identity\|doc-lock\|event\|jira-status\|pretrust\|transcripts\|graph)[a-z-]*\.sh` | only the seven helpers plan row 28-36 names; every other leg-*.sh is N42 |
+| N17 | F7 | V4b | `leg-digest*` | `worker-digest*` | script/file name, directory | the V4b slice (dir: the directory-move slice) | new name live 0/3 | 130 / 55 | `leg-digest[a-z-]*` |  |
+| N18 | F7 | V4b | `close-wrapped-leg.sh` | `close-wrapped-worker.sh` | script/file name | the V4b slice | new name live 0/1; 1 without a ruled name | 113 / 60 | `(?<![A-Za-z0-9-])[a-z-]*close-wrapped-leg[a-z-]*\.sh` | the CLOSE_WRAPPED_LEG_* env names are in N38 |
+| N19 | F8 | M | `console-kit (directory)` | `chief-kit` | directory | the directory-move slice | new name live 0/1 | 1462 / 388 | `console-kit` | largest blast radius; rename last. The plan's symlink at the old path is dropped by the no-alias ruling |
+| N20 | F8 | T | `leg-preface*.md` | `worker-preface*.md` | file name | the template slice | new name live 0/5 | 180 / 48 | `leg-preface[a-z-]*(?:\.md)?` |  |
+| N21 | F8 | T | `console-template.md` | `chief-template.md` | file name | the template slice | new name live 0/1 | 79 / 39 | `(?<![a-z-])console-template\.md` | console-handoff-template.md has no ruled name (unruled file names) |
+| N22 | F8 | T | `leg-brief-template.md` | `worker-brief-template.md` | file name | the template slice | new name live 0/1 | 28 / 23 | `leg-brief-template\.md` |  |
+| N23 | F9 | V5 | `/console` | `/chief` | command | the removal step (V5 Done) | new name live 1/1 | 132 / 34 | `(?<![A-Za-z0-9_/.-])/console(?![A-Za-z0-9_/-])` | /supervisor-session was deleted with the /console command alias by the old-alias deletion (R0-5) |
+| N24 | F9 | V5 | `console.sh` | `chief.sh` | script/file name | the removal step (V5 Done) | new name live 1/1 | 152 / 63 | `(?<![A-Za-z0-9_-])console\.sh` |  |
+| N25 | F9 | V5 | `console-context.sh` | `chief-context.sh` | script/file name | the removal step (V5 Done) | new name live 1/1 | 8 / 3 | `console-context\.sh` |  |
+| N26 | F9 | V5 | `skill himmel-ops:console` | `himmel-ops:chief` | skill id | the removal step (V5 Done) | new name live 0/1 | 1 / 1 | `himmel-ops:console(?![A-Za-z0-9_-])` | himmel-ops:supervisor-session was deleted by the old-alias deletion (R0-5), like /supervisor-session |
+| N27 | F9 | V5 | `agents console-judge, console-judge-ro` | `judge, judge-ro` | id (agent) | the removal step (V5 Done) | new name live 2/2 | 81 / 36 | `console-judge(-ro)?` | never chief-judge* | <!-- old-term-ok: this page inventories the old names -->
+| N28 | F10 | V3 | `overnight-shift` | `afk-shift` | command, directory | the removal step (V3 Done) | new name live 1/1 | 9 / 7 | `overnight-shift` |  |
+| N29 | F10 | V3 | `overnight-mode.md` | `afk-mode.md` | file name | the removal step (V3 Done) | new name live 1/1 | 5 / 4 | `overnight-mode\.md` |  |
+| N30 | F10 | V3 | `OVERNIGHT_*, OVERNIGHT, HIMMEL_OVERNIGHT, HIMMEL_INITIATIVE_OVERNIGHT, IL_OVERNIGHT_ALL` | `AFK_*, AFK, HIMMEL_AFK, HIMMEL_INITIATIVE_AFK, IL_AFK_ALL` | env var | the removal step (V3 Done) | new name live 11/13 | 106 / 31 | `(?<![A-Za-z0-9_])[A-Z0-9_]*OVERNIGHT[A-Z0-9_]*` |  |
 | N31 | F11 | - | `watchdog (auto-arm hooks only)` | `auto-relaunch in prose; ids deferred` | word in ids and prose | none (deferred) | deferred | 287 / 75 | `watchdog` | AMBIGUOUS and DEFERRED: the glossary scopes the rename to the auto-arm hooks and names no new id; a wall-clock killer is a run timeout. Per-hit read before any rename |
-| N32 | F13 | V2 | `class-sweep, missing-class-sweep` | `variant-sweep, missing-variant-sweep` | id (exit reason), message text | HIMMEL-6647 (V2 HIMMEL-6640 Done) | new name live 2/2 | 35 / 12 | `(missing-)?class-sweep` | the SWEEP ledger keyword is unchanged |
-| N33 | F14 | D | `speed bump` | `soft block` | message text | HIMMEL-6645 | new name live 1/1 | 12 / 9 | `speed bump` | text only; tests may grep it |
-| N34 | F16 | T | `tick fields legs=, legset=, bank=` | `workers=, workerset=, usage=` | id (tick field) | HIMMEL-6644 | new name live 2/3 | 203 / 42 | `(?<![A-Za-z_])(legs\|legset\|bank)=` | AMBIGUOUS: also matches shell variables named bank or legs; tails= and parked= keep their names | <!-- old-term-ok: this page inventories the old names -->
-| N35 | F17 | V4a | `hooks block-leg-askuserquestion.sh, guard-leg-wakeup.sh` | `block-worker-askuserquestion.sh, guard-worker-wakeup.sh` | script/file name (hook) | HIMMEL-7139 (settings switch), then HIMMEL-6647 (forwarders) | new name live 4/4 | 29 / 18 | `(?<![A-Za-z0-9-])[a-z-]*(block-leg-askuserquestion\|guard-leg-wakeup)\.sh` | registered in .claude/settings.json: operator edit |
-| N36 | F17 | V5 | `hooks console-compact-reinject.sh, guard-console-foreground.sh` | `chief-compact-reinject.sh, guard-chief-foreground.sh` | script/file name (hook) | HIMMEL-6647 (V5 HIMMEL-6641 Done) | new name live 0/2; 2 without a ruled name | 39 / 23 | `(?<![A-Za-z0-9-])[a-z-]*(console-compact-reinject\|guard-console-foreground)\.sh` | registered in .claude/settings.json: operator edit |
-| N37 | F3 | V1 | `other upper-case names holding BANK (script-local and test names)` | `BANK to USAGE in place (plan row 66); exact rows per the registry` | env var, script-local name | HIMMEL-6647 (V1 HIMMEL-6639 Done) | new name live 8/10; 36 without a ruled name | 494 / 94 | `(?<![A-Za-z_-])(?!(?:CADENCE\|CODEX\|CLAUDEX)_BANK\|BANK_LIFT_)(?:[A-Z_][A-Z0-9_]*)?BANK[A-Z0-9_]*` | registry rows with a concrete new name (HIMMEL_STOP_GUARD_BANK_PREFLIGHT, BANK_STATE_FILE, BANK_CACHE_FILE, BANK_SAMPLES_FILE, IMPL_GUARD_BANK_*, BOARD_BANK_LIFT) take it; the rest read pending-N2892 and take BANK to USAGE in place | <!-- old-term-ok: this page inventories the old names -->
-| N38 | F2 | V4a | `upper-case names with LEG inside (CLOSE_WRAPPED_LEG_*, RUN_LEG_*, ARM_SPLIT_LEG_*, M_LEG_*, ...)` | `pending-N2892: no ruled name` | env var, script-local name | HIMMEL-7139 | new name live 1/1; 35 without a ruled name | 169 / 27 | `(?<![A-Za-z0-9_-])(?!HIMMEL_LEG_\|HIMMEL_LEAN_LEG\|HEADED_ARM_LEG\|HIMMEL_CONSOLE\|CADENCE_USAGE_LEG\|(?:CADENCE\|CODEX\|CLAUDEX)_BANK_)(?:[A-Z_][A-Z0-9_]*)?[A-Z0-9]_LEG(?:_[A-Z0-9_]*)?(?![A-Za-z0-9_])` | plan row 66 renames script-local names in place in the owning slice; the registry has no new name yet |
-| N39 | F1c | V5 | `upper-case names with CONSOLE inside (BREAK_GLASS_CONSOLE_CMD, ...)` | `pending-N2892: no ruled name` | env var, script-local name | HIMMEL-6647 (V5 HIMMEL-6641 Done) | no ruled name for 11 | 48 / 18 | `(?<![A-Za-z0-9_-])(?!HIMMEL_CONSOLE)(?:[A-Z_][A-Z0-9_]*)?[A-Z0-9]_CONSOLE(?:_[A-Z0-9_]*)?(?![A-Za-z0-9_])` | HIMMEL_CONSOLE and HIMMEL_CONSOLE_* are kept (OD-1) |
-| N40 | F8 | M | `directories docs/handover/console-sections/, docs/handover/leg-sections/` | `chief-sections/, worker-sections/` | directory | HIMMEL-6646 | new name live 0/2 | 93 / 40 | `(console\|leg)-sections` | plan row 60 |
-| N41 | F10 | M | `directories scripts/console/, scripts/handover/console/, scripts/overnight/` | `scripts/chief/, scripts/handover/chief/, scripts/afk/` | directory | HIMMEL-6646 | new name live 0/3 | 151 / 62 | `scripts/(?:handover/)?console/\|scripts/overnight/` | plan row 61; scripts/eval/leg-digest/ is in N17 |
+| N32 | F13 | V2 | `class-sweep, missing-class-sweep` | `variant-sweep, missing-variant-sweep` | id (exit reason), message text | the removal step (V2 Done) | new name live 2/2 | 35 / 12 | `(missing-)?class-sweep` | the SWEEP ledger keyword is unchanged |
+| N33 | F14 | D | `speed bump` | `soft block` | message text | the prose slice | new name live 1/1 | 12 / 9 | `speed bump` | text only; tests may grep it |
+| N34 | F16 | T | `tick fields legs=, legset=, bank=` | `workers=, workerset=, usage=` | id (tick field) | the template slice | new name live 2/3 | 203 / 42 | `(?<![A-Za-z_])(legs\|legset\|bank)=` | AMBIGUOUS: also matches shell variables named bank or legs; tails= and parked= keep their names | <!-- old-term-ok: this page inventories the old names -->
+| N35 | F17 | V4a | `hooks block-leg-askuserquestion.sh, guard-leg-wakeup.sh` | `block-worker-askuserquestion.sh, guard-worker-wakeup.sh` | script/file name (hook) | the V4a-2 slice (settings switch), then the removal step (forwarders) | new name live 4/4 | 29 / 18 | `(?<![A-Za-z0-9-])[a-z-]*(block-leg-askuserquestion\|guard-leg-wakeup)\.sh` | registered in .claude/settings.json: operator edit |
+| N36 | F17 | V5 | `hooks console-compact-reinject.sh, guard-console-foreground.sh` | `chief-compact-reinject.sh, guard-chief-foreground.sh` | script/file name (hook) | the removal step (V5 Done) | new name live 0/2; 2 without a ruled name | 39 / 23 | `(?<![A-Za-z0-9-])[a-z-]*(console-compact-reinject\|guard-console-foreground)\.sh` | registered in .claude/settings.json: operator edit |
+| N37 | F3 | V1 | `other upper-case names holding BANK (script-local and test names)` | `BANK to USAGE in place (plan row 66); exact rows per the registry` | env var, script-local name | the removal step (V1 Done) | new name live 8/10; 36 without a ruled name | 494 / 94 | `(?<![A-Za-z_-])(?!(?:CADENCE\|CODEX\|CLAUDEX)_BANK\|BANK_LIFT_)(?:[A-Z_][A-Z0-9_]*)?BANK[A-Z0-9_]*` | registry rows with a concrete new name (HIMMEL_STOP_GUARD_BANK_PREFLIGHT, BANK_STATE_FILE, BANK_CACHE_FILE, BANK_SAMPLES_FILE, IMPL_GUARD_BANK_*, BOARD_BANK_LIFT) take it; the rest read pending-N2892 and take BANK to USAGE in place | <!-- old-term-ok: this page inventories the old names -->
+| N38 | F2 | V4a | `upper-case names with LEG inside (CLOSE_WRAPPED_LEG_*, RUN_LEG_*, ARM_SPLIT_LEG_*, M_LEG_*, ...)` | `pending-N2892: no ruled name` | env var, script-local name | the V4a-2 slice | new name live 1/1; 35 without a ruled name | 169 / 27 | `(?<![A-Za-z0-9_-])(?!HIMMEL_LEG_\|HIMMEL_LEAN_LEG\|HEADED_ARM_LEG\|HIMMEL_CONSOLE\|CADENCE_USAGE_LEG\|(?:CADENCE\|CODEX\|CLAUDEX)_BANK_)(?:[A-Z_][A-Z0-9_]*)?[A-Z0-9]_LEG(?:_[A-Z0-9_]*)?(?![A-Za-z0-9_])` | plan row 66 renames script-local names in place in the owning slice; the registry has no new name yet |
+| N39 | F1c | V5 | `upper-case names with CONSOLE inside (BREAK_GLASS_CONSOLE_CMD, ...)` | `pending-N2892: no ruled name` | env var, script-local name | the removal step (V5 Done) | no ruled name for 11 | 48 / 18 | `(?<![A-Za-z0-9_-])(?!HIMMEL_CONSOLE)(?:[A-Z_][A-Z0-9_]*)?[A-Z0-9]_CONSOLE(?:_[A-Z0-9_]*)?(?![A-Za-z0-9_])` | HIMMEL_CONSOLE and HIMMEL_CONSOLE_* are kept (OD-1) |
+| N40 | F8 | M | `directories docs/handover/console-sections/, docs/handover/leg-sections/` | `chief-sections/, worker-sections/` | directory | the directory-move slice | new name live 0/2 | 93 / 40 | `(console\|leg)-sections` | plan row 60 |
+| N41 | F10 | M | `directories scripts/console/, scripts/handover/console/, scripts/overnight/` | `scripts/chief/, scripts/handover/chief/, scripts/afk/` | directory | the directory-move slice | new name live 0/3 | 151 / 62 | `scripts/(?:handover/)?console/\|scripts/overnight/` | plan row 61; scripts/eval/leg-digest/ is in N17 |
 | N42 | F7 | - | `other leg-*.sh scripts (leg-burn, leg-pr-open, leg-resume-brief, leg-timeline, ...)` | `needs a ruling` | script/file name | none (not in the approved table) | no ruled name for 34 | 400 / 140 | `(?<![A-Za-z0-9-])[a-z-]*leg-(?!identity\|doc-lock\|event\|jira-status\|pretrust\|transcripts\|graph\|digest\|preface\|brief\|sections)[a-z0-9-]+\.sh` | not in the approved rename table; a rename needs a ruling. The `leg-burn:` PR-body line is kept (plan do-not-rename list) |
 | N43 | F9 | - | `other console-* scripts (console-wait.sh, console-budget.sh, guard-console-dispatch.sh, ...)` | `needs a ruling` | script/file name | none (not in the approved table) | no ruled name for 47 | 495 / 137 | `(?<![A-Za-z0-9-])[a-z-]*console-(?!context\.sh\|compact-reinject\|foreground\|kit\|template\|sections\|judge)[a-z0-9-]+\.(?:sh\|ts\|py\|mjs\|md)` | not in the approved rename table; a rename needs a ruling |
 | N44 | F2 | - | `fleet manifest key legs (read in scripts/config-ui/agui/fleet.ts)` | `workers` | id (JSON key) | removal release: delete the rename forwarders and read-both paths | **done**: the fallback is removed; the pattern matches nothing outside this page | 0 / 0 | `m\.legs` | the leg-to-worker prose sweep, batch M3a; the line is marked `legacy wire fallback` and allowlisted in scripts/one-shot/leg-term-allow.tsv; the removal rewrites the marked line to `const list = m.workers;` and drops the allowlist row, with the two old-key rows in scripts/config-ui/tests/agui-fleet.test.ts and the fixture scripts/config-ui/tests/fixtures/agui/fleet-old-manifest.json |
 | N45 | F2 | - | `board wire keys legs, leg_time and the per-row leg (read in scripts/config-ui/agui-web/src/board-model.ts normalizeBoard)` | `workers`, `worker_time`, `worker` | id (JSON key) | removal release: delete the rename forwarders and read-both paths | **done**: board.mjs writes the new keys and the browser reader has no fallback; the pattern matches nothing outside this page | 0 / 0 | `legs: oldWorkers\|leg: oldName\|leg_time: oldTime\|\?\? oldTime\|\?\? oldWorkers\|legs: \[\{ // legacy wire fallback\|leg: "N9001"\|leg_time: \{ unit: "min", today: \[\] \}` | the leg-to-worker prose sweep, batch M3a; board.mjs emits the old keys until its M1 flip; the removal deletes the whole normalizeBoard function (board-model.ts:39 to 52, its five marked lines are :42 to 45 and :48, and its return value reads the declarations they make) and swaps the call in Board.tsx for the plain json, deletes the three marked lines of the e2e fixture scripts/config-ui/tests/e2e/agui-fixtures.ts (:66, :67, :72, which go back to the new keys), the old-shape fixture scripts/config-ui/tests/fixtures/agui/board-old-wire.json, and the two normalizeBoard rows of scripts/config-ui/tests/agui-board-model.test.ts (:100 to 114) with `normalizeBoard` in its import (:6) |
 | N46 | F2 | - | `Jira sync label leg-blocked, its comment line [leg-sync], and the brief route query ?leg=` | `worker-blocked`, `[worker-sync]`, `?worker=` | id (Jira label, comment prefix, query parameter) | removal release: delete the rename forwarders and read-both paths | **done**: the Fleet page sends ?worker= and the old-name reads are removed; the pattern matches only one frozen PR-body fixture line outside this page | 1 / 1 | `leg-blocked\|\[leg-sync\]\|[?&]leg=` | the leg-to-worker prose sweep, batch M3b; writers emit only the new names; before the removal a one-time Jira cleanup relabels every issue still carrying `leg-blocked` to `worker-blocked` and renames its `[leg-sync]` mirror comment to `[worker-sync]`, so no old label stays behind and no issue gets a second mirror comment; the removal deletes `OLD_SYNC_LABEL` and `OLD_SYNC_TAG` with their two reads in scripts/config-ui/roadmap.ts and the `?? q.get("leg")` read in scripts/config-ui/server.ts, and the old-name rows of scripts/config-ui/tests/roadmap.test.ts (the pre-rename fixture, the pre-rename test, and the old-label cases of the sync-only-labels test) and the two `leg=` rows of scripts/config-ui/tests/health-route.test.ts; the Fleet page sender BRIEF_URL in scripts/config-ui/agui-web/src/board-model.ts, scripts/config-ui/tests/agui-board.test.ts and the `?leg=` sentence of docs/ui.md still say ?leg= until they flip, and they flip to `?worker=` BEFORE the `?? q.get("leg")` read in scripts/config-ui/server.ts is deleted, because that read is the only thing that keeps them working |
 
-Total: 46 old-name entries (N44, N45 and N46 were added by HIMMEL-8204 after the measurement), 8899 matching lines (a line that matches two entries counts in each; N44, N45 and N46 add 29 more).
+Total: 46 old-name entries (N44, N45 and N46 were added by the M3 batches after the measurement), 8899 matching lines (a line that matches two entries counts in each; N44, N45 and N46 add 29 more).
 N01 to N36 keep the numbers of the first draft; N37 to N43 were missing from it.
 
 ## Rename families and the order of the rename PRs
@@ -104,19 +104,19 @@ as a paste.
 
 | Order | PR | Names | Owner | Files to rename or edit (top paths by hit count) |
 |---|---|---|---|---|
-| 1a | afk leftovers: drop the overnight aliases | N28, N29, N30 | HIMMEL-6647 | `scripts/lib/test-rename-aliases.sh` (16); `scripts/lib/rename-aliases.tsv` (14); `scripts/hooks/test-inject-initiative.sh` (8); `docs/configuration.md` (6); `marketplace/plugins/himmel-ops/scripts/test-autonomy-mode.sh` (6); `scripts/hooks/test-jira-nudge-on-end.sh` (5) |
-| 1b | usage leftovers: drop the bank forwarders and read-both names | N07, N08, N09, N10, N11, N12, N37 | HIMMEL-6647 | `scripts/lib/test-bank-preflight.sh` (147); `scripts/lib/rename-aliases.tsv` (87); `scripts/hooks/test-block-bank-lift-writes.sh` (83); `scripts/lib/test-bank-monitor.sh` (75); `scripts/lib/usage-preflight.sh` (72); `scripts/lanes/tests/bank-status.test.mjs` (64) | <!-- old-term-ok: this page inventories the old names -->
-| 1c | review leftovers: drop the cr forwarders and read-both names | N13, N14, N32 | HIMMEL-6647 | `scripts/hooks/test-guard-pr-check-literal.sh` (83); `scripts/lib/test-rename-aliases.sh` (22); `scripts/cr/cr-round-metrics.sh` (20); `scripts/lanes/tests/settings-allow.test.mjs` (17); `scripts/cr/test-clear-cr-marker.sh` (16); `scripts/hooks/test-block-tail-pipe-on-gates.sh` (15) |
-| 1d | chief leftovers: drop the console aliases, rename the names V5 missed | N01, N23, N24, N25, N26, N27, N36, N39 | HIMMEL-6647 | `scripts/lib/test-rename-aliases.sh` (69); `scripts/lib/rename-aliases.tsv` (65); `scripts/handover/console/test-console.sh` (52); `scripts/telegram/console-route.test.ts` (39); `scripts/handover/console-kit/test-headed-arm-leg.sh` (29); `scripts/handover/console-kit/console-wait.sh` (27) | <!-- old-term-ok: this page inventories the old names -->
-| 2 | worker env and ids (V4a-2) | N02, N03, N04, N05, N06, N35, N38 | HIMMEL-7139 (HIMMEL-6642 closes with it); then HIMMEL-6647 drops the V4a-1 twins and hook forwarders | `scripts/handover/console-kit/test-headed-arm-leg.sh` (200); `scripts/lib/rename-aliases.tsv` (142); `scripts/handover/console-kit/headed-arm-leg.sh` (137); `scripts/lib/test-rename-aliases.sh` (116); `scripts/lanes/tests/plugin-profiles.test.mjs` (67); `scripts/hooks/test-guard-leg-context-handoff.sh` (48) |
-| 3 | worker scripts (V4b) | N15, N16, N17, N18 | HIMMEL-6643 | `scripts/handover/console-kit/test-headed-arm-leg.sh` (27); `scripts/handover/console-kit/headed-arm-leg.sh` (21); `scripts/handover/console-kit/close-wrapped-leg.sh` (20); `scripts/handover/console-kit/leg-digest-step.sh` (20); `docs/internals/lane-calibration.md` (18); `scripts/ci/suite-durations.tsv` (14) |
-| 4 | templates, prefaces and tick fields (T) | N20, N21, N22, N34 | HIMMEL-6644 | `scripts/handover/console-kit/test-tick.sh` (83); `scripts/testing/documented-commands.tsv` (42); `scripts/handover/test-succession-docs.sh` (30); `scripts/handover/console-kit/test-headed-arm-leg.sh` (23); `scripts/handover/console-kit/tick.sh` (17); `scripts/handover/console-kit/test-console-wait.sh` (17) |
-| 5 | docs prose and message text (D) | N33 | HIMMEL-6645 | `scripts/handover/test-retask-doc-bus.sh` (2); `scripts/hooks/guard-bus-store.sh` (2); `scripts/hooks/test-guard-bus-store.sh` (2); `docs/internals/egress-matrix.md` (1); `docs/internals/enforcement.md` (1); `docs/internals/retask-channel.md` (1) |
-| 6 | directory moves (M) | N19, N40, N41 | HIMMEL-6646 | `scripts/ci/suite-tiers.tsv` (84); `scripts/ci/suite-durations.tsv` (74); `scripts/hooks/test-block-chokepoint-env-prefix.sh` (65); `scripts/hooks/test-guard-pr-check-literal.sh` (56); `scripts/lint/swallowed-errors-baseline.txt` (49); `docs/guide/dev-graph/graph.json` (44) |
-| 7 | removal (X) | none | HIMMEL-6647 | `scripts/lib/env-alias.sh`, `scripts/lib/env_alias.py` and their tests; `scripts/lib/rename-aliases.tsv`, `scripts/lib/test-rename-aliases.sh`; this page (HIMMEL-7649 deleted the old-term lint) |
+| 1a | afk leftovers: drop the overnight aliases | N28, N29, N30 | the removal step | `scripts/lib/test-rename-aliases.sh` (16); `scripts/lib/rename-aliases.tsv` (14); `scripts/hooks/test-inject-initiative.sh` (8); `docs/configuration.md` (6); `marketplace/plugins/himmel-ops/scripts/test-autonomy-mode.sh` (6); `scripts/hooks/test-jira-nudge-on-end.sh` (5) |
+| 1b | usage leftovers: drop the bank forwarders and read-both names | N07, N08, N09, N10, N11, N12, N37 | the removal step | `scripts/lib/test-bank-preflight.sh` (147); `scripts/lib/rename-aliases.tsv` (87); `scripts/hooks/test-block-bank-lift-writes.sh` (83); `scripts/lib/test-bank-monitor.sh` (75); `scripts/lib/usage-preflight.sh` (72); `scripts/lanes/tests/bank-status.test.mjs` (64) | <!-- old-term-ok: this page inventories the old names -->
+| 1c | review leftovers: drop the cr forwarders and read-both names | N13, N14, N32 | the removal step | `scripts/hooks/test-guard-pr-check-literal.sh` (83); `scripts/lib/test-rename-aliases.sh` (22); `scripts/cr/cr-round-metrics.sh` (20); `scripts/lanes/tests/settings-allow.test.mjs` (17); `scripts/cr/test-clear-cr-marker.sh` (16); `scripts/hooks/test-block-tail-pipe-on-gates.sh` (15) |
+| 1d | chief leftovers: drop the console aliases, rename the names V5 missed | N01, N23, N24, N25, N26, N27, N36, N39 | the removal step | `scripts/lib/test-rename-aliases.sh` (69); `scripts/lib/rename-aliases.tsv` (65); `scripts/handover/console/test-console.sh` (52); `scripts/telegram/console-route.test.ts` (39); `scripts/handover/console-kit/test-headed-arm-leg.sh` (29); `scripts/handover/console-kit/console-wait.sh` (27) | <!-- old-term-ok: this page inventories the old names -->
+| 2 | worker env and ids (V4a-2) | N02, N03, N04, N05, N06, N35, N38 | the V4a-2 slice (the V4a-1 slice closes with it); then the removal step drops the V4a-1 twins and hook forwarders | `scripts/handover/console-kit/test-headed-arm-leg.sh` (200); `scripts/lib/rename-aliases.tsv` (142); `scripts/handover/console-kit/headed-arm-leg.sh` (137); `scripts/lib/test-rename-aliases.sh` (116); `scripts/lanes/tests/plugin-profiles.test.mjs` (67); `scripts/hooks/test-guard-leg-context-handoff.sh` (48) |
+| 3 | worker scripts (V4b) | N15, N16, N17, N18 | the V4b slice | `scripts/handover/console-kit/test-headed-arm-leg.sh` (27); `scripts/handover/console-kit/headed-arm-leg.sh` (21); `scripts/handover/console-kit/close-wrapped-leg.sh` (20); `scripts/handover/console-kit/leg-digest-step.sh` (20); `docs/internals/lane-calibration.md` (18); `scripts/ci/suite-durations.tsv` (14) |
+| 4 | templates, prefaces and tick fields (T) | N20, N21, N22, N34 | the template slice | `scripts/handover/console-kit/test-tick.sh` (83); `scripts/testing/documented-commands.tsv` (42); `scripts/handover/test-succession-docs.sh` (30); `scripts/handover/console-kit/test-headed-arm-leg.sh` (23); `scripts/handover/console-kit/tick.sh` (17); `scripts/handover/console-kit/test-console-wait.sh` (17) |
+| 5 | docs prose and message text (D) | N33 | the prose slice | `scripts/handover/test-retask-doc-bus.sh` (2); `scripts/hooks/guard-bus-store.sh` (2); `scripts/hooks/test-guard-bus-store.sh` (2); `docs/internals/egress-matrix.md` (1); `docs/internals/enforcement.md` (1); `docs/internals/retask-channel.md` (1) |
+| 6 | directory moves (M) | N19, N40, N41 | the directory-move slice | `scripts/ci/suite-tiers.tsv` (84); `scripts/ci/suite-durations.tsv` (74); `scripts/hooks/test-block-chokepoint-env-prefix.sh` (65); `scripts/hooks/test-guard-pr-check-literal.sh` (56); `scripts/lint/swallowed-errors-baseline.txt` (49); `docs/guide/dev-graph/graph.json` (44) |
+| 7 | removal (X) | none | the removal step | `scripts/lib/env-alias.sh`, `scripts/lib/env_alias.py` and their tests; `scripts/lib/rename-aliases.tsv`, `scripts/lib/test-rename-aliases.sh`; this page (the old-term lint is already deleted) |
 
 Notes on the order:
-1. The Done families' leftovers go first (1a to 1d, HIMMEL-6647). Their new names already work, so
+1. The Done families' leftovers go first (1a to 1d, the removal step). Their new names already work, so
    each PR only moves the remaining old-name callers to the new name and then deletes the forwarder,
    alias or read-both line; nothing waits on another slice. Within a family the caller moves and the
    forwarder deletion are one PR: deleting `bank-preflight.sh` first would break every CR script and
@@ -125,11 +125,11 @@ Notes on the order:
    1d also renames the names V5 missed (N36's two hooks, which need the settings paste, and N39).
 3. V4a-2 (2) before the worker scripts (3): the scripts read the env names, so renaming the env first
    keeps each PR's breakage to one kind. The V4a-1 twins (`leg_env_twin` in `headed-arm-leg.sh`) and
-   the N35 hook forwarders go once HIMMEL-7139 has switched `.claude/settings.json` to the new hook paths.
+   the N35 hook forwarders go once the V4a-2 slice has switched `.claude/settings.json` to the new hook paths.
    The security markers (`HIMMEL_WORKER`, `HIMMEL_CONSOLE_*`) are not renamed.
 4. Templates, prefaces and tick fields (4) after the scripts that read them (`headed-arm-worker.sh`
    reads the preface); `tick.sh` and `console-wait.sh` change the tick fields in the same PR.
-5. Directory moves (6) after HIMMEL-6296 and after every open console-kit PR merges: the path-keyed
+5. Directory moves (6) after the docs move and after every open console-kit PR merges: the path-keyed
    files (`ci-trust-paths.txt`, `.pre-commit-config.yaml`, `suite-durations.tsv`,
    `shell-lint-baseline.tsv`, the dev graph, `site/allowlist.txt`) move in the same PR. No symlink
    stays at the old path.
@@ -149,9 +149,9 @@ Notes on the order:
 | The `<git-dir>/cr-pending/` dir | Kept by OD-3. |
 | F15 (`chain`, `wave`, `ticket sequence`, `batch`) | Glossary and prose only; no fleet-sense identifier exists (`WAVE` and `FIRST_WAVE` are a lint word and a comment). |
 | F12 (`chokepoint-*`) | On hold; docs-only per the glossary. |
-| The plain-name table's prose terms (review-owed marker, finding status, variant sweep, off switch, warn-only, usage-cap auto-relaunch, soft block, revision, token, scheduled launch, shift handoff) | Prose, not identifiers; HIMMEL-6645 owns them. |
+| The plain-name table's prose terms (review-owed marker, finding status, variant sweep, off switch, warn-only, usage-cap auto-relaunch, soft block, revision, token, scheduled launch, shift handoff) | Prose, not identifiers; the prose slice owns them. |
 
-## Forwarders and aliases at old paths (HIMMEL-6647)
+## Forwarders and aliases at old paths (the removal step)
 
 Tracked files at the same sha whose own name carries an old name and whose first lines say they
 forward, alias or redirect to the new name. Each is deleted by its family's leftover PR, after the
@@ -186,7 +186,7 @@ last caller moves.
 
 ### N01 `CONSOLE_* (operator-typed and script-local)` to `CHIEF_*`
 
-Family F1c, slice V5; env var; owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 314 lines in 49 files; new name live 59/60. HIMMEL_CONSOLE_* (OD-1) and the registry keeps CONSOLE_KIT_FIXTURE, CONSOLE_ROLE, CONSOLE_VERB are excluded; CONSOLE_WAIT_BANK goes to CHIEF_WAIT_USAGE and CONSOLE_WAIT_LEG_EVENT to CHIEF_WAIT_WORKER_EVENT.
+Family F1c, slice V5; env var; owner the removal step (V5 Done); 314 lines in 49 files; new name live 59/60. HIMMEL_CONSOLE_* (OD-1) and the registry keeps CONSOLE_KIT_FIXTURE, CONSOLE_ROLE, CONSOLE_VERB are excluded; CONSOLE_WAIT_BANK goes to CHIEF_WAIT_USAGE and CONSOLE_WAIT_LEG_EVENT to CHIEF_WAIT_WORKER_EVENT.
 
 Distinct matched strings (60): `CONSOLE_ARM_FOREGROUND` to `CHIEF_ARM_FOREGROUND` (live), `CONSOLE_BUCKET` to `CHIEF_BUCKET` (live), `CONSOLE_BUS_CLI` to `CHIEF_BUS_CLI` (live), `CONSOLE_BUS_PREDECESSOR` to `CHIEF_BUS_PREDECESSOR` (live), `CONSOLE_BUS_PROFILES_MJS` to `CHIEF_BUS_PROFILES_MJS` (live), `CONSOLE_CACHE_READ_BUDGET_M` to `CHIEF_CACHE_READ_BUDGET_M` (live), `CONSOLE_CONTEXT` to `CHIEF_CONTEXT` (live), `CONSOLE_CONTEXT_` to `CHIEF_CONTEXT_` (live), `CONSOLE_CONTEXT_RECORD_DIR` to `CHIEF_CONTEXT_RECORD_DIR` (live), `CONSOLE_CONTEXT_RESOLVED_MODE` to `CHIEF_CONTEXT_RESOLVED_MODE` (live), `CONSOLE_CONTEXT_RESOLVED_SOURCE` to `CHIEF_CONTEXT_RESOLVED_SOURCE` (live), `CONSOLE_DISPATCH_DISABLE` to `CHIEF_DISPATCH_DISABLE` (live), `CONSOLE_DISPATCH_LOG` to `CHIEF_DISPATCH_LOG` (live), `CONSOLE_DISPATCH_OK` to `CHIEF_DISPATCH_OK` (live), `CONSOLE_DISPATCH_TRANSCRIPT_HEAD_LINES` to `CHIEF_DISPATCH_TRANSCRIPT_HEAD_LINES` (live), `CONSOLE_DOC` to `CHIEF_DOC` (live), `CONSOLE_ENV` to `CHIEF_ENV` (live), `CONSOLE_FG_LIST` to `CHIEF_FG_LIST` (live), `CONSOLE_FG_OK` to `CHIEF_FG_OK` (live), `CONSOLE_FILL_PERCENT` to `CHIEF_FILL_PERCENT` (live), `CONSOLE_FLAG` to `CHIEF_FLAG` (live), `CONSOLE_HEADED_ARM` to `CHIEF_HEADED_ARM` (live), `CONSOLE_LAUNCH_ENV` to `CHIEF_LAUNCH_ENV` (live), `CONSOLE_MODE` to `CHIEF_MODE` (live), `CONSOLE_MODEL` to `CHIEF_MODEL` (live), `CONSOLE_NAME` to `CHIEF_NAME` (live), `CONSOLE_NEW_KNOB` to `CHIEF_NEW_KNOB`, `CONSOLE_PAYLOAD` to `CHIEF_PAYLOAD` (live), `CONSOLE_PAYLOAD_ACTIVE` to `CHIEF_PAYLOAD_ACTIVE` (live), `CONSOLE_PRECOMPACT_DOC` to `CHIEF_PRECOMPACT_DOC` (live), `CONSOLE_PRECOMPACT_WORKDIR` to `CHIEF_PRECOMPACT_WORKDIR` (live), `CONSOLE_SESSION_NAME` to `CHIEF_SESSION_NAME` (live), `CONSOLE_TEMPLATE_DIR` to `CHIEF_TEMPLATE_DIR` (live), `CONSOLE_TRANSCRIPT` to `CHIEF_TRANSCRIPT` (live), `CONSOLE_TURN_BUDGET` to `CHIEF_TURN_BUDGET` (live), `CONSOLE_WAIT` to `CHIEF_WAIT` (live), `CONSOLE_WAIT_BANK` to `CHIEF_WAIT_USAGE` (live), `CONSOLE_WAIT_BUDGET` to `CHIEF_WAIT_BUDGET` (live), `CONSOLE_WAIT_BUDGET_TIMEOUT` to `CHIEF_WAIT_BUDGET_TIMEOUT` (live), `CONSOLE_WAIT_CLOSE` to `CHIEF_WAIT_CLOSE` (live), `CONSOLE_WAIT_CLOSE_HANGS` to `CHIEF_WAIT_CLOSE_HANGS` (live), `CONSOLE_WAIT_CLOSE_TIMEOUT` to `CHIEF_WAIT_CLOSE_TIMEOUT` (live), `CONSOLE_WAIT_DISPATCH` to `CHIEF_WAIT_DISPATCH` (live), `CONSOLE_WAIT_DISPATCH_TIMEOUT` to `CHIEF_WAIT_DISPATCH_TIMEOUT` (live), `CONSOLE_WAIT_FAIL_WAKE` to `CHIEF_WAIT_FAIL_WAKE` (live), `CONSOLE_WAIT_HANDOVER_MIN` to `CHIEF_WAIT_HANDOVER_MIN` (live), `CONSOLE_WAIT_INTERVAL` to `CHIEF_WAIT_INTERVAL` (live), `CONSOLE_WAIT_LEG_EVENT` to `CHIEF_WAIT_WORKER_EVENT` (live), `CONSOLE_WAIT_LOCK_STATUS` to `CHIEF_WAIT_LOCK_STATUS` (live), `CONSOLE_WAIT_PAGE_CMD` to `CHIEF_WAIT_PAGE_CMD` (live), `CONSOLE_WAIT_PAGE_TIMEOUT` to `CHIEF_WAIT_PAGE_TIMEOUT` (live), `CONSOLE_WAIT_POLL_SEC` to `CHIEF_WAIT_POLL_SEC` (live), `CONSOLE_WAIT_RELAY` to `CHIEF_WAIT_RELAY` (live), `CONSOLE_WAIT_SUCCESSION_SEC` to `CHIEF_WAIT_SUCCESSION_SEC` (live), `CONSOLE_WAIT_TICK` to `CHIEF_WAIT_TICK` (live), `CONSOLE_WAIT_TICK_TIMEOUT` to `CHIEF_WAIT_TICK_TIMEOUT` (live), `CONSOLE_WAIT_TRACKER` to `CHIEF_WAIT_TRACKER` (live), `CONSOLE_WAIT_TRACKER_STALE_MIN` to `CHIEF_WAIT_TRACKER_STALE_MIN` (live), `CONSOLE_WAIT_UNOWNED_REWAKE_MIN` to `CHIEF_WAIT_UNOWNED_REWAKE_MIN` (live), `CONSOLE_WORK_DIR` to `CHIEF_WORK_DIR` (live) <!-- old-term-ok: this page inventories the old names -->
 
@@ -205,7 +205,7 @@ Distinct matched strings (60): `CONSOLE_ARM_FOREGROUND` to `CHIEF_ARM_FOREGROUND
 | `scripts/handover/console-kit/console-budget.sh` | code | 6, 35, 36 |
 | `scripts/handover/console-kit/console-wait.sh` | code | 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253 |
 | `scripts/handover/console-kit/cr-disposition.sh` | code | 110 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2973.md` | fixture | 26, 27 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 26, 27 |
 | `scripts/handover/console-kit/go.sh` | code | 406 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 1165, 1177, 2278, 2280 |
 | `scripts/handover/console-kit/test-console-budget.sh` | test | 22, 57, 58, 59, 72, 73 |
@@ -243,7 +243,7 @@ Distinct matched strings (60): `CONSOLE_ARM_FOREGROUND` to `CHIEF_ARM_FOREGROUND
 
 ### N02 `HIMMEL_LEG_*` to `HIMMEL_WORKER_SESSION_*`
 
-Family F2, slice V4a; env var; owner HIMMEL-6642 / HIMMEL-7139; 136 lines in 33 files; new name live 8/9. never HIMMEL_WORKER_* (live security marker).
+Family F2, slice V4a; env var; owner the V4a-1 slice / the V4a-2 slice; 136 lines in 33 files; new name live 8/9. never HIMMEL_WORKER_* (live security marker).
 
 Distinct matched strings (9): `HIMMEL_LEG_AUTOCOMPACT` to `HIMMEL_WORKER_SESSION_AUTOCOMPACT` (live), `HIMMEL_LEG_CACHE_KEEPALIVE_SECS` to `HIMMEL_WORKER_SESSION_CACHE_KEEPALIVE_SECS`, `HIMMEL_LEG_CONTEXT_MODE` to `HIMMEL_WORKER_SESSION_CONTEXT_MODE` (live), `HIMMEL_LEG_CONTEXT_SHARE` to `HIMMEL_WORKER_SESSION_CONTEXT_SHARE` (live), `HIMMEL_LEG_DOC` to `HIMMEL_WORKER_SESSION_DOC` (live), `HIMMEL_LEG_FAILURES_LEDGER` to `HIMMEL_WORKER_SESSION_FAILURES_LEDGER` (live), `HIMMEL_LEG_ID` to `HIMMEL_WORKER_SESSION_ID` (live), `HIMMEL_LEG_MEMORY_MAX` to `HIMMEL_WORKER_SESSION_MEMORY_MAX` (live), `HIMMEL_LEG_PROFILE` to `HIMMEL_WORKER_SESSION_PROFILE` (live) <!-- old-term-ok: this page inventories the old names -->
 
@@ -285,7 +285,7 @@ Distinct matched strings (9): `HIMMEL_LEG_AUTOCOMPACT` to `HIMMEL_WORKER_SESSION
 
 ### N03 `HIMMEL_LEAN_LEG` to `HIMMEL_LEAN_WORKER_SESSION`
 
-Family F2, slice V4a; env var; owner HIMMEL-6642 / HIMMEL-7139; 55 lines in 16 files; new name live 1/1.
+Family F2, slice V4a; env var; owner the V4a-1 slice / the V4a-2 slice; 55 lines in 16 files; new name live 1/1.
 
 Distinct matched strings (1): `HIMMEL_LEAN_LEG` to `HIMMEL_LEAN_WORKER_SESSION` (live)
 
@@ -310,7 +310,7 @@ Distinct matched strings (1): `HIMMEL_LEAN_LEG` to `HIMMEL_LEAN_WORKER_SESSION` 
 
 ### N04 `LEG_*` to `WORKER_SESSION_*`
 
-Family F2, slice V4a; env var; owner HIMMEL-6642 / HIMMEL-7139; 497 lines in 60 files; new name live 85/94. LEG_SESSION_ID goes to WORKER_SESSION_ID; LEG_DIGEST_CHAIN_SLACK_MIN goes to WORKER_SESSION_DIGEST_CHAIN_SLACK_MIN (the registry's name, which `leg-digest-step.sh` already reads).
+Family F2, slice V4a; env var; owner the V4a-1 slice / the V4a-2 slice; 497 lines in 60 files; new name live 85/94. LEG_SESSION_ID goes to WORKER_SESSION_ID; LEG_DIGEST_CHAIN_SLACK_MIN goes to WORKER_SESSION_DIGEST_CHAIN_SLACK_MIN (the registry's name, which `leg-digest-step.sh` already reads).
 
 Distinct matched strings (94): `LEG_ALLOW` to `WORKER_SESSION_ALLOW` (live), `LEG_API_LANE` to `WORKER_SESSION_API_LANE` (live), `LEG_AUTOCOMPACT_AB` to `WORKER_SESSION_AUTOCOMPACT_AB` (live), `LEG_BURN` to `WORKER_SESSION_BURN` (live), `LEG_BURN_BIN` to `WORKER_SESSION_BURN_BIN` (live), `LEG_BURN_HERE` to `WORKER_SESSION_BURN_HERE` (live), `LEG_BURN_PROJECTS_DIR` to `WORKER_SESSION_BURN_PROJECTS_DIR` (live), `LEG_BURN_RAW` to `WORKER_SESSION_BURN_RAW` (live), `LEG_BURN_W_` to `WORKER_SESSION_BURN_W_` (live), `LEG_BURN_W_CACHE_CREATE` to `WORKER_SESSION_BURN_W_CACHE_CREATE` (live), `LEG_BURN_W_CACHE_READ` to `WORKER_SESSION_BURN_W_CACHE_READ` (live), `LEG_BURN_W_INPUT` to `WORKER_SESSION_BURN_W_INPUT` (live), `LEG_BURN_W_OUTPUT` to `WORKER_SESSION_BURN_W_OUTPUT` (live), `LEG_BUS_PAIR` to `WORKER_SESSION_BUS_PAIR` (live), `LEG_CALLS` to `WORKER_SESSION_CALLS` (live), `LEG_CLAUDE_BIN` to `WORKER_SESSION_CLAUDE_BIN` (live), `LEG_CONFIG_DIR` to `WORKER_SESSION_CONFIG_DIR` (live), `LEG_CONTEXT` to `WORKER_SESSION_CONTEXT` (live), `LEG_CONTEXT_HANDOFF_OK` to `WORKER_SESSION_CONTEXT_HANDOFF_OK` (live), `LEG_COST_LEDGER` to `WORKER_SESSION_COST_LEDGER` (live), `LEG_DIGEST_BIN` to `WORKER_SESSION_DIGEST_BIN` (live), `LEG_DIGEST_CHAIN_SLACK_MIN` to `WORKER_SESSION_DIGEST_CHAIN_SLACK_MIN` (live), `LEG_DIGEST_SETTLE_MAX` to `WORKER_SESSION_DIGEST_SETTLE_MAX` (live), `LEG_DIGEST_SETTLE_QUIET` to `WORKER_SESSION_DIGEST_SETTLE_QUIET` (live), `LEG_DIGEST_STATE_DIR` to `WORKER_SESSION_DIGEST_STATE_DIR` (live), `LEG_DIGEST_STEP_BIN` to `WORKER_SESSION_DIGEST_STEP_BIN` (live), `LEG_DIGEST_TIMEOUT` to `WORKER_SESSION_DIGEST_TIMEOUT` (live), `LEG_DOC` to `WORKER_SESSION_DOC` (live), `LEG_DOC_AFTER_DRYRUN` to `WORKER_SESSION_DOC_AFTER_DRYRUN` (live), `LEG_DOC_BEFORE_DRYRUN` to `WORKER_SESSION_DOC_BEFORE_DRYRUN` (live), `LEG_DONE_MARKER` to `WORKER_SESSION_DONE_MARKER` (live), `LEG_DRIFT` to `WORKER_SESSION_DRIFT` (live), `LEG_EFFORT` to `WORKER_SESSION_EFFORT` (live), `LEG_ENV_SCRUB` to `WORKER_SESSION_ENV_SCRUB` (live), `LEG_EXPLORATION_FLAG_TOKENS` to `WORKER_SESSION_EXPLORATION_FLAG_TOKENS` (live), `LEG_FAILED_MARKER` to `WORKER_SESSION_FAILED_MARKER` (live), `LEG_HEADLESS` to `WORKER_SESSION_HEADLESS` (live), `LEG_IDENTITY` to `WORKER_SESSION_IDENTITY` (live), `LEG_JIRA_CLI` to `WORKER_SESSION_JIRA_CLI` (live), `LEG_JIRA_STATUS` to `WORKER_SESSION_JIRA_STATUS` (live), `LEG_LABEL_CLASS` to `WORKER_SESSION_LABEL_CLASS` (live), `LEG_LANE` to `WORKER_SESSION_LANE` (live), `LEG_LIST` to `WORKER_SESSION_LIST` (live), `LEG_LOCKDIR` to `WORKER_SESSION_LOCKDIR`, `LEG_LOG` to `WORKER_SESSION_LOG` (live), `LEG_MEMORY_MAX` to `WORKER_SESSION_MEMORY_MAX` (live), `LEG_MODE` to `WORKER_SESSION_MODE`, `LEG_NAME` to `WORKER_SESSION_NAME` (live), `LEG_OPERATOR_SPLIT_RE` to `WORKER_SESSION_OPERATOR_SPLIT_RE` (live), `LEG_ORDER` to `WORKER_SESSION_ORDER` (live), `LEG_PAYLOAD` to `WORKER_SESSION_PAYLOAD`, `LEG_PID` to `WORKER_SESSION_PID`, `LEG_PIDS` to `WORKER_SESSION_PIDS` (live), `LEG_PREFACE` to `WORKER_SESSION_PREFACE` (live), `LEG_PRETRUST_CONFIG` to `WORKER_SESSION_PRETRUST_CONFIG` (live), `LEG_PRETRUST_HOME` to `WORKER_SESSION_PRETRUST_HOME` (live), `LEG_PRETRUST_KEY` to `WORKER_SESSION_PRETRUST_KEY` (live), `LEG_PRETRUST_LOCK_TRIES` to `WORKER_SESSION_PRETRUST_LOCK_TRIES` (live), `LEG_PROBE_UNREGISTERED` to `WORKER_SESSION_PROBE_UNREGISTERED`, `LEG_PROFILE` to `WORKER_SESSION_PROFILE` (live), `LEG_PROFILES` to `WORKER_SESSION_PROFILES` (live), `LEG_PROFILE_` to `WORKER_SESSION_PROFILE_` (live), `LEG_PROFILE_MCP_CONFIG` to `WORKER_SESSION_PROFILE_MCP_CONFIG` (live), `LEG_PROFILE_NO_SETTING_SOURCES` to `WORKER_SESSION_PROFILE_NO_SETTING_SOURCES` (live), `LEG_PROFILE_PREFACE` to `WORKER_SESSION_PROFILE_PREFACE` (live), `LEG_PROFILE_SETTINGS` to `WORKER_SESSION_PROFILE_SETTINGS` (live), `LEG_RE` to `WORKER_SESSION_RE` (live), `LEG_RELEASE_TOKEN` to `WORKER_SESSION_RELEASE_TOKEN`, `LEG_REPO` to `WORKER_SESSION_REPO` (live), `LEG_REPO_MAP` to `WORKER_SESSION_REPO_MAP` (live), `LEG_REPO_MAP_TIMEOUT` to `WORKER_SESSION_REPO_MAP_TIMEOUT` (live), `LEG_REPO_MAP_TOKENS` to `WORKER_SESSION_REPO_MAP_TOKENS` (live), `LEG_RESYNC` to `WORKER_SESSION_RESYNC` (live), `LEG_SANCTIONED` to `WORKER_SESSION_SANCTIONED` (live), `LEG_SCOPE` to `WORKER_SESSION_SCOPE` (live), `LEG_SCOPE_WARN` to `WORKER_SESSION_SCOPE_WARN` (live), `LEG_SCRATCH_OK` to `WORKER_SESSION_SCRATCH_OK` (live), `LEG_SESSION_ID` to `WORKER_SESSION_ID` (live), `LEG_SH` to `WORKER_SESSION_SH` (live), `LEG_SHIM` to `WORKER_SESSION_SHIM` (live), `LEG_SKIPPED_MARKER` to `WORKER_SESSION_SKIPPED_MARKER` (live), `LEG_SNAP_ONLY` to `WORKER_SESSION_SNAP_ONLY`, `LEG_STALE_MARK` to `WORKER_SESSION_STALE_MARK` (live), `LEG_STATUSES` to `WORKER_SESSION_STATUSES` (live), `LEG_SUPPRESS_CR_TRIGGER` to `WORKER_SESSION_SUPPRESS_CR_TRIGGER` (live), `LEG_SYSTEMD_RUN` to `WORKER_SESSION_SYSTEMD_RUN` (live), `LEG_TIMELINE_CHAIN_LEDGER` to `WORKER_SESSION_TIMELINE_CHAIN_LEDGER` (live), `LEG_TIMELINE_CR_LEDGER` to `WORKER_SESSION_TIMELINE_CR_LEDGER` (live), `LEG_TIMELINE_WORKER_CLAUDEX` to `WORKER_SESSION_TIMELINE_WORKER_CLAUDEX` (live), `LEG_TIMELINE_WORKER_GLM` to `WORKER_SESSION_TIMELINE_WORKER_GLM` (live), `LEG_TIMEOUT` to `WORKER_SESSION_TIMEOUT` (live), `LEG_TRANSCRIPT` to `WORKER_SESSION_TRANSCRIPT`, `LEG_TURN_CAP` to `WORKER_SESSION_TURN_CAP` (live), `LEG_UNSTAGED_ROW` to `WORKER_SESSION_UNSTAGED_ROW` <!-- old-term-ok: this page inventories the old names -->
 
@@ -333,8 +333,7 @@ Distinct matched strings (94): `LEG_ALLOW` to `WORKER_SESSION_ALLOW` (live), `LE
 | `scripts/handover/console-kit/append-results.sh` | code | 194 |
 | `scripts/handover/console-kit/board.mjs` | code | 642, 676, 679 |
 | `scripts/handover/console-kit/close-wrapped-leg.sh` | code | 435 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-2053-N2702-hermes-cr-gate-parity-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6476-N2804-leg-api-lane-switch-2026-10-19.md` | fixture | 7 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3, 7 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 94, 97, 171, 300, 301, 302, 303, 304, 305, 307, 379, 380, 381, 382, 383, 517, 842, 843, 1103, 1118, 1119, 1121, 1186, 1187, 1194, 1196, 1200, 1201, 1203, 1227, 1229, 1233, 1235, 1252, 1256, 1269, 1272, 1274, 1278, 1288, 1404, 1405, 1422, 1431, 1677, 1680, 1748, 1964, 2156, 2160, 2161, 2164, 2178, 2190, 2200, 2208, 2209, 2211, 2212, 2292, 2312, 2320, 2321, 2353, 2354, 2357, 2366, 2367, 2370, 2384, 2386, 2393, 2394, 2395, 2396, 2402, 2406, 2407, 2408, 2411, 2491, 2600, 2620 |
 | `scripts/handover/console-kit/leg-digest-step.sh` | code | 52, 139, 177, 178, 180, 284 |
 | `scripts/handover/console-kit/leg-jira-status.sh` | code | 85 |
@@ -378,7 +377,7 @@ Distinct matched strings (94): `LEG_ALLOW` to `WORKER_SESSION_ALLOW` (live), `LE
 
 ### N05 `HEADED_ARM_LEG_*` to `HEADED_ARM_WORKER_*`
 
-Family F2, slice V4a; env var; owner HIMMEL-6642 / HIMMEL-7139; 68 lines in 9 files; new name live 15/17.
+Family F2, slice V4a; env var; owner the V4a-1 slice / the V4a-2 slice; 68 lines in 9 files; new name live 15/17.
 
 Distinct matched strings (17): `HEADED_ARM_LEG` to `HEADED_ARM_WORKER`, `HEADED_ARM_LEG_` to `HEADED_ARM_WORKER_` (live), `HEADED_ARM_LEG_BRAND_NEW` to `HEADED_ARM_WORKER_BRAND_NEW`, `HEADED_ARM_LEG_CLAUDEX_BIN` to `HEADED_ARM_WORKER_CLAUDEX_BIN` (live), `HEADED_ARM_LEG_CLAUDE_BIN` to `HEADED_ARM_WORKER_CLAUDE_BIN` (live), `HEADED_ARM_LEG_DEEPSEEK_BIN` to `HEADED_ARM_WORKER_DEEPSEEK_BIN` (live), `HEADED_ARM_LEG_LANES_JSON` to `HEADED_ARM_WORKER_LANES_JSON` (live), `HEADED_ARM_LEG_OPENROUTER_BIN` to `HEADED_ARM_WORKER_OPENROUTER_BIN` (live), `HEADED_ARM_LEG_PREFACE` to `HEADED_ARM_WORKER_PREFACE` (live), `HEADED_ARM_LEG_PREFLIGHT` to `HEADED_ARM_WORKER_PREFLIGHT` (live), `HEADED_ARM_LEG_PROFILES` to `HEADED_ARM_WORKER_PROFILES` (live), `HEADED_ARM_LEG_REPO_MAP` to `HEADED_ARM_WORKER_REPO_MAP` (live), `HEADED_ARM_LEG_SHIM` to `HEADED_ARM_WORKER_SHIM` (live), `HEADED_ARM_LEG_SYSTEMD_RUN` to `HEADED_ARM_WORKER_SYSTEMD_RUN` (live), `HEADED_ARM_LEG_TARGET` to `HEADED_ARM_WORKER_TARGET` (live), `HEADED_ARM_LEG_VMS_JSON` to `HEADED_ARM_WORKER_VMS_JSON` (live), `HEADED_ARM_LEG_WAKER` to `HEADED_ARM_WORKER_WAKER` (live) <!-- old-term-ok: this page inventories the old names -->
 
@@ -395,7 +394,7 @@ Distinct matched strings (17): `HEADED_ARM_LEG` to `HEADED_ARM_WORKER`, `HEADED_
 
 ### N06 `profile ids leg-impl, leg-bus, leg-vm` to `worker-impl, worker-bus, worker-vm`
 
-Family F2, slice V4a; flag value; owner HIMMEL-6642; 391 lines in 60 files; new name live 3/3.
+Family F2, slice V4a; flag value; owner the V4a-1 slice; 391 lines in 60 files; new name live 3/3.
 
 Distinct matched strings (3): `leg-bus` to `worker-bus` (live), `leg-impl` to `worker-impl` (live), `leg-vm` to `worker-vm` (live)
 
@@ -412,7 +411,7 @@ Distinct matched strings (3): `leg-bus` to `worker-bus` (live), `leg-impl` to `w
 | `marketplace/plugins/himmel-bus/README.md` | docs | 58, 72 |
 | `scripts/ci/check-run-timelines/testdata/sweep-6122/run-39029239710.json` | config | 1 |
 | `scripts/ci/check-run-timelines/testdata/sweep-6122/run-39032362864.json` | config | 1 |
-| `scripts/ci/test-escape-report-fixtures/pr-HIMMEL-6957.json` | test | 1 |
+| `scripts/ci/test-escape-report-fixtures/pr-<key>.json` | test | 1 |
 | `scripts/config-ui/tests/tool-health.test.ts` | test | 209, 212, 218, 219, 220, 224, 226, 248, 252, 261, 270 |
 | `scripts/cr/pr-check-ref/00-preamble.md` | docs | 19 |
 | `scripts/eval/graphify-ab/test-graphify-ab.sh` | test | 25, 26, 43, 98 |
@@ -421,7 +420,7 @@ Distinct matched strings (3): `leg-bus` to `worker-bus` (live), `leg-impl` to `w
 | `scripts/eval/leg-digest/test-leg-digest.sh` | test | 212, 224, 225, 226, 227, 228, 229 |
 | `scripts/eval/leg-digest/test-leg-ledger.sh` | test | 194, 195, 203, 208 |
 | `scripts/handover/arm-resume.sh` | code | 401 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2928.md` | fixture | 29 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 29 |
 | `scripts/handover/console-kit/gen-briefs.py` | code | 415 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 166, 732, 786, 790, 800 |
 | `scripts/handover/console-kit/test-brief-lint.sh` | test | 106, 112, 114, 116, 119, 121, 137, 140, 143, 161 |
@@ -439,11 +438,9 @@ Distinct matched strings (3): `leg-bus` to `worker-bus` (live), `leg-impl` to `w
 | `scripts/hooks/test-inject-where-are-we.sh` | test | 16 |
 | `scripts/hooks/test-qmd-staleness-notice.sh` | test | 20 |
 | `scripts/lanes/bench/scorecard/agg-postpin.sh` | code | 21, 125 |
-| `scripts/lanes/bench/scorecard/fixtures/cohort-nscheme/cache/launch-logs/HIMMEL-9101-N901-fixture-single.log` | fixture | 1 |
-| `scripts/lanes/bench/scorecard/fixtures/cohort-nscheme/cache/launch-logs/HIMMEL-9102-N902-fixture-agree.log` | fixture | 1, 2 |
-| `scripts/lanes/bench/scorecard/fixtures/cohort-nscheme/cache/launch-logs/HIMMEL-9103-N903-fixture-ambiguous.log` | fixture | 1 |
-| `scripts/lanes/bench/scorecard/fixtures/cohort-substring/launch-logs/HIMMEL-9007-fixture-legN907-2026-09-06.log` | fixture | 1 |
-| `scripts/lanes/bench/scorecard/fixtures/cohort/launch-logs/HIMMEL-9004-fixture-legN904-2026-09-06.log` | fixture | 1 |
+| `scripts/lanes/bench/scorecard/fixtures/cohort-nscheme/cache/launch-logs/<key>.log` | fixture | 1, 2 |
+| `scripts/lanes/bench/scorecard/fixtures/cohort-substring/launch-logs/<key>.log` | fixture | 1 |
+| `scripts/lanes/bench/scorecard/fixtures/cohort/launch-logs/<key>.log` | fixture | 1 |
 | `scripts/lanes/bench/scorecard/test-scorecard.sh` | test | 53, 61, 62, 66, 67, 72, 73, 79, 80, 81, 92, 101, 106 |
 | `scripts/lanes/lane-canary.sh` | code | 140 |
 | `scripts/lanes/plugin-profiles.json` | config | 4, 50, 150, 279, 309, 322, 326, 334, 339, 351, 421 |
@@ -464,7 +461,7 @@ Distinct matched strings (3): `leg-bus` to `worker-bus` (live), `leg-impl` to `w
 
 ### N07 `CADENCE_BANK_*` to `CADENCE_USAGE_*`
 
-Family F3, slice V1; env var; owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 334 lines in 69 files; new name live 13/13; 1 without a ruled name. the bare CADENCE_BANK has no ruled name (registry: pending-N2892); the registry's new name for CADENCE_BANK_LEG is CADENCE_USAGE_WORKER. <!-- old-term-ok: this page inventories the old names -->
+Family F3, slice V1; env var; owner the removal step (V1 Done); 334 lines in 69 files; new name live 13/13; 1 without a ruled name. The bare CADENCE_BANK has no ruled name (registry: pending-N2892); the registry's new name for CADENCE_BANK_LEG is CADENCE_USAGE_WORKER. <!-- old-term-ok: this page inventories the old names -->
 
 Distinct matched strings (14): `CADENCE_BANK` (no ruled name), `CADENCE_BANK_` to `CADENCE_USAGE_` (live), `CADENCE_BANK_CACHE` to `CADENCE_USAGE_CACHE` (live), `CADENCE_BANK_CALLER_PID` to `CADENCE_USAGE_CALLER_PID` (live), `CADENCE_BANK_CODEX_TIMEOUT` to `CADENCE_USAGE_CODEX_TIMEOUT` (live), `CADENCE_BANK_LANE` to `CADENCE_USAGE_LANE` (live), `CADENCE_BANK_LAUNCH` to `CADENCE_USAGE_LAUNCH` (live), `CADENCE_BANK_LEDGER` to `CADENCE_USAGE_LEDGER` (live), `CADENCE_BANK_LEG` to `CADENCE_USAGE_WORKER` (live), `CADENCE_BANK_MAX_AGE` to `CADENCE_USAGE_MAX_AGE` (live), `CADENCE_BANK_MAX_PCT` to `CADENCE_USAGE_MAX_PCT` (live), `CADENCE_BANK_PRODUCER` to `CADENCE_USAGE_PRODUCER` (live), `CADENCE_BANK_SKIP_REFRESH` to `CADENCE_USAGE_SKIP_REFRESH` (live), `CADENCE_BANK_STATUS_CMD` to `CADENCE_USAGE_STATUS_CMD` (live)
 
@@ -542,7 +539,7 @@ Distinct matched strings (14): `CADENCE_BANK` (no ruled name), `CADENCE_BANK_` t
 
 ### N08 `BANK_LIFT_*` to `USAGE_LIFT_*`
 
-Family F3, slice V1; env var; owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 39 lines in 10 files; new name live 6/6.
+Family F3, slice V1; env var; owner the removal step (V1 Done); 39 lines in 10 files; new name live 6/6.
 
 Distinct matched strings (6): `BANK_LIFT_` to `USAGE_LIFT_` (live), `BANK_LIFT_BIN` to `USAGE_LIFT_BIN` (live), `BANK_LIFT_FILE` to `USAGE_LIFT_FILE` (live), `BANK_LIFT_REASON` to `USAGE_LIFT_REASON` (live), `BANK_LIFT_STANDING` to `USAGE_LIFT_STANDING` (live), `BANK_LIFT_STUB_OUT` to `USAGE_LIFT_STUB_OUT` (live)
 
@@ -562,7 +559,7 @@ Distinct matched strings (6): `BANK_LIFT_` to `USAGE_LIFT_` (live), `BANK_LIFT_B
 
 ### N09 `CODEX_BANK_*` to `CODEX_USAGE_*`
 
-Family F3, slice V1; env var; owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 114 lines in 18 files; new name live 7/7; 3 without a ruled name.
+Family F3, slice V1; env var; owner the removal step (V1 Done); 114 lines in 18 files; new name live 7/7; 3 without a ruled name.
 
 Distinct matched strings (10): `CODEX_BANK_` to `CODEX_USAGE_` (live), `CODEX_BANK_CACHE` to `CODEX_USAGE_CACHE` (live), `CODEX_BANK_CACHE_TTL_DEFAULT_SECONDS` (no ruled name), `CODEX_BANK_CACHE_TTL_SECONDS` to `CODEX_USAGE_CACHE_TTL_SECONDS` (live), `CODEX_BANK_PROBE_CMD` to `CODEX_USAGE_PROBE_CMD` (live), `CODEX_BANK_PROBE_REMEDY` (no ruled name), `CODEX_BANK_PROBE_TIMEOUT_MS` to `CODEX_USAGE_PROBE_TIMEOUT_MS` (live), `CODEX_BANK_REFRESH_BACKOFF_MS` to `CODEX_USAGE_REFRESH_BACKOFF_MS` (live), `CODEX_BANK_REFRESH_BOX_MS` to `CODEX_USAGE_REFRESH_BOX_MS` (live), `CODEX_BANK_TTL_DEFAULT_SECONDS` (no ruled name)
 
@@ -590,7 +587,7 @@ Distinct matched strings (10): `CODEX_BANK_` to `CODEX_USAGE_` (live), `CODEX_BA
 
 ### N10 `CLAUDEX_BANK_*` to `CLAUDEX_USAGE_*`
 
-Family F3, slice V1; env var; owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 36 lines in 8 files; new name live 3/4.
+Family F3, slice V1; env var; owner the removal step (V1 Done); 36 lines in 8 files; new name live 3/4.
 
 Distinct matched strings (4): `CLAUDEX_BANK_` to `CLAUDEX_USAGE_`, `CLAUDEX_BANK_OK` to `CLAUDEX_USAGE_OK` (live), `CLAUDEX_BANK_REFUSE_PCT` to `CLAUDEX_USAGE_REFUSE_PCT` (live), `CLAUDEX_BANK_WARN_PCT` to `CLAUDEX_USAGE_WARN_PCT` (live)
 
@@ -607,7 +604,7 @@ Distinct matched strings (4): `CLAUDEX_BANK_` to `CLAUDEX_USAGE_`, `CLAUDEX_BANK
 
 ### N11 `PARKED-BANK` to `PARKED-USAGE`
 
-Family F3, slice V1; id (marker token); owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 61 lines in 29 files; new name live 1/1. marker token the tick parses; written handover docs also carry it.
+Family F3, slice V1; id (marker token); owner the removal step (V1 Done); 61 lines in 29 files; new name live 1/1. marker token the tick parses; written handover docs also carry it.
 
 Distinct matched strings (1): `PARKED-BANK` to `PARKED-USAGE` (live)
 
@@ -645,7 +642,7 @@ Distinct matched strings (1): `PARKED-BANK` to `PARKED-USAGE` (live)
 
 ### N12 `bank-preflight.sh, bank-lift.sh (+ bank-lift.json), bank-monitor.sh, bank-attribution.sh, bank-status*, codex-bank-probe.ts` to `usage-preflight.sh, usage-lift.sh (+ usage-lift.json), usage-monitor.sh, usage-attribution.sh, usage-status*, codex-usage-probe.ts`
 
-Family F4, slice V1; script/file name, command; owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 794 lines in 230 files; new name live 12/37; 32 without a ruled name. a longer name that only contains one of these (`test-bank-preflight.sh`, `block-bank-lift-writes.sh`) has no ruled name unless its usage- twin exists.
+Family F4, slice V1; script/file name, command; owner the removal step (V1 Done); 794 lines in 230 files; new name live 12/37; 32 without a ruled name. a longer name that only contains one of these (`test-bank-preflight.sh`, `block-bank-lift-writes.sh`) has no ruled name unless its usage- twin exists.
 
 Distinct matched strings (69): `-bank-preflight` (no ruled name), `bank-attribution` to `usage-attribution`, `bank-attribution.XXXXXX` to `usage-attribution.XXXXXX`, `bank-attribution.sh` to `usage-attribution.sh` (live), `bank-lift` to `usage-lift` (live), `bank-lift-show.txt` to `usage-lift-show.txt`, `bank-lift-write` to `usage-lift-write`, `bank-lift.js` to `usage-lift.js`, `bank-lift.json` to `usage-lift.json` (live), `bank-lift.json.bak` to `usage-lift.json.bak` (live), `bank-lift.sh` to `usage-lift.sh` (live), `bank-monitor` to `usage-monitor`, `bank-monitor-test.XXXXXX` to `usage-monitor-test.XXXXXX`, `bank-monitor.sh` to `usage-monitor.sh` (live), `bank-monitor.state` to `usage-monitor.state`, `bank-preflight` to `usage-preflight` (live), `bank-preflight-admit-gate.XXXXXX` to `usage-preflight-admit-gate.XXXXXX`, `bank-preflight-dotenv-root.XXXXXX` to `usage-preflight-dotenv-root.XXXXXX`, `bank-preflight-fleet.XXXXXX` to `usage-preflight-fleet.XXXXXX`, `bank-preflight-refusal` to `usage-preflight-refusal`, `bank-preflight-stub.sh` to `usage-preflight-stub.sh`, `bank-preflight.XXXXXX` to `usage-preflight.XXXXXX`, `bank-preflight.md` to `usage-preflight.md`, `bank-preflight.sh` to `usage-preflight.sh` (live), `bank-preflighted` to `usage-preflighted`, `bank-preflights` to `usage-preflights`, `bank-status` to `usage-status` (live), `bank-status-core` to `usage-status-core`, `bank-status-core.mjs` to `usage-status-core.mjs`, `bank-status.sh` to `usage-status.sh`, `bank-status.test.mjs` to `usage-status.test.mjs`, `bank-status.ts` to `usage-status.ts` (live), `block-bank-lift-writes` (no ruled name), `block-bank-lift-writes.sh` (no ruled name), `codex-bank-probe` to `codex-usage-probe` (live), `codex-bank-probe-core.mjs` to `codex-usage-probe-core.mjs`, `codex-bank-probe-ok-` to `codex-usage-probe-ok-`, `codex-bank-probe-to-` to `codex-usage-probe-to-`, `codex-bank-probe.test.mjs` to `codex-usage-probe.test.mjs`, `codex-bank-probe.ts` to `codex-usage-probe.ts` (live), `data-bank-lift` (no ruled name), `himmel-bank-monitor-` (no ruled name), `himmel-bank-status.XXXXXX` (no ruled name), `himmel-codex-bank-probe` (no ruled name), `nbank-lift` (no ruled name), `skipped-bank-preflight.sh` (no ruled name), `test-bank-attribution-2.XXXXXX` (no ruled name), `test-bank-attribution-3.XXXXXX` (no ruled name), `test-bank-attribution-4.XXXXXX` (no ruled name), `test-bank-attribution-5.XXXXXX` (no ruled name), `test-bank-attribution-bad.XXXXXX` (no ruled name), `test-bank-attribution-top-neg.XXXXXX` (no ruled name), `test-bank-attribution.XXXXXX` (no ruled name), `test-bank-attribution.sh` (no ruled name), `test-bank-lift.sh` (no ruled name), `test-bank-monitor.sh` (no ruled name), `test-bank-preflight` (no ruled name), `test-bank-preflight-admit-gate.sh` (no ruled name), `test-bank-preflight-dead-owner` (no ruled name), `test-bank-preflight-dead-owner.sh` (no ruled name), `test-bank-preflight-dotenv-root.sh` (no ruled name), `test-bank-preflight-fleet.sh` (no ruled name), `test-bank-preflight-openrouter` (no ruled name), `test-bank-preflight-openrouter.sh` (no ruled name), `test-bank-preflight.sh` (no ruled name), `test-block-bank-lift-writes.sh` (no ruled name), `uuid-bank-monitor-DIFFERENT` (no ruled name), `uuid-bank-monitor-test` (no ruled name), `uuid-bank-preflight-test` (no ruled name)
 
@@ -743,9 +740,7 @@ Distinct matched strings (69): `-bank-preflight` (no ruled name), `bank-attribut
 | `scripts/handover/arm-resume.sh` | code | 1244, 1350, 1367 |
 | `scripts/handover/console-kit/board.mjs` | code | 577, 590, 594 |
 | `scripts/handover/console-kit/console-wait.sh` | code | 21, 128, 380 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-1625.md` | fixture | 20 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5497.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5779.md` | fixture | 29 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 20, 25, 29 |
 | `scripts/handover/console-kit/fleet.mjs` | code | 428 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 69, 70, 636, 640, 1673, 2419, 2425, 2441, 2444, 2468 |
 | `scripts/handover/console-kit/ready-check.sh` | code | 433 |
@@ -884,7 +879,7 @@ Distinct matched strings (69): `-bank-preflight` (no ruled name), `bank-attribut
 
 ### N13 `clear-cr-marker.sh and cr-*.sh` to `clear-review-marker.sh, review-*.sh, coderabbit-*.sh (per the registry)`
 
-Family F5, slice V2; script/file name; owner HIMMEL-6647 (V2 HIMMEL-6640 Done); 474 lines in 128 files; new name live 9/9; 14 without a ruled name. the registry names nine; every other cr-*.sh has no ruled name (see unruled file names). `scripts/cr/cr-trigger-ledger.sh` is the CI-release ledger, not the CodeRabbit one, so the registry's `cr-trigger-ledger.sh` row (the `scripts/lib/` alias) does not apply to it. AMBIGUOUS: the pattern can catch a third-party cr-*.sh; read each hit.
+Family F5, slice V2; script/file name; owner the removal step (V2 Done); 474 lines in 128 files; new name live 9/9; 14 without a ruled name. The registry names nine; every other cr-*.sh has no ruled name (see unruled file names). `scripts/cr/cr-trigger-ledger.sh` is the CI-release ledger, not the CodeRabbit one, so the registry's `cr-trigger-ledger.sh` row (the `scripts/lib/` alias) does not apply to it. AMBIGUOUS: the pattern can catch a third-party cr-*.sh; read each hit.
 
 Distinct matched strings (23): `clear-cr-marker.sh` to `clear-review-marker.sh` (live), `cr-available.sh` to `coderabbit-available.sh` (live), `cr-body-findings.sh` to `coderabbit-body-findings.sh` (live), `cr-context.sh` (no ruled name), `cr-default-base.sh` to `review-default-base.sh` (live), `cr-disposition.sh` (no ruled name), `cr-first-measure.sh` (no ruled name), `cr-first-release.sh` (no ruled name), `cr-high-risk-diff.sh` to `review-high-risk-diff.sh` (live), `cr-ledger-evidence.sh` to `review-ledger-evidence.sh` (live), `cr-marker.sh` (no ruled name), `cr-merge-gate.sh` to `review-merge-gate.sh` (live), `cr-merge.sh` (no ruled name), `cr-pending-audit.sh` (no ruled name), `cr-reset.sh` (no ruled name), `cr-review-freshness.sh` (no ruled name), `cr-round-metrics.sh` (no ruled name), `cr-rounds.sh` (no ruled name), `cr-scores.sh` (no ruled name), `cr-signal.sh` to `coderabbit-signal.sh` (live), `cr-trigger-ledger.sh` to `coderabbit-trigger-ledger.sh` (live), `cr-tune.sh` (no ruled name), `cr-two.sh` (no ruled name)
 
@@ -956,17 +951,8 @@ Distinct matched strings (23): `clear-cr-marker.sh` to `clear-review-marker.sh` 
 | `scripts/eval/leg-digest/fixtures/bash-errors.jsonl` | fixture | 32 |
 | `scripts/guardrails/git-env-baseline.txt` | config | 16, 17, 18 |
 | `scripts/handover/console-kit/cr-disposition.sh` | code | 2, 12, 15, 41, 42, 215 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6419-N2801-critic-cost-measure-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-1179.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2035.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-3832.md` | fixture | 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5779.md` | fixture | 26, 28, 29 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5856.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6303.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6419.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6462.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6475.md` | fixture | 29 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6490.md` | fixture | 24 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 26, 28, 29 |
 | `scripts/handover/console-kit/fixtures/dispatcher-replay/pr-files.tsv` | fixture | 2, 9, 32 |
 | `scripts/handover/console-kit/gen-briefs.py` | code | 350 |
 | `scripts/handover/console-kit/go.sh` | code | 86, 330, 335, 337 |
@@ -1021,7 +1007,7 @@ Distinct matched strings (23): `clear-cr-marker.sh` to `clear-review-marker.sh` 
 
 ### N14 `CR_MARKER*, CLEAR_CR_MARKER_*, SETUP_CR_MARKER` to `REVIEW_MARKER*, CLEAR_REVIEW_MARKER_*, SETUP_REVIEW_MARKER`
 
-Family F5, slice V2; env var; owner HIMMEL-6647 (V2 HIMMEL-6640 Done); 17 lines in 7 files; new name live 3/4. SETUP_CR_MARKER is a test-local name; the <git-dir>/cr-pending/ dir keeps its name (OD-3).
+Family F5, slice V2; env var; owner the removal step (V2 Done); 17 lines in 7 files; new name live 3/4. SETUP_CR_MARKER is a test-local name; the <git-dir>/cr-pending/ dir keeps its name (OD-3).
 
 Distinct matched strings (4): `CLEAR_CR_MARKER_BUDGET_WAIT` to `CLEAR_REVIEW_MARKER_BUDGET_WAIT` (live), `CR_MARKER_` to `REVIEW_MARKER_` (live), `CR_MARKER_LOCK_WAIT_SECONDS` to `REVIEW_MARKER_LOCK_WAIT_SECONDS` (live), `SETUP_CR_MARKER` to `SETUP_REVIEW_MARKER`
 
@@ -1037,7 +1023,7 @@ Distinct matched strings (4): `CLEAR_CR_MARKER_BUDGET_WAIT` to `CLEAR_REVIEW_MAR
 
 ### N15 `headed-arm-leg.sh` to `headed-arm-worker.sh`
 
-Family F6, slice V4b; script/file name; owner HIMMEL-6643; 360 lines in 140 files; new name live 1/2; 2 without a ruled name.
+Family F6, slice V4b; script/file name; owner the V4b slice; 360 lines in 140 files; new name live 1/2; 2 without a ruled name.
 
 Distinct matched strings (4): `headed-arm-leg-cwd.sh` to `headed-arm-worker-cwd.sh`, `headed-arm-leg.sh` to `headed-arm-worker.sh` (live), `test-headed-arm-leg-worker-env.sh` (no ruled name), `test-headed-arm-leg.sh` (no ruled name)
 
@@ -1098,11 +1084,8 @@ Distinct matched strings (4): `headed-arm-leg-cwd.sh` to `headed-arm-worker-cwd.
 | `scripts/handover/console-kit/console-wait.sh` | code | 138 |
 | `scripts/handover/console-kit/denial-ack-lib.sh` | code | 4 |
 | `scripts/handover/console-kit/denied-launch-alert.sh` | code | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-4999-N2802-vault-gitleaks-token-grammar-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6476-N2804-leg-api-lane-switch-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6118.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6119.md` | fixture | 24, 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6476.md` | fixture | 24, 26 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 25, 26 |
 | `scripts/handover/console-kit/fixtures/dispatcher-replay/pr-files.tsv` | fixture | 16, 17 |
 | `scripts/handover/console-kit/gen-briefs.py` | code | 26, 29, 84, 119, 165, 220, 382, 384, 399, 416, 501 |
 | `scripts/handover/console-kit/gen-judge-brief.py` | code | 227 |
@@ -1186,7 +1169,7 @@ Distinct matched strings (4): `headed-arm-leg-cwd.sh` to `headed-arm-worker-cwd.
 
 ### N16 `leg-identity, leg-doc-lock, leg-event, leg-jira-status, leg-pretrust, leg-transcripts, leg-graph (.sh)` to `worker-identity, worker-doc-lock, worker-event, worker-jira-status, worker-pretrust, worker-transcripts, worker-graph`
 
-Family F7, slice V4b; script/file name; owner HIMMEL-6643; 268 lines in 107 files; new name live 0/7; 7 without a ruled name. only the seven helpers plan row 28-36 names; every other leg-*.sh is N42.
+Family F7, slice V4b; script/file name; owner the V4b slice; 268 lines in 107 files; new name live 0/7; 7 without a ruled name. only the seven helpers plan row 28-36 names; every other leg-*.sh is N42.
 
 Distinct matched strings (14): `leg-doc-lock.sh` to `worker-doc-lock.sh`, `leg-event.sh` to `worker-event.sh`, `leg-graph.sh` to `worker-graph.sh`, `leg-identity.sh` to `worker-identity.sh`, `leg-jira-status.sh` to `worker-jira-status.sh`, `leg-pretrust.sh` to `worker-pretrust.sh`, `leg-transcripts.sh` to `worker-transcripts.sh`, `test-leg-doc-lock.sh` (no ruled name), `test-leg-event.sh` (no ruled name), `test-leg-graph-rationale.sh` (no ruled name), `test-leg-graph.sh` (no ruled name), `test-leg-identity.sh` (no ruled name), `test-leg-jira-status.sh` (no ruled name), `test-leg-pretrust.sh` (no ruled name)
 
@@ -1243,9 +1226,7 @@ Distinct matched strings (14): `leg-doc-lock.sh` to `worker-doc-lock.sh`, `leg-e
 | `scripts/handover/console-kit/brief-lint.sh` | code | 63, 64 |
 | `scripts/handover/console-kit/close-wrapped-leg.sh` | code | 36, 189, 191, 192, 201, 203, 204, 211, 279 |
 | `scripts/handover/console-kit/console-wait.sh` | code | 48, 843, 853 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5592.md` | fixture | 27, 28, 29 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6056.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6140.md` | fixture | 24 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 27, 28, 29 |
 | `scripts/handover/console-kit/fleet-manifest.sh` | code | 24, 51, 52 |
 | `scripts/handover/console-kit/fleet.mjs` | code | 115, 203 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 807, 814, 815, 2482, 2486, 2487, 2566, 2571 |
@@ -1302,7 +1283,7 @@ Distinct matched strings (14): `leg-doc-lock.sh` to `worker-doc-lock.sh`, `leg-e
 
 ### N17 `leg-digest*` to `worker-digest*`
 
-Family F7, slice V4b; script/file name, directory; owner HIMMEL-6643 (dir: HIMMEL-6646); 130 lines in 55 files; new name live 0/3.
+Family F7, slice V4b; script/file name, directory; owner the V4b slice (dir: the directory-move slice); 130 lines in 55 files; new name live 0/3.
 
 Distinct matched strings (3): `leg-digest` to `worker-digest`, `leg-digest-step` to `worker-digest-step`, `leg-digest-test` to `worker-digest-test`
 
@@ -1366,7 +1347,7 @@ Distinct matched strings (3): `leg-digest` to `worker-digest`, `leg-digest-step`
 
 ### N18 `close-wrapped-leg.sh` to `close-wrapped-worker.sh`
 
-Family F7, slice V4b; script/file name; owner HIMMEL-6643; 113 lines in 60 files; new name live 0/1; 1 without a ruled name. the CLOSE_WRAPPED_LEG_* env names are in N38.
+Family F7, slice V4b; script/file name; owner the V4b slice; 113 lines in 60 files; new name live 0/1; 1 without a ruled name. The CLOSE_WRAPPED_LEG_* env names are in N38.
 
 Distinct matched strings (2): `close-wrapped-leg.sh` to `close-wrapped-worker.sh`, `test-close-wrapped-leg.sh` (no ruled name)
 
@@ -1398,8 +1379,7 @@ Distinct matched strings (2): `close-wrapped-leg.sh` to `close-wrapped-worker.sh
 | `scripts/handover/console-kit/board.mjs` | code | 467, 470, 636 |
 | `scripts/handover/console-kit/close-wrapped-leg.sh` | code | 2, 10, 11, 105, 146 |
 | `scripts/handover/console-kit/console-wait.sh` | code | 39, 801, 802, 809 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5592.md` | fixture | 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6118.md` | fixture | 24 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 26 |
 | `scripts/handover/console-kit/leg-digest-step.sh` | code | 10, 14 |
 | `scripts/handover/console-kit/leg-event.sh` | code | 16, 44, 126 |
 | `scripts/handover/console-kit/leg-transcripts.sh` | code | 3, 10, 15 |
@@ -1435,7 +1415,7 @@ Distinct matched strings (2): `close-wrapped-leg.sh` to `close-wrapped-worker.sh
 
 ### N19 `console-kit (directory)` to `chief-kit`
 
-Family F8, slice M; directory; owner HIMMEL-6646; 1462 lines in 388 files; new name live 0/1. largest blast radius; rename last. The plan's symlink at the old path is dropped by the no-alias ruling.
+Family F8, slice M; directory; owner the directory-move slice; 1462 lines in 388 files; new name live 0/1. largest blast radius; rename last. The plan's symlink at the old path is dropped by the no-alias ruling.
 
 Distinct matched strings (1): `console-kit` to `chief-kit`
 
@@ -1575,54 +1555,8 @@ Distinct matched strings (1): `console-kit` to `chief-kit`
 | `scripts/handover/console-kit/compacted-check.sh` | code | 2 |
 | `scripts/handover/console-kit/cr-disposition.sh` | code | 2 |
 | `scripts/handover/console-kit/cut-tag.sh` | code | 2 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-4999-N2802-vault-gitleaks-token-grammar-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6377-N2799-cr-loop-critical-disposition-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6416-N2786-transition-stamps-version-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6476-N2804-leg-api-lane-switch-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6478-N2806-dispatcher-false-collisions-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6479-N2789-behind-main-merge-spelling-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6483-N2791-tracker-lean-sector-parity-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-3832.md` | fixture | 24, 26, 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5217.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5511.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5592.md` | fixture | 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5641.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5689.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5826.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5843.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5856.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5941.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5966.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5973.md` | fixture | 24, 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5977.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5993.md` | fixture | 24, 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6015.md` | fixture | 20, 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6104.md` | fixture | 7, 24, 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6111.md` | fixture | 7, 24, 25, 26, 28 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6114.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6115.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6118.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6119.md` | fixture | 24, 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6120.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6127.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6132.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6266.md` | fixture | 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6303.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6358.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6371.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6381.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6416.md` | fixture | 25, 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6441.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6445.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6461.md` | fixture | 24, 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6462.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6476.md` | fixture | 24, 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6478.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6479.md` | fixture | 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6483.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6484.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6485.md` | fixture | 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6487.md` | fixture | 25 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 7, 20, 24, 25, 26, 27, 28 |
 | `scripts/handover/console-kit/fixtures/dispatcher-replay/pr-files.tsv` | fixture | 9, 10, 11, 12, 13, 14, 16, 17, 26, 27, 28, 29, 44, 45, 49, 50 |
 | `scripts/handover/console-kit/fixtures/dispatcher-replay/prs.tsv` | fixture | 3, 5, 11 |
 | `scripts/handover/console-kit/fixtures/doc-reader-agreement/gen.py` | fixture | 173 |
@@ -1833,7 +1767,7 @@ Distinct matched strings (1): `console-kit` to `chief-kit`
 
 ### N20 `leg-preface*.md` to `worker-preface*.md`
 
-Family F8, slice T; file name; owner HIMMEL-6644; 180 lines in 48 files; new name live 0/5.
+Family F8, slice T; file name; owner the template slice; 180 lines in 48 files; new name live 0/5.
 
 Distinct matched strings (5): `leg-preface` to `worker-preface`, `leg-preface-` to `worker-preface-`, `leg-preface-claudex.md` to `worker-preface-claudex.md`, `leg-preface-openrouter.md` to `worker-preface-openrouter.md`, `leg-preface.md` to `worker-preface.md`
 
@@ -1860,8 +1794,7 @@ Distinct matched strings (5): `leg-preface` to `worker-preface`, `leg-preface-` 
 | `scripts/eval/qmd-quality/golden/himmel.jsonl` | code | 34, 35, 50, 51 |
 | `scripts/eval/retrieval-eval/questions.jsonl` | code | 2, 5, 6, 9, 23, 26, 27, 35, 44, 74 |
 | `scripts/graphify/test-semantic-seeds.sh` | test | 203, 204 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5966.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6358.md` | fixture | 25 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 25 |
 | `scripts/handover/console-kit/fixtures/doc-reader-agreement/gen.py` | fixture | 17 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 116, 136, 138, 139, 635, 782, 1773, 2160, 2198, 2208, 2498 |
 | `scripts/handover/console-kit/relay-batch.sh` | code | 10 |
@@ -1890,7 +1823,7 @@ Distinct matched strings (5): `leg-preface` to `worker-preface`, `leg-preface-` 
 
 ### N21 `console-template.md` to `chief-template.md`
 
-Family F8, slice T; file name; owner HIMMEL-6644; 79 lines in 39 files; new name live 0/1. console-handoff-template.md has no ruled name (unruled file names).
+Family F8, slice T; file name; owner the template slice; 79 lines in 39 files; new name live 0/1. console-handoff-template.md has no ruled name (unruled file names).
 
 Distinct matched strings (1): `console-template.md` to `chief-template.md`
 
@@ -1917,7 +1850,7 @@ Distinct matched strings (1): `console-template.md` to `chief-template.md`
 | `scripts/handover/console-kit/append-results.sh` | code | 72 |
 | `scripts/handover/console-kit/board.mjs` | code | 31 |
 | `scripts/handover/console-kit/compacted-check.sh` | code | 17, 29 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5592.md` | fixture | 25, 29 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 25, 29 |
 | `scripts/handover/console-kit/live-state.sh` | code | 15 |
 | `scripts/handover/console-kit/test-append-results.sh` | test | 126 |
 | `scripts/handover/console-kit/test-board.sh` | test | 1332, 1347, 1349 |
@@ -1938,7 +1871,7 @@ Distinct matched strings (1): `console-template.md` to `chief-template.md`
 
 ### N22 `leg-brief-template.md` to `worker-brief-template.md`
 
-Family F8, slice T; file name; owner HIMMEL-6644; 28 lines in 23 files; new name live 0/1.
+Family F8, slice T; file name; owner the template slice; 28 lines in 23 files; new name live 0/1.
 
 Distinct matched strings (1): `leg-brief-template.md` to `worker-brief-template.md`
 
@@ -1952,8 +1885,8 @@ Distinct matched strings (1): `leg-brief-template.md` to `worker-brief-template.
 | `scripts/eval/qmd-quality/golden/himmel.jsonl` | code | 48 |
 | `scripts/graphify/fixtures/rationale-graph.json` | fixture | 11 |
 | `scripts/handover/console-kit/brief-lint.sh` | code | 66 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6479-N2789-behind-main-merge-spelling-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6479.md` | fixture | 26, 27 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 26, 27 |
 | `scripts/handover/console-kit/fixtures/dispatcher-replay/pr-files.tsv` | fixture | 43 |
 | `scripts/handover/console-kit/gen-briefs.py` | code | 40 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 817 |
@@ -1970,7 +1903,7 @@ Distinct matched strings (1): `leg-brief-template.md` to `worker-brief-template.
 
 ### N23 `/console` to `/chief`
 
-Family F9, slice V5; command; owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 132 lines in 34 files; new name live 1/1. /supervisor-session was deleted with the /console command alias by HIMMEL-8314 (R0-5).
+Family F9, slice V5; command; owner the removal step (V5 Done); 132 lines in 34 files; new name live 1/1. /supervisor-session was deleted with the /console command alias by the old-alias deletion (R0-5).
 
 Distinct matched strings (1): `/console` to `/chief` (live)
 
@@ -1992,7 +1925,7 @@ Distinct matched strings (1): `/console` to `/chief` (live)
 | `marketplace/plugins/himmel-ops/scripts/test-console-cmd-resolution.sh` | test | 3 |
 | `scripts/config-ui/tests/agui-fleet.test.ts` | test | 228 |
 | `scripts/handover/console-kit/console-wait.sh` | code | 16 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2973.md` | fixture | 25 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 25 |
 | `scripts/handover/console-kit/test-tick.sh` | test | 1543, 1544, 1546, 1547 |
 | `scripts/handover/console/chief.sh` | code | 31, 135, 155, 360, 690, 724 |
 | `scripts/handover/console/test-console.sh` | test | 214, 217, 1795, 1798, 1799, 1952 |
@@ -2013,7 +1946,7 @@ Distinct matched strings (1): `/console` to `/chief` (live)
 
 ### N24 `console.sh` to `chief.sh`
 
-Family F9, slice V5; script/file name; owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 152 lines in 63 files; new name live 1/1.
+Family F9, slice V5; script/file name; owner the removal step (V5 Done); 152 lines in 63 files; new name live 1/1.
 
 Distinct matched strings (1): `console.sh` to `chief.sh` (live)
 
@@ -2037,11 +1970,8 @@ Distinct matched strings (1): `console.sh` to `chief.sh` (live)
 | `scripts/handover/console-kit/action-zero.sh` | code | 31 |
 | `scripts/handover/console-kit/board.mjs` | code | 316 |
 | `scripts/handover/console-kit/console-wait.sh` | code | 191, 1038, 1064 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-4999-N2802-vault-gitleaks-token-grammar-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2973.md` | fixture | 28 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5966.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6116.md` | fixture | 20, 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6127.md` | fixture | 24 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 20, 24, 28 |
 | `scripts/handover/console-kit/fixtures/doc-reader-agreement/gen.py` | fixture | 5 |
 | `scripts/handover/console-kit/gen-briefs.py` | code | 55, 125 |
 | `scripts/handover/console-kit/handoff-facts.sh` | code | 6 |
@@ -2085,7 +2015,7 @@ Distinct matched strings (1): `console.sh` to `chief.sh` (live)
 
 ### N25 `console-context.sh` to `chief-context.sh`
 
-Family F9, slice V5; script/file name; owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 8 lines in 3 files; new name live 1/1.
+Family F9, slice V5; script/file name; owner the removal step (V5 Done); 8 lines in 3 files; new name live 1/1.
 
 Distinct matched strings (1): `console-context.sh` to `chief-context.sh` (live)
 
@@ -2097,7 +2027,7 @@ Distinct matched strings (1): `console-context.sh` to `chief-context.sh` (live)
 
 ### N26 `skill himmel-ops:console` to `himmel-ops:chief`
 
-Family F9, slice V5; skill id; owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 1 lines in 1 files; new name live 0/1. himmel-ops:supervisor-session was deleted by HIMMEL-8314 (R0-5), like /supervisor-session.
+Family F9, slice V5; skill id; owner the removal step (V5 Done); 1 lines in 1 files; new name live 0/1. himmel-ops:supervisor-session was deleted by the old-alias deletion (R0-5), like /supervisor-session.
 
 Distinct matched strings (1): `himmel-ops:console` to `himmel-ops:chief`
 
@@ -2107,7 +2037,7 @@ Distinct matched strings (1): `himmel-ops:console` to `himmel-ops:chief`
 
 ### N27 `agents console-judge, console-judge-ro` to `judge, judge-ro`
 
-Family F9, slice V5; id (agent); owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 81 lines in 36 files; new name live 2/2. never chief-judge*. <!-- old-term-ok: this page inventories the old names -->
+Family F9, slice V5; id (agent); owner the removal step (V5 Done); 81 lines in 36 files; new name live 2/2. never chief-judge*. <!-- old-term-ok: this page inventories the old names -->
 
 Distinct matched strings (2): `console-judge` to `judge` (live), `console-judge-ro` to `judge-ro` (live)
 
@@ -2116,7 +2046,7 @@ Distinct matched strings (2): `console-judge` to `judge` (live), `console-judge-
 | `docs/internals/lane-calibration.md` | docs | 667 |
 | `docs/release/v1.1.2-notes.md` | docs | 49 |
 | `scripts/ci/test-escape-report-fixtures/jira-bugs.tsv` | test | 12 |
-| `scripts/ci/test-escape-report-fixtures/pr-HIMMEL-6957.json` | test | 1 |
+| `scripts/ci/test-escape-report-fixtures/pr-<key>.json` | test | 1 |
 | `scripts/ci/test-escape-report.sh` | test | 98 |
 | `scripts/config-ui/agui-web/src/fixture.json` | config | 21, 29, 32, 46 |
 | `scripts/config-ui/tests/tool-health.test.ts` | test | 224, 226, 242 |
@@ -2152,7 +2082,7 @@ Distinct matched strings (2): `console-judge` to `judge` (live), `console-judge-
 
 ### N28 `overnight-shift` to `afk-shift`
 
-Family F10, slice V3; command, directory; owner HIMMEL-6647 (V3 HIMMEL-6638 Done); 9 lines in 7 files; new name live 1/1.
+Family F10, slice V3; command, directory; owner the removal step (V3 Done); 9 lines in 7 files; new name live 1/1.
 
 Distinct matched strings (1): `overnight-shift` to `afk-shift` (live)
 
@@ -2168,7 +2098,7 @@ Distinct matched strings (1): `overnight-shift` to `afk-shift` (live)
 
 ### N29 `overnight-mode.md` to `afk-mode.md`
 
-Family F10, slice V3; file name; owner HIMMEL-6647 (V3 HIMMEL-6638 Done); 5 lines in 4 files; new name live 1/1.
+Family F10, slice V3; file name; owner the removal step (V3 Done); 5 lines in 4 files; new name live 1/1.
 
 Distinct matched strings (1): `overnight-mode.md` to `afk-mode.md` (live)
 
@@ -2181,7 +2111,7 @@ Distinct matched strings (1): `overnight-mode.md` to `afk-mode.md` (live)
 
 ### N30 `OVERNIGHT_*, OVERNIGHT, HIMMEL_OVERNIGHT, HIMMEL_INITIATIVE_OVERNIGHT, IL_OVERNIGHT_ALL` to `AFK_*, AFK, HIMMEL_AFK, HIMMEL_INITIATIVE_AFK, IL_AFK_ALL`
 
-Family F10, slice V3; env var; owner HIMMEL-6647 (V3 HIMMEL-6638 Done); 106 lines in 31 files; new name live 11/13.
+Family F10, slice V3; env var; owner the removal step (V3 Done); 106 lines in 31 files; new name live 11/13.
 
 Distinct matched strings (13): `HIMMEL_INITIATIVE_OVERNIGHT` to `HIMMEL_INITIATIVE_AFK` (live), `HIMMEL_OVERNIGHT` to `HIMMEL_AFK` (live), `IL_OVERNIGHT_ALL` to `IL_AFK_ALL`, `OVERNIGHT` to `AFK` (live), `OVERNIGHT_` to `AFK_` (live), `OVERNIGHT_DOC` to `AFK_DOC` (live), `OVERNIGHT_FOO` to `AFK_FOO`, `OVERNIGHT_LIMIT` to `AFK_LIMIT` (live), `OVERNIGHT_PRIORITY` to `AFK_PRIORITY` (live), `OVERNIGHT_PROJECT` to `AFK_PROJECT` (live), `OVERNIGHT_STATUS` to `AFK_STATUS` (live), `OVERNIGHT_STOP_DIR` to `AFK_STOP_DIR` (live), `_OVERNIGHT` to `_AFK` (live) <!-- old-term-ok: this page inventories the old names -->
 
@@ -2303,7 +2233,7 @@ Distinct matched strings (1): `watchdog` (no ruled name)
 
 ### N32 `class-sweep, missing-class-sweep` to `variant-sweep, missing-variant-sweep`
 
-Family F13, slice V2; id (exit reason), message text; owner HIMMEL-6647 (V2 HIMMEL-6640 Done); 35 lines in 12 files; new name live 2/2. the SWEEP ledger keyword is unchanged.
+Family F13, slice V2; id (exit reason), message text; owner the removal step (V2 Done); 35 lines in 12 files; new name live 2/2. The SWEEP ledger keyword is unchanged.
 
 Distinct matched strings (2): `class-sweep` to `variant-sweep` (live), `missing-class-sweep` to `missing-variant-sweep` (live)
 
@@ -2324,7 +2254,7 @@ Distinct matched strings (2): `class-sweep` to `variant-sweep` (live), `missing-
 
 ### N33 `speed bump` to `soft block`
 
-Family F14, slice D; message text; owner HIMMEL-6645; 12 lines in 9 files; new name live 1/1. text only; tests may grep it.
+Family F14, slice D; message text; owner the prose slice; 12 lines in 9 files; new name live 1/1. text only; tests may grep it.
 
 Distinct matched strings (1): `speed bump` to `soft block` (live)
 
@@ -2342,7 +2272,7 @@ Distinct matched strings (1): `speed bump` to `soft block` (live)
 
 ### N34 `tick fields legs=, legset=, bank=` to `workers=, workerset=, usage=`
 
-Family F16, slice T; id (tick field); owner HIMMEL-6644; 203 lines in 42 files; new name live 2/3. AMBIGUOUS: also matches shell variables named bank or legs; tails= and parked= keep their names. <!-- old-term-ok: this page inventories the old names -->
+Family F16, slice T; id (tick field); owner the template slice; 203 lines in 42 files; new name live 2/3. AMBIGUOUS: also matches shell variables named bank or legs; tails= and parked= keep their names. <!-- old-term-ok: this page inventories the old names -->
 
 Distinct matched strings (3): `bank=` to `usage=` (live), `legs=` to `workers=` (live), `legset=` to `workerset=`
 
@@ -2393,7 +2323,7 @@ Distinct matched strings (3): `bank=` to `usage=` (live), `legs=` to `workers=` 
 
 ### N35 `hooks block-leg-askuserquestion.sh, guard-leg-wakeup.sh` to `block-worker-askuserquestion.sh, guard-worker-wakeup.sh`
 
-Family F17, slice V4a; script/file name (hook); owner HIMMEL-7139 (settings switch), then HIMMEL-6647 (forwarders); 29 lines in 18 files; new name live 4/4. registered in .claude/settings.json: operator edit.
+Family F17, slice V4a; script/file name (hook); owner the V4a-2 slice (settings switch), then the removal step (forwarders); 29 lines in 18 files; new name live 4/4. registered in .claude/settings.json: operator edit.
 
 Distinct matched strings (4): `block-leg-askuserquestion.sh` to `block-worker-askuserquestion.sh` (live), `guard-leg-wakeup.sh` to `guard-worker-wakeup.sh` (live), `test-block-leg-askuserquestion.sh` to `test-block-worker-askuserquestion.sh` (live), `test-guard-leg-wakeup.sh` to `test-guard-worker-wakeup.sh` (live)
 
@@ -2420,7 +2350,7 @@ Distinct matched strings (4): `block-leg-askuserquestion.sh` to `block-worker-as
 
 ### N36 `hooks console-compact-reinject.sh, guard-console-foreground.sh` to `chief-compact-reinject.sh, guard-chief-foreground.sh`
 
-Family F17, slice V5; script/file name (hook); owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 39 lines in 23 files; new name live 0/2; 2 without a ruled name. registered in .claude/settings.json: operator edit.
+Family F17, slice V5; script/file name (hook); owner the removal step (V5 Done); 39 lines in 23 files; new name live 0/2; 2 without a ruled name. registered in .claude/settings.json: operator edit.
 
 Distinct matched strings (4): `console-compact-reinject.sh` to `chief-compact-reinject.sh`, `guard-console-foreground.sh` to `guard-chief-foreground.sh`, `test-console-compact-reinject.sh` (no ruled name), `test-guard-console-foreground.sh` (no ruled name)
 
@@ -2436,7 +2366,7 @@ Distinct matched strings (4): `console-compact-reinject.sh` to `chief-compact-re
 | `scripts/ci/fixtures/tier-replay/manifests/39397364398.txt` | fixture | 51 |
 | `scripts/ci/suite-durations.tsv` | config | 654, 669 |
 | `scripts/ci/suite-tiers.tsv` | config | 654, 669 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5973.md` | fixture | 24, 28 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 28 |
 | `scripts/handover/console-kit/long-running.txt` | config | 2 |
 | `scripts/handover/test-handover-root-dotenv.sh` | test | 95, 108 |
 | `scripts/himmelctl/lib/bypass-flags.json` | config | 63, 65, 95, 97 |
@@ -2452,7 +2382,7 @@ Distinct matched strings (4): `console-compact-reinject.sh` to `chief-compact-re
 
 ### N37 `other upper-case names holding BANK (script-local and test names)` to `BANK to USAGE in place (plan row 66); exact rows per the registry`
 
-Family F3, slice V1; env var, script-local name; owner HIMMEL-6647 (V1 HIMMEL-6639 Done); 494 lines in 94 files; new name live 8/10; 36 without a ruled name. registry rows with a concrete new name (HIMMEL_STOP_GUARD_BANK_PREFLIGHT, BANK_STATE_FILE, BANK_CACHE_FILE, BANK_SAMPLES_FILE, IMPL_GUARD_BANK_*, BOARD_BANK_LIFT) take it; the rest read pending-N2892 and take BANK to USAGE in place. <!-- old-term-ok: this page inventories the old names -->
+Family F3, slice V1; env var, script-local name; owner the removal step (V1 Done); 494 lines in 94 files; new name live 8/10; 36 without a ruled name. registry rows with a concrete new name (HIMMEL_STOP_GUARD_BANK_PREFLIGHT, BANK_STATE_FILE, BANK_CACHE_FILE, BANK_SAMPLES_FILE, IMPL_GUARD_BANK_*, BOARD_BANK_LIFT) take it; the rest read pending-N2892 and take BANK to USAGE in place. <!-- old-term-ok: this page inventories the old names -->
 
 Distinct matched strings (46): `ACTION_ZERO_BANK` (no ruled name), `ACTION_ZERO_BANK_TIMEOUT` (no ruled name), `ARM_BANK_PREFLIGHT` (no ruled name), `BANK` (no ruled name), `BANK_AFTER_RC` (no ruled name), `BANK_ATTRIBUTION_SCRIPT` (no ruled name), `BANK_BEFORE_RC` (no ruled name), `BANK_BOTH_SPENT_CMD` (no ruled name), `BANK_CACHE` (no ruled name), `BANK_CACHE_FILE` to `USAGE_MONITOR_CACHE_FILE` (live), `BANK_CHECK_EVERY` (no ruled name), `BANK_CLAUDEX_SPENT_CMD` (no ruled name), `BANK_CLAUDEX_UNKNOWN_CMD` (no ruled name), `BANK_FUNDED_CMD` (no ruled name), `BANK_GARBAGE_CMD` (no ruled name), `BANK_HANG_CMD` (no ruled name), `BANK_IDS` (no ruled name), `BANK_LINE` (no ruled name), `BANK_NOW_EPOCH` (no ruled name), `BANK_NOW_HM` (no ruled name), `BANK_PREFLIGHT` (no ruled name), `BANK_PREFLIGHT_SH` (no ruled name), `BANK_PRODUCER_LOG` (no ruled name), `BANK_SAMPLES_FILE` to `USAGE_MONITOR_SAMPLES_FILE` (live), `BANK_STATE_FILE` to `USAGE_MONITOR_STATE_FILE` (live), `BANK_STATUS` (no ruled name), `BANK_STUB_ROW_FILE` (no ruled name), `BANK_VERDICT` (no ruled name), `BOARD_BANK_LIFT` to `BOARD_USAGE_LIFT` (live), `BREAK_GLASS_BANK_CMD` (no ruled name), `CONSOLE_WAIT_BANK` to `CHIEF_WAIT_USAGE` (live), `FAKE_REPO_NO_BANK` (no ruled name), `FLEET_BANK` (no ruled name), `HANDOFF_FACTS_BANK` (no ruled name), `HIMMEL_CODEX_BANK_START` (no ruled name), `HIMMEL_STOP_GUARD_BANK_PREFLIGHT` to `HIMMEL_STOP_GUARD_USAGE_PREFLIGHT` (live), `IMPL_GUARD_BANK_BUDGET_SECS` to `IMPL_GUARD_USAGE_BUDGET_SECS` (live), `IMPL_GUARD_BANK_STATUS_CMD` to `IMPL_GUARD_USAGE_STATUS_CMD` (live), `LANE_BANK_GATE` (no ruled name), `NEW_BANK_THING` to `NEW_USAGE_THING`, `OTHER_BANK_FUNDED_MAX_PCT` (no ruled name), `PIPELINE_BANK` (no ruled name), `SKIPPED_BANK_PREFLIGHT` (no ruled name), `STUB_BANK_ROW` (no ruled name), `TICK_BANK_CACHE_FILE` (no ruled name), `_ARM_BANK_PREFLIGHT` to `_ARM_USAGE_PREFLIGHT` <!-- old-term-ok: this page inventories the old names -->
 
@@ -2553,7 +2483,7 @@ Distinct matched strings (46): `ACTION_ZERO_BANK` (no ruled name), `ACTION_ZERO_
 
 ### N38 `upper-case names with LEG inside (CLOSE_WRAPPED_LEG_*, RUN_LEG_*, ARM_SPLIT_LEG_*, M_LEG_*, ...)` to `pending-N2892: no ruled name`
 
-Family F2, slice V4a; env var, script-local name; owner HIMMEL-7139; 169 lines in 27 files; new name live 1/1; 35 without a ruled name. plan row 66 renames script-local names in place in the owning slice; the registry has no new name yet.
+Family F2, slice V4a; env var, script-local name; owner the V4a-2 slice; 169 lines in 27 files; new name live 1/1; 35 without a ruled name. plan row 66 renames script-local names in place in the owning slice; the registry has no new name yet.
 
 Distinct matched strings (36): `ARM_SPLIT_LEG_OK` (no ruled name), `ARM_SPLIT_LEG_WINDOW_SEC` (no ruled name), `BREAK_GLASS_LEG_CMD` (no ruled name), `BROKEN_GOGATE_LEG_ERR` (no ruled name), `BROKEN_GOGATE_LEG_OUT` (no ruled name), `CLOSE_WRAPPED_LEG_` (no ruled name), `CLOSE_WRAPPED_LEG_CUSTOMTITLE_HEAD` (no ruled name), `CLOSE_WRAPPED_LEG_DIGEST_TIMEOUT` (no ruled name), `CLOSE_WRAPPED_LEG_MTIME_DAYS` (no ruled name), `CLOSE_WRAPPED_LEG_PROJECTS_DIR` (no ruled name), `CLOSE_WRAPPED_LEG_PRUNE_RETRIES` (no ruled name), `CLOSE_WRAPPED_LEG_PRUNE_WAIT` (no ruled name), `CLOSE_WRAPPED_LEG_REAP_WAIT` (no ruled name), `CLOSE_WRAPPED_LEG_SESSIONS_DIR` (no ruled name), `CMDLINE_LEG` (no ruled name), `CMDLINE_LEG_LEAK` (no ruled name), `CONSOLE_WAIT_LEG_EVENT` to `CHIEF_WAIT_WORKER_EVENT` (live), `EXPECT_LEG` (no ruled name), `EXPECT_LEG_B` (no ruled name), `EXTERNAL_LEG_DOC` (no ruled name), `HANDOVER_LEG_SPLIT_OK` (no ruled name), `MODEL_FLAG_BY_LEG` (no ruled name), `M_LEG_C` (no ruled name), `M_LEG_D` (no ruled name), `M_LEG_E1` (no ruled name), `M_LEG_E2` (no ruled name), `M_LEG_F` (no ruled name), `N_LEG` (no ruled name), `RCS_LEG` (no ruled name), `REQUEST_STATE_ONLY_LEG_PACING_MS` (no ruled name), `RUN_LEG_ARGS` (no ruled name), `RUN_LEG_DEFAULT_ARGS` (no ruled name), `RUN_LEG_WRAP` (no ruled name), `SOLE_LEG` (no ruled name), `T_LEG` (no ruled name), `_ARM_FLEET_RESERVED_LEG` (no ruled name)
 
@@ -2589,7 +2519,7 @@ Distinct matched strings (36): `ARM_SPLIT_LEG_OK` (no ruled name), `ARM_SPLIT_LE
 
 ### N39 `upper-case names with CONSOLE inside (BREAK_GLASS_CONSOLE_CMD, ...)` to `pending-N2892: no ruled name`
 
-Family F1c, slice V5; env var, script-local name; owner HIMMEL-6647 (V5 HIMMEL-6641 Done); 48 lines in 18 files; no ruled name for 11. HIMMEL_CONSOLE and HIMMEL_CONSOLE_* are kept (OD-1).
+Family F1c, slice V5; env var, script-local name; owner the removal step (V5 Done); 48 lines in 18 files; no ruled name for 11. HIMMEL_CONSOLE and HIMMEL_CONSOLE_* are kept (OD-1).
 
 Distinct matched strings (11): `BREAK_GLASS_CONSOLE_CMD` (no ruled name), `BUS_CONSOLE` (no ruled name), `CACHE_HEALTH_CONSOLE` (no ruled name), `CMDLINE_CONSOLE` (no ruled name), `HO_2192_CONSOLE` (no ruled name), `MISSION_THEN_CONSOLE_MENTION_TRANSCRIPT` (no ruled name), `N_CONSOLE` (no ruled name), `PILOT_CONSOLE` (no ruled name), `PRIOR_CONSOLE` (no ruled name), `RCS_CONSOLE` (no ruled name), `RO_CONSOLE` (no ruled name)
 
@@ -2616,7 +2546,7 @@ Distinct matched strings (11): `BREAK_GLASS_CONSOLE_CMD` (no ruled name), `BUS_C
 
 ### N40 `directories docs/handover/console-sections/, docs/handover/leg-sections/` to `chief-sections/, worker-sections/`
 
-Family F8, slice M; directory; owner HIMMEL-6646; 93 lines in 40 files; new name live 0/2. plan row 60.
+Family F8, slice M; directory; owner the directory-move slice; 93 lines in 40 files; new name live 0/2. plan row 60.
 
 Distinct matched strings (2): `console-sections` to `chief-sections`, `leg-sections` to `worker-sections`
 
@@ -2639,15 +2569,8 @@ Distinct matched strings (2): `console-sections` to `chief-sections`, `leg-secti
 | `scripts/eval/qmd-quality/fixtures/golden-vocabulary.jsonl` | fixture | 11, 12 |
 | `scripts/eval/qmd-quality/golden/himmel.jsonl` | code | 36, 37, 38, 39, 40, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 193 |
 | `scripts/eval/retrieval-eval/questions.jsonl` | code | 9, 14, 17, 31, 53, 67 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6377-N2799-cr-loop-critical-disposition-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6483-N2791-tracker-lean-sector-parity-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5966.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6104.md` | fixture | 25 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6111.md` | fixture | 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6114.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6127.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6303.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6377.md` | fixture | 24 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 25, 27 |
 | `scripts/handover/console-kit/fixtures/dispatcher-replay/pr-files.tsv` | fixture | 7, 25 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 2141 |
 | `scripts/handover/console-kit/test-board.sh` | test | 1331 |
@@ -2665,7 +2588,7 @@ Distinct matched strings (2): `console-sections` to `chief-sections`, `leg-secti
 
 ### N41 `directories scripts/console/, scripts/handover/console/, scripts/overnight/` to `scripts/chief/, scripts/handover/chief/, scripts/afk/`
 
-Family F10, slice M; directory; owner HIMMEL-6646; 151 lines in 62 files; new name live 0/3. plan row 61; scripts/eval/leg-digest/ is in N17.
+Family F10, slice M; directory; owner the directory-move slice; 151 lines in 62 files; new name live 0/3. plan row 61; scripts/eval/leg-digest/ is in N17.
 
 Distinct matched strings (3): `scripts/console/` to `scripts/chief/`, `scripts/handover/console/` to `scripts/handover/chief/`, `scripts/overnight/` to `scripts/afk/`
 
@@ -2706,10 +2629,7 @@ Distinct matched strings (3): `scripts/console/` to `scripts/chief/`, `scripts/h
 | `scripts/console/test-base-status.sh` | test | 2, 565 |
 | `scripts/console/test-sweep-cr-threads.sh` | test | 2 |
 | `scripts/handover/arm-resume.sh` | code | 241, 444 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2973.md` | fixture | 28 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5966.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6116.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6127.md` | fixture | 24 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 28 |
 | `scripts/handover/console-kit/inbox-send.sh` | code | 272 |
 | `scripts/handover/console-kit/test-doc-reader-agreement.sh` | test | 178 |
 | `scripts/handover/console/chief.sh` | code | 2 |
@@ -2790,7 +2710,7 @@ Distinct matched strings (34): `block-leg-askuserquestion.sh` (no ruled name), `
 | `scripts/handover/compound-extract.sh` | code | 8, 30, 31 |
 | `scripts/handover/console-kit/append-results.sh` | code | 7 |
 | `scripts/handover/console-kit/close-wrapped-leg.sh` | code | 176, 178, 179, 252, 368, 369 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-2928.md` | fixture | 26, 27, 29 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 26, 27, 29 |
 | `scripts/handover/console-kit/fixtures/doc-reader-agreement/gen.py` | fixture | 17 |
 | `scripts/handover/console-kit/handoff-facts.sh` | code | 33, 34 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 23, 134, 1235, 1236, 1271, 1272, 1538, 1746, 1754, 2144, 2171, 2199 |
@@ -2943,14 +2863,8 @@ Distinct matched strings (47): `console-2026-10-01.md` (no ruled name), `console
 | `scripts/handover/console-kit/console-wait.sh` | code | 2, 4, 72, 135, 256, 595, 728, 734, 997 |
 | `scripts/handover/console-kit/denial-ack-lib.sh` | code | 2, 9, 17 |
 | `scripts/handover/console-kit/denied-launch-alert.sh` | code | 32 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/HIMMEL-6478-N2806-dispatcher-false-collisions-2026-10-19.md` | fixture | 3 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5511.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5592.md` | fixture | 24, 28 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5966.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-5973.md` | fixture | 25, 26 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6114.md` | fixture | 24 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6461.md` | fixture | 26, 27 |
-| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/HIMMEL-6478.md` | fixture | 25 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/legs/<key>.md` | fixture | 3 |
+| `scripts/handover/console-kit/fixtures/dispatcher-replay/mirror/HIMMEL/<key>.md` | fixture | 24, 25, 26, 27, 28 |
 | `scripts/handover/console-kit/fleet-manifest.sh` | code | 3 |
 | `scripts/handover/console-kit/headed-arm-leg.sh` | code | 906 |
 | `scripts/handover/console-kit/inbox-follow.sh` | code | 22 |
@@ -3029,7 +2943,7 @@ Distinct matched strings (47): `console-2026-10-01.md` (no ruled name), `console
 
 ### N44 `fleet manifest key legs (read in scripts/config-ui/agui/fleet.ts)` to `workers`
 
-Family F2, slice -; id (JSON key); owner HIMMEL-6647; 1 line in 1 file; new name live 1/1. HIMMEL-8204 batch M3a; the reader takes `workers` first and falls back to `legs` under `legacyNamesOn`.
+Family F2, slice -; id (JSON key); owner the removal step; 1 line in 1 file; new name live 1/1. batch M3a; the reader takes `workers` first and falls back to `legs` under `legacyNamesOn`.
 
 | File | Class | Lines |
 |---|---|---|
@@ -3037,7 +2951,7 @@ Family F2, slice -; id (JSON key); owner HIMMEL-6647; 1 line in 1 file; new name
 
 ### N45 `board wire keys legs, leg_time and the per-row leg (read in scripts/config-ui/agui-web/src/board-model.ts normalizeBoard)` to `workers`, `worker_time`, `worker`
 
-Family F2, slice -; id (JSON key); owner HIMMEL-6647; 8 lines in 2 files; new name live 1/1. HIMMEL-8204 batch M3a; `normalizeBoard` takes the new keys first and falls back to the old ones with no switch, because board.mjs emits the old keys until its M1 flip.
+Family F2, slice -; id (JSON key); owner the removal step; 8 lines in 2 files; new name live 1/1. batch M3a; `normalizeBoard` takes the new keys first and falls back to the old ones with no switch, because board.mjs emits the old keys until its M1 flip.
 
 | File | Class | Lines |
 |---|---|---|
@@ -3046,7 +2960,7 @@ Family F2, slice -; id (JSON key); owner HIMMEL-6647; 8 lines in 2 files; new na
 
 ### N46 `Jira sync label leg-blocked, its comment line [leg-sync], and the brief route query ?leg=` to `worker-blocked`, `[worker-sync]`, `?worker=`
 
-Family F2, slice -; id (Jira label, comment prefix, query parameter); owner HIMMEL-6647; 20 lines in 7 files; new name live 3/3. HIMMEL-8204 batch M3b; the Jira sync reads the old label and comment line as well as the new ones, so a ticket flagged and noted before the rename is not flagged or noted twice, and `/api/agui/brief` reads `?worker=` first and `?leg=` after it. The old reads are removed only after a one-time Jira cleanup: every issue still carrying `leg-blocked` is relabeled to `worker-blocked` and its `[leg-sync]` mirror comment renamed to `[worker-sync]`, so the removal neither leaves an old label that clearing can no longer find nor lets flagging add a second mirror comment.
+Family F2, slice -; id (Jira label, comment prefix, query parameter); owner the removal step; 20 lines in 7 files; new name live 3/3. batch M3b; the Jira sync reads the old label and comment line as well as the new ones, so a ticket flagged and noted before the rename is not flagged or noted twice, and `/api/agui/brief` reads `?worker=` first and `?leg=` after it. The old reads are removed only after a one-time Jira cleanup: every issue still carrying `leg-blocked` is relabeled to `worker-blocked` and its `[leg-sync]` mirror comment renamed to `[worker-sync]`, so the removal neither leaves an old label that clearing can no longer find nor lets flagging add a second mirror comment.
 
 | File | Class | Lines |
 |---|---|---|
@@ -3206,10 +3120,10 @@ the table.
 
 | Directory | Tracked files | Entry | Owner |
 |---|---|---|---|
-| `scripts/handover/console-kit/` | 387 | N19 | HIMMEL-6646 |
-| `docs/handover/console-sections/` | 12 | N40 | HIMMEL-6646 |
-| `docs/handover/leg-sections/` | 6 | N40 | HIMMEL-6646 |
-| `scripts/console/` | 4 | N41 | HIMMEL-6646 |
-| `scripts/handover/console/` | 6 | N41 | HIMMEL-6646 |
-| `scripts/overnight/` | 10 | N41 | HIMMEL-6646 |
-| `scripts/eval/leg-digest/` | 25 | N17 | HIMMEL-6646 |
+| `scripts/handover/console-kit/` | 387 | N19 | the directory-move slice |
+| `docs/handover/console-sections/` | 12 | N40 | the directory-move slice |
+| `docs/handover/leg-sections/` | 6 | N40 | the directory-move slice |
+| `scripts/console/` | 4 | N41 | the directory-move slice |
+| `scripts/handover/console/` | 6 | N41 | the directory-move slice |
+| `scripts/overnight/` | 10 | N41 | the directory-move slice |
+| `scripts/eval/leg-digest/` | 25 | N17 | the directory-move slice |

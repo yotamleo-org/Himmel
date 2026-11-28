@@ -61,14 +61,24 @@ markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>
 `old-term-ok`, `billed-exempt:` and `promoted-ok` markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
 doc block. There is no keep marker. A comment about behaviour forced by an external
 dependency, platform or protocol stays by carrying the link to that constraint.
-Detection is line-based: a heredoc body and a Python triple-quoted string are skipped;
-a `#` inside any other multi-line string is not tracked. A changed path git has to
+Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc
+body, a Python triple-quoted string and a shell string that spans lines (single or double
+quoted, `$'...'`, a command substitution nested inside a double-quoted string) are skipped,
+so a `#` heading in a quoted markdown block, a `#` in an embedded awk, jq or sed program and
+a `#` in a data row never count. A shell file whose quotes do not balance at its end is
+counted line by line instead, so a misread string cannot hide a comment. A `#` inside a JS
+template literal that spans lines is not tracked. A changed path git has to
 quote (a double quote, backslash or control character in its name), a classifier
 that prints no count, or a baseline row whose count is not a plain number of at most
 nine digits makes the gate exit 2 (cannot evaluate), as does any lookup or compare
 that itself fails. The paths left out are the
 whole-file rows of `scripts/lint/ticket-ref-allow.tsv` (fixtures, archives, generated
-and vendored trees).
+trees) and its `vendor` rows: verbatim upstream trees whose comments are upstream's, not
+ours (the claude-hud fork, lean-skills, the pstack skills, the i-have-adhd hooks). A
+`vendor` row leaves the new-comment gate only; the ticket-key refusal still reads the
+tree. A tree joins by a `vendor` row when `VENDORED.md` records it as copied unchanged
+apart from the listed deviations; a tree we modified freely (telegram-himmel,
+`scripts/statusline`) does not.
 
 `bash scripts/lint/check-new-comments.sh --write-baseline` rewrites the baseline from
 the working tree, and handles a root file named like an awk assignment (`a=b.sh`) as a

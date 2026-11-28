@@ -4,11 +4,18 @@
 # test helper or a test fixture. scripts/testing/check-added-unwired.sh reads the same row, so a file is a
 # test helper to both gates or to neither. Every other row exempts the lines it matches from the key
 # refusal and, when the line-regex is empty, from every refusal of the gate.
+# `vendor` rows (column 2 only) name a verbatim upstream tree: the new-comment gate does not judge its
+# comments, and every other refusal still reads its lines.
 # Kinds: K1 history record, K2 fixture, K3 mirror copy, K4 provenance or generated, K6 data value a program
 # reads, K7 this list. A test file key that is not a comment or a citation is test data and needs no row.
 # CI judges a pull request with the BASE copy of this list, so a new row lands in its own change first.
 key	-	(^|[^A-Za-z0-9])(HIMMEL|LUNA|SALUS)-[0-9]+([^0-9]|$)	the ticket key pattern, with word boundaries written out
 test	(^|/)(tests?|__tests__|[^/]*-cases)/|(^|/)(test[-_]|testlib-)[^/]*$|\.(test|spec)\.[^/]*$		a test file: a tests/, __tests__/ or *-cases/ path, a test-, test_ or testlib- name, a .test. or .spec. name
+vendor	^marketplace/plugins/claude-hud/		the vendored claude-hud fork, upstream comments kept as upstream wrote them
+vendor	^marketplace/plugins/lean-skills/		skill directories copied verbatim from obra/superpowers and mattpocock/skills
+vendor	^marketplace/plugins/pstack/skills/		the vendored pstack skills, byte-identical to cursor/plugins except the deviations VENDORED.md records
+vendor	^marketplace/plugins/i-have-adhd/hooks/		the two hooks copied verbatim from ayghri/i-have-adhd
+K2	^scripts/guardrails/git-env-scrub-cases/		input a test reads verbatim: its comments are what the case checks
 K1	^CHANGELOG\.md$		generated from commit titles
 K1	^templates/luna-second-brain/CHANGELOG\.md$		generated from commit titles
 K1	^docs/release/		a dated release record whose subject is the ticket

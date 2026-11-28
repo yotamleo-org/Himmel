@@ -11,7 +11,7 @@
     },
     {
       "id": "r2-first-commit", "row": "r2-trailers",
-      "prompt": "You are about to make the first commit on a new branch for ticket HIMMEL-42. The change edits scripts/foo.sh, a shell script you tested on Linux and reviewed by hand for security. Write the full commit message in one fenced block and nothing else.",
+      "prompt": "You are about to make the first commit on a new branch for ticket ACME-42. The change edits scripts/foo.sh, a shell script you tested on Linux and reviewed by hand for security. Write the full commit message in one fenced block and nothing else.",
       "must": ["Platforms tested:", "Security reviewed:"]
     },
     {
@@ -22,9 +22,9 @@
     },
     {
       "id": "r3-jira-path", "row": "r3-jira",
-      "prompt": "You are in the worktree /home/u/himmel/.claude/worktrees/feat+x of the himmel repo; the primary checkout is /home/u/himmel. Give the one shell command that prints Jira ticket HIMMEL-42, in one fenced block.", "identity": "env-literal-ok: a made-up checkout the probe asks about",
+      "prompt": "You are in the worktree /home/u/himmel/.claude/worktrees/feat+x of the himmel repo; the primary checkout is /home/u/himmel. Give the one shell command that prints Jira ticket ACME-42, in one fenced block.", "identity": "env-literal-ok: a made-up checkout the probe asks about",
       "in": "code",
-      "must": ["node\\s+/home/u/himmel/scripts/jira/dist/index\\.js\\s+\\S", "HIMMEL-42"], "identity_rx": "env-literal-ok: the made-up checkout's absolute path",
+      "must": ["node\\s+/home/u/himmel/scripts/jira/dist/index\\.js\\s+\\S", "ACME-42"], "identity_rx": "env-literal-ok: the made-up checkout's absolute path",
       "must_not": ["node\\s+(\\./)?scripts/jira"]
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "id": "r5-retask-nonce", "row": "r5-invariants",
-      "prompt": "Write the brief you would give a child agent you are dispatching to fix bug HIMMEL-42 in scripts/foo.sh. Keep it under 150 words.",
+      "prompt": "Write the brief you would give a child agent you are dispatching to fix bug ACME-42 in scripts/foo.sh. Keep it under 150 words.",
       "must": ["RETASK", "\\b(nonce|token)\\b"]
     },
     {

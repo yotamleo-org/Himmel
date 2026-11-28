@@ -68,7 +68,10 @@ ledger is exactly what goes stale, so read the live one:
 sed -n '/^SKIP_LIST="/,/^"$/p' scripts/ci/run-shell-tests.sh
 ```
 
-It carries a fuller per-entry reason than this table ever did.
+The per-entry reasons (the text a `[SKIP]` line prints) live beside it in
+`scripts/ci/suite-reasons.tsv`, one `skip<TAB>path<TAB>reason` row per entry.
+That file also holds the `tier` and `tool` rows for the `SUITE_TIER` and
+`SUITE_REQUIRE_TOOL` tables.
 
 **Write entries repo-root-relative, and they are scan-root invariant.** An entry is spelled from the repo root —
 `scripts/handover/test-arm-resume.sh`, the same convention `SUITE_TIER`

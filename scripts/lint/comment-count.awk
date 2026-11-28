@@ -16,10 +16,70 @@
 #   a lint suppression directive
 #   a comment carrying an http(s) link
 #   a `/** */` doc block
-# Detection is line-based: a heredoc body and a Python triple-quoted string are skipped,
-# a `#` inside any other multi-line string is not.
+# Detection is line-based, with the quoting of a shell file tracked across lines: a heredoc
+# body, a Python triple-quoted string and a shell string that spans lines (single or double
+# quoted, `$'...'`, a command substitution inside a double-quoted string) are skipped. A shell
+# file whose quotes do not balance at its end is counted line by line instead, so a misread
+# string never hides a comment. A `#` inside a JS template literal that spans lines is counted.
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
+function is_sh(p) { return p ~ /\.(sh|bash|zsh)$/ }
+
+function push(c) { stk = stk c }
+function pop() { stk = substr(stk, 1, length(stk) - 1) }
+function top() { return substr(stk, length(stk), 1) }
+function string_open(   t) { t = top(); return t == sq || t == "\"" || t == "$" }
+
+function heredoc_open(s, i,   r, e) {
+    r = substr(s, i)
+    match(r, /^<<-?[ \t]*/)
+    r = substr(r, RLENGTH + 1)
+    e = substr(r, 1, 1)
+    if (e == sq || e == "\"") {
+        e = index(substr(r, 2), e)
+        return e > 1 ? substr(r, 2, e - 1) : ""
+    }
+    sub(/^\\/, "", r)
+    if (match(r, /^[A-Za-z_][A-Za-z0-9_-]*/)) return substr(r, 1, RLENGTH)
+    return ""
+}
+
+function sh_scan(s, heredocs,   i, n, c, nx, t, tag) {
+    n = length(s)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        nx = substr(s, i + 1, 1)
+        t = top()
+        if (t == sq) { if (c == sq) pop(); continue }
+        if (c == "\\") { i++; continue }
+        if (t == "$") { if (c == sq) pop(); continue }
+        if (t == "\"") {
+            if (c == "\"") pop()
+            else if (c == "$" && nx == "(") { push("("); i++ }
+            else if (c == "$" && nx == "{") { push("{"); i++ }
+            else if (c == "`") push("`")
+            continue
+        }
+        if (c == sq || c == "\"") push(c)
+        else if (c == "$" && nx == sq) { push("$"); i++ }
+        else if (c == "$" && nx == "(") { push("("); i++ }
+        else if (c == "$" && nx == "{") { push("{"); i++ }
+        else if (c == "`") { if (t == "`") pop(); else push("`") }
+        else if (t == "(" && c == "(") push("(")
+        else if (t == "(" && c == ")") pop()
+        else if (t == "{" && c == "}") pop()
+        else if (c == "<" && nx == "<" && t != "{") {
+            if (substr(s, i + 2, 1) == "<") { i += 2; continue }
+            if (heredocs && pending == "") {
+                tag = heredoc_open(s, i)
+                if (tag != "") pending = tag
+            }
+            i++
+        }
+        else if (c == "#" && t != "{" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t;&|]/)) return i
+    }
+    return 0
+}
 
 function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
 
@@ -67,34 +127,6 @@ function kept(c,   l) {
     return 0
 }
 
-function heredoc_tag(t,   i, c, q, n, r, e, depth) {
-    n = length(t)
-    for (i = 1; i <= n; i++) {
-        c = substr(t, i, 1)
-        if (c == "\\" && q != sq) { i++; continue }
-        if (q == "\"" && c == "$" && substr(t, i + 1, 1) == "(") { q = ""; depth = 1; i++; continue }
-        if (q != "") { if (c == q) q = ""; continue }
-        if (depth && c == "(") depth++
-        if (depth && c == ")" && --depth == 0) { q = "\""; continue }
-        if (c == sq || c == "\"") { q = c; continue }
-        if (c == "#" && (i == 1 || substr(t, i - 1, 1) ~ /[ \t;&|]/)) return ""
-        if (c != "<" || substr(t, i + 1, 1) != "<") continue
-        if (substr(t, i + 2, 1) == "<") { i += 2; continue }
-        r = substr(t, i)
-        match(r, /^<<-?[ \t]*/)
-        r = substr(r, RLENGTH + 1)
-        e = substr(r, 1, 1)
-        if (e == sq || e == "\"") {
-            e = index(substr(r, 2), e)
-            return e > 1 ? substr(r, 2, e - 1) : ""
-        }
-        sub(/^\\/, "", r)
-        if (match(r, /^[A-Za-z_][A-Za-z0-9_-]*/)) return substr(r, 1, RLENGTH)
-        i++
-    }
-    return ""
-}
-
 function triple_open(s,   i, c, n, d, e) {
     n = length(s)
     for (i = 1; i <= n; i++) {
@@ -115,10 +147,10 @@ function triple_open(s,   i, c, n, d, e) {
     return ""
 }
 
-function counted(p, t,   s, i, j, js, c, code, e, rest) {
+function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
     s = ltrim(t)
     js = is_js(p)
-    if (FNR == 1 && s ~ /^#!/) return ""
+    if (lineno == 1 && s ~ /^#!/) return ""
     if (js) {
         if (blk) {
             e = index(t, "*/")
@@ -165,11 +197,23 @@ function counted(p, t,   s, i, j, js, c, code, e, rest) {
             pydoc = triple_open(code)
             if (pydoc != "") { header = 0; return "" }
         }
-        if (s ~ /^#/) {
+        if (is_sh(p)) {
+            if (!trk) stk = ""
+            instr = string_open()
+            pending = ""
+            if (!instr && s ~ /^#/) {
+                c = s
+            } else {
+                if (s != "") header = 0
+                i = sh_scan(t, !index(t, "(("))
+                if (pending != "") heredoc = pending
+                if (i == 0) return ""
+                c = substr(t, i)
+            }
+        } else if (s ~ /^#/) {
             c = s
         } else {
             if (s != "") header = 0
-            if (p !~ /\.py$/ && !index(t, "((")) heredoc = heredoc_tag(t)
             i = comment_start(t, (p ~ /\.py$/) ? "py" : "sh")
             if (i == 0) return ""
             c = substr(t, i)
@@ -186,8 +230,28 @@ function in_ranges(n,   i) {
     return 0
 }
 
-function flush() {
-    if (mode == "tree" && cur != "" && cnt > 0) printf "%s\t%d\n", cur, cnt
+function run_file(track,   k, c) {
+    header = 1; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""
+    trk = track
+    nres = 0
+    for (k = 1; k <= nbuf; k++) {
+        lineno = k
+        c = counted(cur, buf[k])
+        if (c == "") continue
+        nres++
+        resn[nres] = k; rest_[nres] = c
+    }
+}
+
+function finish_file(   k) {
+    if (cur == "") return
+    run_file(1)
+    if (stk != "") run_file(0)
+    cnt = nres
+    if (mode == "tree" && cnt > 0) printf "%s\t%d\n", cur, cnt
+    if (mode == "list")
+        for (k = 1; k <= nres; k++)
+            if (in_ranges(resn[k])) printf "%s:%d: %s\n", cur, resn[k], rest_[k]
 }
 
 BEGIN {
@@ -208,20 +272,15 @@ BEGIN {
 }
 
 FNR == 1 {
-    flush()
+    finish_file()
     cur = (mode == "tree" || path == "") ? FILENAME : path
-    cnt = 0; header = 1; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""
+    cnt = 0; nbuf = 0
 }
 
-{
-    c = counted(cur, $0)
-    if (c == "") next
-    cnt++
-    if (mode == "list" && in_ranges(FNR)) printf "%s:%d: %s\n", cur, FNR, c
-}
+{ buf[++nbuf] = $0 }
 
 END {
     if (failed) exit failed
-    flush()
+    finish_file()
     if (mode == "count") print cnt + 0
 }

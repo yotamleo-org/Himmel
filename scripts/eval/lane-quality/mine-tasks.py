@@ -197,7 +197,7 @@ def cmd_emit(a):
             print("emit: %s has no ticket text in %s" % (rec["ticket"], a.mirror), file=sys.stderr)
             rc = 1
             continue
-        tid = "real-%s-%d" % (rec["ticket"].lower(), rec["pr"])
+        tid = "real-%d" % rec["pr"]
         d = os.path.join(a.tasks_dir, tid)
         if os.path.exists(d):
             shutil.rmtree(d)
@@ -222,7 +222,7 @@ def cmd_emit(a):
         why = ("%d code file(s), %d changed lines; the hidden %s must go from failing at the base to passing,"
                " checked by %d named check(s)" % (len(rec["code"]), rec["lines"], ", ".join(rec["tests"]), len(names)))
         modes = git(a.repo, "ls-tree", rec["merge_sha"], "--", *(rec["tests"] + rec["fixtures"])).splitlines()
-        task = {"id": tid, "ticket": rec["ticket"], "pr": rec["pr"], "merge_sha": rec["merge_sha"],
+        task = {"id": tid, "pr": rec["pr"], "merge_sha": rec["merge_sha"],
                 "base_sha": rec["base_sha"], "set": a.set, "source": rec["source"], "why_hard": why,
                 "tests": rec["tests"], "fixtures": rec["fixtures"],
                 "exec": sorted(l.split("\t", 1)[1] for l in modes if l.startswith("100755 ")),
