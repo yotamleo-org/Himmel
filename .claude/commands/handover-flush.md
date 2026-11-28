@@ -1,6 +1,6 @@
 ---
 description: Session-end sweep across handover/* branches.
-argument-hint: [--dry-run] [--cleanup] [--no-pr-open]
+argument-hint: "[--dry-run] [--cleanup] [--no-pr-open]"
 ---
 
 Walks every local `handover/*` branch in the resolved handover repo

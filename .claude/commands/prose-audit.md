@@ -1,6 +1,6 @@
 ---
 description: Find prose to turn into script calls.
-argument-hint: [--flagged-only] [--json]
+argument-hint: "[--flagged-only] [--json]"
 ---
 
 Command and skill files load into context on EVERY invocation. Mechanical
