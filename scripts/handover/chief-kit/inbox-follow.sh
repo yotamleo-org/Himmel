@@ -17,9 +17,6 @@
 # the cursor, then follows live, and the cursor advances after each emitted line.
 # Nothing is lost, and a re-arm replays nothing.
 #
-# A delivered `[telegram …]` line whose words point both ways is followed by its
-# READ-BACK-OWED line (reply-readback.sh scan), before the cursor moves past it.
-#
 # --once drains the unread tail and exits (no live follow).
 # --peek delivers nothing and leaves the cursor alone: rc 0 when a complete
 # unread line is waiting, rc 1 when not, rc 3 when the inbox cannot be read (chief-wait.sh prints its

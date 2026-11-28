@@ -9,29 +9,10 @@
 #   reply-readback.sh check <inbox>...               rc 3 naming each open mark on stderr, rc 0 when none
 #   reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
 #
-# Exit: 0 ok (classify: mixed); 1 classify: not mixed, scan: the mark could not be recorded
-# (its READ-BACK-OWED line still prints) or that line could not be printed, open: the mark file cannot be read, confirm: no
-# open mark <n> or the confirmation cannot be written; 2 usage; 3 check: a mark is open or
-# its file cannot be read.
-#
-# Mixed: the reply opens with a yes or no word and then carries a '?', or goes on
-# with a word that argues the other way (after a yes: no, not, a n't word, should,
-# instead, but, rather, "we said" and the like; after a no: a yes word, should,
-# instead, but, rather, "we said" and the like). "Yes we should verify as part of
-# completion of the work" (2026-11-28, meant as no) is mixed. A reply that does not
-# open with yes or no ("1 yes 2 no", "recommended") is not. A false mark costs one
-# read-back line and a miss costs a wrong signature, so the word lists are wide.
-#
-# inbox-follow.sh scans each telegram line it delivers, so the mark rides on the
-# chief's WAKE telegram block. Marks live in <inbox>.readback, tab-separated rows:
-#   mark <n> <inbox offset> <ask> <reply>
-#   confirm <n> <UTC stamp> <words>
-# <ask> is the line's answers= id, else ambiguous:<ids>, else reply_to:<message id>,
-# else unbound. One follower per inbox writes marks, so <n> is the mark count + 1.
-# check is the gate a helper that acts on an operator answer calls: rc 3 while any
-# mark of the inboxes it is given is open (an unreadable mark file counts as open).
-#
-# Bash 3.2-compatible.
+# Exit: 0 ok (classify: mixed); 1 classify: not mixed, scan: the mark could not be
+# recorded (its READ-BACK-OWED line still prints) or that line could not be printed,
+# open: the mark file cannot be read, confirm: no open mark <n> or the confirmation
+# cannot be written; 2 usage; 3 check: a mark is open or its file cannot be read.
 set -u
 LC_ALL=C
 export LC_ALL

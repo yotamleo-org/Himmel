@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# test-reply-readback.sh — Exercises reply-readback.sh: an operator reply whose
-# words point both ways is marked READ-BACK-OWED, plain answers are not, and a
-# mark stays open (check rc 3) until its confirmation is recorded.
-#
 # Run: bash scripts/handover/chief-kit/test-reply-readback.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
