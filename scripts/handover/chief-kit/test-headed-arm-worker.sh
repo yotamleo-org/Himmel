@@ -1598,10 +1598,21 @@ not_contains "himmel-subdirectory preface: no bare relative 'bash scripts/cr/'" 
 # hook wired into the generated <name>.leg-settings.json - not ridden on every
 # API call inside the system-prompt preface. Same fixture brief and stub shape
 # as 17b.
-d17b3="$tmp/c17b3"; mk_launch_stubs "$d17b3" "PROJ-9999-hook"; mkdir -p "$tmp/repo17b3"
+restore_konsole() {
+  cat > "$1/konsole" <<'KONSOLE_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$(dirname "$0")/record"
+env | grep -E '^HIMMEL_WORKER_(CONTRACT|CONTRACT_SHA256|RESTORE_DIR|RESTORE_GATE)=' > "$(dirname "$0")/env-restore"
+: > "$(dirname "$0")/confirmable"
+sleep 5
+KONSOLE_EOF
+}
+xdg17b="$tmp/xdg17b"; mkdir -p "$xdg17b"; chmod 700 "$xdg17b"
+d17b3="$tmp/c17b3"; mk_launch_stubs "$d17b3" "PROJ-9999-hook"; restore_konsole "$d17b3"; mkdir -p "$tmp/repo17b3"
 rc=0
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+XDG_RUNTIME_DIR="$xdg17b" HIMMEL_WORKER_RESTORE_DIR=/preset/by/caller HEADED_ARM_LAUNCHER_ENV="HIMMEL_WORKER_CONTRACT_SHA256=preset" \
 KONSOLE_CMD="$d17b3/konsole" PGREP_CMD="$d17b3/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17b3" HEADED_ARM_LOCK_DIR="$d17b3/locks" HEADED_ARM_PROC="$d17b3/proc" \
   bash "$SCRIPT" --profile worker-impl "PROJ-9999-hook" "$fixture17b" "$d17b3/signal-never" "$PAST" "$d17b3/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
@@ -1623,18 +1634,19 @@ prefacecontent17b3="$(cat "$d17b3/PROJ-9999-hook.worker-preface.md" 2>/dev/null 
 not_contains "compact-hook: the preface does NOT carry the contract" "$prefacecontent17b3" "**Contract:**"
 
 rc=0
-node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" "$contract17b3" <<'NODE' || rc=$?
+node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" <<'NODE' || rc=$?
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const settings = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const contractPath = process.argv[3];
 const starts = settings.hooks?.SessionStart ?? [];
 const hit = starts.find((e) => e.matcher === 'compact');
 assert.ok(hit, 'no SessionStart entry with matcher "compact"');
 const cmd = hit.hooks?.[0]?.command ?? '';
-assert.ok(cmd.includes(contractPath), `command does not name the contract file: ${cmd}`);
+assert.ok(/^python3 -I \S*scripts\/handover\/compact-restore\.py --doc \S+$/.test(cmd), `command is not the restore: ${cmd}`);
+assert.ok(!cmd.startsWith('cat '), `command still cats the contract: ${cmd}`);
+assert.equal(hit.hooks[0].timeout, 60);
 NODE
-check "compact-hook: settings JSON carries a SessionStart compact hook naming the contract file" "$rc" "0"
+check "compact-hook: settings JSON carries a SessionStart compact hook running compact-restore.py --doc, timeout 60" "$rc" "0"
 
 rc=0
 node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" <<'NODE' || rc=$?
@@ -1656,10 +1668,10 @@ check "cache-ttl: settings JSON carries a Stop hook running guard-worker-cache-t
 # `cat "$PROFILE_CONTRACT"` double-quoting (a single quote does NOT: double
 # quotes tolerate an embedded single quote) - so executing the generated
 # command with an unescaped path would misparse rather than `cat` the file.
-d17b4="$tmp/c17b4\"q"; mk_launch_stubs "$d17b4" "PROJ-9999-hookq"; mkdir -p "$tmp/repo17b4"
+d17b4="$tmp/c17b4\"q"; mk_launch_stubs "$d17b4" "PROJ-9999-hookq"; restore_konsole "$d17b4"; mkdir -p "$tmp/repo17b4"
 rc=0
 HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
-HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" XDG_RUNTIME_DIR="$xdg17b" \
 KONSOLE_CMD="$d17b4/konsole" PGREP_CMD="$d17b4/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17b4" HEADED_ARM_LOCK_DIR="$d17b4/locks" HEADED_ARM_PROC="$d17b4/proc" \
   bash "$SCRIPT" --profile worker-impl "PROJ-9999-hookq" "$fixture17b" "$d17b4/signal-never" "$PAST" "$d17b4/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
@@ -1677,8 +1689,45 @@ const settings = JSON.parse(readFileSync(process.argv[1], "utf8"));
 const hit = (settings.hooks?.SessionStart ?? []).find((e) => e.matcher === "compact");
 process.stdout.write(hit?.hooks?.[0]?.command ?? "");
 ' "$settings17b4")"
-exec17b4="$(bash -c "$cmd17b4" 2>/dev/null || true)"
-check "compact-hook exec: executing the generated command outputs the real contract content" "$exec17b4" "$contractcontent17b4"
+wait_record "$d17b4" || true
+: > "$d17b4/transcript.jsonl"
+envr17b4=()
+while IFS= read -r l17b4; do envr17b4+=("$l17b4"); done < "$d17b4/env-restore"
+exec17b4="$(env ${envr17b4[@]+"${envr17b4[@]}"} HIMMEL_CONSOLE_NAME=CHIEF-17B4 bash -c "$cmd17b4" \
+  <<<"{\"transcript_path\": \"${d17b4//\"/\\\"}/transcript.jsonl\"}" 2>/dev/null || true)"
+contains "compact-hook exec: executing the generated command prints the restore header" "$(printf '%s\n' "$exec17b4" | head -1)" "HIMMEL-RESTORE v1 n=1"
+copy17b4="$(sed -n 's/^HIMMEL_WORKER_RESTORE_DIR=//p' "$d17b4/env-restore" 2>/dev/null)/contract-1.md"
+contains "compact-hook exec: the contract copy holds the contract's first line" "$(cat "$copy17b4" 2>/dev/null)" "$(sed -n '/[^[:space:]]/{p;q;}' "$contract17b4")"
+contains "compact-hook exec: the contract copy holds the contract's last line" "$(cat "$copy17b4" 2>/dev/null)" "$(grep -v '^[[:space:]]*$' "$contract17b4" | tail -1)"
+
+restore17b3="$(cd "$xdg17b" && pwd -P)/himmel-restore/PROJ-9999-hook"
+env17b3="$(cat "$d17b3/env-restore" 2>/dev/null || true)"
+contains "restore vars: HIMMEL_WORKER_CONTRACT is the written contract" "$env17b3" "HIMMEL_WORKER_CONTRACT=$contract17b3"
+contains "restore vars: HIMMEL_WORKER_CONTRACT_SHA256 is the contract's hash" "$env17b3" \
+  "HIMMEL_WORKER_CONTRACT_SHA256=$( (sha256sum "$contract17b3" 2>/dev/null || shasum -a 256 "$contract17b3") | awk '{print $1}')"
+contains "restore vars: HIMMEL_WORKER_RESTORE_DIR is under the resolved XDG base" "$env17b3" "HIMMEL_WORKER_RESTORE_DIR=$restore17b3"
+not_contains "restore vars: the caller-preset values do not win" "$env17b3" "preset"
+not_contains "restore vars: no gate flag without the gate" "$env17b3" "HIMMEL_WORKER_RESTORE_GATE"
+check "restore dir: created with mode 700" "$(stat -c %a "$restore17b3" 2>/dev/null || stat -f %Lp "$restore17b3" 2>/dev/null)" "700"
+rc=0
+node --input-type=module - "$d17b3/PROJ-9999-hook.leg-settings.json" "$restore17b3" <<'NODE' || rc=$?
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const settings = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const rule = `Read(/${process.argv[3]}/**)`;
+assert.ok((settings.permissions?.allow ?? []).includes(rule), `no ${rule} in ${JSON.stringify(settings.permissions?.allow)}`);
+NODE
+check "restore rule: the generated settings allow Read(//<restore dir>/**)" "$rc" "0"
+
+d17b4c="$tmp/c17b4c"; mk_launch_stubs "$d17b4c" "PROJ-9999-wide"; mkdir -p "$tmp/repo17b4c"
+mkdir -p "$xdg17b/himmel-restore/PROJ-9999-wide"; chmod 700 "$xdg17b/himmel-restore"; chmod 755 "$xdg17b/himmel-restore/PROJ-9999-wide"
+rc=0
+out17b4c="$(HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" XDG_RUNTIME_DIR="$xdg17b" \
+  KONSOLE_CMD="$d17b4c/konsole" PGREP_CMD="$d17b4c/pgrep" \
+  WORKER_SESSION_REPO="$tmp/repo17b4c" HEADED_ARM_LOCK_DIR="$d17b4c/locks" HEADED_ARM_PROC="$d17b4c/proc" \
+  bash "$SCRIPT" --profile worker-impl "PROJ-9999-wide" "$fixture17b" "$d17b4c/signal-never" "$PAST" "$d17b4c/log" "claude-sonnet-5" 2>&1)" || rc=$?
+check "restore dir: a mode-755 restore directory refuses the launch (exit 2)" "$rc" "2"
+contains "restore dir: the refusal names the directory" "$out17b4c" "refusing the restore directory"
 
 # --- 17b-5. WORKER_SESSION_REPO_MAP=1 puts the repo map at the HEAD of the per-worker
 # preface (the turn-ending section stays last), built from the worker repo's
