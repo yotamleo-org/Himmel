@@ -970,9 +970,7 @@ Distinct matched strings (23): `clear-cr-marker.sh` to `clear-review-marker.sh` 
 | `scripts/hooks/block-tail-pipe-on-gates.sh` | code | 8, 55, 1309 |
 | `scripts/hooks/fixtures/guard-pr-check-literal-cmdpos/allow-fp-echo-compound.cmd` | fixture | 1 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-fix.sh` | fixture | 139 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3573.sh` | fixture | 152 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3585.sh` | fixture | 152 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3910.sh` | fixture | 152 |
+| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-<n>.sh` | fixture | 152 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-pin.sh` | fixture | 153 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-rc127-fix.sh` | fixture | 160 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-rc4-fix.sh` | fixture | 161 |
@@ -1119,9 +1117,7 @@ Distinct matched strings (4): `headed-arm-leg-cwd.sh` to `headed-arm-worker-cwd.
 | `scripts/hooks/block-unresolved-cr-merge.sh` | code | 14 |
 | `scripts/hooks/block-worker-askuserquestion.sh` | code | 4 |
 | `scripts/hooks/console-compact-reinject.sh` | code | 9, 41 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3573.sh` | fixture | 14 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3585.sh` | fixture | 14 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3910.sh` | fixture | 14 |
+| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-<n>.sh` | fixture | 14 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-pin.sh` | fixture | 23 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-rc127-fix.sh` | fixture | 22 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-rc4-fix.sh` | fixture | 23 |
@@ -1692,9 +1688,7 @@ Distinct matched strings (1): `console-kit` to `chief-kit`
 | `scripts/hooks/fixtures/guard-pr-check-literal-cmdpos/deny-gate-repoint-export.cmd` | fixture | 1 |
 | `scripts/hooks/fixtures/guard-pr-check-literal-cmdpos/deny-gate-repoint-prefix.cmd` | fixture | 1 |
 | `scripts/hooks/fixtures/guard-pr-check-literal-cmdpos/deny-gate-stdout-to-stderr-pipe.cmd` | fixture | 1 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3573.sh` | fixture | 16 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3585.sh` | fixture | 16 |
-| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3910.sh` | fixture | 16 |
+| `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-<n>.sh` | fixture | 16 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-pin.sh` | fixture | 25 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-rc127-fix.sh` | fixture | 24 |
 | `scripts/hooks/fixtures/red-control/block-unresolved-cr-merge.pre-rc4-fix.sh` | fixture | 25 |
