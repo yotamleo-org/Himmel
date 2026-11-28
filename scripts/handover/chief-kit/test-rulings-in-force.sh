@@ -344,27 +344,27 @@ for n in 971 972 973 974 975 976 977 978 980 981 982 984 985 986 987 988 989 990
 printf 'OPERATOR words of ruling 971 on %s-9001.\n' "$kk" > "$RD/verbatim-decision-971-operator-11-12-ZK.txt"
 printf 'OPERATOR words of ruling 978 on %s-9001 and %s-9002.\n' "$kk" "$kk" > "$RD/verbatim-decision-978-operator-11-12-ZK.txt"
 rr() { bash "$SUT" record --bucket "$R" --id "$1" --status "${2:-in-force}" --date 2026-11-12 --line "$3" --path "specs/decisions/verbatim-decision-$1-operator-11-12-ZK.txt" "${@:4}" >/dev/null 2>&1; }
-rr 971 in-force 'only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
-rr 972 in-force 'key HIMMEL-9002 is still open'
-rr 973 in-force 'keys HIMMEL-9001 and HIMMEL-9002, one still open'
+rr 971 in-force 'only key '"$KP"'-9001 is closed' --kind disposition --tickets "${kk}-9001"
+rr 972 in-force 'key '"$KP"'-9002 is still open'
+rr 973 in-force 'keys '"$KP"'-9001 and '"$KP"'-9002, one still open'
 rr 974 in-force 'a ruling that names no ticket'
 rr 975 in-force 'the golf rule, later replaced'
 rr 976 in-force 'the golf rule again, replaced by a later ruling'
 rr 977 in-force 'the hotel rule replaces decision 975 and decision 976' --replaces 975
-rr 978 in-force 'a placement on HIMMEL-9001 and HIMMEL-9002, one still open' --kind disposition --tickets "${kk}-9001,${kk}-9002"
-rr 989 in-force 'a rule whose line names only closed HIMMEL-9001' --kind rule
-rr 990 in-force 'an unclassified ruling whose line names only closed HIMMEL-9001'
+rr 978 in-force 'a placement on '"$KP"'-9001 and '"$KP"'-9002, one still open' --kind disposition --tickets "${kk}-9001,${kk}-9002"
+rr 989 in-force 'a rule whose line names only closed '"$KP"'-9001' --kind rule
+rr 990 in-force 'an unclassified ruling whose line names only closed '"$KP"'-9001'
 rr 992 in-force 'the juliet rule never, in any case, replaces decision 972'
 rr 994 in-force 'the kilo rule not only replaces decision 973 but adds a step'
-rr 980 in-force 'first of three on HIMMEL-9100' --topic ninek
-rr 981 in-force 'second of three on HIMMEL-9100' --topic ninek
-rr 982 in-force 'third of three on HIMMEL-9100' --topic ninek
+rr 980 in-force 'first of three on '"$KP"'-9100' --topic ninek
+rr 981 in-force 'second of three on '"$KP"'-9100' --topic ninek
+rr 982 in-force 'third of three on '"$KP"'-9100' --topic ninek
 rr 984 in-force 'fnord one, no ticket key' --topic fnord
 rr 985 in-force 'fnord two, no ticket key' --topic fnord
 rr 986 in-force 'a lone ruling on '"$KP"'-9200'
 rr 987 in-force 'a second ruling on '"$KP"'-9200, another scope'
 rr 988 in-force 'the india rule never replaces decision 974'
-printf '# closed tickets\nHIMMEL-9001\n' > "$RD/closed-keys.txt"
+printf '# closed tickets\n'"$KP"'-9001\n' > "$RD/closed-keys.txt"
 rptr='Full original text of every ruling below, byte for byte, is in 1 file under the bucket (specs/decisions/chief-direction-2026-11-11-p1.md). READ ALL OF THEM in your first turn.'
 rblk="$rptr
 
@@ -486,7 +486,7 @@ vr 993 2026-11-10 'older ruling with no topic'
 vr 994 2026-11-05 'older ruling one on a topic' --topic wintopic
 vr 995 2026-11-05 'older ruling two on a topic' --topic wintopic
 printf 'OPERATOR words of ruling 996 on %s-9001.\n' "$kk" > "$VD/verbatim-decision-996-x.txt"
-vr 996 2026-11-24 'recent ruling whose only key HIMMEL-9001 is closed' --kind disposition --tickets "${kk}-9001"
+vr 996 2026-11-24 'recent ruling whose only key '"$KP"'-9001 is closed' --kind disposition --tickets "${kk}-9001"
 vr 997 2026-11-17 'ruling one day before the window'
 printf ''"$KP"'-9001\n' > "$VD/closed-keys.txt"
 wrender() { printf '%s\n' "$1" | RULINGS_IN_FORCE_TODAY=2026-11-25 bash "$SUT" render --bucket "$V" "${@:2}"; }
@@ -597,9 +597,9 @@ TH=verbatim-decision-1374-operator-11-26-tool-health.txt
 DE=verbatim-decision-1374-operator-11-26-DE.txt
 TICKETS="${kk}-11216,${kk}-11217,${kk}-11218,${kk}-11219,${kk}-11220,${kk}-11221,${kk}-8972,${kk}-9256,${kk}-8973,${kk}-9914,${kk}-9929"
 printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 ~03:05Z the operator answered in the DE chief console.' '' \
-    'Decision 1374 — operator, 2026-11-26, DE shift, on HIMMEL-11053 and HIMMEL-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
+    'Decision 1374 — operator, 2026-11-26, DE shift, on '"$KP"'-11053 and '"$KP"'-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
     'Operator, verbatim:' '"yes"' > "$KD/$DE"
-kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line 'HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
+kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line ''"$KP"'-11053 and '"$KP"'-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
 printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 the operator wrote in a T3 session (Tool health failure review), after being shown the tool-failure classes and their tickets.' '' \
     'Decision 1374 — operator, 2026-11-26, on the Tool health failure tickets: place them in v1.1.3 at High priority.' \
     "Keys: ${kk}-11216, ${kk}-11217, ${kk}-11218, ${kk}-11219, ${kk}-11220, ${kk}-11221 (filed this session) and ${kk}-8972, ${kk}-9256, ${kk}-8973, ${kk}-9914, ${kk}-9929 (the unversioned failure-loop tickets for the same classes)." '' \
@@ -610,7 +610,7 @@ printf 'Decision 1431: an old chief ruling dated in its name, its file touched t
 printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
 printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
 printf 'Decision 1434: a ruling whose name carries a date after today.\n' > "$KD/verbatim-decision-1434-2030-01-01-x.txt"
-printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
+printf 'Decision 1440: 9355 signed at r10, and '"$KP"'-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611260310 "$KD/$TH" "$KD/$DE"
 touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611270900 "$KD/verbatim-decision-1432-x.txt" "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
@@ -654,7 +654,7 @@ same "renumber: refusals write nothing" "$(ksum none)/$(find "$KD" -type f | wc 
 thsha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$KD/$TH")"
 mt() { python3 -I -c 'import os,sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$1"; }
 thmt="$(mt "$KD/$TH")"
-THLINE='Tool health failure tickets HIMMEL-11216 to 11221 and HIMMEL-8972, 9256, 8973, 9914, 9929 go to v1.1.3 at High (filed as 1374)'
+THLINE='Tool health failure tickets '"$KP"'-11216 to 11221 and '"$KP"'-8972, 9256, 8973, 9914, 9929 go to v1.1.3 at High (filed as 1374)'
 same "renumber: the tool-health file of 1374 takes the next free number" "$(kr renumber --bucket "$K" --id 1374 --file "$TH" --date 2026-11-26 --kind disposition --tickets "$TICKETS" --line "$THLINE")" "renumbered: 1374 specs/decisions/$TH is now decision 1442"
 NEW=verbatim-decision-1442-operator-11-26-tool-health.txt
 same "renumber: the new file opens with the renumber line, a blank line, then the old bytes" \
@@ -669,7 +669,7 @@ same "renumber: the new number is recorded in force with the ruling's date, kind
 same "renumber: a file already renumbered is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line x)" "1"
 same "report: a renumbered number prints RENUMBERED and no CLASH" "$(kr report --bucket "$K" | grep -E '^(CLASH|RENUMBERED) ')" "RENUMBERED 1374 to 1442"
 same "find: a renumbered number names where its second file went" "$(kr find --bucket "$K" 1374)" "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)
-1374 2026-11-26 in-force HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
+1374 2026-11-26 in-force $KP-11053 and $KP-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
 1374: $TH is now decision 1442"
 KU="$W/unheld"; KUD="$KU/specs/decisions"; mkdir -p "$KUD"
 printf 'Decision 77: ruling a.\n' > "$KUD/verbatim-decision-77-a.txt"
@@ -694,7 +694,7 @@ for badmove in '"to": 0' '"to": 77'; do
     same "record: a renumber row with $badmove is unreadable, and a row for a held id is not written" "$(kr record --bucket "$KU" --id 77 --status "done" >/dev/null 2>&1; echo $?)/$(grep -c '"status": "done"' "$KUD/rulings-in-force.jsonl")" "3/0"
     mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
 done
-for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]' '"replaces": []' '"replaces": ["5"]' '"replaces": 5' '"replaces": [1]'; do
+for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null' '"kind": "rule", "tickets": "'"$KP"'-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]' '"replaces": []' '"replaces": ["5"]' '"replaces": 5' '"replaces": [1]'; do
     KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
     same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"

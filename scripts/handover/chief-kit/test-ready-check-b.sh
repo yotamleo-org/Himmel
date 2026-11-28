@@ -582,9 +582,9 @@ L_ROOT="$tmp/l22-root"; mkdir -p "$L_ROOT"
 L_BR=feat/himmel-100-thing
 L_SCOPE=tester/tp-anchor
 L_DIR="$L_ROOT/lane/$L_SCOPE/verdicts/lane-pr$PR"
-L_LOG=HIMMEL-100-N7-thing.log
+L_LOG=$KP-100-N7-thing.log
 L_HDR=$'model: claude-opus-5-5\neffort: high\nlane-rubric: R1-R4'
-L_CODEX="headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=worker session=HIMMEL-100-N7-thing session_id=s1 branch=$L_BR repo=tp-anchor launched=2026-11-28T10:00:00Z"
+L_CODEX="headed-arm-worker: profile=worker-impl lane=claudex model=gpt-6.1-sol role=worker session=$KP-100-N7-thing session_id=s1 branch=$L_BR repo=tp-anchor launched=2026-11-28T10:00:00Z"
 l_reset() { chmod -R u+rwx "$L_CACHE" 2>/dev/null; rm -rf "$L_CACHE" "$L_ROOT/lane"; mkdir -p "$L_LOGS"; reset_stubs; }
 l_line() { printf '%s\n' "$2" >> "$L_LOGS/$1"; }
 l_run() {
