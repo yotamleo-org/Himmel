@@ -7,10 +7,10 @@ checked=0
 
 r1_status() {
     local f="$1" tools has_fetch=0 has_search=0
-    case "$f" in
-        .claude/agents/closure-writer.md|.claude/agents/closure-critic.md) echo exempt; return ;;
+    tools="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t; else if (n > 1) print "MULTI" }' "$f" 2>/dev/null)"
+    case "$f|$tools" in
+        ".claude/agents/closure-writer.md|tools: Read, Edit"|".claude/agents/closure-critic.md|tools: Read, Bash, Write") echo exempt; return ;;
     esac
-    tools="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t; else if (n > 1) print "MULTI" }' "$f")"
     [ -n "$tools" ] || { echo none; return; }
     case ", $tools," in *", WebFetch,"*) has_fetch=1 ;; esac
     case ", $tools," in *", WebSearch,"*) has_search=1 ;; esac
@@ -44,10 +44,12 @@ printf -- '---\nname: both\ntools: Read, WebFetch, WebSearch\n---\n' > "$fx/agen
 expect_status() {
     local label="$1" want="$2" file="$3" got
     got="$(r1_status "$file")"
-    case "$got" in
-        "$want"*) echo "ok - control: $label" ;;
-        *) echo "FAIL - control: $label (got: $got)"; fails=$((fails + 1)) ;;
-    esac
+    if [ "$got" = "$want" ] || { [ "$want" = fail ] && [ "${got#fail \[}" != "$got" ]; }; then
+        echo "ok - control: $label"
+    else
+        echo "FAIL - control: $label (got: $got)"
+        fails=$((fails + 1))
+    fi
 }
 expect_status "another agent missing WebFetch and WebSearch still fails R1" fail "$fx/agents/other.md"
 expect_status "a closure-writer.md at any other path is not exempt" fail "$fx/agents/closure-writer.md"
@@ -55,6 +57,16 @@ expect_status "a name that only starts with closure-critic is not exempt" fail "
 expect_status "an agent naming both web tools passes R1" ok "$fx/agents/both.md"
 expect_status "the pinned closure-writer path is exempt" exempt ".claude/agents/closure-writer.md"
 expect_status "the pinned closure-critic path is exempt" exempt ".claude/agents/closure-critic.md"
+mkdir -p "$fx/pin/.claude/agents" || exit 1
+printf -- '---\nname: closure-writer\ntools: Read, Edit, Write\n---\n' > "$fx/pin/.claude/agents/closure-writer.md"
+printf -- '---\nname: closure-critic\ntools: Read, Bash, Write, Edit\n---\n' > "$fx/pin/.claude/agents/closure-critic.md"
+got="$(cd "$fx/pin" && r1_status .claude/agents/closure-writer.md)"
+case "$got" in "fail ["*) echo "ok - control: a closure-writer at the exempt path with a wider tools line is not exempt" ;; *) echo "FAIL - control: a wider closure-writer stayed exempt (got: $got)"; fails=$((fails + 1)) ;; esac
+got="$(cd "$fx/pin" && r1_status .claude/agents/closure-critic.md)"
+case "$got" in "fail ["*) echo "ok - control: a closure-critic at the exempt path with a wider tools line is not exempt" ;; *) echo "FAIL - control: a wider closure-critic stayed exempt (got: $got)"; fails=$((fails + 1)) ;; esac
+rm -f "$fx/pin/.claude/agents/closure-writer.md"
+got="$(cd "$fx/pin" && r1_status .claude/agents/closure-writer.md)"
+case "$got" in none) echo "ok - control: a missing closure-writer file is not reported exempt" ;; *) echo "FAIL - control: a missing closure-writer file read as: $got"; fails=$((fails + 1)) ;; esac
 
 if [ "$fails" -ne 0 ]; then
     echo "$fails failed"
