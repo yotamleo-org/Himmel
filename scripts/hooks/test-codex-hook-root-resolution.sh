@@ -34,6 +34,7 @@
 # Codex runs, not text this script expands.
 # shellcheck disable=SC2016
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
 
 HOOKS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HOOKS_DIR/../.." && pwd)"
@@ -70,7 +71,8 @@ form() {
   esac
 }
 
-all_cmds() { jq -r '.. | objects | select(has("command")) | .command' "$HOOKS_JSON"; }
+event_cmds() { jq -r '.hooks | to_entries[] | .key as $e | .value[] | .hooks[] | "\($e) \(.command)"' "$HOOKS_JSON"; }
+read_payload() { jq -cn --arg p "$1" '{hook_event_name:"PreToolUse",tool_name:"Read",tool_input:{file_path:$p}}'; }
 cmd_matcher() { jq -r --arg m "$1" '.hooks.PreToolUse[] | select(.matcher == $m) | .hooks[0].command' "$HOOKS_JSON" | head -1; }
 cmd_event()   { jq -r --arg e "$1" '.hooks[$e][0].hooks[0].command' "$HOOKS_JSON"; }
 swap_chain() { printf '%s probe-guard.sh' "${1% *}"; }
@@ -152,8 +154,7 @@ for rn in $AVAILABLE; do
   if [ "$real_git" -ne 1 ]; then
     bad "R6 [$L] precondition: $REPO_ROOT is not a git tree (a git archive export?)"
   else
-    shell_run "$rn" "$REPO_ROOT/scripts/jira" "$READ_CMD" \
-      "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$REPO_ROOT/.env\"}}"
+    shell_run "$rn" "$REPO_ROOT/scripts/jira" "$READ_CMD" "$(read_payload "$REPO_ROOT/.env")"
     if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1 \
        && deny_reason_has 'block-read-secrets'; then ok "R6 [$L] real Read|Grep command from scripts/jira denies a Read of .env"
     else bad "R6 [$L] real Read|Grep command from scripts/jira (rc=$RC out=$OUT err=$ERR)"; fi
@@ -175,19 +176,23 @@ for rn in $AVAILABLE; do
   if [ "$real_git" -ne 1 ]; then
     bad "C3 [$L] precondition: $REPO_ROOT is not a git tree (a git archive export?)"
   else
-    shell_run "$rn" "$REPO_ROOT" "$READ_CMD" \
-      "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$REPO_ROOT/.codex/README.md\"}}"
-    case "$OUT" in *deny*) c3_deny=1 ;; *) c3_deny=0 ;; esac
+    shell_run "$rn" "$REPO_ROOT" "$READ_CMD" "$(read_payload "$REPO_ROOT/.codex/README.md")"
+    case "$OUT" in *deny*|*'"decision":"block"'*) c3_deny=1 ;; *) c3_deny=0 ;; esac
     if [ "$RC" -eq 0 ] && [ "$c3_deny" -eq 0 ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
     else bad "C3 [$L] real Read|Grep command from the checkout top (rc=$RC out=$OUT err=$ERR)"; fi
   fi
 done
 
 n=0; r5_bad=0
-while IFS= read -r cmd; do
+while IFS= read -r line; do
   n=$((n+1))
+  ev="${line%% *}"; cmd="${line#* }"
   chain="${cmd##* }"
   case "$cmd" in *" --lifecycle "*) kind=failure ;; *) kind=block ;; esac
+  case "$ev" in SessionStart|Stop|SessionEnd) want=failure ;; *) want=block ;; esac
+  if [ "$kind" != "$want" ]; then
+    bad "R5 command $n on $ev takes the $kind form, its event wants the $want form"; r5_bad=1
+  fi
   case "$cmd" in
     "sh -c '"*) ;;
     *) bad "R5 command $n starts with something other than 'sh -c' (a path relative to the session folder?): ${cmd%% *}"; r5_bad=1; continue ;;
@@ -196,7 +201,7 @@ while IFS= read -r cmd; do
     bad "R5 command $n is not the $kind form of its own chain (chain: ${chain:-<none>})"; r5_bad=1
   fi
 done <<EOF
-$(all_cmds)
+$(event_cmds)
 EOF
 [ "$n" -gt 0 ] || { bad "R5 no command found in .codex/hooks.json"; r5_bad=1; }
 [ "$r5_bad" -eq 0 ] && ok "R5 every one of the $n commands is its own form (block, or failure exactly when --lifecycle)"
