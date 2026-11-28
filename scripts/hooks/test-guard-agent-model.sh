@@ -586,7 +586,7 @@ silent "closure-critic on sonnet at its own frontmatter effort (high) -> no outp
     "$(jq -cn '{tool_name:"Agent",tool_input:{subagent_type:"closure-critic",model:"sonnet",effort:"high",description:"d",prompt:"x"}}')"
 cc_err="$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>&1 >/dev/null)"
 case "$cc_err" in
-    *"agent-model-escalation"*"closure-critic"*) ok "a rescued closure-critic echoes its ESCALATION reason on stderr" ;;
+    *"agent-model-escalation"*"closure-critic"*"the plan has a cross-section regression"*) ok "a rescued closure-critic echoes its ESCALATION reason on stderr" ;;
     *) bad "a rescued closure-critic echoes nothing auditable - got: $cc_err" ;;
 esac
 cw_out="$(agent closure-writer opus 'x' | bash "$HOOK" 2>/dev/null)"
@@ -633,7 +633,10 @@ polset "{\"blocked_model_patterns\":[\"$FABLE_RE\"],\"min_reason_chars\":4,\"pla
 check "policy min_reason_chars is honoured (4)" allow "$(agent general-purpose fable $'x\nESCALATION: real')"
 polset '{"blocked_model_patterns":["("],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "invalid regex in policy -> allow (fail-open)" allow "$(agent general-purpose fable 'x')"
+polset '{"blocked_model_patterns":["^(claude-)?opus"],"min_reason_chars":10,"placeholder_reasons":[]}'
+check "policy blocks opus: a closure-critic on opus is denied even with a usable ESCALATION line" block "$(agent closure-critic opus "$CCMARK")"
 polset '{"blocked_model_patterns":[],"min_reason_chars":10,"placeholder_reasons":[]}'
+check "policy blocks nothing: a closure-critic on opus with a usable ESCALATION line is allowed" allow "$(agent closure-critic opus "$CCMARK")"
 silent "policy without warn_model_patterns -> opus general-purpose is silent" "$(agent general-purpose opus 'x')"
 polset '{"blocked_model_patterns":[],"warn_model_patterns":["^sonnet$"],"min_reason_chars":10,"placeholder_reasons":[]}'
 warn "warn_model_patterns is DATA: listed sonnet -> warn" "$(agent general-purpose sonnet 'x')"

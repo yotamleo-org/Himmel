@@ -141,7 +141,7 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
        elif $iscrit then "critic"
        elif $m == "" then "allow"
        elif $isclw and ($msonnet | not) then "clwdeny"
-       elif $iscc and ($msonnet | not) then (if $mopus and $status == "ok" then "ccrescue" else "ccdeny" end)
+       elif $iscc and ($msonnet | not) then (if $mopus and $status == "ok" and ($pats | any(. as $r | $m | test($r)) | not) then "ccrescue" else "ccdeny" end)
        elif ($pats | any(. as $r | $m | test($r))) then "blocked"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($dj | length) > 0
             and ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) then "delta"
