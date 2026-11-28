@@ -237,8 +237,9 @@ check "(r) the mixed reply is delivered, then marked READ-BACK-OWED for ask 4, t
 check "(r) the mark is recorded beside the inbox" 1 "$(grep -c '^mark	1	0	4	' "$I.readback")"
 check "(r) a re-arm replays neither the line nor the mark" "" "$(arm "$I")"
 printf -- '%s\n' "$mixed" >> "$I"
-bash "$FOLLOW" --wake --once "$I" >/dev/null
-check "(r) --wake emits no read-back text and records no mark" 1 "$(grep -c '^mark	' "$I.readback")"
+out="$(bash "$FOLLOW" --wake --once "$I")"; rc=$?
+check "(r) --wake emits only its envelope and records no mark" \
+    '0|{"event":"inbox-wake"}|1' "$rc|$out|$(grep -c '^mark	' "$I.readback")"
 
 # --- (g) usage ---------------------------------------------------------------
 bash "$FOLLOW" >/dev/null 2>&1; rc=$?

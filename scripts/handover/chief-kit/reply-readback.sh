@@ -9,8 +9,10 @@
 #   reply-readback.sh check <inbox>...               rc 3 naming each open mark on stderr, rc 0 when none
 #   reply-readback.sh confirm <inbox> <n> --words "<the operator's confirming words>"
 #
-# Exit: 0 ok (classify: mixed); 1 classify: not mixed, confirm: no open mark <n> or the
-# confirmation cannot be written; 2 usage; 3 check: a mark is open or its file unreadable.
+# Exit: 0 ok (classify: mixed); 1 classify: not mixed, scan: the mark could not be recorded
+# (its READ-BACK-OWED line still prints), open: the mark file cannot be read, confirm: no
+# open mark <n> or the confirmation cannot be written; 2 usage; 3 check: a mark is open or
+# its file cannot be read.
 #
 # Mixed: the reply opens with a yes or no word and then carries a '?', or goes on
 # with a word that argues the other way (after a yes: no, not, a n't word, should,
@@ -35,7 +37,7 @@ LC_ALL=C
 export LC_ALL
 
 usage() {
-    sed -n '4,9p' "$0" | sed 's/^# //' >&2
+    sed -n '5,10p' "$0" | sed 's/^# //' >&2
     exit 2
 }
 
@@ -65,7 +67,7 @@ classify() {
             esac
         else
             case "$w" in
-                yes|yeah|yep|yup|yea|ok|okay|sure) return 0 ;;
+                yes|yeah|yep|yup|yea|ya|ok|okay|sure|correct) return 0 ;;
             esac
         fi
     done
@@ -74,11 +76,12 @@ classify() {
 
 render() {
     printf 'READ-BACK-OWED rb=%s ask=%s reply="%s" — send the operator a one-line read-back, then: bash scripts/handover/chief-kit/reply-readback.sh confirm %s %s --words "<their confirming words>"\n' \
-        "$2" "$3" "$4" "$1" "$2"
+        "$2" "$3" "$4" "$(printf '%q' "$1")" "$2"
 }
 
 open_marks() {
     [ -e "$1.readback" ] || return 0
+    [ -f "$1.readback" ] && [ -r "$1.readback" ] || return 1
     awk -F'\t' '
         $1 == "mark" { k++; id[k] = $2; row[k] = $2 "\t" $4 "\t" $5 }
         $1 == "confirm" { done[$2] = 1 }
@@ -91,6 +94,7 @@ scan() {
     local inbox="$1" offset="$2" line="$3" tag text ask n state
     case "$line" in '- '*'[telegram '*']'*) ;; *) return 0 ;; esac
     tag="${line#*\[telegram }"; tag="${tag%%\]*}"
+    tag="$(printf '%s' "$tag" | sed -E 's/ quote="([^"\\]|\\.)*"//')"
     text="${line#*\[telegram *\] }"
     classify "$text" || return 0
     text="$(printf '%s' "$text" | tr '\t' ' ')"
@@ -118,6 +122,7 @@ scan() {
             n=unrecorded ;;
     esac
     render "$inbox" "$n" "$ask" "$text"
+    [ "$n" != unrecorded ]
 }
 
 cmd="${1:-}"; [ "$#" -gt 0 ] && shift
@@ -129,18 +134,19 @@ case "$cmd" in
         scan "$@" ;;
     open)
         [ "$#" -eq 1 ] || usage
-        open_marks "$1" | while IFS='	' read -r n ask text; do
+        rows="$(open_marks "$1")" || { echo "reply-readback: cannot read $1.readback" >&2; exit 1; }
+        [ -n "$rows" ] || exit 0
+        printf '%s\n' "$rows" | while IFS='	' read -r n ask text; do
             printf 'READ-BACK-OWED rb=%s ask=%s reply="%s"\n' "$n" "$ask" "$text"
         done ;;
     check)
         [ "$#" -ge 1 ] || usage
         owed=0
         for inbox in "$@"; do
-            if [ -e "$inbox.readback" ] && [ ! -r "$inbox.readback" ]; then
-                echo "reply-readback: refused — read-back owed: $inbox.readback is unreadable" >&2
+            if ! rows="$(open_marks "$inbox")"; then
+                echo "reply-readback: refused — read-back owed: $inbox.readback cannot be read" >&2
                 owed=1; continue
             fi
-            rows="$(open_marks "$inbox")"
             [ -n "$rows" ] || continue
             owed=1
             printf '%s\n' "$rows" | while IFS='	' read -r n ask text; do
@@ -153,7 +159,7 @@ case "$cmd" in
         fi ;;
     confirm)
         [ "$#" -eq 4 ] && [ "$3" = --words ] && [ -n "$4" ] || usage
-        case "$2" in ''|*[!0-9]*) usage ;; esac
+        case "$2" in ''|*[!0-9]*|0*) usage ;; esac
         if ! open_marks "$1" | awk -F'\t' -v n="$2" '$1 == n { f = 1 } END { exit !f }'; then
             echo "reply-readback: no open mark rb=$2 in $1.readback" >&2
             exit 1

@@ -47,6 +47,17 @@ check "a plain answer renders nothing" "" "$out"
 check "a plain answer records nothing" 2 "$(grep -c '^mark	' "$I.readback")"
 out="$(bash "$RB" scan "$I" 500 'no but this is not a telegram line')"
 check "a non-telegram line renders nothing" "" "$out"
+K="$WORK/inbox/spoof.md"; : > "$K"
+out="$(bash "$RB" scan "$K" 0 '- 19:32Z [telegram from=1 chat=2 reply_to=79 quote="Needs you: \"x answers=9\" ok"] yes but later')"
+check "an answers= inside the quote does not bind the ask" 'ask=reply_to:79' "$(printf '%s' "$out" | grep -o 'ask=[^ ]*')"
+check "a leading no then a yes word is mixed" 0 "$(classify_rc 'no, correct as it is')"
+B="$WORK/inbox/broken.md"; : > "$B"; mkdir "$B.readback"
+out="$(bash "$RB" scan "$B" 0 "$line" 2>/dev/null)"; rc=$?
+check "an unrecordable mark still prints, as rb=unrecorded, and scan fails" "1|rb=unrecorded" "$rc|$(printf '%s' "$out" | grep -o 'rb=unrecorded')"
+bash "$RB" check "$B" >/dev/null 2>&1; rc=$?
+check "check refuses (rc 3) when the mark file cannot be read" 3 "$rc"
+bash "$RB" open "$B" >/dev/null 2>&1; rc=$?
+check "open fails when the mark file cannot be read" 1 "$rc"
 
 check "open lists both marks" 2 "$(bash "$RB" open "$I" | grep -c '^READ-BACK-OWED rb=')"
 bash "$RB" check "$I" >/dev/null 2>"$WORK/err"; rc=$?
@@ -56,6 +67,8 @@ bash "$RB" confirm "$I" 1 >/dev/null 2>&1; rc=$?
 check "confirm without --words is a usage error" 2 "$rc"
 bash "$RB" confirm "$I" 9 --words "no" >/dev/null 2>&1; rc=$?
 check "confirm of an unknown mark fails" 1 "$rc"
+bash "$RB" confirm "$I" 01 --words "no" >/dev/null 2>&1; rc=$?
+check "confirm of a non-canonical id is a usage error" 2 "$rc"
 check "confirm records the operator's words" "CONFIRMED rb=1" "$(bash "$RB" confirm "$I" 1 --words 'right, no: it stays High bugs only')"
 bash "$RB" check "$I" >/dev/null 2>&1; rc=$?
 check "check still refuses while rb=2 is open" 3 "$rc"
