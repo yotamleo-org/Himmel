@@ -67,8 +67,10 @@ const bus = fs.readFileSync(t + "/relay-bus.txt", "utf8").replace(/\n$/, "");
 const chiefRec = formatRecord({ n: 7, f: o, c: 1, b: bus }, { console: o });
 const peerRec = formatRecord({ n: 8, f: p, c: 1, b: bus.replace(/now [^.]+\./, "now " + p + ".") }, { console: o });
 const ruling = formatRecord({ n: 6, f: o, c: 1, b: "RULING-BUS keep the scope" }, { console: o });
+const chiefData = formatRecord({ n: 9, f: o, c: 0, b: bus }, { console: o });
 fs.writeFileSync(t + "/bus.json", JSON.stringify({
   relay: envelope("PostToolUse", chiefRec),
+  data_chief: envelope("PostToolUse", chiefData),
   batch: envelope("SessionStart", [ruling, peerRec].join("\n")),
   ruling: envelope("SessionStart", ruling),
 }));' "file://$ROOT/marketplace/plugins/himmel-bus/lib/deliver.mjs" "$O" "$P" "$T" \
@@ -92,15 +94,17 @@ def hook_payload(env):
 def cs_text(sender, body, queued=False):
     tag = '<cross-session-message from="uds:/run/user/1000/cc-socks/42.sock" from-name="%s" from-mode="prompting">\n%s\n</cross-session-message>' % (sender, body)
     return tag if queued else "Another Claude session sent a message:\n" + tag
-def cs(sender, body, origin="peer", hop=False, name=None):
+def cs(sender, body, origin="peer", hop=False, name=None, vlocal=True):
     d = copy.deepcopy(fixture("cross-session-user.json"))
     d["message"]["content"] = cs_text(sender, body)
     if origin is None:
         d.pop("origin", None)
     else:
         d["origin"].update({"kind": origin, "name": name or sender})
-        if origin != "peer":
+        if origin != "peer" or vlocal is None:
             d["origin"].pop("verifiedLocal", None)
+        elif vlocal is False:
+            d["origin"]["verifiedLocal"] = False
         if hop:
             d["origin"]["hopChain"] = [{"from": "uds:/run/user/1000/cc-socks/41.sock", "name": "DEMO-hop"}]
     return d
@@ -124,6 +128,10 @@ ROWS = {
     "operator": lambda: user("RULING-OP from the operator"),
     "relay-bus": lambda: hook(bus["relay"]),
     "relay-batch-peer": lambda: hook(bus["batch"]),
+    "relay-bus-data-chief": lambda: hook(bus["data_chief"]),
+    "relay-fresh-unverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=False),
+    "relay-fresh-noverified": lambda: cs(O, txt("relay-fresh.txt"), vlocal=None),
+    "relay-fresh-otherkind": lambda: cs(O, txt("relay-fresh.txt"), origin="agent"),
     "bus-ruling": lambda: hook(bus["ruling"]),
     "relay-sm": lambda: cs(O, txt("relay-sm.txt")),
     "relay-sm-queued": lambda: qcs(O, txt("relay-sm.txt")),
@@ -268,6 +276,15 @@ for row in relay-batch-peer relay-human relay-own relay-operator relay-tool; do
     build "$T/n-$row.jsonl" operator "$row"
     walk "$T/n-$row.jsonl" "$O" >"$T/n-$row"
     check "$row changes nothing" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/n-$row"'
+done
+check "the current chief's untrusted bus record is a data record" 'grep -qF "bus #9 data from $O:" "$T/bus.json"'
+build "$T/n-datachief.jsonl" operator relay-bus-data-chief
+walk "$T/n-datachief.jsonl" "$O" >"$T/n-datachief"
+check "an untrusted bus record from the current chief carrying the relay moves nothing" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=0" "$T/n-datachief"'
+for row in relay-fresh-unverified relay-fresh-noverified relay-fresh-otherkind; do
+    build "$T/n-$row.jsonl" operator "$row"
+    walk "$T/n-$row.jsonl" "$O" >"$T/n-$row"
+    check "$row: the chief's fresh-token relay is not followed and is counted unresolved" 'grep -qx "chief=$O gen=1 token=t1 chain=$O unresolved=1" "$T/n-$row"'
 done
 build "$T/n-noorigin.jsonl" operator relay-no-origin
 walk "$T/n-noorigin.jsonl" "$O" >"$T/n-noorigin"

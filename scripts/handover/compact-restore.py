@@ -39,6 +39,7 @@ import transcript_deliveries as td  # noqa: E402
 HOP_BRIEF = os.path.join(HERE, "hop-brief.py")
 APPEND = os.path.join(HERE, "chief-kit", "append-results.sh")
 DEADLINE = 50
+APPEND_TIMEOUT = 8
 ORDINAL = re.compile(r"^contract-([0-9]+)\.md$")
 _spec = importlib.util.spec_from_file_location("hop_brief", HOP_BRIEF)
 hb = importlib.util.module_from_spec(_spec)
@@ -173,8 +174,12 @@ def restore(doc, hook, end, gate):
 
 def refused(doc, n, reason):
     text = "BLOCKED — restore %d refused (%s)" % (n, reason)
-    r = subprocess.run(["bash", APPEND, doc, text], capture_output=True, text=True)
-    said = ("Appended `%s` to your doc." % text) if r.returncode == 0 else ("Could not append `%s` to your doc (append-results.sh exited %d)." % (text, r.returncode))
+    try:
+        rc = subprocess.run(["bash", APPEND, doc, text], capture_output=True, text=True, timeout=APPEND_TIMEOUT).returncode
+        why = "exited %d" % rc
+    except subprocess.TimeoutExpired:
+        rc, why = -1, "timed out after %d s" % APPEND_TIMEOUT
+    said = ("Appended `%s` to your doc." % text) if rc == 0 else ("Could not append `%s` to your doc (append-results.sh %s)." % (text, why))
     return ("HIMMEL-RESTORE v1 n=%d refused=%s\n"
             "The restore after this compaction was refused (%s): your brief and rulings were not restored. %s "
             "Nothing else is owed; your chief hands you off." % (n, reason, reason, said))
