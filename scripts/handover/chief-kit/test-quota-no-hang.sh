@@ -797,12 +797,16 @@ suite_rows() {
     local saved_slow="${STUB_SLOW:-}" line
     ROW_DIR="$tmp/bound-control"; mkdir -p "$ROW_DIR"
     export STUB_SLOW=0.1
-    exec_row 1 bash -c 'for i in $(seq 25); do "$1" api rate_limit; done' _ "$STUBBIN/gh"
-    line=$(bound_line suite slow-runner 1)
-    case "$line" in
-        PASS*) if [ "$ROW_SECS" -gt 1 ] && [ "$ROW_FACTOR" -gt 1 ]; then emit "PASS suite bound-slow-runner-control $line"
-               else emit "FAIL suite bound-slow-runner-control the row did not miss its bound (${ROW_SECS}s, x$ROW_FACTOR): the control proves nothing"; fi ;;
-        *) emit "FAIL suite bound-slow-runner-control $line" ;;
+    case "$(date +%s%N)" in
+        "" | *[!0-9]*) emit "PASS suite bound-slow-runner-control n/a (no ns clock: the factor is always 1)" ;;
+        *)
+            exec_row 2 bash -c 'for i in $(seq 30); do "$1" api rate_limit; done' _ "$STUBBIN/gh"
+            line=$(bound_line suite slow-runner 2)
+            case "$line" in
+                PASS*) if [ "$ROW_SECS" -gt 2 ] && [ "$ROW_FACTOR" -gt 1 ]; then emit "PASS suite bound-slow-runner-control $line"
+                       else emit "FAIL suite bound-slow-runner-control the row did not miss its bound (${ROW_SECS}s, x$ROW_FACTOR): the control proves nothing"; fi ;;
+                *) emit "FAIL suite bound-slow-runner-control $line" ;;
+            esac ;;
     esac
     exec_row 1 bash -c 'exec sleep 600'
     line=$(bound_line suite hang 1)
