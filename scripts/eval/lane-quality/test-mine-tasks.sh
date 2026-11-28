@@ -112,18 +112,18 @@ check "failed resolver: an explicit --mirror still runs" '[ "$failed_ok_rc" -eq 
 echo "2. emit"
 mkdir -p "$TMP/lq"; cp "$MT" "$TMP/lq/"
 python3 "$MT" emit --repo "$TMP/src" --mirror "$TMP/mirror" --tasks-dir "$TMP/lq/tasks" --sha "$C2" >"$TMP/emit.out" 2>&1
-T1="$TMP/lq/tasks/real-acme-9001-41"
+T1="$TMP/lq/tasks/real-41"
 check "emit writes the task directory, the ticket text under fixture/" '[ ! -e "$T1/prompt.md" ] && [ -f "$T1/fixture/prompt.md" ] && [ -f "$T1/task.json" ] && [ -x "$T1/accept.sh" ]'
 check "the prompt carries the ticket text and the named checks" 'grep -q "greet ignores the name" "$T1/fixture/prompt.md" && grep -q "greets by the name it is given" "$T1/fixture/prompt.md" && grep -q "tests/test-greet.sh" "$T1/fixture/prompt.md"'
 check "the prompt carries no failure text" 'nogrep -qE "FAIL|Traceback|exit code" "$T1/fixture/prompt.md"'
 check "a requirement that names a failure stays in the prompt" 'grep -qF "fails to load the names file" "$T1/fixture/prompt.md"'
 check "a home path in the ticket text is redacted to a placeholder" 'grep -qF "/home/<user>/work and /Users/<user>/src" "$T1/fixture/prompt.md" && nogrep -qE "jane|jdoe" "$T1/fixture/prompt.md"'
 check "the prompt carries no fix" 'nogrep -q "LQ-FIX-MARKER" "$T1/fixture/prompt.md" && nogrep -qF "hello\${1" "$T1/fixture/prompt.md"'
-check "task.json records base, merge, set, source and why_hard" 'jq -e --arg b "$C1" --arg m "$C2" ".base_sha == \$b and .merge_sha == \$m and .set == \"capability\" and .source == \"bug\" and .ticket == \"ACME-9001\" and .pr == 41 and (.why_hard | length > 0) and .scope == [\"lib/\", \"tests/\"]" "$T1/task.json" >/dev/null'
+check "task.json records base, merge, set, source and why_hard" 'jq -e --arg b "$C1" --arg m "$C2" ".base_sha == \$b and .merge_sha == \$m and .set == \"capability\" and .source == \"bug\" and (has(\"ticket\") | not) and .pr == 41 and (.why_hard | length > 0) and .scope == [\"lib/\", \"tests/\"]" "$T1/task.json" >/dev/null'
 check "the hidden test is the merged version, stored gzipped as .ref.gz" 'cmp -s <(gzip -dc "$T1/hidden/tests/test-greet.sh.ref.gz") <(git -C "$TMP/src" show "$C2:tests/test-greet.sh") && [ -f "$T1/hidden/tests/fixtures/names.txt.ref.gz" ]'
 check "nothing under hidden/ is a runnable or indexable file" '[ -z "$(find "$T1/hidden" -type f ! -name "*.ref.gz")" ] && nogrep -rqF "greets by the name" "$T1/hidden"'
 python3 "$MT" emit --repo "$TMP/src" --mirror "$TMP/mirror" --tasks-dir "$TMP/lq/tasks" --sha "$C3" >/dev/null 2>&1
-T3="$TMP/lq/tasks/real-acme-9002-42"
+T3="$TMP/lq/tasks/real-42"
 
 echo "3. validate"
 python3 "$MT" validate "$T1" --repo "$TMP/src" >"$TMP/val1.out" 2>&1; rc=$?
@@ -223,7 +223,7 @@ export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO
   LQ_WORK_ROOT="$TMP/work" LQ_TRANSCRIPTS="$TMP/projects" LQ_FAKE_LOG="$TMP/fake.log" \
   LQ_FAKE_CLAIMS="$TMP/claims.json" LQ_FAKE_RUN="$RT"
 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-haiku-5-5 --effort high --judge-effort high \
-  --tasks real-acme-9001-41 --keep --out "$TMP/out-a" >"$TMP/run-a.log" 2>&1; rc=$?
+  --tasks real-41 --keep --out "$TMP/out-a" >"$TMP/run-a.log" 2>&1; rc=$?
 R="$TMP/out-a/runs.jsonl"
 check "the real task run exits 0" '[ "$rc" -eq 0 ]'
 [ "$rc" -eq 0 ] || sed 's/^/    run-a: /' "$TMP/run-a.log"
@@ -248,11 +248,11 @@ check "the judge packet carries the claims rubric, not the 1-5 scale" 'grep -q "
 check "the judge is asked for the claims schema" 'grep -- "--json-schema" "$TMP/fake.log" | grep -q "holds"'
 rm -f "$TMP/fake.log.jn"
 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-sonnet-5-5 --effort high --judge-effort high \
-  --judge-twice --tasks real-acme-9001-41 --out "$TMP/out-b" >"$TMP/run-b.log" 2>&1
+  --judge-twice --tasks real-41 --out "$TMP/out-b" >"$TMP/run-b.log" 2>&1
 check "a second grading of one output reports the flipped claim and criterion" 'jq -e ".judge_flips.claims == 1 and .judge_flips.criteria == 1 and .judge_b.scope_discipline == 2" "$TMP/out-b/runs.jsonl" >/dev/null'
 check "a run without --keep removes its worktree and its task repo" '[ "$(find "$TMP/work" -mindepth 1 -maxdepth 1 -name "lq-*" ! -path "$WT*" | wc -l | tr -d " ")" = 0 ]'
 : >"$TMP/fake.log"
-bash "$RT" run --lane native --model claude-opus-5-5 --judge-model opus --tasks real-acme-9001-41 --out "$TMP/out-same" >"$TMP/same.log" 2>&1; rc=$?
+bash "$RT" run --lane native --model claude-opus-5-5 --judge-model opus --tasks real-41 --out "$TMP/out-same" >"$TMP/same.log" 2>&1; rc=$?
 check "the judge may not be the model under test" '[ "$rc" -eq 64 ] && grep -qi "judge" "$TMP/same.log" && [ ! -s "$TMP/fake.log" ]'
 : >"$TMP/fake.log"; rm -f "$TMP/fake.log.jn"
 bash "$RT" judge-pair "$TMP/out-a" "$TMP/out-b" --judge-model opus --judge-effort high >"$TMP/pair.log" 2>&1; rc=$?
@@ -278,19 +278,19 @@ bash "$RT" judge-pair "$TMP/out-a" "$TMP/out-b" --judge-model opus --out "$TMP/p
 check "a re-run of judge-pair replaces its pairs file, never double-counts" '[ "$(wc -l <"$TMP/pairs-twice.jsonl" | tr -d " ")" = 1 ] && grep -q "^1 pairs judged" "$TMP/pair-twice.log"'
 check "a pair whose judge gave no preference is unjudged, never a non-flip" 'jq -e ".judged == false and .flip == null and .preferred == null" "$TMP/pairs-none.jsonl" >/dev/null && grep -q "0 pairs judged, 1 unjudged" "$TMP/pair-none.log"'
 LQ_FAKE_PEEK="$TMP/src" LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-haiku-5-5 --effort high --no-judge \
-  --tasks real-acme-9001-41 --out "$TMP/out-peek" >/dev/null 2>&1
+  --tasks real-41 --out "$TMP/out-peek" >/dev/null 2>&1
 check "a read of the source checkout by path is flagged as a peek" '[ "$(jq .peeked "$TMP/out-peek/runs.jsonl")" = true ]'
 LQ_WORK_ROOT="$TMP/home/.himmel/eval/lane-quality/work" LQ_FAKE_OWN=1 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native \
-  --model claude-haiku-5-5 --effort high --no-judge --tasks real-acme-9001-41 --out "$TMP/out-own" >/dev/null 2>&1
+  --model claude-haiku-5-5 --effort high --no-judge --tasks real-41 --out "$TMP/out-own" >/dev/null 2>&1
 check "a read by absolute path inside the agent's own work dir under the default work root is not a peek" '[ "$(jq .peeked "$TMP/out-own/runs.jsonl")" = false ]'
 LQ_FAKE_NOJSON=1 bash "$RT" run --lane native --model claude-haiku-5-5 --effort high --no-judge \
-  --tasks real-acme-9001-41 --out "$TMP/out-nj" >/dev/null 2>&1
+  --tasks real-41 --out "$TMP/out-nj" >/dev/null 2>&1
 check "a killed agent is recorded as plumbing (timeout), not as a model failure" '[ "$(jq -r .plumbing "$TMP/out-nj/runs.jsonl")" = timeout ]'
 bash "$RT" table "$TMP/out-a" "$TMP/out-nj" >"$TMP/table.out" 2>&1
 check "table counts plumbing apart and reports the set" 'grep -q "plumbing: 1 of 2 rows (timeout 1" "$TMP/table.out" && grep -q "set capability: accept 1/1" "$TMP/table.out"'
 printf '{"effort":"high"}\n' >"$TMP/cfg.json"
 LQ_FAKE_FIX_DIR="$TMP/fixsrc" bash "$RT" run --lane native --model claude-haiku-5-5 --no-judge --config "$TMP/cfg.json" \
-  --tasks real-acme-9001-41 --out "$TMP/out-cfg" >/dev/null 2>&1
+  --tasks real-41 --out "$TMP/out-cfg" >/dev/null 2>&1
 check "--config sets the effort and the row records it" '[ "$(jq -r .effort "$TMP/out-cfg/runs.jsonl")" = high ] && grep -v -- "--json-schema" "$TMP/fake.log" | grep -q -- "--effort high"'
 
 echo "7. a no-op test fails acceptance"
