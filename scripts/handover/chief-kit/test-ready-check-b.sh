@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034,SC2153,SC2154
+# shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154
+KP=HIMMEL
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
@@ -23,137 +24,137 @@ seed_disp() {
 seed_judge_go() {
     printf '{"kind":"judge-go","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","status":"ok","source":"judge:j1/delta-noop-%s"}\n' "$SEED_BRANCH" "$1" "$1" >> "$LEDGER"
 }
-BODY50='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-BODY201='## Ticket coverage\n- ask one: deferred -> HIMMEL-201\n'
+BODY50='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+BODY201='## Ticket coverage\n- ask one: deferred -> '"$KP"'-201\n'
 DEADHEAD=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_judge_go "$SHA"; seed_disp follow-up:HIMMEL-50
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_judge_go "$SHA"; seed_disp follow-up:$KP-50
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed follow-up row at the head carries the older deferral: exit 0" "$rc" "0"
 contains "disposition: signed follow-up row: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_judge_go "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_judge_go "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "disposition: the judge-go row alone does not carry the deferral: exit 1" "$rc" "1"
-contains "disposition: no follow-up row: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "disposition: no follow-up row: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA" "$SEED_BRANCH" "$REVHEAD" 77 no
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA" "$SEED_BRANCH" "$REVHEAD" 77 no
 rc=0; out="$(run)" || rc=$?
 check "disposition: a follow-up row with no valid mac does not count: exit 1" "$rc" "1"
-contains "disposition: unsigned row: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "disposition: unsigned row: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA" "$SEED_BRANCH" "$REVHEAD" 77 yes follow-up:HIMMEL-201
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA" "$SEED_BRANCH" "$REVHEAD" 77 yes follow-up:$KP-201
 rc=0; out="$(run)" || rc=$?
 check "disposition: a mac signed for another disposition does not count: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA" "$SEED_BRANCH" "$REVHEAD" 78
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA" "$SEED_BRANCH" "$REVHEAD" 78
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed row of another PR does not count: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"; seed_disp fix-here "$SHA" "$SEED_BRANCH" "$REVHEAD" 78
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"; seed_disp fix-here "$SHA" "$SEED_BRANCH" "$REVHEAD" 78
 rc=0; out="$(run)" || rc=$?
 check "disposition: a later signed row of another PR does not supersede this PR's row: exit 0" "$rc" "0"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"; seed_disp fix-here "$DEADHEAD"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"; seed_disp fix-here "$DEADHEAD"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a later signed row at another head does not supersede the row at the PR head: exit 0" "$rc" "0"
 
 reset_stubs
 STUB_BODY="$BODY201"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"; seed_disp follow-up:HIMMEL-201 "${SHA:0:12}" "$SEED_BRANCH" "$REVHEAD" 77 no
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"; seed_disp follow-up:$KP-201 "${SHA:0:12}" "$SEED_BRANCH" "$REVHEAD" 77 no
 rc=0; out="$(run)" || rc=$?
 check "disposition: a head-prefix row cannot shadow the signed row with another key: exit 1" "$rc" "1"
-contains "disposition: prefix shadow: names the key" "$out" "HIMMEL-201 is deferred in the body but has no deferred_to row"
+contains "disposition: prefix shadow: names the key" "$out" "$KP-201 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"; seed_disp follow-up:HIMMEL-201 "${SHA:0:12}" "$SEED_BRANCH" "$REVHEAD" 77 no
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"; seed_disp follow-up:$KP-201 "${SHA:0:12}" "$SEED_BRANCH" "$REVHEAD" 77 no
 rc=0; out="$(run)" || rc=$?
 check "disposition: a head-prefix row is ignored and the signed exact row stands: exit 0" "$rc" "0"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"; seed_disp follow-up:HIMMEL-201 "$SHA" "$SEED_BRANCH" "$REVHEAD" 77 no
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"; seed_disp follow-up:$KP-201 "$SHA" "$SEED_BRANCH" "$REVHEAD" 77 no
 rc=0; out="$(run)" || rc=$?
 check "disposition: a later unsigned row at the exact head replaces the signed one, as in cr-disposition: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD" sug; seed_disp follow-up:HIMMEL-50 "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD" sug; seed_disp follow-up:$KP-50 "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a suggestion finding is no disposition subject: exit 1" "$rc" "1"
-contains "disposition: suggestion: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "disposition: suggestion: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$DEADHEAD"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$DEADHEAD"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed row at another head does not count: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA" other
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA" other
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed row of another branch does not count: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA" "$SEED_BRANCH" "$DEADHEAD"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA" "$SEED_BRANCH" "$DEADHEAD"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed row naming no finding of the branch does not count: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp fix-here "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp fix-here "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed fix-here row is not a deferral: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-201 "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-201 "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a signed follow-up to a key the body does not defer to: exit 1" "$rc" "1"
-contains "disposition: other key: the ledger key has no coverage line" "$out" "HIMMEL-201 is deferred in the CR ledger"
+contains "disposition: other key: the ledger key has no coverage line" "$out" "$KP-201 is deferred in the CR ledger"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp fix-here "$SHA"; seed_disp follow-up:HIMMEL-50 "$SHA"; seed_disp fix-here "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp fix-here "$SHA"; seed_disp follow-up:$KP-50 "$SHA"; seed_disp fix-here "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "disposition: only the latest row at the head counts: exit 1" "$rc" "1"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"
 printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-imp","severity":"imp","verdict":"fixed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$REVHEAD" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a finding recorded again as fixed is no deferral: exit 1" "$rc" "1"
-contains "disposition: re-recorded fixed: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "disposition: re-recorded fixed: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
 STUB_BODY="$BODY50"
-seed_imp_deferral HIMMEL-50 "$REVHEAD"; seed_disp follow-up:HIMMEL-50 "$SHA"
+seed_imp_deferral $KP-50 "$REVHEAD"; seed_disp follow-up:$KP-50 "$SHA"
 printf '{"kind":"amend","ts":"2026-01-01T00:00:04Z","finding_id":"codex-imp","artifact":"diff","perspective":"off","target_head":"%s","set":{"verdict":"fixed"}}\n' "$REVHEAD" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "disposition: a branchless amend that marks the finding fixed ends the deferral: exit 1" "$rc" "1"
 RUN_HOME=
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-printf '{"kind":"finding","ts":"t","branch":"%s","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"other","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-50","fu_class":"polish"}}\n' "$SEED_BRANCH" "$REVHEAD" "$REVHEAD" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+printf '{"kind":"finding","ts":"t","branch":"%s","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"other","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}}\n' "$SEED_BRANCH" "$REVHEAD" "$REVHEAD" >> "$LEDGER"
 seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: an amend of another branch does not defer a finding at the reviewed head: exit 1" "$rc" "1"
@@ -163,164 +164,164 @@ seed_clean() {
 }
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a deferral at an earlier head counts after a clean round at the PR head: exit 0" "$rc" "0"
 contains "carry: clean round: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean
+seed_deferral $KP-50 "$REVHEAD"; seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a carried deferral absent from the body: exit 1" "$rc" "1"
-contains "carry: absent from body: names the key" "$out" "HIMMEL-50 is deferred in the CR ledger"
+contains "carry: absent from body: names the key" "$out" "$KP-50 is deferred in the CR ledger"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "carry: no round at the PR head, the earlier deferral does not carry: exit 1" "$rc" "1"
-contains "carry: no round: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "carry: no round: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean "" claude
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean "" claude
 rc=0; out="$(run)" || rc=$?
 check "carry: a claude (non-critic) row is not a clean round: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean "" codex unavailable
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean "" codex unavailable
 rc=0; out="$(run)" || rc=$?
 check "carry: an unavailable critic row is not a clean round: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean "" ""
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean "" ""
 rc=0; out="$(run)" || rc=$?
 check "carry: an empty-model row is not a clean round: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean "" claude-floor
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean "" claude-floor
 rc=0; out="$(run)" || rc=$?
 check "carry: a claude-floor row is not a clean round: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean "" codex-adv
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean "" codex-adv
 rc=0; out="$(run)" || rc=$?
 check "carry: a codex-adv row is not a clean round: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean other
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean other
 rc=0; out="$(run)" || rc=$?
 check "carry: a clean round of another branch does not carry: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_clean; seed_deferral HIMMEL-50 "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_clean; seed_deferral $KP-50 "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "carry: a round written before the deferral does not carry it: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-SEED_BRANCH=other seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+SEED_BRANCH=other seed_deferral $KP-50 "$REVHEAD"; seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a deferral of another branch does not carry: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"
-printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-HIMMEL-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$SHA" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"
+printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-'"$KP"'-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$SHA" >> "$LEDGER"
 seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a finding re-raised at the PR head blocks the carry: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"
 printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-other","severity":"sug","verdict":"fixed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$SHA" >> "$LEDGER"
 seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: any finding row at the PR head makes the round not clean: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"
-printf '{"kind":"amend","ts":"2026-01-01T00:00:04Z","branch":"%s","target_head":"%s","finding_id":"codex-HIMMEL-50","artifact":"diff","perspective":"off","set":{"verdict":"fixed"}}\n' "$SEED_BRANCH" "$REVHEAD" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"
+printf '{"kind":"amend","ts":"2026-01-01T00:00:04Z","branch":"%s","target_head":"%s","finding_id":"codex-'"$KP"'-50","artifact":"diff","perspective":"off","set":{"verdict":"fixed"}}\n' "$SEED_BRANCH" "$REVHEAD" >> "$LEDGER"
 seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a deferral later amended to fixed does not carry: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
 MIDHEAD=1234567812345678123456781234567812345678
-seed_deferral HIMMEL-50 "$REVHEAD"
-printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-HIMMEL-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$MIDHEAD" >> "$LEDGER"
+seed_deferral $KP-50 "$REVHEAD"
+printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-'"$KP"'-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$MIDHEAD" >> "$LEDGER"
 seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a finding re-raised at an intermediate head blocks the earlier deferral: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_deferral HIMMEL-50 "$MIDHEAD"; seed_clean
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_deferral $KP-50 "$MIDHEAD"; seed_clean
 rc=0; out="$(run)" || rc=$?
 check "carry: a deferral recorded again at a later head carries from that row: exit 0" "$rc" "0"
 unset SEED_BRANCH
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-50","fu_class":"polish"}}\n' "$SHA" "$SHA" >> "$LEDGER"
+printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}}\n' "$SHA" "$SHA" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "ledger: a deferral made by an amend row is read: exit 1 (absent from body)" "$rc" "1"
-contains "ledger: amend deferral: names the key" "$out" "HIMMEL-50 is deferred in the CR ledger"
+contains "ledger: amend deferral: names the key" "$out" "$KP-50 is deferred in the CR ledger"
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-seed_deferral HIMMEL-50
-printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-HIMMEL-50","artifact":"diff","perspective":"off","set":{"verdict":"fixed"}}\n' "$SHA" >> "$LEDGER"
+seed_deferral $KP-50
+printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-'"$KP"'-50","artifact":"diff","perspective":"off","set":{"verdict":"fixed"}}\n' "$SHA" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "ledger: a deferral later amended to fixed is not a deferral: exit 0" "$rc" "0"
 
 OLDHEAD=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-50","fu_class":"polish"}}\n' "$OLDHEAD" "$OLDHEAD" "$SHA" "$OLDHEAD" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}}\n' "$OLDHEAD" "$OLDHEAD" "$SHA" "$OLDHEAD" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "ledger: a deferral on a finding an amend moved to the PR head counts: exit 0" "$rc" "0"
 contains "ledger: moved deferral: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-50","fu_class":"polish"}}\n' "$OLDHEAD" "$OLDHEAD" "$SHA" "$OLDHEAD" >> "$LEDGER"
+printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-9","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-9","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"'"$KP"'-50","fu_class":"polish"}}\n' "$OLDHEAD" "$OLDHEAD" "$SHA" "$OLDHEAD" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "ledger: a moved deferral absent from the body: exit 1" "$rc" "1"
-contains "ledger: moved deferral absent from body: names the key" "$out" "HIMMEL-50 is deferred in the CR ledger"
+contains "ledger: moved deferral absent from body: names the key" "$out" "$KP-50 is deferred in the CR ledger"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50
-printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-HIMMEL-50","artifact":"diff","perspective":"off","set":{"verdict":"fixed"}}\n' "$SHA" >> "$LEDGER"
-seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50
+printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-'"$KP"'-50","artifact":"diff","perspective":"off","set":{"verdict":"fixed"}}\n' "$SHA" >> "$LEDGER"
+seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "ledger: an amend does not reach a finding row written after it: exit 0" "$rc" "0"
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-seed_deferral HIMMEL-50 "$OLDHEAD"
-printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-HIMMEL-50","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n' "$OLDHEAD" "$SHA" >> "$LEDGER"
-printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-HIMMEL-50","severity":"sug","verdict":"fixed","artifact":"diff","perspective":"off"}\n' "$OLDHEAD" >> "$LEDGER"
+seed_deferral $KP-50 "$OLDHEAD"
+printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-'"$KP"'-50","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n' "$OLDHEAD" "$SHA" >> "$LEDGER"
+printf '{"kind":"finding","ts":"t","branch":"b","head":"%s","model":"codex","finding_id":"codex-'"$KP"'-50","severity":"sug","verdict":"fixed","artifact":"diff","perspective":"off"}\n' "$OLDHEAD" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "ledger: a replacement row at the original head supersedes the moved finding: exit 0" "$rc" "0"
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-seed_deferral HIMMEL-50
-printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-HIMMEL-50","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n' "$SHA" "$OLDHEAD" >> "$LEDGER"
+seed_deferral $KP-50
+printf '{"kind":"amend","ts":"t","branch":"b","target_head":"%s","finding_id":"codex-'"$KP"'-50","artifact":"diff","perspective":"off","set":{"head":"%s"}}\n' "$SHA" "$OLDHEAD" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "ledger: a deferral an amend moved off the PR head is not a deferral there: exit 0" "$rc" "0"
 
@@ -334,53 +335,53 @@ contains "ledger: a malformed ledger line: item 18 fails" "$out" "[FAIL] 18."
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: done\n'
-seed_deferral HIMMEL-50
+seed_deferral $KP-50
 rc=0; out="$(run7)" || rc=$?
 check "only 7: a ledger deferral absent from the body fails: exit 1" "$rc" "1"
-contains "only 7: ledger deferral: names the key" "$out" "HIMMEL-50 is deferred in the CR ledger"
+contains "only 7: ledger deferral: names the key" "$out" "$KP-50 is deferred in the CR ledger"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50
 rc=0; out="$(run7)" || rc=$?
 check "only 7: matching sets pass: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-100\n'
-seed_deferral HIMMEL-100
-printf 'HIMMEL-100\tHIMMEL-1\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-100\n'
+seed_deferral $KP-100
+printf ''"$KP"'-100\t'"$KP"'-1\n' > "$tmp/links.db"; STUB_LINKS_DB="$tmp/links.db"
 rc=0; out="$(run)" || rc=$?
 check "self: a deferral to the PR's own ticket is refused though its links name it: exit 1" "$rc" "1"
-contains "self: names the own ticket" "$out" "HIMMEL-100 is the PR's own ticket"
+contains "self: names the own ticket" "$out" "$KP-100 is the PR's own ticket"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-0100\n'
-seed_deferral HIMMEL-0100
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-0100\n'
+seed_deferral $KP-0100
 rc=0; out="$(run)" || rc=$?
 check "self: a zero-padded spelling of the own ticket is refused though it carries the residual label: exit 1" "$rc" "1"
-contains "self: padded spelling is read as Jira's canonical key" "$out" "HIMMEL-100 is the PR's own ticket"
+contains "self: padded spelling is read as Jira's canonical key" "$out" "$KP-100 is the PR's own ticket"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-050\n'
-seed_deferral HIMMEL-50
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-050\n'
+seed_deferral $KP-50
 rc=0; out="$(run)" || rc=$?
 check "canonical key: a zero-padded spelling of a good target matches its ledger row: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-201\n'
-seed_deferral HIMMEL-201
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-201\n'
+seed_deferral $KP-201
 STUB_PR_BRANCH='feat/himmel-201-thing'
 rc=0; out="$(run)" || rc=$?
 check "self: a residual-labelled own ticket is no deferral target either: exit 1" "$rc" "1"
-contains "self: residual-labelled own ticket: names it" "$out" "HIMMEL-201 is the PR's own ticket"
+contains "self: residual-labelled own ticket: names it" "$out" "$KP-201 is the PR's own ticket"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> HIMMEL-200\n'
-seed_deferral HIMMEL-200
+STUB_BODY='## Ticket coverage\n- ask one: done\n- ask two: deferred -> '"$KP"'-200\n'
+seed_deferral $KP-200
 STUB_LINKS_FAIL=1
 rc=0; out="$(run)" || rc=$?
 check "links: a failed links lookup fails: exit 1" "$rc" "1"
-contains "links: failed lookup: reads UNKNOWN" "$out" "HIMMEL-200 UNKNOWN (jira links failed for HIMMEL-100)"
+contains "links: failed lookup: reads UNKNOWN" "$out" "$KP-200 UNKNOWN (jira links failed for $KP-100)"
 notcontains "links: failed lookup: is not blamed on a raw create" "$out" "raw jira create"
 
 reset_stubs
@@ -406,48 +407,48 @@ CH_B=$(chain_head 11); CH_C=$(chain_head 12)
 SEED_BRANCH=feat/himmel-100-thing
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
 rc=0; out="$(run)" || rc=$?
 check "chain: a deferral carries through two trivial descendants of a cleanly reviewed head: exit 0" "$rc" "0"
 contains "chain: two hops: check 7 passes" "$out" "[PASS] 7."
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
-printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-HIMMEL-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$CH_C" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
+printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-'"$KP"'-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$CH_C" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "chain: a finding re-raised at a middle head of the chain stops the carry: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_hop "$CH_B" "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
-printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-HIMMEL-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$CH_B" >> "$LEDGER"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_hop "$CH_B" "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
+printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-'"$KP"'-50","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$CH_B" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "chain: a deferral inside the chain that a later head re-raised does not count: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_hop "$CH_B" "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_hop "$CH_B" "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
 rc=0; out="$(run)" || rc=$?
 check "chain: a deferral at the far end of the chain counts: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_hop "$CH_B" "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
-seed_deferral HIMMEL-50 "$(chain_head 77)"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_hop "$CH_B" "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
+seed_deferral $KP-50 "$(chain_head 77)"
 rc=0; out="$(run)" || rc=$?
 check "chain: the same finding recorded again at a head outside the chain does not cancel the chain's deferral: exit 0" "$rc" "0"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"
 rc=0; out="$(run)" || rc=$?
 check "chain: no clean round at any head of the chain, the deferral does not carry: exit 1" "$rc" "1"
 
 reset_stubs
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH_B"; seed_hop "$CH_B" "$SHA"; seed_hop "$SHA" "$CH_C"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+seed_deferral $KP-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH_B"; seed_hop "$CH_B" "$SHA"; seed_hop "$SHA" "$CH_C"
 rc=0; out="$(run)" || rc=$?
 check "chain: a cycle among the descendant rows ends and the carry still holds: exit 0" "$rc" "0"
 
@@ -459,13 +460,13 @@ seed_judge_amend() {
 }
 pr4130_shape() {
     reset_stubs
-    STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-    seed_deferral HIMMEL-50 "$REVHEAD"
+    STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+    seed_deferral $KP-50 "$REVHEAD"
 }
 
 pr4130_shape
-seed_judge deferred HIMMEL-201; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n- ask two: deferred -> HIMMEL-201\n'
+seed_judge deferred $KP-201; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n- ask two: deferred -> '"$KP"'-201\n'
 rc=0; out="$(run)" || rc=$?
 check "terminal: a deferred judge finding at the reviewed head does not block the earlier deferral's carry: exit 0" "$rc" "0"
 contains "terminal: deferred judge finding: check 7 passes" "$out" "[PASS] 7."
@@ -476,8 +477,8 @@ rc=0; out="$(run)" || rc=$?
 check "terminal: a disproved judge finding at the reviewed head does not block the carry: exit 0" "$rc" "0"
 
 pr4130_shape
-seed_judge agreed; seed_judge_amend deferred HIMMEL-201; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
-STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n- ask two: deferred -> HIMMEL-201\n'
+seed_judge agreed; seed_judge_amend deferred $KP-201; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
+STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n- ask two: deferred -> '"$KP"'-201\n'
 rc=0; out="$(run)" || rc=$?
 check "terminal: a judge finding deferred by a later amend does not block the carry: exit 0" "$rc" "0"
 
@@ -485,7 +486,7 @@ pr4130_shape
 seed_judge agreed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "terminal: an open judge finding at the reviewed head still blocks the carry: exit 1" "$rc" "1"
-contains "terminal: open judge finding: names the key" "$out" "HIMMEL-50 is deferred in the body but has no deferred_to row"
+contains "terminal: open judge finding: names the key" "$out" "$KP-50 is deferred in the body but has no deferred_to row"
 
 pr4130_shape
 seed_judge agreed; seed_judge_amend agreed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
@@ -493,12 +494,12 @@ rc=0; out="$(run)" || rc=$?
 check "terminal: an amend that leaves the judge finding open still blocks the carry: exit 1" "$rc" "1"
 
 pr4130_shape
-seed_judge deferred HIMMEL-201; seed_judge_amend agreed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
+seed_judge deferred $KP-201; seed_judge_amend agreed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "terminal: a deferred judge finding later amended back to open blocks the carry: exit 1" "$rc" "1"
 
 pr4130_shape
-seed_judge deferred HIMMEL-201; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
+seed_judge deferred $KP-201; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-open","severity":"sug","verdict":"agreed","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$CH_B" >> "$LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "terminal: a terminal judge finding beside an open one at the chain still blocks the carry: exit 1" "$rc" "1"
@@ -525,7 +526,7 @@ rc=0; out="$(run)" || rc=$?
 check "terminal: a fixed judge finding with no clean round after it does not carry: exit 1" "$rc" "1"
 
 pr4130_shape
-printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"judge","finding_id":"IF-j4130-2-G1","severity":"imp","verdict":"deferred","deferred_to":"HIMMEL-201","fu_class":"polish","reason":"judged","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$SHA" >> "$LEDGER"
+printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"judge","finding_id":"IF-j4130-2-G1","severity":"imp","verdict":"deferred","deferred_to":"'"$KP"'-201","fu_class":"polish","reason":"judged","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$SHA" >> "$LEDGER"
 seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "terminal: a handled finding AT the PR head still blocks the carry: exit 1" "$rc" "1"
@@ -562,8 +563,8 @@ check "terminal: a clean round at a descendant of the fixed finding's head carri
 chain_of() {
     local n="$1" i prev
     reset_stubs
-    STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
-    seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean_at "$(chain_head 100)"
+    STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
+    seed_deferral $KP-50 "$REVHEAD"; seed_clean_at "$(chain_head 100)"
     prev=$(chain_head 100)
     for ((i = 1; i < n; i++)); do seed_hop "$(chain_head $((100 + i)))" "$prev"; prev=$(chain_head $((100 + i))); done
     seed_hop "$SHA" "$prev"

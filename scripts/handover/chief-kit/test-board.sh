@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059  # the key prefix is spliced into printf format strings on purpose
 # test-board.sh — Hermetic tests for board.mjs, the generator of the
 # chief's progress board (<doc stem>.board.json, plus a page with --out). tick.sh and gh are stubbed (a
 # BOARD_TICK override and a PATH stub), so the suite reads no queue, process,
@@ -80,26 +81,26 @@ cat > "$W/bin/sessions-empty.sh" <<'STUB'
 claude_sessions() { :; }
 STUB
 
-cat > "$W/open.json" <<'JSON'
+cat > "$W/open.json" <<JSON
 [
- {"number":2001,"title":"feat(x): [HIMMEL-3332] slice S3","headRefName":"feat/himmel-3332-s3","isDraft":false,
+ {"number":2001,"title":"feat(x): [$KP-3332] slice S3","headRefName":"feat/himmel-3332-s3","isDraft":false,
   "statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"},{"conclusion":"SUCCESS","status":"COMPLETED"},{"state":"SUCCESS"}]},
- {"number":2002,"title":"feat(y): [HIMMEL-3340] verdict bar","headRefName":"feat/himmel-3340-bar","isDraft":false,
+ {"number":2002,"title":"feat(y): [$KP-3340] verdict bar","headRefName":"feat/himmel-3340-bar","isDraft":false,
   "statusCheckRollup":[{"conclusion":"FAILURE","status":"COMPLETED"},{"conclusion":"","status":"IN_PROGRESS"}]},
- {"number":2003,"title":"feat(v): [HIMMEL-3380] no checks yet","headRefName":"feat/himmel-3380","isDraft":false,"statusCheckRollup":[]}
+ {"number":2003,"title":"feat(v): [$KP-3380] no checks yet","headRefName":"feat/himmel-3380","isDraft":false,"statusCheckRollup":[]}
 ]
 JSON
-cat > "$W/merged.json" <<'JSON'
+cat > "$W/merged.json" <<JSON
 [
- {"number":1990,"title":"feat(z): [HIMMEL-3332] S1","mergedAt":"2026-09-21T09:00:00Z","headRefName":"feat/himmel-3332-s1"},
- {"number":1995,"title":"fix(w): [HIMMEL-3348] harden","mergedAt":"2026-09-21T10:00:00Z","headRefName":"fix/himmel-3348"}
+ {"number":1990,"title":"feat(z): [$KP-3332] S1","mergedAt":"2026-09-21T09:00:00Z","headRefName":"feat/himmel-3332-s1"},
+ {"number":1995,"title":"fix(w): [$KP-3348] harden","mergedAt":"2026-09-21T10:00:00Z","headRefName":"fix/himmel-3348"}
 ]
 JSON
-cat > "$W/epic.json" <<'JSON'
+cat > "$W/epic.json" <<JSON
 [
- {"number":1990,"title":"feat(z): [HIMMEL-3332] S1"},
- {"number":1985,"title":"feat(z): [HIMMEL-3332] S2"},
- {"number":1500,"title":"docs: mentions HIMMEL-3332 in passing, not the cited key"}
+ {"number":1990,"title":"feat(z): [$KP-3332] S1"},
+ {"number":1985,"title":"feat(z): [$KP-3332] S2"},
+ {"number":1500,"title":"docs: mentions $KP-3332 in passing, not the cited key"}
 ]
 JSON
 
@@ -112,30 +113,30 @@ mkleg() {
     printf '%s\n' '# leg' '## Results' "$@" > "$B/$name-2026-09-21-RESUME.md"
 }
 pad190="$(printf '%190s' '' | tr ' ' x)"
-mkleg HIMMEL-3340-N1-alpha "- 12:00 LIVE — working ${pad190:0:93} lock cachyos-x8664-pid424242 after"
-{ printf -- '---\ndescription: Add a login form\n---\n'; cat "$B/HIMMEL-3340-N1-alpha-2026-09-21-RESUME.md"; } > "$W/n1.tmp" && mv "$W/n1.tmp" "$B/HIMMEL-3340-N1-alpha-2026-09-21-RESUME.md"
+mkleg $KP-3340-N1-alpha "- 12:00 LIVE — working ${pad190:0:93} lock cachyos-x8664-pid424242 after"
+{ printf -- '---\ndescription: Add a login form\n---\n'; cat "$B/$KP-3340-N1-alpha-2026-09-21-RESUME.md"; } > "$W/n1.tmp" && mv "$W/n1.tmp" "$B/$KP-3340-N1-alpha-2026-09-21-RESUME.md"
 printf '%s\n' '# leg' '## Results' '- 12:00 LIVE — PR 2002 open, watching CI' '' '## Notes' \
     '- 13:00 unrelated later-section bullet: see PR 1990 merged' \
-    > "$B/HIMMEL-3340-N2-beta-2026-09-21-RESUME.md"
-mkleg HIMMEL-3332-N3-gamma '- 12:00 LIVE — building' '- 12:10 READY 2001 0123456789abcdef GREEN'
-mkleg HIMMEL-3348-N4-delta '- 12:00 MERGED #1995 → 0123abc'
-mkleg HIMMEL-3300-N5-eps '- 12:00 WRAPPED — released'
-mkleg HIMMEL-3350-N6-zeta '- 12:00 READY-TO-OPEN — /pr-check clean, not opened'
-mkleg HIMMEL-3351-N7-eta '- 12:00 BLOCKED — the push was refused <script>alert(1)</script>'
-mkleg HIMMEL-3370-N8-theta '- 12:00 LIVE — PR 1700 open, watching CI'
-mkleg HIMMEL-3371-N9-iota '- 12:00 LIVE — PR 1701 open, watching CI'
-mkleg HIMMEL-3377-N10-lambda '- 12:00 LIVE — working' '- 12:20 FINDING scope-shrunk — #1995 (HIMMEL-3348, in the base) already shipped; see PR #1995 merged, PR 1995 merged, https://github.com/o/r/pull/1995'
-mkleg HIMMEL-3378-N11-mu '- 12:00 LIVE — building; PR 1995 merged upstream, so #1995 is in the base'
+    > "$B/$KP-3340-N2-beta-2026-09-21-RESUME.md"
+mkleg $KP-3332-N3-gamma '- 12:00 LIVE — building' '- 12:10 READY 2001 0123456789abcdef GREEN'
+mkleg $KP-3348-N4-delta '- 12:00 MERGED #1995 → 0123abc'
+mkleg $KP-3300-N5-eps '- 12:00 WRAPPED — released'
+mkleg $KP-3350-N6-zeta '- 12:00 READY-TO-OPEN — /pr-check clean, not opened'
+mkleg $KP-3351-N7-eta '- 12:00 BLOCKED — the push was refused <script>alert(1)</script>'
+mkleg $KP-3370-N8-theta '- 12:00 LIVE — PR 1700 open, watching CI'
+mkleg $KP-3371-N9-iota '- 12:00 LIVE — PR 1701 open, watching CI'
+mkleg $KP-3377-N10-lambda '- 12:00 LIVE — working' '- 12:20 FINDING scope-shrunk — #1995 ('"$KP"'-3348, in the base) already shipped; see PR #1995 merged, PR 1995 merged, https://github.com/o/r/pull/1995'
+mkleg $KP-3378-N11-mu '- 12:00 LIVE — building; PR 1995 merged upstream, so #1995 is in the base'
 pad180="$(printf '%180s' '' | tr ' ' q)"
-mkleg HIMMEL-3379-N12-xi '- 12:00 LIVE — working' "- 12:30 FINDING ${pad180} needs a ruling"
-mkleg HIMMEL-3375-N18-iota '- 12:00 LIVE — the right doc'
-mkleg HIMMEL-9998-N18-other '- 12:00 LIVE — a previous shift reused this label'
+mkleg $KP-3379-N12-xi '- 12:00 LIVE — working' "- 12:30 FINDING ${pad180} needs a ruling"
+mkleg $KP-3375-N18-iota '- 12:00 LIVE — the right doc'
+mkleg $KP-9998-N18-other '- 12:00 LIVE — a previous shift reused this label'
 # shellcheck disable=SC2016  # backtick token, literal fixture text
 printf '%s\n' '# leg' '> RETASK token `V-N19-cafe1919`' '## Results' '- 12:00 LIVE — the right doc' \
-    > "$B/HIMMEL-3376-N19-kappa-2026-09-21-RESUME.md"
+    > "$B/$KP-3376-N19-kappa-2026-09-21-RESUME.md"
 # shellcheck disable=SC2016  # backtick token, literal fixture text
-mkleg HIMMEL-9997-N19-old '- 12:00 LIVE — a previous shift reused this label, token `V-N19-cafe1919zz`'
-touch -d '2 hours ago' "$B/HIMMEL-3375-N18-iota-2026-09-21-RESUME.md" "$B/HIMMEL-3376-N19-kappa-2026-09-21-RESUME.md"  # gnu-ok: console kit is Linux-only
+mkleg $KP-9997-N19-old '- 12:00 LIVE — a previous shift reused this label, token `V-N19-cafe1919zz`'
+touch -d '2 hours ago' "$B/$KP-3375-N18-iota-2026-09-21-RESUME.md" "$B/$KP-3376-N19-kappa-2026-09-21-RESUME.md"  # gnu-ok: console kit is Linux-only
 
 DOC="$B/HIMMEL-nextleg-2026-09-21V-chief.md"
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
@@ -155,18 +156,18 @@ printf '%s\n' '# console' '' '## Live state' '' \
     '  `N16_x.y-z:V-N16-aaaa1616:cachyos-x8664-pid161616:1616`' \
     '  `N15:V-N15-aaaa1515:cachyos-x8664-pid151515`' \
     '  `N17:V-N17-aaaa1717::1717`' \
-    '  `HIMMEL-3375-N18-iota-2026-09-21-RESUME:V-N18-aaaa1818:cachyos-x8664-pid181818:1818`' \
+    '  `'"$KP"'-3375-N18-iota-2026-09-21-RESUME:V-N18-aaaa1818:cachyos-x8664-pid181818:1818`' \
     '  `N19:V-N19-cafe1919:cachyos-x8664-pid191919:1919`' \
     '- detail `N13:V-N13-aaaa1313:cachyos-x8664-pid131313:1313` is under the block, not in it' \
     'queue: N1 (3340), N2 (3340)' \
     'last GO: `1022:a87f5d946d8b4002ae9641864f82cffb1ac8a4b7`' \
     'acked: none' \
-    'epics: HIMMEL-3332=4' \
+    'epics: '"$KP"'-3332=4' \
     'decisions: ship the Telegram bridge restart?; widen the fleet cap to 20?' \
     '' '## Results (newest at the bottom)' \
     '- DISPATCH N1 — token `V-N1-aaaa1111`, lock `cachyos-x8664-pid111111`, window 5' \
     '- lock cachyos-x8664-pid830420 was released at wrap; the console doc alone keeps it' \
-    '- DISPATCH AA-N1 — nonce AA-N1-abcdef12, stem form AB-HIMMEL-3340-N1-alpha-cafe0123 (two-letter consoles)' \
+    '- DISPATCH AA-N1 — nonce AA-N1-abcdef12, stem form AB-'"$KP"'-3340-N1-alpha-cafe0123 (two-letter consoles)' \
     '- RULING <b>bold</b> & ampersand' \
     > "$DOC"
 
@@ -238,10 +239,10 @@ contains 'no PR, no marker: LIVE' "$html" 'data-label="N1" data-phase="LIVE"'
 contains 'a no-PR worker card prints its description next to the label' "$html" '<p class="ds">Add a login form</p>'
 contains 'an open PR the worker names: PR open' "$html" 'data-label="N2" data-phase="PR open"'
 contains 'READY tail + open PR: READY' "$html" 'data-label="N3" data-phase="READY"'
-contains 'the worker names a merged PR: MERGED (archive)' "$(cat "$B/chief-board-archive.html")" 'N4 HIMMEL-3348 MERGED'
-contains 'a FINDING bullet citing a merged PR keeps its phase and gets no PR' "$html" '<b>N10</b> <span class="tk">HIMMEL-3377</span> <span class="ph">LIVE</span><p>'
-contains 'a LIVE bullet citing a merged PR gets no PR either' "$html" '<b>N11</b> <span class="tk">HIMMEL-3378</span> <span class="ph">LIVE</span><p>'
-contains 'lock released + WRAPPED tail: WRAPPED (archive)' "$(cat "$B/chief-board-archive.html")" 'N5 HIMMEL-3300 WRAPPED'
+contains 'the worker names a merged PR: MERGED (archive)' "$(cat "$B/chief-board-archive.html")" 'N4 '"$KP"'-3348 MERGED'
+contains 'a FINDING bullet citing a merged PR keeps its phase and gets no PR' "$html" '<b>N10</b> <span class="tk">'"$KP"'-3377</span> <span class="ph">LIVE</span><p>'
+contains 'a LIVE bullet citing a merged PR gets no PR either' "$html" '<b>N11</b> <span class="tk">'"$KP"'-3378</span> <span class="ph">LIVE</span><p>'
+contains 'lock released + WRAPPED tail: WRAPPED (archive)' "$(cat "$B/chief-board-archive.html")" 'N5 '"$KP"'-3300 WRAPPED'
 contains 'READY tail with no PR anywhere: READY-TO-OPEN' "$html" 'data-label="N6" data-phase="READY-TO-OPEN"'
 contains 'a CI-red PR is flagged on its worker' "$html" 'data-ci="failing"'
 contains 'a green PR (check runs + a commit status) reads green' "$html" 'data-label="N3" data-phase="READY" data-ci="green"'
@@ -278,8 +279,8 @@ run_ow() {
 }
 ow_panel() { printf '%s\n' "$1" | sed -n '/Needs the supervisor session/,/<\/section>/p'; }
 ow_html="$(run_ow "2:$KP-901,$KP-902")"
-contains 'an orphaned in-work ticket is listed under Needs the supervisor session' "$(ow_panel "$ow_html")" 'data-orphan="HIMMEL-901"'
-contains 'every named orphan is listed' "$(ow_panel "$ow_html")" 'data-orphan="HIMMEL-902"'
+contains 'an orphaned in-work ticket is listed under Needs the supervisor session' "$(ow_panel "$ow_html")" 'data-orphan="'"$KP"'-901"'
+contains 'every named orphan is listed' "$(ow_panel "$ow_html")" 'data-orphan="'"$KP"'-902"'
 ow_html="$(run_ow 6)"
 contains 'an orphan count above five reads as a count line' "$(ow_panel "$ow_html")" 'data-orphans="6"'
 ow_html="$(run_ow 0)"
@@ -329,7 +330,7 @@ PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv-g.log" 
 gpanel="$(sed -n '/Open operator decisions/,/<\/section>/p' "$W/g-board.html")"
 contains 'a missing decisions file shows as a row, not silently dropped' "$gpanel" '<li>missing decisions file: specs/decisions/chief-decisions-2026-09-20.md</li>'
 
-contains 'a declared epic shows merged/total' "$html" 'data-epic="HIMMEL-3332" data-merged="2" data-total="4"'
+contains 'a declared epic shows merged/total' "$html" 'data-epic="'"$KP"'-3332" data-merged="2" data-total="4"'
 lacks 'a PR that only mentions the key in prose is not counted' "$html" 'data-merged="3"'
 
 contains 'fleet renders N/cap' "$html" 'data-fleet="9/15"'
@@ -343,10 +344,10 @@ contains 'the page has a name title, not a summary' "$html" '<title>Supervisor S
 argv="$(cat "$W/argv.log" 2>/dev/null)"
 contains 'tick is asked for the fingerprint' "$argv" '--emit-fp'
 contains 'tick reads the console doc' "$argv" "--doc $DOC"
-contains 'worker docs are discovered by label from the bucket' "$argv" "$B/HIMMEL-3332-N3-gamma-2026-09-21-RESUME.md"
+contains 'worker docs are discovered by label from the bucket' "$argv" "$B/$KP-3332-N3-gamma-2026-09-21-RESUME.md"
 lacks 'a board render never passes the console token (no heartbeat)' "$argv" '--token'
-run --workers "$B/HIMMEL-3340-N1-alpha-2026-09-21-RESUME.md" >/dev/null
-contains 'an explicit --workers is passed through, not re-discovered' "$(cat "$W/argv.log")" "--workers $B/HIMMEL-3340-N1-alpha-2026-09-21-RESUME.md"
+run --workers "$B/$KP-3340-N1-alpha-2026-09-21-RESUME.md" >/dev/null
+contains 'an explicit --workers is passed through, not re-discovered' "$(cat "$W/argv.log")" "--workers $B/$KP-3340-N1-alpha-2026-09-21-RESUME.md"
 lacks 'an explicit --workers is not widened by discovery' "$(cat "$W/argv.log")" 'N3-gamma'
 
 out="$(TICK_STUB_FAIL=1 run --json "$W/fail-board.json")"; rc=$?
@@ -391,7 +392,7 @@ same 'a tick slow only in the sections the board never reads lets --changed exit
 if [ $((SECONDS - fast_t0)) -lt 15 ]; then pass 'the fast tick finishes inside the board bound'; else fail 'the fast tick overran the board bound'; fi
 
 lacks "a later section's bullet is not the worker's last Results bullet" "$html" 'unrelated later-section'
-contains 'a PR merged outside the 24 h panel still reads MERGED (gh pr view, archive)' "$(cat "$B/chief-board-archive.html")" 'N8 HIMMEL-3370 MERGED'
+contains 'a PR merged outside the 24 h panel still reads MERGED (gh pr view, archive)' "$(cat "$B/chief-board-archive.html")" 'N8 '"$KP"'-3370 MERGED'
 contains 'a closed-unmerged PR does not read MERGED' "$html" 'data-label="N9" data-phase="LIVE"'
 contains 'a READY-TO-OPEN worker is explained as awaiting the PR open' "$html" 'awaiting PR open'
 lacks 'a READY-TO-OPEN worker with a fresh lock is not called lost or stale' "$html" 'lock FRESH — lost or stale'
@@ -400,8 +401,8 @@ contains 'a label with _ . - is a worker (tick label class)' "$html" 'data-label
 lacks 'a detail bullet under the block adds no phantom worker' "$html" 'data-label="N13"'
 lacks 'a three-field span is not an entry' "$html" 'data-label="N15"'
 lacks 'a span with an empty field is not an entry' "$html" 'data-label="N17"'
-contains 'a doc stem in Live state resolves that exact doc' "$html" '<b>N18</b> <span class="tk">HIMMEL-3375</span>'
-contains 'a reused label resolves to the doc holding the entry nonce' "$html" '<b>N19</b> <span class="tk">HIMMEL-3376</span>'
+contains 'a doc stem in Live state resolves that exact doc' "$html" '<b>N18</b> <span class="tk">'"$KP"'-3375</span>'
+contains 'a reused label resolves to the doc holding the entry nonce' "$html" '<b>N19</b> <span class="tk">'"$KP"'-3376</span>'
 
 printf '%s\n' 'return 3' > "$W/legid-fail.sh"
 BOARD_LEGID="$W/legid-fail.sh" run --out "$W/fail-board.html" >/dev/null; rc=$?
@@ -428,8 +429,9 @@ contains 'a short label lookup keeps the workers it did label' "$shorthtml" 'dat
 lacks 'a short label lookup does not claim no workers' "$shorthtml" 'no worker sessions'
 
 cat > "$W/bin/sessions-n5-alive.sh" <<'STUB'
-claude_sessions() { printf '999\tHIMMEL-3300-N5-eps\tsonnet\ton\n'; }
+claude_sessions() { printf '999\t@@KP@@-3300-N5-eps\tsonnet\ton\n'; }
 STUB
+sed "s/@@KP@@/$KP/g" "$W/bin/sessions-n5-alive.sh" > "$W/bin/sessions-n5-alive.tmp" && mv "$W/bin/sessions-n5-alive.tmp" "$W/bin/sessions-n5-alive.sh"
 out="$(BOARD_SESSIONS="$W/bin/sessions-n5-alive.sh" run --out "$W/n5-alive-board.html")"; rc=$?
 n5html="$(cat "$W/n5-alive-board.html" 2>/dev/null)"
 contains 'a WRAPPED worker with a live census match reads WRAPPED, window still open' "$n5html" 'data-label="N5" data-phase="WRAPPED, window still open"'
@@ -465,7 +467,7 @@ STUB
 out="$(BOARD_SESSIONS="$W/bin/sessions-fail.sh" run --out "$W/n5-census-fail-board.html")"; rc=$?
 n5failhtml="$(cat "$W/n5-census-fail-board.html" 2>/dev/null)"
 contains 'an unavailable census still renders the board (rc 0)' "rc=$rc" 'rc=0'
-contains 'and leaves the WRAPPED worker as plain WRAPPED (archive)' "$(cat "$W/n5-census-fail-board-archive.html")" 'N5 HIMMEL-3300 WRAPPED'
+contains 'and leaves the WRAPPED worker as plain WRAPPED (archive)' "$(cat "$W/n5-census-fail-board-archive.html")" 'N5 '"$KP"'-3300 WRAPPED'
 lacks 'never flags "still open" on a census it could not read' "$n5failhtml" 'data-label="N5" data-phase="WRAPPED, window still open"'
 
 rm -f "$W/changed-board.html"
@@ -508,25 +510,25 @@ chmod +x "$W/bin/jira-stub"
 T="$(printf '\t')"
 write_v100() {
     {
-        printf 'HIMMEL-9001%sBug%sIn Progress%sfix the blocker cachyos-x8664-pid777777 now%sci,v1-blocker\n' "$T" "$T" "$T" "$T"
-        printf 'HIMMEL-9002%sTask%sIN CI%snot a blocker%sci\n' "$T" "$T" "$T" "$T"
-        printf 'HIMMEL-9003%sTask%sIn Review%sblocker two%sv1-blocker\n' "$T" "$T" "$T" "$T"
-        printf 'HIMMEL-9004%sTask%sDone%sshipped a%sv1-blocker\n' "$T" "$T" "$T" "$T"
-        printf 'HIMMEL-9005%sTask%sDone%sshipped b%s\n' "$T" "$T" "$T" "$T"
-        printf 'HIMMEL-9006%sTask%sDone%sshipped c%sv1-blocker\n' "$T" "$T" "$T" "$T"
-        [ "$1" -lt 4 ] || printf 'HIMMEL-9007%sTask%sDone%sshipped d%s\n' "$T" "$T" "$T" "$T"
+        printf ''"$KP"'-9001%sBug%sIn Progress%sfix the blocker cachyos-x8664-pid777777 now%sci,v1-blocker\n' "$T" "$T" "$T" "$T"
+        printf ''"$KP"'-9002%sTask%sIN CI%snot a blocker%sci\n' "$T" "$T" "$T" "$T"
+        printf ''"$KP"'-9003%sTask%sIn Review%sblocker two%sv1-blocker\n' "$T" "$T" "$T" "$T"
+        printf ''"$KP"'-9004%sTask%sDone%sshipped a%sv1-blocker\n' "$T" "$T" "$T" "$T"
+        printf ''"$KP"'-9005%sTask%sDone%sshipped b%s\n' "$T" "$T" "$T" "$T"
+        printf ''"$KP"'-9006%sTask%sDone%sshipped c%sv1-blocker\n' "$T" "$T" "$T" "$T"
+        [ "$1" -lt 4 ] || printf ''"$KP"'-9007%sTask%sDone%sshipped d%s\n' "$T" "$T" "$T" "$T"
     } > "$JD/v1.0.0.tsv"
 }
 write_v100 3
 {
-    printf 'HIMMEL-9101%sTask%sDone%sfirst%s\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9102%sTask%sTo Do%ssecond%sv1-blocker,residual\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9103%sTask%sClosed%sclosed one%s\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9104%sTask%swont do%swont one%s\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9105%sTask%sTo Do%sresidual open%scr-residual\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9106%sTask%sDone%sresidual done%sresidual\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9107%sTask%sWon'"'"'t Do%sresidual out%sresidual\n' "$T" "$T" "$T" "$T"
-    printf 'HIMMEL-9108%sTask%sTo Do%sopen plain%s\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9101%sTask%sDone%sfirst%s\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9102%sTask%sTo Do%ssecond%sv1-blocker,residual\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9103%sTask%sClosed%sclosed one%s\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9104%sTask%swont do%swont one%s\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9105%sTask%sTo Do%sresidual open%scr-residual\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9106%sTask%sDone%sresidual done%sresidual\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9107%sTask%sWon'"'"'t Do%sresidual out%sresidual\n' "$T" "$T" "$T" "$T"
+    printf ''"$KP"'-9108%sTask%sTo Do%sopen plain%s\n' "$T" "$T" "$T" "$T"
 } > "$JD/v1.0.1.tsv"
 DOCV="$B/HIMMEL-nextleg-2026-09-21V-chief-v.md"
 sed 's/^epics: .*/&\nversions: v1.0.0, v1.0.1/' "$DOC" > "$DOCV"  # gnu-ok: console kit is Linux-only
@@ -547,11 +549,11 @@ contains 'the second version renders its own open and residual counts, Closed, w
 contains 'the panel text says open N and residual M' "$vhtml" '<b>open 3</b> · <span class="residual">residual 2</span>'
 lacks 'the panel has no done/total text' "$vhtml" '<b>3/6</b>'
 contains 'the panel is titled Release <version>' "$vhtml" '<h2>Release v1.0.0</h2>'
-contains 'an open v1-blocker ticket is listed with its key' "$vhtml" 'data-blocker="HIMMEL-9001"'
+contains 'an open v1-blocker ticket is listed with its key' "$vhtml" 'data-blocker="'"$KP"'-9001"'
 contains 'a listed blocker shows its status' "$vhtml" '<span class="pr">In Progress</span>'
-contains 'a second open blocker is listed' "$vhtml" 'data-blocker="HIMMEL-9003"'
-lacks 'an open ticket without the v1-blocker label is not listed' "$vhtml" 'HIMMEL-9002'
-lacks 'a done v1-blocker ticket is not listed as a blocker' "$vhtml" 'HIMMEL-9004'
+contains 'a second open blocker is listed' "$vhtml" 'data-blocker="'"$KP"'-9003"'
+lacks 'an open ticket without the v1-blocker label is not listed' "$vhtml" ''"$KP"'-9002'
+lacks 'a done v1-blocker ticket is not listed as a blocker' "$vhtml" ''"$KP"'-9004'
 lacks 'a lock token in a blocker title is redacted' "$vhtml" 'pid777777'
 contains 'v1.0.0 breakdown: In Progress count' "$vhtml" 'data-status="In Progress" data-count="1"'
 contains 'v1.0.0 breakdown: In Review count' "$vhtml" 'data-status="In Review" data-count="1"'
@@ -609,7 +611,7 @@ contains 'a partial Jira answer still renders the board (rc 0)' "rc=$rc" 'rc=0'
 contains 'a partial Jira answer reads unavailable, not short totals' "$vpart" 'data-release="v1.0.0" data-unavailable="1"'
 contains 'a clean version beside a partial one still renders' "$vpart" 'data-release="v1.0.1" data-open="3" data-residual="2"'
 write_v100 3
-printf 'HIMMEL-9008%sTask%sTo Do%sno labels column\n' "$T" "$T" "$T" >> "$JD/v1.0.0.tsv"
+printf ''"$KP"'-9008%sTask%sTo Do%sno labels column\n' "$T" "$T" "$T" >> "$JD/v1.0.0.tsv"
 runv --out "$W/v-nolabels.html" >/dev/null
 contains 'a row missing the labels column reads unavailable' "$(cat "$W/v-nolabels.html" 2>/dev/null)" 'data-release="v1.0.0" data-unavailable="1"'
 
@@ -620,9 +622,9 @@ printf 'args=%s\n' "$*" >> "$JIRA_ARGV_LOG"
 exit "${RM_RC:-0}"
 STUB
 chmod +x "$W/bin/jira-rm-stub"
-cat > "$W/rm-state.json" <<'EOF'
+cat > "$W/rm-state.json" <<EOF
 {"release":"R1","status":"OK","mode":"observe","versions":["v1","v2"],
- "leaks":{"unauthorized":["HIMMEL-9201@v1"],"ruled_in_non_member":[]},"integrity":[],
+ "leaks":{"unauthorized":["$KP-9201@v1"],"ruled_in_non_member":[]},"integrity":[],
  "burndown":{"v1":{"baseline":5,"baseline_open":3,"admitted_open":2,"emergency_open":1,"deferred_out":1},
              "v2":{"baseline":0,"baseline_open":0,"admitted_open":0,"emergency_open":0,"deferred_out":0}},
  "trend":{"2026-10-20":{"ruled":2},"2026-10-21":{"ruled":1,"out-of-band":1}}}
@@ -645,7 +647,7 @@ contains 'the release manager panel names the release and its status' "$rhtml" '
 contains 'M4: a version line carries baseline open of baseline' "$rhtml" 'data-burndown="v1" data-baseline-open="3" data-baseline="5"'
 contains 'M4: and admitted, emergency and deferred counts' "$rhtml" 'admitted open 2 · emergency open 1 · deferred out 1'
 contains 'M4: every version of the release has a line' "$rhtml" 'data-burndown="v2"'
-contains 'a leak is listed by key and version' "$rhtml" 'data-leak="HIMMEL-9201@v1"'
+contains 'a leak is listed by key and version' "$rhtml" 'data-leak="'"$KP"'-9201@v1"'
 contains 'M1 trend: one row per day, by kind' "$rhtml" 'data-trend="2026-10-21">2026-10-21: out-of-band 1 · ruled 1'
 lacks 'the release fingerprint is stored in the board JSON' "$(cat "$W/r-board.json")" '"versions": ""'
 RM_STATE="$W/rm-state.json" runr --out "$W/r-chg.html" --json "$W/r-chg.json" --changed >/dev/null
@@ -661,10 +663,10 @@ contains 'a failing release state call reads unavailable' "$(cat "$W/r-fail.html
 lacks 'no release: line renders no release manager panel' "$(cat "$W/nov-board.html")" 'data-rm-release'
 
 mkdir -p "$B/release/R1"
-cat > "$B/release/R1/repair-held.json" <<'EOF'
+cat > "$B/release/R1/repair-held.json" <<EOF
 {"release":"R1","held":3,"unfiled":0,"held_signature":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
- "classes":[{"class":"hand","question":"Who owns these hand edits?","keys":["HIMMEL-9301","HIMMEL-9302"],"commands":[]},
-            {"class":"unbound","question":"Keep, add or move?","keys":["HIMMEL-9303"],"commands":[]}]}
+ "classes":[{"class":"hand","question":"Who owns these hand edits?","keys":["$KP-9301","$KP-9302"],"commands":[]},
+            {"class":"unbound","question":"Keep, add or move?","keys":["$KP-9303"],"commands":[]}]}
 EOF
 RM_STATE="$W/rm-state.json" runr --out "$W/rp-board.html" >/dev/null; rc=$?
 rphtml="$(cat "$W/rp-board.html" 2>/dev/null)"
@@ -674,9 +676,9 @@ contains 'one row per class: unbound with its one key' "$rphtml" 'data-repair-cl
 contains 'one row per class: the question is shown' "$rphtml" 'Who owns these hand edits?'
 same 'one row per class: exactly two rows' "$(printf '%s' "$rphtml" | grep -o 'data-repair-class=' | wc -l | tr -d ' ')" 2
 RM_STATE="$W/rm-state.json" runr --out "$W/rp-chg.html" --json "$W/rp-chg.json" --changed >/dev/null
-printf '%s\n' '{"release":"R1","held":2,"unfiled":0,"held_signature":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","classes":[{"class":"unbound","question":"Keep, add or move?","keys":["HIMMEL-9303"],"commands":[]},{"class":"hand","question":"Who owns these hand edits?","keys":["HIMMEL-9399"],"commands":[]}]}' > "$B/release/R1/repair-held.json"
+printf '%s\n' '{"release":"R1","held":2,"unfiled":0,"held_signature":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","classes":[{"class":"unbound","question":"Keep, add or move?","keys":["'"$KP"'-9303"],"commands":[]},{"class":"hand","question":"Who owns these hand edits?","keys":["'"$KP"'-9399"],"commands":[]}]}' > "$B/release/R1/repair-held.json"
 same 'the panel is display only: a held-file change leaves --changed UNCHANGED' "$(RM_STATE="$W/rm-state.json" runr --out "$W/rp-chg.html" --json "$W/rp-chg.json" --changed)" "UNCHANGED $W/rp-chg.html"
-printf '%s\n' '{"release":"R1","held":1,"unfiled":0,"held_signature":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","classes":[{"class":"unbound","question":"Keep, add or move?","keys":["HIMMEL-9303"],"commands":[]}]}' > "$B/release/R1/repair-held.json"
+printf '%s\n' '{"release":"R1","held":1,"unfiled":0,"held_signature":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789","classes":[{"class":"unbound","question":"Keep, add or move?","keys":["'"$KP"'-9303"],"commands":[]}]}' > "$B/release/R1/repair-held.json"
 RM_STATE="$W/rm-state.json" runr --out "$W/rp-answered.html" >/dev/null
 lacks 'answered class disappears' "$(cat "$W/rp-answered.html")" 'data-repair-class="hand"'
 contains 'answered class disappears (the unanswered one stays)' "$(cat "$W/rp-answered.html")" 'data-repair-class="unbound"'
@@ -693,7 +695,7 @@ rm -rf "$B/release"
 M="$W/mf"
 mkdir -p "$M"
 printf '%s\n' '# console' '## Live state' 'epics: none' '' '## Results' > "$M/chief-m.md"
-for n in 901 902; do printf '%s\n' "# worker N$n" '## Results' '- 10:00 LIVE — working' > "$M/HIMMEL-9$n-N$n-x-RESUME.md"; done
+for n in 901 902; do printf '%s\n' "# worker N$n" '## Results' '- 10:00 LIVE — working' > "$M/$KP-9$n-N$n-x-RESUME.md"; done
 MDOC="$M/chief-m.md"
 MFLEET="$M/chief-m.fleet.json"
 mrun() {
@@ -703,25 +705,25 @@ mrun() {
         node "$SUT" --doc "$MDOC" --repo "$W/repo" --out "$M/board.html" "$@" 2>"$W/stderr.log"
 }
 mrun >/dev/null
-lacks 'no manifest: tick gets no --workers (the RESUME-doc scan stays the fallback)' "$(cat "$W/argv.log")" "$M/HIMMEL-9901"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N901","added":"2026-10-01T00:00:00Z"}]}\n' "$M/HIMMEL-9901-N901-x-RESUME.md" > "$MFLEET"
+lacks 'no manifest: tick gets no --workers (the RESUME-doc scan stays the fallback)' "$(cat "$W/argv.log")" "$M/$KP-9901"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N901","added":"2026-10-01T00:00:00Z"}]}\n' "$M/$KP-9901-N901-x-RESUME.md" > "$MFLEET"
 mrun --changed >/dev/null
-contains 'manifest present: tick is armed with the manifest workers' "$(cat "$W/argv.log")" "--workers $M/HIMMEL-9901-N901-x-RESUME.md"
-lacks 'manifest present: a RESUME doc it does not list is not armed' "$(cat "$W/argv.log")" 'HIMMEL-9902'
+contains 'manifest present: tick is armed with the manifest workers' "$(cat "$W/argv.log")" "--workers $M/$KP-9901-N901-x-RESUME.md"
+lacks 'manifest present: a RESUME doc it does not list is not armed' "$(cat "$W/argv.log")" ''"$KP"'-9902'
 contains 'manifest present: the listed worker is on the board' "$(cat "$M/board.html")" 'data-label="N901"'
 same 'manifest unchanged: --changed reports UNCHANGED' "$(mrun --changed)" "UNCHANGED $M/board.html"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N901"},{"doc":"%s","label":"N902"}]}\n' "$M/HIMMEL-9901-N901-x-RESUME.md" "$M/HIMMEL-9902-N902-x-RESUME.md" > "$MFLEET"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N901"},{"doc":"%s","label":"N902"}]}\n' "$M/$KP-9901-N901-x-RESUME.md" "$M/$KP-9902-N902-x-RESUME.md" > "$MFLEET"
 same 'manifest gained a worker: --changed reports CHANGED' "$(mrun --changed)" "CHANGED $M/board.html"
-mrun --workers "$M/HIMMEL-9902-N902-x-RESUME.md" >/dev/null
-contains 'an explicit --workers wins over the manifest' "$(cat "$W/argv.log")" "--workers $M/HIMMEL-9902-N902-x-RESUME.md"
-lacks 'an explicit --workers wins over the manifest (manifest worker not armed)' "$(cat "$W/argv.log")" 'HIMMEL-9901'
+mrun --workers "$M/$KP-9902-N902-x-RESUME.md" >/dev/null
+contains 'an explicit --workers wins over the manifest' "$(cat "$W/argv.log")" "--workers $M/$KP-9902-N902-x-RESUME.md"
+lacks 'an explicit --workers wins over the manifest (manifest worker not armed)' "$(cat "$W/argv.log")" ''"$KP"'-9901'
 printf '%s\n' 'not json' > "$MFLEET"
 mrun >/dev/null; rc=$?
 contains 'an invalid manifest falls back to the scan, rc 0' "rc=$rc" 'rc=0'
 contains 'an invalid manifest is reported on stderr, not silently ignored' "$(cat "$W/stderr.log")" 'fleet manifest'
 
 LC="$W/leg-cost.jsonl"
-lcrow() { printf '{"date":"%s","leg":"N1","ticket":"HIMMEL-1","class":"%s","cost_eq":%s}\n' "$1" "$2" "$3"; }
+lcrow() { printf '{"date":"%s","leg":"N1","ticket":"'"$KP"'-1","class":"%s","cost_eq":%s}\n' "$1" "$2" "$3"; }
 TODAY="$(date +%F)"
 {
     lcrow "$TODAY" shepherd 100000
@@ -798,8 +800,8 @@ frow() { printf '{"ts":"%s","leg":"%s","class":"%s","failure":"x","count":%s,"re
     echo 'not json'
 } > "$FL"
 {
-    printf '{"ts":"2026-10-07T02:30:00Z","class":"denied/guard-a","legs":1,"decision":"commented","ticket":"HIMMEL-1"}\n'
-    printf '{"ts":"2026-10-07T03:04:00Z","class":"denied/guard-a","legs":2,"decision":"filed","ticket":"HIMMEL-4799"}\n'
+    printf '{"ts":"2026-10-07T02:30:00Z","class":"denied/guard-a","legs":1,"decision":"commented","ticket":"'"$KP"'-1"}\n'
+    printf '{"ts":"2026-10-07T03:04:00Z","class":"denied/guard-a","legs":2,"decision":"filed","ticket":"'"$KP"'-4799"}\n'
 } > "$W/failure-routes.log.jsonl"
 mkdir -p "$M/failure-loop"
 printf '%s\n' '# memory inbox' '- one' '- two' > "$M/failure-loop/memory-inbox.md"
@@ -808,7 +810,7 @@ same 'failures panel: render succeeds, rc 0' "$rc" "0"
 fhtml="$(cat "$M/board.html")"
 fsnap="$(printf '%s\n' "$fhtml" | sed -n '/data-failures=/,/<\/section>/p')"
 same 'failures panel: snapshot' "$fsnap" '<section class="wide" data-failures="2"><h2>Failure classes — this shift</h2><div class="tscroll"><table><tr><th>class</th><th>worker sessions</th><th>events</th><th>rate</th><th>recovered</th><th>route</th></tr>
-<tr data-class="denied/guard-a"><td>denied/guard-a</td><td>2</td><td>5</td><td>—</td><td>50 %</td><td>HIMMEL-4799 (filed 03:04)</td></tr>
+<tr data-class="denied/guard-a"><td>denied/guard-a</td><td>2</td><td>5</td><td>—</td><td>50 %</td><td>'"$KP"'-4799 (filed 03:04)</td></tr>
 <tr data-class="suite/test-&lt;b&gt;x&lt;/b&gt;.sh"><td>suite/test-&lt;b&gt;x&lt;/b&gt;.sh</td><td>1</td><td>3</td><td>—</td><td>—</td><td>signal</td></tr>
 </table></div><p class="sub">memory inbox: 2 pending</p></section>'
 contains 'failures panel: spans the full grid row' "$fhtml" '<section class="wide" data-failures="2">'
@@ -978,15 +980,15 @@ cloud_html() {
 html="$(cloud_html cloud-gh)"
 lacks 'cloud: no cloud-sessions.tsv renders no cloud panel' "$html" 'Cloud sessions'
 printf '%s\t%s\t%s\t%s\n' \
-    '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
-    '2026-10-10T15:56:43' HIMMEL-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
-    '2026-10-10T15:56:54' HIMMEL-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
+    '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
+    '2026-10-10T15:56:43' $KP-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
+    '2026-10-10T15:56:54' $KP-4686 session_0173H75dC4x9nZ7JdeLqYoMc 'claude --teleport session_0173H75dC4x9nZ7JdeLqYoMc' \
     > "$M/cloud-sessions.tsv"
 html="$(cloud_html cloud-gh)"
 contains 'cloud: the panel is rendered' "$html" '<h2>Cloud sessions</h2>'
-contains 'cloud: an open PR with CLOUD-DONE and no shepherd is unshepherded, PR named' "$html" 'data-cloud-ticket="HIMMEL-5077" data-state="unshepherded" data-stall="yes"><b>HIMMEL-5077</b> unshepherded · PR #2314'
-contains 'cloud: a merged cloud PR reads merged, not a stall' "$html" 'data-cloud-ticket="HIMMEL-4657" data-state="merged" data-stall="no"><b>HIMMEL-4657</b> merged · PR #2306'
-contains 'cloud: a session with no branch or PR reads no-branch' "$html" 'data-cloud-ticket="HIMMEL-4686" data-state="no-branch" data-stall="yes"'
+contains 'cloud: an open PR with CLOUD-DONE and no shepherd is unshepherded, PR named' "$html" 'data-cloud-ticket="'"$KP"'-5077" data-state="unshepherded" data-stall="yes"><b>'"$KP"'-5077</b> unshepherded · PR #2314'
+contains 'cloud: a merged cloud PR reads merged, not a stall' "$html" 'data-cloud-ticket="'"$KP"'-4657" data-state="merged" data-stall="no"><b>'"$KP"'-4657</b> merged · PR #2306'
+contains 'cloud: a session with no branch or PR reads no-branch' "$html" 'data-cloud-ticket="'"$KP"'-4686" data-state="no-branch" data-stall="yes"'
 html="$(cloud_html cloud-gh-down)"
 contains 'cloud: an unreadable forge says so, never fatal' "$html" 'data-cloud-panel="unavailable"'
 rm -f "$M/cloud-sessions.tsv"
@@ -1009,11 +1011,11 @@ contains 'live page: the phase ladder stays' "$lhtml" 'data-ladder="READY" data-
 contains 'live page: the tick fingerprint stays in the board JSON' "$(cat "$W/live-only-board.json")" '"board_fp": "deadbeefdeadbeef"'
 contains 'live page: points at the archive by file name' "$lhtml" 'live-only-board-archive.html'
 lacks 'live page: carries none of the archive prose (N4 last bullet)' "$lhtml" '0123abc'
-contains 'archive: names the MERGED worker on ONE line with ticket, PR and last bullet' "$ahtml" 'N4 HIMMEL-3348 MERGED PR #1995 — 12:00 MERGED #1995'
-contains 'archive: names the out-of-window MERGED worker' "$ahtml" 'N8 HIMMEL-3370 MERGED PR #1700'
-contains 'archive: names the WRAPPED worker' "$ahtml" 'N5 HIMMEL-3300 WRAPPED'
-contains 'archive: lists merged PRs, one per line' "$ahtml" 'PR #1995 merged — fix(w): [HIMMEL-3348] harden'
-lacks 'archive: holds no live worker' "$ahtml" 'N1 HIMMEL-3340 LIVE'
+contains 'archive: names the MERGED worker on ONE line with ticket, PR and last bullet' "$ahtml" 'N4 '"$KP"'-3348 MERGED PR #1995 — 12:00 MERGED #1995'
+contains 'archive: names the out-of-window MERGED worker' "$ahtml" 'N8 '"$KP"'-3370 MERGED PR #1700'
+contains 'archive: names the WRAPPED worker' "$ahtml" 'N5 '"$KP"'-3300 WRAPPED'
+contains 'archive: lists merged PRs, one per line' "$ahtml" 'PR #1995 merged — fix(w): ['"$KP"'-3348] harden'
+lacks 'archive: holds no live worker' "$ahtml" 'N1 '"$KP"'-3340 LIVE'
 lacks 'archive: nonces and lock tokens are redacted too' "$ahtml" 'pid111111'
 lacks 'archive: carries no fingerprint (it is never the tick board)' "$ahtml" 'deadbeefdeadbeef'
 lbytes="$(printf '%s' "$lhtml" | wc -c)"
@@ -1036,14 +1038,14 @@ printf '%s\n' '# console' '## Live state' 'epics: none' '' '## Results' '- 10:10
 pad300="$(printf '%300s' '' | tr ' ' w)"
 mf=''
 for n in $(seq 701 725); do
-    f="$S/HIMMEL-6$n-N$n-work-2026-10-16-RESUME.md"
+    f="$S/$KP-6$n-N$n-work-2026-10-16-RESUME.md"
     succb=''
     [ "$n" -le 702 ] && succb='- 10:04 LIVE — SUCCESSION accepted: chief-s replaces chief-prev'
     printf '%s\n' "# worker N$n" '## Results' "- 10:00 LIVE — building ${pad300}" ${succb:+"$succb"} "- 11:00 FINDING — question ${pad300}" > "$f"
     mf="$mf{\"doc\":\"$f\",\"label\":\"N$n\"},"
 done
 for n in $(seq 801 815); do
-    f="$S/HIMMEL-7$n-judge-j$n-2026-10-16-RESUME.md"
+    f="$S/$KP-7$n-judge-j$n-2026-10-16-RESUME.md"
     if [ $((n % 2)) -eq 0 ]; then tailb="- 12:00 WRAPPED — verdict sent ${pad300}"; else tailb="- 12:00 VERDICT /x/verdicts/j$n.md — GO for 2$n ${pad300}"; fi
     printf '%s\n' "# judge j$n" '## Results' '- 11:00 LIVE — reading the diff' "$tailb" > "$f"
     mf="$mf{\"doc\":\"$f\",\"label\":\"j$n\"},"
@@ -1059,10 +1061,10 @@ PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-size" TICK_ARGV_LOG="$W/argv.lo
     node "$SUT" --doc "$S/chief-s.md" --repo "$W/repo" --out "$S/board.html" >/dev/null 2>"$W/stderr.log"
 shtml="$(cat "$S/board.html" 2>/dev/null)"
 sarch="$(cat "$S/board-archive.html" 2>/dev/null)"
-lacks 'judge: a VERDICT-tailed judge doc is not on the live page' "$shtml" 'HIMMEL-7801-judge-j801'
-lacks 'judge: a WRAPPED-tailed judge doc is not on the live page' "$shtml" 'HIMMEL-7802-judge-j802'
-contains 'judge: the VERDICT-tailed judge is in the archive' "$sarch" 'HIMMEL-7801-judge-j801-2026-10-16-RESUME HIMMEL-7801 WRAPPED'
-contains 'judge: the WRAPPED-tailed judge is in the archive' "$sarch" 'HIMMEL-7802-judge-j802-2026-10-16-RESUME HIMMEL-7802 WRAPPED'
+lacks 'judge: a VERDICT-tailed judge doc is not on the live page' "$shtml" ''"$KP"'-7801-judge-j801'
+lacks 'judge: a WRAPPED-tailed judge doc is not on the live page' "$shtml" ''"$KP"'-7802-judge-j802'
+contains 'judge: the VERDICT-tailed judge is in the archive' "$sarch" ''"$KP"'-7801-judge-j801-2026-10-16-RESUME '"$KP"'-7801 WRAPPED'
+contains 'judge: the WRAPPED-tailed judge is in the archive' "$sarch" ''"$KP"'-7802-judge-j802-2026-10-16-RESUME '"$KP"'-7802 WRAPPED'
 contains 'judge: a live worker of the same fleet stays on the page' "$shtml" 'data-label="N725"'
 sbytes="$(printf '%s' "$shtml" | wc -c)"
 if [ "$sbytes" -lt 15000 ]; then pass "25 live workers + 15 finished judges: live page under 15 KB ($sbytes bytes)"; else fail "25 live workers + 15 finished judges: live page is $sbytes bytes, want under 15000"; fi
@@ -1144,12 +1146,12 @@ mirror_issue() {
         printf -- '---\n\n# %s: t\n' "$1"
     } > "$CL/mirror/HIMMEL/$1.md"
 }
-mirror_issue HIMMEL-9101 '["residual"]' '["v1.1.3"]' 'To Do' 2
-mirror_issue HIMMEL-9102 '["residual-depth-1"]' '["v1.1.3"]' 'To Do' 3
-mirror_issue HIMMEL-9103 '["residual"]' '["v1.1.3"]' 'Done' 20
-mirror_issue HIMMEL-9104 '["restructure-class-x"]' '[]' 'To Do' 20
-mirror_issue HIMMEL-9106 '["residual"]' '["v1.1.3"]' 'Closed' 20 1 Done
-mirror_issue HIMMEL-9105 '["theme"]' '["v1.1.3"]' 'To Do' 1
+mirror_issue $KP-9101 '["residual"]' '["v1.1.3"]' 'To Do' 2
+mirror_issue $KP-9102 '["residual-depth-1"]' '["v1.1.3"]' 'To Do' 3
+mirror_issue $KP-9103 '["residual"]' '["v1.1.3"]' 'Done' 20
+mirror_issue $KP-9104 '["restructure-class-x"]' '[]' 'To Do' 20
+mirror_issue $KP-9106 '["residual"]' '["v1.1.3"]' 'Closed' 20 1 Done
+mirror_issue $KP-9105 '["theme"]' '["v1.1.3"]' 'To Do' 1
 for n in $(seq 9110 9125); do mirror_issue "HIMMEL-$n" '["residual"]' '["v1.1.4"]' 'To Do' 30; done
 crrun() {
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
@@ -1173,7 +1175,7 @@ contains 'cr-loop html: one data-cr-loop line with rounds per PR and p90' "$chtm
 contains 'cr-loop html: residual inflow, with outflow n/a and the ticket that fixes it' "$chtml" 'in 2 · out n/a'
 contains 'cr-loop html: a version past 15 carries the warning flag' "$chtml" 'data-cr-version="v1.1.4" data-over="1"'
 contains 'cr-loop html: a version under 15 does not' "$chtml" 'data-cr-version="v1.1.3" data-over="0"'
-mirror_issue HIMMEL-9103 '["residual"]' '["v1.1.3"]' 'Done' 20 1
+mirror_issue $KP-9103 '["residual"]' '["v1.1.3"]' 'Done' 20 1
 crrun >/dev/null
 jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 jcheck 'cr-loop --json: with a resolved date in the window, outflow is counted and net is inflow minus outflow' 'M.trends.cr_loop.residual.outflow === 1 && M.trends.cr_loop.residual.net === 1'
@@ -1196,19 +1198,19 @@ jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 jcheck 'cr-loop --json: a readable ledger with no preflight pass reads adoption 0 of the merged PRs, hits per PR stays n/a' 'M.trends.cr_loop.preflight.prs === 0 && M.trends.cr_loop.preflight.merged === 2 && M.trends.cr_loop.preflight.per_pr === null'
 CL_DEF="$CL/ledger-deferred.jsonl"
 {
-    printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h1","finding_id":"f1","verdict":"deferred","deferred_to":"HIMMEL-9101"}\n' "$(ago 1)"
-    printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h2","finding_id":"f2","verdict":"deferred","deferred_to":"HIMMEL-9105"}\n' "$(ago 1)"
-    printf '{"kind":"amend","ts":"%s","branch":"feat/a","head":"h3","finding_id":"f1","set":{"deferred_to":"HIMMEL-9101"}}\n' "$(ago 1)"
-    printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h3","finding_id":"f3","verdict":"deferred","deferred_to":"HIMMEL-9110"}\n' "$(ago 1)"
-    printf '{"kind":"finding","ts":"%s","branch":"feat/b","head":"h4","finding_id":"f5","verdict":"deferred","deferred_to":"HIMMEL-9107"}\n' "$(ago 1)"
-    printf '{"kind":"finding","ts":"%s","branch":"feat/b","head":"h4","finding_id":"f6","verdict":"deferred","deferred_to":"HIMMEL-9108"}\n' "$(ago 1)"
-    printf '{"kind":"finding","ts":"%s","branch":"feat/x","head":"hx","finding_id":"f4","verdict":"deferred","deferred_to":"HIMMEL-9102"}\n' "$(ago 1)"
-    printf '{"kind":"amend","ts":"%s","branch":"","target_head":"h5","finding_id":"f7","set":{"verdict":"deferred","deferred_to":"HIMMEL-9301"}}\n' "$(ago 1)"
+    printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h1","finding_id":"f1","verdict":"deferred","deferred_to":"'"$KP"'-9101"}\n' "$(ago 1)"
+    printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h2","finding_id":"f2","verdict":"deferred","deferred_to":"'"$KP"'-9105"}\n' "$(ago 1)"
+    printf '{"kind":"amend","ts":"%s","branch":"feat/a","head":"h3","finding_id":"f1","set":{"deferred_to":"'"$KP"'-9101"}}\n' "$(ago 1)"
+    printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h3","finding_id":"f3","verdict":"deferred","deferred_to":"'"$KP"'-9110"}\n' "$(ago 1)"
+    printf '{"kind":"finding","ts":"%s","branch":"feat/b","head":"h4","finding_id":"f5","verdict":"deferred","deferred_to":"'"$KP"'-9107"}\n' "$(ago 1)"
+    printf '{"kind":"finding","ts":"%s","branch":"feat/b","head":"h4","finding_id":"f6","verdict":"deferred","deferred_to":"'"$KP"'-9108"}\n' "$(ago 1)"
+    printf '{"kind":"finding","ts":"%s","branch":"feat/x","head":"hx","finding_id":"f4","verdict":"deferred","deferred_to":"'"$KP"'-9102"}\n' "$(ago 1)"
+    printf '{"kind":"amend","ts":"%s","branch":"","target_head":"h5","finding_id":"f7","set":{"verdict":"deferred","deferred_to":"'"$KP"'-9301"}}\n' "$(ago 1)"
     printf '{"kind":"finding","ts":"%s","branch":"feat/a","head":"h5","finding_id":"f7","verdict":"open"}\n' "$(ago 1)"
 } > "$CL_DEF"
-mirror_issue HIMMEL-9107 '["theme"]' '["v1.1.3"]' 'To Do' 2
-mirror_issue HIMMEL-9108 '["theme"]' '["v1.1.3"]' 'To Do' 2
-mirror_issue HIMMEL-9301 '["theme"]' '["v1.1.3"]' 'To Do' 2
+mirror_issue $KP-9107 '["theme"]' '["v1.1.3"]' 'To Do' 2
+mirror_issue $KP-9108 '["theme"]' '["v1.1.3"]' 'To Do' 2
+mirror_issue $KP-9301 '["theme"]' '["v1.1.3"]' 'To Do' 2
 CL_LEDGER="$CL_DEF" crrun >/dev/null; rc=$?
 contains 'cr-loop deferred-keys run: rc 0' "rc=$rc" 'rc=0'
 jtxt="$(cat "$CL/board.json" 2>/dev/null)"
@@ -1220,7 +1222,7 @@ contains 'cr-loop html: the labelled inflow is a second figure' "$chtml" 'labell
 mkdir -p "$CL/tune"
 : > "$CL/tune/proposals-$(ago 20 | cut -c1-10).md"
 : > "$CL/tune/proposals-$(ago 30 | cut -c1-10).md"
-sed -i "s/^updated: .*/updated: \"$(ago 3)\"/" "$CL/mirror/HIMMEL/HIMMEL-9104.md"  # gnu-ok: console kit is Linux-only
+sed -i "s/^updated: .*/updated: \"$(ago 3)\"/" "$CL/mirror/HIMMEL/$KP-9104.md"  # gnu-ok: console kit is Linux-only
 CR_TUNE_DIR="$CL/tune" crrun >/dev/null
 jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 chtml="$(cat "$CL/board.html" 2>/dev/null)"
@@ -1233,7 +1235,7 @@ jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 chtml="$(cat "$CL/board.html" 2>/dev/null)"
 jcheck 'cr-loop cadence --json: a proposals file from today is fresh' 'M.trends.cr_loop.cadence.proposals_days === 0 && M.trends.cr_loop.cadence.proposals_stale === false'
 contains 'cr-loop cadence html: fresh proposals read "cadence 0d" with no stale flag' "$chtml" 'cadence 0d ·'
-sed -i "s/^updated: .*/updated: \"$(ago 12)\"/; s/^created: .*/created: \"$(ago 20)\"/" "$CL/mirror/HIMMEL/HIMMEL-9104.md"  # gnu-ok: console kit is Linux-only
+sed -i "s/^updated: .*/updated: \"$(ago 12)\"/; s/^created: .*/created: \"$(ago 20)\"/" "$CL/mirror/HIMMEL/$KP-9104.md"  # gnu-ok: console kit is Linux-only
 CR_TUNE_DIR="$CL/tune" crrun >/dev/null
 jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 jcheck 'cr-loop cadence --json: a restructure ticket untouched 12 days is stale' 'M.trends.cr_loop.cadence.restructure_days === 12 && M.trends.cr_loop.cadence.restructure_stale === true'
@@ -1254,7 +1256,7 @@ same 'cap --changed: first render reports CHANGED' "$out rc=$rc" "CHANGED $CL/ca
 contains 'cap: an over-cap version is stored as a board signature' "$(cat "$CL/cap-board.json")" '"cap": "v1.1.4=16"'
 out="$(crchanged)"; rc=$?
 same 'cap --changed: a re-render with the same over-run reports UNCHANGED' "$out rc=$rc" "UNCHANGED $CL/cap-board.html rc=0"
-rm -f "$CL/mirror/HIMMEL/HIMMEL-9124.md" "$CL/mirror/HIMMEL/HIMMEL-9125.md"
+rm -f "$CL/mirror/HIMMEL/$KP-9124.md" "$CL/mirror/HIMMEL/$KP-9125.md"
 out="$(crchanged)"; rc=$?
 same 'cap --changed: a version dropping back under the cap flips CHANGED on an unchanged tick fingerprint' "$out rc=$rc" "CHANGED $CL/cap-board.html rc=0"
 for n in 9124 9125; do mirror_issue "HIMMEL-$n" '["residual"]' '["v1.1.4"]' 'To Do' 30; done
@@ -1264,15 +1266,15 @@ same 'cap --changed: a version crossing the cap again flips CHANGED' "$out rc=$r
 ice_issue() {
     { printf -- '---\nkey: "%s"\nstatus: "Done"\nstatusCategory: "Done"\nlabels: []\nfixVersions: []\ncreated: "%s"\nupdated: "%s"\n---\n\n# %s: t\n\n## Description\n\nd\n\n## Comments\n%s\n' "$1" "$(ago 30)" "$(ago 1)" "$1" "$2"; } > "$CL/mirror/HIMMEL/$1.md"
 }
-ice_issue HIMMEL-9201 "$(printf '\n### Op — %s\n\nMoved to ICE-77. Closing.\n' "$(ago 5)")"
-ice_issue HIMMEL-9202 "$(printf '\n### Op — %s\n\nFollow-up: HIMMEL-9201 parked.\n\n### Op — %s\n\nFollow-up HIMMEL-9105 stays open.\n' "$(ago 1)" "$(ago 1)")"
+ice_issue $KP-9201 "$(printf '\n### Op — %s\n\nMoved to ICE-77. Closing.\n' "$(ago 5)")"
+ice_issue $KP-9202 "$(printf '\n### Op — %s\n\nFollow-up: '"$KP"'-9201 parked.\n\n### Op — %s\n\nFollow-up '"$KP"'-9105 stays open.\n' "$(ago 1)" "$(ago 1)")"
 crrun >/dev/null; rc=$?
 jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 chtml="$(cat "$CL/board.html" 2>/dev/null)"
 contains 'ice-followups: rc 0' "rc=$rc" 'rc=0'
-jcheck 'ice-followups --json: count and keys are the ICE-moved keys cited as follow-ups in the window' 'M.trends.ice_followups.count === 1 && M.trends.ice_followups.keys.join() === "HIMMEL-9201"'
+jcheck 'ice-followups --json: count and keys are the ICE-moved keys cited as follow-ups in the window' 'M.trends.ice_followups.count === 1 && M.trends.ice_followups.keys.join() === "'"$KP"'-9201"'
 contains 'ice-followups html: one section with the count and the key' "$chtml" 'data-ice-followups="1"'
-contains 'ice-followups html: the key is listed' "$chtml" 'data-ice-key="HIMMEL-9201"'
+contains 'ice-followups html: the key is listed' "$chtml" 'data-ice-key="'"$KP"'-9201"'
 CL_MIRROR="$W/none" crrun >/dev/null; rc=$?
 jtxt="$(cat "$CL/board.json" 2>/dev/null)"
 contains 'ice-followups: an absent mirror never fails the render (rc 0)' "rc=$rc" 'rc=0'
@@ -1331,9 +1333,9 @@ contains 'a question row keeps the question text' "$(section_of waiting)" 'the p
 same 'waiting on you counts a GO, a question and the open decisions' "$(ucount waiting)" '5'
 same 'shipped counts the merged PRs' "$(ucount shipped)" '2'
 contains 'a READY worker is a GO row with its PR' "$(section_of waiting)" 'GO · PR #2001'
-contains 'a waiting row names the ticket' "$(section_of waiting)" 'HIMMEL-3332'
+contains 'a waiting row names the ticket' "$(section_of waiting)" ''"$KP"'-3332'
 contains 'an open operator decision is a waiting row' "$(section_of waiting)" 'widen the fleet cap to 20?'
-contains 'a running row names the ticket' "$(section_of running)" 'HIMMEL-3340'
+contains 'a running row names the ticket' "$(section_of running)" ''"$KP"'-3340'
 contains 'a running worker with no PR shows its description as the goal' "$(section_of running)" 'Add a login form'
 contains 'a shipped row names the merged PR' "$(section_of shipped)" 'PR #1995'
 for hidden in 'Failure classes' 'Phase ladder' 'data-label=' 'data-phase=' 'data-need=' 'Fleet' 'lane' '>N3<' '>N12<' 'READY-TO-OPEN' 'deadbeefdeadbeef'; do
@@ -1345,11 +1347,11 @@ done
 lacks 'a <script> in a worker bullet is escaped in the user view' "$uhtml" '<script>alert(1)'
 contains 'the user view fits a phone width' "$uhtml" 'name="viewport" content="width=device-width, initial-scale=1"'
 lacks 'the user view loads nothing from the network' "$uhtml" 'http'
-printf '%s\n' '{"op":"add","id":"o1","kind":"step","text":"sign the v1.1.3 release spec","key":"HIMMEL-9","actor":"operator"}' '{"op":"add","id":"o2","kind":"proof","text":"run the VM upgrade proof","actor":"operator"}' '{"op":"add","id":"o3","kind":"proof","text":"chief validates a proof"}' > "$B/owed.jsonl"
+printf '%s\n' '{"op":"add","id":"o1","kind":"step","text":"sign the v1.1.3 release spec","key":"'"$KP"'-9","actor":"operator"}' '{"op":"add","id":"o2","kind":"proof","text":"run the VM upgrade proof","actor":"operator"}' '{"op":"add","id":"o3","kind":"proof","text":"chief validates a proof"}' > "$B/owed.jsonl"
 HIMMEL_JIRA_MIRROR="$W/no-mirror" run --view user --out "$W/user-owed.html" >/dev/null; rc=$?
 uhtml="$(cat "$W/user-owed.html" 2>/dev/null)"
 contains '10764: the user board numbers what you owe as Needs you items' "$(section_of waiting)" '<ol><li><b>Needs you:</b>'
-contains '10764: an open signature is a Needs you item on the user board' "$(section_of waiting)" '<b>HIMMEL-9</b> sign the v1.1.3 release spec'
+contains '10764: an open signature is a Needs you item on the user board' "$(section_of waiting)" '<b>'"$KP"'-9</b> sign the v1.1.3 release spec'
 contains '10764: an owed proof marked for the operator is a Needs you item on the user board' "$(section_of waiting)" 'run the VM upgrade proof'
 lacks '10764: a chief-owed ledger row is not on the user board' "$(section_of waiting)" 'chief validates a proof'
 lacks '10764: the user board does not say nothing waits while items are open' "$(section_of waiting)" 'nothing is waiting on you'
@@ -1366,14 +1368,14 @@ run --view user --changed --out "$W/user-changed.html" >/dev/null 2>&1; rc=$?
 same '--changed with --view user is a usage error, not a bare path' "rc=$rc" 'rc=2'
 run --view user --json "$W/user.json" --out "$W/user-json.html" >/dev/null 2>&1; rc=$?
 same '--json with --view user is a usage error, not a silent skip' "rc=$rc" 'rc=2'
-lacks 'a READY-TO-OPEN worker is in no user section' "$uhtml" 'HIMMEL-3350'
+lacks 'a READY-TO-OPEN worker is in no user section' "$uhtml" ''"$KP"'-3350'
 for park in PARKED-USAGE PARKED-BANK; do
     PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-park" TICK_STUB_PARK="$park" TICK_ARGV_LOG="$W/argv-upark.log" \
         BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
         GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
         node "$SUT" --doc "$DOC" --repo "$W/repo" --view user --out "$W/user-park.html" >/dev/null 2>"$W/stderr.log"
     phtml="$(cat "$W/user-park.html" 2>/dev/null)"
-    lacks "a $park worker is in no user section" "$phtml" 'HIMMEL-3351'
+    lacks "a $park worker is in no user section" "$phtml" ''"$KP"'-3351'
     same "a $park worker leaves waiting on you at 4" "$(printf '%s\n' "$phtml" | grep -o 'data-section="waiting" data-count="[0-9]*"' | grep -o '[0-9]*"$' | tr -d '"')" '4'
     same "a $park worker leaves running now at 8" "$(printf '%s\n' "$phtml" | grep -o 'data-section="running" data-count="[0-9]*"' | grep -o '[0-9]*"$' | tr -d '"')" '8'
 done
@@ -1381,8 +1383,8 @@ done
 cp -R "$B" "$W/leak"
 hu=somebody
 mkleg_leak() { printf '%s\n' '# worker' '## Results' "$2" > "$W/leak/$1-2026-09-21-RESUME.md"; }
-mkleg_leak HIMMEL-3351-N7-eta "- 12:00 BLOCKED — N3 and N12 clash, V-N7-ffff6666 lock cachyos-x8664-pid777777 in /home/$hu/leak/n7.log"
-mkleg_leak HIMMEL-3379-N12-xi "- 12:30 FINDING N3 clash, V-N12-aaaa1212 lock cachyos-x8664-pid121212 in /home/$hu/leak/n12.log"
+mkleg_leak $KP-3351-N7-eta "- 12:00 BLOCKED — N3 and N12 clash, V-N7-ffff6666 lock cachyos-x8664-pid777777 in /home/$hu/leak/n7.log"
+mkleg_leak $KP-3379-N12-xi "- 12:30 FINDING N3 clash, V-N12-aaaa1212 lock cachyos-x8664-pid121212 in /home/$hu/leak/n12.log"
 LDOC="$W/leak/$(basename "$DOC")"
 sed "s|^decisions: .*|decisions: ask N3 about V-N3-cccc3333 lock cachyos-x8664-pid333333 in /home/$hu/leak/d.md?; second one?|" "$DOC" > "$LDOC"  # gnu-ok: console kit is Linux-only
 sed "s|slice S3|slice S3 for N12 in /home/$hu/leak/o V-N12-aaaa1212 cachyos-x8664-pid121212|" "$W/open.json" > "$W/leak/open.json"  # gnu-ok: console kit is Linux-only
@@ -1471,7 +1473,7 @@ contains 'the archive page asks for a dark colour scheme' "$(cat "$B/chief-board
 
 MG="$W/mrg"
 mkdir -p "$MG"
-printf '%s\n' '# leg' '## Results' '- 12:00 LIVE — PR 3101 open, watching CI' > "$MG/HIMMEL-9701-N31-mrg-2026-09-21-RESUME.md"
+printf '%s\n' '# leg' '## Results' '- 12:00 LIVE — PR 3101 open, watching CI' > "$MG/$KP-9701-N31-mrg-2026-09-21-RESUME.md"
 printf '%s\n' '# console' '' '## Live state' '' 'epics: none' '' '## Results' > "$MG/chief-m.md"
 mg_now="$(date -u +%s)"
 mg_sec=$((mg_now - 300))
@@ -1483,7 +1485,7 @@ mgrun() {
     TZ=UTC PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub" TICK_ARGV_LOG="$W/argv.log" \
         BOARD_SESSIONS="$W/bin/sessions-empty.sh" GH_FAIL="${MG_GH_FAIL:-}" GH_FAIL_OPEN="${MG_FAIL_OPEN:-}" \
         GH_OPEN="$W/open.json" GH_MERGED="$MG/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
-        node "$SUT" --doc "$MG/chief-m.md" --workers "$MG/HIMMEL-9701-N31-mrg-2026-09-21-RESUME.md" --repo "$W/repo" --out "$MG/board.html" --json "$MG/board.json" 2>"$W/stderr.log"
+        node "$SUT" --doc "$MG/chief-m.md" --workers "$MG/$KP-9701-N31-mrg-2026-09-21-RESUME.md" --repo "$W/repo" --out "$MG/board.html" --json "$MG/board.json" 2>"$W/stderr.log"
 }
 mgrun >/dev/null; rc=$?
 contains 'merged-today: rc 0' "rc=$rc" 'rc=0'
@@ -1550,14 +1552,14 @@ same 'S8a main spent: no board read logs tok=main' "$(ttlog '^tok=main ')" 0
 jtxt="$(cat "$M/tt-board.json" 2>/dev/null)"
 jcheck 'S8a main spent: the CI read is not null (the board is not blank)' 'M.ci !== null'
 printf '%s\t%s\t%s\t%s\n' \
-    '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
-    '2026-10-10T15:56:43' HIMMEL-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
+    '2026-10-10T15:56:20' $KP-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' \
+    '2026-10-10T15:56:43' $KP-4657 session_01BCqPMDHjUE9Z52yEy3J3Uf 'claude --teleport session_01BCqPMDHjUE9Z52yEy3J3Uf' \
     > "$M/cloud-sessions.tsv"
 : > "$TTLOG"
 ttboard GH_STUB_MAINFAIL=rate >/dev/null; rc=$?
 same 'S8a main spent with cloud sessions: the board exits 0' "$rc" 0
 html="$(cat "$M/tt-board.html")"
-contains 'S8a main spent: the cloud panel lists the session, not unavailable' "$html" 'data-cloud-ticket="HIMMEL-5077" data-state="unshepherded"'
+contains 'S8a main spent: the cloud panel lists the session, not unavailable' "$html" 'data-cloud-ticket="'"$KP"'-5077" data-state="unshepherded"'
 same 'S8a main spent: the cloud list logs tok=read' "$(ttlog '^tok=read argv=pr list --state all')" 1
 same 'S8a main spent: no read, cloud list included, logs tok=main' "$(ttlog '^tok=main ')" 0
 : > "$TTLOG"
@@ -1573,7 +1575,7 @@ ttboard GH_STUB_MAINFAIL=rate BOARD_GH="$W/bin/gh-s8a-rec" CLOUD_LIVENESS_GH_CMD
 same 'S8a control: the board exits 0 with both seams set' "$rc" 0
 html="$(cat "$M/tt-board.html")"
 same 'S8a control: BOARD_GH and CLOUD_LIVENESS_GH_CMD set, the helper is never used' "$(ttlog '^tok=')" 0
-contains 'S8a control: the set cloud seam still feeds the panel' "$html" 'data-cloud-ticket="HIMMEL-5077" data-state="unshepherded"'
+contains 'S8a control: the set cloud seam still feeds the panel' "$html" 'data-cloud-ticket="'"$KP"'-5077" data-state="unshepherded"'
 same 'S8a control: the board'"'"'s PR child has GH_READ_QUIET=1 and no no-fallback knob' "$(sort -u "$ENVLOG")" '1|unset'
 same 'S8a control: the cloud child has GH_READ_QUIET=1 and GH_READ_NO_MAIN_FALLBACK=1' "$(sort -u "$CENVLOG")" '1|1'
 rm -f "$M/cloud-sessions.tsv"

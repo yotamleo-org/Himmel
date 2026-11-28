@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2016  # A && B || C is intentional in the ok/bad reporting lines, as in test-headed-arm-worker.sh; section 15's hook commands are literal text
+# shellcheck disable=SC2015,SC2016,SC2059  # A && B || C is intentional in the ok/bad reporting lines, as in test-headed-arm-worker.sh; section 15's hook commands are literal text
 # scripts/handover/chief-kit/test-brief-lint.sh - suite for brief-lint.sh
 # the arming-time check that a worker or judge brief carries a
 # filled `> **Prior art:**` line, plus the headed-arm-worker.sh call site that
@@ -25,6 +25,7 @@
 #      (its .git a directory, no .single-writer) is refused, exit 3 in two lines, with and without --core-only; a
 #      classifier crash refuses too; worktrees, plain directories and .single-writer repos pass; the lint agrees with
 #      the guard's main_checkout_verdict on a tracked file at the directory's top.
+KP=HIMMEL
 set -u
 export JIRA_PROJECTS=HIMMEL,QQQ,ZZZ JIRA_PROJECT_KEY=HIMMEL
 export UNGUARDED_LAUNCH_OK=1
@@ -73,13 +74,13 @@ mk nf_emptyq '# brief' '> **Prior art:** none found ()' '' '> **Contract:** y'
 mk next_field '# brief' '> **Prior art:**' '> **Contract:** y'
 mk empty_then_quote '# brief' '> **Prior art:**' '> ' '> unrelated quoted line' '' '> **Contract:** y'
 mk nonepad_then_quote '# brief' '> **Prior art:** none' '>   ' '> unrelated quoted line' '' '> **Contract:** y'
-mk filled '# brief' '> **Prior art:** HIMMEL-2581 (graphify non-adoption); fixed in #1500 (qmd jira-himmel)' "$DIR_LINE" '' '> **Contract:** y'
+mk filled '# brief' '> **Prior art:** '"$KP"'-2581 (graphify non-adoption); fixed in #1500 (qmd jira-himmel)' "$DIR_LINE" '' '> **Contract:** y'
 mk nf_q '# brief' '> **Prior art:** none found (qmd -c jira-himmel "prior art field")' "$DIR_LINE" '' '> **Contract:** y'
-mk titled '# brief' '> **Prior art (required, HIMMEL-4573):** HIMMEL-2581 (graphify non-adoption)' "$DIR_LINE" '' '> **Contract:** y'
-mk titled_bare '# brief' '> **Prior art (required, HIMMEL-4573):** none' '' '> **Contract:** y'
+mk titled '# brief' '> **Prior art (required, '"$KP"'-4573):** '"$KP"'-2581 (graphify non-adoption)' "$DIR_LINE" '' '> **Contract:** y'
+mk titled_bare '# brief' '> **Prior art (required, '"$KP"'-4573):** none' '' '> **Contract:** y'
 mk nf_ph '# brief' '> **Prior art:** none found (<query>)' '' '> **Contract:** y'
-mk multi '# brief' '> **Prior art:**' '> HIMMEL-2581 graphify non-adoption (qmd jira-himmel)' '> #1500 prior fix' "$DIR_LINE" '' '> **Contract:** y'
-mk first_none_then_more '# brief' '> **Prior art:** none' '> HIMMEL-1 is related' "$DIR_LINE" '' '> **Contract:** y'
+mk multi '# brief' '> **Prior art:**' '> '"$KP"'-2581 graphify non-adoption (qmd jira-himmel)' '> #1500 prior fix' "$DIR_LINE" '' '> **Contract:** y'
+mk first_none_then_more '# brief' '> **Prior art:** none' '> '"$KP"'-1 is related' "$DIR_LINE" '' '> **Contract:** y'
 
 expect_rc "1a no field fails" 1 "$tmp/none.md"
 expect_rc "1b empty fails" 1 "$tmp/empty.md"
@@ -115,7 +116,7 @@ mk_raw fixture_plain_ok '---' 'description: a plain fixture brief' '---' '# fixt
 run_worker() {
     local doc="$1"; shift
     HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
-        bash "$WORKER" --dry-run "$@" "HIMMEL-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1
+        bash "$WORKER" --dry-run "$@" "$KP-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1
 }
 rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \
@@ -237,16 +238,16 @@ printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$tmp/cg-mirror/.cursor.json"
 cg_ticket() {
     printf -- '---\nkey: "%s"\nstatus: "To Do"\ntype: "%s"\npriority: "%s"\nlabels: []\n---\n# %s: t\n' "$1" "$2" "$3" "$1" > "$tmp/cg-mirror/$1.md"
 }
-cg_ticket HIMMEL-9411 Task Medium   # core Writes, no spec
-cg_ticket HIMMEL-9412 Task Medium   # core Writes, no spec (second key of a pair)
-cg_ticket HIMMEL-9413 Task Medium   # core Writes, signed
-cg_ticket HIMMEL-9414 Bug Medium    # a Bug: core-check answers BYPASS
-cg_ticket HIMMEL-9640 Task Medium
-printf -- '---\nkey: "HIMMEL-9415"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# HIMMEL-9415: t\n' > "$tmp/cg-mirror/HIMMEL-9415.md"   # core by its label
-printf -- '---\nkey: "HIMMEL-9416"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# HIMMEL-9416: t\n\nEdit scripts/handover/chief-kit/go.sh to change the GO path.\n' > "$tmp/cg-mirror/HIMMEL-9416.md"   # core by the path its own body names
-cg_ticket HIMMEL-9417 Task Medium   # names no path
-printf -- '---\nkey: "HIMMEL-9418"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# HIMMEL-9418: t\n\nWrite the design in docs/x.md only.\n' > "$tmp/cg-mirror/HIMMEL-9418.md"   # core by label, its body names only a docs path
-printf '/state/specs/spec.md O-R1-9413\n' > "$tmp/cg-signed/HIMMEL-9413"
+cg_ticket $KP-9411 Task Medium   # core Writes, no spec
+cg_ticket $KP-9412 Task Medium   # core Writes, no spec (second key of a pair)
+cg_ticket $KP-9413 Task Medium   # core Writes, signed
+cg_ticket $KP-9414 Bug Medium    # a Bug: core-check answers BYPASS
+cg_ticket $KP-9640 Task Medium
+printf -- '---\nkey: "'"$KP"'-9415"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9415: t\n' > "$tmp/cg-mirror/$KP-9415.md"   # core by its label
+printf -- '---\nkey: "'"$KP"'-9416"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# '"$KP"'-9416: t\n\nEdit scripts/handover/chief-kit/go.sh to change the GO path.\n' > "$tmp/cg-mirror/$KP-9416.md"   # core by the path its own body names
+cg_ticket $KP-9417 Task Medium   # names no path
+printf -- '---\nkey: "'"$KP"'-9418"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9418: t\n\nWrite the design in docs/x.md only.\n' > "$tmp/cg-mirror/$KP-9418.md"   # core by label, its body names only a docs path
+printf '/state/specs/spec.md O-R1-9413\n' > "$tmp/cg-signed/$KP-9413"
 cat > "$tmp/cg-stub/index.js" <<'STUBEOF'
 const fs = require('fs');
 const a = process.argv.slice(2);
@@ -303,28 +304,28 @@ if (a[0] === 'release' && a[1] === 'core-check') {
 STUBEOF
 export BRIEF_LINT_MIRROR="$tmp/cg-mirror" BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" BRIEF_LINT_TEST_SIGNED="$tmp/cg-signed"
 CORE_W='> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh'
-mk core_none '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
-mk core_signed '# HIMMEL-9413 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
-mk core_self_gate '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '> **Core gate:** HIMMEL-9411 bypass=design — written by the brief itself' '## Results (newest at the bottom)'
-mk core_self_spec '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '> **Spec:** HIMMEL-9411 /state/specs/spec.md (O-R1-9411)' '## Results (newest at the bottom)'
-mk core_docs '# HIMMEL-9411 — a docs fix' "$PA" '> **Contract:** y' '> **Writes:** docs/internals/x.md' '## Results (newest at the bottom)'
-mk core_ran '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
-mk bug_ran '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
-mk core_judge '# HIMMEL-9411 — a core review' "$PA" '> **Completion condition:** z' "$CORE_W" '## Results (newest at the bottom)'
-mk core_nocontract '# HIMMEL-9411 — a core fix' "$PA" "$CORE_W" '## Results (newest at the bottom)'
-mk core_unknown '# HIMMEL-9499 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
-mk core_pair '# HIMMEL-9413 + HIMMEL-9412 — a core pair' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_none '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_signed '# '"$KP"'-9413 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_self_gate '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '> **Core gate:** '"$KP"'-9411 bypass=design — written by the brief itself' '## Results (newest at the bottom)'
+mk core_self_spec '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '> **Spec:** '"$KP"'-9411 /state/specs/spec.md (O-R1-9411)' '## Results (newest at the bottom)'
+mk core_docs '# '"$KP"'-9411 — a docs fix' "$PA" '> **Contract:** y' '> **Writes:** docs/internals/x.md' '## Results (newest at the bottom)'
+mk core_ran '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
+mk bug_ran '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
+mk core_judge '# '"$KP"'-9411 — a core review' "$PA" '> **Completion condition:** z' "$CORE_W" '## Results (newest at the bottom)'
+mk core_nocontract '# '"$KP"'-9411 — a core fix' "$PA" "$CORE_W" '## Results (newest at the bottom)'
+mk core_unknown '# '"$KP"'-9499 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_pair '# '"$KP"'-9413 + '"$KP"'-9412 — a core pair' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 expect_rc "8a a core build brief with no signed spec is refused (exit 3)" 3 "$tmp/core_none.md"
 err="$(bash "$LINT" "$tmp/core_none.md" 2>&1 >/dev/null)"
-grep -Fq 'core brief HIMMEL-9411 is core' <<< "$err" && grep -Fq 'no signed minerva spec' <<< "$err" \
+grep -Fq 'core brief '"$KP"'-9411 is core' <<< "$err" && grep -Fq 'no signed minerva spec' <<< "$err" \
     && ok "8a2 the refusal names the key and the missing spec" || bad "8a2 refusal text: $err"
 ! grep -Eq 'Spec:|Core gate|bypass=' <<< "$err" && ok "8a3 the refusal names no line that would make it pass" || bad "8a3 refusal names a passing line: $err"
 expect_rc "8b a core brief whose key spec-check answers SPEC ok passes" 0 "$tmp/core_signed.md"
-mk core_gpt '# HIMMEL-9413 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_gpt '# '"$KP"'-9413 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 expect_rc "8x1 a model version in the title is not read as a key of an unlisted project" 0 "$tmp/core_gpt.md"
-mk core_gpt_unknown '# HIMMEL-9499 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_gpt_unknown '# '"$KP"'-9499 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 rc=0; err="$(bash "$LINT" "$tmp/core_gpt_unknown.md" 2>&1 >/dev/null)" || rc=$?
-{ [ "$rc" -eq 3 ] && grep -Fq 'core brief HIMMEL-9499 is not in the Jira mirror' <<< "$err"; } \
+{ [ "$rc" -eq 3 ] && grep -Fq 'core brief '"$KP"'-9499 is not in the Jira mirror' <<< "$err"; } \
     && ok "8x3 an unknown key of a configured project is still refused" || bad "8x3 rc=$rc: $err"
 git init -q "$tmp/fb-home" || exit 1; mkdir -p "$tmp/fb-home/no-config" "$tmp/fb-home/.himmel"
 fb_lint() {
@@ -340,9 +341,9 @@ fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS=*' -- "$tmp/core_gpt.md"
 fb_gpt6 && ok "8x4b only malformed entries fall back to any prefix and nothing is globbed" || bad "8x4b rc=$rc: $err"
 fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS=HIMMEL LUNA' -- "$tmp/core_gpt.md"
 fb_gpt6 && ok "8x4c a space-separated list is malformed and falls back to any prefix" || bad "8x4c rc=$rc: $err"
-mk core_mixed '# HIMMEL-9499 + QQQ-9999 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk core_mixed '# '"$KP"'-9499 + QQQ-9999 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS=HIMMEL LUNA,QQQ' -- "$tmp/core_mixed.md"
-{ [ "$rc" -eq 3 ] && grep -Fq 'core brief QQQ-9999 is not in the Jira mirror' <<< "$err" && ! grep -Eq 'core brief (HIMMEL-9499|GPT-6) ' <<< "$err"; } \
+{ [ "$rc" -eq 3 ] && grep -Fq 'core brief QQQ-9999 is not in the Jira mirror' <<< "$err" && ! grep -Eq 'core brief ('"$KP"'-9499|GPT-6) ' <<< "$err"; } \
     && ok "8x4d a malformed entry is dropped and only the valid one beside it is read" || bad "8x4d rc=$rc: $err"
 fb_lint -u JIRA_PROJECTS JIRA_PROJECT_KEY=HIMMEL -- "$tmp/core_gpt.md"
 [ "$rc" -eq 0 ] && ok "8x5 the default project alone is a configured prefix" || bad "8x5 rc=$rc: $err"
@@ -364,7 +365,7 @@ rm -f "$tmp/fb-home/no-config/himmel.conf" "$tmp/fb-home/.himmel/project.conf"
 expect_rc "8c a self-written Core gate: bypass= line passes nothing" 3 "$tmp/core_self_gate.md"
 expect_rc "8d a self-written Spec: line passes nothing when spec-check says NO-SPEC" 3 "$tmp/core_self_spec.md"
 expect_rc "8e a non-core brief (docs-only Writes) passes" 0 "$tmp/core_docs.md"
-mk core_paren '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' '> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh (see the ticket)' '## Results (newest at the bottom)'
+mk core_paren '# '"$KP"'-9411 — a core fix' "$PA" '> **Contract:** y' '> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh (see the ticket)' '## Results (newest at the bottom)'
 expect_rc "8e2 a prose token on a Writes line is still refused, whatever path list holds.py reads" 1 "$tmp/core_paren.md"
 KIT8="$tmp/kit8/scripts/handover"; mkdir -p "$KIT8"; cp -r "$HERE" "$KIT8/chief-kit"; ln -s "$HERE/../../lib" "$tmp/kit8/scripts/lib"
 printf 'raise RuntimeError("broken")\n' > "$KIT8/chief-kit/holds.py"
@@ -379,19 +380,19 @@ expect_rc "8g2 a keyed brief with no Contract line is gated too" 3 "$tmp/core_no
 expect_rc "8h a key the mirror lacks is refused, never passed" 3 "$tmp/core_unknown.md"
 expect_rc "8h2 every title key is checked: a signed first key does not carry an unsigned second" 3 "$tmp/core_pair.md"
 err="$(bash "$LINT" "$tmp/core_pair.md" 2>&1 >/dev/null)"
-grep -Fq 'HIMMEL-9412' <<< "$err" && ! grep -Fq 'brief HIMMEL-9413 is core' <<< "$err" \
+grep -Fq ''"$KP"'-9412' <<< "$err" && ! grep -Fq 'brief '"$KP"'-9413 is core' <<< "$err" \
     && ok "8h3 the refusal names only the unsigned key" || bad "8h3 refusal text: $err"
 rc=0; bash "$LINT" --core-only "$tmp/core_none.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "8h4 --core-only runs the core rule" || bad "8h4 --core-only on a core brief (rc=$rc)"
 rc=0; bash "$LINT" --core-only "$tmp/none.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "8h5 --core-only skips the prior-art check" || bad "8h5 --core-only on a keyless no-prior-art brief (rc=$rc)"
-mk nw_label '# HIMMEL-9415 — core by label' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
-mk nw_ticket '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
-mk nw_none '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** none named' '## Results (newest at the bottom)'
-mk nw_prose '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** see the ticket' '## Results (newest at the bottom)'
-mk nw_dot '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** see ticket. v1.2' '## Results (newest at the bottom)'
-mk nw_clean '# HIMMEL-9417 — names no path' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
-mk nw_two '# HIMMEL-9411 — a second Writes line holds the core path' "$PA" '> **Contract:** y' '> **Writes:** docs/handover/running-a-chief.md' '> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh' '## Results (newest at the bottom)'
+mk nw_label '# '"$KP"'-9415 — core by label' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
+mk nw_ticket '# '"$KP"'-9416 — core by its own body' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
+mk nw_none '# '"$KP"'-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** none named' '## Results (newest at the bottom)'
+mk nw_prose '# '"$KP"'-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** see the ticket' '## Results (newest at the bottom)'
+mk nw_dot '# '"$KP"'-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** see ticket. v1.2' '## Results (newest at the bottom)'
+mk nw_clean '# '"$KP"'-9417 — names no path' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
+mk nw_two '# '"$KP"'-9411 — a second Writes line holds the core path' "$PA" '> **Contract:** y' '> **Writes:** docs/handover/running-a-chief.md' '> **Writes:** scripts/handover/chief-kit/next-dispatchable.sh' '## Results (newest at the bottom)'
 expect_rc "8h6 a core-labelled key with no Writes line is a core refusal" 3 "$tmp/nw_label.md"
 expect_rc "8h7 a key core by its ticket's own paths, no Writes line, is a core refusal" 3 "$tmp/nw_ticket.md"
 expect_rc "8h8 a 'none named' Writes line falls back to the ticket's paths" 3 "$tmp/nw_none.md"
@@ -403,10 +404,10 @@ rc=0; bash "$LINT" --core-only "$tmp/nw_dot.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "8h14 prose with a dot ('ticket.', 'v1.2') is no path and falls back to the ticket's paths" || bad "8h14 dotted prose Writes (rc=$rc)"
 rc=0; bash "$LINT" --core-only "$tmp/nw_ticket.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 3 ] && ok "8h12 --core-only resolves the same paths" || bad "8h12 --core-only no Writes (rc=$rc)"
-mk abs_plain '# HIMMEL-9417 — absolute state Writes' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md" '## Results (newest at the bottom)'
-mk abs_design '# HIMMEL-9415 — a design leg by label' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md" '## Results (newest at the bottom)'
-mk abs_core '# HIMMEL-9411 — absolute state plus a core path' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md scripts/handover/chief-kit/next-dispatchable.sh" '## Results (newest at the bottom)'
-mk abs_outside '# HIMMEL-9416 — an absolute path outside the root is no path' "$PA" '> **Contract:** y' '> **Writes:** /etc/passwd' '## Results (newest at the bottom)'
+mk abs_plain '# '"$KP"'-9417 — absolute state Writes' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md" '## Results (newest at the bottom)'
+mk abs_design '# '"$KP"'-9415 — a design leg by label' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md" '## Results (newest at the bottom)'
+mk abs_core '# '"$KP"'-9411 — absolute state plus a core path' "$PA" '> **Contract:** y' "> **Writes:** $tmp/state/specs/design.md scripts/handover/chief-kit/next-dispatchable.sh" '## Results (newest at the bottom)'
+mk abs_outside '# '"$KP"'-9416 — an absolute path outside the root is no path' "$PA" '> **Contract:** y' '> **Writes:** /etc/passwd' '## Results (newest at the bottom)'
 HANDOVER_DIR="$tmp/state" expect_rc "8m1 a keyed brief with an absolute handover-root Writes path passes on an unlabelled ticket" 0 "$tmp/abs_plain.md"
 HANDOVER_DIR="$tmp/state" expect_rc "8m2 an absolute .md under the root on a core-labelled ticket is a design leg (rc 0)" 0 "$tmp/abs_design.md"
 err="$(HANDOVER_DIR="$tmp/state" bash "$LINT" "$tmp/abs_design.md" 2>&1 >/dev/null)"
@@ -418,23 +419,23 @@ rc=0; HANDOVER_DIR="$tmp/state" bash "$LINT" --core-only "$tmp/abs_outside.md" >
 [ "$rc" -eq 3 ] && ok "8m6 --core-only: an absolute path outside the root is no path, the ticket's own paths decide (core)" || bad "8m6 outside absolute (rc=$rc)"
 rc=0; HANDOVER_DIR="$tmp/state" bash "$LINT" --core-only "$tmp/abs_design.md" >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && ok "8m7 --core-only resolves the handover root too" || bad "8m7 --core-only absolute Writes (rc=$rc)"
-mk dn_ticket '# HIMMEL-9418 — core by label, no Writes line, body names only docs/x.md' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
-mk dn_unknown '# HIMMEL-9415 — core by label, a code file beside a docs path' "$PA" '> **Contract:** y' '> **Writes:** docs/a.md setup.py' '## Results (newest at the bottom)'
-mk dn_docs '# HIMMEL-9415 — core by label, a docs-only leg' "$PA" '> **Contract:** y' '> **Writes:** docs/a.md' '## Results (newest at the bottom)'
+mk dn_ticket '# '"$KP"'-9418 — core by label, no Writes line, body names only docs/x.md' "$PA" '> **Contract:** y' '## Results (newest at the bottom)'
+mk dn_unknown '# '"$KP"'-9415 — core by label, a code file beside a docs path' "$PA" '> **Contract:** y' '> **Writes:** docs/a.md setup.py' '## Results (newest at the bottom)'
+mk dn_docs '# '"$KP"'-9415 — core by label, a docs-only leg' "$PA" '> **Contract:** y' '> **Writes:** docs/a.md' '## Results (newest at the bottom)'
 expect_rc "8n1 no Writes line on a core-labelled ticket naming only docs/x.md is not a design leg" 3 "$tmp/dn_ticket.md"
 expect_rc "8n2 'docs/a.md setup.py' on a core-labelled ticket is not a design leg" 3 "$tmp/dn_unknown.md"
 expect_rc "8n3 a docs-only Writes line on a core-labelled ticket is a design leg (control)" 0 "$tmp/dn_docs.md"
-printf -- '---\nkey: "HIMMEL-9419"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# HIMMEL-9419: t\n\nEdit scripts/handover/chief-kit/go.sh to add a guard.\n' > "$tmp/cg-mirror/HIMMEL-9419.md"
+printf -- '---\nkey: "'"$KP"'-9419"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9419: t\n\nEdit scripts/handover/chief-kit/go.sh to add a guard.\n' > "$tmp/cg-mirror/$KP-9419.md"
 DL='> **Design leg:** minerva'
-mk dl_specs '# HIMMEL-9419 — minerva spec + plan' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/HIMMEL-9419-x.md specs/plans/HIMMEL-9419-x.md' '## Results (newest at the bottom)'
-mk dl_build '# HIMMEL-9419 — the build' "$PA" '> **Contract:** y' '> **Writes:** scripts/handover/chief-kit/go.sh' '## Results (newest at the bottom)'
-mk dl_core '# HIMMEL-9419 — marker on a core build' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/HIMMEL-9419-x.md scripts/handover/chief-kit/go.sh' '## Results (newest at the bottom)'
-mk dl_code '# HIMMEL-9419 — marker on a code write' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/HIMMEL-9419-x.md setup.py' '## Results (newest at the bottom)'
-mk dl_nomark '# HIMMEL-9419 — specs Writes, no marker' "$PA" '> **Contract:** y' '> **Writes:** specs/design/HIMMEL-9419-x.md specs/plans/HIMMEL-9419-x.md' '## Results (newest at the bottom)'
-mk dl_abs '# HIMMEL-9419 — absolute bucket specs' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $tmp/state/u/r/specs/design/HIMMEL-9419-x.md" '## Results (newest at the bottom)'
+mk dl_specs '# '"$KP"'-9419 — minerva spec + plan' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/'"$KP"'-9419-x.md specs/plans/'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
+mk dl_build '# '"$KP"'-9419 — the build' "$PA" '> **Contract:** y' '> **Writes:** scripts/handover/chief-kit/go.sh' '## Results (newest at the bottom)'
+mk dl_core '# '"$KP"'-9419 — marker on a core build' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/'"$KP"'-9419-x.md scripts/handover/chief-kit/go.sh' '## Results (newest at the bottom)'
+mk dl_code '# '"$KP"'-9419 — marker on a code write' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/'"$KP"'-9419-x.md setup.py' '## Results (newest at the bottom)'
+mk dl_nomark '# '"$KP"'-9419 — specs Writes, no marker' "$PA" '> **Contract:** y' '> **Writes:** specs/design/'"$KP"'-9419-x.md specs/plans/'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
+mk dl_abs '# '"$KP"'-9419 — absolute bucket specs' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $tmp/state/u/r/specs/design/$KP-9419-x.md" '## Results (newest at the bottom)'
 expect_rc "8q1 a minerva design leg writing only state-repo specs/ files launches on a core NO-SPEC key" 0 "$tmp/dl_specs.md"
 err="$(bash "$LINT" "$tmp/dl_specs.md" 2>&1 >/dev/null)"
-grep -Fq 'HIMMEL-9419 bypass=design' <<< "$err" && ok "8q1b the design leg is shown and logged as bypass=design" || bad "8q1b design-leg bypass line: $err"
+grep -Fq ''"$KP"'-9419 bypass=design' <<< "$err" && ok "8q1b the design leg is shown and logged as bypass=design" || bad "8q1b design-leg bypass line: $err"
 expect_rc "8q2 a build brief on the same key is still refused NO-SPEC (control)" 3 "$tmp/dl_build.md"
 expect_rc "8q3 the marker on a brief that also writes a core repo path is refused" 3 "$tmp/dl_core.md"
 err="$(bash "$LINT" "$tmp/dl_code.md" 2>&1 >/dev/null)"; rc=$?
@@ -447,56 +448,56 @@ dl_refused() {
     err="$(bash "$LINT" ${4:+"$4"} "$2" 2>&1 >/dev/null)" || rc=$?
     { [ "$rc" -eq 3 ] && grep -Fq 'design leg' <<< "$err" && grep -Fq -- "$3" <<< "$err"; } && ok "$1" || bad "$1 (rc=$rc): $err"
 }
-mk dl_repomd '# HIMMEL-9419 — marker on a repo .md' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/HIMMEL-9419-x.md marketplace/plugins/himmel-bus/SKILL.md' '## Results (newest at the bottom)'
-mk dl_dotdot '# HIMMEL-9419 — marker on a specs/ traversal' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/../scripts/HIMMEL-9419-x.md' '## Results (newest at the bottom)'
-mk dl_dot '# HIMMEL-9419 — marker on a specs/ dot segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/./HIMMEL-9419-x.md' '## Results (newest at the bottom)'
-mk dl_empty '# HIMMEL-9419 — marker on a specs/ empty segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs//HIMMEL-9419-x.md' '## Results (newest at the bottom)'
-mk dl_absout '# HIMMEL-9419 — absolute bucket file outside specs/' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $tmp/state/u/r/HIMMEL-9419-x.md" '## Results (newest at the bottom)'
+mk dl_repomd '# '"$KP"'-9419 — marker on a repo .md' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/design/'"$KP"'-9419-x.md marketplace/plugins/himmel-bus/SKILL.md' '## Results (newest at the bottom)'
+mk dl_dotdot '# '"$KP"'-9419 — marker on a specs/ traversal' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/../scripts/'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
+mk dl_dot '# '"$KP"'-9419 — marker on a specs/ dot segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs/./'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
+mk dl_empty '# '"$KP"'-9419 — marker on a specs/ empty segment' "$PA" '> **Contract:** y' "$DL" '> **Writes:** specs//'"$KP"'-9419-x.md' '## Results (newest at the bottom)'
+mk dl_absout '# '"$KP"'-9419 — absolute bucket file outside specs/' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $tmp/state/u/r/$KP-9419-x.md" '## Results (newest at the bottom)'
 dl_refused "8q7 the marker beside a repo .md file outside specs/ is refused, naming it" "$tmp/dl_repomd.md" 'marketplace/plugins/himmel-bus/SKILL.md'
-dl_refused "8q8 --core-only: the marker on a specs/ path with a .. segment is refused" "$tmp/dl_dotdot.md" 'specs/../scripts/HIMMEL-9419-x.md' --core-only
-dl_refused "8q9 --core-only: the marker on a specs/ path with a . segment is refused" "$tmp/dl_dot.md" 'specs/./HIMMEL-9419-x.md' --core-only
-dl_refused "8q10 the marker on a specs/ path with an empty segment is refused" "$tmp/dl_empty.md" 'specs//HIMMEL-9419-x.md'
-HANDOVER_DIR="$tmp/state" dl_refused "8q11 the marker on an absolute bucket .md outside specs/ is refused" "$tmp/dl_absout.md" "$tmp/state/u/r/HIMMEL-9419-x.md"
+dl_refused "8q8 --core-only: the marker on a specs/ path with a .. segment is refused" "$tmp/dl_dotdot.md" 'specs/../scripts/'"$KP"'-9419-x.md' --core-only
+dl_refused "8q9 --core-only: the marker on a specs/ path with a . segment is refused" "$tmp/dl_dot.md" 'specs/./'"$KP"'-9419-x.md' --core-only
+dl_refused "8q10 the marker on a specs/ path with an empty segment is refused" "$tmp/dl_empty.md" 'specs//'"$KP"'-9419-x.md'
+HANDOVER_DIR="$tmp/state" dl_refused "8q11 the marker on an absolute bucket .md outside specs/ is refused" "$tmp/dl_absout.md" "$tmp/state/u/r/$KP-9419-x.md"
 MSD="$tmp/state/specs/designs"; mkdir -p "$MSD" "$tmp/outside-l"; : > "$tmp/outside-l/real.json"
-ln -s "$tmp/outside-l/real.json" "$MSD/HIMMEL-9415-sym.estimate.json"
+ln -s "$tmp/outside-l/real.json" "$MSD/$KP-9415-sym.estimate.json"
 MSX='## Results (newest at the bottom)'
-mk l1_ok '# HIMMEL-9415 — a design leg naming its spec, estimate and page' "$PA" '> **Contract:** y' "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-x.estimate.json $MSD/HIMMEL-9415-x.html" "$MSX"
-mk l1_tick '# HIMMEL-9415 — the same names in backticks' "$PA" '> **Contract:** y' "> **Writes:** \`$MSD/HIMMEL-9415-x.md\` \`$MSD/HIMMEL-9415-x.estimate.json\` \`$MSD/HIMMEL-9415-x.html\`" "$MSX"
-mk l1_data '# HIMMEL-9415 — a .json that is no sibling of the spec' "$PA" '> **Contract:** y' "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-data.json" "$MSX"
-mk l1_sym '# HIMMEL-9415 — an estimate that is a symlink out of the root' "$PA" '> **Contract:** y' "> **Writes:** $MSD/HIMMEL-9415-sym.md $MSD/HIMMEL-9415-sym.estimate.json" "$MSX"
-mk l1_out '# HIMMEL-9415 — a spec and estimate outside the root' "$PA" '> **Contract:** y' "> **Writes:** $tmp/outside-l/specs/designs/HIMMEL-9415-x.md $tmp/outside-l/specs/designs/HIMMEL-9415-x.estimate.json" "$MSX"
+mk l1_ok '# '"$KP"'-9415 — a design leg naming its spec, estimate and page' "$PA" '> **Contract:** y' "> **Writes:** $MSD/$KP-9415-x.md $MSD/$KP-9415-x.estimate.json $MSD/$KP-9415-x.html" "$MSX"
+mk l1_tick '# '"$KP"'-9415 — the same names in backticks' "$PA" '> **Contract:** y' "> **Writes:** \`$MSD/$KP-9415-x.md\` \`$MSD/$KP-9415-x.estimate.json\` \`$MSD/$KP-9415-x.html\`" "$MSX"
+mk l1_data '# '"$KP"'-9415 — a .json that is no sibling of the spec' "$PA" '> **Contract:** y' "> **Writes:** $MSD/$KP-9415-x.md $MSD/$KP-9415-data.json" "$MSX"
+mk l1_sym '# '"$KP"'-9415 — an estimate that is a symlink out of the root' "$PA" '> **Contract:** y' "> **Writes:** $MSD/$KP-9415-sym.md $MSD/$KP-9415-sym.estimate.json" "$MSX"
+mk l1_out '# '"$KP"'-9415 — a spec and estimate outside the root' "$PA" '> **Contract:** y' "> **Writes:** $tmp/outside-l/specs/designs/$KP-9415-x.md $tmp/outside-l/specs/designs/$KP-9415-x.estimate.json" "$MSX"
 HANDOVER_DIR="$tmp/state" expect_rc "L1 a core-labelled design leg naming its spec, estimate and page passes" 0 "$tmp/l1_ok.md"
 HANDOVER_DIR="$tmp/state" expect_rc "L1 the same names in backticks pass" 0 "$tmp/l1_tick.md"
 HANDOVER_DIR="$tmp/state" expect_rc "L1 control: a .json that is no sibling of the spec is refused" 3 "$tmp/l1_data.md"
 HANDOVER_DIR="$tmp/state" expect_rc "L1 control: an estimate that is a symlink out of the root is refused (rc 1: the Writes validation)" 1 "$tmp/l1_sym.md"
 HANDOVER_DIR="$tmp/state" expect_rc "L1 control: a spec and estimate outside the root are refused (rc 1: the Writes validation)" 1 "$tmp/l1_out.md"
-mk l2_ok '# HIMMEL-9415 — a minerva design leg naming its spec, estimate and page' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-x.estimate.json $MSD/HIMMEL-9415-x.html" "$MSX"
-mk l2_data '# HIMMEL-9415 — the marker beside a .json that is no sibling' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-data.json" "$MSX"
+mk l2_ok '# '"$KP"'-9415 — a minerva design leg naming its spec, estimate and page' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/$KP-9415-x.md $MSD/$KP-9415-x.estimate.json $MSD/$KP-9415-x.html" "$MSX"
+mk l2_data '# '"$KP"'-9415 — the marker beside a .json that is no sibling' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/$KP-9415-x.md $MSD/$KP-9415-data.json" "$MSX"
 HANDOVER_DIR="$tmp/state" expect_rc "L2 the marker brief naming its spec, estimate and page passes" 0 "$tmp/l2_ok.md"
-HANDOVER_DIR="$tmp/state" dl_refused "L2 control: the marker beside a .json that is no sibling is refused, naming it" "$tmp/l2_data.md" "$MSD/HIMMEL-9415-data.json"
-mk na '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** n/a' '## Results (newest at the bottom)'
-mk andor '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** and/or' '## Results (newest at the bottom)'
+HANDOVER_DIR="$tmp/state" dl_refused "L2 control: the marker beside a .json that is no sibling is refused, naming it" "$tmp/l2_data.md" "$MSD/$KP-9415-data.json"
+mk na '# '"$KP"'-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** n/a' '## Results (newest at the bottom)'
+mk andor '# '"$KP"'-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** and/or' '## Results (newest at the bottom)'
 expect_rc "8o1 'Writes: n/a' falls back to the ticket's paths (core)" 3 "$tmp/na.md"
 expect_rc "8o2 'Writes: and/or' falls back to the ticket's paths (core)" 3 "$tmp/andor.md"
 mkdir -p "$tmp/unwritable"
-mk unwritable '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk unwritable '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 cp "$tmp/unwritable.md" "$tmp/unwritable/unwritable.md"; mkdir -p "$tmp/unwritable/core-gate.jsonl"
 expect_rc "8p1 a bypass row that cannot be written is a refusal (rc 3)" 3 "$tmp/unwritable/unwritable.md"
 rc=0; out="$(run_worker "$tmp/unwritable/unwritable.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -eq 2 ] && grep -Fq 'not written' <<< "$out"; } && ok "8p2 the launcher refuses a bypass it cannot record" || bad "8p2 launcher unwritable log (rc=$rc): $out"
-mk byp_l '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk byp_l '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 rc=0; out="$(run_worker "$tmp/byp_l.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -eq 0 ] && grep -Fq 'bypass=bug' <<< "$out"; } && ok "8p3 the launcher shows the bypass= line at rc 0" || bad "8p3 launcher bypass echo (rc=$rc): $out"
-mk byp '# HIMMEL-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+mk byp '# '"$KP"'-9414 — a bug fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 rm -f "$tmp/core-gate.jsonl"
 err="$(bash "$LINT" "$tmp/byp.md" 2>&1 >/dev/null)"; bash "$LINT" "$tmp/byp.md" >/dev/null 2>&1
-{ grep -Fq 'bypass=bug' <<< "$err" && [ "$(grep -c '"outcome": "bypass"' "$tmp/core-gate.jsonl")" -eq 1 ] && grep -Fq '"key": "HIMMEL-9414"' "$tmp/core-gate.jsonl"; } \
+{ grep -Fq 'bypass=bug' <<< "$err" && [ "$(grep -c '"outcome": "bypass"' "$tmp/core-gate.jsonl")" -eq 1 ] && grep -Fq '"key": "'"$KP"'-9414"' "$tmp/core-gate.jsonl"; } \
     && ok "8h13 a BYPASS prints bypass=<class> and logs one core-gate.jsonl row" || bad "8h13 bypass log: $err"
 rc=0; out="$(run_worker "$tmp/core_none.md" --profile worker-impl)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'core brief HIMMEL-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
+{ [ "$rc" -eq 2 ] && grep -Fq 'core brief '"$KP"'-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
     && ok "8i the launcher refuses a core brief without suggesting --no-prior-art-check" || bad "8i launcher core refusal (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/core_none.md" --profile worker-impl --no-prior-art-check)" || rc=$?
-{ [ "$rc" -eq 2 ] && grep -Fq 'core brief HIMMEL-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
+{ [ "$rc" -eq 2 ] && grep -Fq 'core brief '"$KP"'-9411 is core' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
     && ok "8i2 --no-prior-art-check does not skip the core gate" || bad "8i2 --no-prior-art-check skipped the core gate (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/core_signed.md" --profile worker-impl --no-prior-art-check)" || rc=$?
 [ "$rc" -eq 0 ] && ok "8i3 --no-prior-art-check still launches a signed core brief" || bad "8i3 signed core brief with the flag (rc=$rc): $out"
@@ -505,7 +506,7 @@ rc=0; bash "$LINT" --judge "$tmp/core_none.md" >/dev/null 2>&1 || rc=$?
 rc=0; out="$(run_worker "$tmp/core_none.md" --judge)" || rc=$?
 { [ "$rc" -eq 0 ] && ! grep -Fq 'is core' <<< "$out"; } \
     && ok "8i7 the launcher's --judge launches a judge brief naming a core key" || bad "8i7 launcher --judge on a core key (rc=$rc): $out"
-mk core_emptywrites '# HIMMEL-9417 — names no path' "$PA" '> **Contract:** y' '> **Writes:**' '## Results (newest at the bottom)'
+mk core_emptywrites '# '"$KP"'-9417 — names no path' "$PA" '> **Contract:** y' '> **Writes:**' '## Results (newest at the bottom)'
 rc=0; out="$(run_worker "$tmp/core_emptywrites.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -eq 2 ] && grep -Fq 'Writes' <<< "$out" && ! grep -Fq 'no-prior-art-check' <<< "$out"; } \
     && ok "8i4 an empty Writes line refusal does not offer --no-prior-art-check" || bad "8i4 empty Writes hint (rc=$rc): $out"
@@ -520,8 +521,8 @@ printf '// valid JavaScript that exits 0 and prints no verdict line\n' > "$tmp/j
 BRIEF_LINT_JIRA_CLI="$tmp/junk.js" expect_rc "8k a core-check that prints no verdict line is CORE-CHECK-FAILED" 3 "$tmp/core_none.md"
 printf "const a = process.argv.slice(2);\nif (a[1] === 'core-check') console.log('CORE ' + a[a.indexOf('--key') + 1] + ' x'); else console.log('junk');\n" > "$tmp/junk-spec.js"
 BRIEF_LINT_JIRA_CLI="$tmp/junk-spec.js" expect_rc "8k2 a spec-check that prints no verdict line is CORE-CHECK-FAILED" 3 "$tmp/core_none.md"
-mk bnsp '# HIMMEL-9640 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
-NEEDS="$tmp/cg-needs"; mkdir -p "$NEEDS"; touch "$NEEDS/HIMMEL-9640"
+mk bnsp '# '"$KP"'-9640 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+NEEDS="$tmp/cg-needs"; mkdir -p "$NEEDS"; touch "$NEEDS/$KP-9640"
 export BRIEF_LINT_TEST_NEEDS="$NEEDS" BRIEF_LINT_TEST_GOLDEN="$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line"
 rc=0; err="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 3 ] && grep -Fq 'no spec-review record' <<< "$err"; } && ok "8s1 a BYPASS-NEEDS-SPEC key refuses with the missing record" || bad "8s1 BYPASS-NEEDS-SPEC (rc=$rc want 3): $err"
@@ -529,30 +530,30 @@ grep -Fq 'waives the signature, never the spec' <<< "$err" && ok "8s1b the refus
 rc=0; err2="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" --core-only "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 3 ] && grep -Fq 'no spec-review record' <<< "$err2"; } && ok "8s2 --core-only refuses a BYPASS-NEEDS-SPEC key the same way" || bad "8s2 --core-only BYPASS-NEEDS-SPEC (rc=$rc want 3): $err2"
 export BRIEF_LINT_TEST_SPECS="$tmp/specs-9640"; mkdir -p "$BRIEF_LINT_TEST_SPECS"
-for f in HIMMEL-9640-spec.md HIMMEL-9640-plan.md HIMMEL-9640-critic-spec-r1.md; do printf '# fixture\n' > "$BRIEF_LINT_TEST_SPECS/$f"; done
+for f in $KP-9640-spec.md $KP-9640-plan.md $KP-9640-critic-spec-r1.md; do printf '# fixture\n' > "$BRIEF_LINT_TEST_SPECS/$f"; done
 rc_with=0; err_with="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc_with=$?
 rm -f "$BRIEF_LINT_TEST_SPECS/"*
 rc_without=0; err_without="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc_without=$?
 { [ "$rc_with" -eq "$rc_without" ] && [ "$err_with" = "$err_without" ] && [ "$rc_with" -eq 3 ]; } && ok "8s3 brief-lint answers the same with the fixture specs removed" || bad "8s3 specs changed the answer: rc $rc_with vs $rc_without: [$err_with] vs [$err_without]"
-rm -f "$NEEDS/HIMMEL-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
+rm -f "$NEEDS/$KP-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
 SPECLINE="$tmp/cg-specline"; mkdir -p "$SPECLINE"
-cg_ticket HIMMEL-9477 Task Medium
-mk sl_core '# HIMMEL-9477 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
-SL_CORE='core brief HIMMEL-9477 is core (scripts/handover/chief-kit/next-dispatchable.sh)'
+cg_ticket $KP-9477 Task Medium
+mk sl_core '# '"$KP"'-9477 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+SL_CORE='core brief '"$KP"'-9477 is core (scripts/handover/chief-kit/next-dispatchable.sh)'
 sl_run() {
-    printf '%s\n' "$1" > "$SPECLINE/HIMMEL-9477"
+    printf '%s\n' "$1" > "$SPECLINE/$KP-9477"
     sl_rc=0; sl_err="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" BRIEF_LINT_TEST_SPECLINE="$SPECLINE" bash "$LINT" "$tmp/sl_core.md" 2>&1 >/dev/null)" || sl_rc=$?
 }
-sl_run 'SPEC-NEEDS-OPERATOR HIMMEL-9477 /state/specs/HIMMEL-9477-spec.md C-R1-9477 O-M1-9477'
-{ [ "$sl_rc" -eq 3 ] && grep -Fq "$SL_CORE and needs the operator's own signature (O-M1-9477): the chief's signature C-R1-9477 does not count; see jira release signer-check HIMMEL-9477, then the operator signs it (jira release operator spec <release> ... --signer operator --supersedes C-R1-9477)" <<< "$sl_err"; } \
+sl_run 'SPEC-NEEDS-OPERATOR '"$KP"'-9477 /state/specs/'"$KP"'-9477-spec.md C-R1-9477 O-M1-9477'
+{ [ "$sl_rc" -eq 3 ] && grep -Fq "$SL_CORE and needs the operator's own signature (O-M1-9477): the chief's signature C-R1-9477 does not count; see jira release signer-check $KP-9477, then the operator signs it (jira release operator spec <release> ... --signer operator --supersedes C-R1-9477)" <<< "$sl_err"; } \
     && ok "8t1 SPEC-NEEDS-OPERATOR refuses the core brief, exit 3, naming the governing record" || bad "8t1 SPEC-NEEDS-OPERATOR (rc=$sl_rc want 3): $sl_err"
-sl_run 'SPEC-SIGNER-UNKNOWN HIMMEL-9477 C-R1-9477 release v1.1.3 chain unreadable'
+sl_run 'SPEC-SIGNER-UNKNOWN '"$KP"'-9477 C-R1-9477 release v1.1.3 chain unreadable'
 { [ "$sl_rc" -eq 3 ] && grep -Fq "$SL_CORE and its chief signature C-R1-9477 cannot be checked: signer records unreadable: release v1.1.3 chain unreadable; repair the release named, then re-run" <<< "$sl_err" \
     && ! grep -Fqi 'minerva' <<< "$sl_err"; } \
     && ok "8t2 SPEC-SIGNER-UNKNOWN refuses naming the why and never says run minerva" || bad "8t2 SPEC-SIGNER-UNKNOWN (rc=$sl_rc want 3): $sl_err"
-sl_run 'SPEC ok HIMMEL-9477 /state/specs/HIMMEL-9477-spec.md C-R1-9477'
+sl_run 'SPEC ok '"$KP"'-9477 /state/specs/'"$KP"'-9477-spec.md C-R1-9477'
 [ "$sl_rc" -eq 0 ] && ok "8t3 R1 twin: a chief-signed SPEC ok passes" || bad "8t3 chief-signed SPEC ok (rc=$sl_rc want 0): $sl_err"
-sl_run 'SPEC ok HIMMEL-9477 /state/specs/HIMMEL-9477-spec.md O-R1-9477'
+sl_run 'SPEC ok '"$KP"'-9477 /state/specs/'"$KP"'-9477-spec.md O-R1-9477'
 [ "$sl_rc" -eq 0 ] && ok "8t4 R3 twin: an operator-signed SPEC ok passes" || bad "8t4 operator-signed SPEC ok (rc=$sl_rc want 0): $sl_err"
 n=0
 while IFS=$'\t' read -r want line; do
@@ -572,7 +573,7 @@ while IFS=$'\t' read -r want line; do
 done < "$HERE/fixtures/spec-check-lines.txt"
 [ "$n" -ge 11 ] && ok "8t5 every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
     || bad "8t5 the fixture held $n lines, want at least 11"
-rm -f "$SPECLINE/HIMMEL-9477"
+rm -f "$SPECLINE/$KP-9477"
 BRIEF_LINT_JIRA_CLI="$tmp/no-dist/index.js" expect_rc "8l a brief with no ticket key in its title never asks the CLI" 0 "$tmp/tmpl_ok.md"
 
 BK="$tmp/bk"; BKLOG="$tmp/bk-argv.log"; mkdir -p "$BK"
@@ -584,11 +585,11 @@ in_order() { local s="$1" p; shift; for p in "$@"; do case "$s" in *"$p"*) s="${
 RES0='## Results (newest at the bottom)'
 for k in 9421 9422 9423 9424 9425 9426 9427 9428 9429 9430 9431 9432 9433 9434 9435 9436 9437 9438 9439; do cg_ticket "HIMMEL-$k" Task Medium; done
 cg_ticket ZZZ-1 Task Medium
-mk bk_out '# HIMMEL-9421 — a later-version build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9421 'OUTSIDE HIMMEL-9421 v1.1.4 current=v1.1.3 open=57'
+mk bk_out '# '"$KP"'-9421 — a later-version build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9421 'OUTSIDE '"$KP"'-9421 v1.1.4 current=v1.1.3 open=57'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r1 a v1.1.4 ticket with v1.1.3 open is refused (exit 3)" || bad "8r1 outside key rc=$rc want 3: $err"
-{ grep -Fq 'HIMMEL-9421' <<< "$err" && grep -Fq 'v1.1.4' <<< "$err" && grep -Fq 'v1.1.3' <<< "$err" && grep -Fq '57 open' <<< "$err"; } \
+{ grep -Fq ''"$KP"'-9421' <<< "$err" && grep -Fq 'v1.1.4' <<< "$err" && grep -Fq 'v1.1.3' <<< "$err" && grep -Fq '57 open' <<< "$err"; } \
     && ok "8r2 the refusal names the key, its version, current and the open count" || bad "8r2 OUTSIDE fields: $err"
 in_order "$err" 'out-of-version' 'release request' 'parallel work' 'At 0 open' 'releases it in Jira' \
     && ok "8r3 the refusal text holds its clauses in order, the 0-open clause beside the Jira release" || bad "8r3 refusal text order: $err"
@@ -596,83 +597,83 @@ grep -Fq 'the door places it' <<< "$err" && ok "8r3a S4: a next-version ticket i
 ! grep -Fq 'VERSION_GATE_OK' <<< "$err" && ok "8r3b the refusal names no off switch (decision 855)" || bad "8r3b refusal names VERSION_GATE_OK: $err"
 rc=0; err="$(VERSION_GATE_OK=1 bash "$LINT" "$tmp/bk_out.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 3 ] && [ ! -e "$tmp/version-gate.jsonl" ]; } && ok "8r4 VERSION_GATE_OK=1 passes nothing and logs no row (decision 855)" || bad "8r4 VERSION_GATE_OK rc=$rc want 3, row written=$([ -e "$tmp/version-gate.jsonl" ] && echo yes || echo no): $err"
-bk_set HIMMEL-9421 'OUTSIDE HIMMEL-9421 none current=v1.1.3 open=57'
+bk_set $KP-9421 'OUTSIDE '"$KP"'-9421 none current=v1.1.3 open=57'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r5 a versionless ticket is refused" || bad "8r5 versionless rc=$rc want 3: $err"
-bk_set HIMMEL-9421 'IN HIMMEL-9421 current=v1.1.3 via=mirror'
+bk_set $KP-9421 'IN '"$KP"'-9421 current=v1.1.3 via=mirror'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 0 ] && ok "8r6 a ticket in the current version passes" || bad "8r6 IN rc=$rc want 0: $err"
-mk bk_filed '# HIMMEL-9439 — a ticket create filed into current by the rules' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9439 'IN HIMMEL-9439 current=v1.1.3 via=mirror'
+mk bk_filed '# '"$KP"'-9439 — a ticket create filed into current by the rules' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9439 'IN '"$KP"'-9439 current=v1.1.3 via=mirror'
 bk_lint bash "$LINT" "$tmp/bk_filed.md"
 [ "$rc" -eq 0 ] && ok "8r6b a key create filed into v1.1.3 with no ruling passes the bucket check (R19, guard)" || bad "8r6b filed key rc=$rc want 0: $err"
-bk_set HIMMEL-9421 'OUTSIDE HIMMEL-9421 v1.1.4 current=v1.1.3 open=0'
+bk_set $KP-9421 'OUTSIDE '"$KP"'-9421 v1.1.4 current=v1.1.3 open=0'
 bk_lint bash "$LINT" --core-only "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r7 --core-only cannot skip the bucket rule on an outside key" || bad "8r7 --core-only outside rc=$rc want 3: $err"
 bk_lint bash "$LINT" --judge "$tmp/bk_out.md"
 { [ "$rc" -eq 0 ] && [ "$(bk_calls)" -eq 0 ]; } && ok "8r8 --judge skips the bucket rule and asks nothing" || bad "8r8 judge rc=$rc calls=$(bk_calls): $err"
-mk bk_judge '# HIMMEL-9421 — a later-version review' "$PA" '> **Completion condition:** z' "$RES0"
+mk bk_judge '# '"$KP"'-9421 — a later-version review' "$PA" '> **Completion condition:** z' "$RES0"
 bk_lint bash "$LINT" --judge "$tmp/bk_judge.md"
 { [ "$rc" -eq 0 ] && [ "$(bk_calls)" -eq 0 ]; } && ok "8r8b a judge brief on an outside key passes with no bucket-check call" || bad "8r8b judge brief rc=$rc calls=$(bk_calls): $err"
 bk_lint bash "$LINT" --skip-bucket "$tmp/bk_out.md"
 { [ "$rc" -eq 0 ] && [ "$(bk_calls)" -eq 0 ]; } && ok "8r8c --skip-bucket (the generator's flag) skips the rule and asks nothing" || bad "8r8c --skip-bucket rc=$rc calls=$(bk_calls): $err"
-mk bk_none '# HIMMEL-9422 — an adopter build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9422 'NONE HIMMEL-9422 /m/ADOPT'
+mk bk_none '# '"$KP"'-9422 — an adopter build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9422 'NONE '"$KP"'-9422 /m/ADOPT'
 bk_lint bash "$LINT" "$tmp/bk_none.md"
-{ [ "$rc" -eq 0 ] && grep -Fq 'HIMMEL-9422 bypass=' <<< "$err"; } && ok "8r9 NONE passes and prints a bypass= line with the key" || bad "8r9 NONE rc=$rc: $err"
-mk bk_appr '# HIMMEL-9423 — an approved build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9423 'APPROVED HIMMEL-9423 decision=901 record=O-R1-ov-901'
+{ [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9422 bypass=' <<< "$err"; } && ok "8r9 NONE passes and prints a bypass= line with the key" || bad "8r9 NONE rc=$rc: $err"
+mk bk_appr '# '"$KP"'-9423 — an approved build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9423 'APPROVED '"$KP"'-9423 decision=901 record=O-R1-ov-901'
 bk_lint bash "$LINT" "$tmp/bk_appr.md"
-{ [ "$rc" -eq 0 ] && grep -Fq 'HIMMEL-9423 bypass=' <<< "$err" && grep -Fq 'decision=901' <<< "$err"; } && ok "8r10 APPROVED passes and prints a bypass= line with the decision" || bad "8r10 APPROVED rc=$rc: $err"
-mk bk_done '# HIMMEL-9424 — a closed ticket' "$PA" '> **Contract:** y' "$RES0"
-mk bk_done_ran '# HIMMEL-9424 — a closed ticket' "$PA" '> **Contract:** y' "$RES0" '- 10:00 LIVE — started'
-bk_set HIMMEL-9424 'DONE HIMMEL-9424'
+{ [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9423 bypass=' <<< "$err" && grep -Fq 'decision=901' <<< "$err"; } && ok "8r10 APPROVED passes and prints a bypass= line with the decision" || bad "8r10 APPROVED rc=$rc: $err"
+mk bk_done '# '"$KP"'-9424 — a closed ticket' "$PA" '> **Contract:** y' "$RES0"
+mk bk_done_ran '# '"$KP"'-9424 — a closed ticket' "$PA" '> **Contract:** y' "$RES0" '- 10:00 LIVE — started'
+bk_set $KP-9424 'DONE '"$KP"'-9424'
 bk_lint bash "$LINT" "$tmp/bk_done.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'new ticket' <<< "$err" && grep -Fq 'reopen' <<< "$err"; } && ok "8r11 a Done ticket on a new doc is refused, naming a new ticket or a reopen" || bad "8r11 DONE new doc rc=$rc: $err"
 bk_lint bash "$LINT" "$tmp/bk_done_ran.md"
-{ [ "$rc" -eq 0 ] && grep -Fq 'HIMMEL-9424 bypass=' <<< "$err"; } && ok "8r12 a Done ticket on a doc that has run passes with a bypass= line" || bad "8r12 DONE run doc rc=$rc: $err"
+{ [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9424 bypass=' <<< "$err"; } && ok "8r12 a Done ticket on a doc that has run passes with a bypass= line" || bad "8r12 DONE run doc rc=$rc: $err"
 bk_lint bash "$LINT" --core-only "$tmp/bk_done_ran.md"
-{ [ "$rc" -eq 0 ] && grep -Fq 'HIMMEL-9424 bypass=' <<< "$err"; } && ok "8r13 --core-only: the run doc passes too, on a shell that loaded no worker-identity.sh" || bad "8r13 DONE run doc --core-only rc=$rc: $err"
-mk bk_fail '# HIMMEL-9425 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9425 'FAILED HIMMEL-9425 no readable mirror at /m/HIMMEL'
+{ [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9424 bypass=' <<< "$err"; } && ok "8r13 --core-only: the run doc passes too, on a shell that loaded no worker-identity.sh" || bad "8r13 DONE run doc --core-only rc=$rc: $err"
+mk bk_fail '# '"$KP"'-9425 — a build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9425 'FAILED '"$KP"'-9425 no readable mirror at /m/HIMMEL'
 bk_lint bash "$LINT" "$tmp/bk_fail.md"
-{ [ "$rc" -eq 3 ] && grep -Fq 'FAILED' <<< "$err" && grep -Fq 'HIMMEL-9425' <<< "$err" && grep -Fq 'no readable mirror' <<< "$err"; } && ok "8r14 FAILED refuses by name, with the verdict's reason" || bad "8r14 FAILED rc=$rc: $err"
-mk bk_exit1 '# HIMMEL-9426 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9426 EXIT1
+{ [ "$rc" -eq 3 ] && grep -Fq 'FAILED' <<< "$err" && grep -Fq ''"$KP"'-9425' <<< "$err" && grep -Fq 'no readable mirror' <<< "$err"; } && ok "8r14 FAILED refuses by name, with the verdict's reason" || bad "8r14 FAILED rc=$rc: $err"
+mk bk_exit1 '# '"$KP"'-9426 — a build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9426 EXIT1
 bk_lint bash "$LINT" "$tmp/bk_exit1.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'bucket-check' <<< "$err" && grep -Fq 'exited 1' <<< "$err"; } && ok "8r15 a CLI exiting 1 refuses by name" || bad "8r15 CLI exit 1 rc=$rc: $err"
-mk bk_sleep '# HIMMEL-9427 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9427 SLEEP
+mk bk_sleep '# '"$KP"'-9427 — a build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9427 SLEEP
 bk_lint BRIEF_LINT_VERDICT_TIMEOUT=1 bash "$LINT" "$tmp/bk_sleep.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'bucket-check' <<< "$err" && grep -Fq 'timed out' <<< "$err"; } && ok "8r16 a CLI sleeping past BRIEF_LINT_VERDICT_TIMEOUT refuses by name" || bad "8r16 sleeping CLI rc=$rc: $err"
-mk bk_noline '# HIMMEL-9428 — a build' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9428 NOLINE
+mk bk_noline '# '"$KP"'-9428 — a build' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9428 NOLINE
 bk_lint bash "$LINT" "$tmp/bk_noline.md"
-{ [ "$rc" -eq 3 ] && grep -Fq 'no parseable' <<< "$err" && grep -Fq 'HIMMEL-9428' <<< "$err"; } && ok "8r17 a CLI printing no verdict line refuses, naming the key" || bad "8r17 no verdict line rc=$rc: $err"
-bk_set HIMMEL-9428 'MAYBE HIMMEL-9428 current=v1.1.3'
+{ [ "$rc" -eq 3 ] && grep -Fq 'no parseable' <<< "$err" && grep -Fq ''"$KP"'-9428' <<< "$err"; } && ok "8r17 a CLI printing no verdict line refuses, naming the key" || bad "8r17 no verdict line rc=$rc: $err"
+bk_set $KP-9428 'MAYBE '"$KP"'-9428 current=v1.1.3'
 bk_lint bash "$LINT" "$tmp/bk_noline.md"
 [ "$rc" -eq 3 ] && ok "8r17b a verdict word the lint does not know is no answer" || bad "8r17b unknown verdict rc=$rc: $err"
 bk_lint BRIEF_LINT_JIRA_CLI="$tmp/no-dist/index.js" bash "$LINT" "$tmp/bk_noline.md"
 [ "$rc" -eq 3 ] && ok "8r18 no built CLI refuses (the core rule says so first)" || bad "8r18 no CLI rc=$rc: $err"
-bk_set HIMMEL-9428 'IN HIMMEL-9428 current=v1.1.3 via=mirror'
+bk_set $KP-9428 'IN '"$KP"'-9428 current=v1.1.3 via=mirror'
 bk_lint BRIEF_LINT_VERDICT_TIMEOUT=abc bash "$LINT" "$tmp/bk_noline.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'BRIEF_LINT_VERDICT_TIMEOUT' <<< "$err"; } && ok "8r19 a non-numeric BRIEF_LINT_VERDICT_TIMEOUT refuses by name" || bad "8r19 bad timeout rc=$rc: $err"
 bk_lint BRIEF_LINT_VERDICT_TIMEOUT=9999 bash "$LINT" "$tmp/bk_noline.md"
 [ "$rc" -eq 0 ] && ok "8r20 a BRIEF_LINT_VERDICT_TIMEOUT above 120 is clamped, not refused" || bad "8r20 clamp rc=$rc: $err"
 mkdir -p "$tmp/bkd"
-printf -- '---\ndescription: Check the lint on a test brief\nresume_cwd: %s\n---\n# a title with no key\n%s\n> **Contract:** y\n%s\n' "$CW_HIM" "$PA" "$RES0" > "$tmp/bkd/HIMMEL-9429-x.md"
-bk_set HIMMEL-9429 'OUTSIDE HIMMEL-9429 v1.1.4 current=v1.1.3 open=3'
-bk_lint bash "$LINT" "$tmp/bkd/HIMMEL-9429-x.md"
-{ [ "$rc" -eq 3 ] && grep -Fq 'HIMMEL-9429' <<< "$err"; } && ok "8r21 a keyless title on a keyed doc name is asked, and refused for an outside key" || bad "8r21 doc-name key rc=$rc: $err"
-bk_lint bash "$LINT" --core-only "$tmp/bkd/HIMMEL-9429-x.md"
+printf -- '---\ndescription: Check the lint on a test brief\nresume_cwd: %s\n---\n# a title with no key\n%s\n> **Contract:** y\n%s\n' "$CW_HIM" "$PA" "$RES0" > "$tmp/bkd/$KP-9429-x.md"
+bk_set $KP-9429 'OUTSIDE '"$KP"'-9429 v1.1.4 current=v1.1.3 open=3'
+bk_lint bash "$LINT" "$tmp/bkd/$KP-9429-x.md"
+{ [ "$rc" -eq 3 ] && grep -Fq ''"$KP"'-9429' <<< "$err"; } && ok "8r21 a keyless title on a keyed doc name is asked, and refused for an outside key" || bad "8r21 doc-name key rc=$rc: $err"
+bk_lint bash "$LINT" --core-only "$tmp/bkd/$KP-9429-x.md"
 [ "$rc" -eq 3 ] && ok "8r21b --core-only reads the doc name's key too" || bad "8r21b --core-only doc name rc=$rc: $err"
-mk bk_gpt '# HIMMEL-9432 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$RES0"
+mk bk_gpt '# '"$KP"'-9432 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$RES0"
 bk_lint bash "$LINT" "$tmp/bk_gpt.md"
-{ [ "$rc" -eq 0 ] && grep -Fq 'HIMMEL-9432' "$BKLOG" && ! grep -Fq 'GPT-6' "$BKLOG"; } && ok "8x2 the bucket rule asks for the real key only" || bad "8x2 rc=$rc: $(cat "$BKLOG") $err"  # read-sink-ok: BKLOG is this suite's own scratch log under its mktemp dir
-mk bk_pair '# HIMMEL-9430 + HIMMEL-9431 — a pair' "$PA" '> **Contract:** y' "$RES0"
-bk_set HIMMEL-9431 'OUTSIDE HIMMEL-9431 v1.1.4 current=v1.1.3 open=2'
+{ [ "$rc" -eq 0 ] && grep -Fq ''"$KP"'-9432' "$BKLOG" && ! grep -Fq 'GPT-6' "$BKLOG"; } && ok "8x2 the bucket rule asks for the real key only" || bad "8x2 rc=$rc: $(cat "$BKLOG") $err"  # read-sink-ok: BKLOG is this suite's own scratch log under its mktemp dir
+mk bk_pair '# '"$KP"'-9430 + '"$KP"'-9431 — a pair' "$PA" '> **Contract:** y' "$RES0"
+bk_set $KP-9431 'OUTSIDE '"$KP"'-9431 v1.1.4 current=v1.1.3 open=2'
 bk_lint bash "$LINT" "$tmp/bk_pair.md"
-{ [ "$rc" -eq 3 ] && grep -Fq 'HIMMEL-9431' <<< "$err" && ! grep -Fq 'HIMMEL-9430 is' <<< "$err"; } && ok "8r22 a two-key title: the second, outside key is refused by name and the first is not" || bad "8r22 pair rc=$rc: $err"
+{ [ "$rc" -eq 3 ] && grep -Fq ''"$KP"'-9431' <<< "$err" && ! grep -Fq ''"$KP"'-9430 is' <<< "$err"; } && ok "8r22 a two-key title: the second, outside key is refused by name and the first is not" || bad "8r22 pair rc=$rc: $err"
 bk_lint bash "$LINT" "$tmp/tmpl_ok.md"
 { [ "$rc" -eq 0 ] && [ "$(bk_calls)" -eq 0 ]; } && ok "8r23 a brief with no key in its title or doc name makes no bucket-check call" || bad "8r23 keyless rc=$rc calls=$(bk_calls): $err"
 mkdir -p "$tmp/bkhome/.himmel/state/jira-mirror"; ln -s "$tmp/cg-mirror" "$tmp/bkhome/.himmel/state/jira-mirror/ZZZ"
@@ -907,7 +908,7 @@ hl_lint m17 bash "$LINT" "$tmp/hl_gpt.md"
     && ok "8x9 a model version in the title does not block the heal of the brief's own root" || bad "8x9 rc=$rc: $err"
 
 VAGUE='> **Prior art:** related work exists, see the ticket'
-KEYED='> **Prior art:** HIMMEL-8707 counts graph and qmd use; fixed in #4534'
+KEYED='> **Prior art:** '"$KP"'-8707 counts graph and qmd use; fixed in #4534'
 RES='## Results (newest at the bottom)'
 mk s_vague '# brief' "$VAGUE" '' '> **Contract:** y' "$RES"
 mk s_vague_dir '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
