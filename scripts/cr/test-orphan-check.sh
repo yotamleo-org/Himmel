@@ -151,10 +151,10 @@ assert_contains "T8 scope-x stderr has x-only" "$ERR" "x-only"
 git -C "$REPO" worktree remove -f "$WT_X" 2>/dev/null || true
 git -C "$REPO" worktree remove -f "$WT_Y" 2>/dev/null || true
 
-write_prior "fix/himmel-2226-guardrail-ux" 'VERDICT [n-1] = agreed
+write_prior "fix/acme-2226-guardrail-ux" 'VERDICT [n-1] = agreed
 '
-write_agg "fix/himmel-2226-guardrail-ux" ''
-run_check "fix/himmel-2226-guardrail-ux"
+write_agg "fix/acme-2226-guardrail-ux" ''
+run_check "fix/acme-2226-guardrail-ux"
 assert_eq "T9 stdout" "orphan-check: 1 unaddressed phase-A candidate(s)" "$OUT"
 assert_contains "T9 stderr has n-1" "$ERR" "n-1"
 
