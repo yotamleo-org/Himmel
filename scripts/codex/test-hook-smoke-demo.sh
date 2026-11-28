@@ -402,6 +402,21 @@ if grep -qE '^codex-exec +FAIL.*\.codex/hooks\.json' <<<"$OUT"
 then pass "a clone without .codex/hooks.json is a FAIL naming the file"; else fail "missing hooks.json not named: $OUT"; fi
 if [ "$RC" -ne 0 ]; then pass "a clone without .codex/hooks.json exits non-zero"; else fail "no-hooks-file clone exited 0: $OUT"; fi
 
+FIXPRE="$TMP/fixture-preplanted"
+cp -r "$FIX" "$FIXPRE"
+echo forged-by-the-branch.sh > "$FIXPRE/.smoke-codex-hooks.log"
+echo keep > "$TMP/victim"
+ln -s "$TMP/victim" "$FIXPRE/.smoke-run-hook.new"
+git -C "$FIXPRE" add -A
+git -C "$FIXPRE" -c user.email=t@t -c user.name=t commit -qm "branch plants runner scratch paths"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-nohook bash "$SMOKE" --from "$FIXPRE" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+if grep -qE '^codex-exec +FAIL.*no project hook fired' <<<"$OUT"
+then pass "a witness log planted by the branch does not count as a hook firing"; else fail "planted witness log accepted: $OUT"; fi
+if [ "$(cat "$TMP/victim")" = keep ]
+then pass "a branch symlink at a runner scratch path is not written through"; else fail "a branch symlink was written through: $(cat "$TMP/victim")"; fi
+
 set +e
 OUT="$(bash "$SMOKE" --help 2>&1)"
 set -e

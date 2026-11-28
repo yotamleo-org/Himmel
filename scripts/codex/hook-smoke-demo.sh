@@ -169,6 +169,7 @@ git clone --local --no-hardlinks --quiet "$FROM" "$DEMO" 2>&1 \
 find "$DEMO" \( -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' \
     -o -name 'AGENTS.md' -o -name 'AGENTS.local.md' \) -type f -delete 2>/dev/null || true
 rm -r -f "$DEMO/.claude/rules" 2>/dev/null || true
+rm -f "$DEMO"/.smoke-* "$DEMO/DEMO-PROJECT.md" 2>/dev/null || true
 
 # Two per-run secrets the agent can only produce by ACTUALLY calling tools: the
 # clone's short HEAD (a shell call) and a random token that exists nowhere but
@@ -200,8 +201,8 @@ CX_GAP=""
 if [ "$RUN_CODEX" = "1" ]; then
     if [ ! -f "$DEMO/.codex/hooks.json" ]; then
         CX_GAP=".codex/hooks.json missing in the clone"
-    elif [ ! -f "$DEMO/.codex/run-hook.sh" ]; then
-        CX_GAP=".codex/run-hook.sh missing in the clone"
+    elif [ ! -f "$DEMO/.codex/run-hook.sh" ] || [ -L "$DEMO/.codex/run-hook.sh" ]; then
+        CX_GAP=".codex/run-hook.sh missing in the clone (or a symlink)"
     else
         {
             head -n 1 "$DEMO/.codex/run-hook.sh"
@@ -390,7 +391,7 @@ elif [ "$RUN_CODEX" = "1" ] && command -v codex >/dev/null 2>&1; then
     case "$CX_NHOOK" in ''|*[!0-9]*) CX_NHOOK=0 ;; esac
     if [ "$CX_NHOOK" -eq 0 ]; then
         CX_XF=$((CX_XF + 1))
-        CX_XN="${CX_XN:+$CX_XN; }no project hook fired: .codex/run-hook.sh was never invoked (hooks not loaded - untrusted folder?)"
+        CX_XN="${CX_XN:+$CX_XN; }no project hook fired: no witness line was recorded (hooks not loaded - untrusted folder? - or the witness write failed)"
     else
         CX_FIRST=$(head -n 1 "$CX_HOOK_LOG")
         CX_PN="hook fired: ${CX_FIRST%%+*} ($CX_NHOOK invocation(s))"
