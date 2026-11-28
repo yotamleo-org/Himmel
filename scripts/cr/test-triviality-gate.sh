@@ -9,10 +9,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$DIR/triviality-gate.sh"
 fail=0
 check() { [ "$1" = "$2" ] || { echo "FAIL: got '$1' want '$2'"; fail=1; }; }
-# verdict half of the function's 'verdict<TAB>reason' return line
 vverdict() { printf '%s' "${1%%$'\t'*}"; }
 
-# Hermetic diff fixtures (no real files, no real git).
 docs_multi="diff --git a/docs/a.md b/docs/a.md
 +docs a line
 diff --git a/README.md b/README.md
@@ -36,17 +34,10 @@ hooks_one="diff --git a/scripts/hooks/foo.sh b/scripts/hooks/foo.sh
 claude_md="diff --git a/CLAUDE.md b/CLAUDE.md
 +text"
 
-# 1. multi-file docs-only -> trivial
 check "$(vverdict "$(classify_triviality "$docs_multi")")" trivial
-# 2. single-file 1-line code change -> trivial
 check "$(vverdict "$(classify_triviality "$code_one")")" trivial
-# 3. single-file 3-line code change -> nontrivial
 check "$(vverdict "$(classify_triviality "$code_three")")" nontrivial
 
-# The boundary everyone gets wrong. The rule counts +/- BODY
-# lines, not edited lines: a ONE-line edit is 2 diff lines and IS trivial, a
-# TWO-line edit is 4 diff lines and is NOT. Getting this backwards is what makes
-# people believe a small change "should" have been cheap-pathed when it was not.
 code_one_edited='diff --git a/src/foo.py b/src/foo.py
 --- a/src/foo.py
 +++ b/src/foo.py
@@ -64,33 +55,18 @@ code_two_edited='diff --git a/src/foo.py b/src/foo.py
 +new one
 +new two'
 check "$(vverdict "$(classify_triviality "$code_two_edited")")" nontrivial
-# 4. mixed docs+code -> nontrivial
 check "$(vverdict "$(classify_triviality "$mixed")")" nontrivial
-# 5. 1-line change to scripts/hooks/foo.sh -> nontrivial
 check "$(vverdict "$(classify_triviality "$hooks_one")")" nontrivial
-# 6. CLAUDE.md-only diff -> nontrivial
 check "$(vverdict "$(classify_triviality "$claude_md")")" nontrivial
-# 7. docs-only with CR_TRIVIALITY_OVERRIDE=full -> nontrivial
 check "$(vverdict "$(CR_TRIVIALITY_OVERRIDE=full classify_triviality "$docs_multi")")" nontrivial
-# 8. code diff with CR_TRIVIALITY_OVERRIDE=trivial -> trivial
 check "$(vverdict "$(CR_TRIVIALITY_OVERRIDE=trivial classify_triviality "$code_three")")" trivial
-# 8b. override=trivial CANNOT beat the safety carve-out (codex-adv): a hooks
-#     diff stays nontrivial even under the trivial override.
 check "$(vverdict "$(CR_TRIVIALITY_OVERRIDE=trivial classify_triviality "$hooks_one")")" nontrivial
-# 8d. the hermes invocation path the panel rides is safety surface too.
 hermes_one="diff --git a/scripts/hermes/invoke.sh b/scripts/hermes/invoke.sh
 +one line"
 check "$(vverdict "$(classify_triviality "$hermes_one")")" nontrivial
-# 8c. override=trivial cannot beat the empty-diff fail-closed contract either.
 check "$(vverdict "$(CR_TRIVIALITY_OVERRIDE=trivial classify_triviality "")")" nontrivial
-# 10. unknown override value falls through to heuristic (docs-only -> trivial)
 check "$(vverdict "$(CR_TRIVIALITY_OVERRIDE=garbage classify_triviality "$docs_multi" 2>/dev/null)")" trivial
 
-# Header-miscount regressions. Real file-header lines carry a space
-# ('--- a/...', '+++ b/...'); body changes whose CONTENT starts with '--'/'++'
-# arrive as '---...'/'+++...' (no space) and MUST be counted.
-# (a) 3 removed lines all starting with '--' -> substantive (pre-fix: swallowed
-#     by '---*' -> nlines=0 -> one-liner trivial; post-fix: counted -> nontrivial).
 removed_dashes="diff --git a/src/opts.py b/src/opts.py
 --- a/src/opts.py
 +++ b/src/opts.py
@@ -99,8 +75,6 @@ removed_dashes="diff --git a/src/opts.py b/src/opts.py
 ---opt-beta
 ---opt-gamma"
 check "$(vverdict "$(classify_triviality "$removed_dashes")")" nontrivial
-# (b) 3 added lines all starting with '++' -> substantive (pre-fix: swallowed by
-#     '+++*'; post-fix: counted).
 added_plus="diff --git a/src/opts.py b/src/opts.py
 --- a/src/opts.py
 +++ b/src/opts.py
@@ -109,8 +83,6 @@ added_plus="diff --git a/src/opts.py b/src/opts.py
 +++opt-beta
 +++opt-gamma"
 check "$(vverdict "$(classify_triviality "$added_plus")")" nontrivial
-# (c) real header lines are NOT counted: 1 body line + a/ and b/ headers must stay
-#     a one-liner trivial (if headers were counted -> nlines=3 -> substantive).
 header_not_counted="diff --git a/src/foo.py b/src/foo.py
 --- a/src/foo.py
 +++ b/src/foo.py
@@ -118,10 +90,6 @@ header_not_counted="diff --git a/src/foo.py b/src/foo.py
  existing
 +added one"
 check "$(vverdict "$(classify_triviality "$header_not_counted")")" trivial
-# (d) /dev/null header forms (new file) are NOT counted either: 3 added body
-#     lines -> substantive; the '--- /dev/null' + '+++ b/' headers must not add
-#     to nlines (else 5, still substantive here, so assert the count via a 2-line
-#     new file staying one-liner trivial).
 devnull_headers="diff --git a/src/new.py b/src/new.py
 new file mode 100644
 --- /dev/null
@@ -131,10 +99,6 @@ new file mode 100644
 +second"
 check "$(vverdict "$(classify_triviality "$devnull_headers")")" trivial
 
-# the safety carve-out covers the CR pipeline itself - a
-# one-line change to the panel scripts, the lane registry, or the backend
-# router registry must never classify trivial (the gate cannot blind the
-# pipeline that runs it). Assert reason too: these must hit safety-path.
 cr_one="diff --git a/scripts/cr/critic-panel.sh b/scripts/cr/critic-panel.sh
 +one line"
 check "$(classify_triviality "$cr_one")" "$(printf 'nontrivial\tsafety-path')"
@@ -145,14 +109,11 @@ backends_one="diff --git a/scripts/backends.json b/scripts/backends.json
 +one line"
 check "$(classify_triviality "$backends_one")" "$(printf 'nontrivial\tsafety-path')"
 
-# CRLF-terminated diffs (Windows tooling) must classify identically to LF
-# (the gate strips a trailing \r per line).
 crlf_one="$(printf '%s' "$code_one" | sed 's/$/\r/')"
 check "$(vverdict "$(classify_triviality "$crlf_one")")" trivial
 crlf_docs="$(printf '%s' "$docs_multi" | sed 's/$/\r/')"
 check "$(vverdict "$(classify_triviality "$crlf_docs")")" trivial
 
-# 9. empty stdin -> nontrivial, exit 0 (CLI form).
 set +e
 empty_out=$(printf '' | bash "$DIR/triviality-gate.sh" 2>/dev/null)
 empty_rc=$?
@@ -160,7 +121,6 @@ set -e
 check "$empty_out" nontrivial
 [ "$empty_rc" -eq 0 ] || { echo "FAIL: empty stdin exit $empty_rc want 0"; fail=1; }
 
-# CLI form: verdict on stdout (one line), exit 0.
 set +e
 cli_out=$(printf '%s\n' "$code_one" | bash "$DIR/triviality-gate.sh" 2>/dev/null)
 cli_rc=$?
@@ -176,13 +136,6 @@ check "$cli_out" trivial
 # ever drains it. That threshold is host-specific, so a single magic size is
 # vacuous elsewhere - step 5 fixtures by one body-line width (65 B) instead,
 # so at least one always lands inside the band wherever it sits.
-#
-# Each probe runs the CLI form in a SUBPROCESS, fixture on a FILE via stdin,
-# under a guaranteed-kill deadline: a regression must FAIL this suite, not
-# hang it. `-k` is load-bearing - SIGTERM is not delivered to a shell blocked
-# this way, so a plain `timeout 30` would never return either; `-k 5 30` sends
-# TERM at 30s and a guaranteed SIGKILL 5s later. `timeout` is GNU/Linux-only;
-# macOS coreutils ships it as `gtimeout` (both accept `-k` the same way).
 . "$DIR/../lib/timeout-bin.sh"
 tbin="$_TIMEOUT_BIN"
 if [ -z "$tbin" ]; then
