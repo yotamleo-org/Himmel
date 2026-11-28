@@ -517,6 +517,53 @@ git -C "$R" rm -q --cached -f src/a.sh > /dev/null 2>&1
 rm -f "$R/src/a.sh"
 stage; want "a merge that keeps a comment of a file only HEAD renamed" 0
 
+echo "== 20. quoting that spans lines or nests =="
+mkrepo
+printf 'awk %s\n%s one\n  %s two\n%s f\n' "$SQ" "$HASH" "$HASH" "$SQ" > "$R/src/q.sh"
+stage; want "a # inside a multi-line single-quoted string" 0
+mkrepo
+printf 'msg="\n%s%s Heading\n"\n' "$HASH" "$HASH" > "$R/src/q.sh"
+stage; want "a # heading inside a multi-line double-quoted string" 0
+mkrepo
+printf 'x=%s%sa\\%sb %s c%s\n' "$D" "$SQ" "$SQ" "$HASH" "$SQ" > "$R/src/q.sh"
+stage; want "an escaped quote inside a dollar-quoted string" 0
+mkrepo
+printf 'n="%s(jq -r %sif 1 then "PR %s\\(.n)" end%s f)"\n' "$D" "$SQ" "$HASH" "$SQ" > "$R/src/q.sh"
+stage; want "a # in a quoted jq program inside a double-quoted command substitution" 0
+mkrepo
+printf 'n="%s(echo "a %s b")"\n' "$D" "$HASH" > "$R/src/q.sh"
+stage; want "a # in a quoted word inside a double-quoted command substitution" 0
+mkrepo
+printf 'awk %s\n%s one\n%s f %s real note\n' "$SQ" "$HASH" "$SQ" "$HASH" > "$R/src/q.sh"
+stage; refused_at "a comment after a multi-line string closes is counted" "src/q.sh:3: $HASH real note"
+mkrepo
+printf 'n="%s(echo "a")"  %s real note\n' "$D" "$HASH" > "$R/src/q.sh"
+stage; refused_at "a comment after a nested command substitution is counted" "src/q.sh:1: $HASH real note"
+mkrepo
+printf 'echo it%ss fine\n%s real note\n' "$SQ" "$HASH" > "$R/src/q.sh"
+stage; refused_at "a file whose quotes never balance is counted line by line" "src/q.sh:2: $HASH real note"
+
+echo "== 21. trees the gate does not judge =="
+mkrepo
+mkdir -p "$R/marketplace/plugins/claude-hud/dist"
+printf 'f();\n// upstream note\n' > "$R/marketplace/plugins/claude-hud/dist/x.js"
+stage; want "a comment in a vendor row's tree is not judged" 0
+mkrepo
+mkdir -p "$R/marketplace/plugins/himmel-ops"
+printf 'f();\n// own note\n' > "$R/marketplace/plugins/himmel-ops/x.js"
+stage; refused_at "the same comment in a tree of ours is refused" "marketplace/plugins/himmel-ops/x.js:2: // own note"
+mkrepo
+mkdir -p "$R/scripts/guardrails/git-env-scrub-cases"
+printf 'echo x\n%s case input\n' "$HASH" > "$R/scripts/guardrails/git-env-scrub-cases/x.sh"
+stage; want "a scrub case whose comment is the input is not judged" 0
+KEY="HIMM""EL-12"
+OUT="$(printf '+++ b/marketplace/plugins/claude-hud/dist/x.js\n@@ -0,0 +1 @@\n+f(); // see %s here\n' "$KEY" | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=diff 2>&1)"; RC=$?
+refused_at "a vendor row leaves the ticket key refusal in force" "ticket id"
+OUT="$(printf 'marketplace/plugins/claude-hud/dist/x.js\nsrc/a.sh\n' | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=comment-exempt 2>&1)"
+if [ "$OUT" = "marketplace/plugins/claude-hud/dist/x.js" ]; then pass "comment-exempt lists the vendor tree and nothing else"; else fail "comment-exempt printed: $OUT"; fi
+OUT="$(printf 'marketplace/plugins/claude-hud/dist/x.js\n' | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=exempt 2>&1)"
+if [ -z "$OUT" ]; then pass "exempt keeps the vendor tree under the other refusals"; else fail "exempt printed: $OUT"; fi
+
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
