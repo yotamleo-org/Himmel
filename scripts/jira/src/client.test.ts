@@ -540,7 +540,7 @@ interface FakeJira {
 }
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'release', 'fixtures', 'repair');
-const realEntries = (n: number): Entry[] => (JSON.parse(readFileSync(join(FIXTURES, `HIMMEL-${n}.json`), 'utf8')) as { changelog: Entry[] }).changelog;
+const realEntries = (n: number): Entry[] => (JSON.parse(readFileSync(join(FIXTURES, `ACME-${n}.json`), 'utf8')) as { changelog: Entry[] }).changelog;
 const entryNo = (all: Entry[], id: string): Entry => all.find((e) => e.id === id) as Entry;
 const fv = (id: string, from: string | null, to: string | null): Entry => ({ id, created: '2026-11-02T10:00:00.000+0100', items: [{ field: 'Fix Version', fromString: from, toString: to }] });
 
