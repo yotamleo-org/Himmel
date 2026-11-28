@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "legs": [
+  "workers": [
     {
       "doc": "HIMMEL-9001-N9001-planted-nogo-2026-10-25.md",
       "label": "N9001",

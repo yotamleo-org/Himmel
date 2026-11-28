@@ -244,7 +244,7 @@ check "8: a writer doc in no manifest entry has the dash label" "$(sl find --buc
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"},{"doc":"%s","label":"N9b"}]}\n' "$DB" "$tmp/linkdocs/$KP-1-N9-b.md" > "$tmp/m-two.json"
 check "8: a writer doc in two manifest entries has the dash label" "$(sl find --bucket "$BK" --doc "$DB" --manifest "$tmp/m-two.json" 2>&1)" "s8 $BK/series/s8.json writer -"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N9"}]}\n' "$DB" > "$tmp/m-legs.json"
-check "8: a manifest still on the pre-rename legs array is read" "$(sl find --bucket "$BK" --doc "$DB" --manifest "$tmp/m-legs.json" 2>&1)" "s8 $BK/series/s8.json writer N9"
+check "8: a manifest with no workers array is refused" "$(sl find --bucket "$BK" --doc "$DB" --manifest "$tmp/m-legs.json" 2>&1)" "series-ledger: manifest is not a fleet manifest: $tmp/m-legs.json"
 rc=0; out="$(sl find --bucket "$tmp/no-bucket" --doc "$DB" --manifest "$M" 2>&1)" || rc=$?
 check "8: a bucket with no series directory prints nothing, rc 0" "$rc:$out" "0:"
 printf '{not json' > "$BK/series/zz-broken.json"
