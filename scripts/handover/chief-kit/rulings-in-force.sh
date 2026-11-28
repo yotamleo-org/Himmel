@@ -24,12 +24,12 @@
 # kinds --propose: prints a tab-separated table, one line per ruling in force with no kind:
 # id, proposed kind, tickets (comma-separated, `-` for none), reason, the whole ledger line.
 # A leading `Operator`, `Operator <MM-DD>`, `Operator <shift>` or `Chief` and its colon are
-# stripped before matching. It proposes disposition, with the keys of the line its verbatim
-# file names, when the line names a key and its topic is signing, rounds or a ticket key, or
-# its first token is a key its verbatim file names, or it opens with signed, round, past the cap, GO, yes, approved,
-# placed or bypass; a first token that is a bare number counts as the key its verbatim file
-# names with that number, or, when the file names only the bare number, as that number in the
-# project of the line's other keys or of JIRA_PROJECT_KEY. Otherwise, and for an id specs/standing-rules.sources.md cites (its
+# stripped before matching, and so is a leading copy of the ruling's own id. It proposes
+# disposition, with the keys of the line its verbatim file names, when the line names a key
+# and its topic is signing, rounds or a ticket key, or its first token is a key its verbatim
+# file names, or it opens with signed, round, past the cap, GO, yes, approved, placed or
+# bypass; a first token that is a bare number counts only as a KEY-<that number> its verbatim
+# file names in full. Otherwise, and for an id specs/standing-rules.sources.md cites (its
 # Decisions column or a `decision N` phrase; a range of at most 50 counts every number in it, a
 # wider one its two ends), it proposes rule. A sources path that exists and cannot be read,
 # a dangling link included, exits 3.
@@ -41,6 +41,8 @@
 # ticket the row's verbatim file names neither as its key nor as its bare number. Else it prints
 # `kinds: <r> rule, <d> disposition`, then appends, under the ledger lock, one row per id: its
 # newest row with that kind and tickets. record refuses disposition for a cited id the same way.
+# A bare number names a ticket for record, kinds --propose and kinds --apply alike only when it
+# is not the ruling's own id and is not an option number (`N:` or `N)`, or N at a line start).
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -422,9 +424,16 @@ def moves():
 def moved_off(n):
     return {"specs/decisions/" + r["file"]: r["to"] for r in moves() if r["from"] == n}
 
-def names_ticket(full, key):
+def names_ticket(full, key, own=None):
     text = open(full, encoding="utf-8", errors="replace").read()
-    return bool(re.search(r"(?<![A-Za-z0-9._-])(?:%s|%s)(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+    edge = r"(?![A-Za-z0-9_]|[.-][A-Za-z0-9_])"
+    if re.search(r"(?<![A-Za-z0-9._-])%s%s" % (re.escape(key), edge), text):
+        return True
+    n = key.rsplit("-", 1)[1]
+    if own is not None and n == str(own):
+        return False
+    text = re.sub(r"(?m)^[ \t]*%s(?![0-9])|(?<![A-Za-z0-9._-])%s[:)]" % (n, n), " ", text)
+    return bool(re.search(r"(?<![A-Za-z0-9._-])%s%s" % (n, edge), text))
 
 SOURCES = "specs/standing-rules.sources.md"
 
@@ -471,7 +480,7 @@ def classify(prev, full, n=None):
         die("--kind disposition needs --tickets, the tickets it binds")
     if k == "disposition" and n in cited():
         die("decision %d is a source of a standing rule in %s; it stays a rule" % (n, SOURCES))
-    unnamed = [t for t in ts if not names_ticket(full, t)]
+    unnamed = [t for t in ts if not names_ticket(full, t, n)]
     if unnamed:
         die("the verbatim file %s names neither the key nor the number of %s" % (os.path.relpath(full, bucket), ", ".join(unnamed)))
     return k, ts
@@ -789,6 +798,7 @@ APPROVAL = re.compile(r"(?:signed|round|past the cap|go|yes|approved|placed|bypa
 
 def kind_of(n, r, cites):
     l = LEAD.sub("", r["line"], count=1) if LEAD.match(r["line"]) else r["line"]
+    l = re.sub(r"^%d\s+" % n, "", l)
     full = os.path.join(bucket, r["path"])
     if n in cites:
         return "rule", [], "cited by " + SOURCES
@@ -799,12 +809,11 @@ def kind_of(n, r, cites):
     bare = None
     if re.fullmatch(r"[0-9]+", first):
         m = re.search(r"(?<![A-Za-z0-9-])([A-Z][A-Z0-9]+-%s)(?![0-9])" % first, open(full, encoding="utf-8", errors="replace").read())
-        projects = list(dict.fromkeys([k.rsplit("-", 1)[0] for k in keys] + [os.environ.get("JIRA_PROJECT_KEY", "")]))
-        bare = m.group(1) if m else next((p + "-" + first for p in projects if p and names_ticket(full, p + "-" + first)), None)
+        bare = m.group(1) if m else None
         keys = ([bare] if bare else []) + [k for k in keys if k != bare]
     if not keys:
         return "rule", [], "names no ticket key"
-    named = [k for k in keys if names_ticket(full, k)]
+    named = [k for k in keys if names_ticket(full, k, n)]
     if not named:
         return "rule", [], "its verbatim file names none of " + ", ".join(keys)
     t = r.get("topic") or ""
@@ -866,7 +875,7 @@ if verb == "kinds":
         if f[1] == "disposition" and n in cites:
             errs.append("line %d: decision %d is a source of a standing rule in %s; it stays a rule" % (k, n, SOURCES)); continue
         full = os.path.join(bucket, r["path"])
-        unnamed = [t for t in ts if not os.path.isfile(full) or not names_ticket(full, t)]
+        unnamed = [t for t in ts if not os.path.isfile(full) or not names_ticket(full, t, n)]
         if unnamed:
             errs.append("line %d: the verbatim file %s names neither the key nor the number of %s" % (k, r["path"], ", ".join(unnamed))); continue
         out.append(with_kind({x: v for x, v in r.items() if x not in ("kind", "tickets")}, f[1], ts))
