@@ -53,12 +53,13 @@ if [ "$APPLY" = 1 ] && [ ! -r /proc/self/stat ]; then echo "tmp-reap: /proc is u
 
 TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
 CLAUDE_ROOT="$TMP_ROOT/claude-$(id -u)"
-DISK_ROOT=""
+DISK_ROOT=""; DISK_ALIAS=""
 # shellcheck source=lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 if . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/himmel-tmp.sh" 2>/dev/null; then
     DISK_ROOT="$(himmel_tmp_root)" || DISK_ROOT=""
 fi
+DISK_ALIAS="$DISK_ROOT"
 if [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then DISK_ROOT="$(cd "$DISK_ROOT" && pwd -P)" || DISK_ROOT=""; fi
 [ "$DISK_ROOT" != "$TMP_ROOT" ] || DISK_ROOT=""
 ARCHIVE="${TMP_REAP_ARCHIVE_ROOT:-$HOME/.himmel/eval/archive}"
@@ -183,7 +184,7 @@ census() {
     same="$(printf '%s\n' "$raw" | grep -c '^@@unread same$')"
     other="$(printf '%s\n' "$raw" | grep -c '^@@unread other$')"
     det="$(printf '%s\n' "$raw" | grep -c '^@@unread detached$')"
-    OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@unread ' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} | sort -u)"
+    OPEN_PATHS="$(printf '%s\n' "$raw" | grep -v '^@@unread ' | grep -F -e "$TMP_ROOT/" ${DISK_ROOT:+-e "$DISK_ROOT/"} ${DISK_ALIAS:+-e "$DISK_ALIAS/"} | sort -u)"
     if [ "$other" -gt 0 ] && [ "$CENSUS_WARNED" = 0 ]; then
         echo "WARN tmp-reap: $other other-uid /proc entries unreadable (expected on a multi-user host; not checked)" >&2
     fi
@@ -384,16 +385,18 @@ $("$at" -c "$j" 2>/dev/null)" || DISK_REFS_UNKNOWN=1
 disk_named() {
     [ "$DISK_REFS_READ" = 1 ] || disk_refs_read
     [ "$DISK_REFS_UNKNOWN" = 0 ] || return 0
-    case "$DISK_REFS" in *"$1"*) return 0 ;; esac
+    case "$DISK_REFS" in *"$1"*|*"$(disk_alias "$1")"*) return 0 ;; esac
     return 1
 }
+disk_alias() { printf '%s\n' "$DISK_ALIAS${1#"$DISK_ROOT"}"; }
+disk_in_use() { in_use "$1" || in_use "$(disk_alias "$1")"; }
 disk_reap() {
     if [ "$APPLY" = 0 ]; then printf 'REAP temp-root %s (%s, dry-run)\n' "$1" "$2"; return 0; fi
     if rm -rf -- "$1"; then printf 'REAP temp-root %s\n' "$1"; reaped=$((reaped+1))
     else printf 'SKIP temp-root %s (rm failed)\n' "$1"; failed=$((failed+1)); fi
 }
 disk_entry() {
-    if in_use "$1"; then printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
+    if disk_in_use "$1"; then printf 'KEEP temp-root %s (process cwd/fd/argv under it)\n' "$1"; return 0; fi
     if young "$1" "$DISK_AGE_MIN"; then printf 'KEEP temp-root %s (changed in the last %d min)\n' "$1" "$DISK_AGE_MIN"; return 0; fi
     disk_reap "$1" "unused ${DISK_AGE_MIN} min"
 }
@@ -405,7 +408,7 @@ if [ "$SCOPED" = 0 ] && [ -n "$DISK_ROOT" ] && [ -d "$DISK_ROOT" ]; then
         case "${e##*/}" in
             session.*)
                 [ -d "$e" ] && [ ! -L "$e" ] || continue
-                if ! young "$e" "$DISK_SESSION_IDLE_MIN" && ! in_use "$e" && ! disk_named "$e"; then
+                if ! young "$e" "$DISK_SESSION_IDLE_MIN" && ! disk_in_use "$e" && ! disk_named "$e"; then
                     disk_reap "$e" "idle ${DISK_SESSION_IDLE_MIN} min"; continue
                 fi
                 for k in "$e"/* "$e"/.[!.]* "$e"/..?*; do

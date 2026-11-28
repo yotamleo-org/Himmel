@@ -455,7 +455,8 @@ printf 'x\n' > "$DK/session.live/fix-old/f"; printf 'x\n' > "$DK/session.live/fi
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
 touch "$DK/run.new/f" "$DK/session.live/fix-new/f"
 ( exec 3< "$DK/run.held/f"; exec sleep 120 ) & HELD_D=$!; D_PIDS="$D_PIDS $HELD_D"
-bash -c 'sleep 120; :' _ "$DK/run.argv" & D_PIDS="$D_PIDS $!"
+bash -c 'sleep 120; :' _ "$DK/run.argv" & ARGV_D=$!; D_PIDS="$D_PIDS $ARGV_D"
+i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ARGV_D/cmdline" 2>/dev/null)" in *"$DK/run.argv"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 i=0; while [ "$i" -lt 50 ]; do fds="$(ls -l "/proc/$HELD_D/fd" 2>/dev/null)"; case "$fds" in *"$DK/run.held/f"*) break ;; esac; sleep 0.1; i=$((i+1)); done
 DBIN="$T/disk-bin"; mkdir -p "$DBIN"
 printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.cron runner"\n' "$DK" > "$DBIN/crontab"
@@ -472,10 +473,18 @@ contains "16. dry-run lists an idle session dir whole" "$out" "REAP temp-root $D
 contains "16. dry-run keeps a run dir a live process holds open" "$out" "KEEP temp-root $DK/run.held (process"
 contains "16. dry-run keeps a run dir a live process names in its argv" "$out" "KEEP temp-root $DK/run.argv (process"
 ln -s "$DK" "$T/disklink"
-out="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
-contains "16. a root given through a symlink still keeps a run dir a live process holds open" "$out" "KEEP temp-root $DK/run.held (process"
+aout="$(HIMMEL_TMP_ROOT="$T/disklink" dreap)"
+contains "16. a root given through a symlink still keeps a run dir a live process holds open" "$aout" "KEEP temp-root $DK/run.held (process"
+mkdir -p "$DK/run.aliasarg" "$DK/session.aliascron"; old "$DK/run.aliasarg" "$DK/session.aliascron"
+bash -c 'sleep 120; :' _ "$T/disklink/run.aliasarg" & ALIAS_D=$!; D_PIDS="$D_PIDS $ALIAS_D"
+printf '#!/bin/sh\n[ "$1" = -l ] && echo "0 4 * * * TMPDIR=%s/session.aliascron runner"\n' "$T/disklink" > "$DBIN/crontab.alias"; chmod +x "$DBIN/crontab.alias"
+i=0; while [ "$i" -lt 50 ]; do case "$(tr '\0' '\n' < "/proc/$ALIAS_D/cmdline" 2>/dev/null)" in *"$T/disklink/run.aliasarg"*) break ;; esac; sleep 0.1; i=$((i+1)); done
+aout="$(HIMMEL_TMP_ROOT="$T/disklink" TMP_REAP_CRONTAB="$DBIN/crontab.alias" TMP_REAP_ATQ="$DBIN/atq" TMP_REAP_AT="$DBIN/at" reap)"
+contains "16. a run dir a live process names through the root alias is kept" "$aout" "KEEP temp-root $DK/run.aliasarg (process"
+check "16. a session dir a crontab names through the root alias is not listed whole" "$(printf '%s\n' "$aout" | grep -c "^REAP temp-root $DK/session.aliascron (")" 0
+rm -rf "$DK/run.aliasarg" "$DK/session.aliascron"
 check "16. dry-run lists no held, argv-named, young or foreign entry" \
-    "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root ($DK/run\.(held|argv|new)|$DK/other-old|$DK/session\.(live|cron|at)) ")" 0
+    "$(printf '%s\n' "$out" | grep -E "^REAP temp-root ($DK/run\.(held|argv|new)|$DK/other-old|$DK/session\.(live|cron|at)) ")" ""
 out="$(dreap --apply)"; rc=$?
 check "16. apply rc 0" "$rc" 0
 absent "16. unused old run dir reaped" "$DK/run.old"
