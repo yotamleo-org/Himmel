@@ -1,10 +1,11 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { decide, collect } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
@@ -233,4 +234,227 @@ test('the lane-less mode never calls the bank probe', () => {
   assert.equal(calls, 0);
   assert.equal(s.lanes, null);
   assert.equal(s.trust, 'no');
+});
+
+const ROUTE = join(HERE, '..', 'route.mjs');
+const FIXTURE_PATH = join(HERE, 'fixtures/route/table.json');
+const KIT = join(REPO, 'scripts', 'handover', 'chief-kit');
+const QUIET = { WORKER_SESSION_JIRA_STATUS: '0' };
+const cli = (args, env = {}) => spawnSync(process.execPath, [ROUTE, '--table', FIXTURE_PATH, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, ...env }, timeout: 30000 });
+const out = (r) => JSON.parse(r.stdout);
+
+function shimBin(dir, body) {
+  const bin = join(dir, 'shim');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'bun'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return bin;
+}
+
+function legDoc(dir, name, withReturn) {
+  const doc = join(dir, name);
+  writeFileSync(doc, '# leg\n\n## Results (newest at the bottom)\n');
+  if (withReturn) {
+    const r = spawnSync('bash', [join(KIT, 'append-results.sh'), doc, 'BLOCKED — returned: the work is above its tier'], { encoding: 'utf8', env: { ...process.env, ...QUIET } });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  return doc;
+}
+
+function verdictFile(dir, qid, answer, pr) {
+  const scratch = join('/tmp', `claude-${process.getuid()}`);
+  mkdirSync(scratch, { recursive: true });
+  const evidence = join(scratch, `route-evidence-${process.pid}-${qid}.txt`);
+  writeFileSync(evidence, 'class: other\nclass-reason: a fixture finding\nfinding: one\n');
+  const root = join(dir, 'handovers');
+  mkdirSync(root, { recursive: true });
+  const env = { ...process.env, HANDOVER_DIR: root };
+  delete env.HIMMEL_CONSOLE_LEG;
+  const r = spawnSync('bash', [join(KIT, 'write-verdict.sh'), qid, answer, 'a'.repeat(40), '--pr', String(pr), '--evidence-file', evidence, '--model', 'opus', '--effort', 'high'], { encoding: 'utf8', cwd: REPO, env });
+  unlinkSync(evidence);
+  assert.equal(r.status, 0, r.stderr);
+  const written = (r.stdout + r.stderr).match(/(\/\S+\.md)/)?.[1];
+  assert.ok(written && existsSync(written), `no verdict path in: ${r.stdout}${r.stderr}`);
+  return written;
+}
+
+test('each evidence kind opens for this ticket and leg and is refused for another', () => {
+  const dir = makeTmpDir('route-evidence-');
+  const ask = (pointer, o = {}) => ({ kind: 'research', ticket: 'PROJ-77', leg: 'N2', pr: 41, step: { rung: '+1', authority: 'evidence', pointer }, ...o });
+  const opens = (pointer, o) => collect(ask(pointer, o), { lanes: false }).openings[`evidence:${pointer}`].open;
+
+  const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
+  assert.equal(opens(prev), true, 'the previous leg document with a return note opens');
+  assert.equal(opens(prev, { ticket: 'PROJ-78' }), false, 'another ticket does not');
+  assert.equal(opens(prev, { leg: 'N1' }), false, 'this leg itself is not the previous one');
+  assert.equal(opens(legDoc(dir, 'PROJ-77-N0-bare-2026-11-28.md', false)), false, 'no return note');
+
+  const refusing = verdictFile(dir, 'q-41', 'NO-GO', 41);
+  assert.equal(opens(refusing), true, 'a verdict refusing this ticket PR opens');
+  assert.equal(opens(refusing, { pr: 42 }), false, 'the same verdict for another PR does not');
+  assert.equal(opens(verdictFile(dir, 'q-43', 'NO-GO', 43)), false, 'a real verdict written for another PR does not');
+
+  const check = join(dir, 'check.log');
+  writeFileSync(check, 'ticket: PROJ-77\nleg: N2\nERR suite: 3 failed\n');
+  assert.equal(opens(check), true, 'a failed check output of this leg opens');
+  assert.equal(opens(check, { leg: 'N3' }), false, 'a check output of another leg does not');
+  writeFileSync(check, 'ticket: PROJ-77\nleg: N2\nOK suite\n');
+  assert.equal(opens(check), false, 'a check that passed opens nothing');
+  assert.equal(opens('relative/path.md'), false);
+  assert.equal(opens(join(dir, 'missing.md')), false);
+});
+
+test('collect carries an opening into the snapshot and decide takes the step on it', () => {
+  const dir = makeTmpDir('route-step-');
+  const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
+  const ask = { kind: 'tlkind', caller_model: 'sonnet', ticket: 'PROJ-77', leg: 'N2', step: { rung: '+1', authority: 'evidence', pointer: prev } };
+  const r = decide(FIXTURE, collect(ask, { lanes: false }), ask);
+  assert.deepEqual([r.alias, r.effort], ['sonnet', 'high']);
+  const other = { ...ask, ticket: 'PROJ-99' };
+  assert.equal(decide(FIXTURE, collect(other, { lanes: false }), other).refusal, 'no-authority');
+});
+
+test('a cited ruling is recorded and opens no tier step; an operator grant has no route yet', () => {
+  const bucket = makeTmpDir('route-rulings-');
+  mkdirSync(join(bucket, 'specs', 'decisions'), { recursive: true });
+  writeFileSync(join(bucket, 'specs', 'decisions', 'verbatim-decision-1618-x.txt'), 'the ruling\n');
+  const rec = spawnSync('bash', [join(KIT, 'rulings-in-force.sh'), 'record', '--bucket', bucket, '--id', '1618', '--status', 'in-force', '--date', '2026-11-28', '--line', 'answered the rules', '--path', 'specs/decisions/verbatim-decision-1618-x.txt'], { encoding: 'utf8' });
+  assert.equal(rec.status, 0, rec.stderr);
+  const ask = (id) => ({ kind: 'tlkind', caller_model: 'sonnet', ruling_bucket: bucket, step: { rung: '+1', authority: 'chief-ruling', pointer: id } });
+  const known = ask('1618');
+  const r = decide(FIXTURE, collect(known, { lanes: false }), known);
+  assert.equal(r.refusal, 'no-authority');
+  assert.deepEqual(r.recorded, { authority: 'chief-ruling', pointer: '1618', found: true });
+  const unknown = ask('9999');
+  assert.equal(decide(FIXTURE, collect(unknown, { lanes: false }), unknown).recorded.found, false);
+  const op = decide(FIXTURE, snap(), { kind: 'tlkind', step: { rung: '+1', authority: 'operator', pointer: 'go-1' } });
+  assert.equal(op.refusal, 'no-authority');
+  assert.match(op.next, /no grant route yet \(task 4\.7\)/);
+});
+
+test('tier-line on a standing row is refused', () => {
+  const r = decide(FIXTURE, snap(), { kind: 'research', step: { rung: '+1', authority: 'tier-line', pointer: 'design: a design' } });
+  assert.equal(r.refusal, 'no-authority');
+});
+
+test('ask prints one JSON answer, exits 0, and exits 3 on a refusal', () => {
+  const ok = cli(['ask', '--no-lanes', '--kind', 'research']);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual([out(ok).rule, out(ok).lane], ['F-H3', null]);
+  const refused = cli(['ask', '--no-lanes', '--kind', 'nope']);
+  assert.equal(refused.status, 3);
+  assert.equal(out(refused).refusal, 'unknown-kind');
+  assert.equal(cli(['ask', '--no-lanes']).status, 2);
+});
+
+test('ask reads the estimate record, the written files and the step flags', () => {
+  const dir = makeTmpDir('route-ask-');
+  const record = join(dir, 'record.json');
+  writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
+  const small = cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--files', 'scripts/lanes/a.mjs,scripts/lanes/b.mjs']);
+  assert.equal(out(small).rule, 'F-W1');
+  const trust = cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', record, '--files', 'scripts/hooks/guard-subagent-model.sh']);
+  assert.equal(out(trust).rule, 'F-W4');
+  const tier = cli(['ask', '--no-lanes', '--kind', 'build', '--caller-model', 'opus', '--authority', 'tier-line:design: a multi-step design']);
+  assert.equal(out(tier).alias, 'opus');
+  const bad = join(dir, 'bad.json');
+  writeFileSync(bad, '{not json');
+  assert.equal(cli(['ask', '--no-lanes', '--kind', 'build', '--estimate', bad]).status, 2);
+});
+
+test('route.mjs ask --no-lanes never calls the bank probe', () => {
+  const dir = makeTmpDir('route-probe-');
+  const marker = join(dir, 'called');
+  const bin = shimBin(dir, `touch ${marker}\nsleep 12`);
+  const started = Date.now();
+  const r = cli(['ask', '--no-lanes', '--kind', 'research'], { PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(existsSync(marker), false);
+});
+
+const FULL_STATUS = 'sonnet funded measured weekly used=1% free=99%\n';
+const brief = (dir, lines) => {
+  const p = join(dir, `brief-${lines.length}-${Math.random().toString(36).slice(2)}.md`);
+  writeFileSync(p, ['# brief', ...lines, ''].join('\n'));
+  return p;
+};
+const verify = (dir, p, flags) => cli(['verify', '--brief', p, ...flags], { PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}` });
+
+test('verify --brief refuses a mismatch on each of model, effort, lane and kind, naming the field', () => {
+  const dir = makeTmpDir('route-verify-');
+  const plain = brief(dir, ['> **Writes:** scripts/lanes/a.mjs']);
+  const good = verify(dir, plain, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.equal(out(good).ok, true);
+
+  const field = (r) => out(r).differences.map((d) => d.field);
+  const effort = verify(dir, plain, ['--kind', 'build', '--model', 'sonnet', '--effort', 'low', '--lane', 'sonnet']);
+  assert.equal(effort.status, 1);
+  assert.deepEqual(field(effort), ['effort']);
+  const laneDiff = verify(dir, plain, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'opus']);
+  assert.deepEqual(field(laneDiff), ['lane']);
+  const audit = brief(dir, ['> **Writes:** docs/x.md']);
+  const modelDiff = verify(dir, audit, ['--kind', 'audit', '--model', 'sonnet', '--effort', 'high', '--lane', 'parent']);
+  assert.deepEqual(field(modelDiff), ['model']);
+  const named = brief(dir, ['Route: F-H3 research sonnet claude-sonnet-5-5 medium abc123', '> **Writes:** scripts/lanes/a.mjs']);
+  const kindDiff = verify(dir, named, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
+  assert.equal(kindDiff.status, 1);
+  assert.deepEqual(field(kindDiff), ['kind']);
+  assert.equal(out(kindDiff).route.rule, 'F-W2', 'the kind given routes, never the brief Route line');
+});
+
+test('verify --brief reads the written files, the estimate record, the Tier line and the step pointer', () => {
+  const dir = makeTmpDir('route-brief-');
+  const record = join(dir, 'record.json');
+  writeFileSync(record, JSON.stringify(est(['XS', 'S'])));
+  const small = brief(dir, [`> **Effort-record:** ${record}`, '> **Writes:** scripts/lanes/a.mjs']);
+  assert.equal(verify(dir, small, ['--kind', 'build', '--model', 'sonnet', '--effort', 'medium', '--lane', 'sonnet']).status, 0);
+  const trusted = brief(dir, [`> **Effort-record:** ${record}`, '> **Writes:** scripts/hooks/guard-subagent-model.sh']);
+  const t = verify(dir, trusted, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
+  assert.equal(out(t).route.rule, 'F-W4');
+  const opus = brief(dir, ['> **Tier:** opus — design: a multi-step design', '> **Writes:** scripts/lanes/a.mjs']);
+  assert.equal(verify(dir, opus, ['--kind', 'build', '--model', 'opus', '--effort', 'high', '--lane', 'opus']).status, 0);
+  const noTier = brief(dir, ['> **Writes:** scripts/lanes/a.mjs']);
+  const refused = verify(dir, noTier, ['--kind', 'build', '--model', 'opus', '--effort', 'high', '--lane', 'opus']);
+  assert.equal(refused.status, 1);
+  assert.equal(out(refused).differences[0].field, 'refusal');
+  const prev = legDoc(dir, 'PROJ-77-N1-first-2026-11-28.md', true);
+  const stepped = brief(dir, [`Route-step: +1 evidence:${prev}`, '> **Writes:** scripts/lanes/a.mjs']);
+  const s = verify(dir, stepped, ['--kind', 'tlkind', '--ticket', 'PROJ-77', '--leg', 'N2', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
+  assert.equal(s.status, 0, s.stdout + s.stderr);
+});
+
+test('ask with a judge facts and verify --helper on the matching ROUTE line return the same route_id', () => {
+  const asked = cli(['ask', '--no-lanes', '--kind', 'judge', '--phase', 're-judge', '--delta-class', 'finding', '--head', 'abc123']);
+  const checked = cli(['verify', '--helper', '--route-line', 'ROUTE: judge re-judge finding abc123', '--model', 'sonnet', '--effort', 'high']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(out(asked).route_id, out(checked).route.route_id);
+  assert.equal(out(checked).route.rule, 'F-J2');
+});
+
+test('verify --helper exits non-zero with the exact difference, and applies the session facts', () => {
+  const ok = cli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'claude-sonnet-5-5', '--effort', 'medium', '--session', 's1', '--tool-use-id', 't1']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  const wrong = cli(['verify', '--helper', '--route-line', 'ROUTE: audit', '--model', 'sonnet', '--effort', 'high']);
+  assert.equal(wrong.status, 1);
+  assert.deepEqual(out(wrong).differences.map((d) => d.field), ['model']);
+  const leaf = cli(['verify', '--helper', '--route-line', 'ROUTE: extract', '--model', 'haiku', '--effort', 'medium', '--session-trust', 'yes']);
+  assert.equal(leaf.status, 1);
+  assert.equal(out(leaf).differences[0].field, 'refusal');
+  const hard = cli(['verify', '--helper', '--route-line', 'ROUTE: hard-call tier-line:design: the one hard call', '--model', 'fable', '--effort', 'high']);
+  assert.equal(hard.status, 0, hard.stdout + hard.stderr);
+  const stepped = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 tier-line:design: x', '--model', 'sonnet', '--effort', 'high']);
+  assert.equal(stepped.status, 1);
+  const noLine = cli(['verify', '--helper', '--route-line', 'no route here', '--model', 'sonnet', '--effort', 'high']);
+  assert.equal(noLine.status, 2);
+});
+
+test('record --bypass writes nothing and exits 0; explain prints a kind row', () => {
+  const rec = cli(['record', '--bypass', '--kind', 'research', '--caller', 'x']);
+  assert.equal(rec.status, 0);
+  assert.equal(rec.stdout, '');
+  const ex = cli(['explain', 'research']);
+  assert.equal(ex.status, 0, ex.stderr);
+  assert.equal(out(ex).rows[0].id, 'F-H3');
+  assert.equal(cli(['explain', 'nope']).status, 1);
 });

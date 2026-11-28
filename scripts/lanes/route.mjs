@@ -9,8 +9,9 @@
 //   node route.mjs explain <kind>
 //   node route.mjs table --lint
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, posix } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { loadTrust } from './cloud-route.mjs';
@@ -269,6 +270,47 @@ export function decide(table, snapshot, ask) {
   return answer;
 }
 
+const RETURN_NOTE = /^- \d\d:\d\d (BLOCKED|HALTED|FINDING)\b.*\breturn(ed)?\b/im;
+const CHECK_FAIL = /^(ERR\b|FAIL\b|not ok\b)/m;
+
+function openEvidence(ask, pointer) {
+  if (!isAbsolute(pointer) || !existsSync(pointer)) return { open: false, why: 'the pointer is not a readable absolute path' };
+  let text;
+  try { text = readFileSync(pointer, 'utf8'); } catch { return { open: false, why: 'the pointer cannot be read' }; }
+  if (/^# VERDICT /m.test(text)) {
+    if (!/^\*\*NO-GO\*\* for head /m.test(text)) return { open: false, why: 'the verdict does not refuse' };
+    const pr = text.match(/^pr: (\d+)$/m)?.[1];
+    if (!present(ask.pr) || pr !== String(ask.pr)) return { open: false, why: `the verdict is for PR ${pr ?? 'none'}, not this ticket's PR` };
+    return { open: true, evidence: 'verdict' };
+  }
+  if (/^## Results\b/m.test(text)) {
+    const name = basename(pointer);
+    if (!present(ask.ticket) || !name.includes(ask.ticket)) return { open: false, why: 'the leg document is not this ticket\'s' };
+    if (present(ask.leg) && name.includes(ask.leg)) return { open: false, why: 'the leg document is this leg, not the previous one' };
+    if (!RETURN_NOTE.test(text)) return { open: false, why: 'the leg document carries no return note' };
+    return { open: true, evidence: 'leg-doc' };
+  }
+  const leg = text.match(/^leg: (\S+)$/m)?.[1];
+  const ticket = text.match(/^ticket: (\S+)$/m)?.[1];
+  if (!present(ask.leg) || leg !== ask.leg || ticket !== ask.ticket) return { open: false, why: 'the check output is not from this ticket and leg' };
+  if (!CHECK_FAIL.test(text)) return { open: false, why: 'the check output shows no failed check' };
+  return { open: true, evidence: 'check' };
+}
+
+function findRuling(id, bucket, deps) {
+  if (deps.findRuling) return deps.findRuling(id, bucket);
+  if (!present(bucket)) return false;
+  const r = spawnSync('bash', [join(REPO_ROOT, 'scripts', 'handover', 'chief-kit', 'rulings-in-force.sh'), 'find', '--bucket', bucket, String(id)], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() !== '';
+}
+
+function openPointer(ask, deps) {
+  const { authority, pointer } = ask.step;
+  if (authority === 'evidence') return openEvidence(ask, pointer);
+  if (authority === 'chief-ruling') return { open: false, recorded: findRuling(pointer, ask.ruling_bucket, deps) };
+  return { open: false };
+}
+
 const BANK = { funded: 'open', spent: 'spent', unknown: 'unknown' };
 const bankOf = (status) => BANK[status?.guardState] ?? 'unknown';
 
@@ -290,6 +332,7 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
     lanes: null,
     openings: {},
   };
+  if (ask.step?.authority) snapshot.openings[`${ask.step.authority}:${ask.step.pointer}`] = openPointer(ask, deps);
   if (!lanes) return snapshot;
 
   const registry = deps.registry ?? loadRegistry();
@@ -309,3 +352,158 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   }
   return snapshot;
 }
+
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint']);
+
+export function parseArgs(argv) {
+  const pos = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (!a.startsWith('--')) { pos.push(a); continue; }
+    const key = a.slice(2);
+    flags[key] = BOOLEAN_FLAGS.has(key) ? true : argv[(i += 1)];
+  }
+  return { pos, flags };
+}
+
+function splitAuthority(text) {
+  const at = text.indexOf(':');
+  return at < 0 ? { authority: text, pointer: '' } : { authority: text.slice(0, at), pointer: text.slice(at + 1) };
+}
+
+export function parseRouteLine(line) {
+  const m = String(line ?? '').trim().match(/^ROUTE:\s*(.+)$/);
+  if (!m) return null;
+  const words = m[1].trim().split(/\s+/);
+  const kind = words[0];
+  if (kind === 'judge') return { kind, phase: words[1], delta_class: words[2], head: words[3] };
+  if (kind === 'hard-call') return { kind, step: splitAuthority(words.slice(1).join(' ')) };
+  if (words[1] === '+1') return { kind, step: { rung: '+1', ...splitAuthority(words.slice(2).join(' ')) } };
+  return { kind };
+}
+
+function askFromFlags(flags) {
+  const ask = { kind: flags.kind };
+  const set = (key, value) => { if (present(value)) ask[key] = value; };
+  set('ticket', flags.ticket);
+  set('leg', flags.leg);
+  set('repo', flags.repo);
+  set('role', flags.role);
+  set('phase', flags.phase);
+  set('delta_class', flags['delta-class']);
+  set('caller_model', flags['caller-model']);
+  set('caller_effort', flags['caller-effort']);
+  set('named_lane', flags.lane);
+  set('class', flags.class);
+  set('pr', flags.pr);
+  set('head', flags.head);
+  set('session_trust', flags['session-trust']);
+  set('ruling_bucket', flags['ruling-bucket']);
+  set('stated_kind', flags['stated-kind']);
+  if (flags.api) ask.api = true;
+  if (flags.files) ask.files = flags.files.split(',').filter(Boolean);
+  if (flags.estimate) ask.estimate = JSON.parse(readFileSync(flags.estimate, 'utf8'));
+  if (flags.step || flags.authority) {
+    ask.step = { ...(flags.step ? { rung: flags.step } : {}), ...(flags.authority ? splitAuthority(flags.authority) : {}) };
+  }
+  return ask;
+}
+
+function parseBrief(path) {
+  const text = readFileSync(path, 'utf8');
+  const line = (re) => text.match(re)?.[1]?.trim();
+  const brief = { files: (line(/^> \*\*Writes:\*\* (.*)$/m) ?? '').split(/\s+/).filter(Boolean) };
+  const record = line(/^> \*\*Effort-record:\*\* (.+)$/m);
+  if (record) brief.estimate = JSON.parse(readFileSync(record, 'utf8'));
+  const stepLine = line(/^(?:> \*\*)?Route-step:(?:\*\*)? \+1 (.+)$/m);
+  const tier = line(/^> \*\*Tier:\*\* \S+ — (.+)$/m);
+  if (stepLine) brief.step = { rung: '+1', ...splitAuthority(stepLine) };
+  else if (tier) brief.step = { authority: 'tier-line', pointer: tier };
+  brief.kind = text.match(/^(?:> \*\*)?Route:(?:\*\*)? (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)\s*$/m)?.[2];
+  return brief;
+}
+
+function compare(route, ask, given) {
+  const differences = [];
+  const add = (field, wanted, got) => differences.push({ field, route: wanted, given: got });
+  if (given.kind && given.kind !== ask.kind) add('kind', ask.kind, given.kind);
+  if (given.model && (aliasOfModel(given.model) ?? given.model) !== route.alias) add('model', route.alias, given.model);
+  if (given.effort && given.effort !== route.effort) add('effort', route.effort, given.effort);
+  if (given.lane && route.lane !== null && given.lane !== route.lane) add('lane', route.lane, given.lane);
+  return differences;
+}
+
+function outcome(table, snapshot, ask, given) {
+  const route = decide(table, snapshot, ask);
+  if (route.refusal) return { ok: false, route, differences: [{ field: 'refusal', route: route.refusal, given: route.next }] };
+  const differences = compare(route, ask, given);
+  return { ok: differences.length === 0, route, differences };
+}
+
+const print = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+const fail = (message) => process.stderr.write(`route: ${message}\n`);
+
+function verifyBrief(table, flags) {
+  const brief = parseBrief(flags.brief);
+  const ask = askFromFlags({ ...flags, lane: undefined, files: undefined, estimate: undefined, step: undefined, authority: undefined, 'caller-model': flags.model, 'caller-effort': flags.effort });
+  if (brief.files.length) ask.files = brief.files;
+  if (brief.estimate) ask.estimate = brief.estimate;
+  if (brief.step) ask.step = brief.step;
+  return outcome(table, collect(ask, { lanes: true }), ask, { kind: brief.kind, model: flags.model, effort: flags.effort, lane: flags.lane });
+}
+
+function verifyHelper(table, flags) {
+  const parsed = parseRouteLine(flags['route-line']);
+  const kind = parsed?.kind ?? (flags['agent-type'] ? table.agent_types?.[flags['agent-type']] : null);
+  if (!kind) return null;
+  const ask = { ...parsed, kind, caller_model: flags.model, caller_effort: flags.effort };
+  if (flags['session-trust']) ask.session_trust = flags['session-trust'];
+  if (flags.class) ask.class = flags.class;
+  if (flags['agent-type']) ask.agent_type = flags['agent-type'];
+  return outcome(table, collect(ask, { lanes: false }), ask, { model: flags.model, effort: flags.effort });
+}
+
+export function main(argv) {
+  const { pos, flags } = parseArgs(argv);
+  const [command, argument] = pos;
+  try {
+    const table = loadTable(flags.table ?? TABLE_PATH);
+    switch (command) {
+      case 'ask': {
+        if (!flags.kind) { fail('ask needs --kind'); return 2; }
+        const ask = askFromFlags(flags);
+        const answer = decide(table, collect(ask, { lanes: !flags['no-lanes'] }), ask);
+        print(answer);
+        return answer.refusal ? 3 : 0;
+      }
+      case 'verify': {
+        let result;
+        if (flags.helper) result = verifyHelper(table, flags);
+        else if (flags.brief && flags.kind) result = verifyBrief(table, flags);
+        if (!result) { fail('verify needs --helper with a ROUTE line or an agent type, or --brief with --kind'); return 2; }
+        print(result);
+        for (const d of result.differences) fail(`${d.field}: the route says ${JSON.stringify(d.route)}, the launch has ${JSON.stringify(d.given)}`);
+        return result.ok ? 0 : 1;
+      }
+      case 'record': {
+        if (!flags.bypass) { fail('record needs --bypass'); return 2; }
+        return 0;
+      }
+      case 'explain': {
+        const rows = table.rows.filter((r) => r.kinds.includes(argument));
+        if (!rows.length) { fail(`no row for ${JSON.stringify(argument)}; a route id is read from the ledger once it exists`); return 1; }
+        print({ kind: argument, table_version: table.version, rows });
+        return 0;
+      }
+      default:
+        fail('usage: route.mjs <ask|verify|record|explain> [flags]');
+        return 2;
+    }
+  } catch (e) {
+    fail(e.message);
+    return 2;
+  }
+}
+
+if (process.argv[1] && basename(process.argv[1]) === 'route.mjs') process.exit(main(process.argv.slice(2)));
