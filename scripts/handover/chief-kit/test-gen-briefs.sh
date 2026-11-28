@@ -1769,7 +1769,7 @@ cgo="$(cgrun bp)"; rc=$?
 [ "$rc" = 1 ] && has "a worker carrying bypass is refused naming it" "$cgo" "bypass is refused" || fail "bypass rc=$rc: $cgo"
 [ -z "$(cg_brief cb)$(cg_brief bp)" ] && pass "a worker carrying a bypass key gets no brief" || fail "a bypass-key worker was written"
 
-touch "$CG_STUB_UNKNOWN/$KP-9418"  # the stand-in answers UNKNOWN for a marked key; any other key it has no mirror file for is NOT-CORE
+touch "$CG_STUB_UNKNOWN/$KP-9418"
 cg_workers miss $KP-9418 "$CORE_WRITES" ''
 cgo="$(cgrun miss)"; rc=$?
 [ "$rc" = 1 ] && has "a mirror miss is refused" "$cgo" "$KP-9418" || fail "mirror miss rc=$rc: $cgo"

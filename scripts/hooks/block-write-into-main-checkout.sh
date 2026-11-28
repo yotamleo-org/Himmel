@@ -2473,7 +2473,6 @@ _bwimc_ast_run() {
     done
 }
 
-# >>> BEGIN bash-ast (canonical: scripts/hooks/lib/bash-ast.jq + bash-ast-bwimc.jq) >>>
 IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end
 # bash-ast.jq — the shared Bash command model. Input: the
 # `shfmt -ln bash --to-json` tree of ONE Bash command. `ba::model($env)`
@@ -3414,7 +3413,6 @@ model($E) | go($E.st) | .r[] | map(tostring)
 | if any(.[]; test("[\u001e\u001f]")) then ["deny", "ast-unresolved", "(shell body)", "(a raw 0x1e or 0x1f byte, the engine's record separators)"] else . end
 | join("\u001f") + "\u001e"
 BWIMC_AST_EOF
-# <<< END bash-ast <<<
 
 _bwimc_exotic_byte() {
     local LC_ALL=C

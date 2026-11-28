@@ -4932,7 +4932,6 @@ $HEAVY_JOBS
 EOF_JOBS
 }
 
-# --- run ------------------------------------------------------------------------
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi

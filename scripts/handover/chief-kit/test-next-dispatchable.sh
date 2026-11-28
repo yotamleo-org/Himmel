@@ -115,7 +115,7 @@ WORKER="$WORK/$KP-99-N1-live.md"
 # shellcheck disable=SC2016  # the backticks are literal doc text, not a command substitution
 printf '# live\n> **Scope / do not:** writes confined to `scripts/handover/chief-kit/live-file.sh` and its test.\n' > "$WORKER"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WORKER" > "$WORK/fleet.json"
-seed $KP-99 N1 "$WORKER" scripts/handover/chief-kit/live-file.sh  # the register, not the doc's scope line, says what N1 writes
+seed $KP-99 N1 "$WORKER" scripts/handover/chief-kit/live-file.sh
 
 run() { NEXT_DISPATCH_MIRROR="$M" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
 
@@ -700,7 +700,7 @@ has "fix1: a ticket on a file after Other live workers is listed" "$f1" "$KP-704
 has "fix1: a directory a worker describes in prose is a note, not a held file" "$f1" "$KP-705	"
 # shellcheck disable=SC2016
 printf '# parked\n> **Scope / do not:** writes confined to `scripts/lib/wrapped-held.sh`.\n\n## Results\n- 10:00 LIVE - go\n- 12:00 WRAPPED - merged\n- 13:00 PARKED-USAGE - relaunched, waiting for RESUME\n' > "$LEGW"
-seed $KP-98 N8 "$LEGW" scripts/lib/wrapped-held.sh  # the parked worker's launch row; the wrapped step above held nothing
+seed $KP-98 N8 "$LEGW" scripts/lib/wrapped-held.sh
 has "a PARKED-USAGE tail after an old WRAPPED still holds the worker's files: listed, its shared file an overlap" "$(run20)" "# overlap $KP-701 "
 
 M21="$WORK/jira-mirror21/HIMMEL"; mkdir -p "$M21"
@@ -1054,7 +1054,7 @@ printf 'scripts/lib/dd-pr3.sh\nscripts/lib/dd-new-name.sh\nscripts/lib/dd-old-na
 kp_materialize "$DD" "$WORK/dd-fx" "$KP"
 sed -e "s#@@FIXTURE@@#$WORK/dd-fx#" -e "s#@@KP@@#$KP#" "$DD/fleet.json" > "$WORK/dd-fleet.json"
 printf 'scripts/handover/chief-kit/dd-old.sh\nscripts/handover/chief-kit/dd-newn.sh\n' > "$WORK/dd-held.txt"
-seed $KP-7044 N3901 "$WORK/dd-fx/$KP-7044-N3901-mentions.md" scripts/dd-own.sh  # its list also names scripts/dd-in/: a tree, noted and not held
+seed $KP-7044 N3901 "$WORK/dd-fx/$KP-7044-N3901-mentions.md" scripts/dd-own.sh
 rundd() { NEXT_DISPATCH_MIRROR="$MD" NEXT_DISPATCH_GH_CMD="$WORK/gh-dd" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-dd" NEXT_DISPATCH_JIRA_CMD="$WORK/jira-dd" bash "$SUT" --top 50 --held "$WORK/dd-held.txt" --workers-from "$WORK/dd-fleet.json" "$@" 2>"$WORK/dd.err"; }
 dd_out="$(rundd --dispositions)"
 has "dispositions: a pre-rename path overlaps its new spelling, naming the holder" "$dd_out" "# overlap $KP-901 scripts/handover/console-kit/dd-old.sh with held list"
@@ -1159,7 +1159,7 @@ note_empty="$(run --no-classify --workers-from "$WORK/fleet-note.json" --why)"
 has "Writes note: an explicit empty Writes ignores note paths" "$note_empty" "LOCAL?	$KP-9202"
 lacks "Writes note: an explicit empty Writes is not unknown" "$note_empty" "live workers unknown"
 printf '%s\n' '> **Scope / do not:** writes confined to docs/nd-note-own.md.' '> **Writes note:** writes confined to scripts/lib/.' > "$NOTE_WORKER"
-seed $KP-9299 N920 "$NOTE_WORKER" docs/nd-note-own.md  # the scope-line shape is not parsed any more: the register carries what the older brief named
+seed $KP-9299 N920 "$NOTE_WORKER" docs/nd-note-own.md
 note_legacy="$(run --no-classify --workers-from "$WORK/fleet-note.json" --why)"
 has "Writes note: a note is ignored in the older-brief fallback too" "$note_legacy" "LOCAL?	$KP-9202"
 has "Writes note: the older-brief fallback still overlaps its own file" "$note_legacy" "# overlap $KP-9201 docs/nd-note-own.md with live worker N920"
@@ -4198,7 +4198,7 @@ u8_eq "(U8) no anchor, count: each manifest was read once by the batch" "$(awk -
 U8B="$U8B_SAVE"; U8OWN="$U8OWN_SAVE"; U8H="$U8H_SAVE"
 
 U8B4="$U8/bucket4"; mkdir -p "$U8B4"
-U8MISS="$U8B4/$KP-106-N1-missing.md"  # never created
+U8MISS="$U8B4/$KP-106-N1-missing.md"
 for stamp in 18A 17A 16C 16A 15A; do
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$U8MISS" > "$U8B4/HIMMEL-nextleg-2026-11-$stamp-recovery-chief.fleet.json"
 done
@@ -4442,7 +4442,7 @@ OW_LINE_TAIL="withheld: RESUME, IN CI, STACKABLE, SERIES FAMILY, To Do, DESIGN, 
 
 ow_mirror u1
 ow_u1m="$OW_M"
-mkfleet "$OW/fleet-u1.json" "N11:$OW/$KP-62-N11-gone.md"   # the doc is never created
+mkfleet "$OW/fleet-u1.json" "N11:$OW/$KP-62-N11-gone.md"
 ow_u1="$(ow_run --resume-only --workers-from "$OW/fleet-u1.json")"
 lacks "9335 U1: an own doc that cannot be opened withholds the orphan $KP-60" "$ow_u1" "RESUME${TAB}$KP-60"
 lacks "9335 U1: an own doc that cannot be opened withholds the bundle sibling $KP-63" "$ow_u1" "RESUME${TAB}$KP-63"

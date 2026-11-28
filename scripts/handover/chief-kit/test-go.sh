@@ -440,7 +440,7 @@ t16 "a GO under another user" K2
 other_verdict "u/not-this-repo" K3
 verdict "$ROOT16" K3 "**NO-GO** for head \`$SHA\`."
 t16 "own-bucket NO-GO beats another bucket's GO" K3
-rm -f "$ROOT16/$VSCOPE/verdicts/K3/$KP-1-judge-K3.md"  # its NO-GO would veto K4's GO (section 29)
+rm -f "$ROOT16/$VSCOPE/verdicts/K3/$KP-1-judge-K3.md"
 verdict "$ROOT16" K4 "**GO** for head \`$SHA\`."
 other_verdict "u/not-this-repo" K4
 rc=0; HANDOVER_DIR="$ROOT16" bash "$SCRIPT" --trust-reviewed K4 84 "$SHA" >/dev/null 2>&1 || rc=$?

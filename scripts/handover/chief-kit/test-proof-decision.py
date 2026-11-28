@@ -1557,7 +1557,7 @@ class ChiefDecision(unittest.TestCase):
     def test_a_status_log_line_that_names_the_key_and_is_not_json_is_could_not_read(self):
         env = self.world()
         log = self.live / 'state' / 'status-events.jsonl'
-        log.write_text(f'{{"event":"merge","key":"{KP}-9848","pr":"77","contract":"no","res')  # torn by a killed writer
+        log.write_text(f'{{"event":"merge","key":"{KP}-9848","pr":"77","contract":"no","res')
         self.body(77, self.CODE)
         r = self.decide('--check', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)

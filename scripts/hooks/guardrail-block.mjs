@@ -570,9 +570,7 @@ export function applyDelta(base, delta) {
       if (op & 0x04) cpOff += delta[p++] * 0x10000;
       if (op & 0x08) cpOff += delta[p++] * 0x1000000;
       let cpSize = 0;
-      /* oxlint-disable oxc/bad-bitwise-operator -- disjoint byte assembly (bits
-         0-7/8-15/16-23), |= is correct here; ||= would short-circuit after the
-         first nonzero byte and silently drop high-order size bits */
+      /* oxlint-disable oxc/bad-bitwise-operator */
       if (op & 0x10) cpSize |= delta[p++];
       if (op & 0x20) cpSize |= delta[p++] << 8;
       if (op & 0x40) cpSize |= delta[p++] << 16;

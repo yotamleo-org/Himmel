@@ -4,14 +4,13 @@
 #
 # NOT SOURCED AT RUNTIME. hook-integrity pins each launched scripts/hooks/*.sh
 # file, never a file a hook sources, so a sourced lib would be an unpinned
-# edit surface under two security fences. The block between the BEGIN and END
-# markers below is therefore copied byte-for-byte into BOTH hooks, and
+# edit surface under two security fences. The code from st_tokenize down to
+# st_expand is therefore copied byte-for-byte into BOTH hooks, and
 # scripts/hooks/test-shell-tokenize.sh fails when either inlined copy differs
-# from this file. Edit the block HERE, then run
+# from this file. Edit that code HERE, then run
 # `bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-shell-tokenize.sh
 # --sync` to rewrite both copies (require-quiet-run refuses a bare suite run).
 #
-# >>> BEGIN shell-tokenize (canonical: scripts/hooks/lib/shell-tokenize.sh) >>>
 # st_tokenize CMD — split CMD into words and segments the way bash reads it,
 # expanding nothing. Returns 0 (ST_OK=1) on success, 1 (ST_OK=0) on anything
 # it does not model — an unterminated quote, an unmatched `)`, `;;`, a
@@ -470,7 +469,6 @@ _st_sed_script() {
     have=1
     scripts="$scripts $1"
 }
-# <<< END shell-tokenize <<<
 
 # shellcheck disable=SC2034,SC2317,SC2329 # ST_EXP is read by the caller; reached only through guard-unwrap's source
 st_expand() {
