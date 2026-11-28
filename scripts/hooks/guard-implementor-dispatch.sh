@@ -157,6 +157,13 @@ ro_judge_pinned() {
         || [ "$t" = "tools: Read, Bash" ] || [ "$t" = "tools: Read, Bash, Write" ] \
         || [ "$t" = "tools: Read, Bash, Write, WebFetch, WebSearch" ]
 }
+closure_pinned() {
+    local f t
+    f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
+    [ -f "$f" ] && [ -r "$f" ] || return 1
+    t="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t }' "$f")"
+    [ "$t" = "tools: $2" ]
+}
 lane_exempt=0
 case "$subagent_type" in
     Explore|gemini-subagent|statusline-setup|himmel-ops:claudex-subagent|codex:codex-rescue)
@@ -167,6 +174,12 @@ case "$subagent_type" in
         ;;
     Plan)
         lane_exempt=1
+        ;;
+    closure-writer)
+        closure_pinned closure-writer 'Read, Edit' && lane_exempt=1
+        ;;
+    closure-critic)
+        closure_pinned closure-critic 'Read, Bash, Write' && lane_exempt=1
         ;;
 esac
 
@@ -668,7 +681,7 @@ fi
 # --- independently protect a nearly exhausted parent bank. ---
 subagent_in_set=0
 case "$subagent_type" in
-    general-purpose|claude|Plan|brief-drafter|edit-runner) subagent_in_set=1 ;;
+    general-purpose|claude|Plan|brief-drafter|edit-runner|closure-writer|closure-critic) subagent_in_set=1 ;;
 esac
 model_in_set=0
 case "$model_lc" in

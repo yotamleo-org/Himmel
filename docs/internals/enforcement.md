@@ -638,7 +638,7 @@ via the **himmel-ops plugin `hooks.json`** rather than `.claude/settings.json`
 (so they can be agent-installed without a settings self-mod veto — same
 delivery path as `inject-minerva-critic.sh`, the plugin's Skill-matcher
 critic INJECTOR rather than a guard, see its own section below); they
-are live only after `/himmel-update` (marketplace re-sync) + a fresh session.
+are live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 `block-docker-privesc.sh` and `block-merged-pr-commit.sh` fail CLOSED
 (security boundaries); `block-rogue-codex-exec.sh` (raw `codex exec` outside
 `scripts/codex/dispatch-codex-exec.sh` — no ACL preflight, no model/sandbox
@@ -799,6 +799,38 @@ unchanged; only the launcher's own process count falls.
   clamp, must-run's own window, or the pre-spawn deadline-exhausted deny — ends
   with the launcher reporting what it dropped or denied rather than being
   killed mid-chain with the tail skipped silently.
+
+  **A chain can declare its entry ceiling, so a slow host does not deny an
+  ordinary call for time alone.** The 60 s and 5 s defaults above are for a
+  caller that declares nothing. A `--chain` command may carry
+  `--entry-timeout-s=<n>` as the word right after `--chain`: whole seconds from
+  61 to 600, equal to the entry's own `timeout`. Any other spelling, position or
+  value is refused at argument parsing with exit 2. `wire-hook-bash.mjs --check`
+  refuses an owned entry whose value differs from its `timeout`.
+
+  On a declared chain, a must-run member's window is stretched 4 times when the
+  chain sees the host is slow:
+  - **pace:** once 2 members have run to completion, the lower median of their
+    times is at least 500 ms (`RUN_HOOK_CHAIN_SLOW_PACE_MS`);
+  - **load:** before that, the 1-minute load average per CPU is at least 2.0
+    (`RUN_HOOK_CHAIN_SLOW_LOAD_RATIO`; 0 means any load counts). A load that
+    cannot be read never counts as slow.
+
+  The stretched window is capped by the declared deadline: process start plus
+  the declared ceiling, minus a margin. By default the margin is the larger of
+  5 s and a twelfth of the ceiling (15 s at 180 s);
+  `RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS` replaces it. A declared chain never
+  plans past that deadline, even before any stretch. The first stretch moves the whole chain onto that deadline,
+  so a later member is never judged against the 55 s deadline the stretch has
+  already passed. Nothing else changes. A guard that refuses, crashes or breaks
+  its protocol is obeyed at any pace. A guard that still does not decide inside
+  the stretched window is denied. A chain that sees no slowness keeps the
+  windows above.
+
+  Each run-log row carries `host: { declaredS, loadRatio, pace, stretched,
+  preClockMs }`. Each must-run member entry carries its `budget`, and a stretched
+  one also carries `stretched: true` and `baseBudget`, the window it would have
+  had without the stretch.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
@@ -3544,7 +3576,7 @@ as the other block-* hooks.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`);
-live only after `/himmel-update` (marketplace re-sync) + a fresh session.
+live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
 Paired artifacts: `scripts/lib/branch-shipped.sh` (predicate),
 `scripts/hooks/test-block-merged-pr-commit.sh` (smoke suite).
@@ -3966,7 +3998,7 @@ repo-scoped `himmel.coderabbit` config → **default: disarmed**.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc` /
-`block-merged-pr-commit`); live only after `/himmel-update` (marketplace
+`block-merged-pr-commit`); live only after `/himmel-ops:himmel-update` (marketplace
 re-sync) + a fresh session.
 
 Paired artifacts: `scripts/lib/review-merge-gate.sh` (predicate),
@@ -4227,7 +4259,7 @@ posture and the deny-list classes are documented in
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`);
-live only after `/himmel-update` (marketplace re-sync) + a fresh session.
+live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 The plugin command itself fails CLOSED (exit 2) if the project hook script
 is missing while `HIMMEL_LESSON_LOOP=1` (a stale checkout mid-loop), and
 stays a no-op otherwise — round-3 CR fix. The codex-lane
@@ -4301,7 +4333,7 @@ seam). A per-call env prefix does not reach the hook process.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (matcher
 `Agent`, same exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as
-`block-docker-privesc`); live only after `/himmel-update` (marketplace
+`block-docker-privesc`); live only after `/himmel-ops:himmel-update` (marketplace
 re-sync) + a fresh session.
 
 **Reviewed-round guard, extended here:** this hook is also the
@@ -4378,7 +4410,7 @@ test seam).
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (matcher
 `Agent`, second entry alongside `guard-implementor-dispatch.sh`); live only
-after `/himmel-update` (marketplace re-sync) + a fresh session.
+after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
 Spec: `scripts/hooks/test-guard-chief-dispatch.sh`.
 
@@ -4615,7 +4647,7 @@ hook file itself is not stopped by it (the worktree copy is registered).
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`); live
-only after `/himmel-update` (marketplace re-sync) + a fresh session, AND the
+only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session, AND the
 checkout workers branch from having pulled the merge. Spec:
 `scripts/hooks/test-block-worker-write-fence.sh`.
 

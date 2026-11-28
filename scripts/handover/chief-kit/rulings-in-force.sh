@@ -4,7 +4,7 @@
 #
 #   rulings-in-force.sh record --bucket <dir> --id <N> --status <in-force|superseded-by <M>|done>
 #                              [--date <YYYY-MM-DD>] [--line <one line>] [--path <file>] [--topic <word>]
-#                              [--kind <rule|disposition>] [--tickets <KEY,KEY>]
+#                              [--kind <rule|disposition>] [--tickets <KEY,KEY>] [--replaces <id,id>]
 #   rulings-in-force.sh render --bucket <dir> [--recent <days>]   (a Current direction block on stdin)
 #   rulings-in-force.sh check --bucket <dir> [--before <file>]    (a rendered block on stdin)
 #   rulings-in-force.sh find --bucket <dir> <id or word>
@@ -12,6 +12,7 @@
 #   rulings-in-force.sh report --bucket <dir>
 #   rulings-in-force.sh renumber --bucket <dir> --id <N> --file <verbatim-decision-N-*.txt> --date <YYYY-MM-DD>
 #                                --line <one line> [--kind <rule|disposition>] [--tickets <KEY,KEY>]
+#   rulings-in-force.sh closed-keys --bucket <dir> [--mirror <dir>]
 #
 # next-id: takes the next decision number, one more than the highest id held by a ledger row or
 # a specs/decisions/verbatim-decision-<id>-*.txt file (1 in a bucket with neither), and
@@ -26,15 +27,17 @@
 # <dir>/specs/decisions/rulings-in-force.jsonl, append-only, one JSON row per record:
 # id, date, line, status, path (the verbatim file, relative to <dir>), and the optional topic,
 # kind (rule: binds beyond named tickets; disposition: an approval or placement for named
-# tickets; absent: unclassified) and tickets (a list of one or more KEY-<n> keys, required
-# when the kind is disposition). The newest row of an id is its state, so superseding or
+# tickets; absent: unclassified), tickets (a list of one or more KEY-<n> keys, required
+# when the kind is disposition) and replaces (a list of one or more earlier ids this ruling
+# retires). The newest row of an id is its state, so superseding or
 # finishing a ruling is one more `record`. A decision file is named
 # verbatim-decision-<n>-<rest>.txt, <n> decimal with no leading zero, and <n> is matched exactly.
 #
 # record: the first row of an id needs --date, --line and --path; a later row carries any
-# of the three, and the topic, kind and tickets, it omits from the id's newest row. A topic is one word of
+# of the three, and the topic, kind, tickets and replaces, it omits from the id's newest row. A topic is one word of
 # letters, digits, dots, dashes and underscores. The path must be a readable, non-empty
-# file under <dir>/specs/decisions/. Refused (exit 1): a bad id, date, status, kind or ticket key, a line
+# file under <dir>/specs/decisions/. Refused (exit 1): a bad id, date, status, kind or ticket key, a
+# replaces id that is not a number below the ruling's own, a line
 # that is empty or more than one line, a missing verbatim file, kind disposition with no tickets,
 # a ticket the verbatim file names neither as its key nor as its bare number, an id that a ledger row already
 # holds with a different path, and the first row of an id when another
@@ -60,15 +63,25 @@
 # file whose number has a leading zero (RENUMBERED <n> to <N> instead once renumber moved the
 # second file away); UNRECORDED <n> <path> for a verbatim decision file, not renumbered, of no ledger row whose
 # date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) falls in the
-# 7 days up to today.
+# 7 days up to today; NOMINATE <n> by <M> for a ruling in force after the retire pass whose
+# number a later ruling M's line names after `supersedes|replaces|overrides|reverses decision`
+# (a list may follow, `decisions 5, 6 and 7`), read as a clause: a `never`, `not`, `no longer`,
+# `cannot` or `n't` anywhere earlier in its clause (back to a `.;:!?` or a spaced dash) cancels
+# it, and `not only`, `not just` or `not merely` is no negation. The chief records the
+# replacement (`record --id <M> --replaces <n>` or `--status 'superseded-by <M>'` on n) if it is real.
 #
-# retire pass (render, check and find read it, the ledger is never rewritten): a ruling whose
-# ledger status is in-force is read as done when its line names at least one HIMMEL-<n> key
-# and every key it names is in <dir>/specs/decisions/closed-keys.txt (one key a line, `#`
-# starts a comment; no file, no key retires), and as superseded-by <M> when a later ruling's
-# line says `supersedes|replaces|overrides|reverses decision <id>` (a list may follow, `decisions
-# 5, 6 and 7`) with no `never`, `not`, `no longer`, `cannot` or `n't` just before the verb. Its
-# verbatim file and ledger row stay.
+# closed-keys: rewrites <dir>/specs/decisions/closed-keys.txt atomically with every ticket a
+# disposition row binds whose Jira mirror file <mirror>/<KEY>.md says `statusCategory: "Done"`
+# in its front matter (a key with no mirror file is not closed). --mirror defaults to
+# jira_mirror_dir (scripts/lib/jira-project.sh). No mirror directory leaves the file as it
+# was, with a warning, exit 0; exit 2 with no ledger.
+#
+# retire pass (render, check, find and report read it, the ledger is never rewritten): a ruling
+# whose ledger status is in-force is read as superseded-by <M> when a later ruling M in force
+# lists it in its replaces field, and as done when its kind is disposition and every key in its
+# tickets is in <dir>/specs/decisions/closed-keys.txt (one key a line, `#` starts a comment; no
+# file, no key retires). A rule or unclassified ruling never retires by key, and no wording
+# retires a ruling (report NOMINATEs it). Its verbatim file and ledger row stay.
 #
 # topic fold: rulings in force that carry the same topic (set with `record --topic`; a ticket
 # key never makes a topic, since rulings of different scope share a key) and number two or more
@@ -169,16 +182,18 @@
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
-bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file=""
+bucket="" id="" status="" date="" line="" path="" before="" word="" topic="" recent="" kind="" tickets="" file="" replaces="" mirror=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file)
+        --bucket|--id|--status|--date|--line|--path|--before|--topic|--recent|--kind|--tickets|--file|--replaces|--mirror)
             [ "$#" -ge 2 ] || usage
             case "$1" in
+                --replaces) replaces="$2" ;;
+                --mirror) mirror="$2" ;;
                 --kind) kind="$2" ;;
                 --tickets) tickets="$2" ;;
                 --file) file="$2" ;;
@@ -198,15 +213,22 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 [ -n "$bucket" ] && [ -d "$bucket" ] || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
-case "$verb" in record|render|check|next-id|report|renumber) ;; find) [ -n "$word" ] || usage ;; *) usage ;; esac
+case "$verb" in record|render|check|next-id|report|renumber|closed-keys) ;; find) [ -n "$word" ] || usage ;; *) usage ;; esac
 [ -z "$kind$tickets" ] || [ "$verb" = record ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --kind and --tickets need record or renumber" >&2; exit 2; }
 [ -z "$file" ] || [ "$verb" = renumber ] || { echo "rulings-in-force: --file needs renumber" >&2; exit 2; }
+[ -z "$replaces" ] || [ "$verb" = record ] || { echo "rulings-in-force: --replaces needs record" >&2; exit 2; }
+[ -z "$mirror" ] || [ "$verb" = closed-keys ] || { echo "rulings-in-force: --mirror needs closed-keys" >&2; exit 2; }
+if [ "$verb" = closed-keys ] && [ -z "$mirror" ]; then
+    # shellcheck source=../../lib/jira-project.sh
+    . "$(cd "$(dirname "$0")/../../lib" && pwd)/jira-project.sh"
+    mirror="$(jira_mirror_dir)"
+fi
 [ -z "$recent" ] || { { [ "$verb" = render ] || [ "$verb" = check ]; } && case "$recent" in *[!0-9]*|0*) false ;; *) true ;; esac; } || { echo "rulings-in-force: --recent <days> needs render or check and a whole number of days, 1 or more" >&2; exit 2; }
 [ -z "$before" ] || { [ "$verb" = check ] && [ -r "$before" ]; } || { echo "rulings-in-force: --before <file> needs check and a readable file" >&2; exit 2; }
 
 exec python3 -I -c '
 import datetime, fcntl, hashlib, json, os, re, sys, time
-verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile = sys.argv[1:16]
+verb, bucket, rid, status, date, line, path, budget, before, word, topic, recent, kind, tickets, vfile, replaces, mirror = sys.argv[1:18]
 budget = int(budget)
 RESERVE, FLOOR, WIDTH = 6000, 16, 100
 LEDGER = "specs/decisions/rulings-in-force.jsonl"
@@ -240,6 +262,8 @@ def load(reserved=False):
                       and ("tickets" not in r or (type(r["tickets"]) is list and r["tickets"]
                            and all(type(t) is str and re.fullmatch(KEY, t) for t in r["tickets"])))
                       and (r.get("kind") != "disposition" or r.get("tickets"))
+                      and ("replaces" not in r or (type(r["replaces"]) is list and r["replaces"]
+                           and all(type(x) is int and 0 <= x < r["id"] for x in r["replaces"])))
                       and ("reserved" not in r or r["reserved"] is True))
             except (ValueError, KeyError, TypeError, AttributeError):
                 ok = False
@@ -345,6 +369,67 @@ def with_kind(row, k, ts):
         row["tickets"] = ts
     return row
 
+def closed_keys():
+    try:
+        with open(os.path.join(bucket, CLOSED), encoding="utf-8") as f:
+            return {l.split("#")[0].strip() for l in f} - {""}
+    except OSError:
+        return set()
+
+VERB = re.compile(r"\b(?:supersedes|replaces|overrides|reverses)\s+decisions?\s+([0-9]+(?:\s*(?:,\s*and|,|and)\s*(?:decisions?\s+)?[0-9]+)*)", re.I)
+NEGATION = re.compile(r"\b(?:never|not|no longer|cannot)\b|n\x27t\b", re.I)
+
+def nominations(rs):
+    out = []
+    for m_id in sorted(rs):
+        l = rs[m_id]["line"]
+        for m in VERB.finditer(l):
+            clause = re.split(r"[.;:!?](?=\s|$)|\s[-–—]\s", l[:m.start()])[-1]
+            if NEGATION.search(re.sub(r"\bnot\s+(?:only|just|merely)\b", "", clause, flags=re.I)):
+                continue
+            out += [(int(k), m_id) for k in re.findall(r"[0-9]+", m.group(1)) if int(k) < m_id and int(k) in rs]
+    return sorted(set(out))
+
+def retire(rs):
+    closed = closed_keys()
+    by = {}
+    for m_id in sorted(rs):
+        if rs[m_id]["status"] == "in-force":
+            for n in rs[m_id].get("replaces", []):
+                by[n] = m_id
+    for n, r in rs.items():
+        if r["status"] != "in-force":
+            continue
+        if n in by:
+            r["status"] = "superseded-by %d" % by[n]
+        elif r.get("kind") == "disposition" and set(r["tickets"]) <= closed:
+            r["status"] = "done"
+
+if verb == "closed-keys":
+    rs = load()[0]
+    if rs is None:
+        die("no ledger at %s under %s" % (LEDGER, bucket), 2)
+    if not os.path.isdir(mirror):
+        sys.stderr.write("rulings-in-force: warning: no Jira mirror at %s; %s left as it was\n" % (mirror, CLOSED))
+        sys.exit(0)
+    keys = sorted({t for r in rs.values() if r.get("kind") == "disposition" for t in r["tickets"]})
+    def done(key):
+        try:
+            text = open(os.path.join(mirror, key + ".md"), encoding="utf-8", errors="replace").read()
+        except OSError:
+            return False
+        head = re.match(r"---\n(.*?\n)---(?:\n|$)", text, re.S)
+        return bool(head and re.search(r"^statusCategory:\s*\"Done\"\s*$", head.group(1), re.M))
+    shut = [k for k in keys if done(k)]
+    target = os.path.join(bucket, CLOSED)
+    tmp = "%s.tmp.%d" % (target, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("# written by rulings-in-force.sh closed-keys from the Jira mirror: the Done tickets dispositions bind\n")
+        f.write("".join(k + "\n" for k in shut))
+    os.replace(tmp, target)
+    print("closed-keys: %d of %d disposition keys Done, written to %s" % (len(shut), len(keys), CLOSED))
+    sys.exit(0)
+
 if verb == "next-id":
     lock = take_lock()
     n = next_number(load(True)[0] or {})
@@ -427,10 +512,18 @@ if verb == "record":
         for other in verbatim_files(int(rid)):
             if other not in gone and not same_ruling(other, path):
                 die("decision %s is already in use: %s exists, and --path names %s" % (rid, other, path))
+    if replaces and not re.fullmatch(r" *[0-9]+ *(, *[0-9]+ *)*", replaces):
+        die("--replaces must be decision numbers, comma-separated")
+    reps = sorted({int(x) for x in replaces.split(",")}) if replaces else prev.get("replaces", [])
+    if any(x >= int(rid) for x in reps):
+        die("--replaces must name earlier decisions, each below %s" % rid)
     row = {"id": int(rid), "date": date, "line": line.strip(), "status": status, "path": path}
     if topic:
         row["topic"] = topic
-    append(with_kind(row, k, ts))
+    row = with_kind(row, k, ts)
+    if reps:
+        row["replaces"] = reps
+    append(row)
     print("recorded: %d %s" % (row["id"], status))
     sys.exit(0)
 
@@ -473,6 +566,9 @@ if verb == "report":
         if n not in held:
             out += ["UNRECORDED %d specs/decisions/%s" % (n, f) for s, f in by_n[n]
                     if f not in {r["file"] for r in moved.get(n, [])} and since <= file_day(f) <= today()]
+    rs = {n: r for n, r in known.items() if not r.get("reserved")}
+    retire(rs)
+    out += ["NOMINATE %d by %d" % (n, m) for n, m in nominations(rs) if rs[n]["status"] == "in-force"]
     for l in out:
         print(l)
     if out:
@@ -480,29 +576,6 @@ if verb == "report":
     sys.exit(0)
 
 rows, hist = load()
-
-def retire():
-    try:
-        with open(os.path.join(bucket, CLOSED), encoding="utf-8") as f:
-            closed = {l.split("#")[0].strip() for l in f} - {""}
-    except OSError:
-        closed = set()
-    replaced = {}
-    for m_id in sorted(rows):
-        for m in re.finditer(r"\b(?:supersedes|replaces|overrides|reverses)\s+decisions?\s+([0-9]+(?:\s*(?:,|and)\s*(?:decisions?\s+)?[0-9]+)*)", rows[m_id]["line"], re.I):
-            if re.search(r"(?:never|not|no longer|cannot|n\x27t)\s+(?:\w+\s+)?$", rows[m_id]["line"][:m.start()], re.I):
-                continue
-            for k in re.findall(r"[0-9]+", m.group(1)):
-                if int(k) < m_id and int(k) in rows:
-                    replaced[int(k)] = m_id
-    for n, r in rows.items():
-        if r["status"] != "in-force":
-            continue
-        keys = set(re.findall(r"HIMMEL-[0-9]+", r["line"]))
-        if n in replaced:
-            r["status"] = "superseded-by %d" % replaced[n]
-        elif keys and keys <= closed:
-            r["status"] = "done"
 
 def cutoff(days):
     now = os.environ.get("RULINGS_IN_FORCE_TODAY") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
@@ -514,7 +587,7 @@ def topic_of(r):
     return r.get("topic")
 
 if rows is not None:
-    retire()
+    retire(rows)
 if verb == "find":
     if rows is None:
         die("no ledger at %s under %s" % (LEDGER, bucket), 2)
@@ -889,4 +962,4 @@ text = "\n".join(out)
 if len(text.encode()) > budget:
     sys.stderr.write("rulings-in-force: the block is %d bytes, over its %d-byte budget (reserve %d, reading cap %d)\n" % (len(text.encode()), budget, RESERVE, cap))
 sys.stdout.write(text)
-' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file"
+' "$verb" "$bucket" "$id" "$status" "$date" "$line" "$path" "${CHIEF_DIRECTION_BUDGET_BYTES:-12000}" "$before" "$word" "$topic" "$recent" "$kind" "$tickets" "$file" "$replaces" "$mirror"

@@ -28,9 +28,9 @@ Codex / Cursor / Copilot read the generated
 not all kept in lockstep today; the two tested columns (rule-projection
 freshness, guard-firing pointers) are where the drift becomes visible.
 
-**The index shows the merge-trust verdict; it is NOT the trust gate.** The
-merge-trust column is a view of the verdict the lane gate in
-[`validation-gates.md`](validation-gates.md) gives. This index only checks
+**The index shows the lane verdict; it is NOT the trust gate.** The lane
+verdict, which is not merge trust (the chief's GO is), is given by the lane gate in
+[`validation-gates.md`](validation-gates.md); the lane-verdict column is a view of it. This index only checks
 that the column exists for every non-native lane. "Row green" is a composite,
 not a trust ruling.
 
@@ -101,7 +101,7 @@ Every index cell carries a token from this FIXED vocabulary.
   not yet resolved. No cell carries it today.
 - `asserted-only` -- a doc-asserted column (skills/cmds, vault/memory), not
   tested.
-- `gate-owned` -- the merge-trust column, filled by the lane gate in
+- `gate-owned` -- the lane-verdict column, filled by the lane gate in
   [`validation-gates.md`](validation-gates.md), not by this index.
 - `native` -- the lane runs the native Claude Code ruleset/hooks directly (the
   baseline).
@@ -112,13 +112,13 @@ Every index cell carries a token from this FIXED vocabulary.
 
 Column status: **rule projection** + **guardrail firing** are the two TESTED
 columns (cells carry `tested:<path>` / `GAP` / `pending:`); **skills/cmds** +
-**vault/memory** = `asserted-only`; **merge-trust** = `gate-owned`. A row is
+**vault/memory** = `asserted-only`; **lane verdict** = `gate-owned`. A row is
 `tested`-green only when every deny-guard cell in its row of the guard x lane
 sub-table below is `tested:<path>` -- no `GAP`, no `pending:`.
 
 ## Lane-parity index
 
-| Lane | Rule projection | Guardrail firing | Skills/cmds | Vault/memory | Merge-trust |
+| Lane | Rule projection | Guardrail firing | Skills/cmds | Vault/memory | Lane verdict |
 |---|---|---|---|---|---|
 | main-claude | `native` (CLAUDE.md) | `native` (hooks + classifier) | `native` | `native` | `native` (baseline) |
 | codex-direct | `tested:scripts/agents-md/generate.mjs` (AGENTS.md gen + gated) | `tested:scripts/hooks/test-codex-run-hook.sh` | `asserted-only` | `asserted-only` | `gate-owned` |

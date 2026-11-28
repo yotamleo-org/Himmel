@@ -998,16 +998,18 @@ prose. "The content isn't lacked, just rough around the edges."
 
 ### 10. Cheap-lane branch provenance — the `codex/*` convention
 
-Hermes-Codex work branches are named `codex/<slug>`. This prefix is the Codex lane's positive cheap-lane
-provenance marker — `scripts/cr/lane-classify.sh` reads it to route the branch
+Hermes-Codex work branches are named `codex/<slug>`. This prefix is one of the Codex lane's two
+positive cheap-lane provenance markers; the other is the launch line
+`headed-arm-worker.sh` writes for a `role=worker` launch on `--lane claudex` (or
+`codex`), which names the worker's `branch=` and `repo=`. `lane_classify_record` in
+`scripts/cr/lane-classify.sh` reads both, and ready-check item 22 routes such a PR
 through the cheap-lane gate (see
-[`docs/internals/validation-gates.md`](validation-gates.md)). Codex work
-predating this convention is unmarked and rides the Claude chain unless manually
-flagged into the cheap lane by the operator/validating session (recorded in the
-lane-gate verdict PR-body snippet). Absence is never inferred as cheap-lane: an unmarked
-branch is indistinguishable from ordinary Claude work, so structural
-cheap-lane enforcement for Codex waits on a future hermes task→branch provenance
-record; until it ships, `codex/*` PRs rely on behavioral verdict discipline.
+[`docs/internals/validation-gates.md`](validation-gates.md)). Codex work with
+neither marker is unmarked and rides the Claude chain unless manually
+flagged into the cheap lane by the operator/validating session (recorded as the
+lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap-lane: an unmarked
+branch is indistinguishable from ordinary Claude work. For a marked himmel PR,
+item 22 requires a signed lane verdict for the exact head before the chief's GO.
 
 ## Cursor / Copilot deep-dive
 

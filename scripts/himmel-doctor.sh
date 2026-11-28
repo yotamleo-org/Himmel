@@ -615,7 +615,7 @@ EOF_PINS
         done
     fi
     if [ "${#hooks_files[@]}" -eq 0 ]; then
-        emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run /himmel-update or verify the himmel-ops plugin install"
+        emit INFO C13-plugin-hooks "himmel-ops hooks.json not found (skipped)" "run bash \"$REPO_ROOT/scripts/himmel-update.sh\" or verify the himmel-ops plugin install"
         return
     fi
     local missing="" cmd rel target
@@ -631,9 +631,9 @@ $(jq -r '(.hooks // {}) | to_entries[] | .value[]? | .hooks[]? | .command // emp
 EOF_CMDS
     done
     if [ -n "$missing" ]; then
-        emit WARN C13-plugin-hooks "himmel-ops hooks.json references missing checkout hook(s):$missing - guarded [ -f ] wrappers will silently no-op" "run /himmel-update or restore the missing script(s), then re-run"
+        emit WARN C13-plugin-hooks "himmel-ops hooks.json references missing checkout hook(s):$missing - guarded [ -f ] wrappers will silently no-op" "run /himmel-ops:himmel-update or restore the missing script(s), then re-run"
     elif [ -n "$unverified" ]; then
-        emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-update to reinstall the plugin"
+        emit WARN C13-plugin-hooks "pinned himmel-ops install(s) have no hooks/hooks.json, cannot verify:$unverified" "run /himmel-ops:himmel-update to reinstall the plugin"
     elif [ -n "$stale" ]; then
         emit INFO C13-plugin-hooks "served himmel-ops $served_ver hooks resolve; skipped stale registry pin(s) older than the served plugin:$stale" "remove each stale pin: $stale_fix"
     else
@@ -801,7 +801,7 @@ file_issue() {
 # --- C15: enabled-plugin drift beyond the lean floor ----------------
 # Read-only WARN: surfaces plugins enabled beyond the lean template floor (the
 # ad-hoc /plugin drift that costs context at session start). Never mutates — it
-# tells the operator what /himmel-update's reconcile WOULD disable so a plugin
+# tells the operator what /himmel-ops:himmel-update's reconcile WOULD disable so a plugin
 # they intentionally want isn't lost: keep it by adding it to settings.local.json.
 # The lean floor = template-`true` plugins; settings.local.json `true` entries
 # also count as intentionally-kept (never reported as drift).
@@ -895,7 +895,7 @@ check_c15() {
     local list; list="$(printf '%s' "$drift" | paste -sd, - 2>/dev/null | sed 's/,/, /g')"
     [ -n "$list" ] || list="$(printf '%s' "$drift" | tr '\n' ' ')"
     emit WARN C15-plugins "$count plugin(s) enabled beyond the lean floor (context cost at session start): $list" \
-        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-update enforces it). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
+        "reclaim: bash \"$REPO_ROOT/scripts/machine-setup/reconcile-enabled-plugins.sh\" (or set HIMMEL_RECONCILE_PLUGINS=1 so /himmel-ops:himmel-update enforces it). Keep any you want by adding \"<plugin>\": true to ~/.claude/settings.local.json first."
 }
 
 # --- C17: dependency readiness -- enabled skills vs their required API keys ----
@@ -3628,7 +3628,7 @@ check_c40_qmd_vec() {
     if [ -f "$qd_pidfile" ] && [ -f "$qd_stamp" ] && [ "$qd_pidfile" -ot "$qd_stamp" ] \
         && [ -n "$qd_pid" ] && kill -0 "$qd_pid" 2>/dev/null; then
         emit WARN C40-qmd-vec "the qmd daemon on $url is older than the installed qmd build (it started before $qd_stamp was written) -- it serves the old code from memory, so its vector-index status cannot be trusted" \
-            "restart it onto the new build: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --recycle-if-stale $qd_stamp (stops only the process the pid file names, and only if that process is the HTTP server that wrote it; /himmel-update runs the same command)"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
+            "restart it onto the new build: bash marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh --recycle-if-stale $qd_stamp (stops only the process the pid file names, and only if that process is the HTTP server that wrote it; /himmel-ops:himmel-update runs the same command)"  # t13b-ok: doctor remedy text naming the existing script, starts nothing
         return
     fi
     instr="$(printf '%s' "$init_json" | jq -r '.result.instructions // ""' 2>/dev/null)"
@@ -5707,13 +5707,13 @@ check_c62_oxlint_runner() {
 
 # --- C63-claude-cli: claude below the chief-launch floor ------
 # The floor is the one constant in scripts/lib/claude-version.sh, shared with the
-# launch preflight and himmel update. Read-only; /himmel-update does the upgrade.
+# launch preflight and himmel update. Read-only; /himmel-ops:himmel-update does the upgrade.
 check_c63_claude_cli() {
     local bin="${DOCTOR_CLAUDE_BIN:-claude}" rc=0
     claude_floor_check "$bin" || rc=$?
     case "$rc" in
         0) emit OK C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED meets the chief-launch minimum $CLAUDE_MIN_VERSION" ;;
-        1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-update)" ;;
+        1) emit WARN C63-claude-cli "Claude Code $CLAUDE_FLOOR_INSTALLED is below the minimum $CLAUDE_MIN_VERSION that chief and worker launches need" "claude update  (or /himmel-ops:himmel-update)" ;;
         *) emit INFO C63-claude-cli "claude CLI not found or its version unreadable — floor not checked" ;;
     esac
 }
@@ -6456,9 +6456,9 @@ check_c104_agy_profiles() {
             1)
                 reason="${first#"NOT OK antigravity_$p; "}"
                 if [ "$reason" != "$first" ] && [ "${reason%%;*}" = "home missing" ]; then
-                    emit INFO C104-agy-profiles "antigravity_$p: not set up on this station" "/himmel-update with the agy_design_profile flag on, if you use Gemini design threads"
+                    emit INFO C104-agy-profiles "antigravity_$p: not set up on this station" "/himmel-ops:himmel-update with the agy_design_profile flag on, if you use Gemini design threads"
                 else
-                    emit WARN C104-agy-profiles "$first" "bash scripts/t3/antigravity-profiles.sh --apply --profile $p (operator) or /himmel-update"
+                    emit WARN C104-agy-profiles "$first" "bash scripts/t3/antigravity-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update"
                 fi
                 ;;
             *) emit WARN C104-agy-profiles "antigravity_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;

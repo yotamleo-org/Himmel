@@ -1,5 +1,6 @@
 ---
 description: Pick tickets for the cloud lane.
+disable-model-invocation: true
 argument-hint: HIMMEL-<n> [HIMMEL-<n> ...]
 ---
 

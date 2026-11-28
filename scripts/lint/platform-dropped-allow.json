@@ -756,6 +756,12 @@
       "# now denies that Bash/PowerShell shape for EVERY dispatched worker lane (GLM"
     ]
   },
+  "scripts/hooks/record-subagent-state.sh": {
+    "reason": "Linux claude --bg sessions run as a process named claude.exe (probe f), not a Windows reference",
+    "lines": [
+      "        if [ \"$comm\" = claude ] || [ \"$comm\" = claude.exe ] || is_version \"$comm\"; then"
+    ]
+  },
   "scripts/hooks/run-hook-with-bash.js": {
     "reason": "names the PowerShell tool for guard coverage or transcript parsing",
     "lines": [

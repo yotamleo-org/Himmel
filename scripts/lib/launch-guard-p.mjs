@@ -179,7 +179,7 @@ if (added[0] === '--adopted') {
 
 const HOOK_SCRIPT = /scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g;
 const MEMBER_PREFIX = '"$CLAUDE_PROJECT_DIR/scripts/hooks/';
-const CHAIN_MEMBERS = /(run-hook-with-bash\.js" --chain (?:--lifecycle )?)((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")(?=;|$)/g;
+const CHAIN_MEMBERS = /(run-hook-with-bash\.js" --chain (?:--lifecycle |--entry-timeout-s=[1-9][0-9]* )?)((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")(?=;|$)/g;
 
 function withoutAddedHooks(text, names) {
   const settings = JSON.parse(text);

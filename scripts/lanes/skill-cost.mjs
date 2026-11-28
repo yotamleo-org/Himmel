@@ -106,17 +106,21 @@ function decodeScalar(value) {
   return trimmed;
 }
 
-// This intentionally reads only the three routing fields. It is not a YAML
+// This intentionally reads only the routing fields. It is not a YAML
 // parser, but it does join indented continuation/folded lines so wrapped skill
 // descriptions are measured as one scalar instead of being silently truncated
 // at the first physical line.
 export function readSkillFrontmatter(markdown) {
   const frontmatter = markdown.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
-  const fields = { name: '', description: '', whenToUse: '' };
+  const fields = { name: '', description: '', whenToUse: '', disableModelInvocation: false };
   if (frontmatter === undefined) return fields;
 
   const lines = frontmatter.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
+    if (/^disable-model-invocation\s*:\s*["']?true["']?\s*$/.test(lines[i])) {
+      fields.disableModelInvocation = true;
+      continue;
+    }
     const match = lines[i].match(/^(name|description|when_to_use)\s*:\s*(.*)$/);
     if (!match) continue;
 
@@ -175,6 +179,7 @@ export function makeEntry(scope, markdownPath, fallbackName, symlinked, skipped)
     name,
     description: frontmatter.description,
     whenToUse: frontmatter.whenToUse,
+    modelInvocable: !frontmatter.disableModelInvocation,
     chars: name.length + 2 + routingText.length,
     routingChars: routingText.length,
     countedRoutingChars,
@@ -487,6 +492,8 @@ function emptyScope(scope) {
     scope,
     entries: 0,
     chars: 0,
+    listedEntries: 0,
+    listedChars: 0,
     estimatedTokens: 0,
     bodyBytes: 0,
     bodyKB: 0,
@@ -506,6 +513,10 @@ export function summarizeSkillCosts(entries, skipped = []) {
     for (const summary of [scope, total]) {
       summary.entries++;
       summary.chars += entry.chars;
+      if (entry.modelInvocable) {
+        summary.listedEntries++;
+        summary.listedChars += entry.chars;
+      }
       summary.bodyBytes += entry.bodyBytes;
       summary.symlinked += entry.symlinked ? 1 : 0;
       summary.truncated += entry.truncated ? 1 : 0;
@@ -534,11 +545,12 @@ export function summarizeSkillCosts(entries, skipped = []) {
 
 function formatTable(summary) {
   const rows = [...summary.scopes, summary.total];
-  const headers = ['scope', 'entries', 'uncapped chars', 'est. tokens (chars/4)', 'body KB', 'symlinked', 'truncated', 'skipped'];
+  const headers = ['scope', 'entries', 'uncapped chars', 'listed chars', 'est. tokens (chars/4)', 'body KB', 'symlinked', 'truncated', 'skipped'];
   const values = rows.map((row) => [
     row.scope,
     String(row.entries),
     String(row.chars),
+    String(row.listedChars),
     Number.isInteger(row.estimatedTokens) ? String(row.estimatedTokens) : row.estimatedTokens.toFixed(1),
     row.bodyKB.toFixed(1),
     String(row.symlinked),
@@ -626,7 +638,7 @@ function runCli(argv) {
   if (mode === 'json') {
     process.stdout.write(JSON.stringify({ entries, skipped, summary }, null, 2) + '\n');
   } else if (mode === 'estimate') {
-    process.stdout.write(`UNCAPPED total: ${summary.total.chars} chars (${summary.total.estimatedTokens} estimated tokens at chars/4)\n${summary.caveat}\n`);
+    process.stdout.write(`UNCAPPED total: ${summary.total.chars} chars (${summary.total.estimatedTokens} estimated tokens at chars/4); listed: ${summary.total.listedChars} chars over ${summary.total.listedEntries} model-invocable entries\n${summary.caveat}\n`);
     if (skipped.length > 0) {
       const skippedList = skipped.map((skip) => `  ${skip.path} (${skip.code})`).join('\n');
       process.stderr.write(`skill-cost: WARNING - ${skipped.length} path(s) skipped due to filesystem errors; this total is UNDERSTATED.\n${skippedList}\n`);

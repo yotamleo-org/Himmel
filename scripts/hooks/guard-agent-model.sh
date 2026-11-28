@@ -122,6 +122,10 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
        | select(length >= $min and norm != "" and (norm as $n | $ph | any(. == $n) | not))] as $tgood
     | ([$p.default_sonnet_agent_types | arrays[] | strings | ascii_downcase] | any(. == $t)) as $dflt
     | ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) as $isj
+    | ($t | test("(^|:)closure-writer$")) as $isclw
+    | ($t | test("(^|:)closure-critic$")) as $iscc
+    | ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) as $msonnet
+    | ($m | test("^(claude-)?opus(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) as $mopus
     | ($ti.description | s) as $desc
     | ($isj and (([$ti.prompt | s | split("\n")[] | select(critic_line)] | length > 0)
        or ($desc | critic_desc))) as $iscrit
@@ -136,6 +140,8 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
     | (if $tool != "Agent" then "allow"
        elif $iscrit then "critic"
        elif $m == "" then "allow"
+       elif $isclw and ($msonnet | not) then "clwdeny"
+       elif $iscc and ($msonnet | not) then (if $mopus and $status == "ok" then "ccrescue" else "ccdeny" end)
        elif ($pats | any(. as $r | $m | test($r))) then "blocked"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($dj | length) > 0
             and ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) then "delta"
@@ -174,6 +180,11 @@ if [ "$kind" = "warn" ] || [ "$kind" = "allow" ]; then
     exit 0
 fi
 
+if [ "$kind" = "ccrescue" ]; then
+    printf 'agent-model-escalation: closure-critic on %s allowed by ESCALATION reason: %s\n' "$model" "$reason" >&2
+    exit 0
+fi
+
 if [ "$kind" = "delta" ]; then
     printf 'agent-model-delta-judge: judge on %s allowed by a DELTA-JUDGE declaration for head %s\n' "$model" "$reason" >&2
     jb_context
@@ -182,6 +193,17 @@ fi
 
 if [ "$kind" = "tierdeny" ]; then
     deny_msg="agent-model-deny: a '${model}' dispatch of a general-purpose or untyped helper with no usable TIER: line. These helpers default to Sonnet 5.5: re-dispatch with model: sonnet (raise effort before tier). For ONE genuinely hard call keep the model and add a prompt line 'TIER: <reason>' (or 'ESCALATION: <reason>') with a real reason (docs/handover/running-a-chief.md, helper table). Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+elif [ "$kind" = "clwdeny" ]; then
+    deny_msg="agent-model-deny: a closure-writer dispatch on '${model}'. The closure-writer is pinned to Sonnet (operator decision 1613 R6) and no marker rescues another model: re-dispatch with model: sonnet. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+elif [ "$kind" = "ccdeny" ]; then
+    if [ "$status" = "ok" ]; then
+        ccwhy="whose ESCALATION: line is usable but cannot rescue it (the rescue is for an Opus model only, so another reason will not help)"
+        ccadvice="re-dispatch with model: sonnet"
+    else
+        ccwhy="with no usable ESCALATION: line"
+        ccadvice="re-dispatch with model: sonnet. For ONE genuinely hard call on Opus add a prompt line of its own 'ESCALATION: <reason>' with a real reason, not empty and not a placeholder such as 'test' or 'n/a'; no marker rescues haiku or fable here"
+    fi
+    deny_msg="agent-model-deny: a closure-critic dispatch on '${model}' ${ccwhy}. The closure-critic runs on Sonnet at high effort (operator decision 1606): ${ccadvice}. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 else
     case "$kind" in
         critic) what="a spec or plan critic round or closure check sent as a judge agent" ;;

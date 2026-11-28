@@ -59,7 +59,7 @@ cat > "$W/ver-behind" <<'EOF2'
     component      state    installed   available   note
     himmel         current  v1          v1
     luna_template  behind   v0.4.71     v0.4.73
-    codex          behind   0.162.1     0.163.0     run /himmel-update to upgrade
+    codex          behind   0.162.1     0.163.0     run /himmel-ops:himmel-update to upgrade
     2 behind, 0 undetermined.
 EOF2
 : > "$W/dry-clean"
@@ -517,7 +517,7 @@ cat > "$W/ver-heal-behind" <<'EOF2'
     plugins        behind   1/2         2 declared  version drift: a
     jira_cli       behind   built       source
     hermes         behind   abc1234     def5678
-    codex          behind   0.162.1     0.163.0     run /himmel-update to upgrade
+    codex          behind   0.162.1     0.163.0     run /himmel-ops:himmel-update to upgrade
     4 behind, 0 undetermined.
 EOF2
 cat > "$W/update-heal" <<'EOF2'

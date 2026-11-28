@@ -144,11 +144,11 @@ else
 fi
 
 # ─── Test 1: --check, behind=2 ───────────────────────────────────────────────
-echo "Test 1: --check behind=2 → reports count + /himmel-update"
+echo "Test 1: --check behind=2 → reports count + /himmel-ops:himmel-update"
 make_repo_behind 2
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=2: behind count reported" "behind:   2" "$out"
-assert_contains "behind=2: points at /himmel-update" "/himmel-update" "$out"
+assert_contains "behind=2: points at /himmel-ops:himmel-update" "/himmel-ops:himmel-update" "$out"
 assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.sh" "$out"
 
 # ─── Test 2: --check, behind=0 ───────────────────────────────────────────────

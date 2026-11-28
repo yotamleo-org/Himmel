@@ -15,4 +15,4 @@ bash scripts/worktree.sh $ARGUMENTS
 
 After the OK line, switch in (`cd <printed-path>`), do work, commit, push, open PR.
 
-For the combined prune + create flow, use `/clean_garden <branch>`. For prune-only, use `/clean`.
+For the combined prune + create flow, use `/clean_garden <branch>`. For prune-only, ask the operator to run `/clean`.

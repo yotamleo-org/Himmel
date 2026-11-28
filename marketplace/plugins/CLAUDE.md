@@ -26,7 +26,7 @@ marketplace (`obsidian@obsidian-skills`).
   the `skill-creator` / `plugin-dev` skills rather than hand-rolling.
 - **Declaring a plugin ≠ installing it.** Adding an entry to
   `marketplace/.claude-plugin/marketplace.json` installs it on NO machine —
-  `/himmel-update`'s `marketplace update` only re-syncs *already-installed*
+  `/himmel-ops:himmel-update`'s `marketplace update` only re-syncs *already-installed*
   plugins. So when you ship a new (or newly-vendored) plugin: also
   `claude plugin install <name>@himmel`, and if it was previously installed
   from an external marketplace, migrate it off that source so its `autoUpdate`
@@ -38,13 +38,10 @@ marketplace (`obsidian@obsidian-skills`).
   `scripts/jira/` deps, so raw `bun test` here starts RED ("Cannot find module
   '@modelcontextprotocol/sdk/…'") and masks real regressions; the helper
   `bun install`s first so the baseline is GREEN.
-- **A command mirrored in both `.claude/commands/<name>.md` and a plugin's
-  `commands/<name>.md` (himmel-ops' `himmel-update.md` /
-  `himmel-update-all.md` — kept in both places on purpose: the
-  project copy is the bootstrap path when the plugin isn't installed yet, the
-  plugin copy is what makes it reachable from any cwd) needs BOTH edited
-  together.** They drifted once when only the project copy kept
-  getting updated — diff the two before committing a change to either.
+- **Never mirror a plugin command in `.claude/commands/`.** A project copy of
+  himmel-ops' `himmel-update` drifted from the plugin copy once, so it was
+  removed. Before `himmel-ops` is installed, the bootstrap path is
+  `bash scripts/himmel-update.sh`, the same engine the plugin command runs.
 
 ## Reference
 - Tooling catalog (what each plugin does):

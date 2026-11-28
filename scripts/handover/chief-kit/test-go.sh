@@ -34,6 +34,7 @@ NOWHERE32="$tmp/nowhere32"; DECOY32="$tmp/decoy32"; ROOT32="$tmp/root32"; D33="$
 # go.sh mints its GO key under $HOME/.config/himmel — keep it off
 # the operator's real key.
 export HOME="$tmp/home"; mkdir -p "$HOME"
+export HIMMELCTL_CACHE_DIR="$tmp/launch-cache"
 
 # go.sh now resolves this repo's nwo via `gh repo view` to bind
 # the GO mac. A gh stub on PATH keeps every call below hermetic (no real
@@ -467,6 +468,9 @@ verdict "$ROOT15" J7 "**GO.**" second
 t15 "a second judge file is unparsed" J7
 mkdir -p "$ROOT15/$VSCOPE/verdicts/J8"
 t15 "an empty verdict dir" J8
+verdict "$ROOT15/lane" lane-pr83 "**GO** for head \`$SHA\`." lane
+t15 "a lane GO alone is not merge trust (I8)" lane-pr83
+contains "3832: a lane GO alone: no verdict rules GO" "$out" "rules **GO**"
 verdict "$ROOT15" "judge:J9" "**GO** for head \`$SHA\`."
 t15 "an id that is not a qid path segment" "judge:J9"
 # any judge's NO-GO for this PR at the head vetoes every trust GO
