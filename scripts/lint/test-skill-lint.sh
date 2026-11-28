@@ -874,6 +874,7 @@ M4_HITS=""
 for _m in $M4_ALL; do
     _ls=0
     case "$M4_LINESTART" in *" $_m "*) _ls=1 ;; esac
+    [ -r "$REPO_ROOT/$_m" ] || { M4_HITS="$M4_HITS missing:$_m"; continue; }
     M4_HITS="$M4_HITS$(m4_scan "$REPO_ROOT/$_m" "$_ls")"
 done
 if [ -z "$M4_HITS" ]; then pass "M4 control: no run step in the unattended and chief files names one of the $(printf '%s' "$M4_MEMBERS" | wc -w | tr -d ' ') manual-only commands"; else fail "M4 control: a run step names a manual-only command:" "$M4_HITS"; fi
