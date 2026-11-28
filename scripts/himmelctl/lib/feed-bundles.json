@@ -41,7 +41,7 @@
         "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue",
         "doctor:C85-self-heartbeat", "doctor:C86-morning-report",
         "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet",
-        "doctor:C107-unsigned-ready", "doctor:C108-build-unsigned"
+        "doctor:C119-unsigned-ready", "doctor:C120-build-unsigned"
       ]
     },
     {
