@@ -44,7 +44,7 @@ mkleg N7 "- 03:00 LIVE — started" "$(q "${SUCC}2" "$PRED")"
 mkleg N8 "- 03:00 LIVE — started" "$(q "$SUCC" "$PRED")"
 
 # shellcheck disable=SC2016  # the backticks are literal markers in the Live state
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N2:Y-N2-bb:lockB:12`\n\n## Results\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N2:Y-N2-bb:lockB:12`\n\n## Results\n' > "$CDOC"
 cat > "$MAN" <<EOF
 {"schema": 1, "workers": [
  {"doc": "$WORK/N1.md", "label": "N1", "lane": "native"},
@@ -70,7 +70,7 @@ has "relayed is still incomplete" "$out" "INCOMPLETE 1/2"
 one() { # <label> -> prints the tracker output for a chief holding just that worker
     local l="$1"
     # shellcheck disable=SC2016
-    printf '# chief\n\n## Live state\nlegs: `%s:Y-%s-aa:lockA:11`\n' "$l" "$l" > "$CDOC"
+    printf '# chief\n\n## Live state\nworkers: `%s:Y-%s-aa:lockA:11`\n' "$l" "$l" > "$CDOC"
     printf '{"schema": 1, "workers": [{"doc": "%s/%s.md", "label": "%s", "lane": "native"}]}\n' "$WORK" "$l" "$l" > "$MAN"
     run "${@:2}"
 }
@@ -107,7 +107,7 @@ has "a quote-back under Chief Rulings (claudex) is quoted-back" "$(one N13)" "N1
 # shellcheck disable=SC2016
 printf '# worker\n\n> - **Token and console:** your RETASK token is `Z-N14-cc`; your chief is **`%s`** (the only session)\n\n## Results (newest at the bottom)\n\n- 03:00 LIVE — started\n' "$SUCC" > "$WORK/N14.md"
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N14:Z-N14-cc:lockC:13`\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N14:Z-N14-cc:lockC:13`\n' > "$CDOC"
 printf '{"schema": 1, "workers": [{"doc": "%s/N1.md", "label": "N1", "lane": "native"}, {"doc": "%s/N14.md", "label": "N14", "lane": "native"}]}\n' "$WORK" "$WORK" > "$MAN"
 out="$(run)"; rc=$?
 has "a worker the successor dispatched is skipped, not missing" "$out" "N14 own"
@@ -117,7 +117,7 @@ has "and the tally counts inherited workers only" "$out" "COMPLETE 1/1"
 
 # a complete set prints the LIVE line, once, print only
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`\n' > "$CDOC"
 cat > "$MAN" <<EOF
 {"schema": 1, "workers": [
  {"doc": "$WORK/N1.md", "label": "N1", "lane": "native"},
@@ -138,7 +138,7 @@ eq "and the manifest is untouched too" "$(cksum < "$MAN")" "$man_before"
 # could break the quoted message is a usage error
 SPD="$WORK/sp ace"; mkdir -p "$SPD"
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11`\n' > "$SPD/c.md"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11`\n' > "$SPD/c.md"
 printf '{"schema": 1, "workers": [{"doc": "%s/N1.md", "label": "N1", "lane": "native"}]}\n' "$WORK" > "$SPD/c.fleet.json"
 out="$(bash "$SUT" "$SPD/c.md" --successor "$SUCC" 2>&1)"
 has "a doc path with a space is escaped in the printed command" "$out" 'append-results.sh '"$WORK"'/sp\ ace/c.md '
@@ -147,7 +147,7 @@ eq "a successor with shell metacharacters is a usage error (rc 2)" "$rc" 2
 
 # a malformed worker entry beside a valid quoted-back worker must not read COMPLETE
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N8:Y-N8` junk\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N8:Y-N8` junk\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "a malformed workers entry beside a valid one is not complete (rc 1)" "$rc" 1
 lacks "and prints no LIVE line for it" "$out" "append-results.sh"
@@ -156,13 +156,13 @@ has "and names the malformed entry" "$out" "malformed"
 # A real chief doc glued `queue: none` onto the workers: line and the next
 # line is `last GO:`. Prose after the spans is tolerated, a field line is never a worker.
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`queue: none\nlast GO: `2846:1874de54:x:y` (BC)\nacked: none\n\n## Results\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`queue: none\nlast GO: `2846:1874de54:x:y` (BC)\nacked: none\n\n## Results\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "trailing prose glued after the spans is not malformed: complete (rc 0)" "$rc" 0
 has "and both workers are read from the spans" "$out" "COMPLETE 2/2"
 lacks "and the queue: text is not reported as a malformed entry" "$out" "malformed"
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` (note: held) `N8:Y-N8-bb:lockB:12`\nqueue: `Q:a:b:c`\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` (note: held) `N8:Y-N8-bb:lockB:12`\nqueue: `Q:a:b:c`\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "prose between spans is tolerated and a later field line's span is not a worker (rc 0)" "$rc" 0
 has "2 workers, not 3" "$out" "COMPLETE 2/2"
@@ -170,7 +170,7 @@ has "2 workers, not 3" "$out" "COMPLETE 2/2"
 # an un-backticked four-field entry is a malformed entry, never prose: the worker would vanish
 # from the set and the tally would read complete without its quote-back
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` N2:Y-N2-bb:lockB:12\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` N2:Y-N2-bb:lockB:12\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "a bare four-field entry beside a valid one is not complete (rc 1)" "$rc" 1
 lacks "and prints no LIVE line for a bare entry" "$out" "append-results.sh"
@@ -178,7 +178,7 @@ has "and names it as malformed" "$out" "malformed"
 
 # quoted tick fields and bare worker names are prose, not malformed entries
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` (tick said `procs:2`, `livestate=DRIFT:N8`, see `N8`) `N8:Y-N8-bb:lockB:12`\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` (tick said `procs:2`, `livestate=DRIFT:N8`, see `N8`) `N8:Y-N8-bb:lockB:12`\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "quoted tick fields and a bare label are prose (rc 0)" "$rc" 0
 has "and the two real entries are the set" "$out" "COMPLETE 2/2"
@@ -188,7 +188,7 @@ has "and the two real entries are the set" "$out" "COMPLETE 2/2"
 cp "$MAN" "$MAN.keep"
 printf '{"schema": 1, "workers": [{"doc": "%s/N1.md", "label": "N1", "lane": "native"}, {"doc": "%s/N2.md", "label": "N2", "lane": "native"}]}\n' "$WORK" "$WORK" > "$MAN"
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11`\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11`\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "a manifest worker absent from the workers: line keeps the set incomplete (rc 1)" "$rc" 1
 has "and names the absent worker as waiting" "$out" "waiting on: N2"
@@ -196,7 +196,7 @@ has "and names the absent worker as waiting" "$out" "waiting on: N2"
 # a duplicated span counts its worker once
 printf '{"schema": 1, "workers": [{"doc": "%s/N1.md", "label": "N1", "lane": "native"}]}\n' "$WORK" > "$MAN"
 # shellcheck disable=SC2016
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N1:Y-N1-aa:lockA:11`\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N1:Y-N1-aa:lockA:11`\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "a duplicated span is one worker (rc 0)" "$rc" 0
 has "and it reads COMPLETE 1/1" "$out" "COMPLETE 1/1"
@@ -210,7 +210,7 @@ has "and says the manifest is unreadable" "$out" "unreadable"
 mv "$MAN.keep" "$MAN"
 
 # no workers at all is not a complete set
-printf '# chief\n\n## Live state\nlegs:\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers:\n' > "$CDOC"
 out="$(run)"; rc=$?
 eq "an empty Live-state worker set is not complete (rc 1)" "$rc" 1
 lacks "and prints no LIVE line" "$out" "append-results.sh"
@@ -228,20 +228,13 @@ twin() { # <live line key> <manifest array key>: a chief holding N1 and N8, both
     printf '# chief\n\n## Live state\n%s: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`\n\n## Results\n' "$1" > "$CDOC"
     printf '{"schema": 1, "%s": [{"doc": "%s/N1.md", "label": "N1", "lane": "native"}, {"doc": "%s/N8.md", "label": "N8", "lane": "native"}]}\n' "$2" "$WORK" "$WORK" > "$MAN"
 }
-twin legs legs; old_out="$(run)"; old_rc=$?
 twin workers workers; new_out="$(run)"; new_rc=$?
-eq "an old legs: doc over a legs manifest reads complete (rc 0)" "$old_rc" 0
 eq "a workers: doc over a workers manifest reads complete (rc 0)" "$new_rc" 0
 has "the workers twin reads both workers" "$new_out" "COMPLETE 2/2"
-eq "the old doc and its workers twin print the same" "$old_out" "$new_out"
-twin legs workers; out="$(run)"
-eq "an old legs: doc over a workers manifest prints the same" "$out" "$new_out"
-twin workers legs; out="$(run)"
-eq "a workers: doc over an old legs manifest prints the same" "$out" "$new_out"
 # shellcheck disable=SC2016
 printf '# chief\n\n## Live state\nlegs: `N2:Y-N2-aa:lockA:11`\nworkers: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`\n\n## Results\n' > "$CDOC"
 out="$(run)"
-has "a doc with both lines reads the workers: one (it wins)" "$out" "COMPLETE 2/2"
+has "a doc with both lines reads the workers: one" "$out" "COMPLETE 2/2"
 lacks "and never the legs: one" "$out" "N2"
 twin legs legs; out="$(run)"; rc=$?
 eq "an old legs: doc is not read as complete (rc 1)" "$rc" 1
@@ -526,7 +519,7 @@ has "a failed lock sweep keeps a no-row worker missing, not closed" "$out" "N9 m
 eq "and the set stays incomplete (rc 1)" "$rc" 1
 
 # shellcheck disable=SC2016  # the backticks are literal markers in the Live state
-printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N2:Y-N2-bb:lockB:12`\n\n## Results\n' > "$CDOC"
+printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N2:Y-N2-bb:lockB:12`\n\n## Results\n' > "$CDOC"
 printf '{"schema":1,"workers":[]}\n' > "$MAN"
 printf '{"schema":1,"workers":[{"doc":"%s/N1.md","label":"N1","lane":"native"},{"doc":"%s/N2.md","label":"N2","lane":"native"}]}\n' "$WORK" "$WORK" > "${MAN%.json}.moved.json"
 out="$(run)"

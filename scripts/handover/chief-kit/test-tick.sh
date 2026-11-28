@@ -59,7 +59,7 @@ idle_held_cases() (
     idle1="$(bash "$SUT")"
     contains 'held lock with no activity past 45 minutes reports IDLE-HELD' "$idle1" 'workers=N61:IDLE-HELD'
     # shellcheck disable=SC2016  # backticks delimit literal Live-state entries
-    printf '%s\n' '# chief' '## Live state' 'legs: `N61:TEST-N61-ab:lock:101`' > "$W/handover/idle-chief.md"
+    printf '%s\n' '# chief' '## Live state' 'workers: `N61:TEST-N61-ab:lock:101`' > "$W/handover/idle-chief.md"
     out="$(DOC="$W/handover/idle-chief.md" bash "$SUT")"
     contains 'IDLE-HELD still counts as held in the chief live state' "$out" 'livestate=ok'
     contains 'IDLE-HELD still counts its live worker process' "$out" 'procs=1'
@@ -631,7 +631,7 @@ fi
 fm="$W/handover/chief.fleet.json"
 fm_n61="$W/handover/HIMMEL-111-legN61.md"
 fm_n65="$W/handover/HIMMEL-222-legN65.md"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N65"}]}\n' "$fm_n61" "$fm_n65" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N65"}]}\n' "$fm_n61" "$fm_n65" > "$fm"
 from_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"; from_rc=$?
 argv_out="$(WORKERS='' bash "$SUT" --workers "$fm_n61 $fm_n65")"; argv_rc=$?
 if [ "$from_rc" -eq 0 ] && [ "$argv_rc" -eq 0 ] && [ "$from_out" = "$argv_out" ]; then
@@ -642,7 +642,7 @@ fi
 contains '--workers-from resolves every manifest worker' "$from_out" ' workers=N61:FRESH,N65:FREE '
 # The manifest is re-read on every run: editing it between two samples changes
 # the judged worker set with the same argv -- no waiter restart.
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61"}]}\n' "$fm_n61" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"}]}\n' "$fm_n61" > "$fm"
 contains 'a manifest edit between two runs changes workers= with the same argv' \
     "$(WORKERS='' bash "$SUT" --workers-from "$fm")" ' workers=N61:FRESH '
 # A worker on both --workers and the manifest is judged once, not twice.
@@ -675,7 +675,7 @@ rm -f "$fm"
 # unstamped marker; tails= is pinned here so it cannot regress.)
 lk_doc="$W/handover/HIMMEL-4869-N90-pilot.md"
 printf '%s\n' '# pilot row' '- LIVE — working' > "$lk_doc"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61","lane":"native"},{"doc":"%s","label":"N90","lane":"deepseek","lockless":true}]}\n' "$fm_n61" "$lk_doc" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","lane":"native"},{"doc":"%s","label":"N90","lane":"deepseek","lockless":true}]}\n' "$fm_n61" "$lk_doc" > "$fm"
 lk_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"
 contains 'a lockless row reads NOLOCK, never FREE' "$lk_out" ' workers=N61:FRESH,N90:NOLOCK '
 contains 'a lockless row is judged by its tail marker' "$lk_out" ' tails=N61:LIVE,N90:LIVE '
@@ -684,7 +684,7 @@ lk_out2="$(WORKERS='' bash "$SUT" --workers-from "$fm")"
 contains 'an unstamped WRAPPED on a lockless row changes tails=' "$lk_out2" ' tails=N61:LIVE,N90:WRAPPED '
 contains 'a wrapped lockless row stays NOLOCK, not FREE or WRAPPED-lock' "$lk_out2" ' workers=N61:FRESH,N90:NOLOCK '
 # A manifest row with no lockless key keeps its FREE verdict.
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N90","lane":"deepseek"}]}\n' "$fm_n61" "$lk_doc" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"N90","lane":"deepseek"}]}\n' "$fm_n61" "$lk_doc" > "$fm"
 contains 'a row without the lockless key is still judged by its lock' "$(WORKERS='' bash "$SUT" --workers-from "$fm")" ' workers=N61:FRESH,N90:WRAPPED '
 rm -f "$fm" "$lk_doc"
 
@@ -694,16 +694,16 @@ md_lreal="${md_real##*/}"; md_lreal="${md_lreal%.md}"
 md_lgone="$md_lreal-RESUME"
 md_lclosed="HIMMEL-10258-BH4a-closed-2026-11-23"
 printf '%s\n' '# BL1a' '- READY 5793 GREEN' > "$md_real"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"BL1a"}]}\n' "$fm_n61" "$md_gone" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"BL1a"}]}\n' "$fm_n61" "$md_gone" > "$fm"
 md_out="$(WORKERS='' bash "$SUT" --workers-from "$fm" 2>/dev/null)"
 contains '(10901) a manifest row naming a missing doc is named in workerdoc=' "$md_out" " workerdoc=MISSING:$md_lgone "
 contains '(10901) the missing row keeps its tails= token' "$md_out" " tails=N61:LIVE,$md_lgone:? "
 contains '(10901) --verbose names the missing worker doc' \
     "$(WORKERS='' bash "$SUT" --workers-from "$fm" --verbose 2>/dev/null)" "worker-session docs: MISSING:$md_lgone"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"BL1a"},{"doc":"%s","label":"BH4a"}]}\n' \
+printf '{"schema":1,"workers":[{"doc":"%s","label":"BL1a"},{"doc":"%s","label":"BH4a"}]}\n' \
     "$md_gone" "$W/handover/$md_lclosed.md" > "$fm"
 contains '(10901) every missing row is named' "$(WORKERS='' bash "$SUT" --workers-from "$fm" 2>/dev/null)" " workerdoc=MISSING:$md_lgone,$md_lclosed "
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"BL1a"}]}\n' "$fm_n61" "$md_real" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N61"},{"doc":"%s","label":"BL1a"}]}\n' "$fm_n61" "$md_real" > "$fm"
 md_ok="$(WORKERS='' bash "$SUT" --workers-from "$fm")"
 contains '(10901) control: the row whose doc exists is judged by its tail' "$md_ok" " tails=N61:LIVE,$md_lreal:READY "
 not_contains '(10901) control: a manifest whose docs all exist prints no workerdoc=' "$md_ok" ' workerdoc='
@@ -720,7 +720,7 @@ rm -f "$fm" "$md_real"
 # assertions.
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N61:nonce-ok:tok-ok:111`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N61:nonce-ok:tok-ok:111`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 ok_out="$(bash "$SUT")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass 'livestate=ok run exits 0'; else fail "livestate=ok run exits 0 (rc=$rc)"; fi
@@ -731,14 +731,14 @@ contains 'Live state agreeing with held locks reports ok' "$ok_out" 'livestate=o
 # workers, sorted, not N65 alone.
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N65:nonce-stale:tok-stale:222`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N65:nonce-stale:tok-stale:222`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 named_not_held_out="$(bash "$SUT")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass 'livestate=DRIFT (named, not held) run exits 0'; else fail "livestate=DRIFT (named, not held) run exits 0 (rc=$rc)"; fi
 contains 'Live state naming a worker with no held lock is DRIFT' "$named_not_held_out" 'livestate=DRIFT:N61,N65'
 
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: none' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: none' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 held_not_named_out="$(bash "$SUT")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass 'livestate=DRIFT (held, not named) run exits 0'; else fail "livestate=DRIFT (held, not named) run exits 0 (rc=$rc)"; fi
@@ -760,7 +760,7 @@ kdoc="$W/handover/HIMMEL-nextleg-2026-09-20K-chief.md"
 n61doc="$W/handover/HIMMEL-111-legN61.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# K' '' '## Live state' '' \
-    'legs: `N61:J-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
+    'workers: `N61:J-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
 unconfirmed_out="$(DOC="$kdoc" bash "$SUT")"; rc=$?
 if [ "$rc" -eq 0 ]; then pass 'nonces=UNCONFIRMED run exits 0'; else fail "nonces=UNCONFIRMED run exits 0 (rc=$rc)"; fi
 contains 'a held worker on the predecessor J prefix with no acceptance bullet is UNCONFIRMED under chief K' "$unconfirmed_out" 'nonces=UNCONFIRMED:N61'
@@ -837,7 +837,7 @@ printf '%s\n' '# worker' '- LIVE — working' > "$n61doc"
 
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# K' '' '## Live state' '' \
-    'legs: `N61:K-N61-9f8e7d:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
+    'workers: `N61:K-N61-9f8e7d:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
 rotated_out="$(DOC="$kdoc" bash "$SUT")"
 not_contains 'a held worker rotated onto the K prefix omits healthy nonces=' "$rotated_out" 'nonces='
 case "$rotated_out" in
@@ -847,20 +847,20 @@ esac
 
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# K' '' '## Live state' '' \
-    'legs: `N61:K-N61-9f8e7d:tok-61:111`, `N65:J-N65-aa11bb:tok-65:222`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
+    'workers: `N61:K-N61-9f8e7d:tok-61:111`, `N65:J-N65-aa11bb:tok-65:222`' 'queue: none' 'last GO: none' 'acked: none' > "$kdoc"
 not_contains 'a wrapped (FREE-lock) worker on an old prefix is not flagged -- nothing to rotate' "$(DOC="$kdoc" bash "$SUT")" 'nonces='
 
 # `AA` must not read as a prefix of `A`: the boundary is the dash.
 aadoc="$W/handover/HIMMEL-nextleg-2026-09-20AA-chief.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# AA' '' '## Live state' '' \
-    'legs: `N61:A-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$aadoc"
+    'workers: `N61:A-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$aadoc"
 contains 'letter A is not letter AA (prefix boundary is the dash)' "$(DOC="$aadoc" bash "$SUT")" 'nonces=UNCONFIRMED:N61'
 
 # A doc whose name carries no chief letter cannot be judged: unknown, never a guess.
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N61:J-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$W/handover/chief.md"
+    'workers: `N61:J-N61-0a1b2c:tok-61:111`' 'queue: none' 'last GO: none' 'acked: none' > "$W/handover/chief.md"
 contains 'a chief doc name with no parseable letter reads nonces=unknown' "$(bash "$SUT")" 'nonces=unknown'
 
 rm -f "$W/handover/chief.md" "$kdoc" "$aadoc"
@@ -1081,7 +1081,7 @@ printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-3144-N1-chie
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-3143-N2-merge-jira-optin.md"
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N1:nonce1:tok1:110`, `N2:nonce2:tok2:111`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N1:nonce1:tok1:110`, `N2:nonce2:tok2:111`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 conv_out="$(PATH="$W/bin-conv:$PATH" bash "$SUT" --workers "$KP-3144-N1-chief-idle-guard $KP-3143-N2-merge-jira-optin")"
 contains 'a current-convention worker label resolves to N<k>' "$conv_out" 'workers=N1:FRESH,N2:FRESH'
@@ -1304,7 +1304,7 @@ t3277() { PATH="$W/bin-3277:$PATH" bash "$SUT" --workers "$1"; }
 
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 o3277="$(t3277 "$l191 $l192")"
 contains 'a template-pattern doc and a canonical doc both resolve to N<k>' "$o3277" 'workers=N191:FRESH,N192:FRESH'
@@ -1323,7 +1323,7 @@ contains 'each doc counts only its own session' "$(t3277 "$l192")" 'procs=1'
 printf '%s\n' '# worker' '- LIVE — working' > "$W/handover/HIMMEL-9-odd-name-2026-09-20-RESUME.md"
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `'"$KP"'-9-odd-name-2026-09-20-RESUME:n:t:1` (odd doc, see `'"$KP"'-9-odd-name`)' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `'"$KP"'-9-odd-name-2026-09-20-RESUME:n:t:1` (odd doc, see `'"$KP"'-9-odd-name`)' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 contains 'a hyphenated label span parses, trailing backticked prose and all' "$(t3277 "$KP-9-odd-name-2026-09-20-RESUME")" 'livestate=ok'
 
@@ -1332,13 +1332,13 @@ contains 'a hyphenated label span parses, trailing backticked prose and all' "$(
 # not DRIFT -- the tick has no lock for it. The fix must not make the check unable to fire.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 contains 'a genuinely stale Live state still reports DRIFT' "$(t3277 "$l191 $l192")" 'livestate=DRIFT:N192 '
 contains 'a Live-state worker the arm omits reads workerset=unarmed, not DRIFT' "$(t3277 "$l191 $l192")" 'workerset=STALE:unarmed=N199'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `HIMMEL-9-odd-name-2026-09-20-RESUME:n:t:1`, `HIMMEL-8-gone-2026-09-20-RESUME:n:t:2`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `HIMMEL-9-odd-name-2026-09-20-RESUME:n:t:1`, `HIMMEL-8-gone-2026-09-20-RESUME:n:t:2`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 # The stale worker is ARMED here: a
 # doc with no lock, so its lock is gone while Live state still names it.
@@ -1352,7 +1352,7 @@ contains 'a stale hyphenated label is still DRIFT, not silently dropped' "$(t327
 # tick.sh, first fixture below: livestate=DRIFT:workers on two real, held workers).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (each entry is `<worker>:<nonce>:<lock-token>:<pid>`; the `legs:` key, see `'"$KP"'-9`, and `see: this` are prose)' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (each entry is `<worker>:<nonce>:<lock-token>:<pid>`; the `legs:` key, see `'"$KP"'-9`, and `see: this` are prose)' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 o3280="$(t3277 "$l191 $l192")"
 contains 'a backticked non-entry token on the legs: line is not a phantom worker' "$o3280" 'livestate=ok'
@@ -1367,7 +1367,7 @@ esac
 # mention with no colon. Pre-fix, `procs:2` read as a phantom worker "procs".
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (last tick `procs:2`, `bank:5h30`, was `livestate=DRIFT:N192`; `N191` reported LIVE)' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (last tick `procs:2`, `bank:5h30`, was `livestate=DRIFT:N192`; `N191` reported LIVE)' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 q3280="$(t3277 "$l191 $l192")"
 contains 'quoted tick fields on the legs: line are prose, not entries' "$q3280" 'livestate=ok'
@@ -1380,7 +1380,7 @@ esac
 # the drift names the stale workers only -- no `legs` phantom among them.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N199:J-N199-aaaaaa:tok-199:1` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 contains 'a stale Live state with prose on the line is DRIFT naming only real workers' "$(t3277 "$l191 $l192")" 'livestate=DRIFT:N192 '
 contains 'the unarmed worker is named, with no phantom worker beside it' "$(t3277 "$l191 $l192")" 'workerset=STALE:unarmed=N199'
@@ -1390,7 +1390,7 @@ contains 'the unarmed worker is named, with no phantom worker beside it' "$(t327
 # way). Reported by label only -- the span carries a nonce and a lock token.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191`, `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191`, `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 m3280="$(t3277 "$l191 $l192")"
 contains 'a 3-field span reads MALFORMED naming its worker' "$m3280" 'livestate=MALFORMED:N191 '
@@ -1413,7 +1413,7 @@ done
 # double-reported as a held-but-unnamed DRIFT.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N191:J-N191-0a1b2c:tok-191`, `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 contains 'a malformed span and a stale worker both surface' "$(t3277 "$l191 $l192")" 'livestate=MALFORMED:N191;DRIFT:N192 '
 
@@ -1434,29 +1434,29 @@ wrap_case() {  # wrap_case <desc> <expected livestate=...> <chief doc line>...
 }
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a second legs: line is read' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`' \
-    'legs: `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none'
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
+    'workers: `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'an indented continuation line is read' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
     '  `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'an unindented continuation line is read' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`,' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`,' \
     '`N192:J-N192-3d4e5f:tok-192:121` (wrapped by hand)' 'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a wrapped block ended by a blank line is read' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
     '  `N192:J-N192-3d4e5f:tok-192:121`' '' 'queue: none' 'last GO: none' 'acked: none'
 # A wrapped span is judged like any other: malformed reads MALFORMED (by label),
 # a worker named but not held reads DRIFT.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a malformed span on a continuation line reads MALFORMED' 'livestate=MALFORMED:N192 ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
     '  `N192:J-N192-3d4e5f:tok-192`' 'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a worker on a continuation line the arm omits reads workerset=unarmed' 'workerset=STALE:unarmed=N199' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
     '  `N199:J-N199-aaaaaa:tok-199:1`' 'queue: none' 'last GO: none' 'acked: none'
 # The block has an END, and that end reads loudly, not silently: a held worker whose
 # span sits past the blank line (a per-worker detail bullet) or on another field's
@@ -1464,11 +1464,11 @@ wrap_case 'a worker on a continuation line the arm omits reads workerset=unarmed
 # never in the workers block.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a span after the blank line is not an entry (detail bullets may quote one)' 'livestate=DRIFT:N192 ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`' '' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`' '' \
     '- N192 detail: `N192:J-N192-3d4e5f:tok-192:121`' 'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a span on the next field: line is not an entry' 'livestate=DRIFT:N192 ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
     'queue: HIMMEL-1 (`N192:J-N192-3d4e5f:tok-192:121`)' 'last GO: none' 'acked: none'
 # A bullet written IMMEDIATELY under the legs: line (no blank between) ends the
 # block at the list marker, so its backtick spans never reach the classifier.
@@ -1478,7 +1478,7 @@ wrap_case 'a span on the next field: line is not an entry' 'livestate=DRIFT:N192
 # itself is pinned in the cases below).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'prose bullets directly under legs: (no blank line) are not entries or MALFORMED' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
     '- **N192** BLOCKED — see `stuck-playbook.md:408`, `tick.sh:234`, worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`' \
     'queue: none' 'last GO: none' 'acked: none'
 # A successor stub as `chief.sh next` seeds it: the two-line preamble (its
@@ -1488,7 +1488,7 @@ wrap_case 'prose bullets directly under legs: (no blank line) are not entries or
 wrap_case 'a seeded stub with a decisions: pointer reads no MALFORMED' 'livestate=ok ' \
     '> **Authority-bearing state, not a summary.** One `<worker>:<nonce>:<lock-token>:<pid>` span per worker.' \
     '> Format and optional fields: `chief-sections/live-state.md`.' '' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120` `N192:J-N192-3d4e5f:tok-192:121`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120` `N192:J-N192-3d4e5f:tok-192:121`' \
     'queue: none' 'last GO: none' 'acked: none' 'board: none yet' 'tracker: none' \
     'decisions: specs/decisions/chief-decisions-2026-10-20.md (latest #91)'
 # --- a `<name>.md:<line>` cite ON the legs: line is prose. RED
@@ -1500,25 +1500,25 @@ wrap_case 'a seeded stub with a decisions: pointer reads no MALFORMED' 'livestat
 # the .md cite leaked.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a .md:line cite on the legs: line is prose, not a malformed worker' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `stuck-playbook.md:408`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `stuck-playbook.md:408`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a .sh:line cite on the legs: line is prose' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `tick.sh:234`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `tick.sh:234`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a worktree path and a bare sha on the legs: line are prose' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # A worker doc cited by its file name is the same shape (a stem that reduces to N<k>).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a worker-doc .md:line cite on the legs: line is prose' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `'"$KP"'-3273-N192-stop-queue-race-2026-09-20-RESUME.md:12`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (see `'"$KP"'-3273-N192-stop-queue-race-2026-09-20-RESUME.md:12`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # All four cite shapes together, one line -- a chief's real explanatory note.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'all four cite shapes together on the legs: line are prose' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (`stuck-playbook.md:408`, `tick.sh:234`, `.claude/worktrees/fix+himmel-3273-stop-queue-race`, `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (`stuck-playbook.md:408`, `tick.sh:234`, `.claude/worktrees/fix+himmel-3273-stop-queue-race`, `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # NEGATIVE CONTROL, and the point of the ticket: the real signal survives. A
 # truncated entry (three fields) under a real worker label still reads MALFORMED by
@@ -1526,29 +1526,29 @@ wrap_case 'all four cite shapes together on the legs: line are prose' 'livestate
 # positive by quieting the label test would read this `ok` (a worker that vanishes).
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a truncated entry under a real label still reads MALFORMED beside a .md cite' 'livestate=MALFORMED:N199 ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N199:O-N199-9a03e6f1:120` (see `stuck-playbook.md:408`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N199:O-N199-9a03e6f1:120` (see `stuck-playbook.md:408`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a truncated entry under a real label reads MALFORMED with no cite on the line' 'livestate=MALFORMED:N199 ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N199:O-N199-9a03e6f1:120`' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N199:O-N199-9a03e6f1:120`' \
     'queue: none' 'last GO: none' 'acked: none'
 # Every worker-label spelling that reads MALFORMED today still does, .md in the line or not.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a truncated entry under a lettered successor label still reads MALFORMED' 'livestate=MALFORMED:N38b ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N38b:O-N38b-9a03e6f1:120` (see `chief-template.md:105`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`, `N38b:O-N38b-9a03e6f1:120` (see `chief-template.md:105`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # Every list-marker spelling ends the block: a worker span in the bullet is not an
 # entry, so the held worker it names reads DRIFT (loud), never absent-and-quiet.
 for marker in '- ' '* ' '+ ' '1. ' '  - ' '> ' '# '; do
     # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
     wrap_case "a '$marker' line ends the block" 'livestate=DRIFT:N192 ' \
-        'legs: `N191:J-N191-0a1b2c:tok-191:120`' \
+        'workers: `N191:J-N191-0a1b2c:tok-191:120`' \
         "${marker}N192 detail: \`N192:J-N192-3d4e5f:tok-192:121\`" 'queue: none' 'last GO: none' 'acked: none'
 done
 # One-line behaviour is untouched: prose, MALFORMED and DRIFT read as they did before.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a one-line block with prose still reads ok' 'livestate=ok ' \
-    'legs: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none'
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (the `legs:` key)' 'queue: none' 'last GO: none' 'acked: none'
 
 # procs=/models= guard: a HELD worker that matches no census row cannot be told
 # apart from a filter that cannot match, so it must read unknown, never 0/none.
@@ -1656,7 +1656,7 @@ mk_pgrep_x "$W/bin-3293" 130 131 132 133
 t3293() { PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$1"; }
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N301:J-N301-0a1b2c:tok-301:130`, `N302:J-N302-3d4e5f:tok-302:131`, `N303:J-N303-6a7b8c:tok-303:132`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N301:J-N301-0a1b2c:tok-301:130`, `N302:J-N302-3d4e5f:tok-302:131`, `N303:J-N303-6a7b8c:tok-303:132`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 o3293="$(t3293 "$W/handover/$w3293.md $W/handover/$a3293.md")"
 contains 'a worker dispatched after the arm is not livestate=DRIFT' "$o3293" 'livestate=ok '
@@ -1676,7 +1676,7 @@ esac
 # that Live state still names (N300, wrapped), and a HELD worker Live state omits.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N300:J-N300-aaaaaa:tok-300:1`, `N302:J-N302-3d4e5f:tok-302:131`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N300:J-N300-aaaaaa:tok-300:1`, `N302:J-N302-3d4e5f:tok-302:131`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 d3293="$(t3293 "$W/handover/$w3293.md $W/handover/$a3293.md")"
 contains 'an armed wrapped worker Live state still names is DRIFT' "$d3293" 'livestate=DRIFT:N300,N301 '
@@ -1685,7 +1685,7 @@ contains 'a Live-state worker outside the arm is unarmed, not drift, beside real
 # lock: every Live-state worker is unarmed, none is drift, and every live worker surfaces.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N301:J-N301-0a1b2c:tok-301:130`, `N302:J-N302-3d4e5f:tok-302:131`, `N303:J-N303-6a7b8c:tok-303:132`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N301:J-N301-0a1b2c:tok-301:130`, `N302:J-N302-3d4e5f:tok-302:131`, `N303:J-N303-6a7b8c:tok-303:132`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 n3293="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers '')"
 contains 'no --workers: every Live-state worker is unarmed, none is DRIFT' "$n3293" 'livestate=ok '
@@ -1694,7 +1694,7 @@ contains 'no --workers: procs=unknown still surfaces the live workers' "$n3293" 
 # An arm that agrees with Live state reports workerset=ok; no Live state section is unknown.
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 printf '%s\n' '# chief' '' '## Live state' '' \
-    'legs: `N301:J-N301-0a1b2c:tok-301:130`' 'queue: none' 'last GO: none' 'acked: none' \
+    'workers: `N301:J-N301-0a1b2c:tok-301:130`' 'queue: none' 'last GO: none' 'acked: none' \
     > "$W/handover/chief.md"
 contains 'an arm that agrees with Live state reads workerset=ok' "$(t3293 "$W/handover/$a3293.md")" 'workerset=ok'
 contains 'an agreeing arm still surfaces the live workers outside it' "$(t3293 "$W/handover/$a3293.md")" 'procs=1,unwatched=N302+N303 '

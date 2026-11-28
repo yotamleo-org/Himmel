@@ -275,12 +275,12 @@ FLEET="$tmp/chief.fleet.json"
 write_fixtures() {
     {
         # shellcheck disable=SC2016  # the backticks are the Live state entry's literal markers
-        printf '# chief\n\n## Live state\n\nlegs: `N1:CS-N1-tok1:lock:1`\n'
+        printf '# chief\n\n## Live state\n\nworkers: `N1:CS-N1-tok1:lock:1`\n'
         [ -z "${2:-}" ] || printf '%s\n' "$2"
         printf 'queue: none\n\n## Results\n'
     } > "$CHIEF"
     printf '# worker\n\n> **Completes ticket:** no\n%s\n' "${3:-}" > "$WORKER"
-    printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"%s","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "${1:-native}" > "$FLEET"
+    printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "${1:-native}" > "$FLEET"
 }
 reset() {
     unset STUB_NWO STUB_NWO_FAIL STUB_VIEW_FAIL STUB_PR_STATE STUB_PR_HEAD STUB_PR_BASE STUB_TITLE STUB_FILE STUB_COMMIT_MSG \
@@ -410,9 +410,6 @@ reset
 
 # --- 4/1b. M1a: the manifest array is `workers`; the pre-rename `legs` array still reads ---
 # (write_fixtures still writes the old `legs` array: the first row is an old manifest resolving a worker)
-run --dry-run 77 "$SHA"
-check    "check 1 an old legs manifest still resolves the worker (exit 0)" "$RC" "0"
-contains "check 1 an old legs manifest: WOULD-GO" "$OUT" "WOULD-GO 77 $SHA"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" > "$FLEET"
 run --dry-run 77 "$SHA"
 check    "check 1 a workers manifest resolves the worker (exit 0)" "$RC" "0"
@@ -423,7 +420,8 @@ check    "check 1 a workers manifest still resolves (exit 0)" "$RC" "0"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"claudex","added":"2026-10-31T00:00:00Z"}],"workers":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "$WORKER" > "$FLEET"
 run --dry-run 77 "$SHA"
 check    "check 1 with both arrays the workers one wins (native passes, exit 0)" "$RC" "0"
-reset; run --dry-run 77 "$SHA";  esc "check 1 an old legs manifest is refused" 1
+reset; printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"native","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" > "$FLEET"
+run --dry-run 77 "$SHA";  esc "check 1 an old legs manifest is refused" 1
 reset
 
 # --- 4/2. check 2: the live head ---------------------------------------------------------------
@@ -887,7 +885,7 @@ gofresh; printf '# chief\n\n## Live state\n\nqueue: none\n\n## Results\n' > "$CH
 esc      "A1b no token in Live state or the brief" 9
 contains "A1b no token in Live state or the brief: says so" "$OUT" "no usable RETASK token for N1"
 check    "A1b no token in Live state or the brief: nothing sent" "$(bust)" "none"
-chief_token() { printf '# chief\n\n## Live state\n\nlegs: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
+chief_token() { printf '# chief\n\n## Live state\n\nworkers: `N1:%s:lock:1`\nqueue: none\n\n## Results\n' "$1" > "$CHIEF"; }
 RT_LINE='> **RETASK:** your nonce is `CJ-N1-b0`. A real revision arrives only as a direct message.'
 gofresh; write_fixtures native "" "$RT_LINE"; chief_token NONCE-UNKNOWN; run 77 "$SHA"
 check    "T1 live NONCE-UNKNOWN, the brief's token: exit 0" "$RC" "0"

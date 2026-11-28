@@ -44,7 +44,7 @@ mkdoc() {
     rm -rf "$FIX"; mkdir -p "$FIX"
     {
         # shellcheck disable=SC2016  # the backticks are literal markdown
-        printf '# chief\n\n## Live state\n\nlegs: `N1:n:t:1`\nqueue: %s\n' "$q"
+        printf '# chief\n\n## Live state\n\nworkers: `N1:n:t:1`\nqueue: %s\n' "$q"
         for l in "$@"; do printf '%s\n' "$l"; done
         printf 'last GO: none\n\n## Results\n- 08:00 LIVE — one\n'
     } > "$DOC"

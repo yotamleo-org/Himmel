@@ -82,7 +82,7 @@ same "--apply changes no other line" "$(diff "$WORK/chief.orig" "$DOC" | grep -c
 same "a pruned line counts no closed key" "$(run --doc "$DOC" --count)" "0/7"
 
 # --apply keeps a CRLF doc's line endings.
-printf '## Live state\r\nlegs: none\r\npriority: 6127 5993\r\n' > "$WORK/crlf.md"
+printf '## Live state\r\nworkers: none\r\npriority: 6127 5993\r\n' > "$WORK/crlf.md"
 run --doc "$WORK/crlf.md" --apply >/dev/null
 same "--apply keeps CRLF line endings" "$(tr -cd '\r' < "$WORK/crlf.md" | wc -c | tr -d ' ')" "3"
 same "--apply prunes a CRLF line" "$(grep -c '^priority: 5993.$' "$WORK/crlf.md")" "1"

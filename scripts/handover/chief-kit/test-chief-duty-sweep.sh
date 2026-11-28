@@ -66,7 +66,7 @@ world() {
     printf '# source mirror_age_min=1\n' > "$WORK/w/dispositions.txt"
 }
 set_tail() { printf '# HIMMEL-9100 — worker N1\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$DOC1"; }
-set_lane() { printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$DOC1" "$1" > "$WORK/w/fleet.json"; }
+set_lane() { printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$DOC1" "$1" > "$WORK/w/fleet.json"; }
 
 sweep_env() {
     local rlog="${REFUSALS_AT:-$WORK/w/refusals.jsonl}"
@@ -216,10 +216,10 @@ world; chmod 000 "$DOC1"
 sweep
 chmod 644 "$DOC1"
 if [ "$(id -u)" = 0 ]; then pass "an unreadable worker doc is named (skipped as root)"; else has "an unreadable worker doc is named" "DUTY? worker N1 unread" "$OUT"; fi
-world; printf '{"schema":1,"legs":[42]}\n' > "$WORK/w/fleet.json"
+world; printf '{"schema":1,"workers":[42]}\n' > "$WORK/w/fleet.json"
 sweep
 has "a leg that is not an object is named" "DUTY? fleet unread" "$OUT"
-world; printf '{"schema":1,"legs":[]}\n' > "$WORK/w/fleet.json"; printf '[]\n' > "$WORK/w/prs.json"
+world; printf '{"schema":1,"workers":[]}\n' > "$WORK/w/fleet.json"; printf '[]\n' > "$WORK/w/prs.json"
 sweep
 check "an empty legs array is a clean fleet" "" "$OUT"
 world; : > "$WORK/w/prs.json"
@@ -377,7 +377,7 @@ hasnt "stalled-pr: and no longer a GO owed" "a GO owed" "$OUT"
 world; set_tail "- 10:05 BLOCKED — a permission prompt"
 stall_pair 61
 has "stalled-pr: an open BLOCKED names a ruling owed" "waiting on a ruling owed" "$OUT"
-world; printf '{"schema":1,"legs":[]}\n' > "$WORK/w/fleet.json"
+world; printf '{"schema":1,"workers":[]}\n' > "$WORK/w/fleet.json"
 stall_pair 61
 has "stalled-pr: no leg for the ticket reads as no owner" "owner none" "$OUT"
 has "stalled-pr: no owner is the blocker" "waiting on no owner" "$OUT"
@@ -397,7 +397,7 @@ world; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"t3"}]}\n'
 stall_pair 61
 has "workers shape: the manifest's own owner is read" "owner N1" "$OUT"
 hasnt "workers shape: an owned PR is not a dead wake" "dead-wake" "$OUT"
-world; printf '{"schema":1,"legs":[42]}\n' > "$WORK/w/fleet.json"
+world; printf '{"schema":1,"workers":[42]}\n' > "$WORK/w/fleet.json"
 stall_pair 61
 has "unread fleet: named" "DUTY? fleet unread" "$OUT"
 hasnt "unread fleet: no PR is called ownerless" "dead-wake" "$OUT"

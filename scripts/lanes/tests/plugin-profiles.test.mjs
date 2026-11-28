@@ -1214,7 +1214,7 @@ test('CLI: --mcp-config resolves the repo placeholder from a non-git copy with H
   const home = makeTmpDir('pp-cli-nongit-home-');
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   delete env.HIMMEL_REPO;
-  const run = spawnSync(process.execPath, [join(copy, 'scripts', 'lanes', 'plugin-profiles.mjs'), 'console', '--mcp-config'], { encoding: 'utf8', cwd: copy, env });
+  const run = spawnSync(process.execPath, [join(copy, 'scripts', 'lanes', 'plugin-profiles.mjs'), 'chief', '--mcp-config'], { encoding: 'utf8', cwd: copy, env });
   assert.equal(run.status, 0, run.stderr);
   const bus = JSON.parse(run.stdout).mcpServers['himmel-bus'];
   assert.ok(bus.args.some((a) => a.startsWith(realpathSync(copy)) || a.startsWith(copy)), JSON.stringify(bus));
@@ -1856,7 +1856,7 @@ test('every headed worker profile opts in to himmel-bus and allows its tools', (
 // lists himmel-bus; the chief profile had no mcpServers, so no chief was ever on the bus and a
 // worker's send was refused with "no edge". Reads the real registry, the same one chief.sh resolves.
 test('chief profile opts in to himmel-bus so chief.sh registers the console on launch', () => {
-  assert.ok(mcpServersForProfile(REG, 'console')?.includes('himmel-bus'), 'chief must list himmel-bus');
+  assert.ok(mcpServersForProfile(REG, 'chief')?.includes('himmel-bus'), 'chief must list himmel-bus');
   assert.deepEqual(validateRegistry(REG), []);
 });
 
@@ -1927,7 +1927,7 @@ test('the real registry resolves himmel-bus to an absolute path and allows its t
   const dir = makeTmpDir('pp-bus-real-');
   const cfg = collectMcpServerDefs(['himmel-bus'], { homeConfigPath: join(dir, 'home.json'), repoMcpPath: join(dir, '.mcp.json'), marketplaceDir: join(dir, 'm'), mcpCatalog: REG.mcpCatalog, repoRoot: '/srv/himmel' });
   assert.deepEqual(cfg.mcpServers['himmel-bus'].args, ['--prefix', '/srv/himmel/marketplace/plugins/himmel-bus', 'run', '--silent', 'start']);
-  for (const p of [...BUS_PROFILES, 'console']) {
+  for (const p of [...BUS_PROFILES, 'chief']) {
     const allow = resolveProfile(REG, p, { installed: [] }).permissions?.allow ?? [];
     for (const n of ['mcp__himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__read']) assert.ok(allow.includes(n), `${p} allows ${n}`);
   }
@@ -2136,7 +2136,7 @@ test('worker family drops i-have-adhd, keeps the floor, and keeps lean-skills on
     assert.deepEqual(ROLE_REQUIRES[name], ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
   }
   // The chief swaps the plugin for its own 1 KB brief (docs/handover/chief-adhd-brief.md).
-  const chief = resolveProfile(REG, 'console', { installed: [] }).enabledPlugins;
+  const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
   for (const id of ['i-have-adhd@himmel', 'lean-skills@himmel']) assert.equal(chief[id], false, `chief drops ${id}`);
   for (const id of REG.floor) assert.equal(chief[id], true, `chief keeps the floor: ${id}`);
 });
@@ -2347,7 +2347,7 @@ test('an untagged gate rule fails validation', () => {
 test('the chief profile renders chiefAllow', () => {
   assert.deepEqual(REG.chiefAllow, Object.keys(CHIEF_RULES), 'the chief holds exactly its go and merge rules');
   for (const [rule, capability] of Object.entries(CHIEF_RULES)) assert.equal(REG.ruleCapabilities[rule], capability, rule);
-  for (const name of ['chief', 'console']) {
+  for (const name of ['chief']) {
     // the chief lists himmel-bus, so its tool allows follow the chief's own rules
     assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions.allow, [...REG.chiefAllow, ...BUS_TOOL_ALLOW], name);
   }

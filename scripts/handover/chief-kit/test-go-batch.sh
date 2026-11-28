@@ -386,9 +386,8 @@ check "GB2 the record goes to the lettered session" "$(test -f "$FIX/bus/wk-9001
     printf '\nqueue: none\n\n## Results\n'
 } > "$tmp/chief-legs.md"
 prs; reset
-OUT=$(env -u HIMMEL_LEGACY_NAMES bash "$SCRIPT" --doc "$tmp/chief-legs.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
-contains "GB3 legacy names on: the legs: span's token is used" "$OUT" "GO-SENT 101 ${H101:0:8} to N1"
-contains "GB3 the message quotes the legs: token" "$(cat "$FIX/bus/wk-9001-N1-ordinary-2026-11-25.msg" 2>/dev/null)" 'Your token `CL-N1-legs`.'
+OUT=$(bash "$SCRIPT" --doc "$tmp/chief-legs.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+check "GB3 the legs: span's token is never used" "$(printf '%s\n%s' "$OUT" "$(cat "$FIX/bus/wk-9001-N1-ordinary-2026-11-25.msg" 2>/dev/null)" | grep -c 'CL-N1-legs')" "0"
 
 worker NX wk-9099-NX-second-2026-11-25 yes "" 101 "$H101"
 jq --arg d "$tmp/docs/wk-9099-NX-second-2026-11-25.md" '.workers += [{label:"NX", doc:$d, lane:"native"}]' "$tmp/fleet.json" > "$tmp/fleet-two.json"

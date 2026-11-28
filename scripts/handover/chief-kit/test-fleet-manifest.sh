@@ -162,7 +162,6 @@ printf '{"schema":1,"legs":[{"doc":"%s","label":"N70","added":"x"}]}\n' "$l1" > 
 m8="$tmp/workers.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N70","added":"x"}]}\n' "$l1" > "$m8"
 check '8. a manifest with a workers array lists' "$l1" "$(bash "$SCRIPT" list "$m8" 2>/dev/null)"
-check '8. an old legs manifest lists the same docs' "$l1" "$(bash "$SCRIPT" list "$m6" 2>/dev/null | head -n 1)"
 m8b="$tmp/both.fleet.json"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}],"workers":[{"doc":"%s","label":"N70"}]}\n' "$l2" "$l1" > "$m8b"
 check '8. with both arrays the workers one wins' "$l1" "$(bash "$SCRIPT" list "$m8b" 2>/dev/null)"
@@ -190,19 +189,6 @@ bash "$SCRIPT" add "$m6" --lane native "$l3" >/dev/null 2>&1; rc=$?
 check '8. an add to an old legs manifest is refused (rc 1)' 1 "$rc"
 
 # 9. M1b: every write says `workers` and drops `legs`, an old legs manifest included (same entries, same order).
-m9a="$tmp/m1b-add.fleet.json"
-printf '{"schema":1,"chains":{"c1":["N70"]},"legs":[{"doc":"%s","label":"N70","added":"x","lane":"opus"},{"doc":"%s","label":"N71","added":"y"}]}\n' "$l1" "$l2" > "$m9a"
-bash "$SCRIPT" add "$m9a" --lane native "$l3" >/dev/null 2>&1; rc=$?
-check '9. an add to an old legs manifest succeeds (rc 0)' 0 "$rc"
-check '9. that manifest now has a workers array and no legs key' "true false" "$(jq -r '"\(has("workers")) \(has("legs"))"' "$m9a")"
-check '9. the old entries keep their order and the new one is appended' "$l1 $l2 $l3" "$(jq -r '[.workers[].doc] | join(" ")' "$m9a")"
-check '9. a per-worker and a top-level key survive the rename' "opus [\"N70\"]" "$(jq -r '"\(.workers[0].lane) \(.chains.c1 | tojson)"' "$m9a")"
-m9b="$tmp/m1b-remove.fleet.json"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N70","added":"x"},{"doc":"%s","label":"N71","added":"y"}]}\n' "$l1" "$l2" > "$m9b"
-bash "$SCRIPT" remove "$m9b" N70 >/dev/null 2>&1; rc=$?
-check '9. a remove from an old legs manifest succeeds (rc 0)' 0 "$rc"
-check '9. that manifest now has a workers array and no legs key' "true false" "$(jq -r '"\(has("workers")) \(has("legs"))"' "$m9b")"
-check '9. the remove leaves the other entry' "$l2" "$(jq -r '[.workers[].doc] | join(" ")' "$m9b")"
 m9c="$tmp/m1b-new.fleet.json"
 bash "$SCRIPT" add "$m9c" --lane native "$l1" >/dev/null 2>&1
 check '9. a new manifest has a workers array and no legs key' "true false" "$(jq -r '"\(has("workers")) \(has("legs"))"' "$m9c")"

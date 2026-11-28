@@ -376,7 +376,7 @@ token6a="$(token_of "$out6a")"
 # (the stub PR set above is just #5); a WRAPPED worker naming a closed PR is not.
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$root/tester/nextrepo/DEMO-1-N9-wrapped.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRAPPED — done' > "$root/tester/nextrepo/DEMO-2-N8-closed.md"
-printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
 # The outgoing chief is told, once, what its tail is: relay, wait for LIVE with no waiter, wrap, stop.
@@ -1764,35 +1764,6 @@ check "60w successor Live state keeps no placeholder workers line" \
     "$(printf '%s\n' "$live60w" | grep -c '^\(legs\|workers\): <')" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$doc60wA" "$token60w" >/dev/null 2>&1
 
-# --- 60l: a predecessor that still says the pre-rename `legs:` over a `legs` manifest seeds its whole block too.
-out60l="$(chief new --bucket llivesrc)"
-token60l="$(token_of "$out60l")"
-doc60lA="$root/tester/llivesrc/DEMO-nextleg-${today}A-chief.md"
-doc60lB="$root/tester/llivedst/DEMO-nextleg-${today}B-chief.md"
-# shellcheck disable=SC2016  # backtick worker span, literal fixture text
-fixture60l='legs: `N9:nonce-fixture-60l:lock-fixture-60l:42424`'
-# shellcheck disable=SC2016  # backtick worker span, literal fixture text
-fixture60l2='  `N8:nonce-two-60l:lock-two-60l:42425`'
-awk -v workers_line="$fixture60l" -v workers_line2="$fixture60l2" '
-    $0 == "## Live state" { print; print ""; print workers_line; print workers_line2; print "queue: N9"; print "last GO: `#999:deadbeef00`"; print "acked: none"; skip = 1; next }
-    skip && /^## / { skip = 0 }
-    skip { next }
-    { print }
-' "$doc60lA" > "$doc60lA.new" && mv "$doc60lA.new" "$doc60lA"
-printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"}]}\n' "$leg60" > "${doc60lA%.md}.fleet.json"
-rc60l=0
-chief next --bucket llivedst --doc "$doc60lA" >/dev/null 2>&1 || rc60l=$?
-check "60l next succeeds against a doc with a legs: Live state line" "$rc60l" "0"
-live60l="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$doc60lB" 2>/dev/null)"
-# shellcheck disable=SC2016  # literal fixture text
-check "60l successor Live state seeds the predecessor's open legs block under workers:, dropping the unlisted N8" \
-    "$(printf '%s\n' "$live60l" | grep -Fxc 'workers: `N9:nonce-fixture-60l:lock-fixture-60l:42424`')" "1"
-check "60l the successor Live state has no N8 entry" \
-    "$(printf '%s\n' "$live60l" | grep -Fc 'N8:')" "0"
-check "60l the trimmed history keeps the whole wrapped continuation line of the legs block" \
-    "$(cat "$root"/tester/llivedst/specs/history/chief-live-state-*.md 2>/dev/null | grep -Fxc "$fixture60l2")" "1"
-HANDOVER_DIR="$root" bash "$QL" release "$doc60lA" "$token60l" >/dev/null 2>&1
-
 out6w="$(chief new --bucket wnextrepo)"
 token6w="$(token_of "$out6w")"
 handoff6wA="$root/tester/wnextrepo/DEMO-nextleg-${today}A-chief-HANDOFF.md"
@@ -3030,7 +3001,7 @@ for i in $(seq 1 30); do
     printf '%s\n' '# worker' '## Results' "- 10:00 LIVE — $(printf 'x%.0s' $(seq 1 180))" > "$root/tester/cap82/DEMO-leg82-N$i.md"
     legs82="$legs82${legs82:+,}{\"label\":\"N$i\",\"doc\":\"$root/tester/cap82/DEMO-leg82-N$i.md\"}"
 done
-printf '{"schema":1,"legs":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"workers":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
 for i in $(seq 1 20); do printf '%s\n' "- 11:$i LIVE — $(printf 'y%.0s' $(seq 1 200))" >> "$doc82A"; done
 go82="last GO: \`82:abc\` KEEP-82-GO$(printf ', prior 8:abcdef12%.0s' $(seq 1 150))"
 awk -v go="$go82" '/^last GO:/ { print go; next } /^queue:/ { print "queue: KEEP-82-MARKER"; next } /^decisions:/ { print "decisions: KEEP-82-DEC"; print "priority: KEEP-82-PRI"; next } { print }' "$doc82A" > "$doc82A.new" && mv "$doc82A.new" "$doc82A"
@@ -3126,7 +3097,7 @@ mk85() { # <bucket>
     local b="$1" d="$root/tester/$1"
     chief new --bucket "$b" >"$tmp/out85-$b"
     printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$d/DEMO-85-N1.md"
-    printf '{"schema":1,"legs":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
+    printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
 }
 mk85 cap85x
 mk85 cap85y
@@ -4563,7 +4534,7 @@ G10728="$root/tester/again10728dst/DEMO-nextleg-${today}B-chief.md"
 mkdir -p "$(dirname "$G10728")"
 printf '{"schema":1,"carried_from":"%s","workers":[{"doc":"/x/DEMO-60-N60.md","label":"N60"}]}\n' "${A10877%.md}.fleet.json" > "${G10728%.md}.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"/x/DEMO-60-N60.md","label":"N60"}]}\n' > "${A10877%.md}.fleet.moved.json"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}]}\n' "$W10877/DEMO-1-N1-worker.md" > "${A10877%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$W10877/DEMO-1-N1-worker.md" > "${A10877%.md}.fleet.json"
 CHIEF_SEED_TEST_DROP='' chief next --bucket again10728dst --doc "$A10877" >/dev/null 2>"$tmp/again10728.err"
 check "10728 a second hand-over into the same successor keeps the rows of both, from a legs manifest too" "$(jq -r '[.workers[].label] | sort | join(",")' "${G10728%.md}.fleet.json" 2>/dev/null)" "N1,N60"
 check "10728 a second hand-over keeps the earlier moved rows" "$(jq -r '[.workers[].label] | sort | join(",")' "${A10877%.md}.fleet.moved.json" 2>/dev/null)" "N1,N60"

@@ -74,7 +74,7 @@ manifest() {
         d="${e%%:*}"; t="$(/bin/date -u -d "${e##*:} minutes ago" +%Y-%m-%dT%H:%M:%SZ)"
         legs="$legs${legs:+,}{\"doc\":\"$d\",\"label\":\"x\",\"added\":\"$t\"}"
     done
-    printf '{"schema":1,"legs":[%s]}\n' "$legs" > "$m"
+    printf '{"schema":1,"workers":[%s]}\n' "$legs" > "$m"
     printf '%s' "$m"
 }
 field() { # <field> <tick output>

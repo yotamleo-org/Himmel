@@ -340,7 +340,7 @@ absent 'the off-version WARN is quiet when the key matches' 'HIMMEL-8191@' --doc
 printf '%s\n' '## Live state' 'priority: 8191 904' 'focus-version: v1.1.3' > "$pr_doc"
 contains 'a live line shows prio=<open>/<total>' "$(pc_tick --doc "$pr_doc")" ' prio=2/2 '
 absent 'a live on-version line has no prio-stale' 'prio-stale' --doc "$pr_doc"
-printf '%s\n' '## Live state' 'legs: none' > "$pr_doc"
+printf '%s\n' '## Live state' 'workers: none' > "$pr_doc"
 absent 'no priority: line hides prio' ' prio' --doc "$pr_doc"
 DOC='' absent 'no --doc and no exported DOC hides prio' ' prio='
 # pool-stale=<n>:<KEY>,...: a pool-disposition: line whose named blocker is Done. The
@@ -554,7 +554,7 @@ printf '%s\n' '# worker' '- 09:00 LIVE — started effort=medium model=claude-so
 printf '%s\n' '# worker' '- 09:00 LIVE — started effort=high model=claude-sonnet-5-5' > "$ef_ok"
 printf '%s\n' '# worker' '- 09:00 LIVE — started, no effort token' > "$ef_none"
 for ef_l in N77 N78 N79; do printf '%s\n' '#!/usr/bin/env bash' 'export WORKER_SESSION_EFFORT=high' > "$W/handover/launch-$ef_l.sh"; done
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N77","lockless":true},{"doc":"%s","label":"N78","lockless":true},{"doc":"%s","label":"N79","lockless":true}]}\n' "$ef_doc" "$ef_ok" "$ef_none" > "$fm"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N77","lockless":true},{"doc":"%s","label":"N78","lockless":true},{"doc":"%s","label":"N79","lockless":true}]}\n' "$ef_doc" "$ef_ok" "$ef_none" > "$fm"
 ef_out="$(WORKERS='' bash "$SUT" --workers-from "$fm")"; ef_rc=$?
 if [ "$ef_rc" -eq 0 ]; then pass 'the effort fixture tick exits 0'; else fail "the effort fixture tick exits 0 (rc=$ef_rc)"; fi
 contains 'a worker asked for high whose LIVE bullet says medium reads effort=MISMATCH:N77' "$ef_out" ' effort=MISMATCH:N77'

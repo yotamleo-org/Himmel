@@ -61,7 +61,7 @@ mkdir -p "$WORK/in/consoles"
 inbox="$WORK/in/consoles/c.md"
 chief="$WORK/chief.md"
 manifest="$WORK/fleet.json"
-printf '{"legs":[]}\n' > "$manifest"
+printf '{"workers":[]}\n' > "$manifest"
 ARGS=()
 R=""
 
