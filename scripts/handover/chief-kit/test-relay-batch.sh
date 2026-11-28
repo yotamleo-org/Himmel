@@ -463,7 +463,7 @@ cat > "$RACE/handover/chief-kit/worker-token.sh" <<'EOS'
 case "$1:${STUB_RC:-}" in current:?* | gen:?*) echo "$STUB_ERR" >&2; exit "$STUB_RC" ;; esac
 case "$1:${STUB_WARN:-}" in current:?*) bash "$RACE_WT" "$@"; r=$?; echo "$STUB_WARN" >&2; exit "$r" ;; esac
 case "$1:${STUB_LOCKOUT:-}" in
-    gen:?*) bash "$RACE_WT" "$@"; r=$?; e="$(readlink "/proc/$$/fd/2")"; rm -f "$e"; chmod 500 "${e%/*}"; exit "$r" ;;
+    gen:?*) bash "$RACE_WT" "$@"; r=$?; e="$(readlink "/proc/$$/fd/2")"; rm -f "$e"; mkdir "$e"; exit "$r" ;;
 esac
 [ "$1" != rotate ] || printf -- '%s\n' "$RACE_BULLET" >> "$2"
 exec bash "$RACE_WT" "$@"

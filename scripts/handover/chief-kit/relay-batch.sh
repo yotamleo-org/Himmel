@@ -15,7 +15,8 @@
 # <worker doc>`), or the span nonce when the record has none (exit 1) or was not
 # consulted (exit 3) and the nonce is usable. Where a token must be quoted and none
 # is usable: `UNRESOLVED <label> (no usable token)`; any other record exit:
-# `UNRESOLVED <label> (token record unreadable: rc=<exit> <worker-token's last line>)`.
+# `UNRESOLVED <label> (token record unreadable: rc=<exit> <worker-token's last line>)`, or
+# `rc=- cannot write <file>` when worker-token's stderr cannot be captured, so it never ran.
 # Both send nothing. A worker left to a hand relay (no live session, or not in Live state)
 # has its line end `, quoting `<token>`` when the record (or a usable span) gives one.
 #   claudex workers (--claudex): delivered now through inbox-send.sh --token, the
