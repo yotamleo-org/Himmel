@@ -7321,13 +7321,13 @@ test("F3 v2 findings: a hidden indented heading, an unrated count, a duplicate i
 test("HIMMEL-11726 a recap or status bullet whose parenthetical opens on a disposition and names no severity is recap text; a severity in it still makes it a finding heading", async () => {
   const route = await c3Route(); const policy = route.v2Policy([cappedKey]);
   const recap = ["Round-4 dispositions checked:", "- **R4-F1** (ceiling, D7): holds for the ACP route, with a ceilings-ledger row and F6, and dimension 8 is met there.",
-    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "  - **R3-F2** (deferred → HIMMEL-11000) owned there"].join("\n");
+    "- **R4-F2:** the three reach paths are in D2, I1, the Metric and D6. It holds.", "- **F53** (fixed; not reopened)", "- **F54** (fixed.)", "  - **R3-F2** (deferred → HIMMEL-11000) owned there"].join("\n");
   const f = await cappedFixture(); await c3Edit(f, "spec", text => text.replace("SPEC FINDINGS 1", `${recap}\nSPEC FINDINGS 1`));
   await c3Expect(f, "spec", await c3Kind(f, "spec", policy), 5, 0, [["F1", "minor"]]);
   await c3Expect(f, "spec", await c3Kind(f, "spec", route.v1Policy), 5, 0, [["F1", "minor"]]);
   for (const line of ["- **R4-F1** (ceiling; major) the old finding is open again", "- **F53** (fixed; operator-critical: spend-grant) reserved", "  - **F9** (deferred; Minor) a hidden heading",
     "- **F9** (blocking) a blocking finding", "- **F9** (unrated) an unrated finding", "- **F9** (Ceiling, nit) a nit", "- **F9** (fixed an unclosed heading",
-    "- **F9** (fixed (D7); major) a nested parenthetical", "- **F9** (fixed-point overflow) a compound word"]) {
+    "- **F9** (fixed (D7); major) a nested parenthetical", "- **F9** (fixed-point overflow) a compound word", "- **F9** (fixed.point) a dotted compound"]) {
     const bad = await cappedFixture(); await c3Edit(bad, "spec", text => text.replace("SPEC FINDINGS 1", `${line}\nSPEC FINDINGS 1`));
     expect(await c3Message(c3Kind(bad, "spec", policy)), line).toBe(c3Heading(line));
   }

@@ -1488,7 +1488,7 @@ const cappedPathKeys = (path: string) => [KEY_FOLDER.test(basename(dirname(path)
 
 const recapBullet = (line: string) => {
   const parenthetical = /^[ \t]*[-*][ \t]+\*\*[A-Za-z][\w.-]*\*\*[ \t]*\(([^()]*)\)/.exec(line)?.[1];
-  return parenthetical !== undefined && /^\s*(?:fixed|assumption|ceiling|ponytail|deferred)(?=$|[\s;,:])/i.test(parenthetical)
+  return parenthetical !== undefined && /^\s*(?:fixed|assumption|ceiling|ponytail|deferred)(?=$|[\s;,:]|\.(?:\s|$))/i.test(parenthetical)
     && !/\b(?:blocking|blocker|critical|major|medium|minor|nit|unrated)\b/i.test(parenthetical);
 };
 
