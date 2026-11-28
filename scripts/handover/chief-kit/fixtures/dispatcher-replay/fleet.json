@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "legs": [
+ "workers": [
   {
    "doc": "@@FIXTURE@@/legs/HIMMEL-2053-N2702-hermes-cr-gate-parity-2026-10-19.md",
    "label": "N2702"

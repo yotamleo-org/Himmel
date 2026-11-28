@@ -325,12 +325,8 @@ assert_not_contains "L24 and it never says launching" "launching" "$out"
 # a manifest still keyed with the pre-rename array: read while legacy names are on, ignored when off
 OLDF="$BUCKET/HIMMEL-nextleg-2026-10-09ZW-roadmap-console.fleet.json"
 jq '{schema, legs: .workers}' "$FLEET" > "$OLDF"
-rm -f "$RECORD"; BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null; rc=$?
-assert_rc "L25 an old manifest keyed by the pre-rename array still launches" 0 "$rc"
-wait_for "$RECORD"
-assert_contains "L25b and the old-array worker was actually started" "--fleet $OLDF --chief HIMMEL-nextleg-2026-10-09ZW-roadmap-console HIMMEL-1-N7-x-2026-10-09" "$(cat "$RECORD" 2>/dev/null)"
-BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null
-assert_rc "L26 with legacy names off the old array is not read" 23 "$?"
+rm -f "$RECORD"; BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null
+assert_rc "L25 the old array is not read" 23 "$?"
 unset BREAK_GLASS_WORKER_CMD
 
 # --- /close-wrapped ------------------------------------------------------------

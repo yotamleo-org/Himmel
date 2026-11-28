@@ -93,7 +93,7 @@ if [ "${1:-}" = --one ]; then
     board-chief)
         j="$(mktemp "${DRA_TMP:-/tmp}/b.XXXXXX")" || exit 1
         BOARD_TICK="$stub" node "$CK/board.mjs" --doc "$doc" --workers "" --out "$j.html" --json "$j.json" --repo "$READERS" >/dev/null 2>&1
-        printf 'board-workers\t%s\t%s\n' "$base" "$(jq -r '[.legs[].leg] | unique | join(",")' "$j.json" 2>/dev/null || echo '?')"
+        printf 'board-workers\t%s\t%s\n' "$base" "$(jq -r '[.workers[].worker] | unique | join(",")' "$j.json" 2>/dev/null || echo '?')"
         rm -f "$j" "$j.html" "$j.json"
         ;;
     fleet-chief)
@@ -235,7 +235,7 @@ for ln in open(tails):
         tick_tail[m.group(1)] = re.sub(r"!stale$", "", m.group(2))
 try:
     bj = json.load(open(board))
-    board_pr = {l["leg"]: l.get("pr") for l in bj.get("legs", [])}
+    board_pr = {l["worker"]: l.get("pr") for l in bj.get("workers", [])}
 except Exception:
     board_pr = None
 n = bad = 0
@@ -315,8 +315,8 @@ m1a_docs="$(awk -F'\t' '$1 == "console" && $3 != "" { print $2 }' "$EXPECT" | he
 m1a_n=0
 for f in $m1a_docs; do
     m1a_n=$((m1a_n + 1))
-    cp "$B/$f" "$M1A/l$m1a_n.md"
-    sed 's/^legs:/workers:/' "$B/$f" > "$M1A/w$m1a_n.md"
+    sed 's/^workers:/legs:/' "$B/$f" > "$M1A/l$m1a_n.md"
+    cp "$B/$f" "$M1A/w$m1a_n.md"
 done
 if [ "$m1a_n" -ge 1 ]; then pass "m1a: $m1a_n generated chief docs with workers have an old and a workers twin"; else fail "m1a: no generated chief doc carries workers"; fi
 for kind in tick-chief board-chief fleet-chief; do

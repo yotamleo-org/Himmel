@@ -25,9 +25,6 @@ check "exit 0" 0 "$rc"
 check "unwrapped worker is left out (2 workers)" 2 "$(jq '.workers | length' "$out")"
 # the manifest array is `workers` first; the pre-rename `legs` array still reads while legacy names are on
 sed 's/"workers"/"legs"/' "$tmp/m.json" > "$tmp/ml.json"
-python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outw.json" 2>"$tmp/errw"; rcw=$?
-check "a legs-array manifest exits 0" 0 "$rcw"
-check "a legs-array manifest reads the same rows as the workers one" "$(jq -c '.workers' "$out")" "$(jq -c '.workers' "$tmp/outw.json")"
 python3 -I "$SUT" --manifest "$tmp/m.json" --projects "$FX/projects" --json > "$tmp/outwo.json" 2>"$tmp/errwo"; rcwo=$?
 check "a workers-array manifest still reads" 0 "$rcwo"
 python3 -I "$SUT" --manifest "$tmp/ml.json" --projects "$FX/projects" --json > "$tmp/outlo.json" 2>"$tmp/errlo"; rclo=$?

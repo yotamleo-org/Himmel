@@ -54,7 +54,7 @@ def legs_block(live):
     ended by a blank line, a `word:` field line, a list marker or a `>`/`#` line."""
     block, inside = [], False
     for ln in live:
-        if ln.startswith("legs:"):
+        if ln.startswith("workers:"):
             inside = True
         elif inside and (
             re.match(r"^\s*$", ln)
@@ -277,17 +277,17 @@ def build_console_doc(rng, template, name):
     layout = rng.choice(["one", "wrap", "wrap", "wrap-flush", "multi", "none", "absent"])
     block = []
     if layout == "one":
-        block = ["legs: " + " ".join(toks)]
+        block = ["workers: " + " ".join(toks)]
     elif layout in ("wrap", "wrap-flush"):
         per = rng.randrange(1, 4)
         chunks = [toks[i:i + per] for i in range(0, len(toks), per)] or [[]]
         pad = "" if layout == "wrap-flush" else "  "
-        block = ["legs: " + " ".join(chunks[0])] + [pad + " ".join(c) for c in chunks[1:]]
+        block = ["workers: " + " ".join(chunks[0])] + [pad + " ".join(c) for c in chunks[1:]]
     elif layout == "multi":
         half = len(toks) // 2
-        block = ["legs: " + " ".join(toks[:half]), "queue: K1 | 112 `N7:fake:queue:9` | 113", "legs: " + " ".join(toks[half:])]
+        block = ["workers: " + " ".join(toks[:half]), "queue: K1 | 112 `N7:fake:queue:9` | 113", "workers: " + " ".join(toks[half:])]
     elif layout == "none":
-        block = ["legs: none"]
+        block = ["workers: none"]
         entries, labels, malformed = [], [], []
     # trailing fields and bullets that are NOT part of the block
     tail_lines = [""]
