@@ -63,7 +63,7 @@ expect "closure-critic effort is high (decision 1606, both kinds)" fm_is "$AGENT
 echo "== closure-writer body =="
 if [ -f "$AGENTS/closure-writer.md" ]; then
     body="$(awk 'NR == 1 { next } fm == 0 && /^---$/ { fm = 1; next } fm == 1 { print }' "$AGENTS/closure-writer.md" | tr '\n' ' ' | tr -s ' ')"
-    has() { printf '%s\n' "$body" | grep -qiE "$1"; }
+    has() { grep -qiE "$1" <<< "$body"; }
     expect "body: answers each finding where it points" has 'answer each finding where it points'
     expect "body: no split, merge, renumber or move" has 'split, merge, renumber or move no existing step, row, task or id'
     expect "body: the Fix-asks exception" has "unless the finding's own Fix asks"
