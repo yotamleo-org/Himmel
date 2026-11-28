@@ -262,8 +262,9 @@ function legDoc(dir, name, withReturn) {
 
 function verdictFile(dir, qid, answer, pr) {
   const scratch = join('/tmp', `claude-${process.getuid()}`);
-  mkdirSync(scratch, { recursive: true });
-  const evidence = join(scratch, `route-evidence-${process.pid}-${qid}.txt`);
+  mkdirSync(scratch, { recursive: true, mode: 0o700 });
+  chmodSync(scratch, 0o700);
+  const evidence =join(scratch, `route-evidence-${process.pid}-${qid}.txt`);
   writeFileSync(evidence, 'class: other\nclass-reason: a fixture finding\nfinding: one\n');
   const root = join(dir, 'handovers');
   mkdirSync(root, { recursive: true });
