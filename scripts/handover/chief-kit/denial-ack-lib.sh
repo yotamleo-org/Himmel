@@ -68,13 +68,14 @@ denial_record_write() {
     { printf 'leg=%s\ncount=%s\nclass=%s\nts=%s\n' "$2" "$3" "$4" "$5"; [ -z "${6:-}" ] || printf '%s\n' "$6"; } | atomic_write "$1" 2>/dev/null
 }
 
+denial_rec_field() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
 denial_waiter_ack() {
-    local d pg
-    d="$(denial_ack_dir)"; pg="$d/$1.page"
-    [ -r "$pg" ] || return 1
-    [ "$(denial_field "$pg" ts)" = "$2" ] || return 1
-    [ ! -e "$d/$1.$2.wack" ] || return 0
-    denial_record_write "$d/$1.$2.wack" "$1" "$(denial_field "$pg" count)" "$(denial_field "$pg" class)" "$2" by=waiter-progress
+    local d rec wk
+    d="$(denial_ack_dir)"; wk="$d/$1.$2.wack"
+    rec="$(cat "$d/$1.page" 2>/dev/null)" || return 1
+    [ "$(denial_rec_field "$rec" ts)" = "$2" ] || return 1
+    [ "$(denial_field "$wk" ts)" != "$2" ] || return 0
+    denial_record_write "$wk" "$1" "$(denial_rec_field "$rec" count)" "$(denial_rec_field "$rec" class)" "$2" by=waiter-progress
 }
 
 # denial_page_write <label> <count> <class> [name=value]: record that a page was sent (or
@@ -96,7 +97,7 @@ denial_unacked() {
     pts="$(denial_field "$pg" ts)"
     case "$pts" in ''|*[!0-9]*) return 1 ;; esac
     count="$(denial_field "$pg" count)"
-    [ ! -e "$d/$1.$pts.wack" ] || return 1
+    [ "$(denial_field "$d/$1.$pts.wack" ts)" != "$pts" ] || return 1
     ak="$d/$1.ack"
     if [ -r "$ak" ]; then
         ats="$(denial_field "$ak" ts)"

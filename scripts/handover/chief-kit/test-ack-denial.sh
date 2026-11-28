@@ -108,7 +108,7 @@ check "(i) the unacked reader names no denial once acked" "none" "$(. "$HERE/den
 mkpage feat+worker-j 3 PAUSE-RISK 1795000000
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1794999999; echo $?)"
 JW="$HIMMEL_DENIAL_ACK_DIR/feat+worker-j.1795000000.wack"
-check "(j) a waiter ack checked against an older page ts is refused" "1:no" "$rc:$([ -e "$JW" ] && echo yes || echo no)"
+check "(j) a waiter ack checked against an older page ts is refused" "1:no" "$rc:$(set -- "$HIMMEL_DENIAL_ACK_DIR"/feat+worker-j.*.wack; [ -e "$1" ] && echo yes || echo no)"
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-j 1795000000; echo $?)"
 check "(j) a waiter ack is its own record, keyed by the page ts it checked, with by=waiter-progress" "0:waiter-progress:PAUSE-RISK:1795000000" "$rc:$(field "$JW" by):$(field "$JW" class):$(field "$JW" ts)"
 check "(j) and the unacked reader counts it" "none" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-j || echo none)"
@@ -124,6 +124,11 @@ check "(k) a waiter ack never writes the operator's ack file, even an older one"
 cp "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.1795000000.wack" "$WORK/k.wack.before"
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-k 1795000000; echo $?)"
 check "(k) a second waiter ack of the same page leaves its record as it was" "0:same" "$rc:$(cmp -s "$WORK/k.wack.before" "$HIMMEL_DENIAL_ACK_DIR/feat+worker-k.1795000000.wack" && echo same)"
+mkpage feat+worker-m 3 PAUSE-RISK 1795000000
+: > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-m.1795000000.wack"
+check "(m) an empty waiter-ack record is no ack" "PAUSE-RISK 3" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-m)"
+rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-m 1795000000; echo $?)"
+check "(m) and the waiter repairs it" "0:1795000000:waiter-progress" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-m.1795000000.wack" ts):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-m.1795000000.wack" by)"
 (. "$HERE/denial-ack-lib.sh"; denial_page_write feat+worker-l 3 PAUSE-RISK win=45)
 check "(l) a page record carries the denial window it was classed in" "45:PAUSE-RISK" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" win):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" class)"
 
