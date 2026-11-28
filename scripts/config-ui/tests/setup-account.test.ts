@@ -44,7 +44,6 @@ function boot(extra: { noIdle?: boolean; kstub?: Record<string, string> } = {}) 
   return { home, loginFile, k, audit, post, state };
 }
 
-// what a refusal must leave as it was: the entry itself (a link is not followed) and what it points at.
 const snapshot = (p: string) => {
   const l = lstatSync(p);
   return { link: l.isSymbolicLink() ? readlinkSync(p) : null, mode: l.mode, body: l.isSymbolicLink() ? null : readFileSync(p, "utf8") };

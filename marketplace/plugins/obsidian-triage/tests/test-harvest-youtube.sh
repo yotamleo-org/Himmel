@@ -21,8 +21,6 @@ cat > "$tmp/notx.json" <<'JSON'
  "transcript_error": "transcript_empty"}
 JSON
 echo '{"status": "login_wall", "detail": "LOGIN_REQUIRED"}' > "$tmp/wall.json"
-# status ok but the wrong field types must not crash the render.
-# one malformed field per fixture, so each validation is pinned.
 echo '{"status": "ok", "title": "Probe Talk", "channel": "Probe Channel", "description": ["x"], "transcript": [{"ts": "0:00", "tx": "hello"}]}' > "$tmp/baddesc.json"
 echo '{"status": "ok", "title": "Probe Talk", "channel": "Probe Channel", "description": "A talk.", "transcript": [{"ts": "0:00", "tx": "hello"}, "bare"]}' > "$tmp/badtx.json"
 cat > "$tmp/scrapling-python" <<'STUB'

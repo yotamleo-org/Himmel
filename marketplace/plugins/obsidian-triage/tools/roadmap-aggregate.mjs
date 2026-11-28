@@ -33,9 +33,6 @@ function die(code, msg) {
 
 function parseArgs(argv) {
   const a = { emit: "json" };
-  // A flag that needs a value must have a non-flag token following it; otherwise
-  // `--vault` silently swallows the next flag (or falls back to default) and
-  // `--emit` with no value trips the json|none check with a confusing message.
   const val = (i, name) => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith("-")) die(1, `${name} requires a value.\n${USAGE}`);
@@ -101,24 +98,19 @@ function main() {
   const rel = (p) => relative(vault, p).replace(/\\/g, "/");
   const items = [];
 
-  // action items — daily notes
   for (const f of mdFiles(join(vault, "50-Journal", "Daily"), 1, { skipNames: new Set(["_index.md"]) })) {
     const c = read(f); if (c) items.push(...parseDailyActionItems(c, rel(f)));
   }
-  // deferred backlog
   const deferred = join(vault, "Clippings", "_deferred.md");
   if (existsSync(deferred)) { const c = read(deferred); if (c) items.push(...parseDeferred(c, rel(deferred))); }
-  // synthesis proposals
   for (const f of mdFiles(join(vault, "Clippings", "_synthesis"), 1, { skipDirs: new Set(["_done"]) })) {
     const c = read(f); if (c) items.push(...parseSynthesisProposal(c, rel(f)));
   }
-  // promotion candidates — clips (depth ≤ 2, inbox-internals excluded)
   for (const f of mdFiles(join(vault, "Clippings"), 2, {
     skipDirs: new Set(["_synthesis", "_done"]), skipNames: new Set(["_deferred.md"]),
   })) {
     const c = read(f); if (c) items.push(...parsePromotionCandidate(c, rel(f)));
   }
-  // component inventory
   for (const f of mdFiles(join(vault, "30-Resources", "Components"), 3)) {
     const c = read(f); if (c) items.push(...parseComponent(c, rel(f)));
   }

@@ -6,6 +6,7 @@ import { test, expect, chromium, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
+const PFX_H = "HIMMEL";
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
@@ -14,7 +15,7 @@ const shot = async (page: Page, name: string) => { const d = process.env.E2E_SHO
 const consoleErrors = (page: Page) => { const errs: string[] = []; page.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); }); page.on("pageerror", (e) => errs.push(String(e))); return errs; };
 const go = async (page: Page, hash: string) => { await page.evaluate((x) => { location.hash = x; }, hash); await page.locator("#main h1").filter({ hasText: "Board" }).waitFor(); await page.waitForLoadState("networkidle"); };
 async function open(page: Page) {
-  process.env.CONFIG_UI_JIRA_CLI = join(__dirname, "..", "stub-jira.js"); // the drawer's stage history is read through the Jira CLI: the stub answers two status moves, never live Jira
+  process.env.CONFIG_UI_JIRA_CLI = join(__dirname, "..", "stub-jira.js");
   h = await boot({}, { tracker: "jira", board: true });
   await page.goto(h.url);
   await page.locator("nav.pages").waitFor();
@@ -27,8 +28,6 @@ test("the rail has one Board entry, no Roadmap and no Kanban", async ({ page }) 
   expect(labels.some((l) => /^(Roadmap|Kanban)/.test(l))).toBe(false);
 });
 
-// fixture, not live: the seeded registry holds nobody waiting on the operator, so the chain read the page asks for is rewritten in flight
-// to put the "Second chain step" ticket in "waits on you"; everything else (the server, the page, the render) is real.
 test("the Waiting on you section lists a waiting ticket and its key opens that ticket's chain", async ({ page }) => {
   const errs = consoleErrors(page);
   await page.route("**/api/board", async (route) => {
@@ -65,8 +64,7 @@ test("the old Roadmap and Kanban routes land on the Board page", async ({ page }
     await expect(page.locator('#pages a[aria-current="page"]')).toHaveText(/^Board/);
     await expect(page.locator("#main h1")).toHaveText("Board");
   }
-  // a bookmark of the old landing fragment resolves the same way
-  await page.goto("about:blank"); // a fragment-only change would not reload the page, and the landing is read at load
+  await page.goto("about:blank");
   await page.goto(`${h.url}&page=kanban`);
   await expect(page.locator("#main h1")).toHaveText("Board");
   expect(await page.evaluate(() => location.hash)).toBe("#/board?v=all");
@@ -86,14 +84,11 @@ test("the Board draws the seeded mirror: strip, drift banner, chain badge, lanes
   await page.getByRole("tab", { name: /^Tidy up/ }).click();
   await expect(page.locator("#main")).toContainText("transient");
   await go(page, "#/board");
-  // the lanes of the running version, with the chain badge on a chain ticket and none on the others
-  await expect(page.locator(".rm-card", { hasText: "First chain step" })).toBeHidden(); // a Done ticket: the Done column is folded
+  await expect(page.locator(".rm-card", { hasText: "First chain step" })).toBeHidden();
   await page.locator("#rm-lanes details.rm-done summary").click();
   await expect(page.locator(".rm-card", { hasText: "First chain step" })).toBeVisible();
   await expect(page.locator(".rm-card", { hasText: "Old shipped work" })).toHaveCount(0);
   await expect(page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-chain")).toContainText("memory step 2 of 2 · can launch");
-  // 9488: the chain glyph on a card badge is badge-sized and the chain id after it sits inside the badge's box, visible (toContainText also passes on clipped text);
-  // the rest of the line is the designed one-line ellipsis, with the whole text in the bubble
   const badge = page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-chain");
   const icon = await badge.locator(".ic").boundingBox();
   expect(icon!.width).toBeLessThanOrEqual(16);
@@ -106,18 +101,15 @@ test("the Board draws the seeded mirror: strip, drift banner, chain badge, lanes
   expect(idBox).not.toBeNull();
   expect(idBox!.width).toBeGreaterThan(20);
   expect(idBox!.left).toBeGreaterThanOrEqual(0);
-  expect(idBox!.right).toBeGreaterThanOrEqual(0); // the chain id ends inside the box, not past its clipped edge
+  expect(idBox!.right).toBeGreaterThanOrEqual(0);
   await expect(page.locator(".rm-card", { hasText: "Not in any chain" }).locator(".rm-chain")).toHaveCount(0);
-  await expect(page.locator(".rm-card[draggable]").first()).toBeVisible(); // drag and the Sector select are still there
-  // no registry-less made-up number: the wait link counts the chain read's own rows
+  await expect(page.locator(".rm-card[draggable]").first()).toBeVisible();
   await expect(page.locator(".aside").first()).toContainText("0 tickets wait for you, any version");
   await expect(page.locator(".aside").first()).not.toContainText("not counted");
-  await expect(page.locator("#rm-waiting")).toHaveCount(0); // nobody waits: no section, the count link above says 0
-  // Chains tab
+  await expect(page.locator("#rm-waiting")).toHaveCount(0);
   await page.getByRole("tab", { name: /^Chains/ }).click();
   await expect(page.locator("#rm-chain-memory")).toContainText("1 of 2 tickets done");
   await expect(page.locator("#cn-HIMMEL-2")).toContainText("can launch");
-  // the badge opens the Chains tab at the ticket
   await go(page, "#/board");
   await page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-chain").click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/board?tab=chains&at=HIMMEL-2");
@@ -131,7 +123,6 @@ test("the Board draws the seeded mirror: strip, drift banner, chain badge, lanes
   expect(errs).toEqual([]);
 });
 
-// 8837: Tidy up's refresh in its three states, the origin column and the checker-bug tag (mockup v4 frames 1, 5, 6)
 test("Tidy up: refresh re-runs the check and the next read shows it; a failed run keeps the saved rows and says why", async ({ page }) => {
   const errs = consoleErrors(page);
   await open(page);
@@ -146,18 +137,16 @@ test("Tidy up: refresh re-runs the check and the next read shows it; a failed ru
   await expect(head.locator('a[href="#/config?tile=tracker"]')).toBeVisible();
   await expect(head).toContainText("single-user mode");
   await shot(page, "tidy-saved");
-  // the failed state, answered by the page's route: the saved rows stay
   await page.route("**/api/board/drift-refresh", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ state: "failed", reason: "the check could not read the open PRs or the Jira search in full" }) }));
   await head.locator('[data-act="drift-refresh"]').click();
   await expect(drift.locator('[role="alert"]')).toContainText("could not read the open PRs");
   await expect(drift).toContainText("VERSION-DRIFT");
   await shot(page, "tidy-refresh-failed");
   await page.unroute("**/api/board/drift-refresh");
-  // the real route, over the fixture's stub: running, then the new run
   await head.locator('[data-act="drift-refresh"]').click();
   await expect(drift).toContainText("re-running the check");
   await expect(head.locator('[data-act="drift-refresh"]')).toBeDisabled();
-  await expect(drift).toContainText("WORKER-COMMENT"); // the saved rows stay until the run ends
+  await expect(drift).toContainText("WORKER-COMMENT");
   await shot(page, "tidy-refresh-running");
   await expect(drift).toContainText("drift: re-run");
   await expect(head.locator('[title="sdrift=2:newrun"]')).toBeVisible();
@@ -166,7 +155,6 @@ test("Tidy up: refresh re-runs the check and the next read shows it; a failed ru
   await page.emulateMedia({ colorScheme: "dark" });
   await shot(page, "tidy-refresh-done-dark");
   await page.emulateMedia({ colorScheme: "light" });
-  // the new run's known row tags its card on the lanes, naming the checker
   await go(page, "#/board");
   await expect(page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-kb")).toContainText("checker bug HIMMEL-31");
   await shot(page, "lanes-checker-bug");
@@ -183,15 +171,13 @@ test("dragging a card to another column sends its new status", async ({ page }) 
   expect(JSON.parse(sent[0])).toMatchObject({ key: "HIMMEL-2", status: "prog" });
 });
 
-// 8832: the ticket drawer (mockup v4 frame 3), a keyboard move, and a drop on a column its event moves
-// a click on the card's title text: the middle of a wide card can be its Sector select or chain link, which do their own work and do not open the drawer
 const openCard = (page: Page, title: string) => page.locator(".rm-card", { hasText: title }).getByText(title, { exact: true }).click();
-const noWrite = async (page: Page) => { // a write that goes out is recorded; none is answered by Jira
+const noWrite = async (page: Page) => {
   const sent: string[] = [];
   await page.route("**/api/roadmap/write", async (route) => {
     const body = route.request().postData() || "";
     sent.push(body);
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, status: JSON.parse(body).status }) }); // answers as the server does: the status the card is now in
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, status: JSON.parse(body).status }) });
   });
   return sent;
 };
@@ -202,17 +188,17 @@ test("a click on a card opens the drawer with its CLI argv and its stage history
   page.on("request", (r) => { if (r.url().includes("/api/roadmap/history")) reads.push(r.url()); });
   await open(page);
   await go(page, "#/board");
-  expect(reads).toEqual([]); // loading the Board reads no history
+  expect(reads).toEqual([]);
   await openCard(page, "Second chain step");
   const drawer = page.locator("aside.drawer");
   await expect(drawer).toHaveAttribute("aria-label", "Ticket HIMMEL-2");
-  await expect(drawer).toContainText('jira transition HIMMEL-2 "In Progress"'); // the CLI call the move makes
-  await expect(drawer.locator(".rm-tl li").first()).toContainText("To Do → In Progress"); // the stub's first status move
+  await expect(drawer).toContainText(`jira transition ${PFX_H}-2 "In Progress"`);
+  await expect(drawer.locator(".rm-tl li").first()).toContainText("To Do → In Progress");
   await expect(drawer.locator(".rm-tl")).toContainText("In Progress → In Review");
-  await expect(drawer.locator(".rm-tl")).not.toContainText("v1.1.3"); // the Fix Version change is not a stage move
+  await expect(drawer.locator(".rm-tl")).not.toContainText("v1.1.3");
   expect(reads).toHaveLength(1);
-  await expect(page.getByRole("button", { name: /^Close ticket/ })).toBeFocused(); // the history redraw did not drop keyboard focus out of the drawer
-  await expect(page.locator(".rm-under")).toHaveAttribute("inert", ""); // the board under it takes nothing
+  await expect(page.getByRole("button", { name: /^Close ticket/ })).toBeFocused();
+  await expect(page.locator(".rm-under")).toHaveAttribute("inert", "");
   await shot(page, "board-drawer");
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
@@ -239,10 +225,10 @@ test("Shift+Right on a focused card moves it to the next column its operator may
   await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(() => sent.length).toBe(1);
   expect(JSON.parse(sent[0])).toMatchObject({ key: "HIMMEL-2", status: "prog" });
-  await expect(page.locator('[data-rm-col="prog"] .rm-card', { hasText: "Second chain step" })).toBeVisible(); // the write has answered and the board is redrawn: one write at a time
-  await expect(page.locator(".rm-card", { hasText: "Second chain step" })).toBeFocused(); // and focus is back on the moved card
+  await expect(page.locator('[data-rm-col="prog"] .rm-card', { hasText: "Second chain step" })).toBeVisible();
+  await expect(page.locator(".rm-card", { hasText: "Second chain step" })).toBeFocused();
   await page.locator(".rm-card", { hasText: "Second chain step" }).focus();
-  await page.keyboard.press("Shift+ArrowRight"); // from In progress the next writable column is Won't: In review, CI and Done are skipped
+  await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(() => sent.length).toBe(2);
   expect(JSON.parse(sent[1])).toMatchObject({ key: "HIMMEL-2", status: "wont" });
 });
@@ -252,18 +238,16 @@ test("a drop on a column its event moves (In review, CI, Done) writes nothing an
   await go(page, "#/board");
   await page.locator("#rm-lanes details.rm-done summary").click();
   const sent = await noWrite(page);
-  for (const [col, name] of [["rev", "In Review"], ["done", "Done"]]) { // Review and CI are one column now: a drop on it is a drop on rev
+  for (const [col, name] of [["rev", "In Review"], ["done", "Done"]]) {
     await page.locator(".rm-card", { hasText: "Second chain step" }).dragTo(page.locator(`[data-rm-drop="${col}"]`));
-    await expect(page.locator("#main .alert", { hasText: `${name} is moved by its event` })).toBeVisible(); // the note names this drop's column, so the last drop's note cannot satisfy it
+    await expect(page.locator("#main .alert", { hasText: `${name} is moved by its event` })).toBeVisible();
     expect(await page.locator("#main .alert", { hasText: `${name} is moved by its event` }).evaluate((el) => el.previousElementSibling?.matches(".cph") === true && el.parentElement === el.closest("section.cp")), "the note sits right under the panel head").toBe(true);
   }
-  expect(sent).toEqual([]); // no POST to /api/roadmap/write went out
-  await page.locator(".rm-card", { hasText: "Second chain step" }).dragTo(page.locator('[data-rm-drop="prog"]')); // a column the operator owns still writes
+  expect(sent).toEqual([]);
+  await page.locator(".rm-card", { hasText: "Second chain step" }).dragTo(page.locator('[data-rm-drop="prog"]'));
   await expect.poll(() => sent.length).toBe(1);
 });
 
-// The board under an open drawer is inert, so a person cannot reach it; this drives the events straight at the card, which is what the hold in
-// writeRoadmap guards against. Deleting the `|| roadmapUi.drawer` hold makes both attempts post (confirmed RED).
 test("with the drawer open a Shift+Arrow key and a drag write nothing", async ({ page }) => {
   await open(page);
   await go(page, "#/board");
@@ -276,9 +260,9 @@ test("with the drawer open a Shift+Arrow key and a drag write nothing", async ({
     card.dispatchEvent(new Event("dragstart", { bubbles: true }));
     (document.querySelector('[data-rm-drop="wont"]') as HTMLElement).dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
   });
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 300))); // a write that was not held would have gone out by now
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
   expect(sent).toEqual([]);
-  await page.keyboard.press("Escape"); // closed, the same card writes again
+  await page.keyboard.press("Escape");
   await page.locator(".rm-card", { hasText: "Second chain step" }).focus();
   await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(() => sent.length).toBe(1);
@@ -287,7 +271,7 @@ test("with the drawer open a Shift+Arrow key and a drag write nothing", async ({
 test("a Done card's drawer closes back onto its card, inside the Done lane that was folded", async ({ page }) => {
   await open(page);
   await go(page, "#/board");
-  await expect(page.locator(".rm-card", { hasText: "First chain step" })).toBeHidden(); // Done is folded
+  await expect(page.locator(".rm-card", { hasText: "First chain step" })).toBeHidden();
   await page.locator("#rm-lanes details.rm-done summary").click();
   await openCard(page, "First chain step");
   await expect(page.locator("aside.drawer")).toBeVisible();
@@ -315,7 +299,7 @@ test("a ticket with no fixVersion is on its own No version tab, read once beside
   await expect(page.locator(".rm-card", { hasText: "Standing ticket with no version" })).toHaveCount(0);
   await expect(page.locator("#rm-nv")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: /^No version/ })).toContainText("1");
-  await expect.poll(() => reads.filter((u) => u.includes("nv=1")).length).toBe(1); // Waiting on you needs them, so the page asks once beside the default read; the default read itself does not carry them
+  await expect.poll(() => reads.filter((u) => u.includes("nv=1")).length).toBe(1);
   await page.getByRole("tab", { name: /^No version/ }).click();
   await expect(page.locator("#rm-nv .rm-card", { hasText: "Standing ticket with no version" })).toBeVisible();
   await expect(page.locator("#rm-nv .rm-card", { hasText: "Work in flight" })).toHaveCount(0);
@@ -374,7 +358,7 @@ test("the Roadmap tab carries the one filter bar, every tab its refresh, and Tid
     await expect(page.locator('.aside [data-act="refresh-roadmap"]')).toHaveCount(1);
   }
   await go(page, "#/board?tab=tidy");
-  await expect(page.locator("#rm-librarian")).toContainText("HIMMEL-12"); // released-but-open on v1.1.2, not the running version
+  await expect(page.locator("#rm-librarian")).toContainText(`${PFX_H}-12`);
 });
 
 for (const [width, height] of [[1280, 900], [390, 844]]) {
@@ -415,14 +399,13 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
   }
 }
 
-// the dense layout, measured in a real browser
-const LONG_TITLE = "A very long ticket title ".repeat(9).trim(); // 224 characters
-const TWO_LINE_TITLE = "Two line title text Two line title text"; // wraps to two lines in a Board column at 1280 px
+const LONG_TITLE = "A very long ticket title ".repeat(9).trim();
+const TWO_LINE_TITLE = "Two line title text Two line title text";
 async function longTitle(page: Page, titles: Record<string, string> = { "Second chain step": LONG_TITLE }) {
   await page.route("**/api/roadmap", async (route) => {
     const res = await route.fetch();
     const j = await res.json();
-    for (const [from, to] of Object.entries(titles)) j.tickets.find((t: { t: string }) => t.t === from).t = to; // cards the Board shows on a fresh browser (the first ticket is a folded Done)
+    for (const [from, to] of Object.entries(titles)) j.tickets.find((t: { t: string }) => t.t === from).t = to;
     await route.fulfill({ response: res, json: j });
   });
 }
@@ -437,7 +420,7 @@ test("the Board at 1280 px is dense: a one-line bar, the first card near the top
   const FIRST_CARD_MAX_Y = 480;
   expect(card && card.y <= FIRST_CARD_MAX_Y).toBe(true);
   const tracks = await page.locator(".rm-board").first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-  expect(tracks).toBe(5); // four columns and the narrow Won't lane
+  expect(tracks).toBe(5);
   await expect(page.locator('[data-rm-drop="wont"]')).toBeVisible();
   await expect(page.locator('[data-rm-drop="ci"]')).toHaveCount(0);
   await shot(page, "board-1280-dense");
@@ -460,8 +443,7 @@ test("a clamped title shows its full text in a bubble on hover at 1280 px and ha
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
-// the same ticket, long and not: a 200-character title takes no more room than a two-line one
-const tabTo = async (page: Page, sel: string) => { // Tab until the focused element is the one wanted, as a keyboard user would
+const tabTo = async (page: Page, sel: string) => {
   for (let i = 0; i < 80; i++) {
     await page.keyboard.press("Tab");
     if (await page.evaluate((q) => !!document.activeElement?.matches(q), sel)) return;
@@ -478,7 +460,7 @@ test("at 1280 px a 200-character card is no taller than a two-line card, Tab sho
   const clip = (card: string) => page.locator(`${card} .rm-title .rm-clip`).evaluate((el) => el.clientHeight);
   const long = (await page.locator(longCard).boundingBox())!.height;
   const two = (await page.locator(".rm-card", { hasText: TWO_LINE_TITLE }).boundingBox())!.height;
-  expect(await clip(".rm-card:has-text(\"Two line title\")")).toBeGreaterThan(await clip(".rm-card:has-text(\"Not in any chain\")") + 4); // the control: two lines really are taller than one
+  expect(await clip(".rm-card:has-text(\"Two line title\")")).toBeGreaterThan(await clip(".rm-card:has-text(\"Not in any chain\")") + 4);
   expect(Math.abs(long - two)).toBeLessThanOrEqual(2);
   const key = await page.locator(`${longCard} .rm-top b`).evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis");
   expect(key).toBe(true);
@@ -516,12 +498,12 @@ test("the Chains tab draws the link across chains, the change log and the folded
   await log.locator("summary").click();
   await expect(log).toContainText("waiting on the freeze");
   const burn = page.locator("details.burn");
-  expect(await burn.evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false); // folded
+  expect(await burn.evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false);
   await burn.locator("summary").click();
   await expect(burn.locator(".rm-burn-words")).toContainText("3 of 4 tickets open");
   await expect(burn.locator(".rm-burn-words")).toContainText("1 ticket merged since 2026-10-30");
   expect(await burn.locator("circle").count()).toBeGreaterThan(1);
-  await expect(burn.locator(".rm-burn-pace")).toHaveCount(0); // the running version has no date
+  await expect(burn.locator(".rm-burn-pace")).toHaveCount(0);
 });
 
 test("the Why panel names the blocker of a blocked ticket; Esc closes it, focus returns, and an open change log stays open", async ({ page }) => {
@@ -569,8 +551,8 @@ test("a version tile picked while the first Board read is still out is the versi
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
   let asked = 0;
-  await page.route("**/api/board?*", (route) => route.continue()); // a read with a version is never held
-  await page.route(/\/api\/board$/, async (route) => { asked++; await held; await route.continue(); }); // the first, unversioned read waits
+  await page.route("**/api/board?*", (route) => route.continue());
+  await page.route(/\/api\/board$/, async (route) => { asked++; await held; await route.continue(); });
   await page.evaluate(() => { location.hash = "#/board?tab=chains"; });
   await expect.poll(() => asked).toBe(1);
   await page.evaluate(() => { location.hash = "#/board?tab=chains&v=v1.1.4"; });
@@ -610,12 +592,12 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
       await open(page);
       await go(page, "#/board?tab=chains&why=HIMMEL-7.HIMMEL-21");
       await expect(page.locator("aside.rm-why")).toBeVisible();
-      await page.locator("aside.rm-why").evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished))); // the box below measures the settled panel, not its slide-in
+      await page.locator("aside.rm-why").evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
       const box = await page.locator("aside.rm-why").boundingBox();
       expect(box && box.x >= 0 && box.x + box.width <= width + 1).toBe(true);
       const chipLines = await page.locator("#cn-HIMMEL-7").first().evaluate((e) => e.getBoundingClientRect().height);
-      expect(chipLines).toBeLessThan(26); // a ticket chip is one line: it never breaks
+      expect(chipLines).toBeLessThan(26);
       await shot(page, `board-${width}-${scheme}-why`);
       expect(errs).toEqual([]);
     });
@@ -638,7 +620,6 @@ test("with no drift file and no chain registry the Board says so in words and sh
   await expect(page.locator("#rm-chains .nodata")).toContainText("no chain registry");
 });
 
-// a second mirror under the mirror root (SALUS) joins the seeded HIMMEL one; its card shares a number with a seeded HIMMEL card.
 test("two projects: both projects' cards show with their keys, the Project filter narrows, a SALUS card posts SALUS's own key", async ({ page }) => {
   const errs = consoleErrors(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -646,27 +627,23 @@ test("two projects: both projects' cards show with their keys, the Project filte
   const root = join(h.home, ".himmel", "state", "jira-mirror");
   mkdirSync(join(root, "SALUS"), { recursive: true });
   writeFileSync(join(root, "SALUS", "SALUS-2.md"), '---\nkey: "SALUS-2"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-02T00:00:00.000+0000"\nresolution: null\n---\n\n# SALUS-2: Salus intake form\n');
-  writeFileSync(join(root, "SALUS.versions.tsv"), "v1.1.3\tfalse\t\n"); // the same version name as HIMMEL's: two entries, not one
+  writeFileSync(join(root, "SALUS.versions.tsv"), "v1.1.3\tfalse\t\n");
   await go(page, "#/board");
-  // both projects' cards, each with its own key; the same number does not merge them
   await expect(page.locator(".rm-card", { hasText: "Salus intake form" }).locator("b")).toHaveText("SALUS-2");
   await expect(page.locator(".rm-card", { hasText: "Second chain step" }).locator("b")).toHaveText("HIMMEL-2");
   await expect(page.locator(".bh .vchips .vc", { hasText: "v1.1.3 (SALUS)" })).toHaveCount(1);
   await expect(page.locator(".bh .vchips .vc", { hasText: "v1.1.3 (HIMMEL)" })).toHaveCount(1);
   await shot(page, "board-1280-two-projects");
-  // the Project filter narrows to one
-  await page.locator(".rm-more summary").click(); // Project sits under More ▾
+  await page.locator(".rm-more summary").click();
   await page.locator('select[data-rm-filter="project"]').selectOption({ label: "SALUS" });
   await expect(page.locator(".rm-card", { hasText: "Salus intake form" })).toBeVisible();
   await expect(page.locator(".rm-card", { hasText: "Second chain step" })).toHaveCount(0);
-  // a drag of the SALUS card posts a body naming project SALUS
   const sent: string[] = [];
   await page.route("**/api/roadmap/write", async (route) => { sent.push(route.request().postData() || ""); await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }); });
-  await page.locator(".rm-card", { hasText: "Salus intake form" }).locator(".rm-title").dragTo(page.locator('[data-rm-drop="prog"]')); // grab the title: the card centre is the Sector select
+  await page.locator(".rm-card", { hasText: "Salus intake form" }).locator(".rm-title").dragTo(page.locator('[data-rm-drop="prog"]'));
   await expect.poll(() => sent.length).toBe(1);
   expect(JSON.parse(sent[0])).toMatchObject({ key: "SALUS-2", status: "prog" });
-  // a keyboard move posts the SALUS key too, not a HIMMEL default
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 300))); // the first write's redraw lands first: a key during a write in flight is dropped
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
   await page.locator(".rm-card", { hasText: "Salus intake form" }).focus();
   await page.keyboard.press("Shift+ArrowRight");
   await expect.poll(() => sent.length).toBe(2);
@@ -674,14 +651,12 @@ test("two projects: both projects' cards show with their keys, the Project filte
   expect(errs).toEqual([]);
 });
 
-// The Chains tab, measured. Fixture, not live: the seeded mirror holds two chains over a handful of tickets, so the heights below bound a small
-// chains view; the live figures at 1920 and 1280 on the running version are owed from a station and are not claimed here.
 const PANEL_MAX = 590, MARGIN = 40, FIRST_CHAIN_MAX = 250;
 const chainsMeasure = (page: Page) => page.evaluate(() => {
   const box = (q: string) => document.querySelector(q)!.getBoundingClientRect();
   const small: string[] = [];
   document.querySelectorAll(".bh *, .tr *, .cp *").forEach((el) => {
-    if (!el.getClientRects().length) return; // inside a closed fold: nothing drawn
+    if (!el.getClientRects().length) return;
     const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || "").trim());
     if (own && parseFloat(getComputedStyle(el).fontSize) < 11) small.push(el.tagName + "." + el.className + " " + getComputedStyle(el).fontSize);
   });
@@ -706,8 +681,8 @@ test("the Chains tab at 1280 px, dark, is short, starts its first chain high, re
   expect(m.firstChain).toBeLessThan(FIRST_CHAIN_MAX);
   expect(m.small).toEqual([]);
   expect(m.bare).toEqual([]);
-  expect(m.chTab).not.toBe(m.plainTab); // the Chains tab is a different colour from a ticket tab
-  expect(m.chTabBorder).toBe(m.panelBorder); // and joins the panel in that colour
+  expect(m.chTab).not.toBe(m.plainTab);
+  expect(m.chTabBorder).toBe(m.panelBorder);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   await shot(page, "board-1280-dark-chains");
 });
@@ -728,7 +703,7 @@ test("the Chains tab at 1280 px, dark, with a later version's tile picked, still
 });
 
 test("the Chains tab at 390 px, dark: versions and tabs are one sideways row each, a chain opens to its full titles, the page does not scroll", async ({ page }) => {
-  await page.route("**/api/board", async (route) => { // the Chains tab reads its titles from the chain read, so the long title goes there
+  await page.route("**/api/board", async (route) => {
     const res = await route.fetch();
     const j = await res.json();
     for (const c of [j.chains, j.versionChains]) { const t = c && c.tickets && c.tickets["HIMMEL-2"]; if (t) t.title = LONG_TITLE; }
@@ -740,14 +715,14 @@ test("the Chains tab at 390 px, dark: versions and tabs are one sideways row eac
   await go(page, "#/board?tab=chains");
   await expect(page.locator(".cp .cc").first()).toBeVisible();
   const rows = await page.evaluate(() => ["#main .vchips", "#main .tabs"].map((q) => { const el = document.querySelector(q)!; const s = getComputedStyle(el); return { wrap: s.flexWrap, ox: s.overflowX, rows: new Set(Array.from(el.children).map((c) => { const r = c.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 2 / 3); })).size }; }));
-  expect(rows).toEqual([{ wrap: "nowrap", ox: "auto", rows: 1 }, { wrap: "nowrap", ox: "auto", rows: 1 }]); // every child shares one centre line (to 3 px): no second row
+  expect(rows).toEqual([{ wrap: "nowrap", ox: "auto", rows: 1 }, { wrap: "nowrap", ox: "auto", rows: 1 }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   const fold = page.locator(".cp details.fold", { has: page.locator(".tl li", { hasText: LONG_TITLE }) }).first();
   await fold.locator("summary").first().click();
   const title = fold.locator(".tl li", { hasText: LONG_TITLE }).first();
   await expect(title).toBeVisible();
   const cut = await title.evaluate((el) => { const s = getComputedStyle(el); return { ellipsis: s.textOverflow === "ellipsis", sideways: el.scrollWidth > el.clientWidth + 1, wrapped: el.clientHeight > 2 * parseFloat(s.fontSize) }; });
-  expect(cut).toEqual({ ellipsis: false, sideways: false, wrapped: true }); // the whole title wraps inside the line: not cut, not scrolled
+  expect(cut).toEqual({ ellipsis: false, sideways: false, wrapped: true });
   const m = await chainsMeasure(page);
   expect(m.small).toEqual([]);
   expect(m.bare).toEqual([]);
@@ -764,8 +739,6 @@ test("the outside-ticket name is a hover bubble at 1280 px and plain text on a p
   expect(await display()).toBe("inline");
 });
 
-// A Won't ticket and long sector names, added to the roadmap read in flight. The Chains tab must hold at both widths. The Roadmap and
-// Tidy up tabs overflow with this fixture on the commit before this change too (their version-window row), so they are not asserted here.
 test("with a Won't ticket and long names every Board tab fits the window at 1280 and 390 px, and no key breaks mid-word", async ({ page }) => {
   const LONG_SECTOR = "A sector name that is far too long to sit on one line in a card header";
   const LONG_TITLE = "A ticket title that runs far past two lines of a lane card, so the card must clamp it and keep the whole title in its bubble and its name";
@@ -877,7 +850,7 @@ for (const width of [800, 880, 960, 1280]) {
 }
 for (const width of [390, 800, 1280]) {
   test(`${width} px, classic scrollbars: none is drawn between a tab and its panel, on every tab`, async () => {
-    const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] }); // headless hides scrollbars by default, which would hide the thing under test
+    const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
     try {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       await open(page);
@@ -1051,8 +1024,6 @@ test("390 px: a row the person scrolled keeps its place across a refresh, and a 
     if (Math.abs(now - start) > 4 && bad.length === 0) { kept = now; break; }
   }
   expect(kept, `a hand-scrolled place where the selected tab stays clear (start ${start}, reach ${reach}; ${tried.join(" ; ")})`).toBeGreaterThanOrEqual(0);
-  // A repaint replaces the row, so a locator handle taken before it points at the detached old row (scrollLeft 0): tag the row, wait until the
-  // page holds a row without the tag (the repaint has landed), and read the live row's place in one page-side call.
   const liveLeft = () => page.evaluate(() => document.querySelector(".tr .tabs")!.scrollLeft);
   await page.evaluate(() => { (document.querySelector(".tr .tabs") as HTMLElement & { oldRow?: boolean }).oldRow = true; });
   await Promise.all([page.waitForResponse((r) => r.url().includes("/api/")), page.locator('.aside [data-act="refresh-roadmap"]').click()]);

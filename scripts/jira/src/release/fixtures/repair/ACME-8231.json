@@ -1,11 +1,11 @@
 {
-  "key": "HIMMEL-8231",
+  "key": "ACME-8231",
   "source": "jira history --json read once on 2026-11-02, scrubbed by allowlist; changelog entries, from and to are real",
   "journalSynthesized": true,
   "journal": [
     {
       "ts": "2026-11-01T22:13:42.360+0100",
-      "key": "HIMMEL-8231",
+      "key": "ACME-8231",
       "from": [
         "v1.1.4"
       ],

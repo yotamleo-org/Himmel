@@ -15,12 +15,10 @@ const TOKEN = "c".repeat(64);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-// one store item in the format tracker-local.sh writes
 const item = (n: number, status: string, title: string, o: { fv?: string; epic?: string; sector?: string } = {}) =>
   ["---", `id: LOCAL-${n}`, `title: ${JSON.stringify(title)}`, "type: Task", `status: ${status}`, `fix_version:${o.fv ? " " + o.fv : ""}`,
     `epic:${o.epic ? " " + o.epic : ""}`, "created: 2026-10-01T00:00:00Z", ...(o.sector ? [`sector: ${JSON.stringify(o.sector)}`] : []), "links:", "---", "", "", "## Log", ""].join("\n");
 
-// a git repo named `name` under `base`, with the given git config set
 function repo(base: string, name: string, cfg: Record<string, string> = {}) {
   const p = join(base, name);
   mkdirSync(p);
@@ -29,7 +27,6 @@ function repo(base: string, name: string, cfg: Record<string, string> = {}) {
   return p;
 }
 
-// projectGit: the server's projectRoot is a git repo (under the scratch dir) carrying this git config, while root stays a plain dir
 function scratch(o: { tracker?: string; items?: boolean; mirror?: boolean; failedRead?: boolean; projectGit?: Record<string, string> } = {}) {
   const d = mkdtempSync(join(tmpdir(), "local-tracker-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -43,7 +40,7 @@ function scratch(o: { tracker?: string; items?: boolean; mirror?: boolean; faile
     writeFileSync(join(store, "next-id"), "5\n");
   }
   const mirror = join(d, "mirror");
-  if (o.mirror) { mkdirSync(mirror); writeFileSync(join(mirror, "HIMMEL-1.md"), '---\nkey: "HIMMEL-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# HIMMEL-1: x\n'); }
+  if (o.mirror) { mkdirSync(mirror); writeFileSync(join(mirror, "ACME-1.md"), '---\nkey: "ACME-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ACME-1: x\n'); }
   const seamLog = join(d, "seam-jira.log"), cliLog = join(d, "cli-jira.log"), seamJira = join(d, "jira-cmd");
   writeFileSync(seamJira, `#!/bin/sh\necho "$*" >> "${seamLog}"\nexit 1\n`);
   chmodSync(seamJira, 0o755);
@@ -95,11 +92,11 @@ test("the Kanban draws local cards writable, with their id and their backend", a
   expect(html).toContain('data-rm-id="LOCAL-2"');
   expect(html).toContain("<b>LOCAL-2</b>");
   expect(html).toContain('data-rm-backend="local"');
-  expect(html).not.toContain("HIMMEL-2");
+  expect(html).not.toContain("ACME-2");
 });
 
 test("a local drop is refused, and the store untouched, when only the project's .env says the tracker is none", async () => {
-  const s = scratch({ tracker: "" }); // the process env names no tracker, and the store is populated
+  const s = scratch({ tracker: "" });
   writeFileSync(join(s.d, ".env"), "TRACKER=none\n");
   const r = await s.post({ key: "LOCAL-1", backend: "local", status: "prog" });
   expect(r.status).toBe(403);
@@ -150,7 +147,7 @@ test("local writes are refused with no seam call: no token, a bad id, a bad Sect
   expect((await s.post({ key: "LOCAL-1", backend: "local", status: "prog" }, null)).status).toBe(401);
   expect((await s.post({ key: "LOCAL-1; rm", backend: "local", status: "prog" })).status).toBe(400);
   expect((await s.post({ key: "LOCAL-1", backend: "local", sector: "-x" })).status).toBe(400);
-  expect((await s.post({ key: "HIMMEL-1", backend: "nope", status: "prog" })).status).toBe(400);
+  expect((await s.post({ key: "ACME-1", backend: "nope", status: "prog" })).status).toBe(400);
   expect((await s.post({ key: "LOCAL-9", backend: "local", status: "prog" })).status).toBe(404);
   expect(s.file(1)).toContain("\nstatus: To Do\n");
   const none = scratch({ tracker: "none" });
@@ -162,7 +159,7 @@ test("local writes are refused with no seam call: no token, a bad id, a bad Sect
 test("a Jira write for a HIMMEL key is refused with 403 and no Jira call on a local or none project, whatever the store holds", async () => {
   for (const [name, o] of [["local with items", {}], ["local, store unreadable", { failedRead: true }], ["local, empty store", { items: false }], ["none", { tracker: "none" }], ["implicit local, no setting", { tracker: "" }], ["a malformed setting", { tracker: "Local" }], ["a typo", { tracker: "lokal" }]] as [string, Parameters<typeof scratch>[0]][]) {
     const s = scratch({ ...o, mirror: true });
-    const r = await s.post({ key: "HIMMEL-1", status: "prog" });
+    const r = await s.post({ key: "ACME-1", status: "prog" });
     expect([name, r.status]).toEqual([name, 403]);
     expect([name, s.jiraCalls()]).toEqual([name, []]);
   }
@@ -170,7 +167,7 @@ test("a Jira write for a HIMMEL key is refused with 403 and no Jira call on a lo
 
 test("the tracker is read from the project root, not the checkout root: a project that is local only by git config refuses a Jira write", async () => {
   const s = scratch({ tracker: "", mirror: true, items: false, projectGit: { "himmel.tracker": "local" } });
-  const r = await s.post({ key: "HIMMEL-1", status: "prog" });
+  const r = await s.post({ key: "ACME-1", status: "prog" });
   expect(r.status).toBe(403);
   expect(s.jiraCalls()).toEqual([]);
 });

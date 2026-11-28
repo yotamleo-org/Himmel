@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { isThinClipBody } from "./lib/clip-lookup.mjs";
 const path = process.argv[2];
-let verdict = "rich"; // fail-open: never block harvest on a read/parse error
+let verdict = "rich";
 try {
   const text = readFileSync(path, "utf8");
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);

@@ -6,31 +6,6 @@ import type { JiraTransition } from '../types.js';
 import { CreatePartial, runCreate, type CreateOptions } from '../operations/create.js';
 import { TransitionNotFound, transitionIssue } from './transition.js';
 
-// Jira Cloud REST API does NOT support direct project-change
-// on an issue. The pattern here is close-and-recreate:
-//   0. PRE-FLIGHT GET /project/<to-project>, fail fast if target invalid
-//   1. GET source (summary, description, issuetype)
-//   2. GET source comments (small race window: a comment added between 1 and
-//      2 is dropped; documented, acceptable for current use)
-//   3. CREATE target with prepended supersedes paragraph in description
-//   4. COPY each comment (per-iteration try/catch; partial failures collected,
-//      reported at the end, do NOT abort the move. Target is more useful with
-//      most comments than with none)
-//   5. COMMENT on source: "Moved to <NEW-KEY>. Closing."
-//   6. GET source transitions, find --target-status (default Done)
-//   7. POST transition
-//
-// The action body is wrapped in a top-level try/catch that tags each step,
-// surfaces step-specific stderr, and prints the partial-state breadcrumb
-// (target key, comments copied/total, failed-comment IDs) so the operator can
-// finish manually rather than re-running and double-creating the target.
-//
-// Out of scope (v2 follow-ups):
-// - attachments (binary upload + size limits)
-// - custom fields (need per-field project mapping)
-// - worklogs
-// - linked-issue rewiring (links to source survive but point at a closed issue)
-
 export interface AdfNode {
   type: string;
   version?: number;
@@ -177,9 +152,6 @@ export function registerMove(program: Command): void {
           dryRun: boolean;
         } & Pick<CreateOptions, 'parent' | 'labels' | 'sector' | 'fixVersion' | 'priority' | 'backlog' | 'proposedVersion' | 'why' | 'decision' | 'words' | 'gate'>,
       ) => {
-        // Partial-state tracking, used by the error-breadcrumb path so the
-        // operator can finish the move manually instead of re-running and
-        // double-creating the target.
         let stepLabel = 'pre-flight';
         let created: { key: string } | undefined;
         let copiedCount = 0;
@@ -201,9 +173,6 @@ export function registerMove(program: Command): void {
         };
 
         try {
-          // 0. PRE-FLIGHT, validate --to-project exists + operator has perms.
-          // Catching here means a typo'd target key fails BEFORE any GET of the
-          // source, rather than at step 3 with a cryptic create-400.
           stepLabel = 'pre-flight (--to-project validation)';
           try {
             await request('GET', `/project/${options.toProject}`);
@@ -213,7 +182,6 @@ export function registerMove(program: Command): void {
             );
           }
 
-          // 1. GET source
           stepLabel = 'GET source issue';
           const src = await request<JiraIssueDetailed>(
             'GET',
@@ -223,10 +191,6 @@ export function registerMove(program: Command): void {
           const targetSummary = src.fields.summary;
           const targetDesc = prependSupersedesNote(srcKey, src.fields.description ?? null);
 
-          // 2. GET comments. NOTE: small race window between step 1 and step 2,
-          // a comment added concurrently is dropped from the move. Acceptable
-          // for current use; documented here so future readers know it's a known
-          // window, not an oversight.
           stepLabel = 'GET source comments';
           const commentsResp = await request<JiraCommentResp>(
             'GET',
@@ -266,14 +230,8 @@ export function registerMove(program: Command): void {
             if (e instanceof CreatePartial) created = { key: e.key };
             throw e;
           }
-          // Breadcrumb on the source ticket: the move has mutated Jira (target
-          // created) even if a later step (comment copy / transition) partially
-          // fails, so the SessionEnd nudge must not fire.
           writeJiraBreadcrumb(srcKey);
 
-          // 4. Copy comments, per-iteration try/catch so a single failure does
-          // NOT abandon the rest. Target is much more useful with most comments
-          // than with none. Failed IDs are listed at the end.
           stepLabel = 'COPY comments';
           for (const c of comments) {
             try {
@@ -290,7 +248,6 @@ export function registerMove(program: Command): void {
             console.log(`Copied ${copiedCount}/${totalComments} comment(s) to ${created.key}`);
           }
 
-          // 5. Comment on source
           stepLabel = 'COMMENT source (Moved-to note)';
           const movedNote: AdfDoc = {
             type: 'doc',
@@ -322,8 +279,6 @@ export function registerMove(program: Command): void {
           }
           console.log(`${srcKey} → ${closed}`);
 
-          // Final report. If any comments failed to copy, exit non-zero so
-          // scripted callers see the partial state.
           if (failedComments.length > 0) {
             console.error(
               `jira move: PARTIAL SUCCESS — ${failedComments.length} comment(s) failed to copy: ${failedComments.join(', ')}`,
@@ -337,9 +292,6 @@ export function registerMove(program: Command): void {
           const browse = browseLine(created.key);
           if (browse) console.log(browse);
         } catch (e) {
-          // Top-level catch: any unhandled rejection from request() at any step
-          // lands here. Tag with the step that was running, surface the
-          // partial-state breadcrumb so the operator knows what to clean up.
           console.error(`jira move: step '${stepLabel}' failed: ${(e as Error).message}`);
           printPartialStateHint(
             'Re-run after fixing the underlying cause; do NOT re-run the full move (target may exist).',

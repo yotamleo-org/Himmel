@@ -21,7 +21,7 @@ const row = (o: Partial<PhaseCostRow> & { phase: string; usd: number | null }): 
 const ROWS = [
   row({ session: "w1", phase: "build", usd: 10 }),
   row({ session: "c1", phase: "chief-turns", class: "chief", usd: 20, mark: "counted" }),
-  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,HIMMEL-9260-x" }),
+  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,ACME-9260-x" }),
 ];
 
 function boot() {

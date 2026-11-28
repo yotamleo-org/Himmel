@@ -24,8 +24,6 @@ assert() {
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
-# --- ONE uv stub for the whole harness (exec-final-command - Git-Bash
-# grandchild-reaping trap). ASCII only. -------------------------------------
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/uv" <<'STUB'
 #!/usr/bin/env bash
@@ -45,18 +43,15 @@ esac
 STUB
 chmod +x "$tmp/bin/uv"
 export PATH="$tmp/bin:$PATH"
-# The old cookie switch is exported ON to prove it reaches nothing.
 export HIMMEL_MEDIA_COOKIES=on
 
-run_tool() { # $@ = tool args -> runs under the uv stub
+run_tool() {
   PYTHONUTF8=1 uv run --python 3.12 python "$TOOL" "$@"
 }
 
-# --- fixture vault: four IG clips exercising the selection predicate --------
 V="$tmp/vault"
 mkdir -p "$V/Clippings"
 
-# (a) IG reel, enrichment_status: failed, no ## Crawled content -> SELECTED
 cat > "$V/Clippings/a-reel.md" <<'EOF'
 ---
 title: "a reel"
@@ -70,8 +65,6 @@ enrichment_status: failed
 [link](https://www.instagram.com/reel/AAAA111/)
 EOF
 
-# (b) IG post, caption-only ## Crawled content (no ### Transcript/### Slides)
-#     -> SELECTED (thin)
 cat > "$V/Clippings/b-thin.md" <<'EOF'
 ---
 title: "b thin"
@@ -87,7 +80,6 @@ Just the caption text, no transcript and no slides.
 [link](https://www.instagram.com/p/BBBB222/)
 EOF
 
-# (c) IG clip already media-enriched -> SKIPPED
 cat > "$V/Clippings/c-done.md" <<'EOF'
 ---
 title: "c done"
@@ -105,7 +97,6 @@ Already transcribed.
 [link](https://www.instagram.com/reel/CCCC333/)
 EOF
 
-# (d) non-IG clip -> SKIPPED
 cat > "$V/Clippings/d-other.md" <<'EOF'
 ---
 title: "d other"
@@ -119,7 +110,6 @@ enrichment_status: failed
 [link](https://x.com/u/status/1)
 EOF
 
-# --- Test 1: --dry-run plan lists EXACTLY (a) and (b) -----------------------
 echo "Test 1: dry-run selection"
 declare -A before
 for f in a-reel b-thin c-done d-other; do
@@ -140,20 +130,16 @@ grep -q 'c-done.md' "$tmp/plan.out" && a=present || a=absent; assert "(c) alread
 grep -q 'd-other.md' "$tmp/plan.out" && a=present || a=absent; assert "(d) non-IG NOT planned" absent "$a"
 grep -q '2 selected, 0 enriched' "$tmp/plan.out" && a=ok || a=no; assert "summary reports 2 selected" ok "$a"
 
-# --- Test 2: --dry-run leaves every clip byte-identical ---------------------
 echo "Test 2: dry-run byte-identity"
 for f in a-reel b-thin c-done d-other; do
   after="$(sha256sum "$V/Clippings/$f.md" | cut -d' ' -f1)"
   assert "$f.md byte-identical after dry-run" "${before[$f]}" "$after"
 done
 
-# --- Setup: HOME, stubs, and test fixtures for Tests 3+ ----------------------
 HOME="$tmp/home"
 mkdir -p "$HOME/.luna/cookies"
 export HOME
 
-# Add gallery-dl stub with .bat wrapper for Windows
-# Create .bat wrapper (for Windows) and bash wrapper (for MSYS)
 cat > "$tmp/bin/gallery-dl.bat" <<'STUB'
 @echo off
 REM Extract -D and its argument
@@ -194,11 +180,6 @@ exit 0
 STUB
 chmod +x "$tmp/bin/gallery-dl"
 
-# Add ffmpeg stub with .bat wrapper for Windows. The stub CREATES its output
-# (the last arg) so recompress_slide (returncode 0 AND dst.is_file()) succeeds;
-# extract_wav (Task 3) likewise wants the WAV to exist. The .bat walks args via
-# `shift` (NOT `for %%i in (%*)`) because the recompress -vf filter carries
-# unquoted parens - min(1600,iw) - that break for-parenthesization. ASCII only.
 cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
 @echo off
 :findlast
@@ -215,11 +196,6 @@ exit 0
 STUB
 chmod +x "$tmp/bin/ffmpeg"
 
-# --- Scrapling adapter + stub curl -----------------------------
-# ig-adapter replaces the Scrapling helper: it runs the current "gallery-dl"
-# fixture stub into a stage dir and reports the media it produced as items with
-# CDN URLs; the stub curl copies each from the stage. A stub failure maps to the
-# helper's statuses (404 -> removed, login -> login_wall, else error).
 export ADAPTER_STAGE="$tmp/stage"; mkdir -p "$ADAPTER_STAGE"
 cat > "$tmp/ig-adapter.py" <<'PY'
 import json, os, re, sys
@@ -263,8 +239,6 @@ while [ $# -gt 0 ]; do case "$1" in -o) shift; out="$1" ;; https://*) url="$1" ;
 STUB
 chmod +x "$tmp/bin/curl"
 
-# make_ig_vault DIR SHORTCODE: fresh single-clip vault so each run is isolated
-# (a permanent media_enriched_at marker in one must not de-select the next).
 make_ig_vault() {
   local dir="$1" sc="$2"
   mkdir -p "$dir/Clippings"
@@ -282,7 +256,6 @@ enrichment_status: failed
 EOF
 }
 
-# --- Test 3: no Scrapling backend -> exit 2 naming the venv install ---------
 echo "Test 3: no Scrapling backend"
 IG_SCRAPLING_PYTHON="" HOME="$tmp/no-venv-home" run_tool "$V" >"$tmp/no-scrapling.out" 2>"$tmp/no-scrapling.err"
 rc=$?
@@ -292,23 +265,17 @@ assert "stderr names the scrapling venv install" ok "$a"
 grep -q "instagram.txt\|Cookie-Editor" "$tmp/no-scrapling.err" && a=named || a=absent
 assert "stderr no longer asks for a cookie file" absent "$a"
 
-# --- Test 4: preflight with stubs -> download + recompress slides + outcome line
 echo "Test 4: download + slide write + outcome line"
 
-# Set IG_MEDIA_NO_SLEEP to skip rate limit in test
 export IG_MEDIA_NO_SLEEP=1
-# the shared Instagram throttle (state under $HOME) counts every
-# gallery-dl stub run; lift the daily cap so the suite is not budget-limited.
 export HIMMEL_IG_DAILY_CAP=100000
 
-# Fresh isolated vault (the gallery-dl stub emits image-1.jpg + image-2.jpg).
 VD="$tmp/vault-dl"
 make_ig_vault "$VD" DDDD444
 run_tool "$VD" >"$tmp/download.out" 2>"$tmp/download.err"
 rc=$?
 assert "download run exit 0" 0 "$rc"
 
-# Real per-clip outcome line: 2 image slides, no video transcript.
 grep -qF "Clippings/clip.md: 2 slides + 0 transcript" "$tmp/download.out" && a=ok || a=no
 assert "clip outcome line present (2 slides + 0 transcript)" ok "$a"
 grep -qF "![[Clippings/_media/clip/slide-01.jpg]]" "$VD/Clippings/clip.md" && a=ok || a=no
@@ -316,7 +283,6 @@ assert "slide-01 embed written into clip" ok "$a"
 [ -f "$VD/Clippings/_media/clip/slide-02.jpg" ] && a=ok || a=no
 assert "slide-02.jpg copied into vault _media/" ok "$a"
 
-# --- Test 5: stale-cache case (pre-seed old.mp4, download must clear it first)
 echo "Test 5: stale-cache cleanup"
 VS="$tmp/vault-stale"
 make_ig_vault "$VS" SSSS555
@@ -327,26 +293,19 @@ run_tool "$VS" >"$tmp/stale.out" 2>"$tmp/stale.err"
 rc=$?
 assert "stale-cache run exit 0" 0 "$rc"
 
-# Cache dir should be cleared before download, so old.mp4 is gone
 [ ! -f "$HOME/.luna/ig-media/SSSS555/old.mp4" ] && a=ok || a=no
 assert "old.mp4 removed before download" ok "$a"
 
-# Only the new JPEGs are present -> 2 slides written.
 grep -qF "Clippings/clip.md: 2 slides + 0 transcript" "$tmp/stale.out" && a=ok || a=no
 assert "stale-cache outcome line correct" ok "$a"
 
-# --- Test 6: missing ffmpeg -> exit 2 with winget
 echo "Test 6: missing ffmpeg"
 rm "$tmp/bin/ffmpeg" "$tmp/bin/ffmpeg.bat"
-# Hide every host ffmpeg. Dropping the PATH dir is NOT enough: ffmpeg usually
-# lives in a shared dir (/usr/bin) that also carries bash/env/python, so
-# dropping it breaks the harness. Instead replace each ffmpeg-
-# bearing dir with a symlink mirror of its contents minus ffmpeg*.
 hide_ffmpeg_path() {
   local d out="" n=0 mirror
   local IFS=:
   for d in $PATH; do
-    case "$d" in *[Ff][Ff][Mm][Pp][Ee][Gg]*) continue ;; esac  # e.g. Gyan.FFmpeg
+    case "$d" in *[Ff][Ff][Mm][Pp][Ee][Gg]*) continue ;; esac
     if [ -x "$d/ffmpeg" ] || [ -x "$d/ffmpeg.exe" ] || [ -x "$d/ffmpeg.bat" ]; then
       mirror="$tmp/no-ffmpeg-path.$n"; n=$((n+1)); mkdir -p "$mirror"
       ln -s "$d"/* "$mirror"/ 2>/dev/null
@@ -360,19 +319,15 @@ hide_ffmpeg_path() {
 original_path="$PATH"
 filtered_path="$(hide_ffmpeg_path)"
 export PATH="$tmp/bin:$filtered_path"
-# Precondition: the hiding worked on THIS host, so a pass below is not vacuous.
 command -v ffmpeg >/dev/null 2>&1 && a=resolvable || a=hidden
 assert "ffmpeg is hidden from PATH for the missing-ffmpeg case" hidden "$a"
 run_tool "$V" >"$tmp/no-ffmpeg.out" 2>"$tmp/no-ffmpeg.err"
 rc=$?
-# Restore original PATH for remaining tests
 export PATH="$original_path"
 assert "missing ffmpeg exit 2" 2 "$rc"
 grep -q "winget" "$tmp/no-ffmpeg.err" && a=ok || a=no
 assert "stderr mentions winget" ok "$a"
 
-# --- download-error taxonomy: recreate ffmpeg (Test 6 removed it), then feed
-#     failing gallery-dl stubs and assert the media_* marker taxonomy ----------
 cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
 @echo off
 exit /b 0
@@ -383,8 +338,6 @@ exit 0
 STUB
 chmod +x "$tmp/bin/ffmpeg"
 
-# fail_gallery_dl MESSAGE: overwrite the gallery-dl stub so it exits 1, printing
-# MESSAGE on stderr and creating NO media (both bash + .bat forms).
 fail_gallery_dl() {
   local msg="$1"
   cat > "$tmp/bin/gallery-dl.bat" <<STUB
@@ -400,9 +353,6 @@ STUB
   chmod +x "$tmp/bin/gallery-dl"
 }
 
-# --- Test 7: download 404 -> media_last_error: removed + permanent enriched_at,
-#     and the permanent failure RELEASES ig_media_pending (the media is gone;
-#     the clip parks as caption-only evidence, never stranding in the inbox).
 echo "Test 7: download error taxonomy (removed / permanent)"
 VE="$tmp/vault-removed"
 mkdir -p "$VE/Clippings"
@@ -432,7 +382,6 @@ assert "removed enriched_at set (permanent)" present "$a"
 grep -q '^ig_media_pending:' "$VE/Clippings/clip.md" && a=present || a=absent
 assert "ig_media_pending released on permanent failure" absent "$a"
 
-# --- Test 8: download login wall -> retryable class, NO permanent enriched_at
 echo "Test 8: download error taxonomy (login wall / retryable)"
 VL="$tmp/vault-login"
 make_ig_vault "$VL" LOGN888
@@ -447,20 +396,10 @@ assert "login last_error scrapling:login_wall (retryable)" ok "$a"
 grep -q '^media_enriched_at:' "$VL/Clippings/clip.md" && a=present || a=absent
 assert "login enriched_at NOT set (retryable)" absent "$a"
 
-# --- Test 9: reel transcript path (ffmpeg WAV -> faster-whisper via uv) -------
-# gallery-dl emits ONE video.mp4; ffmpeg (touch) creates the mono-16k WAV in a
-# TEMP dir; the shared uv stub serves the whisper call (its *transcribe.py*
-# branch echoes the fixed transcript). Windows: win32 python's subprocess /
-# shutil.which cannot resolve the extensionless bash uv stub, so a uv.bat
-# PATHEXT twin (mirroring the gallery-dl.bat / ffmpeg.bat twins) emits the same
-# fixed transcript. The written clip must gain a ### Transcript block AND leave
-# zero .mp4/.wav/.webm anywhere under the vault (video stays in the cache under
-# HOME/.luna/ig-media/, WAV in a TemporaryDirectory).
 echo "Test 9: reel transcript path"
 VR="$tmp/vault-reel"
 make_ig_vault "$VR" REEL999
 
-# gallery-dl now emits a single reel video (both bash + .bat forms)
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash
 dest=""
@@ -491,7 +430,6 @@ if not exist "!dest!" mkdir "!dest!"
 exit /b 0
 STUB
 
-# ffmpeg creates the requested WAV (the last arg) - stands in for the transcode
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 for last in "$@"; do :; done
@@ -508,10 +446,6 @@ type nul > "!last!"
 exit /b 0
 STUB
 
-# Windows PATHEXT twin of the shared bash uv stub. Mirrors the bash stub's
-# *transcribe.py* branch (fixed whisper transcript) so the Windows path
-# validates the transcribe arg contract; every other uv call strips its args
-# through the explicit `python` token and runs the real python. ASCII only.
 cat > "$tmp/bin/uv.bat" <<'STUB'
 @echo off
 setlocal enabledelayedexpansion
@@ -554,8 +488,6 @@ found="$(find "$VR" \( -name '*.mp4' -o -name '*.wav' -o -name '*.webm' \) 2>/de
 [ -z "$found" ] && a=ok || a=no
 assert "no .mp4/.wav/.webm under the vault" ok "$a"
 
-# --- carousel/slides fixtures: gallery-dl emits JPEGs; ffmpeg exec's cp (bash)
-# / creates the dst (bat) - recompress_slide needs the dst to exist. ----------
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 # recompress/extract stub: copy the -i source to the last arg (dst).
@@ -567,8 +499,6 @@ done
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-# .bat walks args via `shift` (the recompress -vf carries unquoted parens that
-# break `for %%i in (%*)`); it creates the dst so recompress_slide succeeds.
 cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
 @echo off
 :findlast
@@ -577,10 +507,8 @@ type nul > "%~1"
 exit /b 0
 STUB
 
-# The single-quoted echo lines emit literal $-refs into the generated stub;
-# they must NOT expand here (that is the whole point of the generator).
 # shellcheck disable=SC2016
-emit_gallery_dl() { # $@ = filenames the stub should drop into -D dest
+emit_gallery_dl() {
   {
     echo '#!/usr/bin/env bash'
     echo 'dest=""'
@@ -606,7 +534,6 @@ emit_gallery_dl() { # $@ = filenames the stub should drop into -D dest
   } > "$tmp/bin/gallery-dl.bat"
 }
 
-# --- Test 10 (a): carousel -> 3 vault slides + pending-digest marker ---------
 echo "Test 10: carousel -> vault _media slides"
 emit_gallery_dl 1.jpg 2.jpg 3.jpg
 VC="$tmp/vault-carousel"
@@ -624,9 +551,7 @@ done
 grep -qF '<!-- slides-pending-digest -->' "$VC/Clippings/clip.md" && a=ok || a=no
 assert "slides-pending-digest marker present" ok "$a"
 
-# --- Test 11 (b): slide cap 25 -> exactly 20 embeds + 20 files ---------------
 echo "Test 11: slide cap (25 -> 20)"
-# Word-splitting is intentional: each padded name is its own emit_gallery_dl arg.
 # shellcheck disable=SC2046
 emit_gallery_dl $(seq -w 1 25 | sed 's/^/img-/;s/$/.jpg/')
 VP="$tmp/vault-cap"
@@ -637,12 +562,9 @@ n="$(grep -cF '![[Clippings/_media/clip/slide-' "$VP/Clippings/clip.md")"
 assert "exactly 20 slide embeds (cap)" 20 "$n"
 nf="$(find "$VP/Clippings/_media/clip" -name 'slide-*.jpg' | wc -l | tr -d ' ')"
 assert "exactly 20 slide files (cap)" 20 "$nf"
-# cap trimming is disclosed on the outcome line (log-only; the
-# clip still writes ok - cap != failure).
 grep -qF "20 slides (5 capped) + 0 transcript" "$tmp/cap.out" && a=ok || a=no
 assert "cap outcome line discloses 5 capped" ok "$a"
 
-# --- Test 12 (c): mixed carousel -> 2 image slides + slide-indexed transcript
 echo "Test 12: mixed carousel (image + video + image)"
 emit_gallery_dl 1.jpg 2.mp4 3.jpg
 VM="$tmp/vault-mixed"
@@ -663,7 +585,6 @@ assert "mixed: NO video/wav under the vault" ok "$a"
 grep -qF "2 slides + 1 transcript" "$tmp/mixed.out" && a=ok || a=no
 assert "mixed: outcome line notes 2 slides + 1 transcript" ok "$a"
 
-# --- Test 13 (d): marker-namespace independence + re-run idempotency ---------
 echo "Test 13: marker-namespace independence + idempotency"
 emit_gallery_dl 1.jpg 2.jpg
 VN="$tmp/vault-ns"
@@ -713,8 +634,6 @@ assert "re-run selects nothing (idempotent)" ok "$a"
 nslides="$(grep -c '^### Slides$' "$VN/Clippings/clip.md")"
 assert "exactly ONE ### Slides block (no dup on re-run)" 1 "$nslides"
 
-# --- Test 14 (a): --apply-digest inserts ONE ### Slide digest H3, strips the
-#     pending marker, and leaves frontmatter + everything else byte-identical --
 echo "Test 14: apply-digest happy path"
 AD="$tmp/vault-apply"
 mkdir -p "$AD/Clippings"
@@ -739,8 +658,6 @@ media_enriched_at: 2026-07-08
 [link](https://www.instagram.com/p/APLY100/)
 EOF
 
-# Frontmatter baseline (must be byte-identical post-apply): the block delimited
-# by the first two --- fences. This IS the fm_raw immutability invariant.
 fm_before="$(sed -n '/^---$/,/^---$/p' "$AD/Clippings/clip.md" | sha256sum | cut -d' ' -f1)"
 src_before="$(grep -c '^## Source$' "$AD/Clippings/clip.md")"
 
@@ -765,7 +682,6 @@ assert "## Source section preserved" "$src_before" "$src_after"
 grep -qF "OK apply-digest clip.md" "$tmp/apply.out" && a=ok || a=no
 assert "OK apply-digest summary line printed" ok "$a"
 
-# --- Test 15 (b): usage failures -> exit 1, clip byte-identical (no write) ----
 echo "Test 15: apply-digest usage failures (absent marker / missing digest-file)"
 AN="$tmp/vault-apply-nomark"
 mkdir -p "$AN/Clippings"
@@ -793,20 +709,12 @@ sha_after="$(sha256sum "$AN/Clippings/clip.md" | cut -d' ' -f1)"
 assert "absent-marker clip byte-identical (no write)" "$sha_before" "$sha_after"
 grep -q 'expected exactly one pending marker' "$tmp/apply-b.err" && a=ok || a=no
 assert "absent-marker error message on stderr" ok "$a"
-# Missing --digest-file is also a usage error (exit 1, no write).
 run_tool --apply-digest "$AN/Clippings/clip.md" >"$tmp/apply-b2.out" 2>"$tmp/apply-b2.err"
 rc=$?
 assert "missing --digest-file exit 1" 1 "$rc"
 sha_after2="$(sha256sum "$AN/Clippings/clip.md" | cut -d' ' -f1)"
 assert "missing --digest-file clip byte-identical" "$sha_before" "$sha_after2"
 
-# --- Test 16 (c): scoped-G-3 reconstruction guard -> non-zero exit, no write --
-# The clip already carries a ### Slide digest block whose text equals the digest
-# file's, sitting BEFORE the pending marker. The mechanical marker -> H3 transform
-# can no longer be uniquely reconstructed back to the baseline body, so the tool
-# refuses BEFORE writing (scoped-G-3), leaving the clip byte-identical. This is
-# the deterministically-triggerable G-3 refusal; the post-write revert path is
-# belt-and-suspenders a hermetic test cannot corrupt without patching python.
 echo "Test 16: apply-digest scoped-G-3 violation -> refuse, no write"
 AG="$tmp/vault-apply-g3"
 mkdir -p "$AG/Clippings"
@@ -840,7 +748,6 @@ assert "scoped-G-3 clip byte-identical to baseline" "$sha_before" "$sha_after"
 grep -q 'scoped-G-3' "$tmp/apply-c.err" && a=ok || a=no
 assert "scoped-G-3 refusal message on stderr" ok "$a"
 
-# --- Task 6a: isThinInstagramBody predicate + PR-1 host-dispatch registration
 echo "Test 17: isThinInstagramBody predicate + instagram host dispatch"
 LIB="$TOOLS_DIR/lib/clip-lookup.mjs"
 LIBURL="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
@@ -866,18 +773,14 @@ JS
 LIB="$LIBURL" node "$tmp/ig-thin.mjs" >/dev/null 2>&1 && a=ok || a=no
 assert "isThinInstagramBody predicate + instagram host dispatch" ok "$a"
 
-# doc-contract: harvest-clips.md marks ig_media_pending on instagram clips
 grep -q 'ig_media_pending' "$SCRIPT_DIR/../commands/harvest-clips.md" "$SCRIPT_DIR"/../references/harvest-clips/*.md && a=ok || a=no
 assert "harvest-clips.md mentions ig_media_pending" ok "$a"
 
-# --- Task 6b: migrate-engine ig_media_pending guard + Phase-8 doc-contract ---
 echo "Test 18: migrate-clip-lifecycle holds ig_media_pending clips"
 ENGINE="$TOOLS_DIR/migrate-clip-lifecycle.mjs"
 MV="$tmp/mig-vault"
 mkdir -p "$MV/Clippings"
-# eligible (processed, no pending flag) -> listed in the plan
 printf -- '---\ntype: article\nprocessed: true\n---\nplain body.\n' > "$MV/Clippings/plain-clip.md"
-# processed but ig_media_pending: true -> held (NOT in the plan)
 printf -- '---\ntype: article\nprocessed: true\nig_media_pending: true\n---\npending body.\n' > "$MV/Clippings/pending-clip.md"
 node "$ENGINE" "$MV" --dry-run --manifest "$tmp/mig-manifest.json" >"$tmp/mig.out" 2>&1
 grep -qE '^PLAN plain-clip ' "$tmp/mig.out" && a=ok || a=no
@@ -885,17 +788,11 @@ assert "plain processed clip IS in the migrate plan" ok "$a"
 grep -qE '^PLAN pending-clip ' "$tmp/mig.out" && a=present || a=absent
 assert "ig_media_pending clip NOT in the migrate plan (held)" absent "$a"
 
-# doc-contract: triage-clips.md Phase-8 step-0 hold
 grep -q 'ig_media_pending' "$SCRIPT_DIR/../commands/triage-clips.md" "$SCRIPT_DIR"/../references/triage-clips/*.md && a=ok || a=no
 assert "triage-clips.md mentions ig_media_pending" ok "$a"
 grep -q 'stays in inbox (ig_media_pending)' "$SCRIPT_DIR/../commands/triage-clips.md" "$SCRIPT_DIR"/../references/triage-clips/*.md && a=ok || a=no
 assert "triage-clips.md has the stays-in-inbox success line" ok "$a"
 
-# --- Test 19: carry-forward - clear ig_media_pending on verified enrichment
-#     success, keep it on a FAILED enrichment. Nothing else releases a clip the
-#     harvest layer parked with ig_media_pending: true, so the media rung MUST
-#     clear it on the SAME frontmatter write that sets media_enrichment_status:
-#     ok - else the clip strands in the inbox forever. -----------------------
 echo "Test 19: ig_media_pending cleared on success, kept on failure"
 emit_gallery_dl 1.jpg 2.jpg
 VPS="$tmp/vault-pending-ok"
@@ -920,8 +817,6 @@ assert "success wrote media_enrichment_status: ok" ok "$a"
 grep -q '^ig_media_pending:' "$VPS/Clippings/clip.md" && a=present || a=absent
 assert "ig_media_pending cleared on verified success" absent "$a"
 
-# A RETRYABLE failure (login wall) KEEPS the pending flag so the clip is retried
-# (a PERMANENT 404 would instead RELEASE it - covered by Test 7).
 fail_gallery_dl "login required"
 VPF="$tmp/vault-pending-fail"
 mkdir -p "$VPF/Clippings"
@@ -945,7 +840,6 @@ assert "deferred enrichment wrote media_enrichment_status: deferred" ok "$a"
 grep -q '^ig_media_pending: true$' "$VPF/Clippings/clip.md" && a=ok || a=no
 assert "ig_media_pending kept on failed enrichment" ok "$a"
 
-# --- Test 20: /ig-media-enrich runbook + catalog + README doc-contract -------
 echo "Test 20: /ig-media-enrich runbook doc-contract"
 CMD="$SCRIPT_DIR/../commands/ig-media-enrich.md"
 CATALOG="$SCRIPT_DIR/../../../../docs/commands-catalog.md"
@@ -956,12 +850,8 @@ for phrase in 'ig-media-fetch.py' '--apply-digest' '--digest-file' \
   grep -qF -- "$phrase" "$CMD" 2>/dev/null && a=ok || a=no
   assert "ig-media-enrich.md contains '$phrase'" ok "$a"
 done
-# The false "--scan-only writes to the vault" claim must be gone: --scan-only is
-# read-only; the --flag-screen writer owns the frontmatter mark.
 grep -qF -- 'flag write to the vault' "$CMD" 2>/dev/null && a=present || a=absent
 assert "ig-media-enrich.md drops false scan-only-writes claim" absent "$a"
-# The injection re-screen must cover EVERY enriched clip (transcript-only reels
-# too), not just digest clips - else a whisper transcript ships unscreened.
 grep -qF -- 'every clip the fetch tool enriched' "$CMD" 2>/dev/null && a=ok || a=no
 assert "ig-media-enrich.md ties the re-screen to every enriched clip" ok "$a"
 grep -qF -- '/ig-media-enrich' "$CATALOG" 2>/dev/null && a=ok || a=no
@@ -969,10 +859,6 @@ assert "commands-catalog.md has /ig-media-enrich row" ok "$a"
 grep -qF -- 'ig-media' "$README" 2>/dev/null && a=ok || a=no
 assert "README.md documents ig-media rung" ok "$a"
 
-# --- Test 21: --flag-screen mechanical injection re-screen writer ------------
-# The Step-5 scanner is read-only; on a HIT the runbook hands the comma-joined
-# class names to --flag-screen, which writes ONLY harvest_flag +
-# harvest_flag_detail under G-3 (body byte-identical or revert), idempotently.
 echo "Test 21: --flag-screen injection re-screen writer"
 FS="$tmp/vault-flag"
 mkdir -p "$FS/Clippings"
@@ -992,8 +878,6 @@ Slide 1: some on-slide text the scanner flagged.
 ## Source
 [link](https://www.instagram.com/p/FLAG021/)
 EOF
-# Body baseline (everything after the closing frontmatter fence) must be
-# byte-identical across the flag write - this is the G-3 body-identity contract.
 body_before="$(sed -n '/^---$/,/^---$/!p' "$FS/Clippings/clip.md" | sha256sum | cut -d' ' -f1)"
 run_tool --flag-screen "$FS/Clippings/clip.md" --detail "instruction-override,prompt-exfiltration" >"$tmp/flag.out" 2>"$tmp/flag.err"
 rc=$?
@@ -1007,7 +891,6 @@ assert "clip body byte-identical after flag write (G-3)" "$body_before" "$body_a
 grep -qF "OK flag-screen clip.md" "$tmp/flag.out" && a=ok || a=no
 assert "flag-screen OK summary line printed" ok "$a"
 
-# Re-run with a NEW detail -> replaces in place, no duplicate keys (idempotent).
 run_tool --flag-screen "$FS/Clippings/clip.md" --detail "screen-error" >"$tmp/flag2.out" 2>"$tmp/flag2.err"
 assert "flag-screen re-run exit 0" 0 "$?"
 nflag="$(grep -c '^harvest_flag:' "$FS/Clippings/clip.md")"
@@ -1017,15 +900,9 @@ assert "exactly ONE harvest_flag_detail key (no dup on re-run)" 1 "$ndetail"
 grep -q '^harvest_flag_detail: screen-error$' "$FS/Clippings/clip.md" && a=ok || a=no
 assert "harvest_flag_detail replaced in place with new value" ok "$a"
 
-# --- Task 8: --include-evidence backfill boundary --------------------------
-# find_clips (Task 1) gates _evidence/: a DEFAULT run never scans it, so the
-# historical parked-IG clips are invisible; --include-evidence extends the scan
-# INTO _evidence/ (still excluding _rejected/) so the one-shot backfill can
-# enrich them. These lock that contract at both boundaries.
 echo "Test 22: --include-evidence backfill boundary (dry-run selection)"
 VEV="$tmp/vault-evidence"
 mkdir -p "$VEV/Clippings/_evidence/_rejected"
-# (a) thin parked IG clip in _evidence/ (SELECTED only with the flag)
 cat > "$VEV/Clippings/_evidence/parked-ig.md" <<'EOF'
 ---
 title: "parked ig"
@@ -1038,7 +915,6 @@ enrichment_status: failed
 ## Source
 [link](https://www.instagram.com/p/PARK022/)
 EOF
-# (c) thin IG clip in _evidence/_rejected/ (NEVER selected, even with the flag)
 cat > "$VEV/Clippings/_evidence/_rejected/rej-ig.md" <<'EOF'
 ---
 title: "rejected ig"
@@ -1054,7 +930,6 @@ EOF
 parked_before="$(sha256sum "$VEV/Clippings/_evidence/parked-ig.md" | cut -d' ' -f1)"
 rej_before="$(sha256sum "$VEV/Clippings/_evidence/_rejected/rej-ig.md" | cut -d' ' -f1)"
 
-# Default run (no flag): _evidence/ is invisible -> nothing selected.
 run_tool "$VEV" --dry-run >"$tmp/ev-def.out" 2>"$tmp/ev-def.err"
 assert "default dry-run exit 0" 0 "$?"
 grep -q 'parked-ig.md' "$tmp/ev-def.out" && a=present || a=absent
@@ -1064,7 +939,6 @@ assert "default run selects nothing (0 selected)" ok "$a"
 parked_def_after="$(sha256sum "$VEV/Clippings/_evidence/parked-ig.md" | cut -d' ' -f1)"
 assert "(a) default run leaves the parked _evidence/ clip byte-identical" "$parked_before" "$parked_def_after"
 
-# --include-evidence: scans INTO _evidence/ but still skips _rejected/.
 run_tool "$VEV" --include-evidence --dry-run >"$tmp/ev-inc.out" 2>"$tmp/ev-inc.err"
 assert "--include-evidence dry-run exit 0" 0 "$?"
 grep -q '^PLAN Clippings/_evidence/parked-ig.md -- would fetch p/PARK022 \[dry-run\]$' "$tmp/ev-inc.out" && a=ok || a=no
@@ -1074,10 +948,8 @@ assert "(c) _rejected/ clip NEVER planned, even with --include-evidence" absent 
 nplan="$(grep -c '^PLAN ' "$tmp/ev-inc.out")"
 assert "exactly 1 clip planned under --include-evidence (rejected excluded)" 1 "$nplan"
 
-# --- Test 23: --include-evidence real enrich (parked clip enriched; _rejected
-#     byte-identical; a default run touches ZERO evidence files) ---------------
 echo "Test 23: --include-evidence backfill enrich"
-emit_gallery_dl 1.jpg 2.jpg   # reset gallery-dl to a 2-slide success stub
+emit_gallery_dl 1.jpg 2.jpg
 run_tool "$VEV" --include-evidence >"$tmp/ev-enrich.out" 2>"$tmp/ev-enrich.err"
 assert "include-evidence enrich exit 0" 0 "$?"
 grep -q '^### Slides$' "$VEV/Clippings/_evidence/parked-ig.md" && a=ok || a=no
@@ -1091,8 +963,6 @@ echo "Test 24: default run touches ZERO evidence files"
 VEV2="$tmp/vault-evidence-default"
 mkdir -p "$VEV2/Clippings/_evidence"
 cp "$tmp/vault-evidence/Clippings/_evidence/_rejected/rej-ig.md" "$VEV2/Clippings/_evidence/only-ig.md"
-# only-ig.md is a valid thin IG clip; parked in _evidence/ (NOT _rejected/), it
-# would be enriched WITH the flag but a default run must leave it untouched.
 only_before="$(sha256sum "$VEV2/Clippings/_evidence/only-ig.md" | cut -d' ' -f1)"
 run_tool "$VEV2" >"$tmp/ev-def2.out" 2>"$tmp/ev-def2.err"
 assert "default (non-dry) run exit 0" 0 "$?"
@@ -1101,13 +971,6 @@ assert "default run leaves the _evidence/ clip byte-identical (zero touch)" "$on
 grep -q '0 selected, 0 enriched' "$tmp/ev-def2.out" && a=ok || a=no
 assert "default run selects nothing when the only IG clip is parked" ok "$a"
 
-# --- Test 25: CRLF round-trip in the backfill path --------------------------
-# A parked _evidence/ clip written with CRLF line endings (real Web-Clipper +
-# Windows output). An LF-only frontmatter parse would silently SKIP it, defeating
-# the backfill; read_clip normalizes CRLF->LF for parsing and write_clip re-emits
-# CRLF. Assert: it IS selected+enriched under --include-evidence, the written file
-# STILL uses CRLF, and pre-existing body lines round-trip byte-identically (\r
-# included).
 echo "Test 25: CRLF _evidence/ clip round-trips through the backfill"
 emit_gallery_dl 1.jpg 2.jpg
 VCR="$tmp/vault-crlf"
@@ -1127,11 +990,6 @@ assert "CRLF clip got media_enriched_at marker" ok "$a"
 cr_after="$(grep -c $'\r' "$CLIP_CR")"
 [ "$cr_after" -gt 0 ] && a=ok || a=no
 assert "written file STILL uses CRLF (grep -c \\r > 0)" ok "$a"
-# Pre-existing body lines round-trip byte-identically, \r included. Prove it at
-# the byte level: count every LF and every CR; a pure-CRLF file has one CR per LF
-# (no bare LF slipped in), so no pre-existing line lost its trailing CR on the
-# re-emit. Combined with the line-presence checks below, each untouched body line
-# is byte-identical (its exact <text>\r\n).
 nlf="$(tr -cd '\n' < "$CLIP_CR" | wc -c | tr -d ' ')"
 ncr="$(tr -cd '\r' < "$CLIP_CR" | wc -c | tr -d ' ')"
 [ "$nlf" = "$ncr" ] && a=ok || a=no
@@ -1141,14 +999,8 @@ assert "pre-existing '## Source' body line still present (byte-identical CRLF)" 
 grep -qF '[link](https://www.instagram.com/p/CRLF025/)' "$CLIP_CR" && a=ok || a=no
 assert "pre-existing Source link line still present (byte-identical CRLF)" ok "$a"
 
-# --- Test 26: PARTIAL slides -> honest partial marker, no false success ------
-# ffmpeg recompress fails on the 2.jpg SOURCE only; slides 1 and 3 survive and
-# are renumbered SEQUENTIALLY (slide-01, slide-02, no gap). The clip must be
-# written media_enrichment_status: partial with NO media_enriched_at and MUST
-# keep ig_media_pending so the withheld slide is retried.
 echo "Test 26: partial slides (one recompress fails)"
 emit_gallery_dl 1.jpg 2.jpg 3.jpg
-# ffmpeg that copies src->dst but EXITS 1 when the -i source basename is 2.jpg.
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 src=""; prev=""; last=""
@@ -1160,8 +1012,6 @@ case "$src" in *2.jpg) exit 1 ;; esac
 exec cp "$src" "$last"
 STUB
 chmod +x "$tmp/bin/ffmpeg"
-# .bat walks args via shift (the -vf filter carries unquoted parens that break
-# `for %%i in (%*)`); it fails when the -i source basename is 2.jpg. ASCII only.
 cat > "$tmp/bin/ffmpeg.bat" <<'STUB'
 @echo off
 setlocal enabledelayedexpansion
@@ -1205,7 +1055,6 @@ grep -q '^ig_media_pending: true$' "$VPART/Clippings/clip.md" && a=ok || a=no
 assert "ig_media_pending retained on partial (retryable)" ok "$a"
 grep -q '^media_last_error: partial_media:' "$VPART/Clippings/clip.md" && a=ok || a=no
 assert "partial_media last_error written" ok "$a"
-# Sequential renumber, no gap: slide-01 + slide-02 exist, slide-03 does NOT.
 [ -f "$VPART/Clippings/_media/clip/slide-01.jpg" ] && a=ok || a=no
 assert "slide-01.jpg present" ok "$a"
 [ -f "$VPART/Clippings/_media/clip/slide-02.jpg" ] && a=ok || a=no
@@ -1220,12 +1069,10 @@ grep -qF '~ Clippings/clip.md: partial' "$tmp/partial.out" && a=ok || a=no
 assert "loud partial per-clip line printed" ok "$a"
 grep -qF 'slide 2 failed' "$tmp/partial.out" && a=ok || a=no
 assert "per-clip line names the dropped slide" ok "$a"
-# Partial clip stays selectable (media_enrichment_status: partial) for retry.
 run_tool "$VPART" --dry-run >"$tmp/partial-resel.out" 2>"$tmp/partial-resel.err"
 grep -qF 'PLAN Clippings/clip.md' "$tmp/partial-resel.out" && a=ok || a=no
 assert "partial clip is re-selected on a later run (retry)" ok "$a"
 
-# --- Test 27: full-success control -> ok, media_enriched_at, pending cleared --
 echo "Test 27: full-success control (all slides recompress)"
 emit_gallery_dl 1.jpg 2.jpg 3.jpg
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -1273,7 +1120,6 @@ assert "full-success 3 slide embeds" 3 "$n"
 grep -qF 'v Clippings/clip.md: 3 slides + 0 transcript' "$tmp/full.out" && a=ok || a=no
 assert "full-success loud success line" ok "$a"
 
-# --- Test 28: --limit visibility (matched / processed / remaining) -----------
 echo "Test 28: --limit visibility (matched/processed/remaining)"
 VLIM="$tmp/vault-limit"
 mkdir -p "$VLIM/Clippings"
@@ -1297,7 +1143,6 @@ nplan="$(grep -c '^PLAN ' "$tmp/lim.out")"
 assert "default --limit caps plan at 10" 10 "$nplan"
 grep -qF '12 matched, 10 processed, 2 remaining (capped by --limit; pass --limit 0 for all)' "$tmp/lim.out" && a=ok || a=no
 assert "matched/processed/remaining line printed when capped" ok "$a"
-# --limit 0 processes all 12, no remaining line.
 run_tool "$VLIM" --limit 0 --dry-run >"$tmp/lim0.out" 2>"$tmp/lim0.err"
 assert "limit-0 dry-run exit 0" 0 "$?"
 nplan0="$(grep -c '^PLAN ' "$tmp/lim0.out")"
@@ -1307,7 +1152,6 @@ assert "--limit 0 selects all 12" ok "$a"
 grep -q 'remaining (capped by --limit' "$tmp/lim0.out" && a=present || a=absent
 assert "no remaining line under --limit 0" absent "$a"
 
-# --- Test 29: download no_media (gallery-dl drops only a .txt) -> retryable ---
 echo "Test 29: download no_media (only a .txt)"
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash
@@ -1356,7 +1200,6 @@ assert "no_media has NO media_enriched_at (retryable)" absent "$a"
 grep -q '^ig_media_pending: true$' "$VNM/Clippings/clip.md" && a=ok || a=no
 assert "no_media keeps ig_media_pending (retryable)" ok "$a"
 
-# --- Test 30: enrich no_media_content (all recompress fail) -> retryable ------
 echo "Test 30: enrich no_media_content (all recompress fail)"
 emit_gallery_dl 1.jpg 2.jpg
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -1394,12 +1237,6 @@ assert "no_media_content has NO media_enriched_at (retryable)" absent "$a"
 grep -q '^ig_media_pending: true$' "$VNC/Clippings/clip.md" && a=ok || a=no
 assert "no_media_content keeps ig_media_pending (retryable)" ok "$a"
 
-# --- Test 31: ig_media_pending is a first-class selector --------------------
-# The harvest layer parks clips with ig_media_pending: true; this rung drains
-# them. A pending clip must stay selectable even when its body already reads rich
-# (### Transcript present -> _ig_body_thin false) and its caption rung succeeded
-# (enrichment_status: ok, not failed) - nothing else here would select it. Still
-# gated on IG source + no media_enriched_at.
 echo "Test 31: ig_media_pending first-class selector (rich body, caption ok)"
 VPSEL="$tmp/vault-pending-select"
 mkdir -p "$VPSEL/Clippings"
@@ -1427,11 +1264,6 @@ assert "ig_media_pending clip IS selected despite rich body + caption ok" ok "$a
 grep -q '1 selected, 0 enriched' "$tmp/pending-select.out" && a=ok || a=no
 assert "pending-select summary reports 1 selected" ok "$a"
 
-# --- Test 32: m.instagram.com host parity -----------------------------------
-# The mobile host m.instagram.com is instagram (parity with isInstagramHost +
-# FIRECRAWL_SKIP_HOSTS). An m. clip must be SELECTED, its shortcode/kind extract,
-# and gallery-dl gets the canonical www URL (line 258 hardcodes www, host-
-# independent). The stub records the URL it was handed into its -D dest.
 echo "Test 32: m.instagram.com host parity"
 VMOB="$tmp/vault-mobile"
 mkdir -p "$VMOB/Clippings"
@@ -1452,8 +1284,6 @@ assert "mobile dry-run exit 0" 0 "$?"
 grep -q '^PLAN Clippings/mob.md -- would fetch reel/MOBIL32 \[dry-run\]$' "$tmp/mobile.out" && a=ok || a=no
 assert "m.instagram.com clip IS selected (shortcode/kind extracted)" ok "$a"
 
-# real run: the fetch stub is invoked with the canonical www URL. The stub records the
-# URL it received into its -D dest (a native path arg), which we read back.
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash
 dest=""; url=""
@@ -1485,7 +1315,6 @@ if not exist "!dest!" mkdir "!dest!"
 (echo data) > "!dest!\2.jpg"
 exit /b 0
 STUB
-# working recompress ffmpeg (Test 30 left it exiting 1)
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 src=""; prev=""; last=""
@@ -1522,14 +1351,6 @@ assert "mobile real run exit 0" 0 "$?"
 grep -qF 'https://www.instagram.com/reel/MOBRN32/' "$ADAPTER_STAGE/MOBRN32/url.txt" && a=ok || a=no
 assert "fetch URL rebuilt to canonical www for m. host" ok "$a"
 
-# --- Test 33: smuggled pending-marker in untrusted digest text -> neutralized --
-# Attacker-controlled slide text transcribed verbatim into the digest file can
-# carry the literal control marker. Applying it must NOT let that marker collide
-# with the clip's own single control marker: the tool neutralizes every occurrence
-# in the digest text to an inert [slides-pending-digest], so the apply succeeds,
-# the H3 lands, the smuggled string is visibly neutralized, and the clip carries
-# zero remaining literal markers. (Without neutralization the scoped-G-3
-# reconstruction refuses -> a per-clip DoS.)
 echo "Test 33: smuggled pending-marker in digest text is neutralized"
 AS="$tmp/vault-apply-smuggle"
 mkdir -p "$AS/Clippings"
@@ -1553,7 +1374,6 @@ media_enriched_at: 2026-07-08
 [link](https://www.instagram.com/p/SMUG033/)
 EOF
 fm_before="$(sed -n '/^---$/,/^---$/p' "$AS/Clippings/clip.md" | sha256sum | cut -d' ' -f1)"
-# Digest body transcribes on-slide text that smuggles the literal control marker.
 cat > "$tmp/digest-smuggle.txt" <<'EOF'
 Slide 1: on-slide text that smuggles <!-- slides-pending-digest --> verbatim.
 EOF
@@ -1569,19 +1389,12 @@ assert "smuggle: zero remaining literal control markers" 0 "$nmark"
 fm_after="$(sed -n '/^---$/,/^---$/p' "$AS/Clippings/clip.md" | sha256sum | cut -d' ' -f1)"
 assert "smuggle: frontmatter byte-identical after apply (scoped-G-3 held)" "$fm_before" "$fm_after"
 
-# --- Test 34: no-op runs exit 0 BEFORE preflight ----------------
-# A run with nothing to enrich (no Clippings/ dir, or zero selectable clips)
-# must exit 0 cleanly WITHOUT preflight - it must NOT fail on missing
-# gallery-dl/ffmpeg/cookies. Remove the binary stubs and filter any system
-# gallery-dl/ffmpeg out of PATH so preflight WOULD exit 2 if it were reached;
-# the uv stub (needed to launch python) stays on PATH.
 echo "Test 34: no-op runs exit 0 before preflight"
 rm -f "$tmp/bin/gallery-dl" "$tmp/bin/gallery-dl.bat" "$tmp/bin/ffmpeg" "$tmp/bin/ffmpeg.bat"
 noop_saved_path="$PATH"
 noop_path="$(echo "$PATH" | tr ':' '\n' | grep -v -i -e ffmpeg -e gallery | tr '\n' ':' | sed 's/:$//')"
 export PATH="$noop_path"
 
-# (a) empty vault: no Clippings/ dir at all -> exit 0, no preflight error.
 VE0="$tmp/vault-empty"
 mkdir -p "$VE0"
 run_tool "$VE0" >"$tmp/noop-empty.out" 2>"$tmp/noop-empty.err"
@@ -1592,7 +1405,6 @@ assert "empty-vault run never hit preflight (no missing-binaries error)" absent 
 grep -q '0 selected, 0 enriched' "$tmp/noop-empty.out" && a=ok || a=no
 assert "empty-vault prints 0-selected no-op summary" ok "$a"
 
-# (b) Clippings/ present but zero selectable clips (only a non-IG clip) -> exit 0.
 VZ0="$tmp/vault-zero-sel"
 mkdir -p "$VZ0/Clippings"
 cat > "$VZ0/Clippings/other.md" <<'EOF'
@@ -1616,16 +1428,7 @@ assert "zero-selectable prints 0-selected no-op summary" ok "$a"
 
 export PATH="$noop_saved_path"
 
-# --- Test 35: natural-sort carousel media ----
-# gallery-dl emits UNPADDED numeric filenames 1.jpg, 2.mp4, 10.jpg. A plain
-# lexicographic sort orders them 1.jpg, 10.jpg, 2.mp4 - corrupting slide order
-# (10 before 2) AND the mixed-carousel video item index (2.mp4 lands at position
-# 3, so the transcript is mislabeled Slide 3). Natural sort orders 1 < 2 < 10, so
-# images are [1.jpg, 10.jpg] -> slide-01 from 1.jpg, slide-02 from 10.jpg, and
-# 2.mp4 keeps its true carousel index 2 -> "**Slide 2 (video):**".
 echo "Test 35: natural-sort carousel media (10.jpg sorts after 2.jpg)"
-# gallery-dl drops the three items with DISTINCT content so slide provenance is
-# verifiable after the ffmpeg copy (both bash + .bat forms). ASCII only.
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash
 dest=""
@@ -1653,9 +1456,6 @@ if not exist "!dest!" mkdir "!dest!"
 (echo SLIDETEN) > "!dest!\10.jpg"
 exit /b 0
 STUB
-# ffmpeg copies the -i source to the last arg (dst) so slide/wav CONTENT is
-# preserved (image recompress AND video wav extract). Both forms walk args via
-# shift because the recompress -vf filter carries unquoted parens. ASCII only.
 cat > "$tmp/bin/ffmpeg" <<'STUB'
 #!/usr/bin/env bash
 src=""; prev=""; last=""
@@ -1699,15 +1499,12 @@ enrichment_status: failed
 EOF
 run_tool "$VNS" >"$tmp/natsort.out" 2>"$tmp/natsort.err"
 assert "natsort run exit 0" 0 "$?"
-# Slide order: slide-01 from 1.jpg (SLIDEONE), slide-02 from 10.jpg (SLIDETEN).
-# A lexicographic sort would place 10.jpg (SLIDETEN) into slide-01.
 grep -qF 'SLIDEONE' "$VNS/Clippings/_media/clip/slide-01.jpg" && a=ok || a=no
 assert "slide-01 comes from 1.jpg (natural order, not 10.jpg)" ok "$a"
 grep -qF 'SLIDETEN' "$VNS/Clippings/_media/clip/slide-02.jpg" && a=ok || a=no
 assert "slide-02 comes from 10.jpg (natural order)" ok "$a"
 n="$(grep -cF '![[Clippings/_media/clip/slide-' "$VNS/Clippings/clip.md")"
 assert "exactly 2 image slide embeds" 2 "$n"
-# Video item index: 2.mp4 is carousel position 2 in natural order (NOT 3).
 grep -qF '**Slide 2 (video):**' "$VNS/Clippings/clip.md" && a=ok || a=no
 assert "2.mp4 labeled Slide 2 (natural index, not lexicographic 3)" ok "$a"
 grep -qF '**Slide 3 (video):**' "$VNS/Clippings/clip.md" && a=present || a=absent
@@ -1717,15 +1514,7 @@ assert "natsort mixed carousel gains ### Transcript" ok "$a"
 grep -qF "2 slides + 1 transcript" "$tmp/natsort.out" && a=ok || a=no
 assert "natsort outcome line: 2 slides + 1 transcript" ok "$a"
 
-# --- Test 36: soundless-video screenshot fallback ---------------
-# A GIF-like carousel video has NO audio stream: WAV extraction fails, the
-# audio probe (-map 0:a:0) confirms no audio, so the tool extracts a frame
-# (-frames:v 1) and routes it through render_slides as a screenshot slide in
-# carousel order. The clip is ENRICHED (not partial) with 3 slides.
 echo "Test 36: soundless video -> screenshot slide"
-# Unique per-file content (Test-35 pattern) so slide PROVENANCE + ORDER are
-# pinned: a rebuild off-by-one that swaps the screenshot's carousel slot
-# would fail these greps, not pass vacuously.
 cat > "$tmp/bin/gallery-dl" <<'STUB'
 #!/usr/bin/env bash
 dest=""
@@ -1810,20 +1599,11 @@ exit /b 0
 STUB
 VSL="$tmp/vault-soundless"
 make_ig_vault "$VSL" SLNT036
-# force a NON-C locale into the tool's parent env so a LEAKED
-# (unpinned) probe is detectable. The pinned tool overrides it to LC_ALL=C for
-# the probe subprocess; an UNPINNED one leaks POSIX -> localized probe message
-# -> conservative-True -> no screenshot -> the 3-slide assertions below FAIL.
-# (POSIX is always a valid locale, so python startup is unaffected.)
-# cygpath -m on Windows: the witness path crosses bash -> python -> cmd.exe
-# (the .bat stub twin), and cmd cannot resolve an MSYS /tmp/... path. A
-# mixed-mode C:/... path is writable by cmd AND readable by bash cat.
 IG_PROBE_WITNESS="$(cygpath -m "$tmp/ig-probe-locale" 2>/dev/null || printf '%s' "$tmp/ig-probe-locale")"
 export IG_PROBE_WITNESS
 LC_ALL=POSIX run_tool "$VSL" >"$tmp/soundless.out" 2>"$tmp/soundless.err"
 assert "soundless run exit 0" 0 "$?"
 assert "soundless: audio probe ran under LC_ALL=C" "C" "$(cat "$IG_PROBE_WITNESS" 2>/dev/null)"
-# Don't leak the witness var into later tests' stub environments.
 unset IG_PROBE_WITNESS
 n="$(grep -cF '![[Clippings/_media/clip/slide-' "$VSL/Clippings/clip.md")"
 assert "soundless: 3 slide embeds (2 images + 1 screenshot)" 3 "$n"
@@ -1831,8 +1611,6 @@ for k in 01 02 03; do
   [ -f "$VSL/Clippings/_media/clip/slide-$k.jpg" ] && a=ok || a=no
   assert "soundless: slide-$k.jpg in vault _media/" ok "$a"
 done
-# Provenance/order: the screenshot sits at its TRUE carousel slot (2), the
-# images keep theirs (1, 3).
 grep -qF 'SLIDEONE' "$VSL/Clippings/_media/clip/slide-01.jpg" && a=ok || a=no
 assert "soundless: slide-01 is 1.jpg content (carousel order)" ok "$a"
 grep -qF 'VIDEODATA' "$VSL/Clippings/_media/clip/slide-02.jpg" && a=ok || a=no
@@ -1849,9 +1627,6 @@ vid="$(find "$VSL" \( -name '*.mp4' -o -name '*.wav' \) 2>/dev/null)"
 [ -z "$vid" ] && a=ok || a=no
 assert "soundless: no video/wav under the vault" ok "$a"
 
-# --- Test 37: audio-bearing WAV failure keeps partial semantics -
-# The video HAS an audio stream (probe exits 0) but WAV extraction failed ->
-# a genuine transcription failure: NO screenshot fallback, clip stays partial.
 echo "Test 37: audio-bearing wav failure stays partial"
 emit_gallery_dl 1.jpg 2.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -1901,11 +1676,6 @@ assert "audio-partial: outcome line 1/1 slides, 0/1 transcripts" ok "$a"
 n="$(grep -cF '![[Clippings/_media/clip/slide-' "$VAP/Clippings/clip.md")"
 assert "audio-partial: only 1 slide embed (no screenshot)" 1 "$n"
 
-# --- Test 38: inconclusive audio probe keeps partial semantics.
-#     codex-adv hardening). The WAV extract fails AND the probe fails for a
-#     NON-no-audio reason (corrupt media, decode error). Only a conclusive
-#     "matches no streams" proves soundless; anything else must NOT screenshot-
-#     fallback (a real transcript could be silently lost) -> stays partial.
 echo "Test 38: inconclusive audio probe stays partial"
 emit_gallery_dl 1.jpg 2.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -1953,14 +1723,9 @@ grep -q '^media_enrichment_status: partial$' "$VIP/Clippings/clip.md" && a=ok ||
 assert "inconclusive: media_enrichment_status partial (no fallback)" ok "$a"
 n="$(grep -cF '![[Clippings/_media/clip/slide-' "$VIP/Clippings/clip.md")"
 assert "inconclusive: only 1 slide embed (no screenshot)" 1 "$n"
-# The probe's own inconclusive failure must be TRACED (silent-failure CR):
-# the file convention is _emit_stderr_tail on every failed ffmpeg call.
 grep -q 'ffmpeg(probe)' "$tmp/inconc.err" && a=ok || a=no
 assert "inconclusive: probe failure traced on stderr (ffmpeg(probe))" ok "$a"
 
-# --- Test 39: soundless-only single-video reel -> 1 screenshot slide ---------
-# The primary real-world shape: a bare GIF-like reel, NO accompanying images
-# (images starts [] and is entirely rebuilt by the fallback).
 echo "Test 39: soundless-only reel -> 1 screenshot slide"
 emit_gallery_dl video.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2009,9 +1774,6 @@ assert "soundless-only reel: enriched ok (not partial/failed)" ok "$a"
 grep -qF "1 slides (1 video-frame) + 0 transcript" "$tmp/onlyreel.out" && a=ok || a=no
 assert "soundless-only reel: outcome line marks 1 video-frame" ok "$a"
 
-# --- Test 40: frame extraction fails AFTER a conclusive no-audio probe -------
-# The other half of soundless_video_frame's branches: probe proves soundless
-# but -frames:v fails -> NO screenshot, clip stays partial (traced, not silent).
 echo "Test 40: frame-extract failure after conclusive probe -> partial"
 emit_gallery_dl 1.jpg 2.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2063,9 +1825,6 @@ assert "frame-fail: only 1 slide embed" 1 "$n"
 grep -q 'ffmpeg(frame)' "$tmp/framefail.err" && a=ok || a=no
 assert "frame-fail: extraction failure traced (ffmpeg(frame))" ok "$a"
 
-# --- Test 41: two failed videos, mixed probe outcomes, one carousel ----------
-# 2.mp4 soundless (-> screenshot slide), 3.mp4 audio-bearing (-> stays failed
-# transcript): per-item bookkeeping must not cross-contaminate.
 echo "Test 41: mixed soundless + audio-bearing videos in one carousel"
 emit_gallery_dl 1.jpg 2.mp4 3.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2125,11 +1884,6 @@ assert "mixed-probe: partial (3.mp4 transcript genuinely lost)" ok "$a"
 grep -qF "2/2 slides (1 video-frame), 0/1 transcripts" "$tmp/mixedprobe.out" && a=ok || a=no
 assert "mixed-probe: outcome line marks surviving video-frame" ok "$a"
 
-# --- Test 42: frame-extract TIMEOUT after a conclusive probe -> traced +
-#     partial. IG_MEDIA_FRAME_TIMEOUT=1 seams ONLY the
-#     frame-extract timeout (split it from the global FFMPEG_TIMEOUT
-#     that also guards the probe/wav/recompress); the stub hangs only on the
-#     -frames:v call (exec sleep - the Git-Bash grandchild-reaping trap).
 echo "Test 42: frame-extract timeout traced, stays partial"
 emit_gallery_dl 1.jpg 2.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2179,28 +1933,6 @@ assert "frame-timeout: stays partial" ok "$a"
 grep -q 'ffmpeg(frame): timed out' "$tmp/frametimeout.err" && a=ok || a=no
 assert "frame-timeout: timeout traced (ffmpeg(frame))" ok "$a"
 
-# --- Test 42b: frame-extract TIMEOUT wrong-site race ---
-# Test 42 seams the GLOBAL FFMPEG_TIMEOUT down to 1s to trace the frame-extract
-# timeout, but that seam ALSO guards the audio probe / wav-extract / slide-
-# recompress. Under load the FAST probe can exceed 1s -> TimeoutExpired fires at
-# the WRONG site: the probe times out -> _has_audio_stream returns True ->
-# soundless_video_frame returns None WITHOUT ever invoking the frame branch ->
-# the asserted "ffmpeg(frame): timed out" trace never appears (flake).
-# This case makes the race DETERMINISTIC with current code: the probe branch
-# (0:a:0) sleeps ~2s before answering "matches no streams"; the frame branch
-# (-frames:v) hangs (exec sleep 5). Under IG_MEDIA_FFMPEG_TIMEOUT=1 (RED) the
-# slow probe exceeds the 1s GLOBAL seam -> probe wrong-site timeout -> no frame
-# trace. After seam-split + retarget to IG_MEDIA_FRAME_TIMEOUT=1
-# (Step 3), the probe runs under the 300s default (completes -> soundless) and
-# ONLY the frame branch hangs under its 1s seam -> frame timeout traced.
-# Note: the probe sleeps THEN answers (the GREEN path needs the "matches no
-# streams" answer so frame extraction proceeds), so it uses `sleep 2` (not exec
-# sleep) while the hanging frame branch keeps `exec sleep 5` for the Git-Bash
-# grandchild-reaping trap; the .bat twin uses single-process `ping` for both.
-# The RED (GLOBAL-seam) worker described above was verified against pre-fix code
-# and is intentionally NOT executed by the suite - only the GREEN (split-seam)
-# worker runs here; on pre-fix code it still fails (the env var is ignored, no
-# frame timeout fires), which is the regression pin.
 echo "Test 42b: frame-timeout wrong-site race (slow probe)"
 emit_gallery_dl 1.jpg 2.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2253,31 +1985,18 @@ assert "frame-timeout-race: stays partial" ok "$a"
 grep -q 'ffmpeg(frame): timed out' "$tmp/framettrace.err" && a=ok || a=no
 assert "frame-timeout-race: frame timeout traced at the right site" ok "$a"
 
-# --- Test 42c: FRAME_TIMEOUT seam-inheritance contract ----------
-# Unit-level (no ffmpeg run): FRAME_TIMEOUT must inherit IG_MEDIA_FFMPEG_TIMEOUT
-# when IG_MEDIA_FRAME_TIMEOUT is unset (an operator lowering the GLOBAL knob
-# still bounds the frame extract), and an explicit frame seam must win when both
-# are set. Import-by-path is safe: the tool is __main__-guarded, top level is
-# constants/defs only. The uv stub strips through the `python` token as usual.
 echo "Test 42c: FRAME_TIMEOUT inherits the global seam / explicit wins"
 seam_py='import sys, importlib.util
 spec = importlib.util.spec_from_file_location("igmf", sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 print(mod.FRAME_TIMEOUT, mod.FFMPEG_TIMEOUT)'
-# env -u shields the unset-premise from an operator's outer shell (a globally
-# exported IG_MEDIA_FRAME_TIMEOUT would otherwise false-red this case).
 seam_out=$(env -u IG_MEDIA_FRAME_TIMEOUT IG_MEDIA_FFMPEG_TIMEOUT=7 PYTHONUTF8=1 uv run --python 3.12 python -c "$seam_py" "$TOOL")
 assert "seam-inherit: FRAME_TIMEOUT follows IG_MEDIA_FFMPEG_TIMEOUT when FRAME unset" "7 7" "$seam_out"
 seam_out=$(IG_MEDIA_FFMPEG_TIMEOUT=1 IG_MEDIA_FRAME_TIMEOUT=9 PYTHONUTF8=1 uv run --python 3.12 python -c "$seam_py" "$TOOL")
 assert "seam-inherit: explicit IG_MEDIA_FRAME_TIMEOUT wins over the global" "9 1" "$seam_out"
 
-# --- Test 43: screenshot past SLIDE_CAP is trimmed, not partial --------------
 echo "Test 43: screenshot past SLIDE_CAP is capped out without partial"
-# 20 authored images fill SLIDE_CAP; the soundless video frame lands at source
-# position 21 and is trimmed by the slide cap. Cap trimming alone is not a
-# failure, and capped-out frames must not be counted in the outcome marker.
-# Word-splitting is intentional: each padded name is its own emit_gallery_dl arg.
 # shellcheck disable=SC2046
 emit_gallery_dl $(seq -w 1 20 | sed 's/$/.jpg/') 21.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2328,12 +2047,6 @@ assert "slidecap-frame: outcome line has no video-frame marker, discloses cap" o
 grep -qF "video-frame" "$tmp/slidecapframe.out" && a=present || a=absent
 assert "slidecap-frame: capped-out screenshot not counted as video-frame" absent "$a"
 
-# --- Test 44: within-cap screenshot whose recompress FAILS is excluded from
-#     the video-frame marker -------------------------------------
-# The other guard of the marker count: the screenshot survives frame
-# extraction (it IS in images at a position <= SLIDE_CAP) but its own
-# recompress drops out, so it lands in slides_failed, produces no embed, and
-# must NOT be counted as a video-frame. The clip stays honestly partial.
 echo "Test 44: recompress-failed screenshot excluded from video-frame marker"
 emit_gallery_dl 1.jpg 2.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2388,11 +2101,6 @@ assert "frame-recompress-fail: outcome line 1/2 slides, 0/0 transcripts" ok "$a"
 grep -qF "video-frame" "$tmp/framercfail.out" && a=present || a=absent
 assert "frame-recompress-fail: failed screenshot not counted as video-frame" absent "$a"
 
-# --- Test 45: empty transcript (rc=0, no speech heard) -> PERMANENT no_speech,
-#     ig_media_pending released the same way as "removed" --------
-# Sole video, no slides, audible (non-silent) audio: extract_wav succeeds,
-# whisper decodes fine but hears nothing. This must NOT be treated as a
-# retryable failure - whisper will never hear speech that isn't there.
 echo "Test 45: empty transcript -> no_speech permanent, flag released"
 emit_gallery_dl vid.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2488,8 +2196,6 @@ assert "no-speech: media_last_error no_speech" ok "$a"
 grep -q '^ig_media_pending:' "$VNS/Clippings/clip.md" && a=present || a=absent
 assert "no-speech: ig_media_pending released (same path as removed)" absent "$a"
 
-# --- Test 46: whisper helper itself fails (rc!=0) -> stays RETRYABLE, flag kept
-#      --------
 echo "Test 46: whisper rc!=0 -> still retryable, flag kept"
 emit_gallery_dl vid.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2585,8 +2291,6 @@ assert "whisper-error: media_last_error no_media_content (retryable)" ok "$a"
 grep -q '^ig_media_pending: true$' "$VWE/Clippings/clip.md" && a=ok || a=no
 assert "whisper-error: ig_media_pending KEPT (retryable, unlike Test 45)" ok "$a"
 
-# --- Test 47: silent audio (stream present, mean_volume <= -60dB) ->
-#     screenshot fallback taken instead of a doomed transcription -
 echo "Test 47: silent audio -> frame fallback"
 emit_gallery_dl vid.mp4
 cat > "$tmp/bin/ffmpeg" <<'STUB'
@@ -2669,8 +2373,6 @@ assert "silent-audio: enriched ok (not partial/failed)" ok "$a"
 grep -qF "1 slides (1 video-frame) + 0 transcript" "$tmp/silentaudio.out" && a=ok || a=no
 assert "silent-audio: outcome line marks 1 video-frame" ok "$a"
 
-# --- Test 48: carousel with slides + one no-speech video -> ok (no-speech video
-#     excluded from expected_videos; other media surviving is enough)
 echo "Test 48: slides + one no-speech video -> ok"
 emit_gallery_dl 1.jpg 2.mp4 3.jpg
 cat > "$tmp/bin/ffmpeg" <<'STUB'

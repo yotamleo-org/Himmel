@@ -24,8 +24,6 @@ unset GEMINI_API_KEY XAI_API_KEY
 
 jq_py() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }
 
-# Stubs: yt-dlp writes <id>.mp4 where -o points; ffmpeg rejects -vsync like
-# ffmpeg 9 and otherwise writes two frames. Both append their argv to a log.
 bin="$tmp/bin"; mkdir -p "$bin"
 cat >"$bin/yt-dlp" <<'STUB'
 #!/usr/bin/env bash

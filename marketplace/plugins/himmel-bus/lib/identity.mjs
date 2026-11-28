@@ -9,15 +9,11 @@ import { canonRole } from './edges.mjs';
 const NAME = store.SESSION_NAME;
 const ROLES = ['worker', 'chief', 'judge', 'consult'];
 
-// A role as stored or typed -> its current name, or a refusal. `console` is `chief`;
-// the pre-rename `leg` maps to `worker` while the legacy-names switch is on.
 function roleOf(value) {
   const role = canonRole(value);
   if (!ROLES.includes(role)) throw new Error(`invalid role: ${value} (one of ${ROLES.join('|')})`);
   return role;
 }
-// What a record stores for a role. A chief is still stored as `console` until the
-// fleet that reads records has turned over; the reader above accepts both spellings.
 const stored = role => (role === 'chief' ? 'console' : role);
 const UNBOUND = { error: 'identity unbound' };
 
@@ -25,8 +21,6 @@ function checkName(name) {
   if (!NAME.test(name)) throw new Error(`invalid session name: ${name}`);
 }
 
-// {ppid, start, comm} of a pid under an injectable /proc root, or null.
-// comm may contain spaces and parens, so split after the LAST ')'.
 export async function procStat(proc, pid) {
   let text;
   try { text = await readFile(join(proc, String(pid), 'stat'), 'utf8'); }
@@ -42,8 +36,6 @@ async function isClaude(proc, pid, comm) {
   try { return basename(await readlink(join(proc, String(pid), 'exe'))) === 'claude'; } catch { return false; }
 }
 
-// Nearest claude ancestor (inclusive) of `pid`: {pid, start}, or null. Nearest,
-// not outermost: the console is an ancestor of every worker it launches.
 export async function nearestClaude(proc, pid) {
   for (let hops = 0; pid > 1 && hops < 128; hops++) {
     const st = await procStat(proc, pid);
@@ -69,7 +61,6 @@ async function readPeer(root, name) {
   } finally { await handle.close(); }
 }
 
-// Writes `data` to a private temp file and returns its path.
 async function temp(root, name, data) {
   const path = join(peersDir(root), `.${name}.${randomBytes(6).toString('hex')}.tmp`);
   const handle = await openChainFile(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
@@ -93,19 +84,11 @@ export async function loadPeers(root) {
   for (const file of await readdir(peersDir(root))) {
     const stem = file.endsWith('.json') ? file.slice(0, -'.json'.length) : '';
     if (!NAME.test(stem)) continue;
-    try { const peer = await readPeer(root, stem); if (peer) peers[stem] = peer; } catch { /* unreadable peer: no edges */ }
+    try { const peer = await readPeer(root, stem); if (peer) peers[stem] = peer; } catch { }
   }
   return peers;
 }
 
-// Names are single-use once bound: the exclusive link() fails if the name ever
-// existed. The one idempotent case is a re-arm after a refused launch
-// an entry that was registered but never bound, with the same
-// role, console, pair and predecessor, is adopted instead of refused - it has
-// no pid, so nothing can resolve to it and re-registering grants nothing new.
-// A bound non-chief entry whose pid is gone is reset to unbound the same way.
-// The chief a session belongs to is stored under `console` (the stored field is not renamed here).
-// `console` is the pre-rename spelling of `chief`: read while the legacy-names switch is on.
 export async function register(root, name, { role: given, chief, console: old, pair, predecessor, proc = '/proc' } = {}) {
   checkName(name);
   if (old !== undefined) throw new Error('--console was renamed to --chief');
@@ -125,9 +108,6 @@ export async function register(root, name, { role: given, chief, console: old, p
     const kept = held && ['role', 'pair', 'predecessor'].every(key => held[key] === peer[key]);
     const sameChief = held?.console === peer.console;
     if (kept && sameChief && held.pid === undefined) return held;
-    // A relaunch of a non-chief name whose holder is gone takes the name back
-    // unbound, as `rebind` would let any new pid take it. The relaunching chief
-    // may be the stored one or one that succeeds it: a dead worker never adopts.
     if (kept && role !== 'chief' && (sameChief || await succeeds(root, peer.console, held.console))) {
       return reclaim(root, name, peer, proc);
     }
@@ -137,7 +117,6 @@ export async function register(root, name, { role: given, chief, console: old, p
   return peer;
 }
 
-// Under the registry lock: the holder must still be gone, else the name stays its.
 async function reclaim(root, name, peer, proc) {
   return update(root, name, async held => {
     if (held.pid !== undefined && await status(root, name, { proc }) === 'live') {
@@ -152,7 +131,6 @@ async function succeeds(root, next, old) {
   try { await chainTo(root, next, old); return true; } catch { return false; }
 }
 
-// Why a held name is refused, and the way out.
 async function refusal(root, name, held, peer, proc) {
   const head = `name already registered: ${name}`;
   if (!held) return head;
@@ -180,7 +158,6 @@ async function start(proc, pid) {
   return st.start;
 }
 
-// One process identity, one name: refuse a bind that another session already holds.
 async function unclaimed(root, name, pid, begun) {
   for (const [other, p] of Object.entries(await loadPeers(root))) {
     if (other !== name && p.pid === pid && p.start === begun) throw new Error(`process ${pid} is already bound to ${other}`);
@@ -204,7 +181,6 @@ export async function bind(root, name, pid, { proc = '/proc' } = {}) {
   });
 }
 
-// A resumed session gets a new claude pid; only when the old one is gone.
 export async function rebind(root, name, pid, { proc = '/proc' } = {}) {
   const begun = await start(proc, pid);
   return update(root, name, async peer => {
@@ -218,7 +194,6 @@ export async function rebind(root, name, pid, { proc = '/proc' } = {}) {
 
 const MAX_HOPS = 64;
 
-// The chief chain from `next` back to `old` through predecessor records, oldest hop first.
 async function chainTo(root, next, old) {
   const target = await readPeer(root, next);
   if (!target) throw new Error(`unknown session: ${next}`);
@@ -235,9 +210,6 @@ async function chainTo(root, next, old) {
   }
 }
 
-// Console X stamps its successor: `next` must be a registered
-// console whose predecessor is X. Stamped once; the same stamp again is a no-op.
-// The caller's identity (X) is proven by the CLI's process ancestry, not here.
 export async function succeed(root, name, next) {
   checkName(next);
   const target = await readPeer(root, next);
@@ -252,12 +224,6 @@ export async function succeed(root, name, next) {
   });
 }
 
-// Console succession (spec §8.6): `name` follows `next` only if its old console
-// stamped `next` as its successor (`succeed`), is gone, or sent a record naming
-// `next`. A worker that missed a succession walks `next`'s predecessor records back
-// to its old console: every console on that chain must have stamped its own
-// successor, or be gone or have sent the worker a record naming it; no unstamped
-// console but `next` may be live.
 export async function adopt(root, name, next, { proc = '/proc' } = {}) {
   checkName(next);
   return update(root, name, async peer => {
@@ -280,7 +246,6 @@ export async function adopt(root, name, next, { proc = '/proc' } = {}) {
   });
 }
 
-// Who is the session this process belongs to? {name} or {error}.
 export async function resolveIdentity(root, { proc = '/proc', pid = process.pid } = {}) {
   const claude = await nearestClaude(proc, pid);
   if (!claude) return UNBOUND;

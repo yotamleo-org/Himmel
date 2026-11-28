@@ -28,7 +28,6 @@ assert "skillspector-scan.sh exists" ok "$s"
 bash -n "$SUT" 2>/dev/null && s=ok || s=fail
 assert "skillspector-scan.sh parses" ok "$s"
 
-# Stub skillspector: records its argv and the provider it saw, prints a report.
 stub="$tmpdir/skillspector-stub.sh"
 cat > "$stub" <<'EOF'
 #!/usr/bin/env bash
@@ -57,7 +56,7 @@ exec "$@"
 EOF
 chmod +x "$shimbin/unshare"
 
-run() { # run <report> [env assignments...] -- runs the wrapper hermetically
+run() {
     local report="$1"; shift
     rm -f "$tmpdir/argv" "$tmpdir/provider" "$tmpdir/unshare"
     env -u SKILLSPECTOR_PROVIDER -u NVIDIA_INFERENCE_KEY -u ANTHROPIC_API_KEY STUB_ARGV="$tmpdir/argv" STUB_PROVIDER="$tmpdir/provider" \
@@ -65,7 +64,6 @@ run() { # run <report> [env assignments...] -- runs the wrapper hermetically
         SKILLSPECTOR_BIN="$stub" "$@" bash "$SUT" "$skill" "$report" 2>"$tmpdir/err"
 }
 
-# -- Test 1: provider refusal (the default provider sends skill text to a third party)
 echo "Test 1: provider refusal"
 run "$tmpdir/r1.json"; rc=$?
 assert "unset SKILLSPECTOR_PROVIDER is refused (rc 2)" 2 "$rc"
@@ -84,7 +82,6 @@ assert "anthropic without ANTHROPIC_API_KEY is refused (rc 2)" 2 "$rc"
 run "$tmpdir/r3b.json" SKILLSPECTOR_PROVIDER=openai OPENAI_API_KEY=x; rc=$?
 assert "a provider outside ollama, nv_build and anthropic is refused (rc 2)" 2 "$rc"
 
-# -- Test 2: a no-egress provider runs Stage 1 only and stores the report
 echo "Test 2: ollama runs Stage 1 and stores the report"
 run "$tmpdir/r4.json" SKILLSPECTOR_PROVIDER=ollama; rc=$?
 assert "ollama provider runs (rc 0)" 0 "$rc"
@@ -92,8 +89,6 @@ assert "argv is scan <dir> --no-llm --format json" "scan $skill --no-llm --forma
 assert "skillspector saw the no-egress provider" ollama "$(cat "$tmpdir/provider" 2>/dev/null)"
 assert "report stored verbatim at the requested path" '{"risk_assessment":{"score":0},"issues":[]}' "$(cat "$tmpdir/r4.json" 2>/dev/null)"
 
-# -- Test 3: the two pilot fixtures, replaying reports captured from a real
-#    skillspector 2.12.0 @182a4753 run on the ubuntu_new VM (--no-llm).
 echo "Test 3: pilot fixtures replay real reports"
 FX="$SCRIPT_DIR/fixtures/skillspector"
 for case in "exfil-env:0:score=28 issues=3 high=1" "curl-bash:1:score=73 issues=4 high=3"; do
@@ -107,7 +102,6 @@ done
 [ -f "$FX/exfil-env/SKILL.md" ] && [ -f "$FX/curl-bash/SKILL.md" ] && r=ok || r=missing
 assert "both pilot fixture skills are vendored" ok "$r"
 
-# -- Test 4: unavailable tool and bad usage
 echo "Test 4: unavailable tool and usage"
 env -u SKILLSPECTOR_PROVIDER SKILLSPECTOR_PROVIDER=ollama SKILLSPECTOR_BIN="$tmpdir/no-such-skillspector" \
     bash "$SUT" "$skill" "$tmpdir/r5.json" 2>/dev/null; rc=$?
@@ -123,7 +117,6 @@ env -u SKILLSPECTOR_PROVIDER SKILLSPECTOR_PROVIDER=ollama SKILLSPECTOR_BIN="$stu
     bash "$SUT" 2>/dev/null; rc=$?
 assert "no arguments is a usage error (rc 1)" 1 "$rc"
 
-# -- Test 5: JSON that is not a scan report must never read as a clean scan
 echo "Test 5: a non-report JSON is unavailable, not clean"
 n=0
 for body in '{"error":"failed"}' '{"risk_assessment":{"score":5}}' '{"issues":[]}' '[]' \
@@ -137,7 +130,6 @@ for body in '{"error":"failed"}' '{"risk_assessment":{"score":5}}' '{"issues":[]
     assert "non-report JSON $body writes no report" none "$r"
 done
 
-# -- Test 6: a symlink at the report destination is refused, never followed
 echo "Test 6: report destination symlink"
 printf 'keep\n' > "$tmpdir/victim"
 ln -s "$tmpdir/victim" "$tmpdir/link.json"
@@ -145,7 +137,6 @@ run "$tmpdir/link.json" SKILLSPECTOR_PROVIDER=ollama; rc=$?
 assert "symlink at the report destination is unavailable (rc 3)" 3 "$rc"
 assert "symlink target is left untouched" keep "$(cat "$tmpdir/victim")"
 
-# -- Test 7: Phase 3.7 maps every non-zero wrapper rc to not scanned
 echo "Test 7: Phase 3.7 reference rules"
 DOC="$SCRIPT_DIR/../references/luna-ingest/phase-3-7-skill-scan.md"
 grep -q 'any non-zero wrapper rc' "$DOC" && s=ok || s=missing
@@ -162,7 +153,6 @@ assert "Phase 3.7 fetches contents at the pinned sha" ok "$s"
 grep -qF 'truncated' "$DOC" && s=ok || s=missing
 assert "Phase 3.7 refuses a truncated tree listing" ok "$s"
 
-# -- Test 8: a scanner crash (rc other than 0 or 1) is unavailable even with valid JSON
 echo "Test 8: scanner rc other than 0/1"
 printf '%s\n' '{"risk_assessment":{"score":5},"issues":[]}' > "$tmpdir/ok-body.json"
 for src_rc in 2 3 127; do
@@ -172,7 +162,6 @@ for src_rc in 2 3 127; do
     assert "scanner rc $src_rc writes no report" none "$r"
 done
 
-# -- Test 9: status fields that are present must be booleans, not strings
 echo "Test 9: string status fields"
 n=0
 for body in '{"risk_assessment":{"score":5},"issues":[],"execution_successful":"false"}' \
@@ -184,7 +173,6 @@ for body in '{"risk_assessment":{"score":5},"issues":[],"execution_successful":"
     assert "non-boolean status $body is unavailable (rc 3)" 3 "$rc"
 done
 
-# -- Test 10: harvest-clips decides the scan on the original tree URL
 echo "Test 10: harvest-clips dispatch uses the pre-canonical url"
 HC="$SCRIPT_DIR/../references/harvest-clips/phase-4-dispatch.md"
 grep -qF 'pre-canonical' "$HC" && s=ok || s=missing

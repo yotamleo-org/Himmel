@@ -14,7 +14,6 @@ const FIX_ITEM_KEYS = new Set(['field', 'fromString', 'toString']);
 
 const filesIn = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
 
-// Names the first author-data hit in any file of `dir`, or null.
 function authorData(dir: string): string | null {
   for (const name of filesIn(dir)) {
     const text = readFileSync(join(dir, name), 'utf8');
@@ -23,7 +22,6 @@ function authorData(dir: string): string | null {
   return null;
 }
 
-// Names the first changelog key or item outside the allowlist in any file of `dir`, or null.
 function outsideAllowlist(dir: string): string | null {
   for (const name of filesIn(dir)) {
     const f = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Record<string, unknown>;
@@ -44,7 +42,7 @@ function outsideAllowlist(dir: string): string | null {
 
 describe('repair fixtures', () => {
   it('the six captured tickets are present', () => {
-    expect(filesIn(FIXTURES)).toEqual(['HIMMEL-3084.json', 'HIMMEL-6691.json', 'HIMMEL-7044.json', 'HIMMEL-7804.json', 'HIMMEL-8231.json', 'HIMMEL-8706.json']);
+    expect(filesIn(FIXTURES)).toEqual(['ACME-3084.json', 'ACME-6691.json', 'ACME-7044.json', 'ACME-7804.json', 'ACME-8231.json', 'ACME-8706.json']);
   });
 
   it('fixtures carry no author data', () => {
@@ -57,24 +55,21 @@ describe('repair fixtures', () => {
 
   it('the checks fail on a fixture that does carry author data or another field', () => {
     const dir = mkdtempSync(join(tmpdir(), 'repair-fixtures-'));
-    writeFileSync(join(dir, 'HIMMEL-1.json'), JSON.stringify({
-      key: 'HIMMEL-1', source: 's', journalSynthesized: false, journal: [],
+    writeFileSync(join(dir, 'ACME-1.json'), JSON.stringify({
+      key: 'ACME-1', source: 's', journalSynthesized: false, journal: [],
       changelog: [{ id: '1', created: 'c', author: { emailAddress: 'a' + '@' + 'b.c' }, items: [{ field: 'summary', toString: 'free text' }] }],
     }));
-    expect(authorData(dir)).toMatch(/HIMMEL-1\.json/);
-    expect(outsideAllowlist(dir)).toBe('HIMMEL-1.json: entry author');
+    expect(authorData(dir)).toMatch(/ACME-1\.json/);
+    expect(outsideAllowlist(dir)).toBe('ACME-1.json: entry author');
   });
 });
 
-// Files that mention a Fix Version but never write one: readers, renderers, the hook itself, and the
-// engine (it reaches Jira only through the port whose real write is in commands/release.ts).
 const READ_ONLY = [
   'scripts/hooks/block-backend-tier.sh',
   'scripts/jira/src/commands/move.ts',
   'scripts/jira/src/release/door.ts',
   'scripts/jira/src/release/lines.ts',
   'scripts/jira/src/mcp.ts',
-  // Joined so the CI plan audit's closure does not read this list as a suite that executes the file.
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',
@@ -117,21 +112,19 @@ const READ_ONLY = [
 
 const NOT_SOURCE = /(\.test\.|\/test-|\.md$|\.patch$|\/fixtures\/|\/tests\/)/;
 
-// Every non-test, non-doc file under scripts/ whose text names a Fix Version write.
 function writingFiles(): string[] {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8' }).trim();
   const out = execFileSync('git', ['grep', '-lE', 'fix-version|fixVersions|setFixVersion|addFixVersionGated', '--', 'scripts/'], { cwd: root, encoding: 'utf8' });
   return out.split('\n').filter((f) => f && !NOT_SOURCE.test(f)).sort();
 }
 
-// The files of `files` that are neither a writer in the table nor a named read-only file.
 const unlisted = (files: string[]): string[] => files.filter((f) => !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f));
 
 describe('versionWriteScope — a test project is not work (I13)', () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'vws-test-project-'));
-    writeFileSync(join(dir, 'himmel.conf'), 'JIRA_PROJECTS=HIMMEL,LUNA\nJIRA_TEST_PROJECT=HTEST\n');
+    writeFileSync(join(dir, 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\nJIRA_TEST_PROJECT=HTEST\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', dir);
     vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', '');
   });
@@ -146,9 +139,9 @@ describe('versionWriteScope — a test project is not work (I13)', () => {
     expect(versionWriteScope('/rest/api/3', 'PUT', '/issue/HTEST-7', { update: fix })).toBeNull();
   });
 
-  it('control: a HIMMEL Fix Version create and edit are still journalled', () => {
-    expect(versionWriteScope('/rest/api/3', 'POST', '/issue', { fields: { project: { key: 'HIMMEL' }, ...fix } })).toEqual({ key: null });
-    expect(versionWriteScope('/rest/api/3', 'PUT', '/issue/HIMMEL-7', { update: fix })).toEqual({ key: 'HIMMEL-7' });
+  it('control: a ACME Fix Version create and edit are still journalled', () => {
+    expect(versionWriteScope('/rest/api/3', 'POST', '/issue', { fields: { project: { key: 'ACME' }, ...fix } })).toEqual({ key: null });
+    expect(versionWriteScope('/rest/api/3', 'PUT', '/issue/ACME-7', { update: fix })).toEqual({ key: 'ACME-7' });
   });
 });
 

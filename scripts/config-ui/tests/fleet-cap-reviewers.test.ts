@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   stop?.(); stop = null;
   rmSync(dir, { recursive: true, force: true });
-  expect(sha(REAL_BASE)).toBe(realBaseSha); // the committed base is read only, whatever a test did
+  expect(sha(REAL_BASE)).toBe(realBaseSha);
 });
 
 function boot(overrides: Record<string, string> = {}) {
@@ -189,7 +189,7 @@ test("an invalid effort or model is refused, and a github-app reviewer takes nei
   const bad = [
     row("claude", { effort: "extreme" }),
     row("claude", { effort: 3 }),
-    row("codex", { effort: "high" }), // nothing reads an effort for the codex reviewer yet
+    row("codex", { effort: "high" }),
     row("codex", { model: "bad model; rm" }),
     row("codex", { model: "--flag" }),
     row("codex", { model: 7 }),

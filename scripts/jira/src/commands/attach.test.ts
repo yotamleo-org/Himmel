@@ -22,21 +22,21 @@ describe('attach', () => {
 
   it('uploads each path in order to the key and prints the count', async () => {
     uploadAttachment.mockResolvedValue({});
-    await run(['HIMMEL-1', 'a.txt', 'b.png']);
+    await run(['ACME-1', 'a.txt', 'b.png']);
     expect(uploadAttachment.mock.calls).toEqual([
-      ['HIMMEL-1', 'a.txt'],
-      ['HIMMEL-1', 'b.png'],
+      ['ACME-1', 'a.txt'],
+      ['ACME-1', 'b.png'],
     ]);
-    expect(console.log).toHaveBeenCalledWith('Attached 2 file(s) to HIMMEL-1');
+    expect(console.log).toHaveBeenCalledWith('Attached 2 file(s) to ACME-1');
   });
 
   it('on upload failure stops, reports to stderr, exits 1, prints no success line', async () => {
     uploadAttachment.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('HTTP 413'));
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
-    await expect(run(['HIMMEL-1', 'a', 'b', 'c'])).rejects.toThrow('exit');
+    await expect(run(['ACME-1', 'a', 'b', 'c'])).rejects.toThrow('exit');
     expect(exit).toHaveBeenCalledWith(1);
     expect(uploadAttachment).toHaveBeenCalledTimes(2);
-    expect(console.error).toHaveBeenCalledWith('jira: attach to HIMMEL-1 failed: b: HTTP 413');
+    expect(console.error).toHaveBeenCalledWith('jira: attach to ACME-1 failed: b: HTTP 413');
     expect(console.log).not.toHaveBeenCalled();
     exit.mockRestore();
   });

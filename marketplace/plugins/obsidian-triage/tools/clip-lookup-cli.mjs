@@ -6,8 +6,6 @@ import { findHarvestedClipForUrl } from "./lib/clip-lookup.mjs";
 const args = process.argv.slice(2);
 const vi = args.indexOf("--vault");
 const vaultRaw = vi >= 0 ? args[vi + 1] : undefined;
-// Guard: if --vault is the last token or is followed by another flag, treat the
-// vault as unset (degrade to default resolution) rather than consuming a flag.
 const vault = vaultRaw && !vaultRaw.startsWith("--") ? vaultRaw : undefined;
 const url = args.find((a, i) => a !== "--vault" && args[i - 1] !== "--vault" && !a.startsWith("--"));
 let hit = null;

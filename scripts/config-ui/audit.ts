@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 export type AuditLine = {
   time: string; action: string; target: string; value: string | null; argv: string[]; rc: number | null;
   before: Record<string, string> | null; after: Record<string, string> | null;
-  outcome?: "error"; // set only when the run rejected: rc null alone must never read as a success
+  outcome?: "error";
 };
 
 export function appendAudit(path: string, l: AuditLine): void {

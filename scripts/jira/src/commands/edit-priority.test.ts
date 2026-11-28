@@ -32,31 +32,31 @@ describe('edit --priority', () => {
   it('pins the PUT payload: fields.priority = {name}', async () => {
     readBack('Highest');
     const { registerEdit } = await import('./edit.js');
-    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--priority', 'Highest']);
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--priority', 'Highest']);
     const put = mockRequest.mock.calls.find((c) => c[0] === 'PUT');
-    expect(put?.[1]).toBe('/issue/HIMMEL-1');
+    expect(put?.[1]).toBe('/issue/ACME-1');
     expect(put?.[2]).toEqual({ fields: { priority: { name: 'Highest' } } });
   });
 
   it('reads the priority back after the PUT and succeeds when it matches', async () => {
     readBack('Highest');
     const { registerEdit } = await import('./edit.js');
-    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--priority', 'highest']);
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--priority', 'highest']);
     const get = mockRequest.mock.calls.find((c) => c[0] === 'GET');
-    expect(get?.[1]).toBe('/issue/HIMMEL-1?fields=priority');
+    expect(get?.[1]).toBe('/issue/ACME-1?fields=priority');
     const order = mockRequest.mock.calls.map((c) => c[0]);
     expect(order.indexOf('PUT')).toBeGreaterThanOrEqual(0);
     expect(order.indexOf('PUT')).toBeLessThan(order.indexOf('GET'));
-    expect(console.log).toHaveBeenCalledWith('HIMMEL-1 edited');
+    expect(console.log).toHaveBeenCalledWith('ACME-1 edited');
   });
 
   it('fails naming the priority field when the read-back still shows the old value', async () => {
     readBack('Medium');
     const { registerEdit } = await import('./edit.js');
     await expect(
-      freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--priority', 'Highest']),
+      freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--priority', 'Highest']),
     ).rejects.toThrow(/priority.*Highest.*Medium/s);
-    expect(console.log).not.toHaveBeenCalledWith('HIMMEL-1 edited');
+    expect(console.log).not.toHaveBeenCalledWith('ACME-1 edited');
   });
 
   it('control: a --title edit reads back summary only, never priority', async () => {
@@ -64,10 +64,10 @@ describe('edit --priority', () => {
       method === 'GET' ? { fields: { summary: 't' } } : {},
     );
     const { registerEdit } = await import('./edit.js');
-    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--title', 't']);
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--title', 't']);
     const gets = mockRequest.mock.calls.filter((c) => c[0] === 'GET');
     expect(gets).toHaveLength(1);
-    expect(gets[0][1]).toBe('/issue/HIMMEL-1?fields=summary');
+    expect(gets[0][1]).toBe('/issue/ACME-1?fields=summary');
     expect(String(gets[0][1])).not.toContain('priority');
   });
 });

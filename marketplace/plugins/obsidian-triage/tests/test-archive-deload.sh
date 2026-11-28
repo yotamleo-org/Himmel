@@ -30,8 +30,6 @@ assert() {
     fi
 }
 
-# ── Structural: runbook prose reflects the de-loaded role ─────────────────────
-
 echo "Test 1: runbook states inbox drains at triage (not archive)"
 if grep -qF "drains at TRIAGE" "$CMD"; then f=yes; else f=no; fi
 assert "archive-clips.md states inbox drains at triage" "yes" "$f"
@@ -56,10 +54,6 @@ echo "Test 6: runbook notes deferred Phase-2 opt-in (promoted_to: field)"
 if grep -qF "promoted_to:" "$CMD"; then f=yes; else f=no; fi
 assert "archive-clips.md notes deferred Phase-2 opt-in via promoted_to:" "yes" "$f"
 
-# ── Functional: post-Phase-1 temp vault ────────────────────────────────────────
-# Vault state: processed clips are in _evidence/ (the triage Phase 8 move put them there);
-# only unprocessed stragglers remain at the top-level inbox.
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -67,27 +61,20 @@ mkdir -p "$tmp/Clippings/_evidence"
 mkdir -p "$tmp/Clippings/_done/2026-05"
 mkdir -p "$tmp/Clippings/_synthesis"
 
-# Top-level unprocessed clip — inbox straggler (no processed:true)
 printf -- '---\ntype: tweet\nharvested_at: 2026-06-01\n---\nnot yet processed\n' \
   > "$tmp/Clippings/new1.md"
 
-# Processed, synthesis-cited clip that triage Phase 8 already moved to _evidence/
 printf -- '---\ntype: tweet\nharvested_at: 2026-05-25\nprocessed: true\nharvest_url_canonical: https://x.com/a/status/1\n---\nevidence body\n' \
   > "$tmp/Clippings/_evidence/ev1.md"
 
-# Synthesis page that cites the evidence clip (by its _evidence/ path)
 printf -- '---\ntype: synthesis\n---\n[[Clippings/_evidence/ev1]]\n' \
   > "$tmp/Clippings/_synthesis/s1.md"
 
-# Pre-existing archived clip in _done/
 printf -- '---\ntype: tweet\nharvested_at: 2026-05-01\nprocessed: true\n---\nold done\n' \
   > "$tmp/Clippings/_done/2026-05/old.md"
 
-# _deferred.md
 printf -- '---\ntype: pipeline-deferred\n---\nbacklog\n' \
   > "$tmp/Clippings/_deferred.md"
-
-# ── Run the archive canonical scan (EXACT flag string from the runbook) ────────
 
 scan_out="$(find "$tmp/Clippings" -maxdepth 3 -type f -name '*.md' \
   -not -path '*/_synthesis/*' -not -path '*/_done/*' -not -name '_deferred.md' \
@@ -101,7 +88,6 @@ echo "Test 8: eligibility scan sees top-level unprocessed clip (new1.md)"
 if grep -qF "/new1.md" <<<"$scan_out"; then f=yes; else f=no; fi
 assert "eligibility scan sees top-level new1.md" "yes" "$f"
 
-# Test 9 is three sub-checks (one per inbox-internal name), not a single assert.
 echo "Test 9: eligibility scan excludes _done/, _synthesis/, _deferred.md (3 sub-checks)"
 for bad in "_done" "_synthesis" "_deferred.md"; do
     if grep -qF "$bad" <<<"$scan_out"; then f=leaked; else f=excluded; fi
@@ -109,8 +95,6 @@ for bad in "_done" "_synthesis" "_deferred.md"; do
 done
 
 echo "Test 10: ev1.md (processed + synthesis-cited) is NOT in the scan set"
-# ev1.md is eligible by the 3 criteria, but _evidence/ guard keeps it invisible.
-# Even though the synthesis page cites it, archive cannot see it to graduate it.
 if grep -qF "_evidence/ev1.md" <<<"$scan_out"; then f=visible; else f=excluded; fi
 assert "ev1.md excluded from scan despite being processed+cited" "excluded" "$f"
 
@@ -119,17 +103,11 @@ if grep -qE '^processed:[[:space:]]*true' "$tmp/Clippings/new1.md"; then has_pro
 assert "new1.md lacks processed:true (ineligible straggler)" "no" "$has_proc"
 
 echo "Test 12: default run graduates 0 — no clip in the scan set meets all 3 criteria"
-# Compute archive eligibility (harvested_at + processed:true + synthesis-cited)
-# over the SCAN SET (which excludes _evidence/).
-# Expected: zero clips qualify.
 eligible_count=0
 while IFS= read -r clip; do
     [ -z "$clip" ] && continue
-    # Condition 1: harvested_at
     grep -qE '^harvested_at:[[:space:]]*\S' "$clip" || continue
-    # Condition 2: processed:true
     grep -qE '^processed:[[:space:]]*true[[:space:]]*$' "$clip" || continue
-    # Condition 3: in synthesis refs (Phase 1 index)
     synth_refs="$(grep -rhoE '\[\[Clippings/[^]|#]+' "$tmp/Clippings/_synthesis/" 2>/dev/null \
       | sed -E 's/^\[\[Clippings\///' | sort -u)"
     base_no_ext="$(basename "$clip" .md)"
@@ -147,8 +125,6 @@ EOF
 assert "default run graduates 0 (no eligible clip in scan set)" "0" "$eligible_count"
 
 echo "Test 13: synthesis-cited _evidence/ev1.md stays in _evidence/ (placement check; T12 is the BLOCKER-#1 graduation guard)"
-# Companion to T12: confirms the _evidence/ clip is physically left in place
-# (not relocated into _done/). T12 is the authoritative "graduates 0" guard.
 [ -f "$tmp/Clippings/_evidence/ev1.md" ] && still_there=yes || still_there=no
 assert "_evidence/ev1.md remains in _evidence/" "yes" "$still_there"
 

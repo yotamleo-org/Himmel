@@ -70,9 +70,6 @@ registerHistory(program);
 registerLiveTest(program);
 registerConfig(program);
 
-// Expose the CLI verbs over the Model Context Protocol on stdio.
-// The MCP SDK is heavy, so import it lazily inside the action, keeping it out
-// of the hot path for every other verb (and `--list-commands` below).
 program
   .command('mcp')
   .description('Run an MCP server (stdio) exposing the jira verbs as MCP tools')
@@ -81,13 +78,6 @@ program
     await runMcpServer();
   });
 
-// Machine-readable command introspection. Emits one
-// registered verb name per line, then exits 0, a STABLE surface the
-// block-mcp-when-plugin-exists hook derives its blocked-set from, so the
-// hook no longer hand-maintains a literal list that drifts when this CLI
-// gains/loses a verb. Handled before parseAsync so it needs no network /
-// JIRA_PROJECT_KEY and never dispatches a subcommand. Bare flag only
-// (no value) to keep the contract trivial to parse.
 if (process.argv.includes('--list-commands')) {
   for (const cmd of program.commands) {
     console.log(cmd.name());

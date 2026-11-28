@@ -23,13 +23,8 @@
 set -u
 
 _resolve_bun() {
-    # 1) PATH — the common case (and what a terminal launch sees).
     if command -v bun >/dev/null 2>&1; then command -v bun; return 0; fi
 
-    # 2) Well-known absolute locations. `~/.bun/bin` is bun's default install on
-    #    every platform incl. Windows (Git Bash $HOME), so it covers the GUI-PATH
-    #    case there too. (No `$LOCALAPPDATA` candidate: its `C:\…` colon is eaten
-    #    by the `IFS=:` split below, so it could never match anyway.)
     local dirs d save_ifs="$IFS"
     if [ "${RESOLVE_BUN_PROBE_DIRS+set}" = set ]; then
         dirs="$RESOLVE_BUN_PROBE_DIRS"
@@ -51,7 +46,6 @@ if [ -n "$_bun" ]; then
     exec "$_bun" "$@"
 fi
 
-# No bun: fail-closed with a breadcrumb for /himmel-doctor C6 / a curious operator.
 _log_dir="${CLAUDE_DIR:-${HOME:-.}/.claude}"
 mkdir -p "$_log_dir" 2>/dev/null || true
 printf '%s bun not found; MCP server not started: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || echo '?')" "$*" \

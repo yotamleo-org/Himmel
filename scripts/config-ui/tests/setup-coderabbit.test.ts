@@ -14,7 +14,6 @@ const TOKEN = "t".repeat(64);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-// gh: "ok:<n>" answers n CodeRabbit checks on the recent PRs, "fail" exits 1, "none" is no gh on PATH at all.
 function boot(gh: string) {
   const dir = mkdtempSync(join(tmpdir(), "setup-cr-"));
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project"), bin = join(dir, "bin");

@@ -30,12 +30,10 @@ const EMPTY = { usd: null, mark: "nocount" as Mark, calls: 0, models: [], phases
 const READ = join(import.meta.dir, "..", "usage", "usage-read.sh");
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// a ticket key (and what trails it in the same word) never reaches the page; "claude-opus-5-5" is not one
 const KEY_RE = /\[?\b[A-Z][A-Z0-9]*-\d+\b[^\s,\]]*\]?/g;
 const plain = (s: string) => s.replace(KEY_RE, "").replace(/\s+/g, " ").trim();
 const modelLabel = (m: string) => m.split(",").map(plain).filter(Boolean).join(", ") || "unknown model";
 
-// The latest row per (day, session, phase), as usage-read.sh keeps them, less a row the writer closed with zero calls.
 export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
   let out: string;
   try {
@@ -43,7 +41,7 @@ export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
       env: { PATH: env.PATH, HOME: env.HOME, HIMMEL_USAGE_STORE: env.HIMMEL_USAGE_STORE },
       encoding: "utf8", timeout: 65_000, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
     });
-  } catch { return []; } // no store yet, or a store held past the reader's own wait: the page says "no data yet"
+  } catch { return []; }
   const rows: PhaseCostRow[] = [];
   for (const line of out.split("\n")) {
     let r;
@@ -57,7 +55,6 @@ export function readPhaseCostRows(env: Env, day?: string): PhaseCostRow[] {
 type PartDef = { id: string; name: string; note: string; of?: (r: PhaseCostRow) => boolean; whole?: boolean };
 type GroupDef = { id: string; name: string; phases: string[]; says: string; parts: PartDef[] };
 const phaseIs = (p: string) => (r: PhaseCostRow) => r.phase === p;
-// A part with `of` is counted from the rows; one without says "not countable yet" (`whole`: it holds the phase's one figure).
 const GROUPS: GroupDef[] = [
   { id: "build", name: "Build and other work", phases: ["build", "agent", "compaction", "retrieval", "boot"], says: "reading, editing and everything between", parts: [
     { id: "build-edit", name: "reading and editing", note: "Read, Edit, Write and every other command", of: phaseIs("build") },
@@ -103,13 +100,11 @@ const GROUPS: GroupDef[] = [
 const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp;
 const sum = (rows: PhaseCostRow[]) => (rows.every((r) => r.usd == null) ? null : round(rows.reduce((a, r) => a + (r.usd ?? 0), 0), 4));
 const pct = (part: number | null, whole: number | null) => (part == null || !whole ? null : round((part / whole) * 100, 1));
-// unpriced wins over derived, derived over counted: a figure is only as sure as its least sure row
 const markOf = (rows: PhaseCostRow[]): Mark => (rows.some((r) => r.mark === "unpriced") ? "unpriced" : rows.some((r) => r.mark === "derived") ? "derived" : "counted");
 const money = (n: number) => n.toFixed(1);
 
 export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   const days = [...new Set(all.filter((r) => DAY_RE.test(r.day)).map((r) => r.day))].sort().reverse();
-  // a day asked for that has no rows is that day with no data, never another day's costs
   if (day && !days.includes(day)) return { state: "nodata", day, days, ...EMPTY };
   const picked = day ?? days[0];
   if (!picked) return { state: "nodata", day: null, days: [], ...EMPTY };
@@ -130,7 +125,6 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
       const u = sum(own);
       return [{ id: d.id, name: d.name, note: d.note, usd: u, share: pct(u, usd), mark: markOf(own) }];
     });
-    // biggest first; a part with no number of its own goes last
     parts.sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
     const made = parts.filter((p) => p.mark !== "nocount" && p.usd).map((p) => `${p.name} ${money(p.usd!)}`).join(" · ") || g.says;
     return [{ order, phase: { id: g.id, name: g.name, usd, share: pct(usd, total), mark: markOf(mine), made, parts } as CostPhase }];
@@ -139,7 +133,6 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   const byModel = new Map<string, PhaseCostRow[]>();
   for (const r of rows) { const k = modelLabel(r.model); byModel.set(k, [...(byModel.get(k) ?? []), r]); }
   const models = [...byModel].map(([model, rs]) => ({ model, usd: sum(rs) })).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
-  // the total is counted from the calls' own usage, so it is counted unless some call has no price (then it covers only the priced ones)
   return { state: "ok", day: picked, days, usd: total, mark: rows.some((r) => r.mark === "unpriced") ? "unpriced" : "counted", calls: rows.reduce((a, r) => a + r.calls, 0), models, phases, basis: BASIS, coverageNote: COVERAGE_NOTE };
 }
 

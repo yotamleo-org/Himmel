@@ -19,8 +19,6 @@ import { joinBoard, needsShown, openAt, parseView, viewHash, type Drawer, type S
 export { rowHref, orphanReason, visibleRows, consoleGroups, type Row } from "./fleet-model";
 type Node = { row: Row; kids: Node[] };
 
-// the live rows as a tree under the operator: a row whose parent is a live row sits under it, the
-// rest are roots. A parent link that loops (two docs naming each other) still places every row exactly once.
 function forest(rows: Row[]): Node[] {
   const live = new Set(rows.map((r) => r.name));
   const placed = new Set<Row>();
@@ -39,7 +37,6 @@ type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; s
 const POLL_MS = 5000;
 const CLS: Record<Row["state"], string> = { running: "running", idle: "idle", waiting: "waiting", "waiting for GO": "waiting", wrapped: "finished", unknown: "idle" };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-// The markers worth a word beside the state; LIVE, READY and WRAPPED are what the state already says.
 const LOUD = new Set(["BLOCKED", "FINDING", "HALTED", "PARKED-BANK", "PARKED-USAGE"]);
 
 const ago = (ms: number) => {
@@ -50,7 +47,6 @@ const mins = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60
 
 export type FleetState = { fleet: Fleet | null; error: string | null };
 
-// polled once for the page (the rail's Fleet dot reads it on every page, the fleet list on this one).
 export function useFleet(token: string | null): FleetState {
   const [st, setSt] = useState<FleetState>({ fleet: null, error: null });
   useEffect(() => {
@@ -71,17 +67,13 @@ export function useFleet(token: string | null): FleetState {
   return st;
 }
 
-// a section's open state survives the 5 s poll and, per viewer, a reload. Storage can throw (private
-// window, blocked site data): the page then just uses the default.
 export function useOpen(key: string, initial: boolean): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState(() => {
     try { const v = localStorage.getItem(`fleet-open:${key}`); return v === null ? initial : v === "1"; } catch { return initial; }
   });
-  return [open, (o) => { setOpen(o); try { localStorage.setItem(`fleet-open:${key}`, o ? "1" : "0"); } catch { /* not kept */ } }];
+  return [open, (o) => { setOpen(o); try { localStorage.setItem(`fleet-open:${key}`, o ? "1" : "0"); } catch { } }];
 }
 
-// the filter bar's filters, kept per viewer and shared through one window event, so the bar and
-// the list never disagree. `finished` shows the Finished section open.
 export type ViewFilters = Filters & { finished: boolean };
 export const EMPTY_FILTERS: ViewFilters = { ...NO_FILTERS, finished: false };
 const FILTER_KEY = "fleet-filters", FILTER_EVENT = "fleet-filters";
@@ -90,7 +82,7 @@ function readFilters(): ViewFilters {
   try {
     const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null");
     if (v && typeof v === "object") return { lanes: strings(v.lanes), states: strings(v.states), text: typeof v.text === "string" ? v.text : "", finished: v.finished === true };
-  } catch { /* unreadable: no filters */ }
+  } catch { }
   return EMPTY_FILTERS;
 }
 export function useFilters(): [ViewFilters, (f: ViewFilters) => void] {
@@ -101,12 +93,11 @@ export function useFilters(): [ViewFilters, (f: ViewFilters) => void] {
     return () => window.removeEventListener(FILTER_EVENT, on);
   }, []);
   return [f, (n) => {
-    try { localStorage.setItem(FILTER_KEY, JSON.stringify(n)); } catch { /* not kept */ }
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify(n)); } catch { }
     window.dispatchEvent(new CustomEvent(FILTER_EVENT, { detail: n }));
   }];
 }
 export const filtering = (f: Filters) => f.lanes.length > 0 || f.states.length > 0 || f.text.trim() !== "";
-// display name for a session role; the role value itself (chief, worker) is a parsed key and stays.
 export const roleLabel = (role: string) => role === "console" ? "supervisor session" : role === "worker" ? "worker session" : role;
 
 function Section({ id, title, count, initial, force = false, className, children }: { id: string; title: string; count: number; initial: boolean; force?: boolean; className?: string; children: ReactNode }) {
@@ -135,7 +126,6 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   const unavailable = fleet?.census === "unavailable";
   const known = !selected || all.some((r) => r.name === selected || r.console === selected || r.parent === selected);
 
-  // the chief board: the named chief, else the newest live one. The page works without it (its fetch may fail).
   const boardConsole = selected ?? all.filter((r) => r.role === "console" && r.live !== false && r.state !== "wrapped").sort((a, b) => (b.runtime?.startedAt ?? 0) - (a.runtime?.startedAt ?? 0))[0]?.name ?? null;
   const { board, error: boardError } = useBoard(token, boardConsole);
   const rollup = useRollup(token);
@@ -145,9 +135,7 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   const initial = parseView(location.hash).k;
   const [drawer, setDrawer] = useState<Drawer | null>(initial ? openAt(null, initial.worker, initial.stage) : null);
   const [panel, setPanel] = useState<Panel | null>(initial ? { kind: "worker" } : null);
-  // the fragment follows the view (replaceState: no history entry per key press, and no hashchange to re-route the page).
   useEffect(() => {
-    // `selected`, not boardConsole: an auto-picked chief must not turn an unscoped fleet URL into a scoped one.
     const h = viewHash(token, selected, tab, panel?.kind === "worker" && drawer ? { worker: drawer.worker, stage: drawer.stage } : null);
     if (h !== location.hash) history.replaceState(null, "", h);
   }, [token, selected, tab, drawer, panel]);
@@ -236,7 +224,6 @@ export function FleetPage({ token, state, console: selected = null }: { token: s
   );
 }
 
-// The header counts jump to their section and open it (a button: the fragment is the router's, never an anchor's).
 function Jump({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
   return <button type="button" className={`fleet-jump ${className ?? ""}`} onClick={() => {
     const el = document.getElementById(`fleet-sec-${to}`) as HTMLDetailsElement | null;
@@ -246,8 +233,6 @@ function Jump({ to, className, children }: { to: string; className?: string; chi
   }}>{children}</button>;
 }
 
-// A live chief's group header: its running / waiting-for-GO / attention / orphaned counts (zeroes after the first two are left out)
-// and a link to the chief's page. The link sits inside the summary, so a click on it follows the link and never toggles the group.
 function ChiefCounts({ counts }: { counts: ReturnType<typeof chiefCounts> }) {
   const text = [`${counts.running} running`, `${counts.go} waiting for GO`, counts.attention > 0 && `${counts.attention} attention`, counts.orphaned > 0 && `${counts.orphaned} orphaned`].filter(Boolean).join(" · ");
   return <small className="fleet-chief-counts">{text}</small>;
@@ -288,14 +273,12 @@ function FleetNode({ node, live, hops, token, now }: { node: Node; live: Row[]; 
   );
 }
 
-// A session's name as a link to its run page (a cloud session's: its cloud session), else plain text.
 function NameLink({ row, token, className = "" }: { row: Row; token: string; className?: string }) {
   const href = rowHref(token, row);
   const name = <span className="fleet-name" title={row.name}>{shortName(row.name)}</span>;
   return href ? <a className={`fleet-head ${className}`} href={href} {...(row.run ? {} : { target: "_blank", rel: "noreferrer" })}>{name}</a> : <span className={`fleet-head ${className}`}>{name}</span>;
 }
 
-// One line per item, by severity.
 function Attention({ label, items, needs, token, now }: { label: string; items: ReturnType<typeof fleetSections>["attention"]["chief"]; needs: ReturnType<typeof joinBoard>; token: string; now: number }) {
   const ctx = useBoardCtx();
   return <ul className="fleet-attn-list" aria-label={label}>
@@ -319,8 +302,6 @@ function Attention({ label, items, needs, token, now }: { label: string; items: 
   </ul>;
 }
 
-// live sessions no live chief watches, then tick's stale shell-tool wrappers. The page never signals a
-// process: each row says what closes it.
 function Orphans({ sessions, procs, unread, token, now }: { sessions: ReturnType<typeof fleetSections>["orphans"]; procs: ProcessOrphan[]; unread: boolean; token: string; now: number }) {
   return <>
     {sessions.length > 0 && <ul className="fleet-orphan-list" aria-label="Orphan sessions">
@@ -347,7 +328,6 @@ function Orphans({ sessions, procs, unread, token, now }: { sessions: ReturnType
   </>;
 }
 
-// a live session's own wrapper older than the orphan floor: its own call still running, so no action is owed.
 function Waits({ waits }: { waits: ProcessOrphan[] }) {
   return <table className="fleet-procs" aria-label="Long-lived waits">
     <thead><tr><th>pid</th><th>owner</th><th>age</th></tr></thead>
@@ -394,20 +374,16 @@ function Finished({ entries, token, now }: { entries: ReturnType<typeof fleetSec
 }
 
 const PrLink = ({ row }: { row: Row }) => row.prUrl?.startsWith("https://") ? <a href={row.prUrl} target="_blank" rel="noreferrer">{`PR ${row.pr}`}</a> : <>{`PR ${row.pr}`}</>;
-// An earlier hop of a chain links to its own run page.
 const HopLink = ({ row, token }: { row: Row; token: string }) => row.run ? <a href={runHash(token, row.run)} title={row.name}>{shortName(row.name)}</a> : <span title={row.name}>{shortName(row.name)}</span>;
 
-// A row's anchor is its name (a cloud row has no pid); the census and cloud names are plain, id-safe text.
 const rowId = (name: string) => `fleet-${name}`;
 
-// A link to another session's row when it is live (the hash is the router's, so this scrolls instead), else its name.
 function Rel({ name, live }: { name: string; live: Row[] }) {
   const r = live.find((x) => x.name === name);
   if (!r || r.live === false || r.state === "wrapped") return <span title={name}>{`${shortName(name)} (${r ? "finished" : "not live"})`}</span>;
   return (
     <button type="button" className="fleet-rel" title={name} onClick={() => {
       const el = document.getElementById(rowId(r.name));
-      // A row inside a collapsed section or chief group is revealed first.
       for (let d = el?.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
       el?.scrollIntoView({ block: "center" });
       el?.focus();
@@ -415,7 +391,6 @@ function Rel({ name, live }: { name: string; live: Row[] }) {
   );
 }
 
-// where a row hangs, root first: operator › chief › … › this row. A parent loop stops at a repeat.
 function Lineage({ row, live }: { row: Row; live: Row[] }) {
   const up: string[] = [];
   for (let p = row.parent; p && !up.includes(p) && p !== row.name && up.length < 8; p = live.find((x) => x.name === p)?.parent ?? null) up.unshift(p);
@@ -426,24 +401,20 @@ function Lineage({ row, live }: { row: Row; live: Row[] }) {
   </span>;
 }
 
-// Context fill against the session's ceiling, as a bar: warn from 75 %, fail from 90 % (the worker context guard's marks).
 function Meter({ fill }: { fill: number }) {
   return <span className={`fleet-meter ${fill >= 90 ? "fail" : fill >= 75 ? "warn" : "ok"}`} aria-hidden="true"><i style={{ width: `${Math.min(100, fill)}%` }} /></span>;
 }
 
-// context fill against the session's ceiling, then the cumulative tokens and their cost-eq (a lane the server does not price has none).
 function usageText(u: NonNullable<Row["usage"]>): string {
   const fill = u.fill === null ? "context not measured" : `context ${u.fill}% of ${k(u.ceiling)} (${u.ceilingFrom === "autocompact" ? "autocompact" : "model window"})`;
   return `${fill} · ${u.calls} call${u.calls === 1 ? "" : "s"} · in ${k(u.input)} · out ${k(u.output)} · cache read ${k(u.cacheRead)} · cache write ${k(u.cacheCreate)} · cost-eq ${u.costEq === null ? "not priced" : k(u.costEq)}`;
 }
 
-// what the cloud session last reported on its PR (the brief's CLOUD-DONE / CLOUD-BLOCKED comment).
 const PHASE: Record<NonNullable<Row["cloud"]>["phase"], string> = {
   working: "no CLOUD-DONE yet", done: "CLOUD-DONE, shepherd's turn", blocked: "CLOUD-BLOCKED: a question on the PR",
   merged: "PR merged", closed: "PR closed", unknown: "GitHub status unknown (read failed or throttled)",
 };
 
-// the server's worker_description for the row's doc (fleet.ts); Row (fleet-model.ts) does not carry it, so it is read here.
 const descriptionOf = (row: Row) => (row as Row & { description?: string }).description?.trim() ?? "";
 
 function FleetRow({ row, live, hops, token, now }: { row: Row; live: Row[]; hops: Row[]; token: string; now: number }) {

@@ -11,7 +11,6 @@ const types = (events: AguiEvent[]) => events.map((e) => e.type);
 const valid = (events: AguiEvent[]) => {
   const bad = events.flatMap((e) => aguiViolations(e as Record<string, unknown>));
   expect(bad).toEqual([]);
-  // A tool call's parentMessageId names a message the stream already started.
   const started = new Set<string>();
   for (const e of events) {
     if (e.type === "TEXT_MESSAGE_START") started.add(e.messageId);
@@ -25,8 +24,8 @@ describe("happy path", () => {
   test("emits the run, both messages and the tool call in journal order", () => {
     expect(types(events)).toEqual([
       "RUN_STARTED",
-      "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", // the user prompt
-      "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", // "Listing the root."
+      "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
+      "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
       "TOOL_CALL_START", "TOOL_CALL_ARGS", "TOOL_CALL_END",
       "TOOL_CALL_RESULT",
       "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
@@ -73,7 +72,7 @@ describe("interleaved parallel tool calls", () => {
 
   test("a user interrupt finishes the run as cancelled", () => {
     expect(events.at(-1)).toMatchObject({ type: "RUN_FINISHED", runId: "u-prompt-1", outcome: { type: "cancelled" } });
-    expect(events.filter((e) => e.type === "TEXT_MESSAGE_START")).toHaveLength(1); // the interrupt is not a prompt
+    expect(events.filter((e) => e.type === "TEXT_MESSAGE_START")).toHaveLength(1);
   });
 
   test("every event validates", () => valid(events));
@@ -91,7 +90,7 @@ describe("tolerance", () => {
       "RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
       "RUN_ERROR",
       "RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
-      "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", // the duplicated record is emitted once
+      "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END",
     ]);
     expect(events[4]).toEqual({ type: "RUN_ERROR", message: "API Error: 529 Overloaded.", code: "server_error", timestamp: Date.parse("2026-10-06T12:00:01.000Z") });
     expect(events[5]).toMatchObject({ runId: "u-prompt-2" });
@@ -140,8 +139,6 @@ describe("incremental use", () => {
   });
 });
 
-// who did what, and what failed. START events carry `agent` (the session's own agent, or the
-// subagent a sidechain record names); TOOL_CALL_RESULT and a BLOCKED text carry `failure`.
 describe("agents and failures", () => {
   const { events, stats } = mapFile(fixture("agents.jsonl"));
   const starts = (id: string) => events.find((e) => e.type === "TOOL_CALL_START" && e.toolCallId === id) as any;
@@ -158,13 +155,12 @@ describe("agents and failures", () => {
 
   test("the session's agent is named by its agent-name record, with its role and model", () => {
     expect(starts("toolu_agent").agent).toEqual(lead);
-    // the prompt arrives before any assistant record, so its model is not known yet
     expect(texts[0].agent).toEqual({ id: "main", name: "HIMMEL-4669-roadmap-console", role: "console" });
   });
 
   test("a subagent is bound to the Agent call whose prompt it received", () => {
-    expect(texts[2]).toMatchObject({ role: "user", agent: { ...critic, model: "sonnet" } }); // its brief: the spawn's model
-    expect(starts("toolu_s1").agent).toEqual(critic); // its own records name the resolved model
+    expect(texts[2]).toMatchObject({ role: "user", agent: { ...critic, model: "sonnet" } });
+    expect(starts("toolu_s1").agent).toEqual(critic);
     expect(texts[3].agent).toEqual(critic);
   });
 
@@ -181,7 +177,7 @@ describe("agents and failures", () => {
     const runs = evs.filter((e) => e.type.startsWith("RUN_")) as any[];
     expect(runs[2]).toMatchObject({ type: "RUN_STARTED", agent: { id: "a1b2c3", name: "Review the diff" } });
     expect(runs.at(-1)).toMatchObject({ type: "RUN_FINISHED", outcome: { type: "success" } });
-    expect(runs.length % 2).toBe(0); // every run it opened is closed
+    expect(runs.length % 2).toBe(0);
     valid(evs);
   });
 
@@ -198,7 +194,7 @@ describe("agents and failures", () => {
     expect(evs.find((e) => e.type === "TOOL_CALL_START" && e.toolCallId === "toolu_s1").agent.name).toBe("agent a1b2c3");
     expect(evs.find((e) => e.type === "TOOL_CALL_RESULT" && e.toolCallId === "toolu_agent").subagent)
       .toMatchObject({ id: "a1b2c3", name: "Review the diff", role: "critic", parentToolCallId: "toolu_agent" });
-    expect(result("toolu_agent").subagent).toBeUndefined(); // bound by its prompt already: nothing new to say
+    expect(result("toolu_agent").subagent).toBeUndefined();
   });
 
   test("failures are classified: suite, denied, blocked, error", () => {
@@ -213,7 +209,6 @@ describe("agents and failures", () => {
   });
 });
 
-// the auto-mode classifier's refusal is a denial, as the trajectory reader counts it.
 test("an auto-mode classifier refusal is classified denied", () => {
   const evs = mapJournal([
     '{"type":"assistant","uuid":"c1","sessionId":"s","message":{"id":"m","role":"assistant","content":[{"type":"tool_use","id":"toolu_c","name":"Bash","input":{"command":"bash x.sh"}}]}}',
@@ -222,7 +217,6 @@ test("an auto-mode classifier refusal is classified denied", () => {
   expect(evs.find((e) => e.type === "TOOL_CALL_RESULT")).toMatchObject({ failure: "denied" });
 });
 
-// a bus delivery is the delivery hook's isMeta additionalContext record.
 describe("bus delivery", () => {
   const at = "2026-10-09T10:00:05.000Z";
   const ms = Date.parse(at);

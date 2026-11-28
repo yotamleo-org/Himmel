@@ -2,12 +2,6 @@ import type { Command } from 'commander';
 import { request } from '../client.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 
-// Resolution is not on the edit screen, so PUT /issue cannot set
-// it. The roadmap workflow owns it instead: every transition's post-function
-// sets it from the target status (Done/Closed/In Public -> Done, wont do/wont
-// fix -> Won't Do, anything else -> cleared). Re-running the current status's
-// self-transition therefore sets or clears the resolution to match the status.
-
 type Req = typeof request;
 
 interface IssueState {
@@ -23,7 +17,6 @@ export async function syncResolution(key: string, req: Req = request): Promise<s
     'GET',
     `/issue/${key}/transitions`,
   );
-  // Matched by destination status id: a transition's name need not be its target's name.
   const self = transitions.find((t) => t.to?.id === before.status.id);
   if (!self) throw new Error(`${key}: no self-transition for status "${status}" (not on the roadmap workflow?)`);
   await req('POST', `/issue/${key}/transitions`, { transition: { id: self.id } });

@@ -14,19 +14,9 @@ PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CMD="$PLUGIN_DIR/commands/archive-clips.md"
 CMDS="$PLUGIN_DIR/commands"
 
-# bash 3.2 (macOS): a `${var//pattern/replacement}` whose pattern/replacement
-# carries an unbalanced literal `[[` (opened, never closed on that side) trips
-# a bracket-matching bug in its old `${...}` scanner — it never finds the
-# closing `}` and swallows the rest of the file, erroring "unexpected end of
-# file" at true EOF. Building the bracket text through a variable keeps no
-# raw `[[` inside the `${...}` for that scanner to miscount.
 LB='[['
 
-# Frontmatter-scoped control-marker predicate — the same one /triage-clips
-# defines and /archive-clips Phase 2 now requires. True iff <key>: true is a
-# real key inside a COMPLETE leading --- block, never body or fenced-code text.
-# Delimiters matched as /^---[[:space:]]*$/ so CRLF clips are not misread.
-fm_true() {  # $1 = clip path, $2 = key
+fm_true() {
   awk -v k="$2" '
     NR==1 { if ($0 !~ /^---[[:space:]]*$/) { bad=1; exit } ; next }
     $0 ~ /^---[[:space:]]*$/ { closed=1; exit }
@@ -89,22 +79,16 @@ if grep -qF "harvest_url_canonical" "$CMD"; then f=yes; else f=no; fi
 assert "dedup uses harvest_url_canonical" "yes" "$f"
 
 echo "Test 9: inbox exclusions present in ALL FOUR runbooks"
-# harvest/triage/synthesize/archive must each exclude _synthesis, _done, _deferred.
 for rb in harvest-clips.md triage-clips.md synthesize-clips.md archive-clips.md; do
     f="$CMDS/$rb"
     for excl in "_synthesis" "_done" "_deferred"; do
         if grep -qF "$excl" "$f"; then found=yes; else found=no; fi
         assert "$rb references exclusion $excl" "yes" "$found"
     done
-    # The actual find flags must be present (not just prose mentions).
     if grep -qE "\-not -path '\*/_done/\*'" "$f"; then found=yes; else found=no; fi
     assert "$rb scan uses -not -path '*/_done/*'" "yes" "$found"
 done
 
-# lit_sub VAR PATTERN REPLACEMENT — fixed-string ${//} on VAR. bash 3.2 (macOS /bin/bash)
-# mis-parses inline quoted patterns/replacements and leaks the quote characters into the
-# result; a quoted pattern held in a variable with an UNQUOTED replacement variable is
-# the one spelling that behaves identically on 3.2 and 5.x.
 lit_sub() {
   local _v="$1" _p="$2" _r="$3" _cur
   eval "_cur=\$$_v"
@@ -113,14 +97,10 @@ lit_sub() {
 }
 
 echo "Test 10: FUNCTIONAL — LITERAL boundary-safe link-rewrite on a REALISTIC clip id (metachars)"
-# Regression guard for the C1 finding: a regex rewrite (sed -E) silently fails on clip ids
-# containing + ( . space etc. The runbook mandates LITERAL replacement (Edit / bash ${//}).
-# This test exercises the literal approach on a real-shaped id and asserts the verify is
-# boundary-complete (all three of ]] | # forms), matching Phase 4 steps 5-6.
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-OLD='@karpathy – 2026-05-25T031232+0200'        # real clip id: en-dash, space, + (regex metachar)
+OLD='@karpathy – 2026-05-25T031232+0200'
 NEW="_done/2026-05/$OLD"
-SIB="$OLD-extra"                                  # prefix-sibling that must NOT be touched
+SIB="$OLD-extra"
 {
   printf -- '- plain [[Clippings/%s]]\n'        "$OLD"
   printf -- '- alias [[Clippings/%s|My Clip]]\n' "$OLD"
@@ -129,26 +109,20 @@ SIB="$OLD-extra"                                  # prefix-sibling that must NOT
   printf -- '- sibling [[Clippings/%s]]\n'       "$SIB"
 } > "$tmp/note.md"
 
-# Runbook Phase 4 step 5 — LITERAL replacement of the 3 boundary forms. bash ${//} is a
-# fixed-string substitution (no regex), so the + and space in the id are handled correctly.
 content="$(cat "$tmp/note.md")"
 lit_sub content "[[Clippings/$OLD]]" "[[Clippings/$NEW]]"
 lit_sub content "${LB}Clippings/$OLD|" "${LB}Clippings/$NEW|"
 lit_sub content "${LB}Clippings/$OLD#" "${LB}Clippings/$NEW#"
 printf '%s\n' "$content" > "$tmp/note.out"
 
-# all 4 OLD occurrences rewritten despite the + and space in the id
 rewritten=$(grep -cF "[[Clippings/$NEW" "$tmp/note.out")
 assert "4 metachar-id links rewritten literally" "4" "$rewritten"
-# prefix-sibling must NOT be clobbered
 if grep -qF "[[Clippings/$SIB]]" "$tmp/note.out"; then fb=intact; else fb=clobbered; fi
 assert "prefix-sibling link NOT clobbered" "intact" "$fb"
-# alias + heading tails preserved
 if grep -qF "[[Clippings/$NEW|My Clip]]" "$tmp/note.out"; then al=yes; else al=no; fi
 assert "alias tail preserved on rewrite" "yes" "$al"
 if grep -qF "[[Clippings/$NEW#Section]]" "$tmp/note.out"; then hd=yes; else hd=no; fi
 assert "heading tail preserved on rewrite" "yes" "$hd"
-# Phase 4 step-6 verify — LITERAL grep -F across all 3 OLD boundary forms = zero stale
 stale=$(grep -cF -e "[[Clippings/$OLD]]" -e "[[Clippings/$OLD|" -e "[[Clippings/$OLD#" "$tmp/note.out")
 assert "zero stale OLD links remain (literal boundary-complete verify)" "0" "$stale"
 
@@ -172,32 +146,21 @@ for bad in "_done" "_synthesis" "_deferred.md"; do
 done
 
 echo "Test 12: FUNCTIONAL — dedup canonical-URL index normalizes quotes (I3)"
-# A quoted harvest_url_canonical in _done must match an unquoted value on an eligible clip,
-# per the runbook's normalize (strip surrounding quotes on BOTH sides before comparing).
 tmp3="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT
 mkdir -p "$tmp3/Clippings/_done/2026-05"
 printf -- '---\nharvest_url_canonical: "https://x.com/a/status/1"\n---\nold\n' > "$tmp3/Clippings/_done/2026-05/done1.md"
 grep -rhoE '^harvest_url_canonical:[[:space:]]*\S.*' "$tmp3/Clippings/_done/" 2>/dev/null \
   | sed -E 's/^harvest_url_canonical:[[:space:]]*//; s/^"//; s/"$//' | sort -u > "$tmp3/done-urls.txt"
-elig_url="https://x.com/a/status/1"   # eligible clip's value, unquoted
+elig_url="https://x.com/a/status/1"
 if grep -qxF "$elig_url" "$tmp3/done-urls.txt"; then dq=match; else dq=miss; fi
 assert "quoted _done url normalizes to match unquoted eligible url" "match" "$dq"
 
 echo "Test 13: FUNCTIONAL — clip's OWN self-ref remaps to _done on graduation"
-# Regression guard. /triage-clips Phase 6 appends a `## Promotion candidate` section to every
-# clip it marks processed:true; its bi-temporal-anchor bullet carries a backticked example
-# wikilink `[[Clippings/<OLD>]]` (NOT a frontmatter field — see triage-clips.md:166). The fixture
-# string below is a paraphrase stand-in for that bullet, not derived from the live triage template.
-# Archive Phase 4 step-3 grep (whole vault) matches that wikilink, so it returns the clip itself.
-# If the self-ref is NOT remapped at the clip's NEW path after the move, the step-6 whole-vault
-# verify counts the surviving self-ref as a stale link and falsely reverts. This simulates the fix:
-# move the clip, then apply the literal rewrite to the moved clip at its dest path.
 tmp4="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4"' EXIT
-OLD4='@karpathy – 2026-05-25T031232+0200'      # real clip id with metachars
+OLD4='@karpathy – 2026-05-25T031232+0200'
 NEW4="_done/2026-05/$OLD4"
 mkdir -p "$tmp4/Clippings/_done/2026-05" "$tmp4/30-Resources/Tech"
-# the clip carries its own triage-Phase-6 self-ref in a Promotion candidate section
-make_selfref_clip() {  # $1 = dest .md path
+make_selfref_clip() {
   {
     printf -- '---\ntype: tweet\nharvested_at: 2026-05-25\nprocessed: true\n---\n'
     printf -- 'body\n\n## Promotion candidate\n'
@@ -205,9 +168,7 @@ make_selfref_clip() {  # $1 = dest .md path
     printf -- '- **Bi-temporal anchor:** carry `derived_from: [[Clippings/%s]]` and fresh date.\n' "$OLD4"
   } > "$1"
 }
-# Phase 4 steps 4-5 simulation: move clip, then literal-rewrite each given file at its path.
-# Asserts the move landed before rewriting (guards an unchecked-mv silent failure).
-graduate() {  # $@ = files to rewrite (must include the moved clip's NEW path)
+graduate() {
   mv "$tmp4/Clippings/$OLD4.md" "$tmp4/Clippings/$NEW4.md"
   [ -f "$tmp4/Clippings/$NEW4.md" ] && moved=yes || moved=no
   assert "moved clip exists at dest after mv (pre-rewrite guard)" "yes" "$moved"
@@ -223,18 +184,13 @@ graduate() {  # $@ = files to rewrite (must include the moved clip's NEW path)
     printf '%s\n' "$c" > "$f"
   done
 }
-verify_clean() {  # whole-vault literal verify across ALL SIX boundary forms
-  # Six, not three: Phase 1 normalises the .md suffix out of the
-  # citation index, so a clip cited ONLY as [[Clippings/foo.md]] is eligible to
-  # graduate. A three-form verify reports clean while that citation dangles —
-  # it never looked for it.
+verify_clean() {
   grep -rlF \
     -e "[[Clippings/$OLD4]]"    -e "[[Clippings/$OLD4|"    -e "[[Clippings/$OLD4#" \
     -e "[[Clippings/$OLD4.md]]" -e "[[Clippings/$OLD4.md|" -e "[[Clippings/$OLD4.md#" \
     "$tmp4" --include='*.md' 2>/dev/null | wc -l | tr -d ' '
 }
 
-# --- Case A: clip self-ref + an external inbound note (the ordinary case) ---
 make_selfref_clip "$tmp4/Clippings/$OLD4.md"
 printf -- '- see [[Clippings/%s]]\n' "$OLD4" > "$tmp4/30-Resources/Tech/note.md"
 hits_before=$(grep -rlF -e "[[Clippings/$OLD4]]" -e "[[Clippings/$OLD4|" -e "[[Clippings/$OLD4#" "$tmp4" --include='*.md' 2>/dev/null | wc -l | tr -d ' ')
@@ -244,9 +200,6 @@ if grep -qF "[[Clippings/$NEW4]]" "$tmp4/Clippings/$NEW4.md"; then sr=remapped; 
 assert "A: moved clip self-ref remapped to _done path" "remapped" "$sr"
 assert "A: zero stale OLD links after self-ref remap (no false revert)" "0" "$(verify_clean)"
 
-# --- Case B: clip self-ref is the ONLY inbound link (no external note). This is the purest
-# form of the self-reference remap bug — the moved clip is the sole step-3 hit. Guards a future refactor
-# that might skip the rewrite loop when there are no EXTERNAL inbound notes. ---
 rm -f "$tmp4/30-Resources/Tech/note.md" "$tmp4/Clippings/$NEW4.md"
 make_selfref_clip "$tmp4/Clippings/$OLD4.md"
 hits_b=$(grep -rlF -e "[[Clippings/$OLD4]]" -e "[[Clippings/$OLD4|" -e "[[Clippings/$OLD4#" "$tmp4" --include='*.md' 2>/dev/null | wc -l | tr -d ' ')
@@ -254,12 +207,6 @@ assert "B: step-3 grep sees only the clip itself (1 file)" "1" "$hits_b"
 graduate "$tmp4/Clippings/$NEW4.md"
 assert "B: zero stale OLD links (self-ref-only graduates cleanly)" "0" "$(verify_clean)"
 
-# --- Case C: the clip is cited ONLY in .md form, which is how _synthesis/ pages
-# routinely cite clips. Phase 1 normalises the suffix out of the citation index,
-# so such a clip IS eligible to graduate; if Phase 4 enumerates/rewrites/verifies
-# only the three non-.md forms, the clip moves to _done/, the verify returns zero
-# because it never looked for the .md form, and the synthesis citation is left
-# silently dangling. regression. ---
 rm -f "$tmp4/Clippings/$NEW4.md" "$tmp4/30-Resources/Tech/note.md"
 mkdir -p "$tmp4/Clippings/_synthesis"
 make_selfref_clip "$tmp4/Clippings/$OLD4.md"
@@ -278,12 +225,9 @@ assert "C: .md alias form rewritten too" "yes" \
 assert "C: zero stale OLD links across all six forms (no silently dangling .md citation)" "0" "$(verify_clean)"
 
 echo "Test 14: FUNCTIONAL — _deferred Enricher gaps section counts hosts and omits empty"
-# Mirrors Phase 5's intended harvest_enricher_gap roll-up: count distinct
-# frontmatter values across clips, sort by count desc, and omit the section
-# entirely when no clips carry the key.
 tmp5="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5"' EXIT
 mkdir -p "$tmp5/Clippings"
-make_gap_clip() {  # $1=file, $2=host
+make_gap_clip() {
   printf -- '---\ntype: article\nharvest_enricher_gap: %s\n---\nbody\n' "$2" > "$tmp5/Clippings/$1.md"
 }
 make_gap_clip a tiktok.com
@@ -310,16 +254,9 @@ empty_section="$(
 assert "Enricher gaps section omitted when empty" "" "$empty_section"
 
 echo "Test 15: FUNCTIONAL — _deferred Stuck-in-inbox section"
-# Mirrors Phase 2's stuck-in-inbox tracking: a top-level clip with
-# harvested_at + processed:true that is NOT synthesis-cited renders one
-# line (basename, triaged_at, days-stuck, ig_media_pending true|cleared,
-# evidence_pending true|absent); a synthesis-cited clip is excluded; a clip
-# carrying evidence_pending:true is mid-pipeline (owes /triage-clips a
-# Phase 8) — NEVER eligible and NEVER a dedup candidate, so it lands in the
-# stuck list even when synthesis-cited; empty set reads _(none)_.
 tmp6="$(mktemp -d)"; trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4" "$tmp5" "$tmp6"' EXIT
 mkdir -p "$tmp6/Clippings/_synthesis"
-make_stuck_clip() {  # $1=basename, $2=triaged_at, $3=extra-frontmatter-line
+make_stuck_clip() {
   {
     echo "---"
     echo "harvested_at: $2"
@@ -345,24 +282,14 @@ stuck_section="$(
     base="$(basename "$f" .md)"
     grep -q "^harvested_at:[[:space:]]*\S" "$f" || continue
     fm_true "$f" processed || continue
-    # Frontmatter-scoped, matching what the command now requires: clip bodies
-    # are harvested from external pages, so a whole-file grep would let a
-    # body-forged marker forge a stuck-list entry (or bar graduation forever).
-    # A plain anchored grep also still matched the rendered
-    # `evidence_pending=true` this very section emits.
     if fm_true "$f" evidence_pending; then
-      # mid-pipeline exclusion: marker clips are never eligible and never
-      # dedup candidates — always listed as stuck, even when synthesis-cited
       epend=true
     else
       epend=absent
       grep -qxF "$base" "$tmp6/synth-refs.txt" && continue
     fi
     triaged="$(grep -m1 '^triaged_at:' "$f" | sed -E 's/^triaged_at:[[:space:]]*//')"
-    # GNU/BSD fallback: `date -d` is GNU-only and BSD date on macOS rejects it,
-    # which under this suite runs with `set -u` and aborts the arithmetic below,
-    # failing the whole run on a platform the plugin supports.
-    epoch_of() {  # $1 = YYYY-MM-DD
+    epoch_of() {
       date -d "$1" +%s 2>/dev/null || date -j -f '%Y-%m-%d' "$1" +%s 2>/dev/null
     }
     days=$(( ( $(epoch_of "$TODAY_FIXTURE") - $(epoch_of "$triaged") ) / 86400 ))
@@ -409,8 +336,6 @@ fi
 assert ".md-cited clip exercises predicate and renders empty stuck section" "_(none)_" "$empty_stuck_render"
 
 echo "Test 16: harvest-completion gate (G-8) documented in all three downstream runbooks"
-# triage/synthesize/archive each consume harvest output and must refuse to
-# run against a harvest that never finished cleanly.
 for rb in triage-clips.md synthesize-clips.md archive-clips.md; do
     f="$CMDS/$rb"
     g8_section=$(awk '/^### G-8/{p=1;next} /^### /{if(p) exit} p' "$f")

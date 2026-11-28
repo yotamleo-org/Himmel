@@ -33,83 +33,44 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-// Kinds github/gh-api can't cover — the web rung's remit. `course` is
-// included even though follow-verify's headFn does a HEAD probe: a course
-// URL that 404s or was never a parseable URL stays `unverified` there and
-// gets a second chance here via a content search.
-// NOTE: today `extractClaims` only emits `course` and `role` among these, so
-// those are the only kinds the real gather pipeline routes here. `product`,
-// `tool`, and `url` are forward-declared capability for future extractors
-// (exercised by unit fixtures) — the web rung already handles them, so adding
-// an extractor for them is the only change needed to make them live.
 export const WEB_VERIFIABLE_KINDS = new Set(["course", "role", "product", "tool", "url"]);
 
 export const FIRECRAWL_DEFAULT_BASE_URL = "https://api.firecrawl.dev";
-export const FIRECRAWL_DEFAULT_BUDGET = 20; // max searches per run (~1 credit each)
-export const FIRECRAWL_DEFAULT_MAX_CREDITS = 5; // per-call ceiling; above it firecrawl search stops for the run
-// Names HARVEST_SCRAPE_DENY accepts: the scrape-backend registry in
-// tools/harvest-clip-body-batch.py (BACKEND_REGISTRY), which owns the list.
+export const FIRECRAWL_DEFAULT_BUDGET = 20;
+export const FIRECRAWL_DEFAULT_MAX_CREDITS = 5;
 export const SCRAPE_BACKEND_NAMES = ["local-headless", "jina", "firecrawl"];
 const FIRECRAWL_TIMEOUT_MS = 20000;
 
-// DeepSeek Search/Fetch rung: OPT-IN, off for every install.
 export const DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com";
-export const DEEPSEEK_DEFAULT_BUDGET = 20; // max searches per run
+export const DEEPSEEK_DEFAULT_BUDGET = 20;
 const DEEPSEEK_TIMEOUT_MS = 20000;
-const DEEPSEEK_CALL_USD = 0.00075; // per successful Search or Fetch (published price)
-const DEEPSEEK_QUERY_MAX = 128; // /v1/tools/search accepts 1..128 chars
+const DEEPSEEK_CALL_USD = 0.00075;
+const DEEPSEEK_QUERY_MAX = 128;
 const DEEPSEEK_FETCH_CHARS = 2000;
 
-// qmd local-vault rung (FREE — a BM25 lookup against the operator's already-
-// indexed luna vault, no external call, no credits). Generous budget since
-// each probe is a local subprocess, not a metered API hit.
 export const QMD_DEFAULT_COLLECTION = "luna";
 export const QMD_DEFAULT_BUDGET = 40;
 export const QMD_DEFAULT_MIN_SCORE = 0.5;
 const QMD_TIMEOUT_MS = 20000;
 
-// External-CLI rung (generalized prompt-in/JSON-out adapter).
-// Configured entirely via ENV so any similar CLI plugs
-// in without per-tool code. Budget-capped like firecrawl.
 export const CLI_DEFAULT_BUDGET = 20;
 const CLI_DEFAULT_TIMEOUT_MS = 30000;
 
-// hermes rung (the repo's multi-provider chokepoint via scripts/hermes/invoke.sh).
-// hermes agent turns are slow, so a longer default timeout. Budget-capped.
 export const HERMES_DEFAULT_BUDGET = 15;
 const HERMES_DEFAULT_TIMEOUT_MS = 60000;
-// hermes' built-in web-search toolset (CONFIGURABLE_TOOLSETS "web" -> web_search,
-// web_extract). Overridable via FOLLOW_WEB_HERMES_TOOLSET if it's renamed.
 export const HERMES_DEFAULT_TOOLSET = "web";
 
-// Kind-indicator words + generic terms stripped before corroboration so a
-// match must land on a claim-specific token (the startup/product/course
-// name), not on the boilerplate "founder"/"course"/"http" that appears in
-// every result. Keeps verification grounded rather than trivially positive.
 const STOPWORDS = new Set([
   "http", "https", "www", "com", "org", "net", "the", "and", "for", "with",
   "from", "this", "that", "founder", "cofounder", "course", "works", "work",
   "product", "tool", "builder", "building", "author", "creator", "maker",
 ]);
 
-// Alphanumeric tokens of length >= 4, minus stopwords — the claim-specific
-// anchors we require the web result to echo.
 function salientTokens(text) {
-  // Split camelCase / PascalCase first ("GoogleChrome" -> "Google Chrome") so a
-  // compound handle or claim fragment yields its component words, which a real
-  // web result renders space-separated ("...at Google Chrome").
   const spaced = String(text || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2");
   return (spaced.toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter((t) => !STOPWORDS.has(t));
 }
 
-// True iff the web result actually corroborates the claim. Requires a real
-// result URL (a bare `found:true` with no page can't verify anything) AND a
-// CLAIM-specific token in the result's url/title/snippet. The handle is NOT an
-// anchor: the query already carries the handle, so a result page about the
-// account (its own X profile, say) would trivially contain the handle and
-// verify any claim — that is the circular verification we must avoid. When the
-// claim yields no salient token to anchor on, the fail-safe direction for a
-// grounding tool is `unverified` (false), never a blanket accept.
 function corroborates(claim, result) {
   const url = result.url || "";
   if (!url) return false;
@@ -145,9 +106,6 @@ export async function verifyWebClaims(dossier, { webFn } = {}) {
     }
     let status = "unverified";
     try {
-      // Query carries the handle so the backend verifies THIS account's
-      // claim, not a bare topic fragment (e.g. "@GoogleCloud" alone is
-      // unsearchable; "X account @addyosmani: @GoogleCloud" is not).
       const claimText = String(claim.text || "").trim();
       const query = handle ? `X/Twitter account @${handle}: ${claimText}` : claimText;
       const result = await webFn(query);
@@ -155,16 +113,12 @@ export async function verifyWebClaims(dossier, { webFn } = {}) {
         status = "verified";
       }
     } catch {
-      status = "unverified"; // webFn error -> never fabricate
+      status = "unverified";
     }
     out.push({ ...claim, status });
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Fallback-chain composition (pure — no I/O of its own).
-// ---------------------------------------------------------------------------
 
 /**
  * Compose an array of webFns (nulls skipped) into a single webFn that tries
@@ -182,22 +136,11 @@ export function chainWebFns(fns) {
         const r = await fn(query);
         if (r && r.found) return r;
       } catch {
-        // per-backend error -> treat as a miss, try the next backend
       }
     }
     return { found: false };
   };
 }
-
-// ---------------------------------------------------------------------------
-// Concrete backend: firecrawl /v2/search.
-//
-// Reuses the request posture of tools/harvest-clip-body-batch.py's
-// FirecrawlClient: Bearer <apiKey>, honors FIRECRAWL_BASE_URL for self-hosted
-// instances, budget-capped, credit-conscious. Default OFF — returns null when
-// no apiKey is present, so the web rung stays dark unless the operator has
-// FIRECRAWL_API_KEY set (matching the --firecrawl-thin opt-in posture).
-// ---------------------------------------------------------------------------
 
 /**
  * Per-call Firecrawl ledger — same JSONL file and shape as
@@ -216,18 +159,14 @@ export function ledgerAppend(callSite, endpoint, credits, ok = true, env = proce
       v: 1, ts, host: hostname(), source: "firecrawl", kind: "call",
       call_site: callSite, endpoint, credits, ok, ...(reason ? { reason } : {}),
     }) + "\n");
-  } catch { /* ledger is best-effort */ }
+  } catch { }
 }
 
-// Firecrawl-unavailable parking: same state file and envelope as
-// harvest-clip-body-batch.py's parked_append (`firecrawl-parked` in
-// scripts/observability/ledgers.json). A search that hit a 402 / quota / 429 /
-// auth response is parked as a query hash (never the query text).
 const UNAVAILABLE_BODY = /insufficient credits|out of credits|credits? (?:have been )?exhausted|quota|payment required|upgrade your plan/i;
 
 export function classifyUnavailable(status, body) {
   if (status === 401 || status === 403) return "auth";
-  if (status === 429) return "rate-limited"; // before the body match: a rate-limit text may mention "quota"
+  if (status === 429) return "rate-limited";
   if (UNAVAILABLE_BODY.test(body || "") || status === 402) return "exhausted";
   return null;
 }
@@ -243,10 +182,9 @@ export function parkedAppend(kind, fields = {}, env = process.env) {
     mkdirSync(dirname(pp), { recursive: true });
     const ts = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     appendFileSync(pp, JSON.stringify({ v: 1, ts, host: hostname(), source: "firecrawl", kind, ...fields }) + "\n");
-  } catch { /* best-effort */ }
+  } catch { }
 }
 
-// { unavailable: bool, webItems: Set } folded from the state file, like parked_load().
 function parkedFold(env) {
   const out = { unavailable: false, webItems: new Set() };
   let lines = [];
@@ -262,7 +200,7 @@ function parkedFold(env) {
   return out;
 }
 
-const FIRECRAWL_SEARCH_COST = 1; // documented cost when the response omits creditsUsed
+const FIRECRAWL_SEARCH_COST = 1;
 
 /**
  * Build a firecrawl-backed `webFn(query) -> {found,url,title,snippet}`.
@@ -275,8 +213,8 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
   if (!apiKey) return null;
   const base = (baseUrl || FIRECRAWL_DEFAULT_BASE_URL).replace(/\/+$/, "");
   let remaining = budget;
-  let unavailable = null; // reason once a 402/quota/429/auth response disabled search for this run
-  let wasUnavailable; // state-file status when this run first needed it (undefined = not read yet)
+  let unavailable = null;
+  let wasUnavailable;
   const parkedSeen = new Set();
 
   const park = (query) => {
@@ -287,7 +225,6 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
     parkedAppend("parked", { call_site: "follow-web", item, reason: unavailable });
   };
 
-  // The call is already billed and cannot be refunded: this only stops the next searches.
   const tripCeiling = (what) => {
     remaining = 0;
     console.error(`follow-web: search unavailable: ${what} (ceiling ${maxCredits}); firecrawl search disabled for the rest of this run`);
@@ -315,7 +252,7 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
       if (!r.ok) {
         ledgered = true;
         let errBody = "";
-        try { errBody = String(await r.text()).slice(0, 500); } catch { /* body is best-effort */ }
+        try { errBody = String(await r.text()).slice(0, 500); } catch { }
         const reason = classifyUnavailable(r.status, errBody);
         ledgerAppend("follow-web", "/v2/search", 0, false, process.env, reason);
         if (reason) {
@@ -331,15 +268,12 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
       try {
         data = await r.json();
       } catch {
-        // transport succeeded, so the call was billed: book the known cost and honour the ceiling
         ledgered = true;
         ledgerAppend("follow-web", "/v2/search", FIRECRAWL_SEARCH_COST, false);
         if (FIRECRAWL_SEARCH_COST > maxCredits) tripCeiling(`a firecrawl search cost ${FIRECRAWL_SEARCH_COST} credits`);
         return { found: false };
       }
       ledgered = true;
-      // A creditsUsed that is present but not an integer ("30", 2.5, true, null) cannot be
-      // trusted to be under the ceiling, so it trips it, like the scrape path.
       const unreadable = !!data && typeof data === "object" && "creditsUsed" in data && !Number.isInteger(data.creditsUsed);
       const credits = data && Number.isInteger(data.creditsUsed) ? data.creditsUsed : FIRECRAWL_SEARCH_COST;
       ledgerAppend("follow-web", "/v2/search", credits, !!data && data.success !== false);
@@ -357,8 +291,6 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
       }
       if (!data || data.success === false) return { found: false };
       if (wasUnavailable) { wasUnavailable = false; parkedAppend("available", { call_site: "follow-web" }); }
-      // firecrawl /v2/search returns either `data: [ ... ]` or, when sources
-      // are split, `data: { web: [ ... ], ... }`. Handle both defensively.
       const results = Array.isArray(data.data)
         ? data.data
         : data.data && Array.isArray(data.data.web)
@@ -374,26 +306,13 @@ export function makeFirecrawlWebFn({ apiKey, baseUrl, budget = FIRECRAWL_DEFAULT
       };
     } catch {
       if (!ledgered) ledgerAppend("follow-web", "/v2/search", 0, false);
-      return { found: false }; // network/abort/parse — grounded no-op
+      return { found: false };
     } finally {
       clearTimeout(t);
     }
   };
 }
 
-// ---------------------------------------------------------------------------
-// Concrete backend: DeepSeek Search (+ Fetch on a snippetless top hit).
-//
-// OPT-IN: DeepSeek stores data in the PRC, may train on queries and offers no
-// DPA, so the rung exists only when FOLLOW_WEB_DEEPSEEK=1 AND DEEPSEEK_API_KEY
-// is set AND the egress matrix allows the content's corpus. The corpus comes
-// from the vault root the claims were gathered from: a salus root (a .salus
-// marker on it or an ancestor, or overlap with a phi-roots / egress-denylist
-// root) or a root with no Clippings/ dir is refused before any request.
-// Runs before Firecrawl so its credits cover only DeepSeek misses.
-// ---------------------------------------------------------------------------
-
-// Fail closed: a listed-roots file that exists but cannot be read returns null (treated as salus).
 function listedPhiRoots(env) {
   const dir = (env.CLAUDE_GLM_CONFIG_DIR || "").trim() || join(env.HOME || homedir(), ".config", "claude-glm");
   const roots = [];
@@ -430,12 +349,10 @@ export function classifyVaultCorpus(root, env = process.env) {
     clip = realpathSync(join(real, "Clippings"));
     if (!statSync(clip).isDirectory()) return null;
   } catch { return null; }
-  // Clippings may be a symlink out of the vault: both resolved paths must be clear.
   for (const p of [real, clip]) if (isSalusPath(p, listed)) return "salus";
   return "luna-clippings";
 }
 
-// A resolved path is salus when it or an ancestor carries a salus marker, or it overlaps a listed root.
 export function isSalusPath(p, listed) {
   for (let d = p, prev = ""; d !== prev; prev = d, d = dirname(d)) {
     if (existsSync(join(d, ".salus")) || existsSync(join(d, ".salus-profile"))) return true;
@@ -461,7 +378,6 @@ export function clipFileEgressClear(file, clipRootReal, env = process.env) {
   return !isSalusPath(real, listed);
 }
 
-// The shared evaluator decides; a conditional verdict holds only with the literal opt-in flag.
 function deepseekEgressVerdict(corpus, env) {
   if (!corpus) return { ok: false, why: "content is not mapped to an egress-matrix corpus" };
   const evalCli = fileURLToPath(new URL("../../../../../scripts/guardrails/egress-matrix-eval.mjs", import.meta.url));
@@ -473,8 +389,6 @@ function deepseekEgressVerdict(corpus, env) {
   return { ok: false, why: `egress matrix verdict for ${corpus} is ${verdict}` };
 }
 
-// Same JSONL file and envelope as the Firecrawl ledger (as jina-reader rows do); source tells them apart.
-// Never the key, the query or any result text.
 function deepseekLedgerAppend(endpoint, usd, ok, env) {
   try {
     const lp = (env.HIMMEL_FIRECRAWL_LEDGER || "").trim() ||
@@ -485,7 +399,7 @@ function deepseekLedgerAppend(endpoint, usd, ok, env) {
       v: 1, ts, host: hostname(), source: "deepseek", kind: "call",
       call_site: "follow-web", endpoint, credits: 0, usd, ok,
     }) + "\n");
-  } catch { /* ledger is best-effort */ }
+  } catch { }
 }
 
 /**
@@ -508,7 +422,6 @@ export function makeDeepseekWebFn(env = process.env, { vaultRoot } = {}) {
   let remaining = envNonNegInt(env, "FOLLOW_WEB_DEEPSEEK_BUDGET", DEEPSEEK_DEFAULT_BUDGET);
   let disabled = false;
 
-  // One POST; resolves to { status, data } or null on a transport failure.
   const post = async (path, body) => {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), DEEPSEEK_TIMEOUT_MS);
@@ -544,7 +457,7 @@ export function makeDeepseekWebFn(env = process.env, { vaultRoot } = {}) {
     }
     const results = res.data && Array.isArray(res.data.results) ? res.data.results : [];
     const top = results[0];
-    deepseekLedgerAppend("/v1/tools/search", DEEPSEEK_CALL_USD, true, env); // priced per successful call, hit or not
+    deepseekLedgerAppend("/v1/tools/search", DEEPSEEK_CALL_USD, true, env);
     if (!top || !top.url) return { found: false };
     let snippet = top.snippet || top.summary || "";
     if (!snippet) {
@@ -561,21 +474,6 @@ export function makeDeepseekWebFn(env = process.env, { vaultRoot } = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Concrete backend: qmd local-vault corroboration (FREE, no external call).
-//
-// The FIRST rung of the chain: a BM25 (`qmd search`, no LLM/GPU) lookup of the
-// claim text against the operator's already-indexed luna vault. A strong hit
-// (>= min-score) whose snippet echoes a claim-specific token corroborates the
-// claim without spending a credit. Headless-callable from node via the same
-// invoker scripts/lib/qmd-bin.sh resolves (bun + the global qmd.js, else a
-// `qmd` on PATH). Default OFF — gated on FOLLOW_WEB_QMD so the rung stays dark
-// unless the operator opts in (mirrors the firecrawl default-off posture).
-// ---------------------------------------------------------------------------
-
-// Resolve the qmd invoker the same way scripts/lib/qmd-bin.sh does: prefer the
-// canonical bun-global qmd.js (the plugin-cache stub shadows the bun shim on
-// Git-Bash $PATH under Claude's Bash tool), else fall back to `qmd` on PATH.
 function qmdInvoker(env) {
   const bunRoot = env.BUN_INSTALL || join(homedir(), ".bun");
   const bunQmd = join(bunRoot, "install", "global", "node_modules", "@tobilu", "qmd", "dist", "cli", "qmd.js");
@@ -613,22 +511,11 @@ export function makeQmdWebFn(env = process.env) {
       if (!top || !top.file) return { found: false };
       return { found: true, url: top.file, title: top.title || "", snippet: top.snippet || "" };
     } catch {
-      return { found: false }; // spawn/parse failure — grounded no-op
+      return { found: false };
     }
   };
 }
 
-// ---------------------------------------------------------------------------
-// Concrete backends: external prompt-in/JSON-out CLIs (generalized adapter +
-// hermes). Both ask a general LLM/agent CLI to web-verify the claim and reply
-// with a strict JSON object; the reply is parsed defensively (first balanced
-// JSON object; any parse failure -> {found:false}, never throws). Default OFF,
-// budget-capped like firecrawl.
-// ---------------------------------------------------------------------------
-
-// Extract the first balanced top-level JSON object from free-form text (a CLI
-// may wrap the object in prose/markdown fences). String-aware so a brace inside
-// a quoted value doesn't end the object. Returns null if none.
 function extractJsonObject(text) {
   const s = String(text || "");
   const start = s.indexOf("{");
@@ -646,9 +533,6 @@ function extractJsonObject(text) {
   return null;
 }
 
-// Strict-JSON web-fact-check prompt shared by both CLI adapters — asks a general
-// LLM/agent CLI to verify ONE claim and reply with a single {found,url,title,
-// snippet} object (the same prompt the retired gemini adapter used).
 function webFactCheckPrompt(query) {
   return (
     "You are a web fact-checker. Search the web to verify this claim about a " +
@@ -659,8 +543,6 @@ function webFactCheckPrompt(query) {
   );
 }
 
-// Parse a spawned CLI/agent's stdout into the webFn contract: first balanced
-// JSON object, require `found:true`, else `{found:false}`. Never throws.
 function parseWebFactStdout(stdout) {
   const objText = extractJsonObject(stdout);
   if (!objText) return { found: false };
@@ -668,7 +550,7 @@ function parseWebFactStdout(stdout) {
   try {
     parsed = JSON.parse(objText);
   } catch {
-    return { found: false }; // non-JSON reply — grounded no-op
+    return { found: false };
   }
   if (!parsed || !parsed.found) return { found: false };
   return { found: true, url: parsed.url || "", title: parsed.title || "", snippet: parsed.snippet || "" };
@@ -706,7 +588,7 @@ export function makeCliWebFn(env = process.env) {
       if (res.error || res.status !== 0 || !res.stdout) return { found: false };
       return parseWebFactStdout(res.stdout);
     } catch {
-      return { found: false }; // spawn failure — grounded no-op
+      return { found: false };
     }
   };
 }
@@ -722,13 +604,6 @@ export function makeCliWebFn(env = process.env) {
 export function makeHermesWebFn(env = process.env) {
   if (!env.FOLLOW_WEB_HERMES) return null;
   const scriptPath = fileURLToPath(new URL("../../../../../scripts/hermes/invoke.sh", import.meta.url));
-  // Never a bare "bash": on Windows PATH resolves it to the System32 WSL stub,
-  // which cannot read the C:/ scriptPath above. Reuses the
-  // hook launcher's resolver -- required here, beside the script it runs, so
-  // the two share one failure mode instead of adding a load-time dependency.
-  // No usable bash => no hermes rung at all (same shape as the disabled case):
-  // falling back to a bare "bash" would spawn the stub this line exists to
-  // avoid, and its 127 reads as "the web found nothing".
   const bashBin = createRequire(import.meta.url)("../../../../../scripts/hooks/run-hook-with-bash.js").resolveBash();
   if (!bashBin) return null;
   const toolset = (env.FOLLOW_WEB_HERMES_TOOLSET || "").trim() || HERMES_DEFAULT_TOOLSET;
@@ -747,25 +622,17 @@ export function makeHermesWebFn(env = process.env) {
       if (res.error || res.status !== 0 || !res.stdout) return { found: false };
       return parseWebFactStdout(res.stdout);
     } catch {
-      return { found: false }; // spawn failure — grounded no-op
+      return { found: false };
     }
   };
 }
 
-// ---------------------------------------------------------------------------
-// Hermetic fixture seam (mirrors follow-list-score.mjs's FOLLOW_ACCOUNT_FIXTURE).
-// ---------------------------------------------------------------------------
-
-// Read a FOLLOW_*_FIXTURE env var: value is a path to a JSON file OR the JSON
-// inline. Returns raw text, or null when unset/empty. (Copy of the resolver
-// in follow-list-score.mjs — kept local so this module owns its own seam.)
 function readFixtureEnv(name, env) {
   const raw = env[name];
   if (raw == null || raw === "") return null;
   try {
     if (existsSync(raw)) return readFileSync(raw, "utf8");
   } catch {
-    // not a path -- treat the value as inline JSON
   }
   return raw;
 }
@@ -781,7 +648,6 @@ export function makeFixtureWebFn(raw) {
   return (query) => (query in map ? map[query] : { found: false });
 }
 
-// Non-negative integer env var; unset -> fallback, malformed -> a clear error.
 function envNonNegInt(env, key, fallback) {
   const raw = (env[key] || "").trim();
   if (!raw) return fallback;
@@ -789,8 +655,6 @@ function envNonNegInt(env, key, fallback) {
   return parseInt(raw, 10);
 }
 
-// HARVEST_SCRAPE_DENY as a validated list (`all` allowed); an unknown name is
-// an error naming the valid set, like the scrape path's registry lookup.
 function scrapeDenyList(env) {
   const names = (env.HARVEST_SCRAPE_DENY || "").split(",").map((n) => n.trim()).filter(Boolean);
   const unknown = names.filter((n) => n !== "all" && !SCRAPE_BACKEND_NAMES.includes(n));
@@ -821,22 +685,17 @@ export function makeWebFn(env = process.env, { vaultRoot } = {}) {
 
   const apiKey = (env.FIRECRAWL_API_KEY || "").trim();
   const baseUrl = (env.FIRECRAWL_BASE_URL || "").trim() || undefined;
-  // FOLLOW_WEB_BUDGET (this tool's own knob) wins, then the shared harvest cap.
   const fcBudget = (env.FOLLOW_WEB_BUDGET || "").trim()
     ? envNonNegInt(env, "FOLLOW_WEB_BUDGET", FIRECRAWL_DEFAULT_BUDGET)
     : envNonNegInt(env, "HARVEST_FIRECRAWL_BUDGET", FIRECRAWL_DEFAULT_BUDGET);
   const maxCredits = envNonNegInt(env, "HARVEST_FIRECRAWL_MAX_CREDITS", FIRECRAWL_DEFAULT_MAX_CREDITS);
 
-  // Kill switch shared with the scrape path: firecrawl is the only paid
-  // search rung, so denying it (or `all`) removes it whatever else is set.
   const denied = scrapeDenyList(env);
   const fcDenied = denied.includes("all") || denied.includes("firecrawl");
   if (fcDenied && apiKey) {
     console.error("follow-web: search unavailable: firecrawl is denied by HARVEST_SCRAPE_DENY");
   }
 
-  // `all` is the whole-run kill switch, so it also drops the hermes rung (a paid agent
-  // fan-out); the free local qmd and CLI rungs spend nothing and stay.
   const hermesDenied = denied.includes("all");
   if (hermesDenied && (env.FOLLOW_WEB_HERMES || "").trim()) {
     console.error("follow-web: search unavailable: the hermes rung is denied by HARVEST_SCRAPE_DENY=all");

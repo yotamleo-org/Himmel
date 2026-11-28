@@ -19,18 +19,16 @@ import type { Owed, OwedItem } from "./board";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
 export type Opts = { idleMin: number; cuts: string[]; minHours: number };
-// the three numbers live on Configure (report-settings.ts); these are the defaults, used until they are saved
 export const DEFAULTS: Opts = { idleMin: 60, cuts: ["08:00", "20:00"], minHours: 4 };
 
 export type Lock = { bucket: string; role: "chief" | "worker"; doc: string; at: number };
 export type Obs = { now: number; locks: Lock[]; lastEnd: number | null; chiefLiveAt: number | null };
 export type Open = { opened: number; lastHeld: number; buckets: string[]; offsetMin: number };
-export type State = { open: Open | null; closedAt: number | null; at?: number }; // at: the time of the poll last applied
+export type State = { open: Open | null; closedAt: number | null; at?: number };
 export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean };
 export type Gap = { pr: number; chiefs: [string, string] };
 export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean }; prs: number[] };
-export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" }; // boards: where the live boards behind carried/waiting came from
-// A Waiting row as the Shift page showed it when the shift closed at a cut; the Morning report labels it with the close time.
+export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
 export type WaitingSnap = { kind: string; ticket: string | null; title: string; chief: string; since: string | null };
 export type Pr = { number: number; mergedAt: string; [k: string]: unknown };
 
@@ -38,7 +36,6 @@ const MIN = 60_000, DAY = 86_400_000;
 const p2 = (n: number) => String(n).padStart(2, "0");
 
 export const zoneOf = (offMin: number) => `${offMin < 0 ? "-" : "+"}${p2(Math.floor(Math.abs(offMin) / 60))}:${p2(Math.abs(offMin) % 60)}`;
-// ISO-8601 with offset, to the minute: 2026-10-27T20:00+01:00
 export function iso(ms: number, offMin: number): string {
   const d = new Date(Math.floor(ms / MIN) * MIN + offMin * MIN);
   return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}${zoneOf(offMin)}`;
@@ -46,16 +43,14 @@ export function iso(ms: number, offMin: number): string {
 const hm = (s: string) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
 const dayMinute = (ms: number, offMin: number) => (((Math.floor(ms / MIN) + offMin) % 1440) + 1440) % 1440;
 
-// day between the first and second cut time (08:00 to 20:00), otherwise night, whether it opened at a cut or after idle
 export function nameOf(opened: number, offMin: number, o: Opts): "day" | "night" {
   const m = dayMinute(opened, offMin);
   return m >= hm(o.cuts[0]) && m < hm(o.cuts[1]) ? "day" : "night";
 }
 
-// the first cut time at or after opened + minHours
 export function nextCut(opened: number, offMin: number, o: Opts): number {
   const from = opened + o.minHours * 60 * MIN;
-  const dayStart = Math.floor((from + offMin * MIN) / DAY) * DAY - offMin * MIN; // local midnight at or before `from`
+  const dayStart = Math.floor((from + offMin * MIN) / DAY) * DAY - offMin * MIN;
   const cuts = o.cuts.map((c) => hm(c) * MIN).sort((a, b) => a - b);
   for (let d = 0; d < 3; d++) for (const c of cuts) if (dayStart + d * DAY + c >= from) return dayStart + d * DAY + c;
   return from;
@@ -66,7 +61,6 @@ const rowOf = (open: Open, closed: number, why: "idle" | "cut", o: Opts): Row =>
   closed: iso(closed, open.offsetMin), why, zone: zoneOf(open.offsetMin), chiefs: [], buckets: [...open.buckets].sort(), gap: [],
 });
 
-// One transition of the cut rule. Pure: the caller loops it while it reports a close.
 export function step(st: State, obs: Obs, o: Opts, offMin: number): { state: State; closed?: Row } {
   const { now } = obs;
   const held = obs.locks.length > 0;
@@ -78,29 +72,23 @@ export function step(st: State, obs: Obs, o: Opts, offMin: number): { state: Sta
     open = { opened, lastHeld: held ? now : opened, buckets: [], offsetMin: offMin };
   }
   const buckets = [...new Set([...open.buckets, ...seen])];
-  // the last release: now while anything is held, else the newest evidence that something was
   const lastHeld = held ? now : Math.max(open.lastHeld, Math.min(obs.lastEnd ?? 0, now));
   open = { ...open, buckets, lastHeld };
   const idleMs = o.idleMin * MIN;
   const cutAt = nextCut(open.opened, open.offsetMin, o);
   const idleDue = !held && now - lastHeld >= idleMs;
   if (idleDue && (now < cutAt || lastHeld + idleMs <= cutAt)) return { state: { open: null, closedAt: lastHeld }, closed: rowOf(open, lastHeld, "idle", o) };
-  // a cut hands over to a successor only when something is held: an idle fleet's last release is before the cut, so a successor would close before it opened
   if (now >= cutAt) return { state: held ? { open: { ...open, opened: cutAt, offsetMin: offMin }, closedAt: st.closedAt } : { open: null, closedAt: cutAt }, closed: rowOf(open, cutAt, "cut", o) };
   return { state: { open, closedAt: st.closedAt } };
 }
 
-// the PRs merged in [opened, closed); an open shift (closed null) runs to now
 export function mergedIn<T extends Pr>(prs: T[], opened: number, closed: number | null, now: number): T[] {
   return prs.filter((p) => { const t = Date.parse(p.mergedAt); return t >= opened && (closed === null ? t <= now : t < closed); });
 }
 
-// ---- the span-and-attribution function ----
 type Doc = { name: string; bucket: string; text: string };
 const PRED = /successor to `?([^\s`]+?)(?:\.md)?`?[\s(]/;
 
-// Stamps are HH:MM local with no date: the date comes from the doc name and the day rolls over when a stamp is earlier than the one before.
-// `held` names the chief docs that hold a queue lock now: a doc outside it that never wrapped ended at its last stamp, never "now".
 export function chiefSpans(docs: Doc[], offMin: number, held?: Set<string>): Span[] {
   const stamped = docs.flatMap((d) => {
     const date = /(\d{4})-(\d{2})-(\d{2})/.exec(d.name);
@@ -129,8 +117,6 @@ export function chiefSpans(docs: Doc[], offMin: number, held?: Set<string>): Spa
   return out.sort((a, b) => a.start - b.start);
 }
 
-// A PR counts under the chief whose span holds its merge time. A merge in a hand-over gap is named for both chiefs, and counted once in the total.
-// A WRAPPED stamp is to the minute, so a span holds the whole minute of its end.
 export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Record<string, number[]>; gap: Gap[]; total: number } {
   const perChief: Record<string, number[]> = Object.fromEntries(spans.map((s) => [s.name, [] as number[]]));
   const gap: Gap[] = [];
@@ -139,7 +125,6 @@ export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Re
     const t = Date.parse(p.mergedAt);
     const holders = spans.filter((s) => t >= s.start && t < (s.end ?? now) + MIN);
     if (holders.length) { for (const h of holders) perChief[h.name].push(p.number); continue; }
-    // gap: after one chief's end and before the next chief's start in the same bucket
     for (const b of new Set(bucketOf.values())) {
       const inB = spans.filter((s) => s.bucket === b);
       for (let i = 0; i + 1 < inB.length; i++) {
@@ -151,7 +136,6 @@ export function attribute(spans: Span[], prs: Pr[], now: number): { perChief: Re
   return { perChief, gap, total: prs.length };
 }
 
-// the chiefs of a closed (or running) shift as stored in its row: each span clipped to the shift, with the PRs credited to it
 export function chiefsOf(spans: Span[], prs: Pr[], opened: number, closed: number | null, now: number, offMin: number): { chiefs: Chief[]; gap: Gap[]; shipped: number } {
   const end = closed ?? now;
   const inShift = spans.filter((s) => s.start < end && (s.end === null || s.end + MIN > opened));
@@ -166,8 +150,6 @@ export function chiefsOf(spans: Span[], prs: Pr[], opened: number, closed: numbe
   };
 }
 
-// ---- locks and chief docs of every bucket ----
-// <root>/.locks/queue/<slug>.lock/owner.json, one per held queue. The bucket is the doc's folder under <root>/<user>/.
 export function readLocks(root: string): Lock[] {
   const dir = join(root, ".locks", "queue");
   let names: string[];
@@ -181,15 +163,13 @@ export function readLocks(root: string): Lock[] {
       const bucket = parts.length >= 3 && parts[0] !== ".." ? parts[1] : basename(dirname(doc));
       const at = Date.parse(o.heartbeat ?? o.started);
       out.push({ bucket, role: /-chief\.md$/.test(doc) ? "chief" : "worker", doc: basename(doc).replace(/\.md$/, ""), at: Number.isFinite(at) ? at : 0 });
-    } catch { /* a lock being acquired or released */ }
+    } catch { }
   }
   return out;
 }
 
-// a chief is live when ITS doc holds a queue lock: a bucket can hold older docs that were never wrapped
 export const liveChiefs = (spans: Span[], locks: Lock[]): Span[] => spans.filter((s) => s.end === null && locks.some((l) => l.role === "chief" && l.doc === s.name));
 
-// every chief doc (…-chief.md) of every bucket under <root>/<user>/, newer than `since`
 export function readChiefDocs(root: string, since: number): Doc[] {
   const out: Doc[] = [];
   const walk = (dir: string, depth: number) => {
@@ -199,14 +179,13 @@ export function readChiefDocs(root: string, since: number): Doc[] {
       const p = join(dir, e.name);
       if (e.isDirectory()) { if (depth < 2 && !e.name.startsWith(".") && e.name !== "archive") walk(p, depth + 1); continue; }
       if (!/-chief\.md$/.test(e.name)) continue;
-      try { if (statSync(p).mtimeMs < since) continue; out.push({ name: e.name.replace(/\.md$/, ""), bucket: basename(dir), text: readFileSync(p, "utf8") }); } catch { /* gone */ }
+      try { if (statSync(p).mtimeMs < since) continue; out.push({ name: e.name.replace(/\.md$/, ""), bucket: basename(dir), text: readFileSync(p, "utf8") }); } catch { }
     }
   };
   walk(root, 0);
   return out;
 }
 
-// ---- shifts.jsonl: one writer, under a lock ----
 async function withLock<T>(file: string, fn: () => T): Promise<T> {
   const path = `${file}.lock`;
   for (const end = Date.now() + 15_000; ;) {
@@ -222,7 +201,7 @@ export function readShifts(file: string): Row[] {
   try { text = readFileSync(file, "utf8"); } catch { return []; }
   const seen = new Map<string, Row>();
   for (const line of text.split("\n")) {
-    try { const r = JSON.parse(line); if (r && typeof r.id === "string" && !seen.has(r.id)) seen.set(r.id, r); } catch { /* a torn line */ }
+    try { const r = JSON.parse(line); if (r && typeof r.id === "string" && !seen.has(r.id)) seen.set(r.id, r); } catch { }
   }
   return [...seen.values()].sort((a, b) => Date.parse(a.opened) - Date.parse(b.opened));
 }
@@ -235,23 +214,18 @@ const appendRow = (file: string, row: Row): "added" | "exists" => {
 };
 export const appendShift = (file: string, row: Row) => withLock(file, () => appendRow(file, row));
 
-// ---- the poll: the Shift route and the report generator call this, nothing else writes ----
-// merged resolves null when the PR list could not be read: a shift is never closed on a list that may be missing PRs
-// readOnly: report the recorded state as it is; no lock, no state file, no shifts.jsonl row, no gh read
 export type Tick = { root: string; file: string; now: number; opts?: Opts; readOnly?: boolean; merged: (fromMs: number, toMs: number) => Promise<Pr[] | null>; boards?: (locks: Lock[], spans: Span[]) => Promise<Live> };
 export type Snapshot = { state: State; spans: Span[]; locks: Lock[]; offsetMin: number };
 
 const stateFile = (file: string) => `${file}.state.json`;
 const readState = (file: string): State => {
-  try { const s = JSON.parse(readFileSync(stateFile(file), "utf8")); if (s && typeof s === "object") return { open: s.open ?? null, closedAt: s.closedAt ?? null, at: typeof s.at === "number" ? s.at : undefined }; } catch { /* first run */ }
+  try { const s = JSON.parse(readFileSync(stateFile(file), "utf8")); if (s && typeof s === "object") return { open: s.open ?? null, closedAt: s.closedAt ?? null, at: typeof s.at === "number" ? s.at : undefined }; } catch { }
   return { open: null, closedAt: null };
 };
 
-// Reads the fleet, applies the cut rule under the writer lock, writes each closed shift (idempotent on id), and returns where things stand.
 export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   const o = t.opts ?? DEFAULTS;
   const offsetMin = -new Date(t.now).getTimezoneOffset();
-  // the fleet reads and the gh query run before the lock is taken, so the lock is never held across a network call
   const locks = readLocks(t.root);
   const state0 = readState(t.file);
   const spans = chiefSpans(readChiefDocs(t.root, t.now - 3 * DAY), state0.open?.offsetMin ?? offsetMin, new Set(locks.filter((l) => l.role === "chief").map((l) => l.doc)));
@@ -267,11 +241,10 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   return withLock(t.file, () => {
     let st = readState(t.file);
     const closed: Row[] = [];
-    // this poll read the fleet before it waited for the lock: if a later poll was applied meanwhile, applying this one would move the last release backwards
     if (st.at !== undefined && t.now < st.at) return { state: st, spans, locks, offsetMin, closed };
-    for (let i = 0; i < 8; i++) { // a long gap between polls can pass several cuts
+    for (let i = 0; i < 8; i++) {
       const r = step(st, obs, o, offsetMin);
-      if (r.closed && prs === null) return { state: st, spans, locks, offsetMin, closed }; // nothing is written: the next poll closes it with the PRs
+      if (r.closed && prs === null) return { state: st, spans, locks, offsetMin, closed };
       st = r.state;
       if (!r.closed) break;
       const off = (r.closed.zone[0] === "-" ? -1 : 1) * (Number(r.closed.zone.slice(1, 3)) * 60 + Number(r.closed.zone.slice(4, 6)));
@@ -289,9 +262,7 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
 
 export const shiftsFile = (env: Record<string, string | undefined>) => env.SHIFTS_FILE || join(env.HANDOVER_DIR || "", "shifts.jsonl");
 
-// ---- merged PRs: gh by argv, both bounds, the limit above the 60 the board used (49 merged in one real night) ----
 export const MERGED_LIMIT = 200;
-// The bounds go out in UTC (Z is an offset, and a "+" in a search qualifier would need encoding); the half-open [opened, closed) is applied after.
 const utc = (ms: number) => new Date(Math.floor(ms / MIN) * MIN).toISOString().replace(".000Z", "Z");
 const readPage = (env: Record<string, string | undefined>, cwd: string, from: number, to: number): Promise<Pr[] | null> => {
   return new Promise((done) => {
@@ -302,8 +273,6 @@ const readPage = (env: Record<string, string | undefined>, cwd: string, from: nu
   });
 };
 
-// A page that came back full may have been cut off: the window is split in two until every half fits, so no PR is dropped.
-// A full page inside one two-minute window cannot be split, and that reads as unread rather than short.
 export async function readMerged(env: Record<string, string | undefined>, cwd: string, from: number, to: number): Promise<Pr[] | null> {
   const page = await readPage(env, cwd, from, to);
   if (page === null || page.length < MERGED_LIMIT) return page;
@@ -313,7 +282,6 @@ export async function readMerged(env: Record<string, string | undefined>, cwd: s
   return lo === null || hi === null ? null : [...new Map([...lo, ...hi].map((p) => [p.number, p])).values()];
 }
 
-// ---- what the page reads ----
 type Leg = { worker: string; ticket?: string | null; goal?: string | null; description?: string | null; state?: string; stage?: string; stages?: Record<string, string | null>; pr?: { number?: number | null } | null };
 type Need = { worker: string; verb?: string; action?: string; detail?: string; since?: string | null };
 export type Board = { console?: { name?: string }; workers?: Leg[]; needs_you?: Need[] };
@@ -324,8 +292,8 @@ export type View = {
   state: "open" | "idle" | "none";
   shift: { id: string; name: string; opened: string; closed: string | null; why: string | null; zone: string; nextCut: string | null; minutes: number } | null;
   chiefs: Chief[]; buckets: string[];
-  mergedUnread: boolean; // the merged-PR list could not be read: Shipped is unknown, not empty
-  boardMissing: string[]; boardError: { chief: string; error: string }[]; // live chiefs whose board is absent or failed to build: Running is unknown for them, not empty
+  mergedUnread: boolean;
+  boardMissing: string[]; boardError: { chief: string; error: string }[];
   waiting: Waiting[]; running: Running[]; shipped: { number: number; title: string; mergedAt: string; chief: string | null }[]; carried: Carried[]; gap: Gap[];
   owedUnread?: string | null;
   pager: { prev: string | null; next: string | null };
@@ -356,17 +324,16 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = []): { waiting: Waiti
     }
   }
   const t = (s: string | null) => (s ? Date.parse(s) : Infinity);
-  waiting.sort((a, b) => t(a.since) - t(b.since)); // oldest first
-  running.sort((a, b) => t(a.since) - t(b.since)); // longest-running first
+  waiting.sort((a, b) => t(a.since) - t(b.since));
+  running.sort((a, b) => t(a.since) - t(b.since));
   return { waiting, running };
 }
 
-// The page's whole read. id selects a closed shift (its row), none selects the current one.
 export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed }): View {
   const o = { ...o0, merged: o0.merged ?? [] };
   const opts = o.opts ?? DEFAULTS;
   const empty: View = { state: "none", shift: null, chiefs: [], buckets: [], mergedUnread: o0.merged === null, boardMissing: [], boardError: [], waiting: [], running: [], shipped: [], carried: [], gap: [], pager: { prev: null, next: null }, last: null };
-  const closedRows = o.rows; // oldest first
+  const closedRows = o.rows;
   const open = o.snap.state.open;
   const pager = (id: string | null) => {
     const i = id === null ? closedRows.length : closedRows.findIndex((r) => r.id === id);
@@ -397,9 +364,6 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
   };
 }
 
-// The redactor reads a 40-character chief doc name as a secret (a 32+ character letter-and-digit run). Every field is redacted;
-// only a value that is wholly a chief doc name, in a chief-name field, is put back. A real name collapses to one redacted
-// run; a value that also hit a token shape or a literal comes out fragmented, so it is not put back.
 const CHIEF_DOC = /^[A-Z][A-Z0-9]*-[a-z]+-\d{4}-\d{2}-\d{2}[A-Z]{1,3}(?:-[a-z]+)+-chief$/;
 const keep = (orig: string | null, out: string | null): string | null => (orig !== null && out === REDACTED && orig.length <= 80 && CHIEF_DOC.test(orig) ? orig : out);
 export function redactShift(view: View, redact: <T>(v: T) => T): View {
@@ -413,16 +377,11 @@ export function redactShift(view: View, redact: <T>(v: T) => T): View {
   return out;
 }
 
-// How a live chief's board is read: null = no board (none written, none built), {error} = the build failed.
 export type BoardReader = (doc: string) => Promise<Board | { error: string } | null>;
-// The live boards plus what could not be read, so a missing or broken board is stated and never reads as an empty fleet.
 export type Live = { boards: Board[]; missing: string[]; error: { chief: string; error: string }[]; from?: "file" | "built" };
 
-// the file-only reader: the CLI never pays a cold board build
 export const fileReader: BoardReader = async (doc) => ((await readBoardFile(doc))?.body as Board | undefined) ?? null;
 
-// the boards of the chiefs that hold a queue lock now, one per live chief doc, by NAME under the handover root, read through `read`
-// A chief whose lock heartbeat is older than the queue-lock TTL is dead (queue-lock.sh status: STALE-DEAD): its rows are not shown.
 export const LOCK_TTL_MS = 6 * 3_600_000;
 
 export async function liveBoards(root: string, locks: Lock[], spans: Span[], read: BoardReader, now = Date.now()): Promise<Live> {

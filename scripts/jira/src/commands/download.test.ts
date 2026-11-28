@@ -39,32 +39,32 @@ describe('attachments / download', () => {
   });
 
   it('attachments: GET fields=attachment and prints id/filename/size/author rows', async () => {
-    await run(['attachments', 'HIMMEL-1']);
-    expect(mockRequest).toHaveBeenCalledWith('GET', '/issue/HIMMEL-1?fields=attachment');
+    await run(['attachments', 'ACME-1']);
+    expect(mockRequest).toHaveBeenCalledWith('GET', '/issue/ACME-1?fields=attachment');
     expect(console.log).toHaveBeenNthCalledWith(1, '1\ta.txt\t10b\tAnn');
     expect(console.log).toHaveBeenNthCalledWith(2, '2\t../evil.txt\t?b\t');
   });
 
   it('attachments with none prints the empty line', async () => {
     mockRequest.mockResolvedValue({ fields: {} });
-    await run(['attachments', 'HIMMEL-1']);
-    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/^HIMMEL-1: no attachments$/));
+    await run(['attachments', 'ACME-1']);
+    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/^ACME-1: no attachments$/));
   });
 
   it('download <id> --out: fetches the content URL and writes under --out', async () => {
-    await run(['download', 'HIMMEL-1', '1', '--out', '/tmp/x']);
+    await run(['download', 'ACME-1', '1', '--out', '/tmp/x']);
     expect(downloadTo).toHaveBeenCalledWith('https://jira.test/rest/api/3/attachment/content/1', join('/tmp/x', 'a.txt'));
     expect(console.log).toHaveBeenCalledWith(`${join('/tmp/x', 'a.txt')} (10b)`);
   });
 
   it('download --all: downloads every attachment; server filename is basename()d so it cannot escape --out', async () => {
-    await run(['download', 'HIMMEL-1', '--all', '--out', '/tmp/x']);
+    await run(['download', 'ACME-1', '--all', '--out', '/tmp/x']);
     expect(downloadTo).toHaveBeenCalledTimes(2);
     expect(downloadTo.mock.calls[1]).toEqual(['https://jira.test/rest/api/3/attachment/content/2', join('/tmp/x', 'evil.txt')]);
   });
 
   it('download with an unknown id rejects and downloads nothing', async () => {
-    await expect(run(['download', 'HIMMEL-1', '99'])).rejects.toThrow('no attachment with id 99 on the issue');
+    await expect(run(['download', 'ACME-1', '99'])).rejects.toThrow('no attachment with id 99 on the issue');
     expect(downloadTo).not.toHaveBeenCalled();
   });
 });

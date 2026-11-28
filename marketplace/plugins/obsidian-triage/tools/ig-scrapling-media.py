@@ -23,7 +23,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 TIMEOUT_MS = 60000
-# Media must come from Instagram's CDN, over https; anything else is dropped.
 CDN_SUFFIXES = (".cdninstagram.com", ".fbcdn.net")
 JSON_SCRIPT = re.compile(r'<script type="application/json"[^>]*>(.*?)</script>', re.S)
 
@@ -40,8 +39,6 @@ def _cdn_url(u):
 
 def _best_image(node):
     cands = ((node.get("image_versions2") or {}).get("candidates")) or []
-    # Widest candidate first; carousel children often carry no width, so the
-    # page's own order (largest first) is the tie-break.
     ranked = sorted(enumerate(cands), key=lambda ic: (-(ic[1].get("width") or 0), ic[0]))
     for _, c in ranked:
         u = _cdn_url(c.get("url"))

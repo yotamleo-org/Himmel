@@ -4,8 +4,8 @@ export type ResidualRow = { line: string; context: string[]; cls: ResidualClass 
 export const RESIDUAL_CONTEXT = ['- Round 3 (spec critic, SPEC FINDINGS 1; plan critic, PLAN FINDINGS 1)', '  - R3-F27: fixed', '  - P3-P17: fixed'];
 
 export const RESIDUAL_RETURNS = {
-  spec: { name: 'HIMMEL-1-shapes.md.critic-spec-r3.md', text: 'Reviewed: spec 0\n\n- **F27** (minor) a finding\n\nSPEC FINDINGS 1\n' },
-  plan: { name: 'HIMMEL-1-shapes.md.critic-plan-r3.md', text: 'Reviewed: spec 0\n\n- **P17** (minor) a finding\n\nPLAN FINDINGS 1\n' },
+  spec: { name: 'ACME-1-shapes.md.critic-spec-r3.md', text: 'Reviewed: spec 0\n\n- **F27** (minor) a finding\n\nSPEC FINDINGS 1\n' },
+  plan: { name: 'ACME-1-shapes.md.critic-plan-r3.md', text: 'Reviewed: spec 0\n\n- **P17** (minor) a finding\n\nPLAN FINDINGS 1\n' },
 };
 
 const row = (line: string, cls: ResidualClass, context = RESIDUAL_CONTEXT): ResidualRow => ({ line, context, cls });

@@ -38,8 +38,8 @@ test("archived chief docs get their lock read in parallel, bounded, and none is 
   const f = await readFleet({ script: t.script, env: { PATH: process.env.PATH }, home: t.dir, now: Date.now(), redact: (s) => s });
   expect(f.sessions.filter((r) => r.role === "console").length).toBe(24);
   expect(t.calls().filter((c) => c === "S").length).toBe(24);
-  expect(t.peak()).toBeGreaterThan(1); // sequential = 1
-  expect(t.peak()).toBeLessThanOrEqual(16); // never 600 bash processes at once
+  expect(t.peak()).toBeGreaterThan(1);
+  expect(t.peak()).toBeLessThanOrEqual(16);
 }, 30_000);
 
 const BUS_LOGS = 1000;
@@ -136,6 +136,6 @@ test("requests that arrive while a fleet read is running share it: one census ru
   const [a, b, c] = await Promise.all([get(), get(), get()]);
   expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
   expect(t.runs()).toBe(1);
-  expect((await get()).status).toBe(200); // once the run ended the next request reads fresh, never a cached body
+  expect((await get()).status).toBe(200);
   expect(t.runs()).toBe(2);
 });

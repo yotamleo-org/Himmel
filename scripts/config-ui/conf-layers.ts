@@ -8,7 +8,6 @@ import configKeys from "../himmelctl/lib/config-keys.json";
 
 type Env = Record<string, string | undefined>;
 
-// the himmel.conf keys scripts/lib/load-dotenv.sh serves (_himmel_key_class "config", minus the env-only ones), from the one key list the wizard pins to it.
 const CONF_KEYS = new Set(
   configKeys.keys.filter((k: { name: string; class: string; envOnly?: boolean }) => k.class === "config" && !k.envOnly).map((k: { name: string }) => k.name),
 );

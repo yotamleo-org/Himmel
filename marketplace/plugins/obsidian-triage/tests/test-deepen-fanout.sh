@@ -30,7 +30,7 @@ trap 'rm -rf "$tmp"' EXIT
 EV="$tmp/Clippings/_evidence"
 mkdir -p "$EV" "$tmp/30-Resources/Tech"
 
-ghclip() { # $1=file $2=author $3=repo-url $4=tag
+ghclip() {
   cat > "$EV/$1" <<EOF
 ---
 type: research
@@ -80,18 +80,15 @@ assert "Tech stub marked deepen_pending: true" "yes" "$f"
 if grep -qF '## References' "$stub" 2>/dev/null; then f=yes; else f=no; fi
 assert "Tech stub has ## References scaffold" "yes" "$f"
 
-# Both matching tail-skipped rows claimed (checkbox flipped, subject linked).
 acme_done="$(grep -cE '^\- \[x\] acme/agent-kit' "$DEFERRED" 2>/dev/null || echo 0)"
 assert "acme/agent-kit tail-skipped row cleared" "1" "$acme_done"
 
 zeta_done="$(grep -cE '^\- \[x\] zeta/orchestrator' "$DEFERRED" 2>/dev/null || echo 0)"
 assert "zeta/orchestrator tail-skipped row cleared" "1" "$zeta_done"
 
-# Unrelated row untouched.
 other_open="$(grep -cE '^\- \[ \] other/unrelated' "$DEFERRED" 2>/dev/null || echo 0)"
 assert "unrelated tail-skipped row untouched" "1" "$other_open"
 
-# Claimed rows link the subject.
 if grep -qF 'Agent Frameworks' "$DEFERRED"; then f=yes; else f=no; fi
 assert "claimed rows reference the promoting subject" "yes" "$f"
 

@@ -24,7 +24,6 @@ const TYPES = {
   ],
 };
 
-// GET answers the type list and, for the post-POST read-back, the link just made.
 const jiraWith = (types: unknown, outward: string, type: string) => async (m: string, p: string) => {
   if (m !== 'GET') return {};
   return p.startsWith('/issue/')
@@ -197,10 +196,10 @@ describe('link — blocker version placement', () => {
       if (path === '/issueLinkType') return TYPES;
       if (path.startsWith('/project/')) return [{ id: '113', name: 'v1.1.3', released: false }];
       if (path.endsWith('?fields=issuelinks')) {
-        return { fields: { issuelinks: [{ type: { name: 'Blocks' }, outwardIssue: { key: 'HIMMEL-1620' } }] } };
+        return { fields: { issuelinks: [{ type: { name: 'Blocks' }, outwardIssue: { key: 'ACME-1620' } }] } };
       }
       if (unreadable) throw new Error('Jira unavailable');
-      const blocker = path.startsWith('/issue/HIMMEL-1158?') || path.startsWith('/issue/HIMMEL-6559?');
+      const blocker = path.startsWith('/issue/ACME-1158?') || path.startsWith('/issue/ACME-6559?');
       return { fields: {
         project: { key: 'HIMMEL' },
         fixVersions: blocker ? blockerVersions : targetVersions,
@@ -211,55 +210,55 @@ describe('link — blocker version placement', () => {
 
   const writes = () => mockRequest.mock.calls.filter(([method]) => method !== 'GET');
 
-  it.each(['HIMMEL-6575', 'HIMMEL-6582'])('refuses versionless 6559 blocking %s before any write', async (target) => {
-    await expect(run(['link', 'HIMMEL-6559', '--blocks', target])).rejects.toThrow(/v1\.1\.3.*--backlog/);
+  it.each(['ACME-6575', 'ACME-6582'])('refuses versionless 6559 blocking %s before any write', async (target) => {
+    await expect(run(['link', 'ACME-6559', '--blocks', target])).rejects.toThrow(/v1\.1\.3.*--backlog/);
     expect(writes()).toEqual([]);
   });
 
   it('refuses versionless 1158 through --blocked-by before any write', async () => {
-    await expect(run(['link', 'HIMMEL-1620', '--blocked-by', 'HIMMEL-1158'])).rejects.toThrow(/v1\.1\.3.*--backlog/);
+    await expect(run(['link', 'ACME-1620', '--blocked-by', 'ACME-1158'])).rejects.toThrow(/v1\.1\.3.*--backlog/);
     expect(writes()).toEqual([]);
   });
 
   it('permits the existing blocker when it already carries the active target version', async () => {
     blockerVersions = [{ name: 'v1.1.3' }];
-    await run(['link', 'HIMMEL-1620', '--blocked-by', 'HIMMEL-1158']);
+    await run(['link', 'ACME-1620', '--blocked-by', 'ACME-1158']);
     expect(writes()).toEqual([['POST', '/issueLink', {
-      type: { name: 'Blocks' }, inwardIssue: { key: 'HIMMEL-1158' }, outwardIssue: { key: 'HIMMEL-1620' },
+      type: { name: 'Blocks' }, inwardIssue: { key: 'ACME-1158' }, outwardIssue: { key: 'ACME-1620' },
     }]]);
   });
 
   it('refuses a later-version blocker rather than treating any fixVersion as sufficient', async () => {
     blockerVersions = [{ name: 'v1.1.4' }];
-    await expect(run(['link', 'HIMMEL-1158', '--blocks', 'HIMMEL-1620'])).rejects.toThrow(/v1\.1\.3.*--backlog/);
+    await expect(run(['link', 'ACME-1158', '--blocks', 'ACME-1620'])).rejects.toThrow(/v1\.1\.3.*--backlog/);
     expect(writes()).toEqual([]);
   });
 
   it('allows an explicit --backlog without modifying the existing blocker', async () => {
-    await run(['link', 'HIMMEL-1158', '--blocks', 'HIMMEL-1620', '--backlog']);
+    await run(['link', 'ACME-1158', '--blocks', 'ACME-1620', '--backlog']);
     expect(writes().map(([method, path]) => [method, path])).toEqual([['POST', '/issueLink']]);
   });
 
   it('does not require a version on a Done blocker', async () => {
     done = true;
-    await run(['link', 'HIMMEL-1158', '--blocks', 'HIMMEL-1620']);
+    await run(['link', 'ACME-1158', '--blocks', 'ACME-1620']);
     expect(writes()).toHaveLength(1);
   });
 
   it('does not inherit from a non-current target', async () => {
     targetVersions = [{ name: 'v1.1.4' }];
-    await run(['link', 'HIMMEL-1158', '--blocks', 'HIMMEL-1620']);
+    await run(['link', 'ACME-1158', '--blocks', 'ACME-1620']);
     expect(writes()).toHaveLength(1);
   });
 
   it('fails closed when placement cannot be read', async () => {
     unreadable = true;
-    await expect(run(['link', 'HIMMEL-1158', '--blocks', 'HIMMEL-1620'])).rejects.toThrow(/Jira unavailable/);
+    await expect(run(['link', 'ACME-1158', '--blocks', 'ACME-1620'])).rejects.toThrow(/Jira unavailable/);
     expect(writes()).toEqual([]);
   });
 
   it('link --split-from refuses a versionless open split before any write', async () => {
-    await expect(run(['link', 'HIMMEL-1158', '--split-from', 'HIMMEL-1620'])).rejects.toThrow(/v1\.1\.3.*--backlog/);
+    await expect(run(['link', 'ACME-1158', '--split-from', 'ACME-1620'])).rejects.toThrow(/v1\.1\.3.*--backlog/);
     expect(writes()).toEqual([]);
   });
 
@@ -268,13 +267,13 @@ describe('link — blocker version placement', () => {
     const prior = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (path.endsWith('?fields=issuelinks')) return { fields: {
-        issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'HIMMEL-1620' } }],
+        issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ACME-1620' } }],
       } };
       return prior(method, path, body);
     });
-    await run(['link', 'HIMMEL-1158', '--split-from', 'HIMMEL-1620']);
+    await run(['link', 'ACME-1158', '--split-from', 'ACME-1620']);
     expect(writes()).toEqual([['POST', '/issueLink', {
-      type: { name: 'Relates' }, inwardIssue: { key: 'HIMMEL-1158' }, outwardIssue: { key: 'HIMMEL-1620' },
+      type: { name: 'Relates' }, inwardIssue: { key: 'ACME-1158' }, outwardIssue: { key: 'ACME-1620' },
     }]]);
   });
 

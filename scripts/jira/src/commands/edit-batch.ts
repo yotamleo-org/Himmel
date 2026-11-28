@@ -6,7 +6,6 @@ import { requireSectorField, resolveSector, sectorOf, sectorOptions } from './se
 
 const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
 
-// Sets one row; returns the TSV result columns after key+sector.
 async function applyRow(key: string, sectorArg: string): Promise<{ sector: string; result: string }> {
   let sector = sectorArg;
   try {

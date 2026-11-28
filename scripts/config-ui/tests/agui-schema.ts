@@ -25,7 +25,6 @@ const OPTIONAL_STRINGS = ["parentMessageId", "code", "role"];
 const PATCH_OPS = new Set(["add", "remove", "replace", "move", "copy", "test"]);
 const JSON_POINTER = /^(\/([^~]|~[01])*)*$/;
 
-// Returns a list of violations; empty means the event validates.
 export function aguiViolations(ev: Record<string, unknown>): string[] {
   const out: string[] = [];
   const spec = REQUIRED[ev.type as string];

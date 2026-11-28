@@ -81,30 +81,11 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
     }
     fields[field] = { value: opts.severity };
   }
-  // Jira's REST field name is `summary`; the CLI surfaces it as `--title`
-  // because that's what every other ticket-system surface (GitHub PRs, gh CLI,
-  // the create subcommand) calls it. Same string, different name.
   if (opts.title !== undefined) fields['summary'] = opts.title;
-  // Description must be ADF (Atlassian Document Format). Pipe through the
-  // shared markdownToAdf converter so `--desc` accepts plain markdown like
-  // every other description-bearing subcommand.
   if (opts.description !== undefined) fields['description'] = markdownToAdf(opts.description);
-  // Re-parent under an epic (or convert to/from a child). Mirrors
-  // `create --parent`: Jira's field is `parent: { key }`. Closes the gap
-  // that otherwise forced an MCP editJiraIssue fallback (blocked by the
-  // plugin-first hook).
   if (opts.parent) fields['parent'] = { key: opts.parent };
-  // --labels is FULL-REPLACE: the comma-separated set becomes
-  // the issue's complete label list. Any existing label not in the set is
-  // removed. Use --add-labels for an incremental, non-destructive
-  // append instead.
   if (opts.labels !== undefined) fields['labels'] = parseLabels(opts.labels);
-  // --fix-version is FULL-REPLACE, same rationale as --labels: a single-valued
-  // field the operator explicitly wants set. --add-fix-version
-  // appends via Jira's atomic `update` operation instead.
   if (opts.fixVersion !== undefined) fields['fixVersions'] = [{ name: opts.fixVersion }];
-  // --affects-version is FULL-REPLACE, like --fix-version; the `affects-version`
-  // verb adds or removes one. The action resolves `current` before it gets here.
   if (opts.affectsVersion !== undefined) fields['versions'] = [{ name: opts.affectsVersion }];
   if (opts.sector !== undefined) fields[requireSectorField()] = { value: resolveSector(opts.sector, sectors) };
   if (
@@ -122,19 +103,14 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
   return fields;
 }
 
-// Jira's atomic `update` operation for labels: unlike `fields.labels`
-// (full-replace), `update.labels: [{ add: '<label>' }, ...]` appends without ever
-// reading or replacing the issue's existing label set.
 export function buildAddLabelsUpdate(addLabels: string): { labels: Array<{ add: string }> } {
   return { labels: parseLabels(addLabels).map((label) => ({ add: label })) };
 }
 
-// The atomic counterpart of buildAddLabelsUpdate: drops only the named labels.
 export function buildRemoveLabelsUpdate(removeLabels: string): { labels: Array<{ remove: string }> } {
   return { labels: parseLabels(removeLabels).map((label) => ({ remove: label })) };
 }
 
-// Jira field names edit sends, in read-back order.
 function readBackFieldNames(o: EditOptions): string[] {
   const names: string[] = [];
   if (o.priority) names.push('priority');
@@ -154,8 +130,6 @@ function readBackFieldNames(o: EditOptions): string[] {
   return [...new Set(names)];
 }
 
-// Plain text of an ADF node: every `text` leaf, whitespace collapsed. Jira
-// normalises ADF on save, so descriptions are compared as text, not structure.
 function adfText(node: unknown): string {
   const walk = (n: unknown): string => {
     if (!n || typeof n !== 'object') return '';
@@ -167,7 +141,6 @@ function adfText(node: unknown): string {
   return walk(node).replace(/\s+/g, ' ').trim();
 }
 
-// Returns one message per sent field whose read-back value differs.
 function verifyReadBack(
   key: string,
   o: EditOptions,
@@ -255,9 +228,6 @@ function verifyReadBack(
   return out;
 }
 
-// `--residual-of <parent>`: turns the flag into the label and affects-version edits that
-// stamp the ticket as a residual one level below its parent, and returns the fixVersions to
-// drop (all of them at depth 2 or more, none below). The verb is the only place that depth is decided.
 async function stampResidual(key: string, options: EditOptions & { residualOf?: string }): Promise<string[]> {
   const parent = options.residualOf as string;
   if (!/^[A-Z][A-Z0-9]*-[0-9]+$/.test(parent)) {
@@ -449,10 +419,6 @@ export function registerEdit(program: Command): void {
         console.error(phaseRefusal);
         process.exit(2);
       }
-      // `--desc` and `--description` are aliases; whichever the operator
-      // passed wins (and if both, --description wins because it's parsed
-      // last by commander's option-order). `--desc-file` overrides both. It
-      // is the escape hatch for multi-line bodies that can't go inline.
       if (options.descFile !== undefined) {
         options.description = readBodyFile(options.descFile, '--desc-file');
       } else if (options.desc !== undefined && options.description === undefined) {
@@ -508,10 +474,6 @@ export function registerEdit(program: Command): void {
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
       }
-      // A 2xx PUT does not prove the field changed (Jira can drop a
-      // field its edit screen or scheme does not take), so read the priority
-      // back and fail loud instead of reporting a silent no-op as "edited".
-      // Same for every other field edit sends. One GET covers all.
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
         let got: { fields?: Record<string, unknown> };
@@ -534,8 +496,6 @@ export function registerEdit(program: Command): void {
             `Edit ${key}: fix-version was not changed — requested removal of '${stillThere.join(', ')}' but the issue still carries it after the PUT.`,
           );
         }
-        // The admission row is written once the target version reads back, so a dropped fixVersions
-        // field leaves no row and another field failing its read-back cannot leave the admission unrecorded.
         const landed = Array.isArray(got.fields?.['fixVersions']) &&
           (got.fields['fixVersions'] as Array<{ name?: string }>).some((v) => v.name === target);
         if (target !== undefined && landed) {

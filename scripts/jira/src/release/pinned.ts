@@ -5,8 +5,6 @@ import { isAbsolute, normalize, basename, dirname, join } from 'node:path';
 const PINNED_MAX = 16 * 1024 * 1024;
 export type Pinned = { bytes: Buffer; sha256: string } | { missing: true } | { unreadable: true };
 
-// A pinned file is read once from one non-blocking fd: a FIFO, a device, a directory or a file over 16 MiB
-// is unreadable, so a planted path never blocks the reader nor costs it more than 16 MiB.
 export type PinnedRead = (Extract<Pinned, { bytes: Buffer }> & { mtime_ms: number }) | Exclude<Pinned, { bytes: Buffer }>;
 
 export function pinnedRead(path: string): PinnedRead {

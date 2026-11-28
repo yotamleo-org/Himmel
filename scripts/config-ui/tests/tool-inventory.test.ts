@@ -160,7 +160,6 @@ test("a malformed plugin MCP or hooks file reads error with no count, never a sc
   for (const id of ["mcp-plugins", "plugin-items"]) expect(src[id]).toMatchObject({ state: "error", found: null });
 });
 
-// A hook that skips itself is not a double, a declared dual is not a false one, a real duplicate still is.
 function layered() {
   const dir = mkdtempSync(join(tmpdir(), "tool-inventory-layers-")); dirs.push(dir);
   const home = join(dir, "home"), repo = join(dir, "repo"), guard = join(dir, "guard"), ops = join(dir, "ops");

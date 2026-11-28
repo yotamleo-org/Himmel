@@ -14,7 +14,7 @@ type Ev = { ts: number; event: string; key: string; pr: string };
 export type PhaseRow = {
   id: string; name: string; state: "ok" | "nodata" | "nosource"; unit: "min" | "rounds";
   n: number; median: number | null; p80: number | null; perDay: number[]; counts: string;
-  hist: { label: string; n: number }[]; hiFrom: number; // the spread in buckets; the buckets from `hiFrom` on are the slow tail
+  hist: { label: string; n: number }[]; hiFrom: number;
 };
 export type Outlier = { pr: string | null; phase: string; value: number; unit: "min" | "rounds"; times: number };
 export type PhaseStats = {
@@ -34,16 +34,13 @@ function events(file: string): Ev[] {
   for (const line of text.split("\n")) {
     try {
       const r = JSON.parse(line), ts = Date.parse(r?.ts);
-      // A merge row written before the merge call (stage pre-merge), or retiring it (result not-merged), is not
-      // a merge; the row merge-on-green.sh writes once GitHub reports MERGED is, as it was before that row existed.
       if (r?.event === "merge" && (r.stage === "pre-merge" || r.result === "not-merged")) continue;
       if (Number.isFinite(ts) && typeof r.event === "string" && typeof r.key === "string") out.push({ ts, event: r.event, key: r.key, pr: typeof r.pr === "string" ? r.pr : "" });
-    } catch { /* a torn line */ }
+    } catch { }
   }
   return out.sort((a, b) => a.ts - b.ts);
 }
 
-// every <branch>.round file under the rounds directory, with its highest round and when it was last written
 function rounds(dir: string): { branch: string; round: number; at: number }[] {
   const out: { branch: string; round: number; at: number }[] = [];
   const walk = (d: string, prefix: string) => {
@@ -65,7 +62,6 @@ function rounds(dir: string): { branch: string; round: number; at: number }[] {
   return out;
 }
 
-// the ticket a branch is for: the first <project>-<number> segment after a slash ("feat/abc-12-…" → ABC-12)
 const keyOf = (branch: string) => { const m = /(?:^|\/)([a-z][a-z0-9]*)-(\d+)(?=-|$)/i.exec(branch); return m ? `${m[1].toUpperCase()}-${m[2]}` : null; };
 
 function quantile(sorted: number[], q: number): number | null {
@@ -80,7 +76,6 @@ export function readPhaseStats(env: Env, roundsDir: string, now: number): PhaseS
   const inWin = (t: number) => t >= from && t < to;
   const perDay = (ts: number[]) => { const c = Array(7).fill(0); for (const t of ts) if (inWin(t)) c[Math.floor((t - from) / DAY)]++; return c; };
 
-  // the first event of each kind per ticket, and the PR it carried
   const first = new Map<string, Map<string, Ev>>();
   for (const e of events(statusEventsFile(env))) {
     const k = first.get(e.key) ?? new Map<string, Ev>();
@@ -89,7 +84,6 @@ export function readPhaseStats(env: Env, roundsDir: string, now: number): PhaseS
   }
   const prOf = (key: string) => { const k = first.get(key); return k?.get("pr-open")?.pr || k?.get("merge")?.pr || k?.get("ci-start")?.pr || null; };
 
-  // one span phase: entered at `a`, left at the first `b` after it; counted when it entered in the window
   const span = (a: string, b: string) => {
     const entered: number[] = [], took: { key: string; v: number }[] = [];
     for (const [key, k] of first) {
@@ -106,12 +100,8 @@ export function readPhaseStats(env: Env, roundsDir: string, now: number): PhaseS
     const vs = took.map((t) => t.v).sort((x, y) => x - y);
     const median = quantile(vs, 0.5), p80 = quantile(vs, 0.8);
     if (median !== null && p80 !== null)
-      // far outside: past the 8-in-10 line and 3 × the median (2 × for rounds); a median or 8-in-10 line under 1 counts as 1
       for (const t of took) if (t.v > p80 && t.v >= (unit === "rounds" ? 2 : 3) * Math.max(median, 1))
         outliers.push({ pr: prOf(t.key), phase: id, value: t.v, unit, times: Math.round((t.v / Math.max(p80, 1)) * 10) / 10 });
-    // a time phase falls in under 10 min, 10-30, 30-60, 1-2 h, 2-4 h or 4 h+; the tail starts at the bucket holding the 8-in-10 line, but never at
-    // the first bucket (a tight phase whose line is under 10 min stays plain there, as the mockup draws Merge).
-    // Review counts branches by their highest round, 1, 2, 3 and 4+; the tail is 3 rounds or more.
     const edges = [10, 30, 60, 120, 240], at = (v: number) => edges.filter((e) => v >= e).length;
     const hist = unit === "rounds"
       ? ["1", "2", "3", "4+"].map((label, i) => ({ label, n: vs.filter((v) => Math.min(v, 4) === i + 1).length }))

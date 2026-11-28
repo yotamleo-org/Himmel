@@ -10,33 +10,30 @@ import type { GhIssue } from "./tracker-sources";
 import type { LocalItem } from "./local-tracker";
 
 export const SYNC_LABEL = "worker-blocked";
-// read-only: tickets flagged and noted under the old names still count; writers emit only the new names
 const TRAIN_RE = /^v1\.\d+\.\d+[a-z]?$/;
 const TAIL_BYTES = 64 * 1024;
 const TREND_ROWS = 30;
 const NO_SECTOR = "(no sector)";
 const NO_THEME = "(no theme)";
-const THEME_PREFIX = "theme-"; // the retired Jira label `theme-<slug>`: the fallback for a ticket with no Sector, read before the plan overlay
+const THEME_PREFIX = "theme-";
 const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const STUCK = new Set(["BLOCKED", "FINDING", "HALTED", "PARKED-BANK", "PARKED-USAGE"]);
 const CLEARING = new Set(["LIVE", "RESUMED", "RESOLVED", "READY", "WRAPPED"]);
 const NOTED = new Set(["READY", "WRAPPED"]);
-// tracker.py BUCKETS: either terminal field closes a ticket; shipped and wont stay separate.
 const BUCKETS: Record<string, string> = { "to do": "todo", backlog: "todo", "in progress": "prog", "in review": "rev", ci: "ci", "in ci": "ci",
   done: "done", resolved: "done", closed: "wont", "in public": "done", "wont do": "wont", "won't do": "wont", "wont fix": "wont", "won't fix": "wont" };
-const SHIPPED = new Set(["", "done", "fixed"]); // a Done ticket resolved any other way (Won't Do, Duplicate, ...) shipped nothing
+const SHIPPED = new Set(["", "done", "fixed"]);
 
 export type Bucket = "todo" | "prog" | "rev" | "ci" | "done" | "wont";
 export type Worker = { label: string; marker: string; reason: string };
 export type Ticket = {
-  k: number; id?: string; project?: string; t: string; s: string; b: Bucket; v: number; theme: number; pt: number; pv: string | null; drift: 0 | 1 | 2; // id: the shown id (a Jira ticket's <PROJECT>-<k>, a GitHub issue's #<k>, a local item's LOCAL-<n>); project: the Jira project key; pt: the index into planThemes
-  after?: { id: string; b: Bucket | "unknown" }[]; // an open ticket's blockers from the mirror's links, each with its state; a key in no mirror is unknown
-  noVersion?: true; // a Jira ticket with no fixVersion: v is -1, no version counts it; only the No version read (Opts.noVersion) carries it
-  labels: string[]; worker: Worker | null; noted?: string; // noted: the mirror body, for the sync dedupe; non-enumerable, never shipped
-  backend: Source; epic?: string; // backend: where a write for this card goes; epic: a local item's parent id
+  k: number; id?: string; project?: string; t: string; s: string; b: Bucket; v: number; theme: number; pt: number; pv: string | null; drift: 0 | 1 | 2;
+  after?: { id: string; b: Bucket | "unknown" }[];
+  noVersion?: true;
+  labels: string[]; worker: Worker | null; noted?: string;
+  backend: Source; epic?: string;
 };
 type Source = "jira" | "github" | "local";
-// project: the Jira project the version belongs to; with several projects on the Board n is `<name> (<PROJECT>)`, so a same-named version of two projects is two entries.
 export type Version = { n: string; project?: string; run?: "running" | "next"; rel: boolean; date: string; counts: Record<Bucket, number>; open: number[] };
 export type Proposal = { k: number; id?: string; title: string; proposal: string; needsApproval: true };
 export type DupProposal = { keys: number[]; ids?: string[]; title: string; proposal: string; needsApproval: true };
@@ -44,20 +41,18 @@ export type SyncOp = { k: number; id?: string; marker: string; argv: string[]; w
 export type Roadmap = {
   state: "ok" | "absent"; reason?: string; source: Source | "none";
   mirror: { dir: string; count: number; newest: string };
-  projects: string[]; // the Jira projects whose tickets are on the Board; empty for GitHub and the local store
-  projectThemes?: Record<string, number[]>; // with several projects: the indexes into themes each project's tickets use
-  releaseUnknown: boolean; versions: Version[]; tickets: Ticket[]; themes: string[]; // themes: the Sector groups (wire key kept), "(no sector)" for none
-  planThemes: string[]; // the plan's theme (or the retired theme- label), apart from the Sector; "(no theme)" for none
+  projects: string[];
+  projectThemes?: Record<string, number[]>;
+  releaseUnknown: boolean; versions: Version[]; tickets: Ticket[]; themes: string[];
+  planThemes: string[];
   plan: { state: "ok" | "absent"; reason?: string; dir?: string };
   cur: number; next: number;
-  noVersionCount: number; // the Jira tickets with no fixVersion: the default read leaves them out, so this is all it says of them
+  noVersionCount: number;
   drift: { now: { drift: number; unplanned: number; unthemed: number }; trend: [string, number, number, number][] };
   librarian: { staleInProgress: Proposal[]; drift: Proposal[]; unthemed: Proposal[]; releasedOpen: Proposal[]; duplicates: DupProposal[] };
 };
-// local: the local tracker store's items (TRACKER=local); none: TRACKER=none, no tracker at all
-// projects: the Jira mirrors to read, one per project (<root>/<KEY>, its versions in <root>/<KEY>.versions.tsv); without it mirrorDir is the one HIMMEL mirror
 type Opts = { mirrorDir: string; versionsFile?: string; projects?: { key: string; dir: string }[]; planDir?: string; driftLog?: string; workers: Section; github?: GhIssue[]; local?: LocalItem[]; none?: boolean;
-  noVersion?: boolean }; // noVersion: carry the tickets with no fixVersion and nothing else; without it they are left out (the Board's No version tab asks)
+  noVersion?: boolean };
 type M = { k: number; p: string; sn: string; cat: string; res: string; fv: string[]; labels: string[]; sector: string; upd: string; title: string; body: string; id?: string; epic?: string; blockedBy?: string[] };
 
 const text = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
@@ -67,9 +62,8 @@ const clip = (s: string, n: number) => { s = s.split(/\s+/).filter(Boolean).join
 const rows = (f: string) => text(f).split(/\r?\n/).filter(Boolean).map((l) => l.split("\t"));
 const KEY_ID = /^([A-Z][A-Z0-9]*)-(\d+)$/;
 const keyNum = (k: string | undefined) => { const m = KEY_ID.exec((k ?? "").trim()); return m ? { p: m[1], n: Number(m[2]) } : null; };
-const planKey = (m: M) => (m.p ? `${m.p}-${m.k}` : `HIMMEL-${m.k}`); // the plan tables and the worker docs name a ticket by its full key
+const planKey = (m: M) => (m.p ? `${m.p}-${m.k}` : `HIMMEL-${m.k}`);
 
-// tracker.py ver_key: v1.0.n[a-z] by n, v1.1.N after v1.0.2, later milestone minors numerically, anything else last. // version-timing-ok
 function verKey(v: string): [number, number, string] {
   let m = /^v1\.0\.(\d+)([a-z]?)$/.exec(v);
   if (m) return [0, Number(m[1]), m[2]];
@@ -96,16 +90,14 @@ function readMirror(dir: string, project: string): M[] {
     const sn = json<unknown>(fm.status, "");
     const category = json<unknown>(fm.statusCategory, fm.statusCategory ?? "");
     const res = json<unknown>(fm.resolution, "");
-    const sector = json<unknown>(fm.sector, ""); // `sector: "Visibility"` or null; the line is absent when sectors are off
-    const blockedBy = json<unknown>(/^\s+blocked_by:\s*(\[.*\])\s*$/m.exec(parts[1])?.[1], []); // the `links:` block's nested line, which the flat frontmatter read above skips
+    const sector = json<unknown>(fm.sector, "");
+    const blockedBy = json<unknown>(/^\s+blocked_by:\s*(\[.*\])\s*$/m.exec(parts[1])?.[1], []);
     out.push({ k, p: project, blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String) : [], sn: typeof sn === "string" ? sn : "", cat: typeof category === "string" ? category.trim() : "", res: typeof res === "string" ? res : "", fv: json<string[]>(fm.fixVersions, []).map(String), labels: json<string[]>(fm.labels, []).map(String),
       sector: typeof sector === "string" ? sector.trim() : "", upd: unq(fm.updated), title: /^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? "", body });
   }
   return out;
 }
 
-// GitHub issues as mirror rows: an open issue's status comes from an in-progress / in-review / ci label, a closed one from its
-// state reason; the milestone is the version and a `theme-<slug>` label the theme, as for Jira.
 const NO_MILESTONE = "(no milestone)";
 const GH_STATUS: Record<string, string> = { "in-progress": "In Progress", "in-review": "In Review", ci: "IN CI", "in-ci": "IN CI" };
 function fromIssues(issues: GhIssue[]): M[] {
@@ -125,8 +117,6 @@ function ghVersions(issues: GhIssue[]): { n: string; rel: boolean; date: string 
   return names.map((n) => ({ n, rel: false, date: "" }));
 }
 
-// Local store items as mirror rows: the generated id is kept as shown, its number orders the cards; the seam's ladder names
-// are the bucket names already; the fix_version is the version and the item's sector the theme.
 const NO_VERSION = "(no version)";
 function fromLocal(items: LocalItem[]): M[] {
   return items.flatMap((i) => {
@@ -158,7 +148,6 @@ function readVersions(file: string, mir: M[]): { list: { n: string; rel: boolean
   return { list: lines.map((f) => ({ n: f[0], rel: f[1] === "true", date: f[2] ?? "" })), unknown: false };
 }
 
-// Plan tables are TSVs with a header row; a column is found by its name.
 function table(f: string): Record<string, string>[] {
   const [head, ...body] = rows(f);
   return head ? body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""]))) : [];
@@ -168,13 +157,12 @@ function readTheme(planDir: string): Map<string, string> {
   const out = new Map<string, string>();
   const stage1 = join(planDir, "stage1");
   let files: string[] = [];
-  try { files = readdirSync(stage1).filter((f) => /^C\d\d\.tsv$/.test(f)).sort(); } catch { /* no stage1 */ }
+  try { files = readdirSync(stage1).filter((f) => /^C\d\d\.tsv$/.test(f)).sort(); } catch { }
   for (const f of files) for (const r of table(join(stage1, f))) { const k = (r.key ?? "").trim(); if (keyNum(k) && r.theme) out.set(k, r.theme); }
-  for (const r of table(join(stage1, "themes-overlay.tsv"))) { const k = (r.key ?? "").trim(); if (keyNum(k) && r.theme && !out.has(k)) out.set(k, r.theme); } // overlay fills only the missing
+  for (const r of table(join(stage1, "themes-overlay.tsv"))) { const k = (r.key ?? "").trim(); if (keyNum(k) && r.theme && !out.has(k)) out.set(k, r.theme); }
   return out;
 }
 
-// The last 64 KiB of a file; "" when unreadable.
 function tail(f: string): string {
   try {
     const fd = openSync(f, "r");
@@ -186,7 +174,6 @@ function tail(f: string): string {
   } catch { return ""; }
 }
 
-// The text after the marker on the doc's newest `- ` bullet that starts with it ("- 04:32 BLOCKED — why").
 function legReason(doc: string, marker: string): string {
   const re = new RegExp(`^-\\s+(?:\\d{1,2}:\\d{2}\\s+)?(?:\\*\\*)?${marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\*\\*)?[\\s:—–-]*(.*)$`);
   const lines = tail(doc).split(/\r?\n/);
@@ -204,7 +191,6 @@ const normTitle = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").tri
 export function readRoadmap(o: Opts): Roadmap {
   const gh = o.github, local = o.local;
   const source: Source = gh ? "github" : local ? "local" : "jira";
-  // Jira: one group per project (its mirror, its versions snapshot); GitHub and the local store are one group with no project.
   type VL = { n: string; raw: string; p: string; rel: boolean; date: string };
   const jiraGroups = o.none || gh || local ? [] : (o.projects ?? [{ key: "HIMMEL", dir: o.mirrorDir }]).map((pr) => {
     const rows = readMirror(pr.dir, pr.key);
@@ -222,7 +208,6 @@ export function readRoadmap(o: Opts): Roadmap {
       : `no Jira mirror at ${o.mirrorDir}; build one with: node scripts/jira/dist/index.js mirror` };
   }
 
-  // The version list is every project's own, side by side: a name two projects share is two entries, told apart by the project in n.
   const plain = (l: { n: string; rel: boolean; date: string }[], p: string): VL[] => l.map((v) => ({ n: v.n, raw: v.n, p, rel: v.rel, date: v.date }));
   const list: VL[] = gh ? plain(ghVersions(gh), "") : local ? plain(localVersions(local), "")
     : jiraGroups.flatMap((g) => plain(g.list, g.p).map((v) => (multi ? { ...v, n: `${v.raw} (${g.p})` } : v)));
@@ -230,7 +215,6 @@ export function readRoadmap(o: Opts): Roadmap {
   const vi = new Map(list.map((v, i) => [`${v.p}\u0000${v.raw}`, i]));
   const vix = (m: M, name: string) => vi.get(`${m.p}\u0000${name}`);
 
-  // Plan: placement.tsv (version per ticket) and the themes; absent plan = every drift 0. Rows name a ticket by its full key.
   let place: Map<string, string> | null = null, planReason = "no plan dir";
   if (o.planDir) {
     const p = table(join(o.planDir, "stage3", "placement.tsv"));
@@ -238,9 +222,8 @@ export function readRoadmap(o: Opts): Roadmap {
     else planReason = `no stage3/placement.tsv in ${o.planDir}`;
   }
   const themeOf = o.planDir ? readTheme(o.planDir) : new Map<string, string>();
-  // a ticket's Sector wins; else its retired Jira theme label (a slug that matches a plan theme shows that theme's name); else the plan.
   const planNames = new Map([...themeOf.values()].map((n) => [slugOf(n), n] as [string, string]));
-  const planOf = new Map(themeOf); // the Theme filter: the retired label, else the plan, whatever the Sector says
+  const planOf = new Map(themeOf);
   for (const m of mir) {
     const lab = m.labels.find((l) => l.startsWith(THEME_PREFIX) && l.length > THEME_PREFIX.length), pk = planKey(m);
     if (lab) planOf.set(pk, planNames.get(lab.slice(THEME_PREFIX.length)) ?? lab.slice(THEME_PREFIX.length));
@@ -250,9 +233,7 @@ export function readRoadmap(o: Opts): Roadmap {
   const themes = [...new Set([NO_SECTOR, ...themeOf.values()])].sort();
   const planThemes = [...new Set([NO_THEME, ...planOf.values()])].sort();
 
-  // Workers: ticket number -> the last worker listed for it.
   const workers = new Map<string, Worker>();
-  // worker docs are named by Jira key, so only a Jira roadmap matches them
   if (source === "jira" && o.workers.state === "ok" && Array.isArray(o.workers.workers)) {
     for (const l of o.workers.workers as { doc: string; status: string }[]) {
       const m = /^([A-Z][A-Z0-9]*-\d+)-(N\d+[a-z]?)-.*\.md$/.exec(basename(String(l.doc)));
@@ -264,7 +245,7 @@ export function readRoadmap(o: Opts): Roadmap {
   const byKey = new Map(mir.map((x) => [planKey(x), x]));
   for (const m of mir) {
     const hit = m.fv.filter((v) => vix(m, v) !== undefined);
-    const nv = !m.fv.length; // no fixVersion at all: read, but kept out of the default read. A fixVersion outside the train is still dropped.
+    const nv = !m.fv.length;
     if (!hit.length && !nv) continue;
     const un = hit.filter((v) => !list[vix(m, v)!].rel);
     const v = nv ? "" : un.length ? un.reduce((a, b) => (vix(m, b)! < vix(m, a)! ? b : a)) : hit.reduce((a, b) => (vix(m, b)! > vix(m, a)! ? b : a));
@@ -280,7 +261,6 @@ export function readRoadmap(o: Opts): Roadmap {
   all.sort((a, b) => (a.project ?? "").localeCompare(b.project ?? "") || a.k - b.k);
   const noVersionCount = all.filter((t) => t.noVersion).length;
   const projects = jiraGroups.map((g) => g.p);
-  // the Sectors each project's tickets use, over every ticket (with and without a version): the page offers a card only its own project's
   const projectThemes = multi ? { projectThemes: Object.fromEntries(projects.map((p) => [p, [...new Set(all.filter((t) => t.project === p).map((t) => t.theme))]])) } : {};
   if (o.noVersion) {
     return { ...empty, state: "ok", source, mirror: { dir: o.mirrorDir, count: mir.length, newest: mir.reduce((a, m) => (m.upd > a ? m.upd : a), "") },
@@ -297,8 +277,6 @@ export function readRoadmap(o: Opts): Roadmap {
   });
   const cur = versions.findIndex((v, i) => !v.rel && tickets.some((t) => t.v === i && isOpen(t.b)));
   const next = versions.findIndex((v, i) => i > cur && !v.rel && tickets.some((t) => t.v === i));
-  // Each project runs its own version: the running and the next one are found among that project's versions alone. With several
-  // projects the version carries it (run), and the librarian points a released-but-open ticket at its own project's running version.
   const own = new Map<string, { cur: number; next: number }>();
   for (const p of new Set(list.map((v) => v.p))) {
     const at = versions.map((_, i) => i).filter((i) => list[i].p === p);
@@ -336,9 +314,6 @@ export function readRoadmap(o: Opts): Roadmap {
   };
 }
 
-// The Jira CLI argv that mirrors each worker's marker onto its ticket. Planned only: the chief kit is the one writer,
-// workers never write Jira, and this page never does. The flag is dropped with `--remove-labels` (a `--labels` full replace
-// cannot leave a ticket with no label); a status is never moved.
 export function legSync(tickets: Ticket[]): SyncOp[] {
   const ops: SyncOp[] = [];
   for (const t of tickets) {

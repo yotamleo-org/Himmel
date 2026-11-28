@@ -14,16 +14,11 @@ const READ_ONLY = {
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// The mockups' page header: the page title and its one-line purpose.
-export const pg = (html) => `<div class="pg">${html}</div>`; // the mockup main column at body size (app.css .pg)
+export const pg = (html) => `<div class="pg">${html}</div>`;
 export const pageHeader = (title, sub) => `<header class="ph"><h1>${esc(title)}</h1><p>${esc(sub)}</p></header>`;
 
-// One compact command control; the full command is available on hover and to the existing copy handler.
-// tip: the tooltip; it defaults to the command itself, and a plain page passes a sentence so no key name shows.
 export const copyCommand = (command, label = "copy command", tip = command) => `<button class="btn" type="button" data-act="copy" data-cmd="${esc(command)}" title="${esc(tip)}">${esc(label)}</button>`;
 
-// A collapsible category on the Configure scope tile. The first is open on a fresh page; after that the reader's own
-// choice is kept in this module variable for the session (no storage write), so a repaint never folds what they opened.
 const catOpen = {};
 export const category = (id, title, body, first = false) =>
   `<details class="cat"${(id in catOpen ? catOpen[id] : first) ? " open" : ""} data-cat="${esc(id)}"><summary>${esc(title)}</summary>${body}</details>`;
@@ -45,7 +40,6 @@ function slot(r, where) {
     if (where !== "settings") return `<span class="ro">control ↗</span>`;
     const on = r.installed && r.installed.state === "present";
     const a = (v) => `data-act="plan" data-k="${esc(`${where}|${r.id}`)}" data-action="${esc(c.action)}" data-target="${esc(c.target)}"${v ? ` data-value="${v}"` : ""}`;
-    // The feed does not know a lane's current value, so a lane offers both.
     if (c.action === "config.lanes") return `<button class="btn" ${a("on")}>on</button> <button class="btn" ${a("off")}>off</button>`;
     const v = c.action === "config.initiative" ? (on ? "off" : "on") : "";
     return `<button class="sw" role="switch" aria-checked="${on}" ${a(v)}>${on ? "on" : "off"} <span class="t"></span></button>`;
@@ -105,8 +99,6 @@ function rowHtml(r, where, state) {
   return h + `</div>`;
 }
 
-// bundles. Rank is worse-is-higher: fail > warn > ok > off > info
-// (ok outranks off: an opt-in left off must not make a working bundle read off).
 const ORDER = ["fail", "warn", "ok", "off", "info"];
 const RANK = { fail: 4, warn: 3, ok: 2, off: 1, info: 0 };
 
@@ -118,9 +110,6 @@ export function rollup(rows) {
   return r;
 }
 
-// The one open/closed decision: Unsorted and a live search force open; else a
-// non-stale click override; else open when the base set has a fail or warn.
-// A stale override (the bundle got worse since the click) is deleted.
 export function isOpen(region, bundleId, baseRows, state, q) {
   if (bundleId === "unsorted" || q) return true;
   const r = rollup(baseRows);
@@ -139,8 +128,6 @@ function bundleHead(where, b, open, r, shown) {
     <span class="bt">${esc(b.title)}</span><span class="bc">${counts}</span><span class="bn">${shown === r.total ? r.total : `${shown} of ${r.total}`}</span></div>`;
 }
 
-// list = rows the filters let through; base = the region's whole set (rollups
-// and default-open read the base, never the filtered view).
 function bundled(list, base, where, state, feed, q) {
   const known = feed.bundles ? feed.bundles.filter((b) => b.id !== "unsorted") : [{ id: "all", title: "All rows" }];
   const ids = new Set(known.map((b) => b.id));
@@ -161,7 +148,6 @@ const sets = (feed) => {
   return { rows, triage, toggles: rows.filter((r) => r.control.class === "toggle") };
 };
 
-// The one shared header, from the feed envelope only (feed.himmel, feed.generatedAt). An older feed has no himmel.
 export function renderHeader(feed) {
   const h = feed && feed.himmel;
   const t = feed && feed.generatedAt ? `<span><span class="k">feed</span> ${esc(String(feed.generatedAt).replace("T", " ").slice(0, 16))}</span>` : "";
@@ -173,9 +159,6 @@ export function renderHeader(feed) {
     ${h.checkout ? `<span><span class="k">serving</span> ${esc(h.checkout)}</span>` : ""}${t}</details>`;
 }
 
-// the status while the report runs. j is the feed's 202 body ({ elapsedMs, progress }); progress
-// ({ i, n, source }, from probe-progress.cjs) is null before the first step. A native <progress>: the CSP
-// (default-src 'self') refuses inline styles.
 export function renderProbe(j) {
   const p = j && j.progress;
   const s = Math.round(((j && j.elapsedMs) || 0) / 1000);
@@ -191,14 +174,10 @@ export function renderNav(feed, current) {
     .map(([id, label, n, key]) => `<button data-go="${id}" aria-current="${id === current}"><span>${label} ${n}</span><kbd>${key}</kbd></button>`).join("");
 }
 
-// A machine-setting card. The Settings page draws it as a section with its heading; the Configure scope tile (plain) draws it
-// as one row under a category, with the sentence on top and no internal key name or file in any text or tooltip.
 const machineBox = (plain, id, title, why, full, inner) => plain
   ? `<div class="setrow" id="${id}"><div class="sethead"><span class="id">${title}</span></div><p class="why">${why}</p>${inner}</div>`
   : `<section id="${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${title}</h2><p class="sub">${full}</p>${inner}</section>`;
 
-// the vm.mode / vm.remote form. vm = { data: GET /api/vm, error, draft: { mode, ssh, port, identity }, msg }.
-// The server validates; this only shows its answer.
 export function renderVm(vm, plain = false) {
   const box = (inner) => machineBox(plain, "vm", "VM mode", "Whether VM proof runs on the local test VM, a remote one, or not at all.",
     "Whether VM proof runs on the local test VM, a remote one, or not at all (vm.mode in the himmel config).", inner);
@@ -250,8 +229,6 @@ export function renderGraphChoices(gc, plain = true) {
     <button class="btn" data-act="gc-save">save</button>${msg}</div>`);
 }
 
-// the Reports and shifts card: the four settings behind the Morning report and the Shift page.
-// rs = { data: GET /api/report-settings, error, draft: { report_day, idle, cut1, cut2, minrun }, msg }. The server validates; this only shows its answer.
 export function renderReports(rs, plain = false) {
   const box = (inner) => machineBox(plain, "reports", "Reports and shifts", "Where the Morning report's day starts and how a shift is cut. A new day start applies from the next report on; past reports keep the window they were made with.",
     "Where the Morning report's day starts and how a shift is cut (reports.* in the himmel config). A new day start applies from the next report on; past reports keep the window they were made with.", inner);
@@ -269,7 +246,6 @@ export function renderReports(rs, plain = false) {
     <button class="btn" data-act="reports-save">save</button>${msg}</div>`);
 }
 
-// the fleet cap card. fc = { data: GET /api/fleet-cap, error }. Read-only: the cap is gate policy, edited by hand in config.json.
 export function renderFleetCap(fc, plain = false) {
   const why = "How many workers may run at once. Launching one more than this is refused.";
   const box = (inner) => machineBox(plain, "fleet-cap", plain ? "Worker limit" : "Fleet cap", why, why, inner);
@@ -289,8 +265,6 @@ export function renderFleetCap(fc, plain = false) {
     <div class="ro">now: ${esc(d.cap)} · default: ${esc(d.default)} · ${from}. To change it, edit <code>${esc(d.edit)}</code> by hand; the launching shell does not count.</div></div></div>`);
 }
 
-// the review gate card. rg = { data: GET /api/review-gate, error, draft: [{ slug, mode, required, enabled }], msg }.
-// The server validates and writes only the critics.local.json overlay; this only shows its answer.
 export const reviewGateDraft = (d) => [
   ...d.reviewers.map((r) => ({ slug: r.slug, mode: r.mode, required: r.required, enabled: true, ...(r.hasModel ? { model: r.model } : {}), ...(r.hasEffort ? { effort: r.effort } : {}) })),
   ...(d.dropped || []).map((slug) => ({ slug, mode: (d.droppedBase?.[slug]?.mode) || "best-effort", required: d.droppedBase?.[slug]?.required === true, enabled: false })),
@@ -308,7 +282,6 @@ const ENV_HOME = {
   CRITIC_PARALLEL: "Export in the shell that starts Claude Code, before launching it. critic-panel.sh reads this process variable, not himmel.conf; 1 runs reviewers concurrently, 0 sequentially.",
 };
 const MODE_SAYS = { hard: "must pass at the head, anything else holds the merge", "best-effort": "holds the merge only on an open finding; any other state is a note", advisory: "critic findings are notes until precision reaches the floor; review threads still hold" };
-// extra: html drawn under the reviewers (the Configure page folds CodeRabbit's install state in there).
 export function renderReviewGate(rg, extra = "") {
   const head = `<h2 id="h-review-gate">Review gate</h2><p class="sub">Who reviews a pull request before it merges, in what order, and what happens when one of them cannot.</p>`;
   if (!rg || (!rg.data && !rg.error)) return `<section id="review-gate" aria-labelledby="h-review-gate">${head}<div class="empty">loading…</div>${extra}</section>`;
@@ -341,8 +314,6 @@ export function renderReviewGate(rg, extra = "") {
     <div class="card"><details class="more"><summary>Timeouts and tiers</summary><p class="sub">These are review-run settings, not critics.json reviewer definitions. Read-only here; each row says where to change it and why.</p>${env}</details></div></section>`;
 }
 
-// Settings: what can be changed and where it lives. Each row shows the himmelctl command it runs, when it takes
-// effect and a Learn more link into the docs site. Switches come from the feed's toggle rows; the rest only show.
 const HIMMEL_HOME = "~/himmel";
 const CTL = `node ${HIMMEL_HOME}/scripts/himmelctl/bin.js`;
 const CADENCE_PATH = {
@@ -359,8 +330,6 @@ const EFFECT = {
 };
 const PATH_KEYS = { "handover-root": "handover.root", "luna-vault": "luna.vaultPath" };
 
-// The command an action runs, spelled as the action table builds its argv; root is the himmel download.
-// An argv as one line a shell reads back as the same argv: an argument outside the plain set is single-quoted.
 export const shellLine = (argv) => argv.map((a) => (/^[A-Za-z0-9@%+=:,.\/~_-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(" ");
 
 export function settingsCommand({ action, target, script }, root = HIMMEL_HOME, value) {
@@ -383,9 +352,6 @@ const feedCommand = (r) => {
 
 const SHOWN = (title, detail, cmd, effect, why) => ({ title, detail, cmd, effect, why, slot: `<span class="ro">shown here, set in the terminal</span>` });
 
-// The plain page (the Configure scope tile) shows a friendly title and one sentence for each switch the feed offers,
-// never the feed's own row id or its detail line, which name internal keys and files. A switch the tables below do not
-// know falls back to its group's sentence, so no row is ever left without an explanation.
 const STEP = {
   execute: ["Build the plan", "Hands a signed-off plan to a worker to build it."],
   prcheck: ["Review the code", "Runs the code review and fixes what it finds until it is clean."],
@@ -465,7 +431,6 @@ function setRow(g, state, { id, title, detail, cmd, effect, slot, health, keys, 
   const ks = keys || [`settings|${id}`];
   const open = ks.filter((k) => state.plans && state.plans[k]);
   if (plain) {
-    // one plain sentence instead of the detail line, a copy button with a plain tooltip, and no bare path or key in sight
     const copies = open.length || !(cmd.includes(" ") || cmd.includes("=")) ? "" : [...new Set(cmd.split("\n"))].map((c, i, all) => copyCommand(c, all.length > 1 ? `copy command ${i + 1}` : "copy command", PLAIN_TIP)).join(" ");
     return `<div class="setrow"><div class="sethead">${health ? `<span class="st ${esc(health)}">${ST[health] || esc(health)}</span>` : ""}<span class="id">${esc(title)}</span><span class="slot">${slot}</span></div>
     <p class="why">${esc(why || detail)}</p>${copies}
@@ -476,9 +441,6 @@ function setRow(g, state, { id, title, detail, cmd, effect, slot, health, keys, 
     <div class="ro">takes effect: ${esc(effect)} · <a class="learn" href="${docsHref(g.learn)}" target="_blank" rel="noopener">Learn more</a></div>${open.map((k) => planHtml(k, state.plans[k])).join("")}</div>`;
 }
 
-// The Settings groups by id, in page order; the Configure page draws its tiles from them. ids = all when omitted.
-// fold: show a group's first N rows and put the rest under a "M more" disclosure.
-// plain: the Configure scope tile's look, a friendly title and one sentence per row, no key name or file.
 export function renderSettingsGroups(feed, state, ids, fold, plain = false) {
   const toggles = (feed.rows || []).filter((r) => r.control.class === "toggle");
   return SETTINGS_GROUPS.filter((g) => !ids || ids.includes(g.id)).map((g) => {
@@ -488,7 +450,6 @@ export function renderSettingsGroups(feed, state, ids, fold, plain = false) {
     }));
     const all = [...(g.first || []), ...fed, ...(g.shown || [])];
     const rowsHtml = all.map((x) => setRow(g, state, x, plain));
-    // a row folded away that holds an open plan keeps the disclosure open, so a pending confirm is never hidden.
     const planOpen = (x) => (x.keys || [`settings|${x.id}`]).some((k) => state.plans && state.plans[k]);
     const body = fold && rowsHtml.length > fold + 1
       ? `${rowsHtml.slice(0, fold).join("")}<details class="more"${all.slice(fold).some(planOpen) ? " open" : ""}><summary>${rowsHtml.length - fold} more</summary>${rowsHtml.slice(fold).join("")}</details>`
@@ -507,7 +468,6 @@ export function renderSettings(feed, state) {
 </section>`;
 }
 
-// Inventory: every row, filterable. render() draws it, and the Health page draws it too (Configure no longer does).
 export function renderInventory(feed, state) {
   const { rows } = sets(feed);
   const filt = state.filt || {};

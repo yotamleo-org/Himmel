@@ -51,7 +51,6 @@ export function tierOf(adjustedScore) {
   return "exclude";
 }
 
-// "exclude" sorts after every numbered tier.
 function tierRank(tier) {
   return tier === "exclude" ? 4 : tier;
 }
@@ -83,12 +82,8 @@ export function rankAccounts(judgments, overrides = {}) {
     };
   });
 
-  // Force-exclude: removes the handle regardless of score.
   entries = entries.filter((e) => !excludeSet.has(e.handle));
 
-  // Whitelist: ensures presence -- if the computed tier is "exclude",
-  // force it to Tier 3 (lowest visible) with an override note. No
-  // promotion beyond Tier 3.
   entries = entries.map((e) => {
     if (whitelist.has(e.handle) && e.tier === "exclude") {
       return {
@@ -115,10 +110,6 @@ export function rankAccounts(judgments, overrides = {}) {
 
   return entries;
 }
-
-// ---------------------------------------------------------------------------
-// Render: ai-x-follow-list.md (tier sections only) + ai-x-follow-scores.md.
-// ---------------------------------------------------------------------------
 
 function isTierHeading(line) {
   return /^## Tier \d+/i.test(line) || /^## Excluded/i.test(line);
@@ -174,12 +165,6 @@ export function renderList(ranked, existingFileContent = "") {
     }
   }
 
-  // The regenerated span ends at the FIRST of: a non-tier `## ` heading, a
-  // blockquote line (`> ...`), or a bare `---` line -- whichever comes
-  // first. Real vault files have no trailing `## ` heading (their tail is
-  // an operator blockquote + `---` + footer prose + a `Related:` line), so
-  // relying on a heading alone would fall through to EOF and destroy that
-  // tail.
   let spanEnd = lines.length;
   for (let i = spanStart + 1; i < lines.length; i++) {
     const line = lines[i];
@@ -230,10 +215,6 @@ export function renderScorecard(ranked, dossiers = {}) {
     if (dossier && dossier.roster && dossier.roster.clip_count === 0) {
       lines.push("- low_sample: true (roster.clip_count == 0)");
     }
-    // Spec invariant: every visible (Tier 1/2/3) entry must cite >=1
-    // verified claim OR carry confidence:low. This is only true by judge
-    // discipline, not enforced elsewhere -- surface a loud (non-fatal)
-    // warning so a bad judge pass is visible instead of silently shipping.
     if ((e.tier === 1 || e.tier === 2 || e.tier === 3) && verified.length === 0 && e.confidence !== "low") {
       console.error(
         `WARN: ${e.handle} in Tier ${e.tier} has no verified evidence and confidence=${e.confidence} — violates grounding invariant`

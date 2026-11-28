@@ -9,7 +9,6 @@ export type VmResult = { status: number; body: VmView | { error: string } };
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-// The effective setting: an absent section is the resolver's default, local.
 export function readVm(): VmResult {
   let doc: Record<string, unknown>;
   try { doc = inspect().doc; } catch (e) { return { status: 422, body: { error: (e as Error).message } }; }
@@ -17,8 +16,6 @@ export function readVm(): VmResult {
   return { status: 200, body: { mode: typeof vm.mode === "string" ? vm.mode : "local", remote: isObject(vm.remote) ? vm.remote : null } };
 }
 
-// local and none carry no remote; remote carries ssh, and port / identity only when given
-// (an absent one takes the resolver's default). A numeric-string port is stored as a number.
 function toVm(b: Record<string, unknown>): Record<string, unknown> {
   const vm: Record<string, unknown> = { mode: b.mode };
   if (b.mode !== "remote") return vm;

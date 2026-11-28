@@ -94,8 +94,6 @@ out="$(mktemp "${TMPDIR:-/tmp}/skillspector-scan.XXXXXX")" || exit 3
 errf="$(mktemp "${TMPDIR:-/tmp}/skillspector-scan.err.XXXXXX")" || exit 3
 trap 'rm -f "$out" "$out.full" "$errf"' EXIT
 
-# rc 1 is skillspector's HIGH-finding exit, so the report decides there; any
-# other non-zero rc is a crash and never yields a stored report.
 llmflag=(--no-llm)
 [ "$full" = "1" ] && llmflag=()
 "${netdeny[@]+"${netdeny[@]}"}" "$bin" scan "$skill_dir" "${llmflag[@]+"${llmflag[@]}"}" --format json > "$out" 2> "$errf"

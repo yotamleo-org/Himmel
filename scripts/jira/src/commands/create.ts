@@ -37,7 +37,6 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..',
 /** The text under the "Agent detail" heading of a markdown body, up to the next heading. */
 export function agentDetailOf(md: string): string {
   const lines = md.split('\n');
-  // a heading inside a fenced code block is not a heading (as in lintPlainBlock)
   let fenced = false;
   const heading = lines.map((l) => {
     if (/^\s{0,3}(```|~~~)/.test(l)) fenced = !fenced;
@@ -53,7 +52,6 @@ export function agentDetailOf(md: string): string {
 export function agentDetailOfAdf(doc: unknown): string {
   const text = (n: unknown): string => {
     const x = n as { text?: string; content?: Array<{ text?: string }> };
-    // block children (list items, paragraphs) are separated; inline text runs stay contiguous
     const inline = (x.content ?? []).every((c) => c.text !== undefined);
     return (x.text ?? '') + (x.content ?? []).map(text).join(inline ? '' : '\n');
   };
@@ -319,7 +317,6 @@ export async function applyVersions(
     } catch {
       defaultVersion = undefined;
     }
-    // stderr: stdout stays the bare `Created KEY` line scripted callers capture.
     if (defaultVersion) fields['fixVersions'] = [{ name: defaultVersion }];
     if (defaultVersion) {
       console.error(`jira: ${options.type} defaults to fixVersion ${defaultVersion}; --fix-version overrides`);

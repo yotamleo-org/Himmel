@@ -55,10 +55,6 @@ const FM_KEYS = [
   "last_error",
 ];
 
-// ---------------------------------------------------------------------------
-// CLI
-// ---------------------------------------------------------------------------
-
 function usage(code = 1) {
   const out = code === 0 ? console.log : console.error;
   out("Usage: ig-embed-enrich.mjs --vault <path> [--limit N] [--dry-run]");
@@ -89,10 +85,6 @@ function sha256(s) {
   return createHash("sha256").update(s).digest("hex");
 }
 
-// ---------------------------------------------------------------------------
-// Clip discovery — mirrors fxtwitter-enrich.mjs exactly
-// ---------------------------------------------------------------------------
-
 function findClips(vault) {
   const root = join(vault, "Clippings");
   if (!existsSync(root)) {
@@ -117,10 +109,6 @@ function findClips(vault) {
   return out.sort();
 }
 
-// ---------------------------------------------------------------------------
-// Frontmatter parsing — mirrors fxtwitter-enrich.mjs
-// ---------------------------------------------------------------------------
-
 function parseFrontmatter(text) {
   const hasCrlf = text.includes("\r\n");
   const normalized = hasCrlf ? text.replace(/\r\n/g, "\n") : text;
@@ -140,10 +128,6 @@ function parseFrontmatter(text) {
 function alreadyEnriched(fmRaw) {
   return /^enriched_at:\s*\S/m.test(fmRaw);
 }
-
-// ---------------------------------------------------------------------------
-// Instagram URL detection + normalisation
-// ---------------------------------------------------------------------------
 
 const IG_URL_RE = /^https?:\/\/(?:www\.)?instagram\.com\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/;
 
@@ -168,10 +152,6 @@ function embedUrl(kind, shortcode) {
   return `https://www.instagram.com/${kind}/${shortcode}/embed/captioned/`;
 }
 
-// ---------------------------------------------------------------------------
-// HTML fetch + parsing
-// ---------------------------------------------------------------------------
-
 async function fetchEmbed(url) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
@@ -182,7 +162,6 @@ async function fetchEmbed(url) {
       signal: ctrl.signal,
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}`, status: r.status };
-    // A 200 that redirected to a checkpoint/challenge page is a block, not an embed.
     if (/\/(challenge|checkpoint)(\/|\?|$)/i.test(r.url || "")) return { ok: false, error: "challenge", challenge: true };
     const html = await r.text();
     if (html.length > 2_000_000) return { ok: false, error: "response_too_large" };
@@ -219,7 +198,6 @@ function extractCaptionInnerHtml(html) {
   const startIdx = html.indexOf(startTag);
   if (startIdx < 0) return null;
 
-  // Find the end of the opening tag (position after ">")
   const tagEnd = html.indexOf(">", startIdx);
   if (tagEnd < 0) return null;
 
@@ -228,7 +206,7 @@ function extractCaptionInnerHtml(html) {
   while (pos < html.length && depth > 0) {
     const nextOpen = html.indexOf("<div", pos);
     const nextClose = html.indexOf("</div>", pos);
-    if (nextClose < 0) break; // malformed HTML
+    if (nextClose < 0) break;
     if (nextOpen >= 0 && nextOpen < nextClose) {
       depth++;
       pos = nextOpen + 4;
@@ -248,32 +226,24 @@ function extractCaptionInnerHtml(html) {
  * Returns null when no Caption div found (login-walled / removed).
  */
 function parseEmbedHtml(html) {
-  // Author
   const authorMatch = html.match(/class="CaptionUsername"[^>]*href="https:\/\/www\.instagram\.com\/([^/?"]+)/);
   const author = authorMatch ? authorMatch[1] : null;
 
-  // Caption div — depth-aware to handle nested divs
   const rawInner = extractCaptionInnerHtml(html);
   if (rawInner === null) return null;
 
   let raw = rawInner;
 
-  // Convert <br> variants to newlines
   raw = raw.replace(/<br\s*\/?>/gi, "\n");
 
-  // Strip remaining tags
   raw = raw.replace(/<[^>]+>/g, "");
 
-  // Decode entities
   raw = decodeHtmlEntities(raw);
 
-  // Collapse 3+ newlines
   raw = raw.replace(/\n{3,}/g, "\n\n");
 
-  // Trim
   raw = raw.trim();
 
-  // Strip a leading line that just duplicates the author username
   if (author) {
     const lines = raw.split("\n");
     if (lines.length > 0 && lines[0].trim() === author) {
@@ -281,19 +251,13 @@ function parseEmbedHtml(html) {
     }
   }
 
-  // Strip trailing "View all N comments" fragment (may be inline, no leading newline)
   raw = raw.replace(/\s*View all \d+ comments\s*$/i, "").trim();
 
-  // Poster image (optional) — decode HTML entities in the src attribute value
   const posterMatch = html.match(/class="EmbeddedMediaImage"[^>]*src="([^"]+)"/);
   const posterUrl = posterMatch ? decodeHtmlEntities(posterMatch[1]) : null;
 
   return { author, caption: raw, posterUrl };
 }
-
-// ---------------------------------------------------------------------------
-// Frontmatter mutation — mirrors fxtwitter-enrich.mjs
-// ---------------------------------------------------------------------------
 
 function formatYamlValue(v) {
   if (v === null || v === undefined) return "";
@@ -341,10 +305,6 @@ function upsertEnrichMarkers(fmRaw, markers) {
   return [...lines.slice(0, insertIdx), ...toInsert, ...lines.slice(insertIdx)].join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// Body section insertion — mirrors fxtwitter-enrich.mjs placement contract
-// ---------------------------------------------------------------------------
-
 function insertCrawledSection(body, sectionMarkdown) {
   const sourceMatch = body.match(/^## Source\b/m);
   const commentsMatch = body.match(/^## Comments\b/m);
@@ -363,10 +323,6 @@ function insertCrawledSection(body, sectionMarkdown) {
   return prefix + sectionMarkdown + "\n\n" + after;
 }
 
-// ---------------------------------------------------------------------------
-// Section renderer
-// ---------------------------------------------------------------------------
-
 function renderCrawledSection(author, caption, posterUrl) {
   const lines = [
     "## Crawled content",
@@ -376,14 +332,9 @@ function renderCrawledSection(author, caption, posterUrl) {
   if (author) lines.push(`**@${author}**`, "");
   if (caption) lines.push(caption, "");
   if (posterUrl) lines.push(posterUrl, "");
-  // Remove trailing blank line from the array before joining
   while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   return lines.join("\n");
 }
-
-// ---------------------------------------------------------------------------
-// Per-clip processing
-// ---------------------------------------------------------------------------
 
 async function processClip(clipPath, vault, dryRun) {
   const rel = relative(vault, clipPath).split(sep).join("/");
@@ -407,7 +358,6 @@ async function processClip(clipPath, vault, dryRun) {
 
   if (dryRun) return { glyph: "v", message: `${rel} -- would enrich via ${url} [dry-run]` };
 
-  // spend the shared Instagram budget BEFORE the network call.
   const slot = await igAcquire();
   if (!slot.ok) {
     return { glyph: "t", message: `${rel} -- instagram throttle (${slot.reason}); stopping, clip stays pending` };
@@ -449,7 +399,6 @@ async function writeFailure({ clipPath, rel, text, baselineSha, fmRaw, body, err
     ig_author: null,
     last_error: error,
   };
-  // Write failure markers but no body change; no enriched_at so re-runs pick it up.
   return writeEnrichment({
     clipPath, rel, text, baselineSha, fmRaw, body, markers, section: null,
     statusGlyph: "~",
@@ -458,7 +407,6 @@ async function writeFailure({ clipPath, rel, text, baselineSha, fmRaw, body, err
 }
 
 async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, markers, section, statusGlyph, statusMsg }) {
-  // Stale-read guard.
   let nowText;
   try {
     nowText = readFileSync(clipPath, "utf-8");
@@ -473,7 +421,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
   if (section) newBody = insertCrawledSection(body, section);
   const newFm = upsertEnrichMarkers(fmRaw, markers);
 
-  // CRLF preservation: re-join with CRLF if original text used CRLF line endings.
   const { hasCrlf } = parseFrontmatter(text);
   let newText = `---\n${newFm}\n---\n${newBody}`;
   if (hasCrlf) newText = newText.replace(/\n/g, "\r\n");
@@ -484,7 +431,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
     return { glyph: "x", message: `${rel} -- failed (write): ${e.message}` };
   }
 
-  // Verify + revert-on-failure.
   let diskText;
   try {
     diskText = readFileSync(clipPath, "utf-8");
@@ -513,7 +459,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
     }
     return { glyph: "x", message: `${rel} -- failed (G-3 body-write mismatch; reverted)` };
   }
-  // G-3 single-section-add check.
   if (section) {
     const stripped = post.body.replace(section, "").replace(/\n{3,}/g, "\n\n");
     const origNorm = body.replace(/\n{3,}/g, "\n\n");
@@ -533,7 +478,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
     }
     return { glyph: "x", message: `${rel} -- failed (G-3 body changed without section; reverted)` };
   }
-  // YAML parse-validate (js-yaml imported at main() startup).
   try {
     yaml.load(post.fmRaw);
   } catch (e) {
@@ -547,15 +491,9 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, 
   return { glyph: statusGlyph, message: `${rel} -- ${statusMsg}` };
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
-// Module-level variable; populated in main() after fail-fast import check.
 let yaml;
 
 async function main() {
-  // js-yaml fail-fast: import once and exit cleanly if missing.
   try {
     yaml = await import("js-yaml");
   } catch {
@@ -586,7 +524,7 @@ async function main() {
       "FAIL";
     const target = res.glyph === "x" ? process.stderr : process.stdout;
     target.write(`${prefix} ${res.message}\n`);
-    if (res.glyph === "t") break; // throttled: nothing more may be sent today
+    if (res.glyph === "t") break;
     if (res.glyph === "v") { enriched++; processed++; }
     else if (res.glyph === "~") { partial++; processed++; }
     else if (res.glyph === "x") { failed++; processed++; }

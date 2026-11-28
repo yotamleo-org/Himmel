@@ -7,7 +7,6 @@ set -e
 
 trap 'echo "setup interrupted by signal" >&2; exit 130' INT TERM
 
-# --- arg parse ---
 MEDICAL=0
 for _arg in "$@"; do
   case "$_arg" in
@@ -16,30 +15,19 @@ for _arg in "$@"; do
   esac
 done
 
-# --- [0/6] git state ---
-# A vault downloaded as a zip (or copied without its .git) is not a repo, yet
-# the guardrails (worktree-isolation, secret hooks) and the optional autosync
-# all need one. Bootstrap here, and set REPO_ROOT ourselves — a bare
-# `git rev-parse --show-toplevel` `set -e`-exits in a non-repo dir.
 if git rev-parse --show-toplevel >/dev/null 2>&1; then
   REPO_ROOT="$(git rev-parse --show-toplevel)"
   cd "$REPO_ROOT"
   if [ -n "$(git remote)" ]; then
-    : # repo + remote → a clone/shared repo; leave its branch policy as-is.
+    :
   elif [ ! -f "$REPO_ROOT/.single-writer" ]; then
-    # repo + no remote → a local-only vault; commits land on main by design.
     touch "$REPO_ROOT/.single-writer"
     echo "[0/6] Local-only vault: created .single-writer (commits/pushes go to main by design)."
   fi
 else
-  # Not a repo → init one rooted at the script's parent and commit the scaffold.
   REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   cd "$REPO_ROOT"
   git init -b main >/dev/null 2>&1 || { git init >/dev/null 2>&1 && git symbolic-ref HEAD refs/heads/main; }
-  # Path-scoped initial commit — NEVER `git add -A`. The protection is the
-  # explicit allow-list below (an untracked .env / secret is simply never in the
-  # loop), NOT index ordering; `git add .gitignore` is staged first only so the
-  # repo's first tracked state already carries the ignore rules.
   git add .gitignore 2>/dev/null || true
   for _p in .env.example .gitattributes .pre-commit-config.yaml .vault-template.json \
             README.md _CLAUDE.md AGENTS.md index.md log.md scripts marketplace docs _Templates \
@@ -47,8 +35,6 @@ else
     [ -e "$REPO_ROOT/$_p" ] && git add "$_p"
   done
   touch "$REPO_ROOT/.single-writer"
-  # Report the scaffold commit honestly — on a fresh machine git identity may be
-  # unset, which aborts the commit. Don't claim "committed" when HEAD is unborn.
   if git commit -q -m "chore: initial luna-brain scaffold" >/dev/null 2>&1; then
     echo "[0/6] Initialized git repo (main) + committed scaffold; created .single-writer marker."
   else
@@ -64,7 +50,6 @@ export PATH="$HOME/.local/bin:$PATH"
 echo "==> luna-brain setup"
 echo ""
 
-# --- [1/6] foundational tools ---
 echo "[1/6] Verifying foundational tools on PATH..."
 _missing=()
 for _tool in bash git python3; do
@@ -87,11 +72,6 @@ if [ "${#_missing[@]}" -gt 0 ]; then
 fi
 echo "  All foundational tools present."
 
-# pre-commit (installed at [3/6]) needs uv OR pipx on a PEP 668
-# distro (Ubuntu 24.04+ / most 2025+ distros block raw system pip). Fail UPFRONT
-# here with the install command instead of hard-stopping mid-run at [3/6]. A
-# pre-commit already on PATH needs neither, so this mirrors [3/6]'s exact failure
-# condition (pre-commit absent AND uv absent AND pipx absent).
 if ! command -v pre-commit >/dev/null 2>&1 \
   && ! command -v uv >/dev/null 2>&1 \
   && ! command -v pipx >/dev/null 2>&1; then
@@ -102,11 +82,6 @@ fi
 echo "  uv/pipx available for pre-commit install."
 echo ""
 
-# --- [2/6] USER_SLUG resolution ---
-# Advisory, not fatal: no step below this one reads USER_SLUG, so aborting here only
-# stopped steps [3/6]..[6/6] that would all have succeeded. _user_slug_manual
-# survives to the footer so the skipped step is still named after "Setup
-# complete." scrolls past.
 echo "[2/6] Resolving USER_SLUG..."
 _user_slug_manual=0
 _slug_rc=0
@@ -121,7 +96,6 @@ else
 fi
 echo ""
 
-# --- [3/6] pre-commit install ---
 echo "[3/6] Installing pre-commit..."
 if command -v pre-commit >/dev/null 2>&1; then
   echo "  pre-commit already on PATH — skipping install"
@@ -136,16 +110,9 @@ else
 fi
 
 echo "[4/6] Installing git hooks (pre-commit, pre-push, commit-msg)..."
-# pre-commit and commit-msg go through the stash-free wrapper:
-# `pre-commit install`'s generated hook stashes unstaged changes, and with
-# Obsidian live, its autosave rewriting tracked .obsidian/plugins/*/data.json
-# mid-hook can make the stash re-apply fail and revert OTHER unstaged files on
-# disk. pre-push stays on the framework installer — its two hooks are no-ops
-# on a .single-writer vault, so there's nothing to protect there.
 bash "$REPO_ROOT/scripts/hooks/install-nostash-hooks.sh"
 pre-commit install --hook-type pre-push
 
-# --- [5/6] env-template ---
 echo "[5/6] Checking .env..."
 if [ ! -f ".env" ]; then
   if [ -f ".env.example" ]; then
@@ -158,15 +125,11 @@ else
   echo "  .env already exists — skipping"
 fi
 
-# --- [6/6] handover root + vault sanity ---
 echo "[6/6] Handover root + vault sanity..."
 # shellcheck source=lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/handover-path.sh"
 _mode=$(handover_mode)
-# Use _ensure so the Mode A inline dir is created on first run; the pure
-# `handover_root` returns rc=2 if the dir doesn't exist, which would fire
-# the WARNING branch on every fresh clone.
 if _root=$(handover_root_ensure); then
   echo "  Handover mode: $_mode  root: $_root"
 else
@@ -187,7 +150,6 @@ else
   echo "  Vault PARA dirs present."
 fi
 
-# --- [7/7] salus medical overlay (optional, --medical) ---
 if [ "$MEDICAL" -eq 1 ]; then
   echo "[7/7] Applying salus medical-vault overlay..."
   # shellcheck source=lib/salus-overlay.sh

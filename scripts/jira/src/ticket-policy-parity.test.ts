@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 vi.mock('./client.js', async (orig) => ({
   ...(await orig<typeof import('./client.js')>()),
   request: vi.fn(),
-  projectKey: () => 'HIMMEL',
+  projectKey: () => 'ACME',
 }));
 vi.mock('./breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
@@ -205,7 +205,7 @@ describe.each(cases)('corpus $id', (c) => {
       await expect(run).rejects.toThrow();
       expect(writes()).toEqual([]);
     } else {
-      await expect(run).resolves.toMatch(/Created HIMMEL-\d+/);
+      await expect(run).resolves.toMatch(/Created ACME-\d+/);
     }
   });
 });
@@ -215,9 +215,9 @@ const VALID = bodyOf({});
 describe('MCP bridge (7412 1, 6281, F3, F6)', () => {
   it('mcp-no-placement-flag: a bare Task with a valid body and home is placed by the rules like the CLI (the backlog), in one write', async () => {
     const out = await tool('create').handler({ type: 'Task', title: 'Planning & tracking: x', desc: VALID, labels: 'standalone' }, mcpDeps());
-    expect(out).toMatch(/Created HIMMEL-1/);
+    expect(out).toMatch(/Created ACME-1/);
     expect(writes()).toEqual(['POST /issue']);
-    expect(jira.issues.get('HIMMEL-1')?.fields.labels).toEqual(['standalone', 'backlog']);
+    expect(jira.issues.get('ACME-1')?.fields.labels).toEqual(['standalone', 'backlog']);
   });
 
   it('6281: an explicit sector with sectors not configured comes back as a warning in the MCP reply', async () => {
@@ -226,10 +226,10 @@ describe('MCP bridge (7412 1, 6281, F3, F6)', () => {
   });
 
   it('mcp-transition-no-op: a 2xx transition that leaves the status unchanged is not reported as success', async () => {
-    issue('HIMMEL-5', VALID);
+    issue('ACME-5', VALID);
     jira.transitions = [{ id: '31', name: 'In Progress', to: { name: 'In Progress' } }];
     jira.swallow = true;
-    await expect(tool('transition').handler({ key: 'HIMMEL-5', status: 'In Progress' }, mcpDeps())).rejects.toThrow(/not changed/);
+    await expect(tool('transition').handler({ key: 'ACME-5', status: 'In Progress' }, mcpDeps())).rejects.toThrow(/not changed/);
   });
 
   it('the bridge cannot reach a direct Jira write: with no CLI runner it refuses before any request', async () => {
@@ -241,122 +241,122 @@ describe('MCP bridge (7412 1, 6281, F3, F6)', () => {
 
 describe('CLI transition (6797)', () => {
   it('a transition with no to.name still reads the status back and fails when it did not move', async () => {
-    issue('HIMMEL-5', VALID);
+    issue('ACME-5', VALID);
     jira.transitions = [{ id: '31', name: 'In Progress' }];
     jira.swallow = true;
-    const r = await cli(['transition', 'HIMMEL-5', 'In Progress']);
+    const r = await cli(['transition', 'ACME-5', 'In Progress']);
     expect(r.code, r.stdout).not.toBe(0);
     expect(r.stderr).toMatch(/not changed/);
   });
 
   it('control: a transition with no to.name that lands is confirmed', async () => {
-    issue('HIMMEL-5', VALID);
+    issue('ACME-5', VALID);
     jira.transitions = [{ id: '31', name: 'In Progress' }];
-    const r = await cli(['transition', 'HIMMEL-5', 'In Progress']);
+    const r = await cli(['transition', 'ACME-5', 'In Progress']);
     expect(r.code, r.stderr).toBe(0);
   });
 });
 
 describe('CLI edit (F4)', () => {
   it('edit-valid-to-todo: a valid ticket edited to a TODO Plan is refused before the PUT', async () => {
-    issue('HIMMEL-5', VALID);
+    issue('ACME-5', VALID);
     const f = join(root, 'todo.md');
     writeFileSync(f, bodyOf({ replace: { Plan: '1. TODO' } }));
-    const r = await cli(['edit', 'HIMMEL-5', '--desc-file', f]);
+    const r = await cli(['edit', 'ACME-5', '--desc-file', f]);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toMatch(/Plan/);
     expect(writes()).toEqual([]);
   });
 
   it('legacy-partial-repair: a legacy ticket gaining its Plan is saved, and the Proof it still lacks is named as a warning', async () => {
-    issue('HIMMEL-5', bodyOf({ omit: ['Plan', 'Proof'] }));
+    issue('ACME-5', bodyOf({ omit: ['Plan', 'Proof'] }));
     const f = join(root, 'repair.md');
     writeFileSync(f, bodyOf({ omit: ['Proof'] }));
-    const r = await cli(['edit', 'HIMMEL-5', '--desc-file', f]);
+    const r = await cli(['edit', 'ACME-5', '--desc-file', f]);
     expect(r.code, r.stderr).toBe(0);
-    expect(writes()).toContain('PUT /issue/HIMMEL-5');
+    expect(writes()).toContain('PUT /issue/ACME-5');
     expect(r.stderr).toMatch(/warning.*Proof/s);
   });
 
   it('an added ci label with no Metric is refused before the PUT', async () => {
-    issue('HIMMEL-5', VALID);
-    const r = await cli(['edit', 'HIMMEL-5', '--add-labels', 'ci']);
+    issue('ACME-5', VALID);
+    const r = await cli(['edit', 'ACME-5', '--add-labels', 'ci']);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toMatch(/Metric/);
     expect(writes()).toEqual([]);
   });
 
   it('edit --add-labels phase:sliced on a phase:design ticket is refused with no PUT', async () => {
-    issue('HIMMEL-5', VALID, { labels: ['standalone', 'phase:design'] });
-    const r = await cli(['edit', 'HIMMEL-5', '--add-labels', 'phase:sliced']);
+    issue('ACME-5', VALID, { labels: ['standalone', 'phase:design'] });
+    const r = await cli(['edit', 'ACME-5', '--add-labels', 'phase:sliced']);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toMatch(/two phase labels/);
     expect(writes()).toEqual([]);
   });
 
   it('edit --labels phase:design,phase:build is refused with no PUT', async () => {
-    issue('HIMMEL-5', VALID);
-    const r = await cli(['edit', 'HIMMEL-5', '--labels', 'standalone,phase:design,phase:build']);
+    issue('ACME-5', VALID);
+    const r = await cli(['edit', 'ACME-5', '--labels', 'standalone,phase:design,phase:build']);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toMatch(/two phase labels/);
     expect(writes()).toEqual([]);
   });
 
   it('control: a priority-only edit of a legacy ticket is not asked to repair it', async () => {
-    issue('HIMMEL-5', bodyOf({ omit: ['Proof'] }), { priority: { name: 'Medium' } });
-    const r = await cli(['edit', 'HIMMEL-5', '--priority', 'High']);
+    issue('ACME-5', bodyOf({ omit: ['Proof'] }), { priority: { name: 'Medium' } });
+    const r = await cli(['edit', 'ACME-5', '--priority', 'High']);
     expect(r.code, r.stderr).toBe(0);
   });
 });
 
 describe('CLI move (F5)', () => {
   it('move-no-target-home: a move with no destination home or placement is refused before any write', async () => {
-    issue('HIMMEL-5', VALID);
-    const r = await cli(['move', 'HIMMEL-5', '--to-project', 'LUNA']);
+    issue('ACME-5', VALID);
+    const r = await cli(['move', 'ACME-5', '--to-project', 'GAMMA']);
     expect(r.code).not.toBe(0);
     expect(writes()).toEqual([]);
   });
 
   it('a source whose body fails the standard is refused before the target is created', async () => {
-    issue('HIMMEL-5', bodyOf({ omit: ['Proof'] }));
-    const r = await cli(['move', 'HIMMEL-5', '--to-project', 'LUNA', '--labels', 'standalone', ...placement('Task')]);
+    issue('ACME-5', bodyOf({ omit: ['Proof'] }));
+    const r = await cli(['move', 'ACME-5', '--to-project', 'GAMMA', '--labels', 'standalone', ...placement('Task')]);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toMatch(/Proof/);
     expect(writes()).toEqual([]);
   });
 
   it('control: a valid move files the target through create, then closes the source', async () => {
-    issue('HIMMEL-5', VALID);
+    issue('ACME-5', VALID);
     jira.transitions = [{ id: '41', name: 'Done', to: { name: 'Done' } }];
-    const r = await cli(['move', 'HIMMEL-5', '--to-project', 'LUNA', '--labels', 'standalone', ...placement('Task')]);
+    const r = await cli(['move', 'ACME-5', '--to-project', 'GAMMA', '--labels', 'standalone', ...placement('Task')]);
     expect(r.code, r.stderr).toBe(0);
     expect(writes()[0]).toBe('POST /issue');
-    expect(writes()).toContain('POST /issue/HIMMEL-5/transitions');
+    expect(writes()).toContain('POST /issue/ACME-5/transitions');
   });
 });
 
 describe('CLI create effects (I4, I8)', () => {
   it('duplicate residual: a refusal for a missing home happens before the duplicate is commented on or linked', async () => {
-    jira.search = [{ key: 'HIMMEL-77', fields: {} }];
-    issue('HIMMEL-5', VALID);
+    jira.search = [{ key: 'ACME-77', fields: {} }];
+    issue('ACME-5', VALID);
     const f = join(root, 'dup.md');
     writeFileSync(f, VALID);
     const r = await cli(['create', '--type', 'Task', '--title', 'Planning & tracking: dup', '--desc-file', f,
-      '--residual-of', 'HIMMEL-5', '--fu-class', 'escape', '--class', 'c1', '--area', 'a1']);
+      '--residual-of', 'ACME-5', '--fu-class', 'escape', '--class', 'c1', '--area', 'a1']);
     expect(r.code).not.toBe(0);
     expect(r.stderr).toMatch(/home/);
     expect(writes()).toEqual([]);
   });
 
   it('created-intake-failed: a created proposal whose INTAKE fails reports PARTIAL with its key and the unfinished INTAKE', async () => {
-    issue('HIMMEL-5', VALID, { fixVersions: [{ name: 'v1.1.3' }] });
+    issue('ACME-5', VALID, { fixVersions: [{ name: 'v1.1.3' }] });
     jira.onCreate = () => rmSync(join(root, 'state'), { recursive: true, force: true });
     const f = join(root, 'ok.md');
     writeFileSync(f, VALID);
-    const r = await cli(['create', '--type', 'Task', '--title', 'Planning & tracking: partial', '--desc-file', f, '--labels', 'standalone', '--follow-up-of', 'HIMMEL-5']);
+    const r = await cli(['create', '--type', 'Task', '--title', 'Planning & tracking: partial', '--desc-file', f, '--labels', 'standalone', '--follow-up-of', 'ACME-5']);
     expect(r.code).not.toBe(0);
-    expect(r.stdout).toMatch(/Created HIMMEL-1/);
-    expect(r.stderr).toMatch(/PARTIAL.*HIMMEL-1.*INTAKE/s);
+    expect(r.stdout).toMatch(/Created ACME-1/);
+    expect(r.stderr).toMatch(/PARTIAL.*ACME-1.*INTAKE/s);
   });
 });
 

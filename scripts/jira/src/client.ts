@@ -17,9 +17,6 @@ const DOTENV_KEYS = new Set([
 
 const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 'JIRA_ALLOW_HOST']);
 
-// The credentials a station secrets move takes out of .env. The one resolver is asked before
-// .env is read (environment, credentials directory, keyring, then .env), so a
-// keyring value beats a stale .env line; a name already exported or set by himmel.conf is kept.
 const RESOLVED_KEYS = ['JIRA_EMAIL', 'JIRA_API_TOKEN'];
 
 function resolveFromKeyring(root: string): void {
@@ -40,21 +37,12 @@ export function loadEnvFile(envPath: string): void {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
   } catch {
-    // The cwd need not be a git checkout; install credentials still apply.
   }
   if (projectRoot) readEnvFile(join(projectRoot, '.env'), new Set(['JIRA_PROJECT_KEY']));
   resolveFromKeyring(dirname(envPath));
   readEnvFile(envPath, DOTENV_KEYS);
 }
 
-// Normalize JIRA_* env vars regardless of how they got into
-// process.env. The loadEnv() path above already trims (CRLF-safe), but
-// `bash source ~/.config/himmel-cli/jira.env` with a CRLF file (common
-// after Windows->Linux scp) preserves the trailing \r in the value, and
-// node inherits it via process.env. The malformed Basic auth header then
-// returns HTTP 401 with no hint that line endings are the cause. Strip
-// trailing whitespace (CR/LF/tab/space) and warn ONCE per affected var so
-// the operator can dos2unix their source if this keeps firing.
 export function normalizeEnv(): void {
   for (const key of [
     'JIRA_BASE_URL',
@@ -96,9 +84,6 @@ export function checkJiraDestination(raw: string, what: string): string {
 
 export const baseUrl = (): string => {
   ensureEnvLoaded();
-  // No hardcoded default. A stranger who sets a token but
-  // not the base URL must fail loud here, never silently send requests
-  // to the author's instance.
   const url = process.env.JIRA_BASE_URL;
   if (!url) {
     throw new Error(
@@ -111,9 +96,6 @@ export const baseUrl = (): string => {
 
 export const projectKey = (): string => {
   ensureEnvLoaded();
-  // No hardcoded default. Operators must set
-  // JIRA_PROJECT_KEY explicitly so this plugin is portable across
-  // repos/projects without code edits.
   const key = process.env.JIRA_PROJECT_KEY;
   if (!key) {
     throw new Error(
@@ -138,7 +120,6 @@ export function authHeader(): string {
   ensureEnvLoaded();
   const email = process.env.JIRA_EMAIL ?? '';
   const token = process.env.JIRA_API_TOKEN ?? '';
-  // Fail before a request: an empty Basic header only surfaces later as a 401 with no hint.
   for (const [name, value] of [['JIRA_EMAIL', email], ['JIRA_API_TOKEN', token]]) {
     if (!value) {
       throw new Error(
@@ -151,11 +132,6 @@ export function authHeader(): string {
   return `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}`;
 }
 
-// Confluence often needs its OWN Atlassian token: a *scoped* Jira API token
-// 401s against /wiki (Confluence), same as the bitbucket CLI needs a separate
-// scoped token. Use CONFLUENCE_EMAIL/CONFLUENCE_API_TOKEN when BOTH are set;
-// otherwise fall back to the Jira creds (works when JIRA_API_TOKEN is a
-// scopeless/full-account token covering both products).
 export function confluenceAuthHeader(): string {
   ensureEnvLoaded();
   const email = process.env.CONFLUENCE_EMAIL;
@@ -166,7 +142,6 @@ export function confluenceAuthHeader(): string {
   return authHeader();
 }
 
-// A bad, stale or revoked token gets HTTP 200 with an empty body from a Jira search, and the only sign is this header.
 export function assertAuthenticated(res: { status: number; headers?: Headers }): void {
   const reason = res.headers?.get('x-seraph-loginreason');
   if (reason === null || reason === undefined || reason === 'OK') return;
@@ -240,8 +215,6 @@ async function fetchWithDeadline(
   }
 }
 
-// The version-write hook's reads carry their own deadline: the write's fetch has none, so a hung read
-// must not hang a real write.
 export const HOOK_DEADLINE_MS = 5000;
 
 function hookGetter(auth: string): Getter {
@@ -264,8 +237,6 @@ function hookGetter(auth: string): Getter {
   };
 }
 
-// Journals a Fix Version write for the repair. Best-effort: any failure leaves the Jira
-// write intact and the change unbound, which is the safe direction. Reads here never re-enter requestAt.
 async function beginVersionWrite(
   apiBase: string, method: string, path: string, body: unknown, auth: string, writer: string | undefined, before?: string[],
 ): Promise<((response: unknown) => Promise<void>) | null> {
@@ -278,7 +249,6 @@ async function beginVersionWrite(
       try {
         await recordVersionWrite(req, response, pre);
       } catch {
-        // unbound
       }
     };
   } catch {
@@ -385,7 +355,6 @@ async function send<T>(
   return parsed;
 }
 
-// `writer` names the code path that chose a Fix Version, for the journal; a hand path passes nothing.
 export const request = <T>(method: string, path: string, body?: unknown, writer?: string, opts?: { signal?: AbortSignal; leave?: Leave }) =>
   requestAt<T>('/rest/api/3', method, path, body, undefined, writer, opts);
 export const agileRequest = <T>(method: string, path: string, body?: unknown) =>
@@ -416,7 +385,6 @@ export async function uploadMultipart(
     headers: {
       Authorization: auth,
       'X-Atlassian-Token': 'no-check',
-      // intentionally NO Content-Type. Fetch must set multipart boundary
     },
     body: fd,
   }, false) as { res: Response; body: string };
@@ -425,7 +393,6 @@ export async function uploadMultipart(
   return text.trim() ? JSON.parse(text) : {};
 }
 
-// Back-compat wrapper: Jira issue attachment upload composes its own URL.
 export function uploadAttachment(issueKey: string, filePath: string): Promise<unknown> {
   return uploadMultipart(
     `${baseUrl()}/rest/api/3/issue/${issueKey}/attachments`,
@@ -443,7 +410,6 @@ export async function downloadTo(fullUrl: string, outPath: string, auth: string 
   return buf.length;
 }
 
-// Jira accountIds are 24-hex or "<provider>:<uuid>"; an '@' means it's an email.
 export async function resolveAccountId(emailOrId: string): Promise<string> {
   if (!emailOrId.includes('@')) return emailOrId;
   const users = await request<Array<{ accountId: string }>>(

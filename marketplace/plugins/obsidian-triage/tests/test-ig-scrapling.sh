@@ -23,16 +23,13 @@ assert() {
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/ig-scrapling.XXXXXX")" || exit 1; [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT; echo "tmp=$tmp"
 HOME="$tmp/home"; mkdir -p "$HOME/.luna/cookies"; export HOME
 export IG_MEDIA_NO_SLEEP=1 HIMMEL_IG_DAILY_CAP=100000
-# The cookie-backed gallery-dl fallback is gone. The old switch is
-# still exported ON to prove it no longer reaches anything.
 export HIMMEL_MEDIA_COOKIES=on
 unset IG_SCRAPLING_PYTHON HARVEST_SCRAPE_DENY
 
-jq_py() { # $1 = json file, $2 = python expression over `d`
+jq_py() {
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"
 }
 
-# --- Test 1: reel fixture -> one video item, caption, decoy ignored ---------
 echo "Test 1: extract reel"
 python3 "$HELPER" --from-html "$FIX/reel.html" --shortcode REELFIX1 >"$tmp/reel.json"
 assert "reel exit 0" 0 "$?"
@@ -42,7 +39,6 @@ assert "reel item is the first video version" "video https://scontent-fix1-1.cdn
   "$(jq_py "$tmp/reel.json" 'd["items"][0]["kind"]+" "+d["items"][0]["url"]')"
 assert "reel caption" "Fixture caption for REELFIX1. #fixture" "$(jq_py "$tmp/reel.json" 'd["caption"]')"
 
-# --- Test 2: carousel fixture -> every child, in order, widest candidate ----
 echo "Test 2: extract carousel"
 python3 "$HELPER" --from-html "$FIX/carousel.html" --shortcode CARFIX22 >"$tmp/car.json"
 assert "carousel exit 0" 0 "$?"
@@ -57,42 +53,35 @@ assert "carousel items are distinct children" ok "$a"
 assert "carousel children in page order" "1 7 13 19 25 31" \
   "$(jq_py "$tmp/car.json" '" ".join(i["url"].split("CARFIX22_")[1].split(".")[0] for i in d["items"])')"
 
-# --- Test 2b: the widest candidate wins, whatever its position -------------
 echo "Test 2b: widest candidate"
 printf '%s' '<script type="application/json">{"x":{"code":"WIDE0001","image_versions2":{"candidates":[{"width":320,"url":"https://a.cdninstagram.com/s.jpg"},{"width":1080,"url":"https://a.cdninstagram.com/l.jpg"},{"width":640,"url":"https://a.cdninstagram.com/m.jpg"}]}}}</script>' >"$tmp/wide.html"
 python3 "$HELPER" --from-html "$tmp/wide.html" --shortcode WIDE0001 >"$tmp/wide.json"
 assert "widest candidate chosen" "https://a.cdninstagram.com/l.jpg" "$(jq_py "$tmp/wide.json" 'd["items"][0]["url"]')"
 
-# --- Test 3: wrong shortcode -> no_media, exit 4 ---------------------------
 echo "Test 3: no media for another shortcode"
 python3 "$HELPER" --from-html "$FIX/reel.html" --shortcode NOPE0000 >"$tmp/none.json"
 assert "no-media exit 4" 4 "$?"
 assert "no-media status" no_media "$(jq_py "$tmp/none.json" 'd["status"]')"
 
-# --- Test 4: a non-CDN media host is refused -------------------------------
 echo "Test 4: CDN host allowlist"
 sed 's#scontent-fix1-1.cdninstagram.com#cdninstagram.com.evil.example#g' "$FIX/reel.html" >"$tmp/evil.html"
 python3 "$HELPER" --from-html "$tmp/evil.html" --shortcode REELFIX1 >"$tmp/evil.json"
 assert "off-CDN media -> exit 4" 4 "$?"
 assert "off-CDN media -> no_media" no_media "$(jq_py "$tmp/evil.json" 'd["status"]')"
 
-# --- Test 4b: a carousel child with no CDN URL -> error, never a short ok --
 echo "Test 4b: incomplete carousel"
 printf '%s' '<script type="application/json">{"x":{"code":"PART0001","carousel_media":[{"image_versions2":{"candidates":[{"url":"https://a.cdninstagram.com/1.jpg"}]}},{"image_versions2":{"candidates":[{"url":"https://evil.example/2.jpg"}]}}]}}</script>' >"$tmp/part.html"
 python3 "$HELPER" --from-html "$tmp/part.html" --shortcode PART0001 >"$tmp/part.json"
 assert "incomplete carousel exit 6" 6 "$?"
 assert "incomplete carousel status error" error "$(jq_py "$tmp/part.json" 'd["status"]')"
 
-# --- Test 5: landing on the login page is a login wall ---------------------
 echo "Test 5: login wall"
 python3 "$HELPER" --from-html "$FIX/reel.html" --shortcode REELFIX1 \
   --final-url "https://www.instagram.com/accounts/login/?next=%2Freel%2FREELFIX1%2F" >"$tmp/login.json"
 assert "login wall exit 4" 4 "$?"
 assert "login wall status" login_wall "$(jq_py "$tmp/login.json" 'd["status"]')"
 
-# --- fetch-path stubs ------------------------------------------------------
 mkdir -p "$tmp/bin"
-# Stub scrapling python: records its call, prints $STUB_JSON, exits $STUB_RC.
 cat > "$tmp/scrapling-python" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB_CALLS"
@@ -100,7 +89,6 @@ cat "$STUB_JSON"
 exit "${STUB_RC:-0}"
 STUB
 chmod +x "$tmp/scrapling-python"
-# Hanging helper for the --budget test (Test 12).
 cat > "$tmp/slow-python" <<'STUB'
 #!/usr/bin/env bash
 exec python3 -c "import time; time.sleep(30)"
@@ -126,8 +114,6 @@ while [ $# -gt 0 ]; do case "$1" in -D) shift; dest="$1" ;; esac; shift; done
 mkdir -p "$dest"; echo one > "$dest/1.jpg"; echo gdl >> "$STUB_CALLS"
 STUB
 chmod +x "$tmp/bin/curl" "$tmp/bin/ffmpeg" "$tmp/gallery-dl"
-# Sealed PATH: the station's real gallery-dl/curl/ffmpeg must never be reachable
-# (a leaked real gallery-dl would hit instagram.com). Only these tools exist.
 mkdir -p "$tmp/sys"
 for t in python3 bash env cat mkdir rm cp sed grep; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
 export PATH="$tmp/bin:$tmp/sys" STUB_CALLS="$tmp/calls"
@@ -138,7 +124,7 @@ cat > "$tmp/ok.json" <<'EOF'
 EOF
 echo '{"status": "login_wall", "detail": "accounts/login"}' >"$tmp/wall.json"
 
-make_vault() { # $1 dir, $2 shortcode
+make_vault() {
   mkdir -p "$1/Clippings"
   cat > "$1/Clippings/clip.md" <<EOF
 ---
@@ -155,7 +141,6 @@ EOF
 }
 run_tool() { python3 "$TOOL" "$@"; }
 
-# --- Test 6: Scrapling primary, no cookie and no gallery-dl needed ----------
 echo "Test 6: scrapling primary, cookieless"
 : >"$tmp/calls"; export IG_SCRAPLING_PYTHON="$tmp/scrapling-python" STUB_JSON="$tmp/ok.json" STUB_RC=0
 make_vault "$tmp/v6" SCRP0006
@@ -174,10 +159,6 @@ assert "curl follows no redirect off the CDN host" ok "$a"
 grep -q '^ig_media_backend: scrapling$' "$tmp/v6/Clippings/clip.md" && a=ok || a=no
 assert "clip records ig_media_backend: scrapling" ok "$a"
 
-# --- Test 7: Scrapling login wall -> deferred, never gallery-dl ------------
-# gallery-dl and the cookie file are both present (and the old switch is on);
-# a Scrapling miss never reaches them - the clip is deferred,
-# naming scrapling.
 echo "Test 7: login wall defers, no cookie fallback"
 : >"$tmp/calls"; export STUB_JSON="$tmp/wall.json" STUB_RC=4
 cp "$tmp/gallery-dl" "$tmp/bin/gallery-dl"; echo DUMMY >"$HOME/.luna/cookies/instagram.txt"
@@ -197,7 +178,6 @@ assert "clip records ig_media_backend: scrapling" ok "$a"
 grep -q '^ig_media_pending: true$' "$tmp/v7/Clippings/clip.md" && a=ok || a=no
 assert "deferred clip stays pending" ok "$a"
 
-# --- Test 7b: curl missing -> deferred, no crash, no gallery-dl ------------
 echo "Test 7b: curl missing"
 : >"$tmp/calls"; export STUB_JSON="$tmp/ok.json" STUB_RC=0
 cp "$tmp/bin/curl" "$tmp/curl.off"; rm -f "$tmp/bin/curl"
@@ -211,7 +191,6 @@ assert "clip stays pending (retryable)" ok "$a"
 cp "$tmp/curl.off" "$tmp/bin/curl"
 export STUB_JSON="$tmp/wall.json" STUB_RC=4
 
-# --- Test 7c: unlaunchable scrapling interpreter -> deferred ---------------
 echo "Test 7c: scrapling interpreter missing"
 : >"$tmp/calls"
 make_vault "$tmp/v7c" SCRP0072
@@ -222,7 +201,6 @@ assert "gallery-dl never called" skipped "$a"
 grep -q '^ig_media_pending: true$' "$tmp/v7c/Clippings/clip.md" && a=ok || a=no
 assert "clip stays pending (retryable)" ok "$a"
 
-# --- Test 9: kill switch skips scrapling -> preflight stop -----------------
 echo "Test 9: HARVEST_SCRAPE_DENY kill switch"
 : >"$tmp/calls"; export STUB_JSON="$tmp/ok.json" STUB_RC=0
 make_vault "$tmp/v9" SCRP0009
@@ -233,7 +211,6 @@ assert "scrapling not called under the kill switch" skipped "$a"
 grep -q '^gdl$' "$tmp/calls" && a=called || a=skipped
 assert "gallery-dl not called on the preflight stop" skipped "$a"
 
-# --- Test 10: .harvest-backends skip=local-headless skips scrapling --------
 echo "Test 10: .harvest-backends route"
 : >"$tmp/calls"
 make_vault "$tmp/v10" SCRP0010
@@ -245,7 +222,6 @@ assert "scrapling not called when the route skips it" skipped "$a"
 grep -q '^gdl$' "$tmp/calls" && a=called || a=skipped
 assert "gallery-dl not called on the preflight stop" skipped "$a"
 
-# --- Test 11: preflight: no scrapling backend -> exit 2 --------------------
 echo "Test 11: preflight"
 make_vault "$tmp/v11" SCRP0011
 HARVEST_SCRAPE_DENY=all run_tool "$tmp/v11" >"$tmp/v11.out" 2>"$tmp/v11.err"
@@ -259,9 +235,6 @@ grep -q "HIMMEL_MEDIA_COOKIES" "$tmp/v11b.err" && a=named || a=absent
 assert "preflight no longer names the removed switch" absent "$a"
 export IG_SCRAPLING_PYTHON="$tmp/scrapling-python"
 
-# --- Test 12: wall-clock budget stops the batch and still prints the summary
-# The stub helper hangs; the per-clip timeout is capped by what
-# is left of the budget, and no clip starts once it is spent.
 echo "Test 12: --budget"
 make_vault "$tmp/v12" SCRP0012
 sed 's/SCRP0012/SCRP0013/g' "$tmp/v12/Clippings/clip.md" >"$tmp/v12/Clippings/clip2.md"
@@ -280,9 +253,6 @@ assert "clip after the budget stop is not started" untouched "$a"
 grep -q '^ig_media_pending: true$' "$tmp/v12/Clippings/clip2.md" && a=ok || a=no
 assert "unstarted clip stays pending" ok "$a"
 
-# --- Test 12b: a spent budget grants no further subprocess time -------------
-# Once the deadline has passed, _t raises TimeoutExpired (every call site
-# already handles it) instead of granting each remaining stage a floor.
 echo "Test 12b: spent budget"
 a=$(python3 - "$TOOL" <<'PY'
 import importlib.util, subprocess, sys, time
@@ -297,7 +267,6 @@ PY
 )
 assert "spent budget raises TimeoutExpired" raised "$a"
 
-# --- Test 12c: the --limit summary does not count unstarted clips as processed
 echo "Test 12c: --limit summary after a budget stop"
 make_vault "$tmp/v12c" SCRP0014
 sed 's/SCRP0014/SCRP0015/g' "$tmp/v12c/Clippings/clip.md" >"$tmp/v12c/Clippings/clip2.md"

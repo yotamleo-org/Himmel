@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fleetFixture, FLEET } from "../agui-fleet-fixture";
 import { BIN, buildFeed, spawnServer, stopChild } from "./fixtures";
+const PFX_H = "HIMMEL";
 
 export const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
 const DIST = join(__dirname, "../../agui-web/dist/index.html");
@@ -17,15 +18,12 @@ const SESSION = "e2e-session";
 let seq = 0;
 const ts = () => new Date().toISOString();
 const line = (o: object) => JSON.stringify({ isSidechain: false, sessionId: SESSION, timestamp: ts(), uuid: `u-${++seq}`, ...o }) + "\n";
-// `sub` writes the record as a subagent's (isSidechain + agentId, as in subagents/agent-<id>.jsonl);
-// `model` names the assistant's model; `error` marks a failed tool result; `use` is its toolUseResult.
 type Opt = { sub?: string; model?: string; error?: boolean; use?: Record<string, unknown> };
 const side = (o?: Opt) => (o?.sub ? { isSidechain: true, agentId: o.sub } : {});
 const assistant = (stop: string, block: object, o?: Opt) =>
   line({ type: "assistant", requestId: `req_${seq}`, ...side(o),
     message: { id: `msg_${seq}`, type: "message", role: "assistant", stop_reason: stop, ...(o?.model ? { model: o.model } : {}), content: [block] } });
 
-// Journal records, in the shape tests/fixtures/agui/happy-path.jsonl pins.
 export const J = {
   prompt: (text: string, o?: Opt) => line({ parentUuid: null, promptId: "p-1", type: "user", ...side(o), message: { role: "user", content: text } }),
   text: (text: string, stop = "end_turn", o?: Opt) => assistant(stop, { type: "text", text }, o),
@@ -37,7 +35,6 @@ export const J = {
   name: (agentName: string) => JSON.stringify({ type: "agent-name", agentName, sessionId: SESSION }) + "\n",
 };
 
-// The same ten-band run for density assertions and before/after theme screenshots.
 export function denseRun(): string {
   const rows = [J.name("HIMMEL-4711-dense-run"), J.prompt("Dense run: keep this first transcript entry in view.")];
   for (let i = 1; i <= 9; i++) {
@@ -52,9 +49,6 @@ export function denseRun(): string {
   return rows.map((row, i) => JSON.stringify({ ...JSON.parse(row), timestamp: new Date(1792281600000 + i * 100).toISOString() }) + "\n").join("");
 }
 
-// The chief's himmel.board/1 file (<doc>.board.json, which /api/agui/board serves): one live worker joined to the fixture
-// fleet's worker by its N-label, with a goal of its own, and two hourly cost points (the live case that stretched the spark).
-// It keeps the old wire keys board.mjs still emits, so the page runs real server output through normalizeBoard.
 const STAGE_AT = (m: number) => `2026-10-07T${String(9 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}+02:00`;
 export function boardFixture(): object {
   const color = (c: string) => ({ color: c });
@@ -64,7 +58,7 @@ export function boardFixture(): object {
     bank: { week_pct: 46, five_hour_pct: 2 }, ci: { open: 1, green: 1, pending: 0, no_checks: 0, red: 0 },
     milestones: [], needs_you: [],
     workers: [{
-      worker: "N9001", ticket: "HIMMEL-901", goal: "Make the fleet board cards readable at every width", state: "building", stage: "pr",
+      worker: "N9001", ticket: `${PFX_H}-901`, goal: "Make the fleet board cards readable at every width", state: "building", stage: "pr",
       stages: { dispatch: STAGE_AT(0), live: STAGE_AT(5), pr: STAGE_AT(20), ready: null, go: null, merged: null },
       pr: { number: 9001, url: null }, links: { ticket: null, brief: null }, timeline: [],
     }],
@@ -84,18 +78,14 @@ export function boardFixture(): object {
 export type AguiHarness = {
   url: string; // http://127.0.0.1:<port>/agui/#t=<64 hex>&run=<RUN>
   append: (record: string) => void;
-  appendSub: (agentId: string, record: string) => void; // to <session>/subagents/agent-<id>.jsonl
+  appendSub: (agentId: string, record: string) => void;
   stop: () => Promise<void>;
 };
 
-// `fleet` boots `himmelctl ui --agui` with no session id over the fixture fleet (agui-fleet-fixture.ts:
-// its stub census, sessions and journals under this HOME), and waits for the fleet URL (the token, no run).
-// `cloud` adds the fixture's cloud lane (routing log, briefs, stub gh, the shepherd worker).
 export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: boolean; feed?: object | null } = {}): Promise<AguiHarness> {
   const dir = mkdtempSync(join(tmpdir(), "agui-e2e-"));
   const fleet = opts.fleet ? fleetFixture(dir, { cloud: opts.cloud }) : null;
   const home = join(dir, "home");
-  // A live chief holds its queue lock; the process fixture alone is not live.
   if (fleet) {
     const root = fleet.env.HANDOVER_DIR;
     const doc = join(root, "yotam", "himmel", `${FLEET.console.name}.md`);
@@ -109,7 +99,6 @@ export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: bo
   mkdirSync(slug, { recursive: true });
   const journal = join(slug, `${RUN}.jsonl`);
   writeFileSync(journal, initial);
-  // the rail lists Roadmap and Kanban only when a tracker source is readable: a one-ticket Jira mirror makes it so.
   const mirror = join(dir, "mirror");
   mkdirSync(mirror, { recursive: true });
   writeFileSync(join(mirror, "HIMMEL-1.md"), '---\nkey: "HIMMEL-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# HIMMEL-1: e2e ticket\n');
@@ -120,8 +109,6 @@ export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: bo
     E2E_FEED: join(dir, "feed.json"), STUB_ARGV: join(dir, "argv"), ...fleet?.env,
   };
   delete env.CADENCE_USAGE_LEDGER;
-  // the rail's identity header reads GET /api/feed: a stub report, so the page logs no 502. It is written before the server starts, because
-  // the server's boot-time report reads it at once; `feed: null` leaves no report, so that read fails.
   if (opts.feed !== null) writeFileSync(env.E2E_FEED!, JSON.stringify(opts.feed ?? buildFeed()));
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
   const child: ChildProcess = spawnServer([BIN, "ui", "--port", "0", "--agui", ...(fleet ? [] : [RUN])], env as NodeJS.ProcessEnv);
@@ -154,11 +141,6 @@ export async function bootAgui(initial = "", opts: { fleet?: boolean; cloud?: bo
   };
 }
 
-// a worker's /pr-check round: the critic panel reports three findings (the Review panel fills), a
-// correctness critic subagent checks the critical one while the suite runs, verdicts are recorded, and four
-// kinds of failure land (a red suite, a guardrail denial, a BLOCKED report by message and by text). Records
-// are built when played, so each carries the time it was appended; `pause` is the recorder's wait after a step
-// (the e2e plays it without waiting).
 const CRITIC = "a7c1e0";
 const HEAD = "6c2bb12a9d4e0f1b2c3d4e5f6a7b8c9d0e1f2a3b";
 const BRIEF = "Check finding r1-1 in scripts/check-ci.sh at 6c2bb12: is the cap counter off by one? Cite file:line.";

@@ -41,8 +41,6 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { rethreadClip } from "./fxtwitter-enrich.mjs";
 
-// Every .md under Clippings/ at any depth (archived clips live in _done/YYYY-MM/).
-// _media holds downloaded media and _synthesis holds notes, not clips.
 const SKIP_DIRS = new Set(["_media", "_synthesis"]);
 const walkErrors = [];
 function findAllClips(dir, out = []) {

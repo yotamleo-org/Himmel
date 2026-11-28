@@ -28,7 +28,6 @@ async function open(page: Page, hash = "") {
   await page.locator(".wf-map").waitFor({ state: "attached" });
 }
 
-// A raw request keeps the path as written; fetch and page.request normalise "..".
 function rawGet(path: string): Promise<{ status: number; type: string; body: string }> {
   const u = new URL(origin());
   return new Promise((ok, fail) => {
@@ -114,7 +113,6 @@ test("J-DG2. /dev-graph/ serves its files read-only and nothing outside the dire
     expect(r.type, file).toContain(type);
     expect(r.body, file).toBe(readFileSync(join(__dirname, "../../../../docs/guide/dev-graph", file), "utf8"));
   }
-  // the encoded ones reach the handler as written: a .js file that exists outside the directory is stopped by the realpath guard alone.
   const out = "..%2f..%2f..%2fscripts%2fconfig-ui";
   for (const path of ["/dev-graph/../server.ts", `/dev-graph/${out}%2fserver.ts`, `/dev-graph/${out}%2fpublic%2fnav.js`, `/dev-graph/%2e%2e%2f..%2f..%2fCLAUDE.md`, "/dev-graph/", "/dev-graph/nope.json"]) {
     expect((await rawGet(path)).status, path).toBe(404);

@@ -3,10 +3,9 @@ import { join } from "node:path";
 
 const SERVER = join(import.meta.dir, "..", "server.ts");
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
-const IDLE = 1000; // Wide enough that a loaded runner's jitter stays well inside each bound
+const IDLE = 1000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// seams: CONFIG_UI_IDLE_MS (shortened), CONFIG_UI_HIMMELCTL (stub feed)
 async function launch() {
   const p = Bun.spawn(["bun", SERVER, "--port", "0"], {
     env: { ...process.env, CONFIG_UI_IDLE_MS: String(IDLE), CONFIG_UI_HIMMELCTL: STUB }, stdout: "pipe", stderr: "ignore",
@@ -14,7 +13,6 @@ async function launch() {
   const reader = p.stdout.getReader();
   const line = new TextDecoder().decode((await reader.read()).value);
   const url = line.trim();
-  // the one URL lands on the fleet (/agui/) when its page is built, else on the chief.
   expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/(?:agui\/)?#t=[0-9a-f]{64}$/);
   const [base, frag] = url.split(/\/(?:agui\/)?#t=/);
   return { p, base, token: frag, started: Date.now() };
@@ -29,8 +27,6 @@ test("no requests: the process exits soon after the idle window", async () => {
   } finally { p.kill(); }
 });
 
-// Requests that must NOT keep the server alive: a foreign Host, and
-// anything without the token, static pages included.
 for (const [name, path, headers] of [
   ["a foreign Host", "/", { host: "evil.example" }],
   ["a static page without the token", "/", {}],
@@ -41,7 +37,6 @@ for (const [name, path, headers] of [
     try {
       await sleep(Math.max(0, IDLE * 0.6 - (Date.now() - started)));
       await fetch(`${base}${path}`, { headers });
-      // exits ~IDLE after launch; a reset would push it to ~1.6 x IDLE
       expect(await exitedBy(p, started, IDLE * 1.45)).toBe(0);
     } finally { p.kill(); }
   });
@@ -53,7 +48,7 @@ test("an authenticated request resets the idle timer (not a fixed lifetime)", as
     await sleep(Math.max(0, IDLE * 0.6 - (Date.now() - started)));
     expect((await fetch(`${base}/api/feed`, { headers: { "X-Himmel-Token": token } })).status).toBe(200);
     await sleep(Math.max(0, IDLE * 1.3 - (Date.now() - started)));
-    expect(p.exitCode).toBeNull(); // still up past the first window
-    expect(await exitedBy(p, started, IDLE * 2.6)).toBe(0); // exits by ~1.6 x IDLE plus slack
+    expect(p.exitCode).toBeNull();
+    expect(await exitedBy(p, started, IDLE * 2.6)).toBe(0);
   } finally { p.kill(); }
 });

@@ -38,9 +38,6 @@ function setting(key: string, files: string[], fallbackSource: string): { value:
   return { value, source: hit && hit.value === value ? hit.file : fallbackSource };
 }
 
-// Which layer serves a credential, by name only. The resolver runs with the name taken out of its
-// environment so the client's own load of it into process.env cannot answer for it; its `status` verb
-// prints the layer and never a value.
 function resolverKind(root: string, name: string): string | undefined {
   const env = { ...process.env };
   delete env[name];

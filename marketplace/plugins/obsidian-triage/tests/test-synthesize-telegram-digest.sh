@@ -29,8 +29,7 @@ assert() {
     fi
 }
 
-# A telegram-origin evidence clip sharing tag $4, with chat/msg provenance.
-tg_clip() { # vault name author url tag chat msg
+tg_clip() {
     local v="$1" name="$2" author="$3" url="$4" tag="$5" chat="$6" msg="$7"
     cat > "$v/Clippings/_evidence/$name" <<EOF
 ---
@@ -54,8 +53,7 @@ clip $name
 EOF
 }
 
-# A non-telegram (web-clipper) evidence clip.
-web_clip() { # vault name author url tag
+web_clip() {
     cat > "$1/Clippings/_evidence/$2" <<EOF
 ---
 title: "web $2"
@@ -79,7 +77,6 @@ mkvault() {
     mkdir -p "$v/Clippings/_evidence" "$v/30-Resources/Concepts" "$v/60-Maps" "$v/.obsidian"
 }
 
-# ── Vault A: two telegram-origin clips on one concept → 1 stub, 1 digest ──────
 A="$(mktemp -d)"; trap 'rm -rf "$A" "$B" "$C" "$E"' EXIT
 mkvault "$A"
 tg_clip "$A" tg1.md "Alice R" "https://alpha.com/x"  "agent-loops" 555 11
@@ -108,7 +105,6 @@ node "$TOOL" "$A" --apply >/dev/null 2>&1
 if [ -f "$DIGEST_A" ]; then f=present; else f=cleared; fi
 assert "digest file removed on no-op re-run" "cleared" "$f"
 
-# ── Vault B: non-telegram clips → stub created, but NO digest ─────────────────
 B="$(mktemp -d)"
 mkvault "$B"
 web_clip "$B" w1.md "Carol H" "https://gamma.com/p" "vector-db"
@@ -117,13 +113,11 @@ DIGEST_B="$B/.synthesize-stubs.telegram-digest.json"
 
 echo "Test 3: non-telegram promotions produce NO digest"
 out_b="$(node "$TOOL" "$B" --apply 2>&1)"
-# sanity: a stub was actually created (otherwise the test proves nothing)
 if grep -qE '✓ .*30-Resources/Concepts' <<<"$out_b"; then f=yes; else f=no; fi
 assert "a stub was created from the web clips (test is meaningful)" "yes" "$f"
 if [ -f "$DIGEST_B" ]; then f=present; else f=absent; fi
 assert "no digest file for non-telegram promotions" "absent" "$f"
 
-# ── Vault C: --no-telegram-digest suppresses (migration backfill) ─────────────
 C="$(mktemp -d)"
 mkvault "$C"
 tg_clip "$C" tg1.md "Erin V"  "https://eps.com/a"  "rag-pipeline" 777 21
@@ -135,13 +129,9 @@ node "$TOOL" "$C" --apply --no-telegram-digest >/dev/null 2>&1
 if [ -f "$DIGEST_C" ]; then f=present; else f=absent; fi
 assert "no digest written under --no-telegram-digest" "absent" "$f"
 
-# ── Vault E: real-bridge COMPOSITE telegram_msg_id, NO separate chat_id ──────
-# Some bridges file chat+message into one composite id. The digest must derive
-# the chat + numeric reply target from it end-to-end — no telegram_chat_id, no
-# backfill (clips captured before the digest still work).
 E="$(mktemp -d)"
 mkvault "$E"
-comp_clip() { # name author url tag composite_msg_id
+comp_clip() {
     cat > "$E/Clippings/_evidence/$1" <<EOF
 ---
 title: "comp $1"

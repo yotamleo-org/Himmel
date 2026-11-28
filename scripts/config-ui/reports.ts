@@ -15,13 +15,11 @@ export type ReportList = { days: string[]; newest: string | null; ageHours: numb
 export type SoFar = { day: string; shifts: { id: string; name: string; opened: string; closed: string; why: string; chiefs: number; prs: number }[] };
 
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
-// A day is a real calendar date: 2026-99-99 has the shape but is not one.
 export const DAY = { test: (s: string) => { const t = Date.parse(`${s}T00:00:00Z`); return DAY_SHAPE.test(s) && !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s; } };
 const FILE = /^morning-report-(\d{4}-\d{2}-\d{2})\.md$/;
 
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 
-// The generator's markdown is a small, fixed dialect: headings, bullets, one-line paragraphs, pipe tables, fenced code.
 export function parseReport(md: string, day: string): ReportView {
   const bar: string[] = [], notes: string[] = [], sections: Section[] = [];
   let cur: Section | null = null;
@@ -34,8 +32,8 @@ export function parseReport(md: string, day: string): ReportView {
     if (/^```/.test(line)) { fence = []; continue; }
     const h = /^(#{2,3}) (.*)$/.exec(line);
     if (h) { cur = { title: h[2].trim(), blocks: [] }; sections.push(cur); continue; }
-    if (/^# /.test(line)) continue; // the page has its own title
-    if (!cur) { // the header block: the quoted lines before the first section
+    if (/^# /.test(line)) continue;
+    if (!cur) {
       const q = /^> ?(.*)$/.exec(line);
       if (!q) continue;
       const t = q[1].trim();
@@ -62,14 +60,13 @@ export function parseReport(md: string, day: string): ReportView {
 
 export function listReports(dir: string, now: number, today: string): ReportList {
   let days: string[] = [];
-  try { days = readdirSync(dir).map((f) => FILE.exec(f)?.[1]).filter((d): d is string => !!d && DAY.test(d)).sort().reverse(); } catch { /* no root */ }
+  try { days = readdirSync(dir).map((f) => FILE.exec(f)?.[1]).filter((d): d is string => !!d && DAY.test(d)).sort().reverse(); } catch { }
   const newest = days[0] ?? null;
   let ageHours: number | null = null;
-  if (newest) { try { ageHours = Math.round((now - statSync(join(dir, `morning-report-${newest}.md`)).mtimeMs) / 3_600_000); } catch { /* raced a delete */ } }
+  if (newest) { try { ageHours = Math.round((now - statSync(join(dir, `morning-report-${newest}.md`)).mtimeMs) / 3_600_000); } catch { } }
   return { days, newest, ageHours, today };
 }
 
-// The day is validated as a date and joined to a fixed name: no path ever comes from the request.
 export function readReport(dir: string, day: string): ReportView {
   if (!DAY.test(day)) return { state: "none", day };
   const file = join(dir, `morning-report-${day}.md`);
@@ -77,11 +74,9 @@ export function readReport(dir: string, day: string): ReportView {
   try { return parseReport(readFileSync(file, "utf8"), day); } catch { return { state: "none", day }; }
 }
 
-// "So far": the closed shifts whose close falls on `day`, straight from the record.
 export function soFar(shiftsFile: string, day: string, utc = false): SoFar {
   let rows: Row[] = [];
-  try { rows = readShifts(shiftsFile); } catch { /* no record yet */ }
-  // A close is stored in the station's zone, so its date prefix is the station day; with report_day utc the day is the UTC date of the instant.
+  try { rows = readShifts(shiftsFile); } catch { }
   const dayOf = (closed: string) => { const t = Date.parse(closed); return utc && !Number.isNaN(t) ? new Date(t).toISOString().slice(0, 10) : closed.slice(0, 10); };
   return { day, shifts: rows.filter((r) => dayOf(r.closed) === day).map((r) => ({ id: r.id, name: r.name, opened: r.opened, closed: r.closed, why: r.why, chiefs: r.chiefs.length, prs: new Set(r.chiefs.flatMap((c) => c.prs)).size })) };
 }

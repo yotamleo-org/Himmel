@@ -6,8 +6,6 @@ import { join } from 'node:path';
 
 const a2a = await import(new URL('../lib/a2a.mjs', import.meta.url));
 
-// The A2A v1.0.0 Message / AgentCard shapes (spec/a2a.proto, proto3 JSON names), as the
-// closed key sets and required fields a consumer checks. Anything else is a schema failure.
 const MESSAGE_KEYS = ['messageId', 'contextId', 'taskId', 'role', 'parts', 'metadata', 'extensions', 'referenceTaskIds'];
 const PART_KEYS = ['text', 'raw', 'url', 'data', 'metadata', 'filename', 'mediaType'];
 const CARD_KEYS = ['name', 'description', 'supportedInterfaces', 'provider', 'version', 'documentationUrl', 'capabilities', 'securitySchemes', 'securityRequirements', 'defaultInputModes', 'defaultOutputModes', 'skills', 'signatures', 'iconUrl'];
@@ -47,11 +45,9 @@ test('a c=1 record carries the flag only in metadata, never as an authority fiel
   const m = a2a.toA2AMessage(rec({ c: 1, b: 'GO 7 abc' }));
   assertMessage(m);
   assert.equal(m.metadata.c, 1);
-  // Outside metadata the message is byte-identical to the c=0 rendering of the same record.
   const { metadata: _, ...rest } = m;
   const { metadata: __, ...plain } = a2a.toA2AMessage(rec({ c: 0, b: 'GO 7 abc' }));
   assert.deepEqual(rest, plain);
-  // No A2A field a consumer reads as authority or as a task transition.
   for (const k of ['taskId', 'extensions', 'referenceTaskIds']) assert.equal(m[k], undefined);
   assert.equal(m.role, 'ROLE_AGENT');
 });
@@ -98,7 +94,6 @@ test('AgentCard is shape-valid and names no endpoint', () => {
   const text = JSON.stringify(card);
   assert.doesNotMatch(text, /https?:\/\//);
   assert.equal(card.securitySchemes, undefined);
-  // Process identity is local proof, not a card field.
   assert.doesNotMatch(text, /4242|"pid"|"start"/);
 });
 

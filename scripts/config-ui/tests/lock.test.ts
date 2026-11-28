@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acquireLock, runChild, type Lock } from "../lock";
 
-// Scratch dir only: no real ~/.himmel lock is touched.
 let dir = "";
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "cfgui-lock-")); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -25,14 +24,14 @@ test("release does not remove a lock another owner has taken since", () => {
   const p = join(dir, "write.lock");
   const l = take(p);
   rmSync(p);
-  writeFileSync(p, "1"); // pid 1 is always alive
+  writeFileSync(p, "1");
   l.release();
   expect(readFileSync(p, "utf8")).toBe("1");
 });
 
 test("a stale lock is taken over; a live one is left in place", () => {
   const p = join(dir, "write.lock");
-  writeFileSync(p, "");  // empty: a crash before the pid landed
+  writeFileSync(p, "");
   take(p).release();
   writeFileSync(p, "1");
   expect("busy" in acquireLock(p)).toBe(true);
@@ -48,7 +47,7 @@ test("a dead owner whose action group still runs keeps the lock live", async () 
     process.kill(-orphan.pid!, "SIGKILL");
     await new Promise((r) => orphan.once("exit", r));
     take(p).release();
-  } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { /* gone */ } }
+  } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { } }
 });
 
 test("three concurrent takers on a stale lock: exactly one wins, every round", async () => {
@@ -79,7 +78,7 @@ test("a stale breaker left by a dead taker fails closed with a remedy, never a t
 
 test("a busy answer on a live lock names the lock path and the remedy for a reused pid", () => {
   const p = join(dir, "write.lock");
-  writeFileSync(p, "1"); // pid 1 is always alive, as a reused pid would be
+  writeFileSync(p, "1");
   const l = acquireLock(p);
   expect("busy" in l && l.busy).toContain(p);
   expect("busy" in l && l.busy).toContain("if no config-ui server is running");
@@ -94,7 +93,7 @@ test("release keeps the lock while the action's group still runs (a group that o
     l.release();
     expect(existsSync(p)).toBe(true);
     expect("busy" in acquireLock(p)).toBe(true);
-  } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { /* gone */ } }
+  } finally { try { process.kill(-orphan.pid!, "SIGKILL"); } catch { } }
 });
 
 test("an onSpawn that throws kills and reaps the group, then rejects: the child never runs unsupervised", async () => {
@@ -134,14 +133,11 @@ test("output written after the leader exits is kept (finish on close, not exit)"
   expect(r.stdout).toBe("early\nlate\n");
 });
 
-// Alive unless kill(0) fails or Linux /proc shows a zombie; with no /proc the
-// kill(0) answer stands, so the check is not vacuous off Linux.
 const alive = (pid: number) => {
   try { process.kill(pid, 0); } catch { return false; }
   try { return !readFileSync(`/proc/${pid}/stat`, "utf8").includes(") Z "); } catch { return true; }
 };
 
-// The lock must never be released while a descendant of the action still runs.
 for (const [name, script] of [
   ["holding the pipe open past the grace period", "sleep 30 & echo $!"],
   ["with its stdio redirected away from the pipe", "sleep 30 0</dev/null 1>/dev/null 2>&1 & echo $!"],

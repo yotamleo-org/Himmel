@@ -11,9 +11,6 @@ import type { JiraCommentEntry } from './comments.js';
 import { sectorField, sectorOf } from './sector.js';
 import { CURSOR_FILE, mirrorState, readCursor } from '../mirror-cursor.js';
 
-// Jira -> markdown mirror: one <KEY>.md per issue under a root
-// outside any repo/vault, plus a qmd collection over it. Read-only against Jira.
-
 const PAGE_MAX = 100;
 const OVERLAP_MINUTES = 10;
 const COLLECTION = 'jira-himmel';
@@ -72,7 +69,6 @@ export interface MirrorResult {
   refused?: string;
 }
 
-// Mirror files must never carry emails; ADF mentions/pasted text can.
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 export const scrubEmails = (s: string): string => s.replace(EMAIL_RE, '[email]');
 
@@ -171,7 +167,6 @@ const localKeys = (root: string, project?: string): string[] =>
         .map((n) => n.slice(0, -3))
     : [];
 
-// The approximate count can lag a little; a listing this far short of it is truncated, not current.
 const COUNT_TOLERANCE = 0.98;
 export const FILL_MAX = 50;
 
@@ -199,7 +194,6 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
   const mode = lastSync ? 'incremental' : 'full';
   let jql = `project = ${project} ORDER BY key ASC`;
   if (lastSync) {
-    // Relative JQL ("-Nm") is timezone-independent, unlike an absolute datetime.
     const mins = Math.max(1, Math.ceil((startedAt.getTime() - Date.parse(lastSync)) / 60000)) + OVERLAP_MINUTES;
     jql = `project = ${project} AND updated >= "-${mins}m" ORDER BY updated ASC`;
   }
@@ -232,8 +226,6 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
     });
   });
 
-  // Delete/move detection: authoritative key list. Fails SAFE. An error or a
-  // suspiciously short list deletes nothing.
   const local = localKeys(root, project);
   try {
     const { count } = await req<{ count: number }>('POST', '/search/approximate-count', { jql: `project = ${project}` });
@@ -322,7 +314,6 @@ export function mirrorAgeMinutes(root: string, now: Date = new Date()): number |
   return c ? Math.floor((now.getTime() - Date.parse(c.lastSync)) / 60000) : null;
 }
 
-// qmd registration + re-embed. Never throws: the sync has already succeeded.
 export function qmdRefresh(root: string, run: (args: string[]) => string = (a) => execFileSync('qmd', a, { encoding: 'utf8' })): string {
   try {
     if (!run(['collection', 'list']).includes(`${COLLECTION} (`)) {

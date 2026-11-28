@@ -9,9 +9,6 @@ import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
 import { stubKeyring } from "./keyring-stub";
 
-// GET /api/agui/<run> streams a session journal as AG-UI over SSE.
-// seams: env.HOME (a temp HOME whose ~/.claude/projects holds the fixture journals),
-// CONFIG_UI_HIMMELCTL (stub, never shelled here), the agui* timing options.
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const TOKEN = "t".repeat(64);
@@ -45,7 +42,6 @@ function boot(h: string, extra: Extra = {}) {
 const get = (port: number, run: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }, signal?: AbortSignal) =>
   fetch(`http://127.0.0.1:${port}/api/agui/${run}`, { headers: { Accept: "text/event-stream", ...headers }, signal });
 
-// Parses the SSE wire format: one `data: <json>` per event, blank-line separated; `:` lines are comments.
 function parse(text: string): Record<string, unknown>[] {
   return text.split("\n\n").filter((b) => b.startsWith("data: ")).map((b) => JSON.parse(b.slice(6)));
 }
@@ -55,7 +51,6 @@ async function readUntil(r: Response, done: (events: Record<string, unknown>[]) 
   let text = "";
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    // the deadline bounds the awaited read too: a stalled stream is cancelled, not left to bun's per-test timeout
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<"expired">((r) => { timer = setTimeout(r, deadline - Date.now(), "expired"); });
     const next = await Promise.race([reader.read(), expired]).finally(() => clearTimeout(timer));
@@ -115,8 +110,6 @@ test("a custom config run streams only after the live census discovers its root"
   expect(events.some((e) => e.type === "TOOL_CALL_START")).toBe(true);
 });
 
-// A miss runs the live census once and retries, with no Fleet poll first. The registry is
-// process-wide, so each row uses its own fixture root: a root no earlier row registered is a fresh registry.
 test("a run link to a custom config session opens with no Fleet poll first", async () => {
   const s = customRoot(true);
   const r = await get(s.port, FLEET.worker.run);
@@ -232,7 +225,6 @@ test("a project directory symlinked out of ~/.claude/projects is not served", as
   expect((await get(port, RUN)).status).toBe(404);
 });
 
-// the containment check and the open are separate steps; a swap in between must not be served.
 const direct = { threadId: RUN, pollMs: 20, idleMs: 200, maxMs: 5000, redact: (v: unknown) => v, onClose: () => {} };
 async function resolved(h: string): Promise<string> {
   const found = await resolveJournal(h, RUN);
@@ -252,7 +244,7 @@ test("a journal swapped for an outside symlink after it was resolved is not stre
 });
 
 test("a project directory swapped for an outside symlink after it was resolved is not streamed", async () => {
-  if (!existsSync("/proc/self/fd")) return; // a parent-directory swap is caught through procfs
+  if (!existsSync("/proc/self/fd")) return;
   const h = home();
   journal(h, "-proj", RUN, "");
   const p = await resolved(h);
@@ -282,7 +274,7 @@ test("a fixture journal streams the mapper's AG-UI events as SSE, then closes on
   const r = await get(port, RUN);
   expect(r.status).toBe(200);
   expect(r.headers.get("content-type")).toBe("text/event-stream");
-  const text = await r.text(); // ends: the run finished and the file idled past aguiIdleMs
+  const text = await r.text();
   expect(parse(text)).toEqual(JSON.parse(JSON.stringify(mapFile(src, { threadId: RUN }).events)));
   expect(parse(text).map((e) => e.type)).toEqual([
     "RUN_STARTED",
@@ -298,13 +290,13 @@ test("a fixture journal streams the mapper's AG-UI events as SSE, then closes on
 test("lines appended to a live journal arrive as new events, a split line once complete", async () => {
   const h = home();
   const lines = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").split("\n").filter(Boolean);
-  const turnEnd = lines.pop()!; // without turn_duration the run stays open
+  const turnEnd = lines.pop()!;
   const p = journal(h, "-proj", RUN, lines.join("\n") + "\n");
   const { port } = boot(h, { aguiIdleMs: 100 });
   const r = await get(port, RUN);
   const first = await readUntil(r, (ev) => ev.some((e) => e.type === "TOOL_CALL_RESULT") && ev.at(-1)?.type === "TEXT_MESSAGE_END");
   expect(first.events.map((e) => e.type)).not.toContain("RUN_FINISHED");
-  await sleep(300); // past aguiIdleMs: an open run keeps the stream alive
+  await sleep(300);
   appendFileSync(p, turnEnd.slice(0, 40));
   await sleep(100);
   appendFileSync(p, turnEnd.slice(40) + "\n");
@@ -328,14 +320,14 @@ test("the stream closes at the max duration even while the run is open", async (
 test("a client abort ends the stream: the idle window, deferred while it streamed, fires after", async () => {
   const h = home();
   const lines = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").split("\n").filter(Boolean);
-  journal(h, "-proj", RUN, lines.slice(0, -1).join("\n") + "\n"); // open run: only the client can end it
+  journal(h, "-proj", RUN, lines.slice(0, -1).join("\n") + "\n");
   let idled = 0;
   const s = boot(h, { idleMs: "300", onIdle: () => { idled++; } });
   const ac = new AbortController();
   const r = await get(s.port, RUN, undefined, ac.signal);
   await readUntil(r, (ev) => ev.length > 0);
   idled = 0;
-  await sleep(800); // well past the idle window: the open stream defers it
+  await sleep(800);
   expect(idled).toBe(0);
   ac.abort();
   await sleep(1200);
@@ -363,7 +355,6 @@ test("a value only the keyring holds is masked in the stream", async () => {
   const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "" } });
   const text = await (await get(port, RUN)).text();
   expect(text).toContain("List ‹redacted› files.");
-  // the whole response, the agent name the mapper derives from the prompt included: the keyring value appears nowhere
   expect(text).not.toContain(kr);
 });
 
@@ -381,7 +372,6 @@ test("a keyring value holding a quote and a backslash is masked in a tool call's
   expect(text).not.toContain("q7x2");
 });
 
-// a secret-named server env value is a redaction literal as a whole, a newline included (the keyring resolver skips multi-line values)
 test("a server env secret holding a quote, a backslash and a newline is masked in a tool call's arguments", async () => {
   const h = home();
   const kr = 'kr"only\\q7x2\nq7x2-tail';
@@ -394,7 +384,6 @@ test("a server env secret holding a quote, a backslash and a newline is masked i
   expect(text).not.toContain("q7x2");
 });
 
-// the stub keyring is one line per item, so the newline row masks at the mapper with a literal-replacing redactor
 test("the mapper masks a tool call's argument holding a quote, a backslash and a newline as a parsed value", () => {
   const kr = 'kr"only\\q7x2\nq7x2-tail';
   const line = JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-10-06T10:00:00.000Z", sessionId: "s",
@@ -421,7 +410,6 @@ test("a long branch name with no slash keeps its name when the mapper masks the 
   expect(ev.agent.name).toBe(branch);
 });
 
-// the prompt is masked before it is cut to 40, and a literal's tab survives the whitespace squeeze
 test.each([
   ["straddles column 40 of the prompt", "x".repeat(30) + " {kr} tail", "kr-only-q7x2q7x2"],
   ["holds a tab", "see {kr} here", "kr-tab\tq7x2"],
@@ -431,7 +419,7 @@ test.each([
   journal(h, "-proj", RUN, body);
   const { port } = boot(h, { env: { HIMMEL_TEST_SECRET: kr } });
   const text = await (await get(port, RUN)).text();
-  expect(parse(text).some((e: any) => e.agent?.id === "main" && String(e.agent.name).includes("‹redacted"))).toBe(true); // the cut to 40 may drop the closing mark
+  expect(parse(text).some((e: any) => e.agent?.id === "main" && String(e.agent.name).includes("‹redacted"))).toBe(true);
   expect(text).not.toContain("q7x2");
   expect(text).not.toContain("kr-o");
   expect(text).not.toContain("kr-tab");
@@ -449,7 +437,6 @@ test("a server env secret holding a tab and a carriage return is masked in a too
   expect(text).not.toContain("q7x2");
 });
 
-// a key holding a quote, a backslash or a newline is escaped in the JSON a tool call's input becomes
 test("a secret that is an object key of a tool call's input is masked", async () => {
   const h = home();
   const kr = 'kr"key\\q7x2\nq7x2-tail';
@@ -460,7 +447,6 @@ test("a secret that is an object key of a tool call's input is masked", async ()
   expect(text).not.toContain("q7x2");
 });
 
-// a subagent writes its own transcript beside the journal; the stream follows it too.
 function splitAgents(): { mainBody: string; subBody: string } {
   const lines = readFileSync(join(FIX, "agents.jsonl"), "utf8").split("\n").filter(Boolean);
   const side = (l: string) => JSON.parse(l).isSidechain === true;
@@ -480,7 +466,6 @@ test("subagent transcripts merge into the stream in timestamp order, attributed 
   subagentFile(h, subBody);
   const { port } = boot(h);
   const events = parse(await (await get(port, RUN)).text());
-  // the same events as the journal with the sidechain records inline, in their original order
   expect(events).toEqual(JSON.parse(JSON.stringify(mapFile(join(FIX, "agents.jsonl"), { threadId: RUN }).events)));
   const read = events.find((e) => e.type === "TOOL_CALL_START" && e.toolCallId === "toolu_s1") as any;
   expect(read.agent).toMatchObject({ id: "a1b2c3", name: "Review the diff", role: "critic" });
@@ -490,7 +475,7 @@ test("a subagent transcript appended while streaming arrives live", async () => 
   const h = home();
   const { mainBody, subBody } = splitAgents();
   const lines = mainBody.split("\n").filter(Boolean);
-  journal(h, "-proj", RUN, lines.slice(0, 5).join("\n") + "\n"); // prompt, text and both calls: the run stays open
+  journal(h, "-proj", RUN, lines.slice(0, 5).join("\n") + "\n");
   const { port } = boot(h, { aguiIdleMs: 100 });
   const r = await get(port, RUN);
   const first = await readUntil(r, (ev) => ev.some((e) => e.type === "TOOL_CALL_START" && e.toolCallId === "toolu_suite"));
@@ -517,7 +502,6 @@ test("a subagent file symlinked out of the session directory is not followed", a
 test("a subagent transcript longer than one read chunk still lands before the journal's later lines", async () => {
   const h = home();
   const { mainBody, subBody } = splitAgents();
-  // ~400 KB of the critic's reading, timestamped inside its run (before the Agent call's result at 3.5s)
   const filler = Array.from({ length: 1600 }, (_, i) => JSON.stringify({
     type: "assistant", isSidechain: true, agentId: "a1b2c3", uuid: `f-${i}`, sessionId: "sess-agents",
     timestamp: `2026-10-06T12:00:02.${String(500 + Math.floor(i / 4)).padStart(3, "0")}Z`,
@@ -528,14 +512,13 @@ test("a subagent transcript longer than one read chunk still lands before the jo
   const { port } = boot(h);
   const events = parse(await (await get(port, RUN)).text());
   const runs = events.filter((e) => String(e.type).startsWith("RUN_"));
-  expect(runs.map((e) => e.type)).toEqual(["RUN_STARTED", "RUN_FINISHED"]); // no late side runs: nothing overtook
+  expect(runs.map((e) => e.type)).toEqual(["RUN_STARTED", "RUN_FINISHED"]);
   const lastFiller = events.findLastIndex((e) => e.messageId === "f-1599");
   const agentResult = events.findIndex((e) => e.type === "TOOL_CALL_RESULT" && e.toolCallId === "toolu_agent");
   expect(lastFiller).toBeGreaterThan(-1);
   expect(lastFiller).toBeLessThan(agentResult);
 });
 
-// a timestamp that goes backwards inside one transcript is released in place, not re-sorted.
 test("a backwards timestamp within one transcript is emitted once, in file order, with one warning", async () => {
   const h = home();
   const rec = (text: string, ts: string) => JSON.stringify({
@@ -545,9 +528,9 @@ test("a backwards timestamp within one transcript is emitted once, in file order
   const p = journal(h, "-proj", RUN, [
     rec("one", "2026-10-06T10:00:01.000Z"),
     rec("two", "2026-10-06T10:00:04.000Z"),
-    rec("three", "2026-10-06T10:00:02.000Z"), // goes backwards
+    rec("three", "2026-10-06T10:00:02.000Z"),
     rec("four", "2026-10-06T10:00:05.000Z"),
-    rec("five", "2026-10-06T10:00:03.000Z"), // backwards again: still one warning for the file
+    rec("five", "2026-10-06T10:00:03.000Z"),
   ].join("\n") + "\n");
   const warn = console.warn;
   const warned: string[] = [];
@@ -576,8 +559,6 @@ test("a half-written subagent line holds the journal's newer lines until it comp
   const { mainBody, subBody } = splitAgents();
   const mainLines = mainBody.split("\n").filter(Boolean);
   const subLines = subBody.split("\n").filter(Boolean);
-  // the journal up to both calls, the critic's brief half-written, then the journal's later lines arrive
-  // (driven on journalStream directly: over HTTP the response would not start until the first frame)
   const p = journal(h, "-proj", RUN, mainLines.slice(0, 5).join("\n") + "\n");
   const sub = subagentFile(h, subLines[0].slice(0, 60));
   const stream = journalStream(p, { threadId: RUN, pollMs: 20, idleMs: 300, maxMs: 5000, redact: (v) => v, onClose: () => {} });
@@ -588,7 +569,7 @@ test("a half-written subagent line holds the journal's newer lines until it comp
   const finished = events.findIndex((e) => e.type === "RUN_FINISHED");
   expect(brief).toBeGreaterThan(-1);
   expect(brief).toBeLessThan(finished);
-  expect(events.filter((e) => e.type === "RUN_STARTED").length).toBe(1); // no late side runs
+  expect(events.filter((e) => e.type === "RUN_STARTED").length).toBe(1);
 });
 
 test("at most 64 subagent transcripts are followed, beside the journal", async () => {
@@ -623,22 +604,22 @@ test("a subagent's name, model and kind come from free-form Agent input: they pa
 
 test("a long agent name is an identifier, not a secret: it is not redacted", async () => {
   const h = home();
-  const name = "HIMMEL-4669-N1363-agui-agent-design-and-more";
-  journal(h, "-proj", RUN, readFileSync(join(FIX, "agents.jsonl"), "utf8").replace("HIMMEL-4669-roadmap-console", name));
+  const name = "ACME-4669-N1363-agui-agent-design-and-more";
+  journal(h, "-proj", RUN, readFileSync(join(FIX, "agents.jsonl"), "utf8").replace("ACME-4669-roadmap-console", name));
   const { port } = boot(h);
   const events = parse(await (await get(port, RUN)).text());
   expect((events.find((e) => e.type === "TOOL_CALL_START") as any).agent).toMatchObject({ name, role: "worker" });
 });
 
 test("a cancel that lands while the journal is still opening closes the handle once it opens", async () => {
-  if (!existsSync("/proc/self/fd")) return; // fd count is read from procfs
+  if (!existsSync("/proc/self/fd")) return;
   const h = home();
   const p = journal(h, "-proj", RUN, readFileSync(join(FIX, "happy-path.jsonl"), "utf8"));
   const fds = () => readdirSync("/proc/self/fd").length;
   const before = fds();
   for (let i = 0; i < 20; i++) {
     const reader = journalStream(p, { threadId: RUN, pollMs: 20, idleMs: 200, maxMs: 10_000, redact: (v) => v, onClose: () => {} }).getReader();
-    await Promise.resolve(); // pull() has started and is awaiting open()
+    await Promise.resolve();
     await reader.cancel();
   }
   await sleep(200);
@@ -649,16 +630,14 @@ test("the max duration releases the stream even when the client stops reading", 
   const h = home();
   const line = (i: number) => JSON.stringify({ type: "assistant", uuid: `a-${i}`, sessionId: "s", timestamp: "2026-10-06T10:00:00.000Z",
     message: { id: `msg_${i}`, role: "assistant", content: [{ type: "text", text: "x".repeat(1000) }] } });
-  const p = journal(h, "-proj", RUN, Array.from({ length: 1200 }, (_, i) => line(i)).join("\n") + "\n"); // several read chunks, each with events
+  const p = journal(h, "-proj", RUN, Array.from({ length: 1200 }, (_, i) => line(i)).join("\n") + "\n");
   let closed = 0;
   const reader = journalStream(p, { threadId: RUN, pollMs: 20, idleMs: 60_000, maxMs: 150, redact: (v) => v, onClose: () => { closed++; } }).getReader();
-  await reader.read(); // one chunk, then never read again: pull() is not called back
+  await reader.read();
   await sleep(500);
   expect(closed).toBe(1);
 });
 
-// A run's stream carries the bus messages its own session sent or received (the session is the journal's
-// agent-name), and no other session's.
 test("the stream merges only the bus events of the run's own session", async () => {
   const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
   const h = home();
@@ -673,7 +652,7 @@ test("the stream merges only the bus events of the run's own session", async () 
   const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
   const stream = new Response(journalStream(p, { ...direct, idleMs: 800, busRoot: root })).text();
   await sleep(100);
-  await append(root, "worker-a", rec({ i: "S4", f: "chief-x", r: "worker-a", t: Date.now() })); // arrives while the stream is open
+  await append(root, "worker-a", rec({ i: "S4", f: "chief-x", r: "worker-a", t: Date.now() }));
   const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
   expect(paths).toContain("/bus/msgs/S1");
   expect(paths).toContain("/bus/msgs/S1/acked");
@@ -682,8 +661,6 @@ test("the stream merges only the bus events of the run's own session", async () 
   expect(paths.filter((x) => x.includes("S2"))).toEqual([]);
 });
 
-// a new agent-name mid-stream is a new bus identity: its earlier (older-timestamped) messages arrive, the old
-// name's messages stop
 test("a session rename mid-stream restarts the bus merge for the new name", async () => {
   const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
   const h = home();
@@ -691,20 +668,19 @@ test("a session rename mid-stream restarts the bus merge for the new name", asyn
   const t = Date.now() - 5000;
   const rec = (o: Record<string, unknown>) => ({ t, b: "x", c: 0, ...o });
   await append(root, "worker-a", rec({ i: "R1", f: "chief-x", r: "worker-a", t: t + 10 }));
-  await append(root, "worker-c", rec({ i: "R2", f: "chief-x", r: "worker-c", t: t + 1 })); // older than R1
+  await append(root, "worker-c", rec({ i: "R2", f: "chief-x", r: "worker-c", t: t + 1 }));
   const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
   const stream = new Response(journalStream(p, { ...direct, idleMs: 800, busRoot: root })).text();
   await sleep(150);
   appendFileSync(p, JSON.stringify({ type: "agent-name", agentName: "worker-c", sessionId: RUN }) + "\n");
   await sleep(100);
-  writeFileSync(join(root, "ack", "worker-a.jsonl"), JSON.stringify({ i: "R1", re: "Z", t: Date.now() }) + "\n"); // old name's follow-up
+  writeFileSync(join(root, "ack", "worker-a.jsonl"), JSON.stringify({ i: "R1", re: "Z", t: Date.now() }) + "\n");
   const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
   expect(paths).toContain("/bus/msgs/R1");
   expect(paths).toContain("/bus/msgs/R2");
   expect(paths).not.toContain("/bus/msgs/R1/acked");
 });
 
-// the cursor is the newest timestamp of the batch, whatever the batch's order or size: each message once
 test("a large out-of-order bus batch advances the cursor once, with no re-emission", async () => {
   const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
   const h = home();
@@ -719,7 +695,6 @@ test("a large out-of-order bus batch advances the cursor once, with no re-emissi
   expect(paths.filter((x) => x === "/bus/msgs/B3")).toHaveLength(1);
 });
 
-// the route passes the bus root (XDG_STATE_HOME) to the stream, so the merge is live through server.ts
 test("GET /api/agui/<run> merges the run's bus events through the server", async () => {
   const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
   const h = home();
@@ -781,7 +756,6 @@ test("a failed bus scan does not let the stream idle-close without the bus event
   expect(paths).toContain("/bus/msgs/W1");
 });
 
-// bus traffic is activity: a stream fed only by bus messages stays open past idleMs while they keep arriving
 test("a stream with only bus traffic does not idle-close", async () => {
   const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
   const h = home();
@@ -796,7 +770,6 @@ test("a stream with only bus traffic does not idle-close", async () => {
   expect(paths).toContain("/bus/msgs/I5");
 });
 
-// a message appended later but stamped older than one already delivered is still delivered
 test("a late-written bus message with an older timestamp is still delivered", async () => {
   const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
   const h = home();

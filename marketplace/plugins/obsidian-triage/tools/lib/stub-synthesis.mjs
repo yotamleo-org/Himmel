@@ -103,9 +103,6 @@ function dedupKey(clip) {
 
 function normAuthor(a) { return String(a || "").trim().toLowerCase(); }
 
-// A topic-tag-grouped stub is only ever a Concept or a Tech subject — never a
-// person note (the `authors` evidence_kind describes a clip's value, not the
-// topic; routing a topic like "Quantization" to 20-Areas/ is a category error).
 const KIND_TARGET = {
   concepts: { folder: "30-Resources/Concepts", template: "Concept", kind: "concepts" },
   tools:    { folder: "30-Resources/Tech",     template: "Tech",    kind: "tools" },
@@ -144,7 +141,6 @@ function mostUsedSpelling(clipCountBySpelling) {
  * @returns {object[]} decisions, deterministically ordered by concept key.
  */
 export function planStubs(clips, matchExisting) {
-  // Stable input order.
   const sorted = [...clips].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 
   const byKey = new Map();
@@ -162,10 +158,9 @@ export function planStubs(clips, matchExisting) {
   const decisions = [];
   for (const key of [...byKey.keys()].sort()) {
     const { forms, group } = byKey.get(key);
-    if (group.length < 2) continue; // need >=2 raw clips even before dedup
+    if (group.length < 2) continue;
     const tag = mostUsedSpelling(forms);
 
-    // (a) canonical-URL dedup — keep one representative per dedup key.
     const repByKey = new Map();
     for (const clip of group) {
       const k = dedupKey(clip);
@@ -184,7 +179,6 @@ export function planStubs(clips, matchExisting) {
       continue;
     }
 
-    // (b) >=2 distinct domains OR >=2 distinct authors.
     const domains = new Set(contributors.map((c) => domainOf(c.canonicalUrl)).filter(Boolean));
     const authors = new Set(contributors.map((c) => normAuthor(c.author)).filter(Boolean));
     if (domains.size < 2 && authors.size < 2) {
@@ -221,18 +215,12 @@ export function planStubs(clips, matchExisting) {
     });
   }
 
-  // Collapse decisions that resolve to the SAME subject page (distinct tags can
-  // title-case to one name — `context-windows` vs `context windows`). Without
-  // this, two `create`s would overwrite one page (losing the first's Evidence)
-  // and write two ledger entries → a stranded, unrevertable `promoted_to:`
-  // stamp. Merge contributors so the surviving page lists all of them, every
-  // contributor is stamped, and exactly one ledger entry records the page.
   return mergeBySubject(decisions);
 }
 
 function mergeBySubject(decisions) {
   const skips = [];
-  const bySubject = new Map(); // `${folder}/${name}` -> merged decision
+  const bySubject = new Map();
   for (const d of decisions) {
     if (d.action === "skip") { skips.push(d); continue; }
     const key = `${d.target.folder}/${d.subjectName}`;
@@ -248,7 +236,6 @@ function mergeBySubject(decisions) {
     m.conceptKey = `${m.conceptKey}+${d.conceptKey}`;
     if (d.action === "densify") { m.action = "densify"; m.existingPath = d.existingPath; }
   }
-  // Re-sort merged contributors by rel for a stable Evidence order, keeping ids aligned.
   for (const m of bySubject.values()) {
     const order = m.contributors.map((rel, i) => ({ rel, id: m.contributorIds[i] }))
       .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));

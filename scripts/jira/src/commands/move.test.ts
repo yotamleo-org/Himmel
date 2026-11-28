@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-vi.mock('../client.js', () => ({ request: vi.fn(), projectKey: () => 'HIMMEL' }));
+vi.mock('../client.js', () => ({ request: vi.fn(), projectKey: () => 'ACME' }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import {
@@ -39,8 +39,6 @@ describe('safeContent', () => {
   });
 
   it('returns [] when content is not an array (malformed legacy ADF)', () => {
-    // Legacy issues sometimes carry a stringified description that survived
-    // earlier migrations. The shape is malformed for our purposes.
     expect(safeContent({ content: 'some legacy text' } as { content: unknown })).toEqual([]);
   });
 
@@ -62,14 +60,14 @@ describe('prependSupersedesNote', () => {
         },
       ],
     };
-    const result = prependSupersedesNote('HIMMEL-180', original, fixedNow);
+    const result = prependSupersedesNote('ACME-180', original, fixedNow);
     expect(result.type).toBe('doc');
     expect(result.version).toBe(1);
     expect(result.content).toHaveLength(2);
     const note = result.content[0];
     expect(note.type).toBe('paragraph');
     expect((note.content?.[0] as { text: string }).text).toBe(
-      'Originally filed as HIMMEL-180 — moved 2026-05-27 via jira move.',
+      'Originally filed as ACME-180 — moved 2026-05-27 via jira move.',
     );
     expect((note.content?.[0] as { marks: Array<{ type: string }> }).marks).toEqual([
       { type: 'em' },
@@ -78,15 +76,15 @@ describe('prependSupersedesNote', () => {
   });
 
   it('handles null source description', () => {
-    const result = prependSupersedesNote('HIMMEL-180', null, fixedNow);
+    const result = prependSupersedesNote('ACME-180', null, fixedNow);
     expect(result.content).toHaveLength(1);
     expect((result.content[0].content?.[0] as { text: string }).text).toBe(
-      'Originally filed as HIMMEL-180 — moved 2026-05-27 via jira move.',
+      'Originally filed as ACME-180 — moved 2026-05-27 via jira move.',
     );
   });
 
   it('handles undefined source description', () => {
-    const result = prependSupersedesNote('HIMMEL-180', undefined, fixedNow);
+    const result = prependSupersedesNote('ACME-180', undefined, fixedNow);
     expect(result.content).toHaveLength(1);
   });
 
@@ -117,25 +115,23 @@ describe('prependSupersedesNote', () => {
         },
       ],
     };
-    const result = prependSupersedesNote('HIMMEL-180', original, fixedNow);
-    expect(result.content).toHaveLength(4); // note + 3 originals
+    const result = prependSupersedesNote('ACME-180', original, fixedNow);
+    expect(result.content).toHaveLength(4);
     expect(result.content[1].type).toBe('codeBlock');
     expect(result.content[2].type).toBe('panel');
     expect(result.content[3].type).toBe('heading');
   });
 
   it('falls back to safe doc when source description has malformed content (non-array)', () => {
-    // Cast through unknown to simulate a legacy/malformed shape that escaped
-    // the type system in the wild.
     const malformed = {
       type: 'doc',
       version: 1,
       content: 'string content from a legacy migration',
     } as unknown as AdfDoc;
-    const result = prependSupersedesNote('HIMMEL-180', malformed, fixedNow);
-    expect(result.content).toHaveLength(1); // only the note; bad content dropped
+    const result = prependSupersedesNote('ACME-180', malformed, fixedNow);
+    expect(result.content).toHaveLength(1);
     expect((result.content[0].content?.[0] as { text: string }).text).toContain(
-      'Originally filed as HIMMEL-180',
+      'Originally filed as ACME-180',
     );
   });
 });
@@ -188,7 +184,7 @@ describe('wrapMovedComment', () => {
       body: { type: 'doc', version: 1, content: null },
     } as unknown as JiraComment;
     const wrapped = wrapMovedComment(comment);
-    expect(wrapped.content).toHaveLength(1); // only the prefix; bad content dropped
+    expect(wrapped.content).toHaveLength(1);
   });
 });
 
@@ -239,8 +235,8 @@ describe('jira move into a version, for operator work', () => {
     register(p);
     await p.parseAsync(['node', 'jira', ...argv]);
   };
-  const move = (...a: string[]) => cli(registerMove, ['move', 'HIMMEL-2', '--to-project', 'HIMMEL', '--labels', 'operator-directed',
-    '--sector', 'Ship loop', '--parent', 'HIMMEL-9', '--proposed-version', 'v1.1.3', ...a]);
+  const move = (...a: string[]) => cli(registerMove, ['move', 'ACME-2', '--to-project', 'ACME', '--labels', 'operator-directed',
+    '--sector', 'Ship loop', '--parent', 'ACME-9', '--proposed-version', 'v1.1.3', ...a]);
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'move-gate-'));
@@ -261,13 +257,13 @@ describe('jira move into a version, for operator work', () => {
       if (method === 'GET' && path.startsWith('/project/') && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/project/')) return {};
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-2?fields=summary')) {
+      if (method === 'GET' && path.startsWith('/issue/ACME-2?fields=summary')) {
         return { fields: { summary: 'the console loses a worker', issuetype: { name: 'Task' }, description: markdownToAdf(PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled')) } };
       }
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-2/comment')) return { comments: [] };
+      if (method === 'GET' && path.startsWith('/issue/ACME-2/comment')) return { comments: [] };
       if (method === 'GET' && path.includes('/transitions')) return { transitions: [{ id: '31', name: 'Done' }] };
       if (method === 'GET' && path.includes('fields=status')) return { fields: { status: { name: 'Done' } } };
-      if (method === 'POST' && path === '/issue') return { key: 'HIMMEL-78' };
+      if (method === 'POST' && path === '/issue') return { key: 'ACME-78' };
       return {};
     }) as never);
   });
@@ -284,16 +280,16 @@ describe('jira move into a version, for operator work', () => {
   it('an operator-directed move --proposed-version is filed into current by the rules with a filed row, and queues no INTAKE', async () => {
     await move();
     expect(posted()).toBe(true);
-    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'HIMMEL-78', version: 'v1.1.3', ground: 'rules:operator-ask:label' });
+    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'ACME-78', version: 'v1.1.3', ground: 'rules:operator-ask:label' });
     expect(operatorDecisions()).toEqual([]);
   });
 
   it('10944 R7 a move whose target the dispatcher reads no scope from is refused and the source is untouched', async () => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
-    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=ACME\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
-    const stub = makeNdStub({ lines: ['GATE HIMMEL-0 no-scope: x'], exit: 1 });
+    const stub = makeNdStub({ lines: ['GATE ACME-0 no-scope: x'], exit: 1 });
     vi.stubEnv('JIRA_READINESS_CHECK', stub.path);
     await expect(move()).rejects.toThrow(/^exit /);
     expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n'))
@@ -309,6 +305,6 @@ describe('jira move into a version, for operator work', () => {
     expect(posted()).toBe(true);
     const [record] = operatorDecisions();
     expect(record).toMatchObject({ op: 'add', to_v: 'v1.1.3', id: expect.stringMatching(/^O-R1-\d{4}$/) });
-    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'HIMMEL-78', version: 'v1.1.3', ruling: record!.id });
+    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'ACME-78', version: 'v1.1.3', ruling: record!.id });
   });
 });

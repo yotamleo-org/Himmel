@@ -38,12 +38,11 @@ gate_vars="${1:-}"; shift || true
 opted=0
 # shellcheck disable=SC2086  # deliberate word-split: gate_vars is a space list of NAMES
 for _v in $gate_vars; do
-    _val="${!_v:-}"   # bash indirect expansion (3.2-safe); no eval on the name
+    _val="${!_v:-}"
     if [ -n "$_val" ] && [ "$_val" != "0" ]; then opted=1; break; fi
 done
 
 if [ "$opted" != 1 ]; then
-    # Not opted in: do NOT spawn bun. Exit clean so no process is held.
     exit 0
 fi
 

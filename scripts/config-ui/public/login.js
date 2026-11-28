@@ -19,6 +19,6 @@ form.addEventListener("submit", async (e) => {
   if (r.ok) { location.replace(next); return; }
   if (r.status === 429) { status.textContent = `Too many failed logins. Retry in ${r.headers.get("retry-after")} s.`; return; }
   let why = "";
-  try { why = (await r.json()).error || ""; } catch (_) { /* status only */ }
+  try { why = (await r.json()).error || ""; } catch (_) { }
   status.textContent = why || `The server answered ${r.status}.`;
 });

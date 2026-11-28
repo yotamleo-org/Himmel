@@ -12,7 +12,7 @@ import { stubKeyring } from "./keyring-stub";
 const TOKEN = "t".repeat(64);
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const CHIEF = "HIMMEL-nextleg-2026-10-16BE-roadmap-chief";
-const WORKER = "HIMMEL-5968-N2368-agui-fleet-board-2026-10-16";
+const WORKER = "ACME-5968-N2368-agui-fleet-board-2026-10-16";
 const NONCE = "BE-N2368-8eba92e8", LOCK = "cachyos-x8664-pid392282";
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -24,7 +24,6 @@ function boot(readOnly = false) {
   mkdirSync(bucket, { recursive: true });
   writeFileSync(join(bucket, `${CHIEF}.md`), "# console\n");
   writeFileSync(join(bucket, `${WORKER}.md`), `# worker\n- 10:00 LIVE — token ${NONCE} and lock ${LOCK}\n`);
-  // the chief's board file, as board.mjs writes it beside the doc; its bullet still carries a nonce, to prove the route redacts on its own
   writeFileSync(join(bucket, `${CHIEF}.board.json`), JSON.stringify({ schema: "himmel.board/1", console: { name: CHIEF },
     workers: [{ worker: WORKER, timeline: [{ text: `RETASK ${NONCE} lock ${LOCK}` }] }] }));
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, readOnly, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: handovers, HOME: dir } });
@@ -55,7 +54,6 @@ test("board: serves the model of the named console's doc, with no nonce and no l
   expect(text).not.toContain(LOCK);
 });
 
-// A board string can carry a credential (a tail quoting a failure). The value has no token shape: only the literal list masks it.
 test("board: a board file's text is masked with the keyring's secrets too", async () => {
   const dir = mkdtempSync(join(tmpdir(), "agui-board-kr-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -80,7 +78,7 @@ test("brief: a worker doc, token-gated, read-only, redacted, names only", async 
   expect((await get(port, `/api/agui/brief?worker=${WORKER}`, {})).status).toBe(401);
   expect((await get(port, `/api/agui/brief?worker=${WORKER}`, { "X-Himmel-Token": TOKEN }, "POST")).status).toBe(405);
   expect((await get(port, `/api/agui/brief?worker=..%2F..%2Fetc%2Fpasswd`)).status).toBe(400);
-  expect((await get(port, `/api/agui/brief?worker=HIMMEL-0-N1-none`)).status).toBe(404);
+  expect((await get(port, `/api/agui/brief?worker=ACME-0-N1-none`)).status).toBe(404);
   const r = await get(port, `/api/agui/brief?worker=${WORKER}`);
   expect(r.status).toBe(200);
   const t = await r.text();
@@ -99,12 +97,10 @@ test("findDoc: a doc symlinked outside the handover root is null; one that resol
     symlinkSync(join(dir, "secret.md"), join(bucket, "escape.md"));
     symlinkSync(join(bucket, "real.md"), join(bucket, "alias.md"));
     expect(await findDoc(root, "escape")).toBeNull();
-    expect(await findDoc(root, "alias")).toBe(realpathSync(join(bucket, "real.md"))); // the validated target, not the symlink
+    expect(await findDoc(root, "alias")).toBe(realpathSync(join(bucket, "real.md")));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// ---- the chief's sections: the route reads the sidecar through board-section.mjs's readSections ----
-// These rows never spell the sidecar's file name (only board-section.mjs and its tests may, I9): the command writes it, and sidecarOf finds it.
 const chiefDoc = (bucket: string) => join(bucket, `${CHIEF}.md`);
 const seed = (bucket: string, id = "next-up", body = "ship the route") => applySection(chiefDoc(bucket), { kind: "set", id, title: "Next up", body });
 const sidecarOf = (bucket: string) => join(bucket, readdirSync(bucket).find((f) => f.startsWith(CHIEF) && f.includes(".sections") && !f.includes(".tmp"))!);
@@ -116,7 +112,7 @@ test("sections: a sidecar beside the doc comes back under sections, in the store
   await applySection(chiefDoc(bucket), { kind: "set", id: "a-first", title: "First", body: "one", order: 1 });
   const { r, b } = await board(port);
   expect(r.status).toBe(200);
-  expect(b.schema).toBe("himmel.board/1"); // the board itself is still served
+  expect(b.schema).toBe("himmel.board/1");
   expect(b.sections.map((s: { id: string }) => s.id)).toEqual(["a-first", "b-second"]);
   expect(b.sections[0]).toMatchObject({ id: "a-first", title: "First", body: "one", tone: "info", order: 1 });
   expect(b.sections_error).toBeUndefined();
@@ -209,7 +205,6 @@ test("sections: a chief with no board file (503) still carries the sections that
   expect(b.sections.map((x: { id: string }) => x.id)).toEqual(["next-up"]);
 });
 
-// The route serves only a board file that exists. RED control (pre-fix server): the missing file ran the boardScript stub, which left the marker.
 test("board: with no board file the route answers no-board and never runs a build", async () => {
   const dir = mkdtempSync(join(tmpdir(), "agui-board-nofile-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

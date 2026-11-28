@@ -15,7 +15,6 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; 
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/empty-sector-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
-# The stub records its arguments and prints $STUB_ROWS, or fails when $STUB_FAIL is set.
 cat > "$WORK/stub.js" <<'JS'
 const fs = require('fs');
 fs.writeFileSync(process.env.STUB_ARGS, process.argv.slice(2).join('\n'));
@@ -24,12 +23,12 @@ if (process.env.STUB_ROWS) console.log(process.env.STUB_ROWS);
 JS
 unset STUB_FAIL STUB_ROWS
 export JIRA_CLI="$WORK/stub.js" STUB_ARGS="$WORK/args" JIRA_PROJECT_KEY=HIMMEL
-rows=$'HIMMEL-1\tTask\tTo Do\tone\nHIMMEL-2\tBug\tIn Progress\ttwo'
+rows=$'ACME-1\tTask\tTo Do\tone\nACME-2\tBug\tIn Progress\ttwo'
 
 out="$(STUB_ROWS="$rows" bash "$SUT" 2>&1)"; rc=$?
 check "rows -> exit 1" 1 "$rc"
-has "rows -> first ticket listed" "$out" "HIMMEL-1"
-has "rows -> second ticket listed" "$out" "HIMMEL-2"
+has "rows -> first ticket listed" "$out" "ACME-1"
+has "rows -> second ticket listed" "$out" "ACME-2"
 has "rows -> count line" "$out" "# empty-sector open=2"
 args="$(cat "$WORK/args")"
 has "query -> open tickets only" "$args" "statusCategory != Done"

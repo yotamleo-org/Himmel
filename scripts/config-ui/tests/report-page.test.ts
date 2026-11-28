@@ -55,7 +55,7 @@ test("the Shift page route names its next cut from the saved cut times, not the 
   const docDir = join(handover, "yotamleo", "himmel"), docPath = join(docDir, `${name}.md`);
   mkdirSync(docDir, { recursive: true });
   writeFileSync(docPath, `# X — CHIEF (x)\n\n## Results\n- ${p2(at.getHours())}:${p2(at.getMinutes())} LIVE — up\n`);
-  writeFileSync(join(docDir, `${name}.board.json`), JSON.stringify({ workers: [], needs_you: [] })); // the chief's board file: an empty board, so the page has no missing-board note
+  writeFileSync(join(docDir, `${name}.board.json`), JSON.stringify({ workers: [], needs_you: [] }));
   const lock = join(handover, ".locks", "queue", `yotamleo__himmel__${name}.lock`);
   mkdirSync(lock, { recursive: true });
   writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: docPath, heartbeat: new Date().toISOString() }));
@@ -125,7 +125,7 @@ test("so far lists the shifts closed today, straight from shifts.jsonl", async (
 test("the reports list passes a stored shift name through the redactor like the other routes", async () => {
   seed();
   const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const secret = "q7Zx".repeat(10); // a 40-character letter-and-digit run, which the redactor reads as a secret
+  const secret = "q7Zx".repeat(10);
   const row = { id: `${today}T08:00+00:00`, name: secret, opened: `${today}T00:30+00:00`, closed: `${today}T08:00+00:00`, why: "cut", zone: "+00:00", minutes: 450, chiefs: [], carried: [] };
   writeFileSync(join(handover, "shifts.jsonl"), JSON.stringify(row) + "\n");
   const port = boot();
@@ -140,7 +140,6 @@ test("with report_day utc a close at 00:10+01:00 is the previous UTC day, and an
   writeFileSync(join(handover, "morning-report-2026-10-27.md"), "# Morning Report\n");
   const today = new Date().toISOString().slice(0, 10);
   const row = (id: string, closed: string) => JSON.stringify({ id, name: "night", opened: closed, closed, why: "cut", zone: "+01:00", minutes: 1, chiefs: [], carried: [] });
-  // 00:10+01:00 on the date `today` is 23:10Z the day before, so it is not a close of the UTC day `today`
   writeFileSync(join(handover, "shifts.jsonl"), row("a", `${today}T00:10:00+01:00`) + "\n");
   const port = boot();
   expect((await post(port, { ...GOOD, report_day: "utc" })).status).toBe(200);
@@ -232,10 +231,9 @@ test("a newest report older than 36 hours warns that the cadence has not run", (
   expect(renderReport(LIST, { state: "none", day: "2026-10-25" }, ui)).not.toContain("No report since");
 });
 
-// the five tiles sit on one line and read their figures after the Commits and Done headings
 const NEW_HEADINGS = GEN.replace("## 💸 Spend per shift", [
-  "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | HIMMEL-1 | x |", "", "### Commits (5 on Tue 27 Oct)", "", "```", "abc x", "```", "",
-  "### Moved to Done on Tue 27 Oct (2)", "", "- HIMMEL-2 y", "", "## 🧯 Failure review", "", "Digest window (its own 24 h, not the report day): a to b", "",
+  "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | ACME-1 | x |", "", "### Commits (5 on Tue 27 Oct)", "", "```", "abc x", "```", "",
+  "### Moved to Done on Tue 27 Oct (2)", "", "- ACME-2 y", "", "## 🧯 Failure review", "", "Digest window (its own 24 h, not the report day): a to b", "",
   "| Class | Kind | Rows | Workers | New or recurring | Route |", "|---|---|---|---|---|---|", "| tool/x | tool | 9 | 3 | new | none |", "",
   "## 💸 Spend per shift"].join("\n"));
 

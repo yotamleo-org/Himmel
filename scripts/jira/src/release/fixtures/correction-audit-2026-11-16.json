@@ -3,12 +3,12 @@
   "scratch_map": "the scratch release R1 stands for v1.1.3 as v1 and for v1.1.4 as v2",
   "decision": "981",
   "mismatch_before_correction": [
-    "HIMMEL-10088", "HIMMEL-10193", "HIMMEL-10194", "HIMMEL-8020", "HIMMEL-8474", "HIMMEL-9080", "HIMMEL-9228", "HIMMEL-9229", "HIMMEL-9246", "HIMMEL-9556",
-    "HIMMEL-9560", "HIMMEL-9564", "HIMMEL-9597", "HIMMEL-9725", "HIMMEL-9840", "HIMMEL-9844", "HIMMEL-9849", "HIMMEL-9856", "HIMMEL-9916", "HIMMEL-9917"
+    "ACME-10088", "ACME-10193", "ACME-10194", "ACME-8020", "ACME-8474", "ACME-9080", "ACME-9228", "ACME-9229", "ACME-9246", "ACME-9556",
+    "ACME-9560", "ACME-9564", "ACME-9597", "ACME-9725", "ACME-9840", "ACME-9844", "ACME-9849", "ACME-9856", "ACME-9916", "ACME-9917"
   ],
-  "later_version_move": "HIMMEL-8474",
-  "recovery_keys": ["HIMMEL-10219", "HIMMEL-10261", "HIMMEL-9953", "HIMMEL-9932", "HIMMEL-8139", "HIMMEL-10227", "HIMMEL-10228", "HIMMEL-10229", "HIMMEL-10231"],
-  "required_by": { "HIMMEL-9953": "HIMMEL-9914", "HIMMEL-9932": "HIMMEL-9915" },
-  "old_work_approval_case": { "key": "HIMMEL-10208", "approval_record": "O-v1.1.3-0518", "returned": "REQ approved:O-v1.1.3-0518", "ticket": "HIMMEL-9818" },
-  "selected_rm_defects": ["HIMMEL-9818", "HIMMEL-8731", "HIMMEL-8674"]
+  "later_version_move": "ACME-8474",
+  "recovery_keys": ["ACME-10219", "ACME-10261", "ACME-9953", "ACME-9932", "ACME-8139", "ACME-10227", "ACME-10228", "ACME-10229", "ACME-10231"],
+  "required_by": { "ACME-9953": "ACME-9914", "ACME-9932": "ACME-9915" },
+  "old_work_approval_case": { "key": "ACME-10208", "approval_record": "O-v1.1.3-0518", "returned": "REQ approved:O-v1.1.3-0518", "ticket": "ACME-9818" },
+  "selected_rm_defects": ["ACME-9818", "ACME-8731", "ACME-8674"]
 }

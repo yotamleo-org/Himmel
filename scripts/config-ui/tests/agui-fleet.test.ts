@@ -34,7 +34,6 @@ test("token-gated and read-only: no token is 401, POST is 405", async () => {
 
 test("3 live sessions and 1 wrapped: roles, tickets, PR, state, activity, subagents, failures", async () => {
   const { port, dir, home } = boot();
-  // a chief is running only while its queue lock is held
   const root = join(dir, "handover");
   const doc = join(root, "yotam", "himmel", `${FLEET.console.name}.md`);
   writeFileSync(doc, "# console\n## Results\n- 09:00 LIVE — lock `fixture-lock`\n");
@@ -50,14 +49,13 @@ test("3 live sessions and 1 wrapped: roles, tickets, PR, state, activity, subage
   expect(typeof c.activity.at).toBe("number");
 
   const l = by[FLEET.worker.name];
-  expect(l).toMatchObject({ run: FLEET.worker.run, role: "worker", state: "running", ticket: "HIMMEL-901", pr: 1901, failures: 1, model: "opus" });
+  expect(l).toMatchObject({ run: FLEET.worker.run, role: "worker", state: "running", ticket: "ACME-901", pr: 1901, failures: 1, model: "opus" });
   expect(l.subagents).toEqual({ total: 1, running: 1 });
-  expect(l.activity).toMatchObject({ tool: "Grep" }); // the newest call is the subagent's
+  expect(l.activity).toMatchObject({ tool: "Grep" });
 
   expect(by[FLEET.idle.name]).toMatchObject({ role: "interactive", state: "idle", subagents: { total: 0, running: 0 }, failures: 0 });
 
-  // A wrapped worker is wrapped whatever its process says, never running.
-  expect(by[FLEET.wrapped.name]).toMatchObject({ role: "worker", state: "wrapped", ticket: "HIMMEL-903" });
+  expect(by[FLEET.wrapped.name]).toMatchObject({ role: "worker", state: "wrapped", ticket: "ACME-903" });
 });
 
 test("a session waiting on its background shell is waiting, not idle or running", async () => {
@@ -74,8 +72,6 @@ test("a session waiting on its background shell is waiting, not idle or running"
   expect(filterCount([row], { ...NO_FILTERS, states: ["running"] })).toBe(0);
 });
 
-// a row carries its doc's last marker, the doc's last write and its PR's URL; the fleet carries the
-// shell-tool wrappers tick reports as orphans (orphan-loops.sh --list), and null when that inventory failed.
 test("marker, lastSeenAt and prUrl per row; process orphans for the fleet", async () => {
   const { port, dir } = boot();
   writeFileSync(join(dir, "orphan-loops.sh"), `#!/bin/sh\n[ "$1" = --list ] || exit 2\nprintf 'pid=4242 owner=orphan age=95m\\nnot a row\\npid=4243 owner=${FLEET.wrapped.name} age=31m\\n'\n`);
@@ -91,8 +87,6 @@ test("marker, lastSeenAt and prUrl per row; process orphans for the fleet", asyn
   expect((await (await fleet(port)).json()).processOrphans).toBeNull();
 });
 
-// a worker row carries worker_description (worker-identity.sh) beside its unchanged label: the doc's
-// description field, else the H1 (the whole stem-like title here); a session with no doc has none. TRACKER/FORGE pinned off so no row reaches Jira or GitHub.
 test("a worker row carries its description and its name is unchanged; a session with no doc has none", async () => {
   const { port, dir } = boot({ TRACKER: "none", FORGE: "none" });
   const doc = join(dir, "handover", "yotam", "himmel", `${FLEET.worker.name}.md`);
@@ -100,10 +94,9 @@ test("a worker row carries its description and its name is unchanged; a session 
   const by = Object.fromEntries((await (await fleet(port)).json()).sessions.map((s: any) => [s.name, s]));
   expect(by[FLEET.worker.name].description).toBe("Show each worker's description on the fleet page");
   expect(by[FLEET.worker.name].name).toBe(FLEET.worker.name);
-  expect(by[FLEET.wrapped.name].description).toBe(FLEET.wrapped.name); // no field: the H1
+  expect(by[FLEET.wrapped.name].description).toBe(FLEET.wrapped.name);
   expect(by[FLEET.idle.name].description).toBe("");
 
-  // an edited doc re-resolves on its new mtime
   writeFileSync(doc, `---\ndescription: Edited description\n---\n# ${FLEET.worker.name}\n\n## Results\n\n- 09:00 LIVE — started\n`);
   const later = Date.now() / 1000 + 60;
   utimesSync(doc, later, later);
@@ -111,9 +104,6 @@ test("a worker row carries its description and its name is unchanged; a session 
   expect(again[FLEET.worker.name].description).toBe("Edited description");
 });
 
-// a forge that never answers (a gh stub that sleeps) must not hold the page. HIMMEL_FLEET_DESC_TIMEOUT_MS shortens the
-// lookup deadline; each row below goes RED when one guard of the lookup in fleet.ts is removed (listed rows only,
-// the failure cache, the per-request batch, the process-group kill).
 function hangingForge(tag: string) {
   const bin = mkdtempSync(join(tmpdir(), "agui-hang-"));
   const calls = join(bin, "gh-calls");
@@ -228,7 +218,6 @@ test("a quiet main journal with a subagent still writing stays listed", async ()
 });
 
 test("a secret straddling the summary cut is redacted whole, not left as a fragment", async () => {
-  // Not token-shaped, so only the env literal catches it — and only while it is whole.
   const secret = "plainvalue" + "q".repeat(40);
   const s = boot({ FLEET_TEST_SECRET: secret });
   s.append(FLEET.console, { type: "assistant", message: { id: "m-t", role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_t", name: "Bash", input: { command: "x".repeat(100) + secret } }] } });
@@ -345,7 +334,6 @@ test("a free lock with no own wrap line is not live", async () => {
   expect(row).toMatchObject({ lock: "released", live: false, state: "unknown" });
 });
 
-// the doc shape /chief next + action-zero.sh leave: the token sits in a fenced block under step 8, no backticked bullet
 const ACTION_ZERO_DOC = [
   "# EQ — CHIEF", "", "8. **The queue lock on THIS document.** Its release token is:", "", "   ```text", "   fixture-lock", "   ```", "",
   "## Results", "", "- 06:46 EQ ACTION ZERO 06:5x — release-token fixture-lock (lock acquired, doc was free).", "",
@@ -376,8 +364,6 @@ test("a wrapper whose owner is a live worker is a long-lived wait; one under a w
   expect(b.processOrphans.map((p: any) => [p.pid, p.kind])).toEqual([[4242, "orphan"], [4243, "wait"], [4244, "orphan"]]);
 });
 
-// the shape require-quiet-run.sh refuses: the harness runs every call as `<shell> -c "... eval '<command>'"`, so a `pgrep -f <pat>`
-// wait whose <pat> is spelled in that same command matches its own wrapper and never ends; `[w]aited` does not.
 test("a wrapper waiting on a pgrep -f pattern its own command spells is STUCK, live owner or not; a bracketed pattern is not", async () => {
   const { port, dir, env } = boot();
   const wrapper = (pid: number, command: string) => {
@@ -464,14 +450,12 @@ test("a custom config census reads usage and activity from its journal, not the 
   });
 });
 
-// each row's place in the graph and its token usage, from the census's own sources.
 test("graph: the worker hangs under its console, the console names its predecessor, the rest sit under the operator", async () => {
   const { port } = boot();
   const by = Object.fromEntries((await (await fleet(port)).json()).sessions.map((s: any) => [s.name, s]));
   expect(by[FLEET.worker.name]).toMatchObject({ parent: FLEET.console.name, predecessor: null });
   expect(by[FLEET.console.name]).toMatchObject({ parent: null, predecessor: PRIOR_CHIEF });
   expect(by[FLEET.idle.name]).toMatchObject({ parent: null, predecessor: null });
-  // The worker's in-process children: its one subagent, still running.
   expect(by[FLEET.worker.name].agents).toEqual([expect.objectContaining({ state: "running" })]);
   expect(by[FLEET.idle.name].agents).toEqual([]);
 });
@@ -479,22 +463,17 @@ test("graph: the worker hangs under its console, the console names its predecess
 test("usage: summed per API call across the journal and its subagents, filled against the session's own ceiling", async () => {
   const { port } = boot();
   const by = Object.fromEntries((await (await fleet(port)).json()).sessions.map((s: any) => [s.name, s]));
-  // Worker: 2 main calls + 1 subagent call, each 10 in / 100 out / 40000 cache read; --autocompact 200000 on a plain
-  // model, whose real window is 1M (what context-fill.sh divides by): autocompact is where it compacts, not its window.
   expect(by[FLEET.worker.name].usage).toEqual({
     calls: 3, input: 30, output: 300, cacheRead: 120000, cacheCreate: 0, costEq: Math.round(30 + 12000 + 1500),
     resident: 40010, ceiling: 1000000, ceilingFrom: "window", fill: 4,
   });
-  // Chief: --autocompact auto on a [1m] model runs against the 1m window.
   expect(by[FLEET.console.name].usage).toMatchObject({ calls: 1, ceiling: 1000000, ceilingFrom: "window", fill: 4 });
-  // The idle session's journal carries no usage record: not measured, not zero.
   expect(by[FLEET.idle.name].usage).toBeNull();
 });
 
 test("usage: the context percent shown equals context-fill.sh --percent on the same transcript, a subagent's usage left out", async () => {
   const { port, journal, dir } = boot();
   const by = Object.fromEntries((await (await fleet(port)).json()).sessions.map((s: any) => [s.name, s]));
-  // the script's estimate path: a stale snapshot for the transcript (window 1M, as a plain launch reports) plus the transcript's newest turn
   const cfg = join(dir, "claude-config"), env = { PATH: process.env.PATH!, CLAUDE_CONFIG_DIR: cfg, CONTEXT_FILL_TRANSCRIPT: journal(FLEET.worker) };
   const cache = spawnSync("bash", [join(import.meta.dir, "../../context-fill.sh"), "--cache-path"], { env, encoding: "utf8" }).stdout.trim();
   mkdirSync(join(cfg, "plugins", "claude-hud", "context-cache"), { recursive: true });
@@ -502,26 +481,21 @@ test("usage: the context percent shown equals context-fill.sh --percent on the s
   const r = spawnSync("bash", [join(import.meta.dir, "../../context-fill.sh"), "--percent"], { env, encoding: "utf8" });
   expect(r.stdout.trim()).toBe("~4% (est)");
   expect(by[FLEET.worker.name].usage.fill).toBe(Number(/\d+/.exec(r.stdout)![0]));
-  // 40010 resident tokens: the same figure over a 200k ceiling is the 20 % that main showed
   expect(by[FLEET.worker.name].usage.resident).toBe(40010);
 });
 
-// a cloud session has no local process, so its node comes from the chief bucket's cloud-route.jsonl
-// plus the CLOUD-DONE comment on its PR (one batched, cached GitHub read through the stub gh), and its local
-// shepherd worker hangs under it. Its tokens are not measured, never zero.
 test("cloud: each recent CLOUD-OK route is a node under its console, from its PR and CLOUD-DONE comment; its shepherd hangs under it", async () => {
   const { port } = boot({}, { cloud: true });
   const b = await (await fleet(port)).json();
   const by = Object.fromEntries(b.sessions.map((s: any) => [s.name, s]));
-  expect(b.sessions.filter((s: any) => s.role === "cloud").map((s: any) => s.name).sort()).toEqual(["cloud-HIMMEL-905", "cloud-HIMMEL-906", "cloud-HIMMEL-907"]);
-  expect(by["cloud-HIMMEL-905"]).toMatchObject({
-    pid: null, run: null, role: "cloud", model: null, ticket: "HIMMEL-905", pr: 1905, state: "idle",
+  expect(b.sessions.filter((s: any) => s.role === "cloud").map((s: any) => s.name).sort()).toEqual(["cloud-ACME-905", "cloud-ACME-906", "cloud-ACME-907"]);
+  expect(by["cloud-ACME-905"]).toMatchObject({
+    pid: null, run: null, role: "cloud", model: null, ticket: "ACME-905", pr: 1905, state: "idle",
     parent: FLEET.console.name, predecessor: null, agents: [], usage: null, cloud: { url: CLOUD.url, phase: "done" },
   });
-  expect(by["cloud-HIMMEL-906"]).toMatchObject({ pr: null, state: "running", parent: FLEET.console.name, cloud: { url: null, phase: "working" } });
-  expect(by["cloud-HIMMEL-907"]).toMatchObject({ pr: 1907, state: "wrapped", cloud: { phase: "merged" } });
-  // The shepherd's brief names the chief; as the cloud session's local shepherd it hangs under the cloud node.
-  expect(by[CLOUD.shepherd.name]).toMatchObject({ role: "worker", ticket: "HIMMEL-905", parent: "cloud-HIMMEL-905", cloud: null });
+  expect(by["cloud-ACME-906"]).toMatchObject({ pr: null, state: "running", parent: FLEET.console.name, cloud: { url: null, phase: "working" } });
+  expect(by["cloud-ACME-907"]).toMatchObject({ pr: 1907, state: "wrapped", cloud: { phase: "merged" } });
+  expect(by[CLOUD.shepherd.name]).toMatchObject({ role: "worker", ticket: "ACME-905", parent: "cloud-ACME-905", cloud: null });
   expect(by[FLEET.worker.name]).toMatchObject({ parent: FLEET.console.name, cloud: null });
 });
 
@@ -530,7 +504,7 @@ test("a live shepherd whose journal is old remains attached to its cloud session
   const old = (Date.now() - 2 * 60 * 60 * 1000) / 1000;
   utimesSync(s.journal(CLOUD.shepherd), old, old);
   const b = await (await fleet(s.port)).json();
-  expect(b.sessions.find((r: any) => r.name === CLOUD.shepherd.name)).toMatchObject({ live: true, parent: "cloud-HIMMEL-905" });
+  expect(b.sessions.find((r: any) => r.name === CLOUD.shepherd.name)).toMatchObject({ live: true, parent: "cloud-ACME-905" });
 });
 
 test("cloud: GitHub is read once per cache window, in one batched query naming only the routed tickets", async () => {
@@ -540,8 +514,8 @@ test("cloud: GitHub is read once per cache window, in one batched query naming o
   const calls = readFileSync(s.gh.calls, "utf8").trim().split("\n");
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatch(/^api graphql /);
-  for (const t of ["HIMMEL-905", "HIMMEL-906", "HIMMEL-907"]) expect(calls[0]).toContain(t);
-  for (const t of ["HIMMEL-908", "HIMMEL-909", "HIMMEL-910"]) expect(calls[0]).not.toContain(t);
+  for (const t of ["ACME-905", "ACME-906", "ACME-907"]) expect(calls[0]).toContain(t);
+  for (const t of ["ACME-908", "ACME-909", "ACME-910"]) expect(calls[0]).not.toContain(t);
 });
 
 test("cloud: a failed GitHub read degrades every cloud node to unknown and still serves the fleet", async () => {
@@ -554,7 +528,7 @@ test("cloud: a failed GitHub read degrades every cloud node to unknown and still
   const cloud = b.sessions.filter((x: any) => x.role === "cloud");
   expect(cloud).toHaveLength(3);
   for (const c of cloud) expect(c).toMatchObject({ pr: null, state: "unknown", usage: null, cloud: { url: null, phase: "unknown" } });
-  expect(b.sessions.find((x: any) => x.name === CLOUD.shepherd.name).parent).toBe("cloud-HIMMEL-905");
+  expect(b.sessions.find((x: any) => x.name === CLOUD.shepherd.name).parent).toBe("cloud-ACME-905");
 });
 
 test("cloud: no routed cloud ticket, no GitHub read", async () => {

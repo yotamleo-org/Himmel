@@ -40,11 +40,6 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
-# Serialize installs against the shared node_modules tree (single-writer): two
-# runbooks (or parallel harvests) hitting a fresh plugin-cache could both see the
-# missing marker and npm-install the same tree at once. Atomic mkdir lock (flock
-# is absent under Git Bash); bounded wait that re-checks the marker so a waiter
-# whose peer finishes the install exits success without a redundant install.
 LOCK_DIR="$TOOLS_DIR/.ensure-deps.lock"
 _locked=0
 _waited=0
@@ -55,7 +50,6 @@ while [ "$_waited" -lt 120 ]; do
     trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
     break
   fi
-  # A peer holds the lock; if it already finished the install, we are done.
   if [ -f "$MARKER" ]; then exit 0; fi
   sleep 1
   _waited=$((_waited + 1))
@@ -66,14 +60,8 @@ if [ "$_locked" -ne 1 ]; then
   echo "    rmdir \"$LOCK_DIR\"" >&2
   exit 1
 fi
-# Re-check AFTER locking: a peer may have completed the install while we waited.
 if [ -f "$MARKER" ]; then exit 0; fi
 
-# PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1: package.json also depends on
-# playwright (used by the playwright-crawl-youtube.mjs
-# tool), whose postinstall otherwise fetches hundreds of MB of browser
-# binaries. The js-yaml-importing tools this preflight exists for
-# (fxtwitter-enrich.mjs etc.) are explicitly browser-free.
 if ! ( cd "$TOOLS_DIR" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund ); then
   echo "ensure-deps: FAILED - npm install did not complete in $TOOLS_DIR." >&2
   echo "  Remediation: check network/npm-registry access, then retry:" >&2

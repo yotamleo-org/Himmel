@@ -10,26 +10,21 @@ import { startServer } from "../server";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
-const NOW = Date.parse("2026-11-01T09:30:00Z"); // the window is 25 Oct 00:00 to 1 Nov 00:00 UTC
+const NOW = Date.parse("2026-11-01T09:30:00Z");
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 type Ev = { ts: string; event: string; key: string; pr?: string };
 const ev = (event: string, key: string, ts: string, pr = ""): Ev => ({ ts, event, key, pr });
 const EVENTS: Ev[] = [
-  // A: LIVE 10:00, PR 10:20, CI 10:21, merge 11:21, WRAPPED 11:22
   ev("live", "HIMMEL-1", "2026-10-26T10:00:00Z"), ev("pr-open", "HIMMEL-1", "2026-10-26T10:20:00Z", "11"),
   ev("ci-start", "HIMMEL-1", "2026-10-26T10:21:00Z", "11"), ev("ci-start", "HIMMEL-1", "2026-10-26T10:50:00Z", "11"),
   ev("merge", "HIMMEL-1", "2026-10-26T11:21:00Z", "11"), ev("wrapped", "HIMMEL-1", "2026-10-26T11:22:00Z"),
-  // B: build 40 min, check 2 h, wrap 2 min
   ev("live", "HIMMEL-2", "2026-10-27T08:00:00Z"), ev("pr-open", "HIMMEL-2", "2026-10-27T08:40:00Z", "12"),
   ev("ci-start", "HIMMEL-2", "2026-10-27T08:41:00Z", "12"), ev("merge", "HIMMEL-2", "2026-10-27T10:41:00Z", "12"),
   ev("wrapped", "HIMMEL-2", "2026-10-27T10:43:00Z"),
-  // C: build took 30 h (a parked ticket), never merged
   ev("live", "HIMMEL-3", "2026-10-28T00:00:00Z"), ev("pr-open", "HIMMEL-3", "2026-10-29T06:00:00Z", "13"),
-  // D: entered Build before the window: not counted
   ev("live", "HIMMEL-4", "2026-10-20T00:00:00Z"), ev("pr-open", "HIMMEL-4", "2026-10-20T00:10:00Z", "14"),
-  // E: today, after the window closed: not counted
   ev("live", "HIMMEL-5", "2026-11-01T01:00:00Z"),
 ];
 
@@ -52,14 +47,11 @@ function fixture(events: Ev[] = EVENTS, rounds: Record<string, [number, string]>
 const phase = (s: ReturnType<typeof readPhaseStats>, id: string) => s.phases.find((p) => p.id === id)!;
 
 test("phase-stats: a merge row written before the merge call, or retired by a not-merged row, is not the merge", () => {
-  // one ticket: CI starts 08:00, the row written before the merge call lands 08:10, the real merge 09:00
   const row = (ts: string, extra: Record<string, string> = {}): Ev => ({ ...ev("merge", "HIMMEL-7", ts, "7"), ...extra } as Ev);
   const ci = ev("ci-start", "HIMMEL-7", "2026-10-27T08:00:00Z", "7");
   const pre = row("2026-10-27T08:10:00Z", { stage: "pre-merge", result: "pending" });
   const check = (events: Ev[]) => { const f = fixture(events); return phase(readPhaseStats(f.env, f.roundsDir, NOW), "check"); };
-  // the merge row GitHub confirmed ends the phase at 60 min; the pre-merge row before it does not end it at 10
   expect(check([ci, pre, row("2026-10-27T09:00:00Z", { stage: "pre-jira", result: "pending" })]).median).toBe(60);
-  // a PR that never merged: the pre-merge row and the row that retires it end nothing
   expect(check([ci, pre, row("2026-10-27T08:11:00Z", { result: "not-merged", stage: "merge-failed" })]).n).toBe(0);
 });
 
@@ -86,22 +78,18 @@ test("phase-stats: Build runs from LIVE to the PR opening, counted when the tick
 test("phase-stats: each phase carries its spread as buckets, and where the 8-in-10 line falls (the Eval tab's Distributions)", () => {
   const { env, roundsDir } = fixture(EVENTS, { "feat/himmel-1-a": [1, "2026-10-26"], "feat/himmel-2-b": [3, "2026-10-27"], "fix/himmel-3-c": [6, "2026-10-29"] });
   const s = readPhaseStats(env, roundsDir, NOW);
-  // Build took 20 min, 40 min and 30 h: the 10-30, 30-60 and 4 h+ buckets; the 8-in-10 line (about 18 h) is in 4 h+
   expect(phase(s, "build").hist.map((b) => [b.label, b.n])).toEqual([["<10m", 0], ["10-30m", 1], ["30-60m", 1], ["1-2h", 0], ["2-4h", 0], ["4h+", 1]]);
   expect(phase(s, "build").hiFrom).toBe(5);
-  // Review: rounds 1, 3 and 6; red from 3 rounds on
   expect(phase(s, "review").hist.map((b) => [b.label, b.n])).toEqual([["1", 1], ["2", 0], ["3", 1], ["4+", 1]]);
   expect(phase(s, "review").hiFrom).toBe(2);
   for (const id of ["start", "plan", "assign"]) expect(phase(s, id).hist).toEqual([]);
 });
 
 test("phase-stats: a tight phase is not drawn as slow tail: the first bucket stays plain when the 8-in-10 line is inside it", () => {
-  // Merge and wrap up took 1, 2, 1 and 3 min: the 8-in-10 line (about 2.4 min) is in "<10m", as the mockup's Merge figure
   const wrap = (key: string, day: string, min: number) => [ev("merge", key, `${day}T10:00:00Z`, "1"), ev("wrapped", key, `${day}T10:0${min}:00Z`)];
   const tight = readPhaseStats(fixture([...wrap("HIMMEL-1", "2026-10-26", 1), ...wrap("HIMMEL-2", "2026-10-27", 2), ...wrap("HIMMEL-3", "2026-10-28", 1), ...wrap("HIMMEL-4", "2026-10-29", 3)]).env, fixture().roundsDir, NOW);
   expect(phase(tight, "merge").hist.map((b) => b.n)).toEqual([4, 0, 0, 0, 0, 0]);
   expect(phase(tight, "merge").hiFrom).toBe(1);
-  // one row of 5 min: its bucket is the first, so no bucket is slow tail but the empty ones after it
   const one = readPhaseStats(fixture(wrap("HIMMEL-1", "2026-10-26", 5)).env, fixture().roundsDir, NOW);
   expect(phase(one, "merge").hist.map((b) => b.n)).toEqual([1, 0, 0, 0, 0, 0]);
   expect(phase(one, "merge").hiFrom).toBe(1);

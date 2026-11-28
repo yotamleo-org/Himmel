@@ -4,28 +4,22 @@ import { HttpAgent } from "@ag-ui/client";
 import fixture from "./fixture.json";
 import { makeStamper, turnEnded } from "./reducer";
 
-// The one place the endpoint shape lives (PR2 serves it from the config-ui server, token-gated).
 export const AGUI_URL = (run: string) => `/api/agui/${encodeURIComponent(run)}`;
-// the fleet landing's census, and the fragment a fleet row opens.
 export const FLEET_URL = "/api/agui/fleet";
 export { runHash, consoleHash, consoleFromHash, fleetToken } from "./fleet-model";
 
 type Ev = { type: string; timestamp?: number; [k: string]: unknown };
-// onClose: the live stream ended cleanly (the server stopped tailing a finished run).
 export type Source = {
   live: boolean; run?: string;
   start: (onEvent: (e: Ev) => void, onFail: (msg: string) => void, onClose?: () => void) => () => void;
 };
 
-// config-ui hands the page its token in the URL fragment (never in a request line): #t=<token>&run=<id>.
 export function sourceFromLocation(hash: string): Source {
   const p = new URLSearchParams(hash.replace(/^#/, ""));
   const run = p.get("run");
   return run ? live(run, p.get("t") ?? "") : replay();
 }
 
-// The endpoint is a GET (the run already exists), so the client's POST body is dropped; the token rides the
-// same header the rest of config-ui uses.
 class RunStreamAgent extends HttpAgent {
   protected requestInit(): RequestInit {
     return { method: "GET", headers: { ...this.headers, Accept: "text/event-stream" }, signal: this.abortController.signal };
@@ -53,7 +47,6 @@ function live(run: string, token: string): Source {
   };
 }
 
-// Replays the fixture at recorded pace, with long gaps (a reviewer thinking) cut to MAX_GAP so the preview moves.
 const MAX_GAP = 1200;
 function replay(): Source {
   return {
@@ -63,7 +56,7 @@ function replay(): Source {
       let i = 0, timer: ReturnType<typeof setTimeout> | undefined;
       const step = () => {
         const e = events[i++];
-        onEvent({ ...e, timestamp: Date.now() }); // restamped, so the strip shows the pace the viewer sees
+        onEvent({ ...e, timestamp: Date.now() });
         const next = events[i];
         if (next) timer = setTimeout(step, Math.min(MAX_GAP, (next.timestamp ?? 0) - (e.timestamp ?? 0)));
       };

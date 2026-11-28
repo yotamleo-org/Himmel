@@ -22,8 +22,6 @@ set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-# Plugin path: marketplace/plugins/obsidian-triage/
-# To reach himmel repo root: PLUGIN_DIR/../../..
 REPO_DIR="$(cd "$PLUGIN_DIR/../../.." && pwd)"
 
 SKILL="$PLUGIN_DIR/skills/luna-ingest/SKILL.md"
@@ -56,7 +54,6 @@ if [ "$exists" = "no" ]; then
 fi
 
 echo "Test 2: SKILL.md frontmatter has required fields"
-# Extract frontmatter (between the first two --- delimiters).
 fm_lines=$(awk '/^---$/{c++; next} c==1' "$SKILL")
 
 if grep -qE "^name:[[:space:]]+luna-ingest[[:space:]]*$" <<<"$fm_lines"; then
@@ -90,17 +87,7 @@ echo "Test 5: slash-command wrapper still exists"
 assert "$WRAPPER exists" "yes" "$wrap_exists"
 
 echo "Test 6: wrapper delegates via actual Skill-tool invocation (does NOT duplicate runbook body)"
-# Wrapper body MUST issue the exact Skill-tool call AND must be much
-# shorter than the skill (proves it's a wrapper, not a duplicate).
-# CR finding (PR #173): an earlier wrapper revision only DESCRIBED the
-# delegation in prose without giving Claude an executable tool call,
-# risking that future-Claude would re-inline the runbook instead of
-# dispatching. This test invariant now blocks that regression.
 if [ "$wrap_exists" = "yes" ]; then
-    # Imperative tool-call shape: `Skill { skill: "obsidian-triage:luna-ingest", args: "$ARGUMENTS" }`.
-    # Tolerate whitespace variation but require the canonical key=value pairs.
-    # Single-quoted patterns are intentional — we match the LITERAL `$ARGUMENTS`
-    # token in the wrapper file (slash-cmd preprocessor substitutes at runtime).
     # shellcheck disable=SC2016
     if grep -qE 'Skill[[:space:]]*\{[[:space:]]*skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$WRAPPER" \
        && grep -qE 'args:[[:space:]]*"\$ARGUMENTS"' "$WRAPPER"; then
@@ -110,9 +97,6 @@ if [ "$wrap_exists" = "yes" ]; then
     fi
     assert "wrapper issues Skill { skill: \"obsidian-triage:luna-ingest\", args: \"\$ARGUMENTS\" }" "yes" "$invokes"
 
-    # Wrapper must include `Skill` in its `allowed-tools` frontmatter — the
-    # invocation above is only safe if the slash command is permitted to
-    # call the Skill tool.
     if awk '/^---$/{c++; next} c==1' "$WRAPPER" | grep -qE "^allowed-tools:.*\bSkill\b"; then
         allowed=yes
     else
@@ -122,9 +106,6 @@ if [ "$wrap_exists" = "yes" ]; then
 
     skill_lines=$(wc -l < "$SKILL" | tr -d ' ')
     wrap_lines=$(wc -l < "$WRAPPER" | tr -d ' ')
-    # Wrapper should be at least 5x shorter than the skill body —
-    # generous threshold that catches a forgotten copy-paste of the
-    # full runbook into the wrapper.
     if [ "$wrap_lines" -lt $((skill_lines / 5)) ]; then
         is_thin=yes
     else
@@ -134,8 +115,6 @@ if [ "$wrap_exists" = "yes" ]; then
 fi
 
 echo "Test 7: skill preserves the documented Phase structure"
-# /harvest-clips dispatch contract relies on the Phase-numbered
-# structure surviving the conversion.
 for phase in "## Phase 1" "## Phase 2" "## Phase 3" "## Phase 4" "## Dry-run mode" "## Exit codes"; do
     if grep -qF "$phase" "$SKILL"; then
         present=yes
@@ -146,9 +125,6 @@ for phase in "## Phase 1" "## Phase 2" "## Phase 3" "## Phase 4" "## Dry-run mod
 done
 
 echo "Test 8: bitbucket.org routing branch is documented"
-# The Bitbucket branch is the forge-routed parallel to the github phases. These
-# invariants block silent rot of the bitbucket contract that /harvest-clips and
-# operators depend on.
 for marker in \
     "## Bitbucket branch" \
     "### B-repo" \
@@ -156,8 +132,6 @@ for marker in \
     "### B-issue" \
     "bitbucket.org" \
     "source_type: bitbucket"; do
-    # The branch body lives in references/luna-ingest/bitbucket-branch.md;
-    # the SKILL.md body keeps the heading and the read-on-demand pointer.
     if grep -qF "$marker" "$SKILL" "$PLUGIN_DIR/references/luna-ingest/bitbucket-branch.md"; then
         present=yes
     else
@@ -166,7 +140,6 @@ for marker in \
     assert "skill body documents bitbucket marker: $marker" "yes" "$present"
 done
 
-# The description must advertise bitbucket so the skill picker routes BB URLs here.
 if grep -qF "bitbucket.org" <<<"$fm_lines"; then
     desc_bb=yes
 else
@@ -198,7 +171,6 @@ echo "Test: reference-file wording"
 REFS="$PLUGIN_DIR/references/luna-ingest"
 QMD_GATE="$PLUGIN_DIR/../himmel-ops/skills/memory-compound/references/qmd-gate.md"
 
-# rc=4 must not imply --force works (unsupported in the MVP).
 if grep -F -- "stays unless \`--force\`" "$REFS/exit-codes.md" >/dev/null; then
     force_ok=no
 else
@@ -208,14 +180,12 @@ assert "exit-codes rc=4 does not imply --force works" "yes" "$force_ok"
 grep -qiF "delete the existing synthesis" "$REFS/exit-codes.md" && del=yes || del=no
 assert "exit-codes rc=4 says delete the existing synthesis and rerun" "yes" "$del"
 
-# Stale-repo skip must come before the positive verdict rules.
 stale_line=$(grep -n 'more than 24 months old' "$REFS/phase-3-classification.md" | head -1 | cut -d: -f1)
 # shellcheck disable=SC2016
 integ_line=$(grep -n '^   - `integrate`' "$REFS/phase-3-classification.md" | head -1 | cut -d: -f1)
 [ -n "$stale_line" ] && [ -n "$integ_line" ] && [ "$stale_line" -lt "$integ_line" ] && order=yes || order=no
 assert "phase-3 stale-repo skip precedes the integrate rule" "yes" "$order"
 
-# Confidence bands must be exclusive.
 P3="$REFS/phase-3-classification.md"
 grep -qF "high (≥0.8)" "$P3" && hi=yes || hi=no
 grep -qF "medium (0.6 to below 0.8)" "$P3" && med=yes || med=no
@@ -223,7 +193,6 @@ grep -qF "low (<0.6)" "$P3" && lo=yes || lo=no
 grep -qF "medium (0.6–0.8)" "$P3" && ovl=yes || ovl=no
 assert "phase-3 confidence bands are exclusive" "yes yes yes no" "$hi $med $lo $ovl"
 
-# qmd-gate must spell out CLI flags and MCP JSON fields.
 grep -qF -- "--min-score" "$QMD_GATE" && f1=yes || f1=no
 grep -qF -- "--intent" "$QMD_GATE" && f2=yes || f2=no
 grep -qF '"minScore"' "$QMD_GATE" && f3=yes || f3=no

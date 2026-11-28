@@ -18,7 +18,6 @@ const routeTenantTo = (origin: string): void => {
   vi.stubGlobal('fetch', ((input: RequestInfo | URL, init?: RequestInit) => real(String(input).replace(TENANT, origin), init)) as typeof fetch);
 };
 
-// Records every git call the path lookups make, passing each through.
 const door = vi.hoisted(() => ({ status: 0 as number | null, calls: 0 }));
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();
@@ -64,11 +63,11 @@ describe('uploadAttachment', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const out = await uploadAttachment('HIMMEL-1', file);
+    const out = await uploadAttachment('ACME-1', file);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://example.atlassian.net/rest/api/3/issue/HIMMEL-1/attachments');
+    expect(url).toBe('https://example.atlassian.net/rest/api/3/issue/ACME-1/attachments');
     expect(init.method).toBe('POST');
     const headers = init.headers as Record<string, string>;
     expect(headers.Authorization).toMatch(/^Basic /);
@@ -85,7 +84,7 @@ describe('uploadAttachment', () => {
   });
 
   it('throws on missing file with clear message', async () => {
-    await expect(uploadAttachment('HIMMEL-1', join(dir, 'nope.png'))).rejects.toThrow(
+    await expect(uploadAttachment('ACME-1', join(dir, 'nope.png'))).rejects.toThrow(
       /nope\.png/,
     );
   });
@@ -147,7 +146,7 @@ describe('uploadAttachment', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(uploadAttachment('HIMMEL-1', file)).rejects.toThrow(/HTTP 413.*Payload Too Large/);
+    await expect(uploadAttachment('ACME-1', file)).rejects.toThrow(/HTTP 413.*Payload Too Large/);
   });
 });
 
@@ -298,7 +297,7 @@ describe('loadEnvFile', () => {
     chmodSync(join(bin, 'busctl'), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     vi.stubEnv('HIMMEL_SECRETS_KEYRING', '');
-    vi.stubEnv('KSTUB_STORE', join(dir, 'keyring.tsv')); // names the stub keyring: the resolver keeps it on under NODE_ENV=test
+    vi.stubEnv('KSTUB_STORE', join(dir, 'keyring.tsv'));
     writeFileSync(file, 'JIRA_BASE_URL=https://from-dotenv.atlassian.net\n');
     loadEnvFile(file);
     expect(baseUrl()).toBe('https://from-dotenv.atlassian.net');
@@ -527,10 +526,6 @@ describe('stationJiraBaseUrl', () => {
   });
 });
 
-// --- the version-write journal hook ---------------------------------------------
-// Every test points HIMMEL_VERSION_WRITES at a temp file (or leaves the hook off), stubs fetch, and
-// stubs the Jira credentials, so none of them can reach the real journal or the real Jira token.
-
 type Item = { field: string; fromString?: string | null; toString?: string | null };
 type Entry = { id: string; created: string; items: Item[] };
 interface FakeJira {
@@ -545,12 +540,12 @@ interface FakeJira {
 }
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'release', 'fixtures', 'repair');
-const realEntries = (n: number): Entry[] => (JSON.parse(readFileSync(join(FIXTURES, `HIMMEL-${n}.json`), 'utf8')) as { changelog: Entry[] }).changelog;
+const realEntries = (n: number): Entry[] => (JSON.parse(readFileSync(join(FIXTURES, `ACME-${n}.json`), 'utf8')) as { changelog: Entry[] }).changelog;
 const entryNo = (all: Entry[], id: string): Entry => all.find((e) => e.id === id) as Entry;
 const fv = (id: string, from: string | null, to: string | null): Entry => ({ id, created: '2026-11-02T10:00:00.000+0100', items: [{ field: 'Fix Version', fromString: from, toString: to }] });
 
 function fakeJira(over: Partial<FakeJira>): FakeJira {
-  const f: FakeJira = { key: 'HIMMEL-9', set: [], entries: [], calls: [], ...over };
+  const f: FakeJira = { key: 'ACME-9', set: [], entries: [], calls: [], ...over };
   const reply = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => (body === undefined ? '' : JSON.stringify(body)) });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
@@ -597,11 +592,10 @@ describe('version-write journal hook', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // The displacement of one real ticket: v1.1.4 removed by entry 85466.
   const displacement = () => {
     const all = realEntries(8231);
     return fakeJira({
-      key: 'HIMMEL-8231', set: ['v1.1.4'], entries: all.filter((e) => Number(e.id) < 85466),
+      key: 'ACME-8231', set: ['v1.1.4'], entries: all.filter((e) => Number(e.id) < 85466),
       onWrite: (f) => { f.entries.push(entryNo(all, '85466')); f.set = []; },
     });
   };
@@ -609,81 +603,80 @@ describe('version-write journal hook', () => {
 
   it('machine PUT writes a bound row', async () => {
     const f = displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual');
-    expect(rows()).toMatchObject([{ key: 'HIMMEL-8231', from: ['v1.1.4'], to: [], mechanism: 'displace-residual', entry: '85466' }]);
+    await request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual');
+    expect(rows()).toMatchObject([{ key: 'ACME-8231', from: ['v1.1.4'], to: [], mechanism: 'displace-residual', entry: '85466' }]);
     expect(puts(f)).toHaveLength(1);
   });
 
   it('a changelog item with no toString string still binds the removal', async () => {
-    // A JSON item has no own toString, so the property reads as Object.prototype.toString, a function.
     fakeJira({
-      key: 'HIMMEL-9', set: ['v1.1.4'], entries: [fv('500', null, 'v1.1.4')],
+      key: 'ACME-9', set: ['v1.1.4'], entries: [fv('500', null, 'v1.1.4')],
       onWrite: (f) => { f.entries.push({ id: '501', created: '2026-11-02T10:00:00.000+0100', items: [{ field: 'Fix Version', fromString: 'v1.1.4' }] }); f.set = []; },
     });
-    await request('PUT', '/issue/HIMMEL-9', removeBody, 'transition-stamp');
-    expect(rows()).toMatchObject([{ key: 'HIMMEL-9', from: ['v1.1.4'], to: [], entry: '501' }]);
+    await request('PUT', '/issue/ACME-9', removeBody, 'transition-stamp');
+    expect(rows()).toMatchObject([{ key: 'ACME-9', from: ['v1.1.4'], to: [], entry: '501' }]);
   });
 
   it('no-op PUT writes no row (I11)', async () => {
-    const f = fakeJira({ key: 'HIMMEL-8231', set: ['v1.1.4'], entries: [fv('85399', null, 'v1.1.4')] });
-    await request('PUT', '/issue/HIMMEL-8231', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } }, 'create-residual');
+    const f = fakeJira({ key: 'ACME-8231', set: ['v1.1.4'], entries: [fv('85399', null, 'v1.1.4')] });
+    await request('PUT', '/issue/ACME-8231', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } }, 'create-residual');
     expect(rows()).toEqual([]);
     expect(puts(f)).toHaveLength(1);
   });
 
   it('a change that adds no entry binds nothing, so an operator\'s earlier entry is never bound (I11)', async () => {
-    fakeJira({ key: 'HIMMEL-9', set: ['v1.1.4'], entries: [fv('500', 'v1.1.3', 'v1.1.4')], onWrite: (f) => { f.set = []; } });
-    await request('PUT', '/issue/HIMMEL-9', removeBody, 'transition-stamp');
+    fakeJira({ key: 'ACME-9', set: ['v1.1.4'], entries: [fv('500', 'v1.1.3', 'v1.1.4')], onWrite: (f) => { f.set = []; } });
+    await request('PUT', '/issue/ACME-9', removeBody, 'transition-stamp');
     expect(rows()).toEqual([]);
   });
 
   it('UI edit between reads writes no row (I11)', async () => {
     fakeJira({
-      key: 'HIMMEL-9', set: ['v1.1.4', 'v1.1.3'], entries: [fv('500', null, 'v1.1.4'), fv('501', null, 'v1.1.3')],
+      key: 'ACME-9', set: ['v1.1.4', 'v1.1.3'], entries: [fv('500', null, 'v1.1.4'), fv('501', null, 'v1.1.3')],
       onWrite: (f) => { f.entries.push(fv('502', 'v1.1.4', null), fv('503', 'v1.1.3', null)); f.set = []; },
     });
-    await request('PUT', '/issue/HIMMEL-9', removeBody, 'transition-stamp');
+    await request('PUT', '/issue/ACME-9', removeBody, 'transition-stamp');
     expect(rows()).toEqual([]);
   });
 
   it('a later add-then-remove by someone else is not bound as the machine write (I11)', async () => {
     fakeJira({
-      key: 'HIMMEL-9', set: ['v1.1.3'], entries: [fv('500', null, 'v1.1.3')],
+      key: 'ACME-9', set: ['v1.1.3'], entries: [fv('500', null, 'v1.1.3')],
       onWrite: (f) => { f.entries.push(fv('501', null, 'v1.1.4'), fv('502', null, 'v1.1.5'), fv('503', 'v1.1.5', null)); f.set = ['v1.1.3', 'v1.1.4']; },
     });
-    await request('PUT', '/issue/HIMMEL-9', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } }, 'merge-stamp');
+    await request('PUT', '/issue/ACME-9', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } }, 'merge-stamp');
     expect(rows()).toEqual([]);
   });
 
   it('one entry with two items binds (54867)', async () => {
     const all = realEntries(3084);
     fakeJira({
-      key: 'HIMMEL-3084', set: ['v1.1.1'], entries: all.filter((e) => Number(e.id) < 54867),
+      key: 'ACME-3084', set: ['v1.1.1'], entries: all.filter((e) => Number(e.id) < 54867),
       onWrite: (f) => { f.entries.push(entryNo(all, '54867')); f.set = ['v1.1.2']; },
     });
-    await request('PUT', '/issue/HIMMEL-3084', { fields: { fixVersions: [{ name: 'v1.1.2' }] } }, 'merge-stamp');
-    expect(rows()).toMatchObject([{ key: 'HIMMEL-3084', from: ['v1.1.1'], to: ['v1.1.2'], mechanism: 'merge-stamp', entry: '54867' }]);
+    await request('PUT', '/issue/ACME-3084', { fields: { fixVersions: [{ name: 'v1.1.2' }] } }, 'merge-stamp');
+    expect(rows()).toMatchObject([{ key: 'ACME-3084', from: ['v1.1.1'], to: ['v1.1.2'], mechanism: 'merge-stamp', entry: '54867' }]);
   });
 
   it('two entries for one move bind (57627, 57628)', async () => {
     const all = realEntries(3084);
     fakeJira({
-      key: 'HIMMEL-3084', set: ['v1.1.2'], entries: all.filter((e) => Number(e.id) < 57627),
+      key: 'ACME-3084', set: ['v1.1.2'], entries: all.filter((e) => Number(e.id) < 57627),
       onWrite: (f) => { f.entries.push(entryNo(all, '57627'), entryNo(all, '57628')); f.set = ['v1.1.1']; },
     });
-    await request('PUT', '/issue/HIMMEL-3084', { update: { fixVersions: [{ add: { name: 'v1.1.1' } }, { remove: { name: 'v1.1.2' } }] } }, 'merge-stamp');
+    await request('PUT', '/issue/ACME-3084', { update: { fixVersions: [{ add: { name: 'v1.1.1' } }, { remove: { name: 'v1.1.2' } }] } }, 'merge-stamp');
     expect(rows()).toMatchObject([{ from: ['v1.1.2'], to: ['v1.1.1'], entry: '57628' }]);
   });
 
   it('POST with fixVersions writes a create row', async () => {
-    const f = fakeJira({ key: 'HIMMEL-12', onWrite: (g) => { g.set = ['v1.1.4']; } });
+    const f = fakeJira({ key: 'ACME-12', onWrite: (g) => { g.set = ['v1.1.4']; } });
     await request('POST', '/issue', { fields: { summary: 's', fixVersions: [{ name: 'v1.1.4' }] } }, 'create-residual');
-    expect(rows()).toMatchObject([{ key: 'HIMMEL-12', from: [], to: ['v1.1.4'], mechanism: 'create-residual', entry: 'create' }]);
+    expect(rows()).toMatchObject([{ key: 'ACME-12', from: [], to: ['v1.1.4'], mechanism: 'create-residual', entry: 'create' }]);
     expect(puts(f)).toHaveLength(1);
   });
 
   it('POST without fixVersions writes none and makes no extra request', async () => {
-    const f = fakeJira({ key: 'HIMMEL-12' });
+    const f = fakeJira({ key: 'ACME-12' });
     await request('POST', '/issue', { fields: { summary: 's' } });
     expect(rows()).toEqual([]);
     expect(f.calls.map((c) => c.method)).toEqual(['POST']);
@@ -693,14 +686,14 @@ describe('version-write journal hook', () => {
     writeFileSync(join(dir, 'blocker'), 'a file, not a directory');
     vi.stubEnv('HIMMEL_VERSION_WRITES', join(dir, 'blocker', 'version-writes.jsonl'));
     const f = displacement();
-    await expect(request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual')).resolves.toEqual({});
+    await expect(request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual')).resolves.toEqual({});
     expect(puts(f)).toHaveLength(1);
   });
 
   it('pre-read 500 still PUTs, no row (I7)', async () => {
     const f = displacement();
     f.getStatus = 500;
-    await expect(request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual')).resolves.toEqual({});
+    await expect(request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual')).resolves.toEqual({});
     expect(puts(f)).toHaveLength(1);
     expect(rows()).toEqual([]);
   });
@@ -709,62 +702,62 @@ describe('version-write journal hook', () => {
     const f = displacement();
     const write = f.onWrite;
     f.onWrite = (g, b) => { write?.(g, b); g.getStatus = 500; };
-    await expect(request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual')).resolves.toEqual({});
+    await expect(request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual')).resolves.toEqual({});
     expect(rows()).toEqual([]);
   });
 
   it('failed PUT writes no row (I7)', async () => {
     const f = displacement();
     f.failWrite = true;
-    await expect(request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual')).rejects.toThrow('HTTP 400');
+    await expect(request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual')).rejects.toThrow('HTTP 400');
     expect(rows()).toEqual([]);
   });
 
   it('bad journal line is skipped', async () => {
     writeFileSync(journal, 'not json\n{"key":1}\n');
     displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual');
+    await request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual');
     expect(readFileSync(journal, 'utf8').split('\n').filter(Boolean)).toHaveLength(3);
-    expect(rows()).toMatchObject([{ key: 'HIMMEL-8231', entry: '85466' }]);
+    expect(rows()).toMatchObject([{ key: 'ACME-8231', entry: '85466' }]);
   });
 
   it('unset writer is hand', async () => {
     displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody);
+    await request('PUT', '/issue/ACME-8231', removeBody);
     expect(rows()[0].mechanism).toBe('hand');
   });
 
   it('explicit machine writer wins over the variable', async () => {
     vi.stubEnv('HIMMEL_VERSION_WRITER', 'merge-stamp');
     displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody, 'create-stepdown');
+    await request('PUT', '/issue/ACME-8231', removeBody, 'create-stepdown');
     expect(rows()[0].mechanism).toBe('create-stepdown');
   });
 
   it('hand path reads the variable', async () => {
     vi.stubEnv('HIMMEL_VERSION_WRITER', 'merge-stamp');
     displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody);
+    await request('PUT', '/issue/ACME-8231', removeBody);
     expect(rows()[0].mechanism).toBe('merge-stamp');
   });
 
   it('hook GET does not recurse', async () => {
     const f = displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual');
+    await request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual');
     expect(f.calls.map((c) => `${c.method} ${c.path.split('?')[0]}`)).toEqual([
-      'GET /issue/HIMMEL-8231', 'GET /issue/HIMMEL-8231/changelog', 'PUT /issue/HIMMEL-8231',
-      'GET /issue/HIMMEL-8231', 'GET /issue/HIMMEL-8231/changelog',
+      'GET /issue/ACME-8231', 'GET /issue/ACME-8231/changelog', 'PUT /issue/ACME-8231',
+      'GET /issue/ACME-8231', 'GET /issue/ACME-8231/changelog',
     ]);
   });
 
   it('hook off when NODE_ENV is test makes no extra request', async () => {
     vi.stubEnv('HIMMEL_VERSION_WRITES', '');
     const f = displacement();
-    await request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual');
+    await request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual');
     expect(f.calls.map((c) => c.method)).toEqual(['PUT']);
     vi.stubEnv('HIMMEL_VERSION_WRITES', '/var/lib/real-station/version-writes.jsonl');
     f.calls.length = 0;
-    await request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual');
+    await request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual');
     expect(f.calls.map((c) => c.method)).toEqual(['PUT']);
   });
 
@@ -772,7 +765,7 @@ describe('version-write journal hook', () => {
     vi.useFakeTimers();
     const f = displacement();
     f.hangGets = true;
-    const done = request('PUT', '/issue/HIMMEL-8231', removeBody, 'displace-residual');
+    const done = request('PUT', '/issue/ACME-8231', removeBody, 'displace-residual');
     await vi.advanceTimersByTimeAsync(5000);
     await expect(done).resolves.toEqual({});
     expect(puts(f)).toHaveLength(1);
@@ -781,10 +774,10 @@ describe('version-write journal hook', () => {
 
   it('ids compare numerically', async () => {
     fakeJira({
-      key: 'HIMMEL-9', set: ['v1.1.3'], entries: [fv('9999', null, 'v1.1.3')],
+      key: 'ACME-9', set: ['v1.1.3'], entries: [fv('9999', null, 'v1.1.3')],
       onWrite: (f) => { f.entries.push(fv('10000', 'v1.1.3', 'v1.1.4')); f.set = ['v1.1.4']; },
     });
-    await request('PUT', '/issue/HIMMEL-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp');
+    await request('PUT', '/issue/ACME-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp');
     expect(rows()).toMatchObject([{ entry: '10000', from: ['v1.1.3'], to: ['v1.1.4'] }]);
   });
 
@@ -793,10 +786,10 @@ describe('version-write journal hook', () => {
     const old = Array.from({ length: 110 }, (_, n) => other(n));
     old[3] = fv('500', null, 'v1.1.3');
     fakeJira({
-      key: 'HIMMEL-9', set: ['v1.1.3'], entries: old,
+      key: 'ACME-9', set: ['v1.1.3'], entries: old,
       onWrite: (f) => { f.entries.push(fv('501', 'v1.1.3', 'v1.1.4')); f.set = ['v1.1.4']; },
     });
-    await request('PUT', '/issue/HIMMEL-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp');
+    await request('PUT', '/issue/ACME-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp');
     expect(rows()).toMatchObject([{ entry: '501' }]);
   });
 
@@ -807,18 +800,18 @@ describe('version-write journal hook', () => {
     ['fields empty writes to []', { fields: { fixVersions: [] } }, ['v1.1.3'], [], fv('601', 'v1.1.3', null)],
   ] as const)('%s', (_name, body, before, after, entry) => {
     it('binds a row with the set read before and after', async () => {
-      fakeJira({ key: 'HIMMEL-9', set: [...before], entries: [fv('600', null, 'v1.1.3')], onWrite: (f) => { f.entries.push(entry as Entry); f.set = [...after]; } });
-      await request('PUT', '/issue/HIMMEL-9', body, 'transition-stamp');
+      fakeJira({ key: 'ACME-9', set: [...before], entries: [fv('600', null, 'v1.1.3')], onWrite: (f) => { f.entries.push(entry as Entry); f.set = [...after]; } });
+      await request('PUT', '/issue/ACME-9', body, 'transition-stamp');
       expect(rows()).toMatchObject([{ from: [...before], to: [...after], entry: '601' }]);
     });
   });
 
   it('agile and confluence paths are ignored', async () => {
-    const f = fakeJira({ key: 'HIMMEL-9', set: ['v1.1.3'], entries: [fv('600', null, 'v1.1.3')] });
+    const f = fakeJira({ key: 'ACME-9', set: ['v1.1.3'], entries: [fv('600', null, 'v1.1.3')] });
     const body = { fields: { fixVersions: [{ name: 'v1.1.4' }] } };
-    await requestAt('/rest/agile/1.0', 'PUT', '/issue/HIMMEL-9', body);
-    await requestAt('/wiki/api/v2', 'PUT', '/issue/HIMMEL-9', body);
-    await request('PUT', '/issue/HIMMEL-9/properties/x', body);
+    await requestAt('/rest/agile/1.0', 'PUT', '/issue/ACME-9', body);
+    await requestAt('/wiki/api/v2', 'PUT', '/issue/ACME-9', body);
+    await request('PUT', '/issue/ACME-9/properties/x', body);
     expect(f.calls.map((c) => c.method)).toEqual(['PUT', 'PUT', 'PUT']);
     expect(rows()).toEqual([]);
   });
@@ -846,8 +839,8 @@ describe('version-write journal hook', () => {
 
     it('with the state keys set', async () => {
       vi.stubEnv('USER_SLUG', 'someone');
-      const f = fakeJira({ key: 'HIMMEL-9', set: ['v1.1.3'], entries: [fv('600', null, 'v1.1.3')] });
-      await expect(request('PUT', '/issue/HIMMEL-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp')).resolves.toEqual({});
+      const f = fakeJira({ key: 'ACME-9', set: ['v1.1.3'], entries: [fv('600', null, 'v1.1.3')] });
+      await expect(request('PUT', '/issue/ACME-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp')).resolves.toEqual({});
       expect(f.calls.map((c) => c.method)).toEqual(['GET', 'GET', 'PUT', 'GET']);
       const asked = gitCalls().filter((c) => (c[1] as string[]).includes('--git-common-dir'));
       expect(asked.length).toBeGreaterThan(0);
@@ -856,10 +849,10 @@ describe('version-write journal hook', () => {
 
     it('with the state keys unset, a removal is refused before its PUT and an add still writes', async () => {
       vi.stubEnv('USER_SLUG', '');
-      const f = fakeJira({ key: 'HIMMEL-9', set: ['v1.1.3'], entries: [fv('600', null, 'v1.1.3')] });
-      await expect(request('PUT', '/issue/HIMMEL-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp')).rejects.toThrow(/USER_SLUG/);
+      const f = fakeJira({ key: 'ACME-9', set: ['v1.1.3'], entries: [fv('600', null, 'v1.1.3')] });
+      await expect(request('PUT', '/issue/ACME-9', { fields: { fixVersions: [{ name: 'v1.1.4' }] } }, 'merge-stamp')).rejects.toThrow(/USER_SLUG/);
       expect(f.calls.map((c) => c.method)).toEqual(['GET']);
-      await expect(request('PUT', '/issue/HIMMEL-9', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } }, 'merge-stamp')).resolves.toEqual({});
+      await expect(request('PUT', '/issue/ACME-9', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } }, 'merge-stamp')).resolves.toEqual({});
       expect(f.calls.map((c) => c.method)).toEqual(['GET', 'GET', 'PUT']);
       const asked = gitCalls().filter((c) => (c[1] as string[]).includes('--git-common-dir'));
       expect(asked.length).toBeGreaterThan(0);
@@ -879,7 +872,7 @@ describe('version-write journal hook', () => {
 const STATION = 'https://station.atlassian.net';
 const LINKS: Record<string, unknown> = {
   '1': { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'HTEST-2' } },
-  '2': { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'HIMMEL-1' } },
+  '2': { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'ACME-1' } },
 };
 const VERSION_PROJECT: Record<string, number> = { '100': 10132, '200': 10000 };
 const PROJECT_ID: Record<string, string> = { HTEST: '10132', HIMMEL: '10000' };
@@ -967,13 +960,13 @@ describe('the live-test guard at requestAt and uploadMultipart', () => {
     const j = liveJira();
     await requestAt(apiBase, method, path.replace('/K', '/HTEST-1'), withKey(body, 'HTEST-1'));
     expect(j.writes().length).toBe(1);
-    await expect(requestAt(apiBase, method, path.replace('/K', '/HIMMEL-1'), withKey(body, 'HIMMEL-1'))).rejects.toThrow(REFUSED);
+    await expect(requestAt(apiBase, method, path.replace('/K', '/ACME-1'), withKey(body, 'ACME-1'))).rejects.toThrow(REFUSED);
     expect(j.writes().length).toBe(1);
   });
 
   it.each([
     ['link sides each checked', API, 'POST', ['/issueLink', '/issueLink'],
-      { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'HTEST-2' } }, { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'HIMMEL-1' } }],
+      { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'HTEST-2' } }, { inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'ACME-1' } }],
     ['issueLink delete', API, 'DELETE', ['/issueLink/1', '/issueLink/2'], undefined, undefined],
     ['version create by key', API, 'POST', ['/version', '/version'], { project: 'HTEST', name: 'v0.0.1' }, { project: 'HIMMEL', name: 'v0.0.1' }],
     ['version create by id', API, 'POST', ['/version', '/version'], { projectId: 10132, name: 'v0.0.1' }, { projectId: 10000, name: 'v0.0.1' }],
@@ -988,7 +981,7 @@ describe('the live-test guard at requestAt and uploadMultipart', () => {
   });
 
   it.each([
-    '/issue/HTEST-1/../HIMMEL-1/comment', '/issue/HTEST-1/%2e%2e/comment', '/issue//HTEST-1/comment',
+    '/issue/HTEST-1/../ACME-1/comment', '/issue/HTEST-1/%2e%2e/comment', '/issue//HTEST-1/comment',
     '/issue/HTEST-1/comment/', '/issue/HTEST-1/comment?x=1', '/issue/htest-1/comment',
   ])('I2 / P7 unanchored paths are R-route: %s', async (path) => {
     const j = liveJira();
@@ -998,20 +991,20 @@ describe('the live-test guard at requestAt and uploadMultipart', () => {
 
   it('I1 body link keys are targets', async () => {
     const j = liveJira();
-    await expect(request('PUT', '/issue/HTEST-6', { update: { issuelinks: [{ add: { outwardIssue: { key: 'HIMMEL-1' } } }] } })).rejects.toThrow(REFUSED);
-    await expect(request('POST', '/issue', { fields: { project: { key: 'HTEST' }, parent: { key: 'HIMMEL-2' } } })).rejects.toThrow(REFUSED);
-    await expect(request('PUT', '/issue/HTEST-6', { update: { parent: [{ set: { key: 'HIMMEL-2' } }] } })).rejects.toThrow(REFUSED);
+    await expect(request('PUT', '/issue/HTEST-6', { update: { issuelinks: [{ add: { outwardIssue: { key: 'ACME-1' } } }] } })).rejects.toThrow(REFUSED);
+    await expect(request('POST', '/issue', { fields: { project: { key: 'HTEST' }, parent: { key: 'ACME-2' } } })).rejects.toThrow(REFUSED);
+    await expect(request('PUT', '/issue/HTEST-6', { update: { parent: [{ set: { key: 'ACME-2' } }] } })).rejects.toThrow(REFUSED);
     expect(j.writes()).toEqual([]);
     await request('PUT', '/issue/HTEST-6', { update: { parent: [{ set: { key: 'HTEST-2' } }] } });
     expect(j.writes().length).toBe(1);
   });
 
   it('I1 own keys: an issue-scoped write on the brief ticket proceeds, other work writes are refused', async () => {
-    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'HIMMEL-9577');
+    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'ACME-9577');
     const j = liveJira();
-    await request('POST', '/issue/HIMMEL-9577/transitions', { transition: { id: '31' } });
+    await request('POST', '/issue/ACME-9577/transitions', { transition: { id: '31' } });
     expect(j.writes().length).toBe(1);
-    await expect(request('POST', '/issue/HIMMEL-1/comment', { body: {} })).rejects.toThrow(REFUSED);
+    await expect(request('POST', '/issue/ACME-1/comment', { body: {} })).rejects.toThrow(REFUSED);
     await expect(request('POST', '/issue', { fields: { project: { key: 'HIMMEL' } } })).rejects.toThrow(REFUSED);
     expect(j.writes().length).toBe(1);
   });
@@ -1050,7 +1043,7 @@ describe('the live-test guard at requestAt and uploadMultipart', () => {
 
   it('a move into HTEST from a work-project source is refused at its first source write', async () => {
     const j = liveJira();
-    expect(await move('HIMMEL-7', 'HTEST')).toMatch(REFUSED_ANYWHERE);
+    expect(await move('ACME-7', 'HTEST')).toMatch(REFUSED_ANYWHERE);
     expect(j.writes().map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual(['POST /rest/api/3/issue']);
   });
 
@@ -1124,7 +1117,7 @@ describe('the live-test guard at requestAt and uploadMultipart', () => {
     vi.stubEnv('JIRA_BASE_URL', 'https://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     const j = liveJira();
-    await request('POST', '/issue/HIMMEL-1/comment', { body: {} });
+    await request('POST', '/issue/ACME-1/comment', { body: {} });
     expect(j.calls.map((c) => c.method)).toEqual(['POST']);
   });
 
@@ -1137,7 +1130,7 @@ describe('the live-test guard at requestAt and uploadMultipart', () => {
 
     it('to a HIMMEL issue is refused, to an HTEST issue proceeds', async () => {
       const j = liveJira();
-      await expect(uploadMultipart(`${STATION}/rest/api/3/issue/HIMMEL-1/attachments`, file)).rejects.toThrow(REFUSED);
+      await expect(uploadMultipart(`${STATION}/rest/api/3/issue/ACME-1/attachments`, file)).rejects.toThrow(REFUSED);
       expect(j.writes()).toEqual([]);
       await uploadMultipart(`${STATION}/rest/api/3/issue/HTEST-1/attachments`, file);
       expect(j.writes().map((c) => c.url)).toEqual([`${STATION}/rest/api/3/issue/HTEST-1/attachments`]);
@@ -1205,9 +1198,9 @@ describe('one CLI writer per key: the Fix Version lock', () => {
 
   it('a full replacement that read {next} and an add of current on the same key end {next, current}', async () => {
     const t = gated(['next']);
-    const a = request('PUT', '/issue/HIMMEL-9', { fields: { fixVersions: [{ name: 'next' }] } }, 'merge-stamp');
+    const a = request('PUT', '/issue/ACME-9', { fields: { fixVersions: [{ name: 'next' }] } }, 'merge-stamp');
     await vi.waitFor(() => expect(t.calls).toContain('PUT replace'));
-    const b = request('PUT', '/issue/HIMMEL-9', { update: { fixVersions: [{ add: { name: 'current' } }] } }, 'transition-stamp');
+    const b = request('PUT', '/issue/ACME-9', { update: { fixVersions: [{ add: { name: 'current' } }] } }, 'transition-stamp');
     await new Promise((ok) => setTimeout(ok, 200));
     expect(t.calls).not.toContain('PUT add');
     t.open();
@@ -1218,13 +1211,13 @@ describe('one CLI writer per key: the Fix Version lock', () => {
 
   it('a lock held past 10 seconds refuses the write before its GET', async () => {
     const t = gated(['v1.1.3']);
-    mkdirSync(fixVersionLockDir('HIMMEL-9'), { recursive: true });
-    writeFileSync(join(fixVersionLockDir('HIMMEL-9'), '.lock'), '');
+    mkdirSync(fixVersionLockDir('ACME-9'), { recursive: true });
+    writeFileSync(join(fixVersionLockDir('ACME-9'), '.lock'), '');
     const started = Date.now();
     let clock = started;
     const now = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1000));
     try {
-      await expect(request('PUT', '/issue/HIMMEL-9', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } })).rejects.toThrow(/: another Fix Version write is running; retry$/);
+      await expect(request('PUT', '/issue/ACME-9', { update: { fixVersions: [{ add: { name: 'v1.1.4' } }] } })).rejects.toThrow(/: another Fix Version write is running; retry$/);
     } finally {
       now.mockRestore();
     }
@@ -1234,10 +1227,10 @@ describe('one CLI writer per key: the Fix Version lock', () => {
 
   it('two writers with different TMPDIR values take the same lock, under the home directory', () => {
     vi.stubEnv('TMPDIR', join(dir, 'a'));
-    const first = fixVersionLockDir('HIMMEL-9');
+    const first = fixVersionLockDir('ACME-9');
     vi.stubEnv('TMPDIR', join(dir, 'b'));
-    expect(fixVersionLockDir('HIMMEL-9')).toBe(first);
-    expect(first).toBe(join(dir, 'home', '.himmel', 'locks', 'fixversion', 'HIMMEL-9'));
+    expect(fixVersionLockDir('ACME-9')).toBe(first);
+    expect(first).toBe(join(dir, 'home', '.himmel', 'locks', 'fixversion', 'ACME-9'));
   });
 });
 

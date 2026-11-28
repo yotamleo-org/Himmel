@@ -23,11 +23,6 @@ const GITHUB_URL_RE = /github\.com\/[A-Za-z0-9_.\/-]+/gi;
 const REPO_WORD_RE = /\brepos?\b/gi;
 const FOLLOWERS_RE = /\d[\d,.]*\s*[km]?\s*followers\b/gi;
 const COURSE_HOST_RE = /(?:maven\.com|udemy\.com|gumroad\.com|deeplearning\.ai)\/\S+/gi;
-// "works at X" / "founder of X" are self-descriptions we accept from both
-// bio and tweets. A bare `@mention`, by contrast, is only a self-role when
-// it's in the BIO — tweet bodies open with a "# Tweet by @handle" byline and
-// mention other handles, so mining @mentions from tweets floods `claims`
-// with always-`unverified` noise that drowns real signal.
 const ROLE_PHRASE_RE = /\bworks?\s+at\s+\S+|\bfounder\s+of\s+\S+/gi;
 const MENTION_RE = /@[A-Za-z0-9_]+\b/gi;
 const STARS_RE = /\d[\d,.]*\s*[km]?\s*stars\b/gi;
@@ -72,7 +67,6 @@ export function extractClaims(bio, sampleTweets = []) {
  * (opts as 2nd arg, no handle) both still work. {login: string|null}.
  */
 export function resolveGithub(bio, handle, opts) {
-  // 2-arg legacy shape: resolveGithub(bio, { ghFn }) — 2nd arg is opts.
   if (handle && typeof handle === "object") {
     opts = handle;
     handle = undefined;
@@ -140,7 +134,6 @@ export function fetchRepos(login, { ghFn } = {}) {
     .filter(Boolean)
     .slice(0, 5);
 
-  // Top repos by stars feed the advisory content scan (repo-security-scan.mjs).
   const scan_candidates = [...repos]
     .filter((r) => typeof r.full_name === "string")
     .sort((a, b) => (b.stargazers_count || 0) - (a.stargazers_count || 0))
@@ -164,8 +157,6 @@ export function fetchRepos(login, { ghFn } = {}) {
   };
 }
 
-// Self-reported counts round/drift ("120k" vs an exact 118,432) — only
-// treat a relative delta beyond this threshold as a real contradiction.
 const FOLLOWERS_CONTRADICTION_THRESHOLD = 0.15;
 
 function parseCountNumber(text, unit) {
@@ -196,8 +187,6 @@ function verifyFollowersClaim(claim, dossier, accountSource) {
   return delta > FOLLOWERS_CONTRADICTION_THRESHOLD ? "contradicted" : "verified";
 }
 
-// Returns { status, stars? } — on a verified repo, `stars` carries that
-// repo's stargazers_count so a "N stars" claim can later tie to it.
 function verifyRepoClaim(claim, login, ghFn) {
   const m = /github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i.exec(claim.text);
   if (!m || !ghFn) return { status: "unverified" };
@@ -210,11 +199,6 @@ function verifyRepoClaim(claim, login, ghFn) {
   }
   if (!data) return { status: "unverified" };
   const ownerLogin = data.owner && data.owner.login;
-  // Ownership can only be established when the account has a resolved github
-  // login to match against. With no login (bio carries no github URL and the
-  // handle-fallback didn't cross-check), a repo the account merely *mentions*
-  // in a tweet is not its own evidence — stay unverified rather than crediting
-  // someone else's repo as verified (false-verified evidence otherwise).
   if (!login || !ownerLogin) return { status: "unverified" };
   if (ownerLogin.toLowerCase() !== String(login).toLowerCase()) {
     return { status: "contradicted" };
@@ -222,10 +206,6 @@ function verifyRepoClaim(claim, login, ghFn) {
   return { status: "verified", stars: data.stargazers_count };
 }
 
-// A "N stars" claim is only verifiable once tied to a verified repo. We tie
-// it to the closest-matching verified repo star count (`verifiedRepoClaims`
-// carry `.stars`); within the relative threshold -> verified, beyond it ->
-// contradicted. No verified repo to tie to -> unverified (no hard evidence).
 function verifyStarsClaim(claim, verifiedRepoClaims) {
   const claimed = parseStarsNumber(claim.text);
   if (claimed == null) return "unverified";
@@ -253,10 +233,6 @@ function verifyUrlClaim(claim, headFn) {
   }
   if (typeof status !== "number") return "unverified";
   if (status >= 200 && status < 300) return "verified";
-  // Only a genuine gone-status (404/410) is evidence the URL is dead. A
-  // 403/405/429/5xx is bot-blocking / method-not-allowed / rate-limit /
-  // transient server error on a URL that may well be live — not evidence the
-  // claim is false. Leave it unverified so the web rung can still corroborate.
   if (status === 404 || status === 410) return "contradicted";
   return "unverified";
 }
@@ -272,8 +248,6 @@ export function verifyClaims(dossier, { ghFn, headFn, accountSource } = {}) {
   const claims = (dossier && dossier.claims) || [];
   const login = dossier && dossier.repos && dossier.repos.login;
 
-  // First pass: everything but `stars`. Repo claims capture their verified
-  // star count so `stars` claims can tie to them in the second pass.
   const result = claims.map((claim) => {
     if (claim.kind === "repo") {
       const { status, stars } = verifyRepoClaim(claim, login, ghFn);
@@ -285,12 +259,11 @@ export function verifyClaims(dossier, { ghFn, headFn, accountSource } = {}) {
     } else if (claim.kind === "course") {
       return { ...claim, status: verifyUrlClaim(claim, headFn) };
     } else if (claim.kind === "stars") {
-      return { ...claim }; // status filled in second pass
+      return { ...claim };
     }
     return { ...claim, status: "unverified" };
   });
 
-  // Second pass: tie `stars` claims to the verified repo claims' counts.
   const verifiedRepoClaims = result.filter((c) => c.kind === "repo" && c.status === "verified");
   for (const c of result) {
     if (c.kind === "stars") c.status = verifyStarsClaim(c, verifiedRepoClaims);

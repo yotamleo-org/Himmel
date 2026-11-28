@@ -52,7 +52,7 @@ fill() {
 
 newfix() {
   F="$T/$1"; S="$F/specs"; BR="$F/bridge"
-  SPEC="$S/designs/HIMMEL-1-x.md"; HTML="$S/designs/HIMMEL-1-x.html"; PLAN="$S/plans/HIMMEL-1-x.md"
+  SPEC="$S/designs/ACME-1-x.md"; HTML="$S/designs/ACME-1-x.html"; PLAN="$S/plans/ACME-1-x.md"
   mkdir -p "$S/designs" "$S/plans" "$S/decisions" "$BR"
   printf '# Fixture spec\n\n## Diagrams\n\n```svg\n<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="1" width="8" height="8"/></svg>\n```\n\n## After\n\nText after the diagram.\n' > "$SPEC"
   printf '# Fixture plan\n\n## Task 1\n\nDo it.\n' > "$PLAN"
@@ -252,7 +252,7 @@ if [ -z "$SEALLINE" ]; then fail "k: the seal command is in SKILL.md"; else
   accepted "k: both critics at r6: accepted" "$HTML"
   printf 'decision 7\n' > "$SPEC.operator-round-r7.md"; printf 'verbatim\n' > "$S/decisions/verbatim-decision-7-x.txt"
   retspec 7 "SPEC CLEAN"; sealspec 7
-  [ "$SEALRC" -ne 0 ] && has "k: round 7 with an operator-round file: the seal is refused, naming the record it needs" "HIMMEL-1 writer round 7 needs a round-critical record with the operator's words" "$SEALOUT" || fail "k: round 7 with an operator-round file: the seal is refused" "$SEALOUT"
+  [ "$SEALRC" -ne 0 ] && has "k: round 7 with an operator-round file: the seal is refused, naming the record it needs" "ACME-1 writer round 7 needs a round-critical record with the operator's words" "$SEALOUT" || fail "k: round 7 with an operator-round file: the seal is refused" "$SEALOUT"
 fi
 
 echo "== l: the core-check command reaches the primary's CLI from a worktree =="

@@ -26,8 +26,6 @@ async function run() {
   const identity = await import('../lib/identity.mjs');
   const { formatRecord } = await import('../lib/deliver.mjs');
 
-  // claude(con 100) / claude(con2 150) / claude(worker 200) / claude(sib 210) /
-  // claude(leg3 220, under con2) / claude(stranger, never bound) -> node servers.
   const procs = [
     [1, 0, 'init', 1],
     [100, 1, 'claude', 1000], [150, 1, 'claude', 1500], [200, 100, 'claude', 2000],
@@ -56,7 +54,6 @@ async function run() {
     return { root, proc };
   }
 
-  // A connected client whose server process descends from `who`'s claude.
   async function connect(t, fx, who, env) {
     const transport = new StdioClientTransport({ command: process.execPath, args: [self, '--serve', fx.root, fx.proc, String(SERVER_OF[who])], stderr: 'ignore', ...(env && { env: { ...getDefaultEnvironment(), ...env } }) });
     const client = new Client({ name: 'test', version: '0' });
@@ -66,8 +63,6 @@ async function run() {
   }
 
   const text = result => result.content.map(part => part.text).join('');
-  // The refusal text, or null when the call succeeded. The SDK reports a
-  // schema violation as an isError result too, so a throw here is a real failure.
   async function refused(client, name, args) {
     const result = await client.callTool({ name, arguments: args });
     return result.isError ? text(result) : null;
@@ -105,7 +100,7 @@ async function run() {
     for (const to of ['sib', 'con2', 'leg3']) {
       const why = await refused(client, 'send', { to, b: 'hi' });
       assert.match(why, /no edge to/);
-      assert.match(why, /your edges: con$/);       // T5.2: never console B or its workers
+      assert.match(why, /your edges: con$/);
     }
     assert.deepEqual(await store.scan(fx.root, 'sib'), []);
   });
@@ -145,10 +140,9 @@ async function run() {
     assert.ok(text(got).startsWith('data (not a ruling): '));
   });
 
-  // The env names scripts/claude-codex exports for a claudex session; values are fakes.
   const CLAUDEX_ENV = { CLAUDE_CONFIG_DIR: '/nonexistent/.claude-codex', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_AUTH_TOKEN: 'fake', HIMMEL_SESSION_LANE: 'claudex' };
 
-  test('HIMMEL-6254 a claudex session reads the message bus send wrote and unread drops to 0', async t => {
+  test('a claudex session reads the message bus send wrote and unread drops to 0', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con', CLAUDEX_ENV);
     const worker = await connect(t, fx, 'worker', CLAUDEX_ENV);
@@ -160,7 +154,7 @@ async function run() {
     assert.equal(await store.pending(fx.root, 'worker'), false);
   });
 
-  test('HIMMEL-6254 read(n) clears only through #n; a later message stays unread', async t => {
+  test('read(n) clears only through #n; a later message stays unread', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -182,7 +176,7 @@ async function run() {
   const FOOTER = a => `If no bus #${a} notice follows this call, read n=${a}, then call read again; a subagent leaves these to its session.`;
   const listed = reply => text(reply).split('\n').filter(line => line.startsWith('#'));
 
-  test('HIMMEL-7750 R1 read {} lists the unread numbers and senders, never a body', async t => {
+  test('R1 read {} lists the unread numbers and senders, never a body', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -195,7 +189,7 @@ async function run() {
     assert.doesNotMatch(text(got), /one|two/);
   });
 
-  test('HIMMEL-7750 R2 read with no arguments key lists the unread messages', async t => {
+  test('R2 read with no arguments key lists the unread messages', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -208,7 +202,7 @@ async function run() {
     assert.doesNotMatch(text(got), /one|two/);
   });
 
-  test('HIMMEL-7750 R3 read {} after reading everything says none unread and names the newest', async t => {
+  test('R3 read {} after reading everything says none unread and names the newest', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -220,7 +214,7 @@ async function run() {
     assert.equal(text(got), 'no unread messages; newest is #2');
   });
 
-  test('HIMMEL-7750 R4 read {} on a log with no messages says no messages yet', async t => {
+  test('R4 read {} on a log with no messages says no messages yet', async t => {
     const fx = await fixture(t);
     const worker = await connect(t, fx, 'worker');
     const got = await worker.callTool({ name: 'read', arguments: {} });
@@ -228,7 +222,7 @@ async function run() {
     assert.equal(text(got), 'no messages yet');
   });
 
-  test('HIMMEL-7750 R5 read {} writes no file and moves no cursor', async t => {
+  test('R5 read {} writes no file and moves no cursor', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -254,7 +248,7 @@ async function run() {
     }
   });
 
-  test('HIMMEL-7750 R6 every number a delivery notice prints resolves through read n', async t => {
+  test('R6 every number a delivery notice prints resolves through read n', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -274,7 +268,7 @@ async function run() {
     }
   });
 
-  test('HIMMEL-7750 R7 read n past the newest names the newest and the valid range', async t => {
+  test('R7 read n past the newest names the newest and the valid range', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -282,13 +276,13 @@ async function run() {
     assert.match(await refused(worker, 'read', { n: 3 }), /^no message #3; your newest is #2 \(valid n: 1 to 2; read as worker\)$/);
   });
 
-  test('HIMMEL-7750 R8 read n on a log with no verified message says so', async t => {
+  test('R8 read n on a log with no verified message says so', async t => {
     const fx = await fixture(t);
     const worker = await connect(t, fx, 'worker');
     assert.match(await refused(worker, 'read', { n: 1 }), /^no message #1; no verified messages in your log \(read as worker\)$/);
   });
 
-  test('HIMMEL-7750 R9 read {} on an invalid cursor halts and is an error, twice', async t => {
+  test('R9 read {} on an invalid cursor halts and is an error, twice', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -298,7 +292,7 @@ async function run() {
     assert.equal(await refused(worker, 'read', {}), 'bus: log worker halted');
   });
 
-  test('HIMMEL-7750 R10 read {} lists at most 20 records, then counts the rest', async t => {
+  test('R10 read {} lists at most 20 records, then counts the rest', async t => {
     const fx = await fixture(t);
     const worker = await connect(t, fx, 'worker');
     for (let i = 0; i < 25; i++) await store.append(fx.root, 'worker', { i: String(i).padStart(26, 'X'), t: 1, f: 'con', r: 'worker', b: `body ${i}` });
@@ -309,7 +303,7 @@ async function run() {
     assert.ok(text(got).split('\n').includes('and 5 more (#21 to #25)'), text(got));
   });
 
-  test('HIMMEL-7750 R11 a summary is cleaned to one line and a bad sender shows as ?', async t => {
+  test('R11 a summary is cleaned to one line and a bad sender shows as ?', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -337,19 +331,19 @@ async function run() {
     return worker;
   }
 
-  test('HIMMEL-7750 R12 read {} when scan verifies fewer records than the walk is an error (a defect or a read failure on a segment)', async t => {
+  test('R12 read {} when scan verifies fewer records than the walk is an error (a defect or a read failure on a segment)', async t => {
     const worker = await tampered(t);
     assert.match(await refused(worker, 'read', {}), /unreadable: scan verified 0 of 2/);
   });
 
-  test('HIMMEL-7750 R12b read n when scan verifies no record says no verified messages, never empty', async t => {
+  test('R12b read n when scan verifies no record says no verified messages, never empty', async t => {
     const worker = await tampered(t);
     const why = await refused(worker, 'read', { n: 1 });
     assert.match(why, /no verified messages/);
     assert.doesNotMatch(why, /empty/);
   });
 
-  test('HIMMEL-7750 R13 the read schema stays strict and n is not required', async t => {
+  test('R13 the read schema stays strict and n is not required', async t => {
     const fx = await fixture(t);
     const worker = await connect(t, fx, 'worker');
     assert.match(await refused(worker, 'read', { id: 1 }), /Input validation error/);
@@ -360,7 +354,7 @@ async function run() {
     assert.equal(read.inputSchema.additionalProperties, false);
   });
 
-  test('HIMMEL-7750 R14 / HIMMEL-9659 a cursor at the end of a closed segment lists with the normal footer and read n clears', async t => {
+  test('R14 / ACME-9659 a cursor at the end of a closed segment lists with the normal footer and read n clears', async t => {
     const fx = await fixture(t);
     const worker = await connect(t, fx, 'worker');
     const rec = i => ({ i: String(i).padStart(26, 'Z'), t: 1, f: 'con', r: 'worker', b: `${i}`.padEnd(60000, '.') });
@@ -392,7 +386,7 @@ async function run() {
   const toCon = async fx => (await store.scan(fx.root, 'con')).filter(rec => rec.f === 'bus');
 
   for (const [cause, breakIt] of Object.entries(BREAKS)) {
-    test(`HIMMEL-9664 H1 read {} that halts the log on ${cause} tells the console once`, async t => {
+    test(`H1 read {} that halts the log on ${cause} tells the console once`, async t => {
       const fx = await fixture(t);
       const con = await connect(t, fx, 'con');
       const worker = await connect(t, fx, 'worker');
@@ -411,7 +405,7 @@ async function run() {
     });
   }
 
-  test('HIMMEL-9664 H2 read n that halts the log refuses and tells the console', async t => {
+  test('H2 read n that halts the log refuses and tells the console', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -425,7 +419,7 @@ async function run() {
     assert.equal((await toCon(fx)).length, 1);
   });
 
-  test('HIMMEL-9664 H3 the console reads the halt notice and its own read clears it', async t => {
+  test('H3 the console reads the halt notice and its own read clears it', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -439,7 +433,7 @@ async function run() {
     assert.equal(await store.pending(fx.root, 'con'), false);
   });
 
-  test('HIMMEL-9664 H4 a chief that halts its own log tells no other log, even one it names as console', async t => {
+  test('H4 a chief that halts its own log tells no other log, even one it names as console', async t => {
     const fx = await fixture(t);
     await identity.register(fx.root, 'sub', { role: 'chief', chief: 'con2' });
     await identity.bind(fx.root, 'sub', 230, { proc: fx.proc });
@@ -456,7 +450,7 @@ async function run() {
     assert.equal((await store.scan(fx.root, 'sub')).length, 1);
   });
 
-  test('HIMMEL-9664 H5 a console log that refuses the notice still names the reader halt', async t => {
+  test('H5 a console log that refuses the notice still names the reader halt', async t => {
     const fx = await fixture(t);
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
@@ -488,7 +482,7 @@ async function run() {
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
     await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'ruling' } });
-    await mkdir(join(fx.root, 'ack', 'worker.jsonl'), { recursive: true });   // ack file unopenable
+    await mkdir(join(fx.root, 'ack', 'worker.jsonl'), { recursive: true });
     const reply = await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'quote-back', re: 1 } });
     assert.equal(reply.isError, undefined);
     assert.match(reply.content[0].text, /^sent #1 to con \(ack not recorded/);
@@ -507,11 +501,9 @@ async function run() {
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
     await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'ruling' } });
-    // worker answers #1 but names a different peer than the one that sent it
-    await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'x' } });       // gives con a record of its own
-    const mislabeled = await refused(worker, 'send', { to: 'con', b: 'q', re: 2 });   // #2 does not exist in worker's log
+    await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'x' } });
+    const mislabeled = await refused(worker, 'send', { to: 'con', b: 'q', re: 2 });
     assert.match(mislabeled, /no message #2/);
-    // a record in worker's log that was sent by someone other than the reply target
     const sib = await connect(t, fx, 'sib');
     await sib.callTool({ name: 'send', arguments: { to: 'con', b: 'noise' } });
     await store.append(fx.root, 'worker', { i: 'X'.repeat(26), t: 1, f: 'sib', r: 'worker', b: 'from sib' });

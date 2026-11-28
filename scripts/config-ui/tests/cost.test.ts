@@ -18,8 +18,6 @@ const row = (o: Partial<PhaseCostRow> & { phase: string; usd: number | null }): 
   kind: "phase-cost", day: DAY, session: "s", parent: null, lane: "claude", class: "worker", model: "claude-sonnet-5-5",
   phase_rule: "v1", calls: 1, in: 100, out: 10, cache_read: 1000, cc_5m: 0, cc_1h: 0, mark: "derived", ...o,
 });
-// a worker (build, a subagent, boot), a chief with a brief-drafter and a helper, a judge, a review step whose model text carries a
-// ticket key, a tests row with no price, and a row from the day before
 const ROWS: PhaseCostRow[] = [
   row({ session: "w1", phase: "build", usd: 10 }), row({ session: "w1", phase: "agent", class: "subagent", usd: 4 }),
   row({ session: "w1", phase: "boot", usd: 1, model: "claude-opus-5-5" }),
@@ -27,7 +25,7 @@ const ROWS: PhaseCostRow[] = [
   row({ session: "b1", phase: "chief-turns", class: "brief-drafter", usd: 5, mark: "counted" }),
   row({ session: "h1", phase: "chief-turns", class: "subagent", parent: "c1", usd: 3, mark: "counted" }),
   row({ session: "j1", phase: "judge", class: "judge", usd: 6, mark: "counted" }),
-  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,HIMMEL-9260-x" }),
+  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,ACME-9260-x" }),
   row({ session: "w1", phase: "tests", usd: null, mark: "unpriced", model: "gpt-9-unknown" }),
   row({ session: "w0", phase: "build", usd: 99, day: "2026-11-03" }),
 ];
@@ -51,7 +49,6 @@ test("cost: a phase row opens to its parts; a part no record splits is 'not coun
   ]);
   expect(chief.made).toBe("chief sessions 20.0 · brief drafting 5.0 · chief helpers 3.0");
   expect(buildCostModel(ROWS, DAY).phases.find((p) => p.id === "build")!.parts.map((p) => [p.id, p.usd])).toEqual([["build-edit", 10], ["build-agent", 4], ["build-boot", 1]]);
-  // a phase the records keep as one figure opens to one not-countable-yet row holding the whole phase
   const judge = m.phases.find((p) => p.id === "judge")!;
   expect(judge.parts).toMatchObject([{ id: "judge-pr", usd: 6, share: 100, mark: "nocount" }]);
 });
@@ -131,7 +128,7 @@ test("cost: usage-read hands over the latest row per day, session and phase, and
     row({ session: "w1", phase: "build", usd: 1, calls: 1 }), row({ session: "w1", phase: "build", usd: 3, calls: 2 }),
     row({ session: "w1", phase: "boot", usd: 0, calls: 0 }), row({ session: "w2", phase: "build", usd: 5 }),
   ].map((r) => JSON.stringify(r));
-  lines.splice(1, 0, JSON.stringify({ schema: 1, ticket: "HIMMEL-1", totals: {} })); // a ticket record in the same store
+  lines.splice(1, 0, JSON.stringify({ schema: 1, ticket: "ACME-1", totals: {} }));
   writeFileSync(join(store, "records.jsonl"), lines.join("\n") + "\n");
   const rows = readPhaseCostRows({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH });
   expect(rows.map((r) => [r.session, r.phase, r.usd])).toEqual([["w1", "build", 3], ["w2", "build", 5]]);
@@ -177,7 +174,7 @@ test("cost: usage-read --phase-cost keeps one day with --day, every version with
   expect(usds(["--phase-cost", "--all"])).toEqual([1, 3, 7]);
   expect(usds(["--phase-cost"])).toEqual([7, 3]);
   expect(read("--day", DAY)).toMatchObject({ status: 1, stderr: expect.stringContaining("--day needs --phase-cost") });
-  expect(read("--phase-cost", "--ticket", "HIMMEL-1")).toMatchObject({ status: 1, stderr: expect.stringContaining("does not combine") });
+  expect(read("--phase-cost", "--ticket", "ACME-1")).toMatchObject({ status: 1, stderr: expect.stringContaining("does not combine") });
 });
 
 const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
@@ -278,7 +275,7 @@ const T3_TURNS: T3Turn[] = [
   { thread: "th-acp", driver: "acpRegistry", at: `${T3_DAY}T16:00:00.000Z`, usage: UNAVAILABLE },
   { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
-const T3_TITLES = { "th-claude": "Build HIMMEL-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Cursor thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Cursor thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
 
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);

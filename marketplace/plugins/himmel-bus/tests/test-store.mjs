@@ -144,9 +144,7 @@ test('permissions are rechecked on the bus parent after startup', async t => {
   await assert.rejects(store.append(root, 'worker', message()), /permission/);
 });
 
-// the XDG state home and himmel/ are shared; only himmel/bus and
-// below must be private.
-test('HIMMEL-5221 a 0755 state home and himmel parent are accepted, and himmel/bus is created 0700', async t => {
+test('a 0755 state home and himmel parent are accepted, and himmel/bus is created 0700', async t => {
   const state = await mkdtemp(join(tmpdir(), 'bus-shared-'));
   t.after(() => rm(state, { recursive: true, force: true }));
   await chmod(state, 0o755);
@@ -158,7 +156,7 @@ test('HIMMEL-5221 a 0755 state home and himmel parent are accepted, and himmel/b
   assert.equal((await store.read(root, 'worker')).records.length, 1);
 });
 
-test('HIMMEL-5221 a group/other-writable parent and a 0755 himmel/bus are still refused', async t => {
+test('a group/other-writable parent and a 0755 himmel/bus are still refused', async t => {
   for (const [rel, mode] of [['.', 0o777], ['himmel', 0o775], ['himmel/bus', 0o755], ['.', 0o757], ['himmel', 0o757]]) {
     const { store, state } = await fixture(t);
     await chmod(join(state, rel), mode);
@@ -166,8 +164,6 @@ test('HIMMEL-5221 a group/other-writable parent and a 0755 himmel/bus are still 
   }
 });
 
-// The shared-parent owner rule: own uid or root, nothing else. lstat is mocked
-// for the state home only (a test cannot chown); every other path is real.
 async function busRootWithStateHomeUid(t, uid) {
   const { store, state } = await fixture(t);
   const original = fs.lstat;
@@ -179,11 +175,11 @@ async function busRootWithStateHomeUid(t, uid) {
   try { return await store.busRoot({ stateHome: state }); } finally { mocked.mock.restore(); syncBuiltinESMExports(); }
 }
 
-test('HIMMEL-5221 a shared parent owned by another uid is refused', async t => {
+test('a shared parent owned by another uid is refused', async t => {
   await assert.rejects(busRootWithStateHomeUid(t, process.getuid() + 1), /permission/);
 });
 
-test('HIMMEL-5221 a shared parent owned by root is accepted', async t => {
+test('a shared parent owned by root is accepted', async t => {
   assert.match(await busRootWithStateHomeUid(t, 0), /himmel\/bus$/);
 });
 
@@ -311,7 +307,7 @@ test('CR round-3 codex-2 corrupt compressed bytes wake the reader to persist a h
   assert.equal((await store.read(root, 'worker')).notice, undefined);
 });
 
-test('HIMMEL-4880 malformed delivery cursors are refused before persistence', async t => {
+test('malformed delivery cursors are refused before persistence', async t => {
   const { store, root } = await fixture(t);
   await store.append(root, 'worker', message());
   const { next } = await store.read(root, 'worker');
@@ -323,7 +319,7 @@ test('HIMMEL-4880 malformed delivery cursors are refused before persistence', as
   assert.equal(await store.pending(root, 'worker'), false);
 });
 
-test('HIMMEL-4880 unreadable cursors halt once and explicit unhalt permits replay', async t => {
+test('unreadable cursors halt once and explicit unhalt permits replay', async t => {
   for (const raw of ['', 'null', '{"k":0}', '{broken']) {
     const { store, root } = await fixture(t);
     await store.append(root, 'worker', message());
@@ -339,7 +335,7 @@ test('HIMMEL-4880 unreadable cursors halt once and explicit unhalt permits repla
   }
 });
 
-test('HIMMEL-4880 native filesystem errors propagate without a sticky halt', async t => {
+test('native filesystem errors propagate without a sticky halt', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 6; i++) await store.append(root, 'worker', message('x'.repeat(64000)));
   const archive = join(root, 'log', (await readdir(join(root, 'log'))).find(n => /\.jsonl\.(zst|gz)$/.test(n)));
@@ -358,7 +354,7 @@ test('HIMMEL-4880 native filesystem errors propagate without a sticky halt', asy
   assert.equal((await store.read(root, 'worker')).next.halted, undefined);
 });
 
-test('HIMMEL-4880 pending uses metadata and read loads only one undelivered segment', async t => {
+test('pending uses metadata and read loads only one undelivered segment', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 12; i++) await store.append(root, 'worker', message('x'.repeat(64000)));
   const original = fs.open;
@@ -382,7 +378,7 @@ test('HIMMEL-4880 pending uses metadata and read loads only one undelivered segm
   } finally { mocked.mock.restore(); syncBuiltinESMExports(); }
 });
 
-test('HIMMEL-4880 unhalt preserves the delivery position and rechecks repaired bytes', async t => {
+test('unhalt preserves the delivery position and rechecks repaired bytes', async t => {
   const { store, root } = await fixture(t);
   await store.append(root, 'worker', message('first'));
   await store.commit(root, 'worker', (await store.read(root, 'worker')).next);
@@ -398,7 +394,7 @@ test('HIMMEL-4880 unhalt preserves the delivery position and rechecks repaired b
   assert.deepEqual((await store.read(root, 'worker')).records.map(r => r.n), [2]);
 });
 
-test('HIMMEL-4880 pending propagates native metadata failures without a wake', async t => {
+test('pending propagates native metadata failures without a wake', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 6; i++) await store.append(root, 'worker', message('x'.repeat(64000)));
   const original = fs.lstat;
@@ -415,7 +411,7 @@ test('HIMMEL-4880 pending propagates native metadata failures without a wake', a
   }
 });
 
-test('HIMMEL-4880 invalid segment metadata wakes read to persist one halt', async t => {
+test('invalid segment metadata wakes read to persist one halt', async t => {
   const { store, root } = await fixture(t);
   await store.append(root, 'worker', message());
   await writeFile(join(root, 'log/worker.9007199254740992.jsonl'), '', { mode: 0o600 });
@@ -434,7 +430,7 @@ async function readThenCommit(store, root) {
   return got;
 }
 
-test('HIMMEL-9659 R1 a rotation right after a full read still delivers the next record', async t => {
+test('R1 a rotation right after a full read still delivers the next record', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 5; i++) await store.append(root, 'worker', big());
   await readThenCommit(store, root);
@@ -446,7 +442,7 @@ test('HIMMEL-9659 R1 a rotation right after a full read still delivers the next 
   assert.equal(await store.pending(root, 'worker'), false);
 });
 
-test('HIMMEL-9659 R2 a cursor committed at the last record of a closed segment reads on', async t => {
+test('R2 a cursor committed at the last record of a closed segment reads on', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 6; i++) await store.append(root, 'worker', big());
   const closed = await store.read(root, 'worker');
@@ -454,7 +450,7 @@ test('HIMMEL-9659 R2 a cursor committed at the last record of a closed segment r
   assert.deepEqual((await store.read(root, 'worker')).records.map(r => r.n), [6]);
 });
 
-test('HIMMEL-9659 R3 two closed segments past a fully read one deliver one segment per batch', async t => {
+test('R3 two closed segments past a fully read one deliver one segment per batch', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 5; i++) await store.append(root, 'worker', big());
   await readThenCommit(store, root);
@@ -470,7 +466,7 @@ test('HIMMEL-9659 R3 two closed segments past a fully read one deliver one segme
   assert.equal(await store.pending(root, 'worker'), false);
 });
 
-test('HIMMEL-9659 R4 a crash after rotation leaves an empty live file and read writes no cursor', async t => {
+test('R4 a crash after rotation leaves an empty live file and read writes no cursor', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 5; i++) await store.append(root, 'worker', big());
   await readThenCommit(store, root);
@@ -489,7 +485,7 @@ test('HIMMEL-9659 R4 a crash after rotation leaves an empty live file and read w
   assert.equal(await store.pending(root, 'worker'), false);
 });
 
-test('HIMMEL-9659 R5 a rotating append between a read and its commit still delivers', async t => {
+test('R5 a rotating append between a read and its commit still delivers', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 5; i++) await store.append(root, 'worker', big());
   const first = await store.read(root, 'worker');
@@ -498,7 +494,7 @@ test('HIMMEL-9659 R5 a rotating append between a read and its commit still deliv
   assert.deepEqual((await store.read(root, 'worker')).records.map(r => r.n), [6]);
 });
 
-test('HIMMEL-9659 R6 a chain break in the stepped-to segment halts at the next number', async t => {
+test('R6 a chain break in the stepped-to segment halts at the next number', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 5; i++) await store.append(root, 'worker', big());
   await readThenCommit(store, root);
@@ -512,7 +508,7 @@ test('HIMMEL-9659 R6 a chain break in the stepped-to segment halts at the next n
   assert.equal(await store.pending(root, 'worker'), false);
 });
 
-test('HIMMEL-9659 C0 control: an inbox that never rotated reads and commits the same', async t => {
+test('C0 control: an inbox that never rotated reads and commits the same', async t => {
   const { store, root } = await fixture(t);
   for (let i = 0; i < 5; i++) await store.append(root, 'worker', message('small'));
   await readThenCommit(store, root);

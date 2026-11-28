@@ -10,8 +10,9 @@ import { renderShift } from "../public/shift.js";
 import { startServer } from "../server";
 import { renderBoard } from "../public/roadmap.js";
 import { readRoadmap } from "../roadmap";
+const PFX_H = "HIMMEL";
 
-const OFF = 60; // +01:00, the zone fixed when a shift opens
+const OFF = 60;
 const T = (s: string) => Date.parse(s);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -20,11 +21,9 @@ const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, name: "day", o
 
 test("a fleet idle for 60 minutes closes the shift at the last lock release, not 60 minutes later", () => {
   let st: State = { open: { opened: T("2026-10-27T08:00+01:00"), lastHeld: T("2026-10-27T14:00+01:00"), buckets: ["himmel"], offsetMin: OFF }, closedAt: null };
-  // 14:10: a worker lock is still held, so the shift stays open and the last release moves to now
   let r = step(st, { now: T("2026-10-27T14:10+01:00"), locks: [{ bucket: "himmel", role: "worker", at: T("2026-10-27T14:10+01:00") }], lastEnd: null, chiefLiveAt: null }, DEFAULTS, OFF);
   expect(r.closed).toBeUndefined();
   st = r.state;
-  // 15:10: nothing held for 60 minutes: closed at 14:10, the last release
   r = step(st, { now: T("2026-10-27T15:10+01:00"), locks: [], lastEnd: null, chiefLiveAt: null }, DEFAULTS, OFF);
   expect(r.closed?.closed).toBe("2026-10-27T14:10+01:00");
   expect(r.closed?.why).toBe("idle");
@@ -162,7 +161,6 @@ test("a PR counts under the chief whose span holds its merge, a merge in a hand-
   expect(a.total).toBe(3);
 });
 
-// ---- the read: viewOf / rowsOf, and the page drawn from them ----
 const board = {
   console: { name: "chief-A" },
   needs_you: [{ worker: "L1", verb: "go", action: "GO #12", detail: "", since: "2026-10-27T10:00:00Z" }, { worker: "L2", verb: "unblock", action: "answer the finding", since: "2026-10-27T09:00:00Z" }],
@@ -189,7 +187,7 @@ test("rowsOf: a go, decide, unblock or act row addressed to the chief never land
   const needs_you = [{ worker: "L1", verb: "go", action: "judge and GO PR #12" }, { worker: "L2", verb: "decide", action: "rule on the FINDING" }, { worker: "L3", verb: "unblock", action: "clear the BLOCKED worker" }, { worker: "L4", verb: "act", action: "close the worker window" }];
   const r = rowsOf([{ console: { name: "chief-A" }, workers, needs_you }]);
   expect(r.waiting).toEqual([]);
-  expect(r.running).toEqual([]); // a worker the chief owes a step is not Running either
+  expect(r.running).toEqual([]);
 });
 
 test("viewOf: an open shift lists chiefs, Waiting, Running and the PRs merged inside it, named for the chief whose span holds the merge", () => {
@@ -198,8 +196,8 @@ test("viewOf: an open shift lists chiefs, Waiting, Running and the PRs merged in
   expect(v.state).toBe("open");
   expect(v.shift?.name).toBe("day");
   expect(v.shift?.id).toBe("2026-10-27T08:00+01:00");
-  expect(v.waiting.length).toBe(0); // the fixture board's go and question rows are the chief's
-  expect(v.shipped.map((s) => s.number)).toEqual([20]); // 21 merged at 07:00+01:00, before the shift opened
+  expect(v.waiting.length).toBe(0);
+  expect(v.shipped.map((s) => s.number)).toEqual([20]);
   expect(v.shipped[0].chief).toBe("chief-A");
 });
 
@@ -216,7 +214,7 @@ test("viewOf: a closed shift by id carries its record, its merges are half-open 
   const merged = [{ number: 1, title: "t", mergedAt: "2026-10-27T19:00:00Z" }, { number: 2, title: "t", mergedAt: "2026-10-27T07:00:00Z" }];
   const v = viewOf({ now: T("2026-10-29T00:00+01:00"), rows, snap: snap(null), id: "2026-10-27T08:00+01:00", merged, boards: [] });
   expect(v.shift?.closed).toBe("2026-10-27T20:00+01:00");
-  expect(v.shipped.map((s) => s.number)).toEqual([2]); // 1 merged at exactly 20:00+01:00: the next shift's
+  expect(v.shipped.map((s) => s.number)).toEqual([2]);
   expect(v.pager).toEqual({ prev: "2026-10-26T20:00+01:00", next: "2026-10-27T20:00+01:00" });
 });
 
@@ -226,10 +224,10 @@ test("the Shift page draws Waiting, Running and Shipped over a mid-shift fixture
   const html = renderShift(pageView(), {});
   for (const id of ["sh-waiting", "sh-running", "sh-shipped"]) expect(html).toContain(`id="${id}"`);
   expect(html).toContain("pick the v1.1.3 cut?");
-  expect(html).toContain('<h2 id="h-sh-waiting">Waiting on you <b>1</b></h2>'); // the operator-owned rows only; the fixture board's go and question rows are the chief's
+  expect(html).toContain('<h2 id="h-sh-waiting">Waiting on you <b>1</b></h2>');
   expect(html).not.toContain("judge and GO");
   expect(html).toContain("#20");
-  expect(html).not.toContain("<button"); // Waiting rows link out; nothing here acts
+  expect(html).not.toContain("<button");
   expect(html).not.toContain("No shift is open");
 });
 
@@ -291,12 +289,9 @@ test("a closed shift draws the pager and Carried to the next shift", () => {
   expect(html).toContain("HIMMEL-7");
 });
 
-// ---- GET /api/shift ----
 const TOKEN = "t".repeat(64);
 const MIN_MS = 60_000;
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
-// board: the chief's board file, written beside its doc as board.mjs does; none = the chief has not rendered one.
-// boardScript is not a server option any more: the one row that passes it proves the server never runs it.
 function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: boolean; board?: unknown; boardScript?: string }) {
   const dir = tmp();
   let name = "";
@@ -305,7 +300,6 @@ function boot(opts: { rows?: Row[]; chief?: boolean; prs?: unknown[]; ghFails?: 
   const file = join(dir, "shifts.jsonl");
   if (opts.rows) writeFileSync(file, opts.rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
   if (opts.chief) {
-    // a chief doc dated today whose LIVE bullet is two minutes old, and the lock it holds
     const at = new Date(Date.now() - 2 * MIN_MS), p2 = (n: number) => String(n).padStart(2, "0");
     name = `HIMMEL-nextleg-${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}A-roadmap-chief`;
     mkdirSync(join(root, "yotamleo", "himmel"), { recursive: true });
@@ -339,13 +333,13 @@ test("GET /api/shift: a chief holding a lock opens a shift and the PRs gh lists 
   expect(v.state).toBe("open");
   expect(v.shipped.map((p: { number: number }) => p.number)).toEqual([77]);
   expect(v.buckets).toEqual(["himmel"]);
-  expect(readShifts(file)).toEqual([]); // still open: nothing is written until it closes
+  expect(readShifts(file)).toEqual([]);
 });
 
 test("GET /api/shift reads an already open shift's merged PRs once per request", async () => {
   const { s, dir } = boot({ chief: true, prs: [] });
   const calls = () => readFileSync(join(dir, "gh-calls"), "utf8").trim().split("\n").length;
-  await (await getShift(s.port)).json(); // the first poll opens the shift
+  await (await getShift(s.port)).json();
   const before = calls();
   await (await getShift(s.port)).json();
   expect(calls() - before).toBe(1);
@@ -367,7 +361,6 @@ test("GET /api/shift with no open shift and no locks is the empty state naming t
   expect(v.last.id).toBe("2026-10-27T08:00+01:00");
 });
 
-// ---- the poll under failure and overlap ----
 const writeState = (file: string, open: { opened: number; lastHeld: number }, at?: number) =>
   writeFileSync(file + ".state.json", JSON.stringify({ open: { ...open, buckets: ["himmel"], offsetMin: OFF }, closedAt: null, at }));
 
@@ -384,7 +377,7 @@ test("a shift cut while the fleet is idle opens no successor, so nothing closes 
 test("a failed merged-PR read closes no shift, and the next good read records its PRs", async () => {
   const dir = tmp(), file = join(dir, "shifts.jsonl");
   writeState(file, { opened: T("2026-10-27T08:00+01:00"), lastHeld: T("2026-10-27T10:00+01:00") });
-  const now = T("2026-10-27T12:00+01:00"); // idle for two hours: the close is due
+  const now = T("2026-10-27T12:00+01:00");
   await tick({ root: dir, file, now, merged: async () => null });
   expect(readShifts(file)).toEqual([]);
   const r = await tick({ root: dir, file, now, merged: async () => [{ number: 5, mergedAt: "2026-10-27T09:00:00Z" }] });
@@ -417,7 +410,6 @@ test("a closed shift's continuing chief ends at the close, not at now", () => {
   expect(html).toContain("to 20:00");
 });
 
-// ---- who is live, a full gh page, an unreadable PR list ----
 test("only the chief doc that holds a lock is live: an older unwrapped doc in the same bucket is not", () => {
   const span = (name: string) => ({ name, bucket: "himmel", start: T("2026-10-27T08:00Z"), end: null, approx: false });
   const locks = [{ bucket: "himmel", role: "chief" as const, doc: "B-chief", at: T("2026-10-27T10:00Z") }];
@@ -462,7 +454,7 @@ test("a closed shift records every PR merged in it, and the last-shift line coun
   writeState(file, { opened: T("2026-10-27T08:00+01:00"), lastHeld: T("2026-10-27T10:00+01:00") });
   await tick({ root: dir, file, now: T("2026-10-27T12:00+01:00"), merged: async () => [{ number: 5, title: "t", mergedAt: "2026-10-27T08:30:00Z" }] });
   const [r] = readShifts(file);
-  expect(r.shipped).toBe(1); // no chief span holds it, so no chief is credited
+  expect(r.shipped).toBe(1);
   expect(r.chiefs).toEqual([]);
   expect(viewOf({ now: T("2026-10-27T22:00+01:00"), rows: [r], snap: snap(null), id: null, merged: [], boards: [] }).last?.shipped).toBe(1);
 });
@@ -483,8 +475,7 @@ test("GET /api/shift: a gh failure comes back as an unread PR list, not an empty
   expect(v.mergedUnread).toBe(true);
 });
 
-// ---- the redactor keeps a chief's doc name readable and nothing else ----
-const LONG_RUN36 = "aB3dE5gH7jK9".repeat(3); // 36 letters and digits, the redactor long-run shape
+const LONG_RUN36 = "aB3dE5gH7jK9".repeat(3);
 const chiefView = (chief: string): View => ({
   ...pageView(),
   chiefs: [{ name: chief, bucket: "himmel", span: { start: "2026-10-27T08:00+01:00", end: null, approx: false }, prs: [] }],
@@ -521,7 +512,7 @@ test("redactShift: a doc name in a free-text field stays readable", () => {
 
 test("redactShift: a doc name after a prefix stays readable, a doc-name shape that carries a token shape or a random run is still redacted", () => {
   const real = "HIMMEL-nextleg-2026-10-31LO-roadmap-chief";
-  const aws = "AK" + "IA" + "ABCDEFGHIJKLMNOP"; // an access-key shape built at run time
+  const aws = "AK" + "IA" + "ABCDEFGHIJKLMNOP";
   const fields = (v: View) => [v.chiefs[0].name, v.waiting[0].chief, v.shipped[0].chief, ...v.gap[0].chiefs];
   const viaToken = fields(redactShift(chiefView(aws + "-nextleg-2026-10-31A-roadmap-chief"), redactDeep));
   for (const f of viaToken) expect(f).not.toContain(aws);
@@ -531,7 +522,6 @@ test("redactShift: a doc name after a prefix stays readable, a doc-name shape th
   }
 });
 
-// ---- the populated page reads like mockup v3 ----
 const LONG_CHIEF = "HIMMEL-nextleg-2026-11-01AB-roadmap-chief";
 const busyView = () => pageView({
   chiefs: [{ name: LONG_CHIEF, bucket: "himmel", span: { start: "2026-10-27T08:05+01:00", end: null, approx: false }, prs: [4507] }],
@@ -575,7 +565,7 @@ test("the chief strip labels a segment with its doc's run letters, the full name
 test("an open shift draws the shift-open pill, the updated line and the Not here footer, and Running and Shipped share a two-column row", () => {
   const html = renderShift(busyView(), {});
   expect(html).toContain("shift open");
-  expect(html).toContain("updated 12:00"); // opened 08:00+01:00 with 240 minutes in the pageView shift, in the shift's own zone
+  expect(html).toContain("updated 12:00");
   expect(html).toContain("Not here, on purpose:");
   const cols = html.slice(html.indexOf('<div class="sh-cols">'));
   expect(cols.indexOf('id="sh-running"')).toBeGreaterThan(-1);
@@ -590,8 +580,6 @@ test("a closed shift has no shift-open pill and no updated line", () => {
   expect(html).not.toContain("updated ");
 });
 
-// ---- the Shift page reads the board through the Fleet route's reader: the chief's board file ----
-// a board file with one live leg, as board.mjs writes it beside the chief doc
 const fileBoard = { console: { name: "stub-chief" }, workers: [{ worker: "L1", ticket: "HIMMEL-1", goal: "one live leg", state: "working", stage: "live", stages: { live: "2026-10-27T08:00:00Z" } }], needs_you: [] };
 
 test("GET /api/shift: a live chief with a board file shows the legs in it, not an empty Running list", async () => {
@@ -649,10 +637,10 @@ test("the Shift page says a board is missing or failed instead of Nothing is run
   const failed = renderShift(viewOf({ ...base, boardError: [{ chief: "chief-A", error: "gh is down" }] }), {});
   expect(failed).toContain("Board for chief-A failed to build: gh is down");
   expect(failed).not.toContain("Nothing is running.");
-  expect(renderShift(viewOf(base), {})).toContain("Nothing is running."); // every board read, none running
+  expect(renderShift(viewOf(base), {})).toContain("Nothing is running.");
   const mixed = renderShift(viewOf({ ...base, boards: [board], boardMissing: ["chief-B"] }), {});
   expect(mixed).toContain("No board for chief-B yet");
-  expect(mixed).toContain("HIMMEL-3"); // the rows still show beside the note
+  expect(mixed).toContain(`${PFX_H}-3`);
 });
 
 test("a board note is escaped, and a 40-character chief doc name survives the redactor in the new fields", () => {
@@ -669,7 +657,7 @@ test("the CLI poll spawns no board build: a live chief without a board file is r
   const gh = join(dir, "gh.sh");
   writeFileSync(gh, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
   const bin = join(dir, "bin");
-  mkdirSync(bin); // a node shim first on PATH: any board.mjs spawn would run it and leave a mark
+  mkdirSync(bin);
   writeFileSync(join(bin, "node"), `#!/bin/sh\necho spawn >> ${join(dir, "node-spawns")}\nexec ${process.execPath} "$@"\n`, { mode: 0o755 });
   const file = join(dir, "cli-shifts.jsonl");
   const p = Bun.spawn([process.execPath, join(import.meta.dir, "..", "shift-cli.ts")], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh }, stdout: "pipe", stderr: "pipe" });
@@ -690,7 +678,7 @@ test("a Shift payload carries no sections, whatever sits beside the chief's doc"
   const { s, root, name } = boot({ chief: true, board: fileBoard });
   await applySection(join(root, "yotamleo", "himmel", `${name}.md`), { kind: "set", id: "note", title: "Chief note", body: "SENTINEL-SECTION-BODY" });
   const fleet = await (await fetch(`http://127.0.0.1:${s.port}/api/agui/board?console=${name}`, { headers: { "X-Himmel-Token": TOKEN } })).json();
-  expect(fleet.sections).toHaveLength(1); // the Fleet route serves it
+  expect(fleet.sections).toHaveLength(1);
   const text = JSON.stringify(await (await getShift(s.port)).json());
   expect(text).not.toContain("sections");
   expect(text).not.toContain("SENTINEL-SECTION-BODY");
@@ -708,7 +696,6 @@ test("a board file that does not parse shows on the page as a missing board, and
   expect(html).toContain('id="sh-chiefs"');
 });
 
-// The Shift page reads the chief's board file and nothing else. RED control (pre-fix server): the missing file ran the boardScript stub, which left the marker.
 test("a live chief with no board file shows no leg, a missing-board note, and runs no build", async () => {
   const dir = tmp(), marker = join(dir, "build-ran"), script = join(dir, "marker-board.mjs");
   writeFileSync(script, `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "x");\n`);

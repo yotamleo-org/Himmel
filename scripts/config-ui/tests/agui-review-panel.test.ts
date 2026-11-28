@@ -9,7 +9,6 @@ import { aguiViolations } from "./agui-schema.ts";
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 
-// Apply the emitted snapshot and deltas the way a client would (adds only).
 function replayState(events: AguiEvent[]): unknown {
   let state: unknown;
   for (const ev of events) {
@@ -26,7 +25,6 @@ function replayState(events: AguiEvent[]): unknown {
   return state;
 }
 
-// A tool call appended to the review-panel fixture, with its result.
 const tool = (n: number, name: string, input: Record<string, unknown>, isError = false, content = "ok") => [
   JSON.stringify({ type: "assistant", uuid: `a-x${n}`, sessionId: "sess-rev", message: { id: `msg_X${n}`, role: "assistant", content: [{ type: "tool_use", id: `toolu_x${n}`, name, input }] } }),
   JSON.stringify({ type: "user", uuid: `u-x${n}`, sessionId: "sess-rev", message: { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_x${n}`, content, ...(isError ? { is_error: true } : {}) }] } }),
@@ -101,7 +99,6 @@ describe("a /pr-check run", () => {
     expect(deltas[2]).toMatchObject({ delta: [{ op: "add", path: "/review/findings/1/verdict", value: "fixed" }] });
   });
 
-  // a command's success is not each ledger call's success.
   test("an amend applies only when its confirmation line is in the result", () => {
     const deltas = withExtra([
       ...bash(1, `bash scripts/cr/ledger-append.sh amend --head ${HEAD} --id codex-1 --set verdict=fixed --reason r || true`, "ledger-append.sh: amend found NO finding codex-1 at head 01234567 - nothing amended."),
@@ -112,7 +109,6 @@ describe("a /pr-check run", () => {
     expect(deltas[2]).toMatchObject({ delta: [{ op: "add", path: "/review/findings/0/verdict", value: "fixed" }] });
   });
 
-  // every finding row needs its own confirmation line; silence is no longer success.
   const finding = (id: string, verdict: string) => `bash scripts/cr/ledger-append.sh finding --head ${HEAD} --id ${id} --verdict ${verdict} --reason r`;
   const appended = (id: string) => `ledger-append.sh: appended finding ${id} at ${HEAD.slice(0, 8)}`;
 
@@ -168,7 +164,6 @@ describe("a /pr-check run", () => {
     expect(deltas).toHaveLength(3);
   });
 
-  // an Edit of a staged verdict file is followed, never shown stale.
   test("an Edit of a staged verdict file updates what write-verdicts --from-file applies", () => {
     const run = "bash scripts/cr/write-verdicts.sh aggregate --from-file /tmp/scratch/v2.txt";
     const deltas = withExtra([

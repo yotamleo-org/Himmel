@@ -7,7 +7,7 @@ import { join } from 'node:path';
 vi.mock('../client.js', async (orig) => ({
   ...(await orig<typeof import('../client.js')>()),
   request: vi.fn(),
-  projectKey: vi.fn(() => 'HIMMEL'),
+  projectKey: vi.fn(() => 'ACME'),
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
@@ -46,8 +46,8 @@ beforeEach(async () => {
   registerRelease(p);
   await p.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
   mockRequest.mockReset();
-  mockRequest.mockResolvedValue({ key: 'HIMMEL-1' });
-  vi.mocked(projectKey).mockReturnValue('HIMMEL');
+  mockRequest.mockResolvedValue({ key: 'ACME-1' });
+  vi.mocked(projectKey).mockReturnValue('ACME');
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -59,19 +59,19 @@ describe('runCreate', () => {
   it('prints the browse: link on the line right after Created KEY when a site URL is set', async () => {
     await runCreate(task());
     const printed = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
-    const at = printed.indexOf('Created HIMMEL-1');
+    const at = printed.indexOf('Created ACME-1');
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(printed[at + 1]).toBe('browse: http://127.0.0.1:9/browse/HIMMEL-1');
+    expect(printed[at + 1]).toBe('browse: http://127.0.0.1:9/browse/ACME-1');
   });
 
   it('control: no site URL set prints Created KEY alone, with no browse: line', async () => {
     mockRequest.mockImplementation(async () => {
       vi.stubEnv('JIRA_BASE_URL', undefined as unknown as string);
-      return { key: 'HIMMEL-1' };
+      return { key: 'ACME-1' };
     });
     await runCreate(task());
     const printed = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
-    expect(printed).toContain('Created HIMMEL-1');
+    expect(printed).toContain('Created ACME-1');
     expect(printed.some((l) => l.startsWith('browse:'))).toBe(false);
   });
 
@@ -103,21 +103,21 @@ describe('runCreate', () => {
 
   it('a link that fails after the create is PARTIAL with the key and the steps still owed', async () => {
     mockRequest.mockImplementation(async (m: string, p: string) => {
-      if (m === 'POST' && p === '/issue') return { key: 'HIMMEL-7' };
+      if (m === 'POST' && p === '/issue') return { key: 'ACME-7' };
       if (m === 'POST' && p === '/issueLink') throw new Error('HTTP 500');
       return {};
     });
-    const run = runCreate(task({ blocks: ['HIMMEL-2', 'HIMMEL-3'] }));
+    const run = runCreate(task({ blocks: ['ACME-2', 'ACME-3'] }));
     await expect(run).rejects.toBeInstanceOf(CreatePartial);
-    await expect(run).rejects.toThrow(/PARTIAL: Created HIMMEL-7 but linking HIMMEL-7 to HIMMEL-2 failed.*still owed: linking HIMMEL-7 to HIMMEL-3/s);
+    await expect(run).rejects.toThrow(/PARTIAL: Created ACME-7 but linking ACME-7 to ACME-2 failed.*still owed: linking ACME-7 to ACME-3/s);
   });
 });
 
-const gateLine = (name: string, detail = 'x') => `GATE HIMMEL-0 ${name}: ${detail}`;
+const gateLine = (name: string, detail = 'x') => `GATE ACME-0 ${name}: ${detail}`;
 const agentBody = (detail: string) => BODY.replace(/## Agent detail\nfilled\s*$/, `## Agent detail\n${detail}`);
 
 describe('10944 runCreate asks the dispatcher before it files', () => {
-  const ownConfig = (project = 'HIMMEL') => {
+  const ownConfig = (project = 'ACME') => {
     const dir = join(root, `conf-${project}`);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'himmel.conf'), `JIRA_PROJECT_KEY=${project}\n`);
@@ -143,7 +143,7 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
       if (method === 'GET' && path.startsWith('/project/')) return {};
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
       if (method === 'GET') return { fields: { status: { name: 'To Do', statusCategory: { key: 'new' } }, fixVersions: [{ name: 'v1.1.3' }] } };
-      return { key: 'HIMMEL-1' };
+      return { key: 'ACME-1' };
     });
   });
 
@@ -169,9 +169,9 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
     const desc = agentBody('Follow-up of X\nWrites: specs/audits/x.md');
     await runCreate(task({ desc }));
     const [call] = stub.calls();
-    expect(call!.argv.slice(0, 2)).toEqual(['--why-ticket', 'HIMMEL-0']);
+    expect(call!.argv.slice(0, 2)).toEqual(['--why-ticket', 'ACME-0']);
     expect(call!.body).toBe(renderIssue({
-      key: 'HIMMEL-0',
+      key: 'ACME-0',
       fields: {
         summary: 'Planning & tracking: a ticket', issuetype: { name: 'Task' }, status: { name: 'To Do', statusCategory: { name: 'To Do' } },
         labels: ['standalone', 'backlog'], description: markdownToAdf(desc),
@@ -182,7 +182,7 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
   });
 
   it.each([
-    ['R3a', 'the check exits 3', () => { stubNd({ lines: ['UNKNOWN HIMMEL-0: mirror down'], exit: 3 }); }],
+    ['R3a', 'the check exits 3', () => { stubNd({ lines: ['UNKNOWN ACME-0: mirror down'], exit: 3 }); }],
     ['R3b', 'the check script is absent', () => { vi.stubEnv('JIRA_READINESS_CHECK', join(root, 'absent.sh')); }],
     ['R3d', 'the check exits 1 with no GATE line', () => { stubNd({ exit: 1 }); }],
   ])('10944 %s %s: the ticket is filed with a warning', async (_row, _what, arrange) => {
@@ -231,11 +231,11 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
 
   it('10944 R4.link the dispatcher sees the links the filing will create', async () => {
     const stub = stubNd();
-    await runCreate(task({ blockedBy: 'HIMMEL-5', blocks: ['HIMMEL-6'], splitFrom: 'HIMMEL-7' }));
+    await runCreate(task({ blockedBy: 'ACME-5', blocks: ['ACME-6'], splitFrom: 'ACME-7' }));
     const body = stub.calls()[0]!.body!;
-    expect(body).toContain('  blocks: ["HIMMEL-6"]');
-    expect(body).toContain('  blocked_by: ["HIMMEL-5"]');
-    expect(body).toContain('  relates: ["relates to HIMMEL-7"]');
+    expect(body).toContain('  blocks: ["ACME-6"]');
+    expect(body).toContain('  blocked_by: ["ACME-5"]');
+    expect(body).toContain('  relates: ["relates to ACME-7"]');
   });
 
   it.each([
@@ -265,8 +265,8 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
     const stub = stubNd();
     await runCreate(task());
     const [call] = stub.calls();
-    expect(call!.env).toEqual({ NEXT_DISPATCH_DEADLINE: '25', JIRA_PROJECT_KEY: 'HIMMEL' });
-    expect(argAfter(call!.argv, '--mirror')).toBe(defaultRoot('HIMMEL'));
+    expect(call!.env).toEqual({ NEXT_DISPATCH_DEADLINE: '25', JIRA_PROJECT_KEY: 'ACME' });
+    expect(argAfter(call!.argv, '--mirror')).toBe(defaultRoot('ACME'));
   });
 
   it('10944 R5.mirror a station that moved its mirror is checked against the moved one', async () => {
@@ -288,21 +288,21 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
 
   async function judge(detail: string) {
     vi.stubEnv('JIRA_READINESS_CHECK', DISPATCHER);
-    const bodyFile = join(mkdtempSync(join(root, 'body-')), 'HIMMEL-0.md');
+    const bodyFile = join(mkdtempSync(join(root, 'body-')), 'ACME-0.md');
     const fields = { summary: 'Planning & tracking: a ticket', labels: ['standalone'] };
-    writeFileSync(bodyFile, renderIssue(readinessIssue('Task', markdownToAdf(agentBody(detail)), fields, [], 'HIMMEL'), []));
-    return runReadiness({ key: 'HIMMEL-0', bodyFile }, 'HIMMEL', undefined, fixture);
+    writeFileSync(bodyFile, renderIssue(readinessIssue('Task', markdownToAdf(agentBody(detail)), fields, [], 'ACME'), []));
+    return runReadiness({ key: 'ACME-0', bodyFile }, 'ACME', undefined, fixture);
   }
   const names = (r: { gates: Array<{ name: string }> }) => r.gates.map((g) => g.name);
 
   it('10944 R9 outside a test run the environment cannot swap the check script', async () => {
     const passes = makeNdStub();
-    const bodyFile = join(root, 'HIMMEL-0.md');
-    writeFileSync(bodyFile, renderIssue(readinessIssue('Task', markdownToAdf(agentBody('no path')), { summary: 's' }, [], 'HIMMEL'), []));
+    const bodyFile = join(root, 'ACME-0.md');
+    writeFileSync(bodyFile, renderIssue(readinessIssue('Task', markdownToAdf(agentBody('no path')), { summary: 's' }, [], 'ACME'), []));
     vi.stubEnv('JIRA_READINESS_CHECK', passes.path);
     vi.stubEnv('VITEST', '');
     vi.stubEnv('NODE_ENV', 'production');
-    const got = await runReadiness({ key: 'HIMMEL-0', bodyFile }, 'HIMMEL', undefined, fixture);
+    const got = await runReadiness({ key: 'ACME-0', bodyFile }, 'ACME', undefined, fixture);
     expect(passes.calls()).toEqual([]);
     expect(names(got)).toContain('no-scope');
   });
@@ -323,7 +323,7 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     expect(read!.warning).toBeUndefined();
     expect(names(read!)).not.toContain('no-scope');
     const scope = read!.lines.filter((l) => l.startsWith('# scope '));
-    expect(scope).toEqual([expect.stringMatching(/^# scope HIMMEL-0 description: scripts\/lib\/a\.sh /)]);
+    expect(scope).toEqual([expect.stringMatching(/^# scope ACME-0 description: scripts\/lib\/a\.sh /)]);
     expect(scope[0]).not.toMatch(/Writes:| nowrite/);
   });
 });

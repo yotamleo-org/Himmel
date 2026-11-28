@@ -9,13 +9,11 @@ const PUBLIC = join(import.meta.dir, "../public");
 const css = () => readFileSync(join(SRC, "styles.css"), "utf8");
 const rule = (selector: string) => css().replaceAll("}", "}\n").split(`\n${selector}{`)[1]?.split("}")[0] ?? "";
 
-// A page-local colour or an undefined token must fail even though Fleet bundles its CSS separately.
 test("the AG-UI stylesheet uses only the shared colours and defined custom properties", () => {
   const dir = mkdtempSync(join(tmpdir(), "design-layer-agui-"));
   try {
     for (const name of ["theme.css", "tokens.css"]) copyFileSync(join(PUBLIC, name), join(dir, name));
     copyFileSync(join(SRC, "styles.css"), join(dir, "styles.css"));
-    // React sets per-agent colours and nesting depth inline; include only properties the renderers actually set.
     const inline = readdirSync(SRC).filter((f) => f.endsWith(".tsx"))
       .flatMap((f) => [...readFileSync(join(SRC, f), "utf8").matchAll(/\["(--[\w-]+)" as string\]\s*:/g)])
       .map((m) => `${m[1]}:initial;`).join("");
@@ -68,7 +66,6 @@ test("Fleet cards and status pills carry the shared component shape and soft sta
   }
 });
 
-// The Chief notes strip follows the signed Board density rules (spec 8044 section 3).
 test("the Chief notes strip holds its header to one line, clamps a card title to two lines and keeps the full text in a data-tip bubble", () => {
   expect(rule(".bd-notes>summary")).toContain("white-space:nowrap");
   expect(rule(".bd-note-title .bd-clip")).toContain("-webkit-line-clamp:2");
@@ -76,7 +73,6 @@ test("the Chief notes strip holds its header to one line, clamps a card title to
   expect(css()).toContain("[data-tip]::after{content:attr(data-tip)");
 });
 
-// The unit job installs nothing for agui-web, so React cannot render here: the strip's source and the model carry the guarantee.
 test("the Chief notes strip draws a body as a text child only: no HTML sink, no markup parsed, nothing without sections", async () => {
   const src = readFileSync(join(SRC, "Board.tsx"), "utf8");
   const strip = src.slice(src.indexOf("export function SectionsStrip"), src.indexOf("export const StateChip"));
@@ -86,5 +82,5 @@ test("the Chief notes strip draws a body as a text child only: no HTML sink, no 
   const { normalizeBoard } = await import("../agui-web/src/board-model");
   const body = "<img src=x onerror=1>\n<a href=x>go</a>";
   const board = normalizeBoard({ workers: [], needs_you: [], trends: {}, sections: [{ id: "a", title: "<b>t</b>", body, tone: "warn" }] });
-  expect(board.sections[0]).toMatchObject({ title: "<b>t</b>", body }); // kept as the literal strings the strip prints
+  expect(board.sections[0]).toMatchObject({ title: "<b>t</b>", body });
 });

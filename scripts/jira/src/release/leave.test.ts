@@ -52,7 +52,7 @@ function transport(set: string[], o: { getStatus?: number } = {}): Transport {
 }
 
 const puts = (t: Transport) => t.calls.filter((c) => c.method !== 'GET');
-const himmel = () => declare(releaseCtx('v1.1.3'), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+const himmel = () => declare(releaseCtx('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'leave-'));
@@ -73,24 +73,24 @@ afterEach(() => {
 });
 
 describe('leave check (RED row)', () => {
-  it('fix-version HIMMEL-1 --remove v1.1.3 on a ticket holding only v1.1.3 is refused before any PUT', async () => {
-    declare(releaseCtx('v1.1.3'), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
-    versionsTsv('HIMMEL', [['v1.1.2', true], ['v1.1.3', false], ['v1.1.4', false]]);
+  it('fix-version ACME-1 --remove v1.1.3 on a ticket holding only v1.1.3 is refused before any PUT', async () => {
+    declare(releaseCtx('v1.1.3'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    versionsTsv('ACME', [['v1.1.2', true], ['v1.1.3', false], ['v1.1.4', false]]);
     const t = transport(['v1.1.3']);
-    await expect(setFixVersion('HIMMEL-1', 'remove', 'v1.1.3')).rejects.toThrow(/v1\.1\.3/);
+    await expect(setFixVersion('ACME-1', 'remove', 'v1.1.3')).rejects.toThrow(/v1\.1\.3/);
     expect(puts(t)).toHaveLength(0);
     expect(t.set).toEqual(['v1.1.3']);
   });
 });
 
-const R: DeclaredRelease = { release: 'R', project: 'HIMMEL', current: 'v1.1.3', versions: ['v1.1.3', 'v1.1.4'] };
-const decision = (id: string, ts: string, op: string, from_v: string | null, to_v: string | null, keys = ['HIMMEL-1']): OperatorRow =>
+const R: DeclaredRelease = { release: 'R', project: 'ACME', current: 'v1.1.3', versions: ['v1.1.3', 'v1.1.4'] };
+const decision = (id: string, ts: string, op: string, from_v: string | null, to_v: string | null, keys = ['ACME-1']): OperatorRow =>
   ({ id, kind: 'decision', ts, decision: '1', keys, op, from_v, to_v });
 const chain = (...rows: OperatorRow[]) => new Map([['R', new Map(rows.map((r) => [r.id, r]))]]);
 
 function check(o: { before: string[]; after: string[] | null; mechanism?: string; leave?: Leave; own?: string[];
   decls?: DeclaredRelease[] | 'unreadable'; ops?: Map<string, Map<string, OperatorRow> | 'unreadable'>; released?: Set<string> | 'unreadable'; key?: string }) {
-  return leaveCheck({ key: o.key ?? 'HIMMEL-1', before: o.before, after: o.after, mechanism: o.mechanism ?? 'hand', leave: o.leave, ownAdds: new Set(o.own ?? []),
+  return leaveCheck({ key: o.key ?? 'ACME-1', before: o.before, after: o.after, mechanism: o.mechanism ?? 'hand', leave: o.leave, ownAdds: new Set(o.own ?? []),
     decls: o.decls ?? [R], ops: o.ops ?? new Map(), released: o.released ?? new Set(['v1.1.2']) });
 }
 const refused = (v: ReturnType<typeof leaveCheck>): string => (v.ok ? '' : v.reason);
@@ -98,7 +98,7 @@ const refused = (v: ReturnType<typeof leaveCheck>): string => (v.ok ? '' : v.rea
 describe('leaveCheck (I1)', () => {
   describe('refused', () => {
     it('a hand remove that leaves no earlier version', () => {
-      expect(refused(check({ before: ['v1.1.3'], after: [] }))).toMatch(/HIMMEL-1: .*open version v1\.1\.3 with no operator record.*--by <O-id>.*--chief-reason/);
+      expect(refused(check({ before: ['v1.1.3'], after: [] }))).toMatch(/ACME-1: .*open version v1\.1\.3 with no operator record.*--by <O-id>.*--chief-reason/);
     });
 
     it('a remove with a record that does not cover it', () => {
@@ -121,7 +121,7 @@ describe('leaveCheck (I1)', () => {
 
     it('--by naming a covering record that a newer operator record on the key supersedes (F2, the O-0052 then O-0945 shape)', () => {
       const ops = chain(decision('O-v1.1.3-0052', '2026-11-01T00:00:00Z', 'remove', 'v1.1.3', null), decision('O-v1.1.3-0945', '2026-11-10T00:00:00Z', 'add', null, 'v1.1.3'));
-      expect(refused(check({ before: ['v1.1.3'], after: [], leave: { by: 'O-v1.1.3-0052' }, ops }))).toMatch(/O-v1\.1\.3-0052 is not the newest operator decision on HIMMEL-1 \(O-v1\.1\.3-0945 is\)/);
+      expect(refused(check({ before: ['v1.1.3'], after: [], leave: { by: 'O-v1.1.3-0052' }, ops }))).toMatch(/O-v1\.1\.3-0052 is not the newest operator decision on ACME-1 \(O-v1\.1\.3-0945 is\)/);
     });
 
     it('--by with the operator chain unreadable (T3)', () => {
@@ -133,20 +133,20 @@ describe('leaveCheck (I1)', () => {
     });
 
     it('a body the check cannot read on a ticket holding an open declared version (T12)', () => {
-      expect(refused(check({ before: ['v1.1.3'], after: null }))).toMatch(/cannot read while HIMMEL-1 holds the open version v1\.1\.3/);
+      expect(refused(check({ before: ['v1.1.3'], after: null }))).toMatch(/cannot read while ACME-1 holds the open version v1\.1\.3/);
       expect(check({ before: ['v1.1.2'], after: null }).ok).toBe(true);
     });
 
-    it('an unresolvable release root refuses every removal, for HIMMEL and SALUS keys, names USER_SLUG, and still passes an add (N2, P12)', () => {
-      for (const key of ['HIMMEL-1', 'SALUS-1']) {
+    it('an unresolvable release root refuses every removal, for ACME and BETA keys, names USER_SLUG, and still passes an add (N2, P12)', () => {
+      for (const key of ['ACME-1', 'BETA-1']) {
         expect(refused(check({ key, before: ['v1'], after: [], decls: 'unreadable' }))).toMatch(/USER_SLUG/);
         expect(check({ key, before: ['v1'], after: ['v1', 'v2'], decls: 'unreadable' }).ok).toBe(true);
       }
-      expect(releaseForProject({ HOME: join(root, 'home') }, 'HIMMEL')).toBe('unreadable');
+      expect(releaseForProject({ HOME: join(root, 'home') }, 'ACME')).toBe('unreadable');
     });
 
     it('a fold whose target is a released version an old declaration still names as current (N7)', () => {
-      const old: DeclaredRelease = { release: 'R0', project: 'HIMMEL', current: 'v1.1.2', versions: ['v1.1.2', 'v1.1.3'] };
+      const old: DeclaredRelease = { release: 'R0', project: 'ACME', current: 'v1.1.2', versions: ['v1.1.2', 'v1.1.3'] };
       expect(refused(check({ before: ['v1.1.3'], after: ['v1.1.2'], mechanism: 'merge-stamp', decls: [old] }))).toMatch(/open version v1\.1\.3/);
     });
   });
@@ -196,12 +196,12 @@ describe('leaveCheck (I1)', () => {
     });
 
     it('a key no declaration names', () => {
-      expect(check({ key: 'SALUS-1', before: ['v1'], after: [], decls: [] }).ok).toBe(true);
+      expect(check({ key: 'BETA-1', before: ['v1'], after: [], decls: [] }).ok).toBe(true);
     });
   });
 
   it('two declared releases: a version counts when either declares it, and "earlier" is read inside the one that declares both', () => {
-    const next: DeclaredRelease = { release: 'R2', project: 'HIMMEL', current: 'v1.1.5', versions: ['v1.1.5'] };
+    const next: DeclaredRelease = { release: 'R2', project: 'ACME', current: 'v1.1.5', versions: ['v1.1.5'] };
     expect(check({ before: ['v1.1.4'], after: ['v1.1.3'], mechanism: 'rm-apply', decls: [R, next] }).ok).toBe(true);
     expect(refused(check({ before: ['v1.1.5'], after: ['v1.1.3'], mechanism: 'rm-apply', decls: [R, next] }))).toMatch(/open version v1\.1\.5/);
     expect(refused(check({ before: ['v1.1.5'], after: [], decls: [R, next] }))).toMatch(/open version v1\.1\.5/);
@@ -210,21 +210,21 @@ describe('leaveCheck (I1)', () => {
 
 describe('through the client on fixture roots (T4)', () => {
   beforeEach(() => {
-    versionsTsv('HIMMEL', [['v1.1.2', true], ['v1.1.3', false], ['v1.1.4', false]]);
+    versionsTsv('ACME', [['v1.1.2', true], ['v1.1.3', false], ['v1.1.4', false]]);
   });
 
   it('a hand remove with the journal off (NODE_ENV=test, no HIMMEL_VERSION_WRITES) is refused', async () => {
     himmel();
     expect(process.env.NODE_ENV).toBe('test');
     const t = transport(['v1.1.3']);
-    await expect(setFixVersion('HIMMEL-1', 'remove', 'v1.1.3')).rejects.toThrow(/open version v1\.1\.3/);
+    await expect(setFixVersion('ACME-1', 'remove', 'v1.1.3')).rejects.toThrow(/open version v1\.1\.3/);
     expect(puts(t)).toHaveLength(0);
   });
 
   it('an unreadable before-set refuses the removal before its PUT', async () => {
     himmel();
     const t = transport(['v1.1.3'], { getStatus: 500 });
-    await expect(setFixVersion('HIMMEL-1', 'remove', 'v1.1.3')).rejects.toThrow(/versions HIMMEL-1 holds cannot be read/);
+    await expect(setFixVersion('ACME-1', 'remove', 'v1.1.3')).rejects.toThrow(/versions ACME-1 holds cannot be read/);
     expect(puts(t)).toHaveLength(0);
   });
 
@@ -234,46 +234,46 @@ describe('through the client on fixture roots (T4)', () => {
     const d = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
     writeFileSync(path, JSON.stringify({ ...d, current: 'v1.1.4' }));
     let t = transport(['v1.1.3', 'v1.1.4']);
-    await expect(setFixVersion('HIMMEL-1', 'remove', 'v1.1.4')).rejects.toThrow(/USER_SLUG/);
+    await expect(setFixVersion('ACME-1', 'remove', 'v1.1.4')).rejects.toThrow(/USER_SLUG/);
     writeFileSync(path, 'not json');
     t = transport(['v1.1.3', 'v1.1.4']);
-    await expect(setFixVersion('HIMMEL-1', 'remove', 'v1.1.4')).rejects.toThrow(/USER_SLUG/);
+    await expect(setFixVersion('ACME-1', 'remove', 'v1.1.4')).rejects.toThrow(/USER_SLUG/);
     expect(puts(t)).toHaveLength(0);
   });
 
   it('version-defer\'s rollback of a version the ticket already held is not an own add (N3)', async () => {
     himmel();
     const t = transport(['v1.1.3', 'v1.1.4']);
-    await setFixVersion('HIMMEL-2', 'add', 'v1.1.4');
-    await expect(setFixVersion('HIMMEL-2', 'remove', 'v1.1.4')).rejects.toThrow(/open version v1\.1\.4/);
+    await setFixVersion('ACME-2', 'add', 'v1.1.4');
+    await expect(setFixVersion('ACME-2', 'remove', 'v1.1.4')).rejects.toThrow(/open version v1\.1\.4/);
     expect(t.set).toEqual(['v1.1.3', 'v1.1.4']);
   });
 
   it('the rollback of this process\'s own add passes (rule 3)', async () => {
     himmel();
     const t = transport(['v1.1.3']);
-    await setFixVersion('HIMMEL-3', 'add', 'v1.1.4');
-    await setFixVersion('HIMMEL-3', 'remove', 'v1.1.4');
+    await setFixVersion('ACME-3', 'add', 'v1.1.4');
+    await setFixVersion('ACME-3', 'remove', 'v1.1.4');
     expect(t.set).toEqual(['v1.1.3']);
   });
 
   it('an own add is retired once removed: a version another writer re-adds is not this process\'s to remove', async () => {
     himmel();
     const t = transport(['v1.1.3']);
-    await setFixVersion('HIMMEL-5', 'add', 'v1.1.4');
-    await setFixVersion('HIMMEL-5', 'remove', 'v1.1.4');
+    await setFixVersion('ACME-5', 'add', 'v1.1.4');
+    await setFixVersion('ACME-5', 'remove', 'v1.1.4');
     t.set = ['v1.1.3', 'v1.1.4'];
-    await expect(setFixVersion('HIMMEL-5', 'remove', 'v1.1.4')).rejects.toThrow(/open version v1\.1\.4/);
+    await expect(setFixVersion('ACME-5', 'remove', 'v1.1.4')).rejects.toThrow(/open version v1\.1\.4/);
     expect(t.set).toEqual(['v1.1.3', 'v1.1.4']);
   });
 
-  it('a SALUS key under only a HIMMEL declaration is skipped, and its journal row is written', async () => {
+  it('a BETA key under only a ACME declaration is skipped, and its journal row is written', async () => {
     himmel();
     const journal = join(root, 'version-writes.jsonl');
     vi.stubEnv('HIMMEL_VERSION_WRITES', journal);
     const t = transport(['v1']);
-    await setFixVersion('SALUS-1', 'remove', 'v1');
+    await setFixVersion('BETA-1', 'remove', 'v1');
     expect(puts(t)).toHaveLength(1);
-    expect(readVersionWrites(journal)).toMatchObject([{ key: 'SALUS-1', from: ['v1'], to: [], mechanism: 'hand' }]);
+    expect(readVersionWrites(journal)).toMatchObject([{ key: 'BETA-1', from: ['v1'], to: [], mechanism: 'hand' }]);
   });
 });

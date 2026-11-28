@@ -75,10 +75,6 @@
 #   QMD_STALE_TERM_WAIT  seconds to wait after SIGTERM before SIGKILL (default 30)
 set -u
 
-# localhost, NOT 127.0.0.1: the daemon binds qmd's own advertised address,
-# which resolves to ::1 (IPv6-only) on Windows - an IPv4 probe gets
-# connection-refused against a healthy daemon (round-3 CR, reproduced live).
-# .mcp.json + the ps1 twin use the same URL; keep all three aligned.
 unit_url="${QMD_MCP_URL:-}"
 QMD_MCP_URL="${QMD_MCP_URL:-http://localhost:8181/mcp}"
 QMD_CURL="${QMD_CURL:-curl}"
@@ -87,8 +83,6 @@ QMD_PS="${QMD_PS:-ps}"
 QMD_RSS_CEILING_MB="${QMD_RSS_CEILING_MB:-4096}"
 QMD_RECYCLE_COOLDOWN_MIN="${QMD_RECYCLE_COOLDOWN_MIN:-30}"
 case "$QMD_RECYCLE_COOLDOWN_MIN" in ''|*[!0-9]*) QMD_RECYCLE_COOLDOWN_MIN=30 ;; esac
-# Force base 10: a leading zero (`08`) is octal to Bash arithmetic and aborts.
-# A non-numeric ceiling disables it.
 case "$QMD_RSS_CEILING_MB" in ''|*[!0-9]*) QMD_RSS_CEILING_MB=0 ;; esac
 QMD_RSS_CEILING_MB=$((10#$QMD_RSS_CEILING_MB))
 QMD_RECYCLE_COOLDOWN_MIN=$((10#$QMD_RECYCLE_COOLDOWN_MIN))
@@ -172,8 +166,6 @@ install_boot_unit() {
   desc="Himmel qmd search server (starts before the chief and workers)"
   [ "$QMD_INDEX_NAME" = index ] || desc="Himmel qmd search server, $QMD_INDEX_NAME index"
   mkdir -p "$QMD_UNIT_DIR" || return 1
-  # PATH names the bun root: a user manager's default PATH has no ~/.bun/bin, and
-  # without bun the start would fall to the node-shebang shim (see resolve_qmd).
   {
     printf '[Unit]\n'
     printf 'Description=%s\n' "$desc"
@@ -232,13 +224,6 @@ case "${1:-}" in
   --boot-order-check) boot_order_check; exit $? ;;
 esac
 
-# ---- Operator opt-out ------------------------------------------
-# The flag file (cross-session, no relaunched shells) or QMD_DAEMON_DISABLED=1
-# (one shell) keeps the shared daemon OFF on purpose, e.g. while gaming (its
-# embed/expand/rerank models contend for the GPU). Checked before ANY probe or
-# launch: exit 0, one INFO line, nothing started. qmd-daemon-switch.sh off|on
-# is the operator's one-liner. Under --recycle-if-stale the same check exits 10
-# instead of 0, so a caller can tell a skipped recycle from a completed one.
 QMD_DAEMON_OFF_FLAG="${QMD_DAEMON_OFF_FLAG:-$HOME/.himmel/state/qmd-daemon.off}"
 if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$QMD_DAEMON_OFF_FLAG" ]; then
   echo "ensure-qmd-daemon: INFO - qmd is OFF by operator choice; not launching. Turn it back on: bash \"$(dirname -- "${BASH_SOURCE[0]}")/qmd-daemon-switch.sh\" on (or remove $QMD_DAEMON_OFF_FLAG / unset QMD_DAEMON_DISABLED)"
@@ -258,11 +243,7 @@ swap_wait=$((10#$swap_wait))
 
 INIT_PAYLOAD='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ensure-qmd-daemon","version":"1"}}}'
 
-# Echo the raw probe response body (empty on connection failure).
 probe_body() {
-  # The daemon requires a bearer token; read it per probe so the
-  # file the daemon creates on first start is picked up. The header goes via a
-  # curl config on stdin, never argv (visible in ps).
   local tok
   tok="$(bash "$(dirname "${BASH_SOURCE[0]}")/qmd-auth-headers.sh" --token-for "$QMD_MCP_URL" 2>/dev/null)"
   if [ -n "$tok" ]; then
@@ -281,16 +262,10 @@ probe_body() {
     "$QMD_MCP_URL" 2>/dev/null
 }
 
-# Echo the HTTP status of a bounded request (000 when nothing answers).
 http_code() {
   "$QMD_CURL" -s -m "$PROBE_TIMEOUT" -o /dev/null -w '%{http_code}' "$@" 2>/dev/null
 }
 
-# True when the daemon is up but refuses this probe's token (none readable, or
-# a stale one): the MCP route answers 401 while the unauthenticated /health on
-# the same host:port answers with qmd's own {"status":"ok","uptime":N} body.
-# Alive, auth required - never dead. The body is matched, not just a 200, so a
-# foreign auth-gated service on the port still reaches the not-qmd error.
 alive_auth_required() {
   local hostport="${QMD_MCP_URL#*://}" health
   hostport="${hostport%%/*}"
@@ -304,35 +279,11 @@ alive_auth_required() {
   esac
 }
 
-# True when the body carries a qmd-shaped MCP initialize reply: the match is
-# scoped to the serverInfo object (serverInfo.name == "qmd"), so a foreign
-# server whose reply merely CONTAINS a name:qmd pair elsewhere (tool list,
-# echoed fragment) does not falsely validate.
 is_qmd_shaped() {
   printf '%s' "$1" | grep -Eq '"serverInfo"[[:space:]]*:[[:space:]]*\{[^}]*"name"[[:space:]]*:[[:space:]]*"qmd"'
 }
 
-# Resolve how to invoke qmd. Sets QMD_BIN (argv0) and QMD_BIN_ARG1 (optional
-# first arg). Preference order:
-#   1. bun + the bun-global @tobilu/qmd dist/cli/qmd.js -> `bun <qmd.js>`
-#   2. bun global bin shim ($HOME/.bun/bin/qmd, .exe variant on Windows)
-#   3. PATH
-# bun-js FIRST is load-bearing, not just parity with qmd_cmd in himmel's
-# scripts/lib/qmd-bin.sh: the bin shim honors the CLI's node shebang and runs
-# qmd under NODE, and the --daemon child is spawned via process.execPath - so
-# a shim-started daemon runs under whatever node is installed. Under bun qmd
-# uses bun:sqlite; under node it needs the better-sqlite3 native binding,
-# which bun's install blocks by default and which breaks again on every node
-# ABI bump (reproduced live: absent binding + node 26 killed the daemon at
-# startup). `bun <qmd.js>` makes process.execPath = bun and the
-# daemon child inherits it. Bun-before-PATH:
-# a broken Windows qmd stub can shadow PATH, so the known-good
-# bun install wins when present. Provenance: minimal inline mirror of
-# qmd-bin.sh - see header.
 resolve_qmd() {
-  # One bun root for BOTH the js and the shim fallbacks: a relocated
-  # BUN_INSTALL must not resolve the js from one root and the shim from
-  # $HOME/.bun (CodeRabbit, PR #1134).
   bun_root="${BUN_INSTALL:-$HOME/.bun}"
   bun_js="$bun_root/install/global/node_modules/@tobilu/qmd/dist/cli/qmd.js"
   if [ -f "$bun_js" ] && command -v bun >/dev/null 2>&1; then
@@ -356,15 +307,6 @@ resolve_qmd() {
   return 1
 }
 
-# ---- Memory ceiling + detached self-recycle --------------------
-# A long-lived daemon has been seen to grow to 6.8 GB RSS / 37% idle CPU over
-# ~4.5h, at which point vec queries time out while lex keeps answering. Bound
-# it: on the healthy path, read the RSS of the pid in qmd's own pidfile (ONE ps
-# call, no network - this runs at every SessionStart) and, over
-# QMD_RSS_CEILING_MB, hand the recycle to a DETACHED copy of this script
-# (--recycle) so the SIGTERM + ~15s unwind + restart never spends the hook's
-# budget. Fleets start many sessions at once, so a mkdir lock admits one
-# recycler and a stamp holds off another for QMD_RECYCLE_COOLDOWN_MIN.
 qmd_state_dir="${XDG_CACHE_HOME:-$HOME/.cache}/qmd"
 pidfile="$qmd_state_dir/$mcp_stem.pid"
 recycle_lock="$qmd_state_dir/recycle$idx_sfx.lock"
@@ -440,22 +382,13 @@ check_ceiling() {
     echo "ensure-qmd-daemon: qmd daemon (PID $pid) RSS $((rss_kb / 1024)) MB > ceiling ${QMD_RSS_CEILING_MB} MB, but it was recycled under ${QMD_RECYCLE_COOLDOWN_MIN} min ago - cooldown, not recycling again" >&2  # t13b-ok: log text only, starts nothing
     return 0
   fi
-  # A crashed recycler must not wedge the ceiling forever: a lock older than
-  # its worst case (~90s: 30s kill wait + the ~59s start path) is cleared. The
-  # stamp re-check after mkdir stops a session that read the stamp before the
-  # winner wrote it.
   # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; this is a non-blocking mkdir try-lock with its own stale clear, and with_lock would wait instead of yielding
   if ! mkdir "$recycle_lock" 2>/dev/null; then
     last="$(cat "$recycle_lock/at" 2>/dev/null)"
     case "$last" in
-      # No 'at' yet: its holder may sit between mkdir and the write, so judge
-      # staleness by the lock directory's own age instead.
       ''|*[!0-9]*) [ -n "$(find "$recycle_lock" -maxdepth 0 -mmin +2 2>/dev/null)" ] || return 0 ;; # gnu-ok: BSD find has -maxdepth and -mmin too
       *) [ $((now - last)) -gt 120 ] || return 0 ;;
     esac
-    # Clear it, never take it over here: two sessions that both judged it
-    # stale could each remove the other's fresh lock and both recycle. The
-    # next session start takes the lock through a plain mkdir.
     rm -rf "$recycle_lock"
     echo "ensure-qmd-daemon: cleared a stale recycle lock; the next session start recycles the daemon (RSS $((rss_kb / 1024)) MB > ceiling ${QMD_RSS_CEILING_MB} MB)" >&2  # t13b-ok: log text only, starts nothing
     return 0
@@ -469,8 +402,6 @@ check_ceiling() {
   echo "$now" > "$recycle_lock/at"
   echo "$now" > "$recycle_stamp"
   echo "ensure-qmd-daemon: qmd daemon (PID $pid, up $etime) RSS $((rss_kb / 1024)) MB > ceiling ${QMD_RSS_CEILING_MB} MB - recycling it in the background (log: $recycle_log)" >&2  # t13b-ok: log text; the recycler restarts the existing qmd server through the normal start path, bounded
-  # Every fd redirected: a child holding the hook's stdout/stderr would make
-  # Claude Code wait on it. setsid (when present) survives the session's exit.
   if command -v setsid >/dev/null 2>&1; then
     setsid bash "$0" --recycle "$pid" </dev/null >>"$recycle_log" 2>&1 &
   else
@@ -478,8 +409,6 @@ check_ceiling() {
   fi
 }
 
-# Detached recycler: stop the old daemon, wait for it to exit, then run the
-# normal start path (probe dead -> port-release wait -> start -> verify).
 if [ "${1:-}" = "--recycle" ]; then
   pid="${2:-}"
   echo "$(date '+%Y-%m-%d %H:%M:%S') recycle: SIGTERM qmd daemon PID $pid"  # t13b-ok: log text only, starts nothing
@@ -506,7 +435,6 @@ fi
 
 file_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 
-# [[dd-]hh:]mm:ss -> seconds
 etime_secs() {
   local t="$1" d=0 h=0 a b c m s
   case "$t" in *-*) d="${t%%-*}"; t="${t#*-}" ;; esac
@@ -518,8 +446,6 @@ EOF
   echo $(( (10#$d * 24 + 10#$h) * 3600 + 10#$m * 60 + 10#$s ))
 }
 
-# True iff <pid> is the HTTP server whose start wrote the pidfile of mtime <mtime>.
-# One second of slack each way: etime and the mtime are both truncated to seconds.
 pid_is_ours() {
   local row etime args secs
   row="$("$QMD_PS" -o etime= -o args= -p "$1" 2>/dev/null)" || return 1
@@ -644,7 +570,6 @@ if [ "${1:-}" = "--recycle-if-stale" ]; then
   exit $?
 fi
 
-# ---- Healthy path: something already answers -------------------------------
 body="$(probe_body)"
 if { [ -n "$body" ] && is_qmd_shaped "$body"; } || alive_auth_required; then
   if ! index_serves; then
@@ -661,21 +586,11 @@ if [ -n "$body" ]; then
   exit 1
 fi
 
-# ---- Remote-model egress gate -----------------------------------------------
-# qmd's models are per INDEX, so a denied corpus (salus) must live in its own
-# index (QMD_INDEX_NAME=salus -> qmd --index salus, <name>.yml) on local models.
-# When this index's config (or the QMD_*_MODEL env) names a remote `openai:`
-# model, scripts/qmd/qmd-jina-gate.mjs must allow every collection in it via the
-# egress matrix; a missing gate script or node fails closed. A local-only config
-# never needs the gate, so the plugin still works outside a himmel checkout.
 qmd_cfg="${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/$QMD_INDEX_NAME.yml"
 remote_models=0
-# The provider key is the DAEMON's, never a session's: drop whatever the launching session carries, and
-# take the key only from the daemon env file (mode 0600), handed to the daemon start below and nowhere else.
 unset QMD_OPENAI_API_KEY JINA_API_KEY JINA_API
 provider_key=""
 tune_provider="" tune_batch="" tune_conc="" tune_queue=""
-# Case-insensitive: OpenAI: / OPENAI: model strings must reach the gate too.
 env_models="$(printf '%s' "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" | tr '[:upper:]' '[:lower:]')"
 case "$env_models" in *openai:*) remote_models=1 ;; esac
 if [ "$remote_models" -eq 0 ] && grep -Eqis '^[^#]*(openai:|\\)' "$qmd_cfg"; then
@@ -691,9 +606,7 @@ if [ "$remote_models" -eq 1 ]; then
         echo "ensure-qmd-daemon: ERROR - $key_env_file holds the provider key but is readable by others - NOT starting qmd (chmod 600 it)." >&2 # t13b-ok: message text only, starts nothing
         exit 1 ;;
     esac
-    # Read the one line; never source the file.
     provider_key="$(sed -n 's/^QMD_OPENAI_API_KEY=//p' "$key_env_file" | head -n 1)"
-    # The non-secret tuning names, also by line: an allowlist, each value validated before it is exported.
     tune_provider="$(sed -n 's/^QMD_OPENAI_PROVIDER=//p' "$key_env_file" | head -n 1)"
     tune_batch="$(sed -n 's/^QMD_OPENAI_EMBED_BATCH_SIZE=//p' "$key_env_file" | head -n 1)"
     tune_conc="$(sed -n 's/^QMD_OPENAI_EMBED_CONCURRENCY=//p' "$key_env_file" | head -n 1)"
@@ -712,18 +625,6 @@ if [ "$remote_models" -eq 1 ]; then
   fi
 fi
 
-# ---- Embed-model swap in progress: do NOT start --------------
-# scripts/luna/qmd-embed-model.sh swap holds this mkdir lock (holder pid inside)
-# from its liveness check to its commit or rollback. A daemon started in that
-# window serves the OLD model's query embeddings against the NEW vectors (a
-# dimension mismatch, or silent garbage when the dimensions match). A lock whose
-# pid is dead is stale: clear it and carry on; with no pid file it is stale once
-# a minute old. Same path and rule as swap_lock_* in qmd-embed-model.sh, which
-# this plugin copy cannot source.
-# The start TAKES the lock (released on exit) rather than only checking it: a
-# check-then-start leaves a window in which a swap could take the lock and pass
-# its own liveness checks. Holding it makes the two mutually exclusive; a swap
-# that starts meanwhile is refused, and its final re-check sees a started daemon.
 swap_lock="$qmd_state_dir/embed-swap.lock"
 swap_lock_stale() {
   local p
@@ -733,10 +634,6 @@ swap_lock_stale() {
     *) ! kill -0 "$p" 2>/dev/null ;;
   esac
 }
-# Clearing a stale lock is itself serialized (a second mkdir lock, "<lock>.reclaim"),
-# and staleness is re-checked inside it: two contenders that both saw a dead holder
-# must not let the slower one delete the faster one's freshly taken lock. A guard
-# a minute old belongs to a reclaimer that died and is cleared.
 swap_lock_reclaim() {
   if [ -n "$(find "$swap_lock.reclaim" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
     rmdir "$swap_lock.reclaim" 2>/dev/null
@@ -795,31 +692,12 @@ echo "$$" > "$swap_lock/pid"
 # shellcheck disable=SC2064 # expand now: the lock path is fixed for this run
 trap "[ \"\$(cat '$swap_lock/pid' 2>/dev/null)\" = \"$$\" ] && rm -rf '$swap_lock'" EXIT
 
-# ---- Dead: start the daemon ------------------------------------------------
 if ! resolve_qmd; then
   echo "ensure-qmd-daemon: ERROR - qmd is not installed / not on PATH." >&2
   echo "  Install it: bash <himmel-repo>/scripts/lib/qmd-bin.sh install" >&2
   exit 1
 fi
 
-# A killed daemon can take ~15s to unwind (bun stops 46 threads) before it
-# actually releases the port. If the MCP probe above found the endpoint dead
-# but a previous daemon is still mid-unwind, racing straight to start here
-# would launch a second daemon contending with the first for the same port
-# Poll a raw TCP connect - distinct from the qmd-shaped MCP
-# probe above, this only asks "is anything listening", not "is it qmd" - and
-# wait for the port to fully free before starting. PORT_WAIT_TRIES=15 matches
-# the documented ~15s unwind time (common case: each connect attempt below
-# resolves near-instantly against a still-held port, so the wait is
-# PORT_WAIT_TRIES * 1s of sleeping); a port still held past that still falls
-# through to the normal start attempt rather than hanging forever. Each
-# connect attempt is itself bounded with timeout(1) when available
-# (degrading to an unbounded connect otherwise) so a stalled connect - not
-# just a held port - cannot blow the bound either; this only adds to the
-# total in the pathological case where every single attempt actually stalls
-# (see the worst-case budget in the file header). On a bash build without
-# /dev/tcp support, the connect always "fails" and this loop is a silent
-# no-op - same behavior as before this fix.
 port_host="${QMD_MCP_URL#*://}"
 port_host="${port_host%%/*}"
 port_num="${port_host##*:}"
@@ -828,7 +706,6 @@ port_host="${port_host%%:*}"
 port_held() {
   if command -v timeout >/dev/null 2>&1; then
     # shellcheck disable=SC2016 # $1/$2 are the inner bash -c's OWN positional
-    # params (bound below), not this shell's - must stay single-quoted.
     timeout 1 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$port_host" "$port_num" 2>/dev/null
   else
     (exec 3<>"/dev/tcp/$port_host/$port_num") 2>/dev/null
@@ -840,34 +717,18 @@ while [ "$p" -lt "$PORT_WAIT_TRIES" ] && port_held; do
   sleep 1
 done
 
-# qmd mcp --http --daemon is idempotent: already-running prints
-# "Already running (PID N)" and exits 0. Bound the start with timeout(1)
-# so a hung qmd/bun start cannot stall SessionStart; when timeout(1) is
-# absent (rare platform), degrade to an unbounded start.
-# ${QMD_BIN_ARG1:+"$QMD_BIN_ARG1"} expands to the quoted qmd.js path on the
-# bun-js resolution and to NOTHING (no empty argv slot) otherwise.
-# The daemon outlives this session, so start it from $HOME: a
-# daemon that inherits a worktree cwd pins that worktree ("in use") long after
-# its PR merges. A failed cd falls back to the filesystem root, never the
-# caller's cwd.
 cd "$HOME" 2>/dev/null || cd / || exit 1
-# Only a gate-approved remote-model daemon is handed the key.
 [ -n "$provider_key" ] && export QMD_OPENAI_API_KEY="$provider_key"
-# The daemon env file's tuning follows the same rule; an invalid value is dropped, not exported.
 case "$tune_provider" in ''|*[!A-Za-z0-9._-]*) ;; *) export QMD_OPENAI_PROVIDER="$tune_provider" ;; esac
 case "$tune_batch" in ''|*[!0-9]*|0*) ;; *) export QMD_OPENAI_EMBED_BATCH_SIZE="$tune_batch" ;; esac
 case "$tune_conc" in ''|*[!0-9]*|0*) ;; *) export QMD_OPENAI_EMBED_CONCURRENCY="$tune_conc" ;; esac
 case "$tune_queue" in ''|*[!0-9]*|0*) ;; *) export QMD_QUERY_MAX_QUEUED="$tune_queue" ;; esac
 start_rc=0
 start_marker="$qmd_state_dir/starting$idx_sfx"
-# Recheck the opt-out under the held lock, right before the launch: an `off` that
-# landed after the early check has set the flag by now, and an `off` after this
-# point waits on the lock (qmd-daemon-switch.sh) and then stops what was started.
 if [ "${QMD_DAEMON_DISABLED:-}" = "1" ] || [ -e "$QMD_DAEMON_OFF_FLAG" ]; then
   echo "ensure-qmd-daemon: INFO - qmd was turned OFF while this start was in progress; not launching."
   exit 0
 fi
-# A named index starts its own daemon on the port in QMD_MCP_URL.
 idx_flag=""
 [ "$QMD_INDEX_NAME" = index ] || idx_flag="$QMD_INDEX_NAME"
 date +%s > "$start_marker" 2>/dev/null
@@ -901,9 +762,6 @@ echo "ensure-qmd-daemon: ERROR - started 'qmd mcp --http --daemon' but nothing c
 echo "  qmd output was:" >&2
 printf '%s\n' "$start_out" | sed 's/^/    /' >&2
 if [ -z "${QMD_BIN_ARG1:-}" ]; then
-  # Non-bun-js resolution: the daemon was started via '$QMD_BIN' - a
-  # node-shebang shim/PATH path, the exact fragile worker a prior fix addressed.
-  # Most likely cause: the node-side better-sqlite3 binding is missing.
   echo "  (daemon was started via '$QMD_BIN', not 'bun <qmd.js>' - if node's" >&2
   echo "  better-sqlite3 binding is missing, fix with:" >&2
   echo "  bash <himmel-repo>/scripts/lib/qmd-bin.sh install)" >&2

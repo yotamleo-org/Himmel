@@ -20,9 +20,6 @@
 
 set -u -o pipefail
 
-# Pin a fixed UTC+2 zone so the ledger UTC→local-date conversion (localDateOf)
-# is deterministic regardless of the runner's machine timezone. Etc/GMT-2 is a
-# fixed (no-DST) UTC+2 offset — note the IANA sign inversion.
 export TZ='Etc/GMT-2'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,8 +52,7 @@ mkdir -p "$tmp/50-Journal/Daily"
 mkdir -p "$tmp/30-Resources/Concepts"
 mkdir -p "$tmp/60-Maps"
 
-# ── captured: clips with date_clipped == D (regardless of current folder) ─────
-cap_clip() { # name date
+cap_clip() {
     cat > "$tmp/Clippings/$1" <<EOF
 ---
 title: "cap $1"
@@ -68,10 +64,9 @@ EOF
 }
 cap_clip cap-a.md "$D"
 cap_clip cap-b.md "$D"
-cap_clip cap-old.md "$OTHER"   # other day → not counted
+cap_clip cap-old.md "$OTHER"
 
-# ── reviewed: clips in _evidence/ with triaged_at == D, by evidence_kind ──────
-ev_clip() { # name triaged_at kind1 [kind2]
+ev_clip() {
     local name="$1" tdate="$2"; shift 2
     {
         echo "---"
@@ -87,12 +82,8 @@ ev_clip() { # name triaged_at kind1 [kind2]
 ev_clip ev1.md "$D" concepts
 ev_clip ev2.md "$D" concepts tools
 ev_clip ev3.md "$D" tools
-ev_clip ev-old.md "$OTHER" concepts   # other day → not counted
+ev_clip ev-old.md "$OTHER" concepts
 
-# ── promoted / densified: from the synthesize-stubs ledger (ts date) ─────────
-# The recount is STATE-based: a ledger subject is listed only if its page exists
-# on disk (so a created-then-reverted stub never dangles). Create the pages the
-# ledger references.
 printf -- '---\nstatus: stub\n---\n# Context Windows\n' > "$tmp/30-Resources/Concepts/Context-Windows.md"
 printf -- '---\nstatus: stub\n---\n# Agent Loops\n'     > "$tmp/30-Resources/Concepts/Agent-Loops.md"
 printf -- '---\ntype: moc\n---\n# RAG MOC\n'            > "$tmp/60-Maps/RAG-MOC.md"
@@ -104,7 +95,6 @@ cat > "$LED" <<EOF
 {"ts":"${OTHER}T01:00:00.000Z","action":"stub-create","subject":"30-Resources/Concepts/Old-Thing.md","concept_key":"old"}
 EOF
 
-# ── the daily note (pre-existing content must survive) ────────────────────────
 DAILY="$tmp/50-Journal/Daily/$D.md"
 cat > "$DAILY" <<'EOF'
 ---
@@ -123,7 +113,6 @@ date: 2026-06-28
 Morning thoughts that must not be touched.
 EOF
 
-# ── Run 1 ─────────────────────────────────────────────────────────────────────
 echo "Test 1: first run writes a single ## Clip pipeline section"
 node "$TOOL" --vault "$tmp" --date "$D" >/dev/null 2>&1
 n_sections=$(grep -c '^## Clip pipeline$' "$DAILY")
@@ -163,7 +152,6 @@ assert "journal line preserved" "yes" "$f"
 if grep -qF '(from [[Clippings/cap-a]])' "$DAILY"; then f=yes; else f=no; fi
 assert "Actions-from-clips line preserved" "yes" "$f"
 
-# ── Run 2 — idempotent (byte-identical) ──────────────────────────────────────
 echo "Test 7: second same-day run is byte-identical (no duplicate, no double-count)"
 sha1=$(sha256sum "$DAILY" | cut -d' ' -f1)
 node "$TOOL" --vault "$tmp" --date "$D" >/dev/null 2>&1
@@ -172,7 +160,6 @@ assert "daily note unchanged on re-run" "$sha1" "$sha2"
 n_sections=$(grep -c '^## Clip pipeline$' "$DAILY")
 assert "still exactly one '## Clip pipeline' after re-run" "1" "$n_sections"
 
-# ── Refresh — new evidence today bumps the count, section refreshed in place ──
 echo "Test 8: a new same-day reviewed clip refreshes the count (still one section)"
 ev_clip ev4.md "$D" patterns
 node "$TOOL" --vault "$tmp" --date "$D" >/dev/null 2>&1
@@ -182,7 +169,6 @@ rev_line=$(grep -F 'Reviewed → evidence:' "$DAILY")
 if grep -qE '\*\* 4' <<<"$rev_line"; then f=yes; else f=no; fi
 assert "reviewed total refreshed to 4  [$rev_line]" "yes" "$f"
 
-# ── CRLF preservation ────────────────────────────────────────────────────────
 echo "Test 9: CRLF daily note keeps CRLF line endings"
 CRLF_D="2026-06-29"
 CRLF_DAILY="$tmp/50-Journal/Daily/$CRLF_D.md"
@@ -193,7 +179,6 @@ assert "CRLF endings preserved after upsert" "yes" "$f"
 if grep -c '^## Clip pipeline' "$CRLF_DAILY" >/dev/null && [ "$(grep -c 'Clip pipeline' "$CRLF_DAILY")" = "1" ]; then f=yes; else f=no; fi
 assert "CRLF note got exactly one pipeline section" "yes" "$f"
 
-# ── Missing daily note → created ────
 echo "Test 10: missing daily note is created with the pipeline section (exit 0)"
 node "$TOOL" --vault "$tmp" --date "2030-01-01" >/dev/null 2>&1
 rc=$?
@@ -202,9 +187,8 @@ if [ -f "$tmp/50-Journal/Daily/2030-01-01.md" ]; then f=created; else f=absent; 
 assert "missing daily note created" "created" "$f"
 assert "created note has one pipeline section" "1" "$(grep -c '^## Clip pipeline$' "$tmp/50-Journal/Daily/2030-01-01.md" 2>/dev/null)"
 
-# ── State-truth: a reverted stub (page gone) drops from the recount ──────────
 echo "Test 11: a created-then-reverted stub (page deleted) is NOT listed (no dangling backref)"
-rm -f "$tmp/30-Resources/Concepts/Agent-Loops.md"   # simulate synthesize-stubs --revert
+rm -f "$tmp/30-Resources/Concepts/Agent-Loops.md"
 node "$TOOL" --vault "$tmp" --date "$D" >/dev/null 2>&1
 prom_line=$(grep -F 'Promoted → subjects:' "$DAILY")
 if grep -qF '[[30-Resources/Concepts/Agent-Loops]]' <<<"$prom_line"; then f=dangling; else f=dropped; fi
@@ -212,7 +196,6 @@ assert "reverted subject dropped from Promoted line" "dropped" "$f"
 if grep -qF '[[30-Resources/Concepts/Context-Windows]]' <<<"$prom_line"; then f=yes; else f=no; fi
 assert "surviving subject still listed" "yes" "$f"
 
-# ── Cross-folder captured: a clip captured today but already moved to _evidence ─
 echo "Test 12: captured counts a date_clipped==D clip that moved into _evidence/"
 cat > "$tmp/Clippings/_evidence/cap-moved.md" <<EOF
 ---
@@ -228,11 +211,6 @@ cap_line=$(grep -F 'Captured → inbox:' "$DAILY")
 if grep -qE '\*\* 3$' <<<"$cap_line"; then f=yes; else f=no; fi
 assert "captured now 3 (cap-a, cap-b, cap-moved in _evidence)  [$cap_line]" "yes" "$f"
 
-# ── Timezone boundary: ledger UTC ts maps to the operator's LOCAL day ────────
-# Under TZ=Etc/GMT-2 (UTC+2), a promotion logged at 23:30 UTC on 06-30 happened
-# at 01:30 LOCAL on 07-01 — it must land in the 07-01 daily note (the operator's
-# wall-clock day), NOT the 06-30 UTC note. Regression for the off-by-one a naive
-# ts.slice(0,10) caused (found in live staging).
 echo "Test 13: ledger UTC ts is bucketed by LOCAL day, not UTC day"
 BD="2026-07-01"; BUTC="2026-06-30"
 printf -- '---\nstatus: stub\n---\n# Boundary Subject\n' > "$tmp/30-Resources/Concepts/Boundary-Subject.md"
@@ -246,7 +224,6 @@ assert "promotion lands in the LOCAL-day note ($BD)" "yes" "$f"
 if grep -F 'Promoted → subjects:' "$tmp/50-Journal/Daily/$BUTC.md" | grep -qF 'Boundary-Subject'; then f=leaked; else f=excluded; fi
 assert "promotion does NOT appear in the UTC-day note ($BUTC)" "excluded" "$f"
 
-# ── Structural: runbooks invoke the tool ─────────────────────────────────────
 echo "Test 14: triage + synthesize runbooks wire daily-timeline.mjs"
 if grep -qF 'tools/daily-timeline.mjs' "$PLUGIN_DIR/commands/triage-clips.md" || { grep -qF 'references/triage-clips/daily-timeline.md' "$PLUGIN_DIR/commands/triage-clips.md" && grep -qF 'tools/daily-timeline.mjs' "$PLUGIN_DIR/references/triage-clips/daily-timeline.md"; }; then f=yes; else f=no; fi
 assert "triage-clips.md invokes daily-timeline.mjs" "yes" "$f"

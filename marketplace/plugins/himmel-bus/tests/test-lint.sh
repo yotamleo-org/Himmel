@@ -18,7 +18,6 @@ hits() { grep -rnE --include='*.mjs' --include='*.js' --include='*.ts' -e "$PATT
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bus-lint.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-# Control: each network shape is caught.
 i=0
 for line in "import http from 'node:http';" "await fetch('https://x.test');" "import net from 'node:net';" "import dgram from 'node:dgram';" "await fetch ('https://x.test');"; do
   i=$((i+1))
@@ -26,7 +25,6 @@ for line in "import http from 'node:http';" "await fetch('https://x.test');" "im
   if [ -n "$(hits "$tmp/planted$i.mjs")" ]; then pass "control $i: planted network use is detected"; else fail "control $i: lint missed: $line"; fi
 done
 
-# scan_dir <dir>: 0 clean, 1 network code found, 2 the scan itself failed.
 scan_dir() {
   local found rc
   found="$(hits "$1")"; rc=$?
@@ -34,8 +32,6 @@ scan_dir() {
   [ -z "$found" ]
 }
 
-# Control: a scan error (unreadable source) is never a pass. Skipped as root,
-# which reads every file.
 if [ "$(id -u)" -ne 0 ]; then
   mkdir "$tmp/unreadable"; printf 'const a = 1;\n' > "$tmp/unreadable/a.mjs"; chmod 000 "$tmp/unreadable/a.mjs"
   scan_dir "$tmp/unreadable" 2>/dev/null; rc=$?
@@ -53,8 +49,6 @@ for dir in server lib; do
   esac
 done
 
-# The README names only profile ids that resolve with the legacy-names switch
-# off: the retired leg-* ids are refused as unknown profiles there.
 OLD_PROFILE='leg-(impl|bus|vm|e2e)'
 printf 'run it on the leg-bus profile\n' > "$tmp/planted-readme.md"
 if grep -qE "$OLD_PROFILE" "$tmp/planted-readme.md"; then pass "control: a planted retired profile id is detected"; else fail "control: lint missed a planted leg-bus"; fi

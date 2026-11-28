@@ -126,7 +126,7 @@ describe('loopback: the real CLI through the bridge', () => {
         const path = (req.url ?? '').split('?')[0];
         seen.push({ method: req.method ?? '', path, body: Buffer.concat(chunks).toString('utf8') });
         let reply: unknown = {};
-        if (req.method === 'POST' && path === '/rest/api/3/issue') reply = { key: 'HIMMEL-1', id: '1' };
+        if (req.method === 'POST' && path === '/rest/api/3/issue') reply = { key: 'ACME-1', id: '1' };
         else if (path.endsWith('/versions')) reply = [{ id: '10', name: 'v1', released: false, archived: false }];
         else if (path.endsWith('/search/jql')) reply = { issues: [] };
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -175,9 +175,9 @@ describe('loopback: the real CLI through the bridge', () => {
     if (!existsSync(CLI)) throw new Error(`the built CLI is missing: ${CLI}. Run "npm run build" in scripts/jira (pretest does it); this test never skips.`);
   });
 
-  it('an Epic create with a seven-section body files once and resolves Created HIMMEL-1', async () => {
+  it('an Epic create with a seven-section body files once and resolves Created ACME-1', async () => {
     const out = await tool('create').handler({ type: 'Epic', title: 'Loopback epic', desc: FILLED, labels: 'standalone' }, deps());
-    expect(out).toContain('Created HIMMEL-1');
+    expect(out).toContain('Created ACME-1');
     expect(issuePosts()).toHaveLength(1);
     const sent = JSON.parse(issuePosts()[0].body) as { fields: { project: { key: string }; summary: string; issuetype: { name: string } } };
     expect(sent.fields.project.key).toBe('HIMMEL');
@@ -187,7 +187,7 @@ describe('loopback: the real CLI through the bridge', () => {
 
   it('a Task create with a valid body and a home but no placement flag is placed by the rules (the backlog) and files once', async () => {
     const out = await tool('create').handler({ type: 'Task', title: 'Loopback task', desc: FILLED, labels: 'standalone' }, deps());
-    expect(out).toContain('Created HIMMEL-1');
+    expect(out).toContain('Created ACME-1');
     expect(issuePosts()).toHaveLength(1);
     expect((JSON.parse(issuePosts()[0].body) as { fields: { labels: string[] } }).fields.labels).toEqual(['standalone', 'backlog']);
   });
@@ -196,7 +196,7 @@ describe('loopback: the real CLI through the bridge', () => {
     const out = await tool('create').handler(
       { type: 'Task', title: 'Loopback task', desc: FILLED, labels: 'standalone', fixVersion: 'v1' }, deps(),
     );
-    expect(out).toContain('Created HIMMEL-1');
+    expect(out).toContain('Created ACME-1');
     expect(issuePosts()).toHaveLength(1);
   });
 });

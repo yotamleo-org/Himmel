@@ -16,7 +16,6 @@ import { createTeardown } from './teardown.js';
 
 const ENABLED = process.env.JIRA_LIVE_TEST === '1';
 const CLI = fileURLToPath(new URL('../dist/index.js', import.meta.url));
-// Set by vitest.setup.ts before it redirects HOME and HIMMEL_CONFIG_DIR.
 const CONFIG_DIR = process.env.JIRA_LIVE_CONFIG_DIR ?? '';
 let PROJECT = '';
 
@@ -111,12 +110,8 @@ describe.skipIf(!ENABLED)('jira CLI live (opt-in, JIRA_LIVE_TEST=1)', () => {
   });
 
   it('list: the issue is returned for the project', () => {
-    // Jira's search index is eventually consistent: a list straight after the
-    // create can miss the new issue (seen: empty 355 ms after create, present a
-    // minute later). Poll with backoff before asserting; this is index lag, not
-    // a CLI defect.
     const deadline = Date.now() + 20_000;
-    const hasKey = (s: string) => new RegExp(`\\b${key}\\b`).test(s); // HTEST-1 must not match HTEST-10
+    const hasKey = (s: string) => new RegExp(`\\b${key}\\b`).test(s);
     let out = '';
     for (let waitMs = 500; ; waitMs *= 2) {
       out = jira('list', '--project', PROJECT, '--limit', '100');
@@ -133,7 +128,6 @@ describe.skipIf(!ENABLED)('jira CLI live (opt-in, JIRA_LIVE_TEST=1)', () => {
     if (peer) teardown.trackIssue(peer);
     jira('link', key, peer);
     expect(jira('links', key)).toContain(peer);
-    // Direction as the Jira UI shows it from each end.
     jira('link', key, '--blocks', peer);
     expect(jira('links', key)).toContain(`${key} blocks ${peer}`);
     expect(jira('links', peer)).toContain(`${peer} is blocked by ${key}`);

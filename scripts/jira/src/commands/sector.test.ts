@@ -12,7 +12,6 @@ vi.mock('../client.js', async (importOriginal) => {
 
 const FIELD = 'customfield_10212';
 
-// The field's context and options are read live from Jira.
 function fieldReply(path: string): unknown {
   if (path.split('?')[0].endsWith('/context')) return { values: [{ id: '1' }] };
   if (path.includes('/option')) return { values: SECTORS.map((value) => ({ value })) };
@@ -26,8 +25,6 @@ describe('Sector field', () => {
   let tempHome: string;
 
   beforeEach(async () => {
-    // Own the HOME the config tests write under, so a runner that skips vitest.setup.ts
-    // (a repo-root run) can never reach the operator's ~/.himmel/config.json.
     realHome = process.env.HOME;
     tempHome = mkdtempSync(join(tmpdir(), 'sector-test-home-'));
     process.env.HOME = tempHome;
@@ -180,16 +177,16 @@ describe('Sector field', () => {
     it('PUTs fields.customfield_10212 = {value: <canonical label>}', async () => {
       readBack('Ship loop');
       const { registerEdit } = await import('./edit.js');
-      await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--sector', 'ship loop']);
+      await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--sector', 'ship loop']);
       const put = mockRequest.mock.calls.find((c) => c[0] === 'PUT');
       expect(put?.[2]).toEqual({ fields: { [FIELD]: { value: 'Ship loop' } } });
-      expect(logs).toContain('HIMMEL-1 edited');
+      expect(logs).toContain('ACME-1 edited');
     });
 
     it('refuses an unknown option before any request', async () => {
       const { registerEdit } = await import('./edit.js');
       await expect(
-        freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--sector', 'Bogus']),
+        freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--sector', 'Bogus']),
       ).rejects.toThrow(/Unknown sector 'Bogus'/);
       expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
     });
@@ -198,7 +195,7 @@ describe('Sector field', () => {
       delete process.env.JIRA_SECTOR_FIELD;
       const { registerEdit } = await import('./edit.js');
       await expect(
-        freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--sector', 'Ship loop']),
+        freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--sector', 'Ship loop']),
       ).rejects.toThrow(/Sector is not configured.*sector setup/s);
       expect(mockRequest).not.toHaveBeenCalled();
     });
@@ -207,7 +204,7 @@ describe('Sector field', () => {
       readBack('Visibility');
       const { registerEdit } = await import('./edit.js');
       await expect(
-        freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--sector', 'Ship loop']),
+        freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--sector', 'Ship loop']),
       ).rejects.toThrow(/sector.*Ship loop.*Visibility/s);
     });
   });
@@ -215,7 +212,7 @@ describe('Sector field', () => {
   describe('get', () => {
     it('requests the Sector field and prints a Sector line', async () => {
       mockRequest.mockResolvedValue({
-        key: 'HIMMEL-1',
+        key: 'ACME-1',
         fields: {
           summary: 's',
           status: { name: 'To Do' },
@@ -225,7 +222,7 @@ describe('Sector field', () => {
         },
       });
       const { registerGet } = await import('./get.js');
-      await freshProgram(registerGet).parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+      await freshProgram(registerGet).parseAsync(['node', 'jira', 'get', 'ACME-1']);
       expect(mockRequest.mock.calls[0][1]).toContain(FIELD);
       expect(logs).toContain('Sector: Visibility');
     });
@@ -233,22 +230,22 @@ describe('Sector field', () => {
     it('does not request or print a Sector when sectors are not configured', async () => {
       delete process.env.JIRA_SECTOR_FIELD;
       mockRequest.mockResolvedValue({
-        key: 'HIMMEL-1',
+        key: 'ACME-1',
         fields: { summary: 's', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
       });
       const { registerGet } = await import('./get.js');
-      await freshProgram(registerGet).parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+      await freshProgram(registerGet).parseAsync(['node', 'jira', 'get', 'ACME-1']);
       expect(mockRequest.mock.calls[0][1]).not.toContain('customfield');
       expect(logs.some((l) => l.startsWith('Sector:'))).toBe(false);
     });
 
     it('prints no Sector line when the field is empty', async () => {
       mockRequest.mockResolvedValue({
-        key: 'HIMMEL-1',
+        key: 'ACME-1',
         fields: { summary: 's', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null, [FIELD]: null },
       });
       const { registerGet } = await import('./get.js');
-      await freshProgram(registerGet).parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+      await freshProgram(registerGet).parseAsync(['node', 'jira', 'get', 'ACME-1']);
       expect(logs.some((l) => l.startsWith('Sector:'))).toBe(false);
     });
   });
@@ -270,8 +267,7 @@ describe('Sector field', () => {
       return p;
     }
 
-    const k = (n: number) => `HIMMEL-${n}`;
-    // current: key -> sector label | null ; failPut: keys whose PUT throws
+    const k = (n: number) => `ACME-${n}`;
     function jira(current: Record<string, string | null>, failPut: string[] = []): void {
       const state = { ...current };
       mockRequest.mockImplementation(async (method: string, path: string, body?: { fields: Record<string, { value: string }> }) => {
@@ -296,48 +292,48 @@ describe('Sector field', () => {
 
     it('prints one result TSV row per input row: set, unchanged, failed', async () => {
       jira({ [k(1)]: null, [k(2)]: 'Visibility', [k(3)]: null }, [k(3)]);
-      await run(tsv('HIMMEL-1\tShip loop\nHIMMEL-2\tvisibility\nHIMMEL-3\tDeployment\n'));
+      await run(tsv('ACME-1\tShip loop\nACME-2\tvisibility\nACME-3\tDeployment\n'));
       expect(logs).toEqual([
-        'HIMMEL-1\tShip loop\tset',
-        'HIMMEL-2\tVisibility\tunchanged',
-        expect.stringMatching(/^HIMMEL-3\tDeployment\tfailed\t.*boom/),
+        'ACME-1\tShip loop\tset',
+        'ACME-2\tVisibility\tunchanged',
+        expect.stringMatching(/^ACME-3\tDeployment\tfailed\t.*boom/),
       ]);
       expect(process.exitCode).toBe(1);
     });
 
     it('does not abort on a bad row (unknown sector, bad key, 404) and still processes the rest', async () => {
       jira({ [k(1)]: null, [k(9)]: null });
-      await run(tsv('HIMMEL-5\tBogus\nnot-a-key\tShip loop\nHIMMEL-404\tShip loop\nHIMMEL-1\tShip loop\n'));
-      expect(logs[0]).toMatch(/^HIMMEL-5\tBogus\tfailed\tUnknown sector/);
+      await run(tsv('ACME-5\tBogus\nnot-a-key\tShip loop\nACME-404\tShip loop\nACME-1\tShip loop\n'));
+      expect(logs[0]).toMatch(/^ACME-5\tBogus\tfailed\tUnknown sector/);
       expect(logs[1]).toMatch(/^not-a-key\tShip loop\tfailed\t/);
-      expect(logs[2]).toMatch(/^HIMMEL-404\tShip loop\tfailed\t/);
-      expect(logs[3]).toBe('HIMMEL-1\tShip loop\tset');
+      expect(logs[2]).toMatch(/^ACME-404\tShip loop\tfailed\t/);
+      expect(logs[3]).toBe('ACME-1\tShip loop\tset');
     });
 
     it('is idempotent: a second run over the same file only reports unchanged and PUTs nothing', async () => {
       jira({ [k(1)]: null });
-      const f = tsv('HIMMEL-1\tShip loop\n');
+      const f = tsv('ACME-1\tShip loop\n');
       await run(f);
       mockRequest.mockClear();
       logs.length = 0;
       await run(f);
-      expect(logs).toEqual(['HIMMEL-1\tShip loop\tunchanged']);
+      expect(logs).toEqual(['ACME-1\tShip loop\tunchanged']);
       expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
       expect(process.exitCode).toBeUndefined();
     });
 
     it('fails a row that does not have exactly two columns, without touching Jira', async () => {
       jira({ [k(1)]: null, [k(2)]: null });
-      await run(tsv('HIMMEL-1\tShip loop\textra\nHIMMEL-2\n'));
-      expect(logs[0]).toMatch(/^HIMMEL-1\tShip loop\tfailed\texpected 2 columns/);
-      expect(logs[1]).toMatch(/^HIMMEL-2\t\tfailed\texpected 2 columns/);
+      await run(tsv('ACME-1\tShip loop\textra\nACME-2\n'));
+      expect(logs[0]).toMatch(/^ACME-1\tShip loop\tfailed\texpected 2 columns/);
+      expect(logs[1]).toMatch(/^ACME-2\t\tfailed\texpected 2 columns/);
       expect(mockRequest).not.toHaveBeenCalled();
     });
 
     it('skips a header row, blank lines and CRLF endings', async () => {
       jira({ [k(1)]: null });
-      await run(tsv('key\tsector\r\n\r\nHIMMEL-1\tShip loop\r\n'));
-      expect(logs).toEqual(['HIMMEL-1\tShip loop\tset']);
+      await run(tsv('key\tsector\r\n\r\nACME-1\tShip loop\r\n'));
+      expect(logs).toEqual(['ACME-1\tShip loop\tset']);
     });
   });
 });

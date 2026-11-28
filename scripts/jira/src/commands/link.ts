@@ -72,8 +72,6 @@ export async function createIssueLink(
   return `Linked: ${inwardKey} ${type.outward ?? type.name} ${outwardKey}`;
 }
 
-// A 2xx POST does not prove the link exists (Jira can accept and drop it), so
-// read the inward issue back and fail loud when the pair is not there.
 export async function verifyIssueLink(
   inwardKey: string,
   outwardKey: string,
@@ -95,10 +93,6 @@ export async function verifyIssueLink(
   }
 }
 
-// A GET entry names the OTHER issue: `outwardIssue` means this issue reads with
-// the type's outward text ("this blocks that") and is the inward (source) issue
-// of the POST that made it; `inwardIssue` means this issue reads with the
-// inward text ("this is blocked by that").
 function directedIssueLink(
   currentKey: string,
   link: IssueLink,
@@ -259,8 +253,6 @@ export function registerLink(program: Command): void {
         if (!explicit.length && otherKey === undefined) {
           fail('Missing second key: `link A B` (Relates), `link A --blocks B` or `link A --blocked-by B`.');
         }
-        // Validate the type up front so an unknown --type yields the list of
-        // valid types instead of a raw 404 from the create call.
         const { issueLinkTypes } = await request<{
           issueLinkTypes: IssueLinkType[];
         }>('GET', '/issueLinkType');
@@ -273,7 +265,6 @@ export function registerLink(program: Command): void {
         let inwardKey: string;
         let outwardKey: string;
         if (opts.blocks !== undefined) {
-          // "key blocks X": the blocker is the inward (source) issue.
           inwardKey = key;
           outwardKey = opts.blocks;
         } else if (opts.blockedBy !== undefined) {
