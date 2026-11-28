@@ -406,6 +406,8 @@ same "fold: a second render of its own output changes nothing" "$(render "$rout"
 same "fold: check passes on the render with every live rule named and the disposition counted" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=18 named=17"
 same "fold: check reports a folded id missing from its line" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 982, 981, 980)/ (rulings 982, 981)/')" "$R" | grep -c '^COUNT older 0 1$')" "1"
 same "fold: check reports a disposition put in the index as EXTRA" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 985, 984)/ (rulings 985, 984, 978)/')" "$R" | grep -c '^EXTRA 978$')" "1"
+same "fold: a fold-shaped line in an earlier index whose reading starts no ledger line of its first id is kept" \
+    "$(render "$(printf '%s\n' "$rout" | awk '{ print } /^ninek: third of three on / { print "ninek: a context note typed under the head (rulings 982, 981)" }')" "$R" | grep -cxF -e 'ninek: a context note typed under the head (rulings 982, 981)' -e "ninek: third of three on ${kk}-9100 (rulings 982, 981, 980)")" "2"
 same "fold: check reports an id folded under the wrong topic" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 985, 984)/ (rulings 985, 984, 986)/')" "$R" | grep -c '^TOPIC 986 ')" "1"
 same "retire and fold: no verbatim file is changed or removed" "$(sums)" "$sum0"
 same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "20"
@@ -937,14 +939,24 @@ import json, os, re, sys
 fa, d = sys.argv[1], sys.argv[2]
 ids = sorted({int(n) for l in open(fa, encoding="utf-8") for m in re.findall(r"\(rulings ([0-9, ]+)", l) for n in m.split(", ")})
 real = {1592: "HIMMEL-11581 signed by the chief on round 5 (F31, F32, P29 to the build); folder move stays an operator follow-up",
-        1567: "HIMMEL-11096 signed by the chief: spec r6 and plan r5 CLEAN; guard-relaxing residuals go to the operator via EW"}
+        1567: "HIMMEL-11096 signed by the chief: spec r6 and plan r5 CLEAN; guard-relaxing residuals go to the operator via EW",
+        1603: "HIMMEL-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the build",
+        1599: "HIMMEL-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under rule 18",
+        1588: "HIMMEL-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50)",
+        1564: "HIMMEL-10069 spec r6 closure on r5 F1-F4, past cap on EW\x27s default",
+        1533: "HIMMEL-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN), O-v1.1.3-1301; unblocks 11051 and 11464",
+        1531: "HIMMEL-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530)",
+        1506: "HIMMEL-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN), O-v1.1.3-1289; O4 = keep on 11051 (H18 closing condition); build applies r5 fixes over the plan Order line",
+        1496: "HIMMEL-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284; two PRs, monitoring first, save after its live proof"}
+topic = {1592: "signing", 1567: "signing", 1603: "signing", 1533: "signing", 1506: "signing", 1496: "signing",
+         1599: "rounds", 1588: "rounds", 1564: "rounds", 1531: "rounds"}
 with open(os.path.join(d, "rulings-in-force.jsonl"), "w") as f:
     for n in ids:
         p = "specs/decisions/verbatim-decision-%d-chief-11-28-C.txt" % n
         open(os.path.join(d, os.path.basename(p)), "w").write("Decision %d.\n" % n)
         r = {"id": n, "date": "2026-11-28", "line": real.get(n, "ruling %d" % n), "status": "done", "path": p}
-        if n in real:
-            r["topic"] = "signing"
+        if n in topic:
+            r["topic"] = topic[n]
         f.write(json.dumps(r) + "\n")
 ' "$W/fa-lines.txt" "$FAD"
 fablk="$wptr
@@ -952,13 +964,14 @@ fablk="$wptr
 $(cat "$W/fa-lines.txt")
 
 chain: one context line whose topic no ledger row carries, cut …
-rounds: a fold-shaped line citing an unledgered id (rulings 1999, 1588 …"
+rounds: a fold-shaped line citing an unledgered id (rulings 1999, 1588 …
+rounds: a context note citing ledgered rounds, read as no ledger line (rulings 1599, 1588 …"
 printf '%s\n' "$fablk" > "$W/fa-before.txt"
 faout="$(r6 "$FA" "$fablk" 2>"$W/fa.err")"; rc=$?
 fleft=0; while IFS= read -r fl; do [ -n "$fl" ] && fleft=$((fleft + $(printf '%s\n' "$faout" | grep -cxF -- "$fl"))); done < "$W/fa-lines.txt"
 same "render: FA's ten cut fold lines, eight with a cut id list and two with none, leave with no CHANGED" "$rc/$fleft/$(grep -c '^CHANGED' "$W/fa.err")" "0/0/0"
-same "render: a cut context line whose topic no ledger row carries, and a fold line citing an unledgered id, are kept" \
-    "$(printf '%s\n' "$faout" | grep -cxF -e 'chain: one context line whose topic no ledger row carries, cut …' -e 'rounds: a fold-shaped line citing an unledgered id (rulings 1999, 1588 …')" "2"
+same "render: a cut context line whose topic no ledger row carries, a fold line citing an unledgered id, and one whose reading starts no ledger line of its first id, are kept" \
+    "$(printf '%s\n' "$faout" | grep -cxF -e 'chain: one context line whose topic no ledger row carries, cut …' -e 'rounds: a fold-shaped line citing an unledgered id (rulings 1999, 1588 …' -e 'rounds: a context note citing ledgered rounds, read as no ledger line (rulings 1599, 1588 …')" "3"
 same "check --before: the dropped cut fold lines are no LOST" "$(printf '%s\n' "$faout" | bash "$SUT" check --bucket "$FA" --before "$W/fa-before.txt" | grep -c '^LOST ')" "0"
 DR="$W/render-dispo"; DRD="$DR/specs/decisions"; mkdir -p "$DRD"
 printf 'Decision 7001.\n' > "$DRD/verbatim-decision-7001-operator-11-28-FJ.txt"
@@ -969,9 +982,10 @@ drout="$(r6 "$DR" "$wptr
 
 OPERATOR 11-28 FJ, disposition ${kk}-9001-2026-11-28-FJ: yes, place it in v1.1.3 …
 the line directly under that disposition
-OPERATOR 11-28 FJ, disposition ${kk}-9002-2026-11-28-FJ: a disposition the store does not hold …" 2>/dev/null)"; rc=$?
-same "render: a line naming a recorded disposition ref leaves with the line under it; one naming an unrecorded ref stays" \
-    "$rc/$(printf '%s\n' "$drout" | grep -c -e '-9001-2026-11-28-FJ' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -- "-9002-2026-11-28-FJ: a disposition the store")" "0/0/1"
+OPERATOR 11-28 FJ, disposition ${kk}-9002-2026-11-28-FJ: a disposition the store does not hold …
+OPERATOR 11-28 FK, decision 7002, disposition ${kk}-9001-2026-11-28-FJ: a new ruling citing the recorded ref …" 2>/dev/null)"; rc=$?
+same "render: a line naming a recorded disposition ref leaves with the line under it; one naming an unrecorded ref, or an unledgered decision too, stays" \
+    "$rc/$(printf '%s\n' "$drout" | grep -c -e '^OPERATOR 11-28 FJ, disposition [A-Z]*-9001-' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -e "-9002-2026-11-28-FJ: a disposition the store" -e '^OPERATOR 11-28 FK, decision 7002, ')" "0/0/2"
 TK="$W/render-2000"; mkled "$TK" long
 tkout="$(r6 "$TK" "$wptr" 2>"$W/tk.err")"; rc=$?
 same "render: 2,000 rule rows over 120 days render a 40-line index within the byte budget" \

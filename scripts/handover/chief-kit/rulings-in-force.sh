@@ -169,9 +169,11 @@
 # it cannot find: with no ledger, or no pointer line, the block is printed unchanged; a ruling
 # line with no own number (an unnumbered ruling, one citing others, a range over 50 numbers
 # or a reversed one), or with one the ledger lacks, is kept as it is. A ruling line whose head
-# names `disposition <ref>` with the ref in dispositions.jsonl leaves the same way.
+# names `disposition <ref>` with the ref in dispositions.jsonl, and no decision number the ledger
+# lacks, leaves the same way.
 # Index text carried anywhere in the block leaves too, with or without a trailing ` …`: a fold
-# line whose id list, cut or whole, is all ledgered ids; a row `<id> <reading>` whose reading
+# line whose id list, cut or whole, is all ledgered ids and whose reading starts a ledger line
+# of its first id; a row `<id> <reading>` whose reading
 # starts a ledger line of its id; and a `<topic>: <text>` line with no id list whose topic a
 # ledger row carries and whose text starts a ledger line of that topic. Any other line is kept.
 # An earlier index paragraph starts at a line beginning `Rulings in force (` and ends at the
@@ -943,7 +945,8 @@ def plan(src):
     def index_text(l):
         f = CUT_FOLD.match(l)
         if f:
-            return all(int(x) in hist for x in f.group(3).split(", "))
+            ids = [int(x) for x in f.group(3).split(", ")]
+            return all(n in hist for n in ids) and reads(ids[0], f.group(2))
         m = G_ROW.match(l)
         if m:
             o = G_OTHER.match(l)
@@ -960,10 +963,11 @@ def plan(src):
             drop.add(i); i += 1; continue
         f = G_FOLD.match(l) if i in inpara and label.get(i) == "Standing rules" else None
         if f:
-            if all(int(x) in hist for x in f.group(3).split(", ")):
-                drop.add(i)
-            else:
+            ids = [int(x) for x in f.group(3).split(", ")]
+            if not all(n in hist for n in ids):
                 rewrite[i] = label[i] + " " + l
+            elif reads(ids[0], f.group(2)):
+                drop.add(i)
             i += 1; continue
         m = G_ROW.match(l) if i in inpara else None
         if m:
@@ -988,7 +992,8 @@ def plan(src):
         h = HEAD.match(l)
         nums = own_numbers(l, h, units) if h else []
         ref = DISPO_HEAD.search(h.group(0)) if h else None
-        if (ref and ref.group(1) in disposed) or (nums and all(n in rows for n in nums)):
+        cited = numbers(h.group(0)) if ref else None
+        if (ref and ref.group(1) in disposed and cited is not None and all(n in rows for n in cited)) or (nums and all(n in rows for n in nums)):
             drop.update(range(i, j))
         else:
             keep_units.append(range(i, j))
@@ -1189,7 +1194,7 @@ note = ("Full original text of every ruling, byte for byte, is in %d file%s unde
     + (" The head counts the rules in force this index does not name, %s: each stays in force. Before you act on a topic, run rulings-in-force.sh find --bucket <bucket> <id or word> on it, then read its verbatim file." % span if older else "")
     + (" A disposition (an approval or placement for named tickets) is never listed here: rulings-in-force.sh find --bucket <bucket> --ticket <KEY> prints what binds a ticket." if counts()[3] else "")
     + (" Under Standing rules, one line folds the rulings on one topic: the reading is the newest ruling\x27s, then the ids it folds, newest first; find each id before you act on it." if folds else "")
-    + (" The OPERATOR and CHIEF lines outside that index are rulings the ledger does not hold yet, as one-line readings: READ ALL OF those files in your first turn, in the same batch as this document. Each such line, with the lines directly under it, is BINDING unless it says otherwise; any other line is context, not a ruling." if left else " Every ruling the block held is in that index; any other line is context, not a ruling."))
+    + (" The OPERATOR and CHIEF lines outside that index are rulings the ledger does not hold yet, as one-line readings: READ ALL OF those files in your first turn, in the same batch as this document. Each such line, with the lines directly under it, is BINDING unless it says otherwise; any other line is context, not a ruling." if left else " Every ruling the block held is in that index or counted in its head; any other line is context, not a ruling."))
 out = lead + [note, ""] + index(cap) + [""] + rest
 
 if fault is not None:
