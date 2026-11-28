@@ -7,7 +7,7 @@ checked=0
 
 r1_status() {
     local f="$1" tools has_fetch=0 has_search=0
-    tools="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t; else if (n > 1) print "MULTI" }' "$f" 2>/dev/null)"
+    tools="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } c && /^[ \t]/ { t = t " +continued"; next } { c = 0 } /^tools:/ { n++; t = $0; c = 1 } END { if (n == 1) print t; else if (n > 1) print "MULTI" }' "$f" 2>/dev/null)"
     case "$f|$tools" in
         ".claude/agents/closure-writer.md|tools: Read, Edit"|".claude/agents/closure-critic.md|tools: Read, Bash, Write") echo exempt; return ;;
     esac
@@ -64,6 +64,9 @@ got="$(cd "$fx/pin" && r1_status .claude/agents/closure-writer.md)"
 case "$got" in "fail ["*) echo "ok - control: a closure-writer at the exempt path with a wider tools line is not exempt" ;; *) echo "FAIL - control: a wider closure-writer stayed exempt (got: $got)"; fails=$((fails + 1)) ;; esac
 got="$(cd "$fx/pin" && r1_status .claude/agents/closure-critic.md)"
 case "$got" in "fail ["*) echo "ok - control: a closure-critic at the exempt path with a wider tools line is not exempt" ;; *) echo "FAIL - control: a wider closure-critic stayed exempt (got: $got)"; fails=$((fails + 1)) ;; esac
+printf -- '---\nname: closure-writer\ntools: Read, Edit\n  , Write\n---\n' > "$fx/pin/.claude/agents/closure-writer.md"
+got="$(cd "$fx/pin" && r1_status .claude/agents/closure-writer.md)"
+case "$got" in "fail ["*) echo "ok - control: a closure-writer whose tools line continues onto an indented line is not exempt" ;; *) echo "FAIL - control: a continued closure-writer tools line stayed exempt (got: $got)"; fails=$((fails + 1)) ;; esac
 rm -f "$fx/pin/.claude/agents/closure-writer.md"
 got="$(cd "$fx/pin" && r1_status .claude/agents/closure-writer.md)"
 case "$got" in none) echo "ok - control: a missing closure-writer file is not reported exempt" ;; *) echo "FAIL - control: a missing closure-writer file read as: $got"; fails=$((fails + 1)) ;; esac
