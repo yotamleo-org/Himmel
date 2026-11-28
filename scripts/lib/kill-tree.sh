@@ -53,20 +53,6 @@ KILL_TREE_SWEEPS="${KILL_TREE_SWEEPS:-2}"
 
 _kill_tree_visited=""
 
-# Validates a small numeric knob: rejects empty/non-digit values outright,
-# and rejects anything longer than the ceiling's own digit count — checked
-# by STRING LENGTH first so an arbitrarily long digit string (confirmed on
-# this host: `[ 0 -lt 99999999999999999999 ]` errors, and an erroring `if`
-# reads as false) never reaches a numeric `[ -gt ]`/`-lt` test itself. Only
-# once the lengths are equal (both small) does it fall through to an actual
-# numeric compare. A value below $5=minimum is rejected too:
-# KILL_TREE_SWEEPS=0 validated clean under a ceiling-only check, so the
-# sweep loop ran zero times and kill_tree signalled NOTHING, silently — the
-# same failure class the ceiling exists to close, just from the other
-# side. By this point `stripped` is already bounded by the ceiling check
-# above, so the floor compare cannot itself error either. $1=name (for the
-# warning) $2=value $3=ceiling $4=fallback $5=minimum. Echoes the validated
-# value on stdout; warns once on stderr.
 _kill_tree_validate_uint() {
   local name="$1" value="$2" ceiling="$3" fallback="$4" minimum="$5" stripped
   case "$value" in
@@ -91,7 +77,6 @@ _kill_tree_validate_uint() {
   printf '%s' "$value"
 }
 
-# True if $1 is already in the visited set.
 _kill_tree_seen() {
   case " $_kill_tree_visited " in
     *" $1 "*) return 0 ;;
@@ -99,8 +84,6 @@ _kill_tree_seen() {
   esac
 }
 
-# Walks the given sweep's snapshot in-process (post-order: descendants
-# signalled before their parent). $1=pid $2=depth $3=snapshot.
 _kill_tree_walk() {
   local pid="$1" depth="$2" snapshot="$3"
   local cpid ppid
@@ -116,9 +99,6 @@ _kill_tree_walk() {
   kill -TERM "$pid" 2>/dev/null || true
 }
 
-# Terminates the process tree rooted at $1, over KILL_TREE_SWEEPS sweeps.
-# Refuses an implausible root (empty, non-numeric, or <= 1) without
-# consulting `ps` at all — never walk from pid 0 or init. Always returns 0.
 kill_tree() {
   local root="$1" snapshot sweep ps_status
   case "$root" in
@@ -126,12 +106,6 @@ kill_tree() {
   esac
   [ "$root" -gt 1 ] || return 0
 
-  # A non-numeric or absurdly large KILL_TREE_MAX_DEPTH/KILL_TREE_SWEEPS
-  # makes the numeric tests below ERROR, and an erroring `if`/`while` reads
-  # as false — the walk would silently degrade to killing only the root (or
-  # running zero sweeps), leaving the whole descendant tree alive.
-  # Validated here (not just at source time) so a value exported AFTER
-  # sourcing this file is still caught.
   KILL_TREE_MAX_DEPTH="$(_kill_tree_validate_uint "KILL_TREE_MAX_DEPTH" "$KILL_TREE_MAX_DEPTH" 4096 32 0)"
   KILL_TREE_SWEEPS="$(_kill_tree_validate_uint "KILL_TREE_SWEEPS" "$KILL_TREE_SWEEPS" 16 2 1)"
 
@@ -139,13 +113,6 @@ kill_tree() {
   while [ "$sweep" -lt "$KILL_TREE_SWEEPS" ]; do
     snapshot="$(ps -eo pid=,ppid= 2>/dev/null)"
     ps_status=$?
-    # A missing/failing `ps` (nonzero status) or an empty snapshot both mean
-    # the table could not be read — a `ps` that actually succeeded on a real
-    # host is never empty (it lists at least itself and pid 1), so this
-    # check cannot fire spuriously. Undetected, the walk below would just
-    # find no children and read as a clean, complete kill of a childless
-    # process; warn instead of silently discarding the whole descendant
-    # tree along with the failure that hid it.
     if [ "$ps_status" -ne 0 ] || [ -z "$snapshot" ]; then
       echo "kill-tree.sh: ps snapshot failed for root pid $root, descendants may survive" >&2
     fi

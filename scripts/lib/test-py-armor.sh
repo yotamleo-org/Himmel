@@ -41,23 +41,19 @@ tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 mkdir -p "$tmpdir/bin"
 
-# Fake python3: prints a marker + args so dispatch is verifiable.
 cat > "$tmpdir/bin/python3" <<'EOF'
 #!/usr/bin/env bash
 echo "FAKEPY3 $*"
 exit "${FAKEPY_RC:-0}"
 EOF
 chmod +x "$tmpdir/bin/python3"
-# Fake plain python (PY_ARMOR_BIN target).
 cat > "$tmpdir/bin/python" <<'EOF'
 #!/usr/bin/env bash
 echo "FAKEPY $*"
 EOF
 chmod +x "$tmpdir/bin/python"
 
-# Run a snippet with the fake interpreters FIRST on PATH, lib freshly
-# sourced (detection cache is per-process, so each bash -c re-probes).
-run_with_fakes() {  # [VAR=val ...] -- <snippet>
+run_with_fakes() {
   local envs=()
   while [ "$1" != "--" ]; do envs+=("$1"); shift; done
   shift
@@ -103,7 +99,6 @@ cat > "$tmpdir/bin/python3" <<'EOF'
 exit 0
 EOF
 chmod +x "$tmpdir/bin/python3"
-# Seed a stale value first — capture must RESET it, not leak it through.
 out="$(run_with_fakes -- 'PY_ARMOR_OUT=stale-from-last-call; py_armor_capture -c "x"; printf "rc=%s out=[%s]" "$?" "$PY_ARMOR_OUT"')"
 assert "rc=0 and PY_ARMOR_OUT empty (stale value cleared)" test "$out" = "rc=0 out=[]"
 
@@ -137,12 +132,6 @@ EOF
   assert "output captured despite the orphan" grep -q '^OUT-BEFORE-ORPHAN$' <<<"$out"
 
   echo "[test-py-armor] hang armor: orphan holding STDERR does not stall a 2>&1 capture"
-  # The T20 shape: an orphan inherits the interpreter's stderr fd, and the
-  # caller captures via $(... 2>&1) (a pipe). Pre-fix, python's stderr WAS the
-  # caller's pipe, so the orphan held it and the substitution blocked ~20s
-  # despite timeout -k. Post-fix, stderr is buffered to a file and replayed,
-  # so the orphan only holds a regular-file fd — the capture returns at once
-  # and the diagnostic is still relayed.
   cat > "$tmpdir/bin/python3" <<'EOF'
 #!/usr/bin/env bash
 ( sleep 20 ) &
@@ -179,8 +168,6 @@ for f in \
 do
   assert "$f sources py-armor.sh" grep -q 'lib/py-armor\.sh' "$repo_root/$f"
   assert "$f calls py_armor" grep -qE 'py_armor(_capture|_mtime)?\b' "$repo_root/$f"
-  # No raw `python3 -`/`python -` invocations may remain on code lines —
-  # that is the exact shape the armor exists to wrap.
   assert "$f has no raw python invocation" \
     bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -qE "[^_[:alnum:]]python3? +-"' _ "$repo_root/$f"
 done

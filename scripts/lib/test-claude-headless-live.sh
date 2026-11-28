@@ -24,15 +24,6 @@ if [ "$BANK_VERDICT" != "PROCEED" ]; then
 fi
 
 W="$(mktemp -d -t claude-headless-live-test.XXXXXX)"; trap 'rm -rf "$W"' EXIT
-# A bare `mktemp -t` gives a POSIX-only /tmp/... path on this platform. That
-# is fine for bash's own file tests (artifact_present() below) but NOT for a
-# path the PROMPT tells the model to write to: native claude.exe's Write
-# tool needs a Windows-form path to resolve reliably — a POSIX-style path in
-# the prompt text was observed to make the model non-deterministically
-# report success without writing anything (diagnosed empirically: identical
-# invocations with a Windows-form path never showed this, several with a
-# POSIX-form path did). cygpath -m converts once, up front, for everything
-# derived from $W.
 if command -v cygpath >/dev/null 2>&1; then W="$(cygpath -m "$W")"; fi
 REGISTRY_DIR="$W/registry"
 ARTIFACT="$W/live-selftest-artifact.txt"

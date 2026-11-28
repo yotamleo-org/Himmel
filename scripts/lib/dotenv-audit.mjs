@@ -4,8 +4,6 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Named-key readers do not export a parsed dictionary. Config display and
-// redaction readers are deliberately excluded: they must see all values.
 const NAMED_READERS = {
   'scripts/telegram/poller.ts': ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_AUTO_ACTIONS'],
   'scripts/telegram/session-status.ts': ['TELEGRAM_BOT_TOKEN'],
@@ -35,7 +33,6 @@ export function auditDotenv(root) {
     const path = relative(root, file).replaceAll('\\', '/');
     const text = readFileSync(file, 'utf8');
     for (const key of NAMED_READERS[path] ?? []) used.add(key);
-    // The key set is declared at the consumer, not a prefix such as JIRA_*.
     for (const m of text.matchAll(/\bDOTENV_KEYS\s*=\s*(?:new Set\(|frozenset\()?\s*[\[({]([\s\S]*?)[\])}]/g)) {
       for (const k of m[1].matchAll(/["']([A-Za-z_][A-Za-z0-9_]*)["']/g)) used.add(k[1]);
     }
@@ -50,7 +47,6 @@ export function auditDotenv(root) {
           line = line.replace(/\\\r?$/, ' ') + lines[++i];
         }
         line = line.replace(/^\s*#.*$/, '');
-        // Exclude definitions, probes and prose: only actual loader calls.
         const call = line.match(/(?:^|[;]|then\s+|&&\s+|!\s+)\s*(?:if\s+)?load_dotenv\b(?!\s*\()(.*)/);
         if (!call) continue;
         const args = call[1].split(/;|\|\||&&/)[0]
@@ -61,8 +57,6 @@ export function auditDotenv(root) {
         for (const word of args.matchAll(/\b([A-Z][A-Z0-9_]*|himmel_github_token_vm)\b/g)) {
           if (!args.includes(`$${word[1]}`) && !args.includes(`\${${word[1]}`)) used.add(word[1]);
         }
-        // Variable lists remain explicit (CR panel credentials, policy subset,
-        // provider-selected graph keys). Resolve their literal assignments.
         for (const variable of args.matchAll(/\$(?:\{)?([A-Za-z_][A-Za-z0-9_]*)/g)) {
           const name = variable[1];
           for (const assignment of text.matchAll(new RegExp(`\\b${name}=([^\\n]*)`, 'g'))) {
@@ -72,7 +66,6 @@ export function auditDotenv(root) {
       }
     }
   }
-  // The VM consumer chooses credential names from its registry, not all VMs.
   const registry = join(root, 'scripts/lib/vms.json');
   if (existsSync(registry)) {
     for (const vm of Object.values(JSON.parse(readFileSync(registry, 'utf8')))) {
@@ -84,7 +77,6 @@ export function auditDotenv(root) {
   const env = join(root, '.env');
   if (existsSync(env)) {
     const unused = new Set();
-    // Only capture the name before '='; values never enter the report.
     for (const line of readFileSync(env, 'utf8').split(/\r?\n/)) {
       const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
       if (m && !used.has(m[1])) unused.add(m[1]);

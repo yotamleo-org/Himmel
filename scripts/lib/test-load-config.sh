@@ -35,7 +35,6 @@ REPO="$TMP/repo"
 mkdir -p "$REPO"
 git -C "$REPO" init --quiet
 export HOME="$TMP/home"
-# The policy dir comes from the account entry; this seam points it back at HOME.
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMEL_REPO="$REPO" HIMMEL_CONFIG_DIR="$HOME/.himmel"
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
@@ -47,10 +46,8 @@ unset GCP_SERVICE_ACCOUNT_KEY SNYK_TOKEN VERCEL_TOKEN ANTHROPIC_API_KEY CONFLUEN
 
 reset() { rm -f "$HOME/.himmel/"* "$REPO/.env"; }
 
-# run <snippet> — source the loader in a subshell inside the fixture repo.
 run() { ( cd "$REPO" && . "$LIB" && eval "$1" ) 2>&1; }
 
-# Exercise a forced failure in a child so its diagnostic never reaches the log.
 if [ "${1:-}" = --failure-output-probe ]; then
     sentinel='dummy-config-secret-sentinel-7841'
     printf 'JIRA_API_TOKEN=%s\n' "$sentinel" > "$REPO/.env"
@@ -75,7 +72,6 @@ esac
 assert_has "forced secret failure prints a length" "length " "$probe_out"
 assert_has "forced secret failure prints a short hash" "sha256 " "$probe_out"
 
-# Reclassifying only the named service identifiers makes the config layers usable.
 identifiers='JIRA_BASE_URL JIRA_EMAIL JIRA_PROJECTS JIRA_PROJECT_KEY JIRA_CLOUD_ID
 GCP_CI_PROJECT_ID SNYK_ORG_ID SNYK_ORG_SLUG
 VERCEL_TEAM_ID VERCEL_USER_ID ANTHROPIC_API_ORG_ID_A ANTHROPIC_API_ORG_ID_B ANTHROPIC_API_ORG_ID_C ANTHROPIC_API_ORG_ID_D'
@@ -100,10 +96,6 @@ for k in JIRA_API_TOKEN TELEGRAM_BOT_TOKEN GCP_SERVICE_ACCOUNT_KEY SNYK_TOKEN VE
     out=$(run 'unset "$k"; load_dotenv "$k"; rc=$?; printf "[%s|rc=%s]" "${!k-}" "$rc"')
     assert_eq_fp "$k is never read from config" "[|rc=0]" "$out"
 done
-# The two Telegram chat ids are config: himmel.conf serves them,
-# and himmel.conf is unguarded against agent writes (accepted exposure, see
-# docs/internals/config-layers.md). The env-only keys are config class but no
-# himmel.conf layer serves them.
 for k in TELEGRAM_CHAT_ID TELEGRAM_GROUP_CHAT_ID; do
     reset
     assert_eq_fp "$k is config" "config" "$(run '_himmel_key_class "$k"')"
@@ -120,34 +112,29 @@ for k in FIRECRAWL_BASE_URL WHISPER_MODEL; do
     assert_eq_fp "$k is never served from himmel.conf" "[|rc=0]" "$out"
 done
 
-# (a) A gate-policy key set in config.json is NOT overridden by the env.
 reset
 printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"off"}}\n' > "$HOME/.himmel/config.json"
 out=$(run 'export CR_REQUIRE_CROSS_MODEL=0 CR_FLOOR_FALLBACK=claude-only; load_policy --root "$PWD" CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK; printf "[%s|%s]" "${CR_REQUIRE_CROSS_MODEL-}" "${CR_FLOOR_FALLBACK-}"')
 assert_has "(a) config.json policy beats env override" "[1|off]" "$out"
 assert_has "(a) env override is reported as ignored" "ignoring" "$out"
 
-# (a2) An env-only policy value (no file anywhere) is dropped, not honoured.
 reset
 printf '{"version":1}\n' > "$HOME/.himmel/config.json"
 out=$(run 'export CR_FLOOR_FALLBACK=claude-only; load_policy --root "$PWD" CR_FLOOR_FALLBACK; printf "[%s|rc=%s]" "${CR_FLOOR_FALLBACK-}" "$?"')
 assert_has "(a2) env-only policy value is not honoured" "[|rc=0]" "$out"
 
-# (a3) The fleet cap is gate policy: a config.json value beats an env override.
 reset
 printf '{"policy":{"HIMMEL_FLEET_CAP":3}}\n' > "$HOME/.himmel/config.json"
 out=$(run 'export HIMMEL_FLEET_CAP=50; load_policy --root "$PWD" HIMMEL_FLEET_CAP; printf "[%s|rc=%s]" "${HIMMEL_FLEET_CAP-}" "$?"')
 assert_has "(a3) config.json fleet cap beats env override" "[3|rc=0]" "$out"
 assert_has "(a3) fleet cap env override is reported as ignored" "ignoring process-env HIMMEL_FLEET_CAP" "$out"
 
-# (b) A legacy .env-only config key still applies, with a deprecation notice.
 reset
 printf 'HANDOVER_DIR=/legacy/handovers\n' > "$REPO/.env"
 out=$(run 'load_dotenv HANDOVER_DIR; printf "[%s]" "${HANDOVER_DIR-}"')
 assert_has "(b) legacy .env config key still applies" "[/legacy/handovers]" "$out"
 assert_has "(b) legacy .env config key prints a deprecation notice" "DEPRECATED" "$out"
 
-# (b2) A legacy .env-only policy key still applies, with a deprecation notice.
 reset
 printf '{"version":1}\n' > "$HOME/.himmel/config.json"
 printf 'CR_REQUIRE_CROSS_MODEL=1\n' > "$REPO/.env"
@@ -155,8 +142,6 @@ out=$(run 'load_policy --root "$PWD" CR_REQUIRE_CROSS_MODEL; printf "[%s]" "${CR
 assert_has "(b2) legacy .env policy key still applies" "[1]" "$out"
 assert_has "(b2) legacy .env policy key prints a deprecation notice" "DEPRECATED" "$out"
 
-# (b2a) A legacy .env fleet cap still applies, and its notice names it a policy
-# key to move, not a secret.
 reset
 printf '{"version":1}\n' > "$HOME/.himmel/config.json"
 printf 'HIMMEL_FLEET_CAP=6\n' > "$REPO/.env"
@@ -164,9 +149,6 @@ out=$(run 'unset HIMMEL_FLEET_CAP; load_policy --root "$PWD" HIMMEL_FLEET_CAP; p
 assert_has "(b2a) legacy .env fleet cap still applies" "[6]" "$out"
 assert_has "(b2a) legacy .env fleet cap gets the policy-key notice" "DEPRECATED: HIMMEL_FLEET_CAP read from .env" "$out"
 
-# (b3) A secret key read from .env still loads, with exactly one deprecation
-# notice where a keyring CLI exists to move it to (a stub secret-tool here; the
-# keyring step itself is off). Darwin has no keyring backend yet, so no notice.
 reset
 mkdir -p "$TMP/stub-bin"
 printf '#!/bin/sh\nexit 1\n' > "$TMP/stub-bin/secret-tool"
@@ -177,20 +159,16 @@ want=1; [ "$(uname -s)" = Darwin ] && want=0
 assert_has "(b3) legacy .env secret key still loads" "[dummy]" "$out"
 assert_eq_fp "(b3) legacy .env secret key prints one deprecation notice" "$want" "$(printf '%s\n' "$out" | grep -c DEPRECATED)"
 
-# (c) Missing config file: safe default (unset) plus a visible notice.
 reset
 out=$(run 'load_policy --root "$PWD" CR_FLOOR_FALLBACK ARMAUTOMERGE; rc=$?; printf "[%s|%s|%s]" "${CR_FLOOR_FALLBACK-}" "${ARMAUTOMERGE-}" "$rc"')
 assert_has "(c) missing config.json gives the safe default" "[||0]" "$out"
 assert_has "(c) missing config.json prints a notice" "no ~/.himmel/config.json" "$out"
 
-# (c2) An unparseable config.json fails closed (non-zero), never a default.
 reset
 printf '{not json\n' > "$HOME/.himmel/config.json"
 out=$(run 'load_policy --root "$PWD" CR_REQUIRE_CROSS_MODEL; printf "[rc=%s]" "$?"')
 assert_has "(c2) unparseable config.json returns non-zero" "[rc=1]" "$out"
 
-# (c3) A policy value that is not a string, number or boolean fails closed
-# rather than reading as unset; a null value or a null .policy is unset.
 reset
 printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":{"on":1}}}\n' > "$HOME/.himmel/config.json"
 out=$(run 'load_policy --root "$PWD" CR_REQUIRE_CROSS_MODEL; printf "[rc=%s]" "$?"')
@@ -205,7 +183,6 @@ printf '{"version":1,"policy":null}\n' > "$HOME/.himmel/config.json"
 out=$(run 'load_policy --root "$PWD" CR_REQUIRE_CROSS_MODEL; printf "[%s|rc=%s]" "${CR_REQUIRE_CROSS_MODEL-}" "$?"')
 assert_has "(c3) a null .policy reads as unset" "[|rc=0]" "$out"
 
-# (e) A policy key planted in the agent-writable himmel.conf is NOT honoured.
 reset
 printf '{"version":1}\n' > "$HOME/.himmel/config.json"
 printf 'CR_FLOOR_FALLBACK=claude-only\n' > "$HOME/.himmel/himmel.conf"
@@ -215,7 +192,6 @@ assert_has "(e) policy in himmel.conf/.local is not honoured by load_policy" "[|
 out=$(run 'load_dotenv CR_FLOOR_FALLBACK ARMAUTOMERGE; printf "[%s|%s]" "${CR_FLOOR_FALLBACK-}" "${ARMAUTOMERGE-}"')
 assert_has "(e) policy in himmel.conf/.local is not honoured by load_dotenv" "[|]" "$out"
 
-# Ordinary keys follow the table: env > .local > himmel.conf > legacy .env.
 reset
 printf 'CR_PROFILE=from-dotenv\n' > "$REPO/.env"
 printf 'CR_PROFILE=from-conf\n' > "$HOME/.himmel/himmel.conf"
@@ -227,9 +203,6 @@ assert_eq_fp ".local beats himmel.conf" "[from-local]" "$out"
 out=$(run 'export CR_PROFILE=from-env; load_dotenv CR_PROFILE; printf "[%s]" "${CR_PROFILE-}"')
 assert_eq_fp "process env wins for an ordinary key" "[from-env]" "$out"
 
-# (p) Profiles: himmel.conf is the DEFAULT profile; a named station profile is
-# <vault>/.himmel/profiles/<name>.conf, found beside the link target of
-# himmel.conf. Order: env > project > .local > profile > himmel.conf.
 MIGRATE="$HERE/../setup/migrate-env-config.sh"
 VAULT="$TMP/vault"
 mkdir -p "$VAULT/.himmel/profiles"
@@ -258,7 +231,6 @@ assert_eq_fp "(p) a path-shaped profile name is ignored" "[from-default|]" "$(HI
 reset
 printf 'CR_PROFILE=from-plain\n' > "$HOME/.himmel/himmel.conf"
 assert_eq_fp "(p) a plain himmel.conf has no profiles dir" "[from-plain|]" "$(HIMMEL_PROFILE=lab pload)"
-# A policy or secret key in a station profile is refused (trusted-file bridge).
 reset
 printf '{"version":1}\n' > "$HOME/.himmel/config.json"
 printf 'CR_FLOOR_FALLBACK=claude-only\nARMAUTOMERGE=1\nJIRA_API_TOKEN=planted\n' > "$VAULT/.himmel/profiles/lab.conf"
@@ -268,7 +240,6 @@ out=$(HIMMEL_PROFILE=lab run 'load_policy --root "$PWD" CR_FLOOR_FALLBACK ARMAUT
 assert_has "(p) a policy key in a station profile is not honoured by load_policy" "[||rc=0]" "$out"
 out=$(HIMMEL_PROFILE=lab run 'unset JIRA_API_TOKEN; load_dotenv CR_FLOOR_FALLBACK ARMAUTOMERGE JIRA_API_TOKEN; printf "[%s|%s|%s]" "${CR_FLOOR_FALLBACK-}" "${ARMAUTOMERGE-}" "${JIRA_API_TOKEN-}"')
 assert_has "(p) policy and secret keys in a station profile are not honoured by load_dotenv" "[||]" "$out"
-# The profile step creates <vault>/.himmel and the profile file, and links DEFAULT.
 reset
 rm -rf "$TMP/newvault"
 out=$(bash "$MIGRATE" --vault "$TMP/newvault" --profile lab 2>&1); rc=$?
@@ -292,20 +263,16 @@ out=$(bash "$MIGRATE" --vault "$TMP/blocker/v" --profile lab 2>&1); rc=$?
 assert_eq_fp "(p) a vault dir that cannot be created exits 1" "1" "$rc"
 assert_eq_fp "(p) a failed profile step does not report created" "" "$(printf '%s' "$out" | grep '^created ')"
 
-# A policy key requested through load_dotenv (advisory readers) comes from
-# config.json, and the process env still wins there (only load_policy ignores it).
 reset
 printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":true}}\n' > "$HOME/.himmel/config.json"
 out=$(run 'load_dotenv CR_REQUIRE_CROSS_MODEL; printf "[%s]" "${CR_REQUIRE_CROSS_MODEL-}"')
 assert_eq_fp "load_dotenv reads a policy key from config.json" "[true]" "$out"
 
-# A secret key is never read from himmel.conf (secrets stay in .env only).
 reset
 printf 'JIRA_API_TOKEN=planted\n' > "$HOME/.himmel/himmel.conf"
 out=$(run 'load_dotenv JIRA_API_TOKEN; printf "[%s]" "${JIRA_API_TOKEN-}"')
 assert_eq_fp "secret key is not read from himmel.conf" "[]" "$out"
 
-# (d) block-read-secrets still refuses .env and allows the new config file.
 hook() { printf '{"tool_name":"%s","tool_input":{"%s":"%s"}}' "$1" "$2" "$3" | bash "$SECRETS_HOOK" >/dev/null 2>&1; echo $?; }
 assert_eq_fp "(d) Bash cat .env is denied" "2" "$(hook Bash command 'cat .env')"
 assert_eq_fp "(d) Bash cat ~/.himmel/himmel.conf is allowed" "0" "$(hook Bash command 'cat ~/.himmel/himmel.conf')"
@@ -313,8 +280,6 @@ assert_eq_fp "(d) Bash cat himmel.conf.local is allowed" "0" "$(hook Bash comman
 assert_eq_fp "(d) Read of himmel.conf is allowed" "0" "$(hook Read file_path "$HOME/.himmel/himmel.conf")"
 assert_eq_fp "(d) Read of .env is denied" "2" "$(hook Read file_path "$REPO/.env")"
 
-# (f) The tracked templates only name keys of their own class, so an adopter
-# who copies them never parks a policy key in himmel.conf or a secret anywhere.
 CONF_TEMPLATE="$HERE/../../docs/setup/himmel.conf.example"
 POLICY_TEMPLATE="$HERE/../../docs/setup/himmel-config.example.json"
 conf_keys=$(sed -nE 's/^#?[[:space:]]*([A-Z][A-Z0-9_]*)=.*/\1/p' "$CONF_TEMPLATE" 2>/dev/null | sort -u)
@@ -333,17 +298,12 @@ for k in $policy_keys; do
 done
 assert_eq_fp "(f) himmel-config.example.json .policy names only policy keys" "yes|" "$([ -n "$policy_keys" ] && echo yes)|$bad"
 
-# (g) The deprecation notice names the migration script as runnable now.
 out=$(run '_himmel_deprecation_notice HANDOVER_DIR')
 case "$out" in
     *"once setup reads"*) assert_eq_fp "(g) deprecation notice is current" "no stale clause" "$out" ;;
     *) assert_has "(g) deprecation notice is current" "migrate-env-config.sh" "$out" ;;
 esac
 
-# (h) Without the seam the policy dir is the account's home from its passwd
-# entry, not HOME: a HOME holding a permissive policy file is not the one read.
-# Reads the account's real policy file, read-only, and asserts only that the
-# canary planted under HOME did not win.
 acct_home=$(node -e 'process.stdout.write(require("os").userInfo().homedir)')
 mkdir -p "$TMP/evil/.himmel"
 printf '{"version":1,"policy":{"CR_FLOOR_FALLBACK":"CANARY-evil-floor"}}\n' > "$TMP/evil/.himmel/config.json"
@@ -358,9 +318,6 @@ esac
 out=$(HOME="$TMP/evil" run '_himmel_policy_dir')
 assert_eq_fp "(h) the seam points the policy dir at HOME" "$TMP/evil/.himmel" "$out"
 
-# (i) With no passwd entry for the account there is no policy dir: load_policy
-# fails closed instead of reading HOME. A user namespace runs the reader as a
-# uid no passwd entry names.
 nouid=""
 for u in 54321 54329 61234 61239; do
     command -p getent passwd "$u" >/dev/null 2>&1 || { nouid=$u; break; }

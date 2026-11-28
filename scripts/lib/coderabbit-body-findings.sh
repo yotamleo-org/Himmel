@@ -136,18 +136,10 @@
 
 _cbf_gh() { "${GH_CMD:-gh}" "$@"; }
 
-# The ONE reader for CodeRabbit's identity. Sourced relative to
-# this file so a hook/script can source this reader from any cwd.
 # shellcheck source=scripts/lib/coderabbit-signal.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/coderabbit-signal.sh"
 
-# The jq program is a single argument (no embedded single-quotes) so it can
-# stay a plain single-quoted string like review-merge-gate.sh's GraphQL query.
-# Every section-count pattern uses `[(]`/`[)]` rather than `\(`/`\)` — inside
-# a jq string literal `\(` opens string interpolation, so a backslash-escaped
-# literal paren would need to survive an extra layer of escaping for no
-# benefit; the bracket form is a plain single character class instead.
 # shellcheck disable=SC2016  # this is a jq program, not a shell variable
 _CBF_JQ_DEFS='
 def outside_re: "[Oo]utside (?:diff range comments?|the diff) [(]([0-9]+)[)]";
@@ -161,17 +153,6 @@ def sum_matches(re):
   ( [ scan(re) ] | map( (if type=="array" then .[0] else . end) | tonumber ) | add ) // 0;
 def count_matches(re):
   ( [ scan(re) ] | length );
-# The "## Follow-up Comments" layout has no (N) header: each finding is a
-# <details> whose <summary> opens with a badge image, an "Outside diff" badge
-# for an outside-diff finding and a "Nitpick" badge for a nitpick. One such badge
-# = one finding. The known badges are Outside diff and Nitpick; the alt match
-# stops at the closing picture tag, so title text quoting a badge never counts.
-# Everything is counted over the WHOLE body. Drift (one definition, read by the
-# count program, the prior-head reader and the row extractor alike) = a header
-# with no known badge, a badge of any other kind, a cr-comment marker count
-# (CodeRabbit writes one per finding, in any badge shape) that differs from the
-# known badge count, any legacy count form, or Outside-diff text with no
-# Outside-diff badge behind it.
 def fu_hdr_re: "(?m)^#+[ ]+Follow-up Comments[ ]*$";
 def fu_badge_re: "<summary><sub><picture>";
 def fu_od_re: "<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"Outside diff\"";
@@ -212,25 +193,13 @@ def sev_drift:
     sev_hdrs != sev_ents
     or count_matches(marker_re) != (outside_all + nitpick_n + sum_matches(additional_re))
   );
-# A prior review that reads as drift counts as one finding, so its head stays in
-# the prior-head gate and the per-head reader returns rc 2.
 def prior_n: outside_all as $n | if $n == 0 and (fu_drift or sev_drift) then 1 else $n end;
 def has_content: test("\\S");
-# CodeRabbit now writes counts as "comments: N" and
-# "<summary>path: N</summary>" beside the old "(N)". Rewrite the colon form to
-# the paren form so every regex below sees ONE shape; a non-numeric count stays
-# unmatched, so the drift canaries still return rc 2.
 def norm:
   gsub("(?<h>comments?): (?<n>[0-9]+)(?![0-9A-Za-z.])";"\(.h) (\(.n))")
   | gsub("<summary>(?<f>[^<\\n]+): (?<n>[0-9]+)</summary>"; "<summary>\(.f) (\(.n))</summary>");
 '
 
-# The review SELECTOR, shared by the count program and the per-finding
-# extractor so both read the SAME review by construction.
-# Derive at-head counts from the LATEST SUBSTANTIVE head review,
-# not a sum over every head review. $sub = head reviews whose body has any
-# non-whitespace; $chosen = the latest such body (greatest submitted_at, ties
-# by greatest id), or "" when none is substantive. See header for the why.
 # shellcheck disable=SC2016  # this is a jq program, not a shell variable
 _CBF_JQ_SELECT='
 ( [ .[] | select(.user.id == $uid) ] ) as $bot
@@ -258,16 +227,6 @@ _CBF_JQ_COUNTS='
 '
 _CBF_JQ_PROGRAM="$_CBF_JQ_DEFS$_CBF_JQ_SELECT$_CBF_JQ_COUNTS"
 
-# per-finding extractor over the chosen body. Three real layouts
-# (all captured in scripts/lib/fixtures/cr-body/): a "> " blockquote prefix or
-# none, a `path:line` line then a severity line then a **bold title** (the
-# current layouts, path is the FULL path, line may be a RANGE like 80-91), and
-# the older per-file <summary>file (N)</summary> with a `7-20`: line form. The
-# outside-diff region ends at the next "... comments (N)" section header, a
-# "Prompt ... review comments" block, or a rule. A finding is only recorded
-# once its bold title is seen; the caller compares the count against the header
-# (N) and treats ANY mismatch as format drift, so a boundary mistake here fails
-# closed instead of silently dropping or inventing a finding.
 # shellcheck disable=SC2016  # this is a jq program, not a shell variable
 _CBF_JQ_OUTSIDE='
 | def stripq: sub("^(?:>[ ]?)+"; "") | sub("^[ ]+"; "");
@@ -295,10 +254,6 @@ def sev_of($t): if ($t|test("Critical")) then "crit" elif ($t|test("Major")) the
         .items += [ .cur + {title: ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))} ] | .cur = null
     else . end )
 | { hdr: .hdr, items: [ .items[] | select(.file != null) | {file, line, sev: sev_of(.sev // ""), title} ] } as $old
-# "## Follow-up Comments": one finding per Outside-diff badge, then a
-# `<lines>`: severity line, a **bold title**, and an "Open the source location"
-# link whose blob URL carries the path. A finding lacking any of them is not
-# recorded, so the header count (the badges) then differs from the items.
 | ( reduce $L[] as $l ({hdr:0, cur:null, items:[]};
     if ($l | test(fu_od_re)) then
         .hdr += 1 | .cur = {file: null, line: null, sev: null, title: null}
@@ -340,11 +295,6 @@ def sev_of($t): if ($t|test("Critical")) then "crit" elif ($t|test("Major")) the
     drift: ($chosen | fu_drift or sev_drift) }
 '
 
-# the prior heads that still carry outside-diff findings. Groups the
-# NON-head bot reviews by commit_id, takes the LATEST SUBSTANTIVE one per head
-# (the same rule the at-head selector applies, so an empty later review never
-# hides a finding and a clean later review supersedes one), keeps the heads
-# whose chosen body counts outside-diff findings, oldest review first.
 # shellcheck disable=SC2016  # this is a jq program, not a shell variable
 _CBF_JQ_PRIOR_HEADS='
 | ( [ $priorr[] | select((.body // "") | has_content) ]
@@ -356,30 +306,12 @@ _CBF_JQ_PRIOR_HEADS='
 | $heads[]
 '
 
-# _cbf_reviews_json <owner> <name> <num> — the PR's review list as ONE flat
-# JSON array on stdout; rc 1 when the query fails or the payload is not an array.
 _cbf_reviews_json() {
     local owner="$1" name="$2" num="$3"
-    # `--paginate` emits ONE top-level JSON array per page when a PR has more
-    # reviews than fit on one page (>30) — NOT one pre-merged array. Capture
-    # the raw multi-document stream first (with gh's own failure still
-    # `return 1`), THEN flatten with `jq -s 'add'`: slurp-mode reads every
-    # top-level value on stdin into an array-of-arrays, `add` concatenates
-    # them into one flat array. A single-page (single-array) response slurps
-    # to `[[...]]` -> `add` gives back the same array unchanged, so this is a
-    # strict superset of the old single-array behavior, not a special case of
-    # it. Without this, a >30-review PR fed the raw multi-array stream to the
-    # `type=="array"` canary below, which sees a stream of top-level values
-    # (not one value) and reads as cannot-evaluate — silently rc 1 on every
-    # big PR (codex CR, follow-up).
     local raw json
     raw=$(_cbf_gh api "repos/$owner/$name/pulls/$num/reviews" --paginate 2>/dev/null) || return 1
     json=$(printf '%s' "$raw" | jq -s 'add // []' 2>/dev/null) || return 1
 
-    # Canary (mirrors coderabbit-signal.sh): a valid payload is a JSON array
-    # (possibly empty). An error object or a parse failure is cannot-evaluate,
-    # distinct from a well-formed empty array (which is legitimately "no
-    # reviews yet").
     local kind
     kind=$(printf '%s' "$json" | jq -r 'if type=="array" then "array" else empty end' 2>/dev/null || true)
     [ "$kind" = "array" ] || return 1
@@ -415,9 +347,6 @@ cr_body_findings() {
         *[!0-9]*|'') return 1 ;;
     esac
 
-    # Anti-drift canaries (see header). Any one firing is POSITIVE evidence
-    # of an unparseable finding, not an absence of one -> rc 2, never a
-    # silent zero.
     if [ "$outside_drift" = "true" ] || [ "$nitpick_drift" = "true" ] || [ "$additional_drift" = "true" ]; then
         return 2
     fi
@@ -428,8 +357,6 @@ cr_body_findings() {
     if [ "$head_count" -eq 0 ]; then
         echo "cr-body-findings: no CodeRabbit review at head $head for PR #$num (owner=$owner name=$name)" >&2
     elif [ "$substantive" -eq 0 ]; then
-        # head reviews exist but NONE is substantive (all empty
-        # bodies). Counts are 0, but this is NOT silently green — flag it.
         echo "cr-body-findings: $head_count CodeRabbit review(s) at head $head but none carried a substantive body (all empty) for PR #$num (owner=$owner name=$name)" >&2
     fi
 
@@ -438,8 +365,6 @@ cr_body_findings() {
     return 0
 }
 
-# _cbf_sha256_12 — first 12 hex of sha256(stdin). GNU coreutils, macOS/BSD
-# shasum, or openssl, whichever exists; none -> rc 1 (cannot key a finding).
 _cbf_sha256_12() {
     local h
     if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum) || return 1
@@ -452,21 +377,6 @@ _cbf_sha256_12() {
     printf '%s' "${h:0:12}"
 }
 
-# cr_body_outside_findings <owner> <name> <num> <head>
-# One TSV row per outside-diff finding in the SAME review cr_body_findings reads
-# (the shared $_CBF_JQ_SELECT selector: the latest substantive bot review at the
-# head):
-#     id <TAB> sev <TAB> file <TAB> line <TAB> title
-#   id    cr-od-<first 12 hex of sha256(file US line US title)> (US = 0x1f),
-#         the disposition key check-ci / cr-merge-gate look up in the CR ledger
-#   sev   crit|imp|sug from Critical|Major|Minor,Trivial (unparseable -> imp)
-#   file  the FULL path from the finding (never a summary basename)
-#   line  the LITERAL token — a range such as 80-91 stays a string
-# rc 0 = determined (zero rows when there is no outside-diff section);
-# rc 1 = infrastructure (query/parse failure, or no sha256 tool);
-# rc 2 = format drift: the header count (N) differs from the number of findings
-#        that parsed out, so the list cannot be trusted. Callers must NOT print
-#        a recording recipe for a list that did not parse.
 cr_body_outside_findings() {
     local owner="$1" name="$2" num="$3" head="$4"
     local uid
@@ -499,8 +409,6 @@ cr_body_outside_findings() {
     fi
     [ "$n" -gt 0 ] || return 0
 
-    # US-separated (not @tsv, which would escape a backslash in a title and so
-    # change the id); the title is whitespace-normalised, so it holds no US/tab.
     rows=$(printf '%s' "$result" | jq -r '.items[] | [.file, .line, .sev, .title] | join("\u001f")' 2>/dev/null || true)
     [ -n "$rows" ] || return 1
     local file line sev title id
@@ -512,14 +420,6 @@ cr_body_outside_findings() {
     return 0
 }
 
-# cr_body_prior_outside_heads <owner> <name> <num> <head>
-# One commit_id per line: every PRIOR head (commit_id != <head>) whose latest
-# substantive bot review carries outside-diff findings, oldest review first.
-# prior_outside in cr_body_findings SUMS every prior review; this is the list
-# behind that sum, so a caller can disposition each finding at the head that
-# raised it (cr_body_outside_findings <head> reads that head's review). Zero
-# lines = no prior head carries one (rc 0). rc 1 = infrastructure (query/parse
-# failure). Never rc 2: the per-head reader owns the format-drift check.
 cr_body_prior_outside_heads() {
     local owner="$1" name="$2" num="$3" head="$4"
     local uid

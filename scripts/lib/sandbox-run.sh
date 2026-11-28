@@ -9,8 +9,6 @@
 # Darwin confines writes to private scratch; outputs use stdout/stderr only.
 set -uo pipefail
 
-# Namespace/profile rules do not revoke an already-open host file or socket.
-# Close caller descriptors in a child, preserving this shell's script/trap fds.
 closed_fds_exec() (
     [ -d /dev/fd ] && [ -r /dev/fd ] || { printf 'sandbox-run: /dev/fd is unreadable; cannot close caller descriptors\n' >&2; exit 125; }
     for fd in /dev/fd/*; do
@@ -86,21 +84,11 @@ fi
 scratch_root=$(mktemp -d /tmp/himmel-sandbox.XXXXXX) || { printf 'sandbox-run: cannot create the scratch directory under /tmp\n' >&2; exit 125; }
 trap 'rm -rf "$scratch_root"' EXIT
 
-# find over a tree other suites may be changing: an entry that vanishes mid-walk
-# makes find exit 1 with only "No such file or directory", which is a race and not
-# a verdict. Any other failure (unreadable entry, bad argument) refuses with find's
-# own words, because an unscanned tree is never assumed safe. Output goes to a file.
 find_tolerant() {
     local out=$1 what=$2 errf="$scratch_root/find-err" rc=0
     shift 2
-    # LC_ALL=C pins find's diagnostics to English; a diagnostic is a race only when
-    # the whole line ends in the vanished-entry text, so a path that merely contains
-    # those words cannot excuse an unreadable entry.
     LC_ALL=C find "$@" > "$out" 2> "$errf" || rc=$?
     [ "$rc" -eq 0 ] && return 0
-    # Only find's own exit 1 can be a race: a find that was killed (137, 143) or failed
-    # another way refuses. grep -v exits 1 when no line is anything but a vanished
-    # entry; its error exit 2 must refuse too, so its status is read, never negated.
     if [ "$rc" -eq 1 ] && [ -s "$errf" ]; then
         grep -qvE ': No such file or directory$' "$errf"
         [ "$?" -eq 1 ] && return 0
@@ -108,7 +96,6 @@ find_tolerant() {
     printf 'sandbox-run: %s failed (find exit %s): %s\n' "$what" "$rc" "$(head -c 400 "$errf")" >&2
     return 1
 }
-# first socket/device/FIFO under an input, left in $special; empty when none.
 first_special() {
     local list="$scratch_root/special-first"
     find_tolerant "$list" "special-file scan of $1" "$1" ! -type f ! -type d ! -type l -print -quit || return 1
@@ -130,14 +117,10 @@ if [ "$platform" = Darwin ]; then
             exit 125
         fi
     done
-    # Seatbelt filters use the canonical scratch path as DATA, never SBPL text.
     scratch_root=$(cd "$scratch_root" && pwd -P) || { printf 'sandbox-run: cannot resolve the scratch directory\n' >&2; exit 125; }
     writable_root="$scratch_root/work"
     mkdir -p "$writable_root/home" "$writable_root/tmp" || { printf 'sandbox-run: cannot create the scratch home\n' >&2; exit 125; }
     profile="$scratch_root/profile.sb"
-    # Apple bash 3.2 writes here-document temp files to /private/var/tmp and ignores
-    # TMPDIR; the one regex allow below is that directory plus the sh-thd names in it
-    # (seatbelt refused the file name alone, measured on the macOS runner).
     cat > "$profile" <<'PROFILE'
 (version 1)
 (allow default)
@@ -149,7 +132,6 @@ PROFILE
     [ -s "$profile" ] || { printf 'sandbox-run: sandbox-exec profile was not written\n' >&2; exit 125; }
     darwin_env=(/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin LANG=C.UTF-8
         "HOME=$writable_root/home" "TMPDIR=$writable_root/tmp" "SANDBOX_CANARY=$canary")
-    # Profile/setup errors must be rc125, not confused with a hook's denial.
     if ! closed_fds_exec "${darwin_env[@]}" "$sandbox_exec" -f "$profile" -D "SCRATCH=$writable_root" -- /usr/bin/true; then
         printf 'sandbox-run: sandbox-exec profile unusable; refusing execution\n' >&2
         exit 125
@@ -173,20 +155,12 @@ for input in /usr /bin /sbin /lib /lib64 /etc; do
         runtime_inputs+=("$input")
     fi
 done
-# Read-only runtime sockets still permit IPC. Hide special nodes and directories
-# whose contents cannot be inspected; never assume an unreadable tree is safe.
 mask_list="$scratch_root/runtime-masks"
 walk_masks() {
     find_tolerant "$1" "runtime mask walk" "${runtime_inputs[@]}" \
         \( -type d \( ! -readable -o ! -executable \) -printf 'd\0%p\0' -prune \) \
         -o \( ! -type f ! -type d ! -type l -printf 'f\0%p\0' \)
 }
-# the full walk dominates a corpus run. A list is reused only when
-# it is ours (regular file, this uid, no group/other write), covers these roots,
-# is under the TTL, every listed path still exists, and the mtime/mode of every
-# directory within two levels of a root is unchanged since it was built. A node
-# created deeper than that after the build is the accepted ceiling, bounded by
-# the TTL; anything unverifiable falls back to the walk.
 mask_roots="${runtime_inputs[*]}"
 mask_roots="${mask_roots// /:}"
 mask_fingerprint() {
@@ -208,7 +182,6 @@ mask_list_trusted() {
     [ "$epoch" -le "$now" ] && [ $((now - epoch)) -le "$ttl" ] || return 1
     [ "$hfp" = "$(mask_fingerprint)" ] || return 1
     tail -n +2 "$f" > "$mask_list" || return 1
-    # A truncated or header-only file must not read as a clean empty list.
     nul=$(tr -cd '\0' < "$mask_list" | wc -c) || return 1
     [ $((nul)) -eq $((2 * 10#$hcount)) ] || return 1
     while IFS= read -r -d '' kind && IFS= read -r -d '' path; do
@@ -218,9 +191,6 @@ mask_list_trusted() {
     return 0
 }
 if [ -n "$write_mask" ]; then
-    # Fingerprint BEFORE the walk: a node created in between changes a directory
-    # after the recorded value, so the list fails validation instead of being
-    # certified as current.
     build_fp=$(mask_fingerprint)
     walk_masks "$mask_list" || exit 125
     tmp_out=$(mktemp "$write_mask.XXXXXX") || { printf 'sandbox-run: cannot create a file beside %s\n' "$write_mask" >&2; exit 125; }
@@ -242,23 +212,15 @@ while IFS= read -r -d '' kind && IFS= read -r -d '' input; do
         *) printf 'sandbox-run: corrupt runtime mask list entry kind: %s\n' "$kind" >&2; exit 125 ;;
     esac
 done < "$mask_list"
-# ROOT is bound whole (the hooks under test resolve repo-relative siblings and
-# fixtures all over it) and other suites create and delete files in it while a
-# launch runs, so a socket/FIFO/device under ROOT is masked like a runtime special
-# node instead of refusing the launch. An explicit --read-only input is a replay
-# fixture: a special node in one of those is still refused.
 root_specials="$scratch_root/root-specials"
 find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
 while IFS= read -r -d '' special; do
-    # A node removed since the scan has nothing to mask, and bwrap cannot mount over it.
     if [ -e "$special" ] || [ -L "$special" ]; then
         runtime_masks+=(--ro-bind /dev/null "$special")
     fi
 done < "$root_specials"
 for input in "${inputs[@]}"; do
     if [ "$input" != "$ROOT" ]; then
-        # Read-only sockets still accept connections. Never expose one via fixtures;
-        # also reject devices/FIFOs, which are not replay inputs.
         first_special "$input" || exit 125
         if [ -n "$special" ]; then
             printf 'sandbox-run: refusing socket/device/FIFO input: %s\n' "$special" >&2
@@ -268,10 +230,6 @@ for input in "${inputs[@]}"; do
     binds+=(--ro-bind "$input" "$input")
 done
 
-# Bound setup itself. Apply nproc AFTER creating the user/PID namespaces:
-# before bwrap it counts the station UID's fleet and can prevent even setup.
-# No host root bind: filesystem Unix sockets are absent, and abstract sockets
-# are cut off by the network namespace. proc/dev are private pseudo-filesystems.
 closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
     --die-with-parent --new-session --cap-drop ALL --disable-userns \
@@ -284,7 +242,6 @@ closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
     -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- "$@"
 rc=$?
-# Checked after EVERY invocation, including hook deny, crash and setup failure.
 if [ -e "$canary" ] || [ -L "$canary" ]; then
     printf 'sandbox-run: CANARY CHANGED; replay escaped containment\n' >&2
     exit 125

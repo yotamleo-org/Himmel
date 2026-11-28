@@ -10,7 +10,7 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fails=0
 passes=0
-check() { # name got want
+check() {
     if [ "$2" = "$3" ]; then passes=$((passes + 1)); echo "ok - $1"
     else fails=$((fails + 1)); echo "FAIL - $1: [$2] != [$3]"; fi
 }
@@ -24,9 +24,6 @@ export PATH="$td/bin:$PATH"
 export QMD_STUB_LOG="$td/qmd.log"
 unset PROV_READ_FOLD
 
-# stub qmd: QMD_STUB_MODE = path (prints the show block for QMD_STUB_PATH) |
-# absent (qmd's own "Collection not found", rc 1) | fail (rc 127) | nopath
-# (rc 0, no Path: line). Every call's argv is logged.
 cat > "$td/bin/qmd" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$QMD_STUB_LOG"
@@ -48,11 +45,7 @@ chmod 755 "$td/bin/qmd"
 . "$here/provenance-identity.sh"
 
 u='{"kind":"collection","unit":"luna"}'
-# the token is computed here independently of the lib: sha256 of
-# "<kind>\n<name>\n<canonical path>\n<pattern>"
 tok_a=$(printf 'collection\nluna\n/vaultA\n**/*.md' | _prov_sha256)
-
-# ── collection: present / canonical / absent / unreadable ──────────────────
 
 QMD_STUB_MODE=path QMD_STUB_PATH=/vaultA; export QMD_STUB_MODE QMD_STUB_PATH
 check "collection present -> the sha of kind+name+path+pattern" "$(prov_identity_live collection "$u")" "$tok_a"
@@ -84,16 +77,11 @@ QMD_STUB_MODE=nopath
 check "rc 0 with no Path: line -> UNREADABLE" "$(prov_identity_live collection "$u")" "UNREADABLE"
 check "a unit with no name -> UNREADABLE" "$(prov_identity_live collection '{"kind":"collection"}')" "UNREADABLE"
 
-# ── kinds with no reader yet (S17 added plugin/marketplace, S18 added job;
-# mcp/unit/tool are still unshipped) -> rc 2, nothing printed ──────────────
-
 for k in mcp unit tool; do
     out=$(prov_identity_live "$k" '{"unit":"x"}'); rc=$?
     check "kind $k has no reader -> rc 2" "$rc" "2"
     check "kind $k has no reader -> no output" "$out" ""
 done
-
-# ── job: cron only, one crontab -l snapshot per call ─────
 
 cat > "$td/bin/crontab" <<'CRON_STUB'
 #!/usr/bin/env bash
@@ -124,17 +112,12 @@ check "job, 2+ matching lines -> UNREADABLE (never guess which one)" "$(prov_ide
 unset CRONTAB_STUB_MODE CRONTAB_STUB_TABLE
 rm -f "$td/bin/crontab"
 
-# ── _provid_marketplace's stype read must never
-# let a non-object .source crash the reader ──────────────────
-
 mkt_dir="$td/mkt-cfg/plugins"; mkdir -p "$mkt_dir"
 printf '{"weird":{"source":"just-a-string"}}\n' > "$mkt_dir/known_marketplaces.json"
 PROV_CFG_DIR="$td/mkt-cfg"
 check "marketplace, a non-object .source -> UNREADABLE, not a crash" \
     "$(prov_identity_live marketplace '{"unit":"weird"}')" "UNREADABLE"
 unset PROV_CFG_DIR
-
-# ── per-run cache under the fold's temp dir ─────────────────────────────────
 
 QMD_STUB_MODE=path QMD_STUB_PATH=/vaultA
 PROV_READ_FOLD="$td/fold.jsonl"; : > "$PROV_READ_FOLD"

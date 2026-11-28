@@ -25,7 +25,6 @@
 import { spawnSync } from 'node:child_process';
 
 export function runOrUnknown(cmd, args = [], opts = {}) {
-  // Only these pass through: stdio and encoding are the capture contract.
   const { timeout, cwd, env } = opts;
   const p = spawnSync(cmd, args, {
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -35,7 +34,6 @@ export function runOrUnknown(cmd, args = [], opts = {}) {
     env,
   });
   const out = (p.stdout ?? '').replace(/\n+$/, '');
-  // p.error is set for ENOENT and for a timeout; p.status is null for a signal.
   if (p.error || p.status === null) return { state: 'unknown', rc: p.status, out };
   if (p.status === 0) return { state: 'ok', rc: 0, out };
   if (p.status === 1) return { state: 'fail', rc: 1, out };

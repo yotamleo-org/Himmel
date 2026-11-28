@@ -50,10 +50,6 @@ suite_sem_dir() {
     printf '%s\n' "${HIMMEL_SUITE_SEMAPHORE_DIR:-/tmp/himmel-suite-semaphore-$(id -u).d}"
 }
 
-# _suite_sem_uint <value> <default> -- print value when a positive integer.
-# An all-zero string ("0", "00", ...) is not a digit-string typo the caller
-# needs to see rejected -- it falls back to the default like any other
-# non-positive input, same as an empty or non-digit value.
 _suite_sem_uint() {
     case "$1" in
         ''|*[!0-9]*) printf '%s\n' "$2" ;;
@@ -61,8 +57,6 @@ _suite_sem_uint() {
     esac
 }
 
-# _suite_sem_ppid <pid> -- the parent pid, or nothing. Linux exposes the PPid:
-# line of /proc/<pid>/status, macOS falls back to ps.
 _suite_sem_ppid() {
     local pid="$1" line
     if [ -r "/proc/$pid/status" ]; then
@@ -77,7 +71,6 @@ _suite_sem_ppid() {
     printf '%s\n' "${line//[!0-9]/}"
 }
 
-# _suite_sem_is_ancestor <pid> -- 0 when <pid> is this shell or an ancestor.
 _suite_sem_is_ancestor() {
     local want="$1" cur="$$" hops=0
     while [ -n "$cur" ] && [ "$cur" != "0" ] && [ "$hops" -lt 64 ]; do
@@ -89,8 +82,6 @@ _suite_sem_is_ancestor() {
     return 1
 }
 
-# _suite_sem_read_owner <slot> -- sets SO_PID SO_ID SO_LABEL SO_STARTED SO_DETAIL;
-# returns 1 when the slot has no owner file yet.
 _suite_sem_read_owner() {
     local line
     SO_PID=''; SO_ID=''; SO_LABEL=''; SO_STARTED=''; SO_DETAIL=''
@@ -107,14 +98,10 @@ _suite_sem_read_owner() {
     return 0
 }
 
-# _suite_sem_stale <slot> -- 0 when the slot may be reclaimed; sets
-# SUITE_SEM_STALE_WHY.
 _suite_sem_stale() {
     local slot="$1" ttl now rc=0
     SUITE_SEM_STALE_WHY=''
     if ! _suite_sem_read_owner "$slot"; then
-        # Ownerless: a writer between mkdir and the owner write, or one killed
-        # there. Young = still being written; leave it alone.
         if [ -n "$(find "$slot" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then  # gnu-ok: -maxdepth/-mmin are BSD find too; bash has no mtime-age test
             SUITE_SEM_STALE_WHY='no owner record for over a minute'
             return 0
@@ -124,18 +111,11 @@ _suite_sem_stale() {
     case "$SO_PID" in
         ''|*[!0-9]*) SUITE_SEM_STALE_WHY='owner record has no valid pid'; return 0 ;;
     esac
-    # SO_ID can be empty (the ps probe failed at acquire time,
-    # see _suite_sem_try below) -- proc_tree_process_identity_matches alone
-    # always answers 2 (unavailable) for an empty expected, which made a
-    # confirmed-dead holder with no recorded identity reclaimable ONLY by the
-    # TTL. proc_tree_liveness_matches falls back to identity-free liveness in
-    # that case, so a dead holder is still confirmed dead even without one.
     proc_tree_liveness_matches "$SO_PID" "$SO_ID" || rc=$?
     if [ "$rc" -eq 1 ]; then
         SUITE_SEM_STALE_WHY="owner pid $SO_PID is gone or now names another process"
         return 0
     fi
-    # rc 0 (live) or 2 (probe could not answer): only the TTL can free it.
     ttl=$(_suite_sem_uint "${HIMMEL_SUITE_SLOT_TTL:-}" 14400)
     now=$(date +%s)
     case "$SO_STARTED" in ''|*[!0-9]*) SO_STARTED=0 ;; esac
@@ -146,26 +126,13 @@ _suite_sem_stale() {
     return 1
 }
 
-# _suite_sem_reclaim <slot> -- remove a stale slot under a per-slot reclaim
-# lock, re-checking staleness while holding it: two waiters that both judged
-# the same dead slot stale must not let the second remove the FRESH slot the
-# first one's successor just created. mkdir on $slot cannot succeed while
-# this function holds it, so nothing can claim $slot between the recheck and
-# the mv below -- the mv only ever moves the dead owner's own directory.
 _suite_sem_reclaim() {
     local slot="$1" guard="$1.reclaim" tomb
     if ! mkdir "$guard" 2>/dev/null; then
         if [ -d "$guard" ]; then
-            # A reclaimer killed mid-way leaves the guard behind; free it late.
             [ -n "$(find "$guard" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$guard" 2>/dev/null  # gnu-ok: -maxdepth/-mmin are BSD find too
             return 1
         fi
-        # No guard at all: mkdir failed for a reason OTHER than another
-        # reclaimer holding it (EACCES, a missing parent, ...). The holder may
-        # also have RELEASED it between our failed mkdir and that test, so
-        # retry once; only a second failure with the guard still absent is
-        # permanent -> return 3. _suite_lock_reclaim in
-        # scripts/ci/run-shell-tests.sh keeps this same shape.
         if ! mkdir "$guard" 2>/dev/null; then
             [ -d "$guard" ] && return 1
             return 3
@@ -183,8 +150,6 @@ _suite_sem_reclaim() {
     return 0
 }
 
-# _suite_sem_held_ok -- 0 when HIMMEL_SUITE_SLOT_HELD names a slot of THIS
-# semaphore whose owner is a live ancestor with a matching identity.
 _suite_sem_held_ok() {
     local held="${HIMMEL_SUITE_SLOT_HELD:-}" dir
     [ -n "$held" ] || return 1
@@ -194,13 +159,9 @@ _suite_sem_held_ok() {
     _suite_sem_read_owner "$held" || return 1
     case "$SO_PID" in ''|*[!0-9]*) return 1 ;; esac
     _suite_sem_is_ancestor "$SO_PID" || return 1
-    # an empty SO_ID (failed ps probe at acquire) must not refuse
-    # our OWN re-entrant child -- fall back to identity-free liveness, same as
-    # _suite_sem_stale above.
     proc_tree_liveness_matches "$SO_PID" "$SO_ID"
 }
 
-# _suite_sem_try <slot> <label> -- take <slot>; 0 on success.
 _suite_sem_try() {
     local slot="$1" label="$2" id detail
     mkdir "$slot" 2>/dev/null || return 1
@@ -211,8 +172,6 @@ _suite_sem_try() {
     if ! { printf 'pid=%s\nidentity=%s\nlabel=%s\nstarted=%s\n%s' \
         "$$" "$id" "$label" "$(date +%s)" "$detail" >"$slot/owner.tmp" \
         && mv "$slot/owner.tmp" "$slot/owner"; }; then
-        # rmdir first: BSD rm -rf cannot remove a mode-000 dir (it will not
-        # open it to empty it), but an empty one goes with a plain rmdir.
         rmdir "$slot" 2>/dev/null || rm -rf "$slot" 2>/dev/null
         return 1
     fi
@@ -222,11 +181,8 @@ _suite_sem_try() {
     return 0
 }
 
-# _suite_sem_log_long_held <dir> <slot-number> <epoch> <age> -- best-effort,
-# once per slot, pid and started epoch; detail remains the last, free-text field.
 _suite_sem_log_long_held() {
     local log="$1/long-held.log" slot="slot-$2" now="$3" age="$4" guard="$1/slot-$2/long-held.lock"
-    # A per-slot guard serialises reports and disappears with the holder.
     mkdir "$guard" 2>/dev/null || return 0
     if ! grep -qE "^[0-9]+ $slot pid=$SO_PID label=.* age=[0-9]+s started=$SO_STARTED detail=" "$log" 2>/dev/null; then
         { printf '%s %s pid=%s label=%s age=%s started=%s detail=%s\n' \
@@ -236,7 +192,6 @@ _suite_sem_log_long_held() {
     return 0
 }
 
-# _suite_sem_busy_report <dir> <n> <retry-hint>
 _suite_sem_busy_report() {
     local dir="$1" n="$2" hint="$3" i=1 now age cap suffix
     now=$(date +%s)
@@ -290,7 +245,6 @@ suite_sem_acquire() {
         while [ "$i" -le "$n" ]; do
             _suite_sem_try "$dir/slot-$i" "$label" && return 0
             if _suite_sem_stale "$dir/slot-$i"; then
-                # if/else keeps a contention rc 1 from tripping a set -e caller.
                 if _suite_sem_reclaim "$dir/slot-$i"; then rc=0; else rc=$?; fi
                 if [ "$rc" -eq 3 ]; then
                     printf 'ERR suite-semaphore: cannot create the reclaim guard %s.reclaim (permission or IO failure, not contention)\n' "$dir/slot-$i" >&2

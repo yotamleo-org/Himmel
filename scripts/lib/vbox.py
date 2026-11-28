@@ -30,7 +30,6 @@ def _resolve_vboxmanage():
     """
     override = os.environ.get("VBOXMANAGE_PATH")
     if override:
-        # A relative path must resolve now: _run() runs it under cwd=$HOME.
         if "/" in override and not os.path.isabs(override):
             return os.path.abspath(override)
         return override
@@ -45,8 +44,6 @@ class VBoxError(RuntimeError):
 
 
 def _run(*args, timeout=120):
-    # cwd=$HOME: VBoxManage may spawn the long-lived VBoxSVC, which
-    # inherits this cwd and would pin a merged worktree as "in use".
     r = subprocess.run([VBOXMANAGE, *args], capture_output=True, text=True, timeout=timeout,
                        cwd=os.path.expanduser("~"))
     return r.returncode, (r.stdout or "") + (r.stderr or "")
@@ -138,8 +135,7 @@ def ensure_persistent_forward(vm, name, host_port, guest_port, host_ip="127.0.0.
             f"ensure_persistent_forward needs {vm} powered off "
             f"(modifyvm natpf cannot run on a live VM)"
         )
-    _run("modifyvm", vm, "--natpf1", "delete", name)  # ignore "rule not found"
-    # spec form: name,proto,hostip,hostport,guestip,guestport (guestip empty)
+    _run("modifyvm", vm, "--natpf1", "delete", name)
     rule = f"{name},tcp,{host_ip},{host_port},,{guest_port}"
     rc, out = _run("modifyvm", vm, "--natpf1", rule)
     if rc != 0:
@@ -150,10 +146,10 @@ def list_snapshots(vm):
     """Return snapshot names for the VM (empty list if none)."""
     rc, out = _run("snapshot", vm, "list", "--machinereadable")
     if rc != 0:
-        return []  # "this machine does not have any snapshots"
+        return []
     names = []
     for line in out.splitlines():
-        if line.startswith("SnapshotName"):  # SnapshotName[="..."] / SnapshotName-1=...
+        if line.startswith("SnapshotName"):
             names.append(line.split("=", 1)[1].strip().strip('"'))
     return names
 

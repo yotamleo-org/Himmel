@@ -110,7 +110,6 @@ _ca_env_file() {
     ( cd "$root" 2>/dev/null && _load_dotenv_envfile "" )
 }
 
-# The engine. Every verb runs here; bash resolves the paths and the key classes.
 # shellcheck disable=SC2016 # node source, not shell
 _CA_JS='
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
@@ -590,16 +589,12 @@ _ca_operator_chat() {
         if (!id) process.exit(1); process.stdout.write(id);' "$access" 2>/dev/null
 }
 
-# A test on the station never sends the operator a real Telegram message. Only exit 77 refuses:
-# a missing or crashing guard lets the send through.
 _ca_sender_door() {
     local rc=0
     bash "$_CA_DIR/test-run-guard" check --quiet --tool bun config-audit-alert >/dev/null 2>&1 || rc=$?
     [ "$rc" -ne 77 ]
 }
 
-# Appends one line to every chief inbox that already exists (never creates one),
-# then queues the operator DM. 0 when at least one sink took it.
 _ca_alert() {
     local text="$1" root ok=1 f chat tmo=""
     if [ -n "${HIMMEL_CONFIG_ALERT_CMD:-}" ]; then
@@ -648,8 +643,6 @@ EOF
     return "$rc"
 }
 
-# A restored .env that still holds behaviour or gate keys came from before the
-# split: map them forward. migrate-env.sh asks for consent and verifies itself.
 _ca_map_forward() {
     local envf conf pol key pv moved="" clash="" pclash="" punread="" wins=""
     envf="$(_ca_env_file)"
@@ -660,8 +653,6 @@ _ca_map_forward() {
     for key in $(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=.*/\2/p' "$envf"); do
         case "$(_himmel_key_class "$key")" in config|policy) moved="$moved $key" ;; *) continue ;; esac
         grep -q "^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}${key}[[:space:]]*=" "$conf" 2>/dev/null && clash="$clash $key"
-        # load_policy reads config.json .policy before .env and fails closed on a file it
-        # cannot parse; only the key name is kept.
         if [ "$(_himmel_key_class "$key")" = policy ] && [ -f "$pol" ]; then
             if ! pv="$(_himmel_policy_json "$pol" "$key")"; then punread=1
             elif [ -n "$pv" ]; then pclash="$pclash $key"; fi
@@ -685,12 +676,10 @@ _ca_map_forward() {
 _ca_restore() {
     local id="$1" script="$2" out rc n f bid
     case "$id" in [0-9]*T[0-9]*Z-*) ;; *) echo "result=no-backup id=$id"; return 1 ;; esac
-    # The live set first, so the restore itself can be undone; no undo backup, no restore.
     bid="$(_ca_node pre "$(_himmel_config_dir)/config.json" --script "$script")" \
         || { echo "result=no-undo-backup id=$id (the live set could not be backed up; nothing was written)"; return 1; }
     out="$(_ca_node restore "$id")"; rc=$?
     printf '%s\n' "$out" | grep -v '^restored '
-    # A write that failed midway still audits the files it already replaced.
     while IFS= read -r n; do
         case "$n" in "restored "*) ;; *) continue ;; esac
         f="${n#restored * }"
@@ -734,7 +723,6 @@ LOSS"*) return 3 ;; esac
     esac
 }
 
-# Shell writers source this file and wrap their write in these two calls.
 config_audit_pre() { config_audit_main pre "$1" --script "$2" 2>/dev/null || { echo "config-audit: WARN: no backup before writing $1" >&2; return 0; }; }
 config_audit_post() { config_audit_main post "$1" "$2" "$3" --script "$4" --pid "$$" || echo "config-audit: WARN: no audit row for $2" >&2; return 0; }
 config_audit_scrub() { config_audit_main scrub "$@"; }

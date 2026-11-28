@@ -10,7 +10,7 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fails=0
 passes=0
-check() { # name got want
+check() {
     if [ "$2" = "$3" ]; then passes=$((passes + 1)); echo "ok - $1"
     else fails=$((fails + 1)); echo "FAIL - $1: [$2] != [$3]"; fi
 }
@@ -19,9 +19,6 @@ sha() { printf '%s' "$1" | _prov_sha256; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prov-test.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
 trap '[ -n "${tmp:-}" ] && [ -d "$tmp" ] && rm -rf "$tmp"' EXIT
-# _prov_abs_path resolves the parent chain's symlinks (provenance.sh); resolve
-# tmp the same way so expected paths built from it match what gets recorded
-# when /tmp is a symlink (macOS: /tmp -> /private/tmp).
 tmp=$(cd -P "$tmp" && pwd -P) || { echo "FAIL: resolve tmp" >&2; exit 1; }
 export HOME="$tmp/home"
 mkdir -p "$HOME"
@@ -41,8 +38,6 @@ last() { grep -v "\"op\":\"install-" "$ledger" | tail -n1; }
 lastraw() { tail -n1 "$ledger"; }
 lines() { wc -l < "$ledger" | tr -d ' '; }
 
-# ── RED assertions from the plan ──────────────────────────────────────────
-# 1. replace + --pre-file + --backup: the backup exists and hashes to the pre bytes.
 printf 'old-bytes\n' > "$w/a.txt"
 cp -p "$w/a.txt" "$w/a.snap"
 printf 'new-bytes\n' > "$w/a.txt"
@@ -61,7 +56,6 @@ check "post.size" "$(last | jq -r '.post.size')" "10"
 check "op/kind/scope/class" "$(last | jq -r '[.op,.kind,.scope,.class,.manifest_row,.writer]|join(",")')" "replace,file,project,code,adopter-scripts,test"
 check "backup path is <dir>/provenance-backups/<iid>/001-a.txt" "${bk#"$HIMMEL_PROVENANCE_DIR/provenance-backups/"}" "$(last | jq -r '.iid')/001-a.txt"
 
-# 2. dry run: nothing written, DRY line printed.
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 out=$(DRY_RUN=1 prov_record replace file "$w/a.txt" --pre-file "$w/a.snap" --backup --post-file "$w/a.txt")
 check "dry-run prints DRY: record" "$out" "DRY: record replace file $w/a.txt"
@@ -70,7 +64,6 @@ out=$(prov_record create file "$w/a.txt" --dry-run)
 check "--dry-run flag prints too" "$out" "DRY: record create file $w/a.txt"
 check "--dry-run writes no ledger" "$([ -e "$HIMMEL_PROVENANCE_DIR" ] && echo yes || echo no)" "no"
 
-# 3. json-key post.sha == sha256 of the independently canonicalised (jq -cS) value.
 val='{"b":1,"a":[2,1],"c":"é\u007f"}'
 canon=$(printf '%s' "$val" | jq -cS .)
 prov_record replace json-key "$w/settings.json" --unit env.HIMMEL_REPO --pre-json '{"z":0}' --backup --post-json "$val" --scope user --class state
@@ -84,7 +77,6 @@ check "json backup holds the canonical prior value, no newline" "$(cat "$bk")" '
 check "json backup sha == pre.sha" "$(_prov_sha256 < "$bk")" "$(last | jq -r '.pre.sha')"
 check "prov_sha_json" "$(prov_sha_json "$val")" "$(sha "$canon")"
 
-# ── row shape ─────────────────────────────────────────────────────────────
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record insert json-elem "$w/settings.json" --unit hooks.PreToolUse --scope user --class code \
     --field container_created=true --field elem_sha='"abc"' --pre-absent --post-json '{"hooks":[]}' --writer w --row r1
@@ -93,13 +85,11 @@ check "pre-absent" "$(last | jq -c .pre)" '{"state":"absent"}'
 check "field values are JSON" "$(last | jq -c '[.container_created,.elem_sha]')" '[true,"abc"]'
 check "t honours the seam" "$(last | jq -r .t)" "2026-09-21T00:00:00Z"
 
-# a registration: no path, value post
 prov_record register plugin - --unit himmel-ops@himmel --scope user --class state --field preexisted=false --post-json '{"v":1}'
 check "registration has no path" "$(last | jq -c 'has("path")')" "false"
 check "registration post is a value" "$(last | jq -c .post)" '{"value":{"v":1}}'
 check "registration row order" "$(last | jq -r 'keys_unsorted|join(",")')" "t,iid,op,kind,unit,scope,class,preexisted,post"
 
-# block / line: text hashed as exact bytes
 prov_record append block "$w/rc" --pre-text 'x' --post-text 'y' --backup --scope user --class state
 check "text post.sha" "$(last | jq -r .post.sha)" "$(sha y)"
 bk=$(last | jq -r .pre.backup)
@@ -107,19 +97,16 @@ case "$bk" in *-rc.prior.txt) ok=yes ;; *) ok=no ;; esac
 check "text backup is .prior.txt" "$ok" "yes"
 check "text backup bytes" "$(cat "$bk")" "x"
 
-# unicode / DEL in a string is escaped the jq way
 prov_record create file "$w/u.txt" --unit "$(printf 'a\177b\303\251')"
 check "DEL escaped as \\u007f" "$(last | grep -c '\\u007f')" "1"
 check "unicode kept raw" "$(last | grep -c 'é')" "1"
 
-# path canonicalisation: the parent chain is resolved, a link basename is kept
 mkdir -p "$w/real"
 ln -s "$w/real" "$w/linkdir"
 ln -s "$w/a.txt" "$w/real/lnk"
 prov_record link symlink "$w/linkdir/lnk" --post-json '"x"'
 check "symlinked parent resolved, basename kept" "$(last | jq -r .path)" "$w/real/lnk"
 
-# ── modes ─────────────────────────────────────────────────────────────────
 check "ledger is 0600" "$(fmode "$ledger")" "600"
 printf 'm\n' > "$w/m.txt"; chmod 640 "$w/m.txt"
 prov_record replace file "$w/m.txt" --pre-file "$w/m.txt" --backup --post-file "$w/m.txt"
@@ -128,7 +115,6 @@ bk=$(last | jq -r .pre.backup)
 check "backup keeps the mode (cp -p)" "$(fmode "$bk")" "640"
 check "backups dir is 0700" "$(fmode "$(dirname "$bk")")" "700"
 
-# ── usage errors write nothing ────────────────────────────────────────────
 n0=$(lines)
 prov_record bogus file "$w/x" 2>/dev/null; check "bad op → rc 2" "$?" "2"
 prov_record create nonsense "$w/x" 2>/dev/null; check "bad kind → rc 2" "$?" "2"
@@ -142,7 +128,6 @@ prov_record create file "$w/x" --post-json '{oops' 2>/dev/null; check "invalid p
 prov_record create file 2>/dev/null; check "too few args → rc 2" "$?" "2"
 check "refusals append nothing" "$(lines)" "$n0"
 
-# ── sessions ──────────────────────────────────────────────────────────────
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_begin --iid S1 --writer adopt.sh --target "$w" -- --dry a 'b c'
 check "prov_begin exports the iid" "${HIMMEL_PROVENANCE_IID:-}" "S1"
@@ -157,7 +142,6 @@ check "begin himmel_head is a sha" "$(printf '%s' "$b" | jq -r '.himmel_head|tes
 check "begin platform" "$(printf '%s' "$b" | jq -r '.platform|IN("linux","darwin")')" "true"
 prov_record create file "$w/a.txt" --post-file "$w/a.txt"
 check "record joins the open session" "$(last | jq -r .iid)" "S1"
-# a child that inherits the session must not open or close it
 bash -c '. "$1/provenance.sh"; prov_begin --writer child; prov_end ok; echo "child:${HIMMEL_PROVENANCE_IID:-}"' _ "$here" > "$tmp/child.out"
 check "child inherits the iid" "$(cat "$tmp/child.out")" "child:S1"
 check "child wrote no begin/end" "$(lines)" "2"
@@ -168,7 +152,6 @@ prov_begin --iid S2 --writer x; prov_end failed step-3
 check "failed_step recorded" "$(lastraw | jq -c '[.status,.failed_step]')" '["failed","step-3"]'
 prov_end weird 2>/dev/null; check "bad status → rc 2" "$?" "2"
 
-# a writer called with no session opens a one-row session of its own
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record create file "$w/a.txt" --post-file "$w/a.txt" --writer solo
 check "implicit session = begin+row+end" "$(jq -r .op "$ledger" | paste -sd, -)" "install-begin,create,install-end"
@@ -176,33 +159,28 @@ check "implicit session shares one iid" "$(jq -r .iid "$ledger" | sort -u | wc -
 check "implicit session does not export" "${HIMMEL_PROVENANCE_IID:-unset}" "unset"
 check "implicit end status" "$(lastraw | jq -r .status)" "ok"
 
-# dry-run session calls are silent no-ops
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 DRY_RUN=1 prov_begin --iid D1 -- x
 DRY_RUN=1 prov_end ok
 check "dry-run begin/end write nothing" "$([ -e "$HIMMEL_PROVENANCE_DIR" ] && echo yes || echo no)" "no"
 check "dry-run begin exports nothing" "${HIMMEL_PROVENANCE_IID:-unset}" "unset"
 
-# torn last line: closed, one row lost, the rest parse
 rm -rf "$HIMMEL_PROVENANCE_DIR"; mkdir -p "$HIMMEL_PROVENANCE_DIR"
 printf '{"t":"2026' > "$ledger"
 prov_record create file "$w/a.txt" --post-file "$w/a.txt"
 check "torn line: appended rows all parse" "$(tail -n +2 "$ledger" | jq -c . >/dev/null 2>&1; echo $?)" "0"
 check "torn line: torn row is its own line" "$(head -n1 "$ledger")" '{"t":"2026'
 
-# HOME unset and no override → a clear failure, not a write to /
 ( unset HIMMEL_PROVENANCE_DIR HOME; prov_record create file "$w/a.txt" 2>"$tmp/err"; echo "rc=$?" > "$tmp/rc" )
 check "no HOME → rc 1" "$(cat "$tmp/rc")" "rc=1"
 check "no HOME → says why" "$(grep -c 'HOME is unset' "$tmp/err")" "1"
 
-# ── review fixes: one-document values, atomic backups, retryable end ───────
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record create file "$w/x" --field 'k=1 2' 2>/dev/null; check "multi-document --field → rc 2" "$?" "2"
 prov_record create file "$w/x" --post-json '1 2' 2>/dev/null; check "multi-document post JSON → rc 1" "$?" "1"
 prov_record create file "$w/x" --post-json '' 2>/dev/null; check "empty post JSON → rc 1" "$?" "1"
 check "multi-document refusals wrote nothing" "$([ -e "$ledger" ] && echo yes || echo no)" "no"
 
-# concurrent --backup calls in ONE session must get distinct sequence numbers
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_begin --iid C1 --writer conc
 pids=""
@@ -217,7 +195,6 @@ set -- "$HIMMEL_PROVENANCE_DIR/provenance-backups/C1"/*
 check "8 concurrent backups → 8 distinct files" "$#" "8"
 check "8 concurrent backups → 8 distinct backup paths in the ledger" "$(jq -r '.pre.backup // empty' "$ledger" | sort -u | wc -l | tr -d ' ')" "8"
 
-# a failed end-row append must leave the session open so prov_end can be retried
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_begin --iid E1 --writer retry
 mv "$ledger" "$ledger.bak"; mkdir "$ledger"
@@ -228,9 +205,7 @@ prov_end ok; check "prov_end retry succeeds" "$?" "0"
 check "retry wrote install-end" "$(lastraw | jq -c '[.op,.iid,.status]')" '["install-end","E1","ok"]'
 check "retry closed the session" "${HIMMEL_PROVENANCE_IID:-unset}" "unset"
 
-# a failing jq must not append an empty row, and an unwritable backup name must not spin
 rm -rf "$HIMMEL_PROVENANCE_DIR"
-# a jq that works for everything except the final artifact-row build, as if it died there
 mkdir -p "$tmp/badjq"; printf '#!/bin/sh\ncase "$*" in *"--arg kind"*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v jq)" > "$tmp/badjq/jq"; chmod +x "$tmp/badjq/jq"
 ( PATH="$tmp/badjq:$PATH"; prov_record create file "$w/a.txt" --post-file "$w/a.txt" 2>/dev/null ); check "failing jq → rc 1" "$?" "1"
 check "failing jq left no empty line in the ledger" "$(grep -c '^$' "$ledger")" "0"
@@ -246,14 +221,12 @@ else
     echo "SKIP - timeout not installed: unwritable-backup-name hang guard not exercised"
 fi
 
-# a session id that is not one safe path segment never reaches the filesystem
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_begin --iid '../evil' --writer t
 prov_record replace file "$w/a.txt" --pre-file "$w/a.snap" --backup --post-file "$w/a.txt" 2>/dev/null; check "unsafe iid + --backup → rc 1" "$?" "1"
 check "unsafe iid wrote no backup outside the ledger dir" "$([ -e "$HIMMEL_PROVENANCE_DIR/evil" ] && echo yes || echo no)" "no"
 unset HIMMEL_PROVENANCE_IID _PROV_OWNS
 
-# a POSIX filename may contain a backslash, and no uname makes it a separator
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record create file "$w"'/a\b' --post-json '"x"'; check "POSIX backslash filename → rc 0" "$?" "0"
 check "POSIX backslash filename is recorded as given" "$(last | jq -r .path)" "$w"'/a\b'
@@ -263,7 +236,6 @@ rm -rf "$HIMMEL_PROVENANCE_DIR"
 ( PATH="$tmp/mingw:$PATH"; prov_record create file "$w"'/a\b' --post-json '"x"' ); check "backslash filename under a MINGW uname → rc 0" "$?" "0"
 check "a backslash filename is recorded as given under a MINGW uname" "$(last | jq -r .path)" "$w"'/a\b'
 
-# a hasher that fails must fail the record, never write an empty sha (no pipefail in this shell)
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 mkdir -p "$tmp/badsha"; printf '#!/bin/sh\nexit 1\n' > "$tmp/badsha/sha256sum"; chmod +x "$tmp/badsha/sha256sum"
 ( PATH="$tmp/badsha:$PATH"; prov_record create file "$w/a.txt" --post-file "$w/a.txt" 2>/dev/null ); check "failing sha256sum on a file → rc 1" "$?" "1"
@@ -271,34 +243,27 @@ mkdir -p "$tmp/badsha"; printf '#!/bin/sh\nexit 1\n' > "$tmp/badsha/sha256sum"; 
 n=$(grep -sc '"sha":""' "$ledger"); check "failing sha256sum left no row with an empty sha" "${n:-0}" "0"
 check "failing sha256sum left no artifact row" "$(jq -r .op "$ledger" 2>/dev/null | grep -vc 'install-')" "0"
 
-# op / kind are exact tokens, not substrings of the vocabulary list
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record "create replace" file "$w/a.txt" 2>/dev/null; check "quoted two-word op → rc 2" "$?" "2"
 prov_record create "file tree" "$w/a.txt" 2>/dev/null; check "quoted two-word kind → rc 2" "$?" "2"
 check "rejected op/kind wrote nothing" "$([ -e "$ledger" ] && echo yes || echo no)" "no"
 
-# a record at the filesystem root keeps its path
 rm -rf "$HIMMEL_PROVENANCE_DIR"
 prov_record register mcp / --unit m --post-json '"x"'
 check "path '/' is recorded as /" "$(last | jq -r .path)" "/"
 
-# a Windows drive root keeps its slash and is not split into the bare "C:" (the drive's
-# cwd); fixture: a directory literally named "C:" (a real drive root needs Windows)
 rm -rf "$HIMMEL_PROVENANCE_DIR" "$tmp/drv"; mkdir -p "$tmp/drv/C:"
 ( cd "$tmp/drv" && prov_record register mcp 'C:/' --unit m --post-json '"x"' ); check "drive root 'C:/' → rc 0" "$?" "0"
 check "drive root 'C:/' is recorded as the root itself" "$(last | jq -r .path)" "$(cd "$tmp/drv/C:" && pwd -P)/"
 
-# a pre-existing group/world-readable ledger is tightened to 0600 by the next append
 rm -rf "$HIMMEL_PROVENANCE_DIR"; mkdir -p "$HIMMEL_PROVENANCE_DIR"; : > "$ledger"; chmod 644 "$ledger"
 prov_record register mcp - --unit m --post-json '"x"'
 check "existing 0644 ledger is tightened to 0600" "$(fmode "$ledger")" "600"
 
-# a symlink input records the TARGET's mode, like its sha and size (node follows it too)
 rm -rf "$HIMMEL_PROVENANCE_DIR"; printf 'abc' > "$w/tgt"; chmod 640 "$w/tgt"; ln -s "$w/tgt" "$w/lnk"
 prov_record create file "$w/dst" --post-file "$w/lnk"
 check "symlink --post-file records the target's mode" "$(last | jq -r .post.mode)" "0640"
 
-# a symlink at the ledger is refused before any chmod or append lands in its target
 rm -rf "$HIMMEL_PROVENANCE_DIR"; mkdir -p "$HIMMEL_PROVENANCE_DIR"
 printf 'keep\n' > "$w/victim"; chmod 644 "$w/victim"; ln -s "$w/victim" "$ledger"
 err=$(prov_record register mcp - --unit m --post-json '"x"' 2>&1 >/dev/null); rc=$?
@@ -311,7 +276,6 @@ prov_record register mcp - --unit m --post-json '"x"' 2>/dev/null; rc=$?
 check "dangling symlink ledger → rc 1" "$rc" "1"
 check "dangling symlink ledger creates nothing through the link" "$([ -e "$w/nowhere" ] && echo yes || echo no)" "no"
 
-# a symlink at the backup dir (or its parent) is refused before anything is copied through it
 rm -rf "$HIMMEL_PROVENANCE_DIR" "$w/bkvictim"; mkdir -p "$HIMMEL_PROVENANCE_DIR/provenance-backups" "$w/bkvictim"
 printf 'pre\n' > "$w/pre.txt"; iid=20260921T000000Z-aaaaaa
 ln -s "$w/bkvictim" "$HIMMEL_PROVENANCE_DIR/provenance-backups/$iid"
@@ -324,7 +288,6 @@ HIMMEL_PROVENANCE_IID=$iid prov_record replace file "$w/pre.txt" --pre-file "$w/
 check "symlink provenance-backups parent → rc 1" "$rc" "1"
 check "nothing was copied through the symlink parent" "$(find "$w/bkvictim" -mindepth 1 | wc -l | tr -d ' ')" "0"
 
-# the lib hashes on a host with no sha256sum (stock macOS has only shasum)
 if ! command -v shasum >/dev/null 2>&1; then echo "SKIP - no shasum to exercise the sha256sum-less path"; else
     rm -rf "$tmp/nosha"; mkdir -p "$tmp/nosha"
     for t in bash sh jq shasum perl git uname date stat tail wc tr cp chmod mkdir cat sed awk grep dirname basename readlink rm ls printf mktemp dd; do
@@ -338,9 +301,6 @@ if ! command -v shasum >/dev/null 2>&1; then echo "SKIP - no shasum to exercise 
     check "prov_record without sha256sum records the right sha" "$(last | jq -r .post.sha)" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 fi
 
-# (1) a row longer than a stdio buffer must still land in ONE write(2): the row goes through
-# `dd bs=<row bytes>` (one read, one write to the O_APPEND descriptor), not the printf builtin's
-# 4 KiB chunks. A dd spy pins the mechanism; the concurrent-writer run pins the behaviour.
 rm -rf "$HIMMEL_PROVENANCE_DIR" "$tmp/spy"; mkdir -p "$tmp/spy"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/dd.calls"\nexec "%s" "$@"\n' "$tmp" "$(command -v dd)" > "$tmp/spy/dd"; chmod +x "$tmp/spy/dd"
 rm -f "$tmp/dd.calls"
@@ -363,7 +323,6 @@ wait
 check "8 concurrent writers x 25 large rows: every row landed" "$(grep -c . "$ledger")" "200"
 check "8 concurrent writers x 25 large rows: every row parses" "$(jq -c . "$ledger" >/dev/null 2>&1; echo $?)" "0"
 
-# (2) a subshell of the opener inherits _PROV_OWNS but is not the owner: its prov_end is a no-op.
 rm -rf "$HIMMEL_PROVENANCE_DIR"; unset HIMMEL_PROVENANCE_IID _PROV_OWNS
 prov_begin --writer sub --iid SUB1
 ( prov_end ok ); check "subshell prov_end rc" "$?" "0"
@@ -376,8 +335,6 @@ check "the opener's prov_end wrote exactly one install-end" "$(grep -c '"op":"in
 check "the opener's prov_end closed the session" "${HIMMEL_PROVENANCE_IID:-unset}" "unset"
 ( prov_begin --writer own --iid SUB2; prov_end ok ); check "a subshell that opens its own session closes it" "$(grep -c '"iid":"SUB2","op":"install-end"' "$ledger")" "1"
 
-# prov_ledger_registered_ours: a register row counts as ours only after the
-# most recent uninstall-begin boundary (or from the ledger's start, if none).
 rm -f "$ledger"
 _prov_append '{"op":"register","kind":"marketplace","unit":"himmel","preexisted":false}'
 check "registered_ours: no boundary yet, a register row counts as ours" \
@@ -394,7 +351,6 @@ _prov_append '{"op":"register","kind":"marketplace","unit":"himmel","preexisted"
 check "registered_ours: preexisted=true after the boundary is NOT ours" \
     "$(prov_ledger_registered_ours marketplace himmel >/dev/null 2>&1 && echo yes || echo no)" "no"
 
-# ── ours snapshots (`snap` / `snap_skip`, design §2) ──────
 rm -f "$ledger"; rm -rf "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 printf 'old-bytes\n' > "$w/s.txt"; cp -p "$w/s.txt" "$w/s.pre"
 printf 'ours-bytes\n' > "$w/s.txt"
@@ -412,7 +368,6 @@ printf 'later\n' > "$w/s.txt"
 check "snap: later edits of the live file leave the snap alone" "$(_prov_sha256 < "$sn")" "$(sha 'ours-bytes
 ')"
 
-# create (pre absent) also snapshots: the unit has no backup but still has ours bytes
 rm -rf "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 printf 'fresh\n' > "$w/c.txt"
 prov_record create file "$w/c.txt" --pre-absent --post-file "$w/c.txt" --scope user --class code --writer test
@@ -420,24 +375,20 @@ sn=$(last | jq -r '.snap')
 check "snap: create with pre absent records a snap" "$(_prov_sha256 < "$sn" 2>/dev/null)" "$(sha 'fresh
 ')"
 
-# a file over 1 MiB is not snapshotted
 rm -rf "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 dd if=/dev/zero of="$w/big.bin" bs=1024 count=1025 2>/dev/null
 prov_record create file "$w/big.bin" --pre-absent --post-file "$w/big.bin" --scope user --class code --writer test
 check "snap: >1 MiB row carries snap:null,snap_skip:too-large" "$(last | jq -c '[.snap, .snap_skip]')" '[null,"too-large"]'
 check "snap: >1 MiB writes no .ours file" "$(find "$HIMMEL_PROVENANCE_DIR/provenance-backups" -name '*.ours' 2>/dev/null | wc -l | tr -d ' ')" "0"
 
-# exactly 1 MiB is still snapshotted (the cap is "above")
 dd if=/dev/zero of="$w/cap.bin" bs=1024 count=1024 2>/dev/null
 prov_record create file "$w/cap.bin" --pre-absent --post-file "$w/cap.bin" --scope user --class code --writer test
 check "snap: exactly 1 MiB is snapshotted" "$(last | jq -r '.snap != null')" "true"
 
-# a sourced caller under failglob (test-wire-statusline) must not abort on the empty iid dir
 rm -rf "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 ( shopt -s failglob; prov_record create file "$w/c.txt" --pre-absent --post-file "$w/c.txt" --scope user --class code --writer test ) 2>/dev/null
 check "snap: failglob caller with an empty iid dir still records a snap" "$(last | jq -r '.snap != null')" "true"
 
-# kinds/classes/ops outside the rule get no snap keys at all
 prov_record replace json-key "$w/j.json" --unit /env/X --pre-json '"a"' --post-json '"b"' --scope user --class code --writer test
 check "snap: json-key row has no snap key" "$(last | jq -c '[has("snap"), has("snap_skip")]')" "[false,false]"
 prov_record create file "$w/c.txt" --pre-absent --post-file "$w/c.txt" --scope user --class state --writer test
@@ -445,7 +396,6 @@ check "snap: class state file has no snap key" "$(last | jq -c '[has("snap"), ha
 prov_record noop file "$w/c.txt" --post-file "$w/c.txt" --scope user --class code --writer test
 check "snap: noop file row has no snap key" "$(last | jq -c '[has("snap"), has("snap_skip")]')" "[false,false]"
 
-# a block snapshots its text (post-text)
 prov_record insert block "$w/c.txt" --unit user-claude-md --pre-absent --post-text 'BEGIN
 x
 END' --scope user --class code --writer test
@@ -454,7 +404,6 @@ check "snap: block row snapshots its post text" "$(_prov_sha256 < "$sn" 2>/dev/n
 x
 END')"
 
-# an unwritable backups dir degrades to snap:null with a reason, never a failed record
 rm -rf "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 ln -s "$w" "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 prov_record create file "$w/c.txt" --pre-absent --post-file "$w/c.txt" --scope user --class code --writer test
@@ -462,7 +411,6 @@ check "snap: snapshot failure still records the row (rc 0)" "$?" "0"
 check "snap: snapshot failure -> snap:null + a snap_skip reason" "$(last | jq -c '[.snap, (.snap_skip|type)]')" '[null,"string"]'
 rm -f "$HIMMEL_PROVENANCE_DIR/provenance-backups"
 
-# snap / snap_skip are reserved field keys
 prov_record create file "$w/c.txt" --pre-absent --post-file "$w/c.txt" --field snap=1 >/dev/null 2>&1
 check "snap: --field snap is reserved (rc 2)" "$?" "2"
 prov_record create file "$w/c.txt" --pre-absent --post-file "$w/c.txt" --field snap_skip='"x"' >/dev/null 2>&1

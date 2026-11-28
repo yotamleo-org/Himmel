@@ -46,12 +46,6 @@ _HIMMEL_USER_CLAUDE_MD_MARKER="HIMMEL:working-principles"
 _UCM_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _HIMMEL_USER_CLAUDE_MD_HEURISTIC="simplicity first"
 
-# _ucm_record_block <target> <payload> <file_created true|false>
-# One provenance `block` row for the block just written, so uninstall can
-# tell himmel's block from the operator's own text (its sha is the BEGIN..END
-# text, the .ours snapshot holds the same bytes). Best-effort like adopt.sh's
-# other recorders: the block is in place whether or not the row lands, and a
-# standalone source (this file's own test) without provenance.sh records nothing.
 _ucm_record_block() {
   local target="$1" payload="$2" created="$3" op="${4:-insert}" old="${5:-}" row=user-claude-md
   local -a pre=()
@@ -79,10 +73,6 @@ wire_user_claude_md() {
     echo "  user CLAUDE.md: markers not found in $template — skipping." >&2
     return 0
   fi
-  # A sed range whose END address never matches prints through EOF, so a
-  # template with BEGIN but no END yields a "payload" of the whole rest of the
-  # file — which would then be appended to the user's CLAUDE.md. Refuse unless
-  # the extract actually ends on the END marker.
   case "$payload" in
     *"<!-- END ${_HIMMEL_USER_CLAUDE_MD_MARKER} -->") ;;
     *)
@@ -92,12 +82,6 @@ wire_user_claude_md() {
   esac
 
   if [ -f "$target" ]; then
-    # Which lines are himmel's block is decided by the SAME scan the uninstall
-    # side runs (unwire-user-claude-md.sh --extract / _ucm_scan): exact marker
-    # lines outside code fences, one BEGIN above one END, no CRLF. Anything it
-    # refuses (duplicate or open-fence markers, CRLF, BEGIN without END) is left
-    # byte-identical with one advisory; rc 3 = no marker line, so the heuristic
-    # and append paths below apply as before.
     local unwire="$_UCM_LIB_DIR/unwire-user-claude-md.sh" ext ext_rc=0 scan begin_ln end_ln
     if [ ! -f "$unwire" ]; then
       echo "  user CLAUDE.md: $unwire not found — leaving $target unchanged" >&2
@@ -122,9 +106,6 @@ wire_user_claude_md() {
           echo "DRY: refresh working-principles block → $target"
           return 0
         fi
-        # Write the finished text next to the file the target resolves to, with
-        # that file's mode, then rename it over: a failure at any point leaves the
-        # target exactly as it was, and a symlinked target keeps its link.
         local real tmp
         real="$(readlink -f -- "$target" 2>/dev/null)" || real="$target" # gnu-ok: falls back to the unresolved path where readlink -f is absent # prim-ok: canon_path resolves directories, not a file symlink
         if [ ! -w "$real" ]; then
@@ -135,7 +116,6 @@ wire_user_claude_md() {
           echo "  user CLAUDE.md: cannot create a temp file next to $real — leaving it unchanged" >&2
           return 1
         }
-        # BSD head rejects a count of 0, so the lines above the block are copied only when there are any.
         if ! cp -p -- "$real" "$tmp" \
           || ! { { [ "$begin_ln" -le 1 ] || head -n "$((begin_ln - 1))" "$real"; } && printf '%s\n' "$payload" && tail -n "+$((end_ln + 1))" "$real"; } > "$tmp" \
           || ! mv -f -- "$tmp" "$real"; then

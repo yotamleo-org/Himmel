@@ -36,7 +36,7 @@ def landing(p):
     try:
         while todo:
             name = todo.pop()
-            if name is None:  # the end of a link target
+            if name is None:
                 depth -= 1
                 continue
             if name in ("", ".", ".."):
@@ -102,12 +102,11 @@ def _path_forms(w, cwd, home):
     if not p.startswith("/"):
         p = os.path.join(cwd, p)
     n = os.path.normpath(p)
-    # A bare word (`rm`) only names a path under cwd if that path exists; else cwd `/` makes `/rm`.
     if "/" not in w and not w.startswith(HOME_FORMS) and not os.path.lexists(n):
         return set()
     try:
-        r = landing(p)  # realpath of the joined path: `link/..` is the link target's parent
-    except ValueError:  # a NUL in the word (a binary file's text): it names no path, the lexical form is all there is
+        r = landing(p)
+    except ValueError:
         return {n}
     return None if r is None else {n, r}
 
@@ -124,11 +123,11 @@ def _forms(w, pathy, cwd, home):
             if len(seen) > MAX_FORMS:
                 return None
             out.add(v)
-            if v[0] == "=":  # a leading = run derives the word after it once, not one form per =
+            if v[0] == "=":
                 todo.append((v.lstrip("="), False))
             elif "=" in v:
                 todo.append((v.split("=", 1)[1], False))
-            if v[0] in "+:" and len(v) > 1:  # a refspec: +main forces main, :main deletes it
+            if v[0] in "+:" and len(v) > 1:
                 todo.append((v[1:], False))
             if len(v) <= 4096 and (pathy or "/" in v or v.startswith(HOME_FORMS)):
                 forms = _path_forms(v, cwd, home)
@@ -207,7 +206,6 @@ def _approval_system(ws, home):
 
 
 def _guards_off(ws, home):
-    # A worktree copy is the worker's own to change; the primary checkout and the live settings are not.
     main = {w for w in ws if "/.claude/worktrees/" not in w}
     if _any(main, GUARD_FILES) or "hooks.json" in ws or _any(ws, GUARD_FLAGS):
         return True

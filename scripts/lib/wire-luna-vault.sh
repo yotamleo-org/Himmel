@@ -23,17 +23,11 @@
 # (the BASH_SOURCE guard below supports both).
 set -euo pipefail
 
-# record the settings write in the install-provenance ledger
-# (docs/internals/install-provenance.md). Runs after the mv with the PRE-write
-# JSON in $2: a new key is `create`, the same value is `noop`, a different one
-# is `replace` with the prior value backed up. A wire that had to create `.env`
-# also records `/env`, so uninstall may drop the emptied parent.
 # shellcheck source=scripts/lib/provenance.sh
 . "$(dirname "${BASH_SOURCE[0]}")/provenance.sh"
 # shellcheck source=scripts/lib/claude-config-dir.sh
 . "$(dirname "${BASH_SOURCE[0]}")/claude-config-dir.sh"
 
-# user when the settings file sits in the Claude config dir, else project.
 _wire_luna_vault_scope() {
   local d c
   d="$(cd "$(dirname "$1")" && pwd -P)"
@@ -43,14 +37,11 @@ _wire_luna_vault_scope() {
   echo project
 }
 
-# _wire_luna_vault_record <settings> <pre-write settings JSON> <env key> <value>
 _wire_luna_vault_record() {
   local settings="$1" base="$2" key="$3" val="$4" scope new old op env_pre
   local -a pre
   scope="$(_wire_luna_vault_scope "$settings")" || return 1
   new="$(jq -nc --arg v "$val" '$v')"
-  # `.env` absent -> create; an explicit `"env": null` -> replace with the null
-  # kept as the pre-state; an existing object -> no /env row.
   env_pre="$(printf '%s' "$base" | jq -c 'select(type == "object" and has("env")) | .env')"
   old="$(printf '%s' "$base" | jq -c --arg k "$key" 'select((.env | type == "object") and (.env | has($k))) | .env[$k]')"
   if [ -z "$old" ]; then op=create; pre=(--pre-absent)
@@ -73,16 +64,12 @@ wire_luna_vault() {
   local settings="$1" vault="$2"
   command -v jq >/dev/null 2>&1 || { echo "wire-luna-vault: jq required" >&2; return 1; }
 
-  # Forward-slash the vault path so the stored value is a valid Git-Bash path
-  # even when a caller passes a Windows backslash path.
   local vault_fwd="${vault//\\//}"
 
   mkdir -p "$(dirname "$settings")"
   local base="{}"
   if [ -s "$settings" ]; then
     base=$(cat "$settings")
-    # An empty / whitespace-only file -> treat as {} (jq would choke on it).
-    # A non-empty but INVALID file -> refuse, rather than clobber data.
     if [ -z "$(printf '%s' "$base" | tr -d '[:space:]')" ]; then
       base="{}"
     elif ! printf '%s' "$base" | jq -e . >/dev/null 2>&1; then
@@ -97,19 +84,15 @@ wire_luna_vault() {
     _wire_luna_vault_record "$settings" "$base" LUNA_VAULT_PATH "$vault_fwd" \
       || echo "wire-luna-vault: warning: provenance record failed (env.LUNA_VAULT_PATH is wired; uninstall will keep it)" >&2
   else
-    return 1   # the write failed: never echo success (matches the pre-record `&&` under set -e)
+    return 1
   fi
   echo "  set env.LUNA_VAULT_PATH -> $settings"
-  # The vault path is what the session end hook writes to, so the hook is wired
-  # beside it. A failed hook wire warns by name and leaves the vault path wired.
   local here clone
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; clone="$(dirname "$(dirname "$here")")"
   bash "$here/wire-pretooluse-hooks.sh" --sessionend "$settings" "$clone" \
     || echo "wire-luna-vault: warning: wiring the SessionEnd hook (end-session-wiki.sh) failed; env.LUNA_VAULT_PATH stays wired" >&2
 }
 
-# Allow both `source wire-luna-vault.sh` (to call wire_luna_vault directly) and
-# direct invocation `bash wire-luna-vault.sh <settings> <vault>`.
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   if [ "$#" -ne 2 ]; then
     echo "usage: wire-luna-vault.sh <settings-json-path> <vault-path>" >&2

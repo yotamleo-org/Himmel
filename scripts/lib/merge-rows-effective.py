@@ -35,7 +35,7 @@ def is_pre_merge(r):
 
 
 REPO_RE = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
-BUDGET_SECS = float(os.environ.get('MERGE_ROWS_BUDGET_SECS') or 45)  # all GitHub reads of one run together; a row left unasked past it is not counted
+BUDGET_SECS = float(os.environ.get('MERGE_ROWS_BUDGET_SECS') or 45)
 DEADLINE = time.monotonic() + BUDGET_SECS
 GH_READ = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gh-read.sh')
 

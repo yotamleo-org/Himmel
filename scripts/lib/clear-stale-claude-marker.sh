@@ -30,8 +30,6 @@ _himmel_claude_marker_live() {
 }
 
 if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}${CLAUDE_PID:-}" ] && ! _himmel_claude_marker_live; then
-    # Same list headed-arm.sh / arm-resume.sh clear for a fresh session, plus
-    # CLAUDECODE.
     unset CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDECODE CLAUDE_CODE_SESSION_ID \
         CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_JOB_DIR
 fi

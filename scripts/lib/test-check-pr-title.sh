@@ -17,9 +17,6 @@ contains() {
     case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "missing '$3' in: $2" ;; esac
 }
 
-# JIRA_PROJECT_KEY drives check-commit-msg.sh's ticket pattern (HIMMEL-N),
-# matching this repo's own .env — set it explicitly so the test is hermetic
-# and does not depend on the primary checkout's .env being loadable.
 export JIRA_PROJECT_KEY=HIMMEL
 export TICKET_ID_REQUIRED=1
 

@@ -26,8 +26,6 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "$3"; fi; }
 
 [ "$(uname -s)" = Linux ] || { echo "SKIP: afk-sudo requires Linux O_PATH and /proc/self/fd"; exit 0; }
 
-# The helper honours AFK_SUDO_ROOT only for a non-root euid, and refuses a
-# group- or world-writable tree, so neither may come from the caller.
 [ "$(id -u)" -ne 0 ] || { echo "FAIL: run as a non-root user (as root the helper reads the real /etc/himmel)"; exit 1; }
 umask 022
 
@@ -47,8 +45,6 @@ for p in sys.argv[2:]:
     OPENED=$(timeout 10 python3 -I -c "$OPENR" "$LIB" "$tmp/reg.p" "$tmp/okl.p" "$tmp/lnk.p" "$tmp/fifo.p" | tr '\n' ' ')
     assert_eq "a regular file and a link to one open, a link into /proc and a FIFO are refused" "opened opened refused refused " "$OPENED"
 
-    # The real open is the seam: swap after the old path check, then restore
-    # the name before returning, so only the opened descriptor exposes /proc.
     cat > "$tmp/open-regular-race.py" <<'OPENRACE'
 import ctypes, errno, os, stat, sys, types
 from unittest.mock import patch
@@ -187,7 +183,6 @@ PRIVATEPROC
     fi
 }
 
-# Run only the ticket's file-opening rows locally; the default still runs all rows in CI.
 if [ "${1:-}" = --open-regular ]; then
     open_regular_tests
     echo "test summary: $PASS passed, $FAIL failed"
@@ -195,8 +190,6 @@ if [ "${1:-}" = --open-regular ]; then
     exit $?
 fi
 
-# new_root <name> [enabled]: a sandbox station with one class, systemctl-restart
-# of himmel-test.service, served by a fake systemctl (basename systemctl) that appends to ran.log.
 new_root() {
     R="$tmp/$1"
     mkdir -p "$R/etc/himmel/afk-sudo" "$R/var/lib/himmel/afk-sudo" "$R/var/log/himmel" "$R/bin"
@@ -213,10 +206,6 @@ new_root() {
     rm -rf "$TG" "$tmp/tg-fail"; mkdir -p "$TG"
 }
 
-# The notice bot's token, built at run time so no token-shaped literal sits in this file. The root helper
-# sends through curl; in the seam AFK_SUDO_CURL names this fake, which records every call (the -K - config
-# on stdin, the argv, any attached file) as one JSON file in $TG and answers ok (not ok once $tmp/tg-fail exists;
-# when it names a method, only that method fails).
 NTOK="$((7000000000 + RANDOM)):$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(26)[:35])')"
 BTOK="123:SECRETTOKEN"
 TG="$tmp/tg"
@@ -248,7 +237,6 @@ print(json.dumps({"ok": False, "error_code": 401, "description": "Unauthorized"}
 FAKETG
 chmod +x "$tmp/fakecurl/curl"
 export AFK_SUDO_CURL="$tmp/fakecurl/curl"
-# tg <bot> <method> <field>: the field of the last call that bot made with that method (bot notice|bridge).
 tg() { python3 -I -c 'import glob, json, sys
 tok = {"notice": sys.argv[2], "bridge": sys.argv[3]}[sys.argv[4]]
 rows = [json.load(open(f)) for f in sorted(glob.glob(sys.argv[1] + "/*.json"))]
@@ -256,20 +244,16 @@ rows = [r for r in rows if ("/bot" + tok + "/" + sys.argv[5]) in r["url"]]
 r = rows[-1] if rows else {}
 v = r.get("data", {}).get(sys.argv[6], r.get("form", {}).get(sys.argv[6], ""))
 sys.stdout.write(v)' "$TG" "$NTOK" "$BTOK" "$@"; }
-# tg_by <bot>: every payload that bot sent or could read back (all its calls, argv included), one JSON per line.
 tg_by() { python3 -I -c 'import glob, json, sys
 tok = {"notice": sys.argv[2], "bridge": sys.argv[3]}[sys.argv[4]]
 for f in sorted(glob.glob(sys.argv[1] + "/*.json")):
     r = json.load(open(f))
     if "/bot" + tok + "/" in r["url"]:
         print(json.dumps(r, ensure_ascii=False))' "$TG" "$NTOK" "$BTOK" "$1"; }
-# tg_argv: the argv of every recorded call, one per line.
 tg_argv() { python3 -I -c 'import glob, json, sys
 for f in sorted(glob.glob(sys.argv[1] + "/*.json")):
     print(" ".join(json.load(open(f))["argv"]))' "$TG"; }
-# notice_nonce: the nonce the operator reads in the notice-bot chat (the last facts message).
 notice_nonce() { tg notice sendMessage text | sed -n 's/.*nonce <b>\([^<]*\)<\/b>.*/\1/p' | head -1; }
-# state_nonce <id>: the nonce root holds for a pending id (empty when none).
 state_nonce() { python3 -I -c 'import json, sys
 try:
     slots = json.load(open(sys.argv[1] + "/var/lib/himmel/afk-sudo/state.json")).get("slots") or []
@@ -277,20 +261,15 @@ except OSError:
     slots = []
 print("".join(p.get("nonce", "") for p in slots if p.get("id") == sys.argv[2]))' "$R" "$1"; }
 
-# h <now-offset> <verb> [args...]: run the helper in the current sandbox.
 h() { local off="$1"; shift; AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + off)) python3 -I "$HELPER" "$@" 2>&1; }
-# approve <now-offset> <id> <code> [from]: the operator's `<nonce> <code>` reply goes on stdin, never argv;
-# the nonce is the one root holds for the id. approve_raw <now-offset> <id> <line> sends the line as given.
 approve_raw() { printf '%s\n' "$3" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "${4:-$OP}" --chat "${4:-$OP}" 2>&1; }
 approve() { approve_raw "$1" "$2" "$(state_nonce "$2") $3" "${4:-}"; }
 other_nonce() { if [ "$1" = ZZZZ ]; then echo YYYY; else echo ZZZZ; fi; }
 dn() { local off="$1" id="$2"; shift 2; printf '%s\n' "$(state_nonce "$id")" | h "$off" deny "$id" --from "$OP" --chat "$OP" "$@"; }
 lockdown_nonce() { tg notice sendMessage text | sed -n 's|.*/afk-lockdown \([0-9A-Z]\{8\}\).*|\1|p' | head -1; }
 ld() { h "$1" lockdown --from "$OP" --chat "$OP" >/dev/null; printf '%s\n' "$(lockdown_nonce)" | h "$1" lockdown --with-nonce --from "$OP" --chat "$OP"; }
-# code <now-offset>: the TOTP the operator's authenticator shows at that time.
 code() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import approval_broker as b; print(b.totp(open(sys.argv[2]).read().strip(), int(sys.argv[3]) // 30))' "$LIB" "$R/etc/himmel/afk-sudo/totp.seed" $((T0 + $1)); }
 req() { h "$1" request --session S1 --ticket HIMMEL-8066 --cwd /work -- systemctl restart himmel-test.service; }
-# reqs <now-offset> <session>: an allowlisted request from that session.
 reqs() { h "$1" request --session "$2" --ticket HIMMEL-8067 --cwd /work -- systemctl restart himmel-test.service; }
 rid() { printf '%s\n' "$1" | sed -n 's/^result=[^ ]* id=\([a-z2-7]*\).*/\1/p' | head -1; }
 ledger() { cat "$R/var/log/himmel/afk-sudo.jsonl" 2>/dev/null; }
@@ -600,18 +579,14 @@ done
 echo "== the run kind is shipped (slice 1b); mode falls back to allowlist =="
 me=$(id -un)
 ALL='"mode": "all", '
-# cfg <mode member or empty> <run.enabled> [extra members, leading comma]: rewrite the sandbox config.
 cfg() {
     printf '{"enabled": true, "operator_id": %s, "window_s": 120, %s"operator_user": "%s", "run": {"enabled": %s, "ttl_s": 900, "timeout_s": %s}, "classes": {"systemctl-restart": {"argv": ["%s/bin/systemctl", "restart", "{unit}"], "unit": ["himmel-test.service"]}}%s}\n' \
         "$OP" "$1" "$me" "$2" "${TMO:-60}" "$R" "${3:-}" > "$R/etc/himmel/afk-sudo.json"
 }
-# The seam turns the run kind on with AFK_SUDO_RUN=1; the installed helper (euid 0) never reads it.
 hr() { local off="$1"; shift; AFK_SUDO_RUN=1 h "$off" "$@"; }
 rr() { local off="$1"; shift; hr "$off" run-request --session S1 --ticket HIMMEL-8067 --blocked-by prompt "$@" </dev/null; }
 approve_r() { AFK_SUDO_RUN=1 approve "$@"; }
-# cfg_class_user <user>: make the one class run as <user> (the default is root).
 cfg_class_user() { python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); c["classes"]["systemctl-restart"]["run_as"] = sys.argv[2]; json.dump(c, open(sys.argv[1], "w"))' "$R/etc/himmel/afk-sudo.json" "$1"; }
-# cfg_drop_operator: remove operator_user from the sandbox config (a partial config).
 cfg_drop_operator() { python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1])); del c["operator_user"]; json.dump(c, open(sys.argv[1], "w"))' "$R/etc/himmel/afk-sudo.json"; }
 if grep -q '^RUN_KIND_SHIPPED = True$' "$HELPER"; then pass "slice 1b compiles RUN_KIND_SHIPPED as True"; else fail "RUN_KIND_SHIPPED is not the compiled True"; fi
 new_root notshipped; cfg "$ALL" true
@@ -743,8 +718,6 @@ printf 'echo hi\n' > "$R/later.sh"
 assert_contains "an argument that named no file at request and names one at exec reports changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
 
 echo "== HIMMEL-8250: the file the executor hashed is the file it starts =="
-# swap-start.py <lib> <id> <target> <evil> <op>: approve <id>, but rename <evil> over <target> the instant before
-# the command is started (after every check), the swap a session that can write the directory could make.
 cat > "$tmp/swap-start.py" <<'SWAPSTART'
 import os, subprocess, sys
 from unittest.mock import patch
@@ -787,8 +760,6 @@ out=$(rr 0 --cwd "$R" -- sh -o errexit x.sh); id=$(rid "$out")
 swap_approve 3 "$id" "$R/x.sh" "$R/evil.sh" >/dev/null
 assert_eq "RED 8250: a script after an option that takes a word, swapped after the checks, did not run" "no" "$([ -e "$R/ran-evil" ] && echo yes || echo no)"
 assert_eq "RED 8250: the original script after that option ran instead" "yes" "$([ -e "$R/ran-orig" ] && echo yes || echo no)"
-# swap-request.py <lib> <cwd> <target> <evil> <argv0>: file a run request, but rename <evil> over <target> between the
-# file snapshot and the argv0 snapshot, so the two frozen records of one path disagree.
 cat > "$tmp/swap-request.py" <<'SWAPREQ'
 import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -807,8 +778,6 @@ printf '#!/bin/sh\ntouch "%s/ran-evil"\n' "$R" > "$R/evil"; chmod 0755 "$R/evil"
 out=$(AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$T0 AFK_SUDO_RUN=1 python3 -I "$tmp/swap-request.py" "$LIB" "$R" "$R/bin/mytool" "$R/evil" "$R/bin/mytool" </dev/null 2>&1); id=$(rid "$out")
 assert_contains "RED 8250: an argv0 and a file record of one path that disagree report changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
 assert_eq "RED 8250: the file the operator was shown did not run as the swapped one" "no" "$([ -e "$R/ran-evil" ] && echo yes || echo no)"
-# The descriptors handed to the run are path-only (O_PATH): the helper opened the file as root, and a program that
-# starts before the script as the run-as user must not be able to read through them (Linux checks access at open).
 new_root leakfd; cfg "$ALL" true
 printf 'import os\nopen("%s/py-ran", "w").close()\nfor n in range(3, 40):\n    try:\n        os.lseek(n, 0, 0)\n        if os.read(n, 1):\n            open("%s/leak", "w").close()\n    except OSError:\n        pass\n' "$R" "$R" > "$R/x.py"
 out=$(rr 0 --cwd "$R" -- python3 x.py); id=$(rid "$out")
@@ -873,11 +842,6 @@ mkdir "$R/d" "$R/e1" "$R/e2"; printf 'job\n' > "$R/job"; ln -s "$R/e1/out" "$R/d
 out=$(rr 0 --cwd "$R" -- cp job d/out); id=$(rid "$out")
 ln -sfn "$R/e2/out" "$R/d/out"
 assert_contains "a dangling link that is retargeted reports changed" "result=changed" "$(approve_r 3 "$id" "$(code 3)")"
-# long_tree [mb]: under $R, L leads to a directory D whose resolved path passes PATH_MAX in bytes, through two links
-# whose targets each fit (L, then L/x); with `mb` the directory names are 80 three-byte characters, so D passes
-# PATH_MAX in bytes but not in characters. In D: safe, elsewhere, last -> safe, script.sh, sh -> /etc/shadow and
-# lnk -> $R/far/s1/s2/s3/s4. $R/far holds sh -> /etc/shadow and an executable prog; three levels above D holds a
-# decoy prog, which is where four `..` after lnk land in realpath's string but not in the kernel's walk.
 long_tree() {
     python3 -I -c '
 import os, sys
@@ -909,7 +873,6 @@ os.symlink(half, os.path.join(r, "L"))
 os.symlink(half, os.path.join(r, half, "x"))
 ' "$R" "$@"
 }
-# bt <element>: the target key the helper records for an element in cwd $R, or BadFile when it refuses to bind it.
 bt() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as a
 try:
     print(a.target_key(a.bind_target(sys.argv[3], sys.argv[2])))
@@ -1099,7 +1062,6 @@ if [ "$(uname -s)" = Linux ] && command -v setpriv >/dev/null 2>&1; then
     assert_contains "RED 5: the run has NoNewPrivs set" "NoNewPrivs:1" "$(h 34 run-result "$id" --stream stdout | tr -d '[:space:]')"
 else
     new_root drop; cfg "$ALL" true
-    # no-setpriv is refused only outside the seam (not SEAM); inside it the request is filed and the run keeps the caller's uid.
     assert_contains "in the seam a run is filed without setpriv" "result=pending" "$(rr 0 -- id -u)"
 fi
 
@@ -1126,7 +1088,6 @@ out=$(approve_r 3 "$id" "$(code 3)")
 assert_contains "the floor is checked again at exec with the current config" "rule=extra" "$out"
 assert_contains "a refused exec is ledgered" '"result": "never-remote"' "$(ledger)"
 
-# nr <argv...>: the rule the floor names for this argv in cwd /work as operator /home/op, else none.
 nr() { timeout 20 python3 -I -c'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[3:], [], sys.argv[2], "/home/op") or "none")' "$LIB" /work "$@"; }
 expect_rule() { local want=$1 got; shift; got=$(nr "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $*"; else fail "floor $want: $*" "$got"; fi; }
 expect_rule disk-wipe mkfs.ext4 /dev/vdb
@@ -1156,7 +1117,6 @@ expect_rule none cat /etc/hostname
 # shellcheck disable=SC2088 # the literal ~ word
 expect_rule none ls '~/.ssh'
 expect_rule none gh pr list
-# The force-push fixtures are the strings the hook's own test pins.
 for s in refs/heads/main refs/heads/feat/x refs/heads/feat/y; do
     if grep -qF "$s" "$REPO_ROOT/scripts/hooks/test-check-no-force-push.sh"; then pass "the force-push fixture $s is in the hook's test"; else fail "the force-push fixture $s is gone from the hook's test"; fi
 done
@@ -1189,7 +1149,6 @@ expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
 expect_rule none systemctl status telegram-bridge
 expect_rule none ls /repo/scripts/lib
-# the floor reads paths as the kernel does (realpath, so a link resolves before ..) and splits every argv element
 expect_rule disk-wipe rm -rf '/etc/*'
 expect_rule disk-wipe rm -rf '/home/op/*'
 ln -s /usr/bin "$tmp/usrlnk"
@@ -1257,7 +1216,6 @@ fi
 run_helper "$now" "$@"
 FAKESUDO2
 chmod +x "$FAKE2/sudo"
-# ar <now-offset> <afk-run args>: sets ARRC, ARLAST (the last stderr line); FAKE_ACTION picks what the operator does.
 ar() {
     local off=$1; shift
     PATH="$FAKE2:$tmp/fakecurl:$PATH" TELEGRAM_ENV="${AR_TGENV:-$tmp/no-bridge.env}" \
@@ -1321,9 +1279,7 @@ if [ $((SECONDS - s)) -lt 2 ]; then pass "--no-wait busy ends at once, no busy l
 if [ -x "$REPO_ROOT/scripts/lib/afk-run" ]; then pass "afk-run is executable"; else fail "afk-run is not executable"; fi
 
 echo "== classifier filings: the mode fields, the sub-cap, the collapse, data-file bodies, the credential floor =="
-# rc <now-offset> <session> <argv...>: a run request filed for a classifier refusal.
 rc() { local off="$1" s="$2"; shift 2; hr "$off" run-request --session "$s" --ticket T --blocked-by classifier -- "$@" </dev/null; }
-# rp <now-offset> <session>: a run request filed on purpose (a prompt), for the same argv `true`.
 rp() { hr "$1" run-request --session "$2" --ticket T --blocked-by prompt -- true </dev/null; }
 deny_id() { dn "$1" "$2" >/dev/null; }
 new_root clsmode; cfg "$ALL" true
@@ -1445,8 +1401,6 @@ if [ -n "$n" ]; then pass "root sent the facts notice with a nonce"; else fail "
 bridge=$(tg_by bridge)
 assert_contains "the bridge bot sent the control message" "afk:approve:$id" "$bridge"
 assert_eq "the control message holds the id only" "AFK run $id: read the notice-bot message, then approve" "$(tg bridge sendMessage text)"
-# editMessageReplyMarkup and forwardMessage return the bridge bot's own message, and a callback's
-# message.text is that message's text: everything the bridge token can read back is in $bridge.
 assert_absent "RED 8: nothing the bridge token sent or can read back holds the nonce" "$n" "$bridge"
 assert_absent "RED 8: the requester's stdout never holds the nonce" "$n" "$(cat "$tmp/ar.out")"
 assert_absent "RED 8: the requester's stderr never holds the nonce" "$n" "$(cat "$tmp/ar.err")"
@@ -1559,8 +1513,6 @@ assert_absent "a secret in stderr is redacted" "$gh_fixture" "$text"
 assert_absent "stdout is never sent" "out-not-sent" "$text"
 
 echo "== slice 1b: the stderr redaction matches scripts/lib/redact.sh's redact() =="
-# Fixtures are built at run time (no token-shaped literal in the file); each goes through the shared
-# redact() the hooks source and the port.
 cp "$REPO_ROOT/scripts/lib/redact.sh" "$tmp/redact.sh"
 fx=("ghp_$(printf 'b%.0s' $(seq 1 36))" "github_pat_$(printf 'C%.0s' $(seq 1 30))" "sk-ant-api03-$(printf 'd%.0s' $(seq 1 30))"
     "AKIA$(printf 'E%.0s' $(seq 1 16))" "xoxb-$(printf '1%.0s' $(seq 1 12))-abc" "${NTOK}" "Bearer $(printf 'f%.0s' $(seq 1 24))"
@@ -1573,14 +1525,11 @@ for f in "${fx[@]}"; do
 done
 
 echo "== HIMMEL-7686: one approval lets one exact command skip the classifier once =="
-# cfg_grant <enabled>: the all-mode config (run kind off) plus a grant block.
 cfg_grant() { cfg "$ALL" false ", \"grant\": {\"enabled\": $1, \"ttl_s\": 900}"; }
 GW="$tmp/grant-work"; mkdir -p "$GW"; printf 'echo hi\n' > "$GW/s.sh"
 GCMD='npx --yes cowsay@1.6.0 N4198-probe'
 gsha() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
-# greq <now-offset> <command>: the PermissionDenied step files the command bytes on stdin.
 greq() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=HIMMEL-7686 --cwd="$GW" --why='[Code from External]' 2>&1; }
-# gspend <now-offset> <command>: the PreToolUse check spends a grant for those bytes (GS / GC override session / cwd).
 gspend() { h "$1" grant-spend --session="${GS:-S1}" --sha256="$(gsha "$2")" --cwd="${GC:-$GW}" </dev/null; }
 marks() { find "$R/var/lib/himmel/afk-grants" -type f 2>/dev/null | wc -l | tr -d ' '; }
 grant_ok() { local out id; out=$(greq "$1" "$2"); id=$(rid "$out"); approve "$(($1 + 3))" "$id" "$(code $(($1 + 3)))" >/dev/null; printf '%s' "$id"; }
@@ -1706,12 +1655,10 @@ assert_contains "RED HIMMEL-10735: the file's path stays" "file ⟦$GW/s.sh⟧ s
 printf 'echo hi\n' > "$GW/s.sh"
 
 echo "== HIMMEL-7686: the two hooks reach the helper through sudo -n, end to end =="
-# A fake sudo on PATH takes the hooks' exact `sudo -n <installed helper> ...` and runs the repo helper in the sandbox.
 mkdir -p "$tmp/fakesudo"
 # shellcheck disable=SC2016 # the fake's own $1 / $2 / $@, not this shell's
 printf '#!/bin/sh\n[ "$1" = -n ] || exit 1\n[ "$2" = /usr/local/libexec/himmel/afk-sudo ] || exit 1\nshift 2\nexec python3 -I "%s" "$@"\n' "$HELPER" > "$tmp/fakesudo/sudo"
 chmod 0755 "$tmp/fakesudo/sudo"
-# ghook <now-offset> <hook> <command>: feed the hook a Bash payload from a file (GS / GC override session / cwd).
 ghook() {
     jq -n --arg c "$3" --arg s "${GS:-S1}" --arg d "${GC:-$GW}" \
         '{hook_event_name:"x",tool_name:"Bash",tool_input:{command:$c},session_id:$s,cwd:$d,reason:"[Code from External] fetches a package"}' > "$tmp/gpay.json"
@@ -1750,7 +1697,6 @@ assert_eq "RED HIMMEL-7686: a grant file not root-only gives no allow" "" "$(gho
 open_regular_tests
 
 echo "== HIMMEL-8067 slice 4: lockdown turns the station off and denies the pending request =="
-# enabled_of: the config's "enabled" and "mode" as `<enabled> <mode>`, from the sandbox file.
 enabled_of() { python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1] + "/etc/himmel/afk-sudo.json")); print(c.get("enabled"), c.get("mode", "-"))' "$R"; }
 new_root lockdown
 out=$(req 0); id=$(rid "$out")
@@ -1887,13 +1833,11 @@ out=$(ld 0)
 assert_eq "slice 4: lockdown leaves the mode alone and only switches the station off" "False all" "$(enabled_of)"
 
 echo "== HIMMEL-8067 slice 5: every approve, deny, refusal and run row says who approved and how =="
-# lrows <id>: one `event result via approver` line per ledger row of that request ("-" when a field is absent).
 lrows() { python3 -I -c 'import json, sys
 for l in open(sys.argv[1] + "/var/log/himmel/afk-sudo.jsonl"):
     r = json.loads(l)
     if r.get("id") == sys.argv[2]:
         print(r["event"], r["result"], r.get("via", "-"), r.get("approver", "-"))' "$R" "$1"; }
-# approve_via <now-offset> <id> <via> <approver> <code> [from]: the operator's `<nonce> <code>` on stdin, the channel in flags.
 approve_via() { printf '%s %s\n' "$(state_nonce "$2")" "$5" | AFK_SUDO_RUN=1 AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" approve "$2" --from "${6:-$OP}" --chat "${6:-$OP}" --via "$3" --approver "$4" 2>&1; }
 new_root via5; cfg "$ALL" true
 out=$(hr 0 run-request --session S1 --ticket HIMMEL-8067 --blocked-by classifier -- true </dev/null); id=$(rid "$out")
@@ -2020,8 +1964,6 @@ chmod +x "$STUBS"/*/*
 printf 'NAME="CachyOS Linux"\nID=cachyos\nID_LIKE=arch\n' > "$tmp/os-arch"
 printf 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n' > "$tmp/os-ubuntu"
 printf 'NAME="Debian GNU/Linux"\nID=debian\n' > "$tmp/os-debian"
-# hint <os-release> <stub dir> <fn...>: source install.sh with PATH holding only the stubs.
-# PATH is narrowed to the stub dir on purpose, so a real vi/nano/qrencode cannot leak in.
 # shellcheck disable=SC2123,SC2030,SC2031,SC1090
 hint() { local osr=$1 stubs=$2; shift 2; ( PATH="$STUBS/$stubs"; export AFK_OS_RELEASE="$osr"; unset SUDO_EDITOR VISUAL EDITOR; source "$INSTALL" && "$@" ); }
 assert_contains "arch (CachyOS) installs with pacman" "sudo pacman -S nano qrencode" "$(hint "$tmp/os-arch" linux pkg_hint nano qrencode)"
@@ -2085,9 +2027,7 @@ INSTALL="$LIB/install.sh"
 CFG_TPL="$LIB/afk-sudo.json.template"; ENV_TPL="$LIB/notice-bot.env.template"
 AFK_OWNER_UID=$(id -u)
 export AFK_OWNER_UID
-# mode_of <file>: its octal mode (GNU stat, else BSD).
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
-# install_stub: a PATH dir whose `install` drops -o/-g (the test user is not root) and runs the real one.
 mkdir -p "$tmp/installstub"
 # shellcheck disable=SC2016 # the stub's shell source, written out literally
 printf '#!/bin/sh\nn=$#\nwhile [ "$n" -gt 0 ]; do\n  case "$1" in -o|-g) shift 2; n=$((n-2)) ;; *) set -- "$@" "$1"; shift; n=$((n-1)) ;; esac\ndone\nexec %s "$@"\n' "$(command -v install)" > "$tmp/installstub/install"
@@ -2125,8 +2065,6 @@ assert_eq "a second install over the merged config changes nothing" "$before" "$
 printf '{not json' > "$OLD/bad.json"
 out=$(inst install_config "$LIB" "$OLD/bad.json" 2>&1); rc=$?
 assert_eq "a config that is not JSON is refused and left as it was" "1 {not json" "$rc $(cat "$OLD/bad.json")"
-# The installer refuses the config files the helper refuses (a link, a file not owned by root, a group- or world-writable one).
-# The test user is not root, so the owner the installer expects is the test user's own uid, through AFK_OWNER_UID (honoured only for euid != 0).
 SL="$tmp/sl-etc"; mkdir -p "$SL"
 printf '{"enabled": true}\n' > "$SL/real.json"; chmod 0644 "$SL/real.json"; ln -s real.json "$SL/afk-sudo.json"
 out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$SL/afk-sudo.json" 2>&1); rc=$?
@@ -2144,7 +2082,6 @@ chmod 0664 "$SL/other.json"
 out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$SL/other.json" 2>&1); rc=$?
 assert_eq "RED 9507: a group-writable config is refused and left as it was" "1 {\"enabled\": true}" "$rc $(cat "$SL/other.json")"
 assert_contains "RED 9507: the writable refusal says so" "group- or world-writable" "$out"
-# gid_of <file>: its numeric group (GNU stat, else BSD).
 gid_of() { stat -c %g "$1" 2>/dev/null || stat -f %g "$1"; }
 othergid=""
 for g in $(id -G); do if [ "$g" != "$(id -g)" ]; then othergid=$g; break; fi; done
@@ -2155,8 +2092,6 @@ if [ -n "$othergid" ]; then
 else
     echo "  SKIP  the test user has no second group, so the merge's group-keeping row cannot run"
 fi
-# A config rewritten after the merge read it (a lockdown, an edit) is not overwritten: a python3 stub patches os.fsync
-# so the first fsync (of the merged temp file) is followed by a rewrite of the config, then runs the installer's python.
 RACE="$tmp/race-etc"; mkdir -p "$RACE" "$tmp/pystub"
 printf '{"enabled": true}\n' > "$RACE/afk-sudo.json"; chmod 0644 "$RACE/afk-sudo.json"
 REALPY=$(command -v python3)

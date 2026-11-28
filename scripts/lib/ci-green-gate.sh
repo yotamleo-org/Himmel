@@ -37,10 +37,6 @@
 
 _cig_degrade() { echo "ci-green-gate: degraded ($*) - failing open" >&2; }
 
-# Shared CodeRabbit identity — this gate EXCLUDES CodeRabbit's own
-# status from the CI aggregate it owns, and must agree with cr-merge-gate on what
-# that identity is. Sourced relative to this file so a hook can source it from
-# any cwd.
 # shellcheck source=scripts/lib/coderabbit-signal.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/coderabbit-signal.sh"
@@ -68,30 +64,10 @@ ci_green_gate() {
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cig_degrade "cannot parse owner/name from $url"; return 0; fi
 
-    # 1) check-runs on the head SHA. RED conclusions block; PENDING (status !=
-    # completed) block. GREEN = success/neutral/skipped (or any non-RED
-    # conclusion on a completed run — block ONLY on positive evidence).
-    #
-    # Layering with the CR gate: CodeRabbit check-runs are the CR
-    # gate's domain (it owns CodeRabbit threads + the in_progress/zombie
-    # override). The CI gate evaluates NON-CodeRabbit check-runs
-    # only — the tests/lint/build CI this repo otherwise has no guard for
-    # (brief WHY: "a red or still-running non-CodeRabbit check"). This also
-    # keeps a hung CodeRabbit check-run (a known CodeRabbit quirk the zombie
-    # override exists for) from false-blocking here. The combined commit STATUS
-    # below is still evaluated in full (it is the overall aggregate).
     local runs runs_count red red_names pending
     runs=$(gh api "repos/$owner/$name/commits/$head/check-runs?per_page=100" 2>/dev/null) || { _cig_degrade "check-runs query failed"; return 0; }
-    # runs_count (ALL check-runs, incl. CodeRabbit) doubles as the parse canary
-    # AND feeds the checkless-PR check: a CodeRabbit-only repo has runs_count>0
-    # so it is NOT noisy-"checkless"; its non-CodeRabbit CI is vacuously green.
     runs_count=$(printf '%s' "$runs" | jq -r '.check_runs | length' 2>/dev/null || true)
     if [ -z "$runs_count" ]; then _cig_degrade "check-runs parse failed"; return 0; fi
-    # >100 check-runs: this single page cannot certify green — a failing or
-    # pending run may sit on an unread page 2. A merge SAFETY gate must not pass
-    # on that uncertainty, so BLOCK (fail-closed on the page limit, same stance
-    # as cr-merge-gate's thread paging). `.total_count` is the total
-    # across all pages; the `.check_runs` array is capped at per_page=100.
     runs_total=$(printf '%s' "$runs" | jq -r '.total_count // 0' 2>/dev/null || true)
     if [ -z "$runs_total" ]; then _cig_degrade "check-runs total_count parse failed"; return 0; fi
     if [ "${runs_total:-0}" -gt "${runs_count:-0}" ] 2>/dev/null; then
@@ -118,52 +94,18 @@ ci_green_gate() {
         return 2
     fi
 
-    # 2) commit statuses on the head SHA — the legacy contexts never surfaced as
-    # check-runs.
-    #
-    # This used to read the COMBINED /status endpoint and block on its aggregate
-    # .state. That silently defeated the CodeRabbit exclusion this gate documents
-    # above: CodeRabbit publishes a commit STATUS (see coderabbit-signal.sh), the combined
-    # .state folds every context together, so a pending CodeRabbit review turned
-    # the aggregate pending and false-blocked HERE — precisely the "hung
-    # CodeRabbit must not block the CI gate" case the .check_runs exclusion was
-    # written for (and which that exclusion never handled, since CodeRabbit posts
-    # no check-run to exclude).
-    #
-    # So: read the LIST endpoint, drop CodeRabbit's own statuses by IDENTITY
-    # (creator.id, shared with the CR gate via cr_signal_bot_id), and aggregate
-    # what's left. GitHub returns statuses newest-first and a context can carry
-    # many over its lifetime, so reduce to the NEWEST per context — an old
-    # `pending` superseded by `success` must not block.
     local statuses kind total latest red_ctx pending_ctx uid ctx
     uid=$(cr_signal_bot_id)
     ctx=$(cr_signal_context)
     statuses=$(gh api "repos/$owner/$name/commits/$head/statuses?per_page=100" 2>/dev/null) || { _cig_degrade "status query failed"; return 0; }
-    # Canary: a valid payload is an array (empty for a status-less commit); an
-    # error object or parse failure yields empty -> degrade, fail open.
     kind=$(printf '%s' "$statuses" | jq -r 'if type=="array" then "array" else empty end' 2>/dev/null || true)
     if [ "$kind" != "array" ]; then _cig_degrade "status parse failed"; return 0; fi
     total=$(printf '%s' "$statuses" | jq -r 'length' 2>/dev/null || true)
     if [ -z "$total" ]; then _cig_degrade "status length parse failed"; return 0; fi
-    # Page-limit guard (coderabbit-1): this single page cannot certify green — a
-    # failing or pending status may sit on an unread page 2 (the endpoint returns
-    # every status for the SHA, undeduped, so a repo with many contexts x updates
-    # overflows one page). A merge SAFETY gate must not pass on that uncertainty:
-    # BLOCK, exactly as the >100 check-runs guard above does.
     if [ "${total:-0}" -ge 100 ] 2>/dev/null; then
         echo "BLOCK: PR #$num head $head has $total commit statuses (at or over the single page limit of 100) — cannot certify CI green from a single page. Bypass: CI_MERGE_GATE_OK=1."
         return 2
     fi
-    # Reduce to the NEWEST status per context. `first(…)` over the array in its
-    # returned order is the whole mechanism: GitHub DOCUMENTS statuses as
-    # reverse-chronological, so the first match per context is its current state.
-    #
-    # Deliberately NOT `group_by(.context) | map(.[0])` (codex-1): that is
-    # correct only because jq's group_by happens to be stable within a group —
-    # verified true on jq 1.8.2, but the manual documents group_by's ordering of
-    # the GROUPS, not the order WITHIN one. A merge gate should not rest on an
-    # unguaranteed jq property across the mac/Linux/Windows jq builds himmel
-    # supports, so the dependency is removed rather than commented.
     latest=$(printf '%s' "$statuses" | jq -c --arg ctx "$ctx" --argjson uid "$uid" \
         '[ .[]? | select((.creator.id == $uid and .context == $ctx) | not) ] as $rest
          | [ $rest[].context ] | unique
@@ -184,9 +126,6 @@ ci_green_gate() {
         return 2
     fi
 
-    # 3) No red/pending evidence. A PR with ZERO check-runs AND zero commit
-    # statuses is checkless (no CI configured for the repo/branch) — fail open
-    # with a note, do NOT block (operator rule: block ONLY on positive evidence).
     if [ "$runs_count" -eq 0 ] 2>/dev/null && [ "$total" -eq 0 ] 2>/dev/null; then
         _cig_degrade "no check-runs and no commit statuses on head $head (checkless PR?)"
         return 0

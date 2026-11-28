@@ -21,7 +21,6 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 STUB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/git-clean-test.XXXXXX")" || exit 2
 trap 'rm -rf "$STUB_DIR"' EXIT
-# A stub `git` that prints the GIT_* variables it inherited, one per line.
 cat > "$STUB_DIR/git" <<'STUB'
 #!/bin/sh
 echo STUB-RAN
@@ -30,8 +29,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/git"
 
-# git_clean (shell twin): every var set to a poisoned value must be absent in
-# the child.
 (
     for v in $VARS; do export "$v=/poison"; done
     # shellcheck disable=SC2030
@@ -41,8 +38,6 @@ chmod +x "$STUB_DIR/git"
     PATH="$STUB_DIR:$PATH" git_clean rev-parse
 ) > "$STUB_DIR/sh-clean.out" 2>&1
 sh_rc=$?
-# An absent variable only proves a scrub if the stub actually ran: a helper
-# that failed to source or exec would otherwise read as "scrubbed".
 if [ "$sh_rc" -ne 0 ] || ! grep -q '^STUB-RAN$' "$STUB_DIR/sh-clean.out"; then
     fail "sh git_clean did not run the stub (rc=$sh_rc) — scrub rows below are void"
 fi
@@ -53,17 +48,12 @@ for v in $VARS; do
         pass "sh git_clean scrubs $v"
     fi
 done
-# GIT_NO_REPLACE_OBJECTS is KEPT on purpose (git lists it as
-# a local var but it redirects nothing — it hardens: clear-review-marker.sh sets it
-# itself). A helper that "completed" the set by scrubbing it would
-# silently drop that hardening for every caller.
 if grep -q '^GIT_NO_REPLACE_OBJECTS=1$' "$STUB_DIR/sh-clean.out"; then
     pass "sh git_clean keeps GIT_NO_REPLACE_OBJECTS"
 else
     fail "sh git_clean dropped GIT_NO_REPLACE_OBJECTS (it must stay set)"
 fi
 
-# git_env_scrub (shell twin): every var unset in the calling shell.
 for v in $VARS; do
     got="$(
         for w in $VARS; do export "$w=/poison"; done
@@ -72,7 +62,6 @@ for v in $VARS; do
         git_env_scrub
         eval "printf 'ran:%s' \"\${$v+set}\""
     )"
-    # `ran:` proves the subshell reached the probe; bare `ran:` = unset.
     if [ "$got" = "ran:" ]; then
         pass "sh git_env_scrub unsets $v"
     else
@@ -93,7 +82,6 @@ else
     fail "sh git_env_scrub dropped GIT_NO_REPLACE_OBJECTS (got '$got', it must stay set)"
 fi
 
-# gitClean / gitCleanEnv (JS twin).
 if command -v node >/dev/null 2>&1; then
     JS_OUT="$(
         for v in $VARS; do export "$v=/poison"; done

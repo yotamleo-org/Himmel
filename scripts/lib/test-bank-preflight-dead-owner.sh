@@ -8,7 +8,6 @@ trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/repo/scripts/lib" "$W/repo/scripts/lanes" "$W/home" "$W/proc"
 cp "$REPO/scripts/lib/"*.sh "$REPO/scripts/lib/fleet_runtime.py" "$W/repo/scripts/lib/"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "balance=10.00:credit spend=?"' > "$W/repo/scripts/lanes/openrouter-cost.sh"
-# The fleet cap is gate policy, read from ~/.himmel/config.json, never the env.
 mkdir -p "$W/home/.himmel"
 printf '{"policy":{"HIMMEL_FLEET_CAP":1}}\n' > "$W/home/.himmel/config.json"
 cat > "$W/ps" <<'STUB'
@@ -22,7 +21,6 @@ cat "$PS_DATA"
 STUB
 chmod +x "$W/ps"
 : > "$W/ps.data"
-# A completed child gives a real dead PID, not an assumed-unused constant.
 true & dead=$!; wait "$dead"
 fails=0
 seed() {
@@ -34,8 +32,6 @@ seed() {
 }
 run() {
   local slots="$1"; shift
-  # Grace 0 keeps the earlier cases about identity, not timing; the
-  # grace cases below pass their own value ("$@" comes later, so it wins).
   env FLEET_RECLAIM_GRACE_SECS=0 "$@" HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/$slots" FLEET_PS_CMD="$W/ps" FLEET_PROC="$W/proc" PS_DATA="$W/ps.data" CADENCE_USAGE_LEDGER="$W/ledger" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_LANE=openrouter CADENCE_USAGE_WORKER=HIMMEL-t9001-test CADENCE_USAGE_CALLER_PID="$$" FLEET_CAP_OK= bash "$W/repo/scripts/lib/usage-preflight.sh" 2>"$W/err"
 }
 check() {
@@ -49,7 +45,6 @@ check 'live owner same-name launch still refuses' SKIPPED-FLEET "$(run live)"
 check 'live owner unchanged' "$$" "$(cat "$W/live/HIMMEL-t9001-test/pid")"
 seed invalid invalid
 check 'unverifiable owner is not reclaimed early' SKIPPED-FLEET "$(run invalid)"
-# Reused PID must conservatively protect the slot even if not a claude owner.
 seed reused "$$"
 check 'reused live PID keeps reservation' SKIPPED-FLEET "$(run reused)"
 seed census-swap "$dead"
@@ -72,16 +67,12 @@ if [ -d "$W/changed/HIMMEL-t9001-test" ]; then
 else
   echo 'FAIL - changed reservation identity was reclaimed'; fails=$((fails+1))
 fi
-# Existing consumption behavior stays unchanged: no double-counting live name.
 printf '%s\n' '9001 claude -n HIMMEL-t9001-test work' > "$W/ps.data"
 mkdir -p "$W/proc/9001"
 printf '%s\n' claude > "$W/proc/9001/comm"
 printf 'claude\0-n\0HIMMEL-t9001-test\0work\0' > "$W/proc/9001/cmdline"
 seed session "$dead"
 check 'dead owner with a live named session never admits past cap' SKIPPED-FLEET "$(run session)"
-# a launcher that exits 7 ("claude not visible yet") leaves a dead
-# owner whose session can still come up seconds later. Inside the grace window
-# (counted from the first pass that sees the owner dead) the slot stays held.
 : > "$W/ps.data"
 ( exit 7 ) & exited7=$!; wait "$exited7"
 seed grace "$exited7"
@@ -101,7 +92,6 @@ seed grace-octal "$exited7"
 printf '%s\n' 08 > "$W/grace-octal/HIMMEL-t9001-test/dead_seen"
 check 'leading-zero stamp reads as decimal, not octal' PROCEED "$(run grace-octal FLEET_RECLAIM_GRACE_SECS=08)"
 check 'leading-zero stamp raises no arithmetic error' absent "$(if grep -q 'value too great' "$W/err"; then echo present; else echo absent; fi)"
-# Exercise the reclaim helper with a large fresh census: grep must drain it.
 awk '/^_fleet_reclaim_dead_reservation\(\)/,/^}/' "$REPO/scripts/lib/usage-preflight.sh" > "$W/reclaim.sh" || exit 1
 seed large-census "$dead"
 (
@@ -112,7 +102,6 @@ seed large-census "$dead"
   mkdir -p "$SLOTS/.admit"
   printf '%s\n' "$$" > "$SLOTS/.admit/pid"
   _fleet_live_names="$(printf '%s\n' HIMMEL-t9001-test; seq 1 30000)"
-  # Invoked indirectly by the extracted production helper.
   # shellcheck disable=SC2317,SC2329
   _fleet_census() { return 0; }
   # shellcheck disable=SC2317,SC2329

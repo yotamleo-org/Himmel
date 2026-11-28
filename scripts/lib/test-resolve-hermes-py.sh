@@ -15,14 +15,12 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# A fake executable python (content irrelevant — resolver only checks -x).
-make_fake_py() {  # $1 = full path to create
+make_fake_py() {
     mkdir -p "$(dirname "$1")"
     printf '#!/bin/sh\necho fake\n' > "$1"
     chmod +x "$1"
 }
 
-# Isolate from the real environment for every case.
 base_env() { unset HERMES_PY HERMES_HOME LOCALAPPDATA; }
 
 echo "== HERMES_PY wins when executable =="
@@ -33,7 +31,7 @@ rm -rf "$tmp"
 
 echo "== stale HERMES_PY does NOT shadow a fresh venv probe (move/rebuild safe) =="
 tmp="$(mktemp -d)"
-make_fake_py "$tmp/install/hermes-agent/venv/bin/python"   # rebuilt venv (POSIX layout)
+make_fake_py "$tmp/install/hermes-agent/venv/bin/python"
 out="$( base_env; HERMES_PY="$tmp/gone/python" HERMES_HOME="$tmp/install" resolve_hermes_py )"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$tmp/install/hermes-agent/venv/bin/python" ]; then
     pass "stale HERMES_PY fell through to probe -> '$out'"
@@ -62,10 +60,6 @@ out="$( base_env; HERMES_HOME="$tmp/nope" resolve_hermes_py )"; rc=$?
 if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "none -> rc1 empty"; else fail "none -> rc=$rc out='$out'"; fi
 rm -rf "$tmp"
 
-# With HERMES_HOME unset the derived root is ~/.hermes. A resolver that looked
-# anywhere else failed on any box that had not exported HERMES_HOME, which made
-# the bridge's triage fail open with "hermes interpreter not found" on the
-# Linux station (2026-09-05).
 echo "== HERMES_HOME UNSET defaults to \$HOME/.hermes =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hermes-py-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
 make_fake_py "$tmp/home/.hermes/hermes-agent/venv/bin/python"
@@ -77,8 +71,6 @@ else
 fi
 rm -rf "$tmp"
 
-# An explicit HERMES_HOME still beats the default — that override is what the
-# station drop-in used as its recovery, and it must keep working.
 echo "== explicit HERMES_HOME still beats the POSIX default =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hermes-py-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
 make_fake_py "$tmp/explicit/hermes-agent/venv/bin/python"
@@ -91,11 +83,7 @@ else
 fi
 rm -rf "$tmp"
 
-# the 2026-10-04 hermes update moved to PM-managed dependency
-# generations (Python 3.14, cpython-314 wheels) under ~/.hermes/tools. The legacy
-# venv python (3.11) cannot load them. Upstream's launcher prints the exact
-# runtime argv (`hermes --print-runtime-command`); the resolver must prefer it.
-make_launcher() {  # $1 = launcher path, $2 = python path it reports in argv[0]
+make_launcher() {
     mkdir -p "$(dirname "$1")"
     # shellcheck disable=SC2016  # the generated launcher expands its own $1
     printf '#!/bin/sh\n[ "$1" = "--print-runtime-command" ] || exit 9\nprintf '"'"'["%s", "-I", "-c", "import sys"]\\n'"'"' "%s"\n' '%s' "$2" > "$1"
@@ -106,7 +94,7 @@ echo "== PM-managed layout: launcher's argv[0] beats the legacy venv =="
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hermes-py-test.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
 make_fake_py "$tmp/home/.hermes/tools/python-3.14/bin/python3"
 make_launcher "$tmp/home/.hermes/hermes-agent/.hermes/bin/hermes" "$tmp/home/.hermes/tools/python-3.14/bin/python3"
-make_fake_py "$tmp/home/.hermes/hermes-agent/venv/bin/python"   # legacy 3.11 left behind
+make_fake_py "$tmp/home/.hermes/hermes-agent/venv/bin/python"
 out="$( base_env; HOME="$tmp/home" resolve_hermes_py )"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = "$tmp/home/.hermes/tools/python-3.14/bin/python3" ]; then
     pass "PM launcher -> '$out'"

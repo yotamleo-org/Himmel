@@ -9,12 +9,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$here/initiative-workers.sh"
 fail=0
-check() { # desc expected actual
+check() {
   if [ "$2" = "$3" ]; then printf 'ok   - %s\n' "$1"
   else printf 'FAIL - %s\n     expected [%s] got [%s]\n' "$1" "$2" "$3"; fail=1; fi
 }
 
-# interactive profile (selector empty → read arg1)
 check "interactive all → legacy 4"      "prcheck pr ticket handover" "$(resolve_workers all '' '')"
 check "interactive 1 → legacy 4"        "prcheck pr ticket handover" "$(resolve_workers 1 '' '')"
 check "interactive falsy 0 → empty"     ""                            "$(resolve_workers 0 '' '')"
@@ -26,14 +25,12 @@ check "interactive case+space"          "prcheck handover"            "$(resolve
 check "interactive dedup"               "pr"                          "$(resolve_workers 'pr,pr' '' '')"
 check "interactive plan token kept"     "plan prcheck"                "$(resolve_workers 'plan,prcheck' '' '')"
 
-# overnight profile (selector truthy → read arg2, ignore arg1)
 check "overnight all → 6 workers"          "execute prcheck pr ticket merge handover" "$(resolve_workers '' all 1)"
 check "overnight bare 1 → 6 workers"       "execute prcheck pr ticket merge handover" "$(resolve_workers '' 1 1)"
 check "overnight subset"                "execute merge"               "$(resolve_workers '' 'merge,execute' 1)"
 check "selector wins over initiative"   "execute"                     "$(resolve_workers all execute 1)"
 check "overnight falsy → empty"         ""                            "$(resolve_workers '' 0 1)"
 
-# resolve_workers_env over the live env: afk names, precedence.
 env_workers() { env -u HIMMEL_INITIATIVE -u HIMMEL_INITIATIVE_AFK -u HIMMEL_AFK \
   "$@" \
   bash -c ". '$here/initiative-workers.sh'; resolve_workers_env"; }

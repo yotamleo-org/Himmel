@@ -46,9 +46,7 @@ KEEP_DONE = 20
 MAX_SLOTS = 3
 CLASSIFIER_PER_HOUR = 2
 ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
-# How an approval reached root: the Telegram route (the default) or `himmelctl approve|deny` from an SSH shell.
 VIAS = ("telegram", "ssh")
-# Crockford base32: no I, L, O or U, so a nonce read off a phone screen has one spelling.
 NONCE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 NONCE_LEN = 4
 LOCKDOWN_NONCE_LEN = 8
@@ -108,7 +106,7 @@ class Broker:
         self.state_dir, self.ledger, self.seed_path = state_dir, ledger, seed_path
         self.operator_id, self.window_s, self.owner, self.now = int(operator_id), int(window_s), owner, now
         self.max_per_hour = int(max_per_hour)
-        self.retain = None  # called under the lock with the ids still live, after a request opens
+        self.retain = None
         self.state_path = os.path.join(state_dir, "state.json")
         for d in (state_dir, os.path.dirname(ledger), os.path.dirname(seed_path)):
             check_safe(d, owner, kind="dir")
@@ -116,7 +114,6 @@ class Broker:
         if os.path.lexists(ledger):
             check_safe(ledger, owner)
 
-    # --- state under one flock ---
     def _locked(self):
         fd = os.open(os.path.join(self.state_dir, "lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -127,7 +124,6 @@ class Broker:
             check_safe(self.state_path, self.owner)
             with open(self.state_path) as f:
                 s = json.load(f)
-            # A state file written before the slots (one "pending" request or None) reads as a list.
             if "slots" not in s:
                 old = s.pop("pending", None)
                 s["slots"] = [old] if old else []
@@ -175,7 +171,6 @@ class Broker:
         for p in [p for p in s["slots"] if t > p["expires"]]:
             self._finish(s, p["id"], "expired")
             self._drop(s, p["id"])
-            # The step the request ran out in, not the (lazy) detection time.
             self._bump(s, p["expires"] // STEP_S)
             self._row("expire", "expired", p["meta"], id=p["id"])
 
@@ -183,7 +178,6 @@ class Broker:
         self._row(event, result, meta, **extra)
         raise Refused(result)
 
-    # --- API ---
     def _busy_quiet(self, s, meta, t):
         """True when this session already has a `busy` ledger row in the last BUSY_ROW_S."""
         rows = {k: v for k, v in s.get("busy_rows", {}).items() if t - v < BUSY_ROW_S}
@@ -344,8 +338,6 @@ class Broker:
             if t < s["locked_until"]:
                 self._refuse("code-check", "locked", meta, id=rid, **who)
             hit = self._hit(t, code)
-            # A valid code sent to an expired or unknown id is spent all the
-            # same, so it can never approve the next request.
             spend = hit is not None and hit > s["last_step"]
             if p and t > p["expires"]:
                 self._expire(s, t)
@@ -399,9 +391,6 @@ class Broker:
         finally:
             os.close(fd)
         res = executor(p["payload"])
-        # An executor returns the exit status (int), or a dict {"result", "exit", ...ledger extras}:
-        # "ran" is a run, "granted" a grant written (the grant kind runs nothing), anything else a refusal made
-        # after the code was accepted.
         if not isinstance(res, dict):
             res = {"result": "ran", "exit": res}
         extra = {k: v for k, v in res.items() if k not in ("result", "exit")}

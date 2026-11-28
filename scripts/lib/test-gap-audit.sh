@@ -20,9 +20,8 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/gap-audit.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 NOW=1760000000
 DAY=86400
-touch_at() { TZ=UTC touch -t "$(TZ=UTC date -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || TZ=UTC date -r "$2" +%Y%m%d%H%M.%S)" "$1"; }  # GNU date -d @N, BSD date -r N
+touch_at() { TZ=UTC touch -t "$(TZ=UTC date -d "@$2" +%Y%m%d%H%M.%S 2>/dev/null || TZ=UTC date -r "$2" +%Y%m%d%H%M.%S)" "$1"; }
 
-# --- green fixtures ---------------------------------------------------------
 mkdir -p "$TMP/repo" "$TMP/go" "$TMP/mirror"
 git -C "$TMP/repo" init -q 2>/dev/null
 printf '# fine\n' > "$TMP/repo/a.sh"
@@ -43,7 +42,7 @@ mkdir -p "$TMP/pub-home/.himmel" "$TMP/adopter-home" "$TMP/set-home/.himmel" "$T
 : > "$TMP/no-env/.env"
 printf '{"graphify":{"semantic_api_ok":true}}\n' > "$TMP/pub-home/.himmel/config.json"
 printf '{"graphify":{"choices":{"version":1,"corpora":[],"primary":"subscription"}}}\n' > "$TMP/set-home/.himmel/config.json"
-run() { # run <extra env assignments...> ; prints gap_audit_offer
+run() {
     env HOME="$TMP/pub-home" HIMMEL_CONFIG_DIR= HIMMELCTL_CACHE_DIR="$TMP/no-env" GAP_AUDIT_ROOT="$TMP/repo" GAP_AUDIT_NOW="$NOW" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
         GAP_AUDIT_DOCTOR_CMD="bash $TMP/doctor-green.sh" \
         GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-green.txt" GAP_AUDIT_QMD_STAMP="$TMP/stamp-fresh" \
@@ -57,7 +56,6 @@ out="$(run)"
 has "green: reports all clear" "$out" "all clear"
 lacks "green: no audit offer" "$out" "Run the full audit"
 
-# --- non-green: doctor WARN rows (qmd pin, graph stale) --------------------
 printf '%s\n' \
   '{"sev":"WARN","id":"C50-qmd-fork-stamp","msg":"qmd fork stale build","remedy":"re-run himmel-update"}' \
   '{"sev":"OK","id":"C56-qmd-orphans","msg":"none","remedy":""}' \
@@ -76,7 +74,7 @@ out="$(run GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-red.txt")"
 has "qmd embed backlog" "$out" "2454"
 lacks "a fresh refresh stamp: old collection mtimes give no qmd reindex row" "$out" "qmd reindex"
 lacks "the collection-mtime wording is gone" "$out" "not scanned"
-fmt_date() { TZ=UTC date -u -d "@$1" +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -r "$1" +%Y-%m-%d; }  # GNU date -d @N, BSD date -r N
+fmt_date() { TZ=UTC date -u -d "@$1" +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -r "$1" +%Y-%m-%d; }
 write_stamp() { printf '%s %s\n' "$(TZ=UTC date -u -d "@$2" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || TZ=UTC date -u -r "$2" +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$1"; }
 write_stamp "$TMP/stamp-old" "$((NOW - 5 * DAY))"
 out="$(run GAP_AUDIT_QMD_STAMP="$TMP/stamp-old")"
@@ -108,7 +106,6 @@ has "the stamp sits beside QMD_INDEX_PATH when no stamp path is set" "$out" "no 
 out="$(run GAP_AUDIT_QMD_STAMP= QMD_REFRESH_STAMP= QMD_INDEX_PATH= INDEX_PATH="$TMP/qmd-dir/index.sqlite")"
 has "the stamp sits beside INDEX_PATH when QMD_INDEX_PATH is unset" "$out" "no successful qmd reindex since"
 
-# --- graphify: semantic manifest missing / old ------------------------------
 rm -f "$TMP/go/semantic-manifest.json"
 out="$(run)"
 has "no semantic manifest flagged" "$out" "semantic manifest"
@@ -129,7 +126,6 @@ has "the publisher with no manifest still reports it" "$out" "semantic manifest"
 printf '{}' > "$TMP/go/semantic-manifest.json"
 touch_at "$TMP/go/semantic-manifest.json" "$((NOW - 2 * DAY))"
 
-# --- orphaned in-work tickets: RESUME detector ------------------------------
 cat > "$TMP/resume.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '# next-dispatchable: 1 RESUME\n'
@@ -151,7 +147,6 @@ out="$(run GAP_AUDIT_RESUME_CMD="bash $TMP/resume.sh" JIRA_PROJECT_KEY= HIMMEL_C
 has "a key only in himmel.conf counts as configured: the orphan check runs" "$out" "HIMMEL-4242"
 lacks "a key only in himmel.conf is not reported as not checked" "$out" "not checked: in-work tickets"
 
-# --- ceilings ledger rows: Done ticket, missing file, stale anchor ----------
 case "$LEDGER" in "$TMP"/*) ok "the ledger override points inside the work dir" ;; *) bad "the ledger override is outside the work dir: $LEDGER" ;; esac
 out="$(run)"
 lacks "no ledger: the ceilings check is silent" "$out" "· ceilings:"
@@ -202,7 +197,6 @@ has "ceilings: a lookup with no output is reported as not checked" "$out" "not c
 rm -rf "$TMP/repo/scripts" "$TMP/repo/b.sh" "$TMP/repo/c.sh"
 git -C "$TMP/repo" rm -q --cached b.sh c.sh
 
-# --- default doctor command survives a checkout path with spaces -------------
 mkdir -p "$TMP/sp ace/scripts"
 printf '#!/usr/bin/env bash\nprintf '"'"'{"sev":"WARN","id":"C40-spaced","msg":"ran from spaced path","remedy":"x"}\\n'"'"'\n' > "$TMP/sp ace/scripts/himmel-doctor.sh"
 out="$(env GAP_AUDIT_ROOT="$TMP/sp ace" GAP_AUDIT_NOW="$NOW" GAP_AUDIT_QMD_STATUS_FILE="$TMP/qmd-green.txt" HIMMEL_CEILINGS_LEDGER="$LEDGER" \
@@ -210,7 +204,6 @@ out="$(env GAP_AUDIT_ROOT="$TMP/sp ace" GAP_AUDIT_NOW="$NOW" GAP_AUDIT_QMD_STATU
     bash -c ". \"$LIB\"; gap_audit_offer" 2>&1)"
 has "default doctor runs from a path with spaces" "$out" "C40-spaced"
 
-# --- read-only + never fatal ------------------------------------------------
 out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/missing.sh")"
 has "broken doctor never aborts the offer" "$out" "gap audit"
 has "doctor with no output: reported as not checked" "$out" "not checked: doctor rows"
@@ -223,7 +216,6 @@ out="$(run GAP_AUDIT_DOCTOR_CMD="bash $TMP/doctor-bad.sh")"
 has "malformed doctor json: reported as not checked" "$out" "not checked: doctor rows (unreadable output)"
 lacks "malformed doctor json is not a bare all clear" "$out" "all clear"
 
-# --- wiring: himmel-update.sh ends both exit paths with the offer ------------
 UPD="$HERE/../himmel-update.sh"
 n_calls="$(grep -c '^ *gap_audit_offer_safe$' "$UPD")"
 if [ "$n_calls" = 2 ]; then ok "himmel-update.sh calls the offer on the failure and success paths"; else bad "himmel-update.sh offer call count is $n_calls, want 2"; fi

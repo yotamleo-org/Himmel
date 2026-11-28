@@ -10,7 +10,7 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="${FLAGS_LIB_DIR:-$HERE}"
-case "$LIB" in /*) ;; *) LIB="$PWD/$LIB" ;; esac  # absolute: the .env row runs from another directory
+case "$LIB" in /*) ;; *) LIB="$PWD/$LIB" ;; esac
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -21,7 +21,6 @@ trap 'rm -rf "$WORK"' EXIT
 CONF="$WORK/conf"; mkdir -p "$CONF"
 printf '# registry\nfoo_off\toff\tfeature\tHIMMEL-1\tHIMMEL-2\t2099-01-01\ta flag that defaults off\nfoo_on\ton\tfeature\tHIMMEL-1\tHIMMEL-2\t2099-01-01\ta flag that defaults on\n' > "$WORK/flags.tsv"
 
-# rd <reader> <name>: the reader's exit code, its stderr in $WORK/err
 rd() {
     export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$CONF"
     case "$1" in
@@ -31,7 +30,7 @@ rd() {
     esac
     echo $?
 }
-want() { # <label> <reader> <name> <rc> [KEY=VAL ...]: the extra variables are exported for this one call
+want() {
     local label="$1" r="$2" n="$3" rc="$4" got
     shift 4
     got="$( [ "$#" -eq 0 ] || export "$@"; rd "$r" "$n")"
@@ -63,21 +62,17 @@ for r in sh py mjs; do
     want "a commented or empty local line falls through to himmel.conf" "$r" foo_off 0
     rm -f "$CONF/himmel.conf" "$CONF/himmel.conf.local"
 
-    # the legacy .env is never a flag layer
     mkdir -p "$WORK/repo"; printf 'HIMMEL_FLAG_FOO_OFF=1\n' > "$WORK/repo/.env"
     got="$(cd "$WORK/repo" && export HOME="$WORK/repo" && rd "$r" foo_off)"
     [ "$got" = 1 ] && pass "a flag in .env is ignored [$r]" || fail "a flag in .env is ignored [$r] (want rc 1, got '$got')"
 done
 
-# a symlinked checkout path still enters the CLI (no silent exit 0 for an unknown name)
 mkdir -p "$WORK/real"; cp "$LIB/flags.mjs" "$WORK/real/flags.mjs"; ln -s "$WORK/real" "$WORK/link"
 got="$(export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$CONF"; node "$WORK/link/flags.mjs" nope 2>/dev/null; echo $?)"
 [ "$got" = 2 ] && pass "flags.mjs: a symlinked path still runs the CLI" || fail "flags.mjs: a symlinked path (want rc 2, got '$got')"
 
-# unknown-name stderr is loud and names the flag
 ( rd sh nope >/dev/null ); grep -q "unknown flag 'nope'" "$WORK/err" && pass "unknown name: stderr names the flag" || fail "unknown name: stderr was '$(cat "$WORK/err")'"
 
-# the shipped registry reads, and a removed flag (the chain_* flags are gone) is unknown (rc 2), not off
 reg_rc="$(HIMMEL_CONFIG_DIR="$CONF" bash "$LIB/flags.sh" chain_soft_edges 2>/dev/null; echo $?)"
 [ "$reg_rc" = 2 ] && pass "shipped registry: a removed flag (chain_soft_edges) is unknown" || fail "shipped registry: chain_soft_edges rc=$reg_rc"
 

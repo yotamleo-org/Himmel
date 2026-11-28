@@ -41,15 +41,6 @@ _cmg_degrade() { echo "cr-merge-gate: degraded ($*) - failing open" >&2; }
 
 _crg_gh() { GH_CMD='' _crs_gh "$@"; }
 
-# _cmg_prior_outside_block — operator ruling + the
-# PR's real head carries no CodeRabbit review of its own, but prior head(s)
-# carry posted outside-diff findings. EVERY such head governs
-# (cr_body_prior_outside_heads), each finding dispositioned at the head that
-# raised it — a newer prior review must not mask an older head's finding
-# (mirrors check-ci's _cr_prior_outside_gate). Every blocking
-# head's reason is printed on stdout; rc 2 if any blocks. Reads
-# $owner/$name/$num/$head from the caller (cr_merge_gate), same dynamic-scoping
-# convention as every other _cmg_* helper here.
 _cmg_prior_outside_block() {
     local heads ph out msg="" rc=0
     heads=$(cr_body_prior_outside_heads "$owner" "$name" "$num" "$head") || heads=""
@@ -69,16 +60,6 @@ _cmg_prior_outside_block() {
     return "$rc"
 }
 
-# _cmg_outside_block <gate_head> <expected_count>:
-# Reads + dispositions the outside-diff findings CodeRabbit posted AT
-# <gate_head> — either the PR's real head, or a PRIOR head
-# _cmg_prior_outside_block walks, when the real head carries no review of its
-# own (best effort covers ABSENCE at that head only, never a finding
-# CodeRabbit already posted at a prior one). <expected_count> is the
-# reader's own header count for a format-drift cross-check; empty skips it
-# (the prior-head path's own header-vs-parsed check inside the reader already
-# covers it). rc 0 = allow (ALLOW note on stderr); rc 2 = block (BLOCK reason
-# already echoed to stdout, same convention as every other block here).
 _cmg_outside_block() {
     local gate_head="$1" expected="$2"
     local od_rows od_rc od_id od_file od_line od_n=0 od_ok=0 od_list="" extra="" prefix=""
@@ -134,74 +115,31 @@ _cmg_outside_block() {
     return 0
 }
 
-# The ONE reader for CodeRabbit's verdict. Sourced relative to this
-# file so a hook can source this gate from any cwd.
 # shellcheck source=scripts/lib/coderabbit-signal.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
-# every nested source is readability-checked first and a missing one
-# makes THIS file's own source fail (`return 1`), so the hook's load check denies
-# instead of the gate running with its helper functions undefined (fail open).
 _cmg_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 { [ -r "$_cmg_dir/coderabbit-signal.sh" ] && . "$_cmg_dir/coderabbit-signal.sh"; } || return 1
 
-# The ONE reader for CodeRabbit's review-BODY findings —
-# outside-diff-range / nitpick / additional comments the thread gate below
-# cannot see (S1: no thread, no isResolved, unresolvable by construction).
 # shellcheck source=scripts/lib/coderabbit-body-findings.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 { [ -r "$_cmg_dir/coderabbit-body-findings.sh" ] && . "$_cmg_dir/coderabbit-body-findings.sh"; } || return 1
 
-# Is CodeRabbit configured here at all? Same posture as check-ci:
-# this whole gate is CodeRabbit-specific, so on a repo without it the gate is a
-# no-op rather than a permanent block on "absent".
 # shellcheck source=scripts/lib/coderabbit-available.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 { [ -r "$_cmg_dir/coderabbit-available.sh" ] && . "$_cmg_dir/coderabbit-available.sh"; } || return 1
 
-# The CR-ledger evidence reader: tells the outside-diff body-
-# findings gate below (stage 3) whether a given finding carries an explicit
-# disposition at this exact head (deferred + tracked ticket, or disproved).
 # shellcheck source=scripts/lib/review-ledger-evidence.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 { [ -r "$_cmg_dir/review-ledger-evidence.sh" ] && . "$_cmg_dir/review-ledger-evidence.sh"; } || return 1
 
-# _cmg_canon_nwo / _cmg_nwo_eq / _cmg_local_nwo — moved to scripts/lib/nwo.sh
-# so the CodeRabbit TRIGGER path can reuse the same "is this OUR
-# repo?" answer instead of re-deriving origin-URL parsing. Names unchanged.
 # shellcheck source=scripts/lib/nwo.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 { [ -r "$_cmg_dir/nwo.sh" ] && . "$_cmg_dir/nwo.sh"; } || return 1
 
-# Which reviewers gate this repo and how hard (critics.json + its overlay),
-# and the absent-vs-unavailable vocabulary of a critic skip.
 # shellcheck source=scripts/lib/critics-config.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
 { [ -r "$_cmg_dir/critics-config.sh" ] && . "$_cmg_dir/critics-config.sh"; } || return 1
 
-# _crg_critic_states <head> <slug>... — each critic's state at <head>, read
-# from the CR ledger: one `slug<TAB>state<TAB>detail` line per slug, or one
-# `degraded<TAB><why>` line when the ledger cannot be read. After the slug
-# lines, one `@judge-go<TAB>branch<TAB>source` line per status-ok judge-go row at
-# exactly <head> (review-round.sh judge-go writes it, after the round cap), and
-# one `@dependabot-go<TAB>branch<TAB>source<TAB>pr` line per status-ok dependabot-go row
-# at exactly <head> (scripts/cr/dependabot-go.sh writes it).
-#   pass           an avail ok row, and no open crit/imp finding of its own
-#   findings-open  open finding(s), whatever the avail rows say; detail = their ids
-#   findings-fixed an avail ok row, and every open crit/imp finding sits at the carried
-#                  head with verdict fixed and that head is a strict ancestor of <head>;
-#                  detail = their ids. _crg_eval reads it as pass only with a signed
-#                  judge GO at <head> naming the PR's branch, else as findings-open.
-#   absent         a critic-skipped row whose detail matches _CCFG_ABSENT_RE
-#                  (cannot run on this machine); detail = the matched phrase
-#   not-selected   tier-excluded / keep-one-skipped: not picked for this PR
-#   unavailable    any other refusal or failure; detail = its reason
-#   not-yet-run    no avail row at the head
-# A row naming `trivial-descendant of reviewed head <sha>` carries the whole
-# head (clear-review-marker.sh writes it once, as model claude): a slug with no
-# row of its own at <head> is read at the reviewed head instead, and a
-# finding posted at <head> itself still counts. Heads, amends and tracked deferrals
-# match as in review-ledger-evidence.sh; a malformed line is a degraded read,
-# never a skip. The ledger path is fixed (never env-overridable).
 _crg_critic_states() {
     local head="$1" common node
     shift
@@ -315,8 +253,6 @@ process.stdout.write(out.length ? out.join("\n") + "\n" : "");
 '
 }
 
-# _crg_alert <slug> <head> <text> — `ALERT: <text>` on stderr, once per
-# (slug, head): the stamp file in the git common dir remembers what was said.
 _crg_alert() {
     local common stamp
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""
@@ -328,14 +264,6 @@ _crg_alert() {
     echo "ALERT: $3" >&2
 }
 
-# _crg_coderabbit <owner> <name> <pr> <head> — the CodeRabbit github-app row's
-# state, into _CRG_CR_STATE / _CRG_CR_DETAIL, its raw status word into
-# _CRG_CR_RAW, a findings HOLD reason into _CRG_CR_HOLD and a failed read into
-# _CRG_CR_DEG. The commit status is read BEFORE the review threads
-# (coderabbit-10): once CodeRabbit has concluded, the thread set is final;
-# threads-first would pass over findings posted between the two reads. A
-# failed status read does not stop the thread read (codex-1): an unresolved
-# thread is evidence on its own.
 _crg_coderabbit() {
     local owner="$1" name="$2" num="$3" head="$4" st rl threads complete unresolved locs
     _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_RAW=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""
@@ -370,11 +298,6 @@ _crg_coderabbit() {
         [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads query failed"; }
         return 0
     fi
-    # Page-completeness marker: this single-page query is the
-    # only thread evidence, so "zero unresolved on page one" is a pass ONLY
-    # when page one was the whole story. `== false` on purpose (coderabbit
-    # 980-r2): only an EXPLICIT hasNextPage:false proves completeness; jq's
-    # `hasNextPage // true` would swallow a legitimate false.
     complete=$(printf '%s' "$threads" | jq -r \
         '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage == false' \
         2>/dev/null || echo false)
@@ -386,9 +309,6 @@ _crg_coderabbit() {
         [ "$_CRG_CR_STATE" = pass ] && { _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="threads parse failed"; }
         return 0
     fi
-    # >100 threads with zero unresolved ON PAGE ONE is positive evidence of
-    # threads this query never counted (coderabbit 980-r3): it holds, unlike
-    # an API/parse failure. A real PR with 100+ threads is pathological.
     if [ "$unresolved" -eq 0 ] 2>/dev/null && [ "$complete" != "true" ]; then
         _CRG_CR_STATE=findings-open; _CRG_CR_DETAIL="over 100 threads"
         _CRG_CR_HOLD="PR #$num has more review threads than the gate's single page (100) — cannot certify zero unresolved CodeRabbit threads. Check threads manually, or bypass with CR_MERGE_GATE_OK=1."
@@ -402,10 +322,6 @@ _crg_coderabbit() {
     return 0
 }
 
-# _crg_judge_source <owner> <name> <pr> <states> — the `source` of a signed judge
-# GO at the head (an `@judge-go` line of _crg_critic_states output) whose branch
-# is the PR's head branch, or nothing: no such row, or the PR's branch cannot be
-# read (the release never fails open on a failed read).
 _crg_judge_source() {
     local owner="$1" name="$2" num="$3" states="$4" rows pr_branch br src
     rows=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@judge-go" { print $2 "\t" $3 }')
@@ -419,11 +335,6 @@ _crg_judge_source() {
     return 0
 }
 
-# _crg_dependabot_source <owner> <name> <pr> <states> — the `source` of a
-# dependabot-go row at the head (an `@dependabot-go` line of _crg_critic_states
-# output) whose branch is the PR's head branch and whose pr is <pr>, when the PR's author is
-# app/dependabot; or nothing: no such row, a human author, or a PR that cannot
-# be read (a failed read never fails open).
 _crg_dependabot_source() {
     local owner="$1" name="$2" num="$3" states="$4" rows pr pr_branch pr_author br src row_pr
     rows=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@dependabot-go" { print $2 "\t" $3 "\t" $4 }')
@@ -439,9 +350,6 @@ _crg_dependabot_source() {
     return 0
 }
 
-# _crg_eval <config-json> <owner> <name> <pr> <head> — cr_reviewer_gate's body
-# over an already-resolved config (a review value of no_code_review is the
-# caller's to handle). Same rc and output contract as cr_reviewer_gate.
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
@@ -465,10 +373,6 @@ _crg_eval() {
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
 
-    # Each row's state before any CodeRabbit call: absent and not-selected
-    # rows leave the set, except that a required row cannot be absent (it is
-    # unavailable). The CodeRabbit row stays in the set whenever the app is
-    # armed; it is read below.
     while IFS=$'\t' read -r slug mode req prov; do
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then
@@ -476,8 +380,6 @@ _crg_eval() {
             else state=absent; detail="CodeRabbit app not armed"; fi
         elif [ -n "$crit_deg" ]; then
             state=degraded; detail="$crit_deg"
-            # An armed clone keeps a CR ledger: not being able to read it holds
-            # every hard or required critic instead of failing open.
             if [ "$mode" = hard ] || [ "$req" = true ]; then
                 [ -n "$clone_armed" ] || { clone_armed=0; cr_app_configured "$PWD" && clone_armed=1; }
                 [ "$clone_armed" -eq 1 ] && state=unreadable
@@ -497,8 +399,6 @@ _crg_eval() {
                 state=findings-open
             fi
         fi
-        # --release only: a signed judge GO at the head stands in for a hard
-        # reviewer that has not passed. A reviewer's own open finding still holds.
         if [ "${_CRG_RELEASE:-0}" = 1 ] && [ "$mode" = hard ] && [ "$prov" != github-app ]; then
             case "$state" in
                 not-yet-run|unavailable)
@@ -506,9 +406,6 @@ _crg_eval() {
                     [ -z "$jg_src" ] || { state=judge-go; detail=""; } ;;
             esac
         fi
-        # Merge gate and release alike: a dependabot-go row (a signed judge GO on a
-        # dependency-only Dependabot PR) stands in for a hard reviewer that has not
-        # passed. A reviewer's own open finding still holds.
         if [ "$mode" = hard ] && [ "$prov" != github-app ]; then
             case "$state" in
                 not-yet-run|unavailable)
@@ -534,7 +431,6 @@ _crg_eval() {
         [ -n "$slug" ] || continue
         if [ "$state" = to-read ]; then
             state="$_CRG_CR_STATE"; detail="$_CRG_CR_DETAIL"
-            # Read only when the clone is armed: a hard row that cannot be read holds.
             [ "$state" = degraded ] && [ "$mode" = hard ] && state=unreadable
         fi
         disp="$state${detail:+($detail)}"
@@ -577,40 +473,6 @@ _crg_eval() {
     return 0
 }
 
-# cr_reviewer_gate <pr> <head> [<owner/name>] [--release]
-#   The reviewer predicate the merge gate and the release check share: does
-#   every reviewer in the effective set (critics_config_resolve) let <head> of
-#   PR <pr> through? <owner/name> defaults to this clone's origin.
-#   rc 0 = GO (NOTE lines on stdout); rc 1 = HOLD (`HOLD: ...` lines on
-#   stdout); rc 2 = config error (`cr-reviewer-gate: config error: <file>:
-#   <why>` on stdout); rc 3 = degraded: a read failed and nothing held. The
-#   release never takes rc 3 as GO; the merge gate fails open on it.
-#   stderr: one state line (`cr-reviewer-gate: PR #N head H: codex hard pass ·
-#   claude hard absent(api lane is OFF) · coderabbit best-effort
-#   relaxed(rate_limited)`), degraded notes, and one `ALERT:` per (hard
-#   reviewer, head) that is unavailable.
-#   States: pass, findings-open, in-progress, not-yet-run, unavailable(<why>),
-#   absent(<why>), not-selected, unreadable(<why>) (an armed clone cannot read
-#   a hard or required row; it holds). Absent and not-selected rows leave the set (a
-#   required row that is absent is unavailable instead). A hard row holds on
-#   anything but pass; a best-effort row holds only on findings-open and is
-#   otherwise relaxed(<state>). Advisory critic findings print a NOTE; the
-#   resolver promotes the row to hard at the precision floor. Review threads
-#   always hold, including for an advisory app. No hard row is a config error,
-#   unless the config says "review": "no_code_review" (or CR_PROFILE=none):
-#   then GO with a NOTE and no gh call.
-#   --release (the CI release check, cr-first-release.sh) changes exactly one
-#   cell: a hard reviewer in state not-yet-run or unavailable is judge-go when a
-#   status-ok judge-go row (review-round.sh judge-go: past the round cap, a
-#   signed judge GO) stands at exactly <head> and names the PR's head branch;
-#   its NOTE names the judge. Open findings still hold, and CodeRabbit is
-#   untouched. The merge gate omits it (H11): a merge also needs green heavy CI
-#   at the head, and the carry row clear-review-marker.sh writes once that CI
-#   is green.
-#   One cell is the same in both modes: a hard reviewer in state not-yet-run or
-#   unavailable is dependabot-go when a status-ok dependabot-go row
-#   (scripts/cr/dependabot-go.sh) stands at exactly <head>, names the PR's head
-#   branch, and the PR's author is app/dependabot. A failed PR read holds.
 cr_reviewer_gate() {
     local num="${1:-}" head="${2:-}" repo="${3:-}" cfg rc=0 owner name _CRG_RELEASE=0
     case "$repo" in --release) _CRG_RELEASE=1; repo="" ;; esac
@@ -645,26 +507,8 @@ cr_merge_gate() {
 
     local sel="${1:-}" repo="${2:-}"
 
-    # cr_app_configured describes THIS clone (a repo-scoped git config), so it
-    # may only answer for this clone (codex-adv-2). `gh pr merge 42 --repo
-    # other/thing` targets a repo we hold no availability signal for — applying
-    # the local answer there would BOTH falsely block (local armed, target has no
-    # CodeRabbit) and falsely pass (local disarmed, target uses it). We have no
-    # signal, so we do not gate, consistent with the default-disarmed posture.
-    # A foreign target is checked BEFORE the local probe so that this costs no
-    # gh call in either direction.
-    # Only a WELL-FORMED owner/name counts as a foreign target. A mis-tokenized
-    # value — `--repo "o/r"` arriving with its quotes, a flag, a fragment — is
-    # NOT a foreign repo, and must fall through to the existing rc=3 re-anchor
-    # path. Short-circuiting on garbage here would mean a
-    # quoted --repo SILENTLY DISABLES this gate: a worse bypass than the one the
-    # foreign-target check exists to close. Both sides are canonicalized so a
-    # mere spelling (case, or a HOST/ prefix) cannot make the local repo look
-    # foreign and skip the gate (coderabbit-9).
     if [ -n "$repo" ]; then
         local repo_canon local_canon
-        # Not a parseable repo spec -> fall through, so the rc=3 re-anchor path
-        # still sees it (that is the malformed-value case above).
         if _cmg_canon_nwo "$repo"; then
             repo_canon="$_CMG_CANON"
             local_canon=""
@@ -672,21 +516,10 @@ cr_merge_gate() {
             if [ -n "$local_canon" ]; then
                 _cmg_nwo_eq "$repo_canon" "$local_canon" || return 0
             else
-                # Origin didn't parse (no origin remote, a file:// origin, a
-                # trailing-slash URL, ...). Arming is a deliberate per-clone
-                # act, so an armed-but-unparseable clone is treated as LOCAL
-                # (fall through and gate) rather than silently disabled as
-                # foreign. An unarmed clone still exits here
-                # via the same cr_app_configured check used below, preserving
-                # today's unarmed behaviour.
                 cr_app_configured "$PWD" || return 0
             fi
         fi
     fi
-    # Which reviewers must pass, resolved before any gh call: a broken config
-    # blocks, and an explicit no_code_review (CR_PROFILE=none included) spends
-    # nothing. A clone without the CodeRabbit app still holds its critics to
-    # their modes; only the coderabbit row goes absent.
     local cfg cfg_rc=0
     cfg=$(critics_config_resolve 2>/dev/null) || { cfg_rc=$?; cfg=$(critics_config_resolve 2>&1 >/dev/null); }
     case "$cfg_rc" in
@@ -722,13 +555,6 @@ cr_merge_gate() {
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi
 
-    # 1+2) The reviewer set, through the predicate the release check shares
-    # (cr_reviewer_gate): every hard reviewer must pass at this head, a
-    # posted open finding holds unless its critic is advisory, a best-effort
-    # CodeRabbit state prints a NOTE. A HOLD blocks the merge. A degraded read (ledger,
-    # status or thread query) is remembered and fails open only at the end,
-    # when nothing blocked: a broken query is not evidence here (the release
-    # check never fails open on it).
     local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0
     crg_out=$(_crg_eval "$cfg" "$owner" "$name" "$num" "$head") || crg_rc=$?
     case "$crg_rc" in
@@ -738,27 +564,9 @@ cr_merge_gate() {
     esac
     if [ -n "$crg_out" ]; then
         printf '%s\n' "$crg_out"
-        # Allow-path stdout is discarded by hook callers; keep advisory findings visible.
         printf '%s\n' "$crg_out" | grep '^NOTE: .* (advisory)' >&2 || true
     fi
 
-    # 3) CodeRabbit review-BODY findings (S1 — see
-    # coderabbit-body-findings.sh header): outside-diff-range comments carry NO
-    # thread, so every gate above is blind to them by construction. Read only
-    # now that CodeRabbit has concluded and the thread set above is final —
-    # same ordering rationale as (1)/(2). Read only while the coderabbit row is
-    # in the config and the app is armed here.
-    #
-    # Fail-open/closed asymmetry is DELIBERATE here (spec §4) — this is a
-    # merge HOOK, not the certifier (check-ci fails closed on the same two
-    # codes). An INFRASTRUCTURE failure (rc 1: query/parse error) is
-    # remembered and only fails OPEN at the very end, mirroring cr_degraded —
-    # a broken query is not evidence. An anti-drift CANARY (rc 2: the body
-    # SHOWS a section keyword but the count would not parse) is POSITIVE
-    # evidence of an unparseable finding and BLOCKS outright, same rank as
-    # outside>0 itself. `nitpick` is surfaced on the ALLOW note only
-    # (the failure was invisibility, not permissiveness —
-    # blocking Trivial-severity findings tanks the loop).
     local body_line body_rc outside nitpick prior_outside substantive body_degraded=0 body_nitpick=0 tok
     if cr_app_configured "$PWD" \
         && printf '%s' "$cfg" | jq -e 'any(.panel[]; .provider == "github-app")' >/dev/null 2>&1; then
@@ -770,13 +578,6 @@ cr_merge_gate() {
     case "$body_rc" in
         skip) ;;
         0)
-            # Word-split + anchor on `case`, NOT a `.*key=` sed/grep regex: the
-            # reader's line has both `outside=` and `prior_outside=`, and an
-            # unanchored `.*outside=` regex greedily matches the LATTER
-            # (matched the drift-canary test's own fixture during dev — a
-            # real bug this reader-line shape invites). `case` patterns match
-            # from the START of the token, so `outside=*` cannot match a
-            # token that begins with `prior_outside=`.
             outside=""; nitpick=""; prior_outside=""; substantive=""
             for tok in $body_line; do
                 case "$tok" in
@@ -786,12 +587,6 @@ cr_merge_gate() {
                     substantive=*) substantive=${tok#substantive=} ;;
                 esac
             done
-            # Validate EACH field independently, NOT the concatenation (CR #1297):
-            # an empty/missing `outside` masked by the joined string (nitpick=5 ->
-            # "5" passes the all-digits test) would let `[ "$outside" -gt 0 ]` below
-            # error on the empty value, read as false, and the outside-diff gate
-            # fail OPEN. Per-field guards fail closed (degraded) — mirrors the same
-            # fix in check-ci.sh's cr_body_gate.
             _body_bad=0
             for _v in "$outside" "$nitpick" "$prior_outside" "$substantive"; do
                 case "$_v" in
@@ -801,18 +596,9 @@ cr_merge_gate() {
             if [ "$_body_bad" -eq 1 ]; then
                 body_degraded=1
             elif [ "$prior_outside" -gt 0 ] && [ "$substantive" -eq 0 ] && [ "$outside" -eq 0 ]; then
-                # operator ruling: best effort covers
-                # ABSENCE at THIS head only — every prior head's ALREADY-POSTED
-                # outside-diff findings still govern the gate, keyed to the
-                # head that actually carries them.
                 _cmg_prior_outside_block || return 2
                 body_nitpick="$nitpick"
             elif [ "$outside" -gt 0 ]; then
-                # each outside-diff finding may carry an explicit
-                # ledger disposition AT THIS EXACT HEAD (deferred + tracked
-                # ticket + reason, or disproved + reason) — same reader and rule
-                # as check-ci.sh. Anything undispositioned, or a list that cannot
-                # be read/trusted, BLOCKS (a known outside>0 is never failed open).
                 _cmg_outside_block "$head" "$outside" || return 2
                 body_nitpick="$nitpick"
             else
@@ -828,21 +614,12 @@ cr_merge_gate() {
             body_degraded=1 ;;
     esac
 
-    # Nothing blocked. If the verdict query or the body-findings reader
-    # degraded, note it — a broken query is not
-    # evidence; unresolved threads and outside-diff findings are, and both
-    # are already checked above.
     if [ "$crg_degraded" -eq 1 ] || [ "$body_degraded" -eq 1 ]; then
         [ "$crg_degraded" -eq 1 ] && _cmg_degrade "a reviewer read failed, see cr-reviewer-gate above"
         [ "$body_degraded" -eq 1 ] && _cmg_degrade "cr-body-findings query/parse failed"
         return 0
     fi
 
-    # stderr, not stdout (codex CR round): both hook callers only capture +
-    # print `reason=$(cr_merge_gate ...)` when it BLOCKs (rc 2) — an ALLOW-
-    # path echo on stdout here would be captured into $reason and then
-    # silently dropped on every allow. stderr surfaces it regardless of
-    # what the caller does with stdout, same as every _cmg_degrade note above.
     if [ "$body_nitpick" -gt 0 ]; then
         echo "ALLOW: PR #$num — CodeRabbit's review body also reports nitpick=$body_nitpick (non-blocking)." >&2
     fi

@@ -55,7 +55,6 @@ class Rows(unittest.TestCase):
                 self.assertEqual(run("parse", line).stdout, "LIVE\n")
 
     def test_cli_writes_bytes_not_translated_text(self):
-        # a text-mode stdout that translates newlines (Windows) must not emit CRLF
         code = (
             "import sys; sys.stdout.reconfigure(newline='\\r\\n'); sys.path.insert(0, sys.argv[1]); "
             "import status_marker; sys.exit(status_marker.main(['parse', '- LIVE']))"

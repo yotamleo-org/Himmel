@@ -14,11 +14,6 @@ session_lane_signal() {
     fi
     if [ -n "${HERMES_ENGINE:-}" ]; then echo "HERMES_ENGINE set"; return 0; fi
     if [ -n "${CODEX_ADAPTER:-}" ]; then echo "CODEX_ADAPTER set"; return 0; fi
-    # NOTE: CODEX_COMPANION_SESSION_ID is deliberately NOT a lane signal - the
-    # codex-companion PLUGIN exports it into every Claude session where it is
-    # installed (observed live in a plain Fable session), so keying on it would
-    # silently disable the watchdog machine-wide. CODEX_THREAD_ID is only set
-    # inside a real codex runtime.
     if [ -n "${CODEX_THREAD_ID:-}" ]; then echo "CODEX_THREAD_ID set"; return 0; fi
     return 1
 }
@@ -38,7 +33,7 @@ _session_lane_walk_chain() {
         pp=${line%%[[:space:]]*}
         comm=${line#"$pp"}
         comm="${comm#"${comm%%[![:space:]]*}"}"
-        comm=${comm##*/}  # macOS ps prints comm as a full path
+        comm=${comm##*/}
         if [ -z "$SESSION_LANE_AGENT" ]; then
             case "$comm" in
                 claude|codex|copilot|agy|hermes) SESSION_LANE_AGENT=$comm ;;
@@ -49,16 +44,6 @@ _session_lane_walk_chain() {
     return 0
 }
 
-# session_lane_claude_only: return 0 when this session is Claude on every
-# check; else print which check failed and return 1. Checks, all required:
-#   1. CLAUDECODE=1, and the process chain meets `claude` before any other
-#      agent (a Codex CLI started from a Claude Bash tool inherits CLAUDECODE),
-#      and CLAUDE_PID, when set, is an ancestor;
-#   2. no session_lane_signal;
-#   3. ANTHROPIC_BASE_URL unset, the Anthropic API host, or the headroom proxy;
-#   4. ANTHROPIC_MODEL unset or a Claude model name.
-# Not a defence against a session that forges its environment or renames its
-# process: it stops accidental exposure through a non-Claude lane.
 session_lane_claude_only() {
     local sig
     if [ "${CLAUDECODE:-}" != 1 ]; then echo "CLAUDECODE is not 1"; return 1; fi

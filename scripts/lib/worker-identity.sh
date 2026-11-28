@@ -37,11 +37,6 @@
 # same class, so a label this file emits is always one the parser accepts.
 WORKER_SESSION_LABEL_CLASS='A-Za-z0-9_.-'
 
-# worker_identity <worker doc path or stem>
-# Prints ONE line: <label><TAB><name>[,<name>...]
-# <name>s are every session name the worker may be running under (stem without
-# -RESUME, the same without its trailing date, and the derived session for a
-# legacy-family doc); a census row matching any of them belongs to this worker.
 worker_identity() {
     local stem="$1" session undated sfx derived="" label=""
     local re_canon='^[A-Za-z][A-Za-z]*-[0-9]+-(N[0-9]+[a-z]*)(-.*)?$'
@@ -55,8 +50,6 @@ worker_identity() {
         label="${BASH_REMATCH[1]}"
     elif [[ $stem =~ $re_legacy ]] || [[ $stem =~ $re_legacy_key ]]; then
         label="N${BASH_REMATCH[5]}${BASH_REMATCH[6]}"
-        # A slug AFTER the worker token (-legN3-worker-<date>) belongs in the session
-        # too; the trailing -RESUME and -<date> do not.
         sfx="${BASH_REMATCH[7]%-RESUME}"
         sfx="$(printf '%s' "$sfx" | sed -E 's/-[0-9]{4}-[0-9]{2}-[0-9]{2}$//')"
         derived="${BASH_REMATCH[1]}-${label}${BASH_REMATCH[3]:+-${BASH_REMATCH[3]}}${sfx}"
@@ -70,18 +63,12 @@ worker_identity() {
     printf '%s\t%s\n' "$label" "$names"
 }
 
-# worker_label <worker doc path or stem> -- just the label, for callers that need no names.
 worker_label() {
     local ident
     ident="$(worker_identity "$1")"
     printf '%s' "${ident%%$'\t'*}"
 }
 
-# worker_base <worker doc path or stem> -- the worker a successor continues: the label with
-# a trailing successor suffix dropped (N38b -> N38). A label with no suffix, and the
-# whole-stem fallback of a non-worker doc, come back unchanged. This is the metric's
-# grouping key, never an identity: two live sessions N38 and N38b share a base and
-# must not share a label.
 worker_base() {
     local label
     label="$(worker_label "$1")"
@@ -92,16 +79,6 @@ worker_base() {
     fi
 }
 
-# A worker's human description -- one plain-language line saying what
-# the worker is doing and why, shown NEXT TO the label (never instead: tooling keys
-# on the label). It lives in the worker doc's front matter as `description: <text>`
-# (docs/handover/worker-brief-template.md). Every reader goes through these
-# functions; none parses a doc for it itself.
-
-# worker_description_field <worker doc path> -- the front-matter `description:` value,
-# trimmed, one pair of surrounding quotes dropped. Prints nothing when the doc
-# is unreadable, has no front matter or no such key, or the value is empty or
-# still the template's `<placeholder>`. Only the leading `---` block counts.
 worker_description_field() {
     local doc="$1" val
     [ -r "$doc" ] || return 0
@@ -122,15 +99,6 @@ worker_description_field() {
     printf '%s' "$val"
 }
 
-# worker_description <worker doc path> -- the line a surface prints next to the label.
-# Fallback, never empty: the description field; then the ticket's title (the tracker
-# seam, keyed by the doc stem's ticket); then the title of the PR the doc's Results
-# name (the forge seam, stripped by board-user.mjs's goalOf, the one copy); then the
-# brief's H1 scope
-# (`# <TICKET> — <scope> — worker N<k> (...)`, and the `# <TICKET>: <scope>. Worker
-# N<k> (...)` chiefs also write, give <scope>; an H1 not led by a ticket key
-# is used whole);
-# then the doc stem. A seam that fails or answers nothing is skipped, never fatal.
 _WI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 worker_description() {
     local doc="$1" val stem key pr json
@@ -170,11 +138,6 @@ worker_description() {
     printf '%s' "$val"
 }
 
-# worker_doc_has_run <worker doc path> -- exit 0 when the doc's `## Results` section
-# already holds a `- ` bullet: the worker has been launched and has reported, so a
-# relaunch is a resume. A fresh brief's Results section is empty. A launch gate
-# that is new for fresh briefs uses this so a doc written before the gate
-# existed still resumes.
 worker_doc_has_run() {
     [ -r "$1" ] || return 1
     awk '

@@ -36,11 +36,6 @@ _PROV_READ_LIB_LOADED=1
 
 _PROVREAD_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# _provread_guarded <cmd> [args] -- <path>... -- every destructive site here
-# (a removal, or an mv over a target) goes through uninstall.sh's `guarded`
-# when the sourcing script defines it (it re-judges each path
-# against the real home at the moment of use and exits rc=3 on refusal);
-# otherwise the command just runs. Temp-file cleanups stay bare.
 _provread_guarded() {
     if declare -F guarded >/dev/null 2>&1; then guarded "$@"; else "$@"; fi
 }
@@ -51,14 +46,6 @@ _provread_guarded() {
 
 _provread_err() { printf 'provenance-read: %s\n' "$*" >&2; }
 
-# ── jq programs (kept as heredoc constants; both take the raw ledger / the
-#    valid-rows JSONL on stdin and never loop per-row in shell) ─────────────
-
-# Program 1: parse the ledger + classify load state, in one pass. Reads the
-# WHOLE FILE as a single raw string (-R -s), splits it into physical lines
-# itself so bad-row counts and _line numbers match the file's real line
-# numbers. Prints the header object first, then (state==ok only) each valid
-# row, annotated with its physical line number.
 read -r -d '' _PROVREAD_LOAD_JQ <<'JQ'
 def is_row($p): ($p|type)=="object" and ($p|has("op")) and (($p.op)|type=="string");
 . as $raw
@@ -96,9 +83,6 @@ def is_row($p): ($p|type)=="object" and ($p|has("op")) and (($p.op)|type=="strin
 | $header, (if $header.state=="ok" then $valid[] else empty end)
 JQ
 
-# Program 2: fold artifact rows into units. Input: a JSON ARRAY (slurped) of
-# valid rows already filtered to the artifact ops. See the design doc "Fold"
-# section for the grouping/eff_pre/eff_post/ours rules this implements.
 read -r -d '' _PROVREAD_FOLD_JQ <<'JQ'
 # git-hook is not a register kind: a hook is a file, and a
 # writer that lands will record it as kind file.
@@ -206,18 +190,11 @@ def build_chains($rows):
 | ($foldOther + $foldElem)[]
 JQ
 
-# _provread_ptr_path <pointer> -- RFC 6901-ish JSON Pointer ("/env/KEY", "~1"
-# -> "/", "~0" -> "~") turned into a jq path array literal (JSON on stdout).
 _provread_ptr_path() {
     jq -nc --arg p "${1:-}" \
         '$p | if . == "" then [] else (ltrimstr("/") | split("/") | map(gsub("~1";"/") | gsub("~0";"~"))) end'
 }
 
-# ── prov_read_load ───────────────────────────────────────────────────────
-# Sets PROV_READ_STATE (ok|missing|unparsable|foreign), PROV_READ_REASON,
-# PROV_READ_ROWS, PROV_READ_BAD_ROWS, PROV_READ_PARTIAL (0|1) and
-# PROV_READ_FOLD (a mktemp'd file of fold-unit JSONL; empty unless ok). rc 0
-# always, unless jq is missing (rc 1).
 prov_read_load() {
     PROV_READ_STATE="" PROV_READ_REASON="" PROV_READ_ROWS=0 PROV_READ_BAD_ROWS=0 PROV_READ_PARTIAL=0
     command -v jq >/dev/null 2>&1 || { _provread_err "jq required"; return 1; }
@@ -256,16 +233,8 @@ prov_read_load() {
 
     if [ "$PROV_READ_STATE" = "ok" ]; then
         local _fold_rc0 _fold_rc1 _fold_rc2
-        # artifact rows only: the op vocabulary from _PROV_OPS in provenance.sh,
-        # minus "noop" exclusion (noop rows are handled inside the fold itself)
         tail -n +2 "$out" | jq -c 'select(.op as $o | (["create","replace","insert","append","register","link","noop"] | index($o)) != null)' \
             | jq -s -c "$_PROVREAD_FOLD_JQ" > "$PROV_READ_FOLD" 2>/dev/null
-        # F1 (parent review): the pipeline's own rc is only the LAST stage's;
-        # a failing tail/select/fold stage must fail closed rather than leave
-        # state "ok" with a silently empty fold. Capture all three PIPESTATUS
-        # slots in ONE bare assignment (bash 3.2-safe) -- any command run
-        # after the pipeline, even a `[` test, overwrites PIPESTATUS with its
-        # own single-element status first.
         _fold_rc0="${PIPESTATUS[0]}" _fold_rc1="${PIPESTATUS[1]}" _fold_rc2="${PIPESTATUS[2]}"
         if [ "$_fold_rc0" -ne 0 ] || [ "$_fold_rc1" -ne 0 ] || [ "$_fold_rc2" -ne 0 ]; then
             PROV_READ_STATE="unparsable"
@@ -278,16 +247,12 @@ prov_read_load() {
     return 0
 }
 
-# prov_read_cleanup -- removes PROV_READ_FOLD's temp file and the identity
-# reader's per-run cache beside it.
 prov_read_cleanup() {
     [ -n "${PROV_READ_FOLD:-}" ] && [ -d "$PROV_READ_FOLD.identity.d" ] && rm -rf "$PROV_READ_FOLD.identity.d"
     [ -n "${PROV_READ_FOLD:-}" ] && [ -f "$PROV_READ_FOLD" ] && rm -f "$PROV_READ_FOLD"
     PROV_READ_FOLD=""
 }
 
-# prov_read_units [--path P] [--row R] [--kind K]... -- prints matching fold
-# units (JSONL) from PROV_READ_FOLD. --path compares canonically.
 prov_read_units() {
     local path="" row="" kinds="[]" have_path=0 have_row=0
     while [ $# -gt 0 ]; do
@@ -306,10 +271,6 @@ prov_read_units() {
         "$PROV_READ_FOLD"
 }
 
-# ── current-state readers ────────────────────────────────────────────────
-
-# _provread_json_present <file> <pointer> -- prints `{"present":true,"value":V}`
-# or `{"present":false}`; a missing/invalid file counts as not-present.
 _provread_json_present() {
     local file="$1" ptr="$2" patharr
     if [ ! -f "$file" ] || [ -L "$file" ]; then printf '{"present":false}'; return 0; fi
@@ -324,17 +285,6 @@ _provread_json_present() {
     ' "$file" 2>/dev/null || printf '{"present":false}'
 }
 
-# _provread_json_elem_locate <container-json> <elemsha> -- prints a jq path
-# array (relative to the container), e.g. "[2]" or "[1,\"hooks\",0]", rc 0; or
-# rc 1 with no output if no element matches. Two levels deep: a top-level
-# array item, or (one level down) an item of that top-level item's own
-# `.hooks` array. This covers both shapes wire-pretooluse-hooks.sh's single
-# writer produces today -- the PreToolUse trio, whose tracked element IS the
-# top-level stanza, and the SessionStart hook, whose tracked element is the
-# hook OBJECT nested inside a stanza's `.hooks[]` (without
-# this, a SessionStart unit's current element is never found and every
-# verdict on it reads `keep already-absent`, which then falsely PROTECTS it
-# and skips the whole hooks helper -- test-e2e-symmetry.sh caught this).
 _provread_json_elem_locate() {
     local container="$1" elemsha="$2" n i elem esha sub m j sj
     n=$(printf '%s' "$container" | jq -r 'if type=="array" then length else 0 end')
@@ -359,7 +309,6 @@ _provread_json_elem_locate() {
     return 1
 }
 
-# prov_read_current <unit-json> -- prints the current sha / ABSENT / SYMLINK.
 prov_read_current() {
     local u="$1" kind path ptr elemsha
     kind=$(printf '%s' "$u" | jq -r '.kind')
@@ -398,10 +347,6 @@ prov_read_current() {
             fi
             ;;
         block)
-            # The live BEGIN..END text, read by the strip's own
-            # scanner so the verdict and the strip agree on which lines are
-            # himmel's. Markers that cannot be told apart from text (torn,
-            # duplicated, CRLF, open fence) read MALFORMED, never a guess.
             local ext erc
             ext=$(bash "$_PROVREAD_LIB_DIR/unwire-user-claude-md.sh" --extract "$path" 2>/dev/null); erc=$?
             case "$erc" in
@@ -416,13 +361,6 @@ prov_read_current() {
     esac
 }
 
-# _provread_register_verdict <unit-json> <kind> -- the verdict for a register
-# unit himmel created (ours=true), design §4.2 and §5. The live
-# identity token must be one himmel recorded for a registration it created
-# (ours_ids); anything else keeps. The writer records the token with
-# --post-text, which stores its sha, so the live token is hashed once more
-# before the lookup. A row with no recorded identity (a legacy ledger, or a
-# kind with no reader yet) takes the per-kind default of §5.
 _provread_register_verdict() {
     local u="$1" kind="$2" ids live rc live_sha
     ids=$(printf '%s' "$u" | jq -c '.ours_ids // []')
@@ -448,12 +386,6 @@ _provread_register_verdict() {
     esac
 }
 
-# _provread_collection_salvage <unit-json> -- a legacy collection row recorded
-# --post-text <path arg>, so post.sha = sha(path). Compare the live Path (as
-# qmd prints it, or canonicalized) with the posts of the rows that created the
-# registration (ours_posts; a later preexisted=true row never counts): a match
-# -> remove ours; none (or nothing recorded) -> keep user-modified; qmd
-# unreadable -> keep.
 _provread_collection_salvage() {
     local u="$1" name posts raw_sha canon_sha
     name=$(printf '%s' "$u" | jq -r '.unit // ""')
@@ -473,8 +405,6 @@ _provread_collection_salvage() {
     fi
 }
 
-# _provread_is_container <unit-json> -- true iff this is a whole-object
-# json-key container unit (/env or /hooks), never a leaf under one.
 _provread_is_container() {
     local unit
     unit=$(printf '%s' "$1" | jq -r '.unit // ""')
@@ -484,26 +414,6 @@ _provread_is_container() {
     return 1
 }
 
-# _provread_container_child_clean <child-unit-json> -- true iff this governed
-# child's LIVE state already reflects its resolution: its verdict is
-# `keep already-base`, or it is already-absent with no backup to hold. Note
-# this is NOT the same test as prov_read_unit_resolved (§5.1) --
-# already-absent-with-no-backup counts here but never holds a backup anyway.
-#
-# This used to also accept a bare
-# `remove`/`restore` VERDICT (a recommendation prov_read_verdict computes
-# from the child's CURRENT live state, not a record that the action ran).
-# In the normal flow that was harmless -- the settings-unwire step physically
-# reverts the child before the purge scan runs, so by then `cur` has already
-# changed and prov_read_verdict re-derives `keep already-base` on its own,
-# which the branch below already accepts. But with --skip-settings the
-# unwire step never runs: the child's live value stays at eff_post, its
-# verdict is still `remove ours`/`restore ours` as a pure recommendation, and
-# the old blanket accept let the CONTAINER's own backup be released anyway --
-# while the child was still live and installed, with no backup left to
-# restore it from (reproduced via CASE60 in test-uninstall-provenance.sh).
-# Only a verdict that reflects an ALREADY-reverted live state counts as clean
-# here now.
 _provread_container_child_clean() {
     local c="$1" v action reason backup
     v=$(prov_read_verdict "$c") || return 1
@@ -518,10 +428,6 @@ _provread_container_child_clean() {
     return 1
 }
 
-# _provread_container_children_resolved <container-unit-json> -- true iff the
-# container has at least one governed child and every governed child is clean
-# (design §3.2 `container-children`). /env's children are json-key leaves
-# under /env/; /hooks's children are json-elem stanzas under /hooks/.
 _provread_container_children_resolved() {
     local u="$1" path unit ckind cpfx children c governed found=0
     path=$(printf '%s' "$u" | jq -r '.path // ""')
@@ -545,9 +451,6 @@ EOF
     [ "$found" -eq 1 ]
 }
 
-# prov_read_verdict <unit-json> -- prints "<action> <reason>".
-# action in remove restore keep skip heuristic; see the design doc "Verdict"
-# section for the order of tests this follows.
 prov_read_verdict() {
     local u="$1" class kind governed ours preexisted_only cur eff_post_sha eff_pre_state backup
     class=$(printf '%s' "$u" | jq -r '.class // ""')
@@ -558,8 +461,6 @@ prov_read_verdict() {
 
     if [ "$kind" = "tool" ]; then printf 'keep class-keep\n'; return 0; fi
     case "$kind" in
-        # the unit's register row carries no preexisted flag; its teardown takes
-        # ownership from the hash-checked file row at the unit path (§3.5)
         unit) printf 'skip delegated-file-row\n'; return 0 ;;
         plugin|marketplace|mcp|collection|job)
             if [ "$ours" != "true" ]; then printf 'keep preexisted\n'; return 0; fi
@@ -589,28 +490,13 @@ prov_read_verdict() {
         fi
         printf 'keep user-modified\n'; return 0
     fi
-    # A block's whole delta is its own text -- there is no
-    # pre-state to restore, so an unmodified block is removed, never restored.
     if [ "$kind" = "block" ]; then printf 'remove ours\n'; return 0; fi
-    # F2 (parent review): `.eff_pre.state // "absent"` fail-coalesces a NULL
-    # or missing eff_pre (no recorded pre-state at all) into the same
-    # "absent" as an EXPLICIT `{"state":"absent"}` -- only the latter is real
-    # evidence the unit didn't exist before himmel; a missing eff_pre must
-    # fall through to the backup check below (fail closed to keep no-backup).
     eff_pre_state=$(printf '%s' "$u" | jq -r 'if (.eff_pre != null) and (.eff_pre.state == "absent") then "absent" else "" end')
     if [ "$eff_pre_state" = "absent" ]; then printf 'remove ours\n'; return 0; fi
     backup=$(printf '%s' "$u" | jq -r '.eff_pre.backup // empty')
     if [ -n "$backup" ] && [ -r "$backup" ]; then printf 'restore ours\n'; else printf 'keep no-backup\n'; fi
 }
 
-# prov_read_unit_resolved <unit-json> [<outcome>] -- design §5.1: true (rc 0)
-# iff this unit's backup may be released -- its outcome THIS session was
-# removed/restored, or its verdict is `keep already-base` or `surgical *`.
-# Pass "" for <outcome> to test the unit purely by its (re-derived) verdict,
-# which is what the purge scan and a non-purge prune re-check both need.
-# Every other state -- keep user-modified, keep already-absent, a failed
-# outcome, an uncomputable verdict, a unit never visited this session --
-# holds the backup (a backup is never dropped on an unresolved outcome).
 prov_read_unit_resolved() {
     local u="$1" outcome="${2:-}" verdict action reason
     case "$outcome" in
@@ -625,8 +511,6 @@ prov_read_unit_resolved() {
     return 1
 }
 
-# _provread_atomic_write <target-file> -- writes stdin to a temp file beside
-# <target-file>, keeps its mode, then mv's it into place (the unwire-* idiom).
 _provread_atomic_write() {
     local target="$1" tmp mode
     tmp="$target.provread.$$.tmp"
@@ -641,9 +525,6 @@ _provread_atomic_write() {
     _provread_guarded mv -f -- "$tmp" "$target"
 }
 
-# prov_read_apply <unit-json> <remove|restore> [--dry-run] -- performs the
-# excision for kinds json-key, json-elem, file. rc 0 done, rc 1 failed
-# (stderr), rc 2 unsupported kind.
 prov_read_apply() {
     local u="$1" action="$2" dry=0 kind path ptr
     shift 2
@@ -654,7 +535,6 @@ prov_read_apply() {
 
     case "$kind" in file|json-key|json-elem|block) ;; *) _provread_err "prov_read_apply: unsupported kind $kind"; return 2 ;; esac
     case "$action" in remove|restore) ;; *) _provread_err "prov_read_apply: action must be remove or restore"; return 2 ;; esac
-    # himmel's block carries no pre-state -- nothing to restore.
     if [ "$kind" = "block" ] && [ "$action" = "restore" ]; then _provread_err "prov_read_apply: a block has no restore"; return 2; fi
 
     if [ "$dry" = 1 ]; then
@@ -666,11 +546,6 @@ prov_read_apply() {
 
     case "$kind" in
         block)
-            # Re-verify at apply time (the verdict may be stale): only the exact
-            # bytes install recorded are ever stripped. The strip itself is
-            # unwire-user-claude-md.sh's -- same scanner, same refusals, the
-            # sidecar copy of the file as found, and file_created decides
-            # whether an emptied file is deleted.
             local cur post_sha fc fc_args
             cur=$(prov_read_current "$u")
             post_sha=$(printf '%s' "$u" | jq -r '.eff_post.sha // ""')
@@ -697,9 +572,6 @@ prov_read_apply() {
             local tmp
             tmp="$path.provread.$$.tmp"
             cp -p "$backup" "$tmp" || { _provread_err "cannot stage restore of $path"; return 1; }
-            # Verify the STAGED copy's sha BEFORE it
-            # ever replaces the target -- a corrupted backup must be caught
-            # here, not after it has already overwritten a working file.
             if [ -n "$eff_sha" ] && [ "$(prov_sha_file "$tmp" 2>/dev/null)" != "$eff_sha" ]; then
                 _provread_err "backup for $path does not match its recorded sha"
                 rm -f "$tmp"
@@ -714,8 +586,6 @@ prov_read_apply() {
             patharr=$(_provread_ptr_path "$ptr") || return 1
             if [ ! -f "$path" ] || ! jq -e . "$path" >/dev/null 2>&1; then _provread_err "$path is not valid JSON -- refusing to modify"; return 1; fi
             if [ "$action" = "remove" ]; then
-                # parent_created -- the install created the key's
-                # parent object for it, so drop that parent too once empty.
                 local pcreated
                 pcreated=$(printf '%s' "$u" | jq '.fields.parent_created == true')
                 jq --argjson p "$patharr" --argjson pc "$pcreated" '
@@ -728,12 +598,6 @@ prov_read_apply() {
                 eff_sha=$(printf '%s' "$u" | jq -r '.eff_pre.sha // empty')
                 if [ -z "$backup" ] || [ ! -f "$backup" ]; then _provread_err "no readable backup for $ptr in $path"; return 1; fi
                 val=$(cat "$backup") || { _provread_err "cannot read backup $backup"; return 1; }
-                # Verify the backup's content hash
-                # against eff_pre.sha (the writer computes it with
-                # prov_sha_json over the same pre-value, provenance.sh's
-                # _prov_body json-key case) BEFORE it is spliced into the
-                # target -- a corrupted-but-valid-JSON backup must not
-                # overwrite it.
                 if [ -n "$eff_sha" ] && [ "$(prov_sha_json "$val" 2>/dev/null)" != "$eff_sha" ]; then
                     _provread_err "backup for $ptr in $path does not match its recorded sha"
                     return 1
@@ -749,10 +613,6 @@ prov_read_apply() {
             created=$(printf '%s' "$u" | jq -r '.fields.container_created // false')
             if [ ! -f "$path" ] || ! jq -e . "$path" >/dev/null 2>&1; then _provread_err "$path is not valid JSON -- refusing to modify"; return 1; fi
             if [ "$action" = "remove" ]; then
-                # element identity is a content hash (prov_sha_json), which jq
-                # cannot compute the same way our hasher does -- locate it in
-                # shell (flat, or nested one level under `.hooks`; see
-                # _provread_json_elem_locate) and splice by its jq path.
                 local container relpath depth
                 container=$(jq -c --argjson p "$patharr" 'getpath($p)' "$path")
                 relpath=$(_provread_json_elem_locate "$container" "$elemsha") || relpath=""
@@ -768,12 +628,6 @@ prov_read_apply() {
                             | if ($created and ($newc|length)==0) then delpaths([$p]) else $doc end
                         ' "$path" | _provread_atomic_write "$path" || { _provread_err "cannot write $path"; return 1; }
                     else
-                        # nested (e.g. a SessionStart hook OBJECT inside a
-                        # stanza's .hooks[]): delete the leaf, then -- exactly
-                        # like unwire-pretooluse-hooks.sh -- unconditionally
-                        # prune the wrapper stanza if its .hooks[] is now empty;
-                        # then, like the flat branch, drop the container itself
-                        # when himmel created it and it is now empty.
                         local full stanzapath
                         full=$(jq -c -n --argjson p "$patharr" --argjson r "$relpath" '$p + $r')
                         stanzapath=$(jq -c -n --argjson p "$patharr" --argjson r "$relpath" '$p + [$r[0]]')
@@ -791,10 +645,6 @@ prov_read_apply() {
                 eff_sha=$(printf '%s' "$u" | jq -r '.eff_pre.sha // empty')
                 if [ -z "$backup" ] || [ ! -f "$backup" ]; then _provread_err "no readable backup for $ptr in $path"; return 1; fi
                 val=$(cat "$backup") || { _provread_err "cannot read backup $backup"; return 1; }
-                # Same guard as the json-key restore above -- the
-                # writer hashes a json-elem pre-value with prov_sha_json too
-                # (_prov_body's json case), so a corrupted-but-valid-JSON
-                # backup is refused BEFORE it is spliced into the array.
                 if [ -n "$eff_sha" ] && [ "$(prov_sha_json "$val" 2>/dev/null)" != "$eff_sha" ]; then
                     _provread_err "backup for $ptr in $path does not match its recorded sha"
                     return 1
@@ -810,11 +660,6 @@ prov_read_apply() {
     esac
 }
 
-# prov_read_drop_empty_if_ours <settings-file> <key> [--dry-run] -- settle the
-# now-empty top-level object <key> (`env`, `hooks`) against its governed /<key>
-# unit: drop it when himmel itself created it (eff_pre absent), or write the
-# operator's explicit null back when that was the recorded pre-state (an unwire
-# helper may already have deleted the empty key, so an absent key counts too).
 prov_read_drop_empty_if_ours() {
     local file="$1" key="$2" dry=0
     shift 2
@@ -838,11 +683,8 @@ prov_read_drop_empty_if_ours() {
         jq --arg k "$key" 'del(.[$k])' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
         return 0
     fi
-    # explicit null pre-state: the recorded backup holds the JSON `null`
     backup=$(printf '%s' "$unit_row" | jq -r '.eff_pre.backup // empty')
     [ -n "$backup" ] && [ -f "$backup" ] && [ "$(jq -c . "$backup" 2>/dev/null)" = "null" ] || return 0
-    # same sha check as the json-key/json-elem restores; leaves the container
-    # as found (rc 0, like the guard above) so unrelated uninstall steps still run
     eff_sha=$(printf '%s' "$unit_row" | jq -r '.eff_pre.sha // empty')
     if [ -n "$eff_sha" ] && [ "$(prov_sha_json null 2>/dev/null)" != "$eff_sha" ]; then
         _provread_err "backup for /$key in $file does not match its recorded sha -- leaving it as found"
@@ -852,24 +694,16 @@ prov_read_drop_empty_if_ours() {
     jq --arg k "$key" '.[$k] = null' "$file" | _provread_atomic_write "$file" || { _provread_err "cannot write $file"; return 1; }
 }
 
-# prov_read_drop_env_if_ours <settings-file> [--dry-run] -- the /env case.
 prov_read_drop_env_if_ours() {
     local file="$1"
     shift
     prov_read_drop_empty_if_ours "$file" env "$@"
 }
 
-# ── uninstall session rows (written directly with _prov_append, like
-#    prov_record's own private helpers -- these ops are NOT in _PROV_OPS) ──
-
 _PROV_READ_IID="" _PROV_READ_MODE="" PROV_READ_N_REMOVED=0 PROV_READ_N_RESTORED=0
 PROV_READ_N_KEPT=0 PROV_READ_N_FAILED=0 _PROV_READ_FAILED_BACKUPS="" _PROV_READ_DONE_BACKUPS=""
-# One compact JSON record per outcome of THIS session (dry runs
-# included -- they write no ledger row, but the reconcile report still needs them).
 _PROV_READ_OUTCOMES="" PROV_READ_LAST_IID=""
 
-# prov_read_session_begin <wet|dry> <argv...> -- writes uninstall-begin. A
-# no-op (no append, no ledger created) unless PROV_READ_STATE is ok.
 prov_read_session_begin() {
     local mode="$1"
     shift
@@ -889,11 +723,8 @@ prov_read_session_begin() {
         '{t:$t,iid:$iid,op:"uninstall-begin",argv:$argv,mode:$mode,ledger_rows:$rows,ledger_bad_rows:$bad,ledger_unknown_rows:$unknown}')" || return 1
 }
 
-# prov_read_outcome <removed|restored|kept|failed> <unit-json> <reason> [backup] [detail]
-# <detail> is free text for the reconcile report only (never written to the ledger).
 prov_read_outcome() {
     local status="$1" u="$2" reason="$3" backup="${4:-}" detail="${5:-}" _rec
-    # A resolved unit's ours snapshot goes with its backup
     local snap=""
     case "$status" in removed|restored) snap=$(printf '%s' "$u" | jq -r '.eff_snap // empty' 2>/dev/null) ;; esac
     case "$status" in removed) PROV_READ_N_REMOVED=$((PROV_READ_N_REMOVED + 1))
@@ -934,7 +765,6 @@ $backup" ;;
          + (if $bk != null then {backup_used:$bk} else {} end)')" || return 1
 }
 
-# prov_read_session_end <ok|halted>
 prov_read_session_end() {
     local status="$1"
     case "$status" in ok|halted) ;; *) _provread_err "prov_read_session_end: status must be ok|halted"; return 2 ;; esac
@@ -948,23 +778,12 @@ prov_read_session_end() {
     _PROV_READ_IID=""
 }
 
-# prov_read_prune_backups -- at a clean end: delete backup files a removed or
-# restored outcome row of THIS session named, PLUS the backup of any unit
-# whose (re-derived) verdict is now resolved per §5.1 (`keep already-base` or
-# `surgical *` -- a container's own backup, or a unit that already reads as
-# the user's pre-himmel base). Everything else under provenance-backups/ -- a
-# kept/user-modified/no-backup unit's backup, a unit this run never touched,
-# one predating per-file recording -- is left alone; a later run may still
-# need it. Refuses a symlinked backups dir.
 prov_read_prune_backups() {
     local dir bdir f is_done done_list units u backup snap
     dir=$(prov_dir) || return 1
     bdir="$dir/provenance-backups"
     [ -e "$bdir" ] || return 0
     if [ -L "$bdir" ]; then _provread_err "refusing symlink $bdir"; return 1; fi
-    # The done list is "\n<path>\n<path>..." -- pad it with a
-    # trailing newline and match "\n<path>\n" so a finished foo.bak.extra
-    # cannot authorise deleting foo.bak (whole entries, not a prefix).
     done_list="$_PROV_READ_DONE_BACKUPS
 "
     if [ -n "${PROV_READ_FOLD:-}" ] && [ -f "$PROV_READ_FOLD" ]; then
@@ -998,11 +817,6 @@ EOF
     return 0
 }
 
-# prov_read_owned <outfile> -- writes uninstall-plugins.sh's --ledger-owned
-# file (TAB-separated plugin/marketplace rows) for register units whose
-# verdict is `remove` (a unit kept for identity is not owned
-# in uninstall-plugins.sh's eyes, and its existing not-owned path keeps it --
-# no change inside uninstall-plugins.sh).
 prov_read_owned() {
     local outfile="$1" units u v kind unit cli_scope
     : > "$outfile"
@@ -1021,13 +835,6 @@ $units
 EOF
 }
 
-# prov_read_reconcile_report (design §7): the end-of-run
-# report, printed to stdout for a wet run and (labelled DRY:) a dry run. Fed by
-# this session's outcome records (_PROV_READ_OUTCOMES), so a dry run's kept
-# units show up too. Counts what was reverted / skipped, then lists every unit
-# that NEEDS the operator: path, kind, reason in plain words, the kept backup
-# and ours snapshot, and the hand commands. It never prints a command that
-# deletes the live file, and the take-back command saves it beside itself first.
 prov_read_reconcile_report() {
     local iid="${_PROV_READ_IID:-${PROV_READ_LAST_IID:-}}"
     [ -n "$iid" ] || return 0

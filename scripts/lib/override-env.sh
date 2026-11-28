@@ -45,15 +45,11 @@ UNCHECKED_MKTEMP_OK QMD_UNBOUNDED_OK BRANCH_NAME_OK
 CHIEF_FG_OK CHIEF_DISPATCH_OK WORKER_SESSION_CONTEXT_HANDOFF_OK FORK_SYNC_PR_OK
 WRITE_HOLD_OK JUDGE_WRITE_SCOPE_OK WEB_TOKEN_QUERY_OK"
 
-# Overrides / worker markers that do not end in _OK, so the scan cannot find them.
 HIMMEL_OVERRIDE_ENV_MARKERS="IMPL_GUARD_DISABLE HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION
 CHIEF_DISPATCH_DISABLE BWIMC_ENGINE"
 
-# Variable reads named LIB_OK or HOOK_OK are internal flags, not overrides -- exempt from the scan.
 HIMMEL_OVERRIDE_ENV_INTERNAL="LIB_OK HOOK_OK"
 
-# scrub_override_env -- unset every listed override in the CURRENT process.
-# Call it only inside a test suite or a runner subshell (see WHY).
 scrub_override_env() {
   local _v
   for _v in $HIMMEL_OVERRIDE_ENV_OK_VARS $HIMMEL_OVERRIDE_ENV_MARKERS; do
@@ -67,13 +63,6 @@ scrub_override_env() {
   return 0
 }
 
-# scrub_session_env -- unset the Claude Code session, harness and credential
-# environment a chief or worker shell exports, so a suite run from one sees what
-# it sees on a CI runner (where none of these is set). Kept: the names CI or the
-# runner set (CLAUDE_CLI_VERSION, JIRA_PROJECT_KEY, HIMMEL_SUITE_*, ...) and the
-# live-state names the runner's _live_env points at sentinels (CLAUDE_CONFIG_DIR,
-# HIMMEL_CONSOLE_*, HIMMEL_INBOX*). Like scrub_override_env, call it only inside
-# a test suite or a runner subshell.
 scrub_session_env() {
   local _v
   for _v in $(compgen -e); do
@@ -89,11 +78,6 @@ scrub_session_env() {
   return 0
 }
 
-# override_env_undeclared <file>... -- print (sorted, unique) every shell expansion or
-# JS process-env read (dot or quoted-bracket notation) of an _OK name in the given
-# files that is in neither the override
-# list nor the internal-flag exemptions. Empty output = the list is complete for
-# those files. Reads only; safe to run anywhere.
 override_env_undeclared() {
   local _f _v
   for _f in "$@"; do

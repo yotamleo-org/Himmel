@@ -20,7 +20,6 @@ run add "$m" /scratch/HIMMEL-1-N1-worker.md --lane api || exit 1
 check 'legacy manifest is unbound and paused' unbound:paused "$(mode "$m")"
 run control init "$m" --target 1; rc=$?
 check 'init creates paused binding' 0 "$rc"
-# Baseline RED stops at the missing command, avoiding cascading absent-file errors.
 [ "$rc" -eq 0 ] || exit 1
 check 'new anchor is paused generation one' 'ok:paused:1:1' "$(show "$m" | jq -r '[.state,.mode,.generation,.target] | join(":")')"
 check 'environment mode and held flag confer no authority' ok:paused "$(HIMMEL_FLEET_MODE=active held=true mode "$m")"
@@ -33,7 +32,6 @@ cp "$m" "$successor"
 run control set "$successor" --mode active --expect-gen 1
 check 'copied successor reads same active anchor' ok:active "$(mode "$m")"
 check 'reference contains no mutable control copies' '["anchor","family"]' "$(jq -c '.control | keys' "$successor")"
-# Resolve the persisted cap through the writer's policy loader and primary root.
 persisted_cap=$(
     # shellcheck source=scripts/lib/load-dotenv.sh
     . "$HERE/load-dotenv.sh" || exit 1
@@ -92,9 +90,6 @@ check 'invalid generation refuses' refused "$(refuse control set "$m" --mode act
 printf 'bad\n' > "$tmp/bucket/bad.json"
 check 'malformed manifest reads paused' invalid:paused "$(mode "$tmp/bucket/bad.json")"
 check 'shared reader matches command interface' "$(show "$m")" "$(bash -c '. "$1/fleet-control.sh"; fleet_control_show "$2"' _ "$HERE" "$m")"
-# A consumer must validate the same manifest bytes it reads, even across a
-# concurrent replacement. This fixture publishes invalid input immediately
-# after the real validator succeeds, before the consumer can open it again.
 mkdir "$tmp/read-bin"
 real_jq=$(command -v jq)
 cat > "$tmp/read-bin/jq" <<'JQ'
@@ -106,12 +101,9 @@ fi
 exit "$rc"
 JQ
 chmod +x "$tmp/read-bin/jq"
-# A valid snapshot can return ok, or the malformed replacement can return
-# invalid/paused. It must not misclassify corruption as an unbound manifest.
 out=$(REAL_JQ="$real_jq" SWAP_MANIFEST="$m" PATH="$tmp/read-bin:$PATH" show "$m"); rc=$?
 check 'concurrent manifest replacement yields one classified JSON snapshot' '0 true' "$rc $(printf '%s\n' "$out" | jq -se 'length == 1 and (.[0] | .state == "ok" or (.state == "invalid" and .mode == "paused"))')"
 cp "$tmp/manifest.saved" "$m"
-# Fail at the existing atomic rename boundary after temp content exists.
 mkdir "$tmp/bin"
 printf '#!/usr/bin/env bash\nexit 73\n' > "$tmp/bin/mv"
 chmod +x "$tmp/bin/mv"
@@ -120,7 +112,6 @@ PATH="$tmp/bin:$PATH" run control set "$m" --mode paused --expect-gen 3; rc=$?
 check 'failed atomic replacement is visible' 1 "$rc"
 check 'failed write preserves valid anchor' "$before" "$(jq -Sc . "$a")"
 check 'failed write leaves no temporary file' 0 "$(find "$tmp/bucket" -name '.prim-write.*' | wc -l | tr -d ' ')"
-# Partial init may leave a paused anchor; retry binds it without reset.
 mkdir "$tmp/interrupted"
 new="$tmp/interrupted/chief.json"
 printf '{"schema":1,"workers":[]}\n' > "$new"
@@ -130,7 +121,6 @@ check 'failed reference replacement is visible' 1 "$rc"
 check 'partial init anchor is paused' paused "$(jq -r .mode "$tmp/interrupted/fleet-control.json")"
 run control init "$new" --target 1
 check 'retry binds same paused anchor' ok:paused "$(mode "$new")"
-# Distinct chief manifests initialized concurrently still share one family.
 mkdir "$tmp/init-race"
 run control init "$tmp/init-race/a.json" --target 1 > "$tmp/init1" 2>&1 & p1=$!
 run control init "$tmp/init-race/b.json" --target 1 > "$tmp/init2" 2>&1 & p2=$!
@@ -138,7 +128,6 @@ wait "$p1"; r1=$?; wait "$p2"; r2=$?
 check 'concurrent initializers both bind successfully' 0 "$((r1+r2))"
 check 'concurrent init produces the same complete reference' "$(jq -Sc .control "$tmp/init-race/a.json")" "$(jq -Sc .control "$tmp/init-race/b.json")"
 check 'concurrent initialization remains paused' 'ok:paused:1' "$(show "$tmp/init-race/a.json" | jq -r '[.state,.mode,.generation] | join(":")')"
-# An actual signal before rename also leaves the old state and cleans scratch.
 printf '#!/usr/bin/env bash\nkill -TERM "$PPID"\nexit 143\n' > "$tmp/bin/mv"
 before="$(jq -Sc . "$a")"
 PATH="$tmp/bin:$PATH" run control set "$m" --mode paused --expect-gen 3; rc=$?

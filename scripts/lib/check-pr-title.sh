@@ -35,12 +35,6 @@ case "$TITLE" in
         ;;
 esac
 
-# Accept GitHub's own revert-button
-# title shape, e.g. `Revert "fix(x): [KEY-1] foo"`. check-commit-msg.sh's
-# own revert exemption requires a `This reverts commit <hash>.` line whose
-# hash resolves to a real commit object -- a bare title never has one, so
-# that exemption can never fire here; refusing a legitimate merge path is
-# worse than accepting this shape without ticket traceability.
 if grep -Eq '^Revert ".+"$' <<< "$TITLE"; then
     exit 0
 fi
@@ -52,9 +46,6 @@ if [ ! -f "$CHECK_MSG" ]; then
     exit 2
 fi
 
-# an external PR author (not on the internal allowlist) skips only
-# the ticket-ID requirement; the conventional shape is still checked. An empty
-# TICKET_ID_TRUSTED_AUTHOR keeps the ID required. See ticket-id-internal.sh.
 # shellcheck source=scripts/lib/ticket-id-internal.sh
 . "$HERE/ticket-id-internal.sh"
 ticket_args=()

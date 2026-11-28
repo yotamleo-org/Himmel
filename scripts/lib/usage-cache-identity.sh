@@ -29,14 +29,9 @@ _usage_cache_sha256() {
 
 # shellcheck disable=SC2120 # optional $1 override; every in-repo caller wants the default
 current_account_hash() {
-  # A bare $HOME here would be an
-  # unbound-variable error under a set -u caller with HOME unset, instead of
-  # falling through to the "undeterminable identity" empty-return path.
   local config="${1:-${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}}" uuid hash
   command -v jq >/dev/null 2>&1 || return 0
   [ -r "$config" ] || return 0
-  # A non-string accountUuid (number,
-  # object, bool) must not be silently hashed as if it were a real identity.
   uuid=$(jq -r 'if (.oauthAccount.accountUuid | type) == "string" then .oauthAccount.accountUuid else empty end' "$config" 2>/dev/null)
   [ -n "$uuid" ] || return 0
   hash=$(_usage_cache_sha256 "$uuid") || return 0
@@ -46,8 +41,6 @@ current_account_hash() {
 usage_cache_account_mismatch() {
   local cache="$1" cached current
   command -v jq >/dev/null 2>&1 || return 0
-  # A non-string account field must not be
-  # silently stringified into something that could collide with a hash.
   cached=$(jq -r 'if (.account | type) == "string" then .account else empty end' "$cache" 2>/dev/null)
   [ -n "$cached" ] || return 0
   # shellcheck disable=SC2119 # default $1 (no override) is intended here

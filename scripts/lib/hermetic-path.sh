@@ -71,16 +71,6 @@
 # constant because callers still name their stub files through it.
 HERMETIC_EXE_SUFFIX=''
 
-# Default `fail` for callers that do not define one.
-#
-# link_hermetic_tool and build_hermetic_bin below call the SOURCING script's
-# `fail`, which several suites do not define -- test-graphify-bin.sh had none at
-# all, so a missing prerequisite would have died with "fail: command not found"
-# instead of the intended diagnostic. Defining a fallback here makes the safe
-# shape work out of the box; a caller that defines its own `fail` (before or
-# after sourcing) still wins, so this changes no existing suite's behaviour.
-# Note `command -v` finds functions and commands, never a plain VARIABLE, so a
-# suite that merely counts failures in a `fail` variable still gets this.
 if ! command -v fail >/dev/null 2>&1; then
     fail() { printf 'hermetic-path: %s\n' "$*" >&2; exit 1; }
 fi
@@ -88,31 +78,14 @@ fi
 link_hermetic_tool() {
   local _tool="$1" _dest="${2:-$work/bin}" _src _dest_name
   _dest_name="${_tool}${HERMETIC_EXE_SUFFIX}"
-  # Idempotent on the COMPUTED name. Callers that re-link one stub dir (e.g.
-  # test-wizard-contributor-profile.sh's caseC, which runs the same stub dir
-  # through build_path twice) must not fall through to the fallbacks below on a
-  # second pass: where `ln -s` SUCCEEDED the first time, the wrapper write
-  # would redirect THROUGH the existing symlink into the real binary,
-  # corrupting a writable user-installed tool or aborting the suite on a
-  # protected one. Guarding here short-circuits before any ln/write can fire.
   if [ -e "$_dest/$_dest_name" ] || [ -L "$_dest/$_dest_name" ]; then
     return 0
   fi
-  # Every `fail` call below is followed by `return 1`. `fail` is
-  # the SOURCING script's, and it is not required to exit -- a suite that counts
-  # failures rather than aborting returns from it. Without the explicit return,
-  # execution fell through with $_src EMPTY: `ln -s "" "$dest/$tool"` fails, the
-  # wrapper fallback then WRITES `exec "" "$@"`, and the stub dir gains a
-  # poisoned entry that the idempotency guard above will happily skip over
-  # later. Callers whose `fail` exits are unaffected -- they never reach these.
   _src=$(command -v "$_tool" 2>/dev/null) || { fail "required test tool not found before PATH scrub: $_tool"; return 1; }
   case "$_src" in
     "$_dest/"*) return 0 ;;
   esac
   if ! ln -s "$_src" "$_dest/$_dest_name" 2>/dev/null; then
-    # bash can't get a self-referential wrapper (the wrapper below execs via
-    # #!/usr/bin/env bash, which needs a real bash on PATH). On symlink-
-    # restricted shells, copy the binary instead of hard-failing the suite.
     if [ "$_tool" = "bash" ]; then
       cp "$_src" "$_dest/$_dest_name" || { fail "could not copy bash into hermetic stub dir"; return 1; }
       chmod +x "$_dest/$_dest_name"
@@ -136,33 +109,9 @@ path_dir_has_scrubbed_tool() {
 }
 
 build_hermetic_bin() {
-  # build_hermetic_bin <dest_dir> <tool>...
-  #
-  # THE SAFE SHAPE, in one call. Creates dest_dir and links
-  # `bash` plus each named tool into it, so the caller can prepend dest_dir
-  # ahead of a scrubbed PATH and satisfy the MUST in this file's header
-  # without remembering it. `bash` is ALWAYS linked: it is the interpreter
-  # every hermetic `bash -c` needs, and forgetting it is the failure that made
-  # the node, bun and uv/graphify suites red.
-  #
-  # Name the tools your TARGET actually reaches for, derived empirically rather
-  # than guessed -- the load-bearing step in all three of those cases. The
-  # recipe: build a dir where each candidate logs its own name then execs the
-  # real binary, point the fixture at it, run once, read the log.
-  #
-  # Never name a tool you are scrubbing: this builds the allowlist, and a
-  # scrubbed tool listed here is re-admitted through the front door (the
-  # explicit form of that mistake).
   local _dest="$1"; shift
   [ -n "$_dest" ] || { fail "build_hermetic_bin: empty destination dir"; return 1; }
   mkdir -p "$_dest" || { fail "build_hermetic_bin: could not create $_dest"; return 1; }
-  # RETAIN a failure rather than letting the last iteration decide the rc
-  # `fail` belongs to the sourcing script and need not exit, so
-  # with a counting `fail` a missing NON-FINAL tool was masked by a later
-  # successful link and this returned 0 with an incomplete floor -- the exact
-  # fail-open shape this helper exists to prevent. Every tool is still attempted
-  # (one call reports every missing tool, not just the first), but the rc is the
-  # AND of them all.
   local _t _rc=0
   for _t in bash "$@"; do
     link_hermetic_tool "$_t" "$_dest" || _rc=1
@@ -171,33 +120,10 @@ build_hermetic_bin() {
 }
 
 hermetic_path_excludes() {
-  # hermetic_path_excludes <path> <tool>...
-  #
-  # rc 0 when NONE of the named tools resolve anywhere on <path>; rc 1 as soon
-  # as one does. The assertion that turns "I built an allowlist" into evidence:
-  # A fixture once believed it had excluded bun and had not, and nothing
-  # checked. Call it right after composing the PATH a case will run under.
   local _path="$1"; shift
   local _t _d _save_ifs3 _norm _had_noglob
-  # Disable pathname expansion for the unquoted `for _d in $_norm` split below
-  #  -- with IFS=':' the split itself is correct, but the
-  # resulting words then undergo glob expansion, so a PATH segment
-  # containing *, ?, or [ is silently replaced by whatever it matches on disk. A
-  # false "excluded" in THIS direction is the one that matters (the function
-  # exists to PROVE unreachability), so this is not cosmetic. Save/restore
-  # the caller's own `-f` state via `$-` rather than unconditionally
-  # `set +f` on the way out -- a caller that already had globbing disabled
-  # must see that unchanged afterward.
   case "$-" in *f*) _had_noglob=1 ;; *) _had_noglob=0 ;; esac
   set -f
-  # NORMALISE every empty segment to "." before splitting.
-  # Word splitting alone cannot see them all, and each one it misses is a false
-  # "excluded" about a PATH the shell WOULD resolve the tool on:
-  #   ""        -> 0 fields   (an entirely empty PATH still runs ./tool -- measured)
-  #   "/tmp:"   -> trailing empty dropped
-  #   ":"       -> 1 field
-  # Wrapping in delimiters and expanding "::" until none remain catches the
-  # leading, trailing, doubled and whole-string cases uniformly.
   _norm=":$_path:"
   while case "$_norm" in *::*) true ;; *) false ;; esac; do
     _norm="${_norm/::/:.:}"
@@ -206,14 +132,6 @@ hermetic_path_excludes() {
   for _t in "$@"; do
     _save_ifs3="$IFS"; IFS=':'
     for _d in $_norm; do
-      # An EMPTY segment is not "nothing" — every shell reads it as the current
-      # directory, so a tool sitting in the cwd genuinely resolves through it.
-      # Skipping it here (the obvious spelling) makes this function answer
-      # "excluded" about a PATH the shell would happily resolve the tool on: a
-      # false negative in the one direction that matters, since callers use this
-      # to PROVE a tool is unreachable. scrub_path drops empty segments by
-      # design, but this checker is handed arbitrary paths and must model what a
-      # shell actually does, not what a well-formed path would contain.
       [ -n "$_d" ] || _d="."
       if path_dir_has_scrubbed_tool "$_d" "$_t"; then
         IFS="$_save_ifs3"
@@ -230,9 +148,6 @@ hermetic_path_excludes() {
 scrub_path() {
   local _in="$1"; shift
   local _out="" _d _save_ifs2 _had_noglob
-  # Same glob-expansion exposure as hermetic_path_excludes above
-  # -- disable pathname expansion around the unquoted split, restore the
-  # caller's own `-f` state on every exit path (there is only one here).
   case "$-" in *f*) _had_noglob=1 ;; *) _had_noglob=0 ;; esac
   set -f
   _save_ifs2="$IFS"; IFS=':'

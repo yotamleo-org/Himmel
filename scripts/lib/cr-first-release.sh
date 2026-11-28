@@ -82,14 +82,12 @@ _crf_age() {
     else echo "$((d / 86400))d"; fi
 }
 
-# _crf_list <gh api path> — every page of a list endpoint as ONE json array.
 _crf_list() {
     local raw
     raw=$(gh_read api --paginate "$1" </dev/null 2>/dev/null) || return 1
     printf '%s' "$raw" | jq -s 'if all(.[]; type == "array") then add // [] else error("not a list") end' 2>/dev/null
 }
 
-# _crf_reviewers_json <gate state line> <head> — the ledger's reviewers array.
 _crf_reviewers_json() {
     local line="$1" head="$2" common scores
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || git rev-parse --git-common-dir 2>/dev/null || true)
@@ -114,7 +112,6 @@ _crf_reviewers_json() {
                 cost_usd: null })' 2>/dev/null || echo '[]'
 }
 
-# _crf_alert <slug> <reason> <head> — one chief alert per (slug, reason).
 _crf_alert() {
     local slug="$1" reason="$2" text
     [ "${CR_FIRST_READONLY:-0}" = 1 ] && return 0
@@ -126,7 +123,6 @@ _crf_alert() {
     return 0
 }
 
-# _crf_map_hold <gate HOLD line> — the short reason of one gate HOLD line.
 _crf_map_hold() {
     local l="${1#HOLD: }" re
     re='^([0-9]+) unresolved CodeRabbit review thread\(s\) on PR #[0-9]+ \[(.*)\]\. '
@@ -142,9 +138,6 @@ _crf_map_hold() {
     printf '%s\n' "${l:0:100}"
 }
 
-# _crf_do_release <owner/name> <pr> <head> <reason> <gate state line> <cheap_settled_at>
-# One per-PR flock covers re-check, label write and ledger line. Remove then add,
-# so GitHub sees a fresh `labeled` event whatever the label state was.
 _crf_do_release() {
     local repo="$1" pr="$2" head="$3" reason="$4" state="$5" settled="$6" common lock rc=0
     if [ "${CR_FIRST_READONLY:-0}" = 1 ]; then
@@ -163,7 +156,6 @@ _crf_do_release() {
 
 _crf_release_locked() {
     local repo="$1" pr="$2" head="$3" reason="$4" state="$5" settled="$6" cdate="${_CRF_FLOOR:-}" events reviewers cur labels
-    # The gate took a while to evaluate: a push since then means this approval is for a head that is gone.
     cur=$(gh_read api "repos/$repo/pulls/$pr" </dev/null 2>/dev/null | jq -r '[.state // "", .head.sha // ""] | @tsv' 2>/dev/null) \
         || { echo "CR-FIRST HOLD degraded (cannot re-read PR #$pr)"; return 3; }
     [ "$cur" = "$(printf 'open\t%s' "$head")" ] || return 0
@@ -177,8 +169,6 @@ _crf_release_locked() {
         return 2
     fi
     if ! gh api -X DELETE "repos/$repo/issues/$pr/labels/ci:go" </dev/null >/dev/null 2>&1; then
-        # A failed remove is fine only when the label was never on the PR: an add over a label
-        # that stays on gives no fresh `labeled` event, so the head would read released and never run.
         labels=$(_crf_list "repos/$repo/issues/$pr/labels?per_page=100") || labels=""
         if [ -z "$labels" ] || printf '%s' "$labels" | jq -e 'any(.[]; .name == "ci:go")' >/dev/null 2>&1; then
             echo "CR-FIRST ERROR could not remove label ci:go from PR #$pr — head $head stays unreleased; the next call retries"
@@ -199,8 +189,6 @@ _crf_release_locked() {
     return 0
 }
 
-# cr_first_switch_on <owner/name> — rc 0 only when the repository variable
-# CI_GO_GATE reads `on`; unset, off, or unreadable is rc 1 (no label write, no HOLD).
 _CRF_SW_REPO=""; _CRF_SW_AT=0; _CRF_SW_VAL=""
 cr_first_switch_on() {
     local sw ttl="${CR_FIRST_SWITCH_TTL:-60}" now
@@ -267,8 +255,6 @@ cr_first_release() {
             *) echo "CR-FIRST HOLD degraded (cannot parse workflow runs at $head) $age"; return 3 ;;
         esac
     fi
-    # A `ci:go` event only belongs to this head if it is newer than the head's own
-    # first check: the committer date alone misses an old commit pushed after a release.
     _CRF_FLOOR=$(printf '%s' "$checks" | jq -r --arg d "$cdate" \
         '([.check_runs[] | .started_at // empty] | min // "") as $s | if $s > $d then $s else $d end' 2>/dev/null) || _CRF_FLOOR=""
     [ -n "$_CRF_FLOOR" ] || _CRF_FLOOR=$cdate
@@ -282,7 +268,6 @@ cr_first_release() {
         return 0
     fi
 
-    # The REST list holds every check-run ever created for the sha: the highest id per name decides.
     cheap=$(printf '%s' "$checks" | jq -r --arg re "${CR_FIRST_CHEAP_RE:-^(ci-quick|secret-scan|bwk-awk-mktemp-gate|unchecked-mktemp-range|leak-classes|git-env-scrub|commit-lint|plugin-version-bump|lint)\$}" '
         ([.check_runs[] | select(.name | test($re))] | group_by(.name) | map(max_by(.id // 0))) as $c
         | (if any($c[]; .status == "completed" and ((.conclusion // "") | IN("failure", "cancelled", "timed_out", "action_required", "startup_failure"))) then "red"
@@ -300,7 +285,6 @@ cr_first_release() {
     grc=0
     out=$(GH_CMD="${GH_CMD:-$_CRF_DIR/gh-read.sh}" cr_reviewer_gate "$pr" "$head" "$repo" --release 2>&1 </dev/null) || grc=$?
     state_line=$(printf '%s\n' "$out" | grep -m1 '^cr-reviewer-gate: PR #' || true)
-    # A hard reviewer that passes again ends its outage alert.
     if [ -n "$state_line" ] && [ "${CR_FIRST_READONLY:-0}" != 1 ]; then
         while IFS= read -r slug; do
             [ -n "$slug" ] && bash "$_CRF_LEDGER_CLI" alert-clear "$slug" >/dev/null 2>&1
@@ -334,7 +318,6 @@ cr_first_release() {
         0) ;;
         *) echo "CR-FIRST HOLD degraded (reviewer gate rc=$grc) $age"; return 3 ;;
     esac
-    # rc 0: the reviewer gate passed.
     case "$out" in
         *"review is no_code_review"*)
             _crf_do_release "$repo" "$pr" "$head" "no_code_review: CI alone decides" "" "$csettled"
@@ -343,21 +326,12 @@ cr_first_release() {
     _crf_do_release "$repo" "$pr" "$head" "reviewer gate passed at $head" "$state_line" "$csettled"
 }
 
-# cr_first_sweep <owner/name> — the chief tick's event (point 5). Reads
-# `<pr><TAB><head><TAB><labels csv>` rows on stdin (the tick's one `gh pr list`
-# pass: non-fork, non-draft PRs), reads the switch once, calls cr_first_release
-# for every head not already released by this station (a `ci:go` label plus a
-# release-ledger line for that head), and prints
-#   crfirst=#<pr>:<reason>:<age>[,...]   the held heads (+ #<pr>:manual-release)
-#   ALERT <text>                         each CR-FIRST ALERT line, once per outage
-# Nothing at all when the switch is off or unset, or no head is held.
 cr_first_sweep() {
     local repo="$1" pr head labels out line held="" tok sep=""
     cr_first_switch_on "$repo" || return 0
     while IFS=$'\t' read -r pr head labels; do
         case "$pr" in ''|*[!0-9]*) continue ;; esac
         [ -n "$head" ] || continue
-        # A label alone proves nothing: it survives a push. Skip only a head this station released.
         case ",$labels," in *,ci:go,*) bash "$_CRF_LEDGER_CLI" has "$pr" "$head" 2>/dev/null && continue ;; esac
         out=$(cr_first_release "$pr" "$head" "$repo" </dev/null 2>/dev/null) || true
         tok=""
@@ -389,12 +363,9 @@ _crf_main() {
         esac
     done
     if [ -z "$pr" ] || [ -z "$head" ]; then
-        # Switch first: with the gate off, a caller that names no PR gets no read and no output.
         [ -n "$nwo" ] || nwo=$(_cmg_local_nwo 2>/dev/null || true)
         case "$nwo" in */*/*) nwo=${nwo#*/} ;; esac
         cr_first_switch_on "$nwo" || return 0
-        # `gh pr view --repo X` with no selector is an error from any directory, and `gh pr view <name>`
-        # reads a numeric name as a PR number, so the caller's branch goes through a head-branch list.
         if [ -n "$pr" ]; then
             info=$(gh_read pr view "$pr" ${nwo:+--repo "$nwo"} --json number,headRefOid -q '"\(.number) \(.headRefOid)"' 2>/dev/null) || info=""
         else

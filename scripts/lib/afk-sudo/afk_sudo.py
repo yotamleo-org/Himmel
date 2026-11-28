@@ -82,7 +82,6 @@ import approval_broker as ab  # noqa: E402
 import never_remote as nr  # noqa: E402
 
 RUN_TIMEOUT_S = 120
-# The run kind ships on (slice 1b, with the root-sent notice); run.enabled in the station config still gates it.
 RUN_KIND_SHIPPED = True
 SEAM = os.geteuid() != 0 and bool(os.environ.get("AFK_SUDO_ROOT"))
 ROOT = os.environ["AFK_SUDO_ROOT"] if SEAM else "/"
@@ -96,10 +95,7 @@ FILES = os.path.join(STATE, "files")
 RESULTS = os.path.join(STATE, "results")
 NOTICE_ENV = os.path.join(ROOT, "etc/himmel/afk-sudo/notice-bot.env")
 GRANTS = os.path.join(STATE, "grants")
-# World-readable, root-owned: one empty `<sha256>.<id>` per live grant, so the PreToolUse check calls sudo only
-# for a command that has one. A marker is a hint, never the authority: the root-only grant in GRANTS is.
 MARKS = os.path.join(ROOT, "var/lib/himmel/afk-grants")
-# The op kind's root-owned scripts, schemas and manifest (install.sh); the repo copy is never executed.
 OPS = os.path.join(ROOT, "usr/local/libexec/himmel/ops")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 
@@ -179,7 +175,6 @@ def match_class(config, argv):
     return None
 
 
-# --- the run kind: freezing a request ---
 def user_pw(name):
     try:
         return pwd.getpwnam(name) if isinstance(name, str) and name else None
@@ -221,14 +216,12 @@ def open_regular(path):
             raise OSError(errno.EINVAL, "pseudo-file", path)
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "not a regular file", path)
-        # Linux struct statfs starts with f_type and fits in 32 machine words.
-        # Check the fd: another namespace can expose procfs outside /proc.
         fs = (ctypes.c_long * 32)()
         libc = ctypes.CDLL(None, use_errno=True)
         if libc.fstatfs(fd, ctypes.byref(fs)) != 0:
             err = ctypes.get_errno()
             raise OSError(err, os.strerror(err), path)
-        if fs[0] in (0x9FA0, 0x62656572):  # PROC_SUPER_MAGIC, SYSFS_MAGIC
+        if fs[0] in (0x9FA0, 0x62656572):
             raise OSError(errno.EINVAL, "pseudo-filesystem", path)
         read_fd = os.open(fd_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
         return os.fdopen(read_fd, "rb")
@@ -428,7 +421,6 @@ def make_builder(spec):
     return build
 
 
-# --- the run kind: executing a frozen request ---
 def run_env(pw):
     uid = pw.pw_uid
     return {"HOME": pw.pw_dir, "USER": pw.pw_name, "LOGNAME": pw.pw_name, "PATH": FIXED_PATH, "LANG": "C.UTF-8",
@@ -490,7 +482,7 @@ def capture(cmd, env, cwd, stdin_path, timeout, pass_fds=()):
     proc.stderr.close()
     try:
         rc = proc.wait(timeout=max(0.1, timeout - (time.monotonic() - t0)))
-    except subprocess.TimeoutExpired:  # closed its pipes but kept running
+    except subprocess.TimeoutExpired:
         timed_out = True
     if timed_out:
         try:
@@ -506,15 +498,15 @@ def capture(cmd, env, cwd, stdin_path, timeout, pass_fds=()):
 def execute_run(payload, config):
     """Re-check everything the operator approved, then run it. Returns the broker's result dict."""
     rid = payload["id"]
-    held, frozen, sealed = {}, {}, []  # path -> the open file the check hashed, what it was frozen as, and the path-only fds the run starts from
+    held, frozen, sealed = {}, {}, []
     try:
         rec = load_record(rid)
         if rec.get("id") != rid or not hmac.compare_digest(rec_hash(rec), payload["hash"]):
             return {"result": "hash-mismatch"}
-        try:  # a program, file argument or cwd that is gone or no longer a regular file has changed
+        try:
             for path, sha256, ident in [(rec["argv0_path"], rec["argv0_sha256"], rec["argv0_dev_ino"])] + \
                     [(f["path"], f["sha256"], f["dev_ino"]) for f in rec["files"]]:
-                if path in held:  # one open file answers both records, which must then agree
+                if path in held:
                     if frozen[path] != (sha256, ident):
                         return {"result": "changed"}
                     continue
@@ -527,7 +519,7 @@ def execute_run(payload, config):
                 return {"result": "changed"}
             if len(rec["targets"]) != len(rec["argv"]):
                 return {"result": "changed"}
-            for a, want in zip(rec["argv"], rec["targets"]):  # each element names what it named at request
+            for a, want in zip(rec["argv"], rec["targets"]):
                 if target_key(bind_target(a, rec["cwd"])) != want:
                     return {"result": "changed"}
         except (OSError, BadFile):
@@ -540,7 +532,7 @@ def execute_run(payload, config):
         if rec["stdin"]["copy"]:
             texts.append(read_copy(rid, "stdin"))
         run_pw = user_pw(rec["run_as"])
-        op_pw = user_pw(config.get("operator_user"))  # never root's home: no operator, no run
+        op_pw = user_pw(config.get("operator_user"))
         if run_pw is None or op_pw is None or run_pw.pw_uid != rec["uid"]:
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
@@ -555,12 +547,6 @@ def execute_run(payload, config):
                 return {"result": "not-in-class"}
             if config["classes"][hit[0]].get("run_as", "root") != rec["run_as"]:
                 return {"result": "bad-user"}
-        # Start the verified descriptors, never the paths: a name swapped after the check is not what runs.
-        # The program (and the script an interpreter runs) is named /proc/self/fd/N, which the process that
-        # execs it resolves to the same open file; the cost is that the program sees that name as argv[0].
-        # What is handed over is a path-only (O_PATH) descriptor of the verified file, never the read descriptor
-        # opened here as root: access is checked when a file is opened, so a program that starts first as the
-        # run-as user could read a root-only script through a readable one.
         argv, fds = list(rec["argv"]), [path_only(held[rec["argv0_path"]])]
         sealed.extend(fds)
         argv[0] = f"/proc/self/fd/{fds[0]}"
@@ -588,7 +574,7 @@ def execute_run(payload, config):
             os.close(fd)
     out, err = streams["stdout"], streams["stderr"]
     kept = True
-    try:  # the command already ran: a result file that cannot be written must not hide that
+    try:
         private_dir(RESULTS)
         write_private(os.path.join(RESULTS, rid + ".json"), json.dumps({
             "id": rid, "exit": rc, "duration_ms": ms,
@@ -600,7 +586,6 @@ def execute_run(payload, config):
             "stderr_sha256": err[2], "duration_ms": ms, "result_kept": kept}
 
 
-# --- the grant kind: one classifier skip for one exact command ---
 def cmd_words(cmd):
     """The command's words as a POSIX shell splits them, with the operators ; & | < > ( ) as words of their own,
     so `sh s.sh; true` names s.sh (plain whitespace on unbalanced quotes). The hash binds the exact bytes; the
@@ -712,7 +697,6 @@ def execute(payload, config):
         return 127
 
 
-# --- the notice bot: root tells the operator what a request is ---
 TOKEN_RE = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{20,100}")
 API_RE = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?")
 MSG_CAP = 3500
@@ -758,7 +742,7 @@ def curl_q(s):
     return f'"{s}"'
 
 
-NOTICE_FAIL = ""  # why the last tg_send failed: a call name and an error kind, never a token, URL or reply text
+NOTICE_FAIL = ""
 NOTICE_RECEIPT = None
 
 
@@ -1040,8 +1024,6 @@ def run_bodies(rec):
     return bodies, (read_copy(rec["id"], "stdin") if rec["stdin"]["copy"] else "")
 
 
-# The same shapes as scripts/lib/redact.sh redact(), line by line as sed reads them;
-# test-afk-sudo.sh holds the two to the same output.
 _KEY = r"([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|" \
        r"[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Aa][Ss][Ss]|[Pp][Ww][Dd])"
 _SP = r"[ \t\r\f\v]"
@@ -1093,7 +1075,7 @@ def send_result(config, rid, res, secs):
                 "byte-identical call in that session and cwd skips the classifier once")
     elif res["result"] != "ran":
         text = f"⛔ {rid} not run: {esc(res['result'])[0]}"
-    elif res.get("op"):  # the op's own status line (its detail never holds stdout beyond the one line), not stderr
+    elif res.get("op"):
         text = (f"{'✅' if res['exit'] == 0 else '⚠️'} op {esc(res['op'])[0]} v{int(res['version'])} {rid}: "
                 f"{esc(res['op_result'])[0]} (exit {res['exit']}) {elem(res['detail'], LINE_KEEP, LINE_KEEP)[0]}")
     else:
@@ -1134,11 +1116,11 @@ def run_request(broker, config, args):
     if run_block(config).get("enabled") is not True:
         print("result=run-disabled")
         return 5
-    if getattr(os.path, "ALLOW_MISSING", None) is None:  # older than the CVE-2025-4517 posixpath fixes; untested there
+    if getattr(os.path, "ALLOW_MISSING", None) is None:
         print("result=no-allow-missing")
         return 5
     op_pw = user_pw(config.get("operator_user"))
-    if op_pw is None:  # a partial config must not point the floor at root's home
+    if op_pw is None:
         print("result=bad-user")
         return 5
     mode = mode_of(config)
@@ -1176,7 +1158,7 @@ def run_request(broker, config, args):
     try:
         (files, targets), unbound = collect_files(argv, cwd, op_pw.pw_uid), False
     except BadFile:
-        files, targets, unbound = [], [], True  # the floor still reads the argv, so a wipe of /dev/x stays never-remote
+        files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
     extra = config.get("never_remote_extra")
     rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
@@ -1189,9 +1171,6 @@ def run_request(broker, config, args):
         return 5
     classifier_key = None
     if args.blocked_by == "classifier":
-        # The floor above read every body. The notice shows a data file's path and sha256 only: a
-        # refused command may name a file it should not read, and the operator has not approved yet.
-        # A script argv[0] and an interpreter's script operand keep their text (it is the program).
         si = script_operand({"argv": argv, "targets": targets})
         keep = {targets[si][len("file:"):]} if si is not None else set()
         files = [(e, b if e["path"] in keep or (e["path"] == argv0_path and b is not None and b.startswith(b"#!")) else None)
@@ -1226,7 +1205,6 @@ def run_request(broker, config, args):
     if not ok:
         print(f"result=notice-failed id={rid}")
         return 5
-    # The facts and the nonce went to the operator from root; the requester learns the id only.
     print(f"result=pending id={rid} expires={expires} operator={int(config['operator_id'])}")
     return 0
 
@@ -1264,7 +1242,7 @@ def grant_request(broker, config, args):
     try:
         (files, targets), unbound = collect_files(words, cwd, op_pw.pw_uid), False
     except BadFile:
-        files, targets, unbound = [], [], True  # the floor still reads the words
+        files, targets, unbound = [], [], True
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
     extra = config.get("never_remote_extra")
     rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
@@ -1331,7 +1309,7 @@ def grant_spend(config, args):
                     drop_grant(gid, g)
                     continue
                 if g.get("cmd_sha256") == args.sha256 and g.get("session") == args.session and g.get("cwd") == args.cwd:
-                    drop_grant(gid, g)  # one use: spent before the checks below
+                    drop_grant(gid, g)
                     hit, rid = g, gid
                     break
         finally:
@@ -1344,7 +1322,6 @@ def grant_spend(config, args):
     return 0 if res == "granted" else 5
 
 
-# --- the op kind: a named, versioned, reviewed script approved by name and parameters ---
 OP_NAME = re.compile(r"[a-z][a-z0-9-]{0,30}")
 OP_KEY = re.compile(r"[a-z_]{1,20}")
 OP_STATUS = re.compile(r"op=([a-z][a-z0-9-]*) id=(\S+) result=(changed|unchanged|would-change|bad-param|failed)(?: name=([a-z_]+))? detail=(.*)")
@@ -1367,7 +1344,7 @@ def ops_enabled(config):
 
 def op_env():
     env = {"PATH": FIXED_PATH, "LANG": "C.UTF-8", "HOME": "/"}
-    if SEAM:  # the test seam of the op scripts (HIMMEL_OPS_ROOT, HIMMEL_OPS_BIN), honoured by them only when euid != 0
+    if SEAM:
         env.update({k: v for k, v in os.environ.items() if k.startswith("HIMMEL_OPS_") or k == "TMPDIR"})
     return env
 
@@ -1607,7 +1584,7 @@ def op_request(broker, config, args):
         refuse_row(dict(meta, kind="op", params={k: clean(v, 120) for k, v in params.items()}), "bad-param", param=bad)
         print(f"result=bad-param name={bad}")
         return 5
-    if own_session(schema, params, meta["session"]):  # a chief cannot restart itself; the op script refuses it too
+    if own_session(schema, params, meta["session"]):
         refuse_row(dict(meta, kind="op", params=params), "self-restart", param=schema["not_session"])
         print(f"result=self-restart name={schema['not_session']}")
         return 5
@@ -1623,7 +1600,7 @@ def op_request(broker, config, args):
         print("result=no-notice-bot")
         return 5
     rc, st, _, _ = run_op(argv + ["--check"], dict(schema, timeout_s=OP_CHECK_S), op_pw)
-    if st and st.group(3) == "bad-param":  # a rule only the script can judge (an opener's owner, mode and place)
+    if st and st.group(3) == "bad-param":
         refuse_row(dict(meta, kind="op", params=params), "bad-param", param=st.group(4) or "?")
         print(f"result=bad-param name={st.group(4) or '?'}")
         return 5
@@ -1657,7 +1634,6 @@ def disable_config(config):
     """Rewrite the station config with `enabled: false`, atomically, keeping its owner and mode. Narrowing only."""
     st = os.lstat(CONFIG)
     config["enabled"] = False
-    # A name of its own per call (mkstemp is O_EXCL, mode 0600): two lockdowns at once never share a file.
     fd, tmp = tempfile.mkstemp(prefix=".afk-sudo.", suffix=".tmp", dir=os.path.dirname(CONFIG))
     try:
         os.fchmod(fd, st.st_mode & 0o777)
@@ -1720,7 +1696,6 @@ def lockdown(config, args):
     disable_config(config)
     denied, failed = [], False
     try:
-        # Read and deny under one lock, so no approve can take a request in between.
         denied = broker.deny_all(op)
     except (ab.Refused, OSError, ValueError, KeyError, TypeError):
         failed = True
@@ -1768,8 +1743,6 @@ def main(argv):
         a.add_argument("--from", dest="sender", type=int, required=True)
         a.add_argument("--chat", type=int, required=True)
         if verb != "lockdown":
-            # How the approval arrived and who gave it, for the ledger. The Telegram route
-            # passes neither; himmelctl approve|deny passes `--via ssh --approver <operator_user>`.
             a.add_argument("--via", default="telegram")
             a.add_argument("--approver", default=None)
         else:
@@ -1782,8 +1755,6 @@ def main(argv):
     sub.add_parser("mode").add_argument("cmd", nargs=argparse.REMAINDER)
     args = p.parse_args(argv)
 
-    # These kinds execute by descriptor (O_PATH, /proc/self/fd, setpriv), which macOS lacks; refuse them
-    # plainly instead of failing with an AttributeError as root. The sudo `request` kind is portable.
     if sys.platform == "darwin" and args.verb in ("run-request", "grant-request", "op-request", "grant-spend"):
         print("result=unsupported-platform")
         return 5
@@ -1806,7 +1777,6 @@ def main(argv):
             return 0
         if args.verb == "lockdown":
             return lockdown(config, args)
-        # status and run-status only read an outcome, so they still answer on a station that was locked down.
         if config.get("enabled") is not True and args.verb not in ("status", "run-status"):
             print("result=disabled")
             return 5
@@ -1867,7 +1837,6 @@ def main(argv):
         elif args.verb == "grant-spend":
             return grant_spend(config, args)
         elif args.verb == "approve":
-            # `NONCE CODE` (the code may hold a space: `K7QF 123 456`), or the two run together.
             toks = sys.stdin.readline().split()
             if len(toks) >= 2:
                 nonce, code = toks[0], "".join(toks[1:])
@@ -1883,7 +1852,7 @@ def main(argv):
             try:
                 send_result(config, args.id, res, time.monotonic() - t0)
             except (ab.Refused, OSError, ValueError, KeyError, TypeError):
-                pass  # the command already ran (or was refused after the code); the reply below still says so
+                pass
             if res["result"] == "granted":
                 print(f"result=granted id={args.id} expires={res['expires']}")
                 return 0

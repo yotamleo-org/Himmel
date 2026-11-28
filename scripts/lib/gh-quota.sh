@@ -176,7 +176,6 @@ ghq_read() {
     GHQ_REMAINING=""; GHQ_LIMIT=""; GHQ_RESET=""; GHQ_OBSERVED=""; GHQ_STATE=""
     line=$(awk -F'\t' -v t="${1:-}" -v b="${2:-}" 'NF == 7 && $1 == t && $2 == b { print; exit }' "$(_ghq_dir)/quota.tsv" 2>/dev/null)
     [ -n "$line" ] || return 1
-    # every field is filled (- for unknown), so tab-as-whitespace never merges two
     # shellcheck disable=SC2034
     IFS="$(printf '\t')" read -r row_tok row_bucket GHQ_REMAINING GHQ_LIMIT GHQ_RESET GHQ_OBSERVED GHQ_STATE <<EOF
 $line
@@ -189,8 +188,6 @@ EOF
     return 0
 }
 
-# _ghq_reset_words <epoch or empty> — "HH:MM:SSZ (in Ns)", or "unknown" when the
-# reset is absent, past or absurd: quota has come back well after its printed reset.
 _ghq_reset_words() {
     local r="${1:-}" now when
     now=$(date +%s)
@@ -231,7 +228,6 @@ ghq_scan_gate() {
             return 75 ;;
         unreadable) return 0 ;;
     esac
-    # refused = GitHub said no at the probe (a secondary limit can say so with points left)
     if [ "$GHQ_STATE" = refused ] || [ -z "$GHQ_REMAINING" ] || [ "$GHQ_REMAINING" -lt "$floor" ]; then
         printf 'QUOTA-PAUSE github %s token=%s remaining=%s floor=%s reset=%s caller=%s nothing-was-judged\n' \
             "$bucket" "$tok" "${GHQ_REMAINING:-unknown}" "$floor" "$(_ghq_reset_words "$GHQ_RESET")" "$caller"
@@ -335,7 +331,6 @@ _ghq_mark_merge() {
         routes=$(_ghq_union "$(_ghq_field "$f" routes)" "$routes")
         [ "$(_ghq_field "$f" reason)" = rate-limit ] && reason=rate-limit
     fi
-    # a new refusal means quota is not back: no back_epoch is carried over
     printf 'repo=%s\ncaller=%s\nbuckets=%s\nroutes=%s\nreason=%s\nfirst_epoch=%s\n' \
         "$repo" "$caller" "$buckets" "$routes" "$reason" "$first" | atomic_write "$f"
 }
@@ -355,7 +350,6 @@ ghq_mark_blocked() {
         if [ -z "$repo" ]; then
             repo=$(git config --get remote.origin.url 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
         fi
-        # one lock around the read-merge-write, so two writers cannot drop each other's union
         with_lock "$dir/.lock" _ghq_mark_merge "$dir/$key.$ref" "$caller" "$bucket" "$reason" "$repo"
     ) >/dev/null 2>&1
     return 0

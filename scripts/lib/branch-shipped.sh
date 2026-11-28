@@ -37,8 +37,6 @@ _BS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$_BS_LIB_DIR/forge.sh"
 
-# _bs_timeout_cmd — pick the best available timeout command name.
-# Prints the command name to stdout; prints nothing if none is available.
 _bs_timeout_cmd() {
     if command -v timeout >/dev/null 2>&1; then
         printf 'timeout'
@@ -47,26 +45,16 @@ _bs_timeout_cmd() {
     fi
 }
 
-# branch_has_merged_pr <branch> <primary_worktree_dir>
-#
-# Returns:
-#   0  — branch has at least one merged PR
-#   1  — branch has no merged PRs, or is a protected/empty name (no forge call)
-#   2  — uncertain (fail-open): forge unavailable, timed out, or bad payload
 branch_has_merged_pr() {
     local branch="${1:-}"
     local primary="${2:-}"
 
-    # Short-circuit FIRST for protected / vacuous branch names — no forge call.
-    # Empty branch is a special case of "no meaningful branch" → rc 1.
     case "$branch" in
         ""|main|master|HEAD)
             return 1
             ;;
     esac
 
-    # Require primary_worktree_dir (only checked after short-circuit so that
-    # empty-branch callers don't need to supply it).
     if [ -z "$primary" ]; then
         echo "branch_has_merged_pr: requires <primary_worktree_dir> as second arg" >&2
         return 2
@@ -76,12 +64,6 @@ branch_has_merged_pr() {
     local tcmd
     tcmd="$(_bs_timeout_cmd)"
 
-    # Build a small inline script that sources forge.sh and calls
-    # forge_pr_has_merged.  This lets `timeout` wrap it as an external
-    # process while still inheriting FORGE / GH_CMD from the environment.
-    # The FORGE and GH_CMD env vars propagate automatically to the child
-    # process because they are already exported (the test harness does
-    # `export FORGE=github GH_CMD=...`).
     local wrapper_script
     wrapper_script="$(mktemp)"
     # shellcheck disable=SC2064
@@ -93,29 +75,20 @@ forge_pr_has_merged "\$1"
 WRAPPER_EOF
     chmod +x "$wrapper_script"
 
-    # Call the wrapper inside the primary worktree dir so forge_detect can
-    # read the origin remote when FORGE is not set.
-    # stderr suppressed (network noise / auth messages).
     local out rc
     if [ -n "$tcmd" ]; then
         out=$( ( cd "$primary" && "$tcmd" "$timeout_secs" bash "$wrapper_script" "$branch" ) 2>/dev/null )
         rc=$?
-        # timeout/gtimeout exit 124 on expiry; any nonzero → rc 2 below.
     else
-        # No timeout available — run unguarded (best-effort).
         out=$( ( cd "$primary" && bash "$wrapper_script" "$branch" ) 2>/dev/null )
         rc=$?
     fi
 
-    # Map the result.
-    # rc 2 unless (rc==0 AND out matches ^[0-9]+$); then rc 0 iff out > 0 else rc 1.
     if [ "$rc" -ne 0 ]; then
         return 2
     fi
-    # Strip trailing whitespace so "2\n" or "2 " still match the numeric guard.
     out="${out%%[[:space:]]*}"
     if ! printf '%s' "$out" | grep -qE '^[0-9]+$' 2>/dev/null; then
-        # Non-numeric or empty payload — defensive rc 2.
         return 2
     fi
 

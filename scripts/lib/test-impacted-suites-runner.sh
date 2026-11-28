@@ -20,9 +20,6 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 retired="fleet""-control"
-# retired_ref matches the retired Mission Control page's name when it stands on its own: a path, an import, a command line,
-# an entry in a gate alternation, a sentence that ends with it. It lets pass the name when it continues with a dot and a
-# letter or with a hyphen: the fleet anchor's <name>.json and <name>.sh files and a <name>-test mktemp prefix.
 retired_ref="$retired([^.a-z-]|\$|[.]([^a-z]|\$))"
 references=$(git -C "$REPO_ROOT" grep -l -E "$retired_ref" -- .github scripts); rc=$?
 if [ "$rc" -eq 1 ] && [ ! -e "$REPO_ROOT/scripts/$retired" ]; then
@@ -114,7 +111,6 @@ assert_runner "marketplace/plugins/telegram-himmel .test.ts -> bun test, own cwd
     "marketplace/plugins/telegram-himmel/tests/foo.test.ts" \
     "cd marketplace/plugins/telegram-himmel && bun test tests/foo.test.ts"
 
-# --- unmapped path: refuse, never guess -----------------------------------
 out=$(bash "$IS" --runner scripts/unmapped-runner/tests/foo.test.mjs 2>&1 >/dev/null); rc=$?
 if [ "$rc" -ne 0 ] && [ -n "$out" ]; then
     pass "unmapped path refuses (rc=$rc) with a message"
@@ -122,7 +118,6 @@ else
     fail "unmapped path should refuse non-zero with a message (rc=$rc out='$out')"
 fi
 
-# --- --runner requires a path ----------------------------------------------
 out=$(bash "$IS" --runner 2>&1 >/dev/null); rc=$?
 if [ "$rc" -ne 0 ]; then
     pass "--runner with no path refuses"
@@ -130,20 +125,13 @@ else
     fail "--runner with no path should refuse (rc=$rc)"
 fi
 
-# --- drift check: every JS/TS test invocation ci.yml runs today has a mapping
 if (cd "$REPO_ROOT" && bash "$IS" --runner-check >/dev/null 2>&1); then
     pass "--runner-check: current ci.yml is fully mapped"
 else
     fail "--runner-check: ci.yml has a JS/TS test invocation --runner cannot map"
 fi
 
-# --- drift check: an unmapped invocation must be CAUGHT, not waved through
-# (a --runner-check that always exits 0 would also pass the case above)
 if fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/impacted-suites-fixture.XXXXXX"); then
-    # --runner-check does `git rev-parse --show-toplevel` before reading
-    # ci.yml, so the fixture must itself be a git work tree or that call
-    # fails first — passing the assertion below for the wrong reason
-    # (a git error, not the drift check) rather than exercising it.
     git -C "$fixture_dir" init -q
     mkdir -p "$fixture_dir/.github/workflows"
     cat >"$fixture_dir/.github/workflows/ci.yml" <<'EOF'

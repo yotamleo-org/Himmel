@@ -26,7 +26,6 @@ if [ -r "$LIB" ]; then
     # shellcheck source=prim.sh
     . "$LIB" || exit 1
 else
-    # Missing-function controls let every behavior report its own RED result.
     atomic_write() { return 97; }
     with_lock() { return 97; }
     canon_path() { return 97; }
@@ -147,7 +146,6 @@ atomic_bytes() {
 
 atomic_same_directory() {
     local rc
-    # A real rename must not depend on TMPDIR being usable.
     printf 'same directory\n' > "$T/input" || return 1
     TMPDIR="$T/missing" atomic_write "$T/with space/new" < "$T/input"
     rc=$?
@@ -200,7 +198,6 @@ fallback_dead_owner() {
     printf '%s\n' "$pid" > "$T/dead.lock" || return 1
     PATH="$T/bin" with_lock "$T/dead.lock" touch "$T/entered" 2> "$T/dead.err"
     rc=$?
-    # Fail closed instead of racing another stale-lock reclaimer.
     [ "$rc" -eq 1 ] && [ ! -e "$T/entered" ] && [ "$(< "$T/dead.lock")" = "$pid" ]
 }
 
@@ -210,7 +207,6 @@ fallback_owner_exited() {
     pid=$!
     wait "$pid" || return 1
     printf '%s\n' "$pid" > "$T/exiting.lock" || return 1
-    # Schedule release at the liveness-probe boundary; retain real kill status.
     # shellcheck disable=SC2317,SC2329 # The sourced helper calls this liveness probe.
     kill() {
         rm -f "$T/exiting.lock" || return 1
@@ -252,7 +248,6 @@ atomic_symlink_replaced() {
     printf 'referent\n' > "$T/with space/referent" || return 1
     ln -s referent "$T/with space/live-link" || return 1
     printf 'new\n' | atomic_write "$T/with space/live-link" || return 1
-    # The link itself is replaced; the file it pointed at is untouched.
     [ ! -L "$T/with space/live-link" ] && [ "$(< "$T/with space/live-link")" = new ] &&
         [ "$(< "$T/with space/referent")" = referent ]
 }
@@ -277,7 +272,6 @@ fallback_unreadable_record() {
     local rc
     printf '%s\n' "$$" > "$T/unreadable.lock" || return 1
     chmod 000 "$T/unreadable.lock" || return 1
-    # A privileged user reads through mode 000, so the case cannot arise there.
     if [ -r "$T/unreadable.lock" ]; then chmod 600 "$T/unreadable.lock"; return 0; fi
     # shellcheck disable=SC2016 # Expansion belongs to the child shell.
     "$TIMEOUT" 3 "$BASH_BIN" -c '. "$1"; PATH="$2" with_lock "$3" touch "$4"' _ \
@@ -289,7 +283,6 @@ fallback_unreadable_record() {
 
 lock_not_held_by_children() {
     local rc path_override="$1" tag=fl; [ -z "$1" ] || tag=fb
-    # A background child must not keep the lock after with_lock returns.
     # shellcheck disable=SC2016 # Expansion belongs to the child shell.
     "$TIMEOUT" 8 "$BASH_BIN" -c '
         . "$1"; [ -z "$2" ] || PATH="$2" # read-sink-ok: test-owned library path from the harness
@@ -313,7 +306,6 @@ lock_nested_distinct() {
 
 lock_nested_same_blocks() {
     local rc path_override="$1" tag=fl; [ -z "$1" ] || tag=fb
-    # Re-entering one lock is a documented deadlock; callers bound it with timeout.
     # shellcheck disable=SC2016 # Expansion belongs to the child shell.
     "$TIMEOUT" 2 "$BASH_BIN" -c '
         . "$1"; [ -z "$2" ] || PATH="$2" # read-sink-ok: test-owned library path from the harness
@@ -345,7 +337,6 @@ temp_directory() {
     [ "$rc" -eq 0 ] && [ -d "$path" ] || return 1
     case "$path" in "$T/with space/"*) ;; *) return 1 ;; esac
     case "${path#"$T/with space/"}" in */*) return 1 ;; esac
-    # Callers own the cleanup trap; the helper must leave the directory alive.
     [ -z "$(ls -A "$path")" ]
 }
 

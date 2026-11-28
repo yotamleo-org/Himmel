@@ -50,9 +50,6 @@ _GHB_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$_GHB_HERE/timeout-bin.sh" 2>/dev/null
 
-# _ghb_bounded <seconds> <token or empty> <gh args...> — one gh call under the
-# probe bound. --foreground keeps it in the caller's process group, so a
-# caller's own outer kill reaches it.
 _ghb_bounded() {
     local t="$1" tok="$2"
     shift 2
@@ -63,8 +60,6 @@ _ghb_bounded() {
     fi
 }
 
-# _ghb_read_token — the read token on stdout, loaded in a subshell so that
-# sourcing the router here never changes the caller's own routing.
 _ghb_read_token() {
     if declare -F _ghr_load >/dev/null 2>&1; then
         _ghr_load
@@ -94,10 +89,6 @@ _ghb_read_token2() {
     )
 }
 
-# _ghb_probe <main|read|read2|''> <gh api -i args...> — one header read; sets GHB_*.
-# rc 0 = remaining parsed (GHB_STATE ok or refused); rc 1 otherwise.
-# An exhausted budget makes gh exit non-zero yet still print the headers, so
-# the headers decide, and the exit status only marks a timeout.
 _ghb_probe() {
     local who="$1" out rc t tok="" now ra
     shift
@@ -112,9 +103,6 @@ _ghb_probe() {
         main)
             out=$(_ghb_bounded "$t" "" "$@" 2>&1); rc=$? ;;
         *)
-            # the token the reads ride: through the router when the caller has
-            # sourced it, by script path so the bound holds; its one-line warning
-            # would land in the parsed text, hence QUIET
             if declare -F gh_read >/dev/null 2>&1; then
                 out=$(GH_READ_QUIET=1 GH_READ_TIMEOUT="$t" bash "$_GHB_HERE/gh-read.sh" "$@" 2>&1); rc=$?
             else
@@ -154,7 +142,6 @@ ghb_reset_sane() {
     [ $(($1 - now)) -le 3700 ]
 }
 
-# ghb_is_rate_limited <stderr text> — does a gh error read as budget exhaustion?
 ghb_is_rate_limited() {
     if ! declare -F ghq_is_rate_limited >/dev/null 2>&1; then
         # shellcheck source=scripts/lib/gh-quota.sh
@@ -178,7 +165,7 @@ ghb_wait_for_budget() {
 
     now=$(date +%s)
     if [ -n "$GHB_RESET" ] && ghb_reset_sane "$GHB_RESET"; then
-        wait_s=$((GHB_RESET - now + 2))       # +2 s clock-skew margin
+        wait_s=$((GHB_RESET - now + 2))
     else
         GHB_RESET=""
         wait_s=60
@@ -195,7 +182,6 @@ ghb_wait_for_budget() {
 
     jitter=0
     [ "$jmax" -gt 0 ] && jitter=$((RANDOM % (jmax + 1)))
-    # never let the jitter push the total past the caller's bound
     if [ "$max_wait" -gt 0 ] && [ $((wait_s + jitter)) -gt "$max_wait" ]; then
         jitter=$((max_wait - wait_s))
     fi

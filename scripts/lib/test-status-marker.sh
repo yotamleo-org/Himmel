@@ -24,7 +24,6 @@ check() {
   fi
 }
 
-# child <snippet>: a strict child that sourced the helper.
 child() {
   # read-sink-ok: sources the script under test ($SCRIPT), not a host file
   bash -c 'set -euo pipefail; . "$1"; eval "$2"' _ "$SCRIPT" "$1" 2>&1
@@ -35,7 +34,6 @@ check "sourced under strict mode prints nothing" "" "$(child ':')"
 ROWS="$HERE/fixtures/status-marker-rows.tsv"
 want_rows=$(sed -n 's/^# rows: \([0-9][0-9]*\)$/\1/p' "$ROWS")
 check "fixture declares its row count" "yes" "$([ -n "$want_rows" ] && echo yes || echo no)"
-# the loop reads a copy whose last row has no trailing newline
 T=$(mktemp -d "${TMPDIR:-/tmp}/himmel-status-marker.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 NOEOL="$T/status-marker-rows-noeol.tsv"
@@ -71,9 +69,7 @@ done
 check "is_parked with no argument is false and survives set -u" "no" \
   "$(child 'if status_marker_is_parked; then echo yes; else echo no; fi')"
 
-# typed outcomes (rows E1 to E3): unreadable is its own outcome, never none
 rcof() { bash -c 'set -euo pipefail; . "$1"; rc=0; out=$("$2" "$3") || rc=$?; printf "rc=%s out=[%s]" "$rc" "$out"' _ "$SCRIPT" "$1" "$2" 2>&1; }  # read-sink-ok: sources the script under test ($SCRIPT), not a host file
-# fifo_rc FN: call FN on the FIFO $T/fifo in a child that is killed after 5 seconds
 fifo_rc() {
   local out="$T/fifo.out" pid wd st
   : > "$out"
@@ -96,12 +92,9 @@ done
 check "row E2 a none doc under strict mode takes the else branch" "else:1" \
   "$(bash -c 'set -euo pipefail; . "$1"; if out=$(status_marker_newest "$2"); then echo "then:$out"; else echo "else:$?"; fi' _ "$SCRIPT" "$T/none.md" 2>&1)"  # read-sink-ok: sources the script under test ($SCRIPT), not a host file
 
-# whole-doc rows (fixtures/status-marker-docs.tsv), rows B1 to B3 and E4
-# answer FN FILE: the answer, "-" for none, "rc=<n>" for anything else
 answer() {
   bash -c 'set -euo pipefail; . "$1"; rc=0; out=$("$2" "$3") || rc=$?; case "$rc" in 0) printf "%s" "$out" ;; 1) printf "%s" "-" ;; *) printf "rc=%s" "$rc" ;; esac' _ "$SCRIPT" "$1" "$2" 2>&1
 }
-# decode_doc ESCAPED FILE: write the doc's bytes; status 1 on an unknown escape
 decode_doc() {
   local s="$1" out="" c
   while [ -n "$s" ]; do
@@ -147,8 +140,6 @@ echo "row E4 branch: $e4 (the other branch is not exercised by this run)"
 check "row E4 ($e4) newest" "$en" "$(answer status_marker_newest "$T/m000.md")"
 check "row E4 ($e4) actionable" "$ea" "$(answer status_marker_actionable "$T/m000.md")"
 
-# rows P1 and P2: newest and actionable agree with parse over the 25 line rows
-# first_word_swap LINE WORD: LINE with its leftmost ten-word marker word replaced by WORD
 first_word_swap() {
   local l="$1" x="$2" w pre bw="" best=-1
   for w in WRAPPED READY RESOLVED BLOCKED HALTED FINDING LIVE PARKED-BANK PARKED-USAGE RESUMED; do  # old-term-ok
@@ -172,7 +163,6 @@ while IFS=$'\t' read -r line want || [ -n "$line" ]; do
   done
 done < "$ROWS"
 
-# plan row L1 (not a spec id): the guard `local LC_ALL=C` of status_marker_actionable under a UTF-8 locale (N7)
 for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
   [ "$(LC_ALL=$loc locale charmap 2>/dev/null)" = UTF-8 ] && { utf8=$loc; break; }
 done

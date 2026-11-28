@@ -36,19 +36,12 @@ trap 'rm -rf "$TMP"' EXIT
 # shellcheck disable=SC1091
 { . "$(dirname "$0")/testlib-config-isolation.sh" && isolate_himmel_config "$TMP"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 
-# expected_inline_root <repo> -- <repo>/handovers spelled the way handover_root
-# derives it (git toplevel), NOT the logical mktemp spelling: they differ on
-# macOS (/var vs /private/var) and Git Bash (/tmp vs /c/Users/...).
 expected_inline_root() {
     local top
     top=$(git -C "$1" rev-parse --show-toplevel) || return 1
     (cd "$top/handovers" && pwd)
 }
 
-# T1: HANDOVER_DIR unset → inline default under repo root (pure)
-# PURE handover_root only resolves when the dir already exists, and himmel's
-# own checkout has no tracked handovers/, so resolve inside a
-# hermetic temp repo that has one.
 unset HANDOVER_DIR
 TMP_REPO_INLINE=$(fixture_mktemp_dir) || exit 1
 git -C "$TMP_REPO_INLINE" init --quiet
@@ -62,9 +55,6 @@ fi
 assert_eq "T1 mode A resolves to repo/handovers" "$expected" "$got"
 assert_eq "T1 mode A reports A" "A" "$(handover_mode)"
 
-# T1b: pure handover_root in Mode A with MISSING dir → rc=2.
-# Use an isolated temp git repo with no handovers/ to exercise the pure
-# fail-closed path without polluting himmel state.
 TMP_REPO_PURE=$(fixture_mktemp_dir) || exit 1
 git -C "$TMP_REPO_PURE" init --quiet
 (
@@ -81,7 +71,6 @@ else
 fi
 rm -rf "$TMP_REPO_PURE"
 
-# T1c: handover_root_ensure in Mode A with missing dir → creates + rc=0.
 TMP_REPO_ENSURE=$(fixture_mktemp_dir) || exit 1
 git -C "$TMP_REPO_ENSURE" init --quiet
 got_ensure=$(
@@ -99,7 +88,6 @@ else
 fi
 rm -rf "$TMP_REPO_ENSURE"
 
-# T2: HANDOVER_DIR set to existing dir → mode B
 mkdir -p "$TMP/external"
 HANDOVER_DIR="$TMP/external"
 got=$(handover_root)
@@ -107,18 +95,15 @@ expected=$(cd "$TMP/external" && pwd)
 assert_eq "T2 mode B resolves to HANDOVER_DIR" "$expected" "$got"
 assert_eq "T2 mode B reports B" "B" "$(handover_mode)"
 
-# T3: HANDOVER_DIR set to non-existent dir → fail-closed rc=2
 HANDOVER_DIR="$TMP/does-not-exist"
 ( handover_root >/dev/null 2>&1 )
 assert_rc "T3 missing HANDOVER_DIR fails closed" 2 "$?"
 
-# T4: HANDOVER_DIR set to a file (not dir) → fail-closed rc=2
 touch "$TMP/not-a-dir"
 HANDOVER_DIR="$TMP/not-a-dir"
 ( handover_root >/dev/null 2>&1 )
 assert_rc "T4 HANDOVER_DIR is a file" 2 "$?"
 
-# T5: HANDOVER_DIR empty string → treat as unset → inline default
 unset HANDOVER_DIR
 export HANDOVER_DIR=""
 got=$(cd "$TMP_REPO_INLINE" && handover_root)
@@ -130,20 +115,11 @@ fi
 assert_eq "T5 empty HANDOVER_DIR falls back to inline" "$expected" "$got"
 rm -rf "$TMP_REPO_INLINE"
 
-# T6: trailing slash on HANDOVER_DIR is normalised
 HANDOVER_DIR="$TMP/external/"
 got=$(handover_root)
 expected=$(cd "$TMP/external" && pwd)
 assert_eq "T6 trailing slash normalised" "$expected" "$got"
 
-# T7: _hp_json_field / _hp_json_escape unit cases. Direct coverage of the flat-JSON parser/escaper shared by
-# queue-lock.sh and arm-resume.sh (previously only exercised indirectly
-# through their acquire/rewrite flows).
-
-# T7a: a value ending in a backslash immediately before the field's closing
-# quote (the parity boundary) -- the raw value's trailing backslash doubles
-# under _hp_json_escape, so the closing quote must read as UNESCAPED (an
-# EVEN trailing-backslash count) and correctly terminate the value there.
 raw7a=$'abc\\'
 _hp_json_escape "$raw7a"; esc7a="$_HP_ESC"
 line7a="{\"key\":\"$esc7a\",\"next\":\"ok\"}"
@@ -152,38 +128,26 @@ assert_eq "T7a trailing-backslash value extracts in full (escaped form)" "$esc7a
 _hp_json_field "$line7a" next
 assert_eq "T7a boundary correctly found -- next field still parses" "ok" "$_HP_FIELD"
 
-# T7b: a raw value with a literal backslash immediately adjacent to a
-# literal double-quote -- escaping produces an ODD trailing-backslash run
-# before an ESCAPED quote (the quote is part of the value, not the
-# terminator), so the scan must keep going past it instead of truncating.
 raw7b='x\"y'
 _hp_json_escape "$raw7b"; esc7b="$_HP_ESC"
 line7b="{\"key\":\"$esc7b\"}"
 _hp_json_field "$line7b" key
 assert_eq "T7b backslash-adjacent-to-quote value round-trips" "$esc7b" "$_HP_FIELD"
 
-# T7c: an empty value ("key":"") extracts as the empty string, not a miss,
-# and the scan still finds the next field's boundary correctly.
 line7c='{"key":"","next":"ok"}'
 _hp_json_field "$line7c" key
 assert_eq "T7c empty value extracts as empty string" "" "$_HP_FIELD"
 _hp_json_field "$line7c" next
 assert_eq "T7c boundary correctly found after an empty value" "ok" "$_HP_FIELD"
 
-# T7d: a key entirely absent from the line -- the return-on-miss branch
-# reports the miss via $_HP_FIELD="" rather than leaving a stale value from
-# a prior call.
 _HP_FIELD="stale-from-a-prior-call"
 line7d='{"other":"value"}'
 _hp_json_field "$line7d" key
 assert_eq "T7d absent key resets _HP_FIELD to empty (miss branch)" "" "$_HP_FIELD"
 
-# T7e: the inverse used by legacy arms-registry migration preserves adjacent
-# backslashes and quotes exactly.
 _hp_json_unescape "$esc7b"
 assert_eq "T7e escaped registry value decodes to the original raw value" "$raw7b" "$_HP_UNESC"
 
-# T7f: all supported JSON escapes, including ASCII Unicode.
 _hp_json_unescape 'repo\/x'
 assert_eq "T7f escaped slash" 'repo/x' "$_HP_UNESC"
 _hp_json_unescape 'repo\"x'
@@ -204,11 +168,6 @@ _hp_json_unescape 'plain'
 assert_eq "T7f success clears prior failure" 1 "${_HP_UNESC_OK:-missing}"
 assert_eq "T7f plain text preserved" plain "$_HP_UNESC"
 
-# T7g: _hp_ascii_lower must fold ASCII only, under ANY locale.
-# macOS bash 3.2 (and bash >= 4.3 with globasciiranges off) expands [A-Z] by
-# locale collation in en_US, matching lowercase too, which deleted lowercase
-# letters from registry keys on the nightly macOS worker. Runs in a subshell so
-# the locale/shopt change cannot leak.
 loc7g=""
 locales7g=$(locale -a 2>/dev/null)
 for cand7g in en_US.UTF-8 en_US.utf8; do
@@ -232,9 +191,6 @@ else
     echo "SKIP T7g: no en_US UTF-8 locale on this host (not exercised here)"
 fi
 
-# T8: registry identity is canonical, root-relative, and
-# uniformly case-folded. The scheduler canonicalizer remains platform-specific,
-# while the durable registry key must compare identically across machines.
 ROOT8A="$TMP/layout-a/handovers"
 ROOT8B="$TMP/layout-b/handovers"
 mkdir -p "$ROOT8A/HIMMEL-1344-test" "$ROOT8B/HIMMEL-1344-test"
@@ -252,11 +208,6 @@ key8_linux=$(PLATFORM=linux _arm_registry_identity_path "$MIXED8" "$ROOT8A")
 key8_macos=$(PLATFORM=macos _arm_registry_identity_path "$MIXED8" "$ROOT8A")
 assert_eq "T8c mixed-case registry key is equal across simulated platforms" "$key8_linux" "$key8_macos"
 assert_eq "T8d mixed-case root-relative remainder is uniformly folded" "$expected8" "$key8_linux"
-# T8e/T8f: the outside-root `absolute:` branch
-# PRESERVES case. It makes no cross-machine promise (documented cross-layout
-# limitation), so folding buys nothing there — while on a case-sensitive
-# filesystem it would collapse two genuinely distinct files onto one registry
-# key and let one handover's re-arm retire the other's pending record.
 outside8=$(PLATFORM=linux _arm_registry_identity_path "$TMP/Outside.MD" "$ROOT8A")
 outside8_expected=$(PLATFORM=linux _arm_identity_path "$TMP/Outside.MD")
 outside8_expected=$(printf 'absolute:%s' "$outside8_expected")
@@ -269,21 +220,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T9: _arm_identity_path memoizes per (path, $PLATFORM) pair in
-# $_ARM_CACHE_DIR (every call site is `x=$(_arm_identity_path ...)`, a command
-# substitution that forks a subshell an in-memory cache cannot survive).
-# Assert the cache dir/file actually gets created + populated (proves the
-# mechanism is live, not just that recomputation happens to agree with
-# itself), that a repeated call with the SAME path but a DIFFERENT $PLATFORM
-# does not trip the cache (T9c; the proof that the platform differs in the
-# answer needs a case twin on disk, which T11a/T11b/T11e build: a naive path-only
-# cache key served a stale cross-platform value), and — T9e — that a second call
-# with the identical (path, PLATFORM) genuinely SKIPS recomputation rather
-# than merely landing on the same answer by coincidence: a counting `realpath`
-# stub on PATH proves it is invoked exactly once across two lookups.
-# The suite mints $_ARM_CACHE_DIR once here at top level (sandboxed TMPDIR and
-# HOME, so the real /tmp and stamp are untouched) and clears its CONTENTS only:
-# removing the directory would leave every later subshell with no cache dir.
 TMPDIR="$TMP" HOME="$TMP/home" _arm_cache_dir_ensure
 rm -f "${_ARM_CACHE_DIR:?}/identity" 2>/dev/null || true
 T9PATH="$TMP/layout-a/handovers/HIMMEL-1344-test/next-session-1.md"
@@ -300,8 +236,6 @@ PLATFORM=macos _arm_identity_path "$T9PATH" >/dev/null
 linux9_again=$(PLATFORM=linux _arm_identity_path "$T9PATH")
 assert_eq "T9c a different PLATFORM for the SAME path is not served the other platform's cached value" "$first9" "$linux9_again"
 
-# T9e: a counting realpath stub proves the SECOND identical lookup is an
-# actual cache HIT (skips recomputation), not just an equal answer.
 rm -f "${_ARM_CACHE_DIR:?}/identity" 2>/dev/null || true
 T9E_BIN="$TMP/t9e-bin"; mkdir -p "$T9E_BIN"
 T9E_COUNT="$TMP/t9e-realpath-calls"
@@ -321,9 +255,6 @@ PATH="$_t9e_old_path"
 t9e_calls=$(wc -l < "$T9E_COUNT" | tr -d ' ')
 assert_eq "T9e the SECOND identical lookup skips realpath entirely (cache hit, not a coincidental recompute)" "1" "$t9e_calls"
 
-# T9f: the SAME relative path string means a
-# DIFFERENT file after a `cd` — the cache key must include $PWD, or a stale
-# cross-directory answer gets served back.
 rm -f "${_ARM_CACHE_DIR:?}/identity" 2>/dev/null || true
 T9F_DIR_A="$TMP/t9f-a"; T9F_DIR_B="$TMP/t9f-b"
 mkdir -p "$T9F_DIR_A" "$T9F_DIR_B"
@@ -336,25 +267,10 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# An `[ -O "$_stale" ]` ownership guard is
-# the PRIMARY defense ahead of the content-shape checks T9g/T9h below (a
-# foreign-owned directory can never pass it, closing the class no
-# content-shape heuristic alone can). Not exercised by its own test here:
-# proving the negative (a directory NOT owned by this process survives)
-# needs a second real OS user/UID, which this hermetic single-user suite has
-# no way to simulate. T9g/T9h below still hold — they cover the OTHER half
-# (a directory this process DOES own but that isn't actually one of ours).
-#
-# T9g: the GC sweep must never delete a
-# same-named `arm-resume-cache.*` directory it did not create itself — only
-# a candidate whose ENTIRE contents are exactly our own known filenames is
-# eligible. TMPDIR is redirected to this test's own sandbox so the sweep
-# never touches the real system temp dir.
 T9G_TMPDIR="$TMP/t9g-tmpdir"; mkdir -p "$T9G_TMPDIR"
 T9G_FOREIGN="$T9G_TMPDIR/arm-resume-cache.foreign"
 mkdir -p "$T9G_FOREIGN"
 printf 'not ours\n' > "$T9G_FOREIGN/unrelated-file.txt"
-# Backdate it past the 1-day sweep threshold so age alone can't be why it survives.
 touch -d '2 days ago' "$T9G_FOREIGN" 2>/dev/null || touch -t 202001010000 "$T9G_FOREIGN" 2>/dev/null || true
 T9G_OURS="$T9G_TMPDIR/arm-resume-cache.ours"
 mkdir -p "$T9G_OURS"
@@ -374,9 +290,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T9h: a foreign entry that merely SHARES a
-# name (`identity`) with our known file but is itself a DIRECTORY (holding
-# arbitrary nested data) must NOT pass the shape check on name alone.
 T9H_TRAP="$T9G_TMPDIR/arm-resume-cache.trap"
 mkdir -p "$T9H_TRAP/identity"
 printf 'nested foreign data\n' > "$T9H_TRAP/identity/payload.txt"
@@ -389,17 +302,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# T9i: $_ARM_CACHE_DIR can be validly minted at source time and
-# then vanish LATER while the shell stays alive -- a session alive past the
-# GC's 1440-minute threshold keeps exporting a path some OTHER fresh
-# top-level process has already deleted (or a reboot just wiped /tmp
-# outright). Simulate that directly: point $_ARM_CACHE_DIR at a directory
-# that does not exist, then call both cache consumers. Assertion (b) below
-# is the one the original bug missed entirely and the one that matters most:
-# the `|| true` on the write already guarantees rc=0 regardless, so only an
-# INDEPENDENTLY captured, empty stderr proves the raw shell diagnostic
-# ("No such file or directory") is actually gone, not merely that it didn't
-# fail the script.
 T9I_SAVED_CACHE_DIR="$_ARM_CACHE_DIR"
 _ARM_CACHE_DIR="$TMP/arm-resume-cache.GONE-$$"
 T9I_STDERR="$TMP/t9i-stderr"
@@ -418,14 +320,6 @@ else
 fi
 _ARM_CACHE_DIR="$T9I_SAVED_CACHE_DIR"
 
-# T9J-T9N: sourcing the library mints nothing and searches nothing; only
-# _arm_cache_dir_ensure mints, once per top-level process, never in a subshell,
-# and its GC sweep is rate-limited by a stamp. Every row runs a
-# fresh `bash -c` child with TMPDIR and HOME in the row's own sandbox and
-# _ARM_CACHE_DIR unset, so no row touches the real /tmp or the real $HOME. The
-# child's `find` is a stub that counts the GC's aggregate search (first argument
-# = the child's TMPDIR) and then runs the real find. The child scripts are
-# single-quoted on purpose: their $LIB and $P expand in the child, not here.
 T9X_REAL_FIND=$(command -v find)
 t9x_sandbox() {
     local sb
@@ -543,9 +437,6 @@ ln -s "$t9m_sb/target" "$t9m_sb/$T9X_STAMP_REL"
 t9m_out=$(t9x_run "$t9m_sb" "$t9m_sb/tmp" "$T9X_STRICT; $T9X_SRC; _arm_cache_dir_ensure; echo reached"); t9m_rc=$?
 assert_eq "T9M ensure under set -euo pipefail with a symlinked stamp reaches the next line" "reached 0" "$t9m_out $t9m_rc"
 
-# T9N: a directory the user does not own is not a usable cache directory.
-# /tmp is writable but owned by root, so only the ownership test can reject it;
-# the row runs no lookup, so nothing is written to /tmp.
 if [ -O /tmp ]; then
     echo "SKIP T9N: /tmp is owned by this user (running as root), so no foreign-owned directory exists to test"
 else
@@ -561,10 +452,6 @@ else
     fi
 fi
 
-# T10: _arm_realpath on a host whose realpath lacks -m (macOS/BSD)
-# and has no armored python must still canonicalise -- T8a/T8b/T9f went red in the
-# extended-tier nightly because it fell through to the input unchanged. A shell
-# function named realpath shadows the binary and fails like BSD's "illegal option".
 mkdir -p "$TMP/t10/real/sub"
 ln -s "$TMP/t10/real" "$TMP/t10/link"
 T10_REAL=$(cd -P "$TMP/t10/real" && pwd -P)
@@ -585,17 +472,12 @@ else
     echo "SKIP T10f: this host's realpath has no -m (no GNU reference to compare against)"
 fi
 
-# T11: macOS folds identity case only when the lowercased path is
-# the SAME file (APFS case-insensitive). A hard link stands in for that on any
-# host: Foo11.md and foo11.md are one inode. Linux output is unchanged.
 T11_DIR="$TMP/t11"; mkdir -p "$T11_DIR"
 printf 'x\n' > "$T11_DIR/Foo11.md"
 ln "$T11_DIR/Foo11.md" "$T11_DIR/foo11.md" 2>/dev/null
 printf 'x\n' > "$T11_DIR/Bar11.md"
 printf 'y\n' > "$T11_DIR/bar11.md"
 printf 'x\n' > "$T11_DIR/Baz11.md"
-# The fold lowercases the WHOLE path (APFS folds directories too), so a mktemp
-# dir with capitals needs a lowercase alias to stand in for that.
 _hp_ascii_lower "$TMP"; T11_ALIAS="$_HP_LOWER"
 T11_ALIAS_MADE=0
 T11_ALIAS_PARENT="${T11_ALIAS%/*}"
@@ -605,8 +487,6 @@ if [ "$T11_DIR/Foo11.md" -ef "$T11_DIR/foo11.md" ]; then
         "$(PLATFORM=macos _arm_identity_path "$T11_DIR/foo11.md")" "$(PLATFORM=macos _arm_identity_path "$T11_DIR/Foo11.md")"
     assert_eq "T11b linux keeps the case (byte-identical to realpath)" \
         "$(_arm_realpath "$T11_DIR/Foo11.md")" "$(PLATFORM=linux _arm_identity_path "$T11_DIR/Foo11.md")"
-    # Linux first, then macos on the same path: a path-only cache key would
-    # serve macos the cached linux value (T11a/T11b above run the other way).
     rm -f "${_ARM_CACHE_DIR:?}/identity" 2>/dev/null || true
     PLATFORM=linux _arm_identity_path "$T11_DIR/Foo11.md" >/dev/null
     assert_eq "T11e macos is not served the cached linux value for the same path" \
@@ -614,8 +494,6 @@ if [ "$T11_DIR/Foo11.md" -ef "$T11_DIR/foo11.md" ]; then
 else
     echo "SKIP T11a/b/e: this host cannot hard-link"
 fi
-# T11c/d need a case-SENSITIVE volume: on APFS Bar11.md/bar11.md are one file
-# and baz11.md resolves to Baz11.md, so their premise cannot be built there.
 if [ "$T11_DIR/Bar11.md" -ef "$T11_DIR/bar11.md" ] || [ -e "$T11_DIR/baz11.md" ]; then
     echo "SKIP T11c/d: this volume is case-insensitive (T11a covers the fold)"
 else

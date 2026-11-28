@@ -21,7 +21,6 @@ check() {
     fi
 }
 
-# The lock is fresh; the fixture never touches the station's real queue locks.
 printf '#!/usr/bin/env bash\nexit 11\n' > "$tmp/lock.sh"
 chmod +x "$tmp/lock.sh"
 export TICKET_STATUS_QUEUE_LOCK="$tmp/lock.sh"
@@ -43,7 +42,6 @@ check "untimestamped parked bullet overrides WRAPPED" "$(ts_marker_newest "$tmp/
 printf -- '- 10:00 WRAPPED\n- 10:20 **PARKED-USAGE** — usage limit\n' > "$tmp/worker.md"
 check "bold parked bullet overrides WRAPPED" "$(ts_marker_newest "$tmp/worker.md")" PARKED-USAGE
 
-# A wrapped primary owner cannot end a ticket still held by a parked second doc.
 export TICKET_STATUS_STATE_DIR="$tmp/state" TS_SNAPSHOT_DIR="$tmp/snap" TS_EVENT=sweep
 mkdir -p "$TICKET_STATUS_STATE_DIR/workers" "$TS_SNAPSHOT_DIR"
 printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
@@ -58,7 +56,7 @@ for marker in PARKED-USAGE PARKED-BANK; do
     check "$marker second owner is recorded as the lock holder" "$TS_OWNER_DOC" "$tmp/parked.md"
 done
 
-brief() { # <flag-line|-> - the owner doc: the Completes ticket line (when given) above ## Results
+brief() {
     { [ "$1" = - ] || printf '> **Completes ticket:** %s\n\n' "$1"
       printf '## Results (newest at the bottom)\n- 10:00 WRAPPED — ended\n'; } > "$tmp/owner.md"
     jq -nc --arg doc "$tmp/owner.md" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
@@ -88,7 +86,7 @@ printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/lock-free.sh"
 chmod +x "$tmp/lock-free.sh"
-rbrief() { # <flag-line> <resume_brief: path|-> - the brief file (flag line above ## Results), then the derive
+rbrief() {
     { printf '> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n- 10:00 WRAPPED — ended\n' "$1"; } > "$tmp/rb.md"
     jq -nc --arg doc "$tmp/gone.md" --arg rb "$2" \
         '{doc:$doc,docs:[$doc],lock_seen:true,lock_gone_sweeps:1,prs:{}} | if $rb != "-" then .resume_brief = $rb else . end' \
@@ -403,8 +401,6 @@ check "10194 an owed line under a ### heading is not an owed line" \
 printf '## Ticket coverage\n- tick.sh: owed → chief by 2026-11-22\n' | ts_owed_chief_paths "$tmp/no-reader.py" K-1 >/dev/null
 check "10194 a missing reader is rc 3, never read as no path" "$?" 3
 
-# ts_merge_rows drops a pre-merge row whose PR did not merge; ts_partial_merge and
-# ts_done_pending read through it. The gh seam answers: PR 11 OPEN, PR 12 MERGED at h12, PR 13 never asked.
 cat > "$tmp/mrgh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$MRGH_LOG"
@@ -415,7 +411,7 @@ export MRGH_LOG="$tmp/mrgh.log"
 chmod +x "$tmp/mrgh"
 export MERGE_ROWS_GH="$tmp/mrgh"
 log="$tmp/mr.jsonl"
-mrow() { # <key> <pr> <head> <contract> <result> <stage> - one merge row
+mrow() {
     printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","head":"%s","contract":"%s","result":"%s","stage":"%s"}\n' "$@" >> "$log"
 }
 : > "$log"
@@ -454,9 +450,6 @@ check "merge-rows: and the budget run made no GitHub call" "$(wc -l < "$MRGH_LOG
 _TS_LIB_DIR="$tmp/nolib" ts_partial_merge HIMMEL-9105; check "merge-rows: ts_partial_merge reports rc 2, not no-partial, when the filter cannot run" "$?" 2
 _TS_LIB_DIR="$tmp/nolib" ts_done_pending HIMMEL-9102; check "merge-rows: ts_done_pending reports an unreadable state (rc 2) when the filter cannot run" "$?" 2
 
-# The merge rows are read once per pass, not once per key and question (31 s of a traced drift pass).
-# A counting filter stands in for merge-rows-effective.py; the three questions about three keys share one read, and a
-# log that grew since is read again.
 mkdir -p "$tmp/countlib"
 cat > "$tmp/countlib/merge-rows-effective.py" <<'EOF'
 import os, runpy
@@ -466,7 +459,7 @@ runpy.run_path(os.environ["MRC_REAL"], run_name="__main__")
 EOF
 export MRC_LOG="$tmp/mrc.log" MRC_REAL="$_TS_LIB_DIR/merge-rows-effective.py"
 : > "$MRC_LOG"
-cl_all() { # <key>... - the three questions, answers as one string
+cl_all() {
     local k out=""
     for k in "$@"; do
         _TS_LIB_DIR="$tmp/countlib" ts_done_pending "$k"; out="$out$?"
@@ -928,10 +921,8 @@ check "9479 T11: ticket-status's merge-rows read, rate-limited on the read token
         bash "$tmp/mrts.sh" "$tmp/mr12.jsonl" 2>/dev/null | grep -c '"pr":"12"')" 0
 check "9479 T11: and is not retried on main" "$(grep -c '^main ' "$tmp/mrtok.log")" 0
 
-# A caller that already holds the disposition (the dispatcher's one batch read) passes it as the second argument and the
-# one-doc python read is skipped; only a recognised word is taken, and the one-argument call is what it always was.
 u8lib="$tmp/u8lib"; mkdir -p "$u8lib"
-printf 'import sys\nsys.exit(1)\n' > "$u8lib/fleet_runtime.py"  # a disposition read that always faults: the one-argument call reads unknown from it
+printf 'import sys\nsys.exit(1)\n' > "$u8lib/fleet_runtime.py"
 printf -- '- 10:00 WRAPPED — ended\n' > "$tmp/u8-wrapped.md"
 printf -- '- 10:00 LIVE — working\n' > "$tmp/u8-working.md"
 : > "$tmp/u8-empty.md"

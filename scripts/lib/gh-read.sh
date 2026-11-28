@@ -60,7 +60,6 @@ _ghr_warn() {
     echo "gh-read: $1; using the main token for reads" >&2
 }
 
-# The loader runs in a subshell: load_dotenv exports what it reads.
 _ghr_load() {
     [ "$_GHR_LOADED" -eq 0 ] || return 0
     _GHR_LOADED=1
@@ -93,13 +92,8 @@ EOF
     fi
 }
 
-# gh_read_init — a caller that runs many reads (some in $(...) subshells, some as
-# child processes) calls this once at top level: the token loads once in the
-# caller's shell, the missing-token warning prints once, and children stay quiet.
 gh_read_init() {
     _ghr_load
-    # only the missing-token case is silenced downstream: a token that loads and is
-    # later refused still warns where the refusal happens
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"
         _GHR_WARNED=1
@@ -108,7 +102,6 @@ gh_read_init() {
     return 0
 }
 
-# _ghr_is_read <gh args...> — rc 0 only for a known read shape.
 _ghr_is_read() {
     case "${1:-} ${2:-}" in
         "pr view"|"pr list"|"pr checks"|"pr status"|"pr diff"|"repo view"|"run list"|"run view"|"issue view"|"issue list") return 0 ;;
@@ -120,7 +113,6 @@ _ghr_is_read() {
     for a in "$@"; do
         case "$prev" in -X|--method) [ "$a" = GET ] || return 1 ;; esac
         case "$a" in
-            # a document or body read from a file cannot be inspected here
             --input|--input=*|*=@*) return 1 ;;
             graphql) graphql=1 ;;
             -f|-F|--field|--raw-field|-f?*|-F?*|--field=*|--raw-field=*) field=1 ;;
@@ -130,7 +122,6 @@ _ghr_is_read() {
         esac
         prev="$a"
     done
-    # fields on a REST call turn it into a POST; on graphql they are the query
     [ "$field" -eq 0 ] || [ "$graphql" -eq 1 ]
 }
 
@@ -250,8 +241,6 @@ gh_read() {
         return "$rc"
     fi
     errf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
-    # a refused call can already have printed pages or an error body: hold stdout so
-    # a refused attempt is discarded instead of doubled by the retry
     outf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
     local parked name stok rlseen="" last="" why="" skipped=""
     parked=$(_ghr_park_scan "$@")
@@ -311,8 +300,6 @@ gh_read() {
     return "$rc"
 }
 
-# gh_read_rates — one line per token: "<main|read>: <remaining>/<limit> reset HH:MM[ LOW]".
-# LOW when under 10 %. `gh api rate_limit` costs no budget. Never fails the caller.
 gh_read_rates() {
     local name out rem lim reset when low
     for name in main read; do

@@ -96,8 +96,6 @@ vm_mode_load() {
     local out
     out="$(python3 -c '
 import json, os, re, sys
-# one explicit character class, byte-identical to luna-config.js
-# (neither isspace() nor JS \s: they disagree on \x1c-\x1f, \x85, U+FEFF).
 FORBID = re.compile(r"[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]")
 FORBID_IDENT = re.compile(r"[\x00-\x20\x7f-\xa0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff*?\[\x22\x27]")
 try:
@@ -143,7 +141,6 @@ if m == "remote":
     done <<EOF
 $out
 EOF
-    # Every python error row above prints a note; a configured mode never does.
     [ -n "$VM_MODE_NOTE" ] && VM_MODE=none VM_MODE_ERROR=1
     return 0
 }
@@ -164,11 +161,6 @@ vm_proof_route() {
     esac
 }
 
-# vm_mode_e2e_guard <suite> — for a host-driven VM e2e driver: under a
-# configured none, prints the SKIP reason and returns 1 (the driver exits 3, its
-# "environment, not a code defect" code); on a resolver error, prints a CONFIG
-# ERROR and returns 2 (the driver fails, never a SKIP that reads as "no VM by
-# choice", J1932 T2); otherwise loads the target into VM_MODE_HOST/PORT/IDENT.
 vm_mode_e2e_guard() {
     vm_mode_load
     [ "$VM_MODE" != none ] && return 0

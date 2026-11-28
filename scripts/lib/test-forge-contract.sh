@@ -43,9 +43,6 @@ export CR_APP=0 CR_TRIGGER_LEDGER_PATH="$SANDBOX/cr-triggered-heads"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/forge.sh"
 
-# ── stubs ────────────────────────────────────────────────────────────────────
-# gh: route the subcommand to its fixture, then apply --jq / -q like gh does
-# (jq -r). Anything unrecorded fails, as a real gh call with no network would.
 GH_STUB="$SANDBOX/gh-stub"
 cat > "$GH_STUB" <<EOF
 #!/usr/bin/env bash
@@ -98,14 +95,10 @@ EOF
 chmod +x "$BB_STUB"
 export GH_CMD="$GH_STUB" BITBUCKET_CMD="$BB_STUB"
 
-# ── repos ────────────────────────────────────────────────────────────────────
-# github / bitbucket run in a repo with no origin (FORGE chooses the backend).
 HOSTED="$SANDBOX/hosted"
 git init -q -b main "$HOSTED"
 git -C "$HOSTED" commit -q --allow-empty -m init
 
-# local-git: a working repo whose origin is a file:// bare remote; feat/x has a
-# commit beyond main so its change reads OPEN.
 BARE="$SANDBOX/bare.git"
 LG="$SANDBOX/lg"
 git init -q --bare -b main "$BARE"
@@ -131,16 +124,12 @@ dir_for() {
     esac
 }
 
-# run <forge> <verb> [args...] — sets OUT and RC.
 run() {
     local f="$1"; shift
     OUT=$(cd "$(dir_for "$f")" && FORGE="$f" "$@" 2>/dev/null)
     RC=$?
 }
 
-# check_view <label> — the change_view contract: exactly the keys
-# id/head/base/title/state/merged, state OPEN|MERGED|CLOSED, merged a boolean
-# equal to (state == MERGED).
 check_view() {
     local verdict
     verdict=$(printf '%s' "$OUT" | node -e '
@@ -156,8 +145,6 @@ let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
     assert_eq "$1" "ok" "$verdict"
 }
 
-# ── the case list ────────────────────────────────────────────────────────────
-# expect <forge> <case> <rc> [stdout] — stdout compared only when given.
 expect() {
     local f="$1" c="$2" want_rc="$3"
     assert_eq "$f: $c rc" "$want_rc" "$RC"
@@ -174,7 +161,6 @@ for f in github bitbucket local-git none; do
     echo "TEST: forge contract — $f"
     case "$f" in github) id=2464 ;; bitbucket) id=42 ;; local-git) id=br-feat-x ;; none) id=1 ;; esac
 
-    # change_open: only local-git opens a change through the forge seam.
     run "$f" forge_change_open feat/x "$SANDBOX/title" "$SANDBOX/body"
     case "$f" in
         local-git) expect "$f" "change_open feat/x" 0 br-feat-x ;;
@@ -213,8 +199,6 @@ for f in github bitbucket local-git none; do
     esac
 done
 
-# local-git: a branch whose commits are already in main reads MERGED; a
-# deleted branch reads CLOSED.
 echo "TEST: local-git change state follows the branch"
 git -C "$LG" checkout -q main
 git -C "$LG" merge -q --ff-only feat/x
@@ -228,7 +212,6 @@ assert_eq "local-git: deleted branch reads CLOSED" "CLOSED" \
 run local-git forge_change_view br-nope
 expect local-git "change_view of an unknown id" 1 ""
 
-# ── the change-id collision ──────────────────────────────────────────────────
 echo "TEST: local-git refuses a change-id collision"
 run local-git forge_change_open feat/a-b "$SANDBOX/title" "$SANDBOX/body"
 expect local-git "open feat/a-b" 0 br-feat-a-b
@@ -242,22 +225,16 @@ run local-git forge_change_id feat/a-b
 expect local-git "change_id feat/a-b still resolves" 0 br-feat-a-b
 run local-git forge_change_id "feat/a+b"
 expect local-git "change_id of a branch outside the id grammar" 2 ""
-# A multiline value must fail as a whole: a per-line match passes on its first
-# line (br-ok) and lets the second (../x) through.
 ML=$(printf 'br-ok\n../x')
 run local-git forge_change_id "$(printf 'feat/ok\n../x')"
 expect local-git "change_id of a multiline branch" 2 ""
 run local-git forge_change_view "$ML"
 expect local-git "change_view of a multiline id" 1 ""
-# rc 1 alone would also be the "no record" lookup failure; assert the grammar
-# diagnostic so the row proves the id check, not the missing file.
 ERR=$(cd "$LG" && FORGE=local-git forge_change_view "$ML" 2>&1 >/dev/null)
 case "$ERR" in
     *"is not a change id"*) assert_eq "local-git: multiline id is refused by the grammar check" ok ok ;;
     *) assert_eq "local-git: multiline id is refused by the grammar check" "is not a change id" "$ERR" ;;
 esac
-# Two opens racing past the ownership check: the second must still refuse
-# (simulated by a change_id that skips the check), never overwrite the first.
 # shellcheck disable=SC2329 # invoked indirectly by forge_change_open
 OUT=$(cd "$LG" && lg_forge_change_id() { printf 'br-feat-a-b\n'; } &&
     FORGE=local-git forge_change_open feat-a/b "$SANDBOX/title" "$SANDBOX/body" 2>/dev/null)
@@ -265,14 +242,11 @@ RC=$?
 expect local-git "an open that raced past the check is refused" 2 ""
 assert_eq "local-git: the raced open left br-feat-a-b with feat/a-b" "feat/a-b" \
     "$(_lg_field "$LG_COMMON/himmel/changes/br-feat-a-b.json" branch)"
-# Concurrent subshells share $$, so the temp record name must not derive from
-# it: a path already taken at the $$ name must not stop an open.
 mkdir -p "$LG_COMMON/himmel/changes/.br-feat-a-b.json.$$"
 OUT=$(cd "$LG" && FORGE=local-git forge_change_open feat/a-b "$SANDBOX/title" "$SANDBOX/body" 2>/dev/null)
 RC=$?
 expect local-git "re-open with the \$\$ temp name taken" 0 br-feat-a-b
 rmdir "$LG_COMMON/himmel/changes/.br-feat-a-b.json.$$"
-# A body that cannot be copied publishes no record (root reads any file).
 if [ "$(id -u)" != 0 ]; then
     printf 'body\n' > "$SANDBOX/body-unreadable"; chmod 000 "$SANDBOX/body-unreadable"
     OUT=$(cd "$LG" && FORGE=local-git forge_change_open feat/bodyfail "$SANDBOX/title" "$SANDBOX/body-unreadable" 2>/dev/null)
@@ -282,14 +256,12 @@ if [ "$(id -u)" != 0 ]; then
         "$([ -e "$LG_COMMON/himmel/changes/br-feat-bodyfail.json" ] && echo present || echo absent)"
     chmod 600 "$SANDBOX/body-unreadable"
 fi
-# change_view takes only an id in the change-id grammar: no path escape.
 printf '"branch":"main",\n' > "$LG_COMMON/himmel/escaped.json"
 OUT=$(cd "$LG" && FORGE=local-git forge_change_view ../escaped 2>/dev/null)
 RC=$?
 expect local-git "change_view of an id outside the grammar" 1 ""
 rm -f "$LG_COMMON/himmel/escaped.json"
 
-# ── the base branch ──────────────────────────────────────────────────────────
 echo "TEST: local-git takes the repo's own default branch as the base"
 LGM="$SANDBOX/lgm"
 git init -q -b master "$LGM"
@@ -313,16 +285,12 @@ expect bitbucket "checks of a truncated list" 1 ""
 run bitbucket forge_checks 99
 expect bitbucket "checks of an unknown PR" 1 ""
 
-# ── bitbucket refuses a response it cannot read ──────────────────────────────
 echo "TEST: bitbucket change_view refuses malformed or empty JSON"
 run bitbucket forge_change_view 43
 expect bitbucket "change_view of a non-JSON response" 1 ""
 run bitbucket forge_change_view 44
 expect bitbucket "change_view of a null response" 1 ""
 
-# ── the adapter ledger ───────────────────────────────────────────────────────
-# Every public verb, every backend: exactly one ledger line naming that verb
-# and forge, whatever the verb's rc.
 echo "TEST: adapter ledger — one line per verb call"
 VERBS="auth_status repo_nwo default_branch user_slug pr_find_open pr_create pr_set_body pr_mergeable pr_merge pr_has_merged issue_create change_id change_view change_open checks repo_id"
 for f in github bitbucket local-git none; do

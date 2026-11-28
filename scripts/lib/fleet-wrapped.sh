@@ -44,13 +44,6 @@ fleet_doc_for_pid() {
   return 1
 }
 
-# fleet_doc_for_name <name> — glob fallback used only when
-# fleet_doc_for_pid fails. Searches the handover root (handover-path.sh's
-# handover_root, or $FLEET_HANDOVER_ROOT_OVERRIDE for tests) for exactly
-# one *.md file whose basename contains <name>. Prints the path (rc 0) on
-# exactly one hit; rc 1 on zero or on more than one (ambiguous — fail
-# toward counting the process rather than guessing which doc is its own).
-#
 fleet_doc_for_name() {
   local _fdn_name="$1" _fdn_root _fdn_hits _fdn_n
   if [ -n "${FLEET_HANDOVER_ROOT_OVERRIDE:-}" ]; then
@@ -67,13 +60,6 @@ fleet_doc_for_name() {
   printf '%s\n' "$_fdn_hits"
 }
 
-# fleet_doc_last_status <doc> — prints the status token (WRAPPED, READY,
-# ...) of the LAST `## Results` bullet in <doc> that carries one, matching
-# the same marker vocabulary chief-kit/fleet.mjs's STATUS_RE reads.
-# Empty output (still rc 0) when no bullet carries a recognized marker.
-# Confined to text AFTER the first `## Results` heading, so an example
-# bullet in the brief/contract prose above it (which can legitimately show
-# the marker vocabulary) is never mistaken for a real status line.
 fleet_doc_last_status() {
   awk '/^## Results/{f=1} f' "$1" 2>/dev/null \
     | grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE)([^A-Za-z0-9_]|$)' \
@@ -81,11 +67,6 @@ fleet_doc_last_status() {
     | sed -E 's/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE).*/\3/'
 }
 
-# fleet_lock_slug_for_root <doc> <root> — prints the queue-lock slug <doc>
-# would get under <root>, exactly as scripts/handover/queue-lock.sh's own
-# _ql_slug_for_root computes it: strip ".md", relativize against <root> when
-# <doc> falls under it, fold "/" to "__", then fold every remaining
-# non-[A-Za-z0-9_-] character to "-".
 fleet_lock_slug_for_root() {
   local _fls_p="${1%.md}" _fls_root="${2:-}"
   case "$_fls_p" in
@@ -95,12 +76,6 @@ fleet_lock_slug_for_root() {
   printf '%s' "$_fls_p" | tr -c 'A-Za-z0-9_-' '-'
 }
 
-# fleet_lock_dir_for_doc <doc> — prints the canonical queue-lock directory
-# for <doc> (rc 0) under the first root <doc> resolves under, out of
-# $HANDOVER_DIR and handover-path.sh's handover_root (or
-# $FLEET_HANDOVER_ROOT_OVERRIDE alone, for tests) — the same two roots
-# fleet_doc_for_name already searches. rc 1 when <doc> falls under neither.
-#
 fleet_lock_dir_for_doc() {
   local _fld_doc="$1" _fld_root _fld_slug
   if [ -n "${FLEET_HANDOVER_ROOT_OVERRIDE:-}" ]; then
@@ -124,10 +99,6 @@ fleet_lock_dir_for_doc() {
   return 1
 }
 
-# fleet_process_is_wrapped_and_free <pid> <name> — rc 0 (EXCLUDE: wrapped
-# and lock-free) or rc 1 (COUNT: everything else, including a failed or
-# ambiguous doc/lock lookup). Read-only: no exec, just file/directory
-# reads.
 fleet_process_is_wrapped_and_free() {
   local _fpw_pid="$1" _fpw_name="$2" _fpw_doc _fpw_lockdir _fpw_status
   _fpw_doc="$(fleet_doc_for_pid "$_fpw_pid")" || _fpw_doc="$(fleet_doc_for_name "$_fpw_name")" || return 1

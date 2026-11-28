@@ -32,7 +32,6 @@ host_mode_of() {
     stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
 }
 
-# _host_caps_scratch: print a fresh scratch dir the caller must rm -rf.
 _host_caps_scratch() {
     # prim-ok: sourced by suites that stub PATH (chmod, ln) to model Git Bash, so it must not source a lib; the host-caps. prefix names the leak
     mktemp -d "${TMPDIR:-/tmp}/host-caps.XXXXXX" 2>/dev/null
@@ -47,8 +46,6 @@ host_modes_stick() {
         [ "$(host_mode_of "$d/f")" = "$m" ] || { rc=1; break; }
     done
     chmod 700 "$d/f" 2>/dev/null || :
-    # The directory half: `mkdir -m 700 -p` twice (create, then re-secure the
-    # existing dir).
     # shellcheck disable=SC2174 # "$d/dir" is the deepest (only) component
     mkdir -m 700 -p "$d/dir" 2>/dev/null && mkdir -m 700 -p "$d/dir" 2>/dev/null \
         && [ "$(host_mode_of "$d/dir")" = 700 ] || rc=1
@@ -100,7 +97,6 @@ host_isolated_bash_boots() {
     local d b rc=0
     d=$(_host_caps_scratch) || return 1
     b=$(command -v bash) || { rm -rf "$d"; return 1; }
-    # the same ln-then-copy order hermetic-path.sh's link_hermetic_tool uses
     ln -s "$b" "$d/bash" 2>/dev/null || cp "$b" "$d/bash" 2>/dev/null || rc=1
     [ "$rc" -eq 0 ] && { env PATH="$d" "$d/bash" -c ':' >/dev/null 2>&1 || rc=1; }
     rm -rf "$d"

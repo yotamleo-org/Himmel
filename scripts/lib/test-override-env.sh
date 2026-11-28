@@ -22,7 +22,6 @@ LIB_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$LIB_DIR/../.." && pwd)"
 LIB="$LIB_DIR/override-env.sh"
 
-# The five vars a chief worker leaks plus the kill switch.
 LEAKED="INLINE_IMPL_OK HIMMEL_CONSOLE_LEG CLAUDE_CODE_CHILD_SESSION HIMMEL_HOOK_INTEGRITY_BYPASS_OK IMPL_GUARD_OK IMPL_GUARD_DISABLE WORKER_SESSION_CONTEXT_HANDOFF_OK"
 
 echo "== Case 1: lib present, defines the API =="
@@ -73,8 +72,6 @@ else
 fi
 
 echo "== Case 4: drift gate -- no undeclared *_OK read in hooks/guardrails/lib =="
-# Every tracked, non-test script on the hook / guardrail / pre-commit / pre-push
-# side. `git ls-files` (not find) so an untracked scratch file cannot mask it.
 scan_files=$(git -C "$REPO" ls-files -- scripts/hooks scripts/guardrails scripts/lib marketplace/plugins/himmel-ops/hooks \
   | grep -vE '(^|/)test-[^/]*$|\.test\.[a-z]+$|fixture' || true)
 if [ -z "$scan_files" ]; then
@@ -111,7 +108,6 @@ else
   else
     fail "drift control wrong: clean=[$clean5] drifted=[$drift5]"
   fi
-  # JS shape: process.env.NAME_OK
   printf 'if (process.env.JS_NEW_OK) process.exit(0);\n' > "$sb5/hook-drifted.js"
   jsout=$(override_env_undeclared "$sb5/hook-drifted.js")
   if [ "$jsout" = "JS_NEW_OK" ]; then
@@ -119,7 +115,6 @@ else
   else
     fail "JS env read not caught: [$jsout]"
   fi
-  # JS bracket shapes: process.env["NAME_OK"] / process.env['NAME_OK']
   printf 'if (process.env["JS_BRACKET_OK"]) process.exit(0);\n' > "$sb5/hook-bracket-dq.js"
   printf "if (process.env['JS_BRACKET_SQ_OK']) process.exit(0);\n" > "$sb5/hook-bracket-sq.js"
   dqout=$(override_env_undeclared "$sb5/hook-bracket-dq.js")
@@ -134,7 +129,6 @@ else
   else
     fail "single-quoted bracket read not caught: [$sqout]"
   fi
-  # Whitespace inside the brackets is still a literal read.
   printf 'if (process.env[ "JS_SPACED_OK" ]) process.exit(0);\n' > "$sb5/hook-bracket-ws.js"
   wsout=$(override_env_undeclared "$sb5/hook-bracket-ws.js")
   if [ "$wsout" = "JS_SPACED_OK" ]; then
@@ -142,7 +136,6 @@ else
   else
     fail "padded bracket read not caught: [$wsout]"
   fi
-  # A name that merely STARTS with an _OK token inside the quotes is a different variable.
   printf 'const v = process.env["FEATURE_OK-extra"];\n' > "$sb5/hook-bracket-ext.js"
   extout=$(override_env_undeclared "$sb5/hook-bracket-ext.js")
   if [ -z "$extout" ]; then
@@ -150,7 +143,6 @@ else
   else
     fail "bracket read with a trailing suffix wrongly reported: [$extout]"
   fi
-  # A concatenated key is a different (computed) name, and an unclosed bracket is not a read.
   printf 'const v = process.env["FEATURE_OK" + "-extra"];\n' > "$sb5/hook-bracket-cat.js"
   printf 'const v = process.env["UNCLOSED_OK"\n' > "$sb5/hook-bracket-open.js"
   catout=$(override_env_undeclared "$sb5/hook-bracket-cat.js")
@@ -160,7 +152,6 @@ else
   else
     fail "computed/unclosed bracket key wrongly reported: cat=[$catout] open=[$openout]"
   fi
-  # A padded close bracket is still a literal read.
   printf 'if (process.env[ "JS_PADCLOSE_OK" ]) process.exit(0);\n' > "$sb5/hook-bracket-pad2.js"
   pad2out=$(override_env_undeclared "$sb5/hook-bracket-pad2.js")
   if [ "$pad2out" = "JS_PADCLOSE_OK" ]; then
@@ -168,7 +159,6 @@ else
   else
     fail "padded close bracket read not caught: [$pad2out]"
   fi
-  # Control: a dynamic read names no literal variable, so nothing to report.
   printf 'const v = process.env[name];\n' > "$sb5/hook-bracket-dyn.js"
   dynout=$(override_env_undeclared "$sb5/hook-bracket-dyn.js")
   if [ -z "$dynout" ]; then
@@ -243,9 +233,6 @@ else
   fail "bypass-flags.json has no BWIMC_ENGINE entry naming block-write-into-main-checkout.sh"
 fi
 
-# Names a chief-spawned worker's shell exports (compgen -e in a live worker, 10-23).
-# None is set on a CI runner, which is why a suite that reads one passes in CI
-# and behaves differently from a worker or chief shell.
 SESSION_LEAKED="CLAUDECODE CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_EXECPATH
 CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN CLAUDE_CODE_SESSION_ID CLAUDE_EFFORT
 CLAUDE_HUD_ALLOW_EXTRA_CMD CLAUDE_PID CODEX_GITHUB_PERSONAL_ACCESS_TOKEN GITHUB_PERSONAL_ACCESS_TOKEN
@@ -254,7 +241,6 @@ HIMMEL_WORKER_SESSION_AUTOCOMPACT HIMMEL_WORKER_SESSION_PROFILE HIMMEL_RECONCILE
 HIMMEL_WHERE_ARE_WE HIMMEL_WORKER_SESSION_PROFILE WORKER_SESSION_EFFORT WORKER_SESSION_PROFILE_PREFACE WORKER_SESSION_ID
 LUNA_VAULT_PATH USER_SLUG WORKER_SESSION_ID ANTHROPIC_API_KEY ANTHROPIC_BASE_URL OPENROUTER_API_KEY
 CADENCE_USAGE_MAX_PCT CLAUDEX_LANE"
-# Set by CI workflows or by the runner itself; the scrub must leave them alone.
 SESSION_KEPT="JIRA_PROJECT_KEY CLAUDE_CLI_VERSION CLAUDE_CONFIG_DIR HIMMEL_SUITE_LOCK_HELD
 HIMMEL_TEST_FIXTURE HIMMEL_GIT_TEST_ENV_PERF HIMMEL_REQUIRE_SHFMT HIMMEL_VM_RUNNER
 HIMMEL_CI_RUNNER_IMAGE HIMMEL_CONSOLE_WORKDIR HIMMEL_INBOX_DIR HIMMEL_RUNTIME_PREFLIGHT SUITE_SHARD"
@@ -280,8 +266,6 @@ sb10=$(mktemp -d "${TMPDIR:-/tmp}/override-env-c10.XXXXXX") || sb10=""
 if [ -z "$sb10" ]; then
   fail "10: mktemp failed"
 else
-  # The suite prints every harness-namespace name it inherits, less the ones CI
-  # or the runner set (kept by the scrub, and present in whichever shell runs this).
   cat > "$sb10/test-env-view.sh" <<'SHEOF'
 #!/usr/bin/env bash
 compgen -e | grep -E '^(CLAUDE|HIMMEL|LEG|WORKER|WORKER_SESSION|HEADED_ARM|LUNA|USER_SLUG|ANTHROPIC|OPENROUTER|CADENCE|CLAUDEX)|_PERSONAL_ACCESS_TOKEN$|_API_KEY$' \

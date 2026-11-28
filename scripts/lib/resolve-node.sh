@@ -23,18 +23,11 @@
 #   RESOLVE_NODE_NVM_ROOT    override the nvm versions root (default ~/.nvm/versions/node).
 
 resolve_node() {
-    # 1) PATH — respect the operator's chosen node before fallback locations.
     if command -v node >/dev/null 2>&1; then
         command -v node
         return 0
     fi
 
-    # 2) Well-known absolute locations (macOS homebrew, Linux),
-    #    a PATH fallback — these are generic
-    #    system paths, not an operator's explicit version choice, so they stay
-    #    behind PATH. The test seam replaces this list wholesale so cases stay
-    #    hermetic; `_rn_dirs` is walked with IFS=:, so a bare colon in the path
-    #    would split it in half.
     if [ "${RESOLVE_NODE_PROBE_DIRS+set}" = set ]; then
         _rn_dirs="$RESOLVE_NODE_PROBE_DIRS"
     else
@@ -48,17 +41,12 @@ resolve_node() {
     done
     IFS="$_rn_save_ifs"
 
-    # 3) nvm — newest installed version. sort -V (NOT lexical: "v8" > "v20"
-    #    lexically would pick an EOL node that can't run modern ESM).
     _rn_nvm_root="${RESOLVE_NODE_NVM_ROOT:-${HOME:-}/.nvm/versions/node}"
     if [ -d "$_rn_nvm_root" ]; then
-        # printf-on-glob (not `ls`) so SC2012 stays quiet; a non-matching glob
-        # stays literal and fails the -x test below, so no false hit.
         _rn_newest="$(printf '%s\n' "$_rn_nvm_root"/*/bin/node | sort -V | tail -1)"
         if [ -n "$_rn_newest" ] && [ -x "$_rn_newest" ]; then printf '%s\n' "$_rn_newest"; return 0; fi
     fi
 
-    # 4) fnm — newest installed version (its layout: <dir>/node-versions/*/installation/bin/node).
     _rn_fnm_root="${FNM_DIR:-${HOME:-}/.local/share/fnm}"
     if [ -d "$_rn_fnm_root/node-versions" ]; then
         _rn_fnm_newest="$(printf '%s\n' "$_rn_fnm_root"/node-versions/*/installation/bin/node | sort -V | tail -1)"

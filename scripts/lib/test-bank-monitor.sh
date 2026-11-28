@@ -34,11 +34,6 @@ export USAGE_MONITOR_STATE_FILE="$W/state"
 export BANK_STUB_ROW_FILE="$W/codex-row"
 export REPO="$W/repo"
 
-# every fixture below stamps the matching current-session account
-# hash so the new usage_cache_account_mismatch() check in usage-monitor.sh
-# stays out of the way of the pre-existing rate/state coverage below — this
-# suite is about sampling math, not identity. A dedicated account-mismatch
-# case is added separately, at the end.
 export HOME="$W/home"; mkdir -p "$HOME"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-bank-monitor-test"}}' > "$HOME/.claude.json"
 # shellcheck source=usage-cache-identity.sh
@@ -101,7 +96,6 @@ sample 10 20
 out="$(run_at 1000 12:00)"
 case "$out" in *'codex=5hnone/wk6'*) pass 'a weekly-only codex row reads as no 5h limit' ;; *) fail "weekly-only codex row (out='$out')" ;; esac
 
-# Unchanged cache polls must preserve the measured rate, even past ring expiry.
 printf '%s\n' 'claudex funded measured 5h used=10% free=90%; weekly used=20% free=80%' > "$W/codex-row"
 export USAGE_MONITOR_STATE_FILE="$W/stale-state"
 sample 10 20
@@ -124,7 +118,6 @@ check 'refreshed cache resumes sampling and clears stale' \
   'BANK 13:45 rate five_hour=+0.0/h seven_day=+0.0/h ttc=?h state=headroom five_hour_ttc=?h seven_day_ttc=?h codex=5h10/wk20 seven_day_reset_in=? unspent_at_reset=? five_hour_reset_in=?' "$out"
 check 'resumed sampling ages out old measurements' 1 "$(wc -l < "$USAGE_MONITOR_STATE_FILE.samples" | tr -d '[:space:]')"
 
-# Only the resetting window loses history; the other keeps its full baseline.
 export USAGE_MONITOR_STATE_FILE="$W/five-reset-state"
 sample 60 20
 run_at 1000 12:00 >/dev/null
@@ -151,7 +144,6 @@ out="$(run_at 2800 12:30)"
 check 'weekly reset retains five-hour rate and projection' \
   'BANK 12:30 rate five_hour=+20.0/h seven_day=+0.0/h ttc=4.0h state=headroom five_hour_ttc=4.0h seven_day_ttc=?h codex=5h10/wk20 seven_day_reset_in=? unspent_at_reset=? five_hour_reset_in=?' "$out"
 
-# oauth_checked_at may stay fixed while the stdin producer refreshes rates.
 export USAGE_MONITOR_STATE_FILE="$W/oauth-state"
 sample 10 20
 printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"oauth_checked_at":1000,"account":"%s"}\n' "$ACCT" > "$USAGE_MONITOR_CACHE_FILE"
@@ -176,16 +168,14 @@ printf '%s' '{"oauthAccount":{"accountUuid":"uuid-bank-monitor-test"}}' > "$HOME
 check 'an account-mismatched cache is silent (same as a missing cache), never fatal' '' "$out"
 check 'an account-mismatched cache exits 0' 0 "$rc"
 
-# seven_day_reset_in / unspent_at_reset. Rate +10/h (20 -> 25 over
-# 30 min); reset epochs 10000 = 1970-01-01T02:46:40Z (2.0h out), 38800 = 10:46:40Z.
 printf '%s\n' 'claudex funded measured 5h used=10% free=90%; weekly used=20% free=80%' > "$W/codex-row"
-sample_reset() { # <five> <seven> <resets_at json>
+sample_reset() {
     sample_revision=$((sample_revision + 1))
     printf '{"five_hour":{"utilization":%s},"seven_day":{"utilization":%s,"resets_at":%s},"account":"%s"}\n' "$1" "$2" "$3" "$ACCT" > "$USAGE_MONITOR_CACHE_FILE"
     touch -t "202001010000.$(printf '%02d' "$sample_revision")" "$USAGE_MONITOR_CACHE_FILE"
 }
 tail_fields() { printf '%s\n' "$1" | sed 's/.* seven_day_reset_in=/seven_day_reset_in=/'; }
-seed_series() { # <state name> <resets_at json>
+seed_series() {
     export USAGE_MONITOR_STATE_FILE="$W/$1"
     sample 10 20
     run_at 1000 12:00 >/dev/null
@@ -222,8 +212,6 @@ sample_reset 20 25 '"1970-01-01T02:46:40Z"'
 out="$(run_at 2800 12:30)"
 check 'an unknown rate (first sample) reads ?' 'seven_day_reset_in=? unspent_at_reset=? five_hour_reset_in=?' "$(tail_fields "$out")"
 
-# --spare is READ-ONLY: it prints just the two fields and never touches the
-# sample ring or the emission state, so a later normal run is unaffected.
 seed_series spare-mode '"1970-01-01T02:46:40Z"'
 rm -f "$USAGE_MONITOR_STATE_FILE"
 ring_before="$(cat "$USAGE_MONITOR_STATE_FILE.samples")"
@@ -240,8 +228,6 @@ out="$(BANK_NOW_EPOCH=2800 BANK_NOW_HM=12:30 bash "$SUT" --spare)"
 check '--spare with no ring reads ?' 'seven_day_reset_in=? unspent_at_reset=? five_hour_reset_in=?' "$out"
 check '--spare with no ring creates no ring' 'no' "$([ -e "$USAGE_MONITOR_STATE_FILE.samples" ] && echo yes || echo no)"
 
-# Alternating --spare and normal runs over 20 -> 21 -> 90 -> 91: --spare must
-# never make the next normal run read state=stale and swallow WEEKLY-CEILING.
 export USAGE_MONITOR_STATE_FILE="$W/spare-alt"
 sample_reset 10 20 'null'
 run_at 1000 12:00 >/dev/null
@@ -259,15 +245,13 @@ BANK_NOW_EPOCH=1900 BANK_NOW_HM=12:15 bash "$SUT" --spare >/dev/null
 out="$(run_at 1900 12:15)"
 check 'alternating series: WEEKLY-CEILING at 91 is unchanged and silent' '' "$out"
 
-# five_hour_reset_in, parsed like the seven-day field. Now is 2800s;
-# 10000 = 1970-01-01T02:46:40Z, so 2.0h out.
-sample_five() { # <five resets_at json>
+sample_five() {
     sample_revision=$((sample_revision + 1))
     printf '{"five_hour":{"utilization":20,"resets_at":%s},"seven_day":{"utilization":25,"resets_at":null},"account":"%s"}\n' "$1" "$ACCT" > "$USAGE_MONITOR_CACHE_FILE"
     touch -t "202001010000.$(printf '%02d' "$sample_revision")" "$USAGE_MONITOR_CACHE_FILE"
 }
 five_tail() { printf '%s\n' "$1" | sed 's/.* five_hour_reset_in=/five_hour_reset_in=/'; }
-five_series() { # <state name> <resets_at json>
+five_series() {
     export USAGE_MONITOR_STATE_FILE="$W/$1"
     sample 10 20
     run_at 1000 12:00 >/dev/null
@@ -291,7 +275,6 @@ check 'five_hour_reset_in: --spare carries the field' 'five_hour_reset_in=2.0h' 
 check 'five_hour_reset_in: --spare stays read-only (no state)' 'no' "$([ -e "$USAGE_MONITOR_STATE_FILE" ] && echo yes || echo no)"
 check 'five_hour_reset_in: --spare leaves the ring byte-identical' "$ring_before" "$(cat "$USAGE_MONITOR_STATE_FILE.samples")"
 
-# the USAGE_MONITOR_* names decide the cache, state and samples files; the retired state-file variable is ignored
 export BANK_STATE_FILE="$W/alias-old-state" # old-term-ok
 sample 10 20
 mv "$USAGE_MONITOR_CACHE_FILE" "$W/alias-cache.json"

@@ -15,9 +15,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# A realistic "node not on PATH" still needs coreutils — but on apt-node
-# systems node LIVES in the coreutils dir (/usr/bin), so use
-# a curated symlink dir carrying only the tools these cases need.
 UTILS_ROOT="$(mktemp -d)"
 trap 'rm -rf "$UTILS_ROOT"' EXIT
 UTILS_DIR="$UTILS_ROOT/utils"
@@ -26,9 +23,7 @@ for _t in sort tail; do
     _p="$(command -v "$_t" 2>/dev/null)" && ln -s "$_p" "$UTILS_DIR/$_t" 2>/dev/null
 done
 
-# A fake node binary (executable, content irrelevant — resolve_node only checks -x).
 make_fake_node() {
-    # $1 = dir, $2 = optional basename (default node)
     local dir="$1" name="${2:-node}"
     mkdir -p "$dir"
     printf '#!/bin/sh\necho fake\n' > "$dir/$name"
@@ -53,7 +48,6 @@ if [ "${1:-}" = --posix-defaults-only ]; then
 fi
 
 echo "== resolve_node: real node on PATH =="
-# This box may or may not have node on PATH; only assert when it does.
 if command -v node >/dev/null 2>&1; then
     out="$(resolve_node)"; rc=$?
     if [ "$rc" -eq 0 ] && [ -n "$out" ]; then pass "PATH node -> '$out' rc0"; else fail "PATH node -> rc=$rc out='$out'"; fi
@@ -74,8 +68,6 @@ if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "node.exe is not a POSIX candidat
 rm -rf "$tmp"
 
 echo "== resolve_node: a generic OTHER absolute location does NOT beat a chosen PATH node (codex CR round on HIMMEL-2077) =="
-# Generic locations (/usr/bin, homebrew, ...) stay behind an operator's
-# deliberately chosen PATH entry (a version manager or asdf shim).
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/resolve-node-test.XXXXXX")"
 make_fake_node "$tmp/chosen-on-path"
 make_fake_node "$tmp/generic-other-location"
@@ -103,11 +95,6 @@ if [ "$rc" -eq 0 ] && [ "$out" = "$nvm/v20.5.0/bin/node" ]; then pass "nvm newes
 rm -rf "$tmp"
 
 echo "== resolve_node: POSIX-safe scoping, no \`local\` (HIMMEL-3182 slice 3) =="
-# run-node.sh sources resolve-node.sh under whatever `sh` the hook shell has;
-# ksh93 `sh` has no `local`. dash is the only POSIX shell we can assume is
-# installed and it DOES implement `local`, so a dash run proves nothing here:
-# the guard is (1) a static check of both shipped copies and (2) a run with the
-# builtin shadowed by a no-op, i.e. a shell that cannot declare function locals.
 PLUGIN_LIB="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/resolve-node.sh"
 for _f in "$LIB" "$PLUGIN_LIB"; do
     _hits="$(grep -nE '(^|[[:space:];&|(])local([[:space:]]|$)' "$_f" | grep -vE '^[0-9]+:[[:space:]]*#')"
@@ -141,8 +128,6 @@ out="$(
 if [ "$rc" -eq 1 ] && [ -z "$out" ]; then pass "no node -> rc1 empty with the \`local\` builtin unavailable"; else fail "no-\`local\` shell, no node: rc=$rc out='$out'"; fi
 rm -rf "$tmp"
 
-# The unprefixed names the function used to `local`-ise must survive a
-# same-shell (non-subshell) call: with no `local`, scoping is the _rn_ prefix.
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/resolve-node-test.XXXXXX")"; make_fake_node "$tmp/probe"
 d=keep-d; dirs=keep-dirs; newest=keep-newest; save_ifs=keep-ifs; nvm_root=keep-root; fnm_root=keep-fnm; fnm_newest=keep-fn
 PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="$tmp/probe" RESOLVE_NODE_NVM_ROOT="$tmp/none" FNM_DIR="$tmp/none" resolve_node >/dev/null

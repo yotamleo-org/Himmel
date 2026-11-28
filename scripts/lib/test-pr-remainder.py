@@ -73,7 +73,6 @@ class Remainders(unittest.TestCase):
                 answer = pr_remainder_units('## Ticket coverage\n' + mark + ' run the live proof: owed -> proof by 2026-11-20\n')
                 self.assertEqual((answer['kind'], answer['handed']), ('owed', ['proof', '2026-11-20']))
                 self.assertTrue(answer['nowrite'])
-        # a marker is stripped once: a number that belongs to the text stays
         answer = pr_remainder_units('## Ticket coverage\n- 2. sign the spec: owed -> chief by 2026-11-20\n')
         self.assertEqual(answer['chief_invalid'], ['2. sign the spec: owed -> chief by 2026-11-20'])
 
