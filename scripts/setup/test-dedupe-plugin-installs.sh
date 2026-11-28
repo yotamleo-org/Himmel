@@ -124,21 +124,32 @@ if [ "${#baks[@]}" = 1 ] && [ -f "${baks[0]}" ] && [ "$(cksum < "${baks[0]}")" =
 NAME="gone-path --apply still uninstalls the existing-path entry through claude from its own path"
 if [ "$(cat "$T/log")" = "$T/wt-a|plugin uninstall $ATL --scope local --keep-data" ]; then _pass "$NAME"; else _fail "$NAME" "log=[$(cat "$T/log")]"; fi
 
-mkdir -p "$T/locked"
-chmod 000 "$T/locked"
+mkdir -p "$T/locked/inner" || exit 2
+ln -s "$T/locked/inner" "$T/lnk" || exit 2
+chmod 000 "$T/locked" || exit 2
 cat > "$T/list3.json" <<EOF
-[{"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/locked/proj"}]
+[
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/locked/proj"},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/lnk/proj"}
+]
 EOF
 cat > "$T/ip3.json" <<EOF
-{"version":2,"plugins":{"$ATL":[{"scope":"project","projectPath":"$T/locked/proj","installPath":"$T/cache/atl"}]}}
+{"version":2,"plugins":{"$ATL":[
+ {"scope":"project","projectPath":"$T/locked/proj","installPath":"$T/cache/atl"},
+ {"scope":"project","projectPath":"$T/lnk/proj","installPath":"$T/cache/atl"}]}}
 EOF
 sum3="$(cksum < "$T/ip3.json")"
 if [ -x "$T/locked" ]; then
     echo "SKIP  an unreachable projectPath is never pruned (this user can search a mode-000 directory)"
 else
-    out="$(STUB_LIST="$T/list3.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip3.json" bash "$DEDUPE" --apply 2>&1)"
-    NAME="--apply never prunes an entry whose projectPath sits under a directory it cannot search"
-    if [ "$(cksum < "$T/ip3.json")" = "$sum3" ] && [[ "$out" != *pruned* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out] file=[$(cat "$T/ip3.json")]"; fi
+    out="$(STUB_LIST="$T/list3.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip3.json" bash "$DEDUPE" 2>&1)"
+    NAME="dry run does not list an unreachable projectPath as removable"
+    if [[ "$out" == *"would skip (unreachable)  project $T/locked/proj"* && "$out" == *"would skip (unreachable)  project $T/lnk/proj"* \
+       && "$out" != *"would remove"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+    out="$(STUB_LIST="$T/list3.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip3.json" bash "$DEDUPE" --apply 2>&1)"; rc=$?
+    NAME="--apply never prunes an entry under a directory it cannot search, directly or through a symlink, and exits 1 for each"
+    if [ "$(cksum < "$T/ip3.json")" = "$sum3" ] && [[ "$out" != *pruned* ]] && [ "$rc" -eq 1 ] \
+       && [[ "$out" == *"FAIL  project $T/locked/proj"* && "$out" == *"FAIL  project $T/lnk/proj"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ip3.json")]"; fi
 fi
 chmod 700 "$T/locked"
 

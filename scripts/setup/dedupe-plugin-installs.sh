@@ -49,6 +49,7 @@ path_gone() {
     p="$(dirname "$p")"
     while [ "$p" != "/" ] && [ "$p" != "." ]; do
         if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        if [ -L "$p" ]; then return 1; fi
         p="$(dirname "$p")"
     done
     return 0
@@ -78,6 +79,8 @@ while IFS=$'\t' read -r scope ppath; do
             else
                 printf 'would skip (stale)  %-7s %s\n' "$scope" "$ppath"; stale=$((stale + 1))
             fi
+        elif [ -n "$ppath" ] && [ ! -d "$ppath" ]; then
+            printf 'would skip (unreachable)  %-7s %s\n' "$scope" "$ppath"
         else
             printf 'would remove  %-7s %s\n' "$scope" "${ppath:-(no projectPath)}"
         fi
