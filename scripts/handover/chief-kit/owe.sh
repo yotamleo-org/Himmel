@@ -130,7 +130,7 @@ not_a_commit() {
     return 0
 }
 refuse_not_a_commit() {
-    echo "owe: '$1' looks like a commit id but is no commit in this checkout; pass the real sha (git log), a ticket key or a decision id" >&2
+    echo "owe: '$1' looks like a commit id but is no commit in this checkout (or the prefix matches more than one object: use a longer one); pass the real sha (git log), a ticket key or a decision id" >&2
     exit 2
 }
 # Keep the existing append/flock protocol; acknowledge only durable rows, including

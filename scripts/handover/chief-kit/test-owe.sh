@@ -320,8 +320,8 @@ check "11774 control: the close row carries the real sha" "$(tail -n 1 "$SF" | j
 bash "$OWE" close --bucket "$S" --id o1 --key HIMMEL-9525 >/dev/null 2>&1; rc=$?
 check "11774 control: a ticket key is not checked as a commit" "$rc" "0"
 bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'short sha' >/dev/null
-bash "$OWE" close --bucket "$S" --id o3 --key "$(printf '%s' "$SHA" | cut -c1-7)" >/dev/null 2>&1; rc=$?
-check "11774 control: a 7-character prefix of a real commit still closes" "$rc" "0"
+bash "$OWE" close --bucket "$S" --id o3 --key "$(printf '%s' "$SHA" | cut -c1-12)" >/dev/null 2>&1; rc=$?
+check "11774 control: a 12-character prefix of a real commit still closes" "$rc" "0"
 bash "$OWE" add --bucket "$S" --chief Z --kind step --text 'upper sha' >/dev/null
 bash "$OWE" close --bucket "$S" --id o4 --key "$(printf '%s' "$SHA" | tr 'a-f' 'A-F')" >/dev/null 2>&1; rc=$?
 check "11774 control: an upper-case real commit id still closes" "$rc" "0"
