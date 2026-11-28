@@ -1,7 +1,4 @@
 # shellcheck shell=bash
-# scripts/lib/go-head-nogo.sh - the one rule for a judge NO-GO at the head a GO is for. Sourced
-# after scripts/lib/go-gate.sh, whose go_pr_qids, go_real_go_time and go_nogo_after it calls.
-# go.sh reads it before it signs a GO; merge-on-green.sh reads it before it merges on one.
 
 # go_head_nogo <verdicts-dir> <pr> <anchor> <head> <scope> - rc 0 when no judge NO-GO for <pr>
 # holds <head>: go_nogo_after (a NO-GO at <head> or a descendant of it), with the cutoff the
