@@ -33,7 +33,10 @@ verdict=$1; read_file=$2; quoted=$3
 notice_check() {
   awk '
     {
+      if ($0 ~ /^[ \t]*```/) { fence = !fence; next }
+      if (fence) next
       line = $0
+      gsub(/`[^`]*`/, "", line)
       while (line != "") {
         op = index(line, "<task-notification>")
         cl = index(line, "</task-notification>")
