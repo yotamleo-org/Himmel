@@ -15,6 +15,7 @@ import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { loadTrust } from './cloud-route.mjs';
+import { gitClean } from './git-clean.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,7 @@ export function loadTable(path = TABLE_PATH) {
 }
 
 const present = (v) => v !== undefined && v !== null && v !== '';
+const own = (object, key) => (object && typeof key === 'string' && Object.hasOwn(object, key) ? object[key] : undefined);
 
 export function aliasOfModel(table, model) {
   const given = String(model ?? '').toLowerCase().replace(/\[[^\]]*\]$/, '');
@@ -103,7 +105,7 @@ function validTierPointer(table, pointer) {
 
 function openAuthority(table, snapshot, row, step) {
   const kind = step?.authority;
-  const spec = table.authority_kinds[kind];
+  const spec = own(table.authority_kinds, kind);
   if (!spec) return { ok: false, next: `unknown authority ${JSON.stringify(kind)}; the kinds are ${Object.keys(table.authority_kinds).join(', ')}` };
   const key = `${kind}:${step.pointer}`;
   switch (spec.opens) {
@@ -198,7 +200,7 @@ export function decide(table, snapshot, ask) {
     return refuse('kind-mismatch', `the stated kind ${ask.stated_kind} differs from the computed kind ${ask.kind}; the computed kind routes`);
   }
   if (present(ask.agent_type)) {
-    const mapped = table.agent_types?.[ask.agent_type];
+    const mapped = own(table.agent_types, ask.agent_type);
     if (mapped && mapped !== ask.kind) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
   }
 
@@ -215,7 +217,7 @@ export function decide(table, snapshot, ask) {
   if (base.requires_authority) {
     if (!step?.authority) return refuse('no-authority', `kind ${ask.kind} needs an authority the router can open (${Object.keys(table.authority_kinds).join(', ')})`, base.id);
     const needs = fieldOf(base, 'authority');
-    const allowed = AUTHORITY_POLICIES[needs];
+    const allowed = own(AUTHORITY_POLICIES, needs);
     if (!allowed) return refuse('no-authority', `row ${base.id} names the authority policy ${JSON.stringify(needs)}, which the router does not know`, base.id);
     if (!allowed.includes(step.authority)) return refuse('no-authority', `row ${base.id} takes ${allowed.join(' or ')} as its authority, not ${step.authority}`, base.id);
     const op = openAuthority(table, snapshot, base, step);
@@ -291,6 +293,19 @@ export function decide(table, snapshot, ask) {
 const RETURN_NOTE = /^- \d\d:\d\d (BLOCKED|HALTED|FINDING)\b.*\breturn(ed)?\b/im;
 const CHECK_FAIL = /^(ERR\b|FAIL\b|not ok\b)/m;
 
+let originSlug;
+
+function thisRepo() {
+  if (originSlug === undefined) {
+    try {
+      originSlug = gitClean(['-C', REPO_ROOT, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8' }).trim().replace(/\.git$/, '').split(/[/:]/).slice(-2).join('/');
+    } catch {
+      originSlug = null;
+    }
+  }
+  return originSlug;
+}
+
 function hasToken(name, token) {
   const escaped = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^A-Za-z0-9])${escaped}([^A-Za-z0-9]|$)`).test(name);
@@ -302,8 +317,8 @@ function openEvidence(ask, pointer) {
   try { text = readFileSync(pointer, 'utf8'); } catch { return { open: false, why: 'the pointer cannot be read' }; }
   if (/^# VERDICT /m.test(text)) {
     if (!/^\*\*NO-GO\*\* for head /m.test(text)) return { open: false, why: 'the verdict does not refuse' };
-    const repo = text.match(/^repo: (\S+)$/m)?.[1];
-    if (repo && repo !== ask.repo) return { open: false, why: `the verdict is for repository ${repo}` };
+    const repo = text.match(/^repo: (\S+)$/m)?.[1] ?? thisRepo();
+    if (repo !== (ask.repo ?? thisRepo())) return { open: false, why: `the verdict is for repository ${repo}` };
     const pr = text.match(/^pr: (\d+)$/m)?.[1];
     if (!present(ask.pr) || pr !== String(ask.pr)) return { open: false, why: `the verdict is for PR ${pr ?? 'none'}, not this ticket's PR` };
     return { open: true, evidence: 'verdict' };
@@ -498,7 +513,7 @@ function verifyHelper(table, flags) {
   const kind = parsed?.kind ?? (flags['agent-type'] ? table.agent_types?.[flags['agent-type']] : null);
   if (!kind) return null;
   const ask = { ...parsed, kind, caller_model: flags.model, caller_effort: flags.effort };
-  for (const key of ['ticket', 'leg', 'pr']) if (present(flags[key])) ask[key] = flags[key];
+  for (const key of ['ticket', 'leg', 'pr', 'repo']) if (present(flags[key])) ask[key] = flags[key];
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
   if (flags['agent-type']) ask.agent_type = flags['agent-type'];

@@ -936,3 +936,36 @@ test('a hard-call row that names an authority policy the router does not know re
   assert.equal(decide(typo, snap({ openings: OPEN_EVIDENCE }), { kind: 'hard-call', step: { authority: 'evidence', pointer: '/p' } }).refusal, 'no-authority');
   assert.equal(decide(typo, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
 });
+
+const originSlug = () => execFileSync('git', ['-C', REPO, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8' }).trim().replace(/\.git$/, '').split(/[/:]/).slice(-2).join('/');
+
+test('a verdict with no repo header is this checkout, so it opens for no other repository', () => {
+  const dir = makeTmpDir('route-r3-repo-');
+  const real = verdictFile(dir, 'q-61', 'NO-GO', 41);
+  const opens = (repo) => collect({ kind: 'research', pr: 41, ...(repo ? { repo } : {}), step: { rung: '+1', authority: 'evidence', pointer: real } }, { lanes: false }).openings[`evidence:${real}`].open;
+  assert.equal(opens(), true);
+  assert.equal(opens(originSlug()), true);
+  assert.equal(opens('other/repo'), false);
+});
+
+test('verify --helper passes the repository into the evidence check', () => {
+  const dir = makeTmpDir('route-r3-helper-');
+  const real = verdictFile(dir, 'q-62', 'NO-GO', 41);
+  const other = join(dir, 'other-repo-verdict.md');
+  writeFileSync(other, readFileSync(real, 'utf8').replace(/^pr: 41$/m, 'pr: 41\nrepo: other/repo'));
+  const base = ['verify', '--helper', '--route-line', `ROUTE: research +1 evidence:${other}`, '--model', 'sonnet', '--effort', 'high', '--pr', '41'];
+  assert.equal(cli([...base, '--repo', 'other/repo']).status, 0);
+  assert.equal(cli(base).status, 1);
+});
+
+test('a name that is an inherited property is never read as a table entry', () => {
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    assert.equal(decide(FIXTURE, snap(), { kind: 'research', step: { rung: '+1', authority: name, pointer: 'x' } }).refusal, 'no-authority', name);
+    assert.equal(decide(FIXTURE, snap(), { kind: 'research', agent_type: name }).rule, 'F-H3', name);
+  }
+  const odd = clone(FIXTURE);
+  const row = rowOf(odd, 'F-HARD');
+  row.pending = {};
+  row.proposed.authority = 'constructor';
+  assert.equal(decide(odd, snap(), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: x' } }).refusal, 'no-authority');
+});

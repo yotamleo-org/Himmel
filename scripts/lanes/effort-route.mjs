@@ -12,8 +12,7 @@ import { collect, decide, loadTable } from './route.mjs';
 export function recommend(record, table = loadTable()) {
   const out = (action, effort, review, reason, rule) =>
     ({ action, effort, review, suggest_tier_design: action === 'plan-first', reason, rule });
-  if (record === null || typeof record !== 'object') return out('plan-first', null, false, 'record has no usable sigma/mean', table.rows.find((r) => r.refusal === 'plan-first')?.id ?? 'plan-first');
-  const ask = { kind: 'build', estimate: record };
+  const ask = { kind: 'build', estimate: record ?? {} };
   const answer = decide(table, collect(ask, { lanes: false }), ask);
   if (answer.refusal === 'plan-first') return out('plan-first', null, false, answer.reason, answer.rule);
   if (answer.refusal) return out('plan-first', null, false, `${answer.refusal}: ${answer.next}`, answer.rule);
