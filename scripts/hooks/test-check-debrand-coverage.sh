@@ -26,8 +26,6 @@ REAL_DEBRAND="$HOOKS/../agents-md/debrand.json"
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/fixture-tempdir.sh"
 
-# A throwaway repo whose CLAUDE.md is a COPY of the real one, so the real
-# debrand table's live rules genuinely match — the baseline must be green.
 setup_repo() {
   R=$(fixture_mktemp_dir) || return 1; git -C "$R" init -q
   git -C "$R" config user.email t@t; git -C "$R" config user.name t
@@ -44,11 +42,6 @@ expect_rc() { local want=$1; shift; local rc=0; "$@" || rc=$?; [ "$rc" -eq "$wan
 _failures=0
 run_test() {
   local name="$1" body="$2"; local rc=0
-  # The EXIT trap runs INSIDE the per-test subshell, where setup_repo's $R is
-  # set — each case makes exactly one throwaway repo, so one trap cleans it.
-  # Without this a 13-case run leaves 13 mktemp -d git repos behind, and they
-  # accumulate across runs. `${R:-}` keeps it a harmless no-op if a case exits
-  # before setup_repo runs.
   ( trap 'rm -rf "${R:-}"' EXIT; eval "$body" ) 2>/dev/null || rc=$?
   if [ "$rc" -eq 0 ]; then printf '  PASS  %s\n' "$name"
   else printf '  FAIL  %s (subshell rc=%s)\n' "$name" "$rc"; _failures=$((_failures + 1)); fi
@@ -78,19 +71,14 @@ run_test "green: staged CLAUDE.md keeps every live rule matching (rc=0)" '
   expect_rc 0 bash "$SCRIPT"
 '
 
-# THE regression case for the fail-open inversion: break a LIVE rule and require
-# a nonzero exit. With `if ! cmd; then rc=$?` this returned 0.
 run_test "blocks when a live debrand rule is orphaned (rc=1)" '
   setup_repo && cd "$R" || exit 1;
-  # No sed -i: that is GNU-only and this suite must run on macOS bash 3.2 too.
   sed "s/spawns a Fable child/spawns a Fable offspring/" CLAUDE.md > CLAUDE.tmp;
   mv CLAUDE.tmp CLAUDE.md;
   git add CLAUDE.md;
   expect_rc 1 bash "$SCRIPT"
 '
 
-# A dormant rule whose phrase reappears must fail closed under enforcement:
-# leaving the flag on exempts that rule from orphan detection forever after.
 run_test "blocks a revived dormant rule (rc=2)" '
   setup_repo && cd "$R" || exit 1;
   printf "%s\n" "[{\"from\":\"spawns a Fable child\",\"to\":\"spawns a top-model child\",\"dormant\":true,\"note\":\"deliberately stale flag\"}]" \
@@ -99,8 +87,6 @@ run_test "blocks a revived dormant rule (rc=2)" '
   expect_rc 2 bash "$SCRIPT"
 '
 
-# The hook must judge COMMITTED state — an unstaged debrand.json edit must not
-# change the verdict.
 run_test "ignores an unstaged debrand.json edit (rc=0)" '
   setup_repo && cd "$R" || exit 1;
   printf "\nAn unrelated new rule.\n" >> CLAUDE.md; git add CLAUDE.md;

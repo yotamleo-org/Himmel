@@ -31,23 +31,11 @@
 #      end-of-token class until now).
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/trigger-cr-on-pr-create.sh"
 
-# This SUITE requires jq: run_hook builds every payload with `jq -n --arg` so
-# the command/stdout strings are properly JSON-escaped (see run_hook). The
-# HOOK degrades gracefully without jq — test 9 exercises exactly that path —
-# but the harness does not. Skip up front with a clear message instead of
-# dying mid-suite on an obscure `jq: command not found`.
 if ! command -v jq >/dev/null 2>&1; then
     echo "SKIP: jq not found — this suite needs jq to build JSON-escaped test payloads" >&2
     exit 0
@@ -69,27 +57,8 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-# NOTE: deliberately NOT cygpath-converting TMP_ROOT. This test puts a stubbed
-# `gh` on PATH, and Git Bash does not search a mixed `C:/…` PATH entry — a
-# cygpath'd dir would let the real `gh` win and the post would (correctly)
-# fail. The native mktemp path (`/tmp/…` on Git Bash, already-native on
-# macOS/Linux) is what PATH lookup needs, and we never hand these paths to a
-# Windows-native tool here.
 TMP_ROOT=$(mktemp -d)
 
-# ─── stubbed gh (no network) ────────────────────────────────────────────────
-# Dispatches on the subcommand the hook issues:
-#   gh api repos/<o>/<r>/issues/<n>/comments   -> dump $FAKE_GH_COMMENTS_FILE
-#   gh api repos/<o>/<r>/commits/<sha>/statuses -> dump $FAKE_GH_STATUSES_FILE
-#                                                  (coderabbit-signal.sh's reader, used
-#                                                  by cr_trigger_rate_limited)
-#   gh pr view <n> --repo <o>/<r> --json headRefOid --jq .headRefOid
-#                                               -> $FAKE_GH_HEAD_SHA (exit 1 if unset,
-#                                                  simulating an unresolvable head —
-#                                                  the hook then falls back to the
-#                                                  legacy per-PR scan)
-#   gh pr comment <n> --repo <o>/<r> --body X  -> append X to $FAKE_GH_COMMENT_LOG
-#                                                  (exit 1 if FAKE_GH_COMMENT_FAIL=1)
 GHSTUB_DIR="$TMP_ROOT/ghbin"
 mkdir -p "$GHSTUB_DIR"
 cat > "$GHSTUB_DIR/gh" <<'STUB'
@@ -136,30 +105,16 @@ export FAKE_GH_COMMENT_LOG="$COMMENT_LOG"
 export FAKE_GH_COMMENTS_FILE="$COMMENTS_FILE"
 export FAKE_GH_STATUSES_FILE="$STATUSES_FILE"
 
-# Per-head-SHA ledger: point coderabbit-trigger-ledger.sh at a throwaway
-# file instead of this repo's real .git/ — see cr_trigger_ledger_path's
-# CR_TRIGGER_LEDGER_PATH override.
 LEDGER_PATH="$TMP_ROOT/cr-triggered-heads"
 export CR_TRIGGER_LEDGER_PATH="$LEDGER_PATH"
 
-# Foreign-repo guard: the hook now posts only on a repo whose
-# CodeRabbit gate is ours — the cwd's armed origin, or a repo named in
-# CR_TRIGGER_REPOS. Every fixture below is a PR on acme/widget, which is
-# nobody's origin, so allowlist it once here; the foreign-repo test overrides
-# this to an unrelated value to exercise the refusal.
 export CR_TRIGGER_REPOS="acme/widget"
 
-# Fixture git repos below (test F3/F4) exercise the ARMED-ORIGIN path, which
-# reads real `git config` — pin git's perf settings the same way every other
-# fixture-building suite does.
 # shellcheck source=../lib/git-test-env.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/git-test-env.sh"
 git_test_env_pin_perf
 
-# Per-test reset: empty the posted-comment log, clear existing comments, clear
-# the fail flag, clear the ledger, clear the fake head SHA (tests default to
-# the legacy fallback path unless a test sets FAKE_GH_HEAD_SHA).
 reset_state() {
     : > "$COMMENT_LOG"
     : > "$COMMENTS_FILE"
@@ -170,19 +125,10 @@ reset_state() {
     unset FAKE_GH_HEAD_SHA 2>/dev/null || true
 }
 
-# Run the hook with a given command string + tool_response.stdout, capturing its
-# exit code in the global `rc`.
 run_hook() {
     local command_str="$1"
     local response_stdout="$2"
     local payload
-    # Build the payload with jq so the command/stdout strings are properly JSON
-    # ESCAPED (CR codex-1). A printf-interpolated payload emits raw `"` from a
-    # quoted command — e.g. `echo "gh pr create docs"` — producing MALFORMED
-    # JSON. The hook then fails to parse it and exits early, so the anchoring
-    # cases passed without ever reaching the anchoring regex: a vacuous test
-    # that looked like the right negative case. Escaping makes these payloads
-    # match what Claude Code actually sends.
     payload=$(jq -nc \
         --arg cmd "$command_str" \
         --arg out "$response_stdout" \
@@ -191,10 +137,8 @@ run_hook() {
     out=$(printf '%s' "$payload" | bash "$HOOK" 2>&1) || rc=$?
 }
 
-# Count of trigger comments the hook caused the stub to record.
 posted_count() { wc -l < "$COMMENT_LOG" 2>/dev/null | tr -d ' ' || echo 0; }
 
-# Test 1: happy path — gh pr create + URL -> POSTS ---------------------------
 echo "TEST: gh pr create with a PR URL in tool_response -> POSTS @coderabbitai review"
 reset_state
 run_hook "gh pr create --base main --title t --body b" "https://github.com/acme/widget/pull/1461"
@@ -208,7 +152,6 @@ else
     fail "expected rc=0 and 1 posted comment, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 2: no PR URL in response (failed / already-exists) -> no post ----------
 echo "TEST: gh pr create with NO PR URL in tool_response -> no post"
 reset_state
 run_hook "gh pr create --base main" "pull request create failed: a pull request for branch feat/x already exists"
@@ -218,7 +161,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 3: unrelated command -> no post ---------------------------------------
 echo "TEST: unrelated command -> fast-path exit, no post"
 reset_state
 run_hook "git status" "https://github.com/acme/widget/pull/99"
@@ -228,7 +170,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 4: idempotency — @coderabbitai review already exists -> no post --------
 echo "TEST: existing @coderabbitai review comment -> no double-post"
 reset_state
 printf '@coderabbitai review\n' > "$COMMENTS_FILE"
@@ -239,7 +180,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 4b: idempotency — @coderabbitai full review already exists -> no post --
 echo "TEST: existing @coderabbitai full review comment -> no double-post"
 reset_state
 printf '@coderabbitai full review\n' > "$COMMENTS_FILE"
@@ -250,13 +190,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 4c: a scan_existing match must NOT record the head ----
-# The comment scan is repo-wide and cannot tell which head an old trigger
-# targeted. If it RECORDED the head, a reused/reopened PR number carrying a
-# stale trigger would mark this head permanently done and the ledger would
-# no-op every later push for it — no review would ever land, and the merge
-# gate would refuse green with no way to re-trigger. Skipping the record keeps
-# the failure in the cheap direction (a later push may post a duplicate).
 echo "TEST: existing trigger comment -> no post AND the head is NOT recorded"
 reset_state
 export FAKE_GH_HEAD_SHA="deadbeef0004"
@@ -270,11 +203,6 @@ else
         "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"
 fi
 
-# Test 4d: CR_TRIGGER_SUPPRESS=1 -> no post, head NOT recorded --
-# The seam lives in cr_trigger_post_review (scripts/lib/coderabbit-trigger-ledger.sh),
-# shared with the push twin. Deliberately not recorded in the ledger: the
-# review is DEFERRED, not satisfied, so a later un-suppressed call for the
-# same head must still be free to post.
 echo "TEST: CR_TRIGGER_SUPPRESS=1 -> no post, head not recorded"
 reset_state
 export FAKE_GH_HEAD_SHA="cafef00d0001"
@@ -288,9 +216,6 @@ else
 fi
 unset FAKE_GH_HEAD_SHA
 
-# Test 4e: CR_TRIGGER_SUPPRESS unset (default) -> trigger still fires --------
-# The seam MUST be opt-out, never opt-in: this
-# is the direction that catches a default silently flipped to off.
 echo "TEST: CR_TRIGGER_SUPPRESS unset -> the trigger still fires (default ON)"
 reset_state
 unset CR_TRIGGER_SUPPRESS 2>/dev/null || true
@@ -301,15 +226,6 @@ else
     fail "expected rc=0 and 1 post with CR_TRIGGER_SUPPRESS unset, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 4f: a rate-limited PRIOR head for this repo -> no post for the NEW head,
-# logged why. The account-wide limit is invisible on a brand new
-# PR's own head (it has no CodeRabbit status yet), so the signal is the LAST
-# head we asked CodeRabbit to review for this repo: seed the ledger with that
-# prior (repo, PR, sha) directly — exactly what a real prior trigger would have
-# written — and stub ITS commit status as CodeRabbit's own rate-limit wording
-# (state=success description="Review rate limited", the SAME vocabulary
-# coderabbit-signal.sh already parses for the rate-limited=NOTE gate — no
-# new parser here, just the existing reader pointed at the prior head).
 echo "TEST: a rate-limited PRIOR head for this repo -> no post for the NEW head, logged why"
 reset_state
 printf 'acme/widget 300 deadbeef00000000000000000000000000000300\n' >> "$LEDGER_PATH"
@@ -327,8 +243,6 @@ else
 fi
 unset FAKE_GH_HEAD_SHA
 
-# Test 4g: a CLEAN prior head -> the new check must not fire on ordinary
-# evidence (regression guard alongside 4f).
 echo "TEST: a CLEAN prior head for this repo -> the new head still posts"
 reset_state
 printf 'acme/widget 300 deadbeef00000000000000000000000000000300\n' >> "$LEDGER_PATH"
@@ -344,13 +258,6 @@ else
 fi
 unset FAKE_GH_HEAD_SHA
 
-# Test 4h: a rate-limited PRIOR head whose status is OLDER than the TTL -> the
-# new head posts anyway. Without a staleness
-# bound, this status would never change (nothing ever asks CodeRabbit to
-# re-review that old, orphaned SHA), so an unbounded read would skip every
-# later head for this repo forever — the "retry once the window clears"
-# promise above would never be kept. A status this old must be treated as
-# stale, not as current evidence.
 echo "TEST: a rate-limited PRIOR head older than the TTL -> the new head posts (unstuck)"
 reset_state
 printf 'acme/widget 300 deadbeef00000000000000000000000000000300\n' >> "$LEDGER_PATH"
@@ -367,7 +274,6 @@ else
 fi
 unset FAKE_GH_HEAD_SHA
 
-# Test 5: anchoring — echo string literal -> no post -------------------------
 echo "TEST: echo \"gh pr create …\" (string literal, not command position) -> no post"
 reset_state
 run_hook 'echo "gh pr create docs"' "https://github.com/acme/widget/pull/7"
@@ -377,7 +283,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 5q: quoted separators are not command positions ---------
 # shellcheck disable=SC2016  # literal $( in the command under test
 for q in 'echo "; gh pr create docs"' "echo '; gh pr create docs'" "echo '\$(gh pr create docs)'" 'echo "x | gh pr create"' 'echo "a && gh pr create"' "gh'x' pr create" 'gh pr create"x"'; do
     echo "TEST: quoted separator ($q) -> no post"
@@ -400,12 +305,11 @@ for q in 'echo "x"; gh pr create -t t' 'echo "$(gh pr create -t t)"' 'echo "`gh 
         fail "expected rc=0 and 1 post, got rc=$rc posted=$(posted_count)" "cmd: $q out: $out"
     fi
 done
-# Balanced-quote misparses: apostrophes in a comment, an ANSI-C `$'\''` and a
-# heredoc body pair across the real invocation, so the scan must fail closed.
 # shellcheck disable=SC2016  # literal $' and quotes in the commands under test
+HASH_CH='#'
 for q in "# don't skip this
 gh pr create -t t
-# that's all" "echo \$'\\'' ; gh pr create -t t ; echo \\'" "cat <<EOF
+${HASH_CH} that's all" "echo \$'\\'' ; gh pr create -t t ; echo \\'" "cat <<EOF
 don't
 EOF
 gh pr create -t t

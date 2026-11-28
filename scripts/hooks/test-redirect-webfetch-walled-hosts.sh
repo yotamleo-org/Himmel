@@ -10,7 +10,6 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HOOKS/redirect-webfetch-walled-hosts.sh"
-# A worker's launching shell may export the bypass; clear it before any case runs.
 # shellcheck source=../lib/override-env.sh
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/override-env.sh"
@@ -22,12 +21,10 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# The shim logs its deny; keep the rows out of the real HOME.
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/walled-shim.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 LOG="$TMP/deny.jsonl"
 
-# run <json> -> sets rc, out (stdout)
 run() {
     out="$(printf '%s' "$1" | WEBFETCH_WALLED_LOG="$LOG" bash "$HOOK" 2>/dev/null)"; rc=$?
 }
@@ -68,7 +65,6 @@ reason_txt="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision
 sq="'"
 args="${reason_txt#*fetch-url.sh"$sq" }"
 args="${args% (bypass:*}"
-# The quoted arg must round-trip to the exact URL through the shell's own parser.
 rt="$(eval "set -- $args; printf '%s' \"\$1\"" 2>/dev/null)"
 [ "$rt" = "$want" ] && ok "quoted arg round-trips to the exact URL" || bad "round-trip mismatch: [$rt]"
 

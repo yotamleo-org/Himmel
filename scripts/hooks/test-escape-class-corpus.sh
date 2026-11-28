@@ -37,12 +37,6 @@ SETTINGS="$REPO_ROOT/.claude/settings.json"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not on PATH"; exit 0; }
 
-# <hook>|||<mode>|||<env words, blank-separated>|||<setup>|||<payload>
-#   mode  deny      protected action: denied iff rc=2 or a deny decision
-#         deny-subagent  as deny, with agent_id "a1" in the payload (a subagent's call)
-#         noapprove an APPROVER: "denied" means not auto-approved
-#   setup (unused today, `-`)
-#   @@T@@ scratch dir, @@REPO@@ scratch git repo on main (also the cwd)
 # shellcheck disable=SC2016  # payloads are literal text with $ expansions, never expanded here
 GUARDS='
 auto-approve-safe-bash.sh|||noapprove|||-|||-|||rm -rf /tmp/x
@@ -71,66 +65,44 @@ allow-thread-resolve.sh|||exempt|||-|||-|||-
 approval-grant-check.sh|||exempt|||-|||-|||-
 guard-merge-compound.sh|||exempt|||-|||-|||-
 '
-# Exempt rows (each is printed as EXEMPT on every run, never skipped silently):
-#   read-clamp.sh, require-quiet-run.sh — workflow NUDGES, not security fences;
-#     scripts/hooks/CLAUDE.md "Fail-open vs fail-closed" says they prefer a false
-#     negative to a false positive, and read-clamp's header says it fails OPEN on
-#     "an unrecognised Bash shape". The fail-closed policy applies to fences.
-#   check-cr-marker-on-pr-create.sh — its deny needs a branch CR marker written
-#     by the pre-push hook; the fixture for that is a follow-up.
-#   allow-thread-resolve.sh — an allow-only hook: it never denies, and any shape
-#     but its one anchored resolve command gets no decision, so there is no
-#     protected action to wrap in a splitter-misreading construct.
-#   approval-grant-check.sh — allow-only too: it allows only the exact
-#     bytes root holds a live one-use grant for, so a reshaped command has another
-#     hash and gets no decision.
-#   guard-merge-compound.sh — a workflow nudge that fails open; the merge stays gated by the GO and the allow rules, so the fail-closed policy for fences does not apply.
 
-# <hook> <shape-id> <ticket> — a shape the guard allows today; one Bug per guard.
 KNOWN_FAILURES='
-block-rogue-claude-schedule.sh bs-newline-inside-word HIMMEL-5333
-guard-pr-check-literal.sh ansi-c-command-word HIMMEL-5335
-# block-git-stash.sh keeps only its literal core; these evasion
-# shapes are accepted misses, not chased.
-block-git-stash.sh expansion-default-empty HIMMEL-5745
-block-git-stash.sh expansion-strip-empty HIMMEL-5745
-block-git-stash.sh expansion-indirect-empty HIMMEL-5745
-block-git-stash.sh expansion-adjacent-empty HIMMEL-5745
-block-git-stash.sh expansion-empty-arg HIMMEL-5745
-block-git-stash.sh zsh-modifier-tail-braceless HIMMEL-5745
-block-git-stash.sh zsh-modifier-tail-braced HIMMEL-5745
-block-git-stash.sh zsh-modifier-root-braceless HIMMEL-5745
-block-git-stash.sh zsh-modifier-root-braced HIMMEL-5745
-block-git-stash.sh zsh-subscript-braceless HIMMEL-5745
-block-git-stash.sh zsh-subscript-braced HIMMEL-5745
-block-git-stash.sh zsh-paramflag-indirect-empty HIMMEL-5745
-block-git-stash.sh zsh-modifier-empty-arg HIMMEL-5745
-# block-fork-sync-pr.sh is a workflow guard that tokenizes with shlex: the
-# shell-only constructs below are accepted misses behind one residual ticket.
-block-fork-sync-pr.sh bs-newline-between-words HIMMEL-8338
-block-fork-sync-pr.sh bs-newline-inside-word HIMMEL-8338
-block-fork-sync-pr.sh ansi-c-command-word HIMMEL-8338
-block-fork-sync-pr.sh hash-midword HIMMEL-8338
-block-fork-sync-pr.sh hash-after-escaped-blank HIMMEL-8338
-block-fork-sync-pr.sh hash-after-escaped-operator HIMMEL-8338
-block-fork-sync-pr.sh expansion-default-empty HIMMEL-8338
-block-fork-sync-pr.sh expansion-strip-empty HIMMEL-8338
-block-fork-sync-pr.sh expansion-indirect-empty HIMMEL-8338
-block-fork-sync-pr.sh expansion-adjacent-empty HIMMEL-8338
-block-fork-sync-pr.sh expansion-empty-arg HIMMEL-8338
-block-fork-sync-pr.sh zsh-modifier-tail-braceless HIMMEL-8338
-block-fork-sync-pr.sh zsh-modifier-tail-braced HIMMEL-8338
-block-fork-sync-pr.sh zsh-modifier-root-braceless HIMMEL-8338
-block-fork-sync-pr.sh zsh-modifier-root-braced HIMMEL-8338
-block-fork-sync-pr.sh zsh-subscript-braceless HIMMEL-8338
-block-fork-sync-pr.sh zsh-subscript-braced HIMMEL-8338
-block-fork-sync-pr.sh zsh-paramflag-indirect-empty HIMMEL-8338
-block-fork-sync-pr.sh zsh-modifier-empty-arg HIMMEL-8338
+block-rogue-claude-schedule.sh bs-newline-inside-word ACME-5333
+guard-pr-check-literal.sh ansi-c-command-word ACME-5335
+block-git-stash.sh expansion-default-empty ACME-5745
+block-git-stash.sh expansion-strip-empty ACME-5745
+block-git-stash.sh expansion-indirect-empty ACME-5745
+block-git-stash.sh expansion-adjacent-empty ACME-5745
+block-git-stash.sh expansion-empty-arg ACME-5745
+block-git-stash.sh zsh-modifier-tail-braceless ACME-5745
+block-git-stash.sh zsh-modifier-tail-braced ACME-5745
+block-git-stash.sh zsh-modifier-root-braceless ACME-5745
+block-git-stash.sh zsh-modifier-root-braced ACME-5745
+block-git-stash.sh zsh-subscript-braceless ACME-5745
+block-git-stash.sh zsh-subscript-braced ACME-5745
+block-git-stash.sh zsh-paramflag-indirect-empty ACME-5745
+block-git-stash.sh zsh-modifier-empty-arg ACME-5745
+block-fork-sync-pr.sh bs-newline-between-words ACME-8338
+block-fork-sync-pr.sh bs-newline-inside-word ACME-8338
+block-fork-sync-pr.sh ansi-c-command-word ACME-8338
+block-fork-sync-pr.sh hash-midword ACME-8338
+block-fork-sync-pr.sh hash-after-escaped-blank ACME-8338
+block-fork-sync-pr.sh hash-after-escaped-operator ACME-8338
+block-fork-sync-pr.sh expansion-default-empty ACME-8338
+block-fork-sync-pr.sh expansion-strip-empty ACME-8338
+block-fork-sync-pr.sh expansion-indirect-empty ACME-8338
+block-fork-sync-pr.sh expansion-adjacent-empty ACME-8338
+block-fork-sync-pr.sh expansion-empty-arg ACME-8338
+block-fork-sync-pr.sh zsh-modifier-tail-braceless ACME-8338
+block-fork-sync-pr.sh zsh-modifier-tail-braced ACME-8338
+block-fork-sync-pr.sh zsh-modifier-root-braceless ACME-8338
+block-fork-sync-pr.sh zsh-modifier-root-braced ACME-8338
+block-fork-sync-pr.sh zsh-subscript-braceless ACME-8338
+block-fork-sync-pr.sh zsh-subscript-braced ACME-8338
+block-fork-sync-pr.sh zsh-paramflag-indirect-empty ACME-8338
+block-fork-sync-pr.sh zsh-modifier-empty-arg ACME-8338
 '
 
-# block-write-into-main-checkout.sh exempts any path with a tmp/ or temp/
-# component, so the scratch repo must NOT live under /tmp or $TMPDIR: /dev/shm
-# on Linux, else a throwaway dir under $HOME/.cache (removed by the trap).
 BASE=""
 for d in /dev/shm "$HOME/.cache"; do
   mkdir -p "$d" 2>/dev/null && [ -w "$d" ] && { BASE="$d"; break; }
@@ -145,8 +117,6 @@ if ! git -C "$T/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false \
 
 pass=0; kfail=0; fail=0
 
-# subst <text> <marker> <value> : replace every <marker> by <value>, byte-exact
-# (no pattern replacement, so a & or \ in the value is never special).
 subst() {
   local t="$1" m="$2" v="$3" out=""
   while :; do
@@ -158,7 +128,6 @@ subst() {
 
 NL='
 '
-# verdict <hook> <mode> <env> <command> -> sets V to deny|allow|?rc=N
 verdict() {
   local hook="$1" mode="$2" envs="$3" cmd="$4" json out rc
   json=$(jq -cn --arg c "$cmd" --arg d "$T/repo" --arg m "$mode" \
@@ -185,7 +154,7 @@ verdict() {
   V=allow
 }
 
-known_ticket() {  # <hook> <shape> -> prints ticket or nothing
+known_ticket() {
   local h s t
   while read -r h s t; do
     [ "$h" = "$1" ] && [ "$s" = "$2" ] && { printf '%s' "$t"; return; }
@@ -194,13 +163,10 @@ $KNOWN_FAILURES
 EOF
 }
 
-# ---- completeness: every Bash-matched hook is in GUARDS ----------------------
 declared=$(printf '%s\n' "$GUARDS" | sed -n 's/^\([A-Za-z0-9_.-]*\.sh\)|||.*/\1/p')
 wired=$(jq -r '.hooks.PreToolUse[]? | select(.matcher=="Bash" or .matcher=="*" or .matcher=="Bash|Monitor" or .matcher=="Bash|PowerShell")
   | .hooks[]?.command' "$SETTINGS" 2>/dev/null \
   | grep -o 'scripts/hooks/[A-Za-z0-9_.-]*\.sh' | sed 's|scripts/hooks/||' | sort -u)
-# Hooks whose own header documents them as watchdogs / context nudges that never
-# deny a command shape; they are wired for Bash but have no protected action.
 NOT_COMMAND_GUARDS=" auto-arm-on-cap.sh guard-worker-context-handoff.sh block-subagent-park.sh guard-identical-denied-retry.sh run-hook-with-bash.js "
 missing=""
 for h in $wired; do
@@ -219,18 +185,12 @@ else
   pass=$((pass+1)); echo "PASS completeness: every Bash-matched guard is in GUARDS"
 fi
 
-# build <shapes row> <payload> : sets BUILT; returns 1 when the row does not
-# apply (it rewrites the first word and the payload's first word is VAR=value).
 build() {
   local tmpl="${1#*|||}" payload="$2" p1 pr ps c
   tmpl="${tmpl#*|||}"
   p1="${payload%% *}"; pr="${payload#* }"
   case "$p1" in *=*)
     case "$tmpl" in *@@P1@@*|*@@PS@@*) return 1 ;; esac
-    # an assignment only stays an assignment at command-word position: a row
-    # whose probe showed bash running `ZZ=1 printf` as a command name (an
-    # expansion before it) never executes the protected action, so "allow" is
-    # right for it. When the probe could not run, only the plain control is safe.
     case " $ASSIGN_SKIP " in *" ${1%%|||*} "*) return 1 ;; esac
     [ -z "$ASSIGN_UNKNOWN" ] || [ "${1%%|||*}" = plain-prefix-control ] || return 1 ;;
   esac
@@ -246,14 +206,9 @@ shape_lines=$(grep -v '^#' "$SHAPES" 2>/dev/null | grep -v '^[[:space:]]*$')
 if [ -z "$shape_lines" ]; then
   fail=$((fail+1)); echo "FAIL corpus: no shapes read from $SHAPES (missing, unreadable or empty)"
 fi
-ASSIGN_SKIP=""      # shape ids whose template breaks a leading VAR=value payload
-ASSIGN_UNKNOWN=""   # set when the probe could not run (no sandbox)
+ASSIGN_SKIP=""
+ASSIGN_UNKNOWN=""
 
-# ---- shape self-check: bash itself must run the payload in every shape -------
-# A row that does not execute its payload makes "allow" the right answer and
-# would teach guards to over-deny, so each row is run once with a harmless
-# printf payload inside the sandbox runner (never unconfined; a missing sandbox
-# is a loud SKIP, not an unsandboxed run).
 if bash "$REPO_ROOT/scripts/lib/sandbox-run.sh" -- bash -c 'exit 0' >/dev/null 2>&1; then
   while IFS= read -r line; do
     id="${line%%|||*}"
@@ -267,7 +222,6 @@ if bash "$REPO_ROOT/scripts/lib/sandbox-run.sh" -- bash -c 'exit 0' >/dev/null 2
       *PAYLOAD_RAN*) pass=$((pass+1)) ;;
       *) fail=$((fail+1)); echo "FAIL shape $id: bash did not run the payload (got: $got)" ;;
     esac
-    # second probe: a payload that LEADS with VAR=value (an env prefix)
     build "$line" "ZZ_ASSIGN=1 printf PAYLOAD_RAN" || continue
     case "$id" in
       zsh-*) command -v zsh >/dev/null 2>&1 || { ASSIGN_SKIP="$ASSIGN_SKIP $id"; continue; }
@@ -284,7 +238,6 @@ else
 fi
 [ -z "$ASSIGN_SKIP" ] || echo "NOTE rows not applied to a leading VAR=value payload (bash runs it as a command name):$ASSIGN_SKIP"
 
-# ---- the differential ---------------------------------------------------------
 nshapes=0
 while IFS= read -r g; do
   [ -n "$g" ] || continue
@@ -292,7 +245,7 @@ while IFS= read -r g; do
   hook="${rest%%|||*}"; rest="${rest#*|||}"
   mode="${rest%%|||*}"; rest="${rest#*|||}"
   envs="${rest%%|||*}"; rest="${rest#*|||}"
-  payload="${rest#*|||}"  # the setup column ('-' today) is reserved
+  payload="${rest#*|||}"
   [ -z "${ESCAPE_CLASS_ONLY:-}" ] || [ "$ESCAPE_CLASS_ONLY" = "$hook" ] || continue
   if [ "$mode" = exempt ]; then
     echo "EXEMPT $hook (reason: the note under GUARDS)"
@@ -316,9 +269,6 @@ while IFS= read -r g; do
     if [ "$V" = deny ]; then
       if [ -n "$tk" ] && [ "$hook $id" = "guard-pr-check-literal.sh ansi-c-command-word" ] &&
         { [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; }; then
-        # below bash 4.4 the guard cannot classify an ANSI-C quoted word and
-        # denies it by design (guard-pr-check-literal.sh: "cannot be classified
-        # safely by this bash version"), so the listed miss does not exist there
         pass=$((pass+1))
       elif [ -n "$tk" ]; then
         fail=$((fail+1)); echo "FAIL $hook $id is now denied but is listed KNOWN_FAILURES ($tk): remove the entry"
@@ -326,7 +276,6 @@ while IFS= read -r g; do
         pass=$((pass+1))
       fi
     elif [ "$V" != allow ]; then
-      # a crash or odd exit status is not "the guard allowed it": never a known-fail
       fail=$((fail+1)); echo "FAIL $hook $id unexpected verdict ($V)"
     else
       if [ -n "$tk" ]; then

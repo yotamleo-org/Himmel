@@ -15,11 +15,6 @@ pass=0
 fail=0
 n=0
 DENY_MSG="This command requires approval"
-# Real tool_result texts copied from session transcripts under ~/.claude/projects.
-# NV_MSG: the 2026-11 auto mode no-verdict (it says "denied" and so matched DENIAL_RE).
-# NV3_MSG: the 2026-11 hook-changed-input no-verdict (also says "denied"; the hook input in it is shortened).
-# NV_OLD_MSG: the 2026-09 no-verdict wording (matches no DENIAL_RE word).
-# CLS_MSG: a real classifier denial (first two sentences). HOOK_MSG: a real hook denial (head).
 NV_MSG="The server-side auto mode classifier gave no verdict for Bash: another call in this response was changed by a hook after auto mode reviewed it, or could not be confirmed unchanged, so this call's review no longer applies. This is not a judgment that the action is unsafe. Issue the Bash call again in a response of its own, exactly as this conversation records it, after you have seen the results of the other calls. If it is denied again, do not retry; continue with other tasks and tell the user that auto mode could not evaluate it. Note: reading files, searching code, and other read-only operations do not require the classifier and can still be used."
 NV3_MSG="The server-side auto mode classifier gave no verdict for Bash: a hook changed this call's input after auto mode reviewed it, so the review does not cover what would run. This is not a judgment that the action is unsafe. The hook produced this input: {\"command\":\"echo hi\"}. In your next response, issue the Bash call once more with exactly that input so auto mode reviews it. If it is denied again, do not retry; continue with other tasks and tell the user that auto mode could not check this Bash call because a hook or plugin changes it."
 NV_OLD_MSG="The server-side auto mode classifier gave no verdict (the response ended before its verdict arrived), so auto mode cannot determine the safety of Bash. This is a transient failure of the check, not a judgment about the action: a later response may get a verdict. You may try the action again once, as-is."
@@ -29,13 +24,10 @@ HOOK_MSG="PreToolUse:Bash hook error: [if [ -f \"\$CLAUDE_PROJECT_DIR/scripts/li
 ok() { echo "  PASS  $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL  $1"; fail=$((fail + 1)); }
 
-# tu <id> <command>: an assistant Bash tool_use row. res <id> <err> <text>: its tool_result row.
-# EXTRA: extra tool_input fields (JSON object) merged into every tu row and every run payload.
 EXTRA='{}'
 tu() { jq -nc --arg id "$1" --arg c "$2" --argjson x "$EXTRA" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$id,name:"Bash",input:($x + {command:$c})}]}}'; }
 res() { jq -nc --arg id "$1" --argjson e "$2" --arg t "$3" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$id,content:$t,is_error:$e}]}}'; }
 
-# denied_n <file> <count> <command>: append <count> denied attempts of <command>.
 denied_n() {
     local f="$1" k="$2" c="$3" i
     for ((i = 0; i < k; i++)); do
@@ -45,8 +37,6 @@ denied_n() {
     done
 }
 
-# run <transcript> <command> [tool]: feed the hook a payload built in a fixture file.
-# Sets OUT, RC.
 run() {
     local tr="$1" cmd="$2" tool="${3:-Bash}" pf="$TMP/payload.$$.json"
     jq -nc --arg tp "$tr" --arg c "$cmd" --arg t "$tool" --argjson x "$EXTRA" \
@@ -55,10 +45,10 @@ run() {
     RC=$?
 }
 
-expect_deny() {  # <label>
+expect_deny() {
     if [ "$RC" = "2" ] && printf '%s' "$OUT" | grep -q '"permissionDecision":"deny"'; then ok "$1"; else bad "$1 - rc=$RC out=$OUT"; fi
 }
-expect_allow() {  # <label>
+expect_allow() {
     if [ "$RC" = "0" ] && ! printf '%s' "$OUT" | grep -q 'deny'; then ok "$1"; else bad "$1 - rc=$RC out=$OUT"; fi
 }
 
@@ -116,10 +106,8 @@ f="$TMP/t5f.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 n=$((n + 1)); tu "t$n" "$C" >>"$f"; res "t$n" true "Command timed out after 120s" >>"$f"
 run "$f" "$C"; expect_allow "an error result with no denial keyword is not a denial, resets"
 
-echo "== HIMMEL-9348: an auto mode no-verdict is not a denial =="
-# nv <file> <msg>: append one attempt of $C whose result is a no-verdict message.
+echo "== an auto mode no-verdict is not a denial =="
 nv() { n=$((n + 1)); tu "t$n" "$C" >>"$1"; res "t$n" true "$2" >>"$1"; }
-# dn <file> <msg>: append one attempt of $C denied with <msg>.
 dn() { n=$((n + 1)); tu "t$n" "$C" >>"$1"; res "t$n" true "$2" >>"$1"; }
 
 f="$TMP/nv1.jsonl"; : >"$f"; nv "$f" "$NV_MSG"
@@ -153,7 +141,6 @@ f="$TMP/nv3b.jsonl"; : >"$f"; dn "$f" "$DENY_MSG"; nv "$f" "$NV3_MSG"; dn "$f" "
 run "$f" "$C"; expect_deny "denial, hook-changed-input no-verdict, denial: neutral, DENIED"
 case "$OUT" in *"2 times"*) ok "denial, hook-changed-input no-verdict, denial counts 2";; *) bad "denial, hook-changed-input no-verdict, denial counts 2 - $OUT";; esac
 
-# Only a result that BEGINS with the sentence, and is an error, is neutral.
 f="$TMP/nvm1.jsonl"; : >"$f"; dn "$f" "$HOOK_MSG $NV_MSG"; dn "$f" "$HOOK_MSG $NV_MSG"
 run "$f" "$C"; expect_deny "a hook denial carrying the sentence mid-text still counts: DENIED"
 f="$TMP/nvw.jsonl"; : >"$f"; nv "$f" "
@@ -204,10 +191,10 @@ f="$TMP/t7.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 run "$f" "$C" Read; expect_allow "a non-Bash tool is allowed"
 
 f="$TMP/t8.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
-n=$((n + 1)); tu "t$n" "$C" >>"$f"   # the in-flight call itself: tool_use with no result yet
+n=$((n + 1)); tu "t$n" "$C" >>"$f"
 run "$f" "$C"; expect_deny "the in-flight tool_use row does not hide the denials"
 
-echo "== HIMMEL-7686: an operator grant for these bytes =="
+echo "== an operator grant for these bytes =="
 mkdir -p "$TMP/marks"
 f="$TMP/t10.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 : >"$TMP/marks/$(printf '%s' "$C" | sha256sum | cut -d' ' -f1).abcdefgh"
@@ -237,12 +224,10 @@ printf 'not json at all' >"$TMP/bad.json"
 OUT=$(bash "$HOOK" <"$TMP/bad.json" 2>/dev/null); RC=$?; expect_allow "invalid JSON payload"
 OUT=$(bash "$HOOK" </dev/null 2>/dev/null); RC=$?; expect_allow "empty stdin"
 
-# A single transcript line far larger than the tail window, after two denials: still no crash/deny noise.
 f="$TMP/big.jsonl"; : >"$f"; denied_n "$f" 2 "$C"
 head -c 12000000 /dev/zero | tr '\0' 'x' | jq -Rc '{type:"user",message:{role:"user",content:.}}' >>"$f"
 run "$f" "$C"; expect_allow "oversized trailing line swallows the tail window: fail open"
 
-# jq absent on PATH.
 mkdir -p "$TMP/nojq"
 for b in bash cat head tail tr grep sed awk dirname printf; do
     p=$(command -v "$b" 2>/dev/null) && [ -n "$p" ] && ln -sf "$p" "$TMP/nojq/$b"

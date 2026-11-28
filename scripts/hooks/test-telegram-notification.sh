@@ -43,7 +43,6 @@ EOF
 chmod +x "$STUB_DIR/bun"
 
 build_case() {
-    # args: <repo_name>
     local name="$1"
     CASE_REPO="$(mktemp -d "$ROOT_TMP/${name}.XXXXXX")" || return 1
     git -C "$CASE_REPO" init -q
@@ -66,7 +65,6 @@ run_hook() {
     pf="$(mktemp "$ROOT_TMP/payload.XXXXXX")"
     printf '%s' "$CASE_PAYLOAD" > "$pf"
     if [ "$chat_id" = "__EMPTY__" ]; then
-        # exported-but-EMPTY: distinct from unset — must suppress.
         env PATH="$STUB_DIR:$PATH" TELEGRAM_GROUP_CHAT_ID="" \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
     elif [ -n "$chat_id" ]; then
@@ -80,16 +78,10 @@ run_hook() {
     while [ ! -f "$BUN_LOG" ] && [ "$w" -lt "$wait_secs" ]; do sleep 1; w=$((w + 1)); done
 }
 
-# 1. Unset TELEGRAM_GROUP_CHAT_ID -> silent no-op, bun never invoked.
 build_case "himmel"
 run_hook "" 2
 if [ ! -f "$BUN_LOG" ]; then pass "unset chat id: bun never invoked (silent no-op)"; else fail "unset chat id: bun never invoked (silent no-op)"; fi
 
-# 1b. Exported EMPTY TELEGRAM_GROUP_CHAT_ID while the repo .env HOLDS a chat id:
-# an explicit empty override is deliberate suppression — the
-#     hook must exit before load_dotenv can fill the id from .env. The unset
-#     twin on the same fixture proves .env is live (bun IS invoked), so the
-#     suppression assertion is not vacuous.
 build_case "himmel"
 printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
 run_hook "__EMPTY__" 2
@@ -97,7 +89,6 @@ if [ ! -f "$BUN_LOG" ]; then pass "exported-empty chat id + .env id: bun never i
 run_hook "" 5
 if [ -f "$BUN_LOG" ]; then pass "unset chat id + .env id: bun invoked (.env fixture is live)"; else fail "unset chat id + .env id: bun invoked (.env fixture is live)"; fi
 
-# 2. Set TELEGRAM_GROUP_CHAT_ID -> bun invoked with notification + composed env.
 build_case "himmel"
 run_hook "-1001234" 5
 if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "set chat id: bun invoked exactly once"; else fail "set chat id: bun invoked exactly once"; fi
@@ -113,8 +104,6 @@ else
     fail "TG_MESSAGE passed through (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 3. Salus-named repo -> TG_MESSAGE cleared (never forwards notification text),
-#    but the status still relays.
 build_case "salus-vault"
 run_hook "-1001234" 5
 if [ -f "$BUN_LOG" ]; then pass "salus repo: bun still invoked (status still relays, redacted downstream)"; else fail "salus repo: bun still invoked"; fi

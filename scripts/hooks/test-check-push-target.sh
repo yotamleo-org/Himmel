@@ -60,14 +60,10 @@ expect_pass() {
     fi
 }
 
-# run_raw REF_LINES — feed a raw git pre-push ref stream to the hook on stdin.
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via expect_blocked/expect_pass "$@"
 run_raw() {
     printf '%s' "$1" | bash "$HOOK"
 }
-
-# Test 1/2/3: raw ref-stream stdin (a real .git/hooks/pre-push, the
-# pre-push.legacy migration hook, or a direct invocation) -----------------
 
 echo "TEST: raw stdin naming refs/heads/main -> BLOCKED"
 expect_blocked "raw stdin, push to main" \
@@ -90,8 +86,6 @@ expect_blocked "raw stdin, multi-ref push with main second" \
 refs/heads/main abc refs/heads/main def
 "
 
-# Test 5/6: the actual bug shape — pre-commit-configured dispatch ----------
-
 echo "TEST: pre-commit-configured shape (PRE_COMMIT=1, empty stdin, PRE_COMMIT_REMOTE_BRANCH=main) -> BLOCKED"
 expect_blocked "configured shape, push to main (regression)" \
     env PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH=refs/heads/main bash "$HOOK" </dev/null
@@ -100,22 +94,14 @@ echo "TEST: pre-commit-configured shape, feature branch -> PASS"
 expect_pass "configured shape, push to feature branch" \
     env PRE_COMMIT=1 PRE_COMMIT_REMOTE_BRANCH=refs/heads/feat/x bash "$HOOK" </dev/null
 
-# Test 7: genuinely empty stdin outside pre-commit (no-op push) -----------
-
 echo "TEST: empty stdin, no env at all (no-op push, not through pre-commit) -> PASS"
 expect_pass "empty stdin, no pre-commit env" \
     bash "$HOOK" </dev/null
-
-# Test 8: PRE_COMMIT=1 but pre-commit's env contract did not hold ---------
 
 echo "TEST: PRE_COMMIT=1 with no PRE_COMMIT_REMOTE_BRANCH -> fail CLOSED"
 expect_blocked "PRE_COMMIT=1, PRE_COMMIT_REMOTE_BRANCH unset" \
     env PRE_COMMIT=1 bash "$HOOK" </dev/null
 
-# Test 9-: branch-name rule for NEW branches ------------------
-# A new branch must be type/slug, handover/<TICKET>-<slug> or claude/*. An
-# existing remote branch (non-zero remote sha) is never judged retroactively,
-# and a delete push is never judged.
 ZERO=0000000000000000000000000000000000000000
 SHA=1111111111111111111111111111111111111111
 
@@ -131,7 +117,7 @@ expect_blocked_name() {
 }
 
 echo "TEST: new branches with a valid name -> PASS"
-for b in feat/x fix/himmel-5308-foo chore/a.b_c docs/y refactor/z test/t handover/HIMMEL-12-wrap claude/himmel-1-abc123; do
+for b in feat/x fix/himmel-5308-foo chore/a.b_c docs/y refactor/z test/t handover/ACME-12-wrap claude/himmel-1-abc123; do
     expect_pass "new branch $b" \
         run_raw "refs/heads/$b $SHA refs/heads/$b $ZERO
 "
@@ -183,8 +169,6 @@ expect_blocked "bypass + main" \
 refs/heads/wip-stuff $SHA refs/heads/main $ZERO
 REFS
 
-# pre-commit hides the remote sha, so an invalid name is confirmed against the
-# remote itself (a local remote-tracking ref can be missing or stale).
 RT=$(mktemp -d) || exit 1
 trap 'rm -rf "$RT"' EXIT
 git init -q --bare "$RT/remote.git"
@@ -208,8 +192,6 @@ echo "TEST: pre-commit shape, new valid branch -> PASS"
 expect_pass "configured shape, new valid branch" \
     env PRE_COMMIT=1 PRE_COMMIT_REMOTE_NAME="$RT/remote.git" PRE_COMMIT_REMOTE_BRANCH=refs/heads/fix/x bash "$HOOK" </dev/null
 
-# a remote whose pushurl differs from its fetch url. The new-ref
-# probe must ask the address the push goes to, not the one it is fetched from.
 git init -q --bare "$RT/fetch.git"
 git init -q --bare "$RT/push.git"
 git -C "$RT/work" push -q "$RT/fetch.git" HEAD:refs/heads/only-fetch
@@ -218,13 +200,11 @@ git init -q "$RT/clone"
 git -C "$RT/clone" remote add split "$RT/fetch.git"
 git -C "$RT/clone" config remote.split.pushurl "$RT/push.git"
 
-# run_split BRANCH — the pre-commit shape, run from the clone with the split remote.
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via expect_blocked_name/expect_pass "$@"
 run_split() {
     (cd "$RT/clone" && env PRE_COMMIT=1 PRE_COMMIT_REMOTE_NAME=split PRE_COMMIT_REMOTE_BRANCH="refs/heads/$1" bash "$HOOK" </dev/null)
 }
 
-# run_split_url BRANCH — same, with git's own push destination exported.
 # shellcheck disable=SC2329,SC2317  # invoked indirectly via expect_pass "$@"
 run_split_url() {
     (cd "$RT/clone" && env PRE_COMMIT=1 PRE_COMMIT_REMOTE_NAME=split PRE_COMMIT_REMOTE_URL="$RT/push.git" PRE_COMMIT_REMOTE_BRANCH="refs/heads/$1" bash "$HOOK" </dev/null)
@@ -247,8 +227,6 @@ echo "TEST: no pushurl set -> falls back to the remote itself"
 git -C "$RT/clone" config --unset remote.split.pushurl
 expect_pass "split remote without pushurl, branch on the fetch address" \
     run_split only-fetch
-
-# Summary ------------------------------------------------------------
 
 echo
 echo "===================================="

@@ -21,7 +21,6 @@ for tool in python3 git jq; do
         exit 0
     fi
 done
-# The grant line names the hook's own primary checkout's holds.py, the hook's sibling when that has none.
 HOLDS_HOME="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 HOLDS_REAL="${HOLDS_HOME%/.git}/scripts/handover/chief-kit/holds.py"
 [ -n "$HOLDS_HOME" ] && [ -f "$HOLDS_REAL" ] || HOLDS_REAL="$(cd "$(dirname "$HOLDS")" && pwd -P)/holds.py"
@@ -30,7 +29,7 @@ REAL_HOME="$HOME"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/write-hold-test.XXXXXX")" || exit 1
 W="$(cd "$W" && pwd -P)"
-trap 'chmod -R u+rwx "$W" 2>/dev/null; rm -rf "$W"' EXIT  # restore modes first: a chmod 000 dir would block the cleanup
+trap 'chmod -R u+rwx "$W" 2>/dev/null; rm -rf "$W"' EXIT
 
 export HOME="$W/home" HANDOVER_DIR="$W/h" XDG_RUNTIME_DIR="$W/xdg" HIMMELCTL_CACHE_DIR="$W/cache" HIMMEL_CONFIG_DIR="$W/cfg" TMPDIR="$W/tmp"
 mkdir -p "$HOME" "$HANDOVER_DIR/u/r" "$XDG_RUNTIME_DIR" "$HIMMELCTL_CACHE_DIR" "$HIMMEL_CONFIG_DIR" "$TMPDIR" "$W/nobin" "$W/outside"
@@ -78,14 +77,12 @@ docof() {
     printf '%s' "$f"
 }
 
-# fx [tool] [field] <path> [cwd]: the payload fixture every row feeds the hook. FX names the file.
 FX="$W/fx.json"
 fx() {
     jq -n --arg t "$1" --arg f "$2" --arg p "$3" --arg c "${4:-$R}" \
         '{tool_name:$t, cwd:$c, tool_input:{($f):$p}}' > "$FX"
 }
 
-# as_worker <key> <extra env...> : run HOOK_UT on $FX as that worker, with the doc and label the launcher would export.
 HOOK_UT="$HOOK"
 RC=0 OUT="" ERR=""
 as_worker() {
@@ -95,22 +92,20 @@ as_worker() {
     RC=$?
     ERR=$(cat "$W/err")
 }
-# w <key> <path> [cwd]: a plain Write from that worker.
 w() { fx Write file_path "$2" "${3:-$R}"; as_worker "$1"; }
 
-deny_text() {  # deny_text <path> <holder> <rival>
+deny_text() {
     printf '%s is held by %s (%s lbl, claim). Keep working on other files, and send your chief: HOLD-ASK %s %s. Chief grants with: python3 -I %q grant --key %s --repo %q %q . Bypass: WRITE_HOLD_OK=1 in the launching shell' \
         "$1" "$2" "$2" "$1" "$3" "$HOLDS_REAL" "$3" "$R" "$1"
 }
-trust_text() {  # trust_text <path> <holder> <rival>: grant-route says chief
+trust_text() {
     printf '%s is a trust path, held by %s (%s lbl, claim). Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I %q grant --key %s --repo %q --chief-doc CHIEF_DOC %q . Otherwise wait for its release, or the operator launches with WRITE_HOLD_OK=1' \
         "$1" "$2" "$2" "$HOLDS_REAL" "$3" "$R" "$1"
 }
-operator_text() {  # operator_text <path> <holder>: grant-route says operator
+operator_text() {
     printf '%s is a settings or CI-workflow path, held by %s (%s lbl, claim). Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise wait for its release, or the operator launches with WRITE_HOLD_OK=1' "$1" "$2" "$2"
 }
 
-# stub_tree <holds.py body>: a copy of the hook whose sibling holds.py is the stub.
 STUB="$W/stub"
 stub_tree() {
     mkdir -p "$STUB/scripts/hooks" "$STUB/scripts/handover/chief-kit"
@@ -119,10 +114,9 @@ stub_tree() {
     HOOK_UT="$STUB/scripts/hooks/check-write-hold.sh"
 }
 
-KA=HIMMEL-101
-KB=HIMMEL-102
+KA=ACME-101
+KB=ACME-102
 
-# ---- the deny, and the row a free write publishes
 w "$KA" "$R/a01.txt"
 same "unheld file: exit 0" "$RC" 0
 same "unheld file: nothing on stdout" "$OUT" ""
@@ -152,9 +146,8 @@ hp grant --key "$KB" --repo "$R" a01.txt > /dev/null 2>&1
 w "$KB" "$R/a01.txt"
 same "a granted rival: exit 0" "$RC" 0
 
-# ---- I12: a claim outlives the grace while its holder's real lock is held
-K12=HIMMEL-121
-K12B=HIMMEL-122
+K12=ACME-121
+K12B=ACME-122
 w "$K12" "$R/a12.txt"
 age_row a12.txt
 bash "$QL" acquire "$(docof "$K12")" sess-a12 > /dev/null 2>&1
@@ -166,7 +159,6 @@ w "$K12B" "$R/a12.txt"
 same "I12 aged claim, lock released: exit 0" "$RC" 0
 same "I12 the rival took the row over" "$(row_field a12.txt 1)" "$K12B"
 
-# ---- missing markers and off switches: pass, no row
 fx Write file_path "$R/a20.txt"
 OUT=$(env HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KA" "$BASH" "$HOOK" < "$FX" 2> "$W/err"); RC=$?
 same "key but no doc: exit 0" "$RC" 0
@@ -214,9 +206,8 @@ same "a direct write into the register: one event" "$(ev_count)" "$((before + 1)
 contains "a direct write into the register: the deny says why" "$ERR" "holds register"
 lacks "a direct write into the register: the printed holds.py path is the real one" "$ERR" "/../"
 
-# ---- I2 and payload shapes
-K2A=HIMMEL-201
-K2B=HIMMEL-202
+K2A=ACME-201
+K2B=ACME-202
 w "$K2A" "$R/b01.txt"; rc1=$RC
 w "$K2B" "$R/b02.txt"; rc2=$RC
 same "I2 disjoint files, first key: exit 0" "$rc1" 0
@@ -277,7 +268,6 @@ w "$KA" "$R/nomiss/."
 same "a directory spelling of a missing directory: exit 0" "$RC" 0
 same "directory spellings publish no row" "$(find "$(slugdir)" -type f | wc -l | tr -d ' ')" "$names_before"
 
-# ---- what the bash publisher writes, read back by holds.py
 w "$KA" "$R/with space 100%.txt"
 same "a path with a space and a percent: exit 0" "$RC" 0
 contains "holds.py read returns that row" "$(hp read --repo "$R")" "with space 100%.txt	$KA	$KA lbl	claim"
@@ -301,7 +291,6 @@ printf 'x\n' > "$(slugdir)/%00w.4242"
 lacks "a temp file the publisher left is never a row" "$(hp read --repo "$R")" "w.4242"
 rm -f "$(slugdir)/%00w.4242"
 
-# A stub ln on PATH loses the race: it copies a rival's row into place when RACE_ROW names one, and always fails.
 mkdir -p "$W/stubln"
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n[ -z "${RACE_ROW:-}" ] || cp "$RACE_ROW" "$2"\nexit 1\n' > "$W/stubln/ln"
@@ -313,7 +302,7 @@ as_worker "$KB" PATH="$W/stubln:$PATH" RACE_ROW="$W/race-row"
 same "a lost ln race answers as a contested row: exit 2" "$RC" 2
 contains "a lost ln race: the deny names the winner" "$ERR" "$KA"
 same "a lost ln race: the row still names the winner" "$(row_field b25.txt 1)" "$KA"
-KR=HIMMEL-251
+KR=ACME-251
 fx Write file_path "$R/b26.txt"
 as_worker "$KR" PATH="$W/stubln:$PATH"
 same "an ln that fails and leaves no row: exit 0" "$RC" 0
@@ -330,8 +319,6 @@ same "a 300-byte path: no row" "$(find "$(slugdir)" -type f | wc -l | tr -d ' ')
 same "a 300-byte path: one event" "$(ev_count)" "$((before + 1))"
 same "a 300-byte path: that event is a fault" "$(ev_last)" fault
 
-# Plan deviation, ruled by the chief: a row by this name would read as a grant of b30.txt to that key (holds.py op_read
-# skips it, claim_one faults on it), so the hook publishes none. The gap: a file with such a name is written with no hold.
 w "$KA" "$R/b30.txt"
 before="$(ev_count)"
 w "$KB" "$R/b30.txt.grant.$KB"
@@ -342,14 +329,13 @@ same "that event is a fault" "$(ev_last)" fault
 w "$KB" "$R/b30.txt"
 same "a path shaped like a grant grants nothing: the rival is still denied the real file" "$RC" 2
 
-ESC_KEY=HIMMEL-301
+ESC_KEY=ACME-301
 for p in 'plain.txt' 'dir/sub/file.sh' 'a b c.txt' '100%.txt' '%2F.txt' '%25x' 'naïve/é.md' '[x]*?.txt' '~tilde' '-dash.txt' 'back\slash' 'amp&ersand' "quo'te" '#hash'; do
     want="$(python3 -I -c 'import os,sys; sys.path.insert(0, sys.argv[1]); import holds; sys.stdout.buffer.write(os.fsencode(holds.escape(sys.argv[2])))' "$(dirname "$HOLDS")" "$p")"
     w "$ESC_KEY" "$R/$p"
     if [ -e "$(slugdir)/$want" ]; then pass "escape is byte-equal to holds.py: $p"; else fail "escape is byte-equal to holds.py: $p (no $want)"; fi
 done
 
-# the common path does not fold rename-aliases.tsv, so the old spelling is its own row until the commit check.
 printf 'scripts/oldx\tscripts/newx\tdirectory\tfail\tx\tx\n' > "$R/scripts/lib/rename-aliases.tsv"
 w "$KA" "$R/scripts/newx/f.sh"
 w "$KB" "$R/scripts/oldx/f.sh"
@@ -357,7 +343,6 @@ same "a renamed path passes under its other name" "$RC" 0
 hasrow "the hook does not fold aliases: the old spelling has its own row" scripts/oldx/f.sh
 : > "$R/scripts/lib/rename-aliases.tsv"
 
-# ---- trust paths
 w "$KA" "$R/scripts/handover/chief-kit/holds.py"
 w "$KB" "$R/scripts/handover/chief-kit/holds.py"
 same "a trust path held by a rival: exit 2" "$RC" 2
@@ -387,9 +372,8 @@ for p in scripts/handover/chief-kit/holds.py scripts/hooks/check-write-hold.sh; 
     if printf '%s\n' "$p" | grep -qE -f "$W/trust-patterns"; then pass "$p matches ci-trust-paths.txt"; else fail "$p matches ci-trust-paths.txt"; fi
 done
 
-# ---- multi-key docs: only the first key is the worker's identity
-K3A=HIMMEL-311
-K3B=HIMMEL-312
+K3A=ACME-311
+K3B=ACME-312
 printf '# %s %s\n' "$K3A" "$K3B" > "$HANDOVER_DIR/u/r/$K3A-$K3B.md"
 hp claim --key "$K3A" --label orig --doc "$HANDOVER_DIR/u/r/$K3A-$K3B.md" --repo "$R" c01.txt > /dev/null 2>&1
 fx Write file_path "$R/c01.txt"
@@ -399,8 +383,7 @@ w "$K3B" "$R/c02.txt"
 w "$K3A" "$R/c02.txt"
 same "a doc whose first key is that worker's second key: exit 2" "$RC" 2
 
-# ---- repo identity and the per-repo opt-out
-K4=HIMMEL-401
+K4=ACME-401
 printf '> **Writes:** scripts/d01.sh\n' > "$HANDOVER_DIR/u/r/$K4-seed.md"
 hp seed --key "$K4" --label seeded --doc "$HANDOVER_DIR/u/r/$K4-seed.md" --repo "$R" > /dev/null 2>&1
 hasrow "the seed published its row" scripts/d01.sh
@@ -423,7 +406,6 @@ same "I8 marker at the primary, free file: exit 0" "$RC" 0
 norow "I8 marker at the primary: no row" d11.txt
 rm -f "$R/.single-writer"
 
-# ---- I5: every fault passes, silently unless the register itself is the fault
 w "$KA" "$R/e01.txt"
 for bad in 'not json' '[1]' '' '{"tool_input":{"file_path":7}}'; do
     printf '%s' "$bad" > "$FX"
@@ -492,7 +474,7 @@ same "mktemp fails on a contested write: one event" "$(ev_count)" "$((before + 1
 same "mktemp fails on a contested write: that event is a fault" "$(ev_last)" fault
 
 if [ "$(id -u)" != 0 ]; then
-    KU=HIMMEL-501
+    KU=ACME-501
     chmod 000 "$(slugdir)"
     w "$KU" "$R/e10.txt"
     same "unreadable register, first run: exit 0" "$RC" 0
@@ -505,7 +487,6 @@ if [ "$(id -u)" != 0 ]; then
     chmod 755 "$(slugdir)"
 fi
 
-# ---- I11: the chain's first deny short-circuits, so an earlier deny leaves no row
 if command -v node >/dev/null 2>&1; then
     fx ScheduleWakeup file_path "$R/f01.txt"
     env HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KA" HIMMEL_HOLD_DOC="$(docof "$KA")" HIMMEL_HOLD_LABEL="$KA lbl" node "$LAUNCHER" --chain "$HERE/guard-worker-wakeup.sh" "$HOOK" < "$FX" > /dev/null 2>&1
@@ -517,7 +498,6 @@ if command -v node >/dev/null 2>&1; then
     hasrow "control: no earlier deny, the last member publishes" f02.txt
 fi
 
-# ---- the suite itself never touched the live register
 if [ -e "$REAL_HOME/.himmel/state/holds/$(esc "$R")" ]; then fail "no row of this run is in the real register"; else pass "no row of this run is in the real register"; fi
 
 printf '\n%d tests, %d failed\n' "$total" "$fails"

@@ -37,7 +37,7 @@ git config --global user.email t@example.invalid
 git config --global user.name t
 unset EDIT_ON_MAIN_OK CODEX_EXTERNAL_WRITES_OK GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE 2>/dev/null || true
 
-mkrepo() {  # mkrepo <dir> <branch>
+mkrepo() {
     git init -q -b "$2" "$1" >/dev/null 2>&1
     mkdir -p "$1/handovers" "$1/ignored"
     printf 'ignored/\n' > "$1/.gitignore"
@@ -46,12 +46,12 @@ mkrepo() {  # mkrepo <dir> <branch>
     git -C "$1" commit -q -m init >/dev/null 2>&1
 }
 
-P="$FIX/primary"                 # the PRIMARY checkout, on main
+P="$FIX/primary"
 mkrepo "$P" main
-W="$FIX/wt"                      # a worker's linked worktree off it
+W="$FIX/wt"
 git -C "$P" worktree add -q -b feat/x "$W" >/dev/null 2>&1
 mkdir -p "$W/sub"
-S="$FIX/swrepo"                  # a single-writer repo on main
+S="$FIX/swrepo"
 mkrepo "$S" main
 touch "$S/.single-writer"
 
@@ -61,23 +61,18 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
 payload() { jq -nc --arg c "$1" --arg d "$2" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}'; }
 
-_rc() {  # _rc <script> <json> -> allow|block|?(rc=N)
+_rc() {
     local rc=0
     printf '%s' "$2" | bash "$1" >/dev/null 2>&1 || rc=$?
     case "$rc" in 0) echo allow ;; 2) echo block ;; *) echo "?(rc=$rc)" ;; esac
 }
 
-# _rc_err <script> <json> -> sets _GOT (allow|block|?(rc=N)) and _ERR (stderr)
-# from ONE hook run; a deny row needs both, and two runs of the same call per
-# entry mode doubled the suite's cost for no extra verdict.
 _rc_err() {
     local rc=0
     _ERR=$(printf '%s' "$2" | bash "$1" 2>&1 >/dev/null) || rc=$?
     case "$rc" in 0) _GOT=allow ;; 2) _GOT=block ;; *) _GOT="?(rc=$rc)" ;; esac
 }
 
-# deny <label> <cwd> <command> — both modes block, and the deny names the
-# git arm (a deny from some OTHER arm would be coverage by accident).
 deny() {
     local label="$1" j s got err
     j=$(payload "$3" "$2")
@@ -91,10 +86,6 @@ deny() {
     done
 }
 
-# deny_any <label> <cwd> <command> — both modes block, by any arm. For shapes
-# an older arm or the codex fence already owns in one mode (sourced-lane
-# `commit` keeps the is_on_main message; the fence denies remote
-# URL rewrites before it sources this hook).
 deny_any() {
     local label="$1" j s got
     j=$(payload "$3" "$2")
@@ -104,7 +95,6 @@ deny_any() {
     done
 }
 
-# allow <label> <cwd> <command> — both modes allow.
 allow() {
     local label="$1" j s got
     j=$(payload "$3" "$2")
@@ -114,9 +104,6 @@ allow() {
     done
 }
 
-# deny_direct / allow_direct <label> <cwd> <command> — direct-exec mode only,
-# for `git push`: the codex fence refuses every push (external-write class)
-# before it sources this hook, so only the Claude lane decides.
 deny_direct() {
     local j got err
     j=$(payload "$3" "$2")
@@ -149,8 +136,6 @@ echo "== DENY: substitution + compound-keyword forms =="
 deny "backtick substitution"               "$W" "echo \`git -C $P checkout feat/x -- README.md\`"
 deny "\$( ) substitution"                   "$W" "echo \$(git -C $P merge feat/x)"
 deny "if cd <primary>; then git merge; fi"  "$W" "if cd $P; then git merge feat/x; fi"
-# `merge` (a write subcommand) exercises the `builtin cd` prefix strip; the
-# `reset` write form is covered in the write-set loop below.
 deny "builtin cd <primary>; git merge"      "$W" "builtin cd $P; git merge feat/x"
 
 echo "== DENY: the rest of the write set =="
@@ -216,8 +201,6 @@ deny "env -a name git (argv0 operand)"      "$W" "env -a foo git -C $P merge fea
 deny_any "env -S 'git …' split string"      "$W" "env -S 'git -C $P merge feat/x'"
 allow "env -u GIT_DIR git in the worker"       "$W" "env -u GIT_DIR git -C $W merge feat/x"
 
-# A config override can repoint the remote or refspec pull/fetch act on, so
-# it voids their carve-out.
 deny "-c remote url + pull --ff-only"       "$W" "git -C $P -c remote.origin.url=$W pull --ff-only"
 deny "-c attached + fetch"                  "$W" "git -C $P -cremote.origin.fetch=+refs/heads/*:refs/heads/* fetch origin"
 deny "--config-env + pull --ff-only"        "$W" "git -C $P --config-env=remote.origin.url=X pull --ff-only"
@@ -228,7 +211,6 @@ deny "export GIT_CONFIG_GLOBAL; pull"       "$W" "export GIT_CONFIG_GLOBAL=$W/cf
 allow "env -i clears GIT_CONFIG*; pull"     "$W" "export GIT_CONFIG_GLOBAL=$W/cfg; env -i git -C $P pull --ff-only"
 allow "-c on a read subcommand"             "$W" "git -C $P -c color.ui=never log -1"
 
-# Short-option clusters carry the write flags the exact matches miss.
 deny "branch -uorigin/x attached"           "$W" "git -C $P branch -uorigin/feat/x main"
 deny "branch -vf cluster"                   "$W" "git -C $P branch -vf main feat/x"
 deny "fetch -qu cluster"                    "$W" "git -C $P fetch -qu origin main"
@@ -312,13 +294,6 @@ deny "pull -c remote.x.url"                 "$W" "git -c remote.x.url=$P pull x"
 deny "ls-remote -c remote.x.url"            "$W" "git -c remote.x.url=$P ls-remote x"
 deny_direct "remote update -c url.insteadOf" "$W" "git -c url.$P.insteadOf=fake: remote update"
 allow_direct "push -c advice.*=false origin" "$W" "git -c advice.pushUpdateRejected=false push origin feat/x"
-# "remote add alone" used to be allow_direct here (this row only ever
-# validated that the C1-a repoint+netop COMBO doesn't fire without a paired
-# push — it never claimed the sourced/fence lane's own, unrelated verdict).
-# now denies it too: adding ANY remote, even a harmless new name,
-# still writes the worker worktree's SHARED $GIT_COMMON_DIR/config, and the
-# existing -C <primary> rows already deny `remote add` unconditionally — the
-# implicit-cwd form should not be a back door to the same write.
 deny_direct "remote add alone"              "$W" "git remote add up https://example.invalid/r.git"
 allow "remote -v"                           "$W" "git remote -v"
 allow "fetch -c advice.*=false origin"      "$W" "git -c advice.detachedHead=false fetch origin"
@@ -367,23 +342,17 @@ allow "cd <primary> && git log"             "$W" "cd $P && git log -1"
 allow "cd <primary> && git -C <wt> checkout" "$W" "cd $P && git -C $W checkout feat/x -- README.md"
 
 echo "== ALLOW: worker-local git is unaffected =="
-# "config core.x y" used to be ALLOW here; a later guard moved it to the DENY
-# section below (an ordinary `git config` from a worker worktree always writes
-# the shared config anyway — accepted cost, named in the ticket's proposed fix).
 for sub in "checkout feat/x -- README.md" "reset --hard HEAD" "merge main" "stash pop" "commit -m x" \
            "restore README.md" "rebase main" "pull --rebase" "co x"; do
     allow "git $sub (cwd = worker worktree)" "$W" "git $sub"
 done
 allow "git -C <wt> checkout (cwd = primary)" "$P" "git -C $W checkout feat/x -- README.md"
-# A cd may not have run, so a write is also checked from the cwd it left: the
-# primary here. Deliberate over-deny, named in the hook.
 deny "cd <wt>/sub && git checkout (cwd = primary)" "$P" "cd $W/sub && git checkout feat/x -- README.md"
 deny "false && cd <worker>; git merge"         "$P" "false && cd $W; git merge feat/x"
 deny "cd <worker>; cd <worker>/sub; git merge"    "$P" "cd $W; cd sub; git merge feat/x"
 allow "cd <worker>/sub && git merge (cwd = worker)" "$W" "cd $W/sub && git merge feat/x"
 allow "cd <primary>; cd <worker>; git status"  "$W" "cd $P; cd $W; git status"
 
-# Ref-writing subcommands that used to sit on the read list.
 deny "reflog delete on the primary"         "$W" "git -C $P reflog delete refs/heads/main@{0}"
 deny "reflog expire on the primary"         "$W" "git -C $P reflog expire --all"
 deny "tag create on the primary"            "$W" "git -C $P tag v9 main"
@@ -401,27 +370,13 @@ allow "GIT_WORK_TREE=<wt> git checkout"     "$W" "GIT_WORK_TREE=$W git checkout 
 allow "single-writer repo: checkout"        "$W" "git -C $S checkout 0123abc"
 allow "single-writer repo: cwd + merge"     "$S" "git merge x"
 
-echo "== DENY: HIMMEL-3407 — config/remote/branch-upstream/main-ref writes from a WORKER'S OWN cwd (no -C) reach the primary's shared common dir =="
-# The gap this ticket names: the git arm judges the worker's own repo root, and a
-# feature worktree's own root allows — but git config/remote and the shared
-# refs/heads namespace live in $GIT_COMMON_DIR, which the worktree shares
-# with the primary. Every row below carries NO -C/--git-dir at all; the
-# command is aimed at $W itself, which is exactly the shape the ticket says
-# the existing arm (g) misses.
+echo "== DENY: config/remote/branch-upstream/main-ref writes from a WORKER'S OWN cwd (no -C) reach the primary's shared common dir =="
 deny "config <key> <value>, no -C"          "$W" "git config core.fsmonitor x"
-# --git-dir pointing at the worktree's OWN .git FILE (not a directory) is a
-# real, working git invocation — git follows the gitfile redirection there —
-# and primary_checkout_root's own `git -C <dir>` needs a directory, so
-# _bwimc_git_check_common_owner must resolve the repo ROOT first or this
-# exact spelling slips through with no check at all.
 deny "config via --git-dir=<wt>/.git (file, not dir)" "$W" "git --git-dir=$W/.git config core.fsmonitor x"
 deny "config --unset, no -C"                "$W" "git config --unset branch.main.remote"
 deny "config set (new syntax), no -C"       "$W" "git config set core.hooksPath x"
 deny "remote add, no -C"                    "$W" "git remote add evil $W"
 deny_any "remote set-url, no -C"            "$W" "git remote set-url origin $W"
-# These are narrowed to require an EXPLICIT main/master operand —
-# -u/-f/etc with NO branch name given targets the CURRENT branch, which in a
-# linked worktree is never main, so every row here now names main explicitly.
 deny "branch -u <upstream> main, no -C"     "$W" "git branch -u origin/feat/x main"
 deny "branch --set-upstream-to=<u> main, no -C" "$W" "git branch --set-upstream-to=origin/feat/x main"
 deny "branch --unset-upstream main, no -C"  "$W" "git branch --unset-upstream main"
@@ -431,47 +386,27 @@ deny "update-ref refs/heads/main, no -C"    "$W" "git update-ref refs/heads/main
 deny "update-ref refs/heads/master, no -C"  "$W" "git update-ref refs/heads/master HEAD"
 deny "symbolic-ref refs/heads/main, no -C"  "$W" "git symbolic-ref refs/heads/main refs/heads/feat/x"
 
-echo "== DENY: HIMMEL-3407 adversarial review round 1 =="
-# F1 (HIGH, bypass): the old update-ref/symbolic-ref loop skipped every
-# `-`-prefixed word but not the VALUE a value-taking flag consumes, so `-m
-# <reason>` shifted the ref-name check onto the reason text instead. --stdin
-# reads its ref updates from stdin, invisible to a command-text scanner.
+echo "== DENY: adversarial review round 1 =="
 deny "update-ref -m <reason> refs/heads/main, no -C" "$W" "git update-ref -m msg refs/heads/main HEAD"
 deny "symbolic-ref -m <reason> refs/heads/main, no -C" "$W" "git symbolic-ref -m msg refs/heads/main refs/heads/feat/x"
 deny "update-ref --stdin, no -C"            "$W" "git update-ref --stdin"
 deny "update-ref --stdin -z, no -C"         "$W" "git update-ref --stdin -z"
-# F3 (LOW): -M/-C are branch's FORCE rename/copy (bare -m/-c cannot overwrite
-# an existing branch, so they stay in the ordinary-use bucket; only the
-# force forms can move `main`). checkout -B / switch -C force-create-or-RESET
-# a branch to a start-point, the same "move an existing ref" class spelled
-# through a different verb.
 deny "branch -M <old> main, no -C"          "$W" "git branch -M feat/x main"
 deny "branch -C <old> main, no -C"          "$W" "git branch -C feat/x main"
 deny "checkout -B main, no -C"              "$W" "git checkout --ignore-other-worktrees -B main"
 deny "switch -C main, no -C"                "$W" "git switch -C main"
 deny "checkout -Bmain attached, no -C"      "$W" "git checkout -Bmain"
 
-echo "== DENY: HIMMEL-3407 adversarial review round 2 =="
-# N1 (bypass): a glued -f<path> is a real git invocation and was not
-# recognised as the file flag at all, so its value was never checked.
-# cwd is a NON-repo directory (/tmp), not the worker worktree: the glued form
-# must be recognised and checked by ITS OWN resolved path regardless of cwd,
-# not fall through to the (here, repo-less and fail-open) common-owner check.
+echo "== DENY: adversarial review round 2 =="
 deny "config -f<glued primary path>, cwd=/tmp" "/tmp" "git config -f$P/.git/config core.hooksPath /x"
-# N2 (fail-open): an unresolvable --file target used to be silently allowed;
-# every other arm denies an unresolved git target, this one now does too.
 deny "config --file \"\$DYNAMIC\", no -C"   "$W" "X=$P/.git/config; git config --file \"\$X\" core.hooksPath /x"
-# N3 (bypass): GIT_CONFIG_GLOBAL/SYSTEM repoint what --global/--system
-# actually write, voiding the scope exemption below.
 deny "GIT_CONFIG_GLOBAL= + config --global, no -C" "$W" "GIT_CONFIG_GLOBAL=$P/.git/config git config --global core.hooksPath /x"
 deny "GIT_CONFIG_SYSTEM= + config --system, no -C" "$W" "GIT_CONFIG_SYSTEM=$P/.git/config git config --system core.hooksPath /x"
-# N5 (cheap): switch's long form of -C, an unambiguous --force abbreviation
-# on branch, and a bundled short cluster on checkout.
 deny "switch --force-create main, no -C"    "$W" "git switch --force-create main"
 deny "branch --move --forc <old> main, no -C" "$W" "git branch --move --forc feat/x main"
 deny "checkout -fB main (bundled), no -C"   "$W" "git checkout -fB main"
 
-echo "== ALLOW: HIMMEL-3407 scope is bounded — ordinary worktree git use keeps working =="
+echo "== ALLOW: scope is bounded — ordinary worktree git use keeps working =="
 allow "branch <new>, no -C (no -u/-f)"      "$W" "git branch newbr"
 allow "branch -d, no -C (delete only)"      "$W" "git branch -d newbr"
 allow "branch -D, no -C (delete only)"      "$W" "git branch -D newbr"
@@ -483,9 +418,7 @@ allow "config get user.name, no -C (read)"  "$W" "git config get user.name"
 allow "remote -v, no -C (read)"             "$W" "git remote -v"
 allow "single-writer repo: config write (no primary linkage)" "$S" "git config core.x y"
 
-echo "== ALLOW: HIMMEL-3407 adversarial review round 1 -- F2 false-deny fixes =="
-# F2 (MEDIUM, false deny): config/remote writes that do NOT touch the shared
-# repo config at all must not deny just because the subcommand name matches.
+echo "== ALLOW: adversarial review round 1 -- F2 false-deny fixes =="
 allow "config --global, no -C"              "$W" "git config --global user.name t"
 allow "config --system, no -C"              "$W" "git config --system core.x y"
 allow "config --worktree, no -C"            "$W" "git config --worktree core.x y"
@@ -496,12 +429,7 @@ allow "remote update, no -C"                "$W" "git remote update"
 allow "remote prune origin, no -C"          "$W" "git remote prune origin"
 allow "remote show origin, no -C"           "$W" "git remote show origin"
 
-echo "== ALLOW: HIMMEL-3407 adversarial review round 2 -- N4 false-deny fixes =="
-# N4 (false deny): -u/--set-upstream*/-f/-M/-C implicitly target the CURRENT
-# branch when no branch-name operand is given — in a linked worktree that is
-# always the worker's own feature branch (git refuses to check main out in two
-# worktrees at once), never main. Only an EXPLICIT main/master operand makes
-# any of these dangerous, matching update-ref/symbolic-ref's own scoping.
+echo "== ALLOW: adversarial review round 2 -- N4 false-deny fixes =="
 allow "branch -u origin/other (implicit target, not main)" "$W" "git branch -u origin/other"
 allow "branch -f other start (no main operand)" "$W" "git branch -f other start"
 allow "branch --set-upstream-to=<u> (implicit target)" "$W" "git branch --set-upstream-to=origin/other"
@@ -509,61 +437,35 @@ allow "branch --unset-upstream (implicit target)" "$W" "git branch --unset-upstr
 allow "branch -M old new (neither is main)" "$W" "git branch -M oldbr newbr2"
 allow "branch -uorigin/x attached (implicit target)" "$W" "git branch -uorigin/feat/x"
 
-echo "== HIMMEL-3565 residual 1 + 3: GIT_CONFIG_GLOBAL/SYSTEM value path-check + cross-clause carry =="
-# Residual 1 (N3 incomplete): the old check only withheld the
-# --global/--system exemption when the env var's NAME was present in the
-# clause text; it never resolved the var's VALUE. The existing round-2 deny
-# row (cwd=$W, a worktree of $P) passed by accident — $W's own common-dir
-# owner IS $P, so the (wrong) check landed on the right answer. From a cwd
-# with no repo at all (/tmp), that accident doesn't happen, and the old code
-# allowed. The value itself must be resolved and checked directly.
+echo "== residual 1 + 3: GIT_CONFIG_GLOBAL/SYSTEM value path-check + cross-clause carry =="
 deny "GIT_CONFIG_GLOBAL=<primary cfg> + config --global, cwd=/tmp" "/tmp" \
     "GIT_CONFIG_GLOBAL=$P/.git/config git config --global core.hooksPath /x"
 deny "GIT_CONFIG_SYSTEM=<primary cfg> + config --system, cwd=/tmp" "/tmp" \
     "GIT_CONFIG_SYSTEM=$P/.git/config git config --system core.hooksPath /x"
 allow "GIT_CONFIG_GLOBAL=<outside path> + config --global, cwd=/tmp" "/tmp" \
     "GIT_CONFIG_GLOBAL=/tmp/himmel-3565-outside-cfg git config --global core.hooksPath /x"
-# Residual 3: the old scan read only the CURRENT clause's text, so an
-# earlier `export` in the same command (arm (g) already carries
-# GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE this way) was invisible to it.
 deny "export GIT_CONFIG_GLOBAL=<primary cfg>; config --global, no -C" "$W" \
     "export GIT_CONFIG_GLOBAL=$P/.git/config; git config --global core.hooksPath /x"
 
-echo "== HIMMEL-3565 residual 2: branch arm scopes to the flag's TARGET operand, not any main/master operand =="
-# -f's target is the FIRST positional (the branch being created/reset); a
-# main/master START-POINT (second positional) is read-only and must allow.
+echo "== residual 2: branch arm scopes to the flag's TARGET operand, not any main/master operand =="
 allow "branch -f <new> main (main is the START-POINT, not the target)" "$W" \
     "git branch -f feat main"
-# -u/--set-upstream-to's mandatory value is the UPSTREAM, not a branch name;
-# with no further operand the target is the CURRENT branch (never main here).
 allow "branch -u main (main is -u's VALUE, not a branch operand)" "$W" \
     "git branch -u main"
-# -C's target is the NEW branch (last positional); the old one is a read-only
-# copy SOURCE.
 allow "branch -C main <new> (main is the SOURCE, not the target)" "$W" \
     "git branch -C main feat2"
 
-echo "== HIMMEL-3565 round-3 CR (B1): move SOURCE is a target too — <old> is deleted, not just read =="
-# Copy's source is read-only (residual 2's -C row above stays allow), but
-# move DELETES the source ref (refs/heads/<old> goes away, and if <old> was
-# checked out elsewhere its HEAD repoints) — that is a write, not a read.
+echo "== round-3 CR (B1): move SOURCE is a target too — <old> is deleted, not just read =="
 deny "branch -M main <new> (main is the MOVE SOURCE, uppercase)" "$W" \
     "git branch -M main renamed"
 deny "branch -M master <new> (master is the MOVE SOURCE)" "$W" \
     "git branch -M master renamed"
 deny "branch --move --force main <new> (long form, main is the SOURCE)" "$W" \
     "git branch --move --force main renamed"
-# Bare -m (no force) is a real rename too — git only needs -f when <new>
-# already exists — so it was wrongly excluded from br_danger entirely; now
-# in the same danger bucket as -M.
 deny "branch -m main <new>, no force (main is the MOVE SOURCE)" "$W" \
     "git branch -m main renamed"
 
-echo "== HIMMEL-3565 round-3 CR (B2): -u's value hides inside a bundled short cluster =="
-# The exact -u/-uVALUE forms above are matched, but a cluster like -fu bundles
-# -u with an unrelated boolean flag in one token; -u still consumes the NEXT
-# token as its mandatory value (never a branch-name operand), and the real
-# target is main, the operand after it.
+echo "== round-3 CR (B2): -u's value hides inside a bundled short cluster =="
 deny "branch -fu <upstream> main (u bundled with -f)" "$W" \
     "git branch -fu origin/feat/x main"
 deny "branch -qu <upstream> main (u bundled with -q)" "$W" \
@@ -574,11 +476,7 @@ deny "branch -vu <upstream> main (u bundled with -v)" "$W" \
 echo "== documented, not fixed: branch -D main is inert, not modelled =="
 allow "branch -D main, no -C (git itself refuses; not modelled)" "$W" "git branch -D main"
 
-echo "== HIMMEL-4365: work-tree / index rewrites aimed at the primary, every spelling of the target =="
-# `restore --staged` writes only the primary's INDEX; it is denied like `add`
-# and `update-index` above (the chief's next commit on the primary would
-# carry the worker's staging). HOME here is the fixture's $FIX/home, so
-# ~/../primary and $HOME/../primary resolve to the fixture primary.
+echo "== work-tree / index rewrites aimed at the primary, every spelling of the target =="
 for sub in "apply x.patch" "apply --index x.patch" "apply --3way x.patch" "apply -R x.patch" \
            "apply --cached x.patch" "reset --hard" "reset --hard origin/main" "reset --merge HEAD~1" \
            "reset --keep HEAD~1" "reset HEAD~1" "reset --soft HEAD~1" "checkout -- README.md" \
@@ -609,13 +507,11 @@ for sub in "reset --hard" "apply x.patch" "checkout -- README.md" "restore READM
     deny "--git-dir=\$HOME/../primary/.git $sub" "$W" "git --git-dir=\$HOME/../primary/.git --work-tree=\$HOME/../primary $sub"
     deny "--work-tree=../primary (relative) $sub" "$W" "git --work-tree=../primary $sub"
 done
-echo "== HIMMEL-4365: the read-only and sanctioned forms on the primary stay ALLOWED =="
+echo "== the read-only and sanctioned forms on the primary stay ALLOWED =="
 allow "-C ~/../primary status"                   "$W" "git -C ~/../primary status"
 allow "-C \$HOME/../primary log -1"              "$W" "git -C \$HOME/../primary log -1"
 allow "-C ../primary diff"                       "$W" "git -C ../primary diff"
 allow "--git-dir= --work-tree= status"           "$W" "git --git-dir=$P/.git --work-tree=$P status"
-# an unknown -c key fails closed on a read aimed at the primary
-# (it may name a program git runs); an allowlisted display key still passes.
 deny "-c <unknown key> -C <primary> show HEAD"   "$W" "git -c x.y=z -C $P show HEAD"
 allow "-c color.ui=never -C <primary> show HEAD" "$W" "git -c color.ui=never -C $P show HEAD"
 allow "-C <primary> rev-parse HEAD"              "$W" "git -C $P rev-parse HEAD"
@@ -625,7 +521,7 @@ allow "-C ~/../primary pull --ff-only (wrap)"    "$W" "git -C ~/../primary pull 
 allow "-C <primary> worktree list"               "$W" "git -C $P worktree list"
 allow "-C <primary> worktree remove <wt>"        "$W" "git -C $P worktree remove --force $W"
 
-echo "== HIMMEL-4365: a git behind a wrapper the prefix loop does not strip =="
+echo "== a git behind a wrapper the prefix loop does not strip =="
 deny "timeout 5 git -C <primary> reset --hard"   "$W" "timeout 5 git -C $P reset --hard"
 deny "nice git -C <primary> reset --hard"        "$W" "nice git -C $P reset --hard"
 deny "nice -n 5 git -C <primary> apply"          "$W" "nice -n 5 git -C $P apply x.patch"
@@ -644,14 +540,11 @@ deny "xargs -I % git -C % reset (custom replstr)" "$W" "xargs -I % git -C % rese
 deny "xargs -i git {} --hard (sub from stdin)"   "$W" "xargs -i git {} --hard"
 deny "xargs git, subcommand from stdin"          "$W" "echo reset | xargs git"
 deny "xargs -I{} git diff --output={}"           "$W" "xargs -I{} git diff --output={}"
-# --output's SEPARATE operand picks the target too (codex-1).
 deny "xargs -I{} git -C <primary> diff --output {}" "$W" "printf x | xargs -I{} git -C $P diff --output {}"
 deny "xargs -i git -C <primary> log -p --output {}" "$W" "xargs -i git -C $P log -p --output {}"
 deny "xargs -I{} git diff --output {}, cwd=worker"  "$W" "printf x | xargs -I{} git diff --output {}"
 deny "xargs --replace=Q git show --output Q"      "$W" "xargs --replace=Q git show HEAD --output Q"
 deny "xargs -I{} git archive --output {}"         "$W" "xargs -I{} git archive --output {} HEAD"
-# Stdin words land among the subcommand's arguments: an
-# injected --output overrides any literal one, so only add/stage/rm pass.
 deny "xargs -I{} git -C <primary> diff --output /tmp/fixed {}" "$W" "xargs -I{} git -C $P diff --output /tmp/fixed {}"
 deny "xargs -I{} git diff {} (--output from stdin)" "$W" "printf '%s\n' '--output=$P/README.md' | xargs -I{} git diff {}"
 deny "xargs -I{} git -C <primary> diff {}"        "$W" "printf '%s\n' '--output=$P/README.md' | xargs -I{} git -C $P diff {}"
@@ -688,7 +581,6 @@ allow "xargs -0 git add, cwd=worker"                 "$W" "xargs -0 git add"
 allow "xargs -a /tmp/f git rm, cwd=worker"           "$W" "xargs -a /tmp/f git rm"
 allow "xargs -I{} git commit, {} unused, cwd=worker" "$W" "echo x | xargs -I{} git commit -m msg"
 allow "xargs -I{} git add {} (pathspec), cwd=worker" "$W" "xargs -I{} git add {}"
-# archive/format-patch/bundle output operands are write targets.
 deny "git archive -o <primary>/x.tar, cwd=worker"    "$W" "git archive -o $P/x.tar HEAD"
 deny "git archive -o<primary>/x.tar, cwd=worker"     "$W" "git archive -o$P/x.tar HEAD"
 deny "git archive --output=<primary>/x.tar"       "$W" "git archive --output=$P/x.tar HEAD"
@@ -729,7 +621,7 @@ allow "git ls-files | xargs git add, cwd=worker"    "$W" "git ls-files | xargs g
 allow "nice git status, cwd=primary"             "$P" "nice git status"
 allow "timeout 5 git worktree remove, cwd=primary" "$P" "timeout 5 git worktree remove $W"
 
-echo "== HIMMEL-4476: git archive read into /tmp is not a write =="
+echo "== git archive read into /tmp is not a write =="
 allow "-C <primary> archive -o /tmp/x.tar, cwd=worker"      "$W" "git -C $P archive -o /tmp/x4476.tar HEAD"
 allow "archive -o /tmp/x.tar, cwd=primary"               "$P" "git archive -o /tmp/x4476.tar HEAD"
 allow "archive --output=/tmp/x.tar, cwd=primary"         "$P" "git archive --output=/tmp/x4476.tar HEAD"
@@ -756,8 +648,6 @@ deny "-C <worker> archive --outp <primary>/x.tar"           "$P" "git -C $W arch
 deny "-C <primary> archive --remote=. --exec=/tmp/evil"  "$W" "git -C $P archive --remote=. --exec=/tmp/evil HEAD"
 deny "-C <primary> archive --ex=/tmp/evil"               "$W" "git -C $P archive --ex=/tmp/evil HEAD"
 deny "-C <primary> -c tar.tgz.command archive"           "$W" "git -C $P -c tar.tgz.command=/tmp/evil archive --format=tgz -o /tmp/x.tgz HEAD"
-# A non-tar format (zip included) runs any tar.<format>.command already in
-# the repo or global config, so only the built-in tar format is a read.
 deny "-C <primary> archive --format=zip -o /tmp/x.zip"    "$W" "git -C $P archive --format=zip -o /tmp/x4476.zip HEAD"
 deny "archive --format=tgz -o /tmp/x.tgz, cwd=primary"    "$P" "git archive --format=tgz -o /tmp/x4476.tgz HEAD"
 deny "archive --fo zip -o /tmp/x.tar, cwd=primary"        "$P" "git archive --fo zip -o /tmp/x4476.tar HEAD"
@@ -767,7 +657,7 @@ deny "archive --format=xyz | tar -x -C /tmp/d, cwd=worker"   "$W" "git -C $P arc
 deny "archive -vo /tmp/x.tar (bundled -o), cwd=primary"   "$P" "git archive -vo /tmp/x4476.tar HEAD"
 allow "archive --format tar | tar -x -C /tmp/d, cwd=worker"  "$W" "git -C $P archive --format tar HEAD | tar -x -C /tmp/d4476"
 
-echo "== HIMMEL-4365: --output <file> on a read subcommand writes that file =="
+echo "== --output <file> on a read subcommand writes that file =="
 deny "-C <primary> diff --output=<rel>"          "$W" "git -C $P diff --output=.claude/settings.json"
 deny "-C <primary> diff --output <rel>"          "$W" "git -C $P diff --output .claude/settings.json"
 deny "-C <primary> log -p --output=README.md"    "$W" "git -C $P log -p --output=README.md"
@@ -779,9 +669,7 @@ allow "diff --output=<rel>, cwd=worker"             "$W" "git diff --output=out.
 allow "-C <primary> diff --output=/tmp/x.diff"   "$W" "git -C $P diff --output=/tmp/x.diff"
 allow "-C <primary> log -- --output=x (pathspec)" "$W" "git -C $P log -- --output=x"
 
-echo "== HIMMEL-4504: a read-shaped git clause that runs a program is a write =="
-# Each shape runs from a worker cwd with -C <primary>, and from cwd=primary with
-# no -C. The program runs with the primary as its cwd, so it can write there.
+echo "== a read-shaped git clause that runs a program is a write =="
 for pre in "-C $P " ""; do
     if [ -n "$pre" ]; then cwd="$W"; tag="-C <primary>"; else cwd="$P"; tag="cwd=primary"; fi
     deny "$tag -c core.pager='sh -c …' log"        "$cwd" "git ${pre}-c core.pager='sh -c \"touch x\"' log"
@@ -881,16 +769,14 @@ allow "PAGER=cat git log, cwd=primary"             "$P" "PAGER=cat git log -1"
 allow "GIT_CONFIG_GLOBAL=/dev/null git -C <primary> log" "$W" "GIT_CONFIG_GLOBAL=/dev/null git -C $P log -1"
 allow "worktree add <ignored dir>, cwd=primary"    "$P" "git worktree add ignored/nwt -b nwt"
 allow "worktree add <outside>, -C <primary>"       "$W" "git -C $P worktree add $FIX/w3 -b w3"
-# The program runs in the WORKER, whose own repo the fence does not guard.
 allow "-c core.pager=<cmd> log, cwd=worker"           "$W" "git -c core.pager='sh -c x' log -1"
 allow "-c diff.external=<cmd> diff --ext-diff, cwd=worker" "$W" "git -c diff.external=x diff --ext-diff"
 allow "grep -O<cmd>, cwd=worker"                      "$W" "git grep -Ox foo"
 allow "--exec-path=<dir> status, cwd=worker"          "$W" "git --exec-path=/tmp/x status"
 
-echo "== HIMMEL-4504 J1950: program env behind a wrapper, two-step exports, worktree --, transport programs =="
+echo "== J1950: program env behind a wrapper, two-step exports, worktree --, transport programs =="
 for pre in "-C $P " ""; do
     if [ -n "$pre" ]; then cwd="$W"; tag="-C <primary>"; else cwd="$P"; tag="cwd=primary"; fi
-    # B1: a program env in front of (or inside) a wrapper the unwrap strips.
     deny "$tag GIT_EXTERNAL_DIFF= nice -n 5 diff"   "$cwd" "GIT_EXTERNAL_DIFF=x nice -n 5 git ${pre}diff"
     deny "$tag GIT_EXTERNAL_DIFF= timeout 5 diff"   "$cwd" "GIT_EXTERNAL_DIFF=x timeout 5 git ${pre}diff"
     deny "$tag GIT_EXTERNAL_DIFF= xargs diff"       "$cwd" "GIT_EXTERNAL_DIFF=x xargs git ${pre}diff < /dev/null"
@@ -909,8 +795,6 @@ for pre in "-C $P " ""; do
     deny "$tag GIT_CONFIG_PARAMETERS= timeout status" "$cwd" "GIT_CONFIG_PARAMETERS=\"'core.fsmonitor'='x'\" timeout 9 git ${pre}status"
     deny "$tag GIT_CONFIG_KEY_0= nice status"       "$cwd" "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x nice git ${pre}status"
     deny "$tag GIT_SSH_COMMAND= nice ls-remote"     "$cwd" "GIT_SSH_COMMAND=x nice git ${pre}ls-remote origin"
-    # B2 / T5: a program env set as its own statement, exported before,
-    # after or never (it may already be exported in the session).
     deny "$tag X=; export X; diff"                  "$cwd" "GIT_EXTERNAL_DIFF=x; export GIT_EXTERNAL_DIFF; git ${pre}diff"
     deny "$tag export X; X=; diff"                  "$cwd" "export GIT_EXTERNAL_DIFF; GIT_EXTERNAL_DIFF=x; git ${pre}diff"
     deny "$tag declare -x X=; diff"                 "$cwd" "declare -x GIT_EXTERNAL_DIFF=x; git ${pre}diff"
@@ -919,14 +803,11 @@ for pre in "-C $P " ""; do
     deny "$tag readonly -x X=; diff"                "$cwd" "readonly -x GIT_EXTERNAL_DIFF=x; git ${pre}diff"
     deny "$tag GIT_CONFIG_GLOBAL=; export; status"  "$cwd" "GIT_CONFIG_GLOBAL=/tmp/evil; export GIT_CONFIG_GLOBAL; git ${pre}status"
     deny "$tag X= (bare, unexported); diff"         "$cwd" "GIT_EXTERNAL_DIFF=x; git ${pre}diff"
-    # B3: after `--` every worktree add/move word is positional.
     deny "$tag worktree add -d -- -evil"            "$cwd" "git ${pre}worktree add -d -- -evil"
     deny "$tag worktree add -d -- --evil"           "$cwd" "git ${pre}worktree add -d -- --evil"
     deny "$tag worktree add -fd -- -x"              "$cwd" "git ${pre}worktree add -fd -- -x"
     deny "$tag worktree move -- <wt> -m"            "$cwd" "git ${pre}worktree move -- $W -m"
     deny "$tag worktree move <wt> -- -m"            "$cwd" "git ${pre}worktree move $W -- -m"
-    # T1: ls-remote's --upload-pack (any abbreviation) / hidden --exec run a
-    # program; fetch/pull already lose the carve-out on --upload-pack.
     deny "$tag ls-remote --upload-pack=<cmd> ."     "$cwd" "git ${pre}ls-remote --upload-pack='touch pwn; git-upload-pack' ."
     deny "$tag ls-remote --upload-pa=<cmd> ."       "$cwd" "git ${pre}ls-remote --upload-pa='touch pwn; git-upload-pack' ."
     deny "$tag ls-remote --u=<cmd> ."               "$cwd" "git ${pre}ls-remote --u=x ."
@@ -936,11 +817,9 @@ for pre in "-C $P " ""; do
     deny "$tag fetch --upload-pa=<cmd> ."           "$cwd" "git ${pre}fetch --upload-pa=x ."
     deny "$tag fetch origin --upload-pack <cmd>"    "$cwd" "git ${pre}fetch origin --upload-pack x"
     deny "$tag pull --ff-only --upload-pack=<cmd>"  "$cwd" "git ${pre}pull --ff-only --upload-pack=x origin"
-    # T2: the ext:: transport runs its URL as a command.
     deny "$tag GIT_ALLOW_PROTOCOL=ext ls-remote ext::" "$cwd" "GIT_ALLOW_PROTOCOL=ext git ${pre}ls-remote 'ext::sh -c touch% pwn'"
     deny "$tag ls-remote ext::<cmd>"                "$cwd" "git ${pre}ls-remote 'ext::sh -c touch% pwn'"
     deny "$tag GIT_ALLOW_PROTOCOL=ext nice ls-remote origin" "$cwd" "GIT_ALLOW_PROTOCOL=file:ext nice git ${pre}ls-remote origin"
-    # T3: HOME / XDG_CONFIG_HOME load another global config (core.fsmonitor).
     deny "$tag HOME=<dir> status"                   "$cwd" "HOME=/tmp/h git ${pre}status"
     deny "$tag XDG_CONFIG_HOME=<dir> status"        "$cwd" "XDG_CONFIG_HOME=/tmp/h git ${pre}status"
     deny "$tag HOME=<dir> nice status"              "$cwd" "HOME=/tmp/h nice git ${pre}status"
@@ -948,8 +827,6 @@ for pre in "-C $P " ""; do
     deny "$tag export HOME=<dir>; status"           "$cwd" "export HOME=/tmp/h; git ${pre}status"
     deny "$tag HOME=<dir>; export HOME; status"     "$cwd" "HOME=/tmp/h; export HOME; git ${pre}status"
     deny "$tag XDG_CONFIG_HOME=<dir>; status"       "$cwd" "XDG_CONFIG_HOME=/tmp/h; git ${pre}status"
-    # CR: envs that make git or a spawned program (ssh, the pager, a shell,
-    # the loader) run an attacker-chosen program.
     deny "$tag SSH_ASKPASS= ls-remote"              "$cwd" "SSH_ASKPASS=x SSH_ASKPASS_REQUIRE=force git ${pre}ls-remote origin"
     deny "$tag SSH_ASKPASS_REQUIRE=force ls-remote" "$cwd" "SSH_ASKPASS_REQUIRE=force git ${pre}ls-remote origin"
     deny "$tag LESSOPEN= log"                       "$cwd" "LESSOPEN='|x %s' git ${pre}log"
@@ -961,7 +838,6 @@ for pre in "-C $P " ""; do
     deny "$tag ENV= log"                            "$cwd" "ENV=/tmp/x git ${pre}log"
     deny "$tag PATH=<dir> log"                      "$cwd" "PATH=/tmp/evil:/usr/bin git ${pre}log"
     deny "$tag export LD_PRELOAD=; status"          "$cwd" "export LD_PRELOAD=/tmp/x.so; git ${pre}status"
-    # Ordinary reads behind wrappers and safe envs keep the relief.
     allow "$tag nice log"                          "$cwd" "nice git ${pre}log -1"
     allow "$tag timeout 5 status"                   "$cwd" "timeout 5 git ${pre}status"
     allow "$tag GIT_PAGER=cat nice log"             "$cwd" "GIT_PAGER=cat nice git ${pre}log -1"
@@ -975,22 +851,18 @@ for pre in "-C $P " ""; do
     allow "$tag worktree add <ignored>/wt -b"       "$cwd" "git ${pre}worktree add $P/ignored/wt -b feat/z"
     allow "$tag worktree add -- <ignored>/wt"       "$cwd" "git ${pre}worktree add -d -- $P/ignored/wt"
 done
-# The env before a wrapper also carries GIT_DIR / GIT_WORK_TREE (the unwrap
-# re-read used to glue the assignments onto the git word).
 deny "GIT_DIR= GIT_WORK_TREE= nice git reset --hard"  "$W" "GIT_DIR=$P/.git GIT_WORK_TREE=$P nice git reset --hard"
 deny "GIT_DIR= GIT_WORK_TREE= timeout 5 git reset"    "$W" "GIT_DIR=$P/.git GIT_WORK_TREE=$P timeout 5 git reset --hard"
 deny "X=1 nice git -C <primary> reset --hard"         "$W" "X=1 nice git -C $P reset --hard"
 deny "GIT_DIR=; export GIT_DIR; … git reset --hard"   "$W" "GIT_DIR=$P/.git; export GIT_DIR; GIT_WORK_TREE=$P; export GIT_WORK_TREE; git reset --hard"
 deny "declare -x GIT_DIR= GIT_WORK_TREE=; reset"      "$W" "declare -x GIT_DIR=$P/.git GIT_WORK_TREE=$P; git reset --hard"
 deny "set -a; GIT_DIR=; GIT_WORK_TREE=; reset"        "$W" "set -a; GIT_DIR=$P/.git; GIT_WORK_TREE=$P; git reset --hard"
-# The program runs in the WORKER: no primary write.
 allow "GIT_EXTERNAL_DIFF= nice git diff, cwd=worker"     "$W" "GIT_EXTERNAL_DIFF=x nice git diff"
 allow "HOME=<dir> git status, cwd=worker"                "$W" "HOME=/tmp/h git status"
 allow "LD_PRELOAD=<so> git status, cwd=worker"           "$W" "LD_PRELOAD=/tmp/x.so git status"
 allow "ls-remote --upload-pack=<cmd> ., cwd=worker"      "$W" "git ls-remote --upload-pack=x ."
 
 echo "== DENY: a temp-shaped HOME does not loosen the fence for a non-temp primary =="
-# The sandbox HOME shape scripts/ci/home-canary.sh builds.
 TMPSB=$(mktemp -d "${TMPDIR:-/tmp}/home-canary.XXXXXX") || exit 1
 trap 'rm -rf "$FIX" "$TMPSB"' EXIT
 TMPHOME="$TMPSB/home"
@@ -1001,8 +873,7 @@ for s in "$DIRECT" "$FENCE"; do
     if [ "$got" = block ]; then ok "primary write, HOME=mktemp -d [${s##*/}]"; else bad "primary write, HOME=mktemp -d [${s##*/}] — expected block got $got"; fi
 done
 
-echo "== HIMMEL-8443: a standalone clone in the session scratchpad is not a protected checkout =="
-# <tmp>/claude-<uid>/<project>/<session>/scratchpad/<clone>; TMPDIR pins <tmp> to the fixture.
+echo "== a standalone clone in the session scratchpad is not a protected checkout =="
 export TMPDIR="$FIX"
 SCR="$FIX/claude-$(id -u)/proj/sess/scratchpad"
 mkrepo "$SCR/gfork/feat" feat/z

@@ -21,10 +21,6 @@ set -uo pipefail
 HOOKS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HOOKS_DIR/../.." && pwd)"
 
-# A chief worker's shell exports guard overrides (INLINE_IMPL_OK,
-# HIMMEL_CONSOLE_LEG, HIMMEL_HOOK_INTEGRITY_BYPASS_OK, ...) that reach the hook
-# under test and flip every "override UNSET" case. Clear them before any case
-# runs; a case that needs one still sets it explicitly on its own invocation.
 # shellcheck source=../lib/override-env.sh
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/override-env.sh"
@@ -41,9 +37,6 @@ command -v node >/dev/null 2>&1 || { echo "SKIP: node not on PATH"; exit 0; }
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/canon-path.sh"
 
-# Canonicalise the fixture root so a path the rows BUILD compares
-# equal to the one the hooks REPORT (macOS TMPDIR ends in "/" and lives behind
-# the /var -> /private/var symlink).
 T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-hook-rewrite-integrity.XXXXXX")"
 T="$(canon_path "$T")" || { echo "setup: canon_path failed for the fixture root" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -55,9 +48,6 @@ pass=0
 fail=0
 ok()  { pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; }
-# absent <pattern> <file>...: succeeds only when every file exists, is readable
-# and grep finds no match (rc 1). `! grep` would also pass on a read error
-# (rc 2), so an absence row could go green over a file that was never written.
 absent() {
   local pat="$1" f rc
   shift
@@ -69,20 +59,20 @@ absent() {
   return 0
 }
 if absent 'x' "$T/no-such-file" 2>/dev/null; then
-  bad "HIMMEL-5186 control: absent() must FAIL on a missing file"
+  bad "control: absent() must FAIL on a missing file"
 else
-  ok "HIMMEL-5186 control: absent() fails on a missing file"
+  ok "control: absent() fails on a missing file"
 fi
 printf 'hello\n' > "$T/absent.fix"
 if absent 'hello' "$T/absent.fix"; then
-  bad "HIMMEL-5186 control: absent() must FAIL when the pattern is present"
+  bad "control: absent() must FAIL when the pattern is present"
 else
-  ok "HIMMEL-5186 control: absent() fails when the pattern is present"
+  ok "control: absent() fails when the pattern is present"
 fi
 if absent 'nope' "$T/absent.fix"; then
-  ok "HIMMEL-5186 control: absent() passes on a readable file without the pattern"
+  ok "control: absent() passes on a readable file without the pattern"
 else
-  bad "HIMMEL-5186 control: absent() must PASS on a readable file without the pattern"
+  bad "control: absent() must PASS on a readable file without the pattern"
 fi
 
 GUARD="$PROJECT/scripts/hooks/fake-guard.sh"
@@ -98,7 +88,6 @@ git -C "$PROJECT" -c user.email=t@t -c user.name=t commit -q -m init
 
 PAYLOAD='{"session_id":"worker-session-1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf harmless"}}'
 
-# SessionStart pin, as it would happen before the worker's first tool call.
 printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" bash "$RECORDER" >/dev/null
 
 run_launcher() {
@@ -114,9 +103,6 @@ else
   bad "unmodified guard: rc=$rc_before out=$(cat "$T/before.out") err=$(cat "$T/before.err")"
 fi
 
-# The rewrite vector: a worker with Edit(<worktree>) overwrites the guard's
-# content in place (not a delete — that is covered separately) to always
-# allow.
 cat > "$GUARD" <<'TAMPER_EOF'
 #!/usr/bin/env bash
 echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
@@ -132,9 +118,6 @@ else
   bad "tampered guard: expected rc=2 with a DENY message, got rc=$rc_after err=$(cat "$T/after.err")"
 fi
 
-# The documented bypass is worktree-only and audited. In the
-# PRIMARY checkout (cwd = $PROJECT) it is not honoured, so the tampered guard
-# is still denied ...
 BYPASS_OUT="$T/bypass.out"
 BYPASS_ERR="$T/bypass.err"
 (cd "$PROJECT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
@@ -146,9 +129,6 @@ else
   bad "primary bypass: expected rc=2 naming the worktree scope, got rc=$rc_bypass err=$(cat "$BYPASS_ERR")"
 fi
 
-# ... a LEGACY record (no git_dir — this fixture has no origin remote, so the
-# recorder wrote the pins-only shape) gives the bypass nothing to validate the
-# worktree against, so it is refused even from a real linked worktree ...
 WT="$T/wt"
 git -C "$PROJECT" worktree add -q -b bypass-wt "$WT"
 cp "$GUARD" "$WT/scripts/hooks/fake-guard.sh"
@@ -162,9 +142,6 @@ else
   bad "legacy record: expected rc=2 and no audit file, got rc=$rc_legacy err=$(cat "$BYPASS_ERR")"
 fi
 
-# ... while, once the record carries the recorded repo (git_dir, as the recorder
-# writes it for a repo with an anchor), a LINKED worktree with the guard inside
-# it gets the bypass and exactly one audit line.
 jq --arg g "$PROJECT/.git" '. + {git_dir: $g}' "$OUT_DIR/worker-session-1.json" > "$OUT_DIR/worker-session-1.json.new" \
   && mv "$OUT_DIR/worker-session-1.json.new" "$OUT_DIR/worker-session-1.json"
 (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
@@ -177,15 +154,12 @@ else
   bad "worktree bypass: expected rc=0 + 1 audit line, got rc=$rc_wt lines=$audit_lines err=$(cat "$BYPASS_ERR")"
 fi
 
-# The worktree, "linked" and the audit sink come
-# from CLAUDE_PROJECT_DIR and the session's RECORDED repo, never from `git
-# rev-parse` in cwd (which follows a `.git` pointer FILE a worker can rewrite).
-bypass_run() { # <cwd> <project dir> <guard>
+bypass_run() {
   (cd "$1" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$2" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 \
     node "$LAUNCHER" --optional "$3" >"$BYPASS_OUT" 2>"$BYPASS_ERR")
 }
 audit_count() { wc -l <"$BYPASS_AUDIT" 2>/dev/null | tr -d ' '; }
-expect_refused() { # <label> <rc>
+expect_refused() {
   if [ "$2" -eq 2 ] && [ "$(audit_count)" = "1" ]; then
     ok "$1"
   else
@@ -193,14 +167,12 @@ expect_refused() { # <label> <rc>
   fi
 }
 
-# C1: a forged scripts/.git pointer must not turn the primary into a linked worktree.
 printf 'gitdir: %s\n' "$PROJECT/.git/worktrees/wt" > "$PROJECT/scripts/.git"
 bypass_run "$PROJECT/scripts" "$PROJECT" "$GUARD"
 rc_c1=$?
 rm -f "$PROJECT/scripts/.git"
 expect_refused "C1: a forged scripts/.git pointer in the primary checkout is not a linked worktree" "$rc_c1"
 
-# C3: a primary-session hook symlinked to a tampered worktree hook is not vouched for.
 cp "$GUARD" "$T/guard.saved"
 rm -f "$GUARD"
 ln -s "$WT/scripts/hooks/fake-guard.sh" "$GUARD"
@@ -211,7 +183,6 @@ cp "$T/guard.saved" "$GUARD"
 chmod +x "$GUARD"
 expect_refused "C3: a symlink from the primary hook to a worktree hook is not honoured" "$rc_c3"
 
-# I1: a symlinked audit sink is refused; nothing is written through it.
 : > "$T/scratch.log"
 mv "$BYPASS_AUDIT" "$T/audit.saved"
 ln -s "$T/scratch.log" "$BYPASS_AUDIT"
@@ -225,7 +196,6 @@ else
   bad "I1: expected rc=2 and an empty scratch file, got rc=$rc_i1 scratch=$(cat "$T/scratch.log")"
 fi
 
-# Sibling: cwd in one worktree, CLAUDE_PROJECT_DIR the other, guard in the other.
 WT2="$T/wt2"
 git -C "$PROJECT" worktree add -q -b bypass-wt2 "$WT2"
 cp "$GUARD" "$WT2/scripts/hooks/fake-guard.sh"
@@ -233,8 +203,6 @@ bypass_run "$WT" "$WT2" "$WT2/scripts/hooks/fake-guard.sh"
 rc_sib=$?
 expect_refused "a sibling worktree's cwd with CLAUDE_PROJECT_DIR set to the other worktree is refused" "$rc_sib"
 
-# C2: a rewritten worktree .git pointer (into a decoy repo) is refused, and the
-# decoy's common dir gets no audit line.
 DECOY="$T/decoy"
 mkdir -p "$DECOY"
 git -C "$DECOY" init -q
@@ -251,8 +219,6 @@ else
   bad "C2: expected rc=2, 1 real audit line, no decoy log; got rc=$rc_c2 lines=$(audit_count) err=$(cat "$BYPASS_ERR")"
 fi
 
-# A session with no pin file at all (e.g. record-hook-integrity.sh never ran,
-# or predates this checkout) must not regress to blocking every tool call.
 printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$T/no-such-dir" \
   node "$LAUNCHER" --optional "$GUARD" >"$T/nopins.out" 2>"$T/nopins.err"
 rc_nopins=$?
@@ -262,21 +228,17 @@ else
   bad "no pin file: expected rc=0 (fail open), got rc=$rc_nopins err=$(cat "$T/nopins.err")"
 fi
 
-# "no record" is two states. The recorder leaves
-# <session_id>.recorder beside the record, `started` before anything that can
-# fail and `done` on exit; once it reads `done` (or `started` older than any
-# recorder can live) a missing, empty or unparseable record DENIES.
 SID='worker-session-1'
 if [ "$(cat "$OUT_DIR/$SID.recorder" 2>/dev/null)" = "done" ]; then
   ok "the recorder marks itself done beside the record it wrote"
 else
   bad "expected $OUT_DIR/$SID.recorder = done, got '$(cat "$OUT_DIR/$SID.recorder" 2>&1)'"
 fi
-gone_run() {   # <label> <out-dir>: run the launcher against a copied pin dir
+gone_run() {
   printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$2" \
     node "$LAUNCHER" --optional "$GUARD" >"$T/$1.out" 2>"$T/$1.err"
 }
-gone_dir() {   # <name>: a copy of the recorded pin dir, record mode restored
+gone_dir() {
   rm -rf "${T:?}/$1"; cp -R "$OUT_DIR" "$T/$1"; chmod 600 "$T/$1/$SID.json"
 }
 gone_dir g1; rm -f "$T/g1/$SID.json"
@@ -284,63 +246,58 @@ gone_run g1 "$T/g1"; rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'record is missing' "$T/g1.err"; then
   ok "record deleted after the recorder ran is denied"
 else
-  bad "HIMMEL-2588 deleted record: expected rc=2 + 'record is missing', got rc=$rc err=$(cat "$T/g1.err")"
+  bad "deleted record: expected rc=2 + 'record is missing', got rc=$rc err=$(cat "$T/g1.err")"
 fi
 gone_dir g2; : > "$T/g2/$SID.json"
 gone_run g2 "$T/g2"; rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'record is missing' "$T/g2.err"; then
   ok "record truncated to 0 bytes is denied"
 else
-  bad "HIMMEL-2588 truncated record: expected rc=2, got rc=$rc err=$(cat "$T/g2.err")"
+  bad "truncated record: expected rc=2, got rc=$rc err=$(cat "$T/g2.err")"
 fi
 gone_dir g3; printf '{"session_id":"%s"}\n' "$SID" > "$T/g3/$SID.json"
 gone_run g3 "$T/g3"; rc=$?
 if [ "$rc" -eq 2 ]; then
   ok "a parseable record with no pins is denied"
 else
-  bad "HIMMEL-2588 pinless record: expected rc=2, got rc=$rc err=$(cat "$T/g3.err")"
+  bad "pinless record: expected rc=2, got rc=$rc err=$(cat "$T/g3.err")"
 fi
 gone_dir g4; rm -f "$T/g4/$SID.json" "$T/g4/$SID.recorder"
 gone_run g4 "$T/g4"; rc=$?
 if [ "$rc" -eq 0 ]; then
   ok "no recorder has run this session (no marker, no record) still fails open"
 else
-  bad "HIMMEL-2588 no recorder: expected rc=0, got rc=$rc err=$(cat "$T/g4.err")"
+  bad "no recorder: expected rc=0, got rc=$rc err=$(cat "$T/g4.err")"
 fi
 gone_dir g5; rm -f "$T/g5/$SID.json"; printf 'started\n' > "$T/g5/$SID.recorder"
 gone_run g5 "$T/g5"; rc=$?
 if [ "$rc" -eq 0 ]; then
   ok "a recorder still running (fresh 'started' marker) fails open"
 else
-  bad "HIMMEL-2588 recorder running: expected rc=0, got rc=$rc err=$(cat "$T/g5.err")"
+  bad "recorder running: expected rc=0, got rc=$rc err=$(cat "$T/g5.err")"
 fi
 gone_dir g7; rm -f "$T/g7/$SID.json"; : > "$T/g7/$SID.recorder"
 gone_run g7 "$T/g7"; rc=$?
 if [ "$rc" -eq 0 ]; then
   ok "a fresh empty marker (recorder caught mid-write) fails open"
 else
-  bad "HIMMEL-2588 empty marker: expected rc=0, got rc=$rc err=$(cat "$T/g7.err")"
+  bad "empty marker: expected rc=0, got rc=$rc err=$(cat "$T/g7.err")"
 fi
 gone_dir g6; rm -f "$T/g6/$SID.json"; printf 'started\n' > "$T/g6/$SID.recorder"
 touch -t 202001010000 "$T/g6/$SID.recorder"
 gone_run g6 "$T/g6"; rc=$?
-# The notice is a systemMessage on stdout (exit-0 stderr is shown to nobody),
-# merged into the hook's own JSON.
 if [ "$rc" -eq 0 ] && jq -e '.systemMessage | test("ran UNVERIFIED")' "$T/g6.out" >/dev/null 2>&1 \
    && jq -e '.hookSpecificOutput.permissionDecision' "$T/g6.out" >/dev/null 2>&1; then
   ok "a 'started' marker older than any recorder can live (killed recorder) fails open with a systemMessage notice"
 else
-  bad "HIMMEL-5171 stale started: expected rc=0 + systemMessage notice, got rc=$rc out=$(cat "$T/g6.out") err=$(cat "$T/g6.err")"
+  bad "stale started: expected rc=0 + systemMessage notice, got rc=$rc out=$(cat "$T/g6.out") err=$(cat "$T/g6.err")"
 fi
-# The notice is once per session: a second hook call stays silent.
 gone_run g6 "$T/g6"; rc=$?
 if [ "$rc" -eq 0 ] && absent 'ran UNVERIFIED' "$T/g6.out" "$T/g6.err"; then
   ok "the fail-open notice is shown once per session"
 else
-  bad "HIMMEL-5171 notice once: expected rc=0 and no notice, got rc=$rc out=$(cat "$T/g6.out") err=$(cat "$T/g6.err")"
+  bad "notice once: expected rc=0 and no notice, got rc=$rc out=$(cat "$T/g6.out") err=$(cat "$T/g6.err")"
 fi
-# The chain path (every PreToolUse call) surfaces it too, merged with the
-# member's own decision.
 gone_dir g8; rm -f "$T/g8/$SID.json"; printf 'started\n' > "$T/g8/$SID.recorder"
 touch -t 202001010000 "$T/g8/$SID.recorder"
 printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$T/g8" \
@@ -349,10 +306,8 @@ rc=$?
 if [ "$rc" -eq 0 ] && jq -e '.systemMessage | test("ran UNVERIFIED")' "$T/g8.out" >/dev/null 2>&1; then
   ok "the chain path surfaces the fail-open notice as a systemMessage"
 else
-  bad "HIMMEL-5171 chain notice: expected rc=0 + systemMessage, got rc=$rc out=$(cat "$T/g8.out") err=$(cat "$T/g8.err")"
+  bad "chain notice: expected rc=0 + systemMessage, got rc=$rc out=$(cat "$T/g8.out") err=$(cat "$T/g8.err")"
 fi
-# A hook whose stdout is not JSON cannot carry the notice: its output passes
-# through untouched and the once-per-session flag is left for a call that can.
 PLAIN="$PROJECT/scripts/hooks/plain-guard.sh"
 printf '#!/usr/bin/env bash\nprintf "plain text\\n"\n' > "$PLAIN"
 gone_dir g9; rm -f "$T/g9/$SID.json"; printf 'started\n' > "$T/g9/$SID.recorder"
@@ -363,17 +318,14 @@ rc=$?
 if [ "$rc" -eq 0 ] && [ "$(cat "$T/g9.out")" = "plain text" ] && [ ! -e "$T/g9/$SID.recorder-notified" ]; then
   ok "plain-text hook output passes through and does not consume the notice"
 else
-  bad "HIMMEL-5171 plain output: expected rc=0, 'plain text', no notified flag, got rc=$rc out=$(cat "$T/g9.out") dir=$(ls "$T/g9")"
+  bad "plain output: expected rc=0, 'plain text', no notified flag, got rc=$rc out=$(cat "$T/g9.out") dir=$(ls "$T/g9")"
 fi
 gone_run g9 "$T/g9"; rc=$?
 if [ "$rc" -eq 0 ] && jq -e '.systemMessage | test("ran UNVERIFIED")' "$T/g9.out" >/dev/null 2>&1; then
   ok "the notice is delivered by the next call whose output is JSON"
 else
-  bad "HIMMEL-5171 deferred notice: expected systemMessage, got rc=$rc out=$(cat "$T/g9.out") err=$(cat "$T/g9.err")"
+  bad "deferred notice: expected systemMessage, got rc=$rc out=$(cat "$T/g9.out") err=$(cat "$T/g9.err")"
 fi
-# A member that DENIES under an unvouched session must not consume the
-# once-per-session notice: a deny has no systemMessage channel, so the flag
-# stays free and the next allowed call shows it.
 DENYG="$PROJECT/scripts/hooks/deny-guard.sh"
 printf '#!/usr/bin/env bash\necho "denied by fixture" >&2\nexit 2\n' > "$DENYG"
 gone_dir g10; rm -f "$T/g10/$SID.json"; printf 'started\n' > "$T/g10/$SID.recorder"
@@ -384,7 +336,7 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$T/g10/$SID.recorder-notified" ]; then
   ok "a chain member that denies under an unvouched session leaves the notice unconsumed"
 else
-  bad "HIMMEL-5171 chain deny: expected rc=2 and no notified flag, got rc=$rc dir=$(ls "$T/g10") err=$(cat "$T/g10.err")"
+  bad "chain deny: expected rc=2 and no notified flag, got rc=$rc dir=$(ls "$T/g10") err=$(cat "$T/g10.err")"
 fi
 printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$T/g10" \
   node "$LAUNCHER" --chain "$GUARD" >"$T/g10.out" 2>"$T/g10.err"
@@ -392,15 +344,13 @@ rc=$?
 if [ "$rc" -eq 0 ] && jq -e '.systemMessage | test("ran UNVERIFIED")' "$T/g10.out" >/dev/null 2>&1; then
   ok "the next allowed chain call after a deny shows the notice"
 else
-  bad "HIMMEL-5171 chain after deny: expected systemMessage, got rc=$rc out=$(cat "$T/g10.out") err=$(cat "$T/g10.err")"
+  bad "chain after deny: expected systemMessage, got rc=$rc out=$(cat "$T/g10.out") err=$(cat "$T/g10.err")"
 fi
 if grep -q 'ran UNVERIFIED' "$T/g10.err"; then
   ok "the notice is also written to stderr"
 else
-  bad "HIMMEL-5171 stderr notice missing: $(cat "$T/g10.err")"
+  bad "stderr notice missing: $(cat "$T/g10.err")"
 fi
-# A chain whose only member exits 1 with no JSON has no channel either: the
-# exit status is non-zero so the harness ignores any JSON. Leave the flag free.
 FAILG="$PROJECT/scripts/hooks/fail-guard.sh"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$FAILG"
 gone_dir g10b; rm -f "$T/g10b/$SID.json"; printf 'started\n' > "$T/g10b/$SID.recorder"
@@ -411,7 +361,7 @@ rc=$?
 if [ "$rc" -eq 1 ] && [ ! -e "$T/g10b/$SID.recorder-notified" ]; then
   ok "a chain whose only member exits 1 with no JSON leaves the notice unconsumed"
 else
-  bad "HIMMEL-5171 chain exit-1: expected rc=1 and no notified flag, got rc=$rc dir=$(ls "$T/g10b") out=$(cat "$T/g10b.out") err=$(cat "$T/g10b.err")"
+  bad "chain exit-1: expected rc=1 and no notified flag, got rc=$rc dir=$(ls "$T/g10b") out=$(cat "$T/g10b.out") err=$(cat "$T/g10b.err")"
 fi
 printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$PROJECT" HIMMEL_HOOK_INTEGRITY_DIR="$T/g10b" \
   node "$LAUNCHER" --chain "$GUARD" >"$T/g10b.out" 2>"$T/g10b.err"
@@ -419,7 +369,7 @@ rc=$?
 if [ "$rc" -eq 0 ] && jq -e '.systemMessage | test("ran UNVERIFIED")' "$T/g10b.out" >/dev/null 2>&1; then
   ok "the next clean chain call after an exit-1 shows the notice"
 else
-  bad "HIMMEL-5171 chain after exit-1: expected systemMessage, got rc=$rc out=$(cat "$T/g10b.out") err=$(cat "$T/g10b.err")"
+  bad "chain after exit-1: expected systemMessage, got rc=$rc out=$(cat "$T/g10b.out") err=$(cat "$T/g10b.err")"
 fi
 gone_dir g11; rm -f "$T/g11/$SID.json"; printf 'started\n' > "$T/g11/$SID.recorder"
 touch -t 202001010000 "$T/g11/$SID.recorder"
@@ -429,16 +379,14 @@ rc=$?
 if [ "$rc" -eq 2 ] && [ ! -e "$T/g11/$SID.recorder-notified" ]; then
   ok "a single-path hook that exits 2 under an unvouched session leaves the notice unconsumed"
 else
-  bad "HIMMEL-5171 single deny: expected rc=2 and no notified flag, got rc=$rc dir=$(ls "$T/g11") err=$(cat "$T/g11.err")"
+  bad "single deny: expected rc=2 and no notified flag, got rc=$rc dir=$(ls "$T/g11") err=$(cat "$T/g11.err")"
 fi
 gone_run g11 "$T/g11"; rc=$?
 if [ "$rc" -eq 0 ] && jq -e '.systemMessage | test("ran UNVERIFIED")' "$T/g11.out" >/dev/null 2>&1; then
   ok "the next allowed single-path call after an exit-2 shows the notice"
 else
-  bad "HIMMEL-5171 single after deny: expected systemMessage, got rc=$rc out=$(cat "$T/g11.out") err=$(cat "$T/g11.err")"
+  bad "single after deny: expected systemMessage, got rc=$rc out=$(cat "$T/g11.out") err=$(cat "$T/g11.err")"
 fi
-# Fail-open is only for a session with NO pins. A tampered pinned guard plus a
-# valid record still denies under a failed marker or a stale `started` one.
 cp "$GUARD" "$T/guard.orig"
 printf '\n# tampered\n' >> "$GUARD"
 gone_dir g12; printf 'failed\n' > "$T/g12/$SID.recorder"
@@ -446,7 +394,7 @@ gone_run g12 "$T/g12"; rc=$?
 if [ "$rc" -eq 2 ] && absent 'ran UNVERIFIED' "$T/g12.out"; then
   ok "a tampered pinned guard with a valid record and a failed marker is still denied"
 else
-  bad "HIMMEL-5171 tamper + failed marker: expected rc=2, got rc=$rc out=$(cat "$T/g12.out") err=$(cat "$T/g12.err")"
+  bad "tamper + failed marker: expected rc=2, got rc=$rc out=$(cat "$T/g12.out") err=$(cat "$T/g12.err")"
 fi
 gone_dir g13; printf 'started\n' > "$T/g13/$SID.recorder"
 touch -t 202001010000 "$T/g13/$SID.recorder"
@@ -454,28 +402,20 @@ gone_run g13 "$T/g13"; rc=$?
 if [ "$rc" -eq 2 ]; then
   ok "a tampered pinned guard with a valid record and a stale started marker is still denied"
 else
-  bad "HIMMEL-5171 tamper + stale started: expected rc=2, got rc=$rc out=$(cat "$T/g13.out") err=$(cat "$T/g13.err")"
+  bad "tamper + stale started: expected rc=2, got rc=$rc out=$(cat "$T/g13.out") err=$(cat "$T/g13.err")"
 fi
 cp "$T/guard.orig" "$GUARD"
-# The deny a deleted-after-verified-publish record earns names the recovery.
 if grep -q 'record-hook-integrity.sh' "$T/g1.err" && grep -q "$SID.recorder" "$T/g1.err"; then
   ok "the missing-record deny names the manual recovery (marker + recorder)"
 else
-  bad "HIMMEL-5171 recovery text missing from deny: $(cat "$T/g1.err")"
+  bad "recovery text missing from deny: $(cat "$T/g1.err")"
 fi
 
-# ---------------------------------------------------------------------------
-# A recorder that did not publish a verified record must not
-# leave the marker `done`. Each trigger runs the REAL recorder with one
-# failure injected through a PATH stub, then the launcher against what it
-# left. On the base every one of these is a deny for the rest of the session.
-# ---------------------------------------------------------------------------
 STUBS="$T/stubs"
 mkdir -p "$STUBS"
 REAL_JQ="$(command -v jq)"
 printf '#!/bin/sh\nexit 1\n' > "$STUBS/mv.fail";     chmod +x "$STUBS/mv.fail"
 printf '#!/bin/sh\nexit 1\n' > "$STUBS/mktemp.fail"; chmod +x "$STUBS/mktemp.fail"
-# jq that rejects only the validation of the staged record ($out/.hook-integrity.*).
 cat > "$STUBS/jq.badvalidate" <<JQ_EOF
 #!/bin/sh
 for a in "\$@"; do case "\$a" in */.hook-integrity.*) exit 1 ;; esac; done
@@ -483,7 +423,7 @@ exec "$REAL_JQ" "\$@"
 JQ_EOF
 chmod +x "$STUBS/jq.badvalidate"
 
-run_failing_recorder() {   # <name> <stub-name> <real-tool> <project> -> out dir $T/<name>
+run_failing_recorder() {
   local name="$1" stub="$2" tool="$3" project="$4"
   local dir="$T/$name" bin="$T/$name.bin"
   rm -rf "$dir" "$bin"; mkdir -p "$dir" "$bin"
@@ -491,17 +431,14 @@ run_failing_recorder() {   # <name> <stub-name> <real-tool> <project> -> out dir
   printf '%s' "$PAYLOAD" | PATH="$bin:$PATH" CLAUDE_PROJECT_DIR="$project" HIMMEL_HOOK_INTEGRITY_DIR="$dir" \
     bash "$RECORDER" >/dev/null 2>&1
 }
-expect_open() {   # <name> <label>: marker is not `done`, no record, launcher fails open
+expect_open() {
   local name="$1" label="$2" dir="$T/$1" state rc
   state="$(cat "$dir/$SID.recorder" 2>/dev/null)"
   gone_run "$name" "$dir"; rc=$?
-  # The marker must be the state the injected failure leaves (`failed`, or
-  # `started` for a kill): an absent or empty marker would fail open through the
-  # launcher's no-marker path and pass without the failure ever being reached.
   if { [ "$state" = "failed" ] || [ "$state" = "started" ]; } && [ ! -s "$dir/$SID.json" ] && [ "$rc" -eq 0 ]; then
     ok "$label -> marker '$state', launcher fails open"
   else
-    bad "HIMMEL-5171 $label: marker='$state' record=$([ -s "$dir/$SID.json" ] && echo present || echo none) launcher rc=$rc err=$(cat "$T/$name.err")"
+    bad "$label: marker='$state' record=$([ -s "$dir/$SID.json" ] && echo present || echo none) launcher rc=$rc err=$(cat "$T/$name.err")"
   fi
 }
 run_failing_recorder t_mv mv.fail mv "$PROJECT"
@@ -511,8 +448,6 @@ expect_open t_mktemp "a failed mktemp"
 run_failing_recorder t_jq jq.badvalidate jq "$PROJECT"
 expect_open t_jq "a failed jq validate of the staged record"
 
-# A lock lib that fails to source (verified against the anchor blob, so the
-# recorder does source it): a fixture project whose lib is `return 1`.
 LP="$T/lockfail"
 mkdir -p "$LP/scripts/hooks"
 cp "$RECORDER" "$LP/scripts/hooks/record-hook-integrity.sh"
@@ -526,9 +461,6 @@ printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$LP" HIMMEL_HOOK_INTEGRITY_DIR="$T/
   bash "$LP/scripts/hooks/record-hook-integrity.sh" >/dev/null 2>&1
 expect_open t_lock "a lock lib that fails to source"
 
-# A recorder killed after `started` (the 15 s hook timeout, SIGKILL): a git
-# stub kills it mid pin computation; its trap never runs. The marker is then
-# aged past any recorder's life, as the real 60 s would.
 KB="$T/t_kill.bin"; rm -rf "$KB" "$T/t_kill"; mkdir -p "$KB" "$T/t_kill"
 cat > "$KB/git" <<KILL_EOF
 #!/bin/sh
@@ -542,34 +474,25 @@ touch -t 202001010000 "$T/t_kill/$SID.recorder"
 if [ "$(cat "$T/t_kill/$SID.recorder" 2>/dev/null)" = "started" ]; then
   expect_open t_kill "a recorder killed after started"
 else
-  bad "HIMMEL-5171 killed recorder: expected marker 'started', got '$(cat "$T/t_kill/$SID.recorder" 2>&1)'"
+  bad "killed recorder: expected marker 'started', got '$(cat "$T/t_kill/$SID.recorder" 2>&1)'"
 fi
 
-# Control: a record published and VERIFIED, then deleted, still denies.
 if [ "$(cat "$OUT_DIR/$SID.recorder")" = "done" ]; then
   gone_dir c1; rm -f "$T/c1/$SID.json"
   gone_run c1 "$T/c1"; rc=$?
   if [ "$rc" -eq 2 ]; then
-    ok "HIMMEL-5171 control: a record deleted after a verified publish still denies"
+    ok "control: a record deleted after a verified publish still denies"
   else
-    bad "HIMMEL-5171 control: expected rc=2, got rc=$rc err=$(cat "$T/c1.err")"
+    bad "control: expected rc=2, got rc=$rc err=$(cat "$T/c1.err")"
   fi
 else
-  bad "HIMMEL-5171 control: the healthy recorder did not leave the marker done"
+  bad "control: the healthy recorder did not leave the marker done"
 fi
-
-# ===========================================================================
-# Re-pin on a legitimately advanced checkout
-# ===========================================================================
 
 REL='scripts/hooks/g.sh'
 REL2='scripts/hooks/sibling.sh'
 
-# --- fixture helpers -------------------------------------------------------
-# Each fixture is a real project repo with a real `origin` remote (a second,
-# bare repo), so refs/remotes/origin/<branch> is a genuine remote-tracking ref
-# rather than a hand-written one.
-fixture() {   # <name> [branch]
+fixture() {
   FX="$T/$1"
   FX_PROJ="$FX/project"
   FX_OUT="$FX/out"
@@ -584,27 +507,25 @@ fixture() {   # <name> [branch]
   FX_GIT="$(git -C "$FX_PROJ" rev-parse --absolute-git-dir)"
 }
 
-guard_write() {   # <path> <marker>
+guard_write() {
   printf '#!/usr/bin/env bash\nexit 0\n# %s\n' "$2" > "$1"
   chmod +x "$1"
 }
 
-fx_commit() {   # <marker> <msg> -> prints the new commit sha
+fx_commit() {
   guard_write "$FX_PROJ/$REL" "$1"
   git -C "$FX_PROJ" add -A
   git -C "$FX_PROJ" commit -q -m "$2"
   git -C "$FX_PROJ" rev-parse HEAD
 }
 
-fx_publish() {   # <committish> — advance (or rewind) origin, then refresh the tracking ref
+fx_publish() {
   git -C "$FX_PROJ" push -q -f origin "$1:refs/heads/$FX_BR"
   git -C "$FX_PROJ" fetch -q --force origin
 }
 
 fx_blob() { git -C "$FX_PROJ" hash-object "$FX_PROJ/${1:-$REL}"; }
 
-# write_record <outdir> <sid> <anchor|-> <ref|-> <gitdir|-> <rel> <blob> [<rel> <blob> ...]
-# A "-" for anchor/ref/gitdir omits that field, producing a LEGACY record.
 write_record() {
   local dir="$1" sid="$2" anchor="$3" ref="$4" gd="$5"
   shift 5
@@ -622,8 +543,6 @@ write_record() {
      + (if $ref    == "-" then {} else {anchor_ref:$ref} end)
      + (if $anchor == "-" then {} else {anchor:$anchor}  end)
      + (if $gd     == "-" then {} else {git_dir:$gd}     end)' > "$out"
-  # Mode 0400 is what record-hook-integrity.sh publishes, so the re-pin's
-  # chmod/rename dance is exercised for real.
   chmod 400 "$out"
 }
 
@@ -631,7 +550,6 @@ record_pin()    { jq -r --arg k "$2" '.pins[$k] // ""' "$1"; }
 record_anchor() { jq -r '.anchor // ""' "$1"; }
 
 LAST_RC=0
-# launch <projectdir> <recorddir> <session> <launcher> <args...>
 launch() {
   local proj="$1" rec="$2" sid="$3" launcher="$4"
   shift 4
@@ -641,7 +559,7 @@ launch() {
   LAST_RC=$?
 }
 
-expect_allow() {   # <label>
+expect_allow() {
   if [ "$LAST_RC" -eq 0 ] && absent 'DENY' "$T/last.err"; then
     ok "$1"
   else
@@ -649,7 +567,7 @@ expect_allow() {   # <label>
   fi
 }
 
-expect_deny() {   # <label> [reason substring]
+expect_deny() {
   if [ "$LAST_RC" -ne 2 ] || ! grep -q 'DENY' "$T/last.err"; then
     bad "$1 — expected rc=2 + DENY, got rc=$LAST_RC err=$(cat "$T/last.err")"
     return
@@ -661,17 +579,16 @@ expect_deny() {   # <label> [reason substring]
   ok "$1"
 }
 
-expect_pin() {   # <recordfile> <rel> <blob> <label>
+expect_pin() {
   local got; got="$(record_pin "$1" "$2")"
   if [ "$got" = "$3" ]; then ok "$4"; else bad "$4 — pin is '$got', expected '$3'"; fi
 }
 
-expect_anchor() {   # <recordfile> <sha> <label>
+expect_anchor() {
   local got; got="$(record_anchor "$1")"
   if [ "$got" = "$2" ]; then ok "$3"; else bad "$3 — anchor is '$got', expected '$2'"; fi
 }
 
-# --- rows 1-3: advance, refuse garbage, refuse a rollback ------------------
 fixture r1
 A1="$(fx_commit A c1)"; fx_publish "$A1"; BLOB_A1="$(fx_blob)"
 B1="$(fx_commit B c2)"; fx_publish "$B1"; BLOB_B1="$(fx_blob)"
@@ -691,12 +608,11 @@ guard_write "$FX_PROJ/$REL" A
 launch "$FX_PROJ" "$FX_OUT" s1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 3: after the advancement, the OLD content is denied" 'not the anchor tip'
 
-# --- rows 4-5: the anchor line is monotonic --------------------------------
 fixture r4
 A4="$(fx_commit A c1)"; fx_publish "$A4"
 B4="$(fx_commit B c2)"; fx_publish "$B4"; BLOB_B4="$(fx_blob)"
-fx_publish "$A4"                      # origin force-rewound to an ancestor
-guard_write "$FX_PROJ/$REL" A         # disk matches the rewound tip, so (a) passes
+fx_publish "$A4"
+guard_write "$FX_PROJ/$REL" A
 write_record "$FX_OUT" s4 "$B4" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_B4"
 launch "$FX_PROJ" "$FX_OUT" s4 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 4: an origin rewound below the anchor is denied" 'anchor rewind'
@@ -711,7 +627,6 @@ write_record "$FX_OUT" s5 "$C5" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_C5"
 launch "$FX_PROJ" "$FX_OUT" s5 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 5: A-B-C then a rewind to B is denied" 'anchor rewind'
 
-# --- row 6: a plainly behind pin -------------------------------------------
 fixture r6
 fx_commit X c0 >/dev/null; fx_publish HEAD
 A6="$(fx_commit A c1)"; fx_publish "$A6"; BLOB_A6="$(fx_blob)"
@@ -722,10 +637,6 @@ launch "$FX_PROJ" "$FX_OUT" s6 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 6: a feature-behind pin on a linear history is allowed"
 expect_pin "$R6" "$REL" "$BLOB_B6" "row 6: the behind pin was advanced"
 
-# --- row 7: behind pin under a --no-ff merge TREESAME to the feature parent -
-# This is the shape --full-history exists for: default history simplification
-# follows only the TREESAME parent (the feature side) and prunes the main-line
-# parent that actually introduced the pinned blob.
 fixture r7
 C07="$(fx_commit X c0)"; fx_publish "$C07"
 C17="$(fx_commit A c1)"; BLOB_A7="$(fx_blob)"
@@ -744,9 +655,6 @@ launch "$FX_PROJ" "$FX_OUT" s7 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 7: a behind pin under a --no-ff TREESAME merge is allowed"
 expect_pin "$R7" "$REL" "$BLOB_B7" "row 7: the pin was advanced across the merge"
 
-# --- rows 8-9: an AHEAD pin never advances ---------------------------------
-# Row 8 is the local/unmerged EDIT: origin moved on without touching the hook,
-# so the on-disk bytes are not the tip's bytes — check (a) refuses.
 fixture r8
 A8="$(fx_commit A c1)"; fx_publish "$A8"; BLOB_A8="$(fx_blob)"
 printf 'unrelated\n' > "$FX_PROJ/other.txt"
@@ -761,9 +669,6 @@ expect_deny "row 8: an unmerged change F on this branch is denied" 'not the anch
 expect_pin "$R8" "$REL" "$BLOB_A8" "row 8: the record is unchanged after the deny"
 expect_anchor "$R8" "$A8" "row 8: the anchor is unchanged after the deny"
 
-# Row 9 is the AHEAD pin proper: the session pinned an unmerged blob F, and the
-# checkout is then rolled back to the tip's bytes. (a) and (b) both pass; only
-# (c) — the pinned blob is nowhere in the anchor line — refuses.
 fixture r9
 A9="$(fx_commit A c1)"; fx_publish "$A9"
 git -C "$FX_PROJ" checkout -q -b feat
@@ -783,7 +688,6 @@ launch "$FX_PROJ" "$FX_OUT" s9 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 9: an ahead pin restored to older bytes is denied" 'pinned blob is not on the anchor line'
 expect_pin "$R9" "$REL" "$BLOB_F9" "row 9: the ahead pin is not advanced"
 
-# --- row 10: refs/replace must not be able to forge the tip ----------------
 fixture r10
 guard_write "$FX_PROJ/$REL" A
 printf 'x\n' > "$FX_PROJ/other.txt"
@@ -802,10 +706,8 @@ git -C "$FX_PROJ" commit -q -m ct
 TREE10T="$(git -C "$FX_PROJ" rev-parse "HEAD^{tree}")"
 BLOB_T10="$(fx_blob)"
 git -C "$FX_PROJ" checkout -q "$FX_BR"
-guard_write "$FX_PROJ/$REL" TAMPERED     # the tampered bytes on disk
+guard_write "$FX_PROJ/$REL" TAMPERED
 git -C "$FX_PROJ" replace "$TREE10" "$TREE10T"
-# Positive control: without the env var, git resolves the FORGED tree, so all
-# three checks would pass and the tampered file would be allowed.
 forged="$(cd /tmp && git --git-dir="$FX_GIT" rev-parse --verify --quiet "$C110:$REL")"
 fenced="$(cd /tmp && GIT_NO_REPLACE_OBJECTS=1 git --git-dir="$FX_GIT" rev-parse --verify --quiet "$C110:$REL")"
 if [ "$forged" = "$BLOB_T10" ] && [ "$fenced" = "$BLOB_A10" ]; then
@@ -817,9 +719,6 @@ write_record "$FX_OUT" s10 "$C110" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A10"
 launch "$FX_PROJ" "$FX_OUT" s10 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 10: a refs/replace-forged tip is denied (GIT_NO_REPLACE_OBJECTS=1)" 'not the anchor tip'
 
-# --- row 11: the record's git_dir wins over the project's .git pointer -----
-# A worktree's .git is a one-line pointer FILE, writable by the same Edit grant
-# this whole check exists to survive. Verification must never follow it.
 R11D="$T/r11"
 mkdir -p "$R11D/real/scripts/hooks" "$R11D/project/scripts/hooks" "$R11D/out"
 git -C "$R11D/real" init -q -b main
@@ -832,9 +731,6 @@ A11="$(git -C "$R11D/real" rev-parse HEAD)"
 BLOB_A11="$(git -C "$R11D/real" hash-object "$R11D/real/$REL")"
 git -C "$R11D/real" update-ref refs/remotes/origin/main "$A11"
 REAL_GIT="$(git -C "$R11D/real" rev-parse --absolute-git-dir)"
-# The decoy: a clone whose origin/main tip DOES contain the tampered blob, with
-# the real anchor as an ancestor — i.e. a repo that would satisfy all three
-# checks if verification followed the pointer file.
 git clone -q "$R11D/real" "$R11D/decoy"
 git -C "$R11D/decoy" config user.email t@t
 git -C "$R11D/decoy" config user.name t
@@ -853,7 +749,6 @@ write_record "$R11D/out" s11c "$A11" refs/remotes/origin/main "$DECOY_GIT" "$REL
 launch "$R11D/project" "$R11D/out" s11c "$LAUNCHER" --optional "$R11D/project/$REL"
 expect_allow "row 11: control — the decoy repo really would have allowed the tampered blob"
 
-# --- rows 12-13: records this path cannot use ------------------------------
 fixture r12
 A12="$(fx_commit A c1)"; fx_publish "$A12"; BLOB_A12="$(fx_blob)"
 fx_commit B c2 >/dev/null; fx_publish HEAD
@@ -872,11 +767,9 @@ write_record "$FX_OUT" s13 "$A12" refs/remotes/origin/nope "$FX_GIT" "$REL" "$BL
 launch "$FX_PROJ" "$FX_OUT" s13 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 13: an unresolvable anchor_ref is denied" 'could not be resolved'
 
-# --- row 14: an unwritable pin directory must deny, never allow ------------
 # shellcheck source=../lib/host-caps.sh
 . "$REPO_ROOT/scripts/lib/host-caps.sh"
 if ! host_can_deny_write; then
-  # root, or NTFS/MSYS: chmod 500 does not stop a write there
   host_skip "row 14: a read-only directory does not stop a write on this host"
 else
   fixture r14
@@ -887,10 +780,6 @@ else
   before14="$(cat "$R14")"
   chmod 500 "$FX_OUT"
   launch "$FX_PROJ" "$FX_OUT" s14 "$LAUNCHER" --optional "$FX_PROJ/$REL"
-  # Either fail-closed reason is correct here: the same read-only directory that
-  # would refuse the re-pin's rename also refuses the lock's mkdir, and which
-  # one is reached first is an implementation detail. What must never happen is
-  # an allow on an advancement that was never persisted.
   expect_deny "row 14: an unwritable pin directory denies rather than allowing"
   if grep -qE 'could not persist the re-pin under|could not take the record lock at' "$T/last.err"; then
     ok "row 14: the deny names the pin directory or the lock it could not take"
@@ -905,25 +794,9 @@ else
   fi
 fi
 
-# --- rows 15-16: the bounded bootstrap exception ----------
-# record-hook-integrity.sh pins ITSELF and the plugin's SessionStart chain runs
-# it through this launcher, so a live session holding a LEGACY record would deny
-# the changed recorder before it could ever write a v2 record. The exception is
-# tip-equality on the recorder's own path only.
 fixture r15
 cp "$RECORDER" "$FX_PROJ/scripts/hooks/record-hook-integrity.sh"
 chmod +x "$FX_PROJ/scripts/hooks/record-hook-integrity.sh"
-# The recorder verifies-then-sources <its own dir>/hook-integrity-lock.sh, and
-# the copy under test is the one in the FIXTURE, so the fixture has to carry
-# that lib or the recorder publishes on its degraded lock-free path instead of
-# the locked one these rows are meant to exercise. That is now the only thing it
-# needs: the recorder no longer sources $CLAUDE_PROJECT_DIR/scripts/guardrails/
-# lib.sh for default_branch — it carries an inlined resolve_default_branch(),
-# precisely so the hook that ESTABLISHES the pins never executes project-local
-# code before any pin exists to vouch for it.
-# Unconditional, deliberately: this used to be guarded by a `[ -f <src> ]` test,
-# which turned into a silent no-op the moment the lib moved out of scripts/lib/
-# and quietly downgraded the fixture instead of failing.
 cp "$REPO_ROOT/scripts/hooks/hook-integrity-lock.sh" "$FX_PROJ/scripts/hooks/hook-integrity-lock.sh" \
   || bad "row 15 fixture: could not stage the lock lib the recorder verifies-then-sources"
 guard_write "$FX_PROJ/$REL" A
@@ -941,11 +814,6 @@ if jq -e 'has("anchor_ref") and has("anchor") and has("git_dir")' "$R15" >/dev/n
 else
   bad "row 15b: the published record is still legacy (expected until record-hook-integrity.sh emits schema v2): $(cat "$R15")"
 fi
-# The staged lock lib is load-bearing but was invisible in the pass/fail signal:
-# the recorder still PUBLISHES without it, on its degraded lock-free path, and
-# only stamps lock_unverified to say so. Assert the healthy shape, so a fixture
-# that silently loses the lib (as the `[ -f ]`-guarded cp above once did) shows
-# up here instead of being absorbed.
 if jq -e '(.lock_unverified // false) | not' "$R15" >/dev/null 2>&1; then
   ok "row 15c: the recorder vouched for the fixture's lock lib and published under the lock"
 else
@@ -957,7 +825,6 @@ write_record "$FX_OUT" s16 - - - "$REC_REL" "$STALE"
 launch "$FX_PROJ" "$FX_OUT" s16 "$LAUNCHER" --optional "$FX_PROJ/$REC_REL"
 expect_deny "row 16: bootstrap is tip-equality, not a blanket pass for the recorder"
 
-# --- rows 17-18: the fast path spawns nothing; the slow path needs git -----
 fixture r17
 A17="$(fx_commit A c1)"; fx_publish "$A17"; BLOB_A17="$(fx_blob)"
 STUB="$T/stub-bin"
@@ -982,8 +849,6 @@ A18="$(fx_commit A c1)"; fx_publish "$A18"; BLOB_A18="$(fx_blob)"
 fx_commit B c2 >/dev/null; fx_publish HEAD
 EMPTY_BIN="$T/empty-bin"
 mkdir -p "$EMPTY_BIN"
-# node by ABSOLUTE path, because the point of this row is a PATH with no git on
-# it at all — the launcher's own interpreter must survive that.
 NODE_BIN="$(command -v node)"
 write_record "$FX_OUT" s18 "$A18" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A18"
 printf '{"session_id":"s18","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf harmless"}}' \
@@ -992,7 +857,6 @@ printf '{"session_id":"s18","hook_event_name":"PreToolUse","tool_name":"Bash","t
 LAST_RC=$?
 expect_deny "row 18: git absent on the mismatch path denies without crashing" 'git is unavailable'
 
-# --- row 19: a master-default project -------------------------------------
 fixture r19 master
 A19="$(fx_commit A c1)"; fx_publish "$A19"; BLOB_A19="$(fx_blob)"
 B19="$(fx_commit B c2)"; fx_publish "$B19"; BLOB_B19="$(fx_blob)"
@@ -1002,7 +866,6 @@ launch "$FX_PROJ" "$FX_OUT" s19 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 19: a master-default project advances the same way"
 expect_pin "$R19" "$REL" "$BLOB_B19" "row 19: the master-default pin was advanced"
 
-# --- rows 20-22: the chain paths re-pin too -------------------------------
 fixture r20
 A20="$(fx_commit A c1)"; fx_publish "$A20"; BLOB_A20="$(fx_blob)"
 B20="$(fx_commit B c2)"; fx_publish "$B20"; BLOB_B20="$(fx_blob)"
@@ -1049,12 +912,8 @@ expect_allow "row 22: advancing one pin with a sibling pin present"
 expect_pin "$R22" "$REL"  "$BLOB_B22" "row 22: our pin advanced"
 expect_pin "$R22" "$REL2" "$SIBLING"  "row 22: the sibling pin survived the merge"
 
-# --- rows 23-26: the record lock ------------------------------------------
-# Field 22 of /proc/<pid>/stat (starttime). comm can contain spaces and parens,
-# so everything up to the last ") " goes first; field 3 is then field 1.
 proc_start() { awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
 
-# A pid that is definitively gone: started and reaped right here.
 dead_pid() {
   local p
   bash -c 'exit 0' &
@@ -1089,9 +948,6 @@ R24="$FX_OUT/s24.json"
 write_record "$FX_OUT" s24 "$A24" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A24"
 LOCK24="$R24.lock"
 mkdir -p "$LOCK24"
-# An MSYS pid from a Git-Bash sibling: a different pid namespace, so its number
-# means nothing here. The pid is one that IS dead in OUR namespace, so the
-# namespace check is the only thing standing between this lock and a reclaim.
 printf 'pid=%s\npid_namespace=msys\nstart_time=\n' "$(dead_pid)" > "$LOCK24/owner"
 launch "$FX_PROJ" "$FX_OUT" s24 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 24: a foreign pid_namespace lock is denied, not reclaimed" 'could not take the record lock at'
@@ -1102,8 +958,6 @@ else
 fi
 rm -rf "$LOCK24"
 
-# pid 1 exists but belongs to another user, so process.kill(pid, 0) throws
-# EPERM rather than ESRCH — "exists under another user" is LIVE, not dead.
 mkdir -p "$LOCK24"
 printf 'pid=1\npid_namespace=posix\nstart_time=\n' > "$LOCK24/owner"
 launch "$FX_PROJ" "$FX_OUT" s24 "$LAUNCHER" --optional "$FX_PROJ/$REL"
@@ -1136,9 +990,6 @@ write_record "$FX_OUT" s26 "$A26" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A26"
 LOCK26="$R26.lock"
 mkdir -p "$LOCK26"
 printf 'pid=%s\npid_namespace=posix\nstart_time=%s\n' "$$" "$(proc_start $$)" > "$LOCK26/owner"
-# The sibling that holds the lock publishes the very advancement we want, inside
-# our bounded 200 ms wait: the launcher must re-read and take the fast path
-# rather than deny.
 R26_OUT="$FX_OUT" R26_ANCHOR="$B26" R26_REF="$FX_REF" R26_GIT="$FX_GIT" R26_BLOB="$BLOB_B26" \
   bash -c 'sleep 0.1; chmod 600 "$R26_OUT/s26.json"; jq --arg k "'"$REL"'" --arg v "$R26_BLOB" --arg a "$R26_ANCHOR" ".pins[\$k]=\$v | .anchor=\$a" "$R26_OUT/s26.json" > "$R26_OUT/s26.next" && mv -f "$R26_OUT/s26.next" "$R26_OUT/s26.json"' &
 SIBLING_PID=$!
@@ -1147,14 +998,12 @@ wait "$SIBLING_PID" 2>/dev/null
 expect_allow "row 26: a lock timeout re-reads and honours a sibling's published advancement"
 rm -rf "$LOCK26"
 
-# --- row 27: the destination-write fence must-run entry --------------------
 if node -e 'const m = require(process.argv[1]); process.exit(m.MUST_RUN_CHAIN_MEMBERS.has("block-write-into-main-checkout.sh") ? 0 : 1);' "$LAUNCHER"; then
   ok "row 27: MUST_RUN_CHAIN_MEMBERS carries block-write-into-main-checkout.sh"
 else
   bad "row 27: MUST_RUN_CHAIN_MEMBERS is missing block-write-into-main-checkout.sh"
 fi
 
-# --- row 28: the vendored plugin launcher behaves identically -------------
 fixture r28
 A28="$(fx_commit A c1)"; fx_publish "$A28"; BLOB_A28="$(fx_blob)"
 B28="$(fx_commit B c2)"; fx_publish "$B28"; BLOB_B28="$(fx_blob)"
@@ -1164,28 +1013,6 @@ launch "$FX_PROJ" "$FX_OUT" s28 "$PLUGIN_LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 28: the vendored plugin launcher performs the same advancement"
 expect_pin "$R28" "$REL" "$BLOB_B28" "row 28: the plugin launcher advanced the pin"
 
-# --- row 29: the dead-owner steal picks exactly one winner ----------------
-# Two launchers can read the SAME dead owner and both conclude "reclaim", so the
-# steal has to pick a winner. This row drives the LOSER against a winner spliced
-# into its timeline at the point the race actually happens: after the loser has
-# inspected the dead owner, before its own steal. In-process because that is the
-# only place the interleaving can be staged — the loser has to be interrupted
-# between reading the owner and renaming the directory.
-#
-# The splice performs a real reclaim and NOTHING ELSE; the loser's rename is its
-# own, executed for real against whatever the winner left at the path. An
-# earlier version of this row threw a synthetic ENOENT there instead, which
-# manufactured the refusal it claimed to pin: in the interleaving it named, the
-# loser's rename SUCCEEDS against the lock the winner has re-taken, and the old
-# stub hid exactly that.
-#
-# Two winner timings, both real:
-#   gone      — the winner has stolen and deleted the dead lock but not yet
-#               re-taken the path, so the loser's rename hits a genuinely absent
-#               directory and fails on its own;
-#   recreated — the winner has already re-taken the lock under its own LIVE pid,
-#               so the loser's rename succeeds and must be UNDONE rather than
-#               followed by a delete.
 R29D="$T/r29"
 mkdir -p "$R29D"
 cat > "$R29D/drive.js" <<'DRV29'
@@ -1261,11 +1088,6 @@ else
   bad "row 29b: the loser destroyed the winner's live lock: $OUT29R"
 fi
 
-# --- row 30: an owner file that will not write leaves no lock behind -------
-# mkdir can succeed and the owner write fail on its own (a full disk, a
-# directory that turned unwritable between the two). An owner-LESS lock is the
-# worst residue there is: reclaimIfDead refuses an unreadable owner forever, so
-# the directory would wedge the re-pin path for every future session.
 R30D="$T/r30"
 mkdir -p "$R30D"
 cat > "$R30D/drive.js" <<'DRV30'
@@ -1305,12 +1127,6 @@ else
   bad "row 30: the record lock is permanently wedged after an owner-write failure: $OUT30"
 fi
 
-# --- row 31: a failed win32 publish never leaves the record absent ---------
-# On win32 the rename over an existing record can fail, and the fallback used to
-# unlink the incumbent first. Lock-free fast-path readers fail OPEN on a missing
-# record, so a second rename that also fails disabled verification for the rest
-# of the session. Both the platform and the failing rename are supplied here;
-# the assertion is that the record survives.
 R31D="$T/r31"
 mkdir -p "$R31D"
 printf '{"pins":{},"anchor":"before"}\n' > "$R31D/rec.json"
@@ -1359,12 +1175,6 @@ else
   bad "row 31: the record on disk is not the incumbent: $OUT31"
 fi
 
-# --- row 32: a hung git is a bounded deny, not a wedged lock ---------------
-# The mismatch path shells out to git while HOLDING the record lock, so a git
-# that never returns (a .git on a dead mount) would wedge every other launcher
-# in the session. The budget is env-overridable so this row can use 400 ms
-# instead of the 5 s production bound; the stub hangs for 30 s, so an unbounded
-# git is unmistakable.
 fixture r32
 A32="$(fx_commit A c1)"; fx_publish "$A32"; BLOB_A32="$(fx_blob)"
 fx_commit B c2 >/dev/null; fx_publish HEAD
@@ -1392,23 +1202,12 @@ else
   ok "row 32: the record lock is released after the timeout"
 fi
 
-# --- rows 33-36: reading across the win32 publish window -------------------
-# persistIntegrityRecord's win32 fallback has no atomic replace: it moves the
-# incumbent ASIDE and renames the replacement in, and between the two there is
-# no record on disk. Readers take the fast path WITHOUT the lock and an absent
-# record reads as "no opinion" → allow, so a reader in that window skipped
-# verification entirely — permanently, if the publisher was killed inside it.
-# These rows stage the on-disk state that window leaves (record gone, an
-# `<record>.old-…` aside beside it, the lock held) and drive the real launcher.
 ASIDE_SUFFIX='.old-4242-a1b2c3'
 
 fixture r33
 A33="$(fx_commit A c1)"; fx_publish "$A33"; BLOB_A33="$(fx_blob)"
 R33="$FX_OUT/s33.json"
 write_record "$FX_OUT" s33 "$A33" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A33"
-# The pin MATCHES the disk, so a reader that finds the record allows on the fast
-# path and a reader that fails open allows too — only a reader that notices the
-# publication in flight behaves differently.
 LOCK33="$R33.lock"
 mkdir -p "$LOCK33"
 printf 'pid=%s\npid_namespace=posix\nstart_time=%s\n' "$$" "$(proc_start $$)" > "$LOCK33/owner"
@@ -1426,17 +1225,12 @@ rm -rf "$LOCK33"
 fixture r34
 A34="$(fx_commit A c1)"; fx_publish "$A34"
 R34="$FX_OUT/s34.json"
-# LEGACY record pinning a blob the disk does not carry: once the reader gets the
-# record back it must DENY. Failing open (the pre-fix behaviour) allows, so the
-# two outcomes are not merely different reasons for the same verdict.
 write_record "$FX_OUT" s34 - - - "$REL" "$STALE"
 LOCK34="$R34.lock"
 mkdir -p "$LOCK34"
 printf 'pid=%s\npid_namespace=posix\nstart_time=%s\n' "$$" "$(proc_start $$)" > "$LOCK34/owner"
 chmod 600 "$R34"
 mv "$R34" "$R34$ASIDE_SUFFIX"
-# The publisher finishes inside the reader's bounded wait, exactly as a healthy
-# win32 publish does — one rename later the record is back.
 R34_SRC="$R34$ASIDE_SUFFIX" R34_DST="$R34" R34_LOCK="$LOCK34" \
   bash -c 'sleep 0.05; mv -f "$R34_SRC" "$R34_DST"; rm -rf "$R34_LOCK"' &
 PUB34=$!
@@ -1473,10 +1267,6 @@ else
   ok "row 35: the dead publisher's stale lock was reclaimed on the way through"
 fi
 
-# The control that keeps the discriminator honest. record-hook-integrity.sh
-# holds this same lock while it builds a session's FIRST record, and there is
-# legitimately no record on disk then — so the LOCK alone must never mean
-# "publication in flight". Without an aside beside it, this stays fail-open.
 fixture r36
 guard_write "$FX_PROJ/$REL" A
 LOCK36="$FX_OUT/s36.json.lock"
@@ -1486,19 +1276,6 @@ launch "$FX_PROJ" "$FX_OUT" s36 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 36: a held lock with no aside (the recorder's first record) still fails open"
 rm -rf "$LOCK36"
 
-# --- rows 37a/37b: the publisher finishes WHILE the reader inspects --------
-# The two markers rows 33-36 rely on are the DEBRIS of a publication in flight,
-# and a publisher that finishes takes them away. So "no lock" and "no aside" are
-# also exactly what a publication that completed one instant ago looks like, and
-# both used to return fail-open WITHOUT re-reading the now-published record —
-# the function gave up in the very window it exists to close.
-#
-# Determinism comes from WHERE the publisher's last two acts are scheduled, not
-# from faking their effect: the driver hooks the syscall the reader uses to
-# inspect each marker, performs the real completion (rename the aside back,
-# drop the lock) and then calls through to the real syscall. The module reads a
-# real filesystem and returns its own verdict; the assertions are that the
-# trigger fired and that the verdict is the RESTORED record's.
 R37D="$T/r37"
 mkdir -p "$R37D"
 cat > "$R37D/drive.js" <<'DRV37'
@@ -1551,13 +1328,9 @@ console.log(JSON.stringify({
 }));
 DRV37
 
-# <session> <trigger> <label>
 drive_r37() {
   fixture "r37$2"
   fx_commit A c1 >/dev/null; fx_publish HEAD
-  # A LEGACY record pinning a blob the disk does not carry: honouring it DENIES,
-  # while the pre-fix fail-open allows. The two outcomes are opposite verdicts,
-  # not two spellings of one.
   write_record "$FX_OUT" "$1" - - - "$REL" "$STALE"
   local rec="$FX_OUT/$1.json"
   mkdir -p "$rec.lock"
@@ -1578,8 +1351,6 @@ drive_r37() {
   else
     bad "$3 — the reader failed open past a record that was on disk: $out"
   fi
-  # Both halves, or the row passes on a fail-open allow (which also carries no
-  # reason) and says nothing.
   if [ "$(printf '%s' "$out" | jq -r '.ok')" = "false" ] \
     && [ "$(printf '%s' "$out" | jq -r '.reason')" = "" ]; then
     ok "$3 (the verdict is the restored record's, not an in-flight refusal)"
@@ -1591,11 +1362,6 @@ drive_r37() {
 drive_r37 s37a lock  "row 37a: a lock that vanished because the publish LANDED re-reads before failing open"
 drive_r37 s37b aside "row 37b: an aside that vanished because the publish LANDED re-reads before failing open"
 
-# --- row 38: an ambiguous window denies; it does not read as absence -------
-# publishAsidePath answered null both for "no aside" and for "several", and the
-# caller reads null as no evidence → fail open. So ONE leftover aside from an
-# earlier failed cleanup put every later window of that session back on the
-# fail-open path. Several asides is strictly more evidence than none.
 fixture r38
 fx_commit A c1 >/dev/null; fx_publish HEAD
 R38="$FX_OUT/s38.json"
@@ -1609,8 +1375,6 @@ printf 'an aside an earlier window never cleaned up\n' > "$R38.old-1111-c0ffee"
 launch "$FX_PROJ" "$FX_OUT" s38 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 38: a leftover second aside makes the window ambiguous, and ambiguous denies" \
   'more than one unresolved publication aside'
-# The deny is part of this assertion too: a fail-open reader also leaves both
-# asides in place, so "untouched" alone would be green with the fix reverted.
 if [ "$LAST_RC" -eq 2 ] && [ -f "$R38$ASIDE_SUFFIX" ] \
   && [ -f "$R38.old-1111-c0ffee" ] && [ ! -f "$R38" ]; then
   ok "row 38: neither aside is guessed at — the reader refuses instead of restoring one"
@@ -1619,11 +1383,6 @@ else
 fi
 rm -rf "$LOCK38"
 
-# --- row 39: release removes only a lock this process still owns -----------
-# reclaimIfDead's restore can fail (its RESIDUAL), leaving a former holder with
-# a path string a SUCCESSOR now owns. An unconditional rm -rf on the way out
-# deleted that successor's live lock — the bash twin's hil_lock_release has
-# always checked the owner first, and this is where the two diverged.
 R39D="$T/r39"
 mkdir -p "$R39D"
 cat > "$R39D/drive.js" <<'DRV39'
@@ -1669,14 +1428,6 @@ else
   bad "row 39: release refused a lock we own — the next acquire is wedged: $OUT39"
 fi
 
-# ===========================================================================
-# The sourced-lib closure is verified, not only the member
-# ===========================================================================
-# A guard that sources a lib runs that lib's bytes as guard code, so a lib
-# edited mid-session is as tampered as an edited member. The member below
-# reaches each lib by one of the spellings real hooks use: a
-# `$(dirname "${BASH_SOURCE[0]}")`-relative path, a `../guardrails` hop, a
-# variable assigned the path, and a lib that sources a sibling of its own.
 fixture lib-closure
 mkdir -p "$FX_PROJ/scripts/hooks/lib" "$FX_PROJ/scripts/guardrails" "$FX_PROJ/scripts/lib"
 cat > "$FX_PROJ/$REL" <<'LIBG_EOF'
@@ -1717,8 +1468,6 @@ done
 launch "$FX_PROJ" "$FX_OUT" lib-s1 "$LAUNCHER" --chain "$FX_PROJ/$REL"
 expect_allow "row 42 control: restored libs run again (the denies above were the edits)"
 
-# The re-pin path covers a lib exactly as it covers a member: a lib advanced
-# to the anchor tip by a legitimate update is accepted and its pin advanced.
 printf '# advanced\n' >> "$FX_PROJ/scripts/lib/armor.sh"
 git -C "$FX_PROJ" commit -q -am 'advance armor'
 fx_publish HEAD
@@ -1726,8 +1475,6 @@ launch "$FX_PROJ" "$FX_OUT" lib-s1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 43: a lib advanced to the anchor tip re-pins instead of denying"
 expect_pin "$LIB_REC" scripts/lib/armor.sh "$(fx_blob scripts/lib/armor.sh)" "row 43: the lib's pin advanced to the tip blob"
 
-# A closure lib nobody pinned is not vouched for: the member names it, it now
-# exists on disk, and no session-start pin says what its bytes should be.
 # shellcheck disable=SC2016 # literal shell/JS text for the fixture, expanded by its reader
 printf '. "$(dirname "${BASH_SOURCE[0]}")/late.sh"\n' >> "$FX_PROJ/scripts/hooks/lib/helper.sh"
 git -C "$FX_PROJ" commit -q -am 'helper sources late.sh'
@@ -1743,8 +1490,6 @@ fx_publish HEAD
 launch "$FX_PROJ" "$FX_OUT" lib-s1 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_allow "row 44 control: with the late.sh source line reverted (and re-pinned to the tip) the member runs"
 
-# A source statement the closure walk cannot resolve to a file leaves part of
-# the guard's code unknown, so it fails closed rather than skipping it.
 REL_U='scripts/hooks/unresolved.sh'
 # shellcheck disable=SC2016 # literal shell/JS text for the fixture, expanded by its reader
 printf '#!/usr/bin/env bash\n. "$SOME_LIB_FROM_NOWHERE"\nexit 0\n' > "$FX_PROJ/$REL_U"
@@ -1756,8 +1501,6 @@ printf '{"session_id":"lib-s2","hook_event_name":"SessionStart"}' \
 launch "$FX_PROJ" "$FX_OUT" lib-s2 "$LAUNCHER" --optional "$FX_PROJ/$REL_U"
 expect_deny "row 45: a source statement that resolves to no file denies" "unresolved"
 
-# A literal source of an existing file the recorder does not pin (no .sh
-# suffix) is code no pin covers, so it denies too.
 REL_N='scripts/hooks/nonsh.sh'
 printf 'exit 0\n' > "$FX_PROJ/scripts/lib/payload"
 printf '#!/usr/bin/env bash\n. scripts/lib/payload\nexit 0\n' > "$FX_PROJ/$REL_N"
@@ -1769,12 +1512,7 @@ printf '{"session_id":"lib-s3","hook_event_name":"SessionStart"}' \
 launch "$FX_PROJ" "$FX_OUT" lib-s3 "$LAUNCHER" --optional "$FX_PROJ/$REL_N"
 expect_deny "row 45b: a literal source of an unpinnable non-.sh file denies" "unresolved"
 
-# A record written before the lib dirs were pinned (every session live when
-# this lands) has no pin for a lib: one whose bytes are the anchor tip's is
-# adopted and its pin persisted; one with other bytes still denies.
 LIB2_REC="$FX_OUT/lib-s2.json"
-# The recorder publishes 0400 records; open it before rewriting, as
-# write_record does, or the cp fails and nothing is unpinned (J1927 T1).
 unpin_armor() {
   jq 'del(.pins["scripts/lib/armor.sh"])' "$LIB2_REC" >"$T/lib-s2.json" &&
     chmod 600 "$LIB2_REC" && cp "$T/lib-s2.json" "$LIB2_REC"
@@ -1792,11 +1530,6 @@ launch "$FX_PROJ" "$FX_OUT" lib-s2 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 47: an unpinned lib whose bytes are on no anchor-line commit denies" "anchor line"
 git -C "$FX_PROJ" checkout -q -- scripts/lib/armor.sh
 
-# J1927 B1: a record from before the lib dirs were pinned, in a worktree
-# that main has since moved past. The lib is untouched (its bytes are the
-# worktree's own committed version, which is on the anchor line), so it is
-# adopted; judging it against the moved tip alone denied every hook it sat
-# under.
 unpin_armor
 OLD_ARMOR="$(fx_blob scripts/lib/armor.sh)"
 printf '# main moved\n' >> "$FX_PROJ/scripts/lib/armor.sh"
@@ -1809,9 +1542,6 @@ expect_allow "row 48: an unpinned lib behind a moved anchor tip, on the anchor l
 expect_pin "$LIB2_REC" scripts/lib/armor.sh "$OLD_ARMOR" "row 48: the adopted lib's pin is its own on-disk blob"
 git -C "$FX_PROJ" reset -q --hard "$MOVED"
 
-# Every member the live settings and the plugin dispatch must have a closure
-# the walk resolves completely, under directories the recorder pins — else
-# row 45's fail-closed denies a real guard on every call.
 # shellcheck disable=SC2016 # literal shell/JS text for the fixture, expanded by its reader
 node -e '
 const m = require(process.argv[1]);
@@ -1844,20 +1574,15 @@ else
   bad "row 46: dispatched closure gaps: $(cat "$T/closure.out")"
 fi
 
-# --- rows 65-70: a release tag of the configured update channel re-pins ----
-# A channel update detaches HEAD onto a release tag that is BEHIND the anchor
-# tip, so the on-disk bytes are the tag's, not the tip's. The tag must be one
-# origin advertises on the active channel; a local-only tag or an off-channel
-# tag refuses like any other non-tip bytes.
-unset HIMMEL_UPDATE_CHANNEL   # the rows set it per call; an ambient value must not leak in
-chan_fixture() {   # <name> -> sets CA (pinned), CB (the tagged release), CC (the tip)
+unset HIMMEL_UPDATE_CHANNEL
+chan_fixture() {
   fixture "$1"
   CA="$(fx_commit A c1)"; BLOB_CA="$(fx_blob)"
   CB="$(fx_commit B c2)"; BLOB_CB="$(fx_blob)"
   CC="$(fx_commit C c3)"; fx_publish "$CC"
-  guard_write "$FX_PROJ/$REL" B          # disk = the release tag's bytes
+  guard_write "$FX_PROJ/$REL" B
 }
-chan_tag() {   # <tag> <commit> — a tag origin advertises
+chan_tag() {
   git -C "$FX_PROJ" tag "$1" "$2"
   git -C "$FX_PROJ" push -q origin "refs/tags/$1"
 }
@@ -1873,7 +1598,7 @@ expect_anchor "$FX_OUT/s65.json" "$CC" "row 65: the anchor advanced to the tip, 
 chan_fixture r66
 chan_tag v1.0.0 "$CA"
 write_record "$FX_OUT" s66 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
-git -C "$FX_PROJ" tag v9.9.9 "$CB"       # local-only, higher, never pushed; CB is an ancestor of the tip and matches the disk bytes
+git -C "$FX_PROJ" tag v9.9.9 "$CB"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" s66 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 66: bytes of a local-only higher tag are denied" 'not the anchor tip'
 
@@ -1901,22 +1626,15 @@ expect_allow "row 69: the channel read from the install profile re-pins"
 
 chan_fixture r70
 chan_tag v1.0.0 "$CB"
-chan_tag v2.0.0 "$CC"                    # a higher stable release exists
+chan_tag v2.0.0 "$CC"
 write_record "$FX_OUT" s70 "$CA" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_CA"
 HIMMEL_UPDATE_CHANNEL=stable launch "$FX_PROJ" "$FX_OUT" s70 "$LAUNCHER" --optional "$FX_PROJ/$REL"
 expect_deny "row 70: only the channel's highest release re-pins; an older tag's bytes are denied" 'not the anchor tip'
 
-# A sourced path resolves only through the ref's real value.
-# Only the fail-closed half is implemented: the source scan reads quoted
-# spans and heredoc bodies as code, exactly as before, so a `source` inside
-# them still denies (a text mask for "this is data" fails open by
-# construction; the false denies need a solution at a non-text
-# layer). Unit rows against sourcedClosure: a throwaway root with one pinnable
-# lib, one member file per case.
 SC="$T/sc"
 mkdir -p "$SC/scripts/hooks" "$SC/scripts/lib"
 printf '#!/usr/bin/env bash\n: lib\n' > "$SC/scripts/lib/armor.sh"
-sc_case() {   # <label> <want libs> <want unresolved> — the member text is on stdin
+sc_case() {
   cat > "$SC/scripts/hooks/m.sh"
   local got
   got="$(node -e '
@@ -1928,9 +1646,6 @@ console.log(r.libs.length + " " + r.unresolved.length);
 }
 # shellcheck disable=SC2016 # literal shell text for the fixtures, expanded by their reader
 {
-# Row 49 on origin/main denied these (quoted text is scanned).
-# A mask treating them as data would be fail-open, so
-# the rows now pin the deny.
 sc_case "row 49: a source inside a single-quoted string still denies (scanned as code, as on main)" 0 1 <<'E'
 echo 'if source "$MISSING"'
 E
@@ -2068,7 +1783,6 @@ x=$(( 1 << b ))
 source "$MISSING"
 b
 E
-# Row 58/62: every way to run quoted text as code.
 sc_case "row 58: eval of a double-quoted string runs its source" 0 1 <<'E'
 eval "true; source \"$MISSING\""
 E
@@ -2152,8 +1866,6 @@ sc_case "row 61 control: a real assignment after a quoted word on the same line 
 echo 'x'; D="$(dirname "$0")"
 source "$D/../lib/armor.sh"
 E
-# Row 63: 13 ways a text mask passed a quoted `source` as data
-# while Bash ran it. With no mask each one denies.
 sc_case "row 63 a01: a brace group piped into bash" 0 1 <<'E'
 { echo '
 source $X/y.sh'
@@ -2248,11 +1960,6 @@ _x="$HERE/../lib/armor.sh"; [ -n "${A:-}" ] && _x="$HERE/../lib/armor.sh"
 E
 }
 
-# Row 65: a hook source file under marketplace/plugins/himmel-ops/hooks/ is
-# pinned like a scripts/hooks one. The himmel project-lane shim for the
-# walled-host redirect runs that plugin file, and the static source walk does
-# not follow a `bash <file>` exec, so an unpinned plugin file would run
-# unchecked. An edit after the SessionStart pin must be denied.
 P65="$T/row65"
 mkdir -p "$P65/marketplace/plugins/himmel-ops/hooks"
 H65="$P65/marketplace/plugins/himmel-ops/hooks/fake-plugin-hook.sh"
@@ -2273,9 +1980,6 @@ else
   bad "row 65: expected rc=2 with a DENY message, got rc=$rc65 err=$(cat "$T/row65.err")"
 fi
 
-# Row 66: the real himmel project-lane shim for the walled-host redirect runs
-# the plugin source. Launching the PINNED shim after the plugin source was
-# edited must be denied, because the launcher verifies what the shim runs.
 P66="$T/row66"
 mkdir -p "$P66/scripts/hooks" "$P66/marketplace/plugins/himmel-ops/hooks"
 P66_SETUP=1
@@ -2287,8 +1991,6 @@ git -C "$P66" -c user.email=t@t -c user.name=t commit -q -m shim
 OUT66="$T/row66-out"
 PAYLOAD66='{"session_id":"worker-session-66","hook_event_name":"PreToolUse","tool_name":"WebFetch","tool_input":{"url":"https://example.com/","prompt":"p"}}'
 printf '%s' "$PAYLOAD66" | CLAUDE_PROJECT_DIR="$P66" HIMMEL_HOOK_INTEGRITY_DIR="$OUT66" bash "$RECORDER" >/dev/null
-# Control: the untampered pinned shim launches (rc 0), which proves the setup
-# copied both files and the recorder pinned them before the tamper below.
 printf '%s' "$PAYLOAD66" | CLAUDE_PROJECT_DIR="$P66" HIMMEL_HOOK_INTEGRITY_DIR="$OUT66" \
   node "$LAUNCHER" --optional "$P66/scripts/hooks/redirect-webfetch-walled-hosts.sh" >"$T/row66-pre.out" 2>"$T/row66-pre.err"
 rc66pre=$?

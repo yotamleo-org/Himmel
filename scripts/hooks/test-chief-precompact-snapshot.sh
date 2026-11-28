@@ -24,7 +24,6 @@ ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: [$2] != [$3]"; fi; }
 
-# Fixture: a handover root holding the chief doc, its queue lock, two GO files.
 ROOT="$TMP/root"
 HOME_FIX="$TMP/home"; mkdir -p "$HOME_FIX"
 DOC="$ROOT/yotamleo/himmel/fix-chief.md"
@@ -41,7 +40,6 @@ touch -t 202609181100 "$ROOT/.locks/go/13.$SHA_NEW"
 
 # shellcheck disable=SC2016  # backtick spans are literal fixture text
 write_doc() {
-    # $1 = queue value
     cat > "$DOC" <<DOC
 # Fix Chief
 
@@ -66,7 +64,6 @@ write_doc "12,13"
 WORK="$TMP/work"
 STDIN='{"session_id":"s1","transcript_path":"/x/t.jsonl","cwd":"/y","hook_event_name":"PreCompact","trigger":"auto"}'
 
-# fire <stdin> [extra env assignments...] -- runs the hook in a scrubbed env.
 fire() {
     local in="$1"; shift
     printf '%s' "$in" | env -u HIMMEL_CONSOLE_DOC -u HIMMEL_CONSOLE_WORKDIR -u HANDOVER_DIR -u HIMMEL_LEGACY_NAMES \
@@ -184,7 +181,7 @@ echo "== a workdir that cannot be created (parent is a file) -> exit 0 =="
 out="$(fire "$STDIN" HIMMEL_CONSOLE_DOC="$DOC" HIMMEL_CONSOLE_WORKDIR="$TMP/a-file/sub")"; rc=$?
 eq "exits 0" "$rc" 0
 
-echo "== a fix-main-red GO file newer than an ordinary GO is never the last GO (HIMMEL-5142) =="
+echo "== a fix-main-red GO file newer than an ordinary GO is never the last GO =="
 SHA_FIX=3333333333333333333333333333333333333333
 printf 'pr=14\nhead=%s\n' "$SHA_FIX" > "$ROOT/.locks/go/fix-main-red.14.$SHA_FIX.987654"
 touch -t 202609181200 "$ROOT/.locks/go/fix-main-red.14.$SHA_FIX.987654"
@@ -192,7 +189,7 @@ out="$(fire "$STDIN" HIMMEL_CONSOLE_DOC="$DOC" HIMMEL_CONSOLE_WORKDIR="$TMP/work
 eq "exits 0" "$rc" 0
 eq "go-file= skips the newer fix-main-red file" "$(field "$TMP/work-fixgo/precompact-1.snap" go-file)" "13.2222222"
 
-echo "== only a fix-main-red GO present -> go-file= empty (HIMMEL-5142) =="
+echo "== only a fix-main-red GO present -> go-file= empty =="
 ROOT_FIXONLY="$TMP/root-fixonly"
 mkdir -p "$ROOT_FIXONLY/yotamleo/himmel" "$ROOT_FIXONLY/.locks/queue/$SLUG.lock" "$ROOT_FIXONLY/.locks/go"
 DOC_FIXONLY="$ROOT_FIXONLY/yotamleo/himmel/fix-chief.md"

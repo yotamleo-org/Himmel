@@ -17,8 +17,6 @@ trap 'rm -rf "$WORKDIR"' EXIT
 
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
-# Token-shaped fixtures are BUILT at run time, so no literal token sits in this
-# file for the PostToolUse detector (detect-token-in-output.sh) to flag on a Read.
 rep() { local ch="$1" n="$2" s="" i; for ((i = 0; i < n; i++)); do s="$s$ch"; done; printf '%s' "$s"; }
 
 run_hook() {
@@ -28,19 +26,16 @@ run_hook() {
 }
 
 payload() {
-    # $1=session_id $2=cwd $3=tool $4=command $5=reason (the real PermissionDenied field)
     jq -n -c \
         --arg sid "$1" --arg cwd "$2" --arg tool "$3" \
         --arg cmd "$4" --arg reason "$5" \
         '{session_id:$sid, cwd:$cwd, tool_name:$tool, tool_input:{command:$cmd}, reason:$reason}'
 }
 
-# --- 1. never blocks: rc=0 on a well-formed denial ---
 LOG1="$WORKDIR/c1.jsonl"
 rc=$(run_hook "$(payload s1 /tmp/repo Bash 'gh pr create' '[Out-of-Place Publication]')" "$LOG1")
 if [ "$rc" = "0" ]; then pass "well-formed denial exits 0"; else fail "well-formed denial exits 0 (rc=$rc)"; fi
 
-# --- 2. writes exactly one JSON line with the §4c fields ---
 if [ "$(wc -l <"$LOG1" | tr -d '[:space:]')" = "1" ]; then
     pass "appends exactly one line"
 else
@@ -60,9 +55,6 @@ else
     fail "reason_tag parsed from bracketed reason (got $(printf '%s' "$row" | jq -r .reason_tag))"
 fi
 
-# --- 2b. the real PermissionDenied payload shape (hooks reference:
-# the denial text is in `reason`, beside transcript_path / permission_mode /
-# hook_event_name / tool_use_id) yields the bracketed category, not unknown. ---
 LOG2R="$WORKDIR/c2r.jsonl"
 run_hook '{"session_id":"abc123","transcript_path":"/tmp/t.jsonl","cwd":"/tmp/repo","permission_mode":"auto","hook_event_name":"PermissionDenied","tool_name":"Bash","tool_input":{"command":"gh pr create","description":"open"},"tool_use_id":"toolu_01ABC","reason":"[Merge Without Review]"}' "$LOG2R" >/dev/null
 got=$(jq -r .reason_tag "$LOG2R" 2>/dev/null)
@@ -72,7 +64,6 @@ else
     fail "real-payload-reason-tag-not-unknown (got $got)"
 fi
 
-# A payload carrying no reason text at all still lands a row tagged unknown.
 LOG2U="$WORKDIR/c2u.jsonl"
 run_hook '{"session_id":"abc123","cwd":"/tmp/repo","hook_event_name":"PermissionDenied","tool_name":"Bash","tool_input":{"command":"ls"}}' "$LOG2U" >/dev/null
 got=$(jq -r .reason_tag "$LOG2U" 2>/dev/null)
@@ -82,8 +73,6 @@ else
     fail "no reason field yields unknown (got $got)"
 fi
 
-# --- 3. RED-shaped redaction control: a gitleaks-shaped token must never
-# reach the jsonl, in either the raw or hashed form's preimage. ---
 SECRET="gh""p_$(rep A 36)"
 LOG2="$WORKDIR/c2.jsonl"
 run_hook "$(payload s2 /tmp/repo Bash "curl -H \"Authorization: token $SECRET\" https://api.github.com" '[Data Exfiltration]')" "$LOG2" >/dev/null
@@ -98,10 +87,6 @@ else
     fail "redaction marker present in place of the token"
 fi
 
-# --- 3b. RED-shaped redaction control on the UNBRACKETED-reason fallback
-# path: a classifier denial_reason with no bracketed tag can itself quote
-# the offending command, so the fallback must redact it too, not just
-# input_head. ---
 SECRET2="gh""p_$(rep C 36)"
 LOG2B="$WORKDIR/c2b.jsonl"
 run_hook "$(payload s2b /tmp/repo Bash 'ls' "denied because $SECRET2 was found")" "$LOG2B" >/dev/null
@@ -116,10 +101,6 @@ else
     fail "redaction marker present in reason_tag fallback"
 fi
 
-# --- 3c. RED-shaped redaction control on the BRACKETED-reason path: a
-# secret embedded INSIDE the brackets must also be redacted, not just an
-# unbracketed fallback; the bracket extraction itself must not see raw
-# text. ---
 SECRET3="gh""p_$(rep D 36)"
 LOG2C="$WORKDIR/c2c.jsonl"
 run_hook "$(payload s2c /tmp/repo Bash 'ls' "[LEAK $SECRET3]")" "$LOG2C" >/dev/null
@@ -134,14 +115,8 @@ else
     fail "redaction marker present in bracketed reason_tag"
 fi
 
-# --- 3d. RED-shaped redaction control on a MULTI-LINE PEM body: a
-# single-line PEM sed rule only matches a BEGIN...END pair on the SAME
-# line, so a real multi-line key body (BEGIN, body lines, END on separate
-# lines) would still leak in full. ---
 LOG2D="$WORKDIR/c2d.jsonl"
 PEMBODY='MIIEowIBAAKCAQEAsecretsecretsecretsecretsecretsecretsecretsecret'
-# The BEGIN/END markers are assembled at runtime so no literal PEM header sits in
-# this file for the CI gitleaks tree scan to flag as a private key.
 PEMLBL="RSA PRIV""ATE KEY"
 run_hook "$(payload s2d /tmp/repo Bash "echo -----BEGIN $PEMLBL-----
 $PEMBODY
@@ -158,9 +133,6 @@ else
     fail "PEM redaction marker present for multi-line body"
 fi
 
-# --- 3e. RED-shaped redaction control on a PEM BEGIN with no matching END:
-# the redactor must fail CLOSED and drop everything after the marker,
-# never emit it unredacted just because no END was ever seen. ---
 LOG2E="$WORKDIR/c2e.jsonl"
 PEMBODY2='MIIEowIBAAKCAQEAsecretsecretsecretsecretsecretsecretsecretsecret'
 run_hook "$(payload s2e /tmp/repo Bash "echo -----BEGIN OPENSSH PRIVATE KEY-----
@@ -182,8 +154,6 @@ else
     fail "PEM redaction marker present for BEGIN with no END"
 fi
 
-# --- 3f. RED-shaped redaction control: a github_pat_ token was uncovered
-# by the gh[pousr]_-only pattern set. ---
 SECRET4="github""_pat_11$(rep A 20)_$(rep B 74)"
 LOG2F="$WORKDIR/c2f.jsonl"
 run_hook "$(payload s2f /tmp/repo Bash 'ls' "denied because $SECRET4 was found")" "$LOG2F" >/dev/null
@@ -198,8 +168,6 @@ else
     fail "redaction marker present for github_pat_ token"
 fi
 
-# --- 4. two calls differing only by a git SHA normalise to the same
-# input_sha (this is what lets tick.sh's REPEAT class notice a flip). ---
 LOG3="$WORKDIR/c3.jsonl"
 run_hook "$(payload s3 /tmp/repo Bash 'git merge-base --is-ancestor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa HEAD' '[X]')" "$LOG3" >/dev/null
 run_hook "$(payload s3 /tmp/repo Bash 'git merge-base --is-ancestor bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb HEAD' '[X]')" "$LOG3" >/dev/null
@@ -211,9 +179,6 @@ else
     fail "input_sha collapses differing SHAs to the same hash ($sha_a vs $sha_b)"
 fi
 
-# --- 4b. SHA boundary rule (BSD sed has no \b, so the collapse is
-# a perl lookaround). A 40-hex run bounded by non-word chars / start / end
-# collapses; one touching [A-Za-z0-9_] stays; 39/41-hex runs stay. ---
 LOG4B="$WORKDIR/c4b.jsonl"
 sha_of_cmd() {
     : >"$LOG4B"
@@ -222,11 +187,11 @@ sha_of_cmd() {
 }
 H40a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 H40b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-assert_same() { # name cmd-a cmd-b
+assert_same() {
     local a b; a=$(sha_of_cmd "$2"); b=$(sha_of_cmd "$3")
     if [ -n "$a" ] && [ "$a" = "$b" ]; then pass "$1"; else fail "$1 ($a vs $b)"; fi
 }
-assert_differ() { # name cmd-a cmd-b
+assert_differ() {
     local a b; a=$(sha_of_cmd "$2"); b=$(sha_of_cmd "$3")
     if [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ]; then pass "$1"; else fail "$1 ($a vs $b)"; fi
 }
@@ -238,7 +203,6 @@ assert_differ "40-hex touching a word char on the right stays" "$H40a""_x" "$H40
 assert_differ "39-hex run stays" "x ${H40a#a} y" "x ${H40b#b} y"
 assert_differ "41-hex run stays" "x a$H40a y" "x b$H40b y"
 
-# --- 5. session_title derives from a worktree cwd's slug ---
 LOG4="$WORKDIR/c4.jsonl"
 run_hook "$(payload s4 /repo/.claude/worktrees/feat+foo-bar Bash 'ls' '[X]')" "$LOG4" >/dev/null
 title=$(jq -r .session_title "$LOG4")
@@ -248,7 +212,6 @@ else
     fail "session_title derived from worktree slug (got $title)"
 fi
 
-# --- 6. fail-open: malformed/empty stdin never blocks and never crashes ---
 rc=$(run_hook "" "$WORKDIR/c5.jsonl")
 if [ "$rc" = "0" ]; then pass "empty stdin exits 0"; else fail "empty stdin exits 0 (rc=$rc)"; fi
 rc=$(run_hook 'not json' "$WORKDIR/c6.jsonl")
@@ -260,8 +223,6 @@ else
     fail "missing tool_name writes nothing and exits 0"
 fi
 
-# --- 7. a multiline command is capped as a WHOLE: input_head stays one
-# bounded line (cut -c1-200 alone caps per line, not per value). ---
 LOG8="$WORKDIR/c8.jsonl"
 multiline=$(printf 'line-%s\n' $(seq 1 100))
 run_hook "$(payload s8 /tmp/repo Bash "$multiline" '[Out-of-Place Publication]')" "$LOG8" >/dev/null
@@ -272,12 +233,9 @@ else
     fail "multiline input_head capped at 200 chars in total (got ${head_len:-none})"
 fi
 
-# --- 8. SHORT secrets (< 12 chars) in key=value and flag forms: phase 1's
-# generic rule required 12+ chars, so DB_PASS=short leaked in the clear. ---
-short_leak() {  # short_leak <name> <command> <secret>
+short_leak() {
     local log="$WORKDIR/short-$1.jsonl"
     run_hook "$(payload sh "/tmp/repo" Bash "$2" '[X]')" "$log" >/dev/null
-    # a row must exist: an unreadable or empty log would otherwise pass vacuously
     if [ ! -s "$log" ]; then fail "short secret redacted: $1 (no row written)"
     elif grep -qF "$3" "$log" 2>/dev/null; then fail "short secret redacted: $1"; else pass "short secret redacted: $1"; fi
 }
@@ -288,14 +246,11 @@ short_leak quoted-spc   'login --user u password="my pass" now'        'my pass'
 short_leak mysql-p      'mysql -uroot -pS3cret db'                     S3cret
 short_leak pw-flag-sp   'psql --password pw1 -h host'                  pw1
 short_leak pw-flag-eq   'psql --password=pw2 -h host'                  pw2
-# the secret carries non-hex letters: input_sha is hex and would collide with a short one
 short_leak mysql-pwd    'MYSQL_PWD=zq9 mysql db'                       zq9
-# The redactor must not eat the flag that FOLLOWS a value-less --password.
 LOGK="$WORKDIR/keep.jsonl"
 run_hook "$(payload sk /tmp/repo Bash 'psql --password --host db1' '[X]')" "$LOGK" >/dev/null
 if grep -qF -e '--host' "$LOGK" 2>/dev/null; then pass "a flag after a value-less --password survives"; else fail "a flag after a value-less --password survives"; fi
 
-# --- 9. cwd, session_title, session_id and tool go through redact() too. ---
 LOG9="$WORKDIR/c9.jsonl"
 S9="gh""p_$(rep E 36)"
 run_hook "$(payload "sid-$S9" "/w/token=zzz/worktrees/slug-$S9" "Tool$S9" 'ls' '[X]')" "$LOG9" >/dev/null
@@ -305,7 +260,6 @@ for leak_name in token zzz; do
 done
 if [ -s "$LOG9" ]; then pass "a redacted-field denial still writes a row"; else fail "a redacted-field denial still writes a row"; fi
 
-# --- 10. every field is capped, tool included, so a row stays bounded. ---
 LOG10="$WORKDIR/c10.jsonl"
 BIG=$(printf 'x%.0s' $(seq 1 3000))
 run_hook "$(payload "$BIG" "/$BIG" "$BIG" "$BIG" "$BIG")" "$LOG10" >/dev/null
@@ -314,23 +268,18 @@ tool_len=$(jq -r '.tool | length' "$LOG10" 2>/dev/null)
 if [ -n "$tool_len" ] && [ "$tool_len" -le 200 ]; then pass "tool field capped at 200 chars"; else fail "tool field capped at 200 chars (got ${tool_len:-none})"; fi
 if [ -n "$row_bytes" ] && [ "$row_bytes" -le 4096 ]; then pass "an oversized denial still fits one PIPE_BUF row"; else fail "an oversized denial still fits one PIPE_BUF row (got ${row_bytes:-none} bytes)"; fi
 
-# --- 11. umask 077: a fresh state dir is 700 and the log 600. ---
 mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null; }
 LOG11="$WORKDIR/fresh-dir/state/c11.jsonl"
 ( umask 022; run_hook "$(payload s11 /tmp/repo Bash 'ls' '[X]')" "$LOG11" >/dev/null )
 check_mode() { if [ "$(mode_of "$1")" = "$2" ]; then pass "$3"; else fail "$3 (got $(mode_of "$1"))"; fi; }
 check_mode "$LOG11" 600 "log file is created 0600 under a permissive caller umask"
 check_mode "$(dirname "$LOG11")" 700 "a state dir the hook creates is 0700"
-# A phase-1 log already on disk is 0644 (umask only governs NEW files), so the
-# hook must tighten an existing log too, and the rotated generation with it.
 LOG11B="$WORKDIR/c11b.jsonl"
 : > "$LOG11B"; : > "$LOG11B.1"; chmod 644 "$LOG11B" "$LOG11B.1"
 run_hook "$(payload s11b /tmp/repo Bash 'ls' '[X]')" "$LOG11B" >/dev/null
 check_mode "$LOG11B" 600 "an existing 0644 log is tightened to 0600 on the next append"
 check_mode "$LOG11B.1" 600 "an existing 0644 rotated generation is tightened to 0600"
 
-# --- 12. rotation: past the byte cap the log renames to .1 (one generation)
-# and a fresh file starts; the row that triggered it is not lost. ---
 LOG12="$WORKDIR/c12.jsonl"
 export HIMMEL_CLASSIFIER_DENIALS_MAX_BYTES=2000
 i=0; while [ "$i" -lt 12 ]; do run_hook "$(payload s12 /tmp/repo Bash "ls $i" '[X]')" "$LOG12" >/dev/null; i=$((i + 1)); done
@@ -343,8 +292,6 @@ i=0; while [ "$i" -lt 60 ]; do run_hook "$(payload s12 /tmp/repo Bash "ls $i" '[
 if [ ! -e "$LOG12.2" ]; then pass "only one rotated generation is kept"; else fail "only one rotated generation is kept"; fi
 unset HIMMEL_CLASSIFIER_DENIALS_MAX_BYTES
 
-# --- 13. fail-open survives the new code: an unwritable state dir and an
-# unwritable rotation target both still exit 0. ---
 if [ "$(id -u)" != "0" ]; then
     RO="$WORKDIR/ro"; mkdir -p "$RO"; chmod 500 "$RO"
     rc=$(run_hook "$(payload s13 /tmp/repo Bash 'ls' '[X]')" "$RO/sub/c13.jsonl")
@@ -352,10 +299,6 @@ if [ "$(id -u)" != "0" ]; then
     chmod 700 "$RO"
 fi
 
-# --- 14. HARD RULE: input_head and reason_tag never leave the
-# host. Only these files may name them; a new consumer (the later Telegram
-# page) must not carry them, and adding one here is a conscious edit.
-# worker-digest.ts (+ its ledger fixture) is a host-local reader: it maps reason_tag onto the closed category list and never emits it raw; test-worker-digest.sh is the egress test that checks the digest's output.
 REPO_ROOT="$(cd "$(dirname "$HOOK")/../.." && pwd)"
 if git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
     readers=$(git -C "$REPO_ROOT" grep -l -E 'input_head|reason_tag' -- scripts ':!*.md' | sort | tr '\n' ' ')
@@ -369,9 +312,6 @@ else
     pass "input_head/reason_tag reader pin skipped (not a git checkout)"
 fi
 
-# --- 14b. the classifier denies WebFetch and Agent calls too. The
-# hook logs a row for each with the tool name and a short target summary (url;
-# subagent_type + description), never the prompt body. ---
 LOG16="$WORKDIR/c16.jsonl"
 PROMPT_MARK="PROMPT-BODY-MARKER-$(rep z 40)"
 run_hook "$(jq -n -c --arg p "$PROMPT_MARK" '{session_id:"s16",cwd:"/tmp/repo",hook_event_name:"PermissionDenied",tool_name:"WebFetch",tool_input:{url:"https://example.test/page",prompt:$p},reason:"[Data Exfiltration]"}')" "$LOG16" >/dev/null
@@ -388,18 +328,14 @@ leak_hits=$(grep -cF "PROMPT-BODY-MARKER" "$LOG16" 2>/dev/null)
 if [ "$ctl_hits" != "1" ]; then fail "prompt-body matcher fires on a positive control (got ${ctl_hits:-none})"
 elif [ "$leak_hits" = "0" ]; then pass "WebFetch/Agent rows never carry the prompt body"
 else fail "WebFetch/Agent rows never carry the prompt body (got ${leak_hits:-grep error})"; fi
-# A tool_input that is not an object must still land a row, not vanish in jq.
 LOG16B="$WORKDIR/c16b.jsonl"
 run_hook '{"session_id":"s16b","cwd":"/tmp/repo","tool_name":"Agent","tool_input":"not-an-object","reason":"[X]"}' "$LOG16B" >/dev/null
 if [ "$(wc -l <"$LOG16B" 2>/dev/null | tr -d '[:space:]')" = "1" ]; then pass "a non-object Agent tool_input still writes one row"; else fail "a non-object Agent tool_input still writes one row"; fi
-# Likewise a non-string url or description must not drop the row.
 LOG16C="$WORKDIR/c16c.jsonl"
 run_hook '{"session_id":"s16c","cwd":"/tmp/repo","tool_name":"WebFetch","tool_input":{"url":{"a":"b"}},"reason":"[X]"}' "$LOG16C" >/dev/null
 run_hook '{"session_id":"s16c","cwd":"/tmp/repo","tool_name":"Agent","tool_input":{"subagent_type":"Explore","description":["x"]},"reason":"[X]"}' "$LOG16C" >/dev/null
 if [ "$(wc -l <"$LOG16C" 2>/dev/null | tr -d '[:space:]')" = "2" ]; then pass "a non-string WebFetch url or Agent description still writes a row"; else fail "a non-string WebFetch url or Agent description still writes a row"; fi
 
-# The wiring: the PermissionDenied entry that runs this hook must select every
-# tool the classifier can deny, not just the file/shell set.
 SETTINGS="$REPO_ROOT/.claude/settings.json"
 if [ -f "$SETTINGS" ]; then
     matcher=$(jq -r '[.hooks.PermissionDenied[]? | select(any(.hooks[]?; (.command // "") | contains("log-classifier-denial.sh"))) | (.matcher // "")] | first // "NOENTRY"' "$SETTINGS" 2>/dev/null) || matcher="JQFAIL"
@@ -413,10 +349,6 @@ else
     pass "PermissionDenied wiring check skipped (no settings.json)"
 fi
 
-# --- 15. this file holds no token-shaped literal: the PostToolUse detector
-# (detect-token-in-output.sh) scans a Read/Grep of it as text and would page the
-# operator for a leak that never happened. The detector is the oracle; a token
-# built at run time must still alert, so the silence is not a dead detector. ---
 DETECTOR="$(dirname "$HOOK")/detect-token-in-output.sh"
 printf '{"allowFrom":["12345"]}' >"$WORKDIR/access.json"
 printf '#!/usr/bin/env bash\nprintf sent >>"%s"\n' "$WORKDIR/sent.mark" >"$WORKDIR/send.sh"; chmod +x "$WORKDIR/send.sh"

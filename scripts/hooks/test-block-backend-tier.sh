@@ -24,22 +24,15 @@ HOOK="$SCRIPT_DIR/block-backend-tier.sh"
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK"
 
-# --- Stub CLI factory -------------------------------------------------------
 TMPDIR_TEST=$(mktemp -d)
 trap 'rm -rf "$TMPDIR_TEST" "${EQ_ROOT:-$TMPDIR_TEST}"' EXIT
 
-# Isolate the section-4 fixture repos from the machine's real git config: the
-# operator's global core.hooksPath would otherwise fire himmel's own commit
-# gates inside a throwaway repo and fail for a reason no case is about (same
-# pattern as test-check-hookspath.sh).
 GIT_ISOLATE_DIR="$TMPDIR_TEST/gitconfig-isolate"
 mkdir -p "$GIT_ISOLATE_DIR"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL="$GIT_ISOLATE_DIR/.gitconfig"
 : > "$GIT_CONFIG_GLOBAL"
 
-# make_stub <path> <verb>... — emits each verb on --list-commands; any other
-# argv exits 1.
 make_stub() {
     local path="$1"; shift
     {
@@ -54,52 +47,40 @@ make_stub() {
     } > "$path"
 }
 
-# Full verb set (mirrors the real Jira CLI today).
 STUB_FULL="$TMPDIR_TEST/cli-full.js"
 make_stub "$STUB_FULL" get create list transition transitions comment \
     attach edit move projects project-create link
 
-# Reduced: 'link' and 'create' removed.
 STUB_REDUCED="$TMPDIR_TEST/cli-reduced.js"
 make_stub "$STUB_REDUCED" get list transition comment edit projects
 
-# Errors on --list-commands → introspection failure → fail open.
 STUB_ERR="$TMPDIR_TEST/cli-err.js"
 {
     echo '#!/usr/bin/env node'
     echo 'process.exit(3);'
 } > "$STUB_ERR"
 
-# Emits nothing on --list-commands but exits 0 → empty → fail open.
 STUB_EMPTY="$TMPDIR_TEST/cli-empty.js"
 {
     echo '#!/usr/bin/env node'
     echo 'process.exit(0);'
 } > "$STUB_EMPTY"
 
-# Only 'transitions' (NOT 'transition') → substring guard fixture.
 STUB_TRANS_ONLY="$TMPDIR_TEST/cli-transitions-only.js"
 make_stub "$STUB_TRANS_ONLY" get transitions
 
-# Confluence CLI stub. Page verbs are MULTI-WORD ("page get") and
-# MUST be passed quoted so make_stub emits them as single lines — this is what
-# exercises the introspection strip fix (CR/LF/TAB stripped, internal space kept).
 STUB_CONF="$TMPDIR_TEST/cli-confluence.js"
 make_stub "$STUB_CONF" "page get" "page create" "page update" "page delete" \
     search spaces comments comment attachments attach download
 
-# Reduced confluence stub: no 'page get', no 'search' → those routes fail open.
 STUB_CONF_REDUCED="$TMPDIR_TEST/cli-confluence-reduced.js"
 make_stub "$STUB_CONF_REDUCED" spaces comments
 
-# --- Registry fixture helpers -----------------------------------------------
-# write_registry <path> <json> — write a fixture backends.json.
 write_registry() {
     local path="$1" content="$2"
     printf '%s' "$content" > "$path"
 }
 
-# Registry with chain [mcp,cli,api] → mcp ranked above cli → no hard block.
 REG_MCP_FIRST="$TMPDIR_TEST/reg-mcp-first.json"
 write_registry "$REG_MCP_FIRST" "$(cat <<'ENDJSON'
 {
@@ -113,7 +94,6 @@ write_registry "$REG_MCP_FIRST" "$(cat <<'ENDJSON'
 ENDJSON
 )"
 
-# Registry with jira disabled → allow.
 REG_DISABLED="$TMPDIR_TEST/reg-disabled.json"
 write_registry "$REG_DISABLED" "$(cat <<'ENDJSON'
 {
@@ -127,7 +107,6 @@ write_registry "$REG_DISABLED" "$(cat <<'ENDJSON'
 ENDJSON
 )"
 
-# Registry with cli:api:mcp (same as default) using STUB_FULL path.
 REG_NORMAL="$TMPDIR_TEST/reg-normal.json"
 write_registry "$REG_NORMAL" "{
   \"jira\": {
@@ -138,14 +117,11 @@ write_registry "$REG_NORMAL" "{
   }
 }"
 
-# Malformed JSON.
 REG_BAD="$TMPDIR_TEST/reg-bad.json"
 printf 'not valid json at all' > "$REG_BAD"
 
-# Non-existent path.
 REG_MISSING="$TMPDIR_TEST/does-not-exist.json"
 
-# --- Test harness ------------------------------------------------------------
 FAILED=0
 
 run_case() {
@@ -153,8 +129,6 @@ run_case() {
     local cli="${2:-$STUB_FULL}"
     local extra_env="${3:-}"
     local conf="${4:-$STUB_CONF}"
-    # Build env: set both CLI seams so routing is deterministic regardless of
-    # whether a built dist/confluence.js exists at the resolved repo root.
     if [ -n "$extra_env" ]; then
         printf '%s' "$input" | env "JIRA_CLI=$cli" "CONFLUENCE_CLI=$conf" "$extra_env" bash "$HOOK" >/dev/null 2>&1
     else
@@ -163,7 +137,6 @@ run_case() {
     echo "$?"
 }
 
-# run_case_reg: use BACKENDS_REGISTRY instead of JIRA_CLI seam.
 run_case_reg() {
     local input="$1" registry="$2" extra_env="${3:-}"
     if [ -n "$extra_env" ]; then
@@ -200,13 +173,8 @@ assert_stderr_contains() {
     esac
 }
 
-# ============================================================================
-# 1. ORIGINAL JIRA TEST CASES (1:1 migration)
-# ============================================================================
-
 echo "=== Original Jira test cases ==="
 
-# --- Blocked tools (mapped verb present in FULL introspected set) ---
 for tool in getJiraIssue searchJiraIssuesUsingJql createJiraIssue \
             editJiraIssue addCommentToJiraIssue getTransitionsForJiraIssue \
             transitionJiraIssue getVisibleJiraProjects createIssueLink; do
@@ -214,8 +182,6 @@ for tool in getJiraIssue searchJiraIssuesUsingJql createJiraIssue \
     assert_rc "block $tool (verb present)" 2 "$rc"
 done
 
-# --- Both Jira connector prefixes route writes but preserve unsupported reads ---
-# Missing live-prefix registration must fail the write and replacement-hint rows.
 for prefix in mcp__plugin_atlassian_atlassian__ mcp__claude_ai_Atlassian_MCP__; do
     input="{\"tool_name\":\"${prefix}createJiraIssue\",\"tool_input\":{}}"
     rc=$(run_case "$input")
@@ -237,7 +203,6 @@ for prefix in mcp__plugin_atlassian_atlassian__ mcp__claude_ai_Atlassian_MCP__; 
     assert_rc "bypass ${prefix}createJiraIssue with MCP_JIRA_OK" 0 "$rc"
 done
 
-# --- Autogeneration property: REMOVE verbs from the fixture ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__createIssueLink","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block createIssueLink when 'link' verb absent (unsupported)" 2 "$rc"
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__createJiraIssue","tool_input":{}}' "$STUB_REDUCED")
@@ -245,12 +210,10 @@ assert_rc "block createJiraIssue when 'create' verb absent (unsupported)" 2 "$rc
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block getJiraIssue when 'get' verb still present" 2 "$rc"
 
-# --- transition verb maps from TWO MCP methods ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__transitionJiraIssue","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block transitionJiraIssue (transition present)" 2 "$rc"
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getTransitionsForJiraIssue","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block getTransitionsForJiraIssue (transitions absent: unsupported, still denied)" 2 "$rc"
-# getTransitionsForJiraIssue only reads; its replacement is the read verb, never the status-changing transition.
 assert_stderr_contains "getTransitionsForJiraIssue names the transitions read verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__getTransitionsForJiraIssue","tool_input":{}}' \
     'jira/dist/index.js transitions HIMMEL-N' "$STUB_TRANS_ONLY"
@@ -260,14 +223,12 @@ case "$out" in
     *) echo "PASS getTransitionsForJiraIssue names no status-changing transition" ;;
 esac
 
-# --- Substring guard: 'transitions' must NOT trigger 'transition' match ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__transitionJiraIssue","tool_input":{}}' "$STUB_TRANS_ONLY")
 assert_rc "block transitionJiraIssue when only 'transitions' present (no substring match: unsupported)" 2 "$rc"
 assert_stderr_contains "transitionJiraIssue with only 'transitions' is unsupported, not a transition replacement" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__transitionJiraIssue","tool_input":{}}' \
     'unsupported, extend the CLI' "$STUB_TRANS_ONLY"
 
-# --- Stderr quality: each refusal must include the plugin verb ---
 assert_stderr_contains "stderr names 'get' verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     'jira/dist/index.js get'
@@ -280,17 +241,13 @@ assert_stderr_contains "stderr names 'list' verb for JQL" \
 assert_stderr_contains "stderr names 'link' verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__createIssueLink","tool_input":{}}' \
     'jira/dist/index.js link'
-# An edit (commentId present) names the --edit form with that id.
 assert_stderr_contains "addOrEditJiraIssueComment with commentId names comment --edit <id>" \
-    '{"tool_name":"mcp__plugin_atlassian_atlassian__addOrEditJiraIssueComment","tool_input":{"issueIdOrKey":"HIMMEL-9","commentId":"10042"}}' \
-    'jira/dist/index.js comment HIMMEL-9 --edit 10042'
+    '{"tool_name":"mcp__plugin_atlassian_atlassian__addOrEditJiraIssueComment","tool_input":{"issueIdOrKey":"ACME-9","commentId":"10042"}}' \
+    'jira/dist/index.js comment ACME-9 --edit 10042'
 assert_stderr_contains "addOrEditJiraIssueComment without commentId keeps the add hint" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__addOrEditJiraIssueComment","tool_input":{}}' \
     'jira/dist/index.js comment HIMMEL-N "<text>"'
 
-# --- Allowed Atlassian tools (no verb in EITHER map → no plugin equivalent) ---
-# NOTE: the Confluence page/search/spaces/comment methods are NO LONGER here —
-# they now route to the confluence CLI (see the Confluence section below).
 for tool in getIssueLinkTypes atlassianUserInfo \
             getAccessibleAtlassianResources fetch search \
             getConfluencePageInlineComments createConfluenceInlineComment; do
@@ -311,7 +268,6 @@ assert_rc "fail-closed: empty introspection denies getJiraIssue" 2 "$rc"
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$TMPDIR_TEST/does-not-exist.js")
 assert_rc "fail-closed: missing CLI file denies getJiraIssue" 2 "$rc"
 
-# --- Non-Atlassian MCP tools — pass through ---
 for tool in mcp__obsidian-vault__obsidian_get_file_contents \
             mcp__plugin_qmd_qmd__query \
             mcp__plugin_context7_context7__query-docs \
@@ -320,22 +276,18 @@ for tool in mcp__obsidian-vault__obsidian_get_file_contents \
     assert_rc "passthrough $tool" 0 "$rc"
 done
 
-# --- Non-MCP tools (Bash, Edit, Read, etc.) — pass through ---
 for tool in Bash Edit Write Read Grep PowerShell; do
     rc=$(run_case "{\"tool_name\":\"${tool}\",\"tool_input\":{}}")
     assert_rc "passthrough $tool" 0 "$rc"
 done
 
-# --- Bypass env var (backward compat MCP_JIRA_OK=1) ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$STUB_FULL" 'MCP_JIRA_OK=1')
 assert_rc "bypass MCP_JIRA_OK=1" 0 "$rc"
 
-# Bypass must produce ZERO stderr.
 stderr_bytes=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "JIRA_CLI=$STUB_FULL" MCP_JIRA_OK=1 bash "$HOOK" 2>&1 >/dev/null | wc -c | tr -d ' ')
 assert_rc "bypass silent stderr" 0 "$stderr_bytes"
 
-# --- Edge cases ---
 rc=$(run_case '{"tool_input":{}}')
 assert_rc "missing tool_name" 0 "$rc"
 
@@ -354,17 +306,9 @@ assert_rc "trailing space in tool_name still blocks" 2 "$rc"
 rc=$(run_case '{"tool_name":42,"tool_input":{}}')
 assert_rc "non-string tool_name allows" 0 "$rc"
 
-# ============================================================================
-# 2. NEW CASES — registry-driven behaviour
-# ============================================================================
-
 echo ""
 echo "=== Registry-driven cases ==="
 
-# --- chain [mcp,cli,api] in registry → mcp ranked first → no hard block ---
-# We need JIRA_CLI to still point at STUB_FULL for introspection but chain
-# says mcp wins → allow.
-# Build a registry that has the correct CLI path:
 REG_MCP_FIRST_WITH_CLI="$TMPDIR_TEST/reg-mcp-first-with-cli.json"
 write_registry "$REG_MCP_FIRST_WITH_CLI" "{
   \"jira\": {
@@ -377,7 +321,6 @@ write_registry "$REG_MCP_FIRST_WITH_CLI" "{
 rc=$(run_case_reg '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$REG_MCP_FIRST_WITH_CLI")
 assert_rc "chain [mcp,cli,api]: allow getJiraIssue (mcp ranked above cli)" 0 "$rc"
 
-# --- enabled:false in registry → allow ---
 REG_DISABLED_WITH_CLI="$TMPDIR_TEST/reg-disabled-with-cli.json"
 write_registry "$REG_DISABLED_WITH_CLI" "{
   \"jira\": {
@@ -390,38 +333,29 @@ write_registry "$REG_DISABLED_WITH_CLI" "{
 rc=$(run_case_reg '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$REG_DISABLED_WITH_CLI")
 assert_rc "enabled:false in registry: allow getJiraIssue" 0 "$rc"
 
-# --- MCP_ALL_OK=1 bypasses all services ---
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "JIRA_CLI=$STUB_FULL" MCP_ALL_OK=1 bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "MCP_ALL_OK=1 bypasses all" 0 "$rc"
 
-# --- Malformed registry → code defaults still block Jira ---
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_BAD" "JIRA_CLI=$STUB_FULL" bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "malformed registry falls back to code defaults: block getJiraIssue" 2 "$rc"
 
-# --- Absent BACKENDS_REGISTRY path → code defaults still block Jira ---
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_MISSING" "JIRA_CLI=$STUB_FULL" bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "absent registry path falls back to code defaults: block getJiraIssue" 2 "$rc"
 
-# --- Service with no mcp_prefix (bitbucket/github in defaults) — passthrough ---
-# Bitbucket doesn't have a registered mcp_prefix in defaults, so any
-# mcp__plugin_bitbucket__* style call should pass through (no prefix match).
 rc=$(run_case '{"tool_name":"mcp__plugin_bitbucket__getSomething","tool_input":{}}')
 assert_rc "no-prefix service: mcp__plugin_bitbucket__ passes through" 0 "$rc"
 
-# --- Refusal message contains api advisory when chain includes api tier ---
 assert_stderr_contains "confluence refusal includes api advisory" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' \
     'raw REST (curl/WebFetch)'
 
-# --- MCP_<SERVICE_UPPER>_OK=1 per-service bypass ---
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "JIRA_CLI=$STUB_FULL" MCP_JIRA_OK=1 bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "MCP_JIRA_OK=1 per-service bypass" 0 "$rc"
 
-# --- Registry with [cli,mcp] (no api) → api advisory absent from message ---
 REG_NO_API="$TMPDIR_TEST/reg-no-api.json"
 write_registry "$REG_NO_API" "{
   \"jira\": {
@@ -443,19 +377,9 @@ case "$out_no_api" in
         ;;
 esac
 
-# ============================================================================
-# 3. CONFLUENCE ROUTING — two services share the Atlassian prefix
-# ============================================================================
-
 echo ""
-echo "=== Confluence routing (HIMMEL-437) ==="
+echo "=== Confluence routing ==="
 
-# The confluence SERVICE must be in the active registry for it to be evaluated.
-# A repo backends.json (resolved via CLAUDE_PROJECT_DIR) may predate this change,
-# so force the CODE DEFAULTS path (which includes confluence) via a missing
-# BACKENDS_REGISTRY — identical to the "absent registry" jira case above — and
-# point both CLI seams at the stubs.
-# run a confluence case through forced code-defaults; $1=input, $2=confluence stub.
 run_case_conf() {
     local input="$1" conf="${2:-$STUB_CONF}"
     printf '%s' "$input" \
@@ -463,9 +387,6 @@ run_case_conf() {
     echo "$?"
 }
 
-# Registry FILE that includes BOTH atlassian services (mirrors the real
-# scripts/backends.json). Exercises the registry-file path —
-# the one that actually runs in production — not just the code-defaults path.
 REG_ATLASSIAN_BOTH="$TMPDIR_TEST/reg-atlassian-both.json"
 write_registry "$REG_ATLASSIAN_BOTH" "{
   \"jira\": {
@@ -482,8 +403,6 @@ write_registry "$REG_ATLASSIAN_BOTH" "{
   }
 }"
 
-# Block each Confluence MCP method whose mapped verb the confluence CLI has.
-# getConfluencePage → "page get" exercises the multi-word strip fix (Step 5).
 for tool in getConfluencePage createConfluencePage updateConfluencePage \
             searchConfluenceUsingCql getConfluenceSpaces \
             getConfluencePageFooterComments createConfluenceFooterComment; do
@@ -491,7 +410,6 @@ for tool in getConfluencePage createConfluencePage updateConfluencePage \
     assert_rc "block $tool (confluence verb present)" 2 "$rc"
 done
 
-# Multi-word verb survives whitespace strip: getConfluencePage → "page get".
 out=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_MISSING" "JIRA_CLI=$STUB_FULL" "CONFLUENCE_CLI=$STUB_CONF" bash "$HOOK" 2>&1 >/dev/null || true)
 case "$out" in
@@ -499,11 +417,9 @@ case "$out" in
     *) echo "FAIL stderr names confluence 'page get' verb"; echo "--- got ---"; echo "$out"; echo "-----------"; FAILED=$((FAILED + 1)) ;;
 esac
 
-# Allow when the confluence CLI lacks the mapped verb (reduced stub: no 'page get').
 rc=$(run_case_conf '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' "$STUB_CONF_REDUCED")
 assert_rc "allow getConfluencePage when confluence CLI lacks 'page get'" 0 "$rc"
 
-# Jira call is still routed to the jira CLI and NOT shadowed by the confluence arm.
 out=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_MISSING" "JIRA_CLI=$STUB_FULL" "CONFLUENCE_CLI=$STUB_CONF" bash "$HOOK" 2>&1 >/dev/null || true)
 case "$out" in
@@ -511,35 +427,23 @@ case "$out" in
     *) echo "FAIL jira call names jira CLI (not confluence)"; echo "--- got ---"; echo "$out"; echo "-----------"; FAILED=$((FAILED + 1)) ;;
 esac
 
-# Per-service bypass for confluence (generic MCP_<SERVICE>_OK eval path).
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_MISSING" "CONFLUENCE_CLI=$STUB_CONF" MCP_CONFLUENCE_OK=1 bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "MCP_CONFLUENCE_OK=1 per-service bypass" 0 "$rc"
 
-# REGISTRY-FILE path (production): drive a Confluence call through a registry
-# that includes the confluence service — this is the path that runs when
-# scripts/backends.json exists. Guards against the backends.json entry being
-# dropped (the code-defaults cases above would still pass without it).
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_ATLASSIAN_BOTH" bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "registry-file path: block getConfluencePage (confluence service in registry)" 2 "$rc"
 
-# The jira service in the SAME shared-prefix registry still blocks (loop covers both).
 rc=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     | env "BACKENDS_REGISTRY=$REG_ATLASSIAN_BOTH" bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "registry-file path: block getJiraIssue (jira not shadowed by confluence)" 2 "$rc"
-
-# ============================================================================
-# 3b. LIVE ATLASSIAN CONNECTOR GAPS
-# ============================================================================
 
 echo ""
 echo "=== Live Atlassian connector gaps ==="
 
 LIVE=mcp__claude_ai_Atlassian_MCP__
 
-# Gap 1 — the code defaults carry the live prefix: a missing/malformed
-# registry must still block live createJiraIssue and live Confluence.
 rc=$(run_case_conf "{\"tool_name\":\"${LIVE}createJiraIssue\",\"tool_input\":{}}")
 assert_rc "code defaults: block live createJiraIssue" 2 "$rc"
 rc=$(run_case_conf "{\"tool_name\":\"${LIVE}getConfluenceContent\",\"tool_input\":{}}")
@@ -548,8 +452,6 @@ rc=$(printf '%s' "{\"tool_name\":\"${LIVE}createJiraIssue\",\"tool_input\":{}}" 
     | env "BACKENDS_REGISTRY=$REG_BAD" "JIRA_CLI=$STUB_FULL" bash "$HOOK" >/dev/null 2>&1; echo "$?")
 assert_rc "malformed registry: block live createJiraIssue" 2 "$rc"
 
-# Gap 2 — live comment + live Confluence tools route to the CLI, through the
-# shipped scripts/backends.json (the registry-file path production runs).
 rc=$(run_case "{\"tool_name\":\"${LIVE}addOrEditJiraIssueComment\",\"tool_input\":{}}")
 assert_rc "block live addOrEditJiraIssueComment" 2 "$rc"
 assert_stderr_contains "live comment names the jira comment replacement" \
@@ -564,8 +466,6 @@ assert_rc "allow live getConfluenceContent when confluence CLI lacks 'page get'"
 rc=$(run_case "{\"tool_name\":\"${LIVE}getConfluenceContent\",\"tool_input\":{}}" "$STUB_FULL" 'MCP_CONFLUENCE_OK=1')
 assert_rc "bypass live getConfluenceContent with MCP_CONFLUENCE_OK" 0 "$rc"
 
-# Gap 3 — executeWrite/executeRead/executeDestructive route on the tool name
-# they carry, not on the wrapper name.
 for wrapper in executeWrite executeRead executeDestructive; do
     rc=$(run_case "{\"tool_name\":\"${LIVE}${wrapper}\",\"tool_input\":{\"name\":\"createJiraIssue\",\"inputs\":{}}}")
     assert_rc "block ${wrapper}{name:createJiraIssue}" 2 "$rc"
@@ -576,7 +476,6 @@ rc=$(run_case "{\"tool_name\":\"${LIVE}executeRead\",\"tool_input\":{\"name\":\"
 assert_rc "block executeRead{name:getConfluenceContent}" 2 "$rc"
 rc=$(run_case "{\"tool_name\":\"${LIVE}executeWrite\",\"tool_input\":{\"name\":\"lookupJiraAccountId\"}}")
 assert_rc "block executeWrite{name:lookupJiraAccountId} (Jira is CLI-only: unsupported)" 2 "$rc"
-# A wrapper call whose real tool name cannot be read fails CLOSED.
 rc=$(run_case "{\"tool_name\":\"${LIVE}executeWrite\",\"tool_input\":{}}")
 assert_rc "block executeWrite with no name" 2 "$rc"
 rc=$(run_case "{\"tool_name\":\"${LIVE}executeWrite\",\"tool_input\":{\"name\":42}}")
@@ -640,7 +539,7 @@ for svc in confluence bitbucket github; do
     fi
 done
 
-READ_IN="{\"tool_name\":\"${ATL}getJiraIssue\",\"tool_input\":{\"issueIdOrKey\":\"HIMMEL-1\"}}"
+READ_IN="{\"tool_name\":\"${ATL}getJiraIssue\",\"tool_input\":{\"issueIdOrKey\":\"ACME-1\"}}"
 rc=$(run_case "$READ_IN")
 assert_rc "Jira read getJiraIssue is denied" 2 "$rc"
 out=$(stderr_of "$READ_IN")
@@ -729,29 +628,8 @@ for needle in 'Impact, What, Why, Plan, DoD, Proof, Agent detail' \
 done
 assert_stderr_lacks "create hint names no inline --desc" "$out" '--desc "'
 
-# ============================================================================
-# 4. VERDICT EQUALITY ACROSS CHECKOUTS
-# ============================================================================
-#
-# The property that was missing: for the SAME payload, this hook must return
-# the SAME verdict whether it is invoked from the primary checkout or from a
-# linked worktree. It did not — every backend CLI is a path under an untracked
-# dist/ build artifact that exists only in the primary, the probe resolved it
-# against the INVOKING checkout, and so the guard fell open (rc=0) in every
-# worktree while refusing (rc=2) from the primary, on identical input.
-#
-# The fixture reproduces that world exactly: a throwaway repo whose registry
-# points at a relative CLI path that is .gitignored — so it is present in the
-# primary and ABSENT from the linked worktree, the same way scripts/jira/dist/
-# is. The hook itself is COPIED into the fixture (it resolves the primary from
-# its own location), so both checkouts run the real script under test.
-#
-# These cases are deliberately NOT stubbed via JIRA_CLI/CONFLUENCE_CLI — those
-# seams bypass path resolution entirely, which is exactly why every section
-# above could not have caught this.
-
 echo ""
-echo "=== Verdict equality across checkouts (HIMMEL-2237) ==="
+echo "=== Verdict equality across checkouts ==="
 
 EQ_ROOT=$(fixture_mktemp_dir) || exit 1
 EQ_PRIMARY="$EQ_ROOT/primary"
@@ -767,8 +645,6 @@ eq_setup_rc=0
     git config user.name "himmel fixture"
     mkdir -p scripts/hooks scripts/fakecli
     cp "$HOOK" scripts/hooks/block-backend-tier.sh || exit 1
-    # scripts/fakecli/ stands in for scripts/jira/dist/: a build artifact git
-    # never carries into a linked worktree.
     printf '%s\n' 'scripts/fakecli/' > .gitignore
     cat > scripts/backends.json <<'ENDJSON'
 {
@@ -789,14 +665,8 @@ if [ "$eq_setup_rc" -ne 0 ]; then
     echo "FAIL verdict-equality fixture setup (rc=$eq_setup_rc)"
     FAILED=$((FAILED + 1))
 else
-    # Created AFTER the commit, so it is untracked: present in the primary,
-    # absent from the worktree — exactly the dist/ situation.
     make_stub "$EQ_CLI" get list transition
 
-    # Invoke the fixture's OWN copy of the hook from inside <checkout>, with
-    # CLAUDE_PROJECT_DIR pointing there — the shape a real session has. No
-    # JIRA_CLI/CONFLUENCE_CLI/BACKENDS_REGISTRY seams: path resolution IS the
-    # thing under test, and `env -u` clears any inherited value.
     eq_rc_at() {
         local checkout="$1" input="$2"
         printf '%s' "$input" | (
@@ -812,16 +682,12 @@ else
         local checkout="$1" input="$2"
         printf '%s' "$input" | (
             cd "$checkout" || exit 99
-            # Capture ONLY stderr: stdout is discarded inside the group, then the
-            # group's stderr becomes this subshell's stdout. Brace-group form
-            # clarifies the intent for SC2069.
             { env -u JIRA_CLI -u CONFLUENCE_CLI -u BACKENDS_REGISTRY \
                 "CLAUDE_PROJECT_DIR=$checkout" \
                 bash "$checkout/scripts/hooks/block-backend-tier.sh" >/dev/null; } 2>&1
         ) || true
     }
 
-    # assert_equal_verdicts <label> <expected-rc> <primary-rc> <worktree-rc>
     assert_equal_verdicts() {
         local label="$1" expected="$2" prc="$3" wrc="$4"
         if [ "$prc" = "$wrc" ] && [ "$prc" = "$expected" ]; then
@@ -847,28 +713,17 @@ else
     EQ_MAPPED='{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}'
     EQ_UNMAPPED='{"tool_name":"mcp__plugin_atlassian_atlassian__lookupJiraAccountId","tool_input":{}}'
 
-    # Direction 1 — MCP call WITH a plugin equivalent ('get' is in the primary
-    # CLI's verb list): REFUSED from BOTH checkouts. This is the regression —
-    # the worktree returned 0 here before the fix.
     eq_p=$(eq_rc_at "$EQ_PRIMARY" "$EQ_MAPPED")
     eq_w=$(eq_rc_at "$EQ_WORKTREE" "$EQ_MAPPED")
     assert_equal_verdicts "verdict equality: mapped method REFUSED from primary and worktree" 2 "$eq_p" "$eq_w"
 
-    # The worktree refusal must be the real refusal, not an incidental rc=2.
     assert_contains "worktree refusal names the plugin replacement" \
         "$(eq_stderr_at "$EQ_WORKTREE" "$EQ_MAPPED")" 'plugin has an equivalent'
 
-    # Direction 2 — MCP call WITHOUT a plugin equivalent (unmapped method):
-    # ALLOWED from BOTH. Guards against "arm it by blocking everything".
     eq_p=$(eq_rc_at "$EQ_PRIMARY" "$EQ_UNMAPPED")
     eq_w=$(eq_rc_at "$EQ_WORKTREE" "$EQ_UNMAPPED")
     assert_equal_verdicts "verdict equality: unmapped method ALLOWED from primary and worktree" 0 "$eq_p" "$eq_w"
 
-    # Carve-out control — and the anti-vacuous control for direction 1. Delete
-    # the PRIMARY's CLI (a fresh clone that never built) and both checkouts
-    # must fall open WITH the advisory. That the worktree verdict flips 2 -> 0
-    # purely because the PRIMARY's CLI vanished proves the worktree case above
-    # genuinely introspected the primary's CLI rather than passing by luck.
     rm -f "$EQ_CLI"
     eq_p=$(eq_rc_at "$EQ_PRIMARY" "$EQ_MAPPED")
     eq_w=$(eq_rc_at "$EQ_WORKTREE" "$EQ_MAPPED")
@@ -922,9 +777,6 @@ ENDJSON
         "$(eq_stderr_at "$EQ_WORKTREE" "$EQ_MAPPED")" "node $EQ_PRIMARY/scripts/fakecli/index.js get"
 fi
 
-# ============================================================================
-# Summary
-# ============================================================================
 echo ""
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

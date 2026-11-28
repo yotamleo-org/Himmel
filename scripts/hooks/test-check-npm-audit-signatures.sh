@@ -24,13 +24,6 @@
 # Usage: bash scripts/hooks/test-check-npm-audit-signatures.sh
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -49,9 +42,6 @@ assert_eq() {
     fi
 }
 
-# Build a temp dir with one scripts/<pkg>/package.json. $1 = package.json body.
-# $2 (optional) = "modules" to also create a node_modules dir; "bunlock" to add
-# a bun.lock.
 make_pkg() {
     local body="$1" extra="${2:-}" dir
     dir=$(mktemp -d "${TMPDIR:-/tmp}/cr-npmsig-pkg.XXXXXX") || return 1
@@ -65,7 +55,6 @@ make_pkg() {
     echo "$dir"
 }
 
-# Case 1: zero-prod-dep (devDeps only), no node_modules → SKIP (exit 0).
 d1=$(make_pkg '{"name":"z","devDependencies":{"typescript":"^6.0.0"}}')
 rc=0
 out1=$( cd "$d1" && bash "$SIG_SH" 2>&1 ) || rc=$?
@@ -79,8 +68,6 @@ else
 fi
 rm -rf "$d1"
 
-# Case 2: prod deps present, node_modules MISSING → BLOCK (exit 1). Proves the
-# carve-out did not weaken the fail-closed block.
 d2=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}')
 rc=0
 out2=$( cd "$d2" && bash "$SIG_SH" 2>&1 ) || rc=$?
@@ -94,7 +81,6 @@ else
 fi
 rm -rf "$d2"
 
-# Case 3: bun package (bun.lock) → SKIP (exit 0), existing behavior preserved.
 d3=$(make_pkg '{"name":"b","dependencies":{"x":"1.0.0"}}' bunlock)
 rc=0
 out3=$( cd "$d3" && bash "$SIG_SH" 2>&1 ) || rc=$?
@@ -108,11 +94,6 @@ else
 fi
 rm -rf "$d3"
 
-# Case 4: prod deps + node_modules present → reaches `npm audit signatures`.
-# Stub npm (hermetic) to log the subcommand and succeed.
-# The stub answers --version from $NPM_STUB_VERSION (default: above the floor)
-# and logs every other subcommand, so a case can assert both the version the
-# gate saw and whether it went on to invoke `npm audit signatures`.
 npm_stub=$(mktemp -d "${TMPDIR:-/tmp}/cr-npmsig-npmstub.XXXXXX") || exit 1
 cat > "$npm_stub/npm" <<'STUB'
 #!/usr/bin/env bash
@@ -125,11 +106,6 @@ exit 0
 STUB
 chmod +x "$npm_stub/npm"
 
-# run_with_npm <version> <pkgdir> <subcommand-log> <output-file> — run the gate
-# with the stub npm reporting <version>. Sets $rc and writes the gate's combined
-# output to <output-file>. Deliberately NOT an echoing helper: `x=$(fn)` runs fn
-# in a subshell, so an $rc assigned inside it never reaches the caller and every
-# rc assertion silently reads the PREVIOUS case's value instead.
 run_with_npm() {
     rc=0
     ( cd "$2" && PATH="$npm_stub:$PATH" NPM_LOG="$3" NPM_STUB_VERSION="$1" bash "$SIG_SH" ) > "$4" 2>&1 || rc=$?
@@ -144,10 +120,6 @@ assert_eq "prod-dep pkg + node_modules → gate reaches npm audit signatures" "a
 assert_eq "prod-dep pkg + node_modules → gate passes when signatures ok (exit 0)" "0" "$rc"
 rm -rf "$d4"; rm -f "$log4"
 
-# Case 5: optionalDependencies-only (empty/absent `dependencies`), no
-# node_modules → must NOT be treated as zero-dep. npm installs optional (and
-# peer) deps under --omit=dev, so they have signable tarballs. The gate must
-# fall through to the fail-closed block (exit 1), NOT skip.
 d5=$(make_pkg '{"name":"o","optionalDependencies":{"fsevents":"2.3.0"}}')
 rc=0
 out5=$( cd "$d5" && bash "$SIG_SH" 2>&1 ) || rc=$?
@@ -161,11 +133,6 @@ else
 fi
 rm -rf "$d5"
 
-# --- the npm version floor -------------------------------------
-
-# Case 6: apt-Ubuntu npm 9.2.0 → BLOCK, naming the floor and the pinned-major
-# remedy, and WITHOUT running the signature check through a verifier whose
-# bundled key has expired (the subcommand log must stay empty).
 d6=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
 log6=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-log.XXXXXX") || exit 1
 of6=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-out.XXXXXX") || exit 1
@@ -189,8 +156,6 @@ else
 fi
 rm -rf "$d6"; rm -f "$log6" "$of6"
 
-# Case 7 (control): npm 11.19.1 → the existing path runs unchanged. The floor
-# must refuse old npm only, never become a second way to skip the check.
 d7=$(make_pkg '{"name":"p","dependencies":{"leftpad":"1.0.0"}}' modules)
 log7=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-log.XXXXXX") || exit 1
 of7=$(mktemp "${TMPDIR:-/tmp}/cr-npmsig-out.XXXXXX") || exit 1

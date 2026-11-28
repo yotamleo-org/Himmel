@@ -27,7 +27,6 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
 WAKE='{"tool_name":"ScheduleWakeup","tool_input":{"delaySeconds":270,"prompt":"x","reason":"poll"}}'
 
-# check <label> <block|allow> <json> [ENV=val ...]
 check() {
     local label="$1" expect="$2" json="$3"; shift 3
     local rc got
@@ -42,7 +41,6 @@ check() {
         bad "$label - expected $expect got $got"; fi
 }
 
-# silent <label> <json> [ENV=val ...] — allow path must add zero stdout AND stderr.
 silent() {
     local label="$1" json="$2"; shift 2
     local out
@@ -74,8 +72,6 @@ esac
 
 echo "== marker unset / not 1 -> allow, zero output (context cost 0) =="
 check "no marker + ScheduleWakeup -> allow" allow "$WAKE"
-# Larger than a pipe buffer: the early-exiting hook cannot consume the writer's
-# remaining bytes, making a piped stdin feeder fail with SIGPIPE.
 printf -v padding '%1048576s' ''
 check "no marker + large stdin -> allow without SIGPIPE" allow "$WAKE$padding"
 silent "no marker + ScheduleWakeup -> no output" "$WAKE"

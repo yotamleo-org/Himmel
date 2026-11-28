@@ -21,37 +21,49 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/lib/shell-tokenize.sh"
 HOOKS=("$HERE/block-edit-live-settings.sh" "$HERE/guard-pr-check-literal.sh")
-BEGIN_LINE='# >>> BEGIN shell-tokenize (canonical: scripts/hooks/lib/shell-tokenize.sh) >>>'
-END_LINE='# <<< END shell-tokenize <<<'
-
-# block FILE — the marker block of FILE, markers included.
-block() {
-    awk -v b="$BEGIN_LINE" -v e="$END_LINE" '$0 == b {p = 1} p {print} $0 == e {p = 0}' "$1"
+code_of() {
+    grep -v '^[[:space:]]*#' "$1"
 }
 
-# markers_ok FILE — exactly one BEGIN and one END line, BEGIN first.
-markers_ok() {
-    awk -v b="$BEGIN_LINE" -v e="$END_LINE" '
-        $0 == b {nb++; if (ne) bad = 1}
-        $0 == e {ne++}
-        END {exit !(nb == 1 && ne == 1 && !bad)}' "$1"
+lib_block() {
+    code_of "$LIB" | awk '
+        /^st_expand\(\) \{/ { exit }
+        NF || n { L[++n] = $0 }
+        END {
+            while (n && L[n] == "") n--
+            for (i = 1; i <= n; i++) print L[i]
+        }'
 }
 
-# in_sync FILE — FILE's marker block is byte-identical to the lib's.
 in_sync() {
-    markers_ok "$1" && [ "$(block "$1"; echo x)" = "$(block "$LIB"; echo x)" ]
+    local lib hook
+    lib=$(lib_block; echo x)
+    hook=$(code_of "$1"; echo x)
+    lib=${lib%x}
+    hook=${hook%x}
+    [ -n "$lib" ] || return 1
+    case "$hook" in *"$lib"*) return 0 ;; *) return 1 ;; esac
 }
 
-# sync_into FILE — replace FILE's marker block with the lib's.
 sync_into() {
     local tmp blk
-    markers_ok "$1" || { echo "sync: $1 lacks exactly one BEGIN/END pair" >&2; return 1; }
     blk=$(mktemp "${TMPDIR:-/tmp}/st-blk.XXXXXX") && tmp=$(mktemp "${TMPDIR:-/tmp}/st-hook.XXXXXX") || return 1
-    block "$LIB" > "$blk"
-    awk -v b="$BEGIN_LINE" -v e="$END_LINE" -v f="$blk" '
-        $0 == b {while ((getline l < f) > 0) print l; skip = 1; next}
-        $0 == e {skip = 0; next}
-        !skip {print}' "$1" > "$tmp" && cat "$tmp" > "$1"
+    lib_block > "$blk"
+    awk -v f="$blk" '
+        BEGIN { while ((getline l < f) > 0) B[++n] = l }
+        { H[++m] = $0 }
+        END {
+            for (i = 1; i <= m && H[i] != B[1]; i++) ;
+            if (i > m) exit 3
+            s = i
+            for (j = m; j >= s + 2; j--)
+                if (H[j] == B[n] && H[j - 1] == B[n - 1] && H[j - 2] == B[n - 2]) { e = j; break }
+            if (!e) exit 4
+            for (i = 1; i < s; i++) print H[i]
+            for (i = 1; i <= n; i++) print B[i]
+            for (i = e + 1; i <= m; i++) print H[i]
+        }' "$1" > "$tmp" || { echo "sync: $1 does not hold the tokenizer block" >&2; rm -f "$tmp" "$blk"; return 1; }
+    cat "$tmp" > "$1"
     rm -f "$tmp" "$blk"
 }
 
@@ -66,38 +78,33 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 - expected [$3], got [$2]"; fi; }
 
-# ---- drift: both inlined copies equal the canonical block
-if [ -n "$(block "$LIB")" ]; then pass "lib carries a marker block"; else fail "lib carries a marker block"; fi
+if [ -n "$(lib_block)" ]; then pass "lib carries the tokenizer block"; else fail "lib carries the tokenizer block"; fi
 for h in "${HOOKS[@]}"; do
     if in_sync "$h"; then pass "${h##*/} inlined block matches the lib"
     else fail "${h##*/} inlined block differs from the lib (edit the lib, then run --sync)"; fi
 done
-# Neither hook sources the lib at runtime.
 for h in "${HOOKS[@]}"; do
     if grep -nE '^[^#]*(\.|source)[[:space:]].*shell-tokenize' "$h" >/dev/null; then
         fail "${h##*/} sources shell-tokenize at runtime"
     else pass "${h##*/} does not source shell-tokenize"; fi
 done
 
-# ---- RED control: a one-line change in an inlined copy is caught, and
-# --sync's rewrite repairs it.
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/st-test.XXXXXX") || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
-awk -v b="$BEGIN_LINE" '{print} $0 == b {print "# drift"}' "${HOOKS[1]}" > "$SCRATCH/hook.sh"
+FIRST_LINE=$(lib_block | sed -n 1p)
+awk -v b="$FIRST_LINE" '{print} !d && $0 == b {print ": drift"; d = 1}' "${HOOKS[1]}" > "$SCRATCH/hook.sh"
 if in_sync "$SCRATCH/hook.sh"; then fail "control: a mutated copy is reported in sync"
 else pass "control: a mutated copy is reported as drift"; fi
 sync_into "$SCRATCH/hook.sh"
-if in_sync "$SCRATCH/hook.sh" && cmp -s "$SCRATCH/hook.sh" "${HOOKS[1]}"; then
-    pass "control: sync restores the mutated copy byte-for-byte"
+if in_sync "$SCRATCH/hook.sh" && [ "$(code_of "$SCRATCH/hook.sh"; echo x)" = "$(code_of "${HOOKS[1]}"; echo x)" ]; then
+    pass "control: sync restores the mutated copy"
 else fail "control: sync did not restore the mutated copy"; fi
-awk -v b="$BEGIN_LINE" '$0 != b {print}' "${HOOKS[1]}" > "$SCRATCH/nobegin.sh"
-if in_sync "$SCRATCH/nobegin.sh"; then fail "control: a copy with no BEGIN marker is reported in sync"
-else pass "control: a copy with no BEGIN marker is reported as drift"; fi
+awk -v b="$FIRST_LINE" '$0 != b {print}' "${HOOKS[1]}" > "$SCRATCH/nobegin.sh"
+if in_sync "$SCRATCH/nobegin.sh"; then fail "control: a copy missing the first block line is reported in sync"
+else pass "control: a copy missing the first block line is reported as drift"; fi
 
-# ---- unit cases for the tokenizer itself (command text is literal)
 # shellcheck source=lib/shell-tokenize.sh
 . "$LIB"
-# tok CMD — tokenize in THIS shell (a $(…) would lose ST_*); R is the rc.
 tok() { if st_tokenize "$1"; then R=0; else R=1; fi; }
 
 tok "echo 'a|b' \"c;d\""; check "quoted | and ; stay inside their words" "$R:$ST_NSEG:$ST_N:${ST_W[1]}:${ST_Q[1]}:${ST_W[2]}" "0:1:3:a|b:1:c;d"

@@ -25,7 +25,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# check <label> <block|allow> <json> <hook-path> [ENV=val ...]
 check() {
     local label="$1" expect="$2" json="$3" hookpath="$4"; shift 4
     local rc got
@@ -52,10 +51,6 @@ check "active + enforcement Write -> deny" block \
 check "active + allowed Write -> allow" allow \
     '{"tool_name":"Write","tool_input":{"file_path":"scripts/foo.sh"}}' \
     "$HOOK" HIMMEL_LESSON_LOOP=1 LESSON_FENCE_POLICY="$T/enforcement-paths.json"
-# apply_patch (Codex's create/edit envelope) reaches the fence
-# too now that it's in this wrapper's own matcher case (fence-side extraction
-# + classification is scripts/guardrails/test-lesson-write-fence.sh's job,
-# not duplicated here).
 check "active + apply_patch fenced target -> deny" block \
     '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: scripts/guardrails/x.sh\n+hi\n*** End Patch\n"}}' \
     "$HOOK" HIMMEL_LESSON_LOOP=1 LESSON_FENCE_POLICY="$T/enforcement-paths.json"
@@ -81,7 +76,7 @@ check "active + malformed JSON -> deny (strict, no narrow fallback)" block \
 check "inactive + malformed JSON -> allow (fast-exit before parse)" allow \
     '{not json' "$HOOK"
 
-echo "== plugin hooks.json fail-closed under stale checkout (round-3 CR fix, HIMMEL-767) =="
+echo "== plugin hooks.json fail-closed under stale checkout (round-3 CR fix) =="
 PLUGIN_ROOT="$HOOKS/../../marketplace/plugins/himmel-ops"
 HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
 if [ -f "$HOOKS_JSON" ]; then

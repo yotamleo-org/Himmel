@@ -26,8 +26,6 @@ assert_rc() {
     fi
 }
 
-# Build a temp repo with: main has README, feature branch adds files +
-# commits with $msg. Run hook from feature branch HEAD.
 make_repo() {
     local files="$1" msg="$2"
     local dir
@@ -53,8 +51,6 @@ make_repo() {
     echo "$dir"
 }
 
-# Regression: an empty mktemp result must fail before fixture git writes can
-# fall through to the caller's repository.
 empty_mktemp_caller=$(fixture_mktemp_dir) || exit 1
 (
     fixture_enter_git_init_dir "$empty_mktemp_caller" || exit 1
@@ -81,7 +77,7 @@ empty_mktemp_rc=0
 empty_mktemp_after=$(git -C "$empty_mktemp_caller" rev-parse HEAD)
 if [ "$empty_mktemp_rc" -ne 0 ] && [ "$empty_mktemp_before" = "$empty_mktemp_after" ] &&
         [ -z "$(git -C "$empty_mktemp_caller" status --porcelain)" ]; then
-    echo "PASS HIMMEL-1673 empty mktemp fails closed without committing in cwd"
+    echo "PASS empty mktemp fails closed without committing in cwd"
 else
     echo "FAIL empty mktemp guard (rc=$empty_mktemp_rc before=$empty_mktemp_before after=$empty_mktemp_after)"
     FAILED=$((FAILED + 1))
@@ -98,9 +94,6 @@ run_in() {
     echo "$?"
 }
 
-# Stub `gh` on PATH for PR-body fallback tests. The stub script prints
-# `$body` verbatim regardless of args, simulating
-# `gh pr view <branch> --json body --jq '.body'` returning that text.
 make_gh_stub() {
     local body="$1"
     local d
@@ -119,19 +112,6 @@ run_in_with_path() {
     echo "$?"
 }
 
-# Run the hook capturing its stderr (every refusal message is written >&2)
-# into the global LAST_MSG, and echo the exit code. `2>&1 >/dev/null` dups
-# stderr onto the captured pipe BEFORE stdout is sent to /dev/null, so only
-# stderr is captured. One invocation yields both rc and message (reason-string
-# assertions need the message, not just the return code).
-#
-# Both results come back as GLOBALS, and callers MUST invoke this directly —
-# never as `rc=$(run_capture ...)`. A command substitution runs the function in
-# a SUBSHELL, so the LAST_MSG assignment is discarded and every message
-# assertion silently compares against an empty string. That is exactly how this
-# was first written, and all 13 reason-string cases "failed" for text the hook
-# was in fact emitting. `LAST_MSG=$(...)` sets `$?` to the substitution's exit
-# status, so LAST_RC still captures the hook's real return code.
 LAST_MSG=""
 LAST_RC=""
 run_capture() {
@@ -166,7 +146,6 @@ assert_msg_absent() {
     fi
 }
 
-# --- BLOCK cases (rc=1) ---
 d=$(make_repo "src/foo.ts" "feat: add foo") || exit 1
 assert_rc "code change + no attestation"             1 "$(run_in "$d")"
 rm -rf "$d"
@@ -179,7 +158,6 @@ d=$(make_repo "src/api/handler.py" "feat: add handler") || exit 1
 assert_rc "python code + no attestation"             1 "$(run_in "$d")"
 rm -rf "$d"
 
-# --- ALLOW cases (rc=0) ---
 d=$(make_repo "README.md" "docs: readme") || exit 1
 assert_rc "docs-only (.md)"                          0 "$(run_in "$d")"
 rm -rf "$d"
@@ -192,14 +170,12 @@ d=$(make_repo "handovers/foo.md" "docs: handover") || exit 1
 assert_rc "handovers/ only"                          0 "$(run_in "$d")"
 rm -rf "$d"
 
-# Recognised tokens
 for token in manual claude-code-security-review pr-review-toolkit ad-hoc; do
     d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: %s\n' "$token")") || exit 1
     assert_rc "code + attestation token='$token'"    0 "$(run_in "$d")"
     rm -rf "$d"
 done
 
-# Token followed by acceptable end-anchors (whitespace, EOL, . , ;)
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: manual.\n')") || exit 1
 assert_rc "code + 'manual.' (period end-anchor)"     0 "$(run_in "$d")"
 rm -rf "$d"
@@ -208,7 +184,6 @@ d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: manual, fi
 assert_rc "code + 'manual, ...' (comma end-anchor)"  0 "$(run_in "$d")"
 rm -rf "$d"
 
-# Anti-gaming: substring of a recognised token should NOT pass
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: manualish\n')") || exit 1
 assert_rc "code + 'manualish' substring = block"     1 "$(run_in "$d")"
 rm -rf "$d"
@@ -221,26 +196,17 @@ d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: cat /etc/n
 assert_rc "code + 'n/a' inside path = block (n/a token removed)" 1 "$(run_in "$d")"
 rm -rf "$d"
 
-# `n/a` itself is no longer a recognised token
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: n/a\n')") || exit 1
 assert_rc "code + 'n/a' alone = block (token removed)" 1 "$(run_in "$d")"
 rm -rf "$d"
 
-# Unrecognised value does NOT count
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: yes\n')") || exit 1
 assert_rc "code + unrecognised value = block"        1 "$(run_in "$d")"
 rm -rf "$d"
 
-# Empty value does NOT count
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed:\n')") || exit 1
 assert_rc "code + empty value = block"               1 "$(run_in "$d")"
 rm -rf "$d"
-
-# --- the token must sit IMMEDIATELY after the colon ---
-# ATTEST_RE used to be `Security reviewed:.*${TOKEN_RE}`, so the token could
-# appear anywhere later on the line — a trailer that explicitly NEGATES the
-# attestation satisfied the gate. These pin token-first, both on the
-# commit-message path and on the PR-body path (the same ATTEST_RE runs twice).
 
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: after review, manual\n')") || exit 1
 assert_rc "1681 prose-before-token = block"          1 "$(run_in "$d")"
@@ -260,9 +226,6 @@ stub=$(make_gh_stub "$(printf 'PR body line.\nSecurity reviewed: no manual revie
 assert_rc "1681 PR-body NEGATED attestation = block" 1 "$(run_in_with_path "$d" "$stub")"
 rm -rf "$d" "$stub"
 
-# Token-first forms the tightening must NOT break. The `manual — <free text>`
-# shape is what this repo writes daily; TOKEN_RE's whitespace end-anchor keeps
-# arbitrary prose AFTER the token legal.
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: manual — read the diff for injection/secrets\n')") || exit 1
 assert_rc "1681 'manual — <prose>' still passes"     0 "$(run_in "$d")"
 rm -rf "$d"
@@ -275,18 +238,6 @@ d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\n  Security reviewed: manual\n
 assert_rc "1681 indented trailer still passes"       0 "$(run_in "$d")"
 rm -rf "$d"
 
-# --- refusal distinguishes MISSING (case a) from NONCONFORMING (case b) ---
-#
-# Regression. The refusal used to always say "no attestation was found" —
-# which misdirects the operator when the trailer EXISTS but its value failed
-# to match an accepted token. Two live 2026-08-05 overnight instances: pure
-# prose after the colon (burned an empty restatement commit) and a near-miss
-# (`manually` vs `manual`) that passed only because an earlier commit in the
-# range carried a bare conforming token. The fix splits the block message;
-# these cases pin the SPECIFIC refusal text (reason-string assertions, not rc
-# alone — rc alone cannot tell case a from case b, which is the whole bug).
-
-# Case (a): no `Security reviewed:` trailer anywhere.
 d=$(make_repo "src/foo.ts" "feat: no attestation at all") || exit 1
 run_capture "$d"; rc=$LAST_RC
 assert_rc           "1562 case(a): no trailer -> block rc=1"            1 "$rc"
@@ -297,7 +248,6 @@ assert_msg_contains "1562 case(a): shows required shape"                "$LAST_M
 assert_msg_absent   "1562 case(a): NOT the nonconforming wording"       "$LAST_MSG" "NONE matched"
 rm -rf "$d"
 
-# Case (b): trailer present, pure prose, no leading token (the instance-1 shape).
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: round guard only ever refuses on a missing trailer\n')") || exit 1
 offend_sha=$(git -C "$d" rev-parse --short HEAD)
 run_capture "$d"; rc=$LAST_RC
@@ -310,8 +260,6 @@ assert_msg_absent   "1562 case(b): NOT the missing-attestation wording" "$LAST_M
 assert_msg_absent   "1562 case(b): pure prose -> NO near-miss hint"     "$LAST_MSG" "STARTS with an accepted token"
 rm -rf "$d"
 
-# Case (b) + near-miss: value STARTS with an accepted token but fails the
-# end-anchor — `manually` vs `manual` (the instance-2 shape).
 d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\nSecurity reviewed: manually reviewed the diff\n')") || exit 1
 run_capture "$d"; rc=$LAST_RC
 assert_rc           "1562 case(b) near-miss: manually -> block rc=1"    1 "$rc"
@@ -322,12 +270,6 @@ assert_msg_contains "1562 near-miss: names the token/anchor rule"        "$LAST_
 assert_msg_contains "1562 near-miss: explains the end-anchor"           "$LAST_MSG" "end-of-line"
 rm -rf "$d"
 
-# Skip marker
-# INDENTED skip marker — twin of the case in test-check-platforms-tested.sh
-# `\s` is GNU-only and BSD grep reads it as
-# a literal 's', so an indented marker silently failed to match on macOS while
-# an unindented one kept working. Same honest caveat: this cannot fail on a
-# GNU-grep box, so it pins the contract rather than proving the fix red.
 d=$(make_repo "scripts/foo.sh" "$(printf 'feat: foo\n\n    [skip security-review]\n')") || exit 1
 assert_rc "non-docs + INDENTED skip marker (BSD-grep safe)" 0 "$(run_in "$d")"
 rm -rf "$d"
@@ -336,28 +278,10 @@ d=$(make_repo "src/foo.ts" "$(printf 'feat: foo\n\n[skip security-review]\n')") 
 assert_rc "code + skip marker"                       0 "$(run_in "$d")"
 rm -rf "$d"
 
-# Env bypass
 d=$(make_repo "src/foo.ts" "feat: foo") || exit 1
 assert_rc "code + env bypass"                        0 "$(run_in "$d" "SKIP_SECURITY_REVIEW=1")"
 rm -rf "$d"
 
-# --- a >64KB commit-message range must not SIGPIPE the gate ---
-#
-# Regression. The gate used to test the attestation with
-#   grep -qiE "$ATTEST_RE" <<<"$commit_msgs"
-# under `set -euo pipefail`. Once the range's messages exceed the OS pipe
-# buffer (~64KB), printf BLOCKS mid-write; grep -q matches the attestation
-# early (git log is newest-first and the attestation lives in the NEWEST
-# commit) and exits immediately; the blocked printf then takes SIGPIPE and
-# dies 141; pipefail promotes that 141 to the pipeline's status. The `if`
-# therefore went FALSE *because* the attestation was found, and found early
-# — blocking a correctly-attested push, and getting likelier to do so the
-# MORE diligently the operator attested (every extra trailer grows the
-# range). Observed on PR #1242 at 76,283 bytes after ~22 attested commits.
-#
-# The fixture mirrors that exact shape: bulk in the older commit, the
-# attestation in the newest. It FAILS against the pre-fix hook (rc=1) — that
-# is the point of it.
 d=$(fixture_mktemp_dir) || exit 1
 (
     fixture_enter_git_init_dir "$d" || exit 1
@@ -371,48 +295,24 @@ d=$(fixture_mktemp_dir) || exit 1
     mkdir -p src
     echo x > src/foo.ts
     git add -A
-    # ~136KB of earlier commit-message bulk, carrying NO attestation itself.
-    # Written via `commit -F <file>`, NOT `-m`: a message this size blows past
-    # Windows' ~32KB command-line limit, and the resulting E2BIG silently
-    # collapses the fixture to a single small commit that no longer
-    # reproduces anything (found the hard way while writing this test).
     {
         echo "feat: bulky earlier commit"
         echo
-        # awk, not `yes | head` — see the twin comment in
-        # test-check-platforms-tested.sh: `yes | head` is itself a
-        # SIGPIPE-on-early-exit pipeline, which is the wrong thing to depend
-        # on inside a pipefail script testing that very hazard. awk emits the
-        # bulk in one process, no pipeline, nothing to SIGPIPE.
         awk 'BEGIN { for (i = 0; i < 4000; i++) print "padding line for pipe-buffer bulk" }'
     } > "$d/.bulkmsg"
     git -c commit.gpgsign=false commit -q -F "$d/.bulkmsg"
     rm -f "$d/.bulkmsg"
     echo y >> src/foo.ts
     git add -A
-    # NEWEST commit carries the attestation => grep -q matches almost
-    # immediately, leaving ~88KB unread behind it.
     git -c commit.gpgsign=false commit -q -m "feat: attested change
 
 Security reviewed: manual"
 ) >/dev/null 2>&1
 fixture_rc=$?
-# Do NOT trust that subshell. Its exit status was discarded, and a silently-
-# failed setup step (notably the bulk `commit -F "$d/.bulkmsg"` blowing past
-# Windows' ~32KB argv limit -> E2BIG) collapses the range to a single small
-# commit that the FIXED hook passes trivially. The test would then report
-# GREEN while proving nothing (a first draft of this fixture did exactly
-# that — see the bulkmsg notes above). The test's whole reason to exist is
-# to exercise the >64KB SIGPIPE path, so PROVE the range was actually built
-# before asserting a hook verdict on it.
 if [ "$fixture_rc" -ne 0 ]; then
     echo "FAIL >64KB fixture setup failed (rc=$fixture_rc); cannot assert on a broken fixture"
     FAILED=$((FAILED + 1))
 else
-    # `git log | wc -c` cannot SIGPIPE — wc reads to EOF and never exits
-    # early — so it is safe here even though the suite's whole subject is
-    # that exact hazard. BSD wc pads stdin counts with spaces;
-    # $((range_bytes)) coerces to a clean integer for the compare.
     range_bytes=$(git -C "$d" log --format=%B main..HEAD | wc -c)
     if [ "$((range_bytes))" -le 65536 ]; then
         echo "FAIL >64KB range collapsed to $((range_bytes)) bytes (<= 65536); SIGPIPE path NOT exercised"
@@ -423,38 +323,26 @@ else
 fi
 rm -rf "$d"
 
-# --- PR-body fallback (gh stub) ---
-# Stub gh returns a body that includes a recognised token on its own line
-# (the ATTEST_RE anchors to start-of-line, so prose preceding the
-# attestation line is fine but the token must NOT share its line with
-# unrelated prose). -> pass.
 d=$(make_repo "src/foo.ts" "feat: foo no attestation") || exit 1
 stub=$(make_gh_stub "$(printf '## Summary\nSome PR description prose.\n\n## Security review\n\nSecurity reviewed: manual\n')") || exit 1
 assert_rc "code + PR-body has 'manual' via gh stub = block"  1 "$(run_in_with_path "$d" "$stub")"
 rm -rf "$d" "$stub"
 
-# Stub gh returns a body WITHOUT the token -> block.
 d=$(make_repo "src/foo.ts" "feat: foo no attestation") || exit 1
 stub=$(make_gh_stub "$(printf '## Summary\nSome PR description with no security attestation anywhere.\n')") || exit 1
 assert_rc "code + PR-body has no token via gh stub = block" 1 "$(run_in_with_path "$d" "$stub")"
 rm -rf "$d" "$stub"
 
-# Stub gh returns a body with a substring-gaming attempt -> block.
 d=$(make_repo "src/foo.ts" "feat: foo no attestation") || exit 1
 stub=$(make_gh_stub "$(printf 'PR body line.\nSecurity reviewed: manualish\n')") || exit 1
 assert_rc "code + PR-body substring-gaming via gh stub = block" 1 "$(run_in_with_path "$d" "$stub")"
 rm -rf "$d" "$stub"
 
-# Inline-prose case: even if "Security reviewed:" appears mid-line, the
-# ^ anchor in ATTEST_RE requires it at line start (modulo leading space).
-# This is correct behaviour but worth pinning so a future ATTEST_RE relax
-# doesn't accidentally weaken it.
 d=$(make_repo "src/foo.ts" "feat: foo no attestation") || exit 1
 stub=$(make_gh_stub "Inline prose: Security reviewed: manual. Inline continues.") || exit 1
 assert_rc "code + PR-body inline-prose 'Security reviewed:' mid-line = block (anchor protected)" 1 "$(run_in_with_path "$d" "$stub")"
 rm -rf "$d" "$stub"
 
-# Mixed docs + code requires attestation (code presence is the trigger)
 d=$(make_repo "src/foo.ts README.md" "feat: mixed") || exit 1
 assert_rc "mixed code+docs + no attestation = block" 1 "$(run_in "$d")"
 rm -rf "$d"
@@ -463,7 +351,6 @@ d=$(make_repo "src/foo.ts README.md" "$(printf 'feat: mixed\n\nSecurity reviewed
 assert_rc "mixed code+docs + attestation"            0 "$(run_in "$d")"
 rm -rf "$d"
 
-# Main-branch push: skip.
 d=$(fixture_mktemp_dir) || exit 1
 (
     fixture_enter_git_init_dir "$d" || exit 1
@@ -478,9 +365,6 @@ d=$(fixture_mktemp_dir) || exit 1
 assert_rc "on main branch — skip"                    0 "$(run_in "$d")"
 rm -rf "$d"
 
-# Linked-worktree behaviour: feature touches only docs but origin/main
-# touches non-docs code (simulating another PR landed). Hook should NOT
-# fire because the feature branch diff itself is docs-only.
 d=$(fixture_mktemp_dir) || exit 1
 origin=$(fixture_mktemp_dir) || exit 1
 (
@@ -513,11 +397,6 @@ origin=$(fixture_mktemp_dir) || exit 1
 assert_rc "linked-worktree: docs-only feat, ignore origin-only code" 0 "$(run_in "$d" "SECURITY_REVIEW_NO_FETCH=1")"
 rm -rf "$d" "$origin"
 
-# --- master-default repo ---
-# A repo whose default branch is master (no main ref). Pre-fix the hook found
-# neither origin/main nor local main and SKIPPED (false pass). Post-fix
-# default_branch resolves master, so a code file with no attestation BLOCKS,
-# and a push while sitting on master is skipped.
 make_master_repo() {
     local files="$1" msg="$2" dir
     dir=$(fixture_mktemp_dir) || return 1
@@ -559,18 +438,12 @@ d=$(fixture_mktemp_dir) || exit 1
 assert_rc "on master branch — skip"                  0 "$(run_in "$d")"
 rm -rf "$d"
 
-# --- fail-CLOSED on an unresolvable diff base ---
-# A repo with NO main/master ref and NO remote: default_branch falls back to
-# "main", which doesn't exist, so no diff base resolves. ONLINE (no *_NO_FETCH)
-# this is a genuinely-broken state -> fail CLOSED (exit 2). With NO_FETCH the
-# operator opted into offline mode -> skip (exit 0) with a loud warning, so
-# offline/shallow workflows are preserved.
 make_no_default_repo() {
     local files="$1" msg="$2" dir
     dir=$(fixture_mktemp_dir) || return 1
     (
         fixture_enter_git_init_dir "$dir" || exit 1
-        git init -q -b feat/x   # HEAD on a feature branch; no main/master ref ever created
+        git init -q -b feat/x
         git config user.email t@t
         git config user.name t
         # shellcheck disable=SC2086 # files is space-separated, intentional split
@@ -586,21 +459,10 @@ assert_rc "unresolvable base, online -> fail CLOSED (exit 2)"         2 "$(run_i
 assert_rc "unresolvable base, NO_FETCH -> skip + warn (exit 0)"       0 "$(run_in "$d" "SECURITY_REVIEW_NO_FETCH=1")"
 rm -rf "$d"
 
-# --- branch resolved via lib.sh::_branch (worktree-correct) ---
-# Non-git dir: _branch returns rc=2 -> hook fails CLOSED (exit 2) with a clear
-# diagnostic, rather than letting `set -e` abort on git's opaque exit 128.
 ngd=$(fixture_mktemp_dir) || exit 1
 assert_rc "non-git dir -> rc=2 fail-closed (cannot read branch)"     2 "$(run_in "$ngd")"
 rm -rf "$ngd"
 
-# Pin that the gate FIRES from a LINKED worktree on a feature branch while the
-# PRIMARY checkout sits on main: under the natural pre-push env (GIT_DIR points
-# at the worktree's own gitdir) the gate must read the worktree branch (feat/x),
-# see the non-docs code, and BLOCK — never read the primary's 'main' and skip.
-# NOTE: this is a regression-PIN, not a fix-prover — `git branch --show-current`
-# is already worktree-correct in the natural env, so this passes on old code too.
-# The genuine new-behaviour prover for the _branch switch is the non-git-dir
-# rc=2 case above (old code aborted via set -e with git's opaque exit 128).
 origin=$(fixture_mktemp_dir) || exit 1; base=$(fixture_mktemp_dir) || exit 1
 ( fixture_enter_git_init_dir "$origin" || exit 1; git init -q --bare -b main ) >/dev/null 2>&1 || exit 1
 (
@@ -621,18 +483,10 @@ assert_rc "linked worktree (primary on main): reads worktree branch + blocks" 1 
 git -C "$base" worktree remove --force "${base}-wt" >/dev/null 2>&1 || true
 rm -rf "$origin" "$base" "${base}-wt"
 
-# --- NO_FETCH only suppresses the fetch, NOT the gate ---
-# A repo with a resolvable LOCAL base + code + no attestation, run with
-# SECURITY_REVIEW_NO_FETCH=1, must still BLOCK (rc=1) — NO_FETCH skips only the
-# network refresh, it must never short-circuit the gate when a base resolves.
 d=$(make_repo "src/foo.ts" "feat: code, no attestation") || exit 1
 assert_rc "NO_FETCH with a resolvable base still gates (block rc=1)"  1 "$(run_in "$d" "SECURITY_REVIEW_NO_FETCH=1")"
 rm -rf "$d"
 
-# --- fail-CLOSED when the diff itself errors ---
-# An orphan/unrelated-history branch has no merge base, so `git diff base...HEAD`
-# exits non-zero. The old `|| true` swallowed that to an empty changed-set -> a
-# silent PASS on code never inspected. Now it fails CLOSED (exit 2).
 d=$(fixture_mktemp_dir) || exit 1
 (
     fixture_enter_git_init_dir "$d" || exit 1

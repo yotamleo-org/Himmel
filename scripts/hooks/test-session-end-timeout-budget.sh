@@ -55,14 +55,8 @@ PLUGIN_HOOKS="$PLUGIN_ROOT/hooks/hooks.json"
 CODEX_HOOKS="$REPO_ROOT/.codex/hooks.json"
 . "$HOOKS_DIR/../lib/timeout-bin.sh"
 
-# codex-cli 0.153 clamps SessionEnd to this many seconds and warns above it.
 CODEX_SESSION_END_CLAMP=3
-# Derived, not a second independently-editable constant: cases 1/2 compare
-# against a JSON `timeout` field in seconds and must keep using the seconds
-# form above; case 3's sub-second measurement compares against this ms form.
 CODEX_SESSION_END_CLAMP_MS=$((CODEX_SESSION_END_CLAMP * 1000))
-# Injected into each detached child body; must exceed the clamp by enough that
-# a foreground run cannot be mistaken for jitter.
 CHILD_DELAY=10
 
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq not on PATH"; exit 1; }
@@ -72,40 +66,15 @@ FAILED=0
 pass() { PASSED=$((PASSED + 1)); printf '  ok   %s\n' "$1"; }
 fail() { FAILED=$((FAILED + 1)); printf '  FAIL %s\n' "$1" >&2; }
 
-# --- Cases 1 + 2: declared SessionEnd timeouts are within the clamp ----------
-# A missing timeout is NOT accepted: bench-hook-stack.test.mjs requires an
-# explicit timeout on every command hook, so "omit it" would trade
-# this red for that one.
-#
-# codex-1: valid means a POSITIVE INTEGER no greater than the
-# clamp, not merely "<= clamp" — the prior predicate only rejected non-numbers
-# and values above the clamp, so 0 / -1 / 2.5 all read as fine. This is a
-# RANGE check, deliberately not the closed tier set bench-hook-stack.test.mjs
-# enforces (`ALLOWED = [3, 10, 15, 20, 30, 60]`): that suite already covers
-# $PLUGIN_HOOKS with its closed set, but it never reads $CODEX_HOOKS, so the
-# codex twin had no lower-bound gate anywhere. A range check here closes that
-# gap for the codex twin without duplicating bench-hook-stack's tier-set job
-# for the plugin config, and is applied symmetrically to both configs so the
-# two declaration checks keep asserting the same rule.
 assert_declared_within_clamp() {
     label="$1"
     config="$2"
     if [ ! -f "$config" ]; then
-        # Neither config is optional: both are core himmel files this suite
-        # lives beside. A missing config must FAIL, never SKIP — a SKIP here
-        # would report PASSED as if the declaration had been checked at all.
         fail "$label: config not found at $config"
         return
     fi
     n="$(jq '[.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command")] | length' "$config" 2>/dev/null)"
     n_rc=$?
-    # A jq parse failure writes to stderr and prints nothing, so `n` would be
-    # empty; `[ "" -lt 1 ]` reads as false under bash (the test errors out and
-    # `if` treats that as failure), falling through past the "found $n" fail
-    # and into the offenders jq below — which fails the same way, so
-    # `[ -z "$offenders" ]` is true and a MALFORMED config reports `pass`
-    # . Catch the parse failure explicitly, distinct
-    # from the well-formed-but-empty case.
     if [ "$n_rc" -ne 0 ] || ! grep -qE '^[0-9]+$' <<<"$n"; then
         fail "$label: $config did not parse as valid JSON (jq exit $n_rc)"
         return
@@ -114,17 +83,6 @@ assert_declared_within_clamp() {
         fail "$label: expected at least one SessionEnd command hook, found $n"
         return
     fi
-    # codex-1: offender = not a number, not an integer, less than 1, or above
-    # the clamp. `or` short-circuits in jq, so a non-number never reaches the
-    # `floor`/`<`/`>` comparisons that assume a number.
-    #
-    # codex-3: render the timeout's ACTUAL value for a
-    # present-but-invalid entry — `.timeout // "unset"` treated `false` as
-    # empty and reported it as "unset", hiding the real invalid value even
-    # though the entry was still correctly rejected. Reserve "unset" for a
-    # genuinely absent key. The entry is named by its hook script: the last
-    # token that ends in .sh (a trailing verb such as `cleanup` is an argument),
-    # else its last token.
     offenders="$(jq -r --argjson clamp "$CODEX_SESSION_END_CLAMP" '
         .hooks.SessionEnd // [] | .[] | .hooks[]
         | select(.type == "command")
@@ -145,16 +103,9 @@ assert_declared_within_clamp() {
 assert_declared_within_clamp "plugin hooks.json" "$PLUGIN_HOOKS"
 assert_declared_within_clamp ".codex/hooks.json" "$CODEX_HOOKS"
 
-# --- Case 3: each SessionEnd command returns inside the clamp ----------------
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "SKIP session-end-command-budget (no GNU coreutils timeout on this runner)"
 else
-    # Pin the shape of $T before arming any trap or touching the filesystem
-    # with it: this script runs under `set -uo pipefail` without
-    # `set -e`, so an mktemp failure alone would NOT abort — T would go on to
-    # be used empty, turning "mkdir -p $T/repo" into "mkdir -p /repo" and the
-    # EXIT trap into `rm -rf /`. Check the result and the shape FIRST; only a
-    # verified absolute path to an existing directory gets a cleanup trap.
     T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-2492-budget.XXXXXX" 2>/dev/null)"
     mktemp_rc=$?
     case "$T" in
@@ -165,18 +116,6 @@ else
         fail "session-end-command-budget: mktemp -d did not return a usable absolute scratch directory (got '${T:-<empty>}')"
     else
         trap 'rm -rf "$T"' EXIT
-        # codex-2: this file deliberately runs without `set -e`
-        # (same rationale as for $T), so an unchecked
-        # fixture write lets the loop below proceed against missing/partial
-        # inputs — the hooks then short-circuit on absent inputs and STILL
-        # measure fast, so case 3 passes on a fixture that never existed.
-        # The stub `bun` matters most: the file's header states a
-        # network-containment guarantee ("a stub bun fronts PATH so the
-        # telegram relay can reach no network even if a gate flipped"), and an
-        # unchecked write leaves that guarantee unverified. Check each step
-        # and fail loudly before the command loop runs; for the stub, also
-        # confirm it actually ended up executable, since that is what the
-        # containment claim rests on.
         if ! mkdir -p "$T/repo" "$T/stub"; then
             fail "session-end-command-budget: mkdir -p \"$T/repo\" \"$T/stub\" failed"
         elif ! : > "$T/repo/.env"; then
@@ -184,8 +123,6 @@ else
         elif ! printf '{"type":"user","timestamp":"2026-09-05T10:00:00.000Z","message":{"role":"user","content":"budget probe"}}\n' \
             > "$T/transcript.jsonl"; then
             fail "session-end-command-budget: could not write $T/transcript.jsonl"
-        # Stub bun: records nothing, reaches nothing. Present so an unexpectedly
-        # open gate still cannot make a network call out of this suite.
         elif ! printf '#!/usr/bin/env bash\nexit 0\n' > "$T/stub/bun"; then
             fail "session-end-command-budget: could not write stub bun at $T/stub/bun"
         elif ! chmod +x "$T/stub/bun"; then
@@ -199,11 +136,6 @@ else
             jq -r '.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command") | .command' "$PLUGIN_HOOKS" \
                 > "$T/commands"
 
-            # date +%s%N is a GNU coreutils extension: on a platform without it
-            # (stock macOS/BSD date), the literal "N" is not substituted and the
-            # output ends in a literal "N" rather than digits. Detect that once,
-            # up front, and fall back to the existing whole-second measurement
-            # rather than computing garbage from a non-numeric value.
             ns_probe="$(date +%s%N)"
             case "$ns_probe" in
                 *[0-9]) ns_supported=1 ;;
@@ -214,9 +146,6 @@ else
             while IFS= read -r command; do
                 [ -n "$command" ] || continue
                 tested_commands=$((tested_commands + 1))
-                # The last whitespace-separated token that names a .sh file is the hook
-                # script (a trailing verb such as `cleanup` is its argument); its basename
-                # is the label. A command with no .sh token is labelled by its last token.
                 label="$(printf '%s' "$command" | tr -d '"' | tr ' ' '\n' | grep -E '\.sh$' | tail -n 1 | awk -F/ '{print $NF}')"
                 [ -n "$label" ] || label="$(printf '%s' "$command" | awk '{print $NF}' | tr -d '"' | awk -F/ '{print $NF}')"
                 if [ "$ns_supported" -eq 1 ]; then
@@ -264,49 +193,14 @@ else
                 pass "session-end-command-budget: exercised $tested_commands SessionEnd command(s), not zero"
             fi
 
-            # codex-4: each command above launched a detached (setsid) child that
-            # sleeps CHILD_DELAY seconds and only THEN reads its payload out of
-            # $T (TMPDIR=$T is inherited). This loop returns almost immediately
-            # per command — that speed is the whole point of case 3 — so without
-            # this wait the EXIT trap's `rm -rf "$T"` fires ~1s later and deletes
-            # the payload out from under children that have not read it yet, and
-            # those children keep running ~CHILD_DELAY seconds past the end of
-            # this suite (stray sleepers under run-shell-tests.sh). The children
-            # are deliberately setsid-detached and cannot be reliably reaped by
-            # pid, so a plain sleep past CHILD_DELAY — not pid tracking — is the
-            # right shape here. This is why the suite's wall time is ~12s instead
-            # of ~0s.
             sleep "$((CHILD_DELAY + 2))"
         fi
     fi
 fi
 
-# --- Case 4: every SessionEnd hook script full-body detaches -----------------
-# The structural counterpart to case 3, and the one that covers a script with no
-# delay seam to inject. `__himmel_detached` is the repo-wide marker for the
-# re-exec guard.
-#
-# codex-3: match the GUARD SHAPE, not the bare token — all three scripts also
-# name `__himmel_detached` in header comments, so a bare `grep -q
-# '__himmel_detached'` would pass a hook that only mentions the token while
-# running synchronously, defeating case 4's entire purpose as a structural
-# backstop. This pattern is anchored on the actual re-exec-guard comparison
-# every script carries: `if [ "${1:-}" != "__himmel_detached" ]; then`.
-#
-# codex-2: anchor on the `if` keyword too, not just the
-# comparison shape — a line commented out as
-# `# if [ "${1:-}" != "__himmel_detached" ]; then` still matched the prior
-# pattern (verified directly: `grep -c` on a comment-only fixture returned 1),
-# so disabling the guard by commenting it out still passed this case. Requiring
-# the line to open with `if` (after only optional leading whitespace) rejects
-# a `#`-prefixed line while still matching every real guard, indented or not.
 GUARD_SHAPE_PATTERN='^[[:space:]]*if[[:space:]].*"\$\{1:-\}"[[:space:]]*!=[[:space:]]*"__himmel_detached"'
 
 tested_scripts=0
-# codex-1: the basenames case 4 actually checked above, so the
-# coverage assertion below can tell a codex-only script apart from one this
-# loop already vouched for. Padded with a leading/trailing newline so the
-# `case` membership test below can match on a whole-name boundary.
 covered_scripts=$'\n'
 while IFS= read -r script_path; do
     [ -n "$script_path" ] || continue
@@ -330,29 +224,7 @@ else
     pass "session-end-detach-guard: checked $tested_scripts SessionEnd hook script(s), not zero"
 fi
 
-# --- codex-1: the codex twin is wired, not just declared --------
-# Case 2 checks .codex/hooks.json's declared *timeout*; nothing above checked
-# that the scripts it wires are actually covered by the detach-guard loop just
-# above. A codex-only SessionEnd hook could declare `timeout: 3` and pass
-# every case in this suite while running synchronously under the codex lane —
-# exactly the failure this suite exists to catch. Fully parsing the codex
-# command format is disproportionate here: its `--lifecycle` operand is a
-# `+`-separated CHAIN of script basenames, a materially different shape from
-# the plugin's "last token is an absolute path", and a second parser for it is
-# not what the ticket asked for. Instead, turn the gap into an assertion: every
-# basename the codex twin wires for SessionEnd must already be a name case 4
-# enumerated from the plugin config above. An uncovered name FAILs loudly,
-# naming the gap, rather than letting it pass in silence — so a future
-# codex-only SessionEnd hook cannot slip past this suite unnoticed.
 if [ -f "$CODEX_HOOKS" ]; then
-    # codex-4: the extraction below can legitimately yield zero
-    # lines only if $CODEX_HOOKS declares zero SessionEnd command hooks — it
-    # genuinely declares at least one today, so "extracted zero names" must
-    # never read as `pass`. Derive the same declared-count jq case 2's
-    # assert_declared_within_clamp uses, computed fresh here (not shared
-    # across functions) with the same jq-failure hardening the rest of this
-    # file applies: capture jq's exit status and validate the count is a real
-    # integer before any numeric test.
     codex_declared_count="$(jq '[.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command")] | length' "$CODEX_HOOKS" 2>/dev/null)"
     codex_declared_rc=$?
     if [ "$codex_declared_rc" -ne 0 ] || ! grep -qE '^[0-9]+$' <<<"$codex_declared_count"; then
@@ -360,15 +232,6 @@ if [ -f "$CODEX_HOOKS" ]; then
     elif [ "$codex_declared_count" -lt 1 ]; then
         fail "codex session-end coverage: expected at least one SessionEnd command hook in $CODEX_HOOKS, found $codex_declared_count"
     else
-        # codex-2: validate PER ENTRY, not globally. A single
-        # well-formed --lifecycle entry used to satisfy this whole check for
-        # the file, so an ADDITIONAL SessionEnd command whose --lifecycle
-        # operand is missing or differently shaped contributed zero names and
-        # was silently dropped from coverage. Enumerate each declared command
-        # hook on its own (same source array codex_declared_count just
-        # counted) and extract its chain independently, so an entry that
-        # yields nothing FAILs naming that specific entry rather than hiding
-        # behind a global count.
         codex_entries="$(jq -r '
             [.hooks.SessionEnd // [] | .[] | .hooks[] | select(.type == "command")]
             | to_entries[]
@@ -394,11 +257,6 @@ $codex_entries
 CODEX_ENTRIES
         fi
         if [ -n "$codex_lifecycle_chains" ]; then
-            # codex-4 dedupe: a name can appear from both .command and
-            # .commandWindows for the same script (or from more than one
-            # SessionEnd entry), which previously reported the same uncovered
-            # basename twice. Track what has already been reported the same
-            # way covered_scripts tracks membership, and skip a repeat.
             codex_uncovered=""
             codex_uncovered_seen=$'\n'
             while IFS= read -r chain; do

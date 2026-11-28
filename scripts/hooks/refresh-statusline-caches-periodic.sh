@@ -45,8 +45,6 @@ done
 SD="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SD/.." && pwd)"
 
-# Drain stdin (SessionStart JSON) so the caller's pipe never blocks; use its
-# .cwd if no --cwd was passed.
 input=""
 if [ ! -t 0 ]; then input="$(cat 2>/dev/null || true)"; fi
 
@@ -57,9 +55,6 @@ fi
 [ -n "$cwd" ] || cwd="$PWD"
 
 now_epoch="$(date +%s)"
-# Returns 0 (fresh → skip refresh) when $1 exists and is younger than $2 secs.
-# Keeps a per-turn UserPromptSubmit invocation (Task 4.1) a cheap no-op until the
-# cache actually ages out.
 _cache_fresh() {
     local f="$1" ttl="$2" mt
     [ -f "$f" ] || return 1
@@ -68,9 +63,6 @@ _cache_fresh() {
     [ "$(( now_epoch - mt ))" -lt "$ttl" ]
 }
 
-# ── 1. Epic rollup ──────────────────────────────────────────────────────────
-# Derive the ticket KEY from the branch (same branchToKey rule as the segment),
-# then refresh that key's rollup synchronously (lock-guarded, no fork).
 branch="$(git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null || true)"
 key=""
 case "$branch" in
@@ -83,11 +75,6 @@ esac
 if [ -n "$key" ]; then
     cachedir="${HIMMEL_WHERE_ARE_WE_ROLLUP_DIR:-/tmp/claude}"
     cache="$cachedir/where-are-we-rollup-$key.json"
-    # Reap a stale rollup lock (>300s) BEFORE the presence gate below. Once this
-    # hook is the sole rollup refresher (Task 4.1 cutover), a lock leaked by a
-    # hard-killed rollup — e.g. the SessionStart `timeout` killing it mid-rebuild
-    # — would otherwise wedge the gate forever, since [ ! -d "$cache.lock" ]
-    # skips and never re-invokes the subscript's own reaper.
     if [ -d "$cache.lock" ]; then
         rlm=$(stat -c %Y "$cache.lock" 2>/dev/null || stat -f %m "$cache.lock" 2>/dev/null || echo 0)
         if [ "$(( now_epoch - rlm ))" -gt 300 ]; then rmdir "$cache.lock" 2>/dev/null || true; fi

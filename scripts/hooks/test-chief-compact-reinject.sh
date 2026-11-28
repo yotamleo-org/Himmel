@@ -25,7 +25,6 @@ ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
 mk_chief_doc() {
-    # $1 = path
     cat > "$1" <<'DOC'
 # Some Chief
 
@@ -46,9 +45,6 @@ Carry the queue and last GO forward verbatim.
 DOC
 }
 
-# the HIMMEL_CONSOLE_DOC fast path is now gated on the
-# session's OWN -n name matching the doc's basename, never honored on its
-# own -- every fast-path case below runs as this fixed chief identity.
 CMDLINE_SC="$TMP/cmdline-some-chief"
 printf 'claude\0-n\0some-chief\0' > "$CMDLINE_SC"
 sc_env() { env CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$CMDLINE_SC" "$@"; }
@@ -112,7 +108,7 @@ case "$out" in
     *) ok "output still stops at the real ## Results boundary" ;;
 esac
 
-echo "== an UNTERMINATED fence inside ## Live state does not leak the doc tail to EOF (HIMMEL-3137) =="
+echo "== an UNTERMINATED fence inside ## Live state does not leak the doc tail to EOF =="
 DOC1D="$TMP/some-chief.md"
 printf '%s\n' "# Some Chief" "" "## Live state" "" \
     "workers: N1 token-abc" "" \
@@ -138,7 +134,7 @@ case "$out" in
     *) ok "the warning does not leak onto stdout" ;;
 esac
 
-echo "== an INDENTED fence inside ## Live state containing a ## line still toggles (HIMMEL-3137) =="
+echo "== an INDENTED fence inside ## Live state containing a ## line still toggles =="
 DOC1E="$TMP/some-chief.md"
 printf '%s\n' "# Some Chief" "" "## Live state" "" \
     "workers: N1 token-abc" "" \
@@ -156,7 +152,7 @@ case "$out" in
     *) ok "output still stops at the real ## Results boundary" ;;
 esac
 
-echo "== a 4-backtick fence containing a nested 3-backtick line is NOT closed by the shorter marker (HIMMEL-3137) =="
+echo "== a 4-backtick fence containing a nested 3-backtick line is NOT closed by the shorter marker =="
 DOC1F="$TMP/some-chief.md"
 printf '%s\n' "# Some Chief" "" "## Live state" "" \
     "workers: N1 token-abc" "" \
@@ -204,16 +200,7 @@ case "$out" in
     *) ok "no Live state leaks from a stale HIMMEL_CONSOLE_DOC path" ;;
 esac
 
-echo "== HIMMEL-3599: a WORKER/JUDGE session (own name NOT *-chief) inherits a chief's ambient HIMMEL_CONSOLE_DOC/WORKDIR -- must stay SILENT, never trust it =="
-# Reproduces the leak: headed-arm-worker.sh launches a worker/judge from a Bash
-# subprocess of the chief's own claude process, which had HIMMEL_CONSOLE_DOC
-# set on ITS OWN env (headed-arm.sh CHIEF_ENV). Nothing
-# strips that var for a non-chief role, so it rides along as ordinary
-# ambient env into the worker/judge's process -- exactly the shape this hook
-# must refuse. At base (pre-fix) the hook honored HIMMEL_CONSOLE_DOC BEFORE
-# ever checking the session's own name, so this printed the chief's real
-# Live state (the judge-session leak). Fixed: it must print
-# nothing.
+echo "== a WORKER/JUDGE session (own name NOT *-chief) inherits a chief's ambient HIMMEL_CONSOLE_DOC/WORKDIR -- must stay SILENT, never trust it =="
 CMDLINE_WORKER_LEAK="$TMP/cmdline-worker-leak"
 printf 'claude\0-n\0himmel-3599-legN1\0' > "$CMDLINE_WORKER_LEAK"
 LEAK_DOC="$TMP/some-chief.md"
@@ -223,12 +210,6 @@ if [ "$rc" -eq 0 ]; then ok "worker with inherited HIMMEL_CONSOLE_DOC still exit
 if [ -z "$out" ]; then ok "worker/judge with a leaked HIMMEL_CONSOLE_DOC prints NOTHING (no Live state, no token)"; else bad "SECURITY: worker/judge leaked the chief's Live state via ambient HIMMEL_CONSOLE_DOC - got: $out"; fi
 
 echo "== non-chief session (no HIMMEL_CONSOLE_DOC, session name has no -chief suffix) -> SILENT no-op =="
-# Adversarial, not just absent: a doc named EXACTLY after this worker's session
-# name sits right there under HANDOVER_DIR, with a real ## Live state
-# section. If the -chief suffix gate were ever dropped, the find-by-name
-# fallback would happily pick this fixture up and this assertion would catch
-# it -- a fixture that merely doesn't exist would pass either way and prove
-# nothing about the gate.
 CMDLINE_WORKER="$TMP/cmdline-worker"
 printf 'claude\0-n\0himmel-2973-legN5\0' > "$CMDLINE_WORKER"
 mk_chief_doc "$TMP/himmel-2973-legN5.md"
@@ -268,10 +249,7 @@ case "$out" in
     *) bad "fallback path did not emit the fixture doc's Live state - got: $out" ;;
 esac
 
-echo "== HIMMEL-3160: HANDOVER_DIR unset, handover_root resolves to a bare inline stub, a sandboxed registry root holds the doc -> Live state is re-injected via the registry fallback =="
-# Hermeticity (HARD rule): a throwaway HOME/CLAUDE_CONFIG_DIR + a sandboxed
-# registry.json at the real default path, so a bug that ever falls through
-# to the unqualified default can't reach the operator's actual registry.
+echo "== HANDOVER_DIR unset, handover_root resolves to a bare inline stub, a sandboxed registry root holds the doc -> Live state is re-injected via the registry fallback =="
 N3160_HOME="$TMP/3160-home"
 mkdir -p "$N3160_HOME/.claude/handover"
 printf '{"repos":{}}\n' > "$N3160_HOME/.claude/handover/registry.json"
@@ -301,11 +279,11 @@ if [ "$rc" -eq 0 ]; then ok "registry-root fallback exits 0"; else bad "expected
 # shellcheck disable=SC2016  # backtick worker span, literal fixture text
 case "$out" in
     *'workers: `N1:nonce-abc:lock-tok-1:1234`'*) ok "registry-root fallback finds the doc under the sandboxed state repo and emits Live state" ;;
-    *) bad "registry-root fallback did not emit the fixture doc's Live state (HIMMEL-3160) - got: $out" ;;
+    *) bad "registry-root fallback did not emit the fixture doc's Live state - got: $out" ;;
 esac
 if [ "$reg_before" = "$reg_after" ]; then ok "the sandboxed default-path registry was untouched by the run"; else bad "the sandboxed default-path registry CHANGED during the run"; fi
 
-echo "== HIMMEL-3160: HANDOVER_DIR unset, handover_root's stub misses AND the registry names nobody -> one-line warning naming the searched roots =="
+echo "== HANDOVER_DIR unset, handover_root's stub misses AND the registry names nobody -> one-line warning naming the searched roots =="
 N3160B_WT="$TMP/3160b-worktree"
 mkdir -p "$N3160B_WT/handovers"
 git -C "$N3160B_WT" init -q >/dev/null 2>&1
@@ -330,7 +308,7 @@ case "$out" in
     *) bad "warning did not name the searched handover_root stub - got: $out" ;;
 esac
 
-echo "== HIMMEL-3160: the registry fallback never fires for a non-chief session name, even with a matching registry root =="
+echo "== the registry fallback never fires for a non-chief session name, even with a matching registry root =="
 CMDLINE_3160C="$TMP/cmdline-3160c-nonconsole"
 printf 'claude\0-n\0fixture-3160-notconsole\0' > "$CMDLINE_3160C"
 out="$(cd "$N3160_WT" && env -u HANDOVER_DIR -u HIMMEL_CONSOLE_DOC \

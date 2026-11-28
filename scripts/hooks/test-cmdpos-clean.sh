@@ -11,26 +11,27 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HELPER="$HERE/lib-cmdpos-clean.sh"
 GUARD="$HERE/guard-pr-check-literal.sh"
-BEGIN_RE='^# >>> BEGIN cmdpos '
-END_RE='^# <<< END cmdpos <<<$'
 FAILED=0
 
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
-# block FILE — the lines between the markers of FILE.
-block() {
-    awk -v b="$BEGIN_RE" -v e="$END_RE" '$0 ~ e {p = 0} p {print} $0 ~ b {p = 1}' "$1"
+defs() {
+    sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)(\(\) \{|=).*/\1/p' "$1"
 }
 
-# names — the function and variable names the helper's block defines, in order.
 names() {
-    block "$HELPER" | sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)(\(\) \{|=).*/\1/p'
+    local n gd
+    gd=$'\n'$(defs "$GUARD")$'\n'
+    defs "$HELPER" | while IFS= read -r n; do
+        case "$gd" in *$'\n'"$n"$'\n'*) echo "$n" ;; esac
+    done
 }
 
-# extract FILE NAME... — each named definition of FILE verbatim: a function from
-# `NAME() {` to the first `}` line (a one-line function whole), an assignment
-# until its single quotes balance.
+code_only() {
+    grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$'
+}
+
 extract() {
     local f=$1 n
     shift
@@ -44,19 +45,18 @@ extract() {
     done
 }
 
-# in_sync GUARD — the helper's block equals GUARD's definitions of its names.
 in_sync() {
     local list
     list=$(names)
     [ -n "$list" ] || return 1
     # shellcheck disable=SC2086 # one name per word
-    [ "$(block "$HELPER"; echo x)" = "$(extract "$1" $list; echo x)" ]
+    [ "$(extract "$HELPER" $list | code_only; echo x)" = "$(extract "$1" $list | code_only; echo x)" ]
 }
 
-if [ "$(grep -cE "$BEGIN_RE" "$HELPER")" = 1 ] && [ "$(grep -cE "$END_RE" "$HELPER")" = 1 ]; then
-    pass "helper carries exactly one BEGIN/END marker pair"
+if [ -n "$(names)" ]; then
+    pass "helper shares definitions with the guard"
 else
-    fail "helper lacks exactly one BEGIN/END marker pair"
+    fail "helper shares no definition with the guard"
 fi
 
 if names | grep -x cmdpos_clean >/dev/null; then
@@ -71,7 +71,6 @@ else
     fail "block drifted from guard-pr-check-literal.sh's definitions"
 fi
 
-# RED control: one changed byte inside a guard function is drift.
 tmp=$(mktemp "${TMPDIR:-/tmp}/cmdpos-guard.XXXXXX") || exit 1
 trap 'rm -f "$tmp"' EXIT
 awk '/^cmdpos_clean\(\) \{/ {on = 1} on && !done && /return 1/ {sub(/return 1/, "return 0"); done = 1} {print}' "$GUARD" >"$tmp"

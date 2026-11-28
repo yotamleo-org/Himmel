@@ -31,7 +31,6 @@ printf '%s' '{"tool_name":"mcp__t3-code__other","tool_input":{"number":77}}' > "
 printf '%s' 'not json' > "$TMP/p-bad.json"
 
 FAIL=0; N=0
-# run <name> <payload> <want-rc> <stderr-grep|-> ; env set by caller
 run() {
     local name="$1" payload="$2" want="$3" grep_for="$4" rc out
     N=$((N+1))

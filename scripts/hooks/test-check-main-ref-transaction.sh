@@ -13,32 +13,6 @@
 # plain POSIX shell (see their own headers); runs under any POSIX bash.
 set -uo pipefail
 
-# HERMETICITY:
-# three blacklist patches landed in a row, each closing exactly ONE
-# config-ingress vector and leaving the next one open -- GIT_CONFIG_GLOBAL/
-# GIT_CONFIG_SYSTEM (config FILES), GIT_CONFIG_COUNT/KEY_n/
-# VALUE_n (command-scope config), GIT_CONFIG_PARAMETERS (git's
-# own -c-propagation channel). A first draft of THIS fix
-# tried to end the pattern by unsetting every GIT_* variable except a short
-# allowed list -- but that would have been a FOURTH blacklist wearing an
-# allowlist's clothes: HOME and XDG_CONFIG_HOME are not GIT_*-prefixed, yet
-# they route ~/.gitconfig and ~/.config/git/config into git by exactly the
-# same mechanism, so an ambient core.hooksPath in a developer's own
-# ~/.gitconfig would have walked straight through it untouched.
-#
-# The fix that actually ends the pattern: stop enumerating what to remove.
-# Re-exec this ENTIRE suite, once, under `env -i` with an explicit, minimal
-# environment built from NOTHING -- every name passed through below is
-# something this suite is known to need, with a reason on its own line;
-# anything not named here simply does not exist for the rest of this
-# process or anything it spawns (install-main-ref-transaction.sh, every
-# git invocation in every sandbox, all of it) -- instead of this file
-# trying to keep pace with every ingress vector git has ever grown or will
-# grow. Do NOT "simplify" this back to a GIT_*-only unset loop -- that is
-# the mistake this comment exists to prevent; see the ALLOWLIST MECHANISM
-# PROOF case further down, which sets a hostile GIT_* variable AND a
-# hostile HOME/XDG_CONFIG_HOME simultaneously in the ambient environment of
-# the run and shows neither reaches git.
 if [ "${HIMMEL_TEST_HERMETIC_REEXEC:-}" != "1" ]; then
     self_abs="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
     sandbox_home="$(mktemp -d "${TMPDIR:-/tmp}/himmel-mainref-hermetic-home.XXXXXX")" || {
@@ -61,32 +35,6 @@ if [ "${HIMMEL_TEST_HERMETIC_REEXEC:-}" != "1" ]; then
     echo "FAIL - exec env -i re-exec did not replace this process" >&2
     exit 1
 fi
-# From here on, this process's ENTIRE environment is the minimal set built
-# above:
-#   PATH               -- need git/bash/coreutils to run at all
-#   HOME               -- pointed at an empty, throwaway sandbox this run
-#                          created for itself, so ~/.gitconfig resolves to
-#                          a file that does not exist (git treats a
-#                          missing config file as empty, not an error)
-#   XDG_CONFIG_HOME     -- same reasoning, for ~/.config/git/config
-#   TMPDIR             -- mktemp and this suite's own $BASE sandboxes need
-#                          somewhere writable
-#   LANG, LC_ALL        -- deterministic sort/grep/message text across runs
-#   GIT_CONFIG_GLOBAL,
-#   GIT_CONFIG_SYSTEM   -- redundant with the HOME/XDG_CONFIG_HOME
-#                          redirection above, kept as a second, independent
-#                          guard on the same two config tiers (belt and
-#                          suspenders costs nothing here)
-# Every other GIT_* variable this suite has been bitten by (COUNT, KEY_n/
-# VALUE_n, PARAMETERS) -- and anything not yet named -- is simply absent,
-# because env -i started this process from nothing.
-#
-# Cleanup: HIMMEL_TEST_SANDBOX_HOME is trusted for `rm -rf` ONLY because we
-# just created it ourselves via mktemp with a distinctive name pattern --
-# the case guard below refuses to remove anything that does not match that
-# pattern, so a hostile/malformed re-invocation that pre-sets
-# HIMMEL_TEST_HERMETIC_REEXEC=1 to skip the block above can never turn this
-# trap into an arbitrary-directory delete.
 cleanup_hermetic_home() {
     case "$(basename "${HIMMEL_TEST_SANDBOX_HOME:-}")" in
         himmel-mainref-hermetic-home.*) rm -rf "$HIMMEL_TEST_SANDBOX_HOME" ;;
@@ -111,16 +59,9 @@ if bash -n "$INSTALL"; then ok "install script syntax (bash -n)"; else bad "inst
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/canon-path.sh"
 BASE_RAW="$(mktemp -d "${TMPDIR:-/tmp}/himmel-mainref-test.XXXXXX")" || { echo "FAIL - mktemp -d base"; exit 1; }
-# the installer bakes its own `cd && pwd` spelling into git config
-# and git reports worktrees physically; macOS TMPDIR ("/var/folders/../T/", a
-# symlink, trailing slash) makes the raw mktemp spelling differ from both. Every
-# case builds its paths from the one physical spelling.
 BASE="$(canon_path "$BASE_RAW")" || { rm -rf "$BASE_RAW"; echo "FAIL - cannot canonicalise $BASE_RAW"; exit 1; }
 trap 'rm -rf "$BASE_RAW"; cleanup_hermetic_home' EXIT
 
-# mk_sandbox NAME -- creates $BASE/NAME-origin.git (bare) + $BASE/NAME-work
-# (a clone, on main, one seed commit already pushed and fetched). Echoes the
-# work dir's path.
 mk_sandbox() {
     local n="$1" origin work
     origin="$BASE/$n-origin.git"
@@ -134,39 +75,15 @@ mk_sandbox() {
     git -C "$work" add -A
     git -C "$work" commit -q -m "chore: seed" --no-verify
     git -C "$work" push -q -u origin main
-    # A fresh bare repo's HEAD symref defaults to whatever this git build's
-    # global default branch is (often "master") regardless of the clone's
-    # own init.defaultBranch override, and pushing to it does NOT retarget
-    # that symref on its own -- fix it explicitly so a SECOND clone of this
-    # origin (the fast-forward/pull cases below) tracks main correctly
-    # instead of failing with "warning: remote HEAD refers to nonexistent ref".
     git -C "$origin" symbolic-ref HEAD refs/heads/main
     git -C "$work" fetch -q origin
     printf '%s\n' "$work"
 }
 
-# install_hook WORK_DIR -- runs the REAL installer with cwd=WORK_DIR, so it
-# exercises the full installer -> shim -> tracked-check-script pipeline
-# exactly as production does (the shim always execs THIS suite's own
-# checked-out $CHECK, absolute path, regardless of the sandbox).
 install_hook() {
     ( cd "$1" && bash "$INSTALL" >/dev/null 2>&1 )
 }
 
-# ---------------------------------------------------------------------------
-# HERMETICITY PROOF (retained as regression
-# evidence for this specific vector after the env -i redesign --
-# see the ALLOWLIST MECHANISM PROOF further down for the general case).
-# The GIT_CONFIG_GLOBAL/GIT_CONFIG_SYSTEM=/dev/null isolation this file
-# carries is not "safety" until shown working against a genuinely hostile
-# ambient config, not merely written down. RED: a subshell that explicitly
-# UNDOES the isolation (as if this suite never had it), with a fake HOME
-# whose ~/.gitconfig sets an ABSOLUTE core.hooksPath at a canary directory
-# -- installing there for real proves the exposure the panel described is
-# real, not theoretical. GREEN: the SAME hostile fake HOME, but relying
-# ONLY on this file's own ambient isolation (nothing re-declared inside
-# the subshell) -- the canary must stay untouched.
-# ---------------------------------------------------------------------------
 canary_dir="$BASE/GLOBAL-HOOKSPATH-CANARY"
 mkdir -p "$canary_dir"
 fake_home="$BASE/fake-home-hostile-gitconfig"
@@ -198,25 +115,6 @@ else
     bad "HERMETICITY GREEN FAILED: the canary directory was written to despite this suite's isolation -- sandboxes in this suite are NOT hermetic"
 fi
 
-# ---------------------------------------------------------------------------
-# HERMETICITY PROOF, extended (retained as
-# regression evidence for this specific vector after the env -i
-# redesign -- see the ALLOWLIST MECHANISM PROOF further down for the
-# general case). GIT_CONFIG_GLOBAL/SYSTEM=/dev/null suppress the config
-# FILES, but git ALSO reads COMMAND-SCOPE config from GIT_CONFIG_COUNT/
-# GIT_CONFIG_KEY_n/GIT_CONFIG_VALUE_n in the process environment, and that
-# block TAKES PRECEDENCE over the (nulled) file tiers. The file-based
-# RED/GREEN pair above does not exercise this path at all, so it would
-# pass even with this hole open -- which is exactly what happened: the
-# panel found it, that control did not. RED: a subshell with an ambient
-# GIT_CONFIG_COUNT/KEY_0/VALUE_0 pointing core.hooksPath at a SECOND
-# canary, with none of this suite's clearing applied (simulating the hole
-# as it existed before this fix) -- installing there for real proves the
-# exposure. GREEN: the SAME ambient block, but with the equivalent
-# clearing logic applied first -- proving the MECHANISM for this vector,
-# not merely that this one subshell happened not to set it -- the canary
-# must stay untouched.
-# ---------------------------------------------------------------------------
 canary_dir2="$BASE/COMMAND-SCOPE-HOOKSPATH-CANARY"
 mkdir -p "$canary_dir2"
 
@@ -249,30 +147,6 @@ else
     bad "HERMETICITY GREEN (command-scope) FAILED: the canary directory was written to despite clearing GIT_CONFIG_COUNT -- command-scope isolation does not work"
 fi
 
-# ---------------------------------------------------------------------------
-# ALLOWLIST MECHANISM PROOF: the two pairs above
-# each prove ONE specific vector stays closed -- but naming vectors is
-# exactly the game this suite kept losing (three rounds, three different
-# vectors). This case proves the GENERAL mechanism instead: with a hostile
-# GIT_* variable (GIT_CONFIG_PARAMETERS -- git's own -c-propagation
-# channel, deliberately NOT one of the two
-# vectors already covered above) AND a hostile HOME/XDG_CONFIG_HOME BOTH
-# set in the ambient environment of the run, does `git config --show-origin
-# --list` inside the sandbox show any origin outside the sandbox?
-# --show-origin answers the question this suite actually cares about --
-# WHERE did each value come from -- rather than a checklist of variable
-# names someone remembered to test. RED: the two hostile vectors applied
-# with NONE of this suite's isolation (GIT_CONFIG_GLOBAL/SYSTEM explicitly
-# undone, exactly like the round-3 RED control above) -- both markers must
-# show up in --show-origin, proving the exposure is real. GREEN: the SAME
-# two hostile vectors exported into the ambient environment, but the
-# actual git invocation goes through a FRESH env -i wrap naming only the
-# small allowed set (mirroring exactly what this file's own top-of-file
-# re-exec does) -- env -i does not inherit anything not explicitly passed,
-# so neither hostile vector is even visible to the wrapped process,
-# regardless of what surrounds it. Neither marker may appear anywhere in
-# --show-origin's output.
-# ---------------------------------------------------------------------------
 mech_hostile_home="$BASE/MECH-HOSTILE-HOME"
 mkdir -p "$mech_hostile_home/.config/git"
 cat > "$mech_hostile_home/.gitconfig" <<CFG
@@ -283,10 +157,6 @@ cat > "$mech_hostile_home/.config/git/config" <<CFG
 [user]
 	email = hostile-ambient-xdg-$mech_hostile_home@example.invalid
 CFG
-# git's own on-disk encoding for GIT_CONFIG_PARAMETERS (see git-config(1)
-# ENVIRONMENT): a space-separated list of shell-quoted 'key=value' tokens --
-# this is what `git -c key=value` sets for child processes to inherit, not
-# something this suite invented.
 mech_hostile_gcp="'user.name=hostile-via-GIT_CONFIG_PARAMETERS'"
 
 mech_red_repo="$BASE/mech-red-repo"
@@ -331,11 +201,6 @@ else
 fi
 rm -rf "$mech_green_sandbox_home"
 
-# ---------------------------------------------------------------------------
-# RED control: WITHOUT the hook installed, a --no-verify commit on main
-# succeeds. This is what proves the bypass this ticket is about is real --
-# a suite that only shows the GREEN side proves nothing.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox red)
 seed_oid=$(git -C "$work" rev-parse HEAD)
 echo probe-red >> "$work/note.txt"
@@ -349,10 +214,6 @@ else
     bad "RED control did not reproduce the bypass (rc=$red_rc head=$red_head seed=$seed_oid)"
 fi
 
-# ---------------------------------------------------------------------------
-# GREEN: WITH the hook installed, the same --no-verify commit is refused and
-# HEAD does not move.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox green)
 if ! install_hook "$work"; then bad "installer failed for GREEN sandbox"; fi
 seed_oid=$(git -C "$work" rev-parse HEAD)
@@ -366,36 +227,17 @@ if [ "$green_rc" -ne 0 ] && [ "$green_head" = "$seed_oid" ]; then
 else
     bad "GREEN: expected refusal, got rc=$green_rc head=$green_head seed=$seed_oid output=$green_out"
 fi
-# A here-string, not a `producer | grep -q` pipe: under `set -o pipefail`,
-# grep -q exits the instant it matches, the producer can take SIGPIPE writing
-# the remainder, and the PIPELINE status goes non-zero -- inverting a
-# genuine match into a reported failure. $green_out is a
-# captured string well under the ~64 KiB Git Bash here-string limit
-#, so a here-string sidesteps the pipe entirely.
 if grep -q -- '--no-verify' <<< "$green_out"; then
     ok "GREEN: refusal message names --no-verify explicitly"
 else
     bad "GREEN: refusal message missing --no-verify mention: $green_out"
 fi
-# codex-3: the refusal message's substantive claim -- the
-# new commit must already be PUBLISHED in origin/main -- was previously
-# untested. Confirmed RED before adding this: with the message body
-# replaced by placeholder text, every other assertion in this suite still
-# passed (nothing else pins this wording), so a regression to the earlier,
-# OVERSTATED "fast-forward only" phrasing (which is false -- a rewind to an
-# older published commit is also allowed, and is exercised by the
-# `git reset --hard origin/main` case above) would ship unnoticed. Pin the
-# real restriction, not the old wording and not something so loose it would
-# pass on any text.
 if grep -q -- 'ALREADY' <<< "$green_out" && grep -q -- 'published in refs/remotes/origin/main' <<< "$green_out"; then
     ok "GREEN: refusal message states the real restriction (already published in origin/main)"
 else
     bad "GREEN: refusal message missing the substantive published-in-origin/main claim: $green_out"
 fi
 
-# ---------------------------------------------------------------------------
-# Ordinary commit on a fix/ branch still succeeds with the hook installed.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox branch)
 install_hook "$work" || bad "installer failed for branch sandbox"
 git -C "$work" checkout -q -b fix/some-slug
@@ -409,16 +251,7 @@ else
     bad "branch commit unexpectedly refused (rc=$branch_rc)"
 fi
 
-# ---------------------------------------------------------------------------
-# A REAL fast-forward still succeeds: push a new commit into the bare origin
-# from a SECOND clone, fetch it in the first, merge --ff-only.
-# ---------------------------------------------------------------------------
 push_from_second_clone() {
-    # push_from_second_clone SANDBOX_NAME ORIGIN_BARE MSG -- clones ORIGIN_BARE
-    # fresh, commits once, pushes to main. Used by the ff/pull/reset cases so
-    # "origin is ahead of work" is a genuine, independently-produced commit,
-    # not main merely reset back to a spot it was already at (the probe
-    # script's control D was exactly that no-op, and is NOT reused here).
     local n="$1" origin="$2" msg="$3" clone
     clone="$BASE/$n-second"
     git clone -q "$origin" "$clone" 2>/dev/null
@@ -445,9 +278,6 @@ else
     bad "real fast-forward unexpectedly refused (rc=$ff_rc before=$before after=$after)"
 fi
 
-# ---------------------------------------------------------------------------
-# git pull --ff-only still succeeds (the chief's own merge-then-pull path).
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox pull)
 install_hook "$work" || bad "installer failed for pull sandbox"
 origin_bare="$BASE/pull-origin.git"
@@ -462,9 +292,6 @@ else
     bad "git pull --ff-only unexpectedly refused (rc=$pull_rc before=$before after=$after)"
 fi
 
-# ---------------------------------------------------------------------------
-# git reset --hard origin/main still succeeds.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox reset)
 install_hook "$work" || bad "installer failed for reset sandbox"
 origin_bare="$BASE/reset-origin.git"
@@ -480,9 +307,6 @@ else
     bad "git reset --hard origin/main unexpectedly refused (rc=$reset_rc before=$before after=$after)"
 fi
 
-# ---------------------------------------------------------------------------
-# .single-writer at the repo root allows the same --no-verify commit.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox singlewriter)
 install_hook "$work" || bad "installer failed for single-writer sandbox"
 touch "$work/.single-writer"
@@ -498,10 +322,6 @@ else
     bad ".single-writer present but commit was refused (rc=$sw_rc)"
 fi
 
-# ---------------------------------------------------------------------------
-# refs/remotes/origin/main absent entirely -> allowed, with a warning
-# (fail-open: cannot be this bug's class without a published main to bypass).
-# ---------------------------------------------------------------------------
 noorigin="$BASE/noorigin-work"
 git init -q -b main "$noorigin"
 git -C "$noorigin" config user.name t
@@ -511,25 +331,16 @@ echo x > "$noorigin/note.txt"
 git -C "$noorigin" add -A
 noorigin_rc=0
 noorigin_out=$(git -C "$noorigin" commit -q --no-verify -m "first commit, no origin" 2>&1) || noorigin_rc=$?
-# Same here-string reasoning as the GREEN case above -- $noorigin_out is a
-# small captured string, so this sidesteps the `producer | grep -q` pipefail
-# trap instead of risking an inverted result.
 if [ "$noorigin_rc" -eq 0 ] && grep -q "refs/remotes/origin/main not found" <<< "$noorigin_out"; then
     ok "refs/remotes/origin/main absent -> allowed with a warning"
 else
     bad "no-origin case: rc=$noorigin_rc out=$noorigin_out"
 fi
 
-# ---------------------------------------------------------------------------
-# Escape hatch: MAIN_REF_TRANSACTION_OK=1 allows an otherwise-refused commit
-# on main AND appends exactly one line to <git-common-dir>/main-ref-overrides.log.
-# Negative twin: unset -> refused, and the log gains NO line.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox escape)
 install_hook "$work" || bad "installer failed for escape sandbox"
 log="$work/.git/main-ref-overrides.log"
 
-# Negative twin FIRST (same sandbox, log must still be absent/empty after).
 echo probe-escape-neg >> "$work/note.txt"
 git -C "$work" add -A
 neg_rc=0
@@ -544,8 +355,6 @@ fi
 git -C "$work" checkout -q -- . 2>/dev/null
 git -C "$work" clean -q -fd note.txt 2>/dev/null
 
-# Positive: env var set, per-command prefix (this hook is a direct child of
-# `git commit`, unlike EDIT_ON_MAIN_OK which needs a launching-shell var).
 before=$(git -C "$work" rev-parse HEAD)
 echo probe-escape-pos >> "$work/note.txt"
 git -C "$work" add -A
@@ -565,21 +374,8 @@ else
     bad "escape log line missing expected fields: $(cat "$log" 2>&1)"
 fi
 
-# ---------------------------------------------------------------------------
-# Direct-stdin unit cases: exercise phase/refname/deletion filtering without
-# going through a real git transaction, using an oid that genuinely exists
-# in the sandbox's object db but is NOT reachable from origin/main (so the
-# ancestor check would refuse it if these filters did not short-circuit
-# first).
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox unit)
 base_oid=$(git -C "$work" rev-parse HEAD)
-# Produce a genuinely unreachable-from-origin/main oid WITHOUT ever moving
-# refs/heads/main while doing it (once the hook is installed below, doing
-# that directly on main would itself be the refused case) -- commit it on a
-# throwaway branch instead, then drop the branch; the commit object stays in
-# the odb (reachable via reflog) even though no ref other than the reflog
-# points at it any more.
 git -C "$work" branch -q scratch-orphan
 git -C "$work" checkout -q scratch-orphan
 git -C "$work" commit -q --allow-empty -m "orphan, not pushed" --no-verify
@@ -621,21 +417,6 @@ else
     bad "sanity check failed: unreachable oid on main was allowed (rc=$unit_rc out=$out)"
 fi
 
-# ---------------------------------------------------------------------------
-# the override-log path is resolved via `git rev-parse
-# --git-common-dir`, same relative-to-cwd caveat as install-cr-pre-push-legacy.sh
-# and check-hookspath.sh. A thin `git` stub that makes the BARE
-# `--git-common-dir` call return a garbage relative value -- while every
-# other invocation, including the fixed code's `--path-format=absolute
-# --git-common-dir` call, passes straight through to the real git -- isolates
-# the join logic: the old code joined that bare (possibly relative) value
-# against repo_root by hand and could resolve the override log to the wrong
-# place; the fixed code validates a `--path-format=absolute` value instead
-# and gets the real common dir regardless of what the bare call would have
-# said. This does not depend on the station's git actually emitting a
-# relative --git-common-dir for this shape of repo (it doesn't, on git
-# 2.55) -- it exercises the SCRIPT's own handling of that documented,
-# version-dependent case directly.
 real_git_bin=$(command -v git) || bad "cannot resolve real git for the stub"
 stub_bin=$(mktemp -d "${TMPDIR:-/tmp}/himmel-mainref-stub.XXXXXX") || bad "cannot create stub bin dir"
 cat > "$stub_bin/git" <<STUBEOF
@@ -659,12 +440,6 @@ fi
 rm -rf "$stub_bin"
 rm -f "$stub_log"
 
-# ===========================================================================
-# Installer-only cases.
-# ===========================================================================
-
-# Idempotent: a second run is a no-op (same file, same marker, still execs
-# the same check script), not a duplicate/corrupted hook.
 work=$(mk_sandbox idempotent)
 install_hook "$work" || bad "first install failed (idempotent case)"
 hook_path="$work/.git/hooks/reference-transaction"
@@ -677,7 +452,6 @@ else
     bad "installer NOT idempotent (first=$first_sum second=$second_sum)"
 fi
 
-# Refuses to overwrite a foreign (non-Himmel) reference-transaction hook.
 work=$(mk_sandbox foreign)
 mkdir -p "$work/.git/hooks"
 printf '#!/usr/bin/env bash\n# some other tool'"'"'s hook, not ours\nexit 0\n' > "$work/.git/hooks/reference-transaction"
@@ -692,7 +466,6 @@ else
     bad "installer clobbered a foreign hook (rc=$foreign_rc)"
 fi
 
-# Installs into the COMMON dir, shared by a linked worktree.
 work=$(mk_sandbox commondir)
 install_hook "$work" || bad "installer failed for commondir sandbox"
 git -C "$work" worktree add -q -b feat/from-worktree "$BASE/commondir-wt" >/dev/null 2>&1
@@ -707,21 +480,6 @@ else
     bad "linked worktree does not see the installed hook (common_dir=$common_dir_from_wt)"
 fi
 
-# ---------------------------------------------------------------------------
-# The installer's shim FAILS OPEN if its configured target stops resolving
-# (the checkout that ran the installer got moved, renamed, or pruned) --
-# exercised for real, HERMETICALLY: install normally (so the shim is the
-# REAL installer's own static output, not a hand-duplicated copy that could
-# drift from it), then retarget by overwriting ONLY this sandbox's OWN
-# `git config --local himmel-main-ref.target` (the shim is now
-# 100% static and reads the target from git config at run time -- nothing
-# in the FILE needs editing at all any more). Nothing outside $BASE is
-# touched -- in particular this suite's OWN tracked check-main-ref-
-# transaction.sh is never moved, unlike an earlier version of this case (a
-# prior CR round: mutating a tracked file mid-run is a hermeticity
-# violation this repo has a structural guard for elsewhere,
-# scripts/himmelctl/test/test-suite-hermeticity.sh).
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox failopen)
 install_hook "$work" || bad "installer failed for fail-open sandbox"
 missing_target="$work/.git/himmel-test-nonexistent-check-script.sh"
@@ -744,21 +502,6 @@ else
     bad "fail-open case: could not retarget the sandbox's own git config"
 fi
 
-# ---------------------------------------------------------------------------
-# A READABLE DIRECTORY at the configured target must ALSO
-# fail OPEN, not fail-CLOSED. `[ -r DIR ]` is true for a readable directory,
-# so a bare readability check (this shim's shape before this round) let a
-# directory reach `exec bash "$target"` -- bash fails to exec a directory,
-# so the hook would fail-CLOSED instead of the documented fail-open: EVERY
-# ref update in the repo refused (fetch, every commit, every branch),
-# recoverable only by deleting an untracked file under .git/hooks/ that no
-# `git diff` ever shows. There is no realistic route by which the
-# installer-set target becomes a directory -- but the impact (a silent,
-# near-undiagnosable brick) outweighs the negligible probability, so this
-# is tested the same way the missing-target case above is: install for
-# real, then retarget this sandbox's OWN git config at a directory,
-# hermetically, same as above.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox failopendir)
 install_hook "$work" || bad "installer failed for fail-open-directory sandbox"
 dir_target="$work/.git/himmel-test-target-is-a-directory"
@@ -782,28 +525,6 @@ else
     bad "fail-open-directory case: could not retarget the sandbox's own git config"
 fi
 
-# ---------------------------------------------------------------------------
-# git < 2.31 does NOT fail on an unsupported --path-format
-# -- it ECHOES the option as output and still exits 0, returning a
-# garbled/relative value (proven directly on this station, git 2.55: `git
-# rev-parse --totally-unknown-option --git-path hooks` echoes the unknown
-# option, then prints a relative path, rc=0). A first fix pass assumed the
-# call would FAIL and left the resolved value untrusted-but-unvalidated;
-# this reproduces the real mechanism (not a fabricated hard failure) with
-# a `git` shim that strips --path-format=absolute out of argv, echoes it
-# back, then execs real git with the rest -- exactly what git itself does.
-# Both this installer's exit code AND the QUALITY of its diagnosis matter
-# here: on this station, the pre-fix installer happens to still exit
-# non-zero in this exact scenario (GNU dirname's own option parser chokes
-# on a value that starts with `-`, an ACCIDENT of this station's coreutils,
-# not a deliberate check) -- but its error is a raw, uninterpretable
-# `dirname: unrecognized option` splat that never mentions git versions at
-# all, which is not "refuses correctly", it is "happens to crash in a way
-# that also fails". The fix must produce a genuine diagnosis (names the
-# git-version cause, points at this installer's own GIT VERSION note)
-# regardless of what any particular `dirname` implementation does with a
-# flag-shaped path.
-# ---------------------------------------------------------------------------
 real_git=$(command -v git)
 work=$(mk_sandbox pathformat230)
 fakegit_dir="$BASE/pathformat230-fake-git-bin"
@@ -837,16 +558,6 @@ else
     bad "installer did not correctly diagnose the git-2.30 echo-back shape: rc=$pf230_rc, real hook present=$([ -e "$work/.git/hooks/reference-transaction" ] && echo yes || echo no), out=$pf230_out"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-1: core.hooksPath, when set, is the ONLY place git
-# looks -- .git/hooks/ (and the common dir) are never consulted. Installing
-# there unconditionally would report success while git never invokes the
-# guard: the exact "shipped but not protecting" failure C32 exists to
-# catch, silently defeated. Proven two ways: a RELATIVE hooksPath (resolved
-# against the worktree TOP, matching check-hookspath.sh's own rule -- NOT
-# the git dir, NOT cwd) and an ABSOLUTE one, both installed into and both
-# genuinely consulted by git for a real --no-verify refusal.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox hookspath-rel)
 git -C "$work" config core.hooksPath ".githooks"
 install_hook "$work" || bad "installer failed for relative-hookspath sandbox"
@@ -888,25 +599,6 @@ else
     bad "absolute core.hooksPath: refusal did not fire (rc=$hpa_rc)"
 fi
 
-# ---------------------------------------------------------------------------
-# A checkout path used to
-# be interpolated into the generated shim -- first as a `%q`-escaped shell
-# assignment, then, when that
-# assignment was replaced with a literal comment line for check_c32 to read
-#, the comment form broke a THIRD way: an embedded
-# NEWLINE byte terminates a comment line early and injects a new line of
-# shell into the file. The fix removes the
-# question rather than patching it a third time: the path is no longer
-# interpolated into the shim file's TEXT at all -- it lives in `git config
-# --local himmel-main-ref.target`, which round-trips arbitrary bytes
-# (verified separately: `$`, backticks, `"`, AND a literal embedded newline
-# all survive a set/get round-trip byte-exact). Proven here, not assumed:
-# copy the installer + check script into a directory whose name carries
-# `$`, a backtick, AND `"` simultaneously, install FROM there (so
-# SCRIPT_DIR -- and therefore the value handed to `git config`-- genuinely
-# contains them), and confirm the guard still resolves and refuses
-# correctly, with nothing executed along the way.
-# ---------------------------------------------------------------------------
 hostile_dir="$BASE"/$'hostile$(echo pwned)`bt`"q'
 mkdir -p "$hostile_dir/scripts/hooks"
 cp "$INSTALL" "$hostile_dir/scripts/hooks/install-main-ref-transaction.sh"
@@ -935,17 +627,6 @@ else
     bad "hostile-path escaping failed: rc=$hostile_commit_rc out=$hostile_out"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-1, the specific finding: a checkout path containing
-# a literal EMBEDDED NEWLINE byte (legal on POSIX filesystems -- only NUL
-# and `/` are forbidden in a filename). This is the exact case that broke
-# the round-2 comment-line format. Same technique as the hostile-path case
-# above -- install FROM a directory whose name contains a real newline --
-# but asserted on its own, since a broken git-config round-trip for THIS
-# one byte would be silent corruption (a truncated/split value), not
-# necessarily a loud failure the hostile-path case's assertions would
-# catch.
-# ---------------------------------------------------------------------------
 if ! host_newline_paths; then
     host_skip "newline-path install: this filesystem cannot hold a newline in a directory name"
 else
@@ -979,20 +660,6 @@ else
 fi
 fi
 
-# ---------------------------------------------------------------------------
-# codex-4: `git rev-parse --git-common-dir`'s own output is
-# relative to the INVOKING DIRECTORY, not the worktree top -- the installer
-# used to join it against repo_root regardless, which computed the WRONG
-# path (one level too far up, outside the repo) whenever run from a
-# subdirectory. It reported success while installing nowhere git would ever
-# look. Fixed by asking git for the answer directly (`--path-format=
-# absolute --git-path hooks`), which is correct from any cwd. Proven
-# red/green before this case was written: the pre-fix installer run from
-# `<repo>/deep/sub` wrote to `<repo>/deep/sub/../../.git/hooks/…` (a path
-# that resolves OUTSIDE the repo, since repo_root was ALREADY the top) and
-# still printed "installed" -- `.git/hooks/reference-transaction` never
-# existed. This case exercises the exact same shape end-to-end.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox subdir)
 mkdir -p "$work/deep/sub/dir"
 subdir_rc=0
@@ -1014,17 +681,6 @@ else
     bad "subdirectory-installed shim did not refuse (rc=$subdir_commit_rc)"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-3: a RELATIVE core.hooksPath resolves against EACH
-# worktree's OWN top-level (git's own semantics, confirmed empirically --
-# see the installer's header) -- so a naive single-location install would
-# leave every OTHER linked worktree unprotected, silently breaking the
-# common-dir sharing guarantee this guard otherwise relies on. The
-# installer now covers every worktree explicitly when it detects this
-# case. Proven with THREE worktrees (the primary checkout + two linked),
-# asserting each one independently gets its OWN shim at its OWN resolved
-# location, and that each one genuinely refuses.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox multiwt)
 git -C "$work" config core.hooksPath ".githooks"
 git -C "$work" worktree add -q -b feat/multiwt-a "$BASE/multiwt-a" >/dev/null 2>&1
@@ -1039,16 +695,6 @@ for wt in "$work" "$BASE/multiwt-a" "$BASE/multiwt-b"; do
     fi
 done
 [ "$all_covered" -eq 1 ] && ok "relative core.hooksPath: installer covers the primary checkout AND both linked worktrees, each at its own resolved location"
-# Functional check from ONE of the linked worktrees (not the one that ran
-# the installer, and not itself checked out on main -- it's on
-# feat/multiwt-a) -- proves the coverage is real protection, not just files
-# on disk. `git commit` there would only test an ordinary branch commit
-# (always allowed, proves nothing about main); refs/heads/main can only be
-# checked out in ONE worktree at a time, so exercise the ref update
-# directly with `update-ref` -- reference-transaction fires for whichever
-# worktree's git PROCESS performs the update, regardless of what that
-# worktree has checked out, and `update-ref` (unlike `branch -f`/checkout)
-# has no "checked out elsewhere" guard of its own to get in the way.
 main_oid=$(git -C "$work" rev-parse main)
 tree_oid=$(git -C "$BASE/multiwt-a" rev-parse 'HEAD^{tree}')
 unpublished_oid=$(git -C "$BASE/multiwt-a" commit-tree -m "unpublished, from the linked worktree" -p "$main_oid" "$tree_oid")
@@ -1062,20 +708,6 @@ else
     bad "linked worktree feat/multiwt-a was not protected (grep_rc=$multiwt_rc main before=$main_oid after=$after_oid)"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-1: `extensions.worktreeConfig` lets a SIBLING
-# worktree override core.hooksPath independently of what the INVOKING
-# checkout's own value reads as -- "usually shared" is not "always shared".
-# This is the exact scenario the pre-round-4 installer missed: it only
-# looped over every worktree when THIS invocation's own core.hooksPath read
-# as relative, so a primary checkout with core.hooksPath UNSET (the common,
-# "shared" case) took a single-install shortcut and never discovered a
-# linked worktree's independent override. Proven here: primary UNSET,
-# linked worktree overrides via `git config --worktree` (only visible once
-# `extensions.worktreeConfig` is enabled), installer run from the PRIMARY,
-# asserting the sibling's own INDEPENDENTLY-resolved location gets the
-# shim -- not just the primary's shared common-dir location.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox worktreeconfig)
 git -C "$work" config extensions.worktreeConfig true
 git -C "$work" worktree add -q -b feat/wtconfig-override "$BASE/worktreeconfig-override" >/dev/null 2>&1
@@ -1093,20 +725,6 @@ else
     bad "extensions.worktreeConfig: primary's own shared location not covered"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-2: `git worktree list --porcelain`'s plain
-# newline-delimited output treats a worktree PATH containing a literal
-# embedded newline byte (legal on POSIX filesystems) as ending at that
-# newline -- silently truncating the entry, which then fails to resolve as
-# a real worktree and gets skipped. Fixed with `--porcelain -z`
-# (NUL-terminated fields), read via `read -r -d ''` fed by process
-# substitution. Proven with a RELATIVE core.hooksPath (so this worktree
-# gets its OWN distinct, verifiable install location derived from its full
-# path, unlike the unset/shared case where every worktree collapses onto
-# the same common-dir location regardless of whether enumeration actually
-# saw it) -- a linked worktree whose own path contains a real embedded
-# newline must still be discovered and get its own shim.
-# ---------------------------------------------------------------------------
 if ! host_newline_paths; then
     host_skip "newline-named worktree: this filesystem cannot hold a newline in a directory name"
 else
@@ -1123,22 +741,6 @@ else
 fi
 fi
 
-# ---------------------------------------------------------------------------
-# codex-2: when worktree ENUMERATION itself fails (`git
-# worktree list --porcelain -z` produces no output at all), the installer
-# falls back to installing into just the CURRENT worktree -- but it used to
-# report exit 0 whenever that single install succeeded, even though it has
-# NO IDEA whether other worktrees exist and are therefore left uncovered.
-# That is the exact "partial coverage indistinguishable from full coverage"
-# property the codex-2 fix above exists to prevent, on the
-# one path that fix did not reach. Reproduced with a REAL, non-simulated
-# enumeration failure: a `git` shim placed first on PATH that intercepts
-# ONLY `worktree list ...` (exiting 1, no output) and execs the real git
-# for everything else (`git rev-parse`, `git config`, the actual hook-file
-# write) -- so the installer's own enumeration call fails for real, on a
-# repo that DOES have a second worktree, while every other git operation
-# inside the installer behaves normally.
-# ---------------------------------------------------------------------------
 real_git=$(command -v git)
 work=$(mk_sandbox enumfail)
 git -C "$work" worktree add -q -b feat/enumfail-a "$BASE/enumfail-a" >/dev/null 2>&1
@@ -1166,27 +768,6 @@ else
     bad "enumeration failure: fallback did not install into the invoking worktree at all"
 fi
 
-# ---------------------------------------------------------------------------
-# codex-2: a PARTIAL install failure (some worktree
-# locations get the guard, one does not) used to still `exit 0` -- a caller
-# scripting against this installer's exit code could not tell "every
-# location is protected" apart from "some are, some are not". Proven with
-# THREE worktrees again, but one of the three -- $BASE/multiwt2-b's
-# resolved .githooks/ path -- pre-occupied by a plain FILE (not a
-# directory) before the installer runs, so its own `mkdir -p
-# "$(dirname "$hook_path")"` genuinely fails (not simulated: a real
-# ENOTDIR/File-exists error from the filesystem). A regular file occupying
-# a needed directory component is a DETERMINISTIC failure -- unlike a
-# permission bit (`chmod 555` does not block
-# writes for root, nor on a filesystem without POSIX permission
-# enforcement), no privilege level or filesystem mode makes `mkdir` turn
-# an existing file into a directory of the same name, so this reproduces
-# identically for every user and every POSIX-compliant filesystem this
-# suite might run on. Asserts (a) the installer's exit code is NON-zero,
-# (b) the two locations that COULD be written to genuinely got the shim
-# (no rollback of a partial success), and (c) the one that could not is
-# genuinely absent (the blocker file itself, untouched).
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox multiwt2)
 git -C "$work" config core.hooksPath ".githooks"
 git -C "$work" worktree add -q -b feat/multiwt2-a "$BASE/multiwt2-a" >/dev/null 2>&1
@@ -1215,26 +796,6 @@ else
     bad "partial worktree-install failure: $BASE/multiwt2-b/.githooks/reference-transaction exists despite the read-only directory -- the failure was not real"
 fi
 
-# ---------------------------------------------------------------------------
-# a reinstall used to `cat > hook_path` directly -- a plain
-# redirect opens the target O_TRUNC before a byte of the new content is
-# written, so a concurrent git process racing the reinstall (reference-
-# transaction fires on EVERY ref update) could observe an empty or
-# partially-written hook. Fixed by writing to a same-directory temp file and
-# `mv`-ing it over the target -- a rename within one filesystem is atomic,
-# so any reader sees either the complete old hook or the complete new one,
-# never a truncated file in between.
-#
-# Proven two ways, per the ticket's own explicit fallback: a deterministic
-# RACE is impractical to construct reliably in a shell test, so this asserts
-# the atomicity property directly instead of chasing a timing window.
-#   (a) inode evidence: truncate-in-place keeps the SAME inode; replacing
-#       the file via rename gets a NEW one.
-#   (b) writer-failure evidence: a hostile `mv` on PATH that always fails
-#       makes the FINAL rename step fail -- the previously-installed hook
-#       must be byte-identical and still executable afterwards (the write
-#       never reached it), and the installer itself must report failure.
-# ---------------------------------------------------------------------------
 atomic_inode() { stat -c '%i' "$1" 2>/dev/null || stat -f '%i' "$1" 2>/dev/null; }
 
 work=$(mk_sandbox atomic1)
@@ -1274,16 +835,6 @@ else
     bad "atomic reinstall: the previously-installed hook was NOT left intact after a failed rename (see $atomic2_log)"
 fi
 
-# ---------------------------------------------------------------------------
-# process substitution discarded `git worktree list
-# --porcelain -z`'s own exit status, so an enumeration that emits SOME
-# entries and then fails partway used to be indistinguishable from one that
-# completed -- the entries already seen install fine, so ok_count/fail_count
-# alone looked like full coverage. Reproduced with a REAL git shim (same
-# shape as the round-8 enumeration-failure case above) that prints exactly
-# ONE worktree entry and then exits non-zero, on a repo that has a SECOND,
-# real worktree the installer never gets a chance to see.
-# ---------------------------------------------------------------------------
 work=$(mk_sandbox partialenum)
 git -C "$work" worktree add -q -b feat/partialenum-a "$BASE/partialenum-a" >/dev/null 2>&1
 partial_fake_git_bin="$BASE/partialenum-fake-git-bin"

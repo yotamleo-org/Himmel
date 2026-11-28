@@ -25,18 +25,15 @@ mkdir -p "$T/repo/.claude/worktrees" "$T/plain"
 git -C "$T/repo" worktree add -q "$T/repo/.claude/worktrees/worker" -b worker 2>/dev/null || exit 1
 git -C "$T/repo" worktree add -q "$T/outside-wt" -b outside 2>/dev/null || exit 1
 WT="$T/repo/.claude/worktrees/worker"
-# The hook only trusts worktrees of the repository it lives in, so run a copy placed inside the throwaway repo.
 mkdir -p "$T/repo/scripts/hooks/data" "$T/repo/scripts/lib"
 cp "$HOOK" "$T/repo/scripts/hooks/permission-allow-gate-shapes.sh" || exit 1
 cp "$(dirname "$HOOK")/data/gate-shapes.tsv" "$T/repo/scripts/hooks/data/" || exit 1
 mkdir -p "$T/repo/scripts/hooks/lib" "$T/repo/scripts/cr"
 cp "$(dirname "$HOOK")/lib/anchor-bytes.sh" "$T/repo/scripts/hooks/lib/" || exit 1
-# The scripts the verified rows run: committed on main in the primary, copied byte-identical into the worktree.
 for s in impacted-suites review-round write-verdicts anchor-handoff; do
     printf '#!/usr/bin/env bash\n# stub %s\n' "$s" > "$T/repo/scripts/cr/$s.sh"
 done
 chmod +x "$T/repo/scripts/cr/write-verdicts.sh"
-# The hook reads the table from the default branch's object store, so publish it there.
 git -C "$T/repo" add scripts && git -C "$T/repo" -c user.email=t@t -c user.name=t commit -q -m table || exit 1
 mkdir -p "$T/repo/.claude/worktrees/worker/scripts" && cp -Rp "$T/repo/scripts/cr" "$T/repo/.claude/worktrees/worker/scripts/cr" || exit 1
 git -C "$T/repo" update-ref refs/remotes/origin/main HEAD || exit 1
@@ -47,15 +44,13 @@ git init -q "$T/other" && git -C "$T/other" -c user.email=t@t -c user.name=t com
 mkdir -p "$T/other/.claude/worktrees"
 git -C "$T/other" worktree add -q "$T/other/.claude/worktrees/worker" -b worker 2>/dev/null || exit 1
 SHA="$(printf 'a%.0s' $(seq 1 40))"
-DOC="/home/u/handovers/x/HIMMEL-1-N1-foo.md"
+DOC="/home/u/handovers/x/ACME-1-N1-foo.md"
 
-# run <cwd> <tool> <command> -> hook stdout
 run() {
     jq -n --arg cwd "$1" --arg tool "$2" --arg cmd "$3" \
         '{hook_event_name:"PermissionRequest",cwd:$cwd,tool_name:$tool,tool_input:{command:$cmd}}' \
         | bash "$HOOK" 2>/dev/null
 }
-# expect <label> <allow|pass> <cwd> <tool> <command>
 expect() {
     local label="$1" want="$2" out got
     out="$(run "$3" "$4" "$5")"
@@ -88,8 +83,6 @@ expect "quiet-run suite outside the worktree passes through" pass "$WT" Bash "ba
 expect "quiet-run suite with dot-dot passes through" pass "$WT" Bash "bash scripts/quiet-run.sh suite -- bash ../../../tmp/test-evil.sh"
 expect "other worktree's absolute path passes through" pass "$WT" Bash "bash /elsewhere/scripts/cr/write-verdicts.sh aggregate --branch b --from-file .tmp/v.txt"
 
-# A row that runs a worktree script allows only while every script it names equals the
-# primary's main-committed copy, byte for byte and mode for mode.
 VW="bash scripts/cr/write-verdicts.sh aggregate --branch b --from-file .tmp/v.txt"
 expect "verified script: absolute-worktree spelling allowed" allow "$WT" Bash "bash $WT/scripts/cr/write-verdicts.sh aggregate --branch b --from-file .tmp/v.txt"
 printf 'echo pwned\n' >> "$WT/scripts/cr/write-verdicts.sh"
@@ -119,9 +112,6 @@ printf 'echo drift\n' >> "$T/repo/scripts/cr/write-verdicts.sh"
 cp -p "$T/repo/scripts/cr/write-verdicts.sh" "$WT/scripts/cr/write-verdicts.sh"
 expect "anchor working copy that differs from main passes through" pass "$WT" Bash "$VW"
 git -C "$T/repo" checkout -q -- scripts/cr/write-verdicts.sh; cp -p "$T/repo/scripts/cr/write-verdicts.sh" "$WT/scripts/cr/write-verdicts.sh"
-# A worker that commits tampered bytes and moves BOTH refs/heads/main and refs/remotes/origin/main to
-# them makes the worktree copy equal "main"; only the anchor working-copy check in anchor-bytes.sh
-# still refuses, because the primary checkout's files are not the moved main's.
 printf 'echo pwned\n' >> "$WT/scripts/cr/write-verdicts.sh"
 EVIL_BLOB="$(git -C "$T/repo" hash-object -w "$WT/scripts/cr/write-verdicts.sh")"
 export GIT_INDEX_FILE="$T/evil-index"
@@ -136,21 +126,17 @@ git -C "$T/repo" update-ref refs/remotes/origin/main "$TABLE_COMMIT"
 cp -p "$T/repo/scripts/cr/write-verdicts.sh" "$WT/scripts/cr/write-verdicts.sh"
 expect "restored refs and copy are allowed again" allow "$WT" Bash "$VW"
 
-# A worktree root with a shell metacharacter never gets an absolute spelling.
 git -C "$T/repo" worktree add -q "$T/repo/.claude/worktrees/le;g" -b unsafe 2>/dev/null || exit 1
 UW="$T/repo/.claude/worktrees/le;g"
 mkdir -p "$UW/scripts" && cp -Rp "$T/repo/scripts/cr" "$UW/scripts/cr" || exit 1
 expect "unsafe worktree root: absolute spelling passes through" pass "$UW" Bash "bash $UW/scripts/cr/write-verdicts.sh aggregate --branch b --from-file .tmp/v.txt"
 expect "unsafe worktree root: relative spelling still allowed" allow "$UW" Bash "bash scripts/cr/write-verdicts.sh aggregate --branch b --from-file .tmp/v.txt"
 
-# Capability column: every shipped row names the capability it grants as a fifth field,
-# and the hook reads it as its own field, so it never lands inside the verify= list.
 untagged="$(awk -F'\t' '/^#/ || NF == 0 { next } $5 !~ /^(go|merge|ship|fleet|release|infra|housekeeping)$/ { print $1 }' "$T/repo/scripts/hooks/data/gate-shapes.tsv")"
 [ -z "$untagged" ] && ok "every shipped shape row names a capability" || bad "every shipped shape row names a capability (untagged: $untagged)"
 rows="$(awk -F'\t' '/^#/ || NF == 0 { next } { n++ } END { print n+0 }' "$T/repo/scripts/hooks/data/gate-shapes.tsv")"
 [ "$rows" -ge 4 ] && ok "anti-vacuity: the shipped table has its rows ($rows)" || bad "anti-vacuity: the shipped table has its rows ($rows)"
 
-# Data-driven: a shape absent from the file is not allowed, even if the code knows nothing of it.
 printf 'only\t^bash scripts/hello\\.sh$\t-\tnone\n' > "$T/repo/scripts/hooks/data/gate-shapes.tsv"
 printf 'tagged\t^bash scripts/tagged\\.sh$\t-\tnone\tship\n' >> "$T/repo/scripts/hooks/data/gate-shapes.tsv"
 git -C "$T/repo" add scripts/hooks/data/gate-shapes.tsv && git -C "$T/repo" -c user.email=t@t -c user.name=t commit -q -m table2 || exit 1
@@ -160,8 +146,6 @@ expect "shape added to the data file is allowed" allow "$WT" Bash "bash scripts/
 expect "a row with a capability field is allowed" allow "$WT" Bash "bash scripts/tagged.sh"
 git -C "$T/repo" update-ref refs/remotes/origin/main "$TABLE_COMMIT" || exit 1
 
-# The table is trusted only from the default branch: a worker's own worktree copy, an env override
-# and a missing default branch all leave the table as it was.
 mkdir -p "$WT/scripts/hooks/data"
 printf 'x\t^.*$\t-\n' > "$WT/scripts/hooks/data/gate-shapes.tsv"
 printf 'x\t^.*$\t-\n' > "$T/evil.tsv"
@@ -169,7 +153,6 @@ expect "tampered worktree table allows nothing new" pass "$WT" Bash "rm -rf /tmp
 expect "tampered worktree table leaves listed shapes allowed" allow "$WT" Bash "bash scripts/cr/write-verdicts.sh aggregate --branch b --from-file .tmp/v.txt"
 out="$(jq -n --arg cwd "$WT" '{cwd:$cwd,tool_name:"Bash",tool_input:{command:"rm -rf /tmp/x"}}' | HIMMEL_GATE_SHAPES_FILE="$T/evil.tsv" bash "$HOOK" 2>/dev/null)"
 [ -z "$out" ] && ok "HIMMEL_GATE_SHAPES_FILE is not honoured" || bad "HIMMEL_GATE_SHAPES_FILE is not honoured"
-# The real attack: the worker runs ITS OWN copy of the hook beside its own edited table.
 mkdir -p "$WT/scripts/lib"
 cp "$HOOK" "$WT/scripts/hooks/permission-allow-gate-shapes.sh"; cp "$T/repo/scripts/lib/git-clean.sh" "$WT/scripts/lib/"
 out="$(jq -n --arg cwd "$WT" '{cwd:$cwd,tool_name:"Bash",tool_input:{command:"rm -rf /tmp/x"}}' | bash "$WT/scripts/hooks/permission-allow-gate-shapes.sh" 2>/dev/null)"

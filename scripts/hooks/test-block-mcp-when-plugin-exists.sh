@@ -30,16 +30,9 @@ set -uo pipefail
 HOOK="$(cd "$(dirname "$0")" && pwd)/block-mcp-when-plugin-exists.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK"
 
-# --- Stub CLI factory ---------------------------------------------------
-# Build throwaway "jira CLI" scripts that emit a fixed verb list on
-# --list-commands. The stubs are node scripts (the hook calls them via
-# `node "$jira_cli"`), so node must be on PATH for this test — same
-# dependency the real hook has.
 TMPDIR_TEST=$(mktemp -d)
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
-# make_stub <path> <verb>...  — emits each verb on its own line for
-# --list-commands and exits 0; any other argv exits 1.
 make_stub() {
     local path="$1"; shift
     {
@@ -54,50 +47,32 @@ make_stub() {
     } > "$path"
 }
 
-# Full verb set (mirrors the real CLI today).
 STUB_FULL="$TMPDIR_TEST/cli-full.js"
 make_stub "$STUB_FULL" get create list transition transitions comment \
     attach edit move projects project-create link
 
-# Reduced verb set: 'link' and 'create' REMOVED — proves removing a verb
-# from the introspected list removes the corresponding MCP method from the
-# blocked-set with NO hook edit.
 STUB_REDUCED="$TMPDIR_TEST/cli-reduced.js"
 make_stub "$STUB_REDUCED" get list transition comment edit projects
 
-# A stub that ERRORS (exits non-zero) on --list-commands — introspection
-# failure → fail open.
 STUB_ERR="$TMPDIR_TEST/cli-err.js"
 {
     echo '#!/usr/bin/env node'
     echo 'process.exit(3);'
 } > "$STUB_ERR"
 
-# A stub that emits NOTHING on --list-commands but exits 0 — empty output
-# → fail open.
 STUB_EMPTY="$TMPDIR_TEST/cli-empty.js"
 {
     echo '#!/usr/bin/env node'
     echo 'process.exit(0);'
 } > "$STUB_EMPTY"
 
-# Only 'transitions' (NOT 'transition') present — substring guard fixture.
 STUB_TRANS_ONLY="$TMPDIR_TEST/cli-transitions-only.js"
 make_stub "$STUB_TRANS_ONLY" get transitions
 
-# confluence stubs, same shape as the jira ones above, so the
-# confluence cases below never depend on the real (untracked, worktree-
-# absent) scripts/jira/dist/confluence.js. Verb strings have internal
-# spaces ("page get"); make_stub already handles that — each "$@" element
-# is one verb line, quoting keeps the space intact.
 CONFLUENCE_STUB_FULL="$TMPDIR_TEST/confluence-full.js"
 make_stub "$CONFLUENCE_STUB_FULL" "page get" "page create" "page update" \
     search spaces comments comment
 
-# Reduced confluence verb set: 'page get' and 'search' REMOVED — proves
-# removing a verb from the introspected confluence list removes the
-# corresponding MCP method from the blocked-set with NO hook edit (the same
-# anti-vacuous property STUB_REDUCED proves for jira).
 CONFLUENCE_STUB_REDUCED="$TMPDIR_TEST/confluence-reduced.js"
 make_stub "$CONFLUENCE_STUB_REDUCED" "page create" "page update" spaces \
     comments comment
@@ -125,7 +100,6 @@ assert_rc() {
     fi
 }
 
-# Assert the rendered stderr block contains the expected plugin command.
 assert_stderr_contains() {
     local label="$1" input="$2" needle="$3"
     local jira_cli="${4:-$STUB_FULL}"
@@ -146,7 +120,6 @@ assert_stderr_contains() {
 
 FAILED=0
 
-# --- Blocked tools (mapped verb present in FULL introspected set) ---
 for tool in getJiraIssue searchJiraIssuesUsingJql createJiraIssue \
             editJiraIssue addCommentToJiraIssue getTransitionsForJiraIssue \
             transitionJiraIssue getVisibleJiraProjects createIssueLink; do
@@ -154,19 +127,13 @@ for tool in getJiraIssue searchJiraIssuesUsingJql createJiraIssue \
     assert_rc "block $tool (verb present)" 2 "$rc"
 done
 
-# --- Autogeneration property: REMOVE verbs from the fixture, blocked-set
-# shrinks with NO hook edit. With 'link'+'create' gone, createIssueLink
-# and createJiraIssue must now be ALLOWED; the rest still blocked. ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__createIssueLink","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block createIssueLink when 'link' verb absent (Jira CLI-only: unsupported)" 2 "$rc"
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__createJiraIssue","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block createJiraIssue when 'create' verb absent (Jira CLI-only: unsupported)" 2 "$rc"
-# Still-present verbs stay blocked under the reduced fixture.
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block getJiraIssue when 'get' verb still present" 2 "$rc"
 
-# --- 'transition' verb maps from TWO MCP methods; both gated on one verb.
-# Under reduced fixture (transition present) both still block. ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__transitionJiraIssue","tool_input":{}}' "$STUB_REDUCED")
 assert_rc "block transitionJiraIssue (transition present)" 2 "$rc"
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getTransitionsForJiraIssue","tool_input":{}}' "$STUB_REDUCED")
@@ -175,13 +142,9 @@ assert_stderr_contains "getTransitionsForJiraIssue names the transitions read ve
     '{"tool_name":"mcp__plugin_atlassian_atlassian__getTransitionsForJiraIssue","tool_input":{}}' \
     'jira/dist/index.js transitions HIMMEL-N' "$STUB_TRANS_ONLY"
 
-# --- Substring guard: a fixture verb 'transitions' must NOT make the
-# 'transition'-mapped methods block on its own. Only 'transitions'
-# present (no 'transition') → transitionJiraIssue ALLOWED. ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__transitionJiraIssue","tool_input":{}}' "$STUB_TRANS_ONLY")
 assert_rc "block transitionJiraIssue when only 'transitions' present (no substring match: unsupported)" 2 "$rc"
 
-# --- Stderr quality: each refusal must include the plugin verb ---
 assert_stderr_contains "stderr names 'get' verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' \
     'jira/dist/index.js get'
@@ -195,7 +158,6 @@ assert_stderr_contains "stderr names 'link' verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__createIssueLink","tool_input":{}}' \
     'jira/dist/index.js link'
 
-# --- Allowed Atlassian tools (no verb in the map → no plugin equivalent) ---
 for tool in getIssueLinkTypes atlassianUserInfo \
             getAccessibleAtlassianResources fetch search; do
     rc=$(run_case "{\"tool_name\":\"mcp__plugin_atlassian_atlassian__${tool}\",\"tool_input\":{}}")
@@ -208,15 +170,6 @@ for tool in lookupJiraAccountId getJiraIssueTypeMetaWithFields \
     assert_rc "block $tool (Jira-named, no CLI verb: unsupported)" 2 "$rc"
 done
 
-# --- Confluence: blocked tools (mapped verb present in FULL introspected
-# confluence set). These five WERE in the "allow" loop above;
-# the confluence plugin has an equivalent for each, so the hook correctly
-# blocking them is the current, correct "prefer plugin over MCP" routing —
-# the old "allow" expectation was stale. Driven via CONFLUENCE_STUB_FULL
-# (run_case's default), so the verdict never depends on whether the real
-# scripts/jira/dist/confluence.js build artifact happens to exist. All seven
-# mapped methods are asserted so a regression in any verb-to-method binding
-# fails the suite. ---
 for tool in getConfluencePage createConfluencePage updateConfluencePage \
             getConfluenceSpaces searchConfluenceUsingCql \
             getConfluencePageFooterComments createConfluenceFooterComment; do
@@ -224,12 +177,6 @@ for tool in getConfluencePage createConfluencePage updateConfluencePage \
     assert_rc "block $tool (confluence verb present)" 2 "$rc"
 done
 
-# --- Confluence autogeneration property: REMOVE verbs from the confluence
-# fixture, blocked-set shrinks with NO hook edit. With 'page get' and
-# 'search' gone, getConfluencePage and searchConfluenceUsingCql must now be
-# ALLOWED; still-present verbs stay blocked. This is the anti-vacuous guard:
-# without CONFLUENCE_CLI actually driving the confluence introspection, a
-# regression to fail-open here would still read green. ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' "$STUB_FULL" "" "$CONFLUENCE_STUB_REDUCED")
 assert_rc "allow getConfluencePage when 'page get' verb absent" 0 "$rc"
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__searchConfluenceUsingCql","tool_input":{}}' "$STUB_FULL" "" "$CONFLUENCE_STUB_REDUCED")
@@ -239,8 +186,6 @@ assert_rc "block createConfluencePage when 'page create' verb still present" 2 "
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluenceSpaces","tool_input":{}}' "$STUB_FULL" "" "$CONFLUENCE_STUB_REDUCED")
 assert_rc "block getConfluenceSpaces when 'spaces' verb still present" 2 "$rc"
 
-# --- Confluence stderr quality: each refusal must name the confluence CLI
-# invocation, mirroring the jira assert_stderr_contains cases above. ---
 assert_stderr_contains "stderr names confluence 'page get' verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__getConfluencePage","tool_input":{}}' \
     'confluence.js page get' "$STUB_FULL" "$CONFLUENCE_STUB_FULL"
@@ -248,17 +193,13 @@ assert_stderr_contains "stderr names confluence 'search' verb" \
     '{"tool_name":"mcp__plugin_atlassian_atlassian__searchConfluenceUsingCql","tool_input":{}}' \
     'confluence.js search' "$STUB_FULL" "$CONFLUENCE_STUB_FULL"
 
-# CLI errors (non-zero exit) → must NOT block a mapped method.
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$STUB_ERR")
 assert_rc "fail-closed: introspection error denies getJiraIssue (Jira CLI-only)" 2 "$rc"
-# CLI emits empty output → must NOT block.
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$STUB_EMPTY")
 assert_rc "fail-closed: empty introspection denies getJiraIssue (Jira CLI-only)" 2 "$rc"
-# CLI file missing entirely → must NOT block.
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$TMPDIR_TEST/does-not-exist.js")
 assert_rc "fail-closed: missing CLI file denies getJiraIssue (Jira CLI-only)" 2 "$rc"
 
-# --- Non-Atlassian MCP tools — pass through (never even introspect) ---
 for tool in mcp__obsidian-vault__obsidian_get_file_contents \
             mcp__plugin_qmd_qmd__query \
             mcp__plugin_context7_context7__query-docs \
@@ -267,50 +208,32 @@ for tool in mcp__obsidian-vault__obsidian_get_file_contents \
     assert_rc "passthrough $tool" 0 "$rc"
 done
 
-# --- Non-MCP tools (Bash, Edit, Read, etc.) — pass through ---
 for tool in Bash Edit Write Read Grep PowerShell; do
     rc=$(run_case "{\"tool_name\":\"${tool}\",\"tool_input\":{}}")
     assert_rc "passthrough $tool" 0 "$rc"
 done
 
-# --- Bypass env var (honoured before introspection) ---
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' "$STUB_FULL" 'MCP_JIRA_OK=1')
 assert_rc "bypass MCP_JIRA_OK=1" 0 "$rc"
 
-# Bypass must produce ZERO stderr — operator should not see a misleading
-# "considered blocking" message when the call will actually succeed.
 stderr_bytes=$(printf '%s' '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue","tool_input":{}}' | env "JIRA_CLI=$STUB_FULL" MCP_JIRA_OK=1 bash "$HOOK" 2>&1 >/dev/null | wc -c | tr -d ' ')
 assert_rc "bypass silent stderr" 0 "$stderr_bytes"
 
-# --- Edge cases ---
-# Missing tool_name → allow silently
 rc=$(run_case '{"tool_input":{}}')
 assert_rc "missing tool_name" 0 "$rc"
 
-# Empty input → allow silently
 rc=$(run_case '')
 assert_rc "empty input" 0 "$rc"
 
-# Garbage JSON → BLOCK (fail-closed; jq parse error on an Atlassian MCP
-# call routed here by the matcher should refuse rather than silently
-# allow a malformed/adversarial input through). This stays fail-CLOSED
-# even though CLI introspection is fail-open.
 rc=$(run_case 'not json at all')
 assert_rc "garbage JSON fail-closed" 2 "$rc"
 
-# tool_name with trailing CR → BLOCK (whitespace strip prevents the
-# exact-match lookup from being bypassed by an attacker-controlled name
-# like "...getJiraIssue\r").
 rc=$(run_case "$(printf '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue\\r","tool_input":{}}')")
 assert_rc "trailing CR in tool_name still blocks" 2 "$rc"
 
-# tool_name with trailing space → BLOCK
 rc=$(run_case '{"tool_name":"mcp__plugin_atlassian_atlassian__getJiraIssue ","tool_input":{}}')
 assert_rc "trailing space in tool_name still blocks" 2 "$rc"
 
-# tool_name as a non-string (number) → ALLOW (select(type=="string")
-# rejects, then empty-string guard exits 0). The matcher should prevent
-# this case in practice, but verify defense-in-depth.
 rc=$(run_case '{"tool_name":42,"tool_input":{}}')
 assert_rc "non-string tool_name allows" 0 "$rc"
 

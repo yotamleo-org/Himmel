@@ -48,6 +48,7 @@ LOADER="$REPO_ROOT/scripts/lib/load-dotenv.sh"
 MODE_LIB="$REPO_ROOT/scripts/lib/project-mode.sh"
 CONFIG="$REPO_ROOT/.pre-commit-config.yaml"
 ENV_EXAMPLE="$REPO_ROOT/.env.example"
+KEY_PFX=$(sed -n 's/^JIRA_PROJECT_KEY=\([A-Z][A-Z]*\).*/\1/p' "$ENV_EXAMPLE" | sed -n 1p)
 
 PASS=0
 FAIL=0
@@ -71,19 +72,10 @@ done
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/cr-commit-msg.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$tmp_raw"); else TMP_ROOT="$tmp_raw"; fi
 
-# Neutralise the developer's global/system git config for every git process this
-# suite spawns — pre-commit included. himmel's own machines set a global
-# `core.hooksPath`, and `pre-commit install` refuses outright when one is in
-# effect ("Cowardly refusing to install hooks with `core.hooksPath` set"), so
-# without this the suite could never reach the behaviour it is testing. Empty
-# files, not /dev/null: git must be able to stat them.
 : > "$TMP_ROOT/gitconfig-empty"
 export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig-empty"
 export GIT_CONFIG_SYSTEM="$TMP_ROOT/gitconfig-empty"
 
-# The production entry, verbatim. Extract from `- id: conventional-commit-msg`
-# up to (not including) the next sibling `- id:` at the same indentation, so the
-# fixture's wiring IS the repo's wiring rather than a hand-copied restatement.
 extract_entry() {
     awk '
         /^      - id: conventional-commit-msg$/ { grab = 1; print; next }
@@ -98,13 +90,6 @@ if [ -z "$ENTRY" ]; then
     exit 1
 fi
 
-# build_repo <env-source> — fixture repo with the hook, the loader, the extracted
-# entry, and an installed commit-msg shim. <env-source> is `example` (a copy of
-# the repo's CURRENTLY SHIPPED .env.example, the adopter shape), `legacy-example`
-# (a pinned literal of the PRE-FIX .env.example JIRA_PROJECT_KEY line — carries
-# an inline comment no matter what .env.example ships today; this is what
-# exercises the loader's comment-stripping), or `plain` (a minimal .env).
-# Sets global REPO.
 build_repo() {
     local env_source="$1"
     REPO="$TMP_ROOT/repo"
@@ -125,9 +110,6 @@ build_repo() {
     } > "$REPO/.pre-commit-config.yaml"
     case "$env_source" in
         example)        cp "$ENV_EXAMPLE" "$REPO/.env" ;;
-        # The exact historical .env.example:64 content — pinned
-        # here as a literal so this arm keeps exercising comment-stripping
-        # regardless of what .env.example ships today. Wide gutter is deliberate.
         legacy-example) printf 'JIRA_PROJECT_KEY=HIMMEL                            # default project for jira ops\n' > "$REPO/.env" ;;
         plain)          printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$REPO/.env" ;;
         *) echo "FAIL: unknown env source $env_source" >&2; exit 1 ;;
@@ -141,9 +123,6 @@ build_repo() {
         || { echo "FAIL: pre-commit did not write .git/hooks/commit-msg" >&2; exit 1; }
 }
 
-# try_commit <message> — stage a fresh change and commit it. Echoes the combined
-# output; returns git's exit status. HEAD movement is asserted separately, so a
-# hook that rejects but leaves the commit standing cannot read as a pass.
 try_commit() {
     local message="$1"
     printf '%s\n' "$RANDOM-$(date +%s)" >> "$REPO/payload.txt"
@@ -153,7 +132,6 @@ try_commit() {
 
 head_sha() { git -C "$REPO" rev-parse --verify -q HEAD 2>/dev/null || echo "<none>"; }
 
-# expect_rejected <label> <message> [needle]
 expect_rejected() {
     local label="$1" message="$2" needle="${3:-}"
     local before after out rc=0
@@ -179,7 +157,6 @@ expect_rejected() {
     pass "$label"
 }
 
-# expect_committed <label> <message>
 expect_committed() {
     local label="$1" message="$2"
     local before after out rc=0
@@ -221,48 +198,34 @@ fi
 
 echo "== real pre-commit commit-msg path, the CURRENTLY SHIPPED .env.example =="
 build_repo example
-# Seed a first commit so HEAD exists; the gate applies to it too, so it must be
-# a message the post-fix gate accepts. This proves .env.example as it ships
-# TODAY works end to end through the real hook — whatever it does or doesn't
-# carry as an inline comment is not this arm's concern (see legacy-example below).
-expect_committed "seed commit passes the installed gate" "chore: [HIMMEL-2461] seed"
+expect_committed "seed commit passes the installed gate" "chore: [${KEY_PFX}-2461] seed"
 
-# The decisive negative control: not even a
-# conventional commit. This committed rc=0 before the wiring fix.
 expect_rejected "a non-conventional message is REJECTED through the real hook" \
     "zzzz totally invalid message" "COMMIT REJECTED"
 expect_rejected "a conventional message with no ticket is REJECTED through the real hook" \
     "chore: no ticket id here" "COMMIT REJECTED"
 
 echo "== real pre-commit commit-msg path, legacy comment-bearing .env (2461+2462 coupling) =="
-# codex-1: this arm is PINNED to the pre-fix .env.example content (see
-# legacy-example in build_repo) rather than to whatever .env.example ships
-# today, precisely so a future edit to .env.example cannot silently disarm it
-# the way moving the inline comment off JIRA_PROJECT_KEY did here.
 build_repo legacy-example
-expect_committed "seed commit passes with a comment-bearing .env" "chore: [HIMMEL-2461] seed"
-# Loader coupling: this .env carries JIRA_PROJECT_KEY with a trailing
-# inline comment. With the loader fix reverted the pattern in force becomes
-# `HIMMEL   # default project for jira ops-[0-9]+` and this REJECTS with that
-# garbage pattern printed verbatim — which is why 2461 and 2462 ship together.
+expect_committed "seed commit passes with a comment-bearing .env" "chore: [${KEY_PFX}-2461] seed"
 expect_committed "a correct message COMMITS with a comment-bearing .env (2461+2462 coupling)" \
-    "chore: [HIMMEL-2461] coupled"
+    "chore: [${KEY_PFX}-2461] coupled"
 
 echo "== real pre-commit commit-msg path, minimal .env =="
 build_repo plain
-expect_committed "seed commit passes with a comment-free .env" "chore: [HIMMEL-2461] seed"
+expect_committed "seed commit passes with a comment-free .env" "chore: [${KEY_PFX}-2461] seed"
 expect_rejected "a non-conventional message is REJECTED with a comment-free .env" \
     "zzzz totally invalid message" "COMMIT REJECTED"
 
 echo "== a trailer no gate accepts is refused through the real wiring =="
 build_repo plain
-expect_committed "seed commit passes before the trailer rows" "chore: [HIMMEL-2461] seed"
+expect_committed "seed commit passes before the trailer rows" "chore: [${KEY_PFX}-2461] seed"
 expect_rejected "a bad Security reviewed token is REFUSED through the real hook" \
-    "chore: [HIMMEL-2461] bad token
+    "chore: [${KEY_PFX}-2461] bad token
 
 Security reviewed: outbound write is one PR comment" "COMMIT REJECTED: 'Security reviewed:'"
 good_before=$(head_sha)
-good_out=$(try_commit "chore: [HIMMEL-2461] good token
+good_out=$(try_commit "chore: [${KEY_PFX}-2461] good token
 
 Platforms tested: linux
 Security reviewed: ad-hoc — reason") && good_rc=0 || good_rc=$?
@@ -277,10 +240,6 @@ else
 fi
 
 echo "== fail-closed when the hook is handed no message =="
-# The wiring defect's signature: an empty "$1". Silence + rc=0 here is exactly
-# what let the gate certify every commit for months, so it must be loud and
-# non-zero. Run outside any git worktree so the COMMIT_EDITMSG fallback is
-# genuinely absent.
 NOGIT="$TMP_ROOT/nogit"
 mkdir -p "$NOGIT"
 no_msg_rc=0
@@ -290,7 +249,7 @@ case "$no_msg_out" in *"COMMIT REJECTED"*) no_msg_hit=1 ;; esac
 if [ "$no_msg_rc" -ne 0 ] && [ "$no_msg_hit" -eq 1 ]; then
     pass "empty \$1 with no COMMIT_EDITMSG fallback fails closed and names the wiring"
 else
-    fail "empty \$1 fails open (rc=$no_msg_rc) — the HIMMEL-2461 signature"
+    fail "empty \$1 fails open (rc=$no_msg_rc) — the signature"
 fi
 
 missing_rc=0
@@ -303,10 +262,6 @@ else
     fail "a \$1 naming a missing file fails open (rc=$missing_rc)"
 fi
 
-# codex-1: `-r` is true for a readable DIRECTORY, so a `$1` that
-# resolves to one used to sail past the old guard into `cat`, which fails to
-# stderr and leaves COMMIT_MSG empty — the empty-message path then exits 0,
-# recreating the vacuous gate. The guard must require a REGULAR FILE.
 DIR_AS_MSG="$TMP_ROOT/a-directory-not-a-file"
 mkdir -p "$DIR_AS_MSG"
 dir_rc=0
@@ -320,14 +275,6 @@ else
 fi
 
 echo "== the COMMIT_EDITMSG fallback RECOVERS an ordinary commit, not just fails closed =="
-# The two sections above only prove the guard FIRES on malformed input — a
-# guard with only must-fail arms is exactly the shape that bricks a machine.
-# This proves the fallback path also RECOVERS a real `git commit`: install a
-# raw commit-msg shim that calls the hook with NO argument at all (mimicking
-# any wiring, not just pre-commit, that drops $1), so the hook can only reach
-# a verdict via `git rev-parse --git-path COMMIT_EDITMSG`. The negative arm
-# (an invalid message still rejects through the same shim) is what makes the
-# positive arm mean something — a hook that always exits 0 would pass alone.
 NOARG_REPO="$TMP_ROOT/noarg-repo"
 rm -rf "$NOARG_REPO"
 git init -q -b main "$NOARG_REPO"
@@ -335,14 +282,6 @@ git -C "$NOARG_REPO" config user.email t@t
 git -C "$NOARG_REPO" config user.name t
 git -C "$NOARG_REPO" config commit.gpgsign false
 printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$NOARG_REPO/.env"
-# A template-free `git init` (this suite pins init.templateDir to an empty
-# directory via scripts/lib/git-test-env.sh, and run-shell-tests.sh pins the
-# same for every suite it spawns) creates NO .git/hooks/ directory at all —
-# only the template's own hooks/ subdir would seed one. Without this mkdir the
-# printf below silently fails ("No such file or directory"), the shim is never
-# installed, and the negative arm two lines down then passes VACUOUSLY (git
-# commit succeeds because no hook exists to reject it) — exactly the failure
-# this suite exists to catch, just relocated into its own fixture.
 mkdir -p "$NOARG_REPO/.git/hooks"
 {
     printf '#!/usr/bin/env bash\n'
@@ -353,24 +292,21 @@ chmod +x "$NOARG_REPO/.git/hooks/commit-msg"
     || { echo "FAIL: no-argument shim not installed at $NOARG_REPO/.git/hooks/commit-msg" >&2; FAIL=$((FAIL+1)); }
 REPO="$NOARG_REPO"
 expect_committed "no-argument shim: COMMIT_EDITMSG fallback recovers a real commit" \
-    "chore: [HIMMEL-2461] fallback"
+    "chore: [${KEY_PFX}-2461] fallback"
 expect_rejected "no-argument shim: an invalid message still REJECTS through the fallback" \
     "zzzz totally invalid message" "COMMIT REJECTED"
 
 echo "== a real merge commit still commits through the installed pre-commit shim =="
-# The merge exemption lives behind the message read (MERGE_HEAD check), so
-# this proves the fail-closed guard does not fire ahead of it and brick an
-# ordinary `git merge`.
 build_repo plain
-expect_committed "seed commit for merge fixture" "chore: [HIMMEL-2461] seed"
+expect_committed "seed commit for merge fixture" "chore: [${KEY_PFX}-2461] seed"
 git -C "$REPO" checkout -q -b feature
 printf 'feature\n' >> "$REPO/feature.txt"
 git -C "$REPO" add feature.txt
-git -C "$REPO" commit -q -m "chore: [HIMMEL-2461] feature change"
+git -C "$REPO" commit -q -m "chore: [${KEY_PFX}-2461] feature change"
 git -C "$REPO" checkout -q main
 printf 'main\n' >> "$REPO/mainline.txt"
 git -C "$REPO" add mainline.txt
-git -C "$REPO" commit -q -m "chore: [HIMMEL-2461] main change"
+git -C "$REPO" commit -q -m "chore: [${KEY_PFX}-2461] main change"
 before=$(head_sha)
 merge_out=$( cd "$REPO" && git merge --no-edit feature 2>&1 )
 merge_rc=$?

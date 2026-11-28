@@ -15,13 +15,6 @@ PROJECT="$T/project"
 mkdir -p "$PROJECT/scripts/hooks" "$PROJECT/scripts/guardrails" "$PROJECT/scripts/lib" "$T/luna"
 cp "$HOOKS_DIR/../lib/bash-ast.sh" "$HOOKS_DIR/../lib/timeout-bin.sh" "$PROJECT/scripts/lib/"
 : > "$T/luna/journal.md"
-# block-graphify-egress.sh resolves its fence relative to its OWN location
-# (${BASH_SOURCE[0]}), not $CLAUDE_PROJECT_DIR — so the hook AND lib.sh AND
-# a fake fence all have to live together under one tree for a fixture fence
-# to actually be the one reached. Copy the real hook + lib.sh (the code under
-# test) alongside a fake fence that always allows and announces itself — this
-# suite is about whether the HOOK reaches the fence at all, not what the
-# fence decides once reached (that's test-graphify-fence.sh's job).
 HOOK="$PROJECT/scripts/hooks/block-graphify-egress.sh"
 cp "$HOOKS_DIR/block-graphify-egress.sh" "$HOOK"
 cp "$HOOKS_DIR/../guardrails/lib.sh" "$PROJECT/scripts/guardrails/lib.sh"
@@ -58,10 +51,6 @@ else
     bad "direct invocation: rc=$rc out=$out"
 fi
 
-# NOTE: CMDPOS's wrapper set (guard_cmdpos_grammar) is sudo/env/cmd/
-# powershell|pwsh only -- NOT timeout (block-destructive-commands.sh never
-# wrapped timeout either; that is graphify-fence.sh's own classify_clause,
-# a separate, richer implementation, not this shared regex).
 out="$(run_hook "env FOO=1 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
     ok "an env-wrapped invocation reaches the fence"
@@ -76,11 +65,6 @@ else
     bad "sudo-wrapped invocation: rc=$rc out=$out"
 fi
 
-# Regression pin: `timeout` is not one of CMDPOS's
-# shared wrappers (block-destructive-commands.sh never covered it either),
-# so this hook rebuilds CMDPOS locally with a timeout alternative -- see its
-# own comment. The OLD naive substring match caught this case; losing it
-# would be a real regression, unlike the accepted bash -c residual below.
 out="$(run_hook "timeout 10 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
     ok "a timeout-wrapped invocation reaches the fence"
@@ -95,8 +79,6 @@ else
     bad "timeout+flags+sudo wrapped invocation: rc=$rc out=$out"
 fi
 
-# Regression pin: `command`/`exec` are transparent
-# no-argument wrappers the OLD substring match also caught.
 out="$(run_hook "command graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
     ok "a command-wrapped invocation reaches the fence"
@@ -111,28 +93,6 @@ else
     bad "exec-wrapped invocation: rc=$rc out=$out"
 fi
 
-# Regression pin: `setsid` and the repo's own quiet runner
-# (scripts/quiet-run.sh <label> -- <cmd...>) previously carried a graphify
-# invocation straight past this gate at rc=0 -- CMDPOS never listed `setsid`,
-# and nothing here understood a runner's `--` tail, so `exec bash "$FENCE"`
-# was never reached and the corpus x provider decision below (deny/allow) was
-# never even asked. This suite only pins the fence-reached/not-reached
-# boundary (see file header); the real deny verdict for these exact shapes is
-# covered against the LIVE fence in test-graphify-fence.sh's own
-# setsid/quiet-runner block. These cases are the same "reaches the fence" idiom as the sudo/env/
-# timeout/command/exec cases above -- a graphify command wrapped this way
-# must reach the fence just like those, so the real fence gets the chance to
-# deny it.
-# Every FENCE_INVOKED check in this block (and its negations)
-# uses a here-string (`grep -q ... <<< "$out"`), not `producer | grep -q`.
-# This file carries `set -uo pipefail`; under pipefail, `grep -q` exits on
-# its first match, the producer takes SIGPIPE writing the rest, and the
-# PIPELINE's status becomes the SIGPIPE failure rather than grep's match --
-# `! producer | grep -q X` can then invert on a large `$out`. `$out` here is
-# only a few lines of captured hook output, far below the here-string size
-# cap that wedges Git Bash, so the here-string is the right
-# remedy - same reasoning test-graphify-fence.sh's own grepq() helper exists
-# for.
 out="$(run_hook "setsid graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "a setsid-wrapped invocation reaches the fence"
@@ -147,8 +107,6 @@ else
     bad "quiet-run.sh-tailed invocation: rc=$rc out=$out"
 fi
 
-# The exact incident shape from the ticket: setsid + nohup + the quiet runner
-# all stacked in front of the graphify invocation.
 out="$(run_hook "setsid nohup bash scripts/quiet-run.sh lbl -- graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "the setsid+nohup+quiet-run.sh incident shape reaches the fence"
@@ -156,9 +114,6 @@ else
     bad "setsid+nohup+quiet-run.sh incident shape: rc=$rc out=$out"
 fi
 
-# Negative controls: the setsid/quiet-runner widening above must not route a
-# non-graphify command through either new path, and must not regress
-# the bare-mention exemption.
 out="$(run_hook "setsid ls -la $T" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && ! grep -q FENCE_INVOKED <<< "$out"; then
     ok "a setsid-wrapped non-graphify command does not reach the fence"
@@ -180,12 +135,6 @@ else
     bad "bare mention (grep .): rc=$rc out=$out"
 fi
 
-# CR round-1 regression [codex-1]: QUIETRUN_TAIL originally required
-# whitespace right after `.sh`, so a QUOTED script path (`bash
-# "scripts/quiet-run.sh" ...`) had the closing quote sitting there instead of
-# whitespace and matched neither prefilter - the hook exited 0 without ever
-# asking the fence (which does strip quotes and would deny). Widened to drop
-# the separator class; pin both quoting shapes here.
 out="$(run_hook "bash \"scripts/quiet-run.sh\" lbl -- graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "a double-quoted quiet-run.sh script path reaches the fence [codex-1]"
@@ -200,15 +149,6 @@ else
     bad "single-quoted quiet-run.sh script path: rc=$rc out=$out"
 fi
 
-# This hook's own QUIETRUN_TAIL prefilter does not
-# examine quote balance at all - it only asks whether a `quiet-run.sh` token
-# is followed (anywhere later) by a graphify-shaped token, so the
-# adjacent-quoted-segments label that broke the FENCE's per-quote-type parity
-# guard (`'"'"a -- b"` - see graphify-fence.sh's own comment and
-# test-graphify-fence.sh's S23 for the data-vs-operator explanation) never
-# had to defeat anything here; it already reaches the fence unmodified. Pinned
-# anyway so this exact incident shape has a standing regression test on BOTH
-# layers, not just the fence side.
 out="$(run_hook "bash scripts/quiet-run.sh '\"'\"a -- b\" -- graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "the CR-round-2 adjacent-quoted-segments label reaches the fence [codex-1 round-2]"
@@ -216,13 +156,6 @@ else
     bad "adjacent-quoted-segments label: rc=$rc out=$out"
 fi
 
-# NEGATIVE control: dropping the whitespace requirement above must not widen
-# QUIETRUN_TAIL into matching a bare MENTION of both words with no runner
-# tail at all. Here `graphify` appears BEFORE `quiet-run.sh` in the text (no
-# `--` tail follows quiet-run.sh), so this stays outside QUIETRUN_TAIL's own
-# ordered shape (quiet-run.sh, THEN later a graphify token) - asserting the
-# honest observed behaviour rather than forcing a shape the regex was never
-# asked to produce.
 out="$(run_hook "grep -n graphify scripts/quiet-run.sh" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && ! grep -q FENCE_INVOKED <<< "$out"; then
     ok "a quiet-run.sh + graphify MENTION with no runner tail does not reach the fence"
@@ -237,8 +170,6 @@ else
     bad "bare mention (echo): rc=$rc out=$out"
 fi
 
-# The command-position model re-parses a literal bash -c body, so the old
-# quoted-payload residual is closed.
 out="$(run_hook "bash -c 'graphify update $T/luna/journal.md --backend claude'" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
     ok "a bash -c wrapped invocation reaches the fence"
@@ -253,10 +184,6 @@ else
     bad "unrelated command: rc=$rc out=$out"
 fi
 
-# Regression pin: the six transparent wrappers above (command/
-# exec/builtin/nohup/time/nice) were spliced into CMDPOS as BARE literals --
-# a flag-bearing form of any of them stopped the wrapper walk at the flag
-# token and never reached EXEPFX, so the hook let it through unfenced.
 out="$(run_hook "nice -n 5 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "a nice -n 5-wrapped invocation reaches the fence"
@@ -299,8 +226,6 @@ else
     bad "exec -a name-wrapped invocation: rc=$rc out=$out"
 fi
 
-# A wrapper value quoted with a space (or built from quoted and
-# bare segments) must not hide graphify from command position.
 for w in "exec -a 'a b'" "sudo -u 'a b'" "env -C 'x y'" "nice -n '1 0'" \
          "timeout -s 'K L' 5" "time -o 'a b'" "stdbuf -o 'a b'" "sudo -u 'a b'c" \
          "sudo -u \$'a b'" "sudo -u'a b c'" "exec -a \"a b\""; do
@@ -318,11 +243,6 @@ else
     bad "quoted-value wrapper around ls: rc=$rc out=$out"
 fi
 
-# nice/time's long-option alternatives used to be bare
-# literals (--adjustment/--output/--format), so a GNU-unambiguous abbreviation
-# fell through to the generic bare-flag alternative and left the flag's VALUE
-# token where the grammar next expects the wrapped command -- a silent
-# bypass. --a[a-z-]*/--o[a-z-]*/--f[a-z-]* must still reach the fence.
 out="$(run_hook "nice --adj 5 graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "a nice --adj 5 (abbreviated --adjustment)-wrapped invocation reaches the fence"
@@ -344,8 +264,6 @@ else
     bad "time --for-wrapped invocation: rc=$rc out=$out"
 fi
 
-# stdbuf was missing from the wrapper set entirely -- a
-# routing bypass, not an abbreviation-matching gap.
 out="$(run_hook "stdbuf -oL graphify update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<< "$out"; then
     ok "a stdbuf -oL-wrapped invocation reaches the fence"
@@ -353,8 +271,6 @@ else
     bad "stdbuf -oL-wrapped invocation: rc=$rc out=$out"
 fi
 
-# Negative controls: a flag-bearing wrapper on an unrelated command must not
-# start reaching the fence just because the wrapper now consumes flags.
 out="$(run_hook "nice -n 5 ls -la $T" 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && ! grep -q FENCE_INVOKED <<< "$out"; then
     ok "a nice -n 5-wrapped non-graphify command does not reach the fence"
@@ -383,10 +299,6 @@ else
     bad "time -p echo graphify: rc=$rc out=$out"
 fi
 
-# The shared EXEPFX stops at a `)` before `{`, a stop justified by
-# the `){` anchor in guard_cmdpos_grammar's own CMDPOS. This hook rebuilds CMDPOS
-# locally, so without that anchor a program path with `){` in its directory part
-# no longer reached the fence (main reached it: rc 0 + FENCE_INVOKED).
 while IFS= read -r shape; do
     out="$(run_hook "$shape update $T/luna/journal.md --backend claude" 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ] && grep -q FENCE_INVOKED <<<"$out"; then
@@ -404,9 +316,6 @@ env FOO=1 /tmp/a){/graphify
 echo a ; /tmp/a){/graphify
 SHAPES_EOF
 
-# The command-position model (scripts/lib/bash-ast.sh) decides what reaches the
-# fence: quoted data and heredoc bodies do not, a bash -c body does, and a cd
-# never hides a graphify command.
 nl=$'\n'
 not_routed() {
     out="$(run_hook "$2" 2>&1)"; rc=$?
@@ -438,9 +347,6 @@ routed "a backslash in the word (gra\\phify) reaches the fence" "gra\\phify upda
 routed "a line continuation in the word (gra\\<newline>phify) reaches the fence" "gra\\${nl}phify update luna/journal.md --backend claude"
 not_routed "a quote-split word that is not graphify stays skipped" "ls ''$T"
 
-# An env NAME=value operand is read by the regex, not dropped: the model unwraps
-# env and never sees the value, so a position reached through env keeps the
-# regex route unless the model itself routes it.
 routed "env NAME='x; graphify ...' prog reaches the fence" "env NAME='x; graphify update $T/luna/journal.md --backend claude' prog"
 routed "env -i NAME='x; graphify ...' prog reaches the fence" "env -i NAME='x; graphify update $T/luna/journal.md --backend claude' prog"
 routed "command env NAME='x; graphify ...' prog reaches the fence" "command env NAME='x; graphify update $T/luna/journal.md --backend claude' prog"
@@ -449,8 +355,6 @@ routed "bash -c env NAME='x; graphify ...' prog reaches the fence" "bash -c \"en
 routed "env NAME=1 graphify still reaches the fence" "env NAME=1 graphify update $T/luna/journal.md --backend claude"
 not_routed "env NAME=ok prog stays skipped" "env NAME=ok prog $T/luna/graphify-notes.md"
 
-# A missing shfmt denies a command that mentions graphify, with a message naming
-# it; a command that does not mention graphify never pays for shfmt.
 NOSH="$T/no-shfmt-bin"; mkdir -p "$NOSH"
 oifs=$IFS; IFS=:
 for d in $PATH; do
@@ -467,14 +371,11 @@ if [ "$rc" -eq 2 ] && grep -q shfmt <<<"$out"; then ok "no shfmt: a graphify com
 out="$(run_hook_nosh "ls /tmp")"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "no shfmt: a command without graphify is not denied"; else bad "no shfmt ls: rc=$rc out=$out"; fi
 
-# A command model that runs past its bound denies: a stub timeout stands in for the slow model.
 # shellcheck disable=SC2016 # $1/$5 belong to the stub
 mkdir -p "$T/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) exit 124 ;; esac\nexit 0\n' >"$T/slow-model/timeout" && chmod +x "$T/slow-model/timeout"
 out="$(jq -n --arg cmd "grep -rn graphify $T/luna" '{tool_name:"Bash",tool_input:{command:$cmd}}' | XDG_STATE_HOME="$T/state" PATH="$T/slow-model:$PATH" CLAUDE_PROJECT_DIR="$PROJECT" bash "$HOOK" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'timed out' <<<"$out"; then ok "a timed-out command model denies a command that mentions graphify"; else bad "timed-out model: rc=$rc out=$out"; fi
 
-# The hook's entry timeout is 15 s and nothing bounds it from outside, so a command large enough to push the
-# model's own bound (10 s plus 1 s per KiB past 4 KiB) past that must still end in a deny inside 15 s.
 mkdir -p "$T/stuck-jq" && printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$T/stuck-jq/jq" && chmod +x "$T/stuck-jq/jq"
 # shellcheck source=../lib/timeout-bin.sh
 . "$HOOKS_DIR/../lib/timeout-bin.sh" 2>/dev/null
@@ -487,7 +388,6 @@ else
     echo "WARN large graphify command row skipped: no timeout(1)"
 fi
 
-# A fence DENY must point a worker at the wrapper that works from a worktree.
 cat > "$PROJECT/scripts/guardrails/graphify-fence.sh" <<'FENCE_EOF'
 #!/usr/bin/env bash
 echo "graphify-fence: DENY fake reason" >&2
@@ -502,7 +402,6 @@ else
     bad "denial hint: rc=$rc out=$out"
 fi
 
-# The wrapper passes for a relative target after a cd: its program is bash, not graphify, so it does not reach the fence, and the deny hint names this wrapper as the route.
 for verb in "query q journal.md" "explain journal.md"; do
     out="$(run_hook "cd $T/luna && bash scripts/graphify/worker-graph.sh $verb" 2>&1)"; rc=$?
     if [ "$rc" -eq 0 ]; then

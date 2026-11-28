@@ -25,8 +25,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# agent <subagent_type> <model> <prompt> — build an Agent payload via jq so the
-# prompt's newlines are real JSON escapes; an empty type/model is left out.
 agent() {
     jq -cn --arg t "$1" --arg m "$2" --arg p "$3" \
         '{tool_name:"Agent",tool_input:({description:"d",prompt:$p}
@@ -34,7 +32,6 @@ agent() {
           + (if $m != "" then {model:$m} else {} end))}'
 }
 
-# check <label> <block|allow> <json>
 check() {
     local label="$1" expect="$2" json="$3" rc got
     printf '%s' "$json" | bash "$HOOK" >/dev/null 2>&1
@@ -43,7 +40,6 @@ check() {
     if [ "$got" = "$expect" ]; then ok "$label"; else bad "$label - expected $expect got $got"; fi
 }
 
-# silent <label> <json> — the allow path must exit 0 and add zero stdout AND stderr.
 silent() {
     local out rc
     out="$(printf '%s' "$2" | bash "$HOOK" 2>&1)"; rc=$?
@@ -88,7 +84,6 @@ silent "model sonnet -> no output" "$(agent general-purpose sonnet 'x')"
 silent "no model -> no output" "$(agent general-purpose '' 'x')"
 
 echo "== Opus dispatch of any non-judge agent with no TIER line -> warn only (exit 0 + additionalContext) =="
-# warn <label> <json>: exit 0, additionalContext names the TIER line, and NO permissionDecision.
 warn() {
     local o rc ctx pd
     o="$(printf '%s' "$2" | bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -133,10 +128,7 @@ silent "general-purpose + opusfake -> no output" "$(agent general-purpose opusfa
 check "general-purpose + fable, no marker -> still denied" block "$(agent general-purpose fable 'x')"
 
 echo "== effort high or above with no EFFORT line -> warn only (exit 0 + additionalContext) =="
-# agent_e <subagent_type> <model> <effort> <prompt> — agent() plus an effort key.
 agent_e() { agent "$1" "$2" "$4" | jq -c --arg e "$3" '.tool_input.effort = $e'; }
-# ewarn <label> <json> [extra-needle]: exit 0, no permissionDecision,
-# additionalContext names the EFFORT line (and the extra needle when given).
 ewarn() {
     local o rc ctx pd
     o="$(printf '%s' "$2" | bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -177,10 +169,6 @@ check "judge + sonnet + effort high, no marker -> still denied" block "$(agent_e
 check "fable + effort high + ESCALATION -> allow (the reason is stated)" allow "$(agent_e general-purpose fable high "$MARK")"
 
 echo "== the helper tier table agrees with the agent frontmatter (model + effort) =="
-# table_check <doc> <agents_dir>: the `| Helper kind | Agent | Model | Effort |`
-# table in <doc> names a model and a valid effort per row; every agent it names
-# has <agents_dir>/<name>.md whose frontmatter model/effort match, and only the
-# fable row may name general-purpose; every agent definition in <agents_dir> has a row.
 table_check() {
     awk -v dir="$2" '
         function trim(s) { gsub(/[` \t]/, "", s); return s }
@@ -299,9 +287,7 @@ check "x-judge-ro + sonnet -> allow (not a judge agent)" allow "$(agent x-judge-
 check "judgement + sonnet -> allow (not a judge agent)" allow "$(agent judgement sonnet 'x')"
 check "other agent + sonnet -> allow" allow "$(agent Explore sonnet 'x')"
 
-echo "== a declared delta judge may run on Sonnet (HIMMEL-7637) =="
-# The marker is one prompt line `DELTA-JUDGE: <head sha>`; only a judge dispatch
-# on sonnet is rescued by it. The guard sees a declaration, not the delta class.
+echo "== a declared delta judge may run on Sonnet =="
 DM=$'re-judge the later push\nDELTA-JUDGE: 0123abcd'
 DM40=$'re-judge the later push\nDELTA-JUDGE: 2f3d9f2eaac380825975e21b932e576bf9d32c7b'
 check "judge + sonnet + delta marker -> allow" allow "$(agent judge sonnet "$DM")"
@@ -335,7 +321,7 @@ case "$daud" in
 esac
 silent "delta marker with nothing to override (opus, judge) -> no output" "$(agent judge opus "$DM"$'\n'"$JBL")"
 
-echo "== a refusal names the dispatch that passes (HIMMEL-9929) =="
+echo "== a refusal names the dispatch that passes =="
 deny_text() { printf '%s' "$1" | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null; }
 described() { printf '%s' "$2" | jq -c --arg d "$1" '.tool_input.description = $d'; }
 needs() {
@@ -380,7 +366,7 @@ needs "fable with no ESCALATION line -> text names the line and the dispatch tha
 
 echo "== the deny remedy passes BOTH model guards =="
 SUBGUARD="$HOOKS/guard-subagent-model.sh"
-both() { # <label> <allow|block> <json>: the verdict of the two guards in a row
+both() {
     local rc1 rc2 got
     printf '%s' "$3" | bash "$HOOK" >/dev/null 2>&1; rc1=$?
     printf '%s' "$3" | env -u SUBAGENT_MODEL_OK bash "$SUBGUARD" >/dev/null 2>&1; rc2=$?
@@ -430,7 +416,6 @@ case "$jdoc" in *"Never leave the model out of a judge call"*) ok "judge.md says
 
 echo "== JUDGE-BRIEF declared provenance: warn-only on a judge dispatch without it =="
 JB=$'rule on it\nJUDGE-BRIEF: 0123456789abcdef'
-# jbwarn <label> <json>: exit 0, NO permissionDecision, additionalContext names JUDGE-BRIEF.
 jbwarn() {
     local o rc ctx pd
     o="$(printf '%s' "$2" | bash "$HOOK" 2>/dev/null)"; rc=$?
@@ -494,8 +479,6 @@ if jq -e '(.blocked_model_patterns | type == "array" and length > 0) and (.min_r
 else
     bad "shipped policy missing, unparseable or malformed: $POLICY"
 fi
-# The hook finds its policy relative to itself, so a sandboxed copy with its own
-# policy exercises the data-driven path without a test-only env seam.
 SB="$(mktemp -d -t guard-agent-model-sb.XXXXXX)" || { echo "failed to create temporary directory" >&2; exit 1; }
 trap 'rm -rf "$TC" "$TC.chief-gp.md" "$SB"' EXIT
 mkdir -p "$SB/hooks" "$SB/guardrails"

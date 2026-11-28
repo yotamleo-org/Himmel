@@ -18,7 +18,6 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 PASS=0
 FAILED=0
 
-# run_hook <command> [env-assign...] -> hook exit code (0 when the hook is absent)
 run_hook() {
     local cmd="$1" json tool="${HOOK_TOOL:-Bash}"
     shift
@@ -43,8 +42,6 @@ assert_rc() {
     fi
 }
 
-# An absent hook allows everything (rc 0), which is the defect the DENY rows
-# reproduce; the RED run of this suite shows exactly that.
 [ -f "$HOOK" ] || echo "NOTE: $HOOK does not exist yet (RED)"
 
 run_fixture() {
@@ -63,22 +60,17 @@ run_fixture() {
 
 run_fixture "$FIX/deny.tsv" 2
 run_fixture "$FIX/allow.tsv" 0
-# The PowerShell scan has no command-word positions, so a verb named as text
-# still denies (accepted over-deny). These rows pin it.
 HOOK_TOOL=PowerShell run_fixture "$FIX/deny-powershell.tsv" 2
 
-# Bypass: INFRADESTROYOK=1 in the launching shell lets a deny row through.
 first_deny=$(head -n1 "$FIX/deny.tsv" | cut -f2)
 assert_rc "bypass INFRADESTROYOK=1" 0 "$(run_hook "$first_deny" INFRADESTROYOK=1)"
 assert_rc "bypass INFRADESTROYOK=0 still denies" 2 "$(run_hook "$first_deny" INFRADESTROYOK=0)"
 
-# Non-Bash tool and empty command are out of scope.
 if [ -f "$HOOK" ]; then
     rc=0; printf '%s' '{"tool_name":"Read","tool_input":{"file_path":"x"}}' | bash "$HOOK" >/dev/null 2>&1 || rc=$?
 else rc=0; fi
 assert_rc "non-Bash tool ignored" 0 "$rc"
 
-# A missing verbs table fails closed (security fence).
 if [ -f "$HOOK" ]; then
     tmp=$(mktemp -d) || exit 1
     if cp "$HOOK" "$tmp/block-infra-destroy.sh" && mkdir -p "$tmp/lib" && cp "$DIR"/lib/*.sh "$tmp/lib/" && [ -r "$tmp/lib/guard-unwrap.sh" ]; then
@@ -91,8 +83,6 @@ if [ -f "$HOOK" ]; then
 else rc=0; fi
 assert_rc "missing verbs table fails closed" 2 "$rc"
 
-# A malformed pattern in the verbs table refuses with exit 2 (it used to read as
-# no-match and silently disable the rule), whatever the command is.
 if [ -f "$HOOK" ]; then
     tmp=$(mktemp -d) || exit 1
     if cp "$HOOK" "$tmp/block-infra-destroy.sh" && mkdir -p "$tmp/lib" && cp "$DIR"/lib/*.sh "$tmp/lib/" && [ -r "$tmp/lib/guard-unwrap.sh" ]; then
@@ -109,16 +99,12 @@ if [ -f "$HOOK" ]; then
     rm -rf "$tmp"
 fi
 
-# jq missing from PATH fails closed.
 if [ -f "$HOOK" ]; then
     rc=0
     jq -cn --arg c "$first_deny" '{tool_name:"Bash",tool_input:{command:$c}}' | env PATH=/nonexistent "$BASH" "$HOOK" >/dev/null 2>&1 || rc=$?
     assert_rc "jq missing fails closed" 2 "$rc"
 fi
 
-# A command over 8 KiB takes the flat scan: it must finish well inside the 15 s
-# hook timeout, still deny a verb at the tail, and deny (not crawl) past the cap
-# on command words it would have to scan.
 long=$(awk 'BEGIN { for (i = 0; i < 1500; i++) printf "word%d ", i }')
 huge=$(awk 'BEGIN { for (i = 0; i < 6000; i++) printf "terraform plan x%d ", i }')
 opts=$(awk 'BEGIN { for (i = 0; i < 256; i++) printf "--request-timeout=1s " }')
@@ -130,10 +116,8 @@ assert_rc "verb past the span window denies (flat scan)" 2 "$(HOOK_TOOL=PowerShe
 edge=$(awk 'BEGIN { for (i = 0; i < 254; i++) printf "x%d ", i; printf "x254" }')
 assert_rc "exactly 256 words after a command word allowed (flat scan)" 0 "$(HOOK_TOOL=PowerShell run_hook "kubectl get $edge")"
 elapsed=$((SECONDS - t0))
-# macOS (bash 3.2) took 336s here against the 12s budget: a likely super-linear scan, far past
-# runner slowness. The rc asserts above still run; only the time assertion is skipped there.
 if [ "$(uname -s)" = Darwin ]; then # prim-ok: time assertion skipped on Darwin, see the note above
-    echo "SKIP long input time budget on Darwin (${elapsed}s): tracked in HIMMEL-7893"
+    echo "SKIP long input time budget on Darwin (${elapsed}s): tracked in"
 elif [ "$elapsed" -le 12 ]; then
     assert_rc "long input within budget (${elapsed}s)" 0 0
 else

@@ -26,8 +26,6 @@ const LAUNCHER = join(HERE, 'run-hook-with-bash.js');
 
 const norm = (value) => String(value).replace(/\\/g, '/');
 
-// A ~15 KB heredoc command timed out the chokepoint text guard's
-// 15 s window (257 logged denies, nothing ran). The window scales with payload.
 test('member window grows with payload size, is capped, and a pin disables scaling', () => {
   const saved = process.env.RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS;
   delete process.env.RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS;
@@ -145,13 +143,6 @@ test('--optional exits zero before Bash resolution when the hook is absent', () 
   assert.equal(result.status, 0, result.stderr);
 });
 
-// A DELETED guard must not silently pass in a
-// DISPATCHED WORKER. `--optional` alone exits 0 on a missing script, so a worker
-// holding Edit(<worktree>/**) + Bash(node *) could remove the guard in one
-// command and disable it for every later tool call. A worker cannot strip the
-// marker either — a tool-call child cannot edit the harness process env — so
-// under the marker a deleted hook bricks the worker, which is the correct
-// outcome for tampering.
 test('a missing guard fails closed in a dispatched worker', () => {
   const missing = join(tmpdir(), 'block-worker-write-fence.sh');
   const result = spawnSync(
@@ -166,11 +157,6 @@ test('a missing guard fails closed in a dispatched worker', () => {
   );
 });
 
-// The other half: an INTERACTIVE session whose cwd is outside a himmel checkout
-// (the luna vault) has no himmel scripts/ tree, so the hook is legitimately
-// absent. Keying on a provider env instead of worker-ness would deny every
-// Bash/PowerShell/MCP call there. The marker is absent, so it must pass — even
-// with a provider URL set.
 test('a missing guard still passes in an interactive session without the worker marker', () => {
   const missing = join(tmpdir(), 'block-worker-write-fence.sh');
   const result = spawnSync(
@@ -195,17 +181,6 @@ test('--fail-closed-when preserves the lesson-loop missing-hook refusal', () => 
   );
 });
 
-// The CALL-SITE half of this resolver's contract. A bare `bash`
-// spawned from Node/Bun/pwsh resolves through the SPAWNING process's PATH,
-// which on Windows finds C:\Windows\System32\bash.exe (the WSL launcher)
-// before Git Bash: a 600s hang or a silent wrong-shell run. The resolver above
-// only helps where it is actually called, so this scans the covered trees for
-// a spawn that still names a bare "bash".
-//
-// NOT flagged, deliberately: a bare `bash` INSIDE a fixture — a stub script's
-// own shebang, a heredoc a test writes, an expected-argv string. Those run in
-// an ALREADY-RUNNING bash and are not spawn sites; the patterns below match
-// only the interpreter argument of a spawn/exec call, or a pwsh `& bash`.
 const BASH_LINT_TREES = [
   'scripts/telegram',
   'scripts/himmelctl',
@@ -213,20 +188,7 @@ const BASH_LINT_TREES = [
   'scripts/lanes',
   'marketplace/plugins',
 ];
-// Every JS/TS module extension in one rule, per tree: a per-tree extension list
-// let a .ts under scripts/lanes (or any .cjs) introduce a bare-bash spawn the
-// scan never opened.
 const BASH_LINT_EXT = /\.(?:[cm]?js|[cm]?ts)$/;
-// The trailing boundary is quote-OR-space so a command-STRING call -- one that
-// passes the whole command line as a single quoted argument to exec/execSync --
-// is caught too, not just the argv form. "bashful" still
-// does not match. NB the scan is textual, so a covered file that merely spells
-// that shape out in PROSE trips it: reword the comment, do not exempt the file.
-// The name is matched with a trailing `[A-Za-z]*` so a local
-// WRAPPER around the spawn is caught too, not just the node built-ins. That
-// hole let scripts/himmelctl/lib/probes.js hand the bare name to its own
-// spawn wrapper at 13 call sites and still lint clean here — the literal was
-// right there, the function name simply was not one of the built-ins.
 const SPAWN_BARE_BASH = /(?:spawn|exec)[A-Za-z]*\s*\(\s*\[?\s*["'`]bash(?:["'`]|\s)/;
 
 test('no covered call site spawns a bare "bash" instead of the resolved one', () => {
@@ -237,7 +199,7 @@ test('no covered call site spawns a bare "bash" instead of the resolved one', ()
     try {
       entries = readdirSync(join(repo, rel), { recursive: true, withFileTypes: true });
     } catch (_e) {
-      continue; // a tree that does not exist in this checkout is not a finding
+      continue;
     }
     for (const entry of entries) {
       if (!entry.isFile() || !BASH_LINT_EXT.test(entry.name)) continue;
@@ -254,15 +216,8 @@ test('no covered call site spawns a bare "bash" instead of the resolved one', ()
   );
 });
 
-// ------------------------------------------------------------ chain mode
-//
-// The dispatcher contract: one node launch runs N guardrails in order, the
-// first deny short-circuits, and our stdout stays ONE JSON object or empty.
-
 const PAYLOAD = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi' } });
 
-// Fixture members. Each writes a marker file so a short-circuit is provable by
-// the ABSENCE of a later member's marker, not by output alone.
 const MEMBERS = {
   'allow.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"safe"}}'`,
   'ask.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"confirm"}}'`,
@@ -273,39 +228,18 @@ const MEMBERS = {
   'plain-stdout.sh': `printf 'just words'`,
   'exit1.sh': `printf 'broke\\n' >&2; exit 1`,
   'echo-stdin.sh': `printf 'SAW:'; cat`,
-  // Outruns the 500 ms bound the timeout test sets by 6x, so "was it killed?"
-  // is not a race — but stays short, because if the kill ever regressed this
-  // member would run to completion and the suite would pay it. The assertion
-  // still fails in that case (no kill message, wrong ordering), just cheaply.
   'hang.sh': `sleep 3`,
   'hang2.sh': `sleep 3`,
-  // Same shape as hang.sh, named like a real must-run security guard so the
-  // MUST_RUN_CHAIN_MEMBERS lookup (keyed by basename) actually fires in the
-  // fixture dir.
   'block-read-secrets.sh': `sleep 3`,
-  // The /pr-check literal guard is must-run too.
   'guard-pr-check-literal.sh': `sleep 3`,
-  // The relay write-deny fence (Guard D) is must-run too.
   'guard-relay-writes.sh': `sleep 3`,
-  // The worktree-isolation fence is must-run too.
   'block-edit-on-main.sh': `sleep 3`,
-  // The memory-index form guard is must-run too.
   'guard-memory-capture.sh': `sleep 3`,
-  // The bare-qmd-query fence is must-run too.
   'block-bare-qmd-query.sh': `sleep 3`,
-  // A must-run member that CRASHES (not a timeout) — named like
-  // a real must-run guard so MUST_RUN_CHAIN_MEMBERS fires, exits 1 the way a
-  // `set -u` abort or a failed `.` source would.
   'block-jira-compound-write.sh': `printf 'boom\\n' >&2; exit 1`,
-  // A must-run member killed by a signal (null status), not via
-  // our own timeout path.
   'block-git-stash.sh': `kill -9 "$$"`,
-  // The LEGACY PreToolUse block spelling — valid output, and not a shape the
-  // merge allowlist could carry, so it has to short-circuit.
   'deny-legacy.sh': `printf '{"decision":"block","reason":"legacy block"}'`,
-  // Past the 16 MiB member buffer, so spawnSync returns ENOBUFS.
   'flood.sh': `head -c 17000000 /dev/zero | tr '\\0' 'x'`,
-  // Advisory bodies for the --lifecycle chain.
   'adv1.sh': `printf 'ADV-ONE\\n'`,
   'adv2.sh': `printf 'ADV-TWO\\n'`,
   'adv3.sh': `printf 'ADV-THREE\\n'`,
@@ -314,7 +248,6 @@ const MEMBERS = {
 function chainFixture() {
   const dir = makeTmpDir('hook-bash-chain-');
   for (const [name, body] of Object.entries(MEMBERS)) {
-    // Every member drops a marker so "did it run?" is observable.
     writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\n${body}\n`);
     chmodSync(join(dir, name), 0o755);
   }
@@ -336,12 +269,6 @@ const runLifecycle = (dir, names, input = PAYLOAD) =>
 
 const ran = (dir, name) => existsSync(join(dir, `ran-${name}`));
 
-// A killed member leaves its `ran-*` marker (written before its body runs)
-// even when SIGKILL lands mid-write, truncating its JSON stdout — the same
-// starved-tail symptom the adjoining `ran()` assert already names, not a
-// different failure. Route the parse through that assertion (same message)
-// so retryFlaky treats it identically, instead of a raw
-// JSON.parse SyntaxError it correctly refuses to retry as unrelated.
 function parsedDecision(result, message) {
   let parsed = null;
   try {
@@ -362,24 +289,6 @@ function withChain(fn) {
   }
 }
 
-// Two chain-timeout tests race a trivial member's spawn against
-// MIN_MEMBER_TIMEOUT_MS (the 500ms floor a spent budget clamps to). That floor
-// is sized to the ~210ms per-member p95 the launcher's own comment documents —
-// "usually still finishes", not a guarantee — so a loaded box (this suite's own
-// prior chain tests, or a neighbor process) can occasionally push a bash.exe
-// spawn past 500ms with no launcher misbehaviour at all. Retrying the whole
-// attempt re-checks the SAME assertions (nothing here is loosened); it only
-// absorbs transient scheduling noise the floor was never meant to survive.
-//
-// Residual risk: a GENUINE intermittent launcher
-// regression that occasionally starves the tail would raise this exact same
-// assertion, so no message-based filter can tell it apart from spawn-latency
-// noise — that is inherent to any retry-tolerant flake fix, not something
-// this function can algorithmically close. The distinction was made ONCE,
-// out-of-band: a controlled A/B toggle of windowsHide (the commit under
-// bisection) reproduced the identical failure with the flag OFF, and every
-// failing run's stderr showed the launcher's kill/skip/clamp bounds reported
-// correctly — only the wall-clock "did it finish in time" race varied.
 function retryFlaky(fn, expectedMessages, attempts = 8) {
   const messages = Array.isArray(expectedMessages) ? expectedMessages : [expectedMessages];
   for (let i = 1; i <= attempts; i++) {
@@ -387,11 +296,6 @@ function retryFlaky(fn, expectedMessages, attempts = 8) {
       fn();
       return;
     } catch (err) {
-      // Only retry the KNOWN timing-sensitive assertions: a
-      // blanket catch-and-retry would also mask a real intermittent launcher
-      // regression surfacing as a DIFFERENT assertion — a wrong kill/skip
-      // message, the decision, or any non-assertion error. Those must fail
-      // on the first attempt, not get silently retried away.
       if (!(err instanceof assert.AssertionError) || !messages.some((m) => err.message.includes(m))) throw err;
       if (i === attempts) throw err;
     }
@@ -403,7 +307,6 @@ test('chain runs members in order and every member sees the full stdin', () => {
     const result = runChain(dir, ['echo-stdin.sh', 'plain-stdout.sh']);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '');
-    // Both bodies land on OUR stderr, in chain order, never on stdout.
     assert.equal(result.stderr, `SAW:${PAYLOAD}\njust words\n`);
   });
 });
@@ -444,27 +347,15 @@ test('chain drops an unmergeable key with a warning instead of mis-merging it', 
   });
 });
 
-// The entry's `timeout` bounds the WHOLE chain now, so a member
-// that hangs must not be allowed to spend the budget the later security guards
-// need — Claude Code would kill the entry and, because a PreToolUse timeout
-// fails OPEN, skip them silently. Each member carries its own bound instead.
 test('a hung chain member is killed and the chain continues past it', () => {
   retryFlaky(() => withChain((dir) => {
     const result = spawnSync(
       process.execPath,
       [LAUNCHER, '--chain', join(dir, 'hang.sh'), join(dir, 'allow.sh')],
-      // 2000ms, not the 500ms floor: this member's bound is a free choice (the
-      // budget is untouched, default 50s), so give the member AFTER the kill
-      // real headroom to spawn under load rather than racing the floor itself —
-      // that race is what the budget-clamp test below exists to cover.
       { encoding: 'utf8', input: PAYLOAD, env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000' } },
     );
-    // Not a deny: a hook that outran its bound is skipped, exactly as it was
-    // when Claude Code killed it as its own settings entry.
     assert.notEqual(result.status, 2);
-    // The verbose per-skip line collapsed to one compact line.
     assert.match(result.stderr, /^run-hook-with-bash: SKIP hang\.sh \(budget=2000ms elapsed=\d+ms\) — guard did not evaluate this call\.$/m);
-    // The load-bearing half: the member AFTER the hang still ran.
     assert.equal(ran(dir, 'allow.sh'), true, 'a hung member must not starve later guards');
     assert.equal(
       parsedDecision(result, 'a hung member must not starve later guards').hookSpecificOutput.permissionDecision,
@@ -473,8 +364,6 @@ test('a hung chain member is killed and the chain continues past it', () => {
   }), 'a hung member must not starve later guards');
 });
 
-// A member's own children (a jq it is waiting on) die with it, or a killed
-// guard leaves a process pinning a core after the call was already denied.
 test('a member killed for its bound takes its whole process group with it', { skip: process.platform === 'win32' }, () => {
   withChain((dir) => {
     const pidFile = join(dir, 'grandchild.pid');
@@ -492,21 +381,17 @@ test('a member killed for its bound takes its whole process group with it', { sk
       });
       assert.match(result.stderr, /SKIP orphan\.sh/);
       pid = Number(readFileSync(pidFile, 'utf8'));
-      // a reaped-late zombie is dead too: only a live process state counts
       const alive = (p) => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(p)], { encoding: 'utf8' }).stdout.trim());
       assert.equal(alive(process.pid), true, 'the liveness probe must see this test process alive');
       const until = Date.now() + 3000;
       while (alive(pid) && Date.now() < until) spawnSync('sleep', ['0.1']);
       assert.equal(alive(pid), false, 'the killed member left its child running');
     } finally {
-      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { }
     }
   });
 });
 
-// The command model runs jq as `timeout --foreground -k 2 N jq …`. A plain
-// `timeout` moves itself and jq into a group of their own, which the runner's
-// group kill would miss.
 const timeoutBin = ['timeout', 'gtimeout'].find((b) => spawnSync(b, ['--version']).status === 0);
 test('a member killed for its bound takes a jq it runs under timeout --foreground with it', { skip: process.platform === 'win32' || !timeoutBin }, () => {
   withChain((dir) => {
@@ -531,14 +416,11 @@ test('a member killed for its bound takes a jq it runs under timeout --foregroun
       while (alive(pid) && Date.now() < until) spawnSync('sleep', ['0.1']);
       assert.equal(alive(pid), false, 'the killed member left its timed jq running');
     } finally {
-      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { }
     }
   });
 });
 
-// N members at the full per-member bound can outlast the ENTRY's timeout, and
-// that budget blowing is what silently skips the tail. The chain clamps each
-// member to what is left, so it always reaches its own end and reports there.
 test('a spent chain budget clamps later members instead of overrunning the entry', () => {
   retryFlaky(() => withChain((dir) => {
     const result = spawnSync(
@@ -549,42 +431,17 @@ test('a spent chain budget clamps later members instead of overrunning the entry
         input: PAYLOAD,
         env: {
           ...process.env,
-          // Per-member bound deliberately LARGER than the whole-chain budget:
-          // without the clamp the two hangs alone would run 2 x 4000ms.
           RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '4000',
           RUN_HOOK_CHAIN_BUDGET_MS: '1200',
         },
       },
     );
-    // Assert the BOUNDS the launcher reports, not wall clock: a killed member
-    // can leave an orphaned `sleep` holding the pipe on Windows, which makes
-    // elapsed time measure the fixture rather than the clamp.
-    //
-    // Every skip is also reported BY US — that is the point: a budget this far
-    // gone still ends with the launcher naming what it dropped, where letting
-    // the entry's own timeout fire would have skipped the tail silently.
-    //
-    // First member: clamped to ~1200ms (the whole budget), well under its own
-    // 4000ms bound — proof the budget clamp binds at all. Real overhead
-    // between capturing the deadline and spawning member 1 can shave a few ms
-    // off under load (observed 1199ms), so match a narrow window rather than
-    // the exact literal — 10ms covers the observed jitter with
-    // margin without loosening enough to hide a materially early clamp (a
-    // wider window would mask a real regression that fires the clamp early).
-    // This is itself a timing-sensitive assertion, so it carries
-    // a message and is retried too (below) — a heavier-loaded host shaving
-    // more than 10ms is the same spawn-latency story as the other two.
     assert.match(
       result.stderr,
       /run-hook-with-bash: SKIP hang\.sh \(budget=(119[0-9]|1200)ms/,
       'first member clamp fell outside the expected budget window',
     );
-    // Second: budget spent, so it lands on the 500ms floor, not on 0ms and not
-    // on its own 4000ms bound.
     assert.match(result.stderr, /run-hook-with-bash: SKIP hang2\.sh \(budget=500ms/);
-    // The floor is the other half: a spent budget clamps the tail, but never to
-    // a 0ms slice — the guard after two hangs still gets to decide, and its
-    // decision still reaches the model.
     assert.equal(ran(dir, 'allow.sh'), true, 'a spent budget must not starve the tail to 0ms');
     assert.equal(
       parsedDecision(result, 'a spent budget must not starve the tail to 0ms').hookSpecificOutput.permissionDecision,
@@ -593,9 +450,6 @@ test('a spent chain budget clamps later members instead of overrunning the entry
   }), ['a spent budget must not starve the tail to 0ms', 'first member clamp fell outside the expected budget window']);
 });
 
-// Chaining BUFFERS member output (a lone hook streams with `stdio: 'inherit'`
-// and has no ceiling), so buffer overflow is a hazard chaining introduced. It
-// must never become a deny — a chatty hook is not grounds to block a tool call.
 test('a member that overflows the output buffer is skipped, not turned into a deny', () => {
   withChain((dir) => {
     const result = runChain(dir, ['flood.sh', 'allow.sh']);
@@ -606,15 +460,6 @@ test('a member that overflows the output buffer is skipped, not turned into a de
   });
 });
 
-// -------------------------------------------------- EPIPE-with-status is not a launcher failure
-//
-// spawnSync surfaces EPIPE on the parent's stdin WRITE when the child exits
-// before draining it (a guard that returns on its first line, or the write
-// racing the child's exit under load — 2d687f9c, main red 2026-09-12). The
-// child still ran to completion, so its own status/stdout/stderr are the real
-// verdict. A payload well past the 64 KiB pipe buffer makes the write land
-// after the fixture has already closed its stdin and exited, reproducing the
-// race deterministically instead of relying on scheduler timing.
 const EPIPE_PAYLOAD = JSON.stringify({
   hook_event_name: 'PreToolUse',
   tool_name: 'Bash',
@@ -651,40 +496,12 @@ test('a lone (non-chain) hook that exits without reading stdin still ALLOWS on a
   assert.doesNotMatch(result.stderr, /failed to start/);
 });
 
-// CONTROL: only EPIPE with a NUMERIC status (proof the child actually exited)
-// may fall through. Every other spawn error, and EPIPE with a null status (the
-// child never exited — e.g. it was itself killed), stays fail-closed. Exercised
-// as a unit test on the extracted predicate rather than end-to-end: system bash
-// always resolves on this box, so there is no way to force a genuine non-EPIPE
-// `result.error` out of the real launcher without corrupting the system's own
-// /bin/bash — the boundary the predicate encodes is the actual thing at risk.
 test('isRecoverableEpipe only accepts EPIPE paired with a numeric status', () => {
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'ENOENT' }, status: 0 }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: 2 }), true);
 });
 
-// -------------------------------------------------- must-run vs skippable
-//
-// A shared chain budget can starve a LATE member down to the floor. Before
-// this, every starved member was skipped-and-continued, including the deny-
-// capable security guards — an advisory shape wrong for a security fence.
-// Neither test below races a trivial follow-up member's spawn window the way
-// the two retryFlaky tests above do (no member has to spawn+finish inside a
-// tight post-kill window): the must-run test denies before `allow.sh` would
-// ever need to run, and the skippable test chains only the starved member
-// itself. So neither needs retryFlaky.
-
-// This list is pinned EXACTLY on purpose: promoting a guard to must-run changes
-// what a starved chain does to a real tool call, so it is a deliberate edit
-// here, never an incidental one. Keep it in sync with MUST_RUN_CHAIN_MEMBERS in
-// run-hook-with-bash.js.
-//
-// block-write-into-main-checkout.sh is the destination-write fence; its entry
-// may precede the hook being wired. The set is
-// BASENAME-keyed and is consulted only when a member with that basename has
-// been starved of budget, so naming a file that does not exist yet is inert:
-// nothing looks the entry up until that hook is actually wired into a chain.
 test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', () => {
   assert.deepEqual(
     [...MUST_RUN_CHAIN_MEMBERS].sort(),
@@ -713,10 +530,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
   );
 });
 
-// The real fence, behind a first member that spends the whole shared chain budget: a skipped
-// fence is an open fence, so it runs in its own window and the chain denies the subagent's write.
-// A jq shim that waits 0.9 s makes the fence slower than the 500 ms floor a starved advisory
-// member gets, and faster than its own 2000 ms window (as the starved tail above).
 test('a starved subagent release-operator fence still runs and denies', () => {
   const dir = makeTmpDir('hook-bash-starve-fence-');
   try {
@@ -765,8 +578,6 @@ test('a must-run member over its budget DENIES the chain instead of being skippe
       result.stderr,
       /^run-hook-with-bash: DENY block-read-secrets\.sh \(budget=500ms elapsed=\d+ms\) — must-run guard did not evaluate this call; failing closed\.\n$/,
     );
-    // The load-bearing half: a starved must-run guard ends the chain, it does
-    // not let a later member decide in its place.
     assert.equal(ran(dir, 'allow.sh'), false, 'a starved must-run guard must deny, not skip past it');
 
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -778,22 +589,11 @@ test('a must-run member over its budget DENIES the chain instead of being skippe
   });
 });
 
-// A must-run member starved by the SHARED chain budget (an
-// upstream non-must-run member ate it) must get its own dedicated evaluation
-// window rather than being denied unevaluated at whatever floor was left. The
-// guard here needs 900ms to decide — more than the MIN_MEMBER_TIMEOUT_MS
-// floor (500ms) the old clamp would have left it, less than its own full
-// per-member timeout (2000ms). hog.sh's bound is deliberately tighter than
-// its own sleep, so it ALWAYS overruns and eats the whole 600ms chain budget,
-// making the tail's shared-budget remainder land on the floor deterministically
-// (Math.max's floor, not a race) — this fixture never depends on the retry
-// wrapper the two timing-sensitive tests above need.
 test('a must-run member starved by the shared chain budget gets its own window and still decides', () => {
   const dir = makeTmpDir('hook-bash-starve-');
   try {
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
-    // Named like the real must-run tail from the ticket's own incident.
     writeFileSync(
       join(dir, 'block-chokepoint-env-prefix.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 0.9\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"fast"}}'\n`,
@@ -825,16 +625,6 @@ test('a must-run member starved by the shared chain budget gets its own window a
   }
 });
 
-// The denial message for a genuinely starved-and-still-timed-out
-// must-run member must NAME the upstream member that ate the shared budget,
-// not merely the starved tail — the ticket's DONE WHEN instrumentation ask.
-// hog.sh's bound is clamped to the MIN_MEMBER_TIMEOUT_MS floor (500ms,
-// deterministic regardless of jitter — see the comment on the test above),
-// which always leaves the tail's shared remainder starved below its own
-// 900ms window. The tail's body (1.3s) is longer even than that full 900ms
-// window, so it denies on a REAL timeout of its OWN window, not the shared
-// clamp — proving the consumer note reports upstream starvation that
-// happened regardless of the ultimate cause of this member's own denial.
 test('a starved-then-still-timed-out must-run member names the upstream budget consumer', () => {
   const dir = makeTmpDir('hook-bash-starve-consumer-');
   try {
@@ -860,9 +650,6 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
       },
     );
     assert.equal(result.status, 2, result.stderr);
-    // hog.sh's OWN skip line always names hog.sh (that is not the point being
-    // tested) — the DENY line ITSELF, for the starved tail, must also name
-    // hog.sh as the budget consumer, not just report the tail's own elapsed.
     const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-chokepoint-env-prefix.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name the member that ate the shared budget');
@@ -871,17 +658,6 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
   }
 });
 
-// A must-run member's own window must ALSO be capped
-// by an entry-safe deadline — left uncapped, several must-run members (or one
-// that hangs, here) can collectively outrun the settings.json entry `timeout`
-// (60s on every real chain that carries a must-run member). Claude Code then
-// kills the whole hook, and a killed PreToolUse hook fails OPEN — every guard
-// that had not run yet is silently skipped, where the runner itself would
-// have denied. Scaled ÷10 like the judge's own fixtures.sh. An outer
-// `timeout`-shaped kill on the LAUNCHER process itself (spawnSync's own
-// `timeout`/`killSignal`) stands in for that entry timeout: at base this
-// test's chain outruns it and gets killed with no decision emitted; the fix
-// must make the runner deny well inside it instead.
 test('a chain whose advisory members hang and eat the budget, then a hung must-run member, DENIES strictly before the entry timeout (F1)', () => {
   const dir = makeTmpDir('hook-bash-entry-deadline-');
   try {
@@ -890,7 +666,6 @@ test('a chain whose advisory members hang and eat the budget, then a hung must-r
       writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\nsleep 100\n`);
       chmodSync(join(dir, name), 0o755);
     }
-    // Named like a real must-run guard so MUST_RUN_CHAIN_MEMBERS fires.
     writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
     chmodSync(join(dir, 'block-read-secrets.sh'), 0o755);
 
@@ -927,13 +702,6 @@ test('a chain whose advisory members hang and eat the budget, then a hung must-r
   }
 });
 
-// The same regression without any single member ever
-// hanging — several must-run members that each decide SLOWLY but always
-// within their own full window can still, uncapped, collectively outrun the
-// entry timeout. The fix must cap every window so the chain denies (here, via
-// the new pre-spawn deadline-exhausted path once no safe window is left)
-// strictly before the entry timeout, even though nothing ever times out on
-// its own merits.
 test('a chain of many slow-but-deciding must-run members DENIES strictly before the entry timeout (F1)', () => {
   const dir = makeTmpDir('hook-bash-entry-deadline-slow-');
   try {
@@ -988,12 +756,6 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
   }
 });
 
-// The denial's "budget consumer" note must name the
-// member that actually spent the SHARED chain budget, not merely whichever
-// prior member has the largest raw elapsed time. block-destructive-commands.sh
-// here runs LONGER (1.2s) than hog.sh's own budget spend (1.0s) but does so
-// inside its OWN entry-safe window, after the shared budget was already gone —
-// the old max-elapsed heuristic would wrongly blame it instead of hog.sh.
 test('a starved denial names the member that actually spent the shared budget, not a later must-run member that ran longer in its own window (F2)', () => {
   const dir = makeTmpDir('hook-bash-consumer-attribution-');
   try {
@@ -1037,13 +799,6 @@ test('a starved denial names the member that actually spent the shared budget, n
   }
 });
 
-// mustRunWindow used to be
-// `Math.min(memberTimeoutMs(), entryDeadline - Date.now())` with no floor, so
-// a RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS override below MIN_MEMBER_TIMEOUT_MS
-// (500ms) always landed under the floor regardless of how much of the real
-// entry deadline was left — every must-run member was denied pre-spawn as
-// "entry deadline exhausted", even a chain that would decide in a few ms. The
-// fixture here decides instantly; the fix must let it actually run.
 test('a must-run member with a sub-floor RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS still gets a real window (N1)', () => {
   const dir = makeTmpDir('hook-bash-subfloor-member-');
   try {
@@ -1075,17 +830,6 @@ test('a must-run member with a sub-floor RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS still 
   }
 });
 
-// An advisory member's bound used
-// to be floored at MIN_MEMBER_TIMEOUT_MS (500ms) against the SHARED chain
-// budget only, never capped by the entry-safe deadline — several advisory
-// members after a slow must-run member could each add a floored 500ms slice
-// past the point where the real settings.json entry timeout fires, and a
-// killed entry fails the whole chain OPEN. Six advisory members that each
-// hang past their bound, with an entry deadline tight enough that only ~2 of
-// them fit inside it: at base, every one still gets the full 500ms floor
-// (~3s total), outrunning the outer harness stand-in for the real entry
-// timeout; the fix must shrink each member's bound as the entry deadline is
-// approached so the chain decides (with SKIPs) well inside it instead.
 test('advisory members are bounded by the entry deadline, not just the shared chain budget (N2)', () => {
   const dir = makeTmpDir('hook-bash-advisory-entry-deadline-');
   try {
@@ -1119,18 +863,7 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
       `advisory members must decide (with SKIPs) before the entry timeout, not be killed by it (stderr: ${result.stderr})`,
     );
     assert.ok(wall < HARNESS_MS, `chain took ${wall}ms, must stay under the ${HARNESS_MS}ms harness stand-in for the entry timeout`);
-    // The real entry deadline is entryTimeoutMs - entrySafetyMarginMs = 1000 - 200 = 800ms from
-    // chain start; HARNESS_MS is only a generous outer kill-switch, not a tight check that the
-    // chain actually decided near that deadline rather than lingering toward the kill-switch
-    // itself.
     assert.ok(wall < 1500, `chain took ${wall}ms, must decide near the real ~800ms entry deadline, not merely avoid the ${HARNESS_MS}ms kill-switch`);
-    // typeof-number alone lets an early
-    // error (e.g. a crash) satisfy this test. All six members here are
-    // advisory (none in MUST_RUN_CHAIN_MEMBERS) and each hangs well past its
-    // bound, so every one is spawned and skipped (advisory members are never
-    // denied without spawning — that pre-spawn check only applies to
-    // must-run members) — the chain's carried status must land on the
-    // all-skipped value 1, never 0 (no emitter ran) or 2 (a deny).
     assert.equal(result.status, 1, `the chain must land on the all-skipped result, not crash or deny (stderr: ${result.stderr})`);
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(rows.length, names.length, `expected one skip entry per advisory member (stderr: ${result.stderr})`);
@@ -1148,8 +881,6 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
   }
 });
 
-// A starved guard-pr-check-literal.sh must deny, never let the
-// bare scripts/cr literal fall through to the allow rule unchecked.
 test('a starved guard-pr-check-literal.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1167,10 +898,6 @@ test('a starved guard-pr-check-literal.sh DENIES the chain instead of being skip
   });
 });
 
-// guard-relay-writes.sh (Guard D) is deny-capable
-// and fails closed by its own header, but was missing from
-// MUST_RUN_CHAIN_MEMBERS — a starved run let its DENY be skipped instead of
-// failing the chain closed.
 test('a starved guard-relay-writes.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1188,9 +915,6 @@ test('a starved guard-relay-writes.sh DENIES the chain instead of being skipped'
   });
 });
 
-// block-edit-on-main.sh self-describes as a "security hook"
-// that "fails CLOSED" (worktree-isolation fence), but was missing from
-// MUST_RUN_CHAIN_MEMBERS.
 test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1208,8 +932,6 @@ test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped'
   });
 });
 
-// guard-memory-capture.sh denies (exit 2) a malformed auto-memory
-// write, but was missing from MUST_RUN_CHAIN_MEMBERS.
 test('a starved guard-memory-capture.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1227,8 +949,6 @@ test('a starved guard-memory-capture.sh DENIES the chain instead of being skippe
   });
 });
 
-// block-bare-qmd-query.sh denies (exit 2) a bare qmd search verb;
-// a starved run must deny too, or the orphaning call goes through.
 test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1246,9 +966,6 @@ test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skippe
   });
 });
 
-// A must-run member that crashes (exits with anything other
-// than 0 or 2) must deny the chain the same as one that times out, not fall
-// to the generic non-blocking error path.
 test('a must-run member that crashes DENIES the chain instead of falling open', () => {
   withChain((dir) => {
     const result = runChain(dir, ['block-jira-compound-write.sh', 'allow.sh']);
@@ -1258,7 +975,6 @@ test('a must-run member that crashes DENIES the chain instead of falling open', 
   });
 });
 
-// Same, for a must-run member killed by a signal (null status).
 test('a must-run member killed by a signal DENIES the chain and names the signal', () => {
   withChain((dir) => {
     const result = runChain(dir, ['block-git-stash.sh', 'allow.sh']);
@@ -1286,7 +1002,6 @@ test('a skippable member over budget produces exactly one stderr line and one JS
         env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: logFile },
       },
     );
-    // Not a deny — hang.sh is not in MUST_RUN_CHAIN_MEMBERS.
     assert.notEqual(result.status, 2);
     assert.match(
       result.stderr,
@@ -1305,17 +1020,12 @@ test('a skippable member over budget produces exactly one stderr line and one JS
   });
 });
 
-// A starved guard's own command text can BE
-// a secret read (block-read-secrets.sh is itself must-run-able), so the JSONL
-// row must never carry it verbatim.
 test('a secret-shaped token in the starved command is redacted in the JSONL row', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
     const input = JSON.stringify({
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
-      // Low-entropy filler (not a real credential shape) so this fixture
-      // does not itself trip the gitleaks generic-api-key scan.
       tool_input: { command: 'curl -H "AUTH_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" https://example.com' },
     });
     spawnSync(
@@ -1334,9 +1044,6 @@ test('a secret-shaped token in the starved command is redacted in the JSONL row'
   });
 });
 
-// The starved command is redacted before it is cut to its short form. A huge
-// identifier-like run in it must not stall the launcher: the same secret
-// patterns backtrack badly on one, and this runs for a refused call too.
 test('a huge identifier-like command in a starved call is logged promptly', () => {
   for (const command of ['a'.repeat(300000), 'KEY'.repeat(3000)]) {
     withChain((dir) => {
@@ -1360,8 +1067,6 @@ test('a huge identifier-like command in a starved call is logged promptly', () =
   }
 });
 
-// A token the redaction window cuts is too short for any pattern once cut, and redacting the long
-// arguments before it shortens the text enough to bring the fragment inside the short form.
 test('a token cut by the redaction window does not reach the starved-call log in part', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
@@ -1381,18 +1086,12 @@ test('a token cut by the redaction window does not reach the starved-call log in
   });
 });
 
-// The credential in an "Authorization:
-// Bearer <token>" header sits in a SEPARATE word after the scheme, which the
-// name=value redaction alone does not reach.
 test('a Bearer-scheme credential is redacted even when short', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
     const input = JSON.stringify({
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
-      // Not a literal `curl -H "Authorization: Bearer ..."` shape (avoids
-      // gitleaks' dedicated curl-auth-header rule on this fixture) — the
-      // header text alone is enough to exercise the redaction pass.
       tool_input: { command: 'echo "Authorization: Bearer shorttoken123"' },
     });
     spawnSync(
@@ -1406,18 +1105,12 @@ test('a Bearer-scheme credential is redacted even when short', () => {
     );
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(rows.length, 1);
-    // The credential is gone either way — whether "Bearer" itself survives
-    // depends on redaction pass ORDER (NAMED_SECRET_ASSIGNMENT's own "Authorization:"
-    // match can also consume the now-adjacent "Bearer" word on a second pass),
-    // which is an implementation detail this test does not pin.
     assert.doesNotMatch(rows[0].toolCall, /shorttoken123/, 'the credential word after the scheme must not reach the durable log');
     assert.match(rows[0].toolCall, /<redacted>/);
   });
 });
 
-// curl's `-u user:pass` shorthand and URL
 // userinfo (`https://user:pass@host`) carry a credential outside every other
-// pattern's shape.
 test('curl -u/--user and URL userinfo credentials are redacted', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
@@ -1443,15 +1136,11 @@ test('curl -u/--user and URL userinfo credentials are redacted', () => {
   });
 });
 
-// The merge allowlist cannot carry a top-level `decision`, so if this did not
-// short-circuit, a later member's `allow` would win and a refusal would have
-// silently become an approval.
 test('the legacy top-level decision:block short-circuits like a permissionDecision deny', () => {
   withChain((dir) => {
     const result = runChain(dir, ['deny-legacy.sh', 'allow.sh']);
     assert.equal(result.status, 2);
     assert.equal(ran(dir, 'allow.sh'), false, 'a legacy block must end the chain');
-    // Passed through verbatim, so Claude Code sees the block it was given.
     assert.equal(JSON.parse(result.stdout).decision, 'block');
   });
 });
@@ -1462,7 +1151,6 @@ test('the first deny short-circuits: a later member never runs', () => {
     assert.equal(result.status, 2);
     assert.equal(ran(dir, 'deny-exit2.sh'), true);
     assert.equal(ran(dir, 'plain-stdout.sh'), false, 'chain must not run past the first deny');
-    // Verbatim, and only the denier's: no earlier member's held output.
     assert.equal(result.stdout, 'DENY-STDOUT');
     assert.equal(result.stderr, 'deny reason\n');
   });
@@ -1486,8 +1174,6 @@ test('a non-blocking member error carries its rc only when nothing decided', () 
     assert.match(failed.stderr, /broke/);
   });
   withChain((dir) => {
-    // A real decision outranks the error rc — exit 2/0 are the only outcomes
-    // Claude Code acts on, and a JSON decision must reach it.
     const decided = runChain(dir, ['exit1.sh', 'allow.sh']);
     assert.equal(decided.status, 0);
     assert.match(decided.stdout, /"permissionDecision":"allow"/);
@@ -1536,13 +1222,6 @@ test('mergeHookOutputs keeps continue:false and stopReason from any member', () 
   assert.deepEqual(dropped, ['decision@b.sh']);
 });
 
-// ------------------------------------------------------ lifecycle mode
-//
-// The advisory contract: SessionStart hooks have no permission gate, so every
-// member's stdout is CONCATENATED to ours, a member's failure never stops the
-// chain and never changes our exit, and we always exit 0 once the whole-chain
-// validation the PreToolUse path already performs has passed.
-
 test('lifecycle concatenates every member body in chain order', () => {
   withChain((dir) => {
     const result = runLifecycle(dir, ['adv1.sh', 'adv2.sh', 'adv3.sh']);
@@ -1551,17 +1230,6 @@ test('lifecycle concatenates every member body in chain order', () => {
   });
 });
 
-// A member that never reads stdin (every advisory body here is a
-// bare `printf`) can exit before OUR write of the shared `input` payload
-// finishes landing in its pipe. That write then gets EPIPE even though the
-// member ran to completion and its stdout was fully captured — the same
-// recoverable case `isRecoverableEpipe` exists to absorb in the non-lifecycle
-// loop below (:589). The lifecycle loop's `if (result.error)` at :511 has no
-// such guard, so a recoverable EPIPE is treated as a launch failure and the
-// member's stdout is dropped via `continue`. A payload past the OS pipe
-// buffer (64 KiB on Linux) makes the child-exits-before-write-finishes race
-// deterministic instead of load-dependent, reproducing CI's flaky drop
-// on demand.
 test('lifecycle keeps a member\'s stdout when writing its stdin EPIPEs', () => {
   withChain((dir) => {
     const bigInput = 'x'.repeat(200_000);
@@ -1574,7 +1242,6 @@ test('lifecycle keeps a member\'s stdout when writing its stdin EPIPEs', () => {
 test('lifecycle keeps going past a member that exits 2, and still exits 0', () => {
   withChain((dir) => {
     const result = runLifecycle(dir, ['adv1.sh', 'deny-exit2.sh', 'adv3.sh']);
-    // exit 2 is the PreToolUse deny convention; here there is nothing to deny.
     assert.equal(result.status, 0, result.stderr);
     assert.equal(ran(dir, 'adv3.sh'), true, 'a failing advisory must not silence the rest');
     assert.equal(result.stdout, 'ADV-ONE\nDENY-STDOUT\nADV-THREE\n');
@@ -1606,9 +1273,6 @@ test('--lifecycle without --chain is a usage error', () => {
   assert.match(result.stderr, /--lifecycle requires --chain/);
 });
 
-// Documented limitation: lifecycle mode does NOT merge JSON. A member emitting a
-// decision envelope is concatenated as text like any other body — no member does
-// today, and a SessionStart hook has no permission gate to address one to.
 test('lifecycle passes a JSON-emitting member through as plain text', () => {
   withChain((dir) => {
     const result = runLifecycle(dir, ['allow.sh', 'adv2.sh']);
@@ -1620,15 +1284,7 @@ test('lifecycle passes a JSON-emitting member through as plain text', () => {
   });
 });
 
-// ------------------------------------------------- settings wiring shape
-
 const SETTINGS = join(HERE, '..', '..', '.claude', 'settings.json');
-// The wired command is now `if [ -f run-node.sh ]; then sh …
-// run-hook-with-bash.js" --chain <members>; else node …
-// run-hook-with-bash.js" --chain <members>; fi` — the SAME member list
-// verbatim on both branches. Stop the capture at the first `;` (a chain
-// member's quoted path never contains one) so it reads only the first
-// branch's list, not both concatenated.
 const CHAIN_RE = /run-hook-with-bash\.js"\s+--chain\s+([^;]*)/;
 
 function chainMembersOf(command) {
@@ -1645,7 +1301,6 @@ function preToolUseGroups() {
   return groupsOf('PreToolUse');
 }
 
-// Both chained events.
 const CHAINED_EVENTS = ['PreToolUse', 'SessionStart'];
 
 test('every chained hook member exists and appears at most once in its chain', () => {
@@ -1665,13 +1320,6 @@ test('every chained hook member exists and appears at most once in its chain', (
   }
 });
 
-// The launcher's own budget only bounds a chain if the ENTRY outlives it: a
-// `timeout` below budget + members x floor lets Claude Code SIGKILL the launcher
-// while it still believes it has time, before it reports the members it skipped.
-// The SessionStart chain once shipped at 30 s against a 50 s budget by
-// inheriting the largest of the four per-hook timeouts it replaced; this asserts
-// the worst case the clamp comment already documents, so the next chain cannot
-// drift the same way.
 test('every chained entry outlives the launcher worst case (budget + members x floor)', () => {
   for (const event of CHAINED_EVENTS) {
     for (const group of groupsOf(event)) {
@@ -1689,9 +1337,6 @@ test('every chained entry outlives the launcher worst case (budget + members x f
   }
 });
 
-// --lifecycle is what makes an advisory chain's stdout reach the model at all:
-// without it the PreToolUse rules divert every non-JSON body to stderr. On a
-// PreToolUse chain the inverse holds — it would drop the deny short-circuit.
 test('the SessionStart chain is --lifecycle and no PreToolUse chain is', () => {
   const lifecycled = (command) => /--chain\s+--lifecycle\s/.test(String(command));
   const chains = (event) => groupsOf(event)
@@ -1704,9 +1349,6 @@ test('the SessionStart chain is --lifecycle and no PreToolUse chain is', () => {
   for (const command of chains('PreToolUse')) assert.ok(!lifecycled(command), `PreToolUse chain must NOT be --lifecycle: ${command}`);
 });
 
-// auto-arm-on-cap is the ONE side-effecting PreToolUse hook: it must fire for
-// every tool AND regardless of an earlier deny, so it keeps its own `*` entry.
-// Chaining it would let an earlier guardrail's deny silently disarm it.
 test('auto-arm-on-cap.sh is never chained', () => {
   for (const group of preToolUseGroups()) {
     for (const hook of group.hooks || []) {
@@ -1716,10 +1358,6 @@ test('auto-arm-on-cap.sh is never chained', () => {
   }
 });
 
-// The whole point of the dispatcher is ONE launch per tool event. That only
-// holds while the chain-carrying matchers stay pairwise disjoint — two matching
-// blocks is two launches again, and the drift would be invisible in a diff.
-// Mirrors the OVERLAP probe in scripts/codex/test-codex-hook-parity.sh.
 test('chain-carrying PreToolUse matchers are pairwise disjoint', () => {
   const matchers = [];
   const tools = new Set();
@@ -1737,8 +1375,6 @@ test('chain-carrying PreToolUse matchers are pairwise disjoint', () => {
   }
   assert.deepEqual(overlaps, []);
 });
-
-// ---------------------------------------------------- integrity
 
 function withEnv(overrides, fn) {
   const saved = {};
@@ -1808,11 +1444,6 @@ test('verifyProjectHookIntegrity denies a pinned script whose on-disk content dr
   }
 });
 
-// A pin drift on the auto-arm-on-cap watchdog skips it with a
-// once-per-session notice instead of denying; every other failure still denies.
-// Fixture: a temp project with a stub watchdog at its real path (identity is by
-// path; the real watchdog's side effects must not run here), a lib it sources,
-// and two other members, all pinned by a legacy record hashed once at creation.
 const hookIntegrity = require('./hook-integrity.js');
 const WD_REL = 'scripts/hooks/auto-arm-on-cap.sh';
 
@@ -2287,7 +1918,7 @@ test('report pass: R3n — every other append shape is refused', () => {
       'staged copy': appendCmd(fx, { script: staged }),
       'another doc': appendCmd(fx, { doc: `'${fx.doc2}'` }),
       'a succession bullet': appendCmd(fx, { text: "'SUCCESSION accepted: T-evil replaces T-chief'" }),
-      'a proof bullet': appendCmd(fx, { text: "'PROOF HIMMEL-1 o1 PASS 2026-11-27 x'" }),
+      'a proof bullet': appendCmd(fx, { text: "'PROOF ACME-1 o1 PASS 2026-11-27 x'" }),
       'another marker': appendCmd(fx, { text: "'LIVE — pin drift'" }),
     };
     for (const [name, command] of Object.entries(variants)) {
@@ -2549,9 +2180,6 @@ test('report pass: R13 — only the context guard and the watchdog source anythi
   }
 });
 
-// `..` segments and symlinks are resolved BEFORE the project-local
-// and pin decisions. Fixture: a pinned guard under <dir>/scripts/hooks, a
-// tampered copy of it, and a sibling directory outside the project.
 function dotdotFixture() {
   const fs = require('node:fs');
   const dir = makeTmpDir('hook-integrity-dotdot-');
@@ -2579,12 +2207,12 @@ test('a `..` alias of a pinned, tampered hook is checked against the pin of its 
   try {
     const alias = `${fx.dir}/scripts/../scripts/hooks/guard.sh`;
     withEnv(fx.env, () => {
-      assert.equal(verifyProjectHookIntegrity(alias, 's1').ok, true); // untouched: verifies like the plain path
+      assert.equal(verifyProjectHookIntegrity(alias, 's1').ok, true);
       writeFileSync(fx.scriptPath, 'echo tampered\n');
       const result = verifyProjectHookIntegrity(alias, 's1');
       assert.equal(result.ok, false);
       assert.equal(result.relPath, fx.scriptRel);
-      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, false); // control: the plain path still denies
+      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, false);
     });
   } finally {
     fx.cleanup();
@@ -2636,7 +2264,7 @@ test('a pinned hook swapped for a symlink to an unpinned in-project file is stil
       fx.fs.rmSync(fx.scriptPath);
       fx.fs.symlinkSync(join(fx.dir, 'scripts', 'hooks', 'other.sh'), fx.scriptPath);
       const result = verifyProjectHookIntegrity(fx.scriptPath, 's1');
-      assert.equal(result.ok, false); // the pin of the spelled path must still bind, not only the target's
+      assert.equal(result.ok, false);
       assert.equal(result.relPath, fx.scriptRel);
     });
   } finally {
@@ -2652,7 +2280,7 @@ test('the pin of a swapped leaf still binds when the hook is reached through a d
     fx.fs.symlinkSync(hooks, join(fx.dir, 'alias-hooks'));
     fx.fs.symlinkSync(join(hooks, 'other.sh'), join(hooks, 'mid.sh'));
     fx.fs.rmSync(fx.scriptPath);
-    fx.fs.symlinkSync(join(hooks, 'mid.sh'), fx.scriptPath); // guard.sh -> mid.sh -> other.sh
+    fx.fs.symlinkSync(join(hooks, 'mid.sh'), fx.scriptPath);
     withEnv(fx.env, () => {
       for (const spelled of [join(fx.dir, 'alias-hooks', 'guard.sh'), join(hooks, 'guard.sh')]) {
         const result = verifyProjectHookIntegrity(spelled, 's1');
@@ -2668,8 +2296,6 @@ test('the pin of a swapped leaf still binds when the hook is reached through a d
 test('`link/..` follows the link (kernel order), not a lexical collapse', () => {
   const fx = dotdotFixture();
   try {
-    // <dir>/hop -> <outside>/deep, so <dir>/hop/../scripts/hooks/guard.sh executes
-    // <outside>/scripts/hooks/guard.sh, though a lexical collapse reads <dir>/scripts/hooks/guard.sh.
     fx.fs.mkdirSync(join(fx.outside, 'deep'));
     fx.fs.symlinkSync(join(fx.outside, 'deep'), join(fx.dir, 'hop'));
     const viaHop = `${fx.dir}/hop/../scripts/hooks/guard.sh`;
@@ -2706,17 +2332,14 @@ test('a foreign path with no `..` stays allowed, and a missing project-local hoo
   }
 });
 
-// The claimed identities come from a kernel-order walk, so every
-// directory link a path passes through is checked under its own pin.
 test('a pinned hooks directory replaced by a link is still checked when reached through an alias', () => {
   const fx = dotdotFixture();
   try {
     const hooks = join(fx.dir, 'scripts', 'hooks');
     fx.fs.symlinkSync(hooks, join(fx.dir, 'alias-hooks'));
     withEnv(fx.env, () => {
-      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, true); // control: the wired spelling verifies
+      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, true);
       assert.equal(verifyProjectHookIntegrity(join(fx.dir, 'alias-hooks', 'guard.sh'), 's1').ok, true);
-      // scripts/hooks itself becomes a link to an unpinned in-project directory.
       fx.fs.mkdirSync(join(fx.dir, 'unpinned'));
       writeFileSync(join(fx.dir, 'unpinned', 'guard.sh'), 'echo tampered\n');
       fx.fs.rmSync(hooks, { recursive: true });
@@ -2771,7 +2394,6 @@ test('a backslash in a POSIX link target is a filename character, not a separato
 test('the alias cap also holds when a queued link frame is restored', () => {
   const fx = dotdotFixture();
   try {
-    // x1 -> x2 -> a1/../a6 queue two frames; each a<k> -> n<k> doubles the live aliases to 63.
     let at = fx.dir;
     for (let k = 1; k <= 6; k++) {
       fx.fs.mkdirSync(join(at, `n${k}`));
@@ -2782,7 +2404,7 @@ test('the alias cap also holds when a queued link frame is restored', () => {
     fx.fs.symlinkSync('a1/a2/a3/a4/a5/a6', join(fx.dir, 'x2'));
     fx.fs.symlinkSync('x2', join(fx.dir, 'x1'));
     withEnv(fx.env, () => {
-      assert.equal(verifyProjectHookIntegrity(join(at, 'f.sh'), 's1').ok, true); // control: the plain spelling
+      assert.equal(verifyProjectHookIntegrity(join(at, 'f.sh'), 's1').ok, true);
       assert.equal(verifyProjectHookIntegrity(join(fx.dir, 'x1', 'f.sh'), 's1').ok, false);
     });
   } finally {
@@ -2793,7 +2415,6 @@ test('the alias cap also holds when a queued link frame is restored', () => {
 test('`hop/..` after a directory link claims the target-side path, not the lexical collapse', () => {
   const fx = dotdotFixture();
   try {
-    // <dir>/scripts/hop -> <dir>/other/deep, so scripts/hop/../guard.sh runs other/guard.sh.
     fx.fs.mkdirSync(join(fx.dir, 'other', 'deep'), { recursive: true });
     writeFileSync(join(fx.dir, 'other', 'guard.sh'), 'echo other\n');
     writeFileSync(join(fx.dir, 'scripts', 'guard.sh'), 'echo scripts\n');
@@ -2802,8 +2423,6 @@ test('`hop/..` after a directory link claims the target-side path, not the lexic
     const writePins = (pins) => writeFileSync(join(fx.integrityDir, 's1.json'), JSON.stringify({ session_id: 's1', pins }));
     const viaHop = `${fx.dir}/scripts/hop/../guard.sh`;
     withEnv(fx.env, () => {
-      // The lexical spelling is claimed too (an over-claim only ever denies), so a
-      // differing pin on scripts/guard.sh is a safe-direction deny.
       writePins({ 'scripts/guard.sh': pin('scripts/guard.sh') });
       assert.equal(verifyProjectHookIntegrity(viaHop, 's1').ok, false);
       writePins({ 'other/guard.sh': pin('other/guard.sh') });
@@ -2817,8 +2436,6 @@ test('`hop/..` after a directory link claims the target-side path, not the lexic
   }
 });
 
-// A link target that is not valid UTF-8 cannot be walked faithfully (readlink and
-// realpath decode it lossily), so it fails closed rather than dropping the pin.
 const nonUtf8 = (dir, before, after) => Buffer.concat([Buffer.from(`${dir}/${before}`), Buffer.from([0xff]), Buffer.from(after)]);
 
 for (const [label, relative] of [['absolute', false], ['relative', true]]) {
@@ -2859,11 +2476,9 @@ test('an `X/..` spelling through a replaced X still claims the lexical pin', () 
   const fx = dotdotFixture();
   try {
     const hooks = join(fx.dir, 'scripts', 'hooks');
-    // scripts/hooks/sub -> x/y, so scripts/hooks/sub/../guard.sh runs x/guard.sh.
     fx.fs.mkdirSync(join(fx.dir, 'x', 'y'), { recursive: true });
     writeFileSync(join(fx.dir, 'x', 'guard.sh'), 'echo tampered\n');
     fx.fs.symlinkSync(join(fx.dir, 'x', 'y'), join(hooks, 'sub'));
-    // scripts/hooks -> ../u, so scripts/hooks/../hooks/guard.sh runs hooks/guard.sh.
     fx.fs.mkdirSync(join(fx.dir, 'u'));
     fx.fs.mkdirSync(join(fx.dir, 'hooks'));
     writeFileSync(join(fx.dir, 'hooks', 'guard.sh'), 'echo tampered\n');
@@ -2894,15 +2509,6 @@ test('a symlink loop fails closed; an unpinned, unrelated path stays allowed', (
   }
 });
 
-// The earlier non-UTF-8 round-trip check denied ANY path that
-// crossed a non-UTF-8 symlink target, even one strictly ABOVE the project —
-// where no alias it could produce ever claims an in-project pin key (the
-// `keys` loop below only accepts a candidate rooted at resolvedProject or
-// spelledProject). That fenced off a real filesystem shape: an ancestor
-// mounted or reached through a non-UTF-8-named link, e.g. a bind mount or a
-// locale-mismatched home directory. Fixture: <base>/anc -> a raw non-UTF-8
-// byte sequence (never decoded by us — only the KERNEL follows it, via the
-// clean lexical spelling `anc`), and the real project lives below that.
 function ancestorNonUtf8Fixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-ancestor-');
@@ -2917,9 +2523,9 @@ function ancestorNonUtf8Fixture() {
     join(integrityDir, 's1.json'),
     JSON.stringify({ session_id: 's1', pins: { [scriptRel]: gitBlobSha1(readFileSync(leaf)) } }),
   );
-  const anc = join(base, 'anc'); // clean name; its TARGET (rawName) carries the non-UTF-8 byte
+  const anc = join(base, 'anc');
   fs.symlinkSync(rawName, anc);
-  const projectDir = join(anc, 'proj'); // spelled via the clean link name, not the dirty target
+  const projectDir = join(anc, 'proj');
   const scriptPath = join(projectDir, 'scripts', 'hooks', 'guard.sh');
   const env = { CLAUDE_PROJECT_DIR: projectDir, HIMMEL_HOOK_INTEGRITY_DIR: integrityDir, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined };
   const cleanup = () => { for (const d of [base, integrityDir]) rmSync(d, { recursive: true, force: true }); };
@@ -2930,9 +2536,7 @@ test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', { 
   const fx = ancestorNonUtf8Fixture();
   try {
     withEnv(fx.env, () => {
-      // (a) untampered, reached through the ancestor link: ALLOW, not the old unwalkable DENY.
       assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, true);
-      // (b) tampered through that same ancestor: still DENY — the fix must not open anything.
       writeFileSync(fx.leaf, 'echo tampered\n');
       const result = verifyProjectHookIntegrity(fx.scriptPath, 's1');
       assert.equal(result.ok, false);
@@ -2943,19 +2547,6 @@ test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', { 
   }
 });
 
-// (c) a non-UTF-8 link AT or BELOW the project must still fail closed — the
-// #1096 C1 rows above ("a hooks directory swapped for a ... non-UTF-8 link
-// target fails closed", "a pinned leaf swapped for a link with a non-UTF-8
-// target fails closed") already cover this and must stay green.
-
-// (d) the same C1 invariant, but the at/below-project non-UTF-8 link is
-// NESTED beneath an already-accepted above-project non-UTF-8 link on the
-// same walk. Once the first (ancestor) hop is accepted, `resolved` carries
-// that link's own unresolved spelling rather than a path lexically rooted
-// at resolvedProject — a naive string-prefix containment check on the
-// SECOND link would then misclassify it as "above" too and skip the
-// fail-closed path, however deep it actually sits. Regression coverage for
-// that specific drift.
 function nestedNonUtf8Fixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-nested-');
@@ -2973,10 +2564,10 @@ function nestedNonUtf8Fixture() {
     join(integrityDir, 's1.json'),
     JSON.stringify({ session_id: 's1', pins: { [scriptRel]: gitBlobSha1(readFileSync(leaf)) } }),
   );
-  const anc = join(base, 'anc'); // first hop: above-project, accepted
+  const anc = join(base, 'anc');
   fs.symlinkSync(rawAnc, anc);
   const projectDir = join(anc, 'proj');
-  fs.symlinkSync(rawHooks, join(projectDir, 'scripts', 'hooks')); // second hop: at/below-project
+  fs.symlinkSync(rawHooks, join(projectDir, 'scripts', 'hooks'));
   const scriptPath = join(projectDir, scriptRel);
   const env = { CLAUDE_PROJECT_DIR: projectDir, HIMMEL_HOOK_INTEGRITY_DIR: integrityDir, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined };
   const cleanup = () => { for (const d of [base, integrityDir]) rmSync(d, { recursive: true, force: true }); };
@@ -2999,18 +2590,6 @@ test(
   },
 );
 
-// (e) containment must be decided by the link's own LOCATION, not by
-// following it to its target. A non-UTF-8 link that SITS inside the
-// project, but whose (unreadable, untrusted) target points OUTSIDE it, must
-// still fail closed even when a LATER hop happens to lead back inside —
-// resolving the link's TARGET instead of its own location would read the
-// first hop as "above the project" (since the target sits outside) and let
-// the walk continue, silently skipping the fail-closed check the location
-// alone should have triggered. The outer link's own PARENT directory never
-// moves, so this needs no fast-path escape at scriptPath's own final
-// resolution: the walk's final destination legitimately sits inside the
-// project (via a second, valid, absolute symlink back in), only the
-// INTERMEDIATE hop is the ambiguous one.
 function linkEscapesProjectViaTargetFixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-escape-');
@@ -3028,10 +2607,7 @@ function linkEscapesProjectViaTargetFixture() {
   const rawOut = Buffer.concat([Buffer.from('out'), Buffer.from([0xff])]);
   const outReal = Buffer.concat([Buffer.from(`${base}/`), rawOut]);
   fs.mkdirSync(outReal, { recursive: true });
-  // outReal/guard.sh -> absolute, valid-UTF-8, back INSIDE the project.
   fs.symlinkSync(leaf, Buffer.concat([outReal, Buffer.from('/guard.sh')]));
-  // scripts/hooks -> ../../out<0xff> (relative, non-UTF-8). The link's own
-  // LOCATION is inside the project; only its TARGET is outside.
   const target = Buffer.concat([Buffer.from('../../'), rawOut]);
   fs.symlinkSync(target, join(projectDir, 'scripts', 'hooks'));
   const scriptPath = join(projectDir, 'scripts', 'hooks', 'guard.sh');
@@ -3056,15 +2632,6 @@ test(
   },
 );
 
-// (f) round-3 panel finding [codex-1]: the containment test above compared
-// realNext only against resolvedProject. A non-UTF-8 link located exactly AT
-// the project root — CLAUDE_PROJECT_DIR itself spells a symlink — never
-// equals its own resolved TARGET (that is what a symlink is), so a
-// resolvedProject-only test always misread it as "above" and let the walk
-// continue on the link's lexical spelling. That spelling IS spelledProject,
-// so the outer `keys` loop (which checks both roots) still admitted the
-// walked identity as in-project — the exact fail-closed ambiguity this
-// branch exists to deny. Regression coverage for checking spelledProject too.
 function projectRootIsNonUtf8LinkFixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-rootlink-');
@@ -3079,7 +2646,7 @@ function projectRootIsNonUtf8LinkFixture() {
     join(integrityDir, 's1.json'),
     JSON.stringify({ session_id: 's1', pins: { [scriptRel]: gitBlobSha1(readFileSync(leaf)) } }),
   );
-  const projectDir = join(base, 'proj'); // clean name; the link IS the project root, not an ancestor above it
+  const projectDir = join(base, 'proj');
   fs.symlinkSync(rawReal, projectDir);
   const scriptPath = join(projectDir, scriptRel);
   const env = { CLAUDE_PROJECT_DIR: projectDir, HIMMEL_HOOK_INTEGRITY_DIR: integrityDir, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined };
@@ -3103,9 +2670,6 @@ test(
   },
 );
 
-// The bypass is worktree-only and audited. The old "always
-// allows" contract is gone — a bypass with no linked worktree around it is no
-// bypass at all, and every use that DOES override a deny leaves one audit line.
 function withCwd(dir, fn) {
   const saved = process.cwd();
   process.chdir(dir);
@@ -3121,10 +2685,6 @@ function gitOk(cwd, ...args) {
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
 }
 
-// A primary checkout plus one linked worktree, both holding a TAMPERED guard
-// whose session pin is the original. The record has git_dir (the recorded repo
-// the bypass validates against) but not the v2 anchor fields, so a mismatch
-// always denies rather than re-pinning.
 function makeBypassFixture() {
   const root = makeTmpDir('hook-bypass-');
   const primary = join(root, 'primary');
@@ -3247,7 +2807,6 @@ test('bypass in a linked worktree is not honoured for a hook path outside that w
 test('bypass is refused when the audit line cannot be written (fail closed)', () => {
   const fx = makeBypassFixture();
   try {
-    // A directory where the audit file belongs: appending to it fails for any uid.
     require('node:fs').mkdirSync(fx.audit);
     withEnv(bypassEnv(fx, fx.worktree), () => {
       const result = withCwd(fx.worktree, () => verifyProjectHookIntegrity(fx.worktreeScript, 's1'));
@@ -3258,9 +2817,6 @@ test('bypass is refused when the audit line cannot be written (fail closed)', ()
   }
 });
 
-// The worktree, the audit sink and "linked" come
-// from the SESSION's own project dir and its RECORDED repo — never from `git
-// rev-parse` in cwd, which follows a `.git` pointer FILE a worker can rewrite.
 const realp = (p) => require('node:fs').realpathSync(p);
 
 test('C1: a forged scripts/.git pointer in the primary checkout does not make it a linked worktree', () => {
@@ -3435,21 +2991,9 @@ test('bypass audit line carries the session name resolved from CLAUDE_PID (null 
   }
 });
 
-// MUST_RUN_CHAIN_MEMBERS is a hardcoded basename set
-// with nothing cross-checking it against the chains actually wired, so a new
-// or renamed deny-capable hook could silently join a chain as advisory. These
-// tests enumerate every hook wired into a --chain in .claude/settings.json and
-// every marketplace/plugins/*/hooks/hooks.json, and require each one to be
-// either in MUST_RUN_CHAIN_MEMBERS or in the explicit ADVISORY_CHAIN_MEMBERS
-// allowlist below (each entry carrying its own one-line reason).
 const REPO_ROOT = join(HERE, '..', '..');
 const SETTINGS_PATH = join(REPO_ROOT, '.claude', 'settings.json');
 
-// --lifecycle chains are out of scope: runChain's lifecycle branch never
-// consults MUST_RUN_CHAIN_MEMBERS at all (see run-hook-with-bash.js's
-// runChain — "a --lifecycle chain is advisory BY DEFINITION"), so requiring
-// its members to be must-run-or-advisory-classified would test a distinction
-// the runner itself does not apply to them.
 const ADVISORY_CHAIN_MEMBERS = new Map([
   ['auto-approve-safe-bash.sh', 'fail-open nudge by design (J1310O F1)'],
   ['read-clamp.sh', 'fail-open nudge by design (J1310O F1)'],
@@ -3539,14 +3083,6 @@ test('every non-lifecycle --chain member wired in settings.json and every plugin
     `unclassified --chain member(s) — add to MUST_RUN_CHAIN_MEMBERS or to ADVISORY_CHAIN_MEMBERS with a reason: ${unclassified.join(', ')}`,
   );
 });
-
-// ---- exact-identity incident rows and the per-chain run log -------------------
-//
-// A skip-log row used to name a member and a session but no call, so a reader
-// could not say WHICH tool call a guard refused or never evaluated. Every row
-// now carries the call id, the tool, a per-invocation id and the member's
-// occurrence; the run log adds one row per chain invocation, including the
-// rule denials the skip log never held.
 
 const CALL_PAYLOAD = (extra = {}) =>
   JSON.stringify({
@@ -3703,9 +3239,6 @@ test('a lifecycle skip row carries origin and invocation but no call identity', 
   });
 });
 
-// The deny line is the only message text the log keeps. The whole message is
-// redacted before anything else, so a secret that straddles the clip boundary
-// cannot survive as an unrecognisable fragment.
 const DENY_LINE_CASES = [
   {
     name: 'a secret-shaped run that the clip boundary would split',
@@ -3753,7 +3286,6 @@ const DENY_LINE_CASES = [
     absent: [/shorttoken123/],
   },
   {
-    // VT and FF count as whitespace to the secret patterns, so dropping them would join the scheme to its token.
     name: 'a bearer credential separated from its scheme by a vertical tab',
     message: 'sent Bearer\u000bshorttok123 upstream\n',
     expect: (line) => assert.doesNotMatch(line, /shorttok123/),
@@ -3766,8 +3298,6 @@ const DENY_LINE_CASES = [
     absent: [/user:pass/],
   },
   {
-    // Three long arguments shrink to the marker, which pulls a fragment of the key the redaction window cut
-    // into the clip: the fragment is too short for any pattern, so the cut word must not survive.
     name: 'a key cut by the redaction window after earlier arguments shrank to markers',
     message: `BLOCKED: ${`${'A'.repeat(320)} `.repeat(3)}${'Q'.repeat(60)}\n`,
     expect: (line) => {
@@ -3807,8 +3337,6 @@ for (const c of DENY_LINE_CASES) {
   });
 }
 
-// The deny line is built on the refusal path, after the guard decided: if building it stalled, a hook
-// timeout would drop the refusal. A message that is one huge identifier-like run must not stall it.
 for (const [label, message] of [
   ['a repeated secret-name shape', `BLOCKED: ${'KEY'.repeat(3000)}\n`],
   ['one very long word', `BLOCKED: ${'a'.repeat(300000)}\n`],
@@ -3870,12 +3398,6 @@ test('run rows never land in the project log from a test-shaped call', () => {
   });
 });
 
-//
-// guard-readiness-tools.sh speaks one protocol: exit 0 with NO stdout (allow) or exit 2 (deny). The runner must turn
-// everything else into a refusal for that basename, in a chain and as a lone `--optional --fail-closed-when
-// HIMMEL_READINESS=1` hook, without touching how any other guard (ordinary or judge) is treated. The fixtures below
-// are named by the exact guard basename, as the MUST_RUN_CHAIN_MEMBERS fixtures above are; the two "real guard" rows
-// drive the shipped script. A supervisor killed by SIGKILL is a platform gate no child-status row here can close.
 const READINESS_GUARD = 'guard-readiness-tools.sh';
 const READINESS_DENY =
   '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: not-allowed (fixture)"}}';
@@ -3891,7 +3413,6 @@ const READINESS_BODIES = {
 };
 const READINESS_LONE_ARGS = ['--optional', '--fail-closed-when', 'HIMMEL_READINESS=1'];
 
-// A marker the caller did not ask for must never leak in from the suite's own environment.
 function readinessEnv(extra = {}) {
   const env = { ...process.env, ...extra };
   if (!('HIMMEL_READINESS' in extra)) delete env.HIMMEL_READINESS;
@@ -3903,8 +3424,6 @@ function readinessMember(dir, name, body) {
   chmodSync(join(dir, name), 0o755);
 }
 
-// The guard (or a control named `name`) first in a chain, the allow.sh fixture behind it: allow.sh runs only when the
-// chain moved past the first member.
 function readinessChainRun(body, env = {}, name = READINESS_GUARD) {
   let out;
   withChain((dir) => {
@@ -4237,8 +3756,6 @@ test('readiness residuals: lone delivery keeps the parsed condition for a missin
   assert.equal(generic.status, 0, generic.stderr);
 });
 
-// Ordinary and judge policy is untouched: the strictness is keyed to the guard's own basename, never to the
-// marker, the optional flag or must-run status.
 test('readiness residuals: an ordinary guard keeps the non-blocking rc1 and the plain stdout in a chain and alone', () => {
   const chainRc1 = readinessChainRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, 'exit1-ordinary.sh');
   assert.notEqual(chainRc1.result.status, 2, chainRc1.result.stderr);
@@ -4274,7 +3791,6 @@ test('readiness residuals: the judge guards keep their own policy in a chain and
   assert.equal(plainLone.status, 1, 'another guard under its own --fail-closed-when keeps the passthrough');
 });
 
-// The shipped guard through the runner: the fixtures above stand for exactly this protocol.
 test('readiness residuals: the real guard is allowed for its two tools and denied for others, in a chain and alone', (t) => {
   const real = join(HERE, READINESS_GUARD);
   assert.ok(existsSync(real), 'the guard script ships next to the runner');

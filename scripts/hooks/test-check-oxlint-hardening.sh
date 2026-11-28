@@ -4,7 +4,6 @@
 # clean and nested seeded-violation behavior. Only real bunx absence may skip.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — no producer pipeline under pipefail.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -61,8 +60,6 @@ assert_says() {
 make_fixture() {
     local dir
     dir=$(fixture_mktemp_dir) || return 1
-    # The gate reports root=/cwd= as `pwd -P`; the assertion below interpolates
-    # this path, so build it from the physical spelling.
     dir=$(canon_path "$dir") || return 1
     mkdir -p "$dir/scripts/lanes" "$dir/bin"
     cat > "$dir/scripts/lanes/input.mjs" <<'EOF'
@@ -139,8 +136,6 @@ run_stub_case() {
     STUB_RC=$rc
 }
 
-# Cleanup must treat every registered path literally. Spaces and glob syntax in
-# an extracted worktree path must not split or expand into unrelated removals.
 CLEANUP_SAFETY_ROOT=$(fixture_mktemp_dir) || exit 1
 track_cleanup "$CLEANUP_SAFETY_ROOT"
 CLEANUP_LITERAL="$CLEANUP_SAFETY_ROOT/literal * [x] path"
@@ -158,11 +153,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# The EXIT trap can fire before any track_cleanup call (e.g. an early
-# fixture-creation failure). Bash 3.2 raises "unbound variable" under set -u
-# for "${arr[@]}" on a still-empty array (fixed upstream in 4.4); this repo's
-# hooks are pinned to 3.2 compatibility (scripts/hooks/CLAUDE.md), so cleanup
-# must use the ${arr[@]+"${arr[@]}"} guard rather than a bare expansion.
 if (
     trap - EXIT
     CLEANUP_PATHS=()
@@ -174,7 +164,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# Source-level pin plus invocation-level proof from the stub record.
 if grep -q '^OXLINT_VERSION=1\.94\.0$' "$GATE"; then
     echo "PASS gate pins OXLINT_VERSION=1.94.0"
 else
@@ -182,7 +171,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# --- clean JSON → pass, self-diagnose, invoke pinned package -----------------
 CLEAN=$(make_fixture) || exit 1; track_cleanup "$CLEAN"
 run_stub_case "$CLEAN" clean
 assert_eq "clean findings JSON → gate passes" "0" "$STUB_RC"
@@ -194,14 +182,12 @@ BENIGN=$(make_fixture) || exit 1; track_cleanup "$BENIGN"
 run_stub_case "$BENIGN" benign_stderr
 assert_eq "clean findings JSON plus benign bunx stderr → gate passes" "0" "$STUB_RC"
 
-# --- finding JSON → block ----------------------------------------------------
 FINDING=$(make_fixture) || exit 1; track_cleanup "$FINDING"
 run_stub_case "$FINDING" finding
 assert_eq "finding JSON → gate blocks" "1" "$STUB_RC"
 assert_says "finding → names offending rule" "no-self-compare" "$STUB_OUT"
 assert_says "finding → names offending file" "scripts/lanes/input.mjs" "$STUB_OUT"
 
-# --- every tool failure blocks loudly; bunx absence alone remains fail-open --
 for mode in tool2 tool1 banner0 no_diagnostics_key zero_files missing_file_count truncated error_plus_empty; do
     TOOL=$(make_fixture) || exit 1; track_cleanup "$TOOL"
     run_stub_case "$TOOL" "$mode"
@@ -217,9 +203,6 @@ out=$(cd "$NOTOOL" && PATH="$EMPTY_PATH" "$BASH_ABS" "$GATE" 2>&1) || rc=$?
 assert_eq "bunx absent → sole fail-open case" "0" "$rc"
 assert_says "bunx absent → loud WARN" "WARN check-oxlint-hardening: bunx not found" "$out"
 
-# --- `--files` changed-files mode + OXLINT_FAIL_CLOSED ---------
-# The stub's findings envelope is the real `--format json` shape this gate's
-# jq check already pins ({diagnostics, number_of_files, number_of_rules}).
 FILESFX=$(make_fixture) || exit 1; track_cleanup "$FILESFX"
 mkdir -p "$FILESFX/docs" "$FILESFX/scripts/lanes/fixtures"
 printf '%s\n' '# notes' > "$FILESFX/docs/notes.md"
@@ -263,10 +246,6 @@ out=$(cd "$FILESFX" && PATH="$FILESFX/bin:$PATH" OXLINT_STUB_MODE=clean OXLINT_S
 rec=$(cat "$FILESFX/record.txt" 2>/dev/null || true)
 assert_says "--files keeps a path with a space whole and lints it" "arg=scripts/lanes/my file.mjs" "$rec"
 
-# --- bun present, bunx absent → gate runs oxlint through `bun x` --
-# PATH layout copied from the main station: ~/.bun/bin holds `bun` and nothing
-# else (`ls -la ~/.bun/bin` → one 755 `bun`). The runner stub is installed as
-# `bun` and records its args; jq is linked in because the gate needs it.
 BUNONLY=$(make_fixture) || exit 1; track_cleanup "$BUNONLY"
 mv "$BUNONLY/bin/bunx" "$BUNONLY/bin/bun"
 ln -s "$(command -v jq)" "$BUNONLY/bin/jq"
@@ -304,11 +283,6 @@ out=$(cd "$NOJQ" && PATH="$NOJQ/bin" \
 assert_eq "jq absent with bunx present → gate blocks" "1" "$rc"
 assert_says "jq absent → loud WARN" "WARN check-oxlint-hardening: jq not found" "$out"
 
-# --- plain fixture nested in a parent git repo → lint fixture, never parent --
-# This reproduces the authenticated-chief hypothesis deterministically: a bare
-# git rev-parse from this directory resolves the worktree parent. The gate must
-# instead select this repo-shaped fixture root (or refuse); this suite chooses
-# and pins the useful behavior: lint it.
 NESTED=$(mktemp -d "$SCRIPT_DIR/.oxlint-nested.XXXXXX") || exit 1
 track_cleanup "$NESTED"
 mkdir -p "$NESTED/scripts/lanes" "$NESTED/bin"
@@ -320,10 +294,6 @@ assert_says "nested plain fixture → resolved root is fixture, not parent repo"
   "root=$NESTED cwd=$NESTED" "$STUB_OUT"
 assert_says "nested plain fixture → bunx runs from fixture" "cwd=$NESTED" "$(cat "$NESTED/record.txt")"
 
-# --- real pinned oxlint integration ------------------------------------------
-# Stubs pin control flow; these cases prove the actual pinned package accepts a
-# clean tree and catches the audited no-self-compare rule. Skip only when bunx
-# itself is unavailable.
 if command -v bunx >/dev/null 2>&1; then
     REAL_CLEAN=$(fixture_mktemp_dir) || exit 1
     track_cleanup "$REAL_CLEAN"
@@ -370,7 +340,6 @@ else
     echo "SKIP real pinned oxlint integration: bunx not on PATH"
 fi
 
-# --- inconsistent resolver result → refuse before invoking bunx --------------
 OUTSIDE=$(make_fixture) || exit 1; track_cleanup "$OUTSIDE"
 cat > "$OUTSIDE/bin/git" <<EOF
 #!$BASH_ABS

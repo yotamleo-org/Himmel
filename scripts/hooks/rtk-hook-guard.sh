@@ -42,12 +42,6 @@ command -v rtk >/dev/null 2>&1 || exit 0
 out=$(printf '%s' "$payload" | rtk hook claude 2>/dev/null) || exit 0
 [ -n "$out" ] || exit 0
 
-# the claudex classifier cannot establish the executable behind
-# `rtk git`. Keep git in its original permission flow, never emit an allow.
-# CLAUDE_CONFIG_DIR is exported by claude-codex, including non-headed launches.
-# Scan conservatively before extraction so missing jq / output-shape drift
-# cannot resurrect the wrapper. A false positive only loses token savings.
-#
 config_dir="${CLAUDE_CONFIG_DIR:-}"
 while [ "$config_dir" != "/" ] && [ "${config_dir%/}" != "$config_dir" ]; do
     config_dir="${config_dir%/}"
@@ -58,19 +52,6 @@ if [ "${config_dir##*/}" = ".claude-codex" ]; then
     esac
 fi
 
-# Claude Code's own worktree-isolation screen refuses a command
-# that runs `rtk` with git among its operands ("what runs it ... cannot be read
-# here"), and this rewrite hands it exactly that. Measured over the local
-# transcripts: 0 of 8701 rtk-rewritten git calls refused in unpinned sessions,
-# 112 of 391 in EnterWorktree-pinned ones — and inconsistently within a single
-# session, so the trigger cannot be keyed on. Nothing hook-visible marks a
-# session as pinned (no env var; the payload carries only cwd + transcript_path),
-# so the guard keys on the payload cwd sitting inside a `.claude/worktrees/`
-# tree and leaves a rewrite that names git as a word unrewritten there. Scans
-# the whole output (no jq needed, drift-proof); the word test also catches
-# `rtk gh`/`rtk ssh` with git in their text, which the screen refuses the same
-# way. A false positive only loses token savings — plain git on the session's
-# own worktree is never refused.
 case "$out" in
 *git*)
     wt_cwd=""
@@ -83,13 +64,8 @@ case "$out" in
             | head -n 1 \
             | sed 's/^"cwd"[[:space:]]*:[[:space:]]*"//; s/"$//') || wt_cwd=""
     fi
-    # A Windows payload cwd is backslash-separated. jq decodes the JSON
-    # escape to a single backslash; the no-jq grep+sed fallback above does
-    # no unescaping, so it sees the JSON-escaped DOUBLE backslash verbatim.
-    # Both spellings are matched.
     case "$wt_cwd" in
     */.claude/worktrees/*|*\\.claude\\worktrees\\*|*\\\\.claude\\\\worktrees\\\\*)
-        # Here-string, not a pipe: `grep -q` under pipefail SIGPIPEs the producer.
         if grep -Eq '(^|[^[:alnum:]_])git($|[^[:alnum:]_])' <<< "$out" 2>/dev/null; then
             exit 0
         fi
@@ -98,42 +74,18 @@ case "$out" in
     ;;
 esac
 
-# Extract the rewritten command VALUE and scan only that.
-# Scanning rtk's whole JSON output was brittle to output-shape drift: a
-# future permissionDecisionReason containing "-not" would suppress a
-# safe rewrite (lost savings), and a renamed command field would
-# silently stop suppressing bad rewrites (the original bug returns).
-# jq is the primary extractor (yields the unescaped command string);
-# when jq is missing or fails, fall back to grep+sed (yields the
-# JSON-escaped string — the token scan below anchors on both forms).
-# If neither path extracts a command, see the extraction-failure branch
-# below: rtk-find output is suppressed, anything else forwarded.
 cmd=""
 if command -v jq >/dev/null 2>&1; then
     cmd=$(printf '%s' "$out" \
         | jq -r '.hookSpecificOutput.updatedInput.command // empty' 2>/dev/null) || cmd=""
 fi
 if [ -z "$cmd" ]; then
-    # No jq (or jq choked). Anchor on the only value this guard acts on:
-    # a "command" key whose value starts with "rtk find " — an unanchored
-    # first-match grab could extract the ORIGINAL command from a drifted
-    # output shape (e.g. an echoed tool_input) and let a bad rewrite
-    # through. The escape-aware value class (\\.|[^"\\])* stops at the
-    # real closing quote (not an embedded \"); sed strips key + quotes.
-    # Non-find command values stay unextracted on purpose — they fall to
-    # the extraction-failure branch below, which forwards them verbatim.
     cmd=$(printf '%s' "$out" \
         | grep -oE '"command"[[:space:]]*:[[:space:]]*"rtk find (\\.|[^"\\])*"' 2>/dev/null \
         | head -n 1 \
         | sed 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//') || cmd=""
 fi
 
-# Extraction failure (rtk output-shape drift, e.g. a renamed command
-# field). If the unparsable output still mentions an `rtk find ` rewrite
-# we could not scan it for rejected predicates — suppress instead of
-# forwarding (forwarding unscanned output is exactly the original bug).
-# Output with no rtk-find rewrite carries nothing this guard screens:
-# forward it verbatim (no opinion, never block).
 if [ -z "$cmd" ]; then
     case "$out" in
     *'"rtk find '*) exit 0 ;;
@@ -142,19 +94,8 @@ if [ -z "$cmd" ]; then
     exit 0
 fi
 
-# Only intervene when rtk decided to rewrite to `rtk find` — that is the
-# exact case that can hit the runtime rejection. Everything else is
-# forwarded verbatim.
 case "$cmd" in
 "rtk find "*)
-    # Scan the rewritten command (rtk keeps the predicates verbatim) for
-    # tokens `rtk find` cannot execute. Anchors: whitespace, a quote, a
-    # backslash (start of a JSON escape like \" in the grep-fallback
-    # form), or end of string. \\\\?\( matches an escaped paren in BOTH
-    # extraction forms: `\(` (jq-unescaped) and `\\(` (JSON-escaped).
-    # A false positive merely skips the rewrite (find runs directly,
-    # token filtering lost); a false negative breaks the command — so
-    # the token list errs broad.
     if printf '%s' "$cmd" | grep -qE -- \
         '[[:space:]]-(not|exec|execdir|ok|okdir|delete|prune|o|or|a|and)([[:space:]"\\]|$)|[[:space:]]!([[:space:]"\\]|$)|\\\\?\('; then
         exit 0

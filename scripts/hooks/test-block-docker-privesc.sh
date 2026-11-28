@@ -43,8 +43,6 @@ assert_rc() {
 
 j_bash()  { printf '{"tool_name":"Bash","tool_input":{"command":%s}}'  "$(printf '%s' "$1" | jq -Rs .)"; }
 
-# --- BLOCK cases (expect rc=2) ---
-# The motivating example: writes /etc as root via a bind mount, no sudo.
 assert_rc "motivating: -v /etc:/host-etc:rw + install" 2 "$(run_case "$(j_bash 'docker run --rm --pull=never -v /etc:/host-etc:rw ubuntu:22.04 /usr/bin/install -m 0644 -o 0 -g 0 /host-etc/sddm.conf.bak /host-etc/sddm.conf')")"
 assert_rc "-v /:/host (root, any mode)"        2 "$(run_case "$(j_bash 'docker run -v /:/host alpine cat /host/etc/shadow')")"
 assert_rc "-v /root:/r"                         2 "$(run_case "$(j_bash 'docker run -v /root:/r img sh')")"
@@ -70,7 +68,6 @@ assert_rc "docker cp /etc/shadow (host src)"   2 "$(run_case "$(j_bash 'docker c
 assert_rc "podman run -v /etc:/h:rw"           2 "$(run_case "$(j_bash 'podman run -v /etc:/h:rw img sh')")"
 assert_rc "sudo docker run --privileged"       2 "$(run_case "$(j_bash 'sudo docker run --privileged img sh')")"
 
-# --- ALLOW cases (expect rc=0) ---
 assert_rc "docker ps"                          0 "$(run_case "$(j_bash 'docker ps')")"
 assert_rc "docker build ."                     0 "$(run_case "$(j_bash 'docker build .')")"
 assert_rc "docker run --rm alpine echo hi"     0 "$(run_case "$(j_bash 'docker run --rm alpine echo hi')")"
@@ -90,22 +87,17 @@ assert_rc "non-docker command (git status)"    0 "$(run_case "$(j_bash 'git stat
 assert_rc "Unknown tool passthrough"           0 "$(run_case '{"tool_name":"Read","tool_input":{"file_path":"/etc/x"}}')"
 assert_rc "Empty input passthrough"            0 "$(run_case '{}')"
 
-# --- hardening: wrapper-with-flags, glob metachars, form variants ---
-# Wrapper FLAGS before docker must not defeat the guard (skip-until-docker).
 assert_rc "sudo -E docker run -v /etc:/h:rw"   2 "$(run_case "$(j_bash 'sudo -E docker run -v /etc:/host-etc:rw ubuntu /usr/bin/install x y')")"
 assert_rc "sudo -u root docker --privileged"   2 "$(run_case "$(j_bash 'sudo -u root docker run --privileged img sh')")"
 assert_rc "nice -n 5 docker run --privileged"  2 "$(run_case "$(j_bash 'nice -n 5 docker run --privileged img sh')")"
 assert_rc "timeout 10 docker run --privileged" 2 "$(run_case "$(j_bash 'timeout 10 docker run --privileged img sh')")"
 assert_rc "env -i docker run --privileged"     2 "$(run_case "$(j_bash 'env -i docker run --privileged img sh')")"
-# Docker GLOBAL value-flag before the subcommand must not hide it.
 assert_rc "docker --context foo run --priv"    2 "$(run_case "$(j_bash 'docker --context foo run --privileged img sh')")"
-# Glob metachars in a host path → fail-CLOSED (shell expands them at runtime).
 assert_rc "-v /etc*:/h:rw (glob)"              2 "$(run_case "$(j_bash 'docker run -v /etc*:/h:rw img sh')")"
 assert_rc "-v /et[c]:/h:rw (glob class)"       2 "$(run_case "$(j_bash 'docker run -v /et[c]:/h:rw img sh')")"
 assert_rc "-v ~/.ss?:/k (glob ?)"              2 "$(run_case "$(j_bash 'docker run -v ~/.ss?:/k img sh')")"
 assert_rc "--mount source=/etc? (glob)"        2 "$(run_case "$(j_bash 'docker run --mount type=bind,source=/etc?,target=/h img sh')")"
 assert_rc "docker cp /etc?/shadow (glob)"      2 "$(run_case "$(j_bash 'docker cp /etc?/shadow ctr:/x')")"
-# Privilege-flag + mount FORM variants (each a distinct case arm).
 assert_rc "--user root (space+name)"           2 "$(run_case "$(j_bash 'docker run --user root img sh')")"
 assert_rc "-u 0 (space short)"                 2 "$(run_case "$(j_bash 'docker run -u 0 img sh')")"
 assert_rc "--user 0:0 (uid:gid)"               2 "$(run_case "$(j_bash 'docker run --user 0:0 img sh')")"
@@ -116,19 +108,13 @@ assert_rc "--device=/dev/sda (glued)"          2 "$(run_case "$(j_bash 'docker r
 assert_rc "docker exec --privileged"           2 "$(run_case "$(j_bash 'docker exec --privileged ctr sh')")"
 assert_rc "docker create -v /etc:/h"           2 "$(run_case "$(j_bash 'docker create -v /etc:/h img')")"
 assert_rc "cd /tmp && docker run --priv"       2 "$(run_case "$(j_bash 'cd /tmp && docker run --privileged img sh')")"
-# Quoted flag TOKEN must not dodge the case match (kimi-7).
 assert_rc "quoted \"-v\" /etc:/h:rw"           2 "$(run_case "$(j_bash 'docker run "-v" /etc:/h:rw img sh')")"
 assert_rc "quoted \"--privileged\""            2 "$(run_case "$(j_bash 'docker run "--privileged" img sh')")"
 assert_rc "docker cp ctr:/x /etc/passwd (dst)" 2 "$(run_case "$(j_bash 'docker cp ctr:/x /etc/passwd')")"
-# Negatives: non-block device + sys-integrity read-only via --mount must ALLOW.
 assert_rc "--device /dev/fuse (char dev)"      0 "$(run_case "$(j_bash 'docker run --device /dev/fuse img app')")"
 assert_rc "--mount source=/usr,readonly (ro)"  0 "$(run_case "$(j_bash 'docker run --mount type=bind,source=/usr,target=/u,readonly img app')")"
 assert_rc "docker cp ctr:/x ./local (dst ok)"  0 "$(run_case "$(j_bash 'docker cp ctr:/x ./local')")"
 
-# --- command-position model (scripts/lib/bash-ast.sh): a program or flag spelled
-# through quotes, a backslash or a line continuation is still that program or flag.
-# The model only adds denials: the regex reader runs on the whole command whatever
-# the model says, so a string or heredoc naming docker keeps the regex verdict.
 assert_rc "echo string naming docker run --privileged keeps the regex verdict" 2 "$(run_case "$(j_bash 'echo "docker run --privileged img sh"')")"
 assert_rc "grep pattern naming a docker bind mount keeps the regex verdict" 2 "$(run_case "$(j_bash "grep -n 'docker run -v /etc:/h' notes.txt")")"
 assert_rc "heredoc body naming docker run --privileged keeps the regex verdict" 2 "$(run_case "$(j_bash "cat <<'EOF' > notes.txt
@@ -157,7 +143,6 @@ assert_rc "sudo -u docker docker run --privileged: the user name is not the prog
 assert_rc "sudo -u podman podman run --privileged: the user name is not the program" 2 "$(run_case "$(j_bash 'sudo -u podman podman run --privileged img sh')")"
 assert_rc "ssh docker docker run --privileged: the host name is not the program" 2 "$(run_case "$(j_bash 'ssh docker docker run --privileged img sh')")"
 assert_rc "sudo -u docker docker run of a safe image" 0 "$(run_case "$(j_bash 'sudo -u docker docker run --rm img sh')")"
-# a launcher the model does not list as opaque still runs the docker it is given
 assert_rc "numactl -N 0 docker run --privileged" 2 "$(run_case "$(j_bash 'numactl -N 0 docker run --privileged img sh')")"
 assert_rc "prlimit --nproc=10 docker run -v /etc:/h:rw" 2 "$(run_case "$(j_bash 'prlimit --nproc=10 docker run -v /etc:/h:rw img sh')")"
 assert_rc "tmux new-session 'docker run --privileged'" 2 "$(run_case "$(j_bash "tmux new-session 'docker run --privileged img sh'")")"
@@ -168,14 +153,11 @@ assert_rc "rtk proxy docker run --privileged" 2 "$(run_case "$(j_bash 'rtk proxy
 assert_rc "git rebase -x runs docker run --privileged" 2 "$(run_case "$(j_bash 'git rebase -x "true; docker run --privileged img sh" HEAD~1')")"
 assert_rc "numactl -N 0 docker run of a safe image" 0 "$(run_case "$(j_bash 'numactl -N 0 docker run --rm img sh')")"
 assert_rc "git log --grep naming docker run --privileged keeps the regex verdict" 0 "$(run_case "$(j_bash 'git log --grep="docker run --privileged" --oneline')")"
-# no program is exempt: any other position naming docker keeps the regex verdict
 assert_rc "git bisect run docker run --privileged" 2 "$(run_case "$(j_bash 'git bisect run docker run --privileged img sh')")"
 assert_rc "git filter-branch --tree-filter runs docker run --privileged" 2 "$(run_case "$(j_bash 'git filter-branch --tree-filter "docker run --privileged img sh" HEAD')")"
 assert_rc "git send-email --to-cmd runs docker run --privileged" 2 "$(run_case "$(j_bash 'git send-email --to-cmd "docker run --privileged img sh" p')")"
 assert_rc "git rebase --exe (abbreviated --exec) runs docker run --privileged" 2 "$(run_case "$(j_bash 'git rebase --exe "docker run --privileged img sh" HEAD~1')")"
 assert_rc "GIT_SSH_COMMAND value runs docker run --privileged" 2 "$(run_case "$(j_bash "GIT_SSH_COMMAND='true; docker run --privileged -v /:/h img sh' git fetch origin")")"
-# the regex reader always runs on the whole command: stdin handed to a program the
-# model does not read as a shell still runs the docker text it carries
 assert_rc "at now heredoc carries docker run --privileged" 2 "$(run_case "$(j_bash "at now <<EOF
 docker run --privileged img sh
 EOF")")"
@@ -187,8 +169,6 @@ assert_rc "ssh heredoc runs docker run --privileged on the host" 2 "$(run_case "
 docker run --privileged img sh
 EOF")")"
 
-# --- a missing shfmt denies a command that names docker/podman, and the message
-# names shfmt; a command that names neither never pays for it.
 NOSH=$(mktemp -d "${TMPDIR:-/tmp}/block-docker-privesc-nosh.XXXXXX") || exit 1
 trap 'rm -rf "$NOSH"' EXIT
 oifs=$IFS; IFS=:
@@ -199,7 +179,6 @@ for d in $PATH; do
 done
 IFS=$oifs
 [ -x "$NOSH/jq" ] && [ ! -e "$NOSH/shfmt" ] || { echo "FAIL no shfmt fixture is wrong (jq must be present, shfmt absent)"; exit 1; }
-# stderr is the captured stream here, stdout is discarded
 # shellcheck disable=SC2069
 nosh_case() { printf '%s' "$(j_bash "$1")" | PATH="$NOSH" bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?"; }
 out=$(nosh_case 'docker run --rm img sh')
@@ -209,14 +188,11 @@ case "$out" in "rc=0") echo "PASS no shfmt: a command without docker/podman is n
 out=$(printf '%s' "$(j_bash 'docker run --rm img sh')" | PATH="$NOSH" DOCKER_PRIVESC_OK=1 bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?")
 case "$out" in *"rc=0") echo "PASS no shfmt: the bypass still allows" ;; *) echo "FAIL no shfmt: the bypass still allows - $out"; FAILED=$((FAILED + 1)) ;; esac
 
-# A command model that runs past its bound denies: a stub timeout stands in for the slow model.
 mkdir -p "$NOSH/slow-model" && printf '#!/bin/sh\ncase "$1" in --version) exit 0 ;; esac\ncase "$5" in jq) exit 124 ;; esac\nexit 0\n' >"$NOSH/slow-model/timeout" && chmod +x "$NOSH/slow-model/timeout"
 # shellcheck disable=SC2069
 out=$(printf '%s' "$(j_bash 'docker ps')" | XDG_STATE_HOME="$NOSH/state" PATH="$NOSH/slow-model:$PATH" bash "$HOOK" 2>&1 >/dev/null; echo "rc=$?")
 case "$out" in *"timed out"*"rc=2") echo "PASS a timed-out command model denies a docker command" ;; *) echo "FAIL a timed-out command model denies a docker command - $out"; FAILED=$((FAILED + 1)) ;; esac
 
-# The hook's entry timeout is 15 s and nothing bounds it from outside, so a command large enough to push the
-# model's own bound (10 s plus 1 s per KiB past 4 KiB) past that must still end in a deny inside 15 s.
 mkdir -p "$NOSH/stuck-jq" && printf '#!/usr/bin/env bash\ncase "$*" in *"def positions("*) exec sleep 60 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$NOSH/stuck-jq/jq" && chmod +x "$NOSH/stuck-jq/jq"
 # shellcheck source=../lib/timeout-bin.sh
 . "$(dirname "$HOOK")/../lib/timeout-bin.sh" 2>/dev/null
@@ -230,7 +206,6 @@ else
     echo "WARN large docker command row skipped: no timeout(1)"
 fi
 
-# --- BYPASS case (expect rc=0 with DOCKER_PRIVESC_OK=1) ---
 assert_rc "Bypass --privileged"                0 "$(run_case "$(j_bash 'docker run --privileged img sh')" "DOCKER_PRIVESC_OK=1")"
 assert_rc "Bypass -v /etc:/h:rw"               0 "$(run_case "$(j_bash 'docker run -v /etc:/h:rw img sh')" "DOCKER_PRIVESC_OK=1")"
 

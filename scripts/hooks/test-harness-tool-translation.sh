@@ -305,12 +305,12 @@ done > "$FX2/denied.jsonl"
 printf '%s\n' '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}' \
     '{"type":"assistant","message":{"model":"claude-opus-4-8","content":[{"type":"text","text":"ok"}]}}' > "$FX2/opus.jsonl"
 HOLD_ENV=(HIMMEL_CONSOLE_LEG=1 "HANDOVER_DIR=$SB/handover")
-printf '# doc\n' > "$SB/handover/u/r/HIMMEL-101-case.md"
-printf '# doc\n' > "$SB/handover/u/r/HIMMEL-102-case.md"
+printf '# doc\n' > "$SB/handover/u/r/ACME-101-case.md"
+printf '# doc\n' > "$SB/handover/u/r/ACME-102-case.md"
 jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Write", cwd:$c, tool_input:{file_path:($c + "/held.txt")}}' > "$SB/p.json"
-(cd "$SB/work" && hook_env "${HOLD_ENV[@]}" HIMMEL_HOLD_KEY=HIMMEL-101 HIMMEL_HOLD_DOC="$SB/handover/u/r/HIMMEL-101-case.md" \
-    HIMMEL_HOLD_LABEL=HIMMEL-101 bash "$ROOT/scripts/hooks/check-write-hold.sh" < "$SB/p.json" >/dev/null 2>&1) \
-    || { echo "FAIL fixture: HIMMEL-101 claims held.txt"; exit 1; }
+(cd "$SB/work" && hook_env "${HOLD_ENV[@]}" HIMMEL_HOLD_KEY=ACME-101 HIMMEL_HOLD_DOC="$SB/handover/u/r/ACME-101-case.md" \
+    HIMMEL_HOLD_LABEL=ACME-101 bash "$ROOT/scripts/hooks/check-write-hold.sh" < "$SB/p.json" >/dev/null 2>&1) \
+    || { echo "FAIL fixture: claims held.txt"; exit 1; }
 jq -nc --arg c "$SB/work" --arg t "$FX2/opus.jsonl" '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"h1073-spent", cwd:$c, transcript_path:$t, tool_input:{file_path:"scripts/hooks/first.sh"}}' > "$SB/p.json"
 (cd "$SB/work" && hook_env bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p.json" >/dev/null 2>&1) \
     || { echo "FAIL fixture: the first inline edit spends the budget"; exit 1; }
@@ -374,7 +374,7 @@ member_rules() {
         guard-memory-capture.sh)
             rule file write "grok cursor" - ".tool_input.content = \"$LONG_LINE\"" "$SB/home/.claude/projects/proj/memory/MEMORY.md" ;;
         check-write-hold.sh)
-            rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=HIMMEL-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/HIMMEL-102-case.md HIMMEL_HOLD_LABEL=HIMMEL-102" - "$SB/work/held.txt" ;;
+            rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=ACME-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/ACME-102-case.md HIMMEL_HOLD_LABEL=ACME-102" - "$SB/work/held.txt" ;;
         orchestrator-inline-guard.sh)
             rule file edit grok - ".transcript_path = \"$FX2/opus.jsonl\"" scripts/hooks/second.sh ;;
         block-infra-destroy.sh) rule shell shell "grok cursor" - - 'terraform destroy -auto-approve' ;;

@@ -9,21 +9,12 @@
 # exercises the bash hook above, so it runs wherever that hook runs.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline; see test-guard-implementor-dispatch.sh's identical helper for the
-# SIGPIPE-under-pipefail rationale.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/guard-subagent-model.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK" 2>/dev/null || true
 
-# Resolve bash ONCE from the suite's own unmodified PATH, before the
-# missing-jq case hands `env` a narrowed one — an env-relative "bash" would
-# otherwise be resolved through the NARROWED PATH it is about to test with,
-# which can make bash itself unfindable (127) rather than exercising the
-# hook's own jq-missing fail-open path. Same lesson as
-# test-guard-implementor-dispatch.sh's BASH_ABS.
 BASH_ABS=$(command -v bash)
 [ -n "$BASH_ABS" ] || { echo "FATAL: cannot resolve bash on PATH" >&2; exit 1; }
 
@@ -69,7 +60,6 @@ assert_empty() {
 }
 
 payload() {
-    # payload <subagent_type> <model>  (either may be empty string)
     jq -nc --arg st "$1" --arg m "$2" \
         '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:$st,description:"d",prompt:"p",model:$m}}'
 }
@@ -85,23 +75,17 @@ payload_no_subagent_field() {
 }
 
 payload_model_null() {
-    # payload_model_null <subagent_type> — model is a genuine JSON null
     jq -nc --arg st "$1" \
         '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:$st,description:"d",prompt:"p",model:null}}'
 }
 
 payload_subagent_null() {
-    # payload_subagent_null <model> — subagent_type is a genuine JSON null
     jq -nc --arg m "$1" \
         '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:null,description:"d",prompt:"p",model:$m}}'
 }
 
 run_hook() {
     local name="$1" json="$2"; shift 2
-    # env without -i inherits the operator's ambient environment.
-    # Pin the knob the hook reads to its off baseline BEFORE "$@" so an
-    # operator's exported SUBAGENT_MODEL_OK=1 can never leak into a case that doesn't ask for it -- env applies
-    # repeated assignments in order, so a call-site override in "$@" still wins.
     printf '%s' "$json" | env SUBAGENT_MODEL_OK=0 "$@" "$BASH_ABS" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }
@@ -139,7 +123,6 @@ assert_rc "typed agent (judge-ro) with no model is DENIED (rc=2)" 2 "$RC1F"
 RC1G=$(run_hook plugin-agent-no-model "$(payload_no_model_field example-plugin:reviewer)")
 assert_rc "plugin-namespaced agent with no model is DENIED (rc=2)" 2 "$RC1G"
 
-# an explicit JSON null model is the same as an omitted one.
 NULL_MODEL=$(jq -nc '{tool_name:"Agent",session_id:"s",tool_input:{subagent_type:"Explore",model:null}}')
 RC1H=$(run_hook null-model "$NULL_MODEL")
 assert_rc "explicit null model is DENIED like an omitted one (rc=2)" 2 "$RC1H"
@@ -225,12 +208,7 @@ assert_rc "missing tool_input allows (rc=0)" 0 "$RC10"
 assert_empty "missing tool_input: silent" "$(combined_output no-tool-input)"
 
 echo ""
-echo "=== HIMMEL-2653: malformed tool_input fails open, not DENY ==="
-# RED control: against the pre-fix hook, .tool_input.model on a payload with
-# NO tool_input collapses (via `select(type == "string") // empty`) to the
-# same empty string as a genuinely-omitted model — so the hook TRIPS and
-# DENIES a payload its own header promises to fail open on. This is the
-# headline regression check: it must exit 0 and stay silent.
+echo "=== malformed tool_input fails open, not DENY ==="
 TOOL_INPUT_NOT_OBJECT=$(jq -nc '{tool_name:"Agent",session_id:"s",tool_input:"nope"}')
 RC10C=$(run_hook tool-input-not-object "$TOOL_INPUT_NOT_OBJECT")
 assert_rc "non-object tool_input allows (rc=0)" 0 "$RC10C"
@@ -247,10 +225,6 @@ assert_rc "genuine trip (real object, omitted model) is DENIED (rc=2)" 2 "$RC10G
 
 EMPTY_DIR="$TMP/empty-path"
 mkdir -p "$EMPTY_DIR"
-# Symlink in the real `cat` so the hook's `input=$(cat ...)` still reads the
-# payload — an EMPTY_DIR with no `cat` either would make stdin read empty and
-# trip the hook's earlier empty-input check instead, passing this assertion
-# for the wrong reason without ever exercising the jq-missing fail-open path.
 CAT_ABS=$(command -v cat)
 [ -n "$CAT_ABS" ] || { echo "FATAL: cannot resolve cat on PATH" >&2; exit 1; }
 ln -s "$CAT_ABS" "$EMPTY_DIR/cat"

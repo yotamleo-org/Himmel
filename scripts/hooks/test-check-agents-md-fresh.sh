@@ -21,8 +21,6 @@ GEN="$HOOKS/../agents-md/generate.mjs"
 
 regen() { AGENTS_MD_SOURCE="$R/CLAUDE.md" AGENTS_MD_TARGET="$R/AGENTS.md" node "$GEN" --write >/dev/null 2>&1; }
 
-# A throwaway git repo with the .himmel-dev marker and a COMMITTED fresh
-# CLAUDE.md + AGENTS.md pair (so the index baseline is consistent).
 setup_repo() {
   R=$(fixture_mktemp_dir) || return 1; git -C "$R" init -q
   git -C "$R" config user.email t@t; git -C "$R" config user.name t
@@ -60,9 +58,6 @@ run_test "fresh: CLAUDE.md edit + regenerated AGENTS.md both staged (rc=0)" '
   expect_rc 0 bash "$SCRIPT"
 '
 
-# The load-bearing index-vs-worktree case: worktree is CONSISTENT (regenerated)
-# but only CLAUDE.md is staged, so the INDEX AGENTS.md is stale. The old
-# worktree-reading logic would pass (rc=0); the staged-index logic blocks.
 run_test "stale: CLAUDE.md staged, AGENTS.md NOT (index stale, worktree consistent) → block (rc=1)" '
   setup_repo && cd "$R" || exit 1;
   printf "\nAn extra rule.\n" >> CLAUDE.md; regen; git add CLAUDE.md;

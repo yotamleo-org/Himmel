@@ -20,9 +20,6 @@ set -uo pipefail
 HOOK="$(cd "$(dirname "$0")" && pwd)/end-session-wiki.sh"
 [ -r "$HOOK" ] || { echo "FAIL: hook not found at $HOOK"; exit 1; }
 
-# Crystallizer test seam: point the backgrounded crystallizer at the
-# claude STUB (no-op by default) so these tests NEVER spawn a real `claude` /
-# bill the Max plan. Exported -> inherited by every `env ... bash "$HOOK"` run.
 STUB="$(cd "$(dirname "$0")" && pwd)/testdata/bin/claude-stub.sh"
 chmod +x "$STUB" 2>/dev/null || true
 export CRYSTALLIZE_CLAUDE_BIN="$STUB"
@@ -31,10 +28,6 @@ export STUB_MODE="noop"
 CRYSTALLIZE_PID_DIR="$(mktemp -d)"
 export CRYSTALLIZE_PID_DIR
 
-# Stock macOS has no setsid(1); the signal/timeout cases below launch the hook
-# under it. Where it is absent, put a stand-in first on PATH that
-# calls setsid(2) then execs in place, so the pid stays the new process-group
-# leader exactly as with the real tool. Where the real setsid exists nothing is
 if ! command -v setsid >/dev/null 2>&1; then
     SETSID_SHIM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/esw-setsid-shim.XXXXXX")" || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
     cat > "$SETSID_SHIM_DIR/setsid" <<'SETSIDSHIM'
@@ -50,19 +43,13 @@ FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
 
-# Log/marker relocated per-machine, OUTSIDE any repo: mirrors the
-# hook's own PROJECT_SLUG derivation exactly (path separators/colon -> "-") so
-# tests can compute the expected log/marker path for a given (HOME, proj) pair.
 esw_slug() { printf '%s' "$1" | sed 's/[\/\\:]/-/g'; }
 log_path_for() { printf '%s/.claude/logs/end-session-wiki/%s.log' "$1" "$(esw_slug "$2")"; }
 marker_path_for() { printf '%s/.claude/logs/end-session-wiki/%s.degraded' "$1" "$(esw_slug "$2")"; }
 
-# Build a throwaway vault + project + transcript, run the hook, echo nothing.
-# Caller inspects the returned sandbox dir.
 make_sandbox() {
     local sb; sb="$(mktemp -d)"
     mkdir -p "$sb/vault" "$sb/proj" "$sb/home"
-    # Old timestamp so the >=60s min-duration gate passes.
     printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"line one\nline two"}]}}' > "$sb/transcript.jsonl"
     printf '%s' "$sb"
 }
@@ -72,12 +59,6 @@ run_hook() {
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
         "$sb/transcript.jsonl" "$sb/proj")
-    # OSTYPE/OS are forced to a non-Windows value so the .sh platform guard
-    # (which makes this script a deliberate no-op under a Windows shell)
-    # doesn't short-circuit the logic we're exercising. On a
-    # Linux/macOS CI this is a no-op; on Windows Git Bash it lets the test run.
-    # HOME is sandboxed so the relocated per-machine log never
-    # touches the real ~/.claude/logs/end-session-wiki on the dev machine.
     printf '%s' "$payload" | \
         env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
             LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" \
@@ -86,10 +67,6 @@ run_hook() {
 }
 
 run_hook_putfail() {
-    # Like run_hook, but a key IS present so the hook attempts the REST PUT,
-    # while OBSIDIAN_API_URL points at a closed loopback port so curl fails —
-    # exercising the *PUT-failure* fallback branch (the common real-world case
-    # where Obsidian is installed but not running), distinct from the no-key one.
     local sb="$1"
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
@@ -102,16 +79,11 @@ run_hook_putfail() {
     echo "$?"
 }
 
-# --- Case 1: default vault root is .../Documents/luna (regression guard) ------
 if grep -q 'Documents/luna/luna' "$HOOK"; then
     fail "default vault root still contains the double-luna bug (Documents/luna/luna)"
 else
     pass "default vault root no longer uses Documents/luna/luna"
 fi
-# Behavioural: the bare ~/Documents/luna default now requires a
-# REAL vault (.obsidian marker). With NO such vault the hook must SKIP and not
-# materialize a phantom vault; with the marker present it resolves + writes.
-# F7a — no marker -> skip, no phantom vault dir created.
 SB="$(make_sandbox)"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 RC="$(printf '%s' "$payload" | env -u LUNA_VAULT_PATH -u USERPROFILE OSTYPE="linux-gnu" OS="" HOME="$SB/home" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" bash "$HOOK"; echo $?)"
@@ -121,8 +93,6 @@ else
     fail "F7: hook materialized a phantom vault with no .obsidian marker (rc: $RC)"
 fi
 rm -rf "$SB"
-# F7b — with the .obsidian marker, the default resolves to $HOME/Documents/luna
-# and writes, exercising the default-resolution line (not just its source text).
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/Documents/luna/.obsidian"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
@@ -134,7 +104,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 1c: config.vault_path overrides the LUNA_VAULT_PATH env (precedence) -
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/cfgvault" "$SB/envvault"
 printf '{"vault_path":"%s"}\n' "$SB/cfgvault" > "$SB/proj/.claude/end-session-wiki.json"
@@ -152,9 +121,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 1d: a leading ~/ in config.vault_path expands to $HOME --------------
-# A JSON config value can't rely on shell tilde expansion, so the hook expands a
-# leading "~/" itself. HOME is pinned to a sandbox so the note must land under it.
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf '{"vault_path":"~/myvault"}\n' > "$SB/proj/.claude/end-session-wiki.json"
@@ -167,7 +133,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 2: FS fallback writes a note when no API key is available ----------
 SB="$(make_sandbox)"
 RC="$(run_hook "$SB")"
 if [ "$RC" = "0" ]; then pass "hook exits 0 (no-key fallback)"; else fail "hook exit was $RC, expected 0"; fi
@@ -199,7 +164,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 2b: REST PUT failure falls back to an on-disk write ----------------
 SB="$(make_sandbox)"
 RC="$(run_hook_putfail "$SB")"
 if [ "$RC" = "0" ]; then pass "hook exits 0 (PUT-failure fallback)"; else fail "PUT-failure exit was $RC, expected 0"; fi
@@ -267,7 +231,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 3: dry-run writes no note file ------------------------------------
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude"
 printf '%s\n' '{"enabled":true,"dry_run":true,"min_duration_seconds":60}' > "$SB/proj/.claude/end-session-wiki.json"
@@ -280,8 +243,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 4: per-repo `vault` NAME routes via the ~/Documents/<name> convention
-# A real vault needs an .obsidian/ marker; FS fallback then writes.
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home/Documents/medic/.obsidian"
 printf '%s\n' '{"vault":"medic"}' > "$SB/proj/.claude/end-session-wiki.json"
@@ -294,7 +255,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 5: an invalid `vault` NAME is fail-closed — skip, no write anywhere --
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf '%s\n' '{"vault":"../evil"}' > "$SB/proj/.claude/end-session-wiki.json"
@@ -312,7 +272,6 @@ if grep -q 'skipped: vault' "$LOG5" 2>/dev/null; then
 else
     fail "log does not record the vault skip"
 fi
-# I1 regression guard: the skip must NOT trip the EXIT trap's phantom FAILED line.
 if grep -q 'FAILED' "$LOG5" 2>/dev/null; then
     fail "skip path logged a phantom FAILED line (HOOK_OK not set)"
 else
@@ -320,7 +279,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 6: husk-skip — a contentless transcript writes NO note -
 SB="$(make_sandbox)"
 printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"hi"}}' > "$SB/transcript.jsonl"
 RC="$(run_hook "$SB")"
@@ -337,7 +295,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 7: a thinking/tool-only session IS captured (not a husk) -----------
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -352,18 +309,15 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 8: hook spawns the crystallizer for a non-husk note ----
 SB="$(make_sandbox)"
 MARK="$SB/marker.txt"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
 printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_MARKER="$MARK" CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
-# Poll up to ~3s for the detached crystallizer to touch the marker.
 i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then pass "crystallizer spawned for a non-husk note"; else fail "crystallizer was not spawned"; fi
 rm -rf "$SB"
 
-# --- Case 9: crystallize:false suppresses the spawn --------------------------
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude"
 MARK="$SB/marker.txt"
@@ -375,12 +329,7 @@ sleep 0.5
 if [ ! -s "$MARK" ]; then pass "crystallize:false suppresses the spawn"; else fail "crystallize:false still spawned the crystallizer"; fi
 rm -rf "$SB"
 
-# --- Case 9b: lane env ------------------------------------------------------------
-# The hook never sets the lane itself: a crystallizer it spawns sees exactly the
-# launching shell's HIMMEL_API_LANE / HIMMEL_API_ACCOUNT. Without them the hook does
-# not spawn and appends ONE skip line (naming both variables and where to set them) to
-# the hook log. CRYSTALLIZE_CLAUDE_BIN is a stub in every row.
-lane_sandbox() { # sets SB, MARK, WRAP, LOGF
+lane_sandbox() {
     SB="$(make_sandbox)"; MARK="$SB/marker.txt"
     WRAP="$SB/wrap.sh"
     # shellcheck disable=SC2016  # the stub body is written literally; it expands when the stub runs
@@ -388,7 +337,7 @@ lane_sandbox() { # sets SB, MARK, WRAP, LOGF
     chmod +x "$WRAP"
     LOGF="$(log_path_for "$SB/home" "$SB/proj")"
 }
-lane_run() { # <env-assignments...> ; the hook runs inside the sandbox from lane_sandbox
+lane_run() {
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
     printf '%s' "$payload" | env "$@" OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
@@ -397,12 +346,10 @@ lane_run() { # <env-assignments...> ; the hook runs inside the sandbox from lane
         CRYSTALLIZE_MARKER="$MARK" bash "$HOOK"
 }
 
-skip_line() { # <lane> <account> -> the whole skip line the gate writes
+skip_line() {
     printf 'crystallizer skipped: API lane not ready (llm_backend_api_ready) with HIMMEL_API_LANE=%s, HIMMEL_API_ACCOUNT=%s; accepted values: scripts/lib/llm-backend.sh; set them in the launching shell before claude starts' "$1" "$2"
 }
 
-# 9b-1 (RED on main, where the refusal goes to /dev/null): no lane env -> exactly one
-# skip line in the hook log naming both lane variables and where to set them.
 lane_sandbox
 lane_run -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT CRYSTALLIZE_CLAUDE_BIN="$STUB"
 sleep 0.3
@@ -411,8 +358,6 @@ if [ "$(grep -cF "$(skip_line '<unset>' '<unset>')" "$LOGF" 2>/dev/null)" = "1" 
 else
     fail "lane-env: no lane variables -> skip line missing, duplicated or unclear in the hook log"
 fi
-# 9b-1b (regression-only, also passes on main): CRYSTALLIZE_CLAUDE_BIN is set and is no
-# bypass: the stub is never called and the note stays mechanical.
 NOTE9B="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
 if [ ! -s "$MARK" ] && [ -n "$NOTE9B" ] && grep -q '^crystallized: false$' "$NOTE9B"; then
     pass "lane-env: CRYSTALLIZE_CLAUDE_BIN with the lane off is no bypass (stub never called, note stays mechanical)"
@@ -421,8 +366,6 @@ else
 fi
 rm -rf "$SB"
 
-# 9b-2: lane env set -> the spawned crystallizer receives both variables unchanged. A and B
-# are regression-only; C is RED on main, where the hook's own list leaves it out.
 for ACC in A B C; do
     lane_sandbox
     LANE_DUMP="$SB/lane.txt"
@@ -436,8 +379,6 @@ for ACC in A B C; do
     rm -rf "$SB"
 done
 
-# 9b-2a: today's limit. llm_backend_api_ready refuses auto, so the hook skips and says so,
-# instead of passing and failing later in the crystallizer.
 lane_sandbox
 lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto CRYSTALLIZE_CLAUDE_BIN="$STUB"
 sleep 0.3
@@ -453,7 +394,6 @@ else
 fi
 rm -rf "$SB"
 
-# 9b-2c: auto does not turn the lane on. Lane unset with account auto -> one skip line.
 lane_sandbox
 lane_run -u HIMMEL_API_LANE HIMMEL_API_ACCOUNT=auto CRYSTALLIZE_CLAUDE_BIN="$STUB"
 sleep 0.3
@@ -464,7 +404,6 @@ else
 fi
 rm -rf "$SB"
 
-# 9b-2d: the library cannot be loaded -> its own skip line, exit 0, no crystallizer.
 lane_sandbox
 ESW_SCRIPTS="$(cd "$(dirname "$HOOK")/.." && pwd)"
 mkdir -p "$SB/tree/hooks" "$SB/tree/luna"
@@ -482,9 +421,6 @@ else
 fi
 rm -rf "$SB"
 
-# 9b-2e: the gate asks llm_backend_api_ready and nothing about the backend. Lane on, account
-# auto and an explicit CRYSTALLIZE_BACKEND=claude-cli skip, although the crystallizer would run
-# on the subscription: a chosen outcome, for the signer, until a later change lifts the gate.
 lane_sandbox
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$SB/preflight.sh"
 chmod +x "$SB/preflight.sh"
@@ -502,8 +438,6 @@ else
 fi
 rm -rf "$SB"
 
-# 9b-2f: the other direction. Lane on, account C and an explicit CRYSTALLIZE_BACKEND=claude-cli
-# reach the crystallizer. RED on main, where the hook's own list leaves C out.
 lane_sandbox
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$SB/preflight.sh"
 chmod +x "$SB/preflight.sh"
@@ -516,10 +450,6 @@ else
 fi
 rm -rf "$SB"
 
-# 9b-2b: the backend a lane-on session uses. With the lane on and no explicit
-# CRYSTALLIZE_BACKEND the spawned crystallizer keeps the API path (the launcher sees
-# HIMMEL_API_KIND=bulk, which only that path sets), so session end never moves a lane-on
-# session to the subscription silently; an explicit CRYSTALLIZE_BACKEND=claude-cli wins.
 lane_sandbox
 LANE_DUMP="$SB/lane.txt"
 lane_run -u CRYSTALLIZE_BACKEND HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A LANE_DUMP="$LANE_DUMP" CRYSTALLIZE_CLAUDE_BIN="$WRAP"
@@ -527,28 +457,14 @@ i=0; while [ ! -s "$LANE_DUMP" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1));
 if grep -qxF 'HIMMEL_API_KIND=bulk' "$LANE_DUMP" 2>/dev/null; then pass "lane-env: a lane-on session keeps the API path at session end (backend rule)"; else fail "lane-env: a lane-on session did not use the API path"; fi
 rm -rf "$SB"
 
-# 9b-3 (regression-only: guards the stderr redirect against a naive version of it, passes on
-# main): a hook log that cannot be opened for append must not stop the crystallizer.
 lane_sandbox
-mkdir -p "$LOGF"  # a directory cannot be appended to, and the hook's own log_msg chmod cannot make it writable
+mkdir -p "$LOGF"
 lane_run HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A CRYSTALLIZE_CLAUDE_BIN="$STUB"
 i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then pass "lane-env: an unwritable hook log does not stop the crystallizer"; else fail "lane-env: an unwritable hook log stopped the crystallizer"; fi
 chmod 755 "$LOGF" 2>/dev/null
 rm -rf "$SB"
 
-# --- Case 10: BSD/macOS `date +%s%3N` must not crash the REST-success path (GH#202)
-# `%N` is a GNU extension. On BSD date, `+%s%3N` is NOT an error (exit 0, so the
-# hook's `|| echo 0` guard never fires) — it yields a non-numeric string like
-# `17514160003N`. Under `set +e` the failed `$((END_MS - START_MS))` leaves
-# ELAPSED UNSET; the success-path log line `wrote ... (${ELAPSED}ms)` then
-# referenced it under `set -u` -> "unbound variable" -> the hook aborted BEFORE
-# its success log + crystallizer spawn. Note delivered by the PUT,
-# but crystallization silently never fired on macOS. On a GNU box `%3N` works,
-# so reaching this needs a `date` shim emitting the BSD-shaped value for `%3N`
-# (real date otherwise) — the GNU-host technique from test-compute-duration.sh
-# — plus a `curl` shim forcing HTTP 200 so the REST-success
-# branch (the only ELAPSED reader) is actually exercised.
 SB="$(make_sandbox)"
 SHIMDIR="$SB/bin"; mkdir -p "$SHIMDIR"
 REAL_DATE="$(command -v date)"
@@ -560,8 +476,6 @@ esac
 exec '$REAL_DATE' "\$@"
 EOF
 chmod +x "$SHIMDIR/date"
-# Stub curl to report HTTP 200 for the vault PUT (the hook's only curl call),
-# so the hook takes the success path that reads ELAPSED.
 cat > "$SHIMDIR/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '200'
@@ -581,8 +495,6 @@ if grep -q 'wrote ' "$LOG10" 2>/dev/null \
 else
     fail "GH#202: non-numeric %3N crashed the success path before the 'wrote' log"
 fi
-# The crystallizer spawn is line 457 — reached only if line 456's ELAPSED
-# reference didn't abort. Poll for the marker the same way as Case 8.
 i=0; while [ ! -s "$MARK" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 if [ -s "$MARK" ]; then
     pass "GH#202: crystallizer still spawns after a non-numeric %3N"
@@ -591,9 +503,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 11: unreadable crystallize_rules logs a warning --------
-# Fail-open but not invisible: the spawn still happens, but the hook logs the
-# expanded path so the operator can see the misconfiguration.
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf '%s\n' '{"enabled":true,"crystallize_rules":"~/missing-rules.md"}' > "$SB/proj/.claude/end-session-wiki.json"
@@ -614,10 +523,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 12: crystallize_rules plumbs through to the spawned crystallizer -----
-# Proves the whole chain: jq field-6 parse -> ~/ expansion -> export -> across
-# the detach boundary -> the crystallizer reads the file and injects its content
-# into the claude prompt (argv). Same stubbing pattern as Case 8.
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude" "$SB/home"
 printf 'HOOK_RULES_MARKER\n' > "$SB/home/rules-marker.md"
@@ -628,7 +533,6 @@ printf '%s' "$payload" | env OSTYPE="linux-gnu" OS="" HOME="$SB/home" \
     LUNA_VAULT_PATH="$SB/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$SB/proj" \
     STUB_MODE="success" CRYSTALLIZE_ENV_DUMP="$ENVD12" CRYSTALLIZE_ARGV_DUMP="$ARGVD12" \
     CRYSTALLIZE_PID_DIR="$SB/pids" bash "$HOOK"
-# Poll up to ~3s for the detached crystallizer to dump its env (like Case 8).
 i=0; while [ ! -s "$ENVD12" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
 if grep -qF "CRYSTALLIZE_RULES_FILE=$SB/home/rules-marker.md" "$ENVD12" 2>/dev/null; then
     pass "rules(hook): stub saw CRYSTALLIZE_RULES_FILE at the expanded absolute path"
@@ -642,10 +546,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 13: crystallize_model precedence ------------------------
-# Config supplies the DEFAULT model; a CRYSTALLIZE_MODEL already set in the
-# launching shell must WIN over the config (per-session operator switch).
-# 13a — config only (env unset) -> the config model reaches claude's argv.
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude"
 printf '%s\n' '{"enabled":true,"crystallize_model":"cfg-pin-model"}' > "$SB/proj/.claude/end-session-wiki.json"
@@ -662,7 +562,6 @@ else
     fail "model(hook): config crystallize_model did NOT reach claude argv"
 fi
 rm -rf "$SB"
-# 13b — env set in the launching shell -> env wins over the config model.
 SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude"
 printf '%s\n' '{"enabled":true,"crystallize_model":"cfg-pin-model"}' > "$SB/proj/.claude/end-session-wiki.json"
@@ -685,12 +584,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 14: a 401 from the target key retries with a sibling vault's key -----
-# Multi-vault: when a DIFFERENT vault owns port 27124, the target
-# key gets 401. The hook must discover the operator's other vault keys and retry;
-# the sibling whose server is bound accepts its own key. `curl` is PATH-shimmed to
-# emit 200 ONLY for the OK key (else 401) — no real network, no real Obsidian.
-# HOME is sandboxed so only the two fake vaults are discovered.
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api" \
          "$SB/home/Documents/vaultB/.obsidian/plugins/obsidian-local-rest-api"
@@ -709,9 +602,6 @@ done
 if [ "$key" = "$ESW_STUB_OK_KEY" ]; then printf '200'; else printf '401'; fi
 EOF
 chmod +x "$SHIMDIR/curl"
-# Seed a STALE degradation marker: a healthy recovery PUT must clear it (the
-# self-healing half of the loud flag — an unbroken clear prevents a permanent
-# false "DEGRADED" banner after a single bad session).
 MARKER14="$(marker_path_for "$SB/home" "$SB/proj")"
 mkdir -p "$(dirname "$MARKER14")"; printf 'stale DEGRADED marker from a prior session\n' > "$MARKER14"
 payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' "$SB/transcript.jsonl" "$SB/proj")
@@ -736,7 +626,6 @@ if [ ! -f "$MARKER14" ]; then
 else
     fail "401-retry: stale degradation marker survived a healthy recovery PUT"
 fi
-# Redaction (hard requirement): no apiKey value may reach the log.
 if grep -q 'sibling-key-B\|primary-key-A' "$LOG14" 2>/dev/null; then
     fail "401-retry: an apiKey value leaked into the log"
 else
@@ -744,7 +633,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 14b: every candidate vault key 401s -> on-disk fallback preserved ----
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api"
 printf '{"apiKey":"primary-key-A"}\n' > "$SB/home/Documents/vaultA/.obsidian/plugins/obsidian-local-rest-api/data.json"
@@ -765,15 +653,12 @@ if grep -q 'local fs fallback' "$LOG14B" 2>/dev/null && [ -n "$NOTE" ]; then
 else
     fail "401-retry: all-keys-401 did not fall back to disk"
 fi
-# The loud degradation flag: a persisted marker must be written so a
-# SessionStart / where-are-we surface can pick up the silent-disk fallback.
 MARKER14B="$(marker_path_for "$SB/home" "$SB/proj")"
 if [ -f "$MARKER14B" ] && grep -q 'DEGRADED' "$MARKER14B" 2>/dev/null; then
     pass "401-retry: degradation marker persisted on disk-only fallback"
 else
     fail "401-retry: no degradation marker written on disk-only fallback"
 fi
-# Redaction (hard requirement): no apiKey value in the log OR the marker.
 if grep -q 'primary-key-A' "$LOG14B" "$MARKER14B" 2>/dev/null; then
     fail "401-retry: an apiKey value leaked into the log/marker on fallback"
 else
@@ -781,20 +666,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 15: a high-entropy operand is elided; surrounding text survives ----
-# The exact real-world shape that wedged the vault autosync: a
-# GitHub GraphQL global node ID copied verbatim into a session note tripped
-# gitleaks' generic-api-key rule. Command/subcommand/flags/paths must remain
-# readable; only the opaque threadId value is replaced.
-#
-# The three secret-shaped fixture values below are assembled from concatenated
-# chunks at runtime, rather than written as single contiguous literals, so no
-# realistic-looking secret sits in tracked source (this repo's own gitleaks
-# pre-commit gate already passes on these fixtures as plain literals — this is
-# hygiene/futureproofing against EXTERNAL scanners, e.g. GitHub push
-# protection or a downstream/adopter gitleaks config, not a fix for a live
-# leak). The same variables are reused in the negative assertions below so the
-# fixture and the assertion can never drift apart.
 TOK_GQL="PRRT_k""wDOS8W""KNM6UP""mnU"
 TOK_KEY="api-Live_8""JxQ2mN7pR4""vT9yW6cK1h""F5dG0zB3uE"
 TOK_B64="AbCdEfGhIj""KlMnOpQrSt""UvWxYz0123""456789+/=="
@@ -837,13 +708,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 16: an ordinary command with no high-entropy operand is unchanged --
-# Negative case: proves the scrubber is not over-aggressive (a scrubber that
-# elides everything would still pass Case 15 alone). Uses a command with
-# REPEATED internal spaces and a spacing-sensitive quoted argument — a
-# scrubber that unconditionally splits-on-whitespace-and-rejoins-with-a-
-# single-space (rather than only rewriting a line that actually had a token
-# elided) would silently collapse both, passing this case vacuously.
 SB="$(make_sandbox)"
 printf '%s\n' \
   '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"go"}}' \
@@ -863,27 +727,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 17: single-case high-entropy tokens are NOT elided (mixed-case gate)
-# Negative coverage for the mixed-case requirement inside is_opaque(): a
-# token can clear length (>=20), charset ([A-Za-z0-9_./+=-]), and entropy
-# (>=3.8) and STILL survive if it is single-case. Two shapes, excluded for
-# different stated reasons:
-#   - all-lowercase (the hex-SHA shape) — hex SHAs must stay readable.
-#   - ALL-UPPERCASE / SCREAMING_SNAKE — env-var/identifier-style tokens must
-#     stay readable.
-# Each fixture below was verified offline against the awk is_opaque() gate
-# to fail ONLY the mixed-case check (length/charset/entropy all pass) — so
-# the ONLY reason either survives is the mixed-case rule; a fixture that
-# failed some other gate too would prove nothing.
-# This is the regression guard for the PS1 twin's `-notmatch` -> `-cnotmatch`
-# fix: case-insensitive `-notmatch` never enforced mixed case at all, and no
-# suite had a negative case here to catch it shipping, or to catch it
-# regressing back.
-#
-# Built from concatenated chunks at runtime (see Case 15's TOK_GQL/TOK_KEY/
-# TOK_B64 above) so no secret-shaped literal sits in tracked source. The
-# SAME variables are reused in the fixture and the assertion so they cannot
-# drift apart.
 TOK_HEX_LOWER="f3a9c81b4e""72d0f6a1c8""9b3e5d7a02""c4f81b6e93"
 TOK_SCREAM_UPPER="API_TOKEN_""9XQ2M7B4RT""6PLW3ZN8H5""JC1FYD"
 SB="$(make_sandbox)"
@@ -905,18 +748,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 18: a STANDALONE padded base64 operand (no key= prefix) is elided --
-# Regression guard for the scrub_word() key=value mis-split bug: the function
-# used to find the FIRST "=" in a token and treat everything before it as a
-# "key=" prefix, testing ONLY the suffix for opacity. A standalone padded
-# base64 token's first "=" is its own PADDING, so the tested suffix collapsed
-# to "="/"==" — too short to ever clear the length gate — and the secret
-# leaked verbatim. Every pre-existing fixture (TOK_B64 above) carries a
-# genuine "--blob=" prefix, which hid this. This case has NO key= prefix at
-# all: the token appears bare as a positional argument.
-#
-# Built from concatenated chunks (twin pattern of TOK_GQL/TOK_KEY/TOK_B64
-# above) so no secret-shaped literal sits in tracked source.
 TOK_B64_STANDALONE="QwErTyUiOp""AsDfGhJkLz""XcVbNm2468""013579+/=="
 SB="$(make_sandbox)"
 printf '%s\n' \
@@ -937,22 +768,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 19: a MIXED-CASE opaque prefix before a non-padding "=" is elided
-# whole. Case 18's charset-only
-# keypart gate is not enough on its own: it accepts ANY alphanumeric prefix,
-# so a standalone opaque token whose "=" sits partway through on a
-# non-padding boundary — e.g. "AbCdEfGhIjKlMnOpQrStUvWxYz=tail" — is misread
-# as key="AbCdEfGhIjKlMnOpQrStUvWxYz" value="tail"; the short suffix again
-# never clears the length gate and the whole secret leaks. The fix reuses
-# is_opaque() on the keypart itself: a real key/flag/field name is always too
-# short to independently clear its own length gate (even a camelCase one
-# like the GraphQL "threadId" field, preserved by the existing Case 15
-# fixture), so only a keypart that is itself opaque — like this mixed-case,
-# high-entropy one — is rejected as a key, and the WHOLE token is tested for
-# opacity instead.
-#
-# Built from concatenated chunks (twin pattern of TOK_GQL/TOK_KEY/TOK_B64
-# above) so no secret-shaped literal sits in tracked source.
 TOK_MIXED_PREFIX="AbCdEfGhIj""KlMnOpQrSt""UvWxYz"
 TOK_POC="${TOK_MIXED_PREFIX}=tail"
 SB="$(make_sandbox)"
@@ -969,16 +784,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 20: SIGTERM mid-run logs "cancelled by signal", not the generic
-# unhandled-FAILED line. A PATH-stubbed curl blocks
-# so the hook is guaranteed to still be inside the REST PUT when the signal
-# arrives; the stub writes a marker file the instant it starts so the test
-# waits for real mid-run state instead of guessing a sleep duration. setsid is
-# NOT forked here (no enclosing subshell/pipe): $! is the setsid'd bash's own
-# pid, which is also the new process-group leader, so `kill -TERM -- -$!`
-# reaches both the hook and its blocked curl child directly (the direct
-# delivery is what makes bash dispatch the trap immediately instead of
-# deferring it until the blocked curl finishes).
 SB="$(make_sandbox)"
 CURL_MARKER="$SB/curl-started"
 CURL_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/esw-curl-stub.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -1018,14 +823,6 @@ else
 fi
 rm -rf "$SB" "$CURL_STUB_DIR"
 
-# --- Case 21b: a silent endpoint (accepts the TCP connection, never answers —
-# the production symptom: Obsidian's REST port open but wedged)
-# must not hang SessionEnd. A real listener (not a PATH-stubbed curl, so the
-# real curl binary's --connect-timeout/--max-time are what's on trial) accepts
-# one connection and then never writes a response. Poll for the hook's own
-# exit rather than a fixed sleep; if it is still running past the bound, force
-# -kill the whole process group (setsid'd, so curl dies with it) so the RED
-# run against the unfixed hook terminates instead of hanging the suite.
 SB="$(make_sandbox)"
 PORT_FILE="$SB/listener-port"
 setsid python3 - "$PORT_FILE" > /dev/null 2>&1 <<'PYEOF' &
@@ -1085,13 +882,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 21: dedup guard — two hook runs for the SAME session_id write
-# exactly one note (the "must not double-write" clause:
-# a pre-signal capture from close-wrapped-worker.sh and the hook's own normal
-# SessionEnd run can both fire for the same session). Without the guard the
-# second run's ABS_PATH collision handling (-2, -3, ...) means it takes a
-# DIFFERENT filename rather than silently overwriting — so an undeduped
-# double-write shows up as two note files, not one file written twice.
 SB="$(make_sandbox)"
 run_hook "$SB" >/dev/null
 run_hook "$SB" >/dev/null
@@ -1103,13 +893,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 22: claim_capture is atomic under real concurrency ----
-# The old already_captured()/mark_captured() pair was check-then-mark: two
-# concurrent hook runs for the same session_id could both pass the check
-# before either marked, and both write. Extract the ACTUAL functions verbatim
-# from the hook (not a reimplementation) and race N parallel callers for the
-# same session_id on a scratch CAPTURED_DIR: mkdir is atomic, so exactly one
-# must win regardless of scheduling.
 extract_fn() {
     awk -v fn="$1" '$0 ~ "^"fn"\\(\\) \\{" { p=1 } p { print } p && /^}/ { exit }' "$2"
 }
@@ -1134,12 +917,6 @@ else
 fi
 rm -rf "$RACE_DIR"
 
-# --- Case 23: a claim that produced NO note does not block a legitimate retry
-# (release_capture: claim_capture now runs up front, before any
-# skip check, so an early-exit path that leaves the claim in place would wrongly
-# stick "captured" on a session that was never written). First run is a husk
-# (no content, no files touched) -> claims, then must skip AND release. Second
-# run for the SAME session_id has real content -> must still be free to write.
 SB="$(make_sandbox)"
 printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","type":"user","message":{"role":"user","content":"hi"}}' > "$SB/transcript.jsonl"
 run_hook "$SB" >/dev/null
@@ -1159,13 +936,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 24: SIGTERM mid-run releases the claim, so a retry for the SAME
-# session_id still writes a note. A claim taken up front
-# that is then cancelled before any note is written must not
-# wedge that session_id forever. Blocks curl the same way case 20 does so the
-# hook is guaranteed to be inside the REST PUT (claimed, not yet written) when
-# TERM arrives, then reruns the SAME session_id (a plain fs-fallback retry,
-# no API key) and expects the claim to be free.
 SB="$(make_sandbox)"
 CURL_MARKER="$SB/curl-started"
 CURL_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/esw-curl-stub24.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
@@ -1190,7 +960,7 @@ while [ ! -e "$CURL_MARKER" ] && [ "$i" -lt 100 ]; do
     i=$((i + 1))
 done
 if [ ! -e "$CURL_MARKER" ]; then
-    fail "HIMMEL-3638/F1: curl stub never started (test setup broken, not a hook bug)"
+    fail "F1: curl stub never started (test setup broken, not a hook bug)"
     kill -TERM -- -"$HOOK_PID" 2>/dev/null
     wait "$HOOK_PID" 2>/dev/null
 else
@@ -1203,36 +973,25 @@ else
         bash "$HOOK" >/dev/null
     NOTE_COUNT24="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
     if [ "$NOTE_COUNT24" = "1" ]; then
-        pass "HIMMEL-3638/F1: TERM mid-run releases the claim; retry for the same session_id writes 1 note"
+        pass "F1: TERM mid-run releases the claim; retry for the same session_id writes 1 note"
     else
-        fail "HIMMEL-3638/F1: TERM mid-run then retry wrote $NOTE_COUNT24 notes (want 1 — claim was not released)"
+        fail "F1: TERM mid-run then retry wrote $NOTE_COUNT24 notes (want 1 — claim was not released)"
     fi
 fi
 rm -rf "$SB" "$CURL_STUB_DIR"
 
-# --- Case 25: an uncreatable log dir must not block capture --
-# claim_capture must treat only an EXISTING claim as already-captured. When
-# CAPTURED_DIR itself cannot be created (here: a plain file squats
-# ~/.claude/logs, so mkdir -p fails with ENOTDIR), the run must still proceed
-# and write the note, best-effort, matching main's prior behaviour.
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/.claude"
 : > "$SB/home/.claude/logs"
 run_hook "$SB" >/dev/null
 NOTE_COUNT25="$(find "$SB/vault/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 if [ "$NOTE_COUNT25" = "1" ]; then
-    pass "HIMMEL-3638/F2: an uncreatable log dir still writes 1 note"
+    pass "F2: an uncreatable log dir still writes 1 note"
 else
-    fail "HIMMEL-3638/F2: an uncreatable log dir wrote $NOTE_COUNT25 notes (want 1 — claim_capture wrongly treated a non-existing-claim mkdir failure as already-captured)"
+    fail "F2: an uncreatable log dir wrote $NOTE_COUNT25 notes (want 1 — claim_capture wrongly treated a non-existing-claim mkdir failure as already-captured)"
 fi
 rm -rf "$SB"
 
-# --- Case 26: codex-1 -- a duplicate caller (claim_capture fails because
-# another run already holds the claim) must NOT release that claim on its own
-# exit. Pre-claim the slot as if a real winning run is still in flight, then
-# run the hook for the SAME session_id (a duplicate loser) and confirm the
-# pre-existing claim survives the duplicate's own EXIT trap — otherwise a
-# third caller could re-claim and double-write.
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/.claude/logs/end-session-wiki"
 eval "$(extract_fn _esw_sid_slug "$HOOK")"
@@ -1251,10 +1010,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 27: codex-2 -- a pre-upgrade FILE marker (main wrote a plain file,
-# not a directory) at the capture slot must still be honored as
-# "already captured": claim_capture must not treat a non-directory occupant
-# as "no genuine claim" and let the note be written again.
 SB="$(make_sandbox)"
 mkdir -p "$SB/home/.claude/logs/end-session-wiki"
 eval "$(extract_fn _esw_sid_slug "$HOOK")"
@@ -1275,12 +1030,6 @@ else
 fi
 rm -rf "$SB"
 
-# --- Case 28: codex-1 -- an explicit early-exit release must reset
-# CLAIMED so the __on_exit/__on_signal trap guard does not redundantly
-# release a second time. Reproduce the exact trap guard
-# (`[ "$CLAIMED" -eq 1 ] && [ "$WROTE" -eq 0 ] && release_capture`) after an
-# explicit _esw_release_early call: without the CLAIMED reset, a retry that
-# claims the freed slot in the gap has its claim deleted by the stale guard.
 RACE_DIR28=$(mktemp -d "${TMPDIR:-/tmp}/esw-race28.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 # shellcheck disable=SC2034  # read by claim_capture/release_capture, extracted verbatim via eval below
 CAPTURED_DIR="$RACE_DIR28/captured"
@@ -1303,12 +1052,6 @@ else
 fi
 rm -rf "$RACE_DIR28"
 
-# --- Case 29: codex-1 (this round) -- __on_signal releases the claim but
-# must ALSO reset CLAIMED, the same discipline _esw_release_early already
-# enforces (case 28). Without it, __on_signal's own `exit 0` re-triggers the
-# EXIT trap in the SAME process, whose guard sees CLAIMED still 1 and
-# releases AGAIN -- deleting a retry's freshly-won claim taken in the gap
-# between the two releases.
 RACE_DIR29=$(mktemp -d "${TMPDIR:-/tmp}/esw-race29.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 # shellcheck disable=SC2034  # read by claim_capture/release_capture/log_msg, extracted verbatim via eval below
 CAPTURED_DIR="$RACE_DIR29/captured"
@@ -1323,9 +1066,6 @@ eval "$(extract_fn release_capture "$HOOK")"
 eval "$(extract_fn _esw_release_early "$HOOK")"
 eval "$(extract_fn log_msg "$HOOK")"
 eval "$(extract_fn __on_signal "$HOOK")"
-# Shadow the builtin so __on_signal's own `exit 0` returns to us instead of
-# killing this test script; CLAIMED must persist as a real variable change
-# (not a subshell copy), matching how the real process behaves.
 # shellcheck disable=SC2317,SC2329  # invoked indirectly, via the extracted __on_signal calling `exit 0`
 exit() { return 0; }
 CLAIMED=0
@@ -1335,9 +1075,6 @@ claim_capture "$SESSION_ID"
 CLAIMED=1
 __on_signal 15
 unset -f exit
-# Simulate a RETRY process re-claiming the same session in the gap between
-# __on_signal's release and __on_exit's trap guard -- exactly what happens
-# when the signalled process's own __on_exit fires next in the SAME process.
 claim_capture "$SESSION_ID"
 [ "$CLAIMED" -eq 1 ] && [ "$WROTE" -eq 0 ] && release_capture "$SESSION_ID"
 SLUG29="$(_esw_sid_slug "$SESSION_ID")"

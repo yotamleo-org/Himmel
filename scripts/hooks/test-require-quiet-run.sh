@@ -15,8 +15,6 @@ FAILED=0
 
 j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
-# Runs the hook against one JSON payload, optionally with an env-var
-# assignment string (e.g. "QUIET_RUN_BYPASS=1"). Sets RC and ERR.
 run_case() {
     local input="$1" env_assign="${2:-}"
     if [ -n "$env_assign" ]; then
@@ -51,23 +49,17 @@ assert_contains() {
     esac
 }
 
-# 1. Bare suite run -> denied, message names the exact quiet-run replacement.
 run_case "$(j_bash 'bash scripts/test-check-ci.sh')"
 assert_rc "bare test-check-ci.sh" 2 "$RC"
 assert_contains "bare test-check-ci.sh replacement" \
     "bash scripts/quiet-run.sh suite -- bash scripts/test-check-ci.sh" "$ERR"
 
-# 2. Same command already wrapped in quiet-run.sh -> passes through.
 run_case "$(j_bash 'bash scripts/quiet-run.sh check-ci-suite -- bash scripts/test-check-ci.sh')"
 assert_rc "already wrapped" 0 "$RC"
 
-# 3. QUIET_RUN_BYPASS=1 -> passes through.
 run_case "$(j_bash 'bash scripts/test-check-ci.sh')" "QUIET_RUN_BYPASS=1"
 assert_rc "QUIET_RUN_BYPASS=1" 0 "$RC"
 
-# 4. scripts/ci/run-shell-tests.sh -> denied (special-cased path, no test- prefix).
-# The suggestion must be a form quiet-run.sh accepts: label `suite` refuses
-# anything that is not a tracked test-*.sh, so the runner gets its own label.
 run_case "$(j_bash 'bash scripts/ci/run-shell-tests.sh')"
 assert_rc "run-shell-tests.sh" 2 "$RC"
 RUNNER_CMD="bash scripts/quiet-run.sh shell-unit -- bash scripts/ci/run-shell-tests.sh"
@@ -90,11 +82,6 @@ case "$QR_OUT" in
     *) echo "FAIL quiet-run shell-unit label - got: $QR_OUT"; FAILED=$((FAILED + 1)) ;;
 esac
 
-# 4b. The suggested form needs no permission prompt: auto-approve-safe-bash.sh
-# allows exactly it (the bare runner is already allow-listed in settings.json),
-# and nothing wider than it, and only from an anchored worktree root whose
-# quiet-run.sh and run-shell-tests.sh are main's bytes. A throwaway anchor repo
-# stands in for HIMMEL_REPO so no row depends on the real primary's state.
 AUTO_HOOK="$(cd "$(dirname "$0")" && pwd)/auto-approve-safe-bash.sh"
 AU_TMP="$(mktemp -d "${TMPDIR:-/tmp}/qr-anchor.XXXXXX")" || { echo "FAIL mktemp for the auto-approve anchor fixture"; exit 1; }
 AU_A="$AU_TMP/anchor"; AU_W="$AU_TMP/wt"; AU_C="$AU_TMP/clone"
@@ -106,12 +93,12 @@ aug init -q -b main "$AU_A"; aug -C "$AU_A" add -A; aug -C "$AU_A" commit -qm ba
 aug -C "$AU_A" worktree add -q -b feat "$AU_W"
 mkdir -p "$AU_W/sub"
 aug clone -q "$AU_A" "$AU_C"
-auto_decision() { # auto_decision <cwd> <command>
+auto_decision() {
     local out
     out=$(printf '{"tool_name":"Bash","cwd":%s,"tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)" "$(printf '%s' "$2" | jq -Rs .)" | HIMMEL_REPO="$AU_A" bash "$AUTO_HOOK" 2>/dev/null)
     case "$out" in *'"permissionDecision":"allow"'*) echo ALLOW ;; *) echo PASS ;; esac
 }
-assert_auto() { # assert_auto <label> <expected> <cwd> <command>
+assert_auto() {
     local label="$1" expected="$2" actual
     actual=$(auto_decision "$3" "$4")
     if [ "$actual" = "$expected" ]; then
@@ -133,7 +120,6 @@ assert_auto "auto-approve: embedded ../ arg is not widened" PASS "$AU_W" "$RUNNE
 assert_auto "auto-approve: embedded newline is not widened" PASS "$AU_W" "$RUNNER_CMD"$'\n'"touch x"
 assert_auto "auto-approve: carriage return is not widened" PASS "$AU_W" "$RUNNER_CMD x"$'\r'"y"
 assert_auto "auto-approve: trailing backslash is not widened" PASS "$AU_W" "$RUNNER_CMD x\\"
-# CONTROLS - where it runs, and the bytes it runs.
 assert_auto "ctl: runner from a sub-dir" PASS "$AU_W/sub" "$RUNNER_CMD"
 assert_auto "ctl: runner from outside any checkout" PASS "$AU_TMP" "$RUNNER_CMD"
 assert_auto "ctl: runner from a clone with its own scripts" PASS "$AU_C" "$RUNNER_CMD"
@@ -146,7 +132,6 @@ aug -C "$AU_W" checkout -q -- scripts/ci/run-shell-tests.sh
 assert_auto "ctl: restored worktree allows again" ALLOW "$AU_W" "$RUNNER_CMD"
 rm -rf "$AU_TMP"
 
-# 5. Non-suite commands are unaffected - the regression that matters most.
 run_case "$(j_bash 'git status')"
 assert_rc "git status" 0 "$RC"
 run_case "$(j_bash 'node --test --test-reporter=dot "scripts/lanes/tests/**/*.test.mjs"')"
@@ -154,69 +139,42 @@ assert_rc "node --test" 0 "$RC"
 run_case "$(j_bash 'bun test --dots')"
 assert_rc "bun test" 0 "$RC"
 
-# 6. A suite path mentioned in an unrelated (non-executing) position is not denied.
 run_case "$(j_bash 'cat scripts/test-check-ci.sh')"
 assert_rc "cat suite file" 0 "$RC"
 
-# 7. Nested suite path -> denied, the literal pre-approved label "suite"
-# (only that exact label is auto-allowed - a
-# derived per-suite label falls to the classifier), not a name derived from
-# the filename.
 run_case "$(j_bash 'bash scripts/hooks/test-block-destructive-commands.sh')"
 assert_rc "nested suite path" 2 "$RC"
 assert_contains "nested suite path replacement" \
     "bash scripts/quiet-run.sh suite -- bash scripts/hooks/test-block-destructive-commands.sh" "$ERR"
 
-# 8. Direct ./ exec form (no interpreter word) -> denied.
 run_case "$(j_bash './scripts/test-check-ci.sh')"
 assert_rc "direct ./ exec" 2 "$RC"
 
-# 9. quiet-run.sh merely MENTIONED (not invoked) alongside a bare suite run
-# -> still denied. This is the bypass shape: a substring
-# check on "quiet-run.sh" anywhere in the command let this through as an
-# allow, silently skipping the deny entirely.
 run_case "$(j_bash 'echo quiet-run.sh; bash scripts/test-check-ci.sh')"
 assert_rc "quiet-run.sh mentioned, not invoked" 2 "$RC"
 
-# 10. quiet-run.sh mentioned in a trailing comment / as a non-command
-# argument, with a bare suite run present -> denied.
 run_case "$(j_bash 'bash scripts/test-check-ci.sh # see scripts/quiet-run.sh')"
 assert_rc "quiet-run.sh in comment" 2 "$RC"
 run_case "$(j_bash 'bash scripts/test-check-ci.sh --note=quiet-run.sh')"
 assert_rc "quiet-run.sh as argument" 2 "$RC"
 
-# 11. A heredoc body is DATA, and `cat` never feeds this
-# one to a shell, so suite-shaped text sitting inside it must not deny.
 run_case "$(j_bash 'cat <<EOF
 bash scripts/test-check-ci.sh
 EOF')"
 assert_rc "heredoc DATA no longer a false positive" 0 "$RC"
 
-# 12. Compound command: a wrapped quiet-run call, then a SEPARATE bare suite
-# call -> still denied. The old allow-check
-# was whole-command, so finding a quiet-run invocation ANYWHERE exit-0'd
-# before the suite regexes ran against the rest of the command.
 run_case "$(j_bash 'bash scripts/quiet-run.sh ok -- echo ok; bash scripts/test-check-ci.sh')"
 assert_rc "quiet-run wrap then bare suite (compound bypass)" 2 "$RC"
 
-# 13. Same bypass, reverse order: bare suite first, then a quiet-run call.
 run_case "$(j_bash 'bash scripts/test-check-ci.sh; bash scripts/quiet-run.sh ok -- echo ok')"
 assert_rc "bare suite then quiet-run wrap" 2 "$RC"
 
-# 14. The tool's own sanctioned form must still pass through segment-wise
-# evaluation - this is the regression that matters most: if this breaks, the
-# gate denies its own remedy and becomes unusable.
 run_case "$(j_bash 'bash scripts/quiet-run.sh check-ci-suite -- bash scripts/test-check-ci.sh')"
 assert_rc "sanctioned single quiet-run wrap (regression)" 0 "$RC"
 
-# 15. Two chained legitimate quiet-run calls -> passes through.
 run_case "$(j_bash 'bash scripts/quiet-run.sh a -- true; bash scripts/quiet-run.sh b -- true')"
 assert_rc "two chained quiet-run calls" 0 "$RC"
 
-# 16. Nested command positions: the segment anchor only saw the
-# START of a ';'/'&'/'|' segment, so a suite run behind an assignment prefix,
-# a conditional keyword, a subshell, or a command substitution slipped past.
-# Each of these executes the suite bare and floods the context.
 run_case "$(j_bash 'FOO=1 bash scripts/test-check-ci.sh')"
 assert_rc "assignment prefix" 2 "$RC"
 run_case "$(j_bash 'if bash scripts/test-check-ci.sh; then echo ok; fi')"
@@ -232,22 +190,15 @@ assert_rc "backtick substitution" 2 "$RC"
 run_case "$(j_bash '{ bash scripts/test-check-ci.sh; }')"
 assert_rc "brace group" 2 "$RC"
 
-# 17. The same nested positions must NOT deny the sanctioned wrapped form -
-# the strip/split widening has to stay symmetric or the gate eats its remedy.
 run_case "$(j_bash 'if bash scripts/quiet-run.sh a -- true; then echo ok; fi')"
 assert_rc "quiet-run in a conditional (regression)" 0 "$RC"
 run_case "$(j_bash '(bash scripts/quiet-run.sh check-ci-suite -- bash scripts/test-check-ci.sh)')"
 assert_rc "quiet-run wrap in a subshell (regression)" 0 "$RC"
 
-# 18. Declared scope is scripts/**/test-*.sh, which includes dotted filenames;
-# the filename class used to stop at the first '.' and exit 0 on them.
 run_case "$(j_bash 'bash scripts/test-check.ci.sh')"
 assert_rc "dotted suite filename" 2 "$RC"
 assert_contains "dotted suite filename replacement"     "bash scripts/quiet-run.sh suite -- bash scripts/test-check.ci.sh" "$ERR"
 
-# 19. heredoc bodies fed to a real shell still deny: a heredoc
-# piped into bash, or bash reading its own heredoc, genuinely executes its
-# body, so a suite call sitting inside one of these must still bounce.
 run_case "$(j_bash "cat <<'EOF' | bash
 bash scripts/ci/run-shell-tests.sh
 EOF")"
@@ -263,53 +214,36 @@ bash scripts/test-check-ci.sh
 EOF')"
 assert_rc "bash -s heredoc variant" 2 "$RC"
 
-# 20. a quoted command word must still match: the SUITE/
-# INTERP_RE regexes see plain text, so a quoted suite path has to be
-# unwrapped (there are no embedded separators here to neutralize).
 run_case "$(j_bash 'bash "scripts/ci/run-shell-tests.sh"')"
 assert_rc "double-quoted suite path" 2 "$RC"
 
 run_case "$(j_bash "bash 'scripts/test-check-ci.sh'")"
 assert_rc "single-quoted suite path" 2 "$RC"
 
-# 21. a command that BOTH writes a prose heredoc AND
-# separately runs a bare suite: stripping the prose heredoc body must not
-# hide the real, un-heredoc'd invocation right after it.
 run_case "$(j_bash "cat > handover.md <<'EOF'
 bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF
 bash scripts/ci/run-shell-tests.sh")"
 assert_rc "prose heredoc plus separate bare suite" 2 "$RC"
 
-# 22. the reported shape (2026-08-31): a heredoc body
-# redirected to a file, whose prose happens to quote a suite command, must
-# not be denied - nothing in it executes.
 run_case "$(j_bash "cat > handover.md <<'EOF'
 prose line quoting bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
 assert_rc "reported shape - prose heredoc to a file" 0 "$RC"
 
-# 23. Redirect-after form of the same shape - the '>' can come before OR
-# after the heredoc operator.
 run_case "$(j_bash "cat <<'EOF' > handover.md
 bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
 assert_rc "redirect-after heredoc form" 0 "$RC"
 
-# 24. <<- form: the closing delimiter line may be tab-indented.
 run_case "$(j_bash $'cat <<-EOF\n\tbash scripts/ci/run-shell-tests.sh scripts/hooks\n\tEOF')"
 assert_rc "<<- with tab-indented terminator" 0 "$RC"
 
-# 25. Bare (unquoted) delimiter - not just the quoted forms.
 run_case "$(j_bash "cat > handover.md <<EOF
 bash scripts/ci/run-shell-tests.sh scripts/hooks
 EOF")"
 assert_rc "bare unquoted heredoc delimiter" 0 "$RC"
 
-# 26. Two heredocs in one command, only the second is prose - the first
-# (shell-fed) heredoc's real content must not be mistaken for prose, and
-# the second (file-redirected) heredoc's prose must not be mistaken for a
-# real invocation.
 run_case "$(j_bash "bash <<'EOF'
 echo hi
 EOF

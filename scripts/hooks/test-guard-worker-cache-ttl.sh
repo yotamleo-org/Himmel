@@ -40,7 +40,7 @@ mkdir -p "$HANDOVER_DIR" "$XDG_RUNTIME_DIR"
 export HANDOVER_DIR XDG_RUNTIME_DIR
 
 SESSION_ID="test-session-himmel-6527"
-WORKER_SESSION_DOC="$HANDOVER_DIR/HIMMEL-1-N1-fixture-worker.md"
+WORKER_SESSION_DOC="$HANDOVER_DIR/ACME-1-N1-fixture-worker.md"
 printf 'fixture worker doc\n' > "$WORKER_SESSION_DOC"
 
 RELEASE_TOKEN=""
@@ -71,7 +71,6 @@ lock_out="$(QUEUE_LOCK_SESSION_SCOPE="$SESSION_ID" bash "$REPO/scripts/handover/
 RELEASE_TOKEN="$(printf '%s\n' "$lock_out" | sed -n 's/^release-token: `\(.*\)`$/\1/p')"
 [ -n "$RELEASE_TOKEN" ] || { echo "setup: acquire printed no release token" >&2; exit 1; }
 
-# --- transcript fixtures ----------------------------------------------------
 ROW_TEXT='{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"READY sent, holding for GO."}]}}'
 row_bg()      { printf '{"type":"user","toolUseResult":{"stdout":"","backgroundTaskId":"%s"}}' "$1"; }
 row_monitor() { printf '{"type":"user","toolUseResult":{"taskId":"%s","timeoutMs":1800000,"persistent":false}}' "$1"; }
@@ -87,7 +86,7 @@ T_STOP="$TMP/stopped.jsonl";     { row_monitor b4; echo; row_stopped b4; echo; p
 T_JUNK="$TMP/junk.jsonl";        { printf 'not json {\n'; row_bg b5; echo; } > "$T_JUNK"
 T_MIXED="$TMP/mixed.jsonl";      { row_bg b6; echo; row_done b6; echo; row_bg b7; echo; } > "$T_MIXED"
 
-payload() {   # payload <transcript> [stop_hook_active] [session] [cwd]
+payload() {
     if [ -n "${4:-}" ]; then
         printf '{"session_id":"%s","stop_hook_active":%s,"hook_event_name":"Stop","transcript_path":"%s","cwd":"%s"}' \
             "${3:-$SESSION_ID}" "${2:-false}" "$1" "$4"
@@ -97,21 +96,20 @@ payload() {   # payload <transcript> [stop_hook_active] [session] [cwd]
     fi
 }
 OUT=""; RC=0
-run_guard() {   # run_guard <payload> [ENV=val ...] — sets OUT and RC
+run_guard() {
     local p="$1"; shift
     OUT="$(printf '%s' "$p" | env HIMMEL_CONSOLE_LEG=1 "$@" bash "$HOOK")"; RC=$?
 }
-expect_block() {   # expect_block <label> — reads OUT/RC from the last run_guard
+expect_block() {
     case "$OUT" in
         *'"decision":"block"'*) if [ "$RC" -eq 0 ]; then ok "$1"; else bad "$1 — blocked but exit $RC"; fi ;;
         *) bad "$1 — expected block, got: ${OUT:-<no output>} (exit $RC)" ;;
     esac
 }
-expect_allow() {   # expect_allow <label> — silent AND exit 0, so a crash is not an allow
+expect_allow() {
     if [ -z "$OUT" ] && [ "$RC" -eq 0 ]; then ok "$1"; else bad "$1 — expected a silent exit-0 allow, got: ${OUT:-<no output>} (exit $RC)"; fi
 }
 
-# --- RED control --------------------------------------------------------------
 BASE_SHA="4eff389fb4a74863c297bb826c9b3a5104df07b7"
 if ! git -C "$REPO" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
     ok "RED control: SKIP — base $BASE_SHA is not in this clone (shallow checkout)"
@@ -121,7 +119,6 @@ else
     ok "RED control: no worker cache guard at base $BASE_SHA — an idle lock-holding worker's stop was never refused"
 fi
 
-# --- refused ------------------------------------------------------------------
 run_guard "$(payload "$T_IDLE")"; out="$OUT"
 expect_block "lock held, no background task -> block"
 case "$out" in
@@ -133,7 +130,7 @@ case "$out" in
     *) bad "reason lacks worker-sections/cache-keepalive.md — got: $out" ;;
 esac
 case "$out" in
-    *'HIMMEL-1-N1-fixture-worker.md'*) ok "reason names the held doc" ;;
+    *'ACME-1-N1-fixture-worker.md'*) ok "reason names the held doc" ;;
     *) bad "reason lacks the held doc — got: $out" ;;
 esac
 if printf '%s' "$out" | jq -e '.decision == "block" and (.reason | length > 0)' >/dev/null 2>&1; then
@@ -154,10 +151,6 @@ case "$out" in *'--max-wait 3000'*) ok "bound past the TTL margin (7200) falls b
 run_guard "$(payload "$T_IDLE")" HIMMEL_WORKER_SESSION_CACHE_KEEPALIVE_SECS=junk; out="$OUT"
 case "$out" in *'--max-wait 3000'*) ok "junk bound falls back to 3000" ;; *) bad "junk bound did not fall back — got: $out" ;; esac
 
-# --- the printed check-ci command runs from any cwd ----------------------------
-# Outside a himmel checkout the relative `bash scripts/check-ci.sh` does not
-# resolve, so the reason names the himmel anchor's absolute copy; inside one it
-# keeps the relative form (the gate guards demand it).
 ADOPTER="$TMP/adopter"; mkdir -p "$ADOPTER"
 ANCHOR_COMMON="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 ANCHOR="$(dirname "$ANCHOR_COMMON")"
@@ -188,7 +181,6 @@ case "$out" in
     *) bad "adopter cwd: HIMMEL_REPO anchor not used — got: $out" ;;
 esac
 
-# --- allowed ------------------------------------------------------------------
 run_guard "$(payload "$T_BG")"
 expect_allow "background Bash still running -> allow"
 run_guard "$(payload "$T_MON")"
@@ -217,14 +209,10 @@ expect_allow "junk payload -> allow (fail open)"
 run_guard ''
 expect_allow "empty payload -> allow (fail open)"
 
-# --- a READY / FINDING / BLOCKED marker is a correct wait -----------------------
-# The worker just reported to the chief and is waiting on the chief's reply, so
-# the refusal is skipped. A real idle still fires: no marker, a LIVE bullet, a stale marker, a marker word that
-# is not a bullet or message opener.
 row_bash() { jq -nc --arg c "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"Bash",input:{command:$c}}]}}'; }
 row_send() { jq -nc --arg m "$1" --arg to "${2:-roadmap-chief}" '{type:"assistant",message:{content:[{type:"tool_use",name:"SendMessage",input:{to:$to,message:$m}}]}}'; }
-APPEND="bash /repo/scripts/handover/chief-kit/append-results.sh /handover/HIMMEL-1-N1-fixture-worker.md"
-mk_transcript() {   # mk_transcript <name> <row>... — a JSONL fixture ending in the text row
+APPEND="bash /repo/scripts/handover/chief-kit/append-results.sh /handover/ACME-1-N1-fixture-worker.md"
+mk_transcript() {
     local f="$TMP/$1.jsonl"; shift
     { for r in "$@"; do printf '%s\n' "$r"; done; printf '%s\n' "$ROW_TEXT"; } > "$f"
     printf '%s' "$f"
@@ -268,7 +256,6 @@ t="$(mk_transcript marker-with-bg "$(row_bash "$APPEND \"READY 4702 head GREEN\"
 run_guard "$(payload "$t")"
 expect_allow "marker plus a running background task -> allow (unchanged)"
 
-# a chief's own lock is skipped whether the doc is named *-console or *-chief
 CHIEF_SESSION="test-session-himmel-7505"
 for chief_doc in "$HANDOVER_DIR/HIMMEL-nextleg-2026-10-25A-roadmap-chief.md" "$HANDOVER_DIR/HIMMEL-nextleg-2026-10-25B-roadmap-chief.md"; do
     printf 'fixture chief doc\n' > "$chief_doc"
