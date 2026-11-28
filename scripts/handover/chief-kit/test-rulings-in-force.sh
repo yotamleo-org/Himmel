@@ -508,20 +508,21 @@ kr() { RULINGS_IN_FORCE_TODAY=2026-11-28 bash "$SUT" "$@"; }
 ksum() { (cd "$KD" && for f in verbatim-decision-*.txt; do [ "$f" = "$1" ] || cksum "$f"; done); }
 TH=verbatim-decision-1374-operator-11-26-tool-health.txt
 DE=verbatim-decision-1374-operator-11-26-DE.txt
-TICKETS=HIMMEL-11216,HIMMEL-11217,HIMMEL-11218,HIMMEL-11219,HIMMEL-11220,HIMMEL-11221,HIMMEL-8972,HIMMEL-9256,HIMMEL-8973,HIMMEL-9914,HIMMEL-9929
+TICKETS="${kk}-11216,${kk}-11217,${kk}-11218,${kk}-11219,${kk}-11220,${kk}-11221,${kk}-8972,${kk}-9256,${kk}-8973,${kk}-9914,${kk}-9929"
 printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 ~03:05Z the operator answered in the DE chief console.' '' \
     'Decision 1374 — operator, 2026-11-26, DE shift, on HIMMEL-11053 and HIMMEL-11054 (Luna and QMD MCP stage 1, Grokbot and Dots read access), fixVersion v1.1.4.' '' \
     'Operator, verbatim:' '"yes"' > "$KD/$DE"
 kr record --bucket "$K" --id 1374 --status in-force --date 2026-11-26 --line 'HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them' --path "specs/decisions/$DE" >/dev/null 2>&1
 printf '%s\n' 'STATUS: CONFIRMED first-hand. 2026-11-26 the operator wrote in a T3 session (Tool health failure review), after being shown the tool-failure classes and their tickets.' '' \
     'Decision 1374 — operator, 2026-11-26, on the Tool health failure tickets: place them in v1.1.3 at High priority.' \
-    'Keys: HIMMEL-11216, HIMMEL-11217, HIMMEL-11218, HIMMEL-11219, HIMMEL-11220, HIMMEL-11221 (filed this session) and HIMMEL-8972, HIMMEL-9256, HIMMEL-8973, HIMMEL-9914, HIMMEL-9929 (the unversioned failure-loop tickets for the same classes).' '' \
+    "Keys: ${kk}-11216, ${kk}-11217, ${kk}-11218, ${kk}-11219, ${kk}-11220, ${kk}-11221 (filed this session) and ${kk}-8972, ${kk}-9256, ${kk}-8973, ${kk}-9914, ${kk}-9929 (the unversioned failure-loop tickets for the same classes)." '' \
     'Operator, verbatim:' '"add tickets to 1.1.3 as high' 'including the new tickets."' > "$KD/$TH"
 printf 'Decision 1420: the critic round cap is 5.\n' > "$KD/verbatim-decision-1420-x.txt"
 printf 'Decision 1430: a fresh ruling dated in its name.\n' > "$KD/verbatim-decision-1430-operator-11-27-ZZ.txt"
 printf 'Decision 1431: an old chief ruling dated in its name, its file touched today.\n' > "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
 printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
 printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
+printf 'Decision 1434: a ruling whose name carries a date after today.\n' > "$KD/verbatim-decision-1434-2030-01-01-x.txt"
 printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on, row_4201, 4202-row, 4203-_row.\n' > "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611260310 "$KD/$TH" "$KD/$DE"
 touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
@@ -556,13 +557,13 @@ same "record: a disposition naming a key and a bare number its file names is acc
 same "record: a later row inherits kind and tickets" "$(krec "done"; tail -n 1 "$KD/rulings-in-force.jsonl" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["status"], r["kind"], ",".join(r["tickets"]))')" "0
 done disposition ${kk}-9355,${kk}-11506"
 krn2() { kr renumber --bucket "$K" "$@" >/dev/null 2>&1; echo $?; }
-ks0="$(ksum none)"; kn0="$(find "$KD" -type f | wc -l | tr -d ' ')"
+ks0="$(ksum none)"; kn0="$(find "$KD" -type f | wc -l | tr -d ' ')"; kl0="$(cksum < "$KD/rulings-in-force.jsonl")"
 same "renumber: a number with one file is refused" "$(krn2 --id 1420 --file verbatim-decision-1420-x.txt --date 2026-11-20 --line 'cap 5')" "1"
 same "renumber: the file the ledger row holds is refused" "$(krn2 --id 1374 --file "$DE" --date 2026-11-26 --line 'de')" "1"
 same "renumber: a missing file is refused" "$(krn2 --id 1374 --file verbatim-decision-1374-nope.txt --date 2026-11-26 --line 'x')" "1"
 same "renumber: a file of another number is refused" "$(krn2 --id 1374 --file verbatim-decision-1430-operator-11-27-ZZ.txt --date 2026-11-26 --line 'x')" "1"
 same "renumber: a ticket the file does not name is refused" "$(krn2 --id 1374 --file "$TH" --date 2026-11-26 --line 'x' --kind disposition --tickets "${kk}-1")" "1"
-same "renumber: refusals write nothing" "$(ksum none)/$(find "$KD" -type f | wc -l | tr -d ' ')" "$ks0/$kn0"
+same "renumber: refusals write nothing" "$(ksum none)/$(find "$KD" -type f | wc -l | tr -d ' ')/$(cksum < "$KD/rulings-in-force.jsonl")" "$ks0/$kn0/$kl0"
 thsha="$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$KD/$TH")"
 mt() { python3 -I -c 'import os,sys; print(int(os.stat(sys.argv[1]).st_mtime))' "$1"; }
 thmt="$(mt "$KD/$TH")"

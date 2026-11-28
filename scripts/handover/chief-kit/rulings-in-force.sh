@@ -59,8 +59,8 @@
 # bucket; exit 0 (it never refuses), 3 on a malformed ledger row or a bad renumbered.jsonl. CLASH <n> <path> ... for a number two files share or a
 # file whose number has a leading zero (RENUMBERED <n> to <N> instead once renumber moved the
 # second file away); UNRECORDED <n> <path> for a verbatim decision file, not renumbered, of no ledger row whose
-# date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) is within 7
-# days of today.
+# date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) falls in the
+# 7 days up to today.
 #
 # retire pass (render, check and find read it, the ledger is never rewritten): a ruling whose
 # ledger status is in-force is read as done when its line names at least one HIMMEL-<n> key
@@ -472,7 +472,7 @@ if verb == "report":
     for n in sorted(by_n):
         if n not in held:
             out += ["UNRECORDED %d specs/decisions/%s" % (n, f) for s, f in by_n[n]
-                    if f not in {r["file"] for r in moved.get(n, [])} and file_day(f) >= since]
+                    if f not in {r["file"] for r in moved.get(n, [])} and since <= file_day(f) <= today()]
     for l in out:
         print(l)
     if out:
