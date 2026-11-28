@@ -21,7 +21,7 @@ reader() { HIMMELCTL_CACHE_DIR="$1" python3 -c 'import sys, json; sys.path.inser
 echo "1. a headless run: found by its session id"
 HOME="$TMP/home" HIMMELCTL_CACHE_DIR="$C" bash "$LR" rm-judge-9163c0de bare native release-manager "$SID" opus; rc=$?
 check "exits 0" '[ "$rc" = 0 ]'
-check "the line is the headed-arm-worker format with profile lane model role session session_id launched" 'grep -Eq "^headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-9163c0de session_id=$SID launched=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z\$" "$C/launch-logs/rm-judge-9163c0de.log"'
+check "the line is the headed-arm-worker format with profile lane model role session session_id launched" 'grep -Eq "^headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-9163c0de session_id=$SID launched=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z route_id=none\$" "$C/launch-logs/rm-judge-9163c0de.log"'
 check "the digest reader gets the profile and the lane back by the session id" '[ "$(reader "$C" "{\"session\": \"$SID\"}")" = "bare native" ]'
 
 echo "2. a named run with no session id: found by launch name"
@@ -29,8 +29,18 @@ HIMMELCTL_CACHE_DIR="$C" bash "$LR" tg-named telegram native telegram
 check "the line carries no session_id" '! grep -q session_id= "$C/launch-logs/tg-named.log"'
 check "the reader gets the profile and the lane back by the launch name" '[ "$(reader "$C" "{\"launch_name\": \"tg-named\"}")" = "telegram native" ]'
 
+echo "2b. the route: route_id and asked_effort after the model"
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" routed bare native worker "$SID" sonnet 0a1b2c3d4e5f high; rc=$?
+check "exits 0" '[ "$rc" = 0 ]'
+check "the line carries route_id and asked_effort after launched, session_id kept" 'grep -Eq "^headed-arm-worker: profile=bare lane=native model=sonnet role=worker session=routed session_id=$SID launched=[0-9TZ:-]+ route_id=0a1b2c3d4e5f asked_effort=high\$" "$C/launch-logs/routed.log"'
+check "the digest reader still gets the profile and the lane back" '[ "$(reader "$C" "{\"session\": \"$SID\"}")" = "bare native" ]'
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" routed-id-only bare native worker "" sonnet 0a1b2c3d4e5f
+check "a route id with no asked effort writes no asked_effort" 'grep -Eq " route_id=0a1b2c3d4e5f\$" "$C/launch-logs/routed-id-only.log"'
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" routed-none bare native worker "" sonnet none high
+check "an explicit none route id keeps its asked effort" 'grep -Eq " route_id=none asked_effort=high\$" "$C/launch-logs/routed-none.log"'
+
 echo "3. refusals write nothing"
-for args in "bad/name bare native x" "ok-name bare api x" "ok-name Bad native x" "ok-name bare native X" "ok-name bare native x not-a-uuid" "ok-name bare native"; do
+for args in "bad/name bare native x" "ok-name bare api x" "ok-name Bad native x" "ok-name bare native X" "ok-name bare native x not-a-uuid" "ok-name bare native" "ok-name bare native x $SID opus not-a-route" "ok-name bare native x $SID opus none HIGH" "ok-name bare native x $SID opus none high extra"; do
     # shellcheck disable=SC2086
     HIMMELCTL_CACHE_DIR="$C" bash "$LR" $args >/dev/null 2>&1; rc=$?
     check "refused (rc 2): $args" '[ "$rc" = 2 ]'
