@@ -23,14 +23,10 @@ usage() {
 }
 
 classify() {
-    local t words first w lead
-    local ws=()
+    local t words first lead
     t="$(printf '%s' "$1" | sed "s/’/'/g" | tr '[:upper:]' '[:lower:]')"
     words="$(printf '%s' "$t" | tr -c "a-z0-9'" ' ')"
-    read -r -a ws <<< "$words"
-    [ "${#ws[@]}" -gt 0 ] || return 1
-    set -- "${ws[@]}"
-    first="$1"; shift
+    first="$(printf '%s\n' "$words" | awk '{ print $1 }')"
     case "$first" in
         yes|yeah|yep|yup|yea|ya|ok|okay|sure|correct) lead=yes ;;
         no|nope|nah) lead=no ;;
@@ -38,22 +34,24 @@ classify() {
     esac
     case "$t" in *'?'*) return 0 ;; esac
     case " $words " in *' we said '*|*' only if '*) return 0 ;; esac
-    for w in "$@"; do
-        case "$w" in
-            should|shouldn\'t|shouldnt|instead|but|rather|however|though|although|except|unless|actually|wait)
-                return 0 ;;
-        esac
-        if [ "$lead" = yes ]; then
+    printf '%s\n' "$words" | awk '{ for (i = 2; i <= NF; i++) print $i }' | {
+        while read -r w; do
             case "$w" in
-                no|not|never|nor|*n\'t|dont|doesnt|didnt|isnt|wont|cant|wouldnt) return 0 ;;
+                should|shouldn\'t|shouldnt|instead|but|rather|however|though|although|except|unless|actually|wait)
+                    exit 0 ;;
             esac
-        else
-            case "$w" in
-                yes|yeah|yep|yup|yea|ya|ok|okay|sure|correct) return 0 ;;
-            esac
-        fi
-    done
-    return 1
+            if [ "$lead" = yes ]; then
+                case "$w" in
+                    no|not|never|nor|*n\'t|dont|doesnt|didnt|isnt|wont|cant|wouldnt) exit 0 ;;
+                esac
+            else
+                case "$w" in
+                    yes|yeah|yep|yup|yea|ya|ok|okay|sure|correct) exit 0 ;;
+                esac
+            fi
+        done
+        exit 1
+    }
 }
 
 render() {

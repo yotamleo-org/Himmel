@@ -25,7 +25,10 @@ check "control: 'yes merge it' is not mixed" 1 "$(classify_rc 'yes merge it')"
 check "control: '1 yes 2 no' is not mixed" 1 "$(classify_rc '1 yes 2 no')"
 check "control: 'recommended' is not mixed" 1 "$(classify_rc 'recommended')"
 check "control: a plain 'no' is not mixed" 1 "$(classify_rc 'No.')"
-check "a reply with no words is not mixed, and classify does not abort" 1 "$(classify_rc '?')"
+check "a reply with no words is not mixed and prints no error" "1|" "$(bash "$RB" classify '?' 2>&1; echo "$?|")"
+P="$WORK/inbox/punct.md"; : > "$P"
+check "a punctuation-only reply scans clean: rc 0, no output, no mark" "0||0" \
+    "$(bash "$RB" scan "$P" 0 '- 10:00Z [telegram from=1 chat=2] ?!' 2>&1; echo "$?||$(cat "$P.readback" 2>/dev/null | wc -l | tr -d ' ')")"
 
 I="$WORK/inbox/c.md"
 mkdir -p "$WORK/inbox"; : > "$I"
