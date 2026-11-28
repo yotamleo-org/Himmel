@@ -112,7 +112,17 @@ eq "G12 the rest of the home stays real" "$(check g12 "$real_home/.himmel/state/
 eq "G12 another dir in the temp root stays real" "$(check g12 "$real_home/himmel_tmp/other/x")" 77
 eq "G12 a bare run. name holds no scratch" "$(check g12 "$real_home/himmel_tmp/run./x")" 77
 eq "G13 HIMMEL_TMP_ROOT cannot move the scratch dirs" "$(HIMMEL_TMP_ROOT="$real_home/.himmel" check g13 "$real_home/.himmel/run.g13/x")" 77
-eq "G14 a target under /tmp is real" "$(check g14 /tmp/g14-probe/x)" 77
+eq "G14 with an unreadable filesystem type a target under /tmp is real" "$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 check g14 /tmp/g14-probe/x)" 77
+g14_mnt=""
+for c in /tmp "/run/user/$(id -u)"; do
+  [ "$(stat -f -c %T "$c" 2>/dev/null)" = tmpfs ] && { g14_mnt="$c"; break; }
+done
+if [ -n "$g14_mnt" ]; then
+  eq "G14 a target on a tmpfs mount ($g14_mnt) is real" "$(check g14 "$g14_mnt/g14-probe/x")" 77
+else
+  pass "G14 (no tmpfs mount besides /dev/shm on this host)"
+fi
+eq "G14 a himmel_tmp run dir on /dev/shm is not scratch" "$(TMPDIR=/dev/shm/himmel_tmp/run.g14 check g14)" 77
 eq "G14 a target under /dev/shm is real" "$(check g14 /dev/shm/g14-probe/x)" 77
 eq "G15 a /tmp TMPDIR is refused, even for a scratch target" "$(TMPDIR=/tmp check g15 "$TMP/scratch/x")" 77
 has "G15 the refusal names the scratch rule" "$TMP/g.out" "runs its scratch outside"
@@ -187,6 +197,8 @@ EOF
 chmod +x "$GE/getent"
 eq "H1 a path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h1 "$TMP/homelink/.himmel/x")" 77
 eq "H2 the resolved path under a symlinked passwd home is real" "$(PATH="$GE:$PATH" check h2 "$TMP/realhome-target/.himmel/x")" 77
+eq "H5 a disk himmel_tmp run dir outside the passwd home is scratch" "$(TMPDIR="$TMP/outhome/himmel_tmp/run.h5" PATH="$GE:$PATH" check h5 "$TMP/outhome/himmel_tmp/run.h5/f")" 0
+eq "H6 a himmel_tmp run dir elsewhere in the passwd home is not scratch" "$(TMPDIR="$TMP/realhome-target/fx/himmel_tmp/run.h6" PATH="$GE:$PATH" check h6 "$TMP/realhome-target/fx/himmel_tmp/run.h6/f")" 77
 eq "H3 negative control: a fixture home outside the symlinked passwd home is allowed" "$(TMPDIR="$TMP/homelink/himmel_tmp/run.h3" PATH="$GE:$PATH" check h3 "$TMP/scratch/x")" 0
 # A runner the list did not name: the process name or argv is the only fact the guard reads.
 cp "$TMP/real-tool.sh" "$TMP/pkg.test"

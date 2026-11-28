@@ -12,10 +12,12 @@
 # Refused means all three: a real target, a test signal, and not a VM or container.
 #
 # A real target: a path under the passwd home ($HOME is not trusted, a fixture sets it) outside any
-# worktree and outside <passwd home>/himmel_tmp/run.* and session.* (test scratch); a path under
-# /tmp, /var/tmp or /dev/shm; --real (no path, e.g. the live notifier); or --tool NAME resolving to
-# a system dir or under the home. A TMPDIR outside that scratch (unset is /tmp) refuses as well:
-# a test runs its scratch only from there.
+# worktree and outside the test scratch; a RAM-backed path (/dev/shm, a tmpfs or ramfs mount, or
+# /tmp and /var/tmp when the filesystem type cannot be read: himmel_tmp_ram in himmel-tmp.sh);
+# --real (no path, e.g. the live notifier); or --tool NAME resolving to a system dir or under the
+# home. Test scratch is run.* and session.* under <passwd home>/himmel_tmp, or, outside the passwd
+# home, under any */himmel_tmp/run.* or */himmel_tmp/session.* that is not RAM-backed (a CI sandbox
+# home). A TMPDIR outside that scratch (unset is /tmp) refuses as well.
 # A tool found anywhere else is a stub. A tool found nowhere has nothing to reach.
 # A test signal: HIMMEL_TEST_FIXTURE=1, NODE_ENV=test, a test runner among this process's ancestors,
 # or --temp-source DIR under a temp root (a real target fed from a temp dir is a test, even detached).
@@ -28,7 +30,9 @@
 #
 # Seams only ever add what counts as real, so none of them can open the guard:
 # HIMMEL_REAL_STATE_EXTRA_ROOTS, HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS (colon lists) and
-# HIMMEL_REAL_STATE_ASSUME_STATION=1 (skip the VM check).
+# HIMMEL_REAL_STATE_ASSUME_STATION=1 (skip the VM check), and HIMMEL_TMP_FSTYPE_UNKNOWN=1 (treat
+# the filesystem type as unreadable). Scratch is decided by path alone, never by HOME or
+# HIMMEL_TMP_ROOT, so no setting can make a path in the real home count as scratch.
 set -uo pipefail
 set -f
 
@@ -78,17 +82,23 @@ real_path() {
     p="$(realpath -m -- "$1" 2>/dev/null)" || return 0
     [ -n "$p" ] || return 0
     in_list "$p" "${HIMMEL_REAL_STATE_EXTRA_ROOTS:-}" && return 0
-    case "$p" in /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*) return 0 ;; esac
+    himmel_tmp_ram "$p" && return 0
     [ -n "$home" ] || return 0
     case "$p" in */.claude/worktrees/*) return 1 ;; esac
     scratch_path "$p" && return 1
     under "$p" "$home"
 }
 
+# shellcheck source=himmel-tmp.sh
+# shellcheck disable=SC1091
+. "${BASH_SOURCE[0]%/*}/himmel-tmp.sh" 2>/dev/null \
+    || himmel_tmp_ram() { case "$1" in /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*) return 0 ;; esac; return 1; }
 scratch_path() {
     [ -n "$home" ] || return 1
     case "$1" in "$home"/himmel_tmp/run.[!/]*|"$home"/himmel_tmp/session.[!/]*) return 0 ;; esac
-    return 1
+    under "$1" "$home" && return 1
+    case "$1" in */himmel_tmp/run.[!/]*|*/himmel_tmp/session.[!/]*) ;; *) return 1 ;; esac
+    ! himmel_tmp_ram "$1"
 }
 
 scratch_outside() {

@@ -52,19 +52,25 @@ check "helper: an unusable temp root adds no TMPDIR pair" "$got" "$DEPTH $CONC"
 got=$(HIMMEL_TMP_ROOT="/" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: a bare / temp root is unusable too" "$got" "$DEPTH $CONC"
 for r in // /./ /tmp/../ /x/. /tmp /tmp/himmel /dev/shm/x ; do
-    got=$(HIMMEL_TMP_ROOT="$r" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
+    got=$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 HIMMEL_TMP_ROOT="$r" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
     check "helper: the temp root $r is unusable" "$got" "$DEPTH $CONC"
 done
-ln -s /tmp "$TMP/ramlink"
+ln -s /dev/shm "$TMP/ramlink"
 got=$(HIMMEL_TMP_ROOT="$TMP/ramlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: a temp root that is a symlink into /tmp is unusable" "$got" "$DEPTH $CONC"
+check "helper: a temp root that is a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
 got=$(HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: a missing temp root below a symlink into /tmp is unusable" "$got" "$DEPTH $CONC"
+check "helper: a missing temp root below a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
 HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh" >/dev/null 2>&1
 check "helper: himmel_tmp_root itself refuses that root" "$?" "1"
 ln -s / "$TMP/rootlink"
 got=$(HIMMEL_TMP_ROOT="$TMP/rootlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: a temp root that is a symlink to / is unusable" "$got" "$DEPTH $CONC"
+if [ "$(stat -f -c %T /tmp 2>/dev/null)" = tmpfs ]; then
+    got=$(HIMMEL_TMP_ROOT=/tmp/himmel-caps-probe bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
+    check "helper: a temp root on the tmpfs /tmp is unusable" "$got" "$DEPTH $CONC"
+fi
+got=$(HIMMEL_TMP_ROOT="$TMP/diskroot" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh")
+check "helper: a disk temp root is usable" "$got" "$TMP/diskroot"
 got=$(env -u CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH -u CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS \
     bash -c '. "$1"; subagent_caps_export; printf "%s %s" "$CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH" "$CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"' _ "$LIB")
 check "helper: subagent_caps_export exports 2 and 20" "$got" "2 20"

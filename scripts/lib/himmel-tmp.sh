@@ -11,8 +11,12 @@
 #                              . or .. or // component, or resolves (through
 #                              its nearest existing ancestor) to / or into a
 #                              known RAM temp dir (himmel_tmp_ram)
-#   himmel_tmp_ram <path>      0 when <path> is /tmp, /var/tmp or /dev/shm
-#                              (or macOS's /private spelling of them)
+#   himmel_tmp_ram <path>      0 when <path> is RAM-backed: under /dev/shm, or
+#                              on a tmpfs/ramfs filesystem (stat -f of its
+#                              nearest existing ancestor). When the type cannot
+#                              be read (no GNU stat -f, an error, or
+#                              HIMMEL_TMP_FSTYPE_UNKNOWN=1, a seam that only
+#                              refuses more), /tmp and /var/tmp count as RAM
 #   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
 #                              made mode 700 when absent) and print it;
 #                              non-zero, printing nothing, when it cannot
@@ -49,8 +53,18 @@ himmel_tmp_root() {
 }
 
 himmel_tmp_ram() {
-    case "$1" in
-        /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/tmp|/var/tmp/*|/private/var/tmp|/private/var/tmp/*|/dev/shm|/dev/shm/*) return 0 ;;
+    local probe="$1" t=""
+    case "$1" in /dev/shm|/dev/shm/*) return 0 ;; esac
+    while [ ! -e "$probe" ]; do
+        probe="${probe%/*}"
+        [ -n "$probe" ] || probe=/
+    done
+    if [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" != 1 ]; then
+        t="$(stat -f -c %T "$probe" 2>/dev/null)" || t=""
+    fi
+    case "$t" in
+        tmpfs|ramfs) return 0 ;;
+        '') case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/tmp|/var/tmp/*|/private/var/tmp|/private/var/tmp/*) return 0 ;; esac ;;
     esac
     return 1
 }
