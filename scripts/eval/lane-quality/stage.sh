@@ -27,7 +27,7 @@ RUN="${LQ_STAGE_RUN:-$HERE/run.sh}"
 TASKS="${LQ_STAGE_TASKS:-$HERE/tasks}"
 CLASSES="many-file spec-backed bug-fix ordinary"
 die() { echo "stage: $*" >&2; exit 64; }
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 command -v jq >/dev/null 2>&1 || die "jq is required"
 isnum() { awk -v v="$1" 'BEGIN{exit !(v ~ /^([0-9]+\.?[0-9]*|\.[0-9]+)$/ && v + 0 > 0)}'; }
 kv_get() { printf '%s\n' "$1" | awk -F= -v k="$2" '$1 == k {print $2; exit}'; }

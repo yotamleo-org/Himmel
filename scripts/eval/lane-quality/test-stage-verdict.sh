@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/test-stage-verdict.sh - hermetic suite for stage_verdict.py. Stage output folders
-# are built here from a table (the layout stage.sh writes: <out>/<class>/<task>/<cell>/runs.jsonl and
-# <out>/stage.jsonl), so no model is called. Sonnet costs 6 USD a run and Opus 10 in every folder.
-#  1. a class reads Opus first, Sonnet first or undecided from the shares of finished tasks;
-#  2. a difference of exactly one third counts, and a difference of one third that cost does not support does not;
-#  3. the two judge prices (1.16 and 8.23 USD) that disagree make the class undecided;
-#  4. a timeout is an outcome and counts as not accepted; a task with one cell run is not finished;
-#  5. a class with fewer than four finished tasks reads not tested;
-#  6. the stage line says partial unless the stage recorded its own end as complete; the notes carry the bank
-#     decision and the guard-work rule.
-#
-# check() evals its condition, so the single quotes and the variables only named inside a condition are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

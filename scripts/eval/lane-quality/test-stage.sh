@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/test-stage.sh - hermetic suite for the stage driver. No model call: a fake
-# run.sh stands where the driver looks (LQ_STAGE_RUN), writes real result rows and spend-file lines, and a
-# fixture task folder (LQ_STAGE_TASKS) gives two tasks in each of the four classes.
-#  1. the driver offers the api lane only, no judge, one call per cell and task, both cells of a task back
-#     to back and the classes in turn, each class with its own timeout;
-#  2. whole tasks only: a stage that reaches the cap stops before a task it cannot finish, and ends partial;
-#  3. the price probe: after the third task a cell dearer than 1.2 times its quote stops the stage, 1.1 does not;
-#  4. a timed-out call is a recorded outcome at its reserved budget and the stage goes on;
-#  5. each call's cap is twice the dearest quote, never above what is left (finding R2);
-#  6. the grant's spend file bounds every stage under it: a killed call's reservation still counts, a second
-#     stage is capped at the rest and refused when nothing is left, one started during the first is refused
-#     (finding R1).
-#
-# check() evals its condition, so the single quotes and the variables only named inside a condition are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -36,8 +22,6 @@ mkdir -p "$TMP/tasks/unlabelled"; printf '{"id": "unlabelled"}\n' >"$TMP/tasks/u
 
 cat >"$TMP/fake-run.sh" <<'FAKE'
 #!/usr/bin/env bash
-# The stand-in for run.sh: gates on the spend file as run.sh does, reserves the cap it was given,
-# then settles by its script (FAKE_OVERRIDE rows "<task> <model> <cost|timeout|die|hold>", else a per-model cost).
 set -u
 echo "$*" >>"$FAKE_LOG"
 [ "$1" = run ] || exit 64

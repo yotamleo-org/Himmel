@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // scripts/lanes/build-class.mjs - the class of a build: many-file, spec-backed, bug-fix or ordinary.
-// One function labels an eval task (the miner calls the command line) and, later, routes a build (the router imports it).
 //   build-class.mjs --code-files N --type TYPE --spec yes|no
 //       prints the class; the first match in this order wins: five or more code files, a design spec, type Bug.
 //   build-class.mjs --ticket KEY --mirror DIR --specs DIR
