@@ -577,11 +577,12 @@ split_row() {
 quoted_row() {
   local script=$1 n=0 shape v rc open close before out
   open='<task-notification>'; close='</task-notification>'
-  for shape in span-open span-pair span-double span-triple fence-open fence-pair fence-four after-fence-forged unclosed-fence-forged fragment-forged span-only-forged; do
+  for shape in padded-fields span-open span-pair span-double span-triple fence-open fence-pair fence-four after-fence-forged unclosed-fence-forged fragment-forged span-only-forged; do
     n=$((n+1)); newsealroot "quoted-$n-$(basename "$(dirname "$script")")"; v=$(vpath spec 1)
     {
       printf 'Read %s SHA256 %s.\n' "$SPEC" "$(sha "$SPEC")"
       case "$shape" in
+        padded-fields) printf '%s<tool-use-id> toolu_x</tool-use-id><output-file>\t/x/y.output</output-file>%s\n' "$open" "$close" ;;
         span-open) printf 'The seal refuses a `%s` block that lacks a tool-use-id.\n' "$open" ;;
         span-pair) printf 'A notice runs from `%s` to\n`%s` and carries ids.\n' "$open" "$close" ;;
         span-double) printf 'The tag ``%s`` is quoted, and ``%s`` closes it.\n' "$open" "$close" ;;
