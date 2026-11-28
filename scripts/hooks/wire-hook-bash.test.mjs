@@ -798,3 +798,45 @@ test('an unrecognised .sh under a foreign event key is left untouched (isolation
       'the unrecognised .sh under the foreign Stop key was left byte-identical');
   });
 });
+
+function withDeclaredBashChain(edit, check) {
+  withFixture((fixture) => {
+    const settings = JSON.parse(readFileSync(fixture, 'utf8'));
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === 'Bash' && g.hooks.some((h) => String(h.command).includes('--chain "')));
+    const hook = group.hooks.find((h) => String(h.command).includes('--chain "'));
+    edit(hook);
+    writeFileSync(fixture, `${JSON.stringify(settings, null, 2)}\n`);
+    check(invoke('--check', fixture));
+  }, { wired: true });
+}
+
+const declare = (value) => (hook) => { hook.command = hook.command.replaceAll('--chain "', `--chain --entry-timeout-s=${value} "`); };
+
+test('R5-N: a declared ceiling that differs from its entry timeout is refused by --check', () => {
+  withDeclaredBashChain((hook) => { declare('180')(hook); hook.timeout = 60; }, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /--entry-timeout-s=180/);
+    assert.match(result.stderr, /timeout 60/);
+  });
+});
+
+test('R5-N control: a declared ceiling equal to its entry timeout is accepted', () => {
+  withDeclaredBashChain((hook) => { declare('180')(hook); hook.timeout = 180; }, (result) => {
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /already wired; no change needed/);
+  });
+});
+
+test('R5-N: a ceiling outside the one grammar is refused by --check', () => {
+  withDeclaredBashChain((hook) => { declare('0180')(hook); hook.timeout = 180; }, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /entry-timeout-s/);
+  });
+  withDeclaredBashChain((hook) => {
+    hook.command = hook.command.replace(/(--chain "[^"]+") /g, '$1 --entry-timeout-s=180 ');
+    hook.timeout = 180;
+  }, (result) => {
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /entry-timeout-s/);
+  });
+});
