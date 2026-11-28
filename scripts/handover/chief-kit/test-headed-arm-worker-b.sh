@@ -1168,7 +1168,7 @@ if [ "$(uname -s)" = "Linux" ]; then
   contains "41h missing-socat refusal names socat" "$out" "socat"
 fi
 # NO-GO round: a gateAllow member must not hand the consult its ship-step allows,
-# single or composed; the allow list is exactly the one append rule.
+# single or composed; the allow list is the one append rule and the restore Read rule.
 for gp41 in lane-content design,lane-content; do
   rc=0; out="$(WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run --consult --profile "$gp41" PROJ-4014-g "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
   check "41g --consult --profile $gp41 dry-run: exit 0" "$rc" "0"
@@ -1176,7 +1176,8 @@ for gp41 in lane-content design,lane-content; do
   RUN_WORKER_ARGS="--consult --profile $gp41" run_worker "$dg41" "$tmp/repo41c" "PROJ-4014-g" "claude-sonnet-5-5" >/dev/null 2>&1 || true
   wait_record "$dg41" || true
   gset41="$(cat "$dg41/PROJ-4014-g.leg-settings.json" 2>/dev/null || true)"
-  check "41g $gp41: allow is exactly the one append rule" "$(printf '%s' "$gset41" | jq -c '.permissions.allow | length' 2>/dev/null)" "1"
+  check "41g $gp41: allow is exactly the append rule and the restore Read rule" "$(printf '%s' "$gset41" | jq -c '.permissions.allow | length' 2>/dev/null)" "2"
+  check "41g $gp41: the second rule reads only the restore directory" "$(printf '%s' "$gset41" | jq -r '.permissions.allow[1] | test("^Read\\(//.*/himmel-restore(-[0-9]+)?/PROJ-4014-g/\\*\\*\\)$")' 2>/dev/null)" "true"
   check "41g $gp41: that rule is the append-results one" "$(printf '%s' "$gset41" | jq -r '.permissions.allow[0] | startswith("Bash(bash scripts/handover/chief-kit/append-results.sh ")' 2>/dev/null)" "true"
   check "41g $gp41: Edit/Write/NotebookEdit/EnterWorktree all denied" "$(printf '%s' "$gset41" | jq -c '[.permissions.deny[] | select(. == "Edit" or . == "Write" or . == "NotebookEdit" or . == "EnterWorktree")] | sort' 2>/dev/null)" '["Edit","EnterWorktree","NotebookEdit","Write"]'
 done
@@ -1490,7 +1491,7 @@ check "41k carry: env rides the consult settings" "$(printf '%s' "$cy41" | jq -c
 check "41k carry: the env scrub pin still wins over a carried scrub=1" "$(printf '%s' "$cy41" | jq -r '.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB' 2>/dev/null)" "0"
 check "41k carry: a carried CLAUDE_* env key (configures Claude Code itself) is dropped" "$(printf '%s' "$cy41" | jq -r '.env | has("CLAUDE_CONFIG_DIR")' 2>/dev/null)" "false"
 check "41k carry: no carried additionalDirectories" "$(printf '%s' "$cy41" | jq '(.permissions.additionalDirectories // []) | length' 2>/dev/null)" "0"
-check "41k carry: no carried Edit allow (allow is exactly the one append rule)" "$(printf '%s' "$cy41" | jq -c '.permissions.allow | length' 2>/dev/null)" "1"
+check "41k carry: no carried Edit allow (allow is the append rule and the restore Read rule)" "$(printf '%s' "$cy41" | jq -c '[.permissions.allow[] | select(startswith("Bash(bash scripts/handover/chief-kit/append-results.sh ") or test("^Read\\(//.*/himmel-restore(-[0-9]+)?/[^/]+/\\*\\*\\)$") | not)] | length' 2>/dev/null)" "0"
 check "41k carry: no carried sandbox key (allowWrite is exactly the doc file)" "$(printf '%s' "$cy41" | jq -c '.sandbox.filesystem.allowWrite' 2>/dev/null)" "[\"$b41c/consult41.md\"]"
 contains "41k the consult launch hands the shim WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1" "$(cat "$d41cy/env-record" 2>/dev/null)" "WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1"
 not_contains "41k a NON-consult profiled launch does not set WORKER_SESSION_PROFILE_NO_SETTING_SOURCES" "$(cat "$d41n/env-record" 2>/dev/null)" "WORKER_SESSION_PROFILE_NO_SETTING_SOURCES"
