@@ -1748,6 +1748,16 @@ rm -f "$W/proc/131/environ" "$W/proc/132/environ" "$W/proc/134/cmdline"
 o7811="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --doc "$W/handover/chief.md" --workers "$W/handover/$a3293.md")"
 contains '(7811) a worker with no readable owner stays unwatched (fail open)' "$o7811" 'procs=1,unwatched=N302+N303 '
 
+mkdir -p "$W/other-root"
+printf 'HOME=/x\0HANDOVER_DIR=%s\0' "$W/other-root" > "$W/proc/131/environ"
+printf 'HOME=/x\0HANDOVER_DIR=%s/\0' "$W/handover" > "$W/proc/132/environ"
+o11717="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$W/handover/$a3293.md")"
+contains '(11717) a session under another handover root (a suite stub) is not unwatched' "$o11717" 'procs=1,unwatched=N303 '
+contains '(11717) a real unregistered worker under this root still raises unwatched' "$o11717" 'unwatched=N303 '
+rm -f "$W/proc/131/environ" "$W/proc/132/environ"
+o11717="$(PATH="$W/bin-3293:$PATH" bash "$SUT" --workers "$W/handover/$a3293.md")"
+contains '(11717) a worker with no readable HANDOVER_DIR stays unwatched (fail open)' "$o11717" 'procs=1,unwatched=N302+N303 '
+
 # --- a resolved FINDING must read differently from an open one.
 # The ticket's case (worker N219, 2026-09-20): a worker raised a FINDING, the chief
 # accepted it the same minute, and tails= kept reading FINDING for the 23 minutes
