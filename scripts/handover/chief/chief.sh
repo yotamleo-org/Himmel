@@ -2024,7 +2024,7 @@ check_no_orphan_pr() {
 check_silent_workers_acted() {
     local rows
     rows="$(bash "$kit/chief-duty-sweep.sh" --silent-only --doc "$1" 2>/dev/null)" || { err "warning: the silent-worker check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
-    rows="$(printf '%s\n' "$rows" | grep '^DUTY silent-owed ' || true)"  # swallow-ok: no row is the clean answer
+    rows="$(printf '%s\n' "$rows" | awk '/^DUTY silent-owed /')"
     [ -n "$rows" ] || return 0
     err "refusing to hand over: a live silent worker has no act recorded in $1:"
     printf '%s\n' "$rows" | sed 's/^/  /' >&2

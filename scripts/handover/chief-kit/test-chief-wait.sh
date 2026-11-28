@@ -235,7 +235,7 @@ if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 ws1n_wake="$(head -n1 "$WORK/ws1n.out")"
 check "(ws1n) the wake line still names the worker and the signal first" "WAKE worker-silent N1 signal=capped-waker" "$(printf '%s\n' "$ws1n_wake" | cut -d' ' -f1-4)"
 check "(ws1n) the wake line quotes the worker's last words" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF 'last="the hook data file is stale; run bash fix.sh"')"
-check "(ws1n) the wake line names the next command: the worker's doc and the chief doc bullet that records the act" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF -e " next: read $WL, check its blocked step against its brief, do it, then bash $KIT/append-results.sh $WD \"SILENT-ACTED N1 unblocked|relaunched|closed: <what you did>\"")"
+check "(ws1n) the wake line names the next command: the worker's doc and the chief doc bullet that records the act" "1" "$(printf '%s\n' "$ws1n_wake" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1 unblocked|relaunched|closed: <what you did>\"")"
 check "(ws1n) the SILENT-ACT result line still follows the wake line" "1" "$(sed -n 2p "$WORK/ws1n.out" | grep -c '^SILENT-ACT N1 live-silent')"
 ws_fleet "ws1q dir" "2 hours ago"
 ws_tick "N1:capped"
@@ -243,7 +243,7 @@ printf 'SILENT-ACT N1 live-silent owed=o7 last="stuck"\n' > "$STUB/silent-act.ne
 CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws1q.out" --doc "$WD" --workers-from "$WM"
 wait_exit "$WPID"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-check "(ws1q) a path with a space is shell-quoted in the next command, for the worker doc and the chief doc" "1" "$(head -n1 "$WORK/ws1q.out" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $KIT/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1")"
+check "(ws1q) a path with a space is shell-quoted in the next command, for the worker doc and the chief doc" "1" "$(head -n1 "$WORK/ws1q.out" | grep -cF -e " next: read $(printf '%q' "$WL"), check its blocked step against its brief, do it, then bash $(printf '%q' "$KIT")/append-results.sh $(printf '%q' "$WD") \"SILENT-ACTED N1")"
 ws_fleet ws1m "2 hours ago"
 ws_tick "N1:capped"
 printf 'SILENT-ACT N1 nudged\n' > "$STUB/silent-act.next"
