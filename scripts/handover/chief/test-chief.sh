@@ -283,7 +283,7 @@ check "5b default launch line carries no --autocompact 200000" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--autocompact 200000')" "0"
 # The chief launch line applies the chief plugin profile.
 check "5b launch line carries --settings <chief profile>" \
-    "$(printf '%s\n' "$out5b" | grep -c -- 'claude --settings [^ ]*/console.json --model ')" "1"
+    "$(printf '%s\n' "$out5b" | grep -c -- 'claude --settings [^ ]*/chief.json --model ')" "1"
 # The lean chief carries its own 1 KB reply-style brief, not the i-have-adhd plugin.
 check "5b launch line carries --append-system-prompt-file <chief-adhd-brief.md>" \
     "$(printf '%s\n' "$out5b" | grep -c -- '--append-system-prompt-file [^ ]*/docs/handover/chief-adhd-brief.md --autocompact ')" "1"
@@ -298,8 +298,8 @@ check "5e chief with no brief: exit 2" "$rc5e" "2"
 check "5e chief with no brief: the refusal names the brief" \
     "$(printf '%s\n' "$out5e" | grep -c -- 'chief-adhd-brief.md is missing')" "1"
 # The chief loads only its profile's MCP servers (no graphify).
-check "5b launch line carries --mcp-config <console.mcp.json> --strict-mcp-config" \
-    "$(printf '%s\n' "$out5b" | grep -c -- '--mcp-config [^ ]*/console.mcp.json --strict-mcp-config ')" "1"
+check "5b launch line carries --mcp-config <chief.mcp.json> --strict-mcp-config" \
+    "$(printf '%s\n' "$out5b" | grep -c -- '--mcp-config [^ ]*/chief.mcp.json --strict-mcp-config ')" "1"
 # An allowlist that does not resolve (the settings still do) refuses
 # the printed launch line: rc 2 and no launch line at all.
 python3 - "$REPO_REAL/scripts/lanes/plugin-profiles.json" "$tmp/registry-5310.json" <<'PYE'
