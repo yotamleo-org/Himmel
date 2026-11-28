@@ -636,8 +636,9 @@ check "invalid regex in policy -> allow (fail-open)" allow "$(agent general-purp
 polset '{"blocked_model_patterns":["^(claude-)?opus"],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "policy blocks opus: a closure-critic on opus is denied even with a usable ESCALATION line" block "$(agent closure-critic opus "$CCMARK")"
 case "$(agent closure-critic opus "$CCMARK" | bash "$HOOK" 2>/dev/null)" in
-    *"usable but cannot rescue it"*) ok "policy blocks opus: the deny says a usable ESCALATION line cannot rescue it" ;;
-    *) bad "policy blocks opus: the deny still blames a missing ESCALATION line" ;;
+    *"add a prompt line of its own"*) bad "policy blocks opus: the deny still tells the caller to add an ESCALATION line" ;;
+    *"usable but cannot rescue it"*) ok "policy blocks opus: the deny says a usable ESCALATION line cannot rescue it, with no add-a-line advice" ;;
+    *) bad "policy blocks opus: the deny does not say a usable ESCALATION line cannot rescue it" ;;
 esac
 polset '{"blocked_model_patterns":[],"min_reason_chars":10,"placeholder_reasons":[]}'
 check "policy blocks nothing: a closure-critic on opus with a usable ESCALATION line is allowed" allow "$(agent closure-critic opus "$CCMARK")"
