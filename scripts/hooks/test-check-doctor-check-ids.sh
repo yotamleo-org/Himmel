@@ -40,7 +40,7 @@ setup_repo() {
 HASH_CH='#'
 
 RUN_TAIL='
-'"${HASH_CH}"' --- run ------------------------------------------------------------------------
+echo "himmel-doctor fixture"
 if [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
 '
 

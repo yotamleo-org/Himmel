@@ -2,7 +2,7 @@
 # Tests for scripts/hooks/lib/shell-tokenize.sh and the drift
 # check that keeps its two inlined copies honest.
 #
-# The lib is NOT sourced by the hooks at runtime: its BEGIN…END block is
+# The lib is NOT sourced by the hooks at runtime: its code up to st_expand is
 # copied byte-for-byte into block-edit-live-settings.sh and
 # guard-pr-check-literal.sh (hook-integrity pins launched hooks, not the libs
 # they source). This suite fails when either copy drifts from the canonical

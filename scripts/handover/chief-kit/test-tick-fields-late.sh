@@ -221,7 +221,7 @@ not_contains 'with no versionless operator ticket the tick prints no INTAKE=' "$
 not_contains 'with no focus-chains.json the tick prints no chains=' "$(ic_tick)" ' chains='
 sed -e 's/^labels: \[\]/labels: ["operator-directed"]/' -e 's/904/905/g' "$OW/$KP-904.md" > "$PDI/$KP-905.md"
 sed -e 's/^statusCategory: "x"/statusCategory: "Done"/' -e 's/904/906/g' "$OW/$KP-904.md" > "$PDI/$KP-906.md"
-sed -e 's/^body$/statusCategory: "Done"/' -e 's/904/907/g' "$OW/$KP-904.md" > "$PDI/$KP-907.md"  # open ticket whose description quotes a Done line
+sed -e 's/^body$/statusCategory: "Done"/' -e 's/904/907/g' "$OW/$KP-904.md" > "$PDI/$KP-907.md"
 rm -rf "$W/ic-state"
 contains 'a versionless operator-directed ticket shows as INTAKE=<n> beside pool=' "$(ic_tick)" ' INTAKE=1 '
 ia_now="$(date +%s)"; ia_clock="$W/handover/inbox/N61.md.wait.intake"

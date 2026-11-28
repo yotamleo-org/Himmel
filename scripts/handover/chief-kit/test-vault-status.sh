@@ -48,10 +48,10 @@ check '--path prints the resolved vault' "$W/v" "$(TICK_VAULT_DIR="$W/v" bash "$
 
 mkvault p
 echo lag > "$W/p/lag.md"; git -C "$W/p" add lag.md
-GIT_COMMITTER_DATE="$(date -d '3 hours ago' +%s) +0000" git -C "$W/p" "${GA[@]}" commit -q -m lag   # gnu-ok
+GIT_COMMITTER_DATE="$(date -d '3 hours ago' +%s) +0000" git -C "$W/p" "${GA[@]}" commit -q -m lag   # gnu-ok: Linux-only suite
 check 'a local commit unpushed past the threshold reads PUSH-LAG:<age>' 'PUSH-LAG:3h' "$(vs p)"
 check 'the push-lag threshold is env-configurable' 'ok' "$(TICK_VAULT_PUSHLAG_MIN=600 TICK_VAULT_DIR="$W/p" bash "$VS")"
-echo s > "$W/p/s.md"; git -C "$W/p" add s.md; touch -d '40 minutes ago' "$W/p/s.md"  # gnu-ok
+echo s > "$W/p/s.md"; git -C "$W/p" add s.md; touch -d '40 minutes ago' "$W/p/s.md"  # gnu-ok: Linux-only suite
 check 'STALL wins over PUSH-LAG' 'STALL:40m,1' "$(vs p)"
 
 check 'TICK_VAULT_DIR=none reads skip' 'skip' "$(TICK_VAULT_DIR=none bash "$VS")"
@@ -89,17 +89,17 @@ fi
 
 mkvault q
 echo u > "$W/q/ünï.md"; git -C "$W/q" "${GA[@]}" add 'ünï.md'; git -C "$W/q" "${GA[@]}" commit -q -m u; git -C "$W/q" push -q 2>/dev/null
-echo v2 >> "$W/q/ünï.md"; touch -d '50 minutes ago' "$W/q/ünï.md"  # gnu-ok
+echo v2 >> "$W/q/ünï.md"; touch -d '50 minutes ago' "$W/q/ünï.md"  # gnu-ok: Linux-only suite
 check 'a non-ASCII dirty path is counted, not skipped' 'STALL:50m,1' "$(vs q)"
-git -C "$W/q" checkout -q -- 'ünï.md' 2>/dev/null; git -C "$W/q" rm -q --cached 'ünï.md'; rm -f "$W/q/ünï.md"; touch -d '50 minutes ago' "$W/q/.git/index"  # gnu-ok
+git -C "$W/q" checkout -q -- 'ünï.md' 2>/dev/null; git -C "$W/q" rm -q --cached 'ünï.md'; rm -f "$W/q/ünï.md"; touch -d '50 minutes ago' "$W/q/.git/index"  # gnu-ok: Linux-only suite
 check 'a deleted staged path still reads STALL via the index mtime' 'STALL:50m,1' "$(vs q)"
 check 'a leading-zero threshold is read as decimal' 'STALL:50m,1' "$(TICK_VAULT_STALL_MIN=08 TICK_VAULT_DIR="$W/q" bash "$VS")"
 mkvault r
-tabf="$(printf 'a\tb.md')"; echo t > "$W/r/$tabf"; git -C "$W/r" "${GA[@]}" add -- "$tabf"; git -C "$W/r" "${GA[@]}" commit -q -m t; echo t2 >> "$W/r/$tabf"; touch -d '50 minutes ago' "$W/r/$tabf"  # gnu-ok
+tabf="$(printf 'a\tb.md')"; echo t > "$W/r/$tabf"; git -C "$W/r" "${GA[@]}" add -- "$tabf"; git -C "$W/r" "${GA[@]}" commit -q -m t; echo t2 >> "$W/r/$tabf"; touch -d '50 minutes ago' "$W/r/$tabf"  # gnu-ok: Linux-only suite
 check 'a tab in a path is counted with its real mtime' 'STALL:50m,1' "$(vs r)"
 
 mkvault s
-echo s > "$W/s/s.md"; git -C "$W/s" add s.md; touch -d '50 minutes ago' "$W/s/s.md"  # gnu-ok
+echo s > "$W/s/s.md"; git -C "$W/s" add s.md; touch -d '50 minutes ago' "$W/s/s.md"  # gnu-ok: Linux-only suite
 check 'no recorded reason keeps the two-field STALL token' 'STALL:50m,1' "$(vs s)"
 printf 'fake-gitleaks:handovers/n/leak-note.md\n' > "$W/s/.git/vault-autosync-reason"
 check 'a recorded reason is the third field' 'STALL:50m,1,fake-gitleaks:handovers/n/leak-note.md' "$(vs s)"

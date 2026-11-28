@@ -49,19 +49,19 @@ mk() {
 }
 
 OLD="2026-10-19T15:00:00.000+0000"
-mk $KP-9001 "In Progress" "$OLD" v1.1.3                 # orphan
-mk $KP-9002 "In Progress" "$OLD" v1.1.3                 # owned by a worker
-mk $KP-9003 "In Review"   "$OLD" v1.1.3                 # owned by an open PR
-mk $KP-9004 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206'          # blocker PR open
-mk $KP-9005 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY PR 3207'       # blocker PR merged
-mk $KP-9006 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY '"$KP"'-9010'  # blocker ticket open
-mk $KP-9007 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY '"$KP"'-9011'  # blocker ticket Done
-mk $KP-9008 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206' 'plain follow-up'  # latest comment has no disposition
-mk $KP-9009 "In Progress" "2026-10-19T19:50:00.000+0000" v1.1.3   # 10 min old: under threshold
+mk $KP-9001 "In Progress" "$OLD" v1.1.3
+mk $KP-9002 "In Progress" "$OLD" v1.1.3
+mk $KP-9003 "In Review"   "$OLD" v1.1.3
+mk $KP-9004 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206'
+mk $KP-9005 "IN CI"       "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY PR 3207'
+mk $KP-9006 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY '"$KP"'-9010'
+mk $KP-9007 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY '"$KP"'-9011'
+mk $KP-9008 "In Progress" "$OLD" v1.1.3 'DISPOSITION (2026-10-19): BLOCKED-BY 3206' 'plain follow-up'
+mk $KP-9009 "In Progress" "2026-10-19T19:50:00.000+0000" v1.1.3
 mk $KP-9010 "In Progress" "2026-10-19T19:55:00.000+0000" v1.1.3
 mk $KP-9011 "Done"        "$OLD" v1.1.3
 mk $KP-9012 "To Do"       "$OLD" v1.1.3
-mk $KP-9013 "In Progress" "2026-10-17T20:00:00.000+0000" v1.1.4   # orphan, other version, 2d old
+mk $KP-9013 "In Progress" "2026-10-17T20:00:00.000+0000" v1.1.4
 
 cat > "$WORK/bin/gh" <<'STUB'
 #!/usr/bin/env bash

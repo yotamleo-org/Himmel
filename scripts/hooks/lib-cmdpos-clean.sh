@@ -14,7 +14,7 @@
 # beside it, its rc piped away) has nothing to judge in such a command, so a
 # mention in a commit message, grep, sed -n or quoted heredoc body is not one.
 #
-# The block between the markers is guard-pr-check-literal.sh's own code, byte
+# The definitions from TARGETS through cmdpos_clean are guard-pr-check-literal.sh's own code, byte
 # for byte: that hook is self-contained and integrity-pinned, so it keeps its
 # copy and sources nothing, and test-cmdpos-clean.sh fails when a definition
 # here drifts from its same-named one there. Edit there first, then copy.
@@ -29,7 +29,6 @@ if [ "$(type -t st_tokenize)" != function ]; then
     { [ -r "$_cp_dir/lib/shell-tokenize.sh" ] && . "$_cp_dir/lib/shell-tokenize.sh"; } 2>/dev/null || return 1
 fi
 
-# >>> BEGIN cmdpos (verbatim from guard-pr-check-literal.sh) >>>
 TARGETS='clear-review-marker.sh cr-scores.sh
 doc-freshness-advisory.sh docs-audit-panel.sh impacted-suites.sh known-findings.sh
 ledger-append.sh orphan-check.sh panel-first-pass.sh pr-check-context.sh
@@ -359,7 +358,6 @@ cmdpos_clean() {
     case "$raw" in *HIMMEL_REPO*) return 1 ;; esac
     return 0
 }
-# <<< END cmdpos <<<
 
 CP_GITRO=' status log diff show grep ls-files ls-tree rev-parse rev-list blame
 cat-file describe shortlog merge-base name-rev for-each-ref show-ref diff-tree

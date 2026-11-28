@@ -42,7 +42,7 @@
 #
 # Fail-closed. A silently-shadowed check is exactly the invisible failure
 # this gate exists to catch, so an infrastructure error here (an unreadable
-# staged blob, a missing "# --- run" anchor) refuses the commit rather than
+# staged blob, a missing run-banner anchor) refuses the commit rather than
 # waving it through. Single-run bypass: DOCTOR_CHECK_IDS_OK=1.
 #
 # Exit codes: 0 = clean, 1 = collision, drift, or a read/structure failure.
@@ -81,9 +81,9 @@ fi
 
 def_ids="$(printf '%s\n' "$def_names" | sed -E 's/^check_c([0-9]+).*/\1/')"
 
-run_marker_line="$(printf '%s\n' "$content" | grep -n '^# --- run' | head -1 | cut -d: -f1)"
+run_marker_line="$(printf '%s\n' "$content" | grep -n '^echo "himmel-doctor ' | head -1 | cut -d: -f1)"
 if [ -z "$run_marker_line" ]; then
-    echo "FAIL: check-doctor-check-ids: no '# --- run' marker found in $TARGET -- cannot locate the call list" >&2
+    echo "FAIL: check-doctor-check-ids: no run-banner echo found in $TARGET -- cannot locate the call list" >&2
     exit 1
 fi
 run_section="$(printf '%s\n' "$content" | tail -n "+$run_marker_line")"
@@ -92,7 +92,7 @@ run_section_nocomment="$(printf '%s\n' "$run_section" | grep -vE '^[[:space:]]*#
 
 call_names="$(printf '%s\n' "$run_section_nocomment" | grep -oE 'check_c[0-9]+[A-Za-z0-9_]*')"
 if [ -z "$call_names" ]; then
-    echo "FAIL: check-doctor-check-ids: no check_cNN calls found after the '# --- run' marker in $TARGET" >&2
+    echo "FAIL: check-doctor-check-ids: no check_cNN calls found after the run-banner echo in $TARGET" >&2
     exit 1
 fi
 

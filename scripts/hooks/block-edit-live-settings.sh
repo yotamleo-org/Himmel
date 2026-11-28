@@ -124,35 +124,6 @@ if ! { [ -r "$SCRIPT_DIR/../lib/py-armor.sh" ] && . "$SCRIPT_DIR/../lib/py-armor
     exit 2
 fi
 
-# >>> BEGIN shell-tokenize (canonical: scripts/hooks/lib/shell-tokenize.sh) >>>
-# st_tokenize CMD — split CMD into words and segments the way bash reads it,
-# expanding nothing. Returns 0 (ST_OK=1) on success, 1 (ST_OK=0) on anything
-# it does not model — an unterminated quote, an unmatched `)`, `;;`, a
-# backtick inside double quotes inside backticks, a `${…}` beyond a bare
-# name, a redirect with no target, more than 8 KiB — and the caller then
-# falls back to its older, stricter text scan. The cap bounds the hooks'
-# worst case well inside run-hook-with-bash.js's 15 s member timeout (J1242):
-# every loop here and in the callers is linear and fork-free, so an 8 KiB
-# command tokenizes in a fraction of a second.
-#   ST_N        number of words
-#   ST_W[i]     word i with quotes and escapes removed (a $'…' body
-#               decoded), nothing expanded
-#   ST_Q[i]     1 when any byte of word i was quoted or escaped
-#   ST_X[i]     1 when word i carries a live `$` (unquoted, or inside "…")
-#   ST_G[i]     1 when word i carries an unquoted * ? [ or { (a glob or
-#               brace expansion, which can become any word — even `-i`)
-#   ST_A[i]     1 when word i is assignment-shaped (an unquoted NAME=)
-#   ST_S[i]     segment index of word i
-#   ST_RO[i]    the redirect operator word i is the target of (`>`, `2>&`,
-#               `<<`, …), empty for an ordinary word
-#   ST_NSEG     number of segments
-#   ST_SEP[s]   operator ending segment s: ; & && | || |& nl ( ) $( ` <( >(
-#               or empty for the last one. A substitution's inner command is
-#               a segment of its own.
-#   ST_SUBST ST_HEREDOC ST_ANSIC ST_COMMENT — 1 when the command carries a
-#               live command/process substitution (including inside "…" and
-#               any live $ in an unquoted heredoc body), a heredoc, a $'…'
-#               word, a comment.
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
 st_tokenize() {
     local LC_ALL=C
@@ -583,7 +554,6 @@ _st_sed_script() {
     have=1
     scripts="$scripts $1"
 }
-# <<< END shell-tokenize <<<
 
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-edit-live-settings: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2

@@ -238,15 +238,15 @@ printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$tmp/cg-mirror/.cursor.json"
 cg_ticket() {
     printf -- '---\nkey: "%s"\nstatus: "To Do"\ntype: "%s"\npriority: "%s"\nlabels: []\n---\n# %s: t\n' "$1" "$2" "$3" "$1" > "$tmp/cg-mirror/$1.md"
 }
-cg_ticket $KP-9411 Task Medium   # core Writes, no spec
-cg_ticket $KP-9412 Task Medium   # core Writes, no spec (second key of a pair)
-cg_ticket $KP-9413 Task Medium   # core Writes, signed
-cg_ticket $KP-9414 Bug Medium    # a Bug: core-check answers BYPASS
+cg_ticket $KP-9411 Task Medium
+cg_ticket $KP-9412 Task Medium
+cg_ticket $KP-9413 Task Medium
+cg_ticket $KP-9414 Bug Medium
 cg_ticket $KP-9640 Task Medium
-printf -- '---\nkey: "'"$KP"'-9415"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9415: t\n' > "$tmp/cg-mirror/$KP-9415.md"   # core by its label
-printf -- '---\nkey: "'"$KP"'-9416"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# '"$KP"'-9416: t\n\nEdit scripts/handover/chief-kit/go.sh to change the GO path.\n' > "$tmp/cg-mirror/$KP-9416.md"   # core by the path its own body names
-cg_ticket $KP-9417 Task Medium   # names no path
-printf -- '---\nkey: "'"$KP"'-9418"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9418: t\n\nWrite the design in docs/x.md only.\n' > "$tmp/cg-mirror/$KP-9418.md"   # core by label, its body names only a docs path
+printf -- '---\nkey: "'"$KP"'-9415"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9415: t\n' > "$tmp/cg-mirror/$KP-9415.md"
+printf -- '---\nkey: "'"$KP"'-9416"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# '"$KP"'-9416: t\n\nEdit scripts/handover/chief-kit/go.sh to change the GO path.\n' > "$tmp/cg-mirror/$KP-9416.md"
+cg_ticket $KP-9417 Task Medium
+printf -- '---\nkey: "'"$KP"'-9418"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: ["core"]\n---\n# '"$KP"'-9418: t\n\nWrite the design in docs/x.md only.\n' > "$tmp/cg-mirror/$KP-9418.md"
 printf '/state/specs/spec.md O-R1-9413\n' > "$tmp/cg-signed/$KP-9413"
 cat > "$tmp/cg-stub/index.js" <<'STUBEOF'
 const fs = require('fs');
