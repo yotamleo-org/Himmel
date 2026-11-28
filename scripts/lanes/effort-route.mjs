@@ -1,7 +1,5 @@
 // scripts/lanes/effort-route.mjs
 // Turns an effort-assess record into an ADVISORY WORKER_SESSION_EFFORT recommendation.
-// It never names a tier or model: raise effort before tier, and Opus/Fable still pass
-// headed-arm-worker.sh's Tier gate.
 //
 //   node effort-route.mjs record.json
 import { readFileSync } from 'node:fs';
