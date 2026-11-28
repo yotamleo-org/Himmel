@@ -777,12 +777,14 @@ import json, sys
 p = sys.argv[1]
 good = json.loads(open(p).readline())
 def v(n, f):
-    r = json.loads(json.dumps(good)); r["decision"] = "tg-%d" % n; r["id"] = "O-v1.1.3-%04d" % n; f(r); return r
+    r = json.loads(json.dumps(good)); r["decision"] = "tg-%d" % n; r["go"]["update"] = n; r["id"] = "O-v1.1.3-%04d" % n; f(r); return r
 rows = [v(557, lambda r: r.pop("mac")),
         v(558, lambda r: r["go"].pop("request_sha256")),
         v(559, lambda r: r["go"].__setitem__("answer", "ship it to main now")),
         v(560, lambda r: r.__setitem__("op", "add")),
-        v(561, lambda r: r["go"].__setitem__("update", None))]
+        v(561, lambda r: r["go"].__setitem__("update", 561.0)),
+        v(562, lambda r: r["go"].__setitem__("request_sha256", int("1" * 64))),
+        v(563, lambda r: r.__setitem__("mac", int("2" * 64)))]
 with open(p, "a") as f:
     for r in rows:
         f.write(json.dumps(r) + "\n")

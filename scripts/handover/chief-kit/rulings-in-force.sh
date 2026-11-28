@@ -805,8 +805,8 @@ if verb == "find":
                     if (o.get("kind") == "decision" and re.fullmatch(r"tg-[0-9]+", str(o.get("decision", ""))) and o.get("keys") == [dticket]
                             and o.get("op") == "remove" and type(g) is dict and set(g) == TG_GO and g["answer"] == "move-out"
                             and type(g["update"]) is int and o["decision"] == "tg-%d" % g["update"] and type(g["message_id"]) is int
-                            and all(type(g[f]) is str and g[f] for f in ("ts", "asked", "code")) and re.fullmatch(r"[0-9a-f]{64}", str(g["request_sha256"]))
-                            and all(re.fullmatch(r"[0-9a-f]{64}", str(o.get(f, ""))) for f in ("mac", "prev"))):
+                            and all(type(g[f]) is str and g[f] for f in ("ts", "asked", "code"))
+                            and all(type(x) is str and re.fullmatch(r"[0-9a-f]{64}", x) for x in (g["request_sha256"], o.get("mac"), o.get("prev")))):
                         hits.append((o["ts"][:10], "%s %s GO %s %s (%s %s)" % (o["decision"], o["ts"][:10], o["go"]["answer"], o["from_v"], os.path.relpath(op, bucket), o["id"])))
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
