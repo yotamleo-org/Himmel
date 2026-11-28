@@ -17,9 +17,9 @@
 #   the base's version of the file (a change to comment-count.awk recounts the tree, so
 #   for a file that change does not touch the changed classifier takes that count)
 # A base without a baseline has no rows to compare: the first baseline is taken as it is.
-# The classifier is comment-count.awk; the paths left out are the whole-file rows of
-# ticket-ref-allow.tsv (fixtures, archives, generated and vendored trees), read through
-# ticket-refs.awk.
+# The classifier is comment-count.awk; the paths left out are the whole-file rows and the
+# `vendor` rows of ticket-ref-allow.tsv (fixtures, archives, generated trees and verbatim
+# upstream copies), read through ticket-refs.awk.
 #
 # Usage:
 #   check-new-comments.sh --staged                       # the index against HEAD (pre-commit)
@@ -108,7 +108,7 @@ trap 'rm -rf "$W"' EXIT
 judged() {
     grep -E "$CODE_RE" "$1" > "$W/code"
     [ $? -le 1 ] || die "grep failed"
-    awk -f "$exempt_awk" -v allow="$rules" -v mode=exempt "$W/code" > "$W/exempt" || die "the rule list did not load"
+    awk -f "$exempt_awk" -v allow="$rules" -v mode=comment-exempt "$W/code" > "$W/exempt" || die "the rule list did not load"
     awk 'FILENAME == ARGV[1] { x[$0] = 1; next } !($0 in x)' "$W/exempt" "$W/code" > "$2" || die "awk failed"
 }
 

@@ -2,16 +2,20 @@
 # (scripts/lint/check-history-comments.sh, modes diff and count) and the hand-run
 # whole-tree check (scripts/one-shot/check-ticket-refs.sh, mode tree).
 #
-#   awk -f ticket-refs.awk -v allow=<rule list> -v mode=diff|count|tree|exempt [-v binlist=<file>] <input>
+#   awk -f ticket-refs.awk -v allow=<rule list> -v mode=diff|count|tree|exempt|comment-exempt [-v binlist=<file>] <input>
 #
 # diff / count  input is a unified diff (-U0); only added lines are judged.
 # tree          input is `git grep -n` output, path:line:text.
 # exempt        input is one path per line; prints those under a whole-file row
 #               (scripts/one-shot/no-markers.sh and harvest-ceilings.py verify).
+# comment-exempt  like exempt, and also the paths under a `vendor` row: the files the
+#               new-comment gate (check-new-comments.sh) leaves out.
 # allow         scripts/lint/ticket-ref-allow.tsv: kind, path-regex, line-regex, reason.
 #               The `key` row owns the ticket-key pattern and the `test` row the test-file
-#               path pattern (check-added-unwired.sh reads it too); every other row
-#               exempts the lines it matches. Nothing in this file names a project key.
+#               path pattern (check-added-unwired.sh reads it too); a `vendor` row names a
+#               verbatim upstream tree whose comments the new-comment gate does not judge
+#               and whose lines stay under the key refusal; every other row exempts the
+#               lines it matches. Nothing in this file names a project key.
 # binlist       paths (one per line) whose index blob is binary; their lines are skipped.
 #
 # Exit: 0 clean, 1 findings (diff, tree), 2 cannot evaluate (rule list unreadable).
@@ -49,6 +53,11 @@ function is_test(p) {
 function whole_file_row(p,   i) {
     for (i = 1; i <= nrow; i++)
         if (rl[i] == "" && p ~ rp[i]) return 1
+    return 0
+}
+function vendored(p,   i) {
+    for (i = 1; i <= nvendor; i++)
+        if (p ~ vendorp[i]) return 1
     return 0
 }
 function row_covers(p, t,   i) {
@@ -189,6 +198,10 @@ BEGIN {
             if (f[2] == "") fatal("the rule list's test row has an empty path pattern")
             testre = f[2]; continue
         }
+        if (f[1] == "vendor") {
+            if (f[2] == "") fatal("malformed rule row: " line)
+            nvendor++; vendorp[nvendor] = f[2]; continue
+        }
         if (f[1] !~ /^K[1-7]$/ || f[2] == "") fatal("malformed rule row: " line)
         nrow++; rp[nrow] = f[2]; rl[nrow] = f[3]
     }
@@ -200,11 +213,16 @@ BEGIN {
         while ((getline bp < binlist) > 0) bin[bp] = 1
         close(binlist)
     }
-    if (mode != "diff" && mode != "count" && mode != "tree" && mode != "exempt") fatal("mode must be diff, count, tree or exempt")
+    if (mode != "diff" && mode != "count" && mode != "tree" && mode != "exempt" && mode != "comment-exempt") fatal("mode must be diff, count, tree, exempt or comment-exempt")
 }
 
 mode == "exempt" {
     if ($0 != "" && whole_file_row($0)) print
+    next
+}
+
+mode == "comment-exempt" {
+    if ($0 != "" && (whole_file_row($0) || vendored($0))) print
     next
 }
 
