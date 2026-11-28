@@ -701,6 +701,127 @@ for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "ticket
     same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"
 done
 
+P="$W/dispose"; PD="$P/specs/decisions"; SR="$W/stubrepo"; PM="$W/mirror-p"; mkdir -p "$PD" "$SR/scripts/jira/dist" "$PM" "$P/release/v1.1.3"
+pr() { RULINGS_IN_FORCE_TODAY=2026-11-28 HIMMEL_REPO="$SR" STUB_LOG="$W/stub.log" bash "$SUT" "$@"; }
+cat > "$SR/scripts/jira/dist/index.js" <<'EOF'
+const fs = require("fs");
+const args = process.argv.slice(2);
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.STUB_SLEEP || 0) * 1000);
+const body = args[2] === "--comment-file" ? fs.readFileSync(args[3], "utf8") : "";
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify({ args: args.slice(0, 3), project: process.env.JIRA_PROJECT_KEY, body }) + "\n");
+process.exit(Number(process.env.STUB_RC || 0));
+EOF
+printf 'Decision 1300: a placement on %s-9001 and %s-9002.\n' "$kk" "$kk" > "$PD/verbatim-decision-1300-x.txt"
+pr record --bucket "$P" --id 1300 --status in-force --date 2026-11-20 --line 'a two-ticket placement' --path specs/decisions/verbatim-decision-1300-x.txt --kind disposition --tickets "${kk}-9001,${kk}-9002" >/dev/null 2>&1
+printf 'Question: %s-11657 decision 1\nAsked: 2026-11-28T17:23:54Z by HIMMEL-nextleg-2026-11-28FJ-recovery-chief\nAsk: Sign the row 4b placement?\nOption: yes = go ahead\nOption: no = do not\n' "$kk" > "$PD/verbatim-disposition-${kk}-11657-2026-11-28-FJ.txt"
+printf 'Question: %s-11658 decision 2\nAsked: 2026-11-28T17:23:54Z\nAsk: Sign it?\nOption: yes = go ahead\nOption: no = do not\n\nyes\n' "$kk" > "$PD/verbatim-disposition-${kk}-11658-2026-11-28-FJ.txt"
+psum() { (cd "$PD" && for f in verbatim-decision-1300-x.txt "verbatim-disposition-${kk}-11657-2026-11-28-FJ.txt" "verbatim-disposition-${kk}-11658-2026-11-28-FJ.txt"; do cksum "$f"; done); }
+ps0="$(psum)"
+printf 'yes, place it in v1.1.3\n' > "$W/words.txt"
+n0="$(pr next-id --bucket "$P" 2>/dev/null)"
+ref1="$(pr dispose new --bucket "$P" --key "${kk}-9001" --label FJ --words-file "$W/words.txt" 2>&1)"
+same "dispose new: picks today's date and the label, and prints the ref" "$ref1" "${kk}-9001-2026-11-28-FJ"
+same "dispose new: the file opens with a line naming its one ticket, then the words byte for byte under Verbatim:" \
+    "$(head -n 3 "$PD/verbatim-disposition-$ref1.txt" | tr '\n' '|')/$(tail -n +4 "$PD/verbatim-disposition-$ref1.txt" | cmp -s - "$W/words.txt" && echo same)" \
+    "Disposition $ref1: operator, 2026-11-28, on ${kk}-9001.||Verbatim:|/same"
+same "dispose new: a second disposition the same day under the same label takes -2" "$(pr dispose new --bucket "$P" --key "${kk}-9001" --label FJ --words-file "$W/words.txt" 2>&1)" "$ref1-2"
+same "dispose: records the ref and posts once" "$(pr dispose --bucket "$P" --ref "$ref1" --line 'place it in v1.1.3' 2>&1; echo "rc=$?")" "disposed: $ref1, posted on ${kk}-9001
+rc=0"
+same "next-id: dispose new and dispose take no number: n then n+1" "$n0/$(pr next-id --bucket "$P" 2>/dev/null)" "1301/1302"
+same "dispose: the post is one comment on the ref's ticket with the line and the verbatim path" \
+    "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), " ".join(r[0]["args"]), r[0]["project"], r[0]["body"].strip())' "$W/stub.log")" \
+    "1 comment ${kk}-9001 --comment-file $kk Operator disposition 2026-11-28 FJ: place it in v1.1.3
+Verbatim: specs/decisions/verbatim-disposition-$ref1.txt"
+same "dispose: the store holds the row, then its posted row" \
+    "$(python3 -I -c 'import json,sys; print(" ".join(sorted(k for l in open(sys.argv[1]) for k in json.loads(l))))' "$PD/dispositions.jsonl")" "line path posted ref ref"
+printf 'Something else entirely.\n%s-9003 named only later.\n' "$kk" > "$PD/verbatim-disposition-${kk}-9003-2026-11-28-FJ.txt"
+dsp() { pr dispose --bucket "$P" "$@" >/dev/null 2>&1; echo $?; }
+same "dispose: refuses a repeated ref, a first line not naming the key, a ref with no file and a number" \
+    "$(dsp --ref "$ref1" --line x)/$(dsp --ref "${kk}-9003-2026-11-28-FJ" --line x)/$(dsp --ref "${kk}-9009-2026-11-28-FJ" --line x)/$(dsp --ref 1374 --line x)" "1/1/1/1"
+ref3="$(pr dispose new --bucket "$P" --key "${kk}-9004" --label FJ --words-file "$W/words.txt" 2>/dev/null)"
+( pr dispose --bucket "$P" --ref "$ref3" --line 'race one' > "$W/race-a" 2>&1; echo "rc=$?" >> "$W/race-a" ) &
+( pr dispose --bucket "$P" --ref "$ref3" --line 'race two' > "$W/race-b" 2>&1; echo "rc=$?" >> "$W/race-b" ) &
+wait
+same "dispose: two concurrent calls on one ref record it once" \
+    "$(grep -c "\"ref\": \"$ref3\", \"line\"" "$PD/dispositions.jsonl")/$(cat "$W/race-a" "$W/race-b" | grep -c '^rc=0$')" "1/1"
+refA="$(pr dispose new --bucket "$P" --key "${kk}-9005" --label FJ --words-file "$W/words.txt" 2>/dev/null)"
+refB="$(pr dispose new --bucket "$P" --key "${kk}-9006" --label FJ --words-file "$W/words.txt" 2>/dev/null)"
+( STUB_SLEEP=4 pr dispose --bucket "$P" --ref "$refA" --line 'slow post' >/dev/null 2>&1 ) &
+slow=$!
+sleep 1
+pr next-id --bucket "$P" >/dev/null 2>&1
+pr dispose --bucket "$P" --ref "$refB" --line 'quick post' >/dev/null 2>&1
+same "dispose: posts after releasing the lock: next-id and another dispose finish while a slow post is in flight" \
+    "$(kill -0 "$slow" 2>/dev/null && echo in-flight)/$(grep -c "\"ref\": \"$refB\", \"posted\"" "$PD/dispositions.jsonl")" "in-flight/1"
+wait "$slow"
+refC="$(pr dispose new --bucket "$P" --key "${kk}-9007" --label FJ --words-file "$W/words.txt" 2>/dev/null)"
+same "dispose: a failed post keeps the row, exits 6 and names dispose --repost" \
+    "$(STUB_RC=1 pr dispose --bucket "$P" --ref "$refC" --line 'post fails' 2>"$W/fail.err" >/dev/null; echo "rc=$?")/$(grep -c "dispose --repost $refC" "$W/fail.err")/$(grep -c "\"ref\": \"$refC\", \"line\"" "$PD/dispositions.jsonl")" "rc=6/1/1"
+same "report: an unposted row is UNPOSTED" "$(pr report --bucket "$P" | grep '^UNPOSTED')" "UNPOSTED $refC"
+nlog="$(wc -l < "$W/stub.log" | tr -d ' ')"
+same "dispose --repost: posts once, then refuses a ref already posted" \
+    "$(dsp --repost "$refC")/$(( $(wc -l < "$W/stub.log" | tr -d ' ') - nlog ))/$(dsp --repost "$refC")/$(pr report --bucket "$P" | grep -c '^UNPOSTED')" "0/1/1/0"
+same "report: UNDISPOSED for a disposition file with no store row; none for an unanswered Question file" \
+    "$(pr report --bucket "$P" | grep '^UNDISPOSED' | LC_ALL=C sort)" "UNDISPOSED ${kk}-11658-2026-11-28-FJ
+UNDISPOSED $ref1-2
+UNDISPOSED ${kk}-9003-2026-11-28-FJ"
+same "dispose new and dispose: every existing decision and disposition file is byte-identical" "$(psum)" "$ps0"
+printf '%s\n' "{\"kind\":\"decision\",\"decision\":\"tg-555\",\"keys\":[\"${kk}-9001\"],\"op\":\"remove\",\"from_v\":\"v1.1.3\",\"to_v\":null,\"verbatim\":\"go\",\"go\":{\"answer\":\"move-out\",\"update\":555,\"message_id\":77,\"ts\":\"2026-11-25T10:00:00.000Z\",\"asked\":\"2026-11-25T09:58:00.000Z\",\"code\":\"k4\",\"request_sha256\":\"$(printf '%064d' 0)\"},\"id\":\"O-v1.1.3-0300\",\"ts\":\"2026-11-25T10:00:01.000Z\",\"prev\":\"$(printf '%064d' 1)\",\"mac\":\"$(printf '%064d' 2)\"}" > "$P/release/v1.1.3/operator.jsonl"
+same "find --ticket: both stores' dispositions and a tg- GO answer, newest first" "$(pr find --bucket "$P" --ticket "${kk}-9001")" \
+    "$ref1 2026-11-28 in-force place it in v1.1.3 (verbatim specs/decisions/verbatim-disposition-$ref1.txt)
+tg-555 2026-11-25 GO move-out v1.1.3 (release/v1.1.3/operator.jsonl O-v1.1.3-0300)
+1300 2026-11-20 in-force a two-ticket placement (verbatim specs/decisions/verbatim-decision-1300-x.txt)"
+printf '%s\n' "{\"kind\":\"decision\",\"decision\":\"tg-556\",\"keys\":\"${kk}-90010\",\"op\":\"remove\",\"from_v\":\"v1.1.3\",\"go\":{\"answer\":\"move-out\"},\"id\":\"O-v1.1.3-0301\",\"ts\":\"2026-11-26T10:00:01.000Z\"}" >> "$P/release/v1.1.3/operator.jsonl"
+python3 -I -c '
+import json, sys
+p = sys.argv[1]
+good = json.loads(open(p).readline())
+def v(n, f):
+    r = json.loads(json.dumps(good)); r["decision"] = "tg-%d" % n; r["go"]["update"] = n; r["id"] = "O-v1.1.3-%04d" % n; f(r); return r
+rows = [v(557, lambda r: r.pop("mac")),
+        v(558, lambda r: r["go"].pop("request_sha256")),
+        v(559, lambda r: r["go"].__setitem__("answer", "ship it to main now")),
+        v(560, lambda r: r.__setitem__("op", "add")),
+        v(561, lambda r: r["go"].__setitem__("update", 561.0)),
+        v(562, lambda r: r["go"].__setitem__("request_sha256", int("1" * 64))),
+        v(563, lambda r: r.__setitem__("mac", int("2" * 64)))]
+with open(p, "a") as f:
+    for r in rows:
+        f.write(json.dumps(r) + "\n")
+' "$P/release/v1.1.3/operator.jsonl"
+same "find --ticket: a tg- row with no mac, a partial go object, another answer, another op or a go field of the wrong type is not a GO" \
+    "$(pr find --bucket "$P" --ticket "${kk}-9001" | grep -oE '^tg-[0-9]+' | tr '\n' ' ')" "tg-555 "
+same "find --ticket: a tg- row whose keys is not a list is not read as holding the key" "$(pr find --bucket "$P" --ticket "${kk}-9001" | grep -c '^tg-556 ')" "0"
+same "find --ticket: a two-ticket numbered disposition shows under its other key too" "$(pr find --bucket "$P" --ticket "${kk}-9002" | cut -d ' ' -f 1)" "1300"
+same "find --ticket: a key with none prints no disposition recorded, exit 1" "$(pr find --bucket "$P" --ticket "${kk}-9999"; echo "rc=$?")" "${kk}-9999: no disposition recorded
+rc=1"
+sed "s/${kk}-10780/${kk}-9001/g" "$CM/${kk}-10780.md" > "$PM/${kk}-9001.md"
+same "closed-keys: a store row's key reaches the file" "$(pr closed-keys --bucket "$P" --mirror "$PM" 2>&1)/$(grep -cx "${kk}-9001" "$PD/closed-keys.txt")" "closed-keys: 1 of 6 disposition keys Done, written to specs/decisions/closed-keys.txt/1"
+same "find --ticket: a store row whose ticket is closed reads as done; the two-ticket row stays" \
+    "$(pr find --bucket "$P" --ticket "${kk}-9001" | cut -d ' ' -f 1,3 | tr '\n' ' ')" "$ref1 done tg-555 GO 1300 in-force "
+printf '{"ref": "%s-9008-2026-11-28-FJ", "line": "a row with no file", "path": "specs/decisions/verbatim-disposition-%s-9008-2026-11-28-FJ.txt"}\n' "$kk" "$kk" >> "$PD/dispositions.jsonl"
+printf '{"ref": "%s", "line": "a second record of one ref", "path": "specs/decisions/verbatim-disposition-%s.txt"}\n' "$ref1" "$ref1" >> "$PD/dispositions.jsonl"
+same "find --ticket: a store row whose verbatim file is gone is not printed, and stderr names it" \
+    "$(pr find --bucket "$P" --ticket "${kk}-9008" 2>"$W/nofile.err"; echo "rc=$?")/$(cat "$W/nofile.err")" \
+    "${kk}-9008: no disposition recorded
+rc=1/NOFILE ${kk}-9008-2026-11-28-FJ specs/decisions/verbatim-disposition-${kk}-9008-2026-11-28-FJ.txt"
+same "report: a store row with no verbatim file is NOFILE, and a ref recorded twice is DUPLICATE" \
+    "$(pr report --bucket "$P" | grep -E '^(NOFILE|DUPLICATE) ')" "NOFILE ${kk}-9008-2026-11-28-FJ specs/decisions/verbatim-disposition-${kk}-9008-2026-11-28-FJ.txt
+DUPLICATE $ref1"
+PN="$W/dispose-noledger"; mkdir -p "$PN"
+rn="$(pr dispose new --bucket "$PN" --key "${kk}-9001" --label FJ --words-file "$W/words.txt" 2>/dev/null)"
+pr dispose --bucket "$PN" --ref "$rn" --line 'on a bucket with no ledger' >/dev/null 2>&1
+same "find --ticket and closed-keys: a bucket with dispositions and no numbered ledger" \
+    "$(pr find --bucket "$PN" --ticket "${kk}-9001" | cut -d ' ' -f 1,3)/$(pr closed-keys --bucket "$PN" --mirror "$PM" 2>&1)" \
+    "$rn in-force/closed-keys: 1 of 1 disposition keys Done, written to specs/decisions/closed-keys.txt"
+rk=0; rbad=""
+while IFS=$'\t' read -r tref tkind tkey; do
+    got="$(bash "$SUT" ref-key "$tref" 2>/dev/null)"; grc=$?
+    if [ "$tkind" = ref ]; then [ "$got/$grc" = "$tkey/0" ] || rbad="$rbad $tref"; else [ "$got/$grc" = "/1" ] || rbad="$rbad $tref"; fi
+    rk=$((rk + 1))
+done < "$HERE/fixtures/ruling-refs.tsv"
+same "ref-key: every line of the shared fixture list gives its key, and no key for a non-ref" "$rk/${rbad:-none}" "21/none"
+
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?
 same "render: an unreadable ledger row exits 3" "$rc" "3"
