@@ -89,8 +89,6 @@ def enroll(force):
     uri = f"otpauth://totp/himmel-config-restore:{os.uname().nodename}?secret={seed}&issuer=himmel"
     print(uri)
     sys.stdout.flush()
-    # The URI is ONE argument, never piped: a pipe encodes the trailing newline and
-    # the authenticator app rejects the code.
     if shutil.which("qrencode"):
         subprocess.run(["qrencode", "-t", "ansiutf8", uri], check=False)
     else:
@@ -126,16 +124,11 @@ def restore(bid, code, sender, chat):
 
     try:
         b = broker()
-        # Checked before a request opens: a refused sender must not hold the one
-        # pending slot and lock the operator out for the window.
         if int(sender) != b.operator_id or int(chat) != b.operator_id:
             ab.append_row(b.ledger, {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now())), "event": "request",
                                      "result": "not-operator", "kind": "config-restore", "backup": bid,
                                      "sender": int(sender), "chat": int(chat)}, b.owner)
             raise ab.Refused("not-operator")
-        # The request opens and is approved in this one call, from the operator's own
-        # typed message: no notice is sent that a look-alike could copy, so the nonce
-        # is passed straight back.
         rid, _, nonce = b.request("config-restore", f"restore {bid}", {"backup": bid},
                                   {"backup": bid, "session": f"telegram:{int(chat)}"})
         _, res = b.approve(rid, code, sender, chat, executor, nonce=nonce)

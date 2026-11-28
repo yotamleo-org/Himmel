@@ -75,21 +75,11 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
-# the printed hint single-quotes any path outside a plain charset
-# (a checkout under a spaced directory included), so the expectation is built the
-# same way instead of assuming an unquoted path.
 nodehint() {
   case "$1" in
     *[!A-Za-z0-9_@%+=:,./-]*) printf "node '%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
@@ -111,26 +101,11 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# run from a THROWAWAY directory, never the himmel checkout this
-# suite lives in. `install` resolves a project-scope target to $PWD, so a case
-# answering scope=project from the checkout root aimed the installer at the
-# repo itself -- which bin.js's himmel-clone guard now refuses outright. The cd
-# also closes the older hermeticity hole that same fact created: a non-dry-run
-# project install here spawned adopt.sh against the live checkout.
 derive_cwd="$work/suite-cwd"; mkdir -p "$derive_cwd"; cd "$derive_cwd"
 
-# a non-dry-run install (the stamped accept cases, e.g. caseM)
-# reaches applyHimmelctlPathShim(), whose default binDir is the operator's REAL
-# ~/.local/bin. Isolate binDir for the WHOLE
-# suite so no case touches the real bin dir. Mirrors test-wizard-update.sh /
-# test-wizard-uninstall.sh. winpath'd so node resolves it cleanly.
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
 
-# build_path <stub_dir> <present_tools...> -- <absent_tools...>
-# (Copied from the sibling suites: link the named present tools off the
-# CURRENT PATH into <stub_dir>, then echo a PATH with the stub prepended and
-# the named absent tools scrubbed.)
 build_path() {
   local _stub="$1"; shift
   local _present=() _absent=() _stage=0 _t
@@ -148,22 +123,12 @@ build_path() {
   printf '%s:%s' "$_stub" "$_scrubbed"
 }
 
-# write_cache <path> <role> <scope> <vault-mode> <vault-path> <handover-mode>
-#             <handover-path> <plugin-set>: a minimal valid Draft-A profile.
 write_cache() {
   cat > "$1" <<JSON
 {"role":"$2","tier":"standard","scope":"$3","vault":{"mode":"$4","path":"$5"},"handover":{"mode":"$6","path":"$7"},"pluginSet":"$8","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 }
 
-# build_fixture <dir>: a throwaway HIMMELCTL_REPO_ROOT target: no-op
-# adopt.sh/setup.sh/wire-luna-vault.sh/luna-upgrade-all.sh stubs
-# (each logs its argv to <dir>/*-calls.log) plus a real copy of
-# scripts/handover/set-handover-dir.sh (self-contained, no further sourcing,
-# so the T4.5 handover-write case exercises the actual production script
-# against a fixture path, not a reimplementation). The luna-upgrade-all.sh
-# stub also echoes a BACKUP line (mirrors cmd_apply's real output) so the T5b
-# "surface the BACKUP line" behavior is exercised without a real apply.
 build_fixture() {
   local _d="$1"
   mkdir -p "$_d/scripts/handover" "$_d/scripts/lib" "$_d/scripts/machine-setup"
@@ -201,14 +166,11 @@ STUB
   chmod +x "$_d/scripts/luna-upgrade-all.sh"
 }
 
-# stamp_vault <dir>: write a STAMPED .vault-template.json (the same signal
-# scripts/luna-upgrade-all.sh's classify_vault() treats as "luna-family").
 stamp_vault() {
   mkdir -p "$1"
   printf '{"template":"luna-second-brain"}' > "$1/.vault-template.json"
 }
 
-# ── Case A: flag-assertion guard, script-flag drift ───────────────────────
 adopt_help=$(bash "$repo_root/scripts/adopt.sh" --help 2>&1)
 setup_help=$(bash "$repo_root/scripts/setup.sh" --help 2>&1)
 for f in '--profile' '--scope' '--luna-target'; do
@@ -217,14 +179,9 @@ for f in '--profile' '--scope' '--luna-target'; do
 done
 grepq "$setup_help" 'Usage' \
   || fail "flag-assertion: setup.sh --help did not produce a usage line"
-# T5b: wire-luna-vault.sh takes 2 positional args (settings, vault). No
-# --help support, so its own usage line (printed on arg-count mismatch)
-# is the script-drift signal.
 wire_usage=$(bash "$repo_root/scripts/lib/wire-luna-vault.sh" 2>&1 || true)
 grepq "$wire_usage" -F 'vault-path' \
   || fail "flag-assertion: wire-luna-vault.sh's usage line no longer mentions vault-path (script-flag drift)"
-# T5b: luna-upgrade-all.sh apply --vault must still be its documented surface,
-# and --force-unstamped must never be something the wizard derives.
 lua_help=$(bash "$repo_root/scripts/luna-upgrade-all.sh" --help 2>&1)
 grepq "$lua_help" -F -- '--vault' \
   || fail "flag-assertion: luna-upgrade-all.sh --help is missing derivable flag '--vault' (script-flag drift)"
@@ -234,7 +191,6 @@ grep -q -- '--force-unstamped' "$wizard" \
   && fail "flag-assertion: bin.js must NEVER derive --force-unstamped for T5b (found the literal in source)"
 echo "ok: caseA flag-assertion guard -- adopt.sh/wire-luna-vault.sh/luna-upgrade-all.sh usage surfaces carry every flag the wizard can derive, and never --force-unstamped"
 
-# ── Case B: adopter + vault=none --dry-run -> core, no --luna-target ───────
 stubB="$work/caseB"; mkdir -p "$stubB"
 cB=$(build_path "$stubB" bash git jq python3 npm -- )
 hB="$work/hB"; mkdir -p "$hB"
@@ -252,12 +208,10 @@ grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope project$' \
   || fail "caseB: expected 'adopt.sh --profile core --scope project' (got: $out)"
 grepq "$out" -- '--luna-target' \
   && fail "caseB: vault=none must not derive --luna-target (got: $out)"
-# --dry-run now shells out to adopt.sh itself with --dry-run.
 grep -q -- '--profile core --scope project --dry-run' "$fixtureB/adopt-calls.log" \
   || fail "caseB: adopt.sh should have been called with --profile core --scope project --dry-run (got: $(cat "$fixtureB/adopt-calls.log" 2>&1))"
 echo "ok: caseB adopter + vault=none -> --profile core --scope project, no --luna-target"
 
-# ── Case C: adopter + vault=default-template -> all + --luna-target ────────
 stubC="$work/caseC"; mkdir -p "$stubC"
 cC=$(build_path "$stubC" bash git jq python3 npm -- )
 hC="$work/hC"; mkdir -p "$hC"
@@ -280,19 +234,14 @@ grepq "$out" -i 'luna-upgrade-all\.sh' \
   && fail "caseC: default-template must NOT call luna-upgrade-all.sh (got: $out)"
 grepq "$out" -i 'wire-luna-vault\.sh' \
   && fail "caseC: default-template must NOT call wire-luna-vault.sh (got: $out)"
-# --dry-run now shells out to adopt.sh itself with --dry-run.
 grep -q -- '--profile all --scope project --luna-target' "$fixtureC/adopt-calls.log" \
   || fail "caseC: adopt.sh should have been called with --profile all --scope project --luna-target ... (got: $(cat "$fixtureC/adopt-calls.log" 2>&1))"
 grep -q -- '--dry-run' "$fixtureC/adopt-calls.log" \
   || fail "caseC: adopt.sh should have been called with --dry-run (got: $(cat "$fixtureC/adopt-calls.log" 2>&1))"
-# deriveCommand must thread answers.handover.mode through to
-# adopt.sh so wire_handover_dir_luna's own gate agrees with the JS-side
-# no-op the SKIPPED summary already claims for handover.mode=inline.
 grep -q -- '--handover-mode inline' "$fixtureC/adopt-calls.log" \
   || fail "caseC: adopt.sh should have been called with --handover-mode inline (got: $(cat "$fixtureC/adopt-calls.log" 2>&1))"
 echo "ok: caseC adopter + vault=default-template -> --profile all --luna-target, no luna-upgrade-all/wire-luna-vault"
 
-# ── Case C2: vault=default-template + handover=external -> adopt.sh gets --handover-mode external ──
 stubC2="$work/caseC2"; mkdir -p "$stubC2"
 cC2=$(build_path "$stubC2" bash git jq python3 npm -- )
 hC2="$work/hC2"; mkdir -p "$hC2"
@@ -311,7 +260,6 @@ grep -q -- '--handover-mode external' "$fixtureC2/adopt-calls.log" \
   || fail "caseC2: adopt.sh should have been called with --handover-mode external (got: $(cat "$fixtureC2/adopt-calls.log" 2>&1))"
 echo "ok: caseC2 adopter + vault=default-template + handover=external -> adopt.sh gets --handover-mode external"
 
-# ── Case D: adopter + vault=existing, UNSTAMPED -> refuse, zero shell-outs ──
 stubD="$work/caseD"; mkdir -p "$stubD"
 cD=$(build_path "$stubD" bash git jq python3 npm -- )
 hD="$work/hD"; mkdir -p "$hD"
@@ -342,7 +290,6 @@ set -e
 [ "$rc2" -eq 0 ] || fail "caseD: vault=existing unstamped --dry-run should exit 0 (got rc=$rc2): $out2"
 echo "ok: caseD adopter + vault=existing UNSTAMPED -> deferral refusal, zero shell-outs, non-zero (non-dry-run)/0 (dry-run)"
 
-# ── Case L: adopter + vault=existing, STAMPED --dry-run -> exact 2-cmd plan ─
 stubL="$work/caseL"; mkdir -p "$stubL"
 cL=$(build_path "$stubL" bash git jq python3 npm -- )
 hL="$work/hL"; mkdir -p "$hL"
@@ -357,12 +304,6 @@ out=$(PATH="$cL" HOME="$hL" USERPROFILE="$(winpath "$hL")" HIMMELCTL_CACHE_DIR="
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseL: stamped dry-run should exit 0 (got rc=$rc): $out"
-# vault.mode=existing was a parallel re-implementation of the
-# main install path that never reached deriveCommand()/adopt.sh at all. The
-# derived plan carried ONLY the wire/apply pair. adopt.sh must now derive
-# exactly like every other vault mode (profile=core: existing never implies
-# default-template's --luna-target), with wire/apply layered on top as an
-# ADDITIONAL step, BEFORE either of them.
 grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user$' \
   || fail "caseL: expected a derived 'adopt.sh --profile core --scope user' line — vault.mode=existing must still run the core installer (got: $out)"
 grepq "$out" -E 'derived:.*wire-luna-vault\.sh' \
@@ -382,23 +323,16 @@ grepq "$out" -- '--force-unstamped' \
   && fail "caseL: --dry-run must NOT execute wire-luna-vault.sh (got: $(cat "$fixtureL/wire-luna-vault-calls.log"))"
 [ -f "$fixtureL/luna-upgrade-all-calls.log" ] \
   && fail "caseL: --dry-run must NOT execute luna-upgrade-all.sh (got: $(cat "$fixtureL/luna-upgrade-all-calls.log"))"
-# --dry-run now shells out to adopt.sh itself (with --dry-run
-# appended) so the plan reflects adopt.sh's own per-file preview, rather than
-# stopping at the "derived:" line above.
 [ -f "$fixtureL/adopt-calls.log" ] \
   || fail "caseL: --dry-run should invoke adopt.sh --dry-run (no adopt-calls.log; out: $out)"
 grep -q -- '--profile core --scope user --dry-run' "$fixtureL/adopt-calls.log" \
   || fail "caseL: adopt.sh should have been called with --profile core --scope user --dry-run (got: $(cat "$fixtureL/adopt-calls.log"))"
-# the epilogue must name the command that actually installs
-# himmel (adopt.sh), not luna-upgrade-all.sh's apply command, which only
-# upgrades the vault.
 grepq "$out" -E -- '— would run .*adopt\.sh --profile core --scope user' \
   || fail "caseL: epilogue must preview adopt.sh as the installer command (got: $out)"
 grepq "$out" -E -- '— would run .*luna-upgrade-all\.sh' \
   && fail "caseL: epilogue must NOT name luna-upgrade-all.sh as the installer command (got: $out)"
 echo "ok: caseL stamped existing-vault --dry-run -> adopt.sh derived first, then wire/apply as an additional step, no --force-unstamped, nothing executed, epilogue names adopt.sh"
 
-# ── Case M: stamped, interactive confirm accept -> wire runs, then apply ───
 stubM="$work/caseM"; mkdir -p "$stubM"
 cM=$(build_path "$stubM" bash git jq python3 npm -- )
 hM="$work/hM"; mkdir -p "$hM"
@@ -413,9 +347,6 @@ out=$(PATH="$cM" HOME="$hM" USERPROFILE="$(winpath "$hM")" HIMMELCTL_CACHE_DIR="
       <<<"" 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseM: stamped accept should exit 0 (got rc=$rc): $out"
-# adopt.sh must actually run for vault.mode=existing (the bug:
-# it was structurally unreachable: this branch returned before
-# deriveCommand()/adopt.sh's shell-out ever ran).
 [ -f "$fixtureM/adopt-calls.log" ] \
   || fail "caseM: accept should invoke adopt.sh -- the core install must not be skipped for vault.mode=existing"
 grep -q -- '--profile core --scope user' "$fixtureM/adopt-calls.log" \
@@ -426,28 +357,20 @@ grep -q -- '--profile core --scope user' "$fixtureM/adopt-calls.log" \
   || fail "caseM: accept should invoke luna-upgrade-all.sh"
 grep -q -- 'apply --vault' "$fixtureM/luna-upgrade-all-calls.log" \
   || fail "caseM: luna-upgrade-all.sh should be called with apply --vault (got: $(cat "$fixtureM/luna-upgrade-all-calls.log"))"
-# Path separators may differ from the forward-slash $hM,
-# so match on the unique temp-dir basename rather than the full literal path.
 grep -q 'hM' "$fixtureM/wire-luna-vault-calls.log" \
   || fail "caseM: user-scope wire-luna-vault.sh should target the FAKE HOME's settings.json, not the real one (got: $(cat "$fixtureM/wire-luna-vault-calls.log"))"
 grepq "$out" -F 'BACKUP' \
   || fail "caseM: expected the apply BACKUP line to be surfaced verbatim (got: $out)"
 grepq "$out" -F "To uninstall later: $(nodehint "$(winpath "$wizard")") uninstall" \
   || fail "caseM: expected the uninstall footer after a successful stamped install (got: $out)"
-# the epilogue must name the command that
-# actually installed himmel (adopt.sh), not luna-upgrade-all.sh's apply
-# command (which only upgrades the vault, layered on top).
 grepq "$out" -E -- 'via .*adopt\.sh --profile core --scope user' \
   || fail "caseM: epilogue must credit adopt.sh as the command that installed himmel (got: $out)"
 grepq "$out" -E -- 'via .*luna-upgrade-all\.sh' \
   && fail "caseM: epilogue must NOT credit luna-upgrade-all.sh as the install command (got: $out)"
-# the three stubs append to ONE shared trace, so the real call
-# ORDER is asserted (the per-script logs above prove only that each ran).
 [ "$(cat "$fixtureM/order-trace.log")" = "$(printf 'adopt.sh\nwire-luna-vault.sh\nluna-upgrade-all.sh')" ] \
   || fail "caseM: execution order must be adopt.sh, wire-luna-vault.sh, luna-upgrade-all.sh (got: $(tr '\n' ' ' < "$fixtureM/order-trace.log"))"
 echo "ok: caseM stamped existing-vault accept -> adopt.sh then wire then apply invoked, BACKUP surfaced, uninstall footer printed, epilogue names adopt.sh"
 
-# ── Case N: stamped, interactive confirm decline -> neither script runs ────
 stubN="$work/caseN"; mkdir -p "$stubN"
 cN=$(build_path "$stubN" bash git jq python3 npm -- )
 hN="$work/hN"; mkdir -p "$hN"
@@ -474,11 +397,6 @@ grepq "$out" -F 'To uninstall later' \
   && fail "caseN: declining must NOT print the uninstall footer (got: $out)"
 echo "ok: caseN stamped existing-vault decline -> no script invoked (adopt.sh included), no footer, rc=0"
 
-# ── Case Q: T5b STAMPED honors handover parity with the main path; a legacy ─
-# pluginSet=full profile no-ops there too.
-# (CR r1 FIX 5: this branch previously returned after wire+apply without ever
-# running writeHandoverDir(), and its dry-run preview never emitted a DRY
-# line for the handover answer.)
 stubQ="$work/caseQ"; mkdir -p "$stubQ"
 cQ=$(build_path "$stubQ" bash git jq python3 npm -- )
 cat > "$stubQ/claude" <<STUB
@@ -531,7 +449,6 @@ grepq "$out" -F 'To uninstall later' \
   || fail "caseQ: expected the uninstall footer after a successful T5b install"
 echo "ok: caseQ T5b existing-vault STAMPED honors handover.mode=external (dry-run DRY preview + real write on accept); a legacy pluginSet=full no-ops there too"
 
-# A himmel.conf.local HANDOVER_DIR outranks himmel.conf, so the wizard's write must land there.
 hQ2="$work/hQ2"; mkdir -p "$hQ2/.himmel"
 printf 'HANDOVER_DIR=/old/local/handovers\n' > "$hQ2/.himmel/himmel.conf.local"
 fixtureQ2="$work/caseQ2-fixture"; build_fixture "$fixtureQ2"
@@ -546,10 +463,6 @@ grep -qE 'HANDOVER_DIR=.*caseQ-handover-target' "$hQ2/.himmel/himmel.conf.local"
   || fail "caseQ2: the write must land in the himmel.conf.local override (got: $(cat "$hQ2/.himmel/himmel.conf.local"))"
 echo "ok: caseQ2 a himmel.conf.local HANDOVER_DIR override receives the wizard write"
 
-# ── Case E: a legacy contributor cache migrates to devOverlay ─
-# =true. deriveCommand ALWAYS derives adopt.sh now (ONE execution engine);
-# the old contributor role's setup.sh is layered on TOP as the dev
-# overlay's OWN additional command, never a substitute for adopt.sh.
 stubE="$work/caseE"; mkdir -p "$stubE"
 cE=$(build_path "$stubE" bash git jq python3 npm -- )
 hE="$work/hE"; mkdir -p "$hE"
@@ -567,12 +480,10 @@ grepq "$out" -E 'derived:.*adopt\.sh --profile core --scope user$' \
   || fail "caseE: a migrated legacy contributor cache (devOverlay=true) must still derive adopt.sh as the primary command (got: $out)"
 grepq "$out" -E 'derived \(dev overlay\):.*bash .*setup\.sh$' \
   || fail "caseE: expected an overlay 'bash .../setup.sh' line (got: $out)"
-# --dry-run now shells out to adopt.sh itself with --dry-run.
 grep -q -- '--profile core --scope user --dry-run' "$fixtureE/adopt-calls.log" \
   || fail "caseE: adopt.sh should have been called with --profile core --scope user --dry-run (got: $(cat "$fixtureE/adopt-calls.log" 2>&1))"
 echo "ok: caseE a migrated legacy contributor cache (devOverlay=true) derives adopt.sh AS the primary command plus the setup.sh overlay"
 
-# ── Case F: interactive confirm decline -> adopt.sh NOT invoked ────────────
 stubF="$work/caseF"; mkdir -p "$stubF"
 cF=$(build_path "$stubF" bash git jq python3 npm -- )
 hF="$work/hF"; mkdir -p "$hF"
@@ -596,7 +507,6 @@ grepq "$out" -F 'To uninstall later' \
   && fail "caseF: declining must NOT print the uninstall footer (got: $out)"
 echo "ok: caseF interactive confirm decline -> adopt.sh not invoked, no footer, rc=0"
 
-# ── Case G: interactive confirm accept (blank Enter = the Y default) ───────
 stubG="$work/caseG"; mkdir -p "$stubG"
 cG=$(build_path "$stubG" bash git jq python3 npm -- )
 hG="$work/hG"; mkdir -p "$hG"
@@ -618,9 +528,6 @@ grepq "$out" -F "To uninstall later: $(nodehint "$(winpath "$wizard")") uninstal
   || fail "caseG: expected the uninstall footer after a successful install (got: $out)"
 echo "ok: caseG interactive confirm accept (blank Enter) -> adopt.sh invoked with the exact derived argv, footer printed"
 
-# ── Case G2: the footer's path is absolute AND quoted ─────────
-# A clone under a directory with a space: the printed command must still run
-# from an unrelated cwd. The hint is executed, not just string-matched.
 spaced="$work/sp ace clone"; mkdir -p "$spaced/scripts"
 for d in "$repo_root"/scripts/*; do
   [ "$(basename "$d")" = himmelctl ] || ln -s "$d" "$spaced/scripts/$(basename "$d")"
@@ -641,7 +548,6 @@ set -e
 [ "$rc" -eq 0 ] || fail "caseG2: a clone path with a space should install (got rc=$rc): $out"
 hint=$(printf '%s\n' "$out" | sed -n 's/^To uninstall later: //p')
 [ -n "$hint" ] || fail "caseG2: no uninstall footer to check (got: $out)"
-# run the printed command from a cwd that is not the clone; --dry-run keeps it inert
 set +e
 hintOut=$(cd "$hG2" && PATH="$cG2" HOME="$hG2" USERPROFILE="$(winpath "$hG2")" HIMMELCTL_CACHE_DIR="$(winpath "$hG2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG2.himmelctl-cache/luna-config.json")" \
       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureG2")" \
@@ -651,9 +557,6 @@ grep -q 'himmelctl: this will offboard' <<< "$hintOut" \
   || fail "caseG2: the printed uninstall command does not resolve from another cwd / a spaced path (footer: $hint; rc=$hintRc; got: $hintOut)"
 echo "ok: caseG2 the printed uninstall command resolves from an unrelated cwd, with a space in the clone path"
 
-# ── Case G3: the printed command is inert for a hostile path ──
-# A `$`, `;`, `&` or apostrophe in the install path must not be re-parsed when
-# the operator pastes the hint: the path is single-quoted (apostrophe -> '\'').
 # shellcheck disable=SC2016  # the JS source is deliberately single-quoted, nothing for the shell to expand
 g3=$("$node_bin" -e '
   const { nodeScriptCmd } = require(process.argv[1]);
@@ -665,7 +568,6 @@ g3want=$(printf '%s\n' "node /opt/h/bin.js" "node '/o k/bin.js'" "node '/a\$b/bi
   || fail "caseG3: nodeScriptCmd must single-quote a path with shell metacharacters (want: $g3want; got: $g3)"
 echo "ok: caseG3 nodeScriptCmd quotes paths with spaces/metacharacters, leaves a plain path bare"
 
-# ── Case P: a FAILED install shell-out (adopt.sh exits 1) -> no footer ──────
 stubP="$work/caseP"; mkdir -p "$stubP"
 cP=$(build_path "$stubP" bash git jq python3 npm -- )
 hP="$work/hP"; mkdir -p "$hP"
@@ -691,7 +593,6 @@ grepq "$out" -F 'To uninstall later' \
   && fail "caseP: a failed install must NOT print the uninstall footer (got: $out)"
 echo "ok: caseP failed install shell-out (rc=1) -> rc propagated, no uninstall footer"
 
-# ── Case H: non-interactive --from-profile automation skips the confirm ────
 stubH="$work/caseH"; mkdir -p "$stubH"
 cH=$(build_path "$stubH" bash git jq python3 npm -- )
 hH="$work/hH"; mkdir -p "$hH"
@@ -711,10 +612,6 @@ grepq "$out" 'Proceed?' \
   || fail "caseH: non-interactive --from-profile should auto-proceed and invoke adopt.sh"
 echo "ok: caseH non-interactive --from-profile -> confirm skipped, adopt.sh auto-invoked"
 
-# ── Case O: closed stdin (no answer) at the main-path confirm -> declines ───
-# (CR r1 FIX 8 companion: exercises the main-path 'Proceed? [Y/n]' confirm,
-# already routed through the EOF-safe askConfirmSafe, mirrors
-# test-wizard-uninstall.sh Case E for the install flow.)
 stubO="$work/caseO"; mkdir -p "$stubO"
 cO=$(build_path "$stubO" bash git jq python3 npm -- )
 hO="$work/hO"; mkdir -p "$hO"
@@ -734,18 +631,6 @@ grepq "$out" 'declined; nothing run' \
   && fail "caseO: a closed stdin at the confirm must NOT invoke adopt.sh (got: $(cat "$fixtureO/adopt-calls.log"))"
 echo "ok: caseO closed stdin at 'Proceed? [Y/n]' -> declines safely, adopt.sh never invoked"
 
-# ── Case I: pluginSet=full's ENABLE step is a legacy-accepted ─
-# NO-OP now; lean triggers no plugin step either. Before, a
-# `full` profile ran the documented 13-plugin/1-marketplace enable step.
-# That "wiring" is what the ticket dropped along with the wizard's 'full'
-# choice. 'full' stays a VALID --from-profile value (loadProfile's checkEnum
-# still accepts it: an old cached profile must not hard-error) but
-# applyPluginStep()'s enable step is now unconditionally a no-op, so a legacy
-# 'full' cache's ENABLE behavior replays exactly like 'lean': this fixture
-# carries no remove-retired-plugin.sh (build_fixture doesn't copy it), so
-# the offer restored below also no-ops
-# here (see caseRP for the case where the script IS present), net zero
-# `claude` invocations either way.
 stubI="$work/caseI"; mkdir -p "$stubI"
 cI=$(build_path "$stubI" bash git jq python3 npm -- )
 cat > "$stubI/claude" <<STUB
@@ -769,15 +654,6 @@ set -e
   && fail "caseI(full): a legacy pluginSet=full profile must NOT trigger any claude call (got: $(cat "$stubI/claude-calls.log"))"
 echo "ok: caseI(full) a legacy pluginSet=full profile validates and no-ops — no plugin-enable step"
 
-# -- Case RP (restored): pluginSet=full still offers ---
-# the SHARED retired-plugin helper, decoupled from the (removed)
-# enable step. A legacy full profile is exactly the population most likely
-# to still carry the retired plugin, so applyPluginStep() keeps calling
-# offerRetiredPluginRemoval() for that answer alone even though it no longer
-# runs the 13-plugin enable step. Plant the REAL helper in the fixture (case
-# I above deliberately did not) and assert the wizard invokes it: its
-# read-only probes must appear in the claude call log, and with stdin closed
-# (non-interactive) it must never reach a removal command.
 stubRP="$work/caseRP"; mkdir -p "$stubRP"
 cRP=$(build_path "$stubRP" bash git jq python3 npm -- )
 cat > "$stubRP/claude" <<STUB
@@ -829,12 +705,6 @@ set -e
   && fail "caseI(lean): pluginSet=lean must NOT invoke claude (got: $(cat "$stubI2/claude-calls.log"))"
 echo "ok: caseI(lean) pluginSet=lean -> no plugin-enable step"
 
-# ── Case S: applyPluginStep never runs a command, so it can
-# never fail either. A `claude` stub that always exits 1 must have zero
-# effect on a legacy pluginSet=full install (rc=0, no WARN line, no plugin
-# calls at all). Pre-2304 this asserted the OPPOSITE (a failed plugin-enable
-# command propagated rc=1 with a WARN summary). That whole failure surface
-# no longer exists once the enable step itself is removed.
 stubS="$work/caseS"; mkdir -p "$stubS"
 cS=$(build_path "$stubS" bash git jq python3 npm -- )
 cat > "$stubS/claude" <<STUB
@@ -864,7 +734,6 @@ grepq "$out" -F 'To uninstall later' \
   || fail "caseS: the uninstall footer should still print after a successful core install"
 echo "ok: caseS a legacy pluginSet=full profile never invokes claude, so it can never surface a plugin-enable failure"
 
-# ── Case J: handover.mode=external writes HANDOVER_DIR; inline is a no-op ──
 stubJ="$work/caseJ"; mkdir -p "$stubJ"
 cJ=$(build_path "$stubJ" bash git jq python3 npm -- )
 hJ="$work/hJ"; mkdir -p "$hJ"
@@ -912,12 +781,10 @@ grepq "$out2" 'HANDOVER_DIR ->' \
   && fail "caseJ(inline): handover.mode=inline must not write .env (got: $(cat "$fixtureJ2/.env"))"
 echo "ok: caseJ(inline) handover.mode=inline -> no HANDOVER_DIR line, new config file stays empty"
 
-# ── Case R: a FAILED config write aborts BEFORE the core install ─────────
 stubR="$work/caseR"; mkdir -p "$stubR"
 cR=$(build_path "$stubR" bash git jq python3 npm -- )
 hR="$work/hR"; mkdir -p "$hR"
 fixtureR="$work/caseR-fixture"; build_fixture "$fixtureR"
-# ~/.himmel as a regular file: the himmel.conf write cannot create its directory
 printf 'not a directory\n' > "$hR/.himmel"
 handoverTargetR="$work/caseR-handover-target"
 cacheR="$work/caseR-profile.json"
@@ -935,7 +802,6 @@ grepq "$out" -E 'ENOTDIR:.*himmel\.conf' \
   && fail "caseR: a failed config write must abort BEFORE the core install shell-out (adopt.sh was invoked: $(cat "$fixtureR/adopt-calls.log"))"
 echo "ok: caseR a failed config write aborts fail-closed BEFORE the core install shell-out (rc!=0, adopt.sh never invoked)"
 
-# ── Case R2: a FAILED handover directory aborts BEFORE the core install ───
 stubR2="$work/caseR2"; mkdir -p "$stubR2"
 cR2=$(build_path "$stubR2" bash git jq python3 npm -- )
 hR2="$work/hR2"; mkdir -p "$hR2/.himmel"
@@ -958,25 +824,21 @@ grepq "$out" -F 'failed to create handover dir' \
   && fail "caseR2: a failed handover directory must abort BEFORE the core install shell-out (adopt.sh was invoked: $(cat "$fixtureR2/adopt-calls.log"))"
 echo "ok: caseR2 a failed handover directory aborts BEFORE the core install (rc!=0, adopt.sh never invoked)"
 
-# ── Case T: malformed --from-profile replays -> rc=2, zero shell-outs (r5) ──
 stubT="$work/caseT"; mkdir -p "$stubT"
 cT=$(build_path "$stubT" bash git jq python3 npm -- )
 hT="$work/hT"; mkdir -p "$hT"
 fixtureT="$work/caseT-fixture"; build_fixture "$fixtureT"
 
-# T1: truncated profile, object valid JSON but missing `scope` entirely.
 badT1="$work/caseT-noscope.json"
 cat > "$badT1" <<'JSON'
 {"role":"adopter","tier":"standard","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"alwaysOn":false}
 JSON
-# T2: bogus vault.mode. The old role-only check silently fell back to core.
 badT2="$work/caseT-badvault.json"
 write_cache "$badT2" adopter project bogus-mode "" inline "" lean
-# T3: handover.mode=external with no path.
 badT3="$work/caseT-nohandoverpath.json"
 write_cache "$badT3" adopter project none "" external "" lean
 
-runT() { # runT <profile>: replay under the stubbed fixture, echo rc
+runT() {
   set +e
   outT=$(PATH="$cT" HOME="$hT" USERPROFILE="$(winpath "$hT")" HIMMELCTL_CACHE_DIR="$(winpath "$hT.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hT.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
         HIMMELCTL_REPO_ROOT="$(winpath "$fixtureT")" \
@@ -1008,9 +870,6 @@ grepq "$outT" "field 'handover.path'" \
   && fail "caseT: a malformed profile must NEVER write .env (got: $(cat "$fixtureT/.env"))"
 echo "ok: caseT malformed --from-profile replays (missing scope / bogus vault.mode / external without path) -> rc=2 naming the field, zero shell-outs"
 
-# ── Case K: --dry-run never mutates (combined legacy-full/external/ ─────────
-# default-template), no DRY plugin-enable line for pluginSet=
-# full anymore, since the step it would have previewed no longer exists.
 stubK="$work/caseK"; mkdir -p "$stubK"
 cK=$(build_path "$stubK" bash git jq python3 npm -- )
 cat > "$stubK/claude" <<STUB
@@ -1032,8 +891,6 @@ out=$(PATH="$cK" HOME="$hK" USERPROFILE="$(winpath "$hK")" HIMMELCTL_CACHE_DIR="
       </dev/null 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "caseK: dry-run should exit 0 (got rc=$rc): $out"
-# --dry-run now shells out to adopt.sh itself (with --dry-run
-# appended) so the plan reflects adopt.sh's own per-file preview.
 [ -f "$fixtureK/adopt-calls.log" ] \
   || fail "caseK: --dry-run should invoke adopt.sh --dry-run (no adopt-calls.log; out: $out)"
 grep -q -- '--profile all --scope project --luna-target' "$fixtureK/adopt-calls.log" \
@@ -1054,7 +911,6 @@ grepq "$out" -E 'derived:.*adopt\.sh --profile all --scope project --luna-target
   || fail "caseK: expected the --profile all --luna-target derived line (got: $out)"
 echo "ok: caseK --dry-run (legacy full + external + default-template combo) -> zero mutation, no plugin DRY preview"
 
-# ── Case U: EACCES settings pre-check fails friendly before wire/plugin ──────
 stubU="$work/caseU"; mkdir -p "$stubU"
 cU=$(build_path "$stubU" bash git jq python3 npm -- )
 hU="$work/hU"; mkdir -p "$hU/.claude"
@@ -1096,9 +952,6 @@ grepq "$out" 'EACCES' \
   && fail "caseU: EACCES pre-check must abort before luna-upgrade-all.sh"
 echo "ok: caseU simulated settings EACCES -> friendly fail before wire/plugin steps"
 
-# ── Case V: a v2 devOverlay=true cache runs BOTH commands ──────
-# on an APPLIED (non-dry-run) install: adopt.sh first, then the overlay's
-# setup.sh, in that order, and if adopt.sh fails the overlay must never run.
 stubV="$work/caseV"; mkdir -p "$stubV"
 cV=$(build_path "$stubV" bash git jq python3 npm -- )
 hV="$work/hV"; mkdir -p "$hV"
@@ -1120,7 +973,6 @@ set -e
   || fail "caseV: the dev overlay's setup.sh should ALSO have run (got: $out)"
 echo "ok: caseV a v2 devOverlay=true cache runs adopt.sh AND the setup.sh overlay on an applied install"
 
-# caseV2: adopt.sh failing must abort BEFORE the overlay ever runs.
 stubV2="$work/caseV2"; mkdir -p "$stubV2"
 cV2=$(build_path "$stubV2" bash git jq python3 npm -- )
 hV2="$work/hV2"; mkdir -p "$hV2"
@@ -1142,16 +994,10 @@ set -e
   && fail "caseV2: a failed adopt.sh must abort BEFORE the dev overlay runs (got: $(cat "$fixtureV2/setup-calls.log"))"
 echo "ok: caseV2 a failed adopt.sh aborts before the dev overlay ever runs"
 
-# ── Case W: --contribute outside a himmel checkout -> clear ────
-# error, nothing shells out. HIMMELCTL_REPO_ROOT points at a fixture that
-# carries NO setup.sh (the exact signal contributeCheckoutOk()
-# reads), so this is a targeted unit of the "clear error elsewhere" spec line,
-# independent of whatever the real host's own himmel checkout looks like.
 stubW="$work/caseW"; mkdir -p "$stubW"
 cW=$(build_path "$stubW" bash git jq python3 npm -- )
 hW="$work/hW"; mkdir -p "$hW"
 fixtureW="$work/caseW-fixture"; mkdir -p "$fixtureW/scripts"
-# Deliberately no scripts/adopt.sh, no scripts/setup.sh.
 set +e
 outW=$(PATH="$cW" HOME="$hW" USERPROFILE="$(winpath "$hW")" HIMMELCTL_CACHE_DIR="$(winpath "$hW.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hW.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
       HIMMELCTL_REPO_ROOT="$(winpath "$fixtureW")" \
@@ -1165,13 +1011,6 @@ grepq "$outW" -E '^\? ' \
   && fail "caseW: the checkout-validity refusal must happen before any question is asked (got: $outW)"
 echo "ok: caseW --contribute outside a himmel checkout -> clear error, nothing runs"
 
-# ── Case X: install --dry-run's adopt.sh plan agrees line for
-# line with a direct `adopt.sh --dry-run` invocation. Deliberately the one
-# other case (besides caseA's --help reads) that exercises the REAL
-# scripts/adopt.sh instead of a fixture stub -- the ticket's own acceptance
-# criterion is that the wizard surfaces adopt.sh's ACTUAL per-file plan, so a
-# stub that just logs argv cannot verify it. Both invocations share the same
-# fake HOME so their absolute-path output lines line up exactly.
 hX="$work/hX"; mkdir -p "$hX"
 cacheX="$work/caseX-profile.json"
 write_cache "$cacheX" adopter user none "" inline "" lean
@@ -1189,9 +1028,6 @@ diff <(printf '%s\n' "$directX") <(printf '%s\n' "$wizardAdoptBlockX") \
   || fail "caseX: install --dry-run's adopt.sh plan must agree LINE FOR LINE with a direct adopt.sh --dry-run invocation"
 echo "ok: caseX install --dry-run's adopt.sh plan agrees line for line with a direct adopt.sh --dry-run invocation"
 
-# ── Case Y: a FAILING adopt.sh --dry-run must abort the
-# preview and propagate its rc, not print the rest of the plan as if the real
-# install would succeed.
 stubY="$work/caseY"; mkdir -p "$stubY"
 cY=$(build_path "$stubY" bash git jq python3 npm -- )
 hY="$work/hY"; mkdir -p "$hY"
@@ -1217,12 +1053,6 @@ grepq "$outY" -F 'would install (--dry-run' \
   && fail "caseY: a failed adopt.sh --dry-run must abort before the rest of the preview prints (got: $outY)"
 echo "ok: caseY a failing adopt.sh --dry-run aborts the preview and propagates its rc"
 
-# ── Case Z: sameFsEntry compares dev/ino as BigInt ─────────
-# Two distinct 64-bit inodes above 2^53 collapse to the SAME JS Number, so a
-# Number compare calls two different checkouts identical. The stub serves
-# BigInts only when asked ({bigint:true}) and the lossy Number form otherwise;
-# the ino===0 degenerate guard must still reject, and a genuinely
-# equal pair must still match.
 zCase=$(cat <<'NODEEOF'
 const bin = require(process.argv[2]);
 const fs = require('fs');

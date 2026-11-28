@@ -16,8 +16,6 @@ let tmp: string;
 beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), "chief-hb-watch-")); });
 afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
-// --- parseHeartbeat -------------------------------------------------------
-
 test("parseHeartbeat reads a well-formed waiting line", () => {
   const hb = parseHeartbeat("hb=1758000000 pid=4242 key=abc123 tick=ok state=waiting");
   expect(hb).toEqual({ hb: 1758000000, pid: 4242, key: "abc123", tick: "ok", state: "waiting", reason: undefined });
@@ -34,8 +32,6 @@ test("parseHeartbeat returns null for a malformed line", () => {
   expect(parseHeartbeat("")).toBeNull();
   expect(parseHeartbeat("hb=abc pid=1 key=x tick=ok state=waiting")).toBeNull();
 });
-
-// --- checkStaleHeartbeats --------------------------------------------------
 
 const writeHb = (dir: string, name: string, line: string) => {
   mkdirSync(dir, { recursive: true });
@@ -56,7 +52,6 @@ test("a stale waiting heartbeat plus a live console gives exactly one alert", as
   await run();
   expect(alerts).toEqual([["HIMMEL-A-chief", 600]]);
 
-  // a second check in the same episode gives none
   await run();
   expect(alerts.length).toBe(1);
 });
@@ -118,10 +113,10 @@ test("a re-gone-stale episode after a fresh re-arm alerts again", async () => {
   writeFileSync(file, `hb=${nowSec - 600} pid=99 key=x tick=ok state=waiting\n`);
   await run(nowSec * 1000);
   expect(alerts.length).toBe(1);
-  writeFileSync(file, `hb=${nowSec} pid=99 key=x tick=ok state=waiting\n`);   // fresh again
+  writeFileSync(file, `hb=${nowSec} pid=99 key=x tick=ok state=waiting\n`);
   await run(nowSec * 1000);
   expect(alerts.length).toBe(1);
-  writeFileSync(file, `hb=${nowSec - 700} pid=99 key=x tick=ok state=waiting\n`);   // stale again
+  writeFileSync(file, `hb=${nowSec - 700} pid=99 key=x tick=ok state=waiting\n`);
   await run((nowSec + 100) * 1000);
   expect(alerts.length).toBe(2);
 });
@@ -161,10 +156,6 @@ test("a file that is not a .md.wait heartbeat is ignored", async () => {
   );
   expect(alerts).toEqual([]);
 });
-
-// --- censusSessionAlive: fixture /proc + PATH-stubbed pgrep, mirrors
-// scripts/lanes/test-ceiling-conformance.sh's fixture recipe (never a real
-// process scan).
 
 const mkcmdline = (procDir: string, pid: number, argv: string[]) => {
   mkdirSync(join(procDir, String(pid)), { recursive: true });
@@ -210,9 +201,6 @@ test("censusSessionAlive is false (never throws) when the census itself fails", 
 });
 
 test("censusSessionAlive is false on a degraded scan even when a matching row printed (rc=3)", async () => {
-  // One live pid the census CAN read (matches consoleName) plus one it
-  // CANNOT (unreadable cmdline) makes claude_sessions() print the matching
-  // row and still return rc=3 (degraded). That rc must win, never the row.
   const proc = join(tmp, "proc");
   const bin = join(tmp, "bin");
   mkcmdline(proc, 501, ["claude", "--model", "claude-sonnet-5", "-n", "HIMMEL-nextleg-2026-09-23E-chief", "work"]);
@@ -226,12 +214,10 @@ test("censusSessionAlive is false on a degraded scan even when a matching row pr
 });
 
 test("censusSessionAlive kills a hung child at the timeout and returns false without hanging the caller", async () => {
-  const proc = join(tmp, "proc"); // must EXIST so claude_sessions() takes the `pgrep -x claude` path, not the -af lossy fallback
+  const proc = join(tmp, "proc");
   const bin = join(tmp, "bin");
   mkdirSync(proc, { recursive: true });
   mkdirSync(bin, { recursive: true });
-  // pgrep itself hangs, claude_sessions() never returns, so without a
-  // timeout around the Bun.spawn this await (and this test) never resolves.
   writeFileSync(join(bin, "pgrep"), "#!/usr/bin/env bash\nif [ \"$1\" = \"-x\" ]; then sleep 30; fi\nexit 1\n", { mode: 0o755 });
   const start = Date.now();
   const alive = await censusSessionAlive("anything", {

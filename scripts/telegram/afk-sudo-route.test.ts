@@ -291,14 +291,12 @@ test("a spaced or hyphenated six or seven digit code sent as a new message with 
     expect(replies[0]).toContain("held");
     expect([...replies, ...logs].join("\n")).not.toContain("456");
   }
-  // Fail closed only on what is wholly a code: words, other characters or a different digit count pass.
   for (const text of ["123 45", "123 456 78 9", "do 123 456", "123 456 ok", "text: 123456", "number 123456"]) {
     const { deps } = fake();
     expect(makeAfkSudoGate(deps, makeAfkSudoPrompts())(dm(text))).toBe(false);
   }
 });
 
-// Every shape below is an obviously fake code; each is held, never forwarded.
 const held = (msg: ReturnType<typeof dm>) => {
   const { deps, calls, replies, logs } = fake();
   expect(makeAfkSudoGate(deps, makeAfkSudoPrompts())(msg)).toBe(true);
@@ -342,8 +340,6 @@ test("handleInbound: under lockdown an approve line never reaches the helper", a
   expect(ran).toEqual([]);
   expect(existsSync(join(sessionDir(r, "__chat__"), "inbox.jsonl"))).toBe(false);
 });
-
-// --- Approve / Deny buttons, then a ForceReply code prompt ---
 
 function buttons(opts: { operator?: number | null; promptId?: number | null; promptIds?: number[]; allowFrom?: string[]; helper?: { code: number; stdout: string } } = {}) {
   const base = fake();
@@ -580,7 +576,6 @@ test("button: while a code prompt is live, a code-shaped message sent without re
     expect(b.replies.at(-1)).toContain("abcdefgh");
     expect([...b.replies, ...b.logs].join("\n")).not.toContain("456");
   }
-  // Without a live prompt, a bare code is held rather than forwarded.
   for (const text of ["123456", "K7QF 123456", "k7qf123456"]) {
     const none = buttons();
     expect(none.gate(dm(text))).toBe(true);
@@ -613,7 +608,6 @@ test("button: a code buried in words or punctuation is consumed while a prompt i
     expect(gone.calls).toEqual([]);
     expect(live.calls).toEqual([]);
   }
-  // control: a five-digit run is not a code
   for (const text of ["12345", "call 12345 now", "12 345", "see 1234 and 56 tomorrow"]) {
     const gone = buttons();
     expect(gone.gate(reply(text, 99, { reply_to_bot: true }))).toBe(false);
@@ -941,8 +935,6 @@ test("/op from a forwarded message, a group or another sender is consumed and ru
   const on = fake();
   for (const text of ["/ops system-update", "please /op system-update", "op system-update"]) expect(makeAfkSudoGate(on.deps)(dm(text))).toBe(false);
 });
-
-// --- the prompt and every refusal say what to type and why a reply was refused ---
 
 const NONCE_HINT = "4-character nonce from the notice bot's message";
 

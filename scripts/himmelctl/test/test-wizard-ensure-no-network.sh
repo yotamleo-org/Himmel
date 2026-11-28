@@ -33,7 +33,6 @@ node_bin=$(command -v node)
 work=$(mktemp -d "${TMPDIR:-/tmp}/ensure-nonet.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
-# PATH stubs: every network-capable tool logs its argv and exits 0.
 stubs="$work/stubs"; mkdir -p "$stubs"
 for tool in bun npm git qmd apt-get sudo brew winget curl; do
   cat > "$stubs/$tool" <<SH
@@ -45,11 +44,7 @@ SH
 done
 STUB_LOG="$work/stub.log"; : > "$STUB_LOG"
 real_path="$PATH"
-# stub_calls: the stub log minus the status probes the CLI itself runs (qmd
-# list/status reads, the localhost MCP health check): converge work only.
 stub_calls() { grep -v -e '^qmd collection list' -e '^qmd status' -e '^curl .*localhost' -e '^curl .*127\.0\.0\.1' "$STUB_LOG" || true; }
-# git is read-only for the CLI's own provenance (rev-parse, status): the stub
-# logs and swallows only the network verbs and passes the rest to real git.
 real_git=$(command -v git)
 cat > "$stubs/git" <<SH
 #!/usr/bin/env bash
@@ -84,7 +79,6 @@ cat > "$fixture_repo/scripts/install/manifest.json" <<'JSON'
   ]
 }
 JSON
-# Stub wire script: places the marker (arg 1 is the settings path).
 cat > "$fixture_repo/scripts/lib/wire-statusline.sh" <<'SH'
 #!/usr/bin/env bash
 echo "wire $*" >> "$ENSURE_LOG"
@@ -109,7 +103,7 @@ fresh_target() {
   echo "$t"
 }
 
-run_ensure() { # <target> <repo> args...
+run_ensure() {
   local t="$1" repo="$2"; shift 2
   ( cd "$t" && PATH="$stubs:$real_path" STUB_LOG="$STUB_LOG" ENSURE_LOG="$work/log" \
       HIMMELCTL_REPO_ROOT="$(winpath "$repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" \
@@ -117,7 +111,6 @@ run_ensure() { # <target> <repo> args...
       "$node_bin" "$wizard" ensure "$@" </dev/null 2>&1 )
 }
 
-# ── a: declared converges, undeclared refuse, no stub called ───────────────
 t=$(fresh_target ta); : > "$work/log"
 rc=0; out=$(run_ensure "$t" "$fixture_repo" --no-network --yes) || rc=$?
 [ "$rc" -eq 1 ] || fail "a: expected exit 1 (refusals) (rc=$rc): $out"
@@ -130,7 +123,6 @@ grepq "$out" -F 'refusing local-wire' && fail "a: the declared item was refused:
 grepq "$(cat "$work/log")" -F 'adopt' && fail "a: adopt.sh ran under --no-network"
 echo "ok: a — declared item converged, undeclared items refused, no stub called"
 
-# ── b: --items on an undeclared item refuses, state untouched ──────────────
 t=$(fresh_target tb); : > "$work/log"
 before=$(cksum < "$cache/state.json")
 rc=0; out=$(run_ensure "$t" "$fixture_repo" --no-network --yes --items undeclared-build) || rc=$?
@@ -140,13 +132,11 @@ grepq "$out" -F 'refusing undeclared-build' || fail "b: no refusal: $out"
 [ -z "$(stub_calls)" ] || fail "b: a stub was called: $(stub_calls)"
 echo "ok: b — scoped undeclared item refused, nothing run"
 
-# ── c: --prune is rejected ─────────────────────────────────────────────────
 t=$(fresh_target tc)
 rc=0; out=$(run_ensure "$t" "$fixture_repo" --no-network --prune --yes) || rc=$?
 [ "$rc" -eq 2 ] || fail "c: --no-network --prune must exit 2 (rc=$rc): $out"
 echo "ok: c — --prune is not valid with --no-network"
 
-# ── d: dry-run previews only the declared item ─────────────────────────────
 t=$(fresh_target td); : > "$work/log"
 rc=0; out=$(run_ensure "$t" "$fixture_repo" --no-network --dry-run) || rc=$?
 [ "$rc" -eq 1 ] || fail "d: dry-run with refusals must exit 1 (rc=$rc): $out"
@@ -156,7 +146,6 @@ grepq "$out" -F 'adopt.sh' && fail "d: adopt.sh was previewed: $out"
 [ ! -e "$t/wire.marker" ] || fail "d: dry-run mutated the target"
 echo "ok: d — dry-run previews the declared item only"
 
-# ── e: the shipped manifest, scratch HOME, dry-run ─────────────────────────
 t="$work/te"; mkdir -p "$t"
 cat > "$cache/install-profile.json" <<JSON
 {"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"existing","path":"$work/vault"},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
@@ -173,7 +162,6 @@ grepq "$out" -F 'refusing qmd-index' || fail "e: qmd-index must refuse (collecti
 grepq "$out" -F 'refusing claude-plugins-pluginSet' || fail "e: the plugins item must refuse: $out"
 echo "ok: e — shipped manifest: no stub called, no network-capable command previewed"
 
-# ── f: declarations are exactly the traced set ─────────────────────────────
 declared=$(jq -r '.items[] | select(.noNetwork != null) | .id' "$repo_root/scripts/install/manifest.json" | sort | tr '\n' ' ')
 [ "$declared" = "wiring-pretooluse wiring-statusline " ] || fail "f: declared set changed (trace the new item's leaf commands, then update this list): $declared"
 echo "ok: f — declared set is the traced set"

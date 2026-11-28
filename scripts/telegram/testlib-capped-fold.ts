@@ -5,33 +5,32 @@ import { closureMarker, ledgerVerify, returnSha, roundCritical, roundOverride, r
 import { ledgerDirOf, ledgerEntryNames } from '../jira/src/release/pinned.ts';
 
 type FixtureRead = string | { path: string; text: string };
-export type FixtureStep =                                                          // runs after returns[after] (0-based) is sealed
-  | { after: number; step: 'override'; findings: string[]; why: string; chief: string }   // roundOverride; HIMMEL_CONSOLE=1 only around the call
+export type FixtureStep =
+  | { after: number; step: 'override'; findings: string[]; why: string; chief: string }
   | { after: number; step: 'closure'; kind: 'spec'; round: number; decision: string; quote: string }
-  | { after: number; step: 'reset'; decision: string; quote: string;                      // the new-stem history reset
+  | { after: number; step: 'reset'; decision: string; quote: string;
       documents: { specStem: string; specText: string; planText: string } }
-  | { after: number; step: 'reset-in-place'; decision: string; quote: string };          // the existing helpers' recipe: the N8 negative only
+  | { after: number; step: 'reset-in-place'; decision: string; quote: string };
 export type RoundFixtureRequest = {
   scratchRoot: string; key: string; specText: string; planText: string;
-  specStem?: string;                          // spec and plan stem, default `${key}-fixture`
-  declarations?: boolean;                     // default true: the `Key:` and `Reviewed:` lines are written
+  specStem?: string;
+  declarations?: boolean;
   steps?: FixtureStep[];
   returns: { kind: 'spec' | 'plan'; round: number; text: string; reads: FixtureRead[];
-    quote?: 'sha-path' | 'sha-path-two-space' | 'legacy-path-sha';                // default 'sha-path', today's lines
-    closure?: boolean;                        // the builder writes the real CLOSURE-CHECK marker of the previous round of this kind
-    rewrite?: { spec?: string; plan?: string } }[];                               // file text written before this round is sealed
+    quote?: 'sha-path' | 'sha-path-two-space' | 'legacy-path-sha';
+    closure?: boolean;
+    rewrite?: { spec?: string; plan?: string } }[];
 };
-export type RoundFixture = { specsRoot: string; spec: string; plan: string; verdicts: string[]; ledgerPath: string };   // after a `reset` step, spec and plan are the new-stem documents
-// The options are defined once: the typed builders and the JSON selector take these fields by these names.
-export type GroupOptions = { reset?: 'new-stem' | 'in-place' | 'none'; citation?: string };   // reset defaults to 'new-stem'; citation: one path as a `## Fact ownership` row
+export type RoundFixture = { specsRoot: string; spec: string; plan: string; verdicts: string[]; ledgerPath: string };
+export type GroupOptions = { reset?: 'new-stem' | 'in-place' | 'none'; citation?: string };
 export type KnownSingleVariant = 'refusedCap' | 'overrideAdmitted' | 'admittedNextRound';
 export type KnownSingleOptions = { variant: KnownSingleVariant; citation?: string };
 export type ClosureCarryVariant = 'carry' | 'findingsClosure' | 'writerBetween' | 'unsealedClosure' | 'bodyChanged' | 'noAnchor' | 'keysChanged';
 export type ClosureCarryOptions = { variant: ClosureCarryVariant };
 export type GroupFixture = RoundFixture & { keys: string[]; anchor: string; members: string[];
-  earlier: string[];                          // the earlier-epoch return paths ('new-stem' only), else []
-  decision: string | null };                  // the reset decision file; null for reset 'none'
-export type SelectorRequest =                                                      // the JSON-stdin selector; no new helper file
+  earlier: string[];
+  decision: string | null };
+export type SelectorRequest =
   | ({ builder: 'group'; scratchRoot: string } & GroupOptions)
   | ({ builder: 'known-single'; scratchRoot: string } & KnownSingleOptions)
   | ({ builder: 'closure-carry'; scratchRoot: string } & ClosureCarryOptions)
@@ -40,7 +39,6 @@ export type SelectorRequest =                                                   
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const kindOf = (verdict: string) => /\.critic-(spec|plan)-r\d+\.md$/.exec(verdict)![1] as 'spec' | 'plan';
 
-// The real helper runs only under the chief's console marker; the builder sets it around that one call and restores it.
 async function underConsole<T>(call: () => Promise<T>): Promise<T> {
   const prior = process.env.HIMMEL_CONSOLE;
   process.env.HIMMEL_CONSOLE = '1';
@@ -86,8 +84,7 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
   await roundSeed(specsRoot);
   const verdicts: string[] = [];
   const rounds = { spec: 0, plan: 0 };
-  const previous: Record<'spec' | 'plan', string | null> = { spec: null, plan: null };   // the text of the latest return of each kind in the current epoch
-  // One decision recipe for both resets (scratch only): the decision file names the key and holds the quote, and is strictly newer than the latest round row.
+  const previous: Record<'spec' | 'plan', string | null> = { spec: null, plan: null };
   const decide = async (decision: string, quote: string) => {
     const path = join(specsRoot, 'decisions', `verbatim-decision-${decision}-fixture.txt`);
     await write(path, `${request.key} ${quote}\n`);
@@ -132,7 +129,7 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
         ({ spec, plan } = documentsOf(s.documents.specStem));
         await write(spec, s.documents.specText); await write(plan, s.documents.planText);
       } else {
-        for (const path of [...verdicts]) {                  // the existing recipe: each earlier return rewritten and sealed again, so its path is a current row's
+        for (const path of [...verdicts]) {
           const text = (await readFile(path, 'utf8')).replace('Fixture:', 'New epoch Fixture:');
           await writeFile(path, text);
           for (const m of text.matchAll(/^CONTENT-SHA256 [0-9a-f]{64} (.+)$/gm)) await sealRound(path, resolve(dirname(path), m[1]));
@@ -144,7 +141,6 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
   return { specsRoot, spec, plan, verdicts, ledgerPath: join(ledgerDirOf(specsRoot), ledgerEntryNames(request.key).file) };
 }
 
-// ---- typed builders: the real-shaped Family A group, the known single, the fresh single ----
 const ESTIMATE = { path: 'specs/designs/estimate.json', text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' };
 const factOwnership = (citation?: string) => citation ? `\n## Fact ownership\n\n| Fact | Existing surfaces | Owner after | Non-owners |\n|---|---|---|---|\n| source | \`${citation}\` | source | n/a |\n` : '';
 const specDocument = (tickets: string, title: string, line: string, citation?: string) =>
@@ -168,7 +164,7 @@ const cappedRun = (specOf: (line: string) => string, extra: Partial<Return> = {}
 });
 const RESET_QUOTE = 'start this ticket over from scratch';
 
-const fixtureKey = (n: number) => `HIMMEL-${n}`;   // synthetic keys, built at runtime
+const fixtureKey = (n: number) => `HIMMEL-${n}`;
 const GROUP_KEYS = [9801, 9802, 9803, 9804, 9805, 9806, 9807].map(fixtureKey);
 export async function buildGroupFixture(scratchRoot: string, opts: GroupOptions = {}): Promise<GroupFixture> {
   const reset = opts.reset ?? 'new-stem';
@@ -182,7 +178,6 @@ export async function buildGroupFixture(scratchRoot: string, opts: GroupOptions 
   const decision = reset === 'none' ? null : join(await realpath(scratchRoot), 'specs', 'decisions', 'verbatim-decision-990-fixture.txt');
   if (reset === 'none') return { ...await buildRoundFixture({ ...base, returns: current }), keys, anchor, members: keys.slice(1), earlier: [], decision };
   if (reset === 'in-place') {
-    // Reuse nonblocking returns so the negative isolates path reuse without an independently admitted closure.
     const returns = [...current.filter(r => r.kind === 'spec'), ...current.filter(r => r.kind === 'plan')];
     const f = await buildRoundFixture({ ...base, returns, steps: [{ after: 4, step: 'reset-in-place', decision: '990', quote: RESET_QUOTE }] });
     return { ...f, keys, anchor, members: keys.slice(1), earlier: [], decision };

@@ -31,8 +31,6 @@ node_bin=$(command -v node)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ensure-scope.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
-# The state file is keyed by the target's real path; macOS's TMPDIR sits under the
-# /var -> /private/var symlink, so a logical path would never match the recorded key.
 work=$(cd "$work" && pwd -P)
 
 fixture_repo="$work/repo"
@@ -49,9 +47,6 @@ cat > "$fixture_repo/scripts/install/manifest.json" <<'JSON'
   ]
 }
 JSON
-# Stub adopt.sh: --only-hooks places only the hooks marker; a full adopt also
-# places the other marker. STUB_FAIL=1 makes it exit 1 after placing (an
-# unrelated step failing); STUB_FAIL=2 exits 1 WITHOUT placing anything.
 cat > "$fixture_repo/scripts/adopt.sh" <<'SH'
 #!/usr/bin/env bash
 ALLARGS="$*"
@@ -71,22 +66,19 @@ cat > "$cache/install-profile.json" <<'JSON'
 {"role":"adopter","tier":"standard","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
 JSON
 
-# fresh_target <name>: a target dir whose recorded state has pre-commit-hooks
-# on and other-item recorded-but-off (what the operator's station looked like).
 fresh_target() {
   local t="$work/$1"; mkdir -p "$t"
   jq -n --arg t "$t" '{schemaVersion:1,harness:"claude",targets:{($t):{profile:"core",scope:"project",lastEnsured:null,items:{"pre-commit-hooks":{enabled:true,overrides:{}},"other-item":{enabled:false,overrides:{}}}}}}' > "$cache/state.json"
   echo "$t"
 }
 
-run_ensure() { # <target> <stub-fail> args...
+run_ensure() {
   local t="$1" sf="$2"; shift 2
   ( cd "$t" && ENSURE_LOG="$work/log" STUB_FAIL="$sf" HIMMELCTL_REPO_ROOT="$(winpath "$fixture_repo")" HIMMELCTL_CACHE_DIR="$(winpath "$cache")" \
       HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cache")-luna-config.json" HOME="$home" USERPROFILE="$(winpath "$home")" \
       "$node_bin" "$wizard" ensure "$@" </dev/null 2>&1 )
 }
 
-# ── a: single-item ensure ──────────────────────────────────────────────────
 t=$(fresh_target ta); : > "$work/log"
 before=$(cksum < "$cache/state.json")
 rc=0; out=$(run_ensure "$t" 0 --items pre-commit-hooks --yes) || rc=$?
@@ -99,7 +91,6 @@ grepq "$(cat "$work/log")" -F -- '--only-hooks' || fail "a: adopt.sh ran without
 [ ! -e "$t/other.marker" ] || fail "a: another item was installed"
 echo "ok: a — single-item ensure: state byte-identical, hooks-only, nothing else installed"
 
-# ── b: bare ensure keeps the additive reconcile ────────────────────────────
 t=$(fresh_target tb); : > "$work/log"
 rc=0; out=$(run_ensure "$t" 0 --yes) || rc=$?
 [ "$rc" -eq 0 ] || fail "b: bare ensure rc=$rc: $out"
@@ -107,14 +98,12 @@ grepq "$out" -F 'recorded install-profile enables 1 item(s)' || fail "b: bare en
 [ -e "$t/other.marker" ] || fail "b: bare ensure did not converge other-item"
 echo "ok: b — bare ensure still enables + converges recorded items"
 
-# ── c: unrelated failing step does not fail the requested item ─────────────
 t=$(fresh_target tc); : > "$work/log"
 rc=0; out=$(run_ensure "$t" 1 --items pre-commit-hooks --yes) || rc=$?
 [ "$rc" -eq 0 ] || fail "c: failing unrelated step failed the requested item (rc=$rc): $out"
 grepq "$out" -F 'post-checks green' || fail "c: expected the warning: $out"
 echo "ok: c — installer failure after the item converged is a warning"
 
-# ── d: item still red after a failing installer stays a failure ────────────
 t=$(fresh_target td); : > "$work/log"
 rc=0; out=$(run_ensure "$t" 2 --items pre-commit-hooks --yes) || rc=$?
 [ "$rc" -eq 1 ] || fail "d: a genuinely failed item must exit 1 (rc=$rc): $out"

@@ -31,7 +31,6 @@ export HIMMELCTL_BASH=bash
 fails=0
 last=0
 fail() { echo "FAIL: $1" >&2; fails=$((fails + 1)); }
-# a section's "ok" line prints only when no check since the last one failed
 ok() { if [ "$fails" -eq "$last" ]; then echo "ok: $1"; else echo "not ok: $1"; fi; last=$fails; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-vm-mode.XXXXXX") || exit 1
@@ -39,11 +38,8 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 export HOME="$work/home"; mkdir -p "$HOME/.himmel"
 export HIMMEL_LUNA_CONFIG_PATH="$work/luna-config.json"
-# the wizard runs the resolver on its own config file, so the two are one file
 export HIMMEL_VM_MODE_CONFIG="$HIMMEL_LUNA_CONFIG_PATH"
 
-# ── a. validateVm parity with the resolver ───────────────────────────────────
-# name|vm-json (the whole config's `vm` value; `-` = key absent)
 fixtures='absent|-
 empty-object|{}
 local|{"mode":"local"}
@@ -116,7 +112,6 @@ $fixtures
 EOF
 ok "a — validateVm verdict == resolver verdict for $n fixture vm objects"
 
-# an absent vm is never injected by inspect()/fillDefaults()
 cat > "$HIMMEL_LUNA_CONFIG_PATH" <<'JSON'
 {"version":1,"luna":{"vaultPath":"/v","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"a","synthesize":"b","health":"c"}},"phi":{"declared":false}},"bridge":{"enabled":false,"envPath":"~/e","whisper":{"cli":null,"model":"m"}}}
 JSON
@@ -125,7 +120,6 @@ out=$(node -e '
   process.stdout.write(JSON.stringify({has: "vm" in r.doc, filled: r.filled.map((f) => f.path), unknown: r.unknown}));
 ' "$luna_cfg")
 [ "$out" = '{"has":false,"filled":[],"unknown":[]}' ] || fail "a: inspect() on a vm-less config injected/flagged something: $out"
-# a present vm is managed (not "unknown") and a bad one fails validation
 jq '.vm={"mode":"remote","remote":{"ssh":"u@h"}}' "$HIMMEL_LUNA_CONFIG_PATH" > "$work/c2.json"
 HIMMEL_LUNA_CONFIG_PATH="$work/c2.json" node -e '
   const r = require(process.argv[1]).inspect();
@@ -136,8 +130,7 @@ if HIMMEL_LUNA_CONFIG_PATH="$work/c3.json" node -e 'require(process.argv[1]).ins
 fi
 ok "a — absent vm stays absent; present vm is managed; invalid vm fails validation"
 
-# ── b. wizard question: one row per mode, re-asking on invalid input ─────────
-askvm() { # answers (newline-separated) -> JSON of the result + count of prompts seen
+askvm() {
   ANSWERS="$1" node -e '
     const w = require(process.argv[1]);
     const q = process.env.ANSWERS.split("\n"); let i = 0; let asked = 0;
@@ -154,10 +147,7 @@ got=$(askvm $'remote\nbad host\n-x\nu@h\n99999\nabc\n2222\n-i\nid with space\n~/
 [ "$got" = '{"r":{"mode":"remote","remote":{"ssh":"u@h","port":2222,"identity":"~/.ssh/k"}},"asked":10}' ] || fail "b: remote re-ask row: $got"
 ok "b — askVm: local/none/remote rows, re-asks ssh, port and identity on invalid input"
 
-# ── c. cadence default reads vm.mode: one row per mode ─────────────────────
-# Offer vault-stall (vault=existing); the preset defaults name it. Print which
-# dispositions come back and whether the menu told the operator why.
-askcad() { # extra-node-js-before (sets vm answer) -> JSON {vs, menu}
+askcad() {
   node -e '
     const w = require(process.argv[1]);
     const prompts = [];
@@ -188,14 +178,12 @@ printf '{"vm":{"mode":"bogus"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(askcad)
 [ "$(cad_field "$got" .vs)" = off ] || fail "c: error — vault-stall must NOT be pre-selected: $got"
 cad_field "$got" .line | grep -qF 'vm.mode config error — fix ~/.himmel/config.json' || fail "c: error — menu line does not say to fix the config: $got"
-# the wizard's own vm answer wins over the resolver when it was asked this run
 got=$(DOC='{"vm":{"mode":"none"}}' VMANS='{"mode":"local"}' askcad)
 [ "$(cad_field "$got" .vs)" = armed ] || fail "c: wizard vm=local answer should win over a none config: $got"
 printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(DOC='{"vm":{"mode":"local"}}' VMANS='{"mode":"none"}' askcad)
 [ "$(cad_field "$got" .vs)" = off ] || fail "c: wizard vm=none answer should win over a local config: $got"
 
-# error: a vm_proof row is not armable at all. Selecting it re-asks
 printf '{"vm":{"mode":"bogus"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(node -e '
   const w = require(process.argv[1]);
@@ -203,7 +191,6 @@ got=$(node -e '
   w.askCadences(async () => seq[n++], "existing", [], undefined).then((r) => console.log(JSON.stringify({ n, vs: r["vault-stall"] })));
 ' "$wizard" 2>/dev/null)
 [ "$got" = '{"n":2,"vs":"off"}' ] || fail "c: error — explicit vault-stall should be refused and re-asked: $got"
-# none: an explicit selection is the operator's ack, armable
 printf '{"vm":{"mode":"none"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 got=$(node -e '
   const w = require(process.argv[1]);
@@ -212,11 +199,9 @@ got=$(node -e '
 [ "$got" = '{"vs":"armed"}' ] || fail "c: none — an explicit selection should still be armable: $got"
 ok "c — vault-stall pre-selected only under local/remote; none/error say why; error is not armable"
 
-# the registry carries the flag on vault-stall only
 [ "$(jq -r '[.cadences[] | select(.vm_proof == true) | .id] | join(",")' "$repo_root/scripts/himmelctl/lib/cadence-registry.json")" = vault-stall ] || fail "c: vm_proof must be set on vault-stall and nothing else"
 ok "c — registry vm_proof is on vault-stall only"
 
-# ── d. non-interactive: --from-profile ───────────────────────────────────────
 fixture="$work/fixture-repo"; mkdir -p "$fixture/scripts/luna" "$fixture/scripts/lib"
 cp "$resolver" "$fixture/scripts/lib/vm-mode.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/scripts/adopt.sh"
@@ -231,7 +216,7 @@ git_stub="$work/stub"; mkdir -p "$git_stub"
 printf '#!/usr/bin/env bash\nif [ "$1" = remote ]; then echo https://github.com/someone/other.git; fi\nexit 0\n' > "$git_stub/git"
 chmod +x "$git_stub/git"
 
-mkprofile() { # <vm-json-or-empty> -> path
+mkprofile() {
   local vm=""; [ -z "$1" ] || vm=", \"vm\": $1"
   cat > "$work/profile.json" <<JSON
 {
@@ -243,7 +228,7 @@ mkprofile() { # <vm-json-or-empty> -> path
 }
 JSON
 }
-runprofile() { # sets $rc, $out; marker removed first
+runprofile() {
   rm -f "$work/marker"
   rm -f "$HIMMEL_LUNA_CONFIG_PATH"
   [ -z "${SEED:-}" ] || printf '%s\n' "$SEED" > "$HIMMEL_LUNA_CONFIG_PATH"
@@ -256,26 +241,19 @@ runprofile() { # sets $rc, $out; marker removed first
   set -e
 }
 
-# local / remote (via the resolver): armed, unchanged behaviour
-# (SEED = the wizard's own config file, which the resolver reads at apply)
 SEED='{"vm":{"mode":"local"}}'; mkprofile ""; runprofile
 [ -f "$work/marker" ] || fail "d: local — vault-stall should be armed (rc=$rc): $out"
 SEED='{"vm":{"mode":"remote","remote":{"ssh":"u@h"}}}'; runprofile
 [ -f "$work/marker" ] || fail "d: remote — vault-stall should be armed (rc=$rc): $out"
-# none: refused, with a message
 SEED='{"vm":{"mode":"none"}}'; runprofile
 [ ! -f "$work/marker" ] || fail "d: none — vault-stall must NOT be armed non-interactively: $out"
 if ! printf '%s' "$out" | grep -qF 'vault-stall' || ! printf '%s' "$out" | grep -qF 'vm.mode=none'; then fail "d: none — no clear refusal message: $out"; fi
-# error: refused (a vm the resolver rejects and validateVm accepts). The seed
-# is the config this profile converges to, with its port hand-edited to 22.0:
-# a run that changes nothing writes nothing, so the float stays on disk.
 SEED='{"vm":{"mode":"remote","remote":{"ssh":"u@h","port":22}}}'; runprofile
 float_seed=$(sed -E 's/"port": *22([^0-9]|$)/"port": 22.0\1/' "$HIMMEL_LUNA_CONFIG_PATH")
 printf '%s' "$float_seed" | grep -qF '"port": 22.0' || fail "d: could not build the converged float-port seed: $float_seed"
 SEED="$float_seed"; runprofile
 [ ! -f "$work/marker" ] || fail "d: error — vault-stall must NOT be armed: $out"
 printf '%s' "$out" | grep -qF 'vm.mode config error' || fail "d: error — no clear refusal message: $out"
-# the profile's own vm answer wins over the config it changes
 SEED='{"vm":{"mode":"none"}}'; mkprofile '{"mode":"local"}'; runprofile
 [ -f "$work/marker" ] || fail "d: profile vm=local should arm vault-stall (rc=$rc): $out"
 SEED='{"vm":{"mode":"local"}}'; mkprofile '{"mode":"none"}'; runprofile
@@ -283,16 +261,13 @@ SEED='{"vm":{"mode":"local"}}'; mkprofile '{"mode":"none"}'; runprofile
 SEED=
 ok "d — --from-profile arms vault-stall under local/remote, refuses it under none/error (profile vm answer wins)"
 
-# persistence: remote is written; local over an absent vm writes nothing
 mkprofile '{"mode":"remote","remote":{"ssh":"u@h","port":2222}}'; runprofile
 [ "$(jq -c .vm "$HIMMEL_LUNA_CONFIG_PATH")" = '{"mode":"remote","remote":{"ssh":"u@h","port":2222}}' ] || fail "d: remote vm answer not persisted (rc=$rc): $(cat "$HIMMEL_LUNA_CONFIG_PATH" 2>&1) $out"
 mkprofile '{"mode":"local"}'; runprofile
 jq -e 'has("vm") | not' "$HIMMEL_LUNA_CONFIG_PATH" >/dev/null || fail "d: a local answer with no prior vm must not write a vm key: $(cat "$HIMMEL_LUNA_CONFIG_PATH")"
-# a profile with a bad vm fails loud before any side effect
 mkprofile '{"mode":"remote","remote":{"ssh":"-x"}}'; runprofile
 if [ "$rc" -eq 0 ] || [ -f "$work/marker" ]; then fail "d: invalid profile vm must fail (rc=$rc): $out"; fi
 ok "d — vm answer persisted only when it changes the config; invalid profile vm refused"
-# a remote answer that omits port/identity means the defaults: it must not keep the previous target's
 got=$(node -e '
   const d = { vm: { mode: "remote", x: 1, remote: { ssh: "a@h", port: 2222, identity: "/k" } } };
   const changed = require(process.argv[1]).applyVmAnswer(d, { mode: "remote", remote: { ssh: "b@h" } });
@@ -301,12 +276,8 @@ got=$(node -e '
 [ "$got" = '{"changed":true,"vm":{"mode":"remote","x":1,"remote":{"ssh":"b@h"}}}' ] || fail "d: remote answer without port/identity kept the old ones: $got"
 ok "d — a remote answer that omits port/identity drops the previous target's"
 
-# ── e. the resolver decides, on the config as written (J1947 B1) ─────────────
-# A config the JS validator accepts but the resolver rejects (rc 2): a JSON
-# float port. A vm answer equal to it leaves the file as it is, so vault-stall
-# must be refused as a config error, interactively and via --from-profile.
 float_cfg='{"vm":{"mode":"remote","remote":{"ssh":"u@h","port":22.0}}}'
-askcad_doc() { # <answer-json> -> {n, vs}; doc = the wizard's own read of its config
+askcad_doc() {
   node -e '
     const w = require(process.argv[1]);
     const doc = require(process.argv[2]).inspect().doc;
@@ -319,13 +290,9 @@ printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 printf '%s\n' "$float_cfg" > "$HIMMEL_LUNA_CONFIG_PATH"
 got=$(askcad_doc '{"mode":"remote","remote":{"ssh":"u@h","port":22,"identity":"~/.ssh/id_ed25519"}}')
 [ "$got" = '{"n":2,"vs":"off"}' ] || fail "e: interactive float port — vault-stall must be refused as a config error: $got"
-# (the interior-\x1c ssh row left this section in the JS validator
-# now rejects it too, so the wizard cannot read such a config at all, table a)
-# control: the same answer over an integer port arms
 printf '{"vm":{"mode":"remote","remote":{"ssh":"u@h","port":22}}}\n' > "$HIMMEL_LUNA_CONFIG_PATH"
 got=$(askcad_doc '{"mode":"remote","remote":{"ssh":"u@h","port":22,"identity":"~/.ssh/id_ed25519"}}')
 [ "$got" = '{"n":1,"vs":"armed"}' ] || fail "e: interactive integer port control should arm: $got"
-# --from-profile: the float port on disk (converged seed from d), an equal profile answer
 SEED="$float_seed"; mkprofile '{"mode":"remote","remote":{"ssh":"u@h","port":22}}'; runprofile; SEED=
 [ ! -f "$work/marker" ] || fail "e: --from-profile float port — vault-stall must NOT be armed: $out"
 printf '%s' "$out" | grep -qF 'vm.mode config error' || fail "e: --from-profile float port — no config-error refusal: $out"

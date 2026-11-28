@@ -81,7 +81,6 @@ kill_tree() {
   sleep 1
   kill -KILL "$root" 2>/dev/null || true
 }
-# Called indirectly by traps.
 # shellcheck disable=SC2317,SC2329
 cleanup() {
   if [ "$LOCK_HELD" -eq 1 ]; then
@@ -91,7 +90,6 @@ cleanup() {
   fi
   [ -z "$TMP_ROOT" ] || rm -rf "$TMP_ROOT"
 }
-# Called indirectly by traps.
 # shellcheck disable=SC2317,SC2329
 cancel() {
   local signal="$1" code=130
@@ -348,9 +346,6 @@ if [ "$OWNER" = "dispatcher" ]; then
     done <<EOF
 $(git -C "$CWD" worktree list --porcelain 2>/dev/null)
 EOF
-    # Compare canonicalised paths: WORKTREE is whatever git recorded, CWD came
-    # through normalize_path (logical `pwd`), so the same directory reached via
-    # a symlink (/tmp vs /private/tmp) would otherwise slip past this refusal.
     CANONICAL_CWD="$(canonical_dir "$CWD" 2>/dev/null || printf '%s
 ' "$CWD")"
     CANONICAL_WORKTREE="$(canonical_dir "$WORKTREE" 2>/dev/null || printf '%s
@@ -396,7 +391,6 @@ if [ "$OWNER" = "lane" ]; then add_mapped cwd "$CWD"; else add_mapped cwd "$WORK
 add_mapped briefFile "$EFFECTIVE_BRIEF"
 add_mapped name "$NAME"
 add_mapped branch "$BRANCH"
-# Some stdin lanes require an explicit wrapper opt-in, before model args.
 STDIN_BRIEF_FLAG="$(printf '%s\n' "$LANE_JSON" | jq -r '.dispatch.flags.stdinBrief // ""')"
 if [ "$DELIVERY" = "stdin" ] && [ -n "$STDIN_BRIEF_FLAG" ]; then
   CMD[${#CMD[@]}]="$STDIN_BRIEF_FLAG"
@@ -409,8 +403,6 @@ if [ -n "$LANE_LOG" ]; then
 fi
 add_mapped log "$LANE_LOG"
 
-# Registry-defined environment-to-flag mappings cover machine-local shapes such
-# as the long-lived WSL clone without adding lane IDs to this script.
 while IFS='=' read -r env_name env_flag || [ -n "$env_name" ]; do
   env_flag="${env_flag%$'\r'}"
   [ -n "$env_name" ] || continue
@@ -468,11 +460,6 @@ if [ "$OWNER" = "lane" ]; then
 fi
 if [ "$SESSION_VALIDATION_FAILED" -eq 0 ] && [ -z "$SESSION_DIR" ]; then
   SESSION_DIR="$BRIDGE/lane-sessions/$LANE-$NAME-$(date +%s)-$$"
-  # An unchecked mkdir left the later meta.json write to fail and the report to
-  # show an empty status. Dying here instead would be worse: the EXIT trap wipes
-  # TMP_ROOT, and $CAPTURE is the only copy of a worker that already ran. So the
-  # failure degrades into the same report path validation failures take, under
-  # its own reason so the cause survives.
   if ! mkdir -p "$SESSION_DIR"; then
     echo "dispatch-lane.sh: could not create dispatcher-owned session directory: $SESSION_DIR" >&2
     SESSION_NOTE="could not create dispatcher-owned session directory: $SESSION_DIR"

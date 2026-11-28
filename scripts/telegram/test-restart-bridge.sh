@@ -36,12 +36,6 @@ set -uo pipefail
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/restart-bridge-test.XXXXXX") || exit 1
 [ -n "$WORK" ] || exit 1
 
-# capture_ps_ef. `ps -ef` with the widest CMD column available. BSD-derived
-# ps (macOS) truncates the last (CMD) column to terminal width even when
-# stdout is a pipe/file, which would truncate the fakebin paths this suite
-# greps for; `-ww` requests unlimited width there. Not every `ps` accepts
-# `-w` (this repo's Git Bash MSYS ps rejects it), probe by trying `-ww`
-# first and falling back to a bare `ps -ef` when it errors.
 capture_ps_ef() {
   local out
   if out=$(ps -ww -ef 2>/dev/null); then
@@ -53,18 +47,9 @@ capture_ps_ef() {
 
 # shellcheck disable=SC2317,SC2329 # cleanup runs from a trap, so it only LOOKS unreachable
 cleanup() {
-  # best-effort: reap any fake-bun processes this run may have left behind
-  # (a case that never called `stop` on its own). The fake bun's idle loop
-  # sleeps in 1s ticks, so anything missed here self-terminates within ~1s
-  # of its parent dying regardless.
   local pids=() p pat
-  # Both trees: the fixture's own fake bun AND the decoy copy the
-  # foreign-bridge case launches from a separate path. Two
-  # literal -F sweeps rather than one regex, $WORK is an mktemp path and may
-  # legitimately carry regex metacharacters.
   for pat in "$WORK/fakebin/bun" "$WORK/decoybin/bun" "$WORK/slowbin/stage2" "$HOME/.bun/bin/bun" "$WORK/precedence-bin/bun"; do
     # shellcheck disable=SC2009 # portable across GNU/BSD/MSYS ps -ef; pgrep is
-    # inconsistent/absent on this repo's MSYS dev host.
     while IFS= read -r p; do [ -n "$p" ] && pids+=("$p"); done \
       < <(capture_ps_ef | grep -F "$pat" | grep -v grep | awk '{print $2}')
   done
@@ -86,23 +71,12 @@ mkdir -p "$BRIDGE_LOCK_DIR"
 export TELEGRAM_BOT_TOKEN="test-fixture-token-0123456789abcdef"
 unset HIMMEL_REPO 2>/dev/null || true
 
-# The fixture's OWN repo root, never the real checkout. restart-bridge.sh
-# scopes its kills to the launching instance's bridge dir
-# ($repo/scripts/telegram), so a fixture passing the real $REPO_ROOT would
-# share a bridge dir with the operator's production bridge and sweep it away
-# (proven live). The fixture bridge dir MUST differ from any real
-# one. Only the EXISTENCE of supervisor.ts is checked by the launcher, and the
-# fake `bun` below never reads it, so an empty stub is enough.
 FIXTURE_REPO="$WORK/repo"
 FIXTURE_BRIDGE_DIR="$FIXTURE_REPO/scripts/telegram"
 mkdir -p "$FIXTURE_BRIDGE_DIR" "$FIXTURE_REPO/scripts/lib"
 cp "$REPO_ROOT/scripts/lib/resolve-bun.sh" "$FIXTURE_REPO/scripts/lib/resolve-bun.sh"
 : > "$FIXTURE_BRIDGE_DIR/supervisor.ts"
 
-# Declare ourselves a test fixture. restart-bridge.sh REFUSES start/stop/run
-# with rc=3 under this marker when BRIDGE_ROOT is unset, belt and braces for a
-# fixture that sandboxes HOME but forgets the bridge root. Ours IS sandboxed
-# (just above), so the guard correctly does not fire for the rest of the suite.
 export HIMMEL_TEST_FIXTURE=1
 
 FAKE_BIN="$WORK/fakebin"
@@ -130,9 +104,6 @@ EOF
 chmod +x "$FAKE_BIN/bun"
 export PATH="$FAKE_BIN:$PATH"
 
-# A SECOND copy of the same fake bun, on its own path, for the foreign-bridge
-# case: its `ps` lines never collide with the $FAKE_BIN counts the rest of the
-# suite polls on, so the two populations can be counted independently.
 DECOY_BIN="$WORK/decoybin"
 mkdir -p "$DECOY_BIN"
 cp "$FAKE_BIN/bun" "$DECOY_BIN/bun"
@@ -141,16 +112,12 @@ DECOY_DIR="$WORK/decoy-root/scripts/telegram"
 mkdir -p "$DECOY_DIR"
 DECOY_PAT="$DECOY_BIN/bun"
 
-# start_decoy. Launch one decoy bridge (supervisor + its poller child) from
-# the decoy root; sets $decoy_pid to the supervisor's pid. `exec` inside the
-# subshell keeps $! the pid that ends up running the fake bun.
 decoy_pid=""
 start_decoy() {
   ( cd "$DECOY_DIR" && exec "$DECOY_BIN/bun" supervisor.ts ) >>"$WORK/decoy.log" 2>&1 &
   decoy_pid=$!
 }
 
-# decoy_poller_pid. The pid of the decoy's poller child.
 decoy_poller_pid() {
   # shellcheck disable=SC2009 # see the trap cleanup comment above
   capture_ps_ef | grep -F -- "$DECOY_BIN/bun poller.ts" | grep -v grep | awk '{print $2}' | tail -n1
@@ -165,8 +132,6 @@ reap_decoys() {
   poll_until "$DECOY_PAT" 0 15 >/dev/null
 }
 
-# plant_pidfile <supervisor-pid> [poller-pid]. Forge OUR ledger so it records
-# the decoy, the way a shared BRIDGE_ROOT genuinely would.
 plant_pidfile() {
   if [ -n "${2:-}" ]; then
     printf '{"supervisor":%s,"poller":%s}' "$1" "$2" > "$BRIDGE_ROOT/supervisor.pid"
@@ -175,15 +140,11 @@ plant_pidfile() {
   fi
 }
 
-# age_pidfile <seconds-back>. Back-date the PIDFILE (never the process: a
-# process's start time cannot be faked) so a live decoy reads as having started
-# AFTER the ledger was written, the recycled-pid shape. rc=1 when neither
-# touch dialect is available, so the caller can SKIP rather than fake a pass.
 age_pidfile() {
   local back="$1" ts stamp
   ts=$(( $(date +%s) - back ))
-  touch -d "@$ts" "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null && return 0   # GNU
-  stamp=$(date -r "$ts" +%Y%m%d%H%M.%S 2>/dev/null) || return 1           # BSD
+  touch -d "@$ts" "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null && return 0
+  stamp=$(date -r "$ts" +%Y%m%d%H%M.%S 2>/dev/null) || return 1
   touch -t "$stamp" "$BRIDGE_ROOT/supervisor.pid" 2>/dev/null
 }
 
@@ -194,20 +155,12 @@ pass() { echo "PASS $1"; PASS_COUNT=$((PASS_COUNT + 1)); }
 fail() { echo "FAIL $1 -- $2" >&2; FAIL_COUNT=$((FAIL_COUNT + 1)); }
 skip() { echo "SKIP $1 -- $2" >&2; SKIP_COUNT=$((SKIP_COUNT + 1)); }
 check() {
-  # check <name> <expected> <actual>
   if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected '$2', got '$3'"; fi
 }
 
-# Capability probes, so a host that cannot express a case SKIPs it
-# (loudly, with the reason) instead of failing it. Each MEASURES the behaviour the
-# case needs -- never uname / id -u.
 # shellcheck source=../lib/host-caps.sh
 . "$REPO_ROOT/scripts/lib/host-caps.sh"
 hskip() { host_skip "$1 -- $2"; SKIP_COUNT=$((SKIP_COUNT + 1)); }
-# HOST_PS_O: per-pid `ps -o` columns. restart-bridge.sh dates a ledger pid with
-# `ps -o etimes=` / `-o lstart=` and the `run` case reads `ps -o args=`. Git Bash's
-# (Cygwin) ps has no -o at all, so every ledger entry there is undeterminable and
-# the shared-root / recycled-pid cases cannot tell a fresh entry from a stale one.
 HOST_PS_O=0
 _ps_args=$(ps -o args= -p $$ 2>/dev/null) || _ps_args=""
 _ps_et=$(ps -o etimes= -p $$ 2>/dev/null | tr -d '[:space:]') || _ps_et=""
@@ -222,10 +175,6 @@ HOST_CAN_DENY_WRITE=0
 if host_can_deny_write; then HOST_CAN_DENY_WRITE=1; fi
 HOST_PS_O_WHY="this host's ps has no working per-pid '-o' columns (etimes/lstart/args), so a process cannot be dated or its argv read"
 
-# run_with_timeout <secs> <cmd...>. Bounds a call to the script under test so
-# a genuine hang never wedges the whole suite. Uses GNU `timeout` when
-# present; otherwise a portable background+poll fallback (never assumes
-# `timeout` exists, absent by default on macOS).
 # shellcheck source=../lib/timeout-bin.sh
 . "$REPO_ROOT/scripts/lib/timeout-bin.sh"
 run_with_timeout() {
@@ -250,17 +199,11 @@ run_with_timeout() {
 }
 
 count_procs() {
-  # count_procs <literal-substring>. Number of live process lines containing
-  # the substring (the fake bun always logs its FULL invoked path + arg, e.g.
-  # "$FAKE_BIN/bun poller.ts", so a literal grep -F is exact and portable
-  # across GNU/BSD/MSYS `ps -ef` column layouts).
   # shellcheck disable=SC2009 # see the trap cleanup comment above
   capture_ps_ef | grep -F -- "$1" | grep -v grep | grep -c . || true
 }
 
 poll_until() {
-  # poll_until <substring> <expected-count> [max-attempts]. Polls up to
-  # ~(max-attempts * 0.2)s, printing the final observed count either way.
   local pattern="$1" expected="$2" max="${3:-30}" i=0 c
   while [ "$i" -lt "$max" ]; do
     c=$(count_procs "$pattern")
@@ -278,7 +221,6 @@ status_bridge(){ run_with_timeout 20 "$SCRIPT" --repo "$FIXTURE_REPO" status; }
 POLLER_PAT="$FAKE_BIN/bun poller.ts"
 SUPERVISOR_PAT="$FAKE_BIN/bun supervisor.ts"
 
-# ── Case: double start -> exactly one poller survives ──────────────────────
 start_bridge >"$WORK/log-start1.log" 2>&1
 c1=$(poll_until "$POLLER_PAT" 1 30)
 check "first start: exactly one poller" 1 "$c1"
@@ -289,7 +231,6 @@ check "double start: exactly one poller survives after the 2nd start" 1 "$c2"
 sc2=$(poll_until "$SUPERVISOR_PAT" 1 10)
 check "double start: exactly one supervisor survives after the 2nd start" 1 "$sc2"
 
-# ── Case: stop releases everything; status reports without side effects ────
 status_bridge >"$WORK/log-status.log" 2>&1
 status_rc=$?
 check "status: exits 0" 0 "$status_rc"
@@ -304,10 +245,6 @@ check "stop: releases every poller" 0 "$c_after_stop"
 sc_after_stop=$(poll_until "$SUPERVISOR_PAT" 0 10)
 check "stop: releases every supervisor" 0 "$sc_after_stop"
 
-# Lock released: a fresh non-blocking flock acquisition on the same path
-# should succeed immediately once `stop` (and its own script process) exited.
-# The redirection here is scoped to this ONE `flock` invocation, so the lock
-# self-releases the moment the command returns, no separate unlock needed.
 if command -v flock >/dev/null 2>&1; then
   TOKEN_LOCK=$("$SCRIPT" --print-lock-path)
   mkdir -p "$(dirname "$TOKEN_LOCK")"
@@ -320,11 +257,6 @@ else
   skip "stop: lock is free for immediate re-acquisition afterward" "no 'flock' on PATH on this host"
 fi
 
-# ── Case: stale-PROC kill, an orphaned poller (no supervisor) is killed on start ──
-# Launched with cwd = the FIXTURE bridge dir, which is both what instance
-# scoping requires and more faithful: a real orphan was started
-# by a previous start_verb, so it carries exactly that cwd. `exec` inside the
-# subshell keeps $! the pid that ends up running the fake bun.
 ( cd "$FIXTURE_BRIDGE_DIR" && exec "$FAKE_BIN/bun" poller.ts ) >"$WORK/orphan.log" 2>&1 &
 orphan_pid=$!
 orphan_seen=$(poll_until "$POLLER_PAT" 1 30)
@@ -344,7 +276,6 @@ stop_bridge >"$WORK/log-stop2.log" 2>&1
 poll_until "$POLLER_PAT" 0 30 >/dev/null
 poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 
-# ── Case: lock path carries a token HASH, never raw token material ─────────
 TOKEN_LOCK=$("$SCRIPT" --print-lock-path)
 if [ -n "$TOKEN_LOCK" ]; then pass "--print-lock-path: prints a non-empty path"; else fail "--print-lock-path: prints a non-empty path" "empty output"; fi
 
@@ -371,15 +302,7 @@ else
   skip "lock path matches the pinned formula" "no sha256sum/shasum on PATH to cross-check independently"
 fi
 
-# ── Case: a stale lock left by a killed holder does not wedge the next start ──
 if command -v flock >/dev/null 2>&1; then
-  # A SINGLE process holds the lock end-to-end (fork once, then `exec` into
-  # `sleep` so the SAME pid keeps fd 9 open), killing that one pid closes
-  # its fd and releases the kernel-level flock immediately, the exact
-  # "holder died" shape stale-lock recovery exists for. (Piping the lock
-  # through `flock file -c cmd` instead would spawn `cmd` as a CHILD that
-  # inherits (and can keep open) the same locked fd, so killing only the
-  # parent would NOT reliably release it.)
   (
     exec 9>"$TOKEN_LOCK"
     flock -n 9 || exit 1
@@ -402,24 +325,11 @@ else
   skip "stale lock from a killed holder does not wedge the next start" "no 'flock' on PATH on this host (MSYS/Windows Git Bash here) — the real target is Linux; flock's kernel-level release-on-exit is not exercisable without it"
 fi
 
-# ── Case: a FOREIGN bridge survives START's stale sweep ─────
-# start_verb's stale sweep is the PROVEN killer: it is what SIGKILLed the
-# operator's live supervisor/poller (pids 1751090/1751099) while this suite
-# reported all-green. The decoy runs `bun supervisor.ts` (which spawns its own
-# poller.ts child) from ITS OWN bridge dir, exactly the shape of a second
-# himmel checkout's real bridge, and exactly what the old machine-wide
-# entrypoint-name matcher used to sweep away.
 start_decoy
 decoy_seen=$(poll_until "$DECOY_PAT" 2 30)
 check "foreign-bridge setup: the decoy supervisor+poller are alive before start" 2 "$decoy_seen"
 
 start_bridge >"$WORK/log-start-foreign.log" 2>&1
-# Non-destructive signal: leaving a foreign bridge alone must be VISIBLE, not
-# silent. The launcher no longer papers over a shared-token misconfiguration.
-# The count is asserted as ">= our 2 decoys", never as an exact number: the
-# warning legitimately also counts any OTHER bridge live on the host (an
-# operator's real one included), which is the whole point of it, so an exact
-# match would make this case depend on what else the machine is running.
 warn_n=$(sed -n 's/.*left \([0-9][0-9]*\) bridge-shaped process(es) alone.*/\1/p' "$WORK/log-start-foreign.log" | tail -n1)
 if [ -n "$warn_n" ] && [ "$warn_n" -ge 2 ]; then
   pass "foreign bridge: start WARNS that it left the foreign bridge process(es) alone (n=$warn_n >= our 2 decoys)"
@@ -440,18 +350,14 @@ if kill -0 "$decoy_pid" 2>/dev/null; then
 else
   fail "foreign bridge: the decoy's original supervisor pid is still alive after start" "pid $decoy_pid is gone"
 fi
-# …and our own bridge still converged, so the sweep was not simply disabled.
 cf1=$(poll_until "$POLLER_PAT" 1 30)
 check "foreign bridge: our own start still converges to exactly one poller" 1 "$cf1"
 cf2=$(poll_until "$SUPERVISOR_PAT" 1 10)
 check "foreign bridge: our own start still converges to exactly one supervisor" 1 "$cf2"
 
-# ── Case: a FOREIGN bridge survives our stop ──────────────────────────────
 stop_bridge >"$WORK/log-stop-foreign.log" 2>&1
 stop_foreign_rc=$?
 check "foreign bridge: stop exits 0" 0 "$stop_foreign_rc"
-# 'killed 2' is the non-vacuity half: stop really did kill OUR supervisor+poller
-# in the very same call that left the decoy standing.
 if grep -q "stop: killed 2 bridge process(es)" "$WORK/log-stop-foreign.log"; then
   pass "foreign bridge: stop reports 'killed 2' — it killed OUR bridge, not nothing"
 else
@@ -468,8 +374,6 @@ else
   fail "foreign bridge: the decoy's original supervisor pid is still alive after stop" "pid $decoy_pid is gone"
 fi
 
-# ── Case: with nothing of ours running, stop is a clean no-op ─────────────
-# The decoy is still up; a machine-wide matcher would report killing it.
 stop_bridge >"$WORK/log-stop-noop.log" 2>&1
 if grep -q "stop: killed 0 bridge process(es)" "$WORK/log-stop-noop.log"; then
   pass "foreign bridge: a second stop reports 'killed 0' while the decoy is still up"
@@ -480,35 +384,14 @@ fi
 decoy_after_noop=$(count_procs "$DECOY_PAT")
 check "foreign bridge: the decoy survives the no-op stop too" 2 "$decoy_after_noop"
 
-# ── Shared RED-control setup ───────────────────────────────────────────────
-# Read by the sourced red-control.sh (where its stderr capture lands), not by
-# this file, exported for the same reason scripts/lib/test-red-control.sh
-# exports it, so the scratch capture stays inside $WORK and the EXIT trap reaps it.
 RED_CONTROL_TMPDIR="$WORK"
 export RED_CONTROL_TMPDIR
 # shellcheck source=../lib/red-control.sh
 . "$REPO_ROOT/scripts/lib/red-control.sh"
 
-# SAFETY FENCE, shared by every control below, and deliberately NOT part of
-# any mutation. Each mutant re-enables (or suppresses) a cross-instance
-# decision, and the machine-wide one would SIGKILL the operator's real Telegram
-# bridge: that is the bug under test, and a control must not reproduce it on a
-# live machine. This stand-in `ps` runs the real one and passes through ONLY
-# command lines under this fixture's scratch dir, so a mutant's candidate set
-# can never contain anything real. It only ever REMOVES real processes; the
-# decoy (the process the assertions are about) lives under $WORK and stays in
-# the set, so each mutation is still fully exercised.
 PS_FENCE="$WORK/psfence"
 mkdir -p "$PS_FENCE"
 REAL_PS=$(command -v ps)
-# Only the CANDIDATE SCAN (`ps -ef`) is filtered. The launcher also runs
-# per-pid `ps -o etimes=/-o lstart= -p <pid>` to date a ledger entry, and those
-# must pass through untouched, filtering them made every timestamp
-# undeterminable, which silently took ledger_entry_fresh's degrade path and
-# made a mutant look green for the wrong reason. Passing them through cannot
-# widen the blast radius: a per-pid query is only ever made about a pid that is
-# already in the (filtered) candidate set, so it can never introduce a real
-# process into the kill set.
 cat > "$PS_FENCE/ps" <<EOF
 #!/usr/bin/env bash
 filter=0
@@ -520,24 +403,11 @@ exit 0
 EOF
 chmod +x "$PS_FENCE/ps"
 
-# mutant_killed_from_stdout. The count the mutant itself reported. Derived
-# from its OWN stdout so red-control contract point (b), "it produced a value",
-# is real rather than inferred from the process table alone.
 mutant_killed_from_stdout() {
   printf '%s\n' "$RED_CONTROL_OUT" | sed -n 's/.*stop: killed \([0-9][0-9]*\) bridge process(es).*/\1/p' | tail -n1
 }
 
-# ── Case: a SHARED-ROOT bridge (our ledger, foreign cwd, live entry) IS swept ─
-# The other half of instance scoping, and the ordinary local shape: a git
-# worktree and the primary checkout share $HOME and therefore BRIDGE_ROOT, but
-# have different bridge dirs. They share ONE supervisor.pid, so each must still
-# sweep the other or both poll the same token. Planting BOTH decoy pids is what
-# a real supervisor records. The pidfile is written AFTER the decoy started, so
-# the entry is live, not stale.
 if [ "$HOST_PS_O" -ne 1 ]; then
-  # Without per-pid ps -o the ledger entry's age is undeterminable, so
-  # a live ledger entry cannot be told from a recycled one -- reap the decoy this
-  # case would have stopped, so the next case starts from a clean process table.
   hskip "shared root: a bridge recorded in OUR live ledger is swept despite a foreign cwd" "$HOST_PS_O_WHY"
   hskip "RED control (shared root): the sweep assertion is non-vacuous" "$HOST_PS_O_WHY"
   reap_decoys
@@ -555,10 +425,6 @@ sharedroot_after=$(poll_until "$DECOY_PAT" 0 15)
 check "shared root: both recorded decoy processes are gone" 0 "$sharedroot_after"
 rm -f "$BRIDGE_ROOT/supervisor.pid"
 
-# ── RED control for the shared-root case ──────────────────────────────────
-# Mutate the freshness comparison to `false`: every ledger entry then reads as
-# stale, source (2) never fires, and the shared-root bridge is misclassified as
-# foreign and left running, the duplicate-poller regression.
 MUTANT_FRESH_FALSE="$WORK/mutant-fresh-false.sh"
 # shellcheck disable=SC2016 # $started/$fresh_cutoff are literal text in the file being mutated
 sed 's|^\( *\)\[ "\$started" -le "\$fresh_cutoff" \]$|\1false|' "$SCRIPT" > "$MUTANT_FRESH_FALSE"
@@ -589,27 +455,12 @@ else
 fi
 fi
 
-# ── Case: an UNDETERMINABLE freshness verdict cannot override a foreign cwd ─
-# The degrade exists so a host with neither cwd nor timestamps can still stop
-# its own bridge, not so that a ledger entry outranks cwd evidence we DO have.
-# Simulated by stubbing `stat` (both the GNU and BSD forms fail), the same
-# stand-in-on-PATH shape the fake `bun` and the ps fence already use. The pair
-# is what makes it non-vacuous: identical state, one env difference, with the
-# stub the decoy SURVIVES, without it the very same decoy IS swept.
-#
-# Not exercisable here, and named rather than glossed: the OTHER arm (cwd
-# unreadable AND freshness undeterminable, which still licenses ownership) has
-# no hermetic simulation on Linux, /proc/<pid>/cwd is genuinely readable for
-# our own processes and cannot be hidden without root.
 STAT_STUB="$WORK/statstub"
 mkdir -p "$STAT_STUB"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$STAT_STUB/stat"
 chmod +x "$STAT_STUB/stat"
 
 if [ "$HOST_PS_O" -ne 1 ]; then
-  # The pair's control half ("timestamps readable -> swept") needs a
-  # ps that can date the ledger entry; this host's cannot, so neither half is a
-  # discriminating measurement.
   hskip "undeterminable freshness: a ledger entry does NOT override a readable, foreign cwd" "$HOST_PS_O_WHY"
   hskip "undeterminable freshness (control): with timestamps readable, the same decoy IS swept" "$HOST_PS_O_WHY"
 else
@@ -618,8 +469,6 @@ degrade_seen=$(poll_until "$DECOY_PAT" 2 30)
 check "degrade setup: a fresh decoy is alive" 2 "$degrade_seen"
 plant_pidfile "$decoy_pid" "$(decoy_poller_pid)"
 
-# `env` rather than a subshell PATH assignment: it puts the stub in front for
-# exactly this one invocation without the suite's own PATH ever changing.
 degrade_out=$(run_with_timeout 20 env PATH="$STAT_STUB:$PATH" bash "$SCRIPT" --repo "$FIXTURE_REPO" stop 2>&1)
 case "$degrade_out" in
   *"stop: killed 0 bridge process(es)"*)
@@ -633,8 +482,6 @@ esac
 degrade_after=$(count_procs "$DECOY_PAT")
 check "undeterminable freshness: the decoy survives" 2 "$degrade_after"
 
-# The discriminating half: same decoy, same ledger, WITHOUT the stub it is
-# swept, so the survival above is the degrade narrowing, not a dead fixture.
 stop_bridge >"$WORK/log-stop-degrade-control.log" 2>&1
 if grep -q "stop: killed 2 bridge process(es)" "$WORK/log-stop-degrade-control.log"; then
   pass "undeterminable freshness (control): with timestamps readable, the same decoy IS swept"
@@ -647,27 +494,11 @@ check "undeterminable freshness (control): the decoy is gone" 0 "$degrade_contro
 rm -f "$BRIDGE_ROOT/supervisor.pid"
 fi
 
-# ── Case: the pidfile mtime is read ONCE per scan, not once per candidate ──
-# The caching half of the read-order fix, and the half that IS observable from
-# outside: a counting `stat` stub records every invocation. With the mtime
-# captured once by the scan there is exactly ONE; when ledger_entry_fresh
-# stat'ed the file itself there was one per ledger-matched candidate, which is
-# 2 here (both decoy pids are planted). So the count discriminates.
-#
-# The ORDERING half (mtime before contents) is deliberately NOT asserted
-# here: reproducing a mid-scan rewrite needs a stub that mutates the pidfile
-# between the two reads, and such a case would be asserting the stub's
-# behaviour rather than the launcher's. It rests on the argument recorded in
-# list_bridge_pids' comment instead.
 STAT_COUNT_DIR="$WORK/statcount"
 mkdir -p "$STAT_COUNT_DIR"
 STAT_COUNT_FILE="$WORK/stat-calls.txt"
 REAL_STAT=$(command -v stat)
 if [ -n "$REAL_STAT" ]; then
-  # Count only the calls that SUCCEED. pidfile_mtime tries GNU
-  # `stat -c %Y` first and falls back to BSD `stat -f %m`; on a BSD host the GNU
-  # try fails (rc 1) before the read that works, so counting every invocation
-  # reported 2 for one scan. A failed try reads nothing, so it is not a read.
   cat > "$STAT_COUNT_DIR/stat" <<EOF
 #!/usr/bin/env bash
 "$REAL_STAT" "\$@"
@@ -692,12 +523,6 @@ else
     "no 'stat' on PATH to wrap with a counting stub on this host"
 fi
 
-# ── Case: a STALE ledger entry (recycled pid) is NOT swept ────────────────
-# The recycling shape: our supervisor died, its pid was reused by ANOTHER
-# checkout's supervisor, so that pid is a live bridge candidate AND still sits
-# in our ledger. Distinguished from the shared-root case above by ONE fact,
-# the process started AFTER the ledger was written. We age the PIDFILE rather
-# than fake the process: a real process's start time cannot be forged.
 start_decoy
 recycled_seen=$(poll_until "$DECOY_PAT" 2 30)
 check "recycled-pid setup: a fresh decoy is alive" 2 "$recycled_seen"
@@ -705,9 +530,6 @@ start_bridge >"$WORK/log-start-recycled.log" 2>&1
 poll_until "$POLLER_PAT" 1 30 >/dev/null
 plant_pidfile "$decoy_pid"
 if [ "$HOST_PS_O" -ne 1 ]; then
-  # A recycled pid is told from a live one by the process's start
-  # time (ps -o etimes/lstart) vs the ledger's mtime; with no per-pid ps -o the
-  # two entries read the same, and the case (and its RED control) cannot tell them apart.
   hskip "recycled pid: a ledger entry whose process started AFTER the pidfile survives" "$HOST_PS_O_WHY"
   hskip "RED control (recycled pid): the staleness assertion is non-vacuous" "$HOST_PS_O_WHY"
   stop_bridge >"$WORK/log-stop-recycled.log" 2>&1
@@ -727,11 +549,6 @@ elif age_pidfile 300; then
     fail "recycled pid: the planted decoy pid itself is still alive after stop" "pid $decoy_pid is gone"
   fi
 
-  # ── RED control for the recycled-pid case ──────────────────────────────
-  # Mutate the same freshness comparison the other way, to `true`: every
-  # ledger entry then reads as live, and the recycled pid is claimed and
-  # killed. Only the supervisor pid was planted, so the poller (foreign cwd,
-  # not in the ledger) stays: killed=1 / decoy_after=1.
   MUTANT_FRESH_TRUE="$WORK/mutant-fresh-true.sh"
   # shellcheck disable=SC2016 # $started/$fresh_cutoff are literal text in the file being mutated
   sed 's|^\( *\)\[ "\$started" -le "\$fresh_cutoff" \]$|\1true|' "$SCRIPT" > "$MUTANT_FRESH_TRUE"
@@ -764,26 +581,16 @@ poll_until "$POLLER_PAT" 0 30 >/dev/null
 poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 reap_decoys
 
-# ── RED control: the machine-wide matcher (the original bug) ───
-# With no ledger entry at all, the decoy is foreign purely by cwd. Neutering
-# the cwd comparison restores the original behaviour that SIGKILLed the
-# operator's live bridge.
 start_decoy
 mw_seen=$(poll_until "$DECOY_PAT" 2 30)
 check "machine-wide control setup: a fresh decoy is alive" 2 "$mw_seen"
 MUTANT="$WORK/mutant-restart-bridge.sh"
 # shellcheck disable=SC2016 # the single quotes are REQUIRED: $cwd/$BRIDGE_DIR_REAL
-# are literal text in the file being mutated, not variables to expand here.
 sed 's|^\( *\)\[ "\$cwd" = "\$BRIDGE_DIR_REAL" \]$|\1true|' "$SCRIPT" > "$MUTANT"
 if cmp -s "$SCRIPT" "$MUTANT"; then
   fail "RED control (foreign bridge): the mutation actually applies" \
     "sed changed nothing — the ownership line '[ \"\$cwd\" = \"\$BRIDGE_DIR_REAL\" ]' was not found in $SCRIPT. A no-op mutant is a BROKEN control, not evidence."
 elif [ "$(env PATH="$PS_FENCE:$PATH" ps -ef 2>/dev/null | grep -F -- "$DECOY_PAT" | grep -vc grep)" -lt 2 ]; then
-  # The fenced `ps -ef` passes through only lines that spell $WORK/;
-  # on a host whose ps prints the decoy's command line in another form (Git Bash:
-  # a Windows path) the mutant sees NO candidates and "killed=0" -- the value the
-  # unmutated script also gives -- so the control could never go red. That is the
-  # fence, not the assertion; SKIP rather than report a vacuous control.
   hskip "RED control (foreign bridge): the survival assertion is non-vacuous" \
     "the ps fence does not pass this host's spelling of the decoy's command line through, so a mutant sees no candidates and the control cannot go red"
 else
@@ -804,9 +611,6 @@ else
 fi
 reap_decoys
 
-# ── Case: the HIMMEL_TEST_FIXTURE guard refuses an un-sandboxed bridge root ─
-# HOME is already the sandbox, so the default root this WOULD have used is
-# $WORK/home/.claude/handover/bridge, nothing real is ever involved.
 for guard_verb in stop start; do
   guard_out=$(env -u BRIDGE_ROOT HIMMEL_TEST_FIXTURE=1 bash "$SCRIPT" --repo "$FIXTURE_REPO" "$guard_verb" 2>&1)
   guard_rc=$?
@@ -822,14 +626,6 @@ for guard_verb in stop start; do
   esac
 done
 
-# ── Case: the fixture guard also refuses --repo at the script's own checkout ─
-# The second limb of the guard: BRIDGE_ROOT sandboxed but --repo pointing at
-# the checkout the launcher itself lives in, so the cwd identity source would
-# select THAT checkout's real bridge processes. Exercised against a scratch
-# COPY of the launcher rather than the repo's own, the condition under test is
-# path equality between $BRIDGE_DIR_REAL and the script's own directory, and
-# probing it with the real checkout's path is precisely the kill this guard
-# exists to prevent, so it is never used as a fixture input.
 SELF_REPO="$WORK/selfrepo"
 mkdir -p "$SELF_REPO/scripts/telegram"
 cp "$SCRIPT" "$SELF_REPO/scripts/telegram/restart-bridge.sh"
@@ -849,22 +645,11 @@ for self_verb in stop start run; do
   esac
 done
 
-# ── Case: the fixture guard refuses ANY real checkout, not just our own ────
-# A fixture aimed at a DIFFERENT clone passes the own-checkout comparison and
-# would still kill that clone's live bridge by cwd. The general limb is "inside
-# a git work tree". Exercised against a THROWAWAY `git init` repo under $WORK,
-# never a real checkout, since pointing a test at one is the very kill this
-# guard exists to prevent.
 if command -v git >/dev/null 2>&1; then
   GIT_REPO="$WORK/gitrepo"
   mkdir -p "$GIT_REPO/scripts/telegram"
   : > "$GIT_REPO/scripts/telegram/supervisor.ts"
   if git -C "$GIT_REPO" init -q >/dev/null 2>&1; then
-    # The assertion that would have caught the fail-open: the refusal must not
-    # depend on a working `git`. A stub that always fails stands in for both
-    # "git broken" and "git absent", the check walks up looking for `.git`
-    # itself and never shells out, so the two are the same to it. Under the
-    # previous `git rev-parse` implementation this invocation was ALLOWED.
     GIT_STUB="$WORK/gitstub"
     mkdir -p "$GIT_STUB"
     printf '#!/usr/bin/env bash\nexit 1\n' > "$GIT_STUB/git"
@@ -896,8 +681,6 @@ if command -v git >/dev/null 2>&1; then
           ;;
       esac
     done
-    # The discrimination, not merely that something refuses: the fixture's OWN
-    # repo root is not a git repo and must still be ALLOWED.
     if git -C "$FIXTURE_REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       skip "fixture guard: the fixture's own (non-git) repo root is still allowed" \
         "\$WORK itself is inside a git work tree on this host, so the fixture repo cannot demonstrate the negative"
@@ -915,20 +698,10 @@ else
     "no 'git' on PATH to build the scratch work tree this case needs — the guard itself is pure shell and unconditional, so this is a fixture limitation, not a gap in the check"
 fi
 
-# The complement, asserted once explicitly rather than only implied by the rest
-# of the suite: with BRIDGE_ROOT sandboxed, the same marker changes nothing.
 guard_ok_rc=0
 stop_bridge >"$WORK/log-guard-ok.log" 2>&1 || guard_ok_rc=$?
 check "fixture guard: does NOT fire while BRIDGE_ROOT is sandboxed (stop still exits 0)" 0 "$guard_ok_rc"
 
-# ── Case: `run` execs the supervisor in the FOREGROUND (systemd Type=simple) ─
-# The unit's whole shape depends on this path: Type=simple tracks ExecStart's
-# own process as MAINPID, so `run` is only honest if the launcher BECOMES the
-# supervisor. Backgrounded directly rather than through run_with_timeout,
-# `run` is a daemon that never returns, and the wrapper's extra `timeout`
-# process would break exactly the pid identity being asserted. The bounded
-# poll below is the hang guard; the `stop` that follows uses run_with_timeout,
-# which is where a genuine deadlock regression would show.
 "$SCRIPT" --repo "$FIXTURE_REPO" run >"$WORK/log-run.log" 2>&1 &
 run_pid=$!
 run_args=""
@@ -946,9 +719,6 @@ case "$run_args" in
     pass "run: the launcher process BECOMES the supervisor (exec preserves the pid — the MAINPID contract)"
     ;;
   '')
-    # An EMPTY read is only a failure on a host whose ps can read a
-    # pid's args at all; a ps with no `-o` (Git Bash) can never say what pid
-    # $run_pid became, so the pid-identity assertion cannot be made there.
     if [ "$HOST_PS_O" -ne 1 ]; then
       hskip "run: the launcher process BECOMES the supervisor (exec preserves the pid — the MAINPID contract)" "$HOST_PS_O_WHY"
     else
@@ -962,10 +732,6 @@ case "$run_args" in
     ;;
 esac
 
-# fd 200 must NOT survive the exec: a leaked lock fd keeps the flock's
-# open-file-description alive for the bridge's whole lifetime and deadlocks the
-# next `stop`. (With no `flock` on the host fd 200 is never opened at all, so
-# this reads as absent either way, still the correct observation.)
 if [ -d "/proc/$run_pid/fd" ]; then
   if [ -e "/proc/$run_pid/fd/200" ]; then
     fail "run: the lock fd 200 is not leaked into the exec'd supervisor" "/proc/$run_pid/fd/200 still exists"
@@ -973,9 +739,6 @@ if [ -d "/proc/$run_pid/fd" ]; then
     pass "run: the lock fd 200 is not leaked into the exec'd supervisor"
   fi
 elif command -v lsof >/dev/null 2>&1; then
-  # `-a` ANDs the selectors. Without it lsof ORs `-p` and `-d`, so
-  # it lists EVERY fd of the pid plus every process's fd 200 -- always non-empty
-  # on macOS, a false "leaked".
   if [ -n "$(lsof -a -p "$run_pid" -d 200 -Fn 2>/dev/null)" ]; then
     fail "run: the lock fd 200 is not leaked into the exec'd supervisor" "lsof still reports fd 200 open on pid $run_pid"
   else
@@ -986,8 +749,6 @@ else
     "no /proc and no 'lsof' on this host — a process's open fds are not observable here, and asserting anything weaker would not be this property"
 fi
 
-# A following `stop` must return promptly. If the fd HAD leaked, its blocking
-# `flock 200` would hang until run_with_timeout kills it at rc=124.
 run_with_timeout 20 "$SCRIPT" --repo "$FIXTURE_REPO" stop >"$WORK/log-stop-run.log" 2>&1
 stop_after_run_rc=$?
 check "run: a following stop returns rc=0 rather than deadlocking on the lock" 0 "$stop_after_run_rc"
@@ -997,36 +758,6 @@ check "run: stop reaps the foreground supervisor it started" 0 "$run_left"
 kill -9 "$run_pid" 2>/dev/null || true
 wait "$run_pid" 2>/dev/null || true
 
-# ── LAUNCH HANDOFF fixture: the "slow double" ────────────────
-# The reproduction needs a launched process that is ALIVE but whose `ps`
-# cmdline does not match list_bridge_pids' `*bun*` candidate filter for a few
-# seconds, then becomes a genuine fake-bun supervisor WITH THE SAME PID,
-# simulating the real handoff window where `nohup`/`exec` has already made
-# the future supervisor a live process, but bun itself has not yet run.
-#
-#   $SLOWBIN/bun (what `command -v bun` resolves to when $SLOWBIN leads PATH):
-#     exec -a "$WORK/handoff-placeholder" bash "$SLOWBIN/stage2" "$@"
-#   $SLOWBIN/stage2:
-#     sleep $SLOW_SECS; exec "$FAKE_BIN/bun" "$@"
-#
-# Two facts make this work, both confirmed by exercising the fixture rather
-# than assumed:
-#   * `exec -a NAME` is HONORED here because bash is being exec'd directly,
-#     not through its OWN shebang. Had stage2 instead been exec'd directly
-#     (skipping the `bash "$SLOWBIN/stage2"` indirection), the kernel's
-#     shebang handling would replace argv[0] with the script's own path,
-#     discarding the requested name, which is exactly why stage2 is invoked
-#     as `bash $SLOWBIN/stage2` and not as `$SLOWBIN/stage2` directly.
-#   * neither the placeholder argv[0] nor the stage2 path may contain the
-#     substring "bun", list_bridge_pids' very first filter is
-#     `case "$line" in *bun*) ;; *) continue ;; esac`, so either one
-#     containing "bun" would make the "slow" half indistinguishable from an
-#     already-visible bridge process and defeat the whole fixture. Both paths
-#     derive from $WORK (an mktemp path), so the gate below (refusing to
-#     build the fixture at all when $WORK itself contains "bun") is
-#     sufficient to guarantee neither derived path does either.
-# Every case built on this fixture is gated on RACE_OK and SKIPs with
-# RACE_SKIP_REASON when it is 0, rather than faking a pass.
 RACE_OK=1
 RACE_SKIP_REASON=""
 if ! command -v flock >/dev/null 2>&1; then
@@ -1055,11 +786,7 @@ sleep $SLOW_SECS
 exec "$FAKE_BIN/bun" "\$@"
 EOF
   chmod +x "$SLOWBIN/stage2"
-  # VERIFY the generated files by observation, not assumption: both must have
-  # actually interpolated $WORK/$SLOWBIN/$FAKE_BIN (an unquoted heredoc, so
-  # they should have) rather than carrying a literal, never-expanded '$WORK'.
   # shellcheck disable=SC2016 # deliberate: searching for a LITERAL '$WORD'
-  # left unexpanded in the generated files, not something meant to expand here
   if grep -q '\$WORK\|\$SLOWBIN\|\$FAKE_BIN' "$SLOWBIN/bun" "$SLOWBIN/stage2" 2>/dev/null; then
     RACE_OK=0
     RACE_SKIP_REASON="the slow-double fixture files still contain a literal, unexpanded \$WORK/\$SLOWBIN/\$FAKE_BIN — interpolation did not happen as expected"
@@ -1068,14 +795,11 @@ EOF
   fi
 fi
 
-# ── Case R1: start vs start during the handoff window, RED-controlled ─────
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r1-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
   poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 
-  # Launcher A: the SLOW bun, so its own script process (and the lock it
-  # holds) exits long before its child becomes a visible `bun supervisor.ts`.
   ( PATH="$SLOWBIN:$PATH" run_with_timeout 20 "$SCRIPT" --repo "$FIXTURE_REPO" start ) >"$WORK/log-r1-a.log" 2>&1 &
   r1_a_bg=$!
   wait "$r1_a_bg"
@@ -1095,7 +819,6 @@ if [ "$RACE_OK" -eq 1 ]; then
     r1_b_rc=0
     start_bridge >"$WORK/log-r1-b.log" 2>&1 || r1_b_rc=$?
 
-    # Wait out the slow double's sleep plus slack, then count.
     sleep $((SLOW_SECS + 2))
     r1_supers=$(poll_until "$SUPERVISOR_PAT" 1 30)
     r1_pollers=$(poll_until "$POLLER_PAT" 1 30)
@@ -1111,7 +834,6 @@ if [ "$RACE_OK" -eq 1 ]; then
     poll_until "$POLLER_PAT" 0 30 >/dev/null
     poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 
-    # ── RED control for R1 ─────────────────────────────────────────────
     MUTANT_R1="$WORK/mutant-r1-no-guard.sh"
     sed 's|^\( *\)refuse_if_launch_in_progress$|\1:|' "$SCRIPT" > "$MUTANT_R1"
     if cmp -s "$SCRIPT" "$MUTANT_R1"; then
@@ -1124,9 +846,6 @@ if [ "$RACE_OK" -eq 1 ]; then
       poll_until "$POLLER_PAT" 0 30 >/dev/null
       poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 
-      # Launcher A again for the control run, plain PATH is fine per the
-      # brief; only launcher B (the mutant) must be fenced against real host
-      # processes.
       ( PATH="$SLOWBIN:$PATH" run_with_timeout 20 "$SCRIPT" --repo "$FIXTURE_REPO" start ) >"$WORK/log-r1-red-a.log" 2>&1 &
       r1_red_a_bg=$!
       wait "$r1_red_a_bg"
@@ -1177,23 +896,6 @@ else
   skip "RED control (R1 launch handoff): the refusal assertion is non-vacuous" "$RACE_SKIP_REASON"
 fi
 
-# ── Case R2: 'run' writes the marker under the lock; a concurrent start refuses ──
-# COVERAGE, stated precisely rather than over-read: this case proves (1) the
-# marker becomes readable while 'run' is mid-handoff and blocks a concurrent
-# 'start' (rc=4, no second supervisor), and (2), via the lock-freedom poll
-# below, that the marker is ALREADY on disk by the moment the lock first
-# becomes acquirable again, the closest observable proxy for "written under
-# the lock" available without a test-only hook in run_verb itself (there is
-# no injectable seam for the sub-millisecond gap between the write and the fd
-# close, and adding one to production code purely to make it testable is out
-# of bounds). It does NOT, and cannot, directly observe fd 200 being held
-# DURING the write, only that the write is provably complete by the time the
-# lock next opens, which run_verb's own code order (write, then close)
-# guarantees deterministically rather than by timing luck. Lighter than R1 by
-# design otherwise, R1's RED control already covers the shared guard code
-# path; R2 exists to prove BOTH verbs are covered and to add the ordering
-# proxy R1 cannot exercise, since start_verb's lock is held by a DIFFERENT
-# process (the launcher script) than the one that becomes the supervisor.
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r2-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1201,33 +903,14 @@ if [ "$RACE_OK" -eq 1 ]; then
 
   R2_LOCK_PATH=$("$SCRIPT" --print-lock-path)
 
-  # 'run' execs, so its OWN pid is the marker pid, `exec` inside the subshell
-  # keeps $! that same pid through to the marker write.
   ( PATH="$SLOWBIN:$PATH" exec "$SCRIPT" --repo "$FIXTURE_REPO" run ) >"$WORK/log-r2-run.log" 2>&1 &
   r2_run_bg=$!
 
-  # Two-phase poll, deliberately: a single "wait until the lock is free"
-  # check is AMBIGUOUS between "run_verb held it and released it" (what we
-  # want to observe) and "run_verb has not even started yet" (the lock was
-  # never contended), both read as "free" to a bare poll. Proven live: an
-  # earlier version of this case asserted straight off a single free-poll and
-  # FAILED, because the very first check (before the backgrounded job had
-  # even been scheduled) already found the lock free with no marker written
-  # yet. So: first poll until the lock is observably HELD (proof run_verb
-  # actually acquired it), THEN poll until it is free again, only that
-  # second transition is evidence of a release, and only a release proves the
-  # write (which run_verb's own code order places strictly before the fd
-  # close, see its ORDERING comment) already happened. If the HELD phase is
-  # never observed within the bound, this is the sub-millisecond-gap case the
-  # brief anticipated: SKIP rather than assert on an ambiguous read. Each
-  # probe acquires and immediately releases (the subshell exits right after
-  # `flock -n` returns, closing its own fd 9), so it cannot itself interfere
-  # with the concurrent-start assertion that follows.
   r2_seen_held=0
   r2_h=0
   while [ "$r2_h" -lt 150 ]; do
     if ( flock -n 9 ) 9>"$R2_LOCK_PATH" 2>/dev/null; then
-      :   # still free (or not yet contended), keep polling
+      :
     else
       r2_seen_held=1
       break
@@ -1291,38 +974,16 @@ if [ "$RACE_OK" -eq 1 ]; then
     r2_supers_mid=$(count_procs "$SUPERVISOR_PAT")
     check "R2: no second supervisor appears while 'run' is mid-handoff" 0 "$r2_supers_mid"
   else
-    # FAIL-vs-SKIP decided from what was actually OBSERVED, never from the
-    # marker's absence itself: the marker never
-    # appearing is exactly the regression this case exists to catch, so
-    # inferring "couldn't run the scenario" from that same absence made the
-    # detection target and the SKIP condition the same fact, delete
-    # write_launch_marker from run_verb and this branch used to SKIP both
-    # assertions, the suite reported 0 failed, and run_verb's entire handoff
-    # protection went untested while everything looked green.
     if [ "$r2_seen_held" -eq 1 ] && [ "$r2_lock_free" -eq 1 ]; then
-      # The two earlier sub-assertions ALREADY proved the launch got
-      # underway independent of the marker: run_verb had to acquire_lock ->
-      # refuse_if_launch_in_progress -> sweep_stale -> bun resolution -> fd
-      # close to produce that observed hold-then-release transition at all
-      # (none of those steps depend on write_launch_marker succeeding). A
-      # marker absent AFTER that point is not something we failed to
-      # observe, it IS the regression.
       fail "R2: 'run' writes the launch marker before it becomes visible" \
         "the lock was observed held then released (run_verb demonstrably reached the fd-close point), but no marker file ever appeared — write_launch_marker did not run or did not persist"
       fail "R2: a concurrent start while 'run' is mid-handoff is refused (rc=4)" \
         "cannot exercise the refusal: no marker was ever written for a concurrent start to find (see the FAIL immediately above)"
     elif ps -p "$r2_run_bg" >/dev/null 2>&1; then
-      # Genuinely could not anchor on the lock transition (the sub-
-      # millisecond-gap case), but the backgrounded 'run' process is
-      # observably still alive, a real inability to run THIS OBSERVATION,
-      # not evidence the marker write failed.
       skip "R2: 'run' writes the launch marker before it becomes visible" \
         "backgrounded 'run' (pid $r2_run_bg) is alive, but the lock-held/lock-free observation never anchored (r2_seen_held=$r2_seen_held r2_lock_free=$r2_lock_free) — cannot distinguish 'still mid-handoff' from 'broken' without asserting on an unobserved window"
       skip "R2: a concurrent start while 'run' is mid-handoff is refused (rc=4)" "see the setup skip above"
     else
-      # The backgrounded 'run' process is gone AND we never anchored on the
-      # lock transition: the scenario itself did not run far enough to
-      # observe, which is the legitimate "could not run this" skip.
       skip "R2: 'run' writes the launch marker before it becomes visible" \
         "backgrounded 'run' (pid $r2_run_bg) is no longer alive and the lock-held/lock-free observation never anchored (r2_seen_held=$r2_seen_held r2_lock_free=$r2_lock_free) — the scenario did not run far enough to observe (died before or during launch)"
       skip "R2: a concurrent start while 'run' is mid-handoff is refused (rc=4)" "see the setup skip above"
@@ -1335,13 +996,6 @@ if [ "$RACE_OK" -eq 1 ]; then
   poll_until "$POLLER_PAT" 0 30 >/dev/null
   poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 
-  # ── RED control for R2 ──────────────────────────
-  # The control that makes the fail-vs-skip fix above PROVABLE rather than
-  # merely intended: it demonstrates the case goes RED under exactly the
-  # mutation that used to make it SKIP. Neuters run_verb's
-  # `write_launch_marker "$$"` call, and ONLY that one: start_verb's own
-  # call is `write_launch_marker "$child"`, a textually distinct string, so
-  # this sed cannot touch it.
   MUTANT_R2="$WORK/mutant-r2-no-marker.sh"
   sed 's|^\( *\)write_launch_marker "\$\$"$|\1:|' "$SCRIPT" > "$MUTANT_R2"
   if cmp -s "$SCRIPT" "$MUTANT_R2"; then
@@ -1354,18 +1008,9 @@ if [ "$RACE_OK" -eq 1 ]; then
     poll_until "$POLLER_PAT" 0 30 >/dev/null
     poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
 
-    # Mutant 'run' in the background, fenced (PS_FENCE) so its own
-    # sweep_stale/discovery scans can never see a real host process, same
-    # shape as R1's control. `run` execs, so $! is the pid that becomes the
-    # (fake) supervisor once the slow double resolves.
     ( PATH="$PS_FENCE:$SLOWBIN:$PATH" bash "$MUTANT_R2" --repo "$FIXTURE_REPO" run ) >"$WORK/log-r2-red-run.log" 2>&1 &
     r2_red_run_bg=$!
 
-    # Same two-phase poll as the real case: without the marker write, the
-    # lock is still acquired-then-released on schedule (nothing about
-    # deleting the marker write changes the lock's own timing), so this
-    # observation is still meaningful for confirming the mutant launch
-    # genuinely got underway before we race it with a concurrent start.
     r2_red_seen_held=0
     r2_red_h=0
     while [ "$r2_red_h" -lt 150 ]; do
@@ -1390,14 +1035,6 @@ if [ "$RACE_OK" -eq 1 ]; then
     fi
 
     if [ "$r2_red_seen_held" -eq 1 ]; then
-      # Concurrent start B is the PROBE whose result is what "RED" actually
-      # means here. A (backgrounded above) carries the mutation, so B must
-      # be the call red_control_run captures: real (unmutated) script, fenced
-      # (PS_FENCE) so its own sweep_stale/discovery scan can never reach a
-      # real host process, real fast bun via the ambient PATH. Matches
-      # red_control_run's own contract (point (a), "the mutant RAN") in
-      # spirit: what's under test is the SCENARIO's outcome with A mutated,
-      # and B's observable reaction (refused or not) IS that outcome.
       red_control_run --env PATH="$PS_FENCE:$PATH" -- "$SCRIPT" --repo "$FIXTURE_REPO" start
       r2_red_b_rc="$RED_CONTROL_RC"
       sleep $((SLOW_SECS + 2))
@@ -1419,9 +1056,6 @@ if [ "$RACE_OK" -eq 1 ]; then
         "the mutant's own lock-held/lock-free window never anchored on this run — a timing limitation of the control's own setup, not evidence about the mutation"
     fi
 
-    # Reap whatever the mutant started, its own supervisor/poller (once the
-    # slow double resolved) plus the still-alive backgrounded 'run' process
-    # itself, the same discipline R1's control and reap_decoys already use.
     sleep $((SLOW_SECS + 2))
     stop_bridge >"$WORK/log-r2-red-cleanup-stop.log" 2>&1
     kill -9 "$r2_red_run_bg" 2>/dev/null || true
@@ -1438,7 +1072,6 @@ else
   skip "RED control (R2 run-verb marker): the fail-vs-skip fix is non-vacuous" "$RACE_SKIP_REASON"
 fi
 
-# ── Case R3: a marker naming a DEAD launcher pid cannot wedge a later start ─
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r3-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1484,9 +1117,6 @@ else
   skip "R3: start launches normally past a dead-launcher marker" "$RACE_SKIP_REASON"
 fi
 
-# ── Case R4: an OVER-AGE marker (live pid, backdated epoch) is ignored+removed ──
-# The backstop test, named as such: even a genuinely alive pid must not wedge
-# a later start once its marker has aged past LAUNCH_MARKER_MAX_AGE_SEC.
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r4-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1522,13 +1152,6 @@ else
   skip "R4: start launches normally past an over-age marker" "$RACE_SKIP_REASON"
 fi
 
-# ── Case R5: an UNREADABLE epoch ("-", live pid) is ignored+removed, LOUDLY ──
-# An age this function cannot COMPUTE must read
-# INACTIVE, not active-forever, the "-" epoch is exactly what
-# write_launch_marker itself writes when `date` failed at write time, so this
-# is not a synthetic case, it is the real shape that function produces on a
-# clockless host. No timing needed: the marker is written directly, same
-# pattern as R3/R4.
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r5-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1571,13 +1194,6 @@ else
   skip "R5: the unboundable-age WARNING fires, naming the unreadable-epoch reason" "$RACE_SKIP_REASON"
 fi
 
-# ── Case R6: a NEGATIVE age (epoch ahead of the clock) is ignored+removed, LOUDLY ──
-# The other unboundable-age route: a marker epoch AHEAD of
-# "now" (a clock stepped backward by NTP, or a bridge root shared across
-# machines with skewed clocks) makes `now - epoch` negative, so the plain
-# `-gt LAUNCH_MARKER_MAX_AGE_SEC` comparison alone would never catch it, the
-# marker could stay ACTIVE far past 30s. No timing needed: the marker is
-# written directly with an epoch 1 hour in the future.
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r6-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1621,21 +1237,6 @@ else
   skip "R6: the unboundable-age WARNING fires, naming the negative-age reason" "$RACE_SKIP_REASON"
 fi
 
-# ── Case R7: an epoch with a LEADING ZERO does not crash the launcher ──────
-# The all-digits `case` above accepts "08"/"09", and
-# bash arithmetic reads an UNQUOTED leading-zero literal as OCTAL, "08" and
-# "09" are invalid octal digits, so plain `$((now - epoch))` raised a hard
-# evaluation error. Reproduced by hand before this fix existed: it did NOT
-# merely make `start` exit non-zero, it silently unwound the whole call
-# stack past sweep_stale, bun resolution, and the launch itself, straight to
-# the script's own trailing `exit 0`, so `start` reported SUCCESS having
-# launched nothing and left the malformed marker untouched. `10#$epoch`
-# normalizes to base 10 before the arithmetic. "08" is chosen deliberately
-# rather than "07": 07 is a VALID octal literal (decimal 7) and would parse
-# without error, so a regression that dropped the `10#` prefix would produce
-# a silently WRONG age, not a loud failure, this suite would not catch it.
-# "08"/"09" fail LOUDLY without the fix, so a regression here reintroduces a
-# hard crash this case cannot miss.
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-r7-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1661,9 +1262,6 @@ if [ "$RACE_OK" -eq 1 ]; then
     fail "R7: the leading-zero-epoch marker was replaced by the new launch's own marker" "no marker file present after start"
   fi
 
-  # Non-vacuity check specific to this case: confirm the log carries no
-  # arithmetic-evaluator error text, so a regression that reintroduces the
-  # crash (but happens to still exit 0, as observed pre-fix) is still caught.
   if grep -qi "value too great for base\|syntax error" "$WORK/log-r7-start.log"; then
     fail "R7: no arithmetic-evaluator error appears in the launch output" \
       "log said: $(tr '\n' '|' < "$WORK/log-r7-start.log")"
@@ -1681,20 +1279,6 @@ else
   skip "R7: no arithmetic-evaluator error appears in the launch output" "$RACE_SKIP_REASON"
 fi
 
-# ── RETASK 02H-G9-9c4e21-impl (1/2): a start failing at bun resolution ─────
-# leaves NO marker behind. This is the ORDERING half of the
-# hardening: write_launch_marker in start_verb sits AFTER bun_bin resolution,
-# so a start that cannot find bun must exit before ever writing a marker,
-# pid-liveness alone would not catch this failure mode (the calling shell's
-# own pid stays alive for the rest of this test process's life). Written to
-# be correct whether or not a marker pre-existed, per the brief.
-# A curated PATH, not just "/usr/bin:/bin": this station has a real 'bun'
-# installed as a system package (/usr/bin/bun), so any PATH built from real
-# system directories resolves it. Build a scratch dir of symlinks to exactly
-# the external commands restart-bridge.sh actually calls, deliberately never
-# 'bun' itself, and use ONLY that directory as PATH (no fallback dirs), the
-# one reliable way to guarantee "no bun anywhere on PATH" on a host that
-# genuinely has one installed.
 NOBUN_BIN="$WORK/nobun-path"
 mkdir -p "$NOBUN_BIN"
 for nobun_tool in bash sh sha256sum shasum openssl ps awk sed grep date stat \
@@ -1710,11 +1294,6 @@ fi
 if PATH="$NOBUN_BIN" command -v bun >/dev/null 2>&1; then
   NOBUN_OK=0
 fi
-# The bash in that dir must actually START from there. Git Bash's
-# `ln -s` COPIES, and a copied bash.exe cannot load msys-2.0.dll once it is off
-# the real bin dir (rc 127), so every `env PATH="$NOBUN_BIN" bash ...` below dies
-# before restart-bridge.sh runs -- the cases would then assert on a launcher that
-# never started. Measured, not keyed off the OS.
 if [ "$NOBUN_OK" -eq 1 ] && ! env PATH="$NOBUN_BIN" "$NOBUN_BIN/bash" -c ':' >/dev/null 2>&1; then
   NOBUN_OK=0
 fi
@@ -1754,11 +1333,6 @@ else
     "could not build a bun-less PATH on this host (either 'bash' itself could not be resolved to symlink, or the linked/copied bash does not start from an otherwise empty dir, or a real 'bun' is STILL found even on the curated command set — cannot exercise this ordering guarantee reliably)"
 fi
 
-# ── RETASK 02H-G9-9c4e21-impl (2/2): a launcher REFUSED with rc=4 does not ──
-# overwrite the in-flight marker it was refused because of. Reuses the R1/R2
-# slow-double setup. Captures the marker's pid+epoch BEFORE the refused call
-# and asserts it is byte-identical after, refuse_if_launch_in_progress must
-# exit 4 before writing any marker of its own.
 if [ "$RACE_OK" -eq 1 ]; then
   stop_bridge >"$WORK/log-retaskb-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1798,34 +1372,15 @@ else
   skip "RETASK: a refused (rc=4) launcher leaves the in-flight marker byte-identical" "$RACE_SKIP_REASON"
 fi
 
-# ── A marker-write FAILURE degrades LOUDLY, not silently ──
-# write_launch_marker must stay non-fatal (the launch proceeds either way,
-# that part is deliberate and unchanged), but a lost marker write must be
-# VISIBLE, matching every other degrade in this file (flock absent, an
-# unreadable cwd, an unattributable candidate left alone, all print one named
-# WARNING). A `chmod`-based unwritable $BRIDGE_ROOT is the cheapest hermetic
-# way to force the write to fail without a test-only hook in production code.
-# Gated on NOT running as root: root bypasses ordinary permission checks, so
-# the directory would stay effectively writable regardless of its mode bits,
-# defeating this fixture. SKIP rather than silently no-op in that case.
-# Gated on the MEASURED behaviour (host_can_deny_write: `chmod 555`
-# really makes a directory refuse a new file), not on `id -u` -- that also covers
-# Git Bash/NTFS, where chmod is a no-op for a non-root user.
 if [ "$HOST_CAN_DENY_WRITE" -eq 1 ]; then
   stop_bridge >"$WORK/log-warn-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
   poll_until "$SUPERVISOR_PAT" 0 10 >/dev/null
   rm -f "$BRIDGE_ROOT/supervisor.launching"
 
-  # $BRIDGE_ROOT already EXISTS at this point (created at suite setup), so
-  # write_launch_marker's `mkdir -p` is a no-op that does not itself need
-  # write access, it is the marker FILE creation inside the directory
-  # (r-xr-xr-x, no write bit) that fails, exercising the write_ok=0 arm.
   chmod 555 "$BRIDGE_ROOT"
   warn_rc=0
   start_bridge >"$WORK/log-warn-start.log" 2>&1 || warn_rc=$?
-  # Restore BEFORE any further step (including this case's own cleanup)
-  # needs to write under $BRIDGE_ROOT again.
   chmod 755 "$BRIDGE_ROOT"
 
   check "marker-write failure: the launch still succeeds (rc=0) despite an unwritable bridge root" 0 "$warn_rc"
@@ -1860,27 +1415,6 @@ else
   hskip "marker-write failure: no marker file was actually created" "see the chmod skip above"
 fi
 
-# ── A marker-REMOVE FAILURE also degrades LOUDLY ────
-# Sibling of the marker-write case above, same family: `rm -f` needs WRITE
-# permission on the marker's DIRECTORY (not the file itself), and `-f`
-# suppresses only a missing-FILE error, never a permission error. An
-# INACTIVE marker (a dead pid is the easiest inactive state, see R3) sitting
-# in an unwritable bridge root used to make prune_launch_marker's unguarded
-# `rm -f` abort start/run before they launched anything, a plain internal
-# contradiction with the promise (stated twice in the header) that
-# unwritable marker storage is non-fatal, since write and remove are the SAME
-# storage with the SAME failure mode.
-#
-# Deliberately planting the marker FILE *before* the chmod (unlike the
-# round-1 case, which `rm -f`s any pre-existing marker first): this isolates
-# prune's failure from write's. Overwriting an EXISTING file's *contents*
-# only needs write permission on the FILE itself (already has it, from
-# before the chmod); only CREATING or UNLINKING a directory entry needs
-# write permission on the DIRECTORY. So with a marker already on disk, only
-# the `rm -f` inside prune_launch_marker is exercised. write_launch_marker's
-# later overwrite of that same file, once the launch proceeds, still
-# succeeds independently, which is confirmed below rather than assumed.
-# Gated on the measured host_can_deny_write, as the marker-write case above.
 if [ "$HOST_CAN_DENY_WRITE" -eq 1 ]; then
   stop_bridge >"$WORK/log-warn2-pre-stop.log" 2>&1
   poll_until "$POLLER_PAT" 0 30 >/dev/null
@@ -1900,8 +1434,6 @@ if [ "$HOST_CAN_DENY_WRITE" -eq 1 ]; then
     chmod 555 "$BRIDGE_ROOT"
     warn2_rc=0
     start_bridge >"$WORK/log-warn2-start.log" 2>&1 || warn2_rc=$?
-    # Restore BEFORE any further step (including this case's own cleanup)
-    # needs to write under $BRIDGE_ROOT again.
     chmod 755 "$BRIDGE_ROOT"
 
     check "marker-remove failure: the launch still succeeds (rc=0) despite an unwritable bridge root" 0 "$warn2_rc"
@@ -1916,9 +1448,6 @@ if [ "$HOST_CAN_DENY_WRITE" -eq 1 ]; then
     warn2_pollers=$(poll_until "$POLLER_PAT" 1 30)
     check "marker-remove failure: the bridge itself still launches normally (one poller)" 1 "$warn2_pollers"
 
-    # Confirms the isolation claimed above: write_launch_marker's own later
-    # overwrite of the SAME file succeeds independently of prune's rm
-    # failure, so the marker now names the NEW launch's pid, not the dead one.
     if [ -f "$BRIDGE_ROOT/supervisor.launching" ]; then
       warn2_marker_after=$(cat "$BRIDGE_ROOT/supervisor.launching" 2>/dev/null)
       warn2_marker_pid_after="${warn2_marker_after%% *}"
@@ -1953,49 +1482,10 @@ else
   hskip "marker-remove failure: write_launch_marker's later overwrite of the same file still succeeds" "see the chmod skip above"
 fi
 
-# ── the PATH fallback finds bun under $HOME/.bun/bin ─────────
-# when the launcher's OWN PATH is linger-shaped. A linger-started systemd
-# user unit runs before the login shell's PATH import, so on 2026-09-05 the
-# unit's own environment was PATH=/usr/local/bin:/usr/bin (read live from
-# /proc/<poller>/environ), `command -v bun` failed there, and once that was
-# worked around by hand the poller's bounded run still died with
-# `Error: Executable not found in $PATH: "claude"`. restart-bridge.sh now
-# appends $HOME/.local/bin and $HOME/.bun/bin (when they exist) to
-# whatever PATH it was launched with, for every verb, before the first
-# `command -v` (see `_himmel_tool_dir` near the top of the script).
-#
-# Reuses $NOBUN_BIN (the curated, symlinked-tool, deliberately-bun-free PATH
-# built above for the RETASK bun-resolution case) as the "linger-shaped"
-# PATH for both cases below: it excludes $FAKE_BIN and any real bun while
-# still resolving every OTHER external command restart-bridge.sh calls (ps,
-# grep, sed, awk, date, stat, flock, ...). The literal linger PATH
-# "/usr/local/bin:/usr/bin" cannot be used verbatim here: this station ships
-# a real bun at /usr/bin/bun, so any PATH built from real system directories
-# resolves it and the negative control below would be vacuous, only a
-# from-scratch curated directory can guarantee "no bun anywhere on PATH" on
-# a host that genuinely has one installed.
-#
-# `env PATH=... bash "$SCRIPT" ...` (never a bare `export PATH=...`) scopes
-# the override to each ONE invocation so it cannot leak into $PATH for the
-# rest of the suite, which still needs $FAKE_BIN on it for every other case.
-# Only `start`/`run` resolve bun at all (`status` never calls `command -v
-# bun`), so `start` is the only verb that can exercise this, stopped and
-# polled to zero afterward, matching the neighbouring bun-resolution case.
 if [ "$NOBUN_OK" -eq 1 ]; then
-  # Negative control: same curated bun-free PATH, and a sandboxed HOME with
-  # no $HOME/.bun/bin, proves the probe actually observes the failure mode
-  # (and not some other unrelated PATH quirk of this host) before the
-  # positive case below is allowed to mean anything.
   rm -rf "$HOME/.bun" 2>/dev/null || true
   path2582_neg_rc=0
   path2582_neg_out=$(run_with_timeout 20 env PATH="$NOBUN_BIN" bash "$SCRIPT" --repo "$FIXTURE_REPO" start 2>&1) || path2582_neg_rc=$?
-  # grep reads a HERE-STRING rather than taking the output on a pipe: this
-  # file runs under `set -o pipefail` (line 34), where a quiet grep exits at
-  # the first match, the producer then takes SIGPIPE writing the rest, and the
-  # PIPELINE status goes non-zero, so a successful match can read as a failure
-  # and invert the guard. The captured output is a few short
-  # lines, far below the size where a here-string wedges Git Bash
-  #.
   check "HIMMEL-2582 control: linger-shaped PATH with no \$HOME/.bun/bin exits 1" 1 "$path2582_neg_rc"
   if grep -q "'bun' not found on PATH" <<< "$path2582_neg_out"; then
     pass "HIMMEL-2582 control: output names \"'bun' not found on PATH\""
@@ -2004,10 +1494,6 @@ if [ "$NOBUN_OK" -eq 1 ]; then
       "output: $(printf '%s' "$path2582_neg_out" | tr '\n' '|')"
   fi
 
-  # The actual assertion: same PATH, but $HOME/.bun/bin/bun now exists (the
-  # fix's own fallback target), the block must add it to the curated PATH,
-  # so bun resolution succeeds and the launcher must NOT print the not-found
-  # message.
   mkdir -p "$HOME/.bun/bin"
   cp "$FAKE_BIN/bun" "$HOME/.bun/bin/bun"
   chmod +x "$HOME/.bun/bin/bun"
@@ -2029,12 +1515,6 @@ if [ "$NOBUN_OK" -eq 1 ]; then
   poll_until "$HOMEBUN_POLLER_PAT" 0 30 >/dev/null
   poll_until "$HOMEBUN_SUPERVISOR_PAT" 0 10 >/dev/null
 
-  # The launcher deliberately makes the user Bun authoritative even when a
-  # different Bun is first on the incoming PATH. Pin that by an actual launch.
-  #
-  # Both bun copies are present and identical in behaviour, so the ONLY thing
-  # distinguishing them is the argv path the launcher execs, which is exactly
-  # what the poller pattern below matches on.
   mkdir -p "$HOME/.bun/bin"
   cp "$FAKE_BIN/bun" "$HOME/.bun/bin/bun"
   chmod +x "$HOME/.bun/bin/bun"
@@ -2056,22 +1536,6 @@ if [ "$NOBUN_OK" -eq 1 ]; then
   poll_until "$PRECEDENCE_BIN/bun supervisor.ts" 0 10 >/dev/null
   rm -rf "$HOME/.bun"
 
-  # ── The launched CHILD inherits
-  # a PATH on which `claude` resolves, not just bun ────────────────────────
-  # Every case above exercises ONLY bun resolution
-  # ($HOME/.bun/bin). If someone dropped "$HOME/.local/bin" back out of the
-  # `for _himmel_tool_dir in ...` list in restart-bridge.sh, this whole suite
-  # would stay green while re-breaking the exact defect the ticket was filed
-  # for: the poller's bounded run dying with `Error: Executable not found in
-  # $PATH: "claude"`. `claude` is never resolved by restart-bridge.sh itself
-  # (only bun is, via `command -v bun` above), it is resolved later, by the
-  # POLLER CHILD, out of whatever PATH it inherited. So the property this
-  # case pins is inheritance, not restart-bridge.sh's own resolution: a fake
-  # `claude` under $HOME/.local/bin, and a PROBE bun that, only when invoked
-  # as supervisor.ts, records what ITS OWN inherited environment resolves
-  # `claude` to, then idles in the exact same tight sleep loop every other
-  # fake bun in this suite uses, so the existing stop/poll helpers keep
-  # working on it unmodified.
   mkdir -p "$HOME/.local/bin"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$HOME/.local/bin/claude"
   chmod +x "$HOME/.local/bin/claude"
@@ -2104,9 +1568,6 @@ EOF
   claudepath_pollers=$(poll_until "$HOMEBUN_POLLER_PAT" 1 30)
   check "HIMMEL-2582 (claude fallback): the probe bridge launched (one poller)" 1 "$claudepath_pollers"
 
-  # The probe write happens in supervisor.ts BEFORE it forks the poller, so
-  # observing the poller above (just proven) already implies the probe file
-  # is written; this loop is only a portability guard against a slow flush.
   claude_probe_seen=0
   cpi=0
   while [ "$cpi" -lt 30 ]; do

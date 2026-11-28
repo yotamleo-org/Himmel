@@ -117,8 +117,6 @@ fi
 
 REAL_REG="$SCRIPT_DIR/../lanes/lanes.json"
 if command -v cygpath >/dev/null 2>&1; then REAL_REG="$(cygpath -m "$REAL_REG")"; fi
-# Use the real codex row and chokepoint, not a stub dispatcher,
-# so stdin metadata that omits the explicit opt-in silently loses this brief.
 CODEX_REG="$TMP/codex-lane.json"
 CODEX_WRAPPER="$SCRIPT_DIR/../codex/dispatch-codex-exec.sh"
 if command -v cygpath >/dev/null 2>&1; then CODEX_WRAPPER="$(cygpath -m "$CODEX_WRAPPER")"; fi
@@ -141,51 +139,14 @@ else
 fi
 
 DORMANT_ROWS="$(jq -r '.lanes[] | select(.class == "impl" and .dormant) | [.id, .dormant.optInEnv] | @tsv' "$REAL_REG")"
-# A dormant lane only ever reaches dispatch-lane.sh's own
-# DORMANT gate (~lines 229-235) if scripts/lanes/resolve.mjs's probe filter
-# (~line 35) lets it through first. The 6 real dormant lanes' probes read
-# host state (`codex`/`wsl`/`hermes` on PATH, ...), so on a bare
-# CI runner -- or any host with no lanes configured -- none of them pass and
-# this case would exercise nothing there: the exact failure class. Give
-# it a hermetic fixture instead: a copy of REAL_REG with every dormant
-# lane's probe forced to {"kind":"always"}, so a lane is probe-AVAILABLE and
-# DORMANT simultaneously -- the state the gate exists to refuse -- on every
-# host. LANES_REGISTRY is an explicit full-override (resolve.mjs's
-# loadRegistry skips the local overlay whenever it is set), so this fixture
-# is not perturbed by a machine's lanes.local.json either.
 DORMANT_FIXTURE_REG="$TMP/dormant-lanes.json"
 jq '(.lanes[] | select(.dormant) | .probe) = {"kind":"always"}' "$REAL_REG" > "$DORMANT_FIXTURE_REG"
-# Ask resolve.mjs, against the fixture, which lane ids currently pass their
-# probe -- expected to be every declared dormant lane, always. Kept as a
-# lookup rather than assumed so the existing fail-closed fallback below still
-# fires if the fixture injection itself did not take (bad jq output, a probe
-# that did not actually get overridden, ...) -- the RED control.
-# The probe lookup itself must not fail silently into "skip everything": a
-# missing node, a resolve.mjs throw, or a registry/jq shape change would all
-# leave PROBE_AVAILABLE_IDS empty exactly like a fixture that failed to take
-# would -- indistinguishable from the inside, but a completely different
-# failure. Capture the lookup's own exit status and treat a non-zero rc OR
-# empty stdout as a hard failure naming the cause, rather than silently
-# degrading into "every lane is probe-unavailable" (which would still
-# increment DORMANT_COUNT to 3 further down and report a false ok).
 PROBE_JSON="$(LANES_REGISTRY="$DORMANT_FIXTURE_REG" node "$SCRIPT_DIR/../lanes/resolve.mjs" --json)"
 PROBE_RC=$?
 PROBE_AVAILABLE_IDS=""
 if [ "$PROBE_RC" -ne 0 ] || [ -z "$PROBE_JSON" ]; then
   bad "dormant probe lookup (LANES_REGISTRY=$DORMANT_FIXTURE_REG node resolve.mjs --json exited $PROBE_RC with $( [ -z "$PROBE_JSON" ] && echo empty || echo non-empty ) stdout -- cannot tell which dormant lanes are probe-available under the fixture; refusing to silently treat every lane as probe-unavailable)"
 else
-  # jq streams `.[].id` output as it goes -- a malformed element partway
-  # through the array (not an object, or missing "id") still leaves every
-  # id extracted BEFORE it already printed, so a plain exit-status check
-  # alone is not proof the list is complete: it happens to catch a runtime
-  # type error on THIS filter (jq's own exit code goes non-zero), but is not
-  # something to rely on for a filter that changes, or a jq version whose
-  # error handling differs. Validate the count too -- comparing the number
-  # of ids extracted against the array's own element count -- so a jq
-  # invocation that quietly emits a SHORT list is caught on its own terms,
-  # independent of jq's exit code. Capture both into variables and test
-  # those (see lane_probe_ok above): no new pipeline is
-  # tested directly in an `if`.
   PROBE_AVAILABLE_IDS="$(printf '%s' "$PROBE_JSON" | jq -r '.[].id')"
   PROBE_IDS_RC=$?
   PROBE_ID_COUNT=0
@@ -197,12 +158,6 @@ else
     PROBE_AVAILABLE_IDS=""
   fi
 fi
-# Here-string, NOT `printf ... | grep -q`: this file runs under `set -o
-# pipefail` (line 3), where grep -q exits at the first match, the producer
-# takes SIGPIPE writing the rest, and the PIPELINE status goes non-zero --
-# which through the negated `if ! lane_probe_ok` below would silently SKIP a
-# lane whose probe actually passed. The id list is a handful of
-# lines, far under the here-string size that wedges Git Bash.
 lane_probe_ok() { grep -qxF "$1" <<<"$PROBE_AVAILABLE_IDS"; }
 DORMANT_COUNT=0
 DORMANT_EXERCISED=0
@@ -228,33 +183,11 @@ EOF
 if [ -n "$DORMANT_SKIPPED" ]; then
   bad "dormant refusal not exercised for:$DORMANT_SKIPPED -- resolve.mjs reports the fixture-forced probe does not pass for ${DORMANT_SKIPPED# }, so dispatch-lane.sh never reaches its DORMANT gate for it here (unavailable-lane refusal instead) -- the fixture injection above did not take for this lane"
 fi
-# The literal count is a non-vacuity guard: without it, a registry that lost its
-# dormant blocks would iterate zero lanes and this case would pass having tested
-# nothing. It counts every registry-declared dormant lane regardless of whether
-# this host's probe let it through -- a probe-driven skip narrows which lanes
-# get their DORMANT refusal exercised, but must never narrow this count, or a
-# registry regression that dropped the dormant block would go uncaught right
-# alongside a probe that happens to fail everywhere. Bump it DELIBERATELY when
-# the registry's dormant set changes. Currently 3: hermes-oneshot, codex-exec,
-# openrouter-claude.
-#
-# The count above proves the registry still ENUMERATES 3 dormant lanes; it says
-# nothing about whether any of them was actually EXERCISED -- a probe-lookup
-# failure (caught above) or a host where every single one of the 3 happens to
-# be probe-unavailable would both leave DORMANT_COUNT at 3 while DORMANT_EXERCISED
-# stays 0, i.e. the exact vacuity this case exists to catch, reintroduced one
-# level up. So require DORMANT_EXERCISED > 0 as its own hard failure, separate
-# from the count check, so a reader can tell "wrong count" apart from "right
-# count, nothing ran" instead of one blended message: a host where genuinely
-# every dormant lane fails its own probe should FAIL loudly here, not report ok.
 if [ "$DORMANT_EXERCISED" -eq 0 ]; then
   bad "dormant refusals exercised zero of $DORMANT_COUNT registry-declared dormant lanes (all probe-unavailable on this host, or the probe lookup above failed) -- a DORMANT-gate case that tests nothing must not report ok"
 fi
 if [ "$DORMANT_COUNT" -eq 3 ] && [ -z "$DORMANT_FAILURES" ]; then ok "all registry-declared dormant lanes require their own opt-in (probe-unavailable here:${DORMANT_SKIPPED:- none})"; else bad "dormant refusals (count=$DORMANT_COUNT failures=$DORMANT_FAILURES)"; fi
 
-# claudex is a live lane: the real registry row (probe forced, dispatch swapped
-# for the stub) dispatches without CLAUDEX_LANE_OK once the ledger holds its 5
-# verified passes, and its readiness gate still refuses it with none.
 CLAUDEX_REG="$TMP/claudex-lane.json"
 jq --arg stub "$STUB" '{lanes: [.lanes[] | select(.id == "claudex") | .probe = {kind:"always"} |
     .dispatch = {kind:"oneshot",command:["bash",$stub],flags:{},briefDelivery:"stdin",workspaceOwner:"dispatcher",timeoutSeconds:5}]}' \
@@ -278,9 +211,6 @@ else
   bad "claudex readiness refusal (rc=$RC out=$OUT)"
 fi
 
-# With no impl lane marked preferredDefault, an unqualified dispatch (no
-# --lane, no HIMMEL_IMPL_LANE) must refuse and name the native-subagent path
-# rather than silently falling through to a lane.
 run_registry env -u HIMMEL_IMPL_LANE LANES_REGISTRY="$REAL_REG" bash "$DISPATCH" --brief-file "$BRIEF" --name unqualified --cwd "$REPO"
 if [ "$RC" -eq 2 ] && contains "$OUT" "no unambiguous available default impl lane" && contains "$OUT" "Agent tool" \
    && [ ! -e "$REPO/.claude/worktrees/unqualified+unqualified" ]; then
@@ -485,10 +415,6 @@ else
   bad "zero-exit missing session-dir truth (rc=$RC status=$MISSING_STATUS out=$OUT)"
 fi
 
-# A bridge root that cannot hold lane-sessions/ makes the dispatcher-owned
-# fallback mkdir fail. It must name that cause and still deliver the report --
-# the EXIT trap wipes TMP_ROOT, so dying here would destroy the only copy of a
-# worker that already ran.
 UNWRITABLE_BRIDGE="$TMP/bridge-is-a-file"
 : > "$UNWRITABLE_BRIDGE"
 RC=0

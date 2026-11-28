@@ -75,8 +75,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 git_env_scrub
 # shellcheck source=../lib/legacy-names.sh
 . "$SCRIPT_DIR/../lib/legacy-names.sh"
-# the fleet manifest worker array is `workers`; a manifest not yet rewritten by
-# fleet-manifest.sh still holds the pre-rename array, read only while legacy names are on
 if legacy_names_on; then FLEET_WORKERS='(.workers // .legs)'; else FLEET_WORKERS='.workers'; fi
 
 OP="${1:-}"; ARG="${2:-}"; TIME="${3:-}"
@@ -85,9 +83,6 @@ if [ -z "$OP" ] || [ -z "$ARG" ] || [ -z "$TIME" ]; then
     exit 1
 fi
 
-# Gate 0, for EVERY op: an agent can reach this file through the classifier, so
-# the agent marker refuses here, not only in the bridge (same rule as
-# cr-grant-delta in auto-action.sh).
 if [ -n "${CLAUDECODE:-}" ]; then
     echo "ERR break-glass: refusing from inside a Claude session (CLAUDECODE set)" >&2
     exit 19
@@ -117,8 +112,6 @@ default_branch() {
     printf '%s\n' "${ref:-main}"
 }
 
-# Scrub every *_OK bypass and the bridge token from THIS process, so a child
-# launched below inherits none of them.
 scrub_env() {
     local v
     while IFS= read -r v; do
@@ -133,8 +126,6 @@ age_of() {
     echo "$(( $(date +%s) - m ))s"
 }
 
-# ff-only sync of the primary to origin/<default>. Refuses rather than touch a
-# primary that is off the default branch, has tracked changes, or has diverged.
 sync_primary() {
     local def head
     def="$(default_branch)"
@@ -166,8 +157,6 @@ op_station_status() {
     echo "host $(hostname 2>/dev/null) up $(cut -d' ' -f1 /proc/uptime 2>/dev/null)s"
     echo "load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
     echo "mem $(awk '/^MemAvailable:/{printf "%d MiB available", $2/1024}' /proc/meminfo 2>/dev/null)"
-    # The primary line comes before every unbounded section: a truncated reply
-    # must never drop it.
     echo "primary $(git -C "$PRIMARY" symbolic-ref --quiet --short HEAD 2>/dev/null || echo detached)" \
         "$(git -C "$PRIMARY" rev-parse --short HEAD 2>/dev/null)" \
         "$( [ -z "$(git -C "$PRIMARY" status --porcelain --untracked-files=no 2>/dev/null)" ] && echo clean || echo dirty)"
@@ -175,12 +164,9 @@ op_station_status() {
     echo "bank:"
     # shellcheck disable=SC2086 # the seam is a command line by design
     timeout 20 $bank 2>&1 | head -n 8 | sed 's/^/  /' # gnu-ok: the bridge runs only on the Linux station
-    # Today's VM test spend per account, the same line the chief tick shows: a local
-    # ledger read through vm-cost.sh, no network; nothing printed when no row is from today.
     vmspend="$(bash "$SCRIPT_DIR/../vm/vm-cost.sh" --today 2>/dev/null)" || vmspend=""
     [ -z "$vmspend" ] || echo "vm spend today: $vmspend"
     echo "chiefs:"
-    # A row with no session name is labelled, never printed blank.
     bash "$PRIMARY/scripts/telegram/chief-census.sh" 2>/dev/null | head -n 10 \
         | awk -F'\t' '{ if ($2 == "") $2 = "(unnamed)"; print $1 " " $2 " " $3 " " $4 }' | sed 's/^/  /'
     echo "last tick: $(age_of "$HOME/.himmel/state/tick-ciq-last") ago"
@@ -207,8 +193,6 @@ op_station_status() {
     return 0
 }
 
-# After a revert merges, a failed primary sync must never invite a second
-# revert: the revert PR number is recorded, and a re-call only re-syncs.
 revert_sync() {
     local rnum="$1" rc
     sync_primary && return 0
@@ -221,7 +205,6 @@ op_revert_main() {
     local pr="$ARG" def view state base id merge tip head rnum tries i done_file
     case "$pr" in ''|*[!0-9]*) echo "ERR break-glass: bad PR number: '$pr'" >&2; return 1 ;; esac
     def="$(default_branch)"
-    # Keyed by the primary checkout too: PR numbers repeat across repos.
     done_file="${BREAK_GLASS_STATE:-$HOME/.himmel/state/break-glass}/revert-$(printf '%s' "$PRIMARY" | sha256sum | cut -c1-12)-$pr.done"
     if [ -f "$done_file" ]; then
         rnum="$(cat "$done_file")"
@@ -239,8 +222,6 @@ op_revert_main() {
         echo "ERR break-glass: PR $pr is not a merged PR into $def (state=$state base=$base)" >&2
         return 12
     fi
-    # Break-glass reverts only the PR that IS main's HEAD: anything older is a
-    # normal reviewed revert, never an --admin one from a phone.
     git -C "$PRIMARY" fetch --quiet origin "$def" || { echo "ERR break-glass: fetch origin $def failed" >&2; return 13; }
     tip="$(git -C "$PRIMARY" rev-parse "origin/$def" 2>/dev/null)"
     if [ -z "$merge" ] || [ "$merge" != "$tip" ]; then
@@ -248,8 +229,6 @@ op_revert_main() {
         echo "ERR break-glass: PR $pr is not $def's HEAD (HEAD is ${head:-a commit with no PR number}, $(printf '%.12s' "$tip")); only the HEAD PR can be break-glass reverted" >&2
         return 12
     fi
-    # GitHub's own revert keeps the original title inside `Revert "…"`, so the
-    # ticket ID the commit-msg gate needs rides along.
     # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell one
     rnum="$(cd "$PRIMARY" && "$GH" api graphql \
         -f query='mutation($id:ID!){revertPullRequest(input:{pullRequestId:$id}){revertPullRequest{number}}}' \
@@ -259,10 +238,6 @@ op_revert_main() {
     echo "revert_pr=$rnum"
     tries="${BREAK_GLASS_MERGE_TRIES:-10}"
     i=0
-    # The revert PR is mergeable only once GitHub has computed it; retry briefly.
-    # Main may move meanwhile (another merge, a second /revert-main): HEAD is
-    # re-checked before EVERY attempt, and if it moved this is no longer a HEAD
-    # revert, so the revert PR is left open for a normal reviewed merge.
     while :; do
         git -C "$PRIMARY" fetch --quiet origin "$def" || { echo "ERR break-glass: fetch origin $def failed; revert PR $rnum left open" >&2; return 13; }
         if [ "$(git -C "$PRIMARY" rev-parse "origin/$def" 2>/dev/null)" != "$tip" ]; then
@@ -285,8 +260,6 @@ op_revert_main() {
     revert_sync "$rnum"
 }
 
-# The current chief's fleet manifest: the seam, else the newest
-# *-chief.fleet.json or *-console.fleet.json under the handover root.
 fleet_manifest() {
     local fleet="${BREAK_GLASS_FLEET:-}"
     if [ -z "$fleet" ]; then
@@ -304,7 +277,6 @@ fleet_manifest() {
 }
 
 # launch-guard-ok: operator emergency path
-# A detached launch reports only that it started, so check what it needs first.
 have_detach() {
     command -v setsid >/dev/null 2>&1 && command -v nohup >/dev/null 2>&1 && return 0
     echo "ERR break-glass: setsid/nohup missing; cannot detach a launch" >&2
@@ -317,14 +289,9 @@ valid_label() {
     return 0
 }
 
-# Start a fresh worker from bucket/launch-<label>.sh, accepted only when its
-# sha256 equals the one gen-briefs.py recorded at write time in the sidecar
-# beside the manifest (<manifest stem>.launchers.sha256, sha256sum format).
 launch_from_launcher() {
     local label="$1" bypass="$2" fleet="$3" launcher sidecar want have line
     sidecar="${fleet%.json}.launchers.sha256"
-    # The launcher sits in gen-briefs.py's --bucket, which need not be the
-    # manifest's directory: take its path from the newest sidecar line.
     line="$(awk -v n="launch-$label.sh" '{ f = $0; sub(/^[0-9a-f]+  /, "", f); k = split(f, a, "/"); if (a[k] == n) l = $0 } END { print l }' "$sidecar" 2>/dev/null)"
     want="${line%%  *}"
     launcher="${line#*  }"
@@ -362,8 +329,6 @@ op_launch_worker() {
         return 23
     fi
     doc="$docs"
-    # A manifest worker runs the primary's own launcher, which no sha256 sidecar
-    # records, so the hook-integrity bypass is for sidecar launchers only.
     if [ "$bypass" = "bypass" ]; then
         echo "ERR break-glass: --hook-bypass is only for a sha256-recorded launch-$label.sh; send /launch-worker $label without it" >&2
         return 23
@@ -469,9 +434,6 @@ op_restart_bridge() {
     echo "bridge restart scheduled in 3s"
 }
 
-# allow-rule <id>: the ONE rule text the checked-in registry maps the id to is
-# added to permissions.allow of the primary's UNTRACKED local settings file (the
-# tracked one would dirty the primary and break /repin-hooks' ff-only pull).
 op_allow_rule() {
     local id="$ARG" reg tgt rule new bak docs got
     if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
@@ -480,9 +442,6 @@ op_allow_rule() {
     fi
     reg="${BREAK_GLASS_ALLOW_REGISTRY:-$SCRIPT_DIR/allow-rules.json}"
     [ -f "$reg" ] || { echo "ERR break-glass: allow-rule registry not found: $reg" >&2; return 20; }
-    # The poller reads this file with JSON.parse, which rejects a BOM
-    # and a second document; jq reads both. Refuse them here too, so the two
-    # readers can never resolve different text from the same file.
     docs="$(jq -s 'length' "$reg" 2>/dev/null)" || { echo "ERR break-glass: cannot read the allow-rule registry" >&2; return 20; }
     if [ "$docs" != 1 ] || [ "$(head -c 3 "$reg" | od -An -tx1 | tr -d ' \n')" = efbbbf ]; then
         echo "ERR break-glass: the allow-rule registry is not one clean JSON document" >&2
@@ -494,9 +453,6 @@ op_allow_rule() {
         echo "ERR break-glass: no reviewed rule for id '$id'" >&2
         return 26
     fi
-    # The third argument is the sha256 of the rule text the operator
-    # approved. The poller supplies it; a registry rewritten after the approval
-    # resolves different text here and is refused, so nothing unapproved is applied.
     if ! [[ "$TIME" =~ ^[0-9a-f]{64}$ ]]; then
         echo "ERR break-glass: allow-rule needs the sha256 of the approved rule text" >&2
         return 1
@@ -521,7 +477,6 @@ op_allow_rule() {
     fi
     mkdir -p "${tgt%/*}" 2>/dev/null || { echo "ERR break-glass: cannot create ${tgt%/*}" >&2; return 27; }
     new="$(mktemp "$tgt.XXXXXX")" || { echo "ERR break-glass: cannot create a temp file beside $tgt" >&2; return 27; }
-    # The temp file takes the target's mode (mktemp is 0600) before the write.
     if [ -e "$tgt" ] && ! cp -p "$tgt" "$new"; then
         rm -f "$new"
         echo "ERR break-glass: could not preserve the mode of $tgt; nothing written" >&2
@@ -541,7 +496,6 @@ op_allow_rule() {
     echo "rule '$id' added to $tgt${bak:+ (backup $bak)}"
 }
 
-# Every op runs scrubbed (launch-worker re-exports its one bypass after this).
 scrub_env
 
 case "$OP" in

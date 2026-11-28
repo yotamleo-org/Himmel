@@ -76,24 +76,16 @@ set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
 # shellcheck disable=SC1091
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline (see sibling suites' identical helper: printf/echo into `grep -q`
-# under `set -o pipefail` can report a SUCCESSFUL match as a failed pipeline).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 node_bin=$(command -v node)
 
-# _TIMEOUT_BIN -- GNU `timeout` is absent on a stock macOS (homebrew coreutils
-# installs it as `gtimeout`). Resolve once (same pattern as
-# scripts/hooks/test-crlf-boundary.sh): bound the hang-prone cases below when
-# a timeout binary is present, run unbounded and say so when neither is --
-# the bound is a safety net, not the thing under test.
 _TIMEOUT_BIN=""
 if command -v timeout >/dev/null 2>&1; then
   _TIMEOUT_BIN="timeout"
@@ -113,18 +105,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-save-profile.XXXXXX") || fail "mktemp -
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# Isolate HIMMELCTL_BIN_DIR for the whole suite (a non-dry-run install reaches
-# applyHimmelctlPathShim, whose default binDir is the operator's REAL
-# ~/.local/bin on POSIX), mirrors every sibling suite that runs a real
-# install.
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
 
-# build_path <stub_dir> <present_tools...> -- <absent_tools...>: copied from
-# test-wizard-questions.sh/test-wizard-adopter-profile.sh.
 build_path() {
   local _stub="$1"; shift
-  # a station graphify makes the wizard ask its graph step (askGraphChoices); CI has none, so neither does this PATH
   local _present=() _absent=(graphify) _stage=0 _t
   for _t in "$@"; do
     if [ "$_t" = "--" ]; then _stage=1; continue; fi
@@ -140,10 +125,6 @@ build_path() {
   printf '%s:%s' "$_stub" "$_scrubbed"
 }
 
-# make_fixture <dir> [adopt_rc]: a throwaway HIMMELCTL_REPO_ROOT with a
-# no-op (or, given a nonzero adopt_rc, a FAILING) adopt.sh, same shape as
-# test-wizard-adopter-profile.sh's make_fixture(), narrowed to just what
-# runPlan's main (non-T5b) path shells out to for profile=starter/vault=none.
 make_fixture() {
   local _d="$1" _rc="${2:-0}"
   mkdir -p "$_d/scripts"
@@ -151,31 +132,15 @@ make_fixture() {
   chmod +x "$_d/scripts/adopt.sh"
 }
 
-# stage <line>: write one line to stdout, then pause briefly. Used inside a
-# `( stage a; stage b; ... ) | wizard ...` pipeline so each answer lands in
-# process.stdin only once the readline instance meant to consume it is the
-# one actually attached (see the file-header note on the swallow bug).
 stage() {
   printf '%s\n' "$1"
   sleep 0.5
 }
 
-# The 10 base wizard answers (profile/scope/vault/handover/lanes/alwaysOn/
-# cadences/disarm-consent/tracker/commit-rules-consent) that produce a
-# starter/project/vault=none/inline/no-lanes/no-alwaysOn profile, verbatim the same sequence
-# test-wizard-questions.sh's case5 uses. this vault=none +
-# no-codex-lane shape now ALSO reaches the cadences question (drift-fix/
-# upstream-watch are requires:'none', always offered) followed by
-# the disarm-consent question (since declining all three counts as a
-# decline): 7 became 9; see that file's case1/case7 for the exact count
-# assertion this mirrors.
-# pluginSet is no longer asked (-1); the Commit rules step adds
-# tracker=none and its consent=no (+2).
 BASE_ANSWERS=(starter project none inline none no none no "" none no)
 config_questions=$("$node_bin" -e 'const rows = require(process.argv[1]).keys; console.log(rows.filter(r => r.class === "config" && !r.envOnly && !["TRACKER", "TICKET_ID_REQUIRED", "TICKET_ID_PATTERN"].includes(r.name)).length)' "$(winpath "$repo_root/scripts/himmelctl/lib/config-keys.json")")
 for ((i=0; i<config_questions; i++)); do BASE_ANSWERS+=(""); done
 
-# ── Case 1: interactive install, save accepted -> byte-identical file ───────
 c1="$work/case1"; mkdir -p "$c1"
 p1=$(build_path "$c1" bash jq python3 npm --)
 h1="$work/h1"; mkdir -p "$h1"
@@ -207,9 +172,6 @@ cache: <$(cat "$cachefile1")>
 saved: <$(cat "$savedfile1")>"
 grepq "$out1" "saved profile to" || fail "case1: expected a confirmation line naming the saved path (got: $out1)"
 echo "ok: case1 interactive install + accepted save writes a byte-identical named profile"
-# the accepted save is recorded as a keep-class file create, in
-# the SAME session as the install (so it is inside begin..end, not a stray
-# implicit session of its own).
 ledger1="$work/prov1/provenance.jsonl"
 [ -f "$ledger1" ] || fail "case1: no provenance ledger at $ledger1"
 [ "$(jq -rs '[.[] | select(.kind=="file" and .class=="keep" and .op=="create" and (.path | endswith("myprofile.install-profile.json")))] | length' "$ledger1")" = "1" ] \
@@ -218,7 +180,6 @@ ledger1="$work/prov1/provenance.jsonl"
 [ "$(jq -rs '.[-1].op' "$ledger1")" = "install-end" ] || fail "case1: the session must end AFTER the saved-profile row"
 echo "ok: case1 the saved profile is a keep-class file row inside the install session"
 
-# ── Case 2: save declined (empty answer) -> no file, install still exits 0 ──
 c2="$work/case2"; mkdir -p "$c2"
 p2=$(build_path "$c2" bash jq python3 npm --)
 h2="$work/h2"; mkdir -p "$h2"
@@ -247,7 +208,6 @@ echo "ok: case2 an empty answer declines the save; install still exits 0; nothin
   || fail "case2: a declined save must record no saved-profile row"
 echo "ok: case2 a declined save records nothing"
 
-# ── Case 3: --dry-run -> no prompt, no file (zero mutations) ────────────────
 c3="$work/case3"; mkdir -p "$c3"
 p3=$(build_path "$c3" bash jq python3 npm --)
 h3="$work/h3"; mkdir -p "$h3"
@@ -279,7 +239,6 @@ echo "ok: case3 --dry-run never offers to save and writes nothing"
 [ ! -e "$work/prov3" ] || fail "case3: --dry-run must not create a provenance ledger (found: $(ls -A "$work/prov3"))"
 echo "ok: case3 --dry-run writes no provenance ledger"
 
-# ── Case 4: --from-profile (non-interactive) -> no prompt, no hang, no file ─
 c4="$work/case4"; mkdir -p "$c4"
 p4=$(build_path "$c4" bash jq python3 npm --)
 h4="$work/h4"; mkdir -p "$h4"
@@ -288,9 +247,6 @@ cache4_node=$(winpath "$cache4_posix")
 profiles4_posix="$work/case4-profiles"
 profiles4_node=$(winpath "$profiles4_posix")
 fixture4="$work/case4-fixture"; make_fixture "$fixture4"
-# A minimal, hand-authored valid v1 profile (loadProfile's legacy branch:
-# role required, no schemaVersion), avoids depending on case1's output so
-# this case stands alone.
 profile4="$work/case4-profile.json"
 cat > "$profile4" <<'JSON'
 {"role":"adopter","scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}
@@ -309,7 +265,6 @@ grepq "$out4" 'save this install profile' && fail "case4: --from-profile must NE
   || fail "case4: --from-profile must write nothing under the profiles dir (found: $(ls -A "$profiles4_posix"))"
 echo "ok: case4 --from-profile never prompts, never hangs, writes nothing under the profiles dir"
 
-# ── Case 5: a FAILED install -> no save prompt, no file ─────────────────────
 c5="$work/case5"; mkdir -p "$c5"
 p5=$(build_path "$c5" bash jq python3 npm --)
 h5="$work/h5"; mkdir -p "$h5"
@@ -317,7 +272,7 @@ cache5_posix="$work/case5-cache"; mkdir -p "$cache5_posix"
 cache5_node=$(winpath "$cache5_posix")
 profiles5_posix="$work/case5-profiles"
 profiles5_node=$(winpath "$profiles5_posix")
-fixture5="$work/case5-fixture"; make_fixture "$fixture5" 1  # adopt.sh exits 1
+fixture5="$work/case5-fixture"; make_fixture "$fixture5" 1
 set +e
 out5=$(
   ( for a in "${BASE_ANSWERS[@]}"; do stage "$a"; done
@@ -335,8 +290,6 @@ grepq "$out5" 'save this install profile' && fail "case5: a FAILED install must 
   || fail "case5: a failed install must write nothing under the profiles dir (found: $(ls -A "$profiles5_posix"))"
 echo "ok: case5 a failed install never offers to save and writes nothing"
 
-# ── Case 6: name validation NEGATIVE CONTROL, a traversal name writes
-# NOTHING outside the profiles dir ───────────────────────────────────────────
 c6="$work/case6"; mkdir -p "$c6"
 p6=$(build_path "$c6" bash jq python3 npm --)
 h6="$work/h6"; mkdir -p "$h6"
@@ -365,11 +318,6 @@ traversal_target="$work/case6-profiles-dir/evil.install-profile.json"
   || fail "case6: nothing should have been written inside the profiles dir either (found: $(ls -A "$profiles6_posix"))"
 echo "ok: case6 a traversal name ('../evil') writes nothing anywhere — negative control holds"
 
-# ── Case 7: ensure after a real converge -> same offer; --yes/--dry-run
-# suppress it (no prompt, no file) ───────────────────────────────────────────
-# A minimal manifest with ONE red item carrying a runnable install
-# descriptor, converged by a stub primitive, same shape as
-# test-wizard-ensure.sh's repoD fixture (case d/g there).
 repo7="$work/repo7"; mkdir -p "$repo7/scripts/install" "$repo7/scripts/lib"
 cat > "$repo7/scripts/install/manifest.json" <<'JSON'
 {
@@ -394,14 +342,6 @@ cat > "$repo7/scripts/lib/wire-statusline.sh" <<'SH'
 exit 0
 SH
 
-# write_cache7 <cache_dir>: a minimal valid v2 profile, in the EXACT byte
-# shape serialize()+'\n' (JSON.stringify(_, null, 2), one trailing newline)
-# would produce for it: loadProfile() returns a v2 object UNCHANGED (no
-# v1->v2 migration in the way, unlike a legacy v1 cache), so this makes the
-# case7a byte-identity check between this file and the saved profile actually
-# meaningful. (A single-line-JSON fixture would carry the same DATA but never
-# the same BYTES as serialize()'s pretty-printed output: that mismatch is a
-# wrong fixture shape, not a code bug.)
 write_cache7() {
   mkdir -p "$1"
   cat > "$1/install-profile.json" <<'JSON'
@@ -426,20 +366,6 @@ write_cache7() {
 JSON
 }
 
-# 7a: interactive converge + save accepted -> byte-identical file
-#
-# RETRY, why: unlike the install cases above (whose question-engine starts
-# reading stdin almost immediately), `ensure` does real synchronous work
-# (loadManifest, statusReport, probes, and (after 'y') a SYNCHRONOUS
-# spawnSync of the converge primitive) between each readline instance it
-# attaches. A fixed sleep long enough to always outlast that work on a
-# quiet machine can still occasionally lose the race under load (this was
-# observed directly: 1.5s/1.5s passed several runs, then failed one under
-# load), a machine-load-dependent race, not a code defect (every case
-# above, and 7a's own prompt text, prove the feature itself works). Retry a
-# few times with a fresh target/cache/profiles dir each time (reusing one
-# would find the item already converged on a retry and skip straight past
-# the very prompt under test) rather than chase an ever-larger fixed delay.
 run_case7a_attempt() {
   local _n="$1"
   local _target="$work/target7a-$_n"; mkdir -p "$_target"
@@ -469,12 +395,6 @@ for attempt in 1 2 3; do
   if [ "$CASE7A_RC" -eq 0 ] && grepq "$CASE7A_OUT" 'save this install profile' && [ -f "$CASE7A_SAVED" ]; then
     case7a_ok=1
     if [ "$attempt" -gt 1 ]; then
-      # Audible, not just a bare "ok:": a worsening race must be visible
-      # before it hits 3/3, and the note names the observed cause so this
-      # doesn't read as a flaky product bug: Node readline can swallow
-      # buffered stdin lines meant for a LATER prompt when a fresh readline
-      # interface attaches (see the file-header STAGGERED STDIN note), a
-      # harness/platform race under load, not a product defect.
       echo "NOTE: case7a needed attempt $attempt/3 to pass — this is the documented readline stdin-swallow race (see file header), not a product defect; investigate only if attempt 3 starts failing too" >&2
     fi
     break
@@ -486,8 +406,6 @@ cmp -s "$CASE7A_CACHE" "$CASE7A_SAVED" \
   || fail "case7a: saved profile must be byte-identical to the ensure-loaded cache"
 echo "ok: case7a ensure offers to save after a real converge; byte-identical file"
 
-# 7b: --yes suppresses the offer entirely (non-interactive consent given,
-# no prompt, no file, no hang)
 target7b="$work/target7b"; mkdir -p "$target7b"
 cache7b="$work/cache7b"; write_cache7 "$cache7b"
 profiles7b_posix="$work/profiles7b"
@@ -505,7 +423,6 @@ grepq "$out7b" 'save this install profile' && fail "case7b: --yes must suppress 
   || fail "case7b: --yes must write nothing under the profiles dir (found: $(ls -A "$profiles7b_posix"))"
 echo "ok: case7b ensure --yes suppresses the save offer; no prompt, no file, no hang"
 
-# 7c: --dry-run suppresses the offer entirely (zero mutation)
 target7c="$work/target7c"; mkdir -p "$target7c"
 cache7c="$work/cache7c"; write_cache7 "$cache7c"
 profiles7c_posix="$work/profiles7c"
@@ -524,8 +441,6 @@ grepq "$out7c" 'save this install profile' && fail "case7c: --dry-run must suppr
   || fail "case7c: --dry-run must write nothing under the profiles dir (found: $(ls -A "$profiles7c_posix"))"
 echo "ok: case7c ensure --dry-run suppresses the save offer; zero mutation"
 
-# ── Case 8: an existing REGULAR file at the destination, overwrite confirmed
-# -> gets overwritten (the EEXIST->prompt->'w' fallback path) ──────────────
 c8="$work/case8"; mkdir -p "$c8"
 p8=$(build_path "$c8" bash jq python3 npm --)
 h8="$work/h8"; mkdir -p "$h8"
@@ -563,7 +478,6 @@ ledger8="$work/prov8/provenance.jsonl"
   || fail "case8: a keep-class replace must NOT copy the operator's file into the ledger dir"
 echo "ok: case8 an overwritten saved profile is a keep-class replace row with no backup copy"
 
-# ── Case 9: a SYMLINK at the destination is refused, never written through ──
 symlink_probe="$work/symlink-probe"; mkdir -p "$symlink_probe"
 printf probe > "$symlink_probe/target.txt"
 symlink_ok=1
@@ -615,9 +529,6 @@ else
   echo "ok: case9 a symlink at the save destination is refused, never written through; its target is untouched"
 fi
 
-# ── Case 10: 2 findings 1/2/3. A write failure during
-# the temp-file-then-rename save leaves the pre-existing destination file
-# completely unchanged ───────────────────────────────────────────────────────
 c10="$work/case10"; mkdir -p "$c10"
 p10=$(build_path "$c10" bash jq python3 npm --)
 h10="$work/h10"; mkdir -p "$h10"
@@ -629,10 +540,6 @@ fixture10="$work/case10-fixture"; make_fixture "$fixture10"
 dest10="$profiles10_posix/existing.install-profile.json"
 printf 'OLD-CONTENT-PLACEHOLDER' > "$dest10"
 
-# denyTmp10.js: monkey-patches fs.writeFileSync to throw ONLY for a path
-# that (a) lives inside the profiles dir under test and (b) ends in '.tmp'
-# (offerSaveProfile's temp-file naming). Every other write in the process
-# (the cache install-profile.json, etc.) is left alone.
 denyTmp10="$work/deny-profile-save-tmp.js"
 cat > "$denyTmp10" <<'JS'
 const fs = require('fs');
@@ -672,23 +579,12 @@ grepq "$out10" -i 'could not save profile' || fail "case10: expected a save-fail
 grepq "$out10" 'saved profile to' && fail "case10: a failed save must never print a success confirmation (got: $out10)"
 content10=$(cat "$dest10")
 [ "$content10" = "OLD-CONTENT-PLACEHOLDER" ] || fail "case10: the pre-existing destination file must survive a failed save UNCHANGED (got: $content10)"
-# Bash-native glob (portable, no GNU `find -maxdepth`): nullglob so a no-match
-# expands to zero array elements instead of a literal unmatched pattern, AND
-# dotglob because offerSaveProfile's tmpDest is dot-prefixed
-# (`.${name}.install-profile.json.<pid>-<ts>-<rand>.tmp`, bin.js:1962). Bare
-# `*` never matches a leading dot, so without dotglob this assertion could
-# never see the very file it exists to catch.
 shopt -s nullglob dotglob
 leftover10=("$profiles10_posix"/*.tmp)
 shopt -u nullglob dotglob
 [ "${#leftover10[@]}" -eq 0 ] || fail "case10: a failed save must not litter the profiles dir with a temp file (found: ${leftover10[*]})"
 echo "ok: case10 a write failure during the temp-file-then-rename save leaves the pre-existing destination file byte-unchanged, warns, and does not touch the install's exit code"
 
-# ── Case 11: 2 finding. A RENAME failure (temp write
-# succeeds, renameSync throws) must still clean up the leftover temp file.
-# This is the only path that exercises offerSaveProfile's
-# `finally { if (tmpCreated) unlinkSync(tmpDest) }` cleanup: case 10's write
-# failure never sets tmpCreated, so its finally branch is a no-op there. ──
 c11="$work/case11"; mkdir -p "$c11"
 p11=$(build_path "$c11" bash jq python3 npm --)
 h11="$work/h11"; mkdir -p "$h11"
@@ -700,13 +596,6 @@ fixture11="$work/case11-fixture"; make_fixture "$fixture11"
 dest11="$profiles11_posix/existing.install-profile.json"
 printf 'OLD-CONTENT-PLACEHOLDER' > "$dest11"
 
-# denyRename11.js: monkey-patches fs.renameSync to throw ONLY when the
-# source path (a) lives inside the profiles dir under test and (b) ends in
-# '.tmp' (offerSaveProfile's temp-file naming). Every other renameSync
-# call in the process is left alone. Unlike case10's writeFileSync patch,
-# this lets the temp file actually get CREATED (tmpCreated becomes true)
-# before the failure hits, which is the only way to reach the unlinkSync
-# cleanup in offerSaveProfile's `finally` block.
 denyRename11="$work/deny-profile-save-rename.js"
 cat > "$denyRename11" <<'JS'
 const fs = require('fs');
@@ -746,26 +635,11 @@ grepq "$out11" -i 'could not save profile' || fail "case11: expected a save-fail
 grepq "$out11" 'saved profile to' && fail "case11: a failed save must never print a success confirmation (got: $out11)"
 content11=$(cat "$dest11")
 [ "$content11" = "OLD-CONTENT-PLACEHOLDER" ] || fail "case11: the pre-existing destination file must survive a failed rename UNCHANGED (got: $content11)"
-# Same nullglob+dotglob technique as case10 -- the leftover temp (if the
-# cleanup were broken) is dot-prefixed, so a bare '*' glob without dotglob
-# would be blind to it.
 shopt -s nullglob dotglob
 leftover11=("$profiles11_posix"/*.tmp)
 shopt -u nullglob dotglob
 [ "${#leftover11[@]}" -eq 0 ] || fail "case11: a failed rename must not litter the profiles dir with a temp file (found: ${leftover11[*]})"
 echo "ok: case11 a rename failure during the temp-file-then-rename save cleans up the leftover temp file, leaves the pre-existing destination byte-unchanged, warns, and does not touch the install's exit code"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# case12: a profile save that lands INSIDE the retired-cadence
-# rewrite is kept. The rewrite (dropRetiredFromProfileFile) compares the file
-# with what it read, then renames its temp file over it; a second writer
-# (writeCache: the one himmelctl itself and the config UI save go through)
-# that lands between that compare and the rename used to be overwritten with
-# the stale content. A --require preload holds the rewrite right before its
-# rename, starts the second writer (a separate process) and gives it up to 3s
-# to write; an unlocked second writer writes inside that window and is lost,
-# a locked one waits for the rewrite to finish and writes after it.
-# ═══════════════════════════════════════════════════════════════════════════
 
 h12="$work/home12"; mkdir -p "$h12"
 cache12="$work/cache12"; mkdir -p "$cache12"
@@ -781,8 +655,6 @@ cat > "$saved12" <<'JSON'
 JSON
 done12="$work/second-writer12.done"
 
-# secondWriter12.js (the second profile writer): writeCache() from bin.js, in
-# its own process, then a marker file so the test knows it finished.
 second12="$work/second-writer12.js"
 cat > "$second12" <<'JS'
 const fs = require('fs');
@@ -790,10 +662,6 @@ require(process.env.SECOND_WRITER_BIN).writeCache({ schemaVersion: 2, savedBy: '
 fs.writeFileSync(process.env.SECOND_WRITER_DONE, 'done');
 JS
 
-# holdRewrite12.js: holds the retired-cadence rewrite between its compare and
-# its rename (the window), starts the second writer, and waits until that
-# writer has changed the profile or 3s are up (a locked writer cannot change it
-# until the rewrite is done, so it never will inside the window).
 hold12="$work/hold-rewrite12.js"
 cat > "$hold12" <<'JS'
 const fs = require('fs');
@@ -835,29 +703,15 @@ rc12=$?
 set -e
 [ "$rc12" -eq 0 ] || fail "case12: the ensure that rewrites the profile should exit 0 (got rc=$rc12): $out12"
 [ ! -f "$work/not-owner12" ] || fail "case12: the rewrite did not hold the profile lock at its rename (lock said: '$(cat "$work/not-owner12")')"
-# the second writer is its own process: give it up to 15s to finish
 for _i in $(seq 1 150); do [ -f "$done12" ] && break; sleep 0.1; done
 [ -f "$done12" ] || fail "case12: the second profile writer never finished (ensure said: $out12)"
 grepq "$(cat "$saved12")" -F -- 'second-writer' \
   || fail "case12: a profile save that landed during the retired-cadence rewrite was overwritten (saved profile: $(cat "$saved12"))"
 echo "ok: case12 a profile save that lands inside the retired-cadence rewrite is kept"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case13: two waiters that both find the SAME dead lock owner must not both
-# take the lock. Waiter B reads the dead owner, then (held by a patched
-# readFileSync) waits until waiter A has taken the stale lock over and is
-# inside its critical section; only then does B go on to take over. B must
-# find A's fresh lock under its rename and leave it alone: B enters only after
-# A has left. The lib under test is LOCK_LIB, so the same driver can be pointed
-# at another copy of it.
-# ═══════════════════════════════════════════════════════════════════════════
-
 dir13="$work/case13"; mkdir -p "$dir13"
 lib13="${LOCK_LIB_OVERRIDE:-$(dirname "$wizard")/lib/profile-lock.js}"
 
-# waiter-b.js: reads the stale lock, then waits until A holds it before it goes
-# on. With PAUSE_TOMB_UNTIL set it also waits, after renaming the lock to a
-# tombstone, until that file exists before it reads the tombstone.
 cat > "$dir13/waiter-b.js" <<'JS'
 const fs = require('fs');
 const lib = require(process.env.LOCK_LIB);
@@ -884,7 +738,6 @@ fs.readFileSync = function (p, ...rest) {
 };
 lib.withProfileLock(process.env.PROFILE, () => { fs.writeFileSync(process.env.B_IN, String(Date.now())); });
 JS
-# waiter-a.js: takes the lock, holds it 1.5s, then (A_LINGER_MS) stays alive.
 cat > "$dir13/waiter-a.js" <<'JS'
 const fs = require('fs');
 const lib = require(process.env.LOCK_LIB);
@@ -897,8 +750,6 @@ lib.withProfileLock(process.env.PROFILE, () => {
 if (process.env.A_LINGER_MS) Atomics.wait(sleeper, 0, 0, Number(process.env.A_LINGER_MS));
 JS
 
-# race_two_waiters <case> [VAR=value...]: B reads a dead owner's lock, A takes
-# it over, B goes on; the files a-out / b-in under $work/<case> hold the times.
 race_two_waiters() {
   local name="$1" dir="$work/$1"; shift
   mkdir -p "$dir"
@@ -923,22 +774,12 @@ b13="$(cat "$work/case13/b-in")"; a13="$(cat "$work/case13/a-out")"
 [ "$b13" -ge "$a13" ] || fail "case13: waiter B took the lock while waiter A still held it (B in at $b13, A out at $a13)"
 echo "ok: case13 two waiters that find the same dead owner do not both take the lock"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case14: a waiter that renamed a FRESH owner's lock to its tombstone must not
-# leave that lock behind once the owner is done. B renames A's live lock and is
-# held until A has finished its critical section; A stays alive afterwards (the
-# config UI save is a long-lived process). B links the lock back, so A has to
-# release the restored file: B then gets the lock at once instead of waiting
-# for A's process to exit (3s here).
-# ═══════════════════════════════════════════════════════════════════════════
-
 race_two_waiters case14 PAUSE_TOMB_UNTIL="$(winpath "$work/case14/a-out")" A_LINGER_MS=3000
 b14="$(cat "$work/case14/b-in")"; a14="$(cat "$work/case14/a-out")"
 [ $((b14 - a14)) -lt 2000 ] \
   || fail "case14: waiter B waited $((b14 - a14))ms for a lock its owner had already released (the restored lock stayed behind)"
 echo "ok: case14 a lock restored after a waiter's rename is released by its owner"
 
-# ── W5: graph choices stay outside the profile ──
 w5="$work/w5"; mkdir -p "$w5/stubs" "$w5/repos/acme/.git" "$w5/dotenv"
 printf '#!/bin/sh\nexit 0\n' > "$w5/stubs/graphify"; printf '#!/bin/sh\nexit 0\n' > "$w5/alert-stub.sh"
 # shellcheck disable=SC2016  # the stub body expands at its own run time

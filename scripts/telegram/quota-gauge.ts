@@ -15,35 +15,25 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 
-// glm remains readable for historical ledgers consumed by observability.
 export type Lane = "glm" | "codex" | "claude" | "alibaba";
 
-// Canonical record schema. Keys in this EXACT order (the byte-identical
-// contract with the bash twin). ALL keys always present; null where
-// unobservable, never omit, never fabricate. The schema stays
-// observation-only: no per-row TTL, no token-cost counter, no
-// parallel-writer column (the atomic single-line append is the integrity
-// guarantee, not a lock) (AC23/T23).
 export const QUOTA_GAUGE_FIELDS = [
   "v", "ts", "lane", "source", "used_pct", "window", "reset_at", "tier", "glm_peak", "note",
 ] as const;
 
 export type QuotaGaugeRecord = {
   v: 1;
-  ts: string;             // ISO-UTC (e.g. 2026-07-04T12:00:00Z)
+  ts: string;
   lane: Lane;
   source: string;
   used_pct: number | null;
-  window: string | null;   // "5h" | "weekly" | "long" (coarse long-window cap, sub-window unknown) | null
-  reset_at: string | null; // ISO instant, or null when the host shows "unknown"
+  window: string | null;
+  reset_at: string | null;
   tier: string | null;
-  glm_peak: null; // Reserved v1 column; no current writer sets a peak flag.
+  glm_peak: null;
   note: string | null;
 };
 
-// Ledger path resolver. $HIMMEL_QUOTA_GAUGE_LEDGER if set, else
-// <HOME>/.himmel/quota-gauge.jsonl. PURE, no fs mutation; the dir is created
-// on append (appendQuotaGauge), not on resolve. `env` is injectable for tests.
 export function ledgerPath(env: Record<string, string | undefined> = process.env): string {
   const override = env.HIMMEL_QUOTA_GAUGE_LEDGER;
   if (override && override.trim()) return override;
@@ -51,7 +41,6 @@ export function ledgerPath(env: Record<string, string | undefined> = process.env
   return join(home, ".himmel", "quota-gauge.jsonl");
 }
 
-// Minimal JSON string escape. Matches the bash twin's _qg_json_str.
 function jsonStr(s: string): string {
   return '"' + s
     .replace(/\\/g, "\\\\")
@@ -63,14 +52,11 @@ function jsonStr(s: string): string {
 
 function jsonVal(v: number | string | boolean | null | undefined): string {
   if (v === null || v === undefined) return "null";
-  if (typeof v === "number") return String(v); // 62, not 62.0
+  if (typeof v === "number") return String(v);
   if (typeof v === "boolean") return v ? "true" : "false";
   return jsonStr(v);
 }
 
-// Canonical serialization, QUOTA_GAUGE_FIELDS order, byte-identical with the
-// bash twin's quota_gauge_row. Exported so the byte-identical test (T22) can
-// compare against bash --emit directly.
 export function serializeQuotaGauge(row: QuotaGaugeRecord): string {
   const vals = [
     jsonVal(row.v),
@@ -88,9 +74,6 @@ export function serializeQuotaGauge(row: QuotaGaugeRecord): string {
   return "{" + pairs.join(",") + "}";
 }
 
-// Append one canonical line to the ledger (atomic single-line O_APPEND).
-// Creates the parent dir on append. `path` override is for tests; real
-// callers resolve via ledgerPath().
 export function appendQuotaGauge(row: QuotaGaugeRecord, path?: string): void {
   const p = path ?? ledgerPath();
   const dir = dirname(p);
@@ -98,37 +81,19 @@ export function appendQuotaGauge(row: QuotaGaugeRecord, path?: string): void {
   appendFileSync(p, serializeQuotaGauge(row) + "\n", "utf8");
 }
 
-// ── Task 2: the single reader (D10) ─────────────────────────────────────────
-// Freshness budget per lane (seconds): a row older than its lane's budget is
-// stale. GLM re-queries on a ~5h cycle but is polled per-dispatch (2min); Codex
-// is a rare piggyback probe (weekly window → 1h); Claude (budget 0) is the
-// "dimly observed" lane. A threshold trip writes the ACTUAL %, but with budget
-// 0 it is never fresh unless a trip fired at `nowMs`, so it reads UNKNOWN
-// between trips (dim-lane honesty, never a fabricated number).
 export const LANE_BUDGET_S: Record<Lane, number> = { glm: 120, codex: 3600, claude: 0, alibaba: 3600 };
 export const QUOTA_GAUGE_LOOKBACK_N = 500;
 const LANES: Lane[] = ["glm", "codex", "claude", "alibaba"];
 
-// `known` iff the latest row for the lane is VISIBLE (used_pct !== null) AND
-// fresh; otherwise `unknown` (no row / invisible / stale). `row` still carries
-// the last-known reading even when unknown-because-stale, so a consumer can
-// show it as "last seen". `fresh`/`status` gate whether to TRUST it.
 export type LaneStatus = { lane: Lane; row: QuotaGaugeRecord | null; fresh: boolean; status: "known" | "unknown" };
 
 function laneVerdict(lane: Lane, row: QuotaGaugeRecord, nowMs: number): LaneStatus {
-  // Invisible (null used_pct) → unknown regardless of age (F10): an invisible
-  // latest reading is NOT overridden by an earlier real one.
   if (row.used_pct === null || row.used_pct === undefined) return { lane, row, fresh: false, status: "unknown" };
   const ageS = (nowMs - Date.parse(row.ts)) / 1000;
   const fresh = ageS <= LANE_BUDGET_S[lane];
   return { lane, row, fresh, status: fresh ? "known" : "unknown" };
 }
 
-// Latest-per-lane over the append-only ledger, scanning NEWEST→oldest. A lane
-// with no row (or not found within `lookbackN` scanned rows) is UNKNOWN with a
-// null row, never a fabricated 0/100. The bounded look-back keeps an absent
-// lane from forcing a full-file walk and stops a GLM burst from evicting a
-// still-fresh row of another lane (both lanes are found before the bound bites).
 export function quotaGaugeRead(p: { path?: string; nowMs?: number; lookbackN?: number } = {}): Record<Lane, LaneStatus> {
   const path = p.path ?? ledgerPath();
   const nowMs = p.nowMs ?? Date.now();
@@ -147,13 +112,13 @@ export function quotaGaugeRead(p: { path?: string; nowMs?: number; lookbackN?: n
   for (let i = lines.length - 1; i >= 0; i--) {
     if (found.size === LANES.length || visited >= lookbackN) break;
     const line = lines[i];
-    if (line.trim() === "") continue;              // trailing newline / blank, not a row
+    if (line.trim() === "") continue;
     visited++;
     let row: QuotaGaugeRecord;
-    try { row = JSON.parse(line) as QuotaGaugeRecord; } catch { continue; }  // truncated/garbled last line skipped (T15)
+    try { row = JSON.parse(line) as QuotaGaugeRecord; } catch { continue; }
     const lane = (row as { lane?: unknown }).lane;
     if (lane !== "glm" && lane !== "codex" && lane !== "claude" && lane !== "alibaba") continue;
-    if (found.has(lane)) continue;                 // an older row for a lane already resolved by its newest
+    if (found.has(lane)) continue;
     found.add(lane);
     result[lane] = laneVerdict(lane, row, nowMs);
   }

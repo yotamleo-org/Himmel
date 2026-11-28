@@ -33,8 +33,6 @@ command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# grepq <text> [grep-args...]: see test-wizard-manifest-v2.sh's own comment
-# for why this (not a piped `grep -q`) is required under `set -o pipefail`.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 node_bin=$(command -v node)
@@ -43,13 +41,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/cadence-registry-lint.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# lint_registry <repo_root> <registry_json_path>: the real lint logic: every
-# row's script must exist under <repo_root> AND define cmd_arm()/cmd_status()/
-# cmd_disarm(). Prints one "FAIL <id>: <reason>" line per violation to stdout,
-# exits 1 if any violation was found, else prints "PASS" lines and exits 0.
-# A plain node -e script (not a separate library module) since this check has
-# exactly one caller (this test), and the brief scopes no production
-# staleness-lint entrypoint, only "a test case ... asserting" the property.
 lint_registry() {
   local _root="$1" _reg="$2"
   "$node_bin" -e "
@@ -78,7 +69,6 @@ process.exit(bad === 0 ? 0 : 1);
 " "$_root" "$_reg"
 }
 
-# ── case a (POSITIVE CONTROL): the real registry lints clean ───────────────
 set +e
 outA=$(lint_registry "$repo_root" "$registry"); rcA=$?
 set -e
@@ -86,8 +76,6 @@ set -e
 grepq "$outA" '^PASS$' || fail "case a: expected a PASS line (got: $outA)"
 echo "ok: case a — the real cadence-registry.json lints clean (every row's script exists and defines cmd_arm/cmd_status/cmd_disarm)"
 
-# ── case b (NEGATIVE CONTROL): a broken fixture fails loud ────
-# A stub script missing cmd_disarm() entirely (arm/status only).
 brokenScript="$work/broken-cadence.sh"
 cat > "$brokenScript" <<'SH'
 #!/usr/bin/env bash
@@ -108,7 +96,6 @@ grepq "$outB" -F -- 'cmd_disarm' \
   || fail "case b: the failure should name the missing function (got: $outB)"
 echo "ok: case b — a script missing cmd_disarm() fails the SAME lint logic, naming the row and the missing function — proves the lint actually discriminates"
 
-# ── case c: registry ids are unique ─────────────────────────────────────────
 dupCheck=$("$node_bin" -e "
 const reg = require('$registry');
 const ids = reg.cadences.map((r) => r.id);

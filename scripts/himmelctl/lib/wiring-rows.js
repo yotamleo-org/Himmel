@@ -1,29 +1,17 @@
 'use strict';
-// scripts/himmelctl/lib/wiring-rows.js: the wiring layers behind
-// `himmelctl report --json --deep` (spec A15): pre-commit ids, Claude hooks,
-// git hooks, CI workflows. Read-only: declared and installed come from config
-// files under the checkout; `fires` is always unverified (A9) because none of
-// these components leave run evidence we can read.
-//
-// Returns row options for config-feed.js's mkRow (no I/O beyond reads).
 
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const UNVERIFIED = { state: 'unverified', evidence: null, at: null };
-// pre-commit stage names -> the git hook file that serves them
 const STAGE_HOOK = { commit: 'pre-commit', 'pre-commit': 'pre-commit', push: 'pre-push', 'pre-push': 'pre-push', 'commit-msg': 'commit-msg', 'prepare-commit-msg': 'prepare-commit-msg', 'pre-merge-commit': 'pre-merge-commit', 'post-commit': 'post-commit', 'post-checkout': 'post-checkout', 'post-merge': 'post-merge', 'post-rewrite': 'post-rewrite' };
-// the runner every chained command goes through; not a rule of its own
 const RUNNERS = new Set(['run-hook-with-bash.js']);
 
 function exists(p) {
   try { return fs.statSync(p).isFile(); } catch { return false; }
 }
 
-// line-based: `- id: X` opens a block, an optional `stages: [a, b]` in it
-// names the stages; with none, the top-level `default_stages: [..]` applies
-// (else commit). Enough for the repo's own config.
 const stageList = (raw) => raw.split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
 
 function precommitIds(file) {
@@ -45,8 +33,6 @@ function precommitIds(file) {
   return out;
 }
 
-// a git hook counts as installed only when it is the pre-commit launcher
-// (`pre-commit install` stamps it); any other file is someone else's hook.
 function hookState(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return 'absent'; }
@@ -133,7 +119,7 @@ function wiringRows({ root, probedAt }) {
   }
 
   let flows = [];
-  try { flows = fs.readdirSync(path.join(root, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f)).sort(); } catch { /* no workflows dir */ }
+  try { flows = fs.readdirSync(path.join(root, '.github', 'workflows')).filter((f) => /\.ya?ml$/.test(f)).sort(); } catch { }
   for (const f of flows) {
     rows.push(row({
       id: `ci:${f}`, title: `CI workflow: ${f}`, where: `.github/workflows/${f}`, present: true,

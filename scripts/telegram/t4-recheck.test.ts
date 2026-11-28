@@ -51,7 +51,6 @@ test('retitles freeze original parts before and after delivery; changed raw text
   expect(rows(f)).toEqual(original);
   let id = 7000;
   await flushOutboxes(f.root, async () => ++id);
-  // The session file may now be reclaimed; the original frozen plan survives.
   await flushOutboxes(f.root, async () => { throw new Error('duplicate send'); });
   expect((await reply(f, 'k1', text, env)).code).toBe(0);
   expect(readFileSync(f.doc, 'utf8')).toContain(`DELIVERED k1 msg=${id}`);
@@ -122,7 +121,6 @@ test('corrupt request retry and receipt index are contained and retained for rep
     expect(sent).toEqual(['good owed', 'ordinary reply']);
     expect(readFileSync(broken, 'utf8')).toBe('{');
     expect(readFileSync(f.doc, 'utf8')).not.toContain('DELIVERED bad');
-    // Explicit scratch-state repair; production never overwrites the damage.
     unlinkSync(broken);
     await flushOutboxes(f.root, async (_c, text) => { sent.push(text); return 7200 + sent.length; });
     expect(sent).toEqual(['good owed', 'ordinary reply', 'bad owed']);

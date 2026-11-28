@@ -9,8 +9,6 @@ import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, renderMarkdownHtml, splitParts, type ConsoleRouteGate } from "./chief-route";
 
-// Every test runs against a scratch bridge root and a fake reply
-// seam, never the real ~/.claude/handover/bridge, never Telegram.
 const root = () => mkdtempSync(join(tmpdir(), "chief-route-"));
 const NAME = "HIMMEL-nextleg-2026-09-21V-chief";
 
@@ -40,7 +38,6 @@ test("judge: lockdown blocks every inbound agent route for every sender", async 
     expect(fired).toEqual([]);
     expect(existsSync(join(r, "sessions", "HIMMEL-1", "inbox.jsonl"))).toBe(false);
     expect(existsSync(join(r, "sessions", "ABC-1", "inbox.jsonl"))).toBe(false);
-    // Station policy: only the operator is told; others get silence.
     expect(replies).toHaveLength(from === 1 ? 6 : 0);
     expect(replies.every(t => t.includes("locked, reset at the station"))).toBe(true);
   }
@@ -214,8 +211,6 @@ test("reply-threads-retain-receipt-owner", async () => {
   expect(readFileSync(second, "utf8")).toBe("");
 });
 
-// A chief "arms" its inbox by creating the file (ACTION ZERO); the bridge
-// only ever appends to one that exists.
 function armInbox(r: string, name = NAME): string {
   mkdirSync(join(r, "consoles"), { recursive: true });
   const f = join(r, "consoles", `${name}.md`);
@@ -236,7 +231,6 @@ function heartbeat(r: string, name = NAME, state = "waiting", age = 0) {
   return f;
 }
 
-// Missing discovery must never turn a bare chief command into a cold run.
 test("bare /chief routes the whole text to the sole fresh waiting or sampling console", async () => {
   for (const state of ["waiting", "sampling"]) {
     const r = root(); const f = heartbeat(r, NAME, state); const ran: string[] = [];
@@ -365,9 +359,6 @@ test("forwarded or caption /chief messages drop without spawning", async () => {
   }
 });
 
-// routeToConsole never creates an inbox (appendIfExists is
-// O_CREAT-free, see bus.test.ts for the TOCTOU-race regression at the
-// primitive level).
 test("a console with no armed inbox gets an error reply, no file, and no cold session", async () => {
   const r = root(); const replies: string[] = []; const ran: string[] = [];
   await handleInbound(r, say(`/chief ${NAME} hi`), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
@@ -383,8 +374,6 @@ test("a traversal-shaped console name is refused: nothing written outside consol
   const r = root(); const replies: string[] = []; const ran: string[] = [];
   mkdirSync(join(r, "consoles"), { recursive: true });
   writeFileSync(join(r, "escape.md"), "");
-  // Invalid first words are bare text, never paths; with no live chief
-  // they queue nothing.
   await handleInbound(r, say("/chief ../escape hi"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(ran).toEqual([]);
   replies.length = 0;
@@ -423,8 +412,6 @@ test("first waiter arm queues one announcement per identity, including successor
   writeFileSync(tick, "#!/usr/bin/env bash\nexit 1\n");
   writeFileSync(bank, "#!/usr/bin/env bash\nprintf 'PROCEED\\n'\n");
   for (const inbox of [f, f, successor]) {
-    // A pending inbox line makes the real waiter exit immediately, not an idle
-    // timing probe. First-arm announcement must happen before its first wake.
     writeFileSync(inbox, "wake\n");
     writeFileSync(inbox + ".cursor", "0");
     const p = Bun.spawn([BASH_BIN, join(import.meta.dir, "../handover/chief-kit/chief-wait.sh"), inbox], {
@@ -612,7 +599,6 @@ test("owed outage retries reuse one queued identity, ignore unrelated receipts a
   expect(queued.trim().split("\n")).toHaveLength(1);
   await replyViaOutbox(r, 1, "unrelated", NAME);
   let id = 7000;
-  // Fail the owed row while the unrelated send remains a separate receipt.
   await flushOutboxes(r, async (_chat, text) => {
     if (text === "please sign") throw new Error("offline");
     return ++id;
@@ -623,8 +609,6 @@ test("owed outage retries reuse one queued identity, ignore unrelated receipts a
   expect(second.code).toBe(1);
   expect(readFileSync(outbox, "utf8").split("\n").filter(Boolean)).toHaveLength(2);
   expect(readFileSync(doc, "utf8")).not.toContain("DELIVERED");
-  // A new CLI process after an outage still checks the original request.
-  // Make the persisted poller backoff due, then deliver it and reconcile.
   const { readdirSync } = await import("node:fs");
   for (const f of readdirSync(join(r, "sessions", "__chat__"))) {
     if (f.includes(".retry-")) writeFileSync(join(r, "sessions", "__chat__", f), '{"next":0,"attempts":1}');
@@ -1044,7 +1028,6 @@ test("HIMMEL-10583 a report that names a salus key goes to the operator chat, ne
   expect(sent[1]).toContain("SALUS-1");
 });
 
-// Every malformed reserved fleet shape is a terminal refusal.
 const malformed = ["/go foo..bar", "/go ../escape", "/push a..b", "/halt a/b", "/go a\\b", `/go ${"a".repeat(65)}`, "/push a\u0000b", "/halt a\nb", "/go", "/push", "/go a b", "/halt a b", "/fleet now", "/workers x", "/go  foo", "/push foo‮"];
 
 test("malformed-fleet-shapes-classify-terminal", () => {
@@ -1076,8 +1059,6 @@ test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async 
   await writeMeta(r, "__chat__", { chat_id: 1, status: "idle", last_run_pid: null, last_run_at: null, task_name: null });
   await appendLine(join(sessionDir(r, "__chat__"), "inbox.jsonl"), JSON.stringify({ text: "hello", from: 1, ts: 1 }));
   const ran: string[] = []; const notices: string[] = [];
-  // runAndSettle stamps last_run_at via now() -> toISOString() AFTER makeRunFn's
-  // last lockdown check and BEFORE the spawn closure: lock exactly there.
   const real = Date.prototype.toISOString;
   const stderr = spyOn(console, "error").mockImplementation(() => {});
   const spy = spyOn(Date.prototype, "toISOString").mockImplementation(function (this: Date) {
@@ -1096,8 +1077,6 @@ test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async 
   expect(readFileSync(join(sessionDir(r, "__chat__"), "inbox.jsonl"), "utf8")).toContain("hello");
 });
 
-// A chief mid-turn has no fresh waiter heartbeat; its inbox is
-// still armed and the waiter resumes from <inbox>.cursor, so the line is queued.
 const BUSY_SAY = "chief is busy, will pick up on next wait";
 async function routeText(r: string, text: string) {
   const replies: string[] = [];
@@ -1163,7 +1142,6 @@ test("a dead or released console still bounces", async () => {
   expect(await routeText(r, "/chief halt")).toContain("no live chief");
 });
 
-// A chief reply to a voice line is also spoken on the asking satellite.
 const SAT = "assist_satellite.esp32_s3_box_3_a8c48c_assist_satellite";
 const replyToSatellite = async (args: string[], env: Record<string, string> = {}) => {
   const seen: { url: string; auth: string | null; body: unknown }[] = [];
@@ -1209,8 +1187,6 @@ test("reply without --satellite never calls Home Assistant", async () => {
   expect(seen).toEqual([]);
 });
 
-// A project's chiefs share a lineage (<PREFIX>-nextleg-<date><letters>-<name>);
-// the newest owns the operator's messages, so a handover never needs a typed session name.
 const OLD = "HIMMEL-nextleg-2026-10-30KE-roadmap-chief";
 const NEWEST = "HIMMEL-nextleg-2026-10-30KH-roadmap-chief";
 
@@ -1372,8 +1348,6 @@ test("an alias matches the chief's bucket, so a hyphenated project resolves", as
   expect(readFileSync(f, "utf8")).toContain("[telegram from=1 chat=1] hello\n");
 });
 
-// ---- send a file to Telegram (specs/plans as HTML) --------------
-// All mocked: no real Bot API, no real bot token (the token below is a fake literal).
 import { sendDocument } from "./telegram-api";
 import { truncateSync } from "node:fs";
 
@@ -1460,8 +1434,8 @@ test("the poller's document sender uploads only a regular file inside <bridge ro
   const uploads: any[] = [];
   const send = makeSendDoc("123:FAKE", r, 7, (async (...a: any[]) => { uploads.push(a); return true; }) as any);
   expect(await send(7, ok, "cap")).toBe(true);
-  expect(await send(8, ok, "cap")).toBe(false);   // not the operator's chat
-  expect(await makeSendDoc("123:FAKE", r, null, (async () => true) as any)(7, ok)).toBe(false);   // no operator chat known
+  expect(await send(8, ok, "cap")).toBe(false);
+  expect(await makeSendDoc("123:FAKE", r, null, (async () => true) as any)(7, ok)).toBe(false);
   expect(uploads.length).toBe(1);
   expect(uploads[0].slice(0, 2)).toEqual(["123:FAKE", 7]);
   expect(uploads[0][3]).toBe("cap");
@@ -1489,7 +1463,7 @@ test("the poller's document sender uploads the bytes it validated, even if the p
   const secret = join(r, "secret.env"); writeFileSync(secret, "TOKEN=x");
   let got = "";
   const send = makeSendDoc("123:FAKE", r, 7, (async (_t: string, _c: number, src: any) => {
-    unlinkSync(f); symlinkSync(secret, f);   // the swap lands after the checks, before the upload reads anything
+    unlinkSync(f); symlinkSync(secret, f);
     got = typeof src === "string" ? readFileSync(src, "utf8") : Buffer.from(src.bytes).toString("utf8");
     return true;
   }) as any);
@@ -1543,7 +1517,7 @@ test("the bridge prompt offers the document channel to a private chat and not to
   const paths = { inbox: "/b/sessions/s/in.jsonl", outbox: "/b/sessions/s/outbox.jsonl", context: "c", cwd: "/r" };
   expect(buildPrompt("__chat__", paths)).toContain("/b/outgoing");
   expect(buildPrompt("group_-50", paths)).not.toContain("outgoing");
-  expect(buildPrompt("HIMMEL-5", paths, null, false, -50)).not.toContain("outgoing");   // a ticket session in a group
+  expect(buildPrompt("HIMMEL-5", paths, null, false, -50)).not.toContain("outgoing");
   expect(buildPrompt("HIMMEL-5", paths, null, false, 5)).toContain("outgoing");
 });
 
@@ -1570,7 +1544,7 @@ test("send-file renders a markdown spec to a standalone HTML file and queues tha
   expect(html).toContain("<h1>");
   expect(html).toContain("<table>");
   expect(html).toContain('name="viewport"');
-  expect(html).not.toContain("<b>");   // raw html in the markdown is not passed through
+  expect(html).not.toContain("<b>");
 });
 
 test("send-file refuses a missing file, a directory and an oversize file before queuing anything", async () => {
@@ -1583,7 +1557,6 @@ test("send-file refuses a missing file, a directory and an oversize file before 
   expect(over.err).toContain("50 MB");
 });
 
-// ---- a spec or plan page reaches the operator only after its latest critics passed those exact bytes ----
 import { createHash } from "node:crypto";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -1614,7 +1587,7 @@ test("send-file reads the highest round numerically: r10 findings beat a clean r
   const sealed = { text: "# Design\n\nthe spec\n", file: "HIMMEL-1-design.md" };
   critic(b.spec, "spec", 9, "SPEC CLEAN", sealed); critic(b.spec, "spec", 10, "SPEC FINDINGS 1", sealed);
   const res = await sendFile(r, "1", b.spec);
-  expect(res.code).toBe(0);   // past the three rounds the page goes with its findings on it, and r10 is the one it shows
+  expect(res.code).toBe(0);
   expect(res.lines[0].caption).toContain("SPEC FINDINGS 1 r10");
   expect(readFileSync(res.lines[0].document_path as string, "utf8")).toContain("design.md.critic-spec-r10.md");
 });
@@ -1753,7 +1726,7 @@ test("send-file sends a clean spec and plan; the rendered page shows the verdict
   expect(html).toContain("PLAN CLEAN");
   expect(html).toContain("design.md.critic-spec-r1.md");
   expect(html).toContain("design.md.critic-plan-r1.md");
-  expect(html.indexOf("SPEC CLEAN")).toBeLessThan(html.indexOf("<h1>"));   // the verdict line sits above the page body
+  expect(html.indexOf("SPEC CLEAN")).toBeLessThan(html.indexOf("<h1>"));
 });
 
 test("send-file still sends a report, a log and a specs/ audit with no critic files, and adds no verdict line", async () => {
@@ -1788,7 +1761,7 @@ test("send-file finds the plan critic beside the spec when the plan lives in spe
   const no = await sendFile(r, "1", plan);
   expect(no.code).not.toBe(0);
   expect(no.err).toContain("design.md.critic-plan-r2.md");
-  expect(no.lines.length).toBe(1);   // only the first send queued
+  expect(no.lines.length).toBe(1);
 });
 
 test("checkSignaturePage hands back the exact bytes it hashed, so the page sent is the page the critic read", async () => {
@@ -1819,12 +1792,12 @@ test("critic-seal.sh adds the CONTENT-SHA256 line above the verdict line, and re
   const ok = await seal(v, spec, sha(D_FM));
   expect(ok.code).toBe(0);
   expect(readFileSync(v, "utf8")).toBe(`the critic's return, which read ${sha(D_FM)}\nCONTENT-SHA256 ${sha(D_FM)} HIMMEL-1-d.md\nSPEC CLEAN\n`);
-  expect((await seal(v, spec, sha(D_FM))).code).not.toBe(0);   // the same file sealed twice is refused, not stacked
+  expect((await seal(v, spec, sha(D_FM))).code).not.toBe(0);
   const staleSha = sha("# D, as the critic read it\n");
   const v2 = `${spec}.critic-spec-r2.md`; writeFileSync(v2, `return quoting ${staleSha}\nSPEC CLEAN\n`);
   const stale = await seal(v2, spec, staleSha);
   expect(stale.code).not.toBe(0);
-  expect(readFileSync(v2, "utf8")).toBe(`return quoting ${staleSha}\nSPEC CLEAN\n`);   // nothing written
+  expect(readFileSync(v2, "utf8")).toBe(`return quoting ${staleSha}\nSPEC CLEAN\n`);
   const v3 = `${spec}.critic-spec-r3.md`; writeFileSync(v3, `return with no verdict line ${sha(D_FM)}\n`);
   expect((await seal(v3, spec, sha(D_FM))).code).not.toBe(0);
 });
@@ -1842,7 +1815,7 @@ test("critic-seal.sh refuses a sha the critic's return never quoted, even when t
 test("critic-seal.sh seals a verdict file larger than a pipe buffer whose quoted sha sits on its first line", async () => {
   const r = root(); const { spec } = await sealSpec(r);
   const v = `${spec}.critic-spec-r1.md`;
-  writeFileSync(v, `read ${sha(D_FM)}\n${"a long finding line\n".repeat(20000)}SPEC CLEAN\n`);   // about 400 KB
+  writeFileSync(v, `read ${sha(D_FM)}\n${"a long finding line\n".repeat(20000)}SPEC CLEAN\n`);
   const res = await seal(v, spec, sha(D_FM));
   expect(res.err).toBe("");
   expect(res.code).toBe(0);
@@ -1984,7 +1957,6 @@ test("critic-seal.sh seals a PAGE CLEAN page critic return and never moves the p
   expect({ status: (await routeCli("round-status", "HIMMEL-1", "--specs", join(r, "specs"))).out, ledger: ledger() }).toEqual(before);
 });
 
-// A spec critic that read several files seals each one.
 const criticSeals = (spec: string, kind: "spec" | "plan", round: number, verdict: string, sealed: { text: string; file: string }[]) =>
   writeFileSync(`${spec}.critic-${kind}-r${round}.md`, `critic return, round ${round}\n${sealed.map((s) => `CONTENT-SHA256 ${sha(s.text)} ${s.file}\n`).join("")}${verdict}\n`);
 const ledgerSeals = async (r: string, spec: string, kind: "spec" | "plan", round: number, verdict: string, sealed: { text: string; file: string }[]) => {
@@ -2016,10 +1988,10 @@ test("send-file refuses a plan page while the spec critic failed", async () => {
 
 test("send-file matches a plan page named by an OLDER plan critic round, even outside the listed folders", async () => {
   const r = root(); const b = bundle(r);
-  const other = join(r, "specs", "other"); mkdirSync(other);   // not one of the listed folders
+  const other = join(r, "specs", "other"); mkdirSync(other);
   const plan = join(other, "plan.md"); writeFileSync(plan, "# Plan\n\nthe plan\n");
   critic(b.spec, "plan", 1, "PLAN CLEAN", { text: "# Plan\n\nthe plan\n", file: "../other/plan.md" });
-  critic(b.spec, "plan", 2, "PLAN FINDINGS 1");   // the newest round seals nothing
+  critic(b.spec, "plan", 2, "PLAN FINDINGS 1");
   const res = await sendFile(r, "1", plan);
   expect(res.code).not.toBe(0);
   expect(res.err).toContain("design.md.critic-plan-r2.md");
@@ -2027,7 +1999,7 @@ test("send-file matches a plan page named by an OLDER plan critic round, even ou
 });
 
 test("send-file refuses, naming the file, when a critic file it must read is unreadable", async () => {
-  if (process.getuid?.() === 0) return;   // root reads a mode-000 file, so the row cannot make it unreadable
+  if (process.getuid?.() === 0) return;
   const { chmodSync } = await import("node:fs");
   const r = root(); const b = bundle(r);
   const other = join(b.dir, "notes.md"); writeFileSync(other, "# Notes\n");
@@ -2049,7 +2021,6 @@ test("send-file treats specs/spec/ as a signature folder", async () => {
   expect(res.err).toContain("critic-spec");
 });
 
-// The sign page is a hand-built or generated .html beside its .md; the critic must have read that very page.
 const htmlBundle = (r: string, html = "<!doctype html><h1>Design</h1>\n") => {
   const b = bundle(r); const page = join(b.dir, "HIMMEL-1-design.html"); writeFileSync(page, html);
   const sealed = [{ text: "# Design\n\nthe spec\n", file: "HIMMEL-1-design.md" }, { text: html, file: "HIMMEL-1-design.html" }];
@@ -2062,11 +2033,11 @@ test("send-file sends an .html sign page the latest spec critic read, with the v
   const res = await sendFile(r, "1", b.page, "for the operator");
   expect(res.code).toBe(0);
   expect(res.lines.at(-1)!.caption).toBe("SPEC CLEAN r1 | PLAN CLEAN r1 - for the operator");
-  expect(readFileSync(res.lines.at(-1)!.document_path, "utf8")).toBe(b.html);   // the bytes the critic read, untouched
+  expect(readFileSync(res.lines.at(-1)!.document_path, "utf8")).toBe(b.html);
 });
 
 test("send-file refuses an .html beside a clean .md when no seal names it, naming the spec verdict file", async () => {
-  const r = root(); const b = htmlBundle(r);   // the bundle's spec critic seals design.md only
+  const r = root(); const b = htmlBundle(r);
   const res = await sendFile(r, "1", b.page);
   expect(res.code).not.toBe(0);
   expect(res.err).toContain("design.md.critic-spec-r1.md");
@@ -2088,7 +2059,7 @@ test("send-file refuses an .html edited after the critic read it", async () => {
 test("send-file refuses a clean .md whose .html was read only by an older round's critic", async () => {
   const r = root(); const b = htmlBundle(r);
   criticSeals(b.spec, "spec", 1, "SPEC CLEAN", b.sealed);
-  critic(b.spec, "spec", 2, "SPEC CLEAN", { text: "# Design\n\nthe spec\n", file: "HIMMEL-1-design.md" });   // round 2 read the .md only
+  critic(b.spec, "spec", 2, "SPEC CLEAN", { text: "# Design\n\nthe spec\n", file: "HIMMEL-1-design.md" });
   const res = await sendFile(r, "1", b.page);
   expect(res.code).not.toBe(0);
   expect(res.err).toContain("design.md.critic-spec-r2.md");
@@ -2130,7 +2101,7 @@ test("send-file refuses an .html with clean critic files of its own beside an .m
 
 test("send-file compares plan critic rounds across folders: a newer FINDINGS in plans/ beats an older clean one beside the spec, and a same-round tie the ledger never recorded goes on the lead block only", async () => {
   const r = root(); const l = planLayout(r);
-  critic(l.spec, "plan", 1, "PLAN CLEAN", { text: "# X plan\n", file: "../plans/HIMMEL-2-X.md" });   // r1 beside the spec; plans/ also holds r1 (clean)
+  critic(l.spec, "plan", 1, "PLAN CLEAN", { text: "# X plan\n", file: "../plans/HIMMEL-2-X.md" });
   const bothClean = await sendFile(r, "1", l.spec);
   expect(bothClean.err).toBe(""); expect(bothClean.code).toBe(0);
   critic(l.plan, "plan", 1, "PLAN FINDINGS 1", { text: "# X plan\n", file: "HIMMEL-2-X.md" });
@@ -2140,7 +2111,7 @@ test("send-file compares plan critic rounds across folders: a newer FINDINGS in 
   const tiePlan = await sendFile(r, "1", l.plan);
   expect(tiePlan.code).not.toBe(0);
   expect(tiePlan.err).toContain(join("plans", "HIMMEL-2-X.md.critic-plan-r1.md"));
-  critic(l.plan, "plan", 2, "PLAN FINDINGS 2", { text: "# X plan\n", file: "HIMMEL-2-X.md" });       // newer round in plans/
+  critic(l.plan, "plan", 2, "PLAN FINDINGS 2", { text: "# X plan\n", file: "HIMMEL-2-X.md" });
   const newer = await sendFile(r, "1", l.spec);
   expect(newer.code).not.toBe(0);
   expect(newer.err).toContain(join("plans", "HIMMEL-2-X.md.critic-plan-r2.md"));
@@ -2178,7 +2149,7 @@ test("send-file refuses a plan page when its latest clean plan critic sealed ano
   const plans = join(r, "specs", "plans"); mkdirSync(plans);
   const plan = join(plans, "HIMMEL-1-design.plan.md"); writeFileSync(plan, "# Plan\n\nthe plan\n");
   critic(b.spec, "plan", 1, "PLAN CLEAN", { text: "# Plan\n\nthe plan\n", file: "../plans/HIMMEL-1-design.plan.md" });
-  critic(b.spec, "plan", 2, "PLAN CLEAN", { text: "# Plan\n\nthe plan\n", file: "HIMMEL-1-design.plan.md" });   // round 2 read the copy beside the spec
+  critic(b.spec, "plan", 2, "PLAN CLEAN", { text: "# Plan\n\nthe plan\n", file: "HIMMEL-1-design.plan.md" });
   const res = await sendFile(r, "1", plan);
   expect(res.code).not.toBe(0);
   expect(res.err).toContain("design.md.critic-plan-r2.md");
@@ -2217,7 +2188,7 @@ test("send-file refuses the plan page of the real layout when the plan critic in
 });
 
 test("send-file refuses a plan page when the latest plan critic of any spec that seals it is not clean, whatever the spec's file name", async () => {
-  for (const name of ["zzz", "aaa"]) {   // the name must not decide: it sorts after and before design.md
+  for (const name of ["zzz", "aaa"]) {
     const r = root(); const b = bundle(r);
     const other = join(r, "specs", "other"); mkdirSync(other);
     const plan = join(other, "p.md"); writeFileSync(plan, "# P\n");
@@ -2266,7 +2237,6 @@ test("critic-seal.sh does not accept a sha that only sits inside a longer hex ru
   expect(res.err).toContain("does not quote");
 });
 
-// ---- a spec page carries its source, so a copy outside the registered folders is still checked ----
 const marked = (r: string, extra = "") => `<!doctype html><meta name="spec-source" content="${join(r, "specs", "designs", "HIMMEL-1-design.md")}"><h1>Design</h1>\n${extra}`;
 const copyOf = (r: string, html: string, name = "elsewhere.html") => { const d = join(r, "copies"); mkdirSync(d, { recursive: true }); const f = join(d, name); writeFileSync(f, html); return f; };
 
@@ -2516,7 +2486,7 @@ test("DoD 2: a page sent after round 5 opens with the count and the rule line, a
   expect(lead.indexOf("Round count: spec 5, plan 1. 1 critic did not end clean.")).toBeGreaterThan(-1);
   expect(lead.indexOf("Round count")).toBeLessThan(lead.indexOf("Rule, don't just sign"));
   expect(lead.indexOf("Rule, don't just sign")).toBeLessThan(lead.indexOf("finding-one"));
-  expect(lead.indexOf("finding-two")).toBeLessThan(lead.indexOf("<h1"));   // the page's own text follows the block
+  expect(lead.indexOf("finding-two")).toBeLessThan(lead.indexOf("<h1"));
   expect(html).toContain("finding-one &lt;the tag&gt; stays open");
   expect(html).toContain("design.md.critic-spec-r5.md");
   expect(res.lines.at(-1)!.caption).toContain("SPEC FINDINGS 2 r5");
@@ -2667,7 +2637,7 @@ test("DoD 4: a judge round is not counted and not limited", async () => {
   expect((await seal(r5, b.spec, sha(D_TEXT))).code).toBe(0);
   const r6 = `${b.spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT);
   const res = await seal(r6, b.spec, sha(D_TEXT));
-  expect(res.err).toContain(T1_SPEC);   // the count names critics alone
+  expect(res.err).toContain(T1_SPEC);
   expect(ledgerRows(specsOf(r), "HIMMEL-1").filter((x) => x.row === "round").map((x) => x.round)).toEqual([5]);
 });
 
@@ -2714,7 +2684,6 @@ test("planted: a spec named like a judge file is counted as critic rounds, not s
   expect(ledgerRows(specsOf(r), "HIMMEL-2").at(-1)).toMatchObject({ row: "round", critic: "spec", round: 6, verdict_path: r6 });
 });
 
-// The page the router renders opens dark with no saved choice, whatever the system preference says; print alone goes back to light.
 test("the routed markdown page opens dark with readable text, no system-preference flip, and a light print", () => {
   const html = renderMarkdownHtml("# T\n\nbody `code`\n\n```\npre\n```\n\n> quote\n\n| a |\n|---|\n| b |\n", "T");
   const root = /:root\{([^}]*)\}/.exec(html)?.[1] ?? "";
@@ -4356,7 +4325,6 @@ test("round-extension: editing the approval after the record kills the grant; a 
   const worker = await extend(true, t, { decision: 986 }); expect(worker.err).toContain("is at writer round 0"); expect(worker.code).not.toBe(0);
 }, S1B);
 
-// A kind that lags the writer round: the other kind went ahead on its own grant, so the lagging kind's next refused round is below writer + 1.
 const LAG_APPROVE = "approve one plan closure round for the two regressions";
 const LAG_OPEN = "open the lagging closure round five";
 const REG = (id: string, line: string) => `- **${id}** (major; regression) the changed line breaks an earlier rule: \`${line}\``;
@@ -5359,7 +5327,6 @@ const b1Selector = (request: unknown) => {
   const p = Bun.spawnSync(["bun", B1_LIB], { stdin: Buffer.from(JSON.stringify(request)), stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 };
-// What a reader sees of a fixture, with every scratch path made relative so an in-process build and a selector build compare equal.
 const b1Summary = async (f: any, scratch: string, key: string) => {
   const rows = b1Rows(f).map((r: any) => [r.row, r.critic ?? null, r.round ?? null, r.epoch ?? null, r.mode ?? null, r.verdict ?? null, r.round_opened ?? null,
     r.verdict_path ? b1Rel(scratch, r.verdict_path) : null, r.row === "reset" ? b1Rel(scratch, r.decision_path) : null]);
@@ -5613,15 +5580,11 @@ test("B1 generic options: declarations, specStem, quote shapes, real closure wit
   expect(wr.filter(r => r.row === "override")).toMatchObject([{ round_opened: 7, findings: [{ id: "R1", critic: "spec" }] }]);
   expect(wr.find(r => r.row === "round" && r.round === 7)).toMatchObject({ mode: "closure", verdict: "SPEC CLEAN" });
   expect(readFileSync(withRewrite.spec, "utf8")).toContain("and its owner");
-  // control: without the rewrite the same quoted line is not among the changed lines, so the ledger classes it out-of-closure and nothing is blocking
   const noRewrite = await run({}, [full(1), full(2), full(3), full(4), full(5), ret("spec", 6, REG.replace("(major; regression)", "(medium; regression)"), { closure: true })]);
   expect(b1Rows(noRewrite).find(r => r.row === "round" && r.round === 6).findings).toMatchObject([{ id: "R1", class: "out-of-closure" }]);
-  // control: a closure round without the real marker is refused by the real ledger
   await expect(run({}, [full(1), full(2), full(3), full(4), full(5), ret("spec", 6, "SPEC CLEAN\n")])).rejects.toThrow("closure check of round 5");
-  // a second build on one scratch root is refused by the builder's own manifest check
   const again = realpathSync(root()); await lib.buildRoundFixture({ scratchRoot: again, key: KEY, specText: specOf(LINE), planText: "# p\n", returns: [ret("spec", 1, "SPEC CLEAN\n")] });
   await expect(lib.buildRoundFixture({ scratchRoot: again, key: KEY, specText: specOf(LINE), planText: "# p\n", returns: [ret("spec", 1, "SPEC CLEAN\n")] })).rejects.toThrow("already holds");
-  // reset step: the decision recipe, a real reset, new-stem documents, counters restarting at 1, earlier files untouched
   const decision = "start this ticket over from scratch"; const stem1 = `${KEY}-group-epoch1`;
   const reset = await run({ steps: [{ after: 4, step: "reset", decision: "990", quote: decision, documents: { specStem: stem1, specText: specOf("The reset contract names every member."), planText: "# reset plan\n\n- Task 1: build it.\n" } }] },
     [full(1), full(2), full(3), full(4), full(5), ret("spec", 1, "SPEC CLEAN\n"), ret("plan", 1, "PLAN CLEAN\n")]);
@@ -5630,11 +5593,9 @@ test("B1 generic options: declarations, specStem, quote shapes, real closure wit
   expect(rr.filter(r => r.row === "round").map(r => [r.critic, r.round, r.epoch])).toEqual([["spec", 1, 0], ["spec", 2, 0], ["spec", 3, 0], ["spec", 4, 0], ["spec", 5, 0], ["spec", 1, 1], ["plan", 1, 1]]);
   expect(reset.spec.endsWith(`${stem1}.md`)).toBe(true); expect(reset.verdicts.slice(0, 5).every((p: string) => p.includes(`${KEY}-fixture.md.critic-`))).toBe(true);
   expect(readFileSync(join(reset.specsRoot, "decisions", "verbatim-decision-990-fixture.txt"), "utf8")).toBe(`${KEY} ${decision}\n`);
-  // the builder supplies the console marker only around the real helper call: with the variable unset before the build it is unset after
   const before = process.env.HIMMEL_CONSOLE; delete process.env.HIMMEL_CONSOLE;
   try { await run({ steps: [{ after: 4, step: "reset", decision: "991", quote: decision, documents: { specStem: stem1, specText: specOf(LINE), planText: "# p\n" } }] }, [full(1), full(2), full(3), full(4), full(5)]); expect(process.env.HIMMEL_CONSOLE).toBeUndefined(); }
   finally { if (before !== undefined) process.env.HIMMEL_CONSOLE = before; }
-  // and a value set before the build comes back as it was, not as "1" and not deleted
   process.env.HIMMEL_CONSOLE = "0";
   try {
     await run({ steps: [{ after: 5, step: "override", findings: ["R1"], why: "control", chief: "fixture-chief" }] },
@@ -6074,7 +6035,6 @@ test("D4 optionalReturnAgreement: absent and equal pass; two lines, a subset, a 
   expect(run(reviewed(other), { keys, specSha })).toThrow(T2_REVIEWED_REFUSAL);
 }, S1B);
 
-// ---- Task 3a step 0: boundary rows the Task2 review named, green against the unchanged Task2 product code ----
 const T2_WRONG = "0123456789abcdef".repeat(4);
 
 test("D4b optionalReturnAgreement: a wrong hash on a non-declaration form passes as absent, while the same hash on a real declaration refuses", async () => {
@@ -6120,10 +6080,6 @@ test("S3b v2 shape: a malformed return_sha refuses on the spec return and on the
   }
 }, S1B);
 
-// ---- Task 3a, rows P1 to P3: the strict v1 `capped-fold --key` verifier through its real CLI ----
-// A permanent static contract, written green against the unchanged verifier and kept green by the extraction. Every refusal is its exact shipped
-// stderr line and exit code; every success is the whole proof computed from the fixture's own files (paths, sha256, return_sha, decision mtime).
-// The verifier prefixes `capped-fold: ` to a message that already starts with it, so a shipped refusal reads `capped-fold: capped-fold: ...`.
 const P1_ROUTE = join(import.meta.dir, "chief-route.ts");
 type P1Args = { key: string; spec: string; plan: string; specReturn: string; planReturn: string };
 type P1Run = { code: number | null; signal: string | null; out: string; err: string };
@@ -6137,8 +6093,6 @@ const p1Line = (message: string) => `capped-fold: ${message}\n`;
 type P1Fixture = { ledgerPath: string; spec: string; plan: string };
 type P1Want = { epoch?: number; rounds: [number, number]; residuals: [number, number]; carried: [kind: "spec" | "plan", id: string, severity: string, round: number][]; decision?: string };
 
-// The pins the verifier must hold, in the order it first reads them: both documents, the manifest and ledger, then per return the return,
-// each distinct sealed artifact and its content-addressed snapshot. Every sha256 is read from the actual file.
 const p1Pins = (f: P1Fixture, a: P1Args) => {
   const ledgerDir = dirname(f.ledgerPath); const pins: { role: string; path: string; sha256: string }[] = []; const seen = new Set<string>();
   const add = (role: string, path: string) => { if (!seen.has(path)) { seen.add(path); pins.push({ role, path, sha256: sha(readFileSync(path, "utf8")) }); } };
@@ -6508,7 +6462,6 @@ test("P1 bounded evidence: nine evidence roles, each a missing file, a directory
   expect(c.ids).toHaveLength(36); expect(c.bad).toEqual([]);
 }, 240_000);
 
-// ---- P2: the twelve two-fault fixtures O1 to O12 (recipes of the Task 0 inventory), each refused by the earlier step in shipped order ----
 type P2Fault = { opts?: Parameters<typeof cappedFixture>[0]; apply?: (f: any) => void | Promise<void>; message: (f: any) => string };
 const P2_FAULTS: Record<string, P2Fault> = {
   retkey: { apply: f => { const p = join(dirname(f.spec), `HIMMEL-99-fixture.md.critic-spec-r${f.args.specReturn.match(/r(\d+)\.md$/)![1]}.md`); copyFileSync(f.args.specReturn, p); f.args.specReturn = p; },
@@ -6528,12 +6481,10 @@ const P2_FAULTS: Record<string, P2Fault> = {
   zero: { opts: { specFindings: "", planFindings: "" }, message: () => "capped-fold: requires at least one carried finding" },
   tie: { apply: f => copyFileSync(f.args.specReturn, join(dirname(f.spec), "HIMMEL-10205-other.md.critic-spec-r5.md")),
     message: f => `capped-fold: ambiguous or unaccounted latest return: ${join(dirname(f.spec), "HIMMEL-10205-other.md.critic-spec-r5.md")}` },
-  // the three steps of the ledger load, in shipped order: invalid records ("ledger"), then the epoch and key evidence, then an open historical critical finding
   evkey: { apply: f => editLedger(f, rows => { rows[0].key = "HIMMEL-99"; }), message: () => "capped-fold: invalid ledger key/record" },
   evepoch: { apply: f => editLedger(f, rows => { rows.find(r => r.row === "round" && r.round === 5).epoch = 7; }), message: () => "capped-fold: invalid ledger epoch" },
   critopen: { opts: { historical: "- **C1** (minor; operator-critical: spend-grant) historically open" }, message: () => "capped-fold: open historical operator-critical findings" },
 };
-// [row, the two faults applied in this order, the fault whose step comes first in the shipped order of cappedFold]
 const P2_PAIRS: [string, [string, string], string][] = [
   ["O1", ["decl", "retkey"], "retkey"], ["O2", ["old", "decl"], "decl"], ["O3", ["old", "reviewed"], "old"], ["O4", ["reviewed", "cap"], "reviewed"],
   ["O5", ["malformed", "cap"], "cap"], ["O6", ["malformed", "duplicate"], "malformed"], ["O7", ["duplicate", "page"], "duplicate"], ["O8", ["seal", "page"], "page"],
@@ -6655,10 +6606,6 @@ test("P1 legacy syntax refusals remain strict", async () => {
   }
 }, S1B);
 
-// ---- Task 3b: the shared ledger names change no path, order or word --------------------------------------------------
-// W1 to W7 and M6 characterize the writers, the readers and the on-disk layout: they are green before the migration and
-// after it. X3 is the migration tripwire and is red until every duplicated construction is gone. Every path below is a
-// literal on purpose: it is the independent assertion of the on-disk contract, not an import of the names under test.
 import { lstatSync, readlinkSync } from "node:fs";
 
 const wDir = (specs: string) => join(specs, "ledgers", "spec-rounds");
@@ -6704,8 +6651,6 @@ test("W1 round-seed --all: the created layout, the seed and manifest rows, and t
   const seeded = wTree(dir);
   expect(await routeCli("round-seed", "--all", t.specs)).toEqual({ code: 1, out: "", err: W_HOLDS(dir) });
   expect(wTree(dir), "a refusal writes nothing").toEqual(seeded);
-  // what already holds a root and what does not: a manifest, a ledger file (also one with no key), a snapshot folder or a link to one
-  // hold it; a lock, a foreign file and a dangling link do not
   const holders: [string, (d: string) => void, boolean][] = [
     ["a manifest", (d) => writeFileSync(join(d, "manifest.json"), ""), true],
     ["a ledger file", (d) => writeFileSync(join(d, "HIMMEL-1.jsonl"), ""), true],
@@ -6725,7 +6670,6 @@ test("W1 round-seed --all: the created layout, the seed and manifest rows, and t
       expect(Object.keys(wTree(d)).filter((n) => !n.includes("/")).sort(), name).toEqual([...new Set([...Object.keys(staged), ROUND_KEY, `${ROUND_KEY}.jsonl`, "manifest.json", "round-seed.jsonl.lock"])].sort());
     }
   }
-  // a seed that fails midway removes every file and snapshot folder it made, so the root can be seeded again
   const f = specsTree(); const both = wSeedable(f.specs, [ROUND_KEY, "HIMMEL-9702"]); const fd = wDir(f.specs); mkdirSync(fd, { recursive: true });
   const blocker = join(fd, both[1].key); writeFileSync(blocker, "in the way");
   const failed = await routeCli("round-seed", "--all", f.specs);
@@ -6769,12 +6713,10 @@ test("W2 seal faults: each refusal keeps its words, its order and what it leaves
     const v = join(t.dir, `${verdictName}.critic-spec-r1.md`); writeFileSync(v, ret("SPEC CLEAN", `read ${sha(text)}`));
     return { spec, v, run: await seal(v, spec, sha(text)) };
   };
-  // 1. no manifest at all, then with a spec that has no key either: the manifest message comes first and creates nothing
   for (const name of [`${ROUND_KEY}-w.md`, "plain.md"]) {
     const t = specsTree(); const r = await sealed(t, name, front(ROUND_KEY, "# w\n"));
     expect(r.run.code, name).not.toBe(0); expect(r.run.err, name).toContain(W_MISSING(t.specs)); expect(existsSync(join(t.specs, "ledgers")), name).toBe(false);
   }
-  // 2. a manifest that does not parse comes before the key faults
   { const t = specsTree(); mkdirSync(wDir(t.specs), { recursive: true }); writeFileSync(join(wDir(t.specs), "manifest.json"), "{");
     const r = await sealed(t, "plain.md", front(ROUND_KEY, "# w\n"));
     expect(r.run.err).toContain(`${join(wDir(t.specs), "manifest.json")}: the round manifest does not parse; restore it from the state repo history`); }
@@ -6787,7 +6729,6 @@ test("W2 seal faults: each refusal keeps its words, its order and what it leaves
     const keyless = await sealed(t, "plain.md", text);
     expect(keyless.run.err).toContain(`${keyless.spec}: has no ticket key; name the spec <KEY>-<slug>.md or put it in specs/<KEY>/`);
     expect(readdirSync(wDir(t.specs)).sort(), "refused before the lock").toEqual(["manifest.json", "round-seed.jsonl.lock"]); }
-  // 5. a first round whose front matter names no such ticket: refused under the lock, so the lock stays and nothing else
   { const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
     const r = await sealed(t, `${ROUND_KEY}-w.md`, "# no front matter\n");
     expect(r.run.err).toContain(`${r.spec}: front matter has no tickets: line naming ${ROUND_KEY}`);
@@ -6801,7 +6742,6 @@ test("W2 seal faults: each refusal keeps its words, its order and what it leaves
     const r = await sealed(t, `${ROUND_KEY}-w.md`, "# no front matter either\n");
     expect(r.run.err, name).toContain(message); expect(r.run.err, name).not.toContain("front matter");
   }
-  // 8. the cap: a fourth round with no blocking finding is refused with the ledger and its folder untouched
   { const t = await roundTree([], []); const dir = wDir(t.specs); const before = wTree(dir);
     const refused = await sealOn(`${t.a}.critic-spec-r6.md`, [t.a], "SPEC CLEAN");
     expect(refused.err).toContain(T1("spec")); expect(refused.code).not.toBe(0); expect(wTree(dir)).toEqual(before); }
@@ -6821,13 +6761,11 @@ test("W3 round-override, round-critical, round-reset and round-extension append 
     const dir = wDir(specs); const tree = wTree(dir); const res = await run();
     expect(res.code).toBe(1); expect(res.err).toBe(`${message}\n`); expect(wTree(dir), message).toEqual(tree);
   };
-  // override: once, from an open blocking finding of the latest round
   { const t = await roundTree(MAJOR, []); expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **M2** (major; reopens M1) still open", "- **n1** (minor) a note")).err).toBe("");
     const over = () => verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "the build cannot carry it", "--chief", "chief-x", "--specs", t.specs);
     const row = await appended(t.specs, over, ["v", "ts", "key", "row", "epoch", "round_opened", "findings", "why", "chief", "decision", "quote", "decision_path", "decision_sha"], { row: "override", epoch: 0, round_opened: 7, why: "the build cannot carry it", chief: "chief-x", decision: "7311", quote: OVR_WORDS, findings: [{ id: "M2", severity: "major", critic: "spec" }] });
     expect(row.findings[0].return_sha).toBe(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 6).return_sha);
     await refused(t.specs, over, `round-override: ${CAP_KEY} already used its one override`); }
-  // critical: needs the console, a decision naming the ticket, and is spent once
   { const t = await roundTree(["- **C1** (major; operator-critical: spend-grant) the spec grants a spend"], []);
     expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **C2** (major; reopens C1) still grants it")).err).toBe("");
     const d = decide(t.specs, 901, `${CAP_KEY} operator: ${SPEND}\n`);
@@ -6836,12 +6774,10 @@ test("W3 round-override, round-critical, round-reset and round-extension append 
       { row: "critical", epoch: 0, opens: 7, id: "C1", class: "spend-grant", decision: "901", quote: SPEND, decision_path: d, decision_sha: sha(readFileSync(d, "utf8")) });
     expect(row.return_sha).toBe(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 5).return_sha);
     await refused(t.specs, () => critical(true, t.specs, "C1", 901, SPEND), `round-critical: decision 901 was already used for ${CAP_KEY}`); }
-  // reset: a new epoch, once
   { const t = await roundTree(MAJOR, []); const d = decide(t.specs, 906, `${CAP_KEY} operator: start this ticket over from scratch\n`);
     const reset = () => verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", "start this ticket over from scratch", "--specs", t.specs);
     await appended(t.specs, reset, ["v", "ts", "key", "row", "epoch", "decision", "quote", "decision_path", "decision_sha"], { row: "reset", epoch: 1, decision: "906", quote: "start this ticket over from scratch", decision_path: d, decision_sha: sha(readFileSync(d, "utf8")) });
     await refused(t.specs, reset, `round-reset: ${CAP_KEY} already used its one reset`); }
-  // extension: one grant for one round, bound to the sealed returns
   { const t = await extTree(); const d = decide(t.specs, 986, `${CAP_KEY} operator: ${APPROVE}\n`);
     await refused(t.specs, () => extend(false, t), "round-extension: needs HIMMEL_CONSOLE=1, the chief's marker; a worker never writes a record");
     const row = await appended(t.specs, () => extend(true, t), ["v", "ts", "key", "row", "epoch", "round_opened", "findings", "returns", "why", "chief", "decision", "quote", "decision_path", "decision_sha"],
@@ -6855,12 +6791,12 @@ test("W4 round-status: the keyed form and the no-key listing take a key from a l
   const head = await routeCli("round-status", CAP_KEY, "--specs", t.specs);
   expect(head.code).toBe(0); expect(head.err).toBe(""); expect(head.out.split("\n")[0]).toMatch(new RegExp(`^${CAP_KEY} spec=5 plan=5 writer=5 next=closure cap=5: `));
   const manifest = JSON.parse(readFileSync(manifestFile, "utf8")); manifest.keys["HIMMEL-9801"] = { spec: 0, plan: 0 }; writeFileSync(manifestFile, `${JSON.stringify(manifest)}\n`);
-  writeFileSync(join(dir, "HIMMEL-9802.jsonl"), "");                         // a ledger file the manifest does not list
-  writeFileSync(join(dir, "HIMMEL-9803.jsonl.lock"), "");                    // a lock: not a key
-  mkdirSync(join(dir, "HIMMEL-9804"));                                       // a snapshot folder alone: not a key
-  mkdirSync(join(dir, "HIMMEL-9805.jsonl"));                                 // listed by its name, so it is a key, and unreadable as a ledger
-  writeFileSync(join(dir, "HIMMEL-9806.jsonl.bak"), ""); writeFileSync(join(dir, "notes.txt"), "x\n");   // other names: not keys
-  writeFileSync(join(dir, ".jsonl"), "");                                    // the ledger file of the empty key: shipped, listed, and refused by its own message
+  writeFileSync(join(dir, "HIMMEL-9802.jsonl"), "");
+  writeFileSync(join(dir, "HIMMEL-9803.jsonl.lock"), "");
+  mkdirSync(join(dir, "HIMMEL-9804"));
+  mkdirSync(join(dir, "HIMMEL-9805.jsonl"));
+  writeFileSync(join(dir, "HIMMEL-9806.jsonl.bak"), ""); writeFileSync(join(dir, "notes.txt"), "x\n");
+  writeFileSync(join(dir, ".jsonl"), "");
   const all = await routeCli("round-status", "--all", "--json", "--specs", t.specs);
   expect(all.code).toBe(0); expect(all.err).toBe(""); expect(all.out.endsWith("\n") && all.out.indexOf("\n") === all.out.length - 1).toBe(true);
   const parsed = JSON.parse(all.out);
@@ -6871,7 +6807,6 @@ test("W4 round-status: the keyed form and the no-key listing take a key from a l
   expect(parsed.keys["HIMMEL-9802"]).toMatchObject({ key: "HIMMEL-9802", spec: 0, plan: 0, next: "full" });
   expect(parsed.keys["HIMMEL-9805"].error).toMatch(/^HIMMEL-9805 ledger cannot be read \(.*\); restore it from the state repo history$/);
   expect(parsed.keys[""]).toEqual({ key: "", error: " is in the round manifest but has no ledger; restore it from the state repo history" });
-  // the keyed form of a lock or a folder name answers as an unknown key, not as one of the listed keys
   for (const name of ["HIMMEL-9803", "HIMMEL-9804"]) {
     const unlisted = await routeCli("round-status", name, "--specs", t.specs);
     expect(unlisted.code, name).toBe(name === "HIMMEL-9804" ? 1 : 0);
@@ -6879,7 +6814,6 @@ test("W4 round-status: the keyed form and the no-key listing take a key from a l
 });
 
 test("W5 the lock: its name and path, and what a refused or a successful writer leaves behind", async () => {
-  // a refused writer on a root nobody seeded still takes the lock first: the folder and the lock exist, nothing else
   const bare = specsTree(); expect(existsSync(join(bare.specs, "ledgers"))).toBe(false);
   const refused = await verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "w", "--chief", "chief-x", "--specs", bare.specs);
   expect(refused).toEqual({ code: 1, out: "", err: `no round manifest under ${bare.specs}; run round-seed --all once\n` });
@@ -6893,7 +6827,6 @@ test("W5 the lock: its name and path, and what a refused or a successful writer 
   expect((await verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "w", "--chief", "chief-x", "--specs", t.specs)).err).toBe("");
   expect(readdirSync(dir).sort(), "an append").toEqual([CAP_KEY, `${CAP_KEY}.jsonl`, `${CAP_KEY}.jsonl.lock`, "manifest.json", "round-seed.jsonl.lock"]);
   for (const name of [`${CAP_KEY}.jsonl.lock`, "round-seed.jsonl.lock"]) expect(statSync(join(dir, name)).size, name).toBe(0);
-  // two writers racing for one key take turns: both rows land, whole
   const racing = await roundTree(MAJOR, []); expect((await closeOn(racing, "spec", 6, [racing.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
   const both = await Promise.all([1, 2].map(() => verb(true, "round-override", CAP_KEY, "--findings", "M2", "--why", "w", "--chief", "chief-x", "--specs", racing.specs)));
   expect(both.map((r) => r.code).sort()).toEqual([0, 1]); expect(rowsOf(racing.specs, "override")).toHaveLength(1);
@@ -6926,7 +6859,6 @@ test("W7 readManifest: a missing, unreadable, malformed or wrong-shaped manifest
   const status = async (specs: string, key = CAP_KEY) => routeCli("round-status", key, "--specs", specs);
   const t = await roundTree([], []); const dir = wDir(t.specs); const manifestFile = join(dir, "manifest.json");
   const parse = `${manifestFile}: the round manifest does not parse; restore it from the state repo history\n`;
-  // missing, then unreadable (a folder where the file belongs), then every malformed or wrong shape
   rmSync(manifestFile); expect(await status(t.specs)).toEqual({ code: 1, out: "", err: `no round manifest under ${t.specs}; run round-seed --all once\n` });
   mkdirSync(manifestFile); const unreadable = await status(t.specs);
   expect(unreadable.code).toBe(1); expect(unreadable.out).toBe("");
@@ -6959,7 +6891,6 @@ test("M6 loadLedger of the anchor on the existing ledger fixtures: the state it 
   expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", "start this ticket over from scratch", "--specs", reset.specs)).err).toBe("");
   expect(await json(reset.specs, CAP_KEY)).toMatchObject({ key: CAP_KEY, epoch: 1, spec: 0, plan: 0, next: "full" });
   expect(await json(sealedTree.specs, "HIMMEL-9799")).toMatchObject({ key: "HIMMEL-9799", epoch: 0, spec: 0, plan: 0, writer: 0, next: "full", invalid: [] });
-  // the same loads through the capped reader, whose reads are cached and pinned: the standard fixture folds, and each fault keeps its words
   const f = await cappedFixture(); const dir = wDir(f.specsRoot); const manifestFile = join(dir, "manifest.json"); const ledgerFile = join(dir, `${cappedKey}.jsonl`);
   expect((await runCapped(f.args)).epoch).toBe(0);
   const manifest = readFileSync(manifestFile, "utf8"); const ledger = readFileSync(ledgerFile, "utf8");
@@ -6970,8 +6901,6 @@ test("M6 loadLedger of the anchor on the existing ledger fixtures: the state it 
   writeFileSync(ledgerFile, ledger); expect((await runCapped(f.args)).epoch).toBe(0);
 }, S1B);
 
-// X3, the migration tripwire. Four patterns over the text of the two files; a hit is allowed only as one of the exact lines below.
-// The list is finite and spelled out: a manifestFile line in its old spelling, or any other construction, is a hit that fails.
 const X3_PATTERNS = ["spec-rounds", "manifest.json", ".jsonl", "ledgerDir("];
 const x3Hits = (text: string) => text.split("\n").filter((line) => X3_PATTERNS.some((pattern) => line.includes(pattern)));
 const x3Verdict = (text: string, keep: readonly string[]) => ({
@@ -7041,7 +6970,6 @@ const c3Route = async (): Promise<any> => {
   expect(typeof route.v1Policy?.quotes, "v1Policy is reachable").toBe("function");
   return route;
 };
-// The helper exactly as cappedFold wires it for one kind: the canonical spec, one reader on its specs root, the real ledger load, then the helper.
 const c3Kind = async (f: C3Fixture, kind: "spec" | "plan", policy: any, path = b1Kind(f, kind).at(-1)!) => {
   const route = await c3Route(); const key = route.keyOf(f.spec);
   const spec = realpathSync(f.spec); const plan = realpathSync(f.plan);
@@ -7057,7 +6985,6 @@ const c3Message = async (run: Promise<unknown>): Promise<string> => {
   throw new Error("expected a refusal and the helper accepted");
 };
 const c3Edit = (f: C3Fixture, kind: "spec" | "plan", edit: (text: string) => string) => editCappedReturn(f, b1Kind(f, kind).at(-1)!, edit);
-// The pin and the carried findings, computed from the actual return file and the actual ledger epoch, never from a stored hash.
 const c3Expect = async (f: C3Fixture, kind: "spec" | "plan", got: any, round: number, epoch: number, carried: [string, string][]) => {
   const route: any = await import("./chief-route"); const path = b1Kind(f, kind).at(-1)!; const text = readFileSync(path, "utf8"); const key = route.keyOf(f.spec);
   expect(got.pin, `${kind} pin`).toEqual({ kind, path, sha256: sha(text), round, return_sha: route.returnSha(text), residuals: carried.length });
@@ -7375,7 +7302,6 @@ test("D6 v2 declarations: a Keys line must name exactly the declared key set of 
   expect(await c3Message(c3Kind(twice, "spec", policy)), "two Keys lines").toBe(C3_KEYS);
 }, S1B);
 
-// ---- the v2 quote-line filter and the heading near-misses (follow-ups of the rows above) ----
 type C3Quote = RegExpMatchArray;
 const C3_PROSE: [string, (q: C3Quote) => string][] = [
   ["READY", () => "READY on R1 and R2. Both sealed."], ["READ colon", () => "READ: the spec twice"], ["README", () => "README first"], ["READING", () => "READING notes"],
@@ -7449,8 +7375,6 @@ const m3Group = async () => {
     state: (members: string[], r: any = reader()) => route.cappedMemberState(f.specsRoot, f.anchor, members, r) };
 };
 type M3Group = Awaited<ReturnType<typeof m3Group>>;
-// A member's own ledger file, snapshot folder and lock as the real writer leaves them. The writer runs in a root of its own: the group's
-// root already holds the anchor's ledger, and the writer refuses a second key there.
 const m3Writer = async (key: string) => {
   const lib = await b1Lib(); const scratch = realpathSync(root());
   await lib.buildRoundFixture({ scratchRoot: scratch, key, specText: `---\ntickets: ${key}\n---\n# ${key} member\n`, planText: "# member plan\n",
@@ -7466,7 +7390,6 @@ const m3Manifest = (g: M3Group, edit: (manifest: any) => void) => {
   const path = join(g.dir, "manifest.json"); const manifest = JSON.parse(readFileSync(path, "utf8")); edit(manifest); writeFileSync(path, `${JSON.stringify(manifest)}\n`);
 };
 const m3Pin = (g: M3Group, members: string[]) => ({ role: "member-absence", directory: g.shared.ledgerDirOf(g.f.specsRoot), keys: [...members].sort() });
-// A permission fault the sandbox user really feels; the mode is restored whatever happens so the scratch folder can be removed.
 const m3Unreadable = async (path: string, run: () => Promise<void>) => {
   const mode = statSync(path).mode & 0o777; chmodSync(path, 0o000);
   try {
@@ -7600,8 +7523,6 @@ const n3Route = async (): Promise<any> => {
   for (const name of ["cappedHistory", "cappedLatest", "cappedReader", "cappedLedger", "cappedReturnEvidence", "v2Policy"]) expect(typeof route[name], `${name} is reachable by an in-process caller`).toBe("function");
   return route;
 };
-// The fold as the verifier will wire it, up to the namespace: the canonical spec, one reader, the real ledger load, both returns through the helper
-// with the v2 policy, then the proven history. `latest()` runs the namespace check with that history, `v1()` without any.
 const n3Fold = async (f: C3Fixture, keys: string[]) => {
   const route = await n3Route(); const key = route.keyOf(f.spec); const spec = realpathSync(f.spec); const plan = realpathSync(f.plan);
   const reader = route.cappedReader(f.specsRoot, key); const specRead = await reader.read(spec); const planRead = await reader.read(plan);
@@ -7613,7 +7534,6 @@ const n3Fold = async (f: C3Fixture, keys: string[]) => {
   return { route, key, spec, plan, reader, rows, pins, history, latest: () => route.cappedLatest(spec, plan, reader, pins, history.set), v1: () => route.cappedLatest(spec, plan, reader, pins) };
 };
 const n3NewStem = async () => { const lib = await b1Lib(); return lib.buildGroupFixture(realpathSync(root()), { reset: "new-stem" }); };
-// A file dropped into a scanned folder after a first accepted fold; a second fold with a fresh reader then reads the folder again.
 const n3Intruder = async (make: (f: any) => { from: string; to: string }) => {
   const f = await n3NewStem(); const before = await n3Fold(f, f.keys);
   await expect(before.latest(), "control: accepted before the file appears").resolves.toBeUndefined();
@@ -7794,7 +7714,6 @@ test("N13 an aliased, an unreadable and an over-bounded scanned folder are refus
   }
 }, S1B);
 
-// ---- review follow-ups of the history seam: the peek-versus-pin guard, the any-digest choice and an unusable earlier path ----
 test("3e the peek and the pinned read of a history file must agree: a reader that already holds other bytes for it refuses", async () => {
   const route = await n3Route(); const f = await n3NewStem(); const target = f.earlier[3]; const key = route.keyOf(f.spec);
   const reader = route.cappedReader(f.specsRoot, key); const rows = await route.cappedLedger(f.specsRoot, key, reader);
@@ -7841,7 +7760,6 @@ test("3e an earlier path that is a link or not spelled canonically is not histor
   }
 }, S1B);
 
-// ---- the v2 assembly and the --keys verb form (rows D2, D3, D7, F4 to F8, N11, N12, L1, T1 to T4, the chief-route half of R1 and R2, and the v2 goals of G0a and G0b) ----
 const F3_USAGE_KEYS = "capped-fold: capped-fold: requires exactly --keys, --spec, --plan, --spec-return and --plan-return, each once\n";
 const F3_BOTH = "capped-fold: capped-fold: use exactly one of --key and --keys\n";
 const F3_LIST = "capped-fold: capped-fold: expected one or more distinct ticket keys\n";
@@ -7859,7 +7777,6 @@ const f3Refusal = async (f: any, keys = f3Keys(f)) => c3Message(f3Fold(f, keys))
 const f3Group = async () => (await b1Lib()).buildGroupFixture(realpathSync(root()));
 const f3Known = async () => (await b1Lib()).buildKnownSingleFixture(realpathSync(root()), { variant: "refusedCap" });
 const f3Fresh = async () => (await b1Lib()).buildFreshSingleFixture(realpathSync(root()));
-// Every file under the specs root by relative path and sha256, every decision's mtime, and the anchor ledger's rows by kind.
 const f3Tree = (f: any) => {
   const files: Record<string, string> = {}; const decisions: Record<string, number> = {};
   for (const entry of readdirSync(f.specsRoot, { recursive: true, withFileTypes: true })) {
@@ -7868,7 +7785,6 @@ const f3Tree = (f: any) => {
   }
   return { files, decisions, rows: b1Rows(f).map((r: any) => r.row) };
 };
-// The exact proof, computed from the fixture's own files: every path, hash and round is read back from disk or from the fixture, never stored.
 const f3Check = async (proof: any, f: any, o: { keys?: string[]; epoch: number; rounds: [number, number]; carried: [kind: string, id: string, severity: string][]; history?: string[] }) => {
   const route: any = await import("./chief-route"); const shared = await t2Pinned(); const keys = [...(o.keys ?? f3Keys(f))].sort(); const anchor = route.keyOf(f.spec);
   const file = (path: string) => ({ path, sha256: sha(readFileSync(path, "utf8")) });
@@ -7888,7 +7804,6 @@ const f3Check = async (proof: any, f: any, o: { keys?: string[]; epoch: number; 
   expect(roles("member-absence"), "the member-absence pin").toEqual(keys.length > 1 ? [{ role: "member-absence", directory: shared.ledgerDirOf(f.specsRoot), keys: keys.filter(k => k !== anchor) }] : []);
   expect(shared.validateCappedProofShape(proof)).toEqual(proof);
 };
-// A positive run through the real verb form: the proof is one JSON line, nothing is written under the specs root, no ledger row appears (R1, R2).
 const f3Cli = async (f: any, o: Parameters<typeof f3Check>[2], keys = f3Keys(f)) => {
   const before = f3Tree(f); const run = p1Cli("--keys", ...f3Argv(f, keys.join(",")).slice(1));
   expect(run.err).toBe(""); expect(run.code).toBe(0); expect(run.out.endsWith("\n") && run.out.trimEnd().split("\n").length).toBe(1);
@@ -8017,8 +7932,6 @@ test("F8 the verifier never reads the fold list: foldList is spied across a posi
   expect(start).toBeGreaterThan(-1); expect(body.length).toBeGreaterThan(500); expect(body).not.toContain("foldList");
 }, S1B);
 
-// A real file system change at a fixed point of the fold: the real validator is called through a spy that first applies the change, so the reader's
-// cached reads and listings are older than the disk when its final recheck runs.
 const f3Late = async (f: any, keys: string[], change: () => void) => {
   const route = await f3Route(); const shared = await t2Pinned(); const real = shared.validateCappedLedgerProofShape; let calls = 0;
   const spy = spyOn(shared, "validateCappedLedgerProofShape").mockImplementation((value: unknown) => { calls++; change(); return real(value); });

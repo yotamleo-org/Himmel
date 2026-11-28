@@ -11,8 +11,6 @@ import {
   runNotificationStatus,
 } from "./session-status";
 
-// --- (a) status composition -------------------------------------------------
-
 test("composeSessionEndStatus: includes repo, branch, summary, and mergepub line", () => {
   const text = composeSessionEndStatus({
     repoName: "himmel",
@@ -50,8 +48,6 @@ test("truncate is applied to long content so the status stays CONCISE", () => {
   expect(text.length).toBeLessThan(1000);
   expect(text).toContain("…");
 });
-
-// --- (b) graceful silent no-op when TELEGRAM_GROUP_CHAT_ID is unset --------
 
 test("runSessionEndStatus: chatId null -> skip-no-chat, sendAlert never called (silent no-op)", async () => {
   let called = false;
@@ -102,8 +98,6 @@ test("runSessionEndStatus: sendAlert failure (Telegram drop) -> undelivered, nev
   });
   expect(outcome).toBe("undelivered");
 });
-
-// --- (c) PHI / salus exclusion ----------------------------------------------
 
 test("isSalusRepo: matches salus (any case, as a substring) and does not match unrelated names", () => {
   expect(isSalusRepo("salus")).toBe(true);

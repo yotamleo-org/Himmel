@@ -40,7 +40,6 @@ export HIMMELCTL_BIN_DIR
 
 stub="$work/stub"; mkdir -p "$stub"
 link_hermetic_tool bash "$stub"; link_hermetic_tool jq "$stub"; link_hermetic_tool python3 "$stub"; link_hermetic_tool npm "$stub"
-# a station graphify makes the wizard ask its graph step (askGraphChoices); CI has none, so neither does this PATH
 tpath="$stub:$(scrub_path "$PATH" graphify)"
 
 fixture="$work/fixture"; mkdir -p "$fixture/scripts"
@@ -48,7 +47,6 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/scripts/adopt.sh"
 cp "$fixture/scripts/adopt.sh" "$fixture/scripts/setup.sh"
 chmod +x "$fixture/scripts/adopt.sh" "$fixture/scripts/setup.sh"
 
-# run_wizard <home-dir> <args...>  (stdin = the answers)
 run_wizard() {
   local _h="$1"; shift
   PATH="$tpath" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.cache")" \
@@ -57,8 +55,6 @@ run_wizard() {
     "$node_bin" "$wizard" install "$@" 2>&1
 }
 
-# run_apply <home-dir> <commitRules-json|''>  (non-interactive --from-profile install;
-# the interactive Proceed confirm reads EOF as 'n', so apply cases replay a profile)
 run_apply() {
   local _h="$1" _cr="$2" _p _extra=""
   _p="$work/profile-$(basename "$1").json"
@@ -70,7 +66,6 @@ run_apply() {
     "$node_bin" "$wizard" install --from-profile "$(winpath "$_p")" </dev/null 2>&1
 }
 
-# ── Case 1: J7 jira + required ───────────────────────────────────────────────
 h1="$work/h1"; mkdir -p "$h1"
 out=$(run_apply "$h1" '{"tracker":"jira","ticketIdRequired":true}')
 rc=$?
@@ -82,7 +77,6 @@ grepq "$(cat "$conf1")" '^TICKET_ID_REQUIRED=1$' || fail "case1: TICKET_ID_REQUI
 grepq "$(cat "$conf1")" '^TICKET_ID_PATTERN=' && fail "case1: a blank pattern must not be written: $(cat "$conf1")"
 echo "ok: case1 J7 jira + required writes TRACKER=jira and TICKET_ID_REQUIRED=1"
 
-# ── Case 1b: an existing himmel.conf keeps its other keys, no duplicates ─────
 h1b="$work/h1b"; mkdir -p "$h1b/.himmel"
 printf 'CR_PROFILE=keep-me\nTRACKER=local\n' > "$h1b/.himmel/himmel.conf"
 out=$(run_apply "$h1b" '{"tracker":"jira","ticketIdRequired":true,"ticketIdPattern":"ABC-[0-9]+"}')
@@ -95,7 +89,6 @@ grepq "$body" '^TRACKER=jira$' || fail "case1b: TRACKER not updated: $body"
 grepq "$body" '^TICKET_ID_PATTERN=ABC-\[0-9\]+$' || fail "case1b: TICKET_ID_PATTERN missing: $body"
 echo "ok: case1b existing himmel.conf keys are kept, TRACKER replaced in place"
 
-# ── Case 2: J7 none ──────────────────────────────────────────────────────────
 h2="$work/h2"; mkdir -p "$h2"
 out=$(run_apply "$h2" '{"tracker":"none"}')
 rc=$?
@@ -106,7 +99,6 @@ grepq "$body" '^TICKET_ID_REQUIRED=' && fail "case2: tracker none must not write
 grepq "$out" '? ticket ID required' && fail "case2: tracker none must not ask for a required ticket ID"
 echo "ok: case2 J7 none writes TRACKER=none and never asks for a ticket ID"
 
-# ── Case 2b: keys the answers omit are removed from an existing himmel.conf ──
 h2b="$work/h2b"; mkdir -p "$h2b/.himmel"
 printf 'CR_PROFILE=keep-me\nTRACKER=jira\nTICKET_ID_REQUIRED=1\nTICKET_ID_PATTERN=OLD-[0-9]+\n' > "$h2b/.himmel/himmel.conf"
 out=$(run_apply "$h2b" '{"tracker":"none"}')
@@ -123,7 +115,6 @@ body=$(cat "$h2b/.himmel/himmel.conf")
 grepq "$body" '^TICKET_ID_PATTERN=' && fail "case2b: blank pattern must drop the old TICKET_ID_PATTERN: $body"
 echo "ok: case2b omitted commit-rule keys are removed, not left stale"
 
-# ── Case 2c: a himmel.conf.local override wins, so the write lands there ─────
 h2c="$work/h2c"; mkdir -p "$h2c/.himmel"
 printf 'TRACKER=local\nTICKET_ID_REQUIRED=0\n' > "$h2c/.himmel/himmel.conf.local"
 printf 'TRACKER=jira\n' > "$h2c/.himmel/himmel.conf"
@@ -138,7 +129,6 @@ body=$(cat "$h2c/.himmel/himmel.conf.local")
 grepq "$body" '^TICKET_ID_REQUIRED=' && fail "case2c: stale TICKET_ID_REQUIRED left in himmel.conf.local: $body"
 echo "ok: case2c commit rules follow a himmel.conf.local override"
 
-# ── Case 3: --dry-run prints the line, writes nothing ────────────────────────
 h3="$work/h3"; mkdir -p "$h3"
 out=$(run_wizard "$h3" --dry-run <<INPUT
 starter
@@ -163,9 +153,6 @@ grepq "$out" 'would write TRACKER=jira, TICKET_ID_REQUIRED=1 to .*/\.himmel/himm
 [ ! -e "$h3/.himmel/himmel.conf" ] || fail "case3: dry-run must not write himmel.conf"
 echo "ok: case3 --dry-run prints the would-write line and writes nothing"
 
-# ── Case 3b: the tracker defaults to none without JIRA_PROJECT_KEY ───────────
-# A blank answer at the tracker prompt takes the default; the run with
-# JIRA_PROJECT_KEY set is the unchanged control (still jira).
 h3b="$work/h3b"; mkdir -p "$h3b"
 out=$(unset JIRA_PROJECT_KEY; run_wizard "$h3b" --dry-run <<INPUT
 starter
@@ -204,7 +191,6 @@ grepq "$out" 'would write TRACKER=jira, TICKET_ID_REQUIRED=1 to ' \
   || fail "case3b: a blank tracker answer with JIRA_PROJECT_KEY set must stay jira: $out"
 echo "ok: case3b the tracker defaults to none without JIRA_PROJECT_KEY and stays jira with it"
 
-# ── Case 4: declining consent writes nothing ─────────────────────────────────
 h4="$work/h4"; mkdir -p "$h4"
 out=$(run_apply "$h4" '')
 rc=$?
@@ -213,7 +199,6 @@ rc=$?
 ! grep -q '[^[:space:]]' "$h4/.himmel/himmel.conf" || fail "case4: declined commit-rule consent must not write any keys"
 echo "ok: case4 declining commit-rule consent leaves the new config file empty"
 
-# ── Case 5: frame-11 wording ─────────────────────────────────────────────────
 h5="$work/h5"; mkdir -p "$h5"
 out=$(run_wizard "$h5" --dry-run </dev/null)
 rc=$?
@@ -232,9 +217,6 @@ outc=$(run_wizard "$h5" --dry-run --contribute </dev/null)
 grepq "$outc" '^  [0-9])* operator' || fail "case5: operator must be offered with --contribute: $outc"
 echo "ok: case5 frame-11 wording (starter help, operator hidden, no pluginSet, doctor only, branch line)"
 
-# ── Case 5b: E-03 the last line matches what adopt.sh offers on main ─────────
-# In a project on main the git gates refuse a plain commit; adopt.sh offers the
-# one allowed commit there (--commit-install), so the summary must not say "on a branch".
 gm="$work/gitmain"; mkdir -p "$gm"; git -C "$gm" init -q -b main
 out=$(cd "$gm" && run_wizard "$h5" --dry-run </dev/null) \
   || fail "case5b: wizard failed on main: $out"
@@ -248,7 +230,6 @@ out=$(cd "$gm" && run_wizard "$h5" --dry-run </dev/null) \
 grepq "$out" 'commit these files on a branch' || fail "case5b: on a feature branch the plain line stays: $out"
 echo "ok: case5b E-03 on main the summary offers the one allowed commit; on a branch it stays plain"
 
-# ── Case 6: J7 gate row ──────────────────────────────────────────────────────
 echo "pending: J7 commit-msg gate row (gate honours the written keys in an adopter project) needs HIMMEL-6327"
 
 echo "PASS: test-wizard-commit-rules.sh"

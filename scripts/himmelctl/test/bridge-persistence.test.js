@@ -1,8 +1,4 @@
 'use strict';
-// node --test scripts/himmelctl/test/bridge-persistence.test.js
-// macOS persistence for the Telegram bridge (a LaunchAgent) and `himmelctl bridge enable`.
-// Every launchctl, systemctl and loginctl here is a stub on PATH; nothing touches the real units,
-// the real HOME or the network.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -134,16 +130,13 @@ console.log(JSON.stringify(r));`);
 test('darwin_persistence_ok_when_loaded', () => {
   const s = sandbox();
   fs.writeFileSync(s.config, JSON.stringify({ version: 1, bridge: { enabled: true } }));
-  // not installed
   let r = probe(s);
   assert.equal(r.actual, 'degraded');
   assert.match(r.detail, /not installed/);
-  // installed, not loaded
   fs.writeFileSync(path.join(s.agents, `${LABEL}.plist`), '<plist/>');
   r = probe(s);
   assert.equal(r.actual, 'degraded');
   assert.match(r.detail, /not loaded/);
-  // installed and loaded
   fs.writeFileSync(s.loaded, '');
   r = probe(s);
   assert.equal(r.actual, 'present', r.detail);

@@ -50,17 +50,10 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
@@ -73,21 +66,10 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# every rejected-combo case (a-f, h, j) depends on
-# parseArgs's own no-I/O invariant: the validation runs and exits BEFORE
-# any cache/state file is ever touched, so today NEITHER HIMMELCTL_CACHE_DIR
-# nor HOME actually matters to the outcome. That's exactly the risk: if that
-# invariant ever regressed (or the test happened to run in an environment
-# where it silently doesn't hold), these cases would fall through to the
-# CALLER's real HIMMELCTL_CACHE_DIR/HOME and could read/touch the operator's
-# actual ~/.claude/himmel state. Pointed at scratch dirs anyway, same
-# discipline as every other suite, pure defense in depth; the assertions
-# stay about exit code + message only.
 noopCache="$work/noop-cache"; mkdir -p "$noopCache"
 noopHome="$work/noop-home"; mkdir -p "$noopHome"
 noopCacheW="$(winpath "$noopCache")"
 
-# ── case a: status --profile core -> rejected ───────────────────────────────
 set +e
 outA=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" status --profile core </dev/null 2>&1); rcA=$?
 set -e
@@ -96,7 +78,6 @@ grepq "$outA" -F -- "--profile is not valid with 'status'" \
   || fail "case a: expected a message naming --profile + 'status' (got: $outA)"
 echo "ok: case a — 'status --profile' is rejected with exit 2"
 
-# ── case b: status --yes -> rejected ────────────────────────────────────────
 set +e
 outB=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" status --yes </dev/null 2>&1); rcB=$?
 set -e
@@ -105,7 +86,6 @@ grepq "$outB" -F -- "--yes is not valid with 'status'" \
   || fail "case b: expected a message naming --yes + 'status' (got: $outB)"
 echo "ok: case b — 'status --yes' is rejected with exit 2"
 
-# ── case c: ensure --json -> rejected ───────────────────────────────────────
 set +e
 outC=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" ensure --json </dev/null 2>&1); rcC=$?
 set -e
@@ -114,7 +94,6 @@ grepq "$outC" -F -- "--json is not valid with 'ensure'" \
   || fail "case c: expected a message naming --json + 'ensure' (got: $outC)"
 echo "ok: case c — 'ensure --json' is rejected with exit 2"
 
-# ── case d: install --items a,b -> rejected ─────────────────────────────────
 set +e
 outD=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" install --items a,b </dev/null 2>&1); rcD=$?
 set -e
@@ -123,7 +102,6 @@ grepq "$outD" -F -- "--items is not valid with 'install'" \
   || fail "case d: expected a message naming --items + 'install' (got: $outD)"
 echo "ok: case d — 'install --items' is rejected with exit 2"
 
-# ── case e: uninstall --profile core -> rejected ────────────────────────────
 set +e
 outE=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" uninstall --profile core </dev/null 2>&1); rcE=$?
 set -e
@@ -132,7 +110,6 @@ grepq "$outE" -F -- "--profile is not valid with 'uninstall'" \
   || fail "case e: expected a message naming --profile + 'uninstall' (got: $outE)"
 echo "ok: case e — 'uninstall --profile' is rejected with exit 2"
 
-# ── case f: uninstall --items a -> rejected ─────────────────────────────────
 set +e
 outF=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" uninstall --items a </dev/null 2>&1); rcF=$?
 set -e
@@ -141,8 +118,6 @@ grepq "$outF" -F -- "--items is not valid with 'uninstall'" \
   || fail "case f: expected a message naming --items + 'uninstall' (got: $outF)"
 echo "ok: case f — 'uninstall --items' is rejected with exit 2"
 
-# ── case k: status --contribute -> rejected ──────────────────
-# --contribute is install-only (it sets devOverlay: see bin.js's parseArgs).
 set +e
 outK=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" status --contribute </dev/null 2>&1); rcK=$?
 set -e
@@ -151,16 +126,7 @@ grepq "$outK" -F -- "--contribute is not valid with 'status'" \
   || fail "case k: expected a message naming --contribute + 'status' (got: $outK)"
 echo "ok: case k — 'status --contribute' is rejected with exit 2"
 
-# ── case g: valid combos pass validation and reach their handler ───────────
-# HIMMELCTL_CACHE_DIR -> an empty scratch dir, so cachePath() never resolves
-# to a real profile: both cmdStatus and cmdEnsure raise the SAME "no
-# himmelctl install profile found" error as their very first I/O-dependent
-# step. Seeing THAT message (not the option-validation error) proves every
-# flag in the combo passed validation and control reached the handler.
 cacheG="$work/cache-g"; mkdir -p "$cacheG"
-# set an empty scratch HOME (matching
-# case i's `homeI` idiom below). Case g used to inherit the CALLER's HOME, so a
-# HOME-derived fallback path in cmdStatus/cmdEnsure could touch real user state.
 homeG="$work/home-g"; mkdir -p "$homeG"
 set +e
 outG1=$(HIMMELCTL_CACHE_DIR="$(winpath "$cacheG")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheG")-luna-config.json" HOME="$homeG" USERPROFILE="$(winpath "$homeG")" \
@@ -185,9 +151,6 @@ if grepq "$outG2" -F 'is not valid with'; then
 fi
 echo "ok: case g — 'status --items --json' and every ensure flag together both pass validation and reach their handler"
 
-# ── case h: an entirely unrecognized flag reports via
-# process.exitCode + return (not process.exit()), so BOTH diagnostic lines
-# flush before exit under piped output, never a truncated single line. ────
 set +e
 outH=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" status --bogus-flag </dev/null 2>&1); rcH=$?
 set -e
@@ -198,14 +161,6 @@ grepq "$outH" -F "Run 'himmelctl --help' for usage." \
   || fail "case h: expected the usage-pointer line too — BOTH must flush, not just the first (got: $outH)"
 echo "ok: case h — an unrecognized flag exits 2 with BOTH diagnostic lines flushed (no truncation under piped output)"
 
-# ── case i: VALID flags placed BEFORE the subcommand token
-# (`--items x --json status`) pass validation and reach cmdStatus, same
-# outcome as the post-subcommand form (`status --items x --json`), proving
-# flags are parsed order-independently, not just tolerated when they happen
-# to trail the subcommand. cacheI is an empty scratch dir so cmdStatus's own
-# "no himmelctl install profile found" is the FIRST I/O-dependent error it
-# can hit: seeing THAT (not the option-validation error) proves both flags
-# passed validation. ────────────────────────────────────────────────────────
 cacheI="$work/cache-i"; mkdir -p "$cacheI"
 homeI="$work/home-i"; mkdir -p "$homeI"
 set +e
@@ -220,10 +175,6 @@ if grepq "$outI" -F 'is not valid with'; then
 fi
 echo "ok: case i — valid flags placed BEFORE the subcommand ('--items x --json status') pass validation and reach cmdStatus"
 
-# ── case j: an INVALID flag placed BEFORE the subcommand token
-# (`--profile core status`: --profile is ensure-only) is rejected with the
-# SAME exit 2 + message as its post-subcommand form (case a): position
-# never bypasses the per-subcommand whitelist. ─────────────────────────────
 set +e
 outJ=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" --profile core status </dev/null 2>&1); rcJ=$?
 set -e
@@ -232,7 +183,6 @@ grepq "$outJ" -F -- "--profile is not valid with 'status'" \
   || fail "case j: expected the same rejection message as the post-subcommand form (got: $outJ)"
 echo "ok: case j — an invalid flag placed BEFORE the subcommand ('--profile core status') is rejected exactly like its post-subcommand form"
 
-# ── case l: --advanced is DELETED, now an unknown argument ──
 set +e
 outL=$(HIMMELCTL_CACHE_DIR="$noopCacheW" HIMMEL_LUNA_CONFIG_PATH="$noopCacheW-luna-config.json" HOME="$noopHome" USERPROFILE="$(winpath "$noopHome")" "$node_bin" "$wizard" install --advanced </dev/null 2>&1); rcL=$?
 set -e

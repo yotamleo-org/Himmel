@@ -22,8 +22,6 @@ test("outbox prompt offers the literal append command without obsolete platform 
 
 const NONCE = "onboard-test1234";
 
-// --- V3 fixture: DM + group carry the nonce, a third chat does not ---
-
 const dmUpdate = { update_id: 1, message: { chat: { id: 555, type: "private" }, from: { id: 555, username: "opuser" }, text: `hi ${NONCE}` } };
 const groupUpdate = { update_id: 2, message: { chat: { id: -1009999, type: "supergroup", title: "Ops Room" }, from: { id: 777, first_name: "Ada" }, text: `${NONCE} here` } };
 const unrelatedUpdate = { update_id: 3, message: { chat: { id: 42, type: "private" }, from: { id: 42, username: "stranger" }, text: "hello, no nonce here" } };
@@ -46,7 +44,6 @@ test("V3: collectOffers offers the DM + group nonce matches, and drops the nonce
   expect(consumed).toBe(true);
   expect(offers).toHaveLength(2);
   expect(offers.map((o) => o.chatId).sort()).toEqual([-1009999, 555].sort());
-  // never offered
   expect(offers.some((o) => o.chatId === 42)).toBe(false);
 });
 
@@ -55,22 +52,17 @@ test("V3: formatOffer prints ids/type/label, not the raw message body", () => {
   expect(line).toContain("chat.id=555");
   expect(line).toContain("chat.type=private");
   expect(line).toContain("from.id=555");
-  expect(line).not.toContain(NONCE);   // the message text is not echoed back
+  expect(line).not.toContain(NONCE);
 });
-
-// --- Nonce replay rejected ---
 
 test("nonce replay: once consumed, a second batch carrying the same nonce is NOT re-offered", () => {
   const first = collectOffers([dmUpdate], NONCE, false);
   expect(first.consumed).toBe(true);
   expect(first.offers).toHaveLength(1);
-  // simulate a second poll batch, same nonce text arriving again, with consumed=true carried forward
   const second = collectOffers([dmUpdate], NONCE, first.consumed);
   expect(second.offers).toHaveLength(0);
   expect(second.consumed).toBe(true);
 });
-
-// --- lockPathForToken derivation ---
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void): void {
   const prev: Record<string, string | undefined> = {};
@@ -83,7 +75,6 @@ function withEnv(vars: Record<string, string | undefined>, fn: () => void): void
 test("lockPathForToken: derives <dir>/bridge-<sha256(token)[:16]>.lock under BRIDGE_LOCK_DIR", () => {
   withEnv({ BRIDGE_LOCK_DIR: "C:/fake/lockdir", BRIDGE_ROOT: undefined }, () => {
     const p = lockPathForToken("SECRET_TOKEN_ABC");
-    // sha256("SECRET_TOKEN_ABC") first 16 hex chars, computed independently below
     expect(p.replace(/\\/g, "/")).toBe("C:/fake/lockdir/bridge-" + require("node:crypto").createHash("sha256").update("SECRET_TOKEN_ABC", "utf8").digest("hex").slice(0, 16) + ".lock");
   });
 });
@@ -96,11 +87,6 @@ test("lockPathForToken: falls back to BRIDGE_ROOT when BRIDGE_LOCK_DIR is unset"
   });
 });
 
-// `${VAR:-default}` (the shell contract restart-bridge.sh
-// derives its lock path from) falls back on unset OR empty; a naive `??` only
-// catches unset. A set-but-empty BRIDGE_LOCK_DIR/BRIDGE_ROOT must resolve to
-// the SAME path the shell would, or the two single-consumer guards can
-// disagree about which lock they're both supposed to hold.
 test("lockPathForToken: empty-string BRIDGE_LOCK_DIR is treated as unset (falls through to BRIDGE_ROOT)", () => {
   withEnv({ BRIDGE_LOCK_DIR: "", BRIDGE_ROOT: "C:/fake/bridgeroot" }, () => {
     const p = lockPathForToken("TOK2").replace(/\\/g, "/");
@@ -115,8 +101,6 @@ test("lockPathForToken: empty-string BRIDGE_LOCK_DIR and BRIDGE_ROOT both fall t
     expect(p.startsWith(expectedRoot + "/bridge-")).toBe(true);
   });
 });
-
-// --- V4: single-consumer refusal ---
 
 test("V4: checkBridgeArmed refuses when the supervisor pidfile names a live pid", () => {
   const reason = checkBridgeArmed({
@@ -174,8 +158,6 @@ test("V4 end-to-end: run() refuses with a real live pid in a sandboxed BRIDGE_RO
   const prevRoot = process.env.BRIDGE_ROOT;
   process.env.BRIDGE_ROOT = root;
   try {
-    // process.pid (this test process) is genuinely alive, a truthful "live pid"
-    // fixture without touching any real bridge.
     writeFileSync(join(root, "supervisor.pid"), formatPidfile({ supervisor: process.pid, poller: null }), "utf8");
     const errors: string[] = [];
     const logs: string[] = [];
@@ -189,15 +171,12 @@ test("V4 end-to-end: run() refuses with a real live pid in a sandboxed BRIDGE_RO
     });
     expect(rc).not.toBe(0);
     expect(errors.join("\n")).toContain("restart-bridge.sh stop");
-    expect(logs).toHaveLength(0);   // refused before ever printing a nonce
+    expect(logs).toHaveLength(0);
   } finally {
     if (prevRoot === undefined) delete process.env.BRIDGE_ROOT; else process.env.BRIDGE_ROOT = prevRoot;
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-// --- resolveTimeoutSec: garbage ONBOARD_TIMEOUT_SEC must not silently
-// disable the deadline (same shape as supervisor.ts's resolveMaxFails) ---
 
 test("resolveTimeoutSec: blank/undefined falls back to the default, no warning", () => {
   const warnings: string[] = [];
@@ -244,22 +223,13 @@ test("run(): a garbage ONBOARD_TIMEOUT_SEC does not disable the poll loop (regre
       loadToken: async () => "FAKE_TOKEN_BADTIMEOUT",
       bridgeProcessRunning: () => false,
       fileExists: () => false,
-      // A real fetch is never reached: getUpdates is only invoked once the
-      // loop body runs at all, which is exactly what a NaN deadline used to
-      // prevent. One call proves the loop executed instead of skipping.
       fetchFn: (async () => { getUpdatesCalls++; return new Response(JSON.stringify({ ok: true, result: [] })); }) as unknown as typeof fetch,
-      // Advances 100s per call: call #1 sets the deadline (n=100000,
-      // deadline=400000); call #2 (while-check) passes (200000<400000) so the
-      // loop body runs exactly once (proving it runs AT ALL, the NaN-deadline
-      // bug made it never enter); call #3 (remainingSec) and call #4 (the next
-      // while-check, n=400000) then exceed the deadline, so the test
-      // terminates after exactly one getUpdates call.
       now: (() => { let n = 0; return () => (n += 100_000); })(),
       log: () => {},
       error: () => {},
     });
     expect(rc).toBe(0);
-    expect(getUpdatesCalls).toBeGreaterThan(0);   // the loop body actually ran
+    expect(getUpdatesCalls).toBeGreaterThan(0);
   } finally {
     if (prevRoot === undefined) delete process.env.BRIDGE_ROOT; else process.env.BRIDGE_ROOT = prevRoot;
     if (prevEnvVar === undefined) delete process.env.ONBOARD_TIMEOUT_SEC; else process.env.ONBOARD_TIMEOUT_SEC = prevEnvVar;
@@ -267,16 +237,11 @@ test("run(): a garbage ONBOARD_TIMEOUT_SEC does not disable the poll loop (regre
   }
 });
 
-// --- Timeout: clean exit, no crash, no hang ---
-
 test("timeout: a very short override exits cleanly with a try-again message (no crash, no hang)", async () => {
   const root = mkdtempSync(join(tmpdir(), "onboard-timeout-"));
   const prevRoot = process.env.BRIDGE_ROOT;
-  process.env.BRIDGE_ROOT = root;   // empty dir → no pidfile → not armed
+  process.env.BRIDGE_ROOT = root;
   try {
-    // A monotonically-jumping fake clock: each read advances far past any
-    // reasonable deadline, so the loop's `while (now() < deadline)` resolves
-    // instantly and deterministically without any real waiting.
     let t = 0;
     const now = () => (t += 10_000);
     const logs: string[] = [];
@@ -289,15 +254,13 @@ test("timeout: a very short override exits cleanly with a try-again message (no 
       log: (s) => logs.push(s),
       error: () => {},
     });
-    expect(rc).toBe(0);   // clean exit, not a crash
+    expect(rc).toBe(0);
     expect(logs.some((l) => /timed out|try again/i.test(l))).toBe(true);
   } finally {
     if (prevRoot === undefined) delete process.env.BRIDGE_ROOT; else process.env.BRIDGE_ROOT = prevRoot;
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-// --- Token never leaks ---
 
 test("redactToken strips every occurrence of the token", () => {
   const token = "123456:ABC-DEF_secret";
@@ -310,8 +273,6 @@ test("redactToken strips every occurrence of the token", () => {
 test("token never leaks: a failing fetch (URL embeds the token, per the predecessor-PR defect) renders a redacted error, never the raw token", async () => {
   const token = "999888:LEAK_ME_NOT";
   const failingFetch = (async (url: string) => {
-    // Models the real defect: the thrown error's message embeds the request URL,
-    // which embeds the token (telegram-api.ts's API() builds .../bot<token>/...).
     throw new Error(`fetch failed for ${url}`);
   }) as unknown as typeof fetch;
   const { updates, error } = await safeGetUpdates(token, 0, 1, failingFetch);
@@ -343,8 +304,6 @@ test("token never leaks across a full armed-refusal run (error output scanned fo
   }
 });
 
-// --- --help works without a token ---
-
 test("--help prints usage and exits 0 WITHOUT ever calling loadToken", async () => {
   let tokenCalled = false;
   const logs: string[] = [];
@@ -359,11 +318,6 @@ test("--help prints usage and exits 0 WITHOUT ever calling loadToken", async () 
   expect(logs.join("\n")).toContain("usage:");
 });
 
-// --- Lock-path cross-check against the sibling's restart-bridge.sh ---
-// This depends on a SIBLING agent's file (scripts/telegram/restart-bridge.sh).
-// If it hasn't landed yet, SKIP loudly (never a silent or
-// fake pass), the parent re-runs this suite once it does.
-
 const PRINT_LOCK_PATH_TIMEOUT_MS = 10_000;
 
 function spawnPrintLockPath(scriptPath: string, env: Record<string, string | undefined>): string {
@@ -372,9 +326,6 @@ function spawnPrintLockPath(scriptPath: string, env: Record<string, string | und
     env, stdout: "pipe", stderr: "pipe", timeout: PRINT_LOCK_PATH_TIMEOUT_MS,
   });
   const elapsedMs = Date.now() - startedAt;
-  // Bun.spawnSync reports a clean exit as signalCode: undefined, not null,
-  // check truthiness, not strict-equals-null, or every successful run reads
-  // as a false "timeout".
   if (proc.exitCode !== 0 || proc.signalCode) {
     const stderr = proc.stderr.toString().trim();
     if (proc.signalCode) {
@@ -421,25 +372,17 @@ test("lock-path cross-check: an empty BRIDGE_LOCK_DIR agrees with the shell's ${
   }
 });
 
-// --- Error backoff: a persistently failing getUpdates
-// must not spin the loop at max rate for the whole timeout window. ---
-
 test("run(): a persistently erroring getUpdates backs off instead of spinning, and still exits cleanly at the deadline", async () => {
   const root = mkdtempSync(join(tmpdir(), "onboard-errbackoff-"));
   const prevRoot = process.env.BRIDGE_ROOT;
-  process.env.BRIDGE_ROOT = root;   // empty dir → no pidfile → not armed
+  process.env.BRIDGE_ROOT = root;
   try {
     let t = 0;
-    // `sleep` advances the simulated clock by exactly the backoff duration
-    // instead of actually waiting. This is what makes "bounded attempts in
-    // a fixed window" observable without a real multi-second test: without a
-    // backoff sleep, `now()` never advances and the loop would spin forever
-    // (the test would time out instead of passing).
     const now = () => t;
     const sleep = async (ms: number) => { t += ms; };
     let getUpdatesCalls = 0;
     const rc = await run({
-      argv: ["--timeout", "10"],   // 10s simulated window
+      argv: ["--timeout", "10"],
       loadToken: async () => "FAKE_TOKEN_FOR_BACKOFF_TEST",
       bridgeProcessRunning: () => false,
       fileExists: () => false,
@@ -449,10 +392,8 @@ test("run(): a persistently erroring getUpdates backs off instead of spinning, a
       log: () => {},
       error: () => {},
     });
-    expect(rc).toBe(0);   // clean exit at the deadline, not a crash/hang
+    expect(rc).toBe(0);
     expect(getUpdatesCalls).toBeGreaterThan(0);
-    // 10s window / a multi-second backoff bounds this to a handful of
-    // attempts, nowhere near "one per tick" (which would spin unboundedly).
     expect(getUpdatesCalls).toBeLessThan(20);
   } finally {
     if (prevRoot === undefined) delete process.env.BRIDGE_ROOT; else process.env.BRIDGE_ROOT = prevRoot;

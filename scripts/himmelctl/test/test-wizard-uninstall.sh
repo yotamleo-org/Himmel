@@ -23,17 +23,10 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
@@ -50,15 +43,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wiz-uninst.XXXXXX") || exit 1
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# cmdUninstall now removes PATH launchers from binDir.
-# Isolate binDir for the WHOLE suite so an accept-case never touches the
-# operator's real ~/.local/bin (himmelctlBinDir() would otherwise
-# resolve to the real home). A per-case inline HIMMELCTL_BIN_DIR
-# still overrides this (see caseF). winpath'd so node resolves it cleanly.
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
 
-# build_path <stub_dir> <present_tools...> -- <absent_tools...>
 build_path() {
   local _stub="$1"; shift
   local _present=() _absent=() _stage=0 _t
@@ -76,12 +63,6 @@ build_path() {
   printf '%s:%s' "$_stub" "$_scrubbed"
 }
 
-# build_fixture <dir>: a throwaway HIMMELCTL_REPO_ROOT target: no-op
-# uninstall.sh stub logging its argv to
-# <dir>/uninstall-calls.log, PLUS a minimal scripts/install/manifest.json
-# (cmdUninstall now loadManifests + partitions by
-# `offboard` before asking/executing: without this file that load throws
-# and every case below would fail closed on an unrelated ENOENT).
 build_fixture() {
   local _d="$1"
   mkdir -p "$_d/scripts/install"
@@ -104,13 +85,11 @@ STUB
 JSON
 }
 
-# ── Case A: flag-assertion guard, script-flag drift ───────────────────────
 sh_help=$(bash "$repo_root/scripts/uninstall.sh" --help 2>&1)
 grepq "$sh_help" -F -- '--yes' \
   || fail "flag-assertion: uninstall.sh --help is missing derivable flag '--yes' (script-flag drift)"
 echo "ok: caseA flag-assertion guard -- uninstall.sh usage carries the --yes flag the wizard always derives"
 
-# ── Case B: --dry-run -> prints the plan, asks/executes nothing ────────────
 stubB="$work/caseB"; mkdir -p "$stubB"
 cB=$(build_path "$stubB" bash git jq python3 npm -- )
 hB="$work/hB"; mkdir -p "$hB"
@@ -126,9 +105,6 @@ grepq "$out" -E 'derived:.*bash .*uninstall\.sh --dry-run$' \
   || fail "caseB(posix): expected 'bash .../uninstall.sh --dry-run' (got: $out)"
 grepq "$out" 'Proceed?' \
   && fail "caseB: --dry-run must NOT show the confirm prompt (got: $out)"
-# --dry-run RUNS the executor in its own dry-run mode (the plan it
-# prints is the script's, not a second copy), never with --yes/-Yes, and
-# never with HIMMEL_UNINSTALL_REAL_HOME (the wet-run fence's only opt-in).
 [ -f "$fixtureB/uninstall-calls.log" ] \
   || fail "caseB: --dry-run must run the executor in dry-run mode (no call log)"
 callsB=$(cat "$fixtureB/uninstall-calls.log")
@@ -136,7 +112,6 @@ grepq "$callsB" -F -- 'uninstall.sh: --dry-run HIMMEL_UNINSTALL_REAL_HOME=unset'
   || fail "caseB(posix): expected exactly '--dry-run' with the real-home fence unset (got: $callsB)"
 echo "ok: caseB --dry-run -> derived plan printed, executor run with --dry-run only, nothing asked, HIMMEL_UNINSTALL_REAL_HOME never set"
 
-# ── Case C: piped n without --yes -> uninstall NOT invoked ───────────
 stubC="$work/caseC"; mkdir -p "$stubC"
 cC=$(build_path "$stubC" bash git jq python3 npm -- )
 hC="$work/hC"; mkdir -p "$hC"
@@ -158,7 +133,6 @@ grepq "$out" -F 'declined; nothing run' \
   && fail "caseC: piped n must NOT invoke uninstall.sh (got: $(cat "$fixtureC/uninstall-calls.log"))"
 echo "ok: caseC piped n without --yes -> uninstall script not invoked, rc=2"
 
-# ── Case D: explicit --yes accept (closed stdin) -> uninstall invoked ──
 stubD="$work/caseD"; mkdir -p "$stubD"
 cD=$(build_path "$stubD" bash git jq python3 npm -- )
 hD="$work/hD"; mkdir -p "$hD"
@@ -174,14 +148,10 @@ set -e
   || fail "caseD: an explicit --yes accept should invoke uninstall.sh (out: $out)"
 grep -q -- '--yes' "$fixtureD/uninstall-calls.log" \
   || fail "caseD(posix): expected uninstall.sh to be called with --yes (got: $(cat "$fixtureD/uninstall-calls.log"))"
-# this confirmed WET spawn must pass HIMMEL_UNINSTALL_REAL_HOME=1
-# so uninstall.sh's own live-operator-HOME fence doesn't refuse the machine
-# the operator just confirmed offboarding.
 grep -q 'HIMMEL_UNINSTALL_REAL_HOME=1' "$fixtureD/uninstall-calls.log" \
   || fail "caseD(posix): expected HIMMEL_UNINSTALL_REAL_HOME=1 in the child env (got: $(cat "$fixtureD/uninstall-calls.log"))"
 echo "ok: caseD explicit --yes accept (closed stdin) -> uninstall script invoked with --yes/-Yes, HIMMEL_UNINSTALL_REAL_HOME=1"
 
-# ── Case E: closed stdin (no answer) -> refuses with rc=2, never runs unattended ─
 stubE="$work/caseE"; mkdir -p "$stubE"
 cE=$(build_path "$stubE" bash git jq python3 npm -- )
 hE="$work/hE"; mkdir -p "$hE"
@@ -201,18 +171,11 @@ grepq "$out" -F 'declined; nothing run' \
   && fail "caseE: a closed stdin (no explicit answer) must NEVER run uninstall unattended (got: $(cat "$fixtureE/uninstall-calls.log"))"
 echo "ok: caseE closed stdin (no answer) -> refuses with rc=2, uninstall never runs unattended"
 
-# ── Case F: uninstall removes marked PATH launchers, leaves unmarked files ──
-# cmdUninstall now removes the PATH launchers that
-# install/update wrote into binDir, but ONLY those carrying the ownership
-# marker: an unmarked third-party file at a known launcher name is left
-# byte-untouched. Inline HIMMELCTL_BIN_DIR points at a planted bin (overrides
-# the suite-global isolation).
 stubF="$work/caseF"; mkdir -p "$stubF"
 cF=$(build_path "$stubF" bash git jq python3 npm -- )
 hF="$work/hF"; mkdir -p "$hF"
 fixtureF="$work/caseF-fixture"; build_fixture "$fixtureF"
 binF="$work/caseF-bin"; mkdir -p "$binF"
-# MARKED posix launcher + MARKED loader -> both removed.
 cat > "$binF/himmelctl" <<'STUB'
 #!/usr/bin/env sh
 # generated by himmelctl
@@ -223,7 +186,6 @@ cat > "$binF/himmelctl.js" <<'STUB'
 // generated by himmelctl
 require('/x/himmelctl.js');
 STUB
-# UNMARKED third-party file at a known launcher name -> left untouched.
 printf 'third-party\n' > "$binF/himmelctl.cmd"
 set +e
 out=$(PATH="$cF" HOME="$hF" USERPROFILE="$(winpath "$hF")" HIMMELCTL_CACHE_DIR="$(winpath "$hF.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hF.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
@@ -241,18 +203,10 @@ set -e
 [ "$(cat "$binF/himmelctl.cmd")" = 'third-party' ] || fail "caseF: unmarked himmelctl.cmd was mutated"
 echo "ok: caseF uninstall removes marked PATH launchers, leaves unmarked files untouched"
 
-# ── Case G: a FAILED teardown preserves the launchers ──
-# removeHimmelctlLaunchers() now runs ONLY when rc===0, so a failed teardown
-# (stub exits nonzero) must leave the marked launchers in place for the retry
-# and print a retry warning naming the failure. Regression for the converged
-# codex-1/codex-adv blocker: a failed uninstall must not strand the machine
-# with no working `himmelctl`. Mirrors caseF's launcher plant + bin isolation.
 stubG="$work/caseG"; mkdir -p "$stubG"
 cG=$(build_path "$stubG" bash git jq python3 npm -- )
 hG="$work/hG"; mkdir -p "$hG"
 fixtureG="$work/caseG-fixture"; build_fixture "$fixtureG"
-# Overwrite the platform-appropriate teardown stub to FAIL (exit 1) instead of
-# build_fixture's default exit 0: keep the call log so we can still prove it ran.
 cat > "$fixtureG/scripts/uninstall.sh" <<STUB
 #!/usr/bin/env bash
 printf 'uninstall.sh FAIL: %s\n' "\$*" >> "$fixtureG/uninstall-calls.log"
@@ -260,7 +214,6 @@ exit 1
 STUB
 chmod +x "$fixtureG/scripts/uninstall.sh"
 binG="$work/caseG-bin"; mkdir -p "$binG"
-# MARKED launchers present, must survive the failed teardown (retry needs them).
 cat > "$binG/himmelctl.js" <<'STUB'
 'use strict';
 // generated by himmelctl
@@ -286,13 +239,6 @@ set -e
 grepq "$out" 'launchers left in place' || fail "caseG: expected a retry warning preserving the launchers (got: $out)"
 echo "ok: caseG failed teardown preserves marked PATH launchers + warns (no stranded machine)"
 
-# ── Case H: the banner's operator-state claim is DERIVED from the
-# manifest classes, the same per-row way uninstall.sh's step-2 plan is. A
-# hand-edited manifest that re-classes a telegram row keep must not be
-# described as "--purge-state removes it".
-# banner_for <case> <purge:0|1> <sed-expr|"">: runs `uninstall --dry-run` against a
-# fixture whose uninstall-manifest.tsv is the REAL one with <sed-expr> applied
-# (empty = unedited; "none" = no manifest file at all) and prints the banner.
 banner_for() {
   local _c="$1" _purge="$2" _sed="$3" _fx="$work/caseH-$1-fixture" _h
   _h=$(mktemp -d "$work/hH.XXXXXX") || exit 1
@@ -309,7 +255,6 @@ banner_for() {
     "$node_bin" "$wizard" "${_args[@]}" </dev/null 2>&1
 }
 KEEP_CH=$'s/^telegram-channel\tstate/telegram-channel\tkeep/'
-# H1: channel re-classed keep, no --purge-state -> named keep, never "removes it".
 outH1=$(banner_for h1 0 "$KEEP_CH")
 grepq "$outH1" -F 'telegram pairing (telegram-channel): KEPT (manifest class keep)' \
   || fail "caseH1: a keep-classed telegram-channel must be named KEPT by class (got: $outH1)"
@@ -317,7 +262,6 @@ grepq "$outH1" -F 'bridge state (telegram-bridge): KEPT (manifest class state; -
   || fail "caseH1: the state-classed bridge row must say --purge-state removes it (got: $outH1)"
 grepq "$outH1" -F 'is KEPT — pass --purge-state to remove it' \
   && fail "caseH1: the blanket 'pass --purge-state to remove it' claim must not survive a keep row (got: $outH1)"
-# H2: same manifest WITH --purge-state -> the keep row is still kept, never "REMOVED too".
 outH2=$(banner_for h2 1 "$KEEP_CH")
 grepq "$outH2" -F 'telegram pairing (telegram-channel): KEPT (manifest class keep)' \
   || fail "caseH2: --purge-state must not claim a keep row is removed (got: $outH2)"
@@ -325,18 +269,15 @@ grepq "$outH2" -F 'bridge state (telegram-bridge): REMOVED (--purge-state)' \
   || fail "caseH2: the state row IS removed by --purge-state (got: $outH2)"
 grepq "$outH2" -F 'is REMOVED too' \
   && fail "caseH2: the blanket 'REMOVED too' claim must not survive a keep row (got: $outH2)"
-# H3: a code-classed row is removed with or without --purge-state.
 outH3=$(banner_for h3 0 $'s/^telegram-bridge\tstate/telegram-bridge\tcode/')
 grepq "$outH3" -F 'bridge state (telegram-bridge): REMOVED (manifest class code)' \
   || fail "caseH3: a code-classed row is always removed (got: $outH3)"
-# H4: the shipped manifest (both state) keeps the original two banner lines.
 outH4=$(banner_for h4 0 "")
 grepq "$outH4" -F 'operator state (telegram pairing, bridge state) is KEPT — pass --purge-state to remove it.' \
   || fail "caseH4: shipped default banner (no purge) changed (got: $outH4)"
 outH4p=$(banner_for h4p 1 "")
 grepq "$outH4p" -F -- '--purge-state: operator state (telegram pairing, bridge state) is REMOVED too.' \
   || fail "caseH4: shipped default banner (--purge-state) changed (got: $outH4p)"
-# H5: no readable manifest -> no per-class claim, points at the plan instead.
 outH5=$(banner_for h5 1 none)
 grepq "$outH5" -F 'see the plan uninstall.sh prints' \
   || fail "caseH5: an unreadable manifest must defer to the uninstall.sh plan (got: $outH5)"
@@ -344,15 +285,6 @@ grepq "$outH5" -F 'is REMOVED too' \
   && fail "caseH5: an unreadable manifest must not produce a removal claim (got: $outH5)"
 echo "ok: caseH banner derives per-row telegram state from the manifest classes (keep/code/state/unreadable)"
 
-# ── Case I: qmd ids in the dry-run advisory plan carry a
-# resolved path + on-disk size. manifest.json's real qmd-binary defaults to
-# offboard 'advise' and qmd-index to the 'unwire' default (no offboard field).
-# Both land in printOffboardPlan's output, so the fixture mirrors that split
-# rather than putting both under one bucket. The resolved location comes from
-# scripts/install/uninstall-manifest.tsv's one 'qmd'-surface row (qmd-fork);
-# a fixture tsv supplies it since build_fixture's manifest.json alone carries
-# no paths. Non-qmd ids (fixture-unwire/-advise/-keep) are the control: they
-# must print exactly as caseB/caseH already expect (bare id, no parens).
 build_fixture_qmd() {
   local _d="$1"
   build_fixture "$_d"
@@ -373,10 +305,6 @@ JSON
     > "$_d/scripts/install/uninstall-manifest.tsv"
 }
 
-# Same fixture as build_fixture_qmd, but the tsv row's {HOME} token resolves
-# through a backslash separator ({HOME}\.himmel\qmd-fork), the Windows-shaped
-# vault-path convention brings bin.js's expandHome in line with
-# (case I5 below).
 build_fixture_qmd_backslash() {
   local _d="$1"
   build_fixture "$_d"
@@ -397,8 +325,6 @@ JSON
     > "$_d/scripts/install/uninstall-manifest.tsv"
 }
 
-# I1: the qmd-fork dir exists with a known 10-byte payload -> both qmd ids
-# show the resolved path and '10 B'; the non-qmd ids are untouched.
 stubI="$work/caseI"; mkdir -p "$stubI"
 cI=$(build_path "$stubI" bash git jq python3 npm -- )
 hI="$work/hI"; mkdir -p "$hI/.himmel/qmd-fork"
@@ -411,8 +337,6 @@ outI1=$(PATH="$cI" HOME="$hI" USERPROFILE="$(winpath "$hI")" HIMMELCTL_CACHE_DIR
        </dev/null 2>&1); rcI1=$?
 set -e
 [ "$rcI1" -eq 0 ] || fail "caseI1: dry-run should exit 0 (got rc=$rcI1): $outI1"
-# separator-tolerant: node's path.join on the printed path may use '\'
-# even though $hI is a forward-slash path (codex/coderabbit).
 grepq "$outI1" -E -- "qmd-binary \\(${hI}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
   || fail "caseI1: expected qmd-binary's resolved path + size (got: $outI1)"
 grepq "$outI1" -E -- "qmd-index \\(${hI}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\)" \
@@ -425,7 +349,6 @@ grepq "$outI1" -F -- 'fixture-advise (' \
   && fail "caseI1: fixture-advise (non-qmd) must NOT gain a resolved-path suffix (got: $outI1)"
 echo "ok: caseI1 dry-run advisory plan shows qmd-binary/qmd-index's resolved path + on-disk size, other items unchanged"
 
-# I2: same fixture, qmd-fork dir absent -> both qmd ids show 'absent'.
 hI2="$work/hI2"; mkdir -p "$hI2"
 set +e
 outI2=$(PATH="$cI" HOME="$hI2" USERPROFILE="$(winpath "$hI2")" HIMMELCTL_CACHE_DIR="$(winpath "$hI2.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hI2.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
@@ -440,11 +363,6 @@ grepq "$outI2" -E -- "qmd-index \\(${hI2}[/\\\\]\\.himmel[/\\\\]qmd-fork, absent
   || fail "caseI2: expected qmd-index to print 'absent' for a missing path (got: $outI2)"
 echo "ok: caseI2 dry-run advisory plan prints 'absent' when the qmd-fork path does not exist"
 
-# I3: qmd-fork dir exists but is unreadable (EACCES, not ENOENT) -> 'size
-# unknown', never 'absent': a permission error is not a missing path.
-# chmod 000 is a POSIX-only way to force that error: on Windows (MSYS/MINGW)
-# it does not restrict access the same way, so this case would false-red a
-# platform quirk rather than test the code.
 if [ "$(id -u)" = 0 ]; then
   echo "SKIP - caseI3 needs a non-root permission error (root reads mode-000 dirs)"
 else
@@ -466,8 +384,6 @@ else
   echo "ok: caseI3 dry-run advisory plan prints 'size unknown' (not 'absent') when the qmd-fork path exists but is unreadable"
 fi
 
-# I4: qmd-fork dir holds more entries than the walk's entry bound -> 'size
-# unknown', never a real byte count and never a hang on a huge tree
 hI4="$work/hI4"; mkdir -p "$hI4/.himmel/qmd-fork"
 i=0
 while [ "$i" -le 5000 ]; do
@@ -485,11 +401,6 @@ grepq "$outI4" -E -- "qmd-binary \\(${hI4}[/\\\\]\\.himmel[/\\\\]qmd-fork, size 
   || fail "caseI4: expected qmd-binary to print 'size unknown' once the walk exceeds its entry bound (got: $outI4)"
 echo "ok: caseI4 dry-run advisory plan prints 'size unknown' (not a byte count) once the qmd-fork tree exceeds the walk's entry bound"
 
-# I5: a manifest row whose {HOME} token resolves through a
-# backslash separator ({HOME}\.himmel\qmd-fork) must land on the real nested
-# qmd-fork dir, same as the forward-slash row in caseI1, not the mangled
-# single-segment literal a pre-fix expandHome() leaves unexpanded (which then
-# reads as 'absent' since no file on disk is literally named that segment).
 hI5="$work/hI5"; mkdir -p "$hI5/.himmel/qmd-fork"
 printf '0123456789' > "$hI5/.himmel/qmd-fork/payload"
 fixtureI5="$work/caseI5-fixture"; build_fixture_qmd_backslash "$fixtureI5"

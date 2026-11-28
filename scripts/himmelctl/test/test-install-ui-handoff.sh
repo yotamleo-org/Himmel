@@ -37,7 +37,6 @@ cleanup() {
   for f in "$work"/*/home/.himmel/state/ui-adhoc.json; do
     [ -f "$f" ] || continue
     p=$(jq -r '.pid' "$f" 2>/dev/null)
-    # never signal pid 0 (the process group) or 1 (the CI container's init)
     case "$p" in ''|*[!0-9]*|0|1) continue ;; esac
     kill "$p" 2>/dev/null || true
   done
@@ -49,7 +48,6 @@ derive_cwd="$work/suite-cwd"; mkdir -p "$derive_cwd"; cd "$derive_cwd" || exit 1
 scrub=(-u CLAUDECODE -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION -u SSH_TTY)
 for v in $(compgen -e | grep -E "^(CLAUDE_CODE_|JIRA_|TELEGRAM_)" || true); do scrub+=(-u "$v"); done
 
-# the fake server the fake `bun` runs: listens on a free loopback port, prints the real server's one-line launch URL
 cat > "$work/fake-server.js" <<'JS'
 const net = require('net');
 const token = require('crypto').randomBytes(32).toString('hex');
@@ -58,7 +56,6 @@ srv.listen(0, '127.0.0.1', () => { console.log(`http://127.0.0.1:${srv.address()
 setInterval(() => {}, 1000);
 JS
 
-# new_case <name>: fixture repo root, sandbox HOME, fake bun + systemctl; sets $c
 new_case() {
   c="$work/$1"
   mkdir -p "$c/home" "$c/fx/scripts/config-ui" "$c/stub" "$c/units"; : > "$c/fx/scripts/config-ui/server.ts"
@@ -75,7 +72,6 @@ new_case() {
   printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' > "$c/profile.json"
 }
 
-# run_install <stdin-file> [env KEY=VAL...] -- [install args...]; sets $out, $rc
 run_install() {
   local in="$1"; shift
   local envs=()
@@ -91,7 +87,6 @@ run_install() {
 
 setup_link_re='http://127\.0\.0\.1:[0-9]+/#t=[0-9a-f]{64}&page=setup'
 
-# ── A: no UI running -> start one, print the Setup link ────────────────────
 new_case A
 run_install /dev/null DISPLAY=:0 --
 [ "$rc" -eq 0 ] || fail "A: install rc=$rc: $out"
@@ -101,7 +96,6 @@ linkA=$(printf '%s\n' "$out" | grep -oE "$setup_link_re" | head -1)
 grep -qF -- '--build-if-missing' "$c/launches" && fail "A: the hand-off's ad-hoc server was given --build-if-missing: $(cat "$c/launches")"
 echo "ok: A no UI running -> one server started, Setup link printed, no first-use build"
 
-# ── B: a second install reuses the running UI ──────────────────────────────
 run_install /dev/null DISPLAY=:0 --
 [ "$rc" -eq 0 ] || fail "B: install rc=$rc: $out"
 linkB=$(printf '%s\n' "$out" | grep -oE "$setup_link_re" | head -1)
@@ -109,7 +103,6 @@ linkB=$(printf '%s\n' "$out" | grep -oE "$setup_link_re" | head -1)
 [ "$(wc -l < "$c/launches")" -eq 1 ] || fail "B: second install started another server"
 echo "ok: B second install reuses the running UI and prints its link"
 
-# ── C: the always-on unit is up -> its link, nothing started ───────────────
 new_case C active
 printf 'ExecStart="/usr/bin/bun" "/x/scripts/config-ui/server.ts" --service --port 47391\n' > "$c/units/himmel-ui.service"
 mkdir -p "$c/home/.himmel/state"; tokC=$(printf 'c%.0s' $(seq 1 64)); printf '%s\n' "$tokC" > "$c/home/.himmel/state/ui-token"; chmod 600 "$c/home/.himmel/state/ui-token"
@@ -120,7 +113,6 @@ grep -qF "bun $repo_root/scripts/config-ui/server.ts --set-login" <<< "$out" || 
 [ "$(wc -l < "$c/launches")" -eq 0 ] || fail "C: a server was started next to the always-on unit"
 echo "ok: C always-on unit running -> its Setup link, no second server"
 
-# ── C2: the always-on unit is up but no browser is reachable -> terminal prompt, no link ──
 new_case C2 active
 printf 'ExecStart="/usr/bin/bun" "/x/scripts/config-ui/server.ts" --service --port 47391\n' > "$c/units/himmel-ui.service"
 mkdir -p "$c/home/.himmel/state"; printf '%s\n' "$tokC" > "$c/home/.himmel/state/ui-token"; chmod 600 "$c/home/.himmel/state/ui-token"
@@ -131,7 +123,6 @@ grep -qF "47391" <<< "$out" && fail "C2: a link to the always-on UI was printed 
 grep -qE '^\? [A-Z0-9_]+ \[' <<< "$out" || fail "C2: no terminal secret prompt in the output: $out"
 echo "ok: C2 always-on unit up but no browser -> terminal prompt, no link"
 
-# ── D: no browser -> terminal secret prompt, no server ─────────────────────
 new_case D
 printf 'skip\n' > "$c/in-probe"
 run_install "$c/in-probe" SSH_CONNECTION=1 --
@@ -149,7 +140,6 @@ grep -qxF "$first=$canary" "$c/fx/.env" || fail "D2: the secret typed in the ter
 grep -qF "$canary" <<< "$out" && fail "D2: the typed secret was echoed"
 echo "ok: D no browser -> no server, secret typed in the terminal is stored"
 
-# ── E: --dry-run starts nothing and prints no link ─────────────────────────
 new_case E
 run_install /dev/null DISPLAY=:0 -- --dry-run
 [ "$rc" -eq 0 ] || fail "E: dry-run rc=$rc: $out"
@@ -157,7 +147,6 @@ grep -qE "$setup_link_re" <<< "$out" && fail "E: dry-run printed a Setup link"
 [ "$(wc -l < "$c/launches")" -eq 0 ] || fail "E: dry-run started a server"
 echo "ok: E --dry-run starts nothing"
 
-# ── G: a handoff that throws never fails a successful install ──────────────
 new_case G
 mkdir -p "$c/home/.himmel/state"; printf '{"pid":2147483646,"port":99999,"token":"x"}\n' > "$c/home/.himmel/state/ui-adhoc.json"
 run_install /dev/null DISPLAY=:0 --
@@ -165,8 +154,6 @@ run_install /dev/null DISPLAY=:0 --
 grep -qF 'UI handoff failed' <<< "$out" || fail "G: no warning that the handoff failed: $out"
 echo "ok: G a throwing handoff warns and leaves the install rc untouched"
 
-# ── H: first-use build flag: foreground `ui` passes it; --read-only, the ad-hoc hand-off (A) and --service never do ──
-# run_ui [ui args...]; the stub bun records its argv in $c/launches and exits, so `ui` returns at once.
 run_ui() {
   rc=0
   # shellcheck disable=SC2016
@@ -192,7 +179,6 @@ run_ui --service install
 grep -qF -- '--build-if-missing' "$c/units/himmel-ui.service" && fail "H3: the always-on unit passes --build-if-missing: $(cat "$c/units/himmel-ui.service")"
 echo "ok: H foreground ui passes --build-if-missing; --read-only, the hand-off and --service never do"
 
-# ── F: copy never names the retired link forms ─────────────────────────────
 files=(docs/ui.md docs/setup/install.md scripts/config-ui/public scripts/config-ui/setup.ts)
 ( cd "$repo_root" && git grep -n -E 'page=configure|37931' -- "${files[@]}" ) && fail "F: a doc or page names #page=configure or port 37931"
 bad=$( cd "$repo_root" && git grep -n -E 'http://127\.0\.0\.1:[0-9]+/?' -- docs/ui.md docs/setup/install.md | grep -v '#t=' | grep -vE 'port 47391|--port N' || true )

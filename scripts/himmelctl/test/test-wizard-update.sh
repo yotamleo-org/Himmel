@@ -27,17 +27,10 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
@@ -54,14 +47,6 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# every `update` case reaches applyHimmelctlPathShim (dry-run
-# prints the resolved binDir; the accept cases B/C write the launcher into it).
-# Without a pin, himmelctlBinDir() resolves to the operator's REAL ~/.local/bin
-# (os.homedir() can ignore HOME), so caseB has been
-# writing a launcher there on every suite run since the shim landed, and now
-# refuses (rc=1) on the unmarked pre-r2 file a prior run left behind. Isolate
-# binDir for the WHOLE suite, mirroring test-wizard-uninstall.sh's convention,
-# so no case ever touches the real bin dir. winpath'd so node resolves it.
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
 
@@ -82,12 +67,6 @@ build_path() {
   printf '%s:%s' "$_stub" "$_scrubbed"
 }
 
-# build_fixture <dir> <exit-code>: a throwaway HIMMELCTL_REPO_ROOT target: a
-# no-op scripts/himmel-update.sh stub logging its argv, exiting <exit-code>.
-# Args are recorded ONE PER LINE (not a "$*"-joined string) so an exact-args
-# assertion can't be fooled by word-splitting/quoting: each received arg is
-# its own line in update-args.log, with a leading "argc:" line so a call with
-# zero args is still distinguishable from the file simply not existing.
 build_fixture() {
   local _d="$1" _rc="${2:-0}"
   mkdir -p "$_d/scripts"
@@ -100,7 +79,6 @@ STUB
   chmod +x "$_d/scripts/himmel-update.sh"
 }
 
-# ── Case A: --dry-run -> prints the plan, executes nothing ─────────────────
 stubA="$work/caseA"; mkdir -p "$stubA"
 cA=$(build_path "$stubA" bash git jq python3 npm -- )
 hA="$work/hA"; mkdir -p "$hA"
@@ -118,7 +96,6 @@ grepq "$out" -E 'derived:.*bash .*himmel-update\.sh$' \
   && fail "caseA: --dry-run must NOT execute himmel-update.sh (got: $(cat "$fixtureA/update-calls.log"))"
 echo "ok: caseA --dry-run -> derived plan printed, nothing executed"
 
-# ── Case B: no --dry-run -> the derived command IS invoked, no confirm ─────
 stubB="$work/caseB"; mkdir -p "$stubB"
 cB=$(build_path "$stubB" bash git jq python3 npm -- )
 hB="$work/hB"; mkdir -p "$hB"
@@ -134,20 +111,11 @@ grepq "$out" 'Proceed?' \
   && fail "caseB: update must NOT show a confirm prompt (got: $out)"
 [ -f "$fixtureB/update-calls.log" ] \
   || fail "caseB: expected himmel-update.sh to be invoked (out: $out)"
-# Exact-args check: deriveUpdateCommand (bin.js) derives ONLY ['bash', script]
-# (no extra argv), so the stub must have received zero args (argc:0, no
-# further lines). A future regression that starts passing e.g. --yes or
-# --items would flip this from "argc:0" to a non-empty argc, catching drift
-# between bin.js's deriveUpdateCommand and this test's expectation.
 args_logged=$(cat "$fixtureB/update-args.log")
 [ "$args_logged" = "argc:0" ] \
   || fail "caseB: expected himmel-update.sh invoked with exactly zero args (got: '$args_logged')"
 echo "ok: caseB no --dry-run -> himmel-update.sh invoked verbatim with exact (zero) args, no confirm prompt"
 
-# ── Case C: a failing update propagates its EXACT exit code ────────────────
-# A non-standard code (42, not 1) proves himmelctl forwards the real rc
-# rather than collapsing any failure to a generic 1: 1 alone wouldn't catch
-# a wrapper that just does `return cmd_failed ? 1 : 0`.
 stubC="$work/caseC"; mkdir -p "$stubC"
 cC=$(build_path "$stubC" bash git jq python3 npm -- )
 hC="$work/hC"; mkdir -p "$hC"
@@ -163,7 +131,6 @@ set -e
   || fail "caseC: expected himmel-update.sh to still be invoked (out: $out)"
 echo "ok: caseC failing update -> exact non-standard rc (42) propagates through himmelctl"
 
-# ── Case D: option whitelist rejects options update doesn't take ───────────
 stubD="$work/caseD"; mkdir -p "$stubD"
 cD=$(build_path "$stubD" bash git jq python3 npm -- )
 hD="$work/hD"; mkdir -p "$hD"
@@ -181,8 +148,6 @@ grepq "$out" -- '--items is not valid' \
   && fail "caseD: --items rejection must NOT invoke himmel-update.sh (got: $(cat "$fixtureD/update-args.log"))"
 echo "ok: caseD update rejects options outside its whitelist (--items), stub never invoked"
 
-# ── Case F: resolveBash falls through to bare 'bash' ─
-# No HIMMELCTL_BASH: that seam would short-circuit the resolution under test.
 stubF="$work/caseF"; mkdir -p "$stubF"
 cF=$(build_path "$stubF" bash git jq python3 npm -- )
 hF="$work/hF"; mkdir -p "$hF"
@@ -201,19 +166,10 @@ grepq "$derived_lineF" -E 'derived: bash .*himmel-update\.sh$' \
   && fail "caseF: --dry-run must NOT execute himmel-update.sh (got: $(cat "$fixtureF/update-calls.log"))"
 echo "ok: caseF resolveBash -> bare 'bash' fallback"
 
-# ── Case G: a launcher write failure does not mask a ──
-# ── successful update, rc stays 0 with a LOUD warning. ──────────────────────
-# The PATH launcher is a best-effort rider on `update`: when the update engine
-# (himmel-update.sh) succeeds but applyHimmelctlPathShim() refuses/fails (here:
-# an unmarked third-party himmelctl.js collision at the loader dest), cmdUpdate
-# must NOT return non-zero (that false-fails exit-code automation that keys off
-# rc 0/!=0), but WARN loudly so the operator sees the launcher is missing.
-# Pre-r4 this returned rc 1.
 stubG="$work/caseG"; mkdir -p "$stubG"
 cG=$(build_path "$stubG" bash git jq python3 npm -- )
 hG="$work/hG"; mkdir -p "$hG"
 fixtureG="$work/caseG-fixture"; build_fixture "$fixtureG" 0
-# Pre-existing UNMARKED file at the loader dest -> writeMarkedLauncher refuses.
 printf 'third-party\n' > "$work/isolated-bin/himmelctl.js"
 set +e
 out=$(PATH="$cG" HOME="$hG" USERPROFILE="$(winpath "$hG")" HIMMELCTL_CACHE_DIR="$(winpath "$hG.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hG.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 HIMMELCTL_BASH=bash \

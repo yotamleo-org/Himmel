@@ -88,7 +88,6 @@ test("a line that is not /config is not consumed", () => {
   expect(calls).toEqual([]);
 });
 
-// End to end: the real helper and config-audit.sh in a fixture HOME and a fixture .env.
 const REPO = join(import.meta.dir, "..", "..");
 const T = mkdtempSync(join(tmpdir(), "config-restore-route-"));
 afterAll(() => rmSync(T, { recursive: true, force: true }));
@@ -129,7 +128,6 @@ test("e2e: a wrong code restores nothing, the right code restores config.json, w
     expect(replies[0]).toContain("reason=wrong-code");
     expect(existsSync(cfg)).toBe(false);
 
-    // A wrong try spends its time step (the approval_broker rule): the right code is the next step's.
     process.env.CONFIG_RESTORE_NOW = String(T0 + 60);
     gate(dm(`/config restore ${bid} ${codeAt(T0 + 60)}`));
     await until(2);

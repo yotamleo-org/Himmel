@@ -103,31 +103,15 @@
 # asserting PASS on the real, now-fixed scripts/himmelctl/test/ directory.
 set -uo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline (same helper every sibling suite in this directory defines,
-# `<producer> | grep -q` under `set -o pipefail` inverts on a
-# large match, since grep -q exits on first match and the producer takes
-# SIGPIPE writing the remainder, which the pipeline then reports as failed.
-# A guard whose own matcher can invert under load is exactly the false-green
-# class this ticket exists to kill, so this file uses the here-string form
-# throughout instead of `printf ... | grep -q ...`.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 REAL_TEST_DIR="$REPO_ROOT/scripts/himmelctl/test"
 
-# This guard is itself a consumer of the shared winpath() now (check_real_canary
-# below needs it to build a Windows-shaped USERPROFILE for its sandbox) -- sourced
-# here rather than hand-rolled again, which would recreate the exact 34-copies
-# duplication item 1 of this ticket exists to kill. Self-excluded by name from
-# check_sources_helper()/check_no_local_winpath() (this is the guard, not a
-# suite under test), so sourcing it here does not trip its own checks.
 # shellcheck source=_hermetic-home.sh
 # shellcheck disable=SC1091
 . "$REAL_TEST_DIR/_hermetic-home.sh"
 
-# _sha256 <path>: detected ONCE (not per call): sha256sum on Linux/Git-Bash,
-# `shasum -a 256` on stock macOS, which ships no sha256sum at all (codex-3).
 if command -v sha256sum >/dev/null 2>&1; then
   _sha256() { sha256sum "$1" | awk '{print $1}'; }
 elif command -v shasum >/dev/null 2>&1; then
@@ -137,12 +121,6 @@ else
   exit 1
 fi
 
-# canary_snapshot <path1> <path2> <path3>: prints one sha256-or-ABSENT token
-# per path, one per line. ABSENT is a real, distinct state (never conflated
-# with any hash) so a suite that CREATES one of these files on a clean
-# machine (the "file didn't exist, guard has nothing to diff" trap Chief
-# Ruling 38 flagged) is still caught: absent->present is a mismatch, exactly
-# like present->changed.
 canary_snapshot() {
   local p
   for p in "$@"; do
@@ -150,11 +128,6 @@ canary_snapshot() {
   done
 }
 
-# canary_run <path1> <path2> <path3> -- <cmd...>: snapshots the three paths,
-# runs <cmd...>, snapshots again, and reports PASS (rc 0, nothing printed) or
-# FAIL (rc 1, one "DRIFT <path>: <before> -> <after>" line per changed path).
-# Idiom-agnostic by construction: it does not inspect the command's source at
-# all, only whether the three real targets moved.
 canary_run() {
   local p1="$1" p2="$2" p3="$3"; shift 3
   [ "$1" = "--" ] && shift
@@ -180,21 +153,6 @@ canary_run() {
   [ "$drift" -eq 0 ] && [ "$rc" -eq 0 ]
 }
 
-# real_home_dir: the operator's REAL home as a node child would resolve it.
-#
-# `os.homedir` can read USERPROFILE; $HOME is a
-# git-bash convenience that can legitimately point elsewhere (git-bash honours
-# an inherited HOME before falling back to USERPROFILE). check_real_canary()'s
-# operator-file tripwire must therefore watch the USERPROFILE-derived home,
-# not $HOME: under the very divergence this ticket exists to catch, a $HOME-
-# derived tripwire watches files nothing writes and reports clean through an
-# actual escape into the operator's profile -- the same false-green shape as
-# the sandbox-watch defect, one level up in the detector itself.
-#
-# Falls back to $HOME when USERPROFILE is unset (the normal posix case) or
-# when cygpath cannot translate it. Deliberately does NOT reuse winpath():
-# this is the OPPOSITE direction (windows -> posix), because the paths it
-# builds are consumed by bash's own `sha256sum`/`[ -f ]`, not by a node child.
 real_home_dir() {
   local up="${USERPROFILE-}"
   if [ -n "$up" ]; then
@@ -212,96 +170,12 @@ real_home_dir() {
   printf '%s\n' "$HOME"
 }
 
-# check_real_canary <dir>: actually RUNS every *.sh in <dir> (except this
-# guard and the shared helper) and asserts none of them write outside a
-# THROWAWAY SANDBOX, seeded with a faithful COPY of the three real
-# operator-home files' current content (never their live paths).
-#
-# Two review findings (codex-1, codex-2) killed the earlier live-file design:
-#
-#   codex-1 (CRITICAL): watching the REAL files and hashing them means a
-#   leaky suite's write already landed before the drift is even reported --
-#   the canary would have correctly detected the exact incident this ticket
-#   exists to prevent, one step too late to prevent it. A guard that reports
-#   "your real file is already gone" is not a guard.
-#
-#   codex-2 (IMPORTANT, rated above codex-1): deriving the watched paths from
-#   $HOME (`"$HOME/.himmel/config.json"` etc.) is Ruling 38's own root cause
-#   one level up -- os.homedir() can follow USERPROFILE, not HOME, so
-#   watching HOME-derived paths misses exactly the divergent-HOME-vs-
-#   USERPROFILE condition this whole ticket exists to catch, and would report
-#   a false-green while a real leak landed via USERPROFILE instead.
-#
-# The fix here is the sandbox check_real_canary builds and points BOTH HOME
-# and USERPROFILE (and, for belt-and-braces, HIMMELCTL_CACHE_DIR /
-# HIMMEL_LUNA_CONFIG_PATH) at, in its OWN ambient environment, before running
-# each suite: `HOME=$sandbox USERPROFILE=$(winpath $sandbox) ... bash "$f"`.
-# Every case in this directory already overrides these four per-invocation
-# (that is what check_dir()/check_sources_helper() verify), so this sandbox
-# setting is INERT for a properly-isolated suite -- its own per-case override
-# always wins. It only matters for the class no static check can enumerate:
-# a code path that spawns node WITHOUT any override of its own, inheriting
-# from the ambient environment instead (exactly how the original incident's
-# closed-stdin writeCache() path reached the real home). With this sandbox in
-# place, THAT class now falls through to the sandbox, not the operator's real
-# home -- eliminating the risk codex-1 flagged rather than adding a
-# backup/restore step that still has a window where the real file is wrong.
-# This also directly resolves codex-2: HOME and USERPROFILE are the SAME
-# sandbox dir here, so it no longer matters which one a leaky path reads --
-# both resolve to the identical watched location.
-#
-# The real operator files are only ever READ -- once to seed the sandbox
-# faithfully (so a suite that behaves differently depending on whether
-# config.json/state.json already exist, or what shape they're in, still sees
-# realistic content), and repeatedly (below) as a
-# read-only tripwire -- never written, and the sandbox is deleted after.
-#
-# the sandbox is the EXECUTION environment
-# (every suite still runs pointed at it, per codex-1/codex-2 above), but it
-# is blind to a suite that ignores its env overrides entirely -- one that
-# explicitly resets USERPROFILE back to the real profile, or hardcodes an
-# absolute operator-home path instead of using the seams this guard checks.
-# Such a suite mutates the REAL files while the sandbox trio reports no
-# drift at all: a fail-open in the layer the chief designated the actual
-# gate. This is NOT a return to the pre-codex-1 live-file design: the
-# sandbox stays the execution environment and the primary defense; hashing
-# the three real paths before/after each suite is a read-only ADDITION, a
-# tripwire that only ever notices a write that already happened via some
-# OTHER path, never a mechanism that could itself cause or prevent one. It
-# never writes to them, so it carries none of the destructive risk an earlier fix
-# objected to (running suites' state changes directly against the live
-# files) -- it only reads and hashes, exactly like the once-off seed copy
-# already did.
-#
-# Deliberately ignores each suite's own exit code for PASS/FAIL purposes: a
-# suite's PASS/FAIL is scripts/ci/run-shell-tests.sh's job, not this
-# function's. Conflating "the suite failed for an unrelated reason" with
-# "the suite wrote outside its sandbox" would make this check noisy in a way
-# that has nothing to do with hermeticity. That reasoning is sound as far as
-# it goes, but it does NOT license discarding the exit code entirely: a
-# suite that dies before it reaches the code that would write (a missing
-# dependency, a winpath() FATAL, any early crash) writes nothing, moves
-# nothing, and therefore reads as behaviourally clean: a VACUOUS pass, not
-# evidence of hermeticity. This function still never fails the canary over a
-# crashed suite (that stays run-shell-tests.sh's job), but it DOES capture
-# each suite's rc, counts how many exited non-zero, and names them in a
-# REAL-CANARY VACUITY line so a pass over a corpus where most suites crashed
-# cannot present as a clean bill of health. a PARTIAL
-# crash rate stays a warning-only VACUITY line (rc unaffected) -- but if
-# EVERY suite in the corpus crashed, this run produced ZERO hermeticity
-# evidence, and rc was previously only ever set by a DRIFT, so an
-# all-crashed run would still return SUCCESS having certified nothing. This
-# guard was designated "the actual gate"; a gate that reports clean while
-# holding no evidence at all is a fail-open, not a lesser case of the
-# warning above. When crashed == total (and total > 0), this function now
-# returns non-zero instead.
 check_real_canary() {
   local dir="$1"
   local sandbox
   sandbox=$(mktemp -d "${TMPDIR:-/tmp}/hermeticity-real-canary.XXXXXX") || return 1
   mkdir -p "$sandbox/.himmel" "$sandbox/.claude/himmel"
   local real_home; real_home="$(real_home_dir)"
-  # Seed from the REAL current content -- read-only, never written back.
   [ -f "$real_home/.himmel/config.json" ] && cp "$real_home/.himmel/config.json" "$sandbox/.himmel/config.json"
   [ -f "$real_home/.claude/himmel/state.json" ] && cp "$real_home/.claude/himmel/state.json" "$sandbox/.claude/himmel/state.json"
   [ -f "$real_home/.claude/himmel/install-profile.json" ] && cp "$real_home/.claude/himmel/install-profile.json" "$sandbox/.claude/himmel/install-profile.json"
@@ -309,22 +183,6 @@ check_real_canary() {
   local p1="$sandbox/.himmel/config.json"
   local p2="$sandbox/.claude/himmel/state.json"
   local p3="$sandbox/.claude/himmel/install-profile.json"
-  # the REAL paths, watched read-only as a tripwire
-  # alongside the sandbox trio above -- see the function header for why this
-  # is additive, not a reversion to the pre-codex-1 live-file design.
-  # resolved via real_home_dir, NOT $HOME. Deriving
-  # them from $HOME reproduced defect #4 one level up, inside the detector:
-  # a node child writes wherever USERPROFILE points, so under a guard shell
-  # where the two diverge the tripwire watched paths nothing writes and
-  # reported clean through an actual escape.
-  # The SEED just above (not only these r1..r3
-  # tripwire paths) also resolves through real_home_dir. Fixing
-  # only the tripwire and missed the seed, which still read from $HOME: under
-  # the identical HOME/USERPROFILE divergence, the seed copied from a path
-  # nothing writes, so the sandbox got seeded empty or from unrelated
-  # content and the canary stopped exercising any content-dependent leak
-  # path -- the same $HOME-vs-USERPROFILE mistake, in the same function,
-  # missed once already because an earlier fix only looked at the tripwire.
   local r1="$real_home/.himmel/config.json"
   local r2="$real_home/.claude/himmel/state.json"
   local r3="$real_home/.claude/himmel/install-profile.json"
@@ -360,13 +218,6 @@ check_real_canary() {
   done
   if [ "$crashed" -gt 0 ]; then
     echo "REAL-CANARY VACUITY: $crashed/$total suite(s) exited non-zero inside the sandbox and never reached whatever code would have written -- a suite that crashes early yields NO hermeticity evidence for the code it never ran, the same 'stayed clean' shape as a suite that genuinely never writes. Not counted as a failure here (suite PASS/FAIL is run-shell-tests.sh's job), but a canary PASS over this corpus does not vouch for these: ${crashed_names[*]}"
-    # a partial crash rate stays a warning (this canary
-    # does not exist to police unrelated suite failures), but if EVERY suite
-    # crashed, this run produced ZERO hermeticity evidence -- rc was only
-    # ever set by a DRIFT, so an all-crashed corpus would return 0 (SUCCESS)
-    # having certified nothing. That is a fail-open, the exact "a zero isn't
-    # evidence without a positive control" trap this whole ticket is about.
-    # Refuse to certify instead.
     if [ "$total" -gt 0 ] && [ "$crashed" -eq "$total" ]; then
       echo "REAL-CANARY NO EVIDENCE: all $total/$total suite(s) crashed before writing anything -- refusing to report PASS over zero evidence"
       rc=1
@@ -376,48 +227,6 @@ check_real_canary() {
   return "$rc"
 }
 
-# check_sources_helper <dir>: every *.sh in <dir> that establishes a fake
-# HOME (a signal a suite means to isolate a node child) must source
-# _hermetic-home.sh. STATED PLAINLY: _hermetic-home.sh does NOT itself set
-# USERPROFILE or close os.homedir() at the source -- it defines exactly one
-# thing, the shared winpath() function (see its own header). What sourcing it
-# actually buys a suite is winpath()'s FAIL-LOUD behaviour: a missing source
-# line means winpath is undefined and the suite dies on first use ("command
-# not found") instead of a stray hand-rolled copy silently resolving to ""
-# (the "set but empty" leak shape check_dir()'s own comment above documents).
-# Every suite still has to set USERPROFILE itself, per invocation, using
-# winpath -- that requirement is check_dir()'s job (the has_home/
-# has_userprofile check above), not this function's. This replaces trying to
-# pattern-match every invocation idiom (bin.js subprocess, require())
-# with checking for the ONE line that, once present, gives all of them the
-# same fail-loud winpath().
-#
-# codex-4 (IMPORTANT): the original pattern matched only the literal `HOME="`
-# text -- a THIRD repetition of presence-of-a-narrow-pattern read as
-# coverage, after presence-of-assignment (check_dir()) and presence-of-a-
-# source-line (this same function, before item 1's fix). Widened to also
-# catch `HOME=$x` (unquoted), `HOME='...'` (single-quoted), `env HOME=...`,
-# and `export HOME=...` -- every assignment SHAPE this codebase's suites
-# actually use or plausibly could.
-#
-# STATED PLAINLY, per codex-4: even widened, this is still a TEXT-PRESENCE
-# check, not a runtime check, and it CANNOT see a suite that spawns a node
-# child with NO home override of any kind -- nothing to grep for when there
-# is nothing there. That class is invisible to this function BY
-# CONSTRUCTION, not by an enumeration gap this file's authors could close
-# with a cleverer regex. It is exactly the class check_real_canary()'s
-# sandboxed ambient environment exists to catch instead: unconditionally, by
-# running the suite for real, not by pattern-matching its source text. Do not
-# read a widened pattern here as completeness -- this function localises
-# faults for the idioms it recognises; the canary is the actual gate.
-#
-# the old second grep (`grep -q '_hermetic-home\.sh'`) is
-# a bare substring search over the WHOLE FILE -- a suite that fakes HOME and
-# merely MENTIONS the helper (an explanatory comment, a heredoc, an error
-# string) passes without ever sourcing it. Not adversarial: writing "# see
-# _hermetic-home.sh" while forgetting the actual `.`/`source` line is exactly
-# how this happens. Fixed to match an actual source STATEMENT -- `.` or
-# `source` at the start of a line (whitespace-led) -- not a mention anywhere.
 check_sources_helper() {
   local dir="$1"
   local f base missing=()
@@ -437,14 +246,6 @@ check_sources_helper() {
   return 0
 }
 
-# check_no_local_winpath <dir>: every *.sh in <dir> (except this guard and
-# the shared helper) must NOT define its own winpath() function any more. A
-# surviving local copy means the item-1 consolidation (34
-# hand-copied definitions -> one, in _hermetic-home.sh) did not fully hold.
-# This is the STRICT positive proof of that, distinct from check_dir()'s
-# permissive text-presence check below (which accepts either a source line or
-# a local definition, since it also has to judge synthetic fixtures written
-# in the old style).
 check_no_local_winpath() {
   local dir="$1"
   local f base offenders=()
@@ -452,12 +253,6 @@ check_no_local_winpath() {
     [ -f "$f" ] || continue
     base="$(basename "$f")"
     [ "$base" = "_hermetic-home.sh" ] && continue
-    # Excluded BY NAME, deliberately, not by directory-scan coincidence: this
-    # guard's own case-b fixture (above) embeds a literal
-    # `winpath() { printf '%s' "$1"; }` line inside a heredoc as SYNTHETIC
-    # TEST DATA (the old-style shape check_dir() must still tolerate) -- it
-    # is prose, never a real local definition this suite's own directory
-    # relies on, so it must never be mistaken for the 34th genuine copy.
     [ "$base" = "test-suite-hermeticity.sh" ] && continue
     if grep -qE '^winpath[[:space:]]*\(\)' "$f"; then
       offenders+=("$base")
@@ -470,11 +265,6 @@ check_no_local_winpath() {
   return 0
 }
 
-# check_dir <dir>: scans <dir>/*.sh, prints one "MISSING <vars> in
-# <path>:<line>: <snippet>" line per violating invocation block, and exits
-# 1 if any were found (0 otherwise). This is the actual guard: run it
-# standalone (`test-suite-hermeticity.sh [dir]`, default = this script's own
-# directory) to compare a RED tree against a GREEN one with the SAME code.
 check_dir() {
   local dir="$1"
   python3 - "$dir" << 'PYEOF'
@@ -599,25 +389,18 @@ if offenders:
 PYEOF
 }
 
-# When invoked directly with an explicit directory argument, just run the
-# check and propagate its exit code -- this is the RED/GREEN comparison
-# entry point (`test-suite-hermeticity.sh /path/to/pre-fix/copy`).
 if [ "${1-}" != "" ]; then
   check_dir "$1"
   exit $?
 fi
 
-# ── Suite mode: no argument -- exercise the checker itself, then assert it ──
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# case h below actually spawns node (to prove check_real_canary()'s sandbox
-# catches a real os.homedir() write), same as every sibling suite here.
 command -v node >/dev/null 2>&1 || fail "node required"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/suite-hermeticity-selftest.XXXXXX") || fail "mktemp -d failed"
 trap 'rm -rf "$work"' EXIT
 
-# ── case a (POSITIVE CONTROL): a deliberately non-isolated fixture must FAIL ─
 mkdir -p "$work/bad"
 cat > "$work/bad/test-fake-noniso.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -637,13 +420,6 @@ grepq "$badOut" 'MISSING HIMMELCTL_CACHE_DIR+HIMMEL_LUNA_CONFIG_PATH' \
   || fail "case a: expected fixture to be flagged for BOTH missing vars: $badOut"
 echo "ok: case a — positive control: a non-isolated bin.js invocation IS flagged"
 
-# ── case a2 (POSITIVE CONTROL, codex-panel finding 1): a bin.js invocation
-# that fakes HOME and sets BOTH HIMMELCTL_* vars, but omits USERPROFILE --
-# the keystone seam os.homedir() can follow -- must still be
-# FAIL. Sources the shared helper (so this isn't also flagged as
-# WINPATH-UNDEFINED, which would confound the assertion below): the point is
-# specifically that the two pinned seams being covered is NOT sufficient by
-# itself once a suite is faking HOME.
 mkdir -p "$work/nouserprofile"
 cat > "$work/nouserprofile/test-fake-nouserprofile.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -666,7 +442,6 @@ grepq "$noupOut" -F 'MISSING USERPROFILE' \
   || fail "case a2: expected a MISSING USERPROFILE finding (got: $noupOut)"
 echo "ok: case a2 — positive control: a HOME-faking bin.js invocation missing USERPROFILE IS flagged even with both HIMMELCTL_* vars set -- USERPROFILE is the keystone seam"
 
-# ── case b (negative control): a properly isolated fixture must PASS ────────
 mkdir -p "$work/good"
 cat > "$work/good/test-fake-iso.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -686,10 +461,6 @@ set -e
   || fail "case b: a properly isolated fixture must PASS (got rc=$goodRc): $goodOut"
 echo "ok: case b — negative control: a fully-isolated bin.js invocation is NOT flagged"
 
-# ── case b2 (negative control, the CURRENT real-world shape): a suite that
-# gets winpath by SOURCING _hermetic-home.sh (no local copy of its own) must
-# also PASS check_dir() -- this is what every real suite looks like after the
-# 1 consolidation.
 mkdir -p "$work/good2"
 cat > "$work/good2/test-fake-iso-sourced.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -708,7 +479,6 @@ set -e
   || fail "case b2: a suite sourcing _hermetic-home.sh (no local winpath()) must PASS check_dir() (got rc=$good2Rc): $good2Out"
 echo "ok: case b2 — negative control: sourcing the shared helper (no local winpath()) satisfies check_dir(), the post-consolidation shape"
 
-# ── case c: a directory with no bin.js invocations at all trivially passes ──
 mkdir -p "$work/empty"
 cat > "$work/empty/test-fake-noinvoke.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -724,10 +494,6 @@ set -e
   || fail "case c: a suite that never spawns bin.js must not be flagged (got rc=$emptyRc): $emptyOut"
 echo "ok: case c — a bare \$wizard reference (existence check) is not mistaken for an invocation"
 
-# ── case c2 (POSITIVE CONTROL): $(winpath ...) used but neither sourced nor
-# locally defined must FAIL, even though the assignment TEXT looks complete --
-# the exact test-wizard-preflight.sh shape (Chief Ruling 38: presence-of-text
-# is not proof of a non-empty runtime value).
 mkdir -p "$work/nowinpath"
 cat > "$work/nowinpath/test-fake-nowinpath.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -748,7 +514,6 @@ grepq "$nowpOut" 'WINPATH-UNDEFINED' \
   || fail "case c2: expected a WINPATH-UNDEFINED finding (got: $nowpOut)"
 echo "ok: case c2 — positive control: \$(winpath ...) with no defined/sourced winpath() is flagged even though both vars are textually present"
 
-# ── case d (the acceptance criterion): the REAL, fixed tree must PASS ───────
 set +e
 realOut=$(check_dir "$REAL_TEST_DIR" 2>&1); realRc=$?
 set -e
@@ -757,21 +522,10 @@ set -e
 $realOut"
 echo "ok: case d — every scripts/himmelctl/test/*.sh bin.js invocation sets both HIMMELCTL_CACHE_DIR and HIMMEL_LUNA_CONFIG_PATH"
 
-# ── case e (POSITIVE CONTROL, the canary): it must catch a write check_dir()
-# is blind to. Simulates the actual incident shape -- a script
-# that writes the "real" file directly (no bin.js, no HOME=, nothing
-# check_dir()'s idiom-matcher could ever see) -- against SYNTHETIC stand-in
-# paths (never the operator's real files) so the canary logic itself is
-# proven without any risk. check_real_canary() below reuses this exact same
-# mechanism against the three REAL files, so this positive control also
-# stands as its proof that the mechanism can fire.
 fakeReal="$work/canary-real"; mkdir -p "$fakeReal"
 p1="$fakeReal/config.json" p2="$fakeReal/state.json" p3="$fakeReal/install-profile.json"
 echo '{"seed":true}' > "$p1"
 echo '{"seed":true}' > "$p2"
-# p3 starts ABSENT -- proves absent->present is caught too (Chief Ruling
-# 38 refinement (b): a suite CREATING one of these files on a clean machine
-# is the same bug as one that overwrites an existing one).
 leaky_suite() { echo '{"leaked":"fixture-answer-set"}' > "$p3"; }
 set +e
 canaryOut=$(canary_run "$p1" "$p2" "$p3" -- leaky_suite 2>&1); canaryRc=$?
@@ -784,7 +538,6 @@ grepq "$canaryOut" -F "DRIFT $p1" \
   && fail "case e: p1 was never touched by leaky_suite -- must not be reported as drifted (got: $canaryOut)"
 echo "ok: case e — positive control: the canary catches a write check_dir()'s idiom-matcher cannot see, including absent->present"
 
-# ── case f (negative control): the canary stays silent when nothing moves ──
 clean_suite() { :; }
 set +e
 canaryCleanOut=$(canary_run "$p1" "$p2" "$p3" -- clean_suite 2>&1); canaryCleanRc=$?
@@ -793,7 +546,6 @@ set -e
   || fail "case f: the canary must PASS when nothing changed (got rc=$canaryCleanRc): $canaryCleanOut"
 echo "ok: case f — negative control: the canary is silent when the three targets don't move"
 
-# ── case g: every suite that fakes a HOME must source _hermetic-home.sh ────
 mkdir -p "$work/nosrc"
 cat > "$work/nosrc/test-fake-nosource.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -811,10 +563,6 @@ set -e
   || fail "case g: a suite faking HOME without sourcing the helper must FAIL (got rc=0): $nosrcOut"
 echo "ok: case g — a suite that fakes HOME without sourcing _hermetic-home.sh is flagged"
 
-# ── case g2 (POSITIVE CONTROL): a suite that STILL defines its own winpath()
-# must be flagged by check_no_local_winpath(), even though it also sources
-# the helper -- a leftover local copy is exactly the "consolidation didn't
-# fully hold" shape item 1 of Chief Ruling 38 exists to prevent.
 mkdir -p "$work/dupwinpath"
 cat > "$work/dupwinpath/test-fake-dupwinpath.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -833,13 +581,6 @@ grepq "$dupOut" -F 'test-fake-dupwinpath.sh' \
   || fail "case g2: expected the offending file named: $dupOut"
 echo "ok: case g2 — positive control: a suite that still defines its own winpath() (consolidation incomplete) is flagged"
 
-# ── case g3 (POSITIVE CONTROL): a suite that fakes HOME
-# and only MENTIONS _hermetic-home.sh -- in a comment, never in an actual
-# source statement -- must still FAIL. The old check was a bare substring
-# search over the whole file, so a comment like "# see _hermetic-home.sh"
-# satisfied it without ever sourcing anything. This is the control that
-# proves the anchored `.`/`source`-line match actually replaced that, rather
-# than just moving the same text-presence trap somewhere else.
 mkdir -p "$work/mentiononly"
 cat > "$work/mentiononly/test-fake-mention-only.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -858,27 +599,6 @@ grepq "$mentionOut" -F 'test-fake-mention-only.sh' \
   || fail "case g3: expected the offending file named: $mentionOut"
 echo "ok: case g3 — positive control: a suite that fakes HOME and only MENTIONS the helper in a comment (never sources it) is flagged"
 
-# ── case h (POSITIVE CONTROL, codex-2): check_real_canary() must still fire
-# when HOME and USERPROFILE DIVERGE -- the exact condition Chief Ruling 38's
-# whole premise rests on (os.homedir() can follow USERPROFILE, not HOME).
-# This fixture sets HOME to a throwaway dir but deliberately leaves
-# USERPROFILE UNSET, inheriting whatever check_real_canary()'s own ambient
-# environment provides for that seam -- which, after codex-1/codex-2's
-# redesign, is the SANDBOX check_real_canary() builds, never the operator's
-# real profile. The fixture's node child writes cacheDir()'s target directly
-# via os.homedir(), simulating exactly the code path the original incident
-# took (a seam that resolves via os.homedir() rather than an explicit
-# override). Runs entirely against a throwaway directory; check_real_canary()
-# only ever touches its own sandbox, never the real operator files.
-#
-# codex-panel finding 2: check_real_canary() discarded every suite's rc, so a
-# suite that crashed before writing anything read as behaviourally clean --
-# a vacuous pass. This directory also carries test-fake-crashes.sh, which
-# exits 1 before touching anything, to prove the fix: the canary must still
-# name it in a REAL-CANARY VACUITY line (not silently count it as evidence)
-# while still failing overall for the unrelated reason (the leaky sibling's
-# DRIFT) -- proving the vacuity report doesn't get swallowed by, or swallow,
-# the real DRIFT finding.
 mkdir -p "$work/divergent"
 cat > "$work/divergent/test-fake-divergent.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -913,12 +633,6 @@ grepq "$divergentOut" -F 'test-fake-crashes.sh' \
   || fail "case h: expected the crashed suite named in the vacuity line: $divergentOut"
 echo "ok: case h — positive control: check_real_canary()'s sandbox still fires when HOME and USERPROFILE diverge (the exact os.homedir()-follows-USERPROFILE condition this ticket exists to catch), the real operator files were never WRITTEN to prove it (watched read-only as a tripwire, per round 5, but this fixture never touches them), and a sibling suite that crashed before writing anything is called out by name as vacuous evidence rather than silently read as clean"
 
-# ── case h2 (POSITIVE CONTROL): when EVERY suite in the
-# corpus crashes -- zero hermeticity evidence produced -- check_real_canary()
-# must FAIL rather than return the previous rc=0 (rc was only ever set by a
-# DRIFT, so an all-crashed run used to report clean having certified
-# nothing). Two crashing fixtures, no leaky one, so the ONLY thing that could
-# make this fail is the new no-evidence refusal, not a DRIFT.
 mkdir -p "$work/allcrash"
 cat > "$work/allcrash/test-fake-crash-a.sh" << 'EOF'
 #!/usr/bin/env bash
@@ -937,21 +651,6 @@ grepq "$allcrashOut" -iF 'no evidence' \
   || fail "case h2: expected a NO-EVIDENCE / refuse-to-certify line (got: $allcrashOut)"
 echo "ok: case h2 — positive control: check_real_canary() refuses to certify PASS when every suite in the corpus crashed and produced zero hermeticity evidence"
 
-# ── case h3 (POSITIVE CONTROL): real_home_dir must
-# follow USERPROFILE, not $HOME, when they diverge -- the exact defect this
-# round found in check_real_canary()'s operator-file tripwire (it used to
-# derive its watched paths from $HOME directly). This is the control that
-# would have caught it: under HOME/USERPROFILE divergence, a $HOME-derived
-# tripwire watches paths nothing ever writes and reports clean through a real
-# escape. Both directions are asserted (divergence follows USERPROFILE; an
-# unset USERPROFILE falls back to $HOME) in their own command-substitution
-# subshells, so neither override ever leaks into the rest of this file.
-#
-# real_home_dir()'s cygpath branch only runs on MINGW/MSYS/Cygwin -- gated the
-# same honest-skip way case i already is (and for the same reason: case i's
-# own round-5 regression was an unconditional assertion here failing this
-# suite on this repo's own Linux CI, where there is no cygpath branch to prove
-# anything about).
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     h3fakeHome=$(mktemp -d "${TMPDIR:-/tmp}/h3-fakehome.XXXXXX") || fail "case h3: mktemp -d failed (fakeHome)"
@@ -980,33 +679,10 @@ case "$(uname -s)" in
     ;;
 esac
 
-# ── case i (POSITIVE CONTROL -- the one exception to
-# the "only this guard file" fence, and only for this control): winpath()
-# itself (sourced from _hermetic-home.sh at the top of THIS file, line
-# ~125, for this guard's own use) used to fall back to the untranslated
-# MSYS path whenever `cygpath -m` failed -- non-empty, so the empty-output
-# check downstream passed it through, defeating winpath()'s entire stated
-# fail-loud contract. Shadow `cygpath` with a failing function INSIDE A
-# COMMAND-SUBSTITUTION SUBSHELL so the override can never leak into any
-# other case in this file, then call the REAL winpath() (not a fixture
-# copy) and assert it dies loud instead of returning the bad path.
-#
-# winpath()'s platform switch is `case "$(uname -s)"` -- on Linux/macOS it
-# takes the `*)` branch, echoes its input unchanged, and exits 0 regardless
-# of the cygpath shadow (cygpath is never even consulted there). The
-# original control asserted `cygpathRc -ne 0` unconditionally, so it failed
-# this whole suite on every non-Windows platform, including this repo's own
-# Linux CI. Gated the same honest-skip way case g(real)(c) already handles
-# a condition that only applies on some runs -- not by weakening the
-# assertion (it is correct on the platform winpath's cygpath branch
-# actually applies to), only by scoping it to run there.
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     set +e
     cygpathOut=$(
-      # Called indirectly: winpath() (sourced from _hermetic-home.sh)
-      # invokes `cygpath` by name, which shellcheck cannot see from this
-      # file alone.
       # shellcheck disable=SC2317,SC2329
       cygpath() { echo "cygpath: simulated failure for the control" >&2; return 1; }
       winpath "/c/Users/testuser" 2>&1
@@ -1025,65 +701,22 @@ case "$(uname -s)" in
     ;;
 esac
 
-# ── case i2 (POSITIVE CONTROL, known residual): this ticket ships
-# one KNOWN fail-open, documented in the guard's own header comment above
-# canary_run() -- winpath()'s `exit 1` does NOT abort the calling suite when
-# winpath is used the way almost every suite here actually uses it: as a
-# `VAR="$(...)"` PREFIX to another command (`USERPROFILE="$(winpath "$h")"
-# ... "$node_bin" "$wizard" ...`), rather than as its own standalone
-# assignment statement. case i above proves the OTHER half -- winpath dies
-# loud (rc != 0) in the STANDALONE shape. This proves the prefix shape is the
-# opposite situation: rc stays 0, the command after the prefix still runs,
-# and the assigned variable comes out empty. The single reason that residual
-# is acceptable to merge is that the FATAL line still reaches stderr even
-# though nothing else does -- the precondition (a failing cygpath) cannot
-# happen QUIETLY. That claim was prose in the PR body; this control proves it.
-#
-# Same fence as case i, for the same reason: winpath()'s cygpath branch only
-# exists on MINGW/MSYS/Cygwin, so an unconditional assertion here would be
-# exactly case i's own round-5 regression (failing this suite on this repo's
-# own Linux CI) repeated for a second control.
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     set +e
     i2Out=$(
-      # `2>&1` on a REDIRECTION AT THE TAIL of a `VAR=$(...) cmd` line binds
-      # only to `cmd`'s own fds, NOT to the nested `$(winpath ...)` inside the
-      # assignment prefix -- verified empirically: a first attempt with the
-      # redirection placed there let winpath's FATAL escape straight to the
-      # real stderr, uncaptured, exactly the vacuous-capture trap this
-      # control exists to avoid. `exec 2>&1` as the FIRST line of this
-      # subshell instead rebinds fd 2 -> fd 1 for the subshell itself, before
-      # anything in it runs, so every nested command substitution's stderr
-      # (winpath's included) inherits the redirected fd and is captured too.
       exec 2>&1
-      # Called indirectly: winpath() (sourced from _hermetic-home.sh) invokes
-      # `cygpath` by name, which shellcheck cannot see from this file alone.
       # shellcheck disable=SC2317,SC2329
       cygpath() { echo "cygpath: simulated failure for the control" >&2; return 1; }
-      # The real-world prefix shape: winpath() feeds a VAR=$(...) prefix to
-      # ANOTHER command, never a standalone assignment. `bash -c` is that
-      # other command here -- a fresh process so it reads i2UP from ITS OWN
-      # environment (via $i2UP), which is the only way to observe what the
-      # prefix actually handed the following command, rather than an
-      # already-expanded shell-variable snapshot from before the assignment.
       i2UP="$(winpath "/c/Users/testuser")" bash -c 'echo CONTINUED; echo "USERPROFILE_VALUE=[$i2UP]"'
     ); i2Rc=$?
     set -e
-    # (1) the mitigation the merge argument rests on: the FATAL line must
-    # actually reach the merged output.
     grepq "$i2Out" -iF 'FATAL' \
       || fail "case i2: expected winpath()'s FATAL to survive the env-prefix shape on stderr (got: $i2Out)"
-    # (2) the swallowed exit 1: the command after the prefix still ran, and
-    # the overall rc stayed 0 -- this is WHY the FATAL line is the only
-    # surviving signal, not a nice-to-have alongside a nonzero rc.
     grepq "$i2Out" -F 'CONTINUED' \
       || fail "case i2: expected the command AFTER the failing prefix assignment to still run, not be aborted by winpath's exit 1 (got: $i2Out)"
     [ "$i2Rc" -eq 0 ] \
       || fail "case i2: expected the overall rc to stay 0 in the env-prefix shape (winpath's exit 1 does not propagate to it) (got rc=$i2Rc): $i2Out"
-    # (3) the falsy-in-JS leak shape itself: the assigned variable came out
-    # EMPTY, not the untranslated path -- this is what makes the residual
-    # reachable at all (cacheDir()/configPath() treat "" the same as unset).
     grepq "$i2Out" -F 'USERPROFILE_VALUE=[]' \
       || fail "case i2: expected the prefix-assigned variable to come out EMPTY (got: $i2Out)"
     echo "ok: case i2 — positive control: in the env-prefix shape (USERPROFILE=\"\$(winpath ...)\" ... cmd, the shape every real suite here uses), a failing winpath() does NOT abort the suite -- rc stays 0 and the following command still runs -- and the assigned variable comes out empty, but the FATAL line still reaches stderr; that surviving FATAL is the loud-failure mitigation the HIMMEL-2366 known residual's merge argument rests on"
@@ -1093,11 +726,6 @@ case "$(uname -s)" in
     ;;
 esac
 
-# case g(real): the three-part real-tree assertion. (a) the source line is
-# present on every suite that fakes a HOME; (b) no suite still defines its
-# own winpath() (the consolidation held); (c) the behavioural canary against
-# the three REAL operator-home files, wrapped around actually running the
-# real suite corpus -- opt-in, see its own comment below for why.
 set +e
 srcOut=$(check_sources_helper "$REAL_TEST_DIR" 2>&1); srcRc=$?
 set -e
@@ -1112,37 +740,12 @@ set -e
   || fail "case g(real)(b): $REAL_TEST_DIR has a suite still defining its own winpath() -- consolidation incomplete: $noLocalOut"
 echo "ok: case g(real)(b) — no scripts/himmelctl/test/*.sh defines its own winpath() any more (the 34-copies-to-one consolidation held)"
 
-# case g(real)(c): OFF BY DEFAULT (opt in via HERMETICITY_REAL_CANARY=1).
-# This file is itself discovered and run by scripts/ci/run-shell-tests.sh
-# alongside its 26 real siblings under scripts/himmelctl/test/ -- if this
-# loop executed unconditionally on every corpus pass, every sibling suite
-# would run TWICE per pass (once as its own top-level entry, once nested in
-# here), and at least one sibling (test-wizard-probes.sh) has been measured
-# at or past the runner's own 600s per-suite cap standalone ("CAP EXCEEDED
-# after 608s, cap 600s", run 1) -- nesting the whole set inside THIS suite's
-# own budget would make this guard the next flake it exists to prevent. So
-# the default corpus pass gets checks (a) and (b) above plus the SYNTHETIC
-# canary proof (case e/f/h), which already proves canary_snapshot/canary_run
-# itself can fire and stay silent, including under HOME/USERPROFILE
-# divergence (case h); the exhaustive sandboxed-real-suite-corpus proof is
-# opt-in, for an operator who wants "does actually running every real suite
-# ever write outside its sandbox" proven directly rather than inferred from
-# clean source text. Purely a CI-cost gate now (check_real_canary() never
-# touches the real files at all, post codex-1/codex-2), not a risk one. This
-# is a genuine coverage gap when skipped, not a hidden one -- the SKIP line
-# below says so out loud, and the final summary line reflects it too rather
-# than letting case g read as a complete pass when it did not run the
-# expensive layer.
 if [ "${HERMETICITY_REAL_CANARY:-0}" = "1" ]; then
   set +e
   realCanaryOut=$(check_real_canary "$REAL_TEST_DIR" 2>&1); realCanaryRc=$?
   set -e
   [ "$realCanaryRc" -eq 0 ] \
     || fail "case g(real)(c): running the real suite corpus wrote outside its sandbox: $realCanaryOut"
-  # Print whatever check_real_canary() itself reported (in particular a
-  # REAL-CANARY VACUITY line) even on a clean rc -- a pass over a corpus
-  # where several real suites crashed before writing anything must not read
-  # as a silent, complete clean bill of health.
   [ -n "$realCanaryOut" ] && echo "$realCanaryOut"
   echo "ok: case g(real)(c) — behavioral canary: every real suite in $REAL_TEST_DIR actually ran (against a sandbox seeded from the three real files, never the live ones), and none wrote outside it (HERMETICITY_REAL_CANARY=1)"
   ran_real_canary=1
@@ -1151,11 +754,6 @@ else
   ran_real_canary=0
 fi
 
-# codex-5: this line used to claim the real tree was "clean across all
-# layers" unconditionally, including runs where case g(real)(c) above was
-# SKIPPED -- on a PR whose headline is that text-which-reads-like-protection
-# is not protection, an overstated success line is not a nit. State which
-# layers actually ran.
 if [ "$ran_real_canary" -eq 1 ]; then
   echo "ok - hermeticity guard fires on a bad fixture, stays silent on a good one (both the old local-winpath() shape and the current sourced-helper shape), the synthetic AND sandboxed-real canaries both catch what the static check can't (including under HOME/USERPROFILE divergence), the winpath consolidation held (no suite defines its own copy any more), and the real suite tree is clean across ALL layers, including the sandboxed real-suite-corpus run (HERMETICITY_REAL_CANARY=1)"
 else

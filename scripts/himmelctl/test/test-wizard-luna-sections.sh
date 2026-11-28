@@ -38,7 +38,7 @@
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 cadence_emit_lib="$repo_root/scripts/himmelctl/lib/cadence-emit.js"
 adopter_profile_lib="$repo_root/scripts/himmelctl/lib/adopter-profile.js"
@@ -52,9 +52,6 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 node_bin=$(command -v node)
 
-# pin bin.js's bash spawns to the bare, PATH-honoring `bash`
-# this suite links into its stub dir (see test-wizard-questions.sh's own
-# comment on this: same reasoning applies verbatim here).
 export HIMMELCTL_BASH=bash
 
 # shellcheck source=lib/hermetic-path.sh
@@ -66,12 +63,6 @@ t=$(mktemp -d "${TMPDIR:-/tmp}/wizard-luna-sections.XXXXXX") || exit 1
 cleanup() { rm -rf "$t"; }
 trap cleanup EXIT
 
-# run from a THROWAWAY directory, never the himmel checkout this
-# suite lives in. `install` resolves a project-scope target to $PWD, so a case
-# answering scope=project from the checkout root aimed the installer at the
-# repo itself -- which bin.js's himmel-clone guard now refuses outright. The cd
-# also closes the older hermeticity hole that same fact created: a non-dry-run
-# project install here spawned adopt.sh against the live checkout.
 lunasec_cwd="$t/suite-cwd"; mkdir -p "$lunasec_cwd"; cd "$lunasec_cwd"
 work="$t"
 cadence_emit_lib_w="$(winpath "$cadence_emit_lib")"
@@ -80,7 +71,6 @@ luna_config_lib_w="$(winpath "$luna_config_lib")"
 
 build_path() {
   local _stub="$1"; shift
-  # a station graphify makes the wizard ask its graph step (askGraphChoices); CI has none, so neither does this PATH
   local _present=(awk) _absent=(graphify) _stage=0 _tt
   for _tt in "$@"; do
     if [ "$_tt" = "--" ]; then _stage=1; continue; fi
@@ -112,34 +102,6 @@ STUB
   chmod +x "$_d/git"
 }
 
-# make_python_stub <destdir>: a fake `python` (AND `python3`, a byte-
-# identical copy: see below) mimicking BOTH real consumers
-# this suite's fixtures exercise, never a live interpreter or network call
-# (RETASK stage1-build-6d2e): probePythonInterpreter's `-c "<script>"` shape
-# (args: -c, script, replies with the fixed marker probePythonInterpreter
-# checks for) AND probeLunaSources' `<fetch-health.py> --probe <source>`
-# shape (args: script-path, --probe, source, replies with fetch-health.py's
-# own {"status":..., "reason":...} JSON contract). Per-source canned replies
-# below intentionally cover all three luna-sources verdicts: bitbucket=ok
-# (configured+healthy), firecrawl=blocked-or-rate-limited (configured but
-# broken: reason does NOT end in "missing", so probes.js's own
-# UNCONFIGURED_REASON_RE does not reclassify it), reddit=auth-or-cookie-
-# expired with a reason ending in "missing" (the adopter never configured
-# it: probes.js's own unconfigured bucket). Any other source falls through
-# to a generic "missing" reason (unconfigured), matching a real never-
-# configured credential.
-#
-# probeLunaSources resolves `pythonCmd` to
-# `python3`, not `python` -- a `python`-only stub left `python3` pointing at
-# the REAL system interpreter. Every caller passes `python3` to build_path's
-# PRESENT list (it must stay resolvable for anything else that shells out to
-# it) and `python` to its ABSENT list (scrubbed from the real PATH so only
-# this stub answers bare `python`). build_path's `link_hermetic_tool` only
-# links a REAL `python3` in when the stub dir doesn't already have one
-# (idempotency guard on the exact destination filename) -- so every caller
-# below now calls make_python_stub BEFORE build_path, and this function
-# writes `python3` as a plain copy of the `python` stub so that guard sees
-# it already present and never reaches for the real interpreter.
 make_python_stub() {
   local _d="$1"
   cat > "$_d/python" <<'STUB'
@@ -175,32 +137,13 @@ case "$3" in
 esac
 STUB
   chmod +x "$_d/python"
-  # see the function-header comment above -- a byte-identical
-  # copy, not a symlink, so a later `cat > .../python` rewrite (there is
-  # none today, but a symlink here would otherwise silently write THROUGH
-  # to whatever `python` last resolved to) can never reach outside this dir.
   cp "$_d/python" "$_d/python3"
   chmod +x "$_d/python3"
 }
 
 grepq() { local _tt="$1"; shift; grep -q "$@" <<< "$_tt"; }
 
-# extract_profile_json <blob> -- pull the printed `serialize(answers)`
-# JSON object (schemaVersion/profile/.../alwaysOn) out of a captured
-# INTERACTIVE run's stdout, e.g. for dry-run cases (PV1/
-# caseVaultNoneNoOp below), where --dry-run no longer writes the T3 cache
-# file but still prints the identical JSON serialize() would have written.
-# The opening '{' lands glued onto the last prompt's "> " line (makeAsk
-# writes no trailing newline before EOF-closed defaults resolve), so the
-# range starts at any line ENDING in '{' and the first line is trimmed back
-# to just '{'; the range ends at the bare '}' line -- root-level only, since
-# 2-space-indented nested closes are never printed with nothing else on the
-# line.
 extract_profile_json() { printf '%s\n' "$1" | sed -n '/{$/,/^}$/p' | sed '1s/.*{/{/'; }
-
-# ═══════════════════════════════════════════════════════════════════════════
-# V9 (cadence-emit.js): config -> pipeline-cadence.sh CLI flags
-# ═══════════════════════════════════════════════════════════════════════════
 
 outV9a=$("$node_bin" -e "
 const ce = require('$cadence_emit_lib_w');
@@ -265,11 +208,6 @@ try {
 done
 echo "ok: V9c cadence-emit — a day on fetchHealth/harvest/synthesize is a loud validation error, never silently dropped"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# V11 (adopter-profile.js buildSummary()): skipped/manual bucketing, never
-# installed (pure unit test: no wizard invocation, no spawn).
-# ═══════════════════════════════════════════════════════════════════════════
-
 outV11=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 const answers = {
@@ -303,13 +241,6 @@ echo "$outV11" | jq -e '.manual | any(.[]; (.what | contains("whisperReady")) an
   || fail "V11: the trust-class bridge probe result should be listed under manual (got: $outV11)"
 echo "ok: V11 buildSummary — a skipped secret + a trust-class bridge-probe result land under skipped/manual, never under installed"
 
-# ── V11b: pure unit tests of buildSummary's
-# two coordinator-mandated wording distinctions:
-#   1. an UNTOUCHED section (no luna/bridge key at all) reads "left as-is",
-#      never "you answered ... =off" (codex-1 honesty fix).
-#   2. a DELIBERATE persistence skip (probes not ready, p.skipped:true) reads
-#      "SKIPPED (probes not ready)", distinct from a genuine install failure
-#      (p.ok:false, no skipped flag) which still reads "NOT installed".
 outV11b_untouched=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 const answers = {
@@ -359,19 +290,6 @@ echo "$outV11b_skip" | jq -e '.summaryFail.manual | any(.[]; .what | contains("S
   && fail "V11b: a genuine failure must not be worded as a deliberate SKIPPED (got: $outV11b_skip)"
 echo "ok: V11b buildSummary — a deliberate persistence skip (probes not ready) and a genuine install failure render DIFFERENT wording"
 
-# ── V11c: pure unit tests, same style as
-# V11/V11b, for the two findings that have no safe/deterministic end-to-end
-# trigger (a genuine thrown probe exception, and a real Linux unit-succeeds-
-# linger-fails partial state, neither reproducible hermetically on this
-# Windows test host without spawning a real systemd/network dependency):
-#   1. [codex-3] a secret result with status:'error' (the shape bin.js's
-#      probeOneSecret catch now returns for a thrown probe exception) must
-#      land under still-manual, name the failure, and NEVER read as
-#      'unconfigured' or be told to "go configure" something we never
-#      actually checked.
-#   2. [codex-4] a bridgePersistence result with partial:true (unit running,
-#      linger not set) must land under still-manual (never installed) and
-#      say PARTIAL, not the blanket "NOT installed" a total failure gets.
 outV11c_error=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 const answers = {
@@ -426,11 +344,6 @@ echo "$outV11c_partial" | jq -e '.manual | any(.[]; (.what | contains("persisten
   && fail "V11c [codex-4]: a PARTIAL success must not be worded the same as a total failure (NOT installed) (got: $outV11c_partial)"
 echo "ok: V11c [codex-4] a partial persistence state (unit running, linger not set) reports PARTIAL under still-manual, names the exact remediation, never installed"
 
-# ── V11d: pure unit
-# test, same style as V11b's luna/bridge pin: a not-asked secretsWalk
-# (answers.secretsWalk undefined -- the shape the earlier fix produces for
-# vaultMode=='none'/contributor) must read "left as-is", distinct from a
-# genuinely-asked-and-declined secretsWalk=skip, which keeps its own wording.
 outV11d=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 const baseAnswers = {
@@ -453,13 +366,6 @@ echo "$outV11d" | jq -e '.declined.skipped | map(select(contains("secrets walk")
   && fail "V11d [codex-1 follow-up]: a genuinely-declined secretsWalk must NOT read 'left as-is' -- it WAS asked (got: $outV11d)"
 echo "ok: V11d [codex-1 follow-up] a not-asked secretsWalk reads 'left as-is', distinct from a genuinely-declined secretsWalk=skip"
 
-# ── V11e: pure unit test,
-# same style as V11b/V11c/V11d: the --dry-run "would install" text for bridge
-# persistence must platform-branch, exactly like attemptBridgePersistence()
-# itself does. process.platform is overridden in-process (the same technique
-# test-wizard-probes.sh already uses for probeWhisperReady's own platform-
-# routing test) since buildSummary reads process.platform directly, not
-# through a ctx parameter.
 outV11e=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 const answers = {
@@ -486,10 +392,6 @@ echo "$outV11e" | jq -e '.mac.planned | any(.[]; contains("would install (system
   && fail "V11e [codex-2]: an unsupported platform must NEVER claim it would install persistence (got: $outV11e)"
 echo "ok: V11e [codex-2] the --dry-run bridge-persistence text platform-branches (linux systemd+linger / other unsupported), never claims the wrong artifact"
 
-# ── V11f: a paired credential
-# reported 'unconfigured' must name the pair and say the shared probe cannot
-# tell them apart, rather than pinning the blame on whichever one happens to
-# be listed; an UNPAIRED secret (control) keeps the plain wording.
 outV11f=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 const answers = {
@@ -517,13 +419,6 @@ echo "$outV11f" | jq -e '.skipped | map(select(contains("FIRECRAWL_BASE_URL"))) 
   && fail "V11f [codex-1] control: an UNPAIRED secret must NOT get the paired wording (got: $outV11f)"
 echo "ok: V11f [codex-1] a paired credential's unconfigured wording names the pair and admits the probe can't tell them apart; an unpaired secret keeps the plain wording"
 
-# ── V11g: the PHI checklist
-# text must describe what luna.phi.declared ACTUALLY records (the adopter's
-# yes/no answer to the PHI question), never the old "checklist was shown"
-# phrasing -- every adopter with a vault sees the checklist regardless of
-# their answer, so "shown" would be true for essentially everyone and the
-# field would carry no signal. Pins BOTH printed sites: phiChecklistLines()
-# itself and buildSummary's manual-entry wording for phiDeclared=true.
 outV11g_checklist=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 console.log(JSON.stringify(ap.phiChecklistLines()));
@@ -552,21 +447,6 @@ echo "$outV11g_summary" | jq -e '.manual | any(.[]; (.what | contains("PHI trust
   && fail "V11g [codex-2]: buildSummary's PHI manual entry must NOT say 'it was shown' (got: $outV11g_summary)"
 echo "ok: V11g [codex-2] the PHI checklist text (both phiChecklistLines() and buildSummary's manual entry) describes the adopter's DECLARATION/answer, never the false 'checklist was shown'"
 
-# ── V11h (RETASK stage1-build-6d2e -- CR finding treated as more than a
-# Suggestion): the bridge-persistence CONSENT PROMPT (bin.js's interactive
-# "install bridge persistence now (...)" question) must name the artifact
-# THIS platform actually installs, not a hardcoded "systemd --user unit" --
-# it was the third site in this family (ed the preview
-# fixed buildSummary's planned: line) and had drifted independently both
-# times. Since the fix routes the prompt through the SAME shared decision
-# buildSummary's own --dry-run wording now reads
-# (adopterProfileLib.bridgePersistenceArtifact()), pinning that function
-# across platforms -- same process.platform-override technique as V11e --
-# pins the prompt text itself: bin.js's prompt is a single, unconditional
-# template around this one value (`? install bridge persistence now
-# (${persistArtifact}; consented, --dry-run shows it) [yes|no] (default:
-# no)\n> `, see bin.js's askQuestions()), so asserting the template's output
-# per platform IS asserting the actual prompt wording.
 outV11h=$("$node_bin" -e "
 const ap = require('$adopter_profile_lib_w');
 function promptText(artifact) {
@@ -589,10 +469,6 @@ echo "$outV11h" | jq -e '.mac == null' >/dev/null \
   || fail "V11h: an unsupported platform must resolve to null (no artifact) -- bin.js skips the consent prompt entirely on null rather than promise an install that will never happen (got: $outV11h)"
 echo "ok: V11h the bridge-persistence consent prompt names the systemd unit + linger on linux, and promises no install (prompt skipped) on an unsupported platform"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# V1: two --from-profile --dry-run replays produce byte-identical output
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubV1="$work/stubV1"; mkdir -p "$stubV1"
 pathV1=$(build_path "$stubV1" bash jq python3 npm -- python)
 make_git_stub "$stubV1" "https://github.com/someone/other-repo.git"
@@ -600,13 +476,6 @@ homeV1="$work/homeV1"; mkdir -p "$homeV1"
 bridgeEnvV1="$work/bridgeV1"; mkdir -p "$bridgeEnvV1"
 printf 'SOME_UNRELATED_KEY=1\n' > "$bridgeEnvV1/.env"
 
-# since the wizard's --dry-run now shells out to the REAL
-# adopt.sh (to surface its own per-file plan), it needs a repo root whose
-# adopt.sh is runnable hermetically -- pathV1's minimal stub PATH lacks the
-# coreutils (sed, grep, dirname, ...) the real adopt.sh needs. A no-op fixture
-# adopt.sh, same shape as fixtureRepoLF/fixtureRepo below, sidesteps that: V1
-# is checking bin.js's OWN preview lines (luna cadence, bridge config), not
-# adopt.sh's dry-run output.
 fixtureRepoV1="$work/fixture-repo-v1"; mkdir -p "$fixtureRepoV1/scripts/luna"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoV1/scripts/adopt.sh"
 chmod +x "$fixtureRepoV1/scripts/adopt.sh"
@@ -661,20 +530,7 @@ grepq "$outV1a" 'DRY: bridge config' \
   || fail "V1: expected the bridge config DRY preview line (got: $outV1a)"
 echo "ok: V1 two --from-profile --dry-run replays produce byte-identical output"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseApply: a full --from-profile APPLY run against hermetic fixtures.
-# Covers: 8a persistence, bridge.envPath/whisper.{cli,model} actually
-# written, cadence arm end-to-end wiring, secrets walk 'unconfigured' (not
-# an error), and V12 (TELEGRAM_AUTO_ACTIONS untouched).
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubApply="$work/stubApply"; mkdir -p "$stubApply"
-# RETASK stage1-build-6d2e: a working `python`/`python3` stub (shadows the
-# scrubbed real `python` and the real `python3` build_path would otherwise
-# link in below: the stub dir is always PATH-first) so the luna-sources
-# secrets walk actually probes instead of reading rc=127 "not found" for
-# every entry; see make_python_stub's own comment for the exact per-source
-# replies and for WHY this must run BEFORE build_path.
 make_python_stub "$stubApply"
 pathApply=$(build_path "$stubApply" bash jq python3 npm -- python)
 make_git_stub "$stubApply" "https://github.com/someone/other-repo.git"
@@ -734,7 +590,6 @@ set -e
 [ "$rcApply" -eq 0 ] || fail "caseApply: full apply run should exit 0 (got rc=$rcApply): $outApply"
 echo "ok: caseApply full --from-profile apply run exits 0"
 
-# --- 8a persistence + round-trip -------------------------------------------
 outCfg=$("$node_bin" -e "
 process.env.HIMMEL_LUNA_CONFIG_PATH = '$configPathApply';
 const lc = require('$luna_config_lib_w');
@@ -757,7 +612,6 @@ echo "$outCfg" | jq -e '.doc.bridge.enabled == true' >/dev/null \
   || fail "caseApply/8a: bridge.enabled should be true (got: $outCfg)"
 echo "ok: caseApply/8a the three sections' answers land in ~/.himmel/config.json at the exact 8a field paths, and lunaConfig.load() round-trips them cleanly"
 
-# --- bridge.envPath + whisper.{cli,model} actually written ------------------
 echo "$outCfg" | jq -e --arg v "$bridgeEnvPathApply" '.doc.bridge.envPath == $v' >/dev/null \
   || fail "caseApply: bridge.envPath should be the operator's configured value, not the schema default (got: $outCfg)"
 echo "$outCfg" | jq -e --arg v "$whisperCliApply" '.doc.bridge.whisper.cli == $v' >/dev/null \
@@ -766,7 +620,6 @@ echo "$outCfg" | jq -e '.doc.bridge.whisper.model == "custom-model.bin"' >/dev/n
   || fail "caseApply: bridge.whisper.model should be the operator's configured value, not ggml-small.bin (got: $outCfg)"
 echo "ok: caseApply bridge.envPath + bridge.whisper.{cli,model} are actually written (not left at defaults)"
 
-# --- cadence arm end-to-end wiring ------------------------------------------
 [ -f "$markerFile" ] || fail "caseApply: pipeline-cadence.sh stub should have been invoked (marker file missing: $markerFile)"
 markerContent=$(cat "$markerFile")
 grepq "$markerContent" -F -- 'arm' || fail "caseApply: cadence spawn should invoke the 'arm' subcommand (got: $markerContent)"
@@ -777,14 +630,12 @@ grepq "$markerContent" -F -- "--vault" || fail "caseApply: cadence arm argv miss
 grepq "$markerContent" -F -- "$vaultPathApply" || fail "caseApply: cadence arm argv should carry the configured vault path (got: $markerContent)"
 echo "ok: caseApply luna cadence — the apply step actually spawns pipeline-cadence.sh arm with the expected argv (end-to-end wiring)"
 
-# --- secrets walk: unconfigured, not an error --------------------------------
 grepq "$outApply" 'unconfigured' \
   || fail "caseApply: secrets walk should report at least one 'unconfigured' secret (got: $outApply)"
 grepq "$outApply" -i 'BITBUCKET_API_TOKEN' \
   || fail "caseApply: secrets walk should show the instruction card for BITBUCKET_API_TOKEN (got: $outApply)"
 echo "ok: caseApply secrets walk — a skipped source reports unconfigured, not an error (rc stayed 0)"
 
-# --- V12: TELEGRAM_AUTO_ACTIONS untouched, before AND after -----------------
 grepq "$bridgeEnvBefore" 'TELEGRAM_AUTO_ACTIONS' \
   && fail "V12: sanity — the fixture .env must not carry TELEGRAM_AUTO_ACTIONS before the run"
 bridgeEnvAfter=$(cat "$bridgeEnvApply")
@@ -799,14 +650,6 @@ grepq "$outApply" 'TELEGRAM_AUTO_ACTIONS' \
 grepq "$(cat "$profileApply")" 'TELEGRAM_AUTO_ACTIONS' \
   && fail "V12: sanity — the profile fixture itself must not name TELEGRAM_AUTO_ACTIONS"
 echo "ok: V12 TELEGRAM_AUTO_ACTIONS is absent from the bridge .env and the profile, both before and after the run"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# caseArmRc3: pipeline-cadence.sh arm exits rc=3 (its own
-# dedup refusal: the unit is already armed) on an otherwise-healthy machine.
-# RED (pre-fix): rc=3 was treated as a failure, overall install rc=1, and
-# the cadence landed in `still manual` with a "re-run to retry" loop. Fixed:
-# rc=3 reads as already-converged, overall rc=0, cadence lands in `skipped`.
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubArmRc3="$work/stubArmRc3"; mkdir -p "$stubArmRc3"
 make_python_stub "$stubArmRc3"
@@ -859,24 +702,6 @@ grepq "$manualBlockArmRc3" -F -- 'arm exited rc=3' \
   && fail "caseArmRc3: rc=3 must NOT land in still manual (retry loop) (got: $manualBlockArmRc3)"
 echo "ok: caseArmRc3 cadence arm rc=3 (already armed) reads as skipped/converged; overall install rc stays 0"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseSecretsProbe (RETASK stage1-build-6d2e): the luna-sources secrets
-# walk verdicts, precisely: a configured+healthy source reports ok/configured;
-# a configured-but-broken source surfaces the PROBE'S OWN reason and is never
-# flattened to 'unconfigured'; a never-configured source reports
-# 'unconfigured'; and a failing source never aborts the install (rc stays 0).
-# Drives the REAL secrets-manifest.json (BITBUCKET_API_TOKEN -> bitbucket,
-# FIRECRAWL_API_KEY -> firecrawl) against the
-# hermetic `python` stub above, NO live network call, no real fetch-health.py
-# execution. this ONLY holds because make_python_stub is called
-# BEFORE build_path below: probeLunaSources resolves `pythonCmd`
-# to `python3`, and build_path's link_hermetic_tool links in the REAL `python3`
-# unless a `python3` already sits in the stub dir when it runs (see
-# make_python_stub's own header comment for the full mechanics); calling it
-# first is what actually makes the stub shadow both `python` and `python3`
-# resolution and never spawn the real interpreter.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubSecrets="$work/stubSecrets"; mkdir -p "$stubSecrets"
 make_python_stub "$stubSecrets"
 pathSecrets=$(build_path "$stubSecrets" bash jq python3 npm -- python)
@@ -886,18 +711,9 @@ homeSecrets="$work/homeSecrets"; mkdir -p "$homeSecrets"
 fixtureRepoSecrets="$work/fixture-repo-secrets"; mkdir -p "$fixtureRepoSecrets/scripts/luna"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoSecrets/scripts/adopt.sh"
 chmod +x "$fixtureRepoSecrets/scripts/adopt.sh"
-# probeLunaSources only needs a resolvable PATH (ctx.repoRoot + item.probe.script);
-# the file's own contents are never read. The hermetic `python` stub replies
-# without ever executing it. An empty placeholder keeps path.resolve() honest.
 : > "$fixtureRepoSecrets/scripts/luna/fetch-health.py"
 
 configPathSecrets="$(winpath "$work/config-secrets.json")"
-# the secrets walk now scopes OUT a feature's secrets when it
-# was never selected: vault=none used to be irrelevant to this fixture (it
-# only exists to exercise the luna-sources verdict rendering below), but
-# BITBUCKET_API_TOKEN/FIRECRAWL_API_KEY are all tagged
-# feature:vault, so vault must actually be selected for them to be walked
-# at all. vaultPathSecrets is never created -- adopt.sh is a no-op stub here.
 vaultPathSecrets="$(winpath "$work/vaultSecrets")"
 profileSecrets="$work/profileSecrets.json"
 cat > "$profileSecrets" <<JSON
@@ -948,19 +764,7 @@ grepq "$(printf '%s\n' "$manualBlock" | grep -F 'FIRECRAWL_API_KEY')" -F -- 'unc
   && fail "caseSecretsProbe: a configured-but-broken source must NEVER be reported as unconfigured (got: $manualBlock)"
 echo "ok: caseSecretsProbe a configured source whose probe fails (firecrawl=blocked-or-rate-limited) surfaces the probe's own reason, never flattened to unconfigured"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseSecretsProbeDedup (RETASK stage1-build-6d2e -- CR Suggestion) -- paired
-# credentials (BITBUCKET_API_TOKEN/BITBUCKET_EMAIL -> bitbucket) both declare the SAME
-# luna-sources id, so a naive per-entry walk fires the SAME external
-# fetch-health.py --probe <source> call twice per source per walk. Proves
-# runSecretsWalk's per-source memoization actually invokes the underlying
-# probe ONCE per source (counted via PROBE_INVOCATION_LOG, the python stub's
-# opt-in call log) while BOTH paired entries still each print their own,
-# IDENTICAL verdict line -- dedup must never merge or drop a reported row.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubDedup="$work/stubDedup"; mkdir -p "$stubDedup"
-# BEFORE build_path: see make_python_stub's own comment.
 make_python_stub "$stubDedup"
 pathDedup=$(build_path "$stubDedup" bash jq python3 npm -- python)
 make_git_stub "$stubDedup" "https://github.com/someone/other-repo.git"
@@ -975,10 +779,6 @@ configPathDedup="$(winpath "$work/config-dedup.json")"
 probeLogDedup="$work/probe-invocations-dedup.log"
 rm -f "$probeLogDedup"
 
-# BITBUCKET_API_TOKEN/BITBUCKET_EMAIL
-# are both tagged feature:vault -- vault must be selected for
-# this dedup test to still walk them. vaultPathDedup is never created --
-# adopt.sh is a no-op stub here.
 vaultPathDedup="$(winpath "$work/vaultDedup")"
 profileDedup="$work/profileDedup.json"
 cat > "$profileDedup" <<JSON
@@ -1017,17 +817,10 @@ bitbucketCallsDedup=$(grep -c -F -- 'bitbucket' "$probeLogDedup" || true)
   || fail "caseSecretsProbeDedup: bitbucket should be probed EXACTLY ONCE across BITBUCKET_API_TOKEN + BITBUCKET_EMAIL, not once per credential (got $bitbucketCallsDedup calls; log: $(cat "$probeLogDedup"))"
 echo "ok: caseSecretsProbeDedup a paired source (bitbucket) is probed exactly once per walk, not once per credential naming it"
 
-# Both members of a pair must still get their OWN printed line, and it must
-# be the SAME verdict the single shared probe actually returned -- dedup must
-# never merge the two rows into one or drop either.
 grepq "$outDedup" -F -- 'BITBUCKET_API_TOKEN' \
   || fail "caseSecretsProbeDedup: BITBUCKET_API_TOKEN should still get its own printed line (got: $outDedup)"
 grepq "$outDedup" -F -- 'BITBUCKET_EMAIL' \
   || fail "caseSecretsProbeDedup: BITBUCKET_EMAIL should still get its own printed line (got: $outDedup)"
-# Anchored on the literal "  <NAME> [<required>]" header line (not a
-# substring match) -- BITBUCKET_API_TOKEN's own obtain text NAMES
-# BITBUCKET_EMAIL (and vice versa), so a plain substring grep would also
-# catch the sibling's cross-reference line instead of just its own block.
 bitbucketApiLineDedup=$(printf '%s\n' "$outDedup" | sed -n '/^  BITBUCKET_API_TOKEN \[/,/^    probe:/p' | grep -F 'probe:')
 bitbucketEmailLineDedup=$(printf '%s\n' "$outDedup" | sed -n '/^  BITBUCKET_EMAIL \[/,/^    probe:/p' | grep -F 'probe:')
 grepq "$bitbucketApiLineDedup" -F -- 'configured' \
@@ -1037,43 +830,7 @@ grepq "$bitbucketEmailLineDedup" -F -- 'configured' \
 
 echo "ok: caseSecretsProbeDedup both members of a pair still print their own line with the identical, correct verdict -- dedup changes call count only, never wording"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseSecretsWalkNoBridge --
-# secretsWalk='run' with a bridge section that carries ONLY `enabled:true`
-# (no envPath/whisperCli/whisperModel at all). The WHISPER_MODEL secret's
-# probe reads resolveWhisperEnvOverrides(bridge), which used to dereference
-# bridge.whisperModel/bridge.whisperCli straight through -- fine while every
-# caller already guards with `answers.bridge || {}`, but a latent crash if
-# that guard were ever missing when the FIELDS themselves are absent (the
-# exact causal chain the finding names: an earlier fix made "no bridge section" a
-# real `undefined` wired whisper resolution to read `bridge`
-# directly). Proves the WHISPER_MODEL secret still reports a normal verdict
-# (probing with the hardcoded defaults, the bottom tier of
-# WHISPER_CLI/WHISPER_MODEL's precedence) rather than an internal/thrown
-# error.
-#
-# bridge.enabled must be true for TELEGRAM_BOT_TOKEN/
-# WHISPER_MODEL (feature:bridge/whisper) to be walked at all under the new
-# selection scoping -- an entirely ABSENT bridge section (the original,
-# pre-2305 shape of this fixture) now scopes both out before they ever reach
-# the probe this case exists to stress; `bridge: {enabled:true}` with every
-# OTHER field missing keeps both secrets in scope while still exercising the
-# exact "guard against a partial/incomplete bridge object" property this
-# case is named for. Selection-scoping itself (an entirely-absent bridge
-# section scoping WHISPER_MODEL/TELEGRAM_BOT_TOKEN out, and the honest
-# "scoped out N secret(s)" line) is covered separately by
-# test-wizard-adopter-profile.sh's caseAC (resolveActiveFeatures unit test).
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubNB="$work/stubNB"; mkdir -p "$stubNB"
-# `bun` must resolve for real: TELEGRAM_BOT_TOKEN's probe below
-# shells out to a real `bun` to dynamic-import telegram-api.ts. On a station
-# where `bun` sits in the same directory as the scrubbed `python`
-# (e.g. /usr/bin on stock Ubuntu/Arch-family boxes, the exact
-# hazard this suite's own build_path/scrub_path exists to avoid), scrubbing
-# that directory for `python` silently took `bun` down with it too. Listing
-# it as PRESENT links the real binary into the stub dir ahead of the
-# scrubbed PATH, same as bash/jq/python3/npm above.
 pathNB=$(build_path "$stubNB" bash jq python3 npm bun -- python)
 make_git_stub "$stubNB" "https://github.com/someone/other-repo.git"
 homeNB="$work/homeNB"; mkdir -p "$homeNB"
@@ -1083,23 +840,10 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoNB/scripts/adopt.sh"
 chmod +x "$fixtureRepoNB/scripts/adopt.sh"
 : > "$fixtureRepoNB/scripts/luna/fetch-health.py"
 
-# bridgeEnvProbeCtx used to resolve an absent/empty
-# bridge.envPath to the EMPTY string (`(bridge && bridge.envPath) || ''`),
-# which resolves to CWD (`path.dirname('')` is `.`) instead of the
-# documented bridge default (~/.claude/channels/telegram/.env), so
-# TELEGRAM_BOT_TOKEN silently probed the wrong path and always read
-# 'unconfigured', even with a real bridge .env sitting where it belongs.
-# A fixture .env AT the default location (relative to $homeNB, this run's
-# HOME) proves the probe actually looks there when no bridge section names
-# a different path.
 mkdir -p "$homeNB/.claude/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN=fake-token-not-real\n' > "$homeNB/.claude/channels/telegram/.env"
 
 configPathNB="$(winpath "$work/config-nobridge.json")"
-# The exact pre-Task-8-shaped-but-with-secretsWalk profile: secretsWalk='run'
-# is present and asked; luna/bridge are ABSENT entirely (never "off"),
-# matching what a vault=none interactive run (or an old cache) legally
-# produces per caseVaultNoneNoOp/caseLegacyProfile above.
 profileNB="$work/profileNoBridge.json"
 cat > "$profileNB" <<JSON
 {
@@ -1140,17 +884,6 @@ grepq "$whisperLineNB" -F -- 'unconfigured' \
   || fail "caseSecretsWalkNoBridge [codex-1]: WHISPER_MODEL should probe with the hardcoded defaults and report a normal 'unconfigured' verdict (no model on disk in this fixture) (got: $whisperLineNB)"
 echo "ok: caseSecretsWalkNoBridge [codex-1] secretsWalk=run with a bridge section carrying only enabled:true still probes WHISPER_MODEL with the hardcoded defaults and reports a normal verdict, never an internal error"
 
-# TELEGRAM_BOT_TOKEN must be probed against the
-# documented bridge default (~/.claude/channels/telegram/.env, i.e.
-# $homeNB/.claude/channels/telegram/.env here), not an empty-string path
-# that resolves to CWD. The fixture .env above carries a token but the
-# fixture repo has no scripts/telegram/telegram-api.ts for bun to import --
-# deliberately: this proves the env file was found and its token read
-# (the probe gets far enough to dynamic-import that module and name its own
-# path) WITHOUT ever making a live Telegram network call. A pre-fix run
-# never gets this far: it can't even find the file (CWD has no .env),
-# fails at the read step, and reports the FALSE 'unconfigured' verdict this
-# test guards against.
 telegramLineNB=$(printf '%s\n' "$outNB" | sed -n '/^  TELEGRAM_BOT_TOKEN \[/,/^    probe:/p' | grep -F 'probe:')
 [ -n "$telegramLineNB" ] || fail "caseSecretsWalkNoBridge: expected a TELEGRAM_BOT_TOKEN probe line in the walk (got: $outNB)"
 grepq "$telegramLineNB" -F -- 'unconfigured' \
@@ -1160,18 +893,6 @@ grepq "$telegramLineNB" -F -- 'cannot read' \
 grepq "$telegramLineNB" -F -- 'telegram-api.ts' \
   || fail "caseSecretsWalkNoBridge: expected TELEGRAM_BOT_TOKEN to reach the getMe dynamic-import step (proving the fixture .env at the default path WAS found and its token read) (got: $telegramLineNB)"
 echo "ok: caseSecretsWalkNoBridge TELEGRAM_BOT_TOKEN resolves an absent bridge section to the documented default path, not an empty-string CWD lookup"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# caseSecretsWalkScoping -- vault=none + no bridge section at
-# all + secretsWalk='run': every secret in the REAL manifest is tagged
-# feature:vault/bridge/whisper, and NONE of those features are selected, so
-# the walk must scope ALL of them out -- printing the one honest
-# "scoped out N secret(s)" line (naming which features, comma-separated) and
-# never a single per-secret instruction card. This is the exact
-# "cadence-off, bridge-off adopter should not be nagged" scenario the ticket
-# names, applied to the vault-off case too (bridge/whisper follow vault=none
-# here because the profile also omits `bridge` entirely -- never asked).
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubScoping="$work/stubScoping"; mkdir -p "$stubScoping"
 pathScoping=$(build_path "$stubScoping" bash jq python3 npm -- python)
@@ -1216,13 +937,6 @@ grepq "$outScoping" -F -- 'WHISPER_MODEL' \
   && fail "caseSecretsWalkScoping: WHISPER_MODEL (feature:whisper, never selected) must NOT get an instruction card (got: $outScoping)"
 echo "ok: caseSecretsWalkScoping — vault=none + no bridge section scopes EVERY secret out, printing one honest line and zero instruction cards"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseLegacyProfile (RETASK stage1-build-6d2e [codex-1]): a profile with NO
-# luna/bridge sections at all (the pre-Task-8 shape) must NEVER disarm an
-# existing config: cadence.enabled/phi.declared/bridge.enabled must survive
-# the run UNCHANGED, never coerced from `undefined` to `false`.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubLegacy="$work/stubLegacy"; mkdir -p "$stubLegacy"
 pathLegacy=$(build_path "$stubLegacy" bash jq python3 npm -- python)
 make_git_stub "$stubLegacy" "https://github.com/someone/other-repo.git"
@@ -1234,8 +948,6 @@ chmod +x "$fixtureRepoLegacy/scripts/adopt.sh"
 
 configPathLegacy="$(winpath "$work/config-legacy.json")"
 
-# Seed a config that is ALREADY armed (cadence on, PHI declared, bridge on),
-# the exact state a legacy --from-profile replay must leave untouched.
 "$node_bin" -e "
 process.env.HIMMEL_LUNA_CONFIG_PATH = '$configPathLegacy';
 const lc = require('$luna_config_lib_w');
@@ -1246,9 +958,6 @@ d.bridge.enabled = true;
 lc.save(d);
 "
 
-# A LEGACY profile, the exact pre-Task-8 shape: no luna/secretsWalk/bridge
-# keys at all. loadProfile() must still accept it (those sections are
-# optional), and the apply step must leave the seeded config alone.
 profileLegacy="$work/profileLegacy.json"
 cat > "$profileLegacy" <<JSON
 {
@@ -1287,10 +996,6 @@ grepq "$outLegacy" -F -- 'profile carries no bridge section' \
   || fail "caseLegacyProfile: the run should disclose that the bridge section was left untouched (got: $outLegacy)"
 echo "ok: caseLegacyProfile [codex-1] a legacy --from-profile (no luna/bridge sections) leaves an existing armed config untouched, not silently disarmed"
 
-# the rendered summary itself must say
-# "left as-is", never the false "you answered ...=off" (an already-armed
-# config replayed through a legacy profile must not be told it was turned
-# off, when it was in fact deliberately left alone).
 skippedBlockLegacy=$(printf '%s' "$outLegacy" | sed -n '/^skipped:$/,/^$/p')
 grepq "$skippedBlockLegacy" -F -- 'left as-is' \
   || fail "caseLegacyProfile: the summary's skipped: bucket should use the honest 'left as-is' wording (got skipped block: $skippedBlockLegacy)"
@@ -1300,45 +1005,16 @@ grepq "$skippedBlockLegacy" -F -- 'bridge=off' \
   && fail "caseLegacyProfile: an untouched (still-enabled) bridge must NEVER be summarized as 'you answered bridge=off' (got: $skippedBlockLegacy)"
 echo "ok: caseLegacyProfile the rendered summary says 'left as-is', never the false 'you answered cadence=off'/'bridge=off'"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseVaultNoneNoOp
-# the round-1 defect returning through a SECOND door: caseLegacyProfile only
-# covered a --from-profile cache that was ALREADY missing the luna/bridge
-# keys (a legacy file). This case covers the path that PRODUCES such a
-# profile in the first place: an INTERACTIVE adopter run answering
-# vault=none, where the luna/secrets/bridge questions are never asked at
-# all (they are gated behind vault!=none: see askQuestions' own comment).
-# Before the fix, buildAnswers() still serialized answer-shaped "off"
-# defaults for a section nobody was asked about, so lunaSectionSupplied()/
-# bridgeSectionSupplied() read that manufactured presence as genuine
-# consent and a LATER replay of that innocuous cache would silently disarm
-# an already-armed config, exactly the codex-1 class, arriving through the
-# interactive->cache path instead of a hand-authored legacy file.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubVN="$work/stubVN"; mkdir -p "$stubVN"
 pathVN=$(build_path "$stubVN" bash jq python3 npm -- python)
 make_git_stub "$stubVN" "https://github.com/someone/other-repo.git"
 homeVN="$work/homeVN"; mkdir -p "$homeVN"
 cacheVN="$work/cache-vn"; mkdir -p "$cacheVN"
 
-# same reasoning as fixtureRepoV1 above -- --dry-run now
-# shells out to the real adopt.sh, so give it a hermetically-runnable one.
-# Created here (moved up from step 2 below) so BOTH the interactive dry-run
-# and the --from-profile replay can use it.
 fixtureRepoVN="$work/fixture-repo-vn"; mkdir -p "$fixtureRepoVN/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoVN/scripts/adopt.sh"
 chmod +x "$fixtureRepoVN/scripts/adopt.sh"
 
-# ── step 1: drive the INTERACTIVE flow, answering vault=none (7 questions,
-# the same shape test-wizard-questions.sh's own case1 pins).
-# --dry-run no longer WRITES the T3 cache (case2436d below), so the artifact
-# under test here is extracted from the dry-run's own stdout instead of read
-# back off disk -- the printed JSON (`process.stdout.write(serialize(answers)
-# + '\n')`) is byte-identical to what writeCache() would persist (same
-# serialize() call, same reasoning PV1/PV2 below rely on), so this changes
-# nothing about what "the cache" means here, only how the test gets it
-# without a real (non-dry, side-effecting) install.
 set +e
 outVNInteractive=$(PATH="$pathVN" HOME="$homeVN" USERPROFILE="$(winpath "$homeVN")" HIMMELCTL_INTERACTIVE=1 \
   HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoVN")" \
@@ -1367,11 +1043,6 @@ echo "$cacheBodyVN" | jq -e 'has("bridge") | not' >/dev/null \
 echo "$cacheBodyVN" | jq -e ".secretsWalk == \"skip\"" >/dev/null \
   || fail "caseVaultNoneNoOp: the secrets step is asked for every profile, so a declined walk serializes secretsWalk=skip (got cache: $cacheBodyVN)"
 echo "ok: caseVaultNoneNoOp [codex-1] an interactive vault=none run never serializes luna/bridge keys -- 'not asked' is structurally absent; secretsWalk is asked for every profile and records skip"
-
-# ── step 2: replay that EXACT cache (the artifact a real adopter would get)
-# via --from-profile against an ALREADY-ARMED config -- same assertion shape
-# as caseLegacyProfile, this time via the path that actually produces the file.
-# (fixtureRepoVN was created above, alongside pathVN.)
 
 configPathVN="$(winpath "$work/config-vn.json")"
 "$node_bin" -e "
@@ -1412,13 +1083,6 @@ grepq "$outVNReplay" -F -- 'profile carries no bridge section' \
   || fail "caseVaultNoneNoOp: the replay should disclose that the bridge section was left untouched (got: $outVNReplay)"
 echo "ok: caseVaultNoneNoOp [codex-1] replaying a vault=none-produced cache against an already-armed config leaves cadence/PHI/bridge fully untouched"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseDistinctTokensSameFile (RETASK stage1-build-6d2e [codex-4]): when
-# bridge.envPath resolves to the SAME file as the repo-root .env, the
-# distinct-tokens probe must NEVER read green (nothing distinct to compare).
-# It must report degraded, not a vacuous pass.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubDT="$work/stubDT"; mkdir -p "$stubDT"
 pathDT=$(build_path "$stubDT" bash jq python3 npm -- python)
 make_git_stub "$stubDT" "https://github.com/someone/other-repo.git"
@@ -1427,8 +1091,6 @@ homeDT="$work/homeDT"; mkdir -p "$homeDT"
 fixtureRepoDT="$work/fixture-repo-dt"; mkdir -p "$fixtureRepoDT/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoDT/scripts/adopt.sh"
 chmod +x "$fixtureRepoDT/scripts/adopt.sh"
-# The repo-root .env AND the configured bridge.envPath point at this SAME
-# file, the exact misconfiguration codex-4 must never read as a pass.
 printf 'SOME_KEY=1\n' > "$fixtureRepoDT/.env"
 
 configPathDT="$(winpath "$work/config-dt.json")"
@@ -1471,17 +1133,6 @@ grepq "$distinctTokensLineDT" -F -- 'present' \
 grepq "$manualBlockDT" -F -- 'SAME file' \
   || fail "caseDistinctTokensSameFile: the manual entry should explain that A and B resolve to the same file (got: $manualBlockDT)"
 echo "ok: caseDistinctTokensSameFile [codex-4] bridge.envPath resolving to the repo-root .env reports degraded (never a vacuous pass)"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# caseBridgePersistenceSkipRc (RETASK stage1-build-6d2e, coordinator
-# ruling on codex-2). End-to-end pin: when the bridge readiness probes are
-# NOT green, installPersistence=true must skip the arm/enable step (never
-# spawn a real installer) AND leave rc at 0 -- a deliberate, designed skip is
-# NOT an install failure. Probes are left genuinely unhealthy here (no real
-# whisper binary/model, python scrubbed from PATH) so bridgeProbesHealthy()
-# is false and attemptBridgePersistence() is never even called -- no real
-# systemctl/schtasks spawn, hermetic by construction.
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubSkipRc="$work/stubSkipRc"; mkdir -p "$stubSkipRc"
 pathSkipRc=$(build_path "$stubSkipRc" bash jq python3 npm -- python)
@@ -1533,40 +1184,7 @@ grepq "$bridgePersistenceLineSkipRc" -F -- 'NOT installed' \
   && fail "caseBridgePersistenceSkipRc: a deliberate skip must not read the same as a genuine install failure (got: $manualBlockSkipRc)"
 echo "ok: caseBridgePersistenceSkipRc [codex-2 ruling] probes-not-ready skips arm/enable, rc stays 0, wording says SKIPPED not NOT-installed"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseWhisperModelBareFilename,
-# the exact adopter scenario the bug broke: a whisper model correctly
-# installed at ~/.himmel/whisper/<name>, with only the BARE FILENAME
-# configured (matching the schema default's own shape, e.g. "ggml-small.bin").
-# Before the fix, the bare filename was handed straight through as
-# WHISPER_MODEL (a probe-side COMPLETE-PATH env var), so it was checked
-# against the process CWD instead of the whisper dir and read absent, which
-# then blocked bridge persistence entirely via the round-1 readiness gate.
-# whisperCli is given as a full path directly here (deliberately isolating
-# the test to the model bug this round is about: cli's own full-path
-# handling was verified unchanged by inspection, not by this fixture).
-#
-# installPersistence stays FALSE here, deliberately, even though the
-# scenario is about persistence not being blocked: with it true and probes
-# healthy, bridgeProbesHealthy() opens the gate and bin.js actually calls
-# attemptBridgePersistence() FOR REAL. On a real Linux box with systemctl present it
-# would write a real unit file and call `systemctl --user enable --now
-# telegram-bridge.service` against the operator's REAL systemd user
-# session. If that operator already runs himmel's own bridge via systemd
-# persistence (a realistic case for anyone running this suite locally), that
-# call would re-enable/restart their ACTUAL running bridge. No fixture trick
-# closes that on every platform, so the safe design proves "not blocked" via
-# the readiness probe's own verdict instead: with installPersistence=false,
-# nothing downstream can be gated OR attempted, so a healthy whisperReady
-# probe (present, not absent/degraded) IS the direct, complete proof that
-# the model-resolution bug no longer produces a false negative. The
-# gate-skip and real-attempt code paths this proves are safe are already
-# covered by other cases (caseBridgePersistenceSkipRc, caseApply) without
-# needing to re-run them here.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubWM="$work/stubWM"; mkdir -p "$stubWM"
-# BEFORE build_path: see make_python_stub's own comment.
 make_python_stub "$stubWM"
 pathWM=$(build_path "$stubWM" bash jq python3 npm -- python)
 make_git_stub "$stubWM" "https://github.com/someone/other-repo.git"
@@ -1607,15 +1225,6 @@ cat > "$profileWM" <<JSON
 JSON
 
 set +e
-# WHISPER_CLI/WHISPER_MODEL are documented process-env overrides
-# (resolveWhisperEnvOverrides in bin.js: `process.env.WHISPER_MODEL ||
-# configuredModelFull`) that WIN over this fixture's carefully-configured
-# bare-filename model. A station that exports either for its own local
-# whisper/voice tooling (observed here: a real `WHISPER_MODEL` pointing at a
-# real ~/.himmel/whisper/*.bin) leaks straight through this invocation and
-# defeats the exact bare-filename-resolution property this case exists to
-# prove, cleared here so the case is deterministic regardless of the
-# invoking shell's ambient environment.
 outWM=$(PATH="$pathWM" HOME="$homeWM" USERPROFILE="$(winpath "$homeWM")" HIMMELCTL_INTERACTIVE=0 \
   WHISPER_CLI="" WHISPER_MODEL="" \
   HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoWM")" \
@@ -1633,26 +1242,9 @@ grepq "$skippedBlockWM" -F -- 'bridge probe whisperReady' \
   || fail "caseWhisperModelBareFilename [codex-1]: whisperReady should read present -> 'already ready' under skipped: (got skipped block: $skippedBlockWM)"
 grepq "$skippedBlockWM" -F -- 'already ready' \
   || fail "caseWhisperModelBareFilename [codex-1]: expected the 'already ready' wording for a present probe (got: $skippedBlockWM)"
-# rc IS asserted, not left uninspected: installPersistence=false here means
-# nothing downstream (gate or real install attempt) can fail, so a healthy
-# whisper probe should produce a completely clean run. rc=1 would mean
-# something else broke (e.g. the model bug regressing into a 'degraded'
-# probe result that then poisoned the summary/rc some other way). This is
-# the "correctly-configured adopter is not blocked" signal in full, not just
-# the probe verdict on its own.
 [ "$rcWM" -eq 0 ] \
   || fail "caseWhisperModelBareFilename [codex-1]: a correctly-configured whisper model must produce a clean run (rc=0) -- installPersistence=false means nothing here can legitimately fail (got rc=$rcWM): $outWM"
 echo "ok: caseWhisperModelBareFilename [codex-1] a bare-filename model correctly installed under ~/.himmel/whisper reads present, rc=0 confirms the adopter is not blocked"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# caseCadenceDisarm (two cases):
-#   A. cadence=off + disarmCadence=true (consented) actually spawns
-#      `pipeline-cadence.sh disarm` (end-to-end wiring, like caseApply's own
-#      arm-wiring proof).
-#   B. cadence=off + disarmCadence NOT set (declined/not-applicable, the
-#      default) NEVER silently no-ops: still-manual names the exact disarm
-#      command so the adopter knows any existing armed jobs keep firing.
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubDisarm="$work/stubDisarm"; mkdir -p "$stubDisarm"
 pathDisarm=$(build_path "$stubDisarm" bash jq python3 npm -- python)
@@ -1737,16 +1329,6 @@ grepq "$manualBlockDisarmB" -F -- 'pipeline-cadence.sh disarm' \
   || fail "caseCadenceDisarm B: still-manual should name the exact disarm command (got: $manualBlockDisarmB)"
 echo "ok: caseCadenceDisarm B [codex-1] cadence=off without consent NEVER silently no-ops -- still-manual names the exact disarm command, nothing spawned"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseTelegramEnvOverride
-# TELEGRAM_ENV must win over bridge.envPath for distinct-tokens, exactly the
-# precedence probes.js's own resolveBridgeEnvFilePath() already implements.
-# bridge.envPath is deliberately set to hold the SAME token as the repo-root
-# .env (would read degraded/collision if bridge.envPath were used); TELEGRAM_ENV
-# points at a THIRD file with a genuinely different token. A green
-# (non-colliding) result proves TELEGRAM_ENV was actually read.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubTE="$work/stubTE"; mkdir -p "$stubTE"
 pathTE=$(build_path "$stubTE" bash jq python3 npm -- python)
 make_git_stub "$stubTE" "https://github.com/someone/other-repo.git"
@@ -1801,15 +1383,6 @@ grepq "$manualBlockTE" -F -- 'distinctTokens' \
   && fail "caseTelegramEnvOverride [codex-2]: distinctTokens must NOT read degraded/collision here -- that would mean bridge.envPath (the colliding file) was read instead of TELEGRAM_ENV (got manual: $manualBlockTE)"
 echo "ok: caseTelegramEnvOverride [codex-2] TELEGRAM_ENV process-env override wins over a colliding bridge.envPath for distinct-tokens"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# caseConfigSaveFailure: a
-# config save() failure must stop the SUBSEQUENT machine-state mutations
-# (cadence arm, bridge persistence install), never arm/install against a
-# config that was never recorded. HIMMEL_LUNA_CONFIG_PATH is pointed INSIDE
-# a plain FILE (not a directory) so save()'s own mkdirSync(dir) genuinely
-# fails -- a real, deterministic save() failure, not a simulated one.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubSaveFail="$work/stubSaveFail"; mkdir -p "$stubSaveFail"
 pathSaveFail=$(build_path "$stubSaveFail" bash jq python3 npm -- python)
 make_git_stub "$stubSaveFail" "https://github.com/someone/other-repo.git"
@@ -1827,21 +1400,6 @@ exit 0
 STUB
 chmod +x "$fixtureRepoSaveFail/scripts/luna/pipeline-cadence.sh"
 
-# A plain FILE sits where config.json's PARENT DIRECTORY needs to be --
-# save()'s own mkdirSync(dirname(p), {recursive:true}) genuinely cannot
-# create a directory where a file already exists, so save() throws a REAL
-# error -- while load() stays unaffected (fs.existsSync(p) is false, since
-# nothing can exist one level "inside" a plain file, so load() cleanly
-# returns defaultConfig(), exactly like a fresh install). This isolates the
-# SAVE failure from the (already-handled, pre-existing) LOAD failure path.
-# The path is built by STRING-CONCATENATING onto an already-winpath'd base
-# rather than winpath-ing the full blocked path directly: cygpath -m itself
-# refuses to convert a path through a non-directory component ("Not a
-# directory", rc=1), so winpath's `|| fallback` would silently hand node.exe
-# an UNconverted POSIX-style path that collides with nothing from node's own
-# view -- the trap that made an earlier version of this fixture
-# report "NO THROW". Kept as a documented trap for the next person tempted
-# to winpath the whole blocked path in one call.
 blockerFileSaveFail="$work/savefail-blocker"
 printf 'not a directory\n' > "$blockerFileSaveFail"
 workWinSaveFail="$(winpath "$work")"
@@ -1878,13 +1436,6 @@ grepq "$outSaveFail" -F -- 'skipping luna cadence arm/disarm and bridge persiste
   || fail "caseConfigSaveFailure [codex-3]: the run should WARN that it is skipping machine-state mutation after the save failure (got: $outSaveFail)"
 echo "ok: caseConfigSaveFailure [codex-3] a failed config save stops cadence arm/disarm (no spawn), rc reflects the failure, reporting still ran"
 
-# an unapplied cadence (the arm
-# step never ran because the config save failed) must NEVER appear under
-# installed: -- it belongs in skipped/still-manual instead. This is the
-# exact honesty guarantee V11 already covers for secrets/bridge probes;
-#  an earlier fix found the cadence-arm and bridge-persistence "declared but
-# never ran" branches still leaking into `actions` (which renders as
-# installed:) on an APPLIED run.
 installedBlockSaveFail=$(printf '%s' "$outSaveFail" | sed -n '/^installed:$/,/^$/p')
 manualBlockSaveFail=$(printf '%s' "$outSaveFail" | sed -n '/^still manual/,$p')
 grepq "$installedBlockSaveFail" -F -- 'cadence' \
@@ -1895,10 +1446,6 @@ grepq "$manualBlockSaveFail" -F -- 'NOT armed' \
   || fail "caseConfigSaveFailure [codex-1]: still-manual should say plainly that cadence is NOT armed (got: $manualBlockSaveFail)"
 echo "ok: caseConfigSaveFailure [codex-1] an unapplied cadence (arm never ran) is reported under still-manual, never under installed:"
 
-# bridge.enabled=true in the SAME
-# failed-save run (the profile above was flipped from bridge.enabled=false to
-# true for exactly this) -- the bridge config write claim must be gated on
-# the same save failure, never appearing under installed:.
 grepq "$installedBlockSaveFail" -F -- 'telegram bridge config' \
   && fail "caseConfigSaveFailure [codex-2]: the installed: block must NOT claim the bridge config was written when the config save failed (got installed block: $installedBlockSaveFail)"
 grepq "$manualBlockSaveFail" -F -- 'telegram bridge config' \
@@ -1906,16 +1453,6 @@ grepq "$manualBlockSaveFail" -F -- 'telegram bridge config' \
 grepq "$manualBlockSaveFail" -F -- 'NOT written' \
   || fail "caseConfigSaveFailure [codex-2]: still-manual should say plainly the bridge config was NOT written (got: $manualBlockSaveFail)"
 echo "ok: caseConfigSaveFailure [codex-2] an enabled bridge whose config save failed is reported under still-manual, never under installed:"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# caseConfigLoadFailure -- a MALFORMED ~/.himmel/config.json (invalid
-# JSON, distinct from caseConfigSaveFailure's SAVE failure above) must make
-# --dry-run report the exact same refusal applyLunaSectionsStep performs for
-# real, instead of silently substituting defaultConfig() and previewing
-# cadence/secrets/bridge actions the apply path will never perform. Both a
-# --dry-run and a real apply run against the SAME malformed file, so the two
-# can be checked for agreement, not just each in isolation.
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubLF="$work/stubLF"; mkdir -p "$stubLF"
 pathLF=$(build_path "$stubLF" bash jq python3 npm -- python)
@@ -1934,9 +1471,6 @@ exit 0
 STUB
 chmod +x "$fixtureRepoLF/scripts/luna/pipeline-cadence.sh"
 
-# A genuinely malformed config.json -- lunaConfigLib.load() throws a real
-# JSON.parse error against this, not a simulated one. Written via node (not
-# a bash redirect) so the winpath'd Windows-style path resolves correctly.
 configPathLF="$(winpath "$work/config-loadfail.json")"
 "$node_bin" -e "
 const fs = require('fs');
@@ -1946,14 +1480,6 @@ fs.mkdirSync(path.dirname(p), { recursive: true });
 fs.writeFileSync(p, '{ this is not valid json');
 "
 
-# luna.cadenceEnabled + bridge.enabled/installPersistence are all ON --
-# maximal surface for a leaked 'would arm'/'would install' preview line, so
-# a regression here has nowhere to hide. also names a
-# NON-pipeline unit (drift-fix, requires:'none') as armed here, so it
-# validates cleanly with vault=none; that's what lets this fixture reach the
-# config-load failure with a requested non-pipeline unit still in play, to
-# prove buildSummary's configLoadFailed branch reports it honestly instead
-# of dropping it.
 profileLF="$work/profileLF.json"
 cat > "$profileLF" <<JSON
 {
@@ -1968,7 +1494,6 @@ cat > "$profileLF" <<JSON
 }
 JSON
 
-# ── dry-run half ─────────────────────────────────────────────────────────
 set +e
 outLFDry=$(PATH="$pathLF" HOME="$homeLF" USERPROFILE="$(winpath "$homeLF")" HIMMELCTL_INTERACTIVE=0 \
   HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoLF")" \
@@ -2000,12 +1525,6 @@ grepq "$plannedBlockLFDry" -F -- 'bridge' \
   && fail "caseConfigLoadFailure: the planned: bucket must not mention the telegram bridge at all (got planned block: $plannedBlockLFDry)"
 grepq "$plannedBlockLFDry" -F -- 'secrets walk' \
   && fail "caseConfigLoadFailure: the planned: bucket must not mention the secrets walk at all (got planned block: $plannedBlockLFDry)"
-# before this fix, the configLoadFailed branch returned
-# only the two legacy luna-cadence/PHI lines and never reached the per-unit
-# loop, so a profile requesting a non-pipeline unit (drift-fix here) lost
-# that row entirely -- neither reported nor claimed armed. It must now
-# appear under skipped: with an honest "requested but not armed" wording,
-# and must NEVER appear under installed:.
 skippedBlockLFDry=$(printf '%s' "$outLFDry" | sed -n '/^skipped:$/,/^$/p')
 grepq "$skippedBlockLFDry" -F -- 'upstream drift-fix cadence — requested but not armed' \
   || fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: dry-run skipped: bucket should report the requested-but-not-armed drift-fix row (got skipped block: $skippedBlockLFDry)"
@@ -2013,7 +1532,6 @@ grepq "$outLFDry" -F -- 'would arm via drift-fix-cadence.sh' \
   && fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: the dry-run must never plan the drift-fix arm on a config-load failure (got: $outLFDry)"
 echo "ok: caseConfigLoadFailure dry-run names the load/parse failure and previews NO cadence/bridge actions as planned"
 
-# ── apply half (SAME malformed file) ────────────────────────────────────
 set +e
 outLFApply=$(PATH="$pathLF" HOME="$homeLF" USERPROFILE="$(winpath "$homeLF")" HIMMELCTL_INTERACTIVE=0 \
   HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepoLF")" \
@@ -2035,23 +1553,12 @@ grepq "$installedBlockLFApply" -F -- 'cadence' \
   && fail "caseConfigLoadFailure: the apply run's installed: block must not mention cadence (got installed block: $installedBlockLFApply)"
 grepq "$installedBlockLFApply" -F -- 'telegram bridge config' \
   && fail "caseConfigLoadFailure: the apply run's installed: block must not claim the bridge config was written (got installed block: $installedBlockLFApply)"
-# Fix 2 (apply half, same fixture): same honest skipped row, same
-# never-installed guarantee.
 skippedBlockLFApply=$(printf '%s' "$outLFApply" | sed -n '/^skipped:$/,/^$/p')
 grepq "$skippedBlockLFApply" -F -- 'upstream drift-fix cadence — requested but not armed' \
   || fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: apply skipped: bucket should report the requested-but-not-armed drift-fix row (got skipped block: $skippedBlockLFApply)"
 grepq "$installedBlockLFApply" -F -- 'drift-fix' \
   && fail "caseConfigLoadFailure [HIMMEL-2302 Fix 2]: the apply run's installed: block must not mention drift-fix at all (got installed block: $installedBlockLFApply)"
 echo "ok: caseConfigLoadFailure apply run also refuses (rc nonzero, no spawn, nothing claimed installed) -- agreeing with the dry-run half that nothing runs in this state"
-
-# ═══════════════════════════════════════════════════════════════════════════
-# caseLegacyReplayNoOp -- a
-# no-op legacy replay (no luna/bridge sections, vault=none: nothing in the
-# document changes) must leave an EXISTING config file's content byte-
-# identical (and mtime untouched -- proving save() was never called, not
-# just that it happened to write the same bytes), and must NOT create one
-# when none existed. Two sub-cases, one profile.
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubNoOp="$work/stubNoOp"; mkdir -p "$stubNoOp"
 pathNoOp=$(build_path "$stubNoOp" bash jq python3 npm -- python)
@@ -2072,7 +1579,6 @@ cat > "$profileNoOp" <<JSON
 }
 JSON
 
-# ── sub-case A: an EXISTING config file must survive byte-identical + mtime-untouched ──
 configPathNoOpA="$(winpath "$work/config-noopA.json")"
 "$node_bin" -e "
 process.env.HIMMEL_LUNA_CONFIG_PATH = '$configPathNoOpA';
@@ -2108,7 +1614,6 @@ grepq "$outNoOpA" -F -- 'unchanged — nothing to write' \
   || fail "caseLegacyReplayNoOp A: the run should say the config was unchanged (got: $outNoOpA)"
 echo "ok: caseLegacyReplayNoOp A [codex-1] a no-op legacy replay leaves an EXISTING config file's content and mtime untouched"
 
-# ── sub-case B: no config file existed -- a no-op legacy replay must NOT create one ──
 configPathNoOpB="$(winpath "$work/config-noopB-does-not-exist.json")"
 set +e
 outNoOpB=$(PATH="$pathNoOp" HOME="$homeNoOp" USERPROFILE="$(winpath "$homeNoOp")" HIMMELCTL_INTERACTIVE=0 \
@@ -2124,55 +1629,12 @@ set -e
   && fail "caseLegacyReplayNoOp B [codex-1]: a no-op legacy replay must NOT create ~/.himmel/config.json when none existed (got: $outNoOpB)"
 echo "ok: caseLegacyReplayNoOp B [codex-1] a no-op legacy replay does not create ~/.himmel/config.json when none existed"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# casePhiVault: the wizard's PHI/consent surface gains a
-# personal/medical-vault-path question and WIRES it to the guard surface
-# (~/.config/claude-glm/phi-roots + an offered .salus marker) the guardrails
-# already read (graph-refresh.sh:75/403, refresh-graph-map.sh:339,
-# graphify-fence.sh:330), closing the inertness class those
-# guards have been silently exposed to since nothing in the installer ever
-# created either input. HOME and CLAUDE_GLM_CONFIG_DIR are BOTH redirected
-# into this suite's own fixtures on every invocation below (belt + suspenders
-# over the hermeticity guard) so no case can ever touch the
-# operator's real ~/.config/claude-glm/phi-roots.
-# ═══════════════════════════════════════════════════════════════════════════
-
-# ── PV1 (interactive --dry-run): the question is asked in the PHI section, a
-# bare digit does NOT satisfy it (literal-only, live proof
-# alongside test-wizard-questions.sh case10's source-level check), and
-# answering with a path + consenting to the marker records BOTH in the
-# printed profile. --dry-run no longer writes the T3 cache
-# (same as caseVaultNoneNoOp's own step 1 below). PV2 below extracts the
-# equivalent JSON from this run's own stdout instead of reading it off disk
-# (without touching any real file), proven again explicitly in PV6.
 stubPV1="$work/stubPV1"; mkdir -p "$stubPV1"
-# `dirname` must resolve for real: every `install` invocation
-# unconditionally shells out to the real scripts/preflight-adopter.sh
-# (bin.js's runPreflight(), step 2), which resolves its own SCRIPT_DIR via
-# the external `dirname` command under `set -euo pipefail`. On a station
-# where `dirname` sits in the same directory as the scrubbed `python`
-# (e.g. /usr/bin on stock Ubuntu/Arch-family boxes, the same
-# hazard as the `bun` fix above), scrubbing that directory took `dirname`
-# down with it too, and this case's rc=0 assertion (verified by direct
-# repro: rc=1 with `dirname` missing, rc=0 once it resolves) is what
-# actually surfaces it. Listing it as PRESENT links the real binary into the
-# stub dir ahead of the scrubbed PATH, same as bash/jq/python3/npm above.
-# `install --dry-run` (unlike preflight-adopter.sh alone,
-# which needed only `dirname` above) now shells out to the real adopt.sh for
-# its own dry-run pass too, which unconditionally needs the rest of coreutils
-# below for its internal provenance-diff bookkeeping (temp-file copy/compare/
-# cleanup), even though --dry-run applies none of it permanently.
 pathPV1=$(build_path "$stubPV1" bash jq python3 npm dirname basename cat chmod cmp cp find grep install mkdir mv readlink realpath rm sed sort tail touch tr -- python)
-# `git` also collides with the scrubbed `python` on the same stations
-# every other stub dir in this suite covers hardGateCheck's
-# `git` presence check via make_git_stub's fake; PV1 never called it.
 make_git_stub "$stubPV1" "https://github.com/someone/other-repo.git"
 homePV1="$work/homePV1"; mkdir -p "$homePV1"
 cachePV1="$work/cache-pv1"; mkdir -p "$cachePV1"
 glmPV1="$work/glm-pv1"; mkdir -p "$glmPV1"
-# NOT pre-created: vaultMode=default-template scaffolds it fresh, and an
-# already-existing-but-unstamped directory trips the adopter preflight's own
-# "carries no luna-second-brain stamp" refusal, unrelated to this ticket.
 vaultPV1="$(winpath "$work/vault-pv1")"
 phiVaultPV1="$(winpath "$work/personal-vault-pv1")"; mkdir -p "$work/personal-vault-pv1"
 
@@ -2210,15 +1672,6 @@ grepq "$outPV1" -F '"createSalusMarker": true' \
   || fail "PV1: consenting to the .salus offer should record createSalusMarker=true (got: $outPV1)"
 echo "ok: PV1 the personal/medical-vault question is literal-only (a bare digit re-prompts) and records path + marker-consent in the profile"
 
-# ── PV2 (apply via --from-profile, non-dry, replaying PV1's own cache): the
-# declaration MATERIALIZES the guard inputs: phi-roots gets the path
-# appended in the LF-terminated, one-path-per-line format graph-refresh.sh's
-# _under_any_list (and refresh-graph-map.sh's twin) parse, and the .salus
-# marker is created at the vault root. A second identical apply proves the
-# MERGE RULE: append-if-absent, never a duplicate line for the same path.
-# --dry-run no longer WRITES the T3 cache (case2436d below), so
-# extract the printed profile JSON from PV1's own stdout instead -- see the
-# identical reasoning at caseVaultNoneNoOp's own step 1 above.
 cachefilePV1="$cachePV1/install-profile.json"
 extract_profile_json "$outPV1" > "$cachefilePV1"
 [ -s "$cachefilePV1" ] || fail "PV2: could not extract PV1's printed profile JSON from its --dry-run stdout (got: $outPV1)"
@@ -2250,8 +1703,6 @@ salusMarkerPV1="$work/personal-vault-pv1/.salus"
 [ -f "$salusMarkerPV1" ] \
   || fail "PV2: the consented .salus marker should be created at $salusMarkerPV1 (got: $outPV2a)"
 
-# Re-apply the SAME cache: the merge rule is append-if-absent, so a second
-# materialization of the same declared path must not duplicate the line.
 set +e
 outPV2b=$(run_pv2_apply); rcPV2b=$?
 set -e
@@ -2263,14 +1714,10 @@ grepq "$outPV2b" -F 'already present' \
   || fail "PV2: the second apply should report the path as already present, not re-add it (got: $outPV2b)"
 echo "ok: PV2 applying the recorded declaration appends phi-roots (LF-only) and creates the consented .salus marker; a repeat apply merges append-if-absent, never duplicating the entry"
 
-# ── PV3: the merge rule preserves an existing CRLF-saved file's OTHER
-# entries (never truncates what an operator or another tool put there) while
-# normalizing the rewrite to LF and deduping without a CRLF-vs-LF false
-# mismatch.
 glmPV3="$work/glm-pv3"; mkdir -p "$glmPV3"
 priorEntryPV3="$(winpath "$work/some-other-declared-root")"
 printf '%s\r\n' "$priorEntryPV3" > "$glmPV3/phi-roots"
-vaultPV3="$(winpath "$work/vault-pv3")"  # not pre-created, matches caseApply's vaultPathApply convention
+vaultPV3="$(winpath "$work/vault-pv3")"
 
 profilePV3="$work/profilePV3.json"
 cat > "$profilePV3" <<JSON
@@ -2303,19 +1750,6 @@ grepq "$phiRootsBodyPV3" -F "$vaultPV3" \
   || fail "PV3: the newly declared path should be appended alongside the preserved entry (got: $phiRootsBodyPV3)"
 [ "$(python -c "print(open(r'$(winpath "$glmPV3/phi-roots")','rb').read().count(b'\r'))")" -eq 0 ] \
   || fail "PV3 [HIMMEL-1680 class]: the rewritten phi-roots must be LF-only even though the pre-existing file was CRLF-saved (got: $phiRootsBodyPV3)"
-# mergePhiRoot now writes via a sibling tmp file +
-# rename() (atomic write, torn-write fix). This listing proves the tmp file
-# never survives a normal run: exactly one entry (phi-roots itself), no
-# `.phi-roots.<pid>.tmp` litter left behind in the config dir. NOTE this does
-# NOT discriminate pre-/post-fix (same as PV9d's own note): the pre-fix code
-# wrote `file` directly with no tmp file at all, so "no .tmp litter" was
-# already trivially true before this change too. It's a regression guard
-# against a FUTURE tmp-cleanup bug, not proof the atomic-write fix itself
-# exists. An interruption-mid-write is inherently hard to simulate
-# behaviorally in a hermetic test; the actual discriminating proof that fix 3
-# landed is source-level: test-wizard-noinstall-guard.sh's caseC pin on
-# `fs.writeFileSync(tmp, lines.join('` (was `fs.writeFileSync(file, ...`
-# pre-fix: that exact string is absent before this change).
 glmPV3Listing=$(ls -a "$glmPV3")
 [ "$(printf '%s\n' "$glmPV3Listing" | grep -c '^phi-roots$')" -eq 1 ] \
   || fail "PV3 [HIMMEL-2347 CR fix 3]: expected exactly one phi-roots file, got: $glmPV3Listing"
@@ -2323,10 +1757,8 @@ grep -q '\.tmp$' <<<"$glmPV3Listing" \
   && fail "PV3 [HIMMEL-2347 CR fix 3]: the atomic-write tmp file must be renamed away, never left behind in the config dir (got: $glmPV3Listing)"
 echo "ok: PV3 a CRLF-saved phi-roots file's existing entries survive the merge, the rewrite normalizes to LF-only, and the atomic-write tmp file is never left behind"
 
-# ── PV4: declining the .salus offer still records the declaration (phi-
-# roots is written regardless; only the consented marker write is gated).
 glmPV4="$work/glm-pv4"; mkdir -p "$glmPV4"
-vaultPV4="$(winpath "$work/vault-pv4")"  # not pre-created, matches caseApply's vaultPathApply convention
+vaultPV4="$(winpath "$work/vault-pv4")"
 profilePV4="$work/profilePV4.json"
 cat > "$profilePV4" <<JSON
 {
@@ -2356,10 +1788,6 @@ grepq "$(cat "$glmPV4/phi-roots")" -F "$vaultPV4" \
   && fail "PV4: declining the .salus offer must NOT create the marker (got a .salus file at $work/vault-pv4/.salus)"
 echo "ok: PV4 declining the .salus marker offer still records the declaration and still writes phi-roots"
 
-# ── PV5: a declared vault path that does not YET exist is still a valid
-# declaration (design constraint: a not-yet-created vault is not a reason to
-# drop it): phi-roots is written regardless, and the consented .salus offer
-# is honestly deferred (never silently claimed) rather than crashing.
 glmPV5="$work/glm-pv5"; mkdir -p "$glmPV5"
 vaultPV5="$(winpath "$work/vault-pv5-does-not-exist")"
 profilePV5="$work/profilePV5.json"
@@ -2391,13 +1819,6 @@ grepq "$outPV5" -F 'does not exist yet' \
   || fail "PV5: the run should say honestly that the .salus marker was NOT created, rather than silently claiming it (got: $outPV5)"
 echo "ok: PV5 a declared vault path that does not yet exist still writes phi-roots; the consented .salus marker is honestly deferred, never silently claimed"
 
-# ── PV6 (not-asked discipline, the regression that matters most): a run
-# that never reaches the personal-vault question must leave phi-roots
-# UNTOUCHED and fabricate no phiVaultPath. Two angles: (a) the interactive
-# vault=none cache never serializes the field at all (extends
-# caseVaultNoneNoOp's own "not asked" proof above with the SAME cache file);
-# (b) a legacy --from-profile replay with NO luna section leaves an
-# EXISTING, pre-seeded phi-roots file byte-identical.
 echo "$cacheBodyVN" | jq -e 'has("luna") | not' >/dev/null \
   || fail "PV6a: (sanity re-check) the vault=none cache from caseVaultNoneNoOp must still carry no luna key at all"
 echo "$cacheBodyVN" | jq -e '(.luna.phiVaultPath // null) == null' >/dev/null \
@@ -2434,11 +1855,8 @@ after:  $phiRootsAfterPV6"
   || fail "PV6b [HIMMEL-2347]: a run whose profile carries no luna section must leave phi-roots' mtime untouched (never rewritten) -- before=$mtimeBeforePV6 after=$mtimeAfterPV6"
 echo "ok: PV6b a legacy replay with no luna section leaves an existing phi-roots file byte-identical -- not-asked never fabricates a write"
 
-# ── PV7: --dry-run's unconditional zero-mutation guarantee covers phi-roots
-# and the .salus marker too: the DRY: preview lines print, but neither file
-# is created.
 glmPV7="$work/glm-pv7"; mkdir -p "$glmPV7"
-vaultPV7="$(winpath "$work/vault-pv7")"  # not pre-created, matches caseApply's vaultPathApply convention
+vaultPV7="$(winpath "$work/vault-pv7")"
 profilePV7="$work/profilePV7.json"
 cat > "$profilePV7" <<JSON
 {
@@ -2468,13 +1886,6 @@ grepq "$outPV7" -F 'DRY: .salus marker ->' \
   && fail "PV7 [--dry-run zero-mutation]: --dry-run must NOT actually create the .salus marker (found: $work/vault-pv7/.salus)"
 echo "ok: PV7 --dry-run prints the intended phi-roots write and .salus offer and creates neither file"
 
-# ── PV8: an existing `.salus` marker WITH CONTENT
-# must survive a re-consented offer byte-for-byte: the pre-fix code did an
-# unconditional fs.writeFileSync(path, '') on every consenting run, which
-# truncates whatever an operator or another tool had already put in the
-# marker. The guards only check existence ([ -e "$d/.salus" ]), so an
-# existing marker never needs rewriting -- and the run must say so honestly
-# ("already present"), never "created".
 glmPV8="$work/glm-pv8"; mkdir -p "$glmPV8"
 vaultPV8="$(winpath "$work/vault-pv8")"; mkdir -p "$work/vault-pv8"
 markerPV8="$work/vault-pv8/.salus"
@@ -2514,14 +1925,6 @@ grepq "$outPV8" -F "himmelctl: created" \
   && fail "PV8: the run must NOT claim it created a marker that already existed (got: $outPV8)"
 echo "ok: PV8 an existing .salus marker with content survives a consented offer byte-for-byte; the run reports it as already present, never created"
 
-# ── PV9 (profile validation on luna.phiVaultPath):
-# the pre-fix validator only checked `typeof === 'string'`, so a blank,
-# whitespace-only, or RELATIVE path was silently accepted -- a relative
-# entry never matches the guards' absolute-path comparison (silently inert,
-# the class), and path.join(phiVaultAbs, '.salus') on one
-# resolves against the installer's cwd, not the declared vault.  9a-9c: each
-# of relative/blank/whitespace-only must be REJECTED (rc=2, naming the
-# field).
 fixtureRepoPV9="$work/fixture-repo-pv9"; mkdir -p "$fixtureRepoPV9/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV9/scripts/adopt.sh"
 chmod +x "$fixtureRepoPV9/scripts/adopt.sh"
@@ -2533,8 +1936,6 @@ for i9 in 0 1 2; do
   val9="${pv9_values[$i9]}"
   desc9="${pv9_descs[$i9]}"
   profilePV9="$work/profilePV9-$label9.json"
-  # jq -n so an empty/whitespace value round-trips into the JSON exactly,
-  # without a heredoc's own quoting to fight.
   jq -n --arg v "$val9" '{
     schemaVersion: 2, profile: "custom", devOverlay: false, tier: "standard", scope: "project",
     vault: {mode:"none", path:""}, handover: {mode:"inline", path:""},
@@ -2555,12 +1956,6 @@ for i9 in 0 1 2; do
 done
 echo "ok: PV9a-c a relative, blank, or whitespace-only luna.phiVaultPath is rejected (rc=2, names the field)"
 
-# ── PV9d -- a leading '~' is explicitly accepted (expandHome() resolves it
-# later, downstream of this validation). NOTE this one does NOT discriminate
-# pre-/post-fix: the pre-fix validator's bare typeof==='string' check never
-# rejected '~' either (verified by hand). It stays as a regression guard
-# against an absolute-only implementation of fix 2 that would incorrectly
-# reject a '~'-prefixed value before expandHome() ever runs.
 homeTildePV9="$work/home-tilde-pv9"; mkdir -p "$homeTildePV9"
 profilePV9d="$work/profilePV9d.json"
 cat > "$profilePV9d" <<JSON
@@ -2587,25 +1982,8 @@ grepq "$(cat "$glmPV9d/phi-roots" 2>/dev/null)" -F "personal-vault-tilde" \
   || fail "PV9d: the expanded ~-path should land in phi-roots (got: $(cat "$glmPV9d/phi-roots" 2>/dev/null))"
 echo "ok: PV9d a '~'-prefixed luna.phiVaultPath is accepted by validation and expanded before being recorded"
 
-# ── PV10: a phi-roots READ failure must not discard
-# existing entries, and must not abort the whole install: pre-fix,
-# mergePhiRoot()'s unconditional `catch (_e) { lines = []; }` treated ANY
-# read failure (not just "no file yet") as "empty file", then the
-# unconditional rewrite either silently loses every already-recorded root,
-# or (when the write ALSO fails, as it does here since the "file" is a
-# directory) throws with no try/catch anywhere above mergePhiRoot() --
-# main()'s own top-level .catch() turns that into a bare `himmelctl: EISDIR:
-# ...` line and aborts the ENTIRE run right there, skipping every step after
-# it (bridge/cadence wiring, the plugin step, the install summary, the
-# uninstall footer) instead of completing the run and reporting the one
-# failure honestly.
-# Simulated portably per the brief: CLAUDE_GLM_CONFIG_DIR points at a
-# directory whose `phi-roots` entry is itself a DIRECTORY, so
-# fs.readFileSync raises EISDIR -- verified by hand on this host (a bare
-# MSYS-style /tmp/... path resolves to C:\tmp and gives ENOENT instead; an
-# absolute winpath()'d path under $work reliably gives EISDIR here).
 glmPV10="$work/glm-pv10"; mkdir -p "$glmPV10"
-mkdir -p "$glmPV10/phi-roots"   # a DIRECTORY named phi-roots, not a file
+mkdir -p "$glmPV10/phi-roots"
 vaultPV10="$(winpath "$work/vault-pv10")"; mkdir -p "$work/vault-pv10"
 profilePV10="$work/profilePV10.json"
 cat > "$profilePV10" <<JSON
@@ -2639,44 +2017,13 @@ grepq "$outPV10" -F "To uninstall later:" \
   || fail "PV10: phi-roots must stay untouched (still the directory it was) -- the unreadable path must never be rewritten (got: $(ls -la "$glmPV10" 2>&1))"
 echo "ok: PV10 a phi-roots read failure (EISDIR) is surfaced honestly (non-zero rc, 'PHI root NOT recorded') and the install completes rather than losing entries or aborting mid-run"
 
-# ── The FAILS-BEFORE observation: every PV1-PV7
-# assertion above targets code that did not exist before this ticket. VERIFIED
-# by hand: running this suite against the pre-2347 bin.js (HEAD of this
-# branch before the fix), PV1 fails first -- "answering '1' (a bare digit)
-# must NOT satisfy the personal-vault question ... got 0" -- because
-# askQuestions() never asks it at all (closed-stdin fast-fills every
-# subsequent prompt with '', so the reprompt count is 0, not 2). Every later
-# PV case would fail the same way in turn (buildAnswers() never carries
-# phiVaultPath/createSalusMarker, applyLunaSectionsStep()/
-# previewLunaSections() never write/preview phi-roots or .salus at all) --
-# not re-run here since that would require checking out a second bin.js
-# mid-suite.
-
-# ═══════════════════════════════════════════════════════════════════════════
-# four fixes verified in this pass
-# fix 1 (interactive-site validation gap), fix 2 (consented marker-creation
-# failure must set rc=1), fix 4 (createSalusMarker without phiVaultPath is
-# rejected). Fix 3 (atomic write) is covered by the tmp-litter assertion
-# added to PV3 above, alongside its existing preserve/append/LF-only checks.
-# ═══════════════════════════════════════════════════════════════════════════
-
-# ── PV11: the INTERACTIVE personal/medical vault
-# path question re-prompts on a RELATIVE answer instead of accepting it:
-# pre-fix, loadProfile() was the ONLY enforcement point (PV9a-c above), so an
-# operator typing a relative path AT THE WIZARD ITSELF sailed straight
-# through, the same inertness bug PV9 already closed for
-# --from-profile, reopened for the live question. Same convention as
-# PV1's own bare-digit reprompt proof: count the prompt header occurrences.
 stubPV11="$work/stubPV11"; mkdir -p "$stubPV11"
-# `dirname` + `git`: same PV1 fixture gap. See PV1's own
-# comment above for the full mechanics (real `dirname`/`git` collide with the
-# scrubbed `python` in the same PATH dir on some stations).
 pathPV11=$(build_path "$stubPV11" bash jq python3 npm dirname basename cat chmod cmp cp find grep install mkdir mv readlink realpath rm sed sort tail touch tr -- python)
 make_git_stub "$stubPV11" "https://github.com/someone/other-repo.git"
 homePV11="$work/homePV11"; mkdir -p "$homePV11"
 cachePV11="$work/cache-pv11"; mkdir -p "$cachePV11"
 glmPV11="$work/glm-pv11"; mkdir -p "$glmPV11"
-vaultPV11="$(winpath "$work/vault-pv11")"  # not pre-created, same as PV1
+vaultPV11="$(winpath "$work/vault-pv11")"
 phiVaultPV11="$(winpath "$work/personal-vault-pv11")"; mkdir -p "$work/personal-vault-pv11"
 relativeAnswerPV11="relative/pv11-personal-vault"
 
@@ -2717,15 +2064,6 @@ grepq "$outPV11" -F "\"phiVaultPath\": \"$relativeAnswerPV11\"" \
   && fail "PV11: the rejected relative answer must NEVER be recorded as luna.phiVaultPath (got: $outPV11)"
 echo "ok: PV11 the interactive personal/medical-vault-path question re-prompts on a relative answer and records only the later absolute one"
 
-# ── PV12 (1, continued): materializing PV11's own
-# recorded declaration never writes the rejected relative string into
-# phi-roots; only the absolute path that was ultimately accepted lands
-# there. (This step's own cache already carries the fixed value by
-# construction. PV11 above is the case that actually discriminates
-# pre-/post-fix behavior at the wizard; this closes the loop end-to-end.)
-# --dry-run no longer WRITES the T3 cache -- extract the
-# printed profile JSON from PV11's own stdout instead (see the identical
-# reasoning at caseVaultNoneNoOp's own step 1 above).
 cachefilePV11="$cachePV11/install-profile.json"
 extract_profile_json "$outPV11" > "$cachefilePV11"
 [ -s "$cachefilePV11" ] || fail "PV12: could not extract PV11's printed profile JSON from its --dry-run stdout (got: $outPV11)"
@@ -2749,18 +2087,6 @@ grepq "$phiRootsBodyPV11" -F "$relativeAnswerPV11" \
   && fail "PV12: phi-roots must never contain the rejected RELATIVE answer (got: $phiRootsBodyPV11)"
 echo "ok: PV12 materializing the wizard's own recorded declaration writes only the accepted absolute path into phi-roots, never the rejected relative one"
 
-# ── PV13: a CONSENTED.salus creation that genuinely
-# fails must surface as a non-zero rc, not a silent WARN-and-exit-0. EEXIST
-# (PV8) is NOT this case (a directory named .salus was tried and, verified by
-# hand on this Windows/Node host, produces EEXIST: success/"already
-# present", not a failure). What DOES reliably fail here: making
-# luna.phiVaultPath itself an existing FILE (not a directory). fs.existsSync
-# is true (so the marker-creation branch is reached, not the "does not exist
-# yet" deferral), but fs.writeFileSync(path.join(fileAsVault, '.salus'), '',
-# {flag:'wx'}) then fails with ENOENT (verified by hand: `node -e` against
-# this exact shape on this host). phi-roots is written BEFORE the marker
-# attempt (independent write), so it should still record the declaration,
-# only the marker half fails.
 glmPV13="$work/glm-pv13"; mkdir -p "$glmPV13"
 phiVaultFilePV13="$(winpath "$work/phivault-pv13-as-file")"
 printf 'not a directory' > "$work/phivault-pv13-as-file"
@@ -2794,11 +2120,6 @@ grepq "$(cat "$glmPV13/phi-roots" 2>/dev/null)" -F "$phiVaultFilePV13" \
   || fail "PV13: phi-roots should still record the declaration even though the marker failed (got: $(cat "$glmPV13/phi-roots" 2>/dev/null))"
 echo "ok: PV13 a consented .salus creation that genuinely fails sets a non-zero rc while still recording phi-roots"
 
-# ── PV14: createSalusMarker:true with NO
-# phiVaultPath is a marker request that can never be applied
-# (applyLunaSectionsStep only reaches the marker block when phiVaultPath is
-# truthy). Reject it in profile validation, same rc=2/field-naming shape as
-# PV9a-c, rather than silently accepting a request that will silently no-op.
 fixtureRepoPV14="$work/fixture-repo-pv14"; mkdir -p "$fixtureRepoPV14/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV14/scripts/adopt.sh"
 chmod +x "$fixtureRepoPV14/scripts/adopt.sh"
@@ -2826,28 +2147,6 @@ grepq "$outPV14" -i "field 'luna.createSalusMarker'" \
   || fail "PV14: should name luna.createSalusMarker in the rejection (got: $outPV14)"
 echo "ok: PV14 createSalusMarker:true without a declared phiVaultPath is rejected by profile validation (rc=2, names the field)"
 
-# ── PV15: an existing phi-roots file's permissions
-# survive the atomic tmp+rename replace introduced by fix 3. Fix 3 replaced
-# an in-place fs.writeFileSync (which preserves the target's existing mode)
-# with a fresh tmp file + rename, and a fresh tmp file gets the platform
-# default mode -- silently WIDENING an operator-restricted phi-roots on
-# rename. mergePhiRoot() now fs.statSync()s the pre-existing file and
-# re-applies its mode to tmp before the rename carries it onto the target.
-# NOTE this assertion does NOT discriminate pre-/post-fix on THIS
-# Windows/Git-Bash host, verified by hand: fs.chmodSync()/fs.statSync() here
-# only round-trip a BINARY "has any write bit" -> the DOS read-only
-# attribute -- any mode with an owner-write bit (0600 included) reads back
-# as 0666 both before and after this fix (a freshly-created tmp file's own
-# default mode is ALSO 0666 here, so the pre-fix widening this test targets
-# is invisible on this host), and the one mode that DOES read back
-# distinctly (0444, no write bits at all) makes fs.renameSync() itself fail
-# with EPERM on Windows when it would replace a read-only target -- a
-# separate, pre-existing limitation of fix 3's tmp+rename mechanism
-# (present with or without this fix, verified by hand), not something
-# addressed or introduced here. It stays as a regression guard: on POSIX a
-# fresh file's umask-restricted default mode (typically 0644) genuinely
-# differs from an operator's tighter 0600, so there this assertion DOES
-# discriminate (same non-discriminating-here precedent as PV9d/PV3).
 glmPV15="$work/glm-pv15"; mkdir -p "$glmPV15"
 priorRootPV15="$(winpath "$work/vault-pv15-prior")"
 printf '%s\n' "$priorRootPV15" > "$glmPV15/phi-roots"
@@ -2885,14 +2184,6 @@ modeAfterPV15=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode
   || fail "PV15 [HIMMEL-2347 CR fix 7]: phi-roots' mode must survive the atomic replace (before=$modeBeforePV15 after=$modeAfterPV15)"
 echo "ok: PV15 an existing phi-roots' permissions survive the atomic tmp+rename replace when a new root is appended (see NOTE above: non-discriminating on this Windows/Git-Bash host)"
 
-# ── PV16: a root differing from an already-listed
-# one ONLY by a trailing space is a genuinely DISTINCT POSIX path and must
-# be appended, not silently treated as "already present". The pre-fix
-# norm() trimmed the INCOMING root before comparing, so "/vault" and
-# "/vault " (trailing space) collapsed to the same key and the
-# space-suffixed declaration was silently dropped -- the guard stays inert
-# for the path the operator actually declared (the exact class
-# this ticket exists to close).
 glmPV16="$work/glm-pv16"; mkdir -p "$glmPV16"
 vaultPV16="$(winpath "$work/vault-pv16")"
 printf '%s\n' "$vaultPV16" > "$glmPV16/phi-roots"
@@ -2928,14 +2219,9 @@ phiRootsBodyPV16=$(cat "$glmPV16/phi-roots")
   || fail "PV16 [HIMMEL-1773 class]: a root differing only by a trailing space must be treated as DISTINCT and appended, not silently skipped as 'already present' (got: $phiRootsBodyPV16)"
 echo "ok: PV16 a root differing from a listed one only by a trailing space is treated as distinct and is appended, never silently merged away"
 
-# ── PV17: stripping trailing separators for the
-# dedupe comparison must not collapse a root to the empty string: pre-fix,
-# norm("/") stripped the lone "/" down to "", so a declared root of "/"
-# spuriously compared equal to any blank line already in the file and was
-# silently dropped.
 glmPV17="$work/glm-pv17"; mkdir -p "$glmPV17"
 priorOtherPV17="$(winpath "$work/vault-pv17-other")"
-printf '%s\n\n' "$priorOtherPV17" > "$glmPV17/phi-roots"   # entry + a stray blank line
+printf '%s\n\n' "$priorOtherPV17" > "$glmPV17/phi-roots"
 
 fixtureRepoPV17="$work/fixture-repo-pv17"; mkdir -p "$fixtureRepoPV17/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV17/scripts/adopt.sh"
@@ -2967,12 +2253,6 @@ grepq "$phiRootsBodyPV17" -F "$priorOtherPV17" \
   || fail "PV17: the pre-existing entry must survive (got: $phiRootsBodyPV17)"
 echo "ok: PV17 a root of '/' is appended as itself, not collapsed to empty by the trailing-separator strip, and does not match a pre-existing blank line"
 
-# ── PV18: a trailing separator is not
-# semantically significant, so it must be stripped on the INCOMING root too
-# (stripped it on the stored side only): a stored "/vault" and a
-# declared "/vault/" name the same directory and must dedupe as one entry in
-# BOTH declaration orders, else phi-roots grows without bound across
-# repeated installs of the same root.
 glmPV18="$work/glm-pv18"; mkdir -p "$glmPV18"
 vaultPV18="$(winpath "$work/vault-pv18")"
 printf '%s\n' "$vaultPV18" > "$glmPV18/phi-roots"
@@ -3009,17 +2289,6 @@ grepq "$outPV18" -F 'already present' \
   || fail "PV18: should report the slash-suffixed declaration as already present (got: $outPV18)"
 echo "ok: PV18 a trailing-separator-only difference from an already-stored root ('/vault' stored, '/vault/' declared) appends nothing"
 
-# ── PV19 (same as PV18, reverse order): stored WITH the trailing separator,
-# declared WITHOUT one. The comparison is symmetric (same normalization on
-# both sides), so this must dedupe identically to PV18. NOTE this direction
-# does NOT discriminate pre-/post-fix, verified by hand: the earlier
-# normStored() already stripped a trailing separator off the STORED side, so
-# a bare (unsuffixed) declared root already matched a slash-suffixed stored
-# one before this fix too. The round-4 bug (PV18) only bit when the
-# separator was on the INCOMING side, which normStored never touched. Kept
-# as a regression guard proving the new symmetric rule doesn't regress the
-# direction that already worked, same non-discriminating precedent as
-# PV3/PV9d/PV15/PV22.
 glmPV19="$work/glm-pv19"; mkdir -p "$glmPV19"
 vaultPV19="$(winpath "$work/vault-pv19")"
 printf '%s/\n' "$vaultPV19" > "$glmPV19/phi-roots"
@@ -3053,15 +2322,9 @@ linesPV19=$(printf '%s\n' "$phiRootsBodyPV19" | grep -c -v '^$')
   || fail "PV19 [HIMMEL-2347 CR fix 8, symmetric]: declaring '/vault' when '/vault/' is already stored must append NOTHING, expected 1 line, got $linesPV19: $phiRootsBodyPV19"
 echo "ok: PV19 the reverse order (stored '/vault/', declared '/vault') also dedupes to nothing appended — the rule is symmetric"
 
-# ── PV20: whitespace is NOT a separator: a stored
-# entry with a trailing space must NOT suppress a distinct incoming root
-# that lacks one. the earlier `.trim` on the stored side alone made this
-# false-suppress; the fix drops trimming entirely so both survive as two
-# distinct entries (the mirror image of PV16, which proved the incoming side
-# was never trimmed either).
 glmPV20="$work/glm-pv20"; mkdir -p "$glmPV20"
 vaultPV20="$(winpath "$work/vault-pv20")"
-printf '%s \n' "$vaultPV20" > "$glmPV20/phi-roots"   # stored WITH a trailing space
+printf '%s \n' "$vaultPV20" > "$glmPV20/phi-roots"
 
 fixtureRepoPV20="$work/fixture-repo-pv20"; mkdir -p "$fixtureRepoPV20/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV20/scripts/adopt.sh"
@@ -3093,12 +2356,6 @@ phiRootsBodyPV20=$(cat "$glmPV20/phi-roots")
   || fail "PV20 [HIMMEL-2347 CR fix 8]: a stored '/vault ' (trailing space) must NOT suppress a distinct incoming '/vault' — both must end up present (got: $phiRootsBodyPV20)"
 echo "ok: PV20 a stored entry with a trailing space does not falsely suppress a genuinely distinct incoming root without one; both are recorded"
 
-# ── PV21: a replay that adds nothing (root already
-# present) must not touch the file at all: no tmp+rename, no metadata bump.
-# Compared via python's st_mtime_ns rather than a raw `stat -c`/`stat -f`
-# pair: this file already leans on python for stat-shaped assertions
-# (PV15's st_mode) because it is the one reliable cross-platform reader on
-# this Windows/Git-Bash host.
 glmPV21="$work/glm-pv21"; mkdir -p "$glmPV21"
 vaultPV21="$(winpath "$work/vault-pv21")"
 printf '%s\n' "$vaultPV21" > "$glmPV21/phi-roots"
@@ -3134,16 +2391,6 @@ mtimeAfterPV21=$(python -c "import os,sys; print(os.stat(sys.argv[1]).st_mtime_n
   || fail "PV21 [HIMMEL-2347 CR fix 9]: a no-op replay (root already present) must not rewrite phi-roots at all (mtime_ns before=$mtimeBeforePV21 after=$mtimeAfterPV21)"
 echo "ok: PV21 a replay that adds nothing (root already present) does not rewrite phi-roots — mtime is unchanged"
 
-# ── PV22: a first-time phi-roots (no existing file,
-# nothing to preserve) is created owner-only rather than keeping whatever the
-# platform default mode would otherwise be; PV15 already covers the other
-# half (an EXISTING file's mode surviving the atomic replace). NOTE like
-# PV15: fs.chmodSync()/fs.statSync() on this Windows/Git-Bash host only
-# round-trip a binary "has any write bit" -> the DOS read-only attribute, so
-# 0o600 (has the owner-write bit) reads back identically to the platform
-# default here and this assertion does NOT discriminate on this host,
-# verified by hand. On POSIX, a fresh file's umask-restricted default
-# (typically 0644) genuinely differs from 0600, so there it does.
 glmPV22="$work/glm-pv22"; mkdir -p "$glmPV22"
 vaultPV22="$(winpath "$work/vault-pv22")"
 
@@ -3175,26 +2422,6 @@ modePV22=$(python -c "import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o
   || echo "note: PV22 [HIMMEL-2347 CR fix 10]: first-time phi-roots mode is $modePV22, not 0o600 -- non-discriminating on this Windows/Git-Bash host per the NOTE above, not a failure"
 echo "ok: PV22 a first-time phi-roots is created owner-only where this host's chmod semantics can show it (see NOTE above)"
 
-# ── PV23: luna.phiVaultPath carrying an embedded CR or LF is
-# rejected by profile validation, not silently split into two phi-roots
-# lines. mergePhiRoot() writes phi-roots ONE PATH PER LINE and the PHI
-# guards (graph-refresh.sh, refresh-graph-map.sh) read it back line-wise, so
-# a declared path containing a newline was stored (pre-fix) as two lines and
-# read back as two bogus roots, neither of which is the directory the
-# operator actually declared -- the wrong-direction failure (reports
-# success, protects the wrong thing). Reachable via --from-profile: profile
-# JSON is arbitrary and profiles are generated/copied between machines, so
-# "who would type that" doesn't apply the way it would to the interactive
-# readline site. The embedded byte is placed via a JSON \n/\r ESCAPE
-# SEQUENCE (two literal chars, backslash + n/r) written into the profile
-# text -- not a raw CR/LF byte threaded through argv -- because passing a
-# raw CR through jq's argv on this Windows/Git-Bash host was observed (by
-# hand, running this exact case) to get silently eaten by the MSYS
-# argv-translation layer before jq ever saw it (LF survived intact; CR did
-# not) -- a variant of this suite's own file-header MSYS-mangling warning.
-# JSON.parse() on this escape sequence produces the exact same in-memory
-# control byte a raw one would, so the predicate under test sees an
-# identical string either way; only the on-disk profile encoding differs.
 fixtureRepoPV23="$work/fixture-repo-pv23"; mkdir -p "$fixtureRepoPV23/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV23/scripts/adopt.sh"
 chmod +x "$fixtureRepoPV23/scripts/adopt.sh"
@@ -3202,19 +2429,6 @@ vaultBasePV23="$(winpath "$work/vault-pv23")"
 pv23_labels=(23a 23b)
 pv23_escapes=('\n' '\r')
 pv23_descs=("an embedded LF" "an embedded CR")
-# the expected reason is now per-BYTE, not shared
-# across the loop, because the two phi-roots readers disagree about a bare
-# CR. The PHI guards' `read -r` (graph-refresh.sh's _under_any_list) splits
-# on LF only and strips a trailing \r, so a mid-line CR survives inside ONE
-# guard entry -- no immediate split. But bin.js's own mergePhiRoot() re-reads
-# phi-roots with split(/\r\n|\r|\n/), where a bare CR IS a separator, then
-# writes every line back joined with \n -- so the split does not happen on
-# THIS declaration, it happens (and gets persisted) on the NEXT
-# mergePhiRoot() run. LF has no such ambiguity: both readers split on it
-# immediately. pv23_reasons pins what each iteration's message MUST contain;
-# pv23_not_reasons pins what it must NOT (empty means no such check) --
-# together they stop the reason collapsing back into one clause that is
-# right for LF and wrong for CR.
 pv23_reasons=("line-delimited storage" "corrupts the stored path")
 pv23_not_reasons=("" "line-delimited storage")
 for i23 in 0 1; do
@@ -3240,19 +2454,9 @@ JSON
     HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv23-$label23")" \
     "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV23")" </dev/null 2>&1); rc23=$?
   set -e
-  # Pre-fix observation (verified by hand against the un-patched predicate,
-  # which only checked non-blank + path.isAbsolute()): node's path.isAbsolute()
-  # looks only at the string's PREFIX, so a value that starts with a real
-  # absolute path and then carries a trailing "\nnot-a-real-root" or
-  # "\rnot-a-real-root" still satisfied it -- rc was 0, not 2. This case
-  # discriminates.
   [ "$rc23" -eq 2 ] || fail "PV23$label23 [HIMMEL-2424]: $desc23 luna.phiVaultPath should be rejected with rc=2 (got rc=$rc23): $out23"
   grepq "$out23" -i "field 'luna.phiVaultPath'" \
     || fail "PV23$label23: should name the bad luna.phiVaultPath field (got: $out23)"
-  # see the per-iteration note above pv23_reasons --
-  # 23a (LF) keeps the immediate line-split reason; 23b (CR) gets its own
-  # reason and must NOT carry 23a's immediate-split claim. The sibling PV25
-  # assertion below pins the NUL half (it must not claim a line split either).
   grepq "$out23" -F "${pv23_reasons[$i23]}" \
     || fail "PV23$label23 [HIMMEL-2424 CR]: $desc23's rejection must give its own reason, expected to contain \"${pv23_reasons[$i23]}\" (got: $out23)"
   if [ -n "${pv23_not_reasons[$i23]}" ]; then
@@ -3264,10 +2468,6 @@ JSON
 done
 echo "ok: PV23a-b a luna.phiVaultPath containing an embedded CR or LF is rejected (rc=2, names the field, phi-roots stays absent)"
 
-# ── PV23c (positive control): a legitimate absolute path with none of
-# PV23's forbidden bytes still passes (guards against the fix over-
-# rejecting; PV1/PV2/PV5/PV22 above already cover this shape too, but this
-# one sits right next to the new check as a direct before/after contrast).
 glmPV23c="$work/glm-pv23c"; mkdir -p "$glmPV23c"
 profilePV23c="$work/profilePV23c.json"
 jq -n --arg v "$vaultBasePV23" '{
@@ -3289,21 +2489,6 @@ grepq "$(cat "$glmPV23c/phi-roots" 2>/dev/null)" -F "$vaultBasePV23" \
   || fail "PV23c: the accepted path should land in phi-roots (got: $(cat "$glmPV23c/phi-roots" 2>/dev/null))"
 echo "ok: PV23c a clean absolute luna.phiVaultPath with no forbidden byte is still accepted (guards against over-rejecting)"
 
-# ── PV24: a NON-STRING luna.phiVaultPath still produces
-# the 'must be a string' validation error, not a raw TypeError. A reviewer
-# raised this as Critical: loadProfile() reads phiVaultPathBadByte(v)
-# -- which does v.indexOf(...) -- inside the isValidPhiVaultPathAnswer()
-# branch, and the claim was that a non-string value could reach it and die
-# with "v.indexOf is not a function" instead of the intended message. It
-# cannot: the string-type check a few lines above (bin.js ~1606) runs
-# FIRST and calls profileError(), which ends in process.exit(2) and never
-# returns -- 33 call sites in this file, including the sibling
-# createSalusMarker checks right below this one, depend on exactly that
-# contract. This case is a GUARD against a future refactor that makes
-# profileError() return (or reorders these two blocks), not proof of a bug
-# today -- it PASSES on the current code and is EXPECTED to keep passing.
-# If it ever starts failing (rc != 2, or 'indexOf'/'TypeError' shows up in
-# stderr), that refactor broke an invariant this whole file leans on.
 fixtureRepoPV24="$work/fixture-repo-pv24"; mkdir -p "$fixtureRepoPV24/scripts"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixtureRepoPV24/scripts/adopt.sh"
 chmod +x "$fixtureRepoPV24/scripts/adopt.sh"
@@ -3343,20 +2528,6 @@ JSON
 done
 echo "ok: PV24a-c a non-string luna.phiVaultPath (number/boolean/object) is rejected with the string-type message, never a TypeError/indexOf crash (pins profileError()'s no-return contract; not a bug reproduction)"
 
-# ── PV25: luna.phiVaultPath carrying an embedded NUL byte is
-# rejected the same way PV23a/b reject CR/LF (phiVaultPathBadByte()
-# checks NUL too). Same JSON \u0000 escape-sequence approach as PV23's
-# \n/\r -- a raw NUL byte threaded through argv risks the same kind of
-# shell/argv mangling PV23 observed for a raw CR on this host, so the
-# escape sequence (decoded by JSON.parse() to the identical in-memory
-# byte) is used instead. Discrimination verified by hand: running this
-# exact profile against the predicate (isValidPhiVaultPathAnswer
-# before this ticket -- typeof/non-blank/path.isAbsolute() only, no bad-byte
-# check) does NOT reject at profile validation -- path.isAbsolute() only
-# looks at the string's prefix, so the NUL-suffixed value still satisfies
-# it and loadProfile() lets it through (the run proceeds past validation
-# into later install steps, unlike the rc=2 + field-name message asserted
-# below). This case discriminates the same way PV23a/b do.
 vaultBasePV25="$(winpath "$work/vault-pv25")"
 profilePV25="$work/profilePV25.json"
 cat > "$profilePV25" <<JSON
@@ -3380,14 +2551,6 @@ set -e
 [ "$rcPV25" -eq 2 ] || fail "PV25 [HIMMEL-2424]: an embedded NUL byte luna.phiVaultPath should be rejected with rc=2 (got rc=$rcPV25): $outPV25"
 grepq "$outPV25" -i "field 'luna.phiVaultPath'" \
   || fail "PV25: should name the bad luna.phiVaultPath field (got: $outPV25)"
-# the reason must be per-byte. A NUL does NOT
-# start a new line, so the shared "would split phi-roots' line-delimited
-# storage into a bogus extra entry" clause was FALSE in exactly this case:
-# an operator-facing message over-claiming its own reason, which is the
-# class this PR chain exists to correct. NUL is rejected on its own merits
-# (never valid in a path on either platform, and it truncates the value in
-# any consumer reading through a NUL-terminated API), so that is what the
-# message has to say. PV23a/b above pin the CR/LF half.
 grepq "$outPV25" -F "line-delimited storage" \
   && fail "PV25 [HIMMEL-2424 CR]: a NUL byte does not split a line -- the rejection must NOT claim it splits phi-roots' line-delimited storage (got: $outPV25)"
 grepq "$outPV25" -F "a NUL byte" \
@@ -3398,29 +2561,6 @@ grepq "$outPV25" -i "truncat" \
   && fail "PV25 [HIMMEL-2424]: a rejected declaration must add NO line to phi-roots -- expected the file to stay absent (got: $(cat "$glmPV25/phi-roots"))"
 echo "ok: PV25 a luna.phiVaultPath containing an embedded NUL byte is rejected (rc=2, names the field, phi-roots stays absent)"
 
-# ── PV26: a luna.phiVaultPath carrying BOTH bytes (an LF
-# and a CR, in either order) must report LF's IMMEDIATE-split reason, not
-# CR's DELAYED-split one. phiVaultPathBadByte() checked CR before LF, so a
-# value containing both always matched the CR branch first and got CR's
-# "corrupts the stored path, and the next phi-roots merge splits it" wording
-# -- even when the LF in that same value already splits phi-roots' storage
-# on THIS declaration, not the next one. That under-claims the damage: the
-# operator is told the wrong severity for the byte that actually breaks the
-# file right now. PV23a/b above pin each byte's clause in isolation; this
-# case is what only shows up when both are present together, in EITHER
-# order (26a: LF then CR; 26b: CR then LF), since plain indexOf-order alone
-# used to decide which clause won, not which claim stayed true for the
-# value. The fix checks LF before CR, so both orders must report LF's
-# reason and must NOT report CR's -- the negative assertion below is
-# load-bearing: without it, restoring the old CR-first order would still
-# pass 26b (a value that happens to contain "corrupts the stored path" is
-# not caught by a check that only looks for the LF substring). Same JSON
-# \n/\r escape-sequence approach as PV23 -- a raw CR byte threaded through
-# argv is silently eaten by this host's MSYS argv-translation layer before
-# jq/node ever see it (LF survives; CR does not), so the control bytes are
-# written into the profile JSON as literal \n/\r escape sequences, which
-# JSON.parse() decodes to the identical in-memory bytes a raw one would
-# produce.
 vaultBasePV26="$(winpath "$work/vault-pv26")"
 pv26_labels=(26a 26b)
 pv26_values=('\nfoo\rbar' '\rfoo\nbar')
@@ -3460,11 +2600,6 @@ JSON
 done
 echo "ok: PV26a-b a luna.phiVaultPath containing BOTH an LF and CR (either order) reports LF's immediate-split reason, never CR's delayed-split reason"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# ask-first: non-interactive with no --from-profile still refuses (rc 1);
-# nothing derived, nothing installed.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubAsk="$work/stubAsk"; mkdir -p "$stubAsk"
 pathAsk=$(build_path "$stubAsk" bash jq python3 npm -- python)
 make_git_stub "$stubAsk" "https://github.com/someone/other-repo.git"
@@ -3482,28 +2617,12 @@ grepq "$outAsk" '^derived:' \
   && fail "ask-first: must NOT derive/print an install plan (got: $outAsk)"
 echo "ok: ask-first non-interactive with no --from-profile refuses (rc 1), nothing derived or installed"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# a successful --from-profile install must persist the profile
-# cache (status/ensure's ONLY source of truth for a target), and MUST NOT
-# under --dry-run, on EITHER answer-producing branch (--from-profile or the
-# interactive question engine) -- one guard, one source of truth.
-# ═══════════════════════════════════════════════════════════════════════════
-
-# case2436a/b reuse caseApply's already-completed, non-dry, --from-profile
-# apply run above (env: pathApply/homeApply/fixtureRepo/configPathApply,
-# rcApply already asserted 0) -- no hand-seeding of the cache file.
 cache2436_posix="$work/cache-apply"
 cache2436_file="$cache2436_posix/install-profile.json"
 
-# case2436b: the cache exists and carries the operator's actual answers, not
-# just a placeholder.
 [ -f "$cache2436_file" ] \
   || fail "case2436b: caseApply's --from-profile install should have written $cache2436_file"
 cache2436_body=$(cat "$cache2436_file")
-# profileApply.json is authored in the legacy v1 role="adopter" shape;
-# loadProfile() migrates that to v2 profile/devOverlay on READ (never writes
-# `role` again -- see serialize()'s own comment), so the persisted cache
-# carries the MIGRATED fields, not the file's original `role` key.
 grepq "$cache2436_body" '"profile": "custom"' \
   || fail "case2436b: cached profile should record the migrated profile=custom (got: $cache2436_body)"
 grepq "$cache2436_body" '"devOverlay": false' \
@@ -3514,14 +2633,6 @@ grepq "$cache2436_body" -F "$vaultPathApply" \
   || fail "case2436b: cached profile should record the operator's own vault path $vaultPathApply, not a placeholder (got: $cache2436_body)"
 echo "ok: case2436b install-profile.json exists under the sandboxed cache dir after --from-profile apply and carries the operator's answers"
 
-# case2436a: `status`, in the SAME sandboxed HOME, right after the install --
-# this is the adopter chain the ticket is about. `status` reads a REAL
-# scripts/install/manifest.json off HIMMELCTL_REPO_ROOT (unlike a stub
-# adopt.sh, which only ever needs to exist and exit 0) -- caseApply's own
-# minimal fixtureRepo never needed one, so build a dedicated one here,
-# mirroring test-wizard-status-cmd.sh's own fixture recipe. HIMMELCTL_CACHE_DIR
-# still points at cache-apply (the install's own cache dir, untouched) --
-# that is the "no hand-seeding" part under test, not the repo root fixture.
 manifest_path2436="$repo_root/scripts/install/manifest.json"
 [ -f "$manifest_path2436" ] || fail "case2436a fixture: $manifest_path2436 not found"
 fixtureRepoStatus2436="$work/fixture-repo-status-2436"
@@ -3545,9 +2656,6 @@ grepq "$outStatus2436" 'no himmelctl install profile found' \
   && fail "case2436a: 'status' should find the cache the install just wrote, not report it missing (got: $outStatus2436)"
 echo "ok: case2436a 'status' succeeds immediately after a --from-profile install in the same sandboxed HOME, with no hand-seeded cache"
 
-# case2436c: a --dry-run --from-profile install must leave the profile
-# cache ABSENT (the guard). Fresh cache dir so caseApply's own cache above
-# cannot mask a broken guard here.
 stub2436c="$work/stub2436c"; mkdir -p "$stub2436c"
 path2436c=$(build_path "$stub2436c" bash jq python3 npm -- python)
 make_git_stub "$stub2436c" "https://github.com/someone/other-repo.git"
@@ -3566,12 +2674,6 @@ set -e
   && fail "case2436c: --from-profile --dry-run must NOT write the profile cache (found $cache2436c_posix/install-profile.json)"
 echo "ok: case2436c a --from-profile --dry-run install leaves the profile cache absent"
 
-# case2436d (RETASK widening): the SAME guard covers the interactive branch
-# too. shouldPrompt() ignores dryRun entirely, so an interactive
-# `install --dry-run` (HIMMELCTL_INTERACTIVE=1, the minimal starter stdin
-# sequence -- same shape as test-wizard-questions.sh's case1/case5) reaches
-# askQuestions() and, pre-fix, would still cache. Must leave the cache
-# ABSENT.
 stub2436d="$work/stub2436d"; mkdir -p "$stub2436d"
 path2436d=$(build_path "$stub2436d" bash jq python3 npm -- )
 home2436d="$work/home2436d"; mkdir -p "$home2436d"

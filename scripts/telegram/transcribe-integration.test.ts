@@ -20,13 +20,11 @@ const WHISPER_DIR = process.env.WHISPER_DIR ?? join(homedir(), ".himmel", "whisp
 const SAMPLE_WAV = join(WHISPER_DIR, "jfk.wav");
 
 testFn("LIVE: transcribe jfk.wav via real whisper.cpp — transcript contains expected words", async () => {
-  // Guard: binaries + sample file must exist or the test gives a useless error
-  await access(SAMPLE_WAV);   // throws ENOENT if missing, tells the operator what to fix
+  await access(SAMPLE_WAV);
 
   const transcript = await transcribe(SAMPLE_WAV);
-  // whisper output for jfk.wav is stable across models, key phrase is deterministic
   expect(transcript).not.toBeNull();
   const lower = transcript!.toLowerCase();
   expect(lower).toContain("country");
   expect(lower).toContain("ask");
-}, 120_000);   // 120s: first run cold-loads the model
+}, 120_000);

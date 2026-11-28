@@ -23,7 +23,6 @@ trap 'rm -rf "$T"' EXIT
 
 gen() { python3 -I "$GEN" "$@" 2>&1; }
 
-# What checkSignaturePage says about a page: it reads the marker, then names the spec's missing critic file.
 FIXTURE="$T/read-marker.ts"
 printf 'import { checkSignaturePage } from "%s";\ntry { await checkSignaturePage(process.argv[2]); console.log("OK"); } catch (e) { console.log((e as Error).message); }\n' "$ROUTE" > "$FIXTURE"
 read_marker() { bun "$FIXTURE" "$1" 2>&1; }
@@ -133,7 +132,6 @@ got="$(read_marker "$T/elsewhere/renamed.html")"
 has "a copy edited after the critic read it is refused" "has no seal for the bytes of renamed.html" "$got"
 
 echo "== dark by default =="
-# The first :root rule is what a reader sees with no choice and any system preference; print alone goes back to light.
 DARK="$T/dark-check.ts"
 cat > "$DARK" <<'TS'
 import { readFileSync } from "node:fs";

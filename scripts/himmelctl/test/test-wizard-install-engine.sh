@@ -102,13 +102,6 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -124,14 +117,6 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 node_bin=$(command -v node)
 
 work=$(mktemp -d)
-# case w (below) deliberately leaves a
-# backgrounded survivor process ALIVE past its own assertions. That's the
-# whole point of the test (proving kill-on-close does NOT fire on the
-# success path). SURVIVOR_PID is set once that pid is known; cleanup() kills
-# it (harmless if it already exited on its own 30s sleep, or was already
-# reaped by an earlier explicit kill in case w itself) BEFORE removing the
-# work dir, so a passing (or a failing/aborted) run never leaks a live
-# process past this script's own exit.
 SURVIVOR_PID=""
 cleanup() {
   if [ -n "$SURVIVOR_PID" ]; then
@@ -140,14 +125,11 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
-# exported ONCE, read via process.env inside every node -e script
-# below instead of being interpolated into the JS source string.
 INSTALL_ENGINE_LIB="$(winpath "$install_engine_lib")"
 export INSTALL_ENGINE_LIB
 
-# ── case a: planInstall order over a 6-item per-item-type chain ────────────
 outA=$("$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -179,7 +161,6 @@ echo "$outA" | jq -e '[.[].id] == ["wire-a","wire-b","plugins-a","qmd-a","dep-a"
   || fail "case a: expected the 6 entries in deps[] order (got: $(echo "$outA" | jq -c '[.[].id]'))"
 echo "ok: case a — planInstall orders 6 per-item-type entries in deps[] order"
 
-# ── case b: planInstall coalesces 2 adopt-type items to 1 entry ────────────
 outB=$("$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -193,8 +174,6 @@ echo "$outB" | jq -e '. | length == 1' >/dev/null || fail "case b: expected exac
 echo "$outB" | jq -e '.[0].coalesceKey == "adopt"' >/dev/null || fail "case b: coalesced entry should carry coalesceKey:adopt (got: $outB)"
 echo "ok: case b — 2 adopt-type items coalesce to exactly 1 plan entry"
 
-# ── fixture repo for cases c/d/e: one succeeding stub primitive (writes a
-# marker), one failing stub primitive (exits 1) ────────────────────────────
 fixtureRepo="$work/repo"
 mkdir -p "$fixtureRepo/scripts/lib"
 markerOk="$work/marker-ok"
@@ -223,7 +202,6 @@ const ctx = { repoRoot: process.env.FIXTURE_REPO, scope: 'project', profile: 'co
 require('fs').writeFileSync(process.env.PLAN_CDE_PATH, JSON.stringify(planInstall(items, ctx)));
 "
 
-# ── case c: --dry-run executes NOTHING (spy: marker file proven absent) ────
 [ ! -f "$markerOk" ] || fail "case c setup: marker should not pre-exist"
 outC=$("$node_bin" -e "
 const { runInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -235,8 +213,6 @@ echo "$outC" | jq -e '.ran == [] and .failed == []' >/dev/null || fail "case c: 
 [ ! -f "$markerOk" ] || fail "case c: dry-run must NOT have invoked the stub primitive (marker file exists)"
 echo "ok: case c — runInstall(plan,{dryRun:true}) executes nothing; spy marker proven absent"
 
-# ── case d/e: non-dry-run, success lands in ran[] (marker now present),
-# failure lands in failed[] with a reason ──────────────────────────────────
 outDE=$("$node_bin" -e "
 const { runInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const plan = JSON.parse(require('fs').readFileSync(process.env.PLAN_CDE_PATH, 'utf8'));
@@ -250,8 +226,6 @@ echo "$outDE" | jq -e '.failed | length == 1 and .[0].id == "wire-fail" and (.[0
   || fail "case d/e: wire-fail should land in failed[] with a non-empty reason (got: $outDE)"
 echo "ok: case d/e — a succeeding primitive lands in ran[] (marker present); a failing one lands in failed[] with a reason"
 
-# ── case f: install-plugins.sh (kept orchestrator) at --scope project still
-# runs its HIMMEL_RECONCILE_PLUGINS lean-floor reconcile ───────────────────
 pluginsWork="$work/plugins-scope"
 mkdir -p "$pluginsWork/.claude"
 templateF="$work/template.json"
@@ -280,16 +254,12 @@ else
     bash "$install_plugins_sh" --scope project --template "$templateF" 2>&1)
   rcF=$?
   set -e
-  # a nonzero install-plugins.sh exit here is a genuine test
-  # failure (the stub claude/jq preflight is fully satisfied above), not
-  # something to swallow. Assert success explicitly instead of `|| true`.
   [ "$rcF" -eq 0 ] || fail "case f: install-plugins.sh --scope project with HIMMEL_RECONCILE_PLUGINS=1 should exit 0 (got rc=$rcF): $outF"
   grepq "$outF" "Reconciling enabledPlugins to lean floor" \
     || fail "case f: install-plugins.sh --scope project with HIMMEL_RECONCILE_PLUGINS=1 should still run the lean-floor reconcile step (got: $outF)"
   echo "ok: case f — install-plugins.sh at a non-default --scope project still runs its lean-floor reconcile (orchestrator preserved)"
 fi
 
-# ── case g: plugin-spec canonicalization has one runtime source ─────────────
 wizard="$repo_root/scripts/himmelctl/bin.js"
 plugin_json="$repo_root/scripts/machine-setup/full-plugin-enable.json"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
@@ -303,13 +273,6 @@ echo "$outG" | jq -e '.count == 13 and .unique == 13 and .valid == true' >/dev/n
   || fail "case g: full-plugin-enable.json must carry 13 unique valid plugin specs (got: $outG)"
 echo "ok: case g — bin.js loads the canonical full-plugin-enable.json; no inline duplicate remains"
 
-# ── case h: a signal-terminated primitive lands in failed[], never ran[] ───
-# child_process.spawnSync is monkey-patched to return the exact
-# {status:null, signal:'SIGKILL'} shape a real signal kill produces. A
-# genuine OS signal doesn't reliably surface via Node's spawnSync.signal on
-# Windows (verified empirically: process.kill(pid,'SIGTERM') on a child
-# process here reports signal:null, status:1), so this is the portable way
-# to exercise the exact branch the bug lived in, on every platform.
 outH=$("$node_bin" -e "
 const cp = require('child_process');
 cp.spawnSync = function () { return { status: null, signal: 'SIGKILL', error: null }; };
@@ -324,7 +287,6 @@ echo "$outH" | jq -e '.failed[0].reason | test("SIGKILL")' >/dev/null \
   || fail "case h: the failure reason should name the signal (got: $outH)"
 echo "ok: case h — a signal-terminated primitive lands in failed[] with a reason naming the signal, never in ran[]"
 
-# ── case i: runInstall skip-after-prereq-failure ────────────────────────────
 skipWork="$work/skip-work"; mkdir -p "$skipWork"
 outI=$(cd "$skipWork" && "$node_bin" -e "
 const { runInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -343,14 +305,6 @@ echo "$outI" | jq -e '.failed[1].id == "dependent" and (.failed[1].reason | test
 [ ! -f "$skipWork/DEPENDENT_RAN.marker" ] || fail "case i: the dependent entry must NEVER have been spawned (marker exists)"
 echo "ok: case i — a dependent entry is skipped (never spawned) after its prerequisite fails, naming it in failed[]"
 
-# ── case j: coalesce merges deps as a UNION, not first-occurrence-only ─────
-# ONLY adopt-b depends on dep-x (adopt-a, the FIRST-seen member,
-# whose own deps a "first-occurrence-only" implementation would use for the
-# coalesced node's graph position, carries NO deps at all). This is the
-# precise, discriminating case: the old shipped-then-buggy code would have
-# passed even the original (both-depend-on-dep-x) fixture by accident,
-# since adopt-a's OWN deps already included dep-x. With adopt-a deps-free,
-# only a TRUE union (pulling adopt-b's dep-x in too) orders dep-x first.
 outJ=$("$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -372,13 +326,6 @@ echo "$outJ" | jq -e '.[1].deps == ["dep-x"]' >/dev/null \
   || fail "case j: the coalesced entry's deps should carry dep-x (the union across BOTH coalesced members, not just the first) (got: $outJ)"
 echo "ok: case j — coalescing merges deps as a union across all members; a shared prereq sorts before the coalesced entry"
 
-# ── HIMMELCTL_SUDO_PASSWORD cases: buildEntry/planInstall driven with an
-# explicit ctx.platform override so the linux/darwin branches are
-# exercised deterministically on Windows Git Bash. ──────────────────────────
-
-# ── case k: password SET -> sudo -S -p '' env ... form; the plan carries
-# ONLY a non-secret marker, NEVER the credential.
-# ctx.platform pinned to 'linux' (see case a's comment), kept. ─────────────
 outK=$(HIMMELCTL_SUDO_PASSWORD='s3cr3t-pw' "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -390,10 +337,6 @@ console.log(JSON.stringify(planInstall(items, ctx)));
 echo "$outK" | jq -e '.[0].cmd == "sudo"' >/dev/null || fail "case k: cmd should be 'sudo' (got: $outK)"
 echo "$outK" | jq -e '.[0].args == ["-S","-p","","env","DEBIAN_FRONTEND=noninteractive","apt-get","install","-y","sometool"]' >/dev/null \
   || fail "case k: unexpected args shape (got: $outK)"
-# the plan no longer carries the live credential. It
-# carries a NON-SECRET marker (needsSudoPassword) + repoRoot (so the exec
-# path resolves the real password immediately before the spawn), and NO
-# `input` field at all (the old shape embedded the password here).
 echo "$outK" | jq -e '.[0].needsSudoPassword == true' >/dev/null \
   || fail "case k: entry should carry the non-secret marker needsSudoPassword:true (got: $outK)"
 echo "$outK" | jq -e '.[0].repoRoot == "/fake/repo-nonexistent-k"' >/dev/null \
@@ -401,18 +344,11 @@ echo "$outK" | jq -e '.[0].repoRoot == "/fake/repo-nonexistent-k"' >/dev/null \
 if echo "$outK" | jq -e '.[0] | has("input")' >/dev/null 2>&1; then
   fail "case k: the plan must NOT carry an 'input' field — the credential is resolved at exec time, never embedded in the plan (got: $outK)"
 fi
-# The WHOLE POINT of the ENTIRE returned plan object,
-# JSON-serialized, contains the secret NOWHERE: not in cmd, args, input
-# (gone), repoRoot, or any other field. A plan that can be freely logged /
-# serialized / printed without leaking the credential. Verified to BITE: see
-# the sabotage note in the commit/PR: temporarily re-attaching the password
-# to the entry (the old plan-time shape) makes this assertion fail.
 if grepq "$outK" -F 's3cr3t-pw'; then
   fail "case k: the password must appear NOWHERE in the serialized plan object (got: $outK)"
 fi
 echo "ok: case k — HIMMELCTL_SUDO_PASSWORD set: the plan carries only a non-secret marker (needsSudoPassword + repoRoot); the ENTIRE serialized plan contains the secret nowhere"
 
-# ── case l: password UNSET -> the fail-fast 'sudo -n' form, no 'input' ─────
 outL=$( (unset HIMMELCTL_SUDO_PASSWORD; "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -422,11 +358,6 @@ const ctx = { repoRoot: '/fake/repo-nonexistent-l', scope: 'project', profile: '
 console.log(JSON.stringify(planInstall(items, ctx)));
 ") 2>/dev/null )
 echo "$outL" | jq -e '.[0].cmd == "bash"' >/dev/null || fail "case l: cmd should be 'bash' (got: $outL)"
-# 'sometool' is now passed as a bash POSITIONAL arg ($1), not interpolated
-# into the -c script text (same class of fix already applied to the
-# 'qmd'/'build' cases). The array now carries a trailing
-# ['himmel-dep', 'sometool'] pair instead of the tool name embedded in the
-# string itself.
 echo "$outL" | jq -e '.[0].args == ["-c", "sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y \"$1\"", "himmel-dep", "sometool"]' >/dev/null \
   || fail "case l: expected the sudo -n fail-fast form with 'sometool' as a positional arg (got: $outL)"
 if echo "$outL" | jq -e '.[0] | has("input")' >/dev/null 2>&1; then
@@ -434,8 +365,6 @@ if echo "$outL" | jq -e '.[0] | has("input")' >/dev/null 2>&1; then
 fi
 echo "ok: case l — HIMMELCTL_SUDO_PASSWORD unset: the fail-fast 'sudo -n' form, no 'input' field"
 
-# ── case n: the exact DRY: print string (mirrors bin.js's own print line)
-# contains no secret material ───────────────────────────────────────────────
 outN=$(HIMMELCTL_SUDO_PASSWORD='n-secret-pw' "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
 const items = [
@@ -452,8 +381,6 @@ grepq "$outN" -F 'DRY: sudo -S -p' || fail "case n: expected the DRY line to sho
 grepq "$outN" -F 'apt-get install -y sometool' || fail "case n: expected the DRY line to show the apt-get install shape (got: $outN)"
 echo "ok: case n — the DRY: print line for a password-bearing entry contains no secret material"
 
-# ── case o (addendum): no password + 2 linux dep items -> the diagnostic
-# prints EXACTLY ONCE (not per item); both entries still use sudo -n ───────
 stderrLogO="$work/stderr-o.txt"
 outO=$( (unset HIMMELCTL_SUDO_PASSWORD; "$node_bin" -e "
 const { planInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -471,16 +398,6 @@ echo "$outO" | jq -e '.[0].cmd == "bash" and .[1].cmd == "bash"' >/dev/null \
   || fail "case o: both entries should still use the sudo -n fail-fast form (got: $outO)"
 echo "ok: case o — no HIMMELCTL_SUDO_PASSWORD + 2 linux dep items: the diagnostic prints exactly once; both entries use sudo -n"
 
-# ── case p (addendum): password SET -> the diagnostic never prints, and
-# NOTHING is written to real stdout/stderr (the console output streams a
-# real `ensure` run would surface to the operator/logs). The resulting
-# plan is written to a FILE for structural inspection instead of
-# console.log'd, so this test never confuses its own data transport with a
-# genuine product-code leak channel. the plan no longer
-# carries the credential at all (only the non-secret marker), so this case
-# now ALSO asserts the secret appears NOWHERE in the serialized plan file,
-# the same guarantee case k proves on the in-memory plan, here on the
-# file-written form a real handover/log path would consume. ────────────────
 stderrLogP="$work/stderr-p.txt"
 stdoutLogP="$work/stdout-p.txt"
 planOutP="$work/plan-out-p.json"
@@ -496,9 +413,6 @@ require('fs').writeFileSync(process.env.PLAN_OUT_P, JSON.stringify(plan));
 [ ! -s "$stderrLogP" ] || fail "case p: no diagnostic (or any stderr output) expected when the password IS configured (got: $(cat "$stderrLogP"))"
 [ ! -s "$stdoutLogP" ] || fail "case p: no stdout output expected — the plan is written to a file, never console.log'd (got: $(cat "$stdoutLogP"))"
 outP=$(cat "$planOutP")
-# the written plan carries ONLY the non-secret marker
-# not the credential. Assert the marker shape, that NO `input` field exists,
-# AND that the secret appears nowhere in the serialized plan file.
 echo "$outP" | jq -e '.[0].cmd == "sudo" and .[0].needsSudoPassword == true' >/dev/null \
   || fail "case p: expected the sudo-with-password marker shape in the written plan file (got: $outP)"
 if echo "$outP" | jq -e '.[0] | has("input")' >/dev/null 2>&1; then
@@ -509,12 +423,6 @@ if grepq "$outP" -F 'p-secret-pw'; then
 fi
 echo "ok: case p — HIMMELCTL_SUDO_PASSWORD set: no diagnostic printed, no product-code output on stdout/stderr, and the plan file carries no secret"
 
-# ── case q: spawnSync timeout. A wedged primitive lands in failed[] with a
-# "timed out after Ns" reason, never ran[]. Uses REAL spawnSync (no
-# monkey-patch) with INSTALL_TIMEOUT_SECS forced to 1s against a stub
-# primitive that sleeps 3s, exercises Node's genuine ETIMEDOUT+SIGKILL
-# behavior, not just the shape (case h/m already cover the monkey-patch
-# technique for the signal/input branches).
 timeoutWork="$work/timeout-work"; mkdir -p "$timeoutWork"
 outQ=$(cd "$timeoutWork" && INSTALL_TIMEOUT_SECS=1 "$node_bin" -e "
 const { runInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -531,29 +439,6 @@ echo "$outQ" | jq -e '.failed[0].reason | test("timed out after 1s")' >/dev/null
 [ ! -f "$timeoutWork/WEDGED_FINISHED.marker" ] || fail "case q: the wedged primitive must have been killed before completing (marker exists)"
 echo "ok: case q — a spawnSync call exceeding INSTALL_TIMEOUT_SECS lands in failed[] with a 'timed out after Ns' reason, never ran[], and is actually killed before finishing"
 
-# ── case r (SECURITY, secret leak): HIMMELCTL_SUDO_PASSWORD never
-# reaches the child's ENVIRONMENT, only stdin. A real (non-monkey-patched)
-# entry whose primitive proves: the var is ABSENT from the child's own
-# environment, a DIFFERENT unrelated env var survives (proves this isn't
-# "the whole env got wiped"), and the password STILL arrives via stdin (the
-# existing case k/m transport is unaffected by the fix). Two DISTINCT
-# marker strings are used for the env-var value vs. the stdin payload so a
-# leak via either channel is unambiguous about which one failed.
-#
-# the
-# primitive used to `env` (a FULL dump of its own environment) then `cat`
-# stdin. On a real operator's machine, "its own environment" is whatever
-# ambient secrets happen to be in the shell that launched
-# scripts/test-adopt.sh, printed straight into test/CI output. Replaced
-# with `printenv <name>` calls targeting ONLY the two vars this case
-# actually checks: a presence-only probe for HIMMELCTL_SUDO_PASSWORD
-# (never its value, even if a future bug reintroduces it into the env) and
-# the value of the synthetic, test-owned OTHER_MARKER_R. Deliberately
-# avoids `$VAR`/`"..."` shell syntax inside this one-liner. It's a JS
-# single-quoted string INSIDE a bash double-quoted `node -e` argument
-# (see this file's own STATE_LIB_PATH/MANIFEST_PATH convention elsewhere
-# for the same "no $ or unescaped quotes across a nested-string boundary"
-# lesson): `printenv NAME` needs neither, so nothing to escape. ──────────
 rWork="$work/env-scrub-work"; mkdir -p "$rWork"
 outR=$(cd "$rWork" && HIMMELCTL_SUDO_PASSWORD='r-env-secret' OTHER_MARKER_R='should-survive-r' "$node_bin" -e "
 const { runInstall } = require(process.env.INSTALL_ENGINE_LIB);
@@ -579,14 +464,6 @@ echo "$jsonR" | jq -e '.ran | length == 1 and .[0].id == "env-dump"' >/dev/null 
   || fail "case r: the env-dump primitive should have run successfully (got: $jsonR)"
 echo "ok: case r — HIMMELCTL_SUDO_PASSWORD is absent from the child's environment (an unrelated var survives) while still arriving via stdin"
 
-# ── case s: a timeout kills the WHOLE process tree, not just the
-# direct child. A wedged primitive backgrounds a grandchild and records its
-# pid to a file; after the 1s timeout fires, the grandchild is verified
-# GENUINELY DEAD (kill -0), not merely orphaned/still running. This exercises
-# the REAL mechanism for whichever platform this suite is actually running
-# on. Cases t/u below prove the exact shape of BOTH platforms' mechanisms
-# deterministically via monkey-patch (this host can only exercise one for
-# real). ─────────────────────────────────────────────────────────────────
 treeWork="$work/tree-work"; mkdir -p "$treeWork"
 wedgedTreeSh="$treeWork/wedged-tree.sh"
 cat > "$wedgedTreeSh" <<'SH'
@@ -611,17 +488,7 @@ echo "$outS" | jq -e '.failed | length == 1 and .[0].id == "wedged-tree"' >/dev/
 grandchildPidFile="$treeWork/grandchild.pid"
 [ -f "$grandchildPidFile" ] || fail "case s: the grandchild's pid file was never written — it never even started before the timeout fired"
 grandchildPid=$(cat "$grandchildPidFile")
-# poll instead of a fixed `sleep 1`: signal delivery/
-# process teardown is async, and a busy host can take longer than 1s to
-# actually reap the process, which would false-fail a fixed-sleep check.
-# Re-checks liveness every 100ms for up to 5s; the assertion itself stays
-# STRICT (genuinely dead, not merely unchecked/assumed). This only avoids
-# racing the OS's own reaper, never loosens what's being proven.
 grandchildDead=0
-# a bash arithmetic loop instead of `seq`: same 50
-# iterations, same kill -0 check, same break/sleep timing; `seq` is an
-# external binary not guaranteed present on every POSIX host this suite
-# might run on, where a C-style for-loop is a bash builtin.
 for ((_i = 0; _i < 50; _i++)); do
   if ! kill -0 "$grandchildPid" 2>/dev/null; then
     grandchildDead=1
@@ -632,23 +499,6 @@ done
 [ "$grandchildDead" -eq 1 ] || fail "case s: the grandchild (pid $grandchildPid) must be dead after a timeout kills the whole process tree, but it is still running (waited 5s)"
 echo "ok: case s — a timeout kills the WHOLE process tree on this host's real platform; a backgrounded grandchild is verified dead, not merely orphaned"
 
-# ── case t: process-group-kill mechanism, POSIX branch
-# process.platform monkey-patched to 'linux' (same portability technique as
-# ctx.platform in cases k/l, applied here since runInstall has no ctx param
-# of its own) + a child_process.spawnSync monkey-patch (same technique as
-# case h/m) simulating an ETIMEDOUT with a known pid. Proves: process.kill
-# is called with the NEGATIVE pid (the whole process group, not just the
-# direct child) + 'SIGKILL', the spawnOpts captured detached:true (required
-# so the negative-pid kill can never reach OUR OWN process group), and the
-# captured env already had HIMMELCTL_SUDO_PASSWORD stripped. ─────────────
-# HIMMELCTL_BASH pins the resolved bash. runHardenedSpawn resolves a
-# `cmd:'bash'` entry to a CONCRETE bash (never the bare name) and refuses to
-# run when nothing resolves. Without the pin, `process.platform` monkey-
-# patched to the OTHER platform makes the resolver scan candidate locations
-# that cannot exist on the host actually running the suite, so the entry is
-# refused before the stubbed spawnSync is ever reached and this case's
-# mechanism assertion never runs. The value is arbitrary: spawnSync is
-# stubbed here and never executes it.
 outT=$(HIMMELCTL_SUDO_PASSWORD='t-secret-mech' HIMMELCTL_BASH='bash' "$node_bin" -e "
 const cp = require('child_process');
 Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
@@ -679,21 +529,6 @@ echo "$outT" | jq -e '.killCalls | length == 1 and .[0].pid == -4242 and .[0].si
   || fail "case t: expected process.kill(-4242, 'SIGKILL') — the NEGATIVE pid (whole process group) (got: $outT)"
 echo "ok: case t — POSIX (simulated) timeout-cleanup: process.kill(-pid,'SIGKILL') on a detached:true child, password stripped from env"
 
-# ── case y: runHardenedSpawn REFUSES a cmd:'bash' entry when no
-# usable bash resolves, instead of spawning the bare name. buildEntry() emits
-# the literal cmd:'bash' for every shell primitive; spawning that bare name
-# resolves through PATH, which can pick up the wrong binary. The refusal mirrors buildEntry()'s own
-# `unrunnable` refusal.
-#
-# Un-resolving bash PORTABLY is the whole difficulty: neither an empty PATH
-# nor a scrubbed env does it: resolveBash() probes hardcoded
-# /bin/bash and /usr/bin/bash locations,
-# none of them PATH-gated (the trap list), and HIMMELCTL_BASH can
-# only PIN a bash, never remove one. So stub the resolver at the module
-# boundary: require run-hook-with-bash.js FIRST, overwrite its exported
-# resolveBash on the cached module, and only THEN require install-engine,
-# which destructures the export at load time and so picks up the stub. Same
-# platform-independent result on every host.
 outY=$("$node_bin" -e "
 const path = require('path');
 const cp = require('child_process');
@@ -715,11 +550,6 @@ echo "$outY" | jq -e '.spawned == 0' >/dev/null \
   || fail "case y: the entry must be REFUSED before any spawn — spawning the bare 'bash' is exactly the WSL-stub launch this resolution exists to prevent (got: $outY)"
 echo "ok: case y — a cmd:'bash' entry with no resolvable bash is refused before any spawn, naming the missing bash"
 
-# ── case z: a user-scope `plugins` install that changes
-# enabledPlugins names its writer: one stdout line AND one state-log line per
-# changed key, so the next on/off flip of a plugin is attributable. The stub
-# install-plugins.sh flips obsidian-second-brain@himmel false -> true the way
-# `claude plugin install` does as a side effect.
 repoZ="$work/repoZ"; mkdir -p "$repoZ/scripts/machine-setup"
 cat > "$repoZ/scripts/machine-setup/install-plugins.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -752,8 +582,6 @@ grep -q 'plugins-z.*obsidian-second-brain@himmel.*false.*true' "$logZ" \
   || fail "case z: the state log must name the writer and the flipped key (got: $(cat "$logZ"))"
 echo "ok: case z — a user-scope plugins install logs each enabledPlugins change with its writer (stdout + state log)"
 
-# ── case z2: with CLAUDE_CONFIG_DIR set, the watch follows the install script
-# to that dir's settings.json instead of $HOME/.claude.
 cfgZ2="$work/cfgZ2"; mkdir -p "$cfgZ2"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false}}\n' > "$cfgZ2/settings.json"
 printf '{"enabledPlugins":{"obsidian-second-brain@himmel":false}}\n' > "$homeZ/.claude/settings.json"
@@ -772,10 +600,6 @@ grepq "$outZ2" 'enabledPlugins.*plugins-z2.*obsidian-second-brain@himmel.*false.
   || fail "case z2: a CLAUDE_CONFIG_DIR write must be logged with its writer (got: $outZ2)"
 echo "ok: case z2 — the enabledPlugins watch follows CLAUDE_CONFIG_DIR"
 
-# ── cases s0-a..s0-d: resolveSudoPassword asks the one secrets
-# resolver (environment, credentials directory, keyring) before the repo .env.
-# The real scripts/lib/himmel-secrets runs over a stub keyring (secret-tool and
-# busctl first on PATH); no case reaches a real keyring. All values are dummies.
 if [ "$(uname -s)" = Darwin ]; then
 echo "SKIP: cases s0-a..s0-d — the resolver skips the keyring on Darwin (macOS Keychain backend is a follow-up)"
 else
@@ -802,14 +626,13 @@ cat >"$kbin/busctl" <<'STUB'
 case "$*" in *" Locked") echo "b false" ;; esac
 STUB
 chmod +x "$kbin/secret-tool" "$kbin/busctl"
-# Suite guard: abort unless the stubs are what resolve.
 for _bin in secret-tool busctl; do
   case "$(PATH="$kbin:$PATH" command -v "$_bin")" in
     "$kbin"/*) ;;
     *) fail "case s0: $_bin does not resolve to the stub keyring; aborting before any real keyring call" ;;
   esac
 done
-s0_run() { # s0_run <repoRoot> [VAR=val ...] -> prints "match" / "nomatch" / "null" for the resolved password
+s0_run() {
   local root="$1"; shift
   env -u HIMMEL_SECRETS_KEYRING -u CREDENTIALS_DIRECTORY -u HIMMELCTL_SUDO_PASSWORD \
     PATH="$kbin:$PATH" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/stub-bus" S0_ROOT="$root" "$@" \

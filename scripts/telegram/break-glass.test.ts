@@ -149,7 +149,6 @@ test("an allow-rule issues no confirm code when JSON.parse rejects the registry"
   const root = await mkdtemp(join(tmpdir(), "bg-ar-"));
   const prev = process.env.BREAK_GLASS_ALLOW_REGISTRY;
   try {
-    // jq reads both of these; JSON.parse throws, so the operator could not have seen the rule.
     const shapes: Record<string, string> = {
       bom: "\uFEFF" + JSON.stringify({ "fixture-one": "Bash(fixture:*)" }),
       "two-documents": JSON.stringify({ "fixture-one": "Bash(a:*)" }) + JSON.stringify({ "fixture-one": "Bash(b:*)" }),
@@ -210,7 +209,6 @@ test("an allow-rule /confirm hands the executor the sha256 of the approved rule 
 test("an allow-rule issues no confirm code for a rule with a lone surrogate", async () => {
   const root = await mkdtemp(join(tmpdir(), "bg-ar-sur-"));
   const reg = join(root, "rules.json");
-  // jq 1.7 reads \ud800 as U+FFFD while JSON.parse keeps the lone surrogate: the two readers disagree.
   await writeFile(reg, '{"fixture-one":"Bash(a\\ud800b)"}');
   const prev = process.env.BREAK_GLASS_ALLOW_REGISTRY;
   process.env.BREAK_GLASS_ALLOW_REGISTRY = reg;
@@ -227,7 +225,6 @@ test("an allow-rule issues no confirm code for a rule with a lone surrogate", as
 test("an allow-rule issues no confirm code for a rule containing U+FFFD", async () => {
   const root = await mkdtemp(join(tmpdir(), "bg-ar-fffd-"));
   const reg = join(root, "rules.json");
-  // The executor refuses U+FFFD (jq may produce it from a lone surrogate), so the prompt must not offer it.
   await writeFile(reg, '{"fixture-one":"Bash(a\\ufffdb)"}');
   const prev = process.env.BREAK_GLASS_ALLOW_REGISTRY;
   process.env.BREAK_GLASS_ALLOW_REGISTRY = reg;
@@ -242,7 +239,6 @@ test("an allow-rule issues no confirm code for a rule containing U+FFFD", async 
 });
 
 test("an allow-rule issues no confirm code for a rule containing U+2028 or U+2029", async () => {
-  // The executor refuses them (bash [[:cntrl:]] under a UTF-8 locale, plus an explicit jq check), so the prompt must not offer them.
   for (const [name, ch] of [["ls", "\\u2028"], ["ps", "\\u2029"]]) {
     const root = await mkdtemp(join(tmpdir(), `bg-ar-${name}-`));
     const reg = join(root, "rules.json");
@@ -274,7 +270,6 @@ test("a mutating op issues a code and runs nothing; the matching /confirm runs i
     expect(h.audits.map((a) => [a.op, a.result])).toEqual([[r.op, "confirm-issued"]]);
     expect(JSON.stringify(h.audits)).not.toContain(code);
     await confirm(root, h, code);
-    // allow-rule: the time slot carries the sha256 of the approved rule text.
     const wantTime = r.op === "allow-rule" ? sha256("Bash(bash scripts/handover/merge-forward-check.sh:*)") : r.time;
     expect(h.runs).toEqual([[r.op, r.arg, wantTime]]);
     expect(h.audits.map((a) => [a.op, a.result])).toEqual([[r.op, "confirm-issued"], [r.op, "break-glass-ok"]]);

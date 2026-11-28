@@ -16,30 +16,6 @@ import { loadAccess, operatorChatId, type Access } from "./gate";
 import { lstatSync, readFileSync } from "node:fs";
 import { BASH_BIN } from "./run";
 
-// Operator Telegram message -> a named RUNNING chief.
-//
-// A chief runs without --channels on purpose (a second getUpdates consumer
-// 409s the bridge), so nothing reaches it today. Instead the poller (the one
-// getUpdates consumer, unchanged) appends one line to the chief's own file
-// inbox and the chief Monitors that file (docs/handover/chief-template.md,
-// ACTION ZERO). Bare `/chief <text>` discovers a single fresh heartbeat;
-// explicit `/chief <name> <text>` and Telegram reply receipts pin a chief;
-// `/chief` is a quiet alias of the same verb.
-//
-// The inbox lives in the bridge's own non-git state dir (<bridge root>/consoles/),
-// NOT under the handover root: that root is a git repo that auto-commits and
-// pushes, which would publish Telegram text and stall its gitleaks pre-commit.
-// It is also NOT <handover root>/inbox/<name>.md: the name-keyed claudex-inbox
-// hook fires on native sessions too and would deliver every line twice.
-//
-// Authority (operator-equal, but not unbounded): the caller (poller.ts
-// handleInbound) only reaches this for the global-allowFrom operator in an
-// allowed chat, typed and not forwarded, gate.ts stays the sole sender gate.
-// The line is tagged `[telegram from=<id> chat=<chat_id>]` so the chief can
-// tell it from a terminal message. It carries no RETASK token: it is operator
-// -> chief, never chief -> worker (docs/internals/retask-channel.md).
-//
-
 export type ConsoleReplyFn = (chat_id: number, text: string, consoleName?: string, replyToMessageId?: number) => Promise<void>;
 export type ConsoleRouteGate = {
   authorize: (from: number, chat_id: number) => boolean;
@@ -51,9 +27,6 @@ export type LiveConsole = { name: string; hb: number; bucket: string; project: s
 
 export type ArmedConsole = LiveConsole & { busy: boolean };
 
-// A chief mid-turn has no fresh waiter heartbeat, but its armed
-// inbox is still read: the next waiter resumes from <inbox>.cursor. Past this
-// age (or after a non-wake exit) the chief is treated as released or dead.
 const LIVE_MAX_AGE_MS = 300_000;
 const BUSY_MAX_AGE_MS = 1_800_000;
 export const BUSY_NOTE = "chief is busy, will pick up on next wait";
@@ -62,8 +35,6 @@ export async function liveConsoles(root: string, now = Date.now()): Promise<Live
   return (await armedConsoles(root, now)).filter(c => !c.busy).map(({ busy: _busy, ...c }) => c);
 }
 
-// Armed chiefs that can take a queued line: a fresh waiter, or a busy one (a
-// stale waiter heartbeat, or an exit on a chief-wait.sh `wake-*` reason).
 export async function armedConsoles(root: string, now = Date.now()): Promise<ArmedConsole[]> {
   const dir = join(root, "consoles");
   let files: string[];
@@ -91,30 +62,21 @@ export async function armedConsoles(root: string, now = Date.now()): Promise<Arm
   return live;
 }
 
-// A chief's session name is <PREFIX>-nextleg-<date><letters>-<name> (chief.sh); a
-// handover keeps PREFIX and name and advances date/letters, so those chiefs share
-// one lineage and the newest rank owns the operator's messages. A name outside the
-// convention is a lineage of one.
 export function chiefLineage(name: string): { prefix: string; key: string; rank: string } {
   const m = /^([A-Za-z0-9]+)-nextleg-(\d{4}-\d{2}-\d{2})([A-Z]{1,2})-(.+)$/.exec(name);
   if (!m) return { prefix: "", key: `singleton:${name}`, rank: "" };
   return { prefix: m[1], key: `lineage:${m[1]}-${m[4]}`, rank: `${m[2]}${m[3].length}${m[3]}` };
 }
 
-// The newest chief, only when every given chief belongs to one lineage.
 export function newestChief<T extends { name: string }>(chiefs: T[]): T | undefined {
   if (new Set(chiefs.map(c => chiefLineage(c.name).key)).size !== 1) return undefined;
   return chiefs.reduce((a, b) => chiefLineage(b.name).rank > chiefLineage(a.name).rank ? b : a);
 }
 
-// `chief:<project>` always reaches the newest live chief of that project.
 const CHIEF_ALIAS = /^chief:([A-Za-z0-9_.-]+)$/i;
 
 const describeConsoles = (live: (LiveConsole & { busy?: boolean })[]) => live.map(c => `${c.name} — hb=${c.hb} (${new Date(c.hb * 1000).toISOString()}) bucket=${c.bucket} project=${c.project}${c.busy ? " (busy)" : ""}`).join("\n");
 
-// Same refusals as chief-kit/inbox-send.sh (empty, path separator, `..`,
-// whitespace). The path is built from this value. The router's charset already
-// excludes `/` and whitespace; `..` and empty are what reach here.
 export function consoleInboxPath(root: string, name: string): string | null {
   if (name === "" || /[\\/\s]/.test(name) || name.includes("..")) return null;
   return join(root, "consoles", `${name}.md`);
@@ -197,7 +159,6 @@ export async function forwardAfterHandover(root: string, path: string[], now = D
   }
 }
 
-// One message = one line, so a `tail -F` Monitor emits one event per message.
 export const foldLine = (text: string): string => text.trim().replace(/\r?\n/g, " ⏎ ");
 
 const hhmm = (d = new Date()) => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
@@ -339,9 +300,6 @@ export async function routeToConsole(
   route: ConsoleRoute,
   reply: ConsoleReplyFn,
 ): Promise<void> {
-  // The append is the delivery. A failed ack after it must not throw out of
-  // handleInbound: handleBatch would tell the operator "could not be queued,
-  // please resend" for a message that WAS queued, manufacturing a duplicate.
   const say = async (text: string, name?: string) => {
     try { await reply(msg.chat_id, text, name); }
     catch (e) { console.error(`[poller] console reply could not be delivered for chat ${msg.chat_id}: ${e}`); }
@@ -354,14 +312,10 @@ export async function routeToConsole(
   let name = route.name;
   let text = route.text;
   let file = name ? consoleInboxPath(root, name) : null;
-  // Preserve explicit addressing of an armed inbox. Otherwise the first word
-  // is part of the bare command, not an invented session name.
   const named = file && await stat(file).then(s => s.isFile(), () => false);
   if (!named) {
     if (route.thread) { await say(`⚠️ no chief "${name}" has an armed inbox — nothing was sent.`); return; }
     const live = await armedConsoles(root);
-    // The router's name charset has no `:`, so `/chief chief:himmel go` arrives as
-    // a bare message whose text starts with the alias.
     const alias = CHIEF_ALIAS.exec(name || text.split(/\s/, 1)[0]);
     if (alias) {
       if (!name) { name = alias[0]; text = text.slice(alias[0].length).trim(); }
@@ -378,11 +332,6 @@ export async function routeToConsole(
       text = name ? `${name} ${text}` : text;
       name = live[0].name;
     } else {
-      // With several armed chiefs, a unique case-insensitive
-      // fragment (prefix, suffix or substring) of one name routes there and is
-      // stripped from the text, as a full name is.
-      // The narrowest tier with a hit decides, so "CO" finds `...10CO-roadmap-
-      // chief` rather than every name containing "console".
       const frag = name && name.length >= 2 ? name.toLowerCase() : "";
       const tiers = frag ? [
         (c: ArmedConsole) => c.name.includes(name!),
@@ -393,12 +342,9 @@ export async function routeToConsole(
       const pinned = hits.length > 1 ? newestChief(hits) : hits[0];
       const newest = newestChief(live);
       if (pinned) {
-        // A fragment that names several chiefs picks none of them, so it stays in the text.
         if (hits.length > 1) text = name ? `${name} ${text}` : text;
         name = pinned.name;
       } else if (!hits.length && newest) {
-        // Several chiefs of ONE lineage are live: the first word names none of them,
-        // so the whole text goes to the newest.
         text = name ? `${name} ${text}` : text;
         name = newest.name;
       } else {
@@ -414,9 +360,6 @@ export async function routeToConsole(
   name = path.at(-1)!;
   file = consoleInboxPath(root, name)!;
   await forwardAfterHandover(root, path);
-  // Append only to an inbox a chief already armed; never create one, so a typo
-  // cannot open a mailbox nobody reads. The append itself is the existence
-  // check, no separate existsSync() step left to race.
   const replyTag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (msg.reply_to_text ? ` quote=${JSON.stringify(foldLine(msg.reply_to_text).replace(/\]/g, ")"))}` : "");
   const bound = await bindAsk(root, msg, path);
   const delivered = await appendIfExists(file, `- ${hhmm()} [telegram from=${msg.from} chat=${msg.chat_id}${replyTag}${bound.tag}] ${foldLine(text)}`);
@@ -431,8 +374,6 @@ function replyPath(root: string, chat: number, message: number): string | null {
   return join(root, "consoles", "replies", `${chat}_${message}.json`);
 }
 
-// Only the bridge's send receipt writes these mappings; reply text and quoted
-// Telegram message bodies never supply a chief identity.
 export async function rememberConsoleReply(root: string, chat: number, message: number, name: string, requestId?: string, requestHash?: string): Promise<void> {
   const file = replyPath(root, chat, message);
   if (!file || typeof name !== "string" || !consoleInboxPath(root, name)) return;
@@ -454,10 +395,6 @@ export async function consoleReplyTarget(root: string, chat: number, message: nu
   } catch { return null; }
 }
 
-// Inline buttons: "Send to chief" (the newest chief) and "Choose chief" (a picker,
-// newest first). A tap never carries text: it asks for a message with a ForceReply
-// prompt pinned to the chosen chief, and the operator's reply then rides the same
-// reply-receipt route as any chief answer (consoleReplyTarget).
 export const CHIEF_KEYBOARD = { inline_keyboard: [[{ text: "Send to chief", callback_data: "chief:send" }, { text: "Choose chief", callback_data: "chief:pick" }]] };
 
 const CHIEF_BUTTON = /^chief:(send|pick|to:([A-Za-z0-9_.-]{1,55}))$/;
@@ -471,9 +408,6 @@ export type ChiefTapDeps = {
   answer: (callback_id: string, text: string) => Promise<void>;
 };
 
-// The inline-button gate poller.ts chains after the AFK sudo one: true = consumed.
-// authorize is the same sender-and-chat gate as a typed /chief, so a tap from
-// outside allowFrom is answered "Not authorized." and touches nothing.
 export function makeChiefTap(deps: ChiefTapDeps): ((tap: ChiefTap) => boolean) & { idle: () => Promise<void> } {
   const inflight = new Set<Promise<void>>();
   const answer = (id: string, text: string) => deps.answer(id, text).catch(() => {});
@@ -546,10 +480,6 @@ async function currentConsoleName(root: string): Promise<string | undefined> {
   return undefined;
 }
 
-// A voice line's tag names the asking satellite (`[voice satellite=<entity_id> ...]`).
-// `reply --satellite <entity_id>` also speaks the answer there through Home Assistant's
-// assist_satellite.announce; HA_URL and HA_TOKEN come from the caller's environment
-// (himmel-secrets exec --keys HA_URL,HA_TOKEN), never from a file.
 export const SATELLITE_ID = /^assist_satellite\.[a-z0-9_]+$/;
 
 export async function speakOnSatellite(satellite: string, text: string, env: Record<string, string | undefined> = process.env, fetchFn: typeof fetch = fetch): Promise<void> {
@@ -564,12 +494,6 @@ export async function speakOnSatellite(satellite: string, text: string, env: Rec
   if (!res.ok) throw new Error(`Home Assistant announce failed: HTTP ${res.status}`);
 }
 
-// `send-file`. Hand a local file to the operator's Telegram chat.
-// Validates here (missing / not a file / over the Bot API's 50 MB cap are refused with
-// a clear error and a non-zero exit, nothing queued), renders a markdown spec or plan
-// to a standalone phone-readable HTML file first, then queues one `document_path`
-// outbox line that the poller uploads with sendDocument. The chief never holds the
-// bot token. The queued copy lives in <bridge root>/outgoing/<id>/ (not git, not pruned); the poller ships only from there.
 export const MAX_SEND_BYTES = 50 * 1024 * 1024;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -583,9 +507,6 @@ const verdictKind = (line: string): Kind | undefined => /^(SPEC|PLAN) (CLEAN|FIN
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const lastLine = (text: string) => text.split("\n").map(l => l.trim()).filter(Boolean).at(-1) ?? "";
 const sealsOf = (text: string) => [...text.matchAll(/^CONTENT-SHA256 ([0-9a-f]{64}) (\S.*)$/gm)].map(m => ({ sha: m[1], rel: m[2] }));
-// The two READ quote shapes, each a whole line at column zero: the sha, one or two spaces, then a path (relative or absolute); or an
-// absolute path, one space, then the sha. Any other line that opens with READ refuses, and nothing is trimmed or normalized. The shapes
-// cannot overlap: the first token is a sha in one and an absolute path in the other. A line is read when READ or READ-<ALGORITHM> is followed by a space or the line end, so READ-SHA512 refuses while READY, README and READ: are prose.
 const READ_SHA_FIRST = /^READ(?:-SHA256)? ([0-9a-f]{64}) {1,2}(\S.*)$/;
 const READ_PATH_FIRST = /^READ(?:-SHA256)? (\S(?:.*\S)?) ([0-9a-f]{64})$/;
 export function readQuotesOf(text: string): { sha: string; path: string }[] {
@@ -603,7 +524,6 @@ const underSignaturePath = (p: string) => {
   return parts.some((d, i) => d === "specs" && i + 2 < parts.length && (SIGNATURE_DIRS.has(parts[i + 1]) || /^HIMMEL-\d+$/.test(parts[i + 1])));
 };
 
-// A missing folder reads as empty; any other failure (a folder we may not read) refuses, naming the folder.
 async function listDir(dir: string): Promise<string[]> {
   try { return (await readdir(dir)).sort(); }
   catch (e) {
@@ -613,7 +533,6 @@ async function listDir(dir: string): Promise<string[]> {
   }
 }
 
-// The plan and plans folders of every specs root above `path`.
 function planDirs(path: string): string[] {
   const parts = path.split("/");
   const dirs = new Set<string>();
@@ -621,9 +540,6 @@ function planDirs(path: string): string[] {
   return [...dirs];
 }
 
-// The newest round of each critic kind for `spec`: spec and plan critics beside it, plus same-named plan
-// critics (`<spec name>.critic-plan-r<n>.md`) saved beside the plan in a plan or plans folder of the specs root.
-// The highest round wins; other files of the same round (`tied`) must be clean too.
 type CriticFile = { path: string; round: number; tied: string[] };
 async function latestCritics(spec: string): Promise<Record<"spec" | "plan", CriticFile | null>> {
   const out: Record<"spec" | "plan", CriticFile | null> = { spec: null, plan: null };
@@ -642,8 +558,6 @@ async function latestCritics(spec: string): Promise<Record<"spec" | "plan", Crit
   return out;
 }
 
-// Folders a critic file for `page` may sit in: its own, and the design and plan folders of any specs
-// root above it (a plan critic may be saved beside the SPEC, while the plan itself lives in the plans folder).
 function criticDirs(page: string): string[] {
   const parts = page.split("/");
   const dirs = new Set([dirname(page)]);
@@ -651,15 +565,12 @@ function criticDirs(page: string): string[] {
   return [...dirs];
 }
 
-// How a page relates to the spec whose critic files govern it: the spec itself, a rendering of it
-// (`<stem>.html` beside `<stem>.md`), or its plan (the same-named file in a plans folder, or sealed by some plan critic round of that spec).
 type Role = "spec" | "render" | "plan" | "companion";
 const siblingMd = (page: string) => (/\.html?$/i.test(page) ? page.replace(/\.html?$/i, ".md") : null);
 const isFile = (p: string) => stat(p).then(s => s.isFile(), () => false);
 
 const readCritic = (file: string) => readFile(file, "utf8").catch((e) => { throw new Error(`${file}: cannot read the critic file (${e instanceof Error ? e.message : e}); the page is not sent`); });
 
-// Reads the last name segment only: the spec's own name comes first and may hold the word.
 const isJudgeReturn = (name: string) => /(^|[.-])judge[^.]*\.md$/.test(name);
 
 async function sealSpecs(v: string, page: string): Promise<{ read: string; named?: string; namedExists: boolean }> {
@@ -796,9 +707,6 @@ function foldReclass(rows: LedgerRow[]): { rows: LedgerRow[]; invalid: string[] 
   return { rows: out, invalid };
 }
 
-// One writer at a time per ticket: flock(2) on a persistent lock file beside the ledger, released when the file closes.
-// The kernel call blocks the thread, so callers in this process take turns here first: a second one asking for the lock
-// while the first still awaits its own file work would otherwise never let the first finish.
 let ledgerTurn: Promise<unknown> = Promise.resolve();
 function withLedgerLock<T>(specs: string, key: string, fn: () => Promise<T>): Promise<T> {
   const run = ledgerTurn.then(() => flockedLedger(specs, key, fn));
@@ -868,15 +776,11 @@ function latestReturns(rows: LedgerRow[], kind: Kind): Latest[] {
 }
 const openBlocking = (rows: LedgerRow[]) => KINDS.flatMap(kind => latestReturns(rows, kind).flatMap(l => blockingOf(l).map(b => ({ ...b, kind, round: l.round, return_sha: l.return_sha, verdict_path: l.verdict_path }))));
 const writerRound = (rows: LedgerRow[]) => Math.max(kindRound(rows, "spec"), kindRound(rows, "plan"));
-// What an operator round-extension binds: every open blocking finding with its kind and return digest, and each kind's latest return digests.
 type LatestReturns = Record<Kind, Returned[]>;
 const openFindingsOf = (latest: LatestReturns) => KINDS.flatMap(kind => latest[kind].flatMap(l => blockingOf(l).map(b => ({ id: b.id, severity: b.severity, critic: kind, return_sha: String(l.return_sha) }))));
 const returnsOf = (latest: LatestReturns) => Object.fromEntries(KINDS.map(kind => [kind, latest[kind].map(l => String(l.return_sha)).sort()]));
 const findingsKey = (x: any) => Array.isArray(x) ? JSON.stringify(x.map(f => [f?.critic, f?.id, f?.return_sha, f?.severity].map(String)).sort()) : null;
 const returnsKey = (x: any) => x && typeof x === "object" ? JSON.stringify(KINDS.map(kind => Array.isArray(x[kind]) ? x[kind].map(String).sort() : null)) : null;
-// The round an operator extension opens: the next round of the kinds whose latest returns hold the open blocking findings. A kind at the
-// writer round gives writer + 1; a kind that lags it gives its own next round, never a later one. Kinds at different next rounds have no
-// single round, and one grant never opens two. The CLI and the chronological reader both choose through this.
 type ExtensionAim = { round: number; kinds: Kind[]; lags: boolean };
 function extensionAim(rounds: Record<Kind, number>, latest: LatestReturns): ExtensionAim | { split: string } | null {
   const kinds = KINDS.filter(kind => latest[kind].some(l => blockingOf(l).length > 0));
@@ -890,7 +794,6 @@ function namedKinds(entries: unknown, latest: LatestReturns): Kind[] {
   return KINDS.filter(kind => entries.some(e => !!e && typeof e === "object" && e.critic === kind && latest[kind].some(l => String(l.return_sha) === String(e.return_sha) && blockingOf(l).some(b => b.id === String(e.id)))));
 }
 type Opener = { row: LedgerRow; epoch: number; round: number; kinds: Kind[]; needsOpenBlocking: boolean };
-// Whether an extension row opens a round it may: writer + 1 as it always did, or a lagging kind's own next refused round, once per kind.
 function extensionLands(opened: unknown, writer: number, aim: ReturnType<typeof extensionAim>, opens: (round: number, kinds: Kind[]) => boolean, kinds: Kind[]): boolean {
   if (Number(opened) === writer + 1) return !opens(writer + 1, kinds);
   return !!aim && "round" in aim && aim.round > LEGACY_ROUND_CAP + 1 && Number(opened) === aim.round && !opens(aim.round, kinds);
@@ -1054,7 +957,6 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
         if (kinds.length) openers.push({ row: r, epoch, round: Number(r.round_opened), kinds, needsOpenBlocking: true });
       } else invalid.push(label(r));
     } else if (r.row === "extension") {
-      // Replayed at its own append point: the state it binds is the state of the rows before it, so a later seal never unseats it.
       const d = String(r.decision); const writer = Math.max(maxRound.spec, maxRound.plan);
       const q = await quoteRule(specs, key, d, String(r.quote), spent.numbers.has(d), roundTs, reader);
       const named = namedKinds(r.findings, latest);
@@ -1123,7 +1025,6 @@ function stateOf(key: string, rows: Rows): RoundState {
   };
 }
 
-// The round state of `key` from its ledger alone; throws when the ledger cannot be trusted (T10, T11, T12).
 export async function roundState(specsRoot: string, key: string): Promise<RoundState> {
   return stateOf(key, await loadLedger(specsRoot, key));
 }
@@ -1156,8 +1057,6 @@ export async function unsealedRounds(specsRoot: string, key: string): Promise<{ 
   return { unsealed: out, unread };
 }
 
-// The read-only snapshot of one kind's round budget for `specPath`, from its ledger: `allowed` says whether round
-// `requestedRound` (the next one when omitted) may be sealed now. An unreadable ledger throws: unknown history is never an empty one.
 export type CriticBudget = { count: number; requestedRound: number; allowed: boolean; why: string | null; cap: number; rounds: { round: number; path: string }[] };
 export async function readCriticBudget(specPath: string, kind: Kind, requestedRound?: number): Promise<CriticBudget> {
   const spec = await realpath(specPath); const key = keyOf(spec); const specs = specsRootOf(spec);
@@ -1337,8 +1236,6 @@ function lintLines(lint: Lint): string[] {
   return lint.ok ? [] : lint.lines;
 }
 
-// What `critic-seal.sh` runs before it seals: the cap decision and the ledger row it allows, under one lock,
-// so two seals cannot both claim a round.
 export async function sealRound(verdict: string, readPath: string): Promise<void> {
   const t = await sealTarget(verdict, readPath);
   if (!t) return;
@@ -1373,8 +1270,6 @@ export async function sealRound(verdict: string, readPath: string): Promise<void
 }
 
 export type LedgerVerdict = { key: string; kind: Kind; round: number; mode: string };
-// Spec D10: a critic file counts only when its return is the ledger's latest sealed round of its kind (or the seed's
-// latest while no round of its kind followed), and every seal line it carries is one the ledger recorded.
 export async function ledgerVerify(file: string, opts: { spec?: string; sign?: boolean } = {}): Promise<LedgerVerdict> {
   const abs = await realpath(file).catch(() => { throw new Error(`${file}: not found`); });
   return verifyReturn(abs, await readCritic(abs), opts);
@@ -1450,9 +1345,6 @@ function cappedDeclaredKey(text: string, key: string, frontmatter: boolean): voi
   if (lines.length !== 1 || !new RegExp(`^(?:${key}|\\[\\s*${key}\\s*\\])$`).test(lines[0][1].trim())) throw new Error(`capped-fold: return must declare only ${key}`);
 }
 
-// The v2 counterpart of cappedDeclaredKey for the spec head and the plan, where both declarations are optional: no line passes, one line naming exactly
-// the keys passes, and two lines, a subset, a superset, one key of many or an empty line refuse. With front matter the head is the text before the first
-// `## ` and the front matter's own tickets line is read too; without it the whole text is read for a Keys line.
 export function cappedHeadDeclared(text: string, keys: readonly string[], frontmatter: boolean): void {
   const wanted = [...keys].sort().join(", ");
   const head = frontmatter ? text.split(/^## /m)[0] : text;
@@ -1530,8 +1422,6 @@ async function cappedLedgerEvidence(rows: Rows, key: string, reader: ReturnType<
 
 type CappedReader = ReturnType<typeof cappedReader>;
 type Carried = CappedFoldProof["carried"][number];
-// The four decisions the per-return evidence takes from its mode. Everything else in a return's check is shared and ordered once.
-// `expectedKey` and `kind` are existing CappedReturnInput fields the strict checks and their messages need, passed explicitly (no ambient context).
 type CappedPolicy = {
   declaration(text: string, expectedKey: string): void;
   reviewed(text: string, specSha: string, kind: Kind): void;
@@ -1539,7 +1429,6 @@ type CappedPolicy = {
   quotes(text: string): { sha: string; path: string }[];
   closureReads: boolean;
 };
-// `path` is the return path as supplied: the evidence canonicalizes and reads it itself, in the order the verifier always did.
 type CappedReturnInput = { key: string; kind: Kind; path: string; spec: string; plan: string; specSha: string; planSha: string; rows: Rows; reader: CappedReader };
 
 export const v1Policy: CappedPolicy = {
@@ -1557,9 +1446,6 @@ export const v1Policy: CappedPolicy = {
   },
 };
 
-// The return policy of the ledger-bound carry. The declarations are optional and never contradict, the finding heading is read as the
-// ledger reads it (first token minor or medium; any operator-critical tag, reopen, regression or major refuses), and the quotes are the
-// two shapes of readQuotesOf. Every other check of a return stays in cappedReturnEvidence.
 export const v2Policy = (keys: readonly string[]): CappedPolicy => ({
   declaration: text => optionalReturnAgreement(text, { keys }),
   reviewed: (text, specSha) => optionalReturnAgreement(text, { specSha }),
@@ -1599,8 +1485,6 @@ export function closureCarries(rows: Rows, spec: string, older: { sha: string; b
   return last !== -1 && later.length > 0 && later.every(r => r.mode === "closure" && r.verdict === CLEAN.spec && seals(r, current.sha));
 }
 
-// Precondition for a direct caller: `input.spec` is the canonical path of a spec under a specs root, and `input.reader` was built for
-// that same root (the helper derives the root from the spec and reads the content-addressed snapshots through the reader).
 export async function cappedReturnEvidence(input: CappedReturnInput, policy: CappedPolicy): Promise<{ pin: ReturnPin; carried: Carried[] }> {
   const { key, kind, spec, plan, specSha, planSha, rows, reader } = input; const specs = specsRootOf(spec)!;
   const path = await reader.canonical(input.path); const got = await reader.read(path, "return"); const text = got.bytes.toString("utf8");
@@ -1656,11 +1540,6 @@ export async function cappedReturnEvidence(input: CappedReturnInput, policy: Cap
       finding_id: finding.id, severity: finding.severity as "minor" | "medium", status: "open-carried" as const })) };
 }
 
-// A group's non-anchor keys hold no ledger file, snapshot folder or manifest entry under the anchor's specs root. The shared ledger folder is
-// listed and the manifest read through the reader, so both are pinned and rechecked like every other read; any presence, listing fault or
-// manifest fault refuses and none is read as absence. The pin is null when the group has no non-anchor key.
-// Preconditions for a direct caller: the reader is built for the same specs root as `specs`, and the listing is read once and cached, so a
-// member that appears later is caught only by `reader.recheck()`, which the caller must run last.
 export async function cappedMemberState(specs: string, anchor: string, members: readonly string[], reader: CappedReader): Promise<MemberAbsencePin | null> {
   const others = members.filter(key => key !== anchor).sort();
   if (!others.length) return null;
@@ -1672,11 +1551,6 @@ export async function cappedMemberState(specs: string, anchor: string, members: 
   return { role: "member-absence", directory, keys: others };
 }
 
-// The earlier-epoch returns the ledger itself accounts for: the verdict_path of each earlier-epoch round row, and of a seed row's latest returns
-// when the epoch is above zero. A candidate is proven history when its bytes still hash (returnSha) to the digest the ledger recorded and neither a
-// current-epoch round row nor any path in `current` uses it. A drifted file, a lost row, a current path or a path the reader would not take (a link,
-// a spelling that is not canonical) is simply not history, so the namespace check treats it like any other unaccounted file. Only proven files are
-// pinned, through the reader, with role history.
 export async function cappedHistory(rows: Rows, current: readonly string[], reader: CappedReader): Promise<{ set: ReadonlySet<string>; pins: HistoryPin[] }> {
   const epoch = rows.checked.epoch;
   const taken = new Set([...current, ...KINDS.flatMap(kind => roundRows(rows, kind).map(row => String(row.verdict_path)))]);
@@ -1719,8 +1593,6 @@ export async function cappedFold(o: { key: string; spec: string; plan: string; s
   return proof;
 }
 
-// The ledger-bound capped carry for one or more keys, read only. The steps run in a fixed order and the reader's recheck is the last: it re-reads every
-// pin and every listing the fold took (the return folders, the member listing, the manifest and the history files), so anything that changed in between refuses.
 export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: string; specReturn: string; planReturn: string }): Promise<CappedLedgerProof> {
   const keys = [...o.keys].sort();
   if (!keys.length || keys.some((key, i) => !KEY_FOLDER.test(key) || key === keys[i - 1])) throw new Error("capped-fold: expected one or more distinct ticket keys");
@@ -1952,10 +1824,6 @@ async function reclassRecord(specs: string, key: string, o: { round: string; why
   return moved.map(f => `round-reclass: ${key} ${critic} round ${n}: ${f.id} out-of-closure to ${f.class}`).join("\n");
 }
 
-// A chief-only operator extension: one fresh operator decision opens exactly the next refused round, as a closure check, for the
-// kinds that carry its named findings: writer + 1, or a lagging kind's own next round (never a later one). It binds the epoch, each
-// kind's latest sealed return digests, every open blocking finding with its return digest, and the decision file's digest; the reader
-// replays it at its own append point. Open findings in kinds at different next rounds are refused: one grant opens one round.
 export async function roundExtension(specs: string, key: string, o: { findings: string[]; decision: string; quote: string; why: string; chief: string }): Promise<string> {
   needConsole("round-extension");
   return withLedgerLock(specs, key, async () => {
@@ -1987,8 +1855,6 @@ export async function roundExtension(specs: string, key: string, o: { findings: 
 }
 
 const protocolFinding = (line: string): string | null => { const m = FINDING_LINE.exec(line); return m && ["major", "medium", "minor"].includes(m[2].split(";")[0].trim()) ? m[1] : null; };
-// The complete block of finding `id` in a sealed return: its heading line through the line before the next protocol finding,
-// a RESTORE-HOLDS or RESTORE-BREAKS answer line, a CONTENT-SHA256 or READ line, or the final verdict line. Finite Markdown protocol, nothing is shell-parsed.
 export function findingBlock(text: string, id: string): string | null {
   const lines = text.split("\n"); const start = lines.findIndex(l => protocolFinding(l) === id);
   if (start < 0) return null;
@@ -2128,9 +1994,6 @@ async function seedRoot(specs: string): Promise<SeedResult> {
   return { keys, skipped };
 }
 
-// Whichever spec governs the page, the latest plan critic of ANY spec that seals it must be clean: a
-// failed one refuses the send, so the file name of a spec cannot decide which critic is heard. Past that
-// spec's plan rounds it does not refuse: its return is handed back, to go on the page.
 async function refuseIfPlanCriticFailed(page: string): Promise<string[]> {
   const open: string[] = [];
   const latest = new Map<string, { round: number; files: string[] }>();
@@ -2162,10 +2025,7 @@ async function refuseIfPlanCriticFailed(page: string): Promise<string[]> {
   return open;
 }
 
-// null = nothing is filed for the page. An unreadable critic file or folder throws.
 async function governingSpec(page: string): Promise<{ spec: string; role: Role } | null> {
-  // A rendering is governed by the .md beside it, before any critic file of its own: a critic file beside the
-  // .html cannot stand in for an .md that has none (a plain report.html beside a critic-less report.md stays no signature page).
   const md = siblingMd(page);
   if (md && await isFile(md)) {
     const c = await latestCritics(md);
@@ -2173,7 +2033,6 @@ async function governingSpec(page: string): Promise<{ spec: string; role: Role }
     const own = await latestCritics(page);
     if (own.spec || own.plan) return { spec: md, role: "render" };
   }
-  // A plan in a plans folder is governed by the same-named spec in a sibling design folder, when that spec has critic files.
   if (["plan", "plans"].includes(basename(dirname(page)))) {
     for (const d of ["design", "designs", "spec"]) {
       const spec = join(dirname(dirname(page)), d, basename(page));
@@ -2194,7 +2053,6 @@ async function governingSpec(page: string): Promise<{ spec: string; role: Role }
   return null;
 }
 
-// The .md a page names as its source, or null for a page that names none. A marker that is not an absolute path, or names a file that is not there, refuses.
 async function markedSource(page: string): Promise<string | null> {
   if (!/\.html?$/i.test(page)) return null;
   let named: string | null = null;
@@ -2241,13 +2099,9 @@ async function pageCriticOf(page: string, spec: string, bytes: Buffer): Promise<
   return { kind: "page", round: latest.round, file: basename(latest.path), verdict: last };
 }
 
-// null = not a signature page (sends as before); throws, naming the verdict file, when the page may not be sent.
-// `bytes` are the page's bytes as read once here: the caller sends THOSE, so an edit after the check cannot slip through.
-// `lead` is the block of open findings a page past its critic rounds opens with, empty otherwise.
 export async function checkSignaturePage(abs: string): Promise<{ verdicts: VerdictLine[]; bytes: Buffer; lead: string } | null> {
   const page = await realpath(abs).catch(() => abs);
   const open = new Set(await refuseIfPlanCriticFailed(page));
-  // A page that names its source (`<meta name="spec-source" content="<abs path of the .md>">`) is governed by that spec wherever the copy sits.
   const source = await markedSource(page);
   let g = source ? { spec: source, role: "render" as Role } : await governingSpec(page);
   if (!g) {
@@ -2303,8 +2157,6 @@ export async function checkSignaturePage(abs: string): Promise<{ verdicts: Verdi
   return { verdicts, bytes, lead: open.size || state.critical_open.length ? await openFindingsBlock(open, state, verified, state.critical_open) : "" };
 }
 
-// The operator rules on this page rather than signing it (decision 734), so it opens by saying so, and with the
-// return of each critic that did not end clean, verbatim: a return is free prose, so no parser could list its findings one by one.
 async function openFindingsBlock(open: Set<string>, rounds: Record<Kind, number>, verified: Map<string, string>, critical: RoundState["critical_open"] = []): Promise<string> {
   const returns = await Promise.all([...open].map(async file => {
     const text = verified.get(file) ?? await readCritic(file);
@@ -2317,13 +2169,9 @@ ${returns.join("")}</section>
 `;
 }
 
-// The tokens a head may hold before <body>, read as a browser reads them: a comment, a doctype or end tag, the text of a raw element, a start tag whose quoted attributes may hold anything.
-// A quote opens a value only right after "=": elsewhere it is an ordinary character, as it is in a browser.
 const ATTRS = `(?:=\\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\\s>]*)|[^>=])*(?:>|$)`;
 const HEAD_TOKENS = new RegExp(`<!--[\\s\\S]*?(?:-->|$)|<[!?][^>]*(?:>|$)|</${ATTRS}|<(title|style|script|noscript)(?=[\\s/>])${ATTRS}[\\s\\S]*?(?:</\\1(?=[\\s/>])${ATTRS}|$)|<([a-z][^\\s/>]*)${ATTRS}`, "gi");
 
-// Where the page's real <body> start tag ends, or null when that cannot be told: a start tag no head holds comes first
-// (it may hide what follows), the tag never closes, or a script holds "<!--" (what looks like its end tag may not be one).
 function bodyTagEnd(html: string): number | null {
   for (const t of html.matchAll(HEAD_TOKENS)) {
     if (t[1]?.toLowerCase() === "script" && t[0].includes("<!--")) return null;
@@ -2335,7 +2183,6 @@ function bodyTagEnd(html: string): number | null {
   return null;
 }
 
-// A sealed .html page goes as its sealed bytes with the block right after <body>; a page with nowhere to put the block does not go.
 function withLead(page: Buffer, lead: string, name: string): Buffer {
   const html = page.toString("utf8");
   const end = bodyTagEnd(html);
@@ -2348,7 +2195,7 @@ export function renderMarkdownHtml(md: string, title: string, verdicts?: Verdict
   const banner = verdicts?.length
     ? `<p class="verdict">${verdicts.map(v => `<strong>${esc(v.verdict)}</strong> (round ${v.round}, <code>${esc(v.file)}</code>)`).join("<br>")}</p>\n`
     : "";
-  const body = lead + banner + Bun.markdown.html(md, { noHtmlBlocks: true, noHtmlSpans: true });   // raw HTML in the source is shown as text
+  const body = lead + banner + Bun.markdown.html(md, { noHtmlBlocks: true, noHtmlSpans: true });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -2395,13 +2242,11 @@ export async function queueFile(root: string, chat: number, path: string, captio
   const read = early || sign ? null : await checkReadPage(abs);
   const signed = early ? null : sign ? await checkSignaturePage(abs) : read!.signed;
   const mark = early ? { block: early, caption: EARLY_CAPTION } : read?.draft ? { block: DRAFT_BLOCK, caption: DRAFT_CAPTION } : null;
-  // The caption opens with the verdicts read from the critic files; the caller's words follow, never replace them.
   const verdictCaption = mark ? mark.caption : signed?.verdicts.map(v => `${v.verdict} r${v.round}`).join(" | ");
   if (verdictCaption) caption = caption ? `${verdictCaption} - ${caption}` : verdictCaption;
   const isMd = /\.(md|markdown)$/i.test(abs);
   if (signed?.lead && !isMd && !/\.html?$/i.test(abs)) throw new Error(`${basename(abs)} cannot carry its open findings (only .md and .html can); the page is not sent`);
   const sealedPage = signed && !isMd ? (signed.lead ? withLead(signed.bytes, signed.lead, basename(abs)) : signed.bytes) : mark && !isMd ? withLead(await readFile(abs), mark.block, basename(abs)) : null;
-  // Every file is COPIED (or rendered) into <bridge root>/outgoing/<id>/: the poller ships only from there.
   const dir = join(root, "outgoing", randomUUID());
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const send = join(dir, isMd ? `${basename(abs).replace(/\.(md|markdown)$/i, "")}.html` : basename(abs));
@@ -2496,7 +2341,6 @@ export function kindGroupRows(access: Access | null, keys: KindGroupKeys): { gro
   ];
 }
 
-// Telegram takes 4096 characters a message; a part stays well under it, its "(n/m) " marker included.
 const TELEGRAM_PART_LIMIT = 3000;
 const PART_BREAKS = [/\n[ \t]*\n/g, /\n/g, /[.!?]["')\]]*[ \t]+/g, /\s+/g];
 
@@ -2775,11 +2619,6 @@ function roundStatusArgs(args: string[]): { key: string | null; specs: string; j
   return root ? { key: words[0], specs: root, json } : null;
 }
 
-// CLI: `bun chief-route.ts send-file <chat_id> <path> [caption...]` queues a file (above).
-// CLI: `bun chief-route.ts reply [--chief <name>] [--satellite <entity_id>] <chat_id> <text...>`, the chief's reply
-// path. Appends to the same per-chat outbox every other bridge reply uses; the
-// running poller flushes it. Dynamic import: poller.ts imports this module, so a
-// static import back would be a cycle.
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   const sign = verb === "send-file" && args[0] === "--sign" ? (args.shift(), true) : false;

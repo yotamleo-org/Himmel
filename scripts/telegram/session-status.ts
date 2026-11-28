@@ -122,11 +122,6 @@ export async function runNotificationStatus(opts: {
   return delivered ? "sent" : "undelivered";
 }
 
-// ── real I/O (main-only; never exercised by tests) ──────────────────────────
-
-// Bot token: SAME resolution the bridge/poller and luna-sync-alert.ts use,
-// ~/.claude/channels/telegram/.env's TELEGRAM_BOT_TOKEN, overridable via
-// TELEGRAM_ENV. Never logged, only handed to sendMessage's request body.
 function loadToken(env: Record<string, string | undefined>): string {
   const envPath = env.TELEGRAM_ENV ?? join(homedir(), ".claude", "channels", "telegram", ".env");
   const txt = readFileSync(envPath, "utf8");
@@ -143,7 +138,7 @@ function resolveChatId(env: Record<string, string | undefined>): number | null {
 
 async function main(): Promise<void> {
   const env = process.env;
-  const eventType = process.argv[2]; // "sessionend" | "notification"
+  const eventType = process.argv[2];
   const chatId = resolveChatId(env);
   const repoName = env.TG_REPO_NAME || "unknown-repo";
 
