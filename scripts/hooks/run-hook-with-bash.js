@@ -362,34 +362,11 @@ const MERGEABLE_HOOK_KEYS = new Set(['hookEventName', 'permissionDecision', 'per
 // the suite, which cannot afford to wait out the real bound.
 const DEFAULT_MEMBER_TIMEOUT_MS = 15_000;
 
-// ...but N members at the full per-member bound can outlast the ENTRY's own
-// timeout (ten × 15 s against a 60 s entry), and blowing that budget is the very
-// thing the per-member bound exists to prevent: Claude Code kills the entry and
-// the untried tail is skipped SILENTLY. So the chain also carries a whole-run
-// budget and hands each member the smaller of its own bound and what is left —
-// the same clamp critic-panel.sh applies to its members. Every
-// skip is then reported by US, and the launcher still reaches its merge/emit
-// path.
 const DEFAULT_CHAIN_BUDGET_MS = 50_000;
 
-// The whole-chain budget above bounds ADVISORY
-// members, but a must-run SECURITY member below is deliberately let run past
-// a spent shared budget so a slow upstream neighbour cannot deny a guard that
-// never got to decide. Left uncapped, several such members can still
-// collectively outrun the settings.json entry's own `timeout` — Claude Code kills the entry, and a
-// killed PreToolUse hook fails OPEN, silently skipping every guard that had
-// not run yet. So a must-run member's window is ALSO capped, by an
-// entry-safe deadline derived from this timeout minus a safety margin
-// (start-up overhead before the chain's own clock starts, plus the time this
-// launcher needs to merge/write/exit after the last member). Env override for slow boxes and the suite.
 const DEFAULT_ENTRY_TIMEOUT_MS = 60_000;
 const DEFAULT_ENTRY_SAFETY_MARGIN_MS = 5_000;
 
-// ...and a member is never clamped below this, even by a fully spent budget. A
-// clamp with no floor kills the tail after ~0ms — technically "reported", but
-// no guard ever gets to decide, which is the starvation the clamp exists to
-// bound rather than to cause. 500ms is also
-// past the ~210ms per-member p95, so a floored member usually still finishes.
 const MIN_MEMBER_TIMEOUT_MS = 500;
 
 // A chained member's output is BUFFERED (we parse it as a decision), where a
