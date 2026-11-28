@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide, collect, loadTable, lintInputs, lintTable, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide, collect, loadTable, lintInputs, lintTable, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -543,7 +543,7 @@ test('every agent-type map entry names a kind that has a row, and routes with no
     if (kind === null) { assert.ok(route({ kind: 'research', agent_type: type }).rule, type); continue; }
     assert.ok(REAL.rows.some((row) => row.kinds.includes(kind)), `${type} -> ${kind}`);
     const r = route({ kind, agent_type: type });
-    assert.ok(r.rule, `${type}: ${JSON.stringify(r)}`);
+    assert.equal(r.refusal, undefined, `${type}: ${JSON.stringify(r)}`);
   }
   assert.equal(route({ kind: 'audit', agent_type: 'edit-runner' }).refusal, 'kind-mismatch');
 });
@@ -999,4 +999,35 @@ test('table lint compares an agent pin only with a field that is not pending', (
   const gaps = lintTable(ruled, INPUTS);
   assert.ok(gaps.some((g) => /closure-critic.*model/.test(g)), gaps.join('\n'));
   assert.ok(gaps.some((g) => /closure-critic.*effort|closure-writer.*effort/.test(g)), gaps.join('\n'));
+});
+
+test('an external lane with an unknown first model and a spent second model returns the spent one, never no-lane', () => {
+  const two = clone(FIXTURE);
+  two.class_table['ext-b'].standard = ['b1', 'b2'];
+  const lanes = { ...snap().lanes, 'ext-a': lane({ up: false }), 'ext-b': lane({ models: { b1: { bank: 'unknown' }, b2: { bank: 'spent' } } }) };
+  const r = decide(two, snap({ lanes }), { kind: 'twochain' });
+  assert.deepEqual([r.lane, r.model, r.bank], ['ext-b', 'b2', 'spent']);
+  const open = { ...lanes, 'ext-b': lane({ models: { b1: { bank: 'unknown' }, b2: { bank: 'open' } } }) };
+  assert.equal(decide(two, snap({ lanes: open }), { kind: 'twochain' }).model, 'b2');
+  const unknownOnly = { ...lanes, 'ext-b': lane({ models: { b1: { bank: 'unknown' }, b2: { bank: 'unknown' } } }) };
+  assert.equal(decide(two, snap({ lanes: unknownOnly }), { kind: 'twochain' }).refusal, 'no-lane');
+});
+
+test('a hard-call ROUTE line takes a +1 step before its authority-only form', () => {
+  assert.deepEqual(parseRouteLine('ROUTE: hard-call +1 tier-line:design: a follow-up decision'), { kind: 'hard-call', step: { rung: '+1', authority: 'tier-line', pointer: 'design: a follow-up decision' } });
+  assert.deepEqual(parseRouteLine('ROUTE: hard-call tier-line:design: the one hard call'), { kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } });
+  const r = cli(['verify', '--helper', '--route-line', 'ROUTE: hard-call +1 tier-line:design: a follow-up decision', '--model', 'fable', '--effort', 'xhigh']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
+test('a brief whose effort record is false, zero or empty is refused as an unusable record, not read as no record', () => {
+  const dir = makeTmpDir('route-cr-falsy-');
+  for (const text of ['false', '0', '""']) {
+    const record = join(dir, `record-${text.length}.json`);
+    writeFileSync(record, text);
+    const p = brief(dir, [`> **Effort-record:** ${record}`, '> **Writes:** scripts/lanes/a.mjs']);
+    const r = verify(dir, p, ['--kind', 'build', '--model', 'sonnet', '--effort', 'high', '--lane', 'sonnet']);
+    assert.equal(r.status, 1, `${text}: ${r.stdout}${r.stderr}`);
+    assert.equal(out(r).differences[0].field, 'refusal', text);
+  }
 });

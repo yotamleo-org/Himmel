@@ -137,8 +137,8 @@ function candidates(table, snapshot, chain, cls) {
     const models = table.class_table[entry]?.[cls];
     if (!models) continue;
     const L = snapshot.lanes[entry];
-    const open = models.find((id) => L?.models?.[id]?.bank === 'open');
-    const model = open ?? models[0];
+    const bankOfModel = (id) => L?.models?.[id]?.bank;
+    const model = models.find((id) => bankOfModel(id) === 'open') ?? models.find((id) => bankOfModel(id) === 'spent') ?? models[0];
     out.push({ entry, lane: entry, alias: model, model, up: Boolean(L?.up), bank: L?.models?.[model]?.bank ?? 'unknown', egress: L?.egress ?? 'deny' });
   }
   return out;
@@ -434,8 +434,8 @@ export function parseRouteLine(line) {
   const words = m[1].trim().split(/\s+/);
   const kind = words[0];
   if (kind === 'judge') return { kind, phase: words[1], delta_class: words[2], head: words[3] };
-  if (kind === 'hard-call') return { kind, step: splitAuthority(words.slice(1).join(' ')) };
   if (words[1] === '+1') return { kind, step: { rung: '+1', ...splitAuthority(words.slice(2).join(' ')) } };
+  if (kind === 'hard-call') return { kind, step: splitAuthority(words.slice(1).join(' ')) };
   return { kind };
 }
 
@@ -505,7 +505,7 @@ function verifyBrief(table, flags) {
   const stepped = brief.step?.rung === '+1';
   const ask = askFromFlags({ ...flags, lane: undefined, files: undefined, estimate: undefined, step: undefined, authority: undefined, 'caller-model': stepped ? undefined : flags.model, 'caller-effort': stepped ? undefined : flags.effort });
   if (brief.files.length) ask.files = brief.files;
-  if (brief.estimate) ask.estimate = brief.estimate;
+  if (brief.estimate !== undefined) ask.estimate = brief.estimate;
   if (brief.step) ask.step = brief.step;
   return outcome(table, collect(ask, { lanes: true }), ask, { kind: brief.kind, model: flags.model, effort: flags.effort, lane: flags.lane });
 }
