@@ -190,5 +190,22 @@ mkdir -p "$OUT"; : >"$OUT/stage.jsonl"
 FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s7d.out" 2>&1; rc=$?
 check "an output folder that already holds a stage is refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "already" "$TMP/s7d.out" && [ ! -s "$LOG" ]'
 
+new_stage 1000
+LQ_STAGE_RUN="$TMP/fake-run.sh" LQ_STAGE_TASKS="$TMP/tasks" FAKE_LOG="$LOG" bash "$STAGE" run --cells "$S,$O" --quote "$S=1" --quote "$O=1" --cap 100 \
+  --grant-file "$GRANT" --grant-bucket "$TMP/bucket" --out "$OUT" --timeout many-file=300 --timeout spec-backed=600 --timeout bug-fix=900 --timeout ordinary=00 >"$TMP/s7e.out" 2>&1; rc=$?
+check "a timeout of zero written as 00 is refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "above zero" "$TMP/s7e.out" && [ ! -s "$LOG" ]'
+new_stage 1000
+LQ_STAGE_RUN="$TMP/fake-run.sh" LQ_STAGE_TASKS="$TMP/tasks" FAKE_LOG="$LOG" bash "$STAGE" run --cells "m_a:b,m:a_b" --quote "m_a:b=1" --quote "m:a_b=1" --cap 100 \
+  --grant-file "$GRANT" --grant-bucket "$TMP/bucket" --out "$OUT" --timeout many-file=300 --timeout spec-backed=600 --timeout bug-fix=900 --timeout ordinary=1200 >"$TMP/s7f.out" 2>&1; rc=$?
+check "two cells that share a folder name are refused with exit 64 and no call" '[ "$rc" -eq 64 ] && grep -q "folder name" "$TMP/s7f.out" && [ ! -s "$LOG" ]'
+new_stage 1000 -5
+FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s7g.out" 2>&1; rc=$?
+check "a spend file with a negative amount stops the stage partial before any call" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last "$TMP/s7g.out" | grep -q "^partial the spend file is unreadable"'
+
+echo "8. the remaining budget rounds down to the cent"
+new_stage 1000
+FAKE_COST_SONNET=0.994 FAKE_COST_OPUS=1 stage 1 1 2.5 >"$TMP/s8.out" 2>&1
+check "after a run that cost 0.994 of 2.5, the next call is given 1.50, not 1.51" '[ "$(caps_called | awk "{print \$1 \" \" \$2}")" = "2.00 1.50" ]'
+
 echo "test-stage: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

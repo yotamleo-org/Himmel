@@ -210,6 +210,7 @@ fi
 if [ -n "${LQ_FAKE_BUMP:-}" ] && [ ! -e "$LQ_FAKE_SPENT.bumped" ]; then
   : >"$LQ_FAKE_SPENT.bumped"; printf '{"id":"other","state":"settled","usd":%s}\n' "$LQ_FAKE_BUMP" >>"$LQ_FAKE_SPENT"
 fi
+[ -z "${LQ_FAKE_REVOKE:-}" ] || printf '1700 2026-11-28 superseded-by 1701 replaced\n' >"$LQ_FAKE_REVOKE"
 [ -z "${LQ_FAKE_KILLPID:-}" ] || { kill -9 "$(cat "$LQ_FAKE_KILLPID")"; exit 1; }
 if [ -n "${LQ_FAKE_HOLD:-}" ]; then echo ready >"$LQ_FAKE_HOLD.ready"; read -r _ <"$LQ_FAKE_HOLD.go"; fi
 exec "$LQ_CLAUDE_BIN" "$@"
@@ -257,7 +258,7 @@ check "a launcher refusal is recorded as an error and stops the sweep" '[ "$(wc 
 echo "api grant: the granted amount bounds everything run under it"
 GF="$TMP/grant.json"; GB="$TMP/bucket"; SF="$GF.spent.jsonl"; mkdir -p "$GB"
 printf '{"decision": 1700, "usd": 2}\n' >"$GF"
-printf '#!/usr/bin/env bash\ncat "%s"\n' "$TMP/rulings.out" >"$TMP/rulings-stub.sh"; chmod +x "$TMP/rulings-stub.sh"
+printf '#!/usr/bin/env bash\ncat "%s"\nexit "${LQ_STUB_RC:-0}"\n' "$TMP/rulings.out" >"$TMP/rulings-stub.sh"; chmod +x "$TMP/rulings-stub.sh"
 inforce() { printf '1700 2026-11-28 in-force the operator grants a stage (verbatim specs/decisions/x.txt)\n' >"$TMP/rulings.out"; }
 fresh() { rm -f "$SF" "$SF.lock" "$SF.bumped" "$APIENV"; }
 grant_run() { local out="$1"; shift; LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$out" --grant-file "$GF" --grant-bucket "$GB" --no-judge "$@"; }
@@ -278,10 +279,18 @@ check "a grant whose decision is no longer in force refuses the run before any c
 grant_run "$TMP/out-g1b" --tasks cr-fix >"$TMP/g1b.log" 2>&1; rc=$?
 check "a grant whose decision the ledger does not show refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1b.log" && [ ! -e "$APIENV" ]'
 inforce
-api_run "$TMP/out-g1c" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1c.log" 2>&1; rc=$?
+LQ_GRANT_BUCKET='' api_run "$TMP/out-g1c" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1c.log" 2>&1; rc=$?
 check "a grant with no bucket to read the decision from refuses the run" '[ "$rc" -eq 64 ] && grep -q "grant-bucket" "$TMP/g1c.log" && [ ! -e "$APIENV" ]'
+LQ_STUB_RC=1 grant_run "$TMP/out-g1d" --tasks cr-fix >"$TMP/g1d.log" 2>&1; rc=$?
+check "a rulings lookup that fails refuses the run even when it printed a matching row" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1d.log" && [ ! -e "$APIENV" ]'
 grant_run "$TMP/out-g2" --max-usd 3 --tasks cr-fix >"$TMP/g2.log" 2>&1; rc=$?
 check "a cap above the file's amount refuses the run before any call" '[ "$rc" -eq 64 ] && grep -q "above the grant" "$TMP/g2.log" && [ ! -e "$APIENV" ]'
+printf '{"id":"bad","state":"settled","usd":-5}\n' >"$SF"
+grant_run "$TMP/out-g2b" --max-usd 1 --tasks cr-fix >"$TMP/g2b.log" 2>&1; rc=$?
+check "a spend file with a negative amount is refused as unreadable, never counted as credit" '[ "$rc" -eq 64 ] && grep -q "unreadable" "$TMP/g2b.log" && [ ! -e "$APIENV" ]'
+printf '{"id":"bad","state":"settled","usd":null}\n' >"$SF"
+grant_run "$TMP/out-g2c" --max-usd 1 --tasks cr-fix >"$TMP/g2c.log" 2>&1; rc=$?
+check "a spend file row with no amount is refused as unreadable" '[ "$rc" -eq 64 ] && grep -q "unreadable" "$TMP/g2c.log" && [ ! -e "$APIENV" ]'
 printf '{"id":"earlier","state":"settled","usd":1.5}\n' >"$SF"
 grant_run "$TMP/out-g3" --max-usd 1 --tasks cr-fix >"$TMP/g3.log" 2>&1; rc=$?
 check "a cap that fits the amount but not what its spend file leaves refuses the run" '[ "$rc" -eq 64 ] && grep -q "leaves" "$TMP/g3.log" && [ ! -e "$APIENV" ]'
@@ -313,6 +322,10 @@ check "a second sweep started while the first holds its reservation is refused" 
 fresh
 LQ_FAKE_SPENT="$SF" LQ_FAKE_BUMP=1.5 grant_run "$TMP/out-g8" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g8.log" 2>&1; rc=$?
 check "a call whose reservation no longer fits is refused at the call, the sweep stops with exit 77 and one row" '[ "$rc" -eq 77 ] && [ "$(wc -l <"$TMP/out-g8/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "grant refused" "$TMP/g8.log"'
+fresh
+LQ_FAKE_REVOKE="$TMP/rulings.out" grant_run "$TMP/out-g8b" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g8b.log" 2>&1; rc=$?
+check "a decision superseded while the sweep runs refuses the next call: exit 77 and one row" '[ "$rc" -eq 77 ] && [ "$(wc -l <"$TMP/out-g8b/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "grant refused" "$TMP/g8b.log"'
+inforce
 bash "$RUN" run --lane native --model claude-sonnet-5-5 --no-judge --grant-file "$GF" --tasks cr-fix --out "$TMP/out-g9b" >"$TMP/g9b.log" 2>&1; rc=$?
 check "a grant file is for the api lane only" '[ "$rc" -eq 64 ] && grep -q "api lane only" "$TMP/g9b.log"'
 fresh

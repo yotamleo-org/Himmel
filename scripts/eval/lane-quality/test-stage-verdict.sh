@@ -61,8 +61,9 @@ check "at the 8.23 judge price Sonnet first costs 21.19 and Opus first 13.04" '[
 B="$TMP/b"
 cls "$B" many-file "a a a r r r" "a a a a a r"
 python3 "$VERDICT" "$B" >"$TMP/b.out" 2>&1
-check "a difference of one third that Sonnet-first cost does not support is undecided under the low price" 'grep "^| many-file |" "$TMP/b.out" | grep -q "undecided"'
-check "two judge prices that disagree make the class undecided, and both verdicts are shown" '[ "$(verdict_of "$TMP/b.out" many-file)" = undecided ] && grep "^| many-file |" "$TMP/b.out" | grep -q "Opus first" && grep "^| many-file |" "$TMP/b.out" | grep -q "undecided"'
+check "a difference of one third that Sonnet-first cost does not support is undecided under the low price" '[ "$(col "$TMP/b.out" many-file 11)" = undecided ]'
+check "the same class is Opus first under the high price" '[ "$(col "$TMP/b.out" many-file 12)" = "Opus first" ]'
+check "two judge prices that disagree make the class undecided" '[ "$(col "$TMP/b.out" many-file 13)" = undecided ]'
 
 C="$TMP/c"
 cls "$C" bug-fix "a a a a a a" "a a a a a t"
@@ -100,6 +101,23 @@ check "a stage with no end event is reported partial" 'rm -f "$F/stage.jsonl"; p
 check "the notes cite decision 1137 for the bank" 'grep -q "1137" "$TMP/f4.out"'
 check "the notes say guard work off the trust list keeps rule W3 and that a class row keeps W3's review" 'grep -q "W3" "$TMP/f4.out" && grep -qi "review" "$TMP/f4.out"'
 check "the notes state the thresholds as shares of finished tasks" 'grep -qi "share" "$TMP/f4.out"'
+
+G="$TMP/g"
+cls "$G" bug-fix "a a a a a a" "a a a a a -"
+printf '{"event":"run","class":"bug-fix","task":"t6","cell":"claude-opus-5-5:high","rc":1,"status":"error","cost_usd":4,"accepted":false}\n' >"$G/stage.jsonl"
+python3 "$VERDICT" "$G" >"$TMP/g.out" 2>&1
+check "a launcher error recorded only in stage.jsonl is an outcome: the task is finished and not accepted" '[ "$(col "$TMP/g.out" bug-fix 2)" = 6 ] && [ "$(col "$TMP/g.out" bug-fix 4)" = 5 ] && grep "^| bug-fix/t6 " "$TMP/g.out" | grep -q "error"'
+H="$TMP/h"
+cls "$H" bug-fix "a a a a a a" "a a a a a a"
+mkdir -p "$H/bug-fix/t1/claude-opus-5-5_medium"
+jq -c '.effort = "medium"' "$H/bug-fix/t1/claude-opus-5-5_high/runs.jsonl" >"$H/bug-fix/t1/claude-opus-5-5_medium/runs.jsonl"
+python3 "$VERDICT" "$H" >"$TMP/h.out" 2>&1; rc=$?
+check "a task with two cells of one arm is refused with exit 2, never overwritten" '[ "$rc" -eq 2 ] && grep -q "two opus cells" "$TMP/h.out"'
+I="$TMP/i"
+cls "$I" bug-fix "a r r r r r" "a a a a a r"
+jq -c '.cost_usd = null' "$I/bug-fix/t2/claude-sonnet-5-5_high/runs.jsonl" >"$I/x" && mv "$I/x" "$I/bug-fix/t2/claude-sonnet-5-5_high/runs.jsonl"
+python3 "$VERDICT" "$I" >"$TMP/i.out" 2>&1
+check "a finished run with no recorded cost makes the class undecided and says so" '[ "$(verdict_of "$TMP/i.out" bug-fix)" = undecided ] && grep -q "no recorded cost" "$TMP/i.out"'
 
 python3 "$VERDICT" "$TMP/none" >"$TMP/n.out" 2>&1; rc=$?
 check "a folder with no stage output is refused with exit 2" '[ "$rc" -eq 2 ]'

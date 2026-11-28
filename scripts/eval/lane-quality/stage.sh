@@ -19,6 +19,7 @@
 # (exit 3). Exit 64 is a refusal before any call.
 #
 # Test seams (env): LQ_STAGE_RUN (the run.sh to call), LQ_STAGE_TASKS (the tasks directory).
+# shellcheck disable=SC2016
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -53,14 +54,17 @@ isnum "$CAP" || die "--cap must be a positive number"
 [ -r "$GRANT" ] || die "grant file '$GRANT' is missing or unreadable"
 jq -e '(.usd | type == "number" and . > 0)' "$GRANT" >/dev/null 2>&1 || die "grant file '$GRANT' must be JSON with a positive usd"
 [ -n "$BUCKET" ] || die "--grant-bucket is required"
-[ ! -e "$OUT/stage.jsonl" ] || die "$OUT already holds a stage; each stage takes a new output folder"
 GRANT_USD="$(jq -r .usd "$GRANT")"
 SPEND="$GRANT.spent.jsonl"
 
 IFS=, read -r -a CELL <<<"$CELLS"
 MAXQUOTE=0
+SLUGS=""
+slug_of() { printf '%s_%s' "${1%%:*}" "${1#*:}" | tr -c 'A-Za-z0-9._\n-' '_'; }
 for c in "${CELL[@]}"; do
   case "$c" in ?*:?*) ;; *) die "a cell is <model>:<effort>; got '$c'" ;; esac
+  case "$SLUGS" in *"|$(slug_of "$c")|"*) die "cell $c shares its folder name with another cell" ;; esac
+  SLUGS="$SLUGS|$(slug_of "$c")|"
   q="$(kv_get "$QUOTES" "$c")"
   isnum "$q" || die "cell $c needs a quote: --quote $c=<usd>"
   MAXQUOTE="$(awk -v a="$MAXQUOTE" -v b="$q" 'BEGIN{print (b + 0 > a + 0) ? b : a}')"
@@ -81,25 +85,30 @@ ORDER="$(list_tasks)"
 [ -n "$ORDER" ] || die "no task with a class under $TASKS"
 for c in $(printf '%s\n' "$ORDER" | awk '{print $1}' | sort -u); do
   t="$(kv_get "$TIMEOUTS" "$c")"
-  case "$t" in ''|*[!0-9]*|0) die "class $c needs a timeout in whole seconds: --timeout $c=<seconds>" ;; esac
+  case "$t" in ''|*[!0-9]*) die "class $c needs a timeout in whole seconds: --timeout $c=<seconds>" ;; esac
+  [ "$((10#$t))" -gt 0 ] || die "class $c needs a timeout above zero: --timeout $c=<seconds>"
 done
 
-mkdir -p "$OUT/logs" || die "cannot create $OUT"
-EVENTS="$OUT/stage.jsonl"; : >"$EVENTS"
+mkdir -p "$(dirname "$OUT")" || die "cannot create the folder holding $OUT"
+mkdir "$OUT" 2>/dev/null || die "$OUT already exists; each stage takes a new output folder"
+mkdir "$OUT/logs" || die "cannot create $OUT/logs"
+EVENTS="$OUT/stage.jsonl"; : >"$EVENTS" || die "cannot create $EVENTS"
 
 spent_sum() {
   [ -s "$SPEND" ] || { echo 0; return 0; }
-  jq -s 'reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0' "$SPEND"
+  jq -s 'if all(.[]; (.id | type == "string") and (.usd | type == "number" and . >= 0))
+         then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND"
 }
+record() { jq -nc "$@" >>"$EVENTS" || { echo "partial the stage cannot record to $EVENTS"; exit 3; }; }
 stage_spent() { jq -s 'map(select(.event == "run") | .cost_usd) | add // 0' "$EVENTS"; }
 dearest_run() { jq -s 'map(select(.event == "run") | .cost_usd) | max // 0' "$EVENTS"; }
 remaining() {
   local gs
   gs="$(spent_sum)" || { echo "stage: the spend file '$SPEND' is unreadable" >&2; return 1; }
-  awk -v c="$CAP" -v ss="$(stage_spent)" -v u="$GRANT_USD" -v gs="$gs" 'BEGIN{a = c - ss; b = u - gs; r = (a < b) ? a : b; printf "%.2f", (r > 0) ? r : 0}'
+  awk -v c="$CAP" -v ss="$(stage_spent)" -v u="$GRANT_USD" -v gs="$gs" 'BEGIN{a = c - ss; b = u - gs; r = (a < b) ? a : b; printf "%.2f", (r > 0) ? int(r * 100 + 0.000001) / 100 : 0}'
 }
 finish() {
-  jq -nc --arg r "$1" --arg why "${2:-}" '{event: "end", result: $r, reason: (if $why == "" then null else $why end)}' >>"$EVENTS"
+  record --arg r "$1" --arg why "${2:-}" '{event: "end", result: $r, reason: (if $why == "" then null else $why end)}'
   if [ "$1" = complete ]; then echo complete; exit 0; fi
   echo "partial $2"; exit 3
 }
@@ -118,7 +127,7 @@ while read -r class task; do
     rem="$(remaining)" || finish partial "the spend file is unreadable"
     cap="$(awk -v r="$rem" -v q="$MAXQUOTE" 'BEGIN{c = 2 * q; printf "%.2f", (r + 0 < c) ? r : c}')"
     awk -v c="$cap" 'BEGIN{exit !(c + 0 >= 0.01)}' || finish partial "budget: nothing left for $cell on $task"
-    slug="$(printf '%s_%s' "$model" "$effort" | tr -c 'A-Za-z0-9._\n-' '_')"
+    slug="$(slug_of "$cell")"
     dir="$OUT/$class/$task/$slug"
     echo "stage: $task $cell (cap $cap USD)"
     bash "$RUN" run --lane api --no-judge --model "$model" --effort "$effort" --tasks "$task" --max-usd "$cap" \
@@ -128,13 +137,13 @@ while read -r class task; do
     row=""; [ ! -s "$dir/runs.jsonl" ] || row="$(tail -n 1 "$dir/runs.jsonl")"
     if [ "$rc" -ne 0 ] || [ -z "$row" ]; then
       cost="$cap"
-      jq -nc --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson rc "$rc" --argjson cost "$cost" \
-        '{event: "run", class: $c, task: $t, cell: $cell, rc: $rc, status: "error", cost_usd: $cost, accepted: false}' >>"$EVENTS"
+      record --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson rc "$rc" --argjson cost "$cost" \
+        '{event: "run", class: $c, task: $t, cell: $cell, rc: $rc, status: "error", cost_usd: $cost, accepted: false}'
       finish partial "run.sh exited $rc for $task on $cell; see $OUT/logs/$class--$task--$slug.log"
     fi
-    jq -nc --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson cap "$cap" --argjson row "$row" \
+    record --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson cap "$cap" --argjson row "$row" \
       '{event: "run", class: $c, task: $t, cell: $cell, rc: 0, status: ($row.status // "ok"), cost_usd: ($row.cost_usd // $cap),
-        accepted: (($row.accept_ok == true) and ($row.status != "timeout"))}' >>"$EVENTS"
+        accepted: (($row.accept_ok == true) and ($row.status != "timeout"))}'
   done
   done_tasks=$((done_tasks + 1))
   if [ "$done_tasks" -eq 3 ]; then

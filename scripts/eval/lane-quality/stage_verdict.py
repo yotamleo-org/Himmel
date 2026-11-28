@@ -11,7 +11,10 @@ A policy through acceptance costs: Sonnet first, the Sonnet run plus, for the sh
 refusal and an Opus run; Opus first, the Opus run plus, for the share that failed, one judge refusal and a
 second Opus run.
 
-Exit 0 with the table, 2 when the folder holds no stage output.
+A launcher error stage.sh recorded with no result row is an outcome too, counted as not accepted. A class whose
+finished runs include one with no recorded cost reads undecided, since its policy costs cannot be priced.
+
+Exit 0 with the table, 2 when the folder holds no stage output or a task has two cells of one arm.
 """
 
 import glob
@@ -54,8 +57,29 @@ def outcome_of(row):
     return "accepted" if row.get("accept_ok") is True else "rejected"
 
 
+class StageError(Exception):
+    pass
+
+
+def recorded_errors(out):
+    path = os.path.join(out, "stage.jsonl")
+    errors = []
+    if not os.path.isfile(path):
+        return errors
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("event") == "run" and ev.get("status") == "error" and ev.get("class") in CLASSES:
+                errors.append(ev)
+    return errors
+
+
 def load_runs(out):
     runs = []
+    seen = {}
     for path in sorted(glob.glob(os.path.join(out, "*", "*", "*", "runs.jsonl"))):
         parts = path.split(os.sep)
         klass, task = parts[-4], parts[-3]
@@ -66,14 +90,32 @@ def load_runs(out):
         if arm is None:
             continue
         cost = row.get("cost_usd")
-        runs.append({"class": klass, "task": task, "arm": arm, "cell": "%s:%s" % (row["model"], row.get("effort") or ""),
+        cell = "%s:%s" % (row["model"], row.get("effort") or "")
+        key = (klass, task, arm)
+        if key in seen and seen[key] != cell:
+            raise StageError("%s/%s has two %s cells (%s and %s); a task takes one Sonnet and one Opus cell" % (klass, task, arm, seen[key], cell))
+        seen[key] = cell
+        runs.append({"class": klass, "task": task, "arm": arm, "cell": cell,
                      "outcome": outcome_of(row), "cost": cost if isinstance(cost, (int, float)) else None})
+    for ev in recorded_errors(out):
+        arm = arm_of((ev.get("cell") or "").split(":")[0])
+        key = (ev["class"], ev.get("task"), arm)
+        if arm is None or key in seen:
+            continue
+        seen[key] = ev["cell"]
+        cost = ev.get("cost_usd")
+        runs.append({"class": ev["class"], "task": ev["task"], "arm": arm, "cell": ev["cell"], "outcome": "error",
+                     "cost": cost if isinstance(cost, (int, float)) else None})
     return runs
 
 
 def mean(values):
     known = [v for v in values if v is not None]
     return sum(known) / len(known) if known else 0.0
+
+
+def unknown_costs(by_task, finished):
+    return sum(by_task[t][arm]["cost"] is None for t in finished for arm in ("sonnet", "opus"))
 
 
 def verdict_for(share_s, share_o, cost_sf, cost_of):
@@ -110,6 +152,9 @@ def summarise(klass, runs):
         policy.append((sf, of))
         verdicts.append(verdict_for(share_s, share_o, sf, of))
     overall = verdicts[0] if verdicts[0] == verdicts[1] else "undecided"
+    row["unknown_costs"] = unknown_costs(by_task, finished)
+    if row["unknown_costs"]:
+        verdicts, overall = ["undecided", "undecided"], "undecided"
     row.update({"accepted": (acc_s, acc_o), "means": (cost_s, cost_o), "policy": policy, "verdicts": verdicts + [overall]})
     return row
 
@@ -142,7 +187,11 @@ def main(argv):
         print("usage: stage_verdict.py <stage out dir>", file=sys.stderr)
         return 2
     out = argv[0]
-    runs = load_runs(out) if os.path.isdir(out) else []
+    try:
+        runs = load_runs(out) if os.path.isdir(out) else []
+    except StageError as err:
+        print("stage_verdict: %s" % err, file=sys.stderr)
+        return 2
     if not runs:
         print("stage_verdict: no stage output under %s" % out, file=sys.stderr)
         return 2
@@ -154,8 +203,9 @@ def main(argv):
           "Sonnet first @%.2f | Opus first @%.2f | Sonnet first @%.2f | Opus first @%.2f | verdict @%.2f | verdict @%.2f | verdict |"
           % (JUDGE_PRICES[0], JUDGE_PRICES[0], JUDGE_PRICES[1], JUDGE_PRICES[1], JUDGE_PRICES[0], JUDGE_PRICES[1]))
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-    for klass in CLASSES:
-        r = summarise(klass, runs)
+    summaries = [summarise(klass, runs) for klass in CLASSES]
+    for r in summaries:
+        klass = r["class"]
         policy = r["policy"]
         cells = [money(policy[0][0]), money(policy[0][1]), money(policy[1][0]), money(policy[1][1])] if policy else [DASH] * 4
         print("| %s | %d | %d | %d | %s | %s | %s | %s |" % (
@@ -167,6 +217,11 @@ def main(argv):
     for klass in CLASSES:
         for r in sorted((x for x in runs if x["class"] == klass), key=lambda x: (x["task"], x["arm"])):
             print("| %s/%s | %s | %s | %s |" % (klass, r["task"], r["cell"], r["outcome"], money(r["cost"]) if r["cost"] is not None else "unknown"))
+    unpriced = [r for r in summaries if r.get("unknown_costs")]
+    if unpriced:
+        print()
+        for r in unpriced:
+            print("%s: %d finished runs have no recorded cost, so the class reads undecided." % (r["class"], r["unknown_costs"]))
     unfinished = []
     for klass in CLASSES:
         arms = {}

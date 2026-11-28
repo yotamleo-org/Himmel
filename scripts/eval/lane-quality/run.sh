@@ -438,7 +438,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   remaining="$(awk -v m="$MAX_USD" -v s="$SPENT" 'BEGIN{printf "%.2f", m - s}')"
   outer="$(awk -v r="$remaining" -v f="$BUDGET_FACTOR" 'BEGIN{printf "%.2f", r * f}')"
   call_id="lq-$RUN_ID-$stem"
-  if [ -n "$GRANT_FILE" ] && ! with_lock "$SPEND_FILE.lock" grant_reserve "$call_id" "$outer"; then
+  if [ -n "$GRANT_FILE" ] && { ! grant_in_force || ! with_lock "$SPEND_FILE.lock" grant_reserve "$call_id" "$outer"; }; then
     drop_wt "$real" "$wt"
     echo "grant-refused"; return 0
   fi
@@ -580,21 +580,25 @@ API_PILOT_CAP=1  # the most one api sweep may be given, in USD
 
 spent_sum() {
   [ -s "$SPEND_FILE" ] || { echo 0; return 0; }
-  jq -s 'reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0' "$SPEND_FILE"
+  jq -s 'if all(.[]; (.id | type == "string") and (.usd | type == "number" and . >= 0))
+         then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND_FILE"
+}
+
+grant_in_force() {
+  local found
+  found="$(bash "${LQ_RULINGS_BIN:-$HERE/../../handover/chief-kit/rulings-in-force.sh}" find --bucket "$GRANT_BUCKET" "$(jq -r .decision "$GRANT_FILE")" 2>/dev/null)" || return 1
+  printf '%s\n' "$found" | awk -v d="$(jq -r .decision "$GRANT_FILE")" '$1 == d && $3 == "in-force" {f = 1} END {exit !f}'
 }
 
 grant_open() {
-  local decision rulings found
+  local decision
   [ -r "$GRANT_FILE" ] || die "grant file '$GRANT_FILE' is missing or unreadable"
   jq -e '(.decision | type == "number" and . > 0 and floor == .) and (.usd | type == "number" and . > 0)' "$GRANT_FILE" >/dev/null 2>&1 \
     || die "grant file '$GRANT_FILE' must be JSON {\"decision\": <id>, \"usd\": <amount>}"
   decision="$(jq -r .decision "$GRANT_FILE")"; GRANT_USD="$(jq -r .usd "$GRANT_FILE")"
   GRANT_BUCKET="${GRANT_BUCKET:-${LQ_GRANT_BUCKET:-}}"
   { [ -n "$GRANT_BUCKET" ] && [ -d "$GRANT_BUCKET" ]; } || die "--grant-bucket <dir>, the bucket holding the decision, is required with --grant-file"
-  rulings="${LQ_RULINGS_BIN:-$HERE/../../handover/chief-kit/rulings-in-force.sh}"
-  found="$(bash "$rulings" find --bucket "$GRANT_BUCKET" "$decision" 2>/dev/null)"
-  printf '%s\n' "$found" | awk -v d="$decision" '$1 == d && $3 == "in-force" {f = 1} END {exit !f}' \
-    || die "decision $decision is not in force in the rulings ledger of $GRANT_BUCKET"
+  grant_in_force || die "decision $decision is not in force in the rulings ledger of $GRANT_BUCKET"
   SPEND_FILE="$GRANT_FILE.spent.jsonl"
   # shellcheck source=../../lib/prim.sh
   . "$HERE/../../lib/prim.sh" || die "cannot source prim.sh"
@@ -839,7 +843,7 @@ cmd_run() {
       exit 75 ;;
     esac
     if [ "$cost" = grant-refused ]; then
-      echo "lane-quality: grant refused the call for '$t': its cap no longer fits what the grant leaves; stopping the sweep" >&2
+      echo "lane-quality: grant refused the call for '$t': its decision is no longer in force or its cap no longer fits what the grant leaves; stopping the sweep" >&2
       STATUS=partial; GRANT_REFUSED=1; break 2
     fi
     if [ "$cost" = unknown ]; then
