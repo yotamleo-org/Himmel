@@ -1,6 +1,6 @@
 # EXAMPLE-1 — settings dashboard: design spec
 
-Synthetic RED fixture for minerva-trace-lint.sh (HIMMEL-4375). It reproduces the
+Synthetic RED fixture for minerva-trace-lint.sh. It reproduces the
 shape of a real spec that shipped one fact as two findings: a surface-shaped
 goal, a one-identity rule with no enumerated overlap, and a ticket-overlap table
 in place of a fact-overlap table.

@@ -1,11 +1,11 @@
-# Known-findings fixtures (HIMMEL-2058)
+# Known-findings fixtures
 
 Deliberate detector bait for scripts/cr/test-known-findings.sh: bare mktemp, GNU timeout,
 mapfile, env arithmetic, a literal handovers/ path, a bare fence, a hook with no stated
 fail direction. Lives under testdata/ so known-findings.sh --diff skips it (fixtures are
 data, not code) — do not "fix" these lines.
 
-HIMMEL-2447 added three bait/control PAIRS to change1.sh, each bait immediately
+A later change added three bait/control PAIRS to change1.sh, each bait immediately
 followed by the correct spelling it must NOT flag:
 
 | line | bait (must fire) | control (must stay silent) |
@@ -15,7 +15,7 @@ followed by the correct spelling it must NOT flag:
 | 19-20 | hardcoded `/usr/bin/cat` | the bare `cat "$p"` |
 | 22 | `.agent_id // empty \| type` — buggy DESPITE the trailing `\| type` | (its control is line 15 above) |
 
-HIMMEL-3905 added lines 24-34, bait/control pairs for the hottest rebuttal classes:
+A later change added lines 24-34, bait/control pairs for the hottest rebuttal classes:
 
 | line | bait (must fire) | control (must stay silent) |
 |---|---|---|

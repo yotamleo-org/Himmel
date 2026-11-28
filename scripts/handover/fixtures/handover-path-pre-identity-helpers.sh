@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test-owned partial-deployment fixture. It deliberately provides the resolver
 # and JSON helper contract that arm-resume.sh / queue-lock.sh already depended
-# on before HIMMEL-1344, but no HIMMEL-1344 identity or record-matcher helpers.
+# on before ACME-1344, but no ACME-1344 identity or record-matcher helpers.
 
 handover_root() {
     if [ -n "${HANDOVER_DIR:-}" ] && [ -d "$HANDOVER_DIR" ]; then

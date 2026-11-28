@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# HIMMEL-3018 fixture: frozen snapshot of this hook at commit
-# 5e58a2f3fa30ee6b44d5df2ebee19a2cba418e34 (#804, shipped, pre-HIMMEL-3148 --
+# Fixture: frozen snapshot of this hook at commit
+# 5e58a2f3fa30ee6b44d5df2ebee19a2cba418e34 (#804, shipped, pre-ACME-3148 --
 # the version that blocked UNCONDITIONALLY whenever a console session held
 # its lock, regardless of leg-lock state). Committed statically, not
 # `git show <sha>`'d at test time: that commit is reachable from main today,
 # but a `git show` extraction still fails on a shallow clone or a source
-# archive (HIMMEL-3154's class, re-scoped to this suite by HIMMEL-3018). Used
-# by test-stop-chief-idle-guard.sh's RED control (HIMMEL-3148, PREDICATE_BASE_SHA).
+# archive (ACME-3154's class, re-scoped to this suite by ACME-3018). Used
+# by test-stop-chief-idle-guard.sh's RED control (ACME-3148, PREDICATE_BASE_SHA).
 # ---
-# stop-console-idle-guard.sh — Stop hook (HIMMEL-3144).
+# stop-console-idle-guard.sh — Stop hook.
 #
 # WHY: console F ended its turn with an empty fleet, a 9-item held queue and
 # `PROCEED` from the bank, and stayed dead for 58 minutes — Stop was
@@ -25,7 +25,7 @@
 # "not in scope: changing what a console does with its queue").
 #
 # ROUTING — sibling entry, NOT enqueued through stop-queue.mjs. stop-queue
-# exists to make detached, end-of-session work non-blocking (HIMMEL-2004):
+# exists to make detached, end-of-session work non-blocking:
 # every job it runs is deliberately async, and the hook that enqueues it
 # returns in milliseconds having already decided ALLOW (see its own header
 # comment: "EXIT CODE IS THE FALLBACK SIGNAL... never 2"). This hook's whole
@@ -34,7 +34,7 @@
 # is wired as its own Stop entry next to (not through) stop-queue.mjs.
 #
 # CONSOLE DETECTION — best-effort, via queue-lock.sh's persisted-token
-# mechanism (HIMMEL-2813): the console's queue-lock is acquired by
+# mechanism: the console's queue-lock is acquired by
 # chief.sh, a launcher script that exits before the actual `claude`
 # process starts, so the lock's owner.json never carries this session's id
 # and there is no other artifact tying "this session" to "that lock" a Stop
@@ -170,7 +170,7 @@ done
 
 # --- confirmed: console session, first stop this turn, lock still held ----
 # Gather the state a useful reason names. Any failure here allows the stop
-# outright rather than blocking with an empty/generic reason (HIMMEL-3144:
+# outright rather than blocking with an empty/generic reason (ACME-3144:
 # "a reason that only says do not idle is not acceptable").
 bank_err_file="$(mktemp "${TMPDIR:-/tmp}/stop-console-idle-guard-bank.XXXXXX" 2>/dev/null)" || exit 0
 bank_token="$(_bounded env CADENCE_USAGE_WORKER=stop-console-idle-guard bash "$USAGE_PREFLIGHT_SH" 2>"$bank_err_file")" # old-term-ok
@@ -210,7 +210,7 @@ SWEEP
 
 console_doc_name="${console_doc##*/}"
 
-reason="Console stop guard (HIMMEL-3144): this session still holds the queue-lock on $console_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/console next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; leg locks held ($leg_count): $leg_names."
+reason="Console stop guard: this session still holds the queue-lock on $console_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/console next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; leg locks held ($leg_count): $leg_names."
 
 _hp_json_escape "$reason"
 printf '{"decision":"block","reason":"%s"}\n' "$_HP_ESC"

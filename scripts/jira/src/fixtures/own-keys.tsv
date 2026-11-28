@@ -1,10 +1,10 @@
-HIMMEL-1	accept
-HIMMEL-1,LUNA-22	accept
+ACME-1	accept
+ACME-1,ZED-22	accept
 H2O-1	accept
 none	accept
 	refuse
-himmel-1	refuse
+acme-1	refuse
 X-1	refuse
-HIMMEL-1,	refuse
-HIMMEL-1, LUNA-2	refuse
-HIMMEL	refuse
+ACME-1,	refuse
+ACME-1, ZED-2	refuse
+ACME	refuse

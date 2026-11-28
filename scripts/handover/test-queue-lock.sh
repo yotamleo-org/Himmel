@@ -1135,7 +1135,7 @@ fi
 rm -rf "$LOCKDIR33" "${LOCKDIR33}.claim"
 
 FAKE_QL="$TMPDIR_ROOT/fake-ql-pre1344"
-PRE_1344_LIB="$SCRIPT_DIR/fixtures/handover-path-pre-himmel-1344.sh"
+PRE_1344_LIB="$SCRIPT_DIR/fixtures/handover-path-pre-identity-helpers.sh"
 mkdir -p "$FAKE_QL/handover" "$FAKE_QL/lib"
 cp "$SCRIPT_DIR/queue-lock.sh" "$FAKE_QL/handover/queue-lock.sh"
 cp "$SCRIPT_DIR/../lib/py-armor.sh" "$FAKE_QL/lib/py-armor.sh"

@@ -1,4 +1,4 @@
-# Pre-fix reconstruction (round 2, codex-adv-2) of the HIMMEL-1776
+# Pre-fix reconstruction (round 2, codex-adv-2) of the fail-open
 # instance-2 family with a SINGLE-QUOTED sentinel. The round-1 assignment
 # regex only parsed double-quoted literals, so EFFECTIVE_PROVIDER set in
 # single quotes produced no literal for the detector to track — the

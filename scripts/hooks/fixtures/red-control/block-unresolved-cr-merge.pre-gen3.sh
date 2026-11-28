@@ -2,15 +2,15 @@
 # PreToolUse hook: block-unresolved-cr-merge.sh
 #
 # Blocks `gh pr merge` on THREE independent gates, run in order:
-#   1. CR gate (HIMMEL-936): unresolved CodeRabbit review threads or a
+#   1. CR gate: unresolved CodeRabbit review threads or a
 #      CodeRabbit check-run still running on the head SHA (except a proven old
-#      zombie backed by success status + zero unresolved threads, HIMMEL-980;
+#      zombie backed by success status + zero unresolved threads, ACME-980;
 #      operator rule 2026-07-11: never merge over unresolved CodeRabbit remarks).
-#   2. CI-green gate (HIMMEL-1043): the PR's head SHA must have green overall
+#   2. CI-green gate: the PR's head SHA must have green overall
 #      CI — no failing/pending check-run, no failing/pending combined status.
 #      This repo has NO branch protection, so GitHub will not otherwise block a
 #      merge over red/pending CI (operator rule: "ready to merge" requires green).
-#   3. Console-GO gate (HIMMEL-2919/HIMMEL-3142): when this is a console-spawned
+#   3. Console-GO gate: when this is a console-spawned
 #      worker (HIMMEL_CONSOLE_LEG truthy, exported by headed-arm-worker.sh), the PR's # old-term-ok
 #      head SHA must have a matching GO file under the handover root's
 #      `.locks/go/` (chief-kit/go.sh writes it — "the file IS the GO"). Before
@@ -110,7 +110,7 @@ while [ "$#" -gt 0 ]; do
         --repo=*) repo="${1#--repo=}" ;;
         --repo|-R) if [ "$#" -ge 2 ]; then repo="$2"; shift; fi ;;
         # --match-head-commit is captured (not just consumed) so gate 3 can
-        # verify a leg's merge pins the head its GO was bound to (HIMMEL-3142
+        # verify a leg's merge pins the head its GO was bound to (ACME-3142
         # CR round). Both spellings: the space form below, and =-form here.
         --match-head-commit=*) match_head="${1#--match-head-commit=}" ;;
         --match-head-commit)
@@ -172,7 +172,7 @@ if [ "$rc" = "2" ]; then
     exit 2
 fi
 
-# ── CI-green merge gate (HIMMEL-1043) — runs SECOND, after the CR gate ──
+# ── CI-green merge gate — runs SECOND, after the CR gate ──
 # Same extracted selector ($sel)/$repo + rc=3 re-anchor pattern as the CR gate
 # above; the CI gate is independent (its own bypass CI_MERGE_GATE_OK=1) and
 # never coupled to CR_PROFILE. A guard bug must NEVER block a legit merge, so
@@ -197,9 +197,9 @@ if [ "$ci_rc" = "2" ]; then
     exit 2
 fi
 
-# ── Console-GO merge gate (HIMMEL-2919/HIMMEL-3142) — runs THIRD, after CR
+# ── Console-GO merge gate — runs THIRD, after CR
 # and CI — see the header comment for gate 3. Only binds a console-spawned leg
-# (console_leg truthy, scripts/lib/go-gate.sh — HIMMEL-3149); a non-leg
+# (console_leg truthy, scripts/lib/go-gate.sh — ACME-3149); a non-leg
 # session (HIMMEL_CONSOLE_LEG unset/empty, by far the common case) never
 # reaches the `. go-gate.sh` below, so it costs an ordinary merge nothing —
 # including the case where go-gate.sh itself is missing or broken; this gate
@@ -259,7 +259,7 @@ if [ "$is_leg" -eq 1 ]; then
     go_root=""
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
-    # HIMMEL-3573 row 1: go_resolve_root is the same resolver go.sh writes
+    # ACME-3573 row 1: go_resolve_root is the same resolver go.sh writes
     # through, so a leg running `gh pr merge` directly with no HANDOVER_DIR in
     # its own env still lands on the anchor's .env-configured root, the one a
     # valid console GO was actually written under — a plain handover_root()
@@ -275,14 +275,14 @@ if [ "$is_leg" -eq 1 ]; then
         echo "block-unresolved-cr-merge: scripts/lib/go-gate.sh sourced but go_gate is not defined (truncated file?) — refusing (a console-spawned leg's GO gate must fail closed, not silently no-op)" >&2
         exit 2
     fi
-    # HIMMEL-3578: the GO mac binds the repo, so resolve nwo the same way
+    # ACME-3578: the GO mac binds the repo, so resolve nwo the same way
     # merge-on-green.sh does — from an explicit --repo/-R on the merge command
     # itself when given (already extracted into $repo above), else the
     # current checkout. `gh repo view` is timeout-bounded: this hook runs on
     # a budget, and a hang here must read as a refusal, never as an allow.
     go_nwo="$repo"
     if [ -z "$go_nwo" ]; then
-        # HIMMEL-3578 (round 2): resolve the GNU-semantics `timeout` through
+        # ACME-3578 (round 2): resolve the GNU-semantics `timeout` through
         # the shared resolver, which also tries `gtimeout` — a bare `timeout`
         # check alone left every merge refused on stock macOS (no coreutils),
         # since the block below was skipped whole and go_nwo stayed empty.
@@ -292,7 +292,7 @@ if [ "$is_leg" -eq 1 ]; then
         if [ -n "${_TIMEOUT_BIN:-}" ]; then
             go_nwo=$("$_TIMEOUT_BIN" 5 gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || go_nwo=""
         else
-            # HIMMEL-3585: neither `timeout` nor `gtimeout` is on PATH, so the
+            # ACME-3585: neither `timeout` nor `gtimeout` is on PATH, so the
             # bound above is unavailable — a bare `gh repo view` here would run
             # UNBOUNDED and a hang would fail this fail-closed hook OPEN via
             # Claude Code's own hook timeout instead of reading as a refusal.

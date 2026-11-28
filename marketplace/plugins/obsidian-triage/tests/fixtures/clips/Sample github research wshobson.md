@@ -18,7 +18,7 @@ A curated, production-tested collection of Claude Code subagents covering common
 ## Why I Saved This
 *(Why does this matter to me right now?)*
 
-LUNA-3 calibration corpus contains 79 github clips; this is a representative collection-repo (≥5 sub-artifacts in the README). Worked example in plan §14 (clipper-pipeline-plan-2026-05-26.md).
+The calibration corpus contains 79 github clips; this is a representative collection-repo (≥5 sub-artifacts in the README). Worked example in plan §14 (clipper-pipeline-plan-2026-05-26.md).
 
 ## How I Can Use This
 *(Concrete next action — leave blank if unsure.)*

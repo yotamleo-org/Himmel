@@ -5,7 +5,7 @@ import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
 import { commandVerdicts, extractLedgerVerdicts, extractVerdicts, parsePanelReport } from "../agui/review-panel.ts";
 import type { AguiEvent } from "../agui/events.ts";
 import { aguiViolations } from "./agui-schema.ts";
-const KP = "HIMMEL";
+const KP = "ACME";
 
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const HEAD = "0123456789abcdef0123456789abcdef01234567";

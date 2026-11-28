@@ -1,4 +1,4 @@
-# WS4 perspective-diversity replay set (HIMMEL-414 Task 6)
+# WS4 perspective-diversity replay set (Task 6)
 
 Fixed set of ≥5 merged-PR head SHAs replayed through the critic panel TWICE
 (perspectives OFF vs ON) for the D2 paired-arms measurement. Same diffs on both

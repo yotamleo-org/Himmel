@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createJournalMapper, MAPPER_SCHEMA, mapFile, mapJournal } from "../agui/journal-mapper.ts";
 import type { AguiEvent } from "../agui/events.ts";
 import { aguiViolations } from "./agui-schema.ts";
-const KP = "HIMMEL";
+const KP = "ACME";
 
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const fixture = (name: string) => join(FIX, name);

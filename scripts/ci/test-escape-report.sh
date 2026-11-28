@@ -6,7 +6,7 @@
 # issue list); the labelled-bug and catch-scenario files are written inline below
 # because no real Bug carries a found-by label yet. No gh write verb is ever served.
 set -uo pipefail
-_TK='HIMMEL-'
+_TK='ACME-'
 
 if [ "$(uname -s)" = Darwin ]; then
   echo "SKIP - escape-report.sh needs GNU date and refuses BSD date by design (escape-report.sh:8, :49)"
@@ -72,7 +72,7 @@ cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
 report --since 2026-10-15 --out "$TMP/r1.md"
 is "report run exits 0" 0 "$rc"
 has "all 12 recorded bugs are UNLABELLED" "$TMP/r1.md" "UNLABELLED (12):"
-has "recorded bug listed with what it misses" "$TMP/r1.md" "- ${_TK}7042 (missing: found-by, escape) main red: test-build-tarball.sh hangs to the 600 s runner cap on every CI run, blocking all merges"
+has "recorded bug listed with what it misses" "$TMP/r1.md" "- ${_TK}7042 (missing: found-by, escape) main red: the build suite hangs to the runner cap on every CI run, blocking all merges"
 if grep -q 'created >= "2026-10-15"' "$FX/jira-calls"; then ok "jira asked for Bugs since the date"; else bad "jira JQL lacks the window"; fi
 if grep -q 'issuetype = Bug' "$FX/jira-calls"; then ok "jira JQL filters Bugs"; else bad "jira JQL lacks issuetype = Bug"; fi
 
@@ -89,7 +89,7 @@ has "Done escape with no test in the fix is a gap" "$TMP/r2.md" "- ACME-9001: PR
 has "uncovered class becomes a ticket draft" "$TMP/r2.md" "1. escape:guard (1 escape without a test in the fix: ACME-9001): draft: test(guard): cover escape:guard escapes with a test in the fix"
 
 scenario s3
-printf '%s6957\tBug\tDone\tfix(hooks): guard-agent-model pins console-judge-ro to opus like console-judge\tstandalone\n' "$_TK" > "$FX/jira.tsv"
+printf '%s6957\tBug\tDone\tfix(hooks): model guard pins the read-only judge to the top tier like the judge\tstandalone\n' "$_TK" > "$FX/jira.tsv"
 report --since 2026-10-01 --out "$TMP/r3.md"
 has "recorded fix PR: test changed and RED recorded" "$TMP/r3.md" "- ${_TK}6957: PR #3472, test in fix: yes, RED recorded: yes"
 

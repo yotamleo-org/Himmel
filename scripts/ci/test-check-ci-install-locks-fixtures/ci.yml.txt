@@ -24,7 +24,7 @@
         with:
           bun-version-file: .bun-version
       - run: cd scripts/luna-vitals && bun install --frozen-lockfile && bash ../ci/run-bun-tests.sh scripts/luna-vitals
-      # lockfile is never regenerated (HIMMEL-553). HIMMEL-2620 wired the test
+      # lockfile is never regenerated. A later change wired the test
       # run for the suite that was always there under tests/.
       - run: cd marketplace/plugins/luna-correlate && bun install --frozen-lockfile && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/luna-correlate
       - name: telegram-himmel plugin tests (ubuntu only)

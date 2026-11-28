@@ -179,8 +179,8 @@ fixed descriptor number if maintaining Bash 3.2 compatibility.
 Failed pre-merge checks:
 - Title check:
 Add the Jira key in brackets after the type and scope, so the title reads:
-feat(chief-kit): [HIMMEL-10913] a chief-duty sweep lists every owed chief
-action. The title already contains the key HIMMEL-10913, but the bracketed form
+feat(chief-kit): [ACME-10913] a chief-duty sweep lists every owed chief
+action. The title already contains the key ACME-10913, but the bracketed form
 was not matched exactly. Confirm the key position in the title matches the
 required form type(scope): [HIMMEL-n] summary.
 
