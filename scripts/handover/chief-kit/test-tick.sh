@@ -19,6 +19,7 @@
 # shellcheck disable=SC2059
 set -uo pipefail
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 kpsub() { sed "s/@@KP@@/$KP/g" "$1" > "$1.kp" && cat "$1.kp" > "$1"; rm -f "$1.kp"; }
 
 
@@ -429,12 +430,12 @@ contains 'a himmel chief (project line reads none) lists the REPO PRs' "$proj_ou
 
 iso_ago() { date -u -d "-$1 min" +%Y-%m-%dT%H:%M:%SZ; }
 rows_5542="$(printf '%s\t%s\t%s\t%s\t%s\t%s\\n' \
-    3001 feat/himmel-111-owned false me false "$(iso_ago 300)" \
-    3002 feat/himmel-999-orphan false me false "$(iso_ago 125)" \
-    3003 feat/himmel-998-draft true me false "$(iso_ago 300)" \
-    3004 feat/himmel-997-young false me false "$(iso_ago 3)" \
+    3001 feat/"$kp"-111-owned false me false "$(iso_ago 300)" \
+    3002 feat/"$kp"-999-orphan false me false "$(iso_ago 125)" \
+    3003 feat/"$kp"-998-draft true me false "$(iso_ago 300)" \
+    3004 feat/"$kp"-997-young false me false "$(iso_ago 3)" \
     3005 fix/ext-thing false stranger true "$(iso_ago 300)" \
-    3006 feat/himmel-222-ready-worker false me false "$(iso_ago 300)")"
+    3006 feat/"$kp"-222-ready-worker false me false "$(iso_ago 300)")"
 own_out="$(STUB_PR_ROWS="$rows_5542" bash "$SUT")"
 contains 'an open PR with no lock or worker appears in unowned-prs with its age' "$own_out" 'unowned-prs=#3002:125m'
 not_contains 'a PR owned by a held lock is not unowned' "$own_out" '#3001:'
@@ -461,10 +462,10 @@ else
 fi
 contains '--verbose names unowned PRs' "$(STUB_PR_ROWS="$rows_5542" bash "$SUT" --verbose)" 'unowned-prs: #3002:125m'
 rows_6358="$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\\n' \
-    3011 feat/himmel-991-red-orphan false me false "$(iso_ago 125)" 1 \
-    3012 feat/himmel-992-pending-orphan false me false "$(iso_ago 125)" 0 \
-    3013 feat/himmel-111-red-owned false me false "$(iso_ago 125)" 2 \
-    3014 feat/himmel-993-red-draft true me false "$(iso_ago 125)" 1)"
+    3011 feat/"$kp"-991-red-orphan false me false "$(iso_ago 125)" 1 \
+    3012 feat/"$kp"-992-pending-orphan false me false "$(iso_ago 125)" 0 \
+    3013 feat/"$kp"-111-red-owned false me false "$(iso_ago 125)" 2 \
+    3014 feat/"$kp"-993-red-draft true me false "$(iso_ago 125)" 1)"
 red_out="$(STUB_PR_ROWS="$rows_6358" bash "$SUT")"
 contains 'an orphan PR with a failed check is dispatch-owed' "$red_out" '#3011:125m:dispatch-owed'
 contains 'a pending or green orphan stays a plain unowned PR' "$red_out" '#3012:125m '
@@ -478,7 +479,7 @@ dep_out="$(STUB_PR_ROWS="$dep_one" bash "$SUT")"
 contains 'D1 an open Dependabot PR is named in dependabot= with its ages' "$dep_out" ' dependabot=1:20m:20m:#3101 '
 not_contains 'D2 a Dependabot PR is not unowned' "$(printf '%s\n' "$dep_out" | grep -oE 'unowned-prs=[^ ]*')" '#3101'
 contains 'D2 a Dependabot PR stays in prs=' "$dep_out" ' prs=#3101 '
-dep_not="$(dep_row 3112 feat/himmel-1-dependabot-docs false me false "$(iso_ago 20)" "$(iso_ago 20)")$(dep_row 3113 dependabot/npm/d true app/dependabot false "$(iso_ago 20)" "$(iso_ago 20)")$(dep_row 3114 dependabot/npm/f false app/dependabot true "$(iso_ago 20)" "$(iso_ago 20)")"
+dep_not="$(dep_row 3112 feat/"$kp"-1-dependabot-docs false me false "$(iso_ago 20)" "$(iso_ago 20)")$(dep_row 3113 dependabot/npm/d true app/dependabot false "$(iso_ago 20)" "$(iso_ago 20)")$(dep_row 3114 dependabot/npm/f false app/dependabot true "$(iso_ago 20)" "$(iso_ago 20)")"
 not_contains 'D3 a key branch, a draft and a fork PR print no dependabot=' "$(STUB_PR_ROWS="$dep_not" bash "$SUT")" ' dependabot='
 dep_two="$(dep_row 3110 dependabot/npm/y false me false "$(iso_ago 20)" "$(iso_ago 20)")$(dep_row 3111 feat/x false app/Dependabot false "$(iso_ago 20)" "$(iso_ago 20)")"
 contains 'D3 a dependabot/ head and a mixed-case dependabot author count' "$(STUB_PR_ROWS="$dep_not$dep_two" bash "$SUT")" ' dependabot=2:20m:20m:#3110,#3111 '
@@ -552,10 +553,10 @@ contains '10716 a decision file not yet present has not fired' "$(STUB_PR_ROWS="
 : > "$W/heldbucket/decision.txt"
 contains '10716 a decision file present fires' "$(STUB_PR_ROWS="$rows_5542" held_tick)" ' relaunch=#3002:/h/r.md '
 held_doc "#3002 HELD wake=pr:3001 resume=/h/a.md | #3006 HELD waits on 3001"
-printf '[{"number":3002,"headRefName":"feat/himmel-999-orphan"},{"number":3006,"headRefName":"feat/himmel-222-ready-worker"},{"number":3007,"headRefName":"feat/himmel-995-x","author":{"login":"app/Dependabot"}},{"number":3008,"headRefName":"dependabot/npm/z","author":{"login":"me"}}]\n' > "$W/held-prs.json"
+printf '[{"number":3002,"headRefName":"feat/'"$kp"'-999-orphan"},{"number":3006,"headRefName":"feat/'"$kp"'-222-ready-worker"},{"number":3007,"headRefName":"feat/'"$kp"'-995-x","author":{"login":"app/Dependabot"}},{"number":3008,"headRefName":"dependabot/npm/z","author":{"login":"me"}}]\n' > "$W/held-prs.json"
 mkdir -p "$W/held-state"
 opc_unowned="$(ORPHAN_PR_CHECK_PRS="$W/held-prs.json" TICKET_STATUS_STATE_DIR="$W/held-state" bash "$HERE/orphan-pr-check.sh" --doc "$W/heldbucket/chief.md" | awk '{ print $2 }' | paste -sd, -)"
-rows_agree="$rows_5542$(dep_row 3007 feat/himmel-995-x false app/Dependabot false "$(iso_ago 125)" "$(iso_ago 125)")$(dep_row 3008 dependabot/npm/z false me false "$(iso_ago 125)" "$(iso_ago 125)")"
+rows_agree="$rows_5542$(dep_row 3007 feat/"$kp"-995-x false app/Dependabot false "$(iso_ago 125)" "$(iso_ago 125)")$(dep_row 3008 dependabot/npm/z false me false "$(iso_ago 125)" "$(iso_ago 125)")"
 tick_unowned="$(STUB_PR_ROWS="$rows_agree" held_tick | grep -oE 'unowned-prs=[^ ]*' | tr ',' '\n' | grep -oE '#(3002|3006|3007|3008):' | tr -d '#:' | paste -sd, -)"
 if [ "$opc_unowned" = 3006 ] && [ "$tick_unowned" = "$opc_unowned" ]; then
     pass '10716 orphan-pr-check.sh and tick.sh read the same HELD entries as unowned'
@@ -1233,7 +1234,7 @@ wrap_case 'a span on the next field: line is not an entry' 'livestate=DRIFT:N192
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'prose bullets directly under legs: (no blank line) are not entries or MALFORMED' 'livestate=ok ' \
     'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121`' \
-    '- **N192** BLOCKED — see `stuck-playbook.md:408`, `tick.sh:234`, worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`' \
+    '- **N192** BLOCKED — see `stuck-playbook.md:408`, `tick.sh:234`, worktree `.claude/worktrees/fix+'"$kp"'-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a seeded stub with a decisions: pointer reads no MALFORMED' 'livestate=ok ' \
@@ -1252,7 +1253,7 @@ wrap_case 'a .sh:line cite on the legs: line is prose' 'livestate=ok ' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a worktree path and a bare sha on the legs: line are prose' 'livestate=ok ' \
-    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (worktree `.claude/worktrees/fix+himmel-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (worktree `.claude/worktrees/fix+'"$kp"'-3273-stop-queue-race`, head `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a worker-doc .md:line cite on the legs: line is prose' 'livestate=ok ' \
@@ -1260,7 +1261,7 @@ wrap_case 'a worker-doc .md:line cite on the legs: line is prose' 'livestate=ok 
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'all four cite shapes together on the legs: line are prose' 'livestate=ok ' \
-    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (`stuck-playbook.md:408`, `tick.sh:234`, `.claude/worktrees/fix+himmel-3273-stop-queue-race`, `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
+    'workers: `N191:J-N191-0a1b2c:tok-191:120`, `N192:J-N192-3d4e5f:tok-192:121` (`stuck-playbook.md:408`, `tick.sh:234`, `.claude/worktrees/fix+'"$kp"'-3273-stop-queue-race`, `798a4bda26487e04140d0b7aee715be51c7e7247`)' \
     'queue: none' 'last GO: none' 'acked: none'
 # shellcheck disable=SC2016  # backtick worker spans, literal fixture text
 wrap_case 'a truncated entry under a real label still reads MALFORMED beside a .md cite' 'livestate=MALFORMED:N199 ' \

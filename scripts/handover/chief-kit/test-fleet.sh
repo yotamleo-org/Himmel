@@ -186,11 +186,11 @@ cat > "$W/agents.json" <<JSON
  {"id":"ghi","cwd":"/x","kind":"background","startedAt":1,"sessionId":"s4","name":"$KP-9011-N11-mu","state":"done","pid":1011}]
 JSON
 cat > "$W/open.json" <<'JSON'
-[{"number":2001,"title":"feat(x): [@@KP@@-9006] zeta","headRefName":"feat/himmel-9006","isDraft":false,
+[{"number":2001,"title":"feat(x): [@@KP@@-9006] zeta","headRefName":"feat/acme-9006","isDraft":false,
   "statusCheckRollup":[{"conclusion":"SUCCESS","status":"COMPLETED"},{"state":"SUCCESS"}]},
- {"number":2002,"title":"feat(y): [@@KP@@-9001] alpha","headRefName":"feat/himmel-9001","isDraft":false,
+ {"number":2002,"title":"feat(y): [@@KP@@-9001] alpha","headRefName":"feat/acme-9001","isDraft":false,
   "statusCheckRollup":[{"conclusion":"FAILURE","status":"COMPLETED"}]},
- {"number":2003,"title":"feat(z): [@@KP@@-9003] gamma","headRefName":"feat/himmel-9003","isDraft":false,
+ {"number":2003,"title":"feat(z): [@@KP@@-9003] gamma","headRefName":"feat/acme-9003","isDraft":false,
   "statusCheckRollup":[{"conclusion":"ACTION_REQUIRED","status":"COMPLETED"}]}]
 JSON
 sed -i.kpbak "s/@@KP@@/$KP/g" "$W/open.json"; rm -f "$W/open.json".kpbak  # prim-ok: test fixture placeholder fill

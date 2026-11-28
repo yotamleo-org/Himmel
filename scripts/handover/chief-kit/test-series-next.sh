@@ -330,8 +330,8 @@ chmod +x "$tmp/wt-stub.sh"
 SRP="ACME-9000 (the earlier fix). Source: \`git log -3 -- scripts/sa\`."
 cat > "$tmp/iworkers.json" <<IWEOF
 [
- {"label":"N931","keys":["ACME-9301"],"slug":"sr-a","branch":"feat/himmel-9301-sr-a","title":"series writer","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/a.sh","scope":"\`scripts/sa/a.sh\` completes-ticket: no","scope_short":"a.sh","commit":"feat(sa): [ACME-9301] a","series":["N932"],"series_grant":{"family":"scripts/sa/","decision":388}},
- {"label":"N932","keys":["ACME-9302"],"slug":"sr-b","branch":"feat/himmel-9302-sr-b","title":"series item b","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/b.sh","scope":"\`scripts/sa/b.sh\` completes-ticket: no","scope_short":"b.sh","commit":"feat(sa): [ACME-9302] b"}
+ {"label":"N931","keys":["ACME-9301"],"slug":"sr-a","branch":"feat/acme-9301-sr-a","title":"series writer","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/a.sh","scope":"\`scripts/sa/a.sh\` completes-ticket: no","scope_short":"a.sh","commit":"feat(sa): [ACME-9301] a","series":["N932"],"series_grant":{"family":"scripts/sa/","decision":388}},
+ {"label":"N932","keys":["ACME-9302"],"slug":"sr-b","branch":"feat/acme-9302-sr-b","title":"series item b","desc":"d","why":"w","prior":"$SRP","writes":"scripts/sa/b.sh","scope":"\`scripts/sa/b.sh\` completes-ticket: no","scope_short":"b.sh","commit":"feat(sa): [ACME-9302] b"}
 ]
 IWEOF
 gb_out="$( HIMMEL_FLAG_STACKED_SERIES=1 GEN_BRIEFS_WORKTREE_CMD="$tmp/wt-stub.sh" WT_LOG="$tmp/wt.log" GEN_BRIEFS_MIRROR="$tmp/imirror" \

@@ -245,11 +245,11 @@ class PushCheck(unittest.TestCase):
         self.assertIn('FINDING edge-upgraded 10', p.stdout)
 
     def test_worker_pr_open_surfaces_advisory_without_changing_publication(self):
-        self.git('branch', '-m', 'feat/himmel-7711-local')
+        self.git('branch', '-m', 'feat/' + KP.lower() + '-7711-local')
         self.git('remote', 'add', 'origin', 'https://github.com/fixture/repo.git')
         self.git('update-ref', 'refs/remotes/origin/main', self.base)
-        self.git('update-ref', 'refs/remotes/origin/feat/himmel-7711-local', self.local)
-        self.git('branch', '--set-upstream-to=origin/feat/himmel-7711-local')
+        self.git('update-ref', 'refs/remotes/origin/feat/' + KP.lower() + '-7711-local', self.local)
+        self.git('branch', '--set-upstream-to=origin/feat/' + KP.lower() + '-7711-local')
         self.responses([self.pr(10, self.conflict, 'conflict')])
         title, body = self.root / 'title', self.root / 'body'
         title.write_text('feat(handover): [' + KP + '-7711] fixture\n')

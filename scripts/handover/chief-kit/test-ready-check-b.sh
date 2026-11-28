@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2059,SC2153,SC2154
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
 REVHEAD=cafebabecafebabecafebabecafebabecafebabe
-SEED_BRANCH=feat/himmel-100-thing
+SEED_BRANCH=feat/"$kp"-100-thing
 DISP_HOME="$tmp/disp-home"; mkdir -p "$DISP_HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DISP_HOME/.config/himmel/go-hmac.key"
 DISP_ATT=ci-green,no-data-loss,no-weakened-guard
@@ -370,7 +371,7 @@ check "canonical key: a zero-padded spelling of a good target matches its ledger
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-201\n'
 seed_deferral $KP-201
-STUB_PR_BRANCH='feat/himmel-201-thing'
+STUB_PR_BRANCH='feat/'"$kp"'-201-thing'
 rc=0; out="$(run)" || rc=$?
 check "self: a residual-labelled own ticket is no deferral target either: exit 1" "$rc" "1"
 contains "self: residual-labelled own ticket: names it" "$out" "$KP-201 is the PR's own ticket"
@@ -404,7 +405,7 @@ seed_clean_at() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:03Z","branch":"%s","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$1" >> "$LEDGER"
 }
 CH_B=$(chain_head 11); CH_C=$(chain_head 12)
-SEED_BRANCH=feat/himmel-100-thing
+SEED_BRANCH=feat/"$kp"-100-thing
 
 reset_stubs
 STUB_BODY='## Ticket coverage\n- ask one: deferred -> '"$KP"'-50\n'
@@ -579,7 +580,7 @@ check "chain: eleven hops from the PR head are past the cap: exit 1" "$rc" "1"
 
 L_CACHE="$tmp/l22-cache"; L_LOGS="$L_CACHE/launch-logs"
 L_ROOT="$tmp/l22-root"; mkdir -p "$L_ROOT"
-L_BR=feat/himmel-100-thing
+L_BR=feat/"$kp"-100-thing
 L_SCOPE=tester/tp-anchor
 L_DIR="$L_ROOT/lane/$L_SCOPE/verdicts/lane-pr$PR"
 L_LOG=$KP-100-N7-thing.log

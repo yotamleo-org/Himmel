@@ -58,7 +58,7 @@ mkl ACME-28 Task "To Do" "To Do" '["v1.0.2"]' '[]' '["ACME-22"]' '[]'
 mkdir -p "$WORK/workers"
 printf '# worker\n\n## Results\n- 10:00 LIVE — up\n' > "$WORK/workers/ACME-7-N1-x.md"
 printf '{"workers":[{"label":"N1","doc":"%s"}]}\n' "$WORK/workers/ACME-7-N1-x.md" > "$WORK/fleet.json"
-printf '#!/usr/bin/env bash\nif [ -f "$GH_FAIL" ]; then exit 1; fi\ncase " $* " in *" --state open "*) ;; *) exit 1 ;; esac\nprintf "9999\\tfeat: [ACME-1] x\\tfeat/himmel-1-x\\n"\n' > "$WORK/gh"
+printf '#!/usr/bin/env bash\nif [ -f "$GH_FAIL" ]; then exit 1; fi\ncase " $* " in *" --state open "*) ;; *) exit 1 ;; esac\nprintf "9999\\tfeat: [ACME-1] x\\tfeat/acme-1-x\\n"\n' > "$WORK/gh"
 chmod +x "$WORK/gh"
 
 run() { VSA_GH_CMD="$WORK/gh" GH_FAIL="$WORK/nofail" bash "$SUT" --mirror "$M" "$@" 2>&1; }

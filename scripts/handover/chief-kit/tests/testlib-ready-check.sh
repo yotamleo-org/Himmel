@@ -17,6 +17,7 @@ notcontains() { grepq "$2" -F -e "$3" && { echo "FAIL - $1: output contains [$3]
 
 PR=77
 NWO=acme/repo
+kpl=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 
 REPO="$tmp/repo"
 mkdir -p "$REPO"
@@ -142,7 +143,7 @@ case "$args" in
         [ -z "${STUB_GH_TITLE_SLEEP:-}" ] || sleep 40
         printf '%s' "${STUB_PR_TITLE:-feat(x): [@@KP@@-100] thing}" ;;
     *"--json headRefName"*)
-        printf '%s' "${STUB_PR_BRANCH-feat/himmel-100-thing}" ;;
+        printf '%s' "${STUB_PR_BRANCH-feat/@@kpl@@-100-thing}" ;;
     *"--json author"*)
         if [ -n "${STUB_AUTHOR_EMPTY:-}" ]; then echo; else printf '%s\n' "${STUB_AUTHOR:-yotamleo}"; fi ;;
     *"contents/scripts/ci/ci-trust-paths.txt"*)
@@ -266,7 +267,7 @@ success|shell-unit (ubuntu-latest)}" \
         exit 1 ;;
 esac
 STUB
-sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/gh"; rm -f "$tmp/bin/gh".kpbak  # prim-ok: test fixture placeholder fill
+sed -i.kpbak -e "s/@@KP@@/$KP/g" -e "s/@@kpl@@/$kpl/g" "$tmp/bin/gh"; rm -f "$tmp/bin/gh".kpbak  # prim-ok: test fixture placeholder fill
 chmod +x "$tmp/bin/gh"
 
 cat > "$tmp/bin/jira-stub" <<'STUB'
@@ -389,7 +390,7 @@ run() {
         STUB_RENAMES="${STUB_RENAMES:-}" STUB_RENAMES_FAIL="${STUB_RENAMES_FAIL:-}" \
         STUB_FILE_STATUS="${STUB_FILE_STATUS:-}" STUB_WF_DIR="${STUB_WF_DIR:-}" \
         STUB_RUNS_DIR="${STUB_RUNS_DIR:-}" STUB_RUNS_FAIL="${STUB_RUNS_FAIL:-}" STUB_WF_PATCH_FILE="${STUB_WF_PATCH_FILE:-}" \
-        STUB_AUTHOR="${STUB_AUTHOR:-}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_RED="${STUB_RED-$GREEN_RED}" STUB_PR_TITLE="${STUB_PR_TITLE:-}" STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/himmel-100-thing}" \
+        STUB_AUTHOR="${STUB_AUTHOR:-}" STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_RED="${STUB_RED-$GREEN_RED}" STUB_PR_TITLE="${STUB_PR_TITLE:-}" STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
         JIRA_CMD="${RUN_JIRA_CMD-$tmp/bin/jira-stub}" STUB_JIRA_DB="$JIRA_DB" STUB_JIRA_DOWN="${STUB_JIRA_DOWN:-}" STUB_LINKS_DB="${STUB_LINKS_DB:-}" STUB_LINKS_FAIL="${STUB_LINKS_FAIL:-}" \
         PATH="$PATH" GH_LOG="$GH_LOG" GH_PR_SNAPSHOT_CACHE_DIR="$cache" \
         STUB_SNAPSHOT_FAIL="${STUB_SNAPSHOT_FAIL:-}" \
@@ -424,7 +425,7 @@ run7() {
     (cd "$REPO" && env -u TICKET_ID_PATTERN \
         JIRA_PROJECT_KEY=HIMMEL HIMMEL_REPO="$REPO" STUB_NWO="$NWO" \
         STUB_BODY="${STUB_BODY-$GREEN_BODY}" STUB_HEAD="${STUB_HEAD:-$SHA}" \
-        STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/himmel-100-thing}" \
+        STUB_PR_BRANCH="${STUB_PR_BRANCH-feat/${kpl}-100-thing}" \
         JIRA_CMD="$tmp/bin/jira-stub" STUB_JIRA_DB="$JIRA_DB" STUB_LINKS_DB="${STUB_LINKS_DB:-}" \
         PATH="$PATH" GH_LOG="$GH_LOG" \
         bash "$SCRIPT" --only 7 "$PR")

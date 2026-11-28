@@ -14,6 +14,7 @@ SUT="${NEXT_DISPATCH:-$HERE/next-dispatchable.sh}"
 
 fails=0
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 has() {
@@ -109,7 +110,7 @@ export GH_ARGS="$WORK/gh.args"
 export PRS_TSV="$WORK/prs.tsv"
 export MERGED_TSV="$WORK/merged.tsv" MERGED_FAIL="$WORK/merged.fail"
 : > "$MERGED_TSV"
-printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/himmel-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/himmel-52-y\n' > "$PRS_TSV"
+printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/'"$kp"'-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/'"$kp"'-52-y\n' > "$PRS_TSV"
 
 WORKER="$WORK/$KP-99-N1-live.md"
 # shellcheck disable=SC2016  # the backticks are literal doc text, not a command substitution
@@ -361,8 +362,8 @@ retype "$M6/$KP-75.md" Story
 M="$M_SAVE"
 LEG6="$WORK/$KP-73-N9-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG6"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9"}]}\n' "$LEG6" > "$WORK/fleet6.json"
-printf '4300\tfix(x): ['"$KP"'-70] merged\tfix/himmel-70-m\n4301\tfix(x): ['"$KP"'-73] merged\tfix/himmel-73-m\n4302\tfix(x): ['"$KP"'-71] earlier\tfix/himmel-71-e\n4303\tfix(x): ['"$KP"'-740] lookalike\tfix/himmel-740-l\n4304\tfix(x): ['"$KP"'-75] story merged\tfix/himmel-75-m\n' > "$MERGED_TSV"
-printf '4310\tfix(x): ['"$KP"'-71] open\tfix/himmel-71-o\n' > "$PRS_TSV"
+printf '4300\tfix(x): ['"$KP"'-70] merged\tfix/'"$kp"'-70-m\n4301\tfix(x): ['"$KP"'-73] merged\tfix/'"$kp"'-73-m\n4302\tfix(x): ['"$KP"'-71] earlier\tfix/'"$kp"'-71-e\n4303\tfix(x): ['"$KP"'-740] lookalike\tfix/'"$kp"'-740-l\n4304\tfix(x): ['"$KP"'-75] story merged\tfix/'"$kp"'-75-m\n' > "$MERGED_TSV"
+printf '4310\tfix(x): ['"$KP"'-71] open\tfix/'"$kp"'-71-o\n' > "$PRS_TSV"
 rc6() { NEXT_DISPATCH_MIRROR="$M6" NEXT_DISPATCH_GH_CMD="$WORK/gh" bash "$SUT" --resume-only --workers-from "$WORK/fleet6.json" 2>/dev/null; }
 : > "$GH_ARGS"
 r6="$(rc6)"
@@ -383,7 +384,7 @@ rm -f "$MERGED_FAIL"
 has "a failed merged-PR read is reported" "$r6f" "merged PRs unknown"
 lacks "a failed merged-PR read lists no IN CI row" "$r6f" "$KP-7"
 : > "$MERGED_TSV"
-printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/himmel-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/himmel-52-y\n' > "$PRS_TSV"
+printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/'"$kp"'-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/'"$kp"'-52-y\n' > "$PRS_TSV"
 
 W="$WORK/ts/workers"; mkdir -p "$W"
 MW="$WORK/mw/HIMMEL"; mkdir -p "$MW"
@@ -1047,7 +1048,7 @@ printf '%s\tTask\t%s\tlive\n' "$2" "$st"
 EOF
 chmod +x "$WORK/gh-dd" "$WORK/classify-dd" "$WORK/jira-dd"
 printf ''"$KP"'-910 Done\n'"$KP"'-911 In Progress\n'"$KP"'-912 Done\n'"$KP"'-913 In Progress\n' > "$DD_DIR/live.txt"
-printf '5001\tfix(x): ['"$KP"'-9101] one\tfix/himmel-9101-one\n5002\tfix(x): ['"$KP"'-9102] huge\tfix/himmel-9102-huge\n5003\tfix(x): ['"$KP"'-9103] three\tfix/himmel-9103-three\n' > "$DD_DIR/prs.tsv"
+printf '5001\tfix(x): ['"$KP"'-9101] one\tfix/'"$kp"'-9101-one\n5002\tfix(x): ['"$KP"'-9102] huge\tfix/'"$kp"'-9102-huge\n5003\tfix(x): ['"$KP"'-9103] three\tfix/'"$kp"'-9103-three\n' > "$DD_DIR/prs.tsv"
 printf 'scripts/lib/dd-pr1.sh\nscripts/lib/dd-ov/x.sh\nscripts/lib/dd-ov2/y.sh\n' > "$DD_DIR/files-5001"
 printf 'scripts/lib/dd-huge.sh\n' > "$DD_DIR/files-5002"
 printf 'scripts/lib/dd-pr3.sh\nscripts/lib/dd-new-name.sh\nscripts/lib/dd-old-name.sh\n' > "$DD_DIR/files-5003"
@@ -1097,7 +1098,7 @@ has "prs: To Do rows are still listed while a PR's files are unreadable" "$ddu_o
 has "prs: a To Do row beside an unreadable PR is listed" "$ddu_out" "# disposition $KP-902 listed LOCAL"
 export DD3K="$WORK/dd3k"; mkdir -p "$DD3K"
 cp "$DD_DIR/live.txt" "$DD3K/live.txt"
-printf '5101\tfix(x): ['"$KP"'-9104] vast\tfix/himmel-9104-vast\n' > "$DD3K/prs.tsv"
+printf '5101\tfix(x): ['"$KP"'-9104] vast\tfix/'"$kp"'-9104-vast\n' > "$DD3K/prs.tsv"
 seq 1 3000 | sed 's#^#scripts/lib/dd-vast-#' > "$DD3K/files-5101"
 dd3k_out="$(DD_DIR="$DD3K" rundd --dispositions)" && pass "prs: the 3000-file run exits 0" || fail "prs: the 3000-file run failed"
 has "prs: a PR listing 3000 files is named overlap unknown" "$dd3k_out" "# overlap unknown for PR 5101"
@@ -2186,8 +2187,8 @@ RG_DOC="$WORK/$KP-9500-N9500-resume-RESUME.md"
 printf '# resume doc\n\n## Results\n- 10:00 LIVE - go\n' > "$RG_DOC"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9500"}]}\n' "$RG_DOC" > "$WORK/fleet-rg.json"
 seed $KP-9500 N9500 "$RG_DOC" scripts/rg/unrelated-a.sh scripts/rg/unrelated-b.sh
-printf '4300\tfix(x): ['"$KP"'-70] merged\tfix/himmel-70-m\n' > "$MERGED_TSV"
-printf '4243\tfix(x): ['"$KP"'-7] already started\tfix/himmel-7-started\n' > "$PRS_TSV"
+printf '4300\tfix(x): ['"$KP"'-70] merged\tfix/'"$kp"'-70-m\n' > "$MERGED_TSV"
+printf '4243\tfix(x): ['"$KP"'-7] already started\tfix/'"$kp"'-7-started\n' > "$PRS_TSV"
 rg_out="$(NEXT_DISPATCH_MIRROR="$M5" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify2" bash "$SUT" --no-classify --workers-from "$WORK/fleet-rg.json" 2>"$WORK/rg.err")"
 lacks "I13 a live worker whose rows sit on files no candidate names yields no 'its files are unknown' line" "$(cat "$WORK/rg.err")" "its files are unknown"
 lacks "I13 ... and the header does not say the live workers are unknown" "$rg_out" "live workers unknown"
@@ -2198,9 +2199,9 @@ has "I13 ... an IN CI row (a merged PR, no worker) is not withheld" "$rg6" "MERG
 rgf="$(NEXT_DISPATCH_JIRA_CMD="$WORK/jira-live" LIVE_STATUS="In Progress" runl 1 "$FAM" "$WORK/fleet-rg.json")"
 has "I13 ... a series-family row is not withheld" "$rgf" "SERIES FAMILY docs/handover $KP-870,$KP-871"
 : > "$MERGED_TSV"
-printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/himmel-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/himmel-52-y\n' > "$PRS_TSV"
+printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/'"$kp"'-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/'"$kp"'-52-y\n' > "$PRS_TSV"
 
-printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/himmel-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/himmel-52-y\n' > "$PRS_TSV"
+printf '4242\tfix(x): an outside change to a held file\tcontributor/pr-held\ttrue\t2026-01-01T00:00:00Z\n4243\tfix(x): ['"$KP"'-7] already started\tfix/'"$kp"'-7-started\n4244\tfix(x): ['"$KP"'-52] in review\tfix/'"$kp"'-52-y\n' > "$PRS_TSV"
 
 M9="$WORK/m9181/HIMMEL"; mkdir -p "$M9"; cp "$WORK/jira-mirror/HIMMEL.versions.tsv" "$WORK/m9181/HIMMEL.versions.tsv"
 M_SAVE="$M"; M="$M9"
@@ -2223,7 +2224,7 @@ M_SAVE="$M"; M="$M91"
 BODY_RUNS='Impact
 An adopter on the Mac could be billed for runs they never asked for.
 Plan
-1. On the Mac, in the checkout on fix/himmel-1-opt-in, run bash scripts/luna/graphmap-cadence.sh arm --ast-only.
+1. On the Mac, in the checkout on fix/'"$kp"'-1-opt-in, run bash scripts/luna/graphmap-cadence.sh arm --ast-only.
 2. Run bash scripts/luna/graphmap-cadence.sh arm --rewrite-armed --dry-run.
 3. Run bash scripts/himmel-doctor.sh --only C88.
 Agent detail
@@ -2376,7 +2377,7 @@ kp_fix "$WORK/classify-p"
 chmod +x "$WORK/classify-p"
 P_PRS="$(cat "$PRS_TSV")"; P_MERGED="$(cat "$MERGED_TSV")"
 : > "$PRS_TSV"
-printf '4358\tfix(x): ['"$KP"'-9858] merged\tfix/himmel-9858-m\n' > "$MERGED_TSV"
+printf '4358\tfix(x): ['"$KP"'-9858] merged\tfix/'"$kp"'-9858-m\n' > "$MERGED_TSV"
 runp() { NEXT_DISPATCH_MIRROR="$MP" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-p" bash "$SUT" --top 20 --workers-dir "$WORK/s9848/workers" --workers-from "$WORK/fleet5.json" "$@" 2>/dev/null; }
 rp="$(runp --why)"
 prow() { local kind="$1" num="$2"; printf '%s\n' "$rp" | grep -E "^(# )?${kind}[[:space:]]HIMMEL-${num}[[:space:]:]" || true; }
@@ -2592,7 +2593,7 @@ mk $KP-9603 "IN CI" Medium '[]' '[]' '[]' "in ci, named only in another commit's
 mk $KP-9601 "IN CI" Medium '[]' '[]' '[]' "in ci, merged on local main" "Edit scripts/lib/g1.sh."
 mk $KP-9602 "IN CI" Medium '[]' '[]' '[]' "in ci, not on local main" "Edit scripts/lib/g2.sh."
 M="$M_SAVE"
-printf '4300\tfix(x): ['"$KP"'-9601] merged\tfix/himmel-9601-m\n' > "$WORK/merged9.tsv"
+printf '4300\tfix(x): ['"$KP"'-9601] merged\tfix/'"$kp"'-9601-m\n' > "$WORK/merged9.tsv"
 : > "$PRS_TSV"
 searches() { SEARCHED="$(grep -c -e "--search $1 " "$GH_ARGS")"; }
 run9() {
@@ -2610,7 +2611,7 @@ has "9438: a ticket named only in another commit's body is not called merged by 
 gh9="$(run9 "$WORK/no-such-git" main "$WORK/merged9.tsv")"
 printf '%s\n' "$loc9" > "$WORK/loc9.out"; printf '%s\n' "$gh9" > "$WORK/gh9.out"
 cmp -s "$WORK/loc9.out" "$WORK/gh9.out" && pass "9438: output with local git is byte-identical to the GitHub-only output" || fail "9438: output with local git is byte-identical to the GitHub-only output"
-printf '4300\tfix(x): ['"$KP"'-9602] altered\tfix/himmel-9602-m\n' > "$WORK/merged9-alt.tsv"
+printf '4300\tfix(x): ['"$KP"'-9602] altered\tfix/'"$kp"'-9602-m\n' > "$WORK/merged9-alt.tsv"
 alt9="$(run9 "$WORK/no-such-git" main "$WORK/merged9-alt.tsv")"
 printf '%s\n' "$alt9" > "$WORK/alt9.out"
 cmp -s "$WORK/loc9.out" "$WORK/alt9.out" && fail "9438: RED control: one altered line must make the compare fail" || pass "9438: RED control: one altered line makes the compare fail"
@@ -2816,7 +2817,7 @@ iso = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strfti
 c = iso(now - h * 3600)
 com = [{"body": sys.argv[4], "createdAt": iso(now - 600)}] if len(sys.argv) > 4 else []
 print(json.dumps([{"number": int(n), "title": "fix(x): ['"$KP"'-9710] cloud", "body": "cloud-pilot: '"$KP"'-9710", "state": st,
-  "headRefName": "claude/himmel-9710-x", "createdAt": c, "mergedAt": c if st == "MERGED" else None,
+  "headRefName": "claude/'"$kp"'-9710-x", "createdAt": c, "mergedAt": c if st == "MERGED" else None,
   "closedAt": c if st != "OPEN" else None, "comments": com}]))' "$@"; }
 cl_edit() {
     python3 -I -c 'import json, sys
@@ -2865,11 +2866,11 @@ o="$(cl_run)"
 has "10378 C8: a launch time that does not parse is unknown, so owned" "$o" "owned by cloud session session_p (idle unknown, end unknown)"
 lacks "10378 C8: and the key is not listed" "$o" "LOCAL	$KP-9710"
 
-cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take himmel-9710 session_p
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take "$kp"-9710 session_p
 o="$(cl_run)"
 has "10378 C9: a takeover row for the session lists the key (lowercase key read)" "$o" "LOCAL	$KP-9710"
 
-cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take himmel-9710 session_q
+cl_reset; cl_row "$(cl_at 10)" session_p > "$CL/cloud-sessions.tsv"; cl_take "$kp"-9710 session_q
 o="$(cl_run)"
 has "10378 C10: a takeover row for another session frees nothing" "$o" "owned by cloud session session_p (idle 0d, no end event)"
 
@@ -5479,7 +5480,7 @@ r69() {
 }
 k69() { grep -v '^#' | cut -f1,2 | tr '\t' ':' | paste -sd, -; }
 pri69() { printf '# chief\n\n## Live state\n\npriority: %s\n' "$2" > "$1"; }
-: > "$MERGED_TSV"; printf '4310\tfix(x): ['"$KP"'-71] open\tfix/himmel-71-o\n' > "$PRS_TSV"
+: > "$MERGED_TSV"; printf '4310\tfix(x): ['"$KP"'-71] open\tfix/'"$kp"'-71-o\n' > "$PRS_TSV"
 
 nm69 p nover; ip69 6901; ip69 6902; ip69 6903; td69 6904; td69 6905; td69 6906; MP69="$M"
 p1="$(r69 "$MP69" --no-classify --top 3)"
@@ -5490,7 +5491,7 @@ check "10769 T-P2: top 6 lists every row, RESUME first" "RESUME:$KP-6901,RESUME:
 has "10769 T-P2: and prints # resume=3" "$p2" "# resume=3"
 
 nm69 m nover; ip69 6911; ip69 6912 scripts/lib/f69-6912.sh "IN CI"; ip69 6913; td69 6914; td69 6915; MM69="$M"
-printf '4320\tfix(x): ['"$KP"'-6912] merged\tfix/himmel-6912-m\n' > "$MERGED_TSV"
+printf '4320\tfix(x): ['"$KP"'-6912] merged\tfix/'"$kp"'-6912-m\n' > "$MERGED_TSV"
 m1="$(r69 "$MM69" --no-classify --top 3)"
 check "10769 T-M1: top 3 lists RESUME, MERGED-NOT-CLOSED, then a fresh row; the second RESUME row waits" "RESUME:$KP-6911,MERGED-NOT-CLOSED:$KP-6912,LOCAL?:$KP-6914" "$(printf '%s\n' "$m1" | k69)"
 has "10769 T-M1: # resume= counts the MERGED-NOT-CLOSED row" "$m1" "# resume=2"

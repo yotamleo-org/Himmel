@@ -9,6 +9,7 @@
 # CHIEF_DUTY_SWEEP overrides the script under test.
 # Run: bash scripts/handover/chief-kit/test-chief-duty-sweep.sh
 KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SWEEP="${CHIEF_DUTY_SWEEP:-$HERE/chief-duty-sweep.sh}"
@@ -63,7 +64,7 @@ world() {
     DOC1="$B/$KP-9100-N1-thing-2026-11-25.md"
     set_tail "- 10:00 LIVE — working"
     set_lane t3
-    printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+    printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
     printf '[{"id":11,"name":"CI","event":"pull_request","status":"completed","conclusion":"success","created_at":"2026-11-25T09:00:00Z","head_sha":"%s","run_attempt":1}]\n' "$H1" > "$WORK/w/runs.json"
     printf '# source mirror_age_min=1\n' > "$WORK/w/dispositions.txt"
 }
@@ -248,7 +249,7 @@ verdict() {
     printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\n' "$1" "$4" "$3" "$2" > "$B/verdicts/$1/judge.md"
 }
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 verdict j101a 101 "$H2" GO
 printf 'finding\n' > "$STUB/delta.out"
 sweep
@@ -363,7 +364,7 @@ SWEEP_AT="" sweep
 hasnt "stalled-pr: a new owner bullet restarts the clock" "stalled-pr" "$OUT"
 world
 SWEEP_AT=$((NOW - 3660)) sweep
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
 SWEEP_AT="" sweep
 hasnt "stalled-pr: a new head restarts the clock" "stalled-pr" "$OUT"
 world
@@ -394,7 +395,7 @@ mkdir -p "$B/bypass-queue"; printf 'cause=HEAD changed\n' > "$B/bypass-queue/.ho
 stall_pair 61
 has "stalled-pr: a parked owner with a STALE bypass hold names the launcher" "bypass launcher STALE hold" "$OUT"
 world
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":true,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":true,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 stall_pair 61
 hasnt "stalled-pr: a draft is not listed" "stalled-pr" "$OUT"
 world; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"t3"}]}\n' "$DOC1" > "$WORK/w/fleet.json"
@@ -443,7 +444,7 @@ world; CHIEF="$FIX/chief-live-wake.md"; set_tail "- 10:50 WRAPPED — done"
 sweep
 has "dead-wake: a wrapped worker no longer owns the key" "DUTY dead-wake #5929 :: " "$OUT"
 world
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"},{"number":102,"headRefName":"feat/himmel-9999-other","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" "$H2" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"},{"number":102,"headRefName":"feat/'"$kp"'-9999-other","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" "$H2" > "$WORK/w/prs.json"
 sweep
 has "dead-wake: an open PR with no owner is listed" "DUTY dead-wake #102 :: " "$OUT"
 hasnt "dead-wake: an owned PR is not listed" "dead-wake #101" "$OUT"
@@ -556,7 +557,7 @@ hasnt "ds-r4: a negated hold line clears the READY" "go-owed" "$OUT"
 world; set_tail "- **READY 101 $H1 GREEN**"
 sweep
 has "ds-r5: a bold READY is read" "DUTY go-owed 101@$H7_1" "$OUT"
-world; printf '[{"number":7,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+world; printf '[{"number":7,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 set_tail "- 10:05 READY 7 $H1"
 sweep
 hasnt "ds-r5: a one-digit READY id is dropped" "go-owed" "$OUT"

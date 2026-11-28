@@ -5,7 +5,7 @@
 # usage: ack-denial.sh <worker-label-or-handover-doc>
 #
 #   <worker-label>      the label the page named (the worker's worktree slug, or the
-#                    session name), e.g. feat+himmel-3724-denial-page-ack
+#                    session name), e.g. feat+acme-3724-denial-page-ack
 #   <handover-doc>   a worker handover doc; its frontmatter resume_cwd names the
 #                    worktree, and the slug after /worktrees/ is the label
 #

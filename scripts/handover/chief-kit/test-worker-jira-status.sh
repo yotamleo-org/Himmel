@@ -422,7 +422,7 @@ d5d_remaining "the rest, owner: $K"
 check "D5d: owner: with the own key stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the rest → $K"
 check "D5d: an arrow to the own key stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
-d5d_remaining "the rest → himmel-9002"
+d5d_remaining "the rest → acme-9002"
 check "D5d: a lowercase key after an arrow stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the rest, owner: ACME-9002x"
 check "D5d: a key with trailing word characters stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c

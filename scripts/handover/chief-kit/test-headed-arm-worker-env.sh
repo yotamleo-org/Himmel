@@ -253,10 +253,10 @@ out="$(dry13 "$T/lt-none-doc.md")"
 not_contains "W13 the Live test none line sets nothing" "$out" "HIMMEL_JIRA_LIVE_TEST="
 out="$(dry13 "$T/doc10.md")"
 not_contains "W13 control: a doc without the line exports nothing" "$out" "HIMMEL_JIRA_LIVE_TEST="
-fx10 "$(lt_line himmel-1)" >"$T/lt-bad-doc.md"
+fx10 "$(lt_line acme-1)" >"$T/lt-bad-doc.md"
 rc=0; out="$(dry13 "$T/lt-bad-doc.md")" || rc=$?
 check "W13 a malformed own= list refuses the launch (exit 2)" "$rc" "2"
-contains "W13 the refusal names the own= list" "$out" "own=himmel-1"
+contains "W13 the refusal names the own= list" "$out" "own=acme-1"
 n13=0
 while IFS= read -r row13; do
     v13="${row13%%$'\t'*}" want13="${row13#*$'\t'}"
