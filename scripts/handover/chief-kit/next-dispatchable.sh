@@ -1494,7 +1494,7 @@ resume_only = os.environ.get('ND_RESUME_ONLY') == '1'
 def sibling_shape_refused(parsed):
     if not isinstance(parsed, dict):
         return True
-    return 'workers' in parsed and not isinstance(parsed['workers'], list)
+    return not isinstance(parsed.get('workers'), list)
 
 def own_rows_refused(rows):
     return not isinstance(rows, list) or any(not isinstance(r, dict) or ('doc' in r and not isinstance(r['doc'], str)) or isinstance(r.get('label'), (list, dict)) for r in rows)

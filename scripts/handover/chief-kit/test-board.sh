@@ -56,7 +56,7 @@ cat > "$W/bin/tick-stub" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" > "$TICK_ARGV_LOG"
 [ "${TICK_STUB_FAIL:-0}" -eq 0 ] || exit 1
-printf '%s\n' 'TICK 12:34 hb=skip legs=N1:FRESH,N2:FRESH,N3:FRESH,N4:FRESH,N5:WRAPPED,N6:FRESH,N7:FRESH,N12:STALE livestate=ok procs=6 models=sonnet:6 ceiling=ok atq=0 suites=0alive/0dead prs=#2001,#2002 bank=5h8/wk42/codex=? fill=28 tails=N1:LIVE,N2:LIVE,N3:READY,N4:LIVE,N5:WRAPPED,N6:READY,N7:BLOCKED,N12:FINDING inbox=none tick=UNKNOWN fleet='"${TICK_STUB_FLEET:-9/15}"' capacity=UNDERFILLED:6 gql=4321/13:00 orphans=none nonces=ok legset=ok board=MISSING'
+printf '%s\n' 'TICK 12:34 hb=skip workers=N1:FRESH,N2:FRESH,N3:FRESH,N4:FRESH,N5:WRAPPED,N6:FRESH,N7:FRESH,N12:STALE livestate=ok procs=6 models=sonnet:6 ceiling=ok atq=0 suites=0alive/0dead prs=#2001,#2002 usage=5h8/wk42/codex=? fill=28 tails=N1:LIVE,N2:LIVE,N3:READY,N4:LIVE,N5:WRAPPED,N6:READY,N7:BLOCKED,N12:FINDING inbox=none tick=UNKNOWN fleet='"${TICK_STUB_FLEET:-9/15}"' capacity=UNDERFILLED:6 gql=4321/13:00 orphans=none nonces=ok workerset=ok board=MISSING'
 printf '%s\n' 'board-fp=deadbeefdeadbeef'
 STUB
 chmod +x "$W/bin/tick-stub"
@@ -263,7 +263,6 @@ PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-new" TICK_ARGV_LOG="$W/argv-new
     GH_OPEN="$W/open.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
     node "$SUT" --doc "$DOC" --repo "$W/repo" --out "$W/new-board.html" >/dev/null 2>"$W/stderr.log"
 contains 'a usage= tick field renders the usage budget' "$(cat "$W/new-board.html")" 'subscription usage budget 5h8/wk42/codex=?'
-contains 'a bank= tick field still renders the usage budget' "$html" 'subscription usage budget 5h8/wk42/codex=?'
 contains 'a workers= tick field still names the workers' "$(cat "$W/new-board.html")" 'data-label="N3" data-phase="READY"'
 cat > "$W/bin/tick-stub-ow" <<'STUB'
 #!/usr/bin/env bash
@@ -1053,7 +1052,7 @@ done
 printf '{"schema":1,"workers":[%s]}\n' "${mf%,}" > "$S/chief-s.fleet.json"
 slocks=''; stails=''
 for n in $(seq 701 725); do slocks="${slocks}N$n:FRESH,"; stails="${stails}N$n:FINDING,"; done
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip legs=%s bank=5h8/wk42/codex=? tails=%s fleet=25/25 gql=4321/13:00"\nprintf "%%s\\n" board-fp=feedfacefeedface\n' "${slocks%,}" "${stails%,}" > "$W/bin/tick-stub-size"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip workers=%s usage=5h8/wk42/codex=? tails=%s fleet=25/25 gql=4321/13:00"\nprintf "%%s\\n" board-fp=feedfacefeedface\n' "${slocks%,}" "${stails%,}" > "$W/bin/tick-stub-size"
 chmod +x "$W/bin/tick-stub-size"
 PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-size" TICK_ARGV_LOG="$W/argv.log" \
     BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
