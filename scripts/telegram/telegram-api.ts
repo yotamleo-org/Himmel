@@ -58,27 +58,6 @@ export function toTelegramHtml(text: string): string {
       && (next.trim() === "" || /^\s*([-*]|\d+\.) /.test(next))) out[0] = `<b>${out[0]}</b>`;
   return out.join("\n");
 }
-// A non-ok response (e.g. a Telegram-API-side Bad Gateway storm)
-// THROWS instead of returning []. poller.ts's main loop already wraps getUpdates
-// in a try/catch for network errors; folding the API-level failure into that same
-// path lets it back off instead of hot-looping with zero delay, which is what a
-// silent [] used to produce. An ok:true call still never throws (below). That
-// path stays fail-open for a malformed result array.
-//
-// Client-side abort deadline.
-// `timeout` above is only a QUERY PARAMETER telling Telegram how long to hold the
-// connection open server-side; it does NOT bound the fetch itself. Without a
-// client-side abort, a stalled transport (or a response whose body never
-// completes) left `await f(...)` / `await res.json()` pending forever, no
-// reject, so the catch/backoff above (and the outage marker) never
-// fired, and the bridge went silently deaf while the process stayed alive and
-// the supervisor saw nothing wrong. The deadline is set slightly LONGER than the
-// server-side long-poll timeout, so a healthy long poll (which returns at or
-// before `timeout` seconds, whether from an update arriving or Telegram's own
-// timeout) is never cut short. Per the WHATWG fetch spec, aborting a signal
-// aborts BOTH the in-flight request and, once headers have arrived, the response
-// body stream, so this one signal covers res.json() too, the same pattern
-// getFile/downloadFile below already use for FILE_FETCH_TIMEOUT_MS.
 const GETUPDATES_ABORT_MARGIN_MS = 10_000;
 export class TelegramApiError extends Error {
   constructor(message: string, readonly code: number) { super(message); this.name = "TelegramApiError"; }
@@ -88,13 +67,8 @@ export async function getUpdates(token: string, offset: number, timeout = 30, f:
     { signal: AbortSignal.timeout(timeout * 1000 + abortMarginMs) });
   const j: any = await res.json();
   if (!j.ok) throw new TelegramApiError(`getUpdates not ok: ${j.description ?? res.status}`, Number.isSafeInteger(j.error_code) ? j.error_code : res.status);
-  return j.result ?? [];   // tolerate a malformed ok:true with no result array (never throw downstream)
+  return j.result ?? [];
 }
-// Resolve the bridge's own bot username: the require-mention gate
-// needs it to recognize `@<botusername>` in group text. Best-effort, null on
-// any failure (network, non-ok, malformed result), so the caller can fail
-// open rather than the whole bridge refusing to start over a transient
-// getMe hiccup.
 export async function getMe(token: string, f: F = fetch): Promise<string | null> {
   try {
     const res = await f(API(token, "getMe"), { signal: AbortSignal.timeout(10_000) });
@@ -103,8 +77,6 @@ export async function getMe(token: string, f: F = fetch): Promise<string | null>
     return j.result.username;
   } catch { return null; }
 }
-// Best-effort "typing…" indicator. No retries, failures swallowed,
-// a missed indicator is harmless; it must never disturb the poll loop.
 export async function sendChatAction(token: string, chat_id: number, f: F = fetch): Promise<void> {
   try {
     await f(API(token, "sendChatAction"), { method: "POST",
@@ -112,8 +84,6 @@ export async function sendChatAction(token: string, chat_id: number, f: F = fetc
   } catch {}
 }
 
-// Best-effort ack of an inline-button tap (stops the client spinner, may show a
-// toast). No retries, failures swallowed, like sendChatAction.
 export async function answerCallbackQuery(token: string, callback_query_id: string, text: string, f: F = fetch): Promise<void> {
   try {
     await f(API(token, "answerCallbackQuery"), { method: "POST",
@@ -121,21 +91,10 @@ export async function answerCallbackQuery(token: string, callback_query_id: stri
   } catch {}
 }
 
-// Redact chat_id for logs (CR public-474): it's a stable user/group identifier
-// and these logs get captured into session notes committed to a vault. For
-// longer ids, keeps the last 2 digits so repeated failures for the same chat
-// can still be correlated without exposing the raw id.
 export const redactChatId = (chat_id: number): string => {
   const digits = String(chat_id).replace(/^-/, "");
   return digits.length > 2 ? `***${digits.slice(-2)}` : "***";
 };
-
-// Returns whether Telegram actually ACCEPTED the message. The HTTP request
-// succeeded AND the Bot API JSON reports `ok: true` (same success signal
-// getUpdates/getFile validate; an HTTP 200 with `{ ok: false }` is NOT a
-// delivery). A permanent 4xx drop or retry-exhaustion returns false rather
-// than throwing, so best-effort callers can ignore it while a caller that must
-// know delivery happened (e.g. luna-sync-alert's cooldown state) can gate on it.
 
 export type SendOpts = { replyToMessageId?: number; replyMarkup?: object; noPreview?: boolean; timeoutMs?: number };
 export type SendResult = { ok: true; messageId: number } | { ok: false; code: number | null; kind: "permanent" | "transient" | "not-sent" | "maybe-sent" };
@@ -180,7 +139,6 @@ async function sendOneMessage(token: string, chat_id: number, text: string,
     const r = await sendOnce(token, chat_id, html ?? text, { replyToMessageId, replyMarkup }, f, undefined, html !== null);
     if (r.ok) { if (r.messageId > 0) receipt?.(r.messageId); return true; }
     if (r.code === null) {
-      // A lost response is indistinguishable from a failed send; retrying can duplicate alerts.
       console.error(`[telegram] sendMessage transport failure chat=${redactChatId(chat_id)}`);
       return false;
     }
@@ -190,15 +148,11 @@ async function sendOneMessage(token: string, chat_id: number, text: string,
       console.error(`[telegram] sendMessage ${r.code} chat=${redactChatId(chat_id)}: ${r.description ?? ""}`);
       return false;
     }
-    if (attempt < 4) await sleep(1000);                      // transient 5xx (or 2xx ok:false) → bounded retry (skip on last attempt, no retry follows)
+    if (attempt < 4) await sleep(1000);
   }
   console.error(`[telegram] sendMessage gave up after retries chat=${redactChatId(chat_id)}`);
   return false;
 }
-// Send a local file as a document (multipart; any file type, the Bot
-// API caps uploads at 50 MB, the caller refuses an oversize file before it gets here).
-// Same contract as sendMessage: true only on a Bot API ok:true, a permanent 4xx or
-// retry exhaustion returns false, a lost response is NOT retried (it would duplicate).
 const DOC_UPLOAD_TIMEOUT_MS = 120_000;
 export type DocSource = string | { name: string; bytes: ArrayBuffer };
 export async function sendDocument(token: string, chat_id: number, source: DocSource, caption?: string,
@@ -207,14 +161,14 @@ export async function sendDocument(token: string, chat_id: number, source: DocSo
   let name: string;
   if (typeof source === "string") {
     name = basename(source);
-    try { bytes = await Bun.file(source).arrayBuffer(); }   // a file gone or unreadable since the caller's check is a refusal, never a throw
+    try { bytes = await Bun.file(source).arrayBuffer(); }
     catch { console.error(`[telegram] sendDocument cannot read the file chat=${redactChatId(chat_id)}`); return false; }
-  } else ({ name, bytes } = source);   // bytes the caller already validated: no second open of a path that could be swapped
+  } else ({ name, bytes } = source);
   for (let attempt = 0; attempt < 5; attempt++) {
     const form = new FormData();
     form.set("chat_id", String(chat_id));
-    if (caption) form.set("caption", caption.slice(0, 1024));   // Bot API caption limit
-    form.set("document", new File([bytes], name));   // BunFile ignores the filename arg
+    if (caption) form.set("caption", caption.slice(0, 1024));
+    form.set("document", new File([bytes], name));
     let res: Response;
     try {
       res = await f(API(token, "sendDocument"), { method: "POST", body: form, signal: AbortSignal.timeout(DOC_UPLOAD_TIMEOUT_MS) });
@@ -237,19 +191,13 @@ export async function sendDocument(token: string, chat_id: number, source: DocSo
   console.error(`[telegram] sendDocument gave up after retries chat=${redactChatId(chat_id)}`);
   return false;
 }
-// Bound on file-fetch calls: unlike getUpdates (long-poll bounds itself), a hung
-// getFile/download would stall the single-threaded ingest loop indefinitely (CR).
 const FILE_FETCH_TIMEOUT_MS = 30_000;
-// Resolve a file_id to its server-side file_path. Null on any
-// failure, caller decides whether to forward the message without the file.
 export async function getFile(token: string, file_id: string, f: F = fetch): Promise<string | null> {
   const res = await f(API(token, "getFile") + `?file_id=${encodeURIComponent(file_id)}`, { signal: AbortSignal.timeout(FILE_FETCH_TIMEOUT_MS) });
   const j: any = await res.json().catch(() => ({}));
   if (!j.ok || !j.result?.file_path) { console.error(`[telegram] getFile not ok: ${j.description ?? res.status}`); return null; }
   return j.result.file_path;
 }
-// Download a resolved file_path to dest. False on failure (logged, never throws,
-// a write error must degrade to caption-only forwarding, not bubble into ingest).
 export async function downloadFile(token: string, file_path: string, dest: string, f: F = fetch): Promise<boolean> {
   try {
     const res = await f(`https://api.telegram.org/file/bot${token}/${file_path}`, { signal: AbortSignal.timeout(FILE_FETCH_TIMEOUT_MS) });

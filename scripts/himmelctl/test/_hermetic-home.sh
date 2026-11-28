@@ -56,10 +56,6 @@
 # fakes `uname` for the code under test never reaches this variable.
 _HERMETIC_UNAME="$(uname -s)"
 
-# winpath <posix-or-windows-path>: echoes <path> unchanged on posix, or its
-# Windows form on git-bash/MSYS/Cygwin (node.exe/pwsh.exe misresolve MSYS
-# /tmp-style paths). Dies loud on an empty INPUT, a missing/failing `cygpath`
-# on MSYS/MinGW/Cygwin, or an empty OUTPUT.
 winpath() {
   if [ -z "${1-}" ]; then
     echo "winpath: FATAL — called with an empty/missing path argument" >&2
@@ -68,15 +64,6 @@ winpath() {
   local _out
   case "$_HERMETIC_UNAME" in
     MINGW*|MSYS*|CYGWIN*)
-      # `cygpath -m "$1" 2>/dev/null || printf '%s' "$1"`
-      # used to fall back to the RAW MSYS path (e.g. /c/Users/...) whenever
-      # cygpath failed or was missing -- non-empty, so the empty-check below
-      # passed it straight through, handing a native node.exe/pwsh.exe child
-      # a path it cannot resolve. That silently defeated this function's
-      # entire stated purpose (fail loud instead of handing back a bad
-      # path), and swallowed the diagnosis with it (2>/dev/null). Both
-      # failure modes now die loud instead, exactly like the two existing
-      # FATAL paths -- no fallback to the untranslated path.
       if ! command -v cygpath >/dev/null 2>&1; then
         echo "winpath: FATAL — cygpath not found on PATH (required on $(uname -s) to translate \"$1\" to a Windows-native path) — refusing to silently return the untranslated MSYS path, which node.exe/pwsh.exe cannot resolve" >&2
         exit 1
@@ -89,10 +76,10 @@ winpath() {
     *) _out="$1" ;;
   esac
   if [ -z "$_out" ]; then
-    echo "winpath: FATAL — resolved an EMPTY path for input \"$1\" — refusing to return \"\" (this is the exact HIMMEL-2350 leak shape: USERPROFILE/HIMMELCTL_CACHE_DIR/HIMMEL_LUNA_CONFIG_PATH built from an empty winpath() result silently fall through to the operator's real home)" >&2
+    echo "winpath: FATAL — resolved an EMPTY path for input \"$1\" — refusing to return \"\" (this is the exact leak shape: USERPROFILE/HIMMELCTL_CACHE_DIR/HIMMEL_LUNA_CONFIG_PATH built from an empty winpath() result silently fall through to the operator's real home)" >&2
     exit 1
   fi
   printf '%s' "$_out"
 }
 # prim-ok: tmp-reap.sh FAMILIES reaps himmel-prov.*; a prim.* name would leak (nothing reaps it)
-HIMMEL_PROVENANCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/himmel-prov.XXXXXX")" || { echo "hermetic-home: FATAL — no scratch dir for HIMMEL_PROVENANCE_DIR" >&2; exit 1; }; export HIMMEL_PROVENANCE_DIR  # suites never write the real ledger
+HIMMEL_PROVENANCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/himmel-prov.XXXXXX")" || { echo "hermetic-home: FATAL — no scratch dir for HIMMEL_PROVENANCE_DIR" >&2; exit 1; }; export HIMMEL_PROVENANCE_DIR

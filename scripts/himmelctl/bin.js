@@ -1,30 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// scripts/himmelctl/bin.js, himmelctl: thin install wizard.
-//
-// A deliberately thin entry point that walks an adopter through installing
-// himmel: arg parsing + usage banner (T0), a preflight-first gate (T1), the
-// question engine (T2), the answer-schema cache + --from-profile replay (T3),
-// and the derived-command derivation + shell-out (T4) with the vault-profile
-// mapping (T5a), the existing-vault STAMPED gate (T5b), and handover/
-// pluginSet consumption (T4.5). Also provides the `uninstall` subcommand, a
-// thin wrapper that derives + confirms + shells out to uninstall.sh.
-//
-// ZERO npm dependencies. The question engine uses Node's built-in `readline`
-// only. No third-party prompts library, no package.json changes.
-//
-// Usage:
-//   node scripts/himmelctl/bin.js --help
-//   node scripts/himmelctl/bin.js install [--dry-run] [--from-profile <path>]
-//   node scripts/himmelctl/bin.js uninstall [--dry-run|-n] [--yes] [--purge-state]
-//   uninstall exit codes: 0 = torn down,
-//   2 = refused by the wrapper (non-interactive without --yes) or
-//   incomplete teardown (a required step could not run),
-//   3 = declined by the operator or teardown refused
-//   a wet run against a non-fixture HOME,
-//   any other non-zero code = the teardown script's own rc.
-//   node scripts/himmelctl/bin.js update [--dry-run]
-//   node scripts/himmelctl/bin.js status [--items <a,b>] [--json]
 
 const fs = require('fs');
 const os = require('os');
@@ -39,20 +14,12 @@ const standaloneBundleLib = require('./lib/standalone-bundle.js');
 const tarballUpdateLib = require('./lib/tarball-update.js');
 const stateLib = require('./lib/state.js');
 const statusReportLib = require('./lib/status-report.js');
-// Expand a leading `~` to an absolute home path (adopt.sh
-// receives an already-expanded path. A literal `~` would never expand inside
-// a quoted spawn arg). Reused from status-report.js's copy
-// rather than kept as a second implementation to drift out of sync with.
 const { expandHome } = statusReportLib;
 const installEngineLib = require('./lib/install-engine.js');
 const probesLib = require('./lib/probes.js');
 const depsEngineLib = require('./lib/deps-engine.js');
 const adopterProfileLib = require('./lib/adopter-profile.js');
 const contributorProfileLib = require('./lib/contributor-profile.js');
-// C Task 8: luna cadence / secrets walk / bridge
-// sections. bridge-persistence.js ships primitives only (never called at
-// require-time); luna-config.js owns the adopter's shared config document;
-// cadence-emit.js is the pure config->CLI-flag mapping for pipeline-cadence.sh.
 const lunaConfigLib = require('./lib/luna-config.js');
 const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
@@ -60,15 +27,9 @@ const cadenceEmitLib = require('./lib/cadence-emit.js');
 const SECRETS_MANIFEST = require('./lib/secrets-manifest.json');
 const secretStoreLib = require('./lib/secret-store.js');
 const secretPromptLib = require('./lib/secret-prompt.js');
-// per-cadence wizard registry (pipeline/qmd/graphmap and the
-// rest. See the file's own $comment for why ggs-cadence.sh is excluded). The
-// wizard enumerates cadence UNITS from here, never a hardcoded list.
 const CADENCE_REGISTRY = require('./lib/cadence-registry.json').cadences;
 const RETIRED_CADENCE_IDS = ['codex-sweep', 'repo-sync'];
 
-// install provenance (lib/provenance.js; contract in
-// docs/internals/install-provenance.md). Recording is best-effort. A ledger
-// failure warns on stderr and never fails the install or the command.
 const provLib = require('./lib/provenance.js');
 const behaviourConfigLib = require('./lib/behaviour-config.js');
 let provStep = '';
@@ -77,19 +38,13 @@ function provWarn(e) {
   console.error(`himmelctl: WARN: provenance ledger not updated (${e && e.message ? e.message : e})`);
 }
 
-// Open this process's session (a no-op under --dry-run, or when a parent
-// already exported HIMMEL_PROVENANCE_IID). provBegin exports the iid, so every
-// child runSpawn() starts inherits the session.
 function provOpen(args) {
   try {
-    // The ledger records the real version dir, never the `current` link
-    // himmelRoot answers for a versioned release tree.
     provLib.provBegin(['--writer', 'himmelctl', '--target', process.cwd(), '--root', process.env.HIMMELCTL_REPO_ROOT || himmelRealRoot(),
       ...(args && args.dryRun ? ['--dry-run'] : []), '--', ...process.argv.slice(2)]);
   } catch (e) { provWarn(e); }
 }
 
-// Close the session this process opened (provEnd is a no-op for one it did not).
 function provClose(rc) {
   try {
     provLib.provEnd(rc === 0 ? 'ok' : 'failed', rc === 0 ? '' : provStep);
@@ -97,7 +52,6 @@ function provClose(rc) {
   provStep = '';
 }
 
-// Run fn (a command body) and end whichever session it opened, ok on rc 0.
 async function provSession(fn) {
   let rc;
   try {
@@ -108,8 +62,6 @@ async function provSession(fn) {
   }
 }
 
-// One artifact row: prov(['create', 'file', path, ...flags]). Prints the DRY:
-// line a --dry-run flag yields.
 function prov(recArgs) {
   try {
     const dry = provLib.provRecord(recArgs);
@@ -117,11 +69,6 @@ function prov(recArgs) {
   } catch (e) { provWarn(e); }
 }
 
-// Snapshot a file's pre-write state; call the returned function AFTER the
-// write to record it (create when it was absent, replace when not). A replace
-// keeps a ledger backup of the prior bytes, except class keep, which uninstall
-// never restores (and which includes the clone's .env, so a copy would only
-// spread its secrets into the ledger dir).
 function provBefore(p, spec) {
   let pre;
   try {
@@ -136,9 +83,6 @@ function provBefore(p, spec) {
     '--scope', spec.scope, '--class', spec.cls, ...(spec.row ? ['--row', spec.row] : [])]);
 }
 
-// Tools every himmel adopter needs before any question makes sense. Mirrors
-// adopt.sh require_tools (bash/git/jq/python3) PLUS at least one JS package
-// manager (npm or bun). npm is the recommended install when both are absent.
 const HARD_GATE_TOOLS = ['bash', 'git', 'jq', 'python3'];
 
 const USAGE = `usage: himmelctl <command> [options]
@@ -366,53 +310,20 @@ options:
                           (~2.1 GB) non-interactively, without the prompt
   -h, --help             show this help`;
 
-// Per-subcommand option whitelists, keyed by the SAME property names
-// parseArgs sets on `args`, used by parseArgs's own trailing validation
-// pass below. Kept beside parseArgs (not inline in the function) so the
-// three tables stay visually paired: which options a subcommand allows,
-// what flag text to name in an error, and what "not passed" looks like for
-// each option (so passing the DEFAULT value explicitly is never flagged.
-// Only a genuinely-set option outside the whitelist is).
 const ALLOWED_OPTIONS = {
   install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun'],
   status: ['items', 'json'],
-  // the config UI's feed (himmel-config-feed/1). Its own verb,
-  // never a `status` mode. status --json is a golden-tested contract.
   report: ['items', 'json', 'deep'],
-  // the config UI server.
   ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
   projects: ['json'],
   ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
-  // `scope` takes its OWN positional verbs/targets (set|get|status, then
-  // project|user for set), parsed in parseArgs's scope cases, not as --flags.
-  // --yes/--dry-run apply to `scope set` (get/status are pure reads that
-  // ignore them); the option-validation pass keys on the subcommand only, so
-  // both are admitted here and cmdScope ignores them on the read verbs.
   scope: ['yes', 'dryRun'],
   bridge: ['dryRun'],
   bypass: ['bucket'],
-  // gaps owns its OWN grammar (from-profile
-  // reused generically, --preset new, --json reused generically). A fresh
-  // subcommand, never a `status` mode (see the function's own header
-  // comment for why: status's flags are a shipped, golden-tested contract).
   gaps: ['fromProfile', 'preset', 'json'],
-  // 'deps' itself is validated per-VERB, not from this table. See
-  // DEPS_VERB_ALLOWED_OPTIONS below (CodeRabbit wanted `deps status
-  // --with-models`/`deps ensure --json`/etc rejected, not silently accepted
-  // the way a single shared set would). No entry needed here; the
-  // validation pass below branches on args.subcommand === 'deps' before
-  // ever consulting this table.
 };
-// deps' per-verb option whitelists, one level deeper than ALLOWED_OPTIONS
-// (keyed by args.depsVerb, not args.subcommand): status only reads json;
-// ensure only reads dryRun/yes; upgrade reads dryRun/yes/withModels. Same
-// table shape/lookup pattern as ALLOWED_OPTIONS, just keyed by verb for
-// this one subcommand. `deps status --with-models` or `deps ensure --json`
-// now gets the SAME "not valid with" rejection every other subcommand's
-// mismatched flag already gets, instead of silently parsing fine and never
-// being consulted.
 const DEPS_VERB_ALLOWED_OPTIONS = {
   status: ['json'],
   ensure: ['dryRun', 'yes'],
@@ -450,57 +361,44 @@ const OPTION_DEFAULTS = {
   service: null,
   bucket: null,
 };
-// A Claude Code session id, the same shape config-ui's /api/agui/<run> accepts (agui/sse.ts RUN_ID).
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// Parse the CLI args into a plain object. Unknown args are a hard error (exit
-// 2) so a typo doesn't silently fall through to a no-op install. A second
-// subcommand (even a repeat) is the same class of hard error. Previously
-// `himmelctl install uninstall` silently ran uninstall (the later token won).
 function parseArgs(argv) {
   const args = {
     subcommand: null,
-    fromProfile: null, // reserved (T0: parse only)
-    defaultScope: null, // install question default: project|user (null = project)
-    scope: null,       // install: --scope project|user, non-interactive install of the shipped adopter-<scope> profile; overrides --from-profile's own scope when both are given
-    contribute: false, // install: layer the dev overlay, --contribute
+    fromProfile: null,
+    defaultScope: null,
+    scope: null,
+    contribute: false,
     dryRun: false,
-    items: null,       // status/ensure: --items comma list (null = no filter)
-    json: false,       // status: --json
-    profile: null,     // ensure: --profile (null = keep the target's stored profile)
-    yes: false,        // ensure/scope/deps ensure/deps upgrade: --yes
-    scopeVerb: null,   // scope: 'set' | 'get' | 'status' (null = none given)
-    trustVerb: null,   // trust: 'on' | 'off' | 'status' (null = none given)
+    items: null,
+    json: false,
+    profile: null,
+    yes: false,
+    scopeVerb: null,
+    trustVerb: null,
     bypassVerb: null,
     bucket: null,
-    bridgeVerb: null,  // bridge: 'enable' (null = none given)
-    targetScope: null, // scope set: 'project' | 'user' (null = none given)
-    depsVerb: null,    // deps: status|ensure|upgrade (consumed positionally, see the 'deps' case)
-    afkVerb: null,     // approve/deny: approve|deny|status (consumed positionally, see the 'approve' case)
-    afkId: null,       // approve/deny: the request id
-    withModels: false, // deps upgrade: --with-models
-    lanes: null,       // install: --lanes csv (null = ask, or take the default)
-    withCodex: false,  // install: --with-codex (opt-in lane)
-    withHermes: false, // install: --with-hermes (opt-in lane)
-    prune: false,      // ensure: --prune (opt-in: disable/unwire candidates require this)
-    noNetwork: false,  // ensure: --no-network (only manifest-declared local paths)
+    bridgeVerb: null,
+    targetScope: null,
+    depsVerb: null,
+    afkVerb: null,
+    afkId: null,
+    withModels: false,
+    lanes: null,
+    withCodex: false,
+    withHermes: false,
+    prune: false,
+    noNetwork: false,
     writeTracked: false,
-    preset: null,      // gaps: --preset <name> (null = default 'operator' reference)
-    purgeState: false, // uninstall: --purge-state (also remove operator state; default keeps it)
-    port: null,        // ui: --port N (null = ephemeral)
-    allowAgentSession: false, // ui: --allow-agent-session (operator override of the agent-session refusal)
-    readOnly: false,   // ui: --read-only (the server refuses every non-GET/HEAD request with 403)
-    agui: null,        // ui: --agui [<session-id>|latest] (also print the AG-UI page URL; 'fleet' = no id)
-    service: null,     // ui: --service install|uninstall|status|url (the always-on systemd user unit)
+    preset: null,
+    purgeState: false,
+    port: null,
+    allowAgentSession: false,
+    readOnly: false,
+    agui: null,
+    service: null,
   };
-  // the last process.exit(2) sites in
-  // this parser, converted to the process.exitCode + return pattern the
-  // --profile/unknown-arg paths below already document (process.exit()
-  // terminates synchronously and can truncate a still-buffered
-  // console.error() -- piped stderr, e.g. every hermetic test's $(...)
-  // capture, is especially exposed on Windows). setSubcommand can't `return
-  // args` from parseArgs itself (it's a nested closure), so it reports
-  // failure to its caller instead and each call site returns.
   const setSubcommand = (name) => {
     if (args.subcommand !== null) {
       console.error(`himmelctl: multiple subcommands given ('${args.subcommand}' and '${name}')`);
@@ -524,9 +422,6 @@ function parseArgs(argv) {
         if (!setSubcommand('update')) return args;
         break;
       case 'status':
-        // `status` is ALSO a `scope` verb (scope get/status). Under `scope`
-        // it is a positional, not a subcommand; only otherwise is it the
-        // read-only status subcommand.
         if (args.subcommand === 'scope') {
           if (args.scopeVerb !== null) {
             console.error(`himmelctl: scope takes exactly one verb (set|get|status) — saw '${args.scopeVerb}' and 'status'`);
@@ -547,8 +442,6 @@ function parseArgs(argv) {
           args.bypassVerb = 'status';
           break;
         }
-        // Same shape under `trust`: a positional verb, not the
-        // read-only `status` subcommand.
         if (args.subcommand === 'trust') {
           if (args.trustVerb !== null) {
             console.error(`himmelctl: trust takes exactly one verb (on|off|status) — saw '${args.trustVerb}' and 'status'`);
@@ -586,9 +479,6 @@ function parseArgs(argv) {
         args.port = Number(raw);
         break;
       }
-      // --agui [<session-id>|latest]; the value is optional, so only
-      // 'latest' or a session UUID is consumed. With neither, the URL is the fleet
-      // landing.
       case '--service': {
         const v = argv[++i];
         if (!['install', 'uninstall', 'status', 'url'].includes(v)) {
@@ -607,15 +497,9 @@ function parseArgs(argv) {
       case 'scope':
         if (!setSubcommand('scope')) return args;
         break;
-      // the trust ledger's hook wiring. It exists as a command
-      // because the recorder previously shipped behind a manual paste of six
-      // JSON blocks, and three consecutive chain workers measured zero rows as a
-      // result. A capability behind a manual paste is a capability that does
-      // not ship.
       case 'trust':
         if (!setSubcommand('trust')) return args;
         break;
-      // `bridge enable` turns the Telegram bridge on without the install wizard.
       case 'bridge':
         if (!setSubcommand('bridge')) return args;
         break;
@@ -648,7 +532,6 @@ function parseArgs(argv) {
         break;
       }
       case 'enable':
-        // ONLY meaningful under `bridge`; anywhere else it is the unknown-argument error.
         if (args.subcommand !== 'bridge') {
           console.error(`himmelctl: unknown argument: ${a}`);
           console.error("Run 'himmelctl --help' for usage.");
@@ -665,8 +548,6 @@ function parseArgs(argv) {
         break;
       case 'on':
       case 'off':
-        // ONLY meaningful under `trust`; anywhere else these fall through to
-        // the unknown-argument error, exactly as `set`/`get` do under `scope`.
         if (args.subcommand === 'bypass') {
           if (args.bypassVerb !== null) {
             console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
@@ -691,10 +572,6 @@ function parseArgs(argv) {
         }
         args.trustVerb = a;
         break;
-      // `scope` positionals (verb then, for set, target). These tokens are
-      // ONLY meaningful under `scope`; under any other (or no) subcommand
-      // they fall through to the unknown-argument error at the bottom of
-      // this block, preserving the prior rejection of e.g. `himmelctl set`.
       case 'set':
       case 'get':
         if (args.subcommand !== 'scope') {
@@ -727,8 +604,6 @@ function parseArgs(argv) {
         }
         args.targetScope = a;
         break;
-      // `approve <id>`, `approve status <id>` and `deny <id>` answer an AFK request over SSH. Each consumes its
-      // id here; `status` after `approve` is a verb, not the top-level `status` subcommand, as under `deps`.
       case 'approve': {
         if (!setSubcommand('approve')) return args;
         const next = argv[++i];
@@ -742,11 +617,6 @@ function parseArgs(argv) {
         args.afkId = argv[++i];
         break;
       case 'deps': {
-        // Consumes its verb (status|ensure|upgrade) as part of THIS case.
-        // 'status'/'ensure' are already top-level subcommand tokens above,
-        // so advancing `i` here (rather than letting the loop see the verb
-        // as its own token) is what avoids `deps status` colliding with the
-        // bare `status` subcommand's own case.
         if (!setSubcommand('deps')) return args;
         const verb = argv[++i];
         if (verb === undefined || ['status', 'ensure', 'upgrade'].indexOf(verb) === -1) {
@@ -804,11 +674,6 @@ function parseArgs(argv) {
           return args;
         }
         break;
-      // --scope selects a non-interactive install (no wizard,
-      // no confirmation) of the shipped docs/setup/profiles/adopter-<scope>
-      // profile, unlike --default-scope, which only presets a WIZARD
-      // answer and still prompts. Combined with --from-profile it overrides
-      // that profile's own `scope` field instead (see cmdInstall step 0).
       case '--scope':
         args.scope = argv[++i];
         if (['project', 'user'].indexOf(args.scope) === -1) {
@@ -820,9 +685,6 @@ function parseArgs(argv) {
       case '--contribute':
         args.contribute = true;
         break;
-      // the v1 adopter lane subset. Validated HERE (not at use
-      // time) so a typo'd lane id is rejected before the preflight ever runs
-      // a package-manager install, same posture as --default-scope above.
       case '--lanes': {
         const v = argv[++i];
         if (v === undefined) {
@@ -856,14 +718,6 @@ function parseArgs(argv) {
         args.profile = argv[++i];
         if (args.profile === undefined) {
           console.error('himmelctl: --profile requires a value (core|luna|all)');
-          // process.exitCode (not process.exit). The latter
-          // terminates synchronously and can truncate a console.error()
-          // write that's still buffered (stdout/stderr piped rather than a
-          // TTY, e.g. every hermetic test's `$(...)` capture, is
-          // particularly exposed on Windows). Setting exitCode + returning
-          // lets the event loop drain naturally so the diagnostic flushes
-          // before the process actually exits; main() below checks for
-          // this and stops dispatching to a subcommand.
           process.exitCode = 2;
           return args;
         }
@@ -896,35 +750,11 @@ function parseArgs(argv) {
       default:
         console.error(`himmelctl: unknown argument: ${a}`);
         console.error("Run 'himmelctl --help' for usage.");
-        // process.exitCode (not process.exit), same flush hazard
-        // already fixed for --profile validation above: process.exit()
-        // terminates synchronously and can truncate a still-buffered
-        // console.error() write (piped stdout/stderr, e.g. every hermetic
-        // test's `$(...)` capture, is particularly exposed on Windows).
-        // Setting exitCode + returning lets both diagnostics flush before
-        // the process actually exits; main() already checks for this.
         process.exitCode = 2;
         return args;
     }
   }
-  // per-subcommand option validation. Every flag above is parsed
-  // GLOBALLY (order-independent: a flag can appear before or after its
-  // subcommand token), but each subcommand only READS a specific subset of
-  // them (see cmdInstall/cmdUninstall/cmdStatus/cmdEnsure's own args.*
-  // reads). Before this, a misdirected combo like `status --profile core`
-  // or `ensure --json` was silently ACCEPTED. The extra flag was parsed
-  // fine, just never consulted, with no signal to the caller that they'd
-  // typo'd or misunderstood which command takes it. Checked once here,
-  // after the full parse loop (so it sees every flag regardless of where
-  // it appeared), against every option NOT valid for the parsed
-  // subcommand. Skipped entirely when no subcommand was given. main()'s
-  // own no-subcommand branch just prints the usage banner regardless of
-  // flags, unchanged.
   if (args.subcommand !== null) {
-    // 'deps' validates against its VERB's whitelist (DEPS_VERB_ALLOWED_OPTIONS,
-    // keyed by args.depsVerb) instead of ALLOWED_OPTIONS[args.subcommand].
-    // See that table's own comment for why a single shared set isn't precise
-    // enough. Every other subcommand is unaffected.
     const isDeps = args.subcommand === 'deps';
     const allowed = isDeps ? (DEPS_VERB_ALLOWED_OPTIONS[args.depsVerb] || []) : (ALLOWED_OPTIONS[args.subcommand] || []);
     const label = isDeps ? `deps ${args.depsVerb}` : args.subcommand;
@@ -933,20 +763,10 @@ function parseArgs(argv) {
       if (args[key] !== OPTION_DEFAULTS[key]) {
         console.error(`himmelctl: ${OPTION_FLAGS[key]} is not valid with '${label}'`);
         console.error("Run 'himmelctl --help' for usage.");
-        // Same exitCode-not-exit() pattern as the --profile validation
-        // above. See its own comment for why.
         process.exitCode = 2;
         return args;
       }
     }
-    // a saved profile already CARRIES its lane selection, and
-    // --from-profile is explicit unattended-execution consent to replay that
-    // file verbatim. Silently letting a lane flag override one field of it
-    // would make the replayed install differ from the profile it names, so
-    // the combination is refused outright rather than resolved by precedence.
-    // bare --scope loads the same kind of shipped profile
-    // (cmdInstall step 0) and hits the identical silent-drop hazard, so it
-    // gets the same refusal, not just --from-profile.
     if (args.subcommand === 'install' && (args.fromProfile !== null || args.scope !== null)) {
       for (const key of ['lanes', 'withCodex', 'withHermes']) {
         if (args[key] !== OPTION_DEFAULTS[key]) {
@@ -957,9 +777,6 @@ function parseArgs(argv) {
           return args;
         }
       }
-      // a saved profile already carries its own devOverlay
-      // (schemaVersion 2) or migrated role (legacy), same refusal-not-
-      // precedence posture as the lane flags above.
       if (args.contribute !== OPTION_DEFAULTS.contribute) {
         const combinedWith = args.fromProfile !== null ? '--from-profile' : '--scope';
         console.error(`himmelctl: ${OPTION_FLAGS.contribute} cannot be combined with ${combinedWith}`);
@@ -972,17 +789,6 @@ function parseArgs(argv) {
   return args;
 }
 
-// Absolute himmel repo root (this file lives at scripts/himmelctl/bin.js).
-// Node realpaths a main module's __dirname, so for a release tree in the
-// versioned layout (<base>/<version>/ + <base>/current) that
-// is the VERSIONED dir, and every path wired from it (adopt.sh's HIMMEL_ROOT
-// -> env.HIMMEL_REPO and the hook commands, the PATH launcher's target) would
-// be stranded by the next `current` swap. Such a tree answers its stable
-// `current` path instead. A git clone never matches: its root is unchanged.
-// Resolved once: after `update` swaps current away from the running tree, a
-// fresh check would no longer match and would answer the old version dir.
-// (A function property, not a module `let`: himmelRoot() runs at module top
-// level before a `let` further down would be initialised.)
 function himmelRoot() {
   if (himmelRoot.cached === undefined) {
     const real = himmelRealRoot();
@@ -996,38 +802,18 @@ function himmelRealRoot() {
   return path.resolve(__dirname, '..', '..');
 }
 
-// Root used to locate setup.sh/adopt.sh and scripts/handover/
-// register-state.sh (T4/T4.5/T5a). Overridable via HIMMELCTL_REPO_ROOT,
-// same seam class as HIMMELCTL_CACHE_DIR, so a hermetic test can point the
-// derivation + shell-out at STUB fixtures in a temp dir instead of the real
-// himmel clone. Defaults to the real clone root.
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || himmelRoot();
 }
 
-// which/cacheDir/profileForVault live in lib/helpers.js
-// T1.2a extraction), required above.
-
-// Return the missing hard-gate tools: any of bash/git/jq/python3 absent, plus
-// 'npm' when neither npm nor bun is present (matches adopt.sh require_tools
-// semantics, plus the JS package-manager requirement).
 function hardGateCheck() {
   const missing = HARD_GATE_TOOLS.filter((t) => !which(t));
   if (!which('npm') && !which('bun')) missing.push('npm');
   return missing;
 }
 
-// Run scripts/preflight-adopter.sh, printing its advisories VERBATIM (stdio is
-// inherited, so the runner's own WARN lines reach the terminal unchanged) and
-// capturing its rc. The runner is advisory (exits 0 unless --strict), so a non-
-// zero rc is informational only. bash is itself a hard-gate tool; if it is
-// somehow absent the spawn errors and the advisory is simply skipped (the
-// missing-handler below reports bash).
 function runPreflight(answers) {
   const script = path.join(__dirname, '..', 'preflight-adopter.sh');
-  // uv/pipx exist for the luna vault's pre-commit install; skip
-  // the warning once the profile says vault=none and no contributor overlay
-  // (which also uses the framework); unknown answers keep it.
   const noVault = Boolean(answers && answers.vault && answers.vault.mode === 'none' && !answers.devOverlay);
   const argv = [script].concat(noVault ? ['--no-vault'] : []);
   const r = spawnSync(resolveBash(), argv, { stdio: 'inherit' });
@@ -1039,13 +825,6 @@ function printRemediation() {
   console.error(`  see ${doc} (Required environment)`);
 }
 
-// Interactive iff stdin is a TTY and --dry-run was not passed. --scope is a
-// discoverable non-interactive door: it loads a shipped
-// profile instead of walking the wizard, so a confirm prompt here would
-// contradict its own "non-interactive install (no wizard)" framing when run
-// from a real TTY. The HIMMELCTL_INTERACTIVE env var (1/0) forces a side for
-// automation/CI and for hermetic tests that cannot allocate a real PTY; when
-// unset, TTY detection decides.
 function isInteractive(args) {
   if (args.dryRun || args.scope) return false;
   const v = process.env.HIMMELCTL_INTERACTIVE;
@@ -1054,8 +833,6 @@ function isInteractive(args) {
   return Boolean(process.stdin.isTTY);
 }
 
-// Run one package-manager line and log a launch failure or nonzero exit
-// instead of swallowing it. Every line is fixed vocabulary, never user input.
 function runInstallerLine(line) {
   console.error(`himmelctl: running: ${line}`);
   const r = spawnSync(resolveBash(), ['-c', line], { stdio: 'inherit' });
@@ -1063,17 +840,12 @@ function runInstallerLine(line) {
   if (typeof r.status === 'number' && r.status !== 0) console.error(`himmelctl: installer exited ${r.status}`);
 }
 
-// Install the missing hard-gate tools via the platform package manager.
-// darwin/linux: ONE brew/apt invocation for the whole list. bash cannot shell
-// out to install itself.
 function installMissing(missing) {
   if (missing.indexOf('bash') !== -1) {
     console.error('himmelctl: bash itself is missing and cannot be self-installed via a bash shell-out.');
     console.error('  install bash via your platform package manager, then re-run himmelctl.');
     return;
   }
-  // darwin: Homebrew has no npm formula. npm ships with the node formula
-  // (apt DOES have a real npm package, so linux keeps the verbatim name).
   const names = process.platform === 'darwin'
     ? missing.map((t) => (t === 'npm' ? 'node' : t))
     : missing;
@@ -1083,12 +855,6 @@ function installMissing(missing) {
     : `sudo apt-get install -y ${pkgs}`);
 }
 
-// Handle a non-empty missing list. Interactive + not --dry-run: offer to install
-// via the platform manager, then re-check. Otherwise (non-interactive or
-// --dry-run): print the missing list + remediation and bail. Resolves true when
-// the caller may proceed (all tools now present), false to exit non-zero.
-// Uses askConfirmSafe (not a bare rl.question) so a stdin that hits EOF
-// before answering resolves to a decline instead of hanging forever.
 async function handleMissing(missing, args) {
   console.error(`ERROR: missing required tools: ${missing.join(' ')}`);
   if (!isInteractive(args)) {
@@ -1111,52 +877,6 @@ async function handleMissing(missing, args) {
   return false;
 }
 
-// ── T2: question engine ──────────────────────────────────────────────────────
-//
-// After the preflight gate passes we walk the operator through the profile
-// model: the OLD role fork (adopter|contributor, detected from
-// the git origin + a .himmel-dev marker) is gone entirely. Every install now
-// answers the SAME question set. Two orthogonal axes replace it:
-//   - profile     starter|luna|operator|custom (default starter), SEEDS the
-//                 defaults below; every question is still asked regardless of
-//                 which preset is picked (see PROFILE_PRESETS).
-//   - devOverlay  set ONLY via the --contribute CLI flag, never a question.
-//                 Layers the contributor-dev setup.sh primitive on top of
-//                 whichever profile answers the operator gave (see
-//                 deriveOverlayCommand()/runPlan()).
-// raw `readline` only, zero npm deps. Question order:
-//   1. profile     starter|luna|operator|custom
-//   2. scope       project|user
-//   3. vault       none|default-template|existing (+path for the last two)
-//   4. handover    inline|external (+path for external)
-//   5. pluginSet lean ('full' dropped, see askQuestions below)
-//   6. lanes the delegation-lane subset
-//   7. alwaysOn    unattended/scheduled-run hardening
-// 8-11 (luna cadence, PHI, secrets walk, bridge) are gated on vault!=none,
-// unchanged from before, just no longer role-gated on top of that.
-
-// Preset seeding: a profile answer only changes the DEFAULT
-// value offered at each question below. It never skips a question. 'custom'
-// keeps today's plain defaults (vault=none, handover=inline, alwaysOn=no,
-// cadence=off, bridge=off); 'luna' seeds a vault so the second-brain
-// questions (cadence/PHI/secretsWalk/bridge, already gated on vault!=none)
-// come up unprompted; 'operator' seeds the richest defaults (an existing
-// vault, external handover, always-on hardening, cadence + bridge on) without
-// skipping a single has-it-or-not question. The operator still confirms (or
-// declines) every one of them.
-// `cadence: 'off'|'on'` (the old binary question's seed) is
-// replaced by `cadenceIds`, the set of cadence-registry ids PRE-SELECTED
-// when the per-cadence question's menu first prints (Enter accepts exactly
-// this set). Only 'operator' seeds anything (pipeline+qmd+graphmap, matching
-// the richest-defaults posture the other preset fields already carry);
-// starter/luna/custom seed none, same as today's cadence:'off' default for
-// every profile but operator.
-// `whisperModel` seeds the whisper-model question below (bare
-// filename, per the BARE FILENAME contract documented at whisperDirPath()'s
-// neighbor comment ~L1930). Only `operator` diverges from the schema default
-// ('ggml-small.bin', same as lunaConfigLib's defaultConfig). The
-// capture proved the maintainer machine actually runs large-v3-turbo, so the
-// operator preset seeds that instead of silently falling through to small.
 const PROFILE_PRESETS = {
   starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
   luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
@@ -1164,11 +884,6 @@ const PROFILE_PRESETS = {
   custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
 };
 
-// Per-option help text for every numbered-enum question in the wizard
-// (generalized from the profile-only PROFILE_HELP that
-// shipped in part A. See askNumberedEnum's helpMap param). One
-// factual line per option, verified against what the code right below
-// actually does, never a claim the implementation doesn't back.
 const PROFILE_HELP = {
   starter: 'guardrails, git gates and worktrees for this project',
   luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/secrets/bridge questions)',
@@ -1212,14 +927,10 @@ const TICKET_REQUIRED_HELP = {
   no: 'a commit may omit the ticket ID',
 };
 
-// Commit rules are config-class keys (scripts/lib/load-dotenv.sh
-// _himmel_key_class), so they live in ~/.himmel/himmel.conf, not the .env.
 function commitRulesPath() {
   return behaviourConfigLib.confPath();
 }
 
-// tracker none has no ticket pattern, so a required ID there would contradict
-// itself (check-commit-msg.sh refuses it); the ID question is skipped for none.
 function commitRulesEntries(cr) {
   const entries = [['TRACKER', cr.tracker]];
   if (cr.tracker !== 'none') {
@@ -1239,15 +950,10 @@ function previewCommitRules(answers) {
   console.log(`himmelctl: would write ${kv} to ${commitRulesPath()}`);
 }
 
-// Drops a commit-rule key the answers leave out (a stale value would contradict
-// them); every other line of the file stays untouched.
 function applyCommitRulesStep(answers) {
   if (!answers.commitRules) return { rc: 0 };
   const file = commitRulesPath();
   try {
-    // Each key lands in the layer that wins for it; a key the answers omit is
-    // dropped from every layer, the legacy .env included (still read as the
-    // fallback), so no stale value survives in any.
     const entries = commitRulesEntries(answers.commitRules);
     const omitted = ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN'].filter((k) => !entries.some(([ek]) => ek === k));
     const byFile = new Map([[file, []]]);
@@ -1282,7 +988,6 @@ async function askCommitRules(ask) {
     }
   }
   const kv = commitRulesEntries(cr).map(([k, v]) => `${k}=${v}`).join(', ');
-  // CONSENT prompt for a file write: literal yes/no, never a bare number
   const ans = await askEnum(ask, `? write these commit rules to ${commitRulesPath()} now (${kv}; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
   return ans === 'yes' ? cr : undefined;
 }
@@ -1297,17 +1002,6 @@ const BRIDGE_HELP = {
   on: 'configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)',
 };
 
-// the whisper-model question used to be free text with a default
-// nobody could evaluate without asking someone "what is the big one?". This
-// maps the standard whisper.cpp ggml model names (askNumberedEnum's opts) to
-// the bare filename actually stored (whisperDirPath()'s BARE FILENAME
-// contract, ~L1930) plus per-option size/tradeoff help, same convention as
-// PROFILE_HELP. 'custom' is the escape hatch for any other filename. The
-// field genuinely accepts arbitrary values (a fine-tuned/quantized build, a
-// filename typo'd on purpose to match an existing local file, etc.), handled
-// the same way vaultMode==='existing'/handoverMode==='external' trigger a
-// follow-up free-text ask() below, not a new free-text branch inside
-// askNumberedEnum() itself.
 const WHISPER_MODEL_FILENAMES = {
   tiny: 'ggml-tiny.bin',
   base: 'ggml-base.bin',
@@ -1327,10 +1021,6 @@ const WHISPER_MODEL_HELP = {
   custom: 'enter any other ggml model filename',
 };
 
-// Reverse-lookup a bare whisper-model filename to its WHISPER_MODEL_FILENAMES
-// key, for marking the right menu entry as the recommended default; a
-// filename that doesn't match one of the standard models (e.g. an existing
-// custom answer) falls back to 'custom' rather than throwing.
 function whisperModelKeyFor(filename) {
   for (const key of Object.keys(WHISPER_MODEL_FILENAMES)) {
     if (WHISPER_MODEL_FILENAMES[key] === filename) return key;
@@ -1338,61 +1028,10 @@ function whisperModelKeyFor(filename) {
   return 'custom';
 }
 
-// Serialize the answer object to a stable string (2-space indent, insertion-
-// order keys). Used for BOTH the cache write (T3) and the T4 stdout summary so
-// a saved cache round-trips byte-for-byte through --from-profile.
 function serialize(answers) {
   return JSON.stringify(answers, null, 2);
 }
 
-// Build the Draft-A v2 answer object.
-// `tier` is GONE. It was written here as the constant
-// 'standard' and read by nothing, not loadProfile (which validates a named
-// allowlist and never looked at it), not status/ensure, not the capture
-// script, not the status report, and the committed exemplar
-// docs/setup/profiles/operator.install-profile.json never carried it, so the
-// canonical profile already disagreed with every wizard write. Validating it
-// instead would have enshrined an unread field AND made every tier-less
-// profile (that exemplar included) start failing a strict check, so the only
-// safe validation would have been optional-when-present: a check that
-// verifies nothing while making the field harder to remove. Dropping it is
-// backward-compatible in both directions. loadProfile ignores unknown keys,
-// so an existing cache carrying `tier` still loads, and serialize() is a
-// plain JSON.stringify of whatever object it is given, so such a profile
-// still round-trips byte-stably through --from-profile.
-// `role` DIES in v2 writes. `profile`/`devOverlay` replace it as
-// the two orthogonal axes (see the T2 comment above); loadProfile() migrates
-// an old v1 `role` field on READ, but nothing ever writes it again.
-// `lanes`/`alwaysOn` are asked UNIVERSALLY now (killed the old
-// adopter-only gating), so in practice they are always defined for a fresh
-// v2 write; the `undefined`-passthrough below stays only so a caller that
-// legitimately never asks them (there is none left in askQuestions()/
-// defaultAnswers(), but the shape is still honored defensively) round-trips
-// as genuinely absent rather than a fabricated answer.
-// Key ORDER is load-bearing: serialize() is the cache format AND the printed
-// summary, and both must round-trip byte-for-byte through --from-profile.
-//
-// `luna`/
-// `secretsWalk`/`bridge` used to fall back to an "off"
-// DEFAULT OBJECT here whenever the caller passed undefined, which made
-// "the operator was never asked" indistinguishable from "the operator
-// answered off", because BOTH produced a real, present, answer-shaped key
-// in the serialized profile. `lunaSectionSupplied()`/`bridgeSectionSupplied()`
-// (applyLunaSectionsStep's own "was this section actually supplied" gate,
-// added for the --from-profile legacy-cache case) then read that
-// manufactured key as genuine consent and overwrote an existing config with
-// cadence off / PHI cleared / bridge disabled, for EVERY caller that
-// legitimately never asks (vaultMode=='none' in askQuestions,
-// defaultAnswers()'s --dry-run preview). Passing the raw value straight
-// through, never defaulting it here, makes "not asked" and "answered off"
-// structurally distinguishable exactly once, at the one place both meanings
-// used to collapse: JSON.stringify (serialize(), the cache write, AND the
-// printed profile) drops an `undefined`-valued key entirely, so a
-// never-asked section now round-trips as GENUINELY ABSENT, the identical
-// shape loadProfile() already treats as "not supplied" for a legacy cache.
-// Every downstream reader (applyLunaSectionsStep, previewLunaSections,
-// buildSummary) already defends with `answers.luna || {}` from the round-1/3
-// legacy-profile work, so this is safe with zero other call-site changes.
 function buildAnswers(profile, devOverlay, scope, vaultMode, vaultPath, handoverMode, handoverPath, pluginSet, lanes, alwaysOn, luna, secretsWalk, bridge, cadences, vm) {
   return {
     schemaVersion: 2,
@@ -1403,40 +1042,16 @@ function buildAnswers(profile, devOverlay, scope, vaultMode, vaultPath, handover
     handover: { mode: handoverMode, path: handoverPath },
     pluginSet: pluginSet,
     lanes: lanes || [],
-    // meaningful only when the lanes question actually ran
-    // `lanes` stays undefined (never []) for a flow that never asks it, so
-    // this mirrors that instead of hardcoding true. JSON.stringify drops an
-    // undefined-valued key, matching the round-8 luna/secretsWalk/bridge
-    // not-asked shape.
     lanesMeaningful: lanes !== undefined ? true : undefined,
-    // pass the raw value through, never Boolean-coerce, so a
-    // flow that never asks alwaysOn round-trips as genuinely absent instead
-    // of a fabricated `false`. Same fix class as buildAnswers()'s existing
-    // luna/secretsWalk/bridge comment above.
     alwaysOn: alwaysOn,
     luna: luna,
     secretsWalk: secretsWalk,
     bridge: bridge,
-    // `cadences` is a TOP-LEVEL optional section, same pattern
-    // as luna/secretsWalk/bridge (not nested under `luna`). A flow that
-    // never asks it (vault=none) round-trips as genuinely absent, never a
-    // fabricated {}.
     cadences: cadences,
-    // `vm` ({mode, remote?}) is a TOP-LEVEL optional answer too
-    // genuinely absent unless the vm.mode question was asked.
     vm: vm,
   };
 }
 
-// Canonical "off" bridge-section default, used when the bridge question WAS
-// asked (vaultMode!=='none') and the operator declined it, and as the
-// prompt-default template for the bridge sub-questions. (the luna-
-// section twin of this, defaultLunaSectionAnswer(), was deleted. It had no
-// callers left once buildAnswers()/askQuestions() stopped manufacturing an
-// "off" answer for a section nobody was asked about; see buildAnswers()'s
-// own comment.) Sourced from luna-config.js's own defaultConfig() for the
-// envPath/model strings so this file carries no second copy of those
-// literals.
 function defaultBridgeSectionAnswer() {
   const d = lunaConfigLib.defaultConfig();
   return {
@@ -1448,11 +1063,6 @@ function defaultBridgeSectionAnswer() {
   };
 }
 
-// Should we prompt the user with the question engine? --from-profile and
-// --scope (the shipped-profile non-interactive door) both skip
-// it (answers come from a file either way, T3); HIMMELCTL_INTERACTIVE forces
-// a side for CI / hermetic tests that cannot allocate a real PTY; otherwise
-// stdin being a TTY decides.
 function shouldPrompt(args) {
   if (args.fromProfile || args.scope) return false;
   const v = process.env.HIMMELCTL_INTERACTIVE;
@@ -1461,17 +1071,6 @@ function shouldPrompt(args) {
   return Boolean(process.stdin.isTTY);
 }
 
-// Wrap a readline interface in an ask(prompt) that is immune to BATCHED piped
-// input AND to EOF. rl.question consumes only one line and lets the rest fire
-// as unhandled 'line' events (lost), so a hermetic test that pipes all answers
-// in one chunk would see every question after the first get an empty default.
-// Instead we own a one-listener line buffer: 'line' events either resolve the
-// single pending asker or queue into `buffered`; ask() pulls from `buffered`
-// first, else waits. On 'close' (stdin exhausted) the pending asker resolves ''
-// and `closed` makes every later ask return '' immediately, so an EOF mid-flow
-// accepts defaults instead of hanging. The prompt is written by us (not
-// rl.question) so nothing races the 'line' listener. A separating newline is
-// emitted on non-TTY output so piped prompts each land on their own line.
 function makeAsk(rl) {
   const buffered = [];
   let pending = null;
@@ -1501,42 +1100,15 @@ function makeAsk(rl) {
   };
 }
 
-// Ask one enum question, re-prompting (same header marker) until the answer
-// is empty (accept default) or a member of opts. LITERAL-ONLY, no numeric
-// index acceptance. Used by the CONSENT/PHI prompts (PHI declaration, the two
-// "consented, --dry-run shows it" mutation prompts) and the unrelated
-// consent prompts, both of which keep their plain, un-numbered wording.
 async function askEnum(ask, prompt, opts, defaultVal) {
   for (;;) {
     const ans = await ask(prompt);
     const t = (ans || '').trim();
     if (t === '') return defaultVal;
     if (opts.indexOf(t) !== -1) return t;
-    // invalid. Loop re-emits the prompt header so the re-prompt is visible
   }
 }
 
-// ask a NUMBERED enum question. Options printed 1..n, the
-// recommended default clearly marked, Enter accepts it; the operator may
-// answer with the number OR the literal option word. Scoped to the install
-// wizard's own enum questions (profile, scope, vault, handover, pluginSet,
-// luna cadence, secrets walk, bridge on/off, always-on).
-//
-// this numeric acceptance used to live in askEnum
-// itself (shared with every caller), which meant it ALSO covered the
-// CONSENT/PHI prompts below. A bare "1"/"2" silently satisfied a
-// PHI-declaration or machine-mutation consent that was explicitly supposed
-// to require typed yes/no wording, never a bare-number accept. Splitting
-// numeric acceptance into this SEPARATE function, used only by the
-// non-consent questions above, closes that hole: askEnum() itself is
-// literal-only again, so the three consent/PHI call sites (which still call
-// askEnum() directly, unchanged) can never be satisfied by a digit.
-//
-// `helpMap`: optional { option: 'one-line help' }. When
-// given, every menu line gets an <help> suffix, same convention
-// askProfile() pioneered (PROFILE_HELP) and now generalized here so every
-// enum question in the wizard can carry per-option help without a
-// per-question copy of the menu-building loop.
 async function askNumberedEnum(ask, title, opts, defaultVal, helpMap) {
   const menu = opts.map((o, i) => `  ${i + 1}) ${o}${o === defaultVal ? ' (recommended — press Enter)' : ''}${helpMap && helpMap[o] ? ` — ${helpMap[o]}` : ''}`).join('\n');
   const prompt = `? ${title} [${opts.join('|')}] (default: ${defaultVal})\n${menu}\n> `;
@@ -1549,79 +1121,15 @@ async function askNumberedEnum(ask, title, opts, defaultVal, helpMap) {
       const idx = Number(t) - 1;
       if (idx >= 0 && idx < opts.length) return opts[idx];
     }
-    // invalid. Loop re-emits the prompt header so the re-prompt is visible
   }
 }
 
-// Ask one free-form path; empty answer accepts the default.
 async function askPath(ask, prompt, defaultVal) {
   const ans = await ask(prompt);
   const t = (ans || '').trim();
   return t === '' ? defaultVal : t;
 }
 
-// the ONE predicate for "is this a usable
-// luna.phiVaultPath", non-blank and absolute (or '~'-prefixed; expandHome()
-// resolves '~' later). A previous round enforced this ONLY inside
-// loadProfile()'s validator (the --from-profile path); the interactive
-// askPath() call in askQuestions() below had no such check, so an operator
-// typing a relative path interactively reproduced the exact bug that round
-// fixed. A relative phi-roots entry never matches the guards' absolute-path
-// comparison (silently inert, the class) and path.join places
-// .salus relative to the installer's cwd. Factored out so the interactive
-// site and loadProfile() share one rule and can never drift apart again.
-// name the first byte in `v` that would corrupt phi-roots'
-// line-delimited storage, or null if none. mergePhiRoot() writes one path
-// per LINE, but the two things that later read phi-roots back disagree
-// about what a mid-line CR does to that: the PHI guards (graph-refresh.sh's
-// _under_any_list) use `while IFS= read -r root`, which splits ONLY on LF
-// and then strips a TRAILING \r off the line it read, so an embedded CR
-// survives inside one guard entry, corrupted but not split. mergePhiRoot()
-// itself, though, re-reads the file with split(/\r\n|\r|\n/) -- a bare CR
-// IS a separator there -- and writes every line back joined with \n, so the
-// very next declaration turns that one corrupted entry into two real
-// LF-separated lines, which the guards then do see as two bogus roots. An
-// embedded LF has no such ambiguity: both readers split on it immediately.
-// NUL is included for a different reason again (it terminates a C string in
-// consumers that read phi-roots via a NUL-terminated API) and because it is
-// never valid in a path on either platform regardless of this file format,
-// not a broader control-character sanitizer, just the two bytes that break
-// line-delimited storage (one now, one on the next merge) plus that one
-// universally-invalid sibling. Returns a readable name rather than the byte
-// itself so callers can build a message without echoing a raw control
-// character into the terminal.
-//
-// the REASON travels with the name, per byte, because the
-// three bytes above do not share one true clause. LF genuinely does split
-// phi-roots' line-delimited storage immediately -- that clause stays LF's
-// own. CR does NOT: per the mechanism above it corrupts the stored path now
-// and only splits it on the NEXT mergePhiRoot() run, so it earns its own
-// clause that says exactly that, not LF's "would split" claim. NUL starts
-// no new line at all, so its clause was already the odd one out. Collapsing
-// these back into one shared string is the over-claiming bug this ticket
-// exists to correct, so each reason lives here next to the byte that earns
-// it rather than at the call sites, where copies would drift.
-//
-// the CHECK ORDER below is LF, then CR, then NUL --
-// and that order is load-bearing, not incidental. A value can contain more
-// than one of these bytes (a path pasted with mixed line endings, say), and
-// whichever check runs first decides which {name, reason} the operator
-// sees for the WHOLE value. Testing CR before LF (the previous order) meant
-// any value containing both always reported CR's reason -- "corrupts the
-// stored path, and the next phi-roots merge splits it" -- even when that
-// same value's LF splits phi-roots' storage immediately, on this very
-// declaration, regardless of where the CR sits or whether it's even before
-// or after the LF. That under-claims the damage: the operator is told a
-// delayed-split story about a value that has already earned an
-// immediate-split one. LF-first fixes this because LF's claim ("would
-// split phi-roots' line-delimited storage") stays TRUE of the value
-// whenever an LF is present anywhere in it, no matter what else the value
-// also contains -- so checking LF first can never hand back a reason that
-// undersells the value's actual effect on the file. CR's own reason, by
-// contrast, is only accurate for a value that has a CR and NO LF (a
-// CR-only value is unaffected by this reordering and still gets CR's
-// delayed-split reason, correctly). NUL stays last either way: it starts
-// no new line at all, so its clause never competes with LF's or CR's.
 function phiVaultPathBadByte(v) {
   if (v.indexOf('\n') !== -1) return { name: 'a line feed (LF)', reason: "would split phi-roots' line-delimited storage into a bogus extra entry" };
   if (v.indexOf('\r') !== -1) return { name: 'a carriage return (CR)', reason: 'corrupts the stored path, and the next phi-roots merge splits it into a bogus extra entry' };
@@ -1633,46 +1141,16 @@ function isValidPhiVaultPathAnswer(v) {
   return typeof v === 'string' && v.trim() !== '' && phiVaultPathBadByte(v) === null && (v.charAt(0) === '~' || path.isAbsolute(v));
 }
 
-// ask the lane subset. Free-form CSV (not askEnum: the
-// answer is a SET, not one value), re-prompting on an invalid id the same way
-// askEnum re-emits its header. Empty accepts the default; 'none' selects
-// nothing.
-//
-// ALL_LANE_IDS is codex/hermes ONLY in v1. ollama
-// and copilot were dropped from V1_LANES entirely (they never appear in this
-// menu, and the wizard never probes them; see adopter-profile.js's own
-// comment on that table). The menu therefore reads exactly "codex | hermes |
-// none", default none, each option's LANE_HELP line framed as a cross-model
-// CR (code-review) lane, not an implementation lane. Selecting one AT THIS
-// PROMPT is itself the explicit consent --with-codex/--with-hermes provides
-// on the command line (see parseLaneList's own comment), passed through via
-// { allowOptIn: true } below. The --lanes CSV flag is a SEPARATE call site
-// (parseArgs) that never sets that option, so it still refuses codex/hermes
-// exactly as it did pre-2352. This menu is the only place that changed.
 async function askLanes(ask, defaultLanes) {
   const ids = adopterProfileLib.ALL_LANE_IDS;
   const opts = ids.join(',');
-  // numbered menu, same visual convention as askNumberedEnum
-  // (options 1..n, recommended default marked), extended for a multi-select:
-  // "none" and a comma-separated list of names both still work (unchanged
-  // CLI/hermetic-test surface); a comma-separated list of the printed numbers
-  // is accepted too (translated to names below, BEFORE parseLaneList. The
-  // CLI --lanes flag and adopter-profile.js's own tests keep validating
-  // names/'none' only, never bare digits).
   const menu = ids.map((id, i) => `  ${i + 1}) ${id}${defaultLanes.indexOf(id) !== -1 ? ' (recommended)' : ''} — ${adopterProfileLib.LANE_HELP[id]}`).join('\n');
   const prompt = `? lanes [${opts}|none] (default: ${defaultLanes.join(',') || 'none'})\n${menu}\n  (Enter accepts the recommended default; comma-separate multiple numbers)\n> `;
-  // disclose the CR-floor consequence AT this decision point,
-  // once, before the (possibly re-prompted) question, never inside the loop
-  // below, so a retry on invalid input doesn't repeat it.
   for (const line of adopterProfileLib.laneCrossModelDisclosureLines()) console.log(line);
   for (;;) {
     const ans = await ask(prompt);
     const t = (ans || '').trim();
     if (t === '') return defaultLanes.slice();
-    // require plain decimal digits before coercing
-    // bare Number(s) also accepts '1e0'/'1.0'/'0x1' as integer 1, silently
-    // selecting a lane from an undocumented numeric form. Same guard
-    // askNumberedEnum() already uses.
     const translated = t === 'none' ? t : t.split(',').map((tok) => {
       const s = tok.trim();
       const n = /^[0-9]+$/.test(s) ? Number(s) : NaN;
@@ -1680,29 +1158,10 @@ async function askLanes(ask, defaultLanes) {
     }).join(',');
     const parsed = adopterProfileLib.parseLaneList(translated, { allowOptIn: true });
     if (parsed.ok) return parsed.lanes;
-    // say WHY before re-prompting. parseLaneList already
-    // distinguishes "unknown lane" from "that one is opt-in, use --with-<id>";
-    // discarding that left a bare re-prompt that looks like the input was
-    // ignored rather than rejected. The reason goes to stderr so it can never
-    // be mistaken for one of the `? ...` question headers on stdout.
     console.error(`  ! ${parsed.error}`);
   }
 }
 
-// Cadence-registry rows this run can actually offer: PER-ROW filtering, not
-// whole-question vault gating (a 'requires:none' or 'requires:env:<KEY>' row
-// must be offerable on a vault-less machine). A 'requires:vault' row is offered
-// only when vaultMode!=='none'; a 'requires:env:<KEY>' row (e.g.
-// pull-cadence's GOOGLE_HEALTH_REFRESH_TOKEN) only when <KEY> is non-empty in
-// the primary checkout's .env FILE (readEnvVarFile, never process.env; a
-// connector's persisted config is a distinct question from a launching
-// shell's env, same distinction that helper's own header draws). Reusing
-// readEnvVarFile rather than a new .env parser keeps this the same single
-// source config get/set already read from. None of these is ever asked
-// otherwise, the answer stays genuinely undefined, the same round-8 "not
-// asked ≠ answered off" discipline every other section in this file follows.
-// An unrecognised `requires` string is still offered (the pre-existing
-// fall-through).
 function offeredCadenceRows(vaultMode, registry) {
   return (registry || CADENCE_REGISTRY).filter((r) => {
     if (r.requires === 'vault') return vaultMode !== 'none';
@@ -1713,31 +1172,8 @@ function offeredCadenceRows(vaultMode, registry) {
   });
 }
 
-// per-cadence multi-select, replacing the old binary luna-
-// cadence question at the same position. Same numbered-menu conventions as
-// askLanes() above: numbers or names, comma-separated, 'none' = explicit
-// none, Enter accepts `defaultIds` (the profile-preset-seeded set. See
-// PROFILE_PRESETS' own comment). Returns `{ <id>: 'armed'|'off' }` for every
-// OFFERED row (asked-and-declined records an honest 'off', never a fabricated
-// answer). A row filtered out by offeredCadenceRows() above is simply absent
-// from the returned object, exactly like a never-asked question elsewhere in
-// this file.
-//
-// a row flagged `vm_proof` (cadence-registry.json) is still
-// offered, but only pre-selected when the vm.mode route is a VM. The resolver
-// decides (vmProofRoute()), on the config as the wizard will leave it: `doc`
-// with the wizard's own vm answer applied, or the file itself when the answer
-// changes nothing (J1947 B1). Under vm.mode=none (rc 1) an EXPLICIT
-// selection arms it (the operator's ack, remembered in vmProofAcked so the
-// apply step lets it through); under a resolver error (rc 2) it is not
-// armable at all.
 const vmProofAcked = new Set();
 
-// The resolver's rc is the single source of truth: validateVm is only a first
-// filter, and a value JS accepts but the resolver rejects (a JSON float port,
-// an ssh target with a char Python counts as whitespace) is a config error.
-// With no doc (or an answer that changes nothing) it reads the config file
-// the wizard writes; otherwise a temp copy of doc with the answer applied.
 function vmProofRoute(doc, vmAnswer) {
   let cfg = lunaConfigLib.configPath();
   let tmp;
@@ -1752,7 +1188,6 @@ function vmProofRoute(doc, vmAnswer) {
     }
     const r = spawnSync(resolveBash(), [path.join(repoRoot(), 'scripts', 'lib', 'vm-mode.sh'), 'route'],
       { encoding: 'utf8', env: Object.assign({}, process.env, { HIMMEL_VM_MODE_CONFIG: cfg }) });
-    // fail closed: a spawn failure or any rc but 0/1 is a resolver error
     return { rc: r.status === 0 || r.status === 1 ? r.status : 2 };
   } catch (_e) {
     return { rc: 2 };
@@ -1809,13 +1244,6 @@ async function askCadences(ask, vaultMode, defaultIds, vmAnswer, doc, hideIds) {
   }
 }
 
-// where "VM proof first" steps run, the adopter's setting, read
-// by scripts/lib/vm-mode.sh. local = the local test VM (the default), remote =
-// a VM reached over ssh, none = no VM (a VM-proof step then needs an operator
-// ack + rollback point). `existing` ({mode, remote?} from ~/.himmel/config.json)
-// seeds the defaults so pressing Enter never downgrades a configured mode.
-// Remote fields re-ask until lunaConfigLib.validateVm(), the resolver's own
-// rules, accepts them.
 const VM_HELP = {
   local: 'the local test VM (ssh localhost:2222) — the default',
   remote: 'a VM you reach over ssh (asks for user@host, port, identity)',
@@ -1853,8 +1281,6 @@ const GRAPH_SENTENCES = { default: graphChoicesLib.NO_CHOICE_SENTENCE, none: gra
 const GRAPH_LETTER = /^[A-Z]$/;
 const GRAPH_DEFAULT_CAP = 5;
 
-// The roster's fixed line for an unreadable `accounts` answer, from its one
-// owner: rosterCheck refuses any letter on such a roster with exactly that line.
 const graphRosterLine = (accounts) => graphChoicesLib.rosterCheck({ primary: 'A' }, accounts)[0] || '';
 const graphRouteLetters = (c) => (c && c.primary && c.primary !== 'none' ? [c.primary] : []).concat(c && Array.isArray(c.fallbacks) ? c.fallbacks : []).filter((v) => GRAPH_LETTER.test(v));
 
@@ -1911,7 +1337,7 @@ async function askGraphChoices(ask, o) {
   }
   const corpora = [];
   for (;;) {
-    const t = String(await ask(`? Which of your own git repos should be graphed on this machine? Type a path for each, one per line. Enter for ${corpora.length || stored.length ? 'no more' : 'none'}. Notes vaults cannot be added.\n> `) || '').trim(); // step: graph
+    const t = String(await ask(`? Which of your own git repos should be graphed on this machine? Type a path for each, one per line. Enter for ${corpora.length || stored.length ? 'no more' : 'none'}. Notes vaults cannot be added.\n> `) || '').trim();
     if (t === '') break;
     if (t === 'clear' && corpora.length === 0 && (stored.length > 0 || ex.state === 'set' || ex.state === 'none')) return { choices: null, clear: true, armJob: false };
     const real = realpathOrSelf(path.resolve(expandHome(t)));
@@ -1936,7 +1362,7 @@ async function askGraphChoices(ask, o) {
   if (!Array.isArray(o.accounts)) { console.log(`  roster: ${graphRosterLine(o.accounts)}`); console.log(`  ${GRAPH_ACCOUNTS_HELP}`); }
   let primary;
   for (;;) {
-    const t = String(await ask(`? Who pays first? ${offered.join(' / ')} (Enter for ${storedPrimary || 'subscription'})\n> `) || '').trim(); // step: graph
+    const t = String(await ask(`? Who pays first? ${offered.join(' / ')} (Enter for ${storedPrimary || 'subscription'})\n> `) || '').trim();
     if (t === '') { primary = storedPrimary; break; }
     if (offered.indexOf(t) !== -1) { primary = t; break; }
     if (GRAPH_LETTER.test(t)) console.error(`  ! ${graphChoicesLib.rosterCheck({ primary: t }, o.accounts).join('; ')}`);
@@ -1949,7 +1375,7 @@ async function askGraphChoices(ask, o) {
     const storedFallbacks = (ex.state === 'set' ? ex.order.slice(1) : []).filter((v) => remaining.indexOf(v) !== -1);
     for (;;) {
       if (remaining.length === 0) break;
-      const t = String(await ask(`? If that one has no credit or budget left, try what next, in order? ${remaining.join(' / ')} (Enter for ${storedFallbacks.length ? storedFallbacks.join(',') : 'nothing'})\n> `) || '').trim(); // step: graph
+      const t = String(await ask(`? If that one has no credit or budget left, try what next, in order? ${remaining.join(' / ')} (Enter for ${storedFallbacks.length ? storedFallbacks.join(',') : 'nothing'})\n> `) || '').trim();
       if (t === '') { fallbacks = storedFallbacks; break; }
       if (t === 'none') { fallbacks = []; break; }
       const picked = t.split(',').map((s) => s.trim()).filter((s) => s !== '');
@@ -1970,7 +1396,7 @@ async function askGraphChoices(ask, o) {
   if (graphRouteLetters({ primary: primary, fallbacks: fallbacks }).length > 0) {
     const def = typeof ex.max_usd_per_pass === 'number' && ex.max_usd_per_pass >= 0.25 ? ex.max_usd_per_pass : GRAPH_DEFAULT_CAP;
     for (;;) {
-      const t = String(await ask(`? At most how many USD, estimated, per pass? (Enter for ${def.toFixed(2)})\n> `) || '').trim(); // step: graph
+      const t = String(await ask(`? At most how many USD, estimated, per pass? (Enter for ${def.toFixed(2)})\n> `) || '').trim();
       if (t === '') { cap = def; break; }
       const n = Number(t);
       if (Number.isFinite(n) && n >= 0.25) { cap = n; break; }
@@ -1980,7 +1406,7 @@ async function askGraphChoices(ask, o) {
 
   let armJob = false;
   if (!o.jobArmed()) {
-    armJob = (await askEnum(ask, '? Run this once a day from now on? yes/no (default no)\n> ', ['yes', 'no'], 'no')) === 'yes'; // step: graph
+    armJob = (await askEnum(ask, '? Run this once a day from now on? yes/no (default no)\n> ', ['yes', 'no'], 'no')) === 'yes';
   }
 
   const choices = { version: 1, corpora: corpora };
@@ -2040,79 +1466,47 @@ function applyGraphChoicesStep(graph, opts) {
   return { rc: 0 };
 }
 
-// Walk all questions interactively and return the answer object.
-// `laneOpts` = { lanes, withCodex, withHermes } from the CLI flags: a given
-// --lanes SKIPS the lanes question entirely (the operator already answered
-// it), while --with-codex/--with-hermes append to whatever the base selection
-// turns out to be. the interactive lanes menu now offers
-// codex/hermes too (askLanes() calls parseLaneList with { allowOptIn: true }).
-// Selecting one AT THE PROMPT is itself the explicit consent, same
-// principle as a --from-profile file naming them. The --lanes CSV flag stays
-// restricted (no allowOptIn). Naming codex/hermes there must still be
-// refused, so --lanes never becomes a second, quieter door around
-// --with-codex/--with-hermes. `devOverlay` is never a
-// question. It is set only by the --contribute CLI flag, threaded straight
-// into buildAnswers() below.
-// Every `await ask*(` call here ends in `// step: <id>`, the id of the
-// docs/guide/installer-journey.html step it belongs to (follow-ups reuse their
-// step's id); scripts/docs/test-site-guides.sh derives the guide's steps from
-// those markers, so a question added without one fails that suite.
 async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
   const ask = makeAsk(rl);
 
-  // 1. profile, replaces the old role question. Seeds the
-  // per-question defaults below; every question is still asked regardless of
-  // which preset is picked (see PROFILE_PRESETS' own comment).
-  // operator is the maintainer machine's own seed: offered only with --contribute
   const profileOpts = devOverlay ? ['starter', 'luna', 'operator', 'custom'] : ['starter', 'luna', 'custom'];
-  const profile = await askNumberedEnum(ask, 'profile', profileOpts, 'starter', PROFILE_HELP); // step: profile
+  const profile = await askNumberedEnum(ask, 'profile', profileOpts, 'starter', PROFILE_HELP);
   const preset = PROFILE_PRESETS[profile];
 
-  // 2. scope, universal now (the old adopter-only gate died with role).
   const scopeDefault = defaultScope || 'project';
-  const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP); // step: scope
+  const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP);
 
-  // 3. vault. T2 collects mode+path only (non-luna->luna conversion is O1,
-  //    deferred out of P1).
-  const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP); // step: vault
+  const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP);
   let vaultPath = '';
   if (vaultMode !== 'none') {
-    vaultPath = await askPath(ask, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna'); // step: vault
+    vaultPath = await askPath(ask, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
   }
 
-  // 4. handover. T2 collects only; the write is T4.5.
-  const handoverMode = await askNumberedEnum(ask, 'handover', ['inline', 'external'], preset.handoverMode, HANDOVER_HELP); // step: handover
+  const handoverMode = await askNumberedEnum(ask, 'handover', ['inline', 'external'], preset.handoverMode, HANDOVER_HELP);
   let handoverPath = '';
   let handoverRegister = '';
   if (handoverMode === 'external') {
     const hd = process.env.HANDOVER_DIR || '~/.claude/handover-state';
-    handoverPath = await askPath(ask, `? handover path (default: ${hd})\n> `, hd); // step: handover
-    // Ask-first: only when the registry has no entry for this repo yet.
+    handoverPath = await askPath(ask, `? handover path (default: ${hd})\n> `, hd);
     if (!handoverRegistered()) {
-      handoverRegister = await askNumberedEnum(ask, 'handover register', ['yes', 'no'], 'yes', HANDOVER_REGISTER_HELP); // step: handover
+      handoverRegister = await askNumberedEnum(ask, 'handover register', ['yes', 'no'], 'yes', HANDOVER_REGISTER_HELP);
     }
   }
 
-  // 5. pluginSet is not asked: 'lean' is the only supported set, so the answer
-  // stays in the schema (saved profiles still validate) without a question.
   const pluginSet = 'lean';
 
-  // 6/7 (asked for every install).
   const opts = laneOpts || {};
-  // 6. lanes. --lanes already answered it; otherwise prompt.
   const base = opts.lanes !== null && opts.lanes !== undefined
     ? opts.lanes
-    : await askLanes(ask, adopterProfileLib.DEFAULT_LANE_IDS); // step: lanes
+    : await askLanes(ask, adopterProfileLib.DEFAULT_LANE_IDS);
   const lanes = adopterProfileLib.applyOptIns(base, opts);
-  // 7. alwaysOn. Decides checklist-vs-pointer only. NOTHING is executed
-  //    either way (rescope: hardening is printed, never run).
-  const ao = await askNumberedEnum(ask, 'always-on machine (unattended/scheduled runs)', ['yes', 'no'], preset.alwaysOn, ALWAYS_ON_HELP); // step: always
+  const ao = await askNumberedEnum(ask, 'always-on machine (unattended/scheduled runs)', ['yes', 'no'], preset.alwaysOn, ALWAYS_ON_HELP);
   const alwaysOn = ao === 'yes';
 
   const station = graphChoicesLib.readStation();
   const graphifyPresent = Boolean(which('graphify'));
-  const graph = await askGraphChoices(ask, { // step: graph
+  const graph = await askGraphChoices(ask, {
     role: station.role,
     cause: station.cause,
     firstQuestion: graphCli(['first-question']),
@@ -2122,107 +1516,44 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
     graphifyPresent: graphifyPresent,
   });
 
-  // 8 (installer v1 fix, spec deviation): cadences is PER-ROW
-  // gated, not whole-question vault gated. offeredCadenceRows() above
-  // already filters each row by its own `requires` (vault vs env vs none), so
-  // the question itself must sit outside the vaultMode!=='none' gate too, or
-  // a vault=none machine could never reach a 'requires:none' row at all.
-  // Asked only when at least one row is actually offered. Zero offered rows
-  // = never asked, `cadences` stays genuinely undefined (round-8 discipline). `cadences` is a TOP-LEVEL answer
-  // (buildAnswers below), same pattern as luna/secretsWalk/bridge, not
-  // nested inside `luna`.
   let cadences;
   let disarmCadence = false;
   let vm;
   let existingDoc;
-  // starter offers only the doctor among the always-available rows; rows with a
-  // real requirement (vault, env) stay offered once it is met
   const hideCadenceIds = profile === 'starter'
     ? CADENCE_REGISTRY.filter((r) => r.requires === 'none' && r.id !== 'doctor').map((r) => r.id)
     : [];
   const offeredRows = offeredCadenceRows(vaultMode).filter((r) => hideCadenceIds.indexOf(r.id) === -1);
   if (offeredRows.length > 0) {
-    // the vm.mode question sits right before the cadences it
-    // gates, asked only when a vm_proof row is offered, so a flow with none
-    // keeps its question sequence.
     if (offeredRows.some((r) => r.vm_proof)) {
       try { existingDoc = lunaConfigLib.inspect().doc; } catch (_e) { existingDoc = undefined; }
-      vm = await askVm(ask, existingDoc && existingDoc.vm); // step: vm
+      vm = await askVm(ask, existingDoc && existingDoc.vm);
     }
-    cadences = await askCadences(ask, vaultMode, preset.cadenceIds, vm, existingDoc, hideCadenceIds); // step: cadences
-    // RETASK stage1-build-6d2e an earlier fix (extended to
-    // every declined UNIT, not just pipeline): declining a unit writes its
-    // disposition as 'off' but does NOT, by itself, disarm anything already
-    // armed on the machine (deliberate: disarming is machine-state
-    // mutation, and this design requires consent for that, same as bridge
-    // persistence below). Ask ONE consent question, covering every declined
-    // unit by name, ONLY when at least one was actually declined; a decline
-    // still gets an explicit still-manual line per unit (buildSummary), so
-    // the operator is never left assuming "off" already took effect. Per
-    // decision #5: ONE consent question for every declined
-    // unit, no per-unit disarm consent. Stays with cadences (moved out of
-    // the vault gate together) since a vault=none + declined doctor run
-    // can equally have an existing armed job to clean up.
+    cadences = await askCadences(ask, vaultMode, preset.cadenceIds, vm, existingDoc, hideCadenceIds);
     const declinedIds = Object.keys(cadences).filter((id) => cadences[id] === 'off');
     if (declinedIds.length > 0) {
-      // this is a CONSENT prompt for a machine-state mutation
-      // (same as installPersistence below), deliberately NOT
-      // askNumberedEnum(); it keeps its full explicit yes/no wording, no
-      // bare number-only accept.
-      const disarmAns = await askEnum(ask, `? disarm any existing cadence jobs now for: ${declinedIds.join(', ')} (each unit's own disarm subcommand; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no'); // step: cadences
+      const disarmAns = await askEnum(ask, `? disarm any existing cadence jobs now for: ${declinedIds.join(', ')} (each unit's own disarm subcommand; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
       disarmCadence = disarmAns === 'yes';
     }
   }
 
-  // 9-11: PHI declaration, secrets walk, telegram
-  // bridge. Still gated on vault!=none, same conditional-question shape as
-  // vault path/handover path above, and for the same reason: an operator who
-  // answered vault=none should not see a wall of unrelated prompts. This
-  // ALSO keeps test-wizard-questions.sh's fixed question-count stdin
-  // sequences (every vault=none case there) untouched. Do not remove this
-  // gate without updating that suite.
   let luna;
   let secretsWalk;
   let bridge;
   if (vaultMode !== 'none') {
     for (const line of adopterProfileLib.phiChecklistLines()) console.log(line);
-    // PHI declaration, deliberately NOT askNumberedEnum;
-    // a trust/consent declaration keeps its explicit yes/no wording.
-    const phiAns = await askEnum(ask, '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)\n> ', ['yes', 'no'], 'no'); // step: privacy
+    const phiAns = await askEnum(ask, '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)\n> ', ['yes', 'no'], 'no');
 
-    // a SEPARATE declaration. The vault being installed above
-    // may itself carry no PHI, but the operator can still keep an unrelated
-    // personal/medical vault elsewhere on the same machine that every local
-    // agent/cloud-backend guard must steer around. This is the wizard half of
-    // closing inertness class: the guards (graph-
-    // refresh.sh, refresh-graph-map.sh, graphify-fence.sh) already key off a
-    // `.salus` marker + ~/.config/claude-glm/phi-roots, but nothing in the
-    // installer ever created either, so every one of those guards has been
-    // silently inert on a freshly-adopted machine. Consent-grade, askEnum()
-    // literal-only, NOT askNumberedEnum: a bare digit must
-    // not silently answer this either. Optional: 'no' (the default) or a
-    // blank path leaves phiVaultPath genuinely absent. "not asked" and
-    // "asked but declined" both collapse to undefined here, and buildAnswers'
-    // JSON.stringify drops it, so a declined/never-reached answer never
-    // fabricates an empty path on disk (same discipline as phiDeclared next
-    // to it).
-    const phiVaultAns = await askEnum(ask, "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)\n> ", ['yes', 'no'], 'no'); // step: privacy
+    const phiVaultAns = await askEnum(ask, "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)\n> ", ['yes', 'no'], 'no');
     let phiVaultPath;
     let createSalusMarker;
     if (phiVaultAns === 'yes') {
       let p;
       for (;;) {
-        p = await askPath(ask, '? personal/medical vault path\n> ', ''); // step: privacy
+        p = await askPath(ask, '? personal/medical vault path\n> ', '');
         if (p.trim() === '' || isValidPhiVaultPathAnswer(p)) break;
-        // re-prompt with a reason rather than abort
-        // same retry-loop convention askLanes() already uses above (loop +
-        // console.error(' ! reason') + re-emit the same prompt header), not
-        // a new pattern. Blank still means "decline" (breaks the loop via
-        // the check above); only a non-blank, non-absolute (or line-storage-
-        // breaking) answer loops.
         const badByte = phiVaultPathBadByte(p);
         if (badByte) {
-          // Name the byte, never print `p`. It's the one that contains it.
           console.error(`  ! that path contains ${badByte.name}, which ${badByte.reason} — remove it and try again, or leave it blank to skip`);
         } else {
           console.error(`  ! '${p}' is not absolute (or '~'-prefixed) — a relative path can never match the PHI guards' absolute-path comparison; try again, or leave it blank to skip`);
@@ -2230,58 +1561,25 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
       }
       if (p.trim() !== '') {
         phiVaultPath = p;
-        // Offer, not an automatic write. Creating `.salus` mutates a file
-        // INSIDE the operator's own vault, so it gets its own explicit
-        // consent, same class as the disarm-cadence/bridge-persistence
-        // prompts above/below (consent wording, literal-only).
-        // The phi-roots refresh below is NOT gated on this. It lands in
-        // himmelctl's OWN config dir, not the vault, so recording the
-        // declaration there needs no separate consent (same posture as
-        // phiDeclared -> ~/.himmel/config.json just below).
-        const salusAns = await askEnum(ask, `? create the .salus marker at ${p} now (marks this vault PHI to every local guard that checks it; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no'); // step: privacy
+        const salusAns = await askEnum(ask, `? create the .salus marker at ${p} now (marks this vault PHI to every local guard that checks it; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
         createSalusMarker = salusAns === 'yes';
       }
     }
-    // luna.cadenceEnabled mirrors the pipeline row (legacy
-    // interplay: kept so an older reader/test that only ever knew this
-    // boolean (status-report.js, cadence-emit.js, every pre-2302 fixture)
-    // keeps validating/working on a freshly-written v2 profile). `cadences`
-    // is always defined here. vaultMode!=='none' means offeredCadenceRows()
-    // above always included at least one 'vault' row, so the question above
-    // was always asked on this path.
     luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared: phiAns === 'yes', disarmCadence: disarmCadence, phiVaultPath: phiVaultPath, createSalusMarker: createSalusMarker };
 
-    const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP); // step: bridge
+    const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
     if (bridgeAns === 'on') {
       const bd = defaultBridgeSectionAnswer();
-      const envPath = await askPath(ask, `? bridge .env path (default: ${bd.envPath})\n> `, bd.envPath); // step: bridge
-      const whisperCli = await askPath(ask, `? whisper CLI path (blank = autodetect) (default: ${bd.whisperCli || '(autodetect)'})\n> `, bd.whisperCli); // step: bridge
-      // whisperModel used to be free text with a
-      // default the operator had no way to evaluate ("what is the big one?",
-      // the exact complaint this ticket fixes). Numbered enum of the
-      // standard ggml models (preset.whisperModel, always defined,
-      // PROFILE_PRESETS above, seeds the marked default), 'custom' falls
-      // through to the original free-text ask for any other filename.
-      const whisperModelKey = await askNumberedEnum(ask, 'whisper model', Object.keys(WHISPER_MODEL_FILENAMES).concat(['custom']), whisperModelKeyFor(preset.whisperModel), WHISPER_MODEL_HELP); // step: bridge
+      const envPath = await askPath(ask, `? bridge .env path (default: ${bd.envPath})\n> `, bd.envPath);
+      const whisperCli = await askPath(ask, `? whisper CLI path (blank = autodetect) (default: ${bd.whisperCli || '(autodetect)'})\n> `, bd.whisperCli);
+      const whisperModelKey = await askNumberedEnum(ask, 'whisper model', Object.keys(WHISPER_MODEL_FILENAMES).concat(['custom']), whisperModelKeyFor(preset.whisperModel), WHISPER_MODEL_HELP);
       const whisperModel = whisperModelKey === 'custom'
-        ? await askPath(ask, `? whisper model filename (default: ${preset.whisperModel})\n> `, preset.whisperModel) // step: bridge
+        ? await askPath(ask, `? whisper model filename (default: ${preset.whisperModel})\n> `, preset.whisperModel)
         : WHISPER_MODEL_FILENAMES[whisperModelKey];
-      // RETASK stage1-build-6d2e, CR finding treated as more than a
-      // Suggestion: this is the CONSENT prompt for a machine-state
-      // mutation, so it must name the artifact THIS platform actually
-      // installs (adopterProfileLib.bridgePersistenceArtifact(), the one
-      // shared decision buildSummary's own --dry-run wording now reads
-      // too), never a hardcoded "systemd --user unit" that is simply
-      // false on Windows. On a platform with no installer at all,
-      // consent for an install that will never happen is not consent for
-      // anything real, skip the question entirely, default to no, and
-      // say so.
       const persistArtifact = adopterProfileLib.bridgePersistenceArtifact();
       let installPersistence = false;
       if (persistArtifact) {
-        // CONSENT prompt for a machine-state mutation
-        // deliberately NOT askNumberedEnum(); keeps explicit wording.
-        const persistAns = await askEnum(ask, `? install bridge persistence now (${persistArtifact}; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no'); // step: bridge
+        const persistAns = await askEnum(ask, `? install bridge persistence now (${persistArtifact}; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
         installPersistence = persistAns === 'yes';
       } else {
         console.log(`himmelctl: bridge persistence has no installer for platform '${process.platform}' — skipping the consent prompt; install/enable it manually (see docs/setup)`);
@@ -2291,26 +1589,13 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
       bridge = defaultBridgeSectionAnswer();
     }
   } else if (disarmCadence) {
-    // vault=none can still reach the disarm consent question above (a
-    // declined 'requires:none' row, e.g. doctor), record it in a partial
-    // `luna` carrying ONLY disarmCadence, never phiDeclared/cadenceEnabled
-    // (those were never asked on this path). lunaSectionSupplied() above is
-    // keyed on `phiDeclared` specifically for exactly this reason: this
-    // partial object must not be mistaken for a PHI answer that fabricates
-    // `luna.phi.declared = false` on disk. When disarmCadence is false there
-    // is nothing to record. `luna` stays undefined, identical in effect
-    // (`luna.disarmCadence` reads falsy either way).
     luna = { disarmCadence: disarmCadence };
   }
 
-  // Secrets (all profiles): the gate, then keep/set/skip per secret the picked
-  // features cover. Runs after the bridge answer so the scoping sees it.
-  secretsWalk = await askNumberedEnum(ask, 'walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only)', ['run', 'skip'], 'skip', SECRETS_WALK_HELP); // step: secrets
+  secretsWalk = await askNumberedEnum(ask, 'walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only)', ['run', 'skip'], 'skip', SECRETS_WALK_HELP);
 
-  // Commit rules (all profiles, last so vault-gated sections keep their order):
-  // tracker + ticket ID rules -> ~/.himmel/himmel.conf
-  const commitRules = await askCommitRules(ask); // step: commit
-  const behaviourConfig = await adopterProfileLib.askBehaviourConfig(ask, { // step: config
+  const commitRules = await askCommitRules(ask);
+  const behaviourConfig = await adopterProfileLib.askBehaviourConfig(ask, {
     handledKeys: ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN', ...(handoverMode === 'external' ? ['HANDOVER_DIR'] : [])],
   });
 
@@ -2326,11 +1611,8 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   return { answers: answers, graph: graph };
 }
 
-// All-default answers (no prompts) for --dry-run previews.
 function defaultAnswers(defaultScope, laneOpts, devOverlay) {
   const opts = laneOpts || {};
-  // The lane rows honor the flags even in an all-defaults preview, so
-  // `--dry-run --with-codex` actually previews the codex lane.
   const lanes = adopterProfileLib.applyOptIns(
     (opts.lanes !== null && opts.lanes !== undefined) ? opts.lanes : adopterProfileLib.DEFAULT_LANE_IDS,
     opts,
@@ -2338,22 +1620,10 @@ function defaultAnswers(defaultScope, laneOpts, devOverlay) {
   return buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
 }
 
-// ── T3: answer schema + cache ────────────────────────────────────────────────
-//
-// The interactive answers are cached so the same install can be replayed
-// non-interactively via --from-profile. The cache dir defaults to
-// ~/.claude/himmel/ but is overridable via HIMMELCTL_CACHE_DIR, same class of
-// seam as HIMMELCTL_INTERACTIVE, and genuinely useful for CI and hermetic tests.
-// (cacheDir() itself lives in lib/helpers.js, required above.)
-
 function cachePath() {
   return path.join(cacheDir(), 'install-profile.json');
 }
 
-// Persist the answer object as the on-disk profile. serialize()+newline so the
-// T4 stdout summary and the cache file stay byte-for-byte identical (a saved
-// cache round-trips through --from-profile unchanged). recursive mkdir so a
-// fresh HOME/cache dir just works.
 function writeCache(answers) {
   fs.mkdirSync(cacheDir(), { recursive: true });
   withProfileLock(cachePath(), () => {
@@ -2363,23 +1633,11 @@ function writeCache(answers) {
   });
 }
 
-// Hard-error exit for a profile that fails schema validation: clear stderr
-// naming the bad field, exit 2 (the same posture parseArgs takes for a bad
-// arg line: the operator handed us an explicit input and it is wrong).
 function profileError(p, msg) {
   console.error(`himmelctl: invalid profile ${p}: ${msg}`);
   process.exit(2);
 }
 
-// Load + validate a profile file for --from-profile. Returns the parsed object
-// AS-IS (no default-filling) so serialize() reproduces the file byte-stably.
-// CR r5: --from-profile is explicit UNATTENDED-execution consent, so the FULL
-// Draft-A schema is validated up front. A truncated/hand-edited/version-
-// skewed profile must fail loud (exit 2, naming the bad field) BEFORE any
-// side effect, never complete with silently reinterpreted answers (the old
-// role-only check let e.g. a bogus vault.mode fall back to --profile core
-// and a missing scope fall back to project). A missing/unreadable/non-JSON
-// file surfaces as a normal error (throw -> main()'s catch, exit 1).
 function loadProfile(p, persist = false) {
   const raw = fs.readFileSync(p, 'utf8');
   let obj;
@@ -2396,13 +1654,6 @@ function loadProfile(p, persist = false) {
       profileError(p, `field '${field}' must be one of ${allowed.join('|')} (got ${JSON.stringify(value)})`);
     }
   };
-  // schemaVersion 2 replaces `role` (adopter|contributor) with
-  // the orthogonal profile/devOverlay axes (see the T2 comment above
-  // askQuestions()). Absent schemaVersion means an implicit v1 (legacy)
-  // cache, validated against the OLD role-based shape below, then migrated
-  // in place once the rest of validation passes. Any other value (a typo, a
-  // future version this build doesn't know) fails loud rather than being
-  // silently reinterpreted as either shape.
   const isV2 = obj.schemaVersion === 2;
   if (obj.schemaVersion !== undefined && !isV2) {
     profileError(p, `field 'schemaVersion' must be 2 (or absent for a legacy v1 profile) (got ${JSON.stringify(obj.schemaVersion)})`);
@@ -2416,12 +1667,6 @@ function loadProfile(p, persist = false) {
     checkEnum('role', obj.role, ['adopter', 'contributor']);
   }
   checkEnum('scope', obj.scope, ['project', 'user']);
-  // 'full' was retired from the interactive wizard
-  // (applyPluginStep keeps it only as a legacy courtesy via
-  // offerRetiredPluginRemoval). A v2 profile is authored fresh under the
-  // post-2304 model, so 'full' there must fail loud rather than validate and
-  // silently no-op the plugin step. Legacy (pre-schemaVersion) profiles keep
-  // accepting 'full'. That's the migration path the courtesy exists for.
   checkEnum('pluginSet', obj.pluginSet, isV2 ? ['lean'] : ['lean', 'full']);
   if (!obj.vault || typeof obj.vault !== 'object' || Array.isArray(obj.vault)) {
     profileError(p, "field 'vault' must be an object");
@@ -2449,30 +1694,9 @@ function loadProfile(p, persist = false) {
       profileError(p, "field 'commitRules.ticketIdPattern' must be a non-blank single line");
     }
   }
-  // lanes/alwaysOn join the strictly-validated set for the same
-  // reason every other field is in it. --from-profile is unattended-execution
-  // consent, so a skewed field must fail loud BEFORE any side effect rather
-  // than be silently reinterpreted. Note the OPT-IN lanes ARE accepted here: a
-  // profile is an explicit, hand-reviewed artifact, so naming codex/hermes in
-  // it IS the consent that --with-codex/--with-hermes provides on the command
-  // line.
   if (!Array.isArray(obj.lanes)) {
     profileError(p, `field 'lanes' must be an array (got ${JSON.stringify(obj.lanes)})`);
   }
-  // backward compatibility: a lane this ticket made DORMANT
-  // (ollama, copilot) must NOT hard-fail an existing profile. Those two were
-  // the DEFAULT selection before this change, so every adopter who ran the
-  // wizard already has them in ~/.claude/himmel/install-profile.json, and
-  // docs/setup/profiles/operator.install-profile.json shipped them too.
-  // Erroring here would brick every one of those caches on the next
-  // `install --from-profile`, `gaps` or re-run: measured, the pre-2352
-  // operator profile died with `field 'lanes' contains unknown lane
-  // "copilot"`. They are dropped from the effective selection with a loud
-  // note instead. The wizard genuinely cannot act on them any more, and
-  // saying so is honest, whereas refusing to load is a regression for a
-  // profile that was valid when it was written. An id that was NEVER a lane
-  // still fails loud, exactly as before: this carve-out is keyed to the
-  // known dormant set, not to "anything unrecognised".
   if (obj.behaviourConfig !== undefined) {
     try { adopterProfileLib.validateBehaviourConfig(obj.behaviourConfig); } catch (e) { profileError(p, e.message); }
   }
@@ -2492,97 +1716,35 @@ function loadProfile(p, persist = false) {
       console.log(`himmelctl: profile names lane '${l}', which is dormant in v1 — dropped from this run. It is not installed or probed; opt in directly with ${env}=1 (scripts/lanes/lanes.json) if you still want it.`);
     }
   }
-  // Older caches carried lanes:[] only as a schema placeholder. A new
-  // profile marks the field meaningful so [] can safely mean explicit none;
-  // legacy profiles that name lanes explicitly remain unambiguous and valid.
   if (obj.lanesMeaningful !== undefined && obj.lanesMeaningful !== true) {
     profileError(p, `field 'lanesMeaningful' must be true when present (got ${JSON.stringify(obj.lanesMeaningful)}) — the only accepted spelling of "no lanes" is "lanes": [] with "lanesMeaningful": true ('--lanes none' is a CLI flag, not a profile value)`);
   }
-  // lanes is asked UNIVERSALLY now, so a v2 profile's lanes:[]
-  // must always carry lanesMeaningful=true. There is no role left to exempt.
-  // the OLD lanes question was
-  // adopter-only. buildAnswers gave a contributor lanes:[] and
-  // applyLaneProfileStep short-circuited non-adopter, so the
-  // legacy-placeholder refusal must still NOT fire for a legacy contributor
-  // cache (its [] is a harmless placeholder from a role that never answered
-  // it); gating the v1 branch on role==='adopter' keeps that exemption.
-  // CR (public #581): also gate BOTH checks on droppedDormantLanes.length===0
-  // -- an originally non-empty lanes list that the dormant-lane filter above
-  // emptied out is not "an explicit empty allowlist" the profile author
-  // never marked meaningful; it is a real selection that aged out. Without
-  // this guard, exactly the profile the carve-out above exists to
-  // save (all-dormant lanes, no lanesMeaningful field) still dies here with a
-  // different error message than the one fixed.
   if (isV2 && obj.lanes.length === 0 && obj.lanesMeaningful !== true && droppedDormantLanes.length === 0) {
     profileError(p, "v2 profile has lanes:[] without lanesMeaningful=true; the accepted spelling of an explicit empty allowlist is \"lanes\": [] with \"lanesMeaningful\": true ('--lanes none' is the CLI flag for this, not a profile value) — or re-run the installer and reconfirm lane selection");
   }
   if (!isV2 && obj.role === 'adopter' && obj.lanes.length === 0 && obj.lanesMeaningful !== true && droppedDormantLanes.length === 0) {
     profileError(p, "legacy profile has lanes:[] without lanesMeaningful=true; the accepted spelling of an explicit empty allowlist is \"lanes\": [] with \"lanesMeaningful\": true ('--lanes none' is the CLI flag for this, not a profile value) — or re-run the installer and reconfirm lane selection");
   }
-  // optional, like the luna/secretsWalk/bridge sections just
-  // below. A contributor cache (askQuestions() never asks alwaysOn for that
-  // role, so buildAnswers() now leaves the key genuinely absent) must keep
-  // validating rather than being exit-2'd over a field its role never
-  // answers. When present it is still closed/strict, same as every other
-  // field here.
   if (obj.alwaysOn !== undefined && typeof obj.alwaysOn !== 'boolean') {
     profileError(p, `field 'alwaysOn' must be a boolean when present (got ${JSON.stringify(obj.alwaysOn)})`);
   }
-  // luna/secretsWalk/bridge are OPTIONAL WHOLE SECTIONS
-  // (unlike every other field above). A pre-Task-8 cached profile carries
-  // none of them, and that must keep validating so this task never breaks
-  // an existing --from-profile fixture elsewhere in the suite. When a
-  // section IS present, it gets the same closed, loud-on-mismatch treatment
-  // as everything else here. A malformed new field must fail loud before
-  // any side effect, exactly like the rest of this validator.
   if (obj.luna !== undefined) {
     if (!obj.luna || typeof obj.luna !== 'object' || Array.isArray(obj.luna)) {
       profileError(p, "field 'luna' must be an object when present");
     }
-    // fix: cadenceEnabled/phiDeclared are each individually
-    // optional WITHIN the (already-optional) luna section. A vault=none
-    // interactive run can now reach the disarm-consent question (a declined
-    // 'requires:none' cadence row) without vault/PHI ever being asked, producing
-    // a partial `luna = { disarmCadence }` with neither field. Same
-    // optional-when-present treatment disarmCadence itself already has just
-    // below.
     if (obj.luna.cadenceEnabled !== undefined && typeof obj.luna.cadenceEnabled !== 'boolean') {
       profileError(p, `field 'luna.cadenceEnabled' must be a boolean (got ${JSON.stringify(obj.luna.cadenceEnabled)})`);
     }
     if (obj.luna.phiDeclared !== undefined && typeof obj.luna.phiDeclared !== 'boolean') {
       profileError(p, `field 'luna.phiDeclared' must be a boolean (got ${JSON.stringify(obj.luna.phiDeclared)})`);
     }
-    // disarmCadence is itself
-    // optional WITHIN the (already-optional) luna section. A profile saved
-    // before this field existed still validates; absent means "not
-    // answered", handled the same as an explicit decline downstream.
     if (obj.luna.disarmCadence !== undefined && typeof obj.luna.disarmCadence !== 'boolean') {
       profileError(p, `field 'luna.disarmCadence' must be a boolean (got ${JSON.stringify(obj.luna.disarmCadence)})`);
     }
-    // phiVaultPath/createSalusMarker are each individually
-    // optional WITHIN the (already-optional) luna section, same treatment as
-    // cadenceEnabled/phiDeclared/disarmCadence just above. Absent means
-    // "never declared" (or declared with no marker consent), never coerced.
     if (obj.luna.phiVaultPath !== undefined) {
       if (typeof obj.luna.phiVaultPath !== 'string') {
         profileError(p, `field 'luna.phiVaultPath' must be a string (got ${JSON.stringify(obj.luna.phiVaultPath)})`);
       }
-      // a blank/whitespace-only or RELATIVE value was
-      // silently accepted. path.join(phiVaultAbs, '.salus') on a relative
-      // path resolves against the installer's cwd (marker lands somewhere
-      // arbitrary), and a relative entry in phi-roots never matches the
-      // guards' absolute-path comparison, so the guard goes silently inert
-      // (the class this ticket exists to fix structurally).
-      // Require non-blank + absolute (or '~'-prefixed; expandHome() resolves
-      // it later). isValidPhiVaultPathAnswer() is the SAME predicate the
-      // interactive askPath() site above now enforces, so the two paths can
-      // never drift apart again.
-      // CR/LF/NUL are rejected too (phiVaultPathBadByte
-      // inside isValidPhiVaultPathAnswer()). A profile is arbitrary JSON, so
-      // "who would type a newline into a path" doesn't apply; profiles are
-      // generated and copied between machines. Give that case its own
-      // message (JSON.stringify below already escapes the byte as text, so
-      // this never echoes a raw control character into the terminal).
       const v = obj.luna.phiVaultPath;
       if (!isValidPhiVaultPathAnswer(v)) {
         const badByte = phiVaultPathBadByte(v);
@@ -2594,12 +1756,6 @@ function loadProfile(p, persist = false) {
     if (obj.luna.createSalusMarker !== undefined && typeof obj.luna.createSalusMarker !== 'boolean') {
       profileError(p, `field 'luna.createSalusMarker' must be a boolean (got ${JSON.stringify(obj.luna.createSalusMarker)})`);
     }
-    // createSalusMarker:true with no phiVaultPath is a
-    // marker request that can never be applied (applyLunaSectionsStep only
-    // reaches the marker block when luna.phiVaultPath is truthy). Reject it
-    // loudly here rather than silently accepting a request that will
-    // silently no-op. createSalusMarker:false with no path is fine. That's
-    // just "not asked", the ordinary case.
     if (obj.luna.createSalusMarker === true && !obj.luna.phiVaultPath) {
       profileError(p, "field 'luna.createSalusMarker' is true but 'luna.phiVaultPath' is absent — a marker request needs a declared vault path to create it at");
     }
@@ -2607,7 +1763,6 @@ function loadProfile(p, persist = false) {
   if (obj.secretsWalk !== undefined) {
     checkEnum('secretsWalk', obj.secretsWalk, ['run', 'skip']);
   }
-  // `secrets` is status-only: a name to set|kept|skipped|card, never a value.
   if (obj.secrets !== undefined) {
     if (!obj.secrets || typeof obj.secrets !== 'object' || Array.isArray(obj.secrets)) {
       profileError(p, "field 'secrets' must be an object of secret name to status");
@@ -2621,10 +1776,6 @@ function loadProfile(p, persist = false) {
       }
     }
   }
-  // `channel` picks the release channel scripts/himmel-update.sh
-  // follows, optional (absent means "unset", today's plain git-pull
-  // behavior, unchanged); when present it is closed/strict like every other
-  // field here.
   if (obj.channel !== undefined) {
     checkEnum('channel', obj.channel, ['stable', 'pre']);
   }
@@ -2635,12 +1786,6 @@ function loadProfile(p, persist = false) {
     if (typeof obj.bridge.enabled !== 'boolean') {
       profileError(p, `field 'bridge.enabled' must be a boolean (got ${JSON.stringify(obj.bridge.enabled)})`);
     }
-    // envPath/whisperCli/whisperModel/installPersistence are the
-    // bridge's OWN config, meaningless (and previously required anyway) when
-    // bridge.enabled is false. Absent is now accepted (treated as empty) in
-    // that case; present-but-wrong still fails loud, same as every other
-    // conditionally-required field in this validator (vault.path,
-    // handover.path just above).
     if (obj.bridge.enabled) {
       if (typeof obj.bridge.envPath !== 'string') {
         profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
@@ -2669,37 +1814,16 @@ function loadProfile(p, persist = false) {
       }
     }
   }
-  // `cadences` is an OPTIONAL WHOLE SECTION, same pattern as
-  // luna/secretsWalk/bridge just above. Absent means never asked (a
-  // older cache, or a vault=none flow that never unlocks the
-  // question). When present, ids must be known CADENCE_REGISTRY ids and
-  // values strictly 'armed'|'off'. A malformed/stale id must fail loud
-  // before any side effect, exactly like every other field here.
   const droppedRetired = [];
   if (obj.cadences !== undefined) {
     if (!obj.cadences || typeof obj.cadences !== 'object' || Array.isArray(obj.cadences)) {
       profileError(p, "field 'cadences' must be an object when present");
     }
-    // the wizard never writes `{}` (an
-    // unasked question leaves the whole section absent, per the comment
-    // above). An empty object here can only be hand-authored, and
-    // resolveCadenceDispositions() treats ANY present `cadences` section as
-    // authoritative, silently suppressing a legacy `luna.cadenceEnabled`
-    // answer with no cadence actually named. Fail loud rather than let that
-    // silent-suppression class through --from-profile.
-    // the wizard never writes `{}` (an
-    // unasked question leaves the whole section absent, per the comment
-    // above). An empty object here can only be hand-authored, and
-    // resolveCadenceDispositions() treats ANY present `cadences` section as
-    // authoritative, silently suppressing a legacy `luna.cadenceEnabled`
-    // answer with no cadence actually named. Fail loud rather than let that
-    // silent-suppression class through --from-profile.
     if (Object.keys(obj.cadences).length === 0) {
       profileError(p, "field 'cadences' must not be an empty object — omit the section entirely when no cadence was asked");
     }
     const knownIds = CADENCE_REGISTRY.map((r) => r.id);
     for (const id of Object.keys(obj.cadences)) {
-      // Rows the wizard used to save before these cadences were removed.
       if (RETIRED_CADENCE_IDS.indexOf(id) !== -1) {
         console.error(`himmelctl: profile ${p}: dropping retired cadence '${id}' (no longer shipped)`);
         droppedRetired.push(id);
@@ -2713,42 +1837,17 @@ function loadProfile(p, persist = false) {
         profileError(p, `field 'cadences.${id}' must be 'armed' or 'off' (got ${JSON.stringify(obj.cadences[id])})`);
       }
     }
-    // cross-field validation. A
-    // `requires:'vault'` cadence (pipeline/qmd/graphmap) armed while
-    // vault.mode='none' validates the two fields independently above, then
-    // breaks/no-ops at arm time, the validates-then-breaks class this
-    // wizard forbids everywhere else. Fail loud here instead, naming both
-    // the cadence and the unmet requirement.
     for (const row of CADENCE_REGISTRY) {
       if (row.requires === 'vault' && obj.cadences[row.id] === 'armed' && obj.vault.mode === 'none') {
         profileError(p, `field 'cadences.${row.id}' is 'armed' but requires a vault (vault.mode is 'none')`);
       }
     }
-    // Only retired ids were named: drop the section so a legacy
-    // `luna.cadenceEnabled` answer still applies.
     if (Object.keys(obj.cadences).length === 0) delete obj.cadences;
   }
-  // `vm` is an OPTIONAL whole section (absent = never asked, the
-  // resolver then reads ~/.himmel/config.json). When present it gets the
-  // resolver's own rules (lunaConfigLib.validateVm). A bad one fails loud.
   if (obj.vm !== undefined) {
     const vmErrors = lunaConfigLib.validateVm(obj.vm);
     if (vmErrors.length > 0) profileError(p, `field 'vm' is invalid: ${vmErrors.join('; ')}`);
   }
-  // migrate a validated legacy v1 (role-based) profile to the
-  // v2 profile/devOverlay shape IN MEMORY. Every downstream reader
-  // (deriveCommand, runPlan, buildSummary, ...) speaks profile/devOverlay
-  // only now. role='contributor' -> devOverlay=true (the dev overlay is
-  // layered on top, same effective behavior as before this ticket for a
-  // contributor cache); role='adopter' -> devOverlay=false. Neither role
-  // named a profile preset, so both migrate to 'custom' (no seeding, matches
-  // what an old cache's answers already reflect). schemaVersion is stamped
-  // 2 here too: a caller that RE-WRITES a migrated object verbatim (e.g.
-  // cmdScopeSet's `writeCache(Object.assign({}, cachedAnswers, {scope}))`)
-  // must produce a file that reloads as v2. Without this, the re-written
-  // cache carried neither `role` (deleted above) nor `schemaVersion` (never
-  // set), so the NEXT load fell through to the v1 branch and hard-errored on
-  // a missing `role` it could never have had.
   if (!isV2) {
     obj.schemaVersion = 2;
     obj.profile = 'custom';
@@ -2759,50 +1858,30 @@ function loadProfile(p, persist = false) {
   return obj;
 }
 
-// Remove the retired cadence ids from the saved profile file, so the drop
-// notice prints once. Rewrites the file's own parsed JSON (not the migrated
-// in-memory object) through a temp file + rename; a failed write only warns,
-// the in-memory drop already applies. A file that changed since it was read is
-// left alone, so a concurrent save is never overwritten (the notice repeats).
-// The compare and the rename run under the profile lock every other profile
-// writer takes (lib/profile-lock.js), so no save can land between them.
 function dropRetiredFromProfileFile(p, raw, ids) {
   const tmp = `${p}.${process.pid}.tmp`;
   try {
     withProfileLock(p, () => {
-      // Same policy as saveProfile: a symlink an operator placed at this path is
-      // not silently replaced by a regular file.
       if (fs.lstatSync(p).isSymbolicLink()) throw new Error('the profile is a symlink');
       const orig = JSON.parse(raw);
       for (const id of ids) delete orig.cadences[id];
       if (Object.keys(orig.cadences).length === 0) delete orig.cadences;
       const mode = fs.statSync(p).mode & 0o777;
       fs.writeFileSync(tmp, serialize(orig) + '\n', { mode, flag: 'wx' });
-      fs.chmodSync(tmp, mode); // the process umask masks the mode given at create
+      fs.chmodSync(tmp, mode);
       if (fs.readFileSync(p, 'utf8') !== raw) throw new Error('the profile changed while it was read');
       fs.renameSync(tmp, p);
     });
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (_e) { /* no tmp left */ }
+    try { fs.unlinkSync(tmp); } catch (_e) { }
     console.error(`himmelctl: profile ${p}: could not drop the retired cadence from the file (${e.message}); the notice will repeat`);
   }
 }
 
-// ── save-your-profile: offer to persist the answered profile
-// as a NAMED, reusable file `--from-profile` can replay on another machine,
-// at the end of a SUCCESSFUL, non-dry-run install/ensure. Landing dir mirrors
-// cacheDir()'s own seam (lib/helpers.js) and the WHISPER_DIR pattern
-// (whisperDirPath() above): an env override for tests, else a real ~/.himmel
-// subdir. The `.install-profile.json` suffix is load-bearing. A CI glob in
-// docs/setup/profiles/README.md matches on it.
 function profilesDir() {
   return process.env.HIMMELCTL_PROFILES_DIR || path.join(os.homedir(), '.himmel', 'profiles');
 }
 
-// The name becomes a filename verbatim (`<name>.install-profile.json`), a
-// trust boundary, not a UX nicety. Reject anything that could escape
-// profilesDir(): a path separator, a `..` segment, an absolute path,
-// empty/whitespace, or a leading dot.
 function isValidProfileName(name) {
   if (typeof name !== 'string') return false;
   const trimmed = name.trim();
@@ -2814,11 +1893,6 @@ function isValidProfileName(name) {
   return true;
 }
 
-// A free-text prompt that behaves like askConfirmSafe (own header comment
-// above, ~line 2043) across the same three stdin shapes, except it resolves
-// '' (not 'n') both on a blank Enter AND on EOF. For a name/overwrite
-// prompt, "no answer" and "declined" are the same outcome, so a single empty
-// string covers both without a caller having to special-case EOF.
 function askLineSafe(prompt) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
@@ -2834,21 +1908,7 @@ function askLineSafe(prompt) {
   });
 }
 
-// Offer to save `answers` as a named profile. Called only when the caller has
-// already decided the run was a SUCCESS worth offering to save (cmdInstall:
-// runPlan returned 0 and !args.dryRun; cmdEnsure: converge completed). This
-// function itself makes no exit-code decision and never throws: a declined
-// save (empty name, EOF, a declined overwrite) or a failed write WARNS and
-// returns, never changing the caller's result. serialize(answers)+'\n' is the
-// exact byte sequence writeCache() writes, so a saved profile round-trips
-// through --from-profile identically to the cache.
 async function offerSaveProfile(answers) {
-  // cleanup: do NOT pre-trim here. isValidProfileName below
-  // does its own trim check (trimmed !== name rejects leading/trailing
-  // whitespace) and is a trust-boundary validator other callers (e.g.
-  // `gaps --preset`) also rely on; pre-trimming at this one call site made
-  // that half of the check permanently dead here without making it safe to
-  // remove from the validator, which every callsite must stay honest about.
   const name = await askLineSafe(
     'himmelctl: save this install profile for reuse elsewhere? Enter a name to save (or press Enter to skip): ',
   );
@@ -2867,10 +1927,6 @@ async function offerSaveProfile(answers) {
     return;
   }
 
-  // Existence check first, purely to decide whether the "overwrite?" prompt
-  // is needed. A create still needs no prompt, an existing name still gates
-  // on confirmation. The actual write below never opens `dest` directly, so
-  // nothing here is a trust boundary by itself.
   let destExists = true;
   try {
     fs.lstatSync(dest);
@@ -2888,11 +1944,6 @@ async function offerSaveProfile(answers) {
       console.log('himmelctl: not overwriting; profile not saved.');
       return;
     }
-    // Symlink refusal: this is no longer the security boundary (renameSync
-    // below replaces the destination NAME atomically and cannot be made to
-    // follow a symlink, so it can't be redirected through one). It stays as
-    // a deliberate POLICY choice. We don't silently replace a symlink an
-    // operator placed at this path with a regular file; refuse and say so.
     try {
       if (fs.lstatSync(dest).isSymbolicLink()) {
         console.warn(`himmelctl: ${dest} is a symlink — refusing to write through it; profile not saved.`);
@@ -2904,17 +1955,6 @@ async function offerSaveProfile(answers) {
     }
   }
 
-  // Write via temp-file + rename, in the SAME directory as `dest` (rename is
-  // only atomic within one filesystem). The temp is created exclusively
-  // ('wx', fails rather than clobbering if it somehow already exists) and
-  // written with writeFileSync, which writes the whole buffer or throws,
-  // no short-write hole from an ignored writeSync() return value. `dest`
-  // itself is untouched until the renameSync, so a failure at any point up
-  // to and including the write leaves a previously-saved profile intact.
-  // renameSync then replaces the destination NAME atomically without
-  // following a symlink, so there is no window between a check and a write
-  // for something to swap the path underneath. The symlink-swap race the
-  // old lstat-then-open('w') shape had is closed, not just narrowed.
   const tmpDest = path.join(dir, `.${name}.install-profile.json.${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
   let tmpCreated = false;
   const recorded = provBefore(dest, { scope: 'user', cls: 'keep' });
@@ -2922,7 +1962,7 @@ async function offerSaveProfile(answers) {
     fs.writeFileSync(tmpDest, bytes, { flag: 'wx' });
     tmpCreated = true;
     fs.renameSync(tmpDest, dest);
-    tmpCreated = false; // renamed away, nothing left at tmpDest to clean up
+    tmpCreated = false;
     recorded();
     console.log(`himmelctl: saved profile to ${dest}`);
   } catch (e) {
@@ -2932,45 +1972,11 @@ async function offerSaveProfile(answers) {
       try {
         fs.unlinkSync(tmpDest);
       } catch (_e) {
-        // best-effort cleanup only; nothing more to do if this fails too.
       }
     }
   }
 }
 
-// ── T4/T5a/T4.5: derivation, vault profile, handover/pluginSet, shell-out ────
-//
-// ONE execution engine now. Every install derives
-//   bash scripts/adopt.sh --profile <core|all> --scope <project|user>
-//     [--luna-target <path>]
-// (profile from the T5a vault mapping below; adopt.sh is bash-native and
-// bash is a hard-gate tool). The old role fork that instead derived
-// setup.sh for a 'contributor' role is GONE. devOverlay is
-// orthogonal now: when set (via --contribute), deriveOverlayCommand() below
-// derives setup.sh as an ADDITIONAL step layered on top of the
-// adopt.sh run above, never a replacement for it. setup.sh remains the
-// idempotent contributor-dev mutation primitive; only WHEN it runs changed.
-// --dry-run prints the plan (+ T4.5 side effects) and exits 0 WITHOUT
-// executing. Otherwise ONE confirm (`Proceed? [Y/n]`), then the T4.5
-// handover-write, the verbatim shell-out (stdio inherit, rc propagated), and
-// (on success) the dev overlay (if any) then the T4.5 plugin-enable step.
-
-// T5a (locked Q4): map a vault mode to an adopt.sh profile.
-//   none             → core
-//   default-template → all (adopt.sh itself scaffolds the vault from
-//                      templates/luna-second-brain. The wizard must NOT call
-//                      luna-upgrade-all.sh or wire-luna-vault.sh here).
-//   existing         → handled BEFORE this is reached (see the runPlan gate
-//                       below), T5b, STAMPED-only (see isStampedLunaVault).
-// (profileForVault() itself lives in lib/helpers.js, required above.)
-
-// T5b: is <vaultPath> a STAMPED luna-second-brain vault? Reuses the EXACT
-// signal scripts/luna-upgrade-all.sh's classify_vault() treats as
-// "luna-family", <vault>/.vault-template.json whose `template` field is
-// "luna-second-brain", rather than inventing a second heuristic. A pure fs
-// read (never a shell-out), so the UNSTAMPED refusal path in runPlan stays
-// truly zero-shell-outs. Any read/parse failure (missing file, bad JSON,
-// vault dir absent) resolves to "not stamped". Refuse, don't guess.
 function isStampedLunaVault(vaultPath) {
   const stampFile = path.join(vaultPath, '.vault-template.json');
   let raw;
@@ -2987,11 +1993,6 @@ function isStampedLunaVault(vaultPath) {
   }
 }
 
-// T5b: the settings.json wire-luna-vault.sh should target, mirroring
-// adopt.sh's wire_luna_vault_path() exactly: project scope -> this process's
-// cwd (adopt.sh's own --target default is $PWD, so this is byte-for-byte the
-// same resolution), user scope -> ~/.claude/settings.json. Honors $HOME first
-// (tests fake it, same convention as expandHome), else os.homedir().
 function settingsPathForScope(scope) {
   if (scope === 'user') return path.join(process.env.HOME || os.homedir(), '.claude', 'settings.json');
   return path.join(process.cwd(), '.claude', 'settings.json');
@@ -3050,12 +2051,7 @@ function warnTrackedSettingsModified(scope, writerIds) {
   }
 }
 
-// Fail before the install/wire/plugin steps when their target settings file
-// cannot be written. Existing files are checked directly; for a not-yet-created
-// file, check the nearest existing parent that would need to create it.
 function settingsTargetsWritable(answers) {
-  // pluginSet=full's extra user-scope target is gone along with
-  // its enable step. Nothing writes there anymore, so nothing preflights it.
   const targets = [settingsPathForScope(answers.scope)];
   for (const target of targets.filter((p, i, all) => all.indexOf(p) === i)) {
     let probe = target;
@@ -3077,13 +2073,6 @@ function settingsTargetsWritable(answers) {
   return true;
 }
 
-// T5b STAMPED plan (locked O1): wire env.LUNA_VAULT_PATH into the
-// scope-appropriate settings.json, THEN run luna-upgrade-all.sh apply against
-// the vault. Backup is built into apply itself (its own BACKUP\t<path> line,
-// surfaced verbatim by runSpawn's inherited stdio below. Restore stays one
-// command away). The unstamped-override flag is never derived here: apply is
-// only ever reached once isStampedLunaVault has already confirmed the
-// luna-family stamp.
 function deriveExistingVaultPlan(answers) {
   const scriptsDir = path.join(repoRoot(), 'scripts');
   const vaultPath = expandHome(answers.vault.path);
@@ -3094,11 +2083,6 @@ function deriveExistingVaultPlan(answers) {
   };
 }
 
-
-// Derive { argv } for the answer object. argv[0] is the launcher, the rest
-// are its args, sized for spawnSync. ONE engine, always
-// adopt.sh, regardless of profile/devOverlay (see deriveOverlayCommand()
-// below for the dev-overlay's ADDITIONAL command).
 function deriveCommand(answers) {
   const scriptsDir = path.join(repoRoot(), 'scripts');
   const argv = [resolveBash(), path.join(scriptsDir, 'adopt.sh')];
@@ -3106,51 +2090,29 @@ function deriveCommand(answers) {
   argv.push('--profile', profile, '--scope', answers.scope || 'project');
   if (profile === 'all' && answers.vault && answers.vault.path) {
     argv.push('--luna-target', expandHome(answers.vault.path));
-    // adopt.sh's do_luna only runs here (a vault is actually
-    // being scaffolded), thread handover.mode through so its own
-    // wire_handover_dir_luna gate agrees with the JS-side no-op T4.5
-    // (applyHandoverStep) already applies for handover.mode=inline.
     argv.push('--handover-mode', (answers.handover && answers.handover.mode) || 'inline');
   }
   return { argv };
 }
 
-// Derive { argv } for the dev-overlay's own command: the same
-// setup.sh primitive the OLD contributor role exclusively derived,
-// now layered on TOP of deriveCommand()'s adopt.sh run instead of replacing
-// it. Only reached when answers.devOverlay is true (the --contribute flag).
 function deriveOverlayCommand() {
   const scriptsDir = path.join(repoRoot(), 'scripts');
   return { argv: [resolveBash(), path.join(scriptsDir, 'setup.sh')] };
 }
 
-// The dev-overlay primitive's filename, shared by
-// contributeCheckoutOk() (the existence check) and its own error message
-// below, so the two never name different files.
 function contributeOverlayFilename() {
   return 'setup.sh';
 }
 
-// is the resolved repo root an actual himmel checkout the dev
-// overlay can run setup.sh against? A pure fs read, the same
-// primitive deriveOverlayCommand() would target, rather than a second
-// heuristic (e.g. the old .himmel-dev marker sniff, which detectRole() used
-// to gate the whole role question on; --contribute is explicit consent, so
-// the check here is only "does the primitive this flag invokes exist").
 function contributeCheckoutOk() {
   const scriptsDir = path.join(repoRoot(), 'scripts');
   return fs.existsSync(path.join(scriptsDir, contributeOverlayFilename()));
 }
 
-// the project-scope target himmelctl hands adopt.sh. adopt.sh's
-// own `--target` default is $PWD, so this is that same resolution, and the
-// same one settingsPathForScope('project') mirrors.
 function projectTargetDir() {
   return path.resolve(process.cwd());
 }
 
-// realpath, falling back to the resolved path when the entry cannot be
-// stat'ed (a not-yet-created dir, a permission gap), never throws.
 function realpathOrSelf(p) {
   try {
     return fs.realpathSync(p);
@@ -3159,10 +2121,6 @@ function realpathOrSelf(p) {
   }
 }
 
-// git's COMMON dir for `dir`, the one identity a checkout shares with every
-// worktree linked to it. Absolute, realpath'd; null when `dir` is not a git
-// work tree, or when git is absent/stubbed and prints nothing (a hermetic
-// suite's `git` stub). Never throws.
 function gitCommonDir(dir) {
   const r = spawnSync('git', ['-C', dir, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' });
   if (r.error || r.status !== 0) return null;
@@ -3171,22 +2129,6 @@ function gitCommonDir(dir) {
   return realpathOrSelf(path.resolve(dir, out));
 }
 
-// is the project-scope target this himmel clone, or a worktree of
-// it? The identity marker is the clone THIS himmelctl runs from (repoRoot(),
-// honoring HIMMELCTL_REPO_ROOT), not a content heuristic: an adopter repo that
-// merely VENDORS himmel's portable core carries copies of scripts/hooks/* and
-// scripts/guardrails/lib.sh and must NOT be caught, while the one tree whose
-// .claude/settings.json is literally the source this installer generates the
-// hook block from is, by construction, exactly this one.
-//
-// Three tests, cheapest first. The path tests cover the clone itself and any
-// directory beneath it, which is where himmel keeps its own worktrees
-// (.claude/worktrees/). The git-common-dir test covers a worktree created
-// ELSEWHERE (`git worktree add ../sibling`): it is not under repoRoot() but its
-// .claude/settings.json is the very same tracked file.
-// It is the LAST test and requires BOTH sides to resolve: a stubbed or absent
-// git yields null for both, and two nulls must never compare equal into a false
-// refusal.
 function projectTargetIsHimmelCheckout() {
   const target = realpathOrSelf(projectTargetDir());
   const clone = realpathOrSelf(repoRoot());
@@ -3197,16 +2139,6 @@ function projectTargetIsHimmelCheckout() {
   return Boolean(targetGit) && Boolean(cloneGit) && targetGit === cloneGit;
 }
 
-// An install recorded before the own-checkout refusal may carry scope=project
-// with himmel's OWN checkout as target. cmdInstall now refuses that state, but
-// the old record lingers and status/ensure would probe himmel's tracked
-// .claude/settings.json (never carries enabledPlugins/statusLine) -> false red.
-// Read-time only; the profile file is untouched.
-// status (read-only): scope stays project so the project-scope items are still
-// checked against the checkout; only the three settings-key items are read from
-// user scope (probes.setLegacyUserSettings).
-// ensure (writes, readOnly=false): resolved wholly as user scope in memory.
-// Project scope would let it install into himmel's tracked settings file.
 function resolveLegacyProjectScope(answers, readOnly) {
   if (answers.scope === 'project' && projectTargetIsHimmelCheckout()) {
     if (readOnly) probesLib.setLegacyUserSettings(true);
@@ -3218,35 +2150,20 @@ function displayCommand(cmd) {
   return cmd.argv.map(shellQuote).join(' ');
 }
 
-// uninstall §5.5 (locked): the one footer line pointing at the uninstall
-// entry point. Printed after ANY successful non-dry-run install completion
-// (the main adopt.sh/setup.sh path AND the T5b existing-vault path), never
-// after a declined confirm or a failed shell-out (both return before this
-// is reached).
-//
-// the path is this running bin.js, absolute and quoted. The
-// operator pastes the line from whatever project the install summary was
-// printed for, where a clone-relative `scripts/himmelctl/bin.js` is not found.
 function printUninstallFooter() {
   const bundleDir = standaloneBundleLib.bundleDir();
   let bundleOk = false;
   try {
     const meta = JSON.parse(fs.readFileSync(path.join(bundleDir, 'bundle.json'), 'utf8'));
     bundleOk = meta && meta.marker === standaloneBundleLib.BUNDLE_MARKER;
-  } catch (_e) { /* no bundle, or not ours */ }
+  } catch (_e) { }
   if (bundleOk) {
     console.log(`To uninstall later: ${nodeScriptCmd(path.join(himmelRoot(), 'scripts', 'himmelctl', 'bin.js'))} uninstall (if you delete ${primaryCheckoutRoot(repoRoot())} first, the fallback still works: ${nodeScriptCmd(path.join(bundleDir, 'standalone.js'))} uninstall)`);
-    // ^ nodeScriptCmd already prefixes "node " and quotes the path when needed.
   } else {
     console.log(`To uninstall later: ${nodeScriptCmd(path.join(himmelRoot(), 'scripts', 'himmelctl', 'bin.js'))} uninstall`);
   }
 }
 
-// Spawn the derived command VERBATIM (stdio inherit) and propagate its exit
-// code. A launch failure (e.g. the launcher missing) warns and returns 1
-// rather than throwing. `opts.env`, when given, replaces the child's
-// environment (callers pass `{ ...process.env, ... }` to extend rather than
-// replace it), used by cmdUninstall's confirmed WET spawn only.
 function runSpawn(cmd, opts = {}) {
   const spawnOpts = { stdio: 'inherit' };
   if (opts.env) spawnOpts.env = opts.env;
@@ -3258,12 +2175,6 @@ function runSpawn(cmd, opts = {}) {
   return typeof r.status === 'number' ? r.status : 1;
 }
 
-// T4.5 handover.mode=external (locked O3). HANDOVER_DIR is a config-class key
-// (scripts/lib/load-dotenv.sh _himmel_key_class), so it is upserted into the
-// tracked config file ~/.himmel/himmel.conf. mkdir -p's the target first: the
-// handover-dir readers are fail-closed on a not-yet-existing dir, and a
-// freshly-chosen external state-repo path legitimately doesn't exist yet. Only
-// the wizard's own ONE confirmable summary line prints.
 function writeHandoverDir(p) {
   const target = path.resolve(expandHome(p));
   try {
@@ -3291,14 +2202,10 @@ function writeHandoverDir(p) {
   return true;
 }
 
-// registry registration goes through register-state.sh, the single writer of
-// registry.json shared with the /handover skill.
 function registerStateScript() {
   return path.join(repoRoot(), 'scripts', 'handover', 'register-state.sh');
 }
 
-// true when the registry already has an entry for this repo (or the script is
-// absent, in which case there is nothing to offer).
 function handoverRegistered() {
   const script = registerStateScript();
   if (!fs.existsSync(script)) return true;
@@ -3319,13 +2226,6 @@ function registerHandoverState(p) {
   return true;
 }
 
-// Load the documented full-plugin-enable table from data, rather than keeping
-// a second inline copy that can drift. the wizard no longer
-// offers pluginSet=full (its enable step is gone: applyPluginStep() is now
-// unconditionally a no-op), but this table's plugin NAMES are still the
-// canonical vocabulary the `config set hooks.plugin.<name>` toggle validates
-// against (hookPluginNames() below). That command is independent of the
-// wizard's pluginSet question, so this loader stays.
 let fullPluginEnableCache = null;
 function fullPluginEnable() {
   if (fullPluginEnableCache !== null) return fullPluginEnableCache;
@@ -3336,20 +2236,6 @@ function fullPluginEnable() {
   return fullPluginEnableCache;
 }
 
-// A confirm that behaves safely across the three ways runPlan reaches it:
-//   - a real interactive TTY: waits for a real answer; a blank Enter (an
-//     explicit 'line' with no text) resolves ''. The caller applies its own
-//     default (most prompts are [Y/n], proceed; uninstall is [y/N], decline).
-//   - the tail of an interactive session whose stdin already ran out (e.g.
-//     the T2 question engine hit EOF mid-flow under a forced
-//     HIMMELCTL_INTERACTIVE=1): the stream 'close's with NO 'line' for this
-//     question. That is not the same signal as an explicit blank-Enter, so
-//     it resolves 'n' (decline) rather than silently treating a dropped
-//     session as consent to run an installer. A caller may pass its own EOF
-//     value to distinguish stdin running out from a human typing n.
-//   - a fresh stdin with a real "y"/"n" line queued (the T4 hermetic tests
-//     that exercise the confirm via --from-profile + a piped answer): the
-//     first 'line' event resolves normally.
 function askConfirmSafe(prompt, eofValue = 'n') {
   return new Promise((resolve) => {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
@@ -3365,13 +2251,6 @@ function askConfirmSafe(prompt, eofValue = 'n') {
   });
 }
 
-// T4.5 helper: --dry-run DRY-line preview for handover.mode=external. Shared
-// by the main adopter/contributor dry-run preview and the T5b existing-vault
-// dry-run preview (FIX 5) so both branches honor the answer identically
-// instead of only the main path previewing it. this used to also
-// preview pluginSet=full's enable commands. That whole step (and 'full'
-// itself) is gone, so the name stays (still shared with the caller's other
-// dry-run bookkeeping) but there is nothing left to preview for plugins.
 function previewHandoverAndPlugins(answers) {
   if (answers.handover && answers.handover.mode === 'external') {
     console.log(`DRY: HANDOVER_DIR -> ${path.resolve(expandHome(answers.handover.path))} (would write to ${behaviourConfigLib.confPath()})`);
@@ -3379,52 +2258,6 @@ function previewHandoverAndPlugins(answers) {
   }
 }
 
-// ── luna cadence / secrets walk / bridge ───
-//
-// Shared plumbing for the three new adopter-wizard sections (design §3.4,
-// A9/A10/A14/A15/A17). Config persistence goes through lib/luna-config.js
-// (a CLOSED schema: every field written below already exists in its
-// SCHEMA/defaultConfig()); cadence emission goes through lib/cadence-emit.js
-// (a pure config->CLI-flag mapping: it never talks to schtasks/cron
-// itself); the three previously-unreachable bridge-only probes
-// (cmd:whisper_ready, cmd:python_interpreter, distinct-tokens) are dispatched
-// via probes.js's runProbe() with a SYNTHESIZED descriptor. No
-// scripts/install/manifest.json item names them (that table belongs to a
-// sibling task), and A17 puts them inside the OPTIONAL bridge section
-// specifically so a cadence-only install never warns about voice tooling.
-// Positioned like applyPluginStep: these steps run AFTER the core install
-// succeeds and are non-fatal (WARN + continue). They never gate adopt.sh.
-
-// Reconstruct { dir, base, file } for an arbitrary configured bridge.envPath
-// (which may be `~`-prefixed or any absolute path, NOT necessarily the
-// manifest's default relative-to-$HOME location) so probes.js's
-// resolveConfigFile(), which joins ctx.targetPath + a probe's relative
-// `envFile`/`envFileA` field for any non-'.env' value, reconstructs the
-// EXACT configured path regardless of where it lives.
-//
-// RETASK stage1-build-6d2e [codex-4] ROOT CAUSE: resolveConfigFile()
-// special-cases the LITERAL string '.env' to mean "ctx.repoRoot's own .env",
-// ignoring ctx.targetPath entirely. The bridge env file is conventionally
-// ALSO named `.env`, so handing its bare basename ('.env') as the `envFile`/
-// `envFileA` value collided with that special case and silently resolved to
-// the wrong file (repoRoot/.env) regardless of ctx.targetPath. In
-// distinct-tokens this made A and B the SAME file (a vacuous always-pass);
-// in cmd:telegram_getme it silently probed the wrong .env entirely. `file`
-// below is prefixed with `./` (any non-'.env' string bypasses the special
-// case) so `path.join(ctx.targetPath, file)` still reconstructs the exact
-// configured path, fixed ONCE here rather than at each of the two call
-// sites, since both derive from the same bare-basename mistake.
-//
-// `(bridge && bridge.envPath) || ''` skipped straight
-// to the EMPTY string when the profile legitimately omits the optional
-// bridge section. `path.dirname('')` is `.`, so the probe silently looked
-// in the CWD instead of the documented default and read 'unconfigured' even
-// when a real bridge .env sat where it belongs. An absent/empty
-// bridge.envPath must skip the middle tier, not resolve to a technically-
-// valid-but-wrong path, same shape as onboard.ts's `??` vs `${VAR:-}` fix
-// this round. Falls back to lunaConfigLib.defaultConfig()'s own
-// bridge.envPath (the SAME source defaultBridgeSectionAnswer() above uses)
-// rather than a second copy of that literal.
 function bridgeEnvProbeCtx(bridge) {
   const configured = (bridge && bridge.envPath) || lunaConfigLib.defaultConfig().bridge.envPath;
   const configuredPath = expandHome(configured);
@@ -3433,55 +2266,15 @@ function bridgeEnvProbeCtx(bridge) {
   return { dir: path.dirname(envPath), base: base, file: `./${base}` };
 }
 
-// Precedence idiom (brief-mandated, applied throughout this section, stated
-// once here): process-env override wins, else the operator's configured
-// value, else probes.js's own hardcoded default, achieved by simply NOT
-// setting the env key when neither an override nor a configured value
-// exists, since probeWhisperReady/etc. already fall back to their own
-// hardcoded default when the env key is absent.
 function envOverrideOrConfigured(envKey, configuredValue) {
   if (process.env[envKey]) return process.env[envKey];
   return configuredValue || undefined;
 }
 
-// probes.js's
-// probeWhisperReady() reads WHISPER_CLI/WHISPER_MODEL as COMPLETE PATHS once
-// set (`env.WHISPER_CLI || configuredCli || ...`, `env.WHISPER_MODEL ||
-// configuredModel || ...`), but the two config fields have DIFFERENT
-// shapes: `bridge.whisper.cli` is stored as a full path already (matches
-// probeWhisperReady's own `configuredCli`, used as-is), while
-// `bridge.whisper.model` is stored as a BARE FILENAME (the schema default
-// is literally `ggml-small.bin`). probeWhisperReady's own `configuredModel`
-// joins it with the whisper dir before comparing
-// (`path.join(dir, whisperConfig.model)`). Handing the bare filename
-// straight through as WHISPER_MODEL skipped that join, so a correctly-
-// configured model got checked against the process CWD instead of
-// ~/.himmel/whisper and read absent, which then blocked bridge persistence
-// entirely via the round-1 [codex-2] readiness gate. `cli` has no such bug
-// (verified: both this file and probes.js already treat it as a full path,
-// never joined). Only `model` needs the join, and it needs it applied
-// BEFORE the value is handed over as an env override, since WHISPER_MODEL
-// itself carries no "join with dir" semantics on the reading side.
-// ONE shared helper, both call sites (runBridgeReadinessProbes below AND
-// probeOneSecret's cmd:whisper_ready branch), the same class of bug as the
-// `.env` bare-basename mistake fixed once in bridgeEnvProbeCtx() rather than
-// per call site.
 function whisperDirPath() {
   const home = process.env.HOME || os.homedir();
   return process.env.WHISPER_DIR || path.join(home, '.himmel', 'whisper');
 }
-// both of this function's
-// current callers already guard with `answers.bridge || {}` before calling
-// in, so `bridge` is never actually undefined on the live path today, but
-// this was the one place in the bridge-optional family that didn't defend
-// itself the way bridgeEnvProbeCtx() above already does (`bridge &&
-// bridge.envPath`), so a future caller that forgets that guard (or a
-// currently-unguarded new call site) would crash exactly the way this one
-// used to. Same precedence either way, just skipping the middle tier when
-// there is no bridge section at all: WHISPER_* env override, else the
-// configured value when a bridge section exists, else probes.js's own
-// hardcoded default (achieved, as envOverrideOrConfigured's own comment
-// says, by simply not setting the env key).
 function resolveWhisperEnvOverrides(bridge) {
   const configuredModelFull = (bridge && bridge.whisperModel) ? path.join(whisperDirPath(), bridge.whisperModel) : undefined;
   return {
@@ -3490,8 +2283,6 @@ function resolveWhisperEnvOverrides(bridge) {
   };
 }
 
-// A17: the three bridge-only readiness probes. Never throws. Each call is
-// independently wrapped so one probe's failure can't hide the others'.
 function runBridgeReadinessProbes(bridge) {
   const safe = (label, item, ctx) => {
     try {
@@ -3512,13 +2303,6 @@ function runBridgeReadinessProbes(bridge) {
     { probe: { type: 'cmd:python_interpreter' } },
     { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: baseEnv });
 
-  // RETASK stage1-build-6d2e [codex-4]: A11's intent is comparing the
-  // BRIDGE bot token against the repo-root HIMMEL_JIRA_NUDGE relay token,
-  // two DIFFERENT files. When bridge.envPath itself resolves to the SAME
-  // file as repoRoot/.env (a misconfiguration, or a bridge pointed at the
-  // repo's own .env), there is only ONE file to read. The comparison is
-  // meaningless, not "fine", so it must never read green. Checked BEFORE
-  // calling the probe (never even dispatched in that case).
   const envInfo = bridgeEnvProbeCtx(bridge);
   const jiraNudgeEnvPath = path.join(repoRoot(), '.env');
   const bridgeEnvPath = path.join(envInfo.dir, envInfo.base);
@@ -3541,37 +2325,10 @@ function runBridgeReadinessProbes(bridge) {
   return { whisperReady, pythonInterpreter, distinctTokens };
 }
 
-// POSIX keeps case, same convention probes.js's own normalizeForPhiMatch uses;
-// kept local (a private compare, not exported cross-module for one call site).
 function normalizePathForCompare(p) {
   return path.resolve(p);
 }
 
-// A14/A15: dispatch ONE secrets-manifest entry's probe, cmd:telegram_getme
-// (via the bridge's own configured .env), cmd:whisper_ready (same env
-// precedence as runBridgeReadinessProbes above), and luna-sources (via each
-// entry's own `sources` field, the fetch-health.py source id(s) that
-// credential unlocks, e.g. BITBUCKET_API_TOKEN -> ['bitbucket'];
-// see secrets-manifest.json).
-// RETASK stage1-build-6d2e: a skipped/never-configured source and a
-// configured-but-broken one are DIFFERENT facts and must read differently.
-// 'unconfigured' is reserved for the former (A15's skippable case); the
-// latter surfaces the probe's OWN failure reason (auth-or-cookie-expired /
-// blocked-or-rate-limited / transport-fail), never flattened to
-// 'unconfigured'. Never a crash. Any probe error this file's own code
-// throws (not fetch-health.py's, which probeLunaSources already catches and
-// reports as 'degraded') is caught, never aborting the walk (A15/A17: a
-// failing source blocks nothing else).
-//
-// a THROWN exception used to be
-// folded into 'unconfigured' too, but 'unconfigured' means "the adopter
-// has not set this up", and telling someone their probe threw an exception
-// by saying "go configure this" (when it may already BE configured: we
-// never got far enough to check) is exactly the conflation this ticket
-// already ruled against for the ok/skipped-vs-failed distinction elsewhere.
-// A thrown exception gets its OWN status ('error'), naming the failure, so
-// buildSummary can render it as "we don't know, investigate", never as an
-// instruction to configure something that might already be configured.
 function probeOneSecret(entry, bridge) {
   try {
     if (entry.probe === 'cmd:telegram_getme') {
@@ -3585,9 +2342,6 @@ function probeOneSecret(entry, bridge) {
       return { status: 'unconfigured', detail: r.detail };
     }
     if (entry.probe === 'cmd:whisper_ready') {
-      //  same shared helper as runBridgeReadinessProbes
-      // model is a bare filename and must be joined with the whisper dir
-      // before it can stand in for WHISPER_MODEL (a complete-path env var).
       const whisperEnv = Object.assign({}, process.env, resolveWhisperEnvOverrides(bridge));
       const r = probesLib.runProbe(
         { probe: { type: 'cmd:whisper_ready' } },
@@ -3597,18 +2351,6 @@ function probeOneSecret(entry, bridge) {
       if (r.actual === 'degraded') return { status: 'degraded', detail: r.detail };
       return { status: 'unconfigured', detail: r.detail };
     }
-    // RETASK stage1-build-6d2e: 'luna-sources' entries are actively probed
-    // too, via each entry's own `sources` field (the manifest ids that
-    // credential unlocks. See secrets-manifest.json). Reuses
-    // probesLib.runProbe's existing 'luna-sources' aggregator (the SAME
-    // fetch-health.py `--probe <source>` invocation manifest.json's own
-    // luna-sources item drives) rather than re-implementing the spawn.
-    // That aggregator already tells "adopter never configured this"
-    // (actual:'absent', A15's skippable-unconfigured case) apart from
-    // "configured but the probe itself failed" (actual:'degraded', whose
-    // detail already carries fetch-health.py's own reason,
-    // auth-or-cookie-expired / blocked-or-rate-limited / transport-fail,
-    // rather than a flat 'unconfigured' the brief explicitly forbids here).
     if (entry.probe === 'luna-sources' && Array.isArray(entry.sources) && entry.sources.length > 0) {
       const r = probesLib.runProbe(
         { probe: { type: 'luna-sources', script: 'scripts/luna/fetch-health.py', sources: entry.sources } },
@@ -3616,8 +2358,6 @@ function probeOneSecret(entry, bridge) {
       );
       if (r.actual === 'present') return { status: 'configured', detail: r.detail };
       if (r.actual === 'absent') return { status: 'unconfigured', detail: r.detail };
-      // 'degraded', configured (or partially configured) but the probe
-      // itself flagged a real problem; r.detail already names it.
       return { status: 'degraded', detail: r.detail };
     }
   } catch (e) {
@@ -3632,9 +2372,6 @@ function gitCheckIgnore(file) {
   return spawnSync('git', ['check-ignore', '-q', file], { cwd: path.dirname(file) }).status === 0;
 }
 
-// Walk the secrets the picked features cover: show where each one stands, offer
-// keep/set/skip, take a masked value, write it with the secret store. Returns
-// { NAME: set|kept|skipped|card } (status only), or null when refused.
 async function collectSecrets(ask, answers) {
   if (inClaudeSession()) {
     console.error('himmelctl: secrets step refused: running inside Claude Code, where a typed secret would pass through the model session; run himmelctl from a plain terminal');
@@ -3683,13 +2420,6 @@ async function collectSecrets(ask, answers) {
   return statuses;
 }
 
-// split SECRETS_MANIFEST.secrets into what this recorded
-// profile's selections actually cover vs. what a never-selected feature
-// scopes out, shared by the --dry-run preview and the real walk so the two
-// can never disagree on the count. `answers` drives
-// adopterProfileLib.resolveActiveFeatures(); see that function's own header
-// for its never-asked/fail-open contract (a fail-open `null` scopes nothing
-// out here either: every secret stays in `scoped`).
 function scopeSecretsByFeature(answers) {
   const configNames = new Set(require(path.join(__dirname, 'lib', SECRETS_MANIFEST.configKeys)).keys.filter(r => r.class === 'config' && !r.envOnly).map(r => r.name));
   const secrets = SECRETS_MANIFEST.secrets.filter(entry => !configNames.has(entry.name));
@@ -3705,36 +2435,17 @@ function scopeSecretsByFeature(answers) {
   return { scoped, skipped };
 }
 
-// One honest line naming how many secrets were scoped out and why, shared
-// wording for the --dry-run preview and the real walk.
 function scopedOutLine(skipped) {
   if (skipped.length === 0) return null;
   const features = Array.from(new Set(skipped.map((s) => s.feature))).sort();
   return `  (scoped out ${skipped.length} secret(s) for feature(s) not selected in this profile: ${features.join(', ')} — skip these unless you opt in later)`;
 }
 
-// Print the per-secret instruction card (obtain + storage, A15: the wizard
-// NEVER harvests the credential itself) then immediately probe it. Returns
-// the per-secret result rows buildSummary folds into skipped/manual.
-// walks only the secrets whose feature the recorded selections
-// (vault/cadences/bridge/lanes) actually cover. An unselected feature's
-// secrets are skipped, with one honest line naming how many and why.
 function runSecretsWalk(bridge, answers) {
   const results = [];
   const { scoped, skipped } = scopeSecretsByFeature(answers);
   const line = scopedOutLine(skipped);
   if (line) console.log(line);
-  // paired credentials (BITBUCKET_API_TOKEN/
-  // BITBUCKET_EMAIL) both declare the SAME
-  // luna-sources `sources` id, so probing each independently fired the same
-  // EXTERNAL health probe (fetch-health.py --probe <source>) twice per walk
-  // for zero new information, wasteful against a quota-limited service
-  // (firecrawl). Memoized per source id, scoped to this ONE walk only (not a
-  // persistent cache, cleared every call). The second credential naming an
-  // already-probed source reuses that result. Verdicts/wording are
-  // unaffected: every entry still gets its own printed line and its own row
-  // in `results`, including the paired-credential wording that names the
-  // sibling (that's buildSummary's job, driven by `results`, untouched here).
   const lunaSourceCache = new Map();
   for (const entry of scoped) {
     console.log(`  ${entry.name} [${entry.required}]`);
@@ -3756,28 +2467,6 @@ function runSecretsWalk(bridge, answers) {
   return results;
 }
 
-// --dry-run preview for the three sections, mirrors previewHandoverAndPlugins
-// (immediate `DRY:` lines; no mutation, no spawn). Wrapped in its own
-// try/catch (the "reporting must never gate" convention, bin.js:1322-1362):
-// lunaConfigLib.load() can throw on a malformed on-disk config, and that must
-// never abort a --dry-run preview.
-// RETASK stage1-build-6d2e [codex-1]: `answers.luna`/`answers.bridge` are
-// OPTIONAL WHOLE SECTIONS on --from-profile (loadProfile() validates them
-// only when present, for backward compat with a pre-Task-8 cache). "Optional
-// on read" has to mean "untouched on write" too. A legacy profile has
-// NEITHER key, and treating `undefined` as `false` would silently disarm a
-// working cadence/PHI declaration/bridge on every replay. Both helpers below
-// are shared by the dry-run preview and the real apply step so the two can
-// never drift on what "supplied" means.
-// fix: keyed on `phiDeclared` specifically (not mere presence of
-// `luna`). The cadences question now moves off the vault gate, so a
-// vault=none run that still asks cadences (a 'requires:none' row) can build a
-// partial `luna = { disarmCadence }` with NO phiDeclared field (PHI was never
-// asked). Checking bare `luna !== undefined` there would wrongly read as
-// "PHI supplied" and write a fabricated `luna.phi.declared = false` to disk.
-// Every existing profile that supplies `luna` for real (interactive
-// vault!=='none', or a --from-profile cache) always carries `phiDeclared` as
-// a boolean alongside it, so this is a no-op change for every other caller.
 function lunaSectionSupplied(answers) {
   return Boolean(answers.luna) && typeof answers.luna.phiDeclared === 'boolean';
 }
@@ -3785,34 +2474,12 @@ function bridgeSectionSupplied(answers) {
   return answers.bridge !== undefined && answers.bridge !== null;
 }
 
-// resolveCadenceDispositions itself lives in adopter-profile.js
-// (adopterProfileLib), not here. buildSummary needs the SAME resolution
-// logic and lives in that module, so it's the one shared place both this
-// file and buildSummary read from (never drift). See its own comment there.
-
-// per-unit arm-argv builder. pipeline keeps cadence-emit.js's
-// existing persisted config->flag mapping (~/.himmel/config.json's
-// luna.cadence.*, untouched by this ticket, see luna-config.js SCHEMA).
-// qmd/graphmap have NO persisted per-adopter schedule surface
-// (explicitly NOT IN SCOPE for). Arm them with the script's own
-// all-default invocation: verified in-tree against each script's own
-// usage()/cmd_arm() that every flag is genuinely optional with a sane
-// script-side default (qmd-cadence.sh: --time/--hourly/--ship-to all
-// optional; graphmap-cadence.sh: --luna-time/--himmel-time/--vault all
-// optional). None of these registry units needed a guessed schedule, so
-// none is preview-only. graphmap-cadence.sh accepts the same --vault flag
-// pipeline does; qmd takes none.
 function cadenceArmFlags(id, { doc, vaultPath }) {
   if (id === 'pipeline') return cadenceEmitLib.buildArmFlags({ cadence: doc.luna.cadence, vaultPath: vaultPath });
   if (id === 'graphmap') return vaultPath ? ['--vault', vaultPath] : [];
   return [];
 }
 
-// set `doc.vm` from a wizard/profile vm answer ({mode, remote?}),
-// returning whether it changed anything. "Changed" compares the resolver's
-// view (mode; for remote, ssh/port/identity with their defaults), so an
-// answer equal to what is already configured (or `local` over an absent vm)
-// is a no-op. Keys the user added under vm are kept.
 function applyVmAnswer(doc, vm) {
   const mode = vm.mode || 'local';
   const eff = (v) => {
@@ -3826,7 +2493,6 @@ function applyVmAnswer(doc, vm) {
   doc.vm = Object.assign({}, doc.vm, { mode: mode });
   if (mode === 'remote') {
     doc.vm.remote = Object.assign({}, doc.vm.remote, { ssh: String(vm.remote.ssh).trim() });
-    // An omitted port/identity means the resolver default, never the previous target's.
     if (vm.remote.port !== undefined) doc.vm.remote.port = Number(vm.remote.port);
     else delete doc.vm.remote.port;
     if (vm.remote.identity !== undefined) doc.vm.remote.identity = vm.remote.identity;
@@ -3835,12 +2501,6 @@ function applyVmAnswer(doc, vm) {
   return true;
 }
 
-// armed `vm_proof` rows this run must NOT arm, { <id>: message }.
-// The route is the resolver's, on the saved config (apply: no doc) or on `doc`
-// with the vm answer applied (dry run). A row the operator explicitly selected
-// under vm.mode=none in the wizard (vmProofAcked) is their ack and passes;
-// everything else non-interactive (--from-profile) is refused under none, and
-// a resolver error refuses every row, acked or not, never armed.
 function vmProofRefusals(dispositions, doc, vmAnswer) {
   const refused = {};
   const armed = CADENCE_REGISTRY.filter((r) => r.vm_proof && dispositions[r.id] === 'armed');
@@ -3861,29 +2521,14 @@ function cadenceScriptPath(id) {
   return path.join(repoRoot(), row.script);
 }
 
-// the ONE WARN wording for "~/.himmel/config.json could not
-// be read", shared by applyLunaSectionsStep and previewLunaSections so the
-// two can never drift on how this refusal is named. A malformed config is a
-// FATAL, section-wide refusal on the apply side (see applyLunaSectionsStep's
-// own early return below); the preview must report the identical refusal
-// rather than manufacturing a default document to plan cadence/secrets/
-// bridge actions against.
 function lunaConfigLoadFailureWarning(e) {
   return `himmelctl: WARN: could not read ~/.himmel/config.json (${e.message}) — luna cadence/secrets/bridge sections skipped`;
 }
 
-// the ONE wording for keys in ~/.himmel/config.json that
-// himmelctl does not manage, a warning, never a failure.
 function lunaConfigUnknownKeysWarning(unknown) {
   return `himmelctl: WARN: ~/.himmel/config.json carries key(s) himmelctl does not manage: ${unknown.join(', ')} — kept untouched`;
 }
 
-// one line per field a pre-schema config gained. `filled` is what
-// luna-config.js added from the defaults; a value the wizard then set from this
-// run's own answer says so instead of claiming the default.
-// `supplied` is the set of dotted paths the wizard wrote. Whether it answered
-// is tracked, not inferred from the value (an answer equal to the default is
-// still an answer).
 function lunaConfigMigrationLines(filled, doc, supplied) {
   return filled.map(({ path: p, value }) => {
     const now = p.split('.').reduce((o, k) => (o === undefined || o === null ? undefined : o[k]), doc);
@@ -3892,50 +2537,13 @@ function lunaConfigMigrationLines(filled, doc, supplied) {
   });
 }
 
-// phi-roots location, mirroring graph-refresh.sh:75/refresh-
-// graph-map.sh's own $HOME/.config/claude-glm. CLAUDE_GLM_CONFIG_DIR
-// overrides (graph-refresh.sh honors it; refresh-graph-map.sh hardcodes
-// $HOME instead, a PRE-EXISTING quirk of that consumer, not something this
-// ticket touches). $HOME first, then os.homedir(), same convention as
-// expandHome() above (tests fake $HOME; os.homedir() alone does not honor a
-// bash-level HOME= override for a node child).
 function phiRootsPath() {
   const dir = process.env.CLAUDE_GLM_CONFIG_DIR || path.join(process.env.HOME || os.homedir(), '.config', 'claude-glm');
   return path.join(dir, 'phi-roots');
 }
 
-// Merge `root` (an absolute path) into the phi-roots list file: append-if-
-// absent, LF-only (class: graph-refresh.sh/refresh-graph-
-// map.sh's own consumers read this line-wise, including on this Windows
-// host). MERGE RULE: never truncate/rewrite entries an operator or another
-// tool put there. An existing file is read first and every line preserved,
-// only a genuinely new (not-already-present) root is appended. An existing
-// CRLF-saved file is read tolerantly (both readers already strip a trailing
-// \r themselves, graph-refresh.sh:228/refresh-graph-map.sh:228's own
-// `%$'\r'`, so this rewrite normalizing to bare LF changes nothing they
-// read; the split below already drops that \r before either side of the
-// comparison sees a line). BOTH sides of the comparison get the SAME
-// normalization. See the dedupe comment below for the rule and why it must
-// be symmetric.
 function mergePhiRoot(root) {
   const file = phiRootsPath();
-  // a trailing path separator is not
-  // semantically significant ("/vault/" and "/vault" name the same
-  // directory) so it is stripped on BOTH the incoming `root` and each
-  // stored line before comparing. An earlier fix stripped it on the stored side
-  // only, which meant a root declared with a trailing separator matched
-  // nothing already stored and got appended again on every run
-  // (unbounded growth). Whitespace, by contrast, IS significant in a POSIX
-  // path ("/vault " and "/vault" are different directories) so it is never
-  // trimmed on either side. The earlier `.trim` on the stored side alone
-  // let a stored "/vault " falsely swallow a genuinely distinct incoming
-  // "/vault", the opposite failure. The one whitespace-shaped exception is
-  // a trailing \r, but that is a CRLF storage artifact, not part of the
-  // path, and the CRLF-tolerant split above already strips it before this
-  // function ever sees the line. Stripping trailing separators must not
-  // collapse a line to '' either (a lone "/" or a drive root like "C:\"
-  // would then spuriously match a blank line). Keep the original whenever
-  // stripping would empty it out.
   const normPath = (s) => {
     const stripped = s.replace(/[\\/]+$/, '');
     return stripped === '' ? s : stripped;
@@ -3945,11 +2553,6 @@ function mergePhiRoot(root) {
     lines = fs.readFileSync(file, 'utf8').split(/\r\n|\r|\n/);
     if (lines.length && lines[lines.length - 1] === '') lines.pop();
   } catch (e) {
-    // only ENOENT means "no file yet, start empty". Any
-    // other read failure (EACCES/EISDIR/EIO/a transient lock) must NOT fall
-    // through to the rewrite below, which would treat "couldn't read it" as
-    // "it's empty" and discard every already-recorded PHI root. Throw so the
-    // caller sees the declaration was not recorded, never truncate here.
     if (e.code !== 'ENOENT') {
       throw new Error(`could not read ${file}: ${e.message}`);
     }
@@ -3957,62 +2560,23 @@ function mergePhiRoot(root) {
   }
   const already = lines.some((l) => normPath(l) === normPath(root));
   if (already) {
-    // nothing to add means the file's
-    // content would come out byte-identical, so return before any write.
-    // A tmp+rename for a no-op replay was pointless I/O, needlessly bumped
-    // the file's metadata, and could fail outright against an otherwise
-    // perfectly readable read-only phi-roots even though there was nothing
-    // to do.
     return { file: file, added: false };
   }
   lines.push(root);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  // an in-place synchronous write (what fix 3 below
-  // replaced with a tmp+rename) preserves the target's existing mode; a
-  // freshly-created tmp file does not, so without this the rename would
-  // silently WIDEN phi-roots to the default mode, a real weakening, since
-  // this file enumerates a personal/medical vault's locations and drives
-  // the egress guards. Capture the pre-existing mode (ENOENT here just
-  // means this is the first declaration, nothing to preserve) and
-  // re-apply it to tmp before the rename carries it onto `file`.
-  // Best-effort on Windows only: chmodSync there only maps to the
-  // read-only attribute from the POSIX write bits. It does not restore
-  // Windows ACLs, and there is no mechanism here that does.
   let mode = null;
   try {
     mode = fs.statSync(file).mode;
   } catch (e) {
     mode = null;
   }
-  // write to a sibling tmp file, then rename it over
-  // `file` — rename within a directory is atomic on both POSIX and Windows,
-  // so an interruption mid-write can never leave phi-roots truncated or
-  // partial. Same tmp+rename+cleanup-on-failure shape as
-  // writeMarkedLauncher() below (reused convention, not a new one).
-  //
-  // This fixes ONLY the torn-write half. It does NOT fix the concurrency
-  // race: two processes can still both read the same stale list and the
-  // last rename() still wins, so a root added by a concurrent process can
-  // still be lost. That half is deliberately OUT of scope here, so do not
-  // read this atomic write as closing it.
-  //
-  // create tmp owner-only (mode 0o600) from
-  // the very first write, not via a chmod afterward. A default-mode create
-  // followed by a later chmod leaves the sensitive list briefly
-  // world/group-readable under a permissive umask. When `file` already
-  // existed its mode is re-applied over this default right below, same as
-  // before; when this is the first-ever phi-roots (mode === null, nothing
-  // to preserve) that owner-only create IS the permanent result, in place
-  // of whatever the platform default would otherwise have been.
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
   try {
     fs.writeFileSync(tmp, lines.join('\n') + '\n', { mode: 0o600 });
-    // If this throws, the catch below discards tmp and the whole merge
-    // fails loudly. Never rename a wider-than-original file into place.
     if (mode !== null) fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, file);
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (_e) { /* best-effort tmp cleanup */ }
+    try { fs.unlinkSync(tmp); } catch (_e) { }
     throw e;
   }
   prov(['append', 'line', file, '--unit', root, '--post-text', root, '--scope', 'user', '--class', 'state',
@@ -4020,11 +2584,6 @@ function mergePhiRoot(root) {
   return { file: file, added: true };
 }
 
-// A17 (RETASK stage1-build-6d2e [codex-2]): "a failed readiness probe blocks
-// ONLY bridge arming" means exactly that. installSystemdUnit's own
-// `systemctl --user enable --now` (and the Windows scheduled-task
-// equivalent) IS arming, so it must not run while any of the three probes
-// reads anything other than 'present'.
 function bridgeProbesHealthy(bridgeProbes) {
   return ['whisperReady', 'pythonInterpreter', 'distinctTokens'].every((k) => {
     const r = bridgeProbes && bridgeProbes[k];
@@ -4040,11 +2599,6 @@ function currentOsUser() {
   }
 }
 
-// A12/S6 (RETASK stage1-build-6d2e [codex-3]/[codex-6]): Linux persistence is
-// the systemd unit AND linger. A unit with no linger stops at logout and S6
-// reports it degraded, so linger is its own consented step here, never
-// implied. Any other platform: never claim success, report still-manual
-// instead.
 function attemptBridgePersistence({ dryRun }) {
   const platform = bridgePlatform();
   if (platform === 'darwin') {
@@ -4058,15 +2612,6 @@ function attemptBridgePersistence({ dryRun }) {
     if (linger.ok) {
       return { ok: true, actions: unit.actions.concat(linger.actions), detail: `${unit.detail}; ${linger.detail}` };
     }
-    // unit.ok is true here. The
-    // unit IS installed and running (enable --now already happened inside
-    // installSystemdUnit). Only linger failed. Do NOT attempt an automatic
-    // rollback (unwinding machine state on a partial failure is its own
-    // risk; this design's posture is honest reporting over clever
-    // recovery). `partial:true` lets buildSummary say plainly what IS true
-    // (unit running) and what is NOT (linger, so it stops at logout),
-    // rather than folding this into the same "NOT installed" wording a
-    // total failure gets. That would be false for the half that worked.
     return {
       ok: false,
       partial: true,
@@ -4077,17 +2622,10 @@ function attemptBridgePersistence({ dryRun }) {
   return { ok: false, actions: [], detail: `bridge persistence has no installer for platform '${platform}' — install/enable it manually (see docs/setup)` };
 }
 
-// The platform bridge persistence installs for. HIMMELCTL_PLATFORM overrides it so a hermetic test
-// can drive the macOS half on Linux (same seam class as HIMMELCTL_SYSTEMD_USER_UNIT_DIR).
 function bridgePlatform() {
   return process.env.HIMMELCTL_PLATFORM || process.platform;
 }
 
-// `himmelctl bridge enable [--dry-run]`: turn the bridge on without the install wizard. It does what the
-// wizard's apply does for a bridge that is wanted: bridge.enabled=true in ~/.himmel/config.json (written
-// only when it is not already true, so a second run changes nothing), then the same
-// attemptBridgePersistence (systemd unit + linger on Linux, a LaunchAgent on macOS). Prints one JSON line,
-// {ok, actions, detail}; exit 0 when ok.
 function bridgeEnable({ dryRun }) {
   let cfg;
   try {
@@ -4103,7 +2641,6 @@ function bridgeEnable({ dryRun }) {
       try {
         lunaConfigLib.save(cfg.doc);
       } catch (e) {
-        // a config the document could not record must not get machine state behind it
         return { ok: false, actions: [], detail: `could not save ~/.himmel/config.json (${e && e.message ? e.message : e}); persistence was NOT installed` };
       }
     }
@@ -4125,10 +2662,6 @@ function cmdBridge(args) {
   return result.ok ? 0 : 1;
 }
 
-// universal now (the old role==='adopter' gate died with role
-// luna/secretsWalk/bridge are gated by whether the sections were actually
-// SUPPLIED, via lunaSectionSupplied()/bridgeSectionSupplied() below, which
-// already covers "never asked" correctly for every profile/flow).
 function previewLunaSections(answers) {
   try {
     const lunaSupplied = lunaSectionSupplied(answers);
@@ -4142,15 +2675,9 @@ function previewLunaSections(answers) {
       cfg = lunaConfigLib.inspect();
       doc = cfg.doc;
     } catch (e) {
-      // applyLunaSectionsStep refuses ALL cadence/secrets/bridge
-      // work on a load failure (see its own early return). Manufacturing a
-      // default document here to keep planning against previewed actions
-      // the apply step will never perform, so the preview must report the
-      // same refusal instead and stop, exactly like the apply path does.
       console.error(lunaConfigLoadFailureWarning(e));
       return { configLoadFailed: true };
     }
-    // what the apply step would do to a pre-schema / extended file.
     if (cfg.unknown.length > 0) console.log(`DRY: ${lunaConfigUnknownKeysWarning(cfg.unknown)}`);
     if (cfg.filled.length > 0) {
       console.log(`DRY: ~/.himmel/config.json would be migrated (backed up first): ${cfg.filled.length} missing field(s) filled — ${cfg.filled.map((f) => f.path).join(', ')}`);
@@ -4163,10 +2690,6 @@ function previewLunaSections(answers) {
     }
     if (lunaSupplied) {
       console.log(`DRY: luna.phi.declared -> ${Boolean(luna.phiDeclared)} (~/.himmel/config.json)`);
-      // materializing the guard inputs is its own preview line,
-      // independent of phi.declared's own true/false. The phi-roots entry
-      // and the .salus offer only exist when a vault path was actually
-      // declared (phiVaultAns==='yes' + a non-blank path in askQuestions()).
       if (luna.phiVaultPath) {
         const phiVaultAbs = expandHome(luna.phiVaultPath);
         console.log(`DRY: phi-roots -> append ${phiVaultAbs} (${phiRootsPath()})`);
@@ -4177,10 +2700,6 @@ function previewLunaSections(answers) {
     } else {
       console.log('DRY: profile carries no luna section — luna.phi.declared would be left untouched on disk');
     }
-    // per-cadence dispositions replace the old single
-    // lunaSupplied+cadenceEnabled gate. resolveCadenceDispositions() covers
-    // both a fresh `cadences` section (authoritative) and a legacy profile
-    // that only ever carried `luna.cadenceEnabled` (derives pipeline only).
     if (answers.vm !== undefined && applyVmAnswer(JSON.parse(JSON.stringify(doc)), answers.vm)) {
       console.log(`DRY: vm.mode -> ${answers.vm.mode} (~/.himmel/config.json)`);
     }
@@ -4203,8 +2722,6 @@ function previewLunaSections(answers) {
           console.log(`DRY: ${row.id} cadence arm — WOULD FAIL: ${e.message}`);
         }
       } else if (disp === 'off' && luna.disarmCadence) {
-        // [codex-1] the consented disarm step, shown by --dry-run exactly
-        // like bridge persistence's own consented install preview above/below.
         console.log(`DRY: bash ${cadenceScriptPath(row.id)} disarm`);
       }
     }
@@ -4230,13 +2747,6 @@ function previewLunaSections(answers) {
   }
 }
 
-// The real apply step, called AFTER the core install succeeds (same
-// positioning as applyPluginStep), non-fatal: a failure here WARNs and the
-// install still completes. Returns { rc, cadenceArm, secretsWalkResults,
-// bridgeProbes, bridgePersistence }. rc is OR'd into the overall exit code
-// the same way pluginResult.rc already is, never on its own aborting
-// anything upstream (this function runs after adopt.sh/setup.sh already
-// exited 0).
 function applyLunaSectionsStep(answers) {
   const lunaSupplied = lunaSectionSupplied(answers);
   const bridgeSupplied = bridgeSectionSupplied(answers);
@@ -4253,62 +2763,26 @@ function applyLunaSectionsStep(answers) {
   } catch (e) {
     console.error(lunaConfigLoadFailureWarning(e));
     result.rc = 1;
-    // this early return means `result.configSaveOk` is never set at
-    // all (the save step below never runs). buildSummary's own comment
-    // treats undefined configSaveOk as "not gated" (true), which used to let
-    // the bridge-config claim in `installed:` survive a load failure it
-    // never actually persisted. `configLoadFailed` is the same signal
-    // previewLunaSections' --dry-run sets on the identical refusal, so
-    // buildSummary's one gate on it covers both call sites.
     result.configLoadFailed = true;
     return result;
   }
-  // snapshot BEFORE any field
-  // writes below, so a legacy/no-op replay (nothing supplied, nothing
-  // changed) can skip save() entirely rather than rewriting (or CREATING)
-  // ~/.himmel/config.json for a run that touched nothing. `doc`'s key order
-  // never changes (only existing fields are ever reassigned, never added/
-  // removed), so a plain JSON.stringify comparison is exact, no need for a
-  // deep-equal dependency for a shape this controlled.
   const originalDocJson = JSON.stringify(doc);
-  // the dotted config paths this run's wizard answers wrote.
   const supplied = new Set();
-  // a key the user added is theirs, kept untouched (a save below
-  // re-serializes it as loaded), named once here, never a failure.
   if (cfg.unknown.length > 0) console.error(lunaConfigUnknownKeysWarning(cfg.unknown));
 
   if (answers.vault && answers.vault.mode !== 'none' && answers.vault.path) {
     doc.luna.vaultPath = expandHome(answers.vault.path);
     supplied.add('luna.vaultPath');
   }
-  // [codex-1] only write a field the profile ACTUALLY supplied. An absent
-  // section/answer is left exactly as loaded, never coerced to
-  // Boolean(undefined).
   if (lunaSupplied) {
     doc.luna.phi.declared = Boolean(luna.phiDeclared);
     supplied.add('luna.phi.declared');
-    // materialize the guard inputs a declared personal/medical
-    // vault path implies. Independent of phi.declared above (a SEPARATE
-    // vault from the one being installed) and of configSaveOk below (these
-    // two files are not tracked inside ~/.himmel/config.json at all, so a
-    // save() failure there creates no drift risk for them. See
-    // buildAnswers' round-8 comment for the class of bug that reasoning
-    // guards against elsewhere). Only runs when a path was actually
-    // declared; "not asked"/"declined" both leave phiVaultPath undefined
-    // (askQuestions()'s own comment), so this is a no-op for either.
     if (luna.phiVaultPath) {
       const phiVaultAbs = expandHome(luna.phiVaultPath);
       let merged;
       try {
         merged = mergePhiRoot(phiVaultAbs);
       } catch (e) {
-        // mergePhiRoot now throws instead of silently
-        // treating a genuine read failure (EACCES/EISDIR/a lock) as "empty
-        // file". A fall-through there would have rewritten phi-roots and
-        // discarded every already-recorded root. Surface it loudly (rc=1,
-        // surfaced via the pluginResult.rc||lunaResult.rc caller return) and
-        // skip the marker block below. We don't know whether this root
-        // ended up recorded, so don't act as if it did.
         console.error(`himmelctl: WARN: could not update phi-roots for ${phiVaultAbs}: ${e.message} — PHI root NOT recorded; existing entries left untouched`);
         result.rc = 1;
         merged = null;
@@ -4318,42 +2792,19 @@ function applyLunaSectionsStep(answers) {
         if (luna.createSalusMarker) {
           if (fs.existsSync(phiVaultAbs)) {
             const markerPath = path.join(phiVaultAbs, '.salus');
-            // 'wx' is exclusive-create, never touches an
-            // existing marker's contents (an unconditional writeFileSync
-            // truncated a marker that already carried an operator note or
-            // another tool's metadata). The guards only check existence
-            // ([ -e "$d/.salus" ]), so an existing marker needs no rewrite.
             try {
               fs.writeFileSync(markerPath, '', { flag: 'wx' });
               prov(['create', 'file', markerPath, '--pre-absent', '--post-file', markerPath, '--scope', 'user', '--class', 'keep']);
               console.log(`himmelctl: created ${markerPath}`);
             } catch (e) {
               if (e.code === 'EEXIST') {
-                // Already present is success. The marker exists, which is
-                // all the guards check for ([ -e "$d/.salus" ]).
                 console.log(`himmelctl: .salus marker already present at ${markerPath} — left untouched`);
               } else {
-                // a genuine creation failure
-                // (permissions, read-only mount, etc.) after the operator
-                // explicitly CONSENTED to the marker must not exit 0, same
-                // treatment as the phi-roots write failure above
-                // (result.rc = 1). Leaving this a bare WARN meant a
-                // requested PHI marker could silently not exist with a
-                // green run, exactly the "guard looks armed but isn't"
-                // failure mode this ticket exists to close.
                 console.error(`himmelctl: WARN: could not create .salus marker at ${phiVaultAbs}: ${e.message}`);
                 result.rc = 1;
               }
             }
           } else {
-            // Design constraint: a not-yet-created vault is
-            // not a reason to drop the declaration. phi-roots above is
-            // written regardless; only the marker (which requires the
-            // directory to exist) is deferred, reported honestly rather than
-            // silently skipped. 2: this stays rc=0 deliberately. It
-            // is NOT a failure to create something that was never attempted
-            // (existing PV5 test pins rc=0 here); only a genuine creation
-            // error in the branch above sets result.rc = 1.
             console.log(`himmelctl: vault path ${phiVaultAbs} does not exist yet — .salus marker NOT created; create it manually once the vault exists (the phi-roots declaration above is recorded regardless)`);
           }
         }
@@ -4362,12 +2813,6 @@ function applyLunaSectionsStep(answers) {
   } else {
     console.log('himmelctl: profile carries no luna section — luna.phi.declared left untouched on disk');
   }
-  // luna.cadence.enabled mirrors pipeline's resolved
-  // disposition, decoupled from lunaSupplied (unlike phi.declared just
-  // above) because a `cadences`-only profile with NO `luna` section at all
-  // (the operator-capture shape, docs/setup/profiles/operator.install-
-  // profile.json) can still legitimately arm pipeline; resolveCadenceDispositions()
-  // is the one shared place that covers both shapes (see its own comment).
   const dispositions = adopterProfileLib.resolveCadenceDispositions(answers);
   if (dispositions.pipeline !== undefined) {
     doc.luna.cadence.enabled = dispositions.pipeline === 'armed';
@@ -4379,9 +2824,6 @@ function applyLunaSectionsStep(answers) {
     doc.bridge.enabled = Boolean(bridge.enabled);
     supplied.add('bridge.enabled');
     if (bridge.enabled) {
-      // Explicit acceptance (task brief): bridge.envPath/whisper.{cli,model}
-      // are otherwise-inert schema fields. Write the operator's actual
-      // chosen/defaulted values so the round-trip is real, not just defined.
       doc.bridge.envPath = bridge.envPath;
       doc.bridge.whisper.cli = bridge.whisperCli || null;
       doc.bridge.whisper.model = bridge.whisperModel;
@@ -4390,31 +2832,9 @@ function applyLunaSectionsStep(answers) {
   } else {
     console.log('himmelctl: profile carries no bridge section — bridge.* left untouched on disk');
   }
-  // the vm answer is written only when it changes what the
-  // resolver would read. A declined/unchanged answer (and local over an
-  // absent vm) leaves the file as it is.
   const vmChanged = answers.vm !== undefined && applyVmAnswer(doc, answers.vm);
   if (vmChanged) supplied.add('vm.mode');
 
-  // a save failure must stop
-  // every SUBSEQUENT machine-state mutation (cadence arm/disarm, bridge
-  // persistence install). Otherwise the machine ends up in a state the
-  // config document never recorded, the exact drift S1/S6 exist to detect.
-  // Pure REPORTING (secrets walk, bridge readiness probes) still runs below:
-  // neither mutates anything, and the operator still deserves the read-only
-  // information even when the write failed.
-  //
-  // `docChanged` gates the write
-  // itself. A legacy profile (nothing supplied) or an unchanged replay
-  // leaves the file untouched (no rewrite, no mtime bump, and critically no
-  // CREATE when it didn't already exist), matching the "left untouched on
-  // disk" lines just printed above. `configSaveOk` stays true for a skipped-
-  // because-unchanged write: nothing failed, there is simply nothing to
-  // record that the on-disk document doesn't already say. Downstream steps
-  // proceed exactly as if the (unnecessary) save had succeeded.
-  // a file that lacked a required field is rewritten (backed up
-  // first, by save()) even when this run supplied nothing; once written it is
-  // complete, so the next run finds nothing to migrate and writes nothing.
   const migrating = cfg.filled.length > 0;
   const docChanged = migrating || JSON.stringify(doc) !== originalDocJson;
   let configSaveOk = true;
@@ -4438,13 +2858,7 @@ function applyLunaSectionsStep(answers) {
   }
   result.configSaveOk = configSaveOk;
 
-  // arm/disarm EVERY unit with an actual disposition this run
-  // pipeline keeps the exact single-unit behavior above (same gating, same
-  // spawn), generalized to qmd/graphmap and the rest via the registry.
-  // disarm stays gated on `luna.disarmCadence` (decision #5: ONE consent
-  // question covers every declined unit, no per-unit disarm consent).
   if (configSaveOk) {
-    // the resolver reads the config exactly as saved (J1947 B1)
     const vmProofRefused = vmProofRefusals(dispositions);
     for (const row of CADENCE_REGISTRY) {
       const disp = dispositions[row.id];
@@ -4460,10 +2874,6 @@ function applyLunaSectionsStep(answers) {
           const cmd = { argv: argv };
           const armRc = runSpawn(cmd);
           result.cadenceResults = result.cadenceResults || {};
-          // rc 3 is the script's own dedup refusal. The unit is
-          // ALREADY armed, which is the converged state install wanted. Never
-          // pass --force here (that would re-arm/re-time the operator's
-          // existing crontab); read rc 3 as already-converged, not a failure.
           result.cadenceResults[row.id] = { ran: true, rc: armRc, alreadyArmed: armRc === 3, argvDisplay: displayCommand(cmd) };
           if (armRc !== 0 && armRc !== 3) result.rc = 1;
         } catch (e) {
@@ -4473,10 +2883,6 @@ function applyLunaSectionsStep(answers) {
           result.rc = 1;
         }
       } else if (disp === 'off' && luna.disarmCadence) {
-        // [codex-1] the ONE explicit-consent path that actually disarms,
-        // reached only when the operator both declined this unit AND opted
-        // into the disarm question. `<script> disarm` is idempotent (rc=0
-        // "nothing armed" when there was nothing to remove).
         try {
           const argv = [resolveBash(), cadenceScriptPath(row.id), 'disarm'];
           const cmd = { argv: argv };
@@ -4501,26 +2907,8 @@ function applyLunaSectionsStep(answers) {
   }
 
   if (bridgeSupplied && bridge.enabled) {
-    // Read-only reporting, runs regardless of configSaveOk (codex-3: only
-    // the MUTATING step below is gated).
     result.bridgeProbes = runBridgeReadinessProbes(bridge);
     if (bridge.installPersistence) {
-      // [codex-2] a failed readiness probe skips the arm/enable step
-      // entirely (never calls into systemctl/schtasks), it still does NOT
-      // abort the overall install (A17), it just means persistence isn't
-      // installed yet; reported honestly below.
-      //
-      // rc stays 0 for the DELIBERATE skip,
-      // refusing to arm an unready bridge is the designed, correct
-      // behaviour (codex-2's own ask), not a failure, and the coordinator's
-      // ruling draws the same line A15 already draws for an unconfigured
-      // secret: "reports unconfigured, not error". `rc` is what a scripted/
-      // unattended install reads, turning an expected, fully-reported state
-      // (still-manual) into a nonzero exit would make "voice tooling isn't
-      // installed yet" read as an install FAILURE. An actual attempt that
-      // comes back ok:false (the installer ran and failed) is a real
-      // failure and keeps rc=1. `skipped:true` is what tells the two apart,
-      // both in this result and in buildSummary's rendered text.
       if (!configSaveOk) {
         result.bridgePersistence = {
           ok: false,
@@ -4529,12 +2917,6 @@ function applyLunaSectionsStep(answers) {
           detail: 'skipped — the config save above failed; refusing to install persistence for a bridge config that was never recorded (fix the save error, then re-run install)',
         };
       } else if (bridgeProbesHealthy(result.bridgeProbes)) {
-        // attemptBridgePersistence's own
-        // primitives are contracted to return {ok,actions,detail} rather
-        // than throw, but this is a machine-state MUTATION, not a read.
-        // An unexpected throw here must never crash the rest of the apply
-        // step (or the "declared but never ran"/exception-mid-step class
-        // this whole retask thread is about resurfaces one layer up).
         try {
           result.bridgePersistence = attemptBridgePersistence({ dryRun: false });
         } catch (e) {
@@ -4555,43 +2937,8 @@ function applyLunaSectionsStep(answers) {
   return result;
 }
 
-// the epilogue, lane probe report, the always-on hardening
-// CHECKLIST, and the final honest summary. Printed at the END of EVERY run
-// now (the old role==='adopter' gate on
-// printAdopterEpilogue below is gone), dry-run included: every part of it is a READ.
-// It mutates nothing, so it is equally truthful before and after the install
-// shell-out, and a --dry-run preview is worth exactly as much. (An earlier
-// version claimed "probeLane never spawns", which is false:
-// buildCtx shells out to `git`, and the manifest-backed readiness probes may
-// run a tool to check it. Probing under --dry-run is fine; documenting a
-// guarantee we do not provide is not.)
-//
-// `dryRun` is threaded in (not re-derived from args) so the summary's
-// installed-vs-planned bucket can never drift from what the caller actually
-// did. The summary used to claim `installed:` under
-// --dry-run, when nothing had run at all.
-// `pluginResult` is the {rc, failed, total} applyPluginStep returned, or null
-// when the step never ran (dry-run, lean plugin set, or the T5b branch's own
-// ordering). Without it the summary would claim the
-// full plugin set was enabled even when its commands had failed.
-//
-// async because the lane probe now loads the CANONICAL ESM resolver rather
-// than re-implementing its semantics; every call site is already inside the
-// async runPlan.
-// the dev-overlay's own report, printed only when
-// answers.devOverlay is true (the --contribute flag), IN ADDITION to the
-// universal epilogue below (printAdopterEpilogue), not instead of it.
 async function printContributorProfile(answers, derived, dryRun) {
   if (!answers.devOverlay) return;
-  // the contributor profile runs AFTER the core install already
-  // succeeded (dry-run path ~1474; applied path ~1550, right after runSpawn and
-  // the PATH-launcher write). It is reporting, not gating, so a failure in the
-  // report build, a missing/malformed scripts/install/manifest.json (the
-  // #1530 regression), a missing deps.json, or any probe throw, must never
-  // abort the install. Pre-fix, loadManifest()'s throw escaped here to main()'s
-  // catch and turned a green install into exit 1. Mirror the cmdUninstall guard
-  // (~1756): WARN via console.error naming the error, skip ONLY the profile
-  // report, leave the install rc untouched.
   let report;
   try {
     report = await contributorProfileLib.buildReport({
@@ -4600,15 +2947,6 @@ async function printContributorProfile(answers, derived, dryRun) {
       platform: process.platform,
     });
   } catch (e) {
-    // made this non-gating; hardens the catch itself:
-    // buildReport() is third-party-shaped and could reject with null/undefined
-    // (a non-Error rejection), in which case reading e.message would itself
-    // throw and re-escape as exit 1, the exact abort the guard exists to prevent.
-    // stringifying the rejection is the last throw site. Coercing
-    // a {message: Symbol()} or Object.create(null) (no toString) rejection would
-    // throw, re-escaping as exit 1. Build the detail via a template inside its
-    // own try/catch (a template always yields a string when it doesn't throw, so
-    // the console.error below can never throw); fall back to a constant.
     let detail;
     try {
       detail = `${e?.message ?? String(e)}`;
@@ -4623,31 +2961,6 @@ async function printContributorProfile(answers, derived, dryRun) {
   }
 }
 
-// what the git gate hooks ACTUALLY look like on disk after
-// adopt.sh (and, for a dev overlay, setup.sh) has run against $PWD, adopt.sh's
-// own --target default, the same resolution settingsPathForScope() mirrors.
-//
-// WHY a filesystem probe rather than reading adopt.sh's output: adopt.sh runs
-// with stdio inherited, so its `WARNING: git hooks: ..., skipping.` line is
-// never available to this process. It is also the wrong source of truth. The
-// measured failure was the summary claiming `still manual:
-// (nothing)` in the same run whose scrollback carried that warning, and the
-// ticket's own principle is that still-manual must be derived from what
-// actually ran. Hooks on disk are what actually ran.
-//
-// Uses `git rev-parse --git-path hooks` rather than `<target>/.git/hooks`
-// because a linked worktree's `.git` is a FILE: hooks live in the SHARED
-// common dir and are run by every worktree, so the literal join finds nothing
-// and would report every worktree install as ungated. That resolution is also
-// exactly what pre-commit itself installs into.
-//
-// a git probe that FAILS is not the same fact as a
-// non-repo target, so the two no longer collapse to one return shape. An
-// unverifiable state is reported as unverifiable. Silently suppressing the
-// warning is the failure mode this whole function exists to remove.
-// The project-scope target when it sits on main/master, where the git gates
-// refuse a plain commit and adopt.sh offers the one allowed commit
-// (--commit-install). null for any other branch, scope or a non-repo.
 function commitOnMainState(answers, dryRun) {
   if ((answers.scope || 'project') !== 'project') return null;
   const target = projectTargetDir();
@@ -4657,7 +2970,6 @@ function commitOnMainState(answers, dryRun) {
   if (branch !== 'main' && branch !== 'master') return null;
   const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
   const command = `bash ${q(path.join(repoRoot(), 'scripts', 'adopt.sh'))} --scope project --target ${q(target)} --commit-install`;
-  // a preview ran nothing, so there is nothing committed yet
   if (dryRun) return { branch, command, committed: false };
   const st = spawnSync('git', ['status', '--porcelain', '--', '.claude/settings.json', '.gitignore', 'scripts'], { cwd: target, encoding: 'utf8' });
   return { branch, command, committed: st.status === 0 && st.stdout.trim() === '' };
@@ -4665,27 +2977,17 @@ function commitOnMainState(answers, dryRun) {
 
 function gitGateHooksState() {
   const target = process.cwd();
-  // Mirrors adopt.sh's own `[[ ! -e "$TARGET/.git" ]]` guard: a non-repo
-  // target is not a skipped step, it is a step that does not apply, and
-  // adopt.sh says so plainly. Nothing to carry into still-manual.
   if (!fs.existsSync(path.join(target, '.git'))) return { applicable: false };
   const r = spawnSync('git', ['rev-parse', '--git-path', 'hooks'], { cwd: target, encoding: 'utf8' });
   if (r.error || r.status !== 0 || !r.stdout) {
     return { applicable: true, verified: false, reason: 'git rev-parse --git-path hooks failed' };
   }
   const hooksDir = path.resolve(target, r.stdout.trim());
-  // The three hook types adopt.sh's install_precommit_hooks() wires.
   const wanted = ['pre-commit', 'commit-msg', 'pre-push'];
   const missing = wanted.filter((h) => !gitWouldRunHook(path.join(hooksDir, h)));
   return { applicable: true, verified: true, placed: missing.length === 0, missing: missing };
 }
 
-// "the path exists" is not "git will run it". A
-// directory, a dangling entry, or a non-executable leftover at
-// .git/hooks/commit-msg all satisfy an existence check while git runs
-// nothing, which would let this summary certify a repo as gated when it is
-// not, the exact false-clean is about. Require what git itself
-// requires: a regular file with the executable bit.
 function gitWouldRunHook(hookPath) {
   let st;
   try {
@@ -4697,35 +2999,12 @@ function gitWouldRunHook(hookPath) {
   return (st.mode & 0o111) !== 0;
 }
 
-// did the dev overlay's setup.sh step [0.5/9] leave USER_SLUG
-// unresolved? That step used to `exit 1`, which aborted runPlan before this
-// epilogue ever ran. The summary could not have been wrong because there was
-// no summary. Now that it is advisory, the silence becomes possible, and a
-// summary that reports nothing left undone while the slug is unset is the
-// defect on a different step.
-//
-// A REPLAY of the same check rather than a parse of setup.sh's output, for
-// 2536's reason: the overlay runs with stdio inherited, so its lines never
-// reach this process. Replayed with cwd = repoRoot(), which is where setup.sh
-// ran it. The forge source resolves against the checkout's own origin, so a
-// probe from the adopter's target dir could disagree with the step it reports on.
-//
-// --dotenv-root repoRoot: without it, this replay
-// ignores a USER_SLUG a step [5/9] --fill-env prompt just wrote to .env, and
-// disagrees with setup.sh's own footer re-probe (which passes the same flag).
-// The two summaries are supposed to agree on the same fact.
-//
-// Gated on the overlay having run (see the call site): adopt.sh alone never
-// resolves a slug, so for a non-overlay install there is no skipped step to
-// name.
 function userSlugState() {
   const script = path.join(repoRoot(), 'scripts', 'setup', 'check-user-slug.sh');
   if (!fs.existsSync(script)) {
     return { applicable: true, verified: false, reason: 'scripts/setup/check-user-slug.sh not found' };
   }
   const r = spawnSync(resolveBash(), [script, '--dotenv-root', repoRoot()], { cwd: repoRoot(), encoding: 'utf8' });
-  // 0 = resolved, 3 = advised. Any other status (or a spawn error) means the
-  // probe broke, which is not the same fact as an unresolved slug.
   if (r.error || (r.status !== 0 && r.status !== 3)) {
     const why = r.error ? r.error.message : `exited rc=${r.status}`;
     return { applicable: true, verified: false, reason: `check-user-slug.sh ${why}` };
@@ -4733,20 +3012,6 @@ function userSlugState() {
   return { applicable: true, verified: true, resolved: r.status === 0 };
 }
 
-// himmelctl wires permissions.allow / permissions.additionalDirectories
-// into .claude/settings.json, but Claude Code ignores both until the workspace
-// is trusted (projects[<dir>].hasTrustDialogAccepted in ~/.claude.json). A
-// human has to run `claude` interactively there once and accept the trust
-// dialog first. scripts/lib/ensure-workspace-trust.sh already owns
-// that exact read-modify-write and is called by arm-resume.sh and the luna
-// cadence; this delegates to it for the install target rather than
-// re-implementing the ~/.claude.json write in JS, same shell-out convention
-// as install-plugins.sh (deriveCommand()) and the two probes above.
-//
-// A trust-seed failure is NOT fatal to the install (the helper's own
-// contract, see its header). The caller reports it as a still-manual row
-// instead of aborting. Not called under --dry-run (see the call site): a
-// preview must never write to ~/.claude.json.
 function applyWorkspaceTrust() {
   const target = process.cwd();
   const dir = target;
@@ -4754,22 +3019,15 @@ function applyWorkspaceTrust() {
   if (!fs.existsSync(script)) {
     return { applied: false, dir: dir, reason: 'scripts/lib/ensure-workspace-trust.sh not found' };
   }
-  // learn BEFORE the helper runs whether the key was already
-  // true. Afterwards the two cases are indistinguishable. The helper's own
-  // config path: $WORKSPACE_TRUST_CONFIG, else $HOME/.claude.json.
   const trustCfg = process.env.WORKSPACE_TRUST_CONFIG || path.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), '.claude.json');
   let preexisted = false;
   let preKnown = true;
-  // whether projects[<dir>] itself existed -- when it did not,
-  // uninstall drops the entry again once removing the key leaves it empty.
   let parentCreated = true;
   try {
     const cfg = JSON.parse(fs.readFileSync(trustCfg, 'utf8'));
     preexisted = Boolean(cfg && cfg.projects && cfg.projects[dir] && cfg.projects[dir].hasTrustDialogAccepted === true);
     parentCreated = !(cfg && cfg.projects && Object.prototype.hasOwnProperty.call(cfg.projects, dir));
   } catch (e) {
-    // an absent config means the key did not pre-exist; an unreadable or
-    // invalid one has an unknown pre-state, so no row is recorded for it
     if (!(e && e.code === 'ENOENT')) preKnown = false;
   }
   const r = spawnSync(resolveBash(), [script, dir], { encoding: 'utf8' });
@@ -4785,8 +3043,6 @@ function applyWorkspaceTrust() {
   return { applied: true, dir: dir };
 }
 
-// Printed for every run regardless of
-// profile/devOverlay; there is no role==='adopter' gate.
 async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaultScaffolded, lunaResult) {
   const laneProbe = await adopterProfileLib.loadLaneProbe(repoRoot(), process.env);
   const ctx = { repoRoot: repoRoot(), env: process.env, platform: process.platform, laneProbe: laneProbe };
@@ -4801,9 +3057,6 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     } else if (row.state === 'present' && row.setupState === 'ready') {
       console.log(`  ok ${row.id.padEnd(9)} ready — ${row.detail}; ${row.setupDetail}`);
     } else if (row.state === 'present') {
-      // Deliberately NOT "available": the probe saw a binary, not a working
-      // lane. The remaining step is named in
-      // the summary's `still manual` section.
       const why = row.setupState === 'incomplete' ? `setup INCOMPLETE — ${row.setupDetail}` : 'setup not verified';
       console.log(`  ~  ${row.id.padEnd(9)} binary present — ${row.detail}; ${why}`);
     } else if (row.state === 'disabled') {
@@ -4817,10 +3070,6 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     }
   }
 
-  // an adopter run always asks alwaysOn (askQuestions), so this
-  // branch only matters for a hand-edited/legacy --from-profile that omits
-  // the now-optional field. Never claim "you answered no" for a question
-  // this profile carries no answer to.
   const alwaysOnSupplied = answers.alwaysOn !== undefined && answers.alwaysOn !== null;
   const hardening = !alwaysOnSupplied
     ? adopterProfileLib.hardeningNotAskedLines()
@@ -4838,48 +3087,21 @@ async function printAdopterEpilogue(answers, derived, dryRun, pluginResult, vaul
     pluginTotal: pluginResult ? pluginResult.total : 0,
     vaultPath: answers.vault && answers.vault.path ? expandHome(answers.vault.path) : '',
     handoverPath: answers.handover && answers.handover.path ? expandHome(answers.handover.path) : '',
-    // luna cadence / secrets walk / bridge results
-    // undefined under --dry-run (nothing was actually run) or when the
-    // section is off, both handled by buildSummary's own dryRun/`did()`
-    // tense branching.
-    // per-cadence-unit results ({<id>: {ran,rc,argvDisplay}})
-    // replaces the pipeline-only cadenceArm/cadenceDisarm singular fields.
     cadenceResults: lr.cadenceResults,
     cadenceDisarmResults: lr.cadenceDisarmResults,
     secretsWalkResults: lr.secretsWalkResults,
     bridgeProbes: lr.bridgeProbes,
     bridgePersistence: lr.bridgePersistence,
-    // undefined under --dry-run
-    // (save() never runs there at all). buildSummary treats undefined the
-    // same as true (only an explicit `false` gates a claim), so a dry-run
-    // preview is unaffected.
     configSaveOk: lr.configSaveOk,
-    // previewLunaSections sets this on a --dry-run whose
-    // ~/.himmel/config.json failed to load. buildSummary must not then
-    // claim cadence/secrets/bridge as `planned` for a load that never
-    // succeeded (applyLunaSectionsStep performs none of that work either).
     configLoadFailed: lr.configLoadFailed,
-    // null under --dry-run. This epilogue also renders the
-    // PREVIEW, which runs before adopt.sh has been spawned at all, so a probe
-    // there would report the hooks the machine happened to already have.
     gitHooks: dryRun ? null : gitGateHooksState(),
-    // null when nothing resolved a slug. A --dry-run (the
-    // preview renders through this same epilogue, before anything is spawned)
-    // or an install with no dev overlay, whose adopt.sh never runs the check.
     userSlug: (dryRun || !answers.devOverlay) ? null : userSlugState(),
-    // null under --dry-run. A preview must never write to
-    // ~/.claude.json (this epilogue also renders the PREVIEW, before adopt.sh
-    // has been spawned at all, same reasoning as gitHooks/userSlug above).
     workspaceTrust: dryRun ? null : applyWorkspaceTrust(),
     commitOnMain: commitOnMainState(answers, dryRun),
   });
   for (const line of adopterProfileLib.summaryLines(summary)) console.log(line);
 }
 
-// T4.5 helper: handover.mode=external write, fail-closed (FIX 3 semantics).
-// inline → no-op. Returns true if the caller may proceed, false if the
-// caller must abort with rc=1 (writeHandoverDir already printed the error).
-// Shared by the main path and the T5b existing-vault path (FIX 5).
 function applyHandoverStep(answers) {
   if (answers.handover && answers.handover.mode === 'external') {
     if (!writeHandoverDir(answers.handover.path)) return false;
@@ -4888,24 +3110,10 @@ function applyHandoverStep(answers) {
   return true;
 }
 
-// lanes:[] is ambiguous on its own. It
-// means either an explicit "no optional lanes" (lanesMeaningful=true) or "the
-// lanes question was never asked" (a migrated legacy contributor cache, whose
-// old v1 role-gated lanes question never ran. See loadProfile's own !isV2
-// role==='adopter' exemption above, which lets exactly this shape validate).
-// Mirrors that exemption exactly: a never-asked answer must never be treated
-// as an authoritative empty selection. Named lanes (length > 0) stay
-// unambiguous either way and are never gated by this.
 function lanesAnswerNeverAsked(answers) {
   return answers.lanes === undefined || (answers.lanes.length === 0 && answers.lanesMeaningful !== true);
 }
 
-// Validate predictable profile-persistence failures before any installer,
-// handover or vault mutation. The post-install write stays authoritative and
-// repeats these checks to catch changes during the core install.
-// universal now. lanes is asked to every profile, so this always runs...
-// except when lanesAnswerNeverAsked (see above): nothing will be persisted,
-// so there is nothing here to preflight.
 async function preflightLaneProfileStep(answers) {
   if (lanesAnswerNeverAsked(answers)) return true;
   try {
@@ -4917,21 +3125,6 @@ async function preflightLaneProfileStep(answers) {
   }
 }
 
-// persist an APPLIED install's selected optional lanes as the
-// resolver's narrowing profile allowlist. Dry-run never writes it. Failure is fatal because
-// silently leaving every detected backend routable would violate the consent
-// boundary the profile selection now represents. universal now
-// lanes is asked to every profile. EXCEPT when
-// lanesAnswerNeverAsked. Persisting an authoritative empty allowlist for a
-// question nobody was asked would silently suppress every optional lane
-// (the consent-fabrication class exists to prevent), so skip
-// with an honest message instead of writing anything.
-//
-// transactional with the install: this runs BEFORE the core installer, so a
-// write failure aborts with nothing installed (null). The returned undo puts
-// the prior overlay bytes back; the install path calls it on any non-success
-// exit (failed step, throw, interrupting signal); the caller holds the signal
-// handlers (holdSignalsDuringInstall) before calling this.
 async function applyLaneProfileStep(answers) {
   const noUndo = () => {};
   if (lanesAnswerNeverAsked(answers)) {
@@ -4939,10 +3132,6 @@ async function applyLaneProfileStep(answers) {
     return noUndo;
   }
   try {
-    // the write may land under the himmelctl cache dir instead
-    // of in-tree when the install prefix is not writable. The ledger must
-    // snapshot the file that is ACTUALLY written, with the matching scope, or
-    // `himmelctl uninstall` reverses the wrong path.
     const { file: laneAllowlistFile, scope: laneAllowlistScope } = adopterProfileLib.resolveLaneAllowlistFile(repoRoot());
     const recorded = provBefore(laneAllowlistFile, { scope: laneAllowlistScope, cls: 'keep' });
     const { ids, preservedLegacyGlobal, file, prior, writer } = await adopterProfileLib.persistProfileLaneAllowlist(answers.lanes || [], repoRoot());
@@ -4963,90 +3152,31 @@ async function applyLaneProfileStep(answers) {
   }
 }
 
-// retired-plugin-removal offer: best-effort, advisory only,
-// never fails the install. `remove-retired-plugin.sh` owns the actual
-// contract (silent when absent; prompt with DEFAULT=remove on a TTY).
 function offerRetiredPluginRemoval() {
   const script = path.join(repoRoot(), 'scripts', 'machine-setup', 'remove-retired-plugin.sh');
   if (!fs.existsSync(script)) return;
   spawnSync(resolveBash(), [script], { stdio: 'inherit' });
 }
 
-// T4.5 helper: pluginSet=full's ENABLE step used to live here.
-// drops the 'full' option entirely. The full-plugin-enable.json set does
-// not reflect what himmel actually runs; the reconciler whitelist
-// is the truth, so the enable step is unconditionally a no-op
-// for every role/answer now.
-//
-// the retired-plugin-removal offer is NOT
-// tied to the enable step's success/failure. It exists because a machine
-// PREVIOUSLY provisioned with pluginSet=full may still carry the retired
-// plugin, and a legacy 'full' --from-profile cache (still accepted for
-// backward compat: loadProfile's checkEnum is unchanged) is exactly the
-// population most likely to. `himmelctl update`/`/himmel-update` call the
-// same underlying script independently (scripts/himmel-update.sh's own
-// offer_retired_plugin_removal(), untouched by this ticket) and would catch
-// it eventually, but dropping the install-time offer entirely left a gap
-// for an operator replaying an old profile right now. Keep offering it,
-// decoupled from the (removed) enable step, scoped to pluginSet=full only.
-// A lean install never carried the retired plugin, so it never offers this.
-//
-// Kept as a thin function (not inlined at both call sites) so the T4.5 shape
-// stays the same for the main path and the T5b existing-vault path (FIX 5).
 function applyPluginStep(answers) {
   if (answers.pluginSet === 'full') offerRetiredPluginRemoval();
   return { rc: 0, failed: [], total: 0 };
 }
 
-// T4/T4.5/T5a/T5b plan: derivation, vault gate, handover/pluginSet, shell-out.
-//
-// vault.mode=existing used to be a parallel
-// re-implementation of the whole install sequence below, its own confirm,
-// handover write, lane preflight, plugin step, luna sections, path shim and
-// epilogue, and it RETURNED before ever reaching deriveCommand()/adopt.sh,
-// making the core install structurally unreachable for that one mode. It now
-// only derives the T5b-specific pieces (the unstamped-vault fail-closed
-// refusal, and the additional wire/apply plan for a stamped vault); the
-// install sequence itself is the SAME one every other vault mode runs below,
-// with wire/apply layered on top of adopt.sh exactly like the dev overlay is
-// (see the comment on that pattern a few lines down).
 async function runPlan(answers, args, graph) {
   const vaultExisting = Boolean(answers.vault && answers.vault.mode === 'existing');
   let existingVaultPlan = null;
 
-  // T5b (locked O1): vault.mode=existing, STAMPED vaults only. Non-luna→luna
-  // conversion stays deferred. vault is universal now (the old
-  // role==='adopter' gate died with role), so this branch is scoped purely on
-  // vault.mode.
   if (vaultExisting) {
     process.stdout.write(serialize(answers) + '\n');
     const vaultPath = expandHome(answers.vault.path);
     if (!isStampedLunaVault(vaultPath)) {
-      // UNSTAMPED: refuse. Derive nothing, shell out to nothing (the stamp
-      // check above is a pure fs read); exit non-zero in non-dry-run mode
-      // (never silently pretend the flow ran). --dry-run prints the same
-      // would-be refusal and exits 0, matching every other dry-run preview.
       console.log('himmelctl: non-luna→luna conversion is deferred.');
       return args.dryRun ? 0 : 1;
     }
-    // STAMPED: derive the two-command wire/apply plan. It is printed and run
-    // ALSO, after adopt.sh below, never as a substitute for it.
     existingVaultPlan = deriveExistingVaultPlan(answers);
   }
 
-  // vault.mode=default-template hands adopt.sh a
-  // --luna-target, and adopt.sh's do_luna() SKIPS the template copy whenever
-  // the destination already EXISTS (`[[ -e "$dest" ]]`), printing a notice and
-  // continuing with rc 0. So pointing default-template at an occupied,
-  // unrelated directory quietly promoted that directory to "your vault". The
-  // run succeeded and the summary claimed it had been scaffolded.
-  //
-  // Fail closed on exactly the case that is unsafe: destination exists and is
-  // NOT a stamped luna vault. A stamped one is fine (that is a re-run; the
-  // copy is correctly skipped and the summary now says so). Checked BEFORE the
-  // shell-out, and isStampedLunaVault is a pure fs read, so the refusal path
-  // runs nothing at all. --dry-run reports the same refusal and exits 0, the
-  // same posture the T5b unstamped refusal above already takes.
   let vaultScaffolded = true;
   if (answers.vault && answers.vault.mode === 'default-template' && answers.vault.path) {
     const dest = expandHome(answers.vault.path);
@@ -5057,36 +3187,22 @@ async function runPlan(answers, args, graph) {
         console.error('  Move/remove it, pick another --luna-target, or answer vault=existing if it really is a luna vault.');
         return args.dryRun ? 0 : 1;
       }
-      // Stamped: the copy will be skipped, which is correct for a re-run,
-      // but the summary must not then claim anything was scaffolded.
       vaultScaffolded = false;
       console.log(`note: ${dest} is an existing stamped luna vault — adopt.sh will skip the template copy.`);
     }
   }
 
   const cmd = deriveCommand(answers);
-  // vaultExisting already printed the serialized answers above, before its
-  // stamp check, never print it twice.
   if (!vaultExisting) process.stdout.write(serialize(answers) + '\n');
   console.log(`derived: ${displayCommand(cmd)}`);
-  // the T5b wire/apply plan is an ADDITIONAL pair of commands
-  // layered on top of adopt.sh above, never a substitute for it, same
-  // posture as the dev overlay just below.
   if (existingVaultPlan) {
     console.log(`derived: ${displayCommand(existingVaultPlan.wire)}`);
     console.log(`derived: ${displayCommand(existingVaultPlan.apply)}`);
   }
-  // the dev overlay is an ADDITIONAL command layered on top of
-  // adopt.sh above, never a substitute for it.
   const overlayCmd = answers.devOverlay ? deriveOverlayCommand() : null;
   if (overlayCmd) console.log(`derived (dev overlay): ${displayCommand(overlayCmd)}`);
 
-  // --dry-run prints the plan (+ T4.5 side effects) and exits WITHOUT
-  // executing or mutating anything.
   if (args.dryRun) {
-    // pass --dry-run through to adopt.sh itself and surface its
-    // per-file plan, rather than stopping at the "derived: ..." line above,
-    // which only restates the command instead of previewing its effect.
     const dryRunRc = runSpawn({ argv: [...cmd.argv, '--dry-run'] });
     if (dryRunRc !== 0) {
       console.error(`himmelctl: adopt.sh --dry-run exited ${dryRunRc}; preview incomplete`);
@@ -5103,11 +3219,6 @@ async function runPlan(answers, args, graph) {
     return 0;
   }
 
-  // The confirm is only meaningful when someone is actually there to answer
-  // it. Non-interactive is only reachable here via --from-profile (cmdInstall
-  // refuses non-interactive without one). That IS the explicit unattended-
-  // execution consent, so skip the prompt entirely rather than block on (or
-  // mis-resolve) a stream with nobody to answer it.
   if (isInteractive(args)) {
     const ans = await askConfirmSafe('Proceed? [Y/n] ');
     if (/^\s*n/i.test(ans)) {
@@ -5117,43 +3228,16 @@ async function runPlan(answers, args, graph) {
     }
   }
 
-  // Fail before any installer/wire/plugin mutation when lane-profile
-  // persistence or the relevant target settings.json cannot be written, so a
-  // predictable consent-boundary failure never lands after the core install.
   provStep = 'preflight';
   if (!await preflightLaneProfileStep(answers)) return 1;
   if (!settingsTargetsWritable(answers)) return 1;
 
-  // T4.5: handover.mode=external → persist HANDOVER_DIR before the install.
-  // inline → no-op (adopt.sh's/setup.sh's own inline handovers/ default).
-  // Fail-closed: a failed write must abort BEFORE the core install shell-out
-  // rather than silently proceed with an unwired handover destination.
-  provOpen(args); // idempotent, cmdInstall already opened the session
+  provOpen(args);
   provStep = 'behaviour-config';
   adopterProfileLib.applyBehaviourConfig(answers.behaviourConfig || {}, { envFile: envFilePath() });
   provStep = 'handover';
   if (!applyHandoverStep(answers)) return 1;
 
-  // NARROWED. The occupied-vault gate above
-  // runs before the plan print, the confirm and the handover write, so minutes
-  // can pass before adopt.sh actually looks at the destination, long enough
-  // for a cloud-sync client to create it. Re-evaluate here, at the last
-  // instruction before the spawn, so both the refusal and the summary reflect
-  // the state adopt.sh is about to see.
-  //
-  // The summary flag is derived from `fs.existsSync(dest)` rather than by
-  // parsing adopt.sh's skip notice out of its output, for two reasons: this is
-  // the SAME predicate adopt.sh's do_luna() branches on (`[[ -e "$dest" ]]`),
-  // so it is the fact itself rather than a report of it; and capturing stdout
-  // to grep for prose would both couple us to that message's wording and cost
-  // the operator live output from a long install (spawnSync cannot stream and
-  // capture at once).
-  //
-  // RESIDUAL WINDOW, stated honestly: a directory created between this line
-  // and adopt.sh's own check still slips through, and adopt.sh would then skip
-  // the copy while the summary says it scaffolded. Closing that entirely
-  // requires adopt.sh to make the decision atomically and report it, its
-  // owner's scope, not this wrapper's.
   if (answers.vault && answers.vault.mode === 'default-template' && answers.vault.path) {
     const dest = expandHome(answers.vault.path);
     const existsNow = fs.existsSync(dest);
@@ -5170,21 +3254,10 @@ async function runPlan(answers, args, graph) {
     vaultScaffolded = !existsNow;
   }
 
-  // T4: execute the derived command VERBATIM; propagate its rc (skip the
-  // post-install enable step if the core install itself failed).
-  // The handlers go up BEFORE the allowlist is staged, so no signal can land
-  // between the staged write and the hold. Staging, every install step and the
-  // restore all run inside one try/finally; the staged allowlist stays only if
-  // every step succeeds, and the finally restores the prior bytes on a non-zero
-  // rc, a throw, a cancellation or a signal-killed child. The no-op handlers stop
-  // SIGINT/SIGTERM/SIGHUP from killing Node before a synchronous child or the
-  // restore's lock wait returns, so the finally still runs.
   const signals = holdSignalsDuringInstall();
   let undoLaneProfile = () => {};
   let installed = false;
   let shimOk = false;
-  // spawnSync blocks the event loop, so a signal that arrived during a step is
-  // only delivered to the handler once the loop turns; let it before checking.
   const interrupted = async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     if (!signals.received()) return false;
@@ -5199,11 +3272,6 @@ async function runPlan(answers, args, graph) {
     if (await interrupted()) return 130;
     provStep = 'adopt';
     const rc = runSpawn(cmd);
-    // write the PATH shim BEFORE checking adopt.sh's rc. A failed
-    // core install (e.g. a plugin SSH-clone failure)
-    // must not leave the adopter with no `himmelctl` on PATH to run
-    // `himmelctl ensure` and resume. Best-effort, same posture as adopt.sh's own
-    // git-hook placement: never blocks on or masks adopt.sh's rc.
     shimOk = applyHimmelctlPathShim(args);
     ensureBusStateDirs();
     if (rc !== 0) {
@@ -5211,8 +3279,6 @@ async function runPlan(answers, args, graph) {
       return rc;
     }
     if (await interrupted()) return 130;
-    // the T5b wire/apply plan runs AFTER adopt.sh succeeds, as an
-    // additional step, never instead of it.
     if (existingVaultPlan) {
       provStep = 'wire';
       const wireRc = runSpawn(existingVaultPlan.wire);
@@ -5223,8 +3289,6 @@ async function runPlan(answers, args, graph) {
       if (applyRc !== 0) return applyRc;
       if (await interrupted()) return 130;
     }
-    // the dev overlay's setup.sh runs AFTER adopt.sh
-    // succeeds, as an additional idempotent mutation step, never instead of it.
     if (overlayCmd) {
       provStep = 'overlay';
       const overlayRc = runSpawn(overlayCmd);
@@ -5233,15 +3297,11 @@ async function runPlan(answers, args, graph) {
     if (await interrupted()) return 130;
     installed = true;
   } finally {
-    // restore first, release after: a second signal during the restore's lock
-    // wait must still meet a handler
     if (!installed) undoLaneProfile();
     signals.release();
   }
   if ((answers.scope || 'project') === 'project' && !args.dryRun) recordGivenProject(projectTargetDir());
 
-  // T4.5: pluginSet=full → the documented per-plugin enable step. lean → no-op
-  // (adopt.sh's/setup.sh's settings-template default).
   const pluginResult = applyPluginStep(answers);
   const lunaResult = applyLunaSectionsStep(answers);
   const commitRulesResult = applyCommitRulesStep(answers);
@@ -5254,11 +3314,6 @@ async function runPlan(answers, args, graph) {
   return finalRc;
 }
 
-// While a staged lane allowlist is live, SIGINT/SIGTERM/SIGHUP get a no-op
-// handler so Node does not die before the synchronous child (spawnSync) returns
-// and the caller's finally can restore the prior allowlist. The handler records
-// the signal: a cancellation the child outlived still fails the install. Returns
-// { release, received() } where received() is the first signal seen, or null.
 function holdSignalsDuringInstall() {
   const sigs = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   let received = null;
@@ -5270,10 +3325,6 @@ function holdSignalsDuringInstall() {
   };
 }
 
-// `install` subcommand handler. T1: the preflight-first gate runs BEFORE any
-// question (the question engine is T2).
-// The UI's Setup page is the one place to finish setup (secrets, commit rules). A real install on a terminal hands off to
-// it; HIMMELCTL_UI_HANDOFF=1/0 forces a side for CI and hermetic tests whose stdout is not a TTY.
 function uiHandoffEnabled() {
   const v = process.env.HIMMELCTL_UI_HANDOFF;
   if (v === '1') return true;
@@ -5286,9 +3337,6 @@ function browserReachable() {
   return process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 }
 
-// Reuse the always-on UI, else a UI an earlier install started, else start a token-bound one, and print the Setup link.
-// The always-on UI saves a secret only from a login session, so its link comes with how to log in.
-// No reachable browser (or no bun) types the secrets in the terminal instead, unless the wizard's own walk already did.
 async function installUiHandoff(answers) {
   const label = 'Finish setup in the UI';
   if (inClaudeSession()) {
@@ -5327,66 +3375,28 @@ async function installUiHandoff(answers) {
 }
 
 async function cmdInstall(args) {
-  // 0. --from-profile: load + validate the FULL schema BEFORE any side
-  //    effect (CR r6). Previously the missing-tool install offer (step 3,
-  //    which can run package-manager installs after a y/N) preceded profile
-  //    validation, so a malformed profile could still trigger installs
-  //    before being rejected. loadProfile is a pure read+validate: invalid
-  //    schema exits 2 naming the field; unreadable/non-JSON throws to
-  //    main()'s catch (exit 1). No stdin wait either way.
   let profileAnswers = null;
   if (args.fromProfile) {
     profileAnswers = loadProfile(args.fromProfile, !args.dryRun);
-    // --scope + --from-profile overrides the profile's own
-    // scope rather than being ignored. The profile stays the single
-    // authority for everything else, same posture as the lane flags above.
     if (args.scope) profileAnswers.scope = args.scope;
   } else if (args.scope) {
-    // --scope alone is a discoverable non-interactive door
-    // it loads the shipped, placeholder-free adopter-<scope> profile
-    // instead of walking the wizard. Resolved from this script's own
-    // location (not repoRoot()/HIMMELCTL_REPO_ROOT, which points hermetic
-    // tests at a throwaway fixture repo with no docs/ tree) so it always
-    // finds the real checked-in file regardless of install target.
     profileAnswers = loadProfile(path.join(__dirname, '..', '..', 'docs', 'setup', 'profiles', `adopter-${args.scope}.install-profile.json`), false);
   }
 
-  // 0.5: --contribute outside a himmel checkout is
-  // refused HERE, before any preflight/question side effect, so an invalid
-  // flag is cheap to fail on, no wizard walk, no cache write. This does NOT
-  // duplicate the step-5.5 gate below: that one is the sole AUTHORITATIVE
-  // check (it also covers --from-profile/legacy-cache devOverlay, which this
-  // early check cannot see since parseArgs refuses --contribute + --from-
-  // profile together); this one exists purely for flag ergonomics on the
-  // --contribute path specifically, so an interactive run never prompts a
-  // single question or persists a devOverlay:true cache before failing.
   if (args.contribute && !contributeCheckoutOk()) {
     console.error(`himmelctl: --contribute requires a himmel checkout — scripts/${contributeOverlayFilename()} not found under ${repoRoot()}`);
     return 1;
   }
 
-  // 1. Hard-gate tool check.
   let missing = hardGateCheck();
-  // 2. Run preflight-adopter.sh; its advisories print verbatim.
   runPreflight(profileAnswers);
-  // 3. Missing tools → install-if-missing offer (interactive) or remediation.
   if (missing.length > 0) {
     const ok = await handleMissing(missing, args);
     if (!ok) return 1;
     missing = [];
   }
-  // 4. All present.
   console.log('preflight OK');
 
-  // 5. T2/T3: gather answers. --from-profile was already loaded + validated
-  //    at step 0 (CR r5 full-schema validation, CR r6 validate-before-side-
-  //    effects ordering); otherwise the question engine prompts interactively
-  //    (and caches the result); --dry-run previews all defaults.
-  //    Non-interactive with no profile refuses cleanly. It NEVER blocks on
-  //    stdin.
-  //    the lane flags shape the interactive + dry-run paths only.
-  //    The --from-profile branch never sees them. parseArgs already refused
-  //    that combination, so the profile stays the single authority there.
   const laneOpts = { lanes: args.lanes, withCodex: args.withCodex, withHermes: args.withHermes };
   let answers;
   let graph = null;
@@ -5401,65 +3411,15 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
-  // 5.2: the himmel checkout is not a project TARGET. Its
-  // .claude/settings.json is the SOURCE this installer generates the hook
-  // block from (CLAUDE.md: "the live inventory is .claude/settings.json"),
-  // hand-curated across many tickets, not a generated artifact, and its
-  // project-scope items (pre-commit gates, the jira dist build,
-  // guardrail-scope, doc-guard-map) are what scripts/setup.sh, the
-  // contributor primitive, installs. Project scope here rewrote that file
-  // from the manifest (2026-09-09 dogfood: 98+/38-, matchers dropped,
-  // timeouts 60 → 15) and dropped a hud config inside the repo.
-  //
-  // Fires on the RESOLVED answers, so it covers every source of scope
-  // (--scope, --from-profile, the interactive wizard's own default), and is
-  // placed BEFORE writeCache below on purpose: a refused install must leave
-  // no `scope: project` record behind for a later status/ensure to converge
-  // against. A dry run is refused too. A preview of an install that cannot
-  // legally run is not a useful preview.
   if ((answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
     console.error(`himmelctl: --scope project is not valid inside the himmel checkout (${displayPath(projectTargetDir())})`);
     console.error('  its .claude/settings.json is the SOURCE this installer generates from, never a target.');
-    // The contributor primitive is rendered from deriveOverlayCommand(), the
-    // SAME derivation that actually spawns it, rather than assumed to be
-    // `bash <script>`. Deriving it means the printed line can never drift from
-    // the command himmelctl would really run.
-    //
-    // Both paths are shell-quoted and ABSOLUTE: a
-    // checkout path containing a space breaks an unquoted path operand, and
-    // the relative `node scripts/himmelctl/bin.js` only resolves from the
-    // checkout root, while the refusal fires from whatever subdirectory the
-    // operator ran it in, which is exactly where they will paste it back.
     const setupCmd = displayCommand(deriveOverlayCommand());
     const binCmd = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
     console.error(`  use: ${setupCmd}   (contributor gates), then: node ${binCmd} install --scope user`);
     return 1;
   }
 
-  // cache the resolved answers regardless of source. Replaying a
-  // profile (--from-profile) is still an install, and the resulting machine
-  // should be as introspectable via `status`/`ensure` as an interactively-
-  // installed one. Gated on !dryRun (one guard, one source of truth for every
-  // branch above): a dry run, from ANY of the three answer-producing
-  // branches, interactive included, must make zero persistent changes.
-  // new adopters default to the stable release channel
-  // (scripts/himmel-update.sh's channel seam). "New" is this STATION never
-  // having a cache before, checked BEFORE writeCache below, since install
-  // always fully replaces the cache with the resolved answers (no merge with
-  // whatever was there), so answers.channel === undefined is true on every
-  // re-install too (interactive re-run, or --from-profile against a
-  // channel-less profile) and cannot by itself distinguish "brand new
-  // station" from "existing station whose incoming answers happen to omit
-  // channel"
-  // re-install into stable, contradicting "unset stays unset").
-  //
-  // A re-install (isNewAdopter=false) with channel-less incoming answers
-  // must carry the STATION's existing channel forward rather than dropping
-  // it. writeCache below replaces the whole file, so doing nothing here
-  // would silently erase a stable/pre station's setting on every reinstall
-  // that doesn't happen to restate it. Read the prior
-  // cache's channel best-effort; an unreadable/malformed prior cache just
-  // means there is nothing to carry forward, not an install failure.
   if (!args.dryRun) {
     const isNewAdopter = !fs.existsSync(cachePath());
     if (answers.channel === undefined) {
@@ -5468,46 +3428,21 @@ async function cmdInstall(args) {
       } else {
         try {
           const prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
-          // Same enum loadProfile()'s checkEnum('channel', ...) enforces on
-          // a --from-profile file. This raw cache read bypasses that
-          // validator, so re-check it here rather than trusting any string.
           if (['stable', 'pre'].includes(prior.channel)) answers.channel = prior.channel;
         } catch {
-          // unreadable/malformed prior cache: nothing to carry forward
         }
       }
     }
-    // the session opens here, before the first mutation (the
-    // cache write), so the cache row and the saved-profile row join the same
-    // session as runPlan's rows; runPlan's own provOpen is then a no-op.
     provOpen(args);
     writeCache(answers);
   }
 
-  // 5.5: devOverlay is only valid inside a himmel checkout
-  // it layers the contributor-dev setup.sh primitive on top of the
-  // install (see deriveOverlayCommand()), and that primitive does not exist
-  // anywhere else. This is the ONE authoritative gate: it fires on the
-  // resolved answers regardless of source (--contribute, a --from-profile
-  // file with devOverlay:true, or a legacy role:"contributor" cache migrated
-  // by loadProfile), checked before runPlan's first side effect (adopt.sh).
-  // A --contribute-only pre-check used to sit above step 1, but it covered
-  // only that one source, leaving --from-profile/legacy-cache devOverlay to
-  // reach adopt.sh before the (then unreachable) overlay-spawn failure.
   if (answers.devOverlay && !contributeCheckoutOk()) {
     console.error(`himmelctl: --contribute requires a himmel checkout — scripts/${contributeOverlayFilename()} not found under ${repoRoot()}`);
     return 1;
   }
 
-  // T4/T4.5/T5a: derivation, vault gate, handover/pluginSet, shell-out.
   const rc = await runPlan(answers, args, graph);
-  // offer to save the answered profile ONLY after a genuinely
-  // successful, non-dry-run, interactive install, never on a failed run
-  // (rc !== 0 must reach the caller untouched, no prompt), never on
-  // --dry-run (zero mutations), never non-interactively (--from-profile
-  // must not block on stdin). This is a NEW call site alongside the
-  // existing writeCache(answers) above. That cache write's own ordering is
-  // untouched.
   if (rc === 0 && !args.dryRun && shouldPrompt(args)) {
     await offerSaveProfile(answers);
   }
@@ -5521,43 +3456,6 @@ async function cmdInstall(args) {
   return rc;
 }
 
-// ── uninstall (§5.5 locked decision, operator 2026-07-11) ───────────────────
-//
-// A THIN wrapper: summary + one confirm (default-No, only y/yes
-// consents; runPlan's `Proceed?` is default-Yes), then exec uninstall.sh
-// verbatim. Passes through NOTHING speculative from the cached install
-// profile. uninstall.sh's own scope flags (--skip-plugins etc.) have
-// no analog in the Draft-A answer schema and this subcommand does not even
-// read a profile. The one flag ALWAYS added is --yes/-Yes: the wizard's own
-// confirm above IS the one confirm, so the delegate script must not ask
-// again (asking again would also hit an already-drained/closed stdin and
-// fail-closed-abort the underlying script even after the operator said yes).
-
-// Derive { argv } for the uninstall command, honoring the same
-// HIMMELCTL_REPO_ROOT seam as deriveCommand.
-//
-// --dry-run runs the executor's OWN dry-run (never with --yes, so
-// it can never be mistaken for a wet run). The executor is what knows every
-// path/hook/settings key, and reading it from one place keeps the preview and
-// the teardown from drifting. --purge-state is the code-vs-state switch; the
-// default (absent) keeps operator state.
-// deriveUninstallCommand lives in lib/uninstall-wrapper.js now
-// S13 item 2), parameterized on repoRoot/bashPath instead of calling
-// repoRoot()/resolveBash() itself.
-
-// sub-ticket E (uninstall-completeness, operator LOCKED
-// 2026-07-17): uninstall.sh already tears down himmel's OWN wiring
-// symmetrically. That stays untouched (§ header above: "Keep uninstall.sh
-// as the executor"). What was missing is that cmdUninstall was manifest-
-// BLIND: it never told the operator what SHARED items (toolchain, global
-// tools, plugins other projects may use) himmel installs/requires, and never
-// verified its own teardown actually converged. partitionOffboard() splits
-// the manifest's 32 items by their `offboard` field (manifest-lint.mjs
-// validates the vocabulary): 'unwire' (default when absent), himmel-owned,
-// uninstall.sh's job; 'advise', a shared dep/tool/plugin, NEVER auto-
-// removed (removing a shared dep can break another project, only listed);
-// 'keep', the operator's own content (the vault), never removed OR advised
-// removing.
 function partitionOffboard(manifest) {
   const unwireItems = [];
   const adviseItems = [];
@@ -5571,38 +3469,6 @@ function partitionOffboard(manifest) {
   return { unwireItems, adviseItems, keepItems };
 }
 
-// Print the manifest-driven plan: what uninstall.sh is about to tear down
-// (himmel-owned), the shared-item ADVISORY (never removed: the operator
-// decides), and the keep set (left untouched, one line). Printed BEFORE the
-// confirm gate (and unconditionally under --dry-run) so the operator sees
-// the full picture before consenting to anything.
-//
-// unwireItems is NOT a "these N items are each individually torn down" list,
-// per checkUninstallCompleteness's comment above, only the couple of items
-// that carry an actual `unwire` descriptor (wiring-pretooluse,
-// wiring-statusline) are machine-level wiring uninstall.sh's [1/6]-[6/6]
-// steps actually reverse. The rest of the offboard:'unwire' set
-// (jira-cli-dist-build, guardrail-scope, doc-guard-map, hermes-lanes,
-// telegram-bridge, ...) are repo-local files/artifacts uninstall.sh
-// deliberately leaves in place (its own "NOT touched" footer: "the himmel
-// clone itself"). Those that live in the himmel clone go away when the clone
-// itself is deleted, not because uninstall.sh removed them one by one. That is
-// NOT true of what a project-scope adopt copied into the ADOPTER's repo
-// (scripts/) or of Claude's workspace-trust entry: deleting a
-// clone never touches those, and uninstall.sh names them as kept in its own
-// footer. The header below must not claim otherwise; it states what
-// uninstall.sh's machine-level steps do and where the rest stays.
-// the ids manifest.json prints for qmd (qmd-binary, qmd-index)
-// carry no path of their own. The resolved on-disk location only lives in
-// scripts/install/uninstall-manifest.tsv's one 'qmd'-surface row (qmd-fork:
-// the checkout + bun-global symlink + index collection both ids point at).
-// Reuses expandHome() for the {HOME} token, the same convention bin.js
-// already uses for a literal '~', instead of a second home-resolution
-// helper. Never throws: an unreadable tsv or no 'qmd' row -> null (caller
-// falls back to the bare id); a resolved path that doesn't exist -> size
-// 'absent'; any stat/readdir error walking the tree (permissions, races) ->
-// 'size unknown'. The walk never follows symlinks, so a symlink cycle inside
-// the tree cannot recurse forever.
 function qmdOffboardLocation() {
   let resolved;
   try {
@@ -5663,85 +3529,14 @@ function printOffboardPlan(unwireItems, adviseItems, keepItems) {
   console.log(`left untouched (your data): ${keepItems.map((i) => withLoc(i.id)).join(', ')}`);
 }
 
-// Post-teardown completeness check (the manifest-driven "converge" value-
-// add): probes the himmel-owned unwire set and WARN-lists anything still
-// present. Scoped to items that carry an actual `unwire` descriptor,
-// NOT every offboard:unwire item, because most of the other unwire-
-// classified items (jira-cli-dist-build, guardrail-scope, doc-guard-map,
-// hermes-lanes, telegram-bridge, ...) probe REPO-OWNED files/artifacts that
-// uninstall.sh deliberately leaves in place (its own "NOT touched" footer:
-// "the himmel clone itself, .env, and worktrees") or machine state outside
-// uninstall.sh's documented steps (jira-env-keys' .env, qmd-index,
-// graphify-mcp, handover-wiring, scheduler-backend's tool-presence probe).
-// Probing those would read 'present' on EVERY run regardless of whether
-// uninstall actually converged anything, noise, not signal. The two items
-// that currently carry an `unwire` descriptor (wiring-pretooluse,
-// wiring-statusline) are exactly the ones uninstall.sh's [6/6] step
-// reverses, and BOTH declare `scopes: ["project", "user"]`, so each
-// convergeable item is probed once per entry in its own `item.scopes` (not a
-// hardcoded single scope): 'user' -> ctx.scope='user' (probes.js's
-// resolveConfigFile ignores targetPath for user scope and resolves against
-// $HOME, matching uninstall.sh's own USER_SETTINGS default); 'project' ->
-// ctx.scope='project' with ctx.targetPath=repoRoot() (matching
-// settingsPath()'s project-scope convention in install-engine.js).
-//
-// an earlier version of this comment claimed "uninstall.sh
-// reverses the wiring at whichever settings.json it wired, and for a machine
-// offboard that's this himmel checkout's OWN project-scope .claude/
-// settings.json as well as the operator's user-scope one". That premise is
-// FALSE against the actual script. scripts/uninstall.sh's [6/6] step
-// ("Unwiring ~/.claude/settings.json...") unwires exactly ONE file,
-// USER_SETTINGS ("${HIMMEL_USER_SETTINGS:-$HOME/.claude/settings.json}");
-// REPO_ROOT is used elsewhere in the script (plugins, pre-commit, telegram)
-// but never to locate a project-scope settings.json to unwire. uninstall.sh
-// is user-scope only. There is no project-scope target for it to have
-// reversed, so probing scope='project' against repoRoot() when repoRoot() IS
-// himmel's own checkout was always reading himmel's OWN git-tracked
-// .claude/settings.json (repo source carrying the committed dev chain,
-// which uninstall correctly never touches) as if it were adopter-owned
-// residue, a structural false positive, not a real leftover. This is now
-// guarded below (isHimmelOwnCheckout): the 'project' scope is skipped ONLY
-// when repoRoot() identity-matches himmel's own canonical checkout;
-// 'user' is always probed, since user-scope residue is the only kind
-// uninstall.sh could actually leave behind. Do NOT re-widen this to
-// "probe project unconditionally". That was tried once already (the
-// sentence this replaces) and reintroduces the exact false positive
-// fixes; do NOT narrow it to "probe project only when the
-// settings.json isn't git-tracked" either. An adopter who commits their
-// own .claude/settings.json would then be silently exempted from real
-// leftover-wiring detection.
-//
-// Non-fatal: never changes cmdUninstall's own exit code. That stays the
-// teardown's rc.
 function checkUninstallCompleteness(unwireItems) {
   const convergeable = unwireItems.filter((item) => item.unwire);
   const root = repoRoot();
-  // True iff `root` (the project-scope probe target) IS himmel's own
-  // canonical checkout, not a separate adopter project. See the
-  // comment above. Compared by identity (git-common-dir, then dev+ino), not
-  // by string equality, so a trailing separator, a linked worktree, a
-  // symlinked path segment, POSIX-vs-Windows slash style, or Windows
-  // drive-letter casing cannot misclassify it, same convention
-  // primaryCheckoutRoot() above and pr-check-context.sh's `-ef` anchor
-  // comparison use for the identical class of problem. Computed once (not
-  // per item/scope): cheap relative to the probes themselves, and every
-  // convergeable item shares the same answer.
   const isHimmelOwnCheckout = sameFsEntry(primaryCheckoutRoot(root), primaryCheckoutRoot(himmelRoot()));
-  // the "never changes cmdUninstall's exit code" guarantee
-  // above must be STRUCTURAL, not merely incidental to today's probes. This
-  // runs between the teardown's `const rc = runSpawn(cmd)` and `return rc`, so
-  // any throw here would propagate and mask the real rc. The current two
-  // probes (settings-hooks/settings-key) don't throw, but a per-item guard
-  // (now per item+scope) keeps that true for any future probe: a throw is
-  // caught, WARN-noted, and never allowed to escape.
   const residue = [];
   for (const item of convergeable) {
     const scopes = item.scopes && item.scopes.length > 0 ? item.scopes : ['user'];
     for (const scope of scopes) {
-      // skip the project-scope probe when `root` IS himmel's
-      // own checkout. uninstall.sh never had a project-scope target to
-      // reverse there (see the comment above), so probing it only ever
-      // reads himmel's own tracked repo source. 'user' is never skipped.
       if (scope === 'project' && isHimmelOwnCheckout) continue;
       const ctx = { repoRoot: root, targetPath: root, scope, env: process.env, scopeFileOnly: true };
       try {
@@ -5757,12 +3552,6 @@ function checkUninstallCompleteness(unwireItems) {
   }
 }
 
-// class of each named uninstall-manifest row, read the way
-// uninstall.sh reads it (HIMMEL_UNINSTALL_MANIFEST override, else
-// scripts/install/uninstall-manifest.tsv; TAB columns id, class, ...). Returns
-// { id: class } for the requested ids, or null when the file is unreadable or
-// lacks one of them. The caller then makes no per-class claim. Deliberately
-// not a validator: uninstall.sh owns row validation and refuses a bad manifest.
 function uninstallManifestClasses(ids) {
   try {
     const file = process.env.HIMMEL_UNINSTALL_MANIFEST
@@ -5779,10 +3568,6 @@ function uninstallManifestClasses(ids) {
   }
 }
 
-// The pre-flight operator-state lines. Per row, mirrors uninstall.sh's step-2
-// plan: class state -> removed only by --purge-state; code -> always removed;
-// anything else (keep) -> never removed, naming the class. Both rows state (the
-// shipped manifest) keeps the original two-line wording.
 function operatorStateBanner(purgeState) {
   const shipped = purgeState
     ? '  --purge-state: operator state (telegram pairing, bridge state) is REMOVED too.'
@@ -5800,21 +3585,7 @@ function operatorStateBanner(purgeState) {
   })];
 }
 
-// A thin bin.js-side wrapper around lib/uninstall-wrapper.js's
-// runUninstallWrapper: builds the header/afterRun
-// closures bin.js owns (the manifest-driven offboard plan + the post-teardown
-// completeness check, both clone-dependent, so standalone.js's own call
-// skips them) and passes resolveBash()/repoRoot(). The TTY/--yes/spawn/
-// launcher-removal logic itself now lives in the wrapper module.
 async function cmdUninstall(args) {
-  // Guard the manifest load: uninstall is the "thin wrapper, always works,
-  // last resort" escape hatch (see the design comment above operatorStateBanner).
-  // A missing/malformed scripts/install/manifest.json must never abort the
-  // whole uninstall (loadManifest()/partitionOffboard() throw uncaught
-  // otherwise, which main()'s catch turns into a hard exit(1), even under
-  // --dry-run). On failure, WARN and skip ONLY the manifest-driven advisory
-  // plan + completeness check; the derive->confirm->spawn teardown still
-  // runs unconditionally, same as before this sub-ticket existed.
   let offboard = null;
   const header = (purgeState) => {
     console.log('himmelctl: this will offboard himmel from this machine —');
@@ -5834,9 +3605,6 @@ async function cmdUninstall(args) {
   return uninstallWrapperLib.runUninstallWrapper(args, { bashPath: resolveBash(), repoRoot: repoRoot(), header, afterRun });
 }
 
-// ── PATH launcher ──────────────────────────────────────────
-//
-// himmelctlBinDir lives in lib/launcher.js now.
 function pathContainsDir(dir) {
   const raw = process.env.PATH || '';
   const key = (p) => path.resolve(String(p).replace(/^"|"$/g, ''));
@@ -5850,41 +3618,10 @@ function printHimmelctlPathInstruction(binDir) {
   console.log(`himmelctl: ${binDir} is not on PATH; add this line to your shell profile, then open a new shell: export PATH=${quoted}:"$PATH"`);
 }
 
-// Write a tiny relative wrapper plus a JS target loader. The wrapper never
-// embeds the checkout path: it uses its own directory, so paths with spaces
-// stay quoted. Re-running install/update
-// rewrites only the loader's absolute target, which re-points a moved checkout.
-//
-//  • The loader target is the PRIMARY checkout, not repoRoot(). A launcher
-//    written from a linked feature worktree must not bind to the disposable
-//    worktree (see primaryCheckoutRoot).
-//  • Every generated file carries SHIM_MARKER; an existing destination is
-//    overwritten ONLY if it already carries the marker (writeMarkedLauncher).
-//    A third-party `himmelctl`, an operator's hand-written launcher, or a
-//    symlink is refused, never clobbered. Writes go via a sibling tmp + atomic
-//    rename so a partial write can never leave a broken launcher.
-// SHIM_MARKER, fileCarriesMarker, writeMarkedLauncher, removeMarkedLauncher and
-// removeHimmelctlLaunchers now live in lib/launcher.js.
-
-// True iff <a> and <b> are the SAME filesystem entry, dev+ino identity, the
-// Node equivalent of shell `test -ef`. Trailing-separator- and
-// slash-style-insensitive (fs.statSync resolves the real on-disk file, unlike
-// a bare fs.realpathSync string compare, which can preserve the CALLER's input
-// casing instead of normalizing it. realpath
-// alone is not a safe discriminator here). Symlinked path segments resolve
-// correctly too, since statSync (unlike lstatSync) follows symlinks. Returns
-// false, never throws, when either path can't be stat'd.
 function sameFsEntry(a, b) {
   try {
-    // 64-bit inodes above 2^53 lose precision as JS Numbers, so
-    // two distinct entries could compare equal. Ask for BigInts; BigInt()
-    // also normalizes a stat result that ignored the option.
     const sa = fs.statSync(a, { bigint: true });
     const sb = fs.statSync(b, { bigint: true });
-    // a filesystem that does not report inode numbers can
-    // return ino===0 (and dev===0) for every entry, which would otherwise
-    // make this compare equal for ANY two paths. Reject that degenerate
-    // case explicitly rather than letting a false identity match through.
     const ino = BigInt(sa.ino);
     return ino !== 0n && BigInt(sa.dev) === BigInt(sb.dev) && ino === BigInt(sb.ino);
   } catch (_e) {
@@ -5892,22 +3629,15 @@ function sameFsEntry(a, b) {
   }
 }
 
-// create $XDG_STATE_HOME/himmel and himmel/bus at 0700 so a fresh
-// station has the private bus directories before any bus use (himmel-bus's
-// store.busRoot self-heals on first use). Idempotent: only a
-// directory created here is chmod'd; an existing one is left exactly as it is.
-// Best-effort, never fails the install.
 function ensureBusStateDirs() {
   const xdg = process.env.XDG_STATE_HOME;
   const stateHome = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'state');
-  // Missing ancestors (a fresh HOME without ~/.local) get the default mode;
-  // only the three directories below are ours to make private.
   try { fs.mkdirSync(path.dirname(stateHome), { recursive: true }); } catch (_e) { return; }
   for (const dir of [stateHome, path.join(stateHome, 'himmel'), path.join(stateHome, 'himmel', 'bus')]) {
     if (fs.existsSync(dir)) continue;
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
-      fs.chmodSync(dir, 0o700); // mkdir's mode is masked by the umask
+      fs.chmodSync(dir, 0o700);
     } catch (_e) {
       return;
     }
@@ -5927,33 +3657,15 @@ function applyHimmelctlPathShim(args) {
     return true;
   }
 
-  // The bundle is written BEFORE the launcher (design §3.3): a launcher must
-  // never point at a fallback that does not exist yet. Best-effort, same
-  // posture as the launcher write itself. A failed bundle write WARNs
-  // (inside writeStandaloneBundle) and never blocks the PATH launcher.
   standaloneBundleLib.writeStandaloneBundle(repoRootPath);
 
   try {
     fs.mkdirSync(binDir, { recursive: true });
-    // re-exec bin.js as a child process rather than requireing
-    // it. A require() runs with require.main === himmelctl.js, so bin.js's
-    // own `if (require.main === module)` guard never fires and
-    // main() silently never runs (rc 0, no output). A child process always
-    // has its own require.main === itself, so the guard passes as intended.
-    //
-    // design §7: two absolute paths are embedded at write time, the clone
-    // target and the bundle fallback, and the first that exists on disk at
-    // RUN time (not write time) is used, so a launcher written while the
-    // clone is present still falls back correctly once it is later deleted.
     const jsBody = `'use strict';\n// ${launcherLib.SHIM_MARKER}\nconst fs = require('fs');\nconst t = ${JSON.stringify(target)};\nconst f = ${JSON.stringify(fallback)};\nconst e = fs.existsSync(t) ? t : fs.existsSync(f) ? f : t;\nconst { status } = require('child_process').spawnSync(process.execPath, [e, ...process.argv.slice(2)], { stdio: 'inherit' });\nprocess.exit(status === null ? 1 : status);\n`;
     if (!launcherLib.writeMarkedLauncher(path.join(binDir, 'himmelctl.js'), jsBody)) return false;
     const launcher = path.join(binDir, 'himmelctl');
     const shBody = `#!/usr/bin/env sh\n# ${launcherLib.SHIM_MARKER}\nexec node "$(dirname "$0")/himmelctl.js" "$@"\n`;
     if (!launcherLib.writeMarkedLauncher(launcher, shBody, 0o755)) return false;
-    // a `himmel` alias beside himmelctl, so `himmel update` works
-    // in any shell (fish included) without shell config. Best-effort: a
-    // third-party `himmel` is refused by writeMarkedLauncher (with its own
-    // message) and must not fail the himmelctl launcher.
     launcherLib.writeMarkedLauncher(path.join(binDir, 'himmel'), shBody, 0o755);
   } catch (e) {
     console.error(`himmelctl: failed to write PATH launcher in ${binDir}: ${e.message}`);
@@ -5964,21 +3676,6 @@ function applyHimmelctlPathShim(args) {
   printHimmelctlPathInstruction(binDir);
   return true;
 }
-
-// removeHimmelctlLaunchers lives in lib/launcher.js now.
-
-// ── update ──────────────────────────────────────────────────
-//
-// A THIN wrapper, same shape as cmdUninstall above: derive the command and
-// runSpawn it verbatim. The full dependency-chain check/update (git pull,
-// marketplace re-sync, jira CLI dist rebuild, qmd fork, hermes, luna
-// template, per-item status + abort-on-first-failure) lives ENTIRELY in
-// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-update`
-// skill run the SAME engine and never drift apart. No confirm prompt (unlike
-// uninstall): matches /himmel-update's own established no-confirm behavior.
-// An update is not the destructive, one-way action uninstall is. --dry-run
-// prints the derived plan and executes nothing, same contract as
-// install/uninstall's own --dry-run.
 
 function deriveUpdateCommand() {
   const script = path.join(repoRoot(), 'scripts', 'himmel-update.sh');
@@ -5998,21 +3695,12 @@ async function cmdUpdate(args) {
   provStep = 'update';
   const rc = runSpawn(cmd);
   if (rc !== 0) return rc;
-  // The PATH launcher is a best-effort rider on a successful update
-  // applyHimmelctlPathShim has already printed the
-  // specific refusal/error. A failed launcher write must NOT mask the update's
-  // success in this exit code (automation keys off rc 0/!=0), so surface a LOUD
-  // warning and keep rc 0. The launcher is best-effort, never a hard dependency.
   if (!applyHimmelctlPathShim(args)) {
     console.error('himmelctl: WARN: update succeeded, but the PATH launcher could not be written (see above); the update is complete — the launcher is best-effort');
   }
   return 0;
 }
 
-// A release tree in the versioned layout has no upstream to
-// pull, so himmel-update.sh would refuse it. Its update is download -> verify
-// -> extract into a new version dir -> atomic `current` swap
-// (lib/tarball-update.js); the launcher rider is the git route's.
 async function cmdUpdateVersioned(args, layout) {
   console.log(`derived: versioned tarball update of ${layout.base} (current -> ${path.basename(layout.dir)}): release lookup, download, sha256 verify, extract into a new version dir, swap current`);
   if (args.dryRun) {
@@ -6034,49 +3722,15 @@ async function cmdUpdateVersioned(args, layout) {
   return 0;
 }
 
-// ── profile ─────────────────────────────────────────────────
-//
-// A THIN passthrough, same shell-out shape as deriveUpdateCommand/cmdUpdate
-// (resolveBash()): forward
-// argvRest VERBATIM to plugin-profile.sh and propagate its exit code. The
-// script owns its own verb/flag grammar (list/lean/full/enable/disable,
-// --json, --dry-run, --template PATH, a bare-or-full <spec>) plus every bit
-// of the resolution/refusal logic. None of that is reimplemented here.
 function cmdProfile(argvRest) {
   const script = path.join(repoRoot(), 'scripts', 'machine-setup', 'plugin-profile.sh');
   return runSpawn({ argv: [resolveBash(), script, ...argvRest] });
 }
 
-// ── status ────────────────────────────────────────
-//
-// A read-only severity diff: desired = the target's manifest-derived
-// `enabled` flags (lib/state.js), actual = a fresh probe run (lib/probes.js)
-// for every desired-enabled item. NEVER prompts (no readline anywhere in
-// this section) and NEVER mutates, ever. A target with no
-// state.json entry yet, or one whose entry predates a manifest update, is
-// derived/migrated in memory only (statusReportLib's own stateLib.load()/
-// deriveTarget() fallback, never ensureTarget()/save()). Persisting that
-// derived-or-migrated entry is `install`'s and `ensure`'s job; `status`
-// never creates or touches state.json.
-//
-// Target resolution mirrors adopt.sh / state.js's own targetKeyForScope
-// (not exported, replicated here as the same one-line formula its module
-// header documents): project scope keys off path.resolve(process.cwd()),
-// user scope is the literal "user" key. `status` must therefore be run from
-// the same location the corresponding `install` was run from, the
-// adopted project's root for project scope, or the himmel checkout for
-// user scope (review carry-forward #1).
-
 function loadManifest() {
   return JSON.parse(fs.readFileSync(path.join(repoRoot(), 'scripts', 'install', 'manifest.json'), 'utf8'));
 }
 
-// cmdStatus is now a thin caller: it resolves scope/target
-// and delegates the desired-vs-actual results loop, including any
-// derive-or-migrate comparison, to the parameterized
-// statusReportLib.statusReport() (lib/status-report.js), which does its own
-// state.json READ and never writes it, then only
-// renders/emits its output.
 async function cmdStatus(args) {
   const manifest = loadManifest();
 
@@ -6101,12 +3755,6 @@ async function cmdStatus(args) {
   const scope = cachedAnswers.scope;
   const baseTargetPath = scope === 'user' ? repoRoot() : path.resolve(process.cwd());
 
-  // status is documented read-only and must stay that way. The
-  // derive-or-migrate comparison lives entirely in statusReportLib's own
-  // in-memory stateLib.load()/deriveTarget() fallback (its module header),
-  // which never calls stateLib.save()/ensureTarget(). Persisting a
-  // newly-derived or migrated target entry is `install`'s and `ensure`'s
-  // job, not a side effect of asking for a read.
   const report = statusReportLib.statusReport({
     manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items,
   });
@@ -6122,20 +3770,12 @@ async function cmdStatus(args) {
     return byGroup !== 0 ? byGroup : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
   for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.detail}`);
-  // an n/a row is either "not wanted here" (desired:false) or a
-  // wanted item downgraded from red because it is optional/not initialized yet
-  // (desired:true). "0 red" alone hides that second kind, so name it. Text
-  // only. The --json summary shape above is byte-stable.
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
   printOrphanedBundleInfo();
   return 0;
 }
 
-// `report --json`. Read-only; composes the existing engines
-// (lib/config-feed.js). Row ids are free-form (doctor:C24-x, flag:NAME), so
-// --items is NOT validated against the manifest here. An unknown id yields no
-// row. No install profile is not an error: the feed says profileCache:false.
 function cmdReport(args) {
   if (!args.json) {
     console.error('himmelctl: report requires --json');
@@ -6152,7 +3792,6 @@ function cmdReport(args) {
   return 0;
 }
 
-// the newest ~/.claude/projects/<slug>/<session-id>.jsonl by mtime, or null.
 function latestSessionId(projects) {
   let best = null, bestMs = -1;
   let slugs = [];
@@ -6222,9 +3861,6 @@ function cmdProjects(args) {
   return 0;
 }
 
-// `ui` runs scripts/config-ui/server.ts under bun in the
-// foreground. The server prints the tokened URL itself; this verb only locates
-// it, refuses a missing bun, and forwards the exit code.
 function cmdUi(args) {
   if (args.service && args.readOnly) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
@@ -6259,82 +3895,30 @@ function cmdUi(args) {
     }
   }
   const agui = run === 'fleet' ? ['--agui'] : run ? ['--agui', run] : [];
-  // a read-only start builds nothing; the ad-hoc hand-off (ui-service.js) and --service never come through here.
   const serverArgs = [server, '--port', String(args.port === null ? 0 : args.port), ...(args.readOnly ? ['--read-only'] : ['--build-if-missing']), ...agui];
   return new Promise((resolve) => {
     const child = require('child_process').spawn('bun', serverArgs, { stdio: 'inherit' });
-    // A signal to this wrapper must reach the server, never orphan it.
     for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
     child.on('error', (e) => { console.error(`himmelctl: ui: ${e.message}`); resolve(1); });
     child.on('exit', (code, sig) => resolve(sig ? 0 : code === null ? 1 : code));
   });
 }
 
-// the health-check surface for
-// a machine that already deleted its clone is `himmelctl status`. There is
-// no separate `doctor` verb in this CLI. A bundle whose ledger-recorded
-// himmel_root is gone is not itself a fault (that IS the standalone path's
-// whole point), so it stays out of the red/degraded/green/n/a item report
-// (and out of --json, whose shape test-wizard-status-golden.sh pins). This
-// is a one-line INFO surfaced only in the text report.
 function printOrphanedBundleInfo() {
   try {
     const meta = JSON.parse(fs.readFileSync(path.join(standaloneBundleLib.bundleDir(), 'bundle.json'), 'utf8'));
     if (meta.marker === standaloneBundleLib.BUNDLE_MARKER && meta.himmel_root && !fs.existsSync(meta.himmel_root)) {
       console.log(`INFO  standalone-uninstaller  clone gone (${meta.himmel_root}); undo with: ${nodeScriptCmd(path.join(standaloneBundleLib.bundleDir(), 'standalone.js'))} uninstall --purge-state`);
     }
-  } catch (_e) { /* no bundle, or not ours */ }
+  } catch (_e) { }
 }
 
-// ── gaps ─────────────────────────────────────
-//
-// "What does starter not get from operator?" A NEW subcommand, not a
-// `status` mode, deliberately: ALLOWED_OPTIONS is a per-subcommand
-// allowlist and main()'s dispatch is a flat uniform chain, so a new
-// subcommand costs one allowlist row, one dispatch line, one function and
-// one USAGE entry, and changes NO existing command. A `--gaps` flag on
-// `status` would instead mutate a shipped contract: status's flags are
-// exactly ['items','json'], --json's shape is pinned by
-// test-wizard-status-golden.sh, and --items would need a new conflict rule.
-// `scope`/`config`/`deps` are precedent for a subcommand owning its own
-// grammar.
-//
-// gaps diffs THIS setup's saved profile (default cachePath(), or
-// --from-profile) against a reference profile (default docs/setup/profiles/
-// operator.install-profile.json, or --preset <name>) and prints four
-// DISTINCT groups. Conflating them is exactly what makes this tribal
-// knowledge today:
-//   (a) answered off/none: the reference has it on, this setup turned it
-//       off. The operator's OWN CHOICE, explicitly labelled so it never
-//       reads as a deficiency.
-//   (b) not recorded: the field is genuinely absent from this profile (a
-//       profile written before the question existed), never a false "off"
-//       answer the operator never made.
-//   (c) reference-only: what the operator machine runs, each with its state.
-//   (d) present but unverified: this setup's answer matches the reference
-//       (both "on"), but gaps is a static profile diff, never a live probe;
-//       named as still-manual (run `himmelctl status` to confirm it's
-//       actually wired).
-//
-// gaps is a REPORT, not a gate: it exits 0 whenever the report was
-// produced, even when gaps exist. Non-zero is reserved for real errors (no
-// profile found, an unreadable/invalid preset, a bad flag), same posture
-// exit 2 already carries for a bad arg line elsewhere in this file.
 const TBD_DELTA = require('./tbd-delta.json').entries;
 
-// getPath(obj, 'a.b.c') -> obj.a.b.c, or undefined on any missing hop,
-// used below so FIELDS can name a comparable leaf as one dotted string.
 function getPath(obj, p) {
   return p.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj);
 }
 
-// The comparable v2-schema leaves group (a)/(c) diff over. `isOff(v)`
-// answers "does this value mean not-using-the-feature" for THAT field.
-// pluginSet is deliberately absent (v2 fixes it to 'lean' on both sides, so
-// it can never differ) and vault.path/handover.path/bridge.envPath etc are
-// deliberately absent (personal/placeholder values, not toggles. Only
-// vault.mode/handover.mode/bridge.enabled, the actual on/off signal, are
-// compared).
 const GAPS_FIELDS = [
   { path: 'devOverlay', label: 'contributor dev overlay (--contribute)', isOff: (v) => v !== true },
   { path: 'alwaysOn', label: 'always-on initiative', isOff: (v) => v !== true },
@@ -6346,11 +3930,6 @@ const GAPS_FIELDS = [
   { path: 'luna.phiDeclared', label: 'PHI vault declaration', isOff: (v) => v !== true },
 ];
 
-// diffProfiles(thisProfile, reference) -> { choices, unverified, notRecorded },
-// group (a), (c), and a fourth "not recorded" group in one pass. A
-// field/cadence/lane only ever lands in ONE of the three (never more): it's
-// only interesting at all when the reference has it on; from there, this
-// setup's own value decides which group it belongs to.
 function diffProfiles(thisProfile, reference) {
   const choices = [];
   const unverified = [];
@@ -6358,16 +3937,9 @@ function diffProfiles(thisProfile, reference) {
 
   for (const f of GAPS_FIELDS) {
     const refVal = getPath(reference, f.path);
-    if (refVal === undefined || f.isOff(refVal)) continue; // reference doesn't have it either
+    if (refVal === undefined || f.isOff(refVal)) continue;
     const thisVal = getPath(thisProfile, f.path);
     if (thisVal === undefined) {
-      // The field is genuinely ABSENT from this profile (not merely
-      // "off"), same collapse buildAnswers() fought above (~line 894):
-      // an older profile written before this question existed round-trips
-      // as a missing key, not a false "off" answer. isOff(undefined) would
-      // treat it as a choice, which would put a claim the operator never
-      // made under "your own choice, not a gap", so it's reported
-      // separately, before isOff ever sees it.
       notRecorded.push({ field: f.path, label: f.label, referenceValue: refVal });
     } else if (f.isOff(thisVal)) {
       choices.push({ field: f.path, label: f.label, thisValue: thisVal, referenceValue: refVal });
@@ -6382,10 +3954,6 @@ function diffProfiles(thisProfile, reference) {
     const label = `cadence: ${row.id}`;
     const thisValRaw = thisProfile.cadences && thisProfile.cadences[row.id];
     if (thisValRaw === undefined) {
-      // Same collapse as GAPS_FIELDS above: a profile written before this
-      // cadence existed (or before cadences were tracked at all) round-trips
-      // as a missing key, not a false "off" answer. Report it as not
-      // recorded rather than as a choice the operator never made.
       notRecorded.push({ field: `cadences.${row.id}`, label, referenceValue: refVal });
       continue;
     }
@@ -6398,13 +3966,6 @@ function diffProfiles(thisProfile, reference) {
 
   const refLanes = new Set(reference.lanes || []);
   const thisLanes = new Set(thisProfile.lanes || []);
-  // Same collapse as GAPS_FIELDS/cadences above: a legacy v1 non-adopter
-  // (contributor) profile round-trips lanes:[] with no lanesMeaningful. The
-  // lanes question was never asked of it (loadProfile's own !isV2
-  // role==='adopter' exemption lets exactly this shape validate), so an
-  // absent lane here must not be reported as a choice the operator never
-  // made. lanesAnswerNeverAsked distinguishes that from an EXPLICIT empty
-  // selection (lanes:[], lanesMeaningful:true), which stays a real choice.
   const lanesNeverAsked = lanesAnswerNeverAsked(thisProfile);
   for (const laneId of adopterProfileLib.ALL_LANE_IDS) {
     if (!refLanes.has(laneId)) continue;
@@ -6421,10 +3982,6 @@ function diffProfiles(thisProfile, reference) {
   return { choices, unverified, notRecorded };
 }
 
-// referenceOnlyList() -> group (b), sorted by doc row number for a stable
-// rendering/JSON order matching the doc's own table order (numeric sort,
-// not lexicographic: row keys are numeric strings, and "10" < "2"
-// lexicographically would misorder the doc's own row sequence).
 function referenceOnlyList() {
   return Object.keys(TBD_DELTA)
     .sort((a, b) => Number(a) - Number(b))
@@ -6458,15 +4015,6 @@ async function cmdGaps(args) {
   const reference = loadProfile(referencePath);
 
   const { choices, unverified, notRecorded } = diffProfiles(thisProfile, reference);
-  // TBD_DELTA (tbd-delta.json / docs/setup/
-  // operator-profile-tbd-delta.md) is a delta capture from ONE specific
-  // machine (the operator's, see the doc's opening paragraphs) not a
-  // property of "the reference profile" in general. Rendering it against a
-  // non-operator --preset would present operator-machine-only deltas as if
-  // they were gaps against THAT preset, which they were never measured
-  // against. Only 'operator' ships today (no preset registry exists to ask
-  // "does preset X have its own TBD delta capture"), so omit group (b)
-  // outright for any other reference rather than mislabel it.
   const isOperatorReference = args.preset === null || args.preset === 'operator';
   const referenceOnly = isOperatorReference ? referenceOnlyList() : [];
 
@@ -6513,59 +4061,10 @@ async function cmdGaps(args) {
   return 0;
 }
 
-// ── ensure (A5/A5b) ───────────────────────────────────────────
-//
-// Converge this target toward its desired manifest state: pre-check via
-// statusReport, build a work list from red/degraded desired-true items that
-// carry a RUNNABLE install descriptor (excluding config-type/no-install
-// items as HINTS, never dispatched, never fail-closing), planInstall +
-// runInstall the toward-enabled work, dispatch the toward-disabled work
-// (A5b, an enabled item the operator no longer wants: removable:per-item
-// runs its unwire primitive, full-offboard-only ERRORS naming
-// `himmelctl uninstall`), post-check, fail-closed on anything still not
-// converged that DID have a runnable descriptor.
-//
-// Bookkeeping writes (the sanctioned derive-if-missing entry, same as
-// status's own; a --profile reconcile) are gated behind `!args.dryRun`.
-// The global "--dry-run makes ZERO mutations" constraint covers every
-// state.json write, not only primitive execution (planInstall/runInstall/
-// unwireCommand's spawnSync calls, which are ALSO gated). Skipping the save
-// under --dry-run does NOT mean the preview loses the reconcile: the
-// in-memory (possibly unsaved) `state` object is passed explicitly into
-// BOTH statusReport calls below (pre-check and post-check). statusReport's
-// own independent stateLib.load() would otherwise read the STALE on-disk
-// entry for an EXISTING target reconciled-but-not-yet-saved (its no-entry
-// fallback only happens to agree for the FIRST-derive case, not a reconcile
-// of an already-persisted entry: this bit ensure once).
-
-// what running the disable actually DOES, for the per-item
-// evidence line below. A per-item removable item names its real unwire
-// command (installEngineLib.unwireCommand()); a full-offboard-only item has
-// no unwire descriptor by definition, so the honest answer is the manual
-// `himmelctl uninstall` path (same wording cmdEnsure's own Step 4 already
-// uses for that case).
-//
-// returns the WHOLE clause (verb
-// included), not just a command string the caller prefixes with a fixed
-// "disabling would run: ". The verb differs by case. A full-offboard-only
-// item is NEVER run here: cmdEnsure's Step 4 disable dispatch takes the
-// else-branch for it, and on a 'present' probe pushes a disableErrors
-// entry, sets disableAborted, and BREAKS (see ~line 4536 below). The run
-// STOPS rather than executing 'himmelctl uninstall'. The old fixed
-// "disabling would run: 'himmelctl uninstall' (...)" wording was false for
-// exactly the case it's shown in (a present item). Consenting doesn't run
-// that command, it aborts the run and tells the operator to run it
-// themselves. Same false-consent-evidence class this ticket exists to fix,
-// reproduced inside the fix itself.
 function describeDisableAction(item, ctx) {
   if (item.removable === 'per-item' && item.unwire) {
     const spec = installEngineLib.unwireCommand(item, ctx);
     if (spec.unrunnable) return `disabling has no automated unwire path (${spec.unrunnable}) — manual`;
-    // this line is consent evidence the operator reads
-    // before allowing a disable. An unquoted arg containing a space (the
-    // common case on Windows, not the edge case) renders ambiguously, so
-    // reuse the same display-only shellQuote() displayCommand() already
-    // uses for the derived: line.
     const cmd = [spec.cmd, ...spec.args].map(shellQuote).join(' ');
     return `disabling would run: ${cmd}`;
   }
@@ -6573,28 +4072,9 @@ function describeDisableAction(item, ctx) {
     + "the run will STOP and ask you to run 'himmelctl uninstall' yourself";
 }
 
-// one evidence line per
-// disable candidate. "not enabled for this target (profile/scope)" is not
-// something an operator can meaningfully consent to. This names what the
-// recorded profile actually says, what's live right now, and exactly what
-// disabling would run.
-//
-// `recordedProfile` MUST be
-// cachedAnswers.profile (the schema-v2 field actually written into
-// install-profile.json). The call site used to pass `target.profile`
-// instead, which is the RESOLVED manifest membership category persisted in
-// state.json (core|luna|all, derived from the recorded profile via
-// helpers.js's profileForVault, or set directly by an explicit `--profile`
-// reconcile) and can go stale relative to it, exactly the divergence this
-// ticket exists to fix, reproduced as a false attribution inside the fix
-// itself. `resolvedCategory` (also shown, honestly labeled as a SEPARATE
-// fact) is that state.json category, genuinely useful for diagnosing
-// membership, but never to be sourced to install-profile.json.
 function describeDisableCandidate(item, probe, ctx, recordedProfile, resolvedCategory, profileMtime) {
   const action = describeDisableAction(item, ctx);
   const when = profileMtime || 'unknown time';
-  // A v1 record (no schema-v2 `profile` field) genuinely has nothing
-  // recorded here. Say so rather than printing "profile=undefined".
   const recordedLabel = recordedProfile || 'none (v1 record — no profile field)';
   return `${item.id}: recorded install-profile says profile=${recordedLabel} scope=${ctx.scope} `
     + `(recorded ${when} in install-profile.json; resolves to manifest category '${resolvedCategory}'); `
@@ -6615,9 +4095,6 @@ async function cmdEnsure(args) {
   }
   const cachedAnswers = loadProfile(profilePath, !args.dryRun);
   resolveLegacyProjectScope(cachedAnswers);
-  // install-profile.json carries no "recorded at" field of its
-  // own (writeCache() just serializes the answers). The file's own mtime is
-  // the best available "when" for the per-item disable-evidence lines below.
   let profileMtime;
   try {
     profileMtime = fs.statSync(profilePath).mtime.toISOString();
@@ -6639,22 +4116,6 @@ async function cmdEnsure(args) {
   const targetKey = scope === 'user' ? 'user' : path.resolve(process.cwd());
   const baseTargetPath = scope === 'user' ? repoRoot() : path.resolve(process.cwd());
 
-  // Bookkeeping writes (the sanctioned derive-if-missing entry, a --profile
-  // reconcile) are gated behind !args.dryRun. The global "--dry-run makes
-  // ZERO mutations" constraint covers ALL writes, not only primitive
-  // execution. Skipping the save under dry-run is safe: statusReport's own
-  // no-persisted-entry fallback (a pure, unsaved deriveTarget() call) gives
-  // the SAME desired flags an unsaved derive/reconcile here would have
-  // produced, for every case this verb is exercised against.
-  //
-  // the save itself is DEFERRED past the
-  // consent gate below (`stateChanged` tracks whether ensureTarget/
-  // reconcileTarget actually mutated `state`). An operator who declines
-  // the confirm, or a non-interactive run refused for lacking --yes, must
-  // leave state.json byte-untouched. The ONE exception is the "nothing to
-  // converge" early return further down: nothing is being consented to
-  // there (no install/unwire is about to run), so persisting the derived/
-  // reconciled bookkeeping immediately is correct and intentionally kept.
   const state = stateLib.load();
   const retiredDropped = stateLib.dropRetiredItems(state);
   for (const id of retiredDropped) {
@@ -6663,46 +4124,12 @@ async function cmdEnsure(args) {
   const existedBefore = Boolean(state.targets[targetKey]);
   const itemCountBefore = existedBefore ? Object.keys(state.targets[targetKey].items).length : 0;
   let target = stateLib.ensureTarget(state, manifest, cachedAnswers);
-  // ensureTarget can now also MIGRATE an existing target (add
-  // manifest items it was missing), count that as a state change too, same
-  // as a brand-new derive, so the migrated items get persisted rather than
-  // silently staying in-memory-only for this one run.
   let stateChanged = !existedBefore || retiredDropped.length > 0 || Object.keys(target.items).length !== itemCountBefore;
 
-  // root-cause fix: the recorded install-profile (cachedAnswers)
-  // is loaded above for every `ensure` run, but until now nothing ever fed
-  // it back into this target's persisted `enabled` flags UNLESS the operator
-  // passed an explicit --profile (Step 0 below). A target derived once
-  // (ensureTarget's first-run derive, possibly against a stale/thin
-  // cachedAnswers) stayed wrong forever even after the recorded profile grew
-  // richer. Additive-only (state.js's own additiveReconcile, mirrors
-  // migrateTargetItems: turns items ON, never off, and never touches one
-  // carrying a deliberate override, or a target carrying an explicit
-  // reconcile stamp. See reconcileTarget()'s own comment): every item the
-  // CURRENTLY recorded profile would enable, that this target doesn't
-  // already have enabled, gets turned on right here.
-  //
-  // SKIPPED
-  // ENTIRELY when args.profile is supplied THIS run. Step 0's reconcile
-  // moments later is authoritative and would discard whatever this overlay
-  // just did anyway (turning items on here only for Step 0 to immediately
-  // turn some back off is wasted work, not merely harmless), and printing
-  // "persisting; this never disables anything" right before Step 0 disables
-  // some of those same items would be an outright false claim, not just
-  // noise. This is also what makes reconcileTarget()'s profileSource stamp
-  // meaningful ACROSS runs: the one run that sets it never fights it.
-  //
-  // ALSO skipped under --items. A scoped run converges only the
-  // named items; turning other items on (and persisting them) is a profile
-  // decision that belongs to bare `ensure` / `install` / `update`, not to a
-  // one-item repair like himmel-update's `ensure --items pre-commit-hooks`.
   const additive = (args.profile || args.items)
     ? { changed: false, added: [] }
     : stateLib.additiveReconcile(target, manifest, cachedAnswers);
   if (args.items && !args.profile) {
-    // The named items still need the recorded profile's say on whether they
-    // are wanted, applied IN MEMORY only (a --items run never saves state),
-    // so a repair of a recorded-but-not-yet-enabled item still converges.
     for (const id of args.items) {
       const entry = target.items[id];
       const item = manifest.items.find((i) => i.id === id);
@@ -6716,58 +4143,16 @@ async function cmdEnsure(args) {
     console.log(`himmelctl: recorded install-profile enables ${additive.added.length} item(s) this target hadn't turned on: ${additive.added.join(', ')} (persisting; this never disables anything)`);
   }
 
-  // Step 0: reconcile FIRST whenever --profile is explicitly supplied,
-  // NOT only when it differs from the target's stored profile. A
-  // target's PER-ITEM `enabled` flags can go stale even when the profile
-  // NAME itself is unchanged (a hand-edited state.json, or a manifest that
-  // gained new items for the same profile since the target was last
-  // derived/reconciled). An explicit `--profile core` against an
-  // already-'core' target must still re-derive membership, not silently
-  // skip reconcile because the profile string happens to match. Without
-  // this, the pre-check work list would be computed against a possibly-
-  // stale target and ensure would false-no-op on exactly the items the
-  // operator asked to reconcile.
-  // pass the AUTHORITATIVE invocation `scope`
-  // (cachedAnswers.scope, the same value targetKey/baseTargetPath and the
-  // statusReport call below are computed from), NOT `target.scope`.
-  //
-  // ensureTarget() returns the entry at targetKeyForScope(cachedAnswers.scope),
-  // but `target.scope` is that entry's PERSISTED field, which can drift from
-  // the key it lives under (a hand-edited state.json, an entry predating a
-  // schema change, the same malformed-state class as the `overrides` /
-  // `lastEnsured` normalizations in state.js). reconcileTarget() recomputes
-  // its OWN key via targetKeyForScope(scope), so a stale `target.scope` made
-  // it write to a DIFFERENT entry than the one being ensured: a project-scope
-  // `ensure --profile core` in /foo whose persisted entry claimed
-  // scope:'user' would reconcile the USER target, overwrite it with
-  // project-derived answers, and leave /foo's entry stale, while
-  // statusReport (which already uses the authoritative `scope`) kept reading
-  // /foo. Net effect: a silent false-no-op on exactly the items the operator
-  // asked to reconcile, plus collateral damage to the other scope's entry.
-  // It also fed the wrong scope into reconcile's own
-  // `item.scopes.includes(scope)` membership test.
   if (args.profile) {
     target = stateLib.reconcileTarget(state, manifest, cachedAnswers, { profile: args.profile, scope });
     stateChanged = true;
   }
 
-  // Step 1: pre-check. Passes the IN-MEMORY `state` (reflecting any
-  // just-computed reconcile, even when --dry-run left it unsaved) so the
-  // preview matches the reconcile rather than reading the stale on-disk
-  // entry. statusReport's own independent load() would otherwise never
-  // see an unsaved reconcile of an EXISTING target entry (unlike the
-  // derive-if-missing case, where its no-entry fallback happens to agree).
   const byId = new Map(manifest.items.map((i) => [i.id, i]));
   const pre = statusReportLib.statusReport({
     manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, state,
   });
 
-  // Step 2: build the toward-enabled work list (desired:true, red/degraded)
-  // and the toward-disabled work list, splitting off items with NO runnable
-  // install descriptor as hints, the general hint-only exemption
-  // (config-type items pre-sub-ticket-D, MCP items with no converging
-  // install type, or any future item lacking one) never lands in the work
-  // list and never fail-closes ensure.
   const towardEnabled = [];
   const hints = [];
   for (const r of pre.items) {
@@ -6781,13 +4166,6 @@ async function cmdEnsure(args) {
     }
   }
 
-  // --no-network is deny-by-default. Only an item whose manifest
-  // entry declares `noNetwork: { path: 'install' }` (its own install
-  // primitive was traced to local file writes) stays in the work list; every
-  // other runnable item is refused here, before any plan or spawn exists, so
-  // a refusal can never reach a fetch, build, install or reindex. A declared
-  // item that depends on a refused one is refused too (its prerequisite will
-  // not converge this run).
   const refused = [];
   if (args.noNetwork) {
     const refusedIds = new Set();
@@ -6815,58 +4193,20 @@ async function cmdEnsure(args) {
     for (const r of refused) console.log(`himmelctl: --no-network: refusing ${r.id} — ${r.why}`);
   }
 
-  // Toward-disabled candidates: statusReport NEVER probes a desired:false
-  // item (its own results loop short-circuits to actual:null for those:
-  // "not enabled for this target" is a legitimate state needing no
-  // diagnosis for status's own read-only use case), so an enabled item the
-  // operator no longer wants can't be detected from `pre` alone. Directly
-  // probe every `removable`-carrying item that ISN'T desired under the
-  // (possibly just-reconciled) target, mirrors statusReportLib's own
-  // ctxForItem (minus the luna-vault-scaffold special case; not relevant to
-  // any removable item authored so far).
   const towardDisabled = [];
-  // probe evidence per disable candidate, id -> probe, so the
-  // consent offer below can explain EACH one ("recorded profile says X;
-  // live state says Y; disabling would run Z") instead of a bare id list.
   const towardDisabledProbes = new Map();
   const desiredIds = new Set(pre.items.filter((r) => r.desired).map((r) => r.id));
   for (const item of manifest.items) {
-    // also require item.scopes.includes(scope). Without it, a
-    // project-scope run processed user-only removable items and vice versa
-    // (scope bleed). Mirrors the SAME membership check deriveTarget()/
-    // reconcileTarget() apply for the toward-ENABLED side.
     if (!item.removable || !item.scopes.includes(scope) || desiredIds.has(item.id)) continue;
     if (args.items && args.items.indexOf(item.id) === -1) continue;
     const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
     const probe = probesLib.runProbe(item, ctx);
-    // a degraded (not just fully present) removable item is STILL
-    // physically there and still needs converging toward disabled. Only a
-    // clean 'absent' probe means there's genuinely nothing to remove.
     if (probe.actual !== 'absent') {
       towardDisabled.push(item);
       towardDisabledProbes.set(item.id, probe);
     }
   }
 
-  // --items breaks dependency closure. planInstall's DFS
-  // (and reverseDependencyOrder, its toward-disabled counterpart)
-  // deliberately treats a dep OUTSIDE the given item set as
-  // already-satisfied, valid for a FULL run (anything excluded from the
-  // work list is green) but FALSE under --items, where a red/desired
-  // prerequisite (toward-enabled) or a still-desired dependent
-  // (toward-disabled) can be excluded by the filter alone, and neither
-  // ordering helper ever notices the excluded edge. Validated in BOTH
-  // directions here, BEFORE any dispatch or mutation, fail-closed with a
-  // message naming the offending edge + a corrected --items list, rather
-  // than silently auto-expanding the operator's own selection (which could
-  // install/unwire something they never asked for).
-  // fullById: the UNFILTERED status map both closure checks key on. --items
-  // filters `pre` (statusReport's own itemIds param), so `pre` alone can't
-  // tell whether an EXCLUDED item is itself desired+red/degraded. A second,
-  // unfiltered statusReport call (same read-only, zero-mutation contract as
-  // every other statusReport call here) gives the full picture. An UNFILTERED
-  // run already has that picture in `pre`, so it reuses `pre` rather than
-  // paying for a redundant second statusReport.
   const fullById = args.items
     ? new Map(statusReportLib.statusReport({
         manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, state,
@@ -6874,82 +4214,22 @@ async function cmdEnsure(args) {
     : new Map(pre.items.map((r) => [r.id, r]));
 
   if (args.items) {
-    // WHY THIS LOOP IS GATED ON --items, not an oversight (re-confirmed
-    // re-raised as a duplicate; adjudicated "by design").
-    // Unfiltered, the only deps that are desired + red/degraded AND absent
-    // from towardEnabled are the HINT-ONLY ones (config-type/MCP items with
-    // no runnable install descriptor): a runnable desired+red dep converges
-    // on an unfiltered run, so it is never absent. Spec section 4.5 / plan
-    // section 4.1 DELIBERATELY exempt hint-only prerequisites from fail-closing
-    // ensure (they surface a hint, not an error); ungating would fail-close
-    // every unfiltered `ensure --yes` that carries one, contradicting the
-    // spec. KNOWN, ACCEPTED downside: a runnable dependent CAN install atop a
-    // still-red hint-only prereq. ensure surfaces the hint instead of
-    // blocking. That is the spec's trade, not a bug; narrowing it is a SPEC
-    // change (sub-ticket D), not a. Re-open only with a concrete case
-    // where hinting, not blocking, a hint-only prereq is the wrong call,
-    // not the theoretical "a dependent installed anyway".
-
-    // the `itemsSet` --items-membership
-    // Set that used to live here is gone. The closure checks route their
-    // messages purely on what actually converges (runnability /
-    // desired-ness), never on whether an id happens to be NAMED in --items,
-    // since membership alone was proven insufficient on both sides this round
-    // and messages that branched on it were handing out remediation advice
-    // that didn't work.
-
-    // Toward-enabled direction: every item actually being installed
-    // (towardEnabled, the SAME filtered set planInstall/runInstall
-    // consume) must carry its full dep closure, or a red/desired
-    // prerequisite gets silently skipped (planInstall's DFS treats a dep
-    // outside the item set as already-satisfied). A dep that's already
-    // green, or not desired at all, is legitimately fine to leave out.
-    // That's exactly the case the "excluded == already satisfied"
-    // assumption covers correctly, so it must NOT be rejected.
-    //
-    // `itemsSet.has(depId)` is NOT sufficient to skip
-    // being NAMED in --items doesn't mean the dep will actually be
-    // installed this run. The only thing that proves it WILL converge is
-    // membership in towardEnabled itself (the same filtered set
-    // planInstall/runInstall consume). A dep that's desired+red/degraded
-    // but hint-only (no runnable install descriptor, e.g. a config-type
-    // item, or any item with no `install` descriptor at all) never lands
-    // in towardEnabled even when it's named in --items, so the dependent
-    // would still install on top of a genuinely-missing prerequisite.
-    // `--items` membership is never sufficient on either side (enabled or
-    // disabled). Only ACTUAL convergence this run is.
     const towardEnabledIds = new Set(towardEnabled.map((i) => i.id));
-    // this is now a TRANSITIVE
-    // prerequisite walk, not a direct-edge scan. The prior loop inspected
-    // only item.deps[], so a red/desired ANCESTOR hidden behind a GREEN
-    // middle node (A red <- B green <- C) was never reached: B is green so
-    // the old `severity !== red` guard skipped it, and A (in B's deps, not
-    // C's) was never examined at all, so C installed while A, a desired+red
-    // prerequisite, stayed missing. Walk the WHOLE dep closure from each
-    // towardEnabled item via byId and reject the first desired red/degraded
-    // ANCESTOR absent from towardEnabled. Semantics preserved exactly: a dep
-    // already green is PRESENT so its OWN prereqs still matter: descend
-    // through it; a dep converging this run (in towardEnabled) is covered by
-    // its own pass below, so it is not re-walked here; a dep not desired at
-    // all is legitimately fine to leave out, never rejected. `visited`
-    // guards cycles (manifest-lint already rejects them, defense-in-depth,
-    // same as planInstall's DFS).
     for (const item of towardEnabled) {
       const visited = new Set();
       const stack = [...(item.deps || [])];
       let missingDepId = null;
       while (stack.length > 0) {
         const depId = stack.pop();
-        if (visited.has(depId)) continue; // cycle guard
+        if (visited.has(depId)) continue;
         visited.add(depId);
-        if (towardEnabledIds.has(depId)) continue; // converging this run: its own pass checks its deps
+        if (towardEnabledIds.has(depId)) continue;
         const depStatus = fullById.get(depId);
-        if (!depStatus || !depStatus.desired) continue; // not desired, legitimately fine to leave out
+        if (!depStatus || !depStatus.desired) continue;
         if (depStatus.severity === 'red' || depStatus.severity === 'degraded') {
-          missingDepId = depId; // desired + red/degraded + not converging, MISSING prerequisite
+          missingDepId = depId;
           break;
         }
-        // Already green, present, so its OWN prereqs still matter: descend.
         const depNode = byId.get(depId);
         if (depNode && depNode.deps) {
           for (const d of depNode.deps) stack.push(d);
@@ -6957,20 +4237,10 @@ async function cmdEnsure(args) {
       }
       if (missingDepId === null) continue;
       const depStatus = fullById.get(missingDepId);
-      // route the remediation message on
-      // RUNNABILITY (the SAME predicate the towardEnabled/hints split above
-      // uses), never on --items membership. Being NAMED in --items is no
-      // proof a dep will converge (a hint-only dep never lands in
-      // towardEnabled even when named), so a membership-branched message
-      // handed out remediation that didn't work. The hint-only branch names
-      // the manual-converge fix; the runnable branch names the corrected
-      // --items list.
       const depItem = byId.get(missingDepId);
       const depRunnable = Boolean(depItem && depItem.install
         && installEngineLib.RUNNABLE_INSTALL_TYPES.indexOf(depItem.install.type) !== -1);
       if (!depRunnable) {
-        // Hint-only/non-runnable, will NEVER be dispatched this run (or
-        // any run) automatically, whether or not it's named in --items.
         console.error(`himmelctl: --items ${item.id} requires prerequisite ${missingDepId} (also ${depStatus.severity}), but ${missingDepId} has no automated install path (hint-only) — converge it manually first, then re-run`);
       } else {
         const corrected = [missingDepId, ...args.items].join(',');
@@ -6980,87 +4250,7 @@ async function cmdEnsure(args) {
     }
   }
 
-  // Toward-disabled direction (19, UNGATED: runs
-  // on EVERY ensure, filtered or not): the inverse hazard, unwiring an
-  // item while a still-desired DEPENDENT would leave that dependent broken.
-  // Checked against every in-scope manifest item (a dependent need not
-  // itself be `removable` to be broken by a missing prerequisite). This
-  // check NEVER reads args.items. It keys purely on desired-ness, so it
-  // was wrong to trap it inside the `if (args.items)` block above: an
-  // UNFILTERED `ensure --profile core --yes` used to skip it entirely and
-  // silently unwire a prerequisite a still-desired dependent needs. desired
-  // is computed with NO dependency propagation (status-report.js:
-  // `desired = Boolean(entry && entry.enabled)`), so a target holding
-  // A.enabled=false while B.enabled=true and B.deps=[A] puts A in
-  // towardDisabled (not-desired + removable + present) and breaks B the
-  // moment A unwires. Drifted persisted entries are real here. The stale-
-  // scope defect fixed in 7222492 on this same PR was exactly that.
-  //
-  // (cross-model convergence: codex + CodeRabbit
-  // independently found the SAME bug): the previous `itemsSet.has(item.id)`
-  // skip was backwards. Being INCLUDED in --items does not mean the
-  // dependent is being disabled; it only means it's in scope. `--items
-  // prereq,dependent` used to pass this check and unwire `prereq` while
-  // `dependent` stayed desired/enabled, breaking it. The only thing that
-  // matters is whether the dependent is ACTUALLY being unwired this run
-  // (i.e. NOT desired: a dependent that's also in towardDisabled is
-  // exactly that, and is legitimately fine: reverseDependencyOrder
-  // already unwinds it BEFORE the prerequisite). So: reject whenever the
-  // dependent is still desired, regardless of --items membership.
-  //
-  // the message used to branch on
-  // --items membership and, for the EXCLUDED case, advise "add it:
-  // --items prereq,dependent", advice that doesn't work: merely NAMING
-  // dependent in --items was just proven above to be insufficient on its
-  // own (that's the whole bug this round fixed), so following it walks
-  // straight into the "also selected" rejection instead of resolving
-  // anything. Neither branch's remedy actually depends on --items
-  // membership at all. The dependent's DESIRED-ness is what blocks it,
-  // and that's unaffected by whether it's named. Unified into one message
-  // naming both working remediations regardless of membership, and, the
-  // check now being ungated, the message no longer claims --items on an
-  // unfiltered run either.
-
-  // disable is a DIFFERENT, higher risk than a converge (converge only ever
-  // ADDS wiring; disable REMOVES it) and must never share one Y/n with it.
-  // See the incident this ticket fixes: an operator was offered "converge 1;
-  // disable 8" as a single choice and had to accept the unwanted 8 to get
-  // the wanted 1. Default `ensure` performs converges ONLY; --prune opts
-  // into reviewing/disabling. `UNDER_RECORDED_LIVE_THRESHOLD` items that are
-  // fully 'present' (not merely 'degraded') and STILL not desired is treated
-  // as the record itself looking stale/thin rather than a genuine bulk
-  // decommission, same detection Fix A's additive overlay already
-  // recognizes (a recorded profile that simply doesn't declare items this
-  // target visibly has running); see for one concrete way a
-  // record goes stale (a non-hermetic test suite run overwriting real
-  //
-  // this guard used to have NO escape
-  // hatch. An operator doing a genuine, deliberate downgrade (`ensure
-  // --profile core` on a target previously converged richer) could never
-  // carry it out, and worse, it could WEDGE: an explicit --profile reconcile
-  // flips the affected items' desired flags to false in `state` right away
-  // (Step 0, above), and when there's nothing else to converge that gets
-  // SAVED immediately by the "nothing to converge" early return below,
-  // but the physical wiring was never unwound (this guard blocked doPrune).
-  // towardDisabled is recomputed from desired-ness + a live probe, NOT from
-  // state.json's `enabled` flag, so the exact same still-present items
-  // reappear as candidates on every subsequent run, the guard fires again
-  // (nothing physically changed), and --prune can never proceed, forever.
-  // An explicit --profile is the operator re-declaring intent for THIS
-  // target, so it earns deference: skip the guard whenever args.profile was
-  // supplied (still gated behind its own separate confirm below). The
-  // guard's protection is kept for the DEFAULT path (no --profile), which
-  // is the actual incident this was written for, an ambient/stale record.
   const UNDER_RECORDED_LIVE_THRESHOLD = 3;
-  // an item carrying a deliberate per-item
-  // override (target.items[id].overrides non-empty, stateLib.hasDeliberateOverride)
-  // is recorded OPERATOR INTENT, the strongest possible evidence the record is
-  // NOT under-recorded, yet it's still 'removable' + not-desired + physically
-  // present (recordedDesired() returns false the instant hasDeliberateOverride()
-  // is true), so it lands in towardDisabled and used to count AS under-recorded
-  // evidence, inverting the signal and letting three deliberate overrides veto
-  // the very prune the operator asked for. Excluded from the EVIDENCE count
-  // only. It still stays in towardDisabled and is still offered for disable.
   const presentDisableCandidates = towardDisabled.filter((i) => {
     const p = towardDisabledProbes.get(i.id);
     if (!p || p.actual !== 'present') return false;
@@ -7068,18 +4258,6 @@ async function cmdEnsure(args) {
   });
   const recordLooksUnderRecorded = !args.profile && presentDisableCandidates.length >= UNDER_RECORDED_LIVE_THRESHOLD;
   const doPrune = args.prune && towardDisabled.length > 0 && !recordLooksUnderRecorded;
-  // Mutable: Step 3's separate disable confirm (below) can decline the
-  // prune while the converge phase still proceeds. `doPrune` itself stays
-  // the ORIGINAL pre-confirm intent (used below to derive disabledIds for
-  // the hazard walk).
-  // the reverse-dependency hazard walk below evaluates
-  // against this INTENDED prune set (disabledIds, derived from doPrune), but
-  // it may only reject the PRUNE pass itself (pruneConfirmed=false,
-  // pruneRejected=true). It must never abort the whole run/veto the
-  // converge pass too. That "hazard vetoes the wanted converge" behavior was
-  // exactly the incident this ticket exists to fix, in a third disguise: a
-  // declinable disable pass was hard-rejecting a run that also had
-  // unrelated, safe work to converge.
   let pruneConfirmed = doPrune;
   let pruneRejected = false;
 
@@ -7100,21 +4278,6 @@ async function cmdEnsure(args) {
   }
 
   const disabledIds = new Set(doPrune ? towardDisabled.map((i) => i.id) : []);
-  // this is now a TRANSITIVE reverse
-  // closure, not a direct-edge scan. The prior loop checked each item's OWN
-  // deps[] for a disabled id, so a still-desired DEPENDENT hidden behind an
-  // UNDESIRED-but-present middle node (desired C -> undesired-present B ->
-  // disabled A) was never reached: B's deps DO include A, but B is undesired
-  // so its iteration `continue`s, and C's deps hold B (not A), so C was
-  // never examined and A unwired under it. Build the REVERSE graph
-  // (depId -> in-scope dependents) and walk it from each disabled id;
-  // descend through a dependent that is undesired (it stays PRESENT, so ITS
-  // dependents still break when the prerequisite goes), but REJECT the first
-  // still-desired dependent reached that is not itself being disabled. A
-  // dependent in towardDisabled is legitimately fine
-  // (reverseDependencyOrder unwinds it BEFORE the prerequisite); `visited`
-  // guards cycles. (This check stays UNGATED, an earlier fix, so it fires on an
-  // unfiltered run too; the message therefore never claims --items.)
   const dependentsOf = new Map();
   for (const item of manifest.items) {
     if (!item.scopes.includes(scope)) continue;
@@ -7123,22 +4286,6 @@ async function cmdEnsure(args) {
       dependentsOf.get(depId).push(item.id);
     }
   }
-  // descend THROUGH an
-  // undesired intermediate ONLY when it is actually PRESENT. statusReport
-  // deliberately leaves an undesired item's actual state UNPROBED
-  // (fullById.get(B).actual === null for a desired:false B: status-report.js
-  // short-circuits those), so the walk cannot infer B's presence from
-  // fullById. Assuming presence is a FALSE rejection: for A(present) ->
-  // B(absent+undesired) -> C(desired), the physical chain is ALREADY broken
-  // at the absent B, so unwiring A cannot newly break C. Blocking it is
-  // wrong. Probe the intermediate's presence (memoized; read-only, same probe
-  // the toward-disabled scan above already ran) and recurse only when it is
-  // not 'absent'. Still-DESIRED dependents are rejected regardless of their
-  // own presence (a desired-but-red dependent whose prerequisite is unwired
-  // can never converge), so that branch is unchanged. This gate is on the
-  // descend-through-UNDESIRED step only. Pre-seed from towardDisabled (all
-  // present by construction, line ~1376 only admits actual !== 'absent') so
-  // a removable intermediate is never re-probed.
   const presenceCache = new Map();
   for (const it of towardDisabled) presenceCache.set(it.id, true);
   const isPresent = (id) => {
@@ -7150,123 +4297,56 @@ async function cmdEnsure(args) {
     presenceCache.set(id, present);
     return present;
   };
-  // collected, not printed/aborted immediately. A hazard
-  // here may only reject the PRUNE pass (see the pruneConfirmed comment
-  // above), never the whole run, so this loop no longer `return`s.
   const pruneHazards = [];
   for (const disabledId of disabledIds) {
     const visited = new Set([disabledId]);
-    // Each stack entry carries its reverse-walk PATH (disabledId -> ... ->
-    // dependent) so a TRANSITIVE break can name the whole chain
-    // (C -> B -> A in dep notation), not just the endpoints, clearer than
-    // "C depends on A" when C does not depend on A directly. path runs
-    // disabledId-first; reverse it for the dep-notation render below.
     const stack = (dependentsOf.get(disabledId) || []).map((dependentId) => ({
       id: dependentId, path: [disabledId, dependentId],
     }));
     while (stack.length > 0) {
       const entry = stack.pop();
       const dependentId = entry.id;
-      if (visited.has(dependentId)) continue; // cycle guard
+      if (visited.has(dependentId)) continue;
       visited.add(dependentId);
-      if (disabledIds.has(dependentId)) continue; // being unwound too, fine
+      if (disabledIds.has(dependentId)) continue;
       const dependentStatus = fullById.get(dependentId);
       if (dependentStatus && dependentStatus.desired) {
-        // still-desired + not being disabled + (transitively) depends on a
-        // disabled id -> REJECT. Name the chain only when genuinely
-        // transitive (path > 2 nodes); the direct case keeps the original
-        // message verbatim.
         const chain = entry.path.slice().reverse().join(' -> ');
         const chainNote = entry.path.length > 2 ? ` (transitive chain: ${chain})` : '';
         pruneHazards.push(`would disable ${disabledId}, but ${dependentId} (still desired) depends on it${chainNote} — reconcile ${dependentId} toward undesired too (e.g. via --profile) so both unwire together (reverse-dependency order unwinds ${dependentId} first), or drop ${disabledId} from this run`);
         continue;
       }
-      // Undesired intermediate: its dependents still break when the
-      // prerequisite unwires, but ONLY if it is itself still PRESENT: an
-      // ABSENT intermediate has already broken the chain, so descending
-      // through it and rejecting on a dependent behind it is a false
-      // rejection (see the presence note above). Probe (memoized) and
-      // descend only when present.
       if (!isPresent(dependentId)) continue;
       for (const subId of dependentsOf.get(dependentId) || []) {
         stack.push({ id: subId, path: [...entry.path, subId] });
       }
     }
   }
-  // print every collected hazard once, on stderr, BEFORE
-  // any prompt, then narrow the rejection to the PRUNE pass only. The
-  // converge phase (towardEnabled) is untouched by this: doPrune stays as
-  // computed, but pruneConfirmed (which now gates the disable dispatch and
-  // its own confirm below) is forced false.
   if (pruneHazards.length > 0) {
     for (const msg of pruneHazards) console.error(`himmelctl: ${msg}`);
     pruneConfirmed = false;
     pruneRejected = true;
-    // ...but ONLY narrow the rejection when there is genuinely something
-    // else to do. With no toward-enabled work the prune WAS the whole run,
-    // so nothing is being vetoed and the pre-v2 contract still holds exactly:
-    // refuse with exit 2 ("refused, nothing ran"), returning HERE, above the
-    // "nothing to converge" early return and therefore above its
-    // stateLib.save(state), so the reject stays ZERO-MUTATION. Falling
-    // through instead would both downgrade a pure refusal to exit 1 (a run
-    // that ran nothing reporting the same code as one that ran and failed)
-    // and persist derive/reconcile bookkeeping on a rejected run, which the
-    // byte-identical state.json assertions in this file's cases g/m/n exist
-    // to prevent. Exit 1 is reserved for the case this fix is actually
-    // about: converge work ran and only the prune pass was rejected.
     if (towardEnabled.length === 0) return 2;
   }
 
-  // hints must be surfaced on EVERY path, not only the "nothing to
-  // converge" early return below. A run that ALSO does real work was
-  // dropping them silently. Printed once, unconditionally, right after
-  // they're known.
   if (hints.length > 0) {
     console.log(`himmelctl: ${hints.length} item(s) need manual convergence (no automated install path yet): ${hints.join(', ')}`);
   }
 
-  // "nothing to converge" is now judged on towardEnabled +
-  // whether a --prune disable pass is actually going to run (pruneConfirmed,
-  // which the hazard walk above may have already forced false), NOT on the
-  // mere existence of disable candidates, which by default are
-  // informational-only (printed above) and never dispatched.
   if (towardEnabled.length === 0 && !pruneConfirmed) {
-    // Nothing is about to be consented to. No install/unwire will run, so
-    // it's correct (and the one intentional exception to the deferred-save
-    // rule below) to persist the derive/reconcile bookkeeping right here.
     if (stateChanged && !args.dryRun && !args.items) stateLib.save(state);
     if (refused.length > 0) return 1;
-    // "already at the desired state" is FALSE when hints remain
-    // those items still need manual convergence. Say so instead.
     console.log(hints.length > 0
       ? 'himmelctl: nothing can be converged automatically — manual convergence is still required.'
       : 'himmelctl: nothing to converge — already at the desired state.');
     return 0;
   }
 
-  // a NON-interactive run (piped/automation, exactly how
-  // himmelctl runs outside a Claude session) with neither --yes nor
-  // --dry-run must NOT silently proceed with no consent. Checked AFTER the
-  // no-work early return (nothing to consent to there) and BEFORE the offer/
-  // confirm block and any install/unwire dispatch. state.json is untouched
-  // (the save is deferred past this point. See the header comment above).
   if (!args.yes && !args.dryRun && !isInteractive(args)) {
     console.error('himmelctl: non-interactive ensure requires --yes');
     return 2;
   }
 
-  // Step 3: SPLIT consent (Fix B1). Converge and disable are
-  // different risk classes (converge only ever ADDS wiring; disable REMOVES
-  // it), so disables NEVER ride the converge Y/n: they require their own
-  // explicit opt-in (--prune) plus their own separate confirmation below,
-  // exactly the incident this ticket fixes ("converge 1; disable 8" as a
-  // single choice). The two confirms are NOT symmetric, by design: declining
-  // the converge prompt aborts the run entirely (including any pending
-  // --prune disable pass), rather than falling through to offer removals
-  // right after the operator just said no. That would be worse UX, not
-  // better. Declining the disable prompt below, in contrast, skips only the
-  // disable pass; converge (if any) still proceeds. --dry-run skips both
-  // confirms (as before) but still prints what each phase would do.
   if (towardEnabled.length > 0 && !args.yes) {
     console.log(`himmelctl: about to converge ${towardEnabled.length} item(s): ${towardEnabled.map((i) => i.id).join(', ')}`);
     if (!args.dryRun && isInteractive(args)) {
@@ -7290,7 +4370,6 @@ async function cmdEnsure(args) {
     }
   }
 
-  // Checked against the final pruneConfirmed: a declined disable pass writes nothing.
   const trackedWriterIds = towardEnabled.filter(writesScopeSettings)
     .concat(pruneConfirmed ? towardDisabled.filter((i) => i.removable === 'per-item' && i.unwire && writesScopeSettings({ unwire: i.unwire })) : [])
     .map((i) => i.id);
@@ -7302,53 +4381,15 @@ async function cmdEnsure(args) {
     }
   }
 
-  // Consent granted (--yes, an interactive confirm, or --dry-run, which
-  // needs none). Persist the derive/reconcile bookkeeping NOW, not before.
-  // An operator who declined above, or was refused above for lacking --yes
-  // non-interactively, must never have reached this line. Still gated
-  // behind !args.dryRun (dry-run's zero-mutation guarantee is unconditional).
-  provOpen(args); // past every no-op/refusal return, before the first mutation
+  provOpen(args);
   provStep = 'ensure';
-  // a scoped (items) run never persists derive/migrate
-  // bookkeeping. The recorded target stays byte-identical (the requested
-  // item's own consent answer is written separately where it is asked).
   if (stateChanged && !args.dryRun && !args.items) stateLib.save(state);
 
-  // Step 4: toward-disabled dispatch (A5b), per-item `removable` check.
-  // dispatched in REVERSE dependency order (a dependent, B deps on
-  // A, unwires BEFORE its prerequisite A), the inverse of install-time
-  // ordering, not manifest declaration order.
   const disableErrors = [];
-  // tracks successful unwires (unwire ran AND the re-probe
-  // confirmed 'absent'). The final "N converged" summary must include
-  // these alongside the toward-enabled installs (towardEnabled.length), so a
-  // run that ALSO successfully disabled items doesn't silently under-report
-  // its own result.
   const disabled = [];
-  // a REAL (non-dry-run)
-  // disable failure used to just record the error and keep going, unwiring
-  // every remaining item regardless, compounding a broken state (e.g.
-  // unwiring a prerequisite right after its dependent's OWN unwire already
-  // failed, leaving neither side coherent). `--dry-run` is deliberately
-  // EXEMPT: it still enumerates every blocker in one pass (existing case d
-  // behavior. The whole point of a preview is seeing everything wrong
-  // before doing anything), so `disableAborted` only ever becomes true on
-  // a real run, and only for a failure the operator couldn't have
-  // dry-run-previewed away.
   let disableAborted = false;
-  // the whole disable phase is gated on pruneConfirmed. An
-  // empty list here means Step 4 below is a complete no-op (disabled stays
-  // [], disableAborted stays false), exactly "ensure offers zero disables"
-  // by default.
   for (const item of installEngineLib.reverseDependencyOrder(pruneConfirmed ? towardDisabled : [])) {
     if (item.removable === 'per-item' && item.unwire) {
-      // build the spec and check spec.unrunnable BEFORE the
-      // dry-run branch. Under the shipped-then-buggy order, a dry-run
-      // printed "DRY: unwire <id>" and returned success for an item whose
-      // unwire descriptor is genuinely unrunnable, since unwireCommand()
-      // was never even called under --dry-run. The dry-run's
-      // no-execution guarantee is preserved: unwireCommand() itself never
-      // spawns anything, it's a pure descriptor-to-argv builder.
       const spec = installEngineLib.unwireCommand(item, { repoRoot: repoRoot(), scope, targetPath: baseTargetPath, env: process.env });
       if (spec.unrunnable) {
         disableErrors.push(`${item.id}: ${spec.unrunnable}`);
@@ -7360,30 +4401,12 @@ async function cmdEnsure(args) {
         console.log(`DRY: unwire ${item.id}`);
         continue;
       }
-      // routed through installEngineLib.runUnwire, the SAME
-      // hardened spawn path runInstall's own installs already use
-      // (env-scrubbed HIMMELCTL_SUDO_PASSWORD, INSTALL_TIMEOUT_SECS timeout
-      // + tree-kill on timeout, signal/ETIMEDOUT classification). A raw
-      // spawnSync(spec.cmd, spec.args, {stdio:'inherit'}) here, the
-      // shipped-then-buggy shape, got NEITHER hardening even after both
-      // landed on the install path: a cross-model review caught this drift
-      // after ~10. See runHardenedSpawn's own header
-      // for the full rationale.
       const result = installEngineLib.runUnwire(spec);
       if (!result.ok) {
-        // the reason (e.g. "timed out after Ns") is now appended
-        // a NEW failure mode (timeout) the unwire path never had before
-        // routing through the shared hardened spawn, so there's no prior
-        // message shape to preserve for it; every OTHER disableErrors
-        // message (spec.unrunnable, the reprobe-still-present case,
-        // full-offboard-only) is unchanged.
         disableErrors.push(`${item.id}: unwire failed (${result.reason})`);
         disableAborted = true;
         break;
       }
-      // the unwire primitive exiting 0 doesn't itself prove the
-      // resource is gone. Re-probe and treat ANY result other than
-      // 'absent' (still 'present', or now merely 'degraded') as a failure.
       const reprobeCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
       const reprobe = probesLib.runProbe(item, reprobeCtx);
       if (reprobe.actual !== 'absent') {
@@ -7393,18 +4416,6 @@ async function cmdEnsure(args) {
       }
       disabled.push({ id: item.id });
     } else {
-      // this branch used to push the blocker UNCONDITIONALLY, without ever
-      // probing the item's actual state, so a full-offboard-only item that
-      // is PERMANENTLY degraded (any probe that structurally can't confirm
-      // 'present') wedged EVERY `ensure` run the moment a profile change
-      // put it in towardDisabled, with no way to ever clear it (there is no
-      // unwire descriptor to run. Full-offboard-only items don't have one
-      // by definition). Only a genuinely 'present' item blocks (the
-      // operator has real convergeable work, via `himmelctl uninstall`);
-      // 'degraded' logs an advisory instead of erroring (nothing this loop
-      // can DO about it, and a probe that structurally can't confirm
-      // 'present' must not permanently wedge every run); 'absent' needs no
-      // note at all. It's already gone.
       const probeCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env };
       const probe = probesLib.runProbe(item, probeCtx);
       if (probe.actual === 'present') {
@@ -7417,44 +4428,19 @@ async function cmdEnsure(args) {
         console.log(`himmelctl: ${item.id} is removable:full-offboard-only and currently degraded (${probe.detail}) — nothing to converge here; run 'himmelctl uninstall' if you want it fully removed.`);
         continue;
       }
-      // absent, already gone, nothing to do; counts toward the "disabled"
-      // summary the same way a genuinely-run unwire would.
       disabled.push({ id: item.id });
     }
   }
 
-  // Step 5: plan + run the toward-enabled work.
-  // 16, MAJOR, fail-closed): skipped entirely when a real disable failure
-  // already aborted above (`disableAborted`). Do NOT proceed to installs
-  // on top of a disable phase that didn't finish cleanly. `disableAborted`
-  // is always false under --dry-run (see above), so dry-run's own preview
-  // enumeration below is unaffected.
   let failed = [];
   const previewErrors = [];
   if (towardEnabled.length > 0 && !disableAborted) {
     const plan = installEngineLib.planInstall(towardEnabled, {
       repoRoot: repoRoot(), scope, profile: target.profile, targetPath: baseTargetPath, env: process.env,
-      // the qmd install flow registers the
-      // luna collection at the vault path; expandHome mirrors every other
-      // vault-path consumer in this file (adopt's --luna-target, the
-      // luna-vault-scaffold wire). Undefined/empty when vault.mode=none.
-      // empty here is NOT "harmless, the qmd
-      // items are never desired without a vault" (the round-19 reasoning this
-      // line used to carry): under an EXPLICIT --profile luna/all the qmd
-      // items (profiles:["luna","all"]) ARE desired+red even with no vault,
-      // so buildEntry's 'qmd' case guards the empty path itself and returns a
-      // hint-only unrunnable entry rather than `qmd_register_collection ""
-      // luna`. See install-engine.js.
       vaultPath: expandHome(cachedAnswers.vault && cachedAnswers.vault.path),
     });
     if (args.dryRun) {
       for (const p of plan) {
-        // a plan entry can be {unrunnable: "..."} (buildEntry's own
-        // failure case, e.g. an unmapped dep) with no .cmd/.args at
-        // all. Printing `DRY: ${p.cmd} ${p.args.join(' ')}` against that
-        // shape crashed into `DRY: undefined undefined` and (since nothing
-        // threw) still returned success. Detect it first and surface it as
-        // a genuine preview failure instead.
         if (p.unrunnable) {
           previewErrors.push(`${p.id}: ${p.unrunnable}`);
           console.log(`DRY: ${p.id}: ${p.unrunnable}`);
@@ -7469,33 +4455,16 @@ async function cmdEnsure(args) {
   }
   if (!args.dryRun && trackedWriterIds.length > 0) warnTrackedSettingsModified(scope, trackedWriterIds);
 
-  // a --dry-run full-offboard-only blocker (pushed into
-  // disableErrors above regardless of --dry-run) must NOT be silently
-  // dropped. Surface it as a DRY line and fail the dry-run's own exit
-  // code, matching what the real (non-dry-run) run would report. Folds in
-  // previewErrors (unrunnable plan entries, above) the same way.
   if (args.dryRun) {
     for (const e of disableErrors) console.log(`DRY: ${e}`);
     return (disableErrors.length > 0 || previewErrors.length > 0 || pruneRejected || refused.length > 0) ? 1 : 0;
   }
 
-  // a real disable
-  // failure aborted the loop above BEFORE any install was ever attempted
-  // (Step 5, above, already skipped on `disableAborted`). Report it now
-  // and stop, never reaching the post-check below. `disableErrors` holds
-  // exactly the one failure that triggered the abort (the loop broke on
-  // the first one), not every subsequent item's state.
   if (disableAborted) {
     for (const e of disableErrors) console.error(`himmelctl: ${e}`);
     return 1;
   }
 
-  // Step 6: post-check + fail-closed. Name still-not-converged items THAT
-  // HAD a runnable install descriptor (never fail-close on a hint-only item).
-  // Same `state` object as the pre-check (already persisted by this point:
-  // dry-run already returned above); its ACTUAL probe results still read
-  // real disk (fresh probesLib.runProbe calls). Only the DESIRED flags
-  // come from the passed-in state.
   const post = statusReportLib.statusReport({
     manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, state,
   });
@@ -7505,17 +4474,6 @@ async function cmdEnsure(args) {
     return Boolean(item.install) && installEngineLib.RUNNABLE_INSTALL_TYPES.indexOf(item.install.type) !== -1;
   });
 
-  // `failed` (runInstall's own report) was computed but never
-  // consulted here. A primitive that genuinely failed (nonzero exit,
-  // signal, or an unrunnable descriptor) whose target item's post-check
-  // probe HAPPENED to pass anyway (e.g. a partially-applied change, or an
-  // unrelated pre-existing green) read as a false success. A failed/nonzero
-  // install must never yield a successful ensure, independent of what the
-  // probe says afterward.
-  // under --items the requested item is judged by its OWN
-  // post-check. A failed primitive whose item probes green (a coalesced
-  // installer's unrelated step failing after the item was placed) is a
-  // warning, not a failure of the item asked for.
   if (args.items && failed.length > 0) {
     const stillIds = new Set(stillNotConverged.map((r) => r.id));
     const benign = failed.filter((f) => !stillIds.has(f.id));
@@ -7540,57 +4498,14 @@ async function cmdEnsure(args) {
     }
     return 1;
   }
-  // count MANIFEST ITEMS converged, not plan
-  // ENTRIES executed. runInstall's per-entry report under-counts when
-  // COALESCE_TYPES collapse the work: two adopt items coalesce into ONE
-  // adopt.sh invocation, so the old `ran.length` reported "1 converged" for
-  // two items actually converged. towardEnabled holds exactly the manifest
-  // items desired+red that this run set out to converge. Every one of them
-  // IS converged here (stillNotConverged/failed already returned 1 above), so
-  // its length is the honest install-side count; `disabled` adds the toward-
-  // disabled unwires (already per-item, never coalesced).
   const convergedCount = towardEnabled.length + disabled.length;
   console.log(`himmelctl: ensure complete (${convergedCount} converged).`);
-  // same offer as cmdInstall, after a genuinely successful
-  // converge. By this point args.dryRun is already known false (the dry-run
-  // branch returned above) and the earlier non-interactive-without---yes
-  // gate means only two shapes can reach here: args.yes (skip, no
-  // prompt), or a genuinely interactive run (isInteractive(args)).
   if (!args.yes && isInteractive(args)) {
     await offerSaveProfile(cachedAnswers);
   }
   return 0;
 }
 
-// ── scope (scope-switch MVP) ───────────────────────────────
-//
-// `scope get` / `scope status` print the current install scope (a natural
-// read off the install-profile cache). `scope set <project|user>` re-projects
-// the install from its CURRENT scope to the TARGET scope and converges BOTH
-// sides: wires the target scope (toward-enabled, via the same
-// planInstall/runInstall cmdEnsure uses) AND unwires the old scope (toward-
-// disabled, via unwireCommand/runUnwire in reverseDependencyOrder, with
-// ctx.scope=OLD scope so each primitive targets the old scope's RELOCATED
-// settings path, project: targetPath/.claude, user: $HOME/.claude).
-//
-// HARD REQ (operator-LOCKED, do NOT deviate): an item must NEVER be wired in
-// BOTH scopes at once. The switch is not complete until the OLD scope is
-// clean. MVP can only MECHANICALLY unwire items that carry a runnable
-// `unwire` descriptor (today wiring-pretooluse/wiring-statusline). Any item
-// that is present in the OLD scope, exists in BOTH scopes, and is
-// full-offboard-only with NO runnable unwire descriptor (e.g.
-// claude-plugins-pluginSet, graphify-mcp) would be left wired
-// in both scopes. FAIL CLOSED before any mutation: list those items, exit
-// non-zero. No partial switch.
-//
-// Mirrors cmdEnsure's proven machinery (consolidated confirm gate, --yes,
-// --dry-run zero-mutation, non-interactive-requires-`--yes`, deferred state
-// save past consent). Does NOT hand-roll spawns, routes through install-
-// engine's hardened runInstall/runUnwire, exactly as cmdEnsure does.
-
-// `scope get` / `scope status`: print the current scope off the install-
-// profile cache (the same cache cmdStatus/cmdEnsure load). No manifest, no
-// state, no probes: the scope is an ANSWER field, not a derived value.
 function cmdScopeGet() {
   const profilePath = cachePath();
   if (!fs.existsSync(profilePath)) {
@@ -7619,11 +4534,6 @@ async function cmdScopeSet(args) {
     return 0;
   }
 
-  // Base target path per scope: project scope keys off cwd (adopt.sh's own
-  // --target default of $PWD), user scope off the himmel checkout (mirrors
-  // cmdStatus/cmdEnsure's baseTargetPath resolution). The settings.json a
-  // wire/unwire primitive targets is RELOCATED by this: project ->
-  // targetPath/.claude, user -> $HOME/.claude (install-engine.js settingsPath).
   const oldBaseTargetPath = oldScope === 'user' ? repoRoot() : path.resolve(process.cwd());
   const newBaseTargetPath = newScope === 'user' ? repoRoot() : path.resolve(process.cwd());
   const oldTargetKey = oldScope === 'user' ? 'user' : path.resolve(process.cwd());
@@ -7631,29 +4541,11 @@ async function cmdScopeSet(args) {
 
   const state = stateLib.load();
 
-  // Fail closed when the SOURCE is project scope but the CWD is not the
-  // recorded project install target (CR bin.js:59). cachedAnswers.scope may
-  // say 'project', but a project install is keyed by absolute path in
-  // state.targets. Run `scope set` from any OTHER directory and the old-scope
-  // probes (rooted at cwd) would see nothing, the real project would never be
-  // unwired, and the WRONG state key (this cwd) would be deleted, leaving both
-  // scopes wired despite the hard invariant. `scope set` from a project source
-  // must run from the adopted project's root, same as install/status/ensure.
   if (oldScope === 'project' && !state.targets[oldTargetKey]) {
     console.error(`himmelctl: current directory is not the recorded project install (${oldTargetKey}) — run 'himmelctl scope set ${newScope}' from the adopted project's root (the same location as install/status/ensure).`);
     return 2;
   }
 
-  // Step 1 (HARD REQ): fail-closed pre-flight. Probe the OLD scope for every
-  // item that is present there, exists in BOTH scopes (so it would ALSO be
-  // desired + wired in the target scope), and has NO runnable unwire
-  // descriptor (so it cannot be mechanically removed from the old scope).
-  // Switching would wire it into the target while it stays stranded in the
-  // old -> both scopes at once. Refuse BEFORE any mutation (the probes are
-  // pure reads), regardless of --dry-run: the switch genuinely cannot
-  // proceed, so a preview must say so rather than paint a partial plan. The
-  // unwireable pair (wiring-pretooluse/wiring-statusline) is excluded. The
-  // unwire path below handles those.
   const failClosed = [];
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope) || !item.scopes.includes(newScope)) continue;
@@ -7667,29 +4559,12 @@ async function cmdScopeSet(args) {
     console.error(`himmelctl: cannot switch scope '${oldScope}' -> '${newScope}': the following item(s) are wired in the old scope '${oldScope}' and have no mechanical unwire path, so switching would leave them wired in BOTH scopes:`);
     for (const id of failClosed) console.error(`  - ${id}`);
     console.error("Handle each manually (or via 'himmelctl uninstall'), or wait for the per-item unwire extension.");
-    // refused, ZERO mutation (this check runs before any spawn
-    // or write), a distinct exit code from a real mid-switch error (1) so an
-    // unattended caller can tell "refused" from "failed" without parsing
-    // prose.
     return 3;
   }
 
-  // Step 2: re-project membership for the TARGET scope. reconcileTarget
-  // re-derives every item's `enabled` for {profile, newScope} and writes the
-  // entry at targetKeyForScope(newScope). The profile is UNCHANGED by a scope
-  // switch (only the scope moves), so it stays profileForVault(cachedAnswers).
-  // Done in-memory; the save is DEFERRED past the consent gate below (mirror
-  // cmdEnsure's deferred-save exactly. An operator who declines, or a
-  // non-interactive run refused for lacking --yes, leaves state.json
-  // byte-untouched).
   const targetProfile = profileForVault(cachedAnswers);
   const oldEntry = state.targets[oldTargetKey];
   const newEntry = stateLib.reconcileTarget(state, manifest, cachedAnswers, { profile: targetProfile, scope: newScope });
-  // Carry per-item `overrides` FROM the old scope's entry for items that
-  // exist in BOTH scopes (reconcileTarget only carries overrides from the
-  // new key's OWN existing entry, not cross-scope); items absent from the
-  // target scope simply don't appear in the reconciled entry, so their
-  // overrides are dropped by construction.
   if (oldEntry && oldEntry.items) {
     for (const item of manifest.items) {
       if (!item.scopes.includes(oldScope) || !item.scopes.includes(newScope)) continue;
@@ -7700,11 +4575,6 @@ async function cmdScopeSet(args) {
     }
   }
 
-  // Target-scope pre-check (uses the in-memory reconciled state so the
-  // preview matches the reconcile, same as cmdEnsure's pre-check). The
-  // toward-enabled work = desired+red/degraded items with a RUNNABLE install
-  // descriptor; items with no runnable install are hints (surfaced, never
-  // dispatched, never fail-closing, same exemption as cmdEnsure).
   const pre = statusReportLib.statusReport({
     manifest, scope: newScope, targetPath: newBaseTargetPath, answers: cachedAnswers, state,
   });
@@ -7722,10 +4592,6 @@ async function cmdScopeSet(args) {
     }
   }
 
-  // Old-scope toward-disabled work: every unwireable item still present
-  // there (the per-item `unwire:{type:"wire"}` pair). These are unwired from
-  // the old scope's relocated settings path so the old scope ends CLEAN,
-  // the HARD REQ.
   const unwireItems = [];
   for (const item of manifest.items) {
     if (!item.scopes.includes(oldScope)) continue;
@@ -7739,21 +4605,11 @@ async function cmdScopeSet(args) {
     console.log(`himmelctl: ${hints.length} item(s) need manual convergence in the target scope (no automated install path yet): ${hints.join(', ')}`);
   }
 
-  // A scope switch ALWAYS at least re-keys state (oldScope !== newScope was
-  // confirmed above), so, unlike cmdEnsure, there is no "nothing to
-  // converge" early return: even with zero wire/unwire work the target
-  // entry moves from oldTargetKey to newTargetKey.
-
-  // Non-interactive without --yes (and not --dry-run) must NOT silently
-  // proceed, checked BEFORE the offer/confirm and any dispatch. state.json
-  // stays untouched (the save is deferred past consent below).
   if (!args.yes && !args.dryRun && !isInteractive(args)) {
     console.error('himmelctl: non-interactive scope switch requires --yes');
     return 2;
   }
 
-  // Consolidated offer, printed ONCE up front (never per-item). --yes skips
-  // both the offer print and the confirm.
   if (!args.yes) {
     const parts = [];
     if (wireItems.length > 0) parts.push(`wire ${wireItems.length} item(s) into '${newScope}': ${wireItems.map((i) => i.id).join(', ')}`);
@@ -7769,12 +4625,6 @@ async function cmdScopeSet(args) {
     }
   }
 
-  // Build the target-scope wire plan ONCE here. planInstall is deterministic
-  // (no spawn, pure computation), so an unrunnable install descriptor (e.g.
-  // an unmapped dep) is known BEFORE Step 3 unwires the old scope,
-  // instead of only surfacing after. Reused as-is by the dry-run preview
-  // below AND by Step 4's runInstall. planInstall is invoked exactly once
-  // per switch.
   const wirePlan = wireItems.length > 0
     ? installEngineLib.planInstall(wireItems, {
         repoRoot: repoRoot(), scope: newScope, profile: targetProfile, targetPath: newBaseTargetPath, env: process.env,
@@ -7782,11 +4632,6 @@ async function cmdScopeSet(args) {
       })
     : [];
 
-  // --dry-run: print the plan (unwire old, wire new, re-key) and exit 0
-  // WITHOUT executing or mutating anything. state.json is not saved (the
-  // save below is gated on !args.dryRun). Unrunnable wire-plan entries are
-  // printed same as always, dry-run stays non-fatal even when Step 3 below
-  // would abort a real run.
   if (args.dryRun) {
     for (const item of installEngineLib.reverseDependencyOrder(unwireItems)) {
       console.log(`DRY: unwire ${item.id} (from ${oldScope})`);
@@ -7799,43 +4644,16 @@ async function cmdScopeSet(args) {
     return 0;
   }
 
-  // Fail-closed BEFORE any mutation: an unrunnable wire-plan entry (e.g. an
-  // unmapped dep) must abort the switch here, before Step 3 (the first
-  // mutating step) unwires the old scope, not after, when Step 4 would
-  // otherwise discover it with the old scope already torn down.
   const wirePlanErrors = wirePlan.filter((p) => p.unrunnable);
   if (wirePlanErrors.length > 0) {
     for (const p of wirePlanErrors) console.error(`himmelctl: ${p.id}: ${p.unrunnable}`);
     console.error(`himmelctl: scope switch aborted — the target scope '${newScope}' has ${wirePlanErrors.length} unrunnable item(s); old scope '${oldScope}' was NOT touched.`);
-    // refused before any mutation (old scope untouched), same
-    // distinct exit code as the pre-flight fail-closed check above.
     return 3;
   }
 
-  provOpen(args); // past the dry-run and fail-closed returns, before Step 3's unwire
+  provOpen(args);
   provStep = 'scope-set';
 
-  // Consent granted (--yes or an interactive confirm). The re-keyed state is
-  // held IN MEMORY here (reconcileTarget already added the new target entry
-  // above) and is NOT persisted yet: the delete-old + save is deferred to
-  // AFTER unwire+wire fully converge (just before the cache flip below). A
-  // mid-switch failure must leave BOTH state.json AND the install-profile
-  // cache describing the OLD scope, so a re-run retries the whole switch
-  // idempotently instead of stranding a re-keyed state.json against an
-  // unchanged cache and losing the old-scope entry (CR codex-1). Nothing
-  // between here and the persist reads state.json from disk. The wire/unwire
-  // primitives are external spawns, and the post-check statusReport reads the
-  // in-memory `state`, so the deferral is safe.
-
-  // Step 3: UNWIRE the old scope FIRST. Mirrors cmdEnsure's toward-disabled-
-  // before-toward-enabled order AND is the safer order for the HARD REQ:
-  // unwiring old first means an item is briefly in NEITHER scope (never in
-  // both), even on partial failure. Fail-closed: a real unwire failure
-  // aborts BEFORE any wire dispatch. Do not wire the target scope on top of
-  // a broken old-scope teardown. The recorded scope (install-profile cache)
-  // is only flipped AFTER full success (see writeCache below), so a re-run
-  // of `scope set <newScope>` still sees the OLD scope as current and retries
-  // the whole switch idempotently.
   const unwireErrors = [];
   let unwireAborted = false;
   for (const item of installEngineLib.reverseDependencyOrder(unwireItems)) {
@@ -7851,9 +4669,6 @@ async function cmdScopeSet(args) {
       unwireAborted = true;
       break;
     }
-    // The unwire primitive exiting 0 doesn't itself prove the resource is
-    // gone. Re-probe the OLD scope and treat anything other than 'absent'
-    // as a failure (mirrors cmdEnsure's toward-disabled reprobe gate).
     const reprobeCtx = { repoRoot: repoRoot(), targetPath: oldBaseTargetPath, scope: oldScope, env: process.env };
     const reprobe = probesLib.runProbe(item, reprobeCtx);
     if (reprobe.actual !== 'absent') {
@@ -7868,20 +4683,12 @@ async function cmdScopeSet(args) {
     return 1;
   }
 
-  // Step 4: WIRE the target scope (toward-enabled). Skipped entirely if an
-  // unwire failure aborted above. Reuses `wirePlan` (built + validated above,
-  // before Step 3) via the same runInstall cmdEnsure uses (topological order,
-  // coalescing, hardened spawn). planInstall is not called again here.
   let failed = [];
   if (wireItems.length > 0) {
     const result = installEngineLib.runInstall(wirePlan, { dryRun: false });
     failed = result.failed;
   }
 
-  // Step 5: post-check the target scope + fail-closed. Name any target-scope
-  // item still not converged that HAD a runnable install descriptor, plus any
-  // primitive that genuinely failed (nonzero exit/signal/unrunnable) even if
-  // its post-check probe coincidentally reads green, same posture as cmdEnsure.
   const post = statusReportLib.statusReport({
     manifest, scope: newScope, targetPath: newBaseTargetPath, answers: cachedAnswers, state,
   });
@@ -7901,18 +4708,6 @@ async function cmdScopeSet(args) {
     return 1;
   }
 
-  // The switch fully converged. NOW commit the two metadata artifacts other
-  // verbs read, the install-profile cache (recorded scope, read by
-  // cmdScopeGet/status/ensure) and the re-keyed state.json, the LAST steps,
-  // deliberately AFTER successful unwire+wire. These are two non-atomic writes;
-  // the AUTHORITATIVE cache pointer is written FIRST, then the state re-key, so
-  // a failure BETWEEN them is benign and self-healing: the cache already
-  // describes the new scope (correct: the disk wiring matches), and `ensure`
-  // re-derives the target-scope state entry on the next run. The reverse order
-  // would leave the cache pointing at the OLD scope with the old state key
-  // already deleted, which the CWD guard above then refuses to retry (stuck).
-  // The hard invariant (no item wired in BOTH scopes) already holds here.
-  // The wiring converged on disk above, before either write.
   writeCache(Object.assign({}, cachedAnswers, { scope: newScope }));
   delete state.targets[oldTargetKey];
   stateLib.save(state);
@@ -7921,11 +4716,6 @@ async function cmdScopeSet(args) {
   return 0;
 }
 
-// `scope` dispatcher: validates the verb (+ target for set), then routes to
-// the read (get/status) or the switch (set). parseArgs already rejected an
-// unknown verb / a misplaced target / a duplicate, so the remaining checks
-// here are the "verb/target simply absent" class parseArgs can't surface
-// (null vs. a value).
 async function cmdScope(args) {
   if (args.scopeVerb === null) {
     console.error("himmelctl: scope requires a verb: set|get|status");
@@ -7935,7 +4725,6 @@ async function cmdScope(args) {
   if (args.scopeVerb === 'get' || args.scopeVerb === 'status') {
     return cmdScopeGet();
   }
-  // scopeVerb === 'set'
   if (args.targetScope === null) {
     console.error("himmelctl: scope set requires a target: project|user");
     console.error("Run 'himmelctl --help' for usage.");
@@ -7944,29 +4733,6 @@ async function cmdScope(args) {
   return provSession(() => cmdScopeSet(args));
 }
 
-// ── trust ledger wiring ───────────────────────────────────────
-//
-// `himmelctl trust on|off|status`: install, remove, or report the
-// shadow ledger's hook entries in the project's .claude/settings.json. The
-// count lives in the wiring script's ENTRIES table, not here
-// made it seven, and a number repeated in a comment is a number that drifts.
-//
-// Why this is a command at all: the recorder shipped behind a MANUAL PASTE of
-// six JSON blocks, and three consecutive chain workers then measured
-// `requests recorded 0`. A capability that ships behind a manual paste is a
-// capability that does not ship.
-//
-// Kept THIN on purpose, matching the `config` pattern above: every assertion
-// that makes writing a deny-listed file safe (permissions unchanged, nothing
-// but `hooks` touched, idempotent, byte-reversible) lives in the wiring script,
-// which is what the test suite exercises. This function only resolves the path
-// and forwards a verb, so the guarantees cannot drift between two callers.
-// The project `trust` acts on. Routed through `bash -c` (mirrors
-// installMissing's bash-wrap pattern): a hermetic test can stub `git` with a
-// plain bash script on the stub PATH, which direct spawnSync cannot exec.
-// The git line is a fixed string, never user input. Any git failure (absent git, not a repo)
-// falls through to the working directory, which is still the directory the
-// operator is standing in, never this CLI's own checkout.
 function trustTargetDir() {
   if (process.env.CLAUDE_PROJECT_DIR) return process.env.CLAUDE_PROJECT_DIR;
   const t = spawnSync(resolveBash(), ['-c', 'git rev-parse --show-toplevel'], { encoding: 'utf8' });
@@ -7985,27 +4751,6 @@ async function cmdTrust(args) {
     console.error(`himmelctl: trust wiring script not found at ${script}`);
     return 1;
   }
-  // Pass the target EXPLICITLY, and resolve it from the project the operator
-  // is STANDING IN, never from this CLI's own location.
-  //
-  // `repoRoot()` is correct for locating himmel's own wiring script above, and
-  // WRONG for the target: it is `resolve(__dirname, '..', '..')`, so it names
-  // the himmel checkout whatever directory you ran from. An earlier round tried
-  // to fix ambient resolution by printing the path, which made the wrong
-  // target visible without making it correct, and also suppressed the
-  // script's own `CLAUDE_PROJECT_DIR` fallback by passing an explicit path that
-  // overrode it. Printing a path is not targeting it.
-  //
-  // Order is CLAUDE_PROJECT_DIR, then the working directory's git root, then
-  // the working directory itself. It deliberately does NOT match the wiring
-  // script's own `defaultSettingsPath()`, whose second step is
-  // `resolve(HERE,'..','..')` (the script checkout) because that fallback is
-  // the very ambient resolution this fixes. They agree on the step that
-  // matters (CLAUDE_PROJECT_DIR wins) and diverge where the CLI knows more:
-  // the CLI has a meaningful cwd, a script invoked directly may not. Wiring a
-  // project that has no
-  // recorder is still refused by the script's own precondition. That refusal
-  // is the safety net this resolution order makes reachable again.
   const settingsPath = path.join(trustTargetDir(), '.claude', 'settings.json');
   if (!fs.existsSync(settingsPath)) {
     console.error(`himmelctl: no .claude/settings.json at ${settingsPath}`);
@@ -8015,9 +4760,6 @@ async function cmdTrust(args) {
   }
   console.log(`himmelctl trust: target ${settingsPath}`);
   const flags = [...{ on: [], off: ['--off'], status: ['--check'] }[args.trustVerb], settingsPath];
-  // `node` directly, not via bash: the wiring script is a .mjs and this avoids
-  // the Windows bare-`bash` resolution failure the hook commands themselves are
-  // written to dodge.
   const r = spawnSync(process.execPath, [script, ...flags], { stdio: 'inherit' });
   if (r.error) {
     console.error(`himmelctl: could not run the trust wiring script: ${r.error.message}`);
@@ -8053,54 +4795,8 @@ function cmdBypass(args) {
   return typeof r.status === 'number' ? r.status : 1;
 }
 
-// ── config ───────────────────────
-//
-// `himmelctl config`: bare, it hands off to the UI Configure page; with
-// `config set <path> <value>` / `config get <path>` an operator or script can
-// toggle himmel capabilities without hand-editing files. Every actual
-// mutation lives in a pure-ish setter function below, which is what the
-// test suite exercises.
-//
-// Three config surfaces, three DIFFERENT real mechanisms (never a uniform
-// fake one):
-//   initiative.<step>       on|off  -> upserts HIMMEL_INITIATIVE=<comma-steps>
-//                                  into ~/.himmel/himmel.conf (read by
-//                                  scripts/hooks/inject-initiative.sh through
-//                                  scripts/lib/load-dotenv.sh).
-//   lanes.<id>            on|off  -> scripts/lanes/set-lane-override.mjs
-//                                  upserts a `{id, probe:{kind}}` entry into
-//                                  the gitignored scripts/lanes/lanes.local.json
-//                                  overlay (never scripts/lanes/lanes.json:
-//                                  the shared registry is read-only from here).
-//   hooks.improveOnSubmit on|off  -> ADVISORY ONLY. IMPROVE_ON_SUBMIT is
-//                                  documented launching-shell-only
-//                                  (nothing sources it from the repo .env)
-//                                  so writing it to a file would be a silent
-//                                  no-op. Printing the correct manual
-//                                  instructions IS the honest mechanism here.
-//   hooks.plugin.<name>   on|off  -> `claude plugin enable/disable <name>`
-//                                  (same bash-c dispatch pattern as the rest
-//                                  of this file), for the documented plugin
-//                                  names in full-plugin-enable.json
-//                                  (that table's own wizard
-//                                  enable step is gone; hookPluginNames()
-//                                  still reads its plugin NAMES here).
-// Deliberately NOT exposed here: the built-in safety PreToolUse hooks
-// (auto-approve-safe-bash / block-edit-on-main / block-read-secrets). Those
-// are wired via wire-pretouluse-hooks.sh as part of `install`/`ensure`, not a
-// casual per-hook toggle. CLAUDE.md's own layering doctrine treats them as
-// safety-critical default-hooks, and giving them a friendly on/off switch
-// here would undermine exactly the guardrail-escalation model this repo
-// documents. Their bypass stays the existing documented convention (a
-// session env var set in the LAUNCHING shell), unrelated to a config write.
-
-// The 7 configurable initiative steps, scripts/lib/initiative-workers.sh's own
-// _IL_VOCAB minus 'plan', which that file documents as a reserved token with
-// no behavior yet (nothing to toggle).
 const INITIATIVE_WORKERS = ['execute', 'prcheck', 'pr', 'ticket', 'merge', 'public', 'handover'];
 
-// The plugin names `hooks.plugin.<name>` accepts, derived lazily from the
-// canonical pluginSet=full data rather than a second hand-maintained list.
 function hookPluginNames() {
   return fullPluginEnable().map((p) => p.spec.split('@')[0]);
 }
@@ -8109,42 +4805,27 @@ function envFilePath() {
   return path.join(repoRoot(), '.env');
 }
 
-// Read one KEY's raw value from the repo .env FILE ONLY, never process.env.
-// config get/set manage the PERSISTED value; a session's launching-shell env
-// is a different, unrelated thing (same distinction writeHandoverDir's own
-// callers already draw). Absent file or absent key -> ''.
 function readEnvVarFile(key) {
   let raw;
   try {
     raw = fs.readFileSync(envFilePath(), 'utf8');
   } catch (e) {
-    // ONLY an absent file means "unset" -> ''. An EACCES / I/O error must NOT
-    // masquerade as unset: config set would then derive its replacement from a
-    // bogus empty value and DROP every token already in the real file. Rethrow
-    // so main()'s catch turns it into a hard exit 1 before any mutation.
     if (e && e.code === 'ENOENT') return '';
     throw e;
   }
   return probesLib.parseDotEnv(raw)[key] || '';
 }
 
-// Toggle one token in a comma-separated set string. Pure. Preserves every
-// OTHER token already present (including ones outside INITIATIVE_WORKERS,
-// never silently drops an operator's hand-edited value).
 function toggleToken(csv, token, on) {
   const set = new Set(String(csv || '').split(',').map((s) => s.trim()).filter(Boolean));
   if (on) set.add(token); else set.delete(token);
   return [...set].join(',');
 }
 
-// Read one behaviour-config KEY: himmel.conf.local, then himmel.conf, then the
-// legacy clone .env. Never process.env (see readEnvVarFile). { value, file }.
 function readConfigVar(key) {
   return behaviourConfigLib.readConfigVar(key, envFilePath());
 }
 
-// Write KEY=VALUE to each of `targets` (default: the tracked config file
-// ~/.himmel/himmel.conf). --dry-run prints the would-be line and writes nothing.
 function writeConfigVar(key, value, args, targets) {
   for (const target of targets || [behaviourConfigLib.confPath()]) {
     if (args.dryRun) {
@@ -8169,10 +4850,6 @@ function cmdConfigSetInitiative(worker, onOff, args) {
   }
   const current = readConfigVar('HIMMEL_INITIATIVE').value;
   const next = toggleToken(current, worker, onOff === 'on');
-  // An empty value reads as unset and falls through to the next layer, so
-  // clearing the last worker blanks every layer that carries one; otherwise the
-  // write lands in the layer the current value came from when that is the
-  // himmel.conf.local override, else himmel.conf.
   const targets = next === ''
     ? behaviourConfigLib.layersSetting('HIMMEL_INITIATIVE', envFilePath())
     : [behaviourConfigLib.writeTarget('HIMMEL_INITIATIVE')];
@@ -8196,17 +4873,12 @@ function cmdConfigGetInitiative(worker) {
   return 0;
 }
 
-// lanes.<id>, the overlay surface. Base scripts/lanes/lanes.json is READ
-// ONLY (id validation); every write targets lanes.local.json exclusively.
 function lanesBasePath() {
   return path.join(repoRoot(), 'scripts', 'lanes', 'lanes.json');
 }
 function lanesLocalPath() {
   return path.join(repoRoot(), 'scripts', 'lanes', 'lanes.local.json');
 }
-// Returns the base registry object, or `null` when it is missing, unreadable or
-// malformed. The null distinction lets callers FAIL CLOSED: an unreadable
-// registry must never let an arbitrary id through validation.
 function readLanesBase() {
   try {
     const base = JSON.parse(fs.readFileSync(lanesBasePath(), 'utf8'));
@@ -8226,15 +4898,9 @@ function readLanesLocal() {
   try {
     raw = fs.readFileSync(lanesLocalPath(), 'utf8');
   } catch (e) {
-    // Reserve the empty fallback for a genuinely-absent overlay (ENOENT = no
-    // overrides). An EACCES / I/O error must not masquerade as "no overrides".
     if (e && e.code === 'ENOENT') return { lanes: [] };
     throw e;
   }
-  // Malformed JSON throws here -> main()'s catch, exit 1 (never silently
-  // treated as empty). A valid-JSON-but-wrong-shape overlay (null, or
-  // {"lanes":{}}) would otherwise crash later at `.lanes.find`; reject it here
-  // with a clear message instead.
   const parsed = JSON.parse(raw);
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.lanes)) {
     throw new Error(`malformed lanes overlay ${lanesLocalPath()} — expected an object with a "lanes" array`);
@@ -8242,10 +4908,6 @@ function readLanesLocal() {
   return parsed;
 }
 
-// Report the resolver's adopter-profile decision for one lane from the same
-// base + local data config get already owns. A scoped profile constrains only
-// its wizard-owned ids; legacy profiles without a scope retain their original
-// all-optional-lanes meaning. Probe overrides are intentionally separate.
 function laneProfileState(base, local, laneId) {
   if (!Array.isArray(local.profileAllowlist)) return 'no adopter profile allowlist';
   if (!base) return 'unknown (base lane registry is missing or unreadable)';
@@ -8253,8 +4915,6 @@ function laneProfileState(base, local, laneId) {
   if (!lane) return 'unknown (lane absent from base registry)';
   if (lane.class === 'claude-tier') return 'not constrained (Claude tier)';
   const scope = Array.isArray(local.profileAllowlistScope) ? local.profileAllowlistScope : null;
-  // Shared predicate with resolve.mjs: a registry-marked lane
-  // is constrained even when outside the persisted scope snapshot.
   const { isProfileManaged } = require('../lanes/profile-managed.cjs');
   const managed = isProfileManaged(lane);
   if (scope && scope.indexOf(laneId) === -1 && !managed) return 'not constrained by adopter profile';
@@ -8327,16 +4987,8 @@ function cmdConfigGetLane(laneId) {
   return 0;
 }
 
-// hooks.<...>, two real, DIFFERENT mechanisms; see this section's own
-// header for why a uniform toggle would be dishonest here.
 function cmdConfigSetHook(hookPath, onOff, args) {
   if (hookPath.length === 1 && hookPath[0] === 'improveOnSubmit') {
-    // Not a settable config value: IMPROVE_ON_SUBMIT is a launching-shell-only
-    // env var read straight from the process env, never sourced from the repo
-    // .env, so no file himmelctl could write would activate it. Reject with
-    // rc 2 rather than returning a success code for a no-op write. A script
-    // checking $? must not read this as "the toggle happened". The how-to
-    // guidance still prints.
     console.error('himmelctl: hooks.improveOnSubmit is not settable via config — '
       + 'IMPROVE_ON_SUBMIT is a launching-shell-only env var that no file himmelctl '
       + 'writes can activate.');
@@ -8357,10 +5009,6 @@ function cmdConfigSetHook(hookPath, onOff, args) {
       console.log(`DRY: ${line}`);
       return 0;
     }
-    // Routed through `bash -c` for the same reason every other tool-shellout
-    // in this file is: hermetically stubbable with a plain script on PATH,
-    // and avoids spawnSync's own PATH resolution picking an unrelated
-    // same-named binary over the correct .cmd shim.
     console.log(`himmelctl: ${line}`);
     const r = spawnSync(resolveBash(), ['-c', line], { stdio: 'inherit' });
     if (r.error) {
@@ -8380,9 +5028,6 @@ function cmdConfigSetHook(hookPath, onOff, args) {
 function cmdConfigGet(pathParts) {
   const [ns, ...rest] = pathParts;
   if (ns === 'initiative') {
-    // 'initiative' (whole) or 'initiative.<step>'. Reject over-qualified
-    // (initiative.execute.extra) and unknown workers (cmdConfigGetInitiative
-    // does not validate the worker itself).
     if (rest.length > 1) {
       console.error(`himmelctl: config get: over-qualified path 'initiative.${rest.join('.')}' — expected 'initiative' or 'initiative.<step>'`);
       return 2;
@@ -8394,8 +5039,6 @@ function cmdConfigGet(pathParts) {
     return cmdConfigGetInitiative(rest[0]);
   }
   if (ns === 'lanes') {
-    // 'lanes' (whole overlay) or 'lanes.<id>'. Reject over-qualified and
-    // validate the id against the base registry (fail-closed if unreadable).
     if (rest.length > 1) {
       console.error(`himmelctl: config get: over-qualified path 'lanes.${rest.join('.')}' — expected 'lanes' or 'lanes.<id>'`);
       return 2;
@@ -8419,13 +5062,6 @@ function cmdConfigGet(pathParts) {
     return 0;
   }
   if (ns === 'hooks') {
-    // himmelctl config does not READ hook state. Neither hooks.* path exposes a
-    // value config owns: improveOnSubmit lives only in the launching shell's env,
-    // and a plugin's enabled state lives in claude's own config, not any file
-    // himmelctl reads. Returning a mapping-description as if it were a value is
-    // what CodeRabbit flagged (an "instructions, not current value" get), so all
-    // `get hooks*` paths reject with rc 2 + guidance on where the real state
-    // lives. (`config set hooks.plugin.<name>` still performs the real toggle.)
     if (rest.length === 2 && rest[0] === 'plugin' && hookPluginNames().indexOf(rest[1]) === -1) {
       console.error(`himmelctl: config get: unknown plugin '${rest[1]}' (known: ${hookPluginNames().join(', ')})`);
       return 2;
@@ -8446,9 +5082,6 @@ function cmdConfigGet(pathParts) {
   return 2;
 }
 
-// config set commit.tracker <jira|local|none> / commit.ticketIdRequired <on|off>: the Setup page's path into the
-// wizard's own commit-rules writer. The other keys of ~/.himmel/himmel.conf survive; the ticket-ID pattern stays
-// a terminal question and is carried over as it is.
 function cmdConfigSetCommit(rest, value, args) {
   const key = rest.length === 1 ? rest[0] : '';
   if (key !== 'tracker' && key !== 'ticketIdRequired') {
@@ -8488,9 +5121,6 @@ function cmdConfigSetCommit(rest, value, args) {
   return applyCommitRulesStep({ commitRules: cr }).rc;
 }
 
-// config set handover.root <dir> / luna.vaultPath <dir>: the Setup page's path writers. HANDOVER_DIR goes through
-// the wizard's own writer, which creates the directory; the vault must already be one, since the lane gate refuses
-// a LUNA_VAULT_PATH that does not resolve.
 const CONFIG_PATH_KEYS = { 'handover.root': 'HANDOVER_DIR', 'luna.vaultPath': 'LUNA_VAULT_PATH' };
 function cmdConfigSetPath(name, value, args) {
   const key = CONFIG_PATH_KEYS[name];
@@ -8500,7 +5130,7 @@ function cmdConfigSetPath(name, value, args) {
   }
   if (key === 'LUNA_VAULT_PATH') {
     let isDir = false;
-    try { isDir = fs.statSync(value).isDirectory(); } catch (_e) { /* missing */ }
+    try { isDir = fs.statSync(value).isDirectory(); } catch (_e) { }
     if (!isDir) {
       console.error(`himmelctl: config set: luna.vaultPath ${value} is not a directory`);
       return 2;
@@ -8510,8 +5140,6 @@ function cmdConfigSetPath(name, value, args) {
   return writeConfigVar(key, value, args, [behaviourConfigLib.writeTarget(key)]) ? 0 : 1;
 }
 
-// config set tracker.teamMode on|off: the board's team-mode switch (drift-summary.mjs and the doctor's C80 read it
-// straight from himmel.conf.local, then himmel.conf); an unset key means off.
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
 
 const TEST_PROJECT_KEY = 'JIRA_TEST_PROJECT';
@@ -8568,8 +5196,6 @@ function cmdConfigSet(pathParts, value, args) {
   return 2;
 }
 
-// Bare `himmelctl config`: the UI Configure page is the one place to change settings, so print its link (the
-// installed UI service's), else say how to open the UI. Never prompts and never reads stdin.
 function cmdConfigHandoff() {
   const r = uiServiceLib.url('config');
   if (r.ok) {
@@ -8581,10 +5207,6 @@ function cmdConfigHandoff() {
   return 0;
 }
 
-// `himmelctl config [get <path> | set <path> <value>]`: no action -> the UI
-// hand-off above. Owns its own tiny argv scan (see main()'s dispatch
-// comment for why): --dry-run is recognized ANYWHERE in argv, every other
-// token is positional.
 async function cmdConfig(argv) {
   const args = { dryRun: false };
   const positional = [];
@@ -8616,26 +5238,10 @@ async function cmdConfig(argv) {
   return 2;
 }
 
-// ── deps ───────────────────
-//
-// `himmelctl deps status|ensure|upgrade`, a version-aware toolchain
-// manager over scripts/install/deps.json, SEPARATE from the manifest's
-// presence-only kind:"dep" items above (operator-locked design: different
-// lifecycles. See deps.json's own header and deps-engine.js for the full
-// rationale). Unlike install/status/ensure, deps has NO per-target state.
-// deps.json is a flat declared set, so every verb here is state-free (no
-// state.json read/write, no install-profile cache dependency). The heavy
-// logic (per-OS recipe derivation, presence/version probing) lives in
-// lib/deps-engine.js; this section only orchestrates + reports + owns the
-// interactive confirm, mirroring how cmdEnsure delegates to
-// install-engine.js/status-report.js and keeps only the prompting here.
-
 function loadDeps() {
   return depsEngineLib.loadDeps(repoRoot());
 }
 
-// `deps status`, read-only. Probes every declared dep's presence + version,
-// prints a red/degraded/green table (red first), and a one-line summary.
 async function cmdDepsStatus(args) {
   const deps = loadDeps();
   const ctx = { repoRoot: repoRoot(), platform: process.platform };
@@ -8659,18 +5265,6 @@ async function cmdDepsStatus(args) {
   return 0;
 }
 
-// augmentPathForRun(homeDir, originalPath) -> {path, dirsToAdd}, the pure
-// computation behind cmdDepsEnsure's PATH re-resolution:
-// $HOME/.bun/bin and $HOME/.local/bin, prepended ahead of originalPath,
-// skipping any already present there. `path` === originalPath and
-// `dirsToAdd` === [] when both are already on it. Extracted as a pure
-// function (never touches process.env itself: the caller assigns
-// process.env.PATH = result.path) so the CR round-1 (codex-2) no-trailing-
-// delimiter fix is unit-testable directly: an empty originalPath must not
-// leave a trailing path.delimiter (that reads as an implicit-cwd PATH
-// segment), which a live e2e invocation under a genuinely empty PATH cannot
-// observe from the outside (the announcement line below only lists
-// dirsToAdd, never the joined PATH string itself).
 function augmentPathForRun(homeDir, originalPath) {
   const userInstallDirs = [path.join(homeDir, '.bun', 'bin'), path.join(homeDir, '.local', 'bin')];
   const originalPathDirs = (originalPath || '').split(path.delimiter);
@@ -8682,35 +5276,10 @@ function augmentPathForRun(homeDir, originalPath) {
   return { path: newPath, dirsToAdd };
 }
 
-// `deps ensure`: installs every MISSING (severity:red) declared dep via its
-// per-OS recipe. --dry-run prints the plan without executing; otherwise one
-// consolidated confirm (skipped by --yes), then dispatch through
-// install-engine.js's already-hardened runInstall() (timeout, tree-kill,
-// env-scrubbed spawn). This function never spawns a mutating process
-// itself, same separation cmdEnsure keeps above.
 async function cmdDepsEnsure(args) {
   const deps = loadDeps();
   const ctx = { repoRoot: repoRoot(), platform: process.platform };
 
-  // re-resolve PATH for THIS run BEFORE the status pass below
-  // not right before building the plan. A dep a
-  // PRIOR run already installed into $HOME/.bun/bin or $HOME/.local/bin
-  // must read PRESENT in `missing`'s own computation, or it stays stuck in
-  // the plan forever (re-attempted, re-reported "about to install") even
-  // though it never needed installing on THIS run at all. The caller's real
-  // shell rc only picks these dirs up on their NEXT login shell, and
-  // nothing in THIS process (or a child it spawns) sees them without help.
-  // Prepending them to process.env.PATH here (never in `status`: an honest
-  // read of the CALLER's own PATH is what `status` is for) does three
-  // things: (a) `missing` itself is computed against the augmented PATH, so
-  // an already-landed dep is never planned again; (b) install-engine's
-  // runInstall copies process.env for every child it spawns, so a
-  // bun-dependent dep like qmd can see bun installed earlier in the SAME
-  // pass; (c) the post-install re-probe further down resolves a dep that
-  // landed in one of these dirs instead of reporting the CR-fixed
-  // "installed but still not found on PATH" false failure. The ORIGINAL
-  // PATH is kept so the honest-counter check further down can tell "present
-  // via the augmented PATH" apart from "present on the caller's own PATH".
   const originalPath = process.env.PATH || '';
   const { path: augmentedPath, dirsToAdd } = augmentPathForRun(os.homedir(), originalPath);
   if (dirsToAdd.length > 0) {
@@ -8751,40 +5320,6 @@ async function cmdDepsEnsure(args) {
 
   const { ran, failed } = installEngineLib.runInstall(plan, { dryRun: false });
 
-  // an entry runInstall reports as "installed" is
-  // NOT verified to actually be present afterward. A recipe can exit 0 yet
-  // leave the tool off PATH (a no-op stub, a partial install, a recipe that
-  // succeeds for an unrelated reason). Re-probe every reported-installed entry
-  // with the SAME presence check `deps status` uses (depStatus), and move any
-  // STILL absent (severity 'red') into the FAILED set with a clear reason
-  // before reporting success, so `deps ensure` never claims success for an
-  // install that didn't actually land. A present-but-degraded entry DID land
-  // (the binary is there; only its version probe failed), so it stays in the
-  // installed count; only a genuinely-still-absent entry fails out.
-  // Honest counter: a dep that only resolves via the
-  // PATH-augmented ctx above (never on the caller's OWN original PATH) DID
-  // genuinely land. The recheck stays in the installed count, never the
-  // "installed but still not found on PATH" failure that used to fire for
-  // this exact case (bun's official installer succeeding, then reported as
-  // a failure in the same breath). It still gets an extra line naming where
-  // it landed, since the caller's own shell won't see it until their rc is
-  // updated. Only a dep absent under BOTH paths counts as a genuine failure.
-  //
-  // Wet-run fix (ubuntu_new clean-tools VM): a manager:"ensure-tools" recipe
-  // (git/jq/python3/shellcheck/gitleaks/bun) ALWAYS exits 0 from its own
-  // dispatching entry. ensure_tools() is documented to "always return 0;
-  // the caller re-checks `command -v` to see what truly remains", so `ran`
-  // containing one of these does NOT mean its underlying install actually
-  // claimed success (bun's own installer can fail internally, e.g. a
-  // missing unzip, while the wrapping `ensure_tools bun` call still exits
-  // 0). "installed but still not found on PATH" implies a specific PATH
-  // failure this codepath never actually confirmed for that manager, so it
-  // gets the honest "not present after its install recipe ran" wording
-  // instead, pointing at ensure-tools.sh's own already-printed diagnostic
-  // lines. Every OTHER manager (script/brew/pip) genuinely exits
-  // nonzero on failure. Reaching `ran` at all there DOES mean the recipe's
-  // own process claimed success, so the PATH-specific wording stays
-  // accurate for those.
   const osKeyForCtx = ctx.platform === 'darwin' ? 'macos' : 'linux';
   const origCtx = { repoRoot: ctx.repoRoot, platform: ctx.platform, env: Object.assign({}, process.env, { PATH: originalPath }) };
   const verified = [];
@@ -8815,14 +5350,6 @@ async function cmdDepsEnsure(args) {
   return failed.length > 0 ? 1 : 0;
 }
 
-// `deps upgrade`: re-runs every PRESENT declared dep's recipe in "upgrade"
-// mode (bump toward latest; a floor-less dep, which is every dep today, has
-// no other notion of "outdated" to converge toward). qmd's model pull
-// (~2.1 GB, the SAME `qmd pull` primitive adopt.sh's wire_qmd_core already
-// uses) is gated behind an explicit prompt (default decline, unlike every
-// other confirm in this file, this one is opt-IN) or --with-models for
-// non-interactive opt-in, mirroring adopt.sh's own size-caveat-first
-// posture for the same download.
 async function cmdDepsUpgrade(args) {
   const deps = loadDeps();
   const ctx = { repoRoot: repoRoot(), platform: process.platform };
@@ -8861,10 +5388,6 @@ async function cmdDepsUpgrade(args) {
     }
   }
 
-  // qmd model pull, gated separately from the main upgrade plan above (it
-  // is not "converging toward outdated", it's a large opt-in download).
-  // Only offered when qmd is actually declared AND present (post-upgrade).
-  // An absent qmd has nothing to pull models FOR.
   if (byId.has('qmd')) {
     const qmdNowPresent = args.dryRun
       ? present.some((r) => r.id === 'qmd')
@@ -8905,41 +5428,16 @@ async function cmdDeps(args) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  // --help / -h (anywhere) or no args → usage banner, exit 0.
   if (argv.length === 0 || argv.indexOf('-h') !== -1 || argv.indexOf('--help') !== -1) {
     console.log(USAGE);
     return 0;
   }
-  // Anything but Linux and macOS is unsupported: one message, non-zero, before
-  // any subcommand runs.
   if (process.platform !== 'linux' && process.platform !== 'darwin') {
     console.error('himmelctl: Windows is not supported; use Linux or macOS.');
     return 1;
   }
-  // --version (anywhere) → `himmel <semver>`, exit 0. Special-cased here for
-  // the same reason -h/--help is: parseArgs below only understands the shared
-  // flag grammar, and this must answer before any subcommand dispatch.
-  //
-  // himmel had no version, so no measurement we take, gate
-  // false-positive rates, dispatch-completion rates, suite timings, could be
-  // attributed to a build. Reads VERSION rather than embedding a constant, so
-  // there is exactly one place to bump.
-  //
-  // NEVER throws: an unreadable or absent VERSION prints `himmel unknown` and
-  // still exits 0. `--version` failing loudly would make a diagnostic command
-  // the thing that breaks the diagnosis.
-  //
-  // also prints the git describe string (`v0.3.0-pre.6` on a tag,
-  // `v0.3.0-pre.6-N-g<sha>` past it) and the full commit. VERSION alone cannot
-  // tell an operator whether the checkout is the release or something after it.
-  // `--version --all` then runs the read-only ecosystem report
-  // (himmel-update.sh --versions, the SAME probes `--check` uses) and returns
-  // its rc: 1 when any component is behind, 3 when none is but one is unknown.
   if (argv.indexOf('--version') !== -1) {
     const root = repoRoot();
-    // Shared with the config feed's feed.himmel: VERSION is the
-    // declared release line; describe/commit are the checkout's own state and
-    // may read ahead of it between a release cut and the next VERSION bump.
     const { version, describe, commit } = himmelIdentity(root);
     console.log(`himmel ${version}`);
     console.log(`describe: ${describe}`);
@@ -8948,46 +5446,17 @@ async function main() {
     const script = path.join(root, 'scripts', 'himmel-update.sh');
     return runSpawn({ argv: [resolveBash(), script, '--versions'] });
   }
-  // `config` owns its OWN positional grammar (get/set <path> [<value>]) that
-  // the shared flag-only parseArgs()/ALLOWED_OPTIONS machinery below has no
-  // notion of (every other subcommand takes flags only), special-cased here
-  // the same way -h/--help already is, before parseArgs ever sees it.
-  // A leading global flag may precede `config`, e.g. `himmelctl --dry-run
-  // config set …`, matching the order-independent flags every other
-  // subcommand accepts. `--dry-run` is the ONLY global flag `config` honors
-  // (cmdConfig rejects any other `--flag`), and it is arity-0, so we skip only
-  // leading `--dry-run` tokens before checking for `config`. We deliberately do
-  // NOT skip value-taking flags (--items/--profile/--from-profile): those
-  // belong to other subcommands and their VALUE must never be mistaken for the
-  // config subcommand, e.g. `himmelctl --items config status` is
-  // `status --items=config`, not config. Only the config token itself is
-  // dropped; a later `config` used as a path/value is preserved. cmdConfig
-  // already recognizes --dry-run anywhere in the args it receives.
   let ci = 0;
   while (argv[ci] === '--dry-run') ci++;
   if (argv[ci] === 'config') {
     return await cmdConfig(argv.slice(0, ci).concat(argv.slice(ci + 1)));
   }
-  // `profile` is a THIN PASSTHROUGH to plugin-profile.sh with
-  // its OWN verb/flag grammar (list/lean/full/enable/disable, --json,
-  // --dry-run, --template PATH, a bare-or-full <spec>), same reason `config`
-  // is special-cased above, before parseArgs/ALLOWED_OPTIONS (flags-only) can
-  // see it. Only the leading `profile` token is consumed; everything after it
-  // reaches the script verbatim, unlike `config`'s own --dry-run skip (that
-  // flag belongs to plugin-profile.sh's own grammar here, not a global one).
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
   }
   const args = parseArgs(argv);
-  // parseArgs signals a fatal validation error (e.g. a bad
-  // --profile value) by setting process.exitCode itself and returning
-  // early, rather than calling process.exit() synchronously. Returning
-  // undefined here (a non-number) tells the top-level .then() below to
-  // NOT force an exit code of its own. The process exits naturally with
-  // whatever parseArgs already set, once buffered diagnostics flush.
   if (typeof process.exitCode === 'number') return undefined;
   if (args.subcommand === null) {
-    // Flags but no subcommand → print the usage banner (matches --help).
     console.log(USAGE);
     return 0;
   }
@@ -9041,25 +5510,12 @@ async function main() {
   if (args.subcommand === 'approve' || args.subcommand === 'deny') {
     return await require('./lib/afk-approve').runAfkApprove({ verb: args.afkVerb, id: args.afkId });
   }
-  // parseArgs already rejected unknown subcommands, so this is unreachable.
   console.error(`himmelctl: unknown command: ${args.subcommand}`);
   return 2;
 }
 
-// guard the CLI's own auto-run so a test can `require` this
-// file to reach a pure helper (augmentPathForRun) without triggering the
-// whole install-wizard flow (argv parsing against the TEST's own argv,
-// process.exit, etc.). `node scripts/himmelctl/bin.js ...` still runs
-// main() exactly as before (require.main === module there); only a
-// `require()` from another module skips straight to the export.
 if (require.main === module) {
   main()
-    // ASSIGN process.exitCode rather than calling process.exit(code)
-    // process.exit() can truncate buffered stdout (notably a piped `--json`
-    // payload) before it flushes. Setting exitCode and letting the process
-    // terminate naturally once the event loop drains preserves the exit code
-    // AND the full output. A non-number result (main()'s early-return) means
-    // process.exitCode was already set upstream (by parseArgs). Leave it.
     .then((code) => {
       if (typeof code === 'number') process.exitCode = code;
     })

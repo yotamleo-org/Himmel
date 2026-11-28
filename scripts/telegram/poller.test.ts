@@ -12,23 +12,13 @@ import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
 import type { TriageVerdict } from "./triage";
 import { makeConfigRestoreGate } from "./config-restore-route";
 
-// sessions are keyed by ticket id; the message text must open with the same key as the session it targets
-const k = (n: number) => `HIMMEL-${n}`;
+const k = (n: number) => `ACME-${n}`;
 
 const root = () => mkdtempSync(join(tmpdir(), "poller-"));
 const allowAll = () => true;
 const spawnHighTriage = async (): Promise<TriageVerdict> => "spawn-high";
 
-// The triage gate is skipped entirely when TELEGRAM_TRIAGE=off, and that is a
-// real User env var on the operator's box while a triage incident is mitigated.
-// Inherited, it made every triage test below silently pass-through
-// and still report green. Clear it so the suite tests the code, not the host.
-// beforeEACH, not beforeAll (panel CR codex-1): the kill switch is exactly the
-// kind of state a test sets and could fail to restore, and a once-per-file clear
-// would let that leak forward and silently disable triage for every later test,
-// re-creating the false-green this guard exists to prevent. Per-test is cheap.
 beforeEach(() => { delete process.env.TELEGRAM_TRIAGE; });
-// No row reads the station's own telegram.bridgeLegacyChats: makeRunFn's default legacyFor sees an empty himmel dir.
 const priorConfDir = process.env.HIMMEL_CONFIG_DIR;
 let confDir = "";
 beforeEach(() => { confDir = mkdtempSync(join(tmpdir(), "poller-conf-")); process.env.HIMMEL_CONFIG_DIR = confDir; });
@@ -36,8 +26,6 @@ afterEach(() => {
   rmSync(confDir, { recursive: true, force: true });
   if (priorConfDir === undefined) delete process.env.HIMMEL_CONFIG_DIR; else process.env.HIMMEL_CONFIG_DIR = priorConfDir;
 });
-
-// --- retry cap + run.log ---
 
 const freshMeta = (chat_id: number) => ({ chat_id, status: "idle" as const, last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
 
@@ -50,20 +38,17 @@ test("retry cap: after maxRetries consecutive failures the session parks as fail
   const notices: string[] = [];
   const notify = async (_s: string, _r: string, kind: string) => { notices.push(kind); };
   const runFn = makeRunFn(r, "/repo", failing, 5000, notify, 3);
-  await runFn("S"); await runFn("S"); await runFn("S");        // 3 failures = cap
+  await runFn("S"); await runFn("S"); await runFn("S");
   expect((await readMeta(r, "S"))?.status).toBe("failed");
   expect((await readMeta(r, "S"))?.fail_count).toBe(3);
-  await runFn("S");                                            // parked → no spawn
+  await runFn("S");
   expect(spawns).toBe(3);
   expect(notices.filter((k) => k === "giveup").length).toBe(1);
-  expect(notices.filter((k) => k === "transient").length).toBe(1);   // capped:false → transient, not cap (HIMMEL: first failure of the episode)
-  expect((await peekPending(r, "S")).count).toBe(1);           // message preserved, not lost
+  expect(notices.filter((k) => k === "transient").length).toBe(1);
+  expect((await peekPending(r, "S")).count).toBe(1);
 });
 
 test("content-filter block: parks failed on the FIRST failure (no retry climb), notifies kind 'blocked'", async () => {
-  // A content-filter block is deterministic, every retry replays the same blocked
-  // output. So it must park IMMEDIATELY as "failed" (not climb MAX_RETRIES under the
-  // "capped" mislabel) and surface an accurate "blocked" notice, not "backoff".
   const r = root(); await ensureSession(r, "S");
   await writeMeta(r, "S", freshMeta(9));
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "trips the filter" }));
@@ -74,18 +59,15 @@ test("content-filter block: parks failed on the FIRST failure (no retry climb), 
   const runFn = makeRunFn(r, "/repo", blockedRun, 5000, notify, 3);
   await runFn("S");
   const m = await readMeta(r, "S");
-  expect(m?.status).toBe("failed");                    // parked immediately, not "capped"
-  expect(m?.fail_count ?? null).toBe(null);            // no retry climb
-  expect(m?.retry_at).toBe(null);                      // no pointless backoff retry
-  expect(spawns).toBe(1);                              // exactly ONE run, no 3× retry loop
-  expect(notices).toEqual(["blocked"]);                // accurate notice, not "backoff"/"giveup"
-  expect((await peekPending(r, "S")).count).toBe(1);   // message preserved (un-parkable by a new message)
+  expect(m?.status).toBe("failed");
+  expect(m?.fail_count ?? null).toBe(null);
+  expect(m?.retry_at).toBe(null);
+  expect(spawns).toBe(1);
+  expect(notices).toEqual(["blocked"]);
+  expect((await peekPending(r, "S")).count).toBe(1);
 });
 
 test("content-filter block takes precedence over a simultaneous cap (blocked wins, parks failed not capped)", async () => {
-  // Load-bearing ordering guard: if a run is BOTH capped and blocked, the deterministic
-  // block must win, park failed immediately, NOT climb the capped/retry path. A future
-  // reorder that let "capped" win would silently regress to the 3×-retry loop this fixes.
   const r = root(); await ensureSession(r, "S");
   await writeMeta(r, "S", freshMeta(9));
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "both flags set" }));
@@ -95,17 +77,13 @@ test("content-filter block takes precedence over a simultaneous cap (blocked win
   const notify = async (_s: string, _r: string, kind: string) => { notices.push(kind); };
   await makeRunFn(r, "/repo", bothRun, 5000, notify, 3)("S");
   const m = await readMeta(r, "S");
-  expect(m?.status).toBe("failed");        // blocked branch wins over the cap branch
-  expect(m?.retry_at).toBe(null);          // not the capped back-off
-  expect(spawns).toBe(1);                  // one run, no retry climb
-  expect(notices).toEqual(["blocked"]);    // not "backoff"
+  expect(m?.status).toBe("failed");
+  expect(m?.retry_at).toBe(null);
+  expect(spawns).toBe(1);
+  expect(notices).toEqual(["blocked"]);
 });
 
 test("transient non-zero exit (e.g. 529 Overloaded) notifies 'transient' not 'cap', and still backs off + retries", async () => {
-  // Regression guard for the 529-mislabeled-as-cap bug: a run that exits non-zero
-  // WITHOUT a genuine cap sentinel (capped:false) must surface the transient notice,
-  // never the usage-cap one, while still backing off (status=capped is the shared
-  // generic back-off state) and re-peeking the still-uncommitted pending.
   const r = root(); await ensureSession(r, "S");
   await writeMeta(r, "S", freshMeta(9));
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "5 X links" }));
@@ -115,25 +93,22 @@ test("transient non-zero exit (e.g. 529 Overloaded) notifies 'transient' not 'ca
   const runFn = makeRunFn(r, "/repo", overloaded, 5000, notify, 3);
   await runFn("S");
   const m = await readMeta(r, "S");
-  expect(notices.map((n) => n[0])).toEqual(["transient"]);   // honest label, NOT "cap"
-  expect(notices[0][1]).toBeTruthy();              // carries retry_at so the notice renders a real time
-  expect(m?.status).toBe("capped");                // shared back-off state retained
-  expect(m?.retry_at).toBeTruthy();                // retry scheduled
-  expect(m?.fail_count).toBe(1);                   // counted toward the cap
-  expect((await peekPending(r, "S")).count).toBe(1);   // pending preserved, re-peekable
+  expect(notices.map((n) => n[0])).toEqual(["transient"]);
+  expect(notices[0][1]).toBeTruthy();
+  expect(m?.status).toBe("capped");
+  expect(m?.retry_at).toBeTruthy();
+  expect(m?.fail_count).toBe(1);
+  expect((await peekPending(r, "S")).count).toBe(1);
 });
 
 test("noticeText: cap vs transient strings are honest (529 must not read as a usage cap)", () => {
-  // The literal point of this test, assert the operator-facing wording, not just
-  // the kind token. A future edit that swapped the two arms or dropped the disclaimer
-  // would otherwise ship green.
   const cap = noticeText("cap", "01:49 UTC", 3);
   expect(cap).toContain("usage cap");
   expect(cap).not.toContain("NOT a usage cap");
-  expect(cap).toContain("01:49 UTC");              // renders the retry time
+  expect(cap).toContain("01:49 UTC");
 
   const transient = noticeText("transient", "01:49 UTC", 3);
-  expect(transient).toContain("NOT a usage cap");  // the honest disclaimer
+  expect(transient).toContain("NOT a usage cap");
   expect(transient).toContain("transiently");
   expect(transient).toContain("01:49 UTC");
 
@@ -149,7 +124,7 @@ test("genuine cap (capped:true) notifies 'cap'", async () => {
   const notices: string[] = [];
   const notify = async (_s: string, _r: string, kind: string) => { notices.push(kind); };
   await makeRunFn(r, "/repo", cappedRun, 5000, notify, 3)("S");
-  expect(notices).toEqual(["cap"]);                // genuine cap keeps the cap wording
+  expect(notices).toEqual(["cap"]);
 });
 
 test("retry cap: a message arriving DURING the final failing run prevents the park (no stranding)", async () => {
@@ -160,56 +135,56 @@ test("retry cap: a message arriving DURING the final failing run prevents the pa
     await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "retry please (mid-run)" }));
     return { code: 1, capped: false, pid: 1 };
   };
-  await makeRunFn(r, "/repo", failingWithArrival, 5000, undefined, 3)("S");   // would be the 3rd failure
+  await makeRunFn(r, "/repo", failingWithArrival, 5000, undefined, 3)("S");
   const m = await readMeta(r, "S");
-  expect(m?.status).toBe("idle");              // NOT parked, new arrival un-parks
+  expect(m?.status).toBe("idle");
   expect(m?.fail_count ?? 0).toBe(0);
-  expect((await peekPending(r, "S")).count).toBe(2);   // both messages re-runnable
+  expect((await peekPending(r, "S")).count).toBe(2);
 });
 
 test("a member follow-up arriving during a ticket session's final failing run keeps it parked as failed", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { ...freshMeta(-50), fail_count: 2 });
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { ...freshMeta(-50), fail_count: 2 });
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   const failingWithMemberArrival = async () => {
     await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "member nudge" }));
     return { code: 1, capped: false, pid: 1 };
   };
-  await makeRunFn(r, "/repo", failingWithMemberArrival, 5000, undefined, 3)("HIMMEL-7");
-  expect((await readMeta(r, "HIMMEL-7"))?.status).toBe("failed");
+  await makeRunFn(r, "/repo", failingWithMemberArrival, 5000, undefined, 3)("ACME-7");
+  expect((await readMeta(r, "ACME-7"))?.status).toBe("failed");
 });
 
 test("operator stop landing during pre-spawn setup also drops lines queued since the turn began", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
-  const vaultFor = () => {                                      // runs after the turn's pending snapshot, before the spawn
+  const vaultFor = () => {
     appendFileSync(join(sd, "inbox.jsonl"), JSON.stringify({ text: "late", operator: true }) + "\n");
     appendFileSync(join(sd, "stop"), "42\n");
     return null;
   };
   let spawns = 0;
-  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000, undefined, undefined, vaultFor)("HIMMEL-7");
+  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000, undefined, undefined, vaultFor)("ACME-7");
   expect(spawns).toBe(0);
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
 test("operator stop on an already-failed ticket session is consumed and cannot eat the retry", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "old", operator: true }));
   await appendLine(join(sd, "stop"), "42");
   let spawns = 0;
   const runFn = makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await runFn("HIMMEL-7");
+  await runFn("ACME-7");
   expect(readdirSync(sd)).not.toContain("stop");
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));               // the operator's retry un-parks
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "retry", operator: true }));
-  await runFn("HIMMEL-7");
+  await runFn("ACME-7");
   expect(spawns).toBe(1);
 });
 
@@ -220,10 +195,10 @@ test("retry cap: a clean run resets fail_count", async () => {
   let mode: "fail" | "ok" = "fail";
   const runImpl = async () => mode === "fail" ? { code: 1, capped: false, pid: 1 } : { code: 0, capped: false, pid: 1 };
   const runFn = makeRunFn(r, "/repo", runImpl, 5000, undefined, 3);
-  await runFn("S"); await runFn("S");                          // 2 failures
+  await runFn("S"); await runFn("S");
   expect((await readMeta(r, "S"))?.fail_count).toBe(2);
   mode = "ok";
-  await runFn("S");                                            // clean → reset
+  await runFn("S");
   expect((await readMeta(r, "S"))?.fail_count ?? 0).toBe(0);
 });
 
@@ -232,7 +207,7 @@ test("retry cap: a NEW operator message un-parks a failed session", async () => 
   await ensureSession(r, "__chat__");
   await writeMeta(r, "__chat__", { ...freshMeta(7), status: "failed", fail_count: 3 });
   await handleInbound(r, { from: 1, chat_id: 7, text: "try again" }, async (s) => { ran.push(s); });
-  expect(ran).toEqual(["__chat__"]);                           // re-dispatched
+  expect(ran).toEqual(["__chat__"]);
   const m = await readMeta(r, "__chat__");
   expect(m?.status).not.toBe("failed");
   expect(m?.fail_count ?? 0).toBe(0);
@@ -248,7 +223,7 @@ test("deliverAllPending skips failed sessions (no auto-retry loop)", async () =>
   expect(ran).toEqual([]);
 });
 
-test("run.log: each settle persists the run's output tail; hung run writes a placeholder — HIMMEL-262", async () => {
+test("run.log: each settle persists the run's output tail; hung run writes a placeholder", async () => {
   const r = root(); await ensureSession(r, "S");
   await writeMeta(r, "S", freshMeta(9));
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "a" }));
@@ -259,13 +234,11 @@ test("run.log: each settle persists the run's output tail; hung run writes a pla
   expect(log1).toContain("code=0");
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "b" }));
   const hung = () => new Promise<any>(() => {});
-  await makeRunFn(r, "/repo", hung, 50)("S");                  // deadline fires
+  await makeRunFn(r, "/repo", hung, 50)("S");
   const log2 = await readFile(join(sessionDir(r, "S"), "run.log"), "utf8");
   expect(log2).toContain("no output captured");
   expect(log2).toContain("code=-1");
 });
-
-// --- backoff notice + typing signal ---
 
 test("backoff notice: one notify per backoff episode; success resets; next cap notifies again", async () => {
   const r = root(); await ensureSession(r, "S");
@@ -276,16 +249,16 @@ test("backoff notice: one notify per backoff episode; success resets; next cap n
   const runImpl = async () => mode === "cap" ? { code: 1, capped: true, pid: 1 } : { code: 0, capped: false, pid: 1 };
   const runFn = makeRunFn(r, "/repo", runImpl, 5000, notify);
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "a" }));
-  await runFn("S");                      // capped → notice #1
-  await runFn("S");                      // still capped, same episode → NO new notice
+  await runFn("S");
+  await runFn("S");
   expect(notices.length).toBe(1);
   expect(notices[0][0]).toBe("S");
-  expect(notices[0][1]).toBeTruthy();    // carries retry_at
+  expect(notices[0][1]).toBeTruthy();
   mode = "ok";
-  await runFn("S");                      // clean run → episode resets
+  await runFn("S");
   mode = "cap";
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "b" }));
-  await runFn("S");                      // new episode → notice #2
+  await runFn("S");
   expect(notices.length).toBe(2);
 });
 
@@ -295,8 +268,8 @@ test("backoff notice: a notify that throws does not break the settle", async () 
   const badNotify = async () => { throw new Error("telegram down"); };
   const runFn = makeRunFn(r, "/repo", async () => ({ code: 1, capped: true, pid: 1 }), 5000, badNotify);
   await appendLine(join(sessionDir(r, "S"), "inbox.jsonl"), JSON.stringify({ text: "a" }));
-  await runFn("S");                      // must not throw
-  expect((await readMeta(r, "S"))?.status).toBe("capped");   // settle landed despite notify failure
+  await runFn("S");
+  expect((await readMeta(r, "S"))?.status).toBe("capped");
 });
 
 test("signalTyping: fires action with chat_id for in-flight sessions only", async () => {
@@ -310,19 +283,17 @@ test("signalTyping: fires action with chat_id for in-flight sessions only", asyn
   expect(typed).toEqual([-50]);
 });
 
-// --- concurrent per-session dispatch + watchdog ---
-
 test("dispatcher: same-session overlap dropped; re-dispatch after completion runs again", async () => {
   let started = 0; let resolveRun!: () => void;
   const runFn = (_s: string) => { started++; return new Promise<void>((res) => { resolveRun = res; }); };
   const d = makeDispatcher(runFn, 4);
-  await d("A");                       // starts (in flight)
-  await d("A");                       // overlap → dropped
+  await d("A");
+  await d("A");
   expect(started).toBe(1);
   resolveRun();
-  for (let i = 0; i < 5; i++) await Promise.resolve();   // flush finally
+  for (let i = 0; i < 5; i++) await Promise.resolve();
   expect(d.inFlightCount()).toBe(0);
-  await d("A");                       // re-dispatch after completion
+  await d("A");
   expect(started).toBe(2);
   resolveRun();
 });
@@ -333,7 +304,7 @@ test("dispatcher: returns without awaiting the run (poller loop is not blocked)"
   const d = makeDispatcher(runFn, 4);
   let returned = false;
   await d("SLOW").then(() => { returned = true; });
-  expect(returned).toBe(true);        // dispatch resolved while the run is still in flight
+  expect(returned).toBe(true);
   expect(d.isInFlight("SLOW")).toBe(true);
   resolveRun();
 });
@@ -343,26 +314,18 @@ test("dispatcher: concurrency cap defers extra sessions; freed slot admits them"
   const runFn = (s: string) => new Promise<void>((res) => { resolvers[s] = res; });
   const d = makeDispatcher(runFn, 2);
   await d("A"); await d("B");
-  await d("C");                       // over cap → deferred (no-op this tick)
+  await d("C");
   expect(d.inFlightCount()).toBe(2);
   expect(d.isInFlight("C")).toBe(false);
   resolvers["A"]();
   for (let i = 0; i < 5; i++) await Promise.resolve();
-  await d("C");                       // next tick picks it up
+  await d("C");
   expect(d.isInFlight("C")).toBe(true);
   resolvers["B"](); resolvers["C"]();
 });
 
-// The cap was the one env read in this file still on the raw Number() pattern
-// everything else was hardened away from. Both malformed shapes fail badly and
-// in OPPOSITE directions: "" is 0, which stalls the bridge outright (every
-// dispatch defers, the coalescer re-holds, deliverAllPending skips held
-// sessions), while a typo is NaN, and `inFlight.size >= NaN` is always false,
-// the cap silently disappears and unbounded runs go out in parallel.
 test("dispatcher cap: malformed TELEGRAM_MAX_CONCURRENT_RUNS falls back to 2, never 0 or unbounded", async () => {
   const prev = process.env.TELEGRAM_MAX_CONCURRENT_RUNS;
-  // Effective cap is observed, not asserted on an internal: fill it and see
-  // where dispatch starts refusing.
   const effectiveCap = async (): Promise<number> => {
     const resolvers: Record<string, () => void> = {};
     const d = makeDispatcher((s: string) => new Promise<void>((res) => { resolvers[s] = res; }));
@@ -372,24 +335,19 @@ test("dispatcher cap: malformed TELEGRAM_MAX_CONCURRENT_RUNS falls back to 2, ne
     return admitted;
   };
   try {
-    // The over-large shapes matter as much as the empty/NaN ones: Number("1e6")
-    // is 1000000 and IS an integer, so a plain isInteger check would hand back
-    // an effectively unbounded cap, the same failure as NaN, reached from the
-    // other end. "65" is one past the ceiling; "0x10"/"+5" are non-decimal
-    // shapes a lenient Number() would also accept.
     for (const bad of ["", "   ", "abc", "0", "-1", "2.5", "NaN",
                        "1e6", "999999999999", "65", "0x10", "+5"]) {
       process.env.TELEGRAM_MAX_CONCURRENT_RUNS = bad;
-      expect(await effectiveCap()).toBe(2);          // default, not 0 (stall), not 12 (uncapped)
+      expect(await effectiveCap()).toBe(2);
     }
     delete process.env.TELEGRAM_MAX_CONCURRENT_RUNS;
-    expect(await effectiveCap()).toBe(2);            // absent -> default
+    expect(await effectiveCap()).toBe(2);
     process.env.TELEGRAM_MAX_CONCURRENT_RUNS = "5";
-    expect(await effectiveCap()).toBe(5);            // a valid value is still honoured
+    expect(await effectiveCap()).toBe(5);
     process.env.TELEGRAM_MAX_CONCURRENT_RUNS = " 6 ";
-    expect(await effectiveCap()).toBe(6);            // surrounding whitespace is not a typo
+    expect(await effectiveCap()).toBe(6);
     process.env.TELEGRAM_MAX_CONCURRENT_RUNS = "64";
-    expect(await effectiveCap()).toBe(12);           // at the ceiling: honoured, admits all 12 offered
+    expect(await effectiveCap()).toBe(12);
   } finally {
     if (prev === undefined) delete process.env.TELEGRAM_MAX_CONCURRENT_RUNS;
     else process.env.TELEGRAM_MAX_CONCURRENT_RUNS = prev;
@@ -411,12 +369,12 @@ test("makeRunFn: a HUNG runImpl settles capped at the deadline instead of sticki
   const r = root(); await ensureSession(r, "HUNG");
   await writeMeta(r, "HUNG", { chat_id: 5, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
   await appendLine(join(sessionDir(r, "HUNG"), "inbox.jsonl"), JSON.stringify({ text: "hi" }));
-  const hungRun = () => new Promise<{ code: number; capped: boolean; pid: number }>(() => {});   // never resolves
-  await makeRunFn(r, "/repo", hungRun, 50)("HUNG");        // 50ms deadline
+  const hungRun = () => new Promise<{ code: number; capped: boolean; pid: number }>(() => {});
+  await makeRunFn(r, "/repo", hungRun, 50)("HUNG");
   const m = await readMeta(r, "HUNG");
-  expect(m?.status).toBe("capped");                        // settled, not stuck running
+  expect(m?.status).toBe("capped");
   expect(m?.retry_at).toBeTruthy();
-  expect((await peekPending(r, "HUNG")).count).toBe(1);    // message preserved for retry
+  expect((await peekPending(r, "HUNG")).count).toBe(1);
 });
 
 test("makeRunFn: a THROWING runImpl settles capped (settle is not skipped on reject)", async () => {
@@ -438,20 +396,20 @@ test("sweepStuckRunning: resets a running session NOT in flight; leaves in-fligh
   await writeMeta(r, "LIVE", { chat_id: 2, status: "running", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
   const sessions = async () => ["STUCK", "LIVE"];
   await sweepStuckRunning(r, (s) => s === "LIVE", sessions);
-  expect((await readMeta(r, "STUCK"))?.status).toBe("idle");      // wedge healed in-loop
-  expect((await readMeta(r, "LIVE"))?.status).toBe("running");    // genuinely in flight → untouched
+  expect((await readMeta(r, "STUCK"))?.status).toBe("idle");
+  expect((await readMeta(r, "LIVE"))?.status).toBe("running");
 });
 
 test("ingest appends inbound then advances offset; dedups by update_id", async () => {
   const r = root();
   const upd = { update_id: 10, message: { chat:{id:1}, from:{id:1}, text:"hi" } };
   await ingestUpdates(r, [upd], allowAll);
-  await ingestUpdates(r, [upd], allowAll);           // same update_id again → already confirmed, skip
+  await ingestUpdates(r, [upd], allowAll);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
   expect(lines[0].update_id).toBe(10);
   expect(lines[0].chat_id).toBe(1);
-  expect(await loadOffset(r)).toBe(11);              // offset = max update_id + 1
+  expect(await loadOffset(r)).toBe(11);
 });
 
 test("gate predicate rejects disallowed senders (not appended)", async () => {
@@ -459,17 +417,15 @@ test("gate predicate rejects disallowed senders (not appended)", async () => {
   await ingestUpdates(r, [{ update_id: 1, message: { chat:{id:9}, from:{id:9}, text:"x" } }], (id)=>id===1);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(0);
-  expect(await loadOffset(r)).toBe(2);               // offset still advances past a rejected update (it's confirmed/seen)
+  expect(await loadOffset(r)).toBe(2);
 });
-
-// --- group + channel ingest ---
 
 test("ingest passes chat_id to the gate so an allowed group accepts a non-allowlisted sender", async () => {
   const r = root();
   const allow = (fromId: number, chatId: number) => fromId === 1 || chatId === -50;
   await ingestUpdates(r, [
-    { update_id: 1, message: { chat:{id:-50}, from:{id:9}, text:"from member" } },   // group allowed
-    { update_id: 2, message: { chat:{id:-60}, from:{id:9}, text:"other group" } },   // neither → reject
+    { update_id: 1, message: { chat:{id:-50}, from:{id:9}, text:"from member" } },
+    { update_id: 2, message: { chat:{id:-60}, from:{id:9}, text:"other group" } },
   ], allow);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
@@ -481,19 +437,19 @@ test("ingest passes chat_id to the gate so an allowed group accepts a non-allowl
 test("makeAllow: the REAL composed gate — DM worker scoped to positive chat_ids", async () => {
   const access = { allowFrom: ["1"], groups: { "-50": {} } };
   const allow = makeAllow(access);
-  expect(allow(1, 1)).toBe(true);       // allowFrom sender DM (chat_id == sender id)
-  expect(allow(9, -50)).toBe(true);     // non-allowlisted member of an allowed group
-  expect(allow(9, 7)).toBe(false);      // unknown sender DM
-  expect(allow(9, -60)).toBe(false);    // unknown sender, non-allowed group
-  expect(allow(1, -60)).toBe(false);    // allowFrom sender must NOT open a non-allowed group (reply would leak there)
-  expect(allow(1, -50)).toBe(true);     // allowFrom sender in an allowed group
+  expect(allow(1, 1)).toBe(true);
+  expect(allow(9, -50)).toBe(true);
+  expect(allow(9, 7)).toBe(false);
+  expect(allow(9, -60)).toBe(false);
+  expect(allow(1, -60)).toBe(false);
+  expect(allow(1, -50)).toBe(true);
 });
 
 test("ingest drops text-less updates (service messages, stickers) — no empty bounded runs", async () => {
   const r = root();
   await ingestUpdates(r, [
-    { update_id: 1, message: { chat:{id:-50}, from:{id:9}, new_chat_members:[{}] } },   // join service msg
-    { update_id: 2, message: { chat:{id:-50}, from:{id:9}, text:"   " } },              // whitespace only
+    { update_id: 1, message: { chat:{id:-50}, from:{id:9}, new_chat_members:[{}] } },
+    { update_id: 2, message: { chat:{id:-50}, from:{id:9}, text:"   " } },
     { update_id: 3, message: { chat:{id:-50}, from:{id:9}, text:"real" } },
   ], allowAll);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
@@ -507,28 +463,22 @@ test("ingest accepts a channel_post (no from) when the chat is allowed; from fal
   const allow = (_fromId: number, chatId: number) => chatId === -1001234;
   await ingestUpdates(r, [
     { update_id: 5, channel_post: { chat:{id:-1001234}, sender_chat:{id:-1001234}, text:"channel msg" } },
-    { update_id: 6, channel_post: { chat:{id:-1009999}, text:"other channel" } },    // not allowed → reject
+    { update_id: 6, channel_post: { chat:{id:-1009999}, text:"other channel" } },
   ], allow);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
   expect(lines[0].chat_id).toBe(-1001234);
-  expect(lines[0].from).toBe(-1001234);              // sender_chat fallback
+  expect(lines[0].from).toBe(-1001234);
   expect(lines[0].text).toBe("channel msg");
-  expect(await loadOffset(r)).toBe(7);               // offset advances past both (confirmed)
+  expect(await loadOffset(r)).toBe(7);
 });
 
-// bus.test.ts's ordering tests call
-// repairCursorBeyondEof and appendLine/ingestUpdates directly. They pin the
-// ordering PROPERTY, but do not exercise the poller's actual production call
-// site, so moving main()'s two lines back below ingestUpdates would leave
-// them green. This test calls repairThenIngest itself (the real seam main()
-// calls), so it goes red if the repair is ever moved back below the ingest.
 test("repairThenIngest: a stale beyond-EOF cursor is repaired BEFORE the tick's own ingest, preserving the ingested message", async () => {
   const r = root();
   const f = join(r, "inbound.jsonl"); const cur = f + ".cursor";
   await appendLine(f, JSON.stringify({ n: 1 }));
   const staleSize = Buffer.byteLength(await readFile(f, "utf8"), "utf8");
-  await writeFile(cur, String(staleSize + 7000), "utf8");   // the shrink (stale cursor beyond EOF)
+  await writeFile(cur, String(staleSize + 7000), "utf8");
 
   const logs: string[] = [];
   const origError = console.error;
@@ -547,87 +497,86 @@ test("dispatch creates session, enqueues, sets chat_id; running session only enq
   const r = root(); const ran: string[] = [];
   const fakeRun = async (s:string)=>{ ran.push(s); };
   const isOperator = (f: number) => f === 1;
-  await handleInbound(r, { from:1, chat_id:7, text:"work on HIMMEL-5" }, fakeRun, undefined, undefined, isOperator);
-  const m = await readMeta(r, "HIMMEL-5"); expect(m?.chat_id).toBe(7);
-  expect(ran).toEqual(["HIMMEL-5"]);
-  await writeMeta(r, "HIMMEL-5", { ...(m as any), status:"running", last_run_pid: 999999 });
+  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, undefined, isOperator);
+  const m = await readMeta(r, "ACME-5"); expect(m?.chat_id).toBe(7);
+  expect(ran).toEqual(["ACME-5"]);
+  await writeMeta(r, "ACME-5", { ...(m as any), status:"running", last_run_pid: 999999 });
   await handleInbound(r, { from:1, chat_id:7, text:`${k(5)}: more` }, fakeRun, undefined, undefined, isOperator);
-  expect(ran).toEqual(["HIMMEL-5"]);   // no 2nd RUN while in-flight
+  expect(ran).toEqual(["ACME-5"]);
 });
 
 test("stop <KEY>: a non-operator sender is refused and the session keeps running; the operator's stop lands", async () => {
   const r = root(); const notes: string[] = [];
   const isOperator = (from: number) => from === 5;
   const notifyChat = async (_chat: number, text: string) => { notes.push(text); };
-  await ensureSession(r, "HIMMEL-5");
-  await writeMeta(r, "HIMMEL-5", { ...freshMeta(-50), status: "running" });
-  const stopFile = join(sessionDir(r, "HIMMEL-5"), "stop");
+  await ensureSession(r, "ACME-5");
+  await writeMeta(r, "ACME-5", { ...freshMeta(-50), status: "running" });
+  const stopFile = join(sessionDir(r, "ACME-5"), "stop");
   const noRun = async () => {};
-  await handleInbound(r, { from:9, chat_id:-50, text:"stop HIMMEL-5" }, noRun, undefined, undefined, isOperator, notifyChat);
-  expect(readdirSync(sessionDir(r, "HIMMEL-5"))).not.toContain("stop");   // member's stop leaves the session alone
-  expect(notes).toEqual(["stop is operator-only"]);                       // plain refusal reply
-  await handleInbound(r, { from:5, chat_id:-50, text:"stop HIMMEL-5", ts: 42 }, noRun, undefined, undefined, isOperator, notifyChat);
-  expect(readFileSync(stopFile, "utf8").trim()).toBe("42");               // operator stop still halts it
+  await handleInbound(r, { from:9, chat_id:-50, text:"stop ACME-5" }, noRun, undefined, undefined, isOperator, notifyChat);
+  expect(readdirSync(sessionDir(r, "ACME-5"))).not.toContain("stop");
+  expect(notes).toEqual(["stop is operator-only"]);
+  await handleInbound(r, { from:5, chat_id:-50, text:"stop ACME-5", ts: 42 }, noRun, undefined, undefined, isOperator, notifyChat);
+  expect(readFileSync(stopFile, "utf8").trim()).toBe("42");
   expect(notes.length).toBe(1);
 });
 
 test("operator stop ends a running session within one turn", async () => {
-  const r = root(); const sd = () => sessionDir(r, "HIMMEL-7"); const kinds: string[] = [];
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  const r = root(); const sd = () => sessionDir(r, "ACME-7"); const kinds: string[] = [];
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd(), "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   let spawns = 0;
   const run = async () => {
     spawns++;
-    // the operator's stop lands mid-run, and a second line queues behind it
     await appendLine(join(sd(), "stop"), "42");
     await appendLine(join(sd(), "inbox.jsonl"), JSON.stringify({ text: "more", operator: true }));
     return { code: 0, capped: false, pid: 1 };
   };
   const notify = async (_s: string, _r: string, kind: string) => { kinds.push(kind); };
-  await makeRunFn(r, "/repo", run, 5000, notify)("HIMMEL-7");
-  expect(spawns).toBe(1);                                       // the self-drain turn never starts
-  expect(kinds).toEqual(["stopped"]);                           // reported as stopped by operator
-  expect((await readMeta(r, "HIMMEL-7"))?.status).toBe("idle");
-  expect(readdirSync(sd())).not.toContain("stop");              // marker consumed
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);     // queued work dropped, not re-run
+  await makeRunFn(r, "/repo", run, 5000, notify)("ACME-7");
+  expect(spawns).toBe(1);
+  expect(kinds).toEqual(["stopped"]);
+  expect((await readMeta(r, "ACME-7"))?.status).toBe("idle");
+  expect(readdirSync(sd())).not.toContain("stop");
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
 test("operator stop on a failed ticket session, then work on it through handleInbound, runs the session", async () => {
   const r = root(); const notes: string[] = []; const ran: string[] = [];
   const isOperator = () => true;
   const notifyChat = async (_chat: number, text: string) => { notes.push(text); };
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
-  await handleInbound(r, { from: 5, chat_id: -50, text: "stop HIMMEL-7", ts: 42 }, async () => {}, undefined, undefined, isOperator, notifyChat);
-  expect(readdirSync(sessionDir(r, "HIMMEL-7"))).not.toContain("stop");
-  expect(notes).toEqual(["nothing running for HIMMEL-7"]);
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
+  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-7", ts: 42 }, async () => {}, undefined, undefined, isOperator, notifyChat);
+  expect(readdirSync(sessionDir(r, "ACME-7"))).not.toContain("stop");
+  expect(notes).toEqual(["nothing running for ACME-7"]);
   const prompts: string[] = [];
   const runFn = makeRunFn(r, "/repo", async (prompt) => { prompts.push(prompt); return { code: 0, capped: false, pid: 1 }; }, 5000);
   await handleInbound(r, { from: 5, chat_id: -50, text: `${k(7)}: retry` }, async (s) => { ran.push(s); await runFn(s); }, undefined, undefined, isOperator);
-  expect(ran).toEqual(["HIMMEL-7"]);
+  expect(ran).toEqual(["ACME-7"]);
   expect(prompts.length).toBe(1);
-  expect(readdirSync(sessionDir(r, "HIMMEL-7"))).not.toContain("stop");
+  expect(readdirSync(sessionDir(r, "ACME-7"))).not.toContain("stop");
 });
 
 test("operator stop with no existing session leaves no session, and the next work on it is not dropped", async () => {
   const r = root(); const spawns: string[] = [];
   const isOperator = () => true;
-  await handleInbound(r, { from: 5, chat_id: -50, text: "stop HIMMEL-8", ts: 42 }, async () => {}, undefined, undefined, isOperator);
-  expect(await readMeta(r, "HIMMEL-8")).toBeNull();
+  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-8", ts: 42 }, async () => {}, undefined, undefined, isOperator);
+  expect(await readMeta(r, "ACME-8")).toBeNull();
   const runFn = makeRunFn(r, "/repo", async (prompt) => { spawns.push(prompt); return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await handleInbound(r, { from: 5, chat_id: -50, text: "work on HIMMEL-8" }, async (s) => { await runFn(s); }, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-8" }, async (s) => { await runFn(s); }, undefined, undefined, isOperator);
   expect(spawns.length).toBe(1);
 });
 
 test("operator stop written before the first spawn prevents the spawn", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-7");
-  await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", freshMeta(-50));
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
   await appendLine(join(sd, "stop"), "42");
   let spawns = 0;
-  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000)("HIMMEL-7");
+  await makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000)("ACME-7");
   expect(spawns).toBe(0);
 });
 
@@ -635,44 +584,39 @@ test("non-operator work on <KEY> creates no session, spawns nothing, never un-pa
   const r = root(); const ran: string[] = [];
   const isOperator = (from: number) => from === 5;
   const run = async (s: string) => { ran.push(s); };
-  // 1. `work on` from a member: no session, no spawn
-  await handleInbound(r, { from: 9, chat_id: -50, text: "work on HIMMEL-9" }, run, undefined, undefined, isOperator);
-  expect(await readMeta(r, "HIMMEL-9")).toBeNull();
-  // 2. `KEY: text` from a member with no session: still no session
+  await handleInbound(r, { from: 9, chat_id: -50, text: "work on ACME-9" }, run, undefined, undefined, isOperator);
+  expect(await readMeta(r, "ACME-9")).toBeNull();
   await handleInbound(r, { from: 9, chat_id: -50, text: `${k(9)}: do it` }, run, undefined, undefined, isOperator);
-  expect(await readMeta(r, "HIMMEL-9")).toBeNull();
-  // 3. a member's follow-up to a FAILED session: appended untrusted, parked stays parked, nothing spawns
-  await ensureSession(r, "HIMMEL-8");
-  await writeMeta(r, "HIMMEL-8", { ...freshMeta(-50), status: "failed", fail_count: 3 });
+  expect(await readMeta(r, "ACME-9")).toBeNull();
+  await ensureSession(r, "ACME-8");
+  await writeMeta(r, "ACME-8", { ...freshMeta(-50), status: "failed", fail_count: 3 });
   await handleInbound(r, { from: 9, chat_id: -50, text: `${k(8)}: try again`, update_id: 1 }, run, undefined, undefined, isOperator);
-  expect((await readMeta(r, "HIMMEL-8"))?.status).toBe("failed");
-  expect((await readMeta(r, "HIMMEL-8"))?.fail_count).toBe(3);
-  const lines = readFileSync(join(sessionDir(r, "HIMMEL-8"), "inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  expect((await readMeta(r, "ACME-8"))?.status).toBe("failed");
+  expect((await readMeta(r, "ACME-8"))?.fail_count).toBe(3);
+  const lines = readFileSync(join(sessionDir(r, "ACME-8"), "inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   expect(lines).toHaveLength(1);
-  expect(lines[0].operator).toBeUndefined();                    // untrusted follow-up
-  // 4. a member's follow-up to an IDLE session is appended but does not spawn
-  await ensureSession(r, "HIMMEL-6");
-  await writeMeta(r, "HIMMEL-6", freshMeta(-50));
+  expect(lines[0].operator).toBeUndefined();
+  await ensureSession(r, "ACME-6");
+  await writeMeta(r, "ACME-6", freshMeta(-50));
   await handleInbound(r, { from: 9, chat_id: -50, text: `${k(6)}: hi` }, run, undefined, undefined, isOperator);
   expect(ran).toEqual([]);
-  // 5. the operator still creates, spawns and un-parks
   await handleInbound(r, { from: 5, chat_id: -50, text: `${k(8)}: retry` }, run, undefined, undefined, isOperator);
-  expect((await readMeta(r, "HIMMEL-8"))?.status).not.toBe("failed");
-  await handleInbound(r, { from: 5, chat_id: -50, text: "work on HIMMEL-9" }, run, undefined, undefined, isOperator);
-  expect(ran).toEqual(["HIMMEL-8", "HIMMEL-9"]);
+  expect((await readMeta(r, "ACME-8"))?.status).not.toBe("failed");
+  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-9" }, run, undefined, undefined, isOperator);
+  expect(ran).toEqual(["ACME-8", "ACME-9"]);
 });
 
 test("a ticket session whose pending lines are all non-operator is not spawned by its runFn", async () => {
-  const r = root(); const sd = sessionDir(r, "HIMMEL-6");
-  await ensureSession(r, "HIMMEL-6");
-  await writeMeta(r, "HIMMEL-6", freshMeta(-50));
+  const r = root(); const sd = sessionDir(r, "ACME-6");
+  await ensureSession(r, "ACME-6");
+  await writeMeta(r, "ACME-6", freshMeta(-50));
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "untrusted" }));
   let spawns = 0;
   const runFn = makeRunFn(r, "/repo", async () => { spawns++; return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await runFn("HIMMEL-6");
+  await runFn("ACME-6");
   expect(spawns).toBe(0);
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "operator", operator: true }));
-  await runFn("HIMMEL-6");
+  await runFn("ACME-6");
   expect(spawns).toBe(1);
 });
 
@@ -681,11 +625,6 @@ test("chat routes to __chat__ session", async () => {
   await handleInbound(r, { from:1, chat_id:7, text:"hello" }, async (s:string)=>{ran.push(s);});
   expect(ran).toEqual(["__chat__"]);
 });
-
-// --- per-group session routing ---
-// Non-DM chat (negative chat_id) gets its own session keyed by chat_id so
-// meta.chat_id = the group/channel and replies route back there, not the DM.
-// Key uses "_" not ":", the session id is an NTFS directory name.
 
 test("group chat routes to its own group_<chat_id> session with meta.chat_id = the group", async () => {
   const r = root(); const ran: string[] = [];
@@ -704,19 +643,12 @@ test("group chat ignores cheap-triaged chatter without spawning", async () => {
 
   expect(triaged).toEqual(["lol nice"]);
   expect(ran).toEqual([]);
-  // Gate runs BEFORE the enqueue: on `ignore` the session is
-  // never materialized and nothing is written to the inbox. readMeta null ⇒ the
-  // session dir was never created; the inbox read throwing ⇒ never enqueued.
   expect(await readMeta(r, "group_-50")).toBeNull();
   let inboxPresent = true;
   try { await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8"); } catch { inboxPresent = false; }
   expect(inboxPresent).toBe(false);
 });
 
-// Regression: an ignored group message must NOT be resurrected by
-// the main loop's unconditional deliverAllPending (mirrors poller.ts ~905). The
-// gate drops it before enqueue, so there is no inbox content and no session to
-// deliver, zero runs across the sweep.
 test("ignore verdict: deliverAllPending fires zero runs and finds no pending inbox", async () => {
   const r = root(); const ran: string[] = [];
   const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
@@ -739,9 +671,6 @@ test("ack verdict: deliverAllPending fires zero runs and finds no pending inbox"
   expect(await readMeta(r, "group_-50")).toBeNull();
 });
 
-// an ignored message is dropped even when the session is mid-run,
-// the gate returns before appendLine, so a running session's inbox never grows
-// with triaged-away chatter.
 test("ignore verdict while session is running: chatter is not appended to the inbox", async () => {
   const r = root();
   await ensureSession(r, "group_-50");
@@ -752,7 +681,6 @@ test("ignore verdict while session is running: chatter is not appended to the in
   await handleInbound(r, { from:1, chat_id:-50, text:"more chatter" },
     async () => { throw new Error("run must not fire for ignored chatter"); }, undefined, ignoreTriage);
 
-  // only the pre-existing line remains; the chatter was never enqueued
   expect((await peekPending(r, "group_-50")).count).toBe(1);
   expect((await readMeta(r, "group_-50"))?.status).toBe("running");
 });
@@ -767,15 +695,6 @@ test("group chat spawn-low triage passes haiku as the run model override", async
   expect(ran).toEqual([{ session: "group_-50", modelOverride: "haiku" }]);
 });
 
-// --- operator is never triaged away ---
-// The incident: with the classifier live on Windows for the first time
-// (after the bash-path bug that had fail-opened it was fixed), ordinary
-// operator questions in the himmel-ops group classified as ignore/ack and were
-// dropped PERMANENTLY, including `why didn't we got an answer on last messagE?`,
-// the complaint about the message the same bug had already eaten. The triage gate's
-// purpose was cutting resource spam in SHARED groups, never filtering the
-// operator, so an operator message floors to spawn-low instead of dropping.
-
 test("operator group message triaged `ignore` is floored to spawn-low, never dropped", async () => {
   const r = root(); const ran: any[] = [];
   await handleInbound(r, { from:5, chat_id:-50, text:"try again.." },
@@ -785,7 +704,6 @@ test("operator group message triaged `ignore` is floored to spawn-low, never dro
     (fromId) => fromId === 5);
 
   expect(ran).toEqual([{ session: "group_-50", modelOverride: "haiku" }]);
-  // and it is durably enqueued, so a crash before the run still replays it
   expect((await peekPending(r, "group_-50")).count).toBe(1);
 });
 
@@ -801,9 +719,6 @@ test("operator group message triaged `ack` is floored to spawn-low, never droppe
   expect((await peekPending(r, "group_-50")).count).toBe(1);
 });
 
-// The floor is a FLOOR, not an override: it lifts ignore/ack to spawn-low and
-// leaves every verdict at or above it alone, so the classifier keeps deciding
-// cheap-vs-full model for the operator exactly as before.
 test("operator exemption is a floor: spawn-high keeps the full model", async () => {
   const r = root(); const ran: any[] = [];
   await handleInbound(r, { from:5, chat_id:-50, text:"rewrite the retry cap" },
@@ -815,8 +730,6 @@ test("operator exemption is a floor: spawn-high keeps the full model", async () 
   expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
 });
 
-// The triage gate must still do its job: a NON-operator member of a shared group is
-// triaged exactly as before, so the exemption did not neuter the spam gate.
 test("non-operator group chatter is still dropped when the exemption is wired", async () => {
   const r = root(); const ran: string[] = [];
   await handleInbound(r, { from:9, chat_id:-50, text:"lol nice" },
@@ -829,12 +742,6 @@ test("non-operator group chatter is still dropped when the exemption is wired", 
   expect(await readMeta(r, "group_-50")).toBeNull();
 });
 
-// --- REQUIRE-MENTION GATE ---
-// Grow-tent groups are shared with luna_grow_bot, which owns `/grow`. Rather
-// than blocklist that one command, access.json opts the whole group into
-// @mention-only mode (GroupPolicy.requireMention), a message that doesn't
-// @mention THIS bot is dropped before triage and before the
-// operator floor, which must not rescue a message aimed at a different bot.
 const mentionOn = () => true;
 const BOT = "luna_bridge_bot";
 
@@ -897,8 +804,6 @@ test("a DM is unaffected by require_mention (chat_id >= 0 is out of scope)", asy
     undefined,
     mentionOn, BOT);
 
-  // DMs never hit the group-scoped triage gate at all, so a DM just routes as
-  // ordinary chat straight through to the run, untouched either way.
   expect(triaged).toEqual([]);
   expect(ran).toEqual([{ session: "__chat__", modelOverride: undefined }]);
 });
@@ -906,12 +811,12 @@ test("a DM is unaffected by require_mention (chat_id >= 0 is out of scope)", asy
 test("mentionsBot: word-char boundaries on both sides (CR codex-2)", () => {
   expect(mentionsBot(`hey @${BOT} status?`, BOT)).toBe(true);
   expect(mentionsBot(`@${BOT}`, BOT)).toBe(true);
-  expect(mentionsBot(`@${BOT.toUpperCase()}`, BOT)).toBe(true);          // case-insensitive
-  expect(mentionsBot(`@${BOT}2 hi`, BOT)).toBe(false);                   // trailing word-char = longer username
-  expect(mentionsBot(`user@${BOT} hi`, BOT)).toBe(false);                // email-like embed is not a mention
-  expect(mentionsBot(`(@${BOT})`, BOT)).toBe(true);                      // punctuation boundary still matches
-  expect(mentionsBot(`/grow@${BOT} status?`, BOT)).toBe(true);           // Telegram command addressing
-  expect(mentionsBot(`/grow@${BOT}2`, BOT)).toBe(false);                 // longer username still excluded
+  expect(mentionsBot(`@${BOT.toUpperCase()}`, BOT)).toBe(true);
+  expect(mentionsBot(`@${BOT}2 hi`, BOT)).toBe(false);
+  expect(mentionsBot(`user@${BOT} hi`, BOT)).toBe(false);
+  expect(mentionsBot(`(@${BOT})`, BOT)).toBe(true);
+  expect(mentionsBot(`/grow@${BOT} status?`, BOT)).toBe(true);
+  expect(mentionsBot(`/grow@${BOT}2`, BOT)).toBe(false);
 });
 
 test("an unresolvable bot username fails OPEN to triage, never drops", async () => {
@@ -922,15 +827,12 @@ test("an unresolvable bot username fails OPEN to triage, never drops", async () 
     async (text): Promise<TriageVerdict> => { triaged.push(text); return "spawn-high"; },
     (fromId) => fromId === 5,
     undefined,
-    mentionOn, undefined);   // botUsername unresolved
+    mentionOn, undefined);
 
   expect(triaged).toEqual(["status?"]);
   expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
 });
 
-// A record that throws used to kill the poller and take every LATER record
-// with it. That is how an operator message could be lost without ever reaching
-// the floor above.
 const inbound = (text: string, update_id: number, from = 5) =>
   ({ from, chat_id: -50, text, ts: 0, update_id, forwarded: false, caption: false });
 
@@ -941,13 +843,9 @@ test("handleBatch isolates a throwing record so later records still land", async
     async (rec) => { if (rec.text === "poison") throw new Error("EPERM: writeMeta exploded"); handled.push(rec.text); },
   );
 
-  // the throw is contained: both operator messages behind it are still handled
   expect(handled).toEqual(["try again..", "status?"]);
 });
 
-// Containing the throw must not make the loss QUIET, that would swap a loud
-// crash-loop for a healthy-looking bridge that silently eats messages, which is
-// the exact signature the operator floor exists to kill.
 test("handleBatch notifies on a dropped record, keyed by update_id", async () => {
   const drops: number[] = [];
   await handleBatch(
@@ -959,8 +857,6 @@ test("handleBatch notifies on a dropped record, keyed by update_id", async () =>
   expect(drops).toEqual([42]);
 });
 
-// The notice can fail on its own (Telegram down, chat gone). That must not
-// abort the batch and strand the records queued behind the failed one.
 test("handleBatch survives an onDrop that itself throws", async () => {
   const handled: string[] = [];
   await handleBatch(
@@ -972,29 +868,17 @@ test("handleBatch survives an onDrop that itself throws", async () => {
   expect(handled).toEqual(["later"]);
 });
 
-// The notice goes over the network, and sendMessage honours Telegram's uncapped
-// retry_after. If handleBatch awaited it, ONE rate-limited chat would stall every
-// later record of a batch the cursor has already consumed, and a restart while
-// blocked would lose them permanently. onDrop is fire-and-forget by signature,
-// so a notifier that never settles cannot hold the loop.
 test("a drop notifier that never settles does not stall later records", async () => {
   const handled: string[] = [];
   await handleBatch(
     [inbound("poison", 1), inbound("later", 2), inbound("later still", 3)],
     async (rec) => { if (rec.text === "poison") throw new Error("EPERM"); handled.push(rec.text); },
-    // RETURNED, not merely constructed (CR coderabbit-1): discarding it made the
-    // callback return undefined immediately, so the test proved nothing about
-    // awaiting. Returning it from a void-typed callback is exactly the shape a
-    // real async notifier has, and is what makes this a regression test.
-    () => new Promise<void>(() => {}),   // never settles; must not be awaited
+    () => new Promise<void>(() => {}),
   );
 
   expect(handled).toEqual(["later", "later still"]);
 });
 
-// onDrop is typed `=> void` (fire-and-forget), but void says "don't await",
-// not "can't reject", a caller passing an async callback that rejects must
-// not let that rejection escape the seam as an unhandled rejection.
 test("handleBatch contains an onDrop that rejects asynchronously, without an unhandled rejection", async () => {
   const rejections: unknown[] = [];
   const handler = (reason: unknown) => { rejections.push(reason); };
@@ -1010,7 +894,7 @@ test("handleBatch contains an onDrop that rejects asynchronously, without an unh
       async (rec) => { if (rec.text === "poison") throw new Error("EISDIR"); handled.push(rec.text); },
       () => Promise.reject(new Error("send failed")),
     );
-    await Bun.sleep(50);   // give the runtime a turn to surface any late throw
+    await Bun.sleep(50);
   } finally {
     console.error = origError;
     process.off("unhandledRejection", handler);
@@ -1021,8 +905,6 @@ test("handleBatch contains an onDrop that rejects asynchronously, without an unh
   expect(logs.some((l) => l.includes("drop notice rejected for update 1"))).toBe(true);
 });
 
-// A resolving async onDrop is the common case (main()'s real notifier) and must
-// stay silent: no drop-notice log fires just because onDrop returned a thenable.
 test("handleBatch logs nothing for a resolving async onDrop", async () => {
   const logs: string[] = [];
   const origError = console.error;
@@ -1049,13 +931,7 @@ test("handleBatch handles every record when none throw", async () => {
   expect(handled).toEqual(["a", "b"]);
 });
 
-// The tests above inject a mock isOperator, which proves the FLOOR but not the
-// production WIRING (panel CR glm-2). This one composes the real predicate,
-// `(from) => isAllowed(access, from)`, exactly what main() passes, against an
-// access.json shape where the two identities differ, so the claim that the floor
-// keys on the GLOBAL allowFrom (and not on group membership) is actually tested.
 test("operator floor keys on GLOBAL allowFrom: a per-group allowFrom member is still triaged", async () => {
-  // 5 is the operator; 9 is merely allowed to post in group -50
   const access = { allowFrom: ["5"], groups: { "-50": { allowFrom: ["9"] } } };
   const isOperator = (from: number) => isAllowed(access, from);
   const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
@@ -1063,21 +939,15 @@ test("operator floor keys on GLOBAL allowFrom: a per-group allowFrom member is s
   const rMember = root(); const memberRan: string[] = [];
   await handleInbound(rMember, { from:9, chat_id:-50, text:"lol nice" },
     async (s:string) => { memberRan.push(s); }, undefined, ignoreTriage, isOperator);
-  expect(memberRan).toEqual([]);                       // group member: dropped, gate keeps its teeth
+  expect(memberRan).toEqual([]);
   expect(await readMeta(rMember, "group_-50")).toBeNull();
 
   const rOp = root(); const opRan: string[] = [];
   await handleInbound(rOp, { from:5, chat_id:-50, text:"try again.." },
     async (s:string) => { opRan.push(s); }, undefined, ignoreTriage, isOperator);
-  expect(opRan).toEqual(["group_-50"]);                // operator: floored, never dropped
+  expect(opRan).toEqual(["group_-50"]);
 });
 
-// An operator posting in a group with "Remain anonymous" enabled
-// has GroupAnonymousBot substituted for their real id, so a floor keyed on raw
-// from.id could never match. The links were classified `ignore` and hit the
-// PERMANENT drop with only a supervisor.log line to show for it. Composes the
-// REAL production predicate (what main() passes), not a mock. The wiring is the
-// thing that was wrong. Ids below are synthetic.
 test("an anonymous group admin reaches the spawn floor, not the drop path", async () => {
   const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
   const isOperator = (from: number, chat_id: number) => isOperatorIdentity(access, from, chat_id);
@@ -1088,15 +958,9 @@ test("an anonymous group admin reaches the spawn floor, not the drop path", asyn
     async (s: string) => { ran.push(s); }, undefined, ignoreTriage, isOperator);
 
   expect(ran).toEqual(["group_-1009999999"]);
-  expect((await peekPending(r, "group_-1009999999")).count).toBe(1);   // durable, not dropped
+  expect((await peekPending(r, "group_-1009999999")).count).toBe(1);
 });
 
-// End-to-end, ingest → handler (codex adversarial CR asked for exactly this):
-// Telegram's sender_chat says which chat an on-behalf-of-chat post represents.
-// A post carrying the anonymous sender id but a sender_chat that is NOT the
-// destination chat is a different trust principal and must stay triaged, and
-// the check is only reachable if ingest actually PRESERVES the field, which is
-// why this drives the real ingestUpdates rather than hand-building the message.
 test("ingest preserves sender_chat, and a mismatched one is not floored", async () => {
   const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
   const isOperator = (from: number, chat_id: number, sender_chat?: number) => isOperatorIdentity(access, from, chat_id, sender_chat);
@@ -1111,7 +975,7 @@ test("ingest preserves sender_chat, and a mismatched one is not floored", async 
   ], allowAll);
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
   expect(lines.length).toBe(2);
-  expect(lines[0].sender_chat).toBe(-1009999999);   // preserved, not merely used as the fromId fallback
+  expect(lines[0].sender_chat).toBe(-1009999999);
   expect(lines[1].sender_chat).toBe(-777);
 
   const ran: string[] = [];
@@ -1119,7 +983,7 @@ test("ingest preserves sender_chat, and a mismatched one is not floored", async 
     await handleInbound(root(), { from: l.from, chat_id: l.chat_id, text: l.text, ts: l.ts, sender_chat: l.sender_chat },
       async (s: string) => { ran.push(`${l.update_id}:${s}`); }, undefined, ignoreTriage, isOperator);
   }
-  expect(ran).toEqual(["1:group_-1009999999"]);     // matching floored; mismatched dropped
+  expect(ran).toEqual(["1:group_-1009999999"]);
 });
 
 test("ingest records a reply to a bot message as reply_to_bot, and no other reply", async () => {
@@ -1151,11 +1015,6 @@ test("ingest carries reply_to_text as the first line (max 200 chars) of a bot me
   expect(inboundToDelivered(lines[0]).reply_to_text).toBe(req);
 });
 
-// sender_chat is spread into all FOUR ingest branches, and the media ones append
-// their record only AFTER the download settles (`{ ...rec, ...path }`), so the
-// field survives by construction rather than by an explicit copy. Pin the two
-// that go through that post-download finalization (panel CR glm-1), the plain
-// text path is covered above, and voice shares the ready.push shape.
 test("ingest preserves sender_chat through the post-download media branches", async () => {
   const r = root();
   const fetchDoc = async () => "/tmp/att/1.pdf";
@@ -1173,10 +1032,6 @@ test("ingest preserves sender_chat through the post-download media branches", as
   expect(lines.map((l) => l.sender_chat)).toEqual([-1009999999, -1009999999]);
 });
 
-// The scope guard on the rescue above: the anon id only means "an admin of THIS
-// group" where the operator opted that group in. Anywhere else it is an unknown
-// sender and stays fully triaged, so the floor cannot be reached by posting
-// anonymously in an arbitrary chat.
 test("the anonymous-admin id is still triaged in a non-opted-in group", async () => {
   const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
   const isOperator = (from: number, chat_id: number) => isOperatorIdentity(access, from, chat_id);
@@ -1190,10 +1045,6 @@ test("the anonymous-admin id is still triaged in a non-opted-in group", async ()
   expect(await readMeta(r, "group_-50")).toBeNull();
 });
 
-// A dispatch failure happens AFTER the message is durable, so it must not
-// escape handleInbound, handleBatch would label it "could not be queued" and
-// tell the operator to resend an already-enqueued message (CR coderabbit-1).
-// Reachable via TELEGRAM_BATCH_QUIET_MS=0, where the coalescer awaits dispatch.
 test("a dispatch failure after the inbox append does not escape handleInbound", async () => {
   const r = root();
   let threw = false;
@@ -1205,13 +1056,9 @@ test("a dispatch failure after the inbox append does not escape handleInbound", 
   } catch { threw = true; }
 
   expect(threw).toBe(false);
-  // and the message really is durable, so deliverAllPending can re-serve it
   expect((await peekPending(r, "group_-50")).count).toBe(1);
 });
 
-// The poller must tell the classifier the SAME sender role the floor uses,
-// otherwise a group member could be classified under operator framing (CR
-// codex-adv-1), or the operator under shared-group framing.
 test("the sender role handleInbound passes to triage matches the floor's", async () => {
   const seen: Array<boolean | undefined> = [];
   const recordingTriage = async (_t: string, _s?: string, fromOperator?: boolean): Promise<TriageVerdict> => {
@@ -1266,13 +1113,11 @@ test("TELEGRAM_TRIAGE=off disables cheap triage for group chat", async () => {
 });
 
 test("ticket session chat_id is pinned by its creator; a group followup does not re-route it", async () => {
-  // first-writer-wins: a ticket dispatched from the DM keeps replying to the
-  // DM even when a group member sends a followup to the same ticket
   const r = root();
   const fakeRun = async (_s:string)=>{};
-  await handleInbound(r, { from:1, chat_id:7, text:"work on HIMMEL-5" }, fakeRun, undefined, undefined, (f: number) => f === 1);
+  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, undefined, (f: number) => f === 1);
   await handleInbound(r, { from:9, chat_id:-50, text:`${k(5)}: from the group` }, fakeRun, undefined, undefined, (f: number) => f === 1);
-  expect((await readMeta(r, "HIMMEL-5"))?.chat_id).toBe(7);
+  expect((await readMeta(r, "ACME-5"))?.chat_id).toBe(7);
 });
 
 test("group and DM chat sessions stay separate; group reply flushes to the group chat_id", async () => {
@@ -1280,12 +1125,12 @@ test("group and DM chat sessions stay separate; group reply flushes to the group
   const fakeRun = async (_s:string)=>{};
   await handleInbound(r, { from:1, chat_id:7, text:"dm" }, fakeRun);
   await handleInbound(r, { from:1, chat_id:-50, text:"group" }, fakeRun, undefined, spawnHighTriage);
-  expect((await readMeta(r, "__chat__"))?.chat_id).toBe(7);          // DM unchanged
+  expect((await readMeta(r, "__chat__"))?.chat_id).toBe(7);
   expect((await readMeta(r, "group_-50"))?.chat_id).toBe(-50);
   await appendLine(join(sessionDir(r,"group_-50"),"outbox.jsonl"), JSON.stringify({ text:"reply" }));
   const sent: any[] = [];
   await flushOutboxes(r, async (chat:number,text:string)=>{ sent.push([chat,text]); });
-  expect(sent).toContainEqual([-50,"reply"]);                        // reply lands in the GROUP
+  expect(sent).toContainEqual([-50,"reply"]);
 });
 
 test("clean run settles idle; capped run sets retry_at", async () => {
@@ -1295,7 +1140,7 @@ test("clean run settles idle; capped run sets retry_at", async () => {
   expect((await readMeta(r,"S"))?.status).toBe("idle");
   await runAndSettle(r, "S", async ()=>({code:1,capped:true,pid:2}), ()=>"2026-05-30T03:00:00Z");
   expect((await readMeta(r,"S"))?.status).toBe("capped");
-  expect((await readMeta(r,"S"))?.retry_at).toBe("2026-05-30T03:00:00Z");   // retryAt defaults to now
+  expect((await readMeta(r,"S"))?.retry_at).toBe("2026-05-30T03:00:00Z");
 });
 
 test("runAndSettle: a blocked run parks failed directly (no transient capped, no retry_at)", async () => {
@@ -1303,9 +1148,9 @@ test("runAndSettle: a blocked run parks failed directly (no transient capped, no
   await writeMeta(r,"S",{chat_id:1,status:"capped",last_run_pid:9,last_run_at:null,task_name:null,retry_at:"2020-01-01T00:00:00Z",fail_count:2});
   await runAndSettle(r, "S", async ()=>({code:1,capped:false,blocked:true,pid:3}), ()=>"2026-05-30T03:00:00Z");
   const m = await readMeta(r,"S");
-  expect(m?.status).toBe("failed");          // settled straight to failed, not capped
-  expect(m?.retry_at).toBe(null);            // no backoff retry scheduled
-  expect(m?.fail_count ?? null).toBe(null);  // fail-count cleared (deterministic, no climb)
+  expect(m?.status).toBe("failed");
+  expect(m?.retry_at).toBe(null);
+  expect(m?.fail_count ?? null).toBe(null);
 });
 
 test("flush sends new outbox lines once, to meta.chat_id", async () => {
@@ -1316,19 +1161,19 @@ test("flush sends new outbox lines once, to meta.chat_id", async () => {
   await flushOutboxes(r, async (chat:number,text:string)=>{ sent.push([chat,text]); });
   expect(sent).toEqual([[55,"done"]]);
   await flushOutboxes(r, async (chat:number,text:string)=>{ sent.push([chat,text]); });
-  expect(sent.length).toBe(1);   // nothing new on re-flush (cursor committed)
+  expect(sent.length).toBe(1);
 });
 
-test("flushOutboxes reclaims a fully-sent outbox (file+cursor reset to 0); fresh reply still sends — HIMMEL-221", async () => {
+test("flushOutboxes reclaims a fully-sent outbox (file+cursor reset to 0); fresh reply still sends", async () => {
   const r = root(); await ensureSession(r,"S");
   await writeMeta(r,"S",{chat_id:55,status:"idle",last_run_pid:null,last_run_at:null,task_name:null,retry_at:null});
   const ob = join(sessionDir(r,"S"),"outbox.jsonl");
   await appendLine(ob, JSON.stringify({ text:"a" }));
-  await flushOutboxes(r, async ()=>{});                    // sends "a" → cursor at EOF
-  await flushOutboxes(r, async ()=>{});                    // nothing new → reclaim
+  await flushOutboxes(r, async ()=>{});
+  await flushOutboxes(r, async ()=>{});
   expect(await readFile(ob,"utf8")).toBe("");
   expect(await readFile(ob+".cursor","utf8")).toBe("0");
-  const sent: string[] = [];                               // a reply after reclaim reads from offset 0 (no orphaned bytes)
+  const sent: string[] = [];
   await appendLine(ob, JSON.stringify({ text:"b" }));
   await flushOutboxes(r, async (_c:number,t:string)=>{ sent.push(t); });
   expect(sent).toEqual(["b"]);
@@ -1351,7 +1196,7 @@ test("peekPending writes pending slice without consuming until commit", async ()
   const pending = await readFile(join(sessionDir(r, "S"), "inbox.pending.jsonl"), "utf8");
   expect(pending).toBe(JSON.stringify({ text: "one" }) + "\n" + JSON.stringify({ text: "two" }) + "\n");
   await commitPending(r, "S", p1.nextPos);
-  expect((await peekPending(r, "S")).count).toBe(0);   // committed → nothing new
+  expect((await peekPending(r, "S")).count).toBe(0);
   await appendLine(inbox, JSON.stringify({ text: "three" }));
   expect((await peekPending(r, "S")).count).toBe(1);
 });
@@ -1362,24 +1207,18 @@ test("peekPending does not consume until commit (capped run can re-peek)", async
   await appendLine(inbox, JSON.stringify({ text: "a" }));
   await appendLine(inbox, JSON.stringify({ text: "b" }));
   const p1 = await peekPending(r, "S");
-  expect(p1.count).toBe(2);                       // pending.jsonl written with a,b
+  expect(p1.count).toBe(2);
   const p2 = await peekPending(r, "S");
-  expect(p2.count).toBe(2);                       // NOT consumed yet, capped-run safety
+  expect(p2.count).toBe(2);
   await commitPending(r, "S", p1.nextPos);
   const p3 = await peekPending(r, "S");
-  expect(p3.count).toBe(0);                       // committed → consumed
+  expect(p3.count).toBe(0);
 });
 
-// --- cold-spawn runFn (not the warm stdin-pipe delivery) ---
-
-// DoD: a delivered inbound produces an outbox reply via the cold-spawn path; the cold
-// prompt carries context.md (prior-turn continuity) + points at the peeked slice; the
-// consumed cursor commits only AFTER a clean run. runImpl is injected so no real claude
-// spawns, it simulates the child reading the pending slice and replying to the outbox.
 test("cold runFn: pending inbound → cold run replies to outbox, passes continuity context, commits cursor", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-7");
-  await writeMeta(r, "HIMMEL-7", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const sd = sessionDir(r, "HIMMEL-7");
+  const r = root(); await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const sd = sessionDir(r, "ACME-7");
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ operator:true, text:"do A" }));
   const prompts: string[] = [];
   const fakeRun = async (prompt: string, _cwd: string) => {
@@ -1389,17 +1228,13 @@ test("cold runFn: pending inbound → cold run replies to outbox, passes continu
     await appendLine(join(sd, "outbox.jsonl"), JSON.stringify({ operator:true, text:`handled ${n}` }));
     return { code:0, capped:false, pid:1 };
   };
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-7");
-  expect(await readFile(join(sd, "outbox.jsonl"), "utf8")).toContain("handled 1");   // reply landed
-  expect(prompts[0]).toContain(join(sd, "context.md"));            // continuity context passed
-  expect(prompts[0]).toContain(join(sd, "inbox.pending.jsonl"));   // reads the peeked slice, not raw inbox
-  expect((await peekPending(r, "HIMMEL-7")).count).toBe(0);        // cursor committed after the clean run
+  await makeRunFn(r, "/repo", fakeRun)("ACME-7");
+  expect(await readFile(join(sd, "outbox.jsonl"), "utf8")).toContain("handled 1");
+  expect(prompts[0]).toContain(join(sd, "context.md"));
+  expect(prompts[0]).toContain(join(sd, "inbox.pending.jsonl"));
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
-// every bridge dispatch resolves the `telegram` plugin profile
-// (lever-b, the resolveProfileSettings seam) into --settings, and
-// its mcpServers allowlist (["qmd"]) into --mcp-config, instead of the
-// previous hardcoded `undefined` (full operator ~/.claude injected, unlean).
 test("cold runFn: resolves the telegram profile settings + mcp allowlist for every bridge dispatch", async () => {
   const r = root(); await ensureSession(r, "HIMMEL-TG1");
   await writeMeta(r, "HIMMEL-TG1", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
@@ -1415,17 +1250,17 @@ test("cold runFn: resolves the telegram profile settings + mcp allowlist for eve
   expect(capturedSettings).toBeDefined();
   const enabled = JSON.parse(capturedSettings!).enabledPlugins;
   expect(enabled["obsidian-triage@himmel"]).toBe(true);
-  expect(enabled["claude-obsidian@himmel"]).toBe(false);   // unused by the bridge, dropped
-  expect(enabled["telegram-himmel@himmel"]).toBe(false);   // self-referential MCP server, excluded
-  expect(enabled["luna-correlate@himmel"]).toBe(false);    // unrelated, excluded
+  expect(enabled["claude-obsidian@himmel"]).toBe(false);
+  expect(enabled["telegram-himmel@himmel"]).toBe(false);
+  expect(enabled["luna-correlate@himmel"]).toBe(false);
   expect(capturedMcpConfig).toBeDefined();
   expect(JSON.parse(capturedMcpConfig!).mcpServers).toHaveProperty("qmd");
 });
 
 test("cold runFn: a multi-line pending slice is consumed by ONE cold run (whole slice, not per-line)", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-12");
-  await writeMeta(r, "HIMMEL-12", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const sd = sessionDir(r, "HIMMEL-12");
+  const r = root(); await ensureSession(r, "ACME-12");
+  await writeMeta(r, "ACME-12", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const sd = sessionDir(r, "ACME-12");
   await appendLine(join(sd,"inbox.jsonl"), JSON.stringify({ operator:true, text:"one" }));
   await appendLine(join(sd,"inbox.jsonl"), JSON.stringify({ operator:true, text:"two" }));
   let calls = 0; let sawLines = 0;
@@ -1435,75 +1270,65 @@ test("cold runFn: a multi-line pending slice is consumed by ONE cold run (whole 
     sawLines = pending.split("\n").filter((l)=>l.trim()).length;
     return { code:0, capped:false, pid:1 };
   };
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-12");
-  expect(calls).toBe(1);          // one cold spawn for the whole slice
-  expect(sawLines).toBe(2);       // both messages in the peeked slice
-  expect((await peekPending(r, "HIMMEL-12")).count).toBe(0);
+  await makeRunFn(r, "/repo", fakeRun)("ACME-12");
+  expect(calls).toBe(1);
+  expect(sawLines).toBe(2);
+  expect((await peekPending(r, "ACME-12")).count).toBe(0);
 });
 
 test("cold runFn: a capped run does NOT commit the cursor and settles meta capped + retry_at", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-9");
-  await writeMeta(r, "HIMMEL-9", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  await appendLine(join(sessionDir(r,"HIMMEL-9"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
+  const r = root(); await ensureSession(r, "ACME-9");
+  await writeMeta(r, "ACME-9", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  await appendLine(join(sessionDir(r,"ACME-9"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
   const cappedRun = async () => ({ code:1, capped:true, pid:7 });
-  await makeRunFn(r, "/repo", cappedRun)("HIMMEL-9");
-  const m = await readMeta(r, "HIMMEL-9");
+  await makeRunFn(r, "/repo", cappedRun)("ACME-9");
+  const m = await readMeta(r, "ACME-9");
   expect(m?.status).toBe("capped");
-  expect(m?.retry_at).toBeTruthy();                            // backoff scheduled (now + RETRY_MS)
-  expect((await peekPending(r, "HIMMEL-9")).count).toBe(1);    // cursor NOT committed → message preserved
+  expect(m?.retry_at).toBeTruthy();
+  expect((await peekPending(r, "ACME-9")).count).toBe(1);
 });
 
 test("cold runFn: a FAILED run (non-zero exit, no cap) does NOT commit and backs off — no message loss", async () => {
-  // A crash / 30-min timeout (code:-1) / non-sentinel error must be treated like a cap:
-  // the message stays uncommitted and the session backs off, instead of committing the
-  // cursor on a run that produced no reply (silent drop).
-  const r = root(); await ensureSession(r, "HIMMEL-13");
-  await writeMeta(r, "HIMMEL-13", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  await appendLine(join(sessionDir(r,"HIMMEL-13"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
-  const failedRun = async () => ({ code:1, capped:false, pid:7 });   // exited non-zero, not a cap
-  await makeRunFn(r, "/repo", failedRun)("HIMMEL-13");
-  const m = await readMeta(r, "HIMMEL-13");
-  expect(m?.status).toBe("capped");                             // backed off (shared back-off state)
+  const r = root(); await ensureSession(r, "ACME-13");
+  await writeMeta(r, "ACME-13", { chat_id:5, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  await appendLine(join(sessionDir(r,"ACME-13"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
+  const failedRun = async () => ({ code:1, capped:false, pid:7 });
+  await makeRunFn(r, "/repo", failedRun)("ACME-13");
+  const m = await readMeta(r, "ACME-13");
+  expect(m?.status).toBe("capped");
   expect(m?.retry_at).toBeTruthy();
-  expect((await peekPending(r, "HIMMEL-13")).count).toBe(1);    // cursor NOT committed → message preserved
+  expect((await peekPending(r, "ACME-13")).count).toBe(1);
 });
 
 test("cold runFn: a clean run after a cap settles back to idle + clears retry_at", async () => {
-  // Regression guard: a capped session that later runs clean must reset, else isRetryDue
-  // stays true forever and handleInbound's idle/done guard skips immediate dispatch.
-  const r = root(); await ensureSession(r, "HIMMEL-11");
-  await writeMeta(r, "HIMMEL-11", { chat_id:5, status:"capped", last_run_pid:9, last_run_at:null, task_name:null, retry_at:"2020-01-01T00:00:00Z" });
-  await appendLine(join(sessionDir(r,"HIMMEL-11"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
+  const r = root(); await ensureSession(r, "ACME-11");
+  await writeMeta(r, "ACME-11", { chat_id:5, status:"capped", last_run_pid:9, last_run_at:null, task_name:null, retry_at:"2020-01-01T00:00:00Z" });
+  await appendLine(join(sessionDir(r,"ACME-11"), "inbox.jsonl"), JSON.stringify({ operator:true, text:"hi" }));
   const cleanRun = async () => ({ code:0, capped:false, pid:8 });
-  await makeRunFn(r, "/repo", cleanRun)("HIMMEL-11");
-  const m = await readMeta(r, "HIMMEL-11");
-  expect(m?.status).toBe("idle");                              // un-wedged (runAndSettle clean branch)
+  await makeRunFn(r, "/repo", cleanRun)("ACME-11");
+  const m = await readMeta(r, "ACME-11");
+  expect(m?.status).toBe("idle");
   expect(m?.retry_at).toBe(null);
-  expect((await peekPending(r, "HIMMEL-11")).count).toBe(0);   // committed
+  expect((await peekPending(r, "ACME-11")).count).toBe(0);
 });
 
-test("cold runFn: empty tick reclaims a fully-consumed inbox; a fresh message still delivers — HIMMEL-221", async () => {
-  const r = root(); await ensureSession(r, "HIMMEL-8");
-  await writeMeta(r, "HIMMEL-8", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const inbox = join(sessionDir(r,"HIMMEL-8"), "inbox.jsonl");
+test("cold runFn: empty tick reclaims a fully-consumed inbox; a fresh message still delivers", async () => {
+  const r = root(); await ensureSession(r, "ACME-8");
+  await writeMeta(r, "ACME-8", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const inbox = join(sessionDir(r,"ACME-8"), "inbox.jsonl");
   await appendLine(inbox, JSON.stringify({ operator:true, text:"x" }));
   let calls = 0;
   const fakeRun = async () => { calls++; return { code:0, capped:false, pid:1 }; };
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-8");   // consumes "x", clean → recurse → count 0 → reclaim
+  await makeRunFn(r, "/repo", fakeRun)("ACME-8");
   expect(calls).toBe(1);
   expect(await readFile(inbox, "utf8")).toBe("");
   expect(await readFile(inbox + ".consumed", "utf8")).toBe("0");
-  await appendLine(inbox, JSON.stringify({ operator:true, text:"y" }));        // post-reclaim message reads from offset 0
-  await makeRunFn(r, "/repo", fakeRun)("HIMMEL-8");
+  await appendLine(inbox, JSON.stringify({ operator:true, text:"y" }));
+  await makeRunFn(r, "/repo", fakeRun)("ACME-8");
   expect(calls).toBe(2);
-  expect((await peekPending(r, "HIMMEL-8")).count).toBe(0);
+  expect((await peekPending(r, "ACME-8")).count).toBe(0);
 });
 
-// The self-drain is the third consumer of the pending slice, and the only one
-// that lacked the isHeld guard. A message landing mid-run is held by the
-// coalescer WITH its resolved model override; if the drain consumed it first it
-// ran with no override at all, so a spawn-low burst arriving while the same
-// session was busy still went out on the default model.
 test("clean-run self-drain SKIPS a coalescer-held session (the burst keeps its model)", async () => {
   const r = root(); await ensureSession(r, "HELD");
   await writeMeta(r, "HELD", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
@@ -1516,8 +1341,8 @@ test("clean-run self-drain SKIPS a coalescer-held session (the burst keeps its m
     return { code:0, capped:false, pid:1 };
   };
   await makeRunFn(r, "/repo", fakeRun, 5000, undefined, 3, undefined, () => true)("HELD");
-  expect(calls).toBe(1);                                  // drain skipped, did NOT eat the held line
-  expect((await peekPending(r, "HELD")).count).toBe(1);   // still pending for the coalescer's dispatch
+  expect(calls).toBe(1);
+  expect((await peekPending(r, "HELD")).count).toBe(1);
 });
 
 test("clean-run self-drain still runs when the session is NOT held", async () => {
@@ -1531,8 +1356,8 @@ test("clean-run self-drain still runs when the session is NOT held", async () =>
     if (calls === 1) await appendLine(inbox, JSON.stringify({ operator:true, text:"mid-run line" }));
     return { code:0, capped:false, pid:1 };
   };
-  await makeRunFn(r, "/repo", fakeRun)("FREE");           // default isHeld = () => false
-  expect(calls).toBe(2);                                  // drained the mid-run line, as before
+  await makeRunFn(r, "/repo", fakeRun)("FREE");
+  expect(calls).toBe(2);
   expect((await peekPending(r, "FREE")).count).toBe(0);
 });
 
@@ -1547,17 +1372,14 @@ test("deliverAllPending: runs idle + due-capped sessions; skips not-due-capped",
   const r = root();
   const baseMeta = { last_run_pid: null, last_run_at: null, task_name: null };
 
-  // idle session with a pending inbox line
   await ensureSession(r, "IDLE");
   await writeMeta(r, "IDLE", { ...baseMeta, chat_id: 1, status: "idle", retry_at: null });
   await appendLine(join(sessionDir(r, "IDLE"), "inbox.jsonl"), JSON.stringify({ text: "do it" }));
 
-  // capped with FUTURE retry_at (not due) with a pending line
   await ensureSession(r, "CAPPED-FUTURE");
   await writeMeta(r, "CAPPED-FUTURE", { ...baseMeta, chat_id: 2, status: "capped", retry_at: "2099-01-01T00:00:00Z" });
   await appendLine(join(sessionDir(r, "CAPPED-FUTURE"), "inbox.jsonl"), JSON.stringify({ text: "skip me" }));
 
-  // capped with PAST retry_at (due) with a pending line
   await ensureSession(r, "CAPPED-DUE");
   await writeMeta(r, "CAPPED-DUE", { ...baseMeta, chat_id: 3, status: "capped", retry_at: "2020-01-01T00:00:00Z" });
   await appendLine(join(sessionDir(r, "CAPPED-DUE"), "inbox.jsonl"), JSON.stringify({ text: "retry me" }));
@@ -1572,7 +1394,6 @@ test("deliverAllPending: runs idle + due-capped sessions; skips not-due-capped",
   expect(ran).not.toContain("CAPPED-FUTURE");
 });
 
-// helper: list session dirs (mirrors sessionsList in poller.ts)
 async function sessionsList(root: string): Promise<string[]> {
   const { readdir } = await import("node:fs/promises");
   const { join } = await import("node:path");
@@ -1582,29 +1403,24 @@ async function sessionsList(root: string): Promise<string[]> {
 test("guarded: overlapping calls are dropped; re-entry works after in-flight resolves", async () => {
   let counter = 0;
   let resolve!: () => void;
-  // Slow task: waits on a manually-controlled promise, then increments counter.
   const task = () => new Promise<void>((res) => { resolve = res; }).then(() => { counter++; });
   const fn = guarded(task);
 
-  fn();                    // starts the first invocation (in-flight)
-  fn();                    // overlaps, must be a no-op (dropped)
-  expect(counter).toBe(0); // task not done yet
+  fn();
+  fn();
+  expect(counter).toBe(0);
 
-  resolve();               // complete the first invocation
-  // Flush enough microtask ticks: promise .then (counter++) → .catch → .finally (clears flag).
+  resolve();
   for (let i = 0; i < 5; i++) await Promise.resolve();
 
-  expect(counter).toBe(1); // exactly one run completed
+  expect(counter).toBe(1);
 
-  // Re-entry: in-flight flag is cleared, so calling again should start a new run.
-  fn();                    // starts second invocation
-  resolve();               // resolve it immediately
+  fn();
+  resolve();
   for (let i = 0; i < 5; i++) await Promise.resolve();
 
-  expect(counter).toBe(2); // second run completed
+  expect(counter).toBe(2);
 });
-
-// --- photo+caption forwarding in poller mode ---
 
 test("ingest photo+caption: caption becomes text, image_path recorded, largest size fetched", async () => {
   const r = root();
@@ -1617,7 +1433,7 @@ test("ingest photo+caption: caption becomes text, image_path recorded, largest s
   expect(lines.length).toBe(1);
   expect(lines[0].text).toBe("add milk to shopping list");
   expect(lines[0].image_path).toBe("/tmp/att/42.jpg");
-  expect(fetched).toEqual(["big"]);                  // largest size = last array element
+  expect(fetched).toEqual(["big"]);
 });
 
 test("ingest caption-less photo: text falls back to [photo] (run prompt stays non-empty)", async () => {
@@ -1646,8 +1462,8 @@ test("ingest photo from a gated-out sender: never downloaded, never appended", a
   await ingestUpdates(r, [upd], (id)=>id===1, async () => { called++; return "/x.jpg"; });
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(0);
-  expect(called).toBe(0);                            // allow gate runs BEFORE the download
-  expect(await loadOffset(r)).toBe(10);              // still confirmed/seen
+  expect(called).toBe(0);
+  expect(await loadOffset(r)).toBe(10);
 });
 
 test("ingest with no fetchImage wired: photo forwarded text-only (no crash)", async () => {
@@ -1675,8 +1491,6 @@ test("handleInbound forwards image_path into the session inbox line", async () =
   expect(lines[0].image_path).toBe("/tmp/att/42.jpg");
   expect(lines[0].text).toBe("look at this");
 });
-
-// --- document/PDF forwarding in poller mode ---
 
 test("ingest document+caption: caption becomes text, document_path + document_name recorded", async () => {
   const r = root();
@@ -1750,8 +1564,8 @@ test("ingest document whose download fails notifies the operator (never a silent
   const upd = { update_id: 13, message: { chat:{id:-50}, from:{id:1}, document: { file_id: "f", file_name: "scan.pdf" } } };
   await ingestUpdates(r, [upd], allowAll, undefined, undefined, async () => null, notifyDocFail);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
-  expect(lines[0].document_path).toBeUndefined();    // degraded to caption-only
-  expect(notices).toEqual([[-50, "scan.pdf"]]);      // but the operator was told
+  expect(lines[0].document_path).toBeUndefined();
+  expect(notices).toEqual([[-50, "scan.pdf"]]);
 });
 
 test("ingest a successful document download does NOT notify failure", async () => {
@@ -1773,7 +1587,7 @@ test("ingest a mixed batch (photo + document) lands both with their own attachme
   expect(byText["pic"].document_path).toBeUndefined();
   expect(byText["doc"].document_path).toBe("/tmp/att/21.pdf");
   expect(byText["doc"].image_path).toBeUndefined();
-  expect(await loadOffset(r)).toBe(22);              // offset advanced past both
+  expect(await loadOffset(r)).toBe(22);
 });
 
 test("makeRunFn resolves the chat's vault and threads it into the run prompt (wiring seam)", async () => {
@@ -1799,9 +1613,6 @@ test("makeRunFn with no vault for the chat threads no file-into-vault clause", a
   expect(captured).not.toContain("file the document's content into the Obsidian vault");
 });
 
-// --- the three spawn routes (cwd / vault / neither) ---
-// One spy shape for all three: capture every arg runImpl receives so the branch
-// is asserted on what actually reaches the spawn, not on an intermediate.
 type SpawnSpy = { prompt: string; cwd: string; mode?: string; extraEnv?: Record<string, string> };
 const spawnSpy = () => {
   const seen: SpawnSpy = { prompt: "", cwd: "" };
@@ -1811,8 +1622,6 @@ const spawnSpy = () => {
   };
   return { seen, runImpl };
 };
-// A cwd route is only honoured when the target carries a read-only floor
-// (.claude/settings.json, CR codex-adv-1), so route tests need a REAL dir.
 const flooredRepo = (() => {
   const d = mkdtempSync(join(tmpdir(), "cr-floored-repo-"));
   mkdirSync(join(d, ".claude", "hooks"), { recursive: true });
@@ -1876,9 +1685,6 @@ test("makeRunFn: an unrouted chat keeps repoCwd, no permission mode, no markers"
   expect(seen.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-99" });
 });
 
-// defaultVault is pinned live, so vaultFor returns non-null for EVERY chat,
-// including the tent groups. Without suppression the cwd route would still carry
-// the Obsidian filing clause into a code repo (spec §3.A.1).
 test("makeRunFn: cwd wins over an inherited defaultVault and suppresses the filing clause", async () => {
   const r = root(); await seedChat(r, "group_-5553924158", -5553924158);
   const { seen, runImpl } = spawnSpy();
@@ -1888,8 +1694,6 @@ test("makeRunFn: cwd wins over an inherited defaultVault and suppresses the fili
   expect(seen.prompt).toContain("Do NOT file it anywhere");
 });
 
-// An empty-string cwd in access.json must read as "unset", not as cwd "",
-// the same normalization the vault branch already does.
 test("makeRunFn: a blank cwd falls back to repoCwd with no bypass", async () => {
   const r = root(); await seedChat(r, "group_-77", -77);
   const { seen, runImpl } = spawnSpy();
@@ -1903,14 +1707,12 @@ test("safeExt: keeps plain extensions, rejects Telegram-controlled traversal/que
   const { safeExt } = await import("./poller");
   expect(safeExt("photos/file_1.jpg")).toBe(".jpg");
   expect(safeExt("photos/file_1.PNG")).toBe(".PNG");
-  expect(safeExt("photos/file_1")).toBe(".jpg");                       // no extension → fallback
-  expect(safeExt("x./../../tmp/evil")).toBe(".jpg");                   // subpath in ext → fallback
-  expect(safeExt("photos/file.jpg?redirect=evil.php?x")).toBe(".jpg"); // query chars (NTFS-invalid) → fallback
-  expect(safeExt("voice/file_5.oga", ".oga")).toBe(".oga");            // voice keeps its real extension
-  expect(safeExt("voice/file_5", ".oga")).toBe(".oga");                // voice fallback is caller-supplied
+  expect(safeExt("photos/file_1")).toBe(".jpg");
+  expect(safeExt("x./../../tmp/evil")).toBe(".jpg");
+  expect(safeExt("photos/file.jpg?redirect=evil.php?x")).toBe(".jpg");
+  expect(safeExt("voice/file_5.oga", ".oga")).toBe(".oga");
+  expect(safeExt("voice/file_5", ".oga")).toBe(".oga");
 });
-
-// --- voice-note transcription in poller mode ---
 
 test("ingest voice: transcript becomes text with [voice transcript] prefix, file_id + chat_id passed through", async () => {
   const r = root();
@@ -1938,7 +1740,7 @@ test("ingest voice when transcription fails: not forwarded (closure owns the err
   await ingestUpdates(r, [upd], allowAll, undefined, async () => null);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(0);
-  expect(await loadOffset(r)).toBe(23);              // confirmed, no retry loop on a bad voice note
+  expect(await loadOffset(r)).toBe(23);
 });
 
 test("ingest voice when fetchVoice throws: degrades to a skip, no crash", async () => {
@@ -1968,9 +1770,6 @@ test("ingest voice with no fetchVoice wired: dropped like other unsupported medi
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(0);
 });
-
-// makeFetchVoice. The production closure that OWNS the acceptance
-// ("explicit error reply on every failure, never a silent drop, never throws")
 
 const voiceDeps = (over: Partial<Parameters<typeof makeFetchVoice>[0]> = {}) => {
   const failed: number[] = [];
@@ -2029,11 +1828,7 @@ test("makeFetchVoice: sendFail itself throwing is swallowed (logged), null still
   expect(await makeFetchVoice(deps)("f", 35, 7)).toBeNull();
 });
 
-// --- photo download non-blocking for ingest loop ---
-
 test("mixed batch — photo and text in same batch both land in inbox; offset advances for both", async () => {
-  // Regression guard for the refactor: non-photo messages must not be lost when
-  // a photo is present in the same batch, and offset must cover all updates.
   const r = root();
   const fetchImage: FetchImageFn = async () => "/tmp/att/100.jpg";
 
@@ -2053,14 +1848,11 @@ test("mixed batch — photo and text in same batch both land in inbox; offset ad
 });
 
 test("consumer contract — image_path in inbox entry points to a file that exists at write time", async () => {
-  // This test verifies that we only write image_path once the download promise has resolved
-  // (the consumer, a bounded claude run, reads the inbox entry after download is done).
   const r = root();
   const written: Array<{ image_path?: string; resolvedBefore: boolean }> = [];
   let downloadResolved = false;
 
   const fetchImage: FetchImageFn = async (_file_id, _uid) => {
-    // Simulate async download delay
     await new Promise<void>((res) => setTimeout(res, 5));
     downloadResolved = true;
     return "/tmp/att/200.jpg";
@@ -2071,15 +1863,13 @@ test("consumer contract — image_path in inbox entry points to a file that exis
 
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
-  // image_path is written (download succeeded), and the download had resolved before the entry was written
   expect(lines[0].image_path).toBe("/tmp/att/200.jpg");
-  expect(downloadResolved).toBe(true);   // download was awaited before the inbox entry was appended
+  expect(downloadResolved).toBe(true);
 });
 
 test("a batch of N photos does not delay getUpdates by N × file-fetch timeout (concurrent downloads)", async () => {
   const r = root();
   const ORDER: string[] = [];
-  // Three slow fetches, each takes 10ms but they run concurrently
   const slowFetch: FetchImageFn = async (file_id, _uid) => {
     ORDER.push(`start:${file_id}`);
     await new Promise<void>((res) => setTimeout(res, 10));
@@ -2092,37 +1882,27 @@ test("a batch of N photos does not delay getUpdates by N × file-fetch timeout (
     { update_id: 302, message: { chat:{id:1}, from:{id:1}, photo: [{ file_id: "c" }] } },
   ];
   await ingestUpdates(r, updates, allowAll, slowFetch);
-  // All three downloads started before any ended (concurrency, not sequential)
   const startIdx = (id: string) => ORDER.indexOf(`start:${id}`);
   const endIdx   = (id: string) => ORDER.indexOf(`end:${id}`);
-  // All starts should appear before the first end, i.e., all three kicked off concurrently
   const firstEnd = Math.min(endIdx("a"), endIdx("b"), endIdx("c"));
   expect(startIdx("a")).toBeLessThan(firstEnd);
   expect(startIdx("b")).toBeLessThan(firstEnd);
   expect(startIdx("c")).toBeLessThan(firstEnd);
-  // All three inbox entries written
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
   expect(lines.length).toBe(3);
 });
-
-// oga cleanup after transcription
 
 test("makeFetchVoice: oga source file is unlinked after successful transcription (no dead-weight audio)", async () => {
   const unlinked: string[] = [];
   const { deps } = voiceDeps({
     transcribe: async (p: string) => { unlinked.push(p); return "hello"; },
   });
-  // transcribe() mock records the path; in production unlink happens inside
-  // makeFetchVoice after transcribe() returns. We verify the path is the dest.
   const fv = makeFetchVoice(deps);
   const result = await fv("f", 40, 7);
   expect(result).toBe("hello");
-  // The dest path passed to transcribe is the .oga file that makeFetchVoice unlinks.
   expect(unlinked[0]).toMatch(/40/);
   expect(unlinked[0]).toMatch(/\.oga$/);
 });
-
-// caption forwarded when voice transcription fails
 
 test("ingest voice with caption: caption + [voice transcript unavailable] forwarded when transcription fails", async () => {
   const r = root();
@@ -2132,7 +1912,6 @@ test("ingest voice with caption: caption + [voice transcript unavailable] forwar
   };
   await ingestUpdates(r, [upd], allowAll, undefined, async () => null);
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
-  // caption MUST be forwarded even though transcription failed, operator context preserved
   expect(lines.length).toBe(1);
   expect(lines[0].text).toContain("check this out");
   expect(lines[0].text).toContain("[voice transcript unavailable]");
@@ -2143,11 +1922,8 @@ test("ingest voice without caption: skipped when transcription fails (no caption
   const upd = { update_id: 51, message: { chat: { id: 1 }, from: { id: 1 }, voice: { file_id: "v" } } };
   await ingestUpdates(r, [upd], allowAll, undefined, async () => null);
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
-  expect(lines.length).toBe(0);   // no caption → nothing to forward
+  expect(lines.length).toBe(0);
 });
-
-// --- attachments GC ---
-// Helpers to write a file with a back-dated mtime so sweep can age it out.
 
 async function writeStale(dir: string, name: string, ageMs: number): Promise<string> {
   await mkdir(dir, { recursive: true });
@@ -2167,7 +1943,7 @@ async function writeFresh(dir: string, name: string): Promise<string> {
 
 test("sweepAttachments: removes files older than the retention window", async () => {
   const dir = mkdtempSync(join(tmpdir(), "att-"));
-  const old = await writeStale(dir, "42.jpg", 8 * 24 * 60 * 60 * 1000);  // 8 days old
+  const old = await writeStale(dir, "42.jpg", 8 * 24 * 60 * 60 * 1000);
   const count = await sweepAttachments(dir, 7 * 24 * 60 * 60 * 1000);
   expect(count).toBe(1);
   let gone = false;
@@ -2211,33 +1987,23 @@ test("resolveRetentionMs: only finite positive values override the default", () 
   expect(resolveRetentionMs(undefined)).toBe(DEFAULT);
   expect(resolveRetentionMs("")).toBe(DEFAULT);
   expect(resolveRetentionMs("not-a-number")).toBe(DEFAULT);
-  // negative would flip the cutoff into the future (sweep everything) and
-  // collapse the daily timer interval, must fall back to the default
   expect(resolveRetentionMs("-1")).toBe(DEFAULT);
   expect(resolveRetentionMs("0")).toBe(DEFAULT);
   expect(resolveRetentionMs("Infinity")).toBe(DEFAULT);
 });
 
-// --- is_automatic_forward deduplication ---
-// When a channel has a linked discussion group, Telegram sends TWO updates:
-//   1. channel_post (the original, no is_automatic_forward)
-//   2. message with is_automatic_forward: true (the auto-forwarded group copy)
-// The poller must ingest (1) and drop (2) to avoid duplicate bounded runs.
-
 test("ingest drops is_automatic_forward messages (linked-group copy); original channel_post still ingests", async () => {
   const r = root();
   const allow = (_fromId: number, chatId: number) => chatId === -1001234 || chatId === -1009876;
   await ingestUpdates(r, [
-    // original channel post, must be ingested
     { update_id: 50, channel_post: { chat:{id:-1001234}, sender_chat:{id:-1001234}, text:"hello from channel" } },
-    // auto-forwarded copy into the linked discussion group, must be DROPPED
     { update_id: 51, message: { chat:{id:-1009876}, from:{id:-1001234}, text:"hello from channel", is_automatic_forward: true } },
   ], allow);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(1);
-  expect(lines[0].chat_id).toBe(-1001234);   // only the original channel post
+  expect(lines[0].chat_id).toBe(-1001234);
   expect(lines[0].text).toBe("hello from channel");
-  expect(await loadOffset(r)).toBe(52);       // both update_ids confirmed (offset advances past both)
+  expect(await loadOffset(r)).toBe(52);
 });
 
 test("ingest: is_automatic_forward: false is NOT dropped (regular forwarded messages pass through)", async () => {
@@ -2257,17 +2023,15 @@ test("ingest: is_automatic_forward drop still advances the offset (no retry loop
   ], allowAll);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines.length).toBe(0);
-  expect(await loadOffset(r)).toBe(71);   // confirmed, no re-delivery
+  expect(await loadOffset(r)).toBe(71);
 });
-
-// --- remote auto-actions (forwarded/caption bits + /arm routing) ---
 
 test("ingest marks forwarded (from a forward marker) + caption explicitly on each record", async () => {
   const r = root();
   await ingestUpdates(r, [
-    { update_id: 1, message: { chat:{id:5}, from:{id:5}, text:"/arm HIMMEL-1", forward_origin:{type:"user"} } },
-    { update_id: 2, message: { chat:{id:5}, from:{id:5}, text:"/arm HIMMEL-2" } },                     // typed, not forwarded
-    { update_id: 3, message: { chat:{id:5}, from:{id:5}, text:"legacy fwd", forward_date: 123 } },     // deprecated marker
+    { update_id: 1, message: { chat:{id:5}, from:{id:5}, text:"/arm ACME-1", forward_origin:{type:"user"} } },
+    { update_id: 2, message: { chat:{id:5}, from:{id:5}, text:"/arm ACME-2" } },
+    { update_id: 3, message: { chat:{id:5}, from:{id:5}, text:"legacy fwd", forward_date: 123 } },
   ], allowAll);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines[0].forwarded).toBe(true);  expect(lines[0].caption).toBe(false);
@@ -2279,7 +2043,7 @@ test("ingest marks caption=true when the text came from a media caption (not m.t
   const r = root();
   const fetchImg: FetchImageFn = async () => "/tmp/x.jpg";
   await ingestUpdates(r, [
-    { update_id: 1, message: { chat:{id:5}, from:{id:5}, caption:"/arm HIMMEL-1", photo:[{file_id:"a"}] } },
+    { update_id: 1, message: { chat:{id:5}, from:{id:5}, caption:"/arm ACME-1", photo:[{file_id:"a"}] } },
   ], allowAll, fetchImg);
   const lines = await readNewLines(join(r,"inbound.jsonl"), join(r,"inbound.jsonl.cursor"));
   expect(lines[0].caption).toBe(true);
@@ -2294,7 +2058,7 @@ const autoGate = (ops: string[], fired: any[], authorize: (from: number, chat_id
 
 test("handleInbound routes a DM + operator + typed + enabled /arm to the auto fire, NOT run", async () => {
   const r = root(); const fired: any[] = []; let ran = false;
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async () => { ran = true; }, autoGate(["arm-resume"], fired));
   expect(fired.length).toBe(1);
   expect(fired[0].route.op).toBe("arm-resume");
@@ -2304,7 +2068,6 @@ test("handleInbound routes a DM + operator + typed + enabled /arm to the auto fi
 test("handleInbound: a /config restore line with its code never reaches an inbox or a run", async () => {
   for (const msg of [
     { from: 5, chat_id: 5, text: "/config restore 20261031T120000Z-ab12 123456", forwarded: false, caption: false },
-    // Not eligible (forwarded, or from a group): still consumed, the helper never runs.
     { from: 5, chat_id: 5, text: "/config restore 20261031T120000Z-ab12 123456", forwarded: true, caption: false },
     { from: 9, chat_id: -50, text: "/config restore 20261031T120000Z-ab12 123456", forwarded: false, caption: false },
   ]) {
@@ -2327,16 +2090,15 @@ test("autoGate.authorize composition: operator + allowlisted-chat only (CR S1 se
   const access = { allowFrom: ["5"], groups: { "-50": {} } };
   const allow = makeAllow(access);
   const authorize = (from: number, chat_id: number) => isAllowed(access, from) && allow(from, chat_id);
-  expect(authorize(5, 5)).toBe(true);     // operator DM
-  expect(authorize(5, -50)).toBe(true);   // operator in an allowlisted group
-  expect(authorize(9, -50)).toBe(false);  // non-operator in the group → refused (not operator)
-  expect(authorize(5, -99)).toBe(false);  // operator in a NON-allowlisted group → refused (chat gate)
+  expect(authorize(5, 5)).toBe(true);
+  expect(authorize(5, -50)).toBe(true);
+  expect(authorize(9, -50)).toBe(false);
+  expect(authorize(5, -99)).toBe(false);
 });
 
 test("handleInbound: an OPERATOR /arm in an allowlisted GROUP fires (operator-identity, groups)", async () => {
   const r = root(); const fired: any[] = []; let ran = false;
-  // operator (from=5) in a group (chat_id<0); isOperator(5)=true → arms
-  await handleInbound(r, { from:5, chat_id:-50, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:-50, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async () => { ran = true; }, autoGate(["arm-resume"], fired, (from) => from === 5));
   expect(fired.length).toBe(1);
   expect(ran).toBe(false);
@@ -2344,16 +2106,15 @@ test("handleInbound: an OPERATOR /arm in an allowlisted GROUP fires (operator-id
 
 test("handleInbound: a NON-operator /arm in a shared group falls through to chat, never arms — fix C1", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  // a different member (from=9) of the same group; isOperator(9)=false → powerless chat
-  await handleInbound(r, { from:9, chat_id:-50, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:9, chat_id:-50, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async (s:string) => { ran.push(s); }, autoGate(["arm-resume"], fired, (from) => from === 5), spawnHighTriage);
   expect(fired.length).toBe(0);
-  expect(ran).toEqual(["group_-50"]);   // ordinary chat
+  expect(ran).toEqual(["group_-50"]);
 });
 
 test("handleInbound: a media-caption /arm in a DM falls through to chat, never arms — fix C2", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", forwarded:false, caption:true },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", forwarded:false, caption:true },
     async (s:string) => { ran.push(s); }, autoGate(["arm-resume"], fired));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["__chat__"]);
@@ -2361,7 +2122,7 @@ test("handleInbound: a media-caption /arm in a DM falls through to chat, never a
 
 test("handleInbound: empty enabledOps (default) → /arm is ordinary chat (inert)", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async (s:string) => { ran.push(s); }, autoGate([], fired));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["__chat__"]);
@@ -2369,7 +2130,7 @@ test("handleInbound: empty enabledOps (default) → /arm is ordinary chat (inert
 
 test("handleInbound: a DIFFERENT op enabled but /arm (arm-resume) disabled → chat", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
     async (s:string) => { ran.push(s); }, autoGate(["file-ticket"], fired));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["__chat__"]);
@@ -2377,7 +2138,7 @@ test("handleInbound: a DIFFERENT op enabled but /arm (arm-resume) disabled → c
 
 test("handleInbound: no auto deps wired → /arm is ordinary chat (back-compat)", async () => {
   const r = root(); const ran: string[] = [];
-  await handleInbound(r, { from:5, chat_id:5, text:"/arm HIMMEL-1" }, async (s:string) => { ran.push(s); });
+  await handleInbound(r, { from:5, chat_id:5, text:"/arm ACME-1" }, async (s:string) => { ran.push(s); });
   expect(ran).toEqual(["__chat__"]);
 });
 
@@ -2392,11 +2153,11 @@ const autoDeps = () => {
     },
   };
 };
-const armRoute = { kind: "auto" as const, op: "arm-resume", arg: "HIMMEL-1", time: "smart" };
+const armRoute = { kind: "auto" as const, op: "arm-resume", arg: "ACME-1", time: "smart" };
 
 test("handleAutoCommand: a non-forwarded /arm arms, replies success, audits 'armed'", async () => {
   const r = root(); const a = autoDeps();
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, a.deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, a.deps);
   expect(a.dispatched()).toBe(1);
   expect(a.replies[0].chat).toBe(5);
   expect(a.replies[0].text).toContain("armed");
@@ -2406,8 +2167,8 @@ test("handleAutoCommand: a non-forwarded /arm arms, replies success, audits 'arm
 
 test("handleAutoCommand: a FORWARDED /arm refuses — NO dispatch, reply + audit 'refused-forwarded' (THE injection test)", async () => {
   const r = root(); const a = autoDeps();
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", forwarded:true, caption:false }, armRoute, a.deps);
-  expect(a.dispatched()).toBe(0);                                   // never armed
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", forwarded:true, caption:false }, armRoute, a.deps);
+  expect(a.dispatched()).toBe(0);
   expect(a.replies[0].text.toLowerCase()).toContain("forward");
   expect(a.audits[0].result).toBe("refused-forwarded");
   expect(a.audits[0].fwd ?? a.audits[0].forwarded).toBeTruthy();
@@ -2416,7 +2177,7 @@ test("handleAutoCommand: a FORWARDED /arm refuses — NO dispatch, reply + audit
 test("handleAutoCommand: arm-resume dedup (rc 5) audits 'already-armed', no false success", async () => {
   const r = root(); const a = autoDeps();
   const deps = { ...a.deps, runScript: async () => ({ code: 5, stdout: "", stderr: "" }) };
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
   expect(a.replies[0].text.toLowerCase()).toContain("already armed");
   expect(a.audits[0].result).toBe("already-armed");
 });
@@ -2429,7 +2190,7 @@ test("replyViaOutbox routes a group reply to group_<id> and a DM reply to __chat
   expect((await readMeta(r, "__chat__"))?.chat_id).toBe(7);
   const sent: any[] = [];
   await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); });
-  expect(sent).toContainEqual([-50, "grp reply"]);   // group arm reply lands in the GROUP
+  expect(sent).toContainEqual([-50, "grp reply"]);
   expect(sent).toContainEqual([7, "dm reply"]);
 });
 
@@ -2448,19 +2209,17 @@ test("handleAutoCommand: a reply-delivery failure does NOT swallow the audit nor
   const r = root(); const audits: any[] = [];
   const deps = {
     runScript: async () => ({ code: 0, stdout: "resolved=x.md\n", stderr: "" }),
-    reply: async () => { throw new Error("telegram down"); },   // reply fails AFTER the arm
+    reply: async () => { throw new Error("telegram down"); },
     audit: async (f: any) => { audits.push(f); },
   };
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
-  expect(audits.length).toBe(1);              // the privileged arm is still durably recorded
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false }, armRoute, deps);
+  expect(audits.length).toBe(1);
   expect(audits[0].result).toBe("armed");
-  // and the forwarded-refuse branch likewise audits before the (failing) reply
   audits.length = 0;
-  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm HIMMEL-1", forwarded:true, caption:false }, armRoute, deps);
+  await handleAutoCommand(r, { from:5, chat_id:5, text:"/arm ACME-1", forwarded:true, caption:false }, armRoute, deps);
   expect(audits[0].result).toBe("refused-forwarded");
 });
 
-// --- per-chat vault cwd + scoped bypassPermissions ---
 test("makeRunFn: a vault-configured chat spawns in the vault cwd with dontAsk; jira path stays on repoCwd", async () => {
   const r = root(); await ensureSession(r, "V");
   await writeMeta(r, "V", freshMeta(42));
@@ -2470,9 +2229,9 @@ test("makeRunFn: a vault-configured chat spawns in the vault cwd with dontAsk; j
   const vaultFor = (chatId: number) => chatId === 42 ? "/vaults/medic" : null;
   await makeRunFn(r, "/repo", spy, 5000, undefined, 3, vaultFor)("V");
   expect(calls.length).toBeGreaterThan(0);
-  expect(calls[0].cwd).toBe("/vaults/medic");                       // spawned IN the vault (loads its hooks)
+  expect(calls[0].cwd).toBe("/vaults/medic");
   expect(calls[0].mode).toBe("dontAsk");
-  expect(calls[0].prompt).toContain("/repo/scripts/jira/dist/index.js"); // jira path decoupled onto repoCwd
+  expect(calls[0].prompt).toContain("/repo/scripts/jira/dist/index.js");
   expect(calls[0].prompt).toContain("running in /vaults/medic");
 });
 test("makeRunFn: a NON-vault chat spawns in repoCwd with NO bypass (default posture unchanged)", async () => {
@@ -2487,18 +2246,15 @@ test("makeRunFn: a NON-vault chat spawns in repoCwd with NO bypass (default post
   expect(calls[0].mode).toBeUndefined();
 });
 
-// Blast-radius, a configured defaultVault routes EVERY unconfigured chat (DMs,
-// unknown groups) into a vault cwd WITH bypassPermissions. Pin that composed
-// behavior with the REAL vaultForChat (the unit tests above stubbed it).
 test("makeRunFn + real vaultForChat: a defaultVault grants vault-cwd+bypass to an UNCONFIGURED chat (blast radius)", async () => {
   const r = root(); await ensureSession(r, "D");
-  await writeMeta(r, "D", freshMeta(99999));            // not in groups
+  await writeMeta(r, "D", freshMeta(99999));
   await appendLine(join(sessionDir(r, "D"), "inbox.jsonl"), JSON.stringify({ text: "hi" }));
   const access = { dmPolicy: "allowlist", allowFrom: ["99999"], defaultVault: "/vaults/luna", groups: {}, pending: {} } as any;
   const calls: Array<{ cwd: string; mode?: string }> = [];
   const spy = async (_p: string, cwd: string, mode?: string) => { calls.push({ cwd, mode }); return { code: 0, capped: false, pid: 1 }; };
   await makeRunFn(r, "/repo", spy, 5000, undefined, 3, (id) => vaultForChat(access, id))("D");
-  expect(calls[0].cwd).toBe("/vaults/luna");            // defaultVault → vault cwd even for an unconfigured chat
+  expect(calls[0].cwd).toBe("/vaults/luna");
   expect(calls[0].mode).toBe("dontAsk");
 });
 test("makeRunFn: an empty-string vault normalizes to null (repoCwd, no bypass) — no incoherent cwd \"\"", async () => {
@@ -2507,12 +2263,10 @@ test("makeRunFn: an empty-string vault normalizes to null (repoCwd, no bypass) �
   await appendLine(join(sessionDir(r, "E"), "inbox.jsonl"), JSON.stringify({ text: "hi" }));
   const calls: Array<{ cwd: string; mode?: string }> = [];
   const spy = async (_p: string, cwd: string, mode?: string) => { calls.push({ cwd, mode }); return { code: 0, capped: false, pid: 1 }; };
-  await makeRunFn(r, "/repo", spy, 5000, undefined, 3, () => "")("E");   // blank vault
-  expect(calls[0].cwd).toBe("/repo");                   // not "", normalized
-  expect(calls[0].mode).toBeUndefined();                // no bypass for a falsy vault
+  await makeRunFn(r, "/repo", spy, 5000, undefined, 3, () => "")("E");
+  expect(calls[0].cwd).toBe("/repo");
+  expect(calls[0].mode).toBeUndefined();
 });
-
-// --- bridge config file: TELEGRAM_AUTO_ACTIONS is read from it ---
 
 test("parseBridgeEnv reads both keys, ignores comments, and strips surrounding quotes", () => {
   const parsed = parseBridgeEnv([
@@ -2532,8 +2286,6 @@ test("parseBridgeEnv tolerates spacing, single quotes and a missing key", () => 
 });
 
 test("loadBridgeEnv reads TELEGRAM_AUTO_ACTIONS from the file the docs point at", async () => {
-  // The bug: the poller read this key from process.env ONLY, so the operator's
-  // correctly-edited bridge config enabled nothing and /mergepub routed as chat.
   const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:tok\nTELEGRAM_AUTO_ACTIONS=arm-resume,merge-public\n");
@@ -2563,7 +2315,7 @@ test("loadBridgeEnv: a real process env var WINS over the file (launching shell 
   try {
     const env = await loadBridgeEnv();
     expect(env.TELEGRAM_AUTO_ACTIONS).toBe("merge-public");
-    expect(env.TELEGRAM_BOT_TOKEN).toBe("1:fromfile");   // not set in process env → file wins
+    expect(env.TELEGRAM_BOT_TOKEN).toBe("1:fromfile");
   } finally {
     if (prevPath === undefined) delete process.env.TELEGRAM_ENV; else process.env.TELEGRAM_ENV = prevPath;
     if (prevOps === undefined) delete process.env.TELEGRAM_AUTO_ACTIONS; else process.env.TELEGRAM_AUTO_ACTIONS = prevOps;
@@ -2587,9 +2339,6 @@ test("loadBridgeEnv still throws when no token is resolvable anywhere", async ()
 });
 
 test("loadBridgeEnv: an EMPTY process TELEGRAM_AUTO_ACTIONS disables file-enabled ops (kill switch)", async () => {
-  // `TELEGRAM_AUTO_ACTIONS=` in the launching shell is how the operator turns
-  // privileged ops off for one run. Treating it as "unset" would leave the
-  // file's merge-public enabled, a fail-OPEN on the privileged direction.
   const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:tok\nTELEGRAM_AUTO_ACTIONS=arm-resume,merge-public\n");
@@ -2601,7 +2350,7 @@ test("loadBridgeEnv: an EMPTY process TELEGRAM_AUTO_ACTIONS disables file-enable
     const env = await loadBridgeEnv();
     expect(env.TELEGRAM_AUTO_ACTIONS).toBe("");
     expect(describeEnabledOps(env.TELEGRAM_AUTO_ACTIONS, KNOWN_OPS).ops.size).toBe(0);
-    expect(env.TELEGRAM_BOT_TOKEN).toBe("1:tok");   // token untouched by the kill switch
+    expect(env.TELEGRAM_BOT_TOKEN).toBe("1:tok");
   } finally {
     if (prevPath === undefined) delete process.env.TELEGRAM_ENV; else process.env.TELEGRAM_ENV = prevPath;
     if (prevOps === undefined) delete process.env.TELEGRAM_AUTO_ACTIONS; else process.env.TELEGRAM_AUTO_ACTIONS = prevOps;
@@ -2609,11 +2358,6 @@ test("loadBridgeEnv: an EMPTY process TELEGRAM_AUTO_ACTIONS disables file-enable
 });
 
 test("loadBridgeEnv: NO process TELEGRAM_BOT_TOKEN can override the bridge file's", async () => {
-  // The token is FILE-ONLY, as loadToken() always was. This repo runs a SECOND
-  // bot: the HIMMEL_JIRA_NUDGE SessionEnd relay reads TELEGRAM_BOT_TOKEN from the
-  // repo .env. If the process env could win, launching the bridge from a shell
-  // that had sourced that file would authenticate the poller AS THE RELAY BOT,
-  // a deaf bridge, or two consumers racing the same getUpdates offset.
   const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:bridgebot\n");
@@ -2634,27 +2378,17 @@ test("loadBridgeEnv: NO process TELEGRAM_BOT_TOKEN can override the bridge file'
 });
 
 test("parseBridgeEnv: an empty scaffold placeholder never masks a later real token", async () => {
-  // scripts/setup/onboard-telegram.{sh,ps1} writes a literal `TELEGRAM_BOT_TOKEN=`
-  // placeholder. An operator who APPENDED the real token has a working bridge;
-  // first-match-wins would resolve the empty line and abort startup on upgrade.
-  // Same rule as scripts/lib/load-dotenv.sh: FIRST NON-EMPTY assignment wins.
   const parsed = parseBridgeEnv([
     "# Telegram bot token for the himmel bun bridge",
     "TELEGRAM_BOT_TOKEN=",
     "TELEGRAM_BOT_TOKEN=1:real",
   ].join("\n"));
   expect(parsed.TELEGRAM_BOT_TOKEN).toBe("1:real");
-  // …and the reverse arrangement (real first) is unchanged.
   expect(parseBridgeEnv("TELEGRAM_BOT_TOKEN=1:real\nTELEGRAM_BOT_TOKEN=\n").TELEGRAM_BOT_TOKEN).toBe("1:real");
-  // A key whose ONLY assignment is empty still resolves to "", meaningful for
-  // TELEGRAM_AUTO_ACTIONS (explicitly off), and a throw for the token.
   expect(parseBridgeEnv("TELEGRAM_AUTO_ACTIONS=\n").TELEGRAM_AUTO_ACTIONS).toBe("");
 });
 
 test("loadBridgeEnv tracks provenance so a warning points at the right place", async () => {
-  // A typo'd PROCESS value that was reported as "read from <file>" would send the
-  // operator to edit the file; after restart the process value wins again and
-  // /mergepub is still dead.
   const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
   const cfg = join(dir, "bridge-config");
   await writeFile(cfg, "TELEGRAM_BOT_TOKEN=1:tok\nTELEGRAM_AUTO_ACTIONS=arm-resume\n");
@@ -2667,13 +2401,12 @@ test("loadBridgeEnv tracks provenance so a warning points at the right place", a
     expect(fromFile.source.TELEGRAM_AUTO_ACTIONS).toBe("file");
     expect(bridgeEnvOrigin(fromFile, "TELEGRAM_AUTO_ACTIONS")).toBe(cfg);
 
-    process.env.TELEGRAM_AUTO_ACTIONS = "arm";        // the typo, in the process env
+    process.env.TELEGRAM_AUTO_ACTIONS = "arm";
     const fromProc = await loadBridgeEnv();
     expect(fromProc.source.TELEGRAM_AUTO_ACTIONS).toBe("process env");
     expect(bridgeEnvOrigin(fromProc, "TELEGRAM_AUTO_ACTIONS")).toContain("process env");
     expect(bridgeEnvOrigin(fromProc, "TELEGRAM_AUTO_ACTIONS")).not.toContain(cfg);
     expect(describeEnabledOps(fromProc.TELEGRAM_AUTO_ACTIONS, KNOWN_OPS).warning).toContain("enables NOTHING");
-    // the token still came from the file, provenance is per-key, not global
     expect(bridgeEnvOrigin(fromProc, "TELEGRAM_BOT_TOKEN")).toBe(cfg);
   } finally {
     if (prevPath === undefined) delete process.env.TELEGRAM_ENV; else process.env.TELEGRAM_ENV = prevPath;
@@ -2682,19 +2415,13 @@ test("loadBridgeEnv tracks provenance so a warning points at the right place", a
 });
 
 test("parseBridgeEnv: a later TELEGRAM_AUTO_ACTIONS assignment REVOKES an earlier one", async () => {
-  // Opposite rule from the token, deliberately. This is a CAPABILITY flag: with
-  // first-wins, an operator who appended `off` under an existing
-  // `merge-public` line would still have a live public-merge capability while
-  // believing they revoked it. Last-wins fails toward LESS capability, and reads
-  // the way an operator scanning the file top-to-bottom expects.
   const revoke = (second: string) =>
     parseBridgeEnv(`TELEGRAM_AUTO_ACTIONS=arm-resume,merge-public\nTELEGRAM_AUTO_ACTIONS=${second}\n`).TELEGRAM_AUTO_ACTIONS;
-  expect(revoke("")).toBe("");                      // appended empty  -> off
-  expect(revoke("off")).toBe("off");                // appended off    -> off
-  expect(revoke("arm-resume")).toBe("arm-resume");  // narrowed        -> no merge-public
+  expect(revoke("")).toBe("");
+  expect(revoke("off")).toBe("off");
+  expect(revoke("arm-resume")).toBe("arm-resume");
   for (const v of ["", "off", "arm-resume"])
     expect(describeEnabledOps(revoke(v), KNOWN_OPS).ops.has("merge-public")).toBe(false);
-  // …while the token keeps first-non-empty in the SAME file, unaffected.
   const both = parseBridgeEnv([
     "TELEGRAM_BOT_TOKEN=",
     "TELEGRAM_BOT_TOKEN=1:real",
@@ -2705,16 +2432,11 @@ test("parseBridgeEnv: a later TELEGRAM_AUTO_ACTIONS assignment REVOKES an earlie
   expect(both.TELEGRAM_AUTO_ACTIONS).toBe("");
 });
 
-// --- /restart ---
-
 const restartRoute = (rung = "poller") =>
   ({ kind: "auto", op: "restart", arg: rung, time: "-" }) as any;
 const restartMsg = () => ({ chat_id: 5, from: 7, text: "/restart", forwarded: false, caption: false, ts: 1 }) as any;
 
 test("/restart acks and audits BEFORE firing — the fire kills the transport", async () => {
-  // Ordering is the whole point: reply is an outbox APPEND, and this process never
-  // gets to flush it. The respawned poller drains outbox.jsonl. Fire first and the
-  // operator watches the bridge go silent with no confirmation it heard them.
   const order: string[] = [];
   await handleAutoCommand("/root", restartMsg(), restartRoute(), {
     runScript: async () => { order.push("script"); return { code: 0, stdout: "", stderr: "" }; },
@@ -2726,7 +2448,7 @@ test("/restart acks and audits BEFORE firing — the fire kills the transport", 
   expect(order[0]).toContain("restarting the Telegram bridge");
   expect(order[1]).toBe("audit:restarting");
   expect(order[2]).toBe("fire:poller");
-  expect(order).not.toContain("script");   // never shelled to auto-action.sh
+  expect(order).not.toContain("script");
 });
 
 test("/restart full reports the executor's rc 20 and never acks a restart that is not happening", async () => {
@@ -2747,8 +2469,6 @@ test("/restart full reports the executor's rc 20 and never acks a restart that i
 });
 
 test("/restart surfaces a FAILED fire instead of leaving an ack and a live bridge", async () => {
-  // A silent no-op here is indistinguishable from a slow restart, which is the
-  // worst outcome: the operator waits for a bridge that never went away.
   const replies: string[] = [];
   const audits: string[] = [];
   await handleAutoCommand("/root", restartMsg(), restartRoute(), {
@@ -2806,28 +2526,21 @@ test("makeRestart rung 2 is refused (rc 20) rather than pretending, and names no
   expect(out.message).not.toContain("Windows");
 });
 
-// --- burst coalescing ------------------------------------------
-//
-// A fake clock throughout: the whole point is time-based behaviour, and a suite
-// that sleeps for real windows is slow and flaky. flushDue takes `now` for
-// exactly this reason.
-
 test("burst within the quiet window dispatches exactly ONE run", async () => {
   const runs: string[] = [];
   let now = 1_000;
   const c = makeBurstCoalescer(async (s) => { runs.push(s); }, { quietMs: 4000, maxHoldMs: 30000, now: () => now });
 
-  // three messages 200ms apart, a phone sending 3 PDFs
   await c("__chat__"); now += 200;
   await c("__chat__"); now += 200;
   await c("__chat__");
-  expect(runs).toEqual([]);              // nothing fired yet
+  expect(runs).toEqual([]);
   expect(c.isHolding("__chat__")).toBe(true);
 
-  await c.flushDue(now + 3999);          // still inside the window
+  await c.flushDue(now + 3999);
   expect(runs).toEqual([]);
 
-  await c.flushDue(now + 4000);          // quiet elapsed
+  await c.flushDue(now + 4000);
   expect(runs).toEqual(["__chat__"]);
   expect(c.isHolding("__chat__")).toBe(false);
 });
@@ -2838,8 +2551,8 @@ test("each new message RESETS the quiet window (it is a debounce, not a fixed de
   const c = makeBurstCoalescer(async (s) => { runs.push(s); }, { quietMs: 1000, maxHoldMs: 60000, now: () => now });
   await c("s");
   now = 900; await c.flushDue(now); expect(runs).toEqual([]);
-  await c("s");                          // refreshes lastAt to 900
-  now = 1800; await c.flushDue(now);     // 900 since the LAST message, not 1800 since the first
+  await c("s");
+  now = 1800; await c.flushDue(now);
   expect(runs).toEqual([]);
   now = 1900; await c.flushDue(now);
   expect(runs).toEqual(["s"]);
@@ -2848,11 +2561,10 @@ test("each new message RESETS the quiet window (it is a debounce, not a fixed de
 test("a steady trickle fires at the max-hold cap and is never starved", async () => {
   const runs: string[] = [];
   let now = 0;
-  // quiet window never elapses because a message lands every 500ms
   const c = makeBurstCoalescer(async (s) => { runs.push(s); }, { quietMs: 1000, maxHoldMs: 3000, now: () => now });
   for (let t = 0; t <= 2500; t += 500) { now = t; await c("s"); await c.flushDue(now); }
-  expect(runs).toEqual([]);              // still held, quiet never reached
-  now = 3000; await c.flushDue(now);     // max-hold since FIRST message
+  expect(runs).toEqual([]);
+  now = 3000; await c.flushDue(now);
   expect(runs).toEqual(["s"]);
   expect(c.isHolding("s")).toBe(false);
 });
@@ -2863,7 +2575,7 @@ test("sessions are held independently — one flushing does not fire another", a
   const c = makeBurstCoalescer(async (s) => { runs.push(s); }, { quietMs: 1000, maxHoldMs: 30000, now: () => now });
   await c("a");
   now = 800; await c("b");
-  now = 1000; await c.flushDue(now);     // a is quiet 1000, b only 200
+  now = 1000; await c.flushDue(now);
   expect(runs).toEqual(["a"]);
   expect(c.isHolding("b")).toBe(true);
   now = 1800; await c.flushDue(now);
@@ -2882,13 +2594,12 @@ test("a burst keeps the STRONGEST model — a cheap first line cannot pin haiku"
   const got: (string | undefined)[] = [];
   let now = 0;
   const c = makeBurstCoalescer(async (_s, m) => { got.push(m); }, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "haiku");                 // triaged spawn-low
-  await c("s", undefined);               // then a spawn-high line
+  await c("s", "haiku");
+  await c("s", undefined);
   now = 200; await c.flushDue(now);
-  expect(got).toEqual([undefined]);      // NOT "haiku"
+  expect(got).toEqual([undefined]);
 });
 
-// --- leading `model:` tag ---
 test("parseModelTag: strips a valid leading tag", () => {
   expect(parseModelTag("model:sonnet hi")).toEqual({ model: "sonnet", rest: "hi", unknown: false });
 });
@@ -2919,9 +2630,9 @@ test("handleInbound: an explicit tag beats the triage override and is stripped f
   const lowTriage = async () => "spawn-low" as const;
   await handleInbound(r, { from: 1, chat_id: -50, text: "model:sonnet what changed in soak.log?" },
     async (_s, m) => { seen.push(m); }, undefined, lowTriage, () => true);
-  expect(seen).toEqual(["sonnet"]);                        // NOT "haiku"
+  expect(seen).toEqual(["sonnet"]);
   const line = JSON.parse((await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8")).trim());
-  expect(line.text).toBe("what changed in soak.log?");     // tag consumed, not shown to the session
+  expect(line.text).toBe("what changed in soak.log?");
 });
 
 test("handleInbound: an unknown tag notices the chat and falls back to the default model", async () => {
@@ -2937,27 +2648,19 @@ test("handleInbound: an unknown tag notices the chat and falls back to the defau
   expect(notices[0].text).toContain("unknown model tag");
 });
 
-// A tag must never open a path into the trusted auto-action gate: that gate's
-// safety rests on a WHOLE-message match by the operator.
-// isOperator MUST be () => true here (CR glm-2): with the default () => false the
-// tag is never parsed, so the test passed because `classify` simply did not match
-// the `model:`-prefixed text, NOT because the `!tagged` guard fired. That left
-// the guard, which is a security boundary, completely untested.
 test("handleInbound: an OPERATOR's tagged message still cannot reach the auto-command gate", async () => {
   const r = root();
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
-  await handleInbound(r, { from: 1, chat_id: 7, text: "model:opus /arm HIMMEL-1", caption: false },
+  await handleInbound(r, { from: 1, chat_id: 7, text: "model:opus /arm ACME-1", caption: false },
     async () => {}, auto, undefined, () => true);
-  expect(fired).toBe(false);   // the !tagged guard, not a classify miss
+  expect(fired).toBe(false);
 });
-// The control: same operator, same op, NO tag, proving the test above fails for
-// the tag and not for some unrelated reason in this harness.
 test("handleInbound: the same operator's UNTAGGED auto-command does fire", async () => {
   const r = root();
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
-  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), caption: false },
+  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), caption: false },
     async () => {}, auto, undefined, () => true);
   expect(fired).toBe(true);
 });
@@ -2965,7 +2668,7 @@ test("handleInbound: an untagged auto-command still fires (regression)", async (
   const r = root();
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
-  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), caption: false },
+  await handleInbound(r, { from: 1, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), caption: false },
     async () => {}, auto);
   expect(fired).toBe(true);
 });
@@ -2974,20 +2677,19 @@ test("a burst never downgrades an EXPLICIT tag to the default", async () => {
   const got: (string | undefined)[] = [];
   let now = 0;
   const c = makeBurstCoalescer(async (_s, m) => { got.push(m); }, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "sonnet", true);           // explicit tag
-  await c("s", undefined);                // a later untagged line in the same burst
+  await c("s", "sonnet", true);
+  await c("s", undefined);
   now = 200; await c.flushDue(now);
-  expect(got).toEqual(["sonnet"]);        // the operator asked for sonnet; honour it
+  expect(got).toEqual(["sonnet"]);
 });
-// --- CR codex-adv fixes ---
 test("cwd route is REFUSED when the target has no .claude/settings.json (no read-only floor)", async () => {
   const r = root(); await seedChat(r, "group_-8801", -8801);
   const { seen, runImpl } = spawnSpy();
   const noFloor = join(tmpdir(), "cr-no-floor-" + Math.random().toString(36).slice(2));
   mkdirSync(noFloor, { recursive: true });
   await makeRunFn(r, "/repo", runImpl, 5000, undefined, 3, () => null, undefined, () => noFloor)("group_-8801");
-  expect(seen.cwd).toBe("/repo");            // route dropped, NOT spawned in the unattested dir
-  expect(seen.mode).toBeUndefined();          // and crucially: no bypassPermissions
+  expect(seen.cwd).toBe("/repo");
+  expect(seen.mode).toBeUndefined();
   expect(seen.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-8801" });
 });
 test("cwd route is HONOURED when the target carries a verifiable floor", async () => {
@@ -2999,8 +2701,6 @@ test("cwd route is HONOURED when the target carries a verifiable floor", async (
   expect(seen.mode).toBe("dontAsk");
   expect(seen.extraEnv).toEqual({ HERMES_BOUNDED_RUN: "1", GGS_ROLE: "readonly", HIMMEL_BRIDGE_CHAT: "-8802" });
 });
-// A settings file must REGISTER a PreToolUse hook whose script is on disk.
-// Existence alone was the round-2 [high]: `{}` read as a floor and granted bypass.
 const floorCase = (settings: string | null, withScript: boolean): string => {
   const d = mkdtempSync(join(tmpdir(), "cr-floor-probe-"));
   mkdirSync(join(d, ".claude", "hooks"), { recursive: true });
@@ -3013,47 +2713,31 @@ const guardWithMatcher = (matcher: any) => JSON.stringify(
   { hooks: { PreToolUse: [{ ...(matcher === undefined ? {} : { matcher }), hooks: [{ type: "command", command: "python .claude/hooks/guard.py" }] }] } });
 
 test("hasReadOnlyFloor: rejects missing, empty, malformed, hookless, and dead-registration settings", () => {
-  expect(hasReadOnlyFloor(floorCase(null, true))).toBe(false);            // no settings.json
-  expect(hasReadOnlyFloor(floorCase("{}", true))).toBe(false);            // empty object, the round-2 hole
-  expect(hasReadOnlyFloor(floorCase("{ not json", true))).toBe(false);    // malformed
-  expect(hasReadOnlyFloor(floorCase('{"hooks":{}}', true))).toBe(false);  // hooks, but no PreToolUse
-  expect(hasReadOnlyFloor(floorCase('{"hooks":{"PreToolUse":[]}}', true))).toBe(false);  // empty array
-  expect(hasReadOnlyFloor(floorCase(GUARD, false))).toBe(false);          // registered, script MISSING (dead hook)
+  expect(hasReadOnlyFloor(floorCase(null, true))).toBe(false);
+  expect(hasReadOnlyFloor(floorCase("{}", true))).toBe(false);
+  expect(hasReadOnlyFloor(floorCase("{ not json", true))).toBe(false);
+  expect(hasReadOnlyFloor(floorCase('{"hooks":{}}', true))).toBe(false);
+  expect(hasReadOnlyFloor(floorCase('{"hooks":{"PreToolUse":[]}}', true))).toBe(false);
+  expect(hasReadOnlyFloor(floorCase(GUARD, false))).toBe(false);
 });
 test("hasReadOnlyFloor: accepts a registration whose script exists", () => {
   expect(hasReadOnlyFloor(floorCase(GUARD, true))).toBe(true);
 });
 
-// An UNRELATED hook is not a floor (CR codex-2): a registration matching only
-// Task left bypass unlocked over Bash, the tool a bounded GGS session actually
-// runs hactl through and the one an injected prompt would reach for.
 test("hasReadOnlyFloor: the matcher must cover Bash", () => {
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher("Task"), true))).toBe(false);
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher("Write|Edit"), true))).toBe(false);
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher("Bash"), true))).toBe(true);
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher("Bash|Read|Grep|Glob"), true))).toBe(true);
-  // absent matcher == all tools in the Claude Code contract
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher(undefined), true))).toBe(true);
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher(""), true))).toBe(true);
 });
 
-// "*" and "**" are the documented match-ALL wildcards: they
-// cover Bash by definition, same as an absent matcher, the predicate was
-// rejecting exactly the widest, most conservative guard a repo could write.
 test("hasReadOnlyFloor: the documented match-all wildcards '*' and '**' cover Bash", () => {
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher("*"), true))).toBe(true);
   expect(hasReadOnlyFloor(floorCase(guardWithMatcher("**"), true))).toBe(true);
 });
 
-// this slot asserted against the operator's literal home paths
-// and bare-returned when they were absent, vacuously green on every machine
-// but one (the shape: a check that cannot fail is a check not
-// running), and the literals aborted public propagation at the leak scan.
-// Realistic fixtures carry the intent on every machine instead: a full repo
-// settings.json (unrelated keys, another hook event alongside PreToolUse, a
-// multi-tool matcher, args after the script) is a floor; a vault-shaped
-// settings whose hooks are not a PreToolUse default-deny is not, even with
-// its script on disk.
 test("hasReadOnlyFloor: a realistic repo config is a floor; a realistic vault config is not", () => {
   const repo = floorCase(JSON.stringify({
     model: "claude-sonnet-5",
@@ -3071,42 +2755,33 @@ test("hasReadOnlyFloor: a realistic repo config is a floor; a realistic vault co
   expect(hasReadOnlyFloor(vault)).toBe(false);
 });
 
-// The refused route must NOT fall through to the vault branch:
-// defaultVault is pinned live, so that fallback put a bypassed,
-// filing-enabled session inside the personal vault, worse than the missing
-// floor it was refusing.
 test("a REFUSED cwd route never lands in the vault, never bypasses, never files", async () => {
   const r = root(); await seedChat(r, "group_-8803", -8803);
   const { seen, runImpl } = spawnSpy();
   const noFloor = floorCase("{}", false);
   await makeRunFn(r, "/repo", runImpl, 5000, undefined, 3, () => "/luna", undefined, () => noFloor)("group_-8803");
-  expect(seen.cwd).toBe("/repo");                 // NOT "/luna", NOT the unattested dir
-  expect(seen.mode).toBeUndefined();              // no bypassPermissions
-  expect(seen.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-8803" });          // no GGS markers
-  expect(seen.prompt).not.toContain("into the Obsidian vault");   // no filing clause
+  expect(seen.cwd).toBe("/repo");
+  expect(seen.mode).toBeUndefined();
+  expect(seen.extraEnv).toEqual({ HIMMEL_BRIDGE_CHAT: "-8803" });
+  expect(seen.prompt).not.toContain("into the Obsidian vault");
 });
 
 test("handleInbound: a NON-operator cannot use the model tag (it stays ordinary text)", async () => {
   const r = root();
   const seen: (string | undefined)[] = [];
-  // Pin TELEGRAM_TRIAGE (CR CodeRabbit): the haiku assertion needs the triage
-  // block to run, and it is guarded by `TELEGRAM_TRIAGE !== "off"`, an ambient
-  // `off` in a dev shell or CI job would fail this test for an unrelated reason.
   const prev = process.env.TELEGRAM_TRIAGE;
   delete process.env.TELEGRAM_TRIAGE;
   try {
     await handleInbound(r, { from: 999, chat_id: -50, text: "model:opus give me the good model" },
       async (_s, m) => { seen.push(m); }, undefined, async () => "spawn-low" as const, () => false);
-    expect(seen).toEqual(["haiku"]);   // triage's cost control stands, NOT opus
+    expect(seen).toEqual(["haiku"]);
     const line = JSON.parse((await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8")).trim());
-    expect(line.text).toBe("model:opus give me the good model");   // preserved verbatim, not stripped
+    expect(line.text).toBe("model:opus give me the good model");
   } finally {
     if (prev === undefined) delete process.env.TELEGRAM_TRIAGE; else process.env.TELEGRAM_TRIAGE = prev;
   }
 });
 
-// A message arriving DURING an awaited deferred dispatch starts a fresh hold;
-// the re-merge must not drop the deferred hold's explicit tag.
 test("a DEFERRED dispatch does not lose an explicit tag to a message that arrives mid-await", async () => {
   const got: (string | undefined)[] = [];
   let now = 0;
@@ -3115,57 +2790,40 @@ test("a DEFERRED dispatch does not lose an explicit tag to a message that arrive
   const dispatch = async (_s: string, m?: string) => {
     if (deferNext) {
       deferNext = false;
-      await c("s", undefined);          // untagged message lands during the await
-      return false;                     // ...and the dispatch defers
+      await c("s", undefined);
+      return false;
     }
     got.push(m);
     return true;
   };
   c = makeBurstCoalescer(dispatch, { quietMs: 100, maxHoldMs: 9999, now: () => now });
   await c("s", "sonnet", true);
-  now = 200; await c.flushDue(now);     // first flush defers + re-holds
-  now = 400; await c.flushDue(now);     // second flush actually dispatches
-  expect(got).toEqual(["sonnet"]);      // NOT undefined (the default model)
+  now = 200; await c.flushDue(now);
+  now = 400; await c.flushDue(now);
+  expect(got).toEqual(["sonnet"]);
 });
 
 test("a burst still escalates a TRIAGE haiku (the explicit flag is opt-in, not the default)", async () => {
   const got: (string | undefined)[] = [];
   let now = 0;
   const c = makeBurstCoalescer(async (_s, m) => { got.push(m); }, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "haiku");                  // no explicit flag → triage
+  await c("s", "haiku");
   await c("s", undefined);
   now = 200; await c.flushDue(now);
   expect(got).toEqual([undefined]);
 });
 
-// The test above hands makeBurstCoalescer a STUB dispatch fn, so it exercises
-// the coalescer's model arithmetic and nothing downstream of it. That is how the
-// real drop shipped: makeDispatcher declared `(session)` only and called
-// `runFn(session)`, and the `as Dispatcher` cast hid the arity mismatch from the
-// compiler. The strongest model was computed correctly and then discarded one
-// call later. This wires the REAL chain, coalescer -> makeDispatcher -> runFn.
-//
-// The expectation must be a NON-undefined model. Asserting the escalation case
-// (haiku then undefined -> undefined) would pass against the broken dispatcher
-// too, since a dropped argument also arrives as undefined.
 test("burst coalescing forwards the model through the REAL dispatcher, not just to a stub", async () => {
   const got: (string | undefined)[] = [];
   let now = 0;
   const c = makeBurstCoalescer(makeDispatcher(async (_s, m) => { got.push(m); }, 4), { quietMs: 100, maxHoldMs: 9999, now: () => now });
   await c("s", "haiku");
-  await c("s", "haiku");                 // whole burst is spawn-low -> stays haiku
+  await c("s", "haiku");
   now = 200; await c.flushDue(now);
-  for (let i = 0; i < 5; i++) await Promise.resolve();   // dispatch fires without awaiting the run
-  expect(got).toEqual(["haiku"]);        // undefined here = the override was dropped in transit
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  expect(got).toEqual(["haiku"]);
 });
 
-// Forwarding on the ACCEPTED path is only half of it. A dispatch can also DEFER
-// (session already in flight, or the global concurrency cap full), and the hold
-// used to be dropped either way, handing the retry to deliverAllPending, which
-// calls runFn(s) with no override and never re-triages. So a spawn-low burst
-// that happened to flush while the dispatcher was busy came back as a
-// DEFAULT-model run: a silent cost regression that only appeared under load,
-// which is exactly when the cap causes the deferral.
 test("a DEFERRED dispatch keeps the burst's model — the retry still runs haiku", async () => {
   const got: (string | undefined)[] = [];
   const resolvers: Record<string, () => void> = {};
@@ -3173,29 +2831,24 @@ test("a DEFERRED dispatch keeps the burst's model — the retry still runs haiku
   const d = makeDispatcher(async (s, m) => { got.push(m); return new Promise<void>((res) => { resolvers[s] = res; }); }, 1);
   const c = makeBurstCoalescer(d, { quietMs: 100, maxHoldMs: 999999, now: () => now });
 
-  await d("OTHER");                      // fills the cap of 1
+  await d("OTHER");
   expect(d.inFlightCount()).toBe(1);
 
   await c("s", "haiku");
-  now = 200; await c.flushDue(now);      // due, but the cap is full -> deferred
-  expect(got).toEqual([undefined]);      // only OTHER ran; "s" was NOT dispatched
-  expect(c.isHolding("s")).toBe(true);   // re-held, so h.model survives
+  now = 200; await c.flushDue(now);
+  expect(got).toEqual([undefined]);
+  expect(c.isHolding("s")).toBe(true);
 
-  resolvers["OTHER"]();                  // free the slot
+  resolvers["OTHER"]();
   for (let i = 0; i < 5; i++) await Promise.resolve();
 
-  now = 300; await c.flushDue(now);      // retry now that capacity exists
+  now = 300; await c.flushDue(now);
   for (let i = 0; i < 5; i++) await Promise.resolve();
-  expect(got).toEqual([undefined, "haiku"]);   // the deferred run kept its override
-  expect(c.isHolding("s")).toBe(false);        // released on the accepted dispatch
+  expect(got).toEqual([undefined, "haiku"]);
+  expect(c.isHolding("s")).toBe(false);
   resolvers["s"]?.();
 });
 
-// The hold is deleted BEFORE the await, so a message landing DURING the dispatch
-// finds no hold and starts a fresh one. Re-setting the snapshot on a deferral
-// would clobber it, losing that message's model contribution in the dangerous
-// direction (a spawn-high line downgraded back to the snapshot's "haiku") and
-// rewinding lastAt so the burst looks quiet sooner than it is.
 test("a deferred re-hold MERGES with a hold created during the await (no clobber)", async () => {
   const seen: (string | undefined)[] = [];
   let now = 0;
@@ -3205,46 +2858,35 @@ test("a deferred re-hold MERGES with a hold created during the await (no clobber
     seen.push(m);
     if (landMidAwait) { const f = landMidAwait; landMidAwait = null; await f(); }
     const deferred = deferNext; deferNext = false;
-    return !deferred;                              // first attempt defers, later ones accept
+    return !deferred;
   }, { quietMs: 100, maxHoldMs: 999999, now: () => now });
 
-  await c("s", "haiku");                           // burst so far: spawn-low
+  await c("s", "haiku");
   now = 200;
-  landMidAwait = async () => { await c("s", undefined); };   // spawn-high lands mid-dispatch
+  landMidAwait = async () => { await c("s", undefined); };
   await c.flushDue(now);
-  expect(seen).toEqual(["haiku"]);                 // first attempt carried the pre-await snapshot
-  expect(c.isHolding("s")).toBe(true);             // deferred -> re-held
+  expect(seen).toEqual(["haiku"]);
+  expect(c.isHolding("s")).toBe(true);
 
-  now = 400; await c.flushDue(now);                // quiet again, and now accepted
-  expect(seen).toEqual(["haiku", undefined]);      // merged: the spawn-high line won
-  expect(c.isHolding("s")).toBe(false);            // released on the accepted dispatch
+  now = 400; await c.flushDue(now);
+  expect(seen).toEqual(["haiku", undefined]);
+  expect(c.isHolding("s")).toBe(false);
 });
 
-// flushDue iterates a SNAPSHOT ([...holds.entries()]), not the live Map. That
-// spread used to be incidental (nothing was re-inserted mid-sweep), but the
-// re-hold above made it load-bearing: a JS Map iterator DOES visit keys added
-// during iteration, so re-holding a persistently-deferred session against a live
-// iterator spins forever inside one sweep (verified: a live iterator yields
-// a,b,a,b,... while the spread yields a,b). Raised by the glm critic as a live
-// defect; it is disproved by the existing spread, and this pins it so a future
-// refactor that drops the spread goes red instead of hanging the poller.
 test("flushDue dispatches a persistently-deferred session ONCE per sweep (snapshot, not live Map)", async () => {
   let attempts = 0;
   let now = 0;
-  const c = makeBurstCoalescer(async () => { attempts++; return false; },   // always defers
+  const c = makeBurstCoalescer(async () => { attempts++; return false; },
     { quietMs: 100, maxHoldMs: 999999, now: () => now });
   await c("a", "haiku");
   await c("b", "haiku");
   now = 200; await c.flushDue(now);
-  expect(attempts).toBe(2);              // one attempt per held session, not an unbounded re-visit
-  expect(c.holdingCount()).toBe(2);      // both re-held for the next sweep
+  expect(attempts).toBe(2);
+  expect(c.holdingCount()).toBe(2);
   now = 300; await c.flushDue(now);
-  expect(attempts).toBe(4);              // next sweep retries each exactly once again
+  expect(attempts).toBe(4);
 });
 
-// A throwing dispatch deliberately does NOT re-hold: deliverAllPending takes it,
-// as it did before. Re-holding something that throws every tick would spin on
-// the same session forever.
 test("a THROWING dispatch does not re-hold (the safety net owns it, no spin)", async () => {
   let now = 0;
   const c = makeBurstCoalescer(async () => { throw new Error("dispatch exploded"); }, { quietMs: 100, maxHoldMs: 999999, now: () => now });
@@ -3262,7 +2904,6 @@ test("deliverAllPending SKIPS a held session (else the hold is defeated same-tic
   const runs: string[] = [];
   await deliverAllPending(r, async (s) => { runs.push(s); }, new Date(), async () => ["held", "free"], (s) => s === "held");
   expect(runs).toEqual(["free"]);
-  // and with no isHeld supplied it keeps the pre-burst-coalescing behaviour
   const runs2: string[] = [];
   await deliverAllPending(r, async (s) => { runs2.push(s); }, new Date(), async () => ["held", "free"]);
   expect(runs2.sort()).toEqual(["free", "held"]);
@@ -3275,13 +2916,11 @@ test("an AUTO-OP is never buffered — it fires immediately even mid-burst", asy
   const c = makeBurstCoalescer(async (s) => { runs.push(s); }, { quietMs: 5000, maxHoldMs: 30000, now: () => now });
   const fired: string[] = [];
   const auto = { enabledOps: new Set(["arm-resume"]), authorize: () => true, fire: (_m: any, route: any) => { fired.push(route.op); } };
-  // ordinary chat first, starts a hold
   await handleInbound(r, { from: 7, chat_id: 7, text: "hello", ts: 1, forwarded: false, caption: false } as any, c, auto as any);
   expect(c.isHolding("__chat__")).toBe(true);
-  // a privileged op lands DURING the window
-  await handleInbound(r, { from: 7, chat_id: 7, text: "/arm HIMMEL-1", ts: Math.floor(Date.now() / 1000), forwarded: false, caption: false } as any, c, auto as any);
-  expect(fired).toEqual(["arm-resume"]); // fired NOW, not at flush time
-  expect(runs).toEqual([]);              // and it did not trigger the chat run
+  await handleInbound(r, { from: 7, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded: false, caption: false } as any, c, auto as any);
+  expect(fired).toEqual(["arm-resume"]);
+  expect(runs).toEqual([]);
 });
 
 test("typing fires while a burst is held, not just while a run is in flight", async () => {
@@ -3292,46 +2931,34 @@ test("typing fires while a burst is held, not just while a run is in flight", as
   const c = makeBurstCoalescer(async () => {}, { quietMs: 5000, maxHoldMs: 30000, now: () => now });
   await c("s");
   const chats: number[] = [];
-  // the composed predicate main wires: in-flight OR holding
   const isBusy = (x: string) => false || c.isHolding(x);
   await signalTyping(r, isBusy, async () => ["s"], async (chat) => { chats.push(chat); });
-  expect(chats).toEqual([42]);           // operator sees "typing…" during the hold
+  expect(chats).toEqual([42]);
 });
 
-// An EMPTY env var is ABSENCE, not a request for 0.
-// Number("") is 0, not NaN, and 0 is meaningful here (it disables coalescing),
-// so `TELEGRAM_BATCH_QUIET_MS=` (a commented-out or half-edited .env line) would
-// have silently turned coalescing OFF while looking configured.
 test("an EMPTY TELEGRAM_BATCH_QUIET_MS falls back to the default, it does not mean 0", async () => {
   const prev = process.env.TELEGRAM_BATCH_QUIET_MS;
   try {
     process.env.TELEGRAM_BATCH_QUIET_MS = "";
     const runs: string[] = [];
     let now = 0;
-    // No explicit quietMs -> the env path is exercised.
     const c = makeBurstCoalescer(async (s) => { runs.push(s); }, { now: () => now });
     await c("s");
-    expect(runs).toEqual([]);              // held, NOT dispatched immediately
-    expect(c.isHolding("s")).toBe(true);   // i.e. the default (4000) applied
+    expect(runs).toEqual([]);
+    expect(c.isHolding("s")).toBe(true);
   } finally {
     if (prev === undefined) delete process.env.TELEGRAM_BATCH_QUIET_MS;
     else process.env.TELEGRAM_BATCH_QUIET_MS = prev;
   }
 });
 
-// The timer PERIODS bypassed the hardening above.
-// `Number(process.env.X ?? d)` yields 0 for an empty value and NaN for a typo,
-// and setInterval clamps both to ~1ms, so a half-edited .env line did not fall
-// back to the default, it spun the sweep. positiveEnvMs handles ""/NaN/negative
-// but permits 0, which is fine for a quiet window and never for a period, hence
-// the floor.
 test("intervalEnvMs: an EMPTY value is absence, not a 1ms spin", () => {
   expect(intervalEnvMs("", 500)).toBe(500);
   expect(intervalEnvMs("   ", 500)).toBe(500);
 });
 
 test("intervalEnvMs: a typo (NaN) falls back instead of spinning", () => {
-  expect(intervalEnvMs("50O", 500)).toBe(500);      // letter O for zero
+  expect(intervalEnvMs("50O", 500)).toBe(500);
   expect(intervalEnvMs("abc", 500)).toBe(500);
 });
 
@@ -3340,28 +2967,17 @@ test("intervalEnvMs: a negative period falls back", () => {
   expect(intervalEnvMs("-9999", 500)).toBe(500);
 });
 
-// codex-adv round: flooring 0 to 1 (the public-CR patch's `Math.max(1, …)`)
-// keeps the worst case (a 1ms hot loop) and only respells it. Nothing reads
-// 0 as "disable the timer", so a sub-1ms period is a bad value, not intent.
 test("intervalEnvMs: an explicit 0 falls back — it is NOT floored to a 1ms spin", () => {
   expect(intervalEnvMs("0", 500)).toBe(500);
-  expect(intervalEnvMs("0.4", 500)).toBe(500);   // sub-1ms is the same hazard
+  expect(intervalEnvMs("0.4", 500)).toBe(500);
 });
 
-// Verified on bun 1.3.14: setInterval holds its delay in a
-// signed 32-bit int, so >2147483647 does NOT become a long interval, it warns
-// TimeoutOverflowWarning and is set to 1. A few extra digits in an env value
-// therefore lands on the SAME 1ms hot loop as `=0`, from the opposite end.
 test("intervalEnvMs: a period past setInterval's 32-bit ceiling falls back", () => {
-  expect(intervalEnvMs("2147483648", 500)).toBe(500);      // ceiling + 1
-  expect(intervalEnvMs("999999999999", 500)).toBe(500);    // fat-fingered digits
-  expect(intervalEnvMs("2147483647", 500)).toBe(2147483647); // the ceiling itself is fine
+  expect(intervalEnvMs("2147483648", 500)).toBe(500);
+  expect(intervalEnvMs("999999999999", 500)).toBe(500);
+  expect(intervalEnvMs("2147483647", 500)).toBe(2147483647);
 });
 
-// setInterval truncates a fractional delay (verified on bun
-// 1.3.14: 1.5 -> 1, 500.7 -> 500), so this is not a new hot-loop class, 1 is
-// permitted outright anyway. It is a contract fix: without it "0.4" fell back
-// while "1.5" was quietly accepted and rounded.
 test("intervalEnvMs: a fractional period falls back rather than being truncated", () => {
   expect(intervalEnvMs("1.5", 500)).toBe(500);
   expect(intervalEnvMs("500.7", 500)).toBe(500);
@@ -3373,31 +2989,23 @@ test("intervalEnvMs: absent uses the default, and a valid value passes through",
   expect(intervalEnvMs("1", 500)).toBe(1);
 });
 
-// Public-CR round: the burst WINDOWS were the one env class here with no
-// ceiling. A fat-fingered TELEGRAM_BATCH_MAX_HOLD_MS parks a burst for days,
-// the starvation the max-hold cap exists to prevent, arriving through the cap's
-// own setting.
 test("windowEnvMs: a window past the ceiling falls back instead of parking a burst for days", () => {
-  expect(windowEnvMs("300000000", 30000)).toBe(30000);   // the finding's example: ~3.5 days
-  expect(windowEnvMs("600001", 30000)).toBe(30000);      // ceiling + 1
-  expect(windowEnvMs("600000", 30000)).toBe(600000);     // the ceiling itself is honoured
+  expect(windowEnvMs("300000000", 30000)).toBe(30000);
+  expect(windowEnvMs("600001", 30000)).toBe(30000);
+  expect(windowEnvMs("600000", 30000)).toBe(600000);
 });
 
-// The floor differs from intervalEnvMs ON PURPOSE: 0 is a documented setting
-// here (quietMs=0 disables coalescing), not a typo. A test that only checked
-// "rejects out-of-range" would pass against a copy of intervalEnvMs, which
-// would silently remove that escape hatch.
 test("windowEnvMs: 0 is legal — it is the documented disable-coalescing hatch, not a typo", () => {
   expect(windowEnvMs("0", 4000)).toBe(0);
 });
 
 test("windowEnvMs: malformed shapes fall back, matching the sibling helpers", () => {
-  expect(windowEnvMs("", 4000)).toBe(4000);        // set-but-empty is absence
+  expect(windowEnvMs("", 4000)).toBe(4000);
   expect(windowEnvMs("   ", 4000)).toBe(4000);
-  expect(windowEnvMs("4OOO", 4000)).toBe(4000);    // letter O for zero
+  expect(windowEnvMs("4OOO", 4000)).toBe(4000);
   expect(windowEnvMs("-1", 4000)).toBe(4000);
-  expect(windowEnvMs("1e6", 4000)).toBe(4000);     // over the ceiling via exponent
-  expect(windowEnvMs("4000.5", 4000)).toBe(4000);  // fractional ms is malformed
+  expect(windowEnvMs("1e6", 4000)).toBe(4000);
+  expect(windowEnvMs("4000.5", 4000)).toBe(4000);
   expect(windowEnvMs(undefined, 4000)).toBe(4000);
 });
 
@@ -3406,27 +3014,19 @@ test("windowEnvMs: an in-range value passes through", () => {
   expect(windowEnvMs("30000", 4000)).toBe(30000);
 });
 
-// The guardrail must not pass by rejecting everything: the coalescer has to
-// actually READ the env value, and an out-of-range one has to leave the default
-// behaviour intact rather than disabling coalescing or holding forever.
 test("makeBurstCoalescer: a fat-fingered quiet-window env falls back to the 4s default", async () => {
   const prev = process.env.TELEGRAM_BATCH_QUIET_MS;
-  process.env.TELEGRAM_BATCH_QUIET_MS = "300000000";   // ~3.5 days
+  process.env.TELEGRAM_BATCH_QUIET_MS = "300000000";
   try {
     const dispatched: string[] = [];
     const now = 0;
-    // No quietMs in opts, so the env value is what this reads.
-    // maxHoldMs pinned explicitly so an ambient TELEGRAM_BATCH_MAX_HOLD_MS
-    // cannot decide this test's outcome, the assertion is
-    // about the QUIET window falling back, and a max-hold inherited from the
-    // environment could fire the flush for an unrelated reason.
     const c = makeBurstCoalescer(async (s) => { dispatched.push(s); }, { now: () => now, maxHoldMs: 600_000 });
     await c("s1");
-    expect(dispatched).toEqual([]);         // still held, coalescing is ON, not disabled
-    await c.flushDue(3999);                 // inside the 4s DEFAULT window
     expect(dispatched).toEqual([]);
-    await c.flushDue(4000);                 // the default fired...
-    expect(dispatched).toEqual(["s1"]);     // ...so the 3.5-day value never took effect
+    await c.flushDue(3999);
+    expect(dispatched).toEqual([]);
+    await c.flushDue(4000);
+    expect(dispatched).toEqual(["s1"]);
   } finally {
     if (prev === undefined) delete process.env.TELEGRAM_BATCH_QUIET_MS;
     else process.env.TELEGRAM_BATCH_QUIET_MS = prev;
@@ -3443,12 +3043,10 @@ test("one session's dispatch failure does not abort the flush of others", async 
   await c("boom");
   await c("fine");
   now = 200;
-  await c.flushDue(now);                   // must not reject
-  expect(runs).toEqual(["fine"]);          // the healthy session still went
-  expect(c.isHolding("boom")).toBe(false); // and the failed hold was released
+  await c.flushDue(now);
+  expect(runs).toEqual(["fine"]);
+  expect(c.isHolding("boom")).toBe(false);
 });
-
-// --- getUpdates outage backoff + prolonged-outage alert ---
 
 test("getUpdatesBackoffMs: 0 failures = no backoff; grows 1s -> 2s -> 4s ... capped at 30s", () => {
   expect(getUpdatesBackoffMs(0)).toBe(0);
@@ -3457,25 +3055,19 @@ test("getUpdatesBackoffMs: 0 failures = no backoff; grows 1s -> 2s -> 4s ... cap
   expect(getUpdatesBackoffMs(3)).toBe(4000);
   expect(getUpdatesBackoffMs(4)).toBe(8000);
   expect(getUpdatesBackoffMs(5)).toBe(16000);
-  expect(getUpdatesBackoffMs(6)).toBe(30000);   // 32s would-be value clamps to the cap
-  expect(getUpdatesBackoffMs(20)).toBe(30000);  // stays capped, never grows unbounded
+  expect(getUpdatesBackoffMs(6)).toBe(30000);
+  expect(getUpdatesBackoffMs(20)).toBe(30000);
 });
 
 test("shouldAlertOutage: silent before the threshold, fires once at it, then re-fires only after a full interval", () => {
   const start = 1_000_000;
-  // Before threshold, never alerts, first-alert or repeat.
   expect(shouldAlertOutage(start, start, null)).toBe(false);
   expect(shouldAlertOutage(start + OUTAGE_ALERT_AFTER_MS - 1, start, null)).toBe(false);
-  // Crosses the threshold, first alert fires.
   expect(shouldAlertOutage(start + OUTAGE_ALERT_AFTER_MS, start, null)).toBe(true);
-  // Right after a first alert, does not immediately re-fire.
   const firstAlertAt = start + OUTAGE_ALERT_AFTER_MS;
   expect(shouldAlertOutage(firstAlertAt + 1000, start, firstAlertAt)).toBe(false);
-  // A full interval after the last alert, it re-fires (still ongoing).
   expect(shouldAlertOutage(firstAlertAt + OUTAGE_ALERT_AFTER_MS, start, firstAlertAt)).toBe(true);
 });
-
-// --- loadPluginProfilesModule: mtime-keyed re-import --------
 
 test("loadPluginProfilesModule re-imports fresh after the file changes on disk, never serving a stale validator", async () => {
   const dir = mkdtempSync(join(tmpdir(), "plugin-profiles-fixture-"));
@@ -3488,16 +3080,12 @@ test("loadPluginProfilesModule re-imports fresh after the file changes on disk, 
   expect(mod1.validateRegistry({ v: 1 })).toEqual([]);
   expect(mod1.validateRegistry({ v: 2 })).toEqual(["stale-validator: expected v1"]);
 
-  // Simulate a merge that changes the module (new schema) without restarting
-  // the bridge: rewrite the file and bump its mtime forward.
   await writeFile(fixture, "export function validateRegistry(r) { return r.v === 2 ? [] : ['stale-validator: expected v2']; }\n");
   const t1 = new Date();
   await utimes(fixture, t1, t1);
 
   const mod2 = await loadPluginProfilesModule(fixture);
-  expect(mod2).not.toBe(mod1); // a genuine re-import, not the cached first copy
-  // The NEW validator accepts the NEW schema and rejects the old one, never
-  // a false "registry invalid" on the schema it was actually written for.
+  expect(mod2).not.toBe(mod1);
   expect(mod2.validateRegistry({ v: 2 })).toEqual([]);
   expect(mod2.validateRegistry({ v: 1 })).toEqual(["stale-validator: expected v2"]);
 });
@@ -3510,14 +3098,6 @@ test("loadPluginProfilesModule serves the SAME cached import when the file's mti
   expect(a).toBe(b);
 });
 
-// --- the dispatch path's profile resolution is fresh, and a ----
-// --- repeated identical dispatch failure alerts the operator once ----------
-
-// The 10-05 incident, replayed under a running poller: a merge changes BOTH
-// plugin-profiles.json (a new worker-shaped profile with gateAllow) and the
-// validator (WORKER_SESSION_PROFILES learns its name). A poller still holding the OLD
-// validator fails every dispatch with "gateAllow is restricted to worker-shaped
-// profiles"; a fresh import validates and picks up the new registry.
 test("cold runFn: a registry + validator change under a running poller still validates, with no restart", async () => {
   const fixture = mkdtempSync(join(tmpdir(), "lanes-fixture-"));
   const lanes = join(fixture, "lanes");
@@ -3529,15 +3109,15 @@ test("cold runFn: a registry + validator change under a running poller still val
   const t0 = new Date(Date.now() - 60_000);
   for (const f of ["plugin-profiles.mjs", "plugin-profiles.json"]) await utimes(join(lanes, f), t0, t0);
 
-  const r = root(); await ensureSession(r, "HIMMEL-4687");
-  await writeMeta(r, "HIMMEL-4687", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
-  const sd = sessionDir(r, "HIMMEL-4687");
+  const r = root(); await ensureSession(r, "ACME-4687");
+  await writeMeta(r, "ACME-4687", { chat_id:9, status:"idle", last_run_pid:null, last_run_at:null, task_name:null, retry_at:null });
+  const sd = sessionDir(r, "ACME-4687");
   const captured: (string | undefined)[] = [];
   const fakeRun = async (_p: string, _c: string, _pm?: any, _l?: any, _mo?: any, settings?: string) => { captured.push(settings); return { code:0, capped:false, pid:1 }; };
   const runFn = makeRunFn(r, "/repo", fakeRun, undefined, undefined, undefined, undefined, undefined, undefined, lanes);
 
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ operator:true, text:"before" }));
-  await runFn("HIMMEL-4687");
+  await runFn("ACME-4687");
   expect(JSON.parse(captured[0]!).enabledPlugins["obsidian-triage@himmel"]).toBe(true);
 
   const reg = JSON.parse(await readFile(join(lanes, "plugin-profiles.json"), "utf8"));
@@ -3549,7 +3129,7 @@ test("cold runFn: a registry + validator change under a running poller still val
   await writeFile(join(lanes, "plugin-profiles.mjs"), mjs.replace("'chief-relay']);", "'chief-relay', 'worker-x4687']);"));
 
   await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ operator:true, text:"after" }));
-  await runFn("HIMMEL-4687");
+  await runFn("ACME-4687");
   expect(captured).toHaveLength(2);
   expect(JSON.parse(captured[1]!).enabledPlugins["obsidian-triage@himmel"]).toBe(false);
 });
@@ -3565,9 +3145,9 @@ test("dispatcher: N identical dispatch failures in a row alert exactly once; a s
   expect(alerts[0][0]).toBe("group_-1");
   expect(alerts[0][1]).toContain("registry invalid");
   expect(alerts[0][2]).toBe(3);
-  fail = false; await once();           // a clean run ends the streak
+  fail = false; await once();
   fail = true; for (let i = 0; i < 3; i++) await once();
-  expect(alerts).toHaveLength(2);       // a fresh streak alerts again, once
+  expect(alerts).toHaveLength(2);
 });
 
 test("dispatcher: an alert whose delivery throws is retried on the next identical failure until delivered", async () => {
@@ -3576,7 +3156,7 @@ test("dispatcher: an alert whose delivery throws is retried on the next identica
   const d = makeDispatcher(runFn, 4, (_s, _err, n) => { attempts.push(n); if (attempts.length < 3) throw new Error("outbox write failed"); }, 3);
   const once = async () => { await d("S"); for (let i = 0; i < 10; i++) await Promise.resolve(); };
   for (let i = 0; i < 10; i++) await once();
-  expect(attempts).toEqual([3, 4, 5]);  // two failed deliveries, then one delivered, and no more
+  expect(attempts).toEqual([3, 4, 5]);
 });
 
 test("dispatcher: a DIFFERENT error restarts the count instead of alerting", async () => {
@@ -3588,8 +3168,6 @@ test("dispatcher: a DIFFERENT error restarts the count instead of alerting", asy
   expect(alerts).toHaveLength(0);
 });
 
-// The inbound cursor advances per record, only after the record is durably
-// handled (enqueued or intentionally discarded).
 const seedInbound = async (r: string, recs: ReturnType<typeof inbound>[]) => {
   for (const rec of recs) await appendLine(join(r, "inbound.jsonl"), JSON.stringify(rec));
 };
@@ -3598,14 +3176,12 @@ const ackRoot = () => mkdtempSync(join(tmpdir(), "tg-ack-"));
 test("a record interrupted before it is durable is re-delivered on the next pass", async () => {
   const r = ackRoot();
   await seedInbound(r, [inbound("one", 1), inbound("two", 2), inbound("three", 3)]);
-  // pass 1: record 2 never settles (process killed mid-triage), so the cursor never moves past it
   const seen1: string[] = [];
   let reachedTwo!: () => void;
   const atTwo = new Promise<void>((res) => { reachedTwo = res; });
   void ingestBatch(r, async (rec) => { seen1.push(rec.text); if (rec.text === "two") { reachedTwo(); await new Promise<void>(() => {}); } });
   await atTwo;
   expect(seen1).toEqual(["one", "two"]);
-  // pass 2 (restart): record 1 was acked, 2 and 3 come back
   const seen2: string[] = [];
   await ingestBatch(r, async (rec) => { seen2.push(rec.text); });
   expect(seen2).toEqual(["two", "three"]);
@@ -3643,7 +3219,7 @@ test("a replayed update_id after the inbox was consumed and truncated neither en
   await handleInbound(r, msg, async (s: string) => { ran.push(s); });
   const [session] = readdirSync(join(r, "sessions"));
   const inbox = join(r, "sessions", session, "inbox.jsonl");
-  writeFileSync(inbox, "");                       // a run consumed and truncated it
+  writeFileSync(inbox, "");
   await handleInbound(r, msg, async (s: string) => { ran.push(s); });
   expect(readFileSync(inbox, "utf8")).toBe("");
   expect(ran).toHaveLength(1);
@@ -3654,7 +3230,7 @@ test("the handled high-water mark skips any id at or below it and lets a higher 
   const ran: string[] = [];
   const run = async (s: string) => { ran.push(s); };
   await handleInbound(r, { from: 1, chat_id: 7, text: "b", update_id: 20 }, run);
-  await handleInbound(r, { from: 1, chat_id: 7, text: "a", update_id: 10 }, run);   // below the mark
+  await handleInbound(r, { from: 1, chat_id: 7, text: "a", update_id: 10 }, run);
   const [session] = readdirSync(join(r, "sessions"));
   const inbox = join(r, "sessions", session, "inbox.jsonl");
   expect(readFileSync(inbox, "utf8").trim().split("\n")).toHaveLength(1);
@@ -3672,10 +3248,10 @@ test("a corrupt or missing high-water marker fails open to the inbox check", asy
   const [session] = readdirSync(join(r, "sessions"));
   const inbox = join(r, "sessions", session, "inbox.jsonl");
   writeFileSync(join(r, "handled-update.hw"), "not-a-number");
-  await handleInbound(r, msg, run);               // still in the inbox: inbox check catches it
+  await handleInbound(r, msg, run);
   expect(readFileSync(inbox, "utf8").trim().split("\n")).toHaveLength(1);
   writeFileSync(inbox, "");
-  await handleInbound(r, { ...msg, update_id: 56, text: "next" }, run);   // fail open: enqueues, and rewrites the marker
+  await handleInbound(r, { ...msg, update_id: 56, text: "next" }, run);
   expect(readFileSync(inbox, "utf8").trim().split("\n")).toHaveLength(1);
   expect(readFileSync(join(r, "handled-update.hw"), "utf8")).toMatch(/^56 \d+$/);
 });
@@ -3684,10 +3260,10 @@ test("a failed marker write drops the stale marker so the replay still hits the 
   const r = ackRoot();
   const run = async (_s: string) => {};
   await handleInbound(r, { from: 1, chat_id: 7, text: "a", update_id: 20 }, run);
-  mkdirSync(join(r, "handled-update.hw.tmp"));    // the next atomic write cannot create its temp file
+  mkdirSync(join(r, "handled-update.hw.tmp"));
   const msg = { from: 1, chat_id: 7, text: "b", update_id: 21 };
   await handleInbound(r, msg, run);
-  await handleInbound(r, msg, run);               // replay: marker still at 20 would let it through
+  await handleInbound(r, msg, run);
   const [session] = readdirSync(join(r, "sessions"));
   expect(readFileSync(join(r, "sessions", session, "inbox.jsonl"), "utf8").trim().split("\n")).toHaveLength(2);
 });
@@ -3698,7 +3274,7 @@ test("an unmarked enqueue (crash before the marker write) is still caught by the
   await handleInbound(r, { from: 1, chat_id: 7, text: "a", update_id: 20 }, run);
   const msg = { from: 1, chat_id: 7, text: "b", update_id: 21 };
   await handleInbound(r, msg, run);
-  writeFileSync(join(r, "handled-update.hw"), "20 " + Date.now());   // the marker write for 21 never happened
+  writeFileSync(join(r, "handled-update.hw"), "20 " + Date.now());
   await handleInbound(r, msg, run);
   const [session] = readdirSync(join(r, "sessions"));
   expect(readFileSync(join(r, "sessions", session, "inbox.jsonl"), "utf8").trim().split("\n")).toHaveLength(2);
@@ -3714,8 +3290,6 @@ test("a marker older than a day is ignored so a reset Telegram update_id is not 
   expect(readFileSync(join(r, "sessions", session, "inbox.jsonl"), "utf8").trim().split("\n")).toHaveLength(2);
 });
 
-// A group member's text must reach a session without the operator marker: the
-// run prompt frames only marked lines as operator requests.
 test("inbox line carries operator:true only for the operator's own messages", async () => {
   const r = root();
   const isOperator = (from: number) => from === 5;
@@ -3726,10 +3300,6 @@ test("inbox line carries operator:true only for the operator's own messages", as
   expect(lines.find((l) => l.text === "hi from member").operator).toBeUndefined();
 });
 
-// --- chat-id redaction boundary ---
-// Poller logs get captured into vault notes, so a raw chat id (or the
-// group_<chat_id> session name) must never reach one; telegram-api.ts already
-// redacts via redactChatId.
 const RAW_GROUP = -1001234567890;
 
 test("handleBatch drop log redacts the chat id", async () => {
@@ -3760,10 +3330,6 @@ test("require-mention drop log redacts the group_<chat_id> session name", async 
   expect(line).toContain("group_***90");
 });
 
-// Structural guard: every poller log line that names a chat id or a session
-// goes through redactChatId / logRedacted. The one deliberate raw site is the
-// gated-out discovery line, whose whole point is to show the id to add to
-// access.json.
 test("poller.ts logs no raw chat id or session name", () => {
   const src = readFileSync(join(import.meta.dir, "poller.ts"), "utf8").split("\n");
   const offenders = src.map((l, i) => ({ l, n: i + 1 }))
@@ -3774,8 +3340,6 @@ test("poller.ts logs no raw chat id or session name", () => {
     .map(({ n, l }) => `${n}: ${l.trim().slice(0, 100)}`);
   expect(offenders).toEqual([]);
 });
-
-// --- a spec or plan page reaches the operator only by the chief's send-file ---
 
 const docChat = async (): Promise<string> => {
   const r = root(); await ensureSession(r, "__chat__");
@@ -3833,7 +3397,6 @@ test("a page queued by send-file is delivered; the line carries the send-file ta
   expect(texts).toEqual([]);
 });
 
-// The digest is checked by the document sender against the bytes of the descriptor it holds and uploads.
 const flushWithRealSender = async (r: string) => {
   const { makeSendDoc } = await import("./poller");
   const texts: string[] = []; const uploads: string[] = [];
@@ -3867,7 +3430,7 @@ test("a send-file line copied onto another file of its own uploads nothing", asy
   const line = JSON.parse(readFileSync(outboxOf(r), "utf8").trim());
   await appendLine(outboxOf(r), JSON.stringify({ ...line, document_path: other }));
   const { uploads } = await flushWithRealSender(r);
-  expect(uploads).toEqual(["<html>sent</html>"]);   // the first line only
+  expect(uploads).toEqual(["<html>sent</html>"]);
 });
 
 test("a tagged line naming a device or a pipe never makes the poller read it", async () => {
@@ -4376,7 +3939,7 @@ const sentTexts = () => {
   return { bodies, f };
 };
 
-test("HIMMEL-10763 a 7000-character direct reply goes out as ordered parts, none over the limit, none cut inside a word, code span or link", async () => {
+test("a 7000-character direct reply goes out as ordered parts, none over the limit, none cut inside a word, code span or link", async () => {
   const link = `https://example.com/${"a".repeat(60)}`;
   const span = "`npm run build --flag`";
   const text = `${"lorem ".repeat(495)}${link} ${"ipsum ".repeat(60)}${span} ${"dolor ".repeat(600)}`.slice(0, 7000).trimEnd();
@@ -4395,7 +3958,7 @@ test("HIMMEL-10763 a 7000-character direct reply goes out as ordered parts, none
   }
 });
 
-test("HIMMEL-10763 a short direct reply still goes out as one unmarked message", async () => {
+test("a short direct reply still goes out as one unmarked message", async () => {
   const { bodies, f } = sentTexts();
   expect(await makeMonitorSend("999:TESTTOKEN", -100123, { f, sleep: async () => {} })("hello")).toBe(true);
   expect(bodies).toEqual(["hello"]);

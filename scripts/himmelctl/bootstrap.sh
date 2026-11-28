@@ -41,11 +41,6 @@ if [ -n "$default_scope" ]; then
 fi
 handoff_cmd="node \"$bin_js\" ${handoff_args[*]}"
 
-# install_plan: the package-manager line for this platform. darwin: brew
-# (node+bun both brew-installable); everything else (linux, and any posix
-# host running this .sh): apt. bun is not an apt package, so apt installs
-# node via `nodejs npm` only (npm satisfies bin.js's hard gate) and bun stays
-# a separate, optional, post-bootstrap step (see the note echoed below).
 install_plan() {
   case "$(uname -s)" in
     Darwin) echo "brew install node bun" ;;
@@ -57,33 +52,23 @@ run_install() {
   case "$(uname -s)" in
     Darwin) brew install node bun ;;
     *)
-      # Non-Darwin assumes apt (the only posix plan this shim carries). Do NOT
-      # add distro-specific package managers (yum/dnf/pacman/zypper). Fail
-      # closed with a manual-install pointer naming the detected platform so a
-      # non-apt host never silently mis-runs `sudo apt-get`.
       if ! command -v apt-get >/dev/null 2>&1; then
         echo "bootstrap: no apt-get on this host ($(uname -s) $(uname -r)) -- install Node.js >=18 manually (see https://nodejs.org), put it on PATH, then re-run bootstrap" >&2
         return 1
       fi
-      # Refresh the package index first: a fresh host's lists are often
-      # empty/stale and the install fails outright (CodeRabbit r2, #1140).
       sudo apt-get update && sudo apt-get install -y nodejs npm
       ;;
   esac
 }
 
-# bun is optional (needed later for qmd/telegram features); apt has no bun
-# package, so it is never part of the non-Darwin plan above. Point the
-# operator at the upstream installer instead of silently dropping it.
 note_bun_optional() {
   case "$(uname -s)" in
-    Darwin) : ;; # brew installs bun above -- nothing to note
+    Darwin) : ;;
     *)      echo "bootstrap: bun not installed (optional -- needed later for qmd/telegram features; install from https://bun.sh)" ;;
   esac
 }
 
 if command -v node >/dev/null 2>&1; then
-  # node-present short-circuit: straight to the hand-off, no install step.
   echo "bootstrap: node found -- handing off to: $handoff_cmd"
   [ "$dry_run" -eq 1 ] && exit 0
   exec node "$bin_js" "${handoff_args[@]}"
@@ -105,7 +90,5 @@ if command -v node >/dev/null 2>&1; then
   exec node "$bin_js" "${handoff_args[@]}"
 fi
 
-# PATH-refresh trap (Draft-A §6): the fresh install's PATH edit is invisible
-# to this process. Print the ONE re-run line rather than chaining blindly.
 echo "bootstrap: node installed but not resolvable in this shell -- open a new terminal and re-run: bash \"$script_dir/bootstrap.sh\"$rerun_args" >&2
 exit 1

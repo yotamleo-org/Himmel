@@ -16,7 +16,6 @@ root="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/himmelctl/test/_hermetic-home.sh
 . "$root/scripts/himmelctl/test/_hermetic-home.sh"
 node_bin="${NODE:-node}"
-# HIMMELCTL_BIN lets the RED run point at a bin.js that predates the verbs.
 bin="${HIMMELCTL_BIN:-$root/scripts/himmelctl/bin.js}"
 
 PASS=0
@@ -37,9 +36,8 @@ CODE=482913
 REPLY="$NONCE
 $CODE
 "
-unset STUB_RC STUB_OUT  # the stub reads these; an operator's environment must not change a baseline case
+unset STUB_RC STUB_OUT
 
-# The stub helper: records its argv (one element per line) and its stdin, answers STUB_OUT, exits STUB_RC.
 cat > "$tmp/fake-helper" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$FAKE_LOG.argv"
@@ -51,7 +49,6 @@ chmod 0755 "$tmp/fake-helper"
 printf '{"operator_id": %s, "operator_user": "%s"}\n' "$OP" "$me" > "$tmp/config.json"
 printf '{"operator_id": %s, "operator_user": "someone-else-%s"}\n' "$OP" "$$" > "$tmp/config-other.json"
 
-# ctl <stdin-text> <config> args...: run himmelctl with the stubs; sets $out (stdout), $err (stderr), $rc.
 ctl() {
   local input="$1" cfg="$2"; shift 2
   rm -f "$tmp/log.argv" "$tmp/log.stdin"
@@ -68,7 +65,6 @@ argv_line() { tr '\n' ' ' < "$tmp/log.argv"; }
 ID1=abcdefgh
 ID2=zyxwvu23
 
-# --- approve ---
 ctl "$REPLY" "$tmp/config.json" approve "$ID1"
 assert_eq "RED 1: himmelctl approve is a command and exits 0 when the helper does" "0" "$rc"
 assert_eq "approve calls the helper with the config's operator id, via ssh and the user" \
@@ -96,7 +92,6 @@ for bad_id in "" short ABCDEFGH abcdefg1 abcdefghi; do
   if [ "$rc" = 2 ] && ! sent; then pass "an id of [$bad_id] is refused locally with rc 2"; else fail "id [$bad_id]" "rc=$rc"; fi
 done
 
-# --- who may use it ---
 ctl "$REPLY" "$tmp/config-other.json" approve "$ID1"
 if [ "$rc" = 5 ] && ! sent; then pass "RED 3: a user who is not the operator_user is refused before anything is sent"; else fail "RED 3: non-operator approve" "rc=$rc"; fi
 assert_contains "the refusal names the operator" "only the operator" "$err"
@@ -111,7 +106,6 @@ printf '{"operator_id": %s}\n' "$OP" > "$tmp/config-nouser.json"
 ctl "$REPLY" "$tmp/config-nouser.json" approve "$ID1"
 if [ "$rc" = 5 ] && ! sent; then pass "a config with no operator_user sends nothing"; else fail "no operator_user" "rc=$rc"; fi
 
-# --- deny and status ---
 ctl "$NONCE
 " "$tmp/config.json" deny "$ID1"
 assert_eq "RED 4: himmelctl deny exits 0 when the helper does" "0" "$rc"
@@ -132,14 +126,12 @@ assert_eq "approve status passes only the verb and the id" "status $ID1 " "$(arg
 ctl "" "$tmp/config.json" approve status
 assert_eq "approve status with no id is a usage error" "2" "$rc"
 
-# --- several pending ids, each its own call ---
 ctl "$REPLY" "$tmp/config.json" approve "$ID1"
 first="$(argv_line)"
 ctl "$REPLY" "$tmp/config.json" approve "$ID2"
 assert_contains "RED 6: two pending ids are answered one by one, the first" "approve $ID1 " "$first"
 assert_contains "RED 6: two pending ids are answered one by one, the second" "approve $ID2 " "$(argv_line)"
 
-# --- the helper's refusals come back as a failure ---
 ctl "$REPLY" "$tmp/config.json" approve "$ID1"
 assert_eq "a helper that succeeds gives rc 0" "0" "$rc"
 ctl_refused() { STUB_RC=5 STUB_OUT="$1" ctl "$REPLY" "$tmp/config.json" approve "$ID1"; }
@@ -157,7 +149,6 @@ ctl "$REPLY" "$tmp/config.json" approve "$ID1"
 assert_eq "a helper that cannot be run is rc 5" "5" "$rc"
 mv "$tmp/fake-helper.gone" "$tmp/fake-helper"
 
-# --- the masked prompt on a terminal ---
 cat > "$tmp/tty-drive.py" <<'PYTTY'
 import os, pty, select, sys, time
 node, bin_, nonce, code, envfile, want = sys.argv[1:7]
@@ -228,7 +219,6 @@ assert_absent "RED 9691: a malformed nonce ends the verb with rc 2 before the co
 assert_absent "RED 9691: a malformed nonce never reaches the code prompt" "Code: " "$tty_out"
 if ! sent; then pass "a malformed nonce on a terminal sends nothing"; else fail "a malformed nonce on a terminal sends nothing" "$(argv_line)"; fi
 
-# --- help ---
 ctl "" "$tmp/config.json" --help
 assert_contains "--help lists approve" "approve <id>" "$out"
 assert_contains "--help lists deny" "deny <id>" "$out"

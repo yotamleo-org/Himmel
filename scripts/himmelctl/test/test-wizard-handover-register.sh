@@ -33,8 +33,6 @@ derive_cwd="$work/suite-cwd"; mkdir -p "$derive_cwd"; cd "$derive_cwd"
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
 
-# build_fixture <dir>: a git repo standing in for HIMMELCTL_REPO_ROOT with
-# no-op adopt/setup stubs and REAL copies of the handover scripts under test.
 build_fixture() {
   local _d="$1"
   mkdir -p "$_d/scripts/handover" "$_d/scripts/lib" "$_d/scripts/machine-setup"
@@ -51,13 +49,10 @@ build_fixture() {
   chmod +x "$_d"/scripts/*.sh "$_d"/scripts/handover/*.sh
 }
 
-# write_profile <path> <state-dir> [<register-json-fragment>]
 write_profile() {
   printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"external","path":"%s"%s},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' "$2" "${3:-}" > "$1"
 }
 
-# run_wizard <case> <profile> [extra wizard args...]: sets $out, $rc; the
-# fixture is $work/<case>-fx, the registry $work/<case>-reg.json.
 run_wizard() {
   local _c="$1" _p="$2"; shift 2
   local _h="$work/$_c-home"; mkdir -p "$_h"
@@ -76,7 +71,6 @@ type build_hermetic_path >/dev/null 2>&1 || build_hermetic_path() {
   printf '%s:%s' "$_stub" "$PATH"
 }
 
-# ── A: register=yes -> registry entry + bootstrapped state ─────────────────
 build_fixture "$work/A-fx"; mkdir -p "$work/A-state"
 write_profile "$work/A.json" "$(winpath "$work/A-state")" ',"register":"yes"'
 run_wizard A "$work/A.json"
@@ -91,7 +85,6 @@ node_check=$("$node_bin" -e '
 grepq "$out" -E 'handover state registered' || fail "A: expected the one registration summary line (out: $out)"
 echo "ok: A register=yes registers through register-state.sh and bootstraps state"
 
-# ── B: no recorded answer -> never creates anything ────────────────────────
 build_fixture "$work/B-fx"; mkdir -p "$work/B-state"
 write_profile "$work/B.json" "$(winpath "$work/B-state")"
 run_wizard B "$work/B.json"
@@ -100,7 +93,6 @@ run_wizard B "$work/B.json"
 [ ! -e "$work/B-state/tester" ] || fail "B: state dir created without a recorded answer"
 echo "ok: B no recorded answer -> no registry entry, no state dir"
 
-# ── C: register=no ─────────────────────────────────────────────────────────
 build_fixture "$work/C-fx"; mkdir -p "$work/C-state"
 write_profile "$work/C.json" "$(winpath "$work/C-state")" ',"register":"no"'
 run_wizard C "$work/C.json"
@@ -108,14 +100,12 @@ run_wizard C "$work/C.json"
 [ ! -e "$work/C-reg.json" ] || fail "C: registry created for register=no"
 echo "ok: C register=no -> nothing created"
 
-# ── D: idempotent re-run ───────────────────────────────────────────────────
 run_wizard A "$work/A.json"
 [ "$rc" -eq 0 ] || fail "D: rerun rc=$rc: $out"
 n=$("$node_bin" -e 'process.stdout.write(String(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).repos).length))' "$work/A-reg.json")
 [ "$n" = "1" ] || fail "D: expected 1 registry entry after re-run, got $n"
 echo "ok: D re-run is idempotent"
 
-# ── E: --dry-run previews, writes nothing ──────────────────────────────────
 build_fixture "$work/E-fx"; mkdir -p "$work/E-state"
 write_profile "$work/E.json" "$(winpath "$work/E-state")" ',"register":"yes"'
 run_wizard E "$work/E.json" --dry-run
@@ -124,7 +114,6 @@ grepq "$out" -E 'DRY: .*register' || fail "E: expected a DRY register line (out:
 [ ! -e "$work/E-reg.json" ] || fail "E: dry-run wrote the registry"
 echo "ok: E --dry-run previews and writes nothing"
 
-# ── F: validation ──────────────────────────────────────────────────────────
 build_fixture "$work/F-fx"; mkdir -p "$work/F-state"
 write_profile "$work/F.json" "$(winpath "$work/F-state")" ',"register":"maybe"'
 run_wizard F "$work/F.json"

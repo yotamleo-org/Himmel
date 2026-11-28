@@ -133,11 +133,8 @@
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
-# the printed hint single-quotes any path outside a plain charset
-# (a checkout under a spaced directory included), so the expectation is built the
-# same way instead of assuming an unquoted path.
 nodehint() {
   case "$1" in
     *[!A-Za-z0-9_@%+=:,./-]*) printf "node '%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")" ;;
@@ -151,9 +148,6 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 node_bin=$(command -v node)
 
-# Same rationale as test-wizard-questions.sh: pin bin.js's bash spawns to the
-# PATH-honoring `bash` so any git shell-out (e.g. the lane probe's buildCtx)
-# reads the STUB git below, not the real repo.
 export HIMMELCTL_BASH=bash
 
 # shellcheck source=lib/hermetic-path.sh
@@ -164,15 +158,9 @@ work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# a non-dry-run install (caseE --from-profile) reaches
-# applyHimmelctlPathShim(), whose default binDir is the operator's REAL
-# ~/.local/bin. Isolate binDir for the WHOLE
-# suite so no case touches the real bin dir. Mirrors test-wizard-update.sh /
-# test-wizard-uninstall.sh. winpath'd so node resolves it cleanly.
 HIMMELCTL_BIN_DIR="$(winpath "$work/isolated-bin")"
 export HIMMELCTL_BIN_DIR
 
-# build_path <stub_dir> <present_tools...> -- <absent_tools...>
 build_path() {
   local _stub="$1"; shift
   local _present=() _absent=() _stage=0 _t
@@ -207,19 +195,11 @@ STUB
   chmod +x "$_d/git"
 }
 
-# make_fixture <dir> [--no-registry]: a throwaway HIMMELCTL_REPO_ROOT with a
-# no-op adopt.sh and (unless suppressed) a COPY of the real lane registry.
-# The copy matters: probeLane resolves lanes through repoRoot's
-# scripts/lanes/lanes.json, so a fixture without one exercises the
-# unreadable-registry path (case I) rather than the probe path.
 make_fixture() {
   local _d="$1" _mode="${2:-}"
   mkdir -p "$_d/scripts/lanes" "$_d/scripts/machine-setup"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$_d/scripts/adopt.sh"
   chmod +x "$_d/scripts/adopt.sh"
-  # A two-command pluginSet=full table. Only the pluginSet=full cases read it,
-  # but every fixture carries one so a `full` answer never dies on a missing
-  # file instead of exercising the path under test.
   cat > "$_d/scripts/machine-setup/full-plugin-enable.json" <<'PLUGINS'
 { "plugins": [ { "spec": "demo-plugin@demo-market", "marketplaceAdd": "demo-org/demo-market" } ] }
 PLUGINS
@@ -228,23 +208,14 @@ PLUGINS
   fi
 }
 
-# The lane CLIs this suite controls. Scrubbed from PATH by default so the
-# host's real installs can never leak into an "absent" assertion.
 LANE_TOOLS=(ollama copilot codex hermes)
 
-# plant_cli <dir> <name>: put a fake <name> on PATH in a way the CANONICAL
-# resolver recognises.
 plant_cli() {
   local _dir="$1" _name="$2"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$_dir/$_name"
   chmod +x "$_dir/$_name"
 }
 
-# run_install <stub_dir> <home_dir> <fixture_dir> [extra args...]: a dry-run
-# adopter install with every lane CLI scrubbed off PATH unless the caller
-# planted a stub in <stub_dir> first. Echoes combined output and RETURNS the
-# wizard's exit code (callers run it under `set +e` and read $?: a `rc=`
-# assignment inside would die with the command substitution's subshell).
 run_install() {
   local _stub="$1" _home="$2" _fixture="$3"; shift 3
   local _p
@@ -255,8 +226,6 @@ run_install() {
     "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1
 }
 
-# capture <stub> <home> <fixture> [args...]: run_install with the rc dance
-# done once, in the CALLER's shell: sets `out` and `rc`.
 capture() {
   set +e
   out=$(run_install "$@")
@@ -264,46 +233,14 @@ capture() {
   set -e
 }
 
-# Slice the lane-report + summary epilogue out of a captured run.
 epilogue() { printf '%s' "$1" | sed -n '/delegation lanes/,$p'; }
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. The obvious printf-into-`grep -q` is a trap under this
-# file's `set -o pipefail`: grep -q exits the instant it matches, printf then
-# takes SIGPIPE writing the remainder, and pipefail reports the PIPELINE as
-# failed, so a SUCCESSFUL match returns non-zero whenever the match lands
-# early in a large input. That is exactly what happened to caseM (matched on
-# line 2 of a 2.4 KB epilogue) and it is latent in every such assertion: the
-# outcome depends on how far down the match sits. A here-string is not a
-# pipeline, so the status is grep's own verdict and nothing else.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
-# the wizard resolves the codex install command per-platform
-# (adopter-profile.js pickByPlatform), so the suite asserts the ACTIVE
-# platform's EXACT string. The previous platform-specific literal failed on ubuntu CI and
-# passed vacuously; an any-platform alternation was rejected in CR.
-# It would keep CI green if the wizard regressed to another platform's hint.
-# (Library-level platform mapping for all three platforms is pinned by caseQ.)
-#
-# codex is the vehicle for every generic
-# probe/summary mechanism case below that used to use ollama/copilot. Those
-# two are DROPPED from V1_LANES entirely (see adopter-profile.js's own
-# comment), so a case whose whole point is exercising the SHARED probeLane/
-# buildSummary machinery (not anything ollama/copilot-specific) now selects
-# codex via --with-codex instead of relying on a non-opt-in default that no
-# longer exists.
 CODEX_INSTALL_HINT='npm install -g @openai/codex'
-# the post-install setup step (adopter-profile.js codex `setup`) is
-# install-himmel-codex.sh; caseQ pins the rendering and U1/U2/V assert it.
 CODEX_SETUP_STEP='install-himmel-codex.sh'
-# Negative asserts reject EVERY platform's hint. A foreign-platform leak
-# (winget on Linux) must fail too.
 CODEX_ANY_HINT_RE='winget install OpenAI[.]Codex|npm install -g @openai/codex'
 
-# ── Case A: lanes absent -> MISSING + manual entry with the install command ──
-# codex is opt-in in v1 (no non-opt-in lane exists any more), so
-# --with-codex selects it the same way a real adopter's --with-codex or
-# interactive 'codex' answer would.
 sA="$work/a"; mkdir -p "$sA"; hA="$work/a-home"; mkdir -p "$hA"
 fA="$work/a-fix"; make_fixture "$fA"
 capture "$sA" "$hA" "$fA" --with-codex
@@ -317,44 +254,26 @@ grepq "$ep" 'still manual' \
   || fail "caseA: summary should carry a 'still manual' section: $ep"
 grepq "$ep" 'lane codex' \
   || fail "caseA: codex should appear in the manual section: $ep"
-# The install command must be surfaced. An adopter who is told a lane is
-# missing and NOT told how to get it has been given a defect report, not a
-# next step.
 grepq "$ep" -iE 'winget install OpenAI.Codex|npm install -g @openai/codex' \
   || fail "caseA: the manual entry must carry an install command: $ep"
-# And the installer must never claim it installed a lane it only probed.
 grepq "$ep" '+ lane codex' \
   && fail "caseA: an ABSENT lane must not appear under 'installed': $ep"
 echo "ok: caseA absent lanes -> MISSING + manual entry carrying the install command"
 
-# ── Case B: lane present -> available + installed, never manual ──────────────
 sB="$work/b"; mkdir -p "$sB"; hB="$work/b-home"; mkdir -p "$hB"
 fB="$work/b-fix"; make_fixture "$fB"
-# Plant a fake `codex` the node-side which() will resolve. build_path scrubs
-# the REAL one off PATH, so this stub is the only match. The fixture carries
-# no scripts/install/manifest.json, so codex's richer readiness probe
-# (manifestItem: 'codex-cli') degrades to 'unverified' exactly like a lane
-# with no manifestItem at all (laneSetupState's ENOENT catch). caseO below
-# is the counterpart that DOES provide a manifest and pins the 'ready' branch.
 plant_cli "$sB" codex
 capture "$sB" "$hB" "$fB" --with-codex
 [ "$rc" -eq 0 ] || fail "caseB: dry-run should succeed (got rc=$rc): $out"
 ep=$(epilogue "$out")
 grepq "$ep" -E '~ +codex +binary present' \
   || fail "caseB: a planted codex should probe available: $ep"
-# a present lane is a FACT, not an action himmelctl
-# performed. It belongs in `skipped` ("already available, nothing to
-# install"), never in the installed/would-install bucket.
 grepq "$ep" -- '- lane codex — binary already present' \
   || fail "caseB: a present lane belongs under 'skipped' as already available: $ep"
 grepq "$ep" 'nothing to install' \
   || fail "caseB: a present lane should say nothing to install (idempotent): $ep"
 grepq "$ep" '+ lane codex' \
   && fail "caseB: a present lane must NOT be claimed as installed work: $ep"
-# the probe sees a BINARY, not a working lane.
-# codex still needs auth (its note says so), so that step must survive into
-# `still manual` as a verify item. Dropping it told the adopter a lane they
-# cannot yet use was ready. It must NOT be re-listed as an install, though.
 grepq "$ep" 'cannot confirm setup' \
   || fail "caseB: a present lane's unverified setup must stay visible: $ep"
 grepq "$ep" 'auth lives in ~/.codex/auth.json' \
@@ -363,7 +282,6 @@ grepq "$ep" -E "$CODEX_ANY_HINT_RE" \
   && fail "caseB: a present lane must not be sent back to the package manager: $ep"
 echo "ok: caseB present lane -> binary present + setup step retained, never re-installed"
 
-# ── Case C: opt-in gating ────────────────────────────────────────────────────
 sC="$work/c"; mkdir -p "$sC"; hC="$work/c-home"; mkdir -p "$hC"
 fC="$work/c-fix"; make_fixture "$fC"
 capture "$sC" "$hC" "$fC"
@@ -372,8 +290,6 @@ grepq "$ep" 'opt in with --with-codex' \
   || fail "caseC: a default run should show codex as opt-in: $ep"
 grepq "$ep" 'opt in with --with-hermes' \
   || fail "caseC: a default run should show hermes as opt-in: $ep"
-# no codex/hermes opt-in -> the summary discloses the resulting
-# Claude-only CR floor.
 grepq "$ep" 'cross-model CR floor — NOT satisfied' \
   || fail "caseC: a default run (no codex/hermes opt-in) should disclose the Claude-only CR floor: $ep"
 grepq "$ep" 'cross-model CR floor — satisfied' \
@@ -386,35 +302,21 @@ grepq "$ep" -E '(!!|ok) +codex' \
   || fail "caseC: --with-codex should SELECT codex (probed, not 'not selected'): $ep"
 grepq "$ep" 'opt in with --with-hermes' \
   || fail "caseC: --with-codex must not also select hermes: $ep"
-# opting in is not the same as the lane actually being
-# usable. This fixture never plants a codex binary (LANE_TOOLS is scrubbed
-# off PATH by run_install), so codex reads ABSENT even though it was opted
-# into. The floor must say NOT satisfied yet, never a bare "satisfied" off
-# the opt-in alone.
 grepq "$ep" 'cross-model CR floor — NOT satisfied yet: codex opted in but not available' \
   || fail "caseC: --with-codex with codex ABSENT should disclose 'not satisfied yet', not a bare satisfied claim: $ep"
 grepq "$ep" 'cross-model CR floor — satisfied' \
   && fail "caseC: --with-codex with codex ABSENT must not claim the floor satisfied: $ep"
 
-# The genuinely-satisfied case: codex opted in AND actually present.
 sC3="$work/c3"; mkdir -p "$sC3"; hC3="$work/c3-home"; mkdir -p "$hC3"
 plant_cli "$sC3" codex
 capture "$sC3" "$hC3" "$fC" --with-codex
 [ "$rc" -eq 0 ] || fail "caseC: --with-codex + a present codex binary should succeed (got rc=$rc): $out"
 ep=$(epilogue "$out")
-# codex opted in AND present -> the summary reflects the
-# RESULTING satisfied CR floor.
 grepq "$ep" 'cross-model CR floor — satisfied (codex opted in and present)' \
   || fail "caseC: --with-codex + a present codex binary should disclose the satisfied cross-model CR floor: $ep"
 grepq "$ep" 'cross-model CR floor — NOT satisfied' \
   && fail "caseC: --with-codex + a present codex binary must not claim the Claude-only floor still applies: $ep"
 
-# BOTH lanes opted, but only the SECOND (hermes) is
-# present. V1_LANES orders codex before hermes, so checking only the first
-# opted-in lane would report "not satisfied" even though hermes could review.
-# hermes' probe needs a real venv under HERMES_HOME (never a bare PATH hit,
-# see caseK above), so this builds that fixture directly rather than through
-# the shared capture() helper, which has no HERMES_HOME seam.
 sC4="$work/c4"; mkdir -p "$sC4"; hC4="$work/c4-home"; mkdir -p "$hC4"
 vC4="$work/c4-venv"; mkdir -p "$vC4/venv/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$vC4/venv/bin/python"; chmod +x "$vC4/venv/bin/python"
@@ -434,21 +336,6 @@ grepq "$ep" 'cross-model CR floor — NOT satisfied' \
   && fail "caseC: must not report unsatisfied when hermes (the second opted-in lane) is present: $ep"
 echo "ok: caseC opt-in lanes appear only under their own flag; CR-floor disclosure reflects the RESULTING selection (opted-in-but-absent vs opted-in-and-present vs a later opted-in lane satisfying it)"
 
-# ── Case D: flag validation ─────────────────────────────────────────────────
-# hygiene: every conflict probe below tests a parse-time refusal
-# (parseArgs, before cmdInstall ever runs adopt.sh). A refusal that fails to
-# fire must not be able to fall through into a REAL, non-dry-run install.
-# That exact fallthrough once ran the real adopt.sh against this worktree
-# and rewrote its live.claude/settings.json (RED-verification
-# incident, 2026-09-08). --dry-run is the actual load-bearing guarantee
-# (runPlan returns at its `if (args.dryRun)` branch before runSpawn(cmd):
-# bin.js ~3829-3901). Two more belts on top, since a future refactor could
-# move that guarantee: HIMMELCTL_REPO_ROOT points the plan derivation at a
-# throwaway fixture instead of this repo, and the subshell `cd`s into that
-# same fixture first. bin.js resolves project-scope settings.json via
-# process.cwd() (bin.js ~2144), NOT via HIMMELCTL_REPO_ROOT, so cwd is the
-# seam that actually mattered in the incident. Never copy the old unsandboxed
-# shape (bare HIMMELCTL_INTERACTIVE=0 + no --dry-run, no cwd/repo-root seam).
 fD_rc2="$work/d-rc2-fixture"; make_fixture "$fD_rc2"
 expect_rc2() {
   local _label="$1"; shift
@@ -469,10 +356,6 @@ expect_rc2 empty-lanes --lanes ,
 expect_rc2 profile-conflict --from-profile "$work/nope.json" --with-codex
 expect_rc2 profile-conflict-lanes --from-profile "$work/nope.json" --lanes none
 
-# --lanes accepts ONLY 'none' in v1. ollama/copilot
-# are refused the SAME way codex/hermes are (one door, not two), but with
-# DISTINCT wording naming the scripts/lanes/lanes.json opt-in env instead of a
-# --with-<id> flag that does not exist for them. 'none' itself must still work.
 for _dormant_pair in 'ollama:OLLAMA_LOCAL_LANE_OK' 'copilot:COPILOT_CLI_LANE_OK'; do
   _dl="${_dormant_pair%%:*}"; _de="${_dormant_pair##*:}"
   expect_rc2 "dormant-$_dl" --lanes "$_dl"
@@ -493,15 +376,6 @@ fDnone="$work/d-none-fix"; make_fixture "$fDnone"
 capture "$sDnone" "$hDnone" "$fDnone" --lanes none
 [ "$rc" -eq 0 ] || fail "caseD: --lanes none should be accepted (got rc=$rc): $out"
 
-# an earlier fix investigated this ordering: with a MISSING profile
-# the run must report the flag-CONFLICT (a parse-time contract), never the
-# profile-LOAD failure. It already does. The combination is rejected in
-# parseArgs, before cmdInstall ever opens the file, but only the rc was
-# pinned, so the message class could have drifted without a test noticing.
-# Both are asserted now, including the absence of any load-failure text.
-# 'none' is the only value --lanes accepts in v1 (see the dormant-refusal
-# block above), so it is the value used here to exercise the CONFLICT check
-# itself without also tripping the lane-validity refusal.
 set +e
 conflict_out=$(cd "$fD_rc2" && HIMMELCTL_INTERACTIVE=0 \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/caseD-conflict.himmelctl-cache")" \
@@ -519,11 +393,6 @@ grepq "$conflict_out" -iE 'ENOENT|no such file|not valid JSON|invalid profile' \
   && fail "caseD: the profile must not even be OPENED when the flags conflict: $conflict_out"
 echo "ok: caseD bad/opt-in/empty --lanes and --from-profile conflicts all exit 2 with the conflict message"
 
-# bare --scope loads a shipped profile the same way --from-profile
-# does (cmdInstall step 0), so it hits the identical silent-drop hazard for a
-# lane flag. RED control (pre-fix): parseArgs's refusal only checked
-# args.fromProfile !== null, so --scope + --with-codex was silently ACCEPTED
-# and the flag silently dropped (no error, lanes stayed []).
 expect_rc2 scope-conflict --scope project --with-codex
 expect_rc2 scope-conflict-lanes --scope project --lanes none
 
@@ -539,22 +408,17 @@ set -e
   || fail "caseD: --scope + --with-codex should exit 2 (got $scope_conflict_rc): $scope_conflict_out"
 grepq "$scope_conflict_out" 'cannot be combined with --scope' \
   || fail "caseD: --scope + --with-codex should report the flag CONFLICT naming --scope: $scope_conflict_out"
-# the recovery-hint line must name the flag that
-# actually conflicted, not hardcode --from-profile when --scope was it.
 grepq "$scope_conflict_out" 'drop --scope' \
   || fail "caseD: --scope conflict recovery hint should say 'drop --scope', not --from-profile: $scope_conflict_out"
 grepq "$scope_conflict_out" 'drop --from-profile' \
   && fail "caseD: --scope conflict recovery hint must not mention --from-profile, which was absent from this invocation: $scope_conflict_out"
 
-# ... and bare --scope alone (no lane flags) must still install normally,
-# proving the refusal fires only on the flag COMBINATION, not on --scope itself.
 sDscope="$work/d-scope"; mkdir -p "$sDscope"; hDscope="$work/d-scope-home"; mkdir -p "$hDscope"
 fDscope="$work/d-scope-fix"; make_fixture "$fDscope"
 capture "$sDscope" "$hDscope" "$fDscope" --scope project
 [ "$rc" -eq 0 ] || fail "caseD: --scope project alone (no lane flags) should still install (got rc=$rc): $out"
 echo "ok: caseD --scope + lane-flag conflict is refused the same way --from-profile is; bare --scope still installs"
 
-# ── Case D2: legacy empty lane placeholder requires reconfirmation ──────────
 sD2="$work/d2"; mkdir -p "$sD2"; hD2="$work/d2-home"; mkdir -p "$hD2"
 fD2="$work/d2-fix"; make_fixture "$fD2"
 profD2="$work/d2-legacy-profile.json"
@@ -585,15 +449,6 @@ grepq "$out" 'reconfirm lane selection' \
   || fail "caseD2: refusal must tell the operator how to recover: $out"
 echo "ok: caseD2 legacy lanes:[] profile fails loud and requires lane-selection reconfirmation"
 
-# ── case D3 (backward compatibility): a profile naming a lane
-# this ticket made DORMANT must still LOAD. ollama and copilot were the
-# DEFAULT selection before 2352, so every adopter who ran the wizard has them
-# in ~/.claude/himmel/install-profile.json, and the shipped operator profile
-# carried them too. Erroring would brick all of those caches on the next
-# --from-profile run. They are dropped from the effective selection with a
-# note naming the registry opt-in env instead. The NEGATIVE half matters just
-# as much: an id that was never a lane must still fail loud, so the carve-out
-# is keyed to the known dormant set and not to "anything unrecognised".
 sD3="$work/d3"; mkdir -p "$sD3"; hD3="$work/d3-home"; mkdir -p "$hD3"
 fD3="$work/d3-fix"; make_fixture "$fD3"
 pD3=$(build_path "$sD3" bash jq python3 npm -- "${LANE_TOOLS[@]}")
@@ -607,7 +462,6 @@ run_d3() {
     "$node_bin" "$wizard" install --from-profile "$(winpath "$1")" --dry-run </dev/null 2>&1
 }
 
-# D3a: the pre-2352 default selection, verbatim.
 profD3="$work/d3-dormant-profile.json"
 cat > "$profD3" <<'JSON'
 {
@@ -638,7 +492,6 @@ grepq "$out" -F 'COPILOT_CLI_LANE_OK=1' \
 grepq "$out" -E 'derived: .*adopt\.sh' \
   || fail "case D3a: the core install must still be derived — dropping a dormant lane is not a refusal: $out"
 
-# D3b (NEGATIVE control): an id that was never a lane still fails loud.
 profD3b="$work/d3-bogus-profile.json"
 cat > "$profD3b" <<'JSON'
 {
@@ -664,13 +517,6 @@ grepq "$outB" -F "dormant in v1" \
   && fail "case D3b: an unknown id must not be described as dormant: $outB"
 echo "ok: case D3 — a pre-2352 profile naming ollama/copilot still loads (dropped with a note naming its opt-in env); a genuinely unknown lane still fails loud"
 
-# D3c (public #581 CodeRabbit): a profile naming ONLY dormant lanes, with no
-# lanesMeaningful field. Filtering empties obj.lanes to [] here: the same
-# shape the D3a pre-2352 default hits, minus the lanesMeaningful:true D3a sets
-# explicitly. Regression check: the v2 lanes:[] hard-fail below the dormant
-# carve-out must not re-brick exactly the profile the carve-out exists to
-# save, just with a different error message than the pre-2352 "unknown lane"
-# one already fixed.
 profD3c="$work/d3c-all-dormant-v2.json"
 cat > "$profD3c" <<'JSON'
 {
@@ -692,8 +538,6 @@ set -e
 grepq "$outC" -F "profile names lane 'ollama', which is dormant in v1" \
   || fail "case D3c: the drop must still be announced: $outC"
 
-# D3d, the legacy (v1) twin of D3c: an adopter profile naming only dormant
-# lanes, no schemaVersion, no lanesMeaningful.
 profD3d="$work/d3d-all-dormant-legacy.json"
 cat > "$profD3d" <<'JSON'
 {
@@ -715,9 +559,6 @@ grepq "$outD" -F "profile names lane 'ollama', which is dormant in v1" \
   || fail "case D3d: the drop must still be announced: $outD"
 echo "ok: case D3c/D3d — an all-dormant lanes list (no lanesMeaningful) still loads on both v2 and legacy profiles"
 
-# ── Case E: hardening PRINTED, never EXECUTED ───────────────────────────────
-# A sentinel `powercfg` stub: if the installer ever shelled out to it, the
-# sentinel file would exist. This is the assertion the whole rescope turns on.
 sE="$work/e"; mkdir -p "$sE"; hE="$work/e-home"; mkdir -p "$hE"
 fE="$work/e-fix"; make_fixture "$fE"
 sentinel="$work/POWERCFG-WAS-EXECUTED"
@@ -754,20 +595,12 @@ grepq "$out" 'CHECKLIST ONLY' \
   || fail "caseE: alwaysOn=true must print the checklist banner: $out"
 [ -f "$sentinel" ] \
   && fail "caseE: HARDENING WAS EXECUTED — powercfg stub ran (sentinel $sentinel exists)"
-# hardeningChecklistLines filters HARDENING_CHECKLIST by platform, and no step
-# is published for linux/darwin, so the host prints the honest "no steps
-# published for <platform>" note (caseQ separately pins the emission via
-# forced-platform library renders). caseE's own job is the integration
-# invariant -- alwaysOn=true PRINTS the checklist and EXECUTES none of it.
-# The checklist honestly reports no platform-specific hardening steps
-# yet. Assert that note is present and that NO Windows-only command leaked.
 grepq "$out" 'no hardening steps are published for platform' \
   || fail "caseE: the host should get the honest 'no steps for platform' note: $out"
 grepq "$out" 'powercfg' \
   && fail "caseE: the host's checklist must not carry Windows-only powercfg commands: $out"
 echo "ok: caseE alwaysOn=true prints the checklist and executes NONE of it (platform-correct content)"
 
-# ── Case F: alwaysOn=false -> pointer only, no powercfg text ────────────────
 sF="$work/f"; mkdir -p "$sF"; hF="$work/f-home"; mkdir -p "$hF"
 fF="$work/f-fix"; make_fixture "$fF"
 capture "$sF" "$hF" "$fF"
@@ -782,17 +615,11 @@ for f in "$wizard" "$repo_root/scripts/himmelctl/lib/adopter-profile.js"; do
 done
 echo "ok: caseF alwaysOn=false -> pointer line only, no checklist"
 
-# ── Case G: --contribute gets its own report AND the ──────────
-# universal epilogue, never one instead of the other. The old role fork used
-# to print the contributor-dev report EXCLUSIVELY (no adopter lane/summary
-# section). devOverlay is an orthogonal layer now, so BOTH sections print.
 sG="$work/g"; mkdir -p "$sG"; hG="$work/g-home"; mkdir -p "$hG"
 fG="$work/g-fix"; make_fixture "$fG"
 mkdir -p "$fG/scripts/install"
 cp "$repo_root/scripts/install/manifest.json" "$fG/scripts/install/manifest.json"
 cp "$repo_root/scripts/install/deps.json" "$fG/scripts/install/deps.json"
-# The dev overlay's own primitive: contributeCheckoutOk() reads this, and deriveOverlayCommand() derives it as the
-# overlay's additional command.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fG/scripts/setup.sh"
 chmod +x "$fG/scripts/setup.sh"
 pG=$(build_path "$sG" bash jq python3 npm -- "${LANE_TOOLS[@]}")
@@ -821,7 +648,6 @@ grepq "$out" 'install summary' \
   || fail "caseG: --contribute must ALSO print the universal install summary (got: $out)"
 echo "ok: caseG --contribute -> the dev-overlay report AND the universal epilogue both print"
 
-# ── Case H: two identical runs -> byte-identical epilogue ───────────────────
 sH="$work/h"; mkdir -p "$sH"; hH="$work/h-home"; mkdir -p "$hH"
 fH="$work/h-fix"; make_fixture "$fH"
 capture "$sH" "$hH" "$fH"; out1="$out"
@@ -834,7 +660,6 @@ first:  <$ep1>
 second: <$ep2>"
 echo "ok: caseH repeated runs produce a byte-identical epilogue (idempotent)"
 
-# ── Case I: unreadable lane registry -> UNKNOWN, never a false 'available' ──
 sI="$work/i"; mkdir -p "$sI"; hI="$work/i-home"; mkdir -p "$hI"
 fI="$work/i-fix"; make_fixture "$fI" --no-registry
 capture "$sI" "$hI" "$fI" --with-codex
@@ -846,11 +671,6 @@ grepq "$ep" -E '(ok|~) +codex' \
   && fail "caseI: a missing registry must NEVER report a lane as available: $ep"
 echo "ok: caseI unreadable lane registry -> UNKNOWN, never a false available"
 
-# ── Case J: --dry-run must NEVER use the `installed` label ──────────────────
-# The regression this pins: the summary used to print
-# `installed:` under --dry-run, claiming work that had not happened. Asserted
-# twice over: on the printed text AND on the pure-data model, so the bucket
-# cannot silently go back to being one list with a cosmetic heading.
 sJ="$work/j"; mkdir -p "$sJ"; hJ="$work/j-home"; mkdir -p "$hJ"
 fJ="$work/j-fix"; make_fixture "$fJ"
 capture "$sJ" "$hJ" "$fJ"
@@ -862,9 +682,6 @@ grepq "$out" 'would install' \
 grepq "$out" 'NOTHING below was executed' \
   || fail "caseJ: --dry-run heading should say nothing was executed: $out"
 
-# The same claim on the model itself (pure data, no text scraping).
-# Single-quoted on purpose: this is JS handed to node verbatim, so the shell
-# must not touch it. The lib path arrives as argv[1], not by interpolation.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -880,8 +697,6 @@ if (dry.planned.length !== app.installed.length) { console.error("bucket content
 ' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
   || fail "caseJ: buildSummary model is not dry-run honest"
 
-# And the applied path DOES use the installed label (the fix must not have
-# simply removed it everywhere).
 sJ2="$work/j2"; mkdir -p "$sJ2"; hJ2="$work/j2-home"; mkdir -p "$hJ2"
 fJ2="$work/j2-fix"; make_fixture "$fJ2"
 profJ="$work/j-profile.json"
@@ -913,14 +728,7 @@ grepq "$out" 'would install' \
   && fail "caseJ: an APPLIED run must not print a 'would install' heading: $out"
 echo "ok: caseJ --dry-run never claims 'installed'; the applied run still does"
 
-# ── Case K: hermes uses the CANONICAL `installed` probe, not a PATH lookup ──
-# The registry's `installed` kind is resolved by
-# scripts/lanes/resolve.mjs (HERMES_PY, then venvs under HERMES_HOME /
-# LOCALAPPDATA), NOT by looking for `hermes` on PATH. Both directions of the
-# old duplicate's error are pinned here: a real install must not read missing,
-# and an unrelated `hermes` executable must not read present.
 kfix="$work/k-fix"; make_fixture "$kfix"
-# hermes_probe <label> <stub_dir> <HERMES_HOME> <HERMES_PY> -> echoes the row
 hermes_probe() {
   local _label="$1" _stub="$2" _home="$3" _py="$4"
   local _p _h="$work/$_label-home"
@@ -935,15 +743,12 @@ hermes_probe() {
   set -e
 }
 
-# K1 (the FALSE-POSITIVE guard): a `hermes` executable sits on PATH but there
-# is no hermes installation. The lane must read MISSING.
 sK1="$work/k1"; mkdir -p "$sK1"; emptyK="$work/k-empty"; mkdir -p "$emptyK"
 plant_cli "$sK1" hermes
 out=$(hermes_probe k1 "$sK1" "$(winpath "$emptyK")" "")
 grepq "$out" -E '!! +hermes +MISSING' \
   || fail "caseK1: an unrelated hermes on PATH must NOT read as installed: $(epilogue "$out")"
 
-# K2: a standard venv under HERMES_HOME, with `hermes` scrubbed off PATH.
 sK2="$work/k2"; mkdir -p "$sK2"
 vK="$work/k-venv"; mkdir -p "$vK/venv/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$vK/venv/bin/python"; chmod +x "$vK/venv/bin/python"
@@ -951,19 +756,12 @@ out=$(hermes_probe k2 "$sK2" "$(winpath "$vK")" "")
 grepq "$out" -E '~ +hermes +binary present' \
   || fail "caseK2: a venv under HERMES_HOME must read as installed: $(epilogue "$out")"
 
-# K3: an explicit HERMES_PY wins even with an empty HERMES_HOME.
 sK3="$work/k3"; mkdir -p "$sK3"
 out=$(hermes_probe k3 "$sK3" "$(winpath "$emptyK")" "$(winpath "$vK/venv/bin/python")")
 grepq "$out" -E '~ +hermes +binary present' \
   || fail "caseK3: an explicit HERMES_PY must read as installed: $(epilogue "$out")"
 echo "ok: caseK hermes honors HERMES_PY + venv layouts and rejects a bare PATH hit"
 
-# ── Case L: a legacy pluginSet=full profile must never be ─────
-# reported as an enabled/failed plugin step. That step is GONE. Before this
-# ticket, `claude` absent from PATH made every `claude plugin ...` command
-# fail and the summary reported that failure; now
-# `claude` is never invoked at all, so the run succeeds and the summary says
-# the option was retired, never "enabled" and never "FAILED".
 sL="$work/l"; mkdir -p "$sL"; hL="$work/l-home"; mkdir -p "$hL"
 fL="$work/l-fix"; make_fixture "$fL"
 profL="$work/l-profile.json"
@@ -998,9 +796,6 @@ grepq "$out" 'was retired' \
   || fail "caseL: the summary should say pluginSet=full was retired: $out"
 echo "ok: caseL a legacy pluginSet=full profile -> retired, never reported as enabled or failed"
 
-# L2: the same pluginSet=full profile under --dry-run must ALSO never claim
-# "full plugin set enabled" or preview a plugin-enable DRY line. There is
-# nothing left to plan.
 sL2="$work/l2"; mkdir -p "$sL2"; hL2="$work/l2-home"; mkdir -p "$hL2"
 pL2=$(build_path "$sL2" bash jq python3 npm -- "${LANE_TOOLS[@]}" claude)
 make_git_stub "$sL2" "https://github.com/someone/other-repo.git"
@@ -1019,12 +814,6 @@ grepq "$out" 'was retired' \
   || fail "caseL2: --dry-run should also say pluginSet=full was retired: $out"
 echo "ok: caseL2 --dry-run also reports pluginSet=full as retired, never planned or done"
 
-# ── Case M: a lane DISABLED by lanes.local.json must not read ready ─────────
-# The probe used to read base lanes.json alone,
-# so a locally-disabled lane still reported "available" while /lanes excluded
-# it. The installer's epilogue must agree with the runtime surface. The lane
-# is ALSO physically installed here, so this pins the second half too: the
-# next step is a config flip, not a reinstall.
 sM="$work/m"; mkdir -p "$sM"; hM="$work/m-home"; mkdir -p "$hM"
 fM="$work/m-fix"; make_fixture "$fM"
 cat > "$fM/scripts/lanes/lanes.local.json" <<'OVERLAY'
@@ -1040,18 +829,12 @@ grepq "$ep" -E '\-\- +codex +DISABLED' \
   || fail "caseM: an overlay-disabled lane should read DISABLED: $ep"
 grepq "$ep" 'config set lanes.codex-exec on' \
   || fail "caseM: the fix for a disabled lane is a config flip, and must be named: $ep"
-# the printed command must run from ANY cwd (the summary is printed
-# for the adopter's project, not the clone): the running bin.js, absolute, never
-# the clone-relative `node scripts/himmelctl/bin.js`.
 grepq "$ep" -F "$(nodehint "$(winpath "$wizard")") config set lanes.codex-exec on" \
   || fail "caseM: the re-enable command must name the ABSOLUTE bin.js: $ep"
 grepq "$ep" -F 'node scripts/himmelctl/bin.js' \
   && fail "caseM: no clone-relative himmelctl command may be printed: $ep"
-# It is installed, so it must NOT be reported as something to go install.
 grepq "$ep" -E "$CODEX_ANY_HINT_RE" \
   && fail "caseM: a DISABLED-but-installed lane must not be sent back to the package manager: $ep"
-# Sanity: the same fixture WITHOUT the overlay reads available, proving the
-# difference comes from the overlay and not from the stub being broken.
 fM2="$work/m2-fix"; make_fixture "$fM2"
 sM2="$work/m2"; mkdir -p "$sM2"; hM2="$work/m2-home"; mkdir -p "$hM2"
 plant_cli "$sM2" codex
@@ -1060,12 +843,6 @@ grepq "$(epilogue "$out")" -E '~ +codex +binary present' \
   || fail "caseM: without the overlay the same stub must read available: $(epilogue "$out")"
 echo "ok: caseM overlay-disabled lane reads DISABLED, not ready, and not reinstallable"
 
-# ── Case N: a PRESENT-but-INVALID overlay must fail closed ─────────────────
-# An ABSENT lanes.local.json is normal (use the
-# base registry); a present-but-corrupt one is not. The canonical resolver
-# die(2)s on exactly that file, so if `/lanes` cannot resolve at all, the
-# installer must not go on certifying lanes off the base registry. It must
-# say UNKNOWN and name the file that needs fixing.
 for _shape in truncated wrongshape; do
   sN="$work/n-$_shape"; mkdir -p "$sN"; hN="$work/n-$_shape-home"; mkdir -p "$hN"
   fN="$work/n-$_shape-fix"; make_fixture "$fN"
@@ -1073,8 +850,6 @@ for _shape in truncated wrongshape; do
     truncated)  printf '{"lanes":[{"id":"codex-exec",\n' > "$fN/scripts/lanes/lanes.local.json" ;;
     wrongshape) printf '{"lanes":{}}\n'                    > "$fN/scripts/lanes/lanes.local.json" ;;
   esac
-  # Plant the binary too: without the fail-closed the lane would read present,
-  # so this proves the overlay error wins over a real probe hit.
   plant_cli "$sN" codex
   capture "$sN" "$hN" "$fN" --with-codex
   [ "$rc" -eq 0 ] || fail "caseN/$_shape: a corrupt overlay must not crash the run (got rc=$rc): $out"
@@ -1088,18 +863,9 @@ for _shape in truncated wrongshape; do
 done
 echo "ok: caseN corrupt lanes.local.json -> UNKNOWN, file named, fails closed like the resolver"
 
-# ── Case O: a lane with a RICHER readiness probe can read genuinely ready ───
-# the other half of caseB: codex carries a
-# manifest probe (cmd:codex_provisioned) that checks provisioning, not just
-# the binary. When it reports ready, no verify item is emitted. Otherwise
-# "setup unverified" would be noise rather than information. Driven off a
-# fixture manifest so the assertion does not depend on this machine's codex.
 sO="$work/o"; mkdir -p "$sO"; hO="$work/o-home"; mkdir -p "$hO"
 fO="$work/o-fix"; make_fixture "$fO"
 mkdir -p "$fO/scripts/install"
-# A `dep`-probe manifest item stands in for the real provisioning probe: it is
-# satisfied by the planted binary, so this case pins the READY branch (no
-# verify item) without needing a provisioned codex on the test machine.
 cat > "$fO/scripts/install/manifest.json" <<'MANIFEST'
 { "schemaVersion": 2, "harness": {}, "items": [
   { "id": "codex-cli", "kind": "dep", "scopes": ["user"], "profiles": ["core","all"],
@@ -1115,23 +881,9 @@ grepq "$ep" 'cannot confirm setup' \
   && fail "caseO: a verified-ready lane must not also claim unverified setup: $ep"
 echo "ok: caseO richer readiness probe -> 'ready', no redundant verify item"
 
-# ── Case P: an `always` overlay must not conjure a missing binary ──────────
-# a REGRESSION the round-2 overlay merge
-# introduced, and the exact probe.kind=always trap this module was built to
-# avoid, re-entering through the overlay. `himmelctl config set lanes.<id> on`
-# writes probe.kind=always; evaluating that first and returning on any truthy
-# result made a machine with NO binary report "binary present" and silently
-# drop its install command. An override expresses intent; it cannot conjure an
-# executable. The full 2x2 (physical x enabled) is pinned here.
 pM_fix() { make_fixture "$1"; printf '%s\n' "$2" > "$1/scripts/lanes/lanes.local.json"; }
-# codex is the vehicle (see the CODEX_INSTALL_HINT comment above).
-# ollama-local is dormant-in-v1, so its registry row can no longer be
-# reached through the wizard's own opt-in path at all; codex exercises the
-# identical mergeLocalOverlay/probeLane machinery this case is pinning.
 ALWAYS_OVERLAY='{ "lanes": [ { "id": "codex-exec", "probe": { "kind": "always" } } ] }'
 
-# P1 (forced ON, nothing installed): must NOT read present, and must KEEP the
-# install command. This is the reproduction from the review.
 sP1="$work/p1"; mkdir -p "$sP1"; hP1="$work/p1-home"; mkdir -p "$hP1"
 fP1="$work/p1-fix"; pM_fix "$fP1" "$ALWAYS_OVERLAY"
 capture "$sP1" "$hP1" "$fP1" --with-codex
@@ -1143,14 +895,11 @@ grepq "$ep" -E 'XX +codex +MISCONFIGURED' \
   || fail "caseP1: forced-on-but-absent should read MISCONFIGURED: $ep"
 grepq "$ep" -F "$CODEX_INSTALL_HINT" \
   || fail "caseP1: the install command must survive a bogus override: $ep"
-# the clear-the-override command must also be absolute.
 grepq "$ep" -F "$(nodehint "$(winpath "$wizard")") config set lanes.codex-exec off" \
   || fail "caseP1: the clear-override command must name the ABSOLUTE bin.js: $ep"
 grepq "$ep" -F 'node scripts/himmelctl/bin.js' \
   && fail "caseP1: no clone-relative himmelctl command may be printed: $ep"
 
-# P2 (forced ON with the binary actually there): still present, and the detail
-# must name the REAL reason, not the override ("registry probe kind=always").
 sP2="$work/p2"; mkdir -p "$sP2"; hP2="$work/p2-home"; mkdir -p "$hP2"
 fP2="$work/p2-fix"; pM_fix "$fP2" "$ALWAYS_OVERLAY"
 plant_cli "$sP2" codex
@@ -1164,14 +913,6 @@ grepq "$ep" 'kind=always' \
   && fail "caseP2: the override must never be the stated reason a lane is present: $ep"
 echo "ok: caseP always-overlay cannot fake a binary; real presence still reported honestly"
 
-# ── Case Q: guidance must be platform-correct, not just install commands ───
-# The install hints were platform-aware while the
-# SETUP notes were bare strings, so a Linux adopter got a working install
-# command followed by a Windows-only runbook, able to
-# install the binary, unable to finish. Renders the whole guidance surface
-# (lane rows + summary + hardening) under forced linux/darwin and asserts no
-# Windows leakage. Driven through the library so no production
-# platform-override seam has to exist just for a test.
 fQ="$work/q-fix"; make_fixture "$fQ"
 # shellcheck disable=SC2016
 "$node_bin" -e '
@@ -1202,13 +943,6 @@ for (const plat of ["linux", "darwin"]) {
   || fail "caseQ: lane guidance is not platform-correct"
 echo "ok: caseQ POSIX platforms get POSIX guidance and no Windows-only text"
 
-# ── Case R: vault=default-template onto an OCCUPIED destination ────────────
-# adopt.sh's do_luna skips the template copy
-# whenever the destination EXISTS and continues with rc 0, so pointing
-# default-template at an occupied unrelated directory quietly promoted that
-# directory to "your vault" while the summary claimed it had been scaffolded.
-# Unstamped -> refuse before any shell-out; stamped -> proceed but never claim
-# scaffolding happened.
 rVault_profile() {
   printf '{\n  "role": "adopter",\n  "tier": "standard",\n  "scope": "project",\n  "vault": { "mode": "default-template", "path": "%s" },\n  "handover": { "mode": "inline", "path": "" },\n  "pluginSet": "lean",\n  "lanes": [],\n  "lanesMeaningful": true,\n  "alwaysOn": false\n}\n' "$1"
 }
@@ -1216,8 +950,6 @@ sR="$work/r"; mkdir -p "$sR"; hR="$work/r-home"; mkdir -p "$hR"
 fR="$work/r-fix"; make_fixture "$fR"
 pR=$(build_path "$sR" bash jq python3 npm -- "${LANE_TOOLS[@]}")
 make_git_stub "$sR" "https://github.com/someone/other-repo.git"
-# A sentinel adopt.sh: if the refusal leaks through to the shell-out, this
-# fires and the assertion below catches it.
 adopt_ran="$work/R-ADOPT-RAN"
 cat > "$fR/scripts/adopt.sh" <<STUB
 #!/usr/bin/env bash
@@ -1227,7 +959,6 @@ exit 0
 STUB
 chmod +x "$fR/scripts/adopt.sh"
 
-# R1 (occupied and UNSTAMPED): refuse, nonzero, and adopt.sh must NOT run.
 occR="$work/r-occupied"; mkdir -p "$occR"; printf 'unrelated\n' > "$occR/README.md"
 profR="$work/r-profile.json"; rVault_profile "$(winpath "$occR")" > "$profR"
 set +e
@@ -1246,7 +977,6 @@ grepq "$out" 'no luna-second-brain stamp' \
 grepq "$out" 'scaffolded' \
   && fail "caseR1: a refused run must never claim scaffolding: $out"
 
-# R2 (occupied but STAMPED): proceed, and report reuse rather than scaffolding.
 printf '{ "template": "luna-second-brain" }\n' > "$occR/.vault-template.json"
 set +e
 out=$(PATH="$pR" HOME="$hR" USERPROFILE="$(winpath "$hR")" HIMMELCTL_CACHE_DIR="$(winpath "$hR.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hR.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
@@ -1260,11 +990,6 @@ grepq "$out" 'scaffolded' \
   && fail "caseR2: nothing was copied, so nothing may claim it was scaffolded: $out"
 grepq "$out" 'no scaffolding ran' \
   || fail "caseR2: the summary should say the existing vault was reused: $out"
-# R3: the PREVIEW must agree with the applied run. an earlier fix
-# asked whether a dry-run could still claim "would scaffold" for a stamped
-# destination adopt.sh would actually reuse; it cannot (the occupied-vault
-# evaluation sits ahead of every epilogue call on the default-template path),
-# but only the applied path was pinned. Both previews are asserted here.
 rm -f "$adopt_ran"
 for _mode in flag interactive; do
   set +e
@@ -1287,8 +1012,6 @@ for _mode in flag interactive; do
     && fail "caseR3/$_mode: a preview must not claim a scaffold adopt.sh would skip: $out"
   grepq "$out" 'no scaffolding ran' \
     || fail "caseR3/$_mode: the preview should say the stamped vault is reused: $out"
-  # --dry-run now shells out to adopt.sh itself (with --dry-run
-  # appended) so the preview reflects adopt.sh's own per-file plan.
   [ -f "$adopt_ran" ] \
     || fail "caseR3/$_mode: --dry-run should invoke adopt.sh --dry-run: $out"
   grepq "$(cat "$adopt_ran.argv")" -- '--dry-run' \
@@ -1297,10 +1020,6 @@ for _mode in flag interactive; do
 done
 echo "ok: caseR occupied vault destination -> unstamped refused, stamped reused (applied AND both previews)"
 
-# ── Case S: the planned bucket is conditional-tense throughout ──────────────
-# the plugin row said "would be enabled" while the
-# vault/handover rows stayed past-tense, so one preview mixed both and half of
-# it read like completed work.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -1322,23 +1041,12 @@ if (/would/.test(done)) { console.error("applied bucket leaked conditional tense
   || fail "caseS: summary tense is not consistent with the bucket"
 echo "ok: caseS planned bucket is conditional throughout; applied bucket is not"
 
-# ── Case T: a degenerate overlay probe must fail closed, like the resolver ──
-# evalProbe returns FALSE for a null/non-object/
-# empty-kind/unknown-kind probe, so such an overlay entry EXCLUDES the lane
-# from /lanes. This used to fall back to the base probe (or to enabled=true)
-# and report the lane present with nothing to do. Each shape is asserted
-# against resolveLanes itself, so the two can never drift apart again.
 for _probe in 'null' '{}' '{"kind":""}' '{"kind":"future-thing"}'; do
   sT="$work/t-$(printf '%s' "$_probe" | tr -cd '[:lower:]')"; mkdir -p "$sT"
   hT="$sT-home"; mkdir -p "$hT"
   fT="$sT-fix"; make_fixture "$fT"
-  # codex is the vehicle (see the CODEX_INSTALL_HINT comment
-  # above). This loop drives the wizard's own epilogue, and ollama-local is
-  # dormant-in-v1 there, so codex-exec exercises the identical overlay path.
   printf '{ "lanes": [ { "id": "codex-exec", "probe": %s } ] }\n' "$_probe" \
     > "$fT/scripts/lanes/lanes.local.json"
-  # Plant the binary: physical presence is real, so only the overlay handling
-  # can be what keeps the lane from reading present.
   plant_cli "$sT" codex
   capture "$sT" "$hT" "$fT" --with-codex
   [ "$rc" -eq 0 ] || fail "caseT[$_probe]: run should succeed (got rc=$rc): $out"
@@ -1349,7 +1057,6 @@ for _probe in 'null' '{}' '{"kind":""}' '{"kind":"future-thing"}'; do
     || fail "caseT[$_probe]: the reason should name the overlay: $ep"
 done
 
-# ...and the consistency claim itself, checked against the real resolver.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 (async () => {
@@ -1374,20 +1081,6 @@ done
   || fail "caseT: resolveLanes no longer excludes degenerate-probe lanes — the premise moved"
 echo "ok: caseT degenerate overlay probes fail closed, consistent with resolveLanes"
 
-# ── Case U: overlay remediation must not drop the setup note ────────────────
-# an earlier fix guaranteed a lane's platform-specific
-# setup step survives into `still manual`; the disabled/misconfigured branches
-# were dropping it, so a disabled lane showed only the re-enable command and a
-# forced-on absent lane only install+override repair.
-# codex is the vehicle for BOTH halves (see the
-# CODEX_INSTALL_HINT comment above). hermes's probe is kind=installed, which
-# the shared capture()/run_install() helper has no seam for (see caseK's own
-# comment: it needs HERMES_HOME/HERMES_PY threaded through a dedicated
-# function), so it cannot be forced ABSENT hermetically through capture() the
-# way U2 needs. codex's path-probe is fully controlled by the scrubbed PATH
-# capture() already builds, so it stays the reliable vehicle for both halves.
-# U1: DISABLED codex keeps its post-install auth-setup step, AFTER the
-# re-enable.
 sU1="$work/u1"; mkdir -p "$sU1"; hU1="$work/u1-home"; mkdir -p "$hU1"
 fU1="$work/u1-fix"; make_fixture "$fU1"
 printf '{ "lanes": [ { "id": "codex-exec", "probe": { "kind": "never" } } ] }\n' \
@@ -1399,13 +1092,11 @@ grepq "$ep" 'config set lanes.codex-exec on' \
   || fail "caseU1: the re-enable command must still be present: $ep"
 grepq "$ep" -F "$CODEX_SETUP_STEP" \
   || fail "caseU1: a DISABLED lane must keep its setup step: $ep"
-# Ordering: remediation before the setup step it unblocks.
 remediation_line=$(printf '%s' "$ep" | grep -n 'config set lanes.codex-exec on' | head -1 | cut -d: -f1)
 setup_line=$(printf '%s' "$ep" | grep -nF "$CODEX_SETUP_STEP" | tail -1 | cut -d: -f1)
 [ "$remediation_line" -lt "$setup_line" ] \
   || fail "caseU1: remediation should come BEFORE the setup step: $ep"
 
-# U2: forced-on-but-ABSENT codex keeps its auth-setup step.
 sU2="$work/u2"; mkdir -p "$sU2"; hU2="$work/u2-home"; mkdir -p "$hU2"
 fU2="$work/u2-fix"; make_fixture "$fU2"
 printf '{ "lanes": [ { "id": "codex-exec", "probe": { "kind": "always" } } ] }\n' \
@@ -1420,19 +1111,10 @@ grepq "$ep" -F "$CODEX_SETUP_STEP" \
   || fail "caseU2: a MISCONFIGURED lane must keep its setup step: $ep"
 echo "ok: caseU overlay remediation preserves the setup note, ordered after the fix"
 
-# ── Case V: ABSENT *and* overlay-disabled, the last cell of the matrix ────
-# Installing the CLI does NOT make the lane usable
-# while lanes.local.json still turns it off: /lanes keeps excluding it, so an
-# adopter who followed the one instruction we gave got nothing. Both steps
-# must be listed, install first, then the re-enable, then the setup step.
-# codex is the vehicle (see the CODEX_INSTALL_HINT comment
-# above); the previous absent+disabled cell is the same probeLane branch
-# whichever v1 lane exercises it.
 sV="$work/v"; mkdir -p "$sV"; hV="$work/v-home"; mkdir -p "$hV"
 fV="$work/v-fix"; make_fixture "$fV"
 printf '{ "lanes": [ { "id": "codex-exec", "probe": { "kind": "never" } } ] }\n' \
   > "$fV/scripts/lanes/lanes.local.json"
-# NOTE: no plant_cli here. The lane is absent AND disabled, the whole point.
 capture "$sV" "$hV" "$fV" --with-codex
 [ "$rc" -eq 0 ] || fail "caseV: dry-run should succeed (got rc=$rc): $out"
 ep=$(epilogue "$out")
@@ -1448,7 +1130,6 @@ grepq "$ep" -F "$CODEX_SETUP_STEP" \
   || fail "caseV: the setup step must survive here too: $ep"
 grepq "$ep" 'DISABLED by scripts/lanes/lanes.local.json' \
   || fail "caseV: the row should say the overlay also blocks it: $ep"
-# Ordering: install, then re-enable, then setup.
 i_install=$(printf '%s' "$ep" | grep -nF "$CODEX_INSTALL_HINT" | head -1 | cut -d: -f1)
 i_enable=$(printf '%s' "$ep" | grep -n 'config set lanes.codex-exec on' | head -1 | cut -d: -f1)
 i_setup=$(printf '%s' "$ep" | grep -nF "$CODEX_SETUP_STEP" | head -1 | cut -d: -f1)
@@ -1456,10 +1137,6 @@ i_setup=$(printf '%s' "$ep" | grep -nF "$CODEX_SETUP_STEP" | head -1 | cut -d: -
   || fail "caseV: steps must read install -> re-enable -> setup (got $i_install/$i_enable/$i_setup): $ep"
 echo "ok: caseV absent+disabled lists install, overlay re-enable, and setup in order"
 
-# ── Case W: EVALUABLE_PROBE_KINDS must not drift from probe.mjs ────────────
-# The constant hand-tracks evalProbe's switch and
-# probe.mjs exports no equivalent set, so a kind added there would silently
-# start reporting UNKNOWN here. Compare the two directly.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const fs = require("fs");
@@ -1483,13 +1160,6 @@ if (fromSource.join(",") !== declared.join(",")) {
   || fail "caseW: EVALUABLE_PROBE_KINDS no longer matches probe.mjs"
 echo "ok: caseW EVALUABLE_PROBE_KINDS matches evalProbe's decidable kinds"
 
-# ── Case X: the vault gate is re-checked immediately BEFORE the spawn ──────
-# The first gate runs before the plan print,
-# the confirm and the handover write, so the destination can appear in the
-# meantime. Exercised deterministically rather than by racing: point
-# handover.mode=external at the SAME path as the vault, so applyHandoverStep
-# mkdir's it in the real mid-window (between the two checks), exactly the
-# class of change the re-check exists to catch.
 sX="$work/x"; mkdir -p "$sX"; hX="$work/x-home"; mkdir -p "$hX"
 fX="$work/x-fix"; make_fixture "$fX"
 adopt_ran_x="$work/X-ADOPT-RAN"
@@ -1499,11 +1169,10 @@ printf 'ran\n' > "$adopt_ran_x"
 exit 0
 STUB
 chmod +x "$fX/scripts/adopt.sh"
-# set-handover-dir.sh must exist for applyHandoverStep to succeed.
 mkdir -p "$fX/scripts/handover"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fX/scripts/handover/set-handover-dir.sh"
 chmod +x "$fX/scripts/handover/set-handover-dir.sh"
-raceX="$work/x-vault-appears"          # deliberately does NOT exist yet
+raceX="$work/x-vault-appears"
 profX="$work/x-profile.json"
 printf '{\n  "role": "adopter",\n  "tier": "standard",\n  "scope": "project",\n  "vault": { "mode": "default-template", "path": "%s" },\n  "handover": { "mode": "external", "path": "%s" },\n  "pluginSet": "lean",\n  "lanes": [],\n  "lanesMeaningful": true,\n  "alwaysOn": false\n}\n' \
   "$(winpath "$raceX")" "$(winpath "$raceX")" > "$profX"
@@ -1525,16 +1194,8 @@ grepq "$out" 'scaffolded' \
   && fail "caseX: a refused run must never claim scaffolding: $out"
 echo "ok: caseX the occupied-vault gate is re-evaluated immediately before the spawn"
 
-# ── Case Y: LANES_REGISTRY replaces the registry AND skips the overlay ──────
-# resolve.mjs treats LANES_REGISTRY as a
-# wholesale replacement and does NOT layer lanes.local.json on top of it, so
-# reading checkout-default + overlay under the override made this report a
-# different lane set than /lanes resolved.
-# codex is the vehicle (see the CODEX_INSTALL_HINT comment
-# above). This case drives the wizard's own epilogue.
 sY="$work/y"; mkdir -p "$sY"; hY="$work/y-home"; mkdir -p "$hY"
 fY="$work/y-fix"; make_fixture "$fY"
-# An overlay that would DISABLE codex if it were consulted.
 printf '{ "lanes": [ { "id": "codex-exec", "probe": { "kind": "never" } } ] }\n' \
   > "$fY/scripts/lanes/lanes.local.json"
 altY="$work/y-registry.json"
@@ -1554,7 +1215,6 @@ grepq "$ep" -E '~ +codex +binary present' \
   || fail "caseY: under LANES_REGISTRY the overlay must be IGNORED: $ep"
 grepq "$ep" 'DISABLED' \
   && fail "caseY: the skipped overlay must not still disable the lane: $ep"
-# Control: the SAME fixture WITHOUT the override does honour the overlay.
 set +e
 out=$(PATH="$pY" HOME="$hY" USERPROFILE="$(winpath "$hY")" HIMMELCTL_CACHE_DIR="$(winpath "$hY.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hY.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
       HIMMELCTL_REPO_ROOT="$(winpath "$fY")" \
@@ -1564,14 +1224,6 @@ grepq "$(epilogue "$out")" 'DISABLED' \
   || fail "caseY: without the override the overlay must still apply: $(epilogue "$out")"
 echo "ok: caseY LANES_REGISTRY replaces the registry and skips the overlay, like the resolver"
 
-# ── Case Z: applied selections constrain only the wizard-owned lane subset ──
-# Every optional probe the fixture can satisfy is made true below. That makes
-# suppression observable while also proving registry lanes outside the persisted
-# wizard scope remain on their base probes.
-# PROFILE_LANE_REGISTRY_IDS (the wizard-owned scope the real
-# code persists) is now V1_LANES.map(registryId) = just codex-exec and
-# hermes-oneshot. ollama-local/copilot-cli dropped out of V1_LANES entirely,
-# so they are no longer part of the persisted scope either.
 profile_scope='codex-exec,hermes-oneshot'
 for _combo in none codex hermes both; do
   sZ="$work/z-$_combo"; mkdir -p "$sZ"; hZ="$work/z-$_combo-home"; mkdir -p "$hZ"
@@ -1648,7 +1300,6 @@ for _combo in none codex hermes both; do
 done
 echo "ok: caseZ applied profiles constrain only the wizard-owned subset; all other registry lanes stay on base probes"
 
-# ── Case AA: LANES_REGISTRY makes overlay persistence fail loudly ───────────
 sAA="$work/aa"; mkdir -p "$sAA"; hAA="$work/aa-home"; mkdir -p "$hAA"
 fAA="$work/aa-fix"; make_fixture "$fAA"
 mutationAA="$work/aa-core-install-ran"
@@ -1696,10 +1347,6 @@ grepq "$out" 'lane profile preflight failed' \
   && fail "caseAA: refusal should happen before writing an overlay the resolver ignores"
 echo "ok: caseAA LANES_REGISTRY aborts in preflight before the core installer or overlay write"
 
-# ── Case AB: an unwritable in-tree overlay dir (e.g. a
-# packaged, root-owned install prefix) falls back to the himmelctl cache dir
-# instead of aborting; the rest of the install (handover, wire, upgrade) still
-# runs, since preflight no longer treats this as fatal.
 sAB="$work/ab"; mkdir -p "$sAB"; hAB="$work/ab-home"; mkdir -p "$hAB"
 fAB="$work/ab-fix"; make_fixture "$fAB"
 mkdir -p "$fAB/scripts/handover"
@@ -1744,9 +1391,6 @@ grepq "$out" 'lane profile: allowlisted' \
   && fail "caseAB: overlay must NOT be written into the unwritable in-tree lanes dir"
 echo "ok: caseAB unwritable in-tree lane overlay dir falls back to the himmelctl cache dir instead of aborting"
 
-# ── Case AB2: the lane allowlist write is TRANSACTIONAL with the core install ──
-# The overlay is staged BEFORE adopt.sh mutates anything; a write failure aborts
-# with nothing installed, and a failed install restores the prior overlay bytes.
 failRenameAB2="$work/ab2-fail-overlay-rename.js"
 cat > "$failRenameAB2" <<'JS'
 const fs = require('fs');
@@ -1762,7 +1406,7 @@ fs.renameSync = function (from, to) {
 };
 require('module').syncBuiltinESMExports();
 JS
-ab2_run() { # name, prior-overlay(yes|no), adopt-rc, fail-rename(0|1)
+ab2_run() {
   local n="$1" prior="$2" arc="$3" frn="$4"
   local s="$work/ab2-$n" h="$work/ab2-$n-home" f="$work/ab2-$n-fix"
   mkdir -p "$s" "$h"; make_fixture "$f"
@@ -1784,39 +1428,28 @@ ab2_run() { # name, prior-overlay(yes|no), adopt-rc, fail-rename(0|1)
         "$node_bin" "$wizard" install --from-profile "$(winpath "$prof")" </dev/null 2>&1); ab2_rc=$?
   set -e
 }
-# AB2a: overlay write fails (after preflight passed) with a PRIOR allowlist ->
-# nothing installed, prior bytes intact.
 ab2_run a yes 0 1
 [ "$ab2_rc" -ne 0 ] || fail "caseAB2a: a failed overlay write must exit nonzero: $ab2_out"
 [ -f "$ab2_marker" ] && fail "caseAB2a: overlay write failure must abort BEFORE adopt.sh mutates the machine"
 cmp -s "$ab2_overlay" "$ab2_prior_file" || fail "caseAB2a: prior overlay bytes must be intact"
-# AB2b: same with NO prior overlay -> nothing installed, no overlay left behind.
 ab2_run b no 0 1
 [ "$ab2_rc" -ne 0 ] || fail "caseAB2b: a failed overlay write must exit nonzero: $ab2_out"
 [ -f "$ab2_marker" ] && fail "caseAB2b: overlay write failure must abort BEFORE adopt.sh mutates the machine"
 [ -e "$ab2_overlay" ] && fail "caseAB2b: no overlay may be left behind by a failed write"
-# AB2c: the write succeeds, the core install then fails -> prior bytes restored.
 ab2_run c yes 3 0
 [ "$ab2_rc" -ne 0 ] || fail "caseAB2c: a failed core install must exit nonzero: $ab2_out"
 [ -f "$ab2_marker" ] || fail "caseAB2c: adopt.sh must have run, else the restore is untested: $ab2_out"
 cmp -s "$ab2_overlay" "$ab2_prior_file" || fail "caseAB2c: failed install must restore the prior overlay bytes"
-# AB2d: same with NO prior overlay -> the staged overlay is removed.
 ab2_run d no 3 0
 [ "$ab2_rc" -ne 0 ] || fail "caseAB2d: a failed core install must exit nonzero: $ab2_out"
 [ -f "$ab2_marker" ] || fail "caseAB2d: adopt.sh must have run, else the removal is untested: $ab2_out"
 [ -e "$ab2_overlay" ] && fail "caseAB2d: failed install must remove the overlay it staged"
-# AB2e: control. Success path still persists the allowlist.
 ab2_run e no 0 0
 [ "$ab2_rc" -eq 0 ] || fail "caseAB2e: successful install should exit 0 (rc=$ab2_rc): $ab2_out"
 grepq "$ab2_out" 'lane profile: allowlisted codex-exec' || fail "caseAB2e: success must report the allowlist: $ab2_out"
 grep -q '"codex-exec"' "$ab2_overlay" || fail "caseAB2e: allowlist must be persisted on success"
 echo "ok: caseAB2 lane allowlist is staged before the core install and restored if the install fails"
 
-# ── Case AB3: an INTERRUPTED or THROWING install restores the prior allowlist ──
-# The staged allowlist is a trust path: a Ctrl-C/kill/throw between the staged
-# write and the end of the install must put the prior bytes back, not keep the
-# wider staged ones. Signal rows deliver the signal to the himmelctl pid while a
-# stub adopt.sh sleeps (and to the stub, as a terminal's group delivery would).
 ab3Preload="$work/ab3-preload.js"
 cat > "$ab3Preload" <<'JS'
 const fs = require('fs');
@@ -1842,7 +1475,7 @@ if (process.env.AB3_SIGNAL_AFTER_STAGE === '1') {
 }
 process.on('exit', () => { if (process.env.AB3_COUNTS_FILE) fs.writeFileSync(process.env.AB3_COUNTS_FILE + '.exit', counts()); });
 JS
-ab3_run() { # name, prior(yes|no), mode(signal:<SIG>|throw|ok|killed)
+ab3_run() {
   local n="$1" prior="$2" mode="$3"
   local s="$work/ab3-$n" h="$work/ab3-$n-home" f="$work/ab3-$n-fix"
   mkdir -p "$s" "$h"; make_fixture "$f"
@@ -1864,7 +1497,6 @@ ab3_run() { # name, prior(yes|no), mode(signal:<SIG>|throw|ok|killed)
   printf '{\n  "role": "adopter",\n  "tier": "standard",\n  "scope": "project",\n  "vault": { "mode": "none", "path": "" },\n  "handover": { "mode": "inline", "path": "" },\n  "pluginSet": "lean",\n  "lanes": ["codex"],\n  "lanesMeaningful": true,\n  "alwaysOn": false\n}\n' > "$prof"
   case "$mode" in
     step:*|sigparentwire)
-      # wire / apply / dev-overlay run AFTER adopt.sh succeeds; the named one fails.
       local vault="$work/ab3-$n-vault" st="${mode#step:}"
       ab3_wire_marker="$work/ab3-$n-wire-ran"; rm -f "$ab3_wire_marker"
       mkdir -p "$vault" "$f/scripts/lib"
@@ -1882,7 +1514,7 @@ ab3_run() { # name, prior(yes|no), mode(signal:<SIG>|throw|ok|killed)
   [ "$mode" = stagesig ] && stagesig=1
   local pid=""
   set +e
-  set -m  # job control: a background job keeps the default SIGINT disposition instead of inheriting SIG_IGN
+  set -m
   PATH="$p" HOME="$h" USERPROFILE="$(winpath "$h")" HIMMELCTL_CACHE_DIR="$(winpath "$h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
     HIMMELCTL_REPO_ROOT="$(winpath "$f")" AB3_COUNTS_FILE="$ab3_counts" AB3_THROW_STEP="$throw" AB3_SIGNAL_AFTER_STAGE="$stagesig" \
     NODE_OPTIONS="--require=$(winpath "$ab3Preload")" \
@@ -1900,8 +1532,6 @@ ab3_run() { # name, prior(yes|no), mode(signal:<SIG>|throw|ok|killed)
   esac
   case "$mode" in
     lockwait)
-      # the failed core step leaves a LIVE-owned writer lock; a second signal lands
-      # while the restore waits on it, then the lock is freed
       local j=0
       while [ ! -d "$ab3_overlay.lock" ] && [ "$j" -lt 150 ]; do sleep 0.1; j=$((j + 1)); done
       [ -d "$ab3_overlay.lock" ] || { kill -KILL "$pid" 2>/dev/null; set -e; fail "caseAB3 $n: stub never took the lock: $(cat "$out")"; }
@@ -1913,7 +1543,6 @@ ab3_run() { # name, prior(yes|no), mode(signal:<SIG>|throw|ok|killed)
   set -e
   ab3_out=$(cat "$out")
 }
-# AB3a/b: SIGINT and SIGTERM during the core step restore the PRIOR bytes.
 for ab3_sig in INT TERM; do
   ab3_run "sig$ab3_sig" yes "signal:SIG$ab3_sig"
   [ -f "$ab3_marker" ] || fail "caseAB3 $ab3_sig: stub core step must have started: $ab3_out"
@@ -1922,41 +1551,30 @@ for ab3_sig in INT TERM; do
   ab3_run "sig${ab3_sig}n" no "signal:SIG$ab3_sig"
   [ -e "$ab3_overlay" ] && fail "caseAB3 $ab3_sig: no prior overlay -> the staged overlay must be removed after an interrupt"
 done
-# AB3c: a THROW from the core step restores the prior bytes (and removes with none).
 ab3_run throw yes throw
 [ "$ab3_rc" -ne 0 ] || fail "caseAB3c: a throwing core step must exit nonzero: $ab3_out"
 cmp -s "$ab3_overlay" "$ab3_prior_file" || fail "caseAB3c: a throwing install must restore the prior overlay bytes"
 ab3_run throwno no throw
 [ -e "$ab3_overlay" ] && fail "caseAB3c: no prior overlay -> a throwing install must remove the staged overlay"
-# AB3g: a signal delivered ONLY to the installer (the child outlives it and exits 0)
-# still fails the install and restores the prior bytes.
 ab3_run sigparent yes sigparent
 [ "$ab3_rc" -ne 0 ] || fail "caseAB3g: a cancelled install whose child succeeded must still exit nonzero: $ab3_out"
 cmp -s "$ab3_overlay" "$ab3_prior_file" || fail "caseAB3g: a cancelled install must restore the prior overlay bytes"
-# AB3h: a cancellation seen after adopt.sh stops the install before the wire step runs.
 ab3_run sigparentwire yes sigparentwire
 [ "$ab3_rc" -ne 0 ] || fail "caseAB3h: a cancelled install must exit nonzero: $ab3_out"
 [ -e "$ab3_wire_marker" ] && fail "caseAB3h: the wire step must not start after a cancellation"
 cmp -s "$ab3_overlay" "$ab3_prior_file" || fail "caseAB3h: a cancelled install must restore the prior overlay bytes"
-# AB3i: a signal landing right after the allowlist is staged (before any step) is
-# held, not fatal: the install stops and the prior bytes are back, adopt.sh never runs.
 ab3_run stagesig yes stagesig
 [ "$ab3_rc" -ne 0 ] || fail "caseAB3i: an install cancelled right after staging must exit nonzero: $ab3_out"
 [ -f "$ab3_marker" ] && fail "caseAB3i: adopt.sh must not run after a cancellation at staging"
 cmp -s "$ab3_overlay" "$ab3_prior_file" || fail "caseAB3i: a signal right after staging must restore the prior overlay bytes"
 ab3_run stagesigno no stagesig
 [ -e "$ab3_overlay" ] && fail "caseAB3i: no prior overlay -> a signal right after staging must remove the staged overlay"
-# AB3j: a SECOND signal while the restore waits on the writer's lock must not kill
-# the restore: the prior bytes land once the lock is free.
 ab3_run lockwait yes lockwait
 [ "$ab3_rc" -ne 0 ] || fail "caseAB3j: a failed install must exit nonzero: $ab3_out"
 cmp -s "$ab3_overlay" "$ab3_prior_file" || fail "caseAB3j: a signal during the restore's lock wait must still restore the prior bytes"
-# AB3d: a SIGKILLed core step (spawnSync status null) restores too.
 ab3_run killed yes killed
 [ "$ab3_rc" -ne 0 ] || fail "caseAB3d: a signal-killed core step must exit nonzero: $ab3_out"
 cmp -s "$ab3_overlay" "$ab3_prior_file" || fail "caseAB3d: a signal-killed core step must restore the prior bytes"
-# AB3f: a failing wire / apply / dev-overlay step (each runs after adopt.sh
-# succeeds) restores the prior bytes, or removes the overlay when there was none.
 for ab3_step in wire apply overlay; do
   ab3_run "step$ab3_step" yes "step:$ab3_step"
   [ "$ab3_rc" -eq 5 ] || fail "caseAB3f $ab3_step: the failing step's rc must propagate (rc=$ab3_rc): $ab3_out"
@@ -1964,8 +1582,6 @@ for ab3_step in wire apply overlay; do
   ab3_run "step${ab3_step}n" no "step:$ab3_step"
   [ -e "$ab3_overlay" ] && fail "caseAB3f $ab3_step: no prior overlay -> a failed $ab3_step step must remove the staged overlay"
 done
-# AB3e: controls. Success keeps the NEW allowlist, leaves no .restore.* temp,
-# holds all three signal handlers DURING the step and none after it.
 ab3_run ok yes ok
 [ "$ab3_rc" -eq 0 ] || fail "caseAB3e: successful install should exit 0 (rc=$ab3_rc): $ab3_out"
 grep -q '"codex-exec"' "$ab3_overlay" || fail "caseAB3e: success must keep the NEW allowlist: $(cat "$ab3_overlay")"
@@ -1974,10 +1590,6 @@ ls "$ab3_overlay".restore.* >/dev/null 2>&1 && fail "caseAB3e: a successful inst
 [ "$(cat "$ab3_counts.exit")" = "0,0,0" ] || fail "caseAB3e: the signal handlers must be removed after the install (got $(cat "$ab3_counts.exit"))"
 echo "ok: caseAB3 an interrupted, throwing or signal-killed install restores the previous lane allowlist; success keeps the new one and drops the handlers"
 
-# ── Case AB4: restoreProfileLaneAllowlist cleans its temp and takes the writer's lock ──
-# (a) a rename that fails leaves no .restore.* file behind and still throws;
-# (b) the restore waits on the SAME `${file}.lock` the writer holds, then runs
-#     and releases it (restore and writer serialize on one lock).
 ab4_dir="$work/ab4"; mkdir -p "$ab4_dir"
 ab4_js="$work/ab4-restore.js"
 cat > "$ab4_js" <<'JS'
@@ -2026,20 +1638,6 @@ timeout 20 "$node_bin" "$ab4_js" "$(winpath "$repo_root/scripts/himmelctl/lib/ad
   || fail "caseAB4: restoreProfileLaneAllowlist must remove its temp on failure and serialize on the writer's lock"
 echo "ok: caseAB4 restore removes its temp on a failed rename and waits on the writer's lock"
 
-# ── Case AC: resolveActiveFeatures, the ONE selection ->
-# feature mapping shared by the secrets walk (bin.js's runSecretsWalk) and
-# status-report.js's n/a downgrades. Pure unit test against the function
-# directly, mirroring caseJ's buildSummary-model style above.
-#   - a genuinely missing `answers` (not just an empty object) fails OPEN:
-#     null, never a fabricated empty Set. Callers must keep full-nag/
-#     full-walk behavior rather than silently scoping everything out.
-#   - vault/cadence/bridge+whisper/lane:codex/lane:hermes each flip on only
-#     when the recorded answer says so; an absent section (never asked)
-#     reads OFF, same round-8 "not asked ≠ answered off, but still OFF for
-#     scoping" rule every other luna/secretsWalk/bridge section follows.
-# legacy `luna.cadenceEnabled` (no top-level `cadences`)
-#     still flips 'cadence' on via resolveCadenceDispositions' own fallback.
-#   - 'core' is always on for any real answers object.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -2082,17 +1680,6 @@ if (!hermesOn.has("lane:hermes")) fail("lanes containing hermes must turn on lan
   || fail "caseAC: resolveActiveFeatures() selection->feature mapping is wrong"
 echo "ok: caseAC resolveActiveFeatures() fails open on a missing answers object and maps vault/cadence/bridge+whisper/lanes correctly otherwise"
 
-# ── Case AD: the git gate hooks are reported from DISK ────────
-# The measured 2457 failure: on a stock guest with neither uv nor pipx,
-# adopt.sh warns and SKIPS placing the hooks, a garbage commit message then
-# lands rc=0, and the install summary's `still manual` section prints
-# `(nothing)` in the very same run. Two halves are pinned here.
-#
-# AD1 (the renderer): buildSummary must carry a still-manual row when, and
-# only when, the probe says hooks are genuinely missing. A --dry-run (null,
-# nothing ran) and a non-repo target (applicable:false, adopt.sh skips it by
-# design) must both stay silent. A preview that claims a probe it never
-# performed is the same class of lie this section exists to refuse.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -2131,12 +1718,6 @@ if (/git gate hooks/.test(manualText(dry))) fail("--dry-run must not claim a hoo
 ' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
   || fail "caseAD1: buildSummary does not report the git gate hooks honestly"
 
-# AD2: the probe itself, against REAL git repos. The interesting arm is the
-# linked worktree: its `.git` is a FILE, so the obvious `<target>/.git/hooks`
-# check finds nothing and would read EVERY worktree install as ungated, while
-# git actually runs the hooks in the SHARED common dir. `git rev-parse
-# --git-path hooks` is what pre-commit itself resolves, so it is what the
-# probe uses.
 adBin="$work/ad-bin"; mkdir -p "$adBin"
 adRepo="$work/ad-repo"; mkdir -p "$adRepo"
 (
@@ -2150,7 +1731,6 @@ adRepo="$work/ad-repo"; mkdir -p "$adRepo"
 ) || fail "caseAD2: could not build the fixture repo"
 
 probe_hooks() {
-  # $1 = cwd to probe. Prints `applicable placed missing` as one line.
   # shellcheck disable=SC2016
   ( cd "$1" && "$node_bin" -e '
 const s = require(process.argv[1]).gitGateHooksState();
@@ -2168,10 +1748,6 @@ case "$adBare" in
   *) fail "caseAD2: a repo with no gate hooks must probe placed=false naming commit-msg, got [$adBare]" ;;
 esac
 
-# `git init` does not always leave a .git/hooks directory behind -- with the
-# hermetic HOME this suite runs under, the sample-hook template dir is not
-# applied, so the bare-repo arm above is measuring a hooks dir that does not
-# exist at all. Create it the way git itself resolves it.
 adHooks=$( cd "$adRepo" && git rev-parse --git-path hooks )
 case "$adHooks" in /*) : ;; *) adHooks="$adRepo/$adHooks" ;; esac
 mkdir -p "$adHooks"
@@ -2183,10 +1759,6 @@ adFull=$(probe_hooks "$adRepo") || fail "caseAD2: probe failed after placing hoo
 [ "$adFull" = "true true -" ] \
   || fail "caseAD2: all three hooks present must probe placed=true, got [$adFull]"
 
-# "the path exists" is not "git will run it". A
-# non-executable file and a DIRECTORY at the hook path both satisfy an
-# existence check while git runs nothing -- certifying an ungated repo as
-# gated is the exact false-clean this ticket is about.
 chmod -x "$adHooks/commit-msg"
 adNoExec=$(probe_hooks "$adRepo") || fail "caseAD2: probe failed on a non-executable hook"
 case "$adNoExec" in
@@ -2206,19 +1778,6 @@ rmdir "$adHooks/pre-push"
 printf '#!/bin/sh\nexit 0\n' > "$adHooks/pre-push"
 chmod +x "$adHooks/pre-push"
 
-# The worktree arm, and the reason the probe uses `git rev-parse --git-path
-# hooks` at all. A linked worktree's `.git` is a FILE, so the obvious
-# `<target>/.git/hooks` check finds nothing there and would report EVERY
-# worktree install as ungated. Git does not work that way: hooks live in the
-# common dir and are SHARED by every worktree, so the hooks placed on the main
-# checkout above are exactly the ones git will run here. Measured, not assumed
-# -- this arm fails if the probe ever goes back to a literal .git/hooks join.
-#
-# this arm does NOT silently skip when `git worktree add`
-# fails. It is the ONLY arm that exercises the path resolution the fix exists
-# for, so a skip here is a suite that passes while proving nothing -- and git
-# worktree is available wherever this suite runs at all, since the fixture repo
-# above already needed init/add/commit from the same binary.
 adWt="$work/ad-wt"
 ( cd "$adRepo" && git worktree add -q -b case-ad-wt "$adWt" >/dev/null 2>&1 ) \
   || fail "caseAD2: git worktree add failed -- the linked-worktree arm is the whole point of the path resolution under test and must not be skipped"
@@ -2231,14 +1790,6 @@ adWtOut=$(probe_hooks "$adWt") || fail "caseAD2: probe failed inside the worktre
   || fail "caseAD2: a worktree must read the SHARED common-dir hooks as placed, got [$adWtOut]"
 echo "ok: caseAD git gate hooks are reported from disk — missing/placed/non-repo/dry-run all distinct, worktree hooks dir resolved"
 
-# ── caseAS: the dev overlay's USER_SLUG step is advisory now.
-# Until this ticket, setup.sh exited 1 on an unresolved slug and runPlan
-# returned on that rc BEFORE the epilogue -- so no summary was printed and none
-# could be wrong. Making the install complete is what creates the obligation to
-# say what was left undone, which is the same argument caseAD pins for the git
-# gate hooks.
-#
-# AS1 -- the renderer.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -2279,11 +1830,7 @@ if (/USER_SLUG/.test(manualText(dry))) fail("--dry-run must not claim a slug pro
 ' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
   || fail "caseAS1: buildSummary does not report the USER_SLUG step honestly"
 
-# AS2 -- the probe. HIMMELCTL_REPO_ROOT points bin.js at STUB fixtures, so all
-# four arms are deterministic instead of depending on whether the tester's own
-# machine happens to have a git identity or an authenticated gh.
 probe_slug() {
-  # $1 = HIMMELCTL_REPO_ROOT to probe. Prints `applicable verified resolved`.
   # shellcheck disable=SC2016
   HIMMELCTL_REPO_ROOT="$1" "$node_bin" -e '
 const s = require(process.argv[1]).userSlugState();
@@ -2292,18 +1839,11 @@ console.log([s.applicable, s.verified === undefined ? "-" : s.verified,
 ' "$(winpath "$repo_root/scripts/himmelctl/bin.js")"
 }
 as_stub() {
-  # $1 = fixture root, $2 = the rc the stub check-user-slug.sh exits with.
   mkdir -p "$1/scripts/setup"
   printf '#!/usr/bin/env bash\nexit %s\n' "$2" > "$1/scripts/setup/check-user-slug.sh"
   chmod +x "$1/scripts/setup/check-user-slug.sh"
 }
-# as_stub_argv -- a stub that RECORDS its own argv instead of just exiting, so
-# the assertion binds to the probe's BEHAVIOUR (what it actually passed the
-# script) rather than grepping bin.js's source for the flag
-# [codex-1]: the fix is that userSlugState() now passes --dotenv-root
-# repoRoot() on the same spawnSync call the other arms above already probe).
 as_stub_argv() {
-  # $1 = fixture root, $2 = the rc to exit with.
   mkdir -p "$1/scripts/setup"
   {
     printf '#!/usr/bin/env bash\n'
@@ -2323,9 +1863,6 @@ asOkOut=$(probe_slug "$asOk") || fail "caseAS2: probe failed on the rc=0 stub"
 asAdvOut=$(probe_slug "$asAdv") || fail "caseAS2: probe failed on the rc=3 stub"
 [ "$asAdvOut" = "true true false" ] \
   || fail "caseAS2: rc=3 (advised) must read as verified-but-unresolved, got [$asAdvOut]"
-# An unexpected rc is the probe breaking, NOT a slug that failed to resolve.
-# Collapsing the two would put a confident "did NOT resolve" row in front of
-# an operator whose slug may be perfectly fine.
 asBadOut=$(probe_slug "$asBad") || fail "caseAS2: probe failed on the rc=7 stub"
 [ "$asBadOut" = "true false -" ] \
   || fail "caseAS2: an unexpected rc must read as unverified, got [$asBadOut]"
@@ -2333,9 +1870,6 @@ asGoneOut=$(probe_slug "$asGone") || fail "caseAS2: probe failed on the missing-
 [ "$asGoneOut" = "true false -" ] \
   || fail "caseAS2: an absent check-user-slug.sh must read as unverified, got [$asGoneOut]"
 
-# The probe must pass --dotenv-root repoRoot() on the same spawnSync call
-# without it a slug filled into the fixture's
-# own .env is invisible to this replay, disagreeing with setup.sh's footer.
 asArgv="$work/as-argv"; as_stub_argv "$asArgv" 0
 argvProbeOut=$(probe_slug "$asArgv") || fail "caseAS2: probe failed on the argv-capture stub"
 [ "$argvProbeOut" = "true true true" ] \
@@ -2345,17 +1879,6 @@ grep -q -F <<<"$capturedArgv" -- "--dotenv-root" \
   || fail "caseAS2: the probe did not pass --dotenv-root, argv was [$capturedArgv]"
 echo "ok: caseAS the USER_SLUG step is reported from a replay of its own check — resolved/unresolved/unverified/dry-run all distinct"
 
-# ── caseAT: the install trusts the workspace it just wired ────
-# Before this ticket, himmelctl wrote permissions.allow /
-# permissions.additionalDirectories into .claude/settings.json but never
-# trusted the workspace, so Claude Code silently ignored both until a human
-# ran `claude` interactively once. The install summary never said so either.
-# bin.js's applyWorkspaceTrust() now calls the existing
-# scripts/lib/ensure-workspace-trust.sh for the install target;
-# a failure there is non-fatal (the helper's own contract) and becomes a
-# still-manual row instead.
-#
-# AT1 -- the renderer.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -2388,26 +1911,15 @@ if (/workspace trust/i.test(noProbe.installed.join("\n") + manualText(noProbe)))
 ' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
   || fail "caseAT1: buildSummary does not report workspace trust honestly"
 
-# AT2 -- the probe, against the REAL ensure-workspace-trust.sh (RED controls,
-# both directions, HOME-isolated via WORKSPACE_TRUST_CONFIG (the helper's own
-# test seam, scripts/lib/test-ensure-workspace-trust.sh), never the operator's
-# real ~/.claude.json).
 atTarget="$work/at-target"; mkdir -p "$atTarget"
 atCfgOk="$work/at-cfg-ok.json"
 # shellcheck disable=SC2016
 probe_trust() {
-  # $1 = WORKSPACE_TRUST_CONFIG, $2 = target dir to cd into. Prints the JSON result.
   ( cd "$2" && TRUST_WRITE_JITTER_MS=0 WORKSPACE_TRUST_CONFIG="$1" "$node_bin" -e '
 console.log(JSON.stringify(require(process.argv[1]).applyWorkspaceTrust()));
 ' "$(winpath "$repo_root/scripts/himmelctl/bin.js")" )
 }
 
-# (a) fresh config -> applied:true, and the key ACTUALLY lands in the file.
-# the key the helper writes derives from node's process.cwd, which
-# is the PHYSICAL path (macOS mktemp -d lives under the /var -> /private/var
-# symlink, so a logical `pwd` never matches) and, on Windows, cygpath -m form.
-# `pwd -P` (+ cygpath -m where present) is that same derivation; on a Linux host
-# with no symlinked TMPDIR it equals the old `pwd`, so nothing is loosened.
 atKey=$(cd "$atTarget" && pwd -P)
 if command -v cygpath >/dev/null 2>&1; then atKey=$(cygpath -m "$atKey"); fi
 atOut=$(probe_trust "$atCfgOk" "$atTarget") || fail "caseAT2: probe failed against a fresh config"
@@ -2421,12 +1933,6 @@ if (!j.projects || !j.projects[key] || j.projects[key].hasTrustDialogAccepted !=
 ' "$atCfgOk" "$atKey" \
   || fail "caseAT2: $atCfgOk does not carry projects[<abs target>].hasTrustDialogAccepted=true"
 
-# (b) an unwritable config dir -> applied:false, install-summary-shaped failure,
-# never a thrown/rc!=0 probe (the helper's own non-fatal contract). A REGULAR
-# FILE where a directory is expected (rather than chmod 555) so the write
-# fails deterministically (ENOTDIR) regardless of root/Windows/Git-Bash
-# permission semantics, which do not honor a directory's write bit the same
-# way everywhere (panel finding [codex-1]).
 atHomeBad="$work/at-home-bad"; : > "$atHomeBad"
 atBadCfg="$atHomeBad/.claude.json"
 atBadOut=$(probe_trust "$atBadCfg" "$atTarget") || fail "caseAT2: the probe function itself must not fail even when the write fails"
@@ -2436,7 +1942,6 @@ grepq "$atBadOut" '"reason"' \
   || fail "caseAT2: an applied:false result must carry a reason, got [$atBadOut]"
 echo "ok: caseAT the install trusts the workspace via ensure-workspace-trust.sh — success/failure both reported, --dry-run writes nothing"
 
-# ── caseAU: an empty permissions.allow is stated, not silent ──
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);
@@ -2463,9 +1968,6 @@ if (/your permissions\.allow/.test(ft)) fail(`the trust row must not claim the i
   || fail "caseAU: the summary does not state that an empty permissions.allow is intended"
 echo "ok: caseAU an adopter install states that permissions.allow is intentionally empty (applied + --dry-run), never on profile=luna"
 
-# ── Case AV: summary_names_session_end ─────────────────────────────────────
-# A vault install wires the session end hook (wire-luna-vault.sh), so the
-# summary row for the vault says so, in the applied and the --dry-run wording; vault=none says nothing.
 # shellcheck disable=SC2016
 "$node_bin" -e '
 const a = require(process.argv[1]);

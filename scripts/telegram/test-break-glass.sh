@@ -27,7 +27,6 @@ assert_contains() {
 assert_not_contains() {
     case "$3" in *"$2"*) echo "FAIL $1 — unexpectedly contains: $2"; FAILED=$((FAILED + 1)) ;; *) echo "PASS $1" ;; esac
 }
-# wait_for <file>: a detached launch records asynchronously; bounded at 5 s.
 wait_for() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; }
 
 export HOME="$TMP/home"; mkdir -p "$HOME"
@@ -41,7 +40,6 @@ PRIMARY="$TMP/primary"
 echo v2 > "$TMP/seed/scripts/hooks/h.sh"; git -C "$TMP/seed" commit -qam "hook v2 (#12)"; git -C "$TMP/seed" push -q origin main
 TIP="$(git -C "$TMP/seed" rev-parse HEAD)"
 SEED1="$(git -C "$TMP/seed" rev-parse HEAD~1)"
-# PR 12 is main's HEAD (its merge commit is the tip); PR 11 merged earlier.
 MV12="{\"id\":\"PR_12\",\"state\":\"MERGED\",\"baseRefName\":\"main\",\"mergeCommit\":{\"oid\":\"$TIP\"}}"
 MV11="{\"id\":\"PR_11\",\"state\":\"MERGED\",\"baseRefName\":\"main\",\"mergeCommit\":{\"oid\":\"$SEED1\"}}"
 
@@ -79,9 +77,6 @@ cat > "$TMP/bin/record" <<'EOF'
   echo "other=${OTHER_GUARD_OK:-unset}"; echo "legrepo=${WORKER_SESSION_REPO:-unset}"; echo "token=${TELEGRAM_BOT_TOKEN:-unset}"; } > "$RECORD"
 EOF
 chmod +x "$TMP/bin/"*
-# break-glass detaches a launch with `setsid nohup`; macOS has no setsid. A
-# pass-through stand-in keeps the launch rows testing the launch contract
-# rather than the host's util-linux.
 if ! command -v setsid >/dev/null 2>&1; then
     mkdir -p "$TMP/nosetsid"
     cat > "$TMP/nosetsid/setsid" <<'EOF'
@@ -94,13 +89,11 @@ fi
 export GH_LOG="$TMP/gh.log" BREAK_GLASS_GH="$TMP/bin/gh" BREAK_GLASS_SYSTEMCTL="$TMP/bin/systemctl"
 export BREAK_GLASS_PRIMARY="$PRIMARY" BREAK_GLASS_MERGE_SLEEP=0 BREAK_GLASS_MERGE_TRIES=2
 export BREAK_GLASS_BANK_CMD="echo BANK-STUB"
-# station-status reads the VM cost ledger: point it at an absent fixture path for the whole suite
 export LAUNCH_GUEST_COST_LEDGER="$TMP/no-vm-cost.jsonl"
 export OTHER_GUARD_OK=1 TELEGRAM_BOT_TOKEN=secret-token-fixture
 
 bg() { (unset CLAUDECODE; bash "$SUT" "$@") 2>"$TMP/err"; }
 
-# --- gate 0 and the closed op list ------------------------------------------
 for op in station-status revert-main repin-hooks launch-worker cr-reset close-wrapped relaunch-chief restart-bridge allow-rule; do
     out=$(CLAUDECODE=1 bash "$SUT" "$op" 1 - 2>&1); rc=$?
     assert_rc "B1 $op refuses the agent marker" 19 "$rc"
@@ -110,13 +103,11 @@ assert_rc "B2 auto-action.sh routes a break-glass op to the executor (agent mark
 bg nope - - >/dev/null; assert_rc "B3 an unknown op is refused" 2 "$?"
 bg station-status - >/dev/null; assert_rc "B4 a missing arg is bad input" 1 "$?"
 
-# --- /station-status (read-only) --------------------------------------------
 before="$(git -C "$PRIMARY" rev-parse HEAD)"
 out=$(bg station-status - -); rc=$?
 assert_rc "S1 station-status succeeds" 0 "$rc"
 assert_contains "S2 it reports load" "load " "$out"
 assert_contains "S3 it relays the bank preflight" "BANK-STUB" "$out"
-# A handover root that does carry a ledger row for today: the suite must not read any ledger but its own fixture.
 mkdir -p "$TMP/hd/.ledger"
 printf '{"ticket":"H-9","vm":"v","account":"decoy","seconds":1,"usd":1,"usd_source":"x","ts":"%sT00:00:01Z"}\n' "$(date -u +%Y-%m-%d)" > "$TMP/hd/.ledger/vm-cost.jsonl"
 out=$(HANDOVER_DIR="$TMP/hd" bg station-status - -)
@@ -125,16 +116,15 @@ assert_contains "S4 it reports the primary branch and cleanliness" "primary main
 assert_contains "S5 it reports the last tick age" "last tick:" "$out"
 [ "$(git -C "$PRIMARY" rev-parse HEAD)" = "$before" ] && echo "PASS S6 station-status changes nothing" || { echo "FAIL S6 station-status moved the primary"; FAILED=$((FAILED + 1)); }
 
-# --- /station-status is bounded -------------------------------
 export BRIDGE_ROOT="$TMP/bridge"; mkdir -p "$BRIDGE_ROOT/consoles" "$PRIMARY/scripts/telegram"
 NOW="$(date +%s)"
 i=0; while [ "$i" -lt 50 ]; do
     echo "hb=$((NOW - 900000 - i)) pid=1 key=k tick=ok state=waiting" > "$BRIDGE_ROOT/consoles/stale-$i.md.wait"; i=$((i + 1))
 done
 echo "hb=$((NOW - 5)) pid=2 key=k tick=ok state=waiting" > "$BRIDGE_ROOT/consoles/live-chief.md.wait"
-echo "hb=$((NOW + 100000)) pid=3 key=k tick=ok state=waiting" > "$BRIDGE_ROOT/consoles/future.md.wait" # clock rollback: never live
-echo "hb=0$((NOW - 5)) pid=4 key=k tick=ok state=waiting" > "$BRIDGE_ROOT/consoles/zero-pad.md.wait" # leading zero: decimal, not octal
-i=0; while [ "$i" -lt 9 ]; do # 11 live in all: the display cap (8) must bite
+echo "hb=$((NOW + 100000)) pid=3 key=k tick=ok state=waiting" > "$BRIDGE_ROOT/consoles/future.md.wait"
+echo "hb=0$((NOW - 5)) pid=4 key=k tick=ok state=waiting" > "$BRIDGE_ROOT/consoles/zero-pad.md.wait"
+i=0; while [ "$i" -lt 9 ]; do
     echo "hb=$((NOW - 3)) pid=5 key=k tick=ok state=sampling" > "$BRIDGE_ROOT/consoles/live-extra-$i.md.wait"; i=$((i + 1))
 done
 printf '%s\n' '#!/usr/bin/env bash' "printf '11\\tnamed-chief\\topus\\t200000\\n12\\t\\t\\t\\n'" > "$PRIMARY/scripts/telegram/chief-census.sh"
@@ -150,7 +140,6 @@ first_primary=$(printf '%s\n' "$out" | grep -n '^primary ' | cut -d: -f1); first
 assert_contains "S14 a nameless census row is labelled" "(unnamed)" "$out"
 assert_not_contains "S15 no blank census row" "  12	" "$out"
 rm -f "$PRIMARY/scripts/telegram/chief-census.sh"; rm -rf "$BRIDGE_ROOT"
-# --- /station-status VM spend line: a fixture ledger, never the real one ------------
 export LAUNCH_GUEST_COST_LEDGER="$TMP/vm-cost.jsonl"
 TODAY="$(date -u +%Y-%m-%d)"
 printf '{"ticket":"H-1","vm":"v","account":"acct-a","seconds":5,"usd":1.5,"usd_source":"x","ts":"%sT01:00:00Z"}\n{"ticket":"H-2","vm":"v","account":"acct-a","seconds":5,"usd":0.25,"usd_source":"x","ts":"%sT02:00:00Z"}\n{"ticket":"H-3","vm":"v","account":"acct-b","seconds":5,"usd":9,"usd_source":"x","ts":"2000-01-01T00:00:00Z"}\n' "$TODAY" "$TODAY" > "$LAUNCH_GUEST_COST_LEDGER"
@@ -166,7 +155,6 @@ out=$(bg station-status - -); rc=$?
 assert_rc "VS4 no ledger: station-status still succeeds" 0 "$rc"
 assert_not_contains "VS4 no ledger prints no VM spend line" "vm spend" "$out"
 export LAUNCH_GUEST_COST_LEDGER="$TMP/no-vm-cost.jsonl"
-# --- /repin-hooks ------------------------------------------------------------
 git -C "$PRIMARY" checkout -q -b side
 bg repin-hooks - - >/dev/null; assert_rc "R1 primary off the default branch is left alone" 21 "$?"
 git -C "$PRIMARY" checkout -q main
@@ -178,7 +166,7 @@ mkdir -p "$TMP/hooks"
 # shellcheck disable=SC2016 # the hook expands these at run time, not here
 printf '#!/usr/bin/env bash\necho "other=${OTHER_GUARD_OK:-unset} token=${TELEGRAM_BOT_TOKEN:-unset}" > "%s"\n' "$TMP/hookenv" > "$TMP/hooks/post-merge"
 chmod +x "$TMP/hooks/post-merge"
-git -C "$PRIMARY" config core.hooksPath "$TMP/hooks" # a repo-local path outranks a runner's global one
+git -C "$PRIMARY" config core.hooksPath "$TMP/hooks"
 out=$(bg repin-hooks - -); rc=$?
 assert_contains "R7 repin-hooks scrubs *_OK and the bot token before git runs" "other=unset token=unset" "$(cat "$TMP/hookenv" 2>/dev/null)"
 git -C "$PRIMARY" config --unset core.hooksPath
@@ -189,7 +177,6 @@ echo local > "$PRIMARY/local.txt"; git -C "$PRIMARY" add local.txt; git -C "$PRI
 bg repin-hooks - - >/dev/null; assert_rc "R6 a diverged primary is left alone" 22 "$?"
 git -C "$PRIMARY" reset -q --hard "$TIP"
 
-# --- /revert-main ------------------------------------------------------------
 : > "$GH_LOG"
 GH_VIEW='{"id":"PR_1","state":"OPEN","baseRefName":"main"}' bg revert-main 12 - >/dev/null
 assert_rc "V1 an unmerged PR is refused" 12 "$?"
@@ -253,17 +240,16 @@ n=$(grep -c '^pr merge' "$GH_LOG")
 git -C "$TMP/seed" reset -q --hard "$TIP"; git -C "$TMP/seed" push -qf origin main
 git -C "$PRIMARY" fetch -q origin; rm -f "$GH_LOG.advanced"
 
-# --- /launch-worker -------------------------------------------------------------
 git -C "$PRIMARY" worktree add -q "$TMP/wt" -b feat/worker-x
 BUCKET="$TMP/bucket"; mkdir -p "$BUCKET"
 FLEET="$BUCKET/HIMMEL-nextleg-2026-10-09ZZ-roadmap-console.fleet.json"
-mkleg() { printf -- '---\nresume_cwd: %s\n---\n\n# HIMMEL-1 — x — worker %s (claude-opus-5-5, native), 2026-10-09\n' "$2" "$1" > "$BUCKET/HIMMEL-1-$1-x-2026-10-09.md"; }
+mkleg() { printf -- '---\nresume_cwd: %s\n---\n\n# ACME-1 — x — worker %s (claude-opus-5-5, native), 2026-10-09\n' "$2" "$1" > "$BUCKET/ACME-1-$1-x-2026-10-09.md"; }
 mkleg N7 "$TMP/wt"; mkleg N8 "$TMP/gone"; mkleg N9 "$PRIMARY"
 cat > "$FLEET" <<EOF
 {"schema":1,"workers":[
- {"doc":"$BUCKET/HIMMEL-1-N7-x-2026-10-09.md","label":"N7"},
- {"doc":"$BUCKET/HIMMEL-1-N8-x-2026-10-09.md","label":"N8"},
- {"doc":"$BUCKET/HIMMEL-1-N9-x-2026-10-09.md","label":"N9"},
+ {"doc":"$BUCKET/ACME-1-N7-x-2026-10-09.md","label":"N7"},
+ {"doc":"$BUCKET/ACME-1-N8-x-2026-10-09.md","label":"N8"},
+ {"doc":"$BUCKET/ACME-1-N9-x-2026-10-09.md","label":"N9"},
  {"doc":"$BUCKET/a.md","label":"N5"},{"doc":"$BUCKET/b.md","label":"N5"}]}
 EOF
 export BREAK_GLASS_FLEET="$FLEET" BREAK_GLASS_WORKER_CMD="$TMP/bin/record" RECORD="$TMP/worker.rec"
@@ -275,7 +261,7 @@ wait_for "$RECORD"; rec="$(cat "$RECORD" 2>/dev/null)"
 assert_contains "L3 every other *_OK is scrubbed" "other=unset" "$rec"
 assert_contains "L4 the bot token is scrubbed" "token=unset" "$rec"
 assert_contains "L5 it launches in the worker's own worktree" "legrepo=$TMP/wt" "$rec"
-assert_contains "L6 with the doc's model, session name and fleet/chief" "--fleet $FLEET --chief HIMMEL-nextleg-2026-10-09ZZ-roadmap-console HIMMEL-1-N7-x-2026-10-09 $BUCKET/HIMMEL-1-N7-x-2026-10-09.md" "$rec"
+assert_contains "L6 with the doc's model, session name and fleet/chief" "--fleet $FLEET --chief HIMMEL-nextleg-2026-10-09ZZ-roadmap-console ACME-1-N7-x-2026-10-09 $BUCKET/ACME-1-N7-x-2026-10-09.md" "$rec"
 assert_contains "L7 and the model named in the doc" "claude-opus-5-5" "$rec"
 rm -f "$RECORD"; bg launch-worker N7 - >/dev/null; wait_for "$RECORD"
 assert_contains "L8 without --hook-bypass nothing is exported" "bypass=unset" "$(cat "$RECORD" 2>/dev/null)"
@@ -285,7 +271,6 @@ bg launch-worker N5 bypass >/dev/null; assert_rc "L11 a label naming two workers
 bg launch-worker N4 bypass >/dev/null; assert_rc "L12 an unknown label with no launcher is refused" 23 "$?"
 bg launch-worker 'N7;x' bypass >/dev/null; assert_rc "L13 a malformed label is bad input" 1 "$?"
 bg launch-worker N7 yes >/dev/null; assert_rc "L14 a bad bypass flag is bad input" 1 "$?"
-# fresh start from a chief-written launcher
 cat > "$BUCKET/launch-N6.sh" <<EOF
 #!/usr/bin/env bash
 RECORD="$TMP/launcher.rec" "$TMP/bin/record"
@@ -300,7 +285,6 @@ assert_contains "L17 the launcher gets only the hook-integrity bypass" "bypass=1
 assert_contains "L18 and no other *_OK" "other=unset" "$rec"
 echo "# tampered" >> "$BUCKET/launch-N6.sh"
 bg launch-worker N6 bypass >/dev/null; assert_rc "L19 a launcher edited after the chief recorded it is refused" 23 "$?"
-# gen-briefs.py writes the launcher in --bucket and the sidecar beside --manifest
 MDIR="$TMP/manifests"; mkdir -p "$MDIR"; FLEET2="$MDIR/HIMMEL-nextleg-2026-10-09ZY-roadmap-console.fleet.json"
 echo '{"schema":1,"workers":[]}' > "$FLEET2"
 cat > "$BUCKET/launch-N2.sh" <<EOF
@@ -315,25 +299,23 @@ wait_for "$TMP/launcher2.rec"
 git init -q -b main "$TMP/foreign"; git -C "$TMP/foreign" commit -q --allow-empty -m f
 git -C "$TMP/foreign" worktree add -q "$TMP/fwt" -b feat/foreign
 mkleg N3 "$TMP/fwt"
-jq --arg d "$BUCKET/HIMMEL-1-N3-x-2026-10-09.md" '.workers += [{"doc":$d,"label":"N3"}]' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET" || { echo "FAIL L22 setup: could not add N3 to the fleet"; exit 1; }
+jq --arg d "$BUCKET/ACME-1-N3-x-2026-10-09.md" '.workers += [{"doc":$d,"label":"N3"}]' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET" || { echo "FAIL L22 setup: could not add N3 to the fleet"; exit 1; }
 rm -f "$RECORD"; bg launch-worker N3 - >/dev/null; rc=$?; assert_rc "L22 a linked worktree of another repo is refused" 23 "$rc"
 assert_contains "L22b and it is the worktree check that refuses" "is not a linked worktree of" "$(cat "$TMP/err")"
 jq 'del(.workers[] | select(.label == "N3"))' "$FLEET" > "$TMP/fleet.new" && mv "$TMP/fleet.new" "$FLEET"
 out=$(BREAK_GLASS_WORKER_CMD="$TMP/bin/no-such-launcher" bg launch-worker N7 bypass); rc=$?
 assert_rc "L23 a launcher command that is not there is not reported as launched" 23 "$rc"
 assert_not_contains "L24 and it never says launching" "launching" "$out"
-# a manifest still keyed with the pre-rename array: read while legacy names are on, ignored when off
 OLDF="$BUCKET/HIMMEL-nextleg-2026-10-09ZW-roadmap-console.fleet.json"
 jq '{schema, legs: .workers}' "$FLEET" > "$OLDF"
 rm -f "$RECORD"; BREAK_GLASS_FLEET="$OLDF" bg launch-worker N7 - >/dev/null; rc=$?
 assert_rc "L25 an old manifest keyed by the pre-rename array still launches" 0 "$rc"
 wait_for "$RECORD"
-assert_contains "L25b and the old-array worker was actually started" "--fleet $OLDF --chief HIMMEL-nextleg-2026-10-09ZW-roadmap-console HIMMEL-1-N7-x-2026-10-09" "$(cat "$RECORD" 2>/dev/null)"
+assert_contains "L25b and the old-array worker was actually started" "--fleet $OLDF --chief HIMMEL-nextleg-2026-10-09ZW-roadmap-console ACME-1-N7-x-2026-10-09" "$(cat "$RECORD" 2>/dev/null)"
 BREAK_GLASS_FLEET="$OLDF" HIMMEL_LEGACY_NAMES=0 bg launch-worker N7 - >/dev/null
 assert_rc "L26 with legacy names off the old array is not read" 23 "$?"
 unset BREAK_GLASS_WORKER_CMD
 
-# --- /close-wrapped ------------------------------------------------------------
 cat > "$TMP/bin/closer" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CLOSE_LOG"
@@ -343,9 +325,9 @@ chmod +x "$TMP/bin/closer"
 export BREAK_GLASS_CLOSE_CMD="$TMP/bin/closer" CLOSE_LOG="$TMP/close.log"
 out=$(bg close-wrapped - -); rc=$?
 assert_rc "C1 close-wrapped over the fleet succeeds even when some workers refuse" 0 "$rc"
-assert_contains "C2 it closes the wrapped worker" "closed HIMMEL-1-N7-x-2026-10-09.md" "$out"
+assert_contains "C2 it closes the wrapped worker" "closed ACME-1-N7-x-2026-10-09.md" "$out"
 assert_contains "C3 and counts the rest as left" "closed=1 left=4" "$out"
-assert_contains "C4 each close goes through close-wrapped-worker.sh --fleet" "--fleet $FLEET $BUCKET/HIMMEL-1-N8-x-2026-10-09.md" "$(cat "$CLOSE_LOG")"
+assert_contains "C4 each close goes through close-wrapped-worker.sh --fleet" "--fleet $FLEET $BUCKET/ACME-1-N8-x-2026-10-09.md" "$(cat "$CLOSE_LOG")"
 out=$(bg close-wrapped N8 -); rc=$?
 assert_rc "C5 a named worker that is not wrapped is refused" 1 "$rc"
 assert_contains "C6 with the closer's reason" "last marker is LIVE" "$out"
@@ -362,7 +344,6 @@ BREAK_GLASS_FLEET="$BAD" bg launch-worker N7 - >/dev/null
 assert_rc "C12 launch-worker on a malformed manifest is refused" 23 "$?"
 assert_contains "C13 without falling through to a launcher" "cannot read" "$(cat "$TMP/err")"
 
-# --- /relaunch-chief -------------------------------------------------------
 export BREAK_GLASS_CHIEF_CMD="$TMP/bin/record" RECORD="$TMP/chief.rec"
 out=$(bg relaunch-chief roadmap-chief -); rc=$?
 assert_rc "K1 relaunch-chief runs chief.sh next" 0 "$rc"
@@ -375,18 +356,14 @@ bg relaunch-chief - - >/dev/null
 assert_contains "K6 the default name is console" "--name console" "$(cat "$RECORD")"
 bg relaunch-chief 'Bad;Name' - >/dev/null; assert_rc "K7 a bad chief name is bad input" 1 "$?"
 
-# --- /restart-bridge -----------------------------------------------------------
 export BREAK_GLASS_RESTART_CMD="$TMP/bin/record" RECORD="$TMP/restart.rec"
 out=$(bg restart-bridge - -); rc=$?
 assert_rc "X1 restart-bridge schedules the restart" 0 "$rc"
 [ -s "$RECORD" ] && echo "PASS X2 the restart command ran" || { echo "FAIL X2 restart command not run"; FAILED=$((FAILED + 1)); }
 SYSTEMCTL_CAT_RC=1 bg restart-bridge - - >/dev/null; assert_rc "X3 a missing unit is rc 20" 20 "$?"
 
-# --- /allow-rule ---------------------------------------------------------------
-# The registry and the target are fixtures; nothing here touches a live settings file.
 RULE='Bash(bash scripts/example/reviewed.sh:*)'
 jq -n --arg r "$RULE" '{"reviewed-one":$r,"multi-line":"Bash(a)\nBash(b)","trailing-nl":"Bash(a)\n","not-string":7}' > "$TMP/rules.json"
-# The third argument is the sha256 of the rule text the operator approved.
 rule_hash() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
 RH="$(rule_hash "$RULE")"
 MFH="$(rule_hash 'Bash(bash scripts/handover/merge-forward-check.sh:*)')"
@@ -430,8 +407,6 @@ bg allow-rule reviewed-one "$RH" >/dev/null; assert_rc "A21 a false allow list i
 printf '{"permissions":{"allow":[]}}\n{"x":1}\n' > "$AR_TARGET"
 bg allow-rule reviewed-one "$RH" >/dev/null; assert_rc "A24 a multi-document target is refused" 27 "$?"
 bg allow-rule trailing-nl - >/dev/null; assert_rc "A23 a trailing newline in a registry entry is refused" 26 "$?"
-# A symlinked target is refused (never replaced by a regular copy),
-# and the target's file mode survives the write.
 printf '{"permissions":{"allow":[]}}\n' > "$TMP/ar/real-target.json"
 ln -sf "$TMP/ar/real-target.json" "$TMP/ar/link-target.json"
 BREAK_GLASS_ALLOW_TARGET="$TMP/ar/link-target.json" bg allow-rule reviewed-one "$RH" >/dev/null; assert_rc "A25 a symlinked target is refused" 27 "$?"
@@ -439,10 +414,8 @@ BREAK_GLASS_ALLOW_TARGET="$TMP/ar/link-target.json" bg allow-rule reviewed-one "
     && echo "PASS A26 and the link and its destination are untouched" || { echo "FAIL A26 symlink replaced or destination written"; FAILED=$((FAILED + 1)); }
 printf '{"permissions":{"allow":[]}}\n' > "$AR_TARGET"; chmod 0644 "$AR_TARGET"
 bg allow-rule reviewed-one "$RH" >/dev/null; assert_rc "A27 a 0644 target is rewritten" 0 "$?"
-ar_mode="$(stat -c %a "$AR_TARGET" 2>/dev/null || stat -f %Lp "$AR_TARGET")"  # GNU, then BSD/macOS
+ar_mode="$(stat -c %a "$AR_TARGET" 2>/dev/null || stat -f %Lp "$AR_TARGET")"
 [ "$ar_mode" = "644" ] && echo "PASS A28 and keeps mode 0644" || { echo "FAIL A28 mode is $ar_mode"; FAILED=$((FAILED + 1)); }
-# The executor refuses unless the registry's CURRENT text hashes to
-# the approved text, and unless the registry is one clean JSON document.
 rm -f "$AR_TARGET"
 bg allow-rule reviewed-one - >/dev/null; rc=$?
 [ "$rc" = 1 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G1 no approved-text hash is refused, nothing written" || { echo "FAIL G1 rc=$rc"; FAILED=$((FAILED + 1)); }
@@ -450,11 +423,9 @@ bg allow-rule reviewed-one "$(rule_hash 'Bash(something:else)')" >/dev/null; rc=
 [ "$rc" = 26 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G2 a hash of other text is refused (rc 26), nothing written" || { echo "FAIL G2 rc=$rc"; FAILED=$((FAILED + 1)); }
 bg allow-rule reviewed-one "not-a-hash" >/dev/null; rc=$?
 [ "$rc" = 1 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G3 a malformed hash is refused, nothing written" || { echo "FAIL G3 rc=$rc"; FAILED=$((FAILED + 1)); }
-# Registry rewritten between the approval and the execute: same id, new text.
 jq -n '{"reviewed-one":"Bash(bash scripts/example/swapped.sh:*)"}' > "$TMP/rules-swapped.json"
 BREAK_GLASS_ALLOW_REGISTRY="$TMP/rules-swapped.json" bg allow-rule reviewed-one "$RH" >/dev/null; rc=$?
 [ "$rc" = 26 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G4 a registry rewritten after approval is refused, nothing written" || { echo "FAIL G4 rc=$rc"; FAILED=$((FAILED + 1)); }
-# Parser-difference inputs: a BOM, a second document, a lone surrogate.
 printf '\357\273\277{"reviewed-one":"%s"}\n' "$RULE" > "$TMP/rules-bom.json"
 BREAK_GLASS_ALLOW_REGISTRY="$TMP/rules-bom.json" bg allow-rule reviewed-one "$RH" >/dev/null; rc=$?
 [ "$rc" != 0 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G5 a BOM registry is refused (rc=$rc), nothing written" || { echo "FAIL G5 rc=$rc"; FAILED=$((FAILED + 1)); }
@@ -464,9 +435,6 @@ BREAK_GLASS_ALLOW_REGISTRY="$TMP/rules-two.json" bg allow-rule reviewed-one "$RH
 printf '{"reviewed-one":"Bash(a\\ud800b)"}\n' > "$TMP/rules-sur.json"
 BREAK_GLASS_ALLOW_REGISTRY="$TMP/rules-sur.json" bg allow-rule reviewed-one "$(rule_hash 'Bash(a'$'\357\277\275''b)')" >/dev/null; rc=$?
 [ "$rc" != 0 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G7 a lone-surrogate rule is refused (rc=$rc), nothing written" || { echo "FAIL G7 rc=$rc"; FAILED=$((FAILED + 1)); }
-# A second document that is {} (only the multi-document check can
-# refuse it: the first document is the approved rule), and U+2028, which the
-# poller and the executor must both refuse whatever the locale.
 printf '{"reviewed-one":"%s"}\n{}\n' "$RULE" > "$TMP/rules-two-empty.json"
 BREAK_GLASS_ALLOW_REGISTRY="$TMP/rules-two-empty.json" bg allow-rule reviewed-one "$RH" >/dev/null; rc=$?
 [ "$rc" = 26 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G8 a registry with a second {} document is refused (rc 26), nothing written" || { echo "FAIL G8 rc=$rc"; FAILED=$((FAILED + 1)); }
@@ -476,12 +444,10 @@ for ls_loc in C en_US.UTF-8; do
     LC_ALL="$ls_loc" BREAK_GLASS_ALLOW_REGISTRY="$TMP/rules-ls.json" bg allow-rule reviewed-one "$LS_HASH" >/dev/null; rc=$?
     [ "$rc" = 26 ] && [ ! -e "$AR_TARGET" ] && echo "PASS G9 a U+2028 rule is refused (rc 26) under LC_ALL=$ls_loc, nothing written" || { echo "FAIL G9 LC_ALL=$ls_loc rc=$rc"; FAILED=$((FAILED + 1)); }
 done
-# The backups and temp files written beside the real target are gitignored.
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 for ig in .claude/settings.local.json.bak-1700000000-42 .claude/settings.local.json.aB3dEf; do
     git -C "$REPO_ROOT" check-ignore -q "$ig" && echo "PASS A29 $ig is gitignored" || { echo "FAIL A29 $ig is not gitignored"; FAILED=$((FAILED + 1)); }
 done
-# Default target: the primary's untracked local file, never the tracked one.
 unset BREAK_GLASS_ALLOW_TARGET
 mkdir -p "$PRIMARY/.claude"
 out=$(bg allow-rule reviewed-one "$RH"); rc=$?
@@ -495,7 +461,6 @@ bg allow-rule merge-forward-check "$MFH" >/dev/null; rc=$?
     && echo "PASS A20 the checked-in registry resolves its seed id" || { echo "FAIL A20 checked-in registry rc=$rc"; FAILED=$((FAILED + 1)); }
 rm -f "$PRIMARY/.claude/settings.local.json"
 
-# --- cr-reset.sh -----------------------------------------------------------------
 crr() { (unset CLAUDECODE; CR_RESET_PRIMARY="$PRIMARY" CR_RESET_GH="$TMP/bin/gh" CR_RESET_LOCK_LIB="$LOCK_LIB" bash "$CRR" "$@") 2>"$TMP/err"; }
 STATE="$PRIMARY/.git/cr-review-rounds"; mkdir -p "$STATE/feat"
 echo 3 > "$STATE/feat/worker-x.round"; echo abc > "$STATE/feat/worker-x.head"; echo "a b c" > "$STATE/feat/worker-x.delta"

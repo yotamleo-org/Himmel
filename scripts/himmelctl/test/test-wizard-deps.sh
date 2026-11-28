@@ -71,17 +71,10 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed, so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 deps_engine_lib="$repo_root/scripts/himmelctl/lib/deps-engine.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
@@ -104,13 +97,6 @@ trap cleanup EXIT
 DEPS_ENGINE_LIB="$(winpath "$deps_engine_lib")"
 export DEPS_ENGINE_LIB
 
-# write_version_stub <dir> <name> <version>: a fake "<name> --version"
-# binary printing a fixed version, as a plain bash shebang script. Safe on
-# every platform (including Windows) because deps-engine.js's probeVersion
-# always shells out via `bash -c` (never a raw spawnSync(dep.cmd, ...)).
-# bash's own PATH search + exec resolves an extensionless shebang script
-# regardless of platform, matching every other tool-stub convention this
-# codebase's test suites already use (see hermetic-path.sh's own header).
 write_version_stub() {
   local _dir="$1" _name="$2" _ver="$3"
   cat > "$_dir/$_name" <<SH
@@ -121,9 +107,6 @@ SH
   chmod +x "$_dir/$_name"
 }
 
-# ═══════════════════════ lib-level plan-shape cases ════════════════════════
-
-# ── case a: manager:"ensure-tools" (non-bun) ────────────────────────────────
 outA=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'git', cmd: 'git', install: { linux: { manager: 'ensure-tools' } } };
@@ -138,7 +121,6 @@ grepq "$(echo "$outA" | jq -er '.args[3]')" -F 'ensure-tools.sh' \
   || fail "case a: the ensure-tools.sh path should be a positional arg (got: $outA)"
 echo "ok: case a — manager:ensure-tools (non-bun) dispatches via ensure_tools \$2, positional args"
 
-# ── case b: manager:"ensure-tools" for bun (install vs upgrade) ────────────
 outB1=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'bun', cmd: 'bun', install: { macos: { manager: 'ensure-tools' } } };
@@ -157,11 +139,6 @@ grepq "$(echo "$outB2" | jq -er '.args[1]')" -F '_ensure_install_bun' \
   || fail "case b (upgrade): expected '_ensure_install_bun' (got: $outB2)"
 echo "ok: case b — bun ensure-tools: install -> ensure_tools bun, upgrade -> _ensure_install_bun"
 
-# ── case b2: manager:"ensure-tools" for uv/pre-commit ────────
-# uv and pre-commit have no apt/dnf package on stock Ubuntu/Debian, and
-# python3 -m pip is unreliable there (PEP 668 + often no pip at all) -- both
-# route through the SAME bespoke-installer dispatch bun already uses, never
-# the generic pip manager on linux.
 for _dep2521 in uv pre-commit; do
   out2521a=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
@@ -184,15 +161,9 @@ console.log(JSON.stringify(buildDepEntry(dep, ctx, { upgrade: true })));
 done
 echo "ok: case b2 — uv/pre-commit ensure-tools: install -> ensure_tools <id>, upgrade -> the bespoke installer, never manager:pip on linux"
 
-# ── case b3: ensure-tools.sh installs uv/pre-commit without
-# ever invoking python3 -m pip, and names the cause when uv cannot be
-# bootstrapped ────────────────────────────────────────────────────────────
 b3dir="$work/b3"; mkdir -p "$b3dir/bin" "$b3dir/home"
 pip_called_marker="$b3dir/python3-pip-was-called"
 uv_calls_log="$b3dir/uv-calls.log"
-# A python3 stub that would prove itself CALLED (for -m pip specifically) --
-# it must never be invoked by the new uv/pre-commit path. Any other args
-# succeed quietly so the stub does not itself break something unrelated.
 cat > "$b3dir/bin/python3" <<SH
 #!/usr/bin/env bash
 if [ "\$1" = "-m" ] && [ "\$2" = "pip" ]; then
@@ -203,10 +174,6 @@ fi
 exit 0
 SH
 chmod +x "$b3dir/bin/python3"
-# A curl stub that, regardless of URL, returns a canned "installer" script
-# writing a fake uv binary -- no network. The fake uv binary itself answers
-# `tool install pre-commit` as a no-op success, standing in for the real
-# `uv tool install pre-commit` this path shells out to.
 cat > "$b3dir/bin/curl" <<'SH'
 #!/usr/bin/env bash
 cat <<'INSTALLER'
@@ -220,10 +187,6 @@ chmod +x "$HOME/.local/bin/uv"
 INSTALLER
 SH
 chmod +x "$b3dir/bin/curl"
-# A logging uv, placed on PATH ahead of the real system uv (b3dir/bin is
-# first in PATH below) -- this is what _ensure_install_precommit's
-# `command -v uv` resolves to, so its invocation can be asserted below
-# without shelling out to whatever uv is actually installed on this host.
 cat > "$b3dir/bin/uv" <<'SH'
 #!/usr/bin/env bash
 echo "uv $*" >> "$UV_CALLS_LOG"
@@ -243,12 +206,7 @@ grepq "$(cat "$uv_calls_log" 2>/dev/null)" -F 'tool install pre-commit' \
   || fail "case b3: expected the fake uv to have been invoked with 'tool install pre-commit' (got: $(cat "$uv_calls_log" 2>/dev/null))"
 echo "ok: case b3 — ensure-tools.sh installs uv (stubbed official installer) then pre-commit (stubbed uv tool install pre-commit, verified by call log), without ever calling python3 -m pip"
 
-# ── case b4: a genuinely unavailable uv names the cause ──────
 b4dir="$work/b4"; mkdir -p "$b4dir/bin" "$b4dir/home"
-# No curl on PATH at all -- uv cannot be bootstrapped; the message must name
-# the cause (curl missing) and the fix (the manual install URL).
-# A dedicated dir holding only a bash symlink goes on PATH so the isolated
-# PATH can still resolve `bash` itself without exposing curl.
 b4bashdir="$work/b4bashbin"; mkdir -p "$b4bashdir"
 ln -s "$(command -v bash)" "$b4bashdir/bash"
 uv_out=$(HOME="$b4dir/home" PATH="$b4bashdir:$b4dir/bin" bash -c '. "$1"; _ensure_install_uv' _ "$repo_root/scripts/setup/ensure-tools.sh" 2>&1) || true
@@ -261,13 +219,7 @@ grepq "$pc_out" -F 'needs uv, and uv could not be installed' \
   || fail "case b4 (pre-commit): expected the message to name uv as the cause (got: $pc_out)"
 echo "ok: case b4 — a genuinely unavailable uv (no curl) makes ensure-tools.sh name the cause and the fix, for both uv and pre-commit"
 
-# ── case b5: "upgrade" mode actually upgrades an
-# already-present uv/pre-commit, instead of the idempotency early-return
-# (ensure-mode's) silently no-op'ing -- the old manager:pip route supported
-# `--upgrade`; the bespoke-installer route must not regress that. ──────────
 b5dir="$work/b5"; mkdir -p "$b5dir/bin" "$b5dir/home/.local/bin"
-# A pre-existing (fake) uv already at ~/.local/bin -- ensure-mode's early
-# return would normally fire here and skip the installer entirely.
 cat > "$b5dir/home/.local/bin/uv" <<'SH'
 #!/usr/bin/env bash
 echo "uv $*" >> "$UV_CALLS_LOG"
@@ -277,10 +229,6 @@ if [ "$1 $2" = "tool install" ]; then exit 0; fi
 exit 0
 SH
 chmod +x "$b5dir/home/.local/bin/uv"
-# A pre-existing (fake) pre-commit shim, standing in for the one a prior
-# `uv tool install pre-commit` would have already placed on PATH -- this is
-# what makes _ensure_install_precommit's "already installed" check see it as
-# present, and so choose the upgrade verb over the plain install one.
 cat > "$b5dir/home/.local/bin/pre-commit" <<'SH'
 #!/usr/bin/env bash
 exit 0
@@ -309,10 +257,6 @@ grepq "$(cat "$uv_calls_log")" -F 'tool upgrade' \
   || fail "case b5 (pre-commit upgrade): expected 'uv tool upgrade pre-commit', got calls: $(cat "$uv_calls_log")"
 echo "ok: case b5 — upgrade mode re-runs the uv installer and calls 'uv tool upgrade pre-commit' instead of silently no-op'ing on an already-present install"
 
-# ── case b6 (CR follow-up on b5): upgrade mode falls through to
-# 'uv tool install pre-commit' when pre-commit is on PATH but NOT uv-managed
-# (e.g. apt/pipx/manual) -- 'uv tool upgrade' cannot upgrade an install it
-# does not manage, so the upgrade verb must be gated on `uv tool list`. ─────
 b6dir="$work/b6"; mkdir -p "$b6dir/bin" "$b6dir/home/.local/bin"
 cat > "$b6dir/home/.local/bin/uv" <<'SH'
 #!/usr/bin/env bash
@@ -321,8 +265,6 @@ if [ "$1 $2" = "tool list" ]; then exit 0; fi
 exit 0
 SH
 chmod +x "$b6dir/home/.local/bin/uv"
-# pre-commit on PATH, but `uv tool list` (above) never mentions it -- standing
-# in for an apt/pipx/manual install uv does not manage.
 cat > "$b6dir/home/.local/bin/pre-commit" <<'SH'
 #!/usr/bin/env bash
 exit 0
@@ -339,12 +281,6 @@ grepq "$(cat "$b6_uv_calls_log")" -F 'tool install --force pre-commit' \
   || fail "case b6: expected a fall-through to 'uv tool install --force pre-commit' when pre-commit is on PATH but not uv-managed (calls: $(cat "$b6_uv_calls_log"))"
 echo "ok: case b6 — upgrade mode falls through to 'uv tool install pre-commit' when the on-PATH pre-commit is not uv-managed, instead of calling 'uv tool upgrade' on an install uv cannot upgrade"
 
-# ── case b7 (an earlier fix finding): upgrade mode must call 'uv tool
-# upgrade pre-commit' when uv manages pre-commit (per `uv tool list`) even
-# though its shim is NOT on PATH -- gating the upgrade verb on `command -v
-# pre-commit` (PATH) as well as `uv tool list` made this fall through to
-# 'uv tool install', which no-ops on an already-installed tool and silently
-# skips the upgrade. ─────────────────────────────────────────────────────────
 b7dir="$work/b7"; mkdir -p "$b7dir/bin" "$b7dir/home/.local/bin"
 cat > "$b7dir/home/.local/bin/uv" <<'SH'
 #!/usr/bin/env bash
@@ -353,15 +289,8 @@ if [ "$1 $2" = "tool list" ]; then echo "pre-commit v0.0.0"; exit 0; fi
 exit 0
 SH
 chmod +x "$b7dir/home/.local/bin/uv"
-# grep and bash itself are the only external commands this isolated PATH
-# needs besides uv -- symlinked in rather than appending the host's own
-# $PATH, which would leak the STATION's real /usr/bin/pre-commit into
-# `command -v` and mask the exact bug this case exists to catch.
 ln -s "$(command -v grep)" "$b7dir/bin/grep"
 ln -s "$(command -v bash)" "$b7dir/bin/bash"
-# No pre-commit shim anywhere on PATH -- uv manages it (per `uv tool list`
-# above) but the shim itself is missing, standing in for a PATH not yet
-# updated after a prior `uv tool install pre-commit`.
 b7_uv_calls_log="$b7dir/uv-calls.log"; : > "$b7_uv_calls_log"
 HOME="$b7dir/home" PATH="$b7dir/home/.local/bin:$b7dir/bin" UV_CALLS_LOG="$b7_uv_calls_log" bash -c '
   . "$1"
@@ -371,12 +300,6 @@ grepq "$(cat "$b7_uv_calls_log")" -F 'tool upgrade' \
   || fail "case b7: uv manages pre-commit (uv tool list) but its shim is not on PATH -- 'uv tool upgrade pre-commit' must still be called (calls: $(cat "$b7_uv_calls_log"))"
 echo "ok: case b7 — upgrade mode calls 'uv tool upgrade pre-commit' when uv manages it even though its shim is not on PATH"
 
-# ── case b8 (CR round-4 finding): upgrade mode's fall-through 'uv tool
-# install pre-commit' must pass --force when pre-commit is on PATH but not
-# uv-managed -- a pip/pipx/manual pre-commit shim lives at the same
-# ~/.local/bin uv installs into, so a plain 'uv tool install' refuses to
-# overwrite it ("Executable already exists ... use --force"), and a genuine
-# failure's stderr must be surfaced, not swallowed. ─────────────────────────
 b8dir="$work/b8"; mkdir -p "$b8dir/bin" "$b8dir/home/.local/bin"
 cat > "$b8dir/home/.local/bin/uv" <<'SH'
 #!/usr/bin/env bash
@@ -390,8 +313,6 @@ if [ "$1 $2 $3" = "tool install --force" ] && [ "$4" = "pre-commit" ]; then exit
 exit 1
 SH
 chmod +x "$b8dir/home/.local/bin/uv"
-# pre-commit on PATH via a pip/pipx/manual install -- not uv-managed (per
-# `uv tool list` above), same shape as case b6.
 cat > "$b8dir/home/.local/bin/pre-commit" <<'SH'
 #!/usr/bin/env bash
 exit 0
@@ -409,9 +330,6 @@ grepq "$(cat "$b8_uv_calls_log")" -F 'tool install --force pre-commit' \
   || fail "case b8: expected a retry as 'uv tool install --force pre-commit' after the unforced install refused to overwrite the existing pip/pipx shim (calls: $(cat "$b8_uv_calls_log"))"
 echo "ok: case b8 — upgrade mode's fall-through install retries with --force when uv refuses to overwrite an existing unmanaged pre-commit shim"
 
-# ── case b9: a FAILING `uv tool list` (uv present but broken)
-# must not be read the same as an EMPTY one -- the function reports the uv
-# failure and returns non-zero WITHOUT attempting an install/upgrade. ──────
 b9dir="$work/b9"; mkdir -p "$b9dir/bin" "$b9dir/home/.local/bin"
 cat > "$b9dir/home/.local/bin/uv" <<'SH'
 #!/usr/bin/env bash
@@ -438,10 +356,6 @@ grepq "$(cat "$b9_uv_calls_log")" -F 'tool upgrade' \
   && fail "case b9: a failing 'uv tool list' must NOT be treated as 'absent' -- no 'uv tool upgrade' call should follow (calls: $(cat "$b9_uv_calls_log"))"
 echo "ok: case b9 — a failing 'uv tool list' reports the uv failure and returns non-zero without attempting an install"
 
-# ── case b10: an EMPTY-but-successful `uv tool list` is still
-# treated as 'pre-commit absent' (install proceeds), and _ensure_install_
-# precommit's locals (uv_tool_list, pc_installed, ...) must not leak into
-# the caller's scope of the same name. ──────────────────────────────────────
 b10dir="$work/b10"; mkdir -p "$b10dir/bin" "$b10dir/home/.local/bin"
 cat > "$b10dir/home/.local/bin/uv" <<'SH'
 #!/usr/bin/env bash
@@ -467,7 +381,6 @@ b10_leak=$(HOME="$b10dir/home" PATH="$b10dir/home/.local/bin:$b10dir/bin:$PATH" 
   || fail "case b10: _ensure_install_precommit's internals must not leak into caller variables of the same name (got: $b10_leak)"
 echo "ok: case b10 — an empty-but-successful 'uv tool list' is still treated as absent, and the function's internals stay local to the caller"
 
-# ── case c: manager:"brew" (install vs upgrade) ─────────────────────────────
 outC1=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'node', cmd: 'node', install: { macos: { manager: 'brew', pkg: 'node' } } };
@@ -484,17 +397,11 @@ console.log(JSON.stringify(buildDepEntry(dep, ctx, { upgrade: true })));
 ")
 grepq "$(echo "$outC2" | jq -er '.args[1]')" -F 'brew upgrade' \
   || fail "case c (upgrade): expected 'brew upgrade' in the line (got: $outC2)"
-# CodeRabbit: assert the COMPLETE documented upgrade shape: brew upgrade
-# with its `|| brew install "$1"` fallback (and the literal "$1" placeholder),
-# not just the 'brew upgrade' verb. (The "$1" is the literal positional-arg
-# placeholder text, matched with grep -F, single-quoted so the shell never
-# expands it.)
 # shellcheck disable=SC2016
 grepq "$(echo "$outC2" | jq -er '.args[1]')" -F 'brew upgrade "$1" 2>/dev/null || brew install "$1"' \
   || fail "case c (upgrade): expected the full 'brew upgrade ... || brew install' fallback line (got: $outC2)"
 echo "ok: case c — manager:brew: install -> brew install, upgrade -> brew upgrade (fallback to install)"
 
-# ── case e: manager:"pip" (install vs upgrade) ──────────────────────────────
 outE1=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'uv', cmd: 'uv', install: { linux: { manager: 'pip', pkg: 'uv' } } };
@@ -513,7 +420,6 @@ echo "$outE2" | jq -e '.args == ["-c","python3 -m pip install --user --upgrade \
   || fail "case e (upgrade): expected --upgrade added (got: $outE2)"
 echo "ok: case e — manager:pip: install has no --upgrade, upgrade adds it"
 
-# ── case f: manager:"script", same entry for install and upgrade ──────────
 outF1=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'qmd', cmd: 'qmd', install: { linux: { manager: 'script', script: 'scripts/lib/qmd-bin.sh', args: ['install'] } } };
@@ -531,7 +437,6 @@ echo "$outF1" | jq -e '.cmd == "bash" and (.args[0] | contains("qmd-bin.sh")) an
   || fail "case f: unexpected script entry shape (got: $outF1)"
 echo "ok: case f — manager:script emits the same converging entry for both install and upgrade"
 
-# ── case g: manager:"hint" -> unrunnable, never spawnable ──────────────────
 outG=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'bun', cmd: 'bun', install: { linux: { manager: 'hint', detail: 'install manually: https://bun.sh' } } };
@@ -542,7 +447,6 @@ echo "$outG" | jq -e '.unrunnable == "install manually: https://bun.sh" and (has
   || fail "case g: expected an unrunnable entry with no cmd (got: $outG)"
 echo "ok: case g — manager:hint returns an unrunnable entry, never a spawnable one"
 
-# ── case h: no recipe declared for the current OS -> unrunnable ────────────
 outH=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'onlymacos', cmd: 'onlymacos', install: { macos: { manager: 'ensure-tools' } } };
@@ -553,7 +457,6 @@ echo "$outH" | jq -e '.unrunnable | contains("linux")' >/dev/null \
   || fail "case h: expected the unrunnable reason to name the missing OS (got: $outH)"
 echo "ok: case h — no recipe declared for the current OS yields an unrunnable entry naming it"
 
-# ── case i: versionGte ──────────────────────────────────────────────────────
 outI=$("$node_bin" -e "
 const { versionGte } = require(process.env.DEPS_ENGINE_LIB);
 console.log(JSON.stringify({
@@ -567,9 +470,6 @@ echo "$outI" | jq -e '.below == false and .equal == true and .above == true and 
   || fail "case i: unexpected versionGte results (got: $outI)"
 echo "ok: case i — versionGte: below/equal/above a floor, and a v-prefixed actual, all correct"
 
-# ═══════════════════════════════ e2e cases ══════════════════════════════════
-
-# ── case j: --help / deps with no args list the deps verbs ────────────────
 outJ=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-help.himmelctl-cache")" \
   HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-help.himmelctl-cache/luna-config.json")" \
   "$node_bin" "$wizard" --help)
@@ -578,7 +478,6 @@ grepq "$outJ" 'deps ensure' || fail "case j: --help should list 'deps ensure' (g
 grepq "$outJ" 'deps upgrade' || fail "case j: --help should list 'deps upgrade' (got: $outJ)"
 echo "ok: case j — --help lists deps status|ensure|upgrade"
 
-# ── case k: deps with no verb / an unknown verb -> exit 2 ─────────────────
 set +e
 errK1=$(HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-caseK.himmelctl-cache")" \
   HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-caseK.himmelctl-cache/luna-config.json")" \
@@ -594,26 +493,13 @@ set -e
 [ "$rcK2" -eq 2 ] || fail "case k: 'deps bogus' should exit 2 (got rc=$rcK2): $errK2"
 echo "ok: case k — 'deps' with no verb or an unknown verb exits 2"
 
-# ── shared fixture repo: a green dep (stubbed on PATH), a red dep (missing,
-# manager:"script" pointing at a log-writing stub), and qmd (manager:
-# "script" pointing at a SEPARATE log-writing stub: models pull target) ───
 fixtureRepo="$work/repo"
 mkdir -p "$fixtureRepo/scripts/install" "$fixtureRepo/scripts/lib"
 installLog="$work/install-calls.log"
 modelsLog="$work/models-calls.log"
 qmdResolver="$fixtureRepo/scripts/lib/fake-qmd-bin.sh"
-# qmd's simulated presence is a MARKER FILE (not hardcoded), so the same
-# fixture can prove both "qmd absent" (cases l/m/n/o/p, before the marker
-# exists) and "qmd present" (cases q/r/s/t, after case q creates it) without
-# needing a second resolver stub. has_qmd checks the marker, never PATH.
 qmdPresentMarker="$work/qmd-present-marker"
 
-# The "green" dep is a real stub binary on the hermetic PATH (built below);
-# its --version output is fixed so status's detail is assertable. "red" and
-# "qmd" are NOT on PATH: "red" is genuinely absent (which() fails); qmd's
-# presence is controlled by qmdPresentMarker via the resolver's has_qmd, so
-# it starts absent and its install/upgrade/model-pull commands still
-# exercise real spawns against this stub either way.
 cat > "$qmdResolver" <<STUB
 #!/usr/bin/env bash
 has_qmd() { [ -f "$(winpath "$qmdPresentMarker")" ]; }
@@ -684,24 +570,18 @@ exit 0
 STUB
 chmod +x "$fixtureRepo/scripts/lib/fake-install.sh"
 
-# ── hermetic PATH: greentool present with a fixed version, redtool absent ──
 stub="$work/bin"; mkdir -p "$stub"
 write_version_stub "$stub" greentool 3.2.1
 link_hermetic_tool bash "$stub"
 depsPath="$stub:$(scrub_path "$PATH" redtool-does-not-exist)"
 
 runDeps() {
-  # HIMMELCTL_INTERACTIVE is forced to 0 (never inherited from the test
-  # host's own env). Hermeticity: a test host with an interactive TTY (or
-  # a stray HIMMELCTL_INTERACTIVE=1 in the caller's shell) must not be able
-  # to change these cases' non-interactive assertions mid-suite.
   HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" HIMMELCTL_INTERACTIVE=0 PATH="$depsPath" \
     HIMMELCTL_CACHE_DIR="$(winpath "$work/deps-runDeps.himmelctl-cache")" \
     HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/deps-runDeps.himmelctl-cache/luna-config.json")" \
     "$node_bin" "$wizard" deps "$@"
 }
 
-# ── case l: status, green/red rows + summary ───────────────────────────────
 set +e
 outL=$(runDeps status </dev/null 2>&1); rcL=$?
 set -e
@@ -716,7 +596,6 @@ grepq "$outL" -F '2 red, 0 degraded, 1 green' \
   || fail "case l: summary should be '2 red, 0 degraded, 1 green' (redtool + qmd both absent — got: $outL)"
 echo "ok: case l — deps status: green/red rows with correct detail, summary matches"
 
-# ── case m: status --json determinism ───────────────────────────────────────
 outM1=$(runDeps status --json </dev/null)
 outM2=$(runDeps status --json </dev/null)
 [ "$outM1" = "$outM2" ] || fail "case m: two consecutive --json runs should be byte-identical"
@@ -724,15 +603,12 @@ echo "$outM1" | jq -e . >/dev/null || fail "case m: --json output should be vali
 echo "$outM1" | jq -e '.deps | length == 3' >/dev/null || fail "case m: expected 3 deps in --json output (got: $outM1)"
 echo "ok: case m — deps status --json: valid, deterministic JSON"
 
-# ── case n: ensure --dry-run, DRY lines only, nothing executed ───────────
 rm -f "$installLog"
 set +e
 outN=$(runDeps ensure --dry-run </dev/null 2>&1); rcN=$?
 set -e
 [ "$rcN" -eq 0 ] || fail "case n: ensure --dry-run should exit 0 (both missing recipes are runnable — got rc=$rcN): $outN"
 grepq "$outN" -F 'DRY:' || fail "case n: expected DRY: lines (got: $outN)"
-# Assert the SPECIFIC planned actions, not just "some DRY line": one line
-# per missing dep (redtool, qmd), each naming its script recipe + args.
 grepq "$outN" -F 'fake-install.sh' || fail "case n: expected redtool's install script path in the DRY plan (got: $outN)"
 grepq "$outN" -E 'fake-install\.sh[^[:space:]]* redtool' || fail "case n: expected redtool's script arg in the DRY plan (got: $outN)"
 grepq "$outN" -F 'fake-qmd-bin.sh' || fail "case n: expected qmd's install script path in the DRY plan (got: $outN)"
@@ -740,7 +616,6 @@ grepq "$outN" -E 'fake-qmd-bin\.sh[^[:space:]]* install' || fail "case n: expect
 [ -f "$installLog" ] && fail "case n: --dry-run must NOT execute the install script (got: $(cat "$installLog")))"
 echo "ok: case n — ensure --dry-run prints DRY lines naming every planned dep + recipe, executes nothing"
 
-# ── case o: ensure, non-interactive, no --yes -> exit 2 ────────────────────
 rm -f "$installLog"
 set +e
 errO=$(runDeps ensure </dev/null 2>&1); rcO=$?
@@ -750,15 +625,6 @@ grepq "$errO" -F 'requires --yes' || fail "case o: error should name the --yes r
 [ -f "$installLog" ] && fail "case o: a refused ensure must NOT execute the install script"
 echo "ok: case o — ensure non-interactive without --yes exits 2, nothing executed"
 
-# ── case p: ensure --yes, recipes run; re-probe fail-closes the one that
-# didn't land, keeps the one that did. (CodeRabbit MAJOR): an install
-# that exits 0 but leaves the tool off PATH must now be re-probed and reported
-# FAILED, not silently counted as installed. redtool's stub writes its log
-# line but never puts 'redtool-does-not-exist' on PATH -> re-probe red ->
-# 'installed but still not found on PATH', exit 1. qmd's stub CONVERGES
-# (creates the presence marker) -> re-probe green -> stays installed. So the
-# summary reads '1 installed, 1 failed' and exit is 1, exercising BOTH the
-# genuine-install (kept) and non-converging (fail-closed) paths in one case. ─
 rm -f "$installLog" "$qmdPresentMarker"
 set +e
 outP=$(runDeps ensure --yes </dev/null 2>&1); rcP=$?
@@ -766,39 +632,20 @@ set -e
 [ "$rcP" -eq 1 ] || fail "case p: ensure --yes should exit 1 when an install didn't land (got rc=$rcP): $outP"
 [ -f "$installLog" ] || fail "case p: expected the install script to have run (no log file)"
 grep -qF 'redtool' "$installLog" || fail "case p: install log should reference redtool (got: $(cat "$installLog"))"
-# qmd's OWN distinct install entry. fake-qmd-bin.sh writes a bare 'install'
-# line, separate from redtool's 'install redtool'. Whole-line match (-x) so
-# 'install redtool' doesn't satisfy it.
 grep -qxF 'install' "$installLog" || fail "case p: install log should contain qmd's distinct 'install' entry (got: $(cat "$installLog"))"
-# qmd's install CONVERGED -> the presence marker now exists (re-probe reads it).
 [ -f "$qmdPresentMarker" ] || fail "case p: qmd's converging install should have created the presence marker"
-# redtool's install did NOT land -> the re-probe fail-closed reason is printed.
 grepq "$outP" -F 'redtool: installed but still not found on PATH' \
   || fail "case p: redtool should be reported failed with the re-probe reason (got: $outP)"
 grepq "$outP" -F '1 installed, 1 failed' \
   || fail "case p: expected '1 installed, 1 failed' (qmd converged, redtool didn't — got: $outP)"
 echo "ok: case p — ensure --yes re-probes: qmd kept (converged), redtool fail-closed (didn't land)"
 
-# ── case q: ensure when nothing is missing -> nothing to converge ──────────
-# Creates qmdPresentMarker (qmd now reads present, for THIS and every
-# subsequent case. The upgrade cases r/s/t rely on qmd being present so
-# their upgrade recipe + model-pull gating actually exercise something) and
-# builds a PATH where redtool is ALSO present, so every declared dep reads
-# green and ensure has nothing left to converge.
 stubQ="$work/bin-all-present"; mkdir -p "$stubQ"
 write_version_stub "$stubQ" greentool 3.2.1
 write_version_stub "$stubQ" redtool-does-not-exist 1.0.0
 link_hermetic_tool bash "$stubQ"
 echo present > "$qmdPresentMarker"
 rm -f "$installLog"
-# PREPEND stubQ to the real PATH (never stub-only). link_hermetic_tool's
-# `ln -s` fallback can silently produce a same-effect COPY of bash rather
-# than a real symlink (observed on this host: no admin/dev-mode symlink
-# privilege), and a copied bash.exe needs its sibling DLLs (msys-2.0.dll
-# etc.) discoverable via Windows' PATH-based DLL search, which only works
-# when bash's REAL original directory stays somewhere on PATH. Mirrors
-# every sibling suite's own build_path() (stub + scrubbed real PATH, never
-# stub-only) for exactly this reason.
 depsPathQ="$stubQ:$PATH"
 set +e
 outQ=$(HIMMELCTL_REPO_ROOT="$(winpath "$fixtureRepo")" PATH="$depsPathQ" \
@@ -811,27 +658,19 @@ grepq "$outQ" -F 'nothing to converge' || fail "case q: expected the nothing-to-
 [ -f "$installLog" ] && fail "case q: nothing should have been installed (got: $(cat "$installLog"))"
 echo "ok: case q — ensure with every declared dep present prints 'nothing to converge', exit 0, no install run"
 
-# ── case r: upgrade --yes, recipe runs, qmd model pull skipped (no prompt,
-# not --with-models) ────────────────────────────────────────────────────────
 rm -f "$installLog" "$modelsLog"
 set +e
 outR=$(runDeps upgrade --yes </dev/null 2>&1); rcR=$?
 set -e
 [ "$rcR" -eq 0 ] || fail "case r: upgrade --yes should exit 0 (got rc=$rcR): $outR"
-# redtool stays absent on depsPath (not present-side), so the present set is
-# exactly [greentool, qmd]: both manager:script, so upgrading them appends
-# to installLog (qmd's marker was set present by case q, above).
 [ -f "$installLog" ] || fail "case r: expected greentool/qmd's upgrade scripts to have run (no log file)"
 grep -qF 'greentool' "$installLog" || fail "case r: install log should reference greentool (got: $(cat "$installLog"))"
-# CodeRabbit: qmd's distinct upgrade entry (bare 'install' line) too, not
-# only greentool's 'install greentool'.
 grep -qxF 'install' "$installLog" || fail "case r: install log should contain qmd's distinct 'install' entry (got: $(cat "$installLog"))"
 grepq "$outR" -F 'skipping qmd model pull' \
   || fail "case r: expected the qmd model-pull skip message (non-interactive, no --with-models) (got: $outR)"
 [ -f "$modelsLog" ] && fail "case r: the model pull must NOT have run without --with-models (got: $(cat "$modelsLog"))"
 echo "ok: case r — upgrade --yes runs present deps' recipes, skips the qmd model pull without --with-models"
 
-# ── case s: upgrade --yes --with-models, the model pull ALSO runs ────────
 rm -f "$installLog" "$modelsLog"
 set +e
 outS=$(runDeps upgrade --yes --with-models </dev/null 2>&1); rcS=$?
@@ -839,25 +678,18 @@ set -e
 [ "$rcS" -eq 0 ] || fail "case s: upgrade --yes --with-models should exit 0 (got rc=$rcS): $outS"
 [ -f "$modelsLog" ] || fail "case s: expected the qmd model-pull stub to have run (no log file)"
 grep -qF 'pull' "$modelsLog" || fail "case s: models log should record the pull (got: $(cat "$modelsLog"))"
-# CodeRabbit: --with-models runs EACH present dep's upgrade recipe (-> installLog)
-# as well as the model pull (-> modelsLog). Assert qmd's distinct upgrade entry
-# in installLog too, not only the pull line in modelsLog.
 [ -f "$installLog" ] || fail "case s: expected greentool/qmd's upgrade scripts to have run (no install log file)"
 grep -qxF 'install' "$installLog" || fail "case s: install log should contain qmd's distinct 'install' entry (got: $(cat "$installLog"))"
 grepq "$outS" -F 'skipping qmd model pull' \
   && fail "case s: --with-models must NOT print the skip message (got: $outS)"
 echo "ok: case s — upgrade --yes --with-models also runs the qmd model pull, no prompt shown"
 
-# ── case t: upgrade --dry-run, DRY lines only, nothing executed ──────────
 rm -f "$installLog" "$modelsLog"
 set +e
 outT=$(runDeps upgrade --dry-run </dev/null 2>&1); rcT=$?
 set -e
 [ "$rcT" -eq 0 ] || fail "case t: upgrade --dry-run should exit 0 for these runnable recipes (got rc=$rcT): $outT"
 grepq "$outT" -F 'DRY:' || fail "case t: expected DRY: lines (got: $outT)"
-# Assert the SPECIFIC planned actions: present set is [greentool, qmd]
-# (redtool stays absent on depsPath), plus the qmd model-pull prompt DRY
-# line (no --with-models passed).
 grepq "$outT" -F 'fake-install.sh' || fail "case t: expected greentool's upgrade script path in the DRY plan (got: $outT)"
 grepq "$outT" -E 'fake-install\.sh[^[:space:]]* greentool' || fail "case t: expected greentool's script arg in the DRY plan (got: $outT)"
 grepq "$outT" -F 'fake-qmd-bin.sh' || fail "case t: expected qmd's upgrade script path in the DRY plan (got: $outT)"
@@ -867,21 +699,6 @@ grepq "$outT" -F 'prompt to pull qmd embedding/rerank models' || fail "case t: e
 [ -f "$modelsLog" ] && fail "case t: --dry-run must NOT execute the model pull"
 echo "ok: case t — upgrade --dry-run prints DRY lines naming every planned dep + recipe + the model-pull prompt, executes nothing"
 
-# ═══════════════ `deps ensure` on stock Ubuntu ════════════════
-#
-# himmelctl deps ensure --yes installed 0/4 declared deps on a stock Ubuntu
-# box: apt-get ran unprivileged with no explanation, gitleaks
-# had no apt recipe at all, bun's freshly-installed binary was invisible to
-# the same run's later deps (qmd) and to the post-install re-probe, and a
-# converged-but-off-PATH install was double-counted as both "installed" and
-# "failed". Cases u-aa below cover the five fixes.
-
-# ── case u: deps.json's declared order keeps bun before qmd. The plan order
-# `missing.map(...)` in cmdDepsEnsure derives from is order-preserving by
-# construction (deps.map(...).filter(...)), so this is a property of the
-# DECLARATION, not something cmdDepsEnsure computes itself. Asserted against
-# the REAL deps.json (not a synthetic fixture) since the invariant is about
-# that file's own declared order. ───────────────────────────────────────────
 outU=$(HIMMELCTL_REAL_REPO_ROOT="$repo_root" "$node_bin" -e "
 const { loadDeps } = require(process.env.DEPS_ENGINE_LIB);
 const deps = loadDeps(process.env.HIMMELCTL_REAL_REPO_ROOT);
@@ -891,9 +708,6 @@ echo "$outU" | jq -e '. == ["bun","qmd"]' >/dev/null \
   || fail "case u: expected deps.json's declared order to place bun before qmd (preserved by the order-preserving filter/map construction ensure's plan uses) (got: $outU)"
 echo "ok: case u — deps.json declares bun before qmd; the order-preserving plan construction keeps it that way"
 
-# ── case cc: depStatus, a present dep whose version probe prints no x.y
-# token (Ubuntu's apt gitleaks: "version is set by build process") is green
-# when no minVersion is declared, and stays degraded when one is. ──────────
 stubV="$work/bin-versionless"; mkdir -p "$stubV"
 printf '#!/usr/bin/env bash\necho "version is set by build process"\nexit 0\n' > "$stubV/novertool"
 chmod +x "$stubV/novertool"
@@ -912,10 +726,6 @@ echo "$outV" | jq -e '.[1].severity == "degraded" and (.[1].detail | contains("c
   || fail "case cc: versionless dep WITH a declared minVersion must stay degraded (got: $outV)"
 echo "ok: case cc — versionless present dep is green without a minVersion, degraded with one"
 
-# ── case bb: deps.json, gitleaks installs via the package manager on linux
-# (it used to be manager:"hint" with no apt recipe at
-# all, despite shellcheck already using the same apt-get path), keeping its
-# macos brew recipe untouched. ─────────────────────────────
 gitleaksLinuxManager=$(jq -r '.deps[] | select(.id=="gitleaks") | .install.linux.manager' "$repo_root/scripts/install/deps.json")
 [ "$gitleaksLinuxManager" = "ensure-tools" ] \
   || fail "case bb: gitleaks's linux install manager should be 'ensure-tools' (got: $gitleaksLinuxManager)"
@@ -924,36 +734,13 @@ gitleaksMacManager=$(jq -r '.deps[] | select(.id=="gitleaks") | .install.macos.m
   || fail "case bb: gitleaks's macos install manager should stay 'brew' (got: $gitleaksMacManager)"
 echo "ok: case bb — deps.json: gitleaks installs via ensure-tools on linux, brew on macos (unchanged)"
 
-# ═════════════ ensure-tools.sh cases (sourced in a fresh subshell) ═════════
-#
-# Every case below sources scripts/setup/ensure-tools.sh in a NEW bash
-# process under a stub-prepended PATH. Real sudo/apt-get/curl on THIS
-# station are never reached because the stub dir is prepended ahead of the
-# real PATH, so `command -v` always resolves the stub first. Coreutils
-# (mktemp/grep/tail/rm/chmod/cat) are left to resolve from the real PATH:
-# only the specific privileged/network primitives are stubbed.
 ensureToolsScript="$repo_root/scripts/setup/ensure-tools.sh"
 
-# run_ensure_tools <PATH> <HOME> <tool...>: sources ensure-tools.sh in a
-# fresh bash -c and calls ensure_tools "$@" with the given tools; combined
-# stdout+stderr.
 run_ensure_tools() {
   local _path="$1" _home="$2"; shift 2
   PATH="$_path" HOME="$_home" bash -c '. "$1"; shift; ensure_tools "$@"' _ "$ensureToolsScript" "$@" 2>&1
 }
 
-# mk_ensure_tools_path <target-tool> <dest-dir>: links bash/mktemp/grep/
-# tail/rm into <dest-dir> (created here) from the CURRENT real PATH, then
-# echoes "<dest-dir>:<PATH with every dir carrying <target-tool> dropped>".
-# Needed because THIS station has git/jq/python3/shellcheck/gitleaks all
-# genuinely installed (same merged /usr/bin as every coreutil). A bare
-# stub-dir PREPEND (test-setup-preflight.sh's simpler convention) would let
-# `command -v "$t"` still resolve the REAL tool further down PATH, so
-# ensure_tools' own "already present" guard would skip the install path
-# before ever reaching sudo/apt-get, proving nothing. Dropping the whole
-# dir that carries <target-tool> takes the coreutils sourced from that same
-# dir down with it, hence relinking the specific ones ensure_tools' own
-# privileged path needs.
 mk_ensure_tools_path() {
   local _target="$1" _dir="$2" _tool
   mkdir -p "$_dir"
@@ -963,19 +750,10 @@ mk_ensure_tools_path() {
   printf '%s' "$_dir:$(scrub_path "$PATH" "$_target")"
 }
 
-# ── case v: privilege probe, non-root, sudo present but NOT passwordless
-# (`sudo -n true` fails, e.g. a password is required) -> the adopter is told
-# the EXACT privileged command to run themselves, and apt-get is NEVER
-# invoked (apt-get used to run unprivileged and fail
-# with a mystery "install manually" message that never named the real
-# cause). ────────────────────────────────────────────────────────────────
 vdir="$work/case-v-bin"
 vhpath=$(mk_ensure_tools_path shellcheck "$vdir")
 vlog="$work/case-v-priv.log"
 printf '#!/bin/sh\necho 1000\n' > "$vdir/id"; chmod +x "$vdir/id"
-# sudo exists but refuses the non-interactive probe. ANY invocation is
-# logged; a call OTHER than the "-n true" probe proves the probe was
-# skipped and a privileged call was attempted anyway. Fail loud.
 cat > "$vdir/sudo" <<SUDO
 #!/usr/bin/env bash
 echo "sudo \$*" >> "$(winpath "$vlog")"
@@ -997,9 +775,6 @@ grepq "$outV" -F 'sudo apt-get install -y shellcheck' \
   || fail "case v: expected the exact privileged command named in the message (got: $outV)"
 echo "ok: case v — no passwordless sudo: names the exact privileged command, never calls apt-get"
 
-# ── case w: privilege probe succeeds (`sudo -n true` works) -> the actual
-# apt-get calls are routed through `sudo -n` (never bare sudo, which could
-# hang the run on a password prompt). ──────────────────────────────────────
 wdir="$work/case-w-bin"
 whpath=$(mk_ensure_tools_path shellcheck "$wdir")
 wsudoLog="$work/case-w-sudo.log"
@@ -1028,12 +803,6 @@ grepq "$(cat "$wsudoLog" 2>/dev/null)" -F 'sudo -n apt-get install -y shellcheck
 grepq "$outW" -F "installing 'shellcheck' via apt-get" || fail "case w: expected the installing message (got: $outW)"
 echo "ok: case w — passwordless sudo: the real install call is routed through 'sudo -n'"
 
-# ── case x: apt-get install FAILS (package genuinely missing on this distro)
-# -> the failure message surfaces apt-get's own last non-empty stderr line
-# instead of swallowing it, and (for a tool with no fallback hint) still
-# ends with the honest "install manually" (stderr used
-# to be redirected straight to /dev/null, so the adopter never learned WHY
-# the install failed). ─────────────────────────────────────────────────────
 xdir="$work/case-x-bin"
 xhpath=$(mk_ensure_tools_path shellcheck "$xdir")
 printf '#!/bin/sh\necho 1000\n' > "$xdir/id"; chmod +x "$xdir/id"
@@ -1060,10 +829,6 @@ grepq "$outX" -F 'E: Unable to locate package shellcheck' \
 grepq "$outX" -F "install 'shellcheck' manually" || fail "case x: shellcheck has no fallback hint -- expected the generic manual-install fallback (got: $outX)"
 echo "ok: case x — apt-get install failure surfaces its own stderr tail instead of swallowing it"
 
-# ── case y: gitleaks, installable via the SAME apt-get path shellcheck
-# uses, and its failure message (older distro, no
-# package) carries the old 'hint' manager's tarball guidance as a per-tool
-# fallback, not a bare "install manually". ─────────────────────────────────
 ydir="$work/case-y-bin"
 yhpath=$(mk_ensure_tools_path gitleaks "$ydir")
 printf '#!/bin/sh\necho 1000\n' > "$ydir/id"; chmod +x "$ydir/id"
@@ -1093,9 +858,6 @@ grepq "$outY" -F 'install gitleaks from its official release tarball, then re-ru
   || fail "case y: expected the old hint-manager's tarball guidance as gitleaks's fallback hint (got: $outY)"
 echo "ok: case y — gitleaks: apt-get install attempted, failure carries the tarball fallback hint"
 
-# ── case z: bun already installed at ~/.bun/bin -> idempotent, no re-run of
-# the official installer (a re-run used to append a SECOND
-# identical PATH block to ~/.bashrc every time). curl must never be invoked.
 zdir="$work/case-z-bin"; mkdir -p "$zdir"
 zcurlLog="$work/case-z-curl.log"
 cat > "$zdir/curl" <<CURL
@@ -1116,16 +878,6 @@ grepq "$outZ" -F 'export PATH="$HOME/.bun/bin:$PATH"' \
   || fail "case z: expected the shell-rc hint with the export line (got: $outZ)"
 echo "ok: case z — bun already installed: idempotent, no reinstall, PATH hint printed"
 
-# ── case aa: cmdDepsEnsure re-resolves PATH for THIS run
-# 3) and the honest counter (defect 5 in bin.js's own report): a dep whose
-# install recipe lands its binary in $HOME/.bun/bin (mirrors bun's own
-# official installer) is invisible to the caller's PATH, but the
-# post-install re-probe must resolve it via the augmented PATH instead of
-# reporting the CR-fixed "installed but still not found on PATH" false
-# failure, and must say so explicitly (present via the augmented PATH, not
-# the caller's own), not just silently count it a win. A SEPARATE, isolated
-# fixture repo (not the shared one cases l-t use) so this doesn't perturb
-# their counts. ─────────────────────────────────────────────────────────────
 fixtureRepoAA="$work/repo-aa"
 mkdir -p "$fixtureRepoAA/scripts/install" "$fixtureRepoAA/scripts/lib"
 installLogAA="$work/install-calls-aa.log"
@@ -1178,15 +930,6 @@ grepq "$outAA" -F 'hometool: installed to' || fail "case aa: expected the honest
 grepq "$outAA" -F 'not on your PATH; add' || fail "case aa: expected the shell-rc hint (got: $outAA)"
 echo "ok: case aa — cmdDepsEnsure re-resolves PATH mid-run; a dep landing in ~/.bun/bin is verified + honestly reported, not falsely failed"
 
-# ── case cc: a dep a PRIOR run already installed into $HOME/.bun/bin (CR
-# present via the augmented PATH from the START of the
-# run, never on the caller's own PATH, must NOT appear in the `--dry-run`
-# plan or the "about to install" list; `ensure --yes` (it's the only
-# declared dep) reports "nothing to converge" and NEVER invokes the install
-# script. Distinct from case aa: there, the binary doesn't exist until the
-# install script CREATES it during THIS run; here, it already exists BEFORE
-# the run starts, so it must never be re-planned at all. A SEPARATE isolated
-# fixture (own repo/home/log), same convention as case aa. ────────────────
 fixtureRepoCC="$work/repo-cc"
 mkdir -p "$fixtureRepoCC/scripts/install" "$fixtureRepoCC/scripts/lib"
 installLogCC="$work/install-calls-cc.log"
@@ -1245,24 +988,6 @@ grepq "$outCC" -F 'about to install' && fail "case cc: must NEVER print 'about t
 [ -f "$installLogCC" ] && fail "case cc: the install script must NEVER run -- hometool was already present via the augmented PATH from the START of the run (got: $(cat "$installLogCC"))"
 echo "ok: case cc — a dep a PRIOR run already installed into ~/.bun/bin reads present from the START of the run (never replanned, never re-installed)"
 
-# ── case dd: augmentPathForRun (the extracted pure PATH-augmentation
-# helper). An EMPTY originalPath must not leave a trailing path.delimiter
-# or an empty PATH segment
-# `dirsToAdd.join(delim) + delim + originalPath` formula did exactly that
-# whenever originalPath was ""; a trailing/empty segment means an implicit-
-# cwd PATH lookup). Unit-tested directly via require(). bin.js's own CLI
-# auto-run is guarded behind `require.main === module`, so requiring it here
-# never triggers main(), because the trailing-delimiter shape is NOT
-# observable from a live e2e invocation: the "PATH for this run also
-# includes" announcement only lists dirsToAdd by NAME, never the joined PATH
-# string itself, so a PATH="" e2e run cannot prove this one way or the
-# other. ─────────────────────────────────────────────────────────────────
-# The expectations are DERIVED from node's own path.delimiter / path.join
-# rather than hard-coded as ":"-joined POSIX strings: under Windows node
-# the delimiter is ";" and path.join emits backslashes, so literal
-# expectations would fail there for a reason that has nothing to do with
-# the behaviour under test (this suite runs under Git Bash on Windows too
-# -- see winpath above).
 outDD=$(BIN_JS_LIB="$(winpath "$wizard")" "$node_bin" -e "
 const path = require('path');
 const { augmentPathForRun } = require(process.env.BIN_JS_LIB);
@@ -1282,20 +1007,6 @@ echo "$outDD" | jq -e '. as $o | $o.nonEmpty.path == (($o.dirs | join($o.sep)) +
   || fail "case dd: a non-empty originalPath should be appended after the added dirs, unchanged (got: $outDD)"
 echo "ok: case dd — augmentPathForRun: an empty originalPath never leaves a trailing delimiter or an empty PATH segment"
 
-# ══════ wet-run findings (ubuntu_new clean-tools guest) ═════
-#
-# The shellcheck and gitleaks deps now install via `sudo -n apt-get` (proven above), but
-# bun's official installer failed on stock Ubuntu 24.04 with "error: unzip is
-# required to install bun" (curl+tar ship by default, unzip does not).
-# ensure-tools printed only a bare "installer failed" with no cause, qmd then
-# failed downstream on "bun not found", and the counter still printed "bun:
-# installed but still not found on PATH" for a recipe that actually FAILED
-# (ensure_tools() always exits 0 by contract, so that wording was never
-# actually confirmed). Cases ee/ff/hh/gg below cover the three additions.
-
-# ── case ee: bun's installer prerequisite (unzip) is auto-installed via the
-# SAME apt-get path shellcheck/gitleaks already use, BEFORE curl (bun's own
-# installer) ever runs. ─────────────────────────────────────────────────────
 eedir="$work/case-ee-bin"
 eehpath=$(mk_ensure_tools_path unzip "$eedir")
 printf '#!/bin/sh\necho 1000\n' > "$eedir/id"; chmod +x "$eedir/id"
@@ -1307,8 +1018,6 @@ exec "$@"
 SUDO
 chmod +x "$eedir/sudo"
 eeaptLog="$work/case-ee-aptget.log"
-# The stub apt-get "installs" unzip by dropping a stub binary into THIS SAME
-# dir (first on PATH), so a subsequent `command -v unzip` resolves it.
 cat > "$eedir/apt-get" <<AG
 #!/usr/bin/env bash
 echo "apt-get \$*" >> "$(winpath "$eeaptLog")"
@@ -1336,10 +1045,6 @@ grepq "$outEE" -F "installing 'unzip' via apt-get (required by bun's installer)"
   || fail "case ee: expected ensure-tools to ANNOUNCE the unzip pre-install it performed (got: $outEE)"
 echo "ok: case ee — bun's installer prerequisite (unzip) is auto-installed via the same apt-get path before curl ever runs"
 
-# ── case ff: bun's installer needs unzip, but no passwordless sudo is
-# available -> the adopter is told the EXACT privileged command (same
-# wording pattern as the shellcheck/gitleaks privilege probe), and curl
-# (bun's own installer) is NEVER invoked. ──────────────────────────────────
 ffdir="$work/case-ff-bin"
 ffhpath=$(mk_ensure_tools_path unzip "$ffdir")
 printf '#!/bin/sh\necho 1000\n' > "$ffdir/id"; chmod +x "$ffdir/id"
@@ -1368,21 +1073,6 @@ grepq "$outFF" -F 'sudo apt-get install -y unzip' \
   || fail "case ff: expected the exact privileged command for unzip named in the message (got: $outFF)"
 echo "ok: case ff — bun's unzip prerequisite: no passwordless sudo -- names the exact command, never runs the installer"
 
-# ── case hh: bun's official installer BODY fails (network OK, install
-# script errors) -- the failure message now surfaces the installer's own
-# last non-empty stderr line (wet-run fix (B), same shape as the apt/dnf
-# stderr surfacing above), not just the generic manual-install hint. This
-# case isolates the installer-BODY path, so the unzip prerequisite has to
-# be a no-op -- and it is made one HERMETICALLY, by SHADOWING unzip with a
-# stub ahead of the real PATH, rather than by relying on this station
-# happening to have unzip installed. On a host without it,
-# _ensure_bun_prereq_unzip would otherwise go down the real sudo/apt-get
-# path and install a package on the test machine. (Shadowing, not
-# mk_ensure_tools_path's scrub: this case needs unzip PRESENT, and the
-# scrub would drop the whole /usr/bin that also carries the coreutils the
-# installer-body path itself uses.) The fail-loud sudo/apt-get stubs are
-# there for the same reason -- they PROVE the prerequisite short-circuited
-# instead of assuming it, and they shadow the real ones either way.
 hhdir="$work/case-hh-bin"; mkdir -p "$hhdir"
 printf '#!/bin/sh\nexit 0\n' > "$hhdir/unzip"; chmod +x "$hhdir/unzip"
 hhprivLog="$work/case-hh-priv.log"
@@ -1417,16 +1107,6 @@ grepq "$outHH" -F 'fatal: unsupported platform xyz' \
 grepq "$outHH" -F 'install bun manually' || fail "case hh: expected the existing manual-install fallback to remain (got: $outHH)"
 echo "ok: case hh — bun installer BODY failure surfaces its own stderr tail, keeps the manual-install fallback"
 
-# ── case gg: bin.js honest counter. An ensure-tools-manager recipe ALWAYS
-# exits 0 (ensure_tools() is documented to "always return 0; the caller
-# re-checks `command -v`"), so its OWN exit code can never prove "claimed
-# success" the way a script/brew/pip recipe's exit code does (case p,
-# above, already proves the OLD wording stays correct for a script-manager
-# dep). For manager:"ensure-tools", the honest wording instead points at
-# ensure-tools.sh's own diagnostic lines. A throwaway fixture repo ships its
-# OWN scripts/setup/ensure-tools.sh (a no-op stub `ensure_tools() { return
-# 0; }`, mirroring the real contract exactly) so buildDepEntry's manager:
-# "ensure-tools" case dispatches through it just like production. ─────────
 fixtureRepoGG="$work/repo-gg"
 mkdir -p "$fixtureRepoGG/scripts/install" "$fixtureRepoGG/scripts/setup"
 cat > "$fixtureRepoGG/scripts/install/deps.json" <<JSON

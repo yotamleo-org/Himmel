@@ -23,7 +23,7 @@
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 luna_config_lib="$repo_root/scripts/himmelctl/lib/luna-config.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
@@ -44,12 +44,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-cadence-per-unit.XXXXXX")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
-# run from a THROWAWAY directory, never the himmel checkout this
-# suite lives in. `install` resolves a project-scope target to $PWD, so a case
-# answering scope=project from the checkout root aimed the installer at the
-# repo itself -- which bin.js's himmel-clone guard now refuses outright. The cd
-# also closes the older hermeticity hole that same fact created: a non-dry-run
-# project install here spawned adopt.sh against the live checkout.
 cadence_cwd="$work/suite-cwd"; mkdir -p "$cadence_cwd"; cd "$cadence_cwd"
 luna_config_lib_w="$(winpath "$luna_config_lib")"
 
@@ -84,11 +78,6 @@ STUB
 }
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
-
-# ═══════════════════════════════════════════════════════════════════════════
-# case a: a `cadences`-only profile (no `luna` section) arms qmd + graphmap
-# via their own scripts, and does NOT spawn pipeline-cadence.sh (declined).
-# ═══════════════════════════════════════════════════════════════════════════
 
 stubA="$work/stubA"; mkdir -p "$stubA"
 pathA=$(build_path "$stubA" bash jq python3 npm --)
@@ -175,12 +164,6 @@ grepq "$installedBlockA" -F -- 'graphify graph refresh cadence armed' \
   || fail "case a: the summary should report graphify graph refresh cadence armed under installed: (got: $outA)"
 echo "ok: case a — a cadences-only profile (no luna section) arms qmd + graphmap via their own scripts with the documented minimal argv, and never spawns pipeline-cadence.sh when pipeline is declined"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case b: `cadences` is AUTHORITATIVE over the legacy luna.cadenceEnabled
-# boolean when both are present: cadenceEnabled=true + cadences.pipeline=
-# 'off' must NOT arm pipeline.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubB="$work/stubB"; mkdir -p "$stubB"
 pathB=$(build_path "$stubB" bash jq python3 npm --)
 make_git_stub "$stubB" "https://github.com/someone/other-repo.git"
@@ -235,18 +218,6 @@ echo "$outCfgB" | jq -e '.luna.cadence.enabled == false' >/dev/null \
   || fail "case b: luna.cadence.enabled should reflect the AUTHORITATIVE cadences.pipeline='off', not the legacy cadenceEnabled=true (got: $outCfgB)"
 echo "ok: case b — a top-level cadences section is authoritative over the legacy luna.cadenceEnabled boolean"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case e (interactive, installer v1 spec-deviation fix): vault=none -> the
-# vault-gated rows (pipeline/qmd/graphmap) still don't qualify, but the
-# `requires:'none'` rows (drift-fix/upstream-watch/doctor) qualify
-# UNCONDITIONALLY -- so the cadences question IS asked, offering exactly
-# those (pull-cadence still absent: its
-# requires:'env:GOOGLE_HEALTH_REFRESH_TOKEN' is unset in this hermetic HOME).
-# Declining them all (Enter -> the starter preset's empty cadenceIds
-# default) records every offered row 'off', never a fabricated {} for an
-# UNoffered row.
-# ═══════════════════════════════════════════════════════════════════════════
-
 stubE="$work/stubE"; mkdir -p "$stubE"
 pathE=$(build_path "$stubE" bash jq python3 npm --)
 homeE="$work/homeE"; mkdir -p "$homeE"
@@ -280,11 +251,6 @@ grepq "$outE" -F -- '"pull-cadence":' \
   && fail "case e: pull-cadence must stay genuinely absent from cadences (requires env:GOOGLE_HEALTH_REFRESH_TOKEN, unset here) (got: $outE)"
 echo "ok: case e — vault=none still asks cadences (the requires:'none' rows always qualify); declining them all records every offered row off, with the vault-/env-gated rows genuinely absent"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case f: a saved profile still naming the retired codex-sweep / repo-sync
-# rows loads; those ids are dropped with a notice, the rest still validate.
-# ═══════════════════════════════════════════════════════════════════════════
-
 homeF="$work/homeF"; mkdir -p "$homeF"
 profileF="$work/profileF.json"
 cat > "$profileF" <<JSON
@@ -316,11 +282,6 @@ grepq "$outF" -F -- 'codex-sweep cadence arm' \
   && fail "case f: a dropped cadence must never be armed (got: $outF)"
 echo "ok: case f — a profile naming the retired codex-sweep / repo-sync rows loads, with each drop announced"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case g: a `cadences` section naming ONLY retired ids is dropped whole, so
-# the legacy luna.cadenceEnabled=true answer still arms pipeline.
-# ═══════════════════════════════════════════════════════════════════════════
-
 homeG="$work/homeG"; mkdir -p "$homeG"
 profileG="$work/profileG.json"
 cat > "$profileG" <<JSON
@@ -347,11 +308,6 @@ grepq "$outG" -F -- 'luna cadence — would arm via pipeline-cadence.sh' \
   || fail "case g: with only retired ids dropped, luna.cadenceEnabled=true should still arm pipeline (got: $outG)"
 echo "ok: case g — a cadences section of only retired ids is dropped, so the legacy cadenceEnabled answer applies"
 
-# ═══════════════════════════════════════════════════════════════════════════
-# case h: the first run that drops a retired cadence rewrites the profile
-# file without it, so the second run is quiet.
-# ═══════════════════════════════════════════════════════════════════════════
-
 homeH="$work/homeH"; mkdir -p "$homeH"
 profileH="$work/profileH.json"
 cat > "$profileH" <<JSON
@@ -373,7 +329,6 @@ run_h() {
     "$node_bin" "$wizard" "$@" </dev/null 2>&1 )
 }
 saved="$cacheH/install-profile.json"
-# a dry-run preview announces the drop but leaves the file alone
 set +e
 outH0=$(run_h install --dry-run --from-profile "$(winpath "$profileH")"); rcH0=$?
 set -e
@@ -382,7 +337,6 @@ grepq "$outH0" -F -- "dropping retired cadence 'codex-sweep'" \
   || fail "case h: the dry-run preview should announce the drop (got: $outH0)"
 grepq "$(cat "$profileH")" -F -- 'codex-sweep' \
   || fail "case h: a dry-run preview must not rewrite the profile (got: $(cat "$profileH"))"
-# read-only verbs and an ensure dry run read the saved profile and never rewrite it
 set +e
 outHs=$(run_h status --json); rcHs=$?
 outHd=$(run_h ensure --dry-run --no-network --items wiring-pretooluse); rcHd=$?
@@ -391,7 +345,6 @@ set -e
 [ "$rcHd" -eq 0 ] || fail "case h: ensure --dry-run should load (rc=$rcHd): $outHd"
 cmp -s "$profileH" "$saved" \
   || fail "case h: status and ensure --dry-run must leave the saved profile byte-identical (got: $(cat "$saved"))"
-# a symlinked saved profile is never replaced by a regular file
 realH="$work/profileH-real.json"
 mv "$saved" "$realH"; ln -s "$realH" "$saved"
 set +e
@@ -403,7 +356,6 @@ cmp -s "$profileH" "$realH" \
 grepq "$outHl" -F -- 'is a symlink' \
   || fail "case h: the symlink refusal should be said (got: $outHl)"
 rm "$saved"; cp "$profileH" "$saved"; chmod 644 "$saved"
-# a real ensure drops the retired cadence from the saved profile: the first run announces, the second is quiet
 set +e
 outH1=$(umask 077; run_h ensure --no-network --items wiring-pretooluse); rcH1=$?
 outH2=$(run_h ensure --no-network --items wiring-pretooluse); rcH2=$?

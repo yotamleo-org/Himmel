@@ -21,7 +21,7 @@
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 state_lib="$repo_root/scripts/himmelctl/lib/state.js"
 manifest_path="$repo_root/scripts/install/manifest.json"
 [ -f "$state_lib" ] || { echo "FAIL: $state_lib not found" >&2; exit 1; }
@@ -40,7 +40,6 @@ trap cleanup EXIT
 state_lib_w="$(winpath "$state_lib")"
 manifest_w="$(winpath "$manifest_path")"
 
-# ── Case A: deriveTarget(), golden-six + handover-wiring exception ────────
 caseA_dir="$work/caseA-target"; mkdir -p "$caseA_dir"
 homeA="$work/homeA"; mkdir -p "$homeA"
 cacheA="$work/cacheA"
@@ -82,7 +81,6 @@ echo "$outNone" | jq -e '.items["handover-wiring"].enabled == false' >/dev/null 
   || fail "caseA: handover-wiring should be enabled:false when handover.mode=none (got: $outNone)"
 echo "ok: caseA handover-wiring(none) -> disabled"
 
-# ── Case B: ensureTarget(), project + user targets coexist, no collision ──
 caseB_dir="$work/caseB-project"; mkdir -p "$caseB_dir"
 homeB="$work/homeB"; mkdir -p "$homeB"
 cacheB="$work/cacheB"
@@ -108,7 +106,6 @@ echo "$outB" | jq -e '[.targets | to_entries[] | select(.key != "user")][0].valu
   || fail "caseB: the non-'user' target entry should have scope 'project' (got: $outB)"
 echo "ok: caseB project + 'user' targets coexist in one state object, no key collision"
 
-# ── Case C: save()/load() round-trip byte-stably across two saves ──────────
 caseC_dir="$work/caseC-target"; mkdir -p "$caseC_dir"
 homeC="$work/homeC"; mkdir -p "$homeC"
 cacheC="$work/cacheC"
@@ -134,12 +131,6 @@ cmp -s "$work/state-save1.json" "$statePathC" \
   || fail "caseC: state.json should round-trip byte-identically across two saves"
 echo "ok: caseC write->read round-trips byte-stably across two saves"
 
-# ── Case D: ensureTarget migrates a PRE-CHANGE existing
-# target: it backfills manifest items the target's persisted `items` map
-# doesn't yet carry (simulating a manifest that gained items after this
-# target was first derived, e.g. an install predating this repo's most
-# recent `himmel-update`), leaving every already-tracked item's enabled flag
-# and overrides byte-for-byte untouched. ─────────────────────────────────────
 caseD_dir="$work/caseD-target"; mkdir -p "$caseD_dir"
 homeD="$work/homeD"; mkdir -p "$homeD"
 cacheD="$work/cacheD"
@@ -190,10 +181,6 @@ echo "$outD" | jq -e '.migrated.items["qmd-binary"].enabled == true' >/dev/null 
   || fail "caseD: migrated qmd-binary should be backfilled enabled:true under profile 'all' (got: $outD)"
 echo "ok: caseD — qmd-binary backfilled enabled:true"
 
-# graphify is scope:["user"] only; this target is scope 'project', so its
-# backfilled membership check (scopes.includes('project')) reads false,
-# asserted explicitly so the migration's per-item rule (not just presence) is
-# exercised in both directions.
 echo "$outD" | jq -e '.migrated.items["graphify"].enabled == false' >/dev/null \
   || fail "caseD: migrated graphify (scope:user-only) should backfill enabled:false under a project-scope target (got: $outD)"
 echo "ok: caseD — ensureTarget backfills missing manifest items (qmd-binary:true, graphify:false) into an existing target"
@@ -211,17 +198,6 @@ echo "$outD" | jq -e '.after.targets | to_entries[0].value.items["qmd-binary"].e
   || fail "caseD: the migration should round-trip through save() (got: $outD)"
 echo "ok: caseD — migration round-trips through save()/load()"
 
-# ── Case E: migration membership must key off the
-# AUTHORITATIVE invocation scope (cachedAnswers.scope, the same value that
-# picked which target entry we're even operating on), NEVER the target's own
-# PERSISTED `.scope` field, which can independently drift (a hand-edit, a
-# pre-schema-fix state file, the same class of defect `lastEnsured`/
-# `overrides` already guard against). Repro: a project-scope target whose
-# persisted `.scope` somehow reads "user" gains a project-ONLY item after an
-# upgrade: the item must still backfill enabled:true (project scope really
-# is desired here), not enabled:false (what a naive read of the stale
-# persisted scope would produce, forever, since the item-exists guard skips
-# it on every later run once wrongly backfilled). ─────────────────────────
 caseE_dir="$work/caseE-target"; mkdir -p "$caseE_dir"
 homeE="$work/homeE"; mkdir -p "$homeE"
 cacheE="$work/cacheE"
@@ -265,9 +241,6 @@ echo "$outE" | jq -e '.migrated.items["pre-commit-hooks"].enabled == true' >/dev
   || fail "caseE: a project-only item backfilled under a target with a STALE persisted scope:'user' must still key off the AUTHORITATIVE invocation scope 'project' (got: $outE)"
 echo "ok: caseE — migration membership uses the authoritative invocation scope, never a stale persisted target.scope"
 
-# ── caseF: the pre-commit framework item is wanted only when a
-# luna vault is selected or the contributor overlay is on; a vault=none
-# starter install places native gates and must not list it. ─────────────────
 mkdir -p "$work/tgtF-without"
 outF=$(cd "$work/tgtF-without" && HOME="$work/homeF" HIMMELCTL_CACHE_DIR="$(winpath "$work/cacheF")" "$node_bin" -e "
 const state = require('$state_lib_w');
@@ -285,10 +258,6 @@ echo "$outF" | jq -e '.none == false and .vault == true and .contrib == true' >/
   || fail "caseF: pre-commit must be unwanted for vault=none, wanted with a vault or devOverlay (got: $outF)"
 echo "ok: caseF — pre-commit framework item is not wanted for a vault=none starter install"
 
-# a core target with vault=none that ships its OWN
-# .pre-commit-config.yaml still needs the framework (adopt.sh keeps the
-# uv/pipx check for it): himmelctl must agree. Project scope only; the
-# target is the cwd, the same key state.js's targetKeyForScope uses.
 mkdir -p "$work/tgtF-with" "$work/tgtF-without"
 : > "$work/tgtF-with/.pre-commit-config.yaml"
 membershipF() {

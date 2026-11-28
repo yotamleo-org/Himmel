@@ -17,9 +17,9 @@ const JSONL = [
 
 test("record appends a breadcrumb", async () => {
   const { file } = ctx();
-  await record({ file, task:"t", ticket:"HIMMEL-216", handover:"/h/x.md", cwd:"C:/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
+  await record({ file, task:"t", ticket:"ACME-216", handover:"/h/x.md", cwd:"C:/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
   const rows = await readBreadcrumbs(file);
-  expect(rows.length).toBe(1); expect(rows[0].ticket).toBe("HIMMEL-216");
+  expect(rows.length).toBe(1); expect(rows[0].ticket).toBe("ACME-216");
 });
 
 test("parseTranscriptTail extracts start, first-load, last text, Q+answers (utf8 → survives)", async () => {
@@ -36,14 +36,14 @@ test("resolve A-path: breadcrumb cwd → slug → newest transcript", async () =
   const { dir, file } = ctx();
   const proj = join(dir, "projects", "C--repo"); await mkdir(proj, { recursive: true });
   writeFileSync(join(proj, "s.jsonl"), JSONL, "utf8");
-  await record({ file, task:"z", ticket:"HIMMEL-216", handover:"/h/x.md", cwd:"C:/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
+  await record({ file, task:"z", ticket:"ACME-216", handover:"/h/x.md", cwd:"C:/repo", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
   const r = await resolve({ file, projectsDir: join(dir, "projects") });
   expect(r.found).toBe(true); expect(r.source).toBe("breadcrumb"); expect(r.last_question).toBe("A or B?");
 });
 
 test("resolve degrades to not-found on empty projects dir", async () => {
   const { dir, file } = ctx();
-  await record({ file, task:"z", ticket:"HIMMEL-1", handover:"", cwd:"C:/nope", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
+  await record({ file, task:"z", ticket:"ACME-1", handover:"", cwd:"C:/nope", armed_at:"2026-05-30T00:57:00Z", mode:"ticket" });
   const r = await resolve({ file, projectsDir: join(dir, "empty") });
   expect(r.found).toBe(false);
 });

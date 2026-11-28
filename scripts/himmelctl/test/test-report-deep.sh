@@ -96,13 +96,11 @@ run_report() {
 
 snap() { ( cd "$fixtureRepo" && find . -type f -print0 | sort -z | xargs -0 cksum ); }
 
-# ── a. no --deep, no wiring rows ────────────────────────────────────────────
 run_report --json > "$work/plain.json" 2> "$work/plain.err" || { cat "$work/plain.err" >&2; fail "report --json failed"; }
 n=$(jq '[.rows[]|select(.source=="wiring")]|length' "$work/plain.json")
 [ "$n" -eq 0 ] || fail "wiring rows present without --deep ($n)"
 pass "a no wiring rows without --deep"
 
-# ── b. --deep rows ──────────────────────────────────────────────────────────
 before=$(snap)
 run_report --json --deep > "$work/deep.json" 2> "$work/deep.err" || { cat "$work/deep.err" >&2; fail "report --json --deep failed"; }
 for id in precommit:alpha-hook precommit:beta-hook claude-hook:PreToolUse:present.sh claude-hook:PreToolUse:missing.sh git-hook:pre-commit git-hook:pre-push ci:ci.yml; do
@@ -114,7 +112,6 @@ bad=$(jq -r '.rows[]|select(.source=="wiring")|select((.group|type)!="string" or
 [ "$(jq '[.rows[].id]|length - (unique|length)' "$work/deep.json")" -eq 0 ] || fail "duplicate row ids"
 pass "b --deep adds one row per pre-commit id, Claude hook, git hook, workflow"
 
-# ── c. installed is derived ─────────────────────────────────────────────────
 inst() { jq -r --arg id "$1" '.rows[]|select(.id==$id)|.installed.state' "$work/deep.json"; }
 [ "$(inst claude-hook:PreToolUse:present.sh)" = present ] || fail "present.sh not present"
 [ "$(inst claude-hook:PreToolUse:missing.sh)" = absent ] || fail "missing.sh not absent"
@@ -126,22 +123,16 @@ jq -e '.rows[]|select(.id=="claude-hook:PreToolUse:missing.sh")|.health=="fail" 
 [ "$(inst ci:ci.yml)" = present ] || fail "ci.yml not present"
 pass "c installed derived from files"
 
-# ── d. fires unverified ─────────────────────────────────────────────────────
 [ "$(jq '[.rows[]|select(.source=="wiring" and .fires.state!="unverified")]|length' "$work/deep.json")" -eq 0 ] || fail "a wiring row claims fires"
 pass "d fires unverified on every wiring row"
 
-# ── e. read-only ────────────────────────────────────────────────────────────
 [ "$before" = "$(snap)" ] || fail "fixture tree changed during report --deep"
 pass "e report --deep is read-only"
 
-# ── f. --deep needs --json ──────────────────────────────────────────────────
 run_report --deep > /dev/null 2>&1; rc=$?
 [ "$rc" -eq 2 ] || fail "report --deep without --json rc=$rc, want 2"
 pass "f --deep without --json refused"
 
-# ── g. default_stages ───────────────────────────────────────────────────────
-# only the pre-commit launcher is installed; a hook with no stages: under
-# default_stages [pre-push] is served by the (missing) pre-push hook.
 stageRepo="$work/stage-repo"; cp -r "$fixtureRepo" "$stageRepo"
 cat > "$stageRepo/.pre-commit-config.yaml" <<'YAML'
 default_stages: [pre-push]
@@ -162,7 +153,6 @@ REPO="$stageRepo" run_report --json --deep > "$work/stage.json" 2>/dev/null || f
 [ "$(sinst precommit:gamma-hook)" = present ] || fail "gamma-hook not present once pre-push launcher exists"
 pass "g hook without stages follows default_stages"
 
-# ── h. foreign git hook ─────────────────────────────────────────────────────
 foreignRepo="$work/foreign-repo"; cp -r "$fixtureRepo" "$foreignRepo"
 printf '#!/usr/bin/env bash\necho some other tool\n' > "$foreignRepo/.git/hooks/pre-commit"
 REPO="$foreignRepo" run_report --json --deep > "$work/foreign.json" 2> "$work/foreign.err" || { cat "$work/foreign.err" >&2; fail "foreign report failed"; }

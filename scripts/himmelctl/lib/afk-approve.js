@@ -1,23 +1,4 @@
 'use strict';
-// scripts/himmelctl/lib/afk-approve.js: `himmelctl approve <id>`, `himmelctl deny <id>` and
-// `himmelctl approve status <id>`: the SSH way to answer an AFK request.
-//
-// A thin caller of the root afk-sudo helper, the same helper the Telegram route calls:
-//   sudo -n /usr/local/libexec/himmel/afk-sudo approve|deny ID --from OP --chat OP --via ssh --approver USER
-// The helper and its broker do every check (nonce, TOTP code, replay, expiry, operator id, the frozen
-// record, the never-remote floor). This file only
-//   - refuses unless it runs as the config's operator_user, before anything is sent,
-//   - sends the config's own operator_id as --from/--chat, so SSH can never name anyone else,
-//   - tags the call --via ssh --approver <that user>, which the ledger rows carry, and
-//   - for an approve, asks for the nonce from the request's Telegram notice, refuses a malformed one, and only
-//     then asks for the TOTP code (one line each on stdin, masked prompts on a TTY); for a deny, reads the nonce
-//     (and the code once the request has seen three wrong nonces) on one line. Both go to the helper's stdin,
-//     never argv, a log or a ledger row.
-//
-// Test seams (an operator-run CLI gains no privilege from them: they only change which file this
-// user's own process reads, or which program it runs in place of `sudo -n <helper>`):
-//   HIMMELCTL_AFK_CONFIG  config path (default /etc/himmel/afk-sudo.json)
-//   HIMMELCTL_AFK_SUDO    program run in place of `sudo -n <helper>`
 
 const fs = require('fs');
 const os = require('os');
@@ -43,7 +24,7 @@ function replyReader(input, output) {
   if (input.isTTY) {
     const ask = async (label) => {
       const reply = await require('./secret-prompt').readMasked(label, { input, output });
-      input.pause(); // readMasked leaves stdin flowing, which would keep this process alive after the reply
+      input.pause();
       return reply;
     };
     ask.close = async () => {};
@@ -67,7 +48,6 @@ function replyReader(input, output) {
   return ask;
 }
 
-// verb: approve | deny | status. Returns the exit code (0 ok, 2 usage, 5 refused or failed).
 async function runAfkApprove({ verb, id, env = process.env, input = process.stdin, output = process.stdout, out = console.log, err = console.error }) {
   if (!ID_RE.test(id || '')) {
     err(`himmelctl ${verb}: the id is 8 characters of a-z and 2-7`);

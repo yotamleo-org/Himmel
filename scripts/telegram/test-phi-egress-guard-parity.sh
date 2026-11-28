@@ -46,18 +46,13 @@ CLAUDE_CODEX="$REPO_ROOT/scripts/claude-codex"
 TS_VERDICT="$HERE/phi-egress-guard-verdict.ts"
 
 if ! command -v bun >/dev/null 2>&1; then
-  echo "[SKIP] test-phi-egress-guard-parity.sh — bun not found on PATH; the phi-egress-guard.ts side of the HIMMEL-2204 parity check did NOT run on this host."
+  echo "[SKIP] test-phi-egress-guard-parity.sh — bun not found on PATH; the phi-egress-guard.ts side of the parity check did NOT run on this host."
   exit 0
 fi
 for f in "$CLAUDE_CODEX" "$TS_VERDICT"; do
   if [ ! -f "$f" ]; then echo "FAIL: $f not found"; exit 1; fi
 done
 
-# Extract the REAL path_under_any() function verbatim from scripts/claude-codex
-# (bounded sed: opening line to the closing brace at column 0) rather than
-# hand-copying its logic, sourcing claude-codex itself would run its whole
-# launcher body, not just define the function. claude-codex's version calls
-# norm_path, so that is extracted the same way.
 _extracted_path_under_any="$(mktemp)"
 {
   sed -n '/^norm_path() {/,/^}/p' "$CLAUDE_CODEX"
@@ -75,8 +70,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s (bash=%s ts=%s)\n' "$1" "$2" "$3"; failures=$((failures+1)); }
 
-# _bash_under_any <target> <listfile> -> hit | miss | unreadable, from the
-# REAL claude-codex path_under_any (0=hit, 2=unreadable, else miss).
 _bash_under_any() {
     local target="$1" listfile="$2" rc
     path_under_any "$target" "$listfile"; rc=$?
@@ -87,8 +80,6 @@ _bash_under_any() {
     esac
 }
 
-# _bash_phi_egress_verdict <cwd> <cfgdir> -> the bash-side reference verdict,
-# in the same label space phi-egress-guard-verdict.ts prints.
 _bash_phi_egress_verdict() {
     local cwd="$1" cfgdir="$2" rc
     [ -e "$cwd/.salus" ] && { echo DENY_SALUS; return; }
@@ -106,7 +97,6 @@ _bash_phi_egress_verdict() {
     echo ALLOW
 }
 
-# check <label> <cwd> <cfgdir> -> runs both sides, compares verdicts.
 check() {
     local label="$1" cwd="$2" cfgdir="$3" bash_v ts_v
     bash_v="$(_bash_phi_egress_verdict "$cwd" "$cfgdir")"
@@ -118,7 +108,6 @@ check() {
     fi
 }
 
-# --- fixture workspace -------------------------------------------------
 WS="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then WS="$(cygpath -m "$WS")"; fi
 trap 'rm -rf "$WS" "$_extracted_path_under_any"' EXIT

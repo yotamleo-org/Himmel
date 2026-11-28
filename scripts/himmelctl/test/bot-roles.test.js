@@ -1,7 +1,4 @@
 'use strict';
-// node --test scripts/himmelctl/test/bot-roles.test.js
-// The one role-disjointness rule (lib/bot-roles.js) and the distinct-tokens probe that uses it.
-// Tokens here are made-up canaries, never a credential.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -52,7 +49,6 @@ test('roleConflict_pending_counts_as_taken', () => {
   assert.equal(c.conflictsWith, 'pending');
   assert.equal(roles.roleConflict('333', 'bridge', ids).conflictsWith, 'pending');
   assert.equal(roles.roleConflict('333', 'notice', { notice: '333', pending: ['333'] }), null);
-  // the same pending id still blocks every other role
   assert.equal(roles.roleConflict('333', 'main', { notice: '333', pending: ['333'] }).conflictsWith, 'notice');
 });
 
@@ -94,7 +90,6 @@ test('distinct_tokens_reads_no_peer_bridge_dir', (t) => {
     fs.chmodSync(d, 0o000);
   }
   t.after(() => { for (const d of fenced) fs.chmodSync(d, 0o700); });
-  // Mode 000 does not stop root, so also watch every fs call the probe makes.
   const touched = [];
   for (const m of ['readFileSync', 'readdirSync', 'statSync', 'existsSync', 'openSync', 'lstatSync', 'accessSync']) {
     const orig = fs[m];

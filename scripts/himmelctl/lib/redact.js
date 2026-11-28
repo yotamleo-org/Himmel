@@ -1,16 +1,4 @@
 'use strict';
-// scripts/himmelctl/lib/redact.js (spec A14b): the one
-// redactor every string leaving the config feed (and, in P3/P4, the UI server)
-// passes through. Defence in depth on top of A7 (secrets show presence only).
-//
-// Replaces, with REDACTED:
-//   - any caller-supplied literal (the .env values, see envValues())
-//   - well-known token shapes (GitHub, Slack, AWS, OpenAI/Anthropic-style sk-,
-//     JWTs, Bearer headers)
-//   - the value of NAME=value / NAME: value when NAME looks secret-bearing
-//   - any other 32+ char mixed letter+digit run that is not a path segment or
-//     a pure-hex digest (git shas stay readable) or a hyphenated session name
-//
 
 const fs = require('fs');
 const path = require('path');
@@ -29,12 +17,6 @@ const TOKEN_SHAPES = [
 const SECRET_ASSIGN = /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL)[A-Za-z0-9_]*)(\s*[=:]\s*)(?!‹)(["']?)[^\s"',;)]{4,}\3/gi;
 const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 
-// A session name (acme-roadmap-chief-2026-11-04-N4748-fix-the-hud-lines) is 3+ hyphen-joined
-// word segments, so LONG_RUN leaves it readable. A segment is a word (all-lower, Capitalised,
-// ALL-CAPS), digits, or a short (≤5) letter+digit id; at most two ids per name. A longer
-// letter+digit segment, mixed-case junk, an underscore, a UUID anywhere in the run or a
-// 6+ char lowercase-hex segment (a nonce) marks a random token: it still masks.
-// Token shapes, NAME=value and .env literals run before LONG_RUN and are unaffected.
 const WORD_SEGMENT = /^(?:[A-Za-z][a-z]*|[A-Z]+|[0-9]+)$/;
 const SHORT_ID = /^[A-Za-z0-9]{1,5}$/;
 const UUID_SHAPE = /(?:^|-)[A-Za-z0-9]{8}(?:-[A-Za-z0-9]{4}){3}-[A-Za-z0-9]{12}(?:-|$)/;
@@ -56,16 +38,9 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Literals to scrub: the .env values of secret-bearing keys, 3+ chars. A
-// literal under 6 chars is matched only as a whole token (not inside a longer
-// word), so a short secret is scrubbed without shredding ordinary words; plain
-// config such as a project key or a step list is not secret-named and stays
-// readable in titles and remedies. `parseDotEnv` is probes.js's parser, passed in.
 const SECRET_KEY = /TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|COOKIE|CREDENTIAL/i;
 const MIN_LITERAL = 3;
 const SHORT_LITERAL = 6;
-// probes.js's parser keeps an unbalanced quote (a multiline value's opener, or a
-// dangling one), so the literal would never match the bare text: strip it.
 function unquote(v) {
   return v.replace(/^["']+/, '').replace(/["']+$/, '');
 }
@@ -75,9 +50,6 @@ function secretValues(obj) {
     .map(([, v]) => unquote(v))
     .filter((v) => v.length >= MIN_LITERAL);
 }
-// The continuation lines of a quoted value that spans lines (the parser reads
-// only the first). Every line of such a secret-named value is a literal.
-// Index of the closing quote q in str; a backslash-escaped double quote does not close.
 function closeIdx(str, q) {
   for (let i = 0; i < str.length; i++) {
     if (q === '"' && str[i] === '\\') { i++; continue; }
@@ -100,28 +72,24 @@ function multilineValues(raw) {
   }
   return out.map((v) => v.trim()).filter((v) => v.length >= MIN_LITERAL);
 }
-// raw: .env text; extraEnv: optional object (process.env) whose secret-named values count too.
 function envValues(raw, parseDotEnv, extraEnv) {
   let parsed = {};
   try { parsed = parseDotEnv(raw) || {}; } catch { parsed = {}; }
   return secretValues(parsed).concat(multilineValues(raw), secretValues(extraEnv));
 }
 
-// The wizard's stores (secret-store.js storePaths) as literals: each file store's
-// secret-named values, plus every file under the MCP secrets dir (one 0600 file
-// per key, so the content is the secret whatever its name).
 function storeLiterals(files, parseDotEnv, mcpDir) {
   const out = [];
   for (const f of files || []) {
-    try { out.push(...envValues(fs.readFileSync(f, 'utf8'), parseDotEnv)); } catch { /* absent store */ }
+    try { out.push(...envValues(fs.readFileSync(f, 'utf8'), parseDotEnv)); } catch { }
   }
   let servers = [];
-  try { servers = fs.readdirSync(mcpDir); } catch { /* no MCP store */ }
+  try { servers = fs.readdirSync(mcpDir); } catch { }
   for (const server of servers) {
     let keys = [];
-    try { keys = fs.readdirSync(path.join(mcpDir, server)); } catch { continue; /* not a server dir */ }
+    try { keys = fs.readdirSync(path.join(mcpDir, server)); } catch { continue; }
     for (const key of keys) {
-      try { const v = fs.readFileSync(path.join(mcpDir, server, key), 'utf8').trim(); if (v.length >= MIN_LITERAL) out.push(v); } catch { /* unreadable */ }
+      try { const v = fs.readFileSync(path.join(mcpDir, server, key), 'utf8').trim(); if (v.length >= MIN_LITERAL) out.push(v); } catch { }
     }
   }
   return out;
@@ -131,7 +99,6 @@ function redact(input, opts) {
   if (typeof input !== 'string' || input === '') return input;
   let s = input;
   const literals = ((opts && opts.literals) || []).filter((v) => typeof v === 'string' && v.length >= MIN_LITERAL);
-  // longest first so a value that contains a shorter one is replaced whole
   for (const v of literals.slice().sort((a, b) => b.length - a.length)) {
     const body = escapeRe(v);
     s = s.replace(new RegExp(v.length < SHORT_LITERAL ? `(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])` : body, 'g'), REDACTED);
@@ -143,9 +110,6 @@ function redact(input, opts) {
   return s;
 }
 
-// Deep-redact every string in a JSON-shaped value. An `id` is a row key we
-// mint (`secret:NAME` would otherwise read as `secret: value`), but part of it
-// comes from subprocess output, so it still gets literal + token-shape redaction.
 function redactDeep(v, opts) {
   if (typeof v === 'string') return redact(v, opts);
   if (Array.isArray(v)) return v.map((x) => redactDeep(x, opts));

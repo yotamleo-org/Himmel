@@ -13,12 +13,6 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { mintRetaskNonce, composeRetaskBlock, composeWaiterBlock, composeWriteSetBlock } from "./brief-blocks";
 
-// argv carries ONLY enums, ids and paths, never free text. A
-// model-authored string containing `$`/backticks/`&&` bails Claude Code's
-// native permission matcher to an interactive prompt an unattended judge
-// cannot answer (the same reasoning as the worker manifest's --evidence-file /
-// --title-file convention, design §4.2). The task body therefore arrives
-// exclusively via --task-file, never as a positional or flag value.
 export type ComposeBriefArgs = {
   lane: string;
   model: string;
@@ -30,27 +24,13 @@ export type ComposeBriefArgs = {
 
 const USAGE = "usage: compose-brief --lane <l> --model <m> --effort <e> --task-file <f> [--write-set <path>]... --out <path>";
 
-// Same style as spawn-glm.ts: --help/-h short-circuits before any side
-// effect, checked on the raw argv before parsing.
 export function isHelpFlag(argv: string[]): boolean {
   return argv.includes("--help") || argv.includes("-h");
 }
 
-// Enforce the argv contract
-// ("argv carries ONLY enums, ids and paths, never free text", line 16 above)
-// structurally instead of just documenting it. --lane/--model/--effort get
-// interpolated verbatim into the brief header, and --write-set values into
-// the write-set block; unvalidated, a newline in any of them forges brief
-// sections. ENUM_RE pins the header fields to identifier shape; --write-set
-// only rejects control chars (newlines included), it still needs ordinary
-// path characters (spaces, /, \, :), so no full path grammar here (that's
-// single-writer enforcement's job, out of scope for this fix).
 const ENUM_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const hasControlChar = (v: string): boolean => /[\x00-\x1f]/.test(v);
 
-// Mirrors spawn-glm.ts's parseArgs: a value-taking flag with no value, or a
-// missing required flag, is a clean usage refusal, never a silent undefined
-// that surfaces later as a confusing crash.
 export function parseArgs(argv: string[]): { ok: true; args: ComposeBriefArgs } | { ok: false; error: string } {
   let lane: string | undefined;
   let model: string | undefined;
@@ -76,10 +56,6 @@ export function parseArgs(argv: string[]): { ok: true; args: ComposeBriefArgs } 
   return { ok: true, args: { lane, model, effort, taskFile, writeSet, out } };
 }
 
-// Pure composition. The document order is the C4 acceptance shape (design
-// §4.3 / §8): header, task body, write-set (omitted when empty), waiter,
-// RETASK (fresh nonce every call). `nonce` is injected so tests can assert
-// against a known token instead of parsing one back out.
 export function composeBrief(args: { lane: string; model: string; effort: string; taskBody: string; writeSet: string[] }, nonce: string): string {
   const header = `LANE: ${args.lane}  MODEL: ${args.model}  EFFORT: ${args.effort}`;
   const writeSetBlock = composeWriteSetBlock(args.writeSet);
@@ -99,10 +75,6 @@ async function main(): Promise<void> {
   if (!parsed.ok) { console.error(`compose-brief: ${parsed.error}`); console.error(USAGE); process.exit(2); }
   const { lane, model, effort, taskFile, writeSet, out } = parsed.args;
 
-  // C4: refuse before any side effect (no --out write) if the
-  // task file is missing or unreadable. Free text arrives via files, never
-  // argv, and an unreadable file must not silently compose a brief with an
-  // empty task body.
   let taskBody: string;
   try {
     taskBody = readFileSync(resolve(taskFile), "utf8");

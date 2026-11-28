@@ -22,22 +22,15 @@ import {
   gitProbe,
 } from "./huge-diff-guard";
 
-// Real-git cases spawn ~a dozen git processes each; bun's 5000ms default is
-// tight on Windows (mirrors spawn-claudex.test.ts's CX_GIT_TEST_TIMEOUT_MS).
 const GIT_TEST_TIMEOUT_MS = 60_000;
 
-// Windows holds git's pack/index handles briefly after the process exits, so a
-// temp-dir teardown can EBUSY on a test that otherwise passed (same helper +
-// rationale as spawn-glm.test.ts's rmQuiet). Cleanup failure is not a result.
 const rmQuiet = (p: string) => { try { rmSync(p, { recursive: true, force: true }); } catch (_) {} };
-
-// ── parseLsTreeSizes ──────────────────────────────────────────────────────────
 
 test("parseLsTreeSizes: parses blob sizes by the tab separator, skips non-blob rows", () => {
   const out = [
     "100644 blob 16ea5269ac3b4864665b688b18de1af8313ba4d3 1217325\tgraphify-out/graph.json",
     "100644 blob ac5d40f9b63f6e8a6aec27d3030ef3da0caa5345 56227\tgraphify-out/GRAPH_REPORT.md",
-    "160000 commit a90d1a0aaae4a8f4d1c1c9e2f0e6d4a1b2c3d4e5 -\tvendor/submodule", // submodule: no size
+    "160000 commit a90d1a0aaae4a8f4d1c1c9e2f0e6d4a1b2c3d4e5 -\tvendor/submodule",
     "garbage line without a tab",
   ].join("\0");
   const sizes = parseLsTreeSizes(out);
@@ -48,20 +41,14 @@ test("parseLsTreeSizes: parses blob sizes by the tab separator, skips non-blob r
 });
 
 test("parseLsTreeSizes: git PADS the size column (`ls-tree -l` right-aligns it), so meta is whitespace-run separated, never single-space split", () => {
-  // Verbatim shape of real `git ls-tree -r -l -z` output for sub-7-digit sizes
-  // (verified against this repo's own GRAPH_REPORT.md): the sha is followed by
-  // multiple spaces before a right-aligned size. A single-space split reads
-  // meta[3] === "" there, and Number("") === 0, the file silently weighs 0.
   const out = [
     "100644 blob ac5d40f9b63f6e8a6aec27d3030ef3da0caa5345   56227\tgraphify-out/GRAPH_REPORT.md",
     "100644 blob 16ea5269ac3b4864665b688b18de1af8313ba4d3 1217325\tgraphify-out/graph.json",
   ].join("\0");
   const sizes = parseLsTreeSizes(out);
-  expect(sizes.get("graphify-out/GRAPH_REPORT.md")).toBe(56227); // NOT 0
-  expect(sizes.get("graphify-out/graph.json")).toBe(1217325); // 7-digit sizes are unpadded either way
+  expect(sizes.get("graphify-out/GRAPH_REPORT.md")).toBe(56227);
+  expect(sizes.get("graphify-out/graph.json")).toBe(1217325);
 });
-
-// ── findDominatingPath (pure threshold table) ─────────────────────────────────
 
 const MiB = 1024 * 1024;
 
@@ -96,8 +83,6 @@ test("findDominatingPath: empty input -> null (a branch with no diff is silent)"
   expect(findDominatingPath([])).toBeNull();
 });
 
-// ── rename pairing (the hazard the WORKER ingests) ───────
-
 test("parseNameStatusRenames: R rows carry TWO paths and pair them; every other status advances by one", () => {
   const out = ["M\0src/a.ts\0", "R100\0old/big.json\0new/big.json\0", "D\0gone.txt\0", "A\0added.txt\0"].join("");
   expect(parseNameStatusRenames(out)).toEqual([{ oldPath: "old/big.json", newPath: "new/big.json" }]);
@@ -116,8 +101,6 @@ test("mergeRenamePairs: a detected pair becomes ONE hazard at the SUM of both si
     { path: "old/big.json -> new/big.json", bytes: 9 * MiB },
     { path: "src.ts", bytes: 10 },
   ]);
-  // the point of the grouping: un-grouped, two ~equal sides never reach the
-  // 90% share; grouped, the rename IS the dominating hazard.
   expect(findDominatingPath([
     { path: "old/big.json", bytes: 5 * MiB },
     { path: "new/big.json", bytes: 4 * MiB },
@@ -126,13 +109,7 @@ test("mergeRenamePairs: a detected pair becomes ONE hazard at the SUM of both si
   expect(findDominatingPath(merged)?.path).toBe("old/big.json -> new/big.json");
 });
 
-// ── checkHugeDiff decision shape (stubbed probe, no git needed) ──────────────
-
 test("checkHugeDiff: a dominating probe yields a WARNING naming lane, path, and share — and NOTHING else (warn-only)", () => {
-  // Explicit base: this stub pins the DECISION shape with a fixed probe
-  // sequence (merge-base, then the -z name-only diff, then -z ls-tree for
-  // branch then merge-base, outputs NUL-delimited, as real git emits them);
-  // an undefined base would add the resolver's probes ahead of them.
   const lsOut = "100644 blob aa 16000000\tgraphify-out/graph.json\0" + "100644 blob bb 2000\tsrc/a.ts\0";
   let call = 0;
   const probe = () => {
@@ -147,7 +124,6 @@ test("checkHugeDiff: a dominating probe yields a WARNING naming lane, path, and 
   expect(res.note).toContain("graphify-out/graph.json");
   expect(res.note).toMatch(/[0-9]+\.[0-9]%/);
   expect(res.note).toContain("fail-open");
-  // warn-only contract: the ONLY key is `note`, there is no refusal to act on
   expect(Object.keys(res)).toEqual(["note"]);
 });
 
@@ -159,24 +135,7 @@ test("checkHugeDiff: a THROWING probe (unresolvable git) is silent {}", () => {
   expect(checkHugeDiff("spawn-glm", { cwd: "/nowhere", branch: "b" }, (() => { throw new Error("spawn ENOENT"); }) as typeof gitProbe)).toEqual({});
 });
 
-// ── the printed note cannot forge or reorder dispatch-log lines ─
-//
-// A git path is bytes and may legally contain newlines and other control
-// characters (the -z probes emit them verbatim; `ls-tree -z` entries carry the
-// raw path after the tab). This note lands in dispatch logs an operator scans
-// line-by-line when diagnosing a dead dispatch, a raw \n inside the path
-// would let a crafted filename spawn whole spoofed lines ("WARNING",
-// "Dispatching anyway", fake next-entry markers). EVERY repository-controlled
-// field interpolated into the note (path, base, AND branch) must go through
-// ONE log-safe encoder: ref names reject ASCII controls by format but DO
-// admit the Unicode ones (U+2028/U+2029 line separators legally render as
-// line breaks in Unicode-aware viewers; Cf bidi controls such as U+202E
-// visually reorder the line), so the round-1 claim that base/branch "cannot
-// carry them" held only for the ASCII range.
-
 test("checkHugeDiff: a dominating path containing a NEWLINE is printed escaped — the note never carries a raw control character", () => {
-  // Same stub shape as the decision-table test above (explicit base: probe 1
-  // merge-base, probe 2 the -z name-only diff, probes 3+ the -z ls-trees).
   const evil = "evil\nalternate WARNING: totally fine";
   const lsOut = `100644 blob aa 16000000\t${evil}\0` + "100644 blob bb 2000\tsrc/a.ts\0";
   let call = 0;
@@ -188,15 +147,8 @@ test("checkHugeDiff: a dominating path containing a NEWLINE is printed escaped �
   };
   const res = checkHugeDiff("spawn-glm", { cwd: "/nowhere", branch: "glm/x", base: "main" }, probe);
   expect(res.note).toBeDefined();
-  // the escaped form keeps the name recognizable...
   expect(res.note).toContain("evil\\u000aalternate");
-  // ...and the raw control character NEVER enters the note (ratchet: pre-fix
-  // the path was interpolated verbatim, so both assertions fail)
   expect(res.note).not.toContain("evil\nalternate");
-  // the whole escaped range is covered, not just \n: BEL (C0), DEL (0x7f),
-  // and U+009F (C1) through the same stub shape. Built from code points,
-  // not string-literal escapes, so the SOURCE stays ASCII-clean while the
-  // value carries the raw controls git would emit.
   const ctrl = (path: string) => {
     let c = 0;
     return () => {
@@ -211,16 +163,10 @@ test("checkHugeDiff: a dominating path containing a NEWLINE is printed escaped �
   const res2 = checkHugeDiff("spawn-glm", { cwd: "/nowhere", branch: "glm/x", base: "main" }, ctrl(poison) as typeof gitProbe);
   expect(res2.note).toBeDefined();
   expect(res2.note).toContain("a\\u0007b\\u007fc\\u009f d\\u2028e\\u202ef\\u2029g");
-  // no raw C0 (0x00-0x1f), DEL (0x7f), C1 (0x80-0x9f), U+2028/U+2029 (Zl/Zp),
-  // or Cf (bidi/format) code point anywhere, the classes \\p{Cc}, \\p{Cf},
-  // \\u2028, \\u2029 the encoder is documented to escape. A
-  // \\p{Cc}-only encoder would let the three Unicode poison characters in raw.
   expect([...res2.note].some((ch) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(ch))).toBe(false);
 });
 
 test("checkHugeDiff: a BRANCH name carrying Unicode bidi/separator controls is printed escaped too — every repo-controlled field goes through the encoder (ratchet)", () => {
-  // Same stub shape as above; only the branch argument carries the poison,
-  // an encoder-less note would interpolate base and branch verbatim.
   const lsOut = "100644 blob aa 16000000\tgraphify-out/graph.json\0" + "100644 blob bb 2000\tsrc/a.ts\0";
   let call = 0;
   const probe = () => {
@@ -233,27 +179,8 @@ test("checkHugeDiff: a BRANCH name carrying Unicode bidi/separator controls is p
   const res = checkHugeDiff("spawn-glm", { cwd: "/nowhere", branch: poison, base: "main" }, probe as typeof gitProbe);
   expect(res.note).toBeDefined();
   expect(res.note).toContain("glm/x\\u202ey\\u2028z");
-  // and the raw controls NEVER enter the note
   expect([...res.note!].some((ch) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(ch))).toBe(false);
 });
-
-// ── resolveDefaultBranch mirrors lib.sh default_branch ──────
-//
-// The ORDER is scripts/guardrails/lib.sh `default_branch`'s, mirrored, not
-// forked: origin/HEAD -> local main/master (both -> "main") ->
-// init.defaultBranch -> "main". The RETURN SHAPE deliberately diverges
-// lib.sh prints a bare NAME its consumers re-verify
-// (`refs/heads/$db`, fail-closed rc=2), but the guard hands the string
-// straight to `git merge-base`, where a bare name resolves only to
-// refs/heads/<name>, never to refs/remotes/origin/<name>. So every
-// non-terminal return here is a ref VERIFIED to exist, qualified
-// `origin/<name>` when only the remote-tracking ref does. The
-// remote-tracking qualification is a SEPARATE, LAST precedence phase
-// folding it into per-name resolution let a remote
-// origin/main outrank a LOCAL master and preempt init.defaultBranch, in a
-// migrated/mirrored repo the remote ref can be stale or unrelated, and the
-// guard would measure the wrong range. A probe miss (args not in the table)
-// answers like a ref/config that is not there: non-zero.
 
 test("resolveDefaultBranch: the lib.sh order — origin/HEAD, then LOCAL main/master, then init.defaultBranch, then remote-tracking fallbacks, then \"main\" — every non-terminal return is a ref that RESOLVES", () => {
   const rows: { name: string; calls: Record<string, { code: number; stdout: string }>; expect: string }[] = [
@@ -266,11 +193,6 @@ test("resolveDefaultBranch: the lib.sh order — origin/HEAD, then LOCAL main/ma
       expect: "master",
     },
     {
-      // ratchet: pre-fix this row stripped origin/ and
-      // returned bare "master", which resolves to NO ref, the merge-base
-      // probe fails and the warning silently misses on the exact repo shape
-      // (remote-tracking only, no local default branch) the R2a resolution
-      // exists to cover.
       name: "origin/HEAD wins but NO local branch of that name -> the REMOTE-TRACKING ref, qualified",
       calls: {
         "symbolic-ref --quiet --short refs/remotes/origin/HEAD": { code: 0, stdout: "origin/master\n" },
@@ -300,12 +222,6 @@ test("resolveDefaultBranch: the lib.sh order — origin/HEAD, then LOCAL main/ma
       expect: "master",
     },
     {
-      // ratchet: pre-fix `resolve()`
-      // consulted the remote-tracking fallback per NAME, so origin/main
-      // (truthy) beat a LOCAL master through the `if (mainRef && masterRef)`
-      // tie-break, a REMOTE ref outranked a LOCAL branch, and a migrated or
-      // mirrored repo measured its range against a possibly stale/unrelated
-      // remote ref. Local resolution is ONE precedence phase.
       name: "a LOCAL master outranks a REMOTE origin/main — remote-tracking fallbacks are a SEPARATE, LAST phase",
       calls: {
         "rev-parse --verify --quiet refs/heads/master": { code: 0, stdout: "" },
@@ -314,10 +230,6 @@ test("resolveDefaultBranch: the lib.sh order — origin/HEAD, then LOCAL main/ma
       expect: "master",
     },
     {
-      // ratchet (the init.defaultBranch sibling of the
-      // same phase bug): pre-fix origin/main was returned BEFORE the config
-      // was consulted, so a repo whose default is `trunk` measured against
-      // the stale remote ref instead of its configured default.
       name: "init.defaultBranch=trunk with a LOCAL trunk outranks a stale origin/main — config before remote fallbacks",
       calls: {
         "config init.defaultBranch": { code: 0, stdout: "trunk\n" },
@@ -327,7 +239,6 @@ test("resolveDefaultBranch: the lib.sh order — origin/HEAD, then LOCAL main/ma
       expect: "trunk",
     },
     {
-      // ratchet (audit, same class as item 1 through the no-origin/HEAD door)
       name: "NO origin/HEAD and no local main, but remote-tracking origin/main -> qualified ref",
       calls: { "rev-parse --verify --quiet refs/remotes/origin/main": { code: 0, stdout: "" } },
       expect: "origin/main",
@@ -370,22 +281,7 @@ test("resolveDefaultBranch: the lib.sh order — origin/HEAD, then LOCAL main/ma
   }
 });
 
-// ── real git ──────────────────────────────────────────────────────────────────
-
-// graphify-out/ is a permanent, operator-authorized PRIVATE_PATHS
-// exclusion (scripts/lib/public-clone-paths.sh), a ~430k-line
-// knowledge-graph artifact that never propagates to the public mirror. The
-// public tree therefore has ZERO files under graphify-out/, so every REAL GIT
-// case below, which seeds its fixture repo from the SHIPPED
-// graphify-out/graph.json (see makeGraphRepo), has nothing to copy. This is
-// NOT missing test coverage to restore: the exclusion is deliberate, so gate
-// on the actual artifact (never a CI/OS proxy) so any clone that DOES carry
-// graphify-out/ (every operator machine, and any future public clone that
-// stops excluding it) still runs every case below for real.
 const HAS_GRAPHIFY_FIXTURE = existsSync(resolve("graphify-out/graph.json"));
-// test.skipIf silently omits the case's name from bun's default (non-verbose)
-// summary line. Print the reason once, loudly, so a skip here is never
-// mistaken for a suite that never had these cases at all.
 if (!HAS_GRAPHIFY_FIXTURE) {
   console.warn(
     "[huge-diff-guard.test] SKIP all (REAL GIT) cases: graphify-out/graph.json not found at the repo root " +
@@ -394,11 +290,6 @@ if (!HAS_GRAPHIFY_FIXTURE) {
   );
 }
 
-// A temp repo seeded with the SHIPPED artifacts: the tracked
-// graphify-out/graph.json + the repo-root .gitattributes (which carries the
-// `-diff` entries from PR #1686). What ships is what the guard must judge.
-// `defaultBranch` shapes the fixture's default branch (main OR master OR an
-// exotic name) so the guard's base RESOLUTION is exercised, not assumed.
 function makeGraphRepo(defaultBranch = "main"): { repo: string; git: (args: string[]) => { code: number; stdout: string; stderr: string } } {
   const repo = mkdtempSync(join(tmpdir(), "hugediff-"));
   const git = (args: string[]) => {
@@ -418,8 +309,6 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT, shipped artifacts): a branch that
   const { repo, git } = makeGraphRepo();
   try {
     git(["checkout", "-b", "feat/graph-refresh"]);
-    // A regeneration rewrites the whole generated file; append enough payload
-    // that the artifact stays the dominating path by an honest margin.
     appendFileSync(join(repo, "graphify-out", "graph.json"), `,\n  {"regenerated": "${"x".repeat(8192)}"}`);
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
@@ -443,8 +332,6 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT, shipped artifacts): the .gitattri
     const stat = git(["diff", "--stat", "main...feat/graph-refresh"]).stdout;
     expect(stat).toMatch(/graphify-out\/graph\.json \| Bin/);
     expect(stat).not.toMatch(/graphify-out\/graph\.json \| \d+ [+-]/);
-    // and numstat collapses to the binary marker, the reason the guard weighs
-    // ls-tree BYTES, not numstat lines (see huge-diff-guard.ts)
     const numstat = git(["diff", "--numstat", "main...feat/graph-refresh"]).stdout;
     expect(numstat).toMatch(/^-\t-\tgraphify-out\/graph\.json$/m);
   } finally { rmQuiet(repo); }
@@ -475,24 +362,15 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): three-dot semantics — main's p
     git(["commit", "-m", "main moved on"]);
     const res = changedPathBytes(gitProbe, repo, "main", "feat/off-old-main");
     expect(res.ok).toBe(true);
-    if (res.ok) expect(res.paths.map((p) => p.path)).toEqual(["branch-file.txt"]); // merge-base, not branch-vs-main-tip
+    if (res.ok) expect(res.paths.map((p) => p.path)).toEqual(["branch-file.txt"]);
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
-
-// ── one revision pair for names AND sizes (a mismatched pair is wrong) ───────
-//
-// Three-dot names are `merge-base(main, branch)..branch`. The old side of
-// every size lookup must be that SAME merge-base, reading main's TIP instead
-// attributes main's post-fork growth to the branch (false warning) or misses a
-// huge old blob main's tip no longer carries (missed warning). For the poison
-// to reach the result the path must sit in the three-dot NAME set, i.e. the
-// branch touched it, while the large rewrite lives only on main's tip.
 
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): main's post-fork growth of a path the branch only lightly touched is NOT attributed to the branch (names and sizes share ONE revision pair)", () => {
   const { repo, git } = makeGraphRepo();
   try {
     mkdirSync(join(repo, "docs"), { recursive: true });
-    writeFileSync(join(repo, "docs/report.md"), "small seed\n"); // exists at the fork point
+    writeFileSync(join(repo, "docs/report.md"), "small seed\n");
     git(["add", "."]);
     git(["commit", "-m", "seed small report"]);
     git(["checkout", "-b", "feat/off-old-main"]);
@@ -502,11 +380,9 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): main's post-fork growth of a pat
     git(["add", "."]);
     git(["commit", "-m", "branch work"]);
     git(["checkout", "main"]);
-    appendFileSync(join(repo, "docs/report.md"), "x".repeat(3 * 1024 * 1024)); // main grows it AFTER the fork
+    appendFileSync(join(repo, "docs/report.md"), "x".repeat(3 * 1024 * 1024));
     git(["add", "."]);
     git(["commit", "-m", "main grows report post-fork"]);
-    // The 3 MiB is main's, not the branch's: the merge-base side is ~7 bytes,
-    // so no path reaches the 1 MiB floor and the dispatch must stay silent.
     expect(checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/off-old-main" })).toEqual({});
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
@@ -533,32 +409,24 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a huge blob at the MERGE-BASE th
   const { repo, git } = makeGraphRepo();
   try {
     git(["checkout", "-b", "feat/drop-artifact"]);
-    git(["rm", "-q", "graphify-out/graph.json"]); // drops the ~1.2 MiB shipped artifact
+    git(["rm", "-q", "graphify-out/graph.json"]);
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
     git(["commit", "-m", "drop artifact + one source file"]);
     git(["checkout", "main"]);
-    writeFileSync(join(repo, "graphify-out", "graph.json"), "{}\n"); // main shrank it post-fork
+    writeFileSync(join(repo, "graphify-out", "graph.json"), "{}\n");
     git(["add", "."]);
     git(["commit", "-m", "main shrinks artifact post-fork"]);
-    // Old-side sizes must come from the merge-base, where the blob is still
-    // ~1.2 MiB, reading main's tip (2 bytes) would silence the exact
-    // incident shape: the 15 MB side of the original incident was the OLD blob.
     const res = checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/drop-artifact" });
     expect(res.note).toBeDefined();
     expect(res.note).toContain("graphify-out/graph.json");
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// ── paths are delimiter-defined, never whitespace-trimmed ────────
-
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a changed path with LEADING whitespace resolves to ITS size — the lookup key is the verbatim path", () => {
   const { repo, git } = makeGraphRepo();
   try {
     git(["checkout", "-b", "feat/weird-name"]);
-    // Leading spaces are a legal, filesystem-real path on every OS the suite
-    // runs on (Win32 strips only TRAILING dots/spaces, so trailing-whitespace
-    // names cannot be created there, the same .trim() corruption class).
     writeFileSync(join(repo, "  spaced-name.ts"), "x".repeat(2 * 1024 * 1024 + 100));
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
@@ -567,11 +435,11 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a changed path with LEADING whit
     expect(res.ok).toBe(true);
     if (res.ok) {
       const weird = res.paths.find((p) => p.path.includes("spaced-name"));
-      expect(weird?.path).toBe("  spaced-name.ts"); // verbatim, not trimmed
-      expect(weird?.bytes).toBeGreaterThanOrEqual(HUGE_DIFF_MIN_BYTES); // its blob, not 0 from a missed lookup
+      expect(weird?.path).toBe("  spaced-name.ts");
+      expect(weird?.bytes).toBeGreaterThanOrEqual(HUGE_DIFF_MIN_BYTES);
     }
     const check = checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/weird-name" });
-    expect(check.note).toContain("  spaced-name.ts"); // the warning names the real path
+    expect(check.note).toContain("  spaced-name.ts");
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
@@ -582,15 +450,6 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a real probe against a missing b
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// ── base resolved from the repository, never hard-coded ─────
-//
-// himmel supports `main` OR `master`. A hard-coded `main` makes
-// the guard silently fail open on every master-default repo, the warning
-// that names the hazard simply never fires. The guard must RESOLVE the base
-// the same way scripts/guardrails/lib.sh `default_branch` does: origin/HEAD
-// -> local main/master (both -> main) -> init.defaultBranch ->
-// "main", and an unresolvable base stays SILENT (fail-open), never throws.
-
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo whose default branch is master still warns — the base is RESOLVED, not hard-coded", () => {
   const { repo, git } = makeGraphRepo("master");
   try {
@@ -600,12 +459,7 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo whose default branch is m
     git(["add", "."]);
     git(["commit", "-m", "regen graph + one source file"]);
     const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/graph-refresh" });
-    // ratchet: against a hard-coded `main` this repo has NO main ref, the
-    // merge-base probe fails, and res.note is undefined, the warning that
-    // R2a exists to deliver never fires.
     expect(res.note).toBeDefined();
-    // the RESOLVED name feeds the warning end to end (same revision the guard
-    // actually probed), not the name it might have assumed
     expect(res.note).toContain("master...feat/graph-refresh");
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
@@ -618,32 +472,16 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo whose default branch exis
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
     git(["commit", "-m", "regen graph + one source file"]);
-    // The repo shape: origin/HEAD -> origin/master EXISTS, the LOCAL master
-    // does not (a pruned clone, or a checkout that never materialized the
-    // default branch locally). CONSTRUCTED, not found: himmel itself has a
-    // local main, so this shape is unreachable on the real checkout.
     git(["update-ref", "refs/remotes/origin/master", "master"]);
     git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master"]);
     git(["branch", "-D", "master"]);
     const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/graph-refresh" });
-    // ratchet: pre-fix the resolver stripped origin/ and returned bare
-    // "master", which resolves to NO ref (git never DWIMs a bare name to
-    // refs/remotes/origin/*), the merge-base probe failed, and the warning
-    // silently missed on exactly the repo shape the R2a fix exists to cover.
     expect(res.note).toBeDefined();
-    // the RESOLVED ref feeds the warning end to end. The qualified name is
-    // the revision the guard actually probed
     expect(res.note).toContain("origin/master...feat/graph-refresh");
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo where NO base resolves (no origin/HEAD, no main, no master, empty init.defaultBranch) stays SILENT — no throw", () => {
-  // A `trunk`-default repo: every arm of the resolver comes up empty (the
-  // LOCAL empty init.defaultBranch pins the config arm regardless of the
-  // machine's global config), so the resolved name is lib.sh's documented
-  // "main" fallback, which names no ref here, the merge-base probe fails,
-  // and the guard must fail open SILENTLY even though a dominating path
-  // exists (the silence must come from the unresolvable base, not a boring diff).
   const { repo, git } = makeGraphRepo("trunk");
   try {
     git(["config", "init.defaultBranch", ""]);
@@ -655,8 +493,6 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a repo where NO base resolves (n
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// ── advice in the guard's own comparison form ───────────────
-
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): every `git diff` command the warning PRINTS uses the three-dot form the guard computed — never two-dot", () => {
   const { repo, git } = makeGraphRepo();
   try {
@@ -667,10 +503,6 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): every `git diff` command the war
     git(["commit", "-m", "regen graph + one source file"]);
     const res = checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/graph-refresh" });
     expect(res.note).toBeDefined();
-    // INVARIANT: the guard reasons in three-dot (merge-base..branch). Any
-    // `git diff <base>` (two-dot) it tells the operator to run reintroduces
-    // the base-tip noise three-dot exists to exclude, so EVERY command the
-    // note prints must carry the same three-dot pair it actually used.
     const commands = res.note!.match(/git diff [^`]+`/g) ?? [];
     expect(commands.length).toBeGreaterThan(0);
     for (const c of commands) expect(c).toContain("...");
@@ -678,41 +510,17 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): every `git diff` command the war
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// ── sizes are read from git's ACTUAL ls-tree format, not an assumed one (audit) ─
-//
-// `git ls-tree -l` right-pads the size column with spaces (any size under 7
-// digits), so the meta fields are whitespace-RUN separated. A single-space
-// split reads meta[3] === "" and Number("") === 0: every sub-MiB sibling of
-// a dominating file weighs 0 bytes, totalBytes is understated, the share is
-// OVERSTATED, and a 1 MiB file among 900 KiB of ordinary work warns as a
-// "100%" dominating path. False warning, same assumed-not-derived class.
-
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a 1 MiB file among sub-MiB siblings does NOT warn — padded sizes must weigh their true bytes", () => {
   const { repo, git } = makeGraphRepo();
   try {
     git(["checkout", "-b", "feat/big-plus-small"]);
-    // 1_048_676 bytes: clears the 1 MiB floor (7 digits, unpadded either
-    // way, so the dominating side parses fine pre-fix too).
     writeFileSync(join(repo, "big-asset.bin"), "y".repeat(1024 * 1024 + 100));
-    // 10 x 95_000 bytes: 5-digit sizes, the PADDED (sub-7-digit) class. True
-    // share of the big file = 1_048_676 / 1_998_676 ~= 52% << 90% -> silent.
-    // Pre-fix each sibling weighs 0, the share reads 100%, and the guard
-    // FALSELY warns.
     for (let i = 0; i < 10; i++) writeFileSync(join(repo, `src-${i}.ts`), "z".repeat(95_000));
     git(["add", "."]);
     git(["commit", "-m", "one big asset plus ordinary work"]);
     expect(checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/big-plus-small" })).toEqual({});
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
-
-// ── the name set is the repo's content, not a config view ─
-//
-// `git diff --name-only` honors diff.renames (git's default since 2.9, plus
-// any user/repo setting): when detection fires, a rename collapses to its NEW
-// path only. The OLD-side blob this guard exists to weigh is dropped, and
-// the same branch measures differently depending on a config the guard never
-// read. The probe must be pinned --no-renames so the changed-path set is a
-// property of the REPOSITORY, deterministic end to end.
 
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): the changed-path set is INDEPENDENT of diff.renames — a rename weighs BOTH sides' paths, deterministically", () => {
   const { repo, git } = makeGraphRepo();
@@ -722,74 +530,37 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): the changed-path set is INDEPEND
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
     git(["commit", "-m", "rename the tracked artifact + one source file"]);
-    // The SAME branch, measured under both diff.renames settings. Pre-fix the
-    // probe honored the config (ratchet): renames ON collapsed the rename to
-    // its new path only; renames OFF listed both sides, one branch, two
-    // measurements, decided by a config outside the guard.
     git(["config", "diff.renames", "true"]);
     const on = changedPathBytes(gitProbe, repo, "main", "feat/rename-artifact");
     git(["config", "diff.renames", "false"]);
     const off = changedPathBytes(gitProbe, repo, "main", "feat/rename-artifact");
     expect(on).toEqual(off);
-    // and the pinned shape is the no-renames one: BOTH sides' paths, each
-    // weighing its own blob. The old path (the ~1.2 MiB shipped blob at the
-    // merge base) must be IN the measurement, not collapsed away.
     if (on.ok && off.ok) {
       expect([...on.paths.map((p) => p.path)].sort()).toEqual(["graphify-out/graph.json", "graphify-out/graph2.json", "src-touched.ts"]);
       const oldSide = on.paths.find((p) => p.path === "graphify-out/graph.json");
       expect(oldSide?.bytes ?? 0).toBeGreaterThanOrEqual(HUGE_DIFF_MIN_BYTES);
     }
-    // Round-2 semantics (codex-adv-1): the config is STILL diff.renames=false
-    // from the probe above, the exact configuration where the worker's own
-    // `git diff` does NOT attribute the rename and ingests the FULL deletion
-    // plus the FULL addition. Silence here would be a false negative in precisely the state the
-    // repo is in: the guard must model the dump the worker will actually ingest and
-    // NOTICE the hazard.
     const noticed = checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/rename-artifact" });
     expect(noticed.note).toBeDefined();
-    // the grouped hazard names BOTH sides, one logical change, both blobs
     expect(noticed.note).toContain("graphify-out/graph.json -> graphify-out/graph2.json");
-    // ...while silence stays the honest verdict only when worker-side rename
-    // detection is actually guaranteed: with diff.renames=true the worker's
-    // diff prints a similarity header, not a blob dump.
     git(["config", "diff.renames", "true"]);
     expect(checkHugeDiff("spawn-glm", { cwd: repo, branch: "feat/rename-artifact" })).toEqual({});
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
-
-// ── the hazard the WORKER ingests, not the one the probe prints (R2 codex-adv-1) ─
-//
-// --no-renames splits a rename into a delete path and an add path, each
-// weighing ~N of the pair's 2N, so the per-path dominance test reads ~50%
-// and stays silent. That silence models the worker's ingest ONLY when the
-// worker's own `git diff` will attribute the rename (diff.renames on, git's
-// default since 2.9) and print a similarity header instead of the blobs.
-// With diff.renames=false (a real repo/user setting), the worker ingests
-// the FULL deletion plus the FULL addition, a multi-MiB text rename blows
-// the context window, and the guard returning {} is exactly the failure
-// exists to prevent. The regression below is the realistic
-// "moved and tweaked" shape (a rename with a small edit, still attributed
-// by an explicit -M), asserted under the worker-hazard config.
 
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): an un-attributed large text rename under diff.renames=false is NOTICED — the guard models the dump the worker will ingest", () => {
   const { repo, git } = makeGraphRepo();
   try {
     git(["checkout", "-b", "feat/move-artifact"]);
     git(["mv", "graphify-out/graph.json", "graphify-out/graph2.json"]);
-    // a small edit on top of the move, the realistic moved-and-tweaked
-    // rename; ~99.7% similar, so an explicit -M still attributes it as R
     appendFileSync(join(repo, "graphify-out/graph2.json"), `,\n  {"moved": "${"x".repeat(4096)}"}`);
     writeFileSync(join(repo, "src-touched.ts"), "export const touched = true;\n");
     git(["add", "."]);
     git(["commit", "-m", "move + tweak the tracked artifact"]);
     git(["config", "diff.renames", "false"]);
-    // ratchet: measuring the two sides as separate ~50% paths would
-    // assert silence, in the exact configuration where the worker's own
-    // diff emits the full delete plus the full add.
     const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/move-artifact" });
     expect(res.note).toBeDefined();
     expect(res.note).toContain("spawn-claudex");
-    // ONE logical hazard naming both sides, at the SUM of their blobs
     expect(res.note).toContain("graphify-out/graph.json -> graphify-out/graph2.json");
     expect(res.note).toMatch(/[0-9]+\.[0-9]% of the/);
   } finally { rmQuiet(repo); }
@@ -798,10 +569,6 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): an un-attributed large text rena
 test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a branch NAME may legally carry Unicode bidi/separator controls — the warning escapes base and branch, not just the path", () => {
   const { repo, git } = makeGraphRepo();
   try {
-    // Built from code points (not string-literal escapes), so the SOURCE
-    // stays ASCII-clean while the value carries the raw controls. That git
-    // ACCEPTS this ref name is part of the contract under test: ref names
-    // reject ASCII controls by format but admit Cf and Zl/Zp.
     const poison = "feat/x" + String.fromCharCode(0x202e) + "y" + String.fromCharCode(0x2028) + "z";
     git(["branch", poison]);
     git(["checkout", poison]);
@@ -811,25 +578,13 @@ test.skipIf(!HAS_GRAPHIFY_FIXTURE)("(REAL GIT): a branch NAME may legally carry 
     git(["commit", "-m", "regen graph + one source file"]);
     const res = checkHugeDiff("spawn-glm", { cwd: repo, branch: poison });
     expect(res.note).toBeDefined();
-    // ratchet: an unescaped branch would let the raw bidi
-    // override and line separator into the note.
     expect(res.note).toContain("feat/x\\u202ey\\u2028z");
     expect([...res.note!].some((ch) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(ch))).toBe(false);
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// ── measure the worker's diff, never infer it ──────────────
-//
-// Git only attributes a rename at >=50% similarity (and only while the
-// rename limit holds), so a >1 MiB file MOVED while most of its content
-// changes reaches the worker as a full deletion plus a full addition whatever
-// diff.renames says. The guard asks the worker-shaped `git diff` what it
-// attributes and weighs the un-attributed delete+add as ONE hazard. Files are
-// built here, never committed as blobs.
-
 const bigLines = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `${tag}-line-${i}-${"x".repeat(40)}`).join("\n") + "\n";
 
-// ~2.1 MiB: lines x ~56 bytes
 const MOVE_LINES = 40_000;
 
 function makeMoveRepo(movedContent: (old: string) => string): { repo: string; git: (args: string[]) => { code: number; stdout: string; stderr: string } } {
@@ -849,7 +604,6 @@ function makeMoveRepo(movedContent: (old: string) => string): { repo: string; gi
   return { repo, git };
 }
 
-// keeps the first ~20% of the lines, rewrites the rest: similarity well under 50%
 const rewritten = (keepRatio: number) => (old: string) => {
   const lines = old.split("\n");
   const keep = Math.floor(lines.length * keepRatio);
@@ -878,7 +632,6 @@ for (const renames of ["true", "false"]) {
       git(["add", "."]);
       git(["commit", "-m", "move + rewrite"]);
       git(["config", "diff.renames", renames]);
-      // premise: git itself does NOT attribute this move, so the worker eats both blobs
       expect(git(["diff", "--name-status", "main...feat/move"]).stdout).not.toMatch(/^R/m);
       const res = checkHugeDiff("spawn-claudex", { cwd: repo, branch: "feat/move" });
       expect(res.note).toBeDefined();
@@ -888,8 +641,6 @@ for (const renames of ["true", "false"]) {
 }
 
 test("(REAL GIT): rename-limit exhaustion leaves the move un-attributed and the guard NOTICES it", () => {
-  // ~95% similar, so only the exhaustive pass could pair it; limit 1 with two
-  // creates skips that pass and the worker's diff is a full delete plus add.
   const { repo, git } = makeMoveRepo((old) => old.replace(/^old-line-1\d{3}-/gm, "chg-line-"));
   try {
     writeFileSync(join(repo, "extra.txt"), "one more new file\n");
@@ -918,7 +669,7 @@ test("(REAL GIT): a clean 100% rename the worker's diff attributes stays SILENT"
 test("(REAL GIT): a normal small diff stays SILENT and a git error stays fail-open", () => {
   const { repo, git } = makeMoveRepo((old) => old);
   try {
-    git(["reset", "-q", "--hard", "main"]); // drop the move: only a tiny file differs from main
+    git(["reset", "-q", "--hard", "main"]);
     rmQuiet(join(repo, "big-new.txt"));
     writeFileSync(join(repo, "small.txt"), "tiny\n");
     git(["add", "."]);
@@ -928,10 +679,6 @@ test("(REAL GIT): a normal small diff stays SILENT and a git error stays fail-op
   } finally { rmQuiet(repo); }
 }, GIT_TEST_TIMEOUT_MS);
 
-// ── bounded probes + a log line on every fail-open path ──────────────────────
-
-// Capture console.error for the duration of fn (the guard's fail-open lines go
-// to stderr; callers print the returned note themselves).
 function captureStderr<T>(fn: () => T): { out: T; lines: string[] } {
   const lines: string[] = [];
   const orig = console.error;
@@ -941,7 +688,6 @@ function captureStderr<T>(fn: () => T): { out: T; lines: string[] } {
 
 type ProbeResult = ReturnType<typeof gitProbe>;
 const MB_SHA = "0123456789abcdef0123456789abcdef01234567\n";
-// A stub probe keyed on the git subcommand shape, so tests need not count calls.
 const stubProbe = (over: { worker?: ProbeResult; loose?: ProbeResult; names?: string; ls?: string } = {}): typeof gitProbe =>
   (args) => {
     if (args[0] === "merge-base") return { code: 0, stdout: MB_SHA, stderr: "" };
@@ -953,7 +699,6 @@ const stubProbe = (over: { worker?: ProbeResult; loose?: ProbeResult; names?: st
 const HUGE_LS = "100644 blob aa 16000000\tgraphify-out/graph.json\u0000100644 blob bb 2000\tsrc/a.ts\u0000";
 const HUGE_NAMES = "graphify-out/graph.json\0src/a.ts\0";
 
-// Run fn with a stub `git` that sleeps first on PATH and a 300 ms probe timeout.
 function withSlowGit<T>(fn: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), "hdg-stub-"));
   const oldPath = process.env.PATH, oldT = process.env.HUGE_DIFF_PROBE_TIMEOUT_MS;
@@ -1000,7 +745,7 @@ test("checkHugeDiff: a stub git that sleeps past the timeout fails open {} withi
   withSlowGit((dir) => {
     const t0 = Date.now();
     const { out, lines } = captureStderr(() => checkHugeDiff("spawn-glm", { cwd: dir, branch: "b" }));
-    expect(Date.now() - t0).toBeLessThan(5000); // ~1 timeout, not one per probe
+    expect(Date.now() - t0).toBeLessThan(5000);
     expect(out).toEqual({});
     expect(lines.length).toBe(1);
     expect(lines[0]).toContain("spawn-glm");
@@ -1069,8 +814,6 @@ test("checkHugeDiff: silent happy paths — a found hazard and a clean no-diff b
   expect(clean.out).toEqual({});
   expect(clean.lines).toEqual([]);
 });
-
-// ── shared-seam pin ───────────────────────────────────────────────────────────
 
 test("the predicate lives ONCE, in the shared module — both spawners import it, neither re-defines it (copy-paste drift: PR #1680, #1691)", () => {
   for (const f of ["scripts/telegram/spawn-claudex.ts"]) {

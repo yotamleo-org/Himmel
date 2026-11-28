@@ -41,12 +41,10 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...]: see test-wizard-manifest-v2.sh's own comment
-# for why this (not a piped `grep -q`) is required under `set -o pipefail`.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 repo_root=$(git rev-parse --show-toplevel)
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 [ -f "$wizard" ] || { echo "FAIL: $wizard not found" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
@@ -98,22 +96,12 @@ STUB
   chmod +x "$_d/git"
 }
 
-# make_fixture <dir>: a throwaway HIMMELCTL_REPO_ROOT with a no-op adopt.sh
-# and a copy of the real lane registry, same shape as the sibling suites'
-# own make_fixture() (test-wizard-adopter-profile.sh), needed because
-# --dry-run install still walks the full preview path (lane probing,
-# plan derivation), not just loadProfile() itself.
 make_fixture() {
   local _d="$1"
   mkdir -p "$_d/scripts/lanes"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$_d/scripts/adopt.sh"
   chmod +x "$_d/scripts/adopt.sh"
   cp "$repo_root/scripts/lanes/lanes.json" "$_d/scripts/lanes/lanes.json"
-  # a checked-in profile may carry devOverlay:true (the operator
-  # profile does): bin.js's step-5.5 gate then requires the dev-overlay
-  # primitive to exist, so the fixture must look like a real himmel checkout
-  # (same setup.sh stub as the sibling
-  # suite's own make_fixture(), test-wizard-contributor-profile.sh).
   printf '#!/usr/bin/env bash\nexit 0\n' > "$_d/scripts/setup.sh"
   chmod +x "$_d/scripts/setup.sh"
 }
@@ -121,17 +109,11 @@ make_fixture() {
 fixture="$work/fixture"
 make_fixture "$fixture"
 
-# lint_profile <path>: run the profile through the REAL v2 validator via
-# `install --dry-run --from-profile`. Echoes combined output, returns rc.
 lint_profile() {
   local _profile="$1"
   run_install --from-profile "$(winpath "$_profile")"
 }
 
-# run_install <install-args...>: same hermetic harness as lint_profile, but
-# takes arbitrary `install` args (needed to exercise --scope,
-# which does not always pair with --from-profile). Echoes combined output,
-# returns rc.
 run_install() {
   local _stub="$work/lint-stub-$RANDOM"; mkdir -p "$_stub"
   local _home="$work/lint-home-$RANDOM"; mkdir -p "$_home"
@@ -144,7 +126,6 @@ run_install() {
     </dev/null 2>&1
 }
 
-# ── case a (POSITIVE CONTROL): a valid v2 profile lints clean ──────────────
 validProfile="$work/valid.install-profile.json"
 cat > "$validProfile" <<'JSON'
 {
@@ -167,7 +148,6 @@ set -e
 [ "$rcA" -eq 0 ] || fail "case a: a valid v2 profile should lint clean (got rc=$rcA): $outA"
 echo "ok: case a — a valid v2 install-profile fixture lints clean (rc=0)"
 
-# ── case b (POSITIVE CONTROL): a broken v2 profile (bad enum) fails loud ───
 brokenProfile="$work/broken.install-profile.json"
 cat > "$brokenProfile" <<'JSON'
 {
@@ -192,11 +172,6 @@ grepq "$outB" -i "field 'scope'" \
   || fail "case b: error should name the bad 'scope' field (got: $outB)"
 echo "ok: case b — a broken v2 install-profile fixture (bad enum) exits 2 naming the field — proves the validator actually discriminates"
 
-# ── case c: every REAL checked-in fixture under docs/setup/profiles/ lints
-# clean. Globs docs/setup/profiles/*.install-profile.json: the directory may
-# not exist yet (lands the first real fixture there), in which
-# case this loop simply runs zero times. Cases a/b above already prove that
-# emptiness here is a vacuous pass BY DESIGN, not a broken harness. ─────────
 shopt -s nullglob
 profileFiles=("$repo_root"/docs/setup/profiles/*.install-profile.json)
 shopt -u nullglob
@@ -212,10 +187,6 @@ else
   echo "ok: case c — every checked-in docs/setup/profiles/*.install-profile.json lints clean (${#profileFiles[@]} file(s))"
 fi
 
-# ── honest bridge validation ───────────────────────────────────
-# d. bridge.enabled:false with NO envPath/whisperCli/whisperModel/
-#    installPersistence: a disabled section's members are now optional
-#    (absent = empty), so this must lint clean where it used to be refused.
 bridgeOffAbsent="$work/bridge-off-absent.install-profile.json"
 cat > "$bridgeOffAbsent" <<'JSON'
 {
@@ -238,8 +209,6 @@ set -e
 [ "$rcD" -eq 0 ] || fail "case d: bridge.enabled:false with no envPath/etc should lint clean (got rc=$rcD): $outD"
 echo "ok: case d — bridge.enabled:false with its dependent fields absent lints clean (honest validation)"
 
-# e. bridge.enabled:false but envPath is PRESENT with the wrong type, still
-#    refused. Proves "optional" means absent=empty, not unchecked-if-present.
 bridgeOffWrongType="$work/bridge-off-wrong-type.install-profile.json"
 cat > "$bridgeOffWrongType" <<'JSON'
 {
@@ -264,9 +233,6 @@ grepq "$outE" -i "envPath" \
   || fail "case e: error should name 'envPath' (got: $outE)"
 echo "ok: case e — bridge.enabled:false does not exempt a present-but-wrong-typed field (rc=2)"
 
-# f. RED CONTROL: bridge.enabled:true with NO envPath, must still be
-#    refused. The honesty fix relaxes disabled sections only; an enabled
-#    bridge keeps its required fields.
 bridgeOnMissing="$work/bridge-on-missing.install-profile.json"
 cat > "$bridgeOnMissing" <<'JSON'
 {
@@ -291,9 +257,6 @@ grepq "$outF" -i "envPath" \
   || fail "case f: error should name 'envPath' (got: $outF)"
 echo "ok: case f — RED control: bridge.enabled:true still requires envPath (rc=2, unchanged behavior)"
 
-# ── lanes refusal messages name the accepted spelling ─────────
-# g. lanesMeaningful present but not true: message must state the exact
-#    accepted spelling and disambiguate the CLI flag from the profile value.
 lanesBadMeaningful="$work/lanes-bad-meaningful.install-profile.json"
 cat > "$lanesBadMeaningful" <<'JSON'
 {
@@ -319,8 +282,6 @@ grepq "$outG" -F -- "--lanes none" \
   || fail "case g: error should note '--lanes none' is a CLI flag, not a profile value (got: $outG)"
 echo "ok: case g — lanesMeaningful refusal names the accepted spelling verbatim and disambiguates the CLI flag"
 
-# h. legacy lanes:[] with lanesMeaningful absent: same accepted-spelling
-#    message on the sibling refusal path.
 lanesLegacyEmpty="$work/lanes-legacy-empty.install-profile.json"
 cat > "$lanesLegacyEmpty" <<'JSON'
 {
@@ -343,9 +304,6 @@ grepq "$outH" -F '"lanes": [] with "lanesMeaningful": true' \
   || fail "case h: error should name the accepted spelling verbatim (got: $outH)"
 echo "ok: case h — legacy lanes:[] refusal names the accepted spelling verbatim"
 
-# ── --scope as a real non-interactive selector ────────────────
-# i. --scope project alone (no --from-profile, no wizard) loads the SHIPPED
-#    adopter-project profile and derives a plan for it.
 set +e
 outI=$(run_install --scope project); rcI=$?
 set -e
@@ -354,8 +312,6 @@ grepq "$outI" -F 'scope=project' \
   || fail "case i: plan should reflect scope=project (got: $outI)"
 echo "ok: case i — --scope project loads the shipped adopter-project profile non-interactively (rc=0)"
 
-# j. --scope user --from-profile <adopter-project profile> overrides scope
-#    to user even though the given profile itself says project.
 set +e
 outJ=$(run_install --scope user --from-profile "$(winpath "$repo_root/docs/setup/profiles/adopter-project.install-profile.json")"); rcJ=$?
 set -e

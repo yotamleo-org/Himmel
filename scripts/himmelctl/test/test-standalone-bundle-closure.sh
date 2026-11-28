@@ -20,9 +20,6 @@ bundle_js="$repo_root/scripts/himmelctl/lib/standalone-bundle.js"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# Known: not part of the shell closure, deliberately excluded (design §3.2
-# "referenced but not carried"), or a runtime marker path uninstall.sh reads
-# to detect it's running from a bundle -- not a file it sources.
 is_excluded() {
   case "$1" in
     scripts/telegram|scripts/telegram/*|bundle.json) return 0 ;;
@@ -30,10 +27,6 @@ is_excluded() {
   esac
 }
 
-# normalize_ref <raw match> -- turns a $SCRIPT_DIR/... or $REPO_ROOT/...
-# (or ${_PROV_LIB_DIR}/... / ${_PROVREAD_LIB_DIR}/... / ${_QMDBIN_LIB_DIR}/...,
-# all == scripts/lib) match into a repo-relative path, or prints nothing if
-# it's not a concrete file reference (a bare directory, no trailing name).
 normalize_ref() {
   local raw="$1" rel
   rel="${raw#\$\{SCRIPT_DIR\}/}"; rel="${rel#\$SCRIPT_DIR/}"
@@ -48,23 +41,15 @@ normalize_ref() {
   [ -n "$rel" ] && [ "${rel%/}" = "$rel" ] && printf '%s\n' "$rel"
 }
 
-# walk_broad <file> -- design §3.2 step 1: every $SCRIPT_DIR/$REPO_ROOT path
-# the file references at all (source, exec, or just a printed/derived path).
 walk_broad() {
   grep -ohE '\$\{?(SCRIPT_DIR|REPO_ROOT)\}?/[A-Za-z0-9_./-]+' "$1" 2>/dev/null || true
 }
 
-# walk_narrow <file> -- design §3.2 step 2: only paths reached via a source
-# or an exec call (`. "$…"`, `source "$…"`, `bash "$…"`, `node "$…"`).
 walk_narrow() {
   grep -ohE '(\.|source) "\$\{?(SCRIPT_DIR|REPO_ROOT|_PROV_LIB_DIR|_PROVREAD_LIB_DIR|_QMDBIN_LIB_DIR)\}?/[A-Za-z0-9_./-]+|(bash|node) "\$\{?(SCRIPT_DIR|REPO_ROOT|_PROV_LIB_DIR|_PROVREAD_LIB_DIR|_QMDBIN_LIB_DIR)\}?/[A-Za-z0-9_./-]+' "$1" 2>/dev/null \
     | grep -oE '\$\{?(SCRIPT_DIR|REPO_ROOT|_PROV_LIB_DIR|_PROVREAD_LIB_DIR|_QMDBIN_LIB_DIR)\}?/[A-Za-z0-9_./-]+' || true
 }
 
-# Expand the dynamic `for helper in … ; do` loop by hand (design §3.2's own
-# instruction). A parse finding zero names is itself a failure -- the loop
-# line may have moved or been reworded, silently dropping every unwire-* file
-# from the walk.
 loop_line=$(grep -n '^[[:space:]]*for helper in ' "$entry" | head -1 || true)
 [ -n "$loop_line" ] || fail "no 'for helper in …' loop found in $entry -- did it move or get reworded?"
 helper_names=$(printf '%s\n' "$loop_line" | sed -E 's/^[0-9]+:[[:space:]]*for helper in ([^;]+);.*/\1/')
@@ -78,7 +63,6 @@ for name in $helper_names; do
   reached+=("scripts/lib/${name}.sh")
 done
 
-# Level 0: uninstall.sh itself, broad pattern.
 while IFS= read -r raw; do
   [ -n "$raw" ] || continue
   rel=$(normalize_ref "$raw") || true
@@ -87,8 +71,6 @@ while IFS= read -r raw; do
   reached+=("$rel")
 done < <(walk_broad "$entry" | sort -u)
 
-# Transitive: narrow pattern (source/exec only) from every file discovered
-# so far, following the chain until nothing new turns up.
 seen_file=" scripts/uninstall.sh "
 queue=("${reached[@]}")
 while [ "${#queue[@]}" -gt 0 ]; do
@@ -111,14 +93,11 @@ while [ "${#queue[@]}" -gt 0 ]; do
   queue=(${next[@]+"${next[@]}"})
 done
 
-# Dedup the reached set.
 deduped=()
 while IFS= read -r _r; do deduped+=("$_r"); done < <(printf '%s\n' "${reached[@]}" | sort -u)
 reached=("${deduped[@]}")
 [ "${#reached[@]}" -gt 0 ] || fail "closure walk from $entry reached zero files -- grep patterns likely stale"
 
-# Pull BUNDLE_FILES_POSIX's own list of quoted repo-relative paths out of the
-# source (between the array literal's brackets), one path per line.
 bundle_files=$(awk '/const BUNDLE_FILES_POSIX = \[/{f=1;next} f && /\]/{f=0} f' "$bundle_js" \
   | grep -oE "'[^']+'" | tr -d "'")
 [ -n "$bundle_files" ] || fail "could not parse BUNDLE_FILES_POSIX out of $bundle_js"
@@ -134,9 +113,6 @@ if [ "${#missing[@]}" -gt 0 ]; then
   fail "closure walk from scripts/uninstall.sh reaches file(s) missing from BUNDLE_FILES_POSIX: ${missing[*]}"
 fi
 
-# Every listed file must actually exist -- catches a stale/renamed entry the
-# walk itself would never notice (nothing reaches a file that no longer
-# exists under its old name).
 listed_missing=()
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue

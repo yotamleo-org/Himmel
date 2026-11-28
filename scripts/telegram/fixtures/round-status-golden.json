@@ -1,6 +1,6 @@
 {
  "status": {
-  "key": "HIMMEL-9711",
+  "key": "WIDGET-9711",
   "epoch": 0,
   "spec": 7,
   "plan": 6,
@@ -11,15 +11,15 @@
    "spec": {
     "v": 1,
     "ts": 0,
-    "key": "HIMMEL-9711",
+    "key": "WIDGET-9711",
     "row": "round",
     "critic": "spec",
     "round": 7,
     "epoch": 0,
-    "return_sha": "3682e17dd25dd737c4645a14b15d4bbc2cb102387cdc4c914c0aba6df261f325",
-    "verdict_path": "<root>/specs/designs/HIMMEL-9711-a.md.critic-spec-r7.md",
-    "read_path": "<root>/specs/designs/HIMMEL-9711-a.md",
-    "read_sha": "3f6a34861f03aab85d17cfacd6baae56c41aeb4f000d671db63955ce1bf1695f",
+    "return_sha": "593aef41cbfec98dbf46fe2ce15823fb0d37393239fadb94444926922c30e19b",
+    "verdict_path": "<root>/specs/designs/WIDGET-9711-a.md.critic-spec-r7.md",
+    "read_path": "<root>/specs/designs/WIDGET-9711-a.md",
+    "read_sha": "ade8d9ff9fba1453cfb62345b0dde5c16c379f1f810e891d7217461f77be52e7",
     "verdict": "SPEC FINDINGS 2",
     "mode": "closure",
     "findings": [
@@ -41,14 +41,14 @@
    "plan": {
     "v": 1,
     "ts": 0,
-    "key": "HIMMEL-9711",
+    "key": "WIDGET-9711",
     "row": "round",
     "critic": "plan",
     "round": 6,
     "epoch": 0,
-    "return_sha": "625270e8bf6a49181cacf3140cdc1f9b2ebb07d542f2ff3c7db07882751bad37",
-    "verdict_path": "<root>/specs/designs/HIMMEL-9711-a.md.critic-plan-r6.md",
-    "read_path": "<root>/specs/plans/HIMMEL-9711-a.md",
+    "return_sha": "60fbc4287a59ec61c13f227a4688de069e65c10f9834ee37b3890781ec3a0b0a",
+    "verdict_path": "<root>/specs/designs/WIDGET-9711-a.md.critic-plan-r6.md",
+    "read_path": "<root>/specs/plans/WIDGET-9711-a.md",
     "read_sha": "5294858c0041245af0cdfdf854ffd1adfdcdb0e020f044c8933de64a9d7fdce9",
     "verdict": "PLAN CLEAN",
     "mode": "closure",
@@ -66,22 +66,22 @@
  "verify": [
   {
    "code": 0,
-   "out": "HIMMEL-9711 spec round 7 closure\n",
+   "out": "WIDGET-9711 spec round 7 closure\n",
    "err": ""
   },
   {
    "code": 0,
-   "out": "HIMMEL-9711 spec round 7 closure\n",
+   "out": "WIDGET-9711 spec round 7 closure\n",
    "err": ""
   },
   {
    "code": 0,
-   "out": "HIMMEL-9711 plan round 6 closure\n",
+   "out": "WIDGET-9711 plan round 6 closure\n",
    "err": ""
   },
   {
    "code": 0,
-   "out": "HIMMEL-9711 plan round 6 closure\n",
+   "out": "WIDGET-9711 plan round 6 closure\n",
    "err": ""
   }
  ]

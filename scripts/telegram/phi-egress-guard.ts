@@ -45,7 +45,7 @@ function pathUnderAny(target: string, listFile: string): "hit" | "miss" | "unrea
   const t = resolve(target) + sep;
   for (let root of lines) {
     root = root.replace(/\r$/, "").replace(/[\\/]+$/, "");
-    if (!root) continue; // blank / CR-only line must not become a match-all root
+    if (!root) continue;
     const r = resolve(root) + sep;
     if (t === r || t.startsWith(r)) return "hit";
   }
@@ -53,14 +53,6 @@ function pathUnderAny(target: string, listFile: string): "hit" | "miss" | "unrea
 }
 
 export function checkPhiEgressGuards(cwd: string, cfgDir: string = join(homedir(), ".config", "claude-glm")): GuardResult {
-  // .salus / .salus-profile root marker: existsSync fails
-  // OPEN (returns false on a stat error like EACCES/EIO), which would let an
-  // unreadable marker slip through as "not PHI". statSync distinguishes a real
-  // ENOENT (absent) from any other stat error, failing CLOSED, matching the
-  // pathUnderAny list checks' posture below. .salus-profile (template
-  // machinery dropped by the salus profile installer) is accepted too, a
-  // defense for deployments that predate the installer shipping the real
-  // .salus guard marker alongside it.
   for (const marker of [".salus", ".salus-profile"]) {
     try {
       statSync(join(cwd, marker));

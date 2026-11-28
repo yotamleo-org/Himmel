@@ -9,8 +9,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs, composeBrief, isHelpFlag } from "./compose-brief";
 
-// --- parseArgs -------------------------------------------------------------
-
 test("parseArgs: all required flags captured, --write-set repeatable", () => {
   const r = parseArgs(["--lane", "glm", "--model", "glm-4.6", "--effort", "medium", "--task-file", "/t/task.md", "--write-set", "a/", "--write-set", "b.ts", "--out", "/t/brief.md"]);
   expect(r.ok).toBe(true);
@@ -45,8 +43,6 @@ test("parseArgs: an unrecognized flag is a usage refusal", () => {
   expect((r as any).error).toMatch(/unrecognized flag/);
 });
 
-// --- parseArgs: argv contract --
-
 test("parseArgs: a newline in --lane is refused", () => {
   const r = parseArgs(["--lane", "glm\nLANE: fake", "--model", "m", "--effort", "e", "--task-file", "/t", "--out", "/t/o"]);
   expect(r.ok).toBe(false);
@@ -66,9 +62,9 @@ test("parseArgs: a newline in --write-set is refused", () => {
 });
 
 test("parseArgs: a normal path with spaces and slashes in --write-set is still accepted", () => {
-  const r = parseArgs(["--lane", "glm", "--model", "m", "--effort", "e", "--task-file", "/t", "--write-set", "C:\\Users\\dir with spaces\\file.ts", "--write-set", "scripts/telegram/foo.ts", "--out", "/t/o"]); // leak-allow: home-path test fixture path with an embedded space
+  const r = parseArgs(["--lane", "glm", "--model", "m", "--effort", "e", "--task-file", "/t", "--write-set", "C:\\work\\dir with spaces\\file.ts", "--write-set", "scripts/telegram/foo.ts", "--out", "/t/o"]);
   expect(r.ok).toBe(true);
-  expect((r as any).args.writeSet).toEqual(["C:\\Users\\dir with spaces\\file.ts", "scripts/telegram/foo.ts"]); // leak-allow: home-path test fixture path with an embedded space
+  expect((r as any).args.writeSet).toEqual(["C:\\work\\dir with spaces\\file.ts", "scripts/telegram/foo.ts"]);
 });
 
 test("isHelpFlag: detects --help and -h anywhere in argv", () => {
@@ -77,15 +73,13 @@ test("isHelpFlag: detects --help and -h anywhere in argv", () => {
   expect(isHelpFlag(["--lane", "glm"])).toBe(false);
 });
 
-// --- composeBrief (pure), the C4 shape -------------------------------------
-
 test("composeBrief (C4): output carries the RETASK block, the waiter block AND the write-set block", () => {
   const doc = composeBrief({ lane: "glm", model: "glm-4.6", effort: "medium", taskBody: "Fix the flaky test.", writeSet: ["scripts/telegram/foo.ts"] }, "cafebabe");
   expect(doc).toMatch(/RETASK CHANNEL/);
   expect(doc).toContain("R-cafebabe");
-  expect(doc).toMatch(/TRACKED/); // waiter block
+  expect(doc).toMatch(/TRACKED/);
   expect(doc).toMatch(/until grep -q/);
-  expect(doc).toMatch(/ONLY writer/i); // write-set block
+  expect(doc).toMatch(/ONLY writer/i);
   expect(doc).toContain("scripts/telegram/foo.ts");
   expect(doc).toContain("Fix the flaky test.");
   expect(doc).toContain("LANE: glm");
@@ -113,8 +107,6 @@ test("composeBrief: document order is header, task body, write-set, waiter, RETA
   expect(waiterIdx).toBeGreaterThan(writeSetIdx);
   expect(retaskIdx).toBeGreaterThan(waiterIdx);
 });
-
-// --- real CLI: --task-file missing/unreadable exits 2 ----------------------
 
 const rmQuiet = (p: string) => { try { rmSync(p, { recursive: true, force: true }); } catch (_) {} };
 

@@ -238,36 +238,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# TOOL DIRS ON PATH. Runs for EVERY verb, before the first
-# `command -v`. A linger-started systemd user unit is launched by the user
-# manager BEFORE the graphical session imports the login shell's PATH, so the
-# unit's own environment is bare: PATH=/usr/local/bin:/usr/bin, read live from
-# /proc/<poller>/environ on 2026-09-05. bun lives in ~/.bun/bin and claude in
-# ~/.local/bin, so `command -v bun` below exited 1 and, once that was worked
-# around, the poller's bounded run died with
-# `Error: Executable not found in $PATH: "claude"`. The session went capped,
-# retry_at +15min, fail_count climbing, while messages stayed durable in
-# inbox.pending.jsonl with nothing ever answering them.
-#
-# Fixed HERE rather than with Environment=PATH= in the systemd unit, on
-# purpose: this script is the single entry point EVERY launcher goes through
-# (the unit's ExecStart, a hand-run `restart-bridge.sh start`, the Windows
-# scheduled-task twin), so one fix covers all of them, present and future. A
-# unit-only Environment= fixes exactly one launcher and leaves a manual run
-# broken in precisely the same way, and it would bake an operator-specific
-# tool-dir list into a template that is installed verbatim on every host.
-# `systemctl --user show-environment` printing a full PATH is MISLEADING here:
-# that is the manager's environment after login import, not what the unit was
-# started with.
-#
-# These tool dirs remain FALLBACKS for claude and other tools. Bun is selected
-# separately by prepare_bridge_bun deliberately prefers the user
-# install in ~/.bun/bin, matching the updater and generated service units.
-#
-# Skip a dir that does not exist (no phantom entries on a host without bun);
-# skip one already present, so this is idempotent across the exec chain,
-# `run` execs bun, which spawns the poller, each inheriting this PATH.
-# bash 3.2-safe: no arrays, no ${var,,}.
 for _himmel_tool_dir in "$HOME/.local/bin" "$HOME/.bun/bin"; do
   [ -d "$_himmel_tool_dir" ] || continue
   case ":$PATH:" in
@@ -281,8 +251,6 @@ export PATH
 bridge_root() { printf '%s' "${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}"; }
 lock_dir()    { printf '%s' "${BRIDGE_LOCK_DIR:-$(bridge_root)}"; }
 
-# resolve_token. $TELEGRAM_BOT_TOKEN wins (test/override seam); else parsed
-# from the bridge's own .env. Prints the token on stdout, rc=1 if none found.
 resolve_token() {
   if [ -n "${TELEGRAM_BOT_TOKEN:-}" ]; then
     printf '%s' "$TELEGRAM_BOT_TOKEN"
@@ -300,8 +268,6 @@ resolve_token() {
   return 0
 }
 
-# hash_token. Sha256 hex digest of stdin-free arg $1, via whichever hasher
-# the host has (sha256sum, shasum -a 256, openssl dgst -sha256).
 hash_token() {
   local token="$1"
   if command -v sha256sum >/dev/null 2>&1; then
@@ -348,24 +314,9 @@ if [ ! -f "$BRIDGE_DIR/supervisor.ts" ]; then
   exit 1
 fi
 
-# BRIDGE_DIR_REAL. The canonical (symlink-resolved) bridge dir this instance
-# launches from, and therefore the cwd its supervisor/poller carry. The `-f`
-# check just above guarantees the directory exists, so the `cd` succeeds; the
-# fallback keeps a pathological failure from aborting under `set -e`.
 BRIDGE_DIR_REAL=$(cd "$BRIDGE_DIR" 2>/dev/null && pwd -P) || BRIDGE_DIR_REAL=""
 [ -n "$BRIDGE_DIR_REAL" ] || BRIDGE_DIR_REAL="$BRIDGE_DIR"
 
-# path_inside_work_tree <dir>. rc=0 when <dir> sits inside a git work tree,
-# found by walking up to the filesystem root looking for a `.git` entry. `-e`
-# rather than `-d` on purpose: a normal clone has a `.git` DIRECTORY, while a
-# linked worktree or a submodule has a `.git` FILE. Pure shell, bash 3.2-safe,
-# no `git` binary, which is the point: the fixture guard that uses it must not
-# have a host-dependent way to stop guarding (see there).
-#
-# Fail-closed by construction: if a scratch dir somehow sits under a git work
-# tree (e.g. a TMPDIR inside a git-managed $HOME), a fixture is REFUSED with a
-# message naming the directory, rather than quietly permitted. Loud and
-# fixable beats silent and dangerous.
 path_inside_work_tree() {
   local d="$1" parent
   [ -n "$d" ] || return 1
@@ -378,46 +329,19 @@ path_inside_work_tree() {
   return 1
 }
 
-# SELF_BRIDGE_DIR_REAL. The bridge dir of the checkout THIS script file lives
-# in, resolved from its own path and therefore independent of --repo /
-# $HIMMEL_REPO. Used only by the fixture guard below.
 SELF_BRIDGE_DIR_REAL=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P) || SELF_BRIDGE_DIR_REAL=""
 
-# HIMMEL_TEST_FIXTURE guard. Belt and braces over the instance
-# scoping above, covering the two ways a fixture can still land on real state.
-# `status` is read-only and `--print-lock-path` never touches a process, so
-# only the mutating verbs refuse. rc=3 is reserved for this refusal.
 if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ]; then
   case "$VERB" in
     start|stop|run)
-      # (1) No sandboxed bridge root: identity source (1), the pidfile, would
-      # be the operator's real one. This is the exact class of mistake behind
-      # an earlier incident, where a fixture sandboxed HOME but the process matcher
-      # still reached the operator's live bridge.
       if [ -z "${BRIDGE_ROOT:-}" ]; then
         echo "[restart-bridge] REFUSING '$VERB': HIMMEL_TEST_FIXTURE=1 but BRIDGE_ROOT is unset, so this run would use the DEFAULT bridge root $HOME/.claude/handover/bridge — a real operator bridge, not a sandbox. A test fixture must export BRIDGE_ROOT (and HOME) to a scratch directory before invoking start/stop/run." >&2
         exit 3
       fi
-      # (2) A sandboxed root but --repo pointed at a REAL checkout: identity
-      # source (2), the cwd, then selects that checkout's live bridge processes
-      # and kills them. The own-checkout case is the likeliest mistake, so it
-      # keeps its own pointed message; but the CLASS is "any real checkout",
-      # not just ours. A fixture aimed at a DIFFERENT clone passes an
-      # own-checkout comparison and still kills a live bridge.
       if [ -n "$SELF_BRIDGE_DIR_REAL" ] && [ "$BRIDGE_DIR_REAL" = "$SELF_BRIDGE_DIR_REAL" ]; then
         echo "[restart-bridge] REFUSING '$VERB': HIMMEL_TEST_FIXTURE=1 and the target bridge dir ($BRIDGE_DIR_REAL) is the checkout this script itself lives in ($SELF_BRIDGE_DIR_REAL) — a fixture pointing --repo at its own checkout would kill that checkout's REAL bridge processes, sandboxed BRIDGE_ROOT or not. Point --repo at a scratch repo root containing scripts/telegram/supervisor.ts instead." >&2
         exit 3
       fi
-      # The general limb: a genuine himmel checkout is inside a git work tree;
-      # a fixture's bridge dir is a stub under a scratch directory and is not.
-      # UNCONDITIONAL, deliberately not gated on a `git` binary. This ran
-      # through `git rev-parse` briefly and degraded to the own-checkout
-      # comparison when git was missing, which left a fixture aimed at some
-      # OTHER clone completely unguarded on such a host. The runner exports
-      # HIMMEL_TEST_FIXTURE=1 for EVERY suite, so this guard reads as
-      # protection on machines we do not control; one that silently stops
-      # guarding is worse than none. path_inside_work_tree needs no external
-      # binary, so there is nothing left to degrade around.
       if path_inside_work_tree "$BRIDGE_DIR_REAL"; then
         echo "[restart-bridge] REFUSING '$VERB': HIMMEL_TEST_FIXTURE=1 and the target bridge dir ($BRIDGE_DIR_REAL) is inside a git work tree, i.e. a real checkout — whose live bridge processes this run would match by working directory and kill. A fixture must point --repo at a scratch repo root (not a git repo) containing scripts/telegram/supervisor.ts." >&2
         exit 3
@@ -426,9 +350,6 @@ if [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ]; then
   esac
 fi
 
-# capture_ps_ef. `ps -ef` with the widest CMD column available. BSD-derived
-# ps (macOS) truncates the last (CMD) column to terminal width even when
-# stdout is a pipe/file; `-ww` requests unlimited width there.
 capture_ps_ef() {
   local out
   if out=$(ps -ww -ef 2>/dev/null); then
@@ -438,9 +359,6 @@ capture_ps_ef() {
   ps -ef 2>/dev/null
 }
 
-# proc_cwd <pid>. Prints the process's working directory; rc=1 when this host
-# cannot tell us (no readable /proc/<pid>/cwd, no `lsof`). /proc first (Linux);
-# `lsof -d cwd` is the macOS path, which has no /proc at all.
 proc_cwd() {
   local pid="$1" cwd=""
   if [ -r "/proc/$pid/cwd" ]; then
@@ -454,26 +372,10 @@ proc_cwd() {
   return 1
 }
 
-# INSTANCE_WARN_DONE. "already warned" flag, so the fail-safe below degrades
-# LOUDLY but once, in the same spirit as the `flock`-absent WARNING, rather
-# than one line per candidate pid. Scope, stated honestly rather than
-# overclaimed: most callers run `list_bridge_pids` inside `$(...)`, which is a
-# SUBSHELL, so the flag resets between calls. The warning is once per
-# list_bridge_pids call, not once per process invocation. That is a handful of
-# lines in the worst case (start sweeps, then kills), which is the point.
 INSTANCE_WARN_DONE=0
 
-# WARN_FOREIGN. Armed only by the mutating verbs (see sweep_stale/stop_verb),
-# so `status` stays a silent report.
 WARN_FOREIGN=0
 
-# proc_in_this_instance <pid>. TRI-STATE, because "not ours" and "cannot
-# tell" must not be conflated (that conflation is what made a stale ledger
-# entry able to outvote direct evidence):
-#   rc=0  cwd readable and == this instance's bridge dir  -> OURS
-#   rc=1  cwd readable and != it                          -> NOT ours (a VETO)
-#   rc=2  cwd unreadable                                  -> unknown; one named
-#         WARNING, and the caller falls back to the pidfile ledger.
 proc_in_this_instance() {
   local pid="$1" cwd
   if ! cwd=$(proc_cwd "$pid"); then
@@ -486,16 +388,6 @@ proc_in_this_instance() {
   [ "$cwd" = "$BRIDGE_DIR_REAL" ]
 }
 
-# pidfile_pids. The pids THIS instance recorded in <bridgeRoot>/supervisor.pid
-# ({"supervisor":<pid>,"poller":<pid|null>}), one per line. Always rc=0: an
-# absent or corrupt pidfile simply yields nothing, and `"poller":null` yields
-# no poller line, which is exactly right.
-# NOTE (why this is not two bare `sed -n ... "$pf"` calls): supervisor.ts
-# writes the pidfile with JSON.stringify and NO trailing newline, and `sed -n
-# p` does not add one to a final line that lacked it, so two direct seds
-# printed "<supervisor><poller>" concatenated on ONE line, and every membership
-# comparison silently failed. Reading the file into a variable and re-emitting
-# each pid with printf makes the line discipline ours, not the writer's.
 pidfile_pids() {
   local pf content sup pol
   pf="$(bridge_root)/supervisor.pid"
@@ -508,33 +400,17 @@ pidfile_pids() {
   return 0
 }
 
-# LEDGER_FRESH_TOLERANCE_SEC. Slack in the staleness comparison below. DERIVED,
-# not chosen; see ledger_entry_fresh for the arithmetic. Errors in the two
-# directions are NOT symmetric: too small and a legitimately current entry reads
-# STALE, which loses one-poller-per-token (a worktree and the primary checkout
-# stop sweeping each other and both poll one token). Too large only widens an
-# already-bounded pid-recycling window. So the value is the smallest bound that
-# provably cannot produce the first error.
 LEDGER_FRESH_TOLERANCE_SEC=3
 
-# pidfile_mtime. Epoch seconds of <bridgeRoot>/supervisor.pid; rc=1 when it
-# cannot be read. Same GNU-then-BSD `stat` shape as py-armor.sh's
-# py_armor_mtime and render-lease.sh's _render_lease_mtime; both are private
-# helpers inside libraries this script does not (and should not) source for
-# two lines of `stat`.
 pidfile_mtime() {
   local f m=""
   f="$(bridge_root)/supervisor.pid"
-  m=$(stat -c %Y "$f" 2>/dev/null) || m=""              # GNU
-  if [ -z "$m" ]; then m=$(stat -f %m "$f" 2>/dev/null) || m=""; fi   # BSD/macOS
+  m=$(stat -c %Y "$f" 2>/dev/null) || m=""
+  if [ -z "$m" ]; then m=$(stat -f %m "$f" 2>/dev/null) || m=""; fi
   case "$m" in ''|*[!0-9]*) return 1 ;; esac
   printf '%s' "$m"
 }
 
-# proc_start_epoch <pid>. Epoch seconds at which the process started; rc=1
-# when this host cannot tell us. GNU procps has `-o etimes=` (elapsed seconds,
-# so start = now - etimes); BSD/macOS has no etimes but does have `-o lstart=`,
-# parsed by BSD `date -j -f`.
 proc_start_epoch() {
   local pid="$1" et="" now="" lstart="" s=""
   et=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d '[:space:]') || et=""
@@ -559,7 +435,6 @@ proc_start_epoch() {
   return 1
 }
 
-# pid_in_ledger <pid> <recorded-pids>. Bare membership, no judgement.
 pid_in_ledger() {
   local pid="$1" recorded="$2" rec
   [ -n "$recorded" ] || return 1
@@ -571,75 +446,14 @@ EOF_REC
   return 1
 }
 
-# ledger_entry_fresh <pid>. rc=0 when this pid's ledger entry is NOT stale:
-# the process did not start AFTER the pidfile was last written. Ported from
-# the original Windows launcher, which refused any ledger pid whose
-# process CreationDate is later than the ledger's LastWriteTime, the
-# recycled-pid guard. Our own supervisor rewrites the pidfile on every poller
-# respawn, so for a genuinely current entry the mtime only ever moves FORWARD
-# past the start time; a later start time means the pid was recycled after we
-# recorded it.
-#
-# TRI-STATE, so "could not determine" is not silently collapsed into
-# "determined fresh": rc=0 fresh · rc=1 stale · rc=2 undeterminable. What an
-# undeterminable verdict is allowed to license is the CALLER's policy, not
-# this helper's, see pid_belongs_to_instance.
-#
-# The mtime is a PARAMETER, captured once by the caller before the ledger's
-# CONTENTS were read, see list_bridge_pids for why that ordering is
-# load-bearing. Do not "simplify" this back to stat'ing the file here.
 ledger_entry_fresh() {
   local pid="$1" mtime="$2" started fresh_cutoff
   [ -n "$mtime" ] || return 2
   started=$(proc_start_epoch "$pid") || return 2
-  # TOLERANCE, derived. Both inputs truncate, and they truncate in directions
-  # that ADD:
-  #   * `stat` reports whole seconds, so the mtime we read is up to 1s BELOW
-  #     the true mtime;
-  #   * `ps -o etimes=` reports whole elapsed seconds, so `now - etimes`
-  #     computes a start up to 1s LATER than the true start.
-  # For a legitimately current entry (true start <= true mtime) those compose:
-  # computed_start - reported_mtime < 2 + (the gap between the `ps` sample and
-  # the `date +%s` read that follows it). That gap is two process spawns,
-  # milliseconds, so one extra second covers it with room to spare. Hence 3;
-  # 4 and 5 would only be slack.
-  #
-  # RESIDUAL, named rather than closed: a pid recycled INSIDE that 3-second
-  # window still reads as fresh, so a same-numbered process could be claimed.
-  # It is acceptable because pids are handed out sequentially, hitting one
-  # specific pid again means wrapping the whole pid space
-  # (/proc/sys/kernel/pid_max, 4194304 by default on Linux) within 3 seconds.
   fresh_cutoff=$((mtime + LEDGER_FRESH_TOLERANCE_SEC))
   [ "$started" -le "$fresh_cutoff" ]
 }
 
-# pid_belongs_to_instance <pid> <recorded-pids>. Tri-state:
-#   rc=0  ours     rc=1  foreign     rc=2  unknown (left alone)
-#
-# The two identity sources answer two DIFFERENT questions and both are needed;
-# earlier rounds of this ticket each fixed one by breaking the other.
-#   (1) cwd == our $BRIDGE_DIR  -> ours. Covers the same-CHECKOUT case, and is
-#       what makes stale-ORPHAN recovery work (an orphan predates the pidfile).
-#   (2) in our ledger AND that entry is not stale -> ours, EVEN when the cwd is
-#       readable and different. Covers the same-BRIDGE_ROOT case: a worktree
-#       and the primary checkout under one $HOME have different bridge dirs but
-#       ONE supervisor.pid, and must still sweep each other or both poll the
-#       same token. Skipping this (cwd only) loses one-poller-per-token;
-#       trusting membership WITHOUT the staleness check licenses killing
-#       another checkout's supervisor that merely inherited a recycled pid.
-#       Staleness (not cwd) is the discriminator between those two.
-# Only when neither holds does a readable, mismatching cwd mean FOREIGN.
-#
-# When freshness cannot be DETERMINED (no usable stat/ps timestamps), bare
-# membership licenses ownership only where there is no cwd evidence against it,
-# i.e. the cwd was unreadable too (rc=2), which is the macOS/no-lsof host the
-# degrade was written for: such a host must still be able to stop its own
-# bridge. A readable cwd that MISMATCHES is evidence, and an undeterminable
-# freshness verdict does not override it. The honest consequence: on a host
-# that can read cwds but not timestamps, a shared-root instance stops being
-# swept, we accept a possible 409 conflict rather than possibly SIGKILLing a
-# stranger's bridge. That is the right direction: a 409 is recoverable and
-# visible; killing someone else's live bridge is neither.
 pid_belongs_to_instance() {
   local pid="$1" recorded="$2" ledger_mtime="$3" rc=0 frc=0
   proc_in_this_instance "$pid" || rc=$?
@@ -650,29 +464,12 @@ pid_belongs_to_instance() {
     if [ "$frc" -eq 2 ] && [ "$rc" -eq 2 ]; then return 0; fi
   fi
   if [ "$rc" -eq 1 ]; then return 1; fi
-  # rc=2: cwd unreadable and no usable ledger entry, nothing to go on.
   return 2
 }
 
-# list_bridge_pids. Prints "<pid> <role>" lines (role: supervisor|poller) for
-# every LIVE bun process running one of the bridge's own entrypoints, matched
-# by entrypoint NAME (token-anchored, path-prefix-tolerant), never a bare
-# `bun` name match, AND belonging to THIS instance (see the
-# header's instance rule). Never fails the caller under `set -e` (always rc=0).
 list_bridge_pids() {
   local ef line pid role recorded ledger_mtime brc foreign=0
   ef=$(capture_ps_ef) || { return 0; }
-  # ORDER IS LOAD-BEARING. mtime FIRST, then contents, each read ONCE per scan.
-  # supervisor.ts rewrites the pidfile on every poller respawn, so a rewrite can
-  # land in the middle of a scan; what matters is which way that error falls.
-  #   contents-then-mtime (the natural-looking order): OLD pids compared against
-  #     a NEWER mtime, so a dead, recycled pid reads FRESH and gets SIGKILLed,
-  #     precisely the cross-instance kill this ticket exists to prevent.
-  #   mtime-then-contents (this order): NEW contents compared against an OLDER
-  #     mtime, so a genuinely current entry can read STALE, we decline to sweep
-  #     and accept a possible 409. A recycled pid can no longer read fresh.
-  # Same asymmetry as everywhere else here: a 409 is recoverable and visible;
-  # killing a stranger's live bridge is neither. Do not "tidy" this back.
   ledger_mtime=$(pidfile_mtime) || ledger_mtime=""
   recorded=$(pidfile_pids) || recorded=""
   while IFS= read -r line; do
@@ -686,13 +483,6 @@ list_bridge_pids() {
       ''|*[!0-9]*) continue ;;
     esac
     role=""
-    # grep-q-pipe-under-pipefail: a piped `grep -q` under this
-    # script's `set -o pipefail` can read a genuine MATCH as a pipeline
-    # failure (grep -q exits on first match, the producer gets SIGPIPE
-    # writing the rest, pipeline status goes non-zero), this feeds `kill
-    # -9`, so a misread decides which processes get killed, not cosmetic.
-    # Here-strings aren't pipelines; a single ps line is far under Git
-    # Bash's 64 KiB here-string wedge.
     if grep -qE '(^|[/\[:space:]])supervisor\.ts([[:space:]]|$)' <<< "$line"; then
       role="supervisor"
     elif grep -qE '(^|[/\[:space:]])poller\.ts([[:space:]]|$)' <<< "$line"; then
@@ -710,20 +500,12 @@ list_bridge_pids() {
   done <<EOF_PS
 $ef
 EOF_PS
-  # Non-destructive visible signal: a bridge belonging to some
-  # OTHER root is now left running rather than swept, so say so once, the
-  # launcher no longer silently "fixes" a shared-token misconfiguration by
-  # killing a process it cannot attribute. Deliberately worded distinctly from
-  # the unreadable-cwd WARNING above, so a reader can tell which one fired.
-  # Only the mutating verbs arm it; `status` is a report, not an intervention.
   if [ "$foreign" -gt 0 ] && [ "${WARN_FOREIGN:-0}" = "1" ]; then
     echo "[restart-bridge] WARNING: left $foreign bridge-shaped process(es) alone — they run from a different bridge dir than this instance ($BRIDGE_DIR_REAL), so they are not ours to kill. If they are another checkout using the SAME bot token, both will poll it and Telegram will return 409 Conflict to one of them: run exactly one bridge per token." >&2
   fi
   return 0
 }
 
-# kill_bridge_pids. SIGKILLs every pid list_bridge_pids currently finds;
-# prints the count killed on stdout.
 kill_bridge_pids() {
   local recs pid role killed=0
   recs=$(list_bridge_pids) || true
@@ -742,57 +524,15 @@ EOF_K
   return 0
 }
 
-# LAUNCH_MARKER_MAX_AGE_SEC. The backstop half of launch_marker_active's
-# ACTIVE rule (see the header's LAUNCH HANDOFF section). A plain constant: no
-# env override, no test-only hook. This guard exists specifically to close a
-# duplicate-bridge race, and a knob that let a caller shrink or disable the
-# bound would be a knob that let a caller reopen exactly that race. 30s is
-# generous on purpose. The real handoff is a fork+exec, sub-100ms: `nohup`
-# execs bun immediately (`start`) or this process's own `exec` replaces its
-# image immediately (`run`), and the cmdline `ps` reads is correct at exec
-# time, before bun has done any initialisation. The bound is only ever reached
-# by a launcher that hangs or dies before exec'ing, a case the pid-liveness
-# check already mostly handles, so this is belt and braces, not the primary
-# defense.
 LAUNCH_MARKER_MAX_AGE_SEC=30
 
-# launch_marker_path. <bridgeRoot>/supervisor.launching. Root-scoped, exactly
-# like supervisor.pid: two instances sharing a root serialise their handoffs,
-# two that share neither root nor checkout do not (see the header).
 launch_marker_path() {
   printf '%s/supervisor.launching' "$(bridge_root)"
 }
 
-# write_launch_marker <pid>. Records the pid ABOUT to become the supervisor
-# as "<pid> <epoch>\n". `mkdir -p` on bridge_root, not just lock_dir:
-# BRIDGE_LOCK_DIR may differ from BRIDGE_ROOT (see lock_dir()), so
-# acquire_lock's own mkdir does not guarantee this directory exists. If `date`
-# fails, the epoch field is written as "-". launch_marker_active treats that
-# as an unboundable age and retires the marker as INACTIVE (one WARNING),
-# rather than extending it, so this launch simply runs without handoff
-# protection; see launch_marker_active's own comment for why. Always rc=0: a
-# marker we FAILED to write is a lost guard, not a reason to abort a launch we
-# are already committed to (the lock is held and sweep_stale has already run).
-# The launch proceeds either way, just without the handoff protection on
-# this one run.
-#
-# LOUD, not silent: every other degrade in this file
-# prints a named WARNING (flock absent, an unreadable cwd, an unattributable
-# candidate left alone), a silently-lost marker would be the one exception,
-# and it is the exact degrade that disables the guard this file exists to
-# add. So `mkdir`/the write are checked, and on EITHER failing this prints
-# exactly one stderr WARNING naming the marker path and the concrete
-# consequence, worded apart from the flock-absent and unreadable-cwd
-# WARNINGs so a reader can tell which one fired. One warning per CALL, not
-# per failed step, since a failed `mkdir` also fails the write that depends
-# on it, printing for both would just be the same fact twice.
 write_launch_marker() {
   local pid="$1" epoch marker mkdir_ok=1 write_ok=1
   marker="$(launch_marker_path)"
-  # `|| mkdir_ok=0` (an assignment, always rc=0) rather than `|| true`: it
-  # still swallows the failure for `set -e` purposes (nothing here may abort
-  # the launch), but it also RECORDS that it happened, which `|| true`
-  # cannot.
   mkdir -p "$(bridge_root)" 2>/dev/null || mkdir_ok=0
   epoch=$(date +%s 2>/dev/null) || epoch="-"
   if [ "$mkdir_ok" -eq 1 ]; then
@@ -806,54 +546,11 @@ write_launch_marker() {
   return 0
 }
 
-# _launch_marker_age_unbound_warn <marker-path> <reason>. The
-# WARNING for launch_marker_active's age clause below: printed
-# exactly once, only when (and because) an unboundable age is what makes a
-# marker read INACTIVE rather than active-forever. A private helper so the
-# three call sites below cannot drift out of the shared wording. Worded
-# apart, deliberately, from write_launch_marker's WARNING (a
-# failed WRITE) and from the flock-absent / unreadable-cwd WARNINGs
-# elsewhere in this file, so a reader can tell which one fired.
 _launch_marker_age_unbound_warn() {
   local marker="$1" reason="$2"
   echo "[restart-bridge] WARNING: the launch marker ($marker) has an unboundable age ($reason) — treating it as INACTIVE rather than leaving it active indefinitely: handoff protection for the launch that wrote it is disabled, so a concurrent start could now launch a duplicate bridge during that (unmeasurable) window. See the header's LAUNCH HANDOFF section for why an unboundable age retires the marker rather than extending it." >&2
 }
 
-# launch_marker_active. rc=0 and prints "<pid> <age>" on stdout (age always a
-# non-negative integer of seconds, see (c) below for why it can no longer be
-# anything else) when a launch is genuinely still in flight; rc=1 otherwise.
-# Parsed with plain parameter expansion, bash 3.2-safe, no arrays, no
-# `mapfile`. ALL of the following must hold, in order, each one a way the
-# marker refuses to wedge a later start:
-#   (a) the file exists and parses: pid is non-empty and all-digits;
-#   (b) the pid is ALIVE. `ps -p`, NOT `kill -0`: EPERM (a process owned by
-#       another user) would make `kill -0` read a live process as dead;
-#   (c) its age can be COMPUTED and is within LAUNCH_MARKER_MAX_AGE_SEC. An
-#       age this function CANNOT compute (a non-numeric epoch, an unreadable
-#       clock) or that comes out NEGATIVE (the epoch is ahead of "now", a
-#       backward NTP step, or a bridge root shared across machines with
-#       skewed clocks) makes the marker read INACTIVE, not active-forever
-#      (an earlier version of this clause SKIPPED the
-#       test in all three cases instead, reasoning that (b) and (d) alone
-#       still prevented a wedge, wrong in exactly the case this bound
-#       exists for: a launcher that HANGS before exec'ing bun stays alive and
-#       never enters the discovery set, so (b) and (d) both hold and only
-#       the age bound can retire it. Direction, stated rather than assumed:
-#       an unboundable age costs the handoff guard for ONE launch (a
-#       duplicate poller, a recoverable, visible 409); the alternative (an
-#       ACTIVE marker with no way to ever age out) could wedge the bridge
-#       PERMANENTLY. Same asymmetry this file has already decided twice
-#       (list_bridge_pids' mtime-before-contents read order, the
-#       foreign-candidate refusal): a 409 is recoverable and visible, a
-#       bridge that will not start is neither. Emits one WARNING via
-#       _launch_marker_age_unbound_warn when this is what makes the marker
-#       read inactive;
-#   (d) the pid is NOT already in list_bridge_pids' discovery set. The
-#       moment the supervisor is visible the marker has done its job, which is
-#       what keeps a SECOND `start` still meaning "sweep and relaunch" rather
-#       than refusing forever.
-# MUST NOT be called from inside list_bridge_pids, this is one-way only
-# (list_bridge_pids -> ok; this -> list_bridge_pids -> infinite recursion).
 launch_marker_active() {
   local f content pid epoch now age recs rec role
   f="$(launch_marker_path)"
@@ -878,20 +575,6 @@ launch_marker_active() {
       return 1
       ;;
   esac
-  # 10#$epoch. The all-digits `case` above accepts
-  # "08"/"09", which is a genuine crash path, not merely a wrong number: bash
-  # arithmetic treats a leading-zero literal as OCTAL, and 08/09 are invalid
-  # octal digits, so plain `$((now - epoch))` raises a hard evaluation error
-  # that bypasses this file's usual `if`-guarded error handling entirely
-  # (reproduced: it silently unwinds the whole call stack back to the
-  # top-level script and hits ITS `exit 0`, so `start` reports SUCCESS while
-  # never launching anything, worse than a loud crash). `10#` forces base-10
-  # reading regardless of leading zeros; the `case` above still rejects
-  # genuinely non-numeric input, so the two checks are complementary, not
-  # redundant. Deliberately NOT applied to `now`: it comes from our own
-  # `date +%s` call and cannot carry a leading zero, whereas `epoch` is read
-  # back from a FILE (external input a corrupted or hand-edited marker
-  # controls), which is exactly why only one of the two operands needs this.
   age=$((now - 10#$epoch))
   if [ "$age" -lt 0 ]; then
     _launch_marker_age_unbound_warn "$f" "the marker's epoch is ahead of the current clock, which would make the age negative"
@@ -911,37 +594,16 @@ EOF_LM
   return 0
 }
 
-# prune_launch_marker. Removes the marker file iff launch_marker_active says
-# it is INACTIVE. Never removes an active marker.
 prune_launch_marker() {
   local f
   f="$(launch_marker_path)"
   [ -f "$f" ] || return 0
   if ! launch_marker_active >/dev/null 2>&1; then
-    # Guarded the same way write_launch_marker guards its own write:
-    # removing a file needs WRITE
-    # permission on its DIRECTORY; `-f` only suppresses a missing-FILE
-    # error, not a permission error. An unguarded `rm -f` here is the
-    # THEN-branch of the `if` above, not the `if`'s own condition, so, unlike
-    # a command tested directly by `if`/`!`, it is NOT exempt from this
-    # file's `set -euo pipefail`: on an unwritable bridge root the failed rm
-    # used to abort start/run before they launched anything, contradicting
-    # the "unwritable marker storage is non-fatal" promise (stated
-    # twice in the header) for the read/remove side of the SAME storage.
-    # `|| true` would SILENCE it instead, which that promise also rules out for
-    # this class of failure, loud AND non-fatal, never one or the other.
     rm -f "$f" 2>/dev/null || echo "[restart-bridge] WARNING: could not remove the stale launch marker ($f) — leaving it in place and proceeding with the launch anyway; it will be retried by the next mutating verb (start/run/stop)." >&2
   fi
   return 0
 }
 
-# refuse_if_launch_in_progress. Called by start_verb/run_verb AFTER
-# acquire_lock and BEFORE sweep_stale (see the header's LAUNCH HANDOFF
-# section for why the lock alone does not close this window). When no launch
-# is in flight: prunes a stale marker if one is lying around, returns 0. When
-# one IS in flight: prints one named refusal to stderr and exits 4, neither
-# sweeping nor launching, so it cannot itself create the duplicate it exists
-# to prevent.
 refuse_if_launch_in_progress() {
   local info pid age
   if info=$(launch_marker_active); then
@@ -954,16 +616,6 @@ refuse_if_launch_in_progress() {
   return 0
 }
 
-# acquire_lock. Best-effort flock on the token-scoped lock file; a loud,
-# named degrade (never silent) when flock is unavailable on this host. The
-# lock is held for the lifetime of THIS process (fd 200), released
-# automatically on exit, scoping the critical section to the kill+relaunch
-# (or kill-on-stop) sequence, not the bridge's own running lifetime.
-#
-# NOT called via `$(...)`. A command substitution runs in a SUBSHELL, and
-# `exec 200>...`/`flock 200` inside one would only hold the lock for that
-# subshell's lifetime (released the instant it returns), silently defeating
-# the whole point. Sets the global ACQUIRED_LOCK instead.
 ACQUIRED_LOCK=""
 acquire_lock() {
   local token lock lockdir
@@ -984,13 +636,8 @@ acquire_lock() {
   ACQUIRED_LOCK="$lock"
 }
 
-# sweep_stale. The instance-scoped stale sweep both `start` and `run` do
-# before launching: stop whatever of THIS instance's bridge is still alive, so
-# exactly one supervisor/poller pair survives the relaunch.
 sweep_stale() {
   local existing_count
-  # Arm the foreign-candidate warning for the FIRST classification pass only,
-  # so start/run report it once rather than once per list_bridge_pids call.
   WARN_FOREIGN=1
   existing_count=$(list_bridge_pids | { grep -c . || true; })
   WARN_FOREIGN=0
@@ -1002,8 +649,6 @@ sweep_stale() {
 }
 
 prepare_bridge_bun() {
-  # The generated systemd unit launches this script, so it shares the same
-  # runtime selection as a manual start and the station updater.
   # shellcheck source=../lib/resolve-bun.sh
   . "$REPO/scripts/lib/resolve-bun.sh"
   warn_bun_versions
@@ -1015,11 +660,6 @@ start_verb() {
   acquire_lock
   lock="$ACQUIRED_LOCK"
 
-  # refuse_if_launch_in_progress exits 4 (see there) BEFORE writing any marker
-  # of its own, it only ever PRUNES a stale one or refuses; a refused launch
-  # therefore never disturbs the marker the launch it is refusing already
-  # wrote. Called before sweep_stale so a launch-in-progress refusal also
-  # refuses to sweep (see the header's LAUNCH HANDOFF section).
   refuse_if_launch_in_progress
 
   sweep_stale
@@ -1029,28 +669,7 @@ start_verb() {
   mkdir -p "$(dirname "$LOG")"
   (
     cd "$BRIDGE_DIR"
-    # 200>&- closes the lock fd for THIS command before it execs, without
-    # it, the detached supervisor (and its poller.ts child, which inherits
-    # from it in turn) keeps fd 200 open forever, since bash does not set
-    # close-on-exec on a user-opened `exec N>file` fd by default. That leaked
-    # fd keeps the flock's open-file-description alive long after THIS
-    # script's own process exits and releases its copy, so a later `stop`'s
-    # blocking `flock 200` deadlocks against the still-running bridge
-    # (reproduced: hangs to timeout under WSL/real flock; unreachable on a
-    # host without flock, which is why this shipped unnoticed on Git Bash).
     nohup "$bun_bin" supervisor.ts >"$LOG" 2>&1 </dev/null 200>&- &
-    # $! is the pid of the backgrounded `nohup` job. `nohup` execs straight
-    # into bun without forking again, so this pid IS the one the future
-    # supervisor keeps for its whole life. ORDERING (hardened):
-    # write_launch_marker is called HERE, immediately after the launch above,
-    # with nothing intervening. bun_bin resolution and sweep_stale, the two
-    # places this verb can already have exited early, both ran BEFORE this
-    # point, and everything from here on (a plain pid assignment, then the
-    # write) cannot itself fail the launch. A marker is therefore written iff
-    # the child was actually backgrounded, never for a pid that stays alive
-    # but was never going to become a supervisor. Do not move this write
-    # earlier: pid-liveness alone does not catch that failure mode (the pid
-    # would still be alive, just never a bridge), only this ordering does.
     child=$!
     write_launch_marker "$child"
     echo "[restart-bridge] launched supervisor (pid $child)"
@@ -1058,18 +677,10 @@ start_verb() {
   echo "[restart-bridge] start complete; lock=$lock"
 }
 
-# run_verb. `start` minus the detach. Takes the same lock, does the same
-# instance-scoped stale sweep, then EXECs the supervisor in the FOREGROUND from
-# $BRIDGE_DIR so a process supervisor (systemd Type=simple) tracks the
-# supervisor itself as MAINPID and can restart it when it dies. Output is NOT
-# redirected to $LOG here: under systemd stdout/stderr belong to the journal;
-# $LOG stays the detached `start` path's business.
 run_verb() {
   local bun_bin
   acquire_lock
 
-  # See start_verb's identical call for why this is safe against the marker:
-  # refuse_if_launch_in_progress exits 4 before writing anything of its own.
   refuse_if_launch_in_progress
 
   sweep_stale
@@ -1077,42 +688,7 @@ run_verb() {
   prepare_bridge_bun
   bun_bin=$(resolve_bun) || { echo "[restart-bridge] 'bun' not found on PATH" >&2; exit 1; }
   cd "$BRIDGE_DIR"
-  # ORDERING (hardened): write_launch_marker is called HERE,
-  # immediately BEFORE the lock fd is closed below. This is the one place in
-  # run_verb that is BOTH under the lock (fd 200 is still open; acquire_lock's
-  # flock has not been released yet, which is the entire point of a marker
-  # meant to be visible to a concurrent launcher that is WAITING on that same
-  # lock) AND has nothing failable between the write and the actual launch:
-  # bun_bin resolution and sweep_stale, the two places this verb can already
-  # have exited early, both ran before this point, and what follows (the
-  # guarded `exec 200>&-` and an `echo`) cannot itself fail the launch. If
-  # this shell were to die at either of those two steps anyway, the pid named
-  # by the marker dies with it, so launch_marker_active's pid-liveness check
-  # (not the ordering) is what retires that marker immediately, the two
-  # guards are complementary, see the header's ORDERING paragraph. $$ is
-  # preserved across the later `exec` (it replaces the program image, not the
-  # process), so the marker names exactly the pid that becomes the
-  # supervisor. Do NOT move this write after the fd close: that would write
-  # the marker with the lock already released, reopening (and, since an
-  # `echo`/`mkdir -p`/`date`/`printf` sit between the close and the write,
-  # WIDENING past a single syscall) the exact race this ticket exists to
-  # close.
   write_launch_marker "$$"
-  # Close the lock fd BEFORE exec, for the same reason start_verb closes it for
-  # its detached child (see the long comment there): bash does not set
-  # close-on-exec on a user-opened `exec N>file` fd, so the supervisor we are
-  # about to become (and its poller child, which inherits in turn) would keep
-  # fd 200 open for the bridge's whole lifetime and deadlock a later blocking
-  # `stop`. Guarded: acquire_lock only opens fd 200 when `flock` exists.
-  #
-  # The race the launch marker covers: closing
-  # the lock here opens a window before `exec` turns this process into a live
-  # `bun supervisor.ts`, during which a concurrent `start` could take the
-  # lock, see no bridge, and launch a duplicate. That window is now closed by
-  # the launch marker written just above, while the lock was still held: a
-  # concurrent launcher blocked on acquire_lock sees this pid, still alive and
-  # not yet in the discovery set, the instant it gets the lock, and refuses
-  # rather than sweeping/launching. See the header's LAUNCH HANDOFF section.
   if command -v flock >/dev/null 2>&1; then
     exec 200>&-
   fi
@@ -1124,14 +700,6 @@ stop_verb() {
   local lock killed info pid age
   acquire_lock
   lock="$ACQUIRED_LOCK"
-  # A launch marker is a signal here, not something to sweep or
-  # remove: this stop cannot see (and therefore cannot reap) a process that
-  # has not yet become visible to process discovery, so a bridge may still
-  # come up right after this stop returns. Warn once and leave it alone, do
-  # NOT prune an ACTIVE marker; only an inactive one is stale enough to
-  # remove (prune_launch_marker already refuses to remove an active one, but
-  # the intent is stated here too so a reader does not go looking for a
-  # missing prune call).
   if info=$(launch_marker_active); then
     pid="${info%% *}"
     age="${info#* }"
@@ -1139,7 +707,7 @@ stop_verb() {
   else
     prune_launch_marker
   fi
-  WARN_FOREIGN=1          # see sweep_stale, one foreign-bridge notice per stop
+  WARN_FOREIGN=1
   killed=$(kill_bridge_pids)
   WARN_FOREIGN=0
   echo "[restart-bridge] stop: killed $killed bridge process(es); lock=$lock"
@@ -1148,7 +716,6 @@ stop_verb() {
 status_verb() {
   local recs count info pid age
   recs=$(list_bridge_pids) || true
-  # Read-only, never prune (status's "touches nothing" contract), just report.
   if info=$(launch_marker_active); then
     pid="${info%% *}"
     age="${info#* }"
