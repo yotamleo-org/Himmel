@@ -2038,7 +2038,7 @@ check_resume_docs_woken() {
     local rows
     open_notes_read "$(dirname "$1")" "$(must_mirror)"
     rows="$(printf '%s\n' "$OPEN_NOTES_OUT" | bash "$kit/chief-duty-sweep.sh" --resume-only --doc "$1" --workers-from "${1%.md}.fleet.json" --notes /dev/stdin 2>/dev/null)" || { err "warning: the resume-doc check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
-    if printf '%s\n' "$rows" | grep -q '^DUTY? '; then
+    if grep -q '^DUTY? ' <<< "$rows"; then
         err "warning: the resume-doc check read only part of its inputs ($(printf '%s\n' "$rows" | sed -n 's/^DUTY? //p' | tr '\n' ' ')): handover not gated on them"
     fi
     rows="$(printf '%s\n' "$rows" | awk '/^DUTY resume-unowned /')"

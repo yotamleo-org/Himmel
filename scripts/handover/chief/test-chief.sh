@@ -4121,7 +4121,7 @@ check "11794 the refusal writes no HANDOFF" "$([ -f "$(ow_handoff own11794a)" ] 
 printf '%s\n' '- 10:40 pool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555' >> "$(sx_doc own11794a)"
 CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
 check "11794 a pool-disposition line outside the Live state leaves the refusal in place (exit 13)" "$rc91" "13"
-sed -i 's/^decisions: (46) other ruling$/&\npool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555/' "$(sx_doc own11794a)"
+awk '{ print } $0 == "decisions: (46) other ruling" { print "pool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555" }' "$(sx_doc own11794a)" > "$tmp/own11794a.doc" && mv "$tmp/own11794a.doc" "$(sx_doc own11794a)"
 CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
 check "11794 a Live state pool-disposition wake for the key lets next through" "$rc91" "0"
 
