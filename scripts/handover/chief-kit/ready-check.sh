@@ -3149,8 +3149,8 @@ c22_verdict() (
     . "$1/handover-path.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
     # shellcheck source=/dev/null
     . "$1/go-gate.sh" 2>/dev/null || exit 3  # swallow-ok: rc 3 is the caller's cannot-load FAIL
-    { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot; } >/dev/null || exit 3
-    local root why scope f hdr m first="" fm=""
+    { declare -F go_resolve_root && declare -F go_trust_verdict && declare -F go_verdict_scope && declare -F go_verdict_snapshot && declare -F go_verdict_mac_ok_text; } >/dev/null || exit 3
+    local root why scope f name hdr m first="" fm=""
     if ! root=$(go_resolve_root "$2" 2>/dev/null); then  # swallow-ok: a failure FAILs item 22, its reason read on the next line
         why=$(go_resolve_root "$2" 2>&1 >/dev/null | tr '\n' ' ')  # swallow-ok: the reason is only quoted in the FAIL line
         printf 'FAIL\tthe go root cannot be resolved (%s)\n' "${why% }"
@@ -3166,6 +3166,8 @@ c22_verdict() (
         go_verdict_snapshot "$f" || { printf 'FAIL\tthe verdict in %s cannot be read whole\n' "$f"; exit 0; }
         # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
         [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin | sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')" = "$4" ] || continue
+        name=${f##*/}; name=${name%.md}
+        go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "lane-pr$3" "$name" || { printf 'FAIL\tthe verdict in %s carries no valid mac\n' "$f"; exit 0; }
         hdr=$(printf '%s' "$GO_VERDICT_SNAP" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; print }')
         if grep -q '^delta:' <<< "$hdr"; then printf 'FAIL\tthe record is a no-op carry\n'; exit 0; fi
         if ! grep -qx 'lane-rubric: R1-R4' <<< "$hdr"; then printf 'FAIL\tthe record has no lane-rubric line\n'; exit 0; fi
@@ -3176,10 +3178,11 @@ c22_verdict() (
         esac
         [ -n "$first" ] || { first=$f; fm=$m; }
     done
+    [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
     printf 'PASS\t%s\t%s\n' "$fm" "$first"
 )
 check_lane_gate() {
-    local b dir files rc=0 lines="" r="" rnote="" lib cr anchor lanes codex marker="" cls out
+    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor lanes codex marker="" cls out
     b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
     if [ -z "$b" ]; then
         echo "[FAIL] 22. lane gate: cannot read the PR's head branch"
@@ -3190,6 +3193,15 @@ check_lane_gate() {
     cr="$SELF_DIR/../../cr"
     anchor=$(anchor_primary)
     dir="${HIMMELCTL_CACHE_DIR:-${HOME:-}/.claude/himmel}/launch-logs"
+    up=$dir
+    while [ -n "$up" ] && [ ! -e "$up" ] && [ ! -L "$up" ]; do
+        case "$up" in */*) up=${up%/*} ;; *) up="" ;; esac
+    done
+    if [ -n "$up" ] && [ "$up" != "$dir" ] && { [ ! -x "$up" ] || [ ! -r "$up" ]; }; then
+        echo "[FAIL] 22. lane gate: cannot read the launch records under $dir ($up cannot be searched)"
+        mark_fail
+        return 0
+    fi
     if [ -e "$dir" ] || [ -L "$dir" ]; then
         files=$(grep -rlF --include='*.log' -e "branch=$b" -- "$dir" 2>/dev/null) || rc=$?  # swallow-ok: a grep error FAILs just below
         if [ "$rc" -gt 1 ]; then

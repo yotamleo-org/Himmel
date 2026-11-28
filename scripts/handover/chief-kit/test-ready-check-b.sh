@@ -708,6 +708,16 @@ else
     contains "B-R9 ...never read as no lines" "$out" "[FAIL] 22. lane gate: cannot read the launch records under $L_LOGS"
 fi
 chmod 755 "$L_LOGS"
+l_reset; l_line "$L_LOG" "$L_CODEX"
+chmod 000 "$L_CACHE"
+if [ "$(id -u)" = 0 ]; then
+    echo "SKIP B-R9b: an untraversable cache dir (root reads it anyway)"
+else
+    STUB_PR_BRANCH=feat/x l_run
+    check "B-R9b a cache dir above launch-logs that cannot be searched: exit 1" "$rc" "1"
+    contains "B-R9b ...never read as no launch-logs dir" "$out" "[FAIL] 22. lane gate: cannot read the launch records under $L_LOGS ($L_CACHE cannot be searched)"
+fi
+chmod 755 "$L_CACHE"
 
 L_T="$tmp/l22-tree"
 mkdir -p "$L_T/scripts/handover/chief-kit" "$L_T/scripts/cr"
@@ -761,6 +771,7 @@ for i in range(9000):
     with open(os.path.join(d, ("%05d-" % i) + "x" * 234 + ".log"), "w") as f:
         f.write("headed-arm-worker: lane=native role=worker session=s branch=other repo=tp-anchor\n")' "$L_LOGS"
 l_line "$L_LOG" "$L_CODEX"
+check "B-C4 the fixture holds the 9000 long-named logs plus the Codex one" "$(find "$L_LOGS" -name '*.log' | wc -l | tr -d ' ')" "9001"
 l_run
 check "B-C4 9000 launch logs with long names, one Codex line: exit 1" "$rc" "1"
 contains "B-C4 ...the Codex FAIL, not a read error" "$out" "$L_FAIL"
