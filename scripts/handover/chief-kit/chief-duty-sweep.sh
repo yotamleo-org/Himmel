@@ -253,16 +253,14 @@ resume_wake_why() {
         }'
 }
 resume_unowned_rows() {
-    local pools labels owned okey omark tag key path at st t secs age why br
+    local pools labels owned tag key path at st t secs age why br
     pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
     labels=$(printf '%s\n' "$legs" | cut -f1 | tr '\n' ' ')
     owned=" "
     while IFS=$'\t' read -r _ br _; do
         [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
     done <<< "$prs_tsv"
-    while IFS=$'\t' read -r okey _ _ omark _; do
-        case "$omark" in WRAPPED|HALTED|MERGED) ;; *) [ -z "$okey" ] || owned="$owned$okey " ;; esac
-    done <<< "$owners"
+    owned="$owned$(printf '%s' "$owners" | awk -F'\t' '$1 != "" && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { printf "%s ", $1 }')"
     while IFS=$'\t' read -r tag key path at st _; do
         [ "$tag" = NOTE ] && [ -n "$key" ] || continue
         case "$owned" in *" $key "*) continue ;; esac

@@ -351,8 +351,13 @@ ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9400 wake=done:HIMMEL-9
 sweep
 has "resume-unowned: wake=done:<KEY> on a key with no live owner holds nothing" "wake=done:HIMMEL-9400 has no live owner" "$OUT"
 ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9100 wake=done:HIMMEL-9100"
+printf '[]\n' > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: wake=done:<KEY> on a key a live worker holds clears it" "resume-unowned" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9302 wake=done:HIMMEL-9302"
+printf '[{"number":102,"headRefName":"fix/himmel-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+sweep
+hasnt "resume-unowned: wake=done:<KEY> on a key an open PR holds clears it" "resume-unowned" "$OUT"
 ru_live "pool-disposition: HIMMEL-9301 hold until itself is done wake=done:HIMMEL-9301"
 sweep
 has "resume-unowned: a wake on the ticket's own key holds nothing" "wake=done:HIMMEL-9301 has no live owner" "$OUT"
@@ -374,8 +379,14 @@ sweep
 has "resume-unowned: a pool-disposition line outside the Live state is not read" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
 ru_world
 notes_rows "NOTE	HIMMEL-9100	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+printf '[]\n' > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: a ticket with a live worker is not owed" "resume-unowned" "$OUT"
+ru_world
+printf '# worker\n\n## Results\n- 10:00 LIVE — working\n' > "$B/worker-with-no-key.md"
+printf '{"schema":1,"legs":[{"doc":"%s","label":"HIMMEL-9301","lane":"t3"}]}\n' "$B/worker-with-no-key.md" > "$WORK/w/fleet.json"
+sweep
+has "resume-unowned: a worker whose doc names no key owns nothing, whatever its label" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
 ru_world
 notes_rows "NOTE	HIMMEL-9302	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
 printf '[{"number":102,"headRefName":"fix/himmel-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
