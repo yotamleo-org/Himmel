@@ -594,7 +594,9 @@ grant_authorised() {
     out="$(bash "$GRANT_RULINGS" find --bucket "$GRANT_BUCKET" --ticket "$key" 2>/dev/null)" || continue
     row="$(printf '%s\n' "$out" | awk -v d="$GRANT_DECISION" '$1 == d && $3 == "in-force" {print; exit}')"
     [ -n "$row" ] || continue
-    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /([Cc]ap|[Uu]p to)[^0-9]*[0-9]+(\.[0-9]+)?[ ]?USD/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
+    row="${row% (verbatim *}"
+    if printf '%s\n' "$row" | grep -qiE "(do not|don't|never|not grant|no spend|refus|denied|deny)"; then return 1; fi
+    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
     [ -n "$cap" ] || return 1
     awk -v u="$GRANT_USD" -v c="$cap" 'BEGIN{exit !(u + 0 <= c + 0 + 0.000001)}'
     return $?
@@ -603,7 +605,7 @@ grant_authorised() {
 }
 
 grant_open() {
-  local decision fields
+  local decision fields root slug
   [ -r "$GRANT_FILE" ] || die "grant file '$GRANT_FILE' is missing or unreadable"
   fields="$(jq -rs 'if length == 1 and (.[0].decision | type == "number" and . > 0 and floor == .) and (.[0].usd | type == "number" and . > 0) then "\(.[0].decision) \(.[0].usd)" else empty end' "$GRANT_FILE" 2>/dev/null)" || fields=""
   [ -n "$fields" ] || die "grant file '$GRANT_FILE' must be JSON {\"decision\": <id>, \"usd\": <amount>}"
@@ -620,7 +622,9 @@ grant_open() {
     . "$HERE/../../lib/handover-path.sh" || die "cannot source handover-path.sh"
     # shellcheck source=../../lib/user-slug.sh
     . "$HERE/../../lib/user-slug.sh" || die "cannot source user-slug.sh"
-    GRANT_BUCKET="$(handover_root)/$(user_slug)/himmel" || die "cannot resolve the fixed state bucket"
+    root="$(handover_root)" && [ -n "$root" ] || die "cannot resolve the handover root"
+    slug="$(user_slug)" && [ -n "$slug" ] || die "cannot resolve the user slug"
+    GRANT_BUCKET="$root/$slug/himmel"
   fi
   [ -d "$GRANT_BUCKET" ] || die "the state bucket '$GRANT_BUCKET' is not a directory"
   GRANT_DECISION="$decision"

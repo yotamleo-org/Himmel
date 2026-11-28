@@ -292,8 +292,14 @@ check "a disposition that names another ticket refuses the run" '[ "$rc" -eq 64 
 ruling '1700 2026-11-28 in-force the operator grants a stage, a cap of 1 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
 grant_run "$TMP/out-g1g" --tasks cr-fix >"$TMP/g1g.log" 2>&1; rc=$?
 check "a grant file whose usd is above the ruling's USD cap refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1g.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator grants a stage, a cap of -5 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
+grant_run "$TMP/out-g1j" --tasks cr-fix >"$TMP/g1j.log" 2>&1; rc=$?
+check "a negative USD cap is no cap and refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1j.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator does not grant a stage: do not spend up to 500 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
+grant_run "$TMP/out-g1k" --tasks cr-fix >"$TMP/g1k.log" 2>&1; rc=$?
+check "a ruling that withholds spend refuses the run even when it names a USD figure" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1k.log" && [ ! -e "$APIENV" ]'
 inforce
-HIMMEL_TEST_FIXTURE='' grant_run "$TMP/out-g1h" --tasks cr-fix >"$TMP/g1h.log" 2>&1; rc=$?
+HIMMEL_TEST_FIXTURE='' api_run "$TMP/out-g1h" --grant-file "$GF" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g1h.log" 2>&1; rc=$?
 check "a bucket override outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1h.log" && [ ! -e "$APIENV" ]'
 HIMMEL_TEST_FIXTURE='' LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$TMP/out-g1i" --grant-file "$GF" --no-judge --tasks cr-fix >"$TMP/g1i.log" 2>&1; rc=$?
 check "LQ_RULINGS_BIN outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1i.log" && [ ! -e "$APIENV" ]'
