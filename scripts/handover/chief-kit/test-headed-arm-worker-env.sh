@@ -11,6 +11,7 @@
 #   W5. every set name reaches the worker.
 #   W6. HIMMEL_WORKER=1 changes nothing: same report with and without it.
 #   W7. --profile worker-vm is leg-vm: a brief naming no test VM is refused.
+#   W15. a child a worker launches inherits none of the restore variables.
 #
 # Dry-run only: nothing launches.
 set -uo pipefail
@@ -303,6 +304,11 @@ check "W14 a malformed account refuses the launch (exit 2)" "$rc" "2"
 contains "W14 the refusal names the account variable" "$out" "WORKER_SESSION_API_ACCOUNT"
 rc=0; out="$(WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=E dry)" || rc=$?
 check "W14 an account outside A-D and auto refuses (exit 2)" "$rc" "2"
+
+names="$(bash -c '. "$1"; chief_context_worker_env_unset_names' _ "$HERE/../../lib/chief-context.sh")"
+for v in HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 HIMMEL_WORKER_RESTORE_DIR; do
+    check "W15 $v is stripped from a child launch" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
+done
 
 echo "---"
 if [ "$FAILED" -gt 0 ]; then echo "FAILED: $FAILED case(s)"; exit 1; fi

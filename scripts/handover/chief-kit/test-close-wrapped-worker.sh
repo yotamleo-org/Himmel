@@ -45,6 +45,9 @@ trap 'rm -rf "$W"' EXIT
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/never-leg-failures.jsonl" HIMMEL_EVAL_RUNS_LEDGER="$W/never-eval-runs.jsonl"
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/never-digest-state" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
+export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
+mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
+LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$HERE/live-subagents.sh")"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }
@@ -1667,7 +1670,7 @@ LSA_SID="11111111-2222-3333-4444-555555555555"
 LSA_PROJ="$W/lsa-projects"
 LSA_SUB="$LSA_PROJ/-fake/$LSA_SID/subagents"
 mkdir -p "$LSA_SUB" "$W/sessions"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z"}\n' > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 printf '{"agentType":"console-judge","description":"Judge j2212a","toolUseId":"toolu_J","requestShape":"background"}\n' > "$LSA_SUB/agent-aj1.meta.json"
 printf '{"type":"assistant","timestamp":"2026-10-09T00:01:00.000Z"}\n' > "$LSA_SUB/agent-aj1.jsonl"
 printf '{"pid":230,"sessionId":"%s"}\n' "$LSA_SID" > "$W/sessions/230.json"
@@ -1707,7 +1710,7 @@ rc=0; out=$(lsa_run --chief "$CDOC" 2>&1) || rc=$?
 check "subagents: no session id for the pid (cannot prove idle) -> rc 7" "$rc" "7"
 printf '{"pid":230,"sessionId":"%s"}\n' "$LSA_SID" > "$W/sessions/230.json"
 
-jq -nc '{type:"queue-operation",operation:"enqueue",timestamp:"2026-10-09T00:01:00.010Z",
+jq -nc --arg v "$LSA_KMAX" '{type:"queue-operation",operation:"enqueue",version:$v,timestamp:"2026-10-09T00:01:00.010Z",
     content:"<task-notification>\n<task-id>aj1</task-id>\n<tool-use-id>toolu_J</tool-use-id>\n<status>completed</status>"}' >> "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 reset_calls
 rc=0; out=$(lsa_run --chief "$CDOC" 2>&1) || rc=$?
@@ -1728,7 +1731,7 @@ rm -f "$W/sessions/230.json" "$W/sessions/240.json"
 CX_HOME="$W/cx-home"; CX_CFG="$CX_HOME/.claude-codex"
 CX_SID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 mkdir -p "$CX_CFG/sessions" "$CX_CFG/projects/-fake/$CX_SID/subagents" "$CX_HOME/.claude"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z"}\n' > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
 printf '{"pid":240,"sessionId":"%s"}\n' "$CX_SID" > "$CX_CFG/sessions/240.json"
 printf 'HOME=%s\0CLAUDE_CONFIG_DIR=%s\0' "$CX_HOME" "$CX_CFG" > "$W/proc/240/environ"
 mkdoc "- 10:00 WRAPPED - done"

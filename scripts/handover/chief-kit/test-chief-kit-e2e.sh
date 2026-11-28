@@ -78,6 +78,9 @@ export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl" HIMMEL_EVAL
 unset HIMMEL_BUS_NAME
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
+export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
+mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
+LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$CK/live-subagents.sh")"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/close-sweep-noop"; chmod +x "$W/bin/close-sweep-noop"
 export CLOSE_SWEEP_STATE_DIR="$W/close-sweep" CLOSE_SWEEP_BIN="$W/bin/close-sweep-noop"
 # append-results.sh moves Jira on a LIVE bullet; never from a test
@@ -127,7 +130,7 @@ spawn_worker HIMMEL-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
 spawn_worker HIMMEL-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
 # close-wrapped-worker.sh reads the matched pid's session record, then its transcript
 SID=11111111-2222-3333-4444-555555555555
-printf '%s\n' '{"type":"user","timestamp":"2026-10-11T10:00:00Z"}' > "$W/projects/proj/$SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-11T10:00:00Z","version":"%s"}\n' "$LSA_KMAX" > "$W/projects/proj/$SID.jsonl"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P1.json"
 
 # The chief's Live state: N3's nonce carries the PREVIOUS chief's letter (DB);
