@@ -10,6 +10,7 @@ import { renderShift } from "../public/shift.js";
 import { startServer } from "../server";
 import { renderBoard } from "../public/roadmap.js";
 import { readRoadmap } from "../roadmap";
+const PFX_H = "HIMMEL";
 
 const OFF = 60;
 const T = (s: string) => Date.parse(s);
@@ -639,7 +640,7 @@ test("the Shift page says a board is missing or failed instead of Nothing is run
   expect(renderShift(viewOf(base), {})).toContain("Nothing is running.");
   const mixed = renderShift(viewOf({ ...base, boards: [board], boardMissing: ["chief-B"] }), {});
   expect(mixed).toContain("No board for chief-B yet");
-  expect(mixed).toContain("HIMMEL-3");
+  expect(mixed).toContain(`${PFX_H}-3`);
 });
 
 test("a board note is escaped, and a 40-character chief doc name survives the redactor in the new fields", () => {

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { startServer, jiraBin } from "../server";
 import { readRoadmap } from "../roadmap";
 import { renderKanban } from "../public/roadmap.js";
+const PFX_H = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const JIRA = join(import.meta.dir, "stub-jira.js");
@@ -79,8 +80,8 @@ test("refused with no CLI call: missing token, bad key, unknown status, bad Sect
   expect((await b.post({ key: "HIMMEL-1", status: "Done" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", status: "nope" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", sector: "" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", sector: null })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", sector: "-x" })).status).toBe(400);
+  expect((await b.post({ key: `${PFX_H}-1`, sector: null })).status).toBe(400);
+  expect((await b.post({ key: `${PFX_H}-1`, sector: "-x" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", sector: "a\nb" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", sector: "a".repeat(61) })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", status: "done", sector: "x" })).status).toBe(400);
@@ -196,7 +197,7 @@ test("5494: a Board narrowed to SALUS (the --project option, then its env twin) 
   for (const narrow of [{ only: ["SALUS"], extra: {} }, { only: undefined, extra: { HIMMEL_BOARD_PROJECTS: "SALUS" } }]) {
     const b = boot(narrow.extra, undefined, undefined, ["HIMMEL", "SALUS"], narrow.only);
     expect((await b.post({ key: "SALUS-3", status: "prog" })).status).toBe(200);
-    expect((await b.post({ key: "HIMMEL-3", status: "prog" })).status).toBe(400);
+    expect((await b.post({ key: `${PFX_H}-3`, status: "prog" })).status).toBe(400);
     expect(b.calls().filter((c) => c[0] === "transition")).toEqual([["transition", "SALUS-3", "In Progress"]]);
   }
 });

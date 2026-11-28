@@ -10,6 +10,8 @@ import { legSync, readRoadmap, SYNC_LABEL } from "../roadmap";
 import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, renderRoadmap, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
 import { navLinks, parseLanding } from "../public/nav.js";
 import { startServer } from "../server";
+const PFX_H = "HIMMEL";
+const PFX_S = "SALUS";
 
 const K = (n: number) => "HIMMEL-" + n;
 const ROUTE = resolve(import.meta.dir, "../../telegram/chief-route.ts");
@@ -237,7 +239,7 @@ test("Tidy up: Refresh starts nothing on open, marks the kept rows while running
   const running = tidy({ driftRun: { state: "running", started: "05:44:39" } });
   expect(cellText(running)).toContain("re-running the check · started 05:44:39 · usually about 2 min, at most 3 min 20 s");
   expect(cellText(running)).toContain("from 03:08");
-  expect(running).toContain("HIMMEL-6691");
+  expect(running).toContain(`${PFX_H}-6691`);
   expect(running).toMatch(/data-act="drift-refresh"[^>]*disabled/);
   const failed = tidy({ driftRun: { state: "failed", reason: "the check said <unknown>" } });
   expect(failed).toContain('role="alert"');
@@ -422,10 +424,10 @@ test("Board: a Waiting on you section above the lanes lists each ticket that wai
   const html = renderBoard(r, { version: null, theme: null }, { drift: null, chains: ch });
   const sec = html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
   expect(sec).toContain("Waiting on you");
-  expect(sec).toContain('href="#/board?tab=chains&amp;at=HIMMEL-5"');
+  expect(sec).toContain(`href="#/board?tab=chains&amp;at=${PFX_H}-5"`);
   expect(sec).toContain("Decide &lt;b&gt;the&lt;/b&gt; guard rework");
   expect(sec).toContain("memory 2/2");
-  expect(sec).not.toContain("HIMMEL-1");
+  expect(sec).not.toContain(`${PFX_H}-1`);
   expect(html.indexOf('id="rm-waiting"')).toBeLessThan(html.indexOf('id="rm-lanes"'));
   ch.tickets[K(5)].state = "in flight";
   const none = renderBoard(r, { version: null, theme: null }, { drift: null, chains: ch });
@@ -447,11 +449,11 @@ test("Board: Waiting on you also lists open tickets carrying an operator label, 
   expect(sec).toContain("HIMMEL-4");
   expect(sec).toContain("Left behind");
   expect(sec).toContain("operator-gated");
-  expect(sec).toContain("HIMMEL-5");
+  expect(sec).toContain(`${PFX_H}-5`);
   expect(sec).not.toContain("HIMMEL-3");
   expect(sec).not.toContain("HIMMEL-1");
   expect(sec).toContain("across every version");
-  expect(sec).not.toContain("at=HIMMEL-4");
+  expect(sec).not.toContain(`at=${PFX_H}-4`);
   expect(sec).toContain("at=HIMMEL-5");
   expect(asideOf(html)).toContain("2 tickets wait for you, any version");
   label(5, "operator-decision");
@@ -480,8 +482,8 @@ test("Board: Waiting on you lists the open operator-labelled tickets with no ver
   expect(sec).toContain("operator-decision");
   expect(sec).toContain("no version");
   expect(sec).toContain('href="#/board?tab=nv"');
-  expect(sec).not.toContain("HIMMEL-9");
-  expect(sec).not.toContain("HIMMEL-10");
+  expect(sec).not.toContain(`${PFX_H}-9`);
+  expect(sec).not.toContain(`${PFX_H}-10`);
   expect(link(html)).toContain("1 ticket waits for you, any version");
   expect(link(html)).not.toContain("not read yet");
   expect(link(renderBoard(r, { ...ui, nv: { state: "error", reason: "roadmap failed (500)" } }, quiet))).toContain("3 tickets with no version not read yet");
@@ -882,7 +884,7 @@ test("5494: two projects with one ticket number keep their own plan version and 
   const r = readRoadmap({ mirrorDir: "", projects, planDir: plan, workers: { state: "absent" } as never });
   const by = Object.fromEntries(r.tickets.map((t) => [t.id, t]));
   expect([by["HIMMEL-1"].pv, r.planThemes[by["HIMMEL-1"].pt]]).toEqual(["v1.1.2", "Alpha"]);
-  expect([by["SALUS-1"].pv, r.planThemes[by["SALUS-1"].pt]]).toEqual(["v1.1.3", "Beta"]);
+  expect([by[`${PFX_S}-1`].pv, r.planThemes[by[`${PFX_S}-1`].pt]]).toEqual(["v1.1.3", "Beta"]);
 });
 
 test("5494: a card on the No version tab still offers the Sectors its project's versioned tickets use", () => {
@@ -891,9 +893,9 @@ test("5494: a card on the No version tab still offers the Sectors its project's 
   writeFileSync(join(m.root, "SALUS", "SALUS-3.md"), issueOf("SALUS", 3, [], "loose salus work"));
   const projects = [{ key: "HIMMEL", dir: join(m.root, "HIMMEL") }, { key: "SALUS", dir: join(m.root, "SALUS") }];
   const nv = readRoadmap({ mirrorDir: "", projects, noVersion: true, workers: { state: "absent" } as never });
-  expect(nv.tickets.map((t) => t.id)).toEqual(["SALUS-3"]);
+  expect(nv.tickets.map((t) => t.id)).toEqual([`${PFX_S}-3`]);
   const html = renderBoard({ ...readRoadmap({ mirrorDir: "", projects, workers: { state: "absent" } as never }) }, { tab: "nv", v: "all", writes: true, nv }, {});
-  expect(new RegExp('aria-label="Sector of SALUS-3">([\\s\\S]*?)</select>').exec(html)![1]).toContain("Intake");
+  expect(new RegExp(`aria-label="Sector of ${PFX_S}-3">([\\s\\S]*?)</select>`).exec(html)![1]).toContain("Intake");
 });
 
 const EVENTS = [
@@ -911,9 +913,9 @@ test("8832 drawer: a card opens it, and it shows the card's CLI argv and its sta
   const d = drawerOf(html);
   expect(d).toContain('aria-label="Ticket HIMMEL-1"');
   expect(d).toContain("Roadmap in the ui");
-  expect(d).toContain("jira transition HIMMEL-1 &quot;To Do&quot;");
-  expect(d).not.toContain("transition HIMMEL-1 &quot;In Progress&quot;");
-  expect(d).toContain('jira edit HIMMEL-1 --sector');
+  expect(d).toContain(`jira transition ${PFX_H}-1 &quot;To Do&quot;`);
+  expect(d).not.toContain(`transition ${PFX_H}-1 &quot;In Progress&quot;`);
+  expect(d).toContain(`jira edit ${PFX_H}-1 --sector`);
   expect(d).toContain("To Do → In Progress");
   expect(d).toContain("In Progress → In Review");
   expect(d).toContain("2026-10-27");
@@ -1019,7 +1021,7 @@ test("Chains tab, links: no map; a link strip appears only for a link between tw
   expect(html).toContain('class="lk open"');
   const strip = html.slice(html.indexOf('class="lmap"'), html.indexOf('class="gh"'));
   for (const x of ["HIMMEL-6 waits on HIMMEL-2", "Ops cleanup", "Memory guard rework"]) expect(strip).toContain(x);
-  expect(html).toContain("HIMMEL-21");
+  expect(html).toContain(`${PFX_H}-21`);
 });
 
 test("Chains tab, change log: only a chain with rows has one, folded, counted, with each row's words", () => {
@@ -1034,7 +1036,7 @@ test("Chains tab, change log: only a chain with rows has one, folded, counted, w
 test("Chains tab, Why: an open link offers it, and the panel names the blocker with the link's fields", () => {
   const closed = chainsHtml();
   expect(closed).toContain(`data-why-open="HIMMEL-7.HIMMEL-21"`);
-  expect(closed).not.toContain(`data-why-open="HIMMEL-2.HIMMEL-1"`);
+  expect(closed).not.toContain(`data-why-open="${PFX_H}-2.${PFX_H}-1"`);
   expect(closed).not.toContain("rm-why\"");
   const html = chainsHtml({ why: "HIMMEL-7.HIMMEL-21" });
   const panel = html.slice(html.indexOf(`<aside class="drawer rm-why"`));
@@ -1042,7 +1044,7 @@ test("Chains tab, Why: an open link offers it, and the panel names the blocker w
   for (const f of ["Kind", "jira-link", "Source", "Added", "Status", "open", "What clears it", "HIMMEL-21 completes"]) expect(panel).toContain(f);
   expect(panel).toContain("blocked");
   expect(html).toContain(`<div class="rm-under" inert>`);
-  expect(chainsHtml({ why: "HIMMEL-404.HIMMEL-1" })).toContain("not in this chain read");
+  expect(chainsHtml({ why: `${PFX_H}-404.${PFX_H}-1` })).toContain("not in this chain read");
 });
 
 test("Chains tab, burn-down: one point per day, the words match the last point, undated tickets are named, and a pace needs a version date", () => {
@@ -1217,7 +1219,7 @@ test("9488 tiles drive the tab: a picked version names itself, selects its tile 
   expect(chipsSelected(html)).toEqual(["v1.1.2"]);
   expect(panelOf(html)).toContain("1 chain in v1.1.2");
   expect(panelOf(html)).toContain("+1 ticket outside v1.1.2");
-  expect(panelOf(html)).toContain("HIMMEL-6 in v1.1.3");
+  expect(panelOf(html)).toContain(`${PFX_H}-6 in v1.1.3`);
   expect(panelOf(html)).not.toContain("rm-tip");
 });
 
@@ -1262,7 +1264,7 @@ test("9488 the No version tab keeps the whole chain read: its tickets are in no 
   Object.assign(wh.tickets, { [K(8)]: { ...tkt(K(8), "can launch", "alpha", 2, 2), badges: ["alpha"] } });
   const html = renderBoard(read(s), { version: null, theme: null, tab: "nv", nv: nvRead(s) }, { drift: null, chains: wh, versionChains: { ...narrow3(), version: "v1.1.2" } });
   expect(html).toContain("Loose ticket");
-  expect(html).toMatch(/class="rm-chain" href="#\/board\?tab=chains&amp;at=HIMMEL-8"/);
+  expect(html).toMatch(new RegExp(`class="rm-chain" href="#/board\\?tab=chains&amp;at=${PFX_H}-8"`));
   expect(html).toContain("in a chain: 1 ticket");
 });
 
@@ -1729,12 +1731,12 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   const designs = join(bucket, "specs", "designs"), rel = join(bucket, "release", "v1.1.2");
   mkdirSync(designs, { recursive: true }); mkdirSync(rel, { recursive: true });
   const critic = (name: string, n: number, last: string) => writeFileSync(join(designs, `${name}.critic-spec-r${n}.md`), `# round ${n}\n\nnotes\n\n${last}\n`);
-  critic("HIMMEL-1-clean-unsigned.md", 1, "SPEC CLEAN");
-  critic("HIMMEL-2-signed.md", 1, "SPEC CLEAN");
-  critic("HIMMEL-5-still-in-review", 1, "SPEC FINDINGS 2");
+  critic(`${PFX_H}-1-clean-unsigned.md`, 1, "SPEC CLEAN");
+  critic(`${PFX_H}-2-signed.md`, 1, "SPEC CLEAN");
+  critic(`${PFX_H}-5-still-in-review`, 1, "SPEC FINDINGS 2");
   critic("HIMMEL-7-capped", 5, "SPEC FINDINGS 1");
-  critic("HIMMEL-3-shipped.md", 1, "SPEC CLEAN");
-  critic("HIMMEL-5-signed-bare", 1, "SPEC CLEAN");
+  critic(`${PFX_H}-3-shipped.md`, 1, "SPEC CLEAN");
+  critic(`${PFX_H}-5-signed-bare`, 1, "SPEC CLEAN");
   seedSpecs(join(bucket, "specs"));
   symlinkSync(designs, join(bucket, "designs-link"));
   writeFileSync(join(rel, "operator.jsonl"), `${JSON.stringify({ kind: "spec", keys: [K(2)], spec_path: `${designs}/../designs/HIMMEL-2-signed` })}\nnot json\n${JSON.stringify({ kind: "spec", spec_path: join(bucket, "designs-link", "HIMMEL-5-signed-bare.md") })}\n`);
@@ -1759,7 +1761,7 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   expect(part.state === "ok" && part.unread).toEqual(["handoff items"]);
   mkdirSync(join(designs, "HIMMEL-9-broken.critic-spec-r1.md"));
   writeFileSync(join(designs, "HIMMEL-8-empty.critic-spec-r1.md"), "");
-  writeFileSync(join(designs, "HIMMEL-6-binary.critic-spec-r1.md"), Buffer.from([0x53, 0xff, 0xfe, 0x0a]));
+  writeFileSync(join(designs, `${PFX_H}-6-binary.critic-spec-r1.md`), Buffer.from([0x53, 0xff, 0xfe, 0x0a]));
   const broken = readOwed(env);
   expect(broken.state === "ok" && broken.unread).toEqual(["handoff items"]);
   expect(broken.state === "ok" && broken.skipped).toEqual(["HIMMEL-6-binary.critic-spec-r1.md", "HIMMEL-8-empty.critic-spec-r1.md", "HIMMEL-9-broken.critic-spec-r1.md"]);

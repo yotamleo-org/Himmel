@@ -6,6 +6,7 @@ import { test, expect, chromium, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
+const PFX_H = "HIMMEL";
 
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
@@ -191,7 +192,7 @@ test("a click on a card opens the drawer with its CLI argv and its stage history
   await openCard(page, "Second chain step");
   const drawer = page.locator("aside.drawer");
   await expect(drawer).toHaveAttribute("aria-label", "Ticket HIMMEL-2");
-  await expect(drawer).toContainText('jira transition HIMMEL-2 "In Progress"');
+  await expect(drawer).toContainText(`jira transition ${PFX_H}-2 "In Progress"`);
   await expect(drawer.locator(".rm-tl li").first()).toContainText("To Do → In Progress");
   await expect(drawer.locator(".rm-tl")).toContainText("In Progress → In Review");
   await expect(drawer.locator(".rm-tl")).not.toContainText("v1.1.3");
@@ -357,7 +358,7 @@ test("the Roadmap tab carries the one filter bar, every tab its refresh, and Tid
     await expect(page.locator('.aside [data-act="refresh-roadmap"]')).toHaveCount(1);
   }
   await go(page, "#/board?tab=tidy");
-  await expect(page.locator("#rm-librarian")).toContainText("HIMMEL-12");
+  await expect(page.locator("#rm-librarian")).toContainText(`${PFX_H}-12`);
 });
 
 for (const [width, height] of [[1280, 900], [390, 844]]) {

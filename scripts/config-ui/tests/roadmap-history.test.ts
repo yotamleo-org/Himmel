@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+const PFX_H = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const JIRA = join(import.meta.dir, "stub-jira.js");
@@ -41,7 +42,7 @@ test("a key's status moves come back oldest first, and no other field's change i
     { at: "2026-10-27T09:00:00.000+0000", who: "Bot", from: "To Do", to: "In Progress" },
     { at: "2026-10-28T08:00:00.000+0000", who: "Bot", from: "In Progress", to: "In Review" },
   ]);
-  expect(b.calls()).toEqual([["history", "HIMMEL-2", "--json"]]);
+  expect(b.calls()).toEqual([["history", `${PFX_H}-2`, "--json"]]);
   expect(b.envs()[0]).toMatchObject({ verb: "history", key: "HIMMEL" });
   expect(b.audit()).toBe(false);
 });
@@ -69,7 +70,7 @@ test("a failed read answers 502 with an error and no events, never an empty list
   const j = await failed.json();
   expect(j.error).toBe("history unavailable");
   expect(j).not.toHaveProperty("events");
-  const garbled = await boot({ STUB_JIRA_HISTORY_RAW: "not json" }).get("?key=HIMMEL-2");
+  const garbled = await boot({ STUB_JIRA_HISTORY_RAW: "not json" }).get(`?key=${PFX_H}-2`);
   expect(garbled.status).toBe(502);
   expect(await garbled.json()).toMatchObject({ error: "history unavailable" });
   for (const raw of ["[{}]", '[{"created":"2026-10-27T09:00:00.000+0000"}]', '[{"created":"t","items":[null]}]', "[1]"]) {

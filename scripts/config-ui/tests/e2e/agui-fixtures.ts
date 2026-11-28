@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fleetFixture, FLEET } from "../agui-fleet-fixture";
 import { BIN, buildFeed, spawnServer, stopChild } from "./fixtures";
+const PFX_H = "HIMMEL";
 
 export const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
 const DIST = join(__dirname, "../../agui-web/dist/index.html");
@@ -57,7 +58,7 @@ export function boardFixture(): object {
     bank: { week_pct: 46, five_hour_pct: 2 }, ci: { open: 1, green: 1, pending: 0, no_checks: 0, red: 0 },
     milestones: [], needs_you: [],
     legs: [{
-      leg: "N9001", ticket: "HIMMEL-901", goal: "Make the fleet board cards readable at every width", state: "building", stage: "pr",
+      leg: "N9001", ticket: `${PFX_H}-901`, goal: "Make the fleet board cards readable at every width", state: "building", stage: "pr",
       stages: { dispatch: STAGE_AT(0), live: STAGE_AT(5), pr: STAGE_AT(20), ready: null, go: null, merged: null },
       pr: { number: 9001, url: null }, links: { ticket: null, brief: null }, timeline: [],
     }],

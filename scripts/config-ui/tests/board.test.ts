@@ -10,6 +10,7 @@ import { startServer } from "../server";
 import { DRIFT_BUDGET_S, DRIFT_REFRESH_MS, readBoardExtras, readOwed, refreshDrift, runReader, TIMEOUT_MS } from "../board";
 import { renderBoard } from "../public/roadmap.js";
 import { readRoadmap } from "../roadmap";
+const PFX_H = "HIMMEL";
 
 const TOKEN = "a".repeat(64);
 const cleanups: (() => void)[] = [];
@@ -352,17 +353,17 @@ test("Board page: a live operator hold and an operator label in the mirror both 
   expect(sec).toContain("HIMMEL-2");
   expect(sec).toContain("memory 2/2");
   expect(sec).toContain('href="#/board?tab=chains&amp;v=all&amp;at=HIMMEL-2"');
-  expect(sec).toContain("HIMMEL-9");
+  expect(sec).toContain(`${PFX_H}-9`);
   expect(sec).toContain("operator-decision");
-  expect(sec).not.toContain("at=HIMMEL-9");
+  expect(sec).not.toContain(`at=${PFX_H}-9`);
   expect(html).toContain("2 tickets wait for you");
   rmSync(join(st, "chain-log.jsonl"));
   mkdirSync(join(st, "chain-log.jsonl"));
   const bad = await page(serve(env, s));
   expect(bad).toContain("chain holds not read");
   const badSec = bad.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
-  expect(badSec).toContain("HIMMEL-9");
-  expect(badSec).not.toContain("HIMMEL-2");
+  expect(badSec).toContain(`${PFX_H}-9`);
+  expect(badSec).not.toContain(`${PFX_H}-2`);
   expect(bad).toContain("1 ticket waits for you");
   expect(bad).not.toContain("2 tickets wait for you");
 });
@@ -375,7 +376,7 @@ test("GET /api/board: the saved drift file and the chain registry named in the e
   expect(r.drift.mode).toBe("single-user");
   expect(r.chains.schema).toBe("himmel.chains/1");
   expect(r.chains.chains.map((c: { id: string }) => c.id)).toEqual(["memory"]);
-  expect(r.chains.tickets["HIMMEL-2"].state).toBe("can launch");
+  expect(r.chains.tickets[`${PFX_H}-2`].state).toBe("can launch");
   expect(r.chains.tickets["HIMMEL-1"].chains[0]).toMatchObject({ id: "memory", step: 1, steps: 2 });
 });
 
@@ -704,9 +705,9 @@ test("Board: a card shows its open PR and CI as a link from the worker records, 
   expect(card("HIMMEL-3")).not.toContain("no open PR");
   expect(card("HIMMEL-5")).toContain("#4704 · CI red");
   expect(card("HIMMEL-5")).not.toContain("4600");
-  expect(card("HIMMEL-4")).toContain("no open PR");
-  expect(card("HIMMEL-2")).not.toContain("no open PR");
-  expect(card("HIMMEL-1")).not.toContain("no open PR");
+  expect(card(`${PFX_H}-4`)).toContain("no open PR");
+  expect(card(`${PFX_H}-2`)).not.toContain("no open PR");
+  expect(card(`${PFX_H}-1`)).not.toContain("no open PR");
   writeFileSync(join(st, "workers", "HIMMEL-4.json"), "{ not json");
   writeFileSync(join(st, "workers", "HIMMEL-" + 2 + ".json"), "null");
   expect((await get(serve(env, s))).prs.unread.sort()).toEqual(["HIMMEL-" + 2, "HIMMEL-" + 4]);

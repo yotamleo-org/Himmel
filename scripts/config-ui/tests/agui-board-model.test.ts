@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyKey, briefNext, BRIEF_IDLE, ciCount, failKind, joinBoard, needsShown, normalizeBoard, openAt, parseView, STAGES, stageSegments, viewHash, type Board, type BoardWorker, type Drawer } from "../agui-web/src/board-model";
 import type { Row } from "../agui-web/src/fleet-model";
+const PFX_H = "HIMMEL";
 
 const worker = (name: string, o: Partial<BoardWorker> = {}): BoardWorker => ({
   worker: name, ticket: "HIMMEL-1", goal: "do it", state: "building", stage: "live",
@@ -84,7 +85,7 @@ test("joinBoard: of several live hops sharing a worker label the newest start wi
   const newer = hop("HIMMEL-1-N7b-x-RESUME", 2000), older = hop("HIMMEL-1-N7-x", 1000);
   expect(joinBoard([newer, older], board([worker("N7")]))[0].row?.name).toBe(newer.name);
   expect(joinBoard([older, newer], board([worker("N7")]))[0].row?.name).toBe(newer.name);
-  const dead = { ...hop("HIMMEL-1-N7c-x-RESUME", 3000), live: false } as Row;
+  const dead = { ...hop(`${PFX_H}-1-N7c-x-RESUME`, 3000), live: false } as Row;
   expect(joinBoard([older, dead], board([worker("N7")]))[0].row?.name).toBe(older.name);
 });
 
