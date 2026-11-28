@@ -205,12 +205,11 @@ drift_findings_ok() {
                     || { DRIFT_WHY="follow-up needs a Jira key like PROJ-1 (got '$f')"; return 1; } ;;
             fixed@*)
                 fix=$(printf '%s' "${f#fixed@}" | grep -xE '[0-9a-f]{7,40}') || { DRIFT_WHY="fixed needs a 7-40 hex sha (got '$f')"; return 1; }
-                fix=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$fix^{commit}" 2>/dev/null) || fix=""  # swallow-ok: an unresolved fix sha is refused on the next line
-                ph=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$PH^{commit}" 2>/dev/null) || ph=""  # swallow-ok: a force-pushed-away drifted head skips only the older-than check, as cr_ledger_outside_dispositioned does
-                [ -n "$fix" ] || { DRIFT_WHY="fixed sha in '$f' does not resolve in $GATE_DIR"; return 1; }
+                fix=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$fix^{commit}") \
+                    || { DRIFT_WHY="fixed sha in '$f' does not resolve in $GATE_DIR"; return 1; }
                 anc=1
                 [ "$fix" = "$PH" ] && anc=0
-                if [ "$anc" -ne 0 ] && [ -n "$ph" ]; then
+                if [ "$anc" -ne 0 ] && ph=$(git -C "$GATE_DIR" rev-parse --verify --quiet "$PH^{commit}"); then
                     git -C "$GATE_DIR" merge-base --is-ancestor "$fix" "$ph" 2>/dev/null; anc=$?
                 fi
                 case "$anc" in

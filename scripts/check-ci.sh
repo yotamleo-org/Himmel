@@ -2015,8 +2015,7 @@ _cr_drift_body() {
 _cr_drift_ruled() {
     local common rc=0
     _cdr_out=""
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""  # swallow-ok: empty is not ruled, which fails closed
-    [ -n "$common" ] || { _cdr_out="no git dir, so no CR ledger"; return 1; }
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { _cdr_out="no git dir, so no CR ledger"; return 1; }
     _cdr_out=$(HIMMEL_REPO="${common%/.git}" bash "$(cd "$(dirname "$0")" && pwd)/handover/chief-kit/cr-disposition.sh" \
         drift-check "$num" "$head0" "$1" --body "$_cdr_body" 2>&1) || rc=$?
     _cdr_out=$(printf '%s' "$_cdr_out" | tail -n 1)

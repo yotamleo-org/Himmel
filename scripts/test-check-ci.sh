@@ -422,7 +422,6 @@ if [ "$cmd" = "api" ]; then
                 # findings while the concluded current head has no review object.
                 body-a2)
                     echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
-                # the same drifted prior body at a real commit, GH_STUB_PRIOR_SHA
                 body-a2-sha)
                     jq -nc --arg c "$GH_STUB_PRIOR_SHA" --arg b "${GH_STUB_PRIOR_BODY:-Outside diff range comments (2)}" '[{user:{id:136622811,login:"coderabbitai[bot]"},commit_id:$c,body:$b}]' ;;
                 body-a2-timeout|body-a2-postfail)
