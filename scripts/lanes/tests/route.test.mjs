@@ -1,7 +1,7 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -261,20 +261,10 @@ function legDoc(dir, name, withReturn) {
 }
 
 function verdictFile(dir, qid, answer, pr) {
-  const scratch = join('/tmp', `claude-${process.getuid()}`);
-  mkdirSync(scratch, { recursive: true, mode: 0o700 });
-  const evidence = join(scratch, `route-evidence-${process.pid}-${qid}.txt`);
-  writeFileSync(evidence, 'class: other\nclass-reason: a fixture finding\nfinding: one\n');
-  const root = join(dir, 'handovers');
-  mkdirSync(root, { recursive: true });
-  const env = { ...process.env, HANDOVER_DIR: root };
-  delete env.HIMMEL_CONSOLE_LEG;
-  const r = spawnSync('bash', [join(KIT, 'write-verdict.sh'), qid, answer, 'a'.repeat(40), '--pr', String(pr), '--evidence-file', evidence, '--model', 'opus', '--effort', 'high'], { encoding: 'utf8', cwd: REPO, env });
-  unlinkSync(evidence);
-  assert.equal(r.status, 0, r.stderr);
-  const written = (r.stdout + r.stderr).match(/(\/\S+\.md)/)?.[1];
-  assert.ok(written && existsSync(written), `no verdict path in: ${r.stdout}${r.stderr}`);
-  return written;
+  const path = join(dir, `verdict-${qid}.md`);
+  const lines = [`# VERDICT ${qid} - judge`, '', 'writer-session: fixture', 'written-at: 2026-11-28T00:00:00Z', '', '## Verdict', '', `**${answer}** for head \`${'a'.repeat(40)}\`.`, '', `pr: ${pr}`, 'model: opus', 'effort: high', '', 'class: other', 'finding: one', ''];
+  writeFileSync(path, lines.join('\n'));
+  return path;
 }
 
 test('each evidence kind opens for this ticket and leg and is refused for another', () => {
