@@ -353,6 +353,19 @@ export function collect(ask, { lanes = true, deps = {} } = {}) {
   return snapshot;
 }
 
+export function parseFrontmatter(path) {
+  const block = readFileSync(path, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  const out = {};
+  for (const line of block.split(/\r?\n/)) {
+    const m = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
+    if (m) out[m[1]] = m[2].trim();
+  }
+  for (const key of ['tools', 'disallowedTools']) {
+    if (key in out) out[key] = out[key].split(',').map((t) => t.trim()).filter(Boolean);
+  }
+  return out;
+}
+
 const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint']);
 
 export function parseArgs(argv) {

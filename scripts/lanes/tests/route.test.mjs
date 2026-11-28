@@ -1,12 +1,12 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
-import { decide, collect } from '../route.mjs';
+import { decide, collect, loadTable, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -457,4 +457,114 @@ test('record --bypass writes nothing and exits 0; explain prints a kind row', ()
   assert.equal(ex.status, 0, ex.stderr);
   assert.equal(out(ex).rows[0].id, 'F-H3');
   assert.equal(cli(['explain', 'nope']).status, 1);
+});
+
+const REAL = loadTable();
+const rsnap = (o = {}) => ({ trust: 'no', class: 'himmel-code', session_trust: 'no', lanes: null, openings: {}, ...o });
+const route = (ask, o) => decide(REAL, rsnap(o), ask);
+
+const STANDING = [
+  ['critic-spec routes to Opus at high', { kind: 'critic-spec' }, ['H7', 'opus', 'high']],
+  ['a judge with delta class finding routes to Sonnet at high', { kind: 'judge', phase: 're-judge', delta_class: 'finding' }, ['J2', 'sonnet', 'high']],
+  ['the first judge verdict routes to Opus at high', { kind: 'judge', phase: 'first' }, ['J1', 'opus', 'high']],
+  ['a re-judge of trust class routes to Opus at high', { kind: 'judge', phase: 're-judge', delta_class: 'trust' }, ['J1', 'opus', 'high']],
+  ['research routes to Sonnet at medium', { kind: 'research' }, ['H3', 'sonnet', 'medium']],
+  ['draft routes to Sonnet at medium', { kind: 'draft' }, ['H4', 'sonnet', 'medium']],
+  ['audit routes to Opus at high', { kind: 'audit' }, ['H5', 'opus', 'high']],
+  ['critic-plan routes to Sonnet at high', { kind: 'critic-plan' }, ['H8', 'sonnet', 'high']],
+  ['edit-list routes to Haiku at medium', { kind: 'edit-list' }, ['H2', 'haiku', 'medium']],
+  ['a spec routes to Opus at high', { kind: 'spec' }, ['W5', 'opus', 'high']],
+  ['a design routes to Opus at high', { kind: 'design' }, ['W5', 'opus', 'high']],
+  ['release-manager routes to Opus at high', { kind: 'release-manager' }, ['W8', 'opus', 'high']],
+  ['consult routes to Sonnet at medium', { kind: 'consult' }, ['W10', 'sonnet', 'medium']],
+  ['a whole chief session routes to Opus at medium', { kind: 'chief' }, ['C1', 'opus', 'medium']],
+];
+for (const [name, ask, [rule, alias, effort]] of STANDING) {
+  test(`standing row: ${name}`, () => {
+    const r = route(ask);
+    assert.deepEqual([r.rule, r.alias, r.effort, r.pending], [rule, alias, effort, {}]);
+  });
+}
+
+const LIVE = [
+  ['H6: docs helper on Sonnet at high with one Opus review pass', { kind: 'docs' }, ['H6', 'sonnet', 'high', 'opus-pass']],
+  ['W11: a docs leg on Sonnet at high with one Opus review pass', { kind: 'docs-leg' }, ['W11', 'sonnet', 'high', 'opus-pass']],
+  ['W6: plan-writing on Sonnet at medium', { kind: 'plan-writing' }, ['W6', 'sonnet', 'medium', false]],
+  ['W6: a ship-only resume on Sonnet at medium', { kind: 'ship-only-resume' }, ['W6', 'sonnet', 'medium', false]],
+  ['W6: a proof run on Sonnet at medium', { kind: 'proof-run' }, ['W6', 'sonnet', 'medium', false]],
+  ['W1: a small bounded build on Sonnet at medium', { kind: 'build', estimate: est(['XS', 'S']) }, ['W1', 'sonnet', 'medium', false]],
+  ['W2: a mid-size build on Sonnet at high', { kind: 'build', estimate: est(['S', 'M']) }, ['W2', 'sonnet', 'high', false]],
+  ['W2: a build with no estimate record on Sonnet at high', { kind: 'build' }, ['W2', 'sonnet', 'high', false]],
+  ['W3: a large build on Sonnet at high plus independent review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high', 'independent']],
+  ['W3: a guard build on Sonnet at high plus independent review', { kind: 'build', estimate: est(['XS', 'S'], { g1: 'yes' }) }, ['W3', 'sonnet', 'high', 'independent']],
+];
+for (const [name, ask, [rule, alias, effort, review]] of LIVE) {
+  test(`live row ${name}`, () => {
+    const r = route(ask);
+    assert.deepEqual([r.rule, r.alias, r.effort, r.review], [rule, alias, effort, review]);
+  });
+}
+
+test('W4: a build on a trust path takes Sonnet at high and keeps the review of a large one', () => {
+  const r = route({ kind: 'build', estimate: est(['M', 'L']) }, { trust: 'yes' });
+  assert.deepEqual([r.rule, r.also, r.alias, r.effort, r.review], ['W4', ['W3'], 'sonnet', 'high', 'independent']);
+});
+
+test('W4: the first trust refusal opens Opus at medium', () => {
+  const openings = { 'evidence:/p': { open: true } };
+  const r = route({ kind: 'build', step: { rung: '+1', authority: 'evidence', pointer: '/p' } }, { trust: 'yes', openings });
+  assert.deepEqual([r.rule, r.alias, r.effort], ['W4', 'opus', 'medium']);
+});
+
+test('P1: a build whose estimate is refused by its own pass mark is plan first', () => {
+  const refused = est(['XS', 'XL'], { dod: { passed: false, failed: ['range_width'] }, sigma: 1.2 });
+  const r = route({ kind: 'build', estimate: refused });
+  assert.deepEqual([r.refusal, r.rule], ['plan-first', 'P1']);
+});
+
+const PENDING = [
+  ['H1 extract returns Haiku at medium until the leaf type lands', { kind: 'extract' }, ['H1', 'haiku', 'medium'], { class: 'ticket 7746', agent_type: 'ticket 7746' }],
+  ['W1 waits on the eval for its class', { kind: 'build', estimate: est(['XS', 'S']) }, ['W1', 'sonnet', 'medium'], { class: 'ticket 11710 (Ask 1)' }],
+  ['W2 waits on the eval for its class', { kind: 'build' }, ['W2', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)' }],
+  ['W3 waits on the eval for its class and on Ask 1 for its review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)', review: 'Ask 1' }],
+  ['W7 closure round returns Opus at high until the closure design rules', { kind: 'closure-round' }, ['W7', 'opus', 'high'], { class: 'ticket 11643', effort: 'ticket 11643' }],
+  ['W9 relay returns Sonnet until the relay profile lands', { kind: 'relay' }, ['W9', 'sonnet', null], { class: 'ticket 11705', effort: 'ticket 11705' }],
+  ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258' }],
+  ['C3 chief judgement stays on Opus until the chief split', { kind: 'chief-judgement' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
+  ['C3 chief operator stays on Opus until the chief split', { kind: 'chief-operator' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
+];
+for (const [name, ask, [rule, alias, effort], pending] of PENDING) {
+  test(`pending row: ${name}`, () => {
+    const r = route(ask);
+    assert.deepEqual([r.rule, r.alias, r.effort, r.pending], [rule, alias, effort, pending]);
+  });
+}
+
+test('H9: the hard call is Fable at high on a Tier line, its authority waiting on the eval', () => {
+  assert.equal(route({ kind: 'hard-call' }).refusal, 'no-authority');
+  const r = route({ kind: 'hard-call', step: { authority: 'tier-line', pointer: 'design: the one hard call' } });
+  assert.deepEqual([r.rule, r.alias, r.effort, r.pending], ['H9', 'fable', 'high', { authority: 'ticket 11710' }]);
+  assert.equal(r.top_rung, 'top:xhigh');
+});
+
+test('every agent-type map entry names a kind that has a row, and routes with no mismatch', () => {
+  for (const [type, kind] of Object.entries(REAL.agent_types)) {
+    if (kind === null) { assert.ok(route({ kind: 'research', agent_type: type }).rule, type); continue; }
+    assert.ok(REAL.rows.some((row) => row.kinds.includes(kind)), `${type} -> ${kind}`);
+    const r = route({ kind, agent_type: type });
+    assert.ok(r.rule, `${type}: ${JSON.stringify(r)}`);
+  }
+  assert.equal(route({ kind: 'audit', agent_type: 'edit-runner' }).refusal, 'kind-mismatch');
+});
+
+test('the agent-type map names every agent file the fleet has', () => {
+  const names = [];
+  for (const f of readdirSync(join(REPO, '.claude', 'agents')).filter((n) => n.endsWith('.md'))) names.push(frontmatter(join(REPO, '.claude', 'agents', f)).name);
+  for (const plugin of readdirSync(join(REPO, 'marketplace', 'plugins'))) {
+    const dir = join(REPO, 'marketplace', 'plugins', plugin, 'agents');
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.md'))) names.push(`${plugin}:${frontmatter(join(dir, f)).name}`);
+  }
+  assert.ok(names.length >= 9);
+  for (const n of names) assert.ok(n in REAL.agent_types, `${n} is not in the agent-type map`);
 });
