@@ -23,36 +23,12 @@ sys.path.insert(0, str(HERE.parent.parent / 'lib'))
 from status_marker import parse as status_marker_parse
 
 KEY = r'[A-Z][A-Z0-9]+-\d+'
-# The tokens an artifact uses for a proof row that did not pass. The recorder lists any line carrying one; CLOSE additionally
-# refuses a table cell or a list item that STARTS with one (qualified forms included: `NOT MET — no RED`, `SKIPPED (no vm)`,
-# `ERRORS`, `FAIL`, `- NOT MET: ...`). A list item's word may sit in emphasis or inline code (`- *NOT MET*`, `- _OWED_`). An item that starts with `MET`
-# (through the same marks, in any letter case) is read by that word alone, whatever its detail says (`- MET main=aaaa: failures 0`). Any other item is also
-# unmet when an unmet word is the first thing after any of its colons, past spaces and emphasis or inline-code marks (`- control two: NOT MET`,
-# `- **Result:** NOT MET`, `- Result: *FAIL*`, `- Result: NOT MET: no RED`), and after a colon the word is read whole: `FAIL`, `FAILS`, `FAILED`, `FAILURE`,
-# `FAILING`, `SKIP`, `SKIPS`, `SKIPPED`, `ERROR`, `ERRORS`, `OWED` and `NOT MET` are unmet, while `failures`, `skipping`, a word continued by a letter or a digit,
-# or by one underscore and then a letter or a digit (`SKIP_CR`; an underscore that ends the word is a closing emphasis mark, so `FAIL_ x` and
-# `SKIP__CR` still count), and a FAIL joined to a continuation by a hyphen (`failed-over`) are other words. At the start of an item and in a table cell the word
-# is read by its beginning (`FAIL...`, `SKIP...`). Prose that merely mentions a word is not a row; whether the evidence covers every
-# obligation stays the chief's explicit judgement. A declared Expected column in a supported Markdown table is test input,
-# not an actual requirement status; other cells and unmet list items retain the same refusal rule.
-# A row is MET only when its status is exactly the producer's word for it (`MET`, in any letter case, through emphasis and
-# whitespace): in a table the status is the column its header calls Result, Status, Verdict, Outcome or State (an `Expected` column is
-# test input), and when that column uses the proof vocabulary (PROOF_WORD) anything else in it is unmet, `MET (pending review)`,
-# `PASS (pending)`, `Awaiting 24h`, `NOT RUN`, `BLOCKED`, a ticket status and an empty cell included. A list item starts with its status: a result that is not yet met or due (`PENDING`, `NOT YET DUE`, `WAITING`,
-# `TBD`, `AWAITING`, `NOT RUN`, `BLOCKED`, in any case, through emphasis, however it goes on) is unmet there. A row with no status
-# column to read (a header without one, no header, a ragged row) has no status position distinct from its evidence text, so every
-# cell of it is read for those words: an unsure row is unmet, and `pending count was 0` there reads as not yet due. In a table with no
-# status column at all (no header, or a header that names none) a cell that starts with an unmet word in emphasis or inline code
-# (`**NOT MET**`, `_OWED_`) is unmet, as the bare word is in every table; a table that has a status column is read by it, so an emphasised word in its other cells is not read. A table written
-# without leading pipes is a table when a separator row follows its header.
 UNMET = r'(?:NOT\s+MET|OWED|SKIP\w*|ERRORS?|FAIL\w*)'
 NOT_DUE = r'(?:PENDING|WAITING|TBD|AWAITING|BLOCKED|NOT[\s-]+YET[\s-]+DUE|NOT[\s-]+RUN)(?![A-Za-z0-9])'
 UNMET_CELL = re.compile(r'\|\s*' + UNMET + r'\b[^|]*\|', re.I)
 UNMET_MARKED_CELL = re.compile(r'\s*[*_`]+' + UNMET + r'(?:\b|_+(?![A-Za-z0-9]))', re.I)
 UNMET_ITEM = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+[*_`]*' + UNMET + r'(?:\b|_+(?![A-Za-z0-9]))', re.I)
 ITEM_TEXT = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+(.*)$')
-# A word read whole ends where the text does not continue it with a letter, a digit or an underscore (an emphasis mark that closes the word is not one);
-# JOINED is the end of a word that a hyphen does not join to a continuation (`failed-over`).
 WHOLE = r'(?:\b|_+(?![A-Za-z0-9]))'
 JOINED = r'(?!-[A-Za-z0-9])'
 MET_ITEM = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+[*_`]*MET' + WHOLE + JOINED, re.I)
@@ -60,9 +36,6 @@ UNMET_STATUS = re.compile(r':[\s*_`]*(?:NOT\s+MET|OWED|SKIP(?:PED|S)?|ERRORS?|FA
 NOT_DUE_CELL = re.compile(r'^[\s*_`]*' + NOT_DUE, re.I)
 NOT_DUE_ITEM = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+[*_`]*' + NOT_DUE, re.I)
 MET_STATUS = re.compile(r'[\s*_`]*MET[\s*_`]*', re.I)
-# The proof vocabulary, ONE list built from the words above plus the producer's own (`MET`, `PASS`): a status column that has at least one
-# cell starting with one of them is a proof-row column and is read strictly; a column with none (a ticket-status column: To Do, In Progress,
-# Done, context) is not a proof-row column and nothing in it refuses. One MET among ticket statuses makes the column strict.
 PROOF_WORD = re.compile(r'^[\s*_`]*(?:MET|PASS(?:ED)?|' + UNMET + r'|' + NOT_DUE + r')(?![A-Za-z0-9])', re.I)
 STATUS_HEADER = re.compile(r'\b(?:result|status|verdict|outcome|state)\b', re.I)
 SECTIONS = {'Impact', 'What', 'Why', 'Plan', 'DoD', 'Proof', 'Agent detail'}
@@ -151,7 +124,7 @@ def live_remainder(key):
         spec = importlib.util.spec_from_file_location('holds', HERE / 'holds.py')
         holds = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(holds)
-    except Exception as exc:  # a reader that does not load is a remainder that cannot be read
+    except Exception as exc:
         return [], ['pr_remainder.py or holds.py (%s)' % exc]
     prs = []
     try:
@@ -161,13 +134,13 @@ def live_remainder(key):
         if eff.returncode:
             raise OSError(eff.stderr.strip() or 'merge-rows-effective failed')
         warned = [line.strip() for line in eff.stderr.splitlines() if 'warn:' in line]
-        if warned:  # a pre-merge row the helper could not confirm is dropped with a warning: a partial merge it could not establish
+        if warned:
             raise OSError('the log helper warned: ' + '; '.join(warned))
         for line in eff.stdout.splitlines():
             try:
                 r = json.loads(line)
             except ValueError:
-                if line.strip() and key.upper() in line.upper():  # a torn or corrupt line that names the ticket may be its partial merge
+                if line.strip() and key.upper() in line.upper():
                     raise OSError('a line that names %s is not JSON' % key)
                 continue
             if not isinstance(r, dict) or r.get('event') != 'merge' or r.get('contract') not in ('yes', 'no') or str(r.get('key', '')).upper() != key.upper():
@@ -179,7 +152,7 @@ def live_remainder(key):
             elif str(r['pr']) not in prs:
                 prs.append(str(r['pr']))
     except FileNotFoundError:
-        return [], []  # no log is no partial merge, as for the dispatcher
+        return [], []
     except subprocess.TimeoutExpired:
         return [], ['status log %s unreadable (the log helper ran past the read budget)' % log]
     except (OSError, subprocess.SubprocessError) as exc:
@@ -242,7 +215,6 @@ def digest(value):
 
 
 def read_text(path):
-    # Only line endings are canonicalized for requirements; no whitespace folding.
     return regular_bytes(path).decode('utf-8').replace('\r\n', '\n')
 
 
@@ -314,8 +286,6 @@ def decision(opt):
     decision_hash = hashlib.sha256(raw).hexdigest()
     if opt.decision_hash and opt.decision_hash != decision_hash:
         raise ValueError('decision changed since the check (checked %s, now %s); run the check again' % (opt.decision_hash[:12], decision_hash[:12]))
-    # Closed actions are immutable. A retry never reopens them or appends another
-    # next action, including after the evidence was subsequently retired.
     if row['closed']:
         owe(['close-confirm', '--bucket', opt.bucket, '--id', row['id']])
         print(json.dumps({'id': row['id'], 'closed': True}))
@@ -345,8 +315,6 @@ def decision(opt):
         actual_done = current.get('status') == 'Done' and current.get('category') == 'done'
         existing = next((r for r in rows if r.get('action') == 'requirements-reconciliation' and r.get('source_id') == row['id'] and not r['closed']), None)
         if close and opt.settle and not opt.dry_run and actual_done and current_digest is not None:
-            # The ticket really is Done but its DoD/Proof moved after the evidence was bound. Keep the validation unresolved and
-            # leave the chief an owned, idempotent step that names both identities; never reopen, close or mutate Jira here.
             closed_owner = next((r for r in rows if r.get('action') == 'requirements-reconciliation' and r.get('source_id') == row['id'] and r['closed']
                                  and r.get('requirements_digest') == current_digest), None)
             if closed_owner:
@@ -374,8 +342,6 @@ def decision(opt):
         except (OSError, ValueError):
             if close or artifact.get('sha256'):
                 raise
-            # KEEP may route a known unreadable input to reconciliation. A
-            # formerly hashed input that vanished instead requires a new record.
             continue
         if hashlib.sha256(data).hexdigest() != artifact.get('sha256'):
             raise ValueError('evidence changed/unbound; record new pending validation')
@@ -391,13 +357,6 @@ def decision(opt):
             raise ValueError('truncated observations require reconciliation')
         if any(has_unmet_rows(text) for text in evidence):
             raise ValueError('unmet/skipped/error proof row')
-        # A CLOSE never settles over what is still open for the ticket, and it names it. Two guards, one outcome: the ticket's merged partial
-        # pull requests (open code work, an owed chief or operator line, a body that records no remainder; a list that cannot be read fails
-        # closed) and the owed ledger (an open `step` row of this key, in any case, that is not a proof step (this handoff discharges the
-        # ones it bound; later ones are not its scope) or a requirements or version reconciliation). The step this validation's own
-        # reconciliation wrote is `mine`: it blocks the CLOSE until the chief closes it, but never counts as new news for the next one.
-        # `--check` and a settle on a ticket that is not Done refuse and write nothing; a settle on a ticket that is already Done leaves the
-        # chief ONE owned, idempotent step that names it and discharges nothing. A KEEP is never asked.
         remainder, unreadable = live_remainder(row['key'])
         rows = json.loads(owe(['list', '--bucket', opt.bucket, '--all', '--json']))
         done_settle = opt.settle and not opt.dry_run and current.get('status') == 'Done' and current.get('category') == 'done'
@@ -416,13 +375,8 @@ def decision(opt):
         if remainder or foreign or unreadable:
             names = ['could not read: ' + u for u in unreadable] + remainder + ['open step %s (%s: %s)' % (r['id'], r.get('actor') or 'no actor', r['text'][:160]) for r in foreign]
             if done_settle:
-                # The ticket really is Done but something opened, or could not be read, after the check. Keep the validation pending and leave
-                # the chief ONE owned step per validation (its identity is the validation and the closed steps before it, not the blockers,
-                # which change; the live remainder is the authority); discharge nothing.
                 metadata = dict(actor='chief', capability='remainder reconciliation', action='next-step', source_id=row['id'], wake='remainder reconciled',
                                 due=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), actual_status=current.get('status', ''))
-                # A step the chief closed while this still blocks is not an owner: the next settle writes a new open one that says so, so
-                # there is always exactly one open owner and never a success that returns a closed step's id.
                 earlier = [r['id'] for r in rows if r['closed'] and r.get('capability') == 'remainder reconciliation' and r.get('source_id') == row['id']]
                 text = re.sub(r'[\x00-\x1f]+', ' ', ('Earlier reconciliation step %s %s closed with the blockers still open. ' % (', '.join(earlier), 'was' if len(earlier) == 1 else 'were') if earlier else '') +
                               'Reconcile close: %s is Done but %s still blocks the CLOSE; validation %s stays pending. The live pull-request remainder is the authority: what is named '
@@ -477,8 +431,6 @@ def decision(opt):
         owe(['add', '--bucket', opt.bucket, '--chief', row['chief'], '--kind', 'step', '--key', row['key'],
              '--text', nxt['text'], '--identity', digest([row['identity'], decision_hash, metadata['action']]),
              '--metadata-stdin'], json.dumps(metadata))
-    # Discharge only proof steps this handoff could cover, never later/new work
-    # or a real chief/operator exception. Persist the replacement first on KEEP.
     for old in rows:
         if old['id'] in row.get('owed_refs', []) and not old['closed'] and old.get('key') == row['key'] and old['kind'] == 'step' and old.get('actor') == 'proof':
             owe(['close', '--bucket', opt.bucket, '--id', old['id'], '--key', row['key']])
@@ -526,8 +478,6 @@ def record(opt):
     source = ''
     if doc:
         source = read_text(doc)
-    # After manifest retirement, recover the exact original doc from existing owed
-    # metadata. The label is routing data, never closure authority.
     if not doc and opt.label:
         rows = json.loads(owe(['list', '--bucket', opt.bucket, '--all', '--json']))
         stored = [r for r in rows if r.get('action') == 'validate-proof' and r.get('source_label') == opt.label]
@@ -580,15 +530,12 @@ def record(opt):
         if path not in paths:
             paths.append(path)
     if not paths:
-        # Generated proof briefs bind Writes to bucket specs/audits files.
         paths = re.findall(r'[^\s`<>]*specs/audits/[^\s`<>]+\.md', source)
         paths = list(dict.fromkeys(paths))
     prior = json.loads(owe(['list', '--bucket', opt.bucket, '--all', '--json'])) if not opt.dry_run else []
     for key in keys:
         unbound = [p for p in paths if not any(k in Path(p).name for k in keys)]
         attributed = [p for p in paths if key in Path(p).name]
-        # No declared artifact is dropped: a ticket reads the artifacts that name it and those that name no ticket. A single ticket's
-        # declaration attributes the unnamed ones; beside a named artifact with several tickets declared nothing does, which is an issue.
         candidates = attributed + unbound or paths or ['']
         unvalidated = (bool(paths) and not attributed and not unbound) or (len(keys) > 1 and bool(attributed) and bool(unbound))
         observations = []
@@ -615,8 +562,6 @@ def record(opt):
                 meta['requirements_digest'] = requirements(mirror / (key + '.md'))
             except (OSError, UnicodeError, ValueError, MemoryError):
                 issues.append('requirements-unreadable')
-            # The original requirement identity is the producer's: the generated brief freezes it above `## Results`. A line in
-            # the worker's artifact or under its Results is a claim, never the original, so it can only agree or conflict.
             stamp_re = r'^requirements-sha256 ' + re.escape(key) + r'=([0-9a-f]{64})\s*$'
             brief = re.split(r'^## (?:Results|Chief Rulings|Console Rulings)\b', source, maxsplit=1, flags=re.M)[0]
             frozen = re.findall(stamp_re, brief, re.M)

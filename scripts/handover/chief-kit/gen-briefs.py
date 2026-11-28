@@ -199,7 +199,6 @@ ENV_LINE = ("This ticket touches CI, infra or the environment: one test row's fi
 VM_RE = re.compile(r'\b(?:VMs?|vmsdk|launch-guest)\b', re.I)
 VM_LINE = ("> **VM work:** drive the guest only through guest-exec.sh: `bash scripts/vm/guest-exec.sh <vm> -- '<cmd>'`. "
            "Raw `ssh -p <vm port>` from a worker is denied by the destructive-command hook.\n")
-# worker-e2e is worker-impl plus the Playwright MCP server; a worker that writes the config UI gets it.
 UI_PROFILE = 'worker-e2e'
 DOCS_PROFILE = 'worker-docs'
 UI_PATH_RE = re.compile(r'(?:^|\s)scripts/config-ui(?:/|\s|$)')
@@ -210,9 +209,7 @@ UI_LINE = ("> **UI work:** the chief starts `himmelctl ui` from YOUR worktree an
            "path outside it, so cite the path the server returns, and copy the file afterwards only into your scratch dir.\n")
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
 DEFAULT_MODEL = 'claude-sonnet-5-5'
-# Mirrors headed-arm-worker.sh's claudex default (`[ -z "$MODEL" ] && MODEL="gpt-6.1-sol"`).
 LANE_MODELS = {'claudex': 'gpt-6.1-sol'}
-# Lanes whose workers can read the handover root (see check_lane_reads).
 READS_HANDOVER_ROOT = ('native', 'claudex')
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
 COMPLETES_RE = re.compile(r'completes-ticket:\s*(yes|no)\b', re.I)
@@ -241,7 +238,6 @@ def completes_of(worker):
 REMOVAL_RE = re.compile(r'\b(?:remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|delet(?:e|es|ed|ing)|retir(?:e|es|ed|ing)|sweep(?:s|ing)?|clean(?:s|ed|ing)?)\b', re.I)
 
 
-# The Inherited PR block of docs/handover/worker-brief-template.md, values filled in.
 INHERITED_BLOCK = ("> **Inherited PR (the resume of an `ORPHAN PR`, or a takeover of another author's PR; drop otherwise):** PR `{pr}`, by `{authors}`. Mode: `{mode}`.\n"
            "> The hand-off is context, not proof: read the PR, its threads and its current head before trusting it. **Before the first push, decide a disposition**\n"
            "> from what changed on the base since the PR diverged, not from its conflicts. Ask whether the problem is already solved, whether two owners\n"
@@ -278,7 +274,6 @@ PROOF_SCOPE = ("> **Scope / do not:** your Writes: {writes}. No repo edit, commi
 
 
 def load_platform_re():
-    # The one pattern file next-dispatchable.sh reads too: its first non-blank, non-# line.
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'platform-dropped.re')
     try:
         for line in open(path):
@@ -294,7 +289,6 @@ PLATFORM_RE = load_platform_re()
 TRUST_PATHS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ci', 'ci-trust-paths.txt')
 GRANT_PATH_REFUSED_RE = holds.GRANT_PATH_REFUSED_RE
 GRANT_TEXT_REFUSED_RE = re.compile(r'--no-verify|SKIP_CR|_OK=1|\bbypass|\bamend\b|force[- ]push|--force\b|\bpush\b.*\s-f\b', re.I)
-# A grant field is rendered inside a Markdown line and a code span.
 GRANT_FIELD_BAD_CHAR_RE = re.compile(r'[\x00-\x1f\x7f`]')
 
 
@@ -305,18 +299,10 @@ def load_trust_res():
         die('cannot read the trust paths from %s; a grant cannot be checked against them' % TRUST_PATHS, 2)
 MERGE_AT_READY_LINE = ("Stop at READY and never run a merge command: the chief merges (it runs the gate checks, writes the GO and merges "
                       "from the primary checkout), then sends you `MERGED #<pr> → <sha>`. Hold for that message; then `cd` out, WRAPPED, release the lock,")
-# The search directive every generated brief carries as a continuation of its Prior art field; brief-lint.sh
-# refuses a worker brief without it (the qmd-bounded.sh query over luna and jira-himmel, the worker-graph.sh lookup,
-# graph-qmd:) and refuses its <topic>/<symbol> placeholders. An adopter repo has no Jira mirror collection and no himmel
-# graph, and a leg that writes no code names no symbol: each says so in words ("no Jira mirror", "no graph lookup"), which
-# the lint accepts in place of that command.
-# The query and symbol sit inside double quotes the worker runs: no quote, backtick, backslash, `$` or `!` (so no expansion), no angle bracket (a placeholder), one line.
 SEARCH_BAD_RE = re.compile(r'["`<>\\$!\r\n]')
 
 
 def search_fields(worker):
-    # The notes query and the graph symbol named in the directive: the leg's own keys, else its title and its first Writes
-    # path. A leg with no Writes path (`none named`) and no search_symbol has no symbol: None.
     q = worker.get('search_query')
     if q is None:
         q = ' '.join(SEARCH_BAD_RE.sub(' ', worker['title']).split())
@@ -334,7 +320,6 @@ ALONE = ('Send each search as its own tool call, with no other call in the same 
 
 def search_directive(worker, ctx):
     if ctx.get('salus') or (worker.get('wt') and salus_marked(worker['wt'])):
-        # A query leaves the machine (embedding and rerank send the text to a provider), which scripts/guardrails/egress-matrix.json denies for a salus path.
         return ('This repo is salus-marked (PHI): no notes search and no graph lookup, because a query would send text off this machine. '
                 'Your Results carry a `graph-qmd: n/a, salus-marked repo` bullet saying so.')
     q, s = search_fields(worker)
@@ -381,13 +366,11 @@ def mint_nonce(l, doc, letter, hroot):
 
 
 def tier_gate(model):
-    # Same MODEL-PREFIX match as headed-arm-worker.sh's Tier-line gate.
     m = re.match(r'^(?:anthropic/)?claude-(opus|fable)-', model or '')
     return m.group(1) if m else None
 
 
 def resolve_bucket(bucket, hroot, repo):
-    # A bare name lands under <handover-root>/<user>/<name> (chief.sh's slugify), never cwd-relative.
     if '/' not in bucket and bucket not in ('.', '..') and not bucket.startswith('~'):
         slug = os.environ.get('USER_SLUG')
         if not slug:
@@ -403,7 +386,6 @@ def resolve_bucket(bucket, hroot, repo):
 
 
 def refuse_git_bucket(bucket, hroot):
-    # The handover root is itself a git repo (the state repo), so only a checkout outside it is a stray.
     root = os.path.realpath(hroot)
     bucket = os.path.realpath(bucket)
     if bucket == root or bucket.startswith(root.rstrip('/') + '/'):
@@ -427,7 +409,6 @@ def validate_rm(worker, i):
         die('rm worker %s: keys must be a list of ticket keys' % label)
     if not re.match(r'^[a-z0-9][a-z0-9-]*$', worker['slug']):
         die('rm worker %s: slug %r must be kebab-case' % (label, worker['slug']))
-    # headed-arm-worker.sh's own --rm-release grammar.
     if not isinstance(worker['release'], str) or worker['release'] in ('.', '..') or not re.fullmatch(r'[A-Za-z0-9._-]+', worker['release']):
         die("rm worker %s: release %r must be letters, digits, '.', '_' or '-'" % (label, worker['release']))
     if not isinstance(worker['versions'], str) or '\n' in worker['versions']:
@@ -456,13 +437,10 @@ PROOF_CHECKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '
 
 
 def mirror_dir(key):
-    # GEN_BRIEFS_MIRROR is a dir holding <KEY>.md (the test seam); the real mirror is one dir per project prefix.
     return os.environ.get('GEN_BRIEFS_MIRROR') or os.path.expanduser('~/.himmel/state/jira-mirror/' + key.split('-')[0])
 
 
 def proof_missing(key):
-    # (missing names, description) from the ticket-standard checker, never a second parser; None when the mirror has no such ticket.
-    # The checker parks a refused draft in an intake queue, so its queue is a scratch dir: this script parks nothing.
     try:
         txt = open(os.path.join(mirror_dir(key), key + '.md'), encoding='utf-8', errors='replace').read()
     except OSError:
@@ -501,7 +479,6 @@ def refresh_mirror_once_per_root(key):
 
 
 def check_proof(worker):
-    # A ticket with no DoD or no Proof is not dispatched; print it for the chief to fix first.
     refused = []
     for key in worker['keys']:
         got = proof_missing(key)
@@ -661,7 +638,6 @@ def validate(worker, i, repo):
 
 
 def validate_inherited(worker):
-    # The block's values go into the brief verbatim, so each must be exact and one line.
     inh = worker['inherited']
     label = worker['label']
     if not isinstance(inh, dict) or set(inh) != {'pr', 'authors', 'mode'}:
@@ -678,8 +654,6 @@ def validate_inherited(worker):
 
 
 def validate_grants(worker, repo):
-    # A grant is scope a later ruling may select, so it must be bounded by paths and
-    # never reach what the scope line forbids every worker.
     grants = worker['grants']
     if not isinstance(grants, list) or not grants:
         die('worker %s: grants must be a non-empty list of {text, paths}' % worker['label'])
@@ -697,7 +671,6 @@ def validate_grants(worker, repo):
         if not isinstance(paths, list) or not paths:
             die('worker %s: grant %s must name its paths (a non-empty list)' % (worker['label'], gid))
         for p in paths:
-            # The refused patterns are anchored, so only the normalized spelling may pass.
             if not holds.literal_repo_path(p, repo):
                 die('worker %s: grant %s path %r must be a literal repo-relative file path' % (worker['label'], gid, p))
             if GRANT_PATH_REFUSED_RE.search(p) or any(r.search(p) for r in trust):
@@ -718,9 +691,6 @@ def grants_block(l):
 
 
 def check_lane_reads(l, hroot):
-    # A lane worker cannot read the state repo, so a brief that points it at a
-    # handover-root path would be a silent no-op instruction. Native and claudex workers
-    # can read it: a claudex worker loads the same project additionalDirectories.
     root = hroot.rstrip('/')
     if l.get('lane', 'native') in READS_HANDOVER_ROOT or not root:
         return
@@ -805,7 +775,6 @@ def live_test_gate(l):
 _SENT = r'(?:[^.]|\.(?!\s|$))*(?:\.(?=\s)|$)'
 _Q = r'''(?:'[^']*'|"[^"]*")'''
 _ARG = r'''[^\s`;,)'"]*[/.\d_-][^\s`;,)'"]*(?<![.])'''
-# the read-only text next-dispatchable.sh's clean_scope strips from an older scope line; the Writes line is read raw, so strip it here
 _READ_ONLY = [
     re.compile(r'(?i:(?:Do not|Never) (?:touch|edit|change))\b' + _SENT),
     re.compile(r'Impacted suites' + _SENT),
@@ -829,8 +798,6 @@ def under_root(p, hroot):
 
 
 def write_paths(scope, hroot=None):
-    # The paths the ticket's Writes text names, and nothing else: the collision check holds every path on the
-    # Writes line, so prose here ("find and fix the caller in x") must never reach it.
     scope = _writes_scope(scope)
     out = []
     for _kind, p in holds.parse_text(holds.WRITES_LEAD + ' ' + scope):
@@ -844,10 +811,9 @@ def _writes_scope(scope):
     scope = scope[:end.start()] if end else scope
     for rx in _READ_ONLY:
         scope = rx.sub(lambda g: g.group(0) if re.search(r'\s-(?:delete|exec|execdir|ok)\b', g.group(0)) else ' ', scope)
-    # a single-writer note that names another holder (#n or Nnnn) is that holder's path, not this worker's
     scope = re.sub(r'SINGLE-WRITER' + _SENT, lambda g: ' ' if re.search(r'#\d+|\bN\d{3,}\b', g.group(0)) and not re.search(r'\bthis worker\b|\b(?:the )?(?:one|sole|only) writer\b', g.group(0), re.I) else g.group(0), scope)
 
-    def expand(g):  # "dir/ (a.sh, sub/b.sh)" names those files, not the whole dir
+    def expand(g):
         parts = [p.strip() for p in g.group(2).split(',')]
         if all(re.fullmatch(r'[\w.+@/-]+\.\w+', p) for p in parts):
             return ' '.join(g.group(1) + p for p in parts)
@@ -859,7 +825,6 @@ SIZE_BANDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'
 
 
 def size_bands():
-    # band -> max_files, from the one data file worker-pr-open.sh reads too (scripts/ci/pr-size-bands.tsv).
     out = {}
     try:
         for line in open(SIZE_BANDS):
@@ -876,28 +841,21 @@ _PROSE_SLASH = ('and/or', 'w/o', 'either/or')
 
 
 def _glob_re(g):
-    # git's wildmatch as a regex: * and ? stay inside one path segment, ** crosses them.
     out, i = '', 0
     while i < len(g):
         if g.startswith('**/', i):
             out, i = out + '(?:.*/)?', i + 3
-        else:  # a ** not before a slash is two stars, as in git; the ancestor match covers the rest
+        else:
             out, i = out + ('[^/]*' if g[i] == '*' else '[^/]' if g[i] == '?' else re.escape(g[i])), i + 1
     return re.compile(out + r'\Z')
 
 
 def _self_and_ancestors(path):
-    # 'a/b/c' -> 'a/b/c', 'a/b', 'a'
     parts = path.split('/')
     return ['/'.join(parts[:i]) for i in range(len(parts), 0, -1)]
 
 
 def projected_files(writes, repo, base):
-    # (files, tracked): the files the Writes list touches, and how many of its paths git tracks at base. The one rule:
-    # a path names itself, a directory its tracked files, a glob the tracked files it matches at base; a path absent at
-    # base (a new file) counts once. Every path-like token counts, whatever its root (src/ as well as scripts/), so it
-    # reads the Writes text itself, not write_paths' fixed roots. None when git cannot read base: a failed read must not
-    # pass as a small count.
     text = _writes_scope(writes)
     while re.search(r'\([^()]*\)', text):
         text = re.sub(r'\([^()]*\)', ' ', text)
@@ -905,7 +863,6 @@ def projected_files(writes, repo, base):
     for t in _PATH_TOK_RE.findall(text):
         t = t.rstrip('.')
         t = t[2:] if t.startswith('./') else t
-        # a root file (README.md) or root glob (*.py) has no slash; prose words with a dot (e.g., v1.1.3) must not count
         pathlike = '/' in t or re.search(r'[*?]', t) or holds.FILE_RE.fullmatch(t)
         if pathlike and not t.startswith('/') and t.lower() not in _PROSE_SLASH and t not in toks:
             toks.append(t)
@@ -918,7 +875,6 @@ def projected_files(writes, repo, base):
                     return None
                 listing = r.stdout.split('\n')[:-1]
             rx = _glob_re(p.rstrip('/'))
-            # a file also hits when an ancestor directory matches (scripts/tree/* names every file under scripts/tree/sub/)
             hit = [f for f in listing if any(rx.match(d) for d in _self_and_ancestors(f))]
         else:
             r = subprocess.run(['git', '-C', repo, 'ls-tree', '-r', '--name-only', base, '--', p], capture_output=True, text=True)
@@ -934,7 +890,6 @@ SIZE_OVERRIDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'size-o
 
 
 def size_override(args, hroot):
-    # size-override.sh owns the SIZE-ESCALATE ledger and the chief-signed override; its rc passes through.
     r = subprocess.run(['bash', SIZE_OVERRIDE] + args + ['--root', hroot], capture_output=True, text=True)
     if r.returncode not in (0, 1):
         print('gen-briefs: warning: size-override.sh %s could not run (rc %d): %s; no chief record is read' % (args[0], r.returncode, (r.stderr or r.stdout).strip()), file=sys.stderr)
@@ -1004,8 +959,6 @@ SERIES_LEDGER_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ser
 
 @contextlib.contextmanager
 def flag_read():
-    # A flag read that cannot complete (flags.py missing from the kit, an unreadable registry, an invalid value) is a
-    # configuration error: exit 2 through die, never a traceback.
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
     try:
         yield
@@ -1019,18 +972,17 @@ def flag_read():
 
 def flag_on(name):
     with flag_read():
-        from flags import himmel_flag  # scripts/lib/flags.py, the registry reader
+        from flags import himmel_flag
         return himmel_flag(name)
 
 
 CORE_VERBS = ('CORE', 'NOT-CORE', 'BYPASS', 'BYPASS-NEEDS-SPEC', 'UNKNOWN')
-CORE_FIELDS = {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4}  # tokens a core-check line needs: CORE <K> <match>, BYPASS <K> <kind> <reason...>, BYPASS-NEEDS-SPEC <K> <kind> <missing...>
+CORE_FIELDS = {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4}
 SPEC_VERBS = ('SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN')
 SPEC_FIELDS = {'SPEC-NEEDS-OPERATOR': 5, 'SPEC-SIGNER-UNKNOWN': 4}
 
 
 def jira_cli():
-    # The primary checkout's built CLI (dist/ is untracked, so a worktree has none); GEN_BRIEFS_JIRA_CLI is the test seam.
     if os.environ.get('GEN_BRIEFS_JIRA_CLI'):
         return os.environ['GEN_BRIEFS_JIRA_CLI']
     here = os.path.dirname(os.path.abspath(__file__))
@@ -1040,31 +992,26 @@ def jira_cli():
 
 
 def run_jira(cli, args, env=None):
-    # (completed process or None, why it did not run). A missing CLI, node or a timeout is never read as an answer.
     if not os.path.isfile(cli):
         return None, 'no built jira CLI at %s' % cli
     try:
-        # cwd inside the CLI's own checkout: it runs `git rev-parse` from its cwd, and ours may be no repository at all
         return subprocess.run(['node', cli] + args, capture_output=True, text=True, timeout=120, cwd=os.path.dirname(os.path.abspath(cli)), env=env), ''
     except (OSError, subprocess.SubprocessError) as e:
         return None, 'node could not run %s (%s)' % (cli, e)
 
 
 def per_key_lines(out, keys, spec=False):
-    # The one line each key got; a key with no line is simply absent from the result.
     got = {}
     for line in out.splitlines():
         t = line.split()
         if spec and t[:2] == ['SPEC', 'ok'] and len(t) >= 4:
             got[t[2]] = line
         elif t and (t[0] in SPEC_VERBS if spec else t[0] in CORE_VERBS) and len(t) >= (SPEC_FIELDS if spec else CORE_FIELDS).get(t[0], 2):
-            got[t[1]] = line  # a line shorter than its verb needs is no answer: a truncated BYPASS must never read as a bypass
+            got[t[1]] = line
     return {k: got[k] for k in keys if k in got}
 
 
 def core_log(path, rows):
-    # Append-only; a row for a key, brief and outcome the log already holds is not appended again (a retried pass).
-    # The read and the append share one exclusive lock, so two passes on one bucket cannot both append the same row.
     try:
         with open(path, 'a+') as f:
             fcntl.flock(f, fcntl.LOCK_EX)
@@ -1084,7 +1031,6 @@ def core_log(path, rows):
 
 
 def core_worker_gate(l, ctx):
-    # The spec section 3 refusal for one worker; sets l['core_lines'] for the brief. The caller runs it for every build worker.
     label = l['label']
     for k in ('core_bypass', 'bypass'):
         if k in l:
@@ -1108,11 +1054,9 @@ def core_worker_gate(l, ctx):
 
     groups = {}
     for k in keys:
-        groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)  # absolute: the CLI runs from its own checkout
+        groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)
     wp = write_paths(l['writes_folded']).split()
     paths = [] if wp in ([], ['none', 'named']) else wp
-    # core-check refuses an absolute path: one under the handover root is a non-core Writes path, sent as a relative stand-in
-    # (a .md reads as docs); any other absolute token names no path and keeps the leg off the design bypass. Same mapping as brief-lint.sh.
     hroot = os.path.realpath(ctx['hroot']) if ctx.get('hroot') else ''
     stray_absolute = False
     for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l['writes_folded'])):
@@ -1305,16 +1249,12 @@ def writer_round_gate(l, ctx):
 
 
 def item_instructions(m):
-    # A follow-on item's own text for series-ledger.py add-item: its "Do not"/"Never touch" sentences as separate
-    # do-not lines, the rest of its scope, and its commit text. series-next.sh start prints them to the worker that authors it.
     do_not = [g.group(0).strip() for g in _READ_ONLY[0].finditer(m['scope'])]
     scope = ' '.join(_READ_ONLY[0].sub(' ', m['scope']).split())
     return dict(scope=scope, do_not=do_not, commit_text=m['commit'].strip())
 
 
 def plan_series(workers):
-    # Every series refusal, before anything is written. Sets l['series_plan'] on each series writer and returns the
-    # workers without the ones it names, which get no brief or launcher.
     by_label = {w['label']: w for w in workers if w.get('kind') not in ('rm', 'proof')}
     named = set()
     for w in workers:
@@ -1334,7 +1274,7 @@ def plan_series(workers):
         for m in members:
             wp = write_paths(m.get('writes', '')).split()
             wp = [] if wp == ['none', 'named'] else wp
-            own = item_instructions(m) if m is not w else {}  # the writer authors from its own brief; a follow-on's text goes to its ledger item
+            own = item_instructions(m) if m is not w else {}
             items += [(k, wp, own) for k in m['keys']]
         item_keys = [k for k, _, _ in items]
         dup = sorted({k for k in item_keys if item_keys.count(k) > 1})
@@ -1367,14 +1307,12 @@ def plan_series(workers):
 
 
 def create_series_ledger(sp, doc):
-    # Only series-ledger.py writes a ledger (invariant I3). A ledger left half-built is removed, never kept.
     def led(*args):
         return subprocess.run([sys.executable, '-I', SERIES_LEDGER_PY] + list(args) + ['--ledger', sp['ledger']], capture_output=True, text=True)
     r = led('create', '--sid', sp['sid'], '--completes-ticket', sp['completes'], '--writer', doc, '--grant', sp['grant'])
     if r.returncode != 0:
         die('series ledger %s %s' % (sp['ledger'], 'already exists; pick a new series or remove it' if r.returncode == 4 else 'was not created (series-ledger.py rc %d): %s' % (r.returncode, r.stderr.strip())))
     for key, wp, own in sp['items']:
-        # --opt=VALUE, so a text that starts with a dash is a value, never an option
         extra = ['--scope=' + own['scope'], '--commit-text=' + own['commit_text']] + ['--do-not=' + x for x in own['do_not']] if own else []
         r = led('add-item', '--key', key, '--writes', ','.join(wp), '--state', 'planned', *extra)
         if r.returncode != 0:
@@ -1395,9 +1333,6 @@ _DOCS_FILLER = {'writes', 'write', 'and', 'or', 'plus', 'also', 'the', 'a', 'an'
 
 
 def docs_only(scope):
-    # True only when every token of the Writes text is positively docs: a path under docs/, a *.md file or a plain
-    # connector word. write_paths() recognises a fixed set of roots, so a path it misses (src/main.py, Makefile,
-    # LICENSE) must not pass as docs: an unknown token keeps the worker on worker-impl.
     toks = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', _writes_scope(scope))]
     toks = [t for t in toks if t.strip('.-')]
     if not toks or not any(t.startswith('docs/') or t.endswith('.md') for t in toks):
@@ -1406,7 +1341,6 @@ def docs_only(scope):
 
 
 def sonnet_ceiling_profile(profile):
-    # Whether the registry gives this profile a Sonnet ceiling (sonnetAutocompact), as headed-arm-worker.sh reads it.
     reg = os.environ.get('PLUGIN_PROFILES_REGISTRY') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes', 'plugin-profiles.json')
     try:
         with open(reg) as f:
@@ -1421,8 +1355,6 @@ def completes_line(worker):
 
 
 def ship_completes(worker, lane='native'):
-    # A claudex worker's auto-mode classifier refuses merge-path actions, so its merge clause stops at READY and
-    # the chief runs the merge; every other lane merges on GO itself.
     found = completes_of(worker)
     shapes = ('; a remaining ask that another ticket owns is a `- <ask>: deferred → KEY` coverage line; a step the chief or operator owes after the merge is '
               '`- <ask>: owed → chief|operator|proof by YYYY-MM-DD`, at most 14 days out; executable read-only work owes proof, only a signature/release operator step/refused station step owes chief')
@@ -1443,9 +1375,6 @@ def fm_scalar(text):
 
 
 def render_rm_brief(l, ctx):
-    # The template's fill-in block is the single source; every placeholder is substituted
-    # (longest first, so `<versions, current first>` goes before `<versions>`), and a
-    # leftover <placeholder> means the template grew a slot this generator does not fill.
     text = open(RM_TEMPLATE).read()
     m = re.search(r'```markdown\n(.*?)\n```', text, re.S)
     if not m:
@@ -1474,7 +1403,6 @@ def render_rm_brief(l, ctx):
     for old, new in subs:
         out = out.replace(old, new)
     out = re.sub(r'^description: (.*)$', lambda m: 'description: ' + fm_scalar(m.group(1)), out, count=1, flags=re.M)
-    # `REQ <id>` is the chief's wake message shape, a literal the RM reads at run time.
     left = re.search(r'<[A-Za-z$][^>\n]*>', out.replace('REQ <id>', 'REQ'))
     if left:
         die('rm worker %s: %s still has the placeholder %s after filling' % (l['label'], os.path.basename(RM_TEMPLATE), left.group(0)))
@@ -1489,8 +1417,7 @@ def partial_merge_prs(keys, unread=None):
     try:
         log = os.path.join(state, 'status-events.jsonl')
         open(log).close()
-        # the log without a pre-merge row whose PR did not merge
-        try:  # the helper bounds its GitHub reads, not parsing a large log: a timeout reads as an unreadable log
+        try:
             eff = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib', 'merge-rows-effective.py'), log],
                                  capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
@@ -1549,7 +1476,6 @@ def pr_remaining(pr, repo, own_keys=()):
     body = pr_body(pr, repo)
     if body is None:
         return None
-    # the ONE reader, scripts/lib/pr_remainder.py: merge-on-green.sh and next-dispatchable.sh run the same file
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib'))
     from pr_remainder import pr_remainder
     return pr_remainder(body, own_keys)[2]
@@ -1565,8 +1491,6 @@ def pr_units(pr, repo, own_keys=()):
 
 
 def proof_bindings(keys):
-    # Reuse the recorder's exact requirements grammar; never infer a binding
-    # from comments or a permissive second parser.
     spec = importlib.util.spec_from_file_location('proof_validate', os.path.join(os.path.dirname(__file__), 'proof-validate.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -1786,8 +1710,6 @@ def resume_check_word(ctx, branch, adapter):
 
 
 def manifest_add_lines(l, ctx, doc):
-    # A launcher that arms a worker also lists it in the fleet manifest (idempotent),
-    # so a chief that runs only the launcher never leaves the worker unwatched. A failed add stops the launch.
     if not ctx.get('manifest'):
         return []
     q = shlex.quote
@@ -1808,7 +1730,6 @@ def render_rm_launcher(l, ctx, doc):
     lines += [
         'W=%s' % q(w),
         'mkdir -p "$W"',
-        # The RM brief has no Prior art line, and headed-arm-worker.sh sets the RM env itself.
         'setsid nohup bash %s --profile release-manager --rm-release %s --no-prior-art-check --chief %s %s %s "$W/sig-%s" %s "$W/%s.log" %s > "$W/%s.launch.out" 2>&1 &' % (  # t13b-ok: prints the chief's launch line, nothing starts here
             q(ctx['kit'] + '/scripts/handover/chief-kit/headed-arm-worker.sh') + (' --fleet ' + q(ctx['manifest']) if ctx.get('manifest') else ''), q(l['release']), q(ctx['chief']), q(stem), q(doc), stem, q(ctx['deadline']), stem, q(l['model']), stem),
     ] + arm_result_lines(stem)
@@ -1833,7 +1754,6 @@ def render_launcher(l, ctx, doc):
     q = shlex.quote
     stem, n = l['stem'], l['label']
     lane = l.get('lane', 'native')
-    # A non-native worker with no model key passes no model: headed-arm-worker.sh's lane default applies.
     model_arg = '' if (lane != 'native' and not l.get('model_key')) else ' ' + q(l['model'])
     model_label = l['model'] if model_arg else 'lane default'
     lines = ['#!/usr/bin/env bash',
@@ -1847,7 +1767,6 @@ def render_launcher(l, ctx, doc):
     if l.get('context_1m'):
         lines.append('export WORKER_SESSION_CONTEXT=1m')
     if ctx['adapter']:
-        # headed-arm.sh starts the session in this dir; the worktree (not the primary) is what worker-pretrust trusts and the worker may edit.
         lines.append('export WORKER_SESSION_REPO=%s' % q(l['wt']))
     lane_arg = '' if lane == 'native' else ' --lane ' + q(lane)
     w = ctx['work_dir']
@@ -1857,7 +1776,6 @@ def render_launcher(l, ctx, doc):
         'mkdir -p "$W"',
         'setsid nohup bash %s%s --profile %s --chief %s %s %s "$W/sig-%s" %s "$W/%s.log"%s > "$W/%s.launch.out" 2>&1 &' % (  # t13b-ok: emitted launch line for one worker, bounded by its deadline
             q(ctx['kit'] + '/scripts/handover/chief-kit/headed-arm-worker.sh') + (' --fleet ' + q(ctx['manifest']) if ctx.get('manifest') else ''), lane_arg, q(l['profile']), q(ctx['chief']), q(stem), q(doc), stem, q(ctx['deadline']), stem, model_arg, stem),
-        # stderr stays in launch.out: a launch refused for an overlapping write hold exits 2 and prints its holder line there
     ] + arm_result_lines(stem)
     return '\n'.join(lines) + '\n'
 
@@ -1881,7 +1799,7 @@ def main():
         a = ap.parse_args()
     except SystemExit as e:
         sys.exit(2 if e.code else 0)
-    a.repo = os.path.abspath(a.repo)  # the launcher runs from any cwd, so its worktree paths must be absolute
+    a.repo = os.path.abspath(a.repo)
     if a.chief is None:
         ap.error('the following arguments are required: --chief')
 
@@ -1940,7 +1858,6 @@ def main():
                 die('series ledger %s already exists; pick a new series or remove it' % sp['ledger'])
     os.makedirs(a.bucket, exist_ok=True)
 
-    # Validate and reserve names for every worker before touching a worktree.
     for l in workers:
         check_lane_reads(l, a.handover_root)
         if l.get('kind') == 'proof':
@@ -1983,7 +1900,6 @@ def main():
         if os.path.exists(os.path.join(a.bucket, 'launch-%s.sh' % l['label'])):
             die('launch-%s.sh already exists in the bucket; refusing to overwrite a launcher' % l['label'])
         if a.no_worktree and not rm and not os.environ.get('GEN_BRIEFS_NO_WT_CHECK'):
-            # headed-arm-worker.sh refuses a resume_cwd that is not a git worktree; never create it here.
             top = subprocess.run(['git', '-C', l['wt'], 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
             if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(l['wt']):
                 mk = ('bash %s %s --no-install' % (shlex.quote(kit + '/scripts/_new-worktree.sh'), l['branch'])) if adapter else ('bash scripts/worktree.sh new %s --no-prune' % l['branch'])
@@ -2020,7 +1936,6 @@ def main():
                         l['wt'], l['branch'], head or '(no HEAD)', m.group(0) if m else 'none', l['label']))
                 l['resumed'] = (m.group(3), m.group(4))
             elif not wt_cmd:
-                # A reused branch can sit on an older base; the brief claims a.base, so verify it.
                 anc = subprocess.run(['git', '-C', l['wt'], 'merge-base', '--is-ancestor', a.base, 'HEAD'], capture_output=True)
                 if anc.returncode != 0:
                     die('worktree %s is not based on %s; no brief written for %s or the workers after it' % (l['wt'], a.base, l['label']))
@@ -2037,8 +1952,6 @@ def main():
             f.write(render_launcher(l, ctx, doc))
         os.chmod(launcher, 0o755)
         if a.manifest:
-            # the Telegram /launch-worker op runs a launcher only when
-            # its sha256 matches the one recorded here at write time.
             with open(launcher, 'rb') as f:
                 digest = hashlib.sha256(f.read()).hexdigest()
             with open(re.sub(r'\.json$', '', a.manifest) + '.launchers.sha256', 'a') as f:
@@ -2052,8 +1965,6 @@ def main():
         print('%s %s %s' % (l['label'], l['nonce'], doc))
     if a.manifest:
         for l in workers:
-            # a missing --lane is stored `unknown` and relay-batch refuses it; the
-            # launchers written above are native headed-arm-worker launches unless the worker says otherwise.
             arm = (' --arm ' + shlex.quote(l['ab_arm'])) if l.get('ab_arm') else ''
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s%s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native')), arm))
         for l in workers:

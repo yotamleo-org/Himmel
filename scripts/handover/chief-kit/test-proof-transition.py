@@ -26,7 +26,7 @@ class LoopbackFlow(unittest.TestCase):
         decisions.ChiefDecision.setUp(self)
         (self.b / 'owed.jsonl').unlink()
         self.requirements = 'DoD\n- control stays accepted\nProof\nRun the positive control.'
-        mirror = self.mirror / 'HIMMEL-9848.md'
+        mirror = self.mirror / 'ACME-9848.md'
         mirror.write_text('## Description\n\n' + self.requirements + '\n\n## Comments\n')
         self.write(stamp=self.module().requirements(mirror))
         self.run_record()
@@ -36,9 +36,9 @@ class LoopbackFlow(unittest.TestCase):
         self.status = 'To Do'
         self.posts = 0
         self.deny = False
-        self.lost = False  # the POST is applied, then the connection drops
-        self.drop = False  # the connection drops and the POST is not applied
-        self.after_post = None  # a concurrent edit that lands between the CLI's pre-read and its post-read
+        self.lost = False
+        self.drop = False
+        self.after_post = None
         self.TRANSITIONS = {'To Do': [('31', 'Done')], 'In Progress': [('11', 'To Do'), ('31', 'Done')], 'Done': []}
         self.requests = []
         owner = self
@@ -50,11 +50,11 @@ class LoopbackFlow(unittest.TestCase):
             def do_GET(self):
                 owner.requests.append(dict(method='GET', path=self.path))
                 if self.path == '/rest/api/3/project/HIMMEL/versions':
-                    body = [{'id': '1', 'name': 'v1', 'released': False, 'description': 'frozen: 2026-11-16\nfrozen-keys: HIMMEL-1'}]
-                elif self.path == '/rest/api/3/issue/HIMMEL-9848/transitions':
+                    body = [{'id': '1', 'name': 'v1', 'released': False, 'description': 'frozen: 2026-11-16\nfrozen-keys: ACME-1'}]
+                elif self.path == '/rest/api/3/issue/ACME-9848/transitions':
                     body = {'transitions': [{'id': i, 'name': n, 'to': {'name': n}} for i, n in owner.TRANSITIONS.get(owner.status, [])]}
-                elif self.path.startswith('/rest/api/3/issue/HIMMEL-9848?fields='):
-                    body = {'key': 'HIMMEL-9848', 'fields': {'description': {'type': 'doc', 'version': 1,
+                elif self.path.startswith('/rest/api/3/issue/ACME-9848?fields='):
+                    body = {'key': 'ACME-9848', 'fields': {'description': {'type': 'doc', 'version': 1,
                         'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': owner.requirements}]}]},
                         'status': {'name': owner.status, 'statusCategory': {'key': 'done' if owner.status == 'Done' else 'new'}}, 'labels': [], 'fixVersions': []}}
                 else:
@@ -65,7 +65,7 @@ class LoopbackFlow(unittest.TestCase):
                 data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 owner.requests.append(dict(method='POST', path=self.path, body=data))
                 target = {'31': 'Done', '11': 'To Do'}.get(data.get('transition', {}).get('id'))
-                if self.path != '/rest/api/3/issue/HIMMEL-9848/transitions' or target is None or target not in [n for _, n in owner.TRANSITIONS.get(owner.status, [])]:
+                if self.path != '/rest/api/3/issue/ACME-9848/transitions' or target is None or target not in [n for _, n in owner.TRANSITIONS.get(owner.status, [])]:
                     self.send_error(500, 'unexpected fixture POST'); return
                 owner.posts += 1
                 if not owner.deny and not owner.drop:
@@ -91,7 +91,7 @@ class LoopbackFlow(unittest.TestCase):
         env = {**os.environ, 'HOME': str(self.b), 'HIMMEL_CONFIG_DIR': str(self.b),
                'JIRA_BASE_URL': 'http://127.0.0.1:' + str(self.server.server_port), 'JIRA_ALLOW_HOST': '127.0.0.1:' + str(self.server.server_port), 'JIRA_EMAIL': 'fixture@example.invalid',
                'JIRA_API_TOKEN': 'fixture-only', 'JIRA_PROJECT_KEY': 'HIMMEL', 'HIMMEL_ADMISSIONS_LEDGER': str(self.b / 'admissions.jsonl')}
-        return subprocess.run(['node', str(HERE.parents[1] / 'jira/dist/index.js'), 'transition', 'HIMMEL-9848', status,
+        return subprocess.run(['node', str(HERE.parents[1] / 'jira/dist/index.js'), 'transition', 'ACME-9848', status,
             *([] if stamp else ['--no-version']),
             *(['--proof', 'o1', '--proof-bucket', str(self.b), '--proof-decision', str(self.decision)] if proof else [])],
             env=env, text=True, capture_output=True, timeout=15)
@@ -134,7 +134,7 @@ class TransitionFlow(LoopbackFlow):
         self.assertEqual((len(recs), recs[0]['actor'], recs[0]['actual_status']), (1, 'chief', 'Done'))
         self.assertFalse(any(r['op'] == 'close' for r in self.rows()))
         posts = self.posts
-        again = self.cli()  # a replay reads the real Done status: no POST, no new action, no close
+        again = self.cli()
         self.assertNotEqual(again.returncode, 0)
         self.assertIn('requirements-reconciliation ' + recs[0]['id'], again.stderr)
         self.assertEqual(self.posts, posts)
@@ -153,7 +153,7 @@ class TransitionFlow(LoopbackFlow):
         self.assertEqual(len(self.rows()), 1)
 
     def test_actual_cli_exit3_retains_done_and_owned_version_debt(self):
-        (self.b / 'admissions.jsonl').write_text(json.dumps(dict(ts='t', version='v1', key='HIMMEL-9848', kind='deferral', actor='fixture')) + '\n')
+        (self.b / 'admissions.jsonl').write_text(json.dumps(dict(ts='t', version='v1', key='ACME-9848', kind='deferral', actor='fixture')) + '\n')
         result = self.cli(stamp=True)
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(self.status, 'Done')
@@ -183,7 +183,7 @@ class KeepFlow(LoopbackFlow):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.posts, 0)
         self.assertEqual(len(self.closes()), 1)
-        self.assertEqual(len([r for r in self.rows() if r['op'] == 'add']), 2)  # the validation and the next step it wrote
+        self.assertEqual(len([r for r in self.rows() if r['op'] == 'add']), 2)
         again = self.keep()
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual((len(self.closes()), self.posts), (1, 0))
@@ -265,7 +265,7 @@ class RemainderPath(LoopbackFlow):
                'JIRA_BASE_URL': 'http://127.0.0.1:' + str(self.server.server_port), 'JIRA_ALLOW_HOST': '127.0.0.1:' + str(self.server.server_port), 'JIRA_EMAIL': 'fixture@example.invalid',
                'JIRA_API_TOKEN': 'fixture-only', 'JIRA_PROJECT_KEY': 'HIMMEL', 'HIMMEL_ADMISSIONS_LEDGER': str(self.b / 'admissions.jsonl'),
                **{k: v for k, v in env_extra.items() if k != 'HOME'}}
-        self.command = ['node', str(HERE.parents[1] / 'jira/dist/index.js'), 'transition', 'HIMMEL-9848', status, '--no-version',
+        self.command = ['node', str(HERE.parents[1] / 'jira/dist/index.js'), 'transition', 'ACME-9848', status, '--no-version',
                         '--proof', 'o1', '--proof-bucket', str(self.b), '--proof-decision', str(self.decision)]
         return subprocess.run(self.command, env=env, text=True, capture_output=True, timeout=30)
 
@@ -296,7 +296,6 @@ class RemainderPath(LoopbackFlow):
         self.assertIn('disk full', result.stderr)
         self.assertIn('Run it again: node ' + ' '.join(self.command[1:]), result.stderr)
         self.assertFalse(any(r['op'] == 'close' for r in self.rows()))
-        # clear the remainder and run the printed command again: the ticket is read as Done, no second POST, the validation settles once
         self.after_post = None
         self.merge(80, contract='yes')
         again = self.cli_with(env)

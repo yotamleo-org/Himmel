@@ -51,7 +51,6 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../../lib/handover-path.sh
@@ -90,9 +89,6 @@ fi
 
 session="$1"; shift
 
-# Same validation as scripts/lib/session-name.sh's current_session_name — the
-# inbox path is built from this value, so a traversal-shaped name is refused
-# here too, not just on the read side.
 case "$session" in
     ''|*/*|*..*|*[[:space:]]*)
         printf 'inbox-send: refusing session name %s (empty, or traversal/whitespace-unsafe)\n' "$session" >&2
@@ -136,9 +132,6 @@ fi
 
 [ -n "$text" ] || usage
 
-# the inbox and the doc mirror are line-oriented — a newline in
-# the text would land later lines as bare text the worker's drain and the doc's
-# Chief Rulings section ignore. Join non-blank lines into ONE bullet.
 case "$text" in
     *"
 "*)
@@ -155,13 +148,9 @@ esac
 
 root="$(handover_root_ensure)" || { printf 'inbox-send: cannot resolve handover root\n' >&2; exit 2; }
 
-# --doc is validated BEFORE the inbox append below: appending first and then
-# failing on a missing/unwritable --doc target would report failure after the
-# ruling was already delivered, and a naive retry would duplicate it.
 [ -z "$doc" ] || [ -f "$doc" ] || { printf 'inbox-send: --doc target not found: %s\n' "$doc" >&2; exit 2; }
 
 inbox_dir="$root/inbox"
-# A test on the station never writes a real inbox; any other guard failure sends.
 guard_rc=0
 bash "$HERE/../../lib/test-run-guard" check inbox-send "$inbox_dir/$session.md" ${doc:+"$doc"} || guard_rc=$?
 [ "$guard_rc" != 77 ] || exit 77
@@ -188,19 +177,8 @@ else
     bullet="- ${stamp} from=${author:-unknown} ${text}"
 fi
 
-# Record EVERY bullet, token or not, in a per-sender sent-record ledger
-# outside the vault, BEFORE any write that a reader could see. The claudex
-# inbox hook delivers only lines with a record here, and inbox-audit.sh names
-# any inbox line without one: anyone who can append the synced vault can copy
-# a token, but cannot write this uid-owned ledger. The ledger
-# keeps a digest of the token, never the token itself, and names the
-# recipient session, so a line copied into another inbox has no record there.
-# The file is kept 0600: the reader distrusts a ledger others can write.
 ledger_base="${HIMMEL_CONSOLE_RUNDIR:-}"
 if [ -z "$ledger_base" ]; then
-    # Same per-uid convention as chief.sh (scripts/handover/chief/
-    # chief.sh lines 18-19, 430-440): prefer a systemd-provided,
-    # already-owned XDG_RUNTIME_DIR, else the uid-qualified /tmp path.
     if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -O "$XDG_RUNTIME_DIR" ]; then
         ledger_base="$XDG_RUNTIME_DIR/himmel-chief"
     else
@@ -208,12 +186,7 @@ if [ -z "$ledger_base" ]; then
     fi
 fi
 ledger_dir="$ledger_base/${author:-unknown}"
-# Same lock-dir hardening shape as the --doc lock directory below:
-# mkdir -m at creation only sets the mode once, so a pre-existing or
-# symlinked directory is checked and re-chmod'd explicitly every time.
 # shellcheck disable=SC2174 # Only the final, per-sender directory is ours.
-# The base gets the reader's checks too: a ledger the reader distrusts would
-# record a send whose line is then dropped at delivery.
 if ! mkdir -m 700 -p "$ledger_dir" || [ -L "$ledger_base" ] || [ ! -O "$ledger_base" ] \
     || [ -L "$ledger_dir" ] || [ ! -O "$ledger_dir" ] || ! chmod 700 "$ledger_dir"; then
     printf 'inbox-send: NOT sent — cannot secure ledger directory %s\n' "$ledger_dir" >&2
@@ -239,21 +212,12 @@ if [ -L "$ledger_dir/inbox-sent.log" ] || ! { printf '%s %s %s %s %s\n' "$stamp"
 fi
 
 if [ -n "$doc" ]; then
-    # All mirror writers use the canonical doc path as the lock key. Keep
-    # lock artifacts outside the vault, in a private per-user temp directory.
-    # realpath -e is GNU-only (BSD/macOS realpath has no -e flag); check
-    # existence explicitly first, then canonicalize without it -- with
-    # existence already confirmed, GNU and BSD realpath agree on the result.
     if [ ! -e "$doc" ]; then
         printf 'inbox-send: --doc %s: No such file or directory\n' "$doc" >&2
         exit 2
     fi
     # prim-ok: canon_path resolves directories only; the doc is a file whose own symlink is followed, and the result is also the write target
     doc="$(realpath -- "$doc")" || exit 2
-    # the lock (directory, key, flock -x on fd 9) is worker-doc-lock.sh's,
-    # shared with append-results.sh, live-state.sh and the launcher's
-    # session_ids: rewrite. Unlike those, a ruling is never mirrored unlocked:
-    # no flock (rc 3) refuses, as before.
     # shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
     . "$HERE/worker-doc-lock.sh"
     lock_rc=0; doc_lock "$doc" inbox-send || lock_rc=$?
@@ -262,21 +226,12 @@ if [ -n "$doc" ]; then
         exit 2
     fi
     if grep -q '^## Chief Rulings' "$doc"; then
-        # Insert as the LAST line of the FIRST "## Chief Rulings" section:
-        # right before the next "## " heading, or at EOF if none follows.
-        # a mktemp name beside the doc, not a predictable
-        # $doc.tmp.$$; cp -p gives it the doc's mode (mktemp makes it 0600).
         tmp=""
         if ! tmp="$(mktemp "$doc.tmp.XXXXXX")" || ! cp -p "$doc" "$tmp"; then
             [ -n "$tmp" ] && rm -f "$tmp"
             printf 'inbox-send: failed to update %s\n' "$doc" >&2
             exit 2
         fi
-        # bullet is passed via ENVIRON, not -v: awk's -v assignment processes
-        # backslash escapes (\n, \t, \\...) in the value, which would mangle
-        # arbitrary ruling text containing a literal backslash. ENVIRON is
-        # populated straight from the process environment, so it round-trips
-        # the bullet verbatim.
         if ! bullet="$bullet" awk '
             BEGIN { in_section = 0; inserted = 0; bullet = ENVIRON["bullet"] }
             /^## Chief Rulings/ { if (!inserted) in_section = 1; print; next }

@@ -14,14 +14,14 @@
 #
 # Run: bash scripts/handover/chief-kit/test-chief-wait-b.sh
 set -u
-KP=HIMMEL
+KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -60,43 +60,32 @@ EOF
 export STUB
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
 export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2
-# A failure streak wakes only in (f4); elsewhere a failed sample is just "not a change".
 export CHIEF_WAIT_FAIL_WAKE=1000
-# a denials rise pages the operator. The suite owns the sender and
-# the record dir (never a real Telegram send, never ~/.himmel/state): the stub
-# appends each page text to $STUB/pages. CHIEF_WAIT_PAGE_TIMEOUT is kept short
-# so the hung-sender case (p6) finishes fast.
 cat > "$STUB/page.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >> "$STUB/pages"
 exit 0
 EOF
-chmod +x "$STUB/page.sh"  # the sender seam is exec'd directly, not run via bash
+chmod +x "$STUB/page.sh"
 export CHIEF_WAIT_PAGE_CMD="$STUB/page.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
-# No test reads the real transcripts: the budget seam answers "unreadable" (exit 2) until (hb).
 cat > "$STUB/budget-off.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 2
 EOF
 export CHIEF_WAIT_BUDGET="$STUB/budget-off.sh"
-# the underfilled orphan-pr check reads gh; a clean no-op keeps these cases off the real one
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/orphan-off.sh"
 export CHIEF_WAIT_ORPHAN="$STUB/orphan-off.sh"
-# Nor does any test run the real status sweep or read a real FOCUS state: both seams answer nothing.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/sweep-off.sh"
 export WAIT_SWEEP_CMD="$STUB/sweep-off.sh" WAIT_FOCUS_CMD="$STUB/sweep-off.sh"
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh"
 
-# tick_line <workers> <board> [hb] [prs] [or] [fails]: a tick line whose action fields are set.
 tick_line() {
     printf 'TICK 03:00 hb=%s legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
         "${3:-1m}" "$1" "${4:-#10}" "$2" "${5:-skip}" "${6:-none}" > "$STUB/tick.line"
 }
 reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
-# wait_hb <inbox>: block until the waiter has taken its baseline (heartbeat
-# carries a key), at most ~5 s.
 wait_hb() {
     n=0
     while [ "$n" -lt 50 ]; do
@@ -108,7 +97,6 @@ wait_hb() {
 SAMPLES_AFTER_CHANGE=4
 NO_SAMPLE_CUTOFF_TICKS=80
 STALL_CAP_TICKS=300
-# Not a $(...) helper: `wait` must run in the shell that started the waiter.
 wait_exit() {
     local want="${2:-$SAMPLES_AFTER_CHANGE}" base seen
     base=$(wc -c < "$STUB/ticks" 2>/dev/null) || base=0
@@ -124,7 +112,7 @@ wait_exit() {
     rc=running
 }
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() { # <inbox> <outfile> [tick args...]
+start() {
     local inbox="$1" out="$2"; shift 2
     bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
     WPID=$!
@@ -150,8 +138,6 @@ stop_waiter "$WPID"
 
 tracker_line() { sed "s/ denials=none/ tracker=$1 denials=none/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
 
-# --- (v) vmrun= wakes only on a class move TO DEAD / STUCK / DISAGREE; the
-# busy count moving, a move back to ok/off and an absent field never wake. ----
 vmrun_line() { sed "s#  *denials=none# vmrun=$1 denials=none#" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
 reset_stub
 vmrun_line ok:2/2,busy=0
@@ -217,8 +203,6 @@ for recovery in ok:2/2,busy=0 off FAILING; do
     stop_waiter "$WPID"
 done
 
-# --- (pk) parked= wakes when a worker joins the parked set; the growing age alone
-# never wakes; a tick line with no parked= field stays a valid sample. ---------
 parked_line() { sed "s#  *denials=none# parked=$1 denials=none#" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
 reset_stub
 parked_line N1:6m
@@ -241,7 +225,6 @@ wait_exit "$WPID"
 check "(pk2) a worker joining the parked set ends the wait" "0" "$rc"
 check "(pk2) the wake names parked" "WAKE tick changed=parked usage=PROCEED" "$(head -n1 "$WORK/pk2.out")"
 
-# the same workers parked in a different order is not a membership change
 reset_stub
 parked_line N1:6m,N2:7m
 I="$(new_inbox pk4)"
@@ -253,7 +236,6 @@ wait_exit "$WPID"
 check "(pk4) a reordered parked set does not wake" "running" "$rc"
 stop_waiter "$WPID"
 
-# a worker LEAVING the parked set (the field disappears) wakes too
 reset_stub
 parked_line N1:6m
 I="$(new_inbox pk3)"
@@ -265,13 +247,6 @@ wait_exit "$WPID"
 check "(pk3) a worker leaving the parked set ends the wait" "0" "$rc"
 check "(pk3) the wake names parked" "WAKE tick changed=parked usage=PROCEED" "$(head -n1 "$WORK/pk3.out")"
 
-# --- (m3748) a worker-set change made through --workers-from is a silent baseline --
-# with --workers-from the argv never changes, so the waiter folds the
-# manifest's worker list into its args hash each sample. A dispatch (manifest add)
-# that moves workers=/tails= is the chief's own act -- a silent baseline, the
-# same as a restart with new --workers -- while a real change on the same worker set
-# still wakes. RED control (chief-wait.sh before this change): the dispatch
-# below woke with changed=workers.
 reset_stub
 MX="$WORK/mx"; mkdir -p "$MX"
 printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$MX/HIMMEL-1-N1-a.md"
@@ -281,17 +256,12 @@ M="$WORK/m3748/console.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" > "$M"
 start "$I" "$WORK/m3748.out" --workers-from "$M"
 wait_hb "$I" || fail "(m3748) no baseline heartbeat"
-# The stub tick ignores the manifest, so its line moves first: a sample
-# between the two writes sees a changed key under the OLD worker set (pending,
-# not yet a wake), and the next one sees the new worker set and re-baselines.
 tick_line "N1:FRESH,N2:FRESH" "ok"
 printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"},{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"}]}\n' "$MX" "$MX" > "$M"
 sleep 2
 wait_exit "$WPID"
 check "(m3748) a dispatch through the manifest does not wake the console" "running" "$rc"
 check "(m3748) and prints nothing" "" "$(cat "$WORK/m3748.out")"
-# A remove + re-add reorders the manifest, and tick prints workers in manifest
-# order: the same set in a new order is the chief's own act too.
 tick_line "N2:FRESH,N1:FRESH" "ok"
 printf '{"schema":1,"workers":[{"doc":"%s/HIMMEL-2-N2-b.md","label":"N2"},{"doc":"%s/HIMMEL-1-N1-a.md","label":"N1"}]}\n' "$MX" "$MX" > "$M"
 sleep 2
@@ -304,8 +274,6 @@ check "(m3748) a real change on the new worker set still wakes (rc 0)" "0" "$rc"
 check "(m3748) naming workers" "WAKE tick changed=workers usage=PROCEED" "$(head -n1 "$WORK/m3748.out")"
 stop_waiter "$WPID"
 
-# --- (m1a) the same manifest dispatch with a `workers` array reads like the old `legs` one;
-# with HIMMEL_LEGACY_NAMES=0 an old `legs` manifest yields no worker list, so the dispatch wakes.
 reset_stub
 I="$(new_inbox m1aw)"
 M="$WORK/m1aw/console.fleet.json"
@@ -335,7 +303,6 @@ wait_exit "$WPID"
 check "(m1a) with HIMMEL_LEGACY_NAMES=0 an old legs manifest is not read, so the dispatch wakes (rc 0)" "0" "$rc"
 stop_waiter "$WPID"
 
-# --- (l4568) a READY tail turning READY!stale (30 min, no GO file) is a wake
 reset_stub
 sed 's/ tails=N1:LIVE/ tails=N1:READY/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 I="$(new_inbox l4568)"
@@ -346,8 +313,6 @@ wait_exit "$WPID"
 check "(l4568) a READY going stale wakes the console (rc 0)" "0" "$rc"
 check "(l4568) the wake names tails" "WAKE tick changed=tails usage=PROCEED" "$(head -n1 "$WORK/l4568.out")"
 
-# --- acts= moving (a new READY, a second BLOCKED) wakes, though tails= did not move
-# RED control (pre-fix chief-wait.sh): acts= is not in the key, so the waiter stays asleep.
 reset_stub
 sed 's/ tails=N1:LIVE/ tails=N1:LIVE acts=N1:READY#1/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 I="$(new_inbox a6292)"
@@ -359,13 +324,9 @@ check "(a6292) a new actionable bullet wakes the console (rc 0)" "0" "$rc"
 check "(a6292) the wake names acts" "WAKE tick changed=acts usage=PROCEED" "$(head -n1 "$WORK/a6292.out")"
 check "(a6292) and the tick line names the worker and marker" "1" "$(grep -c 'acts=N1:BLOCKED#2' "$WORK/a6292.out")"
 
-# --- (u4959) a sustained capacity=UNDERFILLED wakes, once per streak
-# tick.sh already folds TICK_UNDERFILL_MIN into capacity=; the waiter wakes on the
-# first UNDERFILLED sample, prints the dispatchable list (stubbed here), and a
-# re-arm during the same streak stays quiet until capacity returns to ok.
 cat > "$STUB/dispatch.sh" <<'EOF2'
 #!/usr/bin/env bash
-printf 'LOCAL HIMMEL-9001 stub-ticket\n'
+printf 'LOCAL ACME-9001 stub-ticket\n'
 EOF2
 export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"
 under_line() { sed "s/ capacity=[^ ]*/ capacity=$1/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
@@ -393,7 +354,6 @@ under_line "unknown"
 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/u4959e.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(u4959) capacity=unknown (failed census) never wakes" "" "$(cat "$WORK/u4959e.out")"
 
-# the manifest reaches the dispatch command, so live workers' files join the collision check
 printf '#!/usr/bin/env bash\nprintf "ARGS %%s\\n" "$*"\n' > "$STUB/dispatch.sh"
 reset_stub
 I="$(new_inbox u4959m)"
@@ -411,12 +371,11 @@ under_line "UNDERFILLED:7"
 wait_exit "$WPID"
 check "(u4959) the dispatch command receives the console doc for the priority line" "ARGS --priority-pool-only --dispositions --top 7 --doc $WORK/u4959-chief.md --workers-from $WORK/u4959-fleet.json" "$(grep '^ARGS' "$WORK/u4959n.out")"
 
-# --- (6478) an empty priority pool falls through to the version backlog: a second pass without --priority-pool-only
 cat > "$STUB/dispatch.sh" <<'EOF2'
 #!/usr/bin/env bash
 case " $* " in
     *" --priority-pool-only "*) printf '# pool=0/7,LOW\nPOOL-EMPTY\n' ;;
-    *) printf 'LOCAL\tHIMMEL-9002\tbacklog-ticket args=%s\n' "$*" ;;
+    *) printf 'LOCAL\tACME-9002\tbacklog-ticket args=%s\n' "$*" ;;
 esac
 EOF2
 reset_stub
@@ -430,14 +389,8 @@ check "(6478) an empty priority pool prints the version backlog from a second pa
 check "(6478) the second pass keeps --top and --workers-from but drops --priority-pool-only" "args=--top 7 --workers-from $WORK/u4959-fleet.json" "$(grep -o 'args=.*' "$WORK/u6478.out")"
 printf '#!/usr/bin/env bash\nprintf "ARGS %%s\\n" "$*"\n' > "$STUB/dispatch.sh"
 
-# --- (u5542) unowned-prs=: the first sight of an open PR with no live
-# owner wakes the waiter once, a PR that joins the set wakes it, the same set wakes
-# again only after CHIEF_WAIT_UNOWNED_REWAKE_MIN, and the marker clears once the
-# field has read none twice. The field is not in the action key, so its growing
-# age never wakes by itself. RED control (chief-wait.sh before this change): none
-# of these woke ("running"). ------------------------------------------------------
 unowned_line() { sed -e "s/ unowned-prs=[^ ]*//" -e "s/ bank=/ unowned-prs=$1 bank=/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
-export HOUSEKEEPING_DIGEST_SECS=0  # 8934: these rows prove the marker logic on the unbatched path; the digest rows are in test-chief-wait.sh and test-chief-wait-pool.sh
+export HOUSEKEEPING_DIGEST_SECS=0
 reset_stub
 unowned_line "#2575:120m"
 I="$(new_inbox y)"
@@ -446,7 +399,7 @@ wait_exit "$WPID"
 check "(u5542) a PR with no live owner wakes on first sight" "0" "$rc"
 check "(u5542) the wake names the PR and its age" "WAKE unowned-prs #2575:120m" "$(head -n1 "$WORK/y.out")"
 
-HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/y2.out" --workers "N1.md"  # 8197: with the digest on, a same-set re-wake joins the digest (test-chief-wait-pool.sh)
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/y2.out" --workers "N1.md"
 wait_hb "$I" || fail "(u5542-2) no baseline heartbeat"
 unowned_line "#2575:121m"
 wait_exit "$WPID"
@@ -504,9 +457,6 @@ check "(u5542-5) a tick line with no unowned-prs= field is still a valid sample"
 stop_waiter "$WPID"
 unset HOUSEKEEPING_DIGEST_SECS
 
-# --- (7811) procs=...,unwatched=: a live worker the manifest does not list wakes the
-# waiter once on first sight, again when another joins, and again only after
-# CHIEF_WAIT_UNWATCHED_REWAKE_MIN. RED control (chief-wait.sh before this change): none woke.
 unwatched_line() { sed -e "s/ procs=[^ ]*/ procs=$1/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
 reset_stub
 unwatched_line "1,unwatched=N302+N303"
@@ -541,7 +491,6 @@ while [ "$n" -lt 50 ] && [ -e "$I.wait.unwatched" ]; do sleep 0.1; n=$((n + 1));
 check "(7811-5) a tick line that drops unwatched= clears the marker" "" "$([ -e "$I.wait.unwatched" ] && echo present)"
 stop_waiter "$WPID"
 
-# a failed census (procs=unknown) carries no unwatched= and must not clear the marker
 unwatched_line "1,unwatched=N302+N303"
 I="$(new_inbox w7811g)"
 start "$I" "$WORK/w7811g.out" --workers "N1.md"
@@ -563,11 +512,6 @@ wait_exit "$WPID"
 check "(7811-3) a tick line with no unwatched= is no wake" "running" "$rc"
 stop_waiter "$WPID"
 
-# --- (ts): a tracker that STAYS stale re-wakes once per streak ---
-# tracker= class changes wake once (w); after the first STALE the class never moves
-# again, so a chief that did not act stayed unwoken for hours. The marker
-# <inbox>.wait.trackerstale holds the epoch the streak was first seen; it wakes once
-# past CHIEF_WAIT_TRACKER_STALE_MIN (default 30) and clears when tracker leaves STALE.
 reset_stub; tracker_line STALE:3h
 I="$(new_inbox ts1)"
 printf '%s\n' "$(( $(date +%s) - 2400 ))" > "$I.wait.trackerstale"
@@ -594,9 +538,6 @@ CHIEF_WAIT_TRACKER_STALE_MIN=08 start "$I" "$WORK/ts5.out" --workers "N1.md"
 wait_exit "$WPID"
 check "(ts5) a leading-zero threshold (08) is decimal, not an octal error" "WAKE tracker-stale tracker=STALE:3h" "$(head -n1 "$WORK/ts5.out")"
 
-# --- (bs): a board that STAYS stale re-wakes once per streak, like (ts) ---
-# <inbox>.wait.boardstale holds the epoch the streak was first seen; it wakes once
-# past CHIEF_WAIT_BOARD_STALE_MIN (default 10) and clears when board leaves STALE.
 reset_stub; tick_line "N1:FRESH" "STALE:2h"
 I="$(new_inbox bs1)"
 printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"
@@ -616,11 +557,6 @@ reset_stub
 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(bs4) board back to ok clears the streak marker" "absent" "$([ -e "$I.wait.boardstale" ] && echo present || echo absent)"
 
-# --- (pc): the waiter closes a wrapped predecessor chief -------
-# The chief doc's first line names its predecessor (`successor to <doc>.md`). The
-# waiter runs close-wrapped-worker.sh --chief on it once, logs a Results bullet; exit
-# 6/7 retry on the next sample; an unfinished predecessor (3 lock held, 4 not WRAPPED)
-# is left alone; any other refusal wakes the chief once (WAKE predecessor-open).
 cat > "$STUB/close.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/close.calls"
@@ -630,7 +566,7 @@ rc="$(sed -n "${n}p" "$STUB/close.rcs" 2>/dev/null)"; [ -n "$rc" ] || rc="$(tail
 exit "${rc:-0}"
 EOF
 export CHIEF_WAIT_CLOSE="$STUB/close.sh"
-pc_console() { # <dir name>: fixture console doc naming predecessor AS.md; prints the console doc path
+pc_console() {
     mkdir -p "$WORK/$1"
     printf '# AT — CHIEF — successor to AS.md (fill signal 45 %%)\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/$1/AT.md"
     printf '# AS\n\n## Results (newest at the bottom)\n\n- 09:00 WRAPPED\n' > "$WORK/$1/AS.md"
@@ -729,10 +665,10 @@ reset_stub; rm -f "$STUB"/rc.*
 CD="$(pc_console cs1 0)"; I="$(new_inbox cs1)"
 sw_doc cs1 AS '# AS — CHIEF — successor to AR.md (fill signal 45 %)' WRAPPED
 sw_doc cs1 AR '# AR — CHIEF — successor to AQ.md (fill signal 45 %)' WRAPPED
-sw_doc cs1 W1 '# HIMMEL-1 — a worker not in the manifest — worker W1' WRAPPED
-sw_doc cs1 H1 '# HIMMEL-2 — a wrapped worker whose lock is held — worker H1' WRAPPED
-sw_doc cs1 L1 '# HIMMEL-3 — a working worker — worker L1' LIVE
-sw_doc cs1 Y1 '# HIMMEL-4 — a worker that wrapped a moment ago — worker Y1' WRAPPED now
+sw_doc cs1 W1 '# ACME-1 — a worker not in the manifest — worker W1' WRAPPED
+sw_doc cs1 H1 '# ACME-2 — a wrapped worker whose lock is held — worker H1' WRAPPED
+sw_doc cs1 L1 '# ACME-3 — a working worker — worker L1' LIVE
+sw_doc cs1 Y1 '# ACME-4 — a worker that wrapped a moment ago — worker Y1' WRAPPED now
 echo 3 > "$STUB/rc.H1"
 rm -rf "$SWPROC"; sw_session 101 AT; sw_session 102 AR; sw_session 103 W1-r2; sw_session 104 H1; sw_session 105 L1; sw_session 106 Y1
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
@@ -749,7 +685,7 @@ check "(cs1) each close logs one Results bullet (AS, AR, W1), the held doc none"
 check "(cs1) a sweep close is not a wake (still waiting, rc 124)" "124" "$rc"
 reset_stub; rm -f "$STUB"/rc.*
 mkdir -p "$WORK/cs2"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs2/AT.md"
-sw_doc cs2 W1 '# HIMMEL-1 — worker W1' WRAPPED
+sw_doc cs2 W1 '# ACME-1 — worker W1' WRAPPED
 : > "$STUB/close.calls"; echo 5 > "$STUB/rc.W1"
 echo "close-wrapped-worker: refusing - 2 live session(s) matched worker names [W1] (need exactly 1)" > "$STUB/close.msg"
 rm -rf "$SWPROC"; sw_session 201 AT; sw_session 202 W1
@@ -766,9 +702,9 @@ rm -f "$STUB/close.msg"
 check "(cs2) it wakes once: the re-arm is quiet and asks it no more" "|1" "$(cat "$WORK/cs2b.out")|$(wc -l < "$STUB/close.calls" | tr -d ' ')"
 reset_stub; rm -f "$STUB"/rc.*
 mkdir -p "$WORK/cs3"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs3/AT.md"
-sw_doc cs3 H1 '# HIMMEL-2 — worker H1' WRAPPED
-sw_doc cs3 H2 '# HIMMEL-3 — worker H2' WRAPPED
-sw_doc cs3 W1 '# HIMMEL-1 — worker W1' WRAPPED
+sw_doc cs3 H1 '# ACME-2 — worker H1' WRAPPED
+sw_doc cs3 H2 '# ACME-3 — worker H2' WRAPPED
+sw_doc cs3 W1 '# ACME-1 — worker W1' WRAPPED
 : > "$STUB/close.calls"; echo 3 > "$STUB/rc.H1"; echo 6 > "$STUB/rc.H2"
 rm -rf "$SWPROC"; sw_session 301 H1; sw_session 302 H2; sw_session 303 W1
 I="$(new_inbox cs3)"
@@ -778,8 +714,8 @@ check "(cs3) refusals ahead in the census never starve a later candidate past CH
 check "(cs3) and the refused ones are still retried, more than once each" "yes|yes" "$([ "$(grep -cxF -- "$WORK/cs3/H1.md" "$STUB/close.calls")" -ge 2 ] && echo yes)|$([ "$(grep -cxF -- "$WORK/cs3/H2.md" "$STUB/close.calls")" -ge 2 ] && echo yes)"
 reset_stub; rm -f "$STUB"/rc.* "$STUB"/sleep.*
 mkdir -p "$WORK/cs4"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs4/AT.md"
-sw_doc cs4 G1 '# HIMMEL-1 — worker G1' WRAPPED
-sw_doc cs4 G2 '# HIMMEL-2 — worker G2' WRAPPED
+sw_doc cs4 G1 '# ACME-1 — worker G1' WRAPPED
+sw_doc cs4 G2 '# ACME-2 — worker G2' WRAPPED
 : > "$STUB/close.calls"; : > "$STUB/sleep.G1"; : > "$STUB/sleep.G2"
 rm -rf "$SWPROC"; sw_session 401 G1; sw_session 402 G2
 I="$(new_inbox cs4)"
@@ -793,7 +729,7 @@ check "(cs4) a hung close the rotation skips for a sample keeps its streak: two 
 reset_stub; rm -f "$STUB"/rc.*
 mkdir -p "$WORK/cs5"
 sw_doc cs5 AT '# AT — CHIEF — successor to none — first console of the chain' WRAPPED
-sw_doc cs5 W1 '# HIMMEL-1 — worker W1' WRAPPED
+sw_doc cs5 W1 '# ACME-1 — worker W1' WRAPPED
 : > "$STUB/close.calls"
 rm -rf "$SWPROC"; sw_session 501 AT; sw_session 502 W1
 I="$(new_inbox cs5)"
@@ -813,8 +749,8 @@ printf '%s %s\n' "$(wc -c < "$STUB/ticks" 2>/dev/null || echo 0)" "$d" >> "$STUB
 exit 3
 EOF
 mkdir -p "$WORK/cs6"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs6/AT.md"
-sw_doc cs6 H1 '# HIMMEL-1 — worker H1' WRAPPED
-sw_doc cs6 H2 '# HIMMEL-2 — worker H2' WRAPPED
+sw_doc cs6 H1 '# ACME-1 — worker H1' WRAPPED
+sw_doc cs6 H2 '# ACME-2 — worker H2' WRAPPED
 : > "$STUB/close.calls"
 rm -rf "$SWPROC"; sw_session 601 H1; sw_session 602 H2
 I="$(new_inbox cs6)"
@@ -830,8 +766,8 @@ sleep 3
 exit 3
 EOF
 mkdir -p "$WORK/cs7"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs7/AT.md"
-sw_doc cs7 H1 '# HIMMEL-1 — worker H1' WRAPPED
-sw_doc cs7 H2 '# HIMMEL-2 — worker H2' WRAPPED
+sw_doc cs7 H1 '# ACME-1 — worker H1' WRAPPED
+sw_doc cs7 H2 '# ACME-2 — worker H2' WRAPPED
 : > "$STUB/hb.ages"
 rm -rf "$SWPROC"; sw_session 701 H1; sw_session 702 H2
 I="$(new_inbox cs7)"
@@ -841,7 +777,7 @@ check "(cs7) the heartbeat is fresh before every close, also after a slow one in
 reset_stub; rm -f "$STUB"/rc.*
 printf '#!/usr/bin/env bash\necho "CLOSED-ALREADY: W1 has no live session under [W1]; nothing to signal"\n' > "$STUB/close-gone.sh"
 mkdir -p "$WORK/cs8"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs8/AT.md"
-sw_doc cs8 W1 '# HIMMEL-1 — worker W1' WRAPPED
+sw_doc cs8 W1 '# ACME-1 — worker W1' WRAPPED
 rm -rf "$SWPROC"; sw_session 801 W1
 I="$(new_inbox cs8)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-gone.sh" \

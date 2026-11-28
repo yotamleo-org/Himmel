@@ -24,11 +24,9 @@ check()   { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]";
 contains() { printf '%s' "$2" | grep -qF -e "$3" && echo "ok - $1" || { echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); }; }
 lacks()    { printf '%s' "$2" | grep -qF -e "$3" && { echo "FAIL - $1: output unexpectedly contains [$3]"; fails=$((fails+1)); } || echo "ok - $1"; }
 
-# row <requestId> <cache_read> [extra-json-fields] - one assistant API-call row.
 row() {
     printf '{"type":"assistant","requestId":"%s"%s,"message":{"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":%s,"output_tokens":5}}}\n' "$1" "${3:-}" "$2"
 }
-# mk <file> <turns> <cache_read-per-turn> - a transcript of N distinct requests.
 mk() {
     local f="$1" n="$2" cr="$3" i=1
     : > "$f"
@@ -37,13 +35,11 @@ mk() {
 
 run() { rc=0; out="$(CONTEXT_FILL_TRANSCRIPT="$1" bash "$SCRIPT" 2>"$tmp/err")" || rc=$?; err="$(cat "$tmp/err")"; }
 
-# --- 1. under budget -----------------------------------------------------------
 mk "$tmp/under.jsonl" 10 1000000
 run "$tmp/under.jsonl"
 check    "1: under budget rc 0" "$rc" 0
 check    "1: one line, OK" "$out" "budget turns=10 cache_read=10.0M verdict=OK"
 
-# --- 2. turns at the model-derived budget --------------------------------------
 mk "$tmp/turns.jsonl" 400 1000
 run "$tmp/turns.jsonl"
 check    "2: 400 turns rc 3" "$rc" 3
@@ -68,7 +64,6 @@ check    "2: the retired name CONSOLE_TURN_BUDGET is ignored (rc 0)" "$rc" 0 # o
 rc=0; out="$(CONTEXT_FILL_TRANSCRIPT="$tmp/turns.jsonl" CHIEF_TURN_BUDGET=500 CONSOLE_TURN_BUDGET=100 bash "$SCRIPT" 2>&1)" || rc=$? # old-term-ok
 check    "2: CHIEF_TURN_BUDGET raises the threshold beside the retired name (rc 0)" "$rc" 0
 
-# --- 3. cache-read at the budget -----------------------------------------------
 mk "$tmp/cr.jsonl" 120 1000000
 run "$tmp/cr.jsonl"
 check    "3: 120.0M cache-read rc 3" "$rc" 3
@@ -99,7 +94,6 @@ check    "3: 000 is zero, falls back to the default (rc 0 at 29M)" "$rc" 0
 rc=0; out="$(CONTEXT_FILL_TRANSCRIPT="$tmp/cr.jsonl" CHIEF_CACHE_READ_BUDGET_M=000 bash "$SCRIPT" 2>&1)" || rc=$?
 check    "3: 000 falls back to the default, not disabled (rc 3 at 120M)" "$rc" 3
 
-# --- 4. duplicate requestIds ---------------------------------------------------
 { row a 1000000; row a 1000000; row b 2000000; row b 2000000; row a 1000000; } > "$tmp/dup.jsonl"
 run "$tmp/dup.jsonl"
 check    "4: duplicates counted once" "$out" "budget turns=2 cache_read=3.0M verdict=OK"
@@ -108,7 +102,6 @@ printf '%s\n' '{"type":"assistant","message":{"id":"m1","usage":{"cache_read_inp
 run "$tmp/mid.jsonl"
 check    "4: message.id dedupes when requestId is absent" "$out" "budget turns=1 cache_read=0.5M verdict=OK"
 
-# --- 5. unreadable -------------------------------------------------------------
 run "$tmp/nope.jsonl"
 check    "5: missing transcript rc 2" "$rc" 2
 lacks    "5: missing never says OK" "$out$err" "verdict=OK"
@@ -132,7 +125,6 @@ if [ ! -r "$tmp/big.jsonl" ]; then
 fi
 chmod 600 "$tmp/big.jsonl"
 
-# --- 6. session resolution -----------------------------------------------------
 cfg="$tmp/cfg"; mkdir -p "$cfg/projects/-slug"
 mk "$cfg/projects/-slug/sid-1.jsonl" 7 1000000
 rc=0; out="$(env -u CONTEXT_FILL_TRANSCRIPT CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID=sid-1 bash "$SCRIPT" 2>&1)" || rc=$?
@@ -173,29 +165,19 @@ printf '%s\n' '{"type":"assistant","requestId":"k1","message":{"usage":{"cache_r
 run "$tmp/keep.jsonl"
 check    "4: a later streamed row without cache_read keeps the earlier count" "$out" "budget turns=1 cache_read=1.0M verdict=OK"
 
-# --- 7. sidechains and non-assistant rows --------------------------------------
 { row s1 1000000; row s2 1000000 ',"isSidechain":true'; printf '{"type":"user","requestId":"u1"}\n'; } > "$tmp/side.jsonl"
 run "$tmp/side.jsonl"
 check    "7: sidechain and user rows are not turns" "$out" "budget turns=1 cache_read=1.0M verdict=OK"
 
-# --- 8. bash 3.2 parse safety --------------------------------------------------
-# Apple bash 3.2 scans a $( ... <<'NODE' ... NODE ) body for quote balance, so an
-# odd count of apostrophes in the node body is a syntax error there (rc 2 in every
-# case on the macOS cadence, run 40145990367).
 apos="$(awk '/<<.NODE.$/ {b=1; next} /^NODE$/ {b=0} b {n += gsub(/\047/, "&")} END {print n + 0}' "$SCRIPT")"
 check    "8: the node heredoc body has an even number of apostrophes" "$((apos % 2))" 0
 
-# --- 9. the context-fill rule --------------------------------------------------
-# fx-chief-trimmed.jsonl is the FX chief's own transcript (800d2790, 2026-10-25) cut
-# to its customTitle row and its last 50 usage rows: 50 turns, about 30M cache-read,
-# the session that ran to 59 % fill with no handover wake. The fill comes from the
-# HUD snapshot context-fill.sh --percent reads, keyed by sha256 of the transcript path.
 fx_src="$HERE/fixtures/fx-chief-trimmed.jsonl"
 fxd="$tmp/fx"; mkdir -p "$fxd/cfg/plugins/claude-hud/context-cache"
 cp "$fx_src" "$fxd/fx.jsonl"
 fxt="$(cd "$fxd" && pwd)/fx.jsonl"
 fx_key="$(printf '%s' "$fxt" | sha256sum | cut -d' ' -f1)"
-fx_fill() { # <pct> [age seconds] - a HUD snapshot for fx.jsonl at that fill
+fx_fill() {
     printf '{"used_percentage":%s,"remaining_percentage":%s,"context_window_size":1000000,"saved_at":%s000}' \
         "$1" "$((100 - $1))" "$(( $(date +%s) - ${2:-0} ))" > "$fxd/cfg/plugins/claude-hud/context-cache/$fx_key.json"
 }

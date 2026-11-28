@@ -171,7 +171,6 @@ def terminate(data, inbox, hard=False):
         while child_alive(data, inbox) and time.monotonic() < end:
             time.sleep(.05)
         if child_alive(data, inbox):
-            # Signal only the recorded leader of its own process group.
             try:
                 if os.getpgid(pid) == pid:
                     os.killpg(pid, signal.SIGKILL)
@@ -365,7 +364,6 @@ class Supervisor:
         self.printed = self.seq
 
     def signal_stop(self, signum, frame):
-        # Catchable standalone signals also leave an owned, bounded child.
         if self.adopted:
             terminate(self.data, self.inbox)
         raise SystemExit(0)
@@ -416,7 +414,6 @@ class Supervisor:
         carried = not self.adopted and self.honoured(self.data.get('child'))
         if not self.adopted:
             self.data.update(child=0, child_start='')
-        # close_fds prevents child/watchdog inheritance of the supervisor flock.
         self.dog = subprocess.Popen([sys.executable, '-I', str(Path(__file__)), '--watchdog',
                                      self.inbox, str(os.getpid()), identity(os.getpid())],
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -431,7 +428,6 @@ class Supervisor:
             stop.unlink()
         live_part = self.data.get('part') if self.adopted else None
         known = {r[5] for r in rows if r[0] == 'W'}
-        # Recover rename-before-log crashes as well as completed child parts.
         orphan_blocks = [p for p in self.path('stream').parent.glob(Path(self.base).name + 'wake-*')
                          if p.name.rsplit('-', 1)[-1].isdecimal() and int(p.name.rsplit('-', 1)[-1]) > self.seq]
         for part in sorted(orphan_blocks, key=lambda p: int(p.name.rsplit('-', 1)[-1])) + sorted(self.path('stream').parent.glob(Path(self.base).name + 'part-*')):
@@ -469,8 +465,6 @@ class Supervisor:
             self.emit(f'REPLAY seqs={replay[0][1]}-{replay[-1][1]} n={len(replay)} index={index}')
             self.printed = max(self.printed, int(replay[-1][1]))
             self.append('R', replay[0][1] + '-' + replay[-1][1], int(time.time()), self.arm)
-        # The current arm and its predecessor keep their advertised indexes.
-        # A new arm supersedes older indexes; retained W rows remain replayable.
         indexes = sorted(self.path('stream').parent.glob(Path(self.base).name + 'replay-*'),
                          key=lambda p: int(p.name.rsplit('-', 1)[-1]))
         for obsolete in indexes[:-2]:
@@ -591,7 +585,6 @@ class Supervisor:
                     continue
                 attempts = min(retry.get('attempts', 0) + 1, 7)
                 retry.update(attempts=attempts, next=time.time() + min(1800, 30 * 2 ** (attempts - 1)))
-                # Persist the bound before invoking a helper, including crash/restart.
                 atomic(retry_path, json.dumps(retry))
                 ack = json.loads(request.read_text())
                 seq, receipt_id = str(ack['seq']), ack['receipt']
@@ -637,8 +630,6 @@ class Supervisor:
                 diagnostic.unlink(missing_ok=True)
                 self.ack_faults.discard(str(request))
             except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
-                # Preserve corrupt bytes for reconciliation; even a diagnostic
-                # write failure is local to this ack, never the whole arm.
                 if str(request) not in self.ack_faults:
                     self.ack_faults.add(str(request))
                     try:
@@ -730,8 +721,6 @@ def main():
                 supervisor.reason = 'supervisor-repeat'
             supervisor.finish(child_alive(supervisor.data, supervisor.inbox))
         except Exception as report_error:
-            # Without persisted fault state a retry cannot be bounded safely.
-            # Existing watchdog ownership checks remain responsible for the child.
             supervisor.emit('WAKE waiter-error kind=supervisor state-unwritable=' + type(report_error).__name__)
             supervisor.emit(f'STOPPED since={supervisor.printed} reason=supervisor-state-unwritable reconcile={supervisor.base}')
         return 1

@@ -13,7 +13,6 @@ set -uo pipefail
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Fail closed: a missing or broken fixture must fail the suite, never run it with zero rows.
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -27,10 +26,6 @@ printf 'pid=%s\nidentity=%s\nlabel=run-shell-tests\nstarted=%s\ndetail=worker=Hi
 export HIMMEL_SUITE_SEMAPHORE_DIR="$hs_dir" HIMMEL_SUITE_SLOT_CAP=1200
 contains 'the canary held slot is one the tick reports' "$(bash "$SUT" 2>/dev/null)" ' slotage=Himmel:all:176suites:60m'
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-sem"
-# --- fails=<n>/<workers>[@<top-class>*<k>][!<recur>] -----------------
-# This shift = worker-failures rows with ts >= the chief lock's `started`. The stub
-# queue-lock prints an owner.json for a *chief-fails* doc (started 03:00Z) and
-# `free` for any other doc, so a chief lock with no start reads fails=?.
 d4670="$W/handover/HIMMEL-4670-chief-fails.md"
 d4670_free="$W/handover/HIMMEL-4670-chief-nolock.md"
 printf '%s\n' '# chief' > "$d4670"
@@ -91,8 +86,6 @@ printf '#!/bin/sh\necho DISAGREE:2/2,online=1\n' > "$W/vmrun-probe-partial.sh"
 vmrun_partial="$(HIMMEL_VMRUN_PROBE="$W/vmrun-probe-partial.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'a probe that reports fewer runners online than registered units reads vmrun=DISAGREE:2/2,online=1' "$vmrun_partial" ' vmrun=DISAGREE:2/2,online=1'
 mkdir -p "$W/vd-mirror"
-# --- ciguard= (ci-guardrail.sh -> compact field + one ACTION per ALERT line).
-# The stub prints $STUB_CIG_OUT on its first call and $STUB_CIG_OUT2 on later ones.
 cat > "$W/ciguard-probe.sh" <<'STUB'
 #!/usr/bin/env bash
 printf 'x\n' >> "${STUB_CIG_CALLS:-/dev/null}"
@@ -134,8 +127,6 @@ cig_verbose="$(cig_tick "$cig_alert" --verbose)"
 contains 'verbose output names the ci guardrail reading' "$cig_verbose" 'ci guardrail: OVER:runs-h'
 contains 'verbose output keeps the new ALERT line' "$cig_verbose" 'ALERT runs-h=160>150 (14:00)'
 
-# --- the guardrail reads through a cache a detached refresh fills.
-# A refresh still running would write into the next row's fixture, so each row waits it out.
 bud_fresh() { [ ! -e "$W/bud/tick-ciguard-last.lock" ] || flock "$W/bud/tick-ciguard-last.lock" true; rm -rf "$W/bud"; mkdir -p "$W/bud"; : > "$cig_calls"; }
 bud_tick() { TICK_STATE_DIR="$W/bud" TICK_CIGUARD_PROBE="$W/ciguard-probe.sh" STUB_CIG_CALLS="$cig_calls" bash "$SUT" 2>/dev/null; }
 if [ -n "$_TIMEOUT_BIN" ]; then
@@ -190,7 +181,6 @@ contains 'a corrupt cache reads ciguard=unknown' "$bud_bad" ' ciguard=unknown'
 contains 'the next tick delivers the queued ALERT' "$bud_bad" 'ACTION ci-guardrail runs-h=160>150 (14:00): '
 not_contains 'a corrupt cache carries no age' "$bud_bad" 'ciguard-age='
 
-# --- a tick past its deadline shortens the probes left, so it still answers.
 printf '#!/bin/sh\nsleep 30\n' > "$W/hung-probe.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     t0="$(date +%s)"
@@ -223,10 +213,9 @@ vd_space="$(NEXT_DISPATCH_MIRROR="$W/vd-mirror" TICK_VERSIONLESS_DONE_PROBE="$W/
 contains 'the ACTION line escapes a script path with a space' "$vd_space" 'vd\ dir/versionless-done.sh --backfill'
 case "$vd_zero$vd_bad" in *'ACTION versionless-done'*) fail "a zero or unknown count prints no ACTION line (out='$vd_zero$vd_bad')" ;; *) pass 'a zero or unknown count prints no ACTION line' ;; esac
 case "$(printf '%s\n' "$vd_three" | grep -c '^TICK ')" in 1) pass 'the ACTION line adds no second TICK line' ;; *) fail 'the ACTION line adds no second TICK line' ;; esac
-# --- vmismatch=<n|?>: RESET rows of version-status-audit.sh on the mirror.
 vm_dir="$W/vm"; vm_m="$vm_dir/HIMMEL"; mkdir -p "$vm_m"
 printf 'v1.0.0\ttrue\t2026-01-01\tfalse\nv1.0.1\tfalse\t\tfalse\nv1.0.2\tfalse\t\tfalse\n' > "$vm_dir/HIMMEL.versions.tsv"
-vm_mk() { # <key> <status> <fixVersions json>
+vm_mk() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "In Progress"\npriority: "Medium"\nlabels: []\nfixVersions: %s\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: fixture\n' "$1" "$2" "$3" "$1" > "$vm_m/$1.md"
 }
 printf '#!/bin/sh\nprintf "9999\\tfeat: [HIMMEL-77] x\\tfeat/himmel-77-x\\n"\n' > "$W/vm-gh.sh"; chmod +x "$W/vm-gh.sh"
@@ -261,7 +250,6 @@ contains 'an incomplete audit with no RESET row reads vmismatch=?' "$vm_partial0
 printf '#!/bin/sh\nprintf "LATER-VERSION\\tHIMMEL-72\\tIn Progress\\tv1.0.2\\tnone\\tRESET\\nvmismatch=1\\n"\nexit 3\n' > "$W/vm-partial1.sh"
 vm_partial1="$(TICK_VMISMATCH_PROBE="$W/vm-partial1.sh" vm_tick)"
 contains 'an incomplete audit still reports the RESET rows it found' "$vm_partial1" ' vmismatch=1'
-# --- leaks=<n|?|skip>: `jira release leaks` of the active version on the mirror.
 lk_dir="$W/lk"; lk_m="$lk_dir/HIMMEL"; mkdir -p "$lk_m"
 printf 'v1.0.0\ttrue\t2026-01-01\tfalse\nv1.0.10\tfalse\t\tfalse\nv1.0.2\tfalse\t\tfalse\nv0.9.0\tfalse\t\ttrue\nzz-parked\tfalse\t\tfalse\n' > "$lk_dir/HIMMEL.versions.tsv"
 # shellcheck disable=SC2016  # the stub's $1 must reach the stub unexpanded
@@ -311,7 +299,7 @@ not_contains 'no mirror hides leaks' "$lk_skip" 'leaks='
 cp_dir="$W/cp"; cp_m="$cp_dir/HIMMEL"; mkdir -p "$cp_m"
 printf 'v1.0.0\ttrue\t2026-01-01\tfalse\nv1.1.3\tfalse\t\tfalse\nv1.1.4\tfalse\t\tfalse\nv1.1.5\tfalse\t\tfalse\n' > "$cp_dir/HIMMEL.versions.tsv"
 cp_n=0
-cp_mk() { # <status> <labels json> <fixVersions json> [count]: count tickets (default 1)
+cp_mk() {
     local i="${4:-1}"
     while [ "$i" -gt 0 ]; do
         cp_n=$((cp_n + 1))
@@ -355,8 +343,6 @@ cp_skip="$(NEXT_DISPATCH_MIRROR="$W/no-such-mirror" TICK_LEAKS_PROBE="$W/lk-prob
 if [ -n "$cp_skip" ]; then pass 'the tick prints its line when no mirror exists'; else fail 'the tick prints its line when no mirror exists'; fi
 not_contains 'no mirror leaves residual-cap= off the line' "$cp_skip" ' residual-cap='
 not_contains 'no mirror leaves open= off the line' "$cp_skip" ' open='
-# Shared status/category contract through the actual tick consumer. Repeat rows
-# so the four open fixture cases also exercise the residual soft-cap field.
 cp_parity="$W/cp-parity/HIMMEL"
 mkdir -p "$cp_parity"
 printf 'v1.1.3\tfalse\n' > "$W/cp-parity/HIMMEL.versions.tsv"
@@ -371,7 +357,6 @@ PYTEST
 cp_contract="$(NEXT_DISPATCH_MIRROR="$cp_parity" TICK_LEAKS_PROBE="$W/lk-probe-0.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 cp_is 'shared terminal parity: unknown and whole-name negative controls stay open' "$(cp_f "$cp_contract" open)" ' open=v1.1.3:19'
 cp_is 'shared terminal parity: only the same open residuals occupy cap slots' "$(cp_f "$cp_contract" residual-cap)" ' residual-cap=v1.1.3:19'
-# Both brief templates file every follow-up with `jira create --follow-up-of <KEY>`.
 for cp_tpl in worker-brief-template chief-template; do
     if grep -q -- 'jira create --follow-up-of <KEY>' "$HERE/../../../docs/handover/$cp_tpl.md"; then pass "docs/handover/$cp_tpl.md names jira create --follow-up-of <KEY>"; else fail "docs/handover/$cp_tpl.md names jira create --follow-up-of <KEY>"; fi
 done
@@ -451,8 +436,6 @@ rm -f "$wto_cache_f" "$wto_cache_f.fail"
 contains 'verbose labels worker failures' "$(TOKEN='' bash "$SUT" --doc "$d4670" --verbose 2>/dev/null)" 'worker-session failures: 1/1@error/Edit*1'
 printf '%s\n' '{"v":1,"ts":"2026-10-07T03:05:00Z","leg":"N8","class":"denied/a b\tc","failure":"denied","count":1}' > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
 same 'whitespace in the top class cannot split the TICK line' "$(fails_of "$d4670")" '1/1@denied/a_b_c*1'
-# ~<k> = workers whose wrap digest was skipped this shift (the step's
-# skips.jsonl, distinct docs), so an undigested wrap is no longer silent.
 {
     printf '%s\n' '{"ts":"2026-10-07T03:10:00Z","doc":"A.md","reason":"no-chain"}'
     printf '%s\n' '{"ts":"2026-10-07T03:11:00Z","doc":"A.md","reason":"no-chain"}'
@@ -467,9 +450,6 @@ same 'fails=? when the skips log is unreadable' "$(fails_of "$d4670")" '?'
 rmdir "$WORKER_SESSION_DIGEST_STATE_DIR/skips.jsonl"
 rm -f "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER" "$HIMMEL_EVAL_RUNS_LEDGER" "$HIMMEL_FAILURE_ROUTES_LOG"
 
-# --- flakes=<rows>/<suites>@<top-suite>*<k> ---------------------------
-# This shift = suite-flake rows for this repo id with ts >= the chief lock's
-# `started` (03:00Z). Absent unless a row is new; a quiet shift keeps the line as is.
 mkdir -p "$W/repo/scripts/observability"
 cp "$HERE/../../observability/suite-flake-summary.sh" "$W/repo/scripts/observability/suite-flake-summary.sh"
 flakes_of() { TOKEN='' bash "$SUT" --doc "$1" 2>/dev/null | sed -n -E 's/.* flakes=([^ ]*).*/\1/p'; }
@@ -490,8 +470,6 @@ fk_out="$(TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 case "$fk_out" in *' flakes=3/2@test-x.sh*2') pass 'flakes= follows fails= and is the last field without spare=' ;; *) fail "flakes= position (out='$fk_out')" ;; esac
 contains 'verbose labels suite flakes' "$(TOKEN='' bash "$SUT" --doc "$d4670" --verbose 2>/dev/null)" 'suite flakes: 3/2@test-x.sh*2'
 same 'a doc with no lock start reads no flakes=' "$(flakes_of "$d4670_free")" ''
-# A suite name carrying Unicode whitespace plus a key=value must not forge a field:
-# board.mjs splits the line on a JS \s regex where the last key wins.
 fknbsp=$'test-x\xc2\xa0legs=9\xe2\x80\xa8fleet=9.sh'
 fkrow $((fk0 + 60)) "$fknbsp" tick-test-repo > "$SUITE_FLAKE_LEDGER"
 fk_out="$(TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
@@ -500,19 +478,11 @@ same 'a forged key in a suite name stays inside the flakes= value' "$(flakes_of 
 rm -f "$SUITE_FLAKE_LEDGER"; mkdir -p "$SUITE_FLAKE_LEDGER"
 same 'flakes=? when the ledger is unreadable' "$(flakes_of "$d4670")" '?'
 rmdir "$SUITE_FLAKE_LEDGER"
-# The tick.sh whitelist guard on its own: a stub reader that bypasses the reader's
-# sanitising and emits an NBSP + a forged key; reverting the guard turns this red.
 printf '#!/usr/bin/env bash\nprintf "1/1@test-x\\xc2\\xa0legs=9.sh*1\\n"\n' > "$W/repo/scripts/observability/suite-flake-summary.sh"
 fk_out="$(TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 case "$fk_out" in *' flakes='*) fail "tick.sh guard let an NBSP-bearing reader line through (out='$fk_out')" ;; *) pass 'tick.sh drops a reader line carrying Unicode whitespace' ;; esac
 cp "$HERE/../../observability/suite-flake-summary.sh" "$W/repo/scripts/observability/suite-flake-summary.sh"
 
-# --- vault=<ok|STALL:<age>,<n>|PUSH-LAG:<age>|skip|unknown> -- the luna
-# vault's commit health, from vault-status.sh. RED control (pre-change tick.sh): the
-# line carries no vault= field, so a stalled vault commit is invisible to the chief.
-# The vault rows read a one-worker tick: the worker doc and its live process, which the first
-# half of the suite (test-tick.sh, the board= section) sets up for its own rows. Repeated here
-# so this half runs alone.
 b3361="HIMMEL-3361-N361-board-2026-09-21-RESUME"
 printf '%s\n' '# worker' '- 12:00 LIVE — working' > "$W/handover/$b3361.md"
 mkcmdline 361 claude --model claude-sonnet-5 --autocompact 200000 -n HIMMEL-3361-N361-board work
@@ -538,11 +508,6 @@ contains 'an unpushed commit past the threshold reads vault=PUSH-LAG:<age>' "$(t
 mkdir -p "$W/vault4911bad/.git"; echo garbage > "$W/vault4911bad/.git/HEAD"
 contains 'a corrupt vault reads vault=unknown and the tick still runs' "$(t4911 "$W/vault4911bad")" ' vault=unknown'
 
-# --- cloud=<ok|STALL:<ticket>[,...]|skip> -- cloud-sessions.tsv against the
-# forge. Fixtures are REAL: the tsv rows are the 2026-10-10 launch rows, the PR JSON is the
-# trimmed `gh pr list` output for PR 2314 (open, one commit, CLOUD-DONE, no
-# shepherd), PR 2306 and PR 1982. 4655 and 4686 produced no branch.
-# RED control (pre-change tick.sh): the line carries no cloud= field at all.
 c5163="$W/cloud5163"
 mkdir -p "$c5163"
 cp "$W/handover/chief.md" "$c5163/chief.md" 2>/dev/null || printf '%s\n' '# chief' > "$c5163/chief.md"
@@ -571,8 +536,6 @@ printf '%s\n' '# HIMMEL-5077 shepherd' '- 16:00 LIVE — shepherding PR 2314' '-
 contains 'a WRAPPED worker doc is not a live shepherd' "$(t5163 | cloud_of)" "$equals5163"
 contains 'an unreadable forge reads cloud=skip, never a failed tick' "$(GHSTUB5163=gh-down t5163 | cloud_of)" 'skip'
 contains '--verbose labels the cloud field' "$(t5163 --verbose)" "cloud: $equals5163"
-# An open PR with no CLOUD-DONE: the real 2314 JSON minus its CLOUD-DONE comment, carrying
-# the cloud brief's mandated `cloud-pilot:` body line (the PR's own last commit is 14:05Z).
 printf '%s\n' \
     "const p = JSON.parse(require('fs').readFileSync('$HERE/fixtures/cloud-liveness-prs.json', 'utf8')).filter((x) => x.number === 2314);" \
     "p[0].comments = p[0].comments.filter((c) => !/^CLOUD-DONE/.test(c.body));" \
@@ -584,8 +547,6 @@ printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSsk
 GHSTUB5163=gh-silent
 contains 'an open PR with no CLOUD-DONE and no commit for an hour reads STALL' "$(t5163 | cloud_of)" 'STALL:HIMMEL-5077'
 contains 'the same PR under a raised quiet threshold is working, not a stall' "$(CLOUD_LIVENESS_PR_MIN=9999 t5163 | cloud_of)" 'ok'
-# a relaunch supersedes the earlier launch, so a PR made before it no longer
-# speaks for the ticket; a full gh page that may have cut a live session's PR off is unknown.
 printf '%s\t%s\t%s\t%s\n' '2026-10-10T18:20:00' HIMMEL-5077 session_relaunch 'claude --teleport session_relaunch' > "$c5163/cloud-sessions.tsv"
 contains 'a PR from before the relaunch does not stall the new session' "$(t5163 | cloud_of)" 'ok'
 printf '%s\n' \
@@ -597,10 +558,6 @@ chmod +x "$c5163/gh-full"
 printf '%s\t%s\t%s\t%s\n' '2026-10-10T15:56:20' HIMMEL-5077 session_012yMgxSaSskpLb4qrfXBhk1 'claude --teleport session_012yMgxSaSskpLb4qrfXBhk1' > "$c5163/cloud-sessions.tsv"
 contains 'a full gh page newer than the session launch reads cloud=skip' "$(GHSTUB5163=gh-full t5163 | cloud_of)" 'skip'
 
-# --- stall=<pr>:<class>[,...]: pr-stall.sh's STALL rows folded into one field.
-# Absent when nothing is stuck, the probe fails or prints STALL-UNKNOWN. RED control
-# (pre-change tick.sh): the line never carries stall=. A cache bounds the probe to one run
-# per TICK_STALL_TTL_MIN.
 st6049="$W/stall6049"
 mkdir -p "$st6049"
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
@@ -625,11 +582,6 @@ ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6
 ST_COUNT="$st6049/count" TICK_STALL_PROBE="$st6049/probe" TICK_STALL_CACHE="$st6049/cache" TICK_STALL_TTL_MIN=60 bash "$SUT" >/dev/null 2>&1
 same 'two ticks inside the TTL run the probe once' "$(wc -l < "$st6049/count" | tr -d ' ')" '1'
 
-# --- doctor=<id>[,<id>...]: the WARN/FAIL check ids of himmel-doctor --json,
-# read on a slow cache (TICK_DOCTOR_TTL_MIN, default 30, 0 = off). Absent when the doctor is
-# clean or the probe is missing; a failed probe reads the last cached value, else ?. The stub
-# stands in for the doctor: no suite ever runs the real one. RED control (pre-change tick.sh):
-# the line never carries doctor=.
 dr7849="$W/doctor7849"
 mkdir -p "$dr7849"
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
@@ -656,20 +608,15 @@ same 'two ticks inside the TTL run the doctor once' "$(wc -l < "$dr7849/count" |
 touch -d '3 hours ago' "$dr7849/cache"
 same 'a failing doctor after the TTL emits the last cached ids' "$(DR_FAIL=1 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/cache" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
 same 'a missing doctor script leaves doctor= off the line' "$(TICK_DOCTOR_CMD="$dr7849/no-such-doctor" TICK_DOCTOR_CACHE="$dr7849/none" bash "$SUT" 2>/dev/null | doctor_of)" ''
-# A doctor slower than the tick's wait budget runs detached: the tick answers `?` at once, the
-# run finishes on its own, and the next tick folds the finished rows in without a second run.
 rm -f "$dr7849/count" "$dr7849/slow".*
 DR_SLEEP=3 DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/slow" bash "$SUT" > "$dr7849/slow-line" 2>/dev/null
 same 'a doctor slower than the wait budget reads doctor=? on that tick' "$(doctor_of < "$dr7849/slow-line")" '?'
 sleep 5
 same 'the next tick folds in the finished slow run' "$(DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/slow" bash "$SUT" 2>/dev/null | doctor_of)" 'C16-hooks,C77-bridge-stale'
 same 'the slow run was started once, not once per tick' "$(wc -l < "$dr7849/count" | tr -d ' ')" '1'
-# The default wait is short (3 s): a 5 s doctor does not hold the tick, so the tick reads `?`.
 rm -f "$dr7849/dflt" "$dr7849/dflt".*
 DR_SLEEP=5 DR_COUNT="$dr7849/dflt-count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/dflt" bash "$SUT" > "$dr7849/dflt-line" 2>/dev/null
 same 'the default wait does not hold the tick for a 5 s doctor' "$(doctor_of < "$dr7849/dflt-line")" '?'
-# Two ticks share one cache: a live run holds the run directory and a tick that finds it starts no
-# second run; a run directory older than 15 minutes is a lost run and the next tick starts a new one.
 rm -rf "$dr7849/count" "$dr7849/held".*
 mkdir "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_WAIT_SEC=1 TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/held-line" 2>/dev/null
@@ -679,22 +626,15 @@ touch -d '20 minutes ago' "$dr7849/held.cache.run"
 DR_COUNT="$dr7849/count" TICK_DOCTOR_CMD="$dr7849/doctor" TICK_DOCTOR_CACHE="$dr7849/held.cache" bash "$SUT" > "$dr7849/lost-line" 2>/dev/null
 same 'a run directory older than 15 minutes is a lost run and a new one starts' "$(doctor_of < "$dr7849/lost-line")" 'C16-hooks,C77-bridge-stale'
 
-# --- a detached refresh the tick harvests adds none of its CPU to the tick.
-# A timed tick counts the CPU of every child it reaped, so a refresh the tick launched itself
-# and waited out landed in its time. The stubs spin about 2 s of CPU; the control stubs do not.
-cpu9342() {  # cpu9342 <stdout-file> <cmd...>: the CPU ms of the children the command reaped
+cpu9342() {
     local out="$1" t; shift
     t="$( { TIMEFORMAT='%U %S'; time "$@" >"$out" 2>/dev/null; } 2>&1 )"
-    printf '%s\n' "$t" | tr , . | LC_ALL=C awk 'END { printf "%d", ($1 + $2) * 1000 }'  # a de_DE station prints 2,987
+    printf '%s\n' "$t" | tr , . | LC_ALL=C awk 'END { printf "%d", ($1 + $2) * 1000 }'
 }
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 spin9342='i=0; while [ $i -lt 2000000 ]; do i=$((i+1)); done'
-# A stub that is given NICE_OUT writes its own nice value there as its FIRST step: the rows below read
-# it. (A station daemon such as ananicy-cpp renices a running bash a few seconds after it starts, so a
-# stub that read it after its spin saw the daemon's value, not the launch's.)
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 nice9342='[ -z "${NICE_OUT:-}" ] || sed "s/.*) //" /proc/$$/stat | cut -d" " -f17 >"$NICE_OUT"'
-# /proc/<pid>/stat field 19 is the nice value; `ps -o ni` prints "-" for a process under a non-default scheduler.
 stub_niced_10_below_suite9342() {
     local got want
     got="$(cat "$1" 2>/dev/null)"; want=$(( $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f17) + 10 )); [ "$want" -le 19 ] || want=19
@@ -729,10 +669,6 @@ contains 'the spinning guardrail refresh lands in the tick that launched it' "$(
 if stub_niced_10_below_suite9342 "$cg9342/nice"; then pass 'a detached section refresh is niced below the tick'; else fail "a detached section refresh was not niced below the tick (nice '$(cat "$cg9342/nice" 2>/dev/null)')"; fi
 if [ $((cg_spin9342 - cg_base9342)) -lt 1000 ]; then pass 'a section refresh the tick waits out adds none of its CPU to the tick'; else fail "a section refresh added $((cg_spin9342 - cg_base9342)) ms of CPU to the tick (spin ${cg_spin9342} ms, control ${cg_base9342} ms)"; fi
 
-# The tick's wait for a refresh is CPU too. A wait that forks `date` and `sleep` on every
-# 50 ms poll costs more CPU the longer the refresh runs, so on a loaded runner the row above
-# failed with no refresh CPU in the tick. This row counts those forks, which load does not change:
-# a refresh that sleeps 2 s (no CPU) must cost the tick no more than 15 more date/sleep calls.
 wp9461="$W/wp9461"; mkdir -p "$wp9461/bin"
 for wp_cmd9461 in date sleep; do
     printf '%s\n' '#!/usr/bin/env bash' "echo x >>\"$wp9461/calls\"" "exec $(command -v "$wp_cmd9461") \"\$@\"" > "$wp9461/bin/$wp_cmd9461"
@@ -740,7 +676,7 @@ for wp_cmd9461 in date sleep; do
 done
 printf '%s\n' '#!/usr/bin/env bash' "[ -z \"\${WAIT:-}\" ] || $(command -v sleep) 2" 'echo ciguard=ok' > "$wp9461/probe"
 chmod +x "$wp9461/probe"
-wp_run9461() {  # wp_run9461 <WAIT>: how many date and sleep calls the whole tick made
+wp_run9461() {
     rm -rf "$wp9461/state"; mkdir -p "$wp9461/state"; : > "$wp9461/calls"
     env WAIT="$1" PATH="$wp9461/bin:$PATH" TICK_STATE_DIR="$wp9461/state" TICK_SECTION_WAIT=30 TICK_CIGUARD_PROBE="$wp9461/probe" bash "$SUT" > "$wp9461/line" 2>/dev/null
     wc -l < "$wp9461/calls" | tr -d ' '
@@ -751,15 +687,11 @@ wp_wait9461="$(wp_run9461 1)"
 contains 'the tick waited out the 2 s refresh' "$(cat "$wp9461/line")" ' ciguard=ok'
 if [ $((wp_wait9461 - wp_base9461)) -le 15 ]; then pass 'the tick waits for a refresh without a date or sleep fork on every poll'; else fail "the wait for a 2 s refresh made $((wp_wait9461 - wp_base9461)) more date/sleep calls (wait ${wp_wait9461}, control ${wp_base9461})"; fi
 
-# The dependabot sweep and the plan-index refresh are not waited on, but a tick that is still
-# running when one ends reaps it all the same. Each stub child touches $HD_DONE as its last step;
-# a stub `bun` (the tick's last slow step) holds the tick until that file exists (at most 15 s)
-# and one second more, so the child ends inside the tick however loaded the host is.
 hd9342="$W/hd9342"; mkdir -p "$hd9342/bin"
 # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
 printf '%s\n' '#!/usr/bin/env bash' 'i=0; while [ ! -e "${HD_DONE:-/nonexistent}" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done; sleep 1' > "$hd9342/bin/bun"
 chmod +x "$hd9342/bin/bun"
-wait9342() {  # wait9342 <file>: up to 15 s for a file the detached child writes
+wait9342() {
     local i=0
     while [ ! -e "$1" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
 }
@@ -804,14 +736,11 @@ else
     skip 'plan-index CPU row: no python3'
 fi
 
-# --- leg_forked: the root filter, the exact title match and a transcript grep reads as binary.
-# leg_forked trusts only transcripts under its own root ($HOME/.claude/projects), though the
-# title index also covers the codex root; and only a title that IS the worker name links one.
 tf9342="$W/handover/HIMMEL-777-legN81.md"
 printf '%s\n' '# worker' > "$tf9342"
 tfh9342="$W/home9342"
 tf_state9342() { ( unset TICK_PROJECTS_DIR; HOME="$tfh9342" bash "$SUT" --workers 'HIMMEL-777-legN81' 2>/dev/null | sed -nE 's/.* workers=([^ ]*).*/\1/p' ); }
-tf_put9342() {  # tf_put9342 <root> <title> [<extra>]: a transcript that ended in continued-in
+tf_put9342() {
     mkdir -p "$tfh9342/$1/p"
     printf '{"type":"custom-title","customTitle":"%s"}\n%b{"type":"continued-in","sessionId":"s1"}\n' "$2" "${3:-}" > "$tfh9342/$1/p/s1.jsonl"
 }
@@ -832,9 +761,6 @@ tf_put9342 .claude/projects HIMMEL-777-legN81 '\0\n'
 same 'a transcript with a NUL byte still links its title and reads FORKED' "$(tf_state9342)" 'N81:FORKED'
 rm -rf "$tfh9342"
 
-# --- parked=<worker>:<age>m: a worker on an unanswered permission prompt -----
-# Absent unless a worker's newest trust-ledger row is a permission prompt older than
-# TICK_PARKED_MIN; the rule itself is pinned by test-parked-on-prompt.sh.
 pk_sid=33333333-3333-4333-8333-333333333333
 printf -- '---\nsession_ids: %s\n---\n# worker\n- LIVE — working\n' "$pk_sid" > "$W/handover/HIMMEL-333-legN70.md"
 parked_of() { bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null | sed -n -E 's/.* parked=([^ ]*).*/\1/p'; }
@@ -848,7 +774,6 @@ contains 'verbose labels the parked worker' "$(bash "$SUT" --workers "$KP-333-le
 printf '{"ts":"%s","kind":"outcome","session_id":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$pk_sid" >> "$HIMMEL_TRUST_LEDGER_DIR/ledger.jsonl"
 same 'parked= is absent once the prompt is answered' "$(parked_of)" ''
 
-# --- station=BEHIND:<components>: the last station-sync.sh left a component behind main
 station_of() { bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null | sed -n -E 's/.* station=([^ ]*).*/\1/p'; }
 same 'station= is absent with no sync state' "$(station_of)" ''
 printf 'ok\n' > "$TICK_STATION_STATE"
@@ -858,7 +783,6 @@ same 'station= names the behind components' "$(station_of)" 'BEHIND:luna_templat
 contains 'verbose labels the behind station' "$(bash "$SUT" --workers "$KP-333-legN70" --verbose 2>/dev/null)" 'station: BEHIND:luna_template,codex'
 rm -f "$TICK_STATION_STATE"
 
-# --- alert-fail=<cadence>:<age>: cadence-alert.sh could not deliver a failure alert
 alertfail_of() { bash "$SUT" --workers 'HIMMEL-333-legN70' 2>/dev/null | sed -n -E 's/.* alert-fail=([^ ]*).*/\1/p'; }
 same 'alert-fail= is absent with no marker' "$(alertfail_of)" ''
 printf '%s focus-refresh exit-1\n' "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)" > "$CADENCE_ALERT_SEND_FAILED_MARK"  # gnu-ok: chief kit is Linux-only
@@ -987,7 +911,7 @@ printf -- '---\nkey: "HIMMEL-951"\ntype: "Task"\nstatus: "In Progress"\nstatusCa
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/pw-gh"; chmod +x "$W/pw-gh"
 { git init -q -b main "$W/pw-main" && git -C "$W/pw-main" -c user.name=t -c user.email=t@e.x -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init; } \
     || fail "the pw-main fixture repo could not be created"
-pw_tick() { # <graphql remaining in the seeded quota.tsv>: orphans-wip= of one tick whose resume scan runs to its end
+pw_tick() {
     local d="$W/pw-$1"
     rm -rf "$d"; seed_floor "$d/quota" "$1"
     TICK_SECTION_WAIT=60 TICK_POOL_WAIT=0 TICK_STATE_DIR="$d/state" HIMMEL_QUOTA_DIR="$d/quota" GH_READ_ENV_ROOT="$W/noenv" \
@@ -1080,8 +1004,6 @@ ar_tick "$W/ar-jump" "$W/ar-state-jump2" > /dev/null
 same 'a tick with the jump wake active writes nothing under the release records' "$(cksum "$W/ar-jump/v9.9.9/"* | tr -d '\n')" "$ar_before"
 same 'no jira create path reads the arrivals wake, so a filing is never refused or slowed by it' "$(git -C "$HERE" grep -l -e 'arrivals-jump' -e 'tick-arrivals' -- ../../jira/src ../../jira/package.json | wc -l | tr -d ' ')" '0'
 
-# The waiter's wake key is the key rows of the table that its loop selects. The loop line must be this
-# one exactly, so an edit anywhere in it (a condition inside the awk, a filter after it) leaves the list empty.
 IFS= read -r q_loop <<'LOOP'
 for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
 LOOP

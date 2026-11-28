@@ -51,8 +51,6 @@ for doc in "${docs[@]}"; do
     [ -r "$doc" ] || continue
     sids="$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^session_ids:/{print;exit}' "$doc" 2>/dev/null | grep -oE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')"
     [ -n "$sids" ] || continue
-    # session_ids is oldest-first (a relaunch appends): judge only the newest id
-    # that has rows, so an old session's stale prompt never parks a live worker.
     for sid in $(printf '%s\n' "$sids" | tac); do
         last="$(grep -F "\"session_id\":\"$sid\"" "$window" | tail -n 1)"
         [ -n "$last" ] || continue

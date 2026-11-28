@@ -4,13 +4,6 @@ set -uo pipefail
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
-# --- 10. a PR that changes a GitHub Actions workflow needs a
-# completed, successful workflow_dispatch run AT ITS HEAD. ci.yml has no push
-# trigger, so the dispatch run is the only pre-merge test of the non-PR path.
-# Fixtures are copied from the real environment: the workflow bodies are this
-# repo's own .github/workflows files at HEAD, the run row is the shape
-# `gh run list --workflow ci.yml --event workflow_dispatch --json
-# databaseId,status,conclusion,headSha,event,workflowName` printed.
 WF_REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 WFDIR="$tmp/wf"; RUNDIR="$tmp/runs"
 mkdir -p "$WFDIR" "$RUNDIR"
@@ -18,10 +11,10 @@ git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/ci.yml > "$WFDIR/ci.yml"
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/pr-title-lint.yml > "$WFDIR/pr-title-lint.yml"
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/ci-image.yml > "$WFDIR/ci-image.yml"
 cp "$WFDIR/pr-title-lint.yml" "$WFDIR/new-thing.yml"
-real_run() {  # <status> <conclusion> <headSha>
+real_run() {
     printf '[{"conclusion":"%s","databaseId":38329960360,"event":"workflow_dispatch","headSha":"%s","status":"%s","workflowName":"CI"}]' "$2" "$3" "$1"
 }
-wf_run() {  # <files> [removed] -> rc/out
+wf_run() {
     reset_stubs
     STUB_FILES="$1"; STUB_FILE_STATUS="${2:-}"; STUB_WF_DIR="$WFDIR"; STUB_RUNS_DIR="$RUNDIR"
     rc=0; out="$(run)" || rc=$?
@@ -47,9 +40,7 @@ wf_run ".github/workflows/ci.yml"
 check "workflow PR, failed dispatch at head: exit 1" "$rc" "1"
 contains "workflow PR, failed dispatch at head: check 10 fails" "$out" "[FAIL] 10."
 
-# A failed dispatch run passes as PRE-EXISTING only when every failed job of it
-# also failed in main's latest scheduled/push run of the same workflow.
-jobs_json() {  # <failed job name>... -> a `gh run view --json jobs` body
+jobs_json() {
     local j
     printf '{"jobs":['
     for j in "$@"; do
@@ -57,7 +48,7 @@ jobs_json() {  # <failed job name>... -> a `gh run view --json jobs` body
     done
     printf '{"name":"lint","conclusion":"success"}]}'
 }
-main_run() {  # <event> <conclusion> <id>
+main_run() {
     printf '[{"conclusion":"%s","databaseId":%s,"event":"%s","headSha":"deadbeef","status":"completed"}]' "$2" "$3" "$1"
 }
 printf '[{"conclusion":"failure","databaseId":111,"event":"workflow_dispatch","headSha":"%s","status":"completed"}]' "$SHA" > "$RUNDIR/ci.yml.json"
@@ -93,8 +84,6 @@ check "no main run to compare: failed dispatch still fails: exit 1" "$rc" "1"
 main_run pull_request failure 222 > "$RUNDIR/ci.yml.main.json"
 wf_run ".github/workflows/ci.yml"
 check "main's only run is not scheduled/push: failed dispatch still fails: exit 1" "$rc" "1"
-# Main's baseline counts only failure/timed_out jobs: a job main cancelled (a sibling red) never ran, so
-# it must not excuse the same job failing on the PR.
 printf '[{"conclusion":"failure","databaseId":111,"event":"workflow_dispatch","headSha":"%s","status":"completed"}]' "$SHA" > "$RUNDIR/ci.yml.json"
 main_run schedule failure 222 > "$RUNDIR/ci.yml.main.json"
 jobs_json "shell-unit (4/8)" "shell-unit (5/8)" > "$RUNDIR/jobs-111.json"
@@ -136,14 +125,9 @@ check "main's newest run is green, an older one red: exit 1" "$rc" "1"
 notcontains "main's newest run is green, an older one red: no PRE-EXISTING pass" "$out" "PRE-EXISTING"
 rm -f "$RUNDIR/ci.yml.main.json" "$RUNDIR"/jobs-*.json
 
-# A re-shard moves a suite that is already red on main to another job, so the job-name
-# comparison reads it as new red. When it fails a job, the failed SUITES in the runs' logs
-# (`<job>\t<step>\t<ts> [FAIL] <suite> (rc=..)`, the runner's own line) are compared instead: every
-# new job must show failed suites, and all of them must also have failed somewhere on main. Names
-# are the real case: main schedule run 40457809286 shard 3 vs PR 4197 dispatch run 40824556047 shard 8.
 TT=scripts/lib/test-timeout-bin.sh
 TTY=scripts/lib/test-other.sh
-log_fail() {  # <job> <suite>... -> run-log lines for the failed suites of one job
+log_fail() {
     local j="$1" s
     shift
     for s in "$@"; do
@@ -187,14 +171,12 @@ wf_run ".github/workflows/ci.yml"
 check "new job's log names no failed suite: exit 1" "$rc" "1"
 notcontains "new job's log names no failed suite: no PRE-EXISTING pass" "$out" "PRE-EXISTING"
 
-# one job moved shard, another is red for a reason no suite line explains: the second keeps the FAIL
 jobs_json "macos / shell (8)" "macos / shell (5)" > "$RUNDIR/jobs-111.json"
 log_fail "macos / shell (8)" "$TT" > "$RUNDIR/log-111.txt"
 wf_run ".github/workflows/ci.yml"
 check "one moved job, one job with no failed suite in its log: exit 1" "$rc" "1"
 notcontains "one moved job, one job with no failed suite in its log: no PRE-EXISTING pass" "$out" "PRE-EXISTING"
 
-# the job-name comparison stays first: same job names on both runs pass with no log at all
 jobs_json "macos / shell (3)" > "$RUNDIR/jobs-111.json"
 rm -f "$RUNDIR/log-111.txt" "$RUNDIR/log-222.txt"
 wf_run ".github/workflows/ci.yml"
@@ -202,12 +184,6 @@ check "same job red on both runs, no logs: exit 0 (job-name check first)" "$rc" 
 contains "same job red on both runs, no logs: PRE-EXISTING line" "$out" "PRE-EXISTING"
 rm -f "$RUNDIR/ci.yml.main.json" "$RUNDIR/ci.yml.json" "$RUNDIR"/jobs-*.json "$RUNDIR"/log-111.txt "$RUNDIR"/log-222.txt
 
-# A merge-forward head carries no dispatch run of its own; its proof is a PRE-EXISTING-red dispatch
-# run at an ANCESTOR commit on the PR branch, accepted only when every file the PR changes is the
-# same blob at that ancestor and at the head. The run row is the shape `gh run list --workflow
-# macos-cadence.yml --event workflow_dispatch --branch <pr branch> --json
-# databaseId,status,conclusion,headSha,headBranch` printed for PR 3662 (headSha swapped for the
-# fixture's ancestor); the job names are that run's real failed jobs.
 ANC_WF=.github/workflows/macos-cadence.yml
 ANC_PRFILE=scripts/pr-file.sh
 ANC_OLD=scripts/old-name.sh
@@ -215,7 +191,7 @@ ANC_NEW=scripts/new-name.sh
 ANC_BRANCH=fix/himmel-7245-macos-bsd-tools
 git -C "$WF_REPO_ROOT" show HEAD:"$ANC_WF" > "$WFDIR/macos-cadence.yml"
 anc_blob() { printf '%s\n' "$1" | git -C "$REPO" hash-object -w --stdin; }
-anc_commit() {  # <parent|-> <workflow blob> <pr file blob> <main file blob> [<renamed-from blob> [<renamed-to blob>]] -> commit sha
+anc_commit() {
     local idx="$tmp/anc.idx" tree
     rm -f "$idx"
     GIT_INDEX_FILE="$idx" git -C "$REPO" update-index --add --cacheinfo "100644,$2,$ANC_WF" --cacheinfo "100644,$3,$ANC_PRFILE" --cacheinfo "100644,$4,main-only.txt"
@@ -232,16 +208,15 @@ ANC_HEAD_OK=$(anc_commit "$ANC_COMMIT" "$B_WF2" "$B_PR2" "$B_MAIN2")
 ANC_HEAD_WF=$(anc_commit "$ANC_COMMIT" "$B_WF" "$B_PR2" "$B_MAIN2")
 ANC_HEAD_PR=$(anc_commit "$ANC_COMMIT" "$B_WF2" "$B_PR1" "$B_MAIN2")
 ANC_SIDE=$(anc_commit "$ANC_BASE" "$B_WF2" "$B_PR2" "$B_MAIN2")
-# the PR renames old-name.sh to new-name.sh: a copy at the ancestor that the head deletes, and a rename done before the ancestor
 B_OLD=$(anc_blob old-name-v1)
 ANC_COPY=$(anc_commit "$ANC_BASE" "$B_WF2" "$B_PR2" "$B_MAIN1" "$B_OLD" "$B_OLD")
 ANC_COPY_HEAD=$(anc_commit "$ANC_COPY" "$B_WF2" "$B_PR2" "$B_MAIN2" "" "$B_OLD")
 ANC_MOVED=$(anc_commit "$ANC_BASE" "$B_WF2" "$B_PR2" "$B_MAIN1" "" "$B_OLD")
 ANC_MOVED_HEAD=$(anc_commit "$ANC_MOVED" "$B_WF2" "$B_PR2" "$B_MAIN2" "" "$B_OLD")
-anc_row() {  # <run id> <headSha> <headBranch> [<event>] -> a gh run list body
+anc_row() {
     printf '[{"conclusion":"failure","databaseId":%s,"event":"%s","headBranch":"%s","headSha":"%s","status":"completed"}]' "$1" "${4:-workflow_dispatch}" "$3" "$2"
 }
-anc_run() {  # <head commit> [rename] -> rc/out, the PR changing the workflow and a script (and renaming one when asked)
+anc_run() {
     ANC_REAL_SHA="$SHA"; SHA="$1"
     reset_stubs
     STUB_FILES="$ANC_WF
@@ -328,10 +303,7 @@ check "PR file list dies mid-pagination: exit 1" "$rc" "1"
 contains "PR file list dies mid-pagination: says the file list cannot be read" "$out" "cannot read PR files"
 notcontains "PR file list dies mid-pagination: no PRE-EXISTING pass" "$out" "PRE-EXISTING"
 
-# A merge-forward that edits ANOTHER hunk of a file the PR changes moves that file's blob,
-# yet the PR's own patch to it is the same. History: M0 (main) <- PR1 (the dispatch commit, edits line 3)
-# and M0 <- M1 (main edits line 28); the head merges M1 into PR1. origin/main is M1.
-anc_merge() {  # <tree: workflow blob> <pr file blob> <main file blob> <parent 1> <parent 2> -> a merge commit
+anc_merge() {
     local c
     c=$(anc_commit - "$1" "$2" "$3")
     git -C "$REPO" commit-tree "$c^{tree}" -p "$4" -p "$5" -m "Merge fixture"
@@ -355,7 +327,7 @@ HP_ORPHAN=$(anc_commit - "$B_WF" "$B_P0" "$B_MAIN2")
 ANC_ORIGIN="$tmp/anc-origin.git"
 git init -q --bare "$ANC_ORIGIN"
 git -C "$REPO" remote set-url origin "$ANC_ORIGIN"
-anc_main() { git -C "$REPO" push -q -f origin "$1:refs/heads/main"; }  # <commit> -> origin/main
+anc_main() { git -C "$REPO" push -q -f origin "$1:refs/heads/main"; }
 anc_row 40073661474 "$HP_PR1" "$ANC_BRANCH" > "$RUNDIR/macos-cadence.yml.pr-branch.json"
 anc_main "$HP_M1"
 anc_run "$HP_HEAD"
@@ -388,7 +360,7 @@ git -C "$REPO" remote remove origin
 anc_run "$HP_HEAD"
 check "origin/main cannot be fetched: exit 1" "$rc" "1"
 notcontains "origin/main cannot be fetched: no PRE-EXISTING pass" "$out" "PRE-EXISTING"
-git -C "$REPO" remote add origin "$tmp/repo-origin.git"  # the default origin, for check 19 in the rows below
+git -C "$REPO" remote add origin "$tmp/repo-origin.git"
 rm -f "$RUNDIR"/*.json
 
 real_run in_progress "" "$SHA" > "$RUNDIR/ci.yml.json"
@@ -402,11 +374,6 @@ rc=0; out="$(run)" || rc=$?
 check "workflow PR, run list errors: exit 1 (fail closed)" "$rc" "1"
 contains "workflow PR, run list errors: check 10 fails" "$out" "[FAIL] 10."
 
-# --- 10b. macos-cadence: a dispatch run that names its suites (run-name
-# "macos-cadence suites: <paths>") passes on per-suite [PASS] lines even when the
-# whole run is red. Log lines are copied from the real macos-cadence dispatch
-# run 39993677203 (shard 4): `gh run view --log` prints
-# `<job>\t<step>\t<timestamp> [PASS] <suite> (<n>s)`.
 git -C "$WF_REPO_ROOT" show HEAD:.github/workflows/macos-cadence.yml > "$WFDIR/macos-cadence.yml"
 MAC_A="marketplace/plugins/handover/scripts/test-skill-e2e.sh"
 MAC_B="marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh"
@@ -417,16 +384,15 @@ macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:
 macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:10.4993560Z [FAIL] $MAC_F (rc=1, 2s)
 macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:14.6497350Z [PASS] $MAC_B (1s)
 LOG
-mac_run() {  # <conclusion> <displayTitle> <headSha> [id]
+mac_run() {
     printf '[{"conclusion":"%s","databaseId":%s,"displayTitle":"%s","event":"workflow_dispatch","headSha":"%s","status":"completed"}]' "$1" "${4:-501}" "$2" "$3"
 }
-mac_wf_run() {  # [extra changed files, newline-separated] [the workflow's patch file] -> rc/out
+mac_wf_run() {
     reset_stubs
     STUB_FILES=".github/workflows/macos-cadence.yml${1:+
 $1}"; STUB_FILE_STATUS=""; STUB_WF_DIR="$WFDIR"; STUB_RUNS_DIR="$RUNDIR"; STUB_WF_PATCH_FILE="${2:-$RUNDIR/wiring.patch}"
     rc=0; out="$(run)" || rc=$?
 }
-# the `patch` field of the real macos-cadence.yml diff this PR makes: the suites wiring and nothing else
 cat > "$RUNDIR/wiring.patch" <<'PATCH'
 @@ -19,8 +19,24 @@ name: "CI (os:macos cadence)"
  # and both jobs are skipped for any PR without it. A PR run never records
@@ -550,8 +516,6 @@ mac_run failure "macos-cadence suites: ${MAC_A}x" "$SHA" > "$RUNDIR/macos-cadenc
 mac_wf_run
 check "macos-cadence suites run, name only a prefix of a logged suite: exit 1" "$rc" "1"
 
-# run-shell-tests.sh forwards the last 100 lines of a FAILED suite indented by four spaces, so a
-# failed suite can print a PASS line of its own; only the runner's unindented line is proof.
 cat > "$RUNDIR/log-503.txt" <<LOG
 macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:00.9019890Z [PASS] $MAC_A (1s)
 macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:10.4993560Z [FAIL] $MAC_F (rc=1, 2s)
@@ -564,7 +528,6 @@ mac_wf_run
 check "macos-cadence suites run, a failed suite ECHOED a PASS line: exit 1" "$rc" "1"
 contains "macos-cadence suites run, echoed PASS line: names the failed suite" "$out" "$MAC_F"
 
-# A green run is judged per suite too: --only-list exits 0 when a named path matched no suite.
 cat > "$RUNDIR/log-504.txt" <<LOG
 macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:00.9019890Z [PASS] $MAC_A (1s)
 LOG
@@ -577,7 +540,6 @@ mac_wf_run
 check "macos-cadence GREEN suites run, every named suite PASS: exit 0" "$rc" "0"
 contains "macos-cadence GREEN suites run: prints per-suite evidence" "$out" "PASS $MAC_A"
 
-# A named suite must be a whole `[PASS] <suite> (` line, not the front of a longer logged name.
 cat > "$RUNDIR/log-506.txt" <<LOG
 macos-cadence / shell (macos-latest, 4)${TAB}UNKNOWN STEP${TAB}2026-10-23T19:04:00.9019890Z [PASS] ${MAC_A}x (1s)
 LOG
@@ -585,8 +547,6 @@ mac_run failure "macos-cadence suites: $MAC_A" "$SHA" 506 > "$RUNDIR/macos-caden
 mac_wf_run
 check "macos-cadence suites run, the log only has a longer name that starts with the named one: exit 1" "$rc" "1"
 
-# The named suites must cover every suite the PR changes: one unrelated green suite proves nothing
-# about a changed suite that never ran.
 mac_run failure "macos-cadence suites: $MAC_A $MAC_B" "$SHA" > "$RUNDIR/macos-cadence.yml.json"
 mac_wf_run "scripts/ci/test-unnamed-suite.sh"
 check "macos-cadence suites run does not name a suite the PR changes: exit 1" "$rc" "1"
@@ -603,7 +563,6 @@ mac_run failure "macos-cadence suites: $MAC_A $MAC_B" "$SHA" > "$RUNDIR/macos-ca
 mac_wf_run "docs/internals/testing.md"
 check "macos-cadence suites run, the PR changes a file that is no suite: exit 0" "$rc" "0"
 
-# The route is only for a workflow diff that is the suites wiring: any other edit needs an unfiltered dispatch.
 { cat "$RUNDIR/wiring.patch"; printf '+  permissions: write-all\n'; } > "$RUNDIR/broad-added.patch"
 { cat "$RUNDIR/wiring.patch"; printf -- '-    timeout-minutes: 120\n'; } > "$RUNDIR/broad-removed.patch"
 sed -e "s/^+        if: github.event_name != 'pull_request' && inputs.suites == ''/+        if: true \&\& inputs.suites == ''/" "$RUNDIR/wiring.patch" > "$RUNDIR/broad-changed.patch"
@@ -628,7 +587,6 @@ check "macos-cadence suites run, the workflow diff cannot be read: exit 1 (fail 
 : > "$RUNDIR/empty.patch"
 mac_wf_run "" "$RUNDIR/empty.patch"
 check "macos-cadence suites run, the workflow diff is empty (too large for the API): exit 1" "$rc" "1"
-# the refusal is final: main's red shard 1 does not make a suites run PRE-EXISTING
 main_run schedule failure 222 > "$RUNDIR/macos-cadence.yml.main.json"
 jobs_json "macos-cadence / shell (macos-latest, 1)" > "$RUNDIR/jobs-222.json"
 jobs_json "macos-cadence / shell (macos-latest, 1)" > "$RUNDIR/jobs-501.json"
@@ -637,8 +595,6 @@ mac_wf_run "" "$RUNDIR/broad-added.patch"
 check "macos-cadence suites run refused for its workflow diff, main red on shard 1: exit 1" "$rc" "1"
 notcontains "macos-cadence suites run refused for its workflow diff: no PRE-EXISTING pass" "$out" "PRE-EXISTING"
 contains "macos-cadence suites run refused, no full run beside it: keeps the refusal's reason" "$out" "changes more than the suites wiring"
-# the refusal is final for the suites run only: a separate full dispatch run at the head is still judged
-# against main on its own, and a suites run is never the run that gets judged that way
 printf '[{"conclusion":"failure","databaseId":501,"displayTitle":"macos-cadence suites: %s","event":"workflow_dispatch","headSha":"%s","status":"completed"},{"conclusion":"failure","databaseId":601,"displayTitle":"CI (os:macos cadence)","event":"workflow_dispatch","headSha":"%s","status":"completed"}]' "$MAC_A" "$SHA" "$SHA" > "$RUNDIR/macos-cadence.yml.json"
 jobs_json "macos-cadence / shell (macos-latest, 8)" > "$RUNDIR/jobs-601.json"
 jobs_json "macos-cadence / shell (macos-latest, 3)" > "$RUNDIR/jobs-222.json"
@@ -682,8 +638,6 @@ wf_run ".github/workflows/ci-image.yml"
 check "exempted workflow with a trigger, no dispatch run: exit 0" "$rc" "0"
 contains "exempted workflow with a trigger, no dispatch run: check 10 passes" "$out" "[PASS] 10."
 
-# Not on the list, though its name matches an entry as a regex: a skipped
-# branch dispatch still fails.
 cp "$WFDIR/ci-image.yml" "$WFDIR/ci.image.yml"
 real_run completed skipped "$SHA" > "$RUNDIR/ci.image.yml.json"
 wf_run ".github/workflows/ci.image.yml"
@@ -694,12 +648,10 @@ contains "unlisted workflow with a trigger, skipped dispatch at head: fails on t
 wf_run ".github/workflows/ci.yml" "removed .github/workflows/ci.yml"
 contains "workflow deleted by the PR: check 10 passes" "$out" "[PASS] 10."
 
-# A workflow the PR ADDS (or renames to) is not on the default branch, and GitHub
-# only dispatches a workflow that exists there, so it cannot be dispatched yet.
 rm -f "$RUNDIR"/*.json
 cp "$WFDIR/ci.yml" "$WFDIR/brand-new.yml"
 UNW_REAL_SHA="$SHA"
-SHA=$(git -C "$REPO" rev-parse HEAD)  # check 11 now reads the head even when nothing judgeable is added
+SHA=$(git -C "$REPO" rev-parse HEAD)
 wf_run ".github/workflows/brand-new.yml" "added .github/workflows/brand-new.yml"
 SHA="$UNW_REAL_SHA"
 check "workflow added by the PR: exit 0" "$rc" "0"
@@ -709,9 +661,6 @@ contains "workflow renamed by the PR: check 10 passes" "$out" "[PASS] 10."
 wf_run ".github/workflows/brand-new.yml" "modified .github/workflows/brand-new.yml"
 check "workflow modified (not added) still needs a dispatch run: exit 1" "$rc" "1"
 
-# --- 11. a PR that ADDS a hook/script/skill/suite nothing reaches ---
-# Each scenario commits into the throwaway REPO on top of a base that carries the
-# real hook-wiring list; SHA is that commit, so the item reads its tree.
 UNW_REAL_SHA="$SHA"
 mkdir -p "$REPO/scripts/testing" "$REPO/scripts/hooks" "$REPO/.claude" "$REPO/.github/workflows"
 cp "$HERE/../../testing/check-unwired-hooks.sh" "$REPO/scripts/testing/"
@@ -721,7 +670,6 @@ printf '# allowlist\n' > "$REPO/scripts/testing/unwired-hooks-allowlist.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -q -m "chore: base for check 11"
 UNW_BASE=$(git -C "$REPO" rev-parse HEAD)
 
-# unw_run <added path>... — files are created empty-ish, committed, judged as status A
 unw_run() {
     git -C "$REPO" checkout -q --detach "$UNW_BASE" && git -C "$REPO" clean -fdq
     local f st=""
@@ -741,30 +689,25 @@ unw_run() {
     SHA="$UNW_REAL_SHA"
 }
 
-# RED: the hook is added and no wiring file names it
 UNW_EXTRA=''
 unw_run scripts/hooks/new-hook.sh
 check "unwired hook: exit 1" "$rc" "1"
 contains "unwired hook: check 11 fails" "$out" "[FAIL] 11."
 contains "unwired hook: names the file" "$out" "scripts/hooks/new-hook.sh"
 
-# the same hook, wired in a file of the WIRING list in the same diff
 UNW_EXTRA="printf '{\"hooks\":\"scripts/hooks/new-hook.sh\"}\n' > \"\$REPO/.claude/settings.json\""
 unw_run scripts/hooks/new-hook.sh
 check "wired hook: exit 0" "$rc" "0"
 contains "wired hook: check 11 passes" "$out" "[PASS] 11."
 
-# a hook-name in a prefixed basename is not a registration
 UNW_EXTRA="printf '{\"hooks\":\"scripts/hooks/not-new-hook.sh\"}\n' > \"\$REPO/.claude/settings.json\""
 unw_run scripts/hooks/new-hook.sh
 contains "hook wiring is whole-basename: check 11 fails" "$out" "[FAIL] 11."
 
-# an explicitly allowlisted hook
 UNW_EXTRA="printf 'new-hook.sh|ships unwired on purpose\n' >> \"\$REPO/scripts/testing/unwired-hooks-allowlist.txt\""
 unw_run scripts/hooks/new-hook.sh
 contains "allowlisted hook: check 11 passes" "$out" "[PASS] 11."
 
-# scripts: unreferenced fails; a CI job naming it passes; a library sourced by it passes
 UNW_EXTRA=''
 unw_run scripts/tools/lonely.sh
 contains "unreferenced script: check 11 fails" "$out" "[FAIL] 11."
@@ -782,7 +725,6 @@ UNW_EXTRA=''
 unw_run scripts/tools/fixtures/sample.sh
 contains "fixture path is standalone by design: check 11 passes" "$out" "[PASS] 11."
 
-# skills and suites
 unw_run .claude/skills/demo/SKILL.md
 contains "skill under .claude/skills: check 11 passes" "$out" "[PASS] 11."
 unw_run docs/demo/SKILL.md
@@ -792,7 +734,6 @@ contains "suite outside the runner's scan roots: check 11 fails (run-shell-tests
 unw_run scripts/tools/test-found.sh
 contains "suite under a scan root: check 11 passes" "$out" "[PASS] 11."
 
-# test helpers: reached by the suite that uses them, but a plain script a suite alone names is not
 UNW_EXTRA="mkdir -p \"\$REPO/scripts/cfg/tests\"; printf 'node stub-jira.js\n' > \"\$REPO/scripts/cfg/tests/test-cfg.sh\""
 unw_run scripts/cfg/tests/stub-jira.js
 contains "tests/ stub named by its suite: check 11 passes" "$out" "[PASS] 11."
@@ -824,7 +765,6 @@ UNW_EXTRA="printf 'run: bun test scripts/cfg/tests/deep\n' > \"\$REPO/.github/wo
 unw_run scripts/cfg/y.test.ts
 contains "test file above the dir a CI job runs bun test on: check 11 fails" "$out" "[FAIL] 11."
 
-# a package.json "test" script wires a file only when its runner's discovery reaches it
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"bun test src\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.ts
 contains "pkg test script scoped to src: file outside it fails" "$out" "[FAIL] 11."
@@ -852,7 +792,6 @@ contains "node --test never discovers a .ts file: fails" "$out" "[FAIL] 11."
 unw_run scripts/cfg/tests/a.test.mjs
 contains "node --test discovers a .mjs file: passes" "$out" "[PASS] 11."
 
-# a referencer counts only when it is itself wired
 UNW_EXTRA="printf 'bun test scripts/cfg/x.test.ts\n' > \"\$REPO/scripts/tools/lonely.sh\""
 unw_run scripts/cfg/x.test.ts scripts/tools/lonely.sh
 contains "test file named only by an unwired added script: names the test" "$out" "scripts/cfg/x.test.ts"
@@ -860,7 +799,6 @@ UNW_EXTRA="printf 'run: bash scripts/tools/job.sh\n' > \"\$REPO/.github/workflow
 unw_run scripts/cfg/x.test.ts scripts/tools/job.sh
 contains "test file named by a wired added script: check 11 passes" "$out" "[PASS] 11."
 
-# scripts/hooks/<subdir>/ files are libraries judged by a wired sourcing hook
 UNW_EXTRA=''
 unw_run scripts/hooks/lib/newlib.sh
 contains "hook library nothing sources: check 11 fails" "$out" "[FAIL] 11."
@@ -871,8 +809,6 @@ UNW_EXTRA="printf 'source lib/newlib.sh\n' > \"\$REPO/scripts/hooks/new-hook.sh\
 unw_run scripts/hooks/new-hook.sh scripts/hooks/lib/newlib.sh
 contains "hook library sourced by an unwired hook: names the library" "$out" "scripts/hooks/lib/newlib.sh"
 
-# precision: each of these is a false wired verdict
-# a generic extensionless import (./index) of some OTHER module does not wire an added index.ts
 UNW_EXTRA="mkdir -p \"\$REPO/scripts/cfg/src\"; printf \"import x from './index'\\n\" > \"\$REPO/scripts/cfg/other.ts\""
 unw_run scripts/cfg/src/index.ts
 contains "generic index.ts imported as some other ./index: check 11 fails" "$out" "[FAIL] 11."
@@ -892,7 +828,6 @@ UNW_EXTRA="mkdir -p \"\$REPO/scripts/cfg/a.b\";printf \"import x from './aXb/ind
 unw_run scripts/cfg/a.b/index.ts
 contains "directory dot is literal: aXb/index does not wire a.b/index.ts" "$out" "[FAIL] 11."
 
-# cd X && node build.js is not a test runner in a CI job
 UNW_EXTRA="printf 'run: cd scripts/cfg && node build.js\n' > \"\$REPO/.github/workflows/ci.yml\""
 unw_run scripts/cfg/a.test.ts
 contains "cd dir then node build.js is not a test runner: check 11 fails" "$out" "[FAIL] 11."
@@ -900,31 +835,25 @@ UNW_EXTRA="printf 'run: cd scripts/cfg && bun test\n' > \"\$REPO/.github/workflo
 unw_run scripts/cfg/a.test.ts
 contains "cd dir then bun test is a test runner: check 11 passes" "$out" "[PASS] 11."
 
-# a doc added in the same PR does not wire a script; a doc already in the tree does
 UNW_EXTRA="mkdir -p \"\$REPO/docs\"; printf 'run bash scripts/tools/docd.sh\n' > \"\$REPO/docs/run-docd.md\""
 unw_run scripts/tools/docd.sh docs/run-docd.md
 contains "script named only by a doc added in the same PR: check 11 fails" "$out" "[FAIL] 11."
 unw_run scripts/tools/docd.sh
 contains "script named by a doc already in the tree: check 11 passes" "$out" "[PASS] 11."
 
-# a test script that merely echoes a runner name runs nothing
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"echo bun test\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.ts
 contains "echo bun test is not a runner: file fails" "$out" "[FAIL] 11."
 
-# a glob arg is matched against the file name, not just its directory
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"bun test tests/a*.test.ts\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/zzz.test.ts
 contains "glob arg a*.test.ts does not match zzz.test.ts: file fails" "$out" "[FAIL] 11."
 
-# a wired referencer's dot is literal: a.b.sh is not the pending file aXb.sh
 UNW_EXTRA="printf 'run: bash scripts/tools/a.b.sh\\n' > \"\$REPO/.github/workflows/ci.yml\"; printf 'bash target.sh\\n' > \"\$REPO/scripts/tools/a.b.sh\""
 unw_run scripts/tools/target.sh scripts/tools/aXb.sh
 notcontains "wired referencer a.b.sh is not mistaken for the pending aXb.sh" "$out" "UNWIRED scripts/tools/target.sh"
 UNW_EXTRA=''
 
-# referencer, glob and runner corners
-# a fixture file naming a script is sample data, not wiring
 UNW_EXTRA="mkdir -p \"\$REPO/scripts/tools/fixtures\"; printf 'bash scripts/tools/fxd.sh\n' > \"\$REPO/scripts/tools/fixtures/run.txt\""
 unw_run scripts/tools/fxd.sh
 contains "script named only by a fixtures/ file: check 11 fails" "$out" "[FAIL] 11."
@@ -932,7 +861,6 @@ UNW_EXTRA="mkdir -p \"\$REPO/scripts/tools/fixtures\"; printf 'bash scripts/tool
 unw_run scripts/tools/fxd.sh
 contains "script named by a fixtures/ file AND a CI job: check 11 passes" "$out" "[PASS] 11."
 
-# a brace glob arg is expanded: only its alternatives reach the file
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"bun test tests/{a,b}.test.ts\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/zzz.test.ts
 contains "brace glob {a,b}.test.ts does not reach zzz.test.ts: file fails" "$out" "[FAIL] 11."
@@ -949,7 +877,6 @@ UNW_EXTRA="printf '{\"scripts\":{\"test\":\"bun test tests/a{,x}.test.ts\"}}\n' 
 unw_run scripts/cfg/tests/a.test.ts
 contains "brace glob with an empty alternative inside a name: a.test.ts matches" "$out" "[PASS] 11."
 
-# node --import tsx --test is a test runner that loads a TS transform
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"node --import tsx --test\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.ts
 contains "node --import tsx --test discovers a .ts file: passes" "$out" "[PASS] 11."
@@ -967,7 +894,6 @@ UNW_EXTRA="printf '{\"scripts\":{\"test\":\"node --test tests --test-name-patter
 unw_run scripts/cfg/other/z.test.mjs
 contains "a later --test-name-pattern flag does not drop the tests path: outside file fails" "$out" "[FAIL] 11."
 
-# mutation pins: the TS-transform markers in the test script
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"node --test --experimental-strip-types\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.ts
 contains "node --test with strip-types discovers a .ts file: passes" "$out" "[PASS] 11."
@@ -980,7 +906,6 @@ contains "node --test with --loader discovers a .ts file: passes" "$out" "[PASS]
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"node --require tsx/cjs --test\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.ts
 contains "node --test with only a tsx marker discovers a .ts file: passes" "$out" "[PASS] 11."
-# a flag takes the next word only when it is a valued flag; --test after a script is its argument
 UNW_EXTRA="printf '{\"scripts\":{\"test\":\"node --no-warnings build.js --test\"}}\n' > \"\$REPO/scripts/cfg/package.json\""
 unw_run scripts/cfg/tests/a.test.mjs
 contains "node --no-warnings build.js --test is not a test runner: file fails" "$out" "[FAIL] 11."
@@ -991,7 +916,6 @@ UNW_EXTRA="printf '{\"scripts\":{\"test\":\"node -r ./setup.js --test\"}}\n' > \
 unw_run scripts/cfg/tests/a.test.mjs
 contains "node -r ./setup.js --test is a runner: file passes" "$out" "[PASS] 11."
 
-# mutation pins: hook-library referencer branches
 UNW_EXTRA="printf 'source h.sh\n' > \"\$REPO/scripts/hooks/test-hk.sh\""
 unw_run scripts/hooks/test-hk.sh scripts/hooks/tests/h.sh
 contains "hook lib in tests/ named by its wired suite: check 11 passes" "$out" "[PASS] 11."
@@ -1007,7 +931,6 @@ UNW_EXTRA="printf 'source b.sh\n' > \"\$REPO/scripts/hooks/lib/old.sh\""
 unw_run scripts/hooks/lib/b.sh
 contains "hook lib sourced by a lib already in the tree: check 11 passes" "$out" "[PASS] 11."
 
-# mutation pins: a non-generic TS stem is matched as an extensionless import
 UNW_EXTRA="mkdir -p \"\$REPO/scripts/cfg/src\"; printf \"import x from './sector.js'\\n\" > \"\$REPO/scripts/cfg/src/consumer.ts\""
 unw_run scripts/cfg/src/sector.ts
 contains "non-generic sector.ts imported as ./sector.js: check 11 passes" "$out" "[PASS] 11."
@@ -1019,12 +942,10 @@ unw_run scripts/cfg/src/sector.ts
 contains "non-generic sector.ts is not wired by ./sectors: check 11 fails" "$out" "[FAIL] 11."
 UNW_EXTRA=''
 
-# an unreadable ref exits 2 even when the only file is an extensionless executable
 rc=0; out=$(cd "$REPO" && bash "$HERE/../../testing/check-added-unwired.sh" 0000000000000000000000000000000000000000 scripts/tools/runme 2>&1) || rc=$?
 check "unreadable ref with an extensionless file: exit 2" "$rc" "2"
 UNW_EXTRA=''
 
-# existing debt is never judged: the same unwired hook, status modified
 git -C "$REPO" checkout -q --detach "$UNW_BASE" && git -C "$REPO" clean -fdq
 mkdir -p "$REPO/scripts/hooks" && printf '#!/usr/bin/env bash\n' > "$REPO/scripts/hooks/old-hook.sh"
 git -C "$REPO" add -A && git -C "$REPO" commit -q -m "feat: [HIMMEL-1] touch old hook"

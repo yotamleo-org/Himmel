@@ -18,7 +18,7 @@ lacks() { case "$2" in *"$3"*) fail "$1 (found '$3' in: $2)" ;; *) pass "$1" ;; 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/intake-backfill-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
-mk() { # <num> <type> <status category> <priority> <labels json> <fixVersions json> <sector>
+mk() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "%s"\nstatus: "x"\nstatusCategory: "%s"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\nsector: "%s"\n---\n\n# HIMMEL-%s: t\n' \
         "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$1" > "$M/HIMMEL-$1.md"
 }
@@ -38,7 +38,7 @@ mk 711 Sub-task "To Do" Medium '["operator-directed"]' '[]' "Ship loop"
 mk 712 Task "To Do" Medium '["operator-directed"]' '["v1.2.0"]' "Ship loop"
 mk 713 Task "To Do" Medium '["operator-directed","scope-v0.9"]' '[]' "Ship loop"
 mk 714 Task "To Do" Medium '["scope-v1.3.0"]' '[]' "Quiet sector"
-before="$(cat "$M"/*.md | cksum)"  # cksum is POSIX; md5sum is absent on stock macOS
+before="$(cat "$M"/*.md | cksum)"
 [ -n "$before" ] || fail "the mirror digest could not be taken"
 
 out="$(bash "$SUT" --mirror "$M" 2>&1)"; rc=$?
@@ -94,7 +94,6 @@ has "and says the versions file could not be read" "$nover" "intake-backfill: ca
 : > "$WORK/empty/HIMMEL.versions.tsv"
 has "an empty mirror with a versions file counts zero" "$(bash "$SUT" --mirror "$empty" 2>&1)" "# counts total=0 already-proposed-skipped=0 current=none"
 
-# a version name with a space is shell-quoted in the commands
 sp="$WORK/sp/HIMMEL"; mkdir -p "$sp"; M_SAVE="$M"; M="$sp"
 mk 801 Task "To Do" Medium '["operator-directed"]' '[]' "Ship loop"
 M="$M_SAVE"
@@ -103,20 +102,17 @@ spc="$(bash "$SUT" --mirror "$sp" --commands --release R-fixture 2>&1)"
 has "a version name with a space is quoted in the label command" "$spc" "jira edit HIMMEL-801 --add-labels 'proposed-v1.2 beta'"
 has "a version name with a space is quoted in the INTAKE request" "$spc" "jira release request R-fixture --verb INTAKE --key HIMMEL-801 --to 'v1.2 beta'"
 
-# a ticket file that cannot be read fails the run instead of dropping out of the plan
 ur="$WORK/ur/HIMMEL"; mkdir -p "$ur"; cp "$sp"/*.md "$ur"/; cp "$WORK/sp/HIMMEL.versions.tsv" "$WORK/ur/HIMMEL.versions.tsv"
 ln -s "$WORK/ur/gone" "$ur/HIMMEL-802.md"
 rc=0; urout="$(bash "$SUT" --mirror "$ur" 2>&1)" || rc=$?
 check "an unreadable ticket file exits 1 rather than yielding a short plan" "1" "$rc"
 has "and names the file" "$urout" "intake-backfill: cannot read"
 
-# a ticket whose labels cannot be parsed fails the run too
 printf -- '---\nkey: "HIMMEL-803"\ntype: "Task"\nstatusCategory: "To Do"\nlabels: [broken\nfixVersions: []\n---\n' > "$ur/HIMMEL-803.md"
 rm -f "$ur/HIMMEL-802.md"
 rc=0; bash "$SUT" --mirror "$ur" >/dev/null 2>&1 || rc=$?
 check "a ticket with unparseable labels exits 1 rather than dropping out of the plan" "1" "$rc"
 
-# with no open version there is no release to file into, so --commands refuses instead of printing a placeholder
 nov="$WORK/nov/HIMMEL"; mkdir -p "$nov"; cp "$sp"/*.md "$nov"/
 printf 'v0.9\ttrue\t2026-01-01\tfalse\n' > "$WORK/nov/HIMMEL.versions.tsv"
 rc=0; novout="$(bash "$SUT" --mirror "$nov" --commands --release R-fixture 2>&1)" || rc=$?
@@ -124,7 +120,6 @@ check "--commands with no open version exits 1" "1" "$rc"
 lacks "and prints no <release> placeholder command" "$novout" "<release>"
 check "the plan alone still works with no open version" "0" "$(bash "$SUT" --mirror "$nov" >/dev/null 2>&1; echo $?)"
 
-# a versions row with a missing or non-boolean released/archived column fails the run instead of reading as open
 bad="$WORK/bad/HIMMEL"; mkdir -p "$bad"; cp "$sp"/*.md "$bad"/
 printf 'v1.0.1\tgarbage\t\tfalse\n' > "$WORK/bad/HIMMEL.versions.tsv"
 rc=0; badout="$(bash "$SUT" --mirror "$bad" --commands --release R-fixture 2>&1)" || rc=$?
@@ -137,11 +132,9 @@ printf 'v1.0.1\n' > "$WORK/bad/HIMMEL.versions.tsv"
 rc=0; bash "$SUT" --mirror "$bad" >/dev/null 2>&1 || rc=$?
 check "a versions row with too few columns exits 1" "1" "$rc"
 
-# Never guess that the first open version is the declared release identifier.
 rc=0; missing_release="$(bash "$SUT" --mirror "$M" --commands 2>&1)" || rc=$?
 check "commands require the chief's explicit declared release" "1" "$rc"
 lacks "no requests are printed without a release" "$missing_release" "jira release request"
-# 41 proposed INTAKE candidates plus 61 residuals: all get a reason, at most 20 per command batch.
 bulk="$WORK/bulk/HIMMEL"; mkdir -p "$bulk"; M="$bulk"
 printf 'v1.0.1\tfalse\t\tfalse\n' > "$WORK/bulk/HIMMEL.versions.tsv"
 for n in $(seq 1 102); do

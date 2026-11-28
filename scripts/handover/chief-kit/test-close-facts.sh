@@ -7,6 +7,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+HASH='#'
 CF="$HERE/close-facts.sh"
 REAL_GIT="$(command -v git)"
 
@@ -48,7 +49,6 @@ STUB
 chmod +x "$W/bin-oldgit/git"
 
 g() { local d="$1"; shift; "$REAL_GIT" -C "$d" "$@"; }
-# setline <file> <n> <text>: replace line n (portable: no sed -i).
 setline() { sed "${2}s/.*/$3/" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }
 
 mk_repo() {
@@ -98,9 +98,9 @@ check "doc_ready_head for another PR is empty" "$(doc_ready_head "$W/d1.md" 40)"
 check "merged_commit_of finds the squash" "$(merged_commit_of "$R" 41)" "$SQ"
 check "branch cache writer: header, scope, row, trailer" "$(write_branch_cache "$R" feat "${ROW41}${H}")" \
 "# nwo=owner/repo
-# scope=branch feat
+${HASH} scope=branch feat
 ${ROW41}${H}
-# complete rows=1"
+${HASH} complete rows=1"
 
 echo "ROW: doc_pr"
 printf -- '- 10:00 LIVE - go\n- 10:20 READY 41 %s GREEN\n- 10:40 MERGED 42 abc\n' "$H" > "$W/d-pr.md"
@@ -180,8 +180,8 @@ R="$W/r10"; mk_repo "$R"; g "$R" branch nw "$BASE"; TIP=$(g "$R" rev-parse nw)
 printf -- '- 10:00 LIVE - go\n' > "$W/d10.md"
 check "no_work_proof: zero ahead, no origin ref, no PR in the doc: a 0-row branch file" "$(no_work_proof "$R" "$W/d10.md" nw "$TIP")" \
 "# nwo=owner/repo
-# scope=branch nw
-# complete rows=0"
+${HASH} scope=branch nw
+${HASH} complete rows=0"
 g "$R" update-ref refs/remotes/origin/nw "$TIP"
 check "no_work_proof: origin ref present: nothing" "$(no_work_proof "$R" "$W/d10.md" nw "$TIP")" ""
 g "$R" update-ref -d refs/remotes/origin/nw

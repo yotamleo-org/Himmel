@@ -24,7 +24,6 @@ def _lists():
 
 
 def _chain(d):
-    # d and each ancestor up to the root: bounded by the path's depth.
     return [d] + [str(p) for p in pathlib.Path(d).parents]
 
 
@@ -47,7 +46,7 @@ def _dir_marked(d):
                 continue
             root = os.path.expanduser(root)
             if not os.path.isabs(root):
-                continue  # a relative line would resolve against whatever directory the classifier runs in
+                continue
             root = os.path.realpath(root).rstrip('/')
             if root and ((d + '/').startswith(root + '/') or (root + '/').startswith(d + '/')):
                 return True
@@ -59,12 +58,10 @@ def _holds_git(d):
 
 
 def _primary(d):
-    # The parent of the repo's common git dir, as block-agent-native-egress.sh derives it. None = not a git directory.
-    # A git that fails on a directory holding .git raises, and the caller answers marked.
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     e = d
     while not os.path.isdir(e) and os.path.dirname(e) != e:
-        e = os.path.dirname(e)  # a directory not made yet: ask git about the nearest one that exists
+        e = os.path.dirname(e)
     try:
         r = subprocess.run(['git', '-C', e, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                            capture_output=True, text=True, env=env, timeout=20)
@@ -94,15 +91,10 @@ def salus_marked(path):
 
 
 def is_adapter(repo):
-    # An adopted repo is a git checkout with no chief-kit of its own: himmel's scripts must run for it.
     return os.path.exists(os.path.join(repo, '.git')) and not os.path.exists(os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'headed-arm-worker.sh'))
 
 
 def primary_root(path):
-    # The primary checkout path is in, or None. Mirrors the guard: the nearest ancestor holding a .git entry
-    # (lib.sh _repo_root_for_path_set, [ -e ]) is a primary when that .git is a directory ([ -d ], main_checkout_verdict_set)
-    # and has no .single-writer file ([ -f ]). Only stat calls. os.stat raises when a directory on the chain
-    # lacks search permission; the CLI then crashes and the caller refuses.
     d = os.path.realpath(path)
     if not os.path.isdir(d):
         return None

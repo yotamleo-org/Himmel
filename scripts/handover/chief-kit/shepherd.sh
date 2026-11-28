@@ -49,7 +49,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_SCRIPTS="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
-git_env_scrub   # a stray GIT_DIR/GIT_WORK_TREE must not redirect the PR worktree
+git_env_scrub
 
 usage() { echo "usage: shepherd.sh <pr-number>" >&2; }
 
@@ -88,7 +88,7 @@ LINES=""
 add_line() { LINES="${LINES}  $1
 "; }
 add_reason() { if [ -z "$REASONS" ]; then REASONS="$1"; else REASONS="$REASONS,$1"; fi; }
-emit() { # <READY-CANDIDATE|NEEDS-WORKER> [reasons]
+emit() {
     if [ "$1" = "READY-CANDIDATE" ]; then
         printf 'SHEPHERD %s %s READY-CANDIDATE\n' "$PR" "$HEAD_SHA"
     else
@@ -99,7 +99,6 @@ emit() { # <READY-CANDIDATE|NEEDS-WORKER> [reasons]
 
 add_line "head: $HEAD_SHA base: $BASE_REF"
 
-# ── 2. CLOUD-DONE ───────────────────────────────────────────────────────────
 if printf '%s' "$pr_json" | jq -e '[.comments[]? | select((.body // "") | startswith("CLOUD-DONE"))] | length > 0' >/dev/null 2>&1; then
     add_line "steering: skipped (CLOUD-DONE posted, the cloud session has ended)"
 else
@@ -108,7 +107,6 @@ else
     exit 1
 fi
 
-# ── 3. worktree of the PR head ──────────────────────────────────────────────
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "shepherd: not inside a git repo" >&2; exit 2; }
 WT="$(cd "$common/.." && pwd)/.claude/worktrees/shepherd-$PR"
 if [ -d "$WT" ] && [ "$(git -C "$WT" rev-parse HEAD 2>/dev/null)" = "$HEAD_SHA" ]; then
@@ -127,8 +125,6 @@ else
     git fetch --quiet origin "$BASE_REF" >/dev/null 2>&1 || true
     git worktree add --quiet --detach "$WT" "$HEAD_SHA" >/dev/null 2>&1 || { echo "shepherd: git worktree add $WT failed" >&2; exit 2; }
     add_line "worktree: created $WT"
-    # Own tree only, and only while clean AND free of ignored files (git worktree remove would
-    # delete those): any other tree is left for worktree.sh prune to checkpoint.
     # shellcheck disable=SC2329 # invoked from the EXIT trap below
     remove_clean_wt() {
         st=$(git -C "$WT" status --porcelain --ignored 2>&1) || return 0
@@ -137,7 +133,6 @@ else
     trap remove_clean_wt EXIT
 fi
 
-# ── 4. ticket coverage ──────────────────────────────────────────────────────
 if cov=$(bash "$READY_CHECK" --only 7 "$PR" 2>&1); then
     add_line "coverage: PASS"
 else
@@ -145,7 +140,6 @@ else
     add_reason coverage-gap
 fi
 
-# ── 5. impacted suites ──────────────────────────────────────────────────────
 mb=$(git -C "$WT" merge-base "origin/$BASE_REF" "$HEAD_SHA" 2>/dev/null) || mb=""
 if [ -z "$mb" ]; then
     add_line "suites: UNKNOWN (no merge-base with origin/$BASE_REF)"
@@ -181,7 +175,6 @@ else
     [ "$n_run" -gt 0 ] || [ "$n_other" -gt 0 ] || add_line "suites: none impacted"
 fi
 
-# ── 6. panel (ledger read only) ─────────────────────────────────────────────
 LEDGER="${SHEPHERD_LEDGER:-$common/cr-critic-scores.jsonl}"
 if [ -f "$LEDGER" ] && jq -e --arg h "$HEAD_SHA" 'select(.kind == "avail" and .head == $h and .status == "ok")' "$LEDGER" >/dev/null 2>&1; then
     add_line "panel: PASS (ledger has an ok row for the head)"
@@ -190,7 +183,6 @@ else
     add_reason panel-not-run
 fi
 
-# ── 7. check-ci ─────────────────────────────────────────────────────────────
 bash "$CHECK_CI" "$PR" --max-wait "$CI_MAX_WAIT" >/dev/null 2>&1
 rc=$?
 case "$rc" in
@@ -201,7 +193,6 @@ case "$rc" in
     *) add_line "ci: FAIL (check-ci exit $rc)"; add_reason "ci-failed" ;;
 esac
 
-# ── 8. ready-check ──────────────────────────────────────────────────────────
 RC_RC=0
 RC_OUT=$(bash "$READY_CHECK" --observe "$PR" "$HEAD_SHA" 2>&1) || RC_RC=$?
 case "$RC_RC" in

@@ -32,10 +32,9 @@ fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
 m="$tmp/console.fleet.json"
-d1="$tmp/HIMMEL-1-N61-a-2026-09-30-RESUME.md"
-d2="$tmp/HIMMEL-2-N65-b-2026-09-30-RESUME.md"
+d1="$tmp/ACME-1-N61-a-2026-09-30-RESUME.md"
+d2="$tmp/ACME-2-N65-b-2026-09-30-RESUME.md"
 
-# 1. add creates the manifest.
 bash "$SCRIPT" add "$m" --lane native "$d1" >/dev/null 2>&1; rc=$?
 check '1. add to a missing manifest succeeds' 0 "$rc"
 check '1. the new manifest is schema 1' 1 "$(jq -r '.schema' "$m" 2>/dev/null)"
@@ -43,14 +42,12 @@ check '1. the entry carries the absolute doc' "$d1" "$(jq -r '.workers[0].doc' "
 check '1. the entry carries the worker-identity label' N61 "$(jq -r '.workers[0].label' "$m" 2>/dev/null)"
 check '1. the entry carries an added timestamp' yes "$(jq -e '.workers[0].added | test("^[0-9]{4}-")' "$m" >/dev/null 2>&1 && echo yes)"
 
-# 2. idempotent add, order, list.
 bash "$SCRIPT" add "$m" --lane native "$d1" >/dev/null 2>&1
 bash "$SCRIPT" add "$m" --lane native "$d2" >/dev/null 2>&1
 check '2. a repeated add does not duplicate a worker' 2 "$(jq '.workers | length' "$m" 2>/dev/null)"
 check '2. list prints the docs in manifest order' "$d1
 $d2" "$(bash "$SCRIPT" list "$m" 2>/dev/null)"
 
-# 3. remove.
 bash "$SCRIPT" remove "$m" N61 >/dev/null 2>&1; rc=$?
 check '3. remove by label succeeds' 0 "$rc"
 check '3. remove by label drops only that worker' "$d2" "$(bash "$SCRIPT" list "$m" 2>/dev/null)"
@@ -60,18 +57,15 @@ check '3. an empty manifest lists nothing and succeeds' "0:" "$(out="$(bash "$SC
 bash "$SCRIPT" remove "$m" N99 >/dev/null 2>&1; rc=$?
 check '3. removing a worker that is not listed is not an error' 0 "$rc"
 
-# 4. relative doc refused.
-bash "$SCRIPT" add "$m" --lane native relative/HIMMEL-3-N70-c.md >/dev/null 2>&1; rc=$?
+bash "$SCRIPT" add "$m" --lane native relative/ACME-3-N70-c.md >/dev/null 2>&1; rc=$?
 check '4. a relative doc is a usage error (rc 2)' 2 "$rc"
 check '4. and writes nothing' 0 "$(jq '.workers | length' "$m" 2>/dev/null)"
 
-# 5. foreign keys survive.
 printf '{"schema":1,"chains":{"c1":["N61"]},"workers":[{"doc":"%s","label":"N61","lane":"opus"}]}\n' "$d1" > "$m"
 bash "$SCRIPT" add "$m" --lane native "$d2" >/dev/null 2>&1
 check '5. a top-level key the writer does not own survives' '["N61"]' "$(jq -c '.chains.c1' "$m" 2>/dev/null)"
 check '5. a per-worker key the writer does not own survives' opus "$(jq -r '.workers[0].lane' "$m" 2>/dev/null)"
 
-# 6. missing / invalid.
 bash "$SCRIPT" list "$tmp/none.fleet.json" >/dev/null 2>&1; rc=$?
 check '6. list on a missing manifest fails' 1 "$rc"
 printf 'not json\n' > "$tmp/bad.fleet.json"
@@ -89,18 +83,16 @@ for bad in '{"doc":""}' '{"doc":"rel/x.md"}' '{"doc":7}' '{}' '{"doc":"/a b.md"}
     check "6. a worker entry $bad is refused (tick would read it as a smaller fleet)" 1 "$rc"
 done
 
-# 6b. tick splits worker paths on whitespace, so the writer refuses what tick cannot carry.
 for bad in "$tmp/a b.md" "$tmp/a*.md" "$tmp/a?.md" "$tmp/a[1].md"; do
     bash "$SCRIPT" add "$m" --lane native "$bad" >/dev/null 2>&1; rc=$?
     check "6b. a doc tick cannot carry is a usage error (rc 2): $bad" 2 "$rc"
 done
 
-# 7. concurrent adds lose nothing.
 c="$tmp/race.fleet.json"
 pids=""
 i=1
 while [ "$i" -le 12 ]; do
-    bash "$SCRIPT" add "$c" --lane native "$tmp/HIMMEL-$i-N$((100 + i))-r.md" >/dev/null 2>&1 &
+    bash "$SCRIPT" add "$c" --lane native "$tmp/ACME-$i-N$((100 + i))-r.md" >/dev/null 2>&1 &
     pids="$pids $!"
     i=$((i + 1))
 done
@@ -108,23 +100,20 @@ for p in $pids; do wait "$p"; done
 check '7. twelve concurrent adds keep all twelve workers' 12 "$(jq '.workers | length' "$c" 2>/dev/null)"
 check '7. no temp file is left behind' 0 "$(find "$tmp" -name 'race.fleet.json.*' ! -name '*.lock' | wc -l | tr -d ' ')"
 
-# 7b. two concatenated schema-1 objects are not one manifest
-# (jq reads a stream, so a per-value check would pass it).
 s="$tmp/stream.fleet.json"
 printf '%s\n%s\n' "{\"schema\":1,\"workers\":[{\"doc\":\"$d1\"}]}" "{\"schema\":1,\"workers\":[{\"doc\":\"$d2\"}]}" > "$s"
 before="$(cat "$s")"
 bash "$SCRIPT" list "$s" >/dev/null 2>&1; rc=$?
 check '7b. list refuses a multi-object stream (rc 1)' 1 "$rc"
-bash "$SCRIPT" add "$s" --lane native "$tmp/HIMMEL-3-N66-c.md" >/dev/null 2>&1; rc=$?
+bash "$SCRIPT" add "$s" --lane native "$tmp/ACME-3-N66-c.md" >/dev/null 2>&1; rc=$?
 check '7b. add refuses a multi-object stream (rc 1)' 1 "$rc"
 check '7b. the multi-object file is left unchanged' "$before" "$(cat "$s")"
 printf '' > "$s"
 bash "$SCRIPT" list "$s" >/dev/null 2>&1; rc=$?
 check '7b. list refuses an empty file (rc 1)' 1 "$rc"
 
-# 7c. add requires --lane (a missing one is a usage error, rc 2, nothing written) and stores it; --lockless is stored too.
 m5="$tmp/lane.fleet.json"
-l1="$tmp/HIMMEL-5-N70-x.md"; l2="$tmp/HIMMEL-5-N71-y.md"; l3="$tmp/HIMMEL-5-P01-z.md"; l4="$tmp/HIMMEL-5-N72-w.md"
+l1="$tmp/ACME-5-N70-x.md"; l2="$tmp/ACME-5-N71-y.md"; l3="$tmp/ACME-5-P01-z.md"; l4="$tmp/ACME-5-N72-w.md"
 m5n="$tmp/nolane.fleet.json"
 msg="$(bash "$SCRIPT" add "$m5n" "$l1" 2>&1)"; rc=$?
 check '7c. add with no --lane is a usage error (rc 2)' 2 "$rc"
@@ -147,7 +136,6 @@ check '7c. a malformed lane is a usage error (rc 2)' 2 "$rc"
 check '7c. and writes nothing' 3 "$(jq '.workers | length' "$m5")"
 bash "$SCRIPT" add "$m5" --lane >/dev/null 2>&1; rc=$?
 check '7c. --lane with no value is a usage error (rc 2)' 2 "$rc"
-# A manifest written before the fields existed still lists and accepts adds.
 m6="$tmp/old.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N70","added":"x"}]}\n' "$l1" > "$m6"
 check '7c. an old manifest still lists' "$l1" "$(bash "$SCRIPT" list "$m6" 2>/dev/null)"
@@ -155,9 +143,6 @@ bash "$SCRIPT" add "$m6" --lane native "$l2" >/dev/null 2>&1; rc=$?
 check '7c. an old manifest still takes an add' 0 "$rc"
 check '7c. the old row keeps no lane key' null "$(jq -r '.workers[0].lane // "null"' "$m6")"
 
-# 8. M1a: `list` and the schema check take a `workers` array first, the pre-rename `legs` array
-#    still reads, and HIMMEL_LEGACY_NAMES=0 refuses the old one. (M1b: the writer rewrote m6 above to `workers`,
-#    so the frozen old-manifest input is written again here.)
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N70","added":"x"}]}\n' "$l1" > "$m6"
 m8="$tmp/workers.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N70","added":"x"}]}\n' "$l1" > "$m8"
@@ -172,8 +157,6 @@ check '8. a workers array is held to the same absolute-doc rule (rc 1)' 1 "$rc"
 HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" list "$m6" >/dev/null 2>&1; rc=$?
 check '8. with HIMMEL_LEGACY_NAMES=0 an old legs manifest is not a schema-1 manifest (rc 1)' 1 "$rc"
 check '8. with HIMMEL_LEGACY_NAMES=0 a workers manifest still lists' "$l1" "$(HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" list "$m8" 2>/dev/null)"
-# the writer edits the array the readers read: `workers` when the manifest holds one, and a new manifest
-# says `workers` only with legacy names off
 bash "$SCRIPT" add "$m8b" --lane native "$l3" >/dev/null 2>&1; rc=$?
 check '8. add to a manifest holding both arrays succeeds (rc 0)' 0 "$rc"
 check '8. the add lands in the workers array the readers read' 2 "$(jq '.workers | length' "$m8b")"
@@ -189,7 +172,6 @@ check '8. and it lists with HIMMEL_LEGACY_NAMES=0' "$l1" "$(HIMMEL_LEGACY_NAMES=
 HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" add "$m6" --lane native "$l3" >/dev/null 2>&1; rc=$?
 check '8. with HIMMEL_LEGACY_NAMES=0 an add to an old legs manifest is refused (rc 1)' 1 "$rc"
 
-# 9. M1b: every write says `workers` and drops `legs`, an old legs manifest included (same entries, same order).
 m9a="$tmp/m1b-add.fleet.json"
 printf '{"schema":1,"chains":{"c1":["N70"]},"legs":[{"doc":"%s","label":"N70","added":"x","lane":"opus"},{"doc":"%s","label":"N71","added":"y"}]}\n' "$l1" "$l2" > "$m9a"
 bash "$SCRIPT" add "$m9a" --lane native "$l3" >/dev/null 2>&1; rc=$?
@@ -213,7 +195,6 @@ bash "$SCRIPT" add "$m7" --lane native $'/a/x.md\n/b/y.md' >/dev/null 2>&1; rc=$
 check '7c. a doc argument holding a newline is refused (rc 2), not split into two rows' 2 "$rc"
 check '7c. a newline-holding argument adds no row' 0 "$(jq -r '.workers | length' "$m7" 2>/dev/null || echo 0)"
 
-# N2: re-adding a listed doc with a different lane/lockless is refused, not ignored.
 m8="$tmp/m8.json"
 bash "$SCRIPT" add "$m8" --lane native "$l1" >/dev/null 2>&1
 bash "$SCRIPT" add "$m8" --lane claudex "$l1" >/dev/null 2>&1; rc=$?
@@ -227,7 +208,6 @@ bash "$SCRIPT" add "$m8" "$l1" >/dev/null 2>&1; rc=$?
 check '7d. re-adding a listed doc with no --lane is refused too (rc 2), no exception to the rule' 2 "$rc"
 check '7d. still one row' 1 "$(jq '.workers | length' "$m8")"
 
-# an optional autocompact A/B arm is stored, validated and conflict-checked.
 m9="$tmp/m9.json"
 bash "$SCRIPT" add "$m9" --lane native --arm 400k "$l1" >/dev/null 2>&1; rc=$?
 check '7e. add --arm 400k (rc 0)' 0 "$rc"
@@ -242,7 +222,6 @@ check '7e. the refused re-add leaves the arm alone' 400k "$(jq -r '.workers[0].a
 bash "$SCRIPT" add "$m9" --lane native --arm 400k "$l1" >/dev/null 2>&1; rc=$?
 check '7e. re-adding with the same arm stays a no-op (rc 0)' 0 "$rc"
 
-# a listed row with no arm takes the arm the launcher reports; a different lane, lockless or arm is still refused and writes nothing.
 m7f="$tmp/m7f.json"
 bash "$SCRIPT" add "$m7f" --lane native --pending "$l1" >/dev/null 2>&1
 bash "$SCRIPT" add "$m7f" --lane native --arm 200k "$l1" >/dev/null 2>&1; rc=$?
@@ -314,18 +293,15 @@ check '9. watch add on a missing manifest creates a schema-1 one' "0 1 0 4765" "
 for i in 1 2 3 4 5 6; do bash "$SCRIPT" watch "$m11" add "50$i" >/dev/null 2>&1 & done; wait
 check '9. concurrent watch adds lose no row' 7 "$(jq '.watch | length' "$m11" 2>/dev/null)"
 
-# 8. usage.
 bash "$SCRIPT" >/dev/null 2>&1; rc=$?
 check '8. no verb is a usage error (rc 2)' 2 "$rc"
 bash "$SCRIPT" frob "$m" >/dev/null 2>&1; rc=$?
 check '8. an unknown verb is a usage error (rc 2)' 2 "$rc"
 
-# Attempt metadata changes only an existing exact worker registration. Readers
-# still see pending/unknown/launched rows through the public legacy list API.
 mkdir "$tmp/attempts"
 am="$tmp/attempts/chief.json"
-ad="$tmp/HIMMEL-8-N81-attempt.md"
-bd="$tmp/HIMMEL-8-N82-peer.md"
+ad="$tmp/ACME-8-N81-attempt.md"
+bd="$tmp/ACME-8-N82-peer.md"
 bash "$SCRIPT" add "$am" --lane api "$ad" "$bd"
 jq '.foreign = {keep:true} | .workers[0].foreign = ["keep"]' "$am" > "$tmp/edit.json"
 cp "$tmp/edit.json" "$am"
@@ -369,7 +345,6 @@ bash "$SCRIPT" attempt bind "$am" "$bd" --attempt-id B2
 bash "$SCRIPT" attempt settle "$am" "$bd" --attempt-id B1 --phase refused >/dev/null 2>&1; rc=$?
 check 'old refusal replay cannot remove retry' 1 "$rc"
 check 'retry retains identity' B2 "$(jq -r '.workers[1].attempt.attempt_id' "$am")"
-# Foreign/legacy attempt metadata is never silently adopted as verified intent.
 jq '.workers[1].attempt = {custom:"unknown"}' "$am" > "$tmp/edit.json"
 cp "$tmp/edit.json" "$am"
 bash "$SCRIPT" attempt bind "$am" "$bd" --attempt-id B3 >/dev/null 2>&1; rc=$?
@@ -386,16 +361,14 @@ jq '.workers[1] |= (del(.attempt_id) | .label="N999")' "$am" > "$tmp/edit.json"
 cp "$tmp/edit.json" "$am"
 bash "$SCRIPT" attempt bind "$am" "$bd" --attempt-id B5 >/dev/null 2>&1; rc=$?
 check 'mismatched registered worker label refuses bind' 1 "$rc"
-# Two binders must not replace one another, even when both saw a bare row.
-bash "$SCRIPT" add "$am" --lane native "$tmp/HIMMEL-8-N83-race.md"
-cdoc="$tmp/HIMMEL-8-N83-race.md"
+bash "$SCRIPT" add "$am" --lane native "$tmp/ACME-8-N83-race.md"
+cdoc="$tmp/ACME-8-N83-race.md"
 bash "$SCRIPT" attempt bind "$am" "$cdoc" --attempt-id C1 > "$tmp/bind1" 2>&1 & p1=$!
 bash "$SCRIPT" attempt bind "$am" "$cdoc" --attempt-id C2 > "$tmp/bind2" 2>&1 & p2=$!
 wait "$p1"; r1=$?; wait "$p2"; r2=$?
 check 'competing binders leave exactly one pending identity' 1 "$((r1+r2))"
 winner="$(jq -r --arg d "$cdoc" '.workers[] | select(.doc==$d) | .attempt.attempt_id' "$am")"
 check 'pending race keeps one intact worker row' 1 "$(jq --arg d "$cdoc" '[.workers[] | select(.doc==$d and .attempt.phase=="pending")] | length' "$am")"
-# Failed publication cannot drop ownership or certify refusal.
 mkdir "$tmp/fail-bin"
 printf '#!/usr/bin/env bash\nexit 73\n' > "$tmp/fail-bin/mv"
 chmod +x "$tmp/fail-bin/mv"
@@ -403,7 +376,6 @@ before="$(jq -Sc . "$am")"
 PATH="$tmp/fail-bin:$PATH" bash "$SCRIPT" attempt settle "$am" "$cdoc" --attempt-id "$winner" --phase refused >/dev/null 2>&1; rc=$?
 check 'failed settle is visible' 1 "$rc"
 check 'failed settle retains previous owner and receipt pointer' "$before" "$(jq -Sc . "$am")"
-# Settlement is bookkeeping and must remain possible after control disappears.
 rm "$tmp/attempts/fleet-control.json"
 bash "$SCRIPT" attempt settle "$am" "$cdoc" --attempt-id "$winner" --phase unknown; rc=$?
 check 'lost control still permits identity-matched unknown settlement' 0 "$rc"
@@ -412,13 +384,13 @@ check 'lost control refuses new bind' 1 "$rc"
 
 m10="$tmp/m10/chief.fleet.json"; mkdir -p "$tmp/m10"
 free="$tmp/m10/queue-lock-free"; printf '#!/bin/bash\nexit 0\n' > "$free"; chmod +x "$free"
-fresh="$tmp/m10/HIMMEL-10-N80-fresh.md"; printf '# worker\n\n## Results\n' > "$fresh"
-started="$tmp/m10/HIMMEL-11-N81-started.md"; printf '# worker\n\n## Results\n\n- 10:00 LIVE — started\n' > "$started"
+fresh="$tmp/m10/ACME-10-N80-fresh.md"; printf '# worker\n\n## Results\n' > "$fresh"
+started="$tmp/m10/ACME-11-N81-started.md"; printf '# worker\n\n## Results\n\n- 10:00 LIVE — started\n' > "$started"
 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" add "$m10" --lane native "$fresh" "$started" >/dev/null 2>&1; rc=$?
 check '10. a plain add of a fresh and a started doc succeeds' 0 "$rc"
 check '10. the doc with no session is written as a pending row' pending "$(jq -r --arg d "$fresh" '.workers[] | select(.doc == $d) | .registration // "live"' "$m10")"
 check '10. the doc with a LIVE bullet is written as a live row' live "$(jq -r --arg d "$started" '.workers[] | select(.doc == $d) | .registration // "live"' "$m10")"
-onit="$tmp/m10/HIMMEL-12-N82-onit.md"; printf '# worker\n\n## Results\n' > "$onit"
+onit="$tmp/m10/ACME-12-N82-onit.md"; printf '# worker\n\n## Results\n' > "$onit"
 WORKER_SESSION_DOC="$onit" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(30)' & live=$!
 sleep .2
 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" add "$m10" --lane native "$onit" >/dev/null 2>&1; rc=$?
@@ -428,7 +400,7 @@ check '10. the doc a claude session is on is written as a live row' live "$(jq -
 
 mkdir -p "$tmp/m11"
 m11="$tmp/m11/chief.fleet.json"
-t1="$tmp/m11/HIMMEL-10798-N1-t3-a-2026-11-24.md"; t2="$tmp/m11/T3ASK-abcd1234-2026-11-24.md"; t3d="$tmp/m11/T3ASK-ffff0000-2026-11-24.md"
+t1="$tmp/m11/ACME-10798-N1-t3-a-2026-11-24.md"; t2="$tmp/m11/T3ASK-abcd1234-2026-11-24.md"; t3d="$tmp/m11/T3ASK-ffff0000-2026-11-24.md"
 bash "$SCRIPT" add "$m11" --lane t3 --lockless --pending "$t1" "$t2" >/dev/null 2>&1; rc=$?
 check '11. add --lane t3 --lockless is accepted' 0 "$rc"
 check '11. the t3 lane is stored' t3 "$(jq -r --arg d "$t1" '.workers[] | select(.doc == $d) | .lane' "$m11")"

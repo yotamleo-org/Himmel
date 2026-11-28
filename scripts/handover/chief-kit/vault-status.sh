@@ -38,7 +38,7 @@ if [ "$want_path" -eq 1 ]; then printf '%s\n' "$vault"; exit 0; fi
 if [ -z "$vault" ]; then printf 'skip\n'; exit 0; fi
 
 g() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 10} git --no-optional-locks -C "$vault" "$@"; }
-fmt_age() { # <seconds>
+fmt_age() {
     local s="$1"
     [ "$s" -ge 0 ] 2>/dev/null || s=0
     if [ "$s" -ge 172800 ]; then printf '%sd' $((s / 86400))
@@ -50,10 +50,9 @@ now="$(date +%s)"
 stall_min="${TICK_VAULT_STALL_MIN:-20}"; lag_min="${TICK_VAULT_PUSHLAG_MIN:-60}"
 case "$stall_min" in ''|*[!0-9]*) stall_min=20 ;; esac
 case "$lag_min" in ''|*[!0-9]*) lag_min=60 ;; esac
-stall_min=$((10#$stall_min)); lag_min=$((10#$lag_min))   # 08/09 are not octal
+stall_min=$((10#$stall_min)); lag_min=$((10#$lag_min))
 
 g rev-parse --git-dir >/dev/null 2>&1 || { printf 'unknown\n'; exit 0; }
-# -z turns off path quoting; tr then makes it line-based
 staged="$(g diff --cached --name-only -z 2>/dev/null | tr '\0' '\n'; exit "${PIPESTATUS[0]}")" || { printf 'unknown\n'; exit 0; }
 dirty="$(g diff --name-only -z 2>/dev/null | tr '\0' '\n'; exit "${PIPESTATUS[0]}")" || { printf 'unknown\n'; exit 0; }
 idx="$(g rev-parse --path-format=absolute --git-path index 2>/dev/null)" || idx=""
@@ -63,7 +62,6 @@ n=0; oldest=""
 if [ -n "$files" ]; then
     while IFS= read -r f; do
         n=$((n + 1))
-        # a deleted path has no mtime of its own: the index's stands in for it
         m="$(stat -c %Y "$vault/$f" 2>/dev/null)" || m="$(stat -c %Y "$idx" 2>/dev/null)" || continue  # gnu-ok: chief kit is Linux-only
         if [ -z "$oldest" ] || [ "$m" -lt "$oldest" ]; then oldest="$m"; fi
     done <<EOF
@@ -73,8 +71,6 @@ fi
 if [ "$n" -gt 0 ] && [ -n "$oldest" ]; then
     age=$((now - oldest))
     if [ "$age" -ge $((stall_min * 60)) ]; then
-        # the reason vault-autosync.sh recorded for its last refused commit:
-        # one comma-free token, <hook id>:<first refused file>; absent → the two-field form
         reason=""
         rf="$(g rev-parse --path-format=absolute --git-path vault-autosync-reason 2>/dev/null)" || rf=""  # swallow-ok: the reason is optional, STALL stays two-field without it
         if [ -n "$rf" ] && [ -f "$rf" ]; then
@@ -86,7 +82,6 @@ if [ "$n" -gt 0 ] && [ -n "$oldest" ]; then
 fi
 
 g rev-parse --verify -q '@{u}' >/dev/null 2>&1; up_rc=$?
-# rc 1 = no upstream configured (nothing to lag behind); any other rc is a failed read
 case "$up_rc" in 0|1) : ;; *) printf 'unknown\n'; exit 0 ;; esac
 if [ "$up_rc" -eq 0 ]; then
     ahead="$(g log '@{u}..HEAD' --format=%ct 2>/dev/null)" || { printf 'unknown\n'; exit 0; }

@@ -17,7 +17,7 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -59,15 +59,13 @@ export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESS
 export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export DOC="$W/handover/chief.md" TOKEN=t WORKERS=''
 
-# mkleg <id-slug> [bullet...]: a worker doc whose marker bullets are the args.
 mkleg() {
-    local f="$W/handover/HIMMEL-9$1.md"; shift
+    local f="$W/handover/ACME-9$1.md"; shift
     printf '# leg\n' > "$f"
     local b
     for b in "$@"; do printf '%s\n' "$b" >> "$f"; done
     printf '%s' "$f"
 }
-# manifest <doc:minutes-ago>...: a fleet manifest with each worker added N min ago.
 manifest() {
     local m="$W/handover/chief.fleet.json" legs="" e d t
     for e in "$@"; do
@@ -77,12 +75,11 @@ manifest() {
     printf '{"schema":1,"legs":[%s]}\n' "$legs" > "$m"
     printf '%s' "$m"
 }
-field() { # <field> <tick output>
+field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 run_from() { bash "$SUT" --workers-from "$1" 2>/dev/null; }
 
-# --- NOLIVE: at / before the threshold -------------------------------------
 old="$(mkleg 901-N901-old)"; young="$(mkleg 902-N902-young)"
 m="$(manifest "$old:20" "$young:2")"
 out="$(run_from "$m")"
@@ -100,7 +97,6 @@ m="$(manifest "$old:4")"
 check 'TICK_NOLIVE_MIN=5 (4 min is still FREE)' 'N901:FREE' "$(field workers "$(run_from "$m")")"
 unset TICK_NOLIVE_MIN
 
-# --- later states are never NOLIVE ------------------------------------------
 wr="$(mkleg 903-N903-wrapped '- 10:00 LIVE — x' '- 10:30 WRAPPED — done')"
 rd="$(mkleg 904-N904-ready '- 10:00 READY 1 abc GREEN')"
 lv="$(mkleg 905-N905-live '- 10:00 LIVE — working')"
@@ -110,59 +106,50 @@ m="$(manifest "$wr:30" "$rd:30" "$lv:30" "$bl:30" "$fresh:30")"
 out="$(run_from "$m")"
 check 'WRAPPED / READY / LIVE / BLOCKED / held-lock legs are never NOLIVE' 'N903:WRAPPED,N904:FREE,N905:FREE,N906:FREE,N910:FRESH' "$(field workers "$out")"
 
-# --- start time fallbacks: launch log armed line, then doc mtime ------------
 nm="$(mkleg 907-N907-nomanifest)"
 touch -d '30 minutes ago' "$nm"
 check 'no manifest, no launch log: the doc mtime starts the clock (old = NOLIVE)' 'N907:NOLIVE' "$(field workers "$(bash "$SUT" --workers "$nm" 2>/dev/null)")"
 touch "$nm"
 check 'no manifest, no launch log: a fresh doc is still FREE' 'N907:FREE' "$(field workers "$(bash "$SUT" --workers "$nm" 2>/dev/null)")"
 ts="$(/bin/date -d '40 minutes ago' +%F_%T)"  # gnu-ok: Linux-only kit
-printf '%s armed: name=HIMMEL-9907-N907-nomanifest doc=%s signal=x deadline=y role=leg\n' "$ts" "$nm" > "$W/chief-work/chain/a.launch.log"
+printf '%s armed: name=ACME-9907-N907-nomanifest doc=%s signal=x deadline=y role=leg\n' "$ts" "$nm" > "$W/chief-work/chain/a.launch.log"
 check 'the launch log armed: line (older than the fresh doc) starts the clock' 'N907:NOLIVE' "$(field workers "$(bash "$SUT" --workers "$nm" 2>/dev/null)")"
 rm -f "$W/chief-work/chain/a.launch.log"
 
-# --- FORKED ------------------------------------------------------------------
 fk="$(mkleg 908-N908-forked)"; nf="$(mkleg 909-N909-notforked)"; nt="$(mkleg 911-N911-notranscript)"
-printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-9908-N908-forked","sessionId":"s1"}' '{"type":"continued-in","sessionId":"s1","continuedInSessionId":"s2"}' '{"type":"cost-state","sessionId":"s1"}' > "$W/projects/p/s1.jsonl"
-printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-9909-N909-notforked","sessionId":"s3"}' '{"type":"assistant","sessionId":"s3"}' > "$W/projects/p/s3.jsonl"
-# a transcript that only MENTIONS the name is not a custom-title link: never guessed
-printf '%s\n' '{"type":"user","text":"HIMMEL-9911-N911-notranscript"}' '{"type":"continued-in","sessionId":"s4"}' > "$W/projects/p/s4.jsonl"
+printf '%s\n' '{"type":"custom-title","customTitle":"ACME-9908-N908-forked","sessionId":"s1"}' '{"type":"continued-in","sessionId":"s1","continuedInSessionId":"s2"}' '{"type":"cost-state","sessionId":"s1"}' > "$W/projects/p/s1.jsonl"
+printf '%s\n' '{"type":"custom-title","customTitle":"ACME-9909-N909-notforked","sessionId":"s3"}' '{"type":"assistant","sessionId":"s3"}' > "$W/projects/p/s3.jsonl"
+printf '%s\n' '{"type":"user","text":"ACME-9911-N911-notranscript"}' '{"type":"continued-in","sessionId":"s4"}' > "$W/projects/p/s4.jsonl"
 m="$(manifest "$fk:1" "$nf:1" "$nt:1")"
 check 'a leg whose custom-title transcript ends in continued-in reads FORKED at once; the others are untouched' 'N908:FORKED,N909:FREE,N911:FREE' "$(field workers "$(run_from "$m")")"
 m="$(manifest "$fk:30" "$nf:30" "$nt:30")"
 check 'FORKED wins over NOLIVE; a missing transcript is skipped (NOLIVE by age, never FORKED)' 'N908:FORKED,N909:NOLIVE,N911:NOLIVE' "$(field workers "$(run_from "$m")")"
-# a continuation under the same title that does not end in continued-in is alive
-printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-9908-N908-forked","sessionId":"s2"}' '{"type":"assistant","sessionId":"s2"}' > "$W/projects/p/s2.jsonl"
+printf '%s\n' '{"type":"custom-title","customTitle":"ACME-9908-N908-forked","sessionId":"s2"}' '{"type":"assistant","sessionId":"s2"}' > "$W/projects/p/s2.jsonl"
 touch -d '1 minute ago' "$W/projects/p/s1.jsonl"
 check 'the newest transcript under the title decides: a live continuation is not FORKED' 'N908:NOLIVE' "$(field workers "$(run_from "$(manifest "$fk:30")")")"
 rm -f "$W/projects/p/s2.jsonl"
-# a forked worker that has since wrapped reads WRAPPED
 printf '%s\n' '- 10:00 WRAPPED — done' >> "$fk"
 check 'a wrapped leg is never FORKED' 'N908:WRAPPED' "$(field workers "$(run_from "$(manifest "$fk:30")")")"
 
-# a worker that has written any marker bullet is never relabelled FORKED
 mk="$(mkleg 912-N912-markerfork '- 10:00 LIVE — working')"
-printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-9912-N912-markerfork","sessionId":"s5"}' '{"type":"continued-in","sessionId":"s5"}' > "$W/projects/p/s5.jsonl"
+printf '%s\n' '{"type":"custom-title","customTitle":"ACME-9912-N912-markerfork","sessionId":"s5"}' '{"type":"continued-in","sessionId":"s5"}' > "$W/projects/p/s5.jsonl"
 check 'a LIVE leg whose transcript ended in continued-in is not relabelled FORKED' 'N912:FREE' "$(field workers "$(run_from "$(manifest "$mk:1")")")"
-# a resumed session appends records after continued-in: not forked
 rs="$(mkleg 913-N913-resumed)"
-printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-9913-N913-resumed","sessionId":"s6"}' '{"type":"continued-in","sessionId":"s6"}' '{"type":"assistant","sessionId":"s6"}' '{"type":"cost-state","sessionId":"s6"}' > "$W/projects/p/s6.jsonl"
+printf '%s\n' '{"type":"custom-title","customTitle":"ACME-9913-N913-resumed","sessionId":"s6"}' '{"type":"continued-in","sessionId":"s6"}' '{"type":"assistant","sessionId":"s6"}' '{"type":"cost-state","sessionId":"s6"}' > "$W/projects/p/s6.jsonl"
 check 'a transcript that resumed after continued-in is not FORKED' 'N913:FREE' "$(field workers "$(run_from "$(manifest "$rs:1")")")"
 
-# --- threshold parsing and launch-log ordering --------------------------------
 export TICK_NOLIVE_MIN=08
 check 'a leading-zero TICK_NOLIVE_MIN is decimal, not an octal error (9 min is NOLIVE)' 'N901:NOLIVE' "$(field workers "$(run_from "$(manifest "$old:9")")")"
 unset TICK_NOLIVE_MIN
 ln="$(mkleg 914-N914-logorder)"
 touch -d '30 minutes ago' "$ln"
 {
-    printf '%s armed: name=HIMMEL-9914-N914-logorder doc=%s signal=x deadline=y role=leg\n' "$(/bin/date -d '40 minutes ago' +%F_%T)" "$ln"  # gnu-ok: Linux-only kit
-    printf '%s armed: name=HIMMEL-9914-N914-logorder doc=%s signal=x deadline=y role=leg\n' "$(/bin/date -d '2 minutes ago' +%F_%T)" "$ln"  # gnu-ok: Linux-only kit
+    printf '%s armed: name=ACME-9914-N914-logorder doc=%s signal=x deadline=y role=leg\n' "$(/bin/date -d '40 minutes ago' +%F_%T)" "$ln"  # gnu-ok: Linux-only kit
+    printf '%s armed: name=ACME-9914-N914-logorder doc=%s signal=x deadline=y role=leg\n' "$(/bin/date -d '2 minutes ago' +%F_%T)" "$ln"  # gnu-ok: Linux-only kit
 } > "$W/chief-work/chain/b.launch.log"
 check 'the newest armed: timestamp wins over an older one (2 min ago is FREE)' 'N914:FREE' "$(field workers "$(bash "$SUT" --workers "$ln" 2>/dev/null)")"
 rm -f "$W/chief-work/chain/b.launch.log"
 
-# --- the waiter wakes when workers= moves FREE -> NOLIVE / FREE -> FORKED -------
 STUB="$W/stub"; mkdir -p "$STUB"
 cat > "$STUB/tick.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -176,7 +163,7 @@ tick_line() {
     printf 'TICK 03:00 hb=1m legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:? inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip\n' "$1" > "$STUB/tick.line"
 }
 wait_hb() { local n=0; while [ "$n" -lt 50 ]; do grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
-waiter_case() { # <name> <baseline legs> <new legs>
+waiter_case() {
     local inbox="$W/in-$1/consoles/c.md" n=0 pid
     inbox="$W/in-${#1}-$2-$3/consoles/c.md"
     mkdir -p "$(dirname "$inbox")"; : > "$inbox"

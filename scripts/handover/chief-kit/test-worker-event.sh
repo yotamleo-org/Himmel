@@ -67,7 +67,6 @@ check "3 rc" "$rc" 0
 contains "3 worker doc" "$calls" "/h/HIMMEL-1-N2078-foo-2026-10-14.md"
 lacks "3 no --pr" "$calls" "--pr"
 
-# a worker message that leads with its label and ticket key still routes
 run "N2088 HIMMEL-2 MERGED #2566 → abcdef01 WRAPPED: lock released"
 check "3b label-first rc" "$rc" 0
 contains "3b label-first args" "$calls" "--pr 2566"
@@ -114,7 +113,6 @@ check "6g a listed label plus a label listed only through its successor rc" "$rc
 contains "6g reason" "$out" "ambiguous-label"
 check "6g wrap not run" "$calls" ""
 
-# a MERGED/WRAPPED from N4304 finds the resumed manifest entry N4304b
 cat > "$W/list-resume" <<'EOF'
 #!/usr/bin/env bash
 [ "$#" -eq 1 ] && [ "${1##*/}" = fleet.json ] || exit 1
@@ -137,14 +135,12 @@ LE_LIST="$W/list-resume2" run "MERGED #4400 → abcdef01 (N4304)"
 check "6d2 8424 two resumed entries for one label: rc" "$rc" 10
 contains "6d2 8424 reason" "$out" "ESCALATE ambiguous-label"
 check "6d2 8424 wrap not run" "$calls" ""
-# a replay of a label already recorded closed cannot tell the closed worker from its successor
 printf '%s\n' '- 10:00 N4304 WRAPPED, window closed.' > "$W/doc"
 LE_LIST="$W/list-resume" run "MERGED #4400 → abcdef01 (N4304)"
 check "6d3 8424 closed label with a successor entry: rc" "$rc" 10
 contains "6d3 8424 reason" "$out" "ESCALATE ambiguous-label"
 check "6d3 8424 wrap not run" "$calls" ""
 : > "$W/doc"
-# the label must match the doc's file name, not a directory or slug that mentions it
 cat > "$W/list-slug" <<'EOF'
 #!/usr/bin/env bash
 [ "$#" -eq 1 ] && [ "${1##*/}" = fleet.json ] || exit 1
@@ -152,7 +148,6 @@ echo ok >> "$0.ran"
 printf '%s\n' /h/N4304b-dir/HIMMEL-8-N9000-check-status.md /h/HIMMEL-8-N9000-see-N4304b-note.md
 EOF
 chmod +x "$W/list-slug"
-# a list stub that failed would read as an empty manifest and make the not-in-manifest rows pass: prove it listed
 rm -f "$W/list-slug.ran" "$W/list-resume.ran"
 LE_LIST="$W/list-slug" run "WRAPPED N4304"
 check "6d4 8424 a directory or slug naming N4304b is not the worker: rc" "$rc" 10
@@ -179,7 +174,6 @@ printf -- '- MERGED #2566 N2088\n' | bash "$SCRIPT" --doc "$W/doc" --fleet "$W/f
 check "8 stdin bullet rc" "$rc" 0
 contains "8 handled" "$(cat "$W/o")" "HANDLED wrap-merged N2088"
 
-# 12. the station sync after a MERGED
 cat > "$W/station" <<'EOF'
 #!/usr/bin/env bash
 echo "station $*" >> "$LE_CALLS"
@@ -189,9 +183,6 @@ exit "${LE_STATION_RC:-0}"
 EOF
 chmod +x "$W/station"
 
-# The sync runs detached (its --versions fetches and rebuilds are unbounded): the
-# line comes back at once with station=pending, the sync's output lands in the log
-# and its verdict in the state file tick.sh reads.
 export LE_STATION_LOG="$W/station.log"
 await() { local i=0; while [ "$i" -lt 50 ]; do grep -qF -- "$2" "$1" 2>/dev/null && return 0; sleep 0.1; i=$((i+1)); done; return 1; }
 
@@ -226,7 +217,6 @@ pkill -f "$W/station-hang" 2>/dev/null || true
 run "WRAPPED N2078"
 lacks "12 WRAPPED runs no station sync" "$calls" "station"
 
-# 12e. a WRAPPED wrap starts the sync for the PR wrap-merged proved, not a bullet or other output
 printf '%s\n' '# worker' '- PR 111 opened' '- READY 222 abcdef0123456789abcdef0123456789abcdef01 GREEN' '- WRAPPED — done' > "$W/HIMMEL-5-N5050-real-2026-11-04.md"
 cat > "$W/list-real" <<'EOF3'
 #!/usr/bin/env bash
@@ -247,7 +237,6 @@ lacks "12e MERGED does not take the printed PR" "$(cat "$LE_CALLS")" "station --
 LE_WRAP_RC=3 run "MERGED #2566 N2088"
 lacks "12 failed wrap runs no station sync" "$calls" "station"
 
-# 9. the worker named only by its session name (the worker doc's stem) routes
 run "WRAPPED HIMMEL-2-N2088-bar-2026-10-14 lock released"
 check "9 session-name rc" "$rc" 0
 contains "9 session-name worker doc" "$calls" "/h/HIMMEL-2-N2088-bar-2026-10-14.md"
@@ -261,7 +250,6 @@ contains "9e longer unlisted session does not match a listed stem" "$out" "ESCAL
 run "WRAPPED HIMMEL-9-nobody-2026-10-14"
 contains "9c unknown session still no-label" "$out" "ESCALATE no-label"
 
-# 10. a handled event re-renders the workers line; an escalated one does not
 run "WRAPPED N2078"
 contains "10 live-state ran" "$(cat "$LE_LIVE_CALLS")" "live $W/doc"
 run "READY 1 abc N2078"
@@ -272,7 +260,6 @@ LE_LIVE_RC=1 LE_LIVE_ERR="live-state: boom" run "WRAPPED N2078"
 check "10d live-state failure rc" "$rc" 0
 contains "10d live-state failure surfaced" "$out" "live-state=failed"
 
-# 11. end to end with the real live-state.sh: the wrapped worker leaves the workers line
 cat > "$W/c.md" <<'EOF2'
 # chief
 
@@ -287,7 +274,6 @@ check "11 rc" "$rc" 0
 lacks "11 workers line drops the wrapped worker" "$(cat "$W/c.md")" "N2078:"
 contains "11 workers line is none" "$(cat "$W/c.md")" "workers: none"
 
-# 12. a WRAPPED message that mentions deferred / follow-up / residual must name a ticket
 run "WRAPPED N2078. Deferred: the retry path."
 check "12a unkeyed deferred rc" "$rc" 10
 contains "12a escalate reason" "$out" "ESCALATE unfiled-residual"
@@ -318,7 +304,6 @@ check "12h a plain wrap rc" "$rc" 0
 run "MERGED #2566 → abcdef01 N2088. Follow-up: x"
 check "12i MERGED is not checked here rc" "$rc" 0
 
-# 13. a WRAPPED worker whose doc names no PR (a research worker) is closed directly, not sent to wrap-merged
 cat > "$W/close" <<'EOF3'
 #!/usr/bin/env bash
 echo "close $*" >> "$LE_CALLS"
@@ -376,8 +361,6 @@ check "13e MERGED on an OPEN PR rc" "$rc" 10
 contains "13e MERGED on an OPEN PR escalates" "$out" "ESCALATE wrap-merged-failed rc=3"
 lacks "13e MERGED on an OPEN PR: close not run" "$calls" "close"
 
-# 13b. a WRAPPED that resolves to a successor doc with no PR of its own, while the original sibling names one,
-# takes wrap-merged's merge verification, never the direct close
 printf '%s\n' '## Results' '- 10:00 READY 2553 abc' '- 10:30 WRAPPED hand-off' > "$W/HIMMEL-6-N5001-orig-2026-10-14.md"
 printf '%s\n' '## Results' '- 11:00 WRAPPED done' > "$W/HIMMEL-6-N5001b-orig-2026-10-14-RESUME.md"
 printf '%s\n' '## Results' '- 10:30 WRAPPED hand-off' > "$W/HIMMEL-7-N5002-plain-2026-10-14.md"
@@ -394,7 +377,6 @@ lacks "13b successor with a PR-marked original is not closed directly" "$calls" 
 LE_LIST="$W/list13b" run "WRAPPED N5002."
 contains "13b successor and original both without a PR: direct close" "$calls" "close --fleet $W/fleet.json $W/HIMMEL-7-N5002b-plain-2026-10-14-RESUME.md"
 lacks "13b no PR anywhere: wrap-merged not run" "$calls" "wrap --doc"
-# a legacy-named original (-leg<k>-) and a multi-letter successor (N5004bc) are still siblings of one worker
 printf '%s\n' '## Results' '- 10:00 READY 2554 abc' '- 10:30 WRAPPED hand-off' > "$W/HIMMEL-8-legN5004-orig-2026-10-14.md"
 printf '%s\n' '## Results' '- 11:00 WRAPPED done' > "$W/HIMMEL-8-N5004bc-orig-2026-10-14-RESUME.md"
 cat > "$W/list13c" <<EOF3
@@ -405,8 +387,6 @@ chmod +x "$W/list13c"
 LE_LIST="$W/list13c" run "WRAPPED N5004."
 contains "13b legacy-named original with a PR goes to wrap-merged" "$calls" "wrap --doc $W/doc --fleet $W/fleet.json $W/HIMMEL-8-N5004bc-orig-2026-10-14-RESUME.md"
 lacks "13b legacy-named original with a PR is not closed directly" "$calls" "close"
-# 13d. unrelated docs in the directory cost no worker_base call each (the live handovers dir holds thousands;
-# worker_base forks sed, so a sed shim counts the calls): the count with 40 extra unrelated docs equals the count without
 D13="$W/d13d"; mkdir -p "$D13" "$W/shim"
 cat > "$W/shim/sed" <<EOF5
 #!/usr/bin/env bash
@@ -435,7 +415,6 @@ check "13d unrelated docs add no worker_base calls" "$(wc -l < "$W/sedcalls" | t
 LE_LIST="$W/list13" run "MERGED #2566 N3001"
 contains "13 MERGED never takes the close path" "$calls" "wrap --doc"
 
-# a worker already closed has left the manifest; wrap-merged's chief-doc bullet proves it
 printf '%s\n' '- 10:00 MERGED #2566 → abcdef01 (N9999, HIMMEL-9 Done). N9999 WRAPPED, window closed.' > "$W/doc"
 run "WRAPPED N9999"
 check "14 re-run on a closed worker rc" "$rc" 0
@@ -447,7 +426,6 @@ run "WRAPPED N999"
 contains "14 a label that is only a prefix of the closed one still escalates" "$out" "ESCALATE not-in-manifest N999"
 : > "$W/doc"
 
-# 15. READY: with the auto_go flag on it goes to auto-go.sh (a stub through LE_AUTOGO), live; the chief doc gets an AUTO-GO bullet
 H40=0780b95dcad44fe293c7798066626cd52bb2dce0
 wait_for_autogo_call() { local i=0; while [ ! -s "$LE_CALLS" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; calls="$(cat "$LE_CALLS")"; }
 pause_then_read_calls() { sleep 1; calls="$(cat "$LE_CALLS")"; }
@@ -516,7 +494,6 @@ contains "15h a WOULD-GO from a live run is an error" "$out" "ESCALATE auto-go-e
 LE_AUTOGO_OUT="GO-SENT 2554 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
 contains "15h a GO-SENT for another PR is an error" "$out" "ESCALATE auto-go-error rc=0 GO-SENT 2554"
 
-# a warning auto-go.sh prints on stderr before its answer does not hide the answer
 WARN="auto-go: warning - the audit row could not be written to /x"
 LE_AUTOGO_ERR="$WARN" LE_AUTOGO_OUT="GO-SENT 2553 $H40 to N2088 bus=#7 qid=q1" run "READY 2553 $H40 GREEN N2088"
 check "15j a sent GO behind a stderr warning is handled" "$out" "HANDLED auto-go N2088"
@@ -539,8 +516,6 @@ contains "15f a READY with no full head" "$out" "ESCALATE ready-unparsed"
 check "15f auto-go not run" "$calls" ""
 unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
 
-# 16. series routing (stacked_series): the REAL series-ledger.py find on a real ledger and manifest file, never a stub.
-# N8 passed the series to N9 (the ledger writer); each doc names a PR, so at base a WRAPPED from either runs wrap-merged.
 printf 'auto_go\toff\tfeature\tHIMMEL-8349\tHIMMEL-8404\t2099-01-01\tfixture\nstacked_series\toff\tfeature\tHIMMEL-8349\tHIMMEL-8349\t2099-01-01\tfixture\n' > "$W/flags16.tsv"
 export HIMMEL_FLAGS_TSV="$W/flags16.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo" HIMMEL_FLAG_AUTO_GO=1 HIMMEL_FLAG_STACKED_SERIES=1
 SD="$W/ser-docs"; mkdir -p "$SD"
@@ -552,7 +527,6 @@ cat > "$W/list16" <<EOF16
 printf '%s\n' $SA $SW /h/HIMMEL-1-N2078-foo-2026-10-14.md
 EOF16
 chmod +x "$W/list16"
-# mkser <dir> <manifest workers json>: a bucket whose ledger s16 has writer N9 after N8 passed the series on
 mkser() {
     mkdir -p "$1/series"
     python3 -I "$HERE/series-ledger.py" create --ledger "$1/series/s16.json" --sid s16 --completes-ticket no --writer "$SA" >/dev/null 2>&1
@@ -738,7 +712,6 @@ check "19 the audit row: outcome escalate for the suffixed worker" "$(printf '%s
 check "19 no GO file is written" "$(find "$W/root19" -iname '*go*' -not -name 'auto-go.jsonl' -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR AUTO_GO_ANCHOR GH_CMD JIRA_CMD LE_HEAD19
 
-# The actual event route must persist before even a stub close.
 PKEY=HIMMEL-9848
 PDOC="$W/$PKEY-N42-proof.md"
 printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=CLOSE evidence=%s\n' "$PKEY" "$W/absent.md" > "$PDOC"

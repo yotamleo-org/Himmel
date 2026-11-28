@@ -101,8 +101,6 @@ STATE="${SS_STATE:-$HOME/.himmel/state/station-sync.state}"
 TEMPLATE="$PRIMARY/templates/luna-second-brain"
 if [ -n "${SS_UPGRADE:-}" ]; then UPGRADE=("$SS_UPGRADE"); else UPGRADE=(bash "$TEMPLATE/scripts/upgrade.sh"); fi
 
-# One sync at a time: two merges close together queue here, so the update steps never
-# run twice at once and an earlier run's verdict never lands over a later run's pending.
 mkdir -p "$(dirname "$STATE")" 2>/dev/null
 # prim-ok: a blocking lock held on fd 9 until the script exits; with_lock wraps one command
 exec 9>"$STATE.lock"
@@ -131,7 +129,6 @@ if [ -n "$HEAL" ]; then
     echo "HEAL$heal_want"
 fi
 echo "SYNC start=$(date -u +%FT%TZ) pr=${PR:-none}${HEAL:+ heal}"
-# Pending until the run ends: a sync killed mid-way must not leave the previous `ok`.
 echo "BEHIND:pending" > "$STATE" 2>/dev/null
 
 bypass_step() {
@@ -158,7 +155,6 @@ fi
 
 want=""; bridge=""
 add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
-# A rebuild that failed earlier (or never ran: bun missing) leaves this marker; this merge may touch no UI path, but the retry is owed.
 CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
 [ ! -f "$CUI_PENDING" ] || add config_ui
 [ -n "$HEAL" ] || add bypass_daemon # t13b-ok: every non-heal sync asks the existing step; it restarts only a stale unit
@@ -179,8 +175,6 @@ done <<EOF
 $paths
 EOF
 
-# local_template_diff: print `<file>: <line>` for each withheld local edit that is
-# more than comment-only changes; nothing when every withheld hunk is a comment.
 local_template_diff() {
     local vault="${SS_VAULT:-${LUNA_VAULT_PATH:-}}"
     if [ -z "$vault" ] && [ -f "$PRIMARY/.env" ]; then
@@ -235,16 +229,11 @@ EOF
     echo "STEP $step rc=$rc"
     if [ "$rc" -ne 0 ]; then
         failed="${failed:+$failed,}$step-failed"
-        # The step's own words, indented (stdout is the sync's report). --only prints its status table AFTER the build
-        # log, so the last lines are table rows: take the last 5 lines before the table, then the table's failed rows.
         { printf '%s\n' "$step_out" | sed '/update chain status/,$d' | tail -n 5
           printf '%s\n' "$step_out" | grep -E '^ +[a-z_]+ +failed '; } | sed "s/^/    $step: /"
     fi
 done
 
-# The bridge imports scripts/telegram, scripts/lanes and scripts/lib, so a merge there leaves
-# the running poller on old code (doctor C77). Restart it once, at most every 10 minutes; the
-# stamp is epoch seconds, written only by a successful restart, read by doctor C77.
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
 SC="${SS_SYSTEMCTL:-systemctl}"
@@ -273,12 +262,9 @@ fi
 
 vers="$("${UPDATE[@]}" --versions 2>/dev/null)"; vrc=$?
 behind="$(printf '%s\n' "$vers" | awk '$2 == "behind" { print $1 }' | paste -sd, -)"
-# --versions exits 0 all current, 1 any behind; 3 (some undetermined), any other code, or
-# a report with no component row is not proof the station is current.
 if [ "$vrc" -gt 1 ] || ! printf '%s\n' "$vers" | grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) '; then
     behind="${behind:+$behind,}unverified"
 fi
-# the marker outlives a step that ran (or never could): the UI is still behind, so the state must not read ok
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
 [ -z "$failed" ] || behind="${behind:+$behind,}$failed"
 [ -z "$heal_inactive" ] || behind="${behind:+$behind,}$heal_inactive"

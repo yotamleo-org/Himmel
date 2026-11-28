@@ -35,9 +35,6 @@ unfiled_residual_section_lines() {
     sec && items && /^[^ \t]/ { sec = 0 }' "$1"
 }
 
-# The first HIMMEL-<n> key on each residual line of an evidence file (the same lines
-# unfiled_residual_section_lines reads), one per line, first-seen order. Later keys on
-# a line are context (a parent, a related ticket), not the filed residual.
 filed_residual_keys() {
     awk '
     { sub(/\r$/, "") }

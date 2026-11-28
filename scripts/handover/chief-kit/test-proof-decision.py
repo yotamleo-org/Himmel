@@ -44,7 +44,7 @@ class ChiefDecision(unittest.TestCase):
     def setUp(self):
         records.ProofRecord.setUp(self)
         stamp = self.module().requirements(self.mirror / 'HIMMEL-9848.md')
-        self.write(stamp=stamp)  # the producer's frozen original lives in the brief, not in the worker's artifact
+        self.write(stamp=stamp)
         self.run_record()
         self.decision = self.b / 'decision.json'
         self.decision.write_text(json.dumps({'identity': self.rows()[0]['identity'], 'verdict': 'CLOSE',
@@ -110,8 +110,6 @@ class ChiefDecision(unittest.TestCase):
 
     def test_stale_requirements_evidence_or_identity_cannot_close(self):
         original = self.evidence.read_text()
-        # Done plus changed requirements is not a refusal to lose: it keeps the validation open and persists an owned reconciliation
-        # (test_done_then_changed_requirements_...); a ticket that is not actually Done still refuses with nothing written.
         r = self.decide('--settle', status='To Do', description=self.requirements.replace('two spaces', 'different obligation'))
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.rows()), 1)
@@ -203,8 +201,6 @@ class ChiefDecision(unittest.TestCase):
             self.run_record()
             new = self.rows()[-1]
             self.change_decision(identity=new['identity'])
-            # The exact new pending action is reviewed; no status string can
-            # make an unmet control count as successful evidence.
             data = {'key': 'HIMMEL-9848', 'description': self.requirements + '\n', 'status': 'Done', 'category': 'done'}
             response = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--settle', new['id'],
                 '--decision', str(self.decision), '--current-stdin'], input=json.dumps(data), capture_output=True, text=True)
@@ -260,7 +256,6 @@ class ChiefDecision(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('unmet/skipped/error proof row', r.stderr)
 
-    # A failed list item is unmet whatever marks its status word: the first item, with double asterisks, is the control the others agree with.
     EMPHASISED_FAILED_ITEMS = ['- **NOT MET** control two',
                                '- *NOT MET* station check timed out', '- _NOT MET_ station check timed out', '- `NOT MET` station check timed out',
                                '- __NOT MET__ control two', '- ***NOT MET*** control two', '* *NOT MET* control two',
@@ -280,7 +275,6 @@ class ChiefDecision(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('unmet/skipped/error proof row', r.stderr)
 
-    # The three spellings of a status that stands after a label and a colon, for each unmet word.
     LABELLED_UNMET_ITEMS = [spelling % word for word in ('NOT MET', 'OWED', 'FAIL', 'SKIPPED', 'ERROR')
                             for spelling in ('- control two: %s', '- **Result:** %s', '- Result: *%s*')]
     LABELLED_UNMET_ITEMS += ['1. control two: OWED (needs the operator)', '* Result: `SKIPPED` - no vm', '+ **Result**: _ERRORS_ timed out', '- __Result:__ **NOT MET** - no RED',
@@ -322,7 +316,6 @@ class ChiefDecision(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)['semantic_coverage'], 'chief-owned')
 
-    # A list item that starts with MET is read by that word alone: the words of its detail after a colon are not read.
     MET_ITEMS_WITH_DETAIL = ['- MET main=aaaa: failures 0', '- MET: skipped 0 tests', '- **MET**: errors.md attached', '- MET control two: errors none', '- MET evidence: ERRORS=0',
                              '- MET evidence=/tmp/x: errors.md', '- MET evidence: skip_validation honoured', '- MET main=aaaa: FAIL-CLOSED verified', '- MET (see log: errors) ok',
                              '- *MET*: FAILED 0', '- `MET` main=aaaa: owed none', '1. _MET_: skipped 0', '* __MET__ control two: errors none']
@@ -337,7 +330,6 @@ class ChiefDecision(unittest.TestCase):
                 r = self.check(row)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(json.loads(r.stdout)['semantic_coverage'], 'chief-owned')
-        # an item that starts with an unmet word is unmet whatever follows it; a word that only begins with MET, or a PASS, does not decide the item
         for item in ('- NOT MET: x', '- **NOT MET**: failures 0', '- Metrics: FAILED 2', '- METHOD: FAIL x', '- MET-based check: NOT MET', '- MET_RUN: NOT MET', '- PASS: FAILED 1'):
             with self.subTest(unmet=item):
                 row = self.pending_with(good + item + '\n')
@@ -345,7 +337,6 @@ class ChiefDecision(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('unmet/skipped/error proof row', r.stderr)
 
-    # An unmet word that is the first thing after any colon of an item that does not start with MET counts: the label colon need not be the last one.
     FURTHER_COLON_UNMET_ITEMS = ['- Result: NOT MET: no RED', '- **Result:** NOT MET (x): y', '- Result: *NOT MET*: no RED', '- **Result:** `OWED`: needs the operator',
                                  '- a: b: Result: FAILED: exit 26', '1. Result: SKIPPED: no vm', '* Result: ERROR: boom: more', '- ran at 12:30: NOT MET: no RED',
                                  '- see http://x/y: FAIL: exit 26']
@@ -353,7 +344,6 @@ class ChiefDecision(unittest.TestCase):
     def test_an_unmet_word_first_after_any_colon_of_a_list_item_blocks_the_close(self):
         good = self.evidence.read_text()
         self.write(stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
-        # the labelled task item and the labelled struck-through item are read as the item's own text, so they are unmet too
         for item in self.FURTHER_COLON_UNMET_ITEMS + ['- [ ] Result: NOT MET', '- ~~Result: NOT MET~~']:
             with self.subTest(item=item):
                 row = self.pending_with(good + item + '\n')
@@ -443,13 +433,11 @@ class ChiefDecision(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('unbound/unresolved proof', r.stderr)
         self.assertIn('artifact-attribution-unvalidated', row['issues'])
-        # an artifact named after each ticket needs no attribution
         row = self.pending_artifacts({'HIMMEL-9848-proof.md': good.replace('| control |', '| named control |'), 'HIMMEL-10220-proof.md': good}, keys=tickets)
         self.assertNotIn('artifact-attribution-unvalidated', row['issues'])
         r = self.check(row)
         self.assertEqual(r.returncode, 0, r.stderr)
 
-    # The first cell is the control: the bare word is refused in any table; each marked spelling must be refused as it is.
     MARKED_UNMET_CELLS = ['NOT MET', '**NOT MET**', '*NOT MET*', '_NOT MET_', '`NOT MET`', '__NOT MET__', '**FAIL**', '*FAILED*', '*OWED*', '`OWED`', '_SKIPPED_',
                           '**SKIPPED**', '`ERROR`', '_ERRORS_']
 
@@ -512,7 +500,6 @@ class ChiefDecision(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('names no current DoD/Proof requirement', r.stderr)
                 self.change_decision(**{field: saved})
-        # whitespace and case are folded; a real requirement quoted any way passes
         self.change_decision(coverage=[{'obligation': 'KEEP  two\nSPACES', 'evidence': 'PASS yes'}])
         self.assertEqual(self.decide('--check').returncode, 0)
 
@@ -525,7 +512,7 @@ class ChiefDecision(unittest.TestCase):
     def test_done_then_changed_requirements_persists_one_owned_idempotent_reconciliation(self):
         old = self.rows()[0]['requirements_digest']
         new = self.module().requirement_text('## Description\n' + self.changed() + '\n')
-        for _ in range(3):  # a replay, and a replay after a lost response, read the same facts and add nothing
+        for _ in range(3):
             r = self.decide('--settle', description=self.changed() + '\n')
             self.assertEqual(r.returncode, 0, r.stderr)
             body = json.loads(r.stdout)
@@ -539,7 +526,6 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('Done', rec[0]['text'])
         self.assertIn('decide whether to reopen', rec[0]['text'])
         self.assertFalse(any(r['op'] == 'close' for r in self.rows()), 'the validation stays unresolved')
-        # the original requirements, read again, still settle the same validation normally
         self.assertEqual(self.decide('--settle').returncode, 0)
         self.assertEqual(len([r for r in self.rows() if r['op'] == 'close' and r['ref'] == 'o1']), 1)
 
@@ -588,12 +574,12 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(record['owed_refs'], [proof])
         self.change_decision(identity=record['identity'])
         before = self.rows()
-        r = self.decide('--settle', status='To Do', action_id=record['id'])  # the open code part refuses the CLOSE: nothing is discharged or erased
+        r = self.decide('--settle', status='To Do', action_id=record['id'])
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('open code/chief step ' + code, r.stderr)
         self.assertEqual(self.rows(), before)
         self.close_row(code)
-        for _ in range(2):  # the code part done, the CLOSE discharges only the proof step; a re-read cannot close twice
+        for _ in range(2):
             r = self.decide('--settle', action_id=record['id'])
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(self.closed_refs(), {code, proof, record['id']})
@@ -609,7 +595,6 @@ class ChiefDecision(unittest.TestCase):
             self.assertIn('unmet/skipped/error proof row', r.stderr)
         self.assertEqual(len(self.rows()), 2)
         self.assertFalse(any(r['op'] == 'close' for r in self.rows()))
-        # the only way forward is a KEEP that names the due wake; it discharges the validation exactly once
         self.change_decision(verdict='KEEP', next={'actor': 'proof', 'capability': 'read-only proof worker',
             'text': 'Read the 24-hour observation once its window closes', 'due': '2026-11-25', 'wake': 'observation window closed'})
         for _ in range(2):
@@ -621,13 +606,11 @@ class ChiefDecision(unittest.TestCase):
 
     def test_close_after_cleanup_with_a_busy_chief_is_settled_once_by_a_successor_and_replays(self):
         code = self.step('Implement the missing accepted case', 'worker')
-        # the busy chief reviewed once and never settled; the wrapped worker's brief is then cleaned up
-        self.close_row(code)  # the worker finished the code part meanwhile: an open one refuses the CLOSE
+        self.close_row(code)
         self.assertEqual(self.decide('--check').returncode, 0)
         self.doc.unlink()
         self.assertEqual(len(self.rows()), 3)
         self.assertFalse(any(r['op'] == 'close' and r['ref'] == 'o1' for r in self.rows()))
-        # the successor reads the surviving action from the ledger alone and settles it; the predecessor's replay is a re-read
         listed = json.loads(subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'list', '--bucket', str(self.b), '--json'], text=True))
         self.assertIn('o1', [r['id'] for r in listed])
         for _ in range(3):
@@ -654,14 +637,13 @@ class ChiefDecision(unittest.TestCase):
             with self.subTest(actor=actor):
                 step = self.add_row('Finish the remaining ' + actor + ' slice', actor=actor)
                 before = self.rows()
-                for mode, status in (('--check', 'Done'), ('--settle', 'To Do')):  # a settle on a Done ticket reconciles instead (below)
+                for mode, status in (('--check', 'Done'), ('--settle', 'To Do')):
                     r = self.decide(mode, status=status)
                     self.assertNotEqual(r.returncode, 0, r.stdout)
                     self.assertIn('open code/chief step ' + step, r.stderr)
                     self.assertEqual(self.rows(), before)
                 self.assertLessEqual({'o1', step}, self.open_ids())
                 self.close_row(step)
-        # the remainder done, the same decision now settles, once
         r = self.decide('--settle')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len([row for row in self.rows() if row['op'] == 'close' and row['ref'] == 'o1']), 1)
@@ -686,7 +668,6 @@ class ChiefDecision(unittest.TestCase):
         r = self.decide('--settle')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len([row for row in self.rows() if row['op'] == 'close' and row['ref'] == 'o1']), 1)
-        # nothing else was discharged or erased: the other rows are exactly as open as they were
         self.assertEqual(self.open_ids(), {other_key, proof_step, ticket_row, reconcile, version})
 
     PENDING_CELLS = ['PENDING', 'PENDING (due 2026-11-25)', 'not yet due', 'NOT YET DUE — window open', 'WAITING until 2026-11-25',
@@ -708,7 +689,6 @@ class ChiefDecision(unittest.TestCase):
                 r = self.check(row)
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('unmet/skipped/error proof row', r.stderr)
-        # a labeled Expected column is test input, but an actual status of PENDING is not
         header = '\n| Observation | Expected | Observed | Requirement status |\n|---|---|---|---|\n'
         for actual, allowed in (('PENDING', False), ('MET', True)):
             with self.subTest(actual=actual):
@@ -720,14 +700,12 @@ class ChiefDecision(unittest.TestCase):
         met = ('| control two | MET | main=' + 'a'*40 + ' | pending count was 0, PASS yes |\n'
                '| control three | MET | main=' + 'a'*40 + ' | waiting list is empty; tbd none; PASS yes |\n'
                '| control four | MET | main=' + 'a'*40 + ' | PASS: nothing pending, none waiting, not yet due items: none |\n'
-               'The run reported nothing pending and no one waiting.\n')  # the rows sit in the result table; a list item starts with its status
+               'The run reported nothing pending and no one waiting.\n')
         row = self.pending_with(good.replace('VERDICT CLOSE\n', met + 'VERDICT CLOSE\n'))
         r = self.check(row)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)['semantic_coverage'], 'chief-owned')
 
-    # The live pull-request remainder at CLOSE: the dispatcher's own sources, stubbed through the dispatcher's own seams
-    # (TICKET_STATUS_STATE_DIR for the status log, NEXT_DISPATCH_GH_CMD for `gh pr view`, MERGE_ROWS_GH for the merged-on-GitHub check).
     CODE = 'Remaining: implement X (scripts/x.sh)'
     NO_CODE = 'Remaining: S7 (chief-run, no code)'
     OWED_PROOF = '## Ticket coverage\n- run the live proof: owed -> proof by 2026-11-30\n'
@@ -772,7 +750,7 @@ class ChiefDecision(unittest.TestCase):
         env = self.world()
         self.partial(77, self.CODE)
         before = (self.b / 'owed.jsonl').read_bytes()
-        for mode, status in (('--check', 'Done'), ('--settle', 'To Do')):  # a settle on a Done ticket reconciles instead (below)
+        for mode, status in (('--check', 'Done'), ('--settle', 'To Do')):
             r = self.decide(mode, status=status, env=env)
             self.assertNotEqual(r.returncode, 0, r.stdout)
             self.assertIn('PR #77', r.stderr)
@@ -814,7 +792,7 @@ class ChiefDecision(unittest.TestCase):
                 if blocks:
                     self.assertIn('PR #77', r.stderr)
                     self.assertIn('owed', r.stderr)
-        self.assertEqual(len(self.rows()), 1)  # none of them was ever a ledger row
+        self.assertEqual(len(self.rows()), 1)
 
     def test_the_newest_partial_pull_request_decides(self):
         env = self.world()
@@ -838,7 +816,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_an_unreadable_body_or_log_refuses_naming_what_could_not_be_read_and_an_absent_log_is_no_partials(self):
         env = self.world()
-        self.merge(77)  # no body file: the stub gh exits 1
+        self.merge(77)
         r = self.decide('--check', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('unreadable', r.stderr)
@@ -850,8 +828,8 @@ class ChiefDecision(unittest.TestCase):
 
     def test_an_unreadable_status_log_refuses_and_a_missing_one_means_no_partials(self):
         env = self.world()
-        self.assertEqual(self.decide('--check', env=env).returncode, 0)  # no log at all
-        (self.live / 'state' / 'status-events.jsonl').mkdir()  # a directory: unreadable
+        self.assertEqual(self.decide('--check', env=env).returncode, 0)
+        (self.live / 'state' / 'status-events.jsonl').mkdir()
         r = self.decide('--check', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('status-events.jsonl', r.stderr)
@@ -865,7 +843,7 @@ class ChiefDecision(unittest.TestCase):
         (self.live / 'state' / 'status-events.jsonl').unlink()
         self.body(79, self.CODE)
         self.merge(79, stage='pre-merge', result='pending', head='abc')
-        self.merge(79, contract=None, result='not-merged', head='abc')  # merge-on-green writes this row with no contract
+        self.merge(79, contract=None, result='not-merged', head='abc')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
         self.assertFalse(any(c.startswith('pr view 79 ') for c in self.gh_calls()))
 
@@ -892,11 +870,10 @@ class ChiefDecision(unittest.TestCase):
     def test_a_remainder_that_appears_between_check_and_settle_writes_one_reconciliation_and_discharges_nothing(self):
         env = self.world()
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
-        self.partial(77, self.CODE)  # a partial merge lands after the check
-        # a ticket that is not actually Done is a plain refusal: nothing moved, nothing to reconcile
+        self.partial(77, self.CODE)
         self.assertNotEqual(self.decide('--settle', status='To Do', env=env).returncode, 0)
         self.assertEqual(len(self.rows()), 1)
-        for _ in range(3):  # the settle and its replays: ONE owned step, the validation stays pending
+        for _ in range(3):
             r = self.decide('--settle', env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             body = json.loads(r.stdout)
@@ -910,7 +887,6 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('implement X', step['text'])
         self.assertEqual(self.closed_refs(), set())
         self.assertEqual(len(self.rows()), 2)
-        # the remainder done (a completing merge), the step still owns the decision until it is closed
         self.merge(80, contract='yes')
         r = self.decide('--settle', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -985,8 +961,6 @@ class ChiefDecision(unittest.TestCase):
                     self.partial(pr, text)
                 close = self.decide('--check', env=env)
                 rows, out = self.dispatcher_says_work_remains(env, prs)
-                # the dispatcher keeps the ticket as work or a question (a RESUME row that is not routed to proof, an OWED or
-                # NEEDS-CHIEF-NOTE row) unless it routes the remainder to proof (a RESUME row ending in `proof`) or hands it off
                 dispatcher_blocks = any(row.startswith(('OWED ', 'NEEDS-CHIEF-NOTE ')) for row in rows) or \
                     any(row.startswith('RESUME') and not row.endswith('\tproof') for row in rows)
                 self.assertEqual(close.returncode != 0, dispatcher_blocks, close.stderr + '\n' + out)
@@ -1011,7 +985,6 @@ class ChiefDecision(unittest.TestCase):
             'text': 'Implement the missing accepted case', 'due': '2026-11-20', 'wake': 'worker available'})
         self.assertEqual(self.decide('--settle', status='To Do').returncode, 0)
         step = next(r['id'] for r in self.rows() if r.get('source_id') == 'o1')
-        # the worker finished; a second proof run is recorded and the chief decides to close
         row = self.pending_with(self.evidence.read_text() + '| second pass | MET | main=' + 'a'*40 + ' | PASS yes |\n')
         self.change_decision(verdict='CLOSE')
         before = self.rows()
@@ -1021,7 +994,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn(self.close_command(step), r.stderr)
         self.assertIn('KEEP', r.stderr)
         self.assertEqual(self.rows(), before)
-        self.close_row(step)  # nothing closes it for the chief
+        self.close_row(step)
         r = self.decide('--settle', action_id=row['id'])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(len([x for x in self.rows() if x['op'] == 'close' and x['ref'] == row['id']]), 1)
@@ -1057,7 +1030,6 @@ class ChiefDecision(unittest.TestCase):
                 with self.subTest(bullet=bullet, mark=mark):
                     self.assertTrue(self.unmet(bullet + ' ' + mark % 'NOT MET' + ': no RED\n'))
                     self.assertTrue(self.unmet('  ' + bullet + ' ' + mark % 'NOT MET' + '\n'))
-        # the met word, a failure word that does not start the item and a failure word with an underscore of its own are not unmet rows
         for item in ('- *MET* control two', '- _MET_ control two', '- `MET` control two', '- the run was *not* skipped; nothing _failed_', '- control two ran and `FAIL` is expected',
                      '- ERROR_CODE is documented', '- OWED_ITEMS: none', '- _ERROR_CODE_ is documented'):
             with self.subTest(item=item):
@@ -1079,18 +1051,15 @@ class ChiefDecision(unittest.TestCase):
             with self.subTest(bullet=bullet):
                 self.assertTrue(unmet(bullet + ' control two: NOT MET\n'))
                 self.assertTrue(unmet('  ' + bullet + ' **Result:** OWED\n'))
-        # a time or a URL in the item: the status counts when it is the first thing after one of the item's colons
         for item in ('- ran at 12:30: NOT MET', '- see http://x/y: NOT MET', '- see http://x/y: *FAIL*', '- C:\\dir: OWED', '- control two: `FAIL` is expected', '- Note: FAIL fast is used',
                      '- Result: NOT MET: no RED'):
             with self.subTest(item=item):
                 self.assertTrue(unmet(item + '\n'))
-        # unchanged: the met word, a colon with no unmet word first after it, a word's own underscore, a status that is not first after a colon
         for item in ('- control two: MET', '- **Result:** *MET*', '- Notes: all controls ran', '- ran at 12:30: MET', '- see http://x/y: ok', '- path C:\\dir is fine',
                      '- ERROR_CODE: documented', '- Result: ERROR_CODE documented', '- Result: OWED_ITEMS none', '- ran at 12:30 FAIL',
                      '- see http://x/y NOT MET', '- Result: ok, then NOT MET', '- Result: MET (pending review)'):
             with self.subTest(item=item):
                 self.assertFalse(unmet(item + '\n'))
-        # a colon in a paragraph, a table row or a heading is not a list item
         for text in ('Result: NOT MET\n', '**Result:** NOT MET\n', '| Result: NOT MET | x |\n', '# Result: FAIL\n'):
             with self.subTest(text=text):
                 self.assertFalse(unmet(text))
@@ -1098,7 +1067,6 @@ class ChiefDecision(unittest.TestCase):
     def test_a_list_item_is_read_by_its_met_start_then_by_any_colon_with_the_unmet_word_read_whole(self):
         unmet = self.module().has_unmet_rows
         marks = ('%s', '**%s**', '*%s*', '_%s_', '`%s`', '__%s__')
-        # an item that starts with MET, in any case and through any mark or bullet, is read by that word alone
         for bullet in ('-', '*', '+', '1.', '12)'):
             for mark in marks:
                 for met in ('MET', 'Met', 'met'):
@@ -1106,16 +1074,13 @@ class ChiefDecision(unittest.TestCase):
                         self.assertFalse(unmet(bullet + ' ' + mark % met + ' main=aaaa: failures 0\n'))
                         self.assertFalse(unmet(bullet + ' ' + mark % met + ': skipped 0 tests\n'))
                         self.assertFalse(unmet(bullet + ' ' + mark % met + ' evidence: FAILED 0, NOT MET 0\n'))
-        # a word that only begins with MET or joins a continuation, a PASS, a task item and a struck-through, bracketed or quoted MET do not decide the item
         for item in ('- Metrics: FAILED 2', '- METHOD: FAIL x', '- MET-based: FAIL x', '- MET_RUN: NOT MET', '- PASS: FAIL fast is used', '- PASSED: NOT MET', '- [x] MET: FAILED',
                      '- ~~MET~~: FAILED', '- (MET): FAILED'):
             with self.subTest(item=item):
                 self.assertTrue(unmet(item + '\n'))
-        # an item that starts with an unmet or a not yet due word is unmet whatever follows it
         for item in ('- NOT MET: failures 0', '- **FAIL**: failures 0', '- PENDING: failures 0', '- Pending review: skipping 2'):
             with self.subTest(item=item):
                 self.assertTrue(unmet(item + '\n'))
-        # after a colon an unmet word is the whole word, in any case and through emphasis and inline code, whichever colon of the item it follows
         for word in ('NOT MET', 'not met', 'OWED', 'owed', 'FAIL', 'Failed', 'FAILS', 'FAILURE', 'FAILING', 'SKIP', 'skip', 'SKIPS', 'SKIPPED', 'ERROR', 'Errors'):
             for mark in marks:
                 with self.subTest(word=word, mark=mark):
@@ -1128,11 +1093,9 @@ class ChiefDecision(unittest.TestCase):
                 with self.subTest(other_word=word, mark=mark):
                     self.assertFalse(unmet('- Result: ' + mark % word + ' x\n'))
                     self.assertFalse(unmet('- Result: ' + mark % word + ': ok\n'))
-        # only a FAIL joined by a hyphen is another word: the other unmet words stay unmet before a hyphen and its continuation
         for word in ('OWED-operator', 'SKIPPED-no-vm', 'NOT MET-x', 'ERROR-CODE', 'SKIP-CI'):
             with self.subTest(hyphen_joined=word):
                 self.assertTrue(unmet('- Result: ' + word + ' x\n'))
-        # a word at the start of an item or of a table cell is still read by its beginning
         for text in ('- failures 3\n', '- skipping 2\n', '- failed-over x\n', '| station check | FAILURE | main=aaaa | ok |\n', '| station check | failures 0 | main=aaaa | ok |\n'):
             with self.subTest(text=text):
                 self.assertTrue(unmet(text))
@@ -1144,14 +1107,13 @@ class ChiefDecision(unittest.TestCase):
                          'Pending count was 0', 'not-yet-due items: none'):
             with self.subTest(evidence=evidence):
                 self.assertFalse(self.unmet(self.result_table(evidence=evidence)))
-        self.assertTrue(self.unmet(self.status_table('MET', 'Pendingly done')))  # not MET in a proof column, so unmet (a status is exactly MET)
-        self.assertFalse(self.unmet('- Pendingly done\n- Waitingroom closed\n'))  # a word of its own, not the status word
-        self.assertFalse(self.unmet('| row | Expected | Result |\n|---|---|---|\n| obs | PENDING | MET |\n'))  # an Expected column is test input
-        self.assertFalse(self.unmet('| row | Expected | Sha | Evidence |\n|---|---|---|---|\n| obs | PENDING | main=aaa | ok |\n'))  # also with no status column
+        self.assertTrue(self.unmet(self.status_table('MET', 'Pendingly done')))
+        self.assertFalse(self.unmet('- Pendingly done\n- Waitingroom closed\n'))
+        self.assertFalse(self.unmet('| row | Expected | Result |\n|---|---|---|\n| obs | PENDING | MET |\n'))
+        self.assertFalse(self.unmet('| row | Expected | Sha | Evidence |\n|---|---|---|---|\n| obs | PENDING | main=aaa | ok |\n'))
         self.assertFalse(self.unmet('The run reported nothing pending, no one waiting and no tbd.\n- the run reported nothing pending\n'))
 
     def test_a_row_with_no_status_column_to_read_fails_closed_for_the_not_yet_due_words(self):
-        # the row forms with no status position distinct from the evidence text: an unsure row is unmet
         for name, text in (('a header with no status column', '| row | Sha | Evidence |\n|---|---|---|\n| obs | main=aaa | pending count was 0 |\n'),
                            ('a row with no header', '| obs | MET | main=aaa | pending count was 0 |\n'),
                            ('a ragged row under a header', '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| obs | MET | pending: none |\n')):
@@ -1168,7 +1130,7 @@ class ChiefDecision(unittest.TestCase):
                 for mark in ('%s', '**%s**', '*%s*', '_%s_', '`%s`', '__%s__', '***%s***', '_**%s**_', '*`%s`*'):
                     with self.subTest(shape=shape, word=word, mark=mark):
                         self.assertTrue(unmet(header + '| station check | ' + mark % word + ' | ' + sha + ' | ok |\n'))
-            for mark in ('**%s**', '*%s*', '_%s_', '`%s`'):  # in the first and in the last cell of the row
+            for mark in ('**%s**', '*%s*', '_%s_', '`%s`'):
                 with self.subTest(shape=shape, mark=mark, position='first'):
                     self.assertTrue(unmet(header + '| ' + mark % 'NOT MET' + ' | ' + sha + ' | ok | ok |\n'))
                 with self.subTest(shape=shape, mark=mark, position='last'):
@@ -1181,23 +1143,20 @@ class ChiefDecision(unittest.TestCase):
             for mark in ('%s', '**%s**', '*%s*', '_%s_', '`%s`', '__%s__'):
                 with self.subTest(shape=shape, met=mark):
                     self.assertFalse(unmet(header + '| control two | ' + mark % 'MET' + ' | ' + sha + ' | PASS yes |\n'))
-            # a word's own underscore is not emphasis
             for cell in ('ERROR_CODE', '_ERROR_CODE_', '`ERROR_CODE`', 'OWED_ITEMS', '*OWED_ITEMS*'):
                 with self.subTest(shape=shape, cell=cell):
                     self.assertFalse(unmet(header + '| control two | ' + cell + ' | ' + sha + ' | documented |\n'))
-        # an Expected column is test input, with or without emphasis, and so is the prose around a table
         for mark in ('%s', '**%s**', '*%s*', '`%s`'):
             with self.subTest(expected=mark):
                 self.assertFalse(unmet('| row | Expected | Observed | Note |\n|---|---|---|---|\n| obs | ' + mark % 'FAIL' + ' | refused | ok |\n'))
         self.assertFalse(unmet('a pipe | in prose, then **NOT MET** and `FAIL` in the text\n'))
 
     def test_a_table_with_a_status_column_is_read_by_its_status_column(self):
-        # the status cell decides: anything but exactly MET is unmet; the other cells of the row are not read for emphasised words
         self.assertTrue(self.unmet(self.result_table(status='**NOT MET**')))
         self.assertTrue(self.unmet(self.result_table(status='`FAIL`')))
         self.assertFalse(self.unmet(self.result_table(evidence='**NOT MET** in the evidence text')))
         self.assertFalse(self.unmet(self.result_table(evidence='_OWED_ in the evidence text')))
-        self.assertTrue(self.unmet(self.result_table(evidence='NOT MET in the evidence text')))  # a bare word that starts a cell is unmet in any table
+        self.assertTrue(self.unmet(self.result_table(evidence='NOT MET in the evidence text')))
 
     def test_the_not_yet_due_status_word_closes_nothing_through_the_real_check(self):
         sha = 'main=' + 'a'*40
@@ -1225,9 +1184,9 @@ class ChiefDecision(unittest.TestCase):
     def test_a_step_that_appears_between_check_and_settle_writes_one_reconciliation_like_a_remainder(self):
         self.assertEqual(self.decide('--check').returncode, 0)
         step = self.add_row('Implement the missing accepted case')
-        self.assertNotEqual(self.decide('--settle', status='To Do').returncode, 0)  # not Done: nothing moved, a plain refusal
+        self.assertNotEqual(self.decide('--settle', status='To Do').returncode, 0)
         self.assertEqual(len(self.rows()), 2)
-        for _ in range(3):  # the settle and its replays: ONE owned step, the validation stays pending
+        for _ in range(3):
             r = self.decide('--settle')
             self.assertEqual(r.returncode, 0, r.stderr)
             body = json.loads(r.stdout)
@@ -1239,7 +1198,6 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn(step, steps[0]['text'])
         self.assertIn('Implement the missing accepted case', steps[0]['text'])
         self.assertEqual((self.closed_refs(), len(self.rows())), (set(), 3))
-        # the finished step closed, the reconciliation still owns the decision until it is closed
         self.close_row(step)
         r = self.decide('--settle')
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -1289,7 +1247,7 @@ class ChiefDecision(unittest.TestCase):
                 self.assertEqual((close.returncode != 0, dispatcher_blocks), (blocks, blocks), close.stderr + '\n' + out)
 
     def test_a_warning_from_the_status_log_helper_is_could_not_read_not_no_partial_merge(self):
-        env = self.world()  # the stubbed GitHub read fails, so the pre-merge-only row cannot be confirmed
+        env = self.world()
         self.merge(77, stage='pre-merge', result='pending', head='abc')
         self.body(77, self.CODE)
         before = (self.b / 'owed.jsonl').read_bytes()
@@ -1299,13 +1257,11 @@ class ChiefDecision(unittest.TestCase):
             self.assertIn('unreadable', r.stderr)
             self.assertIn('PR 77', r.stderr)
             self.assertEqual((self.b / 'owed.jsonl').read_bytes(), before)
-        # a spent GitHub budget is the same: the helper says it did not count the PR
         (self.live / 'merged-on-github').write_text('#!/bin/sh\nprintf "MERGED abc\\n"\n')
         r = self.decide('--check', env={**env, 'MERGE_ROWS_BUDGET_SECS': '0'})
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('unreadable', r.stderr)
         self.assertIn('budget', r.stderr)
-        # confirmed merged, the same row is a partial PR and its remainder blocks as any other
         r = self.decide('--check', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('PR #77 Remaining', r.stderr)
@@ -1320,7 +1276,6 @@ class ChiefDecision(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn('unreadable', r.stderr)
                 self.assertIn('no PR number', r.stderr)
-        # another ticket's malformed row and a completing merge's missing number are not this ticket's partial merge
         (self.live / 'state' / 'status-events.jsonl').write_text(
             '{"event":"merge","key":"OTHER-1","contract":"no","result":"noop"}\n{"event":"merge","key":"HIMMEL-9848","contract":"yes","result":"noop"}\n')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
@@ -1330,9 +1285,9 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
         self.partial(77, self.CODE)
         first = json.loads(self.decide('--settle', env=env).stdout)['reconciliation']
-        for _ in range(2):  # while a step is open, a settle writes nothing new
+        for _ in range(2):
             self.assertEqual(json.loads(self.decide('--settle', env=env).stdout)['reconciliation'], first)
-        self.close_row(first)  # the chief closes it without clearing the remainder
+        self.close_row(first)
         r = self.decide('--settle', env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         second = json.loads(r.stdout)['reconciliation']
@@ -1389,10 +1344,6 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('live pull-request remainder unreadable', r.stderr)
         self.assertIn('PR #77', r.stderr)
 
-    # The default read of live_remainder, with NEXT_DISPATCH_GH_CMD and ND_GH_READ unset: scripts/lib/gh-read.sh beside the validator when that is an
-    # executable file, else `gh` on PATH. The validator finds the helper from its own resolved path, so these rows run a copy of it in a scratch tree
-    # whose scripts/lib holds a stub helper (the other files it loads are copies from the tree under test) and put a stub `gh` first on PATH: the real
-    # helper and the real `gh` never run.
     ROUTED_ARGV = ['pr', 'view', '77', '--repo', 'yotamleo-org/Himmel', '--json', 'body', '--jq', '.body']
     HELPER_BODY = 'Remaining: from the helper (scripts/helper.sh)'
     PATH_BODY = 'Remaining: from gh on PATH (scripts/path-gh.sh)'
@@ -1404,7 +1355,6 @@ class ChiefDecision(unittest.TestCase):
                      'print(json.dumps(module.live_remainder(sys.argv[2])))\n')
 
     def stub(self, path, body='', exit_code=0):
-        # appends its arguments to <path>.calls (one per line, then `--`), prints the body and exits with exit_code
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('#!/bin/sh\nprintf "%s\\n" "$@" -- >> ' + shlex.quote(str(path) + '.calls') + '\nprintf "%s\\n" ' + shlex.quote(body) + '\nexit ' + str(exit_code) + '\n')
         path.chmod(0o755)
@@ -1424,7 +1374,7 @@ class ChiefDecision(unittest.TestCase):
         env = {k: v for k, v in {**os.environ, **self.world()}.items() if k not in ('NEXT_DISPATCH_GH_CMD', 'ND_GH_READ')}
         env['PATH'] = str(self.live / 'bin') + os.pathsep + os.environ.get('PATH', '/usr/bin:/bin')
         if seam:
-            env[seam] = str(self.live / 'gh')  # the world's stub gh: it logs to gh.log and serves bodies/77
+            env[seam] = str(self.live / 'gh')
         self.partial(77, self.SEAM_BODY)
         lib = HERE.parent.parent / 'lib'
         scripts = self.b / 'kit' / 'scripts'
@@ -1457,7 +1407,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(result, [['PR #77 Remaining: from the helper (scripts/helper.sh)'], []])
 
     def test_a_routed_helper_that_fails_is_unreadable_and_the_close_is_refused_with_no_retry_on_gh(self):
-        env = self.routed(helper_exit=7)  # the failing helper still prints a body: it is not judged
+        env = self.routed(helper_exit=7)
         result = self.routed_remainder(env)
         self.assertEqual(self.calls(self.path_gh), [])
         self.assertEqual(self.calls(self.helper), [self.ROUTED_ARGV])
@@ -1468,7 +1418,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('live pull-request remainder unreadable: PR #77 body unreadable (gh exit 7)', r.stderr)
         self.assertEqual((self.b / 'owed.jsonl').read_bytes(), before)
         self.assertEqual((self.calls(self.helper), self.calls(self.path_gh)), ([self.ROUTED_ARGV] * 2, []))
-        self.stub(self.helper, self.NO_CODE)  # the same check passes once the helper reads a body that owes no code
+        self.stub(self.helper, self.NO_CODE)
         r = self.routed_check(env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.calls(self.helper), self.calls(self.path_gh)), ([self.ROUTED_ARGV] * 3, []))
@@ -1502,7 +1452,6 @@ class ChiefDecision(unittest.TestCase):
         self.seam_wins('ND_GH_READ')
 
     def test_the_callers_wait_covers_the_readers_whole_budget(self):
-        # else a slow read ends in the CLI's exec timeout (and, after the move, in a settle that never ran) instead of the unreadable refusal
         caller = int(re.search(r'timeout: (\d[\d_]*)', (HERE.parents[1] / 'jira' / 'src' / 'commands' / 'transition.ts').read_text())[1].replace('_', ''))
         reader = float(re.search(r"PROOF_REMAINDER_BUDGET_SECS'\) or '(\d+)'", (HERE / 'proof-validate.py').read_text())[1])
         self.assertLess(reader * 1000 + 5000, caller)
@@ -1512,14 +1461,13 @@ class ChiefDecision(unittest.TestCase):
                        'MET; run r informational', 'MET.', 'PASS'):
             with self.subTest(status=status):
                 self.assertTrue(self.unmet(self.result_table(status=status)))
-        for status in ('CONTROL RAN', 'METx', '', 'DONE'):  # no proof word of their own: unmet beside a MET (a proof column), not a proof column alone
+        for status in ('CONTROL RAN', 'METx', '', 'DONE'):
             with self.subTest(status=status):
                 self.assertTrue(self.unmet(self.status_table('MET', status)))
                 self.assertFalse(self.unmet(self.status_table(status)))
         for status in ('MET', 'met', 'Met', ' MET ', '**MET**', '*met*', '`MET`', '__MET__'):
             with self.subTest(status=status):
                 self.assertFalse(self.unmet(self.result_table(status=status)))
-        # the rule is for the status column; the evidence column, an Expected column and the prose around the table are not read for it
         self.assertFalse(self.unmet(self.result_table(evidence='MET (pending review)')))
         self.assertFalse(self.unmet('| row | Expected | Result |\n|---|---|---|\n| obs | CONTROL RAN | MET |\n'))
         for item in ('- Awaiting 24h', '- NOT RUN control two', '1. BLOCKED control two'):
@@ -1531,15 +1479,12 @@ class ChiefDecision(unittest.TestCase):
         return header + '\n|---|---|---|\n' + ''.join('| row %d | %s | note |\n' % (n, status) for n, status in enumerate(statuses))
 
     def test_a_status_column_is_read_strictly_only_when_it_uses_the_proof_vocabulary(self):
-        # no cell starts with a proof word: a ticket-status column, not a proof-row column, and nothing in it refuses
         self.assertFalse(self.unmet(self.status_table('To Do', 'In Progress', 'Done', 'context', '')))
-        # one proof word and the column is a proof column: every cell must be exactly MET, so a ticket status among them refuses
         self.assertTrue(self.unmet(self.status_table('To Do', 'MET', 'In Progress')))
         for column in (('PASS', 'PASS'), ('MET', 'MET (cited)'), ('met', 'Met', 'MET.'), ('MET', 'CONTROL RAN'), ('MET', ''), ('MET', 'Done')):
             with self.subTest(column=column):
                 self.assertTrue(self.unmet(self.status_table(*column)))
         self.assertFalse(self.unmet(self.status_table('MET', 'met', '**MET**', ' MET ')))
-        # each word of the one trigger list makes a column strict (a ticket status beside it refuses)
         for word in ('MET', 'NOT MET', 'OWED', 'PASS', 'FAIL', 'SKIPPED', 'ERROR', 'PENDING', 'WAITING', 'TBD', 'NOT YET DUE', 'AWAITING', 'NOT RUN', 'BLOCKED', '**pass**'):
             with self.subTest(trigger=word):
                 self.assertTrue(self.unmet(self.status_table('In Progress', word)))
@@ -1566,8 +1511,8 @@ class ChiefDecision(unittest.TestCase):
     def test_a_settle_that_cannot_read_the_remainder_after_the_move_writes_the_one_owned_step(self):
         env = self.world()
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
-        self.merge(77)  # a partial merge landed after the check; its body cannot be read (the stub gh exits 1)
-        for _ in range(2):  # the settle and a re-run with the read still failing: the same one step
+        self.merge(77)
+        for _ in range(2):
             r = self.decide('--settle', env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             body = json.loads(r.stdout)
@@ -1578,8 +1523,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('could not read', steps[0]['text'])
         self.assertIn('PR #77', steps[0]['text'])
         self.assertEqual((self.closed_refs(), len(self.rows())), (set(), 2))
-        self.assertNotEqual(self.decide('--settle', status='To Do', env=env).returncode, 0)  # not Done: a plain refusal, nothing moved
-        # the read works again and nothing is open: the open step still owns the decision until the chief closes it
+        self.assertNotEqual(self.decide('--settle', status='To Do', env=env).returncode, 0)
         self.body(77, self.NO_CODE)
         r = self.decide('--settle', env=env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -1593,17 +1537,16 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
         self.partial(77, self.CODE)
         ids = [json.loads(self.decide('--settle', env=env).stdout)['reconciliation']]
-        self.body(77, 'Remaining: implement Y instead (scripts/y.sh)')  # the text changes
+        self.body(77, 'Remaining: implement Y instead (scripts/y.sh)')
         ids.append(json.loads(self.decide('--settle', env=env).stdout)['reconciliation'])
-        self.partial(78, self.OWED_OPERATOR)  # a second blocker
+        self.partial(78, self.OWED_OPERATOR)
         ids.append(json.loads(self.decide('--settle', env=env).stdout)['reconciliation'])
         self.assertEqual(len(set(ids)), 1)
         steps = self.reconciliation_steps()
         self.assertEqual([row['id'] for row in steps], ids[:1])
-        self.assertIn('implement X', steps[0]['text'])  # the blockers as they were when it was written
+        self.assertIn('implement X', steps[0]['text'])
         self.assertIn('is the authority', steps[0]['text'])
         self.assertEqual(self.open_ids(), {'o1', ids[0]})
-        # a step closed while a blocker is open is still followed by a new one
         self.close_row(ids[0])
         again = json.loads(self.decide('--settle', env=env).stdout)['reconciliation']
         self.assertNotEqual(again, ids[0])
@@ -1618,13 +1561,13 @@ class ChiefDecision(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('status-events.jsonl', r.stderr)
         self.assertIn('not JSON', r.stderr)
-        log.write_text('garbage that names no ticket\n')  # a line that does not name this ticket is nobody's partial merge
+        log.write_text('garbage that names no ticket\n')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
 
     def test_a_pull_request_left_unread_because_the_budget_is_spent_is_named_and_refused(self):
         env = self.world()
         self.partial(77, self.CODE)
-        self.partial(78, self.OWED_PROOF)  # the newest says proof only: a silent skip of 77 or 78 would pass
+        self.partial(78, self.OWED_PROOF)
         slow = self.live / 'slow-gh'
         slow.write_text('#!/bin/sh\nsleep 3\n')
         slow.chmod(0o755)
@@ -1636,11 +1579,10 @@ class ChiefDecision(unittest.TestCase):
     def test_a_helper_that_fails_and_a_helper_that_runs_past_the_budget_are_could_not_read(self):
         env = self.world()
         self.partial(77, self.NO_CODE)
-        r = self.decide('--check', env={**env, 'MERGE_ROWS_BUDGET_SECS': 'abc'})  # the helper dies at import: a traceback and exit 1
+        r = self.decide('--check', env={**env, 'MERGE_ROWS_BUDGET_SECS': 'abc'})
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('status log', r.stderr)
         self.assertIn('unreadable', r.stderr)
-        # a real slow helper (a pre-merge row it must confirm through a slow GitHub read) is killed at the reader's budget, not at 120 s
         (self.live / 'state' / 'status-events.jsonl').write_text('')
         self.merge(79, stage='pre-merge', result='pending', head='abc')
         slow = self.live / 'merged-on-github'
@@ -1654,13 +1596,11 @@ class ChiefDecision(unittest.TestCase):
     def test_a_reconciliation_step_closed_by_the_race_is_refused_and_another_validations_steps_are_not_earlier_ones(self):
         env = self.world()
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
-        # another validation's closed step of the same ticket is not an earlier step of this one
         other = self.owe_add_step('Reconcile close: an old close', source_id='o99')
         self.close_row(other)
         self.partial(77, self.CODE)
         first = json.loads(self.decide('--settle', env=env).stdout)['reconciliation']
         self.assertNotIn('Earlier reconciliation step', [row for row in self.rows() if row.get('id') == first][0]['text'])
-        # the chief closes the step between the validator's read and its add: the closed id is never returned as the owner
         flag = self.b / 'armed'
         writer = self.b / 'close-on-add.sh'
         writer.write_text('#!/bin/bash\nif [ "$1" = add ] && [ -e ' + str(flag) + ' ] && [ ! -e ' + str(flag) + '.done ]; then : > ' + str(flag) + '.done\n'
@@ -1805,7 +1745,6 @@ class ChiefDecision(unittest.TestCase):
 
 
 def setUpModule():
-    # The decision reads the status log and GitHub: never the station's real ones, in any test of this file.
     global _saved_env, _fixture_home
     import tempfile
     _fixture_home = tempfile.mkdtemp(prefix='proof-decision-')

@@ -283,10 +283,6 @@ _rcd_term() {
     exit 143
 }
 
-# A self-armed deadline: the chief types this script bare, because a `timeout`
-# prefix does not match the project allow rule. READY_CHECK_DEADLINE (whole seconds, default
-# 150 = chief-wait's bound, above item 19's 105 s of bounds; 0 = none) bounds the whole run:
-# the script re-runs itself under timeout and says so by name when it is cut.
 if [ -z "${_READY_CHECK_ARMED:-}" ]; then
     rcd_s="${READY_CHECK_DEADLINE:-150}"
     case "$rcd_s" in ''|*[!0-9]*) rcd_s=150 ;; esac
@@ -443,7 +439,6 @@ if [ "$ONLY7" -eq 0 ] && [ "$OUTSIDE_MODE" -eq 0 ] && [ "$OWNER_MODE" -eq 0 ] &&
 fi
 
 GH="${GH_CMD:-gh}"
-# Every call below is a read: with no GH_CMD seam they ride the read-only token.
 GH_READ_LIB="$(cd "$SELF_DIR/../../lib" && pwd)/gh-read.sh"
 if [ -z "${GH_CMD:-}" ] && [ -f "$GH_READ_LIB" ]; then
     # shellcheck source=scripts/lib/gh-read.sh
@@ -476,7 +471,6 @@ enter_gated_checkout() {
 }
 enter_gated_checkout
 
-# one call carries the default branch too (check 12), so the GraphQL budget holds
 nwo=$("$GH" repo view --json owner,name,defaultBranchRef --jq '"\(.owner.login)/\(.name) \(.defaultBranchRef.name // "")"' 2>/dev/null)
 tp_branch=""
 case "$nwo" in *" "*) tp_branch="${nwo#* }" ;; esac
@@ -491,9 +485,6 @@ export GH_REPO="$nwo"
 
 RESULT=0
 mark_fail() { RESULT=1; }
-# crf_hold_note — with the CI_GO_GATE switch on, say why the heavy CI has not run at
-# this head: the CR-FIRST HOLD lines of the release lib, read-only (no
-# label, no ledger line). Switch off or unset: prints nothing, check 2 is unchanged.
 crf_hold_note() {
     local lib; lib="$(cd "$SELF_DIR/../../lib" && pwd)/cr-first-release.sh"
     [ -r "$lib" ] || return 0
@@ -525,7 +516,6 @@ if [ "$ONLY7" -eq 0 ] && [ "$OWNER_MODE" -eq 0 ]; then
     refresh_snapshot_or_keep_last
 fi
 
-# author_class and outside_pr_of live in the lib, so scripts/cr/pr-check-outside.sh asks the same question.
 # shellcheck source=../../lib/outside-contributors.sh
 . "$SELF_DIR/../../lib/outside-contributors.sh" 2>/dev/null || true  # swallow-ok: a missing lib leaves outside_pr_of undefined, which --outside reports as unreadable (exit 2) and item 16 as unknown
 
@@ -538,15 +528,6 @@ if [ "$OUTSIDE_MODE" -eq 1 ]; then
     exit 0
 fi
 
-# The latest run per check identity, shared by check 2 and 16c. Identity =
-# CheckRun name plus workflowName when present, else StatusContext context.
-# Latest = greatest startedAt/completedAt (CheckRun) or createdAt/startedAt
-# (StatusContext), falling back to the row's array position when neither
-# timestamp is present. A run with no timestamp at all (e.g. QUEUED, not yet
-# started) has no completed/started time to compare, but it can only exist
-# because GitHub created it after every already-timestamped run for that
-# identity, so it always outranks them, never the reverse. An entry with no
-# identifiable name is judged alone: it never merges into another group (fail closed).
 # shellcheck disable=SC2016  # jq program text, expanded by jq
 ROLLUP_LATEST_DEFS='
     def key_of(e):
@@ -800,7 +781,6 @@ blocked_by() {
 
 if [ "$ONLY7" -eq 0 ]; then
 
-# ── 1. head + mergeStateStatus ──────────────────────────────────────────────
 attempt=0
 head_now=""
 mss=""
@@ -815,8 +795,6 @@ while [ "$attempt" -lt 5 ]; do
         refresh_snapshot_or_keep_last "$SNAPSHOT_REREAD_LOCK_WAIT"
     fi
 done
-# The rollup is judged before row 1: UNSTABLE is accepted there only when
-# every non-green entry is a listed non-gating context (lib/non-gating-contexts.txt).
 # shellcheck source=../../lib/non-gating-contexts.sh
 ng_json='[]'
 if . "$(cd "$SELF_DIR/../../lib" && pwd)/non-gating-contexts.sh" 2>/dev/null; then
@@ -829,22 +807,8 @@ bad=""
 skipped=""
 cr_warn=""
 if [ -n "$rollup" ] && [ "$rollup" != "null" ]; then
-    # Judge each check IDENTITY by its LATEST run, not any matching row — a
-    # superseded CANCELLED run must not fail a check whose later run at the
-    # same head is green (evidence: PR #1317's pr-title-lint
-    # CANCELLED 08:19:58Z then SUCCESS 08:26:47Z). Identity and latest are
-    # ROLLUP_LATEST_DEFS above, shared with 16c.
     grouped=$(printf '%s' "$rollup" | jq -c --argjson ng "$ng_json" --arg crctx "CodeRabbit" "$ROLLUP_LATEST_DEFS"'
         rollup_rows
-        # A skipped job reports its unevaluated name: expression, so a fresh green
-        # run never re-reports a job (fail-fast-lint) an older run of the same
-        # workflow left CANCELLED. Only a COMPLETED/CANCELLED row is dropped, and
-        # only when a NEWER run of that workflow finished green: every row of that
-        # run completed SUCCESS/SKIPPED/NEUTRAL with at least one SUCCESS (a wholly
-        # skipped run, e.g. the ci:go label, a cancelled, failed or still-running
-        # run supersedes nothing). Every other state (queued, in progress, failure,
-        # timed out) stays judged whatever a higher run id shows, as does a row
-        # with no readable run id or no workflow (fail closed).
         | . as $all
         | ($all | map(select(.run != null and .workflow != "")) | group_by([.workflow, .run])
            | map(select(all(.[]; .ok) and any(.[]; .success)) | {workflow: .[0].workflow, run: .[0].run})) as $green
@@ -906,13 +870,10 @@ else
 fi
 [ -z "$snapshot_fail_reason" ] || echo "       PR snapshot read failed: $snapshot_fail_reason"
 
-# ── 2. statusCheckRollup ─────────────────────────────────────────────────────
 if [ -z "$rollup" ] || [ "$rollup" = "null" ]; then
     echo "[FAIL] 2. statusCheckRollup unreadable (gh pr view --json statusCheckRollup failed)"
     mark_fail
 else
-    # A listed non-gating context is skipped; with nothing else reported there
-    # is no real check to pass on, so it counts as no checks.
     if [ "$gated" -eq 0 ]; then
         echo "[FAIL] 2. statusCheckRollup: no checks reported yet (0 entries — CI may not have registered)"
         crf_hold_note
@@ -929,7 +890,6 @@ else
 fi
 [ -z "$cr_warn" ] || echo "$cr_warn"
 
-# ── 3. unresolved review threads (paginated, mirrors scripts/check-ci.sh) ──
 threads_ok=1
 unresolved=$(printf '%s' "$snapshot" | jq -er '.[0].reviewThreads.nodes | select(type == "array") | [.[] | select(.isResolved | not)] | length' 2>/dev/null) || {
     echo "[FAIL] 3. review-thread GraphQL query failed"
@@ -946,7 +906,6 @@ else
     mark_fail
 fi
 
-# ── 4. CR ledger row for this head with status ok ───────────────────────────
 common_dir=$(git rev-parse --git-common-dir 2>/dev/null)
 if [ -z "$common_dir" ]; then
     echo "[FAIL] 4. cannot resolve git-common-dir (git rev-parse --git-common-dir failed)"
@@ -957,9 +916,6 @@ else
         echo "[FAIL] 4. CR ledger not found at $ledger"
         mark_fail
     else
-        # `jq -R 'fromjson?'` parses one JSON value per line and skips a
-        # malformed line rather than aborting the whole read (a plain `jq -s`
-        # slurp would die on the first bad line in a 7000+ line ledger).
         ledger_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
         n=$(jq -R -r --arg h "$SHA" --arg b "$ledger_branch" --arg p "$PR" '
             fromjson? | select(.head == $h and .status == "ok") |
@@ -985,7 +941,6 @@ else
     fi
 fi
 
-# ── commits (shared by checks 5 and 6) ──────────────────────────────────────
 commits_json=$(printf '%s' "$snapshot" | jq -c '.[0].commits' 2>/dev/null)
 files_json=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 5, 9, 10 and 11 fail closed on
 ATTEST_HELPER="$(cd "$SELF_DIR/../../lib" && pwd)/attest-trailers.sh"
@@ -1033,18 +988,10 @@ else
         rm -f "$att_commits" "$att_files"
     fi
 
-    # ── 6. every commit subject carries a ticket ID ─────────────────────────
-    # Same config source as check-commit-msg.sh: load TICKET_ID_PATTERN /
-    # JIRA_PROJECT_KEY from the primary checkout's .env (live env wins) —
-    # without this, a fresh shell with nothing exported always falls through
-    # to the bare "#123" pattern and flags every "[TICKET-1234]"-style subject.
     RC_SCRIPT_DIR="$(cd "$SELF_DIR" && pwd)"
     # shellcheck source=../../lib/load-dotenv.sh
     # shellcheck disable=SC1091
     if . "$RC_SCRIPT_DIR/../../lib/load-dotenv.sh" 2>/dev/null; then
-        # pin to this script's OWN checkout, never the caller's
-        # CWD repo (load_dotenv with no --root resolves via the process CWD's
-        # git repo — see usage-preflight.sh for the failure mode).
         load_dotenv --root "$(_load_dotenv_primary_for "$RC_SCRIPT_DIR/../../..")" TICKET_ID_PATTERN JIRA_PROJECT_KEY || true
     fi
     TICKET_PATTERN="${TICKET_ID_PATTERN:-}"
@@ -1054,7 +1001,6 @@ else
     fi
     TICKET_PATTERN="${TICKET_PATTERN:-(^|[^0-9A-Za-z_])#[0-9]+([^0-9A-Za-z_]|$)}"
 
-    # Parent counts ride the shared snapshot; real merge commits stay exempt.
     merge_oids=$(printf '%s' "$commits_json" | jq -r '.[] | select(.parents.totalCount > 1) | .oid' 2>/dev/null)
 
     missing=$(printf '%s' "$commits_json" | jq -r --arg merges "$merge_oids" '
@@ -1069,15 +1015,9 @@ else
     if [ -z "$missing" ]; then
         echo "[PASS] 6. every commit subject carries a ticket ID"
     else
-        # An external contributor's own commits cannot be reworded (amend and
-        # force-push are blocked and would drop their authorship); the squash
-        # lands the PR TITLE as main's subject. Exempt only when the PR author
-        # is external per the allowlist AND the title is keyed. Every unreadable
-        # input keeps the FAIL; the allowlist is read, never written.
         ext_login=$(printf '%s' "$snapshot" | jq -r '.[0].author // empty' 2>/dev/null | tr -d '[:space:]') || ext_login=""  # swallow-ok: an unreadable author never takes the exemption
         ext_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || ext_title=""  # swallow-ok: an unreadable title never takes the exemption
         ext_ok=0
-        # gh reports a GitHub App author as "app/<name>" (e.g. app/dependabot): a bot is never a contributor.
         if [ -n "$ext_login" ] && [ -n "$ext_title" ] && [[ "$ext_login" != app/* && "$ext_login" != *"[bot]" ]] \
             && grep -qE "$TICKET_PATTERN" <<< "$ext_title" \
             && . "$RC_SCRIPT_DIR/../../lib/ticket-id-internal.sh" 2>/dev/null \
@@ -1092,15 +1032,8 @@ else
         fi
     fi
 fi
-fi  # ONLY7 == 0: checks 1-6
+fi
 
-# ── 7. ticket coverage ────────────────────────────────────────
-# A PR can close its ticket Done with asks undone. The
-# body must carry a `## Ticket coverage` section, one list line per ask of each
-# cited ticket, each marked `done` or `deferred → <KEY>` (`->` also accepted).
-# Whether a line's "done" is TRUE stays the chief's diff read; this check
-# makes an unaccounted ask structurally visible and a deferral real: every
-# deferred key must exist and still be open.
 jira_run() {
     if [ -n "${JIRA_CMD:-}" ]; then
         "$JIRA_CMD" "$@" 2>&1
@@ -1112,38 +1045,14 @@ jira_run() {
 
 jira_get() { jira_run get "$1" --json; }
 
-# `links <KEY>` rows are tab-separated, with inward=<KEY> and outward=<KEY> fields.
 jira_links() { jira_run links "$1"; }
 
-# cov_linked <own-key> <target-key>: the PR's own ticket has an issue link to the target, either direction, any type.
-# Returns 0 linked, 1 not linked (or no own ticket), 2 the links lookup failed.
 cov_linked() {
     [ -n "$1" ] && [ "$1" != "$2" ] || return 1
     cov_links_out=$(jira_links "$1") || return 2
     printf '%s\n' "$cov_links_out" | awk -F'\t' -v t="$2" '{ for (i = 1; i <= NF; i++) if ($i == "inward=" t || $i == "outward=" t) f = 1 } END { exit !f }'
 }
 
-# cov_ledger_keys <ledger> <head> <pr-branch>: the tickets the CR ledger defers findings to at <head>, one upper-case key per line.
-# Findings of a reviewed head count too when a trivial-descendant row of <pr-branch> for <head> names that reviewed head,
-# and so along a chain of such rows: each row names the reviewed head before it, up to 10 hops back from <head> (cycle-safe).
-# A finding recorded again later at a head of the chain is judged by that later row alone.
-# A deferral of <pr-branch> at any earlier head carries to <head> when a critic's ok avail row of <pr-branch> at <head> or at
-# any head of that chain was written after the finding (a clean full round) and no finding row of <pr-branch> sits at any
-# head of the chain: a round that re-raised
-# or fixed anything there is not clean (fail-closed), a deferral later amended to fixed is no longer a deferral, and a
-# finding the branch recorded again at any later head (re-raised in between) is judged by that later row alone.
-# One exception: a chain-head finding does not make the round unclean when its effective verdict (its row plus later amends)
-# is fixed, deferred or disproved, its head (and its effective head) is not <head>, and a clean round was written after its
-# last row or amend at its effective head or a descendant of it in the chain (that round reviewed the handled code); a clean
-# round at an older head does not count; a finding at <head> itself, or an open one, still blocks.
-# A finding row the same branch recorded again for the same identity (key and original head) is judged by its later row alone.
-# A finding is identified by its key and original head, and a later row for the same identity replaces the earlier one.
-# Its effective row is its own row with every amend written after it against that original head merged over it, in file
-# order (an amend's set.head re-keys the finding, and later amends keep the original head as their target_head); a finding
-# whose own head is not <head> takes only amends of its branch or without a branch (fail-closed; review-ledger-evidence.sh
-# merges every matching amend). The finding counts at <head> when its effective head matches, and only an effective verdict of deferred counts.
-# A head matches when either spelling is a prefix of the other.
-# A missing ledger is an empty set (check 4 owns that failure); an unreadable one returns 1.
 cov_ledger_keys() {
     [ -f "$1" ] || return 0
     cov_led_out=$(jq -R -n -r --arg h "$2" --arg pb "${3:-}" --argjson pr "${PR:-0}" '
@@ -1175,9 +1084,6 @@ cov_ledger_keys() {
                     or (($raised | not) and any($clean[]; . > $f._ln)
                         and (any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($f) and ._ln > $f._ln) | not))));
         def keyok: type == "string" and test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$");
-        # A disposition row (cr-disposition.sh record) counts only where cr-disposition.sh check reads it: the full <head>, this PR
-        # number and branch, a Critical or Important finding of the branch at its exact head that is still deferred, and the latest
-        # such row per finding. The jq side prints these as D lines; the shell side verifies each mac before a key is taken.
         ([$rows[] | select(.kind == "amend" and $pb != "" and .branch == $pb and .head == $h and .pr == $pr and (.set | type == "object") and (.set.disposition | type == "string")
                 and (.target_head | type == "string") and (.target_head | test("^[0-9a-f]{40}$")))]
             | group_by(fk(.) + "|" + .target_head) | map(max_by(._ln))
@@ -1194,7 +1100,6 @@ cov_ledger_keys() {
     cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 }')
     cov_disp_rows=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "D"')
     if [ -n "$cov_disp_rows" ]; then
-        # The mac is the one cr-disposition.sh disp_mac builds, from the same go_msg_mac, so a row passes here only if it passes there.
         cov_gg="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/go-gate.sh"
         # shellcheck source=/dev/null
         if . "$cov_gg" 2>/dev/null && declare -F go_msg_mac >/dev/null 2>&1; then
@@ -1230,8 +1135,6 @@ cov_section=$(printf '%s\n' "$cov_body" | awk '
     f && /^#/ { exit }
     f')
 cov_lines=$(printf '%s\n' "$cov_section" | grep -E '^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]' || true)
-# A dependency-only Dependabot PR (author app/dependabot, every changed file a
-# manifest or lockfile by name) has no asks to cover; its coverage is generated.
 dep_pr_generated() {
     local author files prev bad
     author=$("$GH" pr view "$PR" --repo "$nwo" --json author --jq '.author.login' 2>/dev/null) || return 1  # swallow-ok: an unreadable author is not a Dependabot PR
@@ -1253,16 +1156,13 @@ elif [ -z "$cov_lines" ]; then
     mark_fail
 else
     cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
-    # A deferral must land on a residual-verb ticket or one that predates this PR's own.
     cov_own=""
-    # an owed line is decided by the anchor's reader alone (the one grammar owner, as item 17 reads it): item 7 checks only its window
     cov_reader="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/pr_remainder.py"
     cov_owed_re='(^|[^[:alnum:]])owed[[:space:]]*(→|->)'
     if printf '%s\n' "$cov_lines" | grep -qiE "deferred|$cov_owed_re"; then
         cov_own=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]' || true) # swallow-ok: an unreadable branch leaves cov_own empty, so only a residual label passes
     fi
-    # the window: today to today + 14 days, UTC, a fixed 14 (no TICKET_STATUS_AWAIT_* variable); now is the TICKET_STATUS_NOW seam when digits
-    cov_window_check() { # <date> <line>
+    cov_window_check() {
         local cov_now cov_hi_e cov_lo cov_hi
         cov_now="${TICKET_STATUS_NOW:-}"
         case "$cov_now" in ''|*[!0-9]*) cov_now=$(date -u +%s) ;; esac
@@ -1415,10 +1315,6 @@ EOF
     fi
 fi
 
-# pr_fetch — fetch origin/main, and the PR head when it is not here. pr_merge_base
-# — pr_fetch, then set pr_mb to merge-base(origin/main, SHA). Each runs once and is
-# kept for every later caller (checks 9 and 19); a failure sets pr_mb_err and
-# returns 1. Each fetch is bounded at 15 s when a timeout binary resolves.
 pr_mb=""
 pr_mb_err=""
 pr_fetch_done=0
@@ -1452,14 +1348,6 @@ pr_merge_base() {
 }
 
 if [ "$ONLY7" -eq 0 ]; then
-# ── 9. a plugin change bumps that plugin's version ──────────────
-# The --bump-required rule of scripts/check-plugin-drift.sh. A PR
-# that changes a plugin's files must carry a version strictly above origin/main's
-# as it is NOW, or equal to it when the PR raised it from the same old version main moved from and no commit since the merge-base touched VERSION.
-# A release cut stays strictly above main; a bump with no other change in that plugin is refused.
-# A file moved out of a plugin lists only its destination as filename, so the
-# plugin path comes from previous_filename. A PR touching no plugin never
-# reaches git. Fetch or read failure = FAIL.
 plug_prev=""
 plug_prev_ok=1
 if [ -n "$files_json" ]; then
@@ -1477,17 +1365,17 @@ elif [ -z "$plug_files" ]; then
 else
     bump_err=""
     plug_equal=""
-    plug_manifest_ver() {  # <ref> <plugin> — prints the manifest "version", empty when absent
+    plug_manifest_ver() {
         git show "$1:marketplace/plugins/$2/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null
     }
-    plug_removed() {  # <ref> <plugin> — true only when nothing is tracked at the plugin path and marketplace.json no longer lists it
+    plug_removed() {
         local left listed
         left=$(git ls-tree -r --name-only "$1" -- "marketplace/plugins/$2" 2>/dev/null) || return 1  # swallow-ok: a failed read counts as not removed
         [ -z "$left" ] || return 1
         listed=$(git show "$1:marketplace/.claude-plugin/marketplace.json" 2>/dev/null | jq -r --arg n "$2" '[.plugins[] | select(.name == $n or ((.source // "") | tostring | rtrimstr("/") | endswith("/" + $n)))] | length' 2>/dev/null)  # swallow-ok: unreadable counts as listed
         [ "$listed" = "0" ]
     }
-    plug_manifest_rest() {  # <ref> <plugin> — the manifest without "version", canonical; "!" when jq fails
+    plug_manifest_rest() {
         local r
         r=$(git show "$1:marketplace/plugins/$2/.claude-plugin/plugin.json" 2>/dev/null | jq -S -c 'del(.version)' 2>/dev/null) || r="!"  # swallow-ok: an unreadable manifest compares as "!"
         printf '%s' "$r"
@@ -1508,8 +1396,6 @@ else
     }
     plug_above_main() {
         local p="$1" mpath="marketplace/plugins/$1/.claude-plugin/plugin.json" m_ls p_ls m_ver p_ver
-        # absent on main = new plugin, nothing to collide with; a failed tree read or an
-        # unreadable manifest = FAIL
         if ! m_ls=$(git ls-tree --name-only refs/remotes/origin/main -- "$mpath" 2>/dev/null); then
             bump_err="$bump_err; $p cannot read origin/main's tree"
             return 0
@@ -1519,7 +1405,7 @@ else
             bump_err="$bump_err; $p cannot read the PR tree"
             return 0
         fi
-        if [ -z "$p_ls" ] && plug_removed "$SHA" "$p"; then return 0; fi  # removed whole — nothing to bump
+        if [ -z "$p_ls" ] && plug_removed "$SHA" "$p"; then return 0; fi
         m_ver=$(plug_manifest_ver refs/remotes/origin/main "$p")
         p_ver=$(plug_manifest_ver "$SHA" "$p")
         if ! grep -qxE '[0-9]+\.[0-9]+\.[0-9]+' <<<"$m_ver" \
@@ -1545,8 +1431,6 @@ else
     elif [ -z "$plug_rel" ]; then
         for plug in $(printf '%s\n' "$plug_files" | sed -n 's#^marketplace/plugins/\([^/]*\)/.*#\1#p' | sort -u); do
             main_path="marketplace/plugins/$plug/.claude-plugin/plugin.json"
-            # absent at the merge-base = new plugin, removed whole at the head:
-            # nothing to compare; a failed tree read = FAIL
             if ! mb_ls=$(git ls-tree --name-only "$plug_mb" -- "$main_path" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs check 9
                 bump_err="$bump_err; $plug cannot read the merge-base tree"
                 continue
@@ -1555,9 +1439,8 @@ else
                 bump_err="$bump_err; $plug cannot read the PR tree"
                 continue
             fi
-            if [ -z "$mb_ls" ]; then plug_above_main "$plug"; continue; fi  # new at the merge-base: still judged against main, which may ship it now
+            if [ -z "$mb_ls" ]; then plug_above_main "$plug"; continue; fi
             if [ -z "$pr_ls" ] && plug_removed "$SHA" "$plug"; then continue; fi
-            # A change = any PR file of the plugin but the manifest, or a manifest edit beyond "version".
             plug_other=$(printf '%s\n' "$plug_files" | grep -F "marketplace/plugins/$plug/" | grep -vxF "$main_path" || true)  # swallow-ok: grep exits 1 when the plugin has no file but its manifest
             plug_changed=0
             [ -z "$plug_other" ] || plug_changed=1
@@ -1590,34 +1473,9 @@ else
         mark_fail
     fi
 fi
-fi  # ONLY7 == 0: check 9
+fi
 
 if [ "$ONLY7" -eq 0 ]; then
-# ── 10. workflow PRs need a green workflow_dispatch run AT HEAD ──
-# A PR is CI-tested only in pull_request mode; the mode main runs (cron,
-# dispatch) is never exercised before merge. ci.yml has no push trigger
-# so a workflow_dispatch run on the branch is the only pre-merge
-# test of the non-PR path. Every .github/workflows/*.yml the PR changes needs a
-# completed, successful workflow_dispatch run whose headSha is this head — a run
-# at an older sha proves nothing about the change. A changed workflow with no
-# workflow_dispatch trigger FAILs and names the missing trigger, unless it is
-# listed below: those cannot be dispatched (their trigger is pull_request_target,
-# workflow_run or a tag push), so the exemption is explicit and reviewed here.
-# ci-image.yml has a trigger, but its build job is gated to refs/heads/main so a
-# branch cannot move :latest, and a branch dispatch concludes skipped. Its push
-# trigger fires only on .github/ci-image/** paths, so a change to ci-image.yml
-# alone gets no push run: its proof is the weekly cron or a workflow_dispatch on
-# main. A listed workflow is skipped either way.
-# macos-cadence.yml also takes a per-suite proof: a dispatch run at the head whose title names suites
-# (`macos-cadence suites: <paths>`) passes when its log shows [PASS] for every named suite, however red
-# the rest of the run. That route replaces the whole-run proof only when the named suites cover every
-# test-*.sh the PR changes and the PR's macos-cadence.yml diff is the suites wiring alone; any other
-# workflow edit, or a changed suite left unnamed, still needs an unfiltered dispatch at the head (green,
-# or red only where main already is), and a suites run is never judged by the PRE-EXISTING comparison.
-# A workflow the PR deletes has nothing to dispatch, and one it ADDS or renames
-# to is not on the default branch, which GitHub requires to dispatch a workflow,
-# so neither can be dispatched before merge and both are skipped. A PR touching no workflow
-# never reaches the run API; a read/list failure FAILs.
 WF_DISPATCH_EXEMPT="
 .github/workflows/ci-image.yml
 .github/workflows/codeowner-review-gate.yml
@@ -1633,20 +1491,12 @@ elif [ -z "$wf_files" ]; then
     echo "[PASS] 10. no workflow files touched — workflow_dispatch run not applicable"
 else
     wf_err=""; wf_ids=""; wf_notes=""; wf_note=""; wf_why=""
-    # wf_failed_jobs <run id> [main]: the run's failed job names, sorted, one per line (a matrix shard
-    # is one job); rc 1 when the run cannot be read. The PR's run counts every unsuccessful conclusion
-    # (failure, timed_out, cancelled, ...); with `main` only failure and timed_out count, because a job
-    # main cancelled never ran and so is no evidence it is red there. gh pages the jobs itself.
     wf_failed_jobs() {
         local body sel='.conclusion != null and (.conclusion | IN("success", "skipped", "neutral") | not)'
         [ "${2:-}" != main ] || sel='.conclusion | IN("failure", "timed_out")'
         body=$("$GH" run view "$1" --repo "$nwo" --json jobs 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller reads it as not pre-existing
         printf '%s' "$body" | jq -r ".jobs[]? | select($sel) | .name" 2>/dev/null | sort -u  # swallow-ok: unparsable jobs read as an empty set, which the caller rejects
     }
-    # wf_failed_suites <run id>: the run log's failed suites as `<job><TAB><suite>` lines, sorted, from the
-    # runner's own `[FAIL] <suite> (` / `[CAP EXCEEDED] <suite> (` line (the text right after the log's
-    # tab-separated timestamp field, so a failed suite's indented forwarded output cannot echo one; a suite
-    # whose retry passed prints neither). rc 1 when the log cannot be read.
     wf_failed_suites() {
         local log
         log=$("$GH" run view "$1" --repo "$nwo" --log 2>/dev/null) || return 1  # swallow-ok: a failed read returns 1, the caller keeps the job-name FAIL
@@ -1659,11 +1509,6 @@ else
             if (a[1] != "") print $1 "\t" a[1]
         }' | sort -u
     }
-    # wf_suite_rescue <pr run id> <main run id> <jobs the job-name check refused, one per line>: rc 0 and
-    # wf_rescued set (the failed suites, comma-separated) when every one of those jobs shows failed suites
-    # in the PR run's log and every such suite also failed somewhere in main's run: the same test red on
-    # main in another shard, so a re-shard cannot make it look new. rc 1 otherwise; wf_why names a suite red
-    # only on the PR, and stays as the caller set it when a log is unreadable or a job shows no failed suite.
     wf_suite_rescue() {
         local pr_s main_s j s_new s_all="" bad=""
         pr_s=$(wf_failed_suites "$1") || return 1
@@ -1686,10 +1531,6 @@ EOF
         fi
         wf_rescued=$(printf '%s' "$s_all" | paste -sd, - | sed 's/,/, /g')
     }
-    # wf_preexisting <workflow file> <failed dispatch run id>: rc 0 and wf_note set when every failed
-    # job of that run also failed in the default branch's latest completed scheduled/push run
-    # of the same workflow, or (a job moved to another shard) when each refused job fails only suites that
-    # also failed on main. Otherwise rc 1 and wf_why says why (empty when main is not red).
     wf_preexisting() {
         local main_runs main_row main_id main_event pr_jobs main_jobs new rc wf_rescued=""
         wf_why=""
@@ -1711,13 +1552,6 @@ EOF
         fi
         wf_note="PRE-EXISTING: $1 dispatch run $2 failed only on suites already red on main ($main_event run $main_id): $(printf '%s' "$pr_jobs" | paste -sd, - | sed 's/,/, /g')${wf_rescued:+ — job(s) moved shard, failed suite(s) red on main: $wf_rescued}"
     }
-    # wf_wiring_only <workflow path>: rc 0 when the PR's diff of that file is the macos-cadence `suites`
-    # wiring and nothing else. Every added line, trimmed, must be blank, a whole-line comment, or one of the
-    # exact lines the wiring consists of (the list below); an `if:` line may instead be an existing removed
-    # line plus a trailing ` && inputs.suites == ''`. Every removed line must be blank, a comment, one of the
-    # two lines the wiring rewrites, or the twin of such an `if:` line. Nothing is matched by substring, so a
-    # line that merely mentions "suites" is refused. rc 1 with wf_why naming the first other line, or the
-    # diff unreadable. A deliberate wiring edit updates this list in the same PR.
     wf_wiring_only() {
         local patch bad wiring_lines
         wiring_lines=$(cat <<'LINES'
@@ -1773,16 +1607,6 @@ LINES
             return 1
         fi
     }
-    # wf_suites_proof <workflow file> <dispatch runs json>: macos-cadence only. rc 0 and wf_note set when a
-    # completed dispatch run at the head named its suites (displayTitle `macos-cadence suites: <paths>`),
-    # the named suites cover every test-*.sh the PR changes, the PR's macos-cadence.yml diff is the suites
-    # wiring only, and the run's log carries the runner's own `[PASS] <suite> (` for every named suite: the
-    # text right after the log's tab-separated timestamp field, so a failed suite's indented forwarded output
-    # cannot echo one. rc 1: no such run (the caller falls through to the whole-run rules). rc 2: such a run
-    # exists but is not proven; wf_why says why and the verdict is final for that suites run, because the
-    # job-level PRE-EXISTING comparison says nothing about which named suite failed, and a run that proves
-    # too little stays refused. It never blocks judging a separate full (non-suites) failed dispatch run at
-    # the head: the caller judges that run on its own, and with no such run the refusal stands.
     wf_suites_proof() {
         local wf_name="$1" row id title names s f log changed_suites pass="" bad="" uncovered=""
         wf_why=""
@@ -1818,9 +1642,6 @@ EOF
         wf_note="PER-SUITE: $wf_name dispatch run $id, red or green overall, named $# suite(s) and every one passed: ${pass#, }"
     }
     wf_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null)
-    # wf_own_patch_id <merge-base> <commit> <file>: prints the whitespace-exact patch id of the file's change
-    # from the merge-base to the commit (nothing when the file did not change). rc 1 when the diff
-    # or the id cannot be read, so the caller fails closed.
     wf_own_patch_id() {
         local d p
         d=$(git --literal-pathspecs diff --no-color --no-ext-diff --no-textconv --no-renames --binary "$1" "$2" -- "$3" 2>/dev/null) || return 1  # swallow-ok: rc checked, an unreadable diff fails the comparison closed
@@ -1830,9 +1651,6 @@ EOF
         [ -n "$p" ] || return 1
         printf '%s' "$p"
     }
-    # wf_own_patch_same <ancestor> <file>: rc 0 when the PR's own patch to the file (its merge-base
-    # with origin/main to the commit) is the same at the ancestor and at the head, so the file only
-    # moved because main moved forward. Any unreadable step is rc 1.
     wf_own_patch_same() {
         local a_mb a_id h_id
         if [ -z "$wf_main_ref" ]; then
@@ -1847,12 +1665,6 @@ EOF
         [ "$a_id" = "$h_id" ]
     }
     wf_main_ref=""; wf_head_mb=""
-    # wf_ancestor_preexisting <workflow file>: rc 0 with wf_note, wf_anc_id and wf_anc_sha set when a
-    # failed dispatch run of the PR branch at an ANCESTOR of the head passes wf_preexisting and the
-    # PR's own change to every file it touches is the same at that ancestor and at the head: the file
-    # is the same blob, or its patch from the merge-base with origin/main has the same patch id (the
-    # head only merges main forward). That run's check runs sit on the ancestor commit, not the head.
-    # Otherwise rc 1 and wf_why says why (empty when the branch has no such run).
     wf_ancestor_preexisting() {
         local rows id anc f a_ent h_ent changed prev_files
         wf_why=""
@@ -1860,7 +1672,6 @@ EOF
         rows=$("$GH" run list --repo "$nwo" --workflow "$1" --event workflow_dispatch --branch "$wf_branch" --json databaseId,event,status,conclusion,headSha,headBranch,displayTitle --limit 20 2>/dev/null) || { wf_why="cannot list the branch's dispatch runs"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         rows=$(printf '%s' "$rows" | jq -r --arg h "$SHA" --arg b "$wf_branch" '.[] | select(.event == "workflow_dispatch" and .status == "completed" and .conclusion == "failure" and .headBranch == $b and .headSha != $h and ((.displayTitle // "") | startswith("macos-cadence suites:") | not)) | "\(.databaseId) \(.headSha)"' 2>/dev/null)  # swallow-ok: unparsable runs read as none, which returns 1 on the next line
         [ -n "$rows" ] || return 1
-        # the file list shows a rename by its new path only; the old path must match at both commits too
         prev_files=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         if ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
             && { ! git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then  # swallow-ok: a failed fetch is reported through wf_why on the next line
@@ -1966,14 +1777,9 @@ EOF
         mark_fail
     fi
 fi
-fi  # ONLY7 == 0: check 10
+fi
 
 if [ "$ONLY7" -eq 0 ]; then
-# ── 11. an ADDED hook/script/skill/suite that nothing reaches ──
-# Only status-A files are judged, so existing debt never fails a PR. The judgement
-# (what counts as wired per kind) lives in scripts/testing/check-added-unwired.sh and
-# reads the PR head's tree, so wiring added in the same diff counts. A PR adding
-# nothing never reaches git. A files/fetch failure FAILs.
 if [ -z "$files_json" ]; then
     echo "[FAIL] 11. cannot read PR files — added-but-unwired files not checked"
     mark_fail
@@ -1984,7 +1790,6 @@ elif [ -z "$unw_added" ]; then
     echo "[PASS] 11. the PR adds no files — added-but-unwired not applicable"
 else
     unw_out=""; unw_rc=0
-    # the helper reads the PR head's tree: fetch it the way check 9 does when it is not local
     if ! git cat-file -e "$SHA^{commit}" 2>/dev/null; then
         git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || true
     fi
@@ -1998,7 +1803,7 @@ else
         mark_fail
     fi
 fi
-fi  # ONLY7 == 0: check 11
+fi
 
 anchor_primary() {
     local a="${READY_CHECK_ANCHOR:-}"
@@ -2015,11 +1820,6 @@ anchor_primary() {
 
 TRUST_PATH=""
 if [ "$ONLY7" -eq 0 ]; then
-# ── 12. trust path, computed from the PR diff ──
-# The same question merge-on-green asks (trust_path_check in scripts/lib/go-gate.sh:
-# the default branch's list against the PR's REST file listing). The worker's READY
-# text is never consulted. A refusal (unreadable list, head moved, listing cut
-# short, stale anchor) FAILs and prints no TRUST-PATH line: it never reads as "no".
 tp_anchor=$(anchor_primary)
 tp_rc=0; tp_out=""
 if [ -z "$tp_branch" ]; then
@@ -2048,14 +1848,9 @@ else
         *) TRUST_PATH=no ;;
     esac
 fi
-fi  # ONLY7 == 0: check 12
+fi
 
 if [ "$ONLY7" -eq 0 ]; then
-# ── 13. a code PR names a RED-then-GREEN line ──
-# A PR that changes code shows the proof it was built test-first: one line of its body
-# with RED, then GREEN (e.g. `RED → GREEN: test-x.sh row 4`). Exempt: a doc-only PR
-# (the filter check 5 uses, so the two never disagree about what is code) and a
-# Dependabot dependency-only PR (dep_pr_generated, as check 7).
 att13_rc=0
 [ -z "$files_json" ] || att13=$(printf '%s\n' "$files_json" | bash "$ATTEST_HELPER" needs 2>/dev/null) || att13_rc=$?  # swallow-ok: a non-zero exit is the cannot-classify FAIL just below
 if [ -z "$files_json" ]; then
@@ -2078,11 +1873,8 @@ else
     echo "[FAIL] 13. the PR body names no RED-then-GREEN line — add one line with RED then GREEN, e.g. 'RED → GREEN: test-x.sh row 4 failed before the change, passes after it'"
     mark_fail
 fi
-fi  # ONLY7 == 0: check 13
+fi
 
-# --- 14. bug-origin line (warn only: never mark_fail, never the marker or exit code)
-# bug_origin_state <body>: prints none, malformed, duplicate or ok. A column-one
-# bug-origin: line outside a fence is the record; malformed beats duplicate.
 bug_origin_state() {
     local lines good bad
     lines=$(printf '%s\n' "$1" | tr -d '\r' | awk '
@@ -2092,7 +1884,6 @@ bug_origin_state() {
         /^bug-origin:/ { print }
     ')
     if [ -z "$lines" ]; then echo none; return 0; fi
-    # The class list is bug-origin-report.py's LINE; scripts/eval/bug-origin/line-table.tsv runs through both.
     local ere='^bug-origin:[[:blank:]]+((#[0-9]+|[0-9a-f]{7,40})[[:blank:]]+(test-gap|design-gap|review-deferred|unknown|review-miss:(cr|judge|panel)(,(cr|judge|panel))*|(residual|trigger):[A-Za-z0-9][A-Za-z0-9._/#-]*|commit:[0-9a-f]{7,40})|unknown[[:blank:]]+unknown)[[:blank:]]+(—|-)[[:blank:]]+[^[:blank:]]'
     good=$(printf '%s\n' "$lines" | LC_ALL=C grep -cE "$ere")
     bad=$(printf '%s\n' "$lines" | LC_ALL=C grep -cvE "$ere")
@@ -2102,8 +1893,6 @@ bug_origin_state() {
     fi
 }
 
-# check_bug_origin: prints check 14's lines, quoting no PR or Jira text. Nothing
-# here touches RESULT, so a missing lib or a slow Jira costs a warn line at most.
 check_bug_origin() {
     local bo_lib bo_title bo_key bo_rc bo_reply bo_type bo_state
     bo_lib="$(cd "$SELF_DIR/../../lib" 2>/dev/null && pwd)"  # swallow-ok: no lib dir fails the two -f tests below, which warn
@@ -2128,7 +1917,6 @@ check_bug_origin() {
         echo "[WARN] 14. bug-origin not checked: lib"
         return 0
     fi
-    # A subshell: that lib sources three more into this trust-path script.
     bo_key=$(
         # shellcheck source=/dev/null
         . "$bo_lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 warns
@@ -2171,11 +1959,6 @@ check_bug_origin() {
 }
 check_bug_origin
 
-# --- 15. CodeRabbit rate-limited at the head: WARN only, never mark_fail.
-# CodeRabbit posts success + "Review rate limited" and reviews nothing, so the green
-# status is not a review. Same reader as check-ci (scripts/lib/coderabbit-signal.sh):
-# prints only on a positive match; a repo without CodeRabbit, a reviewed head and an
-# unreadable status print nothing (nothing here ever claims a head was reviewed).
 check_cr_rate_limited() {
     local cr_dir cr_lib cr_out
     [ "$ONLY7" -eq 0 ] || return 0
@@ -2186,8 +1969,6 @@ check_cr_rate_limited() {
     # shellcheck source=/dev/null
     [ ! -f "$cr_dir/timeout-bin.sh" ] || . "$cr_dir/timeout-bin.sh" 2>/dev/null  # swallow-ok: an empty _TIMEOUT_BIN skips this advisory row just below
     [ -n "$_TIMEOUT_BIN" ] || return 0
-    # Both status reads run in one child under a deadline: a stalled gh costs this
-    # advisory row, never the verdict line.
     # shellcheck disable=SC2016  # the body expands in the child shell
     cr_out=$(GH_CMD="$GH" "$_TIMEOUT_BIN" -k 5 20 bash -c '
         . "$1" 2>/dev/null || exit 0  # read-sink-ok: $1 is the own lib path built from dirname of this script, never user input
@@ -2200,13 +1981,7 @@ check_cr_rate_limited() {
 }
 check_cr_rate_limited
 
-# --- 16. outside-PR full review. outside_pr_of no prints nothing, so an org-member
-# PR's output is unchanged. For yes, every record must sit at the head itself (an
-# ancestor's never counts), keyed to headRefName; no body, title, label, branch-name
-# or trailer text is read. An unreadable input, an empty files list, a missing node
-# or timeout binary, or a network read past its bound FAILs.
 o16_fail() { echo "[FAIL] 16$1. $2"; o16_missing=$((o16_missing + 1)); }
-# o16_ledger <kind> <jq projection>: rows of <kind> at this head and branch, oldest first
 o16_ledger() {
     jq -R -r --arg k "$1" --arg h "$SHA" --arg b "$o16_branch" --argjson p "$PR" '
         fromjson? | select(type == "object" and .kind == $k and .head == $h and .branch == $b and (.pr == null or .pr == $p))
@@ -2252,7 +2027,6 @@ check_outside_pr() {
         o16_ledger="$common_dir/cr-critic-scores.jsonl"
     fi
 
-    # 16b: a full round-scope row at the head
     if [ -z "$o16_ledger" ] || ! o_rows=$(o16_ledger round-scope 'select(.status == "ok") | "\(.scope) \(.round) \(.from // "-")"'); then
         o16_fail b "cannot read the CR ledger or the PR branch: run /pr-check at $o_h7 (step 3 runs panel-first-pass.sh --full)"
     elif grep -q '^full ' <<< "$o_rows"; then
@@ -2270,7 +2044,6 @@ check_outside_pr() {
         fi
     fi
 
-    # 16c: the latest lint CheckRun of workflow CI succeeded
     if [ -z "$rollup" ] || [ "$rollup" = "null" ]; then
         o16_fail c "statusCheckRollup unreadable: the CI run, or a maintainer's approve-and-run for a fork"
     elif ! o_lint=$(printf '%s' "$rollup" | jq -er "$ROLLUP_LATEST_DEFS"'
@@ -2286,7 +2059,6 @@ check_outside_pr() {
         o16_fail c "the latest lint run of workflow CI at $o_h7 is $o_lint, want SUCCESS: the CI run, or a maintainer's approve-and-run for a fork"
     fi
 
-    # 16d: no path (either side of a rename) under the anchor's lint surface
     o_files=$("$_TIMEOUT_BIN" -k 5 20 "$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || o_frc=1  # swallow-ok: a failed read fails 16d and 16g just below
     [ -n "$o_files" ] || o_frc=1
     o_surf=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$o_anchor/scripts/ci/outside-lint-surface.txt" 2>/dev/null) || o_surf=""  # swallow-ok: an unreadable or empty list fails 16d just below
@@ -2309,7 +2081,6 @@ check_outside_pr() {
         fi
     fi
 
-    # 16e: no unresolved thread, every resolver internal, check-ci --threads-only green
     o_why=""
     if ! o_thr=$(printf '%s' "$snapshot" | jq -er '.[0].reviewThreads.nodes | select(type == "array")
             | "\([.[] | select(.isResolved | not)] | length) \([.[] | select(.isResolved) | (.resolvedBy.login // "(unknown)")] | unique | join(","))"' 2>/dev/null); then
@@ -2337,7 +2108,6 @@ check_outside_pr() {
         o16_fail e "$o_why: resolve or re-raise each thread, then re-run check-ci.sh $PR --threads-only"
     fi
 
-    # 16f: an impacted row with rc 0 and nothing skipped
     if [ -z "$o16_ledger" ] || ! o_rows=$(o16_ledger impacted 'select(.status == "ok") | "\(.rc) \(.skip_n)"'); then
         o_last="unreadable"
     else
@@ -2349,7 +2119,6 @@ check_outside_pr() {
         o16_fail f "no impacted row at $o_h7 on ${o16_branch:-?} with rc 0 and skip_n 0 (newest: ${o_last:-none}): impacted-suites.sh --check <base>..$SHA --from-file <f> --record --branch ${o16_branch:-<branch>} --head $SHA; when an impacted suite has no CI job and no VM run can host it, the maintainer takeover"
     fi
 
-    # 16g: a diff touching the blast scope owes a ran blast row
     o_scope=""
     [ "$o_frc" -ne 0 ] || o_scope=$(printf '%s\n' "$o_files" | tr '\n' '\0' | node "$o_anchor/scripts/cr/blast-scope.cjs" 2>/dev/null) || o_scope=""  # swallow-ok: an unreadable scope fails 16g just below
     if [ "$o_scope" = untouched ]; then
@@ -2362,13 +2131,11 @@ check_outside_pr() {
         o16_fail g "the diff touches the blast scope and no ran blast row is at $o_h7: ledger-append.sh blast --branch ${o16_branch:-<headRefName>} --head $SHA --duration-secs <s>"
     fi
 
-    # 16h/16i: an unlisted author owes a CodeRabbit success and a passed audit
     o_login=$(printf '%s' "$snapshot" | jq -r '.[0].author // empty' 2>/dev/null) || o_login=""  # swallow-ok: an empty login is unlisted
     o_id=$(printf '%s' "$snapshot" | jq -r '.[0].authorId // empty' 2>/dev/null) || o_id=""  # swallow-ok: an empty id is unlisted
     if outside_contributor_allowed "$o_login" "$o_id"; then
         echo "[SKIP] 16h/16i listed author $o_login"
     else
-        # A fresh child with every CodeRabbit pattern override unset: the lib binds them at source time.
         # shellcheck disable=SC2016  # the body expands in the child shell
         o_cr=$(env -u CR_OK_DESC_RE -u CR_SKIP_DESC_RE -u CR_BOT_USER_ID -u CR_STATUS_CONTEXT GH_CMD="$GH" \
             "$_TIMEOUT_BIN" -k 5 20 bash -c '. "$1" 2>/dev/null || exit 3; cr_signal_state "$2" "$3" "$4"' \
@@ -2402,12 +2169,6 @@ check_outside_pr() {
 }
 check_outside_pr
 
-# --- 17. a partial merge records what remains: merge-on-green.sh's exit 26, read at GO time.
-# The merge refuses a contract-`no` merge (part of the ticket stays undone) whose PR body carries neither a `Remaining:` line
-# nor a `deferred -> <KEY>` line under `## Ticket coverage`, so a GO for such a PR is a GO the merge refuses. This reads
-# the title's key with the merge's own reader (ticket_key_from_title) and the body with the merge's own remainder reader
-# (scripts/lib/pr_remainder.py, run from the anchor with python3 -I, never from the checkout under review). The contract is
-# the merge line's (--jira-transition, or the brief's `Completes ticket:`), so the caller names it: --contract yes|no.
 check_partial_remainder() {
     local pr_title lib key rc anchor reader ans op
     [ "$ONLY7" -eq 0 ] || return 0
@@ -2415,10 +2176,8 @@ check_partial_remainder() {
     pr_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty' 2>/dev/null) || pr_title=""  # swallow-ok: an unreadable title is reported just below
     key=""; rc=0
     if [ -n "$pr_title" ] && ! printf '%s' "$pr_title" | grep -Eq '[A-Za-z][A-Za-z0-9]*-[0-9]+'; then
-        # No KEY-n anywhere in the title, so the merge's reader finds no key (its rc 1): skip the library load.
         rc=1
     elif [ -n "$pr_title" ] && [ -f "$lib/ticket-status.sh" ]; then
-        # A subshell: that lib sources three more into this trust-path script.
         key=$(
             # shellcheck source=/dev/null
             . "$lib/ticket-status.sh" 2>/dev/null  # swallow-ok: declare -F on the next line decides, rc 70 is unreadable
@@ -2494,12 +2253,6 @@ check_partial_remainder() {
 }
 check_partial_remainder
 
-# --- 18. open blocking findings: the merge's gates 4 and 4b, read at GO time.
-# clear-review-marker.sh refuses a merge when the ledger holds a blocking finding (gate 4) or an undecided one (gate 4b) at
-# the head it gates on. That head is not always the PR head: after a judge GO it is the round head the panel last ran at,
-# so an Important never ruled there blocks a PR whose tip has its own green rows (PR 4611: items 4 and 7 passed, the merge
-# refused with exit 15). The GO is not written yet, so the head is read twice, as the merge reads it now and as it reads it
-# once the chief's GO exists. The read is the marker's own --check-findings mode (one reader, no copy, nothing written).
 check_open_findings() {
     local of_branch of_marker of_lib of_assume of_rc of_out
     [ "$ONLY7" -eq 0 ] || return 0
@@ -2533,18 +2286,8 @@ check_open_findings() {
 }
 check_open_findings
 
-# --- 19. suite evidence. Each impacted suite needs local proof (the head's
-# `impacted` ledger row) or, unless the PR changed it, CI proof (an exact
-# `ran 0 <path>` line in a shard manifest, or in a JS suite manifest whose
-# producing job concluded success in that run, read from the run's jobs list, of
-# the run behind the latest `shell-unit (ubuntu-latest)` check-run in
-# workflow CI that is not a cancelled duplicate and whose run is a SUCCESS with
-# head_sha SHA; when every such row belongs to a cancelled run, the newest other
-# CI run at the head that is not cancelled decides, up to 5 are read). The manifests are read
-# only when some suite lacks local proof. The row comes from o16_ledger (head,
-# headRefName, .pr null or this PR).
 S17_AGG="shell-unit (ubuntu-latest)"
-s17_bound() {  # <default seconds>: READY_CHECK_ITEM19_BOUND wins only when 1 or more and lower (timeout 0 means no limit)
+s17_bound() {
     local b="${READY_CHECK_ITEM19_BOUND:-}"
     case "$b" in ''|*[!0-9]*) printf '%s' "$1" ;; *) if [ "$b" -ge 1 ] && [ "$b" -lt "$1" ]; then printf '%s' "$b"; else printf '%s' "$1"; fi ;; esac
 }
@@ -2554,7 +2297,6 @@ s17_tier() {
     [ ! -r "$1" ] || t=$(awk -F '\t' -v p="$2" '$1 == p { print $2; exit }' "$1" 2>/dev/null) || t=""  # swallow-ok: an unreadable table reads as tier pr, which fails closed
     printf '%s' "${t:-pr}"
 }
-# s17_run <name> <seconds> <out> <cmd...>: bounded; rc 124/137 is a timeout, said by name
 s17_run() {
     local name="$1" n="$2" out="$3" rc=0
     shift 3
@@ -2566,18 +2308,14 @@ s17_run() {
     esac
     return 1
 }
-# The CI failure ledger: station state, append-only, report-only.
-# A `fail` row is a suite left to CI that failed there at a PR head; a `round` row
-# says that PR moved on to a new head after a failure (an extra round). The rows
-# never change a verdict; scripts/cr/suite-fail-ledger.sh reads them.
 s17_fl_path() { printf '%s' "${READY_CHECK_FAIL_LEDGER:-${HOME:-/tmp}/.himmel/state/suite-evidence/ci-failures.jsonl}"; }
-s17_fl_add() {  # <json row>: appended once, dir 700, file 600; the registry envelope (v, host, source) is added here
+s17_fl_add() {
     local f row; f=$(s17_fl_path)
     row=$(printf '%s' "$1" | jq -c --arg h "${HOSTNAME:-$(uname -n)}" '{v: 1} + . + {host: $h, source: "ready-check"}') || { echo "       note: CI failure ledger row not built"; return 0; }
     mkdir -p "$(dirname "$f")" 2>/dev/null && chmod 700 "$(dirname "$f")" 2>/dev/null  # swallow-ok: an unwritable ledger only loses the advisory row
     ( umask 077; printf '%s\n' "$row" >> "$f" ) 2>/dev/null || echo "       note: CI failure ledger not written ($f)"
 }
-s17_fl_rounds() {  # one `round` row per earlier failed head of this PR
+s17_fl_rounds() {
     local f h
     f=$(s17_fl_path)
     [ -r "$f" ] || return 0
@@ -2590,7 +2328,7 @@ s17_fl_rounds() {  # one `round` row per earlier failed head of this PR
             '{kind: "round", ts: $t, repo: $r, pr: $p, head: $h, next: $n}')"
     done
 }
-s17_fl_failures() {  # <dir> <run id>: one `fail` row per suite in <dir>/need with a nonzero `ran` line
+s17_fl_failures() {
     local d="$1" run="$2" f s rc n=0
     f=$(s17_fl_path)
     s17_run "gh api actions/runs/$run" "$(s17_bound 15)" "$d/fhs" "$GH" api "repos/$owner/$repo/actions/runs/$run" --jq .head_sha || return 0
@@ -2709,8 +2447,6 @@ s17_body() {
         s17_fail "cannot resolve the range: $pr_mb_err"
         return 0
     fi
-    # The anchor's copy, so a PR cannot narrow its own list. It diffs from
-    # merge-base(origin/main, SHA) itself and exits 2 when there is none.
     anchor="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}"
 
     branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: an empty branch reads no row
@@ -2743,7 +2479,7 @@ s17_body() {
         fi
     fi
     grc=0
-    grep -v '^$' "$d/imp.raw" > "$d/imp.nz" 2> /dev/null || grc=$?  # grc 1 is no line, an empty list
+    grep -v '^$' "$d/imp.raw" > "$d/imp.nz" 2> /dev/null || grc=$?
     if [ "$grc" -gt 1 ] || ! sort -u "$d/imp.nz" > "$d/imp"; then
         s17_fail "cannot read the impacted list for origin/main..${SHA:0:7}"
         return 0
@@ -2759,7 +2495,6 @@ s17_body() {
     fi
     printf '%s\n' "$files_json" | tr -d '\r' | sort -u > "$d/files"
 
-    # `Local suites: <path>` body lines, one path each (the body is item 7's, CR-stripped)
     printf '%s\n' "${cov_body:-}" | sed -e 's/[[:space:]]*$//' | sed -n 's/^Local suites: \(..*\)$/\1/p' | sort -u > "$d/ls"
     while IFS= read -r s; do
         grep -Fxq -- "$s" "$d/imp" || echo "       note: a Local suites line names $s, which is not impacted"
@@ -2781,7 +2516,6 @@ s17_body() {
     done < "$d/imp"
 
     if [ -s "$d/need" ]; then
-        # the latest check-run of the aggregator, check 2's latest rule
         cands=$(printf '%s' "${rollup:-null}" | jq -r --arg n "$S17_AGG" '
             def newest_first: map(.sk = [(.ts == null), (.ts // .i)]) | sort_by(.sk) | reverse;
             [ (if type == "array" then . else [] end) | to_entries[] | .key as $i | .value
@@ -2847,8 +2581,6 @@ s17_body() {
         fi
         if [ -n "$run_id" ]; then
             mkdir "$d/m" || { s17_fail "mkdir failed"; return 0; }
-            # A run whose plan left every shard out uploads no manifest: gh says so and
-            # exits 1, and no shell suite is CI-proven. Any other failure is a FAIL.
             if ! s17_run "gh run download $run_id" "$(s17_bound 30)" "$d/dl" "$GH" run download "$run_id" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/m" \
                 && ! { case "$s17_why" in *"timed out"*) false ;; esac && grep -qF 'no valid artifacts found' "$d/dl.err"; }; then
                 s17_fail "$s17_why"

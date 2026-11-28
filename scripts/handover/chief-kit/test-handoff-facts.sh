@@ -11,10 +11,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 HF="${HANDOFF_FACTS:-$HERE/handoff-facts.sh}"
 
 fails=0
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
-has() { # <name> <needle> <haystack>
+has() {
     case "$3" in *"$2"*) echo "PASS: $1" ;; *) echo "FAIL: $1 (no '$2' in '$3')"; fails=$((fails + 1)) ;; esac
 }
 
@@ -46,7 +46,7 @@ cat > "$DOC" <<'EOF'
 ## Live state
 
 workers: `N7:n1:t1:11` `N8:n2:t2:22`
-queue: HIMMEL-9, HIMMEL-10
+queue: ACME-9, ACME-10
 last GO: `12:abc`
 board: none
 
@@ -60,9 +60,9 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N7","added":"x"},{"doc":"%s"
 BANK="$WORK/bank.sh"
 printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 seven_day=91.0 extra_usage=n/a"\necho PROCEED\n' > "$BANK"
 PRS="$WORK/prs.sh"
-printf '#!/usr/bin/env bash\necho "#5 [HIMMEL-1] a title (feat/a)"\n' > "$PRS"
+printf '#!/usr/bin/env bash\necho "#5 [ACME-1] a title (feat/a)"\n' > "$PRS"
 
-run() { # <field>
+run() {
     HANDOFF_FACTS_BANK="$BANK" HANDOFF_FACTS_PRS="$PRS" bash "$HF" "$1" "$DOC" --repo "$REPO" 2>/dev/null
 }
 
@@ -74,8 +74,6 @@ has "workers lists N7 with its last marker" "N7: READY" "$workers"
 has "workers lists N8 with its last marker" "N8: LIVE" "$workers"
 check "workers strips backtick spans" "0" "$(printf '%s' "$workers" | grep -c 'secret-token-value')"
 
-# a SUCCESSION bullet after a READY must not hide the READY from the successor.
-# RED control (pre-fix handoff-facts.sh): the line shows only the SUCCESSION bullet.
 LEG3="$WORK/DEMO-3-N9-gamma.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — started' '- 10:30 READY 12 abc GREEN — pr is up' '- 10:40 SUCCESSION accepted — relay' > "$LEG3"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N9","added":"x"}]}\n' "$LEG3" > "${DOC%.md}.fleet.json"
@@ -101,9 +99,9 @@ check "workers --root lists no chief doc as a worker" "0" "$(printf '%s\n' "$roo
 dotted="$(HANDOFF_FACTS_BANK="$BANK" HANDOFF_FACTS_PRS="$PRS" bash "$HF" workers "$WORK/../${WORK##*/}/${DOC##*/}" --repo "$REPO" --root "$WORK/lockroot" 2>/dev/null)"
 has "workers --root finds the lock-only worker when the doc path has a dot-dot segment" "N4: LIVE" "$dotted"
 check "workers without --root lists no lock-only worker" "0" "$(run workers | grep -c 'N4:')"
-has "prs prints the open PR" "#5 [HIMMEL-1]" "$(run prs)"
+has "prs prints the open PR" "#5 [ACME-1]" "$(run prs)"
 has "summary carries the newest bullet" "three" "$(run summary)"
-has "queue copies the Live state line" "HIMMEL-9, HIMMEL-10" "$(run queue)"
+has "queue copies the Live state line" "ACME-9, ACME-10" "$(run queue)"
 has "lastgo copies the Live state line" "12:abc" "$(run lastgo)"
 check "unknown field exits 2" "2" "$(bash "$HF" nope "$DOC" --repo "$REPO" >/dev/null 2>&1; echo $?)"
 printf '#!/usr/bin/env bash\necho "#1 a"\necho "#2 b"\necho "#3 c"\n' > "$PRS"

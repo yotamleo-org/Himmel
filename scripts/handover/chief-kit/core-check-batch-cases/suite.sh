@@ -92,22 +92,22 @@ const chain = join(dir, 'operator.jsonl');
 L.appendChain(chain, k, { id: 'O-R1-1', kind: 'declare', ts, decision: '1', verbatim: 'fixture', file: 'release.json', sha: L.contentSha(decl) });
 const spec = join(out, 'spec.md');
 writeFileSync(spec, '# a signed fixture spec\n');
-L.appendChain(chain, k, { id: 'O-R1-spec', kind: 'spec', ts, decision: null, keys: ['HIMMEL-30001'], spec_path: spec, spec_sha256: createHash('sha256').update(readFileSync(spec)).digest('hex') });
-L.appendChain(chain, k, { id: 'O-R1-bypass', kind: 'core-bypass', ts, decision: '2', keys: ['HIMMEL-30003'], verbatim: 'fixture' });
+L.appendChain(chain, k, { id: 'O-R1-spec', kind: 'spec', ts, decision: null, keys: ['ACME-30001'], spec_path: spec, spec_sha256: createHash('sha256').update(readFileSync(spec)).digest('hex') });
+L.appendChain(chain, k, { id: 'O-R1-bypass', kind: 'core-bypass', ts, decision: '2', keys: ['ACME-30003'], verbatim: 'fixture' });
 for (let i = 0; i < Number(rows); i++) {
-  L.appendChain(chain, k, { id: `O-R1-b${i}`, kind: 'core-bypass', ts, decision: '2', keys: [`HIMMEL-9${String(i).padStart(4, '0')}`], verbatim: 'fixture' });
+  L.appendChain(chain, k, { id: `O-R1-b${i}`, kind: 'core-bypass', ts, decision: '2', keys: [`ACME-9${String(i).padStart(4, '0')}`], verbatim: 'fixture' });
 }
-L.appendChain(chain, k, { id: 'O-R1-snap', kind: 'core-snapshot', ts, decision: null, keys: ['HIMMEL-30005'] });
+L.appendChain(chain, k, { id: 'O-R1-snap', kind: 'core-snapshot', ts, decision: null, keys: ['ACME-30005'] });
 // candidate files: tracked paths a Writes line can carry (FILE_RE), none of them core
 const core = readFileSync(join(process.env.GEN_ROOT, 'scripts/ci/core-paths.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => new RegExp(l));
 const shape = /^(scripts|docs|marketplace|plugins|templates|tools)\/[\w.+@-]+(\/[\w.+@-]+)*$/;
 const files = readFileSync(tracked, 'utf8').split('\n').filter((p) => shape.test(p) && !core.some((r) => r.test(p))).sort();
 const verdict = [
-  ['HIMMEL-30001', 'scripts/handover/merge-on-green.sh'],
-  ['HIMMEL-30002', 'scripts/handover/chief-kit/go.sh'],
-  ['HIMMEL-30003', 'scripts/cr/review-round.sh'],
-  ['HIMMEL-30004', 'scripts/odd+name@v1.sh'],
-  ['HIMMEL-30005', 'scripts/handover/chief-kit/brief-lint.sh'],
+  ['ACME-30001', 'scripts/handover/merge-on-green.sh'],
+  ['ACME-30002', 'scripts/handover/chief-kit/go.sh'],
+  ['ACME-30003', 'scripts/cr/review-round.sh'],
+  ['ACME-30004', 'scripts/odd+name@v1.sh'],
+  ['ACME-30005', 'scripts/handover/chief-kit/brief-lint.sh'],
 ];
 function ticket(key, path) {
   return `---\nkey: "${key}"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# ${key}: fixture\n\n## Description\n\nWrites: ${path}\n\nDoD\n- the row is green\n\nProof\n- a RED row\n`;
@@ -119,18 +119,18 @@ function mirror(name, n, withVerdicts) {
   writeFileSync(join(m, '.cursor.json'), JSON.stringify({ lastSync: ts }));
   const v = withVerdicts ? verdict : [];
   for (const [key, path] of v) writeFileSync(join(m, `${key}.md`), ticket(key, path));
-  for (let i = 0; i < n - v.length; i++) writeFileSync(join(m, `HIMMEL-${31000 + i}.md`), ticket(`HIMMEL-${31000 + i}`, files[i]));
+  for (let i = 0; i < n - v.length; i++) writeFileSync(join(m, `ACME-${31000 + i}.md`), ticket(`ACME-${31000 + i}`, files[i]));
 }
 mirror('m1', 1, false);
 mirror('m15', 15, true);
 mirror('m50', 50, true);
 mirror('m2000', 2000, true);
 mirror('mx', 2, false);
-writeFileSync(join(out, 'mx', 'HIMMEL', 'HIMMEL-31000.md'), ticket('HIMMEL-31000', 'scripts/../../x'));
-writeFileSync(join(out, 'mx', 'HIMMEL', 'HIMMEL-31001.md'), ticket('HIMMEL-31001', files[1]));
+writeFileSync(join(out, 'mx', 'HIMMEL', 'ACME-31000.md'), ticket('ACME-31000', 'scripts/../../x'));
+writeFileSync(join(out, 'mx', 'HIMMEL', 'ACME-31001.md'), ticket('ACME-31001', files[1]));
 mirror('mok', 2, false);
-writeFileSync(join(out, 'mok', 'HIMMEL', 'HIMMEL-31000.md'), ticket('HIMMEL-31000', 'scripts/x'));
-writeFileSync(join(out, 'mok', 'HIMMEL', 'HIMMEL-31001.md'), ticket('HIMMEL-31001', files[1]));
+writeFileSync(join(out, 'mok', 'HIMMEL', 'ACME-31000.md'), ticket('ACME-31000', 'scripts/x'));
+writeFileSync(join(out, 'mok', 'HIMMEL', 'ACME-31001.md'), ticket('ACME-31001', files[1]));
 EOF
 FIX="$tmp/fix"; mkdir -p "$FIX"
 GEN_DIST="$DIST_DIR" GEN_OUT="$FIX" GEN_TRACKED="$tmp/tracked.txt" GEN_ROWS=1000 GEN_ROOT="$DIST_ROOT" node "$tmp/gen.mjs" || { echo "FAIL - the fixture generator failed"; exit 1; }
@@ -141,16 +141,16 @@ run_cli() {
 }
 
 CORE_LIST="$DIST_ROOT/scripts/ci/core-paths.txt"
-run_cli release core-check --paths scripts/handover/merge-on-green.sh --mirror "$FIX/m15/HIMMEL" --core-paths "$CORE_LIST" --key HIMMEL-30001 HIMMEL-30003 HIMMEL-30005 HIMMEL-30004 HIMMEL-39999
-has "fixture: signed-spec key is core" "$CLI_OUT" "CORE HIMMEL-30001 scripts/handover/merge-on-green.sh"
-has "fixture: a core-bypass key with no spec is BYPASS-NEEDS-SPEC" "$CLI_OUT" "BYPASS-NEEDS-SPEC HIMMEL-30003 operator no spec-review record for HIMMEL-30003 (bypass: O-R1-bypass decision 2)"
-has "fixture: a snapshot key with no spec is BYPASS-NEEDS-SPEC" "$CLI_OUT" "BYPASS-NEEDS-SPEC HIMMEL-30005 grandfathered no spec-review record for HIMMEL-30005 (bypass: O-R1-snap core-snapshot)"
-has "fixture: a key outside the mirror is UNKNOWN" "$CLI_OUT" "UNKNOWN HIMMEL-39999"
-run_cli release core-check --paths scripts/lib/nothing.sh --mirror "$FIX/m15/HIMMEL" --core-paths "$CORE_LIST" --key HIMMEL-30004
-has "fixture: an ordinary file is NOT-CORE" "$CLI_OUT" "NOT-CORE HIMMEL-30004"
-run_cli release spec-check HIMMEL-30001 HIMMEL-30002 --mirror "$FIX/m15/HIMMEL"
-has "fixture: the signed spec reads SPEC ok" "$CLI_OUT" "SPEC ok HIMMEL-30001"
-has "fixture: an unsigned core key reads NO-SPEC" "$CLI_OUT" "NO-SPEC HIMMEL-30002"
+run_cli release core-check --paths scripts/handover/merge-on-green.sh --mirror "$FIX/m15/HIMMEL" --core-paths "$CORE_LIST" --key ACME-30001 ACME-30003 ACME-30005 ACME-30004 ACME-39999
+has "fixture: signed-spec key is core" "$CLI_OUT" "CORE ACME-30001 scripts/handover/merge-on-green.sh"
+has "fixture: a core-bypass key with no spec is BYPASS-NEEDS-SPEC" "$CLI_OUT" "BYPASS-NEEDS-SPEC ACME-30003 operator no spec-review record for ACME-30003 (bypass: O-R1-bypass decision 2)"
+has "fixture: a snapshot key with no spec is BYPASS-NEEDS-SPEC" "$CLI_OUT" "BYPASS-NEEDS-SPEC ACME-30005 grandfathered no spec-review record for ACME-30005 (bypass: O-R1-snap core-snapshot)"
+has "fixture: a key outside the mirror is UNKNOWN" "$CLI_OUT" "UNKNOWN ACME-39999"
+run_cli release core-check --paths scripts/lib/nothing.sh --mirror "$FIX/m15/HIMMEL" --core-paths "$CORE_LIST" --key ACME-30004
+has "fixture: an ordinary file is NOT-CORE" "$CLI_OUT" "NOT-CORE ACME-30004"
+run_cli release spec-check ACME-30001 ACME-30002 --mirror "$FIX/m15/HIMMEL"
+has "fixture: the signed spec reads SPEC ok" "$CLI_OUT" "SPEC ok ACME-30001"
+has "fixture: an unsigned core key reads NO-SPEC" "$CLI_OUT" "NO-SPEC ACME-30002"
 cpu_ok() { awk -F'\t' 'NF != 2 || $2 !~ /^[0-9]+(\.[0-9]+)?$/ {bad=1} END {exit bad ? 1 : 0}' "$1"; }
 cpu_sum() { awk -F'\t' -v v="$2" '$1 ~ v {s += $2} END {printf "%.3f", s + 0}' "$1"; }
 count() { awk -F'\t' -v v="$2" '$1 == v {n++} END {print n + 0}' "$1"; }
@@ -177,13 +177,13 @@ for m in m15:15 m50:50; do
     check "P1 $name: no per-group core-check" "$(count "$CCB_LOG" 'release core-check')" 0
     check "P1 $name: the pool really has $n groups" "$(printf '%s\n' "$OUT" | grep -c '^# why HIMMEL-')" "$n"
 done
-scan m15 --why-ticket HIMMEL-31000
+scan m15 --why-ticket ACME-31000
 check "P1 --why-ticket: exactly 1 core-check-batch" "$(count "$CCB_LOG" 'release core-check-batch')" 1
 check "P1 --why-ticket: no per-group core-check" "$(count "$CCB_LOG" 'release core-check')" 0
 scan m1 --why --top 100
 check "P1 control: a 1-group pool logs exactly 1 core call" "$(( $(count "$CCB_LOG" 'release core-check-batch') + $(count "$CCB_LOG" 'release core-check') ))" 1
 scan m15 --why --top 100
-has "P1 the odd-path group rides the one batch (a row for it)" "$OUT" "HIMMEL-30004"
+has "P1 the odd-path group rides the one batch (a row for it)" "$OUT" "ACME-30004"
 check "P1 and the pool still logs exactly 1 core call" "$(count "$CCB_LOG" 'release core-check-batch')" 1
 
 scan m50 --why --top 100
@@ -204,7 +204,7 @@ check "P3 batch off logs 50 plain calls and no batch" "$OFF_LOG" "0:50"
 check "P3 a rejecting CLI logs its batch try and 50 plain calls" "$REJ_LOG" "1:50"
 cmp -s "$tmp/rows-on" "$tmp/rows-off" && ok "P3 on and off give equal rows" || { bad "P3 on and off differ"; diff "$tmp/rows-on" "$tmp/rows-off" | head -n 10; }
 cmp -s "$tmp/rows-on" "$tmp/rows-rej" && ok "P3 on and rejected give equal rows" || { bad "P3 on and rejected differ"; diff "$tmp/rows-on" "$tmp/rows-rej" | head -n 10; }
-for v in HIMMEL-30001 HIMMEL-30002 HIMMEL-30003 HIMMEL-30004 HIMMEL-30005; do has "P3 the pool carries a row for $v" "$ON_OUT" "$v"; done
+for v in ACME-30001 ACME-30002 ACME-30003 ACME-30004 ACME-30005; do has "P3 the pool carries a row for $v" "$ON_OUT" "$v"; done
 has "P3 an unsigned core key is a DESIGN row" "$ON_OUT" "DESIGN"
 lacks "P3 batch on prints no WARN" "$ON_OUT" "# WARN"
 lacks "P3 batch off prints no WARN" "$OFF_OUT" "# WARN"
@@ -250,7 +250,7 @@ at_most "P7 the 2,000-group batch CPU-s" "$(cpu_sum "$CCB_LOG" 'release core-che
 : > "$CCB_LOG"
 n=0
 for f in $(sed -n 's/^\(scripts\/[^ ]*\)$/\1/p' "$tmp/tracked.txt" | head -n 60); do
-    python3 -I "$CCB_WRAPPER" release core-check --paths "$f" --mirror "$FIX/m2000/HIMMEL" --core-paths "$CORE_LIST" --key HIMMEL-30004 >/dev/null 2>&1
+    python3 -I "$CCB_WRAPPER" release core-check --paths "$f" --mirror "$FIX/m2000/HIMMEL" --core-paths "$CORE_LIST" --key ACME-30004 >/dev/null 2>&1
     n=$((n + 1))
 done
 more_than "P7 control: $n single calls pass 10 summed CPU-s" "$(cpu_sum "$CCB_LOG" 'release core-check')" 10

@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 RB="${RELAY_BATCH:-$HERE/relay-batch.sh}"
 
 fails=0
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then echo "PASS: $1"; else echo "FAIL: $1 (want '$2' got '$3')"; fails=$((fails + 1)); fi
 }
 
@@ -44,20 +44,17 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N7","added":"x","lane":"nati
 SEND="$WORK/send.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/send.log"\n' "$WORK" > "$SEND"
 export INBOX_SEND="$SEND"
-# The live process census (claude_sessions format: pid<TAB>name<TAB>model<TAB>autocompact).
 CENSUS="$WORK/census.sh"
 printf '#!/usr/bin/env bash\ncat "%s/census.txt"\n' "$WORK" > "$CENSUS"
 export RELAY_BATCH_CENSUS="$CENSUS"
 census() { : > "$WORK/census.txt"; for n in "$@"; do printf '100\t%s\topus\t200000\n' "$n" >> "$WORK/census.txt"; done; }
 census DEMO-1-N7-alpha DEMO-2-N8-beta
-# The himmel-bus CLI: logs `<verb> <to>` and the body file it was handed.
 BUS="$WORK/bus.sh"
 # shellcheck disable=SC2016  # $1-$3 expand in the stub, not here; read-sink-ok: $3 is the body file relay-batch.sh mktemps
 LOGBUS="$(printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1 $2" >> "%s/bus.log"; cat "$3" >> "%s/bus.body"\n' "$WORK" "$WORK")"
 printf '%s\n' "$LOGBUS" > "$BUS"
 chmod +x "$BUS"
 export RELAY_BATCH_BUS="$BUS"
-# The outgoing chief's own bus identity: without one, no bus record is sent.
 export HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-08A-chief
 
 rc=0
@@ -73,7 +70,6 @@ check "a native worker whose bus record lands gets no SendMessage" "0" "$(printf
 check "the native bus record is the relay: it names itself an S1 relay" "1" "$(grep -cF 'is an S1 relay' "$WORK/bus.body")"
 check "the native bus record gives the exact acknowledgement with no trailing text" "1" "$(grep -c 'SUCCESSION accepted: DEMO-nextleg-2026-10-08B-chief replaces DEMO-nextleg-2026-10-08A-chief$' "$WORK/bus.body")"
 check "the native bus record forbids anything after the acknowledgement on its line" "1" "$(grep -cF 'nothing after it on that line' "$WORK/bus.body")"
-# The hook delivers the record beside a tool result; it must say so, or a worker treats it as S6.
 check "the native bus record says it arrives beside a tool result, not inside one" "1" "$(grep -cF 'beside a tool result, not inside one' "$WORK/bus.body")"
 check "the native bus record asks for the bullet in the next tool batch, no ListAgents, also while wrapping" "1" "$(grep -cF 'in your very next tool batch, with no ListAgents, also while wrapping' "$WORK/bus.body")"
 check "a bus-relayed worker counts as relayed" "1" "$(printf '%s\n' "$out" | grep -c '^RELAYED 2 of 2$')"
@@ -102,8 +98,6 @@ outs="$(RELAY_BATCH_BUS_TIMEOUT=1 bash "$RB" "$DOC" --successor DEMO-nextleg-202
 check "a stalled bus send is cut off and reported" "1" "$(printf '%s\n' "$outs" | grep -c '^BUS-RELAY-FAIL N7 (timed out after 1s)$')"
 check "a stalled bus send still prints the SendMessage" "1" "$(printf '%s\n' "$outs" | grep -c '^SENDMESSAGE to=DEMO-1-N7-alpha ::')"
 check "a stalled bus send does not fail the run" "0" "$rcs"
-# Four native workers on a stalled bus: every relay prints before any bus send, and the
-# sends share one deadline, so the run ends well inside relay-on-live's 60 s kill.
 DOC9="$WORK/DEMO-nextleg-2026-10-08E-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
 printf '# chief\n\n## Live state\n\nlegs: `N50:tok-a:l:1` `N51:tok-b:l:2` `N52:tok-c:l:3` `N53:tok-d:l:4`\nqueue: none\n\n## Results\n' > "$DOC9"
@@ -136,10 +130,7 @@ check "the payload names itself an S1 relay" "1" "$(printf '%s\n' "$outn" | grep
 # shellcheck disable=SC2016  # literal backticks in the pattern
 check "the payload quotes only the worker's current token" "\`tok-seven\`" "$(printf '%s\n' "$outn" | grep '^SENDMESSAGE' | grep -o '`[^`]*`' | tr -d '\n')"
 check "native relay forbids anything after the acknowledgement on its line" "1" "$(printf '%s\n' "$outn" | grep '^SENDMESSAGE' | grep -cF 'nothing after it on that line')"
-# The rows below exercise the SendMessage path: no bus identity from here on.
 export HIMMEL_BUS_NAME=
-# Each worker's session is resolved from the LIVE process census, never guessed: the full
-# doc stem first, then worker_identity's names; exactly one live match or UNRESOLVED.
 LEG3="$WORK/DEMO-3-N10-gamma-2026-10-08.md"
 LEG4="$WORK/DEMO-4-N11-delta-2026-10-08-RESUME.md"
 LEG5="$WORK/DEMO-5-N12-eps.md"
@@ -158,8 +149,6 @@ queue: none
 
 ## Results
 EOF2
-# the lane lives in the manifest. mk_fm2 <lane> gives N10-N12 (and N.0) that
-# lane; N13/N14 stay native, since a claudex worker skips the census these two exercise.
 mk_fm2() { printf '{"schema":1,"workers":[{"doc":"%s","label":"N10","lane":"%s"},{"doc":"%s","label":"N11","lane":"%s"},{"doc":"%s","label":"N12","lane":"%s"},{"doc":"%s","label":"N13","lane":"native"},{"doc":"%s","label":"N14","lane":"native"},{"doc":"%s","label":"N.0","lane":"%s"}]}\n' "$LEG3" "$1" "$LEG4" "$1" "$LEG5" "$1" "$LEG6" "$LEG7" "$LEG5" "$1" > "${DOC2%.md}.fleet.json"; }
 mk_fm2 claudex
 census DEMO-3-N10-gamma-2026-10-08 DEMO-4-N11-delta-2026-10-08-RESUME DEMO-5-N12-eps DEMO-7-N14-zeta DEMO-7-N14-zeta-2026-10-08 DEMO-unrelated
@@ -185,7 +174,6 @@ census DEMO-1-N7-alpha DEMO-2-N8-beta
 printf '#!/usr/bin/env bash\nexit 3\n' > "$SEND"
 check "a failed claudex delivery exits 1" "1" "$(bash "$RB" "$DOC" --successor S --claudex N8 >/dev/null 2>&1; echo $?)"
 
-# --- the manifest records each worker's lane; --claudex is derived from it.
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/send.log"\n' "$WORK" > "$SEND"
 LEGC="$WORK/DEMO-8-N20-codex-2026-10-09.md"; LEGN="$WORK/DEMO-9-N21-nat-2026-10-09.md"
 LEGU="$WORK/DEMO-10-N22-unk-2026-10-09.md"; LEGP="$WORK/DEMO-11-P01-pilot-2026-10-09.md"
@@ -203,7 +191,6 @@ queue: none
 EOF4
 FM4="${DOC4%.md}.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N20","lane":"claudex"},{"doc":"%s","label":"N21","lane":"native"},{"doc":"%s","label":"N22","lane":"unknown"},{"doc":"%s","label":"P01","lane":"deepseek","lockless":true}]}\n' "$LEGC" "$LEGN" "$LEGU" "$LEGP" > "$FM4"
-# the claudex worker is not a `claude -n` process: no census entry for it at all.
 census DEMO-9-N21-nat-2026-10-09
 : > "$WORK/send.log"
 out4="$(bash "$RB" "$DOC4" --successor S4 2>&1)"; rc4=$?
@@ -228,7 +215,6 @@ check "a refused --claudex mismatch sends nothing" "0" "$(printf '%s\n' "$out6" 
 out7="$(bash "$RB" "$DOC4" --successor S4 --claudex N99 2>&1)"; rc7=$?
 check "--claudex omitting the manifest's claudex worker is refused (rc 1)" "1" "$rc7"
 check "the refusal names the disagreement" "1" "$(printf '%s\n' "$out7" | grep -c 'disagrees with the fleet manifest')"
-# a non-lockless worker on a lane with no relay path is UNRESOLVED-LANE, never relayed as native
 DOC6="$WORK/DEMO-nextleg-2026-10-09C-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
 printf '# chief\n\n## Live state\n\nlegs: `N30:tok-thirty:lock30:1`\nqueue: none\n\n## Results\n' > "$DOC6"
@@ -236,7 +222,6 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N30","lane":"deepseek"}]}\n'
 out9="$(bash "$RB" "$DOC6" --successor S6 2>&1)"
 check "an unsupported lane is UNRESOLVED-LANE" "1" "$(printf '%s\n' "$out9" | grep -c '^UNRESOLVED-LANE N30 (lane deepseek')"
 check "an unsupported lane is never printed as a SendMessage" "0" "$(printf '%s\n' "$out9" | grep -c '^SENDMESSAGE')"
-# a chief whose Live state lists no workers but whose manifest has a lockless row still reports it
 DOC5="$WORK/DEMO-nextleg-2026-10-09B-chief.md"
 printf '# chief\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$DOC5"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"P01","lane":"deepseek","lockless":true}]}\n' "$LEGP" > "${DOC5%.md}.fleet.json"
@@ -244,8 +229,6 @@ out8="$(bash "$RB" "$DOC5" --successor S5 2>&1)"; rc8=$?
 check "lockless-only chief still lists the lockless row" "1" "$(printf '%s\n' "$out8" | grep -c '^LOCKLESS P01 lane=deepseek')"
 check "lockless-only chief exits 0" "0" "$rc8"
 
-# --- b/N3: label collisions and the lockless predicate.
-# a lockless row ahead of a locked worker with the same label never drops the worker silently
 DOC7="$WORK/DEMO-nextleg-2026-10-09D-chief.md"
 # shellcheck disable=SC2016  # the backticks are literal Live state markers
 printf '# chief\n\n## Live state\n\nlegs: `N21:tok-twentyone:lock21:2`\nqueue: none\n\n## Results\n' > "$DOC7"
@@ -253,28 +236,23 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N21","lane":"deepseek","lock
 census DEMO-9-N21-nat-2026-10-09
 out10="$(bash "$RB" "$DOC7" --successor S7 2>&1)"
 check "B1: a locked worker behind a same-label lockless row is still relayed" "1" "$(printf '%s\n' "$out10" | grep -c '^SENDMESSAGE to=DEMO-9-N21-nat-2026-10-09 ::')"
-# two locked rows under one label are ambiguous: UNRESOLVED, nothing sent
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N21","lane":"native"},{"doc":"%s","label":"N21","lane":"claudex"}]}\n' "$LEGN" "$LEGC" > "${DOC7%.md}.fleet.json"
 : > "$WORK/send.log"
 out11="$(bash "$RB" "$DOC7" --successor S7 2>&1)"
 check "B1: two locked rows with one label print UNRESOLVED" "1" "$(printf '%s\n' "$out11" | grep -c '^UNRESOLVED N21 (2 manifest rows')"
 check "B1: an ambiguous label sends nothing" "0 sendlog-bytes=0" "$(printf '%s\n' "$out11" | grep -c '^SENDMESSAGE\|^SENT-INBOX') sendlog-bytes=$(wc -c < "$WORK/send.log" | tr -d ' ')"
-# a live entry whose only manifest row is lockless is reported, not skipped silently
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N21","lane":"deepseek","lockless":true}]}\n' "$LEGP" > "${DOC7%.md}.fleet.json"
 out12="$(bash "$RB" "$DOC7" --successor S7 2>&1)"
 check "B1: a live worker whose only row is lockless prints UNRESOLVED" "1" "$(printf '%s\n' "$out12" | grep -c '^UNRESOLVED N21 ')"
-# B1b: only the boolean true is lockless; the string "true" stays a visible, relayed row
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N21","lane":"native","lockless":"true"}]}\n' "$LEGN" > "${DOC7%.md}.fleet.json"
 out13="$(bash "$RB" "$DOC7" --successor S7 2>&1)"
 check "B1b: a string true is not lockless: the worker is relayed" "1" "$(printf '%s\n' "$out13" | grep -c '^SENDMESSAGE to=DEMO-9-N21-nat-2026-10-09 ::')"
 check "B1b: a string true is not listed as LOCKLESS" "0" "$(printf '%s\n' "$out13" | grep -c '^LOCKLESS')"
-# N3: an empty lane is unknown, not the next field
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N21","lane":""},{"doc":"%s","label":"P01","lane":"","lockless":true}]}\n' "$LEGN" "$LEGP" > "${DOC7%.md}.fleet.json"
 out14="$(bash "$RB" "$DOC7" --successor S7 2>&1)"
 check "N3: an empty lane prints UNRESOLVED-LANE unknown" "1" "$(printf '%s\n' "$out14" | grep -c '^UNRESOLVED-LANE N21 (manifest lane unknown')"
 check "N3: an empty lockless lane lists as unknown" "1" "$(printf '%s\n' "$out14" | grep -c '^LOCKLESS P01 lane=unknown ')"
 
-# --- a WRAPPED worker (lock free, tail WRAPPED) is neither relayed nor counted; the run ends in n of m.
 DOC8="$WORK/DEMO-nextleg-2026-10-20A-chief.md"
 LEGW="$WORK/DEMO-12-N40-wrapped-2026-10-20.md"; LEGL="$WORK/DEMO-13-N41-live-2026-10-20.md"; LEGX="$WORK/DEMO-14-N42-gone-2026-10-20.md"
 printf '# worker\n\n## Results\n\n- 10:00 LIVE - x\n- 10:30 WRAPPED - done\n' > "$LEGW"
@@ -295,7 +273,6 @@ out16="$(bash "$RB" "$DOC4" --successor S4 2>&1)"; rc16=$?
 check "the relay with an undeliverable worker exits 0" "0" "$rc16"
 check "workers the relay could not deliver count in m but not n" "1" "$(printf '%s\n' "$out16" | grep -c '^RELAYED 2 of 3$')"
 
-# --- a bus relay needs no token, so a manifest worker missing from Live state is relayed too.
 DOC10="$WORK/DEMO-nextleg-2026-10-24A-chief.md"
 LEGA="$WORK/DEMO-15-N60-in-2026-10-24.md"; LEGB="$WORK/DEMO-16-N61-off-2026-10-24.md"; LEGG="$WORK/DEMO-17-N62-gone-2026-10-24.md"
 : > "$LEGA"; : > "$LEGB"; : > "$LEGG"
@@ -322,13 +299,11 @@ check "a refused bus record falls back to the SendMessage for a Live-state worke
 check "a refused bus record leaves an off-Live-state worker for a hand relay" "1" "$(printf '%s\n' "$out18" | grep -c '^NOT-IN-LIVE-STATE N61 ')"
 check "an off-Live-state worker is never printed a token-less SendMessage" "0" "$(printf '%s\n' "$out18" | grep -c '^SENDMESSAGE to=DEMO-16-')"
 check "the fallback tally counts only the printed relay" "1" "$(printf '%s\n' "$out18" | grep -c '^RELAYED 1 of 3$')"
-# a manifest row with no lane keeps its doc in the doc field (tab-separated empty fields do not collapse)
 LEGL="$WORK/DEMO-18-N63-nolane-2026-10-24.md"; : > "$LEGL"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N60","lane":"native"},{"doc":"%s","label":"N63"}]}\n' "$LEGA" "$LEGL" > "${DOC10%.md}.fleet.json"
 out19="$(HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-24A-chief bash "$RB" "$DOC10" --successor DEMO-nextleg-2026-10-24B-chief 2>&1)"; rc19=$?
 check "a relay with a lane-less manifest worker exits 0" "0" "$rc19"
 check "a lane-less off-Live-state worker is reported with its own doc" "1" "$(printf '%s\n' "$out19" | grep -cF "NOT-IN-LIVE-STATE N63 ($LEGL)")"
-# a live claudex worker missing from Live state gets no bus relay: its relay is the inbox, which needs its token
 LEGC="$WORK/DEMO-19-N64-cdx-2026-10-24.md"; : > "$LEGC"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N60","lane":"native"},{"doc":"%s","label":"N64","lane":"claudex"}]}\n' "$LEGA" "$LEGC" > "${DOC10%.md}.fleet.json"
 census DEMO-15-N60-in-2026-10-24 DEMO-19-N64-cdx-2026-10-24
@@ -337,7 +312,6 @@ out20="$(HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-24A-chief bash "$RB" "$DOC10" --su
 check "a relay with an off-Live-state claudex worker exits 0" "0" "$rc20"
 check "an off-Live-state claudex worker is sent no bus relay" "0" "$(grep -c 'DEMO-19-N64' "$WORK/bus.log")"
 check "an off-Live-state claudex worker is left for a hand relay" "1" "$(printf '%s\n' "$out20" | grep -c '^NOT-IN-LIVE-STATE N64 ')"
-# a Live state that lists no worker still relays the manifest's locked workers
 DOC11="$WORK/DEMO-nextleg-2026-10-24C-chief.md"
 printf '# chief\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$DOC11"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","lane":"native"}]}\n' "$LEGB" > "${DOC11%.md}.fleet.json"
@@ -489,7 +463,6 @@ check "RB3d: an unresolved worker is UNRESOLVED" "1" "$(cnt "$o" '^UNRESOLVED N1
 check "RB3d: and its token is not rotated" "current=1 pending=-:- state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
 printf '%s\n' "$LOGBUS" > "$BUS"
 census DEMO-1-N7-alpha DEMO-2-N8-beta
-# the claudex bus record follows its own inbox relay at once, not after the whole loop
 ORDER="$WORK/order.log"; : > "$ORDER"
 OSEND="$WORK/osend.sh"; OBUS="$WORK/obus.sh"
 # shellcheck disable=SC2016  # $1 expands in the stub, not here
@@ -504,7 +477,6 @@ printf '# chief\n\n## Live state\n\nlegs: `N70:tok-a:l:1` `N71:tok-b:l:2`\nqueue
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N70","lane":"claudex"},{"doc":"%s","label":"N71","lane":"claudex"}]}\n' "$LEGQ1" "$LEGQ2" > "${DOC12%.md}.fleet.json"
 INBOX_SEND="$OSEND" RELAY_BATCH_BUS="$OBUS" HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-27A-chief bash "$RB" "$DOC12" --successor S9 >/dev/null 2>&1
 check "a claudex bus record is sent right after its inbox relay, before the next worker" "inbox DEMO-20-N70-cdxa-2026-10-27 bus DEMO-20-N70-cdxa-2026-10-27 inbox DEMO-21-N71-cdxb-2026-10-27 bus DEMO-21-N71-cdxb-2026-10-27" "$(tr '\n' ' ' < "$ORDER" | sed 's/ $//')"
-# a stalled bus store spends the shared deadline once: later notices are skipped, not each given a second
 : > "$ORDER"
 OSLOW="$WORK/oslow.sh"
 # shellcheck disable=SC2016  # $2 expands in the stub, not here
@@ -513,7 +485,6 @@ chmod +x "$OSLOW"
 outslow="$(INBOX_SEND="$OSEND" RELAY_BATCH_BUS="$OSLOW" RELAY_BATCH_BUS_TIMEOUT=1 HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-27A-chief bash "$RB" "$DOC12" --successor S9 2>&1)"
 check "a spent bus deadline skips the later notices" "1" "$(grep -c '^bus ' "$ORDER")"
 check "a skipped notice is reported" "1" "$(printf '%s\n' "$outslow" | grep -c '^BUS-RELAY-FAIL N71 (bus deadline spent)')"
-# a run disarms the chief's relay-on-live marker for its successor, so a hand or --fresh run and the waiter never relay twice
 ROL="$BRIDGE_ROOT/consoles/DEMO-nextleg-2026-10-08A-chief.md.relay-on-live"
 mkdir -p "$BRIDGE_ROOT/consoles"
 printf 'DEMO-nextleg-2026-10-08B-chief\n%s\n' "$WORK/DEMO-nextleg-2026-10-08B-chief.md" > "$ROL"
@@ -525,9 +496,7 @@ check "a run for another successor leaves the marker armed" "yes" "$([ -f "$ROL"
 rm -f "$ROL"
 check "a run with no marker still succeeds" "0" "$(bash "$RB" "$DOC" --successor DEMO-nextleg-2026-10-08B-chief >/dev/null 2>&1; echo $?)"
 
-# M1a: `workers:` / `.workers` first, the pre-rename `legs:` / `.legs` still read,
-# `workers:` wins when both lines exist, HIMMEL_LEGACY_NAMES=0 drops the old spelling.
-mk8204() { # <doc> <Live state line key> <manifest array key>
+mk8204() {
     # shellcheck disable=SC2016
     printf '# chief\n\n## Live state\n\n%s: `N7:tok-seven:lock7:11` `N8:tok-eight:lock8:22`\nqueue: none\nlast GO: none\n\n## Results\n' "$2" > "$1"
     printf '{"schema":1,"%s":[{"doc":"%s","label":"N7","added":"x","lane":"native"},{"doc":"%s","label":"N8","added":"x","lane":"claudex"}]}\n' "$3" "$LEG1" "$LEG2" > "${1%.md}.fleet.json"
@@ -553,7 +522,6 @@ check "with HIMMEL_LEGACY_NAMES=0 an old legs: doc relays nobody" "0" "$(printf 
 off_mix2="$(rb8204 "$D_MIX2" 0)"
 check "with HIMMEL_LEGACY_NAMES=0 an old legs manifest sends nothing (the claudex set cannot be checked)" "1" "$(printf '%s\n' "$off_mix2" | grep -c "disagrees with the fleet manifest.*nothing sent")"
 
-# A predecessor with a successor receives neither inbox nor bus relays, even while BLOCKED.
 PDOC="$WORK/DEMO-nextleg-2026-10-28A-chief.md"
 PWORK="$WORK/DEMO-30-N80-old-2026-10-28.md"
 SWORK="$WORK/DEMO-30-N80b-old-2026-10-28-RESUME.md"
@@ -564,8 +532,6 @@ printf '# chief\n\n## Live state\nworkers: `N80:fixture-old:lock:80`\n\n## Resul
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N80","lane":"claudex"}]}\n' "$PWORK" > "${PDOC%.md}.fleet.json"
 QL="$HERE/../queue-lock.sh"
 export HANDOVER_DIR="$WORK/handover-root"; mkdir -p "$HANDOVER_DIR"
-# The predecessor's window is live (its session is named by its doc stem) and the bus identity is set,
-# so a relay to it would show in both logs.
 census DEMO-30-N80-old-2026-10-28
 export HIMMEL_BUS_NAME=DEMO-nextleg-2026-10-28A-chief
 : > "$WORK/send.log"; : > "$WORK/bus.log"
@@ -575,7 +541,6 @@ check "a replaced claudex worker gets no inbox relay" "" "$(cat "$WORK/send.log"
 check "a replaced worker gets no bus relay" "" "$(cat "$WORK/bus.log")"
 check "the relay tally excludes the predecessor" "1" "$(printf '%s\n' "$outp" | grep -c '^RELAYED 0 of 0$')"
 
-# A hand-off bullet on a doc whose lock is still held is a live session, so it is still relayed.
 acq_out="$(bash "$QL" acquire "$PWORK" "relay-test-holder" 2>&1)"
 # shellcheck disable=SC2016  # literal token delimiters
 token="$(printf '%s' "$acq_out" | sed -n 's/.*release-token: `\([^`]*\)`.*/\1/p')"
@@ -588,8 +553,6 @@ check "a hand-off doc with its lock held is still relayed" "1" "$(printf '%s\n' 
 check "and it counts in the tally" "0" "$(printf '%s\n' "$outh" | grep -c '^RELAYED 0 of 0$')"
 [ -z "$token" ] || bash "$QL" release "$PWORK" "$token" >/dev/null 2>&1
 
-# An equal-label resume doc names the same live session as its predecessor: the predecessor's lock is
-# free and the resume doc holds its own, yet the shared session must still get its relay.
 EWORK="$WORK/DEMO-30-N82-old-2026-10-28.md"
 ERES="$WORK/DEMO-30-N82-old-2026-10-28-RESUME.md"
 printf '# worker\n\n## Results\n' > "$ERES"
@@ -608,8 +571,6 @@ check "an equal-label resume relay run succeeds" "0" "$rce"
 check "an equal-label resume keeps the shared session in the relay" "1" "$(printf '%s\n' "$oute" | grep -c '^SENT-INBOX N82')"
 [ -z "$token" ] || bash "$QL" release "$ERES" "$token" >/dev/null 2>&1
 
-# A worker relaunched under a lettered label (doc N90, session N90b) is the same worker: with no exact
-# match the lettered session is resolved; two lettered sessions stay UNRESOLVED, and an exact match wins.
 LWORK="$WORK/DEMO-40-N90-lett-2026-10-28.md"
 : > "$LWORK"
 # shellcheck disable=SC2016  # fixture Live state delimiters

@@ -14,12 +14,13 @@
 set -u
 KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"
+HASH='#'
 SUT="${SUT:-$HERE/tick.sh}"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -27,13 +28,12 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/tick-pool-stale-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
 printf 'v1.1.3\tfalse\t\n' > "$WORK/mirror/HIMMEL.versions.tsv"
-mk() { # <num> <status> <statusCategory> <fixVersions json> <labels json> <relates json> [priority, default Medium]
+mk() {
     printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: %s\n---\n\n# HIMMEL-%s: t\n\n## Description\n\nbody\n' \
         "$1" "$2" "$3" "${7:-Medium}" "$5" "$4" "$6" "$1" > "$M/HIMMEL-$1.md"
 }
 mk 901 "Done" Done '["v1.1.3"]' '[]' '[]'
 mk 902 "In Progress" "In Progress" '["v1.1.3"]' '[]' '[]'
-# residuals: 110 is the open focus-version ticket; 111 is its unversioned residual
 mk 110 "To Do" "To Do" '["v1.1.3"]' '[]' '["relates to HIMMEL-111","relates to HIMMEL-112"]'
 mk 111 "To Do" "To Do" '[]' '["residual","residual-depth-1"]' '["relates to HIMMEL-110"]'
 mk 112 "To Do" "To Do" '["v1.1.3"]' '["residual-depth-1"]' '["relates to HIMMEL-110"]'
@@ -83,13 +83,13 @@ EOF
 chmod +x "$WORK/tick-chain.sh"
 SUT="$WORK/tick-chain.sh"
 
-doc() { # <name> <disposition line>...: a chief doc whose Live state holds those lines
+doc() {
     local f="$WORK/$1.md"; shift
     { printf '# chief\n\n## Live state\n'; for l in "$@"; do printf '%s\n' "$l"; done; printf '\n## Results\npool-disposition: HIMMEL-120 slice HIMMEL-901 outside the live state\n'; } > "$f"
     printf '%s' "$f"
 }
 pd='pool-disposition:'
-field() { # <field> <doc>: the value of one --pool-stale output field
+field() {
     TOKEN='' bash "$SUT" --pool-stale --doc "$2" 2>/dev/null | sed -n "s/^$1=//p"
 }
 
@@ -100,7 +100,7 @@ check 'a ticket-only target reads no PR (no gh call)' '0' "$(wc -l < "$PS_GH_LOG
 
 d="$(doc stalepr "pool-disposition: $KP-102 close PR 5001 merged")"
 check 'a target naming a merged PR reports it stale' '1:HIMMEL-102' "$(field pool-stale "$d")"
-d="$(doc stalepr2 "pool-disposition: $KP-102 question waits on PR #5001 ($KP-901)")"
+d="$(doc stalepr2 "pool-disposition: $KP-102 question waits on PR ${HASH}5001 ($KP-901)")"
 check 'every named blocker Done or merged (PR # form and a key) reports stale' '1:HIMMEL-102' "$(field pool-stale "$d")"
 
 : > "$PS_GH_LOG"
@@ -222,17 +222,14 @@ sed "s/HIMMEL-110/ZZ_Q-110/; s/HIMMEL-115/ZZ_Q-118/g; s/labels: .*/labels: []/" 
 check 'residuals whose relates link names another project key (digits, underscore) are counted exactly; one with no qualifying relation or no label is not' '4:APP-115,APP2-115,HIMMEL-115,ZZ_Q-115' "$(field residual-unversioned "$d")"
 rm -f "$M"/APP-1*.md "$M"/APP2-1*.md "$M"/ZZ_Q-1*.md
 
-# a release-manager ruling that puts a versionless residual in the backlog (outcome BACKLOG, or a MOVE to
-# backlog) is a placement, not an unversioned ticket. The last [release-ruling ...] comment of the ticket
-# decides, and only a ruling of the ticket's own key under the Comments heading counts.
-rl() { # <R-id> <verb> <key num> <op> <from>-<to> <outcome> <class>: one ruling comment line, as the writer emits it
+rl() {
     printf '[release-ruling %s] RULING %s Q-v1.1.3-0001 %s HIMMEL-%s %s %s %s %s sector=Quality & proof — defer:test: RM ruling.\nAuthority: rm. Audit copy; the release ledger is the record.\n' "$1" "$1" "$2" "$3" "$4" "$5" "$6" "$7"
 }
-rr() { # <ticket num> <rl args>: append a ruling comment to a mirror ticket
+rr() {
     local n="$1" f head=''; shift
     f="$M/HIMMEL-$n.md"
     grep -q '^## Comments' "$f" || head='
-## Comments
+'"$HASH"'# Comments
 '
     { printf '%s' "$head"; printf '\n### Yotam Leopold — 2026-11-05T17:28:32.880+0100\n\n'; rl "$@"; } >> "$f"
 }
@@ -258,14 +255,12 @@ check 'an older BACKLOG ruling hides the ticket' '6:HIMMEL-115,HIMMEL-119,HIMMEL
 printf '\n### Yotam Leopold — 2026-11-05T18:00:00.000+0100\n\n[release-ruling R-v1.1.3-0011] RULING garbage\n' >> "$M/HIMMEL-126.md"
 check 'a malformed latest ruling line keeps the ticket counted over an older BACKLOG ruling' '7:HIMMEL-115,HIMMEL-119,HIMMEL-122,HIMMEL-123,HIMMEL-124,HIMMEL-125,HIMMEL-126' "$(field residual-unversioned "$d")"
 list7='7:HIMMEL-115,HIMMEL-119,HIMMEL-122,HIMMEL-123,HIMMEL-124,HIMMEL-125,HIMMEL-126'
-# only a To Do ticket below High is hidden: one in progress or at High or above is still owed a version
 mk 127 "In Progress" "In Progress" '[]' '["residual","residual-depth-1"]' '["relates to HIMMEL-110"]'; rr 127 R-v1.1.3-0012 INTAKE 127 none backlog→backlog BACKLOG backlog
 check 'a BACKLOG-ruled ticket that is now in progress stays counted' "8:${list7#7:},HIMMEL-127" "$(field residual-unversioned "$d")"
 mk 128 "To Do" "To Do" '[]' '["residual","residual-depth-1"]' '["relates to HIMMEL-110"]' High; rr 128 R-v1.1.3-0013 INTAKE 128 none backlog→backlog BACKLOG backlog
 check 'a BACKLOG-ruled To Do ticket of priority High stays counted' "9:${list7#7:},HIMMEL-127,HIMMEL-128" "$(field residual-unversioned "$d")"
 mk 129 "To Do" "To Do" '[]' '["residual","residual-depth-1"]' '["relates to HIMMEL-110"]' Highest; rr 129 R-v1.1.3-0014 INTAKE 129 none backlog→backlog BACKLOG backlog
 check 'a BACKLOG-ruled To Do ticket of priority Highest stays counted' "10:${list7#7:},HIMMEL-127,HIMMEL-128,HIMMEL-129" "$(field residual-unversioned "$d")"
-# a MOVE into a version places the ticket in that version, not in the backlog
 mk 130 "To Do" "To Do" '[]' '["residual","residual-depth-1"]' '["relates to HIMMEL-110"]'; rr 130 R-v1.1.3-0015 REVERSION 130 move backlog→v1.1.4 MOVE v1.1.4
 check 'a last ruling that MOVEs the ticket into a version does not hide it' "11:${list7#7:},HIMMEL-127,HIMMEL-128,HIMMEL-129,HIMMEL-130" "$(field residual-unversioned "$d")"
 rm -f "$M"/HIMMEL-118.md "$M"/HIMMEL-119.md "$M"/HIMMEL-12[1-9].md "$M"/HIMMEL-130.md
@@ -277,8 +272,6 @@ check 'the later of two dispositions decides: an older open one does not mask a 
 d="$(doc rerule3 "pool-disposition: $KP-101 slice $KP-901" "pool-disposition: $KP-101 question operator decision 268")"
 check 'a later ref-less disposition of the same key supersedes an older stale one' '0' "$(field pool-stale "$d")"
 
-# a disposition carries the head sha it was ruled at (`@<sha>`); one more than TICK_POOL_MAX_MERGES
-# commits behind main is stale though its named blocker is still open, so a copied-forward hold expires
 R="$WORK/repo"; git init -q "$R"
 for n in 1 2 3 4 5; do git -C "$R" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "c$n"; done
 old="$(git -C "$R" rev-parse --short=10 HEAD~4)"; young="$(git -C "$R" rev-parse --short=10 HEAD~1)"
@@ -381,7 +374,6 @@ d18="$(doc plain "$pd $v18")"
 touch -d 2025-11-10T12:00:00Z "$d18"  # gnu-ok: chief kit is Linux-only; today's date as the reference would read 2026-11-09, after the merge
 check 'R18 an undated doc name falls back to the doc mtime' '1:HIMMEL-157' "$(ofield pool-changed "$(cout "$d18")")"
 
-# the YO lines are verbatim but for one token: 9622's @6eb44fbbe names the fixture's stand-in commit
 mk 9137 "In Progress" "In Progress" '["v1.1.3"]' '[]' '[]'
 mk 9564 "In Progress" "In Progress" '["v1.1.3"]' '[]' '[]'
 gnew
@@ -409,7 +401,6 @@ check 'DoD-2 replay: six keys count unresolved and 9448 stays disposed' '7/0/1/6
 check 'DoD-2 replay: three stale and three changed' 'changed HIMMEL-9001,changed HIMMEL-9077,changed HIMMEL-9622,stale HIMMEL-7644,stale HIMMEL-8597,stale HIMMEL-9487' \
     "$(printf '%s\n' "$pyo" | sed -n 's/^# pool-unresolved \([a-z]*\) \(HIMMEL-[0-9]*\) .*/\1 \2/p' | paste -sd, -)"
 
-# a `question decision <N>` line stops counting as dispositioned while its key carries a CLOSE-OR-DISPATCH row
 cdd="$WORK/cod9561"; mkdir -p "$cdd/state"
 { printf '# chief\n\n## Live state\n'
   printf '%s\n' 'pool-disposition: HIMMEL-6829 question decision 847 (needs a chief note; never closed without operator words)' \
@@ -456,7 +447,7 @@ pl_n() { if [ -f "$pl_log" ]; then wc -l < "$pl_log" | tr -d ' '; else echo 0; f
 pl_rows() { find "$pl_dir/state" -name 'tick-pool-*.rows' 2>/dev/null; }
 pl_age() { local r; r="$(pl_rows)"; [ -z "$r" ] || touch -d "$1" "$r"; }  # gnu-ok: chief kit is Linux-only
 pl_fp() { cat "$pl_dir"/state/tick-pool-*.fp 2>/dev/null; }
-pl_go() { pl_age '20 minutes ago'; pl_tick > /dev/null; check "$1" "$2" "$(pl_n)"; }  # <name> <launches so far>
+pl_go() { pl_age '20 minutes ago'; pl_tick > /dev/null; check "$1" "$2" "$(pl_n)"; }
 printf '{"lastSync":"2026-11-01T00:00:00Z"}\n' > "$M/.cursor.json"
 pl_tick > /dev/null
 check 'the first tick launches a snapshot' 1 "$(pl_n)"

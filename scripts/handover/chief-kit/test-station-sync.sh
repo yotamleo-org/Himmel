@@ -22,7 +22,6 @@ SCRIPT="$HERE/station-sync.sh"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/ss-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$W"' EXIT
-# the config_ui retry marker lives under $HOME; a developer's real one must not steer these cases
 export HOME="$W/home"; mkdir -p "$HOME"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
@@ -90,7 +89,7 @@ printf 'himmel_github_token_vm2=%s\n' "$READTOK" > "$W/ttroot/.env"
 ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$W/tt/gh"
 export GH_READ_ENV_ROOT="$W/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$W/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
-run() {  # run <versions file> <path>...
+run() {
     : > "$SS_CALLS"; rm -f "$SS_STATE"
     export SS_T_VERSIONS="$1"; shift
     printf '%s\n' "$@" > "$W/files"
@@ -227,8 +226,6 @@ chmod +x "$W/update-failstep"
 SS_UPDATE="$W/update-failstep" run "$W/ver-current" marketplace/plugins/foo/skill.md
 contains "15 failed step is not OK" "$out" "STATION=BEHIND:marketplace-failed"
 
-# a sync killed mid-run must not leave the previous `ok` standing: the state reads
-# BEHIND:pending while the steps run and is overwritten at the end
 cat > "$W/update-snap" <<'EOF2'
 #!/usr/bin/env bash
 echo "state-during $1: $(cat "$SS_STATE" 2>/dev/null)" >> "$SS_CALLS"
@@ -244,8 +241,6 @@ contains "16 pending while the step runs" "$snap" "state-during --only: BEHIND:p
 contains "16 pending while versions run" "$snap" "state-during --versions: BEHIND:pending"
 check "16 final state replaces pending" "$(cat "$SS_STATE")" "ok"
 
-# two merges close together start two syncs: they must run one after the other, and the
-# earlier run's verdict must not be the last word while the later run is still going
 cat > "$W/update-slow" <<'EOF2'
 #!/usr/bin/env bash
 if [ "$1" = "--versions" ]; then
@@ -266,8 +261,6 @@ seq="$(awk '{ print $1 }' "$SS_CALLS" | paste -sd, -)"
 check "17 two syncs do not overlap" "$seq" "enter,exit,enter,exit"
 check "17 final state after both runs" "$(cat "$SS_STATE")" "ok"
 
-# A merge to the bridge's import graph restarts telegram-bridge.service once,
-# at most one restart per 10 minutes. The unit name is read from the real unit file.
 unit="$(basename "$HERE/../../telegram/systemd/telegram-bridge.service")"
 cat > "$W/systemctl" <<'EOF2'
 #!/usr/bin/env bash
@@ -277,7 +270,7 @@ exit 0
 EOF2
 chmod +x "$W/systemctl"
 export SS_SYSTEMCTL="$W/systemctl" SS_SC_CALLS="$W/sc-calls"
-run_bridge() {  # run_bridge <path>...   (keeps the debounce stamp between calls)
+run_bridge() {
     : > "$SS_CALLS"; rm -f "$SS_STATE"
     export SS_T_VERSIONS="$W/ver-current"
     printf '%s\n' "$@" > "$W/files"
@@ -425,7 +418,6 @@ lacks "R3 the sync names neither unit" "$(cat "$W/sys.calls")" "bypass-launchd"
 PATH="$W/sysbin:$PATH" bash "$W/update-direct" --only bypass_daemon
 contains "R3 control: a direct restart is caught by the stubs" "$(cat "$W/sys.calls")" "himmel-bypass-launchd"
 
-# 25-28: the config_ui retry marker (a rebuild that failed, or never ran for want of bun)
 CUI_MARK="$HOME/.himmel/state/config-ui-rebuild-pending"
 mkdir -p "$HOME/.himmel/state"; : > "$CUI_MARK"
 run "$W/ver-current" docs/x.md

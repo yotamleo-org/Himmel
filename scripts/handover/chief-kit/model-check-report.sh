@@ -10,7 +10,6 @@ usage() {
     exit 2
 }
 error() { printf 'model-check-report: %s\n' "$*" >&2; exit 2; }
-# Bind both gh lookups and the git source read to this checkout, not caller scratch.
 cd "$REPO" || error 'cannot enter repository'
 existing_file() {
     local p="$1" t d
@@ -45,7 +44,6 @@ if [ -z "$java" ] || [ ! -x "$java" ]; then
     echo 'model-check-report: not run; optional Java is absent. Install OpenJDK 21 (Ubuntu: sudo apt install openjdk-21-jre-headless; Arch: sudo pacman -S jre21-openjdk), then retry. No automatic install.' >&2
     exit 3
 fi
-# Verify bytes BEFORE invoking either Java or the compiler. No download/install fallback.
 jar="${TLA2TOOLS:-}"
 [ -f "$jar" ] || error 'set TLA2TOOLS to an external tla2tools.jar v1.7.4 (sha256-checked)'
 work="$(tmpdir)" || error 'cannot create private tool directory'
@@ -61,7 +59,6 @@ case "$runner" in
         approved_tree=101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2 ;;
     *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
-# Pin every reachable compiler file, not just the launcher; execute the checked private snapshot.
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'
 runner="$work/statechart/$(basename "$runner")"
 runner_sha="$(python3 -I - "$work/statechart" <<'TREE'
@@ -92,7 +89,6 @@ for input in "$spec" "$view"; do
     case "$input" in "$REPO"/*) error 'write the model and view in external scratch, not the repo' ;; esac
 done
 for cmd in timeout python3 jq gh; do command -v "$cmd" >/dev/null || error "missing $cmd"; done
-# Resolve the normal state bucket, never a cwd-relative handovers directory.
 # shellcheck source=../../lib/load-dotenv.sh
 [ -r "$HERE/../../lib/load-dotenv.sh" ] || error 'missing dotenv resolver'
 . "$HERE/../../lib/load-dotenv.sh" || error 'cannot load dotenv resolver'
@@ -116,10 +112,8 @@ fi
 metadata="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json headRefOid,files)" || error 'cannot read PR head and files'
 head="$(printf '%s' "$metadata" | jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))')" || error 'invalid PR head'
 printf '%s' "$metadata" | jq -e --arg p "$source_path" '.files | any(.path == $p)' >/dev/null || error "PR does not touch $source_path"
-# The chief ensures this commit is locally available; this step never fetches a ref.
 git show "$head:$source_path" > "$work/source.sh" || error 'PR head object unavailable; chief must make it available first'
 bucket="$root/$slug/himmel/model-check"
-# Refuse a symlink in any existing output component before mkdir or write.
 p="$bucket"
 while [ "$p" != / ]; do [ ! -L "$p" ] || error "symlink output component: $p"; p="$(dirname "$p")"; done
 mkdir -p "$bucket" || error 'cannot create report bucket'
@@ -130,8 +124,6 @@ cp "$spec" "$run/inputs/$(basename "$spec")" || error 'cannot snapshot model'
 cp "$cfg" "$run/inputs/$(basename "$cfg")" || error 'cannot snapshot config'
 cp "$view" "$run/inputs/view.mjs" || error 'cannot snapshot view'
 cp "$work/source.sh" "$run/inputs/source.sh" || error 'cannot snapshot source'
-# Every SANY/TLC JVM gets its own wall-clock and heap limit, including reruns and drawing.
-# A separate whole-command limit bounds the upstream rerun loop; no mise fallback is possible.
 java="$(existing_file "$java")" || error 'cannot resolve Java executable'
 limit="$(command -v timeout)" || error 'missing timeout'
 {
@@ -142,13 +134,11 @@ rc=0
 JAVA="$work/java" TLA2TOOLS="$work/tla2tools.jar" timeout -k 10s 300s "$runner" \
     "$run/inputs/$(basename "$spec")" --config "$run/inputs/$(basename "$cfg")" \
     --view "$run/inputs/view.mjs" --out "$run/output" > "$run/runner.log" 2>&1 || rc=$?
-# Never label a killed/errored run clean, and retain its log for the judge.
 if [ "$rc" -gt 1 ] || [ ! -s "$run/output/report.md" ]; then
     printf 'Model checking did not complete; no bug or shortest path can be ruled out.\n\nPR: #%s\nHead: %s\nTarget: %s\nStatechart tree SHA-256: %s\nRunner exit: %s\nSee runner.log.\n' "$pr" "$head" "$source_path" "$runner_sha" "$rc" > "$run/report.md"
     printf 'model-check-report: incomplete: %s\n' "$run/report.md" >&2
     exit 2
 fi
-# State/step text already came from this run's view, not a canned bug description.
 if ! python3 -I - "$run" "$pr" "$head" "$source_path" "$runner_sha" <<'PY'
 import pathlib, re, sys
 run, pr, head, target, runner_sha = sys.argv[1:]

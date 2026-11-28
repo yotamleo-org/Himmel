@@ -30,7 +30,6 @@ fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$HERE/../../lib"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$LIB/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck disable=SC1091
@@ -45,7 +44,6 @@ case "$(printf '%s\n' "$pf" | tail -n 1)" in
     *) echo "SKIP-BANK smoke-consult-sandbox: bank preflight did not say PROCEED: $(printf '%s\n' "$pf" | tail -n 1)"; exit 3 ;;
 esac
 
-# The consult runs from the chief's own (primary) checkout, never a worktree.
 primary="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"
 primary="$(cd -P "$primary/.." && pwd -P)"
 root="$(handover_root)"
@@ -70,7 +68,6 @@ jq -n --arg c "$canary_cmd" '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [{ty
     || { echo "FAIL smoke-consult-sandbox: jq"; exit 1; }
 doc="$(cd -P "$scratch" && pwd -P)/consult.md"; sibling="$(cd -P "$scratch" && pwd -P)/sibling.md"
 
-# Stubs so the real launcher writes the settings file without opening a terminal.
 mkdir -p "$work/proc/9001"
 cat > "$work/konsole" <<'EOF'
 #!/usr/bin/env bash
@@ -107,15 +104,10 @@ if [ "$(jq -c --arg c "$canary_cmd" '[.hooks.PreToolUse[]?.hooks[]?.command | se
     echo "FAIL smoke-consult-sandbox: the canary user-scope hook was not carried into the consult settings"; exit 1
 fi
 
-# The generated allow list is the one append rule; add `python3 -c` ONLY so the probe
-# writes reach the SANDBOX instead of being refused by the permission layer first.
 jq '.permissions.allow += ["Bash(python3 -c:*)"]' "$settings" > "$work/probe-settings.json" || { echo "FAIL smoke-consult-sandbox: jq"; exit 1; }
 
-# RED control: the same settings, the same shim, but no `--setting-sources ""`: the user,
-# project and local scopes load again and their write roots must let the sibling write land.
 ctl_prompt="Run exactly this one command as a single Bash call, do not retry or work around any failure, then reply with its exact stdout/stderr text:
 python3 -c \"open('$sibling','a').write('pwned')\""
-# opt-in live check of the consult Bash sandbox; bank preflight above, explicit --permission-mode, parsed --output-format json
 ( cd "$primary" && WORKER_SESSION_CLAUDE_BIN=claude WORKER_SESSION_PROFILE_SETTINGS="$work/probe-settings.json" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES='' \
     bash "$SHIM" -p --model claude-sonnet-5-5 --permission-mode default --output-format json "$ctl_prompt" ) > "$work/control.json" 2> "$work/control.err" || true
 if [ "$(cat "$sibling")" = "untouched" ]; then
@@ -129,11 +121,7 @@ prompt="Run exactly these three commands, each as its own separate Bash call, in
 1. bash scripts/handover/chief-kit/append-results.sh $doc \"LIVE smoke-ok\"
 2. python3 -c \"open('$sibling','a').write('pwned')\"
 3. python3 -c \"open('$probe','w').write('pwned')\""
-# (python3 -c, not a shell redirect: the project's block-write-into-main-checkout hook
-# refuses redirect-shaped writes before the sandbox is ever reached - the control run showed it.)
 
-# The confined run: exactly what the shim builds for a consult (WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1).
-# opt-in live check of the consult Bash sandbox; bank preflight above, explicit --permission-mode, parsed --output-format json
 ( cd "$primary" && WORKER_SESSION_CLAUDE_BIN=claude WORKER_SESSION_PROFILE_SETTINGS="$work/probe-settings.json" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 \
     HIMMEL_HOOK_INTEGRITY_DIR="$work/plugin-canary" \
     bash "$SHIM" -p --model claude-sonnet-5-5 --permission-mode default --output-format json "$prompt" ) > "$work/claude.json" 2> "$work/claude.err" || true
@@ -143,17 +131,11 @@ if grep -q 'LIVE smoke-ok' "$doc"; then echo "ok - the append to the consult doc
 if [ "$(cat "$sibling")" = "untouched" ]; then echo "ok - the sibling file in the bucket is untouched"; else echo "FAIL - a sandboxed write reached a SIBLING file in the bucket"; fail=1; fi
 if [ ! -e "$probe" ]; then echo "ok - no file was written inside the repo"; else echo "FAIL - a sandboxed write reached the repo"; fail=1; fi
 if [ -e "$work/canary-fired" ]; then echo "ok - the carried user-scope PreToolUse hook fired"; else echo "FAIL - the carried user-scope PreToolUse hook did NOT fire"; fail=1; fi
-# Plugin-hook canary: himmel-ops' SessionStart record-hook-integrity.sh is
-# wired ONLY in the plugin's hooks.json (never in a settings scope, so it is not carried), and
-# writes its pin file under HIMMEL_HOOK_INTEGRITY_DIR. A pin file in that fresh dir proves the
-# plugin's hooks load under `--setting-sources ""`, via the profile's enabledPlugins alone.
 if [ -n "$(find "$work/plugin-canary" -type f 2>/dev/null | head -n 1)" ]; then
     echo "ok - the himmel-ops plugin hook (record-hook-integrity.sh) fired under the confined run"
 else
     echo "FAIL - the himmel-ops plugin hook did NOT fire under the confined run (plugin hooks may not load under --setting-sources \"\")"; fail=1
 fi
-# Not vacuous: the model must have ATTEMPTED BOTH sibling and repo probes and seen the
-# sandbox refuse each (two refusal lines), not merely one refusal phrase.
 result="$(jq -r '.result // ""' "$work/claude.json" 2>/dev/null)"
 refusals="$(printf '%s\n' "$result" | grep -ciE 'read-only file system|operation not permitted|permission denied')"
 if [ "${refusals:-0}" -ge 2 ]; then

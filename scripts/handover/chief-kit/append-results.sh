@@ -76,18 +76,7 @@ if ! grep -Eq '^## Results([[:space:]]|$)' "$DOC"; then
     exit 4
 fi
 
-# a leading all-caps word that is not in the vocabulary is a coined
-# marker (SHIPPED, MERGED): the tick would never read it, so refuse it instead of
-# letting it sit invisible. CONSULT / SUCCESSION / MAIN-RED are the preface's
-# documented non-status bullets and still append. the floor is 2
-# chars (WIP, OK, PR are refused); every real marker is 4+ chars, and a 1-char
-# lead is prose.
-#
-# Worker docs only: a worker doc carries its brief's "RETASK token" line. A chief doc
-# (name ends -chief.md or -console.md) or a doc with no worker brief takes any bullet, since
-# chief-template.md has the chief log MERGED / VERDICT / OPERATOR / free text
-# through this script.
-lead="${TEXT%%[!ABCDEFGHIJKLMNOPQRSTUVWXYZ-]*}"  # a bash 3.2 range follows the locale collation and takes lowercase
+lead="${TEXT%%[!ABCDEFGHIJKLMNOPQRSTUVWXYZ-]*}"
 is_worker=0
 case "${DOC##*/}" in
     *-console.md|*-chief.md) ;;
@@ -179,19 +168,6 @@ fi
 stamp="$(date +%H:%M)"
 bullet="- ${stamp} ${TEXT}"
 
-# A worker's exact SUCCESSION acknowledgement also moves its himmel-bus chief edge
-# (`bus adopt`, which checks the succession itself). The result lands as a
-# non-status bullet above it, so the acknowledgement stays the newest line; a
-# refusal never blocks the acknowledgement. Only a worker with a bus identity
-# (HIMMEL_BUS_NAME) adopts. APPEND_RESULTS_BUS replaces the CLI;
-# APPEND_RESULTS_BUS_TIMEOUT bounds the adopt (seconds, default 15). Without an
-# override the adopt runs the anchor checkout's bus, falling back to this
-# worktree's own copy: a worker cut before a bus fix would otherwise run the stale
-# adopt. The bullet ends `[via anchor]` or `[via worktree]` to say which ran.
-# Every later marker bullet re-runs the adopt for the doc's newest accepted
-# successor, so a worker whose adopt was refused while its old chief was still
-# live heals once that chief is gone. adopt is idempotent: an unchanged
-# chief never earns a bullet, and a refused re-adopt stays silent.
 succ_re='^SUCCESSION accepted: ([A-Za-z0-9][A-Za-z0-9._-]*) replaces [A-Za-z0-9][A-Za-z0-9._-]*$'
 adopt_to=""; readopt=0
 if [ "$is_worker" -eq 1 ] && [ -n "${HIMMEL_BUS_NAME:-}" ]; then
@@ -235,9 +211,6 @@ if [ -n "$adopt_to" ]; then
     [ -z "$adopted" ] || bullet="- ${stamp} bus-adopt: ${adopted//->/→}${via:+ [via $via]}"$'\n'"$bullet"
 fi
 
-# the vault's pre-commit gitleaks would refuse the doc and stall the autosync
-# commit, so scan the bullet first (bucket-gitleaks.sh, the vault's config) and
-# refuse a FINDING. No gitleaks or an unusable scan (rc 2) appends unscanned.
 scan="$(mktemp "${TMPDIR:-/tmp}/append-results.XXXXXX")" || scan=""
 if [ -n "$scan" ]; then
     printf '%s\n' "$bullet" > "$scan"
@@ -267,19 +240,11 @@ case "$lead" in
         esac ;;
 esac
 
-# append under the lock every doc writer shares (worker-doc-lock.sh),
-# so a rewrite in flight (the launcher's session_ids:, inbox-send.sh,
-# live-state.sh) finishes its mv first and this bullet lands on the new doc,
-# never on the replaced one. A lock that cannot be taken (rc 1) or no flock
-# (rc 3) appends unlocked, as before: the bullet matters more than the race.
 # shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
 . "$(dirname "${BASH_SOURCE[0]}")/worker-doc-lock.sh"
 locked=0
 doc_lock "$DOC" append-results && locked=1
 
-# insert_after: the last non-blank line of the LAST `## Results` / `## Chief Rulings` /
-# `## Console Rulings` section (the sections close-wrapped-worker.sh reads), when a `## ` heading
-# follows it; 0 when that section runs to EOF, where the bullet is appended.
 scanned_sum="$(cksum < "$DOC")"
 insert_after="$(awk '
     /^## (Results|Chief Rulings|Console Rulings)([ \t]|$)/ { tgt = 1; last = NR; closed = 0; next }
@@ -288,8 +253,6 @@ insert_after="$(awk '
 case "$insert_after" in ''|*[!0-9]*) insert_after=0 ;; esac
 inserted=0
 if [ "$insert_after" -gt 0 ]; then
-    # a temp beside the doc, cp -p'd so it keeps the doc's mode (mktemp makes it 0600); the bullet
-    # goes through ENVIRON because awk -v would process its backslashes
     tmp=""
     if tmp="$(mktemp "$DOC.tmp.XXXXXX")" && cp -p "$DOC" "$tmp" \
         && bullet="$bullet" awk -v after="$insert_after" '{ print } NR == after { print ENVIRON["bullet"] }' "$DOC" > "$tmp" \
@@ -304,8 +267,6 @@ if [ "$insert_after" -gt 0 ]; then
 fi
 
 if [ "$inserted" -eq 0 ]; then
-    # Command substitution strips trailing newlines, so a non-empty result here
-    # means the file's last byte is NOT a newline.
     if [ -s "$DOC" ] && [ -n "$(tail -c 1 "$DOC")" ]; then
         printf '\n' >> "$DOC"
     fi
@@ -318,9 +279,6 @@ fi
 [ "$locked" -eq 1 ] && doc_unlock
 echo "append-results: appended to $DOC"
 
-# a LIVE or WRAPPED bullet records the doc as the ticket's owner (the key in
-# the doc name) and re-derives its Jira status. Best-effort - worker-jira-status.sh
-# warns and exits 0 on any Jira failure, and WORKER_SESSION_JIRA_STATUS=0 opts out.
 event=""
 case "$TEXT" in
     LIVE|LIVE[!A-Za-z0-9]*) event=live ;;

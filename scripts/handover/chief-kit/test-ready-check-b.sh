@@ -6,17 +6,13 @@ set -uo pipefail
 
 REVHEAD=cafebabecafebabecafebabecafebabecafebabe
 SEED_BRANCH=feat/himmel-100-thing
-# --- disposition: a code-changing push after a judged head, the chief's signed follow-up disposition row at the new head carries the deferral ---
-# Row 7 reads a disposition row only where cr-disposition.sh check reads it: the full PR head, this PR, a Critical or Important finding, a valid mac.
 DISP_HOME="$tmp/disp-home"; mkdir -p "$DISP_HOME/.config/himmel"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$DISP_HOME/.config/himmel/go-hmac.key"
 DISP_ATT=ci-green,no-data-loss,no-weakened-guard
 RUN_HOME="$DISP_HOME"
-# seed_imp_deferral <KEY> <head> [severity]: a finding deferred to KEY at <head>, the row a worker leaves before the judge rules
 seed_imp_deferral() {
     printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"codex","finding_id":"codex-imp","severity":"%s","verdict":"deferred","deferred_to":"%s","fu_class":"polish","reason":"out of scope","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$2" "${3:-imp}" "$1" >> "$LEDGER"
 }
-# seed_disp <disposition> [head] [branch] [finding head] [pr] [signed: yes|no] [mac disposition]: the amend row cr-disposition.sh record writes for codex-imp, signed as it signs
 seed_disp() {
     local d="$1" hd="${2:-$SHA}" br="${3:-$SEED_BRANCH}" fh="${4:-$REVHEAD}" pr="${5:-77}" sign="${6:-yes}" md="${7:-$1}" mac=m
     if [ "$sign" = yes ]; then
@@ -24,7 +20,6 @@ seed_disp() {
     fi
     printf '{"kind":"amend","ts":"2026-01-01T00:00:03Z","branch":"%s","head":"%s","finding_id":"codex-imp","artifact":"diff","perspective":"off","target_head":"%s","set":{"disposition":"%s"},"source":"judge:j1","attest":["ci-green","no-data-loss","no-weakened-guard"],"pr":%s,"mac":"%s"}\n' "$br" "$hd" "$fh" "$d" "$pr" "$mac" >> "$LEDGER"
 }
-# seed_judge_go <head>: the audit row review-round.sh judge-go writes for a delta-noop GO
 seed_judge_go() {
     printf '{"kind":"judge-go","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","status":"ok","source":"judge:j1/delta-noop-%s"}\n' "$SEED_BRANCH" "$1" "$1" >> "$LEDGER"
 }
@@ -163,9 +158,6 @@ seed_descendant "$REVHEAD"
 rc=0; out="$(run)" || rc=$?
 check "descendant: an amend of another branch does not defer a finding at the reviewed head: exit 1" "$rc" "1"
 
-# --- carry: a deferral at an earlier reviewed head counts at a later head when a
-# clean full round (an ok critic avail row, no finding row) ran there after it ---
-# seed_clean [branch] [model]: a critic's ok avail row at the PR head, a full round that found nothing
 seed_clean() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:03Z","branch":"%s","head":"%s","model":"%s","status":"%s","artifact":"diff","perspective":"off"}\n' "${1:-$SEED_BRANCH}" "$SHA" "${2-codex}" "${3:-ok}" >> "$LEDGER"
 }
@@ -403,14 +395,10 @@ else
 fi
 chmod 600 "$LEDGER"
 
-# --- chain: a deferral carries along a chain of trivial-descendant rows, each naming the reviewed head before it ---
-# chain_head <n>: a distinct 40-hex head
 chain_head() { printf '%040x' "$1"; }
-# seed_hop <head> <reviewed head>: the avail row of a tip cleared as a trivial descendant of <reviewed head>
 seed_hop() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:02Z","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "$SEED_BRANCH" "$1" "$2" >> "$LEDGER"
 }
-# seed_clean_at <head>: a critic's ok avail row at <head>, a full round that found nothing
 seed_clean_at() {
     printf '{"kind":"avail","ts":"2026-01-01T00:00:03Z","branch":"%s","head":"%s","model":"codex","status":"ok","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$1" >> "$LEDGER"
 }
@@ -463,16 +451,12 @@ seed_deferral HIMMEL-50 "$REVHEAD"; seed_clean_at "$CH_B"; seed_hop "$CH_C" "$CH
 rc=0; out="$(run)" || rc=$?
 check "chain: a cycle among the descendant rows ends and the carry still holds: exit 0" "$rc" "0"
 
-# --- terminal: a chain-head finding that is already handled (fixed, deferred or disproved) no longer makes the chain "raised" ---
-# seed_judge <verdict> [deferred_to]: the judge's finding at the reviewed head $CH_B of the chain
 seed_judge() {
     printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"judge","finding_id":"IF-j4130-2-G1","severity":"imp","verdict":"%s","deferred_to":"%s","fu_class":"polish","reason":"judged","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$CH_B" "$1" "${2:-}" >> "$LEDGER"
 }
-# seed_judge_amend <verdict> [deferred_to]: a later amend of that finding
 seed_judge_amend() {
     printf '{"kind":"amend","ts":"2026-01-01T00:00:02Z","branch":"%s","target_head":"%s","finding_id":"IF-j4130-2-G1","artifact":"diff","perspective":"off","set":{"verdict":"%s","deferred_to":"%s"}}\n' "$SEED_BRANCH" "$CH_B" "$1" "${2:-}" >> "$LEDGER"
 }
-# the shape under test: an earlier-head deferral, a judge finding at the reviewed head, a trivial descendant of it, a clean codex round at the PR head after both
 pr4130_shape() {
     reset_stubs
     STUB_BODY='## Ticket coverage\n- ask one: deferred -> HIMMEL-50\n'
@@ -519,7 +503,6 @@ printf '{"kind":"finding","ts":"2026-01-01T00:00:04Z","branch":"%s","head":"%s",
 rc=0; out="$(run)" || rc=$?
 check "terminal: a terminal judge finding beside an open one at the chain still blocks the carry: exit 1" "$rc" "1"
 
-# a fixed finding carries only when a clean round was written after its last row or amend
 pr4130_shape
 seed_judge agreed; seed_judge_amend fixed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 rc=0; out="$(run)" || rc=$?
@@ -547,12 +530,9 @@ seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 rc=0; out="$(run)" || rc=$?
 check "terminal: a handled finding AT the PR head still blocks the carry: exit 1" "$rc" "1"
 
-# a finding row recorded again for the same identity is judged by its later row alone
 pr4130_shape
 seed_judge agreed; seed_judge fixed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SHA"
 rc=0; out="$(run)" || rc=$?
-# The head is a real commit here (item 19 needs one), so item 18, the merge's own finding gate, reads the
-# earlier agreed row at $CH_B as still open and exits 1; this row pins the ticket-coverage carry (item 7).
 contains "terminal: an open finding row replaced by a later fixed row of the same identity carries: check 7 passes" "$out" "[PASS] 7. ticket coverage"
 
 pr4130_shape
@@ -560,8 +540,6 @@ seed_judge fixed; seed_judge agreed; seed_hop "$SHA" "$CH_B"; seed_clean_at "$SH
 rc=0; out="$(run)" || rc=$?
 check "terminal: a fixed finding row replaced by a later open row of the same identity blocks: exit 1" "$rc" "1"
 
-# the clean round must have reviewed the handled code: its head is the finding's head or a descendant of it
-# seed_judge_at <head> <verdict>: the judge's finding at <head>
 seed_judge_at() {
     printf '{"kind":"finding","ts":"2026-01-01T00:00:01Z","branch":"%s","head":"%s","model":"judge","finding_id":"IF-j4130-2-G1","severity":"imp","verdict":"%s","reason":"judged","artifact":"diff","perspective":"off"}\n' "$SEED_BRANCH" "$1" "$2" >> "$LEDGER"
 }
@@ -581,7 +559,6 @@ seed_judge_at "$CH_C" fixed; seed_hop "$CH_C" "$CH_B"; seed_hop "$SHA" "$CH_C"; 
 rc=0; out="$(run)" || rc=$?
 check "terminal: a clean round at a descendant of the fixed finding's head carries: exit 0" "$rc" "0"
 
-# a chain of N hops: the clean round sits N hops before the PR head
 chain_of() {
     local n="$1" i prev
     reset_stubs

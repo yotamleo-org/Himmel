@@ -108,8 +108,6 @@ command -v jq >/dev/null 2>&1 || warn "jq not found; $KEY not synced"
 . "$HERE/../../lib/ticket-status.sh"
 
 row() {
-    # event=merge is merge-on-green.sh's own contract row; the funnel's derive row for that event is
-    # written as derive, so no reader of the last merge row sees a row without a contract.
     local ev="$EVENT"
     [ "$ev" != merge ] || ev=derive
     status_event event="$ev" key="$KEY" ${PR:+"pr=$PR"} ${HEAD:+"head=$HEAD"} "$@"
@@ -120,15 +118,11 @@ if [ "${WORKER_SESSION_JIRA_STATUS:-1}" = 0 ]; then
     exit 0
 fi
 
-# A release manager (HIMMEL_RELEASE_MANAGER=1, exported by its launch) owns no ticket: its doc
-# is named for the ticket that planned it, and moving that ticket would misreport the work.
 if [ "${HIMMEL_RELEASE_MANAGER:-0}" = 1 ]; then
     row result=skip rule=RM
     exit 0
 fi
 
-# The budget wraps the whole run in a re-exec, so one hung call cannot hold the
-# caller (append-results, check-ci, merge-on-green) past it.
 # shellcheck source=../../lib/timeout-bin.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/timeout-bin.sh"
@@ -186,14 +180,11 @@ miss() { row result=miss rule="${TS_RULE:-}" stage="$1" from="${TS_J_STATUS:-}";
 
 lockdir="$(ts_state_dir)/status-locks"
 mkdir -p "$lockdir" 2>/dev/null || warn "cannot create $lockdir"
-# lease is script-level, not local: the EXIT trap runs after take_key_lease has returned.
 lease="$lockdir/$KEY.lease.d"
 take_key_lease() {
     local limit="${TICKET_STATUS_LOCK_WAIT:-10}" waited=0 stamp got=0 reclaim="$lockdir/$KEY.reclaim.d"
     while [ "$got" = 0 ]; do
         if mkdir "$lease" 2>/dev/null; then got=1; break; fi # prim-ok: this no-flock lease spans the whole event, not one with_lock command
-        # Reclaim under a mutex: check, rmdir and re-take happen as one step, so a second reclaimer
-        # never removes the lease a first one just took.
         if mkdir "$reclaim" 2>/dev/null; then # prim-ok: the reclaim mutex covers the lease check only
             stamp=$(stat -c %Y "$lease" 2>/dev/null || stat -f %m "$lease" 2>/dev/null) || stamp=0
             if [ $(( $(date +%s) - stamp )) -ge 300 ]; then
@@ -295,8 +286,6 @@ if [ "$EVENT" = phase-label ]; then
     exit 0
 fi
 
-# An event that names the owner's doc or resume brief records it first, so the
-# derive sees the key as owned.
 if [ -n "$DOC$RESUME" ] && ts_record_read "$KEY"; then
     worker=""
     [[ "${DOC##*/}" =~ ^$KEY-(N[0-9]+)- ]] && worker="${BASH_REMATCH[1]}"
@@ -308,10 +297,9 @@ if [ -n "$DOC$RESUME" ] && ts_record_read "$KEY"; then
         && ts_record_write "$KEY" "$rec" || echo "WARN worker-jira-status: cannot record the $KEY owner" >&2
 fi
 
-update_record() { # <Jira status now> [the move, "<from> -> <to>"]
+update_record() {
     local rec cid chash ol=""
     ts_record_read "$KEY" || return 0
-    # The record and the WORKER comment follow the worker that still holds the key.
     if [ -n "$TS_OWNER_DOC" ]; then
         [[ "${TS_OWNER_DOC##*/}" =~ ^$KEY-(N[0-9]+)- ]] && ol="${BASH_REMATCH[1]}"
         TS_REC=$(jq -c --arg d "$TS_OWNER_DOC" --arg l "$ol" '.doc = $d | if $l != "" then .leg = $l else del(.leg) end' <<<"$TS_REC") || return 0
@@ -338,8 +326,6 @@ update_record() { # <Jira status now> [the move, "<from> -> <to>"]
     ts_record_write "$KEY" "$rec" || echo "WARN worker-jira-status: cannot write the $KEY worker record" >&2
 }
 
-# A Done ticket is never moved, but its worker record still follows the doc/lock,
-# so a worker that wrapped after the merge does not read live forever.
 refresh_done_record() {
     local doc rec
     ts_record_read "$KEY" || return 0
@@ -352,11 +338,6 @@ refresh_done_record() {
     ts_record_write "$KEY" "$rec" || echo "WARN worker-jira-status: cannot write the $KEY worker record" >&2
 }
 
-# A moved status leaves the chief's FOCUS page behind: mark it dirty so the
-# waiter's next tick rebuilds it. HIMMEL_CONSOLE_DOC names the chief doc (unset:
-# nothing to mark). The mark is written here as focus-refresh.sh --mark-dirty
-# writes it (dirty=<epoch> in focus-state, plus focus-state.again), so this
-# script runs no unguarded code. A failed mark never fails the move.
 mark_focus_dirty() {
     [ -n "${HIMMEL_CONSOLE_DOC:-}" ] || return 0
     local st; st="$(dirname "$HIMMEL_CONSOLE_DOC")/focus-state"
@@ -367,10 +348,6 @@ mark_focus_dirty() {
         || echo "WARN worker-jira-status: cannot mark the FOCUS page dirty (continuing; the move stands)" >&2
 }
 
-# A worked ticket that sits in a later version than the current one (the earliest unreleased,
-# unarchived by date) gets one INTAKE request into the current version, so it folds in by the
-# release manager's ruling and not by hand. A stamp per key keeps a later LIVE bullet from
-# asking again; the request itself is deduplicated by the CLI. Best-effort, never blocks.
 intake_to_current() {
     local json vers cur from out stamp="$lockdir/$KEY.intake"
     [ ! -e "$stamp" ] || return 0
@@ -402,9 +379,6 @@ finish() {
     exit 0
 }
 
-# Derive, then re-read Jira and the PR heads before the write: Jira has no
-# conditional transition, so a change in between re-derives once, and a second
-# change leaves the write to the next event.
 changes=0
 # shellcheck disable=SC2034  # read by ts_derive
 TS_EVENT="$EVENT"
@@ -416,8 +390,6 @@ while :; do
         row result=skip rule="$TS_RULE" from="${TS_J_STATUS:-}"
         finish
     fi
-    # A D5c found through a merged PR with no merge row names that PR in its row, so a later
-    # derive answers D5c from the log with no gh call. No other rule's row changes.
     mnr_stage="" mnr_pr=""
     if [ "$TS_RULE" = D5c ] && [ "$TS_STAGE" = merged-no-row ]; then mnr_stage=merged-no-row mnr_pr=$TS_MERGED_PR; fi
     if [ "$TS_RULE" = D5d ]; then mnr_stage=$TS_STAGE mnr_pr=$TS_MERGED_PR; fi

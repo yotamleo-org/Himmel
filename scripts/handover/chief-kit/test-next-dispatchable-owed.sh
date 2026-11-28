@@ -37,12 +37,11 @@ NCEOF
 export NEXT_DISPATCH_JIRA_CLI="$WORK/notcore-stub/index.js"
 printf 'v1.0.1\tfalse\t\n' > "$WORK/jira-mirror/HIMMEL.versions.tsv"
 
-mk() { # <key> <status> <title> <body>
+mk() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\n%s\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' \
         "$1" "$2" "$1" "$3" "$4" > "$M/$1.md"
 }
 
-# the gh stub logs every call; `pr view <n>` prints that PR's body file, every list is empty
 export GH_ARGS="$WORK/gh.args" PR_BODY_DIR="$WORK/prbody"
 mkdir -p "$PR_BODY_DIR"; : > "$GH_ARGS"
 cat > "$WORK/gh" <<'EOF'
@@ -78,39 +77,39 @@ cat > "$WORK/classify" <<'EOF'
 for k in "$@"; do printf '%s\tLOCAL-NATIVE\tstub\n' "$k"; done
 EOF
 chmod +x "$WORK/gh" "$WORK/classify"
-LEG="$WORK/HIMMEL-399-N1-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG"
+LEG="$WORK/ACME-399-N1-live.md"; printf '> **Writes:** none named\n# live\n' > "$LEG"
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}]}\n' "$LEG" > "$WORK/fleet.json"
 STATE="$WORK/state"; mkdir -p "$STATE/workers"
 CACHE="$WORK/cache.json"
 DUE="2026-11-20"
-K_C="HIMMEL-$((300 + 3))"  # the key whose older PR is owed and whose newer PR is a remainder (built so no literal key sits in a citation)
+K_C="ACME-$((300 + 3))"
 
-mk HIMMEL-301 "In Progress" "one owed PR" "Edit scripts/lib/o1.sh."
-mk HIMMEL-302 "In Progress" "older remaining, newer owed" "Edit scripts/lib/o2.sh."
-mk HIMMEL-303 "In Progress" "older owed, newer remaining" "Edit scripts/lib/o3.sh."
-mk HIMMEL-304 "In Progress" "older handed-off, newer owed" "Edit scripts/lib/o4.sh."
-mk HIMMEL-305 "In Progress" "owed, then a newer PR that records none" "Edit scripts/lib/o5.sh."
+mk ACME-301 "In Progress" "one owed PR" "Edit scripts/lib/o1.sh."
+mk ACME-302 "In Progress" "older remaining, newer owed" "Edit scripts/lib/o2.sh."
+mk ACME-303 "In Progress" "older owed, newer remaining" "Edit scripts/lib/o3.sh."
+mk ACME-304 "In Progress" "older handed-off, newer owed" "Edit scripts/lib/o4.sh."
+mk ACME-305 "In Progress" "owed, then a newer PR that records none" "Edit scripts/lib/o5.sh."
 printf 'owed\toperator\t%s\tlive proof\n' "$DUE" > "$PR_BODY_DIR/6001"
 printf 'remaining\tEdit scripts/lib/older.sh\n' > "$PR_BODY_DIR/6002"
 printf 'owed\tchief\t%s\tthe chief reruns the check\n' "$DUE" > "$PR_BODY_DIR/6003"
 printf 'owed\toperator\t%s\tlive proof\n' "$DUE" > "$PR_BODY_DIR/6004"
 printf 'remaining\tEdit scripts/lib/newer-scope.sh\n' > "$PR_BODY_DIR/6005"
-printf 'handed-off\tHIMMEL-9\trest: deferred to HIMMEL-9\n' > "$PR_BODY_DIR/6006"
+printf 'handed-off\tACME-9\trest: deferred to ACME-9\n' > "$PR_BODY_DIR/6006"
 printf 'owed\toperator\t%s\tlive proof\n' "$DUE" > "$PR_BODY_DIR/6007"
 printf 'owed\toperator\t%s\tlive proof\n' "$DUE" > "$PR_BODY_DIR/6008"
 printf 'none\n' > "$PR_BODY_DIR/6009"
 printf 'owed\tchief\t%s\tthe chief reruns the check\n' "$DUE" > "$PR_BODY_DIR/6010"
-printf 'handed-off\tHIMMEL-9\trest: deferred to HIMMEL-9\n' > "$PR_BODY_DIR/6011"
-mk HIMMEL-306 "In Progress" "older owed, newer handed-off" "Edit scripts/lib/o6.sh."
-mk HIMMEL-307 "In Progress" "two owed PRs, the newer is due first" "Edit scripts/lib/o7.sh."
-mk HIMMEL-308 "In Progress" "two owed PRs, the older is due first" "Edit scripts/lib/o8.sh."
+printf 'handed-off\tACME-9\trest: deferred to ACME-9\n' > "$PR_BODY_DIR/6011"
+mk ACME-306 "In Progress" "older owed, newer handed-off" "Edit scripts/lib/o6.sh."
+mk ACME-307 "In Progress" "two owed PRs, the newer is due first" "Edit scripts/lib/o7.sh."
+mk ACME-308 "In Progress" "two owed PRs, the older is due first" "Edit scripts/lib/o8.sh."
 printf 'owed\tchief\t2026-11-25\tlater check\n' > "$PR_BODY_DIR/6012"
 printf 'owed\toperator\t2026-11-19\tearlier check\n' > "$PR_BODY_DIR/6013"
 printf 'owed\tchief\t2026-11-18\tearlier check\n' > "$PR_BODY_DIR/6014"
 printf 'owed\toperator\t2026-11-22\tlater check\n' > "$PR_BODY_DIR/6015"
 {
     for pair in 301:6001 302:6002 302:6003 303:6004 303:6005 304:6006 304:6007 305:6008 305:6009 306:6010 306:6011 307:6012 307:6013 308:6014 308:6015; do
-        printf '{"ts":"t","event":"merge","key":"HIMMEL-%s","pr":"%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}"
+        printf '{"ts":"t","event":"merge","key":"ACME-%s","pr":"%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}"
     done
 } > "$STATE/status-events.jsonl"
 
@@ -119,55 +118,46 @@ run() { NEXT_DISPATCH_BODY_CACHE="${CACHE_PATH:-off}" NEXT_DISPATCH_READER="${RE
 row() { printf '%s\n' "$1" | grep -E "(^|	)$2(	|:|$)" || true; }
 
 out="$(run)"
-# (a) one owed PR
-has "(a) an owed PR prints OWED with the PR, who and the date" "$out" "OWED HIMMEL-301: merged PR #6001 owes operator by $DUE"
-lacks "(a) an owed ticket is no RESUME row" "$out" "RESUME	HIMMEL-301"
-lacks "(a) an owed ticket needs no chief note" "$out" "NEEDS-CHIEF-NOTE HIMMEL-301"
-# a second run on one cache path reads each owed PR once
+has "(a) an owed PR prints OWED with the PR, who and the date" "$out" "OWED ACME-301: merged PR #6001 owes operator by $DUE"
+lacks "(a) an owed ticket is no RESUME row" "$out" "RESUME	ACME-301"
+lacks "(a) an owed ticket needs no chief note" "$out" "NEEDS-CHIEF-NOTE ACME-301"
 out_first="$(CACHE_PATH="$CACHE" run)" || fail "(a) the cache-populating run exited non-zero"
-has "(a) the cache-populating run printed the OWED row" "$out_first" "OWED HIMMEL-301: merged PR #6001 owes operator by $DUE"
+has "(a) the cache-populating run printed the OWED row" "$out_first" "OWED ACME-301: merged PR #6001 owes operator by $DUE"
 : > "$GH_ARGS"
 out_second="$(CACHE_PATH="$CACHE" run)" || fail "(a) the cache-hit run exited non-zero"
-has "(a) the cache-hit run printed the same OWED row" "$out_second" "OWED HIMMEL-301: merged PR #6001 owes operator by $DUE"
+has "(a) the cache-hit run printed the same OWED row" "$out_second" "OWED ACME-301: merged PR #6001 owes operator by $DUE"
 has "(a) the cache-hit run reached gh (it listed the open PRs), so it ran to the end" "$(cat "$GH_ARGS")" "pr list"
 if grep -q 'pr view 6001' "$GH_ARGS"; then fail "(a) a second run on the same cache path makes no gh pr view call for the owed PR (gh log: $(cat "$GH_ARGS"))"; else pass "(a) a second run on the same cache path makes no gh pr view call for the owed PR"; fi
-# (b) older remaining, newer owed
-has "(b) an older remaining PR and a newer owed one: OWED" "$out" "OWED HIMMEL-302: merged PR #6003 owes chief by $DUE"
-lacks "(b) the newer owed PR drops the older remainder: no RESUME row" "$out" "RESUME	HIMMEL-302"
-# (c) older owed, newer remaining
+has "(b) an older remaining PR and a newer owed one: OWED" "$out" "OWED ACME-302: merged PR #6003 owes chief by $DUE"
+lacks "(b) the newer owed PR drops the older remainder: no RESUME row" "$out" "RESUME	ACME-302"
 r303="$(printf '%s\n' "$out" | grep -E '^RESUME	' || true)"
 has "(c) an older owed PR and a newer remaining one: a RESUME row" "$out" "RESUME	"
 [ "$(printf '%s\n' "$r303" | grep -c .)" = 1 ] && pass "(c) exactly one RESUME row in the run" || fail "(c) exactly one RESUME row in the run (out: $out)"
 has "(c) its scope is the newer PR's remainder" "$r303" "scripts/lib/newer-scope.sh"
 has "(c) it is the ticket whose older PR is owed" "$r303" "older owed, newer remaining"
 lacks "(c) no OWED row beside it" "$out" "OWED $K_C"
-# (d) older handed-off, newer owed
-has "(d) an older handed-off PR and a newer owed one: OWED" "$out" "OWED HIMMEL-304: merged PR #6007 owes operator by $DUE"
-lacks "(d) no HANDED-OFF row" "$out" "HANDED-OFF HIMMEL-304"
-# (e) a newer PR that records none still asks
-has "(e) a newer PR recording none after an owed one: NEEDS-CHIEF-NOTE" "$out" "NEEDS-CHIEF-NOTE HIMMEL-305: merged PR #6009"
-lacks "(e) and no OWED row for it" "$out" "OWED HIMMEL-305"
+has "(d) an older handed-off PR and a newer owed one: OWED" "$out" "OWED ACME-304: merged PR #6007 owes operator by $DUE"
+lacks "(d) no HANDED-OFF row" "$out" "HANDED-OFF ACME-304"
+has "(e) a newer PR recording none after an owed one: NEEDS-CHIEF-NOTE" "$out" "NEEDS-CHIEF-NOTE ACME-305: merged PR #6009"
+lacks "(e) and no OWED row for it" "$out" "OWED ACME-305"
 
-# (f) older owed, newer handed-off: the owed step is still pending, so OWED, and neither a RESUME row nor a HANDED-OFF row
-has "(f) an older owed PR and a newer handed-off one: OWED" "$out" "OWED HIMMEL-306: merged PR #6010 owes chief by $DUE"
-lacks "(f) no HANDED-OFF row while a step is owed" "$out" "HANDED-OFF HIMMEL-306"
-lacks "(f) no RESUME row for it" "$out" "RESUME	HIMMEL-306"
+has "(f) an older owed PR and a newer handed-off one: OWED" "$out" "OWED ACME-306: merged PR #6010 owes chief by $DUE"
+lacks "(f) no HANDED-OFF row while a step is owed" "$out" "HANDED-OFF ACME-306"
+lacks "(f) no RESUME row for it" "$out" "RESUME	ACME-306"
 
-# (g) several owed PRs: the row names the earliest due date, whichever PR carries it
-has "(g) two owed PRs, the newer due first: the row names the newer PR and its date" "$out" "OWED HIMMEL-307: merged PR #6013 owes operator by 2026-11-19"
-has "(g) two owed PRs, the older due first: the row names the older PR and its date" "$out" "OWED HIMMEL-308: merged PR #6014 owes chief by 2026-11-18"
+has "(g) two owed PRs, the newer due first: the row names the newer PR and its date" "$out" "OWED ACME-307: merged PR #6013 owes operator by 2026-11-19"
+has "(g) two owed PRs, the older due first: the row names the older PR and its date" "$out" "OWED ACME-308: merged PR #6014 owes chief by 2026-11-18"
 
-# (h) the real reader: a lone CR joins two items for the merge and for ready-check, so the dispatcher must not read them as two
-mk HIMMEL-309 "In Progress" "a lone CR joins the owed line to the next" "Edit scripts/lib/o9.sh."
-mk HIMMEL-310 "In Progress" "the same body with a newline, the control" "Edit scripts/lib/o10.sh."
+mk ACME-309 "In Progress" "a lone CR joins the owed line to the next" "Edit scripts/lib/o9.sh."
+mk ACME-310 "In Progress" "the same body with a newline, the control" "Edit scripts/lib/o10.sh."
 printf '## Ticket coverage\n- a: owed -> operator by %s\r- c: done\n' "$DUE" > "$PR_BODY_DIR/6016"
 printf '## Ticket coverage\n- a: owed -> operator by %s\n- c: done\n' "$DUE" > "$PR_BODY_DIR/6017"
-printf '{"ts":"t","event":"merge","key":"HIMMEL-309","pr":"6016","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"HIMMEL-310","pr":"6017","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-309","pr":"6016","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"ACME-310","pr":"6017","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
 out_h="$(READER_OVERRIDE="$(cd "$(dirname "$SUT")/../../lib" && pwd)/pr_remainder.py" run)"
-has "(h) the control body with a newline reads as owed through the real reader" "$out_h" "OWED HIMMEL-310: merged PR #6017 owes operator by $DUE"
-lacks "(h) a lone CR is stripped, so the joined line is not owed" "$out_h" "OWED HIMMEL-309"
+has "(h) the control body with a newline reads as owed through the real reader" "$out_h" "OWED ACME-310: merged PR #6017 owes operator by $DUE"
+lacks "(h) a lone CR is stripped, so the joined line is not owed" "$out_h" "OWED ACME-309"
 
-UK="HIMMEL-$((300 + 99))"
+UK="ACME-$((300 + 99))"
 REAL_READER="$(cd "$(dirname "$SUT")/../../lib" && pwd)/pr_remainder.py"
 U8="$WORK/u8"; mkdir -p "$U8"
 git -C "$(dirname "$REAL_READER")" show 4a9dc2e4f:scripts/lib/pr_remainder.py > "$U8/base_reader.py" || fail "U8: the base reader copy (git show 4a9dc2e4f) could not be read"
@@ -239,16 +229,16 @@ has "U10: and ends in nowrite=0 and its chief-owed texts" "$u10_5341" "	nowrite=
 [ "$(printf '%s' "${u10_5341##*	}" | grep -o '¦' | wc -l | tr -d ' ')" = 2 ] && pass "U10: the three chief-owed lines are joined by ¦" || fail "U10: chief-owed field of '$u10_5341'"
 
 printf 'import sys\nsys.stdout.write(sys.stdin.read())\n' > "$WORK/reader-nofields.py"
-mk HIMMEL-311 "In Progress" "a remaining answer without the units fields" "Edit scripts/lib/o11.sh."
-mk HIMMEL-312 "In Progress" "an owed answer without the units fields" "Edit scripts/lib/o12.sh."
+mk ACME-311 "In Progress" "a remaining answer without the units fields" "Edit scripts/lib/o11.sh."
+mk ACME-312 "In Progress" "an owed answer without the units fields" "Edit scripts/lib/o12.sh."
 printf 'remaining\tS3 (chief-run)\n' > "$PR_BODY_DIR/6018"
 printf 'owed\tchief\t2026-11-20\tx\n' > "$PR_BODY_DIR/6019"
-printf '{"ts":"t","event":"merge","key":"HIMMEL-311","pr":"6018","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"HIMMEL-312","pr":"6019","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-311","pr":"6018","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"ACME-312","pr":"6019","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
 out_u9="$(READER_OVERRIDE="$WORK/reader-nofields.py" run)"
-has "U9a: a remaining answer without the fields leaves the PR unread" "$out_u9" "NEEDS-CHIEF-NOTE HIMMEL-311: merged PR #6018 body could not be read"
-lacks "U9a: and lists no row from it" "$out_u9" "RESUME	HIMMEL-311"
-has "U9b: an owed answer without the fields leaves the PR unread" "$out_u9" "NEEDS-CHIEF-NOTE HIMMEL-312: merged PR #6019 body could not be read"
-lacks "U9b: and prints no OWED line from it" "$out_u9" "OWED HIMMEL-312"
+has "U9a: a remaining answer without the fields leaves the PR unread" "$out_u9" "NEEDS-CHIEF-NOTE ACME-311: merged PR #6018 body could not be read"
+lacks "U9a: and lists no row from it" "$out_u9" "RESUME	ACME-311"
+has "U9b: an owed answer without the fields leaves the PR unread" "$out_u9" "NEEDS-CHIEF-NOTE ACME-312: merged PR #6019 body could not be read"
+lacks "U9b: and prints no OWED line from it" "$out_u9" "OWED ACME-312"
 
 mkd() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "In Progress"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: []\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\n%s\n' "$1" "$1" "$2" "$3" > "$M/$1.md"
@@ -278,10 +268,10 @@ DoD
 
 Proof
 - a RED row that fails before the change'
-mkd HIMMEL-321 "owed lines with a read-secrets staging line" "$D9732
+mkd ACME-321 "owed lines with a read-secrets staging line" "$D9732
 Staging: none, read-secrets"
-mkd HIMMEL-322 "every owed line is the operator's" "$D9556"
-mkd HIMMEL-323 "earliest owed is the operator's, a later one the chief's" "$DPLAIN"
+mkd ACME-322 "every owed line is the operator's" "$D9556"
+mkd ACME-323 "earliest owed is the operator's, a later one the chief's" "$DPLAIN"
 cat > "$PR_BODY_DIR/6101" <<'EOF'
 ## Ticket coverage
 
@@ -298,30 +288,29 @@ printf '## Ticket coverage\n\n- VM row 1, a worker runs the check: owed → oper
 printf '## Ticket coverage\n\n- a plain step: owed → operator by 2026-11-18\n' > "$PR_BODY_DIR/6103"
 printf '## Ticket coverage\n\n- a throwaway PR run: owed → chief by 2026-11-25\n' > "$PR_BODY_DIR/6104"
 for pair in 321:6101 322:6102 323:6103 323:6104; do
-    printf '{"ts":"t","event":"merge","key":"HIMMEL-%s","pr":"%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}" >> "$STATE/status-events.jsonl"
+    printf '{"ts":"t","event":"merge","key":"ACME-%s","pr":"%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}" >> "$STATE/status-events.jsonl"
 done
 out_st="$(READER_OVERRIDE="$REAL_READER" run)"
-orow() { printf '%s\n' "$out_st" | grep "^OWED HIMMEL-$1:" || true; }
+orow() { printf '%s\n' "$out_st" | grep "^OWED ACME-$1:" || true; }
 [ "$(orow 321 | awk '{print $NF}')" = "proof-staging=read-secrets" ] && pass "S3: an owed line whose ticket has Staging: none, read-secrets ends in proof-staging=read-secrets" || fail "S3: the OWED line is '$(orow 321)'"
 has "S3: and it names the chief's owed step" "$(orow 321)" "owes chief by 2026-11-28 proof-staging=read-secrets"
 lacks "S5: an owed line with only operator-owed steps carries no staging field" "$(orow 322)" "proof-staging"
-has "S5: and is still an OWED line" "$out_st" "OWED HIMMEL-322: merged PR #6102 owes operator by 2026-11-20"
+has "S5: and is still an OWED line" "$out_st" "OWED ACME-322: merged PR #6102 owes operator by 2026-11-20"
 has "S7: a later chief-owed throwaway PR line tags the OWED line whose earliest part is the operator's" "$(orow 323)" "owes operator by 2026-11-18 proof-staging=throwaway-repo"
 
-mk HIMMEL-324 "To Do" "owed proof is executable" "Writes: none. No repo writes."
+mk ACME-324 "To Do" "owed proof is executable" "Writes: none. No repo writes."
 printf '## Ticket coverage\n- run the positive control: owed → proof by 2026-11-20\n' > "$PR_BODY_DIR/6105"
-printf '{"ts":"t","event":"merge","key":"HIMMEL-324","pr":"6105","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-324","pr":"6105","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
 out_proof="$(READER_OVERRIDE="$REAL_READER" run)"
-has "proof-owned remainder is startable" "$out_proof" $'RESUME\tHIMMEL-324'
-has "proof-owned remainder has no repo writes" "$(printf '%s\n' "$out_proof" | grep $'^RESUME\tHIMMEL-324')" 'files=-'
-[ "$(printf '%s\n' "$out_proof" | grep $'^RESUME\tHIMMEL-324' | awk -F'\t' '{print $NF}')" = proof ] && pass "proof capability is executable" || fail "missing executable proof capability"
-lacks "proof-owned remainder is not parked OWED" "$out_proof" 'OWED HIMMEL-324:'
-mk HIMMEL-325 "To Do" "proof still needs operator staging" "Writes: none. No repo writes."
+has "proof-owned remainder is startable" "$out_proof" $'RESUME\tACME-324'
+has "proof-owned remainder has no repo writes" "$(printf '%s\n' "$out_proof" | grep $'^RESUME\tACME-324')" 'files=-'
+[ "$(printf '%s\n' "$out_proof" | grep $'^RESUME\tACME-324' | awk -F'\t' '{print $NF}')" = proof ] && pass "proof capability is executable" || fail "missing executable proof capability"
+lacks "proof-owned remainder is not parked OWED" "$out_proof" 'OWED ACME-324:'
+mk ACME-325 "To Do" "proof still needs operator staging" "Writes: none. No repo writes."
 printf '## Ticket coverage\n- run the throwaway PR check: owed → proof by 2026-11-20\n' > "$PR_BODY_DIR/6106"
-printf '{"ts":"t","event":"merge","key":"HIMMEL-325","pr":"6106","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
+printf '{"ts":"t","event":"merge","key":"ACME-325","pr":"6106","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
 out_staged="$(READER_OVERRIDE="$REAL_READER" run)"
-has "proof owner retains operator-only staging" "$(printf '%s\n' "$out_staged" | grep $'^RESUME\tHIMMEL-325')" 'proof-staging=throwaway-repo'
-# needs() itself: the text of an owed answer handed to proof is a step, so a need named only there is found (the ticket text names none)
+has "proof owner retains operator-only staging" "$(printf '%s\n' "$out_staged" | grep $'^RESUME\tACME-325')" 'proof-staging=throwaway-repo'
 cat > "$WORK/ps-direct.py" <<'EOF'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location('proof_staging', sys.argv[1])
@@ -332,32 +321,32 @@ print(';'.join('%s|%s|%s' % n for n in mod.needs('', answers) if n[0] != 'unknow
 EOF
 [ "$(python3 -I "$WORK/ps-direct.py" "$HERE/proof_staging.py")" = "throwaway-repo|operator|throwaway PR" ] && pass "needs(): an owed answer handed to proof contributes its text as a step" || fail "needs(): an owed answer handed to proof contributes its text as a step"
 owe="$HERE/owe.sh"
-KEEP_KEY="HIMMEL-$((300 + 24))" OPERATOR_KEY="HIMMEL-$((300 + 25))"
+KEEP_KEY="ACME-$((300 + 24))" OPERATOR_KEY="ACME-$((300 + 25))"
 validation="$(bash "$owe" add --bucket "$WORK" --chief old-chief --kind proof --key "$KEEP_KEY" --text validate --metadata '{"actor":"chief","action":"validate-proof"}')"
 bash "$owe" add --bucket "$WORK" --chief old-chief --kind step --key "$KEEP_KEY" --text 'Fix scripts/lib/keep-next.py' --metadata "{\"actor\":\"worker\",\"action\":\"next-step\",\"source_id\":\"$validation\",\"capability\":\"code worker\",\"due\":\"2026-11-20\",\"wake\":\"worker free\"}" >/dev/null
-mk HIMMEL-326 "To Do" "code remainder beside a pending validation" "Writes: scripts/lib/x-code.py."
+mk ACME-326 "To Do" "code remainder beside a pending validation" "Writes: scripts/lib/x-code.py."
 printf '## Ticket coverage\n\nRemaining: S1 fix code (scripts/lib/x-code.py)\n' > "$PR_BODY_DIR/6107"
-printf '{"ts":"t","event":"merge","key":"HIMMEL-326","pr":"6107","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
-CODE_KEY="HIMMEL-$((300 + 26))"
+printf '{"ts":"t","event":"merge","key":"ACME-326","pr":"6107","contract":"no","result":"noop"}\n' >> "$STATE/status-events.jsonl"
+CODE_KEY="ACME-$((300 + 26))"
 bash "$owe" add --bucket "$WORK" --chief old-chief --kind proof --key "$CODE_KEY" --text validate --metadata '{"actor":"chief","action":"validate-proof"}' >/dev/null
 out_pending="$(READER_OVERRIDE="$REAL_READER" run)"
-lacks "a next step does not bypass pending chief validation" "$(printf '%s\n' "$out_pending" | grep $'^RESUME\tHIMMEL-324')" 'keep-next.py'
-lacks "a pending validation hides the original proof row: no duplicate paid proof run" "$out_pending" $'RESUME\tHIMMEL-324'
-has "the pending validation names the chief as the owner of that ticket" "$out_pending" "OWED HIMMEL-324: owed action $validation owes chief by 2026-11-20"
-has "an unrelated code scope on another ticket stays eligible beside its pending validation" "$out_pending" $'RESUME\tHIMMEL-326'
+lacks "a next step does not bypass pending chief validation" "$(printf '%s\n' "$out_pending" | grep $'^RESUME\tACME-324')" 'keep-next.py'
+lacks "a pending validation hides the original proof row: no duplicate paid proof run" "$out_pending" $'RESUME\tACME-324'
+has "the pending validation names the chief as the owner of that ticket" "$out_pending" "OWED ACME-324: owed action $validation owes chief by 2026-11-20"
+has "an unrelated code scope on another ticket stays eligible beside its pending validation" "$out_pending" $'RESUME\tACME-326'
 bash "$owe" close --bucket "$WORK" --id "$validation" --key KEEP >/dev/null
 out_keep="$(READER_OVERRIDE="$REAL_READER" run)"
-has "settled KEEP routes code to an executable worker" "$(printf '%s\n' "$out_keep" | grep $'^RESUME\tHIMMEL-324')" 'files=scripts/lib/keep-next.py'
-[ "$(printf '%s\n' "$out_keep" | grep $'^RESUME\tHIMMEL-324' | awk -F'\t' '{print $NF}')" != proof ] && pass "KEEP code is not sent to a proof worker" || fail "KEEP code misrouted to proof"
+has "settled KEEP routes code to an executable worker" "$(printf '%s\n' "$out_keep" | grep $'^RESUME\tACME-324')" 'files=scripts/lib/keep-next.py'
+[ "$(printf '%s\n' "$out_keep" | grep $'^RESUME\tACME-324' | awk -F'\t' '{print $NF}')" != proof ] && pass "KEEP code is not sent to a proof worker" || fail "KEEP code misrouted to proof"
 bash "$owe" add --bucket "$WORK" --chief successor --kind proof --key "$KEEP_KEY" --text 'requirements changed; validate again' --metadata '{"actor":"chief","action":"validate-proof"}' >/dev/null
 out_changed="$(READER_OVERRIDE="$REAL_READER" run)"
-lacks "new pending requirements do not inherit a stale KEEP code scope" "$(printf '%s\n' "$out_changed" | grep $'^RESUME\tHIMMEL-324')" 'keep-next.py'
+lacks "new pending requirements do not inherit a stale KEEP code scope" "$(printf '%s\n' "$out_changed" | grep $'^RESUME\tACME-324')" 'keep-next.py'
 operator_validation="$(bash "$owe" add --bucket "$WORK" --chief chief --kind proof --key "$OPERATOR_KEY" --text validate --metadata '{"actor":"chief","action":"validate-proof"}')"
 bash "$owe" add --bucket "$WORK" --chief chief --kind step --key "$OPERATOR_KEY" --text 'Operator stages throwaway repo credentials' --metadata "{\"actor\":\"operator\",\"action\":\"next-step\",\"source_id\":\"$operator_validation\",\"due\":\"2026-11-20\",\"wake\":\"operator stages credentials\",\"capability\":\"operator staging\"}" >/dev/null
 bash "$owe" close --bucket "$WORK" --id "$operator_validation" --key KEEP >/dev/null
 out_operator="$(READER_OVERRIDE="$REAL_READER" run)"
 has "a real operator-only KEEP remains explicitly operator-owned" "$out_operator" 'owes operator by 2026-11-20'
-lacks "a proof worker cannot consume an operator-only KEEP action" "$out_operator" $'RESUME\tHIMMEL-325'
+lacks "a proof worker cannot consume an operator-only KEEP action" "$out_operator" $'RESUME\tACME-325'
 
 test_cross_pr_mixed_plus_pure_proof_staging() {
     local id=test_cross_pr_mixed_plus_pure_proof_staging X="$WORK/mixed" o row first second cache sign proof m_save="$M"
@@ -365,11 +354,11 @@ test_cross_pr_mixed_plus_pure_proof_staging() {
     xset() {
         rm -rf "$X"; mkdir -p "$X/m/HIMMEL" "$X/body" "$X/state/workers"
         printf 'v1.0.1\tfalse\t\n' > "$X/m/HIMMEL.versions.tsv"
-        M="$X/m/HIMMEL"; mk HIMMEL-303 "In Progress" "mixed owner $1" "Edit scripts/lib/mixed.sh."; M="$m_save"
+        M="$X/m/HIMMEL"; mk ACME-303 "In Progress" "mixed owner $1" "Edit scripts/lib/mixed.sh."; M="$m_save"
         printf '## Ticket coverage\n%s\n' "$2" > "$X/body/6001"
         first=6001; second=""
         if [ -n "${3:-}" ]; then printf '## Ticket coverage\n%s\n' "$3" > "$X/body/6002"; second=6002; [ "$4" = ba ] && { first=6002; second=6001; }; fi
-        for pr in $first $second; do printf '{"ts":"t","event":"merge","key":"HIMMEL-303","pr":"%s","contract":"no","result":"noop"}\n' "$pr" >> "$X/state/status-events.jsonl"; done
+        for pr in $first $second; do printf '{"ts":"t","event":"merge","key":"ACME-303","pr":"%s","contract":"no","result":"noop"}\n' "$pr" >> "$X/state/status-events.jsonl"; done
     }
     xrun() { PR_BODY_DIR="$X/body" NEXT_DISPATCH_BODY_CACHE="$1" NEXT_DISPATCH_READER="$REAL_READER" NEXT_DISPATCH_MIRROR="$X/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
         NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$X/state/workers" --workers-from "$WORK/fleet.json" 2>/dev/null; }
@@ -380,36 +369,36 @@ $sign"; do
             xset "A+B $order" "$lines" '- run sibling proof: owed -> proof by 2026-11-25' "$order"
             for cache in off "$X/cache.json"; do
                 o="$(xrun "$cache")"
-                row="$(printf '%s\n' "$o" | grep $'^RESUME\tHIMMEL-303' || true)"
+                row="$(printf '%s\n' "$o" | grep $'^RESUME\tACME-303' || true)"
                 [ "$(printf '%s' "$row" | awk -F'\t' '{print $NF}')" = proof-staging=guest-credential ] && pass "$id $order cache=${cache##*/} proof row ends in proof-staging=guest-credential" \
                     || fail "$id $order cache=${cache##*/} proof row '$row' (out: $o)"
             done
             : > "$GH_ARGS"; o="$(xrun "$X/cache.json")"
-            row="$(printf '%s\n' "$o" | grep $'^RESUME\tHIMMEL-303' || true)"
+            row="$(printf '%s\n' "$o" | grep $'^RESUME\tACME-303' || true)"
             [ "$(printf '%s' "$row" | awk -F'\t' '{print $NF}')" = proof-staging=guest-credential ] && pass "$id $order complete-cache hit keeps the staging need" || fail "$id $order cache hit row '$row'"
             if grep -q 'pr view 600' "$GH_ARGS"; then fail "$id $order the complete-cache hit read a body again"; else pass "$id $order the complete-cache hit reads no body"; fi
         done
         xset "A alone" "$lines"
         o="$(xrun off)"
-        printf '%s\n' "$o" | grep -qx 'OWED HIMMEL-303: merged PR #6001 owes chief by 2026-11-20 proof-staging=guest-credential' \
+        printf '%s\n' "$o" | grep -qx 'OWED ACME-303: merged PR #6001 owes chief by 2026-11-20 proof-staging=guest-credential' \
             && pass "$id A alone prints the exact chief OWED line" || fail "$id A alone chief OWED line (out: $o)"
-        lacks "$id A alone lists no proof row" "$o" $'RESUME\tHIMMEL-303'
+        lacks "$id A alone lists no proof row" "$o" $'RESUME\tACME-303'
     done
     for lines in '- rotate the token: owed -> operator by 2026-11-20
 '"$proof" "$proof"'
 - rotate the token: owed -> operator by 2026-11-20'; do
         xset "operator" "$lines"; o="$(xrun off)"
-        printf '%s\n' "$o" | grep -qx 'OWED HIMMEL-303: merged PR #6001 owes operator by 2026-11-20' \
+        printf '%s\n' "$o" | grep -qx 'OWED ACME-303: merged PR #6001 owes operator by 2026-11-20' \
             && pass "$id the operator variant prints the exact OWED line with no suffix" || fail "$id operator OWED line (out: $o)"
-        lacks "$id the operator variant lists no proof row" "$o" $'RESUME\tHIMMEL-303'
+        lacks "$id the operator variant lists no proof row" "$o" $'RESUME\tACME-303'
     done
     xset "pure credential" "$proof"; o="$(xrun off)"
-    [ "$(printf '%s\n' "$o" | grep $'^RESUME\tHIMMEL-303' | awk -F'\t' '{print $NF}')" = proof-staging=guest-credential ] && pass "$id a pure-proof credential still holds" || fail "$id pure credential (out: $o)"
+    [ "$(printf '%s\n' "$o" | grep $'^RESUME\tACME-303' | awk -F'\t' '{print $NF}')" = proof-staging=guest-credential ] && pass "$id a pure-proof credential still holds" || fail "$id pure credential (out: $o)"
     xset "plain proof" '- run sibling proof: owed -> proof by 2026-11-25'; o="$(xrun off)"
-    [ "$(printf '%s\n' "$o" | grep $'^RESUME\tHIMMEL-303' | awk -F'\t' '{print $NF}')" = proof ] && pass "$id plain proof stays plain proof" || fail "$id plain proof (out: $o)"
+    [ "$(printf '%s\n' "$o" | grep $'^RESUME\tACME-303' | awk -F'\t' '{print $NF}')" = proof ] && pass "$id plain proof stays plain proof" || fail "$id plain proof (out: $o)"
     xset "chief discharged" "- sign the spec: done
 $proof" '- run sibling proof: owed -> proof by 2026-11-25' ab; o="$(xrun off)"
-    [ "$(printf '%s\n' "$o" | grep $'^RESUME\tHIMMEL-303' | awk -F'\t' '{print $NF}')" = proof-staging=guest-credential ] && pass "$id after the chief step is done the proof row still holds" || fail "$id after discharge (out: $o)"
+    [ "$(printf '%s\n' "$o" | grep $'^RESUME\tACME-303' | awk -F'\t' '{print $NF}')" = proof-staging=guest-credential ] && pass "$id after the chief step is done the proof row still holds" || fail "$id after discharge (out: $o)"
 }
 test_cross_pr_mixed_plus_pure_proof_staging
 

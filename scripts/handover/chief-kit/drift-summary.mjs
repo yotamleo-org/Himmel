@@ -71,13 +71,10 @@ function readText(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
-// a side input that cannot be read reads as absent: the mode falls to its default, a pairing or a
-// checker status goes unknown, and the rows stay real
 function softText(file) {
   try { return readText(file); } catch { return null; }
 }
 
-// himmel.conf.local, then himmel.conf: the first layer that sets the key non-empty wins
 function readMode() {
   const dir = process.env.HIMMEL_CONFIG_DIR || path.join(os.homedir(), '.himmel');
   for (const file of [path.join(dir, 'himmel.conf.local'), path.join(dir, 'himmel.conf')]) {
@@ -103,7 +100,6 @@ function readKnown() {
   return rows;
 }
 
-// the checker ticket's status category from the mirror; 'unknown' when it cannot be read
 const statusCache = new Map();
 function checkerStatus(key) {
   if (!statusCache.has(key)) {

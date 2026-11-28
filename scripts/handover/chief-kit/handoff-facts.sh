@@ -39,7 +39,6 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 . "$HERE/../../lib/worker-tail-status.sh"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
 # shellcheck source=../../lib/legacy-names.sh
 . "$HERE/../../lib/legacy-names.sh"
 if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
@@ -57,7 +56,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-live_line() { # <field name> — one `name: value` line of the doc's ## Live state
+live_line() {
     awk -v f="$1" '
         $0 == "## Live state" { s = 1; next }
         s && /^## / { exit }
@@ -122,7 +121,6 @@ LOCKONLY	$ldoc"
             if [ "$label" = LOCKONLY ]; then label="$(worker_label "$ldoc")"; tag=" [lock only, on no manifest row]"; fi
             marker="$(worker_tail_status "$ldoc")"
             last="$(sed -nE '/^- /p' "$ldoc" 2>/dev/null | tail -n 1 | sed 's/`[^`]*`/`…`/g' | cut -c1-200)"
-            # a READY or BLOCKED a later LIVE / SUCCESSION bullet buries stays in the list
             act="$(worker_actionable_bullet "$ldoc" | sed 's/`[^`]*`/`…`/g' | cut -c1-200)"
             note=""
             if [ -n "$act" ] && [ "$act" != "$last" ]; then

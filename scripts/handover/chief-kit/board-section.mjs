@@ -30,15 +30,13 @@ class SectionError extends Error {
 }
 const invalid = (m) => new SectionError('INVALID', m);
 
-// <real doc dir>/<doc stem>.sections.json. realpath, so a symlinked --doc lands beside the real doc.
 function sectionsPathOf(doc) {
     const real = realpathSync(doc);
     return join(dirname(real), `${basename(real, '.md')}.sections.json`);
 }
 
-const cache = new Map(); // path -> { key: "mtimeMs:size", result }
+const cache = new Map();
 
-// readSections(doc) → { sections, error? }. Cached on mtime and size; only the size and parse bounds apply here.
 export async function readSections(doc) {
     let p;
     try { p = sectionsPathOf(doc); } catch { return { sections: [] }; }
@@ -78,7 +76,6 @@ async function loadForWrite(p) {
     }
 }
 
-// applySection(doc, op) → { rev, redacted }. op: { kind: 'set', id, title, body, tone?, order?, expectRev? } | { kind: 'rm', id, expectRev? }.
 export async function applySection(doc, op) {
     if (!op || !ID_RE.test(String(op.id ?? ''))) throw invalid('id must match ^[a-z0-9][a-z0-9-]{0,40}$');
     if (op.kind !== 'set' && op.kind !== 'rm') throw invalid('kind must be set or rm');

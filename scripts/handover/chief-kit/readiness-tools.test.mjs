@@ -21,11 +21,8 @@ import { inspect } from 'node:util';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const load = () => import(pathToFileURL(join(HERE, 'readiness-tools.mjs')).href);
-// the project root a session hook runs under (Claude Code exports it as CLAUDE_PROJECT_DIR; the adapter derives the same value)
 const PROJECT_ROOT = join(HERE, '..', '..', '..');
 
-// The real built primary CLI (dist/ is untracked, so a worktree has none of its own). Absent => the
-// tests fail loudly: there is no stand-in CLI, because a stand-in would not test the real port.
 const primaryCheckout = () => {
   const env = { ...process.env };
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']) delete env[k];
@@ -37,7 +34,7 @@ let PRIMARY_CLI;
 
 const TOKEN = 'fake-c0s-token-7f3a91c2d4e85b60';
 const EMAIL = 'c0s-fake-user@example.invalid';
-const PROJECT = 'HIMMEL';
+const PROJECT = 'ACME';
 const LABEL = 'needs-readiness';
 const forms = (s) => [
   s, Buffer.from(s).toString('base64'), Buffer.from(s).toString('base64url'),
@@ -74,7 +71,7 @@ class JiraFixture {
   }
 
   #issue() {
-    return { key: 'HIMMEL-1', fields: { summary: this.summary ?? 'a fixture ticket', status: { name: 'Open' }, issuetype: { name: 'Task' }, labels: [...this.labels], fixVersions: [], description: null, ...this.extraFields } };
+    return { key: 'ACME-1', fields: { summary: this.summary ?? 'a fixture ticket', status: { name: 'Open' }, issuetype: { name: 'Task' }, labels: [...this.labels], fixVersions: [], description: null, ...this.extraFields } };
   }
 
   #handle(req, res) {
@@ -87,10 +84,9 @@ class JiraFixture {
       if (!authOk) return json(401, { errorMessages: ['unauthorized'] });
       if (this.mode === 'reflect') {
         this.reflected = true;
-        // A hostile or buggy service that echoes the request's credentials back in its error body.
         return json(500, { errorMessages: [`echo ${req.headers.authorization} user=${EMAIL} token=${TOKEN} tokenb64=${Buffer.from(TOKEN).toString('base64')} tokenurl=${encodeURIComponent(TOKEN)}`] });
       }
-      if (!req.url.startsWith('/rest/api/3/issue/HIMMEL-1')) return json(404, { errorMessages: ['not found'] });
+      if (!req.url.startsWith('/rest/api/3/issue/ACME-1')) return json(404, { errorMessages: ['not found'] });
       if (req.method === 'PUT') {
         const apply = () => {
           for (const u of JSON.parse(body).update?.labels ?? []) {
@@ -100,7 +96,7 @@ class JiraFixture {
         };
         if (this.mode === 'put-500-no-apply') return json(500, { errorMessages: ['refused'] });
         apply();
-        if (this.mode === 'hold-put') { this.held.add(res); return undefined; } // applied, answer never sent
+        if (this.mode === 'hold-put') { this.held.add(res); return undefined; }
         if (this.mode === 'put-500-after-apply') return json(500, { errorMessages: ['late failure'] });
         res.writeHead(204); return res.end();
       }
@@ -125,10 +121,6 @@ function writeCred(path, obj, mode = 0o600) {
 const goodCreds = (baseUrl) => ({ base_url: baseUrl, project: PROJECT, email: EMAIL, api_token: TOKEN });
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
 
-// Byte-copy the actual compiled CLI and its relative module closure into an owned repo, so its
-// ordinary (non-test) startup can read only fixture config. Package links contain code, not config.
-// LAZY: only the groups that drive the real primary CLI call ensureCliCopy(), so a name-filtered run of any other
-// group (the C0 envelope rows) neither copies the 67-module closure nor needs the untracked primary build.
 let realRepo;
 let cliRepo;
 const copied = new Set();
@@ -148,7 +140,6 @@ function copyModule(source) {
 }
 function ensureCliCopy() {
   if (PRIMARY_CLI) return;
-  // the one named prerequisite of the credential and port groups: the real built primary Jira CLI, which a clean checkout does not have
   if (!existsSync(ORIGINAL_CLI)) {
     throw new Error(`PREREQUISITE-ABSENT: the built primary Jira CLI is required at ${ORIGINAL_CLI} (owner: the primary checkout's scripts/jira build, npm ci && npm run build; READINESS_PRIMARY_CLI names another build). This suite has no stand-in CLI and no skip.`);
   }
@@ -176,7 +167,6 @@ describe('C0 credentials and port', () => {
 
   const baseEnv = (root) => ({
     PATH: process.env.PATH, HOME: root, TMPDIR: root, NODE_ENV: 'test', HIMMEL_CONFIG_DIR: '/not-a-real-config',
-    // Ambient decoys: the port must take its destination and credentials from the private file only.
     JIRA_BASE_URL: 'http://127.0.0.1:9', JIRA_API_TOKEN: 'ambient-decoy-token', JIRA_EMAIL: 'decoy@example.invalid', JIRA_PROJECT_KEY: 'DECOY',
     JIRA_ALLOW_HOST: new URL(fx.baseUrl).host,
   });
@@ -315,15 +305,15 @@ describe('C0 credentials and port', () => {
   describe('child process construction', () => {
     test('argv is fixed finite verbs, carries no credential and no model-chosen option', async () => {
       const { jiraArgv } = await load();
-      assert.deepEqual(jiraArgv.get('HIMMEL-1'), ['get', 'HIMMEL-1', '--json']);
-      assert.deepEqual(jiraArgv.label('HIMMEL-1', true), ['edit', 'HIMMEL-1', '--add-labels', LABEL]);
-      assert.deepEqual(jiraArgv.label('HIMMEL-1', false), ['edit', 'HIMMEL-1', '--remove-labels', LABEL]);
-      for (const argv of [jiraArgv.get('HIMMEL-1'), jiraArgv.label('HIMMEL-1', true)]) assert.deepEqual(leaks(argv), []);
+      assert.deepEqual(jiraArgv.get('ACME-1'), ['get', 'ACME-1', '--json']);
+      assert.deepEqual(jiraArgv.label('ACME-1', true), ['edit', 'ACME-1', '--add-labels', LABEL]);
+      assert.deepEqual(jiraArgv.label('ACME-1', false), ['edit', 'ACME-1', '--remove-labels', LABEL]);
+      for (const argv of [jiraArgv.get('ACME-1'), jiraArgv.label('ACME-1', true)]) assert.deepEqual(leaks(argv), []);
     });
 
     test('a key that is not a bare ticket key never becomes argv', async () => {
       const { jiraArgv } = await load();
-      for (const bad of ['', '-h', '--json', 'himmel-1', 'HIMMEL-1 --json', 'HIMMEL-1;id', '../../x', 'http://x/y', 'HIMMEL-', 'HIMMEL-1\n', null, 7, {}]) {
+      for (const bad of ['', '-h', '--json', 'himmel-1', 'ACME-1 --json', 'ACME-1;id', '../../x', 'http://x/y', 'HIMMEL-', 'ACME-1\n', null, 7, {}]) {
         assert.throws(() => jiraArgv.get(bad), (e) => e.code === 'bad-key', `key ${JSON.stringify(bad)}`);
       }
     });
@@ -362,7 +352,6 @@ describe('C0 credentials and port', () => {
       const { createJiraPort } = await load();
       const s = scratch();
       writeCred(s.cred, goodCreds(fx.baseUrl));
-      // `relative(cwd, PRIMARY_CLI)` names the REAL built CLI, so only the absolute-path rule can refuse it.
       for (const bad of [relative(process.cwd(), PRIMARY_CLI), join(s.root, 'no-such-cli.js'), s.attempt, s.cred, '', undefined]) {
         await assert.rejects(createJiraPort({ credentials_path: s.cred, primary_cli: bad }, { env: baseEnv(s.root), cwd: s.attempt }), (e) => e.code === 'bad-cli', `cli ${String(bad)}`);
       }
@@ -381,9 +370,9 @@ describe('C0 credentials and port', () => {
     test('readIssue returns the typed issue; the destination and credentials came from the private file, not ambient env', async () => {
       reset();
       const { port } = await mkPort();
-      const r = await port.readIssue('HIMMEL-1', soon());
+      const r = await port.readIssue('ACME-1', soon());
       assert.equal(r.outcome, 'ok');
-      assert.equal(r.issue.key, 'HIMMEL-1');
+      assert.equal(r.issue.key, 'ACME-1');
       assert.equal(r.issue.summary, 'a fixture ticket');
       assert.deepEqual(r.issue.labels, ['a']);
       assert.match(r.issue.issue_sha256, /^[0-9a-f]{64}$/);
@@ -405,7 +394,7 @@ describe('C0 credentials and port', () => {
       for (const [name, fields] of Object.entries(bad)) {
         reset();
         fx.extraFields = fields;
-        for (const [verb, call] of [['readIssue', () => port.readIssue('HIMMEL-1', soon())], ['readback', () => port.readback('HIMMEL-1', soon())]]) {
+        for (const [verb, call] of [['readIssue', () => port.readIssue('ACME-1', soon())], ['readback', () => port.readback('ACME-1', soon())]]) {
           const r = await call();
           assert.equal(r.outcome, 'error', `${verb}: ${name}`);
           assert.equal(r.code, 'unreadable', `${verb}: ${name}`);
@@ -413,29 +402,29 @@ describe('C0 credentials and port', () => {
       }
       reset();
       fx.extraFields = { fixVersions: [{ name: 'v1.1.3' }], description: 'text' };
-      const ok = await port.readIssue('HIMMEL-1', soon());
+      const ok = await port.readIssue('ACME-1', soon());
       assert.equal(ok.outcome, 'ok', 'control: a well-formed ticket with a fix version and a description reads');
       assert.deepEqual(ok.issue.fixVersions, ['v1.1.3']);
       reset();
-      const empty = await port.readIssue('HIMMEL-1', soon());
+      const empty = await port.readIssue('ACME-1', soon());
       assert.equal(empty.outcome, 'ok', 'control: no fix versions (an empty list) and a null description read');
     });
 
     test('addReadinessLabel adds, is idempotent and removes; readback agrees with the service', async () => {
       reset();
       const { port } = await mkPort();
-      const add = await port.addReadinessLabel('HIMMEL-1', true, soon());
+      const add = await port.addReadinessLabel('ACME-1', true, soon());
       assert.equal(add.outcome, 'ok');
       assert.deepEqual(fx.labels, ['a', LABEL]);
-      const rb = await port.readback('HIMMEL-1', soon());
+      const rb = await port.readback('ACME-1', soon());
       assert.equal(rb.outcome, 'ok');
       assert.equal(rb.kind, 'readback');
       assert.deepEqual(rb.issue.labels, ['a', LABEL]);
-      assert.equal((await port.addReadinessLabel('HIMMEL-1', true, soon())).outcome, 'ok');
+      assert.equal((await port.addReadinessLabel('ACME-1', true, soon())).outcome, 'ok');
       assert.deepEqual(fx.labels, ['a', LABEL], 'adding twice never duplicates');
-      assert.equal((await port.addReadinessLabel('HIMMEL-1', false, soon())).outcome, 'ok');
+      assert.equal((await port.addReadinessLabel('ACME-1', false, soon())).outcome, 'ok');
       assert.deepEqual(fx.labels, ['a']);
-      assert.deepEqual((await port.readback('HIMMEL-1', soon())).issue.labels, ['a']);
+      assert.deepEqual((await port.readback('ACME-1', soon())).issue.labels, ['a']);
       assert.ok(fx.requests.every((q) => q.authOk));
     });
 
@@ -443,20 +432,18 @@ describe('C0 credentials and port', () => {
       reset();
       const { port, root, attempt } = await mkPort();
       fx.mode = 'reflect';
-      // Control: the real CLI, run directly with the same environment, DOES print the reflected credential.
       const { buildChildEnv } = await load();
-      // (async: the loopback service lives in this process, so a synchronous child would starve it)
       const raw = await new Promise((done) => {
-        execFile(process.execPath, [PRIMARY_CLI, 'get', 'HIMMEL-1', '--json'], { env: buildChildEnv(goodCreds(fx.baseUrl), baseEnv(root)), cwd: attempt, encoding: 'utf8', timeout: 20000 },
+        execFile(process.execPath, [PRIMARY_CLI, 'get', 'ACME-1', '--json'], { env: buildChildEnv(goodCreds(fx.baseUrl), baseEnv(root)), cwd: attempt, encoding: 'utf8', timeout: 20000 },
           (err, so, se) => done(`${se}${so}`));
       });
       assert.ok(fx.reflected, 'the fixture reflected the credentials');
       assert.ok(leaks(raw).length > 0, 'control: unredacted CLI output carries the credential, so the redaction below is doing real work');
       reset(); fx.mode = 'reflect';
       for (const [expected, call] of [
-        ['error', () => port.readIssue('HIMMEL-1', soon())],
-        ['error', () => port.readback('HIMMEL-1', soon())],
-        ['ambiguous', () => port.addReadinessLabel('HIMMEL-1', true, soon())],
+        ['error', () => port.readIssue('ACME-1', soon())],
+        ['error', () => port.readback('ACME-1', soon())],
+        ['ambiguous', () => port.addReadinessLabel('ACME-1', true, soon())],
       ]) {
         const r = await call();
         assert.equal(r.outcome, expected);
@@ -469,15 +456,15 @@ describe('C0 credentials and port', () => {
       reset();
       const { port } = await mkPort();
       fx.mode = 'put-500-no-apply';
-      const failed = await port.addReadinessLabel('HIMMEL-1', true, soon());
+      const failed = await port.addReadinessLabel('ACME-1', true, soon());
       assert.equal(failed.outcome, 'ambiguous');
       assert.deepEqual(fx.labels, ['a']);
       reset(); fx.mode = 'hold-put';
-      const lost = await port.addReadinessLabel('HIMMEL-1', true, Date.now() + 2500);
+      const lost = await port.addReadinessLabel('ACME-1', true, Date.now() + 2500);
       assert.equal(lost.outcome, 'ambiguous');
       assert.deepEqual(fx.labels, ['a', LABEL], 'the write really did land');
       fx.mode = 'ok';
-      const rb = await port.readback('HIMMEL-1', soon());
+      const rb = await port.readback('ACME-1', soon());
       assert.deepEqual(rb.issue.labels, ['a', LABEL], 'readback is how an ambiguous write is resolved');
     });
 
@@ -486,7 +473,7 @@ describe('C0 credentials and port', () => {
       const s = scratch();
       const { port } = await mkPort({ env: { ...baseEnv(s.root), JIRA_REQUEST_TIMEOUT_MS: '700' } });
       fx.mode = 'hold-put';
-      const result = await port.addReadinessLabel('HIMMEL-1', true, soon());
+      const result = await port.addReadinessLabel('ACME-1', true, soon());
       assert.deepEqual(fx.labels, ['a', LABEL]);
       assert.equal(result.outcome, 'ambiguous');
       assert.match(result.message, /may have been applied/);
@@ -501,9 +488,9 @@ describe('C0 credentials and port', () => {
       fx.summary = `prefix ${token} suffix`;
       const { createJiraPort } = await load();
       const port = await createJiraPort({ credentials_path: s.cred, primary_cli: PRIMARY_CLI }, { env: baseEnv(s.root), cwd: cliRepo });
-      const result = await port.readIssue('HIMMEL-1', soon());
+      const result = await port.readIssue('ACME-1', soon());
       assert.equal(result.outcome, 'ok');
-      assert.equal(result.issue.key, 'HIMMEL-1');
+      assert.equal(result.issue.key, 'ACME-1');
       assert.equal(result.issue.summary, 'prefix [redacted] suffix');
     });
 
@@ -515,7 +502,7 @@ describe('C0 credentials and port', () => {
       fx.expectedAuth = `Basic ${Buffer.from(`${EMAIL}:${token}`).toString('base64')}`;
       const { createJiraPort } = await load();
       const port = await createJiraPort({ credentials_path: s.cred, primary_cli: PRIMARY_CLI }, { env: baseEnv(s.root), cwd: cliRepo });
-      const result = await port.readIssue('HIMMEL-1', soon());
+      const result = await port.readIssue('ACME-1', soon());
       assert.equal(result.outcome, 'error');
       assert.equal(result.code, 'unreadable');
       assert.equal(result.message.includes(token), false);
@@ -535,7 +522,7 @@ describe('C0 credentials and port', () => {
         fx.extraFields = fields;
         const { createJiraPort } = await load();
         const port = await createJiraPort({ credentials_path: s.cred, primary_cli: PRIMARY_CLI }, { env: baseEnv(s.root), cwd: cliRepo });
-        const result = await port.readback('HIMMEL-1', soon());
+        const result = await port.readback('ACME-1', soon());
         assert.equal(result.outcome, 'error', token);
         assert.equal(result.code, 'unreadable', token);
       }
@@ -544,7 +531,7 @@ describe('C0 credentials and port', () => {
     test('an expired deadline makes no request', async () => {
       reset();
       const { port } = await mkPort();
-      for (const call of [() => port.readIssue('HIMMEL-1', Date.now() - 1), () => port.addReadinessLabel('HIMMEL-1', true, Date.now() - 1), () => port.readback('HIMMEL-1', 0)]) {
+      for (const call of [() => port.readIssue('ACME-1', Date.now() - 1), () => port.addReadinessLabel('ACME-1', true, Date.now() - 1), () => port.readback('ACME-1', 0)]) {
         const r = await call();
         assert.equal(r.outcome, 'error');
         assert.equal(r.code, 'deadline');
@@ -555,7 +542,7 @@ describe('C0 credentials and port', () => {
     test('a model-shaped key (url, option, shell text) is refused with zero requests', async () => {
       reset();
       const { port } = await mkPort();
-      for (const bad of ['http://127.0.0.1:9/x', '--json', 'HIMMEL-1; id', '../../etc/passwd', '', null]) {
+      for (const bad of ['http://127.0.0.1:9/x', '--json', 'ACME-1; id', '../../etc/passwd', '', null]) {
         for (const r of [await port.readIssue(bad, soon()), await port.readback(bad, soon()), await port.addReadinessLabel(bad, true, soon())]) {
           assert.equal(r.outcome, 'error');
           assert.equal(r.code, 'bad-key');
@@ -568,7 +555,7 @@ describe('C0 credentials and port', () => {
       reset();
       const { port } = await mkPort();
       for (const [name, args] of [
-        ['findMarker', ['HIMMEL-1', 'm', soon()]], ['postComment', ['HIMMEL-1', 'm', 'text', soon()]], ['addBlocks', ['HIMMEL-1', 'HIMMEL-2', soon()]],
+        ['findMarker', ['ACME-1', 'm', soon()]], ['postComment', ['ACME-1', 'm', 'text', soon()]], ['addBlocks', ['ACME-1', 'ACME-2', soon()]],
         ['findFollowup', ['id', soon()]], ['createBacklog', [{}, 'id', soon()]],
       ]) {
         const r = await port[name](...args);
@@ -619,14 +606,11 @@ describe('C0 credentials and port', () => {
       writeCred(s.cred, goodCreds(fx.baseUrl));
       const port = await selectPort({ port: { kind: 'jira', credentials_path: s.cred, primary_cli: PRIMARY_CLI } }, { env: baseEnv(s.root), cwd: s.attempt });
       assert.equal(port.kind, 'jira');
-      assert.equal((await port.readIssue('HIMMEL-1', soon())).outcome, 'ok');
+      assert.equal((await port.readIssue('ACME-1', soon())).outcome, 'ok');
     });
   });
 });
 
-// C0s cycle 2: the launcher's host-only credential initialization. A FAKE primary checkout (a client.js that
-// answers like the real client's baseUrl / projectKey / authHeader) stands in for the configuration and secrets
-// flow, so no real config, keyring or secret is read; the sentinel is hunted for in every channel but the private file.
 describe('C0s2 credentials init', () => {
   const SENTINEL = 'fake-c0s2-init-token-5d1b7c9e';
   const fakePrimary = (client) => {
@@ -655,7 +639,6 @@ export function authHeader() { return 'Basic ' + Buffer.from('fixture@example.in
     assert.equal(r.stderr, '');
     assert.equal(statSync(f.out).mode & 0o777, 0o600);
     assert.deepEqual(JSON.parse(readFileSync(f.out, 'utf8')), { api_token: SENTINEL, base_url: 'http://127.0.0.1:9', email: 'fixture@example.invalid', project: 'FIXT' });
-    // and the very reader the adapter uses accepts it
     const { readCredentials } = await load();
     assert.equal((await readCredentials(f.out)).api_token, SENTINEL);
   });
@@ -698,10 +681,6 @@ export function authHeader() { return 'Basic ' + Buffer.from('fixture@example.in
   });
 });
 
-// C0s cycle 2: the adapter's ownership gate. Every act, finish included, is verified afresh against the REAL
-// readiness-session.sh and the REAL queue-lock.sh in a scratch handover root, runtime directory and HOME; the
-// attempt below is exactly what the launcher leaves (a private startup config plus the on-behalf lease's transport).
-// A recording stub stands in for the session script only where the child's argv and environment are the subject.
 describe('C0s2 adopted ownership', () => {
   const QL = join(HERE, '..', 'queue-lock.sh');
   const SESSION = join(HERE, '..', '..', 'hooks', 'readiness-session.sh');
@@ -744,8 +723,6 @@ describe('C0s2 adopted ownership', () => {
         chmodSync(join(dir, 'lease-token'), 0o600);
         return { doc, sid, dir, startupPath, token };
       },
-      // the SessionStart payload carries the session's own transcript (created here unless withTranscript is false)
-      // projectDir is the CLAUDE_PROJECT_DIR the hook runs under: this checkout's root by default, null = not exported
       start: (a, { withTranscript = true, tool = SESSION, projectDir = PROJECT_ROOT, cwd } = {}) => {
         const transcript = join(home, 'projects', 'p', `${a.sid}.jsonl`);
         if (withTranscript) { mkdirSync(join(home, 'projects', 'p'), { recursive: true }); writeFileSync(transcript, ''); }
@@ -810,7 +787,7 @@ describe('C0s2 adopted ownership', () => {
     const startup = loadStartup(a.startupPath);
     const spy = spyPort();
     assert.deepEqual(await checkAdopted(startup, { env: w.env }), { ok: false, code: 'not-adopted', reason: 'this session has not adopted the readiness lease, or no longer holds it' });
-    const label = await guardedLabel(startup, spy.port, 'HIMMEL-1', true, SOON(), { env: w.env });
+    const label = await guardedLabel(startup, spy.port, 'ACME-1', true, SOON(), { env: w.env });
     assert.equal(label.code, 'not-adopted');
     assert.equal(spy.calls.length, 0, 'the port must not be touched before adoption');
     const fin = await finishAttempt(startup, { env: w.env });
@@ -828,13 +805,12 @@ describe('C0s2 adopted ownership', () => {
     const startup = loadStartup(a.startupPath);
     assert.deepEqual(await checkAdopted(startup, { env: w.env }), { ok: true });
     const spy = spyPort();
-    const first = await guardedLabel(startup, spy.port, 'HIMMEL-1', true, SOON(), { env: w.env });
-    assert.deepEqual(first, { ok: true, type: 'label', key: 'HIMMEL-1', outcome: 'updated', evidence_id: null });
+    const first = await guardedLabel(startup, spy.port, 'ACME-1', true, SOON(), { env: w.env });
+    assert.deepEqual(first, { ok: true, type: 'label', key: 'ACME-1', outcome: 'updated', evidence_id: null });
     assert.equal(spy.calls.length, 1);
-    assert.deepEqual(spy.calls[0].slice(0, 2), ['HIMMEL-1', true]);
-    // the next act is checked again: the lease is lost between the two, so the second one never reaches the port
+    assert.deepEqual(spy.calls[0].slice(0, 2), ['ACME-1', true]);
     w.drop(a.doc, a.token); w.hold(a.doc, 'successor-token-own1');
-    const second = await guardedLabel(startup, spy.port, 'HIMMEL-1', false, SOON(), { env: w.env });
+    const second = await guardedLabel(startup, spy.port, 'ACME-1', false, SOON(), { env: w.env });
     assert.equal(second.code, 'not-adopted');
     assert.equal(spy.calls.length, 1, 'a lost lease must stop the very next act before its effect');
     noToken([first, second], a.token);
@@ -845,7 +821,7 @@ describe('C0s2 adopted ownership', () => {
     const w = world();
     const a = w.attempt();
     w.start(a);
-    const r = await guardedLabel(loadStartup(a.startupPath), { addReadinessLabel: async () => ({ outcome: 'ambiguous', code: 'timeout' }) }, 'HIMMEL-1', true, SOON(), { env: w.env });
+    const r = await guardedLabel(loadStartup(a.startupPath), { addReadinessLabel: async () => ({ outcome: 'ambiguous', code: 'timeout' }) }, 'ACME-1', true, SOON(), { env: w.env });
     assert.equal(r.code, 'conflict');
   });
 
@@ -882,7 +858,7 @@ describe('C0s2 adopted ownership', () => {
     const other = { ...a, sid: randomUUID() };
     assert.equal(w.start(other).status, 0);
     const spy = spyPort();
-    assert.equal((await guardedLabel(loadStartup(a.startupPath), spy.port, 'HIMMEL-1', true, SOON(), { env: w.env })).code, 'not-adopted');
+    assert.equal((await guardedLabel(loadStartup(a.startupPath), spy.port, 'ACME-1', true, SOON(), { env: w.env })).code, 'not-adopted');
     assert.equal(spy.calls.length, 0);
     assert.equal(w.owner(a.doc), a.token);
   });
@@ -893,7 +869,7 @@ describe('C0s2 adopted ownership', () => {
     const a = w.attempt();
     assert.equal(w.start(a, { withTranscript: false }).status, 0);
     const spy = spyPort();
-    assert.equal((await guardedLabel(loadStartup(a.startupPath), spy.port, 'HIMMEL-1', true, SOON(), { env: w.env })).code, 'not-adopted');
+    assert.equal((await guardedLabel(loadStartup(a.startupPath), spy.port, 'ACME-1', true, SOON(), { env: w.env })).code, 'not-adopted');
     assert.equal(spy.calls.length, 0);
     assert.equal(w.owner(a.doc), a.token);
   });
@@ -972,7 +948,7 @@ describe('C0s2 adopted ownership', () => {
       const startup = loadStartup(a.startupPath);
       const spy = spyPort();
       assert.deepEqual(await checkAdopted(startup, { env: w.env, sessionTool: tool }), { ok: true }, label);
-      assert.equal((await guardedLabel(startup, spy.port, 'HIMMEL-1', true, SOON(), { env: w.env, sessionTool: tool })).ok, true, label);
+      assert.equal((await guardedLabel(startup, spy.port, 'ACME-1', true, SOON(), { env: w.env, sessionTool: tool })).ok, true, label);
       assert.equal(spy.calls.length, 1, `${label}: the act reached the port once`);
       assert.deepEqual(await finishAttempt(startup, { env: w.env, sessionTool: tool }), { ok: true, type: 'finish', key: null, outcome: 'finished', evidence_id: null }, label);
       assert.equal(w.status(a.doc), 'free', `${label}: finish released exactly the adopted lease`);
@@ -993,21 +969,6 @@ describe('C0s2 adopted ownership', () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------
-// C0 envelope (C0s cycle 5): the minimal MCP STDIO envelope, driven through the ACTUAL generated configuration.
-//
-// Every world below runs the REAL headed-arm-worker.sh --profile readiness in its contained fixture mode (a recording
-// exec target stands in for konsole and claude: no native binary, provider, network, real queue or credential). The
-// launcher mints the session id and writes the private startup config, the strict MCP config and the on-behalf lease; the
-// real SessionStart hook adopts it. Every protocol row then spawns the adapter with exactly the command and argv that the
-// GENERATED strict MCP config names. Nothing here hand-assembles that config. A setup failure throws SETUP-UNAVAILABLE and
-// is never a causal RED: only a server that does not answer is.
-// Every launch passes a Claude Code marker beside seams, which the seam guard refuses on a primary checkout with no claude ancestor
-// (a CI checkout is one). The launcher runs from TREE, a copy of the scripts tree that is not one: its launcher, adapter and seam
-// guard are COPIES of the real files (the same bytes), every other entry is a symlink, and scripts/lib is a real directory of
-// symlinks, because the guard resolves its root from its own lib directory. The adapter derives the project root its session hook
-// binds the queue library to from where it lives, and the launcher writes its own queue-lock path into the startup config, so both
-// are the tree's: TREE is the project root the adoption rows give the hook.
 const TREE = realpathSync(mkdtempSync(join(tmpdir(), 'c0env-tree-')));
 roots.push(TREE);
 {
@@ -1025,7 +986,6 @@ roots.push(TREE);
   for (const file of ['scripts/handover/chief-kit/headed-arm-worker.sh', 'scripts/handover/chief-kit/readiness-tools.mjs', 'scripts/lib/chokepoint-seam-guard.sh']) copyFileSync(real(file), join(TREE, file));
 }
 const LAUNCHER = join(TREE, 'scripts', 'handover', 'chief-kit', 'headed-arm-worker.sh');
-// the adapter copy beside that launcher, for the rows that run an adoption check in this process
 const loadLaunched = () => import(pathToFileURL(join(TREE, 'scripts', 'handover', 'chief-kit', 'readiness-tools.mjs')).href);
 const SESSION_HOOK = join(HERE, '..', '..', 'hooks', 'readiness-session.sh');
 const QL_SH = join(HERE, '..', 'queue-lock.sh');
@@ -1033,7 +993,7 @@ const PROFILES_MJS = join(HERE, '..', '..', 'lanes', 'plugin-profiles.mjs');
 const ADAPTERS_JSON = join(HERE, '..', '..', 'guardrails', 'himmel-adapters.json');
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const ENV_NAME = 'PROJ-9999-c0env';
-const ENV_KEY = 'HIMMEL-1';
+const ENV_KEY = 'ACME-1';
 
 function gitIn(cwd, args) {
   return execFileSync('git', ['-C', cwd, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
@@ -1044,8 +1004,6 @@ function gitIn(cwd, args) {
 const PINNED_TEXT = 'pinned blob content, version 1\nline two\n';
 const ISSUE_TEXT = `${JSON.stringify({ key: ENV_KEY, summary: 'a copied fixture ticket', status: 'Open', labels: [] })}\n`;
 
-// generatedWorld: one real launch (copy port by default). { catalog: false } omits the host catalog seam;
-// { port: 'jira' } selects the jira port against a fake primary client with fake credentials.
 function generatedWorld({ catalog = true, port = 'copy', extraEnv = {}, allowRefusal = false } = {}) {
   const rs = realpathSync(mkdtempSync(join(tmpdir(), 'c0env-')));
   roots.push(rs);
@@ -1064,7 +1022,6 @@ function generatedWorld({ catalog = true, port = 'copy', extraEnv = {}, allowRef
   const doc = join(rs, 'hdir', 'u', 'r', 'readiness-v1.1.0.md');
   writeFileSync(doc, ['---', 'description: fixture brief', '---', '> **Prior art:** none found (qmd -c jira-himmel "fixture")', '', '# readiness v1.1.0 fixture', ''].join('\n'));
 
-  // the host-admitted pinned blob: one tracked file at a pinned commit, then a different worktree copy on disk
   const src = join(rs, 'srcrepo');
   gitIn(src, ['init', '-q']);
   mkdirSync(join(src, 'docs'));
@@ -1140,7 +1097,6 @@ function generatedWorld({ catalog = true, port = 'copy', extraEnv = {}, allowRef
         env: { ...qenv, CLAUDE_CODE_SESSION_ID: sid, CLAUDE_PROJECT_DIR: TREE }, encoding: 'utf8',
       });
     },
-    // the server exactly as the GENERATED strict MCP config starts it
     generated: () => JSON.parse(readFileSync(w.mcpPath, 'utf8')).mcpServers.readiness,
     client: () => {
       const g = w.generated();
@@ -1150,7 +1106,6 @@ function generatedWorld({ catalog = true, port = 'copy', extraEnv = {}, allowRef
   return w;
 }
 
-// A minimal newline-delimited JSON-RPC 2.0 client over a child process's stdio: the harness for every protocol row.
 class McpClient {
   constructor(command, args, env) {
     this.child = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -1218,7 +1173,6 @@ class McpClient {
 
   act(args) { return this.call('act', args); }
 
-  // sequential server: once this answers, every line sent before it has been fully processed
   async settle() { await this.rpc('ping'); }
 
   async close() {
@@ -1227,8 +1181,6 @@ class McpClient {
   }
 }
 
-// A compliant minimal server, to prove the HARNESS: if this passes and the adapter's rows fail, the failure is the adapter's
-// missing protocol behavior, not the client, the config spawn or the parser.
 const COMPLIANT_SERVER = `let b='';process.stdin.setEncoding('utf8');process.stdin.on('data',(d)=>{b+=d;for(let i=b.indexOf('\\n');i>=0;i=b.indexOf('\\n')){const l=b.slice(0,i);b=b.slice(i+1);const m=JSON.parse(l);if(m.id===undefined)continue;const r=m.method==='initialize'?{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'control',version:'0'}}:m.method==='tools/list'?{tools:[{name:'inspect'},{name:'act'}]}:{};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:r})+'\\n');}});`;
 
 const UNSUPPORTED_ACTS = ['preparation-text', 'blocks', 'comment', 'backlog-followup', 'ruling', 'route'];
@@ -1238,7 +1190,6 @@ describe('C0 envelope', () => {
   const open = (w) => { const c = w.client(); clients.push(c); return c; };
   after(async () => { for (const c of clients) await c.close(); });
   const tree = (dir) => readdirSync(dir, { recursive: true }).sort();
-  // everything an act could have changed besides the copied labels: the private attempt, the evidence dir, the source repo files
   const effects = (w) => JSON.stringify({
     attempt: existsSync(w.attempt) ? tree(w.attempt) : null,
     evidence: tree(join(w.rs, 'evidence')).map((f) => [f, readFileSync(join(w.rs, 'evidence', f), 'utf8')]),
@@ -1362,7 +1313,7 @@ describe('C0 envelope', () => {
 
     test('a label act for any key but the copied issue refuses with zero effects', async () => {
       const before = effects(w);
-      for (const key of ['HIMMEL-2', 'OTHER-1', 'HIMMEL-10', 'HIMMEL-1 ']) {
+      for (const key of ['ACME-2', 'OTHER-1', 'ACME-10', 'ACME-1 ']) {
         const r = await c.act({ type: 'label', key, present: true });
         assert.equal(r.isError, true, key);
         assert.ok(['not-in-scope', 'bad-request'].includes(r.data.code), `${key}: ${r.data.code}`);
@@ -1375,7 +1326,7 @@ describe('C0 envelope', () => {
       const before = effects(w);
       const bad = [
         { type: 'label' }, { type: 'label', key: ENV_KEY }, { type: 'label', present: true },
-        { type: 'label', key: '', present: true }, { type: 'label', key: 'himmel-1', present: true }, { type: 'label', key: 'HIMMEL-1; rm -rf /', present: true }, { type: 'label', key: 7, present: true },
+        { type: 'label', key: '', present: true }, { type: 'label', key: 'himmel-1', present: true }, { type: 'label', key: 'ACME-1; rm -rf /', present: true }, { type: 'label', key: 7, present: true },
         { type: 'label', key: ENV_KEY, present: 'true' }, { type: 'label', key: ENV_KEY, present: 1 }, { type: 'label', key: ENV_KEY, present: null },
         { type: 'label', key: ENV_KEY, present: true, label: 'other-label' }, { type: 'label', key: ENV_KEY, present: true, token: w.token },
         { type: 'label', key: ENV_KEY, present: true, force: true }, { type: 'label', key: ENV_KEY, present: true, version: 'v9.9.9' },
@@ -1442,7 +1393,6 @@ describe('C0 envelope', () => {
       c.send({ jsonrpc: '2.0', id: 'raw-95', method: 7 });
       c.send({ jsonrpc: '2.0', id: 'raw-96', method: 'resources/list' });
       c.send({ jsonrpc: '2.0', id: 'raw-97', method: 'tools/call/extra' });
-      // a call with no id is a notification: no answer, no effect
       c.send({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'act', arguments: { type: 'label', key: ENV_KEY, present: true } } });
       c.send({ jsonrpc: '2.0', method: 'notifications/unknown', params: {} });
       await c.settle();
@@ -1507,10 +1457,6 @@ describe('C0 envelope', () => {
     });
   });
 
-  // R2-6: once adoption is required before inspect, the lost-lease row can no longer read the copied labels back through the
-  // server. The copy port itself is the in-memory state and is read directly (not through the adoption gate), so a refused
-  // act's zero effect on the copy stays pinned by an oracle independent of the code under test; the adopted twin shows the
-  // same oracle does see a real change.
   describe('R2-6: the refused act leaves the in-memory copy as it was (oracle independent of the adoption gate)', () => {
     const setup = async () => {
       const mod = await loadLaunched();
@@ -1608,7 +1554,6 @@ describe('C0 envelope', () => {
 
     test('a blob must be exactly the tracked regular file at the pinned commit: wrong oid, mode, path, symlink, head or bytes all refuse', async () => {
       assert.equal((await mod.readCatalogResource(startup, 'blob.pinned')).ok, true);
-      // each row carries the OTHER object's size and hash, so only the tree/oid/mode decision can refuse it
       const asLink = { size: Buffer.byteLength('pinned.md'), sha256: sha256('pinned.md') };
       assert.equal(await code(withEntry('blob.pinned', { oid: w.linkOid, ...asLink }), 'blob.pinned'), 'changed', 'an object id that is not the tree entry at the pin');
       assert.equal(await code(withEntry('blob.pinned', { mode: '100755' }), 'blob.pinned'), 'changed', 'a different mode');
@@ -1656,7 +1601,7 @@ describe('C0 envelope', () => {
 
     test('the copied issue must be the plain admitted file: changed bytes, a symlink, a second link, a directory, a missing file or a moved root all refuse', async () => {
       assert.equal((await mod.readCatalogResource(startup, 'issue.copied')).ok, true);
-      writeFileSync(issuePath, ISSUE_TEXT.replace('Open', 'Done')); // the same size, other bytes
+      writeFileSync(issuePath, ISSUE_TEXT.replace('Open', 'Done'));
       assert.equal(await code(startup, 'issue.copied'), 'changed', 'edited bytes');
       writeFileSync(issuePath, ISSUE_TEXT.slice(0, 20));
       assert.equal(await code(startup, 'issue.copied'), 'changed', 'truncated');
@@ -1682,7 +1627,7 @@ describe('C0 envelope', () => {
       symlinkSync(join(w.rs, 'evidence'), moved);
       assert.equal(await code({ ...startup, roots: { ...startup.roots, evidence: moved } }, 'issue.copied'), 'changed', 'an evidence root that is a symlink');
       rmSync(moved);
-      writeFileSync(issuePath, ISSUE_TEXT.replace(ENV_KEY, 'HIMMEL-2'));
+      writeFileSync(issuePath, ISSUE_TEXT.replace(ENV_KEY, 'ACME-2'));
       assert.equal(await code({ ...startup, catalog: startup.catalog.map((e) => (e.id === 'issue.copied' ? { ...e, sha256: sha256(readFileSync(issuePath)), size: readFileSync(issuePath).length } : e)) }, 'issue.copied'), 'changed', 'a copy whose key is not the catalog key');
       restore();
       writeFileSync(issuePath, `${JSON.stringify({ key: ENV_KEY, labels: [7] })}\n`);
@@ -1752,13 +1697,11 @@ describe('C0 envelope', () => {
       for (const [label, doc] of Object.entries(cases)) {
         writeFileSync(w2.startupPath, JSON.stringify(doc), { mode: 0o600 });
         assert.throws(() => mod.loadStartup(w2.startupPath), (e) => e.code === 'malformed' && !e.message.includes(w2.rs), label);
-        // the host pre-check is the SAME validator over the same three fields: it refuses everything the server would
         const viaCli = adapterRun(['--check-catalog'], catalogFields(doc));
         assert.equal(viaCli.status, 2, `${label}: the host pre-check refuses it too`);
         assert.equal(viaCli.stdout, '', label);
         assert.equal(viaCli.stderr, 'readiness-tools: check-catalog: malformed\n', label);
       }
-      // the same file with the catalog removed is a valid, empty envelope
       const bare = { ...good };
       for (const k of ['source_head', 'roots', 'catalog']) delete bare[k];
       writeFileSync(w2.startupPath, JSON.stringify(bare), { mode: 0o600 });
@@ -1830,7 +1773,6 @@ describe('C0 envelope', () => {
     });
   });
 
-  // ---- the independent review's obligations (cycle 5 F2, F3, F4, F6 and the git child environment) -------------------
   describe('review obligations: copied-label freshness, fresh adoption for inspect, labelled copy state, host catalog pre-check', () => {
     const issueFile = (w) => join(w.rs, 'evidence', 'issue-1.json');
     const adoptedClient = async (w) => { assert.equal(w.adopt().status, 0); const c = open(w); await c.init(); return c; };
@@ -1963,8 +1905,6 @@ describe('C0 envelope', () => {
   });
 });
 
-// A harness self-check that is NOT part of the named group: the fixture itself must work, or a RED
-// above could be a broken harness rather than a missing product. Separate so it can be run alone.
 describe('C0 fixture sanity', () => {
   test('the built primary CLI exists and the scratch layout is mode 0700', () => {
     ensureCliCopy();

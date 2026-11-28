@@ -22,7 +22,6 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 GA=(-c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false)
 unset TICK_VAULT_DIR TICK_VAULT_STALL_MIN TICK_VAULT_PUSHLAG_MIN HANDOVER_DIR
 
-# mkvault <name>: a vault with one commit, tracked upstream bare repo.
 mkvault() {
     git init -q --bare "$W/$1.git"
     git init -q -b main "$W/$1"
@@ -60,17 +59,13 @@ check 'no vault configured or resolvable reads skip' 'skip' "$(bash "$VS")"
 check 'a vault path that is not a repo reads skip' 'skip' "$(TICK_VAULT_DIR="$W/nope" bash "$VS")"
 mkdir -p "$W/plain"
 check 'a directory that is not a git repo reads skip' 'skip' "$(TICK_VAULT_DIR="$W/plain" bash "$VS")"
-# default from the handover root: <vault>/handovers
 mkdir -p "$W/v/handovers"
 check 'the default vault is the parent of the handover root' 'STALL:3h,3' "$(HANDOVER_DIR="$W/v/handovers" bash "$VS")"
-# fail-soft: a corrupt repo is unknown, rc 0
 mkdir -p "$W/bad/.git"; echo garbage > "$W/bad/.git/HEAD"
 check 'a corrupt repo reads unknown, not a failure' 'unknown' "$(TICK_VAULT_DIR="$W/bad" bash "$VS")"
 TICK_VAULT_DIR="$W/bad" bash "$VS" >/dev/null 2>&1; check 'unknown exits 0' '0' "$?"
 
-# --- bucket-gitleaks.sh -------------------------------------------------------
 if ! command -v gitleaks >/dev/null 2>&1; then
-    # CI runners have no gitleaks: only the absent-binary contract is testable there
     out="$(bash "$BG" "$W/v/seed.md")"; rc=$?
     check 'gitleaks absent prints GITLEAKS error' 'GITLEAKS error: gitleaks not installed' "$out"
     check 'gitleaks absent exits 2' '2' "$rc"
@@ -88,12 +83,10 @@ check 'a finding exits 1' '1' "$rc"
 case "$out" in *Zk3Qp9*) fail 'the finding line leaks the secret' ;; *) pass 'the finding line does not echo the secret' ;; esac
 out="$(bash "$BG" --config "$W/cfg.toml" "$W/missing.md" 2>&1)"; rc=$?
 check 'a missing file exits 2' '2' "$rc"
-# default config: the resolved vault's .gitleaks.toml
 cp "$W/cfg.toml" "$W/v/.gitleaks.toml"
 check 'the vault .gitleaks.toml is the default config' 'GITLEAKS FINDING generic-api-key' "$(TICK_VAULT_DIR="$W/v" bash "$BG" "$W/fp.md")"
 fi
 
-# deleted and non-ASCII paths, leading-zero thresholds
 mkvault q
 echo u > "$W/q/ünï.md"; git -C "$W/q" "${GA[@]}" add 'ünï.md'; git -C "$W/q" "${GA[@]}" commit -q -m u; git -C "$W/q" push -q 2>/dev/null
 echo v2 >> "$W/q/ünï.md"; touch -d '50 minutes ago' "$W/q/ünï.md"  # gnu-ok
@@ -105,7 +98,6 @@ mkvault r
 tabf="$(printf 'a\tb.md')"; echo t > "$W/r/$tabf"; git -C "$W/r" "${GA[@]}" add -- "$tabf"; git -C "$W/r" "${GA[@]}" commit -q -m t; echo t2 >> "$W/r/$tabf"; touch -d '50 minutes ago' "$W/r/$tabf"  # gnu-ok
 check 'a tab in a path is counted with its real mtime' 'STALL:50m,1' "$(vs r)"
 
-# STALL:<age>,<n>,<reason>: the reason vault-autosync.sh recorded in the git dir
 mkvault s
 echo s > "$W/s/s.md"; git -C "$W/s" add s.md; touch -d '50 minutes ago' "$W/s/s.md"  # gnu-ok
 check 'no recorded reason keeps the two-field STALL token' 'STALL:50m,1' "$(vs s)"
@@ -118,7 +110,6 @@ git -C "$W/s" "${GA[@]}" commit -q -m s
 printf 'stale:reason\n' > "$W/s/.git/vault-autosync-reason"
 check 'a reason is shown only while stalled' 'PUSH-LAG:0m' "$(TICK_VAULT_PUSHLAG_MIN=0 TICK_VAULT_DIR="$W/s" bash "$VS")"
 
-# static guard: no tracked helper points a browser profile under the handover root
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || REPO_ROOT=""
 if [ -n "$REPO_ROOT" ]; then
     udd="$(git -C "$REPO_ROOT" grep -h -e '--user-data-dir' -- scripts templates marketplace ':!scripts/handover/chief-kit/test-vault-status.sh' 2>/dev/null)"
@@ -131,7 +122,6 @@ if [ -n "$REPO_ROOT" ]; then
     fi
 fi
 
-# a failed upstream read is unknown, a missing upstream is ok
 git init -q -b main "$W/nu"; echo x > "$W/nu/x.md"; git -C "$W/nu" add x.md; git -C "$W/nu" "${GA[@]}" commit -q -m x
 check 'a vault with no upstream reads ok' 'ok' "$(vs nu)"
 mkvault w

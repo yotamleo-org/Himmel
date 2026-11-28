@@ -11,14 +11,14 @@
 #
 # Run: bash scripts/handover/chief-kit/test-chief-wait.sh
 set -u
-KP=HIMMEL
+KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
@@ -54,24 +54,16 @@ EOF
 export STUB
 export CHIEF_WAIT_TICK="$STUB/tick.sh" CHIEF_WAIT_USAGE="$STUB/bank.sh"
 export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.2
-# No row here reads the pool (test-chief-wait-pool.sh does): an absent dispatcher makes the
-# probe a no-op, never a next-dispatchable.sh run over the real mirror.
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh"
-# A failure streak wakes only in (f4); elsewhere a failed sample is just "not a change".
 export CHIEF_WAIT_FAIL_WAKE=1000
-# a denials rise pages the operator. The suite owns the sender and
-# the record dir (never a real Telegram send, never ~/.himmel/state): the stub
-# appends each page text to $STUB/pages. CHIEF_WAIT_PAGE_TIMEOUT is kept short
-# so the hung-sender case (p6) finishes fast.
 cat > "$STUB/page.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >> "$STUB/pages"
 exit 0
 EOF
-chmod +x "$STUB/page.sh"  # the sender seam is exec'd directly, not run via bash
+chmod +x "$STUB/page.sh"
 export CHIEF_WAIT_PAGE_CMD="$STUB/page.sh" CHIEF_WAIT_PAGE_TIMEOUT=2
 export HIMMEL_DENIAL_ACK_DIR="$WORK/acks"
-# No test reads the real transcripts: the budget seam answers "unreadable" (exit 2) until (hb).
 cat > "$STUB/budget-off.sh" <<'EOF'
 #!/usr/bin/env bash
 exit 2
@@ -82,7 +74,6 @@ export WAIT_SWEEP_CMD="$STUB/sweep-off.sh" WAIT_FOCUS_CMD="$STUB/sweep-off.sh"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$STUB/size-off.sh"
 export CHIEF_WAIT_SIZE="$STUB/size-off.sh"
 
-# tick_line <workers> <board> [hb] [prs] [or] [fails]: a tick line whose action fields are set.
 tick_line() {
     printf 'TICK 03:00 hb=%s workers=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
         "${3:-1m}" "$1" "${4:-#10}" "$2" "${5:-skip}" "${6:-none}" > "$STUB/tick.line"
@@ -98,9 +89,6 @@ wait_hb() {
     done
     return 1
 }
-# wait_exit <pid>: wait at most ~8 s for the waiter to exit; sets rc to its
-# exit code or "running". Not a $(...) helper: `wait` must run in the shell
-# that started the waiter.
 wait_exit() { wait_exit_for "$1" 80; }
 wait_exit_for() {
     local max_tenths="$2"
@@ -112,7 +100,7 @@ wait_exit_for() {
     rc=running
 }
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() { # <inbox> <outfile> [tick args...]
+start() {
     local inbox="$1" out="$2"; shift 2
     bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
     WPID=$!
@@ -125,15 +113,7 @@ stop_waiter() {
     wait "$1" 2>/dev/null
 }
 
-# --- (ws) a silent worker wakes the chief once and the operator is alerted ---
-# A held worker is silent when its bus waker is capped (wakerstate=<w>:capped: the same unread
-# mail was typed --max-wakes times) and its doc has had no write for CHIEF_WAIT_WORKER_SILENT_MIN
-# minutes, or when a --succession tally names it still out. Every fleet below is a sandbox under
-# $WORK: a chief doc with a Results heading, one worker doc aged with touch, a one-worker manifest,
-# and the suite's page stub (never a real Telegram send). RED control (chief-wait.sh before this
-# change): no WAKE worker-silent line, no page and no chief-doc bullet.
-# Run only these rows with --worker-silent-only.
-ws_fleet() { # <case> <age of the worker doc's last write, as touch -d reads it>: sets I, WD, WL, WM
+ws_fleet() {
     mkdir -p "$WORK/$1/consoles"; I="$WORK/$1/consoles/c.md"; : > "$I"
     WD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
     WL="$WORK/$1/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WL"
@@ -141,7 +121,7 @@ ws_fleet() { # <case> <age of the worker doc's last write, as touch -d reads it>
     WM="$WORK/$1/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$WL" > "$WM"
     rm -f "$STUB/pages"
 }
-ws_tick() { # [wakerstate value]: the standing tick line, a held worker with no bus edge
+ws_tick() {
     tick_line "N1:FRESH" "ok"
     sed -i "s/ denials=none/ busedge=MISSING:N1${1:+ wakerstate=$1} denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
@@ -225,7 +205,6 @@ check "(ws1) the exit reason is logged" "yes" "$(grep -q 'exit=wake-worker-silen
 check "(ws1) the acting helper ran once for the worker, with its signal and silent minutes" "1" "$(grep -cE -- "--doc $WD --fleet $WM --bucket $WORK/ws1 --chief chief --signal capped-waker N1 1[12][0-9]$" "$STUB/silent-act.log" 2>/dev/null || true)"
 check "(ws1) its result line follows the wake line" "SILENT-ACT N1 stub-ran" "$(sed -n 2p "$WORK/ws1.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-# the state is unchanged: a re-arm repeats neither the wake, the page nor the bullet
 CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(ws2) a re-arm on an unchanged silent worker keeps waiting" "124" "$rc"
 check "(ws2) and prints no worker-silent line" "0" "$(grep -c 'worker-silent' "$WORK/ws2.out")"
@@ -248,7 +227,6 @@ if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws2e.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "(ws2e) the same failure is named once per doc write: a re-arm keeps waiting" "124" "$rc"
 rm -f "$STUB/silent-act.rc"
-# the worker wrote, then went quiet again: the state moved, so it is a new silence
 touch -d "90 minutes ago" "$WL"  # gnu-ok: Linux-only kit
 CHIEF_WAIT_WORKER_SILENT_MIN=30 start "$I" "$WORK/ws2b.out" --doc "$WD" --workers-from "$WM"
 wait_exit "$WPID"
@@ -256,7 +234,6 @@ check "(ws2b) a worker that wrote and went quiet again wakes again" "WAKE worker
 check "(ws2b) with a second alert" "2" "$(ws_pages)"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 
-# negative: a Results bullet inside the bound keeps the worker out of the silent set
 reset_stub
 ws_acts_before="$(ws_acts)"
 ws_fleet ws3 "1 minute ago"
@@ -265,7 +242,6 @@ CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --w
 check "(ws3) a fresh bullet inside the bound keeps waiting" "124" "$rc"
 check "(ws3) and prints no worker-silent wake" "0" "$(grep -c 'worker-silent' "$WORK/ws3.out")"
 check "(ws3) and sends no alert" "0" "$(ws_pages)"
-# negative: a quiet doc with a waker that is not capped is a worker waiting, not a silent one
 reset_stub
 ws_fleet ws4 "2 hours ago"
 ws_tick
@@ -273,7 +249,6 @@ CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --w
 check "(ws4) a quiet doc with no capped waker keeps waiting" "124" "$rc"
 check "(ws4) and prints no worker-silent wake" "0" "$(grep -c 'worker-silent' "$WORK/ws4.out")"
 check "(ws3, ws4) a worker kept out of the silent set never reaches the acting helper" "$ws_acts_before" "$(ws_acts)"
-# the bound is a named, overridable value: 20 quiet minutes sit inside the default and outside a 10-minute bound
 reset_stub
 ws_fleet ws5 "20 minutes ago"
 ws_tick "N1:capped"
@@ -283,7 +258,6 @@ CHIEF_WAIT_WORKER_SILENT_MIN=10 start "$I" "$WORK/ws5b.out" --doc "$WD" --worker
 wait_exit "$WPID"
 check "(ws5) CHIEF_WAIT_WORKER_SILENT_MIN=10 makes them a silent worker" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws5b.out" | cut -d' ' -f1-4)"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-# a succession partial that names the worker is the second signal, with no waker or age needed
 reset_stub
 ws_fleet ws6 "1 minute ago"
 ws_tick
@@ -300,8 +274,6 @@ check "(ws6) a succession-partial worker reaches the acting helper with its sign
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 rm -f "$STUB/pages"
 
-# --- (sp) a succession partial pages only a worker that is live ---
-# sp_run <case> <waiting labels, space separated> <labels whose doc holds a lock>...: runs one tally
 sp_run() {
     local c="$1" labels="$2" l first=1 h lockless; shift 2
     mkdir -p "$WORK/$c/consoles"; I="$WORK/$c/consoles/c.md"; : > "$I"
@@ -378,7 +350,6 @@ if [ "${1:-}" = --worker-silent-only ]; then
     [ "$fails" -eq 0 ]; exit $?
 fi
 
-# A missing ceiling key loses the alarm; saving it must also suppress a re-arm.
 reset_stub
 I="$(new_inbox wt-ceiling)"
 start "$I" "$WORK/wt-ceiling.out" --workers "N1.md"
@@ -391,8 +362,6 @@ if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/wt-ceiling-rearm.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
 check "(wt-ceiling) an unchanged alarm keeps waiting" "124" "$rc"
 check "(wt-ceiling) an unchanged alarm does not re-wake" "" "$(cat "$WORK/wt-ceiling-rearm.out")"
-# residual-cap=<version>:<n> (a version past the residual soft cap) is in the key whole: it appearing
-# or its value moving wakes once, an unchanged value stays silent on a re-arm, and its going away is no wake.
 reset_stub
 I="$(new_inbox cap-field)"
 start "$I" "$WORK/cap-field.out" --workers "N1.md"
@@ -430,10 +399,6 @@ sed -i 's/ residual-cap=?/ residual-cap=v1.1.3:17/' "$STUB/tick.line"  # gnu-ok:
 wait_exit "$WPID"
 check "(cap) a moved cap after residual-cap=? wakes as cap" "WAKE tick changed=residual-cap usage=PROCEED" "$(head -n1 "$WORK/cap-cut.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-# a wake key carrying both residual-cap= and open=: each is in the key whole, a
-# moved open count wakes as open, open=? keeps the saved value, and a key saved under the old
-# cap= name reads as residual-cap=, so the rename is no wake. RED control (chief-wait.sh before the rename):
-# the new names are not in the key, so no change is seen.
 reset_stub
 sed -i 's/ denials=none/ residual-cap=v1.1.3:16 open=v1.1.3:40 denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 I="$(new_inbox cap-open)"
@@ -460,9 +425,6 @@ sed -i 's/residual-cap=/cap=/' "$I.wait.state"  # gnu-ok: Linux-only kit
 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/cap-open-migrate.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
 check "(open) a key saved under the old cap= name is no change under residual-cap=" "124" "$rc"
 check "(open) and prints no wake" "" "$(cat "$WORK/cap-open-migrate.out")"
-# hreg=<live-no-rows>/<stale>/<asks> is in the key whole: a moved value wakes once, an unchanged one
-# stays silent, hreg=? keeps the saved value and its going away is no wake. RED control (chief-wait.sh before this change):
-# the waiter has no hreg key, so none of these wakes.
 reset_stub
 I="$(new_inbox hreg)"
 start "$I" "$WORK/hreg.out" --workers "N1.md"
@@ -491,13 +453,13 @@ if [ -s "$STUB/ql.out" ]; then cat "$STUB/ql.out"; else echo 'sweep: no held loc
 EOF
 export HOLDS_QUEUE_LOCK="$STUB/ql.sh"
 ql_live() { local k; : > "$STUB/ql.out"; for k in "$@"; do printf 'slug=u__himmel__%s-F1-case-2026-11-22 session=s host=h age=5s status=OK\n' "$k" >> "$STUB/ql.out"; done; }
-ql_live HIMMEL-9942 PROJ-9942 PROJ-9012
+ql_live ACME-9942 PROJ-9942 PROJ-9012
 ha_pages() { if [ -f "$STUB/pages" ]; then wc -l < "$STUB/pages" | tr -d ' '; else echo 0; fi; }
 HA_HOME="$WORK/hreg-home"; HA_PRIMARY="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; HA_PRIMARY="${HA_PRIMARY%/.git}"
 HA_ESC="${HA_PRIMARY//%/%25}"; HA_ESC="${HA_ESC//\//%2F}"
 HA_DIR="$HA_HOME/.himmel/state/holds/$HA_ESC"; mkdir -p "$HA_DIR"
-printf 'HIMMEL-9941\tlab\t/nowhere/HIMMEL-9941-x.md\tbrief\t\n' > "$HA_DIR/scripts%2Fcheck-ci.sh"
-printf '%s\tdeny\tscripts/check-ci.sh\tHIMMEL-9942\tHIMMEL-9941\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HA_HOME/.himmel/state/holds/events.log"
+printf 'ACME-9941\tlab\t/nowhere/ACME-9941-x.md\tbrief\t\n' > "$HA_DIR/scripts%2Fcheck-ci.sh"
+printf '%s\tdeny\tscripts/check-ci.sh\tACME-9942\tACME-9941\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HA_HOME/.himmel/state/holds/events.log"
 reset_stub
 sed -i 's/ denials=none/ hreg=0\/0\/1 denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 rm -f "$STUB/pages"
@@ -625,11 +587,11 @@ HOME="$H_GONE" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" stuck_run g3 --workers "N1.m
 check "(10632b) control: with prs=? (an unread PR list) the ask is kept and wakes the chief" "WAKE hold-ask PROJ-9950" "$(hask_wake g3)"
 
 R_AT=$(( $(date +%s) - 40 * 60 ))
-H_R="$(hask_home r10536 HIMMEL-10536 scripts/eval/review-panel/test-review-panel.sh HIMMEL-10342 "$(date -u -d "@$R_AT" +%Y-%m-%dT%H:%M:%SZ)")"  # gnu-ok: Linux-only kit
+H_R="$(hask_home r10536 ACME-10536 scripts/eval/review-panel/test-review-panel.sh ACME-10342 "$(date -u -d "@$R_AT" +%Y-%m-%dT%H:%M:%SZ)")"  # gnu-ok: Linux-only kit
 hask_tick
-I_SEED="$(new_inbox r10536)"; printf 'HIMMEL-10536\tscripts/eval/review-panel/test-review-panel.sh\t%s\n' "$R_AT" > "$I_SEED.wait.holdasks"
+I_SEED="$(new_inbox r10536)"; printf 'ACME-10536\tscripts/eval/review-panel/test-review-panel.sh\t%s\n' "$R_AT" > "$I_SEED.wait.holdasks"
 HOME="$H_R" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" stuck_run r10536 --workers "N1.md"
-check "(10632d) the HIMMEL-10536 replay pages the operator nothing" "0" "$(pk_n)"
+check "(10632d) the ACME-10536 replay pages the operator nothing" "0" "$(pk_n)"
 check "(10632d) ... and wakes nothing" "" "$(hask_wake r10536)"
 I_SEED=""
 
@@ -692,7 +654,6 @@ check "(R4.2) the first waiter pages the denial once" "denial-stuck" "$(pk_kinds
 I_SEED="$(new_inbox dn10b)" HIMMEL_DENIAL_ACK_DIR="$WORK/den-dn10/acks" CHIEF_WAIT_PAGE_CMD="$STUB/pagek.sh" HIMMEL_TEST_FIXTURE=1 CHIEF_WAIT_NOW="$DEN_NOW" stuck_run dn10b --doc "$WORK/den-dn10/chief.md" --workers-from "$WORK/den-dn10/chief.fleet.json"
 check "(R4.2) a second inbox on the same station does not page the same record again" "0" "$(pk_n)"
 
-# vmismatch= wakes only as a positive count; 0 and ? stay out of the key.
 reset_stub
 I="$(new_inbox vmismatch-quiet)"
 start "$I" "$WORK/vmismatch-quiet.out" --workers "N1.md"
@@ -736,9 +697,9 @@ printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 0\n' > "$STUB/mw-we.sh"
 export CHIEF_WAIT_WORKER_EVENT="$STUB/mw-we.sh"
 reset_stub
 mkdir -p "$WORK/mw"
-MB="$WORK/mw/HIMMEL-10747-BN3a-t3-lanes-2026-11-23.md"
+MB="$WORK/mw/ACME-10747-BN3a-t3-lanes-2026-11-23.md"
 printf '# worker\n\n## Results\n- 19:00 FINDING — merge message shape\n- 19:05 RESOLVED — ruling received\n' > "$MB"
-MLB=HIMMEL-10747-BN3a-t3-lanes-2026-11-23
+MLB=ACME-10747-BN3a-t3-lanes-2026-11-23
 MM="$WORK/mw/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"}]}\n' "$MB" "$MLB" > "$MM"
 I="$(new_inbox mw)"
 rm -f "$STUB/mw-dispositions"
@@ -746,7 +707,7 @@ mw_tick "$MLB:RESOLVED"
 CHIEF_WAIT_DISPATCH="$STUB/mw-dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=0 start "$I" "$WORK/mw1.out" --workers-from "$MM"
 wait_hb "$I" || fail "(10901-1) no baseline heartbeat"
 printf -- '- 19:16 BLOCKED merge-message-shape — the gate refuses the merge message\n' >> "$MB"
-printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n' > "$STUB/mw-dispositions"
+printf '# disposition ACME-16 classification BLOCKED: needs slicing\n' > "$STUB/mw-dispositions"
 mw_tick "$MLB:BLOCKED"
 wait_exit "$WPID"
 check "(10901-1) a BLOCKED on the same sample as a pool-unresolved change: the block names both" \
@@ -777,11 +738,11 @@ start "$I" "$WORK/mw5.out" --workers-from "$MM"
 wait_exit "$WPID"
 check "(10901-2) and a quiet re-arm wakes nothing" "running|" "$rc|$(cat "$WORK/mw5.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
-MO="$WORK/mw/HIMMEL-10257-BL1a-owed-2026-11-23.md"; MR="${MO%.md}-RESUME.md"
-MX="$WORK/mw/HIMMEL-10464-BH4a-gone-2026-11-23-RESUME.md"
+MO="$WORK/mw/ACME-10257-BL1a-owed-2026-11-23.md"; MR="${MO%.md}-RESUME.md"
+MX="$WORK/mw/ACME-10464-BH4a-gone-2026-11-23-RESUME.md"
 printf '# RESUME brief\n' > "$MR"; touch -d '1 hour ago' "$MR"  # gnu-ok: Linux-only kit
 printf '# worker\n\n## Results\n- 18:40 LIVE — judge round\n- 19:31 READY 5793 %s GREEN\n' "$(printf 'b%.0s' $(seq 40))" > "$MO"
-MRL=HIMMEL-10257-BL1a-owed-2026-11-23-RESUME; MXL=HIMMEL-10464-BH4a-gone-2026-11-23-RESUME
+MRL=ACME-10257-BL1a-owed-2026-11-23-RESUME; MXL=ACME-10464-BH4a-gone-2026-11-23-RESUME
 printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"},{"doc":"%s","label":"%s"},{"doc":"%s","label":"%s"}]}\n' \
     "$MB" "$MLB" "$MR" "$MRL" "$MX" "$MXL" > "$MM"
 mw_tick "$MLB:BLOCKED,$MRL:?,$MXL:?"
@@ -795,7 +756,7 @@ start "$I" "$WORK/mw7.out" --workers-from "$MM"
 wait_exit "$WPID"
 check "(10901-3) each path wakes once" "running|" "$rc|$(cat "$WORK/mw7.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
-MQ="$WORK/mw/HIMMEL-10747-BN3b-t3-lanes-2026-11-23.md"; MQL=HIMMEL-10747-BN3b-t3-lanes-2026-11-23
+MQ="$WORK/mw/ACME-10747-BN3b-t3-lanes-2026-11-23.md"; MQL=ACME-10747-BN3b-t3-lanes-2026-11-23
 printf '# worker\n\n## Results\n- 19:30 LIVE — merge forward done\n' > "$MQ"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"}]}\n' "$MQ" "$MQL" > "$MM"
 I="$(new_inbox mwq)"

@@ -350,7 +350,6 @@ if [ -n "$why_ticket" ]; then
     nd_pred_tmp=$(tmpdir) || nd_temp_failure
 fi
 export ND_PRED_TMP="$nd_pred_tmp"
-# an outer kill reaches the run's own process group through timeout, which relays the signal
 trap '[ -z "$nd_pid" ] || kill -TERM "$nd_pid" 2>/dev/null; exit 143' TERM INT HUP
 _TIMEOUT_BIN=""
 [ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary runs the scan with its per-read bounds only

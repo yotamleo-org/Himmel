@@ -60,8 +60,6 @@ if [ "$GH_READ_BIN" != gh ]; then
 fi
 
 export LC_ALL=C
-# The sweep reads one repo: every gh call (this script's and the lib's) resolves
-# it from GH_REPO, so a cwd that is a fork checkout cannot change what is swept.
 REPO="" SNAP_OUT=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -73,7 +71,6 @@ done
 # shellcheck source=../../lib/env-value.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/env-value.sh"
-# The default is this checkout's origin (not the cwd's), or the operator's config.
 # shellcheck disable=SC2329  # called by name through env_value
 origin_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##'; }
 [ -n "$REPO" ] || REPO=$(env_value HIMMEL_REPO origin_slug) || { echo "status-sweep: cannot resolve the himmel repo; pass --repo <owner/repo>" >&2; exit 2; }
@@ -86,10 +83,6 @@ SDIR="$STATE/sweep"
 LOG="$STATE/status-events.jsonl"
 mkdir -p "$SDIR" 2>/dev/null || { echo "status-sweep: cannot create $SDIR (continuing; nothing swept)" >&2; exit 0; }
 
-# The whole sweep runs in a re-exec under a hard cap of the budget plus
-# TICKET_STATUS_SWEEP_GRACE (default 60: one funnel run), so a hung Jira or gh
-# call cannot hold the sweep lock; a cut-off sweep logs `sweep miss timeout` and
-# wakes the caller once.
 GRACE="${TICKET_STATUS_SWEEP_GRACE:-60}"
 case "$GRACE" in ''|*[!0-9]*) GRACE=60 ;; esac
 if [ -z "${TICKET_STATUS_SWEEP_IN_BUDGET:-}" ] && [ -n "$_TIMEOUT_BIN" ]; then
@@ -111,7 +104,7 @@ lock_owner=""
 release_mkdir_lock() {
     [ -n "$lock_owner" ] || return 0
     rm -f "$lock_dir/$lock_owner"
-    rmdir "$lock_dir" 2>/dev/null || : # another owner may have taken an expired lease
+    rmdir "$lock_dir" 2>/dev/null || :
 }
 take_mkdir_lock() {
     local owner pid stamp stale=0 clock
@@ -119,8 +112,6 @@ take_mkdir_lock() {
     lock_owner="$$.$clock"
     # prim-ok: this no-flock lease spans the whole sweep, not one with_lock command
     if ! mkdir "$lock_dir" 2>/dev/null; then
-        # Remove only the observed owner's file: a concurrent takeover's new
-        # owner makes rmdir fail rather than letting us erase its live lock.
         for owner in "$lock_dir"/*; do
             [ -f "$owner" ] || continue
             pid="${owner##*/}"; stamp="${pid#*.}"
@@ -133,7 +124,6 @@ take_mkdir_lock() {
             stale=1
         done
         if [ "$stale" = 0 ]; then
-            # A crash between mkdir and publishing the owner leaves an empty lock.
             # swallow-ok: GNU/BSD stat fallback; an unreadable age refuses the lock
             stamp=$(stat -c %Y "$lock_dir" 2>/dev/null || stat -f %m "$lock_dir" 2>/dev/null) || return 1
             [ $((clock - stamp)) -ge 300 ] || return 1
@@ -143,7 +133,6 @@ take_mkdir_lock() {
     fi
     printf '\n' > "$lock_dir/$lock_owner" || return 1
     set -- "$lock_dir"/*
-    # An empty directory may have been reclaimed before we published our owner.
     if [ "$#" -ne 1 ] || [ "$1" != "$lock_dir/$lock_owner" ]; then
         release_mkdir_lock
         return 1
@@ -164,16 +153,12 @@ SNAP_OK=""
 trap '[ -z "$SNAP_OK" ] || { mkdir -p "$SNAP_OUT" && cp "$snap"/* "$SNAP_OUT"/; } 2>/dev/null; rm -rf "$snap"; release_mkdir_lock' EXIT
 T0=$SECONDS
 
-# bounded <seconds> <cmd...> - the command under the timeout binary when there is one.
 bounded() {
     local s=$1
     shift
     if [ -n "$_TIMEOUT_BIN" ]; then "$_TIMEOUT_BIN" -k 2 "$s" "$@"; else "$@"; fi
 }
 
-# outside_repo <KEY> - rc 0 when a PR the record holds open is not provably this
-# repo's: with no open PR in the snapshot, D5/D5c/D6 would read a fork PR as gone.
-# A PR this repo shows with the key in its title is genuinely closed.
 outside_repo() {
     local n t
     for n in $(jq -r '(.prs // {}) | to_entries[] | select(.value.open != false) | .key' <<<"$TS_REC"); do
@@ -194,10 +179,10 @@ off_ladder_record_stale() {
     return 1
 }
 
-fails="" # newline-separated "result:stage:class" triples
+fails=""
 add_fail() { fails="$fails$1:$2:$3"$'\n'; }
 
-finish() { # <summary text>
+finish() {
     local set sig prev wake=0
     set=$(printf '%s' "$fails" | sed '/^$/d' | sort -u)
     sig=$(printf '%s' "$set" | cksum | awk '{ print $1 }')
@@ -212,17 +197,12 @@ finish() { # <summary text>
     exit 0
 }
 
-unknown() { # <stage>
+unknown() {
     status_event event=sweep key=- result=miss stage="$1"
     add_fail miss "$1" -
     finish "unknown (snapshot $1) keys=0"
 }
 
-# read_overflow_checks <pr> - rows-<pr>.tsv and prows-<pr>.tsv for a PR with more
-# check runs than one GraphQL page, read as the lib's live derive reads them: every
-# gh pr checks row and every page of the head's check runs. gh pr checks reads the
-# PR's current head, so the head is read again after both reads: a push since the
-# snapshot returns 1 rather than mix two commits' checks.
 read_overflow_checks() {
     local head out
     head=$(jq -r --argjson n "$1" '.[] | select(.number == $n) | .headRefOid // empty' "$snap/prs.json") || return 1
@@ -235,7 +215,6 @@ read_overflow_checks() {
     [ "$(GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr view "$1" --json headRefOid -q .headRefOid 2>/dev/null)" = "$head" ] # swallow-ok: an unreadable head is a mismatch, so the caller marks the sweep unknown
 }
 
-# --- the snapshot ---------------------------------------------------------------
 ts_scan_gate status-sweep graphql core || unknown gh
 GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" pr list --state open --limit 300 \
     --json number,title,headRefOid,baseRefName,reviewDecision,statusCheckRollup > "$snap/prs.json" 2>/dev/null || unknown gh
@@ -246,8 +225,6 @@ case "$n" in ''|*[!0-9]*) unknown gh ;; esac
 # shellcheck disable=SC2016  # $owner/$name are GraphQL variables
 GH_READ_NO_MAIN_FALLBACK=1 bounded 30 "$GH_READ_BIN" api graphql -F owner='{owner}' -F name='{repo}' -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100){pageInfo{hasNextPage} nodes{number reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename ... on CheckRun{databaseId name checkSuite{app{databaseId}} status conclusion startedAt}}}}}}}}}}}' \
     > "$snap/graphql.json" 2>/dev/null || unknown gh
-# A further page of PRs or of a PR's threads makes the count partial; a PR whose
-# own check list overflows is re-read on its own below.
 jq -r '.data.repository.pullRequests as $p
     | if ($p.pageInfo.hasNextPage != false) or ($p.nodes | any(.reviewThreads.pageInfo.hasNextPage != false))
       then error("more pages")
@@ -257,8 +234,6 @@ over=$(jq -r '.data.repository.pullRequests.nodes[]
     | select((.commits.nodes[0].commit.statusCheckRollup.contexts.pageInfo.hasNextPage // false) != false) | .number' \
     "$snap/graphql.json" 2>/dev/null) || unknown gh
 
-# Per-PR check rows (gh pr checks buckets) from the rollup, and the producer rows
-# (state, name, app id, started, id) from the GraphQL check runs.
 for num in $(jq -r '.[].number' "$snap/prs.json"); do : > "$snap/rows-$num.tsv"; : > "$snap/prows-$num.tsv"; done
 jq -r '.[] | .number as $n | (.statusCheckRollup // [])[]
     | [$n,
@@ -283,7 +258,6 @@ jq -r '.data.repository.pullRequests.nodes[] | .number as $n
 [ "${PIPESTATUS[0]}${PIPESTATUS[1]}" = 00 ] || unknown gh
 for num in $over; do read_overflow_checks "$num" || unknown gh; done
 
-# --- the key set ------------------------------------------------------------------
 KEY_RE='^[A-Za-z][A-Za-z0-9]*-[0-9]+$'
 pr_keys=$(jq -r '.[].title' "$snap/prs.json" 2>/dev/null | while IFS= read -r title; do ticket_key_from_title "$title"; done | sort -u) # swallow-ok: prs.json parsed above; a title without a key adds no key
 shopt -s nullglob
@@ -313,7 +287,6 @@ keys=$(printf '%s\n%s\n' "$seed" "$owned_ladder" | grep -E "$KEY_RE" | sort -u)
 cursor=$(cat "$SDIR/cursor" 2>/dev/null) # swallow-ok: no cursor file means start from the first key
 [ -z "$cursor" ] || keys=$(printf '%s\n' "$keys" | awk -v c="$cursor" '$0 >= c')
 
-# --- the sweep --------------------------------------------------------------------
 total=0 served=0 moved=0 miss=0 funnel=0 next=""
 while IFS= read -r key; do
     [ -n "$key" ] || continue

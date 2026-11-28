@@ -26,30 +26,22 @@ skip() { printf 'skip - %s\n' "$1"; }
 # shellcheck source=../../lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
 
-# tmp= reads df on a tmp dir; a path that does not exist keeps the host's own /tmp out of every line.
 export TICK_TMP_DIR="$W/no-such-tmp"
 
 mkdir -p "$W/repo/scripts/handover" "$W/repo/scripts/lib" "$W/repo/scripts/lanes/lib" "$W/handover/inbox/.cursor" "$W/bin" "$W/proc" "$W/himmel-shell-suite-test.lock"
 
-# mkcmdline <pid> <argv...> - a real NUL-separated cmdline file for a fake
-# /proc/<pid>. printf writes the NULs straight to the file; a bash string
-# variable cannot hold an embedded NUL, so this must not build the payload
-# in a variable first.
 mkcmdline() {
     local pid="$1"; shift
     mkdir -p "$W/proc/$pid"
     printf '%s\0' "$@" > "$W/proc/$pid/cmdline"
 }
 
-# mk_pgrep_x <dir> <pid...> - a `pgrep -x claude` stub returning these bare
-# pids, written into <dir>/pgrep.
 mk_pgrep_x() {
     local dir="$1"; shift
     mkdir -p "$dir"
     {
         printf '#!/usr/bin/env bash\n'
         # shellcheck disable=SC2016  # single quotes are deliberate: $1 must
-        # reach the generated stub file literally, not expand here.
         printf 'if [ "$1" = "-x" ]; then printf "%%s\\n" %s; exit 0; fi\n' "$*"
         printf 'exit 1\n'
     } > "$dir/pgrep"
@@ -74,8 +66,6 @@ cat > "$W/repo/scripts/context-fill.sh" <<'STUB'
 [ "${FILL_STALE:-0}" -eq 0 ] || exit 3
 printf '%s\n' 28
 STUB
-# --burn shells out to the real worker-burn.sh. Stub it so the suite
-# never touches ~/.claude/projects: N61 has a transcript, N66 does not.
 cat > "$W/repo/scripts/lanes/worker-burn.sh" <<'STUB'
 #!/usr/bin/env bash
 kp=HIMMEL
@@ -96,12 +86,6 @@ cat > "$W/bin/date" <<'STUB'
 case "$1" in +%H:%M) printf '%s\n' 12:34 ;; *) /bin/date "$@" ;; esac
 STUB
 
-# Default primary-path table: pid 101 (a pinned sonnet worker, named in $WORKERS
-# below), 102 (a pinned opus worker belonging to a DIFFERENT chief's --workers --
-# procs=/models= now count only the sessions THIS chief
-# dispatched, so 102 is live but must not appear in procs=/models=, only in
-# ceiling= which scans every session regardless of --workers), 103 (the chief
-# -- no --autocompact, exempt from drift).
 # launch-guard-ok: test fixture (process cmdline stubs), nothing is launched
 mkcmdline 101 claude --model claude-sonnet-5 --autocompact 200000 -n "$fx_kp"-111-legN61 work
 mkcmdline 102 claude --model claude-opus-5 --autocompact 200000 -n "$fx_lp"-222-legN9 work
@@ -112,9 +96,6 @@ cat > "$W/bin/atq" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' '1 Tue job' '2 Wed job'
 STUB
-# `gh api -i graphql` is the gql= budget probe (ghb_read). The stub
-# logs each call to STUB_GH_API_LOG, and prints STUB_GQL_OUT (a printf %b string,
-# default = a healthy header set) then exits STUB_GQL_RC (default 0).
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 # `gh api rate_limit` is the rest main / rest read budget probe: not logged
@@ -164,9 +145,6 @@ if [ -n "${STUB_PR_JSON:-}" ]; then
 fi
 printf '%b' "${STUB_PR_ROWS-2247\\tfeat/x\\ttrue\\tme\\tfalse\\t2026-01-01T00:00:00Z\\n2250\\tfeat/y\\ttrue\\tme\\tfalse\\t2026-01-01T00:00:00Z\\n}"
 STUB
-# orphans= reads `ps -ww -eo pid=,ppid=,etime=,args=` (orphan-loops.sh).
-# Answered from $PS_FIXTURE so the suite never reads the live process table;
-# any other ps argv falls through to the real ps.
 cat > "$W/bin/ps" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = "-eo pid=,ppid=,etime=,args=" ] || [ "$*" = "-ww -eo pid=,ppid=,etime=,args=" ]; then
@@ -180,18 +158,9 @@ cat > "$W/bin/bun" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "${STUB_BANK_ROW-claudex funded measured 5h used=12% free=88%; weekly used=34% free=66%}"
 STUB
-# the real ceiling-conformance.sh, not a re-implemented stub --
-# it reads the same claude_sessions() table this suite already builds, so a
-# worker row here is one source of truth for procs=/models=/ceiling= alike.
 cp "$HERE/../../lanes/ceiling-conformance.sh" "$W/repo/scripts/lanes/ceiling-conformance.sh"
-# the shared helper both ceiling-conformance.sh and tick.sh
-# source by $REPO-relative path.
 cp "$HERE/../../lanes/lib/claude-sessions.sh" "$W/repo/scripts/lanes/lib/claude-sessions.sh"
 
-# fleet=/capacity= reuse usage-preflight.sh's FLEET line. This stub
-# prints the same stderr line shape (STUB_FLEET_LINE overrides it) and records
-# the env tick ran it under, so the suite can pin that tick never asks it for a
-# ledger row or a launch refusal.
 cat > "$W/repo/scripts/lib/usage-preflight.sh" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${STUB_PF_SEEN:-}" ] || printf 'ledger=%s launch=%s\n' "${CADENCE_USAGE_LEDGER:-unset}" "${CADENCE_USAGE_LAUNCH:-unset}" > "$STUB_PF_SEEN"
@@ -202,8 +171,6 @@ STUB
 chmod +x "$W/repo/scripts/handover/queue-lock.sh" "$W/repo/scripts/context-fill.sh" "$W/repo/scripts/lanes/worker-burn.sh" "$W/repo/scripts/lanes/ceiling-conformance.sh" "$W/repo/scripts/lib/usage-preflight.sh" "$W/bin/"*
 
 printf '%s\n' '{"five_hour":{"utilization":30},"seven_day":{"utilization":28}}' > "$W/bank.json"
-# N61 has no PR; its description field is what --verbose prints beside the label.
-# worker_description reads the tracker and forge seams: pin both off so no row reaches Jira or GitHub.
 export TRACKER=none FORGE=none
 doc_n61="$W/handover/$fx_kp-111-legN61.md"
 doc_n65="$W/handover/$fx_kp-222-legN65.md"
@@ -222,53 +189,35 @@ export DOC="$W/handover/chief.md"
 export TOKEN=test-token
 export WORKERS="$fx_kp-111-legN61 $fx_kp-222-legN65"
 export HANDOVER_DIR="$W/handover"
-# parked= reads the trust shadow ledger; never the real ~/.claude/himmel one.
 export HIMMEL_TRUST_LEDGER_DIR="$W/trust-ledger"
 export REPO="$W/repo"
 export TICK_TMPDIR="$W"
-# no stall probe by default: a real pr-stall.sh against the stub gh would add stall=? to every line
 export TICK_STALL_PROBE="$W/no-stall-probe" TICK_STALL_CACHE="$W/stall.cache"
-# doctor= runs this command; the default is a missing one, never the real doctor.
 export TICK_DOCTOR_CMD="$W/no-doctor" TICK_DOCTOR_CACHE="$W/doctor.cache"
-# station= reads this state file; never the real ~/.himmel one.
 export TICK_STATION_STATE="$W/station-sync.state"
-# alert-fail= reads this marker; never the real ~/.himmel one.
 export CADENCE_ALERT_SEND_FAILED_MARK="$W/cadence-alert-send-failed"
 export PS_FIXTURE="$W/ps-none.txt"
 export TICK_BANK_CACHE_FILE="$W/bank.json"
 export NEXT_DISPATCH_MIRROR="$W/no-default-mirror"
 export HIMMEL_RELEASE_STATE_DIR="$W/no-release-root"
-# ciq= keeps the last tick's waiting state under here; never the real ~/.himmel.
 export TICK_STATE_DIR="$W/state"
-# ciguard= runs this probe; the default is a missing one (ciguard=unknown), never a live fetch.
 export TICK_CIGUARD_PROBE="$W/no-ciguard-probe"
 export TICK_REDMAIN_PROBE="$W/no-redmain-probe"
-# A fixture mirror must not send a tick to live Jira: versionless-done= reads this probe (a missing
-# one reads skip) and leaks= this one (empty output reads 0). Rows on those fields set their own.
-# A fixture tracker render reads its parity line unavailable through a missing CLI.
 export TICK_VERSIONLESS_DONE_PROBE="$W/no-vd-probe" TICK_LEAKS_PROBE=/dev/null TRACKER_JIRA="$W/no-jira-cli"
-# ciguard= and orphans-wip= read a cache a detached refresh fills. Rows here refresh on every
-# tick and wait for the refresh, unless a row sets its own cadence or wait.
 export TICK_CIGUARD_MIN_SECS=0 TICK_ORPHANS_MIN_SECS=0 TICK_SECTION_WAIT=60
 export TICK_BUS_PEERS_DIR="$W/no-bus-peers"
-# fails= reads these three ledgers; never the real ~/.himmel ones.
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl"
 export HIMMEL_EVAL_RUNS_LEDGER="$W/eval-runs.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$W/failure-routes.log.jsonl"
-# fails= ~<k> reads the digest step's skips.jsonl under this dir.
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/worker-digest"
 printf '#!/bin/sh\necho off\n' > "$W/vmrun-probe.sh"
 export HIMMEL_VMRUN_PROBE="$W/vmrun-probe.sh"
 mkdir -p "$WORKER_SESSION_DIGEST_STATE_DIR"
-# flakes= reads the suite-flake ledger for this repo id; never the real ~/.himmel one.
 export SUITE_FLAKE_LEDGER="$W/suite-flake.jsonl"
 export SUITE_FLAKE_REPO_ID=tick-test-repo
 export CLAUDE_SESSIONS_PROC="$W/proc"
-# launch logs live in <work-dir>/<chain>/<name>.launch.log.
 export TICK_LAUNCH_DIR="$W/chief-work"
 mkdir -p "$W/chief-work/chain"
 
-# cachettl must distinguish old idle transcripts from recent activity and
-# still-armed waits. Keep the transcript root private even in the full suite.
 export TICK_PROJECTS_DIR="$W/projects"
 mkdir -p "$TICK_PROJECTS_DIR/p"

@@ -44,7 +44,7 @@ tick_line() {
         "$1" "${2:+ acts=$2}" > "$STUB/tick.line"
 }
 printf 'PROCEED\n' > "$STUB/bank"
-flags() { printf 'auto_go\t%s\tfeature\tHIMMEL-8349\tHIMMEL-8404\t2099-01-01\tfixture\n' "$1" > "$WORK/flags.tsv"; export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"; }
+flags() { printf 'auto_go\t%s\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' "$1" > "$WORK/flags.tsv"; export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"; }
 flags off
 
 wait_hb() {
@@ -90,7 +90,7 @@ finished() { [ -f "$STUB/relay.done" ] || { echo 0; return; }; wc -l < "$STUB/re
 fleet_plain() {
     mkdir -p "$WORK/$1"
     FD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$FD"
-    FW="$WORK/$1/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$FW"
+    FW="$WORK/$1/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$FW"
     FM="$WORK/$1/chief.fleet.json"
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$FW" > "$FM"
     I="$(new_inbox "$1")"
@@ -240,7 +240,7 @@ ASKL=T3ASK-019e2c1a-2026-11-25
 ask_fleet() {
     mkdir -p "$WORK/$1"
     FD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$FD"
-    FW="$WORK/$1/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$FW"
+    FW="$WORK/$1/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$FW"
     FT="$WORK/$1/$ASKL.md"; printf '# T3ASK\n\n## Results\n' > "$FT"
     FM="$WORK/$1/chief.fleet.json"
     if [ "$2" = ask ]; then

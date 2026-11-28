@@ -114,7 +114,7 @@ if [ -s "$STUB/ql.out" ]; then cat "$STUB/ql.out"; else echo 'sweep: no held loc
 EOF
 export HOLDS_QUEUE_LOCK="$STUB/ql.sh"
 ql_live() { local k; : > "$STUB/ql.out"; for k in "$@"; do printf 'slug=u__himmel__%s-F1-case-2026-11-22 session=s host=h age=5s status=OK\n' "$k" >> "$STUB/ql.out"; done; }
-ql_live HIMMEL-9942 PROJ-9942 PROJ-9012
+ql_live ACME-9942 PROJ-9942 PROJ-9012
 
 tracker_line() { sed "s/ denials=none/ tracker=$1 denials=none/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
 reset_stub
@@ -156,7 +156,7 @@ I="$(new_inbox w4)"
 start "$I" "$WORK/w4.out" --workers "N1.md"
 wait_hb "$I" || fail "(w4) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
-orph_line 1:HIMMEL-9
+orph_line 1:ACME-9
 wait_exit "$WPID"
 check "(w4) an orphans-wip change ends the wait" "0" "$rc"
 check "(w4) the wake names orphans-wip" "WAKE tick changed=orphans-wip usage=PROCEED" "$(head -n1 "$WORK/w4.out")"
@@ -227,19 +227,19 @@ I="$(new_inbox y)"
 start "$I" "$WORK/y.out" --workers "N1.md"
 wait_hb "$I" || fail "(y) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
-cloud_line STALL:HIMMEL-5077,HIMMEL-4655,HIMMEL-4686
+cloud_line STALL:ACME-5077,ACME-4655,ACME-4686
 wait_exit "$WPID"
 check "(y) a cloud move to STALL ends the wait" "0" "$rc"
 check "(y) the wake names cloud" "WAKE tick changed=cloud usage=PROCEED" "$(head -n1 "$WORK/y.out")"
 
 reset_stub
 tick_line "N1:FRESH" "ok"
-cloud_line STALL:HIMMEL-5077,HIMMEL-4655,HIMMEL-4686
+cloud_line STALL:ACME-5077,ACME-4655,ACME-4686
 I="$(new_inbox y2)"
 start "$I" "$WORK/y2.out" --workers "N1.md"
 wait_hb "$I" || fail "(y2) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
-cloud_line STALL:HIMMEL-4686
+cloud_line STALL:ACME-4686
 wait_exit "$WPID"
 check "(y2) a STALL ticket-list change alone does not wake" "running" "$rc"
 tick_line "N1:FRESH" "ok"
@@ -321,7 +321,7 @@ EOF
 chmod +x "$STUB/bin/timeout"
 rm -f "$STUB/timeout-bounds"
 SAVED_PATH="$PATH"; export PATH="$STUB/bin:$PATH"
-printf 'auto_go\toff\tfeature\tHIMMEL-8349\tHIMMEL-8404\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"
+printf 'auto_go\toff\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"
 export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$WORK/no-conf"
 unset HIMMEL_FLAG_AUTO_GO
 HA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; HB=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -339,7 +339,7 @@ reset_stub
 ready_stubs_pass
 mkdir -p "$WORK/rdy/consoles"; I="$WORK/rdy/consoles/c.md"; : > "$I"
 RD="$WORK/rdy/chief.md"; printf '# chief\n' > "$RD"
-RL="$WORK/rdy/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$RL"
+RL="$WORK/rdy/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$RL"
 RM="$WORK/rdy/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$RL" > "$RM"
 ready_tick "N1:LIVE"
 start "$I" "$WORK/rdy.out" --doc "$RD" --workers-from "$RM"
@@ -384,7 +384,7 @@ check "(rdy) and runs no check" "" "$(cat "$STUB/rc.calls" 2>/dev/null)"
 ready_stubs_pass
 mkdir -p "$WORK/rdytxt/consoles"; I2="$WORK/rdytxt/consoles/c.md"; : > "$I2"
 RD2="$WORK/rdytxt/chief.md"; printf '# chief\n' > "$RD2"
-RL2="$WORK/rdytxt/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$RL2"
+RL2="$WORK/rdytxt/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$RL2"
 RM2="$WORK/rdytxt/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$RL2" > "$RM2"
 ready_tick "N1:LIVE"
 start "$I2" "$WORK/rdytxt.out" --doc "$RD2" --workers-from "$RM2"
@@ -415,7 +415,7 @@ EOF
 chmod +x "$STUB/ghbin/gh"
 mkdir -p "$WORK/rdycwd/consoles"; I3="$WORK/rdycwd/consoles/c.md"; : > "$I3"
 RD3="$WORK/rdycwd/chief.md"; printf '# chief\n' > "$RD3"
-RL3="$WORK/rdycwd/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$RL3"
+RL3="$WORK/rdycwd/ACME-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$RL3"
 RM3="$WORK/rdycwd/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$RL3" > "$RM3"
 ready_tick "N1:LIVE"
 unset CHIEF_WAIT_CI
@@ -441,11 +441,11 @@ cat >> "$STUB/we.calls"
 echo 'HANDLED auto-go GO written'; exit 0
 EOF
 export CHIEF_WAIT_WORKER_EVENT="$STUB/we-handled.sh"
-printf 'auto_go\ton\tfeature\tHIMMEL-8349\tHIMMEL-8404\t2099-01-01\tfixture\n' > "$WORK/flags-on.tsv"
+printf 'auto_go\ton\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' > "$WORK/flags-on.tsv"
 export HIMMEL_FLAGS_TSV="$WORK/flags-on.tsv"
 WH1=e986d98126ac4084da609e1a72c7d246b162e2f7; WH2=63f07d5c872225fe0ed7d1442a68ae6745c8261e
-WL1=HIMMEL-10357-F10357a-operator-items-2026-11-21; WL2=HIMMEL-10348-F10348a-owed-message-once-2026-11-21
-WL3=HIMMEL-10575-F10575a-waiter-since-flag-2026-11-21-RESUME
+WL1=ACME-10357-F10357a-operator-items-2026-11-21; WL2=ACME-10348-F10348a-owed-message-once-2026-11-21
+WL3=ACME-10575-F10575a-waiter-since-flag-2026-11-21-RESUME
 wr_fleet() {
     mkdir -p "$WORK/$1"
     WD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
@@ -501,7 +501,7 @@ check "(wr6) and is still handed to worker-event once" "$(printf 'READY 5666 %s 
 stop_waiter "$WPID"
 mkdir -p "$WORK/wrb"
 WD="$WORK/wrb/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
-WB="$WORK/wrb/HIMMEL-10570-F10570a-cr-learnings-2026-11-21.md"
+WB="$WORK/wrb/ACME-10570-F10570a-cr-learnings-2026-11-21.md"
 printf '# worker\n\n## Results\n- 19:00 LIVE — started\n- 19:30 BLOCKED — PR 5656 CI red\n' > "$WB"
 WM="$WORK/wrb/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N7"}]}\n' "$WB" > "$WM"
 wr_tick "N7:BLOCKED" "N7:BLOCKED#1"
@@ -534,7 +534,7 @@ export CHIEF_WAIT_WORKER_EVENT="$STUB/we-refuse.sh"
 WH3=dddddddddddddddddddddddddddddddddddddddd
 mkdir -p "$WORK/wrr"
 WD="$WORK/wrr/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
-WR="$WORK/wrr/HIMMEL-8-N8-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WR"
+WR="$WORK/wrr/ACME-8-N8-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WR"
 WM="$WORK/wrr/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N8"}]}\n' "$WR" > "$WM"
 wr_tick "N8:LIVE" "N8:LIVE#1"
 I="$(new_inbox wrr)"
@@ -555,7 +555,7 @@ export CHIEF_WAIT_WORKER_EVENT="$STUB/we-handled.sh"
 wr_ready_fleet() {
     mkdir -p "$WORK/$1"
     WD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
-    WR="$WORK/$1/HIMMEL-9-$2-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WR"
+    WR="$WORK/$1/ACME-9-$2-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$WR"
     WM="$WORK/$1/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"}]}\n' "$WR" "$2" > "$WM"
     wr_tick "$2:LIVE" "$2:LIVE#1"
     I="$(new_inbox "$1")"
@@ -665,11 +665,11 @@ check "(rv2) the tick line follows" "1" "$(grep -c '^TICK ' "$WORK/rv1.out")"
 start "$I" "$WORK/rv3.out"
 wait_hb "$I" || fail "(rv3) no baseline heartbeat"
 check "(rv3) a re-armed waiter wakes nothing for the same review day" "running" "$(cd_alive)"
-rv_tick '2026-11-05:5h:100:2:1:HIMMEL-9256+HIMMEL-9257'
+rv_tick '2026-11-05:5h:100:2:1:ACME-9256+ACME-9257'
 check "(rv3) the same day with more reasons still wakes nothing" "running" "$(cd_alive)"
-rv_tick '2026-11-06:2h:80:0:0:HIMMEL-9300'
+rv_tick '2026-11-06:2h:80:0:0:ACME-9300'
 wait_exit "$WPID"
-check "(rv4) the next review day wakes on a filed ticket" "WAKE review 2026-11-06 filed=HIMMEL-9300" "$(head -n1 "$WORK/rv3.out")"
+check "(rv4) the next review day wakes on a filed ticket" "WAKE review 2026-11-06 filed=ACME-9300" "$(head -n1 "$WORK/rv3.out")"
 reset_stub
 rv_tick '2026-11-06:2h:80:0:0:-:CAPPED'
 I="$(new_inbox rv5)"

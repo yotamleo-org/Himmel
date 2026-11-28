@@ -7,9 +7,6 @@ set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
 jira_db_bug_rows
-# --- 19. suite evidence. A repo whose PR head changes scripts/lib/s17-lib.sh, which
-# two shell suites run, and (H_JS) scripts/lib/s17-dep.mjs, which one JS suite names.
-# The anchor stub hands the range to the real impacted-suites.sh.
 S17_REAL="$HERE/../../cr/impacted-suites.sh"
 S17R="$tmp/s17-repo"
 S17_A=scripts/test-s17-a.sh
@@ -46,14 +43,14 @@ printf 'v3\n' > "$S17R/scripts/lib/s17-dep.mjs"
 git -C "$S17R" commit -q -am "feat(x): [HIMMEL-1] change the lib and the dep"
 S17_HMIX=$(git -C "$S17R" rev-parse HEAD)
 git -C "$S17R" checkout -q "$S17_H1"
-s17_agg() {  # <status> <conclusion|null> <startedAt> <run id> [name]: one check-run of the aggregator
+s17_agg() {
     local c="$2"
     [ "$c" = null ] || c="\"$c\""
     printf '{"name":"%s","workflowName":"CI","status":"%s","conclusion":%s,"startedAt":"%s","completedAt":"%s","detailsUrl":"https://github.com/acme/repo/actions/runs/%s/job/9%s"}' \
         "${5:-shell-unit (ubuntu-latest)}" "$1" "$c" "$3" "$3" "$4" "$4"
 }
 S17_GREEN="[{\"name\":\"build\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"},$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 555)]"
-s17_man() {  # <dir> <line>...: one shard's manifest, as the CI artifact lays it out
+s17_man() {
     local d="$1/shell-unit-manifest-ubuntu-latest-shard1"
     shift
     mkdir -p "$d"
@@ -83,7 +80,6 @@ s17_at() {
     if [ -n "${S17_LP:-}${S17_RS:-}${S17_SUITES_BLOB:-}${S17_ROW_FORCE:-}" ]; then
         s17_row_json >> "$LEDGER"
     fi
-    # S17_RUNBOOK_CMD: the row is written by running the runbook's command in the repo, not by hand
     if [ -n "${S17_RUNBOOK_CMD:-}" ]; then
         s17_rb=$( cd "$S17R" && bash -c "$S17_RUNBOOK_CMD" 2>&1 ) || echo "s17_at: the runbook command failed: $s17_rb"
     fi
@@ -103,7 +99,6 @@ s17_clear() {
     reset_stubs
 }
 
-# T6 / T21: every suite has a ran-0 row in the head's run; the PR touches no plugin file
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_H1"
 check "19 T6 every suite ran 0 in CI: exit 0" "$rc" "0"
@@ -145,8 +140,6 @@ s17_at "$S17_H1"
 check "19 T8 that suite passed locally: exit 0" "$rc" "0"
 contains "19 T8: one from CI, one local" "$out" "[PASS] 19. suite evidence: 2 impacted, 1 from CI run 555, 1 local"
 
-# T8b: the row comes from the runbook's own default fence (spec 2.2), not a hand-written
-# one: pr-check step 3.6 as written, for a PR that is not an outside PR, then item 19 reads it.
 S17_MD="$HERE/../../cr/pr-check-ref/33-step3-impacted.md"
 S17_FENCE=$(awk '/^   ```bash$/ { f = 1; next } /^   ```/ { f = 0 } f && /--record/ { print; exit }' "$S17_MD")
 contains "19 T8b: the runbook's default fence records (not only on outside-pr: yes)" "$S17_FENCE" "--record --branch '<headRefName>' --head <head>"
@@ -164,7 +157,6 @@ contains "19 T8b: item 19 reads that row (both suites local, nothing left to CI)
 if [ -z "$_TIMEOUT_BIN" ]; then
 echo "ok - 19 T8c and T8d killed-mid-read rows skipped: no GNU timeout on this host"
 else
-# T8c: a ready-check killed while item 19 reads (the chief's `timeout` TERMs it) leaves no temp dir
 S17_TO_PID="$tmp/s17-term-timeout.pid"
 printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_PID" "$_TIMEOUT_BIN" "$SCRIPT" > "$tmp/s17-term-wrap.sh"
 S17_SLOW="$tmp/slow-rm"; mkdir -p "$S17_SLOW"
@@ -222,7 +214,6 @@ check "T8d: unarmed, the stalled read's own sleep is gone too" "$(kw_sleep_alive
 check "T8d: unarmed, the killed wrapper leaves none of its scratch files" "$(find "$S_KW" -maxdepth 1 -name 'ready-check-*' | wc -l | tr -d ' ')" "0"
 fi
 
-# T9: a suite CI cannot run (no manifest row) needs a local PASS
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"
 s17_at "$S17_H1"
 contains "19 T9 a suite CI never ran, no row: FAIL" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
@@ -230,7 +221,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T9 with the row listing it: exit 0" "$rc" "0"
 
-# T10 / T10b: a Local suites line needs a local PASS even when CI proved the suite
 for s17_body in "Local suites: $S17_A\n" "Local suites: $S17_A \r\n"; do
     s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_BODY="${GREEN_BODY}${s17_body}"
     s17_at "$S17_H1"
@@ -240,20 +230,17 @@ for s17_body in "Local suites: $S17_A\n" "Local suites: $S17_A \r\n"; do
     check "19 T10 Local suites line [$s17_body] with the local PASS: exit 0" "$rc" "0"
 done
 
-# T15: local proof for every suite: CI is never read
 s17_clear; STUB_DL_FAIL=1; S17_LP="[\"$S17_A\",\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T15 every suite local: exit 0" "$rc" "0"
 contains "19 T15: all local" "$out" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
 notcontains "19 T15: the manifests are never downloaded" "$(gh_log)" "run download"
 
-# T19: a Dependabot PR with a JS/TS suite and no row: FAIL, with the chief's remediation
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_AUTHOR=app/dependabot; STUB_PR_BRANCH=dependabot/npm_and_yarn/dep-2
 s17_at "$S17_HJS"
 contains "19 T19 Dependabot JS/TS suite, no row: FAIL" "$(line17 "$out")" "$S17_JS (no ran-0 row in run 555)"
 contains "19 T19: names the chief's remediation" "$out" "no impacted row at ${S17_HJS:0:7} on dependabot/npm_and_yarn/dep-2: the chief runs pr-check step 3.6"
 
-# T20: a ruled SKIP is counted and named apart from the local count; the same suite as a bare SKIP fails
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_RS="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T20 ruled SKIP: exit 0" "$rc" "0"
@@ -262,7 +249,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_A\"]"; S17_RS="[]"
 s17_at "$S17_H1"
 contains "19 T20 a bare SKIP (in neither list): FAIL" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
 
-# T5c: a row at this head on another branch, or one whose .pr names another PR, is no local proof
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_B\"]"; S17_ROW_BRANCH=other/branch
 s17_at "$S17_H1"
 contains "19 T5c a row of another branch gives no local proof" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
@@ -273,12 +259,10 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"; S17_LP="[\"$S17_B\"]"
 s17_at "$S17_H1"
 check "19 T5c control: the same row on this branch and PR proves it: exit 0" "$rc" "0"
 
-# T22: only an exact `ran 0 <path>` proves a suite
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_NEAR"
 s17_at "$S17_H1"
 contains "19 T22 ran 00, ran 10, a .bak path: not proof (ran 10 is a red CI run)" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_B (CI ran it and it failed)"
 
-# T11-T14b, T16: CI evidence only from the latest SUCCESS aggregator whose run is at the head
 S17_OLDOK=$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 554)
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 S17_ROLLUP="[$S17_OLDOK,$(s17_agg IN_PROGRESS null 2026-11-05T02:00:00Z 555)]"
@@ -395,7 +379,6 @@ s17_at "$S17_H1"
 check "19 T16 a later label run with no aggregator: exit 0" "$rc" "0"
 contains "19 T16: the go run stands" "$out" "2 from CI run 555"
 
-# T17 / T17b / T18: every read is bounded; no timeout binary FAILs
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_base=$((SECONDS - s17_t0))
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
@@ -408,7 +391,6 @@ contains "19 T17b a stalled run read: names the read" "$(line17 "$out")" "[FAIL]
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; READY_CHECK_ITEM19_BOUND=99
 s17_at "$S17_H1"
 check "19 a higher bound override is ignored: exit 0" "$rc" "0"
-# a zero bound would reach timeout as "no limit": it is ignored, so the 30 s default still ends a stalled read
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=40; READY_CHECK_ITEM19_BOUND=0
 s17_at "$S17_H1"
 contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 30s"
@@ -416,7 +398,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 PATH="$tmp/no-timeout:$PATH" s17_at "$S17_H1"
 contains "19 T18 no timeout binary: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: no timeout binary"
 
-# an impacted list the filter cannot read is a FAIL, never "0 impacted" (grep rc 2 is not grep rc 1)
 mkdir -p "$tmp/bad-grep"
 cat > "$tmp/bad-grep/grep" <<SH
 #!/usr/bin/env bash
@@ -428,7 +409,6 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 PATH="$tmp/bad-grep:$PATH" s17_at "$S17_H1"
 contains "19 an unreadable impacted list: FAIL, not 0 impacted" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot read the impacted list"
 
-# T23: an unresolvable range FAILs, never an empty list
 s17_clear
 s17_at fedcba9876543210fedcba9876543210fedcba98
 contains "19 T23 an unfetchable head: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: cannot resolve the range: cannot fetch PR head"
@@ -592,8 +572,6 @@ rm -f "$S17R/scripts/cr/impacted-suites.sh"
 git -C "$S17R" worktree remove --force "$S17_WT"
 s17_clear
 
-# T24-T25: the CI failure ledger (spec 7a). A suite left to CI that fails there at the
-# head is one row; a later head of the same PR records the extra round, once.
 S17_FL="$tmp/s17-ci-failures.jsonl"; rm -f "$S17_FL"
 s17_fl() { jq -c "select($1)" "$S17_FL" 2>/dev/null | wc -l | tr -d ' '; }
 S17_MAN_BRED="$tmp/s17-man-bred"; s17_man "$S17_MAN_BRED" "ran 0 $S17_A" "ran 1 $S17_B"
@@ -800,9 +778,6 @@ contains "9479 I4: a missing jq names jq" "$out" "jq not found"
 check    "9479 I4: a missing jq leaves no marker" "$(find "$tmp/quota/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 reset_stubs
 
-# --- the self-armed deadline, so no caller needs a `timeout` prefix ---
-# READY_CHECK_DEADLINE (whole seconds, default 150, 0 = none): argv unchanged; a stalled gh
-# read ends in a named FAIL, never a hang, and the override reaches the wrapper.
 reset_stubs
 r1_shared="$tmp/lock-cache-r1"; mkdir -p "$r1_shared"
 r1_fails0=$fails
@@ -832,7 +807,7 @@ check "R1: the holder finished its read" "$r1_hrc" "0"
 [ "$fails" -eq "$r1_fails0" ] || grep -E '^\[(PASS|FAIL)\] (1|2|3|4|5|6|16)\.' <<< "$out"
 reset_stubs
 # shellcheck source=scripts/lib/timeout-bin.sh
-. "$HERE/../../lib/timeout-bin.sh"  # the same GNU timeout (timeout or gtimeout) ready-check resolves
+. "$HERE/../../lib/timeout-bin.sh"
 REAL_TIMEOUT="$_TIMEOUT_BIN"
 if [ -z "$REAL_TIMEOUT" ]; then
   echo "ok - deadline rows skipped: no GNU timeout on this host (ready-check runs without the deadline there)"

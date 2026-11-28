@@ -75,8 +75,6 @@ while [ "$#" -gt 0 ]; do
 done
 if [ -z "$DOC" ] || [ ! -r "$DOC" ]; then usage; fi
 
-# skip <reason>: the skipped:* line, plus one row in $STATE_DIR/skips.jsonl so
-# tick.sh's fails= can count undigested wraps. Then exit 0.
 skip() {
     echo "digest=skipped:$1"
     mkdir -p "$STATE_DIR" 2>/dev/null
@@ -94,7 +92,6 @@ skip() {
 # shellcheck source=scripts/lib/load-dotenv.sh
 # shellcheck disable=SC1091
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then
-    # A shell without HANDOVER_DIR would file the doc against the stub folder; read the configured root from the primary checkout's .env.
     load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
 fi
 # shellcheck source=scripts/handover/chief-kit/worker-transcripts.sh
@@ -107,7 +104,6 @@ fi
 WORK="$(tmpdir)" || skip no-tmp
 trap 'rm -rf "$WORK"' EXIT
 
-# ---------- who: closed-shape fields only (worker_ledger.py refuses anything else)
 who_args() {
     local stem worker ticket pr chief doc_rel root lane
     stem="$(basename "$DOC" .md)"
@@ -129,13 +125,11 @@ who_args() {
         *) doc_rel="$(basename "$DOC")" ;;
     esac
     printf '%s\n' --doc "$doc_rel"
-    # a worker's session name is its doc's stem; the launcher's record is filed under it
     if [[ "$stem" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ ]]; then
         printf '%s\n' --launch-name "$stem"
     fi
 }
 
-# ---------- settle: pid gone and the session's files unchanged for QUIET s
 snapshot() {
     { stat -c '%n %Y %s' "$1" 2>/dev/null
       find "${1%.jsonl}" -name '*.jsonl' -exec stat -c '%n %Y %s' {} + 2>/dev/null; } | sort
@@ -152,8 +146,7 @@ settle() {
     done
 }
 
-# ---------- record: the P2 writer, then the one result line
-summary() { # summary <digest> <word>
+summary() {
     jq -r --arg w "$2" '
         def b: if . == true or . == 1 then "1" elif . == false or . == 0 then "0" else "-" end;
         def n: if type == "number" then tostring else "-" end;
@@ -163,7 +156,7 @@ summary() { # summary <digest> <word>
         (if (.exploration | type) == "object" then " explore=\(.exploration.tokens | n):\(.exploration.reads | n)r\(.exploration.searches | n)s:\(.exploration.cut // "-")" else "" end)
     ' "$1" 2>/dev/null
 }
-record() { # record <digest-file> [<digest-error>]
+record() {
     local args=() a
     while IFS= read -r a; do args+=("$a"); done <<EOF
 $(who_args)
@@ -171,11 +164,11 @@ EOF
     [ -z "${2:-}" ] || args+=(--digest-error "$2")
     timeout -k 5 30 python3 "$LD_DIR/worker_ledger.py" record --digest "$1" --state-dir "$STATE_DIR" "${args[@]}" >/dev/null 2>&1
 }
-failed_digest() { # failed_digest <sid> <reason>
+failed_digest() {
     printf '{"digest_v":1,"mapper_v":1,"trajectory_v":null,"session":"%s","status":"inconclusive","model":null,"metrics":{},"failures":[]}\n' "$1" > "$WORK/failed.json"
     if record "$WORK/failed.json" "$2"; then echo "digest=failed:$2"; else echo "digest=failed:ledger"; fi
 }
-digest_one() { # digest_one <sid> <journal> <pid-or-empty> <wait:0|1>
+digest_one() {
     local sid="$1" j="$2" pid="$3" settled=1 rc status
     if [ -z "$j" ] || [ ! -f "$j" ]; then failed_digest "$sid" no-journal; return; fi
     if [ "$4" = 1 ] && ! settle "$pid" "$j"; then settled=0; fi
@@ -203,7 +196,6 @@ digest_one() { # digest_one <sid> <journal> <pid-or-empty> <wait:0|1>
     esac
 }
 
-# ---------- close mode -------------------------------------------------------
 if [ "$SID_SET" = 1 ]; then
     printf '%s' "$SID" | grep -qE "$UUID_RE" || skip no-session
     if [ -z "$JOURNAL" ] || [ "$(transcript_sid "$JOURNAL")" != "$SID" ]; then
@@ -213,14 +205,6 @@ if [ "$SID_SET" = 1 ]; then
     exit 0
 fi
 
-# ---------- the launcher's record: session_ids: in the front matter ----------
-# headed-arm-worker.sh appends each launch's uuid, so a relaunched
-# worker or a doc with no resume_cwd is still found. Digested directly, any window.
-# the doc is writable by the worker it describes, so a worker can list
-# another session's uuid here and that session is then digested under this worker.
-# Documented, not guarded: the digest is attribution only (no gate, merge or
-# permission reads it), and the same worker already writes its own Results
-# bullets, so an id check would not make the doc any more trustworthy.
 ids=""
 [ "$(head -n 1 "$DOC")" != "---" ] \
     || ids="$(awk 'NR == 1 { next } /^---$/ { exit } { print }' "$DOC" | sed -n 's/^session_ids: *//p' | tr ',' '\n' | tr -d ' ' | grep -E "$UUID_RE" | awk '!seen[$0]++')"
@@ -234,26 +218,17 @@ while IFS= read -r sid; do
 done <<EOF
 $ids
 EOF
-# The search below still runs: a worker launched before the ids existed and
-# relaunched after records only the relaunch. Its outcome is a skip only when
-# the ids found nothing either.
 fb_skip() {
     [ "$members" -eq 0 ] || exit 0
     if [ -n "$ids" ]; then skip no-journal; else skip "$1"; fi
 }
 
-# ---------- fallback: the worker's chain from its doc (spec 1.2) ----------------
 cwd="$(sed -n '1,/^---$/{s/^resume_cwd: *//p;}' "$DOC" | head -n 1)"
 [ -n "$cwd" ] || fb_skip no-resume-cwd
 day="$(basename "$DOC" .md | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | tail -n 1)"
 live="$(grep -m1 -oE '^- [0-9]{2}:[0-9]{2} LIVE' "$DOC" | grep -oE '[0-9]{2}:[0-9]{2}')"
 wrapped="$(grep -oE '^- [0-9]{2}:[0-9]{2} WRAPPED' "$DOC" | tail -n 1 | grep -oE '[0-9]{2}:[0-9]{2}')"
 if [ -z "$day" ] || [ -z "$live" ] || [ -z "$wrapped" ]; then fb_skip no-window; fi
-# wall_after <epoch> <HH:MM>: the first instant at or after <epoch> whose local
-# clock reads HH:MM, on that day or the next. A wall time inside a DST fall-back
-# reads twice an hour apart, so a same-day decrease there is no midnight
-# candidates are probed +/-2h so a 2h change (Antarctica/Troll)
-# is covered; a decrease no same-day instant explains is one.
 wall_after() {
     local d e c best="" today
     today="$(date -d "@$1" +%F)"
@@ -268,9 +243,6 @@ wall_after() {
     done
     printf '%s' "$best"
 }
-# Walk the HH:MM bullets, first LIVE .. last WRAPPED, as real instants: LIVE is
-# its earliest reading on the doc's day, each later bullet the first instant at
-# or after the one before it.
 lo="$(date -d "$day $live" +%s)"
 cur="" hi=""
 while read -r _ hm word _; do
@@ -291,13 +263,11 @@ ident="$(worker_identity "$DOC")"
 candidates="$(printf '%s\n%s\n' "${ident#*$'\t'}" "$(basename "$DOC" .md)" | tr ',' '\n' | sed '/^$/d')"
 slug="$(printf '%s' "$cwd" | sed 's/[^A-Za-z0-9]/-/g')"
 [ -d "$PROJECTS/$slug" ] || fb_skip no-chain
-# Every file of the worker's own project dir, whole: a chain spans days and
-# renames, so the close's recent-and-head-bounded first pass would hide members.
 while IFS= read -r j; do
     [ -n "$j" ] || continue
     sid="$(transcript_sid "$j")"
-    printf '%s' "$sid" | grep -qE "$UUID_RE" || continue  # a subagent file, not a session
-    ! printf '%s\n' "$ids" | grep -qxF "$sid" || continue  # already digested by id
+    printf '%s' "$sid" | grep -qE "$UUID_RE" || continue
+    ! printf '%s\n' "$ids" | grep -qxF "$sid" || continue
     first="$(head -n 40 "$j" | jq -r 'select(type == "object") | [.cwd // empty, .timestamp // empty] | @tsv' 2>/dev/null)"
     jcwd="$(printf '%s\n' "$first" | awk -F'\t' 'NF == 2 { print $1; exit }')"
     jts="$(printf '%s\n' "$first" | awk -F'\t' 'NF == 2 { print $2; exit }')"

@@ -20,7 +20,7 @@ REAL_HOME="$HOME"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/holds-test.XXXXXX")" || exit 1
 W="$(cd "$W" && pwd -P)"
-trap 'chmod -R u+rwx "$W" 2>/dev/null; rm -rf "$W"' EXIT  # restore modes first: a chmod 000 row would block the cleanup
+trap 'chmod -R u+rwx "$W" 2>/dev/null; rm -rf "$W"' EXIT
 
 export HOME="$W/home" HANDOVER_DIR="$W/h" XDG_RUNTIME_DIR="$W/xdg" HIMMELCTL_CACHE_DIR="$W/cache" HIMMEL_CONFIG_DIR="$W/cfg"
 mkdir -p "$HOME" "$HANDOVER_DIR/u/r/sub" "$XDG_RUNTIME_DIR" "$HIMMELCTL_CACHE_DIR" "$HIMMEL_CONFIG_DIR" "$W/bin"
@@ -37,7 +37,6 @@ pass() { total=$((total + 1)); printf 'ok - %s\n' "$1"; }
 fail() { total=$((total + 1)); printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in '$2')" ;; esac; }
-# owner_set <lock dir> <field> <value>: rewrite one field of a lock's owner.json (portable, no sed -i)
 owner_set() {
     python3 -I -c "
 import json, sys
@@ -66,7 +65,6 @@ slugdir() { printf '%s/%s' "$REG" "$(esc "${1:-$R}")"; }
 rowf() { printf '%s/%s' "$(slugdir "${2:-$R}")" "$(esc "$1")"; }
 touch_ago() { local s="$1"; shift; touch "$@" && python3 -c 'import os,sys,time; t=time.time()-int(sys.argv[1]); [os.utime(f,(t,t)) for f in sys.argv[2:]]' "$s" "$@"; }
 ev_count() { if [ -f "$EVENTS" ]; then wc -l < "$EVENTS" | tr -d ' '; else echo 0; fi; }
-# put_row <path> <key> <label> <doc> [source] [pr] [repo]: a row written by hand, aged past the grace
 put_row() {
     local f
     f="$(rowf "$1" "${7:-}")"
@@ -79,7 +77,6 @@ lock_hold() { bash "$QL" acquire "$1" "${2:-sess-$(basename "$1")}" > /dev/null 
 lock_host() { sed -n 's/.*"host":"\([^"]*\)".*/\1/p' "$1/owner.json" | head -n 1; }
 lock_dir_of() { printf '%s/.locks/queue/u__r__%s.lock' "$HANDOVER_DIR" "$(basename "$1" .md)"; }
 
-# stubs
 cat > "$W/bin/gh-open" <<'STUB'
 #!/usr/bin/env bash
 echo OPEN
@@ -110,12 +107,10 @@ chmod +x "$W/bin/"*
 
 K1=PROJ-9101 K2=PROJ-9102
 
-# ---- no module yet: the whole suite is RED until holds.py exists
 if [ ! -f "$SUT" ]; then
     fail "holds.py exists ($SUT)"
 fi
 
-# ---- I1: a second claim is refused and names the holder; a grant lets it through
 D01="$(mkdoc PROJ-9101-case.md)"
 lock_hold "$D01"
 put_row scripts/c01.sh $K1 alpha "$D01"
@@ -128,7 +123,6 @@ run hp claim --key $K2 --label beta --doc "$(mkdoc PROJ-9102-case.md)" --repo "$
 same "I1 the granted key claims the file" "$RC" 0
 same "I1 the holder's row is untouched by the grant" "$(cut -f1 "$(rowf scripts/c01.sh)")" "$K1"
 
-# ---- I4 and I3: liveness goes by key
 DB="$(mkdoc PROJ-9102-case.md)"
 put_row scripts/c02.sh PROJ-9112 alpha "$(mkdoc PROJ-9112-case.md)"
 touch "$(rowf scripts/c02.sh)"
@@ -164,9 +158,6 @@ put_row scripts/c07.sh PROJ-9117 alpha "$D07"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c07.sh
 same "I3 a wrapped worker with an unwrapped RESUME doc under 24 h keeps its rows" "$RC" 1
 
-# a RESUME doc is consumed only by an explicit mention (a WRAPPED doc names it outside its last bullet), never by a file mtime,
-# a shared leg number or a shared stem: a stale hold costs a 24 h wait, a wrong release a double launch.
-# The old real shape (the worker wrapped its own doc, same leg, no mention) used to release the rows; it now holds.
 D11R="$(mkdoc PROJ-9420-N1b-RESUME.md '# resume doc')"
 touch_ago 3600 "$D11R"
 D11="$(mkdoc PROJ-9420-N1-case.md '- 10:00 WRAPPED — PR merged')"
@@ -179,7 +170,6 @@ D12="$(mkdoc PROJ-9421-N1-case.md '- 10:00 WRAPPED — resume doc PROJ-9421-N1b-
 put_row scripts/c12.sh PROJ-9421 alpha "$D12"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c12.sh
 same "I3 ... unless that WRAPPED bullet hands off to the RESUME doc (the successor lives)" "$RC" 1
-# a newer WRAPPED doc proves nothing about a RESUME doc it has no link to (the 24 h residual the chief accepted)
 D13R="$(mkdoc PROJ-9422-N1b-RESUME.md '# resume doc')"
 touch_ago 3600 "$D13R"
 D13="$(mkdoc PROJ-9422-N2-case.md '- 10:00 WRAPPED — PR merged')"
@@ -198,7 +188,6 @@ D15="$(mkdoc PROJ-9424-case.md '- 10:00 WRAPPED — PR merged')"
 put_row scripts/c15.sh PROJ-9424 alpha "$D15"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c15.sh
 same "I3 a WRAPPED doc named as the RESUME doc minus -RESUME, with no mention of it, holds (changed: a shared stem is no link)" "$RC" 1
-# a RESUME doc made AFTER its stem doc wrapped is new live work: the stem doc's WRAPPED bullet cannot have released it
 D18="$(mkdoc PROJ-9427-case.md '- 10:00 WRAPPED — PR merged')"
 touch_ago 10800 "$D18"
 mkdoc PROJ-9427-case-RESUME.md '# resume doc, made after the stem doc wrapped' > /dev/null
@@ -211,7 +200,6 @@ D16="$(mkdoc PROJ-9425-N7c-case.md $'- 09:00 LIVE — PROJ-9425-N7f-RESUME.md\n-
 put_row scripts/c16.sh PROJ-9425 alpha "$D16"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c16.sh
 same "I3 a same-leg WRAPPED doc whose last bullet names the RESUME doc still holds, a mention elsewhere too" "$RC" 1
-# touching an old WRAPPED doc of the leg (a later edit bumps its mtime past the RESUME doc) must not release a live RESUME's rows
 D17R="$(mkdoc PROJ-9426-N3b-RESUME.md '# resume doc')"
 touch_ago 3600 "$D17R"
 D17="$(mkdoc PROJ-9426-N3-case.md '- 10:00 WRAPPED — PR merged')"
@@ -226,7 +214,6 @@ touch_ago 90000 "$HANDOVER_DIR/u/r/PROJ-9118-N1-RESUME.md"
 put_row scripts/c08.sh PROJ-9118 alpha "$(mkdoc PROJ-9118-case.md)"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c08.sh
 same "I3 a RESUME doc over 24 h no longer holds the rows (taken over)" "$RC" 0
-# and the late launch is refused, naming the new holder
 run hp seed --key PROJ-9118 --label alpha --doc "$(mkdoc PROJ-9118-seed.md '> **Writes:** scripts/c08.sh')" --repo "$R"
 same "I3 the late launch is refused" "$RC" 1
 contains "I3 the late launch names the new holder" "$ERR" "$K2"
@@ -236,7 +223,6 @@ put_row scripts/c09.sh PROJ-9119 alpha "$(mkdoc PROJ-9119-case.md)"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c09.sh
 same "I3 a WRAPPED RESUME doc holds nothing" "$RC" 0
 
-# real queue-lock states: CORRUPT blocks, plain STALE blocks, STALE-DEAD passes, another host's token blocks
 D10="$(mkdoc PROJ-9120-case.md)"
 mkdir -p "$(lock_dir_of "$D10")"
 put_row scripts/c10.sh PROJ-9120 alpha "$D10"
@@ -267,12 +253,10 @@ put_row scripts/c13.sh PROJ-9123 alpha "$D13"
 run env QUEUE_LOCK_TTL_SECONDS=0 python3 -I "$SUT" claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c13.sh
 same "I4 another host's token (death not proven) blocks" "$RC" 1
 
-# Review Focus 5: a merged PR's row is freed lazily
 put_row scripts/c14.sh PR-88 branch:x "" pr 88
 run env HOLDS_GH="$W/bin/gh-merged" python3 -I "$SUT" claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c14.sh
 same "RF5 a merged PR row is dead, claim passes" "$RC" 0
 
-# ---- I11: parallel claims, parallel takers, refused seed
 hp claim --key PROJ-9131 --label p1 --doc "$(mkdoc PROJ-9131-case.md)" --repo "$R" scripts/c20.sh > "$W/o1" 2> "$W/e1" &
 p1=$!
 hp claim --key PROJ-9132 --label p2 --doc "$(mkdoc PROJ-9132-case.md)" --repo "$R" scripts/c20.sh > "$W/o2" 2> "$W/e2" &
@@ -301,7 +285,6 @@ same "I11 a seed refused on its third file exits 1" "$RC" 1
 same "I11 a refused seed leaves no row (first file)" "$([ -e "$(rowf scripts/c22a.sh)" ] && echo row || echo none)" none
 same "I11 a refused seed leaves no row (second file)" "$([ -e "$(rowf scripts/c22b.sh)" ] && echo row || echo none)" none
 
-# seed with one file granted passes it; an ungranted file in the same seed is refused
 D23="$(mkdoc PROJ-9138-case.md)"
 lock_hold "$D23"
 put_row scripts/c23x.sh PROJ-9138 alpha "$D23"
@@ -316,8 +299,7 @@ run hp seed --key PROJ-9140 --label seeder --doc "$DS3" --repo "$R"
 same "I11 an ungranted file in the same seed is refused" "$RC" 1
 same "I11 ... and its earlier row is rolled back" "$([ -e "$(rowf scripts/c23w.sh)" ] && echo row || echo none)" none
 
-# ---- I5: every fault passes, one events.log line (stderr when the log itself cannot be written)
-fault_case() {  # fault_case <name> <path> <env-prefix...> ; the row at <path> must already exist
+fault_case() {
     local name="$1" path="$2" before; shift 2
     before="$(ev_count)"
     run env "$@" python3 -I "$SUT" claim --key $K2 --label beta --doc "$DB" --repo "$R" "$path"
@@ -365,7 +347,6 @@ else
     pass "I5 (root: unreadable-register rows skipped)"
 fi
 
-# off: the sentinel passes a claim of a held path
 D30="$(mkdoc PROJ-9160-case.md)"
 lock_hold "$D30"
 put_row scripts/c30.sh PROJ-9160 alpha "$D30"
@@ -378,7 +359,6 @@ same "on removes the sentinel" "$RC" 0
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c30.sh
 same "with the sentinel off again, the held path is refused" "$RC" 1
 
-# ---- I9: a worker (HIMMEL_CONSOLE_LEG=1) can neither grant nor switch the barrier off
 run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" grant --key $K2 --repo "$R" scripts/c30.sh
 same "I9 grant under HIMMEL_CONSOLE_LEG=1 exits 1" "$RC" 1
 run env HIMMEL_CONSOLE_LEG=1 python3 -I "$SUT" off --reason sneaky
@@ -399,7 +379,6 @@ contains "I9 ... and names the operator's bypass launch" "$ERR" "the operator la
 run hp grant --key $K2 --repo "$R" scripts/handover/chief-kit/holds-exempt.txt
 same "I9 a grant on the exempt list (itself a trust path) exits 1" "$RC" 1
 
-# ---- I10: an exempt file is never held; a file off the list always can be
 D31="$(mkdoc PROJ-9161-case.md)"
 lock_hold "$D31"
 put_row scripts/ci/suite-tiers.tsv PROJ-9161 alpha "$D31"
@@ -411,7 +390,6 @@ run hp claim --key PROJ-9161 --label alpha --doc "$D31" --repo "$R" scripts/c31.
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c31.sh
 same "I10 a file off the list can be held" "$RC" 1
 
-# ---- parse
 DP="$(mkdoc PROJ-9170-parse.md '# t
 > **Writes:** scripts/p1.sh scripts/ptree/ (read only: docs/x.md) scripts/p2.py
 > scripts/p3.sh
@@ -436,7 +414,6 @@ s = importlib.util.spec_from_file_location('holds', '$SUT'); m = importlib.util.
 print(m.parse_text('> **Writes:** scripts/q1.sh', '$R'))"
 same "parse_text is importable" "$OUT" "[('file', 'scripts/q1.sh')]"
 
-# ---- read and release
 DR="$(mkdoc PROJ-9180-case.md)"
 put_row scripts/r1.sh PROJ-9180 lab "$DR"
 put_row scripts/r2.sh PROJ-9180 lab "$DR"
@@ -472,13 +449,11 @@ same "release removes the other brief row of this doc" "$([ -e "$(rowf scripts/r
 same "release leaves this doc's claim row" "$([ -e "$(rowf scripts/rel3.sh)" ] && echo row || echo none)" row
 same "release leaves another doc's brief row" "$([ -e "$(rowf scripts/rel1.sh)" ] && echo row || echo none)" row
 
-# ---- Review Focus 4: spaces and % round-trip through read
 run hp claim --key PROJ-9190 --label lab --doc "$(mkdoc PROJ-9190-case.md)" --repo "$R" 'scripts/a b%c.sh'
 same "RF4 a path with a space and % is claimed" "$RC" 0
 run hp read --repo "$R"
 contains "RF4 ... and round-trips through read" "$OUT" "$(printf 'scripts/a b%%c.sh\tPROJ-9190')"
 
-# ---- repo identity: a linked worktree and its primary share one row
 git -C "$R" worktree add -q "$W/wt" -b wt-branch
 run hp claim --key PROJ-9191 --label lab --doc "$(mkdoc PROJ-9191-case.md)" --repo "$W/wt" scripts/w1.sh
 same "repo identity: claim from a linked worktree exits 0" "$RC" 0
@@ -488,19 +463,16 @@ contains "repo identity: read from the primary shows the worktree's row" "$OUT" 
 run hp claim --key PROJ-9192 --label lab --doc "$DB" --repo "$R" scripts/w1.sh
 same "repo identity: the primary sees the same claim" "$RC" 1
 
-# ---- an absolute path inside a linked worktree is the same row as its repo-relative spelling
 run hp claim --key PROJ-9210 --label lab --doc "$(mkdoc PROJ-9210-case.md)" --repo "$W/wt" "$W/wt/scripts/a1.sh"
 same "abs path in a worktree: the claim exits 0" "$RC" 0
 same "abs path in a worktree: the row sits under the repo-relative name" "$([ -e "$(rowf scripts/a1.sh)" ] && echo row || echo none)" row
 run hp claim --key PROJ-9211 --label lab --doc "$DB" --repo "$R" scripts/a1.sh
 same "abs path in a worktree: the repo-relative claim by another key is refused" "$RC" 1
 
-# ---- --repo naming a plain subdirectory of the checkout is not a worktree root
 run hp claim --key PROJ-9215 --label lab --doc "$(mkdoc PROJ-9215-case.md)" --repo "$R/scripts" "$R/scripts/sub1.sh"
 same "repo subdirectory: the claim exits 0" "$RC" 0
 same "repo subdirectory: the row keeps its full repo-relative name" "$([ -e "$(rowf scripts/sub1.sh)" ] && echo row || echo none)" row
 
-# ---- an absolute bucket path outside the repo: seeded, held against a rival, and released with the launch
 ABSF="$W/h/u/r/specs/abs-case.md"
 DAB1="$(mkdoc PROJ-9212-case.md "> **Writes:** $ABSF")"
 DAB2="$(mkdoc PROJ-9213-case.md "> **Writes:** $ABSF")"
@@ -530,7 +502,6 @@ same "S8 ... and the second key made no repo row either" "$([ -e "$(rowf scripts
 run hp release --key ZZS-9701 --repo "$R" --doc "$S8DA"
 rm -f "$REG/OFF"
 
-# ---- a key that is not a ticket key is a usage error and makes no row
 run hp claim --key not-a-key --label lab --doc "$DB" --repo "$R" scripts/k1.sh
 same "bad key: claim exits 2" "$RC" 2
 same "bad key: claim makes no row" "$([ -e "$(rowf scripts/k1.sh)" ] && echo row || echo none)" none
@@ -539,12 +510,10 @@ same "bad key: seed exits 2" "$RC" 2
 run hp claim --key $'PROJ-9216\n' --label lab --doc "$DB" --repo "$R" scripts/k2.sh
 same "bad key: a trailing newline is refused too" "$RC" 2
 
-# ---- a real file whose name looks like a grant sibling is never held (it would read as a grant)
 run hp claim --key PROJ-9214 --label lab --doc "$DB" --repo "$R" scripts/x6.sh.grant.PROJ-42
 same "grant-looking name: the claim passes" "$RC" 0
 same "grant-looking name: no row is made" "$([ -e "$(rowf scripts/x6.sh.grant.PROJ-42)" ] && echo row || echo none)" none
 
-# ---- an unreadable part of the bucket is a fault (unknown), never read as "no successor doc"
 if [ "$(id -u)" != 0 ]; then
     put_row scripts/f9.sh PROJ-9220 alpha "$(mkdoc PROJ-9220-case.md)"
     mkdir -p "$HANDOVER_DIR/u/r/locked9"
@@ -557,15 +526,13 @@ if [ "$(id -u)" != 0 ]; then
     same "unreadable bucket subdir: one events.log line" "$(( $(ev_count) - before ))" 1
 fi
 
-# ---- F1: a crash is a fault (exit 2 and an events.log line), never a refusal (exit 1)
 before="$(ev_count)"
-run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" $'scripts/\xff-crash.sh'  # a lone surrogate: name.encode('utf-8') raises
+run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" $'scripts/\xff-crash.sh'
 same "F1 a crash exits 2, never 1 (1 means refused)" "$RC" 2
 same "F1 ... and leaves one events.log line" "$(( $(ev_count) - before ))" 1
 contains "F1 ... a fault line" "$(tail -n 1 "$EVENTS")" fault
 if [ -n "$ERR" ]; then pass "F1 ... and says so on stderr"; else fail "F1 ... and says so on stderr"; fi
 
-# ---- finding 2: git failing for a linked worktree is a fault, never a second slug
 mkdir -p "$W/gitfail"
 printf '#!/usr/bin/env bash\nexit 128\n' > "$W/gitfail/git"
 chmod +x "$W/gitfail/git"
@@ -582,7 +549,6 @@ run env PATH="$W/gitfail:$PATH" python3 -I "$SUT" claim --key PROJ-9302 --label 
 same "F2 git failing, --repo the primary checkout: the path as given is its identity, exit 0" "$RC" 0
 same "F2 ... the row sits in the primary's directory" "$([ -e "$(rowf scripts/g2.sh)" ] && echo row || echo none)" row
 
-# ---- findings 3 and 4: a rename alias is folded before the trust test, and an empty registry folds nothing
 R2="$W/repo2"
 mkdir -p "$R2/scripts/lib" "$R2/scripts/ci"
 printf 'scripts/oldci\tscripts/ci\tdirectory\tfail\tx\tx\nscripts/oldx\tscripts/newx\tdirectory\tfail\tx\tx\n' > "$R2/scripts/lib/rename-aliases.tsv"
@@ -607,14 +573,12 @@ same "F4 ... and the path stays as written" "$([ -e "$(rowf scripts/oldx/b.sh)" 
 run hp claim --key PROJ-9304 --label lab --doc "$DB" --repo "$R" scripts/newx/b.sh
 same "F4 an empty registry: the new spelling is another file" "$RC" 0
 
-# ---- finding 5: a path is normalised before it is matched against the repo
 run hp claim --key PROJ-9310 --label lab --doc "$DB" --repo "$R" "$R/scripts/../../esc1.sh"
 same "F5 a path that climbs out of the repo is not read as inside it" "$([ -e "$(rowf ../esc1.sh)" ] && echo row || echo none)" none
 same "F5 ... it is an absolute path, under _abs" "$([ -e "$REG/_abs/$(esc "$W/esc1.sh")" ] && echo row || echo none)" row
 run hp claim --key PROJ-9311 --label lab --doc "$DB" --repo "$R" "$R/../repo/scripts/esc2.sh"
 same "F5 a path that leaves and re-enters the repo is inside it" "$([ -e "$(rowf scripts/esc2.sh)" ] && echo row || echo none)" row
 
-# ---- finding 6: a doc that cannot be found, or a root that cannot be resolved, is put to the lock or reads unknown
 run bash -c 'cd "$1" && shift && exec python3 -I "$@"' _ "$HANDOVER_DIR/u/r" "$SUT" claim --key PROJ-9320 --label lab --doc PROJ-9320-rel.md --repo "$R" scripts/m0.sh
 same "F6 --doc is made absolute" "$(cut -f3 "$(rowf scripts/m0.sh)")" "$HANDOVER_DIR/u/r/PROJ-9320-rel.md"
 GONE="$HANDOVER_DIR/u/r/PROJ-9321-gone.md"
@@ -644,7 +608,6 @@ same "F6 ... the holder's row is not taken over" "$(cut -f1 "$(rowf scripts/m3.s
 same "F6 ... one events.log line" "$(( $(ev_count) - before ))" 1
 same "F6 ... and the lock was asked (one sweep)" "$(grep -cxF -- 'status --sweep' "$W/ql-free-calls")" 1
 
-# ---- F6b: a gone RESUME-named doc with a free lock is dead, not unknown
 GRS="$HANDOVER_DIR/u/r/PROJ-9340-N1-RESUME.md"
 put_row scripts/rs1.sh PROJ-9340 alpha "$GRS"
 before="$(ev_count)"
@@ -655,14 +618,12 @@ same "F6 ... as a takeover, not a fault" "$(tail -n +$((before + 1)) "$EVENTS" |
 run hp alive --repo "$R" scripts/rs1.sh
 same "F6 ... and alive says the row is the taker's, never unknown" "$OUT" alive
 
-# ---- F1b: argument parsing is inside the fault path too
 mkdir -p "$W/gonecwd"
 before="$(ev_count)"
 run bash -c 'mkdir -p "$1" && cd "$1" && rmdir "$1" && shift && exec python3 -I "$@"' _ "$W/gonecwd" "$SUT" claim --key $K2 --label beta --doc rel.md --repo "$R" scripts/gc1.sh
 same "F1 a removed cwd with a relative --doc exits 2, never 1" "$RC" 2
 same "F1 ... and leaves one events.log line" "$(( $(ev_count) - before ))" 1
 
-# ---- finding 7: read --keys does not drop a row it cannot read
 R4="$W/repo4"
 mkdir -p "$R4"
 git -C "$R4" init -q -b main || exit 1
@@ -685,7 +646,6 @@ printf 'PROJ-9330\tlab\t%s\tbogus-source\t\n' "$DB" > "$(rowf scripts/z4.sh "$R4
 run hp read --repo "$R4" --keys
 contains "F7 an unreadable row never frees its key: alive stays alive, the count includes the junk row" "$OUT" "$(printf 'PROJ-9330\talive\t2')"
 
-# ---- F6c: a RESUME-named doc that cannot be read is a fault (unknown), never a dead holder
 if [ "$(id -u)" != 0 ]; then
     GU="$(mkdoc PROJ-9350-N1-RESUME.md '# resume doc')"
     chmod 000 "$GU"
@@ -698,7 +658,6 @@ if [ "$(id -u)" != 0 ]; then
     same "F6c ... one events.log line, a fault" "$(tail -n +$((before + 1)) "$EVENTS" | cut -f2 | tr '\n' ' ')" "fault "
 fi
 
-# ---- F7b: a junk row of a key makes that key unknown even when its readable row is dead
 R5="$W/repo5"
 mkdir -p "$R5"
 git -C "$R5" init -q -b main || exit 1
@@ -709,7 +668,6 @@ touch_ago 7200 "$(rowf scripts/a1.sh "$R5")" "$(rowf scripts/b1.sh "$R5")"
 run hp read --repo "$R5" --keys
 same "F7b read --keys: a dead row then a junk row of the same key reads that key unknown, never dead" "$(printf '%s\n' "$OUT" | grep '^PROJ-9351')" "$(printf 'PROJ-9351\tunknown\t2')"
 
-# ---- Task 2: seed exit 3 on a claim fault, fallback doc, repoint, deadline, backfill
 mkdir -p "$(slugdir)"
 printf 'not a row\n' > "$(rowf scripts/t2bad.sh)"
 DT1="$(mkdoc PROJ-9401-case.md '> **Writes:** scripts/t2bad.sh scripts/t2ok.sh')"
@@ -727,7 +685,6 @@ DT3="$(mkdoc PROJ-9403-case-RESUME.md '# resume doc, nothing anywhere')"
 run hp seed --key PROJ-9403 --label N3 --doc "$DT3" --repo "$R"
 same "T2 seed: no Writes anywhere exits 0" "$RC" 0
 same "T2 seed: ... and makes no row" "$(grep -rlF "$DT3" "$(slugdir)" 2>/dev/null | wc -l | tr -d ' ')" 0
-# the fallback is for a RESUME doc only; a plain brief with no Writes line seeds nothing of its predecessor's
 DT4P="$(mkdoc PROJ-9406-N1-case.md '> **Writes:** scripts/t2fb2.sh')"
 touch_ago 3600 "$DT4P"
 DT4="$(mkdoc PROJ-9406-N2-case.md '# plain brief, no Writes line')"
@@ -756,7 +713,6 @@ print(m.repoint_row(os.path.dirname('$rp4'), os.path.basename('$rp4'), 'PROJ-940
 same "T2 repoint: a failed write reports a fault" "$OUT" fault
 same "T2 repoint: ... and the original row is still there" "$(cat "$rp4" 2>/dev/null)" "$rp4_before"
 
-# the race: a contender claims while repoint has the row renamed aside. It must not take the absent path.
 put_row scripts/t2rp5.sh PROJ-9410 oldlabel "$HANDOVER_DIR/u/r/PROJ-9410-old.md"
 rp5="$(rowf scripts/t2rp5.sh)"
 run python3 -I -c "
@@ -787,7 +743,6 @@ contains "T2 seed: ... and it is the between-claims check that stopped it" "$ERR
 same "T2 seed: ... after exactly one stub call" "$(wc -l < "$W/ql-hang-calls" | tr -d ' ')" 1
 same "T2 seed: ... the row made before the deadline is kept" "$(cut -f1 "$(rowf scripts/t2fr.sh)")" PROJ-9406
 
-# a holder with 10 docs and a hung lock script: the deadline is a ceiling for the whole row, not 15 s a doc
 for i in 1 2 3 4 5 6 7 8 9 10; do mkdoc "PROJ-9430-N$i-case.md" '# doc' > /dev/null; done
 touch_ago 7200 "$HANDOVER_DIR"/u/r/PROJ-9430-N*-case.md
 put_row scripts/t2ten.sh PROJ-9430 ten "$HANDOVER_DIR/u/r/PROJ-9430-N1-case.md"
@@ -800,8 +755,7 @@ t1="$(date +%s)"
 same "T2 seed: a holder with 10 docs and a hung lock script ends inside 20 s" "$([ "$((t1 - t0))" -lt 20 ] && echo yes || echo no)" yes
 same "T2 seed: ... with at most one stub call (past the deadline nothing is spawned)" "$([ "$(wc -l < "$W/ql-hang-calls" | tr -d ' ')" -le 1 ] && echo yes || echo no)" yes
 
-# a deadline that passes inside the LAST claim (or the last repointed row) is still a passed deadline: exit 3
-R2="$W/repo-last-row"; mkdir -p "$R2"; git -C "$R2" init -q -b main  # its own register: exactly one row, so only the check after the last row can fire
+R2="$W/repo-last-row"; mkdir -p "$R2"; git -C "$R2" init -q -b main
 mkdir -p "$(slugdir "$R2")"
 printf '%s\t%s\t%s\t%s\t%s\n' PROJ-9413 slowrp "$HANDOVER_DIR/u/r/PROJ-9413-old.md" brief '' > "$(rowf scripts/t2dl.sh "$R2")"
 run python3 -I -c "
@@ -817,7 +771,6 @@ print(m.op_repoint(argparse.Namespace(key='PROJ-9413', label='n', doc='d.md', re
 "
 same "T2 seed and repoint: a deadline passed inside the last claim or row exits 3" "$OUT" "$(printf '3\n3')"
 
-# repoint on 3 rows with a deadline that passes inside the first: it stops between rows, the later rows keep their old label
 R3="$W/repo-three-rows"; mkdir -p "$R3"; git -C "$R3" init -q -b main
 mkdir -p "$(slugdir "$R3")"
 for f in a b c; do printf '%s\t%s\t%s\t%s\t%s\n' PROJ-9415 oldlab "$HANDOVER_DIR/u/r/PROJ-9415-old.md" brief '' > "$(rowf scripts/t2m$f.sh "$R3")"; done
@@ -848,7 +801,6 @@ touch_ago 7200 "$(rowf scripts/t2ba.sh)"
 run hp alive --repo "$R" scripts/t2ba.sh
 same "T2 backfill: a row past the grace with the worker's lock held reads alive" "$OUT" alive
 
-# ---- merged PR first, sidecars, _abs keys, directory lines, sync-prs, gc, one lock sweep
 G3M="$(mkdoc PROJ-9500-N1-case-RESUME.md '# resume doc, unwrapped, fresh')"
 put_row scripts/t3m.sh PROJ-9500 alpha "$G3M" pr 4999
 run env HOLDS_GH="$W/bin/gh-merged" python3 -I "$SUT" alive --repo "$R" scripts/t3m.sh
@@ -945,7 +897,6 @@ chmod +x "$W/bin/ql-none"
 run env HOLDS_QUEUE_LOCK="$W/bin/ql-none" python3 -I "$SUT" read --repo "$R" --paths-from "$W/paths-sweep"
 same "T3 a sweep that says no held locks leaves every doc free, so its rows read dead" "$(printf '%s\n' "$OUT" | grep 't3w3.sh' | cut -f6)" dead
 
-# a row freshened after it was judged dead is live again: remove_dead keeps it when the mtime it was judged at has moved
 put_row scripts/t3gc3.sh PROJ-9507 lab "$(mkdoc PROJ-9507-case.md)"
 run python3 -I -c 'import importlib.util, os, sys
 spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
@@ -953,10 +904,6 @@ d, n = os.path.split(sys.argv[2]); st, f = h.read_row(sys.argv[2])
 print(h.remove_dead(d, n, f, os.path.getmtime(sys.argv[2]) - 100))' "$SUT" "$(rowf scripts/t3gc3.sh)"
 same "T3 gc keeps a row whose mtime moved since it was judged dead" "$OUT:$([ -e "$(rowf scripts/t3gc3.sh)" ] && echo row || echo none)" "False:row"
 
-# ---- grant routes: the chief grants a trust-path hold from its own locked doc; the operator grants any path at a terminal
-# tty_run <typed answer> <cmd...>: run cmd on a pseudo-terminal (stdin and stderr a TTY, CLAUDECODE unset) and type the
-# answer when it asks for the path; OUT is what it printed, RC its exit code. The Claude Code markers (CLAUDECODE,
-# CLAUDE_CODE_*) are stripped, as in an operator's own terminal
 tty_run() {
     OUT=$(env -u CLAUDECODE python3 -I -c '
 import os, pty, sys
@@ -981,15 +928,12 @@ sys.exit(os.waitstatus_to_exitcode(st))' "$@")
     RC=$?
 }
 grantf() { printf '%s.grant.%s' "$(rowf "$1")" "$2"; }
-# chief_lock <doc> <claude session id> [<lock token>]: hold doc's lock from Claude session <id> (its transcript is the
-# lock's liveness marker); me_session <id>: make <id> the Claude session of this suite's process, an ancestor of every call
 chief_lock() {
     mkdir -p "$CLAUDE_CONFIG_DIR/projects/p"
     : > "$CLAUDE_CONFIG_DIR/projects/p/$2.jsonl"
     CLAUDE_CODE_SESSION_ID="$2" bash "$QL" acquire "$1" "${3:-sess-$(basename "$1")}" > /dev/null 2>&1
 }
 me_session() { mkdir -p "$CLAUDE_CONFIG_DIR/sessions"; printf '{"pid":%d,"sessionId":"%s"}\n' "$$" "$1" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; }
-# noclaude <cmd...>: run cmd with the Claude Code markers stripped
 noclaude() { python3 -I -c 'import os, sys; os.execvpe(sys.argv[1], sys.argv[1:], {k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_"))})' "$@"; }
 me_session sid-chief
 DCH="$(mkdoc PROJ-9218-chief.md)"
@@ -1037,7 +981,6 @@ chief_lock "$DCA" sid-another
 run hp grant --key PROJ-9217 --repo "$R" --chief-doc "$DCA" scripts/check-ci.sh
 same "C8 a caller whose ancestry lacks the lock's holder session: refused" "$RC" 1
 contains "C8 ... the refusal says the holder is not this caller" "$ERR" "not this caller"
-# a Claude session nested under the chief (a subagent, a nested claude): its own session file is nearer than the chief's
 run bash -c 'f="$CLAUDE_CONFIG_DIR/sessions/$$.json"; printf "{\"pid\":%d,\"sessionId\":\"sid-nested\"}\n" "$$" > "$f"; python3 -I "$1" grant --key PROJ-9218 --repo "$2" --chief-doc "$3" scripts/check-ci.sh; rc=$?; rm -f "$f"; exit "$rc"' _ "$SUT" "$R" "$DCH"
 same "C8 a Claude session nested under the chief, naming the chief's held doc: refused" "$RC" 1
 contains "C8 ... the refusal says the holder is not this caller" "$ERR" "not this caller"
@@ -1085,8 +1028,6 @@ OUT=$(printf 'scripts/check-ci.sh\n' | noclaude python3 -I "$SUT" grant --key PR
 same "O7 a non-TTY stdin typing the right path, markers unset: refused" "$RC" 1
 same "O7 ... and none of these writes a grant" "$(find "$(slugdir)" -name '*.grant.PROJ-922[01]' | wc -l | tr -d ' ')" 0
 
-# ---- the register stays true on its own: on seeds, gc drops Done keys, summary and asks feed the tick
-# (a) `on` runs backfill for the chief's fleet manifest: workers launched while the barrier was off get rows
 R9="$W/repo-9186"; mkdir -p "$R9"; git -C "$R9" init -q -b main
 S1="$(mkdoc PROJ-9601-N1-case.md '> **Writes:** scripts/s9601.sh')"
 S2="$(mkdoc PROJ-9602-N2-case.md '> **Writes:** scripts/s9602.sh')"
@@ -1101,7 +1042,6 @@ contains "9186 after off then on, the second manifest worker's key has rows" "$O
 run hp on
 same "9186 on with no manifest is the plain sentinel removal (exit 0)" "$RC" 0
 
-# (b) gc drops brief and pr rows of a Done key or a merged PR, and keeps those of an open one (control)
 mkdir -p "$W/mirror9186"
 printf -- '---\nkey: "PROJ-9611"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$W/mirror9186/PROJ-9611.md"
 printf -- '---\nkey: "PROJ-9613"\nstatus: "In Progress"\nstatusCategory: "In Progress"\n---\n' > "$W/mirror9186/PROJ-9613.md"
@@ -1110,7 +1050,7 @@ cat > "$W/bin/gh-bynum" <<'STUB'
 case "$3" in 4701) echo MERGED ;; *) echo OPEN ;; esac
 STUB
 chmod +x "$W/bin/gh-bynum"
-G1="$(mkdoc PROJ-9611-case.md)"; lock_hold "$G1"   # the Done key's worker still holds its lock: alive to the judge
+G1="$(mkdoc PROJ-9611-case.md)"; lock_hold "$G1"
 G2="$(mkdoc PROJ-9612-case.md)"
 G3="$(mkdoc PROJ-9613-case.md)"
 put_row scripts/g9611.sh PROJ-9611 lab "$G1" brief "" "$R9"
@@ -1124,13 +1064,12 @@ same "9186 gc removes the grant siblings of that key's row" "$([ -e "$(rowf scri
 same "9186 gc removes the pr row whose PR reads merged" "$([ -e "$(rowf scripts/g9612.sh "$R9")" ] && echo row || echo none)" none
 same "9186 gc keeps the row of an open PR on an in-progress key (control)" "$([ -e "$(rowf scripts/g9613.sh "$R9")" ] && echo row || echo none)" row
 
-# (c) summary: live workers with no rows / stale rows / pending trust-path asks, from local state only
 R10="$W/repo-9186-summary"; mkdir -p "$R10/scripts/lib"; git -C "$R10" init -q -b main
 : > "$R10/scripts/lib/rename-aliases.tsv"
-L1="$(mkdoc PROJ-9621-N1-case.md '> **Writes:** scripts/s9621.sh')"      # live, has Writes, no rows
-L2="$(mkdoc PROJ-9622-N2-case.md '# a doc with no Writes line')"          # live, nothing to hold: not counted
-put_row scripts/s9623.sh PROJ-9611 lab "$G1" brief "" "$R10"             # a stale row (Done key)
-put_row scripts/s9624.sh PROJ-9613 lab "$G3" pr 4702 "$R10"               # a pr row whose PR is still open
+L1="$(mkdoc PROJ-9621-N1-case.md '> **Writes:** scripts/s9621.sh')"
+L2="$(mkdoc PROJ-9622-N2-case.md '# a doc with no Writes line')"
+put_row scripts/s9623.sh PROJ-9611 lab "$G1" brief "" "$R10"
+put_row scripts/s9624.sh PROJ-9613 lab "$G3" pr 4702 "$R10"
 put_row scripts/check-ci.sh PROJ-9625 holder "$(mkdoc PROJ-9625-case.md)" brief "" "$R10"
 lock_hold "$(mkdoc PROJ-9625-case.md)"
 run hp claim --key PROJ-9626 --label asker --doc "$(mkdoc PROJ-9626-case.md)" --repo "$R10" scripts/check-ci.sh
@@ -1138,7 +1077,7 @@ same "9186 a claim on a held trust path is refused (the deny the ask is read fro
 OUT=$(printf '%s\n%s\n' "$L1" "$L2" | env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" summary --repo "$R10" --live-docs - --open-prs '#4702' 2>/dev/null)
 same "9186 summary: one live worker with no rows, one stale row, one pending trust-path ask" "$OUT" "1/1/1"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
-KIT_P="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; KIT_P="${KIT_P%/.git}"  # the checkout holds.py runs from, not the repo --repo names (R10 has no kit)
+KIT_P="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; KIT_P="${KIT_P%/.git}"
 same "9186 asks names the key, the path, the full paste-ready grant command located from the running kit, and the kind (R3.3)" "$OUT" "$(printf 'PROJ-9626\tscripts/check-ci.sh\tPROJ-9625\tpython3 -I %s/scripts/handover/chief-kit/holds.py grant --key PROJ-9626 --repo %s scripts/check-ci.sh\thold-ask-chief' "$KIT_P" "$R10")"
 R11="$W/repo-r33-operator"; mkdir -p "$R11/scripts/lib"; git -C "$R11" init -q -b main
 : > "$R11/scripts/lib/rename-aliases.tsv"
@@ -1177,14 +1116,13 @@ run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "9186 a granted ask is no longer pending" "$OUT" ""
 run hp summary --repo "$W/repo-9186-no-register"
 same "9186 summary prints nothing when this repo has never had a register directory" "$RC:$OUT" "0:"
-if [ "$(id -u)" != 0 ]; then  # root reads a mode-000 directory
+if [ "$(id -u)" != 0 ]; then
     chmod 000 "$(slugdir "$R10")"
     run hp summary --repo "$R10"
     chmod 755 "$(slugdir "$R10")"
     same "9186 summary on an unreadable register directory exits 3 with no count (the tick shows hreg=?)" "$RC:$OUT" "3:"
 fi
 
-# the refusal text names the route that exists
 put_row scripts/r9186.sh PROJ-9628 lab "$(mkdoc PROJ-9628-case.md)" brief "" "$R9"
 touch "$(rowf scripts/r9186.sh "$R9")"
 run hp claim --key PROJ-9627 --label asker --doc "$(mkdoc PROJ-9627-case.md)" --repo "$R9" scripts/r9186.sh
@@ -1192,7 +1130,6 @@ case "$ERR" in *"ask your chief: HOLD-ASK"*) fail "9186 the refusal no longer na
 same "8725 the path off every list routes any" "$(hp grant-route --repo "$R9" scripts/r9186.sh)" any
 contains "8725 route any: the refusal sends a HOLD-ASK" "$ERR" "Message your chief: HOLD-ASK scripts/r9186.sh PROJ-9627"
 case "$ERR" in *WRITE_HOLD_OK*) fail "8725 route any: the refusal does not name the bypass" ;; *) pass "8725 route any: the refusal does not name the bypass" ;; esac
-# refused_text <path> <asker key>: a live rival's row on the path, then that asker's claim; $ERR is the refusal
 refused_text() {
     local rival=PROJ-9628
     put_row "$1" "$rival" lab "$(mkdoc "$rival-case.md")" brief "" "$R9"
@@ -1214,8 +1151,6 @@ same "8725 route operator: the claim is refused" "$RC" 1
 contains "8725 route operator: only the operator grants" "$ERR" "only the operator grants it"
 contains "8725 route operator: the refusal names waiting and the bypass launch" "$ERR" "Otherwise wait for its release, or the operator launches with WRITE_HOLD_OK=1"
 case "$ERR" in *--chief-doc*|*HOLD-ASK*) fail "8725 route operator: the refusal names no chief stamp and no HOLD-ASK" ;; *) pass "8725 route operator: the refusal names no chief stamp and no HOLD-ASK" ;; esac
-# copy_claim <list content for printf %b, or - for no list> <path> <asker key>: the same claim, by a holds.py copy beside that
-# list. Every caller reads rc 1 as a deny and passes on rc 2, so a bad list must leave the deny a deny.
 copy_claim() {
     local d="$W/trust-$3" rival=PROJ-9628
     mkdir -p "$d/scripts/handover/chief-kit" "$d/scripts/ci"
@@ -1247,9 +1182,6 @@ run python3 -I "$W/trust-PROJ-9623/scripts/handover/chief-kit/holds.py" grant --
 same "8725 an invalid list: a grant still refuses" "$RC" 2
 same "8725 an invalid list: a grant writes nothing" "$(find "$(slugdir "$R9")" -name '*.grant.PROJ-9623' | wc -l | tr -d ' ')" 0
 
-# ---- 8725 Task 5: git-check --staged and --push read git's own file lists (I2, I7, I12)
-# A real repo with an origin and linked worktrees; the commit and push hooks are the real entries of .pre-commit-config.yaml,
-# so `git commit -a` and `git commit <path>` run the check against git's temporary index.
 CFG="$HERE/../../../.pre-commit-config.yaml"
 cat > "$W/entry.py" <<'PY'
 import re, sys
@@ -1293,7 +1225,7 @@ git -C "$GC" add -A
 git -C "$GC" commit -q -m base
 git -C "$GC" push -q origin main
 BASE0="$(git -C "$GC" rev-parse HEAD)"
-mkdir -p "$GC/.git/hooks"  # an image whose git has no template dir creates none
+mkdir -p "$GC/.git/hooks"
 printf '#!/bin/sh\n%s\n' "$ENTRY_C" > "$GC/.git/hooks/pre-commit"
 printf '#!/bin/sh\n%s\n' "$ENTRY_P" > "$GC/.git/hooks/pre-push"
 chmod +x "$GC/.git/hooks/pre-commit" "$GC/.git/hooks/pre-push"
@@ -1303,17 +1235,15 @@ case "$*" in *baseRefName*) echo "${GH_BASE:-main}" ;; *) echo OPEN ;; esac
 STUB
 chmod +x "$W/bin/gh-base"
 export GH_BASE=main
-export HOLDS_QUEUE_LOCK="$QL"  # the temp repo's holds.py copy has no queue-lock.sh beside it
+export HOLDS_QUEUE_LOCK="$QL"
 
 gcwt() { git -C "$GC" worktree add -q "$W/gcw-$1" -b "feat/$1" "${2:-origin/main}" > /dev/null 2>&1; printf '%s' "$W/gcw-$1"; }
-# asw <worktree> <key> <doc or ""> <label> <command...>: run in the worktree as that holder
 # shellcheck disable=SC2086,SC2329  # the doc path has no whitespace and an empty doc drops the variable; asw is called through run
 asw() { local wt=$1 key=$2 doc=$3 label=$4; shift 4; ( cd "$wt" && env HIMMEL_HOLD_KEY="$key" ${doc:+HIMMEL_HOLD_DOC="$doc"} HIMMEL_HOLD_LABEL="$label" "$@" ); }
 gcdoc_a="$(mkdoc "$K1-gc.md")"; lock_hold "$gcdoc_a"
 gcdoc_b="$(mkdoc "$K2-gc.md")"; lock_hold "$gcdoc_b"
 GCQ=(python3 -I "$SUT" git-check)
 
-# a shell write (sed -i) then a commit by key B on a file key A holds: git's own list, no shell text involved
 GW="$(gcwt sed)"
 put_row a1.txt $K1 alpha "$gcdoc_a" brief "" "$GC"
 ( cd "$GW" && sed -i.bak 's/^/x/' a1.txt && rm -f a1.txt.bak && git add a1.txt )
@@ -1323,14 +1253,12 @@ contains "T5 the refusal names the holder" "$ERR" "$K1"
 same "T5 the refused file is not committed" "$(git -C "$GW" log --format=%s -1)" base
 git -C "$GW" reset -q; git -C "$GW" checkout -q -- a1.txt
 
-# an unheld file: the commit passes and claims a row carrying doc and label
 GW="$(gcwt claim)"
 ( cd "$GW" && echo b >> c1.txt && git add c1.txt )
 run asw "$GW" $K2 "$gcdoc_b" beta git commit -q -m claim-it
 same "T5 an unheld commit passes" "$RC" 0
 same "T5 the commit claims a row with doc and label" "$(cut -f1-4 "$(rowf c1.txt "$GC")" 2>/dev/null | tr '\t' ' ')" "$K2 beta $gcdoc_b claim"
 
-# I12: that row aged past the grace, the holder's real lock held: a rival's commit is refused
 touch_ago 7200 "$(rowf c1.txt "$GC")"
 GW="$(gcwt rival)"
 ( cd "$GW" && echo r >> c1.txt && git add c1.txt )
@@ -1338,14 +1266,12 @@ run asw "$GW" $K1 "$gcdoc_a" alpha git commit -q -m rival
 same "T5 I12 an aged own row with the holder's lock held refuses a rival" "$((RC != 0))" 1
 contains "T5 I12 the refusal names the holder" "$ERR" "$K2"
 
-# HIMMEL_HOLD_KEY with no HIMMEL_HOLD_DOC: the commit passes and publishes no row
 GW="$(gcwt nodoc)"
 ( cd "$GW" && echo b >> d1.txt && git add d1.txt )
 run asw "$GW" $K2 "" beta git commit -q -m nodoc
 same "T5 no HIMMEL_HOLD_DOC: the commit passes" "$RC" 0
 same "T5 no HIMMEL_HOLD_DOC: no row" "$([ -e "$(rowf d1.txt "$GC")" ] && echo row || echo none)" none
 
-# I2: two keys on disjoint files both commit and push
 GW1="$(gcwt disj-a)"; GW2="$(gcwt disj-b)"
 ( cd "$GW1" && echo 1 > e1.txt && git add e1.txt )
 ( cd "$GW2" && echo 2 > e2.txt && git add e2.txt )
@@ -1358,7 +1284,6 @@ same "T5 I2 key A pushes" "$RC" 0
 run asw "$GW2" $K2 "$gcdoc_b" beta git push -q origin HEAD
 same "T5 I2 key B pushes" "$RC" 0
 
-# git mv and git rm claim both names
 GW="$(gcwt mvrm)"
 ( cd "$GW" && git mv f1.txt f2.txt && git rm -q g1.txt )
 run asw "$GW" $K2 "$gcdoc_b" beta git commit -q -m mvrm
@@ -1367,7 +1292,6 @@ same "T5 git mv claims the old name" "$(cut -f1 "$(rowf f1.txt "$GC")" 2>/dev/nu
 same "T5 git mv claims the new name" "$(cut -f1 "$(rowf f2.txt "$GC")" 2>/dev/null)" $K2
 same "T5 git rm claims the removed name" "$(cut -f1 "$(rowf g1.txt "$GC")" 2>/dev/null)" $K2
 
-# a conflicted merge-forward carries a third party's files: the commit passes and claims nothing
 GW="$(gcwt merge "$BASE0")"
 ( cd "$GW" && echo mine > m1.txt && git add m1.txt && git commit -q -m mine )
 ( cd "$GC" && echo theirs > m1.txt && echo x > x1.txt && echo y > y1.txt && git add -A && git commit -q -m main-moves && git push -q origin main )
@@ -1377,7 +1301,6 @@ run asw "$GW" $K2 "$gcdoc_b" beta git commit -q --no-edit
 same "T5 a conflicted merge-forward commit passes (a rival holds a file of main's delta)" "$RC" 0
 same "T5 a conflicted merge-forward claims nothing of main's delta" "$([ -e "$(rowf y1.txt "$GC")" ] && echo row || echo none)" none
 
-# a rebase in progress is skipped (control: the same staged file is refused once it is over)
 GW="$(gcwt rebase)"
 put_row h1.txt $K1 alpha "$gcdoc_a" brief "" "$GC"
 ( cd "$GW" && echo z >> h1.txt && git add h1.txt && mkdir "$(git rev-parse --git-path rebase-merge)" )
@@ -1387,13 +1310,11 @@ same "T5 a rebase in progress is skipped" "$RC" 0
 run asw "$GW" $K2 "$gcdoc_b" beta "${GCQ[@]}" --staged
 same "T5 control: the staged held file is refused once the rebase is over" "$RC" 1
 
-# a push after a rebase lists only the worker's files (main's delta holds x1.txt, which a rival holds)
 GW="$(gcwt rebased "$BASE0")"
 ( cd "$GW" && echo r > r1.txt && git add r1.txt && git commit -q -m r1 && git rebase -q origin/main > /dev/null 2>&1 )
 run asw "$GW" $K2 "$gcdoc_b" beta "${GCQ[@]}" --push
 same "T5 a push after a rebase lists only the worker's files" "$RC" 0
 
-# pr rows on push: a fresh row refuses, over 30 minutes passes, the own branch's row passes
 GW="$(gcwt prrow)"
 ( cd "$GW" && echo q >> q1.txt && git add q1.txt && WRITE_HOLD_OK=1 git commit -q -m q1 )
 put_row q1.txt $K1 branch:feat/other "" pr 55 "$GC"; touch "$(rowf q1.txt "$GC")"
@@ -1407,8 +1328,6 @@ put_row q1.txt $K1 branch:feat/prrow "" pr 55 "$GC"; touch "$(rowf q1.txt "$GC")
 run asw "$GW" $K2 "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" "${GCQ[@]}" --push
 same "T5 a pr row of the own branch passes" "$RC" 0
 
-# A narrowed pr row (it carries a doc: narrow --apply made it) is never stale, however old; a doc-less pr row
-# (sync-prs) over 30 minutes still passes. The holder's lock is held, gh fails, the row is aged 2 hours.
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin/gh-down"; chmod +x "$W/bin/gh-down"
 put_row q1.txt $K1 branch:feat/other "" pr 55 "$GC"
 run asw "$GW" $K2 "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --push
@@ -1432,7 +1351,6 @@ run asw "$GW" $K2 "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-down" "${GCQ[@]}" --st
 same "T5 F1 control: a doc-less pr row aged 2 h passes --staged" "$RC" 0
 git -C "$GW" reset -q; git -C "$GW" checkout -q -- q1.txt
 
-# git commit -a and git commit <path> run the hook against a temporary index
 GW="$(gcwt tmpidx)"
 put_row j1.txt $K1 alpha "$gcdoc_a" brief "" "$GC"; put_row j2.txt $K1 alpha "$gcdoc_a" brief "" "$GC"
 ( cd "$GW" && echo 1 >> j1.txt )
@@ -1445,7 +1363,6 @@ run asw "$GW" $K2 "$gcdoc_b" beta git commit -q -m path j2.txt
 same "T5 git commit <path> on a file a rival holds is refused" "$((RC != 0))" 1
 contains "T5 git commit <path> names the holder" "$ERR" "$K1"
 
-# a stacked child with a live parent PR: the base is the parent branch, so its files are not the child's
 ( cd "$GC" && git checkout -q -b feat/parent origin/main && echo p > p1.txt && git add p1.txt && git commit -q -m parent && git push -q origin feat/parent && git checkout -q main )
 GW="$(gcwt child origin/feat/parent)"
 ( cd "$GW" && echo c > c9.txt && git add c9.txt && git commit -q -m child )
@@ -1455,7 +1372,6 @@ same "T5 a stacked child with a live parent PR passes its push" "$RC" 0
 run asw "$GW" $K2 "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" GH_BASE=main "${GCQ[@]}" --push
 same "T5 control: the same push against origin/main lists the parent's file and is refused" "$RC" 1
 
-# the bypass, the OFF sentinel and the marker each pass both checks
 GW="$(gcwt bypass)"
 put_row hs.txt $K1 alpha "$gcdoc_a" brief "" "$GC"; put_row hs2.txt $K1 alpha "$gcdoc_a" brief "" "$GC"
 ( cd "$GW" && echo 1 >> hs.txt && git add hs.txt && WRITE_HOLD_OK=1 git commit -q -m hs && echo 2 >> hs2.txt && git add hs2.txt )
@@ -1480,7 +1396,6 @@ run asw "$GW" $K2 "$gcdoc_b" beta "${GCQ[@]}" --push
 same "T5 the marker at the primary passes --push" "$RC" 0
 rm -f "$GC/.single-writer"
 
-# faults pass: an unreadable register, and origin/main missing
 if [ "$(id -u)" != 0 ]; then
     chmod 000 "$(slugdir "$GC")"
     run asw "$GW" $K2 "$gcdoc_b" beta "${GCQ[@]}" --staged
@@ -1497,7 +1412,6 @@ git -C "$GN" update-ref refs/remotes/origin/main "$(git -C "$GN" rev-parse main)
 run asw "$GN" $K2 "$gcdoc_b" beta "${GCQ[@]}" --push
 same "T5 control: with origin/main present the same push is refused" "$RC" 1
 
-# the real entry: a holds.py that exits 1 with no holds: line lets the commit pass; a holds: line refuses; OFF is read first
 GW="$(gcwt entry)"
 ( cd "$GW" && printf 'import sys\nsys.exit(1)\n' > scripts/handover/chief-kit/holds.py && echo e >> st1.txt && git add st1.txt )
 run asw "$GW" $K2 "$gcdoc_b" beta git commit -q -m stub
@@ -1582,8 +1496,6 @@ run asw "$GW" $K2 "$gcdoc_b" beta "${TTW[@]}" HOLDS_QUEUE_LOCK="$QL" GH_STUB_DEL
 same "S7 no helper beside holds.py: the base read falls back to gh on main and the push passes" "$RC" 0
 same "S7 no helper: the base read logs tok=main" "$(ttlog '^tok=main argv=pr view --json baseRefName')" 1
 
-# ---- a gc pass resumes where the last one stopped, so a slow alive prefix cannot starve a later dead row
-# Each pass is a fresh process (a restart) with the BOX shrunk, so a register bigger than one box takes several passes.
 GCSLOW="$W/bin/gh-gcslow"
 # shellcheck disable=SC2016  # the stub's $3 and ${GC_GH_SLEEP} stay literal
 printf '#!/usr/bin/env bash\nsleep "${GC_GH_SLEEP:-0}"\ncase "$3" in 7*) echo OPEN ;; *) echo MERGED ;; esac\n' > "$GCSLOW"
@@ -1594,7 +1506,7 @@ spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importl
 h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
 PY
 # shellcheck disable=SC2329  # run through `run gcbox`
-gcbox() { # <BOX seconds> <repo>: one gc pass in a new process
+gcbox() {
     python3 -I "$W/gcbox.py" "$SUT" "$1" "$2"
 }
 gone_or_row() { if [ -e "$1" ]; then echo row; else echo none; fi; }
@@ -1613,7 +1525,6 @@ same "9885 gc: ... and every alive row of the prefix is still there" \
 contains "9885 gc: a pass says whether it covered the whole register" "$OUT" "cycle="
 same "9885 gc: the last pass of a swept register exits 0" "$RC" 0
 
-# a dead row added behind the cursor is reached on the next sweep; a corrupt or foreign cursor costs progress, never a crash or a removal
 put_row scripts/z3.sh PROJ-9793 lab "" pr 8003 "$RG"
 printf 'not json at all' > "$(GCCUR "$RG")"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
@@ -1632,7 +1543,6 @@ printf '{"v":1,"dir":0,"name":"scripts%%2Fa3-gone.sh"}\n' > "$(GCCUR "$RG")"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
 same "9885 gc: a cursor naming a row that is gone resumes at the next name" "$RC/$(gone_or_row "$(rowf scripts/z6.sh "$RG")")" "0/none"
 
-# one gc pass at a time per repo: a second one exits 0 at once, judges nothing and moves nothing
 put_row scripts/z7.sh PROJ-9797 lab "" pr 8007 "$RG"
 python3 -I -c 'import fcntl, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o644); fcntl.flock(fd, fcntl.LOCK_EX); print("held", flush=True); time.sleep(float(sys.argv[2]))' "$(GCLOCK "$RG")" 4 > "$W/gcheld" &
@@ -1649,7 +1559,6 @@ wait "$GCHOLD"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
 same "9885 gc: once the other pass is done the next one removes the row" "$RC/$(gone_or_row "$(rowf scripts/z7.sh "$RG")")" "0/none"
 
-# the _abs directory is part of the same sweep: a slow main directory cannot starve a dead bucket-file row
 RH="$W/repo-gc-abs"; mkdir -p "$RH"; git -C "$RH" init -q -b main
 rm -rf "$REG/_abs"; mkdir -p "$REG/_abs"
 for i in 1 2 3 4 5 6; do put_row "scripts/h$i.sh" "PROJ-971$i" lab "" pr "700$i" "$RH"; done
@@ -1658,7 +1567,6 @@ printf 'PROJ-9719\tlab\t\tbrief\t\n' > "$ABSROW"; touch_ago 7200 "$ABSROW"
 for _ in 1 2 3 4 5 6 7 8; do HOLDS_GH="$GCSLOW" GC_GH_SLEEP=0.4 run gcbox 1.0 "$RH"; done
 same "9885 gc: a dead _abs row is reached behind a slow main directory" "$(gone_or_row "$ABSROW")" none
 
-# a row is never removed for its age or for a judge that timed out or faulted
 RU="$W/repo-gc-keep"; mkdir -p "$RU"; git -C "$RU" init -q -b main
 put_row scripts/u1.sh PROJ-9731 lab "" pr 7031 "$RU"; touch_ago 2592000 "$(rowf scripts/u1.sh "$RU")"
 put_row scripts/u2.sh PROJ-9732 lab "$(mkdoc PROJ-9732-case.md)" brief "" "$RU"; touch_ago 2592000 "$(rowf scripts/u2.sh "$RU")"
@@ -1669,8 +1577,6 @@ same "9885 gc: a 30-day-old row whose lock answer faults is unknown and survives
 for _ in 1 2 3; do HOLDS_GH="$GCSLOW" GC_GH_SLEEP=3 run gcbox 1.0 "$RU"; done
 same "9885 gc: ... and so does a row whose gh call outlasts the box" "$(gone_or_row "$(rowf scripts/u1.sh "$RU")")" row
 
-# the scheduled pass (gc --keep-aged-resume) keeps a row whose only sign of death is an unwrapped RESUME doc past 24 hours and counts it;
-# every other removal stands, and a hand-run gc, which is a person's decision, still releases such a row
 RAGE="$W/repo-gc-aged"; mkdir -p "$RAGE"; git -C "$RAGE" init -q -b main
 cat > "$W/bin/gh-gcaged" <<'STUB'
 #!/usr/bin/env bash
@@ -1679,7 +1585,7 @@ STUB
 chmod +x "$W/bin/gh-gcaged"
 mkdir -p "$W/mirror-gcaged"
 printf -- '---\nkey: "PROJ-9867"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$W/mirror-gcaged/PROJ-9867.md"
-agedoc() { local f; f="$(mkdoc "$1" "$2")"; touch_ago "$3" "$f"; printf '%s' "$f"; }  # <name> <text> <age in seconds>
+agedoc() { local f; f="$(mkdoc "$1" "$2")"; touch_ago "$3" "$f"; printf '%s' "$f"; }
 PARKED=$'# resume doc\n- 10:00 PARKED-BANK stopped for takeover'
 WRAPPED=$'# resume doc\n- 09:00 WRAPPED — done'
 AG1="$(agedoc PROJ-9861-N1-RESUME.md "$PARKED" 108000)"
@@ -1719,7 +1625,6 @@ same "gc keep-aged: a hand-run gc exits 0 and prints no count" "$RC/$OUT" "0/gc 
 same "gc keep-aged: ... it releases the rows that waited" "$(agrow ag1)/$(agrow ag1b)" none/none
 same "gc keep-aged: ... and leaves the rows that are alive" "$(agrow ag4)/$(agrow ag9)/$(agrow ag10)" row/row/row
 
-# the cursor and the lock sit in the holds root beside sync-denied, never among a register's rows: no verb sees them as a row
 GCNAMES="$(find "$REG" -maxdepth 1 -type f \( -name 'gc-cursor.*' -o -name 'gc-lock.*' \) -printf '%f\n' | sed 's/%2F.*//' | sort -u | tr '\n' ' ')"
 same "9885 gc: its state is two files per repo in the holds root, named like sync-denied" "$GCNAMES" "gc-cursor. gc-lock. "
 same "9885 gc: ... and no register directory holds a file the pass added" "$(find "$REG" -mindepth 2 -type f \( -name 'gc-*' -o -name '%00gc-*' \) | grep -c . || true)" 0
@@ -1728,7 +1633,6 @@ rm -f "$(GCCUR "$RG")" "$(GCLOCK "$RG")"
 READ_AFTER="$(HOLDS_GH="$GCSLOW" python3 -I "$SUT" read --repo "$RG"; python3 -I "$SUT" summary --repo "$RG")"
 same "9885 gc: read and summary answer the same with or without its cursor and lock files" "$READ_BEFORE" "$READ_AFTER"
 
-# ---- a cycle spans boxed passes, progress survives a death, a row the deadline cut is not called judged
 cat > "$W/bin/gh-gckeyed" <<'STUB'
 #!/usr/bin/env bash
 echo "$3" >> "$GC_GH_LOG"
@@ -1751,7 +1655,6 @@ h.Judge.row_state = row_state
 h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
 PY
 
-# a register bigger than one box: the cycle ends after one revolution across passes, each row judged once, orphan grants go at once
 RC1="$W/repo-cyc"; mkdir -p "$RC1"; git -C "$RC1" init -q -b main
 for i in $(seq 1 60); do put_row "scripts/c$(printf '%03d' "$i").sh" "PROJ-96$(printf '%02d' "$i")" lab "" pr "$((7200 + i))" "$RC1"; done
 ORPH="$(slugdir "$RC1")/$(esc scripts/gone.sh).grant.PROJ-9501"
@@ -1764,7 +1667,6 @@ done
 same "9885 cycle: a register bigger than one box completes its cycle across boxed passes" "$([ -n "$done_at" ] && [ "$done_at" -gt 1 ] && echo spans || echo "no:$done_at")" spans
 same "9885 cycle: ... and the only rows asked twice are the one the box cut at the end of a pass (at most one per pass), none a finished row" "$([ "$(sort "$GCLOG" | uniq -d | grep -c . || true)" -le "$((done_at - 1))" ] && echo ok || echo many)/$(sort -u "$GCLOG" | grep -c .)" "ok/60"
 
-# rows that come and go during a cycle: a row ahead of the cursor is judged in this cycle, one behind it in the next
 RD="$W/repo-cyc2"; mkdir -p "$RD"; git -C "$RD" init -q -b main
 for i in $(seq 1 40); do put_row "scripts/d$(printf '%03d' "$i").sh" "PROJ-95$(printf '%02d' "$i")" lab "" pr "$((7300 + i))" "$RD"; done
 : > "$GCLOG"
@@ -1788,7 +1690,6 @@ for p in 1 2 3 4 5 6 7 8; do
 done
 same "9885 cycle: ... and is judged when the next cycle comes round" "$([ -n "$done_at" ] && echo yes || echo no)/$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" "yes/none"
 
-# a cursor of the first format (a position only) is accepted and starts a cycle there; the next write is the new format
 RV="$W/repo-cyc3"; mkdir -p "$RV"; git -C "$RV" init -q -b main
 put_row scripts/v1.sh PROJ-9611 lab "" pr 8611 "$RV"; put_row scripts/v2.sh PROJ-9612 lab "" pr 8612 "$RV"
 put_row scripts/v3.sh PROJ-9613 lab "" pr 8613 "$RV"; put_row scripts/v4.sh PROJ-9614 lab "" pr 7614 "$RV"
@@ -1798,7 +1699,6 @@ same "9885 cycle: a cursor of the first format is read as a cycle started at its
 contains "9885 cycle: ... and that pass completes the cycle" "$OUT" "cycle=complete"
 same "9885 cycle: ... and rewrites the cursor in the new format" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["v"])' "$(GCCUR "$RV")" 2>&1)" 2
 
-# a row that raises stops that pass, but the next one starts behind it: the tail is never starved by a crash
 RP="$W/repo-poison"; mkdir -p "$RP"; git -C "$RP" init -q -b main
 put_row scripts/p1.sh PROJ-9411 lab "" pr 8401 "$RP"; put_row scripts/p2.sh PROJ-9412 lab "" pr 8402 "$RP"; put_row scripts/p3.sh PROJ-9413 lab "" pr 8403 "$RP"
 put_row scripts/px.sh PROJ-9419 lab "" pr 7401 "$RP"
@@ -1809,7 +1709,6 @@ HOLDS_GH="$GCKEYED" GC_GH_LOG="$W/gc-gh-poison.log" run python3 -I "$W/gcpoison.
 same "9885 progress: the next pass gets past the raising row to the dead rows behind it" "$(gone_or_row "$(rowf scripts/z1.sh "$RP")")/$(gone_or_row "$(rowf scripts/z3.sh "$RP")")" "none/none"
 same "9885 progress: ... and the raising row itself is kept, never read as dead" "$(gone_or_row "$(rowf scripts/px.sh "$RP")")" row
 
-# a pass killed mid-sweep leaves its place; the next pass starts behind it, not at the first row
 RK="$W/repo-kill"; mkdir -p "$RK"; git -C "$RK" init -q -b main
 for i in 1 2 3 4 5 6 7 8; do put_row "scripts/k$i.sh" "PROJ-948$i" lab "" pr "710$i" "$RK"; done
 : > "$GCLOG"
@@ -1821,7 +1720,6 @@ KN="$(gccur "$RK")"; KN="${KN#scripts%2Fk}"; KN="${KN%.sh}"
 HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 30 "$RK"
 same "9885 progress: the next pass starts behind the killed pass's place" "$(head -n 1 "$GCLOG")" "$((7100 + KN + 1))"  # read-sink-ok: GCLOG is this suite's own stub log under its scratch dir
 
-# a row the deadline cut is not called judged: it is retried first next pass, unless it was already the first of a pass
 RF="$W/repo-cut"; mkdir -p "$RF"; git -C "$RF" init -q -b main
 put_row scripts/f1.sh PROJ-9441 lab "" pr 7001 "$RF"; put_row scripts/f2.sh PROJ-9442 lab "" pr 7002 "$RF"
 put_row scripts/f3.sh PROJ-9443 lab "" pr 7003 "$RF"; put_row scripts/f4.sh PROJ-9444 lab "" pr 7004 "$RF"
@@ -1838,7 +1736,6 @@ HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLOW=3 run gcbox 1.0 "$RF"
 contains "9885 cut: the pass behind the slow row completes the cycle" "$OUT" "cycle=complete"
 same "9885 cut: ... removed the dead tail and kept every alive row (the cut one included)" "$(gone_or_row "$(rowf scripts/f9.sh "$RF")")/$(gone_or_row "$(rowf scripts/f2.sh "$RF")")/$(gone_or_row "$(rowf scripts/f4.sh "$RF")")" "none/row/row"
 
-# one predicate says whether a repo is gone, for the doctor and the cadence alike: only a real ENOENT is gone
 mkdir -p "$W/gone-parent"
 run hp repo-gone --repo "$W/gone-parent/no-such-repo"
 same "9885 gone: a missing path under a searchable directory is gone (exit 0)" "$RC" 0
@@ -1886,7 +1783,6 @@ same "gc cursor write failure keeps the sweep usable" "$RC" 0
 same "gc cursor write failure emits one diagnostic per sweep, not one per row" "$(printf '%s\n' "$ERR" | grep -c '^holds: cannot write the gc cursor:' || true)" 1
 same "gc cursor write failure preserves unknown claims at both ends of the sweep" "$(gone_or_row "$(rowf scripts/w1.sh "$RW")")/$(gone_or_row "$(rowf scripts/w30.sh "$RW")")" "row/row"
 
-# a crash residue of a cursor write is only a stray file in the holds root: gc and read ignore it
 : > "$REG/%00999.gc-cursor"
 HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 10 "$RV"
 same "9885 residue: a leftover %00<pid>.gc-cursor in the holds root does not disturb gc" "$RC" 0
@@ -1969,9 +1865,6 @@ put_row scripts/kl2.sh PROJ-9842 lab "" pr 7100 "$RL2"
 HOLDS_GH="$GCSLOW" run gcbox 10 "$RL2"
 same "10373 gc: ... and goes when no writer holds either directory" "$RC/$(gone_or_row "$(rowf scripts/kl2.sh "$RL2").grant.PROJ-9841")" "0/none"
 
-# ---- the real register was never touched
-# a before/after compare of the live register fails when a real worker writes during the run. Every row this
-# suite writes names a doc or repo under $W, a path unique to this run: none may appear in the real register.
 same "no row or event of this suite reached the real ~/.himmel/state/holds" "$(grep -rlF "$W" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)" 0
 
 if [ "$fails" -eq 0 ]; then

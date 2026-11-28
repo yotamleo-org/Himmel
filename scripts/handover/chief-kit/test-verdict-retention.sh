@@ -33,11 +33,9 @@ WRITER="$HERE/write-verdict.sh"
 REPO="$(cd "$HERE/../../.." && pwd)"
 SHA_A=0123456789abcdef0123456789abcdef01234567
 SHA_B=89abcdef0123456789abcdef0123456789abcdef
-SHA_F=fedcba9876543210fedcba9876543210fedcba98   # a head that is not a commit of the target repo
-NOW=1792540800   # 2026-10-21T00:00:00Z
+SHA_F=fedcba9876543210fedcba9876543210fedcba98
+NOW=1792540800
 
-# age30 [touch flags] <paths...> -- set the mtime 30 days back. BSD touch rejects `-d '30 days ago'`,
-# so the stamp comes from GNU `date -d` or BSD `date -v` and goes through `touch -t` in UTC.
 age_stamp="$(date -u -d '30 days ago' +%Y%m%d%H%M.%S 2>/dev/null || date -u -v-30d +%Y%m%d%H%M.%S)"  # gnu-ok: GNU -d paired with the BSD -v fallback on this line
 age30() { TZ=UTC touch -t "$age_stamp" "$@"; }
 
@@ -95,7 +93,6 @@ mkdir -p "$vdir/qscratch/scratch"
 mkdir -p "$vdir/qnopr"
 printf '# VERDICT qnopr - judge\n\nwritten-at: 2026-09-01T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nmodel: old\n' "$SHA_A" > "$vdir/qnopr/judge.md"
 
-# The PR lookup stand-in: prints "<STATE> <closedAt>" for the PR number in $1.
 stub="$tmp/pr-state.sh"
 cat > "$stub" <<'EOF'
 #!/usr/bin/env bash
@@ -107,7 +104,6 @@ case "$1" in
 esac
 EOF
 chmod +x "$stub"
-# The repo-proof stand-in: `<repo> <sha>`, rc 0 when the commit is in the repo.
 hstub="$tmp/head-check.sh"
 cat > "$hstub" <<EOF
 #!/usr/bin/env bash
@@ -145,7 +141,6 @@ ret_tt() {
 }
 logn() { grep -c -E -- "$1" "$TTLOG"; }
 
-# --- 1. dry run by default -------------------------------------------------
 rc=0; out=$(ret archive 2>&1) || rc=$?
 dry_out="$out"
 check "1: dry run rc 0" "$rc" 0
@@ -172,7 +167,6 @@ check "1b: control: the retention decision matches the seam run" "$(printf '%s\n
 check "1b: control: the lookups log tok=main" "$([ "$(logn '^tok=main ')" -ge 3 ] && echo yes)" yes
 check "1b: control: no call logs tok=read" "$(logn '^tok=read ')" 0
 
-# --- 2. apply --------------------------------------------------------------
 want_sha=$(sha256sum "$vdir/qclosed/judge.md" | awk '{print $1}')
 rc=0; out=$(ret archive --apply 2>&1) || rc=$?
 check "2: apply rc 0" "$rc" 0
@@ -192,11 +186,9 @@ check "2: row sha256" "$(printf '%s' "$row" | jq -r .sha256)" "$want_sha"
 check "2: row archive path" "$(printf '%s' "$row" | jq -r .archive_path)" "archive/2026-10/verdicts/qclosed/judge.md"
 check "2: moved file keeps its bytes" "$(sha256sum "$bucket/archive/2026-10/verdicts/qclosed/judge.md" | awk '{print $1}')" "$want_sha"
 
-# --- 3. the trust gate still reads the open-PR fixture ----------------------
 rc=0; verdict_rc qopen "$SHA_A" 501 || rc=$?
 check "3: go_trust_verdict still accepts the open-PR GO" "$rc" 0
 
-# --- 4. idempotent and conservative ------------------------------------------
 rc=0; out=$(ret archive --apply 2>&1) || rc=$?
 check "4: rerun rc 0" "$rc" 0
 check "4: rerun adds no row" "$(grep -c . "$vdir/_ledger.jsonl")" 1
@@ -205,7 +197,6 @@ check "4: failing PR lookup keeps the dir" "$([ -f "$vdir/qlookup/judge.md" ] &&
 check "4: dir with a scratch subdir stays" "$([ -d "$vdir/qscratch/scratch" ] && echo yes)" yes
 contains "4: scratch dir kept with its reason" "$out" "KEEP qscratch"
 
-# --- 5. git bucket: the move is a rename --------------------------------------
 wv qgit GO "$SHA_B" --pr 502 --evidence-file "$ev" >/dev/null 2>&1 || { echo "FAIL: fixture qgit"; exit 1; }
 git -C "$bucket" init -q . 2>/dev/null
 git -C "$bucket" add verdicts/qgit 2>/dev/null
@@ -214,7 +205,6 @@ rc=0; ret archive --apply >/dev/null 2>&1 || rc=$?
 check "5: git apply rc 0" "$rc" 0
 check "5: staged as a rename" "$(git -C "$bucket" status --porcelain -- verdicts/qgit archive/2026-10/verdicts/qgit | cut -c1)" R
 
-# --- 6. scratch pruner ---------------------------------------------------------
 cache="$HOME/.cache/himmel/verdicts"
 mkdir -p "$tmp/outside" "$cache/young1"
 for q in old1 qopen qscratch qlookup qforeign qclosed; do
@@ -256,7 +246,6 @@ rc=0; out=$(ret prune --apply --cache "$root/$scope/verdicts" 2>&1) || rc=$?
 check "6: a cache inside the handover root is refused" "$rc" 2
 check "6: the in-root dir survives" "$([ -d "$root/$scope/verdicts/inroot" ] && echo yes)" yes
 
-# --- 7. --unproven-older-than: opt-in, never an open or foreign PR -----------------
 mkdir -p "$cache/qnopr/scratch"
 age30 "$cache/qnopr/scratch" "$cache/qnopr"
 rc=0; out=$(ret prune --unproven-older-than 40 2>&1) || rc=$?
@@ -280,7 +269,6 @@ check "7: young dir kept" "$([ -d "$cache/young1" ] && echo yes)" yes
 rc=0; ret archive --unproven-older-than 20 >/dev/null 2>&1 || rc=$?
 check "7: the flag is refused on archive" "$rc" 2
 
-# --- 8. ledger-backed scratch re-checks its PR; no ancestor cache; every file counts ------
 for q in qled qled2 qmix; do
     mkdir -p "$cache/$q/scratch"
     age30 "$cache/$q/scratch" "$cache/$q"
@@ -323,7 +311,6 @@ printf 'x\n' > "$vdir/qdots/..hidden"
 rc=0; out=$(ret archive 2>&1) || rc=$?
 contains "8: a two-dot entry counts as a non-verdict entry" "$out" "KEEP qdots holds a non-verdict entry (..hidden)"
 
-# --- 9. a shell with no HANDOVER_DIR resolves the root the repo's .env configures
 FXR="$tmp/fxrepo"; CFG="$tmp/cfgroot"
 rm -rf "$FXR" "$CFG"
 mkdir -p "$FXR/scripts/handover" "$FXR/handovers" "$CFG/cache" "$CFG/v"

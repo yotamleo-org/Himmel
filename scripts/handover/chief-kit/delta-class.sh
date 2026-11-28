@@ -39,7 +39,6 @@
 set -u
 
 fin() { printf '%s\n' "$1"; exit 0; }
-# trust [reason...]: print trust; a reason goes to stderr so a fail-closed fallback is not read as a path match
 trust() { [ "$#" -eq 0 ] || printf 'delta-class: trust: %s\n' "$*" >&2; fin trust; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -78,7 +77,6 @@ verdict_word() { verdict_line "$1" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `[0
 # shellcheck disable=SC2016  # as above
 verdict_head() { verdict_line "$1" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\2/p'; }
 
-# --qid: the prior verdicts are every real (non no-op) record in the qid's dir for the judged head.
 if [ -n "$QID" ]; then
     case "$QID" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) trust "qid '$QID' is not a usable verdict directory name" ;; esac
     # shellcheck source=scripts/lib/go-gate.sh
@@ -101,10 +99,6 @@ if [ -n "$QID" ]; then
     }
     n0=${#VFILES[@]}
     collect_real
-    # A judged head that only a delta-noop record rules on (no real verdict does) is read through
-    # that record to the real judged head it rests on (`delta-judged:`), so the delta stays
-    # cumulative from the last real judge. The no-op itself never counts as a judged head: its
-    # target must carry a real verdict, so a no-op that names another no-op ends in trust below.
     if [ "${#VFILES[@]}" -eq "$n0" ]; then
         JR=""
         for f in "$root/$scope/verdicts/$QID"/*.md; do
@@ -119,7 +113,6 @@ if [ -n "$QID" ]; then
         done
         if [ -n "$JR" ]; then
             git cat-file -e "$JR^{commit}" 2>/dev/null || trust "delta-judged head $JR is not a commit in this checkout"
-            # the new head must still descend from the head the caller gave: a history rewritten past the no-op is no delta of it
             git merge-base --is-ancestor "$J" "$N" 2>/dev/null || trust "new head $N does not descend from the supplied no-op head $J"
             J=$JR
             collect_real
@@ -128,7 +121,6 @@ if [ -n "$QID" ]; then
     [ "${#VFILES[@]}" -gt 0 ] || trust "no real verdict under qid $QID rules on judged head $J"
 fi
 
-# Trust list: origin/main's copy unless a file is named.
 if [ -z "$TRUSTF" ]; then
     TRUSTF="$work/trust.txt"
     git show origin/main:scripts/ci/ci-trust-paths.txt > "$TRUSTF" 2>/dev/null || trust "cannot read scripts/ci/ci-trust-paths.txt from origin/main"
@@ -137,7 +129,6 @@ fi
 grep -vE '^[[:space:]]*(#|$)' "$TRUSTF" > "$work/patterns.txt" 2>/dev/null
 [ -s "$work/patterns.txt" ] || trust "trust list $TRUSTF holds no pattern"
 
-# Changed paths (renames as delete + add, so both names are listed), one per line.
 git diff --name-only -z --no-renames --no-ext-diff --no-relative "$J" "$N" -- >"$work/names.z" 2>/dev/null || trust "cannot list the changed paths of $J..$N"
 : > "$work/names.txt"
 while IFS= read -r -d '' p; do
@@ -145,13 +136,9 @@ while IFS= read -r -d '' p; do
     printf '%s\n' "$p" >> "$work/names.txt"
 done < "$work/names.z"
 
-# Trust check list: when the delta holds a merge-forward, a path only main changed is
-# not the PR's change (its blob equals origin/main's at both heads), unless a merge's
-# remerge-diff names it (a conflict resolution is PR-authored).
 cp "$work/names.txt" "$work/trust-names.txt" || trust "cannot copy the changed path list"
 anc=0 remerge_nonempty=0
 if git merge-base --is-ancestor "$J" "$N" 2>/dev/null; then anc=1; else [ "$?" -eq 1 ] || trust "cannot tell whether $N descends from $J"; fi
-# a new head that does not descend from the judged head (a rewritten history) is no delta of it
 [ "$anc" -eq 1 ] || trust "new head $N does not descend from judged head $J"
 if [ "$anc" -eq 1 ]; then
     git rev-list --merges "$J..$N" > "$work/merges.txt" 2>/dev/null || trust "cannot list the merges of $J..$N"
@@ -160,7 +147,6 @@ if [ "$anc" -eq 1 ]; then
         mbJ=$(git merge-base origin/main "$J" 2>/dev/null) || trust "no merge base of origin/main and $J" # swallow-ok: no merge base fails closed to trust on this line
         : > "$work/authored.txt"
         while IFS= read -r m; do
-            # remerge-diff skips an octopus merge without failing, so only a two-parent merge is read
             mline=$(git rev-list --parents -n 1 "$m" 2>/dev/null) || trust "cannot read merge $m" # swallow-ok: an unreadable merge fails closed to trust on this line
             read -r -a mparts <<< "$mline"
             [ "${#mparts[@]}" -eq 3 ] || trust "merge $m is not a two-parent merge"
@@ -171,7 +157,6 @@ if [ "$anc" -eq 1 ]; then
                 printf '%s\n' "$p" >> "$work/authored.txt"
             done < "$work/remerge.z"
         done < "$work/merges.txt"
-        # blob_of <commit> <path>: the tree entry (mode, type, sha), empty when absent; fails on a read error
         blob_of() { local o; o=$(git --literal-pathspecs ls-tree --full-tree "$1" -- "$2" 2>/dev/null) || return 1; printf '%s' "${o%%$'\t'*}"; } # swallow-ok: a failed read returns 1 and every caller fails closed to trust
         : > "$work/trust-names.txt"
         while IFS= read -r p; do
@@ -195,7 +180,6 @@ while IFS= read -r pat; do
     case $? in 0) trust "a changed path matches trust pattern $pat" ;; 2) trust "trust pattern $pat is not a valid regex" ;; esac
 done < "$work/patterns.txt"
 
-# Findings, as <path><TAB><first line><TAB><last line>; the lines are empty for a whole file.
 : > "$work/findings.tsv"
 nogo_prose=0
 re='^finding:[[:space:]]+([^[:space:]:]+)(:([0-9]+)(-([0-9]+))?)?[[:space:]]*$'
@@ -229,10 +213,8 @@ jq -r --arg h "$J" 'select(.kind == "finding" and .head == $h and ((.file // "")
     "$work/rows.jsonl" >> "$work/findings.tsv" 2>/dev/null || trust "cannot read the finding rows of ledger $LEDGER"
 
 [ "$nogo_prose" -eq 0 ] || fin finding
-# a ledger finding that names no file cannot be matched to any hunk, so it needs a judge
 [ -z "$(jq -r --arg h "$J" 'select(.kind == "finding" and .head == $h and ((.file // "") == "")) | "x"' "$work/rows.jsonl")" ] || fin finding
 
-# Old-side line ranges the delta rewrites; an insertion counts as touching the line it follows and the next.
 git -c core.quotePath=false diff -U0 --no-renames --no-color --no-ext-diff --no-textconv --no-relative --src-prefix=a/ --dst-prefix=b/ "$J" "$N" -- > "$work/patch.txt" 2>/dev/null || trust "cannot diff $J..$N"
 awk '
     /^diff --git / { inh = 1; path = ""; next }
@@ -249,7 +231,6 @@ awk '
     }
     END { exit bad ? 3 : 0 }' "$work/patch.txt" > "$work/hunks.tsv" || trust "the patch of $J..$N holds a quoted path"
 
-# A binary change has no hunks, so a finding on a path git reports as binary counts as touched.
 git -c core.quotePath=false diff --numstat -z --no-renames --no-ext-diff --no-textconv --no-relative "$J" "$N" -- > "$work/numstat.z" 2>/dev/null || trust "cannot read the numstat of $J..$N"
 : > "$work/binary.txt"
 while IFS= read -r -d '' rec; do
@@ -260,8 +241,6 @@ done < "$work/numstat.z"
 
 while IFS=$'\t' read -r fp lo hi; do
     [ -n "$fp" ] || continue
-    # a finding must name a repo-root file the judged head holds: any other spelling
-    # (absolute, dot segment, directory, absent path) cannot be matched to a hunk
     case "/$fp/" in */./*|*/../*|//*) trust "finding path '$fp' is not a plain repo-root path" ;; esac
     [ "$(git cat-file -t "$J:$fp" 2>/dev/null)" = blob ] || trust "finding path '$fp' is not a file at $J" # swallow-ok: an unreadable path fails closed to trust on this line
     if [ -z "$lo" ]; then

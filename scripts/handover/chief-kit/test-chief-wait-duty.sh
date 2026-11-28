@@ -295,8 +295,8 @@ fi
 
 if want D14; then
     reset D14
-    d='DUTY dispatch-owed HIMMEL-1 :: x :: next: x'
-    lists "$d" "$d"; aged dispatch-owed HIMMEL-1 -
+    d='DUTY dispatch-owed ACME-1 :: x :: next: x'
+    lists "$d" "$d"; aged dispatch-owed ACME-1 -
     if quiet 2 'dispatch-owed never wakes'; then contains 'D14 dispatch-owed is carried' "$OUT" "$d"; fi
     reset D14
     d='DUTY owed-stale o7 :: x :: next: x'

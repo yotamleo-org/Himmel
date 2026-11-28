@@ -21,7 +21,7 @@ trap 'rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-redact() { # a failure line never carries a token: any token-shaped run becomes <first 3>…(<len>), short enough to never spell a token prefix
+redact() {
     local s="$1" tok
     while [[ "$s" =~ (github_pat_|gh[pousr]_)[A-Za-z0-9_]+ ]]; do
         tok="${BASH_REMATCH[0]}"
@@ -29,13 +29,13 @@ redact() { # a failure line never carries a token: any token-shaped run becomes 
     done
     printf '%s' "$s"
 }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$(redact "$2")' got '$(redact "$3")')"; fi
 }
-has() { # <name> <needle> <haystack>
+has() {
     case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (no '$(redact "$2")' in '$(redact "$3")')" ;; esac
 }
-lacks() { # <name> <needle> <haystack>
+lacks() {
     case "$3" in *"$2"*) fail "$1 (found '$(redact "$2")' in '$(redact "$3")')" ;; *) pass "$1" ;; esac
 }
 
@@ -86,14 +86,12 @@ chmod +x "$W/bin/gh"
 mkdir -p "$W/ghcfg" "$W/xdg/config" "$W/xdg/data" "$W/xdg/cache" "$W/himmelcfg" || exit 1
 export GHLOG="$W/gh.log" HOME="$W/home" PATH="$W/bin:$PATH" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     XDG_CONFIG_HOME="$W/xdg/config" XDG_DATA_HOME="$W/xdg/data" XDG_CACHE_HOME="$W/xdg/cache" HIMMEL_CONFIG_DIR="$W/himmelcfg"
-# only fixture tokens may be visible: the ambient token, the keyring and a systemd credential dir are all closed
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY
-# control: a forced mismatch must print the token shortened, never whole (a passing run never reaches redact otherwise)
 redaction_probe="$( (check "redaction probe" "$READTOK" "not-the-token") 2>&1)"
 has "A0 a failing assertion prints a token shortened" "<ghp…(" "$redaction_probe"
 lacks "A0b a failing assertion never prints the token whole" "$READTOK" "$redaction_probe"
 
-run_gh_read() { # <env-root> <gh args...> — executed form, fresh process
+run_gh_read() {
     local root="$1"; shift
     : > "$GHLOG"
     GH_READ_ENV_ROOT="$root" bash "$HELPER" "$@" 2>"$W/err" >/dev/null
@@ -101,8 +99,7 @@ run_gh_read() { # <env-root> <gh args...> — executed form, fresh process
 }
 last_tok() { sed -n '$p' "$GHLOG" | sed 's/^tok=\([^ ]*\) .*/\1/'; }
 
-# ---- A: a write-shaped call never takes the read token --------------------------
-write_uses_main() { # <helper path> -> prints "ok" when EVERY write shape used the main token
+write_uses_main() {
     local helper="$1" bad=0 shape
     for shape in "pr merge 12 --squash" "pr comment 12 --body x" "pr review 12 --approve" \
                  "api -X POST repos/o/r/issues/1/comments -f body=x" "api graphql -f query=mutation{x}" \
@@ -116,7 +113,6 @@ write_uses_main() { # <helper path> -> prints "ok" when EVERY write shape used t
     [ "$bad" -eq 0 ] && echo ok
 }
 check "A1 every write shape stays on the main token" ok "$(write_uses_main "$HELPER" 2>/dev/null)"
-# control: a router that sends everything to the read token must make A1 fail
 if [ -f "$HELPER" ]; then
     sed 's/^_ghr_is_read() {$/_ghr_is_read() { return 0/' "$HELPER" > "$W/broken-gh-read.sh"
     ln -sf "$REPO/scripts/lib/load-dotenv.sh" "$W/load-dotenv.sh"
@@ -157,7 +153,6 @@ sed 's|rs=\$("\$GH" api "repos/\$nwo/rulesets/\$id"|rs=$("$GH_READ_BIN" api "rep
 cmp -s "$MOG_REAL" "$W/mog-ruleset-on-read.sh" && fail "A3b control: the ruleset copy equals the original (nothing moved)"
 check "A3b control: the ruleset read moved to the read variable is caught" "caught" "$([ "$(a3b_ok "$W/mog-ruleset-on-read.sh")" = ok ] && echo missed || echo caught)"
 
-# ---- B: read paths use the read token ---------------------------------------------
 for shape in "pr view 12 --json state" "pr list --limit 5" "pr checks 12" "repo view --json name" \
              "api repos/o/r/pulls/1/files --paginate" "api graphql -f query={viewer{login}}" "run list --workflow w"; do
     # shellcheck disable=SC2086
@@ -182,32 +177,23 @@ for f in scripts/check-ci.sh scripts/handover/chief-kit/go.sh scripts/handover/c
         scripts/handover/chief-kit/verdict-retention.sh scripts/handover/chief-kit/wrap-merged.sh; do
     if grep -q 'gh_read\|gh-read.sh\|GH_READ' "$REPO/$f"; then pass "B3 $f routes its reads through the helper"; else fail "B3 $f does not use the helper"; fi
 done
-# ready-check: its first read (repo view) rides the read token end to end
 : > "$GHLOG"
 GH_READ_ENV_ROOT="$W/root" bash "$REPO/scripts/handover/chief-kit/ready-check.sh" --only 7 99 >/dev/null 2>&1
 check "B4 ready-check's first read used the read token" "$READTOK" "$(sed -n '1p' "$GHLOG" | sed 's/^tok=\([^ ]*\) .*/\1/')"
-# check-ci: the first PR read rides the read token, and no merge/comment shape ever shows up
 : > "$GHLOG"
 GH_READ_ENV_ROOT="$W/root" CHECK_CI_CACHE_DIR="$W/ci-cache" CR_APP=0 CHECK_CI_SLEEP_CMD=: GH_BUDGET_PREFLIGHT=0 bash "$REPO/scripts/check-ci.sh" 99 --max-wait 5 --settle 0 >"$W/ci.out" 2>&1
 ci_rc=$?
-# the stub answers no PR url, so check-ci stops at its first read with exit 2; any other
-# status means it died elsewhere and the read count below proves nothing
 check "B5a check-ci stopped at its first read (exit 2, cannot resolve the PR)" "2 yes" "$ci_rc $(grep -q 'cannot resolve the PR' "$W/ci.out" && echo yes)"
 check "B5 check-ci's reads used the read token" "" "$(grep -v "^tok=$READTOK " "$GHLOG")"
 check "B5b check-ci made at least one read (B5 is not vacuous)" "yes" "$([ "$(grep -c . "$GHLOG")" -gt 0 ] && echo yes || head -c 500 "$W/ci.out")"
-# the watcher stays an exec'd gh so check-ci's recorded pid is the real gh, never a wrapper
 check "B5c check-ci's two --watch calls exec gh directly" "2" "$(grep -c 'exec gh pr checks .*--watch' "$REPO/scripts/check-ci.sh")"
-# go.sh: both of its reads (fork PR view, repo name) go through the helper variable
 check "B6 go.sh reads via the helper" "2" "$(grep -c '"\$GH_READ" \(pr\|repo\) view' "$REPO/scripts/handover/chief-kit/go.sh")"
 check "B6b go.sh keeps a caller's GH override for the fork readiness read" "1" "$(grep -c 'GH="\${GH:-\$GH_READ}" go_fork_ready' "$REPO/scripts/handover/chief-kit/go.sh")"
 
-# check-ci merges stderr into the data at three captures (required-check rules, classic
-# protection, the first PR snapshot); the fallback warning must stay off all three
 check "B7 check-ci mutes the fallback warning on its three 2>&1 captures" "3" "$(grep -c 'GH_READ_QUIET=1 \(gh_read api\|pr_view\)' "$REPO/scripts/check-ci.sh")"
 GH_STUB_READFAIL=1 GH_READ_ENV_ROOT="$W/root" GH_READ_QUIET=1 bash "$HELPER" api repos/o/r/rules >"$W/out" 2>&1
 lacks "B7b a muted refused read leaves no warning in a 2>&1 capture" "gh-read:" "$(cat "$W/out")"
 
-# ---- C: fallback -----------------------------------------------------------------
 run_gh_read "$W/emptyroot" pr view 12
 check "C1 read token unset -> main token" "main" "$(last_tok)"
 has "C1b one warning line on stderr" "gh-read:" "$(cat "$W/err")"
@@ -221,37 +207,30 @@ GH_STUB_READFAIL=1 GH_READ_ENV_ROOT="$W/root" bash "$HELPER" pr view 12 >/dev/nu
 check "C3 exhausted read token -> retried once on the main token" "tok=$READTOK argv=pr view 12|tok=main argv=pr view 12" "$(tr '\n' '|' < "$GHLOG" | sed 's/|$//')"
 check "C3b one warning line" "1" "$(grep -c 'gh-read:' "$W/err")"
 lacks "C3c the warning never carries the token" "$READTOK" "$(cat "$W/err")"
-# a paginated read refused after it printed a page: the retry must not double the output
 : > "$GHLOG"
 GH_STUB_READFAIL=1 GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api repos/o/r/pulls --paginate >"$W/out" 2>/dev/null
 rc=$?
 lacks "C3d a refused paginated attempt leaves no partial page behind" "partial-page" "$(cat "$W/out")"
 check "C3d2 the paginated read exits 0 after the retry" "0" "$rc"
 check "C3d3 the paginated read retried on the main token" "tok=$READTOK argv=api repos/o/r/pulls --paginate|tok=main argv=api repos/o/r/pulls --paginate" "$(tr '\n' '|' < "$GHLOG" | sed 's/|$//')"
-# an error body printed on stdout by a refused non-paginated call is discarded too
 : > "$GHLOG"
 GH_STUB_READFAIL=1 GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api repos/o/r >"$W/out" 2>/dev/null
 rc=$?
 lacks "C3f a refused plain api call leaves no error body behind" "partial-page" "$(cat "$W/out")"
 check "C3f2 the plain api read exits 0 after the retry" "0" "$rc"
 check "C3f3 the plain api read retried on the main token" "tok=$READTOK argv=api repos/o/r|tok=main argv=api repos/o/r" "$(tr '\n' '|' < "$GHLOG" | sed 's/|$//')"
-# a permission refusal that is not a rate limit also falls back
 : > "$GHLOG"
 GH_STUB_READFAIL=scope GH_READ_ENV_ROOT="$W/root" bash "$HELPER" api graphql -f 'query={viewer{login}}' >/dev/null 2>"$W/err"
 check "C3g a token-permission refusal retries on the main token" "tok=$READTOK argv=api graphql -f query={viewer{login}}|tok=main argv=api graphql -f query={viewer{login}}" "$(tr '\n' '|' < "$GHLOG" | sed 's/|$//')"
-# init with a good token must not silence a later refusal
 ( GH_STUB_READFAIL=1 GH_READ_ENV_ROOT="$W/root" bash -c '. "$1"; gh_read_init; gh_read pr view 1' _ "$HELPER" ) >/dev/null 2>"$W/err"
 check "C3e a refusal after a successful init still warns once" "1" "$(grep -c 'gh-read: read token refused' "$W/err")"
-# sourced form: two calls, one warning
 : > "$GHLOG"
 ( GH_READ_ENV_ROOT="$W/emptyroot" bash -c '. "$1"; gh_read pr view 1; gh_read pr view 2' _ "$HELPER" ) >/dev/null 2>"$W/err"
 check "C4 sourced: warned once across two calls" "1" "$(grep -c 'gh-read:' "$W/err")"
 check "C4b sourced: both calls ran on the main token" "2" "$(grep -c '^tok=main ' "$GHLOG")"
 ( GH_READ_ENV_ROOT="$W/root" bash -c '. "$1"; gh_read pr view 1; printf "%s" "${GH_TOKEN:-unset}"' _ "$HELPER" ) > "$W/out" 2>/dev/null
 check "C5 sourcing never exports GH_TOKEN into the caller" "unset" "$(cat "$W/out")"
-# (go.sh with the read token unset is pinned in test-go.sh, section 2b)
 
-# ---- D: the rate budget lines ----------------------------------------------------
 # shellcheck disable=SC1090
 . "$HELPER"
 out="$(RATE_MAIN='4200 5000 1790000000' RATE_READ='450 5000 1790000000' GH_READ_ENV_ROOT="$W/root" gh_read_rates 2>/dev/null)"
@@ -368,7 +347,7 @@ KEYTOK=ghp_KEYRINGDUMMY0123456789
 DOTTOK=ghp_DOTENVDUMMY0123456789
 : > "$W/seen"
 seen() { cat "$GHLOG" "$W/err" >> "$W/seen" 2>/dev/null; }
-stub_keyring() { # <dir>
+stub_keyring() {
     TMP="$1"; mkdir -p "$TMP"
     # shellcheck source=scripts/lib/fixtures/keyring-stub.sh
     . "$REPO/scripts/lib/fixtures/keyring-stub.sh"
@@ -384,7 +363,6 @@ mkdir -p "$W/creds" && printf '%s' "$KEYTOK" > "$W/creds/himmel_github_token_vm2
 ( export CREDENTIALS_DIRECTORY="$W/creds"; run_gh_read "$W/root" pr view 12 )
 check "F3 a credentials-dir token never beats the fixture root's" "$READTOK" "$(last_tok)"; seen
 
-# a symlinked scripts/lib whose default root holds a fixture .env: no row reads the checkout's real .env
 mkdir -p "$W/tree/scripts/lib"
 for f in "$REPO"/scripts/lib/*; do ln -s "$f" "$W/tree/scripts/lib/${f##*/}"; done
 printf 'himmel_github_token_vm2=%s\n' "$DOTTOK" > "$W/tree/.env"
@@ -401,7 +379,7 @@ fi
 ( stub_keyring "$W/k3"; export himmel_github_token_vm2="$AMBTOK"; run_default pr view 12 )
 check "N3 no fixture root: the environment still beats the keyring" "$AMBTOK" "$(last_tok)"; seen
 
-leaked() { # <file>
+leaked() {
     local t
     grep -oE '(github_pat_|gh[pousr]_)[A-Za-z0-9_]+' "$1" | sort -u | while read -r t; do
         case " $READTOK $AMBTOK $KEYTOK $DOTTOK " in *" $t "*) ;; *) printf '%s ' "$t" ;; esac

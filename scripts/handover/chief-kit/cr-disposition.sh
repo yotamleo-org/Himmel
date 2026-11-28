@@ -139,7 +139,7 @@ fi
 [ "$GH_ERRF" = /dev/null ] || rm -f "$GH_ERRF" "$GH_ERRF.refused"
 
 
-disp_mac() {  # <finding_id> <target_head> <disposition> <source> <attest>
+disp_mac() {
     go_msg_mac himmel-disposition-v1 "$PR|$SHA|$BRANCH|$1|$2|$3|$4|$5"
 }
 

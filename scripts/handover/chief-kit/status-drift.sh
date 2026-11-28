@@ -120,7 +120,6 @@ fi
 # shellcheck source=../../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/load-dotenv.sh"
-# A shell without HANDOVER_DIR would scan the stub folder; read the configured root from the primary checkout's .env.
 load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../../.." 2>/dev/null)" HANDOVER_DIR USER_SLUG 2>/dev/null || true # swallow-ok: an unreadable .env leaves the resolver's own fallback, as before
 
 usage() { echo "usage: status-drift.sh [--repo <owner/repo>] [--docs-dir <dir>] [--snapshot <dir>]" >&2; exit 2; }
@@ -160,10 +159,10 @@ LOG="$STATE/status-events.jsonl"
 SWEEP_FIX="bash scripts/handover/chief-kit/status-sweep.sh"
 FUNNEL="worker-jira-status.sh"
 rows=""
-add() { # <class> <key> <detail> <writer> <fix> [<wait who>]
+add() {
     rows="$rows$1 $2 $3 | writer=$4 | fix=$5${6:+ | wait=$6}"$'\n'
 }
-finish() { # <unknown>
+finish() {
     local n sig
     rows=$(printf '%s' "$rows" | sed '/^$/d' | sort -u)
     [ -z "$rows" ] || printf '%s\n' "$rows"
@@ -185,7 +184,6 @@ while IFS= read -r envname; do
     add HEALTH - "env: $envname is not <n>h or <n>d (at most 14d for the cap); the default is used" - "set $envname to a value like 24h"
 done <<<"$(ts_await_env_bad)"
 
-# --- health of the log -------------------------------------------------------------
 if [ -e "$LOG" ] && { [ ! -f "$LOG" ] || [ ! -w "$LOG" ]; }; then
     add HEALTH - "log: $LOG is unwritable" - "make the outcome log a writable file"
 elif [ ! -e "$LOG" ] && [ -d "$STATE" ] && [ ! -w "$STATE" ]; then
@@ -216,7 +214,6 @@ if [ -n "$logtail" ] && [ -n "$(jq -r 'select(.result == "disabled") | 1' <<<"$l
     add HEALTH - "log: a disabled row in the last 500 rows (the funnel was off, so this sample is not clean)" - "unset WORKER_SESSION_JIRA_STATUS (0 disables the funnel)"
 fi
 
-# --- the snapshot ------------------------------------------------------------------
 prs=""
 if ts_scan_gate status-drift graphql core; then
     # swallow-ok: an unreadable PR list becomes a HEALTH row below, never a plausible count
@@ -232,7 +229,7 @@ if [ "$npr" -ge 300 ]; then
     add HEALTH - "gh: the open-PR list hit its limit (300)" gh "raise the limit in status-drift.sh"
     finish unknown
 fi
-pr_keys="" # "<KEY>\t<pr>" per open PR, by the first [KEY] of its title only
+pr_keys=""
 while IFS=$'\t' read -r n title; do
     [ -n "$n" ] || continue
     k=$(ticket_key_from_title "$title") || continue
@@ -267,16 +264,7 @@ if [ -z "$DOCS" ]; then DOCS=$(handover_root 2>/dev/null) || DOCS=""; fi # swall
 is_owner_state() { case "$1" in live|idle|IDLE-HELD|parked) return 0 ;; *) return 1 ;; esac; }
 read_doc_state_after_early_derive() { if [ "$TS_WORKER_STATE" = none ] && [ -n "$doc" ]; then _ts_worker_state "$doc"; fi; }
 
-# 0 when a comment on the ticket names a PR that gh reports OPEN and whose title's first [KEY]
-# is this ticket. The pr list above only sees this repo, so a ticket whose PR lives elsewhere
-# looks ownerless without this. The title binds the PR to the ticket: a PR a comment merely
-# cites (another ticket's, an upstream one) exempts nothing. A closed or merged PR, a PR
-# titled for another ticket or none, or a failed gh read is not a yes: the ticket's rows stay.
 MIRROR_DIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}}"
-# A ticket's labels and comments come from its file in the local Jira mirror, as its status and type do for the
-# merged-no-row class below: one live `jira get` or `jira comments` per ticket cost 37 s of a traced pass.
-# A key the mirror lacks, a file with no `labels:` line (labels) or no `## Comments` heading (comments) is read live.
-# has_label <KEY> <label>: rc 0 labelled, 1 not
 has_label() {
     local line f=$MIRROR_DIR/$1.md
     if [ -r "$f" ]; then
@@ -320,7 +308,6 @@ mirror_done() {
     st=$(awk -F'"' '/^---$/ { if (++n == 2) exit; next } n == 1 && /^status: "/ { print $2; exit }' "$MIRROR_DIR/$1.md" 2>/dev/null)
     [ "$st" = Done ]
 }
-# ticket_comments <KEY>: the comment text, from the mirror when its file has a Comments section
 ticket_comments() {
     local f=$MIRROR_DIR/$1.md
     if [ -r "$f" ] && grep -q '^## Comments' "$f" 2>/dev/null; then # swallow-ok: an unreadable file is read live below
@@ -329,7 +316,7 @@ ticket_comments() {
     fi
     ts_jira comments "$1" 2>/dev/null # swallow-ok: an unreadable comment list means no cross-repo PR is known, so the rows stay
 }
-xrepo_open() { # <KEY>
+xrepo_open() {
     local urls u row tkey
     urls=$(ticket_comments "$1" | grep -oE 'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | sort -u)
     while IFS= read -r u; do
@@ -343,8 +330,6 @@ xrepo_open() { # <KEY>
     return 1
 }
 
-# The status and type of every active key in a few JQL searches, not one `jira get`
-# per key. A key the batch lacks (or a failed chunk) is still read by its own get.
 jbatch=""
 while IFS= read -r chunk; do
     [ -n "$chunk" ] || continue
@@ -354,7 +339,7 @@ while IFS= read -r chunk; do
 done <<<"$(printf '%s\n' "$keys" | awk 'NF { printf "%s%s", (n++ % 100 ? "," : (n > 1 ? "\n" : "")), $0 } END { print "" }')"
 jbatch=$(printf '%s\n' "$jbatch" | awk -F'\t' '$1 ~ /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/ && NF >= 3 { print $1 "\t" $2 "\t" $3 }')
 eval "$(declare -f ts_read_jira | sed '1s/^ts_read_jira/_ts_read_jira_get/')"
-ts_read_jira() { # <KEY> - the batch row, else the lib's own get
+ts_read_jira() {
     local row
     row=$(printf '%s\n' "$jbatch" | awk -F'\t' -v k="$1" '$1 == k { print $2 "\t" $3; exit }')
     if [ -n "$row" ]; then
@@ -427,7 +412,6 @@ cod_raise() {
     add CLOSE-OR-DISPATCH "$key" "$st with no open PR, no live owner and no event since $when ($age h); $last, owed: $ask" jira "the operator closes $key (jira transition $key Done) when nothing remains, or names a worker: dispatch a RESUME worker, or hold it: bash scripts/handover/chief-kit/ticket-hold.sh $key --owner <who> --until <date> --reason <why>"
 }
 
-# --- per key -----------------------------------------------------------------------
 while IFS= read -r key; do
     [ -n "$key" ] || continue
     unset TS_EVENT
@@ -438,8 +422,6 @@ while IFS= read -r key; do
     wstate_derive="$TS_WORKER_STATE" pr_state="$TS_PR_STATE" owner_doc="$TS_OWNER_DOC"
     open_prs=$(printf '%s' "$pr_keys" | awk -F'\t' -v k="$key" '$1 == k { printf "%s#%s", (n++ ? "," : ""), $2 }')
 
-    # A started ticket with no PR here is not drift when it is `standing` (started on purpose,
-    # no single PR) or when its PR is open in another repo (that PR is its owner).
     standing=0 xrepo=0
     if [ -z "$open_prs" ] && [ "$(ts_rank "$jstatus")" -ge 1 ]; then
         if has_label "$key" standing; then standing=1; fi
@@ -554,28 +536,12 @@ while IFS= read -r key; do
     fi
 
     if [ "$jstatus" != Done ] && { [ -n "$open_prs" ] || is_owner_state "$wstate"; }; then
-        # an unreadable ticket raises no HELD-IN-WORK row; the derive miss already raised a HEALTH row
         if has_label "$key" held; then
             add HELD-IN-WORK "$key" "held while ${open_prs:+PR $open_prs open}${open_prs:+${wstate:+ and }}owner $wstate" "ticket-hold.sh" "bash scripts/handover/chief-kit/ticket-hold.sh $key --release"
         fi
     fi
 done <<<"$keys"
 
-# --- merged PRs with no merge row ------------------------------------
-# A PR merged by hand, or by any route that writes no merge row, leaves its ticket reading
-# unfinished with no word of the merge. The PRs merged in the last 14 days are read in two 7-day
-# slices (a GitHub list returns at most MNR_LIMIT PRs, and one 14-day read filled it) and compared by
-# PR number with the merge rows of the log, which are read once; a row that carries no PR number
-# covers every PR of its key. A slice that reaches MNR_LIMIT is one HEALTH row: its older merges are
-# not checked. One row per open ticket (not Done, not an Epic), naming its newest PR with no merge row.
-# Cost per run: two gh lists (about 5 s per 700 PRs), one pass over the log, and for each distinct key
-# with an unrecorded PR its status and type from the local Jira mirror (a file read, outside the budget).
-# A measured station run spent the whole 40 s budget on 108 live `jira get` reads at 0.34 s
-# each (node start), leaving 85 PRs unread however often it ran. Only a key the mirror lacks is read live,
-# newest first, until the read budget is spent: MNR_BUDGET seconds (default 40) or the time left in the
-# pass less 25 s for the classes after this one, whichever is less. A Done ticket costs a live read, so
-# once the budget is spent open tickets may be among the PRs left unread; they are one HEALTH row naming
-# the first keys. A cut-off pass loses every row.
 MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
 case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
 mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; } # swallow-ok: no date is the unreadable case the merged list check turns into a HEALTH row
@@ -601,8 +567,6 @@ elif [ -r "$LOG" ]; then
 fi
 MNR_BUDGET="${TICKET_STATUS_DRIFT_MNR_BUDGET:-40}"
 case "$MNR_BUDGET" in ''|*[!0-9]*) MNR_BUDGET=40 ;; esac
-# mirror_read <KEY> - TS_J_STATUS and TS_J_TYPE from the key's file in the local Jira mirror (the frontmatter only);
-# rc 1 = no file, or either field missing, so the caller reads the ticket live.
 mirror_read() {
     local row
     TS_J_STATUS="" TS_J_TYPE=""
@@ -653,12 +617,8 @@ case "$nmp" in
         ;;
 esac
 
-# --- version drift -----------------------------------------------------------------
-# A Done or worked ticket held only in a later unreleased version than the current one (the earliest
-# unreleased, unarchived by date) is drift: the release manager's INTAKE request folds it in. One search
-# per later version; a ticket that also carries the current version is left out by the JQL itself.
 proj="${JIRA_PROJECT_KEY:-HIMMEL}"
-vd_rulings() { # <keys> - VRUL = "key\tid\tts\tepoch\towner" per key whose latest ruling refused its INTAKE; rc 1 = unreadable
+vd_rulings() {
     local root hr common rf
     VRUL=""
     if [ -n "${HIMMEL_RELEASE_STATE_DIR:-}" ]; then
@@ -678,7 +638,7 @@ vd_rulings() { # <keys> - VRUL = "key\tid\tts\tepoch\towner" per key whose lates
             and ((.authority.kind // "") | test("^[a-z][a-z0-9-]{0,31}$")))
         | [.key, .id, .ts, (.ts | ep), .authority.kind] | @tsv' "$rf" 2>/dev/null)
 }
-vd_newer() { # <key> <ruling epoch> - rc 0 when evidence newer than the ruling exists or cannot be ruled out
+vd_newer() {
     local r h hr ledger
     [ "$2" -ge $((10#$NOW - 14 * 86400)) ] || return 0
     case "$nmp" in ''|*[!0-9]*) return 0 ;; esac
@@ -752,7 +712,6 @@ if [ -n "$cur" ]; then
     fi
 fi
 
-# --- from the outcome log ----------------------------------------------------------
 if [ -n "$logtail" ]; then
     mkeys_all=$(jq -rs '[.[] | select(.event == "merge" and .key != null and has("contract"))] | group_by(.key) | map(last | select(.contract == "yes") | .key) | .[]' <<<"$logtail" 2>/dev/null) # swallow-ok: an unparsable window leaves MERGE-MISMATCH empty
     mkeys=$(printf '%s\n' "$mkeys_all" | head -n 20)

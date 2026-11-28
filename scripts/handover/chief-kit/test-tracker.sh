@@ -18,7 +18,6 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/tracker-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 export TICK_STATE_DIR="$W/tick-state"
 fails=0
-# the parity check's Jira CLI: every render here reads a CLI that fails, unless a row names another.
 printf '#!/bin/sh\nexit 1\n' > "$W/nojira"
 chmod +x "$W/nojira"
 export TRACKER_JIRA="$W/nojira"
@@ -47,12 +46,11 @@ seed() { bun "$ROUTE" round-seed --all "$1/specs" >/dev/null 2>&1 || fail "round
 plan="$W/plan"
 mir="$W/mirror"
 mkdir -p "$plan/stage1" "$plan/stage2" "$plan/stage3" "$plan/tools/stage3" "$mir"
-# write_meta <ticket cap> <total cap> [extra json members] — synthetic placement-rule notes in the plan's shapes.
 write_meta() {
     printf '{"main_sha_at_build":"abcdef123456","notes":["effort S-eq: XS .44 S 1 M 2.2 L 5 XL 11.1; synthetic","load (bank) = committed: effort_mid x 0.009; plan-first: slice S-eq x 0.009","v2/v3 is deferred","first fit: earliest version whose ticket count < %s, layer load within cap and total load within %s"]%s}\n' \
         "$1" "$2" "${3:-}" > "$plan/stage3/meta.json"
 }
-write_caps() {  # write_caps <bugs cap>
+write_caps() {
     printf '%s\n' '# synthetic placer' "CAPS = {'features': 0.10, 'bugs': $1, 'enhancements': 0.12, 'audit': 0.03, 'misc': 0.05}" \
         > "$plan/tools/stage3/place.py"
 }
@@ -71,8 +69,6 @@ printf '%s\t%s\t%s\n' key close_flag close_evidence \
 printf '%s\t%s\n' key reason HIMMEL-4 'unplaced reason text' > "$plan/stage3/unplaced.tsv"
 printf '%s\t%s\t%s\n' key theme impact HIMMEL-1 tooling 4 > "$plan/stage1/C01.tsv"
 
-# mk <n> <statusCategory> <fixVersions json> <title> [status name] [resolution]; writes into $mdir. A status name is the Jira status
-# without one the frontmatter has no `status:` line and the page falls back to the category.
 mdir="$mir"
 mk() {
     {
@@ -90,14 +86,11 @@ mk 4 'To Do' '[]' 'unplaced ticket'
 mk 5 'Done' '["v1.0.1"]' 'done unplanned'
 mk 6 'To Do' '["v1.0.1"]' 'open unplanned' '' '' Visibility
 mk 7 'In Progress' '["v1.0.1"]' 'active unplanned'
-# Ticket 6 carries the plain block as the mirror renders ADF headings (bare lines); ticket 1 keeps only its explain sidecar.
 printf '%s\n' '' '## Description' '' 'Impact' 'Operators see a blank page after the nightly restart.' 'It happens once a day.' \
     'What' 'We reload the page data on start.' 'Why' 'Blank pages read as an outage.' 'Agent detail' 'files: x.py' \
     '' '## Comments' '' '_(none)_' >> "$mir/HIMMEL-6.md"
-# A markdown body with decorated headings (`## **Impact**`) is read too: the create lint accepts them.
 printf '%s\n' '' '## Description' '' '## **Impact**' 'Decorated heading impact line.' '## Background' 'Background text must not leak.' \
     '## **What**' 'x' '' '## Comments' '' '_(none)_' >> "$mir/HIMMEL-7.md"
-# `##Impact` (no space) is ordinary text in Markdown, not a heading.
 printf '%s\n' '' '## Description' '' '##Impact' 'Nospace impact must not show.' '' '## Comments' '' '_(none)_' >> "$mir/HIMMEL-4.md"
 printf '%s\n' '' '## Description' '' '```' '## Impact' 'Fenced fake impact.' '```' \
     '' '## Comments' '' '_(none)_' >> "$mir/HIMMEL-1.md"
@@ -112,7 +105,6 @@ render_rc=$?
 html="$(cat "$out" 2>/dev/null)"
 if [ "$render_rc" -eq 0 ]; then pass 'tracker.py exits 0'; else fail "tracker.py exited $render_rc"; fi
 
-# every file tracker.py writes ends in exactly one newline (luna's end-of-file-fixer rewrites it otherwise).
 for f in "$W/luna-map.json" "$out" "$out.fp"; do
     if [ -s "$f" ] && [ "$(tail -c 1 "$f" | od -An -tx1 | tr -d ' ')" = '0a' ] \
         && [ "$(tail -c 2 "$f" | od -An -tx1 | tr -d ' ')" != '0a0a' ]; then
@@ -130,13 +122,10 @@ not_contains 'a non-park closure is not rendered' "$html" 'fixed evidence text'
 contains 'summary counts 2 unplaced (1 unplaced + 1 parked)' "$stdout" '2 unplaced'
 contains 'summary counts only open unplanned tickets' "$stdout" ', 2 unplanned,'
 contains 'the Done unplanned ticket still renders in its version tab data' "$html" '"done unplanned"'
-# unplanned is a flag (row field 7 = 2), never a theme; a ticket with no theme is counted and flagged.
 not_contains 'no "(unplanned)" theme in the page data' "$html" '(unplanned)'
 contains 'summary counts the open tickets that have no sector' "$stdout" ', 1 unthemed,'
 contains 'the ledger flags open tickets with no sector' "$stdout" '1 open ticket has no sector'
 
-# --- design pass.
-# Ask 1: a row carries user impact, the effort range, readiness, impact, issue_plain and its load (P columns).
 contains 'a row carries user impact, effort range, readiness, impact, plain issue, load' "$html" \
     '"operators lose the synthetic widget on restart","M–L",3,4,"","plain text",0.009]'
 contains 'a ticket with a plain Impact block shows it as the impact line' "$html" \
@@ -155,7 +144,6 @@ not_contains 'the ready line no longer states the score as an unqualified fact' 
 contains 'the terms call the ready score declared, not audited' "$html" 'A declared score from the roadmap plan, not verified evidence.'
 contains 'impact is a secondary 5-dot tag' "$html" '"impact "+n+" of 5"'
 contains 'the notes list is labelled vault notes' "$html" 'Vault notes that mention it:'
-# Ask 2: the terms name every scale.
 for s in 'Status' 'Worker chip' 'Size' 'Impact' 'Ready to build' 'Budget' 'No cap' 'Hide done work'; do
     contains "the terms name $s" "$html" "[\"$s\","
 done
@@ -168,10 +156,8 @@ contains 'the ledger names open unplanned work when non-zero' "$stdout" \
     'Needs attention: 2 open tickets sit in a version but not in the plan; 1 open ticket has no sector.'
 not_contains 'the ledger omits drift when it is zero' "$stdout" 'drifted'
 not_contains 'the page data carries no plan ledger: it is not Jira progress' "$html" '"LG":'
-# Ask 5: a Done off-plan ticket still counts in its version; off-plan work adds no budget.
 contains 'off-plan tickets add no budget' "$html" 'function ld(p){return p[7]==2?0:(p[15]||0)}'
 contains 'off-plan tickets are named in words' "$html" '"Not in the plan: Jira puts it in "'
-# Ask 4: the capacity text comes from the plan, never a constant.
 contains 'cap text: ticket cap from the plan' "$html" 'at most 20 tickets'
 contains 'cap text: total cap from the plan' "$html" 'at most 0.6 bank of load'
 contains 'cap text: layer caps from the plan' "$html" 'bugs 0.30'
@@ -191,7 +177,6 @@ html3="$(cat "$out" 2>/dev/null)"
 contains 'a cap the plan does not record says so' "$html3" 'not recorded in the plan'
 write_meta 20 0.6
 write_caps 0.30
-# the page contract — tokens for both themes, phone layout, keyboard-reachable drill-downs.
 not_contains 'a light system preference no longer flips the tracker page' "$html" 'prefers-color-scheme:light'
 contains 'light tokens follow the toggle' "$html" ':root[data-theme="light"]{'
 contains 'the phone layout has its own rules' "$html" '@media (max-width:560px)'
@@ -212,8 +197,6 @@ contains 'the themes fold is Sectors' "$html" 'Sectors in the running version'
 contains 'a sector in the mirror frontmatter groups the ticket' "$html" '"Visibility"'
 contains 'a ticket with no sector groups under (no sector)' "$html" '"(no sector)"'
 contains 'a nested drill keeps the first opener' "$html" '"drawer").hidden)opener=from;'
-# The new plan inputs move the freshness fingerprint; each render must itself succeed.
-# fp_ok <label> <var> [render args] -- render --emit-fp into <var>, failing the test when the render exits non-zero.
 fp_ok() {
     local o rc
     o="$(render --emit-fp "${@:3}")"
@@ -221,7 +204,7 @@ fp_ok() {
     if [ "$rc" -eq 0 ]; then pass "$1: --emit-fp exits 0"; else fail "$1: --emit-fp exited $rc"; fi
     printf -v "$2" '%s' "$o"
 }
-fp1='' fp2='' fp3='' fp4='' fp5='' fp6='' fp7=''  # each set by fp_ok through printf -v
+fp1='' fp2='' fp3='' fp4='' fp5='' fp6='' fp7=''
 fp_ok 'base' fp1
 printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high HIMMEL-1 4 M L > "$plan/stage2/C01.tsv"
 fp_ok 'stage2 edit' fp2
@@ -230,7 +213,6 @@ printf '%s\t%s\t%s\n' key user_impact issue_plain HIMMEL-1 'changed impact' 'pla
 fp_ok 'explain edit' fp3
 if [ "$fp2" != "$fp3" ]; then pass 'an explain change moves the fingerprint'; else fail "an explain change left the fingerprint at '$fp2'"; fi
 
-# --- neutral swatch for no-cap load, per-version caps from the plan's overrides.
 contains 'no-cap load has its own neutral token' "$html" '--ldn:'
 contains 'the legend names the no-cap swatch' "$html" '"no cap — deferred bucket"'
 printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45}}" > "$plan/tools/stage3/common.py"
@@ -242,7 +224,6 @@ contains 'the cap text names the override' "$html4" 'v1.0.1 holds at most 30 tic
 contains 'the deferred bucket has no caps' "$html4" '},null]'
 fp_ok 'override edit' fp4
 if [ "$fp3" != "$fp4" ]; then pass 'a cap override change moves the fingerprint'; else fail 'a cap override change left the fingerprint'; fi
-# Multi-line dict literals parse too, as the old [^}]* pattern allowed for CAPS.
 printf '%s\n' '# synthetic placer' 'CAPS = {' "    'features': 0.10, 'bugs': 0.33," "    'enhancements': 0.12, 'audit': 0.03, 'misc': 0.05," '}' \
     > "$plan/tools/stage3/place.py"
 printf '%s\n' 'VERSION_CAP_OVERRIDES = {' "    'v1.0.1': {'tickets': 31}," '}' > "$plan/tools/stage3/common.py"
@@ -253,7 +234,6 @@ contains 'a multi-line override literal still sets the ticket cap' "$html5" '"VC
 write_caps 0.30
 printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45}}" > "$plan/tools/stage3/common.py"
 
-# --- ask 5: a live worker marks its ticket in progress, with its label and phase.
 hb="$W/luna/handovers"
 bk="$hb/tester/himmel"
 mkdir -p "$bk" "$hb/.locks/queue/live.lock" "$hb/.locks/queue/gone.lock" "$hb/.locks/queue/brief.lock"
@@ -288,7 +268,6 @@ fp_ok 'worker phase moved' fp6
 if [ "$fp5" != "$fp6" ]; then pass 'a worker phase change moves the fingerprint'; else fail 'a worker phase change left the fingerprint'; fi
 fp_ok 'worker phase unchanged' fp7
 if [ "$fp6" = "$fp7" ]; then pass 'the fingerprint is stable when nothing moved'; else fail 'the fingerprint moved with no input change'; fi
-# one --emit-fp run reads each worker doc's marker once (live_legs and actuals both ask for it)
 leg_reads="$(python3 -I -c '
 import collections, contextlib, io, sys
 sys.path.insert(0, sys.argv[1])
@@ -310,8 +289,6 @@ rm -rf "$hb/.locks/queue/live.lock"
 render >/dev/null
 not_contains 'a released lock clears the live worker' "$(cat "$out")" '"1":["N55"'
 
-# --- expansion: trail versions (<version>b, c, ...) and the effort model's P90 (cautious load).
-# versions.tsv lists them out of order on purpose; the plan's order is v1.0.1 < v1.0.1b < v1.0.2 < v1.0.10.
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.2 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.10 0 0 0 0 0 0 0 v1.0.1 0.1 0 0 0 0 0.1 1 v2/v3 0 0 0 0 0 0 0 \
     > "$plan/stage3/versions.tsv"
@@ -334,10 +311,8 @@ printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45},
 render >/dev/null
 contains 'a trail named in the overrides takes only its own' "$(cat "$out")" '},{"t":5,"tot":0.6,"l":[0.3,'
 printf '%s\n' "VERSION_CAP_OVERRIDES = {'v1.0.1': {'tickets': 30, 'bugs': 0.45}}" > "$plan/tools/stage3/common.py"
-# Effort model B words its rules differently and carries the bank rate in effort_model.
 printf '%s\n' '{"main_sha_at_build":"abcdef123456","effort_model":{"p90_cap":0.8,"bank_per_seq":0.009},"notes":["effort S-eq: XS .44 S 1 M 2.2 L 5 XL 11.1; synthetic","load (bank) = median x exp(sigma^2/2) x 0.009 bank per S-eq (the log-normal MEAN)","a version holds < 18 tickets, layer load within cap, total mean load within 0.55 and P90 within the model cap"]}' \
     > "$plan/stage3/meta.json"
-# Under model B a plan-first row's effort_mid already holds its slice mean (XS 0.44 plus overrun = 0.49).
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort HIMMEL-1 v1.0.1 bugs 1 committed '' \
     HIMMEL-8 v1.0.1b bugs 0.49 plan-first XS > "$plan/stage3/placement.tsv"
 render >/dev/null
@@ -349,7 +324,6 @@ contains 'model B wording: the bank rate, overruns included' "$html8" 'overruns 
 contains 'model B wording: a row loads its mean effort' "$html8" '"changed impact","M–L",4,4,"","plain",0.009]'
 write_meta 20 0.6
 
-# --- the page's model — drill-downs, budget by kind and ticket, summaries, remaining-only.
 if command -v node >/dev/null 2>&1; then
     mo="$(node "$HERE/tracker-model-check.js" "$W/workers.html" 2>&1)"
     printf '%s\n' "$mo" | grep -v 'failure(s)$'
@@ -357,7 +331,6 @@ if command -v node >/dev/null 2>&1; then
 else
     printf 'skip - node not available: model checks\n'
 fi
-# --- trail versions (v1.0.1a, v1.0.2b) stay in the train, in train order.
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.1a 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.2 0 0 0 0 0 0 0 v1.0.2b 0 0 0 0 0 0 0 v2/v3 0 0 0 0 0 0 0 > "$plan/stage3/versions.tsv"
 mk 12 'To Do' '["v1.0.1a"]' 'trail a ticket'
@@ -370,7 +343,6 @@ contains 'trail versions sit in train order' "$thtml" '"v1.0.1","v1.0.1a","v1.0.
 contains 'the whole-train ledger counts trail tickets' "$tstdout" 'Plan rows placed in the whole v1.0.x train (not Jira progress): 1 of 8 done'
 contains 'the JS train test accepts a trail suffix' "$thtml" '\d+[a-z]?$/.test(V[i])'
 
-# --- the v1.1.x line (ex v1.0.2b..h) is train, sorted between v1.0.2 and v1.0.3.
 cp "$plan/stage3/versions.tsv" "$W/versions.tsv.keep"
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.1a 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.2 0 0 0 0 0 0 0 v1.0.3 0 0 0 0 0 0 0 v1.1.0 0 0 0 0 0 0 0 v2/v3 0 0 0 0 0 0 0 > "$plan/stage3/versions.tsv"
@@ -382,7 +354,6 @@ contains 'v1.1.x sits between v1.0.2 and v1.0.3' "$thtml" '"v1.0.2","v1.1.0","v1
 contains 'the whole-train ledger counts v1.1.x' "$tstdout" 'Plan rows placed in the whole v1.0.x train (not Jira progress): 1 of 8 done'
 cp "$W/versions.tsv.keep" "$plan/stage3/versions.tsv"; rm -f "$mdir/HIMMEL-14.md"
 
-# --- the milestone minors v1.2.0..v1.7.0 are train too, in numeric order, past the v1.1.x line.
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements load_features load_misc load_audit load_total est_legs \
     v1.0.1 0.1 0 0 0 0 0.1 1 v1.0.1a 0 0 0 0 0 0 0 v1.0.1b 0.01 0 0 0 0 0.01 1 v1.0.2b 0 0 0 0 0 0 0 v1.1.0 0 0 0 0 0 0 0 v1.7.0 0 0 0 0 0 0 0 v1.2.0 0 0 0 0 0 0 0 v1.2.0a 0 0 0 0 0 0 0 v1.2.1000000 0 0 0 0 0 0 0 v1.2.999999 0 0 0 0 0 0 0 v1.10.0 0 0 0 0 0 0 0 v2/v3 0 0 0 0 0 0 0 > "$plan/stage3/versions.tsv"
 mk 15 'To Do' '["v1.2.0"]' 'milestone minor ticket'
@@ -394,9 +365,6 @@ contains 'the whole-train ledger counts a minor' "$tstdout" 'Plan rows placed in
 contains 'the JS train test accepts every v1.N.x' "$thtml" '/^v1\.\d+\.\d+[a-z]?$/'
 cp "$W/versions.tsv.keep" "$plan/stage3/versions.tsv"; rm -f "$mdir/HIMMEL-15.md"
 
-# --- version-first page. Versions and release state come from Jira (mirror fixVersions + a `jira versions`
-# snapshot in <mirror-dir>.versions.tsv); the main view answers "which version are we working on".
-# No versions file yet: no version counts as released and the page says so.
 contains 'a missing versions file means release state unknown' "$html" '"RU":true'
 contains 'the hero says release state unknown' "$html" '"release state unknown"'
 jm="$W/jm"
@@ -465,19 +433,16 @@ contains 'a drill says where the plan places a ticket that Jira puts elsewhere' 
 contains 'every version is a keyboard-pickable row' "$jhtml" 'e.key=="Enter"||e.key==" "'
 contains 'the version table is titled Every version' "$jhtml" '<h2 id="vh">Every version</h2>'
 not_contains 'no tiles section' "$jhtml" 'id="tiles"'
-# an explicit --versions-file wins over the default path
 printf 'v1.0.1\tfalse\t\nv1.0.2\ttrue\t2026-10-05\n' > "$W/alt.versions.tsv"
 render --mirror-dir "$jm" --versions-file "$W/alt.versions.tsv" >/dev/null
 althtml="$(cat "$out" 2>/dev/null)"
 contains '--versions-file names the snapshot' "$althtml" '"JV":[{"n":"v1.0.1","rel":false,"date":""},{"n":"v1.0.2","rel":true,"date":"2026-10-05"}]'
-# an empty (truncated) versions file is no snapshot: it falls back like a missing one
 : > "$W/empty.versions.tsv"
 render --mirror-dir "$jm" --versions-file "$W/empty.versions.tsv" >/dev/null
 emhtml="$(cat "$out" 2>/dev/null)"
 contains 'an empty versions file means release state unknown' "$emhtml" '"RU":true'
 contains 'an empty versions file still lists the mirror fixVersions' "$emhtml" '"JV":[{"n":"v1.0.1","rel":false,"date":""},'
 contains 'an empty versions file still shows the tickets' "$emhtml" '"t":"released but open"'
-# the versions file is a fingerprint input: a release moves tracker=
 fpa='' fpb='' fpc='' fpd='' fpe=''
 fp_ok 'versions base' fpa --mirror-dir "$jm"
 printf 'v1.0.1\ttrue\t2026-10-04\nv1.0.2\ttrue\t2026-10-05\nv1.0.3\tfalse\t\n' > "$W/jm.versions.tsv"
@@ -491,7 +456,6 @@ if [ "$fpb" != "$fpd" ]; then pass 'a missing versions file differs from a prese
 fp_ok 'versions missing again' fpe --mirror-dir "$jm"
 if [ "$fpd" = "$fpe" ]; then pass 'the fingerprint is stable with the versions file missing'; else fail 'the fingerprint moved with no input change'; fi
 
-# --- drift log + trend.
 dl="$W/drift.tsv"
 unthemed_of() { printf '%s' "$1" | sed -n 's/.*drift, \([0-9]*\) unthemed,.*/\1/p'; }
 base_unthemed="$(unthemed_of "$(render --drift-log "$dl")")"
@@ -516,7 +480,6 @@ trend="$(render --drift-log "$dl")"
 contains 'stdout prints the drift trend' "$trend" 'drift trend:'
 contains 'the page carries the drift trend' "$(cat "$out" 2>/dev/null)" '"DT":[['
 
-# --- a per-release kanban, rendered as static HTML. A fixture release holds one ticket per status.
 kmir="$W/mirror-kanban"
 mkdir -p "$kmir"
 mdir="$kmir"
@@ -534,7 +497,6 @@ krender() {
 }
 krender --jira-base-url 'https://jira.example.test/' >/dev/null
 khtml="$(cat "$kout" 2>/dev/null)"
-# kcol <html> <column title> -- the markup of one kanban column of the v1.0.9 release panel.
 kcol() { printf '%s' "$1" | python3 -c '
 import re, sys
 h = sys.stdin.read()
@@ -565,10 +527,6 @@ krender --jira-base-url 'https://jira.example.test/' >/dev/null
 kfp2="$(krender --emit-fp --jira-base-url "https://jira.example.test/")"
 if [[ "$kfp1" =~ ^[0-9a-f]{16}$ ]] && [ "$kfp1" = "$kfp2" ]; then pass 'the kanban leaves the fingerprint semantics alone'; else fail "fingerprint moved with the base URL or failed: '$kfp1' vs '$kfp2'"; fi
 
-# --- re-measured actuals, spawned bundles under their planned origin, the operator bundle, zone labels.
-# Own plan, mirror and handover tree. 100 is planned; 101 says it was deferred from 100, 102 is a follow-up of 101
-# (A to B to C), a worker of 101 filed 103, 108 relates to 100 by a Jira link. 104 carries the operator-directed label,
-# a chief OPERATOR bullet filed 105, 106 follows up 105. 107 and 109 reach no anchor (109 is named only by a RULING).
 bplan="$W/bplan" bmir="$W/bmirror" bh="$W/bluna/handovers/tester/himmel"
 cp -r "$plan" "$bplan"
 mkdir -p "$bmir" "$bh"
@@ -577,7 +535,6 @@ printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' version load_bugs load_enhancements lo
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' key version layer effort_mid commit slice_effort reason HIMMEL-100 v1.0.1 features 2.2 committed '' '' \
     > "$bplan/stage3/placement.tsv"
 printf '%s\t%s\t%s\t%s\n' key readiness effort_low effort_high HIMMEL-100 3 M M > "$bplan/stage2/C01.tsv"
-# bmk <n> <statusCategory> <fixVersions json> <title> <labels json> <links relates json> [description line]
 bmk() {
     {
         printf '%s\n' '---' "key: \"HIMMEL-$1\"" 'updated: "2026-09-30T10:00:00.000+0200"' "statusCategory: \"$2\"" \
@@ -595,10 +552,8 @@ bmk 106 'To Do' '[]' 'operator follow-up' '[]' '[]' 'A follow-up from HIMMEL-105
 bmk 107 'To Do' '["v1.0.1"]' 'nobody claims me' '[]' '[]'
 bmk 108 'To Do' '[]' 'linked follow-up' '[]' '["HIMMEL-100"]'
 bmk 109 'To Do' '["v1.0.1"]' 'named by a ruling' '[]' '[]' 'Mentions HIMMEL-200 which is newer, never an origin.'
-# A multi-day worker: 22:00 on 2026-10-01 to 23:00 on 2026-10-02 is 25 h of wall time; only 180 min of it is active.
 printf '%s\n' '# worker' '## Results' '- 22:00 LIVE — started' '- 23:30 LIVE — PR 1 open' '- 01:00 READY 1 abc GREEN' \
     '- 23:00 WRAPPED — merged' > "$bh/HIMMEL-100-N90-planned-origin-2026-10-01.md"
-# A note after WRAPPED and a later section's bullet are past the measured span; a later section's filing is not the worker's.
 printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — filed HIMMEL-103 for the second gap' '- 10:45 WRAPPED — merged' \
     '- 11:30 note after the wrap' '## Notes' '- 12:00 a later note: filed HIMMEL-107 elsewhere' > "$bh/HIMMEL-101-N91-lint-gap-2026-10-02.md"
 printf '%s\n' '# worker' '## Results' '- 09:00 LIVE — started' '- 09:30 WRAPPED — merged' > "$bh/HIMMEL-102-N94-no-date.md"
@@ -643,9 +598,8 @@ brender >/dev/null
 contains 'the ratio sits beside its raw inputs once every worker is dated' \
     "$(bcol $KP-100 bundle_legs) $(bcol $KP-100 bundle_dated) $(bcol $KP-100 est_seq) $(bcol $KP-100 min_per_seq) $(bcol $KP-100 ratio)" '2 2 2.2 715.9 1.00'
 
-# a Jira `theme-<slug>` label is no longer a theme: the page groups by the Jira Sector field.
 printf '%s\t%s\t%s\n' key theme impact HIMMEL-10 legacy 2 HIMMEL-11 'Build Tools' 2 > "$plan/stage1/C02.tsv"
-tl() {  # tl <n> <labels json>
+tl() {
     printf '%s\n' '---' "key: \"HIMMEL-$1\"" 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' \
         'fixVersions: []' 'type: "Bug"' "labels: $2" '---' "# HIMMEL-$1: label theme ticket $1" > "$mir/HIMMEL-$1.md"
 }
@@ -660,8 +614,6 @@ thtml="$(cat "$tout" 2>/dev/null)"
 not_contains 'a theme label is not a group' "$thtml" '"fresh-label"'
 not_contains 'the stage1 theme is not a group either' "$thtml" '"legacy"'
 
-# --- done-in-future drift: a Done ticket in an unreleased version other than the current one
-# (earliest unreleased by release date) is counted; Done in the current or a released version is not.
 dfm="$W/dfm"
 mkdir -p "$dfm"
 mdir="$dfm"
@@ -677,7 +629,6 @@ printf 'v1.0.1\ttrue\t2026-10-04\nv1.0.2\tfalse\t2026-10-20\n' > "$dfm.versions.
 dfout="$(render --mirror-dir "$dfm")"
 contains 'no Done ticket past the current version counts zero' "$dfout" ', 0 done-in-future;'
 
-# --- remaining-only board (--remaining): open tickets of one version, grouped by the plan's priority line.
 rb="$W/rb"
 mkdir -p "$rb"
 mdir="$rb"
@@ -727,7 +678,6 @@ env -u TRACKER_HANDOVERS_DIR HOME="$s2h" HIMMEL_CONFIG_DIR="$s2c" JIRA_PROJECT_K
     python3 "$HERE/tracker.py" --plan-dir "$plan" --out "$W/s2-live.html" --luna-map "$W/s2-luna-map.json" --mirror-dir "$mir" >/dev/null 2>&1
 contains 'the default luna and handover dirs come from LUNA_VAULT_PATH and USER_SLUG' "$(cat "$W/s2-live.html" 2>/dev/null)" '"7":["N57","LIVE"'
 
-# --- remaining board blockers: a parseable ` {blocked-by: HIMMEL-n open|done, ...}` suffix on the card line.
 bb="$W/bb"
 mkdir -p "$bb"
 mdir="$bb"
@@ -757,7 +707,6 @@ bbout="$(python3 "$HERE/tracker.py" --remaining v1.1.3 --mirror-dir "$bb" --prio
 if [ "$bbrc" -eq 0 ]; then pass '--remaining with a colon-form blocker exits 0'; else fail "--remaining with a colon-form blocker exited $bbrc"; fi
 contains 'an upper-case BLOCKED-BY: form lands in the suffix; "unblocked by" is no blocker' "$bbout" 'HIMMEL-95 [To Do] colon form {blocked-by: HIMMEL-91 open, HIMMEL-96 open, HIMMEL-97 open, HIMMEL-98 open}'
 
-# --- done-in-future counts every unreleased version, not only v1.0.x.
 dfm="$W/dfm2"
 mkdir -p "$dfm"
 mdir="$dfm"
@@ -768,7 +717,6 @@ printf 'v1.1.3\tfalse\t2026-10-20\nv1.1.4\tfalse\t\n' > "$dfm.versions.tsv"
 dfout="$(render --mirror-dir "$dfm")"
 contains 'a Done ticket in a future v1.1.x counts as done-in-future' "$dfout" ', 1 done-in-future;'
 
-# A Done ticket in a later major version (v2.0.0) counts too: the count is not limited to the v1 train.
 dfm="$W/dfm3"
 mkdir -p "$dfm"
 mdir="$dfm"
@@ -779,15 +727,11 @@ printf 'v1.1.3\tfalse\t2026-10-20\nv2.0.0\tfalse\t\n' > "$dfm.versions.tsv"
 dfout="$(render --mirror-dir "$dfm")"
 contains 'a Done ticket in a later major version counts as done-in-future' "$dfout" ', 1 done-in-future;'
 
-# --- per-version page defects: multi-version tickets, in-flight lane, current version, fleet-manifest workers.
-# Item 2: a ticket with two fixVersions is counted in each (ticket 32 holds v1.0.3 and v1.0.2).
 contains 'a ticket with two fixVersions is counted in its second version too' "$jhtml" \
     '"k":32,"t":"review one","s":"In Review","b":"rev","v":2,'
-# Item 5: open In Progress / In Review work with no fixVersion is visible in its own lane.
 contains 'unversioned in-flight work has its own lane' "$jhtml" 'In flight, no version'
 contains 'the lane lists the in-flight ticket' "$jhtml" 'flight one'
 not_contains 'the lane leaves out an unversioned To Do ticket' "$jhtml" 'idle unversioned one'
-# Item 4: the plan blocks follow the hero's rule: a released version is never current.
 cu="$W/cu"
 mkdir -p "$cu"
 cp -r "$plan" "$W/plan4"
@@ -804,13 +748,11 @@ printf 'v1.0.1\ttrue\t2026-10-04\nv1.0.2\tfalse\t\n' > "$cu.versions.tsv"
 render --plan-dir "$W/plan4" --mirror-dir "$cu" >/dev/null
 cuhtml="$(cat "$out" 2>/dev/null)"
 contains 'a released version is not the plan blocks current version' "$cuhtml" '"CUR":1,'
-# Item 1: a worker listed in a chief's fleet manifest is live without a held queue lock.
 printf '{"schema":1,"legs":[{"doc":"%s","label":"N57"}]}\n' "$bk/HIMMEL-7-N57-released-worker-2026-10-01.md" > "$bk/test-console.fleet.json"
 render >/dev/null
 fmhtml="$(cat "$out" 2>/dev/null)"
 rm -f "$bk/test-console.fleet.json"
 contains 'a worker in the fleet manifest is live with its label and phase' "$fmhtml" '"7":["N57","LIVE"'
-# the same manifest under the workers key reads; with HIMMEL_LEGACY_NAMES=0 the old legs key is skipped and workers still reads
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N57"}]}\n' "$bk/HIMMEL-7-N57-released-worker-2026-10-01.md" > "$bk/test-console.fleet.json"
 rm -f "$out"; render >/dev/null
 contains 'a workers-key fleet manifest lists its worker as live' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
@@ -823,10 +765,6 @@ equals 'a legs-key fleet manifest renders with HIMMEL_LEGACY_NAMES=0 (exit statu
 not_contains 'a legs-key fleet manifest is skipped with HIMMEL_LEGACY_NAMES=0' "$(cat "$out" 2>/dev/null)" '"7":["N57","LIVE"'
 rm -f "$bk/test-console.fleet.json"
 
-# --- parity: the hero's per-bucket counts for the version worked on equal a live JQL count.
-# The fixture is copied from the real environment on 2026-10-18: four mirror frontmatters, the `jira list` rows for
-# fixVersion = "v1.1.3" and the versions snapshot. One ticket is Done in v1.1.4 (moved into v1.1.3 by the page), one
-# carries v1.1.0 and v1.1.3, one moved to In Review after the mirror sync, and one is Closed.
 pf="$HERE/fixtures/tracker-parity"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s"\ncat "%s"\n' "$W/jira-args" "$pf/jira-list-v1.1.3.tsv" > "$W/fakejira"
 chmod +x "$W/fakejira"
@@ -842,13 +780,11 @@ pstdout="$(TRACKER_JIRA="$W/fakejira" render --mirror-dir "$pf/mirror" --version
 contains 'a page count that differs from Jira is a parity DRIFT' "$pstdout" \
     'parity: v1.1.3 DRIFT page 2/1/0/0 jira 1/0/1/0 (done/in progress/in review/to do)'
 contains 'the hero note carries the parity line' "$phtml" '"PAR":"parity: v1.1.3 DRIFT page 2/1/0/0'
-# the same mirror against a Jira that agrees with it: ok.
 printf 'HIMMEL-4185\tTask\tDone\tx\nHIMMEL-5860\tTask\tDone\tx\nHIMMEL-6143\tTask\tIn Progress\tx\nHIMMEL-5574\tTask\tClosed\tx\n' > "$W/agree.tsv"
 printf '#!/bin/sh\ncat "%s"\n' "$W/agree.tsv" > "$W/agreejira"
 chmod +x "$W/agreejira"
 pstdout="$(TRACKER_JIRA="$W/agreejira" render --mirror-dir "$pf/mirror" --versions-file "$pf/mirror.versions.tsv")"
 contains 'equal counts are parity ok' "$pstdout" 'parity: v1.1.3 ok 2/1/0/0 (done/in progress/in review/to do)'
-# a mirror one status behind live is lag, naming the key; a mismatch that is no lag is DRIFT naming both statuses.
 printf 'HIMMEL-4185\tTask\tDone\tx\nHIMMEL-5860\tTask\tDone\tx\nHIMMEL-6143\tTask\tIn Review\tx\nHIMMEL-5574\tTask\tClosed\tx\n' > "$W/lag.tsv"
 printf '#!/bin/sh\ncat "%s"\n' "$W/lag.tsv" > "$W/lagjira"
 chmod +x "$W/lagjira"
@@ -873,24 +809,19 @@ contains 'a ticket live Jira has and the mirror lacks is lag, not DRIFT' "$pstdo
 not_contains 'a ticket only in Jira is not DRIFT' "$pstdout" 'parity: v1.1.3 DRIFT'
 contains 'the Jira side drops Done tickets resolved as something other than Done or Fixed' \
     "$(cat "$W/jira-args" 2>/dev/null)" 'resolution not in'
-# a status the tracker has no bucket for is a garbled answer, never a guessed To Do.
 printf 'HIMMEL-4185\tTask\tDone\tx\nHIMMEL-6143\tTask\tSomething New\tx\n' > "$W/odd.tsv"
 printf '#!/bin/sh\ncat "%s"\n' "$W/odd.tsv" > "$W/oddjira"
 chmod +x "$W/oddjira"
 pstdout="$(TRACKER_JIRA="$W/oddjira" render --mirror-dir "$pf/mirror" --versions-file "$pf/mirror.versions.tsv")"
 contains 'an unknown Jira status reads parity unavailable' "$pstdout" 'parity: v1.1.3 unavailable'
-# a failing CLI never fails the render.
 pstdout="$(render --mirror-dir "$pf/mirror" --versions-file "$pf/mirror.versions.tsv")"
 prc=$?
 if [ "$prc" -eq 0 ]; then pass 'a failing Jira CLI does not fail the render'; else fail "a failing Jira CLI failed the render: rc $prc"; fi
 contains 'a failing Jira CLI reads parity unavailable' "$pstdout" 'parity: v1.1.3 unavailable'
-# the hero counts the Jira status (t.b), not the live-worker display; the boards keep the display (jb).
 contains 'the hero tallies by Jira status, not the live-worker display' "$phtml" 't=jtally(jin(JCUR),1)'
 contains 'the up-next line tallies by Jira status' "$phtml" 'var u=jtally(jin(JNXT),1)'
 contains 'a board tally keeps the live-worker display' "$phtml" 'r[raw?t.b:jb(t)].push(t)'
 
-# --- the render splits into a focus page (open tickets of the target version), a Done page and a future page.
-# v1.1.1 is released, v1.1.3 is the earliest unreleased version, v1.1.4 is later. Tickets 801..805 carry one title each.
 splan="$W/splan"
 smir="$W/smirror"
 cp -R "$plan" "$splan"
@@ -936,7 +867,6 @@ not_contains 'the Done page holds no future ticket' "$dhtml" 'splitmark open in 
 contains 'the future page holds the later version ticket' "$uhtml" 'splitmark open in future'
 not_contains 'the future page holds no target ticket' "$uhtml" 'splitmark open in target'
 not_contains 'the future page holds no Done ticket' "$uhtml" 'splitmark done in target'
-# the target defaults to the earliest unreleased version of the versions file; --target-version overrides it.
 contains 'the focus page names the target version' "$fhtml" '"PG":"focus"'
 srender --target-version v1.1.4 > /dev/null
 contains 'an explicit --target-version moves the focus' "$(cat "$sout" 2>/dev/null)" 'splitmark open in future'
@@ -946,15 +876,12 @@ brc=$?
 if [ "$brc" -eq 2 ]; then pass 'an unknown --target-version exits 2'; else fail "an unknown --target-version exited $brc"; fi
 contains 'an unknown --target-version names the versions file' "$(cat "$W/split-badtarget.stdout")" 'is not in the versions file'
 srender > /dev/null
-# the focus page links to the other two, and each of those links back to it.
 contains 'the focus page links to the Done page' "$fhtml" 'https://example.test/done'
 contains 'the focus page links to the future page' "$fhtml" 'https://example.test/future'
-# tick reads the freshness of the focus page: its .fp is the --emit-fp value, and no other page carries one.
 sfp="$(python3 "$HERE/tracker.py" --emit-fp --plan-dir "$splan" --out "$sout" --luna-map "$W/luna-map.json" --mirror-dir "$smir" \
     --versions-file "$W/split.versions.tsv" --luna-root "$W/luna" --handovers "$W/luna/handovers/tester/himmel" 2>&1)"
 if [ -n "$sfp" ] && [ "$(cat "$sout.fp" 2>/dev/null)" = "$sfp" ]; then pass 'the focus page .fp equals --emit-fp'; else fail "focus .fp '$(cat "$sout.fp" 2>/dev/null)' differs from --emit-fp '$sfp'"; fi
 if [ ! -e "$sdone.fp" ] && [ ! -e "$sfuture.fp" ]; then pass 'the Done and future pages write no .fp'; else fail 'a Done or future page wrote a .fp'; fi
-# without --out-done / --out-future the one page keeps every ticket.
 python3 "$HERE/tracker.py" --plan-dir "$splan" --out "$W/split-all.html" --luna-map "$W/luna-map.json" --mirror-dir "$smir" \
     --versions-file "$W/split.versions.tsv" --luna-root "$W/luna" --handovers "$W/luna/handovers/tester/himmel" > "$W/split-all.stdout" 2>&1
 arc=$?
@@ -963,8 +890,6 @@ ahtml="$(cat "$W/split-all.html" 2>/dev/null)"
 contains 'a render with no split outputs keeps the Done tickets' "$ahtml" 'splitmark done in target'
 contains 'a render with no split outputs keeps the future tickets' "$ahtml" 'splitmark open in future'
 
-# --- blocker scan: only a ticket's own dependency line counts, from the description alone.
-# bsfile <n> <statusCategory> <status> <title> <blocked_by json> <description lines...>
 bs="$W/bs"
 mkdir -p "$bs"
 bsfile() {
@@ -974,7 +899,6 @@ bsfile() {
         'links:' '  blocks: []' "  blocked_by: $blk" '---' "# HIMMEL-$n: $title" '' '## Description' '' "$@" '' '## Comments' '' '_(none)_' \
         > "$bs/HIMMEL-$n.md"
 }
-# 1481 and 6577: the real description sentences that produced false blockers.
 bsfile 1481 'To Do' 'To Do' 'real 1481 prose' '[]' \
     'The /cr-tune feed (D3b-3) is HIMMEL-6553, blocked by HIMMEL-6378. The D19 kill-criterion (repair share flat after four weeks) stays an operator judgement and is recorded here, not built.'
 bsfile 6577 'To Do' 'To Do' 'real 6577 quoted command' '[]' \
@@ -989,7 +913,6 @@ bsfile 209 'To Do' 'To Do' 'bold label' '[]' '**Blocked by:** HIMMEL-314'
 bsfile 208 'To Do' 'To Do' 'yaml list' '' 'x'
 awk '$0 == "  blocked_by: " { print "  blocked_by:"; print "    - \"HIMMEL-312\""; print "    - \"HIMMEL-313\""; next } { print }' \
     "$bs/HIMMEL-208.md" > "$bs/yaml.tmp" && mv "$bs/yaml.tmp" "$bs/HIMMEL-208.md"
-# 6535 and 6538: the link says 6538 blocks 6535, 6538's own text says it starts after 6535.
 bsfile 6535 'To Do' 'To Do' 'real 6535 link' '["HIMMEL-6538"]' 'Make stuck work structural.'
 bsfile 6538 'To Do' 'To Do' 'real 6538 text' '[]' \
     '- Depends on (merge order, plan §10(b)): for chief-wait.sh the order is PR 3219 (HIMMEL-6478) → HIMMEL-6535 phase B → this → HIMMEL-6461 → slice 3. For waiter.md it is this → HIMMEL-6499 → slice 3. Start after HIMMEL-6478 and HIMMEL-6535 merge.'
@@ -1005,7 +928,6 @@ contains 'a bold Markdown label with the colon inside is read' "$bsout" 'HIMMEL-
 contains 'a multi-line blocked_by YAML list is read' "$bsout" 'HIMMEL-208 [To Do] yaml list {blocked-by: HIMMEL-312 open, HIMMEL-313 open}'
 contains 'a link the blocker text contradicts reads direction?' "$bsout" 'HIMMEL-6535 [To Do] real 6535 link {blocked-by: HIMMEL-6538 direction?}'
 
-# --- one tracker page per version (--version): the FOCUS design from the Jira mirror.
 vp="$W/vp"
 mkdir -p "$vp"
 mdir="$vp"
@@ -1083,7 +1005,6 @@ contains 'a chain step renders its ticket title' "$vhtml" '<li class="st-next"><
 not_contains 'a chain step whose ticket is Done is not listed' "$vhtml" 'browse/HIMMEL-405'
 contains 'a chain card carries its FAST-TRACK badge' "$(card 400)" 'FAST-TRACK · 0 — wave one · step 1'
 not_contains 'a page with no drain row has no drain line' "$vhtml" 'class="drain"'
-# the drain row is the last element of focus-chains.json; the chain rows around it render as before
 python3 -I -c 'import json, sys
 rows = json.load(open(sys.argv[1]))
 rows.append({"drain": "v1.1.3 drain: open 7 · in-chain 3 · standalone 1 · unchained 3 HIMMEL-1 HIMMEL-2 HIMMEL-3"})
@@ -1097,7 +1018,6 @@ contains 'the drain line prints under the title' "$vdhtml" '<h1>v1.1.3 tracker</
 contains 'a drain row leaves the chain steps as they were' "$vdhtml" 'FAST-TRACK · 0 — wave one · step 1'
 if [ "$(cat "$vdrain.vfp")" != "$(cat "$vout.vfp")" ]; then pass 'the drain line moves the focus fingerprint'; else fail 'the drain line left the focus fingerprint unchanged'; fi
 if [ ! -e "$vout.fp" ]; then pass 'a --version page without --plan-dir writes no .fp'; else fail 'a --version page without --plan-dir wrote a .fp'; fi
-# a column that differs from Jira reads DRIFT and names the key.
 printf 'HIMMEL-400\tTask\tTo Do\tx\nHIMMEL-401\tTask\tIn Progress\tx\nHIMMEL-402\tTask\tIn Progress\tx\nHIMMEL-403\tTask\tIN CI\tx\nHIMMEL-407\tTask\tTo Do\tx\nHIMMEL-409\tTask\tTo Do\tx\nHIMMEL-410\tTask\tTo Do\tx\nHIMMEL-411\tTask\tBlocked\tx\n' > "$W/vp-jira.tsv"
 vstdout="$(vrender)"
 contains 'a column Jira counts differently reads DRIFT' "$vstdout" 'In Progress 1/2 DRIFT, In Review 1/0 DRIFT'
@@ -1105,7 +1025,6 @@ contains 'the DRIFT line names the key and its Jira status' "$(cat "$vout")" 'HI
 contains 'a status only Jira holds gets a DRIFT column on the page' "$(cat "$vout")" \
     'data-col="Blocked"><h2>Blocked <span class="n">0</span></h2><div class="parity drift">Jira 1 · DRIFT: HIMMEL-411 page (absent)'
 contains 'stdout counts the Jira-only status as DRIFT' "$vstdout" 'Blocked 0/1 DRIFT'
-# a failing Jira CLI or gh reads unavailable, never a failed render or a false flag.
 printf '#!/bin/sh\nexit 1\n' > "$W/vpnogh"
 chmod +x "$W/vpnogh"
 vstdout="$(TRACKER_GH="$W/vpnogh" TRACKER_JIRA="$W/nojira" python3 "$HERE/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$vp" --out "$vout" 2>&1)"
@@ -1114,18 +1033,15 @@ if [ "$vrc" -eq 0 ]; then pass 'no Jira and no gh still render'; else fail "no J
 contains 'a failed parity read says unavailable' "$vstdout" 'parity v1.1.3: unavailable'
 contains 'a failed gh read says PR state unavailable' "$(cat "$vout")" 'PR state unavailable'
 not_contains 'a failed gh read flags no card as PR-less' "$(cat "$vout")" 'no open PR'
-# a later version gets its own page.
 TRACKER_GH="$W/vpnogh" python3 "$HERE/tracker.py" --version v1.1.4 --repo example-org/example-repo --mirror-dir "$vp" --chains-file "$W/vp-chains.json" --out "$W/vp-v114.html" >/dev/null 2>&1
 contains 'the v1.1.4 page holds its own ticket' "$(cat "$W/vp-v114.html" 2>/dev/null)" 'vp next version'
 not_contains 'the v1.1.4 page holds no v1.1.3 ticket' "$(cat "$W/vp-v114.html" 2>/dev/null)" 'vp todo in group'
 not_contains 'the v1.1.4 page holds no chain of another version' "$(cat "$W/vp-v114.html" 2>/dev/null)" 'chain step two'
-# a missing mirror fails instead of writing an empty page.
 if TRACKER_GH="$W/vpnogh" python3 "$HERE/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$W/no-such-mirror" --out "$W/vp-missing.html" >/dev/null 2>&1; then
     fail 'a missing mirror fails the --version render'
 else
     pass 'a missing mirror fails the --version render'
 fi
-# with --plan-dir the page carries the tick fingerprint, so tick reads tracker=ok from it.
 vfout="$W/vfp/roadmap-tracker.html"
 TRACKER_GH="$W/vpnogh" python3 "$HERE/tracker.py" --version v1.1.3 --repo example-org/example-repo --mirror-dir "$vp" --out "$vfout" --plan-dir "$plan" \
     --luna-root "$W/luna" --handovers "$W/luna/handovers/tester/himmel" >/dev/null 2>&1
@@ -1178,7 +1094,6 @@ s8render "$W/s8-e.html" GH_READ_ENV_ROOT="$W/s8emptyroot" GH_STUB_MAINFAIL= >/de
 contains 'S8b control, no read token: the cards still fill' "$(cat "$W/s8-e.html" 2>/dev/null)" '#500 · CI green'
 equals 'S8b control, no read token: the fallback list read logs tok=main' "$(grep -c -E '^tok=main argv=pr list ' "$S8LOG" || true)" 1
 equals 'S8b control, no read token: no read rides the read token' "$(grep -c -E '^tok=read' "$S8LOG" || true)" 0
-# --- the held chain step, the worker card and the focus fingerprint.
 printf '%s\n' '---' 'key: "HIMMEL-420"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'labels: ["held"]' 'type: "Task"' \
     '---' '# HIMMEL-420: vp held ticket' > "$vp/HIMMEL-420.md"
 cat > "$W/vp-chains2.json" <<'EOF'
@@ -1217,7 +1132,6 @@ not_contains 'a closed PR of the record is not on the worker line' "$(wcard 401)
 contains 'a wrapped worker with no PR shows its state only' "$(wcard 400)" 'worker N2 · wrapped'
 not_contains 'a card with no record has no worker line' "$(wcard 407)" 'worker'
 not_contains 'an unreadable record adds no worker line' "$(wcard 402)" 'worker'
-# the fingerprint baseline: a record with no CI, so the gh rollup places the card.
 printf '{"key":"HIMMEL-401","leg":"N3096","state":"live","prs":{"500":{"head":"abc1234def5678","open":true}}}\n' > "$wk/HIMMEL-401.json"
 v2render >/dev/null
 vfp1="$(cat "$v2out.vfp" 2>/dev/null)"
@@ -1277,7 +1191,6 @@ sed 's/labels: \["held"\]/labels: []/' "$vp/HIMMEL-420.md" > "$W/h420.md" && cp 
 v2render >/dev/null
 vfp_is differ 'releasing a hold moves the focus fingerprint'
 
-# --- open work only, columns follow the PR's CI.
 cat > "$W/vp-chains4.json" <<'EOF'
 [{"name":"w4","steps":[{"key":"HIMMEL-405","label":"merged step"},{"key":"HIMMEL-401","label":"open step"}]},
  {"name":"w4done","steps":[{"key":"HIMMEL-405","label":"all merged step"}]}]
@@ -1302,7 +1215,6 @@ not_contains 'a card whose column matches Jira has no Jira note' "$(grep -F 'dat
 jq '. + [{"number":506,"title":"feat: [HIMMEL-407] mixed","headRefName":"feat/mixed","isDraft":false,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"},{"status":"IN_PROGRESS","conclusion":""}]}]' "$W/vp-prs.json" > "$W/vp-prs-mixed.json"
 V2PRS="$W/vp-prs-mixed.json" v2out="$v4out" V2CH="$W/vp-chains4.json" v2render >/dev/null
 equals 'a PR with a failed and a running check puts its card in In Progress' "$(colof 407)" 'In Progress'
-# the worker record's required-check CI places a card, as its Jira status does: a red latch over a running rollup is red.
 jq '.[0].statusCheckRollup = [{"status":"IN_PROGRESS","conclusion":""}]' "$W/vp-prs.json" > "$W/vp-prs-run.json"
 printf '{"key":"HIMMEL-401","leg":"N3096","state":"live","prs":{"500":{"head":"abc1234def5678","ci":"pending","red_latch":true,"open":true}}}\n' > "$wk/HIMMEL-401.json"
 V2PRS="$W/vp-prs-run.json" v2out="$v4out" V2CH="$W/vp-chains4.json" v2render >/dev/null
@@ -1315,7 +1227,6 @@ printf '{"key":"HIMMEL-401","leg":"N3096","state":"live","prs":{"500":{"head":"0
 V2PRS="$W/vp-prs-run.json" v2out="$v4out" V2CH="$W/vp-chains4.json" v2render >/dev/null
 contains 'a worker record at an older head keeps the rollup CI' "$(grep -F 'data-key="'"$KP"'-401"' "$v4out")" '#500 · CI running'
 
-# --- a chain row is its ticket's live state, never the hand-kept label.
 printf '%s\n' '---' 'key: "HIMMEL-430"' 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "In Progress"' 'status: "In Progress"' 'fixVersions: ["v1.1.3"]' 'type: "Task"' \
     '---' '# HIMMEL-430: rowlive stale pr' > "$vp/HIMMEL-430.md"
 printf '%s\n' '---' 'key: "HIMMEL-431"' 'updated: "2026-09-30T10:00:00.000+0000"' 'statusCategory: "To Do"' 'status: "To Do"' 'fixVersions: ["v1.1.3"]' 'labels: ["operator-decision"]' 'type: "Task"' \
@@ -1339,7 +1250,7 @@ v7render() {
         --prs-file "${V7PRS:-$W/vp-prs7.json}" --chains-file "$W/vp-chains7.json" --workers-dir "$W/wk7" --jira-base-url https://jira.example.test --out "$v7out" 2>&1)" \
         || fail "a chain-row render failed, so the rows after it read a stale page: $o" >&2
 }
-TZ=UTC touch -t 202609010000 "$W/vp-chains7.json"  # -t, not GNU -d: BSD touch (macOS) cannot read '… UTC'
+TZ=UTC touch -t 202609010000 "$W/vp-chains7.json"
 v7render >/dev/null
 v7="$(cat "$v7out" 2>/dev/null)"
 li() { grep -F "$1" "$v7out" 2>/dev/null | grep -F '<li' ; }
@@ -1357,7 +1268,6 @@ contains 'the header names the age of an out-of-date focus-chains.json' "$v7" 'f
 touch "$W/vp-chains7.json"
 v7render >/dev/null
 not_contains 'a focus-chains.json newer than the Jira mirror adds no age note' "$(cat "$v7out")" 'focus-chains.json last written'
-# --- a hand-kept chain step closed without shipping is wont, never next
 mdir="$vp"
 mk 433 Done '["v1.1.3"]' 'wontstep resolved wont do' Done "Won't Do"
 mdir="$mir"
@@ -1836,10 +1746,9 @@ s4fp2="$(python3 "$HERE/tracker.py" "${fpargs[@]}" --stale-file "$s4/stale-compl
 equals 'S4: --emit-fp prints the same value with and without a stale file' "$s4fp2" "$s4fp1"
 case "$s4fp1" in *error*|*usage*|'') fail "S4: --emit-fp gave no fingerprint: $s4fp1" ;; *) pass 'S4: --emit-fp prints a fingerprint' ;; esac
 
-# a CLOSE-OR-DISPATCH drift row is the operator's close ask under Waiting on you
 cod="$W/cod9561"
 mkdir -p "$cod/mirror" "$cod/wk" "$cod/bucket/specs/designs"
-codmk() { # <num> <status>
+codmk() {
     printf '%s\n' '---' "key: \"HIMMEL-$1\"" 'updated: "2026-09-30T10:00:00.000+0000"' "statusCategory: \"$2\"" "status: \"$2\"" \
         'fixVersions: ["v1.1.3"]' 'labels: []' 'type: "Task"' '---' "# HIMMEL-$1: cod card $1" > "$cod/mirror/HIMMEL-$1.md"
 }
@@ -1939,7 +1848,6 @@ not_contains '10189 control: that line is not under Waiting on you' "$codw" 'wai
 contains '10189 a line with suspend and no operator class goes to Chief owes' "$codc" 'suspend the idle worker'
 not_contains '10189 spend does not match inside suspend: that line is not under Waiting on you' "$codw" 'suspend the idle worker'
 
-# --- both pages open dark with no saved choice, whatever the system preference says
 if command -v node >/dev/null 2>&1; then
 cat > "$W/dark-check.mjs" <<'JS'
 // dark-check.mjs <page.html> <bg var> <text var> <muted var>: DARK-OK when the page's first :root rule (no saved
@@ -1972,7 +1880,6 @@ else
     printf 'skip - node not available: dark default contrast rows\n'
 fi
 
-# Shared fixtures exercise the actual readers without live sources.
 if python3 -B - "$HERE" "$W" <<'PYTEST'
 import importlib.util, json, os, pathlib, sys
 here, scratch = map(pathlib.Path, sys.argv[1:])

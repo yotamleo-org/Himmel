@@ -40,7 +40,6 @@ sha_of() {
     else shasum -a 256 | cut -d' ' -f1; fi
 }
 
-# Newest snap = highest NUMERIC n (precompact-10 outranks precompact-9).
 snap=""; best=-1; f=""; n=""
 if [ -d "$SNAPDIR" ]; then
     for f in "$SNAPDIR"/precompact-*.snap; do
@@ -55,7 +54,6 @@ if [ -z "$snap" ]; then
     exit 2
 fi
 
-# Line 1 = sha256=<hex of everything after line 1>.
 want="$(head -n 1 "$snap")"
 want="${want#sha256=}"
 got="$(tail -n +2 "$snap" | sha_of)"
@@ -64,17 +62,12 @@ if [ -z "$want" ] || [ "$want" != "$got" ]; then
     exit 2
 fi
 
-# snap_field <key> -- value of the first `key=` line, up to the tick separator.
 snap_field() {
     tail -n +2 "$snap" | awk -v k="$1" '
         $0 == "--- tick" { exit }
         index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }'
 }
 
-# The last real COMPACTED bullet: a `- ` bullet naming COMPACTED with all three
-# mandatory segments, so a prose bullet that merely mentions the word is never
-# picked. Backticks are stripped up front.
-# A bullet already in a doc's history says `legs:`; the pre-rename word is read only while legacy names are on.
 wk_re=workers; if legacy_names_on; then wk_re='(workers|legs)'; fi
 bullet="$(grep -E "^- .*COMPACTED.* $wk_re: .*, queue: .*, last GO: " "$DOC" 2>/dev/null | tail -n 1 | tr -d '`')"
 if [ -z "$bullet" ]; then

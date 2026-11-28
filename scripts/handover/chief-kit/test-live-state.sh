@@ -35,13 +35,13 @@ check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; f
 
 con="$HANDOVER_DIR/b/HIMMEL-nextleg-X-chief.md"
 m="${con%.md}.fleet.json"
-d1="$HANDOVER_DIR/b/HIMMEL-1-N61-a-2026-09-30-RESUME.md"
-d2="$HANDOVER_DIR/b/HIMMEL-2-N65-b-2026-09-30-RESUME.md"
-d3="$HANDOVER_DIR/b/HIMMEL-3-N66-c-2026-09-30-RESUME.md"
+d1="$HANDOVER_DIR/b/ACME-1-N61-a-2026-09-30-RESUME.md"
+d2="$HANDOVER_DIR/b/ACME-2-N65-b-2026-09-30-RESUME.md"
+d3="$HANDOVER_DIR/b/ACME-3-N66-c-2026-09-30-RESUME.md"
 : > "$d1"; : > "$d2"; : > "$d3"
 t1="$(bash "$LOCK" acquire "$d1" tok-one 2>/dev/null | sed -n 's/^release-token: `\(.*\)`$/\1/p')"
 bash "$LOCK" acquire "$d2" tok-two >/dev/null 2>&1
-bash "$FM" add "$m" --lane native "$d1" "$d2" "$d3" >/dev/null 2>&1   # d3 holds no lock
+bash "$FM" add "$m" --lane native "$d1" "$d2" "$d3" >/dev/null 2>&1
 
 cat > "$con" <<'DOC'
 # chief
@@ -56,13 +56,11 @@ last GO: none
 - workers: `N61:not:an:entry` in a bullet below the section
 DOC
 
-# 4. a new worker without --nonce is refused, doc untouched.
 before="$(cat "$con")"
 bash "$SCRIPT" "$con" >/dev/null 2>&1; rc=$?
 check '4. a new worker with no nonce is refused' 1 "$rc"
 check '4. the refused run leaves the doc untouched' "$before" "$(cat "$con")"
 
-# 1. nonce supplied; token from the lock.
 bash "$SCRIPT" "$con" --nonce N61=nonce-61 --nonce N65=nonce-65 --pid N61=111 --pid N65=222 >/dev/null 2>&1; rc=$?
 check '1. render succeeds' 0 "$rc"
 line="$(grep '^workers:' "$con")"
@@ -79,45 +77,38 @@ check '5. prose on the workers: line survives' kept "$r"
 check '5. the queue: field is untouched' 'queue: none' "$(grep '^queue:' "$con")"
 check '5. a workers: bullet outside Live state is untouched' '- workers: `N61:not:an:entry` in a bullet below the section' "$(grep '^- workers:' "$con")"
 
-# 2. rerun with no flags keeps nonce and pid.
 cp "$con" "$tmp/after1"
 bash "$SCRIPT" "$con" >/dev/null 2>&1; rc=$?
 check '2. a rerun with no flags succeeds' 0 "$rc"
 check '2. a rerun changes nothing' "$(cat "$tmp/after1")" "$(cat "$con")"
 
-# 2b. a lock token that changed is picked up, the nonce stays.
 bash "$LOCK" release "$d2" tok-two >/dev/null 2>&1
 bash "$LOCK" acquire "$d2" tok-two-b >/dev/null 2>&1
 bash "$SCRIPT" "$con" >/dev/null 2>&1
 case "$(grep '^workers:' "$con")" in *'`N65:nonce-65:tok-two-b:222`'*) r=yes ;; *) r=no ;; esac
 check '2b. a re-acquired lock updates the token, keeps nonce and pid' yes "$r"
 
-# 3b. removing a worker from the manifest drops it.
 bash "$FM" remove "$m" N65 >/dev/null 2>&1
 bash "$SCRIPT" "$con" >/dev/null 2>&1
 case "$(grep '^workers:' "$con")" in *N65*) r=has ;; *) r=none ;; esac
 check '3b. a worker removed from the manifest drops' none "$r"
 
-# 6. --print writes nothing.
 cp "$con" "$tmp/after2"
 out="$(bash "$SCRIPT" "$con" --print 2>/dev/null)"
 check '6. --print leaves the doc untouched' "$(cat "$tmp/after2")" "$(cat "$con")"
 case "$out" in 'workers: `N61:nonce-61:tok-one:111`'*) r=yes ;; *) r=no ;; esac
 check '6. --print prints the workers: line' yes "$r"
 
-# 7. no workers: line.
 printf '# c\n\n## Live state\n\nqueue: none\n' > "$HANDOVER_DIR/b/HIMMEL-nextleg-Y-chief.md"
 bash "$FM" add "$HANDOVER_DIR/b/HIMMEL-nextleg-Y-chief.fleet.json" --lane native "$d1" >/dev/null 2>&1
 bash "$SCRIPT" "$HANDOVER_DIR/b/HIMMEL-nextleg-Y-chief.md" --nonce N61=x >/dev/null 2>&1; rc=$?
 check '7. a doc with no workers: line is refused' 1 "$rc"
 
-# 8. a backslash in a nonce is refused (awk -v would interpret it).
 before8="$(cat "$con")"
 bash "$SCRIPT" "$con" --nonce 'N61=a\nb' >/dev/null 2>&1; rc=$?
 check '8. a backslash in --nonce is refused' 2 "$rc"
 check '8. the refused run leaves the doc untouched' "$before8" "$(cat "$con")"
 
-# 9. the `none` placeholder is not carried into a rendered line.
 con9="$HANDOVER_DIR/b/HIMMEL-nextleg-Z-chief.md"
 printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\n' > "$con9"
 bash "$FM" add "${con9%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
@@ -128,7 +119,6 @@ bash "$SCRIPT" "$con9" >/dev/null 2>&1
 bash "$SCRIPT" "$con9" >/dev/null 2>&1
 check '9. an empty render is a stable single none' 'workers: none' "$(grep '^workers:' "$con9")"
 
-# 10. a backslash in the preserved prose survives the rewrite (not awk-interpreted).
 con10="$HANDOVER_DIR/b/HIMMEL-nextleg-W-chief.md"
 printf '# c\n\n## Live state\n\nlegs: `N61:n10:tok-one:10` note a\\nb \\t end\nqueue: none\n' > "$con10"
 bash "$FM" add "${con10%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
@@ -136,25 +126,22 @@ bash "$SCRIPT" "$con10" >/dev/null 2>&1
 check '10. backslashes in prose are written verbatim' 'workers: `N61:n10:tok-one:10` note a\nb \t end' "$(grep '^workers:' "$con10")"
 check '10. the doc keeps its line count' 6 "$(wc -l < "$con10" | tr -d ' ')"
 
-# 11. a lock status failure (not "free") refuses and leaves the doc untouched.
 con11="$HANDOVER_DIR/b/HIMMEL-nextleg-V-chief.md"
 printf '# c\n\n## Live state\n\nlegs: `N61:n11:tok-one:11`\n' > "$con11"
 bash "$FM" add "${con11%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
 before11="$(cat "$con11")"
 cp -R "$HERE/.." "$tmp/kitcopy" 2>/dev/null
-mkdir -p "$tmp/lib" && cp "$HERE/../../lib/legacy-names.sh" "$tmp/lib/"   # live-state.sh sources ../../lib/legacy-names.sh
+mkdir -p "$tmp/lib" && cp "$HERE/../../lib/legacy-names.sh" "$tmp/lib/"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/kitcopy/queue-lock.sh"
 bash "$tmp/kitcopy/chief-kit/live-state.sh" "$con11" >/dev/null 2>&1; rc=$?
 check '11. a lock status failure refuses' 1 "$rc"
 check '11. the refused run leaves the doc untouched' "$before11" "$(cat "$con11")"
 
-# 12. a held lock whose owner is unreadable refuses and leaves the doc untouched.
 printf '#!/usr/bin/env bash\necho garbage\nexit 11\n' > "$tmp/kitcopy/queue-lock.sh"
 bash "$tmp/kitcopy/chief-kit/live-state.sh" "$con11" >/dev/null 2>&1; rc=$?
 check '12. an unreadable lock owner refuses' 1 "$rc"
 check '12. the refused run leaves the doc untouched' "$before11" "$(cat "$con11")"
 
-# 14. an owner session carrying a span delimiter (colon, backtick, whitespace) refuses and leaves the doc untouched.
 for bad14 in 'a:b' 'a`b' 'a b'; do
     printf '{"session":"%s"}\n' "$bad14" > "$tmp/owner14.json"
     printf '#!/usr/bin/env bash\ncat "%s"\nexit 11\n' "$tmp/owner14.json" > "$tmp/kitcopy/queue-lock.sh"
@@ -165,7 +152,6 @@ for bad14 in 'a:b' 'a`b' 'a b'; do
     check "14. owner session [$bad14] leaves the doc untouched" "$before11" "$(cat "$con11")"
 done
 
-# 13. end to end: tick.sh reads the rendered doc as livestate=ok.
 e2e="$HANDOVER_DIR/b/HIMMEL-nextleg-T-chief.md"
 printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\nlast GO: none\nacked: none\n' > "$e2e"
 bash "$FM" add "${e2e%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
@@ -183,10 +169,8 @@ r="$(jq -r --arg i "$spool_id" 'select(.identity == $i) | .key' "$HANDOVER_DIR/b
 check '13. the tick drains the row planted in its temp TICKET_STATUS_STATE_DIR spool into its bucket' "$spool_key" "$r"
 rm -f "$HANDOVER_DIR/b/owed.jsonl" "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
 
-# 15. a lockless manifest row gets its own `lockless:` line, not a
-# "holds no lock" omission, and a rerun replaces the line instead of stacking it.
 lk="$HANDOVER_DIR/b/HIMMEL-nextleg-L-chief.md"
-lkd="$HANDOVER_DIR/b/HIMMEL-4869-N90-pilot.md"
+lkd="$HANDOVER_DIR/b/ACME-4869-N90-pilot.md"
 : > "$lkd"
 printf '# c\n\n## Live state\n\nlegs: none\nlockless: stale (x) /old; \nqueue: none\n\n## Results\n' > "$lk"
 bash "$FM" add "${lk%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
@@ -202,10 +186,8 @@ bash "$FM" remove "${lk%.md}.fleet.json" N90 >/dev/null 2>&1
 bash "$SCRIPT" "$lk" >/dev/null 2>&1
 check '15. with no lockless row the line is dropped' 0 "$(grep -c '^lockless:' "$lk")"
 
-# 16. an empty lane reads unknown (not the next field), and only the
-# boolean true is lockless: the string "true" stays a locked, visible row.
 lk2="$HANDOVER_DIR/b/HIMMEL-nextleg-M-chief.md"
-lk2d="$HANDOVER_DIR/b/HIMMEL-4869-N91-pilot.md"; lk2s="$HANDOVER_DIR/b/HIMMEL-4869-N92-str.md"
+lk2d="$HANDOVER_DIR/b/ACME-4869-N91-pilot.md"; lk2s="$HANDOVER_DIR/b/ACME-4869-N92-str.md"
 : > "$lk2d"; : > "$lk2s"
 printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\n\n## Results\n' > "$lk2"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N91","lane":"","lockless":true},{"doc":"%s","label":"N92","lane":"native","lockless":"true"}]}\n' "$lk2d" "$lk2s" > "${lk2%.md}.fleet.json"
@@ -214,7 +196,6 @@ check '16. an empty lane is listed as unknown' "lockless: N91 (unknown) $lk2d" "
 case "$lk2_err" in *'N92 holds no lock'*) r=visible ;; *) r="[$lk2_err]" ;; esac
 check '16. a string "true" lockless row is not hidden as lockless' visible "$r"
 
-# --digest reads the existing state without a manifest or queue-lock access.
 digest_doc="$tmp/digest.md"
 cat > "$digest_doc" <<'DOC'
 ---
@@ -270,7 +251,6 @@ check '19. digest refuses a missing document' 1 "$rc"
 bash "$SCRIPT" "$digest_doc" --digest --nonce N61=changed >/dev/null 2>&1; rc=$?
 check '19. digest cannot mix with render-only arguments' 2 "$rc"
 
-# 20. the tick flags a Live state over LIVESTATE_BUDGET_BYTES, like decisions:.
 budget_doc="$HANDOVER_DIR/b/HIMMEL-nextleg-BG-chief.md"
 printf '# c\n\n## Live state\n\nlegs: none %s\nqueue: none\nlast GO: none\nacked: none\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 300))" > "$budget_doc"
 budget_tick() { TICK_DOCTOR_TTL_MIN=0 TICK_WORKTREE_ORPHANS_PROBE="$tmp/no-wt-orphans-probe" TICK_STATE_DIR="$tmp/tickstate" TICK_TMPDIR="$tmp" TICK_LAUNCH_DIR="$tmp" bash "$HERE/tick.sh" --doc "$budget_doc" --token test-token --workers "$d1" 2>/dev/null; }
@@ -281,15 +261,12 @@ case "$(LIVESTATE_BUDGET_BYTES=200 budget_tick)" in *'ACTION livestate-over-budg
 check '20. trailing blank lines of the Live state count toward the budget' flagged "$r"
 case "$(LIVESTATE_BUDGET_BYTES=100000 budget_tick)" in *'livestate-over-budget'*) r=flagged ;; *) r=silent ;; esac
 check '20. a Live state under the budget is not flagged' silent "$r"
-# 20b. the whole doc is measured against the Read limit, not only the Live state.
 printf '# c\n\n## Live state\n\nlegs: none\nqueue: none\nlast GO: none\nacked: none\n\n## Current direction\n\n%s\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 600))" > "$budget_doc"
 case "$(DOC_READ_BUDGET_BYTES=500 budget_tick)" in *'ACTION doc-over-read-limit='*'/500:'*) r=flagged ;; *) r=silent ;; esac
 check '20b. a whole doc over DOC_READ_BUDGET_BYTES is flagged although its Live state is small' flagged "$r"
 case "$(LIVESTATE_BUDGET_BYTES=100000 DOC_READ_BUDGET_BYTES=100000 budget_tick)" in *'doc-over-read-limit'*) r=flagged ;; *) r=silent ;; esac
 check '20b. a whole doc under the budget is not flagged' silent "$r"
 
-# 21. M1a: `workers:` first, the pre-rename `legs:` line and `.legs` array still read,
-#     `workers:` wins when a doc carries both, and HIMMEL_LEGACY_NAMES=0 drops the old spelling.
 wk="$HANDOVER_DIR/b/HIMMEL-nextleg-M1A-chief.md"
 wm="${wk%.md}.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
@@ -316,8 +293,6 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1"
 HIMMEL_LEGACY_NAMES=0 bash "$SCRIPT" "$wk" --print >/dev/null 2>&1; rc=$?
 check '21. with HIMMEL_LEGACY_NAMES=0 an old legs: line is not read' 1 "$rc"
 
-# 22. M1b: the render writes ONE `workers:` line and REPLACES an old `legs:` block in place
-#     (wrapped continuation lines included), entries and prose unchanged, `lockless:` right after.
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"}]}\n' "$d1" > "$wm"
 printf '# c\n\n## Live state\n\nhead: abc\nlegs: `N61:nonce-61:tok-one:111` note a\n  wrapped prose b\nqueue: none\n\n## Results\n' > "$wk"
 bash "$SCRIPT" "$wk" >/dev/null 2>&1; rc=$?
@@ -334,11 +309,6 @@ bash "$SCRIPT" "$wk" --nonce N61=n22 --pid N61=22 >/dev/null 2>&1; rc=$?
 check '22. an old legs: doc over an old legs manifest renders (rc 0)' 0 "$rc"
 check '22. and writes workers:, not legs:' 'workers: `N61:n22:tok-one:22`|0' "$(grep '^workers:' "$wk")|$(grep -c '^legs:' "$wk")"
 
-# 23. A render that picked `legs:` before another render replaced it with `workers:` re-reads the
-#     key under the doc lock and still writes. The parent holds the doc lock, starts the render,
-#     waits until it is blocked in flock (a bounded poll, so its key was picked), then writes the
-#     first renderer's doc with a STALE token and a STALE lockless value: only the second render
-#     can correct them, so a render that does nothing fails the exact assertions below.
 # shellcheck source=scripts/handover/chief-kit/worker-doc-lock.sh
 . "$HERE/worker-doc-lock.sh"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N61","added":"x"},{"doc":"%s","label":"N70","lane":"eval","lockless":true,"added":"x"}]}\n' "$d1" "$d2" > "$wm"
@@ -364,9 +334,6 @@ check '23. it corrects the stale token on the workers: line' "$want_workers" "$(
 check '23. it corrects the stale lockless: line' "$want_lockless" "$(grep '^lockless:' "$wk")"
 check '23. it leaves no legs: line' 0 "$(grep -c '^legs:' "$wk")"
 
-# 24. The key can also flip between the pick and the read of the block (a stub jq flips the doc on
-#     the manifest read, which runs between the two): the render restarts instead of refusing an
-#     empty block.
 mkdir -p "$tmp/flipbin"
 printf '# c\n\n## Live state\n\nworkers: `N61:nonce-61:stale-tok:111` first\nqueue: none\n\n## Results\n' > "$tmp/flip-src.md"
 printf '#!/usr/bin/env bash\nif [ -f %q ]; then cp %q %q; rm -f %q; fi\nexec %q "$@"\n' "$tmp/flip-src.md" "$tmp/flip-src.md" "$wk" "$tmp/flip-src.md" "$(command -v jq)" > "$tmp/flipbin/jq"
@@ -378,9 +345,6 @@ check '24. it renders the corrected workers: line' "$want_workers" "$(grep '^wor
 check '24. it renders the lockless: line' "$want_lockless" "$(grep '^lockless:' "$wk")"
 check '24. it leaves no legs: line and no refusal text' '0 0' "$(grep -c '^legs:' "$wk") $(grep -c 'no workers: line' "$tmp/flip-err")"
 
-# 25. A hyphenated labelled Live state line directly under the workers: line stays its
-#     own line. The pool-disposition text is the chief template's real seed (the backtick span in its
-#     Standing rules), not a typed line; wrapped prose under workers: is still carried.
 seed25="$(sed -n 's/.*`\(pool-disposition: <KEY>[^`]*\)`.*/\1/p' "$HERE/../../../docs/handover/chief-template.md" | head -1)"
 check '25. setup: the template seeds a pool-disposition line' 'pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=]' "$seed25"
 hy="$HANDOVER_DIR/b/HIMMEL-nextleg-HY-chief.md"
@@ -426,40 +390,40 @@ af="$HANDOVER_DIR/b/HIMMEL-nextleg-AF-chief.md"
 af_doc() { { printf '# c\n\n## Live state\n\nworkers: `N61:nonce-61:tok-one:111`\n'; printf '%s\n' "$@"; printf 'queue: none\n\n## Results\n'; } > "$af"; }
 link_calls() { grep -c '^link ' "$jdb/calls" 2>/dev/null || true; }
 bash "$FM" add "${af%.md}.fleet.json" --lane native "$d1" >/dev/null 2>&1
-echo 'To Do' > "$jdb/status-HIMMEL-1"; echo 'In Progress' > "$jdb/status-HIMMEL-2"
-af_doc 'pool-disposition: HIMMEL-2 question after HIMMEL-1'
+echo 'To Do' > "$jdb/status-ACME-1"; echo 'In Progress' > "$jdb/status-ACME-2"
+af_doc 'pool-disposition: ACME-2 question after ACME-1'
 bash "$SCRIPT" "$af" --print >/dev/null 2>&1
 check '26. --print makes no link call' 0 "$(link_calls)"
 af_err="$(bash "$SCRIPT" "$af" 2>&1 >/dev/null)"; rc=$?
 check '26. the render succeeds' 0 "$rc"
-check '26. one link call, HIMMEL-1 blocks HIMMEL-2' 'link HIMMEL-1 --blocks HIMMEL-2' "$(grep '^link ' "$jdb/calls" 2>/dev/null)"
-case "$af_err" in *'linked HIMMEL-1 blocks HIMMEL-2'*) r=logged ;; *) r="[$af_err]" ;; esac
+check '26. one link call, ACME-1 blocks ACME-2' 'link ACME-1 --blocks ACME-2' "$(grep '^link ' "$jdb/calls" 2>/dev/null)"
+case "$af_err" in *'linked ACME-1 blocks ACME-2'*) r=logged ;; *) r="[$af_err]" ;; esac
 check '26. the link is logged' logged "$r"
-check '26. the pool-disposition line is unchanged' 'pool-disposition: HIMMEL-2 question after HIMMEL-1' "$(grep '^pool-disposition:' "$af")"
+check '26. the pool-disposition line is unchanged' 'pool-disposition: ACME-2 question after ACME-1' "$(grep '^pool-disposition:' "$af")"
 bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a second render makes no second link call' 1 "$(link_calls)"
 reset26() { : > "$jdb/calls"; : > "$jdb/links"; rm -f "$jdb/refuse-link"; rm -rf "$TMPDIR"/himmel-chain-links-*; }
 calls26() { wc -l < "$jdb/calls" | tr -d ' '; }
 reset26
-echo 'Done' > "$jdb/status-HIMMEL-1"
+echo 'Done' > "$jdb/status-ACME-1"
 bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a blocker that is not open makes no link call' 0 "$(link_calls)"
-n26=$(grep -cxF 'get HIMMEL-1' "$jdb/calls")
+n26=$(grep -cxF 'get ACME-1' "$jdb/calls")
 check '26. that blocker was read' 1 "$n26"
 : > "$jdb/calls"; bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a pair with a closed key is recorded: the next render makes no Jira call' 0 "$(calls26)"
 reset26
-echo 'To Do' > "$jdb/status-HIMMEL-1"; echo 'Closed' > "$jdb/status-HIMMEL-2"
+echo 'To Do' > "$jdb/status-ACME-1"; echo 'Closed' > "$jdb/status-ACME-2"
 bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a waiting key that is not open makes no link call' 0 "$(link_calls)"
-n26=$(grep -cxF 'get HIMMEL-2' "$jdb/calls")
+n26=$(grep -cxF 'get ACME-2' "$jdb/calls")
 check '26. that waiting key was read' 1 "$n26"
 reset26
-echo 'To Do' > "$jdb/status-HIMMEL-2"
-echo 'HIMMEL-1 HIMMEL-2' > "$jdb/links"
+echo 'To Do' > "$jdb/status-ACME-2"
+echo 'ACME-1 ACME-2' > "$jdb/links"
 bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a link already in Jira (read from the waiting key, is blocked by) makes no link call' 0 "$(link_calls)"
-n26=$(grep -cxF 'links HIMMEL-2' "$jdb/calls")
+n26=$(grep -cxF 'links ACME-2' "$jdb/calls")
 check '26. the waiting key links were read' 1 "$n26"
 : > "$jdb/calls"; bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a link found in Jira is recorded: the next render makes no Jira call' 0 "$(calls26)"
@@ -472,26 +436,26 @@ check '26. the version refusal is logged' logged "$r"
 : > "$jdb/calls"; bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a version refusal is recorded: the next render makes no Jira call' 0 "$(calls26)"
 reset26
-rm -f "$jdb/status-HIMMEL-1"
+rm -f "$jdb/status-ACME-1"
 bash "$SCRIPT" "$af" >/dev/null 2>&1
 : > "$jdb/calls"; bash "$SCRIPT" "$af" >/dev/null 2>&1
-n26=$(grep -cxF 'links HIMMEL-2' "$jdb/calls")
+n26=$(grep -cxF 'links ACME-2' "$jdb/calls")
 check '26. an unreadable status is not recorded: the next render reads again' 1 "$n26"
-echo 'To Do' > "$jdb/status-HIMMEL-1"
+echo 'To Do' > "$jdb/status-ACME-1"
 reset26
-af_doc 'pool-disposition: HIMMEL-2 slice after HIMMEL-1 (its spec lands first)'
+af_doc 'pool-disposition: ACME-2 slice after ACME-1 (its spec lands first)'
 bash "$SCRIPT" "$af" >/dev/null 2>&1
-check '26. a slice after line with a reason writes its link too' 'link HIMMEL-1 --blocks HIMMEL-2' "$(grep '^link ' "$jdb/calls" 2>/dev/null)"
+check '26. a slice after line with a reason writes its link too' 'link ACME-1 --blocks ACME-2' "$(grep '^link ' "$jdb/calls" 2>/dev/null)"
 : > "$jdb/calls"; : > "$jdb/links"; rm -rf "$TMPDIR"/himmel-chain-links-*
-af_doc 'pool-disposition: HIMMEL-2 close after HIMMEL-1'
+af_doc 'pool-disposition: ACME-2 close after ACME-1'
 bash "$SCRIPT" "$af" >/dev/null 2>&1
 check '26. a close disposition makes no call at all' 0 "$(wc -l < "$jdb/calls" | tr -d ' ')"
-echo 'To Do' > "$jdb/status-HIMMEL-3"
-af_doc 'pool-disposition: HIMMEL-2 question after HIMMEL-1' 'pool-disposition: HIMMEL-3 slice after HIMMEL-1'
+echo 'To Do' > "$jdb/status-ACME-3"
+af_doc 'pool-disposition: ACME-2 question after ACME-1' 'pool-disposition: ACME-3 slice after ACME-1'
 bash "$SCRIPT" "$af" >/dev/null 2>&1
-check '26. two after lines write a link each' 'link HIMMEL-1 --blocks HIMMEL-2|link HIMMEL-1 --blocks HIMMEL-3' "$(grep '^link ' "$jdb/calls" | paste -sd'|')"
+check '26. two after lines write a link each' 'link ACME-1 --blocks ACME-2|link ACME-1 --blocks ACME-3' "$(grep '^link ' "$jdb/calls" | paste -sd'|')"
 : > "$jdb/calls"; : > "$jdb/links"; rm -rf "$TMPDIR"/himmel-chain-links-*
-af_doc 'pool-disposition: HIMMEL-2 question after HIMMEL-1'
+af_doc 'pool-disposition: ACME-2 question after ACME-1'
 JIRA_STUB_SLEEP=1 bash "$SCRIPT" "$af" >/dev/null 2>&1 &
 race26=$!
 JIRA_STUB_SLEEP=1 bash "$SCRIPT" "$af" >/dev/null 2>&1; rc_fg=$?

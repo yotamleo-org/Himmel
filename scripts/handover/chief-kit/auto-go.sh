@@ -116,9 +116,6 @@
 # Platform guard: POSIX bash 3.2+, jq, gh, GNU date.
 set -u
 
-# a relative-entry copy that is not the anchor's hands off to it, then a chokepoint seam that differs
-# from the session's launch env is refused; both run before any seam is read. Parameter expansion, not
-# dirname: a PATH-shadowed dirname must not pick what is sourced before the guard.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
@@ -130,7 +127,6 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
     exit 96
 fi
 chokepoint_seam_guard scripts/handover/chief-kit/auto-go.sh || exit 96
-# an inherited gh-read knob must not decide a read this gate, or the ready-go.sh it runs, makes
 unset _GHR_LOAD_DOTENV GH_READ_REFUSED_FILE GH_READ_OFF GH_READ_TIMEOUT GH_READ_NO_MAIN_FALLBACK GH_READ_QUIET
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -139,8 +135,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../../lib/git-clean.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/git-clean.sh - refusing (the git environment must be scrubbed first)" >&2; exit 1; }
 declare -F git_env_scrub >/dev/null 2>&1 || { echo "auto-go: scripts/lib/git-clean.sh defines no git_env_scrub - refusing" >&2; exit 1; }
 git_env_scrub || { echo "auto-go: cannot scrub the git environment - refusing" >&2; exit 1; }
-# the fleet manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename
-# `legs`, read only while legacy names are on (off: that manifest is unreadable, check 1 escalates)
 # shellcheck source=../../lib/legacy-names.sh
 . "$HERE/../../lib/legacy-names.sh" 2>/dev/null || { echo "auto-go: cannot load scripts/lib/legacy-names.sh - refusing" >&2; exit 1; }
 if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
@@ -149,7 +143,6 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH_BIN="${GH_CMD:-$GH_READ_BIN}"
 
-# a function inherited from the environment must not stand in for the shared go-gate helpers
 unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
@@ -161,7 +154,6 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
     echo "auto-go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker check must fail closed)" >&2
     exit 1
 fi
-# only the chief's own process tree may run this: the same two refusals go.sh gives, before any read
 if chief_worker; then
     echo "auto-go: refusing - this is a chief-spawned worker (HIMMEL_CONSOLE_LEG is set); only the chief decides a GO." >&2
     exit 3
@@ -199,7 +191,6 @@ case "$SHA" in *[!0123456789abcdef]*) usage ;; esac
 [ -n "$DOC" ] && [ -n "$FLEET" ] && [ -n "$WORKER" ] || usage
 case "$WORKER" in *[!A-Za-z0-9._-]*) usage ;; esac
 
-# the audit trail first: with nowhere to record the answer, none is given
 # shellcheck source=scripts/lib/handover-path.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/handover-path.sh"; then
@@ -211,8 +202,6 @@ if ! ROOT=$(go_resolve_root "$ANCHOR") || ! SCOPE=$(go_verdict_scope "$ANCHOR");
     exit 1
 fi
 AUDIT="$ROOT/$SCOPE/auto-go.jsonl"
-# the target is absent or a regular file: `>>` follows a symlink planted there (to a file the caller can
-# write, or a dangling one it would create) and fails on a directory
 audit_target_ok() {
     if [ -L "$AUDIT" ]; then return 1; fi
     if [ -e "$AUDIT" ] && [ ! -f "$AUDIT" ]; then return 1; fi
@@ -225,11 +214,11 @@ fi
 
 CHECKS='[]'
 A_QID=""; A_DELTA=""; A_GOFILE=""; A_BUS=""
-add_check() { # <n> <result> [<reason>]
+add_check() {
     CHECKS=$(jq -c --argjson n "$1" --arg r "$2" --arg why "${3:-}" \
         '. + [{n: $n, result: $r} + (if $why == "" then {} else {reason: $why} end)]' <<< "$CHECKS") || return 1
 }
-write_audit() { # <would-go|escalate|go>
+write_audit() {
     local row
     row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson pr "$PR" --arg head "$SHA" --arg worker "$WORKER" \
         --argjson checks "$CHECKS" --arg outcome "$1" --arg qid "$A_QID" --arg delta "$A_DELTA" --arg gofile "$A_GOFILE" --arg bus "$A_BUS" \
@@ -239,8 +228,6 @@ write_audit() { # <would-go|escalate|go>
     mkdir -p "$(dirname "$AUDIT")" || return 1
     printf '%s\n' "$row" >> "$AUDIT"
 }
-# fail <check#> <reason>: record the failed check, answer ESCALATE; a row that cannot be written
-# still escalates (a refusal is safe), with a warning
 fail() {
     local why
     why=$(printf '%s' "$2" | tr '\r\n\t' '   ' | cut -c1-300)
@@ -250,18 +237,16 @@ fail() {
     exit 10
 }
 
-jira_get() { # <key>: the CLI's `get` output, as ready-go.sh reads it
+jira_get() {
     local common
     if [ -n "${JIRA_CMD:-}" ]; then
         "$JIRA_CMD" get "$1" 2>/dev/null
     else
-        # dist/ is an untracked build in the primary checkout, absent from a worktree
         common=$(git -C "$ANCHOR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1  # swallow-ok: no repo means no Jira CLI, and the caller escalates check 4
         JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$1" 2>/dev/null
     fi
 }
 
-# --- 1. a lane the chief does not merge for ------------------------------------------------------
 LEG=$(jq -r --arg w "$WORKER" "$JQ_W"'[W[]? | select(.label == $w)] | if length == 1 then "\(.[0].lane // "unknown")\t\(.[0].doc)" else "missing" end' "$FLEET" 2>/dev/null) || fail 1 "cannot read the fleet manifest $FLEET"  # swallow-ok: an unreadable manifest escalates at check 1
 [ -n "$LEG" ] || fail 1 "cannot read the fleet manifest $FLEET"
 [ "$LEG" != missing ] || fail 1 "worker $WORKER is not exactly once in the fleet manifest"
@@ -287,7 +272,6 @@ for list in himmel-adapters.json himmel-adopted.json; do
 done
 add_check 1 pass
 
-# --- 2. live head ------------------------------------------------------------------------------------
 : > "$GH_ERR"
 DEFAULT_BRANCH=$("$GH_BIN" repo view "$NWO" --json defaultBranchRef --jq '.defaultBranchRef.name // ""' 2>>"$GH_ERR") || DEFAULT_BRANCH=""  # swallow-ok: an empty value escalates at check 2 below
 VIEW=$("$GH_BIN" pr view "$PR" -R "$NWO" --json state,headRefOid,baseRefName,body,title 2>>"$GH_ERR") || VIEW=""  # swallow-ok: an empty value escalates at check 2 below
@@ -304,7 +288,6 @@ fi
 [ "$PR_BASE" = "$DEFAULT_BRANCH" ] || fail 2 "PR $PR is based on $PR_BASE, not the default branch $DEFAULT_BRANCH"
 add_check 2 pass
 
-# --- 3. ready-go.sh: the output the chief reads by hand ------------------------------------------------
 CONTRACT=no; BRIEF=none
 BRIEF_YES_RC=0; BRIEF_NO_RC=0
 grep -qE '^> \*\*Completes ticket:\*\* yes([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_YES_RC=$?
@@ -372,7 +355,6 @@ if [ "$RG_RC" -ne 0 ] || ! printf '%s\n' "$RG" | grep -qx 'READY-GO PASS'; then
 fi
 add_check 3 pass "$CONTRACT_WHY"
 
-# --- 4. no hold -----------------------------------------------------------------------------------------
 TITLE=$("$GH_BIN" pr view "$PR" -R "$NWO" --json title --jq .title 2>/dev/null) || TITLE=""  # swallow-ok: a title with no key escalates at check 4 on the next lines
 KEYS=$(printf '%s' "$TITLE" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
 [ -n "$KEYS" ] || fail 4 "PR $PR's title carries no ticket key, so its labels cannot be read"
@@ -410,8 +392,6 @@ case "$BRIEF_RC" in
 esac
 add_check 4 pass
 
-# --- 5. the judge requirement ---------------------------------------------------------------------------------
-# NEED names why a judge is required; empty is an ordinary GO
 NEED=""; GO_QID=""; CARRY_FROM=""
 TRUST_LINE=$(printf '%s\n' "$RG" | grep -m1 '^TRUST: ') || TRUST_LINE=""
 case "$TRUST_LINE" in
@@ -419,11 +399,9 @@ case "$TRUST_LINE" in
     "TRUST: none"*|"TRUST: not-adopted"*) ;;
     *) fail 5 "ready-go.sh printed no usable TRUST line" ;;
 esac
-# the changed files (also check 8's): a read that fails is held until a verdict is needed on it
 FILES_ERR=0
 FILES=$("$GH_BIN" api "repos/$NWO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || FILES_ERR=1  # swallow-ok: an unreadable listing escalates at check 5 (docs PR) or 8 below
 [ -n "$FILES" ] || FILES_ERR=1
-# the brief asks for a judge (gen-briefs' judge line), though the diff hits no trust path
 JUDGE_RC=0
 grep -qF 'the chief runs an opus judge before GO' "$WORKER_DOC" || JUDGE_RC=$?
 case "$JUDGE_RC" in
@@ -431,7 +409,6 @@ case "$JUDGE_RC" in
     1) ;;
     *) fail 5 "cannot read the worker's brief $WORKER_DOC (grep exit $JUDGE_RC)" ;;
 esac
-# a docs PR (decision 286): every changed file is under docs/ or is a *.md file
 if [ -z "$NEED" ]; then
     [ "$FILES_ERR" -eq 0 ] || fail 5 "cannot list PR $PR's changed files, so whether it is a docs PR (needing the docs judge) is unknown"
     NONDOCS_RC=0
@@ -444,10 +421,7 @@ if [ -z "$NEED" ]; then
 fi
 VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
-# every qid whose verdict names this PR or this head (go-gate.sh's go_pr_qids)
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
-# real_go <qid> <head>: rc 0 when a verdict of <qid> that is not a delta no-op record rules GO for
-# <head> (its go_verdict_line); a read that fails refuses (fail 5)
 real_go() {
     local rf rl rrc
     for rf in "$VERDICTS/$1"/*.md; do
@@ -460,8 +434,6 @@ real_go() {
     done
     return 1
 }
-# may_carry <qid> <head>: go-gate.sh's go_noop_carry, the one no-op carry rule go.sh runs too:
-# rc 0 when the GO may carry; rc 1 with the reason in NOGO_WHY; a read failure refuses (fail 5)
 may_carry() {
     local mrc=0
     NOGO_WHY=$(go_noop_carry "$VERDICTS" "$1" "$PR" "$ANCHOR" "$2" "$ROOT" "$ANCHOR") || mrc=$?
@@ -538,9 +510,6 @@ fi
 if [ -z "$NEED" ]; then
     add_check 5 pass "no judge required"
 else
-    # a GO at the head: any qid failing for another reason than "no GO at this head" (a NO-GO, an
-    # unsigned or unparsed record, another PR) refuses outright. A real (judged) GO at the head wins;
-    # a GO that rests on a delta no-op record carries only as a chain that may carry (may_carry)
     REALQ=""; NOOPQ=""; LAST_WHY=""
     while IFS= read -r q; do
         [ -n "$q" ] || continue
@@ -549,7 +518,6 @@ else
         if VOUT=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR"); then
             if real_go "$q" "$SHA"; then
                 REALQ="$REALQ$q"$'\n'
-            # a GO at the head that is only a delta no-op record (a failed attempt left it) is a carried GO
             elif may_carry "$q" "$SHA"; then
                 NOOPQ="$NOOPQ$q"$'\n'
             else
@@ -567,8 +535,6 @@ else
         GO_QID=$(printf '%s' "$NOOPQ" | head -n 1)
         [ -z "$GO_QID" ] || A_DELTA=none
     fi
-    # no GO at the head: a GO at an earlier head of this PR carries when the delta classifies none.
-    # A judged head that may not carry is skipped, never fatal: another may
     if [ -z "$GO_QID" ]; then
         while IFS= read -r q; do
             [ -n "$q" ] || continue
@@ -578,7 +544,6 @@ else
                 [ -n "$jh" ] && [ "$jh" != "$SHA" ] || continue
                 go_trust_verdict "$ROOT" "$q" "$jh" "$ANCHOR" "$PR" >/dev/null || continue
                 may_carry "$q" "$jh" || { LAST_WHY="$NOGO_WHY"; continue; }
-                # a no-op record is never the head a carry starts from: write-verdict.sh --delta-noop refuses it, so only a real GO head is tried
                 real_go "$q" "$jh" || continue
                 DC=$(cd "$ANCHOR" && bash "$HERE/delta-class.sh" --qid "$q" "$jh" "$SHA" 2>/dev/null) || DC=trust  # swallow-ok: a failed classifier reads trust, which refuses, below
                 LAST_DC="$DC"
@@ -596,7 +561,6 @@ else
     fi
 fi
 
-# --- 6. residual dispositions ---------------------------------------------------------------------------------
 DISP_TRUST=no
 printf '%s\n' "$RG" | grep -qx 'TRUST-PATH: yes' && DISP_TRUST=yes
 if ! DISP=$(bash "$HERE/cr-disposition.sh" check "$PR" "$SHA" --trust-path "$DISP_TRUST" 2>&1); then
@@ -604,7 +568,6 @@ if ! DISP=$(bash "$HERE/cr-disposition.sh" check "$PR" "$SHA" --trust-path "$DIS
 fi
 add_check 6 pass
 
-# --- 7. the chain plan ------------------------------------------------------------------------------------------
 if [ "$GRAPH_SET" -eq 0 ]; then
     add_check 7 no-graph
 else
@@ -619,7 +582,6 @@ else
     fi
 fi
 
-# --- 8. not a fix-for-red, not a release cut ------------------------------------------------------------------------
 [ "$FILES_ERR" -eq 0 ] || fail 8 "cannot list PR $PR's changed files (or the listing is empty)"
 if printf '%s\n' "$FILES" | tr '\t' '\n' | grep -qx 'VERSION'; then
     fail 8 "PR $PR changes the root VERSION file: a release cut is chief-only"
@@ -641,10 +603,6 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 
-# --- the GO act ---------------------------------------------------------------------------------------------------
-# Serialize the exact-head act, including delivery reconciliation. Existing GO
-# authority survives a lost relay cursor or a duplicate READY; never write or
-# send it again on the assumption that an absent response means no delivery.
 mkdir -p "$ROOT/$SCOPE" || fail 9 'cannot open exact-head GO lock'
 exec 8>>"$ROOT/$SCOPE/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
 flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
@@ -659,7 +617,6 @@ if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
     fail 9 "GO already exists at $ROOT/.locks/go/$PR.$SHA; reconcile its worker delivery receipt before any resend"
 fi
 first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }'; }
-# a. a GO carried from an earlier head is recorded for this head before go.sh reads it
 if [ -n "$CARRY_FROM" ]; then
     SCRATCH="/tmp/claude-$(id -u)"
     EVD=""
@@ -672,7 +629,6 @@ if [ -n "$CARRY_FROM" ]; then
     rm -rf "$EVD"
     [ "$WV_RC" -eq 0 ] || fail 9 "write-verdict.sh --delta-noop exit $WV_RC: $(first_line "$WV")"
 fi
-# b. the GO file: go.sh re-runs ready-check and every gate of its own
 GO_RC=0
 GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
 if [ "$GO_RC" -ne 0 ]; then
@@ -682,7 +638,7 @@ fi
 GO_FILE="${GO_OUT##*$'\n'}"
 case "$GO_FILE" in
     */.locks/go/"$PR.$SHA") ;;
-    *)  # go.sh succeeded, so a GO file may stand: name it in the answer and the audit row
+    *)
         GO_SEEN=$(printf '%s\n' "$GO_OUT" | grep -m1 -E "/\.locks/go/${PR}\.${SHA}\$") || GO_SEEN=".locks/go/$PR.$SHA"  # swallow-ok: no such line falls back to the relative path
         A_GOFILE="$GO_SEEN"
         fail 9 "go.sh exited 0 but its last line is not the GO file path for PR $PR at $SHA; a GO file may exist at .locks/go/$PR.$SHA ($GO_SEEN)" ;;
@@ -690,7 +646,6 @@ esac
 [ -f "$GO_FILE" ] || fail 9 "go.sh printed $GO_FILE but no such file exists"
 A_GOFILE="$GO_FILE"
 
-# c. the bus GO to the worker's session, exactly as verdict-go.sh words it, with the worker's token
 MSG=$(gd_message "$PR" "$SHA" "$GO_FILE" "$ANCHOR" "$CONTRACT" "${CONTRACT_WHY:--}" "$TOKEN")
 SESSION=""; BUS_ERR=""; BUS_REF=""; BUS_CLASS=""
 gd_session "$WORKER_DOC" "$(gd_census "${AUTO_GO_CENSUS:-}")"

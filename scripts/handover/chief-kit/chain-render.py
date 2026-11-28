@@ -49,7 +49,6 @@ import tempfile
 
 KEY_RE = re.compile(r'HIMMEL-(\d+)$')
 HARD = ('H1', 'H2')
-# tracker.py SHIPPED, the same set: a null, missing or empty resolution reads '' there and here
 SHIPPED = ('', 'done', 'fixed')
 
 
@@ -58,7 +57,7 @@ def is_done(mirror, key):
     try:
         txt = open(os.path.join(mirror, key + '.md'), encoding='utf-8', errors='replace').read()
     except FileNotFoundError:
-        return None  # not in the mirror: a step, the tracker shows it unknown
+        return None
     fm = txt.split('---', 2)[1] if txt.count('---') >= 2 else ''
     f = dict(l.split(':', 1) for l in fm.splitlines() if ':' in l and not l.startswith(' '))
     if f.get('statusCategory', '').strip().strip('"') != 'Done':
@@ -84,7 +83,7 @@ def open_tickets(mirror, version):
         try:
             versions, labels = json.loads(f.get('fixVersions', '[]')), json.loads(f.get('labels', '[]'))
         except ValueError:
-            raise ValueError('malformed fixVersions or labels in %s' % name)  # totals over a skipped ticket would undercount
+            raise ValueError('malformed fixVersions or labels in %s' % name)
         if version in versions:
             out[name[:-3]] = labels
     return out
@@ -102,7 +101,7 @@ def drain_line(mirror, version, members, dispositions=None):
         listed, dropped = 0, {}
         for l in dispositions.splitlines():
             m = re.match(r'# disposition (HIMMEL-\d+) (\S+)', l)
-            if not m or m.group(1) not in opened:  # the dispositions cover the earliest unreleased version, not necessarily this one
+            if not m or m.group(1) not in opened:
                 continue
             if m.group(2) == 'listed':
                 listed += 1
@@ -123,8 +122,6 @@ def waves(keys, edges):
                 wave[k] = 1 + max((wave[p] for p in pred[k]), default=-1)
             left -= ready
             continue
-        # stuck: every step waits on another. The cycles with no predecessor outside themselves share the next wave
-        # and their successors keep waiting on them.
         anc = {k: ancestors(k, pred, left) for k in left}
         core = {k for k in left if anc[k] and all(k in anc[j] for j in anc[k])}
         last = 1 + max(wave.values(), default=-1)
@@ -150,7 +147,6 @@ def render(graph, chains, mirror, state=None):
     hard = [(key_of[e['from']], key_of[e['to']]) for e in graph['edges']
             if e['kind'] in HARD and e['from'] in key_of and e['to'] in key_of]
     if state is not None:
-        # Jira edges still count when a ticket has no PR node in the graph.
         hard += [(l['on'], k) for k, t in state['tickets'].items() for l in t['links']
                  if l['on'] and l['status'] in ('open', 'unknown')]
         all_keys = set(key_of.values()) | set(state['tickets'])

@@ -14,35 +14,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
-# What the earlier parts leave exported for the launches below (the definitions are in testlib-headed-arm-worker.sh).
 haw_ready26_env
 haw_consult_env
 
-# --- 17s. The readiness launch (C0s cycle 2): headed-arm-worker.sh --profile readiness is the ONE launcher of the
-# readiness role. It mints the actual session id BEFORE any private config or lease, writes the private startup
-# config (the --session-id binding the launcher render checks), validates the final argv with the REAL launcher's
-# NUL-preserving render and the C0p effectiveness reader BEFORE it acquires, then acquires ON BEHALF (registering
-# nothing for the launcher's own session) and hands the token over through a separate private transport file.
-# Every case runs the REAL wrapper, headed-arm.sh, profile resolver, launcher shim and queue-lock.sh against a fake
-# HOME, fake queue root, fake runtime dir and a stub konsole: no native claude, provider, VM, real config or secret.
-# Every launch passes a Claude Code marker beside seams, which the seam guard refuses on a primary checkout with no claude
-# ancestor, so the launcher runs from LAUNCH_TREE (the same bytes, in a tree that is not one): from here HERE names that tree's
-# chief-kit directory, and what the rows expect beside the launcher (the adapter, the queue library) follows it.
 HERE="$LAUNCH_TREE/scripts/handover/chief-kit"; SCRIPT="$HERE/headed-arm-worker.sh"; HEADED_ARM="$HERE/../headed-arm.sh"
 RS="$tmp/rs"; mkdir -p "$RS/hdir/u/r" "$RS/home/.claude" "$RS/repo" "$RS/bin" "$RS/primary/scripts/jira/dist" "$RS/primary-broken/scripts/jira/dist"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$RS/bin/claude"; chmod 755 "$RS/bin/claude"
-# an outside-the-root canary: a `claude` and a `curl` that log every call. They sit on PATH AFTER the fixture's own claude stub (so
-# the stub is what a bare `claude` resolves to) and no row may ever execute them; the final canary row counts their calls.
 RS_OUT="$tmp/rs-outside"; mkdir -p "$RS_OUT/canary-bin"; chmod 755 "$RS_OUT"
 RS_CANARY_LOG="$RS_OUT/canary.log"; : > "$RS_CANARY_LOG"
 for rs_c in claude curl; do
   printf '%s\n' '#!/usr/bin/env bash' "echo \"$rs_c \$*\" >> \"$RS_CANARY_LOG\"" 'exit 22' > "$RS_OUT/canary-bin/$rs_c"; chmod 755 "$RS_OUT/canary-bin/$rs_c"
 done
 rs_canary() { wc -l < "$RS_CANARY_LOG" 2>/dev/null | tr -d ' ' || true; }
-# a background job of a non-interactive shell starts with SIGINT ignored, which no trap can undo: the INT rows need env's --default-signal (GNU)
 rs_defsig=()
 if env --default-signal=INT true >/dev/null 2>&1; then rs_defsig=(--default-signal=INT); fi
-# the fixture root: every root, binary and port a readiness launch touches lives under $RS (see the delivery gate in the wrapper)
 printf 'himmel-readiness-fixture-v1' > "$RS/.himmel-readiness-fixture"; chmod 600 "$RS/.himmel-readiness-fixture"; chmod 755 "$RS"
 printf '%s\n' '#!/usr/bin/env bash' 'echo PROCEED' > "$RS/proceed-preflight.sh"; chmod 755 "$RS/proceed-preflight.sh"
 rs_hook='{"hooks":{"PostToolUse":[{"hooks":[{"type":"command","command":"bash scripts/handover/queue-lock.sh self-heartbeat"}]}]}}'
@@ -67,18 +52,12 @@ RS_DOC_KIND=plain
 rs_status() { env HANDOVER_DIR="$RS/hdir" XDG_RUNTIME_DIR="$RS_D/xdg" bash "$RS_QL" status "$RS_DOC" 2>/dev/null | tail -n 1; }
 rs_attempts() { find "$RS_D/xdg/himmel-readiness" -mindepth 1 2>/dev/null | wc -l | tr -d ' '; }
 rs_lockdir() { find "$RS/hdir/.locks/queue" -maxdepth 1 -name "*$(basename "$RS_DOC" .md | tr -c 'A-Za-z0-9_\n-' '-')*.lock" 2>/dev/null | head -n 1; }
-# rs_launch [ENV=val ...]: one real launch. Sets RS_D (stub + run dir), RS_DOC, RS_RC, RS_SID (the id the launcher was handed), RS_A (its attempt dir).
-# rs_managed_prepare: a managed fleet bucket for the doc (a keyless manifest row + fleet-control.json), built with the real
-# fleet-manifest.sh; the control is made active by editing its anchor the way `control set --mode active` does, without that
-# command's policy-cap read of the primary checkout's .env.
 rs_managed_prepare() {
   local mf="$RS_DOC_DIR/x.fleet.json" ac="$RS_DOC_DIR/fleet-control.json"
   bash "$HERE/fleet-manifest.sh" control init "$mf" --target 4 >/dev/null 2>&1 || return 1
   jq '.mode = "active" | .generation = 2' "$ac" > "$ac.tmp" && mv "$ac.tmp" "$ac" || return 1
   bash "$HERE/fleet-manifest.sh" add "$mf" "$(cd "$RS_DOC_DIR" && pwd -P)/$(basename "$RS_DOC")" --lane native --pending >/dev/null 2>&1
 }
-# rs_run_wrapper <env...>: cd + exec of the real wrapper; always called as a subshell or a background job, so the
-# background job's pid IS the wrapper's own
 rs_run_wrapper() {
   cd "$rs_cwd" && exec env ${rs_defsig[@]+"${rs_defsig[@]}"} PATH="$RS/bin:$RS_OUT/canary-bin:$PATH" IMPL_GUARD_OK='' HIMMEL_CONSOLE_LEG='' HOME="$RS_HOME" CLAUDE_CONFIG_DIR="$RS_HOME/.claude" XDG_RUNTIME_DIR="$RS_D/xdg" HANDOVER_DIR="$RS/hdir" \
     CLAUDE_CODE_SESSION_ID="launcher-scope-$rs_n" HEADED_ARM_WORKER_CLAUDE_BIN="$RS/bin/claude" \
@@ -88,7 +67,6 @@ rs_run_wrapper() {
 }
 rs_launch() {
   rs_n=$((rs_n + 1))
-  # RS_MANAGED=1 puts the doc in its own managed fleet bucket
   RS_DOC_DIR="$RS/hdir/u/r"
   [ "${RS_MANAGED:-0}" != 1 ] || { RS_DOC_DIR="$RS/hdir/m$rs_n"; mkdir -p "$RS_DOC_DIR"; }
   [ "${RS_DOC_OUTSIDE:-0}" != 1 ] || { RS_DOC_DIR="$tmp/rs-outside/docs"; mkdir -p "$RS_DOC_DIR"; }
@@ -115,7 +93,6 @@ PGREP_EOF
   esac
   [ "${RS_MANAGED:-0}" != 1 ] || rs_managed_prepare || echo "FAIL - 17s: the managed fleet fixture could not be built"
   RS_RC=0
-  # RS_DOC_REL=1 launches from the doc's own directory with the bare file name, so a relative DOC is the real shape under test
   rs_arg="$RS_DOC"; rs_cwd="$PWD"
   [ "${RS_DOC_REL:-0}" != 1 ] || { rs_cwd="$(dirname "$RS_DOC")"; rs_arg="$(basename "$RS_DOC")"; }
   if [ -n "${RS_BG_UNTIL:-}" ]; then
@@ -130,7 +107,6 @@ PGREP_EOF
     return
   fi
   if [ -n "${RS_SIGNAL_AFTER:-}" ]; then
-    # RS_SIGNAL_AFTER=<marker>: a background launch that gets one signal (RS_SIGNAL, default TERM) as soon as a stub creates the marker
     rs_run_wrapper "$@" &
     rs_pid=$!
     rs_i=0; while [ ! -e "$RS_SIGNAL_AFTER" ] && [ "$rs_i" -lt 400 ]; do sleep 0.05; rs_i=$((rs_i + 1)); done
@@ -158,9 +134,7 @@ rs_launch_result() {
   RS_A="$RS_D/xdg/himmel-readiness/$RS_SID"
 }
 rs_decode() { local el; while IFS= read -r -d '' el; do printf '[%s]' "$el"; done; printf '\n'; }
-# rs_msg <label> <text>: the launch's own output names the reason
 rs_msg() { contains "17s $1" "$(cat "$RS_D/out" 2>/dev/null)" "$2"; }
-# rs_refused <label>: the launch was refused and NOTHING was acquired, written to the queue, or launched.
 rs_refused() {
   check "17s refuses $1: non-zero exit" "$([ "$RS_RC" -ne 0 ] && echo yes || echo no)" "yes"
   check "17s refuses $1: never reached konsole" "$([ -e "$RS_D/record" ] && echo launched || echo no)" "no"
@@ -169,7 +143,6 @@ rs_refused() {
   check "17s refuses $1: no lock directory was created" "$([ -n "$(rs_lockdir)" ] && echo yes || echo no)" "no"
 }
 
-# the success path
 rs_launch
 rs_tok="$(cat "$RS_A/lease-token" 2>/dev/null || true)"
 rs_set="$RS_A/leg-settings.json"; rs_mcp="$RS_A/leg-mcp.json"
@@ -201,10 +174,8 @@ check "17s launch: the token appears only in its transport and the lock's owner 
   "$(grep -rlF -- "$rs_tok" "$RS_D" "$RS/hdir" "$tmp/pinned-himmelctl-cache" 2>/dev/null | sed 's|.*/||' | sort | tr '\n' ' ')" "lease-token owner owner.json "
 check "17s launch: the minted id is recorded in the doc front matter" "$(grep -c "^session_ids:.*$RS_SID" "$RS_DOC")" "1"
 check "17s copy port: never creates a credentials file" "$(find "$RS_D/xdg/himmel-readiness" -name credentials.json 2>/dev/null | wc -l | tr -d ' ')" "0"
-# the generic worker preface is for a worker that acquires, ships and holds: this role is already leased, has no shell and two tools
 check "17s preface: the readiness role writes no generic worker preface or brief contract and hands the launcher no preface path" \
   "$([ -e "$RS_D/$RS_NAME.worker-preface.md" ] && echo file || echo none):$(grep -c '^WORKER_SESSION_PROFILE_PREFACE=' "$RS_D/env-record" 2>/dev/null || true):$([ -e "$RS_D/$RS_NAME.worker-contract.md" ] && echo contract || echo none)" "none:0:none"
-# the REAL render, in the very environment the stub konsole received (the preface variable included when there is one)
 rs_render_env="$(grep -E '^WORKER_SESSION_PROFILE_PREFACE=' "$RS_D/env-record" 2>/dev/null || true)"
 rs_render3="$(env -i PATH="$PATH" HOME="$RS/home" WORKER_SESSION_CLAUDE_BIN="$RS/bin/claude" WORKER_SESSION_PROFILE_READINESS=1 WORKER_SESSION_RENDER_ARGV=1 \
   WORKER_SESSION_PROFILE_SETTINGS="$rs_set" WORKER_SESSION_PROFILE_MCP_CONFIG="$rs_mcp" WORKER_SESSION_ID="$RS_SID" ${rs_render_env:+"$rs_render_env"} \
@@ -261,7 +232,6 @@ check "17s-10351 T2: readiness files are private and absent from the log directo
   "$rs_t2_layout:$(find "$RS_D" -maxdepth 1 -name "$RS_NAME.leg-*.json" -type f | wc -l | tr -d ' ')" \
   "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 :0"
 
-# a relative DOC is leased, configured AND loaded as the same canonical document
 RS_DOC_REL=1; rs_launch; RS_DOC_REL=0
 check "17s relative doc: the launch succeeds" "$RS_RC" "0"
 check "17s relative doc: the startup config names the canonical absolute doc and that doc is the one leased" \
@@ -269,7 +239,6 @@ check "17s relative doc: the startup config names the canonical absolute doc and
 contains "17s relative doc: the loaded prompt names the canonical absolute doc" "$(cat "$RS_D/record")" "load $RS_DOC and continue"
 not_contains "17s relative doc: the loaded prompt never carries the bare relative name" "$(cat "$RS_D/record")" "load readiness-v1.$rs_n.0.md and continue"
 
-# every unsupported shape refuses BEFORE it acquires
 for rs_shape in "lane claudex|--lane claudex" "lane openrouter|--lane openrouter" "lane deepseek|--lane deepseek" "a consult|--consult" "a judge|--judge" "a relay|--relay" "headless|--headless" "no-profile|--no-profile"; do
   # shellcheck disable=SC2206 # the flag spelling splits into its words on purpose
   RS_FLAGS=(${rs_shape#*|}); rs_launch; rs_refused "${rs_shape%%|*}"
@@ -295,13 +264,11 @@ RS_DOC_KIND=nofm;    rs_launch; rs_refused "a doc with no front matter"
 RS_DOC_KIND=oddname; rs_launch; rs_refused "a doc not named readiness-<VERSION>.md"
 RS_DOC_KIND=plain
 
-# C0p: only an effective self-heartbeat wiring may acquire; ineffective AND unknown refuse before the acquire
 RS_HOME="$RS/home-nohook"; rs_launch; rs_refused "an ineffective self-heartbeat wiring (no hook)"
 RS_HOME="$RS/home-off";    rs_launch; rs_refused "an ineffective self-heartbeat wiring (disableAllHooks)"
 RS_HOME="$RS/home-bad";    rs_launch; rs_refused "an unknown self-heartbeat wiring (malformed layer)"
 RS_HOME="$RS/home"
 
-# the host-private Jira port: the credentials come only from the existing client flow, only into the private file
 rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$RS/primary/scripts/jira/dist/index.js"
 check "17s jira port: exit 0 and the credentials file is a private mode-0600 file in the 0700 attempt directory" \
   "$RS_RC:$(stat -c '%a' "$RS_A" "$RS_A/credentials.json" 2>/dev/null | tr '\n' ' ')" "0:700 600 "  # gnu-ok: this suite is Linux-only (konsole), where GNU stat is the platform tool
@@ -318,8 +285,6 @@ rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CL
 rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$RS/primary-broken/scripts/jira/dist/index.js"; rs_refused "a jira port whose client cannot resolve its configuration"
 rs_launch WORKER_SESSION_READINESS_PORT=other;                                                            rs_refused "a port kind that is neither copy nor jira"
 
-# the readiness guard's role marker (C0s cycle 5): HIMMEL_READINESS=1 reaches the worker from THIS trusted launcher only, to
-# exactly 1; an ambient claim never survives, and a generic worker never carries it. The oracle is konsole's own environment.
 rs_marker() { grep -E '^HIMMEL_READINESS=' "$RS_D/env-record" 2>/dev/null | tr '\n' ' ' || true; }
 rs_launch
 check "17s marker: a readiness launch hands the worker HIMMEL_READINESS=1, exactly once" "$RS_RC:$(rs_marker)" "0:HIMMEL_READINESS=1 "
@@ -334,13 +299,10 @@ rs_launch HIMMEL_READINESS=1
 check "17s marker: an ambient HIMMEL_READINESS=1 never reaches a generic worker" "$RS_RC:$(rs_marker)" "0:"
 RS_PROFILE=readiness
 
-# the host-admitted catalog (thin C0): a launching-shell seam like the port and the primary CLI. The launcher copies exactly
-# {source_head, roots, catalog} into the private startup config (the adapter is the one validator); anything else refuses
-# BEFORE the attempt directory exists, and the seam itself is never handed to the worker.
 rs_cat_sha="$(printf 'b%.0s' $(seq 1 64))"
 rs_cat_head="$(printf 'a%.0s' $(seq 1 40))"
 jq -cn --arg h "$rs_cat_head" --arg r "$RS" --arg s "$rs_cat_sha" \
-  '{source_head:$h,roots:{repo:$r,evidence:$r},catalog:[{id:"issue.copied",kind:"issue",key:"HIMMEL-1",file:"i.json",size:2,sha256:$s,purpose:"copied issue"}]}' > "$RS/catalog-ok.json"
+  '{source_head:$h,roots:{repo:$r,evidence:$r},catalog:[{id:"issue.copied",kind:"issue",key:"ACME-1",file:"i.json",size:2,sha256:$s,purpose:"copied issue"}]}' > "$RS/catalog-ok.json"
 chmod 600 "$RS/catalog-ok.json"
 rs_launch WORKER_SESSION_READINESS_CATALOG="$RS/catalog-ok.json"
 check "17s catalog: a valid host catalog launches" "$RS_RC" "0"
@@ -370,8 +332,6 @@ for rs_cat_case in "a relative path|catalog-ok.json" "a missing file|$RS/catalog
   rs_launch WORKER_SESSION_READINESS_CATALOG="${rs_cat_case#*|}"
   rs_refused "the host catalog seam as ${rs_cat_case%%|*}"
 done
-# the catalog's CONTENTS are validated by the adapter's own validator before anything is created or acquired (cycle 5 review F6):
-# a document with exactly the three keys but invalid contents refuses before the attempt directory, the credentials and the lease
 jq -c '.source_head = "HEAD"' "$RS/catalog-ok.json" > "$RS/catalog-badhead.json"
 jq -c '.roots.repo = "relative/repo"' "$RS/catalog-ok.json" > "$RS/catalog-badroot.json"
 jq -c '.catalog[0].kind = "url"' "$RS/catalog-ok.json" > "$RS/catalog-badkind.json"
@@ -395,7 +355,6 @@ rs_launch WORKER_SESSION_READINESS_FIXTURE= WORKER_SESSION_READINESS_CATALOG="$R
 rs_refused "a catalog seam with no fixture root (the delivery gate still refuses first)"
 rs_msg "catalog seam: the delivery gate names its own reason, not the catalog" "its delivery is not registered"
 
-# the credential initialisation (a real secret resolution in the real flow) runs only after EVERY cheap refusal, and before the acquire
 rs_init_calls() { wc -l < "$RS/init-calls.log" 2>/dev/null | tr -d ' ' || true; }
 rs_jira=(WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$RS/primary/scripts/jira/dist/index.js")
 rs_before="$(rs_init_calls)"
@@ -412,7 +371,6 @@ RS_HOME="$RS/home"; RS_DOC_KIND=oddname; rs_before="$(rs_init_calls)"; rs_launch
 rs_refused "a mis-named doc with the jira port"
 check "17s credential order: a shape refusal never initialises credentials" "$(rs_init_calls)" "$rs_before"
 RS_DOC_KIND=plain
-# a held lease refuses AFTER the initialisation (it precedes the acquire): the credential file goes with the attempt directory
 rs_next=$((rs_n + 1)); rs_held_doc="$RS/hdir/u/r/readiness-v1.$rs_next.0.md"; fx_brief "# held readiness fixture (jira)" > "$rs_held_doc"
 mkdir -p "$RS/held-runtime-j"; chmod 700 "$RS/held-runtime-j"
 env HANDOVER_DIR="$RS/hdir" XDG_RUNTIME_DIR="$RS/held-runtime-j" QUEUE_LOCK_ON_BEHALF=1 bash "$RS_QL" acquire "$rs_held_doc" foreign-jira-holder >/dev/null 2>&1
@@ -420,11 +378,9 @@ rs_before="$(rs_init_calls)"; rs_launch "${rs_jira[@]}"
 check "17s credential order: a held lease refuses the launch after exactly one initialisation" "$([ "$RS_RC" -ne 0 ] && echo refused):$(( $(rs_init_calls) - rs_before ))" "refused:1"
 check "17s credential order: ... the credential file is removed with the attempt directory and the holder keeps the lease" \
   "$(rs_attempts):$(find "$RS_D" -name credentials.json 2>/dev/null | wc -l | tr -d ' '):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "0:0:foreign-jira-holder"
-# a failing initialisation acquires nothing and leaves nothing
 rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$RS/primary-broken/scripts/jira/dist/index.js"
 rs_refused "a jira client that cannot initialise (after every cheap refusal passed)"
 
-# a failed hand-off after the acquire releases the launcher's OWN captured token, and never a successor's
 printf '%s\n' '#!/usr/bin/env bash' 'exit 5' > "$RS/fail-target.sh"; chmod 755 "$RS/fail-target.sh"
 rs_launch HEADED_ARM_WORKER_TARGET="$RS/fail-target.sh"
 check "17s failed hand-off: the wrapper returns the target's status" "$RS_RC" "5"
@@ -461,9 +417,7 @@ check "17s ambient takeover never reaches konsole" "$([ -e "$RS_D/record" ] && e
 check "17s ambient takeover preserves the original holder" \
   "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:foreign-readiness-token"
 
-# A session may still adopt the lease after exit 7, a wordless exit 9 or an exit 9 after a forwarded signal.
-# These cases keep the lease, its transport and the attempt directory.
-rs_kept() { # rs_kept <label>: the launcher's own token still holds the lease and its transport is still there
+rs_kept() {
   local tf; tf="$(find "$RS_D/xdg/himmel-readiness" -name lease-token 2>/dev/null | head -n 1)"
   check "17s $1: the lease is kept, held by the transported token" \
     "$(rs_status):$([ -n "$tf" ] && [ "$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null)" = "$(cat "$tf")" ] && echo same)" "status: FRESH:same"
@@ -524,9 +478,6 @@ RS_SIGNAL_AFTER="$RS/word-mark" rs_launch HEADED_ARM_WORKER_TARGET="$RS/word-tar
 check "17s-10351 T3b: the signalled child wrote its word and returned zero" "$([ -e "$RS/word-mark" ] && echo yes):$RS_RC" "yes:0"
 rs_kept "10351 T3b forwarded signal with an already-running word"
 
-# every post-acquire, pre-hand-off exit releases the launcher's OWN lease and never a successor's. The managed layout is
-# the production one: a readiness doc is a managed doc (keyless manifest row + fleet-control.json), and the wrapper's
-# hand-off then asks the fleet runtime, which refuses once the fleet is paused.
 RS_REAL_PY3="$(command -v python3)"
 mkdir -p "$RS/pyshim"
 cat > "$RS/pyshim/python3" <<'PYSHIM_EOF'
@@ -551,12 +502,10 @@ chmod 755 "$RS/pyshim/python3"
 # shellcheck disable=SC2016  # written literally, expanded when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' 'jq ".mode = \"paused\" | .generation += 1" "$RS_PAUSE_ANCHOR" > "$RS_PAUSE_ANCHOR.tmp" && mv "$RS_PAUSE_ANCHOR.tmp" "$RS_PAUSE_ANCHOR"' 'echo PROCEED' > "$RS/pause-preflight.sh"
 chmod 755 "$RS/pause-preflight.sh"
-# a managed launch must never reach the real headed-arm.sh, whose managed commit runs the machine's real usage preflight: its
-# exec target is a fixture that ignores TERM and leaves a mark when (if ever) it starts
 # shellcheck disable=SC2016  # written literally, expanded when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' 'trap "" TERM HUP INT' ': > "$RS_TARGET_MARK"' 'exit 0' > "$RS/deaf-target.sh"; chmod 755 "$RS/deaf-target.sh"
 rs_pyenv=(PATH="$RS/pyshim:$RS/bin:$RS_OUT/canary-bin:$PATH" RS_REAL_PY3="$RS_REAL_PY3" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh")
-rs_free_and_gone() { # rs_free_and_gone <label>: the launcher's own lease is released and nothing of the attempt is left
+rs_free_and_gone() {
   check "17s $1: the launcher's own lease is released" "$(rs_status)" "free"
   check "17s $1: the attempt directory (transport included) is removed" "$(rs_attempts)" "0"
   check "17s $1: konsole was never reached" "$([ -e "$RS_D/record" ] && echo launched || echo no)" "no"
@@ -575,18 +524,15 @@ L1M_TARGET
   check "17s-11271 L1m: the lease is free" "$(rs_status)" "free"
   check "17s-11271 L1m: the attempt is removed" "$(rs_attempts)" "0"
 
-  # a real fleet pause between the fleet check (before the acquire) and the hand-off (after it)
   rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/pause-preflight.sh" RS_PAUSE_ANCHOR="$RS/hdir/m$((rs_n + 1))/fleet-control.json" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-pause"
   check "17s managed pause: the wrapper refuses with 10 (fleet paused)" "$RS_RC" "10"
   contains "17s managed pause: the refusal is the fleet-paused one" "$(cat "$RS_D/out")" "fleet-paused"
   rs_free_and_gone "managed pause"
-  # the same refusal when a successor took the lock after the acquire: only the launcher's own token is ever released
   rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=successor-refuse RS_TARGET_MARK="$RS/target-mark-succ"
   check "17s managed refusal with a successor: the wrapper refuses with 10" "$RS_RC" "10"
   check "17s managed refusal with a successor: the successor still holds the lock" \
     "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
   check "17s managed refusal with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
-  # a TERM while the wrapper is between its acquire and the child start ends the launch and releases the lease
   rm -f "$RS/shim-mark-s1" "$RS/target-mark-s1"
   RS_SIGNAL_AFTER="$RS/shim-mark-s1" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block RS_SHIM_MARK="$RS/shim-mark-s1" RS_TARGET_MARK="$RS/target-mark-s1"
   check "17s signal before the hand-off: the wrapper ends with 143" "$RS_RC" "143"
@@ -599,9 +545,6 @@ L1M_TARGET
     "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
   check "17s signal before the hand-off with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
   check "17s signal before the hand-off with a successor: the exec target was never started" "$([ -e "$RS/target-mark-s2" ] && echo started || echo never)" "never"
-  # A managed doc makes headed-arm.sh run the machine's usage preflight at a fixed in-repo path (no seam): the exec target of a
-  # managed fixture launch must be an absolute path inside the fixture root. The default (the in-repo headed-arm.sh), an empty
-  # target and one outside the root are refused before the acquire, before any child, policy read or provider call.
   mkdir -p "$RS_OUT"; printf '%s\n' '#!/usr/bin/env bash' 'echo outside-target-ran' > "$RS_OUT/managed-target.sh"; chmod 755 "$RS_OUT/managed-target.sh"
   for rs_tgt in "$HEADED_ARM" "" "$RS_OUT/managed-target.sh"; do
     rs_cn="$(rs_canary)"
@@ -628,9 +571,6 @@ else
   echo "SKIP - 17s managed hand-off rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
 
-# --- the delivery gate (this role's hooks, STDIO server, guard and supervisor are later cycles) and the fixture boundary:
-# by default a launch is REFUSED before anything is minted, written, acquired or resolved; only an isolated fixture root, which
-# must vouch for every root, binary and port the launch touches, may launch it.
 rs_before="$(rs_init_calls)"
 rs_launch WORKER_SESSION_READINESS_FIXTURE=
 rs_refused "a launch with no fixture root (the default)"
@@ -645,7 +585,6 @@ rs_launch "${rs_jira[@]}" WORKER_SESSION_READINESS_FIXTURE=
 rs_refused "the jira port by default (before any secret resolution)"
 rs_msg "delivery gate: the jira port also names the missing credential reaper" "supervisor credential-reaper)"
 check "17s delivery gate: the default jira refusal never initialised credentials" "$(rs_init_calls)" "$rs_before"
-# a fixture root must be a marked, private, owned directory
 mkdir -p "$tmp/rs-outside"; chmod 755 "$tmp/rs-outside"
 mkdir -p "$tmp/rs-nomarker" "$tmp/rs-badmarker" "$tmp/rs-loose"; chmod 755 "$tmp/rs-nomarker" "$tmp/rs-badmarker"
 printf 'not-the-marker' > "$tmp/rs-badmarker/.himmel-readiness-fixture"
@@ -653,7 +592,6 @@ printf 'himmel-readiness-fixture-v1' > "$tmp/rs-loose/.himmel-readiness-fixture"
 rs_launch WORKER_SESSION_READINESS_FIXTURE="$tmp/rs-nomarker";  rs_refused "a fixture root without its marker"; rs_msg "fixture root: no marker" "carries no valid .himmel-readiness-fixture marker"
 rs_launch WORKER_SESSION_READINESS_FIXTURE="$tmp/rs-badmarker"; rs_refused "a fixture root with a wrong marker"; rs_msg "fixture root: wrong marker" "carries no valid .himmel-readiness-fixture marker"
 rs_launch WORKER_SESSION_READINESS_FIXTURE="$tmp/rs-loose";     rs_refused "a group/world-writable fixture root"; rs_msg "fixture root: loose mode" "group/world writable"
-# under a valid fixture root, EVERY root, binary and port must resolve inside it
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/rs-outside/claude"; chmod 755 "$tmp/rs-outside/claude"
 cp "$RS/c1/konsole" "$tmp/rs-outside/konsole" 2>/dev/null || cp "$RS/bin/claude" "$tmp/rs-outside/konsole"
 mkdir -p "$tmp/rs-outside/home/.claude" "$tmp/rs-outside/xdg" "$tmp/rs-outside/hdir" "$tmp/rs-outside/primary/scripts/jira/dist"
@@ -671,7 +609,6 @@ rs_launch KONSOLE_CMD="$tmp/rs-outside/konsole";          rs_refused "konsole ou
 rs_launch KONSOLE_CMD=konsole;                            rs_refused "a konsole found on PATH (not an absolute path)"; rs_msg "fixture boundary: konsole by name" "KONSOLE_CMD must be an absolute path inside the fixture root"
 rs_launch HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT"; rs_refused "a usage preflight outside the fixture root"; rs_msg "fixture boundary: preflight" "HEADED_ARM_WORKER_PREFLIGHT=$PROCEED_PREFLIGHT is outside the fixture root"
 rs_launch HEADED_ARM_WORKER_PREFLIGHT=;                   rs_refused "no usage preflight (its default reads machine-wide usage state)"; rs_msg "fixture boundary: default preflight" "HEADED_ARM_WORKER_PREFLIGHT must be an absolute path inside the fixture root"
-# a root that holds the account's real home is not a fixture, however it is marked (the passwd lookup is shimmed to name $RS as the home)
 mkdir -p "$RS/getent-shim"
 printf '%s\n' '#!/usr/bin/env bash' "echo \"fixture-user:x:\$2:\$2::$RS:/bin/bash\"" > "$RS/getent-shim/getent"; chmod 755 "$RS/getent-shim/getent"
 rs_launch PATH="$RS/getent-shim:$RS/bin:$RS_OUT/canary-bin:$PATH"; rs_refused "a fixture root that contains the account's real home"; rs_msg "fixture boundary: the real home" "the fixture root contains the account's real home"
@@ -696,24 +633,18 @@ rs_before="$(rs_init_calls)"
 rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$tmp/rs-outside/primary/scripts/jira/dist/index.js"
 rs_refused "a jira client outside the fixture root"; rs_msg "fixture boundary: jira client" "is outside the fixture root"
 check "17s fixture boundary: ... and no credential initialisation ran" "$(rs_init_calls)" "$rs_before"
-# the exec target and the profile resolver are pinned to the in-repo files (an override only inside a valid fixture root)
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/rs-outside/target.sh"; chmod 755 "$tmp/rs-outside/target.sh"
 rs_launch HEADED_ARM_WORKER_TARGET="$tmp/rs-outside/target.sh"; rs_refused "an exec target outside the repo and outside the fixture root"
 rs_msg "exec pin: the target" "HEADED_ARM_WORKER_TARGET=$tmp/rs-outside/target.sh is neither the in-repo file"
 printf '// outside resolver\n' > "$tmp/rs-outside/profiles.mjs"
 rs_launch HEADED_ARM_WORKER_PROFILES="$tmp/rs-outside/profiles.mjs"; rs_refused "a profile resolver outside the repo and outside the fixture root"
 rs_msg "exec pin: the resolver" "HEADED_ARM_WORKER_PROFILES=$tmp/rs-outside/profiles.mjs is neither the in-repo file"
-# positive controls: the in-repo file by another spelling, and a target inside the fixture root
 rs_launch HEADED_ARM_WORKER_TARGET="${HEADED_ARM%/*}/./${HEADED_ARM##*/}" HEADED_ARM_WORKER_PROFILES="$(cd "$HERE/../../lanes" && pwd)/./plugin-profiles.mjs"
 check "17s exec pin: the in-repo target and resolver by another spelling launch" "$RS_RC:$([ -s "$RS_D/record" ] && echo yes)" "0:yes"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$RS/inside-target.sh"; chmod 755 "$RS/inside-target.sh"
 rs_launch HEADED_ARM_WORKER_TARGET="$RS/inside-target.sh"
 check "17s exec pin: a target inside the fixture root is accepted" "$RS_RC" "0"
 
-# The claude binary is REQUIRED to be an absolute path inside the fixture root (an unset, empty, relative or bare one would be
-# resolved by name through PATH), and the launch-floor gate headed-arm.sh runs (`$HEADED_ARM_CLAUDE_CLI --version`, default a
-# bare `claude`) is pinned to that same binary: a contained binary plus an outside `claude` first on PATH, or an explicit outside
-# HEADED_ARM_CLAUDE_CLI, must never execute the outside command.
 rs_oc="PATH=$RS_OUT/canary-bin:$RS/bin:$PATH"
 for rs_bin in "" relative/claude claude; do
   rs_cn="$(rs_canary)"
@@ -736,7 +667,6 @@ check "17s launch floor: an explicit outside HEADED_ARM_CLAUDE_CLI still launche
 check "17s launch floor: ... the outside command was never executed (the seam is pinned to the contained binary)" "$(( $(rs_canary) - rs_cn ))" "0"
 check "17s launch floor: ... the floor gate ran the contained binary instead" "$(sort -u "$RS_LOGGED_LOG" | tr '\n' ' ')" "--version "
 
-# Inject TERM after acquire returns, before the wrapper can decode its stdout.
 cat > "$RS/capture-signal.sh" <<'CAPTURE_SIGNAL_EOF'
 _capture_signal_sent=0
 _capture_signal_fault() {
@@ -747,7 +677,6 @@ _capture_signal_fault() {
 }
 trap _capture_signal_fault DEBUG
 CAPTURE_SIGNAL_EOF
-# the same signal in the instant between the acquire child's fork and the capture of its pid (the DEBUG trap fires before that assignment)
 cat > "$RS/pid-signal.sh" <<'PID_SIGNAL_EOF'
 _pid_signal_sent=0
 _pid_signal_fault() {
@@ -768,10 +697,6 @@ for rs_sig_pair in TERM:143 HUP:129 INT:130; do
   check "17s $rs_sig at acquire response: no child reached konsole" "$([ -e "$RS_D/record" ] && echo launched || echo no)" "no"
 done
 
-# A signal while the acquire is STILL RUNNING: the wrapper's cleanup owns and reaps the acquire child before it releases its own
-# token, so the lease the acquire is about to create is freed too (a cleanup that raced ahead of it would be refused as "no lock"
-# and the lease would then appear, held by a token nobody has, until its TTL). A date shim stretches only the on-behalf acquire's
-# first date call (before the lock exists); the eventual state, after the stretched acquire has certainly finished, is what is asserted.
 mkdir -p "$RS/slowdate"; RS_REAL_DATE="$(command -v date)"
 cat > "$RS/slowdate/date" <<'SLOWDATE_EOF'
 #!/usr/bin/env bash
@@ -786,7 +711,6 @@ exec "$RS_REAL_DATE" "$@"
 SLOWDATE_EOF
 chmod 755 "$RS/slowdate/date"
 rs_slow=(PATH="$RS/slowdate:$RS/bin:$RS_OUT/canary-bin:$PATH" RS_REAL_DATE="$RS_REAL_DATE")
-# Repeated signals must not interrupt the already-running owned-token cleanup.
 for rs_second in TERM HUP INT; do
   if [ "$rs_second" = INT ] && [ "${#rs_defsig[@]}" -eq 0 ]; then continue; fi
   rs_repeat_mark="$RS/repeat-$rs_second"
@@ -810,7 +734,6 @@ for rs_sig_pair in TERM:143 HUP:129 INT:130; do
   sleep 2
   check "17s $rs_sig while the acquire runs: still free after the stretched acquire has finished (no lease for a token nobody holds)" "$(rs_status):$(rs_attempts):$([ -n "$(rs_lockdir)" ] && echo lockdir || echo none)" "free:0:none"
 done
-# with a successor: it takes the lock inside the stretch, so the launcher's acquire is refused and its own-token release never touches the successor's lease
 rm -f "$RS/slow-mark-succ"
 RS_SIGNAL_AFTER="$RS/slow-mark-succ" rs_launch "${rs_slow[@]}" SLOW_MARK="$RS/slow-mark-succ" SLOW_SECS=1 SLOW_SUCCESSOR_DOC="$RS/hdir/u/r/readiness-v1.$((rs_n + 1)).0.md"
 check "17s TERM while the acquire runs, with a successor: the wrapper ends with 143" "$RS_RC" "143"
@@ -818,14 +741,12 @@ sleep 2
 check "17s TERM while the acquire runs, with a successor: the successor still holds the lock afterwards" \
   "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
 check "17s TERM while the acquire runs, with a successor: the attempt directory is removed and nothing launched" "$(rs_attempts):$([ -e "$RS_D/record" ] && echo launched || echo no)" "0:no"
-# the instant between the acquire child's fork and the capture of its pid is covered too
 rm -f "$RS/slow-mark-pid"
 rs_launch "${rs_slow[@]}" SLOW_MARK="$RS/slow-mark-pid" SLOW_SECS=1 BASH_ENV="$RS/pid-signal.sh"
 check "17s TERM between the acquire's fork and its pid capture: the wrapper ends with 143" "$RS_RC" "143"
 sleep 2
 check "17s TERM between the acquire's fork and its pid capture: free, nothing left, nothing launched" \
   "$(rs_status):$(rs_attempts):$([ -e "$RS_D/record" ] && echo launched || echo no)" "free:0:no"
-# a cleanup is bounded: an acquire that outlives the bound is stopped and said, not waited for
 rm -f "$RS/slow-mark-bound"; SECONDS=0
 RS_SIGNAL_AFTER="$RS/slow-mark-bound" rs_launch "${rs_slow[@]}" SLOW_MARK="$RS/slow-mark-bound" SLOW_SECS=8 WORKER_SESSION_READINESS_REAP_SECS=1
 rs_elapsed=$SECONDS
@@ -834,7 +755,6 @@ check "17s an acquire that outlives the cleanup bound: the cleanup did not wait 
 contains "17s an acquire that outlives the cleanup bound: the stop and token release are said" "$(cat "$RS_D/out")" "did not finish within 1s and was stopped; a lease it had already created, or was still publishing, is released by its token next"
 sleep 8
 check "17s an acquire that outlives the cleanup bound: nothing was left behind" "$(rs_status):$(rs_attempts)" "free:0"
-# ... and one that ignores TERM is killed
 # shellcheck disable=SC2016  # written literally, expanded when the file is sourced
 printf '%s\n' '[ "${QUEUE_LOCK_ON_BEHALF:-}" != 1 ] || trap "" TERM' > "$RS/deaf-acquire.sh"
 rm -f "$RS/slow-mark-deaf"; SECONDS=0
@@ -844,8 +764,6 @@ check "17s an acquire that ignores TERM: the wrapper still ends with 143, withou
 sleep 8
 check "17s an acquire that ignores TERM: nothing was left behind" "$(rs_status):$(rs_attempts)" "free:0"
 
-# the acquire's response still confirms the token the launcher chose: a queue that answers any other token is refused, and the
-# lease the acquire did create (under the launcher's own token) is released. A sed shim rewrites only the confirmation filter.
 mkdir -p "$RS/seddiv"; RS_REAL_SED="$(command -v sed)"
 cat > "$RS/seddiv/sed" <<'SEDDIV_EOF'
 #!/usr/bin/env bash
@@ -857,7 +775,6 @@ rs_launch PATH="$RS/seddiv:$RS/bin:$RS_OUT/canary-bin:$PATH" RS_REAL_SED="$RS_RE
 rs_refused "a queue that confirms a token other than the launcher's own"
 rs_msg "token confirmation: the refusal names it" "the queue did not confirm the private lease token"
 
-# nothing in any launch above executed the outside canary claude or curl (a bare claude resolves to the fixture's own stub)
 check "17s canary: no launch executed the outside claude or curl on PATH" "$(rs_canary)" "0"
 
 

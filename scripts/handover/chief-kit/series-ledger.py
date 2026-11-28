@@ -111,7 +111,7 @@ class Locked:
         return True
 
     def __exit__(self, *exc):
-        self.f.close()  # closing drops the flock
+        self.f.close()
 
 
 def check_state(state):
@@ -159,7 +159,6 @@ def cmd_add_item(a):
     row = {"key": a.key, "branch": a.branch, "worktree": a.worktree, "cut_from": a.cut_from, "wip": a.wip,
            "writes": [w for w in a.writes.split(",") if w], "state": state,
            "publish_branch": a.publish_branch, "published_head": a.published_head}
-    # the item's own instructions are recorded only when given, so a row without them is as it was
     if a.scope:
         row["scope"] = a.scope
     if a.do_not:
@@ -223,7 +222,7 @@ def manifest_label(manifest, doc):
         raise Refused(1, "manifest unreadable (%s): %s" % (e, manifest))
     rows = data.get("workers") if isinstance(data, dict) else None
     if rows is None and isinstance(data, dict):
-        rows = data.get("legs")  # a manifest not yet rewritten since the legs-to-workers rename
+        rows = data.get("legs")
     if not isinstance(rows, list):
         raise Refused(1, "manifest is not a fleet manifest: %s" % manifest)
     labels = [r.get("label") for r in rows
@@ -247,14 +246,14 @@ def cmd_find(a):
     hits = {"writer": [], "from": []}
     for n in names:
         path = os.path.join(series, n)
-        led = load(path)  # an unreadable ledger could hide the match: refuse, never skip
+        led = load(path)
         if os.path.realpath(led["writer"]) == doc:
             hits["writer"].append((led, path))
         elif any(isinstance(p, dict) and isinstance(p.get("from"), str) and os.path.realpath(p["from"]) == doc
                  for p in led["passes"]):
             hits["from"].append((led, path))
     for role in ("writer", "from"):
-        if len(hits[role]) > 1:  # which series' writer to address is unknowable: refuse, never take the first file
+        if len(hits[role]) > 1:
             raise Refused(1, "%s is the %s of %d ledgers: %s" % (
                 a.doc, role, len(hits[role]), ", ".join(p for _, p in hits[role])))
         if hits[role]:
@@ -321,7 +320,7 @@ def main():
     except Refused as e:
         print("series-ledger: %s" % e, file=sys.stderr)
         return e.code
-    except OSError as e:  # a read-only directory or a full disk: a refusal, never a traceback
+    except OSError as e:
         print("series-ledger: cannot write the ledger (%s)" % e, file=sys.stderr)
         return 1
     return 0

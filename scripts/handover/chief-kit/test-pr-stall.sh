@@ -15,13 +15,13 @@ FIX="$HERE/fixtures/pr-stall"
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
-has() { # <name> <pattern> <text>
+has() {
     if printf '%s\n' "$3" | grep -Eq -- "$2"; then pass "$1"; else fail "$1 (no match for '$2' in: $3)"; fi
 }
-hasnt() { # <name> <pattern> <text>
+hasnt() {
     if printf '%s\n' "$3" | grep -Eq -- "$2"; then fail "$1 (unexpected '$2' in: $3)"; else pass "$1"; fi
 }
 
@@ -43,7 +43,6 @@ esac
 STUB
 chmod +x "$WORK/bin/gh"
 
-# Recording inbox-send stand-in: one log line per call.
 cat > "$WORK/inbox-send" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${STUB_SEND_SLEEP:-}" ] || sleep "$STUB_SEND_SLEEP"
@@ -51,9 +50,8 @@ printf '%s\n' "$*" >> "$STUB_SENT_LOG"
 STUB
 chmod +x "$WORK/inbox-send"
 
-# Fleet manifest: worker N2362 owns the 2887 branch (its doc names the branch).
 mkdir -p "$WORK/docs"
-DOC="$WORK/docs/HIMMEL-5969-N2362-succession-wake-once-2026-10-16.md"
+DOC="$WORK/docs/ACME-5969-N2362-succession-wake-once-2026-10-16.md"
 printf '# worker\n- PR: feat/himmel-5969-succession-wake-once-b\n' > "$DOC"
 MAN="$WORK/fleet.json"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N2362"}]}\n' "$DOC" > "$MAN"
@@ -106,9 +104,8 @@ has "gh failure prints STALL-UNKNOWN" '^STALL-UNKNOWN gh failed' "$out"
 run --notify > /dev/null
 run --notify > /dev/null
 check "--notify twice sends once (2887 only; 9003 has no worker)" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
-has "notify targets the worker session and names the action" '^HIMMEL-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
+has "notify targets the worker session and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
 
-# Removing the fallback lock must let both overlapping runs reach the sender.
 mkdir -p "$WORK/noflock"
 for cmd in bash cat cut date dirname grep jq mkdir rm rmdir sed sleep stat; do
     ln -s "$(command -v "$cmd")" "$WORK/noflock/$cmd"

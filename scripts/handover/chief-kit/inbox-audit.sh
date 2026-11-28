@@ -44,10 +44,6 @@ sent_dir="$2"
 [ -f "$inbox" ] || { printf 'inbox-audit: no such inbox file: %s\n' "$inbox" >&2; exit 2; }
 [ -d "$sent_dir" ] || { printf 'inbox-audit: no such sent-log dir: %s\n' "$sent_dir" >&2; exit 2; }
 
-# One combined pool of recorded sha256 values, from every inbox-sent.log
-# this sent_dir holds — directly at its root, or one level down under a
-# per-sender subdirectory. A dir with no ledgers yet yields an empty pool,
-# so every token bullet in the inbox correctly comes up unmatched.
 to="${inbox##*/}"
 to="${to%.md}"
 ledger_shas="$(cat "$sent_dir"/inbox-sent.log "$sent_dir"/*/inbox-sent.log 2>/dev/null \

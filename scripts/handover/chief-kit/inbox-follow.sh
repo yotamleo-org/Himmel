@@ -38,7 +38,7 @@
 # replaying the same lines on every poll. So does a failed read of the inbox.
 #
 set -u
-LC_ALL=C   # ${#line} must count bytes: the cursor is a byte offset
+LC_ALL=C
 export LC_ALL
 
 once=0; peek=0; wake=0
@@ -63,7 +63,6 @@ fi
 load_cursor() {
     cur=""
     [ -f "$cursor_file" ] && read -r cur < "$cursor_file"
-    # 16+ digits overflow shell integer tests (a 15-digit offset is ~1 PB)
     case "$cur" in ''|*[!0-9]*|0?*|????????????????*) cur=0 ;; esac
 }
 
@@ -82,10 +81,6 @@ drain() {
         save_cursor 0 || return 1
     fi
     [ "$size" -gt "$cur" ] || return 0
-    # `read` returns non-zero on a final line with no newline, so a partial line
-    # never reaches the body and the cursor stays before it. pipefail: a pipeline
-    # reports its last command, so a failed `tail` would otherwise look like an
-    # empty drain (--once exiting 0 having delivered nothing).
     set -o pipefail
     tail -c +$((cur + 1)) "$inbox" | while IFS= read -r line; do
         if [ "$wake" = 1 ]; then
@@ -102,7 +97,6 @@ if [ "$peek" = 1 ]; then
     load_cursor
     size=$(( $(wc -c < "$inbox") ))
     [ "$cur" -gt "$size" ] && cur=0
-    # pipefail: a failed tail must not read as "nothing unread".
     set -o pipefail
     n="$(tail -c +$((cur + 1)) "$inbox" | tr -cd '\n' | wc -c)" \
         || { echo "inbox-follow: cannot read $inbox" >&2; exit 3; }

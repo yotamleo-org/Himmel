@@ -74,7 +74,7 @@ contains "(e) and names the chat id" "no operator chat id" "$out"
 check "(e) nothing was queued or sent" "$before:1" "$(sent):$(queued_lines)"
 
 mkdir -p "$WORK/specs/designs"
-UNSEALED="$WORK/specs/designs/HIMMEL-9-unsealed.html"
+UNSEALED="$WORK/specs/designs/ACME-9-unsealed.html"
 printf '<!doctype html><html><head><title>spec</title></head><body>\n<p>spec</p>\n</body></html>\n' > "$UNSEALED"
 before_sent="$(sent)"; before_queued="$(queued_lines)"
 bash "$SUT" O-v1-0007 K-1 "$SPEC" "$SHA" "$UNSEALED" >/dev/null 2>&1; rc=$?

@@ -25,18 +25,16 @@ class ProofRecord(unittest.TestCase):
         self.b = Path(self.tmp.name)
         self.mirror = self.b / 'mirror'
         self.mirror.mkdir()
-        self.doc = self.b / 'HIMMEL-9848-N42-proof.md'
+        self.doc = self.b / 'ACME-9848-N42-proof.md'
         self.evidence = self.b / 'evidence.md'
         self.requirements = 'DoD\n- keep  two spaces\n```sh\n  echo yes\n```\nProof\nRun the positive control.\n'
-        for key in ('HIMMEL-9848', 'HIMMEL-10220'):
+        for key in ('ACME-9848', 'ACME-10220'):
             (self.mirror / (key + '.md')).write_text('## Description\n' + self.requirements + '\n## Comments\nnoise\n')
         self.write()
 
-    def write(self, evidence=None, keys='HIMMEL-9848', tail='', stamp=None, results_extra=''):
-        # `stamp` is the producer's frozen original requirement line: it lives in the generated brief above `## Results`,
-        # where gen-briefs writes it. Anything under Results or in the artifact is worker-written.
+    def write(self, evidence=None, keys='ACME-9848', tail='', stamp=None, results_extra=''):
         self.evidence.write_text(evidence or '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| control | MET | main=' + 'a'*40 + ' | PASS yes |\nVERDICT CLOSE\n')
-        frozen = '' if stamp is None else 'requirements-sha256 HIMMEL-9848=' + stamp + '\n'
+        frozen = '' if stamp is None else 'requirements-sha256 ACME-9848=' + stamp + '\n'
         self.doc.write_text('# proof worker\n> **Live test:** none — proof leg\n' + frozen + '## Results\n- 10:00 WRAPPED — proof ' + keys + ' verdict=CLOSE evidence=' + str(self.evidence) + tail + '\n' + results_extra)
 
     def run_record(self, *args, ok=True, env=None):
@@ -73,7 +71,7 @@ class ProofRecord(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             list(pool.map(lambda _: self.run_record(), range(8)))
         self.assertEqual(len(self.rows()), 1)
-        subprocess.run(['bash', str(HERE / 'owe.sh'), 'close', '--bucket', str(self.b), '--id', 'o1', '--key', 'HIMMEL-9848'], check=True)
+        subprocess.run(['bash', str(HERE / 'owe.sh'), 'close', '--bucket', str(self.b), '--id', 'o1', '--key', 'ACME-9848'], check=True)
         self.run_record(env={'OWE_NOW_EPOCH': '1900000000'})
         self.assertEqual(len(self.rows()), 2)
 
@@ -100,7 +98,7 @@ class ProofRecord(unittest.TestCase):
 
     def test_requirements_comment_and_whitespace_identity(self):
         self.run_record()
-        p = self.mirror / 'HIMMEL-9848.md'
+        p = self.mirror / 'ACME-9848.md'
         p.write_text(p.read_text() + 'new comment\n')
         self.run_record()
         self.assertEqual(len(self.rows()), 1)
@@ -112,7 +110,7 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual(len(self.rows()), 3)
 
     def test_keep_errors_and_malformed_preserve_peers(self):
-        self.write('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| good | MET | station=' + 'b'*40 + ' | PASS |\n| bad | NOT MET | main=abc1234 | skipped error OWED |\n| malformed |\nVERDICT KEEP next slice\n', keys='HIMMEL-9848 HIMMEL-10220')
+        self.write('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| good | MET | station=' + 'b'*40 + ' | PASS |\n| bad | NOT MET | main=abc1234 | skipped error OWED |\n| malformed |\nVERDICT KEEP next slice\n', keys='ACME-9848 ACME-10220')
         self.run_record()
         self.assertEqual(len(self.rows()), 2)
         for row in self.rows():
@@ -139,7 +137,7 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
 
     def test_missing_requirements_and_writer_failure(self):
-        (self.mirror / 'HIMMEL-9848.md').unlink()
+        (self.mirror / 'ACME-9848.md').unlink()
         r = self.run_record(env={'PROOF_OWE_BIN': '/bin/false'}, ok=False)
         self.assertNotEqual(r.returncode, 0)
         self.run_record()
@@ -158,7 +156,7 @@ class ProofRecord(unittest.TestCase):
 
     def test_requirement_line_endings_and_mismatch(self):
         self.run_record()
-        p = self.mirror / 'HIMMEL-9848.md'
+        p = self.mirror / 'ACME-9848.md'
         p.write_bytes(p.read_bytes().replace(b'\n', b'\r\n'))
         self.run_record()
         self.assertEqual(len(self.rows()), 1)
@@ -187,10 +185,9 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
 
     def test_peer_artifacts_one_malformed(self):
-        other = self.b / 'HIMMEL-10220.md'
+        other = self.b / 'ACME-10220.md'
         other.write_text('broken row, no verdict\n')
-        self.doc.write_text(self.doc.read_text().replace('verdict=CLOSE', 'HIMMEL-10220 verdict=CLOSE') + '- evidence=' + str(other) + '\n')
-        # Both paths belong to the wrapped result, not an unrelated later note.
+        self.doc.write_text(self.doc.read_text().replace('verdict=CLOSE', 'ACME-10220 verdict=CLOSE') + '- evidence=' + str(other) + '\n')
         self.doc.write_text(self.doc.read_text().replace('\n- evidence=', ' evidence='))
         self.run_record()
         rows = self.rows()
@@ -198,18 +195,18 @@ class ProofRecord(unittest.TestCase):
         self.assertTrue(any(r['evidence_path'] == str(other) and 'proof-rows-unreadable' in r['issues'] for r in rows))
 
     def test_generated_proof_header_keeps_all_keys_without_tail_metadata(self):
-        self.doc.write_text('# proof\n> **Proof leg:** HIMMEL-9848, HIMMEL-10220\n## Results\n- 10:00 WRAPPED done\n')
+        self.doc.write_text('# proof\n> **Proof leg:** ACME-9848, ACME-10220\n## Results\n- 10:00 WRAPPED done\n')
         self.run_record()
-        self.assertEqual({r['key'] for r in self.rows()}, {'HIMMEL-9848', 'HIMMEL-10220'})
+        self.assertEqual({r['key'] for r in self.rows()}, {'ACME-9848', 'ACME-10220'})
         self.assertTrue(all('evidence-unreadable' in r['issues'] for r in self.rows()))
 
     def test_notes_do_not_replace_real_result(self):
-        self.doc.write_text(self.doc.read_text() + '## Notes\n- WRAPPED — proof HIMMEL-10220 verdict=KEEP evidence=unrelated.md\n')
+        self.doc.write_text(self.doc.read_text() + '## Notes\n- WRAPPED — proof ACME-10220 verdict=KEEP evidence=unrelated.md\n')
         self.run_record()
-        self.assertEqual([r['key'] for r in self.rows()], ['HIMMEL-9848'])
+        self.assertEqual([r['key'] for r in self.rows()], ['ACME-9848'])
 
     def test_requirement_fences_keep_heading_like_code(self):
-        p = self.mirror / 'HIMMEL-9848.md'
+        p = self.mirror / 'ACME-9848.md'
         p.write_text('## Description\nDoD\n```md\n## Comments\n  exact code\n```\nProof\nCheck it.\n## Comments\nchurn\n')
         self.run_record()
         first = self.rows()[0]
@@ -233,7 +230,7 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
 
     def test_every_declared_artifact_of_a_single_ticket_is_kept_whatever_its_name(self):
-        named, other = self.b / 'HIMMEL-9848-proof.md', self.b / 'station-control.md'
+        named, other = self.b / 'ACME-9848-proof.md', self.b / 'station-control.md'
         other.write_text('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | NOT MET | main=' + 'a'*40 + ' | timed out |\nVERDICT KEEP\n')
         self.evidence = named
         for order in ('named first', 'named last'):
@@ -250,36 +247,34 @@ class ProofRecord(unittest.TestCase):
                 self.assertIn('recommendation-conflict', row['issues'])
                 self.assertTrue(any(str(other) in s and 'NOT MET' in s for s in row['proof_rows']))
                 self.assertTrue(any(str(named) in s and 'PASS yes' in s for s in row['proof_rows']))
-                # the declaration of one ticket is the attribution of every artifact it names
                 self.assertNotIn('artifact-attribution-unvalidated', row['issues'])
 
     def test_every_audit_path_a_single_ticket_brief_writes_is_kept_whatever_its_name(self):
         audits = self.b / 'specs' / 'audits'
         audits.mkdir(parents=True)
-        named, other = audits / 'HIMMEL-9848-proof.md', audits / 'station-control.md'
+        named, other = audits / 'ACME-9848-proof.md', audits / 'station-control.md'
         named.write_text(self.evidence.read_text())
         other.write_text('| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | NOT MET | main=' + 'a'*40 + ' | timed out |\nVERDICT KEEP\n')
-        self.doc.write_text('# proof\n> **Proof leg:** HIMMEL-9848\n> **Writes:** `' + str(named) + '`, `' + str(other) + '`\n## Results\n- 10:00 WRAPPED done\n')
+        self.doc.write_text('# proof\n> **Proof leg:** ACME-9848\n> **Writes:** `' + str(named) + '`, `' + str(other) + '`\n## Results\n- 10:00 WRAPPED done\n')
         self.run_record()
         row = self.rows()[0]
         self.assertEqual(sorted(r['path'] for r in row.get('evidence_records', [])), sorted([str(named), str(other)]))
         self.assertEqual(row['recommendation'], 'unknown')
 
     def test_an_unnamed_artifact_beside_a_ticket_named_one_is_an_issue_when_several_tickets_are_declared(self):
-        named, other = self.b / 'HIMMEL-9848-proof.md', self.b / 'summary.md'
+        named, other = self.b / 'ACME-9848-proof.md', self.b / 'summary.md'
         named.write_text(self.evidence.read_text())
         other.write_text(self.evidence.read_text())
         self.evidence = named
-        self.write(keys='HIMMEL-9848 HIMMEL-10220', tail=' evidence=' + str(other))
+        self.write(keys='ACME-9848 ACME-10220', tail=' evidence=' + str(other))
         self.run_record()
-        row = next(r for r in self.rows() if r['key'] == 'HIMMEL-9848')
+        row = next(r for r in self.rows() if r['key'] == 'ACME-9848')
         self.assertEqual(sorted(r['path'] for r in row.get('evidence_records', [])), sorted([str(named), str(other)]))
         self.assertIn('artifact-attribution-unvalidated', row['issues'])
-        # a ticket-named artifact of each ticket needs no such attribution
         (self.b / 'owed.jsonl').unlink()
-        second = self.b / 'HIMMEL-10220-proof.md'
+        second = self.b / 'ACME-10220-proof.md'
         second.write_text(self.evidence.read_text())
-        self.write(keys='HIMMEL-9848 HIMMEL-10220', tail=' evidence=' + str(second))
+        self.write(keys='ACME-9848 ACME-10220', tail=' evidence=' + str(second))
         self.run_record()
         for row in self.rows():
             self.assertNotIn('artifact-attribution-unvalidated', row['issues'])
@@ -297,15 +292,15 @@ class ProofRecord(unittest.TestCase):
         self.assertEqual({x['basis'] for x in row['executed_shas']}, {'main', 'station'})
 
     def current_digest(self):
-        return self.module().requirements(self.mirror / 'HIMMEL-9848.md')
+        return self.module().requirements(self.mirror / 'ACME-9848.md')
 
     def test_original_stamp_is_read_from_the_producer_brief_not_from_the_worker(self):
         current = self.current_digest()
-        claim = 'requirements-sha256 HIMMEL-9848=' + current + '\n'
+        claim = 'requirements-sha256 ACME-9848=' + current + '\n'
         cases = {
             'no frozen original, the worker adds the current hash to its artifact': dict(evidence=claim + 'VERDICT CLOSE\n'),
             'no frozen original, the worker adds the current hash under Results': dict(results_extra=claim),
-            'the brief could not freeze one (unknown), the worker adds the current hash': dict(evidence=claim + 'VERDICT CLOSE\n', results_extra='requirements-binding HIMMEL-9848=unknown; reconcile before CLOSE\n'),
+            'the brief could not freeze one (unknown), the worker adds the current hash': dict(evidence=claim + 'VERDICT CLOSE\n', results_extra='requirements-binding ACME-9848=unknown; reconcile before CLOSE\n'),
         }
         for name, kwargs in cases.items():
             with self.subTest(name):
@@ -323,8 +318,8 @@ class ProofRecord(unittest.TestCase):
         for name, stamp, evidence, binding, issue in [
             ('matching frozen original', current, None, 'matched', None),
             ('frozen original, requirements since changed', 'f' * 64, None, 'mismatch', 'requirements-changed'),
-            ('frozen original and an agreeing worker line', current, 'requirements-sha256 HIMMEL-9848=' + current + '\nVERDICT CLOSE\n', 'matched', None),
-            ('frozen original and a worker line that disagrees', current, 'requirements-sha256 HIMMEL-9848=' + 'e' * 64 + '\nVERDICT CLOSE\n', 'unknown', 'requirements-stamp-conflict'),
+            ('frozen original and an agreeing worker line', current, 'requirements-sha256 ACME-9848=' + current + '\nVERDICT CLOSE\n', 'matched', None),
+            ('frozen original and a worker line that disagrees', current, 'requirements-sha256 ACME-9848=' + 'e' * 64 + '\nVERDICT CLOSE\n', 'unknown', 'requirements-stamp-conflict'),
         ]:
             with self.subTest(name):
                 (self.b / 'owed.jsonl').unlink(missing_ok=True)
@@ -480,19 +475,19 @@ class ProofRecord(unittest.TestCase):
         self.doc.write_text('# ordinary worker\n## Results\n- 10:00 WRAPPED implementation done\n')
         result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc),
                                  '--mirror', str(self.mirror), '--message-stdin'],
-                                input='Discussed WRAPPED proof HIMMEL-9848 as an example.', capture_output=True, text=True, timeout=HANG_GUARD_SECS)
+                                input='Discussed WRAPPED proof ACME-9848 as an example.', capture_output=True, text=True, timeout=HANG_GUARD_SECS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.b / 'owed.jsonl').exists())
         result = subprocess.run(['python3', str(HERE / 'proof-validate.py'), '--bucket', str(self.b), '--doc', str(self.doc),
                                  '--mirror', str(self.mirror), '--message-stdin'],
-                                input='N42 HIMMEL-9848 WRAPPED — proof HIMMEL-9848 verdict=KEEP evidence=' + str(self.evidence), capture_output=True, text=True, timeout=HANG_GUARD_SECS)
+                                input='N42 ACME-9848 WRAPPED — proof ACME-9848 verdict=KEEP evidence=' + str(self.evidence), capture_output=True, text=True, timeout=HANG_GUARD_SECS)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.rows()[0]['recommendation'], 'CLOSE')
 
     def test_shared_status_shapes_and_legacy_proof_tail_remain_positive(self):
         for heading, marker in [('## Results\n', '- WRAPPED'), ('## Results\n', '- 10:00 **WRAPPED**'), ('', '- 10:00 WRAPPED')]:
             (self.b / 'owed.jsonl').unlink(missing_ok=True)
-            self.doc.write_text('# worker\n' + heading + marker + ' — proof HIMMEL-9848 verdict=CLOSE evidence=' + str(self.evidence) + '\n')
+            self.doc.write_text('# worker\n' + heading + marker + ' — proof ACME-9848 verdict=CLOSE evidence=' + str(self.evidence) + '\n')
             self.run_record()
             self.assertEqual(self.rows()[0]['evidence_hash'], hashlib.sha256(self.evidence.read_bytes()).hexdigest())
 

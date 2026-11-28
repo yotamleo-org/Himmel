@@ -72,7 +72,7 @@ case "$bound_min" in ''|*[!0-9]*|???????*) bound_min=45 ;; *) bound_min=$((10#$b
 merge_tmo="${CHIEF_SILENT_GO_TIMEOUT:-900}"
 case "$merge_tmo" in ''|*[!0-9]*) merge_tmo=900 ;; esac
 
-alert() { # <line>: one operator page, one chief-doc bullet, one stdout line
+alert() {
     if [ -n "${CHIEF_WAIT_PAGE_CMD:-}" ]; then
         timeout -k 2 45 "$CHIEF_WAIT_PAGE_CMD" "$1" </dev/null >/dev/null 2>&1  # gnu-ok: Linux-only kit
     else
@@ -83,12 +83,12 @@ alert() { # <line>: one operator page, one chief-doc bullet, one stdout line
     bash "$HERE/append-results.sh" "$doc" "$1" >/dev/null 2>&1 || true  # swallow-ok: the page and stdout line still carry it
     printf '%s\n' "$1"
 }
-once() { # <key>: succeeds the first time a key is seen, and records it
+once() {
     grep -qxF -- "$1" "$state" 2>/dev/null && return 1  # swallow-ok: no state file yet reads as unseen
     printf '%s\n' "$1" >> "$state"
 }
 mtime() { stat -c %Y "$1" 2>/dev/null || echo 0; }  # gnu-ok: Linux-only kit  # swallow-ok: both files were just tested to exist; 0 only lengthens silence of a vanished file, and merge-on-green re-verifies the GO
-alive() { # <doc>: a process carries the doc's stem in its argv; an unreadable table counts as alive
+alive() {
     local stem="${1##*/}" table
     stem="${stem%.md}"; stem="${stem%-RESUME}"
     if [ -n "${CHIEF_SILENT_GO_PS:-}" ]; then
@@ -111,7 +111,6 @@ while IFS=$'\t' read -r label wdoc; do
     # shellcheck disable=SC2016  # the backtick is a literal Markdown quote around the path
     printf '%s\n' "$last" | grep -qE 'RESUME written:[[:space:]]*`?[^[:space:]`"<>():,;]+-RESUME\.md' && handoff=1
     if [ "$handoff" -eq 1 ]; then
-        # The waiver holds only when no stop marker is newer than the newest READY.
         ready_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY[[:space:]]' "$wdoc" | tail -n 1 | cut -d: -f1)"
         stop_ln="$(grep -nE '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?(FINDING|HALTED|BLOCKED|PARKED-[A-Z]+|WRAPPED|MERGED)([^A-Za-z0-9_]|$)' "$wdoc" | tail -n 1 | cut -d: -f1)"
         if [ -n "$ready_ln" ] && [ "${stop_ln:-0}" -lt "$ready_ln" ]; then
@@ -153,7 +152,6 @@ while IFS=$'\t' read -r label wdoc; do
     jt=""
     comp="$(sed '/^## Results/q' "$wdoc" | grep -ioE 'completes[- ]ticket:?[*[:space:]]*:?[[:space:]]*(yes|no)' | grep -ioE '(yes|no)$')"
     printf '%s\n' "$comp" | grep -qix yes && ! printf '%s\n' "$comp" | grep -qix no && jt="--jira-transition"
-    # The bare relative form, bounded here rather than by a timeout prefix.
     # shellcheck disable=SC2086  # $jt is empty or one flag
     bash scripts/handover/merge-on-green.sh "$pr" $jt --worker-doc "$wdoc" --go "$gofile" </dev/null >/dev/null 2>&1 &
     mpid=$!

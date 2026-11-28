@@ -97,8 +97,6 @@ def wake_for(row, fields, inbox, doc, release_root, gap, now):
     signature = value if marker != 'rmqueue' else 'aged'
     if marker == 'mon':
         signature = 'down'
-    # Include the persisted repair remedy: a corrected unblocking command
-    # is actionable even while repair remains off.
     if marker == 'repair':
         signature = detail
     if file.exists() and file.read_text().strip() == signature and (not reminder or now - file.stat().st_mtime < reminder * 60):

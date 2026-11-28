@@ -81,7 +81,7 @@ eq "rescan: no new snapshot" "$(find "$B/judge-desk/requests" -type f 2>/dev/nul
 eq "rescan: the snapshot is untouched" "$(cksum < "$SNAP" 2>/dev/null)" "$sum1"
 
 E="$WORK/edge"; mkdir -p "$E"
-manifest "$E/chief.fleet.json" "$D/edge.md:native" "$D/HIMMEL-11268-N1-judge-desk-shadow.md:native" "$D/missing.md:native"
+manifest "$E/chief.fleet.json" "$D/edge.md:native" "$D/ACME-11268-N1-judge-desk-shadow.md:native" "$D/missing.md:native"
 EQ="$E/judge-desk/judge-requests.jsonl"
 out="$(JUDGE_QUEUE_NOW=1795824180 bash "$SUT" scan --bucket "$E" --since "$SINCE" 2>&1)"; rc=$?
 eq "edge: rc 0" "$rc" 0

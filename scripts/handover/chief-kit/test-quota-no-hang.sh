@@ -177,15 +177,13 @@ ENVROOT="$tmp/envroot"; mkdir -p "$ENVROOT"
 printf 'himmel_github_token_vm2=readtok123\n' > "$ENVROOT/.env"
 
 RES="$tmp/res"; mkdir -p "$RES"
-emit() { printf '%s\n' "$*" >> "$RES/$CUR.txt"; }   # emit <status> <caller> <mode> <assertion> [detail]
+emit() { printf '%s\n' "$*" >> "$RES/$CUR.txt"; }
 
 known_task() {
     awk -v c="$1" -v m="$2" -v a="$3" '$2 == c && $3 == m && $4 == a { print $1; exit }' <<'KNOWN'
 KNOWN
 }
 
-# 'head branch' from the spec list is not a phrase here: cr-disposition's HONEST rate-limit wording
-# contains it ("rate limit hit reading PR #N's head branch"). The false form is "cannot read PR".
 FALSE_PHRASES=("no valid disposition" "0 free" "POOL-EMPTY" "cannot read PR" "cannot resolve the PR" "cannot resolve owner/repo" "[FAIL]" "open PRs unknown" "READY-GO FAIL" "TRUST: refused" "must be OPEN" "ready-check=FAIL" "ci=PENDING" "disposition=open:?")
 false_phrase_in() {
     local p
@@ -195,7 +193,6 @@ false_phrase_in() {
     return 1
 }
 names_limit() {
-    # tick.sh prints a stall= field of its own on every line, so for it only a quota= field names the limit
     if [ "${3:-}" = tick.sh ]; then
         if [ "$1" = rate ]; then grep -qE ' quota=[^ ]+' <<< "$2"; else grep -qE ' quota=[^ ]*:stall' <<< "$2"; fi
     elif [ "$1" = rate ]; then
@@ -229,13 +226,13 @@ judge_row() {
         emit "FAIL $caller $mode bound ${ROW_SECS}s>${bound}s"
     fi
     case "$class" in
-        none)  # the mode refuses nothing this caller reads: it proceeds, rc 0, and claims no limit
+        none)
             emit "PASS $caller $mode names-limit n/a"
             if [ "$ROW_RC" = 0 ]; then emit "PASS $caller $mode exit rc=0"; else emit "FAIL $caller $mode exit rc=$ROW_RC want 0 (nothing it reads is refused)"; fi ;;
-        maybe)  # whether this caller reads the refused account is not fixed by the spec: bound and phrases only
+        maybe)
             emit "PASS $caller $mode names-limit n/a"
             emit "PASS $caller $mode exit rc=$ROW_RC n/a" ;;
-        boundonly)  # the healthy stub cannot answer this caller's whole flow: the bound is the only claim
+        boundonly)
             emit "PASS $caller $mode names-limit n/a"
             emit "PASS $caller $mode exit rc=$ROW_RC n/a"
             emit "PASS $caller $mode no-false-phrase n/a"
@@ -295,8 +292,6 @@ run_mode() {
     local envs=()
     local l
     while IFS= read -r l; do envs+=("$l"); done < <(base_env "$cdir" "$mode" "$scaled"; [ -z "${EXTRA_ENV:-}" ] || printf '%s\n' "$EXTRA_ENV")
-    # The loader skips a key that is already set, so an ambient himmel_github_token_vm2 would beat the
-    # fixture token and put a REAL credential in reach of a row. Unset every ambient token first.
     exec_row "$bound" env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY -u CHIEF_SESSION_NAME \
         -u himmel_github_token_vm2 -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN "${envs[@]}" "$@"
     if [ -n "${AFFECT_FN:-}" ]; then
@@ -420,7 +415,7 @@ affect_nd() { case "$1" in main-only) echo no ;; *) echo yes ;; esac; }
 nd_fixture() {
     local M
     M="$cdir/jira-mirror/HIMMEL"; mkdir -p "$M" "$cdir/notcore"
-    printf -- '---\nkey: "HIMMEL-1"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "High"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-1: a free ticket\n\n## Description\n\nEdit scripts/lib/alpha.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' > "$M/HIMMEL-1.md"
+    printf -- '---\nkey: "ACME-1"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "High"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# ACME-1: a free ticket\n\n## Description\n\nEdit scripts/lib/alpha.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' > "$M/ACME-1.md"
     printf 'v1.0.1\tfalse\t\n' > "$cdir/jira-mirror/HIMMEL.versions.tsv"
     cat > "$cdir/notcore/index.js" <<'NCEOF'
 const a = process.argv.slice(2);
@@ -507,11 +502,8 @@ drive_chief_wait() {
     setup_caller_dir cw
     gate_fixture || { emit "FAIL chief-wait.sh setup gate_fixture"; return 0; }
     nd_fixture || { emit "FAIL chief-wait.sh setup nd fixture"; return 0; }
-    # An empty mirror: a pool with a row raises its own pool-unresolved wake (a different event) and would
-    # end the run before the gate paths this suite measures. A healthy empty pool says POOL-EMPTY
-    # legitimately, so that phrase is only false while a gate is refused (affect_cw read-only = healthy).
-    rm -f "$cdir/jira-mirror/HIMMEL/HIMMEL-1.md"
-    local inbox="$cdir/h/consoles/c.md" doc="$cdir/h/HIMMEL-9-N1.md" legs="$cdir/legs.json"
+    rm -f "$cdir/jira-mirror/HIMMEL/ACME-1.md"
+    local inbox="$cdir/h/consoles/c.md" doc="$cdir/h/ACME-9-N1.md" legs="$cdir/legs.json"
     mkdir -p "$cdir/h/consoles" "$cdir/denial-acks"
     printf '# worker\n\n## Results\n- 11:00 READY 77 %s GREEN\n' "$SHA" > "$doc"
     printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$doc" > "$legs"

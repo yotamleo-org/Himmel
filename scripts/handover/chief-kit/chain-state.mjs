@@ -87,7 +87,6 @@ for (const c of registry.chains) {
 const provenance = { path: registryPath, sha256: createHash('sha256').update(registryBytes).digest('hex') };
 let sourceTime = null;
 
-// ---------------------------------------------------------------- reads
 function readMirror(dir) {
     const out = new Map();
     let names = [];
@@ -124,7 +123,7 @@ function readMirror(dir) {
 function readJsonl(file, strict = false) {
     let txt = '';
     try { txt = readFileSync(file, 'utf8'); } catch (e) {
-        if (strict && e.code !== 'ENOENT') fail(`${file}: ${e.message}`); // a log that is there but cannot be read is not an empty log: no holds would read as none
+        if (strict && e.code !== 'ENOENT') fail(`${file}: ${e.message}`);
         return [];
     }
     return readJsonlText(txt);
@@ -137,36 +136,30 @@ function readJsonlText(txt) {
         try {
             const r = JSON.parse(line);
             if (r && typeof r.ts === 'string' && ms(r.ts) !== null) rows.push(r);
-        } catch { /* a torn line is skipped */ }
+        } catch { }
     }
     return rows.sort((a, b) => ms(a.ts) - ms(b.ts));
 }
 
 const issues = readMirror(mirrorDir);
-// The merge rows without a pre-merge row whose PR did not merge: scripts/lib/merge-rows-effective.py.
 function readEffectiveEvents(file) {
     let txt;
-    try { txt = execFileSync('python3', ['-I', fileURLToPath(new URL('../../lib/merge-rows-effective.py', import.meta.url)), file], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return readJsonl(file).filter(r => !(r.event === 'merge' && r.stage === 'pre-merge')); } // no filter run: no unproven row counts
+    try { txt = execFileSync('python3', ['-I', fileURLToPath(new URL('../../lib/merge-rows-effective.py', import.meta.url)), file], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return readJsonl(file).filter(r => !(r.event === 'merge' && r.stage === 'pre-merge')); }
     return readJsonlText(txt);
 }
 const events = readEffectiveEvents(join(stateDir, 'status-events.jsonl'));
 const chainLog = readJsonl(join(stateDir, 'chain-log.jsonl'), true);
 
-// ---------------------------------------------------------------- merges and completion
 const mergesOf = new Map();
 for (const r of events) {
-    // A funnel row an older worker-jira-status.sh wrote under event merge has no contract.
     if (r.event !== 'merge' || !r.key || r.contract === undefined) continue;
     if (!mergesOf.has(r.key)) mergesOf.set(r.key, []);
     mergesOf.get(r.key).push(r);
 }
 
-// completing(key): the merge that completes the ticket (L5), or null. A contract
-// merge that did not move Jira (ts_done_pending's rule) completes only once Jira goes Done.
 function completing(key) {
     const iss = issues.get(key);
     if (!iss?.known || !iss.done) return null;
-    // Preserve the completing PR for the audit, including a PR merged before manual closure.
     const rows = mergesOf.get(key) || [];
     const yes = rows.filter(r => r.contract === 'yes' && (r.result === 'moved' || r.result === 'noop'));
     if (yes.length) return yes[yes.length - 1];
@@ -174,10 +167,8 @@ function completing(key) {
     return before.length ? before[before.length - 1] : null;
 }
 
-// completeAt(key): when the ticket completed, or null while it is open.
 function completeAt(key, at = now) {
     const iss = issues.get(key);
-    // A reopen changes readiness today, not an order audit made before that reopen.
     if (iss?.known && !iss.done && iss.epoch !== null && at < iss.epoch) {
         const before = (mergesOf.get(key) || []).filter(r => ms(r.ts) <= at && r.contract === 'yes'
             && (r.result === 'moved' || r.result === 'noop'));
@@ -185,13 +176,11 @@ function completeAt(key, at = now) {
         return iss.resolved !== null && iss.resolved <= at ? iss.resolved : null;
     }
     const m = completing(key);
-    // Audit identity and current clearing time are separate: an older merge cannot clear a new Done epoch.
     if (iss?.known && iss.done) return Math.max(m ? ms(m.ts) : 0, iss.resolved ?? 0, iss.epoch ?? 0);
     return null;
 }
 const isDone = key => completeAt(key) !== null && completeAt(key) <= now;
 
-// ---------------------------------------------------------------- holds
 const releases = [];
 for (const r of events) if (r.event === 'hold-release' && r.result === 'moved') releases.push({ key: r.key, at: ms(r.ts) });
 for (const r of chainLog) if (r.change === 'release') releases.push({ key: r.key, at: ms(r.ts) });
@@ -202,8 +191,6 @@ for (const r of chainLog) {
     holds.push({ key: r.key, on: r.on || null, kind: r.kind || 'hold', source: 'chain-log', added: ms(r.ts),
         reason: r.reason || null, owner: r.who || null, until: r.until || null });
 }
-// a hold set with --kind or --on has its chain-log row; the event row stands in for one set
-// without them, or one whose chain-log row was not written (written within a minute of the event)
 const logged = (key, at) => chainLog.some(c => c.change === 'hold' && c.key === key && Math.abs(ms(c.ts) - at) <= 60000);
 for (const r of events) {
     if (r.event !== 'hold' || r.result !== 'moved' || logged(r.key, ms(r.ts))) continue;
@@ -214,7 +201,6 @@ for (const h of holds) {
     h.released = rel.length ? Math.min(...rel) : null;
 }
 
-// linksAt(key, at): what the ticket waits on as it stood at `at`, each with its Why fields.
 function linksAt(key, at) {
     const iss = issues.get(key);
     const raw = (iss ? iss.blockedBy : []).map(on => ({ on, kind: 'jira-link', source: 'jira', added: null,
@@ -237,7 +223,6 @@ function linksAt(key, at) {
     });
 }
 
-// ---------------------------------------------------------------- chains
 const inVersion = iss => !opt.version || iss.versions.includes(opt.version);
 const chains = new Map();
 for (const c of registry.chains) {
@@ -248,7 +233,6 @@ for (const c of registry.chains) {
 }
 const chainsOf = key => [...chains.values()].filter(c => c.members.has(key)).map(c => c.id).sort();
 
-// Cycles are diagnosed over all current hard links, not just one chain's members.
 const cycles = [];
 const unknown = [];
 const visited = new Set(), active = new Set(), stack = [];
@@ -278,7 +262,6 @@ if (opt.version) {
     warn(`unchained=${unchained.length}${unchained.length ? ' ' + unchained.join(' ') : ''}`);
 }
 
-// orders(h): a hold sets the chain's order once added, unless it was released before its target completed.
 function orders(h) {
     if (h.added > now) return false;
     if (h.released === null || h.released > now) return true;
@@ -286,8 +269,6 @@ function orders(h) {
     return c !== null && c <= h.released;
 }
 
-// steps (L1): a ticket's step is one past its latest in-chain predecessor. A pair linked both
-// ways (a reorder) keeps the later link; a cycle left after that is cut where the walk meets it.
 function layer(chain) {
     const edges = new Map();
     for (const k of chain.members) {
@@ -322,8 +303,6 @@ function layer(chain) {
 const steps = new Map([...chains.values()].map(c => [c.id, layer(c)]));
 const nSteps = id => Math.max(0, ...steps.get(id).values());
 
-// since(chain): the first chain-log row about the chain or one of its tickets; a ticket that
-// completed before every chain it sits in existed is not checked.
 function since(id) {
     const c = chains.get(id);
     const r = chainLog.find(x => x.chain === id || c.members.has(x.key) || c.members.has(x.on));
@@ -363,7 +342,6 @@ function stateIn(key, id, links, check) {
     return other ? `waits on ${other.on}` : `waits on ${open[0].kind}`;
 }
 
-// ---------------------------------------------------------------- output
 const tickets = {};
 for (const key of [...new Set([...chains.values()].flatMap(c => [...c.members]))].sort()) {
     const iss = issues.get(key);
@@ -399,14 +377,12 @@ for (const c of [...chains.values()].sort((a, b) => cmp(a.id, b.id))) {
     out.push({
         id: c.id, name: c.name, source: c.source, members, total: members.length,
         done: members.filter(k => tickets[k].done).length, steps: nSteps(c.id),
-        // All ready members are next, even when completed ancestors give them different historical steps.
         next: first === null ? null : { step: first, keys: launch },
         across,
         log: chainLog.filter(r => r.chain === c.id || c.members.has(r.key) || c.members.has(r.on)),
     });
 }
 
-// Oldest issue mtime: a partial refresh must not make the whole snapshot look fresh.
 const sourceAge = sourceTime === null ? null : Math.max(0, Math.floor((now - sourceTime) / 60000));
 process.stdout.write(`${JSON.stringify({ schema: SCHEMA, now: iso(now), version: opt.version,
     registry: provenance, source_age_min: sourceAge, cycles, unknown, chains: out, tickets }, null, 2)}\n`);

@@ -94,9 +94,6 @@ ready_pass_owner_review() {
 # shellcheck disable=SC2034  # read by the suites that source this fixture
 READY_PASS_OWNER_LINE='owner-review: not-required (rule-a: yotamleo has admin permission; check at head: none)'
 
-# ready_pass_ledger <repo> <sha>... - record an ok CR-ledger row per sha in
-# <repo>'s git-common-dir (what ready-check's check 4 reads), through the
-# ledger's single writer, ledger-append.sh (test-pr-check-run invariant 7).
 READY_PASS_APPEND="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../cr" && pwd)/ledger-append.sh"
 ready_pass_ledger() {
     local repo="$1" gd s
@@ -108,10 +105,6 @@ ready_pass_ledger() {
     done
 }
 
-# ready_pass_origin <repo> [<base>] - give <repo> a bare origin under its
-# git-common-dir whose main is <base> (default HEAD), as ready-check's check 19
-# fetches origin/main. A repo with no commit first gets an empty root commit as
-# HEAD, so commits the suite makes later share its history. No-op with an origin.
 ready_pass_origin() {
     local repo="$1" base="${2:-}" gd
     git -C "$repo" remote get-url origin >/dev/null 2>&1 && return 0
@@ -127,12 +120,8 @@ ready_pass_origin() {
     git -C "$repo" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
 }
 
-# ready_pass_repo <repo> [label] - print a real head commit for check 19, which
-# reads the impacted list of origin/main..<head>: an empty commit on origin's main
-# (0 impacted suites), built with commit-tree, so HEAD never moves past the base.
-# Gives <repo> an origin first (ready_pass_origin). A distinct label, a distinct head.
 ready_pass_repo() {
-    local repo="$1" label="${2:-head}" base key=HIMMEL  # the subject's key is data, so it is built here
+    local repo="$1" label="${2:-head}" base key=HIMMEL
     ready_pass_origin "$repo" || return 1
     base=$(git -C "$repo" rev-parse refs/remotes/origin/main) || return 1
     GIT_AUTHOR_DATE="@1 +0000" GIT_COMMITTER_DATE="@1 +0000" git -C "$repo" -c user.name=t -c user.email=t@example.com \

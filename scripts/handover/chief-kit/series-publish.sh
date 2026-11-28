@@ -25,7 +25,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LEDGER_PY="$HERE/series-ledger.py"
 # shellcheck source=../../lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "series-publish: cannot source scripts/lib/git-clean.sh" >&2; exit 1; }
-git_env_scrub   # an inherited GIT_DIR would make every worktree and range answer about the wrong repo
+git_env_scrub
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH="${GH_CMD:-$GH_READ_BIN}"
@@ -67,13 +67,12 @@ st="$(field state)"; wt="$(field worktree)"; ibr="$(field branch)"; cut="$(field
 # shellcheck disable=SC2015  # refuse exits, so C running after a failed A or B is the intent
 [ -n "$wt" ] && [ -d "$wt" ] && git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || refuse "item $KEY has no usable worktree ($wt)"
 wtcommon="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)" || fail "cannot read the git directory of $wt"
-wtroot="${wtcommon%/.git}/.claude/worktrees"   # where series-next.sh start makes every item worktree
+wtroot="${wtcommon%/.git}/.claude/worktrees"
 case "$(rp "$wt")" in "$(rp "$wtroot")"/*) ;; *) refuse "item $KEY worktree $wt is outside $wtroot" ;; esac
 [ -n "$cut" ] && [ -n "$wip" ] && [ -n "$ibr" ] || refuse "item $KEY has no recorded branch, cut_from or wip"
 sid="$(top sid)"
 pub="series-pub/$sid/$KEY"
 head="$(git -C "$wt" rev-parse HEAD)" || fail "cannot read HEAD of $wt"
-# the lines that finish a publish whose ledger write failed; never `series-next.sh commit`, which would overwrite wip
 record_lines() {
     local q_py q_led q_key q_set q_wt
     printf -v q_py '%q' "$LEDGER_PY"; printf -v q_led '%q' "$LEDGER"; printf -v q_key '%q' "$KEY"; printf -v q_wt '%q' "$wt"
@@ -85,14 +84,13 @@ record_lines() {
 }
 cur="$(git -C "$wt" symbolic-ref --quiet --short HEAD)" || cur=""   # swallow-ok: a detached HEAD reads as no branch and refuses below
 if [ "$cur" != "$ibr" ]; then
-    if [ "$cur" = "$pub" ]; then   # the recovery lines are only true when origin holds this exact head
+    if [ "$cur" = "$pub" ]; then
         remote="$(git -C "$wt" ls-remote origin "refs/heads/$pub")" || fail "git ls-remote origin failed; cannot tell whether $pub was pushed"
         if [ "${remote%%[[:space:]]*}" = "$head" ]; then record_lines "$head"; else echo "series-publish: $pub is not on origin at $head; push it, or check out $ibr" >&2; fi
     fi
     refuse "item $KEY worktree is on '${cur:-a detached HEAD}', not on the item branch $ibr; nothing moved"
 fi
-# after the branch guard: on the publish branch the advice is the recovery lines, never "commit first" (that would overwrite wip)
-status="$(git -C "$wt" status --porcelain)" || fail "git status failed in $wt"   # a git failure is never read as clean
+status="$(git -C "$wt" status --porcelain)" || fail "git status failed in $wt"
 [ -z "$status" ] || refuse "item $KEY worktree is dirty: commit it and run series-next.sh commit first ($wt)"
 if [ "$head" != "$wip" ]; then
     echo "SERIES-DRIFT $KEY wip"
@@ -109,15 +107,11 @@ ahead="$(git -C "$wt" rev-list --count "$cut..$wip")" || fail "cannot count $cut
 
 git -C "$wt" show-ref --verify --quiet "refs/heads/$pub" && refuse "local branch $pub already exists"
 
-# the default branch is what origin says now, never the cached refs/remotes/origin/HEAD (it goes stale when the default moves)
 symref="$(git -C "$wt" ls-remote --symref origin HEAD)" || fail "git ls-remote --symref origin HEAD failed; cannot tell origin's default branch"
 defb="$(printf '%s\n' "$symref" | awk -F'\t' '$2 == "HEAD" && $1 ~ /^ref: refs\/heads\// { sub(/^ref: refs\/heads\//, "", $1); print $1; exit }')"
 [ -n "$defb" ] || fail "origin names no default branch (git ls-remote --symref origin HEAD printed no ref); cannot publish"
 def="origin/$defb"
 
-# the item before this one (the nearest that is not abandoned) must have merged INTO the default branch this item is published
-# onto: publishing earlier, or after a merge into some other branch, would leave its commits off the branch. An abandoned
-# previous item never merges and never blocks. gh runs in the item worktree, so it asks about the repo the item belongs to.
 prev="$(python3 -I -c '
 import json, sys
 d = json.loads(sys.argv[1])
@@ -146,11 +140,10 @@ base="$(git -C "$wt" rev-parse --verify --quiet "$def^{commit}")" || fail "canno
 git -C "$wt" ls-remote --exit-code --heads origin "$pub" >/dev/null 2>&1; lsrc=$?   # swallow-ok: the rc is read below
 case "$lsrc" in
     0) refuse "$pub already exists on origin" ;;
-    2) ;;   # no such branch: the expected case
+    2) ;;
     *) fail "git ls-remote origin failed (rc $lsrc); cannot tell whether $pub exists" ;;
 esac
 
-# restore: the item branch checked out at wip, the half-made publish branch gone
 back() { git -C "$wt" checkout -q "$ibr" && git -C "$wt" branch -D "$pub" >/dev/null 2>&1; }
 
 git -C "$wt" checkout -q -b "$pub" "$base" || fail "cannot create $pub from $def in $wt"

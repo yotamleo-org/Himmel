@@ -22,7 +22,6 @@ lacks() { case "$2" in *"$3"*) fail "$1 (unexpected '$3' in '$2')" ;; *) pass "$
 
 mkdir -p "$W/bin"
 uid=$(id -u)
-# `ps` stub: the ONE argv the SUT may use, answered from $PS_FIXTURE.
 cat > "$W/bin/ps" <<STUB
 #!/usr/bin/env bash
 if [ "\$*" = "-u $uid -o pid=,ppid=,etime=,pcpu=,comm=,args=" ]; then
@@ -33,16 +32,10 @@ echo "unexpected ps argv: \$*" >&2; exit 3
 STUB
 # shellcheck disable=SC2016  # $* and $KILL_LOG must reach the stub literally
 printf '#!/usr/bin/env bash\necho "$*" >> "$KILL_LOG"\nexit "${KILL_RC:-0}"\n' > "$W/bin/killstub"
-# A failing awk, for the analysis-failure case.
 mkdir -p "$W/badbin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/badbin/awk"
 chmod +x "$W/bin/ps" "$W/bin/killstub" "$W/badbin/awk"
 
-# 501: the incident shape (5h, 89 %, under the systemd --user subreaper) and
-# 502 its own looping $(…) subshell (parent 501, so not itself reparented);
-# 503: reparented to init, its comm a path as macOS ps prints it; 504 young;
-# 505 idle; 506 still owned by a live harness (700); 507 a hook outside
-# /tmp/claude-*; 508 not a shell script. Ages are etime ([[dd-]hh:]mm:ss).
 cat > "$W/ps.txt" <<'FIX'
  1304     1 11-13:46:39  0.0 systemd  /usr/lib/systemd/systemd --user
   501  1304    05:00:00 89.5 bash     bash /tmp/claude-1000/j1677/base/scripts/hooks/block-chokepoint-env-prefix.sh

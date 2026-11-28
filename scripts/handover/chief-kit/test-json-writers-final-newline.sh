@@ -33,7 +33,6 @@ echo "created worktree $1"
 EOF
 chmod +x "$WORK/wt.sh"
 export GEN_BRIEFS_WORKTREE_CMD="$WORK/wt.sh" GEN_BRIEFS_NO_WT_CHECK=1
-# the core gate always asks the jira CLI (scripts/jira/dist is untracked, absent in CI): a fixture stand-in calls every key NOT-CORE
 mkdir -p "$WORK/stub-jira"
 cat > "$WORK/stub-jira/index.js" <<'STUBEOF'
 const a = process.argv.slice(2);
@@ -45,7 +44,7 @@ export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" LT_NONE="$HERE/../../jira/
 
 cat > "$WORK/workers.json" <<'EOF'
 [
- {"label":"N901","keys":["HIMMEL-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"none found (qmd jira-himmel plain thing)","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [HIMMEL-9001] fix the plain thing"}
+ {"label":"N901","keys":["ACME-9001"],"slug":"plain-fix","branch":"fix/himmel-9001-plain-fix","title":"a plain fix","desc":"fix the plain thing","why":"it is broken","prior":"none found (qmd jira-himmel plain thing)","writes":"none named","scope":"`scripts/x/`","scope_short":"scripts/x","commit":"fix(x): [ACME-9001] fix the plain thing"}
 ]
 EOF
 
@@ -53,7 +52,7 @@ out="$(python3 "$GEN" "$WORK/workers.json" --base 4ccb59dd6de2eba962c75f136096cd
     && pass "gen-briefs.py generates a fixture workers file" || fail "gen-briefs.py failed: $out"
 ends_nl "gen-briefs.py <workers>.out ends with a newline" "$WORK/workers.json.out"
 
-D="$WORK/HIMMEL-1-N61-a-2026-10-20-RESUME.md"
+D="$WORK/ACME-1-N61-a-2026-10-20-RESUME.md"
 M="$WORK/console.fleet.json"
 if command -v flock >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     listed() { jq -r --arg d "$D" '[.workers[] | select(.doc == $d)] | length' "$M" 2>/dev/null; }
