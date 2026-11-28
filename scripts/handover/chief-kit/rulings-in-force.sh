@@ -96,7 +96,7 @@
 # disposition row or a store row binds whose Jira mirror file <mirror>/<KEY>.md says `statusCategory: "Done"`
 # in its front matter (a key with no mirror file is not closed). --mirror defaults to
 # jira_mirror_dir (scripts/lib/jira-project.sh). No mirror directory leaves the file as it
-# was, with a warning, exit 0; exit 2 with no ledger.
+# was, with a warning, exit 0. A bucket with no ledger reads only the store.
 #
 # retire pass (render, check, find and report read it, the ledger is never rewritten): a ruling
 # whose ledger status is in-force is read as superseded-by <M> when a later ruling M in force
@@ -581,9 +581,7 @@ if verb == "dispose":
     sys.exit(0)
 
 if verb == "closed-keys":
-    rs = load()[0]
-    if rs is None:
-        die("no ledger at %s under %s" % (LEDGER, bucket), 2)
+    rs = load()[0] or {}
     if not os.path.isdir(mirror):
         sys.stderr.write("rulings-in-force: warning: no Jira mirror at %s; %s left as it was\n" % (mirror, CLOSED))
         sys.exit(0)
@@ -773,13 +771,11 @@ def topic_of(r):
 if rows is not None:
     retire(rows)
 if verb == "find":
-    if rows is None:
-        die("no ledger at %s under %s" % (LEDGER, bucket), 2)
     if dticket:
         if not re.fullmatch(KEY, dticket):
             die("--ticket must be a ticket key (KEY-<n>)", 2)
         closed, hits = closed_keys(), []
-        for n, r in rows.items():
+        for n, r in (rows or {}).items():
             if r.get("kind") == "disposition" and dticket in r["tickets"]:
                 hits.append((r["date"], "%d %s %s %s (verbatim %s)" % (n, r["date"], r["status"], r["line"], r["path"])))
         for d_ref, r in store()[0].items():
@@ -790,7 +786,7 @@ if verb == "find":
             for raw in open(op, encoding="utf-8", errors="replace"):
                 try:
                     o = json.loads(raw)
-                    if o.get("kind") == "decision" and str(o.get("decision", "")).startswith("tg-") and dticket in o.get("keys", []):
+                    if o.get("kind") == "decision" and str(o.get("decision", "")).startswith("tg-") and type(o.get("keys")) is list and dticket in o["keys"]:
                         hits.append((o["ts"][:10], "%s %s GO %s %s (%s %s)" % (o["decision"], o["ts"][:10], o["go"]["answer"], o["from_v"], os.path.relpath(op, bucket), o["id"])))
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
@@ -799,6 +795,8 @@ if verb == "find":
         if not hits:
             print("%s: no disposition recorded" % dticket)
         sys.exit(0 if hits else 1)
+    if rows is None:
+        die("no ledger at %s under %s" % (LEDGER, bucket), 2)
     hits = [n for n in sorted(rows, reverse=True) if str(n) == word or word.lower() in rows[n]["line"].lower()]
     for n in hits:
         r = rows[n]
