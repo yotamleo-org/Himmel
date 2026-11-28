@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPhaseStats } from "../phase-stats";
 import { startServer } from "../server";
+const KP = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -17,15 +18,15 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 type Ev = { ts: string; event: string; key: string; pr?: string };
 const ev = (event: string, key: string, ts: string, pr = ""): Ev => ({ ts, event, key, pr });
 const EVENTS: Ev[] = [
-  ev("live", "HIMMEL-1", "2026-10-26T10:00:00Z"), ev("pr-open", "HIMMEL-1", "2026-10-26T10:20:00Z", "11"),
-  ev("ci-start", "HIMMEL-1", "2026-10-26T10:21:00Z", "11"), ev("ci-start", "HIMMEL-1", "2026-10-26T10:50:00Z", "11"),
-  ev("merge", "HIMMEL-1", "2026-10-26T11:21:00Z", "11"), ev("wrapped", "HIMMEL-1", "2026-10-26T11:22:00Z"),
-  ev("live", "HIMMEL-2", "2026-10-27T08:00:00Z"), ev("pr-open", "HIMMEL-2", "2026-10-27T08:40:00Z", "12"),
-  ev("ci-start", "HIMMEL-2", "2026-10-27T08:41:00Z", "12"), ev("merge", "HIMMEL-2", "2026-10-27T10:41:00Z", "12"),
-  ev("wrapped", "HIMMEL-2", "2026-10-27T10:43:00Z"),
-  ev("live", "HIMMEL-3", "2026-10-28T00:00:00Z"), ev("pr-open", "HIMMEL-3", "2026-10-29T06:00:00Z", "13"),
-  ev("live", "HIMMEL-4", "2026-10-20T00:00:00Z"), ev("pr-open", "HIMMEL-4", "2026-10-20T00:10:00Z", "14"),
-  ev("live", "HIMMEL-5", "2026-11-01T01:00:00Z"),
+  ev("live", `${KP}-1`, "2026-10-26T10:00:00Z"), ev("pr-open", `${KP}-1`, "2026-10-26T10:20:00Z", "11"),
+  ev("ci-start", `${KP}-1`, "2026-10-26T10:21:00Z", "11"), ev("ci-start", `${KP}-1`, "2026-10-26T10:50:00Z", "11"),
+  ev("merge", `${KP}-1`, "2026-10-26T11:21:00Z", "11"), ev("wrapped", `${KP}-1`, "2026-10-26T11:22:00Z"),
+  ev("live", `${KP}-2`, "2026-10-27T08:00:00Z"), ev("pr-open", `${KP}-2`, "2026-10-27T08:40:00Z", "12"),
+  ev("ci-start", `${KP}-2`, "2026-10-27T08:41:00Z", "12"), ev("merge", `${KP}-2`, "2026-10-27T10:41:00Z", "12"),
+  ev("wrapped", `${KP}-2`, "2026-10-27T10:43:00Z"),
+  ev("live", `${KP}-3`, "2026-10-28T00:00:00Z"), ev("pr-open", `${KP}-3`, "2026-10-29T06:00:00Z", "13"),
+  ev("live", `${KP}-4`, "2026-10-20T00:00:00Z"), ev("pr-open", `${KP}-4`, "2026-10-20T00:10:00Z", "14"),
+  ev("live", `${KP}-5`, "2026-11-01T01:00:00Z"),
 ];
 
 function fixture(events: Ev[] = EVENTS, rounds: Record<string, [number, string]> = {}) {
@@ -47,8 +48,8 @@ function fixture(events: Ev[] = EVENTS, rounds: Record<string, [number, string]>
 const phase = (s: ReturnType<typeof readPhaseStats>, id: string) => s.phases.find((p) => p.id === id)!;
 
 test("phase-stats: a merge row written before the merge call, or retired by a not-merged row, is not the merge", () => {
-  const row = (ts: string, extra: Record<string, string> = {}): Ev => ({ ...ev("merge", "HIMMEL-7", ts, "7"), ...extra } as Ev);
-  const ci = ev("ci-start", "HIMMEL-7", "2026-10-27T08:00:00Z", "7");
+  const row = (ts: string, extra: Record<string, string> = {}): Ev => ({ ...ev("merge", `${KP}-7`, ts, "7"), ...extra } as Ev);
+  const ci = ev("ci-start", `${KP}-7`, "2026-10-27T08:00:00Z", "7");
   const pre = row("2026-10-27T08:10:00Z", { stage: "pre-merge", result: "pending" });
   const check = (events: Ev[]) => { const f = fixture(events); return phase(readPhaseStats(f.env, f.roundsDir, NOW), "check"); };
   expect(check([ci, pre, row("2026-10-27T09:00:00Z", { stage: "pre-jira", result: "pending" })]).median).toBe(60);
@@ -87,10 +88,10 @@ test("phase-stats: each phase carries its spread as buckets, and where the 8-in-
 
 test("phase-stats: a tight phase is not drawn as slow tail: the first bucket stays plain when the 8-in-10 line is inside it", () => {
   const wrap = (key: string, day: string, min: number) => [ev("merge", key, `${day}T10:00:00Z`, "1"), ev("wrapped", key, `${day}T10:0${min}:00Z`)];
-  const tight = readPhaseStats(fixture([...wrap("HIMMEL-1", "2026-10-26", 1), ...wrap("HIMMEL-2", "2026-10-27", 2), ...wrap("HIMMEL-3", "2026-10-28", 1), ...wrap("HIMMEL-4", "2026-10-29", 3)]).env, fixture().roundsDir, NOW);
+  const tight = readPhaseStats(fixture([...wrap(`${KP}-1`, "2026-10-26", 1), ...wrap(`${KP}-2`, "2026-10-27", 2), ...wrap(`${KP}-3`, "2026-10-28", 1), ...wrap(`${KP}-4`, "2026-10-29", 3)]).env, fixture().roundsDir, NOW);
   expect(phase(tight, "merge").hist.map((b) => b.n)).toEqual([4, 0, 0, 0, 0, 0]);
   expect(phase(tight, "merge").hiFrom).toBe(1);
-  const one = readPhaseStats(fixture(wrap("HIMMEL-1", "2026-10-26", 5)).env, fixture().roundsDir, NOW);
+  const one = readPhaseStats(fixture(wrap(`${KP}-1`, "2026-10-26", 5)).env, fixture().roundsDir, NOW);
   expect(phase(one, "merge").hist.map((b) => b.n)).toEqual([1, 0, 0, 0, 0, 0]);
   expect(phase(one, "merge").hiFrom).toBe(1);
 });
@@ -131,7 +132,7 @@ test("phase-stats: a symlinked directory under the rounds directory is not follo
 
 test("phase-stats: an outlier against an 8-in-10 line of zero minutes still reads as a finite multiple", () => {
   const quick = [1, 2, 3, 4, 5, 6].flatMap((i) => [ev("live", `HIMMEL-${i}`, "2026-10-26T10:00:00Z"), ev("pr-open", `HIMMEL-${i}`, "2026-10-26T10:00:00Z", String(i))]);
-  const { env } = fixture([...quick, ev("live", "HIMMEL-7", "2026-10-26T10:00:00Z"), ev("pr-open", "HIMMEL-7", "2026-10-26T10:30:00Z", "7")]);
+  const { env } = fixture([...quick, ev("live", `${KP}-7`, "2026-10-26T10:00:00Z"), ev("pr-open", `${KP}-7`, "2026-10-26T10:30:00Z", "7")]);
   const s = readPhaseStats(env, "", NOW);
   expect(phase(s, "build")).toMatchObject({ median: 0, p80: 0 });
   expect(s.outliers.map((o) => [o.pr, o.times])).toEqual([["7", 30]]);

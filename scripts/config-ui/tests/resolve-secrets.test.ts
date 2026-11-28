@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
 import { stubKeyring } from "./keyring-stub";
+const KP = "HIMMEL";
 
 const TOKEN = "t".repeat(64);
 const SECRET = "kr-only-" + "q7x2".repeat(2);
@@ -186,7 +187,7 @@ storing("the stage history's answer masks a value stored while the Jira read ran
     return { CONFIG_UI_JIRA_CLI: script("jira-gated.js", GATED_NODE('console.log(JSON.stringify([{ created: "2026-10-27T09:00:00.000+0000", author: { displayName: process.env.STUB_LEAK }, items: [{ field: "status", fromString: "To Do", toString: "In Progress" }] }]));')) };
   };
   const b = boot(undefined, {}, jira);
-  await masked(await whileStored(b, () => b.get("/api/roadmap/history?key=HIMMEL-2")));
+  await masked(await whileStored(b, () => b.get(`/api/roadmap/history?key=${KP}-2`)));
 });
 
 storing("the drift refresh's answer masks a value stored while the check ran", async () => {
@@ -194,7 +195,7 @@ storing("the drift refresh's answer masks a value stored while the check ran", a
     const mirror = join(d, "home", ".himmel", "state", "jira-mirror", "HIMMEL");
     mkdirSync(mirror, { recursive: true });
     const file = join(d, "focus-drift.txt");
-    writeFileSync(file, "VERSION-DRIFT HIMMEL-6691 Done in v1.1.4, current v1.1.3 | writer=release-manager | fix=jira release request v1.1.3\nsdrift=1:abc\n");
+    writeFileSync(file, `VERSION-DRIFT ${KP}-6691 Done in v1.1.4, current v1.1.3 | writer=release-manager | fix=jira release request v1.1.3\nsdrift=1:abc\n`);
     return { HIMMEL_FOCUS_DRIFT: file, HIMMEL_JIRA_MIRROR: mirror, CONFIG_UI_DRIFT_CHECK: script("drift-gated.sh", GATED_SH(`echo 'sdrift=1:'"$STUB_LEAK"`)) };
   };
   const b = boot(undefined, {}, drift);
@@ -282,7 +283,7 @@ storing("a run that fails after it started still invalidates the list: a value i
 const CAD_SCRIPT = join("cad", "scripts", "luna", "graphmap-cadence.sh");
 const GATED_CHILD = ['#!/usr/bin/env bash', '[ "${2:-}" = "--dry-run" ] && exit 0', 'touch "$GATE.started"', 'while [ ! -e "$GATE.open" ]; do sleep 0.05; done', 'exit 0', ''].join("\n");
 const leakyFeed = () => ({ CONFIG_UI_HIMMELCTL: script("feed-leak.js", `if (process.argv[2] !== "report" || process.argv.includes("--items")) require(${JSON.stringify(join(import.meta.dir, "stub-recorder.js"))});\nelse process.stdout.write(JSON.stringify({ schema: "himmel-config-feed/1", rows: [{ id: "x", title: "t " + process.env.STUB_LEAK }], seq: 1 }) + "\\n");\n`) });
-const BRIEF_WORKER = "HIMMEL-5968-N2368-agui-fleet-board-2026-10-16";
+const BRIEF_WORKER = `${KP}-5968-N2368-agui-fleet-board-2026-10-16`;
 const briefDoc = (d: string) => {
   const bucket = join(d, "handovers", "op", "himmel");
   mkdirSync(bucket, { recursive: true });

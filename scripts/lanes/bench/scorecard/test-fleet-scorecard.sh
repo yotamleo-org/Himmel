@@ -4,6 +4,7 @@
 # workers). House check style, per test-scorecard.sh.
 #
 # Platform guard: POSIX bash 3.2+ and python3.
+KP=HIMMEL
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -86,7 +87,7 @@ check "(b) without --prs the lane merged and in-flight totals are n/a" \
     "$(cell "$NOPRS" "Per lane" claudex 4) / $(cell "$NOPRS" "Per lane" claudex 5)" "n/a / n/a"
 check "(b) a missing denial log is n/a with its reason" \
     "$(cell "$NOPRS" "Fleet management" N9001 11)" "n/a (no denial log: $FX/absent-denials.jsonl)"
-GONE=$(run --doc "$FX/HIMMEL-9099-N9099-gone-2026-10-25.md" \
+GONE=$(run --doc "$FX/${KP}-9099-N9099-gone-2026-10-25.md" \
     --chief-doc "$FX/FT-roadmap-chief.md" --chief-doc "$FX/absent-chief.md" 2>/dev/null)
 check "(b) a missing worker doc leaves its lane merged and in-flight n/a" \
     "$(cell "$GONE" "Per lane" unknown 4) / $(cell "$GONE" "Per lane" unknown 5)" "n/a / n/a"
@@ -138,23 +139,23 @@ KEYMIRROR=$(BASH_ENV="$RESOLVER_FAILS" run 2>/dev/null); RC=$?
 check "(b) a failed project resolver with --mirror still exits 0" "$RC" "0"
 check "(b) a failed project resolver with --mirror still reads that mirror" \
     "$(printf '%s\n' "$KEYMIRROR" | grep '^- Jira mirror:')" "- Jira mirror: $FX/mirror"
-sed 's#^resume_cwd: .*#resume_cwd: /fixture/himmel#' "$FX/HIMMEL-9004-N9004-native-in-flight-2026-10-25.md" \
-    > "$TMP/HIMMEL-9005-N9005-primary-checkout-2026-10-25.md"
+sed 's#^resume_cwd: .*#resume_cwd: /fixture/himmel#' "$FX/${KP}-9004-N9004-native-in-flight-2026-10-25.md" \
+    > "$TMP/${KP}-9005-N9005-primary-checkout-2026-10-25.md"
 printf '%s\n' '{"ts":"2026-10-25T16:30:00Z","session_title":"himmel","cwd":"/fixture/himmel","tool":"Bash"}' > "$TMP/shared-denials.jsonl"
-SHARED=$(run --doc "$TMP/HIMMEL-9005-N9005-primary-checkout-2026-10-25.md" --denials "$TMP/shared-denials.jsonl" 2>/dev/null); RC=$?
+SHARED=$(run --doc "$TMP/${KP}-9005-N9005-primary-checkout-2026-10-25.md" --denials "$TMP/shared-denials.jsonl" 2>/dev/null); RC=$?
 check "(b) a worker in the shared primary checkout still exits 0" "$RC" "0"
 check "(b) a worker in the shared primary checkout gets no denials from that checkout" \
     "$(cell "$SHARED" "Fleet management" N9005 11)" "n/a (no worktree: /fixture/himmel)"
 check "(b) the report says a message-delivered worker's interventions are a floor" \
     "$(printf '%s\n' "$OUT" | grep -c '^- interventions: a ruling or nudge sent by SendMessage counts only when a doc logs it, so a worker with message delivery shows a floor$')" "1"
 
-EQ=$("$FLEET" --doc="$FX/HIMMEL-9003-N9003-native-merged-2026-10-25.md" --tz UTC 2>/dev/null); RC=$?
+EQ=$("$FLEET" --doc="$FX/${KP}-9003-N9003-native-merged-2026-10-25.md" --tz UTC 2>/dev/null); RC=$?
 check "(e) --doc=<path> exits 0" "$RC" "0"
 check "(e) --doc=<path> scores the worker under its label" "$(rows "$EQ" "Fleet management")" "1"
-check "(e) --doc=<path> keeps the label from the file name" "$(cell "$EQ" "Output quality" N9003 4)" "HIMMEL-9003"
-"$FLEET" --do "$FX/HIMMEL-9003-N9003-native-merged-2026-10-25.md" --tz UTC >/dev/null 2>&1; RC=$?
+check "(e) --doc=<path> keeps the label from the file name" "$(cell "$EQ" "Output quality" N9003 4)" "${KP}-9003"
+"$FLEET" --do "$FX/${KP}-9003-N9003-native-merged-2026-10-25.md" --tz UTC >/dev/null 2>&1; RC=$?
 check "(e) an abbreviated --do is refused (exit 2)" "$RC" "2"
-"$FLEET" --doc "$FX/HIMMEL-9003-N9003-native-merged-2026-10-25.md" --label=N1 --tz UTC >/dev/null 2>&1; RC=$?
+"$FLEET" --doc "$FX/${KP}-9003-N9003-native-merged-2026-10-25.md" --label=N1 --tz UTC >/dev/null 2>&1; RC=$?
 check "(e) --label=<x> is refused (exit 2)" "$RC" "2"
 
 echo

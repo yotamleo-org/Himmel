@@ -43,6 +43,7 @@
 #  14. Interleaved publisher: a concurrent publish landing on the SAME target
 #      branch between the recorded remote OID and our push is DETECTED and
 #      REJECTED (rc=8), never silently overwritten.
+KP=HIMMEL
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -270,9 +271,9 @@ pushed_content=$(git -C "$BARE" show "refs/heads/chore/graph-publish-t6-repo:gra
 assert_contains  "bare origin received the new content" '"id":1' "$pushed_content"
 commit_body=$(git -C "$BARE" log -1 --format='%B' refs/heads/chore/graph-publish-t6-repo)
 assert_contains  "commit carries Security reviewed trailer" "Security reviewed: ad-hoc" "$commit_body"
-assert_contains  "commit subject is conventional" "chore(graphify): [HIMMEL-2095] publish refreshed t6-repo graph" "$commit_body"
-assert_contains  "commit subject carries a ticket ID" "HIMMEL-2095" "$commit_body"
-assert_contains  "gh pr create log carries the ticket ID (in the --title arg)" "HIMMEL-2095" "$log"
+assert_contains  "commit subject is conventional" "chore(graphify): [${KP}-2095] publish refreshed t6-repo graph" "$commit_body"
+assert_contains  "commit subject carries a ticket ID" "${KP}-2095" "$commit_body"
+assert_contains  "gh pr create log carries the ticket ID (in the --title arg)" "${KP}-2095" "$log"
 assert_contains  "PR body declares the machine-generated review class" "not CodeRabbit-reviewable" "$log"
 assert_contains  "PR body says the class is read from the diff shape" "from that diff shape" "$log"
 assert_not_contains "graph-publish never emits a CodeRabbit trigger phrase" "@coderabbitai" "$log"

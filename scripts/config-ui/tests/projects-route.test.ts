@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { startServer, projectFlags } from "../server";
 import { readProjects } from "../projects";
 import { stubKeyring } from "./keyring-stub";
+const KP = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -154,6 +155,6 @@ test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KE
   cleanups.push(() => s.stop());
   const r = await (await get(s.port, "/api/roadmap")).json();
   expect(r.projects).toEqual(["ABC", "HIMMEL"]);
-  expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", "HIMMEL-1"]);
+  expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", `${KP}-1`]);
   expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]);
 });

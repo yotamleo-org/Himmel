@@ -6,6 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+const KP = "HIMMEL";
+const KS = "SALUS";
 const PFX_H = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -34,10 +36,10 @@ function boot(extra: Record<string, string> = {}, mirrors: string[] = ["HIMMEL"]
 
 test("a key's status moves come back oldest first, and no other field's change is among them", async () => {
   const b = boot();
-  const r = await b.get("?key=HIMMEL-2");
+  const r = await b.get(`?key=${KP}-2`);
   expect(r.status).toBe(200);
   const j = await r.json();
-  expect(j.key).toBe("HIMMEL-2");
+  expect(j.key).toBe(`${KP}-2`);
   expect(j.events).toEqual([
     { at: "2026-10-27T09:00:00.000+0000", who: "Bot", from: "To Do", to: "In Progress" },
     { at: "2026-10-28T08:00:00.000+0000", who: "Bot", from: "In Progress", to: "In Review" },
@@ -49,15 +51,15 @@ test("a key's status moves come back oldest first, and no other field's change i
 
 test("a non-HIMMEL key reads its own project", async () => {
   const b = boot({}, ["HIMMEL", "SALUS"]);
-  const r = await b.get("?key=SALUS-12");
+  const r = await b.get(`?key=${KS}-12`);
   expect(r.status).toBe(200);
-  expect(b.calls()).toEqual([["history", "SALUS-12", "--json"]]);
+  expect(b.calls()).toEqual([["history", `${KS}-12`, "--json"]]);
   expect(b.envs()[0].key).toBe("SALUS");
 });
 
 test("a key that is not <PROJECT>-<n>, or whose project is not on the Board, is refused with 400 and runs nothing", async () => {
   const b = boot();
-  for (const q of ["", "?key=", "?key=HIMMEL", "?key=himmel-2", "?key=HIMMEL-2%20--x", "?key=HIMMEL-2;ls", "?key=--json", "?key=HIMMEL-2&key=HIMMEL-3", "?key=OTHER-5"]) {
+  for (const q of ["", "?key=", "?key=HIMMEL", "?key=himmel-2", `?key=${KP}-2%20--x`, `?key=${KP}-2;ls`, "?key=--json", `?key=${KP}-2&key=${KP}-3`, "?key=OTHER-5"]) {
     const r = await b.get(q);
     expect([q, r.status]).toEqual([q, 400]);
   }
@@ -65,7 +67,7 @@ test("a key that is not <PROJECT>-<n>, or whose project is not on the Board, is 
 });
 
 test("a failed read answers 502 with an error and no events, never an empty list", async () => {
-  const failed = await boot({ STUB_JIRA_FAIL: "history" }).get("?key=HIMMEL-2");
+  const failed = await boot({ STUB_JIRA_FAIL: "history" }).get(`?key=${KP}-2`);
   expect(failed.status).toBe(502);
   const j = await failed.json();
   expect(j.error).toBe("history unavailable");
@@ -74,20 +76,20 @@ test("a failed read answers 502 with an error and no events, never an empty list
   expect(garbled.status).toBe(502);
   expect(await garbled.json()).toMatchObject({ error: "history unavailable" });
   for (const raw of ["[{}]", '[{"created":"2026-10-27T09:00:00.000+0000"}]', '[{"created":"t","items":[null]}]', "[1]"]) {
-    const r = await boot({ STUB_JIRA_HISTORY_RAW: raw }).get("?key=HIMMEL-2");
+    const r = await boot({ STUB_JIRA_HISTORY_RAW: raw }).get(`?key=${KP}-2`);
     expect([raw, r.status]).toEqual([raw, 502]);
   }
 });
 
 test("a ticket with no status move answers an empty list: that is a read that worked", async () => {
-  const r = await boot({ STUB_JIRA_HISTORY_RAW: "[]" }).get("?key=HIMMEL-2");
+  const r = await boot({ STUB_JIRA_HISTORY_RAW: "[]" }).get(`?key=${KP}-2`);
   expect(r.status).toBe(200);
-  expect(await r.json()).toMatchObject({ key: "HIMMEL-2", events: [] });
+  expect(await r.json()).toMatchObject({ key: `${KP}-2`, events: [] });
 });
 
 test("the route is token-gated and GET-only", async () => {
   const b = boot();
-  expect((await b.get("?key=HIMMEL-2", { token: null })).status).toBe(401);
-  expect((await b.get("?key=HIMMEL-2", { method: "POST" })).status).toBe(405);
+  expect((await b.get(`?key=${KP}-2`, { token: null })).status).toBe(401);
+  expect((await b.get(`?key=${KP}-2`, { method: "POST" })).status).toBe(405);
   expect(b.calls()).toEqual([]);
 });

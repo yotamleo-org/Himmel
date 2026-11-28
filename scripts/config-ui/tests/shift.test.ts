@@ -10,6 +10,7 @@ import { renderShift } from "../public/shift.js";
 import { startServer } from "../server";
 import { renderBoard } from "../public/roadmap.js";
 import { readRoadmap } from "../roadmap";
+const KP = "HIMMEL";
 const PFX_H = "HIMMEL";
 
 const OFF = 60;
@@ -179,7 +180,7 @@ const NOW = T("2026-10-27T12:00+01:00");
 test("rowsOf: Waiting is only what the data marks as the operator's, Running is live and PR-open work that is not waiting, oldest first", () => {
   const r = rowsOf([board]);
   expect(r.waiting).toEqual([]);
-  expect(r.running.map((x) => [x.ticket, x.stage])).toEqual([["HIMMEL-4", "in review"], ["HIMMEL-3", "building"]]);
+  expect(r.running.map((x) => [x.ticket, x.stage])).toEqual([[`${KP}-4`, "in review"], [`${KP}-3`, "building"]]);
 });
 
 test("rowsOf: a go, decide, unblock or act row addressed to the chief never lands in Waiting on you", () => {
@@ -233,7 +234,7 @@ test("the Shift page draws Waiting, Running and Shipped over a mid-shift fixture
 
 test("10764: an open signature and an owed proof the operator owes are numbered Needs you items, and the empty state is not printed", () => {
   const owed = { state: "ok" as const, unread: [], items: [
-    { actor: "operator" as const, source: "unsigned spec" as const, key: "HIMMEL-9", title: "sign the v1.1.3 spec", ctx: "SPEC CLEAN", act: "sign the spec" },
+    { actor: "operator" as const, source: "unsigned spec" as const, key: `${KP}-9`, title: "sign the v1.1.3 spec", ctx: "SPEC CLEAN", act: "sign the spec" },
     { actor: "operator" as const, source: "owed ledger" as const, key: null, title: "run the VM upgrade proof", ctx: "o2 (proof) in owed.jsonl", act: "run the proof" },
     { actor: "chief" as const, source: "owed ledger" as const, key: null, title: "chief validates a proof", ctx: "o3 (proof)", act: "x" },
   ] };
@@ -282,11 +283,11 @@ test("the Shift page links nowhere that does not exist yet", () => {
 });
 
 test("a closed shift draws the pager and Carried to the next shift", () => {
-  const v = viewOf({ now: T("2026-10-29T00:00+01:00"), rows: [row("2026-10-26T20:00+01:00"), row("2026-10-27T08:00+01:00", { carried: [{ ticket: "HIMMEL-7", title: "left over", stage: "in review", pr: 30 }] })], snap: snap(null), id: "2026-10-27T08:00+01:00", merged: [], boards: [] });
+  const v = viewOf({ now: T("2026-10-29T00:00+01:00"), rows: [row("2026-10-26T20:00+01:00"), row("2026-10-27T08:00+01:00", { carried: [{ ticket: `${KP}-7`, title: "left over", stage: "in review", pr: 30 }] })], snap: snap(null), id: "2026-10-27T08:00+01:00", merged: [], boards: [] });
   const html = renderShift(v, {});
   expect(html).toContain('href="#/shift/2026-10-26T20%3A00%2B01%3A00"');
   expect(html).toContain('id="sh-carried"');
-  expect(html).toContain("HIMMEL-7");
+  expect(html).toContain(`${KP}-7`);
 });
 
 const TOKEN = "t".repeat(64);
@@ -387,9 +388,9 @@ test("a failed merged-PR read closes no shift, and the next good read records it
 
 test("a poll older than the last one applied leaves the shift's last release where it was", async () => {
   const dir = tmp(), file = join(dir, "shifts.jsonl");
-  const lock = join(dir, ".locks", "queue", "yotamleo__himmel__HIMMEL-9-w.lock");
+  const lock = join(dir, ".locks", "queue", `yotamleo__himmel__${KP}-9-w.lock`);
   mkdirSync(lock, { recursive: true });
-  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(dir, "yotamleo", "himmel", "HIMMEL-9-w.md"), heartbeat: "2026-10-27T10:00:00Z" }));
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(dir, "yotamleo", "himmel", `${KP}-9-w.md`), heartbeat: "2026-10-27T10:00:00Z" }));
   const later = T("2026-10-27T12:00+01:00");
   writeState(file, { opened: T("2026-10-27T08:00+01:00"), lastHeld: later }, later);
   const r = await tick({ root: dir, file, now: T("2026-10-27T11:59+01:00"), merged: async () => [] });
@@ -525,16 +526,16 @@ test("redactShift: a doc name after a prefix stays readable, a doc-name shape th
 const LONG_CHIEF = "HIMMEL-nextleg-2026-11-01AB-roadmap-chief";
 const busyView = () => pageView({
   chiefs: [{ name: LONG_CHIEF, bucket: "himmel", span: { start: "2026-10-27T08:05+01:00", end: null, approx: false }, prs: [4507] }],
-  shipped: [{ number: 4507, title: "fix(ui): [HIMMEL-8606] fixture PR 7", mergedAt: "2026-10-27T09:00:00Z", chief: LONG_CHIEF }],
+  shipped: [{ number: 4507, title: `fix(ui): [${KP}-8606] fixture PR 7`, mergedAt: "2026-10-27T09:00:00Z", chief: LONG_CHIEF }],
 });
 
 test("a shipped row is the ticket link and the plain title, with the PR and merge time under it and no chief name", () => {
   const html = renderShift(busyView(), {});
   const shipped = html.slice(html.indexOf('id="sh-shipped"'));
-  expect(shipped).toContain('<a href="#/roadmap">HIMMEL-8606</a>');
+  expect(shipped).toContain(`<a href="#/roadmap">${KP}-8606</a>`);
   expect(shipped).toContain("<b>fixture PR 7</b>");
   expect(shipped).not.toContain("fix(ui)");
-  expect(shipped).not.toContain("[HIMMEL-8606]");
+  expect(shipped).not.toContain(`[${KP}-8606]`);
   expect(shipped).toContain("#4507");
   expect(shipped).toContain("merged 09:00");
   expect(shipped).not.toContain(LONG_CHIEF);
@@ -586,7 +587,7 @@ test("GET /api/shift: a live chief with a board file shows the legs in it, not a
   const { s } = boot({ chief: true, board: fileBoard });
   const v = await (await getShift(s.port)).json();
   expect(v.running.length).toBe(1);
-  expect(v.running[0].ticket).toBe("HIMMEL-1");
+  expect(v.running[0].ticket).toBe(`${KP}-1`);
   expect(v.boardMissing).toEqual([]);
 });
 
@@ -613,7 +614,7 @@ test("liveBoards: the injected reader decides: a board gives rows, null gives bo
 test("10947: a chief doc's Live-state decisions: line records rulings already made, so it never lands in Waiting on you", async () => {
   const root = tmp(), name = "HIMMEL-nextleg-2026-10-27A-roadmap-chief";
   chiefDocIn(root, name);
-  writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), "# c\n\n## Live state\n\nepics: HIMMEL-1=2\ndecisions: O-77 ruled 2026-11-24 (verbatim-decision-x.txt); HIMMEL-9 cut approved\n\n## Results\n- 09:00 LIVE\n");
+  writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), `# c\n\n## Live state\n\nepics: ${KP}-1=2\ndecisions: O-77 ruled 2026-11-24 (verbatim-decision-x.txt); ${KP}-9 cut approved\n\n## Results\n- 09:00 LIVE\n`);
   const lv = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   expect(rowsOf(lv.boards).waiting).toEqual([]);
   expect(rowsOf(lv.boards).running.length).toBe(1);
@@ -712,22 +713,22 @@ async function owedStation(handoff = "<What only the operator can do: a merge, a
   const { readOwed } = await import("../board");
   const d = tmp(), mirror = join(d, "mirror"), home = join(d, "home");
   mkdirSync(mirror); mkdirSync(home); mkdirSync(join(d, "specs", "designs"), { recursive: true });
-  writeFileSync(join(mirror, "HIMMEL-2.md"), mirrorTicket(2, "To Do"));
-  writeFileSync(join(mirror, "HIMMEL-3.md"), mirrorTicket(3, "To Do"));
+  writeFileSync(join(mirror, `${KP}-2.md`), mirrorTicket(2, "To Do"));
+  writeFileSync(join(mirror, `${KP}-3.md`), mirrorTicket(3, "To Do"));
   writeFileSync(mirror + ".versions.tsv", "v1.1.3\tfalse\n");
-  if (doneAsk) writeFileSync(join(mirror, "HIMMEL-4.md"), mirrorTicket(4, "Done"));
+  if (doneAsk) writeFileSync(join(mirror, `${KP}-4.md`), mirrorTicket(4, "Done"));
   const add = (id: string, o: object) => JSON.stringify({ op: "add", id, ...o });
   writeFileSync(join(d, "owed.jsonl"), [
-    add("o1", { actor: "operator", key: "HIMMEL-2", text: "run the proof", kind: "proof" }),
-    add("o2", { actor: "operator", key: "HIMMEL-3", text: "closed ask", kind: "ask" }), JSON.stringify({ op: "close", ref: "o2" }),
-    add("o3", { actor: "chief", key: "HIMMEL-3", text: "chief validates", kind: "step" }),
+    add("o1", { actor: "operator", key: `${KP}-2`, text: "run the proof", kind: "proof" }),
+    add("o2", { actor: "operator", key: `${KP}-3`, text: "closed ask", kind: "ask" }), JSON.stringify({ op: "close", ref: "o2" }),
+    add("o3", { actor: "chief", key: `${KP}-3`, text: "chief validates", kind: "step" }),
     add("o4", { actor: "operator", key: null, text: "loose ask", kind: "ask" }),
-    ...(doneAsk ? [add("o5", { actor: "operator", key: "HIMMEL-4", text: "approve the paid grant of a done ticket", kind: "ask" })] : []),
+    ...(doneAsk ? [add("o5", { actor: "operator", key: `${KP}-4`, text: "approve the paid grant of a done ticket", kind: "ask" })] : []),
     ...more.map((text, i) => add(`m${i}`, { actor: "operator", key: null, text, kind: "ask" })),
   ].join("\n") + "\n");
   writeFileSync(join(d, "x-HANDOFF.md"), `## Open operator items\n\n${handoff}\n`);
   const doc = join(d, "c-chief.md");
-  writeFileSync(doc, "## Live state\nqueue: HIMMEL-2 operator words: approve paid TWO | HIMMEL-3 chief runs the GO\n");
+  writeFileSync(doc, `## Live state\nqueue: ${KP}-2 operator words: approve paid TWO | ${KP}-3 chief runs the GO\n`);
   const o = readOwed({ PATH: process.env.PATH, HOME: home, HIMMEL_JIRA_MIRROR: mirror, HIMMEL_CHIEF_DOC: doc, HIMMEL_BUCKET_DIR: d } as never);
   if (o.state !== "ok") throw new Error(o.reason);
   return Object.assign(o, { mirror });
@@ -736,22 +737,22 @@ async function owedStation(handoff = "<What only the operator can do: a merge, a
 test("10947: one operator ask naming one ticket from two sources is one Waiting row, and the row says both", async () => {
   const o = await owedStation();
   const w = rowsOf([], o.items).waiting;
-  expect(w.filter((x) => x.ticket === "HIMMEL-2").length).toBe(1);
-  expect(w.find((x) => x.ticket === "HIMMEL-2")!.detail).toContain("run the proof");
-  expect(w.find((x) => x.ticket === "HIMMEL-2")!.detail).toContain("approve paid TWO");
+  expect(w.filter((x) => x.ticket === `${KP}-2`).length).toBe(1);
+  expect(w.find((x) => x.ticket === `${KP}-2`)!.detail).toContain("run the proof");
+  expect(w.find((x) => x.ticket === `${KP}-2`)!.detail).toContain("approve paid TWO");
 });
 
 test("10947: Waiting is the board's operator list from the same readOwed call: one row per ticket, one per keyless item, no template line, no chief step, no closed row", async () => {
   const o = await owedStation();
   const root = tmp(), name = "HIMMEL-nextleg-2026-10-27A-roadmap-chief";
   chiefDocIn(root, name);
-  writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), "# c\n\n## Live state\n\ndecisions: O-77 ruled 2026-11-24 (verbatim-decision-x.txt); HIMMEL-9 cut approved\n");
+  writeFileSync(join(root, "yotamleo", "himmel", `${name}.md`), `# c\n\n## Live state\n\ndecisions: O-77 ruled 2026-11-24 (verbatim-decision-x.txt); ${KP}-9 cut approved\n`);
   const lv = await liveBoards(root, chiefLocks(name), chiefSpan(name), async () => ({ workers: [liveLeg] }));
   const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: lv.boards, owed: o });
   const html = renderShift(v, {});
   const boardWaiting = renderBoard(readRoadmap({ mirrorDir: o.mirror, workers: { state: "absent" } }), {}, { owed: o }).match(/<section id="rm-waiting"[\s\S]*?<\/section>/)?.[0] ?? "";
   expect(v.waiting.length).toBe(boardWaiting.match(/<li>/g)?.length);
-  expect(v.waiting.map((x) => x.ticket ?? x.title).sort()).toEqual(["HIMMEL-2", "loose ask"]);
+  expect(v.waiting.map((x) => x.ticket ?? x.title).sort()).toEqual([`${KP}-2`, "loose ask"]);
   for (const w of v.waiting) expect(boardWaiting).toContain(w.ticket ?? w.title);
   for (const gone of ["What only the operator can do", "chief runs the GO", "chief validates", "closed ask", "O-77 ruled"]) {
     expect(html).not.toContain(gone);
@@ -775,10 +776,10 @@ test("10947: a chief signature, a judge GO and a relaunch never reach Waiting on
 });
 
 test("10947: the Shift list is the hand-built list: one row per HANDOFF ask with its indented lines, no none line, no checked or struck item, no HANDOFF ask of a closed ticket, an open ledger row of a Done ticket stays, and the board's operator list agrees", async () => {
-  const o = await owedStation("- approve the held spend\n  - detail of the spend\n  wrapped text of the spend\n\n- [x] approve the paid seat (answered)\n- ~~approve the old account~~ done\n- HIMMEL-4: approve the paid billing\n**None** other.", ["approve the account renewal"], true);
+  const o = await owedStation(`- approve the held spend\n  - detail of the spend\n  wrapped text of the spend\n\n- [x] approve the paid seat (answered)\n- ~~approve the old account~~ done\n- ${KP}-4: approve the paid billing\n**None** other.`, ["approve the account renewal"], true);
   const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [], owed: o });
   const boardWaiting = renderBoard(readRoadmap({ mirrorDir: o.mirror, workers: { state: "absent" } }), {}, { owed: o }).match(/<section id="rm-waiting"[\s\S]*?<\/section>/)?.[0] ?? "";
-  expect(v.waiting.map((w) => w.ticket ?? w.title).sort()).toEqual(["HIMMEL-2", "HIMMEL-4", "approve the account renewal", "approve the held spend detail of the spend wrapped text of the spend", "loose ask"]);
+  expect(v.waiting.map((w) => w.ticket ?? w.title).sort()).toEqual([`${KP}-2`, `${KP}-4`, "approve the account renewal", "approve the held spend detail of the spend wrapped text of the spend", "loose ask"]);
   expect(v.waiting.length).toBe(boardWaiting.match(/<li>/g)?.length);
   const html = renderShift(v, {});
   for (const gone of ["approve the paid seat", "old account", "paid billing", "None"]) {

@@ -1,3 +1,4 @@
+const KP = "HIMMEL";
 export type ResidualClass = 'legacy' | 'qualified' | 'idList' | 'nearMiss' | 'prose';
 export type ResidualRow = { line: string; context: string[]; cls: ResidualClass };
 
@@ -12,8 +13,8 @@ const row = (line: string, cls: ResidualClass, context = RESIDUAL_CONTEXT): Resi
 
 export const RESIDUAL_ROWS: ResidualRow[] = [
   row('- R2: fixed', 'legacy'),
-  row('  - R3-F27: deferred → HIMMEL-1', 'qualified'),
-  row('- R3 F27: deferred -> HIMMEL-1', 'qualified'),
+  row(`  - R3-F27: deferred → ${KP}-1`, 'qualified'),
+  row(`- R3 F27: deferred -> ${KP}-1`, 'qualified'),
   row('- P3-P17: fixed', 'qualified'),
   row('- R1: F1, F2 fixed', 'idList'),
   row('- R3: F27 fixed', 'idList'),
@@ -27,6 +28,6 @@ export const RESIDUAL_ROWS: ResidualRow[] = [
   row('- Round 3 (spec critic, SPEC FINDINGS 1)', 'prose'),
   row('- R 3-F27: fixed', 'prose'),
   row('- advisory codex-5: fixed', 'prose'),
-  row('- R2: deferred -> HIMMEL-9', 'prose'),
+  row(`- R2: deferred -> ${KP}-9`, 'prose'),
   row('- R1-1: fixed', 'prose', ['- R3-F1: fixed']),
 ];

@@ -16,6 +16,7 @@ import * as ledger from './ledger.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 import { appendChain, loadKey, readChain } from './ledger.js';
 import { withLock } from './ledger.js';
+const KP = "HIMMEL";
 
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
 
@@ -889,7 +890,7 @@ describe('signed minerva specs', () => {
     expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() })).toThrow(/2 residual findings.*Critic rounds/s);
     writeFileSync(p, `${readFileSync(p, 'utf8')}\n## Critic rounds\n\n- R1: fixed in §1\n`);
     expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() })).toThrow(/2 residual findings.*1 dispositioned/s);
-    writeFileSync(p, `${readFileSync(p, 'utf8')}- R2: deferred → HIMMEL-9000\n`);
+    writeFileSync(p, `${readFileSync(p, 'utf8')}- R2: deferred → ${KP}-9000\n`);
     expect(sign(sctx(), ['K-1'], p, { verdicts: findings() }).residuals).toBe(2);
     expect(() => sign(sctx(), ['K-1'], p, { verdicts: [verdict(p, 'spec', 'looks fine'), verdict(p, 'plan', 'PLAN CLEAN')] }))
       .toThrow(/last line/);
@@ -1969,7 +1970,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     const reviewedSha = sha(f.spec);
     const v = critic(f.spec, 'SPEC FINDINGS 3');
     writeFileSync(f.spec, `${readFileSync(f.spec, 'utf8')}\n## Critic rounds\n\n- Round 1: three findings, file ${basename(v)}\n`
-      + '  - R1: fixed in §1\n  - R2: ASSUMPTION A1\n  - R3: deferred → HIMMEL-9000\n');
+      + `  - R1: fixed in §1\n  - R2: ASSUMPTION A1\n  - R3: deferred → ${KP}-9000\n`);
     const r = review(sctx(), f, [v]);
     expect(r.reviewed_sha256).toBe(reviewedSha);
     expect(r.spec_sha256).toBe(sha(f.spec));
@@ -3449,7 +3450,7 @@ describe('residual lines: one grammar', () => {
 
   it('T-R7a: parseResidualLines classifies the shared table', () => {
     expect(RESIDUAL_ROWS.map(r => [r.line, classOf(r.context, r.line)])).toEqual(RESIDUAL_ROWS.map(r => [r.line, r.cls]));
-    const q = pinned.parseResidualLines(['  - R3-F27: deferred → HIMMEL-1', '- P3-P17: fixed']).qualified;
+    const q = pinned.parseResidualLines([`  - R3-F27: deferred → ${KP}-1`, '- P3-P17: fixed']).qualified;
     expect(q.map(({ kind, round, id }) => [kind, round, id])).toEqual([['spec', 3, 'F27'], ['plan', 3, 'P17']]);
   });
 

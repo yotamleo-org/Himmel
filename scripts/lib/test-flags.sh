@@ -7,6 +7,7 @@
 #
 # Run: bash scripts/lib/test-flags.sh
 # shellcheck disable=SC2015,SC2163  # A && pass || fail reporting idiom; export "$@" exports the KEY=VAL arguments
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="${FLAGS_LIB_DIR:-$HERE}"
@@ -19,7 +20,7 @@ fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/test-flags.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 CONF="$WORK/conf"; mkdir -p "$CONF"
-printf '# registry\nfoo_off\toff\tfeature\tHIMMEL-1\tHIMMEL-2\t2099-01-01\ta flag that defaults off\nfoo_on\ton\tfeature\tHIMMEL-1\tHIMMEL-2\t2099-01-01\ta flag that defaults on\n' > "$WORK/flags.tsv"
+printf '# registry\nfoo_off\toff\tfeature\t%s-1\t%s-2\t2099-01-01\ta flag that defaults off\nfoo_on\ton\tfeature\t%s-1\t%s-2\t2099-01-01\ta flag that defaults on\n' "$KP" "$KP" "$KP" "$KP" > "$WORK/flags.tsv"
 
 rd() {
     export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$CONF"

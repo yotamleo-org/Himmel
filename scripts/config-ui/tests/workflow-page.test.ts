@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderWorkflow, parseWorkflowRoute } from "../public/workflow.js";
 import { readPhaseStats } from "../phase-stats";
+const KP = "HIMMEL";
 
 const MODEL = JSON.parse(readFileSync(join(import.meta.dir, "../../../docs/guide/dev-graph/graph.json"), "utf8"));
 const FORBIDDEN = /HIMMEL-\d+|~\/|\b[\w.-]+\.(sh|py|jsonl?|md|ya?ml|js|ts|mjs)\b|scripts\/|docs\/|\.github|\.claude|graph\.json|WAKE/;
@@ -92,8 +93,8 @@ test("Workflow: no ticket ID, file path, script name or WAKE key in the visible 
 
 test("Eval: a ticket ID planted in the Eval text fails the forbidden-word scan", async () => {
   const [loaded] = statsStates();
-  const planted = { ...loaded, phases: loaded.phases.map((p, i) => (i ? p : { ...p, counts: "see HIMMEL-1234" })) };
-  expect((await parse(renderWorkflow(MODEL, { tab: "eval" }, planted))).text.match(FORBIDDEN)?.[0]).toBe("HIMMEL-1234");
+  const planted = { ...loaded, phases: loaded.phases.map((p, i) => (i ? p : { ...p, counts: `see ${KP}-1234` })) };
+  expect((await parse(renderWorkflow(MODEL, { tab: "eval" }, planted))).text.match(FORBIDDEN)?.[0]).toBe(`${KP}-1234`);
 });
 
 test("Workflow: the chief band states the built hand-over, not the planned one", () => {

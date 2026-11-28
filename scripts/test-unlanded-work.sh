@@ -2,6 +2,7 @@
 # Smoke test for scripts/unlanded-work.sh — hermetic: builds a
 # throwaway git repo per case, stubs gh via GH_CMD so no test hits the network.
 # Usage: bash scripts/test-unlanded-work.sh
+KP=HIMMEL
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -92,10 +93,10 @@ git -C "$t/repo" checkout -q -b fix/himmel-9101-thing
 commit_dated "$t/repo" 0 conflict.md "branch version"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "main version, different content"
-git -C "$t/repo" commit -q --amend -m "fix: [HIMMEL-9101] landed a different way"
+git -C "$t/repo" commit -q --amend -m "fix: [${KP}-9101] landed a different way"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" fix/himmel-9101-thing)"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'HIMMEL-9101 landed on main as'; then
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F ''"${KP}"'-9101 landed on main as'; then
     pass "conflict + key-on-main -> LANDED-ELSEWHERE"
 else
     fail "conflict + key-on-main -> $row"
@@ -108,7 +109,7 @@ git -C "$t/repo" checkout -q -b fix/himmel-9103-thing
 commit_dated "$t/repo" 0 conflict.md "branch version"
 commit_dated "$t/repo" 0 extra-only-on-branch.md "never landed"
 git -C "$t/repo" checkout -q main
-commit_dated "$t/repo" 0 conflict.md "main version, different content" "fix: [HIMMEL-9103] first slice only"
+commit_dated "$t/repo" 0 conflict.md "main version, different content" "fix: [${KP}-9103] first slice only"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" fix/himmel-9103-thing)"
 if grepq "$row" '^UNLANDED-LIVE' && grepq "$row" -F 'extra-only-on-branch.md'; then
@@ -126,7 +127,7 @@ git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "unrelated main version"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" fix/himmel-9102-thing)"
-if grepq "$row" '^STALE' && grepq "$row" -F 'no HIMMEL-9102 commit on main'; then
+if grepq "$row" '^STALE' && grepq "$row" -F 'no '"${KP}"'-9102 commit on main'; then
     pass "conflict + no key-on-main -> STALE"
 else
     fail "conflict + no key-on-main -> $row"
