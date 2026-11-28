@@ -125,13 +125,13 @@ describe('loadHygieneKeys', () => {
         path,
         [
           '## CLOSED',
-          '| HIMMEL-1 | closed as done |',
+          '| ACME-1 | closed as done |',
           '## LEFT ALONE',
-          '| HIMMEL-2 | no action taken |',
-          'not a table row mentioning HIMMEL-3',
+          '| ACME-2 | no action taken |',
+          'not a table row mentioning ACME-3',
         ].join('\n'),
       );
-      expect(loadHygieneKeys(path)).toEqual(new Set(['HIMMEL-1', 'HIMMEL-2']));
+      expect(loadHygieneKeys(path)).toEqual(new Set(['ACME-1', 'ACME-2']));
     });
   });
 });
@@ -140,11 +140,11 @@ describe('loadCommits', () => {
   it('parses a --commits-file (date\\tsubject, tab-separated)', () => {
     withTmpDir((dir) => {
       const path = join(dir, 'commits.tsv');
-      writeFileSync(path, '2026-09-01\tfeat: [HIMMEL-1] one\n2026-09-02\tfix: [HIMMEL-2] two\n');
+      writeFileSync(path, '2026-09-01\tfeat: [ACME-1] one\n2026-09-02\tfix: [ACME-2] two\n');
       const commits = loadCommits(path);
       expect(commits).toEqual([
-        { sha: null, date: '2026-09-01', subject: 'feat: [HIMMEL-1] one', body: '' },
-        { sha: null, date: '2026-09-02', subject: 'fix: [HIMMEL-2] two', body: '' },
+        { sha: null, date: '2026-09-01', subject: 'feat: [ACME-1] one', body: '' },
+        { sha: null, date: '2026-09-02', subject: 'fix: [ACME-2] two', body: '' },
       ]);
     });
   });
@@ -162,8 +162,8 @@ describe('loadCommits', () => {
 });
 
 describe('runReconciliation — operator-approval gate', () => {
-  const backlog = [{ key: 'HIMMEL-1', issueType: 'Task', status: 'To Do' }];
-  const commits = [{ sha: 'abc123', date: '2026-09-01', subject: 'feat: [HIMMEL-1] ship it', body: '' }];
+  const backlog = [{ key: 'ACME-1', issueType: 'Task', status: 'To Do' }];
+  const commits = [{ sha: 'abc123', date: '2026-09-01', subject: 'feat: [ACME-1] ship it', body: '' }];
   const baseOpts = {
     backlog,
     commits,

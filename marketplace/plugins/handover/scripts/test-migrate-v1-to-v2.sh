@@ -29,7 +29,7 @@ template_version: 1
 # #15 — rename-himmel-and-jira
 
 **Status:** done
-**Jira:** HIMMEL-15
+**Jira:** ACME-15
 EOF
 
   mkdir -p "$dir/handovers/$SLUG/standalones/#3-legacy-item"
@@ -77,16 +77,16 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 fixture_setup "$TMP"
 "$MIGRATE" --root "$TMP" --no-jira-create --quiet >/dev/null 2>&1 || true
-assert_dir_exists "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira"
+assert_dir_exists "$TMP/handovers/$SLUG/epics/ACME-15-rename-himmel-and-jira"
 assert_dir_absent "$TMP/handovers/$SLUG/epics/#15-rename-himmel-and-jira"
-assert_grep "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira/master-plan.md" "template_version: 2"
-assert_grep "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira/master-plan.md" "^jira: HIMMEL-15"
+assert_grep "$TMP/handovers/$SLUG/epics/ACME-15-rename-himmel-and-jira/master-plan.md" "template_version: 2"
+assert_grep "$TMP/handovers/$SLUG/epics/ACME-15-rename-himmel-and-jira/master-plan.md" "^jira: ACME-15"
 
 assert_dir_exists "$TMP/handovers/$SLUG/standalones/#3-legacy-item"
 assert_grep "$TMP/handovers/$SLUG/standalones/#3-legacy-item/brief.md" "pending_jira_link: true"
 
 "$MIGRATE" --root "$TMP" --no-jira-create --quiet >/dev/null 2>&1 || true
-assert_dir_exists "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira"
+assert_dir_exists "$TMP/handovers/$SLUG/epics/ACME-15-rename-himmel-and-jira"
 assert_dir_absent "$TMP/handovers/$SLUG/epics/#15-rename-himmel-and-jira"
 
 TMP4="$(mktemp -d "${TMPDIR:-/tmp}/migrate-test4.XXXXXX")" || exit 1
@@ -109,7 +109,7 @@ for a in "$@"; do
 done
 printf '%s\n' "$*" > "$STUB_DIR/bodies/$n.args"
 printf '%s\n' "$body" > "$STUB_DIR/bodies/$n.body"
-echo "Created HIMMEL-90$n"
+echo "Created ACME-90$n"
 EOF
 chmod +x "$TMP4/bin/jira"
 if STUB_DIR="$TMP4" PATH="$TMP4/bin:$PATH" "$MIGRATE" --root "$TMP4/root" --quiet >/dev/null 2>&1; then pass=$((pass+1)); else echo "FAIL: migration exited non-zero"; fail=$((fail+1)); fi
@@ -127,7 +127,7 @@ for b in "$TMP4"/bodies/*.body; do
     if [ -z "$lint" ]; then pass=$((pass+1)); else echo "FAIL: plain-block lint on $b: $lint"; fail=$((fail+1)); fi
   fi
 done
-if grep -q -e '--parent HIMMEL-15' "$TMP4"/bodies/*.args; then pass=$((pass+1)); else echo "FAIL: no parented create"; fail=$((fail+1)); fi
+if grep -q -e '--parent ACME-15' "$TMP4"/bodies/*.args; then pass=$((pass+1)); else echo "FAIL: no parented create"; fail=$((fail+1)); fi
 for a in "$TMP4"/bodies/*.args; do
   if grep -q -e '--backlog --proposed-version backlog --why [^ ]' "$a"; then pass=$((pass+1)); else echo "FAIL: create not placed with --backlog --proposed-version backlog --why: $a"; fail=$((fail+1)); fi
 done
@@ -139,15 +139,15 @@ mkdir -p "$TMP5/bin"
 cat > "$TMP5/bin/jira" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = "create" ] || exit 0
-echo "Created HIMMEL-950"
-echo "Created HIMMEL-950 but INTAKE not queued: no release is declared" >&2
+echo "Created ACME-950"
+echo "Created ACME-950 but INTAKE not queued: no release is declared" >&2
 exit 1
 EOF
 chmod +x "$TMP5/bin/jira"
 PATH="$TMP5/bin:$PATH" "$MIGRATE" --root "$TMP5/root" --quiet >/dev/null 2>&1
 rc5=$?
 if [ "$rc5" -ne 0 ]; then pass=$((pass+1)); else echo "FAIL: a create that failed after the POST must still fail the migration"; fail=$((fail+1)); fi
-assert_dir_exists "$TMP5/root/handovers/$SLUG/standalones/HIMMEL-950-legacy-item"
+assert_dir_exists "$TMP5/root/handovers/$SLUG/standalones/ACME-950-legacy-item"
 assert_dir_absent "$TMP5/root/handovers/$SLUG/standalones/#3-legacy-item"
 
 echo "pass=$pass fail=$fail"

@@ -54,12 +54,12 @@ describe('formatIssueLinks', () => {
     formatIssueLinks(key, real[key].fields.issuelinks).split('\n').map((l) => l.split('\t')[4]);
 
   it('reads a real Jira GET: inwardIssue entry = this issue is blocked by it, outwardIssue entry = this issue blocks it', () => {
-    expect(reading('HIMMEL-6494')).toEqual([
-      'HIMMEL-6494 is blocked by HIMMEL-5556',
-      'HIMMEL-6494 blocks HIMMEL-6572',
+    expect(reading('ACME-6494')).toEqual([
+      'ACME-6494 is blocked by ACME-5556',
+      'ACME-6494 blocks ACME-6572',
     ]);
-    expect(reading('HIMMEL-5556')).toEqual(['HIMMEL-5556 blocks HIMMEL-6494']);
-    expect(reading('HIMMEL-6572')).toEqual(['HIMMEL-6572 is blocked by HIMMEL-6494']);
+    expect(reading('ACME-5556')).toEqual(['ACME-5556 blocks ACME-6494']);
+    expect(reading('ACME-6572')).toEqual(['ACME-6572 is blocked by ACME-6494']);
   });
 
   it('reports an issue with no links cleanly', () => {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkWords, decisionsDirFor, GLOSS_OPENERS, namesKey, parseQuestion, renderQuestion, resolveDecision, shortAnswer } from './verbatim.js';
 
-const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on HIMMEL-1: stop and park.\n';
+const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on ACME-1: stop and park.\n';
 
 describe('checkWords', () => {
   it('words in an operator paragraph pass', () => {
@@ -87,21 +87,21 @@ describe('resolveDecision', () => {
 });
 
 describe('namesKey', () => {
-  const K = 'HIMMEL-10477';
+  const K = 'ACME-10477';
   const bare = { bare: true };
 
-  it('namesKey accepts 10477 and HIMMEL-10477 for HIMMEL-10477 and refuses PR 10477, decision 10477, #10477, SALUS-10477 and 110477', () => {
+  it('namesKey accepts 10477 and ACME-10477 for ACME-10477 and refuses PR 10477, decision 10477, #10477, BETA-10477 and 110477', () => {
     expect(namesKey('ship 10477 now', K, bare)).toBe(true);
-    expect(namesKey('ship HIMMEL-10477 now', K, bare)).toBe(true);
-    for (const w of ['merge PR 10477', 'per decision 10477', 'see #10477', 'ship SALUS-10477', 'ship 110477']) {
+    expect(namesKey('ship ACME-10477 now', K, bare)).toBe(true);
+    for (const w of ['merge PR 10477', 'per decision 10477', 'see #10477', 'ship BETA-10477', 'ship 110477']) {
       expect(namesKey(w, K, bare), w).toBe(false);
     }
   });
 
   it('bare: false accepts only the full key', () => {
-    expect(namesKey('ship HIMMEL-10477 now', K, { bare: false })).toBe(true);
+    expect(namesKey('ship ACME-10477 now', K, { bare: false })).toBe(true);
     expect(namesKey('ship 10477 now', K, { bare: false })).toBe(false);
-    expect(namesKey('ship HIMMEL-104770', K, { bare: false })).toBe(false);
+    expect(namesKey('ship ACME-104770', K, { bare: false })).toBe(false);
     expect(namesKey('ship XHIMMEL-10477', K, { bare: false })).toBe(false);
   });
 
@@ -113,10 +113,10 @@ describe('namesKey', () => {
     expect(namesKey('dev 10477', K, bare)).toBe(true);
   });
 
-  it('namesKey in bare mode refuses /pull/10477, PR: 10477, PRs 10477, 10477abc and 10477-other for HIMMEL-10477 and v1.1.3 for HIMMEL-3, and accepts 10477, 10477. and HIMMEL-10477', () => {
+  it('namesKey in bare mode refuses /pull/10477, PR: 10477, PRs 10477, 10477abc and 10477-other for ACME-10477 and v1.1.3 for ACME-3, and accepts 10477, 10477. and ACME-10477', () => {
     for (const w of ['see /pull/10477 here', 'PR: 10477', 'PRs 10477 and 10478', 'ship 10477abc', 'ship 10477-other']) expect(namesKey(w, K, bare), w).toBe(false);
-    expect(namesKey('ship v1.1.3 now', 'HIMMEL-3', bare)).toBe(false);
-    for (const w of ['ship 10477', 'ship 10477.', 'ship HIMMEL-10477']) expect(namesKey(w, K, bare), w).toBe(true);
+    expect(namesKey('ship v1.1.3 now', 'ACME-3', bare)).toBe(false);
+    for (const w of ['ship 10477', 'ship 10477.', 'ship ACME-10477']) expect(namesKey(w, K, bare), w).toBe(true);
   });
 
   it('the key parts are escaped', () => {
@@ -126,7 +126,7 @@ describe('namesKey', () => {
 });
 
 const ASKED = {
-  subject: 'HIMMEL-1 round-critical C1', asked: '2026-11-27T06:10:00Z by chief',
+  subject: 'ACME-1 round-critical C1', asked: '2026-11-27T06:10:00Z by chief',
   ask: ['the spec grants a spend; sign it as it stands, or revise it?'],
   options: [{ answer: 'a1', meaning: 'sign the spec exactly as it stands today' }, { answer: 'a2', meaning: 'revise the spec and run the critic again' }],
 };
@@ -162,7 +162,7 @@ describe('question block', () => {
   });
 
   it('shortAnswer passes the answer paragraph in its norm variants', () => {
-    for (const w of ['a1', 'A1.', '"a1"', '“a1”']) expect(shortAnswer(blockFile('a1'), w, 'HIMMEL-1'), w).toEqual({ ok: true });
+    for (const w of ['a1', 'A1.', '"a1"', '“a1”']) expect(shortAnswer(blockFile('a1'), w, 'ACME-1'), w).toEqual({ ok: true });
     expect(shortAnswer(blockFile('yes 1.1.3', [{ answer: 'yes 1.1.3', meaning: 'place it in v1.1.3' }, { answer: 'no', meaning: 'leave it out' }]), 'yes 1.1.3')).toEqual({ ok: true });
   });
 
@@ -172,7 +172,7 @@ describe('question block', () => {
     expect(shortAnswer(blockFile('a1'), 'a2')).toMatchObject({ ok: false });
     expect(shortAnswer(blockFile('yes'), 'yes')).toMatchObject({ ok: false });
     expect(shortAnswer(blockFile('mac-ci no for now.', mac), 'mac-ci no for now.')).toMatchObject({ ok: false });
-    expect(shortAnswer(blockFile('a1').replace('HIMMEL-1 round', 'HIMMEL-2 round'), 'a1', 'HIMMEL-1')).toMatchObject({ ok: false });
+    expect(shortAnswer(blockFile('a1').replace('ACME-1 round', 'ACME-2 round'), 'a1', 'ACME-1')).toMatchObject({ ok: false });
   });
 
   it('a1 on a bound file passes', () => {
@@ -198,7 +198,7 @@ describe('question block', () => {
   });
 
   it("decision 1230's text passes with 10651 v1.1.3", () => {
-    const f = `Operator, typed in chief console HIMMEL-nextleg-2026-11-22AY-recovery-chief, 2026-11-22 (file mtime is the true time), binding:\n\n10651 v1.1.3\n\nQuestion it answers (asked by the AY chief in the same console): the release manager refused R-v1.1.3-4978 placing HIMMEL-10651 (a refused guard-bypass launch after the operator's go reaches the operator's own chat, as a tamper signal) because the operator-directed ticket's source words ("tamper signal if possible") name no placement; reply "10651 v1.1.3" to place it in v1.1.3 or "10651 backlog" to leave it unplaced.\n\nReading: HIMMEL-10651 goes into v1.1.3.\n`;
+    const f = `Operator, typed in chief console HIMMEL-nextleg-2026-11-22AY-recovery-chief, 2026-11-22 (file mtime is the true time), binding:\n\n10651 v1.1.3\n\nQuestion it answers (asked by the AY chief in the same console): the release manager refused R-v1.1.3-4978 placing ACME-10651 (a refused guard-bypass launch after the operator's go reaches the operator's own chat, as a tamper signal) because the operator-directed ticket's source words ("tamper signal if possible") name no placement; reply "10651 v1.1.3" to place it in v1.1.3 or "10651 backlog" to leave it unplaced.\n\nReading: ACME-10651 goes into v1.1.3.\n`;
     expect(checkWords(f, '10651 v1.1.3')).toEqual({ ok: true });
   });
 

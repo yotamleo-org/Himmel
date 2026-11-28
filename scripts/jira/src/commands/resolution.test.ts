@@ -11,11 +11,11 @@ function stub(before: string | null, after: string | null, transitions: Transiti
   let reads = 0;
   const req = (async (method: string, path: string, body?: unknown) => {
     calls.push({ method, path, body });
-    if (path === '/issue/HIMMEL-1?fields=status,resolution') {
+    if (path === '/issue/ACME-1?fields=status,resolution') {
       const res = reads++ === 0 ? before : after;
       return { fields: { status: CLOSED, resolution: res ? { name: res } : null } };
     }
-    if (path === '/issue/HIMMEL-1/transitions' && method === 'GET') return { transitions };
+    if (path === '/issue/ACME-1/transitions' && method === 'GET') return { transitions };
     return '';
   }) as never;
   return { req, calls };
@@ -24,10 +24,10 @@ function stub(before: string | null, after: string | null, transitions: Transiti
 describe('syncResolution', () => {
   it('self-transitions and reports the before/after resolution', async () => {
     const { req, calls } = stub(null, 'Done');
-    expect(await syncResolution('HIMMEL-1', req)).toBe('HIMMEL-1 Closed: resolution (none) -> Done');
+    expect(await syncResolution('ACME-1', req)).toBe('ACME-1 Closed: resolution (none) -> Done');
     expect(calls.find((c) => c.method === 'POST')).toEqual({
       method: 'POST',
-      path: '/issue/HIMMEL-1/transitions',
+      path: '/issue/ACME-1/transitions',
       body: { transition: { id: '5' } },
     });
   });
@@ -37,13 +37,13 @@ describe('syncResolution', () => {
       { id: '4', name: 'Closed', to: { id: '9' } },
       { id: '5', name: 'Re-close', to: { id: '6' } },
     ]);
-    await syncResolution('HIMMEL-1', req);
+    await syncResolution('ACME-1', req);
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ transition: { id: '5' } });
   });
 
   it('fails loud when the status has no self-transition', async () => {
     const { req } = stub(null, null, [{ id: '1', name: 'Closed', to: { id: '1' } }]);
-    await expect(syncResolution('HIMMEL-1', req)).rejects.toThrow(/no self-transition/);
+    await expect(syncResolution('ACME-1', req)).rejects.toThrow(/no self-transition/);
   });
 
   it('fails loud when the status changed underneath', async () => {
@@ -55,6 +55,6 @@ describe('syncResolution', () => {
       if (method === 'GET') return { transitions: [{ id: '5', name: 'Closed', to: { id: '6' } }] };
       return '';
     }) as never;
-    await expect(syncResolution('HIMMEL-1', req)).rejects.toThrow(/status changed/);
+    await expect(syncResolution('ACME-1', req)).rejects.toThrow(/status changed/);
   });
 });

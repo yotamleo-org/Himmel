@@ -144,7 +144,7 @@ function mirror(issues: Array<{ key: string; fixVersions: string[]; status?: str
 }
 
 async function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -811,7 +811,7 @@ describe('release engine', () => {
   });
 
   it('refuses a ruling with no lease owner', () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'v', mode: 'observe' });
     expect(() => claim(ctx(rmEnv))).toThrow(/no lease owner/);
   });
 
@@ -1056,9 +1056,9 @@ describe('release engine', () => {
   });
 
   it('keeps operator acts and requests out of the RM and of chief-spawned workers', () => {
-    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
+    expect(() => declare(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' }))
       .toThrow(/chief-spawned worker/);
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'observe' });
     expect(() => request(ctx(rmEnv), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'rm' }))
       .toThrow(/the chief writes requests/);
   });
@@ -1167,7 +1167,7 @@ describe('release engine', () => {
   });
 
   it('declares observe only: live waits for the activation barrier', () => {
-    expect(() => declare(ctx(), { project: 'HIMMEL', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'live' }))
+    expect(() => declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '1', verbatim: 'v', mode: 'live' }))
       .toThrow(/activation barrier/);
   });
 
@@ -1275,7 +1275,7 @@ describe('admission rows enter the reducer through reduceLoaded', () => {
   });
 
   it('bad admissions line: rule() and rmRun still run', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
     writeFileSync(ledger(), 'not json at all\n');
     request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
@@ -1297,7 +1297,7 @@ describe('T8 U7: request, ruling, apply and readback converge once from every fa
   }));
   const noJudge: Judge = async () => { throw new Error('the judge is never asked with nothing claimed'); };
   const declared = (member: boolean) => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
     if (member) jira.fv.set('K-2', ['v1']);
     return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
@@ -1458,11 +1458,11 @@ describe('T8 U7: seed from the 2026-11-16 correction audit', () => {
     expect(new Set(seed.mismatch_before_correction).size).toBe(20);
     expect(seed.mismatch_before_correction).toContain(seed.later_version_move);
     expect(seed.recovery_keys).toHaveLength(9);
-    expect(seed.required_by).toEqual(Object.fromEntries([['HIMMEL-9953', 'HIMMEL-9914'], ['HIMMEL-9932', 'HIMMEL-9915']]));
+    expect(seed.required_by).toEqual(Object.fromEntries([['ACME-9953', 'ACME-9914'], ['ACME-9932', 'ACME-9915']]));
   });
 
   it('the divergence is visible with a fresh mirror and an empty queue, and one normal path per key makes Jira equal the signed placement', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
     writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${seed.decision}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${WORDS}"\n`);
     for (const k of originals) jira.fv.set(k, ['v1']);
@@ -1726,7 +1726,7 @@ describe('nothing leaves a version (S2)', () => {
 
     it('names the verified declaration of the project, with its versions', () => {
       expect(releaseForProject(env(), 'K')).toEqual([{ release: 'R1', project: 'K', current: 'v1', versions: ['v1', 'v2', 'v3'] }]);
-      expect(releaseForProject(env(), 'SALUS')).toEqual([]);
+      expect(releaseForProject(env(), 'BETA')).toEqual([]);
     });
 
     it('a release.json whose mac does not verify reads unreadable', () => {
@@ -1738,7 +1738,7 @@ describe('nothing leaves a version (S2)', () => {
     it('a release.json that is not JSON reads unreadable for every project', () => {
       writeFileSync(releaseJson(), 'not json');
       expect(releaseForProject(env(), 'K')).toBe('unreadable');
-      expect(releaseForProject(env(), 'SALUS')).toBe('unreadable');
+      expect(releaseForProject(env(), 'BETA')).toBe('unreadable');
     });
 
     it('two declarations naming the project are both returned', () => {

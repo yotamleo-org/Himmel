@@ -13,7 +13,7 @@ const CHIEF = "HIMMEL-nextleg-2026-10-07BN-roadmap-chief";
 const PRIOR = "HIMMEL-nextleg-2026-10-07BM-roadmap-chief";
 
 test("a worker's parent is the console its brief names", () => {
-  const doc = `# HIMMEL-1 — x — worker N1 (opus, native), 2026-10-07\n\n> **You are N1.** Your RETASK token is \`BN-N1-0000aaaa\`; your console is **\`${CHIEF}\`**\n> (the only session)\n\n## Results\n\n- 09:00 LIVE — started\n`;
+  const doc = `# ACME-1 — x — worker N1 (opus, native), 2026-10-07\n\n> **You are N1.** Your RETASK token is \`BN-N1-0000aaaa\`; your console is **\`${CHIEF}\`**\n> (the only session)\n\n## Results\n\n- 09:00 LIVE — started\n`;
   expect(graphOf("worker", doc)).toEqual({ parent: CHIEF, predecessor: null });
 });
 
@@ -40,7 +40,7 @@ test("a cadence session is told by its cadence fragment or its unit name, an ope
   expect(cadenceOf("qmd-cadence", ["claude"])).toBe("qmd");
   expect(cadenceOf("graphmap-himmel", ["claude"])).toBe("graphmap");
   expect(cadenceOf("scratch-session", ["claude"])).toBeNull();
-  expect(cadenceOf("HIMMEL-1-N1-x-2026-10-30", ["claude", "-n", "x"])).toBeNull();
+  expect(cadenceOf("ACME-1-N1-x-2026-10-30", ["claude", "-n", "x"])).toBeNull();
   expect(cadenceOf("pid 8", ["claude", "--settings", "/home/u/non-cadence-settings.json"])).toBeNull();
   expect(cadenceOf("pid 9", ["claude", "-p", "read cadence-settings.json"])).toBeNull();
   const registry = JSON.parse(readFileSync(join(import.meta.dir, "../../himmelctl/lib/cadence-registry.json"), "utf8"));
@@ -111,50 +111,50 @@ const route = (ticket: string, cls: string, ago: number) => rec({ ticket, class:
 
 test("cloud routes: each ticket's newest routing decides; only a CLOUD-OK inside the window is a cloud session", () => {
   const lines = [
-    route("HIMMEL-1", "CLOUD-OK", 2 * H), route("HIMMEL-1", "BLOCKED", H),
-    route("HIMMEL-2", "BLOCKED", 2 * H), route("HIMMEL-2", "CLOUD-OK", H),
-    route("HIMMEL-3", "CLOUD-OK", CLOUD_RECENT_MS + H),
-    route("HIMMEL-4", "LOCAL-NATIVE", H),
+    route("ACME-1", "CLOUD-OK", 2 * H), route("ACME-1", "BLOCKED", H),
+    route("ACME-2", "BLOCKED", 2 * H), route("ACME-2", "CLOUD-OK", H),
+    route("ACME-3", "CLOUD-OK", CLOUD_RECENT_MS + H),
+    route("ACME-4", "LOCAL-NATIVE", H),
     route("bad ticket; x", "CLOUD-OK", H),
     "{not json", "",
   ];
-  expect(cloudRoutes([{ lines, bucket: "/b" }], NOW).map((r) => r.ticket)).toEqual(["HIMMEL-2"]);
+  expect(cloudRoutes([{ lines, bucket: "/b" }], NOW).map((r) => r.ticket)).toEqual(["ACME-2"]);
 });
 
 test("cloud routes: the newest routing across every bucket decides, and names the bucket it came from", () => {
   const got = cloudRoutes([
-    { lines: [route("HIMMEL-5", "CLOUD-OK", 2 * H), route("HIMMEL-6", "CLOUD-OK", 2 * H)], bucket: "/a" },
-    { lines: [route("HIMMEL-5", "LOCAL-NATIVE", H), route("HIMMEL-6", "CLOUD-OK", H)], bucket: "/b" },
+    { lines: [route("ACME-5", "CLOUD-OK", 2 * H), route("ACME-6", "CLOUD-OK", 2 * H)], bucket: "/a" },
+    { lines: [route("ACME-5", "LOCAL-NATIVE", H), route("ACME-6", "CLOUD-OK", H)], bucket: "/b" },
   ], NOW);
-  expect(got.map((r) => [r.ticket, r.bucket])).toEqual([["HIMMEL-6", "/b"]]);
+  expect(got.map((r) => [r.ticket, r.bucket])).toEqual([["ACME-6", "/b"]]);
 });
 
 const pr = (number: number, title: string, state: string, comments: string[]) => ({ number, title, state, comments: { nodes: comments.map((body) => ({ body })) } });
 
 test("cloud PRs: the PR whose title cites the ticket; its newest CLOUD comment sets the phase; only a claude.ai session URL is kept", () => {
   const reply = { data: {
-    t0: { nodes: [pr(10, "feat: [HIMMEL-1] x", "OPEN", ["CLOUD-DONE https://claude.ai/code/session_01A\nhead"]), pr(11, "feat: [HIMMEL-10] y", "OPEN", [])] },
-    t1: { nodes: [pr(20, "fix: [HIMMEL-2] z", "OPEN", ["CLOUD-DONE https://claude.ai/code/session_02", "CLOUD-BLOCKED https://claude.ai/code/session_02\nwhich file?"])] },
-    t2: { nodes: [pr(30, "fix: [HIMMEL-3] z", "CLOSED", ["CLOUD-DONE javascript:alert(1)"])] },
+    t0: { nodes: [pr(10, "feat: [ACME-1] x", "OPEN", ["CLOUD-DONE https://claude.ai/code/session_01A\nhead"]), pr(11, "feat: [ACME-10] y", "OPEN", [])] },
+    t1: { nodes: [pr(20, "fix: [ACME-2] z", "OPEN", ["CLOUD-DONE https://claude.ai/code/session_02", "CLOUD-BLOCKED https://claude.ai/code/session_02\nwhich file?"])] },
+    t2: { nodes: [pr(30, "fix: [ACME-3] z", "CLOSED", ["CLOUD-DONE javascript:alert(1)"])] },
     t3: { nodes: [] },
   } };
-  const got = cloudPrs(reply, ["HIMMEL-1", "HIMMEL-2", "HIMMEL-3", "HIMMEL-4"]);
-  expect(got?.get("HIMMEL-1")).toEqual({ pr: 10, phase: "done", url: "https://claude.ai/code/session_01A" });
-  expect(got?.get("HIMMEL-2")).toEqual({ pr: 20, phase: "blocked", url: "https://claude.ai/code/session_02" });
-  expect(got?.get("HIMMEL-3")).toEqual({ pr: 30, phase: "closed", url: null });
-  expect(got?.get("HIMMEL-4")).toEqual({ pr: null, phase: "working", url: null });
-  expect(cloudPrs({ errors: [{ message: "rate limited" }] }, ["HIMMEL-1"])).toBeNull();
+  const got = cloudPrs(reply, ["ACME-1", "ACME-2", "ACME-3", "ACME-4"]);
+  expect(got?.get("ACME-1")).toEqual({ pr: 10, phase: "done", url: "https://claude.ai/code/session_01A" });
+  expect(got?.get("ACME-2")).toEqual({ pr: 20, phase: "blocked", url: "https://claude.ai/code/session_02" });
+  expect(got?.get("ACME-3")).toEqual({ pr: 30, phase: "closed", url: null });
+  expect(got?.get("ACME-4")).toEqual({ pr: null, phase: "working", url: null });
+  expect(cloudPrs({ errors: [{ message: "rate limited" }] }, ["ACME-1"])).toBeNull();
 });
 
 test("cloud PRs: the newest PR citing the ticket decides; a missing or malformed alias is unknown, not working", () => {
   const reply = { data: {
-    t0: { nodes: [pr(10, "feat: [HIMMEL-1] x", "MERGED", ["CLOUD-DONE https://claude.ai/code/session_01A"]), pr(12, "feat: [HIMMEL-1] again", "OPEN", [])] },
+    t0: { nodes: [pr(10, "feat: [ACME-1] x", "MERGED", ["CLOUD-DONE https://claude.ai/code/session_01A"]), pr(12, "feat: [ACME-1] again", "OPEN", [])] },
     t1: null,
     t2: { nodes: "oops" },
   } };
-  const got = cloudPrs(reply, ["HIMMEL-1", "HIMMEL-2", "HIMMEL-3", "HIMMEL-4"]);
-  expect(got?.get("HIMMEL-1")).toEqual({ pr: 12, phase: "working", url: null });
-  for (const t of ["HIMMEL-2", "HIMMEL-3", "HIMMEL-4"]) expect(got?.get(t)).toEqual({ pr: null, phase: "unknown", url: null });
+  const got = cloudPrs(reply, ["ACME-1", "ACME-2", "ACME-3", "ACME-4"]);
+  expect(got?.get("ACME-1")).toEqual({ pr: 12, phase: "working", url: null });
+  for (const t of ["ACME-2", "ACME-3", "ACME-4"]) expect(got?.get(t)).toEqual({ pr: null, phase: "unknown", url: null });
 });
 
 test("cloud GitHub read: a slow read past waitMs answers null now and fills the cache for the next poll", async () => {
@@ -165,10 +165,10 @@ test("cloud GitHub read: a slow read past waitMs answers null now and fills the 
     chmodSync(gh, 0o755);
     const opts = { gh, env: { PATH: process.env.PATH }, now: NOW + 10 * GH_TTL_MS, waitMs: 100 };
     const t0 = Date.now();
-    expect(await readCloudPrs(["HIMMEL-7"], opts)).toBeNull();
+    expect(await readCloudPrs(["ACME-7"], opts)).toBeNull();
     expect(Date.now() - t0).toBeLessThan(800);
     await Bun.sleep(1500);
-    expect((await readCloudPrs(["HIMMEL-7"], opts))?.get("HIMMEL-7")).toMatchObject({ phase: "working" });
+    expect((await readCloudPrs(["ACME-7"], opts))?.get("ACME-7")).toMatchObject({ phase: "working" });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -181,48 +181,48 @@ test("cloud GitHub read: one call per ticket set per TTL window; a failure is ca
     chmodSync(gh, 0o755);
     const calls = () => readFileSync(log, "utf8").trim().split("\n").length;
     const opts = (now: number) => ({ gh, env: { PATH: process.env.PATH }, now });
-    expect((await readCloudPrs(["HIMMEL-1"], opts(NOW)))?.get("HIMMEL-1")).toMatchObject({ phase: "working" });
-    await readCloudPrs(["HIMMEL-1"], opts(NOW + GH_TTL_MS - 1));
+    expect((await readCloudPrs(["ACME-1"], opts(NOW)))?.get("ACME-1")).toMatchObject({ phase: "working" });
+    await readCloudPrs(["ACME-1"], opts(NOW + GH_TTL_MS - 1));
     expect(calls()).toBe(1);
     writeFileSync(rc, "1");
-    expect(await readCloudPrs(["HIMMEL-1"], opts(NOW + GH_TTL_MS))).toBeNull();
-    expect(await readCloudPrs(["HIMMEL-1"], opts(NOW + GH_TTL_MS + 1))).toBeNull();
+    expect(await readCloudPrs(["ACME-1"], opts(NOW + GH_TTL_MS))).toBeNull();
+    expect(await readCloudPrs(["ACME-1"], opts(NOW + GH_TTL_MS + 1))).toBeNull();
     expect(calls()).toBe(2);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("cloud PRs: the search asks for newest-first; an open PR whose comments did not come back is unknown, not working", () => {
-  expect(cloudQuery(["HIMMEL-1"])).toContain("is:pr in:title HIMMEL-1 sort:created-desc");
+  expect(cloudQuery(["ACME-1"])).toContain("is:pr in:title ACME-1 sort:created-desc");
   const reply = { data: {
-    t0: { nodes: [{ number: 10, title: "feat: [HIMMEL-1] x", state: "OPEN", comments: null }] },
-    t1: { nodes: [{ number: 20, title: "feat: [HIMMEL-2] x", state: "MERGED" }] },
+    t0: { nodes: [{ number: 10, title: "feat: [ACME-1] x", state: "OPEN", comments: null }] },
+    t1: { nodes: [{ number: 20, title: "feat: [ACME-2] x", state: "MERGED" }] },
   } };
-  const got = cloudPrs(reply, ["HIMMEL-1", "HIMMEL-2"]);
-  expect(got?.get("HIMMEL-1")).toEqual({ pr: 10, phase: "unknown", url: null });
-  expect(got?.get("HIMMEL-2")).toEqual({ pr: 20, phase: "merged", url: null });
+  const got = cloudPrs(reply, ["ACME-1", "ACME-2"]);
+  expect(got?.get("ACME-1")).toEqual({ pr: 10, phase: "unknown", url: null });
+  expect(got?.get("ACME-2")).toEqual({ pr: 20, phase: "merged", url: null });
 });
 
 test("cloud PRs: a full search page with no exact title match is unknown (truncated), a short page stays working", () => {
   const other = (n: number) => pr(n, `feat: [HIMMEL-${n + 100}] x`, "OPEN", []);
   const full = Array.from({ length: CLOUD_PR_PAGE }, (_, i) => other(i + 1));
-  const got = cloudPrs({ data: { t0: { nodes: full }, t1: { nodes: full.slice(1) }, t2: { nodes: [...full.slice(1), pr(99, "feat: [HIMMEL-3] x", "OPEN", [])] } } }, ["HIMMEL-1", "HIMMEL-2", "HIMMEL-3"]);
-  expect(got?.get("HIMMEL-1")).toEqual({ pr: null, phase: "unknown", url: null });
-  expect(got?.get("HIMMEL-2")).toEqual({ pr: null, phase: "working", url: null });
-  expect(got?.get("HIMMEL-3")).toMatchObject({ pr: 99, phase: "working" });
-  expect(cloudQuery(["HIMMEL-1"])).toContain(`first:${CLOUD_PR_PAGE}`);
+  const got = cloudPrs({ data: { t0: { nodes: full }, t1: { nodes: full.slice(1) }, t2: { nodes: [...full.slice(1), pr(99, "feat: [ACME-3] x", "OPEN", [])] } } }, ["ACME-1", "ACME-2", "ACME-3"]);
+  expect(got?.get("ACME-1")).toEqual({ pr: null, phase: "unknown", url: null });
+  expect(got?.get("ACME-2")).toEqual({ pr: null, phase: "working", url: null });
+  expect(got?.get("ACME-3")).toMatchObject({ pr: 99, phase: "working" });
+  expect(cloudQuery(["ACME-1"])).toContain(`first:${CLOUD_PR_PAGE}`);
 });
 
 test("cloud PRs: a full comment window with no CLOUD report is unknown, not working; a report in it still decides", () => {
   const filler = Array.from({ length: CLOUD_COMMENT_WINDOW }, (_, i) => `chatter ${i}`);
   const got = cloudPrs({ data: {
-    t0: { nodes: [pr(10, "feat: [HIMMEL-1] x", "OPEN", filler)] },
-    t1: { nodes: [pr(20, "feat: [HIMMEL-2] x", "OPEN", filler.slice(1))] },
-    t2: { nodes: [pr(30, "feat: [HIMMEL-3] x", "OPEN", [...filler.slice(1), "CLOUD-DONE https://claude.ai/code/session_03"])] },
-    t3: { nodes: [pr(40, "feat: [HIMMEL-4] x", "MERGED", filler)] },
-  } }, ["HIMMEL-1", "HIMMEL-2", "HIMMEL-3", "HIMMEL-4"]);
-  expect(got?.get("HIMMEL-1")).toEqual({ pr: 10, phase: "unknown", url: null });
-  expect(got?.get("HIMMEL-2")).toEqual({ pr: 20, phase: "working", url: null });
-  expect(got?.get("HIMMEL-3")).toEqual({ pr: 30, phase: "done", url: "https://claude.ai/code/session_03" });
-  expect(got?.get("HIMMEL-4")).toEqual({ pr: 40, phase: "merged", url: null });
-  expect(cloudQuery(["HIMMEL-1"])).toContain(`last:${CLOUD_COMMENT_WINDOW}`);
+    t0: { nodes: [pr(10, "feat: [ACME-1] x", "OPEN", filler)] },
+    t1: { nodes: [pr(20, "feat: [ACME-2] x", "OPEN", filler.slice(1))] },
+    t2: { nodes: [pr(30, "feat: [ACME-3] x", "OPEN", [...filler.slice(1), "CLOUD-DONE https://claude.ai/code/session_03"])] },
+    t3: { nodes: [pr(40, "feat: [ACME-4] x", "MERGED", filler)] },
+  } }, ["ACME-1", "ACME-2", "ACME-3", "ACME-4"]);
+  expect(got?.get("ACME-1")).toEqual({ pr: 10, phase: "unknown", url: null });
+  expect(got?.get("ACME-2")).toEqual({ pr: 20, phase: "working", url: null });
+  expect(got?.get("ACME-3")).toEqual({ pr: 30, phase: "done", url: "https://claude.ai/code/session_03" });
+  expect(got?.get("ACME-4")).toEqual({ pr: 40, phase: "merged", url: null });
+  expect(cloudQuery(["ACME-1"])).toContain(`last:${CLOUD_COMMENT_WINDOW}`);
 });

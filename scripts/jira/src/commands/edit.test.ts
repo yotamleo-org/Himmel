@@ -21,7 +21,7 @@ type Impl = (method: string, path: string, body?: never) => unknown;
 const mockImpl = (f: Impl) =>
   (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string, body?: never) =>
     SNAPSHOT_GET.test(String(path)) && method === 'GET'
-      ? { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'HIMMEL-9' }, description: null } }
+      ? { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } }
       : f(method, path, body));
 describe('edit', () => {
   const orig = process.env.JIRA_SEVERITY_FIELD;
@@ -67,14 +67,14 @@ describe('edit', () => {
   });
 
   it('builds fields payload for parent only', () => {
-    const fields = buildEditFields({ parent: 'HIMMEL-199' });
-    expect(fields).toEqual({ parent: { key: 'HIMMEL-199' } });
+    const fields = buildEditFields({ parent: 'ACME-199' });
+    expect(fields).toEqual({ parent: { key: 'ACME-199' } });
   });
 
   it('combines parent with another field', () => {
-    const fields = buildEditFields({ parent: 'HIMMEL-199', priority: 'High' });
+    const fields = buildEditFields({ parent: 'ACME-199', priority: 'High' });
     expect(fields).toEqual({
-      parent: { key: 'HIMMEL-199' },
+      parent: { key: 'ACME-199' },
       priority: { name: 'High' },
     });
   });
@@ -206,11 +206,11 @@ describe('edit --add-labels', () => {
   it('sends update.labels add ops and NO fields.labels', async () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--add-labels', 'a,b']);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--add-labels', 'a,b']);
     expect(mockRequest).toHaveBeenCalledTimes(3);
     const [method, path, body] = mockRequest.mock.calls.find((c) => c[0] === 'PUT')!;
     expect(method).toBe('PUT');
-    expect(path).toBe('/issue/HIMMEL-1');
+    expect(path).toBe('/issue/ACME-1');
     expect(body).toEqual({
       update: { labels: [{ add: 'a' }, { add: 'b' }] },
     });
@@ -221,7 +221,7 @@ describe('edit --add-labels', () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
     await expect(
-      p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--labels', 'a', '--add-labels', 'b']),
+      p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--labels', 'a', '--add-labels', 'b']),
     ).rejects.toThrow(/mutually exclusive/);
     expect(mockRequest).not.toHaveBeenCalled();
   });
@@ -232,9 +232,9 @@ describe('edit --add-labels', () => {
     );
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--remove-labels', 'held']);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--remove-labels', 'held']);
     const [, path, body] = mockRequest.mock.calls.find((c) => c[0] === 'PUT')!;
-    expect(path).toBe('/issue/HIMMEL-1');
+    expect(path).toBe('/issue/ACME-1');
     expect(body).toEqual({ update: { labels: [{ remove: 'held' }] } });
   });
 
@@ -245,7 +245,7 @@ describe('edit --add-labels', () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
     await expect(
-      p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--remove-labels', 'held']),
+      p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--remove-labels', 'held']),
     ).rejects.toThrow(/remove-labels was not changed/);
   });
 
@@ -254,14 +254,14 @@ describe('edit --add-labels', () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
     await expect(
-      p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--remove-labels', 'held']),
+      p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--remove-labels', 'held']),
     ).rejects.toThrow(/remove-labels was not changed/);
   });
 
   it('control: --labels alone still sends a full-replace fields.labels, unchanged', async () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--labels', 'a,b']);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--labels', 'a,b']);
     const [, , body] = mockRequest.mock.calls.find((c) => c[0] === 'PUT')!;
     expect(body).toEqual({ fields: { labels: ['a', 'b'] } });
     expect((body as { update?: unknown }).update).toBeUndefined();
@@ -281,7 +281,7 @@ describe('edit --fix-version / --add-fix-version', () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    process.env.JIRA_PROJECT_KEY = 'HIMMEL';
+    process.env.JIRA_PROJECT_KEY = 'ACME';
     const { request } = await import('../client.js');
     mockRequest = request as unknown as ReturnType<typeof vi.fn>;
     mockImpl(async (method: string, path: string) => {
@@ -304,27 +304,27 @@ describe('edit --fix-version / --add-fix-version', () => {
 
   it('a full replace that drops an open version is refused by the leave check without --by and passes with a covering one', async () => {
     let held = ['v1.0.0'];
-    const O1: OperatorRow = { id: 'O-1', kind: 'decision', ts: '2026-11-01T00:00:00Z', decision: '1', keys: ['HIMMEL-1'], op: 'move', from_v: 'v1.0.0', to_v: 'v1.0.1' };
+    const O1: OperatorRow = { id: 'O-1', kind: 'decision', ts: '2026-11-01T00:00:00Z', decision: '1', keys: ['ACME-1'], op: 'move', from_v: 'v1.0.0', to_v: 'v1.0.1' };
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown, writer?: string, opts?: { leave?: Leave }) => {
       if (method === 'GET') return path.endsWith('/versions') ? KNOWN_VERSIONS : { fields: { fixVersions: held.map((name) => ({ name })) } };
       const after = requestedSet(held, body);
-      const verdict = leaveCheck({ key: 'HIMMEL-1', before: held, after, mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: new Set(),
-        decls: [{ release: 'R', project: 'HIMMEL', current: 'v1.0.0', versions: ['v1.0.0', 'v1.0.1'] }], ops: new Map([['R', new Map([['O-1', O1]])]]), released: new Set() });
+      const verdict = leaveCheck({ key: 'ACME-1', before: held, after, mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: new Set(),
+        decls: [{ release: 'R', project: 'ACME', current: 'v1.0.0', versions: ['v1.0.0', 'v1.0.1'] }], ops: new Map([['R', new Map([['O-1', O1]])]]), released: new Set() });
       if (!verdict.ok) throw new Error(verdict.reason);
       held = after ?? held;
       return {};
     });
     const { registerEdit } = await import('./edit.js');
-    await expect(freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--fix-version', 'v1.0.1'])).rejects.toThrow(/open version v1\.0\.0/);
+    await expect(freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--fix-version', 'v1.0.1'])).rejects.toThrow(/open version v1\.0\.0/);
     expect(held).toEqual(['v1.0.0']);
-    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--fix-version', 'v1.0.1', '--by', 'O-1']);
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'ACME-1', '--fix-version', 'v1.0.1', '--by', 'O-1']);
     expect(held).toEqual(['v1.0.1']);
   });
 
   it('validates against the project versions then sends a full-replace fields.fixVersions', async () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--fix-version', 'v1.0.0']);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--fix-version', 'v1.0.0']);
     const putCall = mockRequest.mock.calls.find((c) => c[0] === 'PUT');
     expect(putCall?.[2]).toEqual({ fields: { fixVersions: [{ name: 'v1.0.0' }] } });
   });
@@ -336,7 +336,7 @@ describe('edit --fix-version / --add-fix-version', () => {
     });
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--add-fix-version', 'v1.0.1']);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--add-fix-version', 'v1.0.1']);
     const putCall = mockRequest.mock.calls.find((c) => c[0] === 'PUT');
     expect(putCall?.[2]).toEqual({ update: { fixVersions: [{ add: { name: 'v1.0.1' } }] } });
     expect((putCall?.[2] as { fields?: unknown }).fields).toBeUndefined();
@@ -363,8 +363,8 @@ describe('edit --fix-version / --add-fix-version', () => {
     const { registerEdit } = await import('./edit.js');
     const p = freshProgram(registerEdit);
     await expect(
-      p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--fix-version', 'v9.9.9']),
-    ).rejects.toThrow(/no version named "v9\.9\.9" in project HIMMEL/);
+      p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--fix-version', 'v9.9.9']),
+    ).rejects.toThrow(/no version named "v9\.9\.9" in project ACME/);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
   });
 
@@ -376,7 +376,7 @@ describe('edit --fix-version / --add-fix-version', () => {
         'node',
         'jira',
         'edit',
-        'HIMMEL-1',
+        'ACME-1',
         '--fix-version',
         'a',
         '--add-fix-version',
@@ -395,7 +395,7 @@ describe('edit read-back of every field it sends', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    process.env.JIRA_PROJECT_KEY = 'HIMMEL';
+    process.env.JIRA_PROJECT_KEY = 'ACME';
     process.env.JIRA_SEVERITY_FIELD = 'customfield_10016';
     const { request } = await import('../client.js');
     mockRequest = request as unknown as ReturnType<typeof vi.fn>;
@@ -421,7 +421,7 @@ describe('edit read-back of every field it sends', () => {
     const p = new Command();
     p.exitOverride();
     registerEdit(p);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', ...args]);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', ...args]);
   }
 
   function issueGetPath(): string | undefined {
@@ -483,11 +483,11 @@ describe('edit read-back of every field it sends', () => {
     },
     {
       name: 'parent',
-      args: ['--parent', 'HIMMEL-199'],
+      args: ['--parent', 'ACME-199'],
       field: 'parent',
-      pass: { parent: { key: 'HIMMEL-199' } },
-      fail: { parent: { key: 'HIMMEL-7' } },
-      message: /parent was not changed.*HIMMEL-199.*HIMMEL-7/s,
+      pass: { parent: { key: 'ACME-199' } },
+      fail: { parent: { key: 'ACME-7' } },
+      message: /parent was not changed.*ACME-199.*ACME-7/s,
     },
     {
       name: 'labels',
@@ -535,8 +535,8 @@ describe('edit read-back of every field it sends', () => {
     vi.stubEnv('JIRA_BASE_URL', 'https://station.atlassian.net');
     readBack({ priority: { name: 'High' } });
     await runEdit(['--priority', 'High']);
-    expect(console.log).toHaveBeenCalledWith('HIMMEL-1 edited');
-    expect(console.log).toHaveBeenCalledWith('browse: https://station.atlassian.net/browse/HIMMEL-1');
+    expect(console.log).toHaveBeenCalledWith('ACME-1 edited');
+    expect(console.log).toHaveBeenCalledWith('browse: https://station.atlassian.net/browse/ACME-1');
     vi.unstubAllEnvs();
   });
 
@@ -544,17 +544,17 @@ describe('edit read-back of every field it sends', () => {
     it(`${c.name}: reads ${c.field} back after the PUT and succeeds when it matches`, async () => {
       readBack(c.pass);
       await runEdit(c.args);
-      expect(issueGetPath()).toBe(`/issue/HIMMEL-1?fields=${c.field}`);
+      expect(issueGetPath()).toBe(`/issue/ACME-1?fields=${c.field}`);
       const putIdx = mockRequest.mock.calls.findIndex((x) => x[0] === 'PUT');
       const getIdx = mockRequest.mock.calls.findIndex((x) => x[1] === issueGetPath());
       expect(getIdx).toBeGreaterThan(putIdx);
-      expect(console.log).toHaveBeenCalledWith('HIMMEL-1 edited');
+      expect(console.log).toHaveBeenCalledWith('ACME-1 edited');
     });
 
     it(`${c.name}: fails naming the field when the read-back does not match`, async () => {
       readBack(c.fail);
       await expect(runEdit(c.args)).rejects.toThrow(c.message);
-      expect(console.log).not.toHaveBeenCalledWith('HIMMEL-1 edited');
+      expect(console.log).not.toHaveBeenCalledWith('ACME-1 edited');
     });
   }
 
@@ -565,20 +565,20 @@ describe('edit read-back of every field it sends', () => {
     ).rejects.toThrow(/priority was not changed[\s\S]*title was not changed/);
     const gets = mockRequest.mock.calls.filter((c) => c[0] === 'GET' && !isSnapshot(c));
     expect(gets).toHaveLength(1);
-    expect(gets[0][1]).toBe('/issue/HIMMEL-1?fields=priority,summary,labels');
+    expect(gets[0][1]).toBe('/issue/ACME-1?fields=priority,summary,labels');
   });
 
   it('treats a missing field in the read-back as a mismatch', async () => {
     readBack({});
-    await expect(runEdit(['--parent', 'HIMMEL-199'])).rejects.toThrow(
-      /parent was not changed.*HIMMEL-199.*none/s,
+    await expect(runEdit(['--parent', 'ACME-199'])).rejects.toThrow(
+      /parent was not changed.*ACME-199.*none/s,
     );
   });
 
   it('accepts an emptied description when --desc is empty', async () => {
     readBack({ description: null });
     await runEdit(['--desc', '']);
-    expect(console.log).toHaveBeenCalledWith('HIMMEL-1 edited');
+    expect(console.log).toHaveBeenCalledWith('ACME-1 edited');
   });
 });
 
@@ -605,7 +605,7 @@ describe('edit into a frozen version', () => {
     const p = new Command();
     p.exitOverride();
     registerEdit(p);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', ...args]);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', ...args]);
   };
 
   beforeEach(async () => {
@@ -614,7 +614,7 @@ describe('edit into a frozen version', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const k of ENV) saved[k] = process.env[k];
     for (const k of ENV) delete process.env[k];
-    process.env.JIRA_PROJECT_KEY = 'HIMMEL';
+    process.env.JIRA_PROJECT_KEY = 'ACME';
     dir = mkdtempSync(join(tmpdir(), 'edit-admissions-'));
     process.env.HANDOVER_DIR = dir;
     const { request } = await import('../client.js');
@@ -656,13 +656,13 @@ describe('edit into a frozen version', () => {
   it('admits with --gate and appends the gate row after the edit', async () => {
     await edit('--fix-version', 'v1.1.3', '--gate', 'critical');
     expect(puts()).toHaveLength(1);
-    expect(ledger()).toMatchObject([{ key: 'HIMMEL-1', version: 'v1.1.3', gate: 'critical' }]);
+    expect(ledger()).toMatchObject([{ key: 'ACME-1', version: 'v1.1.3', gate: 'critical' }]);
   });
 
   it('records the admission even when another field fails its read-back', async () => {
     await expect(edit('--add-fix-version', 'v1.1.3', '--gate', 'critical', '--priority', 'Highest')).rejects.toThrow();
     expect(puts()).toHaveLength(1);
-    expect(ledger()).toMatchObject([{ key: 'HIMMEL-1', version: 'v1.1.3', gate: 'critical' }]);
+    expect(ledger()).toMatchObject([{ key: 'ACME-1', version: 'v1.1.3', gate: 'critical' }]);
   });
 
   it('writes no admission row when Jira drops the fixVersions field', async () => {
@@ -694,7 +694,7 @@ describe('edit into a frozen version', () => {
     await edit('--add-fix-version', 'v1.1.3', '--chief-override', 'fixes the broken console flow');
     expect(puts()).toHaveLength(1);
     expect(ledger()).toMatchObject([
-      { key: 'HIMMEL-1', version: 'v1.1.3', kind: 'override', reason: 'fixes the broken console flow' },
+      { key: 'ACME-1', version: 'v1.1.3', kind: 'override', reason: 'fixes the broken console flow' },
     ]);
   });
 
@@ -728,7 +728,7 @@ describe('edit: a remainder and a residual never share a ticket', () => {
       const key = /^\/issue\/([A-Z]+-\d+)/.exec(path)?.[1];
       if (key === undefined) return {};
       if (method === 'GET') {
-        return { fields: { issuetype: { name: 'Task' }, labels: state[key] ?? [], parent: { key: 'HIMMEL-9' }, description: null, fixVersions: [], versions: [{ name: 'v1.1.3' }] } };
+        return { fields: { issuetype: { name: 'Task' }, labels: state[key] ?? [], parent: { key: 'ACME-9' }, description: null, fixVersions: [], versions: [{ name: 'v1.1.3' }] } };
       }
       if (method === 'PUT') {
         let labels = body?.fields?.labels ?? state[key] ?? [];
@@ -752,11 +752,11 @@ describe('edit: a remainder and a residual never share a ticket', () => {
   const puts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT');
 
   it('--remove-labels residual --add-labels remainder is one PUT of both operations, with no fields.labels', async () => {
-    state['HIMMEL-901'] = ['residual', 'standalone', 'concurrent'];
-    await run('HIMMEL-901', '--remove-labels', 'residual', '--add-labels', 'remainder');
+    state['ACME-901'] = ['residual', 'standalone', 'concurrent'];
+    await run('ACME-901', '--remove-labels', 'residual', '--add-labels', 'remainder');
     expect(puts()).toHaveLength(1);
     expect(puts()[0]![2]).toEqual({ update: { labels: [{ remove: 'residual' }, { add: 'remainder' }] } });
-    expect(state['HIMMEL-901']).toEqual(['standalone', 'concurrent', 'remainder']);
+    expect(state['ACME-901']).toEqual(['standalone', 'concurrent', 'remainder']);
   });
 
   it.each([
@@ -764,35 +764,35 @@ describe('edit: a remainder and a residual never share a ticket', () => {
     ['residual on a remainder ticket', ['remainder', 'standalone'], 'residual'],
     ['phase:build on a phase:design ticket', ['phase:design', 'standalone'], 'phase:build'],
   ] as const)('a label named in both --remove-labels and --add-labels (%s) is refused before any request', async (_n, labels, both) => {
-    state['HIMMEL-901'] = [...labels];
-    await expect(run('HIMMEL-901', '--remove-labels', both, '--add-labels', both)).rejects.toThrow(/names .* in both --remove-labels and --add-labels/);
+    state['ACME-901'] = [...labels];
+    await expect(run('ACME-901', '--remove-labels', both, '--add-labels', both)).rejects.toThrow(/names .* in both --remove-labels and --add-labels/);
     expect(mockRequest).not.toHaveBeenCalled();
-    expect(state['HIMMEL-901']).toEqual(labels);
+    expect(state['ACME-901']).toEqual(labels);
   });
 
   it('--add-labels remainder on a residual ticket is refused with no PUT', async () => {
-    state['HIMMEL-901'] = ['residual', 'standalone'];
-    await expect(run('HIMMEL-901', '--add-labels', 'remainder')).rejects.toThrow(/HIMMEL-901: the labels would hold remainder and a review residual label, which never share a ticket; nothing changed/);
+    state['ACME-901'] = ['residual', 'standalone'];
+    await expect(run('ACME-901', '--add-labels', 'remainder')).rejects.toThrow(/ACME-901: the labels would hold remainder and a review residual label, which never share a ticket; nothing changed/);
     expect(puts()).toHaveLength(0);
   });
 
   it('--labels remainder,residual is refused with no PUT', async () => {
-    state['HIMMEL-901'] = ['standalone'];
-    await expect(run('HIMMEL-901', '--labels', 'remainder,residual,standalone')).rejects.toThrow(/the labels would hold remainder and a review residual label/);
+    state['ACME-901'] = ['standalone'];
+    await expect(run('ACME-901', '--labels', 'remainder,residual,standalone')).rejects.toThrow(/the labels would hold remainder and a review residual label/);
     expect(puts()).toHaveLength(0);
   });
 
   it('--residual-of on a remainder ticket is refused, nothing written', async () => {
-    state['HIMMEL-900'] = [];
-    state['HIMMEL-901'] = ['remainder', 'standalone'];
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/HIMMEL-901 is a remainder of its parent, not a review residual; nothing changed/);
+    state['ACME-900'] = [];
+    state['ACME-901'] = ['remainder', 'standalone'];
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/ACME-901 is a remainder of its parent, not a review residual; nothing changed/);
     expect(puts()).toHaveLength(0);
   });
 
   it('--residual-of on a residual ticket adds residual-depth-1, as before', async () => {
-    state['HIMMEL-900'] = [];
-    state['HIMMEL-901'] = ['residual', 'standalone'];
-    await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+    state['ACME-900'] = [];
+    state['ACME-901'] = ['residual', 'standalone'];
+    await run('ACME-901', '--residual-of', 'ACME-900');
     expect(puts()).toHaveLength(1);
     expect((puts()[0]![2] as { update: unknown }).update).toMatchObject({ labels: [{ add: 'residual-depth-1' }] });
   });
@@ -840,11 +840,11 @@ describe('edit --residual-of', () => {
     mockRequest.mock.calls.filter((c) => c[0] === 'PUT').map((c) => ({ path: c[1], body: c[2] }));
 
   it('a parent with no depth label stamps residual-depth-1 and affects-version, keeping fixVersions', async () => {
-    issues['HIMMEL-900'] = { labels: ['operator-directed'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-1'], fixVersions: [{ name: 'v1.1.3' }] };
-    await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+    issues['ACME-900'] = { labels: ['operator-directed'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-1'], fixVersions: [{ name: 'v1.1.3' }] };
+    await run('ACME-901', '--residual-of', 'ACME-900');
     const [put] = puts();
-    expect(put.path).toBe('/issue/HIMMEL-901');
+    expect(put.path).toBe('/issue/ACME-901');
     expect(put.body.update?.['labels']).toEqual([{ add: 'residual-depth-1' }]);
     expect(put.body.fields?.['versions']).toEqual([{ name: 'v1.1.3' }]);
     expect(put.body.update?.['fixVersions']).toBeUndefined();
@@ -856,7 +856,7 @@ describe('edit --residual-of', () => {
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
     vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
-    vi.stubEnv('JIRA_PROJECT_KEY', 'HIMMEL');
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
     const errs: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
     try {
@@ -866,9 +866,9 @@ describe('edit --residual-of', () => {
       rp.exitOverride();
       registerRelease(rp);
       await rp.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R1', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
-      issues['HIMMEL-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
-      issues['HIMMEL-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
-      await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+      issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+      issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
+      await run('ACME-901', '--residual-of', 'ACME-900');
       expect(errs.some((e) => /REQ Q-R1-0001/.test(e))).toBe(true);
     } finally {
       vi.unstubAllEnvs();
@@ -877,54 +877,54 @@ describe('edit --residual-of', () => {
   });
 
   it('a depth-1 parent stamps residual-depth-2 and removes the fixVersions', async () => {
-    issues['HIMMEL-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
-    await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+    issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
+    await run('ACME-901', '--residual-of', 'ACME-900');
     const [put] = puts();
     expect(put.body.update?.['labels']).toEqual([{ add: 'residual-depth-2' }]);
     expect(put.body.update?.['fixVersions']).toEqual([{ remove: { name: 'v1.1.3' } }]);
   });
 
   it('at depth 2 the drop of an open declared version meets the leave check: refused, and the ticket keeps its version', async () => {
-    issues['HIMMEL-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
+    issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
     const base = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown, writer?: string, opts?: { leave?: Leave }) => {
-      if (method === 'PUT' && path === '/issue/HIMMEL-901') {
-        const before = (issues['HIMMEL-901'].fixVersions ?? []).map((v) => v.name);
-        const verdict = leaveCheck({ key: 'HIMMEL-901', before, after: requestedSet(before, body), mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: new Set(),
-          decls: [{ release: 'R', project: 'HIMMEL', current: 'v1.1.3', versions: ['v1.1.3', 'v1.1.4'] }], ops: new Map(), released: new Set() });
+      if (method === 'PUT' && path === '/issue/ACME-901') {
+        const before = (issues['ACME-901'].fixVersions ?? []).map((v) => v.name);
+        const verdict = leaveCheck({ key: 'ACME-901', before, after: requestedSet(before, body), mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: new Set(),
+          decls: [{ release: 'R', project: 'ACME', current: 'v1.1.3', versions: ['v1.1.3', 'v1.1.4'] }], ops: new Map(), released: new Set() });
         if (!verdict.ok) throw new Error(verdict.reason);
       }
       return base(method, path, body as never);
     });
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/open version v1\.1\.3/);
-    expect(issues['HIMMEL-901'].fixVersions).toEqual([{ name: 'v1.1.3' }]);
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/open version v1\.1\.3/);
+    expect(issues['ACME-901'].fixVersions).toEqual([{ name: 'v1.1.3' }]);
   });
 
   it('a depth-2 parent stamps residual-depth-3 and removes the fixVersions', async () => {
-    issues['HIMMEL-900'] = { labels: ['residual-depth-2'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-3'], fixVersions: [{ name: 'v1.1.3' }] };
-    await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+    issues['ACME-900'] = { labels: ['residual-depth-2'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-3'], fixVersions: [{ name: 'v1.1.3' }] };
+    await run('ACME-901', '--residual-of', 'ACME-900');
     const [put] = puts();
     expect(put.body.update?.['labels']).toEqual([{ add: 'residual-depth-3' }]);
     expect(put.body.update?.['fixVersions']).toEqual([{ remove: { name: 'v1.1.3' } }]);
   });
 
   it('a leading-zero parent label is read as decimal', async () => {
-    issues['HIMMEL-900'] = { labels: ['residual-depth-08'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-9'], fixVersions: [] };
-    await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+    issues['ACME-900'] = { labels: ['residual-depth-08'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-9'], fixVersions: [] };
+    await run('ACME-901', '--residual-of', 'ACME-900');
     expect(puts()[0].body.update?.['labels']).toEqual([{ add: 'residual-depth-9' }]);
   });
 
   it('refuses a --residual-of that is not a ticket key, before any request', async () => {
-    await expect(run('HIMMEL-901', '--residual-of', 'bogus')).rejects.toThrow(/ticket key/);
+    await expect(run('ACME-901', '--residual-of', 'bogus')).rejects.toThrow(/ticket key/);
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
   it('refuses a ticket as its own residual parent, before any request', async () => {
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-901')).rejects.toThrow(/cannot be its own residual parent/);
+    await expect(run('ACME-901', '--residual-of', 'ACME-901')).rejects.toThrow(/cannot be its own residual parent/);
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
@@ -936,36 +936,36 @@ describe('edit --residual-of', () => {
     ['--add-fix-version', 'v1.1.3'],
     ['--affects-version', 'v1.1.3'],
   ])('refuses --residual-of combined with %s', async (flag, value) => {
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900', flag, value)).rejects.toThrow(/cannot be combined/);
+    await expect(run('ACME-901', '--residual-of', 'ACME-900', flag, value)).rejects.toThrow(/cannot be combined/);
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
   it('fails loud when a depth >= 2 residual still reads back with its fixVersion', async () => {
     dropFixVersions = false;
-    issues['HIMMEL-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/fix-version was not changed/);
+    issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/fix-version was not changed/);
   });
 
   it('refuses to guess the depth when the parent read carries no labels list', async () => {
-    issues['HIMMEL-900'] = {};
-    issues['HIMMEL-901'] = { labels: [], fixVersions: [{ name: 'v1.1.3' }] };
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/read of HIMMEL-900 carried no labels list/);
+    issues['ACME-900'] = {};
+    issues['ACME-901'] = { labels: [], fixVersions: [{ name: 'v1.1.3' }] };
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/read of ACME-900 carried no labels list/);
     expect(puts()).toHaveLength(0);
   });
 
   it('refuses to skip the fixVersion drop when the own read carries no fixVersions list', async () => {
-    issues['HIMMEL-900'] = { labels: ['residual-depth-1'] };
-    issues['HIMMEL-901'] = { labels: [] };
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/read of HIMMEL-901 carried no fixVersions list/);
+    issues['ACME-900'] = { labels: ['residual-depth-1'] };
+    issues['ACME-901'] = { labels: [] };
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/read of ACME-901 carried no fixVersions list/);
     expect(puts()).toHaveLength(0);
   });
 
   it('fails loud when the read-back carries no fixVersions list at all', async () => {
     omitFixVersionsReadBack = true;
-    issues['HIMMEL-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
-    issues['HIMMEL-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
-    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/fix-version was not changed.*no fixVersions list/s);
+    issues['ACME-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['ACME-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
+    await expect(run('ACME-901', '--residual-of', 'ACME-900')).rejects.toThrow(/fix-version was not changed.*no fixVersions list/s);
   });
 });
 
@@ -981,7 +981,7 @@ describe('edit keeps the ticket standard', () => {
   it('a read-back that fails after the PUT is reported as unconfirmed, not as a refusal', async () => {
     (request as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && String(path).includes('fields=description,labels,parent,issuetype')) {
-        return { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'HIMMEL-9' }, description: null } };
+        return { fields: { issuetype: { name: 'Task' }, labels: ['standalone'], parent: { key: 'ACME-9' }, description: null } };
       }
       if (method === 'GET') throw new Error('HTTP 503');
       return {};
@@ -990,7 +990,7 @@ describe('edit keeps the ticket standard', () => {
     const p = new Command();
     p.exitOverride();
     registerEdit(p);
-    await expect(p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--priority', 'High'])).rejects.toThrow(/PUT was sent but the read-back failed.*unconfirmed/);
+    await expect(p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--priority', 'High'])).rejects.toThrow(/PUT was sent but the read-back failed.*unconfirmed/);
   });
 
   it('a ticket whose current state cannot be read is refused before the PUT', async () => {
@@ -1002,7 +1002,7 @@ describe('edit keeps the ticket standard', () => {
     const p = new Command();
     p.exitOverride();
     registerEdit(p);
-    await expect(p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--desc', 'x'])).rejects.toThrow(/could not be read.*refusing to edit it blind/);
+    await expect(p.parseAsync(['node', 'jira', 'edit', 'ACME-1', '--desc', 'x'])).rejects.toThrow(/could not be read.*refusing to edit it blind/);
     expect((request as unknown as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
   });
 });
@@ -1022,7 +1022,7 @@ describe('edit --phase swaps the one phase label', () => {
     applyRemove = true;
     mockRequest().mockImplementation(async (method: string, path: string, body?: { update?: { labels?: Array<{ add?: string; remove?: string }> } }) => {
       if (method === 'GET' && SNAPSHOT_GET.test(String(path))) {
-        return { fields: { issuetype: { name: 'Task' }, labels: [...labels], parent: { key: 'HIMMEL-9' }, description: null } };
+        return { fields: { issuetype: { name: 'Task' }, labels: [...labels], parent: { key: 'ACME-9' }, description: null } };
       }
       if (method === 'GET') return { fields: { labels: [...labels] } };
       if (method === 'PUT') {
@@ -1040,7 +1040,7 @@ describe('edit --phase swaps the one phase label', () => {
     const p = new Command();
     p.exitOverride();
     registerEdit(p);
-    await p.parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', ...args]);
+    await p.parseAsync(['node', 'jira', 'edit', 'ACME-1', ...args]);
   }
 
   it('--phase sliced on a phase:design ticket sends the swap in one PUT and reads the labels back', async () => {

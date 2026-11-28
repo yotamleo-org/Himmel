@@ -54,7 +54,7 @@ test("a native worker's cache reads are priced at its model's rate", () => {
   expect(price("claude-fable-5-1")).toBe(30 + 3000 + 1500);
   expect(price("claude-mystery-1")).toBe(30 + 12000 + 1500);
 });
-const ID = { session: "s1", worker: "HIMMEL-901-N9001-worker", ticket: "HIMMEL-901", model: "gpt-6.1-sol" };
+const ID = { session: "s1", worker: "ACME-901-N9001-worker", ticket: "ACME-901", model: "gpt-6.1-sol" };
 
 test("a claudex cost row is priced from the codex bank delta, never at Claude weights", () => {
   const bank = readCodexBank(cache(46), NOW)!;

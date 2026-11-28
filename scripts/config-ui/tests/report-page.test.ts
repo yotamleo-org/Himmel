@@ -232,8 +232,8 @@ test("a newest report older than 36 hours warns that the cadence has not run", (
 });
 
 const NEW_HEADINGS = GEN.replace("## 💸 Spend per shift", [
-  "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | HIMMEL-1 | x |", "", "### Commits (5 on Tue 27 Oct)", "", "```", "abc x", "```", "",
-  "### Moved to Done on Tue 27 Oct (2)", "", "- HIMMEL-2 y", "", "## 🧯 Failure review", "", "Digest window (its own 24 h, not the report day): a to b", "",
+  "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | ACME-1 | x |", "", "### Commits (5 on Tue 27 Oct)", "", "```", "abc x", "```", "",
+  "### Moved to Done on Tue 27 Oct (2)", "", "- ACME-2 y", "", "## 🧯 Failure review", "", "Digest window (its own 24 h, not the report day): a to b", "",
   "| Class | Kind | Rows | Workers | New or recurring | Route |", "|---|---|---|---|---|---|", "| tool/x | tool | 9 | 3 | new | none |", "",
   "## 💸 Spend per shift"].join("\n"));
 

@@ -175,7 +175,7 @@ if [ "$rc" -ne 0 ]; then pass "status --unacked from an unbound process is refus
 out=$("$BUS" status legA 2>&1)
 case "$out" in live|gone) pass "bus status <name> keeps its live/gone meaning" ;; *) fail "status name: $out" ;; esac
 
-echo "== wait (HIMMEL-4831) =="
+echo "== wait =="
 "$BUS" register waiter --role worker --chief con >/dev/null 2>&1
 t0=$(date +%s)
 out=$(as waiter wait --timeout 1 2>&1); rc=$?
@@ -200,7 +200,7 @@ if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && grep -q 'positive number of seconds' <<
 out=$(as waiter wait --timeout 99999999999999999999999999 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && grep -q 'at most 86400 seconds' <<< "$out"; then pass "wait refuses a --timeout beyond the cap"; else fail "huge timeout (rc=$rc): $out"; fi
 
-echo "== succession adopt + unread (HIMMEL-6127) =="
+echo "== succession adopt + unread =="
 "$BUS" register con2 --role chief --predecessor con >/dev/null 2>&1
 printf 'your console is now con2\n' > "$tmp/relay"
 as con send legA "$tmp/relay" >/dev/null 2>&1

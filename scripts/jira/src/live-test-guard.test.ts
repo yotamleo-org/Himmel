@@ -137,19 +137,19 @@ describe('parseOwnKeys', () => {
       expect([value, parseOwnKeys(value) !== null]).toEqual([value, verdict === 'accept']);
     }
     expect(parseOwnKeys('none')).toEqual([]);
-    expect(parseOwnKeys('HIMMEL-1,LUNA-22')).toEqual(['HIMMEL-1', 'LUNA-22']);
+    expect(parseOwnKeys('ACME-1,GAMMA-22')).toEqual(['ACME-1', 'GAMMA-22']);
   });
 });
 
 describe('liveTestContext', () => {
   it('I4 marker is the union of own env and every claude ancestor', () => {
-    const marked = [claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=HIMMEL-1', 'HOME=/h']), bash(20, 10), self(30, 20)];
+    const marked = [claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=ACME-1', 'HOME=/h']), bash(20, 10), self(30, 20)];
     const root = fakeProc([init, ...marked]);
-    expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toMatchObject({ set: true, ownKeys: ['HIMMEL-1'] });
+    expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toMatchObject({ set: true, ownKeys: ['ACME-1'] });
     expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: '' } }).set).toBe(true);
-    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: 'HIMMEL-1,HIMMEL-2' } }).ownKeys).toEqual(['HIMMEL-1']);
-    const nested = fakeProc([init, claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=HIMMEL-1']), claude(15, 10, []), bash(20, 15), self(30, 20)]);
-    expect(liveTestContext({ procRoot: nested, pid: 30, env: {} })).toMatchObject({ set: true, ownKeys: ['HIMMEL-1'] });
+    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: 'ACME-1,ACME-2' } }).ownKeys).toEqual(['ACME-1']);
+    const nested = fakeProc([init, claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=ACME-1']), claude(15, 10, []), bash(20, 15), self(30, 20)]);
+    expect(liveTestContext({ procRoot: nested, pid: 30, env: {} })).toMatchObject({ set: true, ownKeys: ['ACME-1'] });
   });
 
   it('I4 a native versioned claude is recognised', () => {
@@ -169,19 +169,19 @@ describe('liveTestContext', () => {
   });
 
   it('a bash ancestor whose environ carries the marker is not a claude', () => {
-    const root = fakeProc([init, bash(20, 1, ['HIMMEL_JIRA_LIVE_TEST=HIMMEL-1']), self(30, 20)]);
+    const root = fakeProc([init, bash(20, 1, ['HIMMEL_JIRA_LIVE_TEST=ACME-1']), self(30, 20)]);
     expect(isClaudeProc(root, 20)).toBe(false);
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} }).set).toBe(false);
   });
 
   it('I4 an unreadable claude ancestor environ is marked with no own keys', () => {
     const root = fakeProc([init, claude(10, 1, null), self(30, 10)]);
-    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: 'HIMMEL-1', HIMMEL_CONFIG_DIR: '/c' } }))
+    expect(liveTestContext({ procRoot: root, pid: 30, env: { HIMMEL_JIRA_LIVE_TEST: 'ACME-1', HIMMEL_CONFIG_DIR: '/c' } }))
       .toEqual({ set: true, ownKeys: [], configDir: null });
   });
 
   it('a vanished ancestor ends the walk', () => {
-    const root = fakeProc([init, claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=HIMMEL-1']), self(30, 20)]);
+    const root = fakeProc([init, claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=ACME-1']), self(30, 20)]);
     expect(liveTestContext({ procRoot: root, pid: 30, env: {} })).toEqual({ set: false, ownKeys: [], configDir: null });
   });
 
@@ -191,7 +191,7 @@ describe('liveTestContext', () => {
   });
 
   it('I4 a real exec -a claude child is walked on the real /proc', async () => {
-    const env = { ...process.env, HIMMEL_JIRA_LIVE_TEST: 'HIMMEL-1' };
+    const env = { ...process.env, HIMMEL_JIRA_LIVE_TEST: 'ACME-1' };
     delete env.VITEST;
     const child = spawn('bash', ['-c', 'exec -a claude bash -c \'sleep 30 & echo $!; wait\''], { env, stdio: ['ignore', 'pipe', 'ignore'] });
     try {
@@ -199,7 +199,7 @@ describe('liveTestContext', () => {
         child.stdout.once('data', (d: Buffer) => res(Number(String(d).trim())));
         child.once('error', rej);
       });
-      expect(liveTestContext({ pid: grandchild, env: {} })).toMatchObject({ set: true, ownKeys: ['HIMMEL-1'] });
+      expect(liveTestContext({ pid: grandchild, env: {} })).toMatchObject({ set: true, ownKeys: ['ACME-1'] });
       process.kill(grandchild);
     } finally {
       child.kill();
@@ -235,7 +235,7 @@ describe('liveTestContext', () => {
   });
 
   it('under the vitest harness the ancestor walk is skipped', () => {
-    const root = fakeProc([init, claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=HIMMEL-1']), self(30, 10)]);
+    const root = fakeProc([init, claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=ACME-1']), self(30, 10)]);
     expect(liveTestContext({ procRoot: root, pid: 30, env: { VITEST: 'true' } }).set).toBe(false);
   });
 });
@@ -244,7 +244,7 @@ describe('writeTargets: the route table as anchored patterns', () => {
   const API = '/rest/api/3';
   const AGILE = '/rest/agile/1.0';
   it.each([
-    ['GET is a read', API, 'GET', '/issue/HIMMEL-1?fields=project', undefined],
+    ['GET is a read', API, 'GET', '/issue/ACME-1?fields=project', undefined],
     ['approximate-count is a read', API, 'POST', '/search/approximate-count', { jql: 'project = X' }],
   ])('%s', (_name, apiBase, method, path, body) => {
     expect(writeTargets(apiBase, method, path, body)).toEqual({ kind: 'read' });
@@ -256,13 +256,13 @@ describe('writeTargets: the route table as anchored patterns', () => {
     ['create by id', API, 'POST', '/issue', { fields: { project: { id: '10132' } } },
       { kind: 'targets', project: { id: '10132' }, issues: [] }],
     ['create with a parent and body links', API, 'POST', '/issue',
-      { fields: { project: { key: 'HTEST' }, parent: { key: 'HIMMEL-2' }, issuelinks: [{ outwardIssue: { key: 'LUNA-3' } }] } },
-      { kind: 'targets', project: { key: 'HTEST' }, issues: ['HIMMEL-2', 'LUNA-3'] }],
-    ['edit', API, 'PUT', '/issue/HTEST-6', { update: { issuelinks: [{ add: { outwardIssue: { key: 'HIMMEL-1' } } }] } },
-      { kind: 'targets', issues: ['HTEST-6', 'HIMMEL-1'] }],
+      { fields: { project: { key: 'HTEST' }, parent: { key: 'ACME-2' }, issuelinks: [{ outwardIssue: { key: 'GAMMA-3' } }] } },
+      { kind: 'targets', project: { key: 'HTEST' }, issues: ['ACME-2', 'GAMMA-3'] }],
+    ['edit', API, 'PUT', '/issue/HTEST-6', { update: { issuelinks: [{ add: { outwardIssue: { key: 'ACME-1' } } }] } },
+      { kind: 'targets', issues: ['HTEST-6', 'ACME-1'] }],
     ['edit by numeric id', API, 'PUT', '/issue/10001', { fields: { summary: 's' } }, { kind: 'targets', issues: ['10001'] }],
-    ['edit setting the parent through update', API, 'PUT', '/issue/HTEST-6', { update: { parent: [{ set: { key: 'HIMMEL-2' } }] } },
-      { kind: 'targets', issues: ['HTEST-6', 'HIMMEL-2'] }],
+    ['edit setting the parent through update', API, 'PUT', '/issue/HTEST-6', { update: { parent: [{ set: { key: 'ACME-2' } }] } },
+      { kind: 'targets', issues: ['HTEST-6', 'ACME-2'] }],
     ['comment', API, 'POST', '/issue/HTEST-1/comment', { body: {} }, { kind: 'targets', issues: ['HTEST-1'] }],
     ['comment edit', API, 'PUT', '/issue/HTEST-1/comment/10200', { body: {} }, { kind: 'targets', issues: ['HTEST-1'] }],
     ['transition', API, 'POST', '/issue/HTEST-1/transitions', { transition: { id: '31' } }, { kind: 'targets', issues: ['HTEST-1'] }],
@@ -272,8 +272,8 @@ describe('writeTargets: the route table as anchored patterns', () => {
     ['attachments', API, 'POST', '/issue/HTEST-1/attachments', undefined, { kind: 'targets', issues: ['HTEST-1'] }],
     ['unwatch, the one query-string shape', API, 'DELETE', '/issue/HTEST-1/watchers?accountId=557058%3Aabc-12', undefined,
       { kind: 'targets', issues: ['HTEST-1'] }],
-    ['issueLink create', API, 'POST', '/issueLink', { type: { name: 'Blocks' }, inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'HIMMEL-2' } },
-      { kind: 'targets', issues: ['HTEST-1', 'HIMMEL-2'] }],
+    ['issueLink create', API, 'POST', '/issueLink', { type: { name: 'Blocks' }, inwardIssue: { key: 'HTEST-1' }, outwardIssue: { key: 'ACME-2' } },
+      { kind: 'targets', issues: ['HTEST-1', 'ACME-2'] }],
     ['issueLink delete', API, 'DELETE', '/issueLink/10010', undefined, { kind: 'targets', issues: [], links: ['10010'] }],
     ['version create by key', API, 'POST', '/version', { project: 'HTEST', name: 'v1' }, { kind: 'targets', project: { key: 'HTEST' }, issues: [] }],
     ['version create by id', API, 'POST', '/version', { projectId: 10132, name: 'v1' }, { kind: 'targets', project: { id: '10132' }, issues: [] }],
@@ -282,7 +282,7 @@ describe('writeTargets: the route table as anchored patterns', () => {
     ['rank', AGILE, 'PUT', '/issue/rank', { issues: ['HTEST-1', 'HTEST-2'], rankBeforeIssue: 'HTEST-3' },
       { kind: 'targets', issues: ['HTEST-1', 'HTEST-2', 'HTEST-3'] }],
     ['backlog', AGILE, 'POST', '/backlog/issue', { issues: ['HTEST-1'] }, { kind: 'targets', issues: ['HTEST-1'] }],
-    ['sprint issue move', AGILE, 'POST', '/sprint/7/issue', { issues: ['HTEST-1', 'HIMMEL-4'] }, { kind: 'targets', issues: ['HTEST-1', 'HIMMEL-4'] }],
+    ['sprint issue move', AGILE, 'POST', '/sprint/7/issue', { issues: ['HTEST-1', 'ACME-4'] }, { kind: 'targets', issues: ['HTEST-1', 'ACME-4'] }],
   ])('maps %s', (_name, apiBase, method, path, body, want) => {
     expect(writeTargets(apiBase, method, path, body)).toEqual(want);
   });
@@ -293,7 +293,7 @@ describe('writeTargets: the route table as anchored patterns', () => {
     ['sprint update', AGILE, 'POST', '/sprint/7', { state: 'active' }],
     ['a Confluence page', '/wiki/api/v2', 'POST', '/pages', {}],
     ['field admin', API, 'POST', '/field', {}],
-    ['a dot-dot segment', API, 'POST', '/issue/HTEST-1/../HIMMEL-1/comment', {}],
+    ['a dot-dot segment', API, 'POST', '/issue/HTEST-1/../ACME-1/comment', {}],
     ['a percent-escape', API, 'POST', '/issue/HTEST-1/%2e%2e/comment', {}],
     ['a doubled slash', API, 'POST', '/issue//HTEST-1/comment', {}],
     ['a trailing slash', API, 'POST', '/issue/HTEST-1/comment/', {}],
@@ -305,9 +305,9 @@ describe('writeTargets: the route table as anchored patterns', () => {
     ['a watcher query on a POST', API, 'POST', '/issue/HTEST-1/watchers?accountId=abc', 'abc'],
     ['a malformed body key', API, 'POST', '/issueLink', { inwardIssue: { key: 'htest-1' }, outwardIssue: { key: 'HTEST-2' } }],
     ['a create with no project', API, 'POST', '/issue', { fields: { summary: 's' } }],
-    ['an update.parent operation other than set', API, 'PUT', '/issue/HTEST-6', { update: { parent: [{ add: { key: 'HIMMEL-2' } }] } }],
-    ['an update.issuelinks operation other than add', API, 'PUT', '/issue/HTEST-6', { update: { issuelinks: [{ set: [{ outwardIssue: { key: 'HIMMEL-1' } }] }] } }],
-    ['an update.parent that is not a list', API, 'PUT', '/issue/HTEST-6', { update: { parent: { set: { key: 'HIMMEL-2' } } } }],
+    ['an update.parent operation other than set', API, 'PUT', '/issue/HTEST-6', { update: { parent: [{ add: { key: 'ACME-2' } }] } }],
+    ['an update.issuelinks operation other than add', API, 'PUT', '/issue/HTEST-6', { update: { issuelinks: [{ set: [{ outwardIssue: { key: 'ACME-1' } }] }] } }],
+    ['an update.parent that is not a list', API, 'PUT', '/issue/HTEST-6', { update: { parent: { set: { key: 'ACME-2' } } } }],
     ['a rank with no issues', AGILE, 'PUT', '/issue/rank', {}],
   ])('refuses %s as unknown', (_name, apiBase, method, path, body) => {
     expect(writeTargets(apiBase, method, path, body)).toEqual({ kind: 'unknown' });
@@ -339,19 +339,19 @@ describe('R31: a test on the station never writes the real Jira through either e
     vi.stubEnv('JIRA_BASE_URL', 'https://station.atlassian.net');
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => '{}' }));
     vi.stubGlobal('fetch', fetchMock);
-    await expect(request('POST', '/issue/HIMMEL-1/comment', { body: {} })).rejects.toThrow(/refused, nothing was posted/);
-    await expect(request('PUT', '/issue/HIMMEL-1', { fields: {} })).rejects.toThrow(/refused, nothing was posted/);
+    await expect(request('POST', '/issue/ACME-1/comment', { body: {} })).rejects.toThrow(/refused, nothing was posted/);
+    await expect(request('PUT', '/issue/ACME-1', { fields: {} })).rejects.toThrow(/refused, nothing was posted/);
     const file = join(temp('ltg-upload-'), 'a.png');
     writeFileSync(file, 'x');
-    await expect(uploadMultipart('https://station.atlassian.net/rest/api/3/issue/HIMMEL-1/attachments', file)).rejects.toThrow(/refused, nothing was posted/);
+    await expect(uploadMultipart('https://station.atlassian.net/rest/api/3/issue/ACME-1/attachments', file)).rejects.toThrow(/refused, nothing was posted/);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(door.calls).toBe(1);
-    await request('GET', '/issue/HIMMEL-1');
+    await request('GET', '/issue/ACME-1');
     await request('POST', '/search/approximate-count', { jql: 'project = HIMMEL' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
-    await request('POST', '/issue/HIMMEL-1/comment', { body: {} });
+    await request('POST', '/issue/ACME-1/comment', { body: {} });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(door.calls).toBe(1);
   });

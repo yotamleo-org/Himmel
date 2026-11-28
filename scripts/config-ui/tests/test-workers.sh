@@ -27,10 +27,10 @@ git -C "$co" init -q
 WORKERS="$co/scripts/config-ui/workers.sh"
 
 root="$W/root"; mkdir -p "$root/himmel"
-live="$root/himmel/HIMMEL-1-N1-live-RESUME.md"; wrapped="$root/himmel/HIMMEL-2-N2-done-RESUME.md"
-quoted="$root/himmel/HIMMEL-3-N3-quoted-RESUME.md"
+live="$root/himmel/ACME-1-N1-live-RESUME.md"; wrapped="$root/himmel/ACME-2-N2-done-RESUME.md"
+quoted="$root/himmel/ACME-3-N3-quoted-RESUME.md"
 printf '%s\n' '---' 'description: Show worker descriptions' '---' '## Results' '- 01:00 LIVE — a' > "$live"
-printf '# HIMMEL-2 — Finish the workers list — worker N2\n## Results\n- 01:00 LIVE — a\n- 02:00 WRAPPED — done\n' > "$wrapped"
+printf '# ACME-2 — Finish the workers list — worker N2\n## Results\n- 01:00 LIVE — a\n- 02:00 WRAPPED — done\n' > "$wrapped"
 printf '%s\n' '---' $'description: Show\t\t"quoted" workers' '---' '## Results' '- 01:00 LIVE — a' > "$quoted"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"old"}]}' "$wrapped" > "$root/himmel/old.fleet.json"
 touch -d '2020-01-01' "$root/himmel/old.fleet.json"

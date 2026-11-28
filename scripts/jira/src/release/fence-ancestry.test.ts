@@ -70,7 +70,7 @@ describe('walk: the one allow', () => {
   });
 });
 
-describe('walk: HIMMEL-10415, the fence fails closed', () => {
+describe('walk: ACME-10415, the fence fails closed', () => {
   const clean = () => fakeProc(chain());
 
   it('W1: no /proc on linux refuses and names the missing root', () => {
@@ -171,7 +171,7 @@ describe('walk: T1d, a namespace root', () => {
   });
 });
 
-describe('walk: HIMMEL-10604, the agent markers and commands options', () => {
+describe('walk: ACME-10604, the agent markers and commands options', () => {
   const marked = () => fakeProc(chain({ 200: { env: { CLAUDECODE: '1' } } }));
   const claude = (cmdline: string[] | null) => fakeProc(chain({ 200: { cmdline } }));
 

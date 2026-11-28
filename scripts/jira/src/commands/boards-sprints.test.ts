@@ -60,16 +60,16 @@ describe('boards / sprints / sprint', () => {
 
   it('sprint <key> <id>: POST /sprint/<id>/issue with {issues:[key]}, breadcrumb, line', async () => {
     mockAgile.mockResolvedValue({});
-    await run(['sprint', 'HIMMEL-5', '12']);
-    expect(mockAgile).toHaveBeenCalledWith('POST', '/sprint/12/issue', { issues: ['HIMMEL-5'] });
-    expect(writeJiraBreadcrumb).toHaveBeenCalledWith('HIMMEL-5');
-    expect(console.log).toHaveBeenCalledWith('HIMMEL-5 moved to sprint 12');
+    await run(['sprint', 'ACME-5', '12']);
+    expect(mockAgile).toHaveBeenCalledWith('POST', '/sprint/12/issue', { issues: ['ACME-5'] });
+    expect(writeJiraBreadcrumb).toHaveBeenCalledWith('ACME-5');
+    expect(console.log).toHaveBeenCalledWith('ACME-5 moved to sprint 12');
   });
 
   it('sprint <key> backlog (any case): POST /backlog/issue', async () => {
     mockAgile.mockResolvedValue({});
-    await run(['sprint', 'HIMMEL-5', 'Backlog']);
-    expect(mockAgile).toHaveBeenCalledWith('POST', '/backlog/issue', { issues: ['HIMMEL-5'] });
-    expect(console.log).toHaveBeenCalledWith('HIMMEL-5 moved to backlog');
+    await run(['sprint', 'ACME-5', 'Backlog']);
+    expect(mockAgile).toHaveBeenCalledWith('POST', '/backlog/issue', { issues: ['ACME-5'] });
+    expect(console.log).toHaveBeenCalledWith('ACME-5 moved to backlog');
   });
 });

@@ -176,7 +176,7 @@ describe('titleSector', () => {
 });
 
 describe('homeVerdict', () => {
-  const home = { sector: 'Ship loop', parent: 'HIMMEL-1', labels: [] as string[] };
+  const home = { sector: 'Ship loop', parent: 'ACME-1', labels: [] as string[] };
 
   it('refuses a Task, Story or Bug with no Sector, naming the field and the fix', () => {
     for (const t of ['Task', 'Story', 'bug']) {
@@ -187,7 +187,7 @@ describe('homeVerdict', () => {
   });
 
   it('drops the Sector check when sectors are not configured, keeping the epic-or-standalone check', () => {
-    expect(homeVerdict('Task', { parent: 'HIMMEL-1', labels: [] }).action).toBe('ok');
+    expect(homeVerdict('Task', { parent: 'ACME-1', labels: [] }).action).toBe('ok');
     const v = homeVerdict('Task', { labels: [] });
     expect(v.action).toBe('refuse');
     expect(v.message).not.toMatch(/Sector/);
@@ -229,7 +229,7 @@ describe('titleVerdict', () => {
   const BREAKING: Array<[string, string, RegExp]> = [
     ['a conventional-commit prefix', 'feat(jira): add a title check', /commit prefix/],
     ['a bare commit prefix', 'fix: stale lock', /commit prefix/],
-    ['a ticket id', 'Stop retrying HIMMEL-6778 twice', /ticket id/],
+    ['a ticket id', 'Stop retrying ACME-6778 twice', /ticket id/],
     ['a --flag', 'Create warns when --sector is missing', /internal name/],
     ['a snake_case field name', 'Read the fix_versions list', /internal name/],
     ['a backticked name', 'Rename `resolveTitle`', /internal name/],
@@ -267,7 +267,7 @@ describe('titleVerdict', () => {
 
   it('exempts Epic and Subtask silently', () => {
     expect(titleVerdict('Epic', 'feat(jira): x')).toEqual({ action: 'ok', message: '' });
-    expect(titleVerdict('Subtask', 'HIMMEL-1 --flag')).toEqual({ action: 'ok', message: '' });
+    expect(titleVerdict('Subtask', 'ACME-1 --flag')).toEqual({ action: 'ok', message: '' });
     expect(titleVerdict('Sub-task', 'fix: x').action).toBe('ok');
   });
 });

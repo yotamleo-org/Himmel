@@ -43,11 +43,11 @@ run(){
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows(){
   local facts="$here/humanizer-facts.py" original="$td/original.md" rewrite="$td/rewrite.md"
-  printf 'HIMMEL-6967 checks 42 rows in scripts/check.sh using `bash scripts/check.sh --count 42`.\n' >"$original"
-  printf 'Using `bash scripts/check.sh --count 42`, scripts/check.sh checks 42 rows for HIMMEL-6967.\n' >"$rewrite"
+  printf 'ACME-6967 checks 42 rows in scripts/check.sh using `bash scripts/check.sh --count 42`.\n' >"$original"
+  printf 'Using `bash scripts/check.sh --count 42`, scripts/check.sh checks 42 rows for ACME-6967.\n' >"$rewrite"
   out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
   check "faithful rewrite passes" "$rc" 0
-  for pair in 'HIMMEL-6967 HIMMEL-6968' '42 43' 'scripts/check.sh scripts/other.sh' '--count --total'; do
+  for pair in 'ACME-6967 ACME-6968' '42 43' 'scripts/check.sh scripts/other.sh' '--count --total'; do
     from="${pair% *}"; to="${pair#* }"
     sed "s|$from|$to|g" "$original" >"$rewrite"
     out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
@@ -60,7 +60,7 @@ humanizer_rows(){
   sed 's/bash scripts\/check.sh/sh scripts\/check.sh/g' "$original" >"$rewrite"
   out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
   check "changed fenced command refused" "$rc" 1
-  for removed in HIMMEL-6967 42; do
+  for removed in ACME-6967 42; do
     sed "s/$removed//g" "$original" >"$rewrite"
     out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
     check "dropped $removed refused" "$rc" 1
@@ -73,8 +73,8 @@ humanizer_rows(){
   printf 'bash scripts/check.sh --total 42\n' >"$rewrite"
   out="$(python3 -I "$facts" "$td/command.md" "$rewrite" 2>&1)"; rc=$?
   check "changed bare command refused" "$rc" 1
-  printf 'HIMMEL-6967 took 42 seconds.\n' >"$td/number.md"
-  printf 'HIMMEL-6967 took 142 seconds.\n' >"$rewrite"
+  printf 'ACME-6967 took 42 seconds.\n' >"$td/number.md"
+  printf 'ACME-6967 took 142 seconds.\n' >"$rewrite"
   out="$(python3 -I "$facts" "$td/number.md" "$rewrite" 2>&1)"; rc=$?
   check "number substring is not preservation" "$rc" 1
   printf 'Use v1.2 before filing.\n' >"$td/version.md"
@@ -122,7 +122,7 @@ humanizer_rows(){
   out="$(python3 -I "$facts" "$td/indented.md" "$rewrite" 2>&1)"; rc=$?
   check "faithful indented block passes" "$rc" 0
   mkdraft "$td/ticket-original.md"
-  printf 'HIMMEL-6967 covers 42 rows.\n' >>"$td/ticket-original.md"
+  printf 'ACME-6967 covers 42 rows.\n' >>"$td/ticket-original.md"
   sed 's/42/43/' "$td/ticket-original.md" >"$rewrite"
   run Task "$td/ticket-original.md" "$td/q-humanizer" --sector X --rewrite "$rewrite"
   check "unsafe rewrite never blocks original ticket" "$rc" 0
@@ -138,16 +138,16 @@ humanizer_rows(){
   run Task "$td/ticket-original.md" "$td/q-humanizer" --sector X --rewrite "$td/absent.md"
   check "missing rewrite never blocks original" "$rc" 0
   mkdraft "$rewrite" Proof
-  printf 'HIMMEL-6967 covers 42 rows.\n' >>"$rewrite"
+  printf 'ACME-6967 covers 42 rows.\n' >>"$rewrite"
   run Task "$td/ticket-original.md" "$td/q-humanizer" --sector X --rewrite "$rewrite"
   check "accepted facts cannot bypass missing Proof" "$rc" 1
 
   cat >"$original" <<'NORMALIZE'
-**Proof** — HIMMEL-6967 checks 42 rows in scripts/check.sh.
+**Proof** — ACME-6967 checks 42 rows in scripts/check.sh.
 - `check` – “Ready” and ‘done’.
 Additionally — review the robust result.
 NORMALIZE
-  printf '**Proof:** HIMMEL-6967 checks 42 rows in scripts/check.sh.\n- `check`: "Ready" and '\''done'\''.\nAdditionally, review the robust result.\n' >"$td/expected.md"
+  printf '**Proof:** ACME-6967 checks 42 rows in scripts/check.sh.\n- `check`: "Ready" and '\''done'\''.\nAdditionally, review the robust result.\n' >"$td/expected.md"
   before="$(cksum <"$original")"
   out="$(python3 -I "$facts" --normalize "$original" "$rewrite" 2>&1)"; rc=$?
   check "deterministic normalization succeeds" "$rc" 0
@@ -336,39 +336,39 @@ run Task "$td/m10.md" "$q" --sector X; check "bulleted bold placeholder Metric e
 
 q="$td/q-edges"
 edraft(){ mkdraft "$1" Plan; printf '## Plan\n%s\n' "$2" >>"$1"; }
-edraft "$td/e1.md" '1. Land HIMMEL-100 first.
-2. Then HIMMEL-101.'
+edraft "$td/e1.md" '1. Land ACME-100 first.
+2. Then ACME-101.'
 run Task "$td/e1.md" "$q" --sector X
 check "multi-ticket Plan with no Edges line exits 1" "$rc" 1
 has "refusal names the Edges line" "$out" "Edges:"
 check "edge-less multi-ticket draft is parked" "$(qcount "$q")" 1
-cp "$td/e1.md" "$td/e2.md"; printf 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)\n' >>"$td/e2.md"
+cp "$td/e1.md" "$td/e2.md"; printf 'Edges: ACME-100 blocks ACME-101 (hard)\n' >>"$td/e2.md"
 run Task "$td/e2.md" "$q" --sector X; check "multi-ticket Plan with an Edges line exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e3.md"; printf 'Edges: none\n' >>"$td/e3.md"
 run Task "$td/e3.md" "$q" --sector X; check "multi-ticket Plan with Edges: none exits 0" "$rc" 0
-cp "$td/e1.md" "$td/e4.md"; printf '%s\n' '- **Edges:** HIMMEL-101 soft-blocked by HIMMEL-100' >>"$td/e4.md"
+cp "$td/e1.md" "$td/e4.md"; printf '%s\n' '- **Edges:** ACME-101 soft-blocked by ACME-100' >>"$td/e4.md"
 run Task "$td/e4.md" "$q" --sector X; check "bulleted bold Edges line exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e5.md"; printf 'Edges: TBD\n' >>"$td/e5.md"
 run Task "$td/e5.md" "$q" --sector X; check "placeholder Edges line exits 1" "$rc" 1
-edraft "$td/e6.md" '1. Fix HIMMEL-100 and add a row for it.
-2. Re-run HIMMEL-100 afterwards.'
+edraft "$td/e6.md" '1. Fix ACME-100 and add a row for it.
+2. Re-run ACME-100 afterwards.'
 run Task "$td/e6.md" "$q" --sector X; check "single-ticket Plan needs no Edges line" "$rc" 0
 edraft "$td/e7.md" '1. Read the UTF-8 notes, then run it.'
 run Task "$td/e7.md" "$q" --sector X; check "Plan with no ticket key needs no Edges line" "$rc" 0
-mkdraft "$td/e8.md"; printf 'HIMMEL-100 and HIMMEL-101 are named outside the Plan.\n' >>"$td/e8.md"
+mkdraft "$td/e8.md"; printf 'ACME-100 and ACME-101 are named outside the Plan.\n' >>"$td/e8.md"
 run Task "$td/e8.md" "$q" --sector X; check "keys outside the Plan need no Edges line" "$rc" 0
-edraft "$td/e9.md" $'1. Land HIMMEL-100 first.\n### Follow-up\n2. Then HIMMEL-101.'
+edraft "$td/e9.md" $'1. Land ACME-100 first.\n### Follow-up\n2. Then ACME-101.'
 run Task "$td/e9.md" "$q" --sector X; check "keys under Plan subheadings still need Edges" "$rc" 1
-printf '%s\n' 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)' >>"$td/e9.md"
+printf '%s\n' 'Edges: ACME-100 blocks ACME-101 (hard)' >>"$td/e9.md"
 run Task "$td/e9.md" "$q" --sector X; check "subheaded multi-ticket Plan with Edges exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e10.md"; printf '%s\n' '```text' 'Edges: none' '```' >>"$td/e10.md"
 run Task "$td/e10.md" "$q" --sector X; check "Edges: none inside a fenced example does not count" "$rc" 1
-printf '%s\n' 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)' >>"$td/e10.md"
+printf '%s\n' 'Edges: ACME-100 blocks ACME-101 (hard)' >>"$td/e10.md"
 run Task "$td/e10.md" "$q" --sector X; check "real Edges line after a fenced example counts" "$rc" 0
 cp "$td/e1.md" "$td/e11.md"; printf '%s\n' '````text' '```' 'Edges: none' '```' '````' >>"$td/e11.md"
 run Task "$td/e11.md" "$q" --sector X; check "Edges: none inside a longer fence holding a shorter one does not count" "$rc" 1
-edraft "$td/e12.md" $'### Step one\n1. Land HIMMEL-100 first.\n### Step two\n2. Then HIMMEL-101.'
-printf '%s\n' 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)' >>"$td/e12.md"
+edraft "$td/e12.md" $'### Step one\n1. Land ACME-100 first.\n### Step two\n2. Then ACME-101.'
+printf '%s\n' 'Edges: ACME-100 blocks ACME-101 (hard)' >>"$td/e12.md"
 run Task "$td/e12.md" "$q" --sector X; check "Plan whose whole body sits under subheadings passes with Edges" "$rc" 0
 edraft "$td/e13.md" $'### First, ABC-100\n1. Land this one first.\n### Then, ABC-101\n2. Then this one.'
 run Task "$td/e13.md" "$q" --sector X; check "ticket keys in Plan subheadings count" "$rc" 1
@@ -376,13 +376,13 @@ printf '%s\n' 'Edges: none' >>"$td/e13.md"
 run Task "$td/e13.md" "$q" --sector X; check "keyed Plan subheadings pass with Edges" "$rc" 0
 run Epic "$td/e1.md" "$q" --sector X; check "Epic without Edges only warns" "$rc" 0
 has "Epic warns about Edges" "$out" "Edges:"
-edraft "$td/e14.md" '1. Land HIMMEL-100 first.
+edraft "$td/e14.md" '1. Land ACME-100 first.
 **Step two**
-2. Then HIMMEL-101.'
+2. Then ACME-101.'
 run Task "$td/e14.md" "$q" --sector X; check "a bold pseudo-subheading keeps Plan scope, so its keys still need Edges" "$rc" 1
-cp "$td/e1.md" "$td/e15.md"; printf '## Edges\nHIMMEL-100 blocks HIMMEL-101 (soft)\n' >>"$td/e15.md"
+cp "$td/e1.md" "$td/e15.md"; printf '## Edges\nACME-100 blocks ACME-101 (soft)\n' >>"$td/e15.md"
 run Task "$td/e15.md" "$q" --sector X; check "a heading-style Edges with a real value exits 0" "$rc" 0
-cp "$td/e1.md" "$td/e16.md"; printf 'Edges:\nHIMMEL-100 blocks HIMMEL-101 (hard)\n' >>"$td/e16.md"
+cp "$td/e1.md" "$td/e16.md"; printf 'Edges:\nACME-100 blocks ACME-101 (hard)\n' >>"$td/e16.md"
 run Task "$td/e16.md" "$q" --sector X; check "an Edges value on the next line exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e17.md"; printf 'Edges: \342\200\246\n' >>"$td/e17.md"
 run Task "$td/e17.md" "$q" --sector X; check "a Unicode ellipsis Edges value exits 1" "$rc" 1

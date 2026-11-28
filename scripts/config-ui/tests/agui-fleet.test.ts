@@ -49,13 +49,13 @@ test("3 live sessions and 1 wrapped: roles, tickets, PR, state, activity, subage
   expect(typeof c.activity.at).toBe("number");
 
   const l = by[FLEET.worker.name];
-  expect(l).toMatchObject({ run: FLEET.worker.run, role: "worker", state: "running", ticket: "HIMMEL-901", pr: 1901, failures: 1, model: "opus" });
+  expect(l).toMatchObject({ run: FLEET.worker.run, role: "worker", state: "running", ticket: "ACME-901", pr: 1901, failures: 1, model: "opus" });
   expect(l.subagents).toEqual({ total: 1, running: 1 });
   expect(l.activity).toMatchObject({ tool: "Grep" });
 
   expect(by[FLEET.idle.name]).toMatchObject({ role: "interactive", state: "idle", subagents: { total: 0, running: 0 }, failures: 0 });
 
-  expect(by[FLEET.wrapped.name]).toMatchObject({ role: "worker", state: "wrapped", ticket: "HIMMEL-903" });
+  expect(by[FLEET.wrapped.name]).toMatchObject({ role: "worker", state: "wrapped", ticket: "ACME-903" });
 });
 
 test("a session waiting on its background shell is waiting, not idle or running", async () => {
@@ -510,14 +510,14 @@ test("cloud: each recent CLOUD-OK route is a node under its console, from its PR
   const { port } = boot({}, { cloud: true });
   const b = await (await fleet(port)).json();
   const by = Object.fromEntries(b.sessions.map((s: any) => [s.name, s]));
-  expect(b.sessions.filter((s: any) => s.role === "cloud").map((s: any) => s.name).sort()).toEqual(["cloud-HIMMEL-905", "cloud-HIMMEL-906", "cloud-HIMMEL-907"]);
-  expect(by["cloud-HIMMEL-905"]).toMatchObject({
-    pid: null, run: null, role: "cloud", model: null, ticket: "HIMMEL-905", pr: 1905, state: "idle",
+  expect(b.sessions.filter((s: any) => s.role === "cloud").map((s: any) => s.name).sort()).toEqual(["cloud-ACME-905", "cloud-ACME-906", "cloud-ACME-907"]);
+  expect(by["cloud-ACME-905"]).toMatchObject({
+    pid: null, run: null, role: "cloud", model: null, ticket: "ACME-905", pr: 1905, state: "idle",
     parent: FLEET.console.name, predecessor: null, agents: [], usage: null, cloud: { url: CLOUD.url, phase: "done" },
   });
-  expect(by["cloud-HIMMEL-906"]).toMatchObject({ pr: null, state: "running", parent: FLEET.console.name, cloud: { url: null, phase: "working" } });
-  expect(by["cloud-HIMMEL-907"]).toMatchObject({ pr: 1907, state: "wrapped", cloud: { phase: "merged" } });
-  expect(by[CLOUD.shepherd.name]).toMatchObject({ role: "worker", ticket: "HIMMEL-905", parent: "cloud-HIMMEL-905", cloud: null });
+  expect(by["cloud-ACME-906"]).toMatchObject({ pr: null, state: "running", parent: FLEET.console.name, cloud: { url: null, phase: "working" } });
+  expect(by["cloud-ACME-907"]).toMatchObject({ pr: 1907, state: "wrapped", cloud: { phase: "merged" } });
+  expect(by[CLOUD.shepherd.name]).toMatchObject({ role: "worker", ticket: "ACME-905", parent: "cloud-ACME-905", cloud: null });
   expect(by[FLEET.worker.name]).toMatchObject({ parent: FLEET.console.name, cloud: null });
 });
 
@@ -526,7 +526,7 @@ test("a live shepherd whose journal is old remains attached to its cloud session
   const old = (Date.now() - 2 * 60 * 60 * 1000) / 1000;
   utimesSync(s.journal(CLOUD.shepherd), old, old);
   const b = await (await fleet(s.port)).json();
-  expect(b.sessions.find((r: any) => r.name === CLOUD.shepherd.name)).toMatchObject({ live: true, parent: "cloud-HIMMEL-905" });
+  expect(b.sessions.find((r: any) => r.name === CLOUD.shepherd.name)).toMatchObject({ live: true, parent: "cloud-ACME-905" });
 });
 
 test("cloud: GitHub is read once per cache window, in one batched query naming only the routed tickets", async () => {
@@ -536,8 +536,8 @@ test("cloud: GitHub is read once per cache window, in one batched query naming o
   const calls = readFileSync(s.gh.calls, "utf8").trim().split("\n");
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatch(/^api graphql /);
-  for (const t of ["HIMMEL-905", "HIMMEL-906", "HIMMEL-907"]) expect(calls[0]).toContain(t);
-  for (const t of ["HIMMEL-908", "HIMMEL-909", "HIMMEL-910"]) expect(calls[0]).not.toContain(t);
+  for (const t of ["ACME-905", "ACME-906", "ACME-907"]) expect(calls[0]).toContain(t);
+  for (const t of ["ACME-908", "ACME-909", "ACME-910"]) expect(calls[0]).not.toContain(t);
 });
 
 test("cloud: a failed GitHub read degrades every cloud node to unknown and still serves the fleet", async () => {
@@ -550,7 +550,7 @@ test("cloud: a failed GitHub read degrades every cloud node to unknown and still
   const cloud = b.sessions.filter((x: any) => x.role === "cloud");
   expect(cloud).toHaveLength(3);
   for (const c of cloud) expect(c).toMatchObject({ pr: null, state: "unknown", usage: null, cloud: { url: null, phase: "unknown" } });
-  expect(b.sessions.find((x: any) => x.name === CLOUD.shepherd.name).parent).toBe("cloud-HIMMEL-905");
+  expect(b.sessions.find((x: any) => x.name === CLOUD.shepherd.name).parent).toBe("cloud-ACME-905");
 });
 
 test("cloud: no routed cloud ticket, no GitHub read", async () => {

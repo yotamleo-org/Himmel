@@ -113,7 +113,7 @@ describe('version lines: came in', () => {
       rule('R-7', 'K-7', 'add', null, 'v1', { ground: 'door:serious:High' }),
       rule('R-8', 'K-8', 'add', null, 'v1', { ground: 'door:repair-keeps' }),
       rule('R-9', 'K-9', 'add', null, 'v1', { ground: 'door:repair' }),
-      rule('R-10', 'K-10', 'add', null, 'v1', { ground: 'chain:HIMMEL-1' }),
+      rule('R-10', 'K-10', 'add', null, 'v1', { ground: 'chain:ACME-1' }),
       rule('R-11', 'K-11', 'add', null, 'v1', { ground: '' }),
       rule('R-12', 'K-12', 'add', null, 'v1', { authority: { kind: 'import', ref: null } }),
     ];

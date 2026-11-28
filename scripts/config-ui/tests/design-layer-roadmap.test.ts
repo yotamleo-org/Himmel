@@ -11,7 +11,7 @@ const data = {
   themes: ["Visibility"], planThemes: ["(no theme)"],
   tickets: [{ k: 8141, t: "Shared design layer", s: "In Progress", b: "prog", v: 0, theme: 0, pt: 0, drift: 1, pv: "v1.1.2", worker: null }],
   drift: { now: { drift: 1, unplanned: 0, unthemed: 0 }, trend: [] }, plan: { state: "ok" },
-  sync: [{ k: 8141, marker: "LIVE", why: "Worker active", argv: ["comment", "HIMMEL-8141", "LIVE"] }],
+  sync: [{ k: 8141, marker: "LIVE", why: "Worker active", argv: ["comment", "ACME-8141", "LIVE"] }],
   librarian: { staleInProgress: [], drift: [], unthemed: [], releasedOpen: [], duplicates: [] },
 };
 

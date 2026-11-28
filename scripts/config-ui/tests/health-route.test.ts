@@ -74,7 +74,7 @@ test("bank: a row that starts exactly at the 64 KiB tail boundary is kept", asyn
 test("workers: absent with no manifest, ok with one (real fleet-manifest.sh and worker_tail_status)", async () => {
   const s = boot();
   expect((await body(s.port)).workers.state).toBe("absent");
-  const doc = join(s.root, "HIMMEL-1-N1-x-RESUME.md");
+  const doc = join(s.root, "ACME-1-N1-x-RESUME.md");
   writeFileSync(doc, "---\ndescription: Show the worker descriptions\n---\n## Results\n- 03:00 LIVE — x\n");
   writeFileSync(join(s.root, "c.fleet.json"), JSON.stringify({ schema: 1, workers: [{ doc }] }));
   const l = (await body(s.port)).workers;
@@ -87,9 +87,9 @@ test("brief: the worker name arrives as ?worker= or the old ?leg=, and a missing
   const brief = async (q: string) => (await fetch(`http://127.0.0.1:${port}/api/agui/brief${q}`, { headers: { "X-Himmel-Token": TOKEN } })).status;
   expect(await brief("")).toBe(400);
   expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd")).toBe(400);
-  expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd&leg=HIMMEL-0-N1-none")).toBe(400);
-  expect(await brief("?worker=HIMMEL-0-N1-none")).toBe(404);
-  expect(await brief("?leg=HIMMEL-0-N1-none")).toBe(404);
+  expect(await brief("?worker=..%2F..%2Fetc%2Fpasswd&leg=ACME-0-N1-none")).toBe(400);
+  expect(await brief("?worker=ACME-0-N1-none")).toBe(404);
+  expect(await brief("?leg=ACME-0-N1-none")).toBe(404);
 });
 
 test("workers: a HANDOVER_DIR that is not a directory is absent, not an error page", async () => {

@@ -11,11 +11,11 @@ export const PRIOR_CHIEF = "HIMMEL-nextleg-2026-10-07ZY-roadmap-chief";
 export const FLEET = {
   console: { pid: 4101, name: "HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief", run: "1a000000-0000-4000-8000-000000000001", model: "claude-opus-5-5[1m]", status: "busy",
     autocompact: "auto", head: [`— CHIEF — successor to ${PRIOR_CHIEF}.md (fill signal 45 %)`], doc: [] },
-  worker: { pid: 4102, name: "HIMMEL-901-N9001-fleet-worker-2026-10-07", run: "1a000000-0000-4000-8000-000000000002", model: "opus", status: "busy",
+  worker: { pid: 4102, name: "ACME-901-N9001-fleet-worker-2026-10-07", run: "1a000000-0000-4000-8000-000000000002", model: "opus", status: "busy",
     autocompact: "200000", head: ["", "> **You are N9001.** Your console is **`HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief`**."],
     doc: ["- 09:00 LIVE — started", "- 09:40 LIVE — PR 1901 open, watching CI"] },
   idle: { pid: 4103, name: "scratch-session", run: "1a000000-0000-4000-8000-000000000003", model: "sonnet", status: "idle" },
-  wrapped: { pid: 4104, name: "HIMMEL-903-N9003-done-worker-2026-10-07", run: "1a000000-0000-4000-8000-000000000004", model: "opus", status: "idle",
+  wrapped: { pid: 4104, name: "ACME-903-N9003-done-worker-2026-10-07", run: "1a000000-0000-4000-8000-000000000004", model: "opus", status: "idle",
     doc: ["- 08:00 READY 1903 abc GREEN", "- 08:30 WRAPPED — merged"] },
 } satisfies Record<string, Member>;
 
@@ -64,7 +64,7 @@ export type FleetFixture = {
 };
 
 export const CLOUD = {
-  shepherd: { pid: 4105, name: "HIMMEL-905-N9005-cloud-shepherd-2026-10-07", run: "1a000000-0000-4000-8000-000000000005", model: "sonnet", status: "busy",
+  shepherd: { pid: 4105, name: "ACME-905-N9005-cloud-shepherd-2026-10-07", run: "1a000000-0000-4000-8000-000000000005", model: "sonnet", status: "busy",
     head: ["", "> **You are N9005.** Your console is **`HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief`**."], doc: ["- 10:00 LIVE — shepherding PR 1905"] } satisfies Member,
   url: "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrStUv",
 };
@@ -74,9 +74,9 @@ const routed = (ticket: string, cls: string, ago: number, brief: string | null) 
 const prNode = (number: number, ticket: string, state: string, comments: string[]) =>
   ({ number, state, title: `feat: [${ticket}] cloud work`, comments: { nodes: comments.map((body) => ({ body })) } });
 export const GH_REPLY = { data: {
-  t0: { nodes: [prNode(1880, "HIMMEL-9050", "OPEN", [`CLOUD-DONE ${CLOUD.url}`]), prNode(1905, "HIMMEL-905", "OPEN", ["looks fine", `CLOUD-DONE ${CLOUD.url}\n\nHead SHA: abc`])] },
+  t0: { nodes: [prNode(1880, "ACME-9050", "OPEN", [`CLOUD-DONE ${CLOUD.url}`]), prNode(1905, "ACME-905", "OPEN", ["looks fine", `CLOUD-DONE ${CLOUD.url}\n\nHead SHA: abc`])] },
   t1: { nodes: [] },
-  t2: { nodes: [prNode(1907, "HIMMEL-907", "MERGED", ["CLOUD-DONE https://claude.ai/code/session_07\nok"])] },
+  t2: { nodes: [prNode(1907, "ACME-907", "MERGED", ["CLOUD-DONE https://claude.ai/code/session_07\nok"])] },
 } };
 
 export function fleetFixture(dir: string, opts: { cloud?: boolean } = {}): FleetFixture {
@@ -111,16 +111,16 @@ export function fleetFixture(dir: string, opts: { cloud?: boolean } = {}): Fleet
   chmodSync(orphans, 0o755);
   if (opts.cloud) {
     const bucket = join(root, "yotam", "himmel");
-    for (const t of ["HIMMEL-905", "HIMMEL-906", "HIMMEL-907"])
+    for (const t of ["ACME-905", "ACME-906", "ACME-907"])
       writeFileSync(join(bucket, `cloud-brief-${t}.md`), `the line \`cloud-pilot: ${t} (console ${FLEET.console.name})\`, the line\n`);
     writeFileSync(join(bucket, "cloud-route.jsonl"), [
-      routed("HIMMEL-909", "CLOUD-OK", 100 * HOUR, join(bucket, "cloud-brief-HIMMEL-909.md")),
-      routed("HIMMEL-910", "CLOUD-OK", 2 * HOUR, null),
-      routed("HIMMEL-905", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-HIMMEL-905.md")),
-      routed("HIMMEL-906", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-HIMMEL-906.md")),
-      routed("HIMMEL-907", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-HIMMEL-907.md")),
-      routed("HIMMEL-908", "LOCAL-NATIVE", HOUR, null),
-      routed("HIMMEL-910", "BLOCKED", HOUR / 2, null),
+      routed("ACME-909", "CLOUD-OK", 100 * HOUR, join(bucket, "cloud-brief-ACME-909.md")),
+      routed("ACME-910", "CLOUD-OK", 2 * HOUR, null),
+      routed("ACME-905", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-ACME-905.md")),
+      routed("ACME-906", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-ACME-906.md")),
+      routed("ACME-907", "CLOUD-OK", HOUR, join(bucket, "cloud-brief-ACME-907.md")),
+      routed("ACME-908", "LOCAL-NATIVE", HOUR, null),
+      routed("ACME-910", "BLOCKED", HOUR / 2, null),
       "{not json\n",
     ].join(""));
   }

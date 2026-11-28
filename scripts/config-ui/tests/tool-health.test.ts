@@ -1497,7 +1497,7 @@ test("the Failed card names blocked reports apart from errors and denials", asyn
   expect(kpiSub(await page(data), "failed")).not.toContain("blocked");
 });
 
-function launchRow(over: any = {}) { return { v: 1, ts: "2026-10-07T12:00:00Z", host: "h", source: "headed-arm-worker", kind: "launch-refused", name: "HIMMEL-1-N1", cause: "bus-register", rc: 2, line: null, ...over }; }
+function launchRow(over: any = {}) { return { v: 1, ts: "2026-10-07T12:00:00Z", host: "h", source: "headed-arm-worker", kind: "launch-refused", name: "ACME-1-N1", cause: "bus-register", rc: 2, line: null, ...over }; }
 function seedLaunches(rows: any[], raw: string[] = []) {
   const env = seed(); mkdirSync(join(env.HOME, ".himmel"), { recursive: true });
   writeFileSync(join(env.HOME, ".himmel", "launch-refusals.jsonl"), [...rows.map((r) => JSON.stringify(r)), ...raw].join("\n") + "\n");
@@ -1518,7 +1518,7 @@ test("launches refused are counted by cause", () => {
     { cause: "fleet-cap", count: 2, rc: { "10": 2 } },
     { cause: "other", count: 1, rc: { "3": 1 } },
   ]);
-  expect(l.recent[0]).toEqual({ ts: "2026-10-07T13:00:00Z", name: "HIMMEL-1-N1", cause: "bus-register", rc: 2, line: null });
+  expect(l.recent[0]).toEqual({ ts: "2026-10-07T13:00:00Z", name: "ACME-1-N1", cause: "bus-register", rc: 2, line: null });
 });
 
 const att = (id: string, outcome: string, over: any = {}) => ({ v: 2, ts: "2026-10-07T12:00:00Z", host: "h", source: "headed-arm-worker", kind: "launch-attempt", name: `W-${id}`,
@@ -1622,8 +1622,8 @@ test("the overview shows launches refused after the Tools box", async () => {
   expect(html).toMatch(/<details data-launch-recent>/);
   expect(html).not.toMatch(/<details data-launch-recent open/);
   expect(cells(html, "data-launch-row")).toEqual([
-    ["2026-10-27T12:00:00Z", ["2026-10-27 12:00:00 UTC", "HIMMEL-1-N1", "bus-register", "2", "name already registered"]],
-    ["2026-10-26T10:00:00Z", ["2026-10-26 10:00:00 UTC", "HIMMEL-1-N1", "fleet-cap", "10", "see the launch log"]],
+    ["2026-10-27T12:00:00Z", ["2026-10-27 12:00:00 UTC", "ACME-1-N1", "bus-register", "2", "name already registered"]],
+    ["2026-10-26T10:00:00Z", ["2026-10-26 10:00:00 UTC", "ACME-1-N1", "fleet-cap", "10", "see the launch log"]],
     ["2026-10-26T09:00:00Z", ["2026-10-26 09:00:00 UTC", "—", "fleet-cap", "10", "see the launch log"]],
   ]);
 });

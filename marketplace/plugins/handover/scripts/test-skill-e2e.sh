@@ -45,12 +45,12 @@ trap 'rm -rf "$FIX"' EXIT
 STATE="$FIX/handovers/$SLUG"
 ITEM="$STATE/epics/#15-rename-himmel-and-jira"
 mkdir -p "$ITEM/tasks"
-printf -- '---\ntemplate_version: 1\n---\n# #15 — rename-himmel-and-jira\n\n**Status:** done\n**Jira:** HIMMEL-15\n' > "$ITEM/master-plan.md"
+printf -- '---\ntemplate_version: 1\n---\n# #15 — rename-himmel-and-jira\n\n**Status:** done\n**Jira:** ACME-15\n' > "$ITEM/master-plan.md"
 printf '# Counter\nNext: 16\n' > "$STATE/counter.md"
 "$MIGRATE" --root "$FIX" --no-jira-create --quiet >/dev/null 2>&1 || true
 
 nstale=$(find "$STATE" -type d -name '#*' 2>/dev/null | wc -l)
-if [ "$nstale" -eq 0 ] && [ -d "$STATE/epics/HIMMEL-15-rename-himmel-and-jira" ]; then
+if [ "$nstale" -eq 0 ] && [ -d "$STATE/epics/ACME-15-rename-himmel-and-jira" ]; then
   ok "no #N dirs after migration, keyed item renamed"
 else
   ko "migration left $nstale #N dirs or did not rename the keyed item"
@@ -60,7 +60,7 @@ if [ -f "$STATE/counter.md" ]; then ok "counter.md preserved"; else ko "counter.
 
 v1_items=$(find "$STATE" -type f -name '*.md' -exec grep -lE '^template_version: 1$' {} \; 2>/dev/null | wc -l)
 if [ "$v1_items" -eq 0 ] \
-   && grep -qE '^template_version: 2$' "$STATE/epics/HIMMEL-15-rename-himmel-and-jira/master-plan.md" 2>/dev/null; then
+   && grep -qE '^template_version: 2$' "$STATE/epics/ACME-15-rename-himmel-and-jira/master-plan.md" 2>/dev/null; then
   ok "migrated item carries v2 frontmatter"
 else
   ko "$v1_items items still v1, or the migrated item is not v2"

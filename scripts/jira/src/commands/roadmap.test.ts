@@ -168,10 +168,10 @@ describe('roadmapSet', () => {
   it('writes the fields, then recomputes ROI from the stored values', async () => {
     const { req, calls } = stub({
       'GET /field': FIELD_LIST,
-      'PUT /issue/HIMMEL-1': '',
-      [`GET /issue/HIMMEL-1?fields=${Object.values(IDS).join(',')}`]: after,
+      'PUT /issue/ACME-1': '',
+      [`GET /issue/ACME-1?fields=${Object.values(IDS).join(',')}`]: after,
     });
-    const out = await roadmapSet('HIMMEL-1', { readiness: '3' }, req);
+    const out = await roadmapSet('ACME-1', { readiness: '3' }, req);
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
       { fields: { customfield_10171: 3 } },
       { fields: { customfield_10176: 1.227 } },
@@ -180,8 +180,8 @@ describe('roadmapSet', () => {
   });
 
   it('skips the ROI write with noRoi', async () => {
-    const { req, calls } = stub({ 'GET /field': FIELD_LIST, 'PUT /issue/HIMMEL-1': '' });
-    await roadmapSet('HIMMEL-1', { readiness: '3', noRoi: true }, req);
+    const { req, calls } = stub({ 'GET /field': FIELD_LIST, 'PUT /issue/ACME-1': '' });
+    await roadmapSet('ACME-1', { readiness: '3', noRoi: true }, req);
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
 });
@@ -190,7 +190,7 @@ describe('roadmapGet', () => {
   it('prints every roadmap field with effort as a bucket', async () => {
     const { req } = stub({
       'GET /field': FIELD_LIST,
-      [`GET /issue/HIMMEL-1?fields=${Object.values(IDS).join(',')}`]: {
+      [`GET /issue/ACME-1?fields=${Object.values(IDS).join(',')}`]: {
         fields: {
           customfield_10171: 3,
           customfield_10172: { value: 'Guard safety' },
@@ -200,7 +200,7 @@ describe('roadmapGet', () => {
         },
       },
     });
-    const out = await roadmapGet('HIMMEL-1', req);
+    const out = await roadmapGet('ACME-1', req);
     expect(out).toContain('Readiness: 3');
     expect(out).toContain('Theme: Guard safety');
     expect(out).toContain('Roadmap Goals: G1 Structural safety');
@@ -219,8 +219,8 @@ describe('roadmapExport', () => {
     const { req } = stub({
       'GET /field': [...FIELD_LIST, { id: 'customfield_10020', name: 'Sprint' }],
       'GET /project/HIMMEL/versions': [{ id: '1', name: 'v1.0.0' }],
-      [page()]: { issues: [{ key: 'HIMMEL-1', fields: {} }], nextPageToken: 'p2' },
-      [page('p2')]: { issues: [{ key: 'HIMMEL-2', fields: {} }] },
+      [page()]: { issues: [{ key: 'ACME-1', fields: {} }], nextPageToken: 'p2' },
+      [page('p2')]: { issues: [{ key: 'ACME-2', fields: {} }] },
     });
     const out = await roadmapExport('HIMMEL', req, () => '2026-09-30T00:00:00.000Z');
     expect(out).toEqual({
@@ -229,7 +229,7 @@ describe('roadmapExport', () => {
       jql,
       fieldIds: { ...IDS, sprint: 'customfield_10020' },
       versions: [{ id: '1', name: 'v1.0.0' }],
-      issues: [{ key: 'HIMMEL-1', fields: {} }, { key: 'HIMMEL-2', fields: {} }],
+      issues: [{ key: 'ACME-1', fields: {} }, { key: 'ACME-2', fields: {} }],
     });
   });
 
@@ -242,10 +242,10 @@ describe('roadmapExport', () => {
       'GET /field': [...FIELD_LIST, { id: 'customfield_10020', name: 'Sprint' }],
       'GET /project/HIMMEL/versions': [],
       [page()]: { issues: [], nextPageToken: 'p2' },
-      [page('p2')]: { issues: [{ key: 'HIMMEL-2', fields: {} }] },
+      [page('p2')]: { issues: [{ key: 'ACME-2', fields: {} }] },
     });
     const out = await roadmapExport('HIMMEL', req, () => '2026-09-30T00:00:00.000Z');
-    expect(out.issues).toEqual([{ key: 'HIMMEL-2', fields: {} }]);
+    expect(out.issues).toEqual([{ key: 'ACME-2', fields: {} }]);
   });
 });
 
@@ -271,9 +271,9 @@ describe('syncSprints', () => {
   it('dry-run reports a missing sprint and drifted issues without writing', async () => {
     const api = stub({
       'GET /project/HIMMEL/versions': versions,
-      [search(jql('v1.0.0'))]: issues('HIMMEL-1', 'HIMMEL-4'),
-      [search(jql('v1.0.0', 7))]: issues('HIMMEL-1'),
-      [search(jql('v1.0.1'))]: issues('HIMMEL-2', 'HIMMEL-3'),
+      [search(jql('v1.0.0'))]: issues('ACME-1', 'ACME-4'),
+      [search(jql('v1.0.0', 7))]: issues('ACME-1'),
+      [search(jql('v1.0.1'))]: issues('ACME-2', 'ACME-3'),
     });
     const agile = stub({
       [sprintsRoute]: { values: [sprint(7, 'v1.0.0', '2026-10-01', '2026-10-04')], isLast: true },
@@ -281,8 +281,8 @@ describe('syncSprints', () => {
     const r = await syncSprints('HIMMEL', '166', true, api.req, agile.req);
     expect(r.drift).toBe(4);
     expect(r.lines).toEqual([
-      `v1.0.0: sprint 7, move 1${moved('HIMMEL-1')}`,
-      `v1.0.1: sprint missing (would create 2026-10-05..2026-10-08), move 2${moved('HIMMEL-2', 'HIMMEL-3')}`,
+      `v1.0.0: sprint 7, move 1${moved('ACME-1')}`,
+      `v1.0.1: sprint missing (would create 2026-10-05..2026-10-08), move 2${moved('ACME-2', 'ACME-3')}`,
     ]);
     expect(agile.calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
@@ -313,7 +313,7 @@ describe('syncSprints', () => {
   it('re-dates an existing sprint whose dates drifted from its version', async () => {
     const routes = {
       'GET /project/HIMMEL/versions': versions.slice(0, 1),
-      [search(jql('v1.0.0'))]: issues('HIMMEL-1'),
+      [search(jql('v1.0.0'))]: issues('ACME-1'),
       [search(jql('v1.0.0', 7))]: issues(),
     };
     const sprints = { [sprintsRoute]: { values: [sprint(7, 'v1.0.0', '2026-09-28', '2026-10-02')], isLast: true } };
@@ -349,10 +349,10 @@ describe('syncSprints', () => {
   it('keeps an issue on several dated versions in the earliest-releasing sprint', async () => {
     const api = stub({
       'GET /project/HIMMEL/versions': [versions[1], versions[0]],
-      [search(jql('v1.0.0'))]: issues('HIMMEL-5'),
+      [search(jql('v1.0.0'))]: issues('ACME-5'),
       [search(jql('v1.0.0', 7))]: issues(),
-      [search(jql('v1.0.1'))]: issues('HIMMEL-5', 'HIMMEL-6'),
-      [search(jql('v1.0.1', 8))]: issues('HIMMEL-5', 'HIMMEL-6'),
+      [search(jql('v1.0.1'))]: issues('ACME-5', 'ACME-6'),
+      [search(jql('v1.0.1', 8))]: issues('ACME-5', 'ACME-6'),
     });
     const sprints = {
       [sprintsRoute]: {
@@ -361,69 +361,69 @@ describe('syncSprints', () => {
       },
     };
     const dry = await syncSprints('HIMMEL', '166', true, api.req, stub(sprints).req);
-    expect(dry).toEqual({ drift: 1, lines: ['v1.0.0: sprint 7, in sync', `v1.0.1: sprint 8, move 1${moved('HIMMEL-6')}`] });
+    expect(dry).toEqual({ drift: 1, lines: ['v1.0.0: sprint 7, in sync', `v1.0.1: sprint 8, move 1${moved('ACME-6')}`] });
 
     const agile = stub({ ...sprints, 'POST /sprint/8/issue': '' });
     await syncSprints('HIMMEL', '166', false, api.req, agile.req);
     expect(agile.calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([
-      ['/sprint/8/issue', { issues: ['HIMMEL-6'] }],
+      ['/sprint/8/issue', { issues: ['ACME-6'] }],
     ]);
   });
 });
 
 describe('readiness presentation (declared, linked, verified, stale, unknown)', () => {
-  const GET = `GET /issue/HIMMEL-1?fields=${Object.values(IDS).join(',')}`;
+  const GET = `GET /issue/ACME-1?fields=${Object.values(IDS).join(',')}`;
   const getWith = (fields: Record<string, unknown>) => stub({ 'GET /field': FIELD_LIST, [GET]: { fields } });
   const specLine = (line: string, warnings: string[] = []) => () => ({ lines: [line], ok: line.startsWith('SPEC ok '), warnings });
   const evidenceLine = (out: string) => out.split('\n').find((l) => l.startsWith('Readiness evidence')) ?? '';
 
   it('readiness 3 with no evidence is declared, with its source', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3 }).req);
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req);
     expect(out).toContain('Readiness: 3');
     expect(evidenceLine(out)).toBe('Readiness evidence: declared readiness 3 (source jira); evidence declared');
   });
 
   it('an audit URL alone is linked, never verified', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/audit' }).req);
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/audit' }).req);
     expect(evidenceLine(out)).toContain('evidence linked');
     expect(out).not.toMatch(/evidence verified/);
   });
 
   it('an audit date alone is linked, never verified', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 4, customfield_10177: '2026-11-01' }).req);
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 4, customfield_10177: '2026-11-01' }).req);
     expect(evidenceLine(out)).toBe('Readiness evidence: declared readiness 4 (source jira); evidence linked');
   });
 
   it('a passing specCheck makes it verified', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3 }).req, specLine('SPEC ok HIMMEL-1 /s/spec.md r1'));
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req, specLine('SPEC ok ACME-1 /s/spec.md r1'));
     expect(evidenceLine(out)).toBe('Readiness evidence: declared readiness 3 (source jira); evidence verified');
   });
 
   it('a spec whose artifact changed is stale, even with an audit URL', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/a' }).req, specLine('SPEC-STALE HIMMEL-1 /s/spec.md r1'));
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/a' }).req, specLine('SPEC-STALE ACME-1 /s/spec.md r1'));
     expect(evidenceLine(out)).toContain('evidence stale');
   });
 
   it('NO-SPEC leaves the declared or linked state alone', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/a' }).req, specLine('NO-SPEC HIMMEL-1'));
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3, customfield_10178: 'https://example.test/a' }).req, specLine('NO-SPEC ACME-1'));
     expect(evidenceLine(out)).toContain('evidence linked');
   });
 
   it('an unbound plan is not verified and its warning is shown', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3 }).req,
-      specLine('SPEC ok HIMMEL-1 /s/spec.md r1', ['HIMMEL-1 plan unbound: the record r1 signed plan p.md without its hash']));
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req,
+      specLine('SPEC ok ACME-1 /s/spec.md r1', ['ACME-1 plan unbound: the record r1 signed plan p.md without its hash']));
     expect(evidenceLine(out)).toContain('evidence declared');
     expect(out).toContain('plan unbound');
   });
 
   it('a verifier that cannot read its records is unknown', async () => {
     const boom = () => { throw new Error('records unreadable'); };
-    const out = await roadmapGet('HIMMEL-1', getWith({ customfield_10171: 3 }).req, boom);
+    const out = await roadmapGet('ACME-1', getWith({ customfield_10171: 3 }).req, boom);
     expect(evidenceLine(out)).toContain('evidence unknown');
   });
 
   it('an unset readiness is unknown, not zero, even with a passing specCheck', async () => {
-    const out = await roadmapGet('HIMMEL-1', getWith({}).req, specLine('SPEC ok HIMMEL-1 /s/spec.md r1'));
+    const out = await roadmapGet('ACME-1', getWith({}).req, specLine('SPEC ok ACME-1 /s/spec.md r1'));
     expect(evidenceLine(out)).toBe('Readiness evidence: readiness unknown (source jira); evidence unknown');
   });
 
@@ -433,12 +433,12 @@ describe('readiness presentation (declared, linked, verified, stale, unknown)', 
   });
 
   it('roadmapSet says the readiness is declared, and an audit URL does not make it verified', async () => {
-    const { req } = stub({ 'GET /field': FIELD_LIST, 'PUT /issue/HIMMEL-1': '', [GET]: { fields: { customfield_10171: 3, customfield_10178: 'https://example.test/a' } } });
-    const out = await roadmapSet('HIMMEL-1', { readiness: '3', auditEvidence: 'https://example.test/a' }, req);
+    const { req } = stub({ 'GET /field': FIELD_LIST, 'PUT /issue/ACME-1': '', [GET]: { fields: { customfield_10171: 3, customfield_10178: 'https://example.test/a' } } });
+    const out = await roadmapSet('ACME-1', { readiness: '3', auditEvidence: 'https://example.test/a' }, req);
     expect(out).toContain('declared readiness 3 (source jira); evidence linked');
     expect(out).not.toMatch(/evidence verified/);
-    const quiet = stub({ 'GET /field': FIELD_LIST, 'PUT /issue/HIMMEL-1': '' });
-    const out2 = await roadmapSet('HIMMEL-1', { readiness: '3', noRoi: true }, quiet.req);
+    const quiet = stub({ 'GET /field': FIELD_LIST, 'PUT /issue/ACME-1': '' });
+    const out2 = await roadmapSet('ACME-1', { readiness: '3', noRoi: true }, quiet.req);
     expect(out2).toContain('declared readiness 3 (source jira)');
     expect(out2).not.toMatch(/verified/);
   });

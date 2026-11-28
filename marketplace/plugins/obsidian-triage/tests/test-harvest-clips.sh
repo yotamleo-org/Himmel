@@ -97,7 +97,7 @@ while IFS= read -r pat; do
     matches=$(grep -nE "$pat" "$CMD" || true)
     if [ -n "$matches" ]; then
         while IFS= read -r line; do
-            if grep -qiE "NEVER|forbid|ban|HIMMEL-128|do NOT" <<<"$line"; then
+            if grep -qiE "NEVER|forbid|ban|ACME-128|do NOT" <<<"$line"; then
                 continue
             fi
             violations=$((violations+1))

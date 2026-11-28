@@ -1196,7 +1196,7 @@ X_MEDIA_FXT_CMD="$tmp/bin/fxt-slow" X_MEDIA_BUDGET_S=3 X_TEST_GDL_SLEEP=0 run_to
 grep -q '^media_enriched_at:' "$VP/Clippings/p1.md" && a=ok || a=no
 assert "a clip its probe finds is enriched before later probes spend the budget" ok "$a"
 
-echo "Test 27: HIMMEL-9889 - guard rows: an empty run exits 0 without the tool checks (holds at base); RED rows: a probe or wait that spends the budget starts no clip"
+echo "Test 27: guard rows: an empty run exits 0 without the tool checks (holds at base); RED rows: a probe or wait that spends the budget starts no clip"
 NF="$tmp/bin-noffmpeg"; mkdir -p "$NF"
 ln -s "$tmp/bin/uv" "$NF/uv"; ln -s "$(command -v python)" "$NF/python"; ln -s "$(command -v bash)" "$NF/bash"
 VE="$tmp/vault-empty"; mkdir -p "$VE/Clippings"
@@ -1316,7 +1316,7 @@ n="$(find "$HOME/.luna/x-media/9882" -name '*.m4s' 2>/dev/null | wc -l | tr -d '
 [ "$n" -gt 0 ] && a=ok || a=none
 assert "its fetched segments are kept for the next run" ok "$a"
 
-echo "Test 28: HIMMEL-10104 - a photo-only post keeps its images (control: a true no-video post stays no-video)"
+echo "Test 28: a photo-only post keeps its images (control: a true no-video post stays no-video)"
 export HIMMEL_X_MEDIA_PROBE_LOG="$tmp/probe-log.jsonl"; rm -f "$HIMMEL_X_MEDIA_PROBE_LOG"
 FXP="$tmp/fxt-photo.json"
 echo '{"code":200,"tweet":{"text":"SECRET-TWEET-TEXT","media":{"photos":[{"type":"photo"},{"type":"photo"}]}}}' > "$FXP"
@@ -1342,7 +1342,7 @@ assert "control: a post with no media is stamped no-video" ok "$a"
 grep -q '^media_enriched_at:' "$PT/Clippings/clip.md" && a=present || a=absent
 assert "control: a post with no media is not enriched" absent "$a"
 
-echo "Test 29: HIMMEL-10104 - --reprobe-no-video backfill (dry-run changes nothing; live re-stamps only the wrongly stamped)"
+echo "Test 29: --reprobe-no-video backfill (dry-run changes nothing; live re-stamps only the wrongly stamped)"
 cat > "$tmp/bin/fxt-by-id" <<'STUB'
 #!/usr/bin/env bash
 echo x >> "${X_TEST_FXT_COUNT:-/dev/null}"
@@ -1411,7 +1411,7 @@ X_MEDIA_FXT_CMD="$tmp/bin/fxt-by-id" X_TEST_FXT_DIR="$FXD" HOME="$H2" run_tool "
 grep -q 'PLAN Clippings/wrong.md' "$tmp/bf-plan.out" && a=ok || a=no
 assert "the re-stamped clip is now planned for the normal media fetch" ok "$a"
 
-echo "Test 30: HIMMEL-10105 - every probe and every stamp or skip decision leaves one append-only log line"
+echo "Test 30: every probe and every stamp or skip decision leaves one append-only log line"
 python3 -I - "$HIMMEL_X_MEDIA_PROBE_LOG" > "$tmp/log-check.out" 2>&1 <<'PY'
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]

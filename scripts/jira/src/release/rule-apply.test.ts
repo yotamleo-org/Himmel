@@ -130,7 +130,7 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
 }
 
 async function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -336,7 +336,7 @@ describe('version-repair entry check and held state', () => {
 
   describe('held', () => {
     const repairAsk = (evidence: Record<string, unknown>) => {
-      declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+      declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
       return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence, from: 'console' });
     };
     const holdAll: Judge = async (input) => input.requests.map((q) => ({ req: q.req, outcome: 'HOLD', reason: 'no sector' }));
@@ -375,7 +375,7 @@ describe('version-repair entry check and held state', () => {
 });
 
 describe('10944 apply asks the dispatcher about a ticket admitted into current', () => {
-  const KEY = 'HIMMEL-2';
+  const KEY = 'ACME-2';
   const gateLine = (name: string) => `GATE ${KEY} ${name}: x`;
   const door = () => jira as DoorJiraPort;
   const readinessComments = () => (jira.comments.get(KEY) ?? []).filter((c) => c.body.startsWith('readiness-check:')).map((c) => c.body);
@@ -395,7 +395,7 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
   beforeEach(() => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
-    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=ACME\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
     door().addLabels = async (key, labels) => { jira.lbl.set(key, [...new Set([...(jira.lbl.get(key) ?? []), ...labels])]); };
   });
@@ -484,7 +484,7 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
     const posted = comment(readinessComments()[0]!, '2026-10-22T00:00:00.000Z');
     const judge = async () => {
       vi.stubEnv('JIRA_READINESS_CHECK', DISPATCHER);
-      const got = await runReadiness({ key: KEY }, 'HIMMEL', undefined, fixture);
+      const got = await runReadiness({ key: KEY }, 'ACME', undefined, fixture);
       expect(got.warning).toBeUndefined();
       return got.gates.map((g) => g.name);
     };

@@ -38,10 +38,10 @@ describe('history', () => {
     mockRequest
       .mockResolvedValueOnce(page(0, false, [entry('2026-10-24T10:00:00.000+0000', 'status', 'To Do', 'Done')]))
       .mockResolvedValueOnce(page(1, true, [entry('2026-10-24T11:00:00.000+0000', 'Fix Version', null, 'v1.1.3')]));
-    await freshProgram().parseAsync(['node', 'jira', 'history', 'HIMMEL-1']);
+    await freshProgram().parseAsync(['node', 'jira', 'history', 'ACME-1']);
     expect(mockRequest.mock.calls.map((c) => c[1])).toEqual([
-      '/issue/HIMMEL-1/changelog?startAt=0&maxResults=100',
-      '/issue/HIMMEL-1/changelog?startAt=1&maxResults=100',
+      '/issue/ACME-1/changelog?startAt=0&maxResults=100',
+      '/issue/ACME-1/changelog?startAt=1&maxResults=100',
     ]);
     const lines = logSpy.mock.calls.map((c) => c[0]);
     expect(lines).toEqual([
@@ -55,7 +55,7 @@ describe('history', () => {
       entry('t1', 'status', 'To Do', 'Done'),
       entry('t2', 'Fix Version', 'v1.1.2', null),
     ]));
-    await freshProgram().parseAsync(['node', 'jira', 'history', 'HIMMEL-1', '--field', 'fix version']);
+    await freshProgram().parseAsync(['node', 'jira', 'history', 'ACME-1', '--field', 'fix version']);
     expect(logSpy.mock.calls.map((c) => c[0])).toEqual(['t2  Bot  Fix Version: v1.1.2 → (none)']);
   });
 });

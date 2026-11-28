@@ -12,7 +12,7 @@ import { stubKeyring } from "./keyring-stub";
 const TOKEN = "t".repeat(64);
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const CHIEF = "HIMMEL-nextleg-2026-10-16BE-roadmap-chief";
-const WORKER = "HIMMEL-5968-N2368-agui-fleet-board-2026-10-16";
+const WORKER = "ACME-5968-N2368-agui-fleet-board-2026-10-16";
 const NONCE = "BE-N2368-8eba92e8", LOCK = "cachyos-x8664-pid392282";
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -78,7 +78,7 @@ test("brief: a worker doc, token-gated, read-only, redacted, names only", async 
   expect((await get(port, `/api/agui/brief?leg=${WORKER}`, {})).status).toBe(401);
   expect((await get(port, `/api/agui/brief?leg=${WORKER}`, { "X-Himmel-Token": TOKEN }, "POST")).status).toBe(405);
   expect((await get(port, `/api/agui/brief?leg=..%2F..%2Fetc%2Fpasswd`)).status).toBe(400);
-  expect((await get(port, `/api/agui/brief?leg=HIMMEL-0-N1-none`)).status).toBe(404);
+  expect((await get(port, `/api/agui/brief?leg=ACME-0-N1-none`)).status).toBe(404);
   const r = await get(port, `/api/agui/brief?leg=${WORKER}`);
   expect(r.status).toBe(200);
   const t = await r.text();

@@ -18,8 +18,8 @@ const shiftView = {
   pager: { prev: "2026-10-27T08:00+01:00", next: null },
   chiefs: [{ name: "IH", bucket: "himmel", span: { start: "2026-10-28T04:26+01:00", end: null, approx: false }, prs: [4144] }],
   gap: [], carried: [], mergedUnread: false,
-  waiting: [{ kind: "GO", ticket: "HIMMEL-7591", title: "t", detail: "", pr: 4144, chief: "IH", since: "2026-10-28T04:27+01:00" }],
-  running: [{ stage: "building", ticket: "HIMMEL-7962", title: "t", pr: null }],
+  waiting: [{ kind: "GO", ticket: "ACME-7591", title: "t", detail: "", pr: 4144, chief: "IH", since: "2026-10-28T04:27+01:00" }],
+  running: [{ stage: "building", ticket: "ACME-7962", title: "t", pr: null }],
   shipped: [{ number: 4133, title: "t", mergedAt: "2026-10-28T04:41+01:00", chief: "IH" }],
 };
 
@@ -128,7 +128,7 @@ const GEN71 = [
   "| night 2026-10-26T20:00+01:00 | 10-26 20:00 to 10-27 08:00 | 62 | 2 | 78% (log) | not available | not available | $0.13 (priced) | not available |",
   "| day 2026-10-27T08:00+01:00 | 10-27 08:00 to 10-27 20:00 | 52 | 1 | 83% (log) | not available | not available | $0.49 (priced) | not available |", "",
   "## TL;DR", "", "- **3** PRs merged · **2** shifts ended", "",
-  "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | HIMMEL-1 | x |", "",
+  "## ✅ Completed (3 PRs merged to main)", "", "| PR | Ticket | Summary |", "|---|---|---|", "| #1 | ACME-1 | x |", "",
 ].join("\n");
 const LIST71 = { days: ["2026-10-27"], newest: "2026-10-27", ageHours: 5, today: "2026-10-28", soFar: { day: "2026-10-28", shifts: [] } };
 const page71 = () => renderReport(LIST71, parseReport(GEN71, "2026-10-27"), { day: "2026-10-27", shiftHref: "#/shift" });

@@ -46,8 +46,8 @@ describe('jira live-test --json', () => {
     expect(await verb(`${STATION}JIRA_TEST_PROJECT=HIMMEL\n`)).toBe(fixture('live-test-work.json'));
   });
 
-  it('prints exactly fixtures/live-test-marked.json under the own-env marker HIMMEL-9577', async () => {
-    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', 'HIMMEL-9577');
+  it('prints exactly fixtures/live-test-marked.json under the own-env marker it records', async () => {
+    vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', (JSON.parse(fixture('live-test-marked.json')).own_keys as string[]).join(','));
     expect(await verb(`${STATION}JIRA_TEST_PROJECT=HTEST\n`)).toBe(fixture('live-test-marked.json'));
   });
 

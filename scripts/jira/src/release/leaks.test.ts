@@ -14,8 +14,8 @@ const LEAKED = [7146, 7145, 7135, 7121, 7120, 7119, 7118, 7117, 7116, 7104, 7030
 
 describe('leakDiff', () => {
   it('lists the open tickets that are in neither the frozen set nor the ledger', () => {
-    const issues = mirror(snap('HIMMEL-1', ['v1.1.3']), ...LEAKED.map((k) => snap(k, ['v1.1.3'])));
-    expect(leakDiff('v1.1.3', ['HIMMEL-1'], issues, [])).toEqual([...LEAKED].sort());
+    const issues = mirror(snap('ACME-1', ['v1.1.3']), ...LEAKED.map((k) => snap(k, ['v1.1.3'])));
+    expect(leakDiff('v1.1.3', ['ACME-1'], issues, [])).toEqual([...LEAKED].sort());
   });
 
   it('skips a ticket admitted by a gate, an override or an rm-admit row', () => {

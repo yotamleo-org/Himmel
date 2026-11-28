@@ -1,5 +1,5 @@
 {
-  "key": "HIMMEL-6691",
+  "key": "ACME-6691",
   "source": "jira history --json read once on 2026-11-02, scrubbed by allowlist; changelog entries, from and to are real",
   "journalSynthesized": false,
   "journal": [],
