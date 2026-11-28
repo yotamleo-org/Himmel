@@ -6529,11 +6529,21 @@ check_c117_telegram_old_keys() {
 
 check_c118_sudo_chat() {
     local cfg="${HIMMEL_DOCTOR_AFK_CONFIG:-/etc/himmel/afk-sudo.json}" helper="${HIMMEL_DOCTOR_AFK_HELPER:-/usr/local/libexec/himmel/afk-sudo}" chat out n
-    chat=$(jq -r '.notice_chat_id // 0 | tostring' "$cfg" 2>/dev/null) || chat=0
+    if [ -e "$cfg" ]; then
+        chat=$(jq -r '.notice_chat_id | if . == null then "0" elif type == "number" then tostring else "bad" end' "$cfg" 2>/dev/null) || {
+            emit WARN C118-sudo-chat "cannot read or parse the sudo config $cfg, so the sudo chat is unverified" "check the file is readable and valid JSON: sudoedit $cfg"
+            return 0
+        }
+    else
+        chat=0
+    fi
     case "$chat" in
-        -[1-9]*) ;;
-        *) emit INFO C118-sudo-chat "no sudo chat is set (notice_chat_id in $cfg): the sudo facts card goes to your private chat"; return 0 ;;
+        0) emit INFO C118-sudo-chat "no sudo chat is set (notice_chat_id in $cfg): the sudo facts card goes to your private chat"; return 0 ;;
     esac
+    if ! [[ $chat =~ ^-[1-9][0-9]{0,15}$ ]]; then
+        emit WARN C118-sudo-chat "notice_chat_id in $cfg is not a JSON integer like -5333001590, so it is treated as unset and the sudo facts card goes to your private chat" "write it as a bare negative number, not a string: sudoedit $cfg"
+        return 0
+    fi
     if [ ! -x "$helper" ]; then
         emit WARN C118-sudo-chat "the sudo chat is set but the afk-sudo helper is not installed, so its members cannot be counted" "re-install afk-sudo as root: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
         return 0

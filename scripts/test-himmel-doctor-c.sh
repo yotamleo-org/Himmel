@@ -3129,6 +3129,19 @@ if grepq "$out" -F 'FAIL C118-sudo-chat: the sudo chat -5333001590 has 3 members
 printf 'result=no-notice-bot\n' > "$c118_t/answer"
 out="$(c118_run)"
 if grepq "$out" -F 'WARN C118-sudo-chat: the sudo chat'"'"'s member count could not be read (result=no-notice-bot)'; then pass "C118 unreadable -> WARN"; else fail "C118 unreadable -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": "-5333001590"}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: notice_chat_id in' && grepq "$out" -F 'is not a JSON integer'; then pass "C118 string id -> WARN, treated as unset"; else fail "C118 string id -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+printf '{"operator_id": 7, "notice_chat_id": -5333001590' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config' && grepq "$out" -F 'so the sudo chat is unverified'; then pass "C118 malformed config -> WARN unverified"; else fail "C118 malformed config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+if grepq "$out" -F 'no sudo chat is set'; then fail "C118 malformed config is not reported as unset"; else pass "C118 malformed config is not reported as unset"; fi
+rm -f "$c118_t/afk.json"; mkdir "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'WARN C118-sudo-chat: cannot read or parse the sudo config'; then pass "C118 unreadable config -> WARN unverified"; else fail "C118 unreadable config -> $(printf '%s' "$out" | grep -A1 C118)"; fi
+rmdir "$c118_t/afk.json"; printf '{"operator_id": 7}\n' > "$c118_t/afk.json"
+out="$(c118_run)"
+if grepq "$out" -F 'INFO C118-sudo-chat: no sudo chat is set'; then pass "C118 readable config without the key -> INFO unset"; else fail "C118 no key -> $(printf '%s' "$out" | grep -A1 C118)"; fi
 rm -rf "$c118_t"
 
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

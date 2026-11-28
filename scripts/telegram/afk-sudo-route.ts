@@ -395,8 +395,10 @@ export function dispatchAfkCallbacks(updates: any[], tap: (t: AfkSudoTap) => boo
 export const AFK_SUDO_CONFIG ="/etc/himmel/afk-sudo.json";
 export function noticeChatFromConfig(path = AFK_SUDO_CONFIG): number | null {
   try {
-    const n = Number(JSON.parse(readFileSync(path, "utf8")).notice_chat_id);
-    return Number.isSafeInteger(n) && n < 0 ? n : null;
+    const raw = readFileSync(path, "utf8");
+    const n = JSON.parse(raw).notice_chat_id;
+    const literal = /"notice_chat_id"\s*:\s*([-+0-9.eE]+)/.exec(raw)?.[1] ?? "";
+    return typeof n === "number" && /^-[1-9][0-9]{0,15}$/.test(literal) && Number.isSafeInteger(n) ? n : null;
   } catch { return null; }
 }
 // The helper's operator id, from its world-readable config; null when unreadable.

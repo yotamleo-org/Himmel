@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -1230,4 +1230,14 @@ test("button: a tap on the card in a reply group asks for the code in the privat
   plain(tapOf("afk:approve:abcdefgh", { chat_id: -1009 }));
   await settle();
   expect(other.sent).toEqual([]);
+});
+
+test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string or anything else is unset", () => {
+  const dir = mkdtempSync(join(tmpdir(), "afk-notice-"));
+  const read = (body: string) => { const p = join(dir, "afk-sudo.json"); writeFileSync(p, body); return noticeChatFromConfig(p); };
+  expect(read('{"notice_chat_id": -5333001590}')).toBe(-5333001590);
+  expect(read('{"notice_chat_id": "-5333001590"}')).toBeNull();
+  for (const bad of ["0", "5", "-0", "-5.5", "null", "true", "[]", '"x"', "-10000000000000000", "-1e3"]) expect(read(`{"notice_chat_id": ${bad}}`), bad).toBeNull();
+  expect(read("{")).toBeNull();
+  expect(noticeChatFromConfig(join(dir, "absent.json"))).toBeNull();
 });

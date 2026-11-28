@@ -30,6 +30,9 @@ CHAT_READERS = {
     "scripts/himmelctl/lib/secrets-manifest.json",
     "scripts/lib/load-dotenv.sh",
     "scripts/himmel-doctor.sh",
+    "scripts/hooks/telegram-notification.sh",
+    "scripts/hooks/telegram-session-end.sh",
+    "scripts/telegram/session-status.ts",
     "scripts/observability/provisioning/alerting/contact-points.yaml",
 }
 CHAT_READER_DIRS = ("scripts/setup/",)

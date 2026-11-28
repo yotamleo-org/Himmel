@@ -55,6 +55,11 @@ LOCKDOWN_NONCE_LEN = 8
 LOCKDOWN_S = 120
 
 
+def valid_notice_chat(v):
+    """The sudo chat: a JSON integer that reads as -[1-9][0-9]{0,15}; a string or anything else is unset."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and re.fullmatch(r"-[1-9][0-9]{0,15}", str(v)) and v >= -(2**53 - 1) else None
+
+
 def norm_nonce(s):
     """The nonce as typed, read the Crockford way: any case, O as 0, I and L as 1."""
     return (s or "").upper().replace("O", "0").replace("I", "1").replace("L", "1")
@@ -108,7 +113,7 @@ class Broker:
         self.state_dir, self.ledger, self.seed_path = state_dir, ledger, seed_path
         self.operator_id, self.window_s, self.owner, self.now = int(operator_id), int(window_s), owner, now
         self.max_per_hour = int(max_per_hour)
-        self.notice_chat = notice_chat if isinstance(notice_chat, int) and not isinstance(notice_chat, bool) and notice_chat < 0 else None
+        self.notice_chat = valid_notice_chat(notice_chat)
         self.retain = None  # called under the lock with the ids still live, after a request opens
         self.state_path = os.path.join(state_dir, "state.json")
         for d in (state_dir, os.path.dirname(ledger), os.path.dirname(seed_path)):

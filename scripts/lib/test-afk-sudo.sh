@@ -351,11 +351,19 @@ assert_contains "the facts card there carries the nonce" "nonce <b>$(state_nonce
 out=$(approve_in 3 "$id" "$(code 3)" 999 "$SUDO_CHAT")
 assert_contains "another sender in the sudo chat is refused" "result=not-operator" "$out"
 assert_eq "and nothing ran" "0" "$(runs)"
+out=$(approve_in 4 "$id" "$(code 3)" "$OP" -1009)
+assert_contains "a third chat is refused as not the operator's chat while the request is pending" "result=not-operator" "$out"
+assert_contains "and the request is still pending" "result=pending" "$(h 5 status "$id")"
+assert_eq "and nothing ran either" "0" "$(runs)"
 out=$(approve_in 33 "$id" "$(code 33)" "$OP" "$SUDO_CHAT")
 assert_contains "the operator's approval from the sudo chat runs the command" "result=ran" "$out"
 assert_eq "the command ran once" "1" "$(runs)"
-out=$(approve_in 63 "$id" "$(code 63)" "$OP" -1009)
-assert_absent "a third chat is never the sudo chat" "result=ran" "$out"
+new_root sudo-chat-string
+python3 -I -c 'import json, sys; p = sys.argv[1]; c = json.load(open(p)); c["notice_chat_id"] = sys.argv[2]; json.dump(c, open(p, "w"))' "$R/etc/himmel/afk-sudo.json" "$SUDO_CHAT"
+out=$(req 0); id=$(rid "$out")
+assert_eq "a notice_chat_id written as a string is unset: the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"
+out=$(approve_in 3 "$id" "$(code 3)" "$OP" "$SUDO_CHAT")
+assert_contains "and an approval from that chat is refused" "result=not-operator" "$out"
 new_root sudo-chat-unset
 out=$(req 0); id=$(rid "$out")
 assert_eq "with notice_chat_id unset, the facts card goes to operator_id" "$OP" "$(tg notice sendMessage chat_id)"

@@ -1112,8 +1112,8 @@ def send_result(config, rid, res, secs):
 
 
 def notice_chat(config):
-    v = config.get("notice_chat_id")
-    return v if isinstance(v, int) and not isinstance(v, bool) and v < 0 else int(config["operator_id"])
+    v = ab.valid_notice_chat(config.get("notice_chat_id"))
+    return v if v is not None else int(config["operator_id"])
 
 
 def notice_chat_members(config):
