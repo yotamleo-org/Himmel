@@ -286,12 +286,6 @@ test('refuses a missing owned hook script without writing', () => {
 
     const result = invoke(fixture);
     assert.equal(result.status, 1);
-    // Install-when-missing makes the wirer TOLERANT of a missing
-    // owned script (the size check alone no longer refuses this fixture — the
-    // shortfall is fully explained by the one script removed above). It is
-    // still refused, but via a DIFFERENT gate: auto-arm-on-subagent-cap.sh is
-    // a PostToolUse script, and install only knows how to insert into
-    // hooks.SessionStart.
     assert.match(result.stderr, /script inventory mismatch: expected auto-arm-on-subagent-cap\.sh, found record-subagent-state\.sh/);
     assert.equal(readFileSync(fixture, 'utf8'), before);
   });

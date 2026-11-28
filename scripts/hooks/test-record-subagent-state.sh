@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# scripts/hooks/test-record-subagent-state.sh - suite: record-subagent-state.sh.
 # Hermetic: the record, its poison dir, the hook-integrity pins and the fixture
 # project live in a mktemp dir; the hook's `ps`, /proc and uptime are stubbed.
 #
