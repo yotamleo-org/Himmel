@@ -349,7 +349,16 @@ sweep
 hasnt "resume-unowned: a pool-disposition line with wake=pr:<n> clears it" "resume-unowned" "$OUT"
 ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9400 wake=done:HIMMEL-9400"
 sweep
-hasnt "resume-unowned: a pool-disposition line with wake=done:<KEY> clears it" "resume-unowned" "$OUT"
+has "resume-unowned: wake=done:<KEY> on a key with no live owner holds nothing" "wake=done:HIMMEL-9400 has no live owner" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9100 wake=done:HIMMEL-9100"
+sweep
+hasnt "resume-unowned: wake=done:<KEY> on a key a live worker holds clears it" "resume-unowned" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold until itself is done wake=done:HIMMEL-9301"
+sweep
+has "resume-unowned: a wake on the ticket's own key holds nothing" "wake=done:HIMMEL-9301 has no live owner" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 wake=pr:555"
+sweep
+has "resume-unowned: a line with no disposition verb is not a wake" "has no slice|close|question|hold|park verb" "$OUT"
 ru_live "pool-disposition: HIMMEL-9301 hold until the worker ends wake=done:N92002"
 sweep
 has "resume-unowned: a wake on a worker in no manifest is reported stale" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
@@ -385,6 +394,11 @@ ru_world
 touch -d '31 minutes ago' "$WORK/w/notes.txt"
 sweep
 has "resume-unowned: a notes copy older than 1800 s is unread" "DUTY? resume-notes unread" "$OUT"
+ru_world
+CHIEF="$B/no-such-chief.md"
+sweep
+has "resume-unowned: an unreadable chief doc is unread" "DUTY? chief-doc unread" "$OUT"
+hasnt "resume-unowned: and lists no ticket" "resume-unowned" "$OUT"
 ru_world
 RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
 check "resume-unowned: --resume-only exits 0" 0 "$RO_RC"

@@ -190,9 +190,10 @@ A `pool-disposition:` row tagged `proof` goes to a `kind: proof` worker: `chief-
 
 **A paused ticket's wake lives on its own `pool-disposition:` line.** One grammar, read by the tick, the
 chief board and `chief-duty-sweep.sh`: a line of `## Live state` that starts `pool-disposition: <KEY> <verb>`
-and carries a token `wake=<event>[,<event>]`, an event being `pr:<n>` (or `pr-<n>-merge`), `done:<KEY>`,
-`date:<YYYY-MM-DD>` or `file:<absolute path>`. Only a `pr:` or `done:<KEY>` event is a wake target; `date:` and
-`file:` hold nothing (decisions 1281, 1282). Prose on the `queue:` line is never read as a wake. An open RESUME doc
+(`<verb>` one of `slice`, `close`, `question`, `hold`, `park`) and carries a token `wake=<event>[,<event>]`, an
+event being `pr:<n>` (or `pr-<n>-merge`), `done:<KEY>`, `date:<YYYY-MM-DD>` or `file:<absolute path>`. Only a `pr:`
+event, or a `done:<KEY>` whose KEY has a live owner (a live worker or an open PR naming it), is a wake target, so a
+ticket cannot wake on its own key; `date:` and `file:` hold nothing (decisions 1281, 1282). Prose on the `queue:` line is never read as a wake. An open RESUME doc
 (an `open-resume-notes.sh` NOTE row) whose ticket has no live worker, no open PR and no such line is a
 `DUTY resume-unowned <KEY> <doc> <age>`, and a `wake=done:<label>` that names a worker label instead of a ticket key
 is named in that duty: stale when no fleet manifest holds the label. `chief.sh next` refuses with exit 13 while any

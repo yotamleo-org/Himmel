@@ -33,8 +33,9 @@
 #                  as -). It is printed once; a row of the same class dated inside 24 h of that wake folds
 #                  into it, and a later one wakes again
 #   resume-unowned an open RESUME doc (an open-resume-notes.sh NOTE row) whose ticket has no live worker, no
-#                  open PR and no Live state `pool-disposition:` line with a wake=pr:<n> or wake=done:<KEY>
-#                  (the grammar of chief-sections/live-state.md; the queue: line is not read), printed as
+#                  open PR and no Live state `pool-disposition:` line with a wake=pr:<n> or a wake=done:<KEY>
+#                  whose KEY has a live owner (the grammar of chief-sections/live-state.md; the queue: line
+#                  is not read; an unreadable chief doc is unread), printed as
 #                  `DUTY resume-unowned <KEY> <doc> <age> :: <why>`; a wake=done:<label> on a worker in no
 #                  fleet manifest is named stale in <why>. The notes are a copy refreshed in the background
 #                  (CHIEF_DUTY_SWEEP_RESUME_NOTES in tests), read only when its trailer says complete and it is
@@ -221,17 +222,21 @@ notes_complete() {
         }'
 }
 resume_wake_why() {
-    printf '%s\n' "$2" | awk -v k="$1" -v labels=" $3 " '
+    printf '%s\n' "$2" | awk -v k="$1" -v labels=" $3 " -v owned="$4" '
         $1 == k {
             seen = 1
-            for (i = 2; i <= NF; i++) {
+            if ($2 !~ /^(slice|close|question|hold|park)$/) { r = r "; its pool-disposition line has no slice|close|question|hold|park verb"; next }
+            for (i = 3; i <= NF; i++) {
                 if ($i !~ /^wake=/) continue
                 n = split(substr($i, 6), ev, ",")
                 for (j = 1; j <= n; j++) {
                     e = ev[j]
                     if (e == "") continue
-                    if (e ~ /^pr:[0-9]+$/ || e ~ /^pr-[0-9]+-merge$/ || e ~ /^done:[A-Z]+-[0-9]+$/) ok = 1
-                    else if (e ~ /^done:./) {
+                    if (e ~ /^pr:[0-9]+$/ || e ~ /^pr-[0-9]+-merge$/) ok = 1
+                    else if (e ~ /^done:[A-Z]+-[0-9]+$/) {
+                        if (index(owned, " " substr(e, 6) " ")) ok = 1
+                        else r = r "; wake=" e " has no live owner: no live worker and no open PR on " substr(e, 6)
+                    } else if (e ~ /^done:./) {
                         l = substr(e, 6)
                         if (index(labels, " " l " ")) r = r "; wake=" e " is not a wake: done: takes a ticket key, not a worker label"
                         else r = r "; wake=" e " is stale: no worker " l " in the fleet manifest"
@@ -248,18 +253,20 @@ resume_wake_why() {
         }'
 }
 resume_unowned_rows() {
-    local pools labels pkeys tag key path at st t secs age why br
-    pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null)  # swallow-ok: an unreadable doc names no wake, so every open note is owed
+    local pools labels owned okey omark tag key path at st t secs age why br
+    pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
     labels=$(printf '%s\n' "$legs" | cut -f1 | tr '\n' ' ')
-    pkeys=" "
+    owned=" "
     while IFS=$'\t' read -r _ br _; do
-        [ -z "$br" ] || pkeys="$pkeys$(ticket_key "$br") "
+        [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
     done <<< "$prs_tsv"
+    while IFS=$'\t' read -r okey _ _ omark _; do
+        case "$omark" in WRAPPED|HALTED|MERGED) ;; *) [ -z "$okey" ] || owned="$owned$okey " ;; esac
+    done <<< "$owners"
     while IFS=$'\t' read -r tag key path at st _; do
         [ "$tag" = NOTE ] && [ -n "$key" ] || continue
-        [ -z "$(live_owner "$key")" ] || continue
-        case "$pkeys" in *" $key "*) continue ;; esac
-        why=$(resume_wake_why "$key" "$pools" "$labels")
+        case "$owned" in *" $key "*) continue ;; esac
+        why=$(resume_wake_why "$key" "$pools" "$labels" "$owned")
         [ -n "$why" ] || continue
         age="?"
         if t=$(date -u -d "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
@@ -282,7 +289,9 @@ emit_items() {
 if [ "$resume_only" = 1 ]; then
     if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
         notes=$(cat "$notes_file" 2>/dev/null) || notes=""  # swallow-ok: an unreadable notes file fails the trailer check below
-        if notes_complete "$notes"; then add "$(resume_unowned_rows "$notes")"; else unread "resume-notes"; fi
+        if ! notes_complete "$notes"; then unread "resume-notes"
+        elif rows=$(resume_unowned_rows "$notes"); then add "$rows"
+        else unread "chief-doc"; fi
     fi
     emit_items
     exit 0
@@ -574,7 +583,7 @@ fi
 if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
     notes=$(cat "$notes_path" 2>/dev/null) || notes=""  # swallow-ok: an unreadable copy is unread below
     if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
-        add "$(resume_unowned_rows "$notes")"
+        if rows=$(resume_unowned_rows "$notes"); then add "$rows"; else unread "chief-doc"; fi
     else
         unread "resume-notes"
     fi
