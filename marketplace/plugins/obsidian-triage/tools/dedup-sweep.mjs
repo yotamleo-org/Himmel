@@ -36,9 +36,6 @@ import { clipUrlKeys } from "./lib/clip-lookup.mjs";
 
 const TODAY = process.env.DEDUP_TODAY || new Date().toISOString().slice(0, 10);
 
-// Min normalised-body length before a clip becomes eligible for content-hash
-// dedup. Scaffold-only / empty clips normalise to <50b and would hash-collide
-// spuriously. Tunable via DEDUP_MIN_CONTENT_BYTES.
 const CONTENT_MIN_BYTES = parseInt(process.env.DEDUP_MIN_CONTENT_BYTES || "200", 10);
 
 function usage(code = 1) {
@@ -128,13 +125,12 @@ function extractClipDate(path, fm) {
   const dc = unquote(fm.date_clipped || "");
   if (dc) return dc;
   const fname = basename(path, ".md");
-  // Match `– 2026-05-25T024356+0200` or `– 2026-05-25` style suffixes.
   const m = fname.match(/(\d{4}-\d{2}-\d{2}(?:T\d{6}(?:[+-]\d{4})?)?)/);
   if (m) return m[1];
   try {
     return statSync(path).mtime.toISOString();
   } catch {
-    return "9999-99-99"; // sort to bottom — won't be picked as canonical
+    return "9999-99-99";
   }
 }
 
@@ -154,14 +150,8 @@ function extractClipDate(path, fm) {
  */
 function normaliseBodyForHash(body) {
   let b = body.replace(/\r\n/g, "\n");
-  // Drop standalone image lines.
   b = b.replace(/^!\[[^\]]*\]\([^)]*\)\s*$/gm, "");
-  // Drop empty wikilinks.
   b = b.replace(/\[\[\s*\]\]/g, "");
-  // Drop the scaffold-only H2 headers (their content stays — only the
-  // header tokens are noise. If two clips have the same operator-written
-  // notes under different template-header text, we still want the hash
-  // to match).
   const scaffoldHeaders = [
     /^##\s+Why I Saved This\s*$/gim,
     /^##\s+How I Can Use This\s*$/gim,
@@ -176,12 +166,8 @@ function normaliseBodyForHash(body) {
     /^##\s+Harvested content\s*$/gim,
   ];
   for (const re of scaffoldHeaders) b = b.replace(re, "");
-  // Drop the operator's template-italic placeholder bodies (e.g.
-  // "*(What is the single biggest claim this article is making?)*").
   b = b.replace(/^\s*\*\([^)]*\)\*\s*$/gm, "");
-  // Drop the harvest comment markers.
   b = b.replace(/<!--\s*[^>]*-->/g, "");
-  // Collapse all whitespace runs to a single space.
   b = b.toLowerCase().replace(/\s+/g, " ").trim();
   return b;
 }
@@ -191,7 +177,6 @@ function normaliseBodyForHash(body) {
  */
 function wikilinkFor(clipPath, vault) {
   const rel = relative(vault, clipPath).split(sep).join("/");
-  // Strip .md extension for the wikilink.
   const noExt = rel.replace(/\.md$/, "");
   return `[[${noExt}]]`;
 }
@@ -274,17 +259,14 @@ function upsertDupeMarkers(fmRaw, { targetKey, targetWikilink, status }) {
  */
 function upsertReClippedBy(fmRaw, wikilinks) {
   if (wikilinks.length === 0) return fmRaw;
-  // Sort + dedupe input.
   const wanted = Array.from(new Set(wikilinks)).sort();
 
   const lines = fmRaw.split("\n");
-  // Locate existing `re_clipped_by:` block.
   let blockStart = -1;
   let blockEnd = -1;
   for (let i = 0; i < lines.length; i++) {
     if (/^re_clipped_by:\s*$/.test(lines[i])) {
       blockStart = i;
-      // Walk forward over the indented block-list children.
       let j = i + 1;
       while (j < lines.length && /^\s+-\s/.test(lines[j])) j++;
       blockEnd = j;
@@ -305,10 +287,8 @@ function upsertReClippedBy(fmRaw, wikilinks) {
   const block = ["re_clipped_by:", ...merged.map((w) => `  - "${w}"`)];
 
   if (blockStart >= 0) {
-    // Replace existing block in place.
     return [...lines.slice(0, blockStart), ...block, ...lines.slice(blockEnd)].join("\n");
   }
-  // Append at end of frontmatter (after last non-empty line).
   let insertIdx = lines.length;
   for (let i = lines.length - 1; i >= 0; i--) {
     if (lines[i].trim()) {
@@ -347,8 +327,6 @@ async function writeClipFrontmatterAsync(clipPath, mutator, dryRun) {
   }
   try {
     const yaml = await import("js-yaml");
-    // namespace `.load`, not `.default.load`: js-yaml 5 is ESM-only and dropped
-    // the default export (`.load` works under both v4 and v5).
     yaml.load(disk.fmRaw);
   } catch (e) {
     writeFileSync(clipPath, text, { encoding: "utf-8" });
@@ -422,7 +400,6 @@ async function runSweep(vault, opts) {
   const contentClusters = [];
   const inUrlCluster = new Set();
 
-  // Phase 1 — URL canonical dedup.
   if (opts.phase === "url" || opts.phase === "all") {
     const groups = groupBy(clips, (c) => c.canonical);
     for (const [canonicalUrl, group] of groups) {
@@ -434,9 +411,6 @@ async function runSweep(vault, opts) {
     console.log(`url phase: ${urlClusters.length} clusters, ${urlClusters.reduce((s, c) => s + c.dupes.length, 0)} dupes`);
   }
 
-  // Phase 2 — content-hash dedup, excluding clips already in URL clusters.
-  // Min-content guard: clips that normalise to <CONTENT_MIN_BYTES of meaningful
-  // text are scaffold-only / empty and would hash-collide spuriously. Skip them.
   if (opts.phase === "content" || opts.phase === "all") {
     const remaining = clips.filter(
       (c) =>
@@ -454,7 +428,6 @@ async function runSweep(vault, opts) {
     console.log(`content phase: ${contentClusters.length} clusters, ${contentClusters.reduce((s, c) => s + c.dupes.length, 0)} dupes`);
   }
 
-  // Apply mutations (unless --report-only).
   let writes = 0;
   let skips = 0;
   let errors = 0;
@@ -464,12 +437,7 @@ async function runSweep(vault, opts) {
       const targetKey = cluster.method === "url-canonical" ? "harvest_dedup_target" : "content_dedup_target";
       const status = cluster.method === "url-canonical" ? "dedup" : "content_dedup";
       const canonicalLink = wikilinkFor(cluster.canonical.path, vault);
-      // Mark each dupe.
       for (const dupe of cluster.dupes) {
-        // Preserve existing operator-set dedup targets (wave-2 marked clips
-        // point at 30-Resources/ synthesis notes — clip→resource linkage is
-        // higher-fidelity than clip→clip; do NOT overwrite). The canonical's
-        // re_clipped_by still records this dupe — reverse-index unaffected.
         if (dupe.state === "url" || dupe.state === "content") {
           preserved++;
           continue;
@@ -488,7 +456,6 @@ async function runSweep(vault, opts) {
           skips++;
         }
       }
-      // Update canonical's re_clipped_by list.
       const dupeLinks = cluster.dupes.map((d) => wikilinkFor(d.path, vault));
       const r = await writeClipFrontmatterAsync(
         cluster.canonical.path,
@@ -506,7 +473,6 @@ async function runSweep(vault, opts) {
     }
   }
 
-  // Phase 3 — optional cluster-report.
   if (opts.phase === "all" || opts.reportOnly) {
     writeClusterReport(vault, urlClusters, contentClusters, opts.dryRun);
   }
@@ -522,7 +488,6 @@ function writeClusterReport(vault, urlClusters, contentClusters, dryRun) {
     try {
       mkdirSync(mapsDir, { recursive: true });
     } catch {
-      // operator vault may not have 60-Maps/; skip cluster report
       console.log(`(60-Maps/ missing — skipping cluster report)`);
       return;
     }
@@ -587,8 +552,6 @@ function writeClusterReport(vault, urlClusters, contentClusters, dryRun) {
   console.log(`wrote cluster report: ${outPath}`);
 }
 
-// Run iff invoked as the main module (compatible with bun + node, and
-// importable from tests without side effects).
 const __thisFile = fileURLToPath(import.meta.url);
 const __invokedAs = process.argv[1] ? process.argv[1] : "";
 function isMain() {
@@ -611,7 +574,6 @@ if (isMain()) {
   });
 }
 
-// Test-only exports.
 export {
   canonicalize,
   parseFrontmatter,

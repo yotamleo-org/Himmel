@@ -163,7 +163,7 @@ function scratch() {
 }
 const serve = (env: Record<string, string>, s: ReturnType<typeof scratch>) => {
   const srv = startServer({ onIdle: () => {},
-    port: 0, token: TOKEN, root: s.d, legsScript: join(s.d, "no-workers.sh"), // root: the checkout's .env is read from the scratch dir, never the real one
+    port: 0, token: TOKEN, root: s.d, legsScript: join(s.d, "no-workers.sh"),
     env: { PATH: process.env.PATH, HOME: s.home, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000",
       HIMMEL_JIRA_MIRROR: s.mirror, HIMMEL_CONFIG_DIR: s.conf, DRIFT_SUMMARY_KNOWN: s.known, ...env },
   });
@@ -171,13 +171,11 @@ const serve = (env: Record<string, string>, s: ReturnType<typeof scratch>) => {
   return `http://127.0.0.1:${srv.port}/api/board`;
 };
 const get = async (url: string) => (await fetch(url, { headers: { "X-Himmel-Token": TOKEN } })).json();
-// every file under d with its size and mtime: a read must leave this unchanged
 const snapshot = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const p = join(dir, e.name);
   return e.isDirectory() ? snapshot(p) : [`${p} ${statSync(p).size} ${statSync(p).mtimeMs}`];
 }).sort();
 
-// POST /api/board/drift-refresh: the one write Tidy up makes. It runs the report-only check and replaces the saved file only on a clean last line.
 const refresh = (url: string, token = TOKEN) => fetch(`${url}/drift-refresh`, { method: "POST", headers: { "X-Himmel-Token": token, origin: new URL(url).origin, "content-type": "application/json" }, body: "{}" });
 const stubCheck = (s: ReturnType<typeof scratch>, body: string) => {
   const check = join(s.d, "check.sh"), calls = join(s.d, "calls");
@@ -201,7 +199,7 @@ test("POST drift-refresh: with the token it runs the check once and the next rea
   const after = await get(url);
   expect(after.drift.sdrift).toBe("1:newrun");
   expect(after.drift.real.map((x: { key: string }) => x.key)).toEqual(["HIMMEL-77"]);
-  expect(readdirSync(s.d).filter((f) => f.includes(".tmp"))).toEqual([]); // the stage file became the saved file
+  expect(readdirSync(s.d).filter((f) => f.includes(".tmp"))).toEqual([]);
 });
 
 test("GET /api/board leaves the saved drift file and the check's call count unchanged", async () => {
@@ -301,10 +299,9 @@ test("GET /api/board: token-gated, GET-only; with no input named both reads are 
   expect(r.drift.reason).toContain("HIMMEL_FOCUS_DRIFT");
   expect(r.chains.state).toBe("absent");
   expect(r.chains.reason).toContain("HIMMEL_CHAIN_REGISTRY");
-  expect(r.drift.counts).toBeUndefined(); // no count is invented
+  expect(r.drift.counts).toBeUndefined();
 });
 
-// A running version, two linked chains and a blocker outside the version: the read runs with --version and adds the burn-down from the merge rows.
 test("GET /api/board: the chain read runs on the running version, so a blocker outside it reads blocked, and carries one burn-down point per day", async () => {
   const s = scratch();
   const put = (n: number, status: string, cat: string, by: string[], title: string, fv = "v1.1.3") => writeFileSync(join(s.mirror, `HIMMEL-${n}.md`), mirrorIssue(n, status, cat, by, title).replace("v1.1.3", fv));
@@ -322,14 +319,13 @@ test("GET /api/board: the chain read runs on the running version, so a blocker o
   expect(r.version).toBe("v1.1.3");
   expect(r.tickets["HIMMEL-7"].state).toBe("blocked");
   expect(r.tickets["HIMMEL-7"].links[0]).toMatchObject({ on: "HIMMEL-21", status: "open" });
-  // already passed through on base, pinned here because the page draws them
   expect(r.chains.find((c: { id: string }) => c.id === "ops").across[0]).toMatchObject({ dir: "waits-on", key: "HIMMEL-6", on: "HIMMEL-2", chains: ["memory"] });
   expect(r.chains.find((c: { id: string }) => c.id === "ops").log).toHaveLength(2);
   const days = r.burn.points.map((p: { day: string }) => p.day);
   expect(days[0]).toBe("2026-10-30");
   expect(days.at(-1)).toBe(r.now.slice(0, 10));
   expect(new Set(days).size).toBe(days.length);
-  expect(r.burn.points[0]).toEqual({ day: "2026-10-30", open: 3, merged: 1 }); // tickets 2, 6, 7 are open; 8 is done and undated, so it leaves the total
+  expect(r.burn.points[0]).toEqual({ day: "2026-10-30", open: 3, merged: 1 });
   expect(r.burn).toMatchObject({ total: 4, undated: 1 });
 });
 
@@ -341,8 +337,6 @@ test("GET /api/board: with no running version the chain read runs on no version 
   expect(r.burn).toEqual({ total: 0, undated: 2, points: [] });
 });
 
-// The whole path with nothing set by hand: an operator hold in the chain log and an operator label in the mirror, read by the server's
-// two reads and drawn by the page. An unreadable chain log must read "not read" on the page, never as nobody waiting.
 test("Board page: a live operator hold and an operator label in the mirror both reach Waiting on you; an unreadable chain log reads as not read", async () => {
   const s = scratch();
   writeFileSync(join(s.mirror, "HIMMEL-9.md"), mirrorIssue(9, "To Do", "To Do", [], "Labelled and in no chain").replace("labels: []", 'labels: ["operator-decision"]'));
@@ -356,19 +350,19 @@ test("Board page: a live operator hold and an operator label in the mirror both 
   const html = await page(serve(env, s));
   const sec = html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
   expect(sec).toContain("HIMMEL-2");
-  expect(sec).toContain("memory 2/2"); // the hold, from chain-log.jsonl through chain-state.mjs
+  expect(sec).toContain("memory 2/2");
   expect(sec).toContain('href="#/board?tab=chains&amp;v=all&amp;at=HIMMEL-2"');
-  expect(sec).toContain("HIMMEL-9"); // the label, from the mirror, in no chain
+  expect(sec).toContain("HIMMEL-9");
   expect(sec).toContain("operator-decision");
-  expect(sec).not.toContain("at=HIMMEL-9"); // the Chains tab does not hold it, so the key is not a link
+  expect(sec).not.toContain("at=HIMMEL-9");
   expect(html).toContain("2 tickets wait for you");
   rmSync(join(st, "chain-log.jsonl"));
-  mkdirSync(join(st, "chain-log.jsonl")); // there, but not a file: unreadable
+  mkdirSync(join(st, "chain-log.jsonl"));
   const bad = await page(serve(env, s));
   expect(bad).toContain("chain holds not read");
   const badSec = bad.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
-  expect(badSec).toContain("HIMMEL-9"); // the label still lists
-  expect(badSec).not.toContain("HIMMEL-2"); // the hold is not guessed at: nothing of it is listed or linked
+  expect(badSec).toContain("HIMMEL-9");
+  expect(badSec).not.toContain("HIMMEL-2");
   expect(bad).toContain("1 ticket waits for you");
   expect(bad).not.toContain("2 tickets wait for you");
 });
@@ -381,7 +375,7 @@ test("GET /api/board: the saved drift file and the chain registry named in the e
   expect(r.drift.mode).toBe("single-user");
   expect(r.chains.schema).toBe("himmel.chains/1");
   expect(r.chains.chains.map((c: { id: string }) => c.id)).toEqual(["memory"]);
-  expect(r.chains.tickets["HIMMEL-2"].state).toBe("can launch"); // its only blocker is Done
+  expect(r.chains.tickets["HIMMEL-2"].state).toBe("can launch");
   expect(r.chains.tickets["HIMMEL-1"].chains[0]).toMatchObject({ id: "memory", step: 1, steps: 2 });
 });
 
@@ -400,7 +394,6 @@ test("GET /api/board: with no override the saved drift run and chain registry co
   const r = await get(serve({ HANDOVER_DIR: root }, s));
   expect(r.drift.counts.real).toBe(1);
   expect(r.chains.chains.map((c: { id: string }) => c.id)).toEqual(["memory"]);
-  // an empty handover root, or one with no such files, still reads absent
   const empty = join(s.d, "empty-root");
   mkdirSync(join(empty, "someone", "himmel"), { recursive: true });
   const none = await get(serve({ HANDOVER_DIR: empty }, s));
@@ -408,7 +401,6 @@ test("GET /api/board: with no override the saved drift run and chain registry co
   expect(none.chains.state).toBe("absent");
 });
 
-// a handover root with one slug holding focus-drift.txt with `rows` drift rows (the count tells which slug was read)
 function slugWithDrift(root: string, slug: string, rows: number, mtime?: Date) {
   mkdirSync(join(root, slug, "himmel"), { recursive: true });
   const file = join(root, slug, "himmel", "focus-drift.txt");
@@ -421,7 +413,7 @@ test("GET /api/board: with several slugs under the handover root the newest file
   const root = join(s.d, "handovers");
   slugWithDrift(root, "newer", 2, new Date("2026-11-02T10:00:00Z"));
   slugWithDrift(root, "older", 1, new Date("2026-10-01T10:00:00Z"));
-  mkdirSync(join(root, "no-file", "himmel"), { recursive: true }); // a slug without the file is skipped
+  mkdirSync(join(root, "no-file", "himmel"), { recursive: true });
   expect((await get(serve({ HANDOVER_DIR: root }, s))).drift.counts.real).toBe(2);
 });
 
@@ -430,7 +422,7 @@ test("GET /api/board: the newest file wins whichever of two slugs readdir lists 
   const root = join(s.d, "handovers");
   slugWithDrift(root, "older", 1, new Date("2026-11-02T10:00:00Z"));
   slugWithDrift(root, "newer", 2, new Date("2026-10-01T10:00:00Z"));
-  expect((await get(serve({ HANDOVER_DIR: root }, s))).drift.counts.real).toBe(1); // "older" is the newer file here
+  expect((await get(serve({ HANDOVER_DIR: root }, s))).drift.counts.real).toBe(1);
   slugWithDrift(root, "older", 1, new Date("2026-10-01T10:00:00Z"));
   slugWithDrift(root, "newer", 2, new Date("2026-11-02T10:00:00Z"));
   expect((await get(serve({ HANDOVER_DIR: root }, s))).drift.counts.real).toBe(2);
@@ -440,7 +432,7 @@ test("GET /api/board: an explicit HIMMEL_FOCUS_DRIFT wins over the handover root
   const s = scratch();
   const root = join(s.d, "handovers");
   slugWithDrift(root, "someone", 2);
-  const r = await get(serve({ HANDOVER_DIR: root, HIMMEL_FOCUS_DRIFT: s.drift }, s)); // s.drift holds one row
+  const r = await get(serve({ HANDOVER_DIR: root, HIMMEL_FOCUS_DRIFT: s.drift }, s));
   expect(r.drift.counts.real).toBe(1);
 });
 
@@ -452,22 +444,20 @@ test("GET /api/board: a bare launch finds the handover root in himmel.conf or th
   slugWithDrift(viaEnv, "someone", 3);
   mkdirSync(join(s.home, ".himmel"), { recursive: true });
   writeFileSync(join(s.home, ".himmel", "himmel.conf"), `HANDOVER_DIR=${viaConf}\n`);
-  expect((await get(serve({}, s))).drift.counts.real).toBe(1); // only the conf layer names it
+  expect((await get(serve({}, s))).drift.counts.real).toBe(1);
   writeFileSync(join(s.home, ".himmel", "himmel.conf"), "");
   writeFileSync(join(s.d, ".env"), `HANDOVER_DIR=${viaDotenv}\n`);
-  expect((await get(serve({}, s))).drift.counts.real).toBe(2); // only the checkout's .env names it
+  expect((await get(serve({}, s))).drift.counts.real).toBe(2);
   writeFileSync(join(s.home, ".himmel", "himmel.conf"), `HANDOVER_DIR=${viaConf}\n`);
-  expect((await get(serve({ HANDOVER_DIR: viaEnv }, s))).drift.counts.real).toBe(3); // the process env beats both
+  expect((await get(serve({ HANDOVER_DIR: viaEnv }, s))).drift.counts.real).toBe(3);
 });
 
-// a Jira mirror whose two cards carry `label` in their titles, at dir
 function otherMirror(dir: string, label: string) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "HIMMEL-1.md"), mirrorIssue(1, "To Do", "To Do", [], `First card ${label}`));
   writeFileSync(join(dir, "HIMMEL-2.md"), mirrorIssue(2, "To Do", "To Do", ["HIMMEL-1"], `Second card ${label}`));
 }
 
-// the cards (/api/roadmap) and the chains (/api/board) must come from the same mirror when the process env names none
 test("GET /api/board and /api/roadmap read the same Jira mirror when it is set only in the checkout's .env", async () => {
   const s = scratch();
   const other = join(s.d, "dotenv-mirror");
@@ -476,7 +466,7 @@ test("GET /api/board and /api/roadmap read the same Jira mirror when it is set o
   const url = serve({ HIMMEL_JIRA_MIRROR: "", HIMMEL_CHAIN_REGISTRY: s.registry }, s);
   expect((await get(url)).chains.tickets["HIMMEL-1"].title).toBe("First card from the .env mirror");
   expect(JSON.stringify(await get(url.replace("/api/board", "/api/roadmap")))).toContain("First card from the .env mirror");
-  expect((await get(url.replace("/api/board", "/api/sources"))).sources).toEqual(["jira"]); // the rail stays lit
+  expect((await get(url.replace("/api/board", "/api/sources"))).sources).toEqual(["jira"]);
 });
 
 test("GET /api/board: the extras are absent when only the project's .env says the tracker is none", async () => {
@@ -494,7 +484,7 @@ test("a project launched from another checkout: the extras and the cards read th
   mkdirSync(checkout); mkdirSync(project);
   slugWithDrift(handovers, "someone", 1);
   otherMirror(join(s.d, "checkout-mirror"), "from the checkout mirror");
-  otherMirror(join(s.home, ".himmel", "state", "jira-mirror", "HIMMEL"), "from the default mirror"); // what the project, naming none, gets
+  otherMirror(join(s.home, ".himmel", "state", "jira-mirror", "HIMMEL"), "from the default mirror");
   writeFileSync(join(checkout, ".env"), `HIMMEL_JIRA_MIRROR=${join(s.d, "checkout-mirror")}\nJIRA_PROJECT_KEY=OTHER\nHANDOVER_DIR=${handovers}\n`);
   const srv = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: checkout, projectRoot: project, legsScript: join(s.d, "no-workers.sh"),
     env: { PATH: process.env.PATH, HOME: s.home, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000",
@@ -503,9 +493,9 @@ test("a project launched from another checkout: the extras and the cards read th
   const base = `http://127.0.0.1:${srv.port}`;
   const board = await get(`${base}/api/board`);
   const roadmap = JSON.stringify(await get(`${base}/api/roadmap`));
-  expect(board.drift.counts.real).toBe(1); // the handover root: the checkout's settings, as /api/health reads them
+  expect(board.drift.counts.real).toBe(1);
   expect(board.chains.tickets["HIMMEL-1"].title).toBe("First card from the default mirror");
-  expect(roadmap).toContain("First card from the default mirror"); // the cards come from the same mirror
+  expect(roadmap).toContain("First card from the default mirror");
   expect(roadmap).not.toContain("checkout mirror");
 });
 
@@ -514,7 +504,7 @@ test("GET /api/roadmap: a non-empty process env mirror beats the checkout's .env
   const other = join(s.d, "dotenv-mirror");
   otherMirror(other, "from the .env mirror");
   writeFileSync(join(s.d, ".env"), `HIMMEL_JIRA_MIRROR=${other}\n`);
-  const roadmap = JSON.stringify(await get(serve({}, s).replace("/api/board", "/api/roadmap"))); // serve() puts s.mirror in the process env
+  const roadmap = JSON.stringify(await get(serve({}, s).replace("/api/board", "/api/roadmap")));
   expect(roadmap).toContain("First step");
   expect(roadmap).not.toContain("from the .env mirror");
 });
@@ -522,14 +512,13 @@ test("GET /api/roadmap: a non-empty process env mirror beats the checkout's .env
 test("GET /api/board and /api/roadmap read the same Jira mirror when only himmel.conf sets the project key", async () => {
   const s = scratch();
   otherMirror(join(s.home, ".himmel", "state", "jira-mirror", "CONFKEY"), "from the conf project");
-  // the cards enumerate the mirror root by project: this project's own ticket carries its key (the chain read still reads the HIMMEL-keyed fixture above)
   writeFileSync(join(s.home, ".himmel", "state", "jira-mirror", "CONFKEY", "CONFKEY-1.md"), mirrorIssue(1, "To Do", "To Do", [], "First card from the conf project").replaceAll("HIMMEL-1", "CONFKEY-1"));
   writeFileSync(join(s.home, ".himmel", "himmel.conf"), "JIRA_PROJECT_KEY=CONFKEY\n");
   const url = serve({ HIMMEL_JIRA_MIRROR: "", HIMMEL_CHAIN_REGISTRY: s.registry }, s);
   expect((await get(url)).chains.tickets["HIMMEL-1"].title).toBe("First card from the conf project");
   expect(JSON.stringify(await get(url.replace("/api/board", "/api/roadmap")))).toContain("First card from the conf project");
-  for (const n of [1, 2]) rmSync(join(s.home, ".himmel", "state", "jira-mirror", "CONFKEY", `HIMMEL-${n}.md`)); // leave only the project's own keyed ticket: the rail must not need a HIMMEL-keyed file
-  expect((await get(url.replace("/api/board", "/api/sources"))).sources).toEqual(["jira"]); // the rail stays lit
+  for (const n of [1, 2]) rmSync(join(s.home, ".himmel", "state", "jira-mirror", "CONFKEY", `HIMMEL-${n}.md`));
+  expect((await get(url.replace("/api/board", "/api/sources"))).sources).toEqual(["jira"]);
 });
 
 test("runReader: a default call hands execFile a 10 second limit", async () => {
@@ -538,9 +527,9 @@ test("runReader: a default call hands execFile a 10 second limit", async () => {
   const ok = join(s.d, "ok.mjs");
   writeFileSync(ok, "console.log(JSON.stringify({ fine: true }));\n");
   const seen: unknown[] = [];
-  const realExecFile = childProcess.execFile as (...x: unknown[]) => unknown; // captured before the mock, which Bun may rebind through childProcess
+  const realExecFile = childProcess.execFile as (...x: unknown[]) => unknown;
   mock.module("node:child_process", () => ({ ...childProcess, execFile: (...a: unknown[]) => { seen.push((a[2] as { timeout?: number }).timeout); return realExecFile(...a); } }));
-  const fresh = await import("../board?default-limit"); // a copy of board.ts bound to the spy
+  const fresh = await import("../board?default-limit");
   expect(await fresh.runReader(ok, [], { PATH: process.env.PATH }, "the test reader")).toEqual({ fine: true });
   expect(seen).toEqual([10_000]);
 });
@@ -605,7 +594,6 @@ test("GET /api/board is read-only: nothing under the scratch tree changes", asyn
   expect(readFileSync(s.drift, "utf8")).toContain("sdrift=1:abc");
 });
 
-// app.js names a card by its number AND project; two projects' same-number cards do not collide, and a drop posts the card's own key.
 test("5494: a drop on a SALUS card posts SALUS-1, not HIMMEL-1, though both cards are number 1", async () => {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
   const block = src.slice(src.indexOf("let rmWriting = false;"), src.indexOf('document.addEventListener("dragend"'));
@@ -621,10 +609,9 @@ test("5494: a drop on a SALUS card posts SALUS-1, not HIMMEL-1, though both card
   on.drop({ target: target({ rmDrop: "prog" }), preventDefault() {} });
   await new Promise((r) => setTimeout(r, 0));
   expect(posted).toEqual([{ path: "/api/roadmap/write", body: { key: "SALUS-1", status: "prog" } }]);
-  expect(roadmap.tickets.map((t) => t.b)).toEqual(["todo", "prog"]); // only the SALUS card moved
+  expect(roadmap.tickets.map((t) => t.b)).toEqual(["todo", "prog"]);
 });
 
-// Guard for 5494: the evaluated slice reads app.js's top-level readOnly, so a harness that withholds it must fail loudly, not pass vacuously.
 test("5494 guard: the evaluated drop slice throws a ReferenceError when readOnly is not in its scope", () => {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8");
   const block = src.slice(src.indexOf("let rmWriting = false;"), src.indexOf('document.addEventListener("dragend"'));
@@ -634,7 +621,6 @@ test("5494 guard: the evaluated drop slice throws a ReferenceError when readOnly
   expect(() => on.dragstart({ target, dataTransfer: { setData() {} }, preventDefault() {} })).toThrow(ReferenceError);
 });
 
-// The whole Board reads every version; the Chains tab alone reads the running one, and only that read carries the burn-down.
 test("GET /api/board: a member of another version stays in the whole-Board read and leaves the tab's read", async () => {
   const s = scratch();
   writeFileSync(join(s.mirror, "HIMMEL-21.md"), mirrorIssue(21, "To Do", "To Do", [], "Next version work").replace("v1.1.3", "v1.1.4"));
@@ -650,7 +636,6 @@ test("GET /api/board: a member of another version stays in the whole-Board read 
   expect(r.versionChains.burn.total).toBe(1);
 });
 
-// The version tile picked on the Board decides which version the Chains tab reads.
 test("GET /api/board?v=: a known version narrows the tab's read to it, an unknown one falls back to the running version and says so, no v is unchanged", async () => {
   const s = scratch();
   writeFileSync(join(s.mirror, "HIMMEL-21.md"), mirrorIssue(21, "To Do", "To Do", [], "Next version work").replace("v1.1.3", "v1.1.4"));
@@ -671,7 +656,6 @@ test("GET /api/board?v=: a known version narrows the tab's read to it, an unknow
   expect(Object.keys(none.chains.tickets).sort()).toEqual(["HIMMEL-1", "HIMMEL-2", "HIMMEL-21"]);
 });
 
-// With two projects on the Board the tiles are named "v1.1.4 (HIMMEL)"; the chain registry is the one project's, so its own suffix is the same version.
 test("GET /api/board?v=: a tile named with the chain project's key picks that version, another project's tile falls back and says so", async () => {
   const s = scratch();
   writeFileSync(join(s.mirror, "HIMMEL-21.md"), mirrorIssue(21, "To Do", "To Do", [], "Next version work").replace("v1.1.3", "v1.1.4"));
@@ -712,7 +696,7 @@ test("Board: a card shows its open PR and CI as a link from the worker records, 
   const api = await get(base);
   expect(api.prs).toEqual({ state: "ok", repo: "acme/widgets", prs: {
     ["HIMMEL-" + 3]: [{ pr: 4703, head: "a".repeat(40), ci: "running" }],
-    ["HIMMEL-" + 5]: [{ pr: 4704, head: "b".repeat(40), ci: "red" }] }, seen: {}, unread: [] }); // pending reads running, a red latch reads red, a closed PR is not listed
+    ["HIMMEL-" + 5]: [{ pr: 4704, head: "b".repeat(40), ci: "red" }] }, seen: {}, unread: [] });
   const html = await page(base);
   const card = (k: string) => html.match(new RegExp(`<div class="rm-card(?: cc(?: red)?)?"[^>]*aria-label="${k}:[\\s\\S]*?</div></div>`))![0];
   expect(card("HIMMEL-3")).toContain('<a class="pr ci-running" href="https://github.com/acme/widgets/pull/4703"');
@@ -720,15 +704,15 @@ test("Board: a card shows its open PR and CI as a link from the worker records, 
   expect(card("HIMMEL-3")).not.toContain("no open PR");
   expect(card("HIMMEL-5")).toContain("#4704 · CI red");
   expect(card("HIMMEL-5")).not.toContain("4600");
-  expect(card("HIMMEL-4")).toContain("no open PR"); // started, and no worker record names an open PR
-  expect(card("HIMMEL-2")).not.toContain("no open PR"); // not started
-  expect(card("HIMMEL-1")).not.toContain("no open PR"); // done
+  expect(card("HIMMEL-4")).toContain("no open PR");
+  expect(card("HIMMEL-2")).not.toContain("no open PR");
+  expect(card("HIMMEL-1")).not.toContain("no open PR");
   writeFileSync(join(st, "workers", "HIMMEL-4.json"), "{ not json");
-  writeFileSync(join(st, "workers", "HIMMEL-" + 2 + ".json"), "null"); // parses, but holds no record
+  writeFileSync(join(st, "workers", "HIMMEL-" + 2 + ".json"), "null");
   expect((await get(serve(env, s))).prs.unread.sort()).toEqual(["HIMMEL-" + 2, "HIMMEL-" + 4]);
-  expect((await page(serve(env, s))).match(new RegExp(`<div class="rm-card(?: cc(?: red)?)?"[^>]*aria-label="HIMMEL-${4}:[\\s\\S]*?</div></div>`))![0]).not.toContain("no open PR"); // the record could not be read, so no claim is made
+  expect((await page(serve(env, s))).match(new RegExp(`<div class="rm-card(?: cc(?: red)?)?"[^>]*aria-label="HIMMEL-${4}:[\\s\\S]*?</div></div>`))![0]).not.toContain("no open PR");
   const none = await page(serve({ ...env, TICKET_STATUS_STATE_DIR: join(s.d, "no-state") }, s));
-  expect(none).not.toContain("no open PR"); // the records could not be read: no card is flagged on a guess
+  expect(none).not.toContain("no open PR");
   expect(none).not.toContain("CI running");
 });
 

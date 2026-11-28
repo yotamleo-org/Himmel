@@ -24,23 +24,17 @@ assert() {
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/x-scrapling.XXXXXX")" || exit 1; [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT; echo "tmp=$tmp"
 HOME="$tmp/home"; mkdir -p "$HOME/.luna/cookies"; export HOME
 export X_MEDIA_NO_SLEEP=1
-# The cookie-backed gallery-dl fallback is gone. The switch is
-# still exported ON in Tests 8-13 to prove it no longer reaches anything.
 export HIMMEL_MEDIA_COOKIES=on
 unset X_SCRAPLING_PYTHON HARVEST_SCRAPE_DENY
 
-jq_py() { # $1 = json file, $2 = python expression over `d`
+jq_py() {
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"
 }
 
-# --- Test 1: direct mp4s + an image, in article order ----------------------
 echo "Test 1: extract direct mp4 status"
 python3 "$HELPER" --from-html "$FIX/direct-mp4.html" --status-id 2100888166219886818 >"$tmp/direct.json"
 assert "direct exit 0" 0 "$?"
 assert "direct status ok" ok "$(jq_py "$tmp/direct.json" 'd["status"]')"
-# The status is an X Article: its body images use the extension form
-# (media/<id>.jpg), which stopped dropping - 22 images
-# (the header plus 21 body images) and four videos, in article order.
 assert "22 images and four videos, in article order" \
   "$(printf 'image %.0s' $(seq 20))video video video image video image" \
   "$(jq_py "$tmp/direct.json" '" ".join(i["kind"] for i in d["items"])')"
@@ -51,7 +45,6 @@ assert "an extension-form body image normalised to name=large" "https://pbs.twim
 assert "videos are direct video.twimg.com mp4s" "True" \
   "$(jq_py "$tmp/direct.json" 'all(i["url"].startswith("https://video.twimg.com/") and ".mp4" in i["url"] and not i["hls"] for i in d["items"] if i["kind"] == "video")')"
 
-# --- Test 2: streamed video -> captured HLS master; quoted post excluded ----
 echo "Test 2: extract HLS status with a quoted post"
 python3 "$HELPER" --from-html "$FIX/hls-quote.html" --net-log "$FIX/hls-quote.netlog" \
   --status-id 2106396375269134597 >"$tmp/hls.json"
@@ -65,16 +58,12 @@ python3 "$HELPER" --from-html "$FIX/hls-quote.html" --net-log "$FIX/hls-quote.ne
   --status-id 2105643919119696297 >"$tmp/quoted.json"
 assert "quoted status yields only its own media" "image" \
   "$(jq_py "$tmp/quoted.json" '" ".join(i["kind"] for i in d["items"])')"
-# The focal tweet's own permalink (its timestamp) sits AFTER the quoted post;
-# with the pre-quote video link gone, that trailing link alone must identify it.
 sed 's#/status/2106396375269134597/video/1#/i/videos/1#g' "$FIX/hls-quote.html" >"$tmp/trailing.html"
 python3 "$HELPER" --from-html "$tmp/trailing.html" --net-log "$FIX/hls-quote.netlog" \
   --status-id 2106396375269134597 >"$tmp/trailing.json"
 assert "trailing permalink identifies the status" "ok 1" \
   "$(jq_py "$tmp/trailing.json" 'd["status"]+" "+str(len(d.get("items", [])))')"
 
-# focal-post media placed AFTER the quoted post is kept;
-# the quoted post's own media stays out.
 python3 - "$FIX/hls-quote.html" "$tmp/after.html" <<'PY'
 import sys
 s = open(sys.argv[1], encoding="utf-8").read()
@@ -93,13 +82,11 @@ python3 "$HELPER" --from-html "$tmp/after.html" --net-log "$FIX/hls-quote.netlog
 assert "quoted status still yields only its own media" "image" \
   "$(jq_py "$tmp/after-quoted.json" '" ".join(i["kind"] for i in d["items"])')"
 
-# --- Test 3: streamed video with no captured playlist -> error, never short ok
 echo "Test 3: HLS without a network log"
 python3 "$HELPER" --from-html "$FIX/hls-quote.html" --status-id 2106396375269134597 >"$tmp/nolog.json"
 assert "no playlist exit 6" 6 "$?"
 assert "no playlist status error" error "$(jq_py "$tmp/nolog.json" 'd["status"]')"
 
-# --- Test 4: login wall, unknown status, off-host media --------------------
 echo "Test 4: login wall / no media / host allowlist"
 python3 "$HELPER" --from-html "$FIX/hls-quote.html" --status-id 2106396375269134597 \
   --final-url "https://x.com/i/flow/login?redirect_after_login=%2Fx" >"$tmp/login.json"
@@ -119,7 +106,6 @@ assert "a status id that only prefixes another is not that status" no_media "$(j
 python3 "$HELPER" --status-id abc --from-html "$FIX/direct-mp4.html" >/dev/null 2>&1
 assert "non-numeric status id refused" 2 "$?"
 
-# --- Test 4b: an extension-bearing pbs media URL is still an image
 echo "Test 4b: extension-bearing image URL"
 cat >"$tmp/ext.html" <<'EOF'
 <article><a href="/u/status/42">t</a><img src="https://pbs.twimg.com/media/ExtId_1.jpg"><img src="https://pbs.twimg.com/media/ExtId_2.png?name=small"><img src="https://pbs.twimg.com/media/ExtId_3.exe"></article>
@@ -129,7 +115,6 @@ assert "extension-bearing media URLs normalised, an unknown extension dropped" \
   "https://pbs.twimg.com/media/ExtId_1?format=jpg&name=large https://pbs.twimg.com/media/ExtId_2?format=jpg&name=large" \
   "$(jq_py "$tmp/ext.json" '" ".join(i["url"] for i in d.get("items", []))')"
 
-# --- fetch-path stubs ------------------------------------------------------
 mkdir -p "$tmp/bin"
 cat > "$tmp/scrapling-python" <<'STUB'
 #!/usr/bin/env bash
@@ -138,11 +123,6 @@ cat "$STUB_JSON"
 exit "${STUB_RC:-0}"
 STUB
 chmod +x "$tmp/scrapling-python"
-# curl takes any number of `-o FILE URL` pairs; each URL is logged as a
-# `curl-get` line. A .m3u8 URL is served from $STUB_HLS/<basename> (absent =
-# HTTP 404, rc 22); anything else gets fake media, or with STUB_SEG_BYTES a
-# sparse file that size - refused like real curl (rc 63, nothing written) when
-# it is over --max-filesize.
 cat > "$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "curl $*" >> "$STUB_CALLS"
@@ -189,8 +169,6 @@ while [ $# -gt 0 ]; do case "$1" in -D) shift; dest="$1" ;; esac; shift; done
 mkdir -p "$dest"; echo one > "$dest/1.jpg"; echo gdl >> "$STUB_CALLS"
 STUB
 chmod +x "$tmp/bin/curl" "$tmp/bin/ffmpeg" "$tmp/gallery-dl"
-# Sealed PATH: the station's real gallery-dl/curl/ffmpeg/yt-dlp must never be
-# reachable (a leaked real one would hit x.com). Only these tools exist.
 mkdir -p "$tmp/sys"
 for t in python3 bash env cat mkdir rm cp sed grep sort tr; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
 export PATH="$tmp/bin:$tmp/sys" STUB_CALLS="$tmp/calls"
@@ -202,9 +180,6 @@ EOF
 echo '{"status": "login_wall", "detail": "/i/flow/login"}' >"$tmp/wall.json"
 echo '{"status": "ok", "items": [{"kind": "video", "url": "https://video.twimg.com/amplify_video/9/pl/M.m3u8?tag=1", "hls": true}]}' >"$tmp/hls-ok.json"
 echo '{"status": "ok", "items": [{"kind": "image", "url": "https://pbs.twimg.com.evil.example/media/A.jpg", "hls": false}]}' >"$tmp/evil-ok.json"
-# A good X-shaped HLS set: a master with two video variants sharing one audio
-# group (plus a higher-BANDWIDTH audio-only variant that must not be picked),
-# each media playlist with an fMP4 init map and relative segment paths.
 mkdir -p "$tmp/hls-good"
 cat >"$tmp/hls-good/M.m3u8" <<'EOF'
 #EXTM3U
@@ -233,7 +208,7 @@ EOF
 done
 export STUB_HLS="$tmp/hls-good"
 
-make_vault() { # $1 dir, $2 status id
+make_vault() {
   mkdir -p "$1/Clippings"
   cat > "$1/Clippings/clip.md" <<EOF
 ---
@@ -251,7 +226,6 @@ EOF
 }
 run_tool() { python3 "$TOOL" "$@"; }
 
-# --- Test 5: Scrapling primary, no cookie and no gallery-dl needed ----------
 echo "Test 5: scrapling primary, cookieless"
 : >"$tmp/calls"; export X_SCRAPLING_PYTHON="$tmp/scrapling-python" STUB_JSON="$tmp/ok.json" STUB_RC=0
 make_vault "$tmp/v5" 5005
@@ -266,7 +240,6 @@ assert "helper called with the status id" ok "$a"
 grep -q -- '^curl .*--max-redirs 0 --proto =https' "$tmp/calls" && a=ok || a=no
 assert "curl follows no redirect and only https" ok "$a"
 
-# --- Test 6: a streamed video goes through ffmpeg, https-only ---------------
 echo "Test 6: HLS item via ffmpeg"
 : >"$tmp/calls"; export STUB_JSON="$tmp/hls-ok.json"
 make_vault "$tmp/v6" 6006
@@ -292,8 +265,6 @@ loose=$(grep '^curl ' "$tmp/calls" | grep -v -- '--max-redirs 0 --proto =https')
 assert "every HLS fetch follows no redirect and only https" strict "$a"
 grep -q -- '^curl .*--max-filesize 4194304 .*-o [^ ]*/src\.m3u8 https://video\.twimg\.com/amplify_video/9/pl/M\.m3u8' "$tmp/calls" && a=ok || a=no
 assert "a playlist fetch is capped far below the media cap" ok "$a"
-# The stub media carries no audio, so the clip then fails on content - past
-# the download, which is what this pins.
 grep -q '^media_last_error: no_media_content$' "$tmp/v6/Clippings/clip.md" && a=ok || a=no
 assert "the HLS download succeeds (the clip fails later, on the stub's empty media)" ok "$a"
 : >"$tmp/calls"; make_vault "$tmp/v6b" 6016
@@ -301,9 +272,6 @@ FAKE_FFMPEG_FULL=1 run_tool "$tmp/v6b" >"$tmp/v6b.out" 2>"$tmp/v6b.err"
 assert "an HLS copy stopped at the size cap is refused, never processed" 1 "$(grep -c '^ffmpeg ' "$tmp/calls")"
 grep -q '^x_media_pending: true$' "$tmp/v6b/Clippings/clip.md" && a=ok || a=no
 assert "the capped clip stays pending" ok "$a"
-#  200 MiB per media file: init + s1 fill 400 of
-# the 500 MiB cap, so the third file is over the remaining budget. The
-# fetch must stop there - never the 1.2 GB a per-file cap alone would allow.
 : >"$tmp/calls"; make_vault "$tmp/v6c" 6026
 STUB_SEG_BYTES=209715200 run_tool "$tmp/v6c" >"$tmp/v6c.out" 2>"$tmp/v6c.err"
 assert "segment fetches stop once the aggregate budget is spent" 3 \
@@ -315,7 +283,6 @@ assert "the over-budget clip is a deferred scrapling:download_error" ok "$a"
 assert "no HLS workdir is left behind" 0 \
   "$(python3 -c 'import sys, pathlib; print(len(list(pathlib.Path(sys.argv[1]).rglob("*.hls"))))' "$tmp/v6c")"
 
-# --- Test 7: an off-host item URL is refused before any download ------------
 echo "Test 7: media host allowlist in the fetcher"
 : >"$tmp/calls"; export STUB_JSON="$tmp/evil-ok.json"
 make_vault "$tmp/v7" 7007
@@ -325,12 +292,9 @@ assert "off-host URL never fetched" refused "$a"
 grep -q '^x_media_pending: true$' "$tmp/v7/Clippings/clip.md" && a=ok || a=no
 assert "clip stays pending (retryable)" ok "$a"
 
-# --- Test 7b: an HLS playlist naming a private or off-host URL is refused ---
-#  Each case plants one bad URI in an otherwise good
-# playlist set; the bad host must never be fetched and ffmpeg never run.
 echo "Test 7b: HLS playlist entries pass the media-host guard"
 export STUB_JSON="$tmp/hls-ok.json"
-hls_case() { # $1 name, $2 file to edit, $3 sed expression, $4 planted-host pattern
+hls_case() {
   rm -rf "$tmp/hls-$1"; cp -r "$tmp/hls-good" "$tmp/hls-$1"
   sed "$3" "$tmp/hls-good/$2" >"$tmp/hls-$1/$2"
   grep -q "$4" "$tmp/hls-$1/$2" || { echo "  FAIL  control: $1 planted nothing"; fail=$((fail+1)); return; }
@@ -348,23 +312,15 @@ hls_case metadata-variant M.m3u8 's#^/amplify_video/9/pl/avc1/720x720/V2.m3u8$#h
 hls_case http-segment V2.m3u8 's#^/amplify_video/9/vid/avc1/720x720/s1.m4s$#http://video.twimg.com/s1.m4s#' 'http://video'
 hls_case offhost-map V2.m3u8 's#URI="/amplify_video/9/vid/avc1/720x720/init.mp4"#URI="https://video.twimg.com.evil.example/init.mp4"#' 'evil\.example'
 hls_case userinfo-audio M.m3u8 's#URI="/amplify_video/9/pl/mp4a/64000/A.m3u8"#URI="https://video.twimg.com@127.0.0.1/A.m3u8"#' '127\.0\.0\.1'
-#  A nested-playlist tag inside a MEDIA playlist: the URL
-# under it would be fetched as a segment and could itself be a playlist.
 nl=$'\n'
 hls_case nested-stream-inf V2.m3u8 "s#^/amplify_video/9/vid/avc1/720x720/s2.m4s\$#\\#EXT-X-STREAM-INF:BANDWIDTH=1\\${nl}/amplify_video/9/nested/N.m4s#" 'nested/N'
 hls_case nested-iframe-inf V2.m3u8 "s#^\#EXT-X-ENDLIST\$#\\#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=1,URI=\"/amplify_video/9/nested/I.m4s\"\\${nl}\\#EXT-X-ENDLIST#" 'nested/I'
 hls_case private-audio-seg A.m3u8 's#^/amplify_video/9/aud/mp4a/64000/s1.m4s$#https://192.168.1.1/s1.m4s#' '192\.168\.1\.1' # leak-allow: private-lan-ip SSRF test fixture, never fetched
 hls_case encrypted V2.m3u8 's#^\#EXT-X-MAP#\#EXT-X-KEY:METHOD=AES-128,URI="https://10.9.9.9/k"\n\#EXT-X-MAP#' '10\.9\.9\.9' # leak-allow: private-lan-ip SSRF test fixture, never fetched
-#  A second URI on one tag, or an unquoted one,
-# would reach ffmpeg un-rewritten and open a local file over the file protocol.
 hls_case dup-uri-map V2.m3u8 's#^\(\#EXT-X-MAP:.*\)$#\1,URI="/etc/passwd"#' '/etc/passwd'
 hls_case dup-uri-audio M.m3u8 's#^\(\#EXT-X-MEDIA:.*\)$#\1,URI="/etc/hostname"#' '/etc/hostname'
 hls_case unquoted-uri-tag V2.m3u8 's#^\#EXT-X-MAP#\#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="g",URI=/etc/passwd\n\#EXT-X-MAP#' 'URI=/etc/passwd'
 
-# --- Test 8: Scrapling login wall -> deferred, never gallery-dl --------------
-# gallery-dl and the cookie file are both present (HIMMEL_MEDIA_COOKIES=on too);
-# a Scrapling miss never reaches them - the clip is deferred,
-# naming scrapling.
 echo "Test 8: scrapling login wall defers, no cookie fallback"
 : >"$tmp/calls"; export STUB_JSON="$tmp/wall.json" STUB_RC=4
 cp "$tmp/gallery-dl" "$tmp/bin/gallery-dl"; echo DUMMY >"$HOME/.luna/cookies/twitter.txt"
@@ -382,7 +338,6 @@ assert "error names the scrapling backend" ok "$a"
 grep -q '^x_media_pending: true$' "$tmp/v8/Clippings/clip.md" && a=ok || a=no
 assert "deferred clip stays pending" ok "$a"
 
-# --- Test 9: unlaunchable scrapling interpreter -> still no gallery-dl ------
 echo "Test 9: scrapling interpreter missing"
 : >"$tmp/calls"
 make_vault "$tmp/v9" 9009
@@ -393,7 +348,6 @@ assert "gallery-dl never called" skipped "$a"
 grep -q '^x_media_pending: true$' "$tmp/v9/Clippings/clip.md" && a=ok || a=no
 assert "clip stays pending (retryable)" ok "$a"
 
-# --- Test 11: kill switch skips scrapling -> preflight stop ------------------
 echo "Test 11: HARVEST_SCRAPE_DENY kill switch"
 : >"$tmp/calls"; export STUB_JSON="$tmp/ok.json" STUB_RC=0
 make_vault "$tmp/v11" 1111
@@ -404,7 +358,6 @@ assert "scrapling not called under the kill switch" skipped "$a"
 grep -q '^gdl$' "$tmp/calls" && a=called || a=skipped
 assert "gallery-dl not called on the preflight stop" skipped "$a"
 
-# --- Test 12: .harvest-backends skip=local-headless skips scrapling ---------
 echo "Test 12: .harvest-backends route"
 : >"$tmp/calls"
 make_vault "$tmp/v12" 1212
@@ -416,7 +369,6 @@ assert "scrapling not called when the route skips it" skipped "$a"
 grep -q '^gdl$' "$tmp/calls" && a=called || a=skipped
 assert "gallery-dl not called on the preflight stop" skipped "$a"
 
-# --- Test 13: preflight: no scrapling venv -> exit 2 -------------------------
 echo "Test 13: preflight"
 make_vault "$tmp/v13" 1313
 unset X_SCRAPLING_PYTHON

@@ -5,12 +5,8 @@ import { join } from "node:path";
 import { aguiStaleWarning, rebuildAguiIfStale, startServer } from "../server";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// The tests that spawn `himmelctl ui` would build a missing page on first use inside a test's budget on a cold tree.
 beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
 
-// GET /agui/ serves the built AG-UI page (agui-web/dist), and
-// `himmelctl ui --agui` prints its live URL.
-// seams: aguiDist (a temp dist), env.HOME (a temp ~/.claude/projects), CONFIG_UI_HIMMELCTL (stub, never shelled here).
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const BIN = join(import.meta.dir, "..", "..", "himmelctl", "bin.js");
 const TOKEN = "t".repeat(64);
@@ -102,7 +98,6 @@ test("the API stays token-gated", async () => {
   expect((await fetch(`${base}/api/agui/${OLD}`)).status).toBe(401);
 });
 
-// `himmelctl ui --agui`: the real wrapper and server, with a temp HOME and the Claude markers dropped.
 function home(): string {
   const h = tmp("agui-ui-home-");
   const at = Date.now() / 1000;
@@ -120,7 +115,6 @@ function uiEnv(h: string) {
   for (const k of Object.keys(e)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete e[k];
   return e;
 }
-// `himmelctl ui` prints ONE URL; read the first line, then make sure no second one follows.
 async function oneLine(args: string[], h: string): Promise<string[]> {
   const p = Bun.spawn(["node", BIN, "ui", "--port", "0", ...args], { env: uiEnv(h), stdout: "pipe", stderr: "pipe" });
   try {
@@ -140,7 +134,6 @@ async function oneLine(args: string[], h: string): Promise<string[]> {
   }
 }
 
-// --agui with no session id prints the fleet landing (the token, no run).
 test("himmelctl ui --agui with no session id prints one URL: the AG-UI fleet", async () => {
   const lines = await oneLine(["--agui"], home());
   expect(lines).toHaveLength(1);
@@ -167,8 +160,6 @@ test("--agui is refused on a verb other than ui", async () => {
   expect(await p.exited).toBe(2);
 });
 
-// a dist older than the page's source is served with a banner saying so, and the launcher says so on
-// stderr. Detect and say, never rebuild: a rebuild on start would run bun install/build under the operator's server.
 function web(distAge: number, srcAge: number): { dir: string; web: string } {
   const { dir } = dist();
   const w = join(dir, "..", "web");
@@ -192,8 +183,8 @@ test("a dist older than agui-web/src is served with a stale-build banner and nam
   const html = await (await fetch(`${bootWeb(dir, w)}/agui/`)).text();
   expect(html).toContain('id="agui-stale"');
   expect(html).toContain("bun run build");
-  expect(html).toContain("./index-abc.js"); // the page itself is still served
-  expect(html.startsWith("<!doctype html>")).toBe(true); // a page with no <body> keeps its doctype first (no quirks mode)
+  expect(html).toContain("./index-abc.js");
+  expect(html.startsWith("<!doctype html>")).toBe(true);
   expect(aguiStaleWarning(dir, w)).toMatch(/^himmelctl: ui: the AG-UI page is an old build .*bun run build/);
 });
 
@@ -206,7 +197,6 @@ test("a dist newer than its source has no banner and no warning; assets never ge
   expect(await (await fetch(`${bootWeb(old.dir, old.web)}/agui/index-abc.js`)).text()).toBe("console.log(1)");
 });
 
-// the page bundles the chief's rail and theme from public/, so a newer one of those is a newer source.
 test("a dist older than public/nav.js or public/theme.css is stale", () => {
   for (const f of ["nav.js", "theme.css"]) {
     const { dir, web: w } = web(3600, 7200);
@@ -217,9 +207,6 @@ test("a dist older than public/nav.js or public/theme.css is stale", () => {
   }
 });
 
-// a source file deleted (or renamed) after the build leaves no newer mtime behind, so the build records
-// its source list in dist/.agui-sources and a listed file that is gone marks the page stale. A directory mtime alone
-// is no evidence: an editor's swap file added and removed moves it with no source change.
 function manifest(dir: string, files: string[], age: number) {
   writeFileSync(join(dir, ".agui-sources"), JSON.stringify(files));
   const at = Date.now() / 1000;
@@ -239,14 +226,12 @@ test("a directory touched by a temp file but with every built source present is 
   writeFileSync(join(w, "src", "deep", ".App.tsx.swp"), "");
   rmSync(join(w, "src", "deep", ".App.tsx.swp"));
   expect(aguiStaleWarning(dir, w)).toBeNull();
-  rmSync(join(dir, ".agui-sources")); // an older build with no list: mtimes only, as before
+  rmSync(join(dir, ".agui-sources"));
   expect(aguiStaleWarning(dir, w)).toBeNull();
-  writeFileSync(join(dir, ".agui-sources"), "not json"); // an unreadable list is no evidence
+  writeFileSync(join(dir, ".agui-sources"), "not json");
   expect(aguiStaleWarning(dir, w)).toBeNull();
 });
 
-// the manifest is checked before src is listed, so a whole src directory deleted after the build still
-// marks the page stale (listing a missing src throws, which once read as no evidence).
 test("the whole src directory deleted after the build marks the page stale", async () => {
   const { dir, web: w } = web(60, 3600);
   manifest(dir, [join("deep", "App.tsx")], 60);

@@ -18,7 +18,6 @@ const routeTenantTo = (origin: string): void => {
   vi.stubGlobal('fetch', ((input: RequestInfo | URL, init?: RequestInit) => real(String(input).replace(TENANT, origin), init)) as typeof fetch);
 };
 
-// Records every git call the path lookups make, passing each through.
 const door = vi.hoisted(() => ({ status: 0 as number | null, calls: 0 }));
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();
@@ -298,7 +297,7 @@ describe('loadEnvFile', () => {
     chmodSync(join(bin, 'busctl'), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     vi.stubEnv('HIMMEL_SECRETS_KEYRING', '');
-    vi.stubEnv('KSTUB_STORE', join(dir, 'keyring.tsv')); // names the stub keyring: the resolver keeps it on under NODE_ENV=test
+    vi.stubEnv('KSTUB_STORE', join(dir, 'keyring.tsv'));
     writeFileSync(file, 'JIRA_BASE_URL=https://from-dotenv.atlassian.net\n');
     loadEnvFile(file);
     expect(baseUrl()).toBe('https://from-dotenv.atlassian.net');
@@ -527,10 +526,6 @@ describe('stationJiraBaseUrl', () => {
   });
 });
 
-// --- the version-write journal hook ---------------------------------------------
-// Every test points HIMMEL_VERSION_WRITES at a temp file (or leaves the hook off), stubs fetch, and
-// stubs the Jira credentials, so none of them can reach the real journal or the real Jira token.
-
 type Item = { field: string; fromString?: string | null; toString?: string | null };
 type Entry = { id: string; created: string; items: Item[] };
 interface FakeJira {
@@ -597,7 +592,6 @@ describe('version-write journal hook', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // The displacement of one real ticket: v1.1.4 removed by entry 85466.
   const displacement = () => {
     const all = realEntries(8231);
     return fakeJira({
@@ -615,7 +609,6 @@ describe('version-write journal hook', () => {
   });
 
   it('a changelog item with no toString string still binds the removal', async () => {
-    // A JSON item has no own toString, so the property reads as Object.prototype.toString, a function.
     fakeJira({
       key: 'HIMMEL-9', set: ['v1.1.4'], entries: [fv('500', null, 'v1.1.4')],
       onWrite: (f) => { f.entries.push({ id: '501', created: '2026-11-02T10:00:00.000+0100', items: [{ field: 'Fix Version', fromString: 'v1.1.4' }] }); f.set = []; },

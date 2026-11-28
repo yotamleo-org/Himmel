@@ -55,8 +55,6 @@ describe('jqlStatusClause', () => {
   });
 
   it('escapes embedded double-quotes in status names', () => {
-    // Atlassian custom statuses can technically contain quotes; defend against
-    // operator-supplied values that include them.
     expect(jqlStatusClause('Need "approval"')).toBe(
       'status in ("Need \\"approval\\"")',
     );

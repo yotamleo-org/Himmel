@@ -11,13 +11,11 @@ const HERE = import.meta.dir;
 const SERVER = join(HERE, "../server.ts");
 const SELF = "server-idle-callback.test.ts";
 
-// The 1-based line of every `startServer(` call in src whose argument has no onIdle or noIdle. A bare-identifier argument
-// (`startServer(opts)`) is judged by the `const opts = ...;` statement that defines it.
 function callsWithoutIdleCallback(src: string): number[] {
   const bad: number[] = [];
   for (const m of src.matchAll(/\bstartServer\(/g)) {
     const lineStart = src.lastIndexOf("\n", m.index) + 1;
-    if (/^\s*(\/\/|\*)/.test(src.slice(lineStart, m.index))) continue; // a comment or a quoted title
+    if (/^\s*(\/\/|\*)/.test(src.slice(lineStart, m.index))) continue;
     let depth = 0, i = m.index! + "startServer".length;
     for (; i < src.length; i++) {
       if (src[i] === "(") depth++;
@@ -34,8 +32,6 @@ function callsWithoutIdleCallback(src: string): number[] {
   return bad;
 }
 
-// An effective idle setting: an `onIdle:` that is a function (or falls back to one with `??`), or `noIdle: true`. A bare mention,
-// a comment, `noIdle: false` or a pass-through such as `onIdle: opts.onIdle` (undefined when the caller sets none) leaves the default exit.
 function hasEffectiveIdle(arg: string): boolean {
   const code = arg.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
   return /\bonIdle\s*:\s*(\(|async\b|function\b)/.test(code) || /\bonIdle\s*:[^,}]*\?\?\s*\(/.test(code) || /\bnoIdle\s*:\s*true\b/.test(code);
@@ -48,7 +44,6 @@ test("the scan flags a call with no idle callback, accepts onIdle and noIdle, fo
   expect(callsWithoutIdleCallback(`const opts = { port: 0 };\nconst s = startServer(opts);\n`)).toEqual([2]);
   expect(callsWithoutIdleCallback(`const opts = { port: 0, onIdle: () => {} };\nconst s = startServer(opts);\n`)).toEqual([]);
   expect(callsWithoutIdleCallback(`// startServer(x) is quoted here\n * startServer({ a }) too\n`)).toEqual([]);
-  // negative controls: a mention that leaves the default exit in place
   expect(callsWithoutIdleCallback(`startServer({ port: 0, noIdle: false });`)).toEqual([1]);
   expect(callsWithoutIdleCallback(`startServer({ port: 0, noIdle: o.noIdle });`)).toEqual([1]);
   expect(callsWithoutIdleCallback(`startServer({ port: 0, onIdle: x.onIdle });`)).toEqual([1]);
@@ -69,8 +64,6 @@ test("every config-ui test that starts a server passes an idle callback or noIdl
   expect(offenders, `startServer without onIdle or noIdle (its default idle exit is process.exit(0)): ${offenders.join(", ")}`).toEqual([]);
 });
 
-// The defect, end to end: a bun test run held past the server's idle time. Without a callback the server's idle timer ends the
-// process with exit 0 and no summary while a row is still running; with a do-nothing one the run finishes and reports the real status.
 function heldPastIdle(idleOpt: string) {
   const dir = mkdtempSync(join(tmpdir(), "cfgui-idle-"));
   try {

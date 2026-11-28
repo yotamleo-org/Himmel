@@ -26,7 +26,6 @@ const toggle = (action: string, target: string) => ({ control: { class: "toggle"
 
 export const HIMMEL_ID = { version: "0.9.9", describe: "v0.9.9-3-gabc", commit: "0123456789abcdef0123456789abcdef01234567", checkout: "/srv/himmel-wt" };
 
-// clean: no fail/warn rows (so the Health verdict can read All clear); failDetail overrides the fail row's detail.
 export type Variant = { unmapped?: boolean; breakOrder?: boolean; noIdentity?: boolean; clean?: boolean; failDetail?: string };
 
 export function buildFeed(v: Variant = {}) {
@@ -50,7 +49,6 @@ export function buildFeed(v: Variant = {}) {
   }
   if (v.unmapped) rows.push(row("orphan-row", "ok", "not-in-the-table"));
   const bundles = BUNDLES.map((b) => ({ ...b }));
-  // E2E_BREAK=order: the RED control, a deliberately mis-ordered feed the suite must reject.
   if (v.breakOrder ?? process.env.E2E_BREAK === "order") [bundles[0], bundles[1]] = [bundles[1], bundles[0]];
   const count = (h: string) => rows.filter((r) => r.health === h).length;
   return {
@@ -62,14 +60,7 @@ export function buildFeed(v: Variant = {}) {
 }
 
 export type Alert = { labels: Record<string, string>; annotations: Record<string, string> };
-// Seams. ledger: rows written to $HOME/.himmel/cadence-ledger.jsonl. handover: a temp root
-// with one fleet manifest + one worker doc ending in the given bullet. prom: a loopback stub of /api/v1/alerts
-// (absent: an unused port, so Prometheus is refused). feedDelayMs: the feed stub sleeps before answering.
-// tracker: the source the Board reads. "jira" (default) seeds a one-ticket Jira mirror, "github" a gh stub answering fake
-// issues, "local" and "none" neither; TRACKER is always set so the operator's own git config never decides.
 export type TrackerKind = "jira" | "local" | "github" | "none";
-// board: seeds the Board page's sources on top of the jira tracker: a populated mirror over three versions, two chains
-// (the first ticket blocks the second, one link across them, one blocker outside the version), a merge and a change log, and a saved drift run with one real and one transient row. Never touches a real path.
 export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean };
 const boardIssue = (n: number, status: string, cat: string, fv: string, title: string, blockedBy: string[] = [], sector = "") =>
   ["---", `key: "HIMMEL-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`, `labels: []`,
@@ -99,9 +90,7 @@ function seedBoard(dir: string, mirror: string): Record<string, string> {
   writeFileSync(join(chainState, "chain-log.jsonl"), [{ ts: "2026-10-29T10:00:00Z", change: "hold", key: "HIMMEL-6", kind: "operator", who: "chief", reason: "waiting on the freeze" }, { ts: "2026-10-29T11:00:00Z", change: "release", key: "HIMMEL-6", who: "chief" }].map((r) => JSON.stringify(r)).join("\n") + "\n");
   writeFileSync(drift, "VERSION-DRIFT HIMMEL-12 Open on released v1.1.2 | writer=release-manager | fix=jira release request v1.1.3 --verb INTAKE --key HIMMEL-12\n"
     + "WORKER-COMMENT HIMMEL-3 the record hash differs from its class hash | writer=sweep | fix=none\nsdrift=2:abc\n");
-  // the pair stays idle until a re-run names the row: the seeded run has no such row
   writeFileSync(known, "# checker\tclass\tkey\tedited-at\nHIMMEL-31\tUNOWNED\tHIMMEL-2\t2026-10-30\n");
-  // Tidy up's refresh: stands in for status-drift.sh, a second past the click so a test sees the run in flight
   const check = join(dir, "drift-check.sh");
   writeFileSync(check, "sleep 1\necho 'UNOWNED HIMMEL-2 In Progress, no open PR, no live owner | writer=sweep | fix=none'\necho 'VERSION-DRIFT HIMMEL-12 Open on released v1.1.2 | writer=release-manager | fix=none'\necho 'sdrift=2:newrun'\n");
   return { CONFIG_UI_DRIFT_CHECK: check, HIMMEL_FOCUS_DRIFT: drift, HIMMEL_CHAIN_REGISTRY: registry, TICKET_STATUS_STATE_DIR: chainState, DRIFT_SUMMARY_KNOWN: known, HIMMEL_CONFIG_DIR: conf };
@@ -124,7 +113,7 @@ export const spawnServer = (args: string[], env: NodeJS.ProcessEnv): ChildProces
 export async function stopChild(child: ChildProcess, dir: string, graceMs = 5_000): Promise<void> {
   const signal = (sig: NodeJS.Signals) => { try { process.kill(-child.pid!, sig); } catch { child.kill(sig); } };
   const exit = new Promise<void>((r) => {
-    if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return r(); // no pid: the spawn failed and no exit event will come
+    if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return r();
     child.once("exit", () => r());
   });
   signal("SIGTERM");
@@ -135,9 +124,6 @@ export async function stopChild(child: ChildProcess, dir: string, graceMs = 5_00
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
-// Starts the REAL `himmelctl ui --port 0`. The Claude session markers are
-// dropped from the child env so the refusal is not tripped; the
-// refusal itself is untouched (no --allow-agent-session anywhere).
 export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "cfgui-e2e-"));
   const feed = join(dir, "feed.json"), argv = join(dir, "argv"), state = join(dir, "state"), cad = join(dir, "cad"), home = join(dir, "home");
@@ -146,7 +132,6 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   writeFileSync(argv, "");
   const ledger = join(home, ".himmel", "cadence-ledger.jsonl");
   if (o.ledger) writeRows(ledger, o.ledger);
-  // HANDOVER_DIR always names a temp root: workers.sh falls back to the primary checkout's .env (the real luna root) when it is unset.
   const hroot = join(dir, "handover"), legDoc = join(hroot, "himmel", "HIMMEL-9999-N1-e2e-worker-RESUME.md");
   mkdirSync(join(hroot, "himmel"), { recursive: true });
   const setBullet = (b: string) => writeFileSync(legDoc, `# worker\n\n## Results\n- 02:00 LIVE — started\n${b}\n`);
@@ -158,7 +143,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   mkdirSync(mirror, { recursive: true });
   if (tracker === "jira") writeFileSync(join(mirror, "HIMMEL-1.md"), '---\nkey: "HIMMEL-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# HIMMEL-1: e2e ticket\n');
   const boardEnv = o.board ? seedBoard(dir, mirror) : {};
-  const store = join(dir, "tracker-store"); // the local backend reads an empty store here; without it the seam needs a user slug, which CI lacks
+  const store = join(dir, "tracker-store");
   if (tracker === "local") mkdirSync(store, { recursive: true });
   if (tracker === "github") {
     writeFileSync(gh, `#!/bin/sh\ncase "$1 $2" in\n  "issue list") cat <<'EOF'\n${JSON.stringify(GH_ISSUES)}\nEOF\n  ;;\nesac\n`);
@@ -182,13 +167,13 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   const env: Record<string, string | undefined> = {
     ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
-    HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined, // the launching shell's own never reach the Board
+    HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: "HIMMEL", ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
     HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
-  if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off"; // no spec reads the operator's keyring; the Setup account spec brings its own stub
-  delete env.CADENCE_USAGE_LEDGER; // the operator's own ledger, root and monitoring never reach the child
-  delete env.TELEGRAM_ENV; delete env.TELEGRAM_BOT_TOKEN; // the Setup page writes a Telegram token under the temp HOME, never the operator's
+  if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";
+  delete env.CADENCE_USAGE_LEDGER;
+  delete env.TELEGRAM_ENV; delete env.TELEGRAM_BOT_TOKEN;
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
   const child = spawnServer([BIN, "ui", "--port", "0"], env as NodeJS.ProcessEnv);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -197,7 +182,6 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     child.stderr!.on("data", (d) => (err += d));
     child.stdout!.on("data", (d) => {
       buf += d;
-      // the one printed URL may land on the fleet (/agui/); these tests open the chief.
       const m = /(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?(#t=[0-9a-f]{64})/.exec(buf);
       if (m) ok(`${m[1]}/${m[2]}`);
     });

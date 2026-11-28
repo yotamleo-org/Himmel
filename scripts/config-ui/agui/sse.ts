@@ -73,7 +73,6 @@ export async function resolveJournal(home: string, run: string): Promise<Resolve
   return { path: found[0] };
 }
 
-// The bus store's root, the way himmel-bus's busRoot resolves it, without creating anything.
 export const busRootOf = (env: Record<string, string | undefined>, home: string) =>
   join(env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(home, ".local", "state"), "himmel", "bus");
 
@@ -82,13 +81,6 @@ export type StreamOpts = {
   redact: (value: unknown) => unknown; onClose: () => void;
 };
 
-// The fields that only identify (ids, names, roles, times). The shared redactor
-// treats any 32+ char run as a secret, which would collapse every session UUID
-// and toolu_ id into one; payload fields (deltas, results, messages, state) pass it.
-// `failure` (an enum) identifies too. `agent` / `subagent` (who acted) are identifiers except a subagent's
-// name, model and kind, which come from the Agent call's free-form input and so pass the redactor; the
-// session's own agent (id "main": its agent-name record, its API model) is kept, since a worker's name is often
-// 32+ chars and would be blanked; the mapper masks the part of that name taken from the prompt (it gets `redact`).
 const ID_FIELDS = new Set(["type", "threadId", "runId", "messageId", "toolCallId", "parentMessageId", "toolCallName", "role", "timestamp", "failure"]);
 const AGENT_FIELDS = new Set(["agent", "subagent"]);
 const FREE_AGENT_FIELDS = ["name", "model", "kind"];
@@ -103,13 +95,8 @@ export function redactPayload(e: AguiEvent, redact: (value: unknown) => unknown)
     [k, ID_FIELDS.has(k) ? v : AGENT_FIELDS.has(k) ? redactAgent(v, redact) : redact(v)])) as AguiEvent;
 }
 
-// One followed file: the session journal, or one of its subagents' transcripts. The subagent discovery
-// and the line order are journal-merge.ts's, shared with the worker digest.
 type Source = { path: string; fh?: FileHandle; offset: number; size: number; tail: string; utf8: TextDecoder; last: { ts: number }; backwards?: true };
 
-// Opens a validated realpath, then checks that the fd is still that file: the containment check in
-// resolveJournal/subagentFiles and this open are separate steps, so a swap in between must not be served.
-// O_NOFOLLOW refuses a final-component symlink everywhere; procfs also catches a swapped parent directory.
 const PROC_FD = existsSync("/proc/self/fd");
 async function openVerified(path: string): Promise<FileHandle> {
   const h = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -120,17 +107,17 @@ async function openVerified(path: string): Promise<FileHandle> {
 }
 
 export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8Array> {
-  const mapper = createJournalMapper({ threadId: o.threadId, redact: o.redact, lane: laneOfJournal(path) === "native" ? undefined : laneOfJournal(path) }); // a non-native stream carries its lane (native is the unmarked default)
+  const mapper = createJournalMapper({ threadId: o.threadId, redact: o.redact, lane: laneOfJournal(path) === "native" ? undefined : laneOfJournal(path) });
   const enc = new TextEncoder();
   const started = Date.now();
   const src = (p: string): Source => ({ path: p, offset: 0, size: 0, tail: "", utf8: new TextDecoder(), last: { ts: -Infinity } });
   const main = src(path);
   const subs: Source[] = [];
   const known = new Set<string>([path]);
-  let held: Line[] = []; // lines read but not yet safe to map (see the merge in pull)
+  let held: Line[] = [];
   let session: string | undefined;
-  const mine = new Set<string>(); // ids of the bus messages this session sent or received
-  const sent = new Set<string>(); // keys of the bus events already emitted: the store is re-read whole each poll, so a late append with an older timestamp is not skipped
+  const mine = new Set<string>();
+  const sent = new Set<string>();
   let order = 0, grewAt = started, beatAt = started, runOpen = false, closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined, deadline: ReturnType<typeof setTimeout> | undefined, wake: (() => void) | undefined;
   const cleanup = () => {
@@ -154,12 +141,10 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
     cleanup();
     c.close();
   };
-  // Reads up to CHUNK new bytes of one source into complete lines; a line with no timestamp sorts with the one before.
-  // Returns null when the file shrank (truncated or replaced).
   const read = async (s: Source): Promise<Line[] | null> => {
     if (!s.fh) {
       const h = await openVerified(s.path);
-      if (closed) { await h.close(); return []; } // cancelled while opening: cleanup ran before fh existed
+      if (closed) { await h.close(); return []; }
       s.fh = h;
     }
     const size = (s.size = (await s.fh.stat()).size);
@@ -172,24 +157,21 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
     const parts = (s.tail + s.utf8.decode(buf.subarray(0, bytesRead), { stream: true })).split("\n");
     s.tail = parts.pop()!;
     return stampLines(parts, s.last, () => order++, () => {
-      if (s.backwards) return; // one warning per file, however many lines regress
+      if (s.backwards) return;
       s.backwards = true;
       console.warn(`agui: a timestamp in ${s.path} goes backwards; its lines are released in file order`);
     });
   };
-  // the session's bus name is the latest agent-name record of its own journal (a subagent's is not the session's)
   const sniff = (lines: Line[]) => {
     for (const l of lines) {
       if (!l.text.includes('"agent-name"')) continue;
       try { const n = JSON.parse(l.text); if (n?.type === "agent-name" && typeof n.agentName === "string") {
-        if (session !== n.agentName) { mine.clear(); sent.clear(); } // a new name is a new bus identity: collect its history afresh
+        if (session !== n.agentName) { mine.clear(); sent.clear(); }
         session = n.agentName;
-      } } catch { /* torn line */ }
+      } } catch { }
     }
   };
   const map = (lines: Line[]) => lines.sort(byTime).flatMap((l) => mapper.pushLine(l.text));
-  // The bus events not yet emitted that belong to this session: a send by or to it, and the
-  // delivered/acked/expired follow-ups of those. A follow-up may land in a later poll than its send, hence `mine`.
   type BusDelta = AguiEvent & { timestamp: number; delta: { path: string; value?: { f?: string; r?: string } }[] };
   let scanning = false, restUntil = 0, scanned: { name: string; at: number; batch: BusDelta[] } | undefined;
   let collected: { name: string; at: number } | undefined, fails = 0;
@@ -221,12 +203,10 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
     }
     const fresh = batch.filter((e) => mine.has(idOf(e)) && !sent.has(`${e.delta[0].path}@${e.timestamp}`));
     for (const e of fresh) sent.add(`${e.delta[0].path}@${e.timestamp}`);
-    if (fresh.length) grewAt = Date.now(); // bus traffic is activity: the idle timer must not close a stream that is receiving it
+    if (fresh.length) grewAt = Date.now();
     return fresh;
   };
   return new ReadableStream<Uint8Array>({
-    // pull() is not called while a stalled client leaves the queue full, so the
-    // max duration also runs on its own timer to release the fd and the server.
     start(c) {
       deadline = setTimeout(() => {
         if (closed) return;
@@ -240,21 +220,15 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
           if (Date.now() - started >= o.maxMs) return end(c);
           for (const p of await subagentFiles(path, known)) { known.add(p); subs.push(src(p)); }
           const fromMain = await read(main);
-          if (fromMain === null) return end(c); // truncated or replaced: nothing left to follow
+          if (fromMain === null) return end(c);
           sniff(fromMain);
           held.push(...fromMain);
-          // A subagent file that shrank, vanished or turned unreadable just stops being followed; the journal goes on.
           for (const s of subs) {
             if (s.offset > s.size) continue;
             const lines = await read(s).catch(() => null);
             if (lines) held.push(...lines);
-            else s.offset = s.size + 1; // marks it dropped: never read, never behind
+            else s.offset = s.size + 1;
           }
-          // A file with unread bytes may still hold lines older than another file's: lines are released only
-          // up to the oldest point such a file has been read to, so a later line never overtakes an earlier one
-          // (a subagent's records land after the Agent call that spawned it, and before the turn's end).
-          // A half-written last line (a tail) holds the merge back the same way: its record may be older than
-          // another file's next line. Only unread bytes keep the loop spinning; a tail waits for the next poll.
           const live = [main, ...subs].filter((s) => s.offset <= s.size);
           const behind = live.filter((s) => s.offset < s.size);
           const pending = live.filter((s) => s.offset < s.size || s.tail);
@@ -274,7 +248,7 @@ export function journalStream(path: string, o: StreamOpts): ReadableStream<Uint8
           await new Promise<void>((r) => { wake = r; timer = setTimeout(r, o.pollMs); });
         }
       } catch (e) {
-        if (closed) return; // the client cancelled mid-read
+        if (closed) return;
         cleanup();
         c.error(e);
       }

@@ -17,8 +17,6 @@ import {
 
 interface Call { method: string; path: string; body?: unknown }
 
-// Injected request stub: answers from a route table keyed "<METHOD> <path>";
-// a function value computes the answer from the body. Unknown routes throw.
 function stub(routes: Record<string, unknown>) {
   const calls: Call[] = [];
   const req = (async (method: string, path: string, body?: unknown) => {
@@ -155,7 +153,7 @@ describe('buildRoadmapFields', () => {
       expect(() => buildRoadmapFields(IDS, { theme: 'Guard safety' })).toThrow(/--sector/);
     }
     vi.stubEnv('HIMMEL_LEGACY_NAMES', '0');
-    expect(buildRoadmapFields(IDS, { readiness: '3' })).toEqual({ customfield_10171: 3 }); // the other fields are untouched
+    expect(buildRoadmapFields(IDS, { readiness: '3' })).toEqual({ customfield_10171: 3 });
     vi.stubEnv('HIMMEL_LEGACY_NAMES', '1');
     expect(buildRoadmapFields(IDS, { theme: 'Guard safety' })).toEqual({ customfield_10172: { value: 'Guard safety' } });
     vi.unstubAllEnvs();
@@ -251,7 +249,6 @@ describe('roadmapExport', () => {
   });
 });
 
-// the issue list a dry-run line appends after "move N"
 const moved = (...keys: string[]) => ` (${keys.join(' ')})`;
 
 describe('syncSprints', () => {
@@ -282,7 +279,7 @@ describe('syncSprints', () => {
       [sprintsRoute]: { values: [sprint(7, 'v1.0.0', '2026-10-01', '2026-10-04')], isLast: true },
     });
     const r = await syncSprints('HIMMEL', '166', true, api.req, agile.req);
-    expect(r.drift).toBe(4); // 3 issues + 1 missing sprint
+    expect(r.drift).toBe(4);
     expect(r.lines).toEqual([
       `v1.0.0: sprint 7, move 1${moved('HIMMEL-1')}`,
       `v1.0.1: sprint missing (would create 2026-10-05..2026-10-08), move 2${moved('HIMMEL-2', 'HIMMEL-3')}`,
@@ -350,7 +347,6 @@ describe('syncSprints', () => {
   });
 
   it('keeps an issue on several dated versions in the earliest-releasing sprint', async () => {
-    // The issue is on both versions and already sits in v1.0.0's sprint 7.
     const api = stub({
       'GET /project/HIMMEL/versions': [versions[1], versions[0]],
       [search(jql('v1.0.0'))]: issues('HIMMEL-5'),

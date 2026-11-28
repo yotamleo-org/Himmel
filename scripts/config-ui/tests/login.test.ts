@@ -22,7 +22,6 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 const secret = () => "pw-" + randomBytes(12).toString("hex");
 
-// what the keyring item and a pre-keyring file hold: one JSON line, a scrypt hash and never the password.
 function loginLine(user: string, password: string): string {
   const salt = randomBytes(16).toString("hex");
   return JSON.stringify({ user, salt, hash: scryptSync(password, salt, 64).toString("hex") });
@@ -33,8 +32,6 @@ function writeLegacy(path: string, line: string): void {
   chmodSync(path, 0o600);
 }
 
-// legacy: the login sits in the pre-keyring file instead of the keyring; locked: the stub keyring is locked;
-// envLogin: the process env carries its own HIMMEL_UI_LOGIN; extra: more stub knobs (KSTUB_*) for the server's env.
 function boot(o: { password?: string | null; noIdle?: boolean; readOnly?: boolean; legacy?: boolean; locked?: boolean; envLogin?: string; extra?: Record<string, string> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ui-login-"));
   const home = join(dir, "home"), root = join(dir, "root"), project = join(dir, "project");
@@ -189,11 +186,11 @@ test("/api/mode says in a header whether the caller holds a session, and only to
   const byToken = await mode({ "x-himmel-token": TOKEN });
   expect(byToken.status).toBe(200);
   expect(byToken.headers.get("x-himmel-session")).toBe("0");
-  expect(await byToken.json()).toEqual({ readOnly: false }); // the body is what it was
+  expect(await byToken.json()).toEqual({ readOnly: false });
   const c = cookieOf(await b.login(USER, b.password));
   expect((await mode({ "x-himmel-token": TOKEN, cookie: c })).headers.get("x-himmel-session")).toBe("1");
   expect((await mode({ cookie: c })).headers.get("x-himmel-session")).toBe("1");
-  for (const refused of [{}, { cookie: "himmel_session=" + "a".repeat(64) }, { "x-himmel-token": "wrong" }]) { // no token and no session: refused as before, nothing said
+  for (const refused of [{}, { cookie: "himmel_session=" + "a".repeat(64) }, { "x-himmel-token": "wrong" }]) {
     const r = await mode(refused);
     expect(r.status).toBe(401);
     expect(r.headers.get("x-himmel-session")).toBeNull();
@@ -368,16 +365,12 @@ test("a credentials directory never serves the login either", () => {
   expect(readLogin(join(dir, "ui-login"), { ...k.env, CREDENTIALS_DIRECTORY: creds })?.user).toBe(USER);
 });
 
-// ---- the page side: app.js and login.js run against a real service-mode server through a cookie jar ----
-// A refused secret save offers Log in, login returns to Configure, the header shows the login state, and the typed value
-// reaches nothing but the one save request. The page runs against stubs of the DOM; the server, the session and the keyring are real.
 const PUBLIC = join(import.meta.dir, "../public");
 const settle = () => new Promise((r) => setTimeout(r, 120));
 const NAME = "JIRA_API_TOKEN";
 
 type Spy = { urls: string[]; bodies: { url: string; body: string }[]; store: string[]; logs: string[]; cookies: string[]; replaced: string[]; history: string[]; went: string[]; tabStorage: Map<string, string> };
 
-// What a browser keeps for one site: one cookie, and a record of everything the page sent, stored, logged or wrote to the address bar.
 function browser(base: string) {
   let jar = "";
   const spy: Spy = { urls: [], bodies: [], store: [], logs: [], cookies: [], replaced: [], history: [], went: [], tabStorage: new Map() };
@@ -387,7 +380,7 @@ function browser(base: string) {
     const path = String(url).split("?")[0];
     spy.urls.push(String(url));
     if (init.body !== undefined) spy.bodies.push({ url: path, body: String(init.body) });
-    if (!answered.has(path)) return new Promise<Response>(() => {}); // every other read stays quiet
+    if (!answered.has(path)) return new Promise<Response>(() => {});
     const r = await real(base + url, { ...init, headers: { ...init.headers, origin: base, ...(jar ? { cookie: jar } : {}) } });
     const set = r.headers.get("set-cookie");
     if (set) jar = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
@@ -410,7 +403,6 @@ const recorder = (spy: Spy) => ({
   console: { log: (...a: unknown[]) => spy.logs.push(a.join(" ")), warn: (...a: unknown[]) => spy.logs.push(a.join(" ")), error: (...a: unknown[]) => spy.logs.push(a.join(" ")), info: (...a: unknown[]) => spy.logs.push(a.join(" ")), debug: (...a: unknown[]) => spy.logs.push(a.join(" ")) },
 });
 
-// the names app.js imports are no-ops, but for the few whose result is read as data
 const DATA_STUBS: Record<string, unknown> = {
   reviewGateDraft: () => [], verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }),
   projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined, toolHealthLoader: () => ({}), driftSince: () => null, pinsFromSearch: () => [],
@@ -418,7 +410,6 @@ const DATA_STUBS: Record<string, unknown> = {
   healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null,
 };
 
-// Load the page at `hash` the way the browser does, hand the test a way to fire events, and read what was painted.
 async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { main: () => string; top: () => string; status: () => string; readOnly: () => boolean; fire: (type: string, target: unknown) => boolean }) => Promise<void>) {
   const full = readFileSync(join(PUBLIC, "app.js"), "utf8");
   const importLine = /^import\s*\{([^}]*)\}\s*from\s*["'][^"']+["'];?\s*$/gm;
@@ -438,7 +429,6 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
     addEventListener: (t: string, f: (e: unknown) => void) => void (handlers[t] ??= []).push(f),
     set cookie(v: string) { b.spy.cookies.push(v); }, get cookie() { return ""; },
   };
-  // the address bar: the launch URL's #t=<token>&page=<id> lands on /#/<id>, as parseLanding and app.js do in the browser
   const loc = { hash, pathname: "/", search: "", host: "x", assign: (u: string) => void b.spy.went.push(u) };
   stubs.parseLanding = (h: string) => { const m = /^#t=([^&]+)&page=(\w+)/.exec(h); return m ? { token: m[1], page: m[2] } : null; };
   const over = {
@@ -455,7 +445,6 @@ async function onPage(b: ReturnType<typeof browser>, hash: string, run: (p: { ma
   });
 }
 
-// the Save click on a secret row: a form holding one input
 const saveEvent = (value: string) => {
   const input = { value };
   const form = { dataset: { name: NAME }, querySelector: () => input };
@@ -464,7 +453,6 @@ const saveEvent = (value: string) => {
 const removeEvent = () => { const btn = { dataset: { act: "setup-remove", name: NAME }, getAttribute: () => null, closest: () => null }; return { closest: (s: string) => (s === "[data-act],[data-f]" ? btn : null) }; };
 const clickEvent = (act: string) => { const btn = { dataset: { act }, getAttribute: () => null, closest: () => null }; return { closest: (s: string) => (s === "[data-act],[data-f]" ? btn : null) }; };
 
-// login.js against the same browser: submit the form with a user, a password and the page's own ?next=
 async function logIn(b: ReturnType<typeof browser>, search: string, user: string, password: string) {
   let submit: (e: unknown) => Promise<void> = async () => {};
   const form = { elements: { password: { value: password } }, addEventListener: (_t: string, f: (e: unknown) => Promise<void>) => void (submit = f) };
@@ -478,7 +466,6 @@ async function logIn(b: ReturnType<typeof browser>, search: string, user: string
   return status.textContent;
 }
 
-// One operator walking the whole way: refused save, Log in, back on Configure, a save that works. Shared by the rows below.
 let walked: Promise<{ spy: Spy; refused: string; refusedTop: string; href: string; replaced: string[]; backTop: string; backMain: string; stored: string; typed: string; password: string; cleared: boolean }> | null = null;
 function walk() {
   return (walked ??= (async () => {
@@ -542,7 +529,7 @@ test("a typed secret value reaches no URL, storage, log, cookie or address bar, 
   for (const [what, seen] of Object.entries({ urls: w.spy.urls, store: w.spy.store, logs: w.spy.logs, cookies: w.spy.cookies, history: w.spy.history, replaced: w.spy.replaced, links: [w.href, w.refused, w.refusedTop, w.backTop, w.backMain] })) {
     expect(seen.join("\n"), what).not.toContain(v);
   }
-  expect(w.spy.bodies.map((x) => x.body).filter((x) => x.includes(w.password)).length).toBe(1); // the password is in the login request only
+  expect(w.spy.bodies.map((x) => x.body).filter((x) => x.includes(w.password)).length).toBe(1);
   expect(w.spy.urls.join("\n")).not.toContain(w.password);
 });
 
@@ -551,7 +538,7 @@ test("a read-only UI refuses every write, login and logout included, so its head
   const b = browser(s.base);
   await onPage(b, `#t=${TOKEN}&page=config`, async (p) => {
     await settle();
-    expect(p.readOnly()).toBe(true); // the page did read the mode: the absences below are not an unpainted header
+    expect(p.readOnly()).toBe(true);
     expect(p.top()).not.toContain("login");
     expect(p.top()).not.toContain('data-act="logout"');
     expect(p.top()).not.toContain("/login");
@@ -578,7 +565,6 @@ test("the header shows the login state: Log in while out, Log out while in, and 
   });
 });
 
-// A link in the page, for the click handler: closest() answers only for the selector the page asks with.
 const linkEvent = (href: string) => ({ closest: (sel: string) => (sel === 'a[href^="/agui/"]' && href.startsWith("/agui/") ? { getAttribute: () => href } : null) });
 
 test("a save refused with 401 (the session ended after the page loaded) offers Log in, flips the header, and says the value was cleared", async () => {
@@ -588,7 +574,7 @@ test("a save refused with 401 (the session ended after the page loaded) offers L
   await onPage(b, "#/config", async (p) => {
     expect(p.top()).toContain("logged in");
     expect(p.top()).not.toContain("not logged in");
-    s.advance(60 * 60 * 1000 + 1); // the one-hour session ends
+    s.advance(60 * 60 * 1000 + 1);
     const ev = saveEvent("e2e-canary-" + randomBytes(8).toString("hex"));
     p.fire("submit", ev.target);
     await settle();
@@ -619,7 +605,7 @@ test("Log in opens in a new tab, so the working tab keeps its token and its next
     expect(p.main()).toMatch(/<a class="btn primary"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Log in<\/a>/);
     expect(p.top()).toMatch(/<a class="btn"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Log in<\/a>/);
     expect(p.top()).toContain("not logged in");
-    await logIn(b, "", USER, s.password); // the other tab's login: same cookie jar
+    await logIn(b, "", USER, s.password);
     p.fire("submit", saveEvent("second-try").target);
     await settle();
     expect(p.main()).toContain("saved");
@@ -636,7 +622,7 @@ test("a token-less tab with no session says to log in, and never names the termi
     await settle();
     expect(p.status()).toContain("log in");
     expect(p.status()).not.toContain("himmelctl ui");
-    expect(p.fire("auxclick", linkEvent("/agui/#t="))).toBe(true); // a middle-click
+    expect(p.fire("auxclick", linkEvent("/agui/#t="))).toBe(true);
     expect(p.fire("click", linkEvent("/other"))).toBe(false);
     expect(less.spy.went).toEqual([]);
   });
@@ -729,7 +715,7 @@ test("a read-only server with no token: a refused save is a plain 403 and the ro
   await onPage(b, "#/config", async (p) => {
     p.fire("submit", saveEvent("a-value").target);
     await settle();
-    expect(p.main()).toContain("(403)"); // the refusal reached the row
+    expect(p.main()).toContain("(403)");
     expect(p.main()).not.toContain("/login");
     expect(p.main()).not.toContain("log in to save");
   });

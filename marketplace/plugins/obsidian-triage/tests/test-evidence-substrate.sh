@@ -26,8 +26,6 @@ assert() {
     fi
 }
 
-# ── Structural: _evidence/ guard present in harvest/triage/archive ──────────
-
 echo "Test 1: -not -path '*/_evidence/*' in harvest-clips.md"
 if grep -qF -- "-not -path '*/_evidence/*'" "$CMDS/harvest-clips.md"; then f=yes; else f=no; fi
 assert "harvest-clips.md has _evidence/ scan guard" "yes" "$f"
@@ -44,8 +42,6 @@ echo "Test 4: -not -path '*/_evidence/*' ABSENT from synthesize-clips.md (synthe
 if grep -qF -- "-not -path '*/_evidence/*'" "$CMDS/synthesize-clips.md"; then f=present; else f=absent; fi
 assert "synthesize-clips.md does NOT have _evidence/ guard (correct)" "absent" "$f"
 
-# ── Structural: prose note about _evidence/ present in guarded runbooks ──────
-
 echo "Test 5: _evidence/ prose note in harvest-clips.md"
 if grep -qF "_evidence/" "$CMDS/harvest-clips.md"; then f=yes; else f=no; fi
 assert "harvest-clips.md mentions _evidence/ in prose" "yes" "$f"
@@ -57,8 +53,6 @@ assert "triage-clips.md mentions _evidence/ in prose" "yes" "$f"
 echo "Test 7: _evidence/ prose note in archive-clips.md"
 if grep -qF "_evidence/" "$CMDS/archive-clips.md"; then f=yes; else f=no; fi
 assert "archive-clips.md mentions _evidence/ in prose" "yes" "$f"
-
-# ── Functional: temp vault with all folder types ──────────────────────────────
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -75,7 +69,6 @@ printf -- '---\ntype: synthesis\n---\nproposal\n'     > "$tmp/Clippings/_synthes
 printf -- '---\ntype: pipeline-deferred\n---\nlog\n'  > "$tmp/Clippings/_deferred.md"
 
 echo "Test 8: harvest/triage scan (maxdepth 2) excludes _evidence/, _done/, _synthesis/, _deferred.md; keeps real.md"
-# This is the EXACT flag string from harvest-clips.md and triage-clips.md
 harvest_scan="$(find "$tmp/Clippings" -maxdepth 2 -type f -name '*.md' \
   -not -path '*/_synthesis/*' -not -path '*/_done/*' -not -name '_deferred.md' \
   -not -path '*/_evidence/*')"
@@ -96,7 +89,6 @@ if grep -qF "_deferred.md" <<<"$harvest_scan"; then f=leaked; else f=excluded; f
 assert "harvest/triage scan excludes _deferred.md" "excluded" "$f"
 
 echo "Test 9: archive scan (maxdepth 3) excludes _evidence/ (incl. _rejected/); keeps real.md"
-# This is the EXACT flag string from archive-clips.md
 archive_scan="$(find "$tmp/Clippings" -maxdepth 3 -type f -name '*.md' \
   -not -path '*/_synthesis/*' -not -path '*/_done/*' -not -name '_deferred.md' \
   -not -path '*/_evidence/*')"
@@ -111,7 +103,6 @@ if grep -qF "/_rejected/" <<<"$archive_scan"; then f=leaked; else f=excluded; fi
 assert "archive scan excludes _evidence/_rejected/ (subdir)" "excluded" "$f"
 
 echo "Test 10: synthesize-style scan (maxdepth 3, NO _evidence/ guard) DOES include ev1.md"
-# synthesize deliberately keeps visibility into _evidence/
 synth_scan="$(find "$tmp/Clippings" -maxdepth 3 -type f -name '*.md' \
   -not -path '*/_synthesis/*' -not -path '*/_done/*' -not -name '_deferred.md')"
 

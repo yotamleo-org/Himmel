@@ -3,8 +3,6 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { handoverRoot } from '../handover-root.js';
 
-// Append-only record of every ticket admitted into a version past the intake
-// gate: one JSON object per line, read by the board.
 export interface Admission {
   ts: string;
   version: string;
@@ -33,7 +31,6 @@ export function underTmp(path: string): boolean {
 
 function admissionsLedgerPath(): string {
   const path = process.env['HIMMEL_ADMISSIONS_LEDGER'] || join(handoverRoot(), 'admissions-ledger.jsonl');
-  // A test run never writes the operator's live ledger.
   if (process.env['VITEST'] && !underTmp(path)) {
     throw new Error(`admissions ledger: ${path} is outside the temp dir under vitest; set HIMMEL_ADMISSIONS_LEDGER`);
   }
@@ -92,7 +89,6 @@ export function readAdmissionsTolerant(version?: string): Admission[] {
       const row: unknown = JSON.parse(l);
       if (row !== null && typeof row === 'object' && !Array.isArray(row) && typeof (row as Admission).version === 'string' && typeof (row as Admission).key === 'string') rows.push(row as Admission);
     } catch {
-      // a bad line is not our row
     }
   }
   return version === undefined ? rows : rows.filter((r) => r.version === version);

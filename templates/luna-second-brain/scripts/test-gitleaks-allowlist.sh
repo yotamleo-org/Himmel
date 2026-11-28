@@ -13,7 +13,6 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/gitleaks-allowlist.XXXXXX")" || { echo "FAIL: 
 trap 'rm -rf "$TMP"' EXIT
 fails=0
 
-# scan <name> <line> <expect: clean|flag>
 scan() {
   printf '%s\n' "$2" > "$TMP/f.txt"
   gitleaks dir "$TMP/f.txt" --config "$CONFIG" --no-banner --redact --exit-code 42 >/dev/null 2>&1

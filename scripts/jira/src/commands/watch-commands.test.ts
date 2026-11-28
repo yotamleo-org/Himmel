@@ -6,7 +6,6 @@ vi.mock('../client.js', async (importOriginal) => {
   return {
     ...actual,
     request: vi.fn(),
-    // the real resolveAccountId calls client.ts's internal request, not the mock
     resolveAccountId: vi.fn(async (v: string) => (v.includes('@') ? 'acc-3' : v)),
   };
 });

@@ -67,39 +67,23 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, quote
 
-# Force UTF-8 stdout on Windows so clip filenames + URLs containing
-# non-ASCII (en-dash, arrow, emoji) don't crash the print() pipeline
-# under cp1252.
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-TODAY = None  # set in main from --date or system
+TODAY = None
 
-# URL canonicalization rules from harvest-clips.md Phase 3.
 TRACKING_PARAMS = {
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
     "fbclid", "gclid", "ref", "source", "mc_cid", "mc_eid",
 }
 
-# Firecrawl thin-body escalation. Opt-in via
-# --firecrawl-thin: a credit-conscious escalation lane that fetches clean
-# markdown for clips the Web Clipper captured thinly. Default runs never
-# touch firecrawl — the free tier (1000 credits/mo) is scarce.
 MAX_DECODE_PASSES = 4
 FIRECRAWL_DEFAULT_BASE_URL = "https://api.firecrawl.dev"
-FIRECRAWL_DEFAULT_BUDGET = 20  # max scrape calls per run (~1 credit each)
+FIRECRAWL_DEFAULT_BUDGET = 20
 FETCH_DEFAULT_BUDGET = 20
-FIRECRAWL_DEFAULT_MAX_CREDITS = 5  # per-call ceiling: a stealth call (5) passes, anything above stops firecrawl for the run
+FIRECRAWL_DEFAULT_MAX_CREDITS = 5
 
-# Hosts firecrawl must NOT scrape — a cheaper/better path already owns them:
-#   x.com / twitter → the X enrichers (X anti-automation; firecrawl
-#       can't auth a logged-in session)
-#   github.com → luna-ingest gh-api (the github-ingest path; never reaches
-#       the clip-body path here anyway, but listed for defence-in-depth)
-#   youtube → playwright-crawl-youtube (transcript path)
-#   instagram → ig-media-fetch owns it (media rung; firecrawl
-#       can't pass the IG login wall or extract media anyway)
 FIRECRAWL_SKIP_HOSTS = {
     "x.com", "twitter.com", "mobile.twitter.com", "www.twitter.com", "www.x.com",
     "github.com", "www.github.com",
@@ -107,8 +91,6 @@ FIRECRAWL_SKIP_HOSTS = {
     "instagram.com", "www.instagram.com", "m.instagram.com",
 }
 
-# Curated platform hosts that need dedicated enrichers when clipper output is
-# thin. Generic article hosts intentionally stay plain thin-body partials.
 ENRICHER_GAP_HOSTS = {
     "tiktok.com",
     "linkedin.com",
@@ -121,18 +103,8 @@ ENRICHER_GAP_HOSTS = {
     "mastodon.social",
 }
 
-# Thin-body heuristic (harvest-clips.md Phase 4): a clip-body clip is NOT
-# thin if it carries one of these section headings with real content.
 _RICH_SECTION_HEADINGS = ("## highlights", "## the idea", "## summary", "## key points", "## harvested content")
 
-# Prompt-injection screen.
-# CANONICAL pattern list — the runbook describes these classes in prose;
-# keep the two in sync. Flag-only: a match adds
-# `harvest_flag: injection-suspect` frontmatter. No deletion, no
-# quarantine, no body modification.
-# Regex-DoS safety: every pattern is linear-time — no nested quantifiers;
-# free gaps are bounded (`.{0,40}`); matching is per-line so input size
-# per search call is one line.
 INJECTION_PATTERNS = [
     ("instruction-override",
      r"\b(ignore|disregard|forget|do not follow)\s+(all\s+|any\s+)?(your\s+)?"
@@ -154,14 +126,6 @@ INJECTION_PATTERNS = [
 ]
 _INJECTION_RE = [(name, re.compile(pat, re.IGNORECASE)) for name, pat in INJECTION_PATTERNS]
 
-# Tool-written flag lines, excluded from the frontmatter scan so re-scanning
-# an already-flagged clip can't self-trigger on its own harvest_flag_detail
-# (the class names could otherwise collide with future patterns). The
-# exclusion is EXACT-SHAPE: only `harvest_flag: injection-suspect` and a
-# `harvest_flag_detail:` whose value is a comma-joined list of KNOWN class
-# names (+ the fail-closed `screen-error` token) are excluded. An attacker
-# smuggling a payload into a fake harvest_flag_detail: line cannot match
-# this shape, so the payload line still gets scanned.
 _FLAG_TOKENS = "|".join(
     [re.escape(name) for name, _ in INJECTION_PATTERNS] + ["screen-error"]
 )
@@ -220,16 +184,12 @@ def canonicalize(url: str):
     path = p.path
     query = p.query
 
-    # x.com / twitter.com / mobile.twitter.com → x.com
     if host in {"x.com", "twitter.com", "mobile.twitter.com", "www.twitter.com", "www.x.com"}:
-        # Keep path through /status/<id> — strip trailing extras.
         m = re.match(r"(/[^/]+/status/\d+)", path)
         if m:
             path = m.group(1)
         return urlunparse(("https", "x.com", path, "", "", ""))
 
-    # youtube.com / youtu.be → youtube.com/watch?v=<id>. The id is re-encoded,
-    # so a crafted v=X%26a%3Db stays one value and a second pass is a no-op
     if host in {"youtu.be", "www.youtu.be"}:
         vid = unquote(path.lstrip("/").split("/")[0])
         return f"https://youtube.com/watch?v={quote(vid, safe='')}" if vid else url
@@ -240,25 +200,17 @@ def canonicalize(url: str):
             return f"https://youtube.com/watch?v={quote(vid, safe='')}"
         return url
 
-    # github.com — strip /tree/<branch>, KEEP /blob/<branch>/<path>, trailing /, lowercase owner/repo.
     if host in {"github.com", "www.github.com"}:
         parts = [p for p in path.split("/") if p]
         if len(parts) >= 2:
             owner, repo = parts[0].lower(), parts[1].lower()
             rest = parts[2:]
-            # Strip /tree/<branch> — a branch/subtree view of the same repo.
-            # /blob/<branch>/<path> is kept: it is one specific FILE, a distinct
-            # document from the repo root.
             if rest and rest[0] == "tree" and len(rest) >= 2:
                 rest = []
             new_path = "/" + "/".join([owner, repo] + rest)
             return urlunparse(("https", "github.com", new_path.rstrip("/"), "", "", ""))
         return url
 
-    # reddit — host -> www.reddit.com, drop query/fragment, strip trailing slash,
-    # lowercase the /r/<subreddit> segment. redd.it short links are left
-    # untouched (a network HEAD redirect would be needed).
-    # Mirrors lib/url-canonical.mjs REDDIT_HOSTS exactly.
     if host in {"reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "np.reddit.com", "m.reddit.com"}:
         parts = [seg for seg in path.split("/") if seg]
         if len(parts) >= 2 and parts[0].lower() == "r":
@@ -267,12 +219,10 @@ def canonicalize(url: str):
         new_path = ("/" + "/".join(parts)) if parts else ""
         return urlunparse(("https", "www.reddit.com", new_path.rstrip("/"), "", "", ""))
 
-    # medium.com — drop ?source=
     if host.endswith("medium.com"):
         params = [(k, v) for (k, v) in parse_qsl(query) if k != "source"]
         return urlunparse((p.scheme, host, path, "", urlencode(params), ""))
 
-    # Generic — drop tracking params.
     params = [(k, v) for (k, v) in parse_qsl(query) if k.lower() not in TRACKING_PARAMS]
     new_query = urlencode(params)
     return urlunparse((p.scheme, host, path, "", new_query, ""))
@@ -333,13 +283,9 @@ def enricher_gap_host(canonical: str) -> str | None:
             return base
     return None
 
-
-# A line that holds no source text: an empty bullet or checkbox, an italic
-# template prompt, a one-line comment, a bare link or URL.
 _PLACEHOLDER_LINE_RE = re.compile(
     r"^(?:[-*+]\s*(?:\[[ xX]?\])?|\*\(.*\)\*|<!--.*-->|\[[^\]]*\]\(\S+\)|https?://\S+)$")
 _COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-# triage-authored, never source text
 _PROMOTION_SECTION_RE = re.compile(r"(?ms)^## Promotion candidate\b.*?(?=^## |\Z)")
 URL_ONLY_MARKER = "Inferred from the source URL only"
 _URL_ONLY_SUMMARY_RE = re.compile(
@@ -527,7 +473,7 @@ def firecrawl_eligible(canonical: str) -> bool:
     if p.scheme not in ("http", "https"):
         return False
     if p.username or p.password:
-        return False  # basic-auth userinfo — never forward creds to firecrawl
+        return False
     host = (p.hostname or "").lower()
     if not host or host in FIRECRAWL_SKIP_HOSTS:
         return False
@@ -564,7 +510,7 @@ def _norm_path(path: str, is_pattern: bool = False) -> tuple[str, str]:
     The query is split off first: its slashes and dots are not path segments."""
     path, qsep, query = path.partition("?")
     for _ in range(MAX_DECODE_PASSES):
-        if is_pattern:  # an encoded `*` at any layer stays literal, never a wildcard
+        if is_pattern:
             path = re.sub(r"%2[aA]", "\x00", path)
         dec = unquote(path)
         if dec == path:
@@ -779,12 +725,6 @@ def insert_harvested_section(body: str, section_md: str):
         before, after = "", body
     return before + block + after, (before + after == body)
 
-
-# a thin YouTube clip (a bare watch link, e.g. Telegram-clipped)
-# gets its metadata and transcript during the harvest from the cookieless
-# helper tools/yt-scrapling-meta.py (Scrapling page fetch + yt-dlp json3), run
-# under the scrapling venv python (YT_SCRAPLING_PYTHON overrides). A miss leaves
-# the clip the usual deferred thin-body partial, so a later run retries it.
 YT_HELPER = Path(__file__).with_name("yt-scrapling-meta.py")
 YT_HELPER_TIMEOUT = 300
 YT_WATCH_RE = re.compile(r"^https://youtube\.com/watch\?v=([A-Za-z0-9_-]{6,20})$")
@@ -824,8 +764,6 @@ def youtube_scrapling(video_id: str, vault):
         if status == "ok":
             status, detail = "error", f"rc={proc.returncode}"
         return None, f"{status or 'error'}{f' ({detail})' if detail else ''}"
-    # youtube_section renders these fields directly, so a wrong
-    # type defers the clip instead of raising mid-render.
     bad = [k for k in ("title", "channel", "description")
            if out.get(k) is not None and not isinstance(out[k], str)]
     segs = out.get("transcript")
@@ -865,7 +803,6 @@ def write_youtube_harvest(path: Path, text: str, fm_raw: str, body: str, canonic
     new_body, insert_ok = insert_harvested_section(body, section)
     if not insert_ok:
         return ("x", "failed (G-3): youtube-scrapling insert altered original body content", injection_hits)
-    # Page metadata and captions are untrusted web text: screen them too.
     hits = injection_hits + [h for h in scan_injection(section) if h not in injection_hits]
     markers = {
         "harvested_at": TODAY,
@@ -878,8 +815,6 @@ def write_youtube_harvest(path: Path, text: str, fm_raw: str, body: str, canonic
         markers["harvest_flag_detail"] = ",".join(hits)
     new_fm = insert_markers(fm_raw, markers)
     if not hits:
-        # A retried deferred partial carries harvest_flag: thin-body; it no
-        # longer holds once the clip is harvested ok. injection-suspect stays.
         new_fm = re.sub(r"^harvest_flag:[ \t]*(?:thin-body|transcript-unavailable)[ \t]*\n?", "", new_fm, flags=re.MULTILINE)
     try:
         with _clip_lock(path, text):
@@ -947,13 +882,6 @@ def ledger_append(call_site, endpoint, credits, ok=True, source="firecrawl", rea
     except Exception:
         pass
 
-
-# Firecrawl-unavailable parking. An item that needed Firecrawl
-# while it was unavailable (402 / credits exhausted, 429, auth) is parked in an
-# enveloped JSONL state file, registered in scripts/observability/ledgers.json
-# as `firecrawl-parked`, so it is neither lost nor marked failed. Row kinds:
-# parked / resolved (per item), unavailable / available (global status).
-# himmel-doctor C51 reads it; follow-web.mjs appends to it for searches.
 class FirecrawlUnavailable(RuntimeError):
     def __init__(self, reason):
         super().__init__(f"firecrawl unavailable ({reason})")
@@ -972,7 +900,7 @@ def classify_firecrawl_unavailable(status, body):
     if status in (401, 403):
         return "auth"
     if status == 429:
-        return "rate-limited"  # before the body match: a rate-limit text may mention "quota"
+        return "rate-limited"
     if _UNAVAILABLE_BODY.search(body or "") or status == 402:
         return "exhausted"
     return None
@@ -1061,8 +989,6 @@ class JinaReaderClient:
         import urllib.request
         req = urllib.request.Request(self.BASE + url, method="GET",
                                      headers={"Accept": "text/plain"})
-        # egress-matrix jina-reader is allow+log: one ledger line per fetch;
-        # the endpoint is the fixed reader path, never the target URL.
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 text = resp.read().decode("utf-8", errors="replace")
@@ -1072,8 +998,6 @@ class JinaReaderClient:
         ledger_append("harvest-clip-body-batch", "/reader", 0, source="jina-reader")
         marker = "Markdown Content:"
         idx = text.find(marker)
-        # A 200 whose preamble reports the target's own error (403/404 page,
-        # bot wall) is an error page, not content.
         if re.search(r"(?m)^Warning: Target URL returned error", text[:idx] if idx >= 0 else text[:500]):
             raise RuntimeError("jina: target URL returned an error page")
         md = text[idx + len(marker):] if idx >= 0 else text
@@ -1113,7 +1037,7 @@ def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
             try:
                 exp = int(fld[4])
             except ValueError:
-                continue  # malformed expiry: skip, never revive as a session cookie
+                continue
             if (exp and exp < now) or not dom or not (host == dom or host.endswith("." + dom)):
                 continue
             out.append({"name": fld[5], "value": "\t".join(fld[6:]), "domain": fld[0],
@@ -1121,9 +1045,6 @@ def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
                         "httpOnly": http_only, "expires": exp if exp else -1})
     return out
 
-
-# The burner-account media hosts whose jar cookies are never sent
-# (Scrapling fetches them cookieless); every other host keeps its jar.
 MEDIA_COOKIE_DOMAINS = ("instagram.com", "x.com", "twitter.com", "youtube.com",
                         "reddit.com", "redd.it")
 
@@ -1159,12 +1080,10 @@ def _block_private_requests(page, state):
 
     def on_request(route):
         try:
-            # a popup's requests are refused outright: its redirect chain could
-            # reach a private host before a CDP guard can attach to the new page
             deny = (not state["armed"] or route.request.frame.page is not page
                     or blocked(route.request.url))
         except Exception:
-            deny = True  # fail closed
+            deny = True
         route.abort() if deny else route.continue_()
 
     def on_websocket(ws):
@@ -1175,8 +1094,6 @@ def _block_private_requests(page, state):
         ws.close() if deny else ws.connect_to_server()
 
     def on_paused(cdp, ev):
-        # Fetch.requestPaused fires for every redirect hop too (page.route does
-        # not: the browser follows a 3xx with no route call), before connect.
         try:
             deny = blocked(ev["request"]["url"])
         except Exception:
@@ -1186,9 +1103,6 @@ def _block_private_requests(page, state):
         else:
             cdp.send("Fetch.continueRequest", {"requestId": ev["requestId"]})
 
-    # Guards live on the browser CONTEXT so a popup the page opens is covered
-    # from its first request. The deny-all route goes in first; an unguardable
-    # context (no websocket routing / no CDP) raises, the caller sees armed unset.
     ctx = page.context
     ctx.route("**/*", on_request)
     if not hasattr(ctx, "route_web_socket"):
@@ -1244,19 +1158,14 @@ class LocalHeadlessClient:
             page = fetch(url, headless=True, timeout=self.TIMEOUT_MS,
                          cookies=cookies,
                          page_setup=lambda pg: _block_private_requests(pg, state),
-                         # a service worker's traffic bypasses every route/CDP guard
                          additional_args={"service_workers": "block"})
         except Exception as e:
             refused = state["resolved"].get((urlparse(url).hostname or "").lower())
             if refused:
                 raise RuntimeError(f"refused, {refused}") from e
             raise
-        # Scrapling swallows a page_setup exception and navigates anyway; the
-        # hook's deny-all route kept the browser closed, and this refuses the result
         if not state["armed"]:
             raise RuntimeError("local-headless: private-host guard did not install")
-        # defence in depth: _block_private_requests already aborted any request to
-        # a private host; refuse to ingest a page that still landed on one
         final_host = (urlparse(str(getattr(page, "url", "") or url)).hostname or "").lower()
         refused = _private_denial(final_host, state["resolved"]) if final_host else None
         if refused:
@@ -1277,8 +1186,8 @@ class FirecrawlClient:
     instances (open source, AGPL) work for operators with more budget."""
 
     name = "firecrawl"
-    SCRAPE_COST = 1  # documented /v2/scrape cost when the response omits it
-    STEALTH_SCRAPE_COST = 5  # same, for a `proxy: stealth` call
+    SCRAPE_COST = 1
+    STEALTH_SCRAPE_COST = 5
 
     def __init__(self, api_key, base_url=None, budget=FIRECRAWL_DEFAULT_BUDGET, timeout=45,
                  max_credits=FIRECRAWL_DEFAULT_MAX_CREDITS, stealth=False):
@@ -1289,11 +1198,10 @@ class FirecrawlClient:
         self.max_credits = max_credits
         self.stealth = stealth
         if stealth and max_credits < self.STEALTH_SCRAPE_COST:
-            # a stealth call is billed 5, so it would trip the ceiling on its first call
             raise ValueError(f"HARVEST_FIRECRAWL_STEALTH=1 needs HARVEST_FIRECRAWL_MAX_CREDITS of at least "
                              f"{self.STEALTH_SCRAPE_COST} (a stealth call costs {self.STEALTH_SCRAPE_COST}), "
                              f"got {max_credits}")
-        self.unavailable = None  # reason once a 402/429/auth/probe-0 disabled it for this run
+        self.unavailable = None
         self.reset = None
         self.served = 0
         self.probed_ok = False
@@ -1350,7 +1258,7 @@ class FirecrawlClient:
         import urllib.error
         import urllib.request
         opts = {"url": url, "formats": ["markdown"]}
-        if self.stealth:  # 5x credits: only on an explicit HARVEST_FIRECRAWL_STEALTH=1
+        if self.stealth:
             opts["proxy"] = "stealth"
         payload = json.dumps(opts).encode("utf-8")
         req = urllib.request.Request(
@@ -1382,21 +1290,17 @@ class FirecrawlClient:
         try:
             data = json.loads(raw.decode("utf-8"))
         except Exception:
-            # transport succeeded, so the call was made and billed: count it
             cost = self.STEALTH_SCRAPE_COST if self.stealth else self.SCRAPE_COST
             ledger_append("harvest-clip-body-batch", "/v2/scrape", cost, ok=False)
             if cost > self.max_credits:
                 self._trip_ceiling(f"firecrawl call cost {cost} credits")
             raise
-        # a valid-JSON body of the wrong shape still spent the call: ledger it once
         body = data.get("data") if isinstance(data, dict) else None
         body = body if isinstance(body, dict) else {}
         meta = body.get("metadata") if isinstance(body.get("metadata"), dict) else {}
         used = meta.get("creditsUsed")
         ok = isinstance(data, dict) and bool(data.get("success"))
         default_cost = self.STEALTH_SCRAPE_COST if self.stealth else self.SCRAPE_COST
-        # `type is int` keeps True out. A creditsUsed that is present but not an integer
-        # (30.0, "30", true, null) cannot be trusted to be under the ceiling, so it trips it.
         unreadable = "creditsUsed" in meta and type(used) is not int
         credits = used if type(used) is int else default_cost
         ledger_append("harvest-clip-body-batch", "/v2/scrape", credits, ok=ok)
@@ -1428,9 +1332,6 @@ class BackendSpec(NamedTuple):
     cap: str | None
     egress_host: str | None
 
-
-# The ONE name table: the chain, HARVEST_SCRAPE_BACKEND, HARVEST_SCRAPE_DENY and
-# the .harvest-backends skip/only lines all resolve names here. Order = default order.
 BACKEND_REGISTRY = {
     "local-headless": BackendSpec(LocalHeadlessClient, False, None, None),
     "jina": BackendSpec(JinaReaderClient, False, None, "r.jina.ai"),
@@ -1452,7 +1353,6 @@ def _env_int(env, key, default):
     raw = (env.get(key) or "").strip()
     if not raw:
         return default
-    # ASCII digits only, like follow-web.mjs: int() alone takes +5, 1_0 and non-ASCII digits
     if not re.fullmatch(r"[0-9]+", raw):
         raise ValueError(f"{key} must be a non-negative integer, got {raw!r}")
     return int(raw)
@@ -1603,7 +1503,7 @@ class ScrapeChain:
             self.last_backend = b.name
             return md
         if fc_reason:
-            raise FirecrawlUnavailable(fc_reason)  # the chain reached firecrawl and it was unavailable: park, do not fail
+            raise FirecrawlUnavailable(fc_reason)
         raise RuntimeError("all scrape backends failed" + (f" ({'; '.join(errors)})" if errors else ""))
 
 
@@ -1614,7 +1514,7 @@ def build_scrape_chain(env, budget, paid=True):
     needs a key and has none (firecrawl) is left out silently."""
     raw = (env.get("HARVEST_SCRAPE_BACKEND") or "").strip()
     names = [n.strip() for n in raw.split(",") if n.strip()] or list(DEFAULT_SCRAPE_BACKENDS)
-    names = list(dict.fromkeys(names))  # a repeated name must not mint a second client (and a second firecrawl budget)
+    names = list(dict.fromkeys(names))
     resolve_backend_names(names, "HARVEST_SCRAPE_BACKEND")
     killed = [n.strip() for n in (env.get("HARVEST_SCRAPE_DENY") or "").split(",") if n.strip()]
     named = resolve_backend_names([n for n in killed if n != "all"], "HARVEST_SCRAPE_DENY")
@@ -1700,7 +1600,6 @@ def insert_fm_lines(fm_raw: str, new_lines: list) -> str:
     """Insert zero-indent YAML key lines after the last existing non-empty
     frontmatter line, preserving existing content."""
     lines = fm_raw.split("\n")
-    # Find the last non-empty line.
     insert_idx = len(lines)
     for i in range(len(lines) - 1, -1, -1):
         if lines[i].strip():
@@ -1786,9 +1685,6 @@ def persist_thin_partial(path: Path, text: str, fm: dict, fm_raw: str, body: str
     if gap_host and "harvest_enricher_gap" not in fm:
         pairs.append(("harvest_enricher_gap", f"harvest_enricher_gap: {gap_host}"))
     if is_instagram and "ig_media_pending" not in fm and fm.get("media_enrichment_status") != "ok":
-        # a thin instagram clip needs the media rung
-        # (/ig-media-enrich), so park it the same way harvest-clips.md
-        # Phase 4's own instagram routing row does.
         pairs.append(("ig_media_pending", "ig_media_pending: true"))
     try:
         with _clip_lock(path, text):
@@ -1802,11 +1698,6 @@ def persist_thin_partial(path: Path, text: str, fm: dict, fm_raw: str, body: str
         return False
     return True
 
-# a deferred partial is retried nightly; after this many deferrals
-# the clip moves to the pending report's needs-attention bucket and is skipped.
-# Five nights covers a work-week of transient outages (credits, a site's bad
-# day) before a human looks, while a clip no enricher can ever fix stops being
-# re-read every night.
 DEFER_ATTENTION_AFTER = 5
 PENDING_REPORT = ".harvest-pending.md"
 
@@ -1824,8 +1715,6 @@ def bump_defer(path: Path) -> int | None:
         prev = int(fm.get("harvest_defer_count") or 0)
     except ValueError:
         prev = 0
-    # one bump per calendar day, so manual same-day re-runs do not
-    # burn the five-night budget. A counter with no date bumps once and sets it.
     day = TODAY or datetime.date.today().isoformat()
     if prev and fm.get("harvest_defer_last") == day:
         return prev
@@ -2002,9 +1891,6 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
     junk = junk_fetch_section(fm, body)
     if not reharvest_due(fm_raw, fm, body):
         return ("o", "skipped (already-harvested)", [])
-    # Injection screen — flag-only, never blocks the harvest.
-    # Runs BEFORE the outcome branches so skips/failures still carry the
-    # hit classes. Scans body + full raw frontmatter (scan_clip).
     injection_hits = scan_clip(fm_raw, body)
     flag_suffix = ""
     if injection_hits:
@@ -2037,11 +1923,8 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
     if canonical is None:
         return flagged_early("x", f"failed (canonicalize): unparseable source URL: {source!r}")
     if '"' in canonical or "\n" in canonical:
-        # Would corrupt the quoted YAML value. Refuse rather than write garbage.
         return flagged_early("x", f"failed (canonicalize): canonical URL contains unsafe chars: {canonical!r}")
     if is_github_url(canonical) and not is_github_blob_url(canonical) and not has_release_notes(canonical, body):
-        # Phase 5 luna-ingest replaces existing harvest_* keys in place
-        # (no duplication) when the LLM later harvests this clip.
         return flagged_early("o", f"skipped (github-ingest needed; deferred to LLM): {canonical}")
 
     def thin_partial(note: str = "") -> tuple[str, str, list]:
@@ -2070,7 +1953,6 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         if denied:
             return flagged_early("o", f"skipped (sensitivity): {denied}{_stamp_refused(path, text, fm_raw, body, canonical, dry_run)}")
         if dry_run:
-            # Never spend a credit on a dry-run — report the plan only.
             return ("v", f"would fetch via the scrape chain (thin-body escalation): {canonical} [dry-run]{flag_suffix}", injection_hits)
         if chain.remaining <= 0:
             return waiting_partial("partial (thin-body): scrape budget exhausted this run; re-run to retry")
@@ -2103,12 +1985,7 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         base = body[:junk.start()] + body[junk.end():] if junk else body
         new_body, insert_ok = insert_harvested_section(base, section)
         if not insert_ok:
-            # Credit already spent (decremented above) — note it like the
-            # other post-fetch failures. Nothing was written, so no revert
-            # and injection_hits (not merged_hits — fetched md never landed).
             return ("x", "failed (G-3, credit spent): firecrawl insert altered original body content", injection_hits)
-        # Re-screen the fetched (untrusted web) markdown; merge with the
-        # pre-harvest hits so a clip flagged by either source carries it.
         fc_hits = scan_injection(md)
         merged_hits = injection_hits + [h for h in fc_hits if h not in injection_hits]
         markers = {
@@ -2124,12 +2001,6 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
         if not merged_hits:
             new_fm = re.sub(r"^harvest_flag:[ \t]*thin-body[ \t]*\n?", "", new_fm, flags=re.MULTILINE)
         new_text = f"---\n{new_fm}\n---\n{new_body}"
-        # The scrape already spent a credit (firecrawl.remaining decremented
-        # above), so EVERY post-fetch failure below notes "credit spent" — an
-        # operator can't otherwise tell a free failure from a paid one. The
-        # initial write is wrapped (unlike the clip-body path) because a raise
-        # here would otherwise propagate uncaught through main()'s loop and
-        # abort the whole batch after the credit was already burned.
         try:
             with _clip_lock(path, text):
                 try:
@@ -2176,7 +2047,6 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
     if junk or yt_partial or is_thin_clip(canonical, body) or flagged_thin_article(fm):
         return thin_partial(yt_miss)
 
-    # clip-body path
     markers = {
         "harvested_at": TODAY,
         "harvest_skill": "clip-body",
@@ -2191,10 +2061,6 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
     if dry_run:
         body_bytes = len(body.encode("utf-8"))
         return ("v", f"harvested via clip-body, {body_bytes}b content (clip-body, no fetch), harvest_status=ok{flag_suffix} [dry-run]", injection_hits)
-    # Write, then re-read from disk and verify both (a) the body is
-    # byte-identical to the pre-write body (clip-body G-3 invariant)
-    # and (b) the frontmatter parses as YAML (Phase 5 step 5).
-    # On either failure, revert to the original text and report.
     try:
         with _clip_lock(path, text):
             _atomic_write(path, new_text)
@@ -2259,7 +2125,7 @@ def run_rescan_flags(clips: list, vault: Path, dry_run: bool) -> int:
             continue
         fm, fm_raw, body, fm_present = parse_frontmatter(text)
         if not fm_present or not already_harvested(fm_raw):
-            continue  # unharvested clips get screened by the normal pass
+            continue
         if "harvest_flag" in fm:
             continue
         scanned += 1
@@ -2485,13 +2351,6 @@ def main():
     if not args.dry_run:
         _sweep_stale_tmp(clippings)
 
-    # Inbox-internal exclusions (harvest-clips.md "Scan for unharvested
-    # clips"): _synthesis/ (/synthesize-clips proposal pages), _done/
-    # (/archive-clips graduated archive), _deferred.md (backlog log), and
-    # _evidence/
-    # are never source clips — scanning them pollutes derived/archived pages
-    # with harvest_* frontmatter, and _synthesis pages (non-URL source:)
-    # FAIL canonicalization → exit-4 noise.
     clips = sorted(
         p
         for p in clippings.rglob("*.md")
@@ -2501,7 +2360,6 @@ def main():
     if args.reflag_silent_partials:
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
-        # Backfill mode ignores --limit (one-time full pass).
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
 
     import os
@@ -2541,7 +2399,6 @@ def main():
     scanned = set(clips)
     report_extra = [p for p in ev_partials if p not in scanned]
 
-    # items parked while Firecrawl was unavailable are retried FIRST.
     vault_key = str(args.vault)
     mine, status, fc = {}, None, None
     if paid and chain is not None and not args.dry_run:
@@ -2553,8 +2410,6 @@ def main():
                 del mine[it]
         fc = next((b for b in chain.backends if b.name == "firecrawl"), None)
         if mine and fc is not None and fc.remaining > 0:
-            # Free credit-usage probe before spending: 0 remaining keeps the items parked
-            # without a scrape call; a failed probe falls back to ONE attempt.
             usage = fc.credit_usage()
             if usage is None:
                 fc.remaining = min(fc.remaining, 1)
@@ -2572,7 +2427,7 @@ def main():
 
     clips_all = clips
     if args.limit > 0:
-        clips = clips[: args.limit * 4]  # over-fetch; filter below cuts to limit
+        clips = clips[: args.limit * 4]
 
     def park(path, reason):
         it = path.relative_to(args.vault).as_posix()
@@ -2595,13 +2450,10 @@ def main():
             chain.last_backend = None
         glyph, msg, injection_hits = process_clip(clip, args.dry_run, chain, url_rules, park)
         if was_parked and glyph in ("v", "o") and not args.dry_run:
-            # ANY success (jina, local, firecrawl) or a clip that no longer waits resolves it.
             via = (getattr(chain, "last_backend", None) or "other") if glyph == "v" else "skipped"
             parked_append("resolved", call_site="harvest-clip-body-batch", vault=vault_key, item=relpath, via=via)
             mine.pop(relpath, None)
         if injection_hits:
-            # Structural flag state — flagged clips reach the report even
-            # when the harvest write failed (any glyph).
             downgraded = False
             if not args.dry_run and not args.no_second_opinion:
                 downgraded, so_msg = apply_second_opinion(clip)
@@ -2634,8 +2486,6 @@ def main():
         f"{failed} failed, {skipped} skipped. (dry_run={args.dry_run})"
     )
     if not args.dry_run:
-        # every partial this tool emits is source-level and
-        # deferred (non-blocking); only FAIL lines block .harvest.done.
         n_def, n_att = write_pending_report(args.vault, clips_all + report_extra)
         print(f"harvest-clip-body-batch: {n_def} deferred (non-blocking), {n_att} needs-attention; "
               f"pending report: {PENDING_REPORT}")

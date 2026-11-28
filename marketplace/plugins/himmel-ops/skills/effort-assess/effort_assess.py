@@ -37,7 +37,6 @@ def estimate(cfg, low, high, g1, plan_first):
         return seq[plan_first], cfg["sigma_plan_first"]
     if not (low and high):
         return None, None
-    # a G1 flag on an XS-ceiling ticket is trivial: no multiplier, base sigma (placer rule)
     g1 = g1 == "yes" and high != "XS"
     median = cfg["kappa"] * (cfg["floor"] + math.sqrt(seq[low] * seq[high])) * (cfg["g1_mult"] if g1 else 1.0)
     extra = max(0, order.index(high) - order.index(low) - 1)
@@ -136,7 +135,7 @@ def version(cfg, a):
         m = med * bps
         mean += m * math.exp(s * s / 2)
         var += (math.exp(s * s) - 1) * m * m * math.exp(s * s)
-    s2 = math.log(1 + var / (mean * mean))  # Fenton-Wilkinson: the sum as one log-normal
+    s2 = math.log(1 + var / (mean * mean))
 
     def fw(zq):
         return math.exp(math.log(mean) - s2 / 2 + zq * math.sqrt(s2))

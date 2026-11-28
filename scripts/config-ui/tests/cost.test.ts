@@ -18,8 +18,6 @@ const row = (o: Partial<PhaseCostRow> & { phase: string; usd: number | null }): 
   kind: "phase-cost", day: DAY, session: "s", parent: null, lane: "claude", class: "worker", model: "claude-sonnet-5-5",
   phase_rule: "v1", calls: 1, in: 100, out: 10, cache_read: 1000, cc_5m: 0, cc_1h: 0, mark: "derived", ...o,
 });
-// a worker (build, a subagent, boot), a chief with a brief-drafter and a helper, a judge, a review step whose model text carries a
-// ticket key, a tests row with no price, and a row from the day before
 const ROWS: PhaseCostRow[] = [
   row({ session: "w1", phase: "build", usd: 10 }), row({ session: "w1", phase: "agent", class: "subagent", usd: 4 }),
   row({ session: "w1", phase: "boot", usd: 1, model: "claude-opus-5-5" }),
@@ -51,7 +49,6 @@ test("cost: a phase row opens to its parts; a part no record splits is 'not coun
   ]);
   expect(chief.made).toBe("chief sessions 20.0 · brief drafting 5.0 · chief helpers 3.0");
   expect(buildCostModel(ROWS, DAY).phases.find((p) => p.id === "build")!.parts.map((p) => [p.id, p.usd])).toEqual([["build-edit", 10], ["build-agent", 4], ["build-boot", 1]]);
-  // a phase the records keep as one figure opens to one not-countable-yet row holding the whole phase
   const judge = m.phases.find((p) => p.id === "judge")!;
   expect(judge.parts).toMatchObject([{ id: "judge-pr", usd: 6, share: 100, mark: "nocount" }]);
 });
@@ -131,7 +128,7 @@ test("cost: usage-read hands over the latest row per day, session and phase, and
     row({ session: "w1", phase: "build", usd: 1, calls: 1 }), row({ session: "w1", phase: "build", usd: 3, calls: 2 }),
     row({ session: "w1", phase: "boot", usd: 0, calls: 0 }), row({ session: "w2", phase: "build", usd: 5 }),
   ].map((r) => JSON.stringify(r));
-  lines.splice(1, 0, JSON.stringify({ schema: 1, ticket: "HIMMEL-1", totals: {} })); // a ticket record in the same store
+  lines.splice(1, 0, JSON.stringify({ schema: 1, ticket: "HIMMEL-1", totals: {} }));
   writeFileSync(join(store, "records.jsonl"), lines.join("\n") + "\n");
   const rows = readPhaseCostRows({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH });
   expect(rows.map((r) => [r.session, r.phase, r.usd])).toEqual([["w1", "build", 3], ["w2", "build", 5]]);

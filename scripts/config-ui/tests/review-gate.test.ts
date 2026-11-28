@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   stop?.(); stop = null;
   rmSync(dir, { recursive: true, force: true });
-  expect(sha(REAL_BASE)).toBe(realBaseSha); // the committed base is read only, whatever a test did
+  expect(sha(REAL_BASE)).toBe(realBaseSha);
 });
 
 function boot(overrides: Record<string, string> = {}) {
@@ -84,10 +84,10 @@ test("POST writes the overlay only, and a read back equals what was written", as
   const j = await (await get(port)).json();
   const bySlug = Object.fromEntries(j.reviewers.map((x: { slug: string }) => [x.slug, x]));
   expect(bySlug.coderabbit).toMatchObject({ mode: "hard", required: false, enabled: true });
-  expect(j.reviewers.map((x: { slug: string }) => x.slug)).toEqual(["codex", "coderabbit"]); // claude dropped
+  expect(j.reviewers.map((x: { slug: string }) => x.slug)).toEqual(["codex", "coderabbit"]);
   expect(j.dropped).toEqual(["claude"]);
   const overlay = JSON.parse(readFileSync(local, "utf8"));
-  expect(overlay.panel).toContainEqual({ slug: "coderabbit", mode: "hard" }); // required is as the base has it, so it is not written
+  expect(overlay.panel).toContainEqual({ slug: "coderabbit", mode: "hard" });
   expect(overlay.panel).toContainEqual({ slug: "claude", drop: true });
   expect(sha(base)).toBe(before);
 });
@@ -194,8 +194,8 @@ test("POST refuses an invalid change and leaves the overlay untouched", async ()
   const bad = [
     { reviewers: [{ slug: "codex", mode: "soft", required: true, enabled: true }] },
     { reviewers: [{ slug: "nope", mode: "hard", required: true, enabled: true }] },
-    { reviewers: [{ slug: "codex", mode: "hard", required: true, enabled: false }] }, // a required row cannot be dropped
-    { reviewers: [{ slug: "codex", mode: "best-effort", required: false, enabled: true }, { slug: "coderabbit", mode: "best-effort", required: false, enabled: true }, { slug: "claude", mode: "best-effort", required: false, enabled: true }] }, // no hard reviewer left
+    { reviewers: [{ slug: "codex", mode: "hard", required: true, enabled: false }] },
+    { reviewers: [{ slug: "codex", mode: "best-effort", required: false, enabled: true }, { slug: "coderabbit", mode: "best-effort", required: false, enabled: true }, { slug: "claude", mode: "best-effort", required: false, enabled: true }] },
     { reviewers: "codex" },
   ];
   for (const b of bad) {

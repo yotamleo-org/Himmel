@@ -16,7 +16,6 @@ if grep -qE '^faster-whisper==[0-9.]+ ' "$req" 2>/dev/null; then ok "faster-whis
 if grep -qE '^av==[0-9.]+ ' "$req" 2>/dev/null; then ok "av pinned with =="; else no "av pinned with =="; fi
 if grep -qE '^ +--hash=sha256:' "$req" 2>/dev/null; then ok "closure carries hashes"; else no "closure carries hashes"; fi
 
-# Both rungs hand uv the requirements file, never a bare `--with faster-whisper`.
 cat > "$tmp/cmd.py" <<'PY'
 import importlib.util, subprocess, sys
 from pathlib import Path
@@ -42,8 +41,7 @@ for n in ig-media-fetch.py x-media-fetch.py; do
     if grep -q "^OK $n" <<< "$out"; then ok "$n installs the pinned pair"; else no "$n installs the pinned pair"; printf '%s\n' "$out"; fi
 done
 
-# whisper-probe against a fake av that has dropped metadata_errors, then one that has it.
-mk_fakes() { # $1 dir, $2 = "drop" | "keep"
+mk_fakes() {
     mkdir -p "$1/faster_whisper"
     if [ "$2" = drop ]; then
         printf '__version__ = "19.0.1"\ndef open(path, mode="r", **kw):\n    if "metadata_errors" in kw:\n        raise TypeError("open() got an unexpected keyword argument metadata_errors")\n    return path\n' > "$1/av.py"

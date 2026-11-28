@@ -36,8 +36,6 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
       NO_PROXY: '', no_proxy: '',
     },
   })
-  // stderr is drained from spawn so the permission_request send failure, which
-  // is logged asynchronously, can be awaited instead of raced against shutdown.
   let stderr = ''
   const stderrDone = (async () => {
     for await (const chunk of child.stderr.pipeThrough(new TextDecoderStream())) stderr += chunk
@@ -92,7 +90,6 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
     expect(listed.result.tools.map((t: { name: string }) => t.name)).toEqual([
       'reply', 'react', 'download_attachment', 'edit_message',
     ])
-    // SDK v1 1.32.1 baseline: names, descriptions and JSON schemas.
     expect(createHash('sha256').update(JSON.stringify(listed.result.tools)).digest('hex')).toBe(
       '6a3d20e44858d18e3c5434d9cf57d506180f8a7b9f19096810acda5ed67eb550',
     )
@@ -104,9 +101,6 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
     expect(bad.result.isError).toBe(true)
     expect(bad.result.content[0].text).toMatch(/^react failed: /)
 
-    // A permission_request from the client reaches its handler: the allowlisted
-    // DM send is attempted (through the dead proxy, so it fails) and logged on
-    // stderr. The server stays up.
     await send({
       method: 'notifications/claude/channel/permission_request',
       params: { request_id: 'abcde', tool_name: 'Bash', description: 'd', input_preview: 'p' },

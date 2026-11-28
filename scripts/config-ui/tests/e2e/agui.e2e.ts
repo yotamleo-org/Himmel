@@ -12,12 +12,9 @@ import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui
 import { shortName } from "../../agui-web/src/fleet-model";
 import type { Page } from "@playwright/test";
 
-// a card shows a session's short name (the full one is its title), so rows are found by their id.
 const card = (page: Page, name: string) => page.locator(`[id="fleet-${name}"]`);
-// A card is one line until its chevron opens the status and lineage detail (the name itself links to the run page).
 const expand = (page: Page, name: string) => card(page, name).locator("> .fleet-line .fleet-chev").click();
 
-// a live page keeps tailing after a turn ends, so it reads idle (never "finished") until the stream closes.
 const IDLE = /^idle · last event \d+s ago$/;
 
 let h: AguiHarness;
@@ -116,8 +113,6 @@ for (const scheme of ["dark", "light"] as const) {
   }
 }
 
-// the worker's /pr-check round with a critic subagent (SCENE), its transcript in a separate file.
-// Steps are a few ms apart so the server's timestamp merge interleaves the two files as they were written.
 const spaced = (h: AguiHarness) => play(h, undefined, () => new Promise((r) => setTimeout(r, 15)));
 
 test("4. each agent is named with its role and model, its work under its name, and a filter shows one agent", async ({ page }) => {
@@ -131,7 +126,6 @@ test("4. each agent is named with its role and model, its work under its name, a
   await expect(agents.nth(0)).toContainText("worker session · opus 5.5");
   await expect(agents.nth(1)).toContainText("correctness critic");
   await expect(agents.nth(1)).toContainText("judge · sonnet 5.5");
-  // the critic's Read sits in a block headed by the critic, one step in; the worker's calls do not
   const critic = page.locator(".block.sub", { hasText: "correctness critic" });
   await critic.locator(".fold-head").click();
   await expect(critic.locator(".call", { hasText: "Read" })).toBeVisible();
@@ -160,7 +154,6 @@ test("5. failures are marked by kind, counted per agent, and the jump control wa
   await expect(page.locator(".msg.failed.blocked")).toContainText("Holding for the console");
   await expect(page.locator(".bar.failed")).toHaveCount(3);
 
-  // filtered to the critic (no failures), a jump shows everyone again and lands on the first failure
   await page.locator(".agents .agent").nth(1).click();
   await page.getByRole("button", { name: "Next failure" }).click();
   await expect(page.locator(".fails-count")).toHaveText("4 failures · 1 of 4");
@@ -178,7 +171,7 @@ test("6. long tool output shows its head with a control for the rest", async ({ 
   await spaced(h);
   await page.goto(h.url);
   await expect(page.getByRole("status")).toHaveText(IDLE);
-  await page.locator(".block.sub .fold-head").click(); // the finished subagent's block is folded
+  await page.locator(".block.sub .fold-head").click();
   const read = page.locator(".call", { hasText: "Read" });
   await read.locator(".call-head").click();
   await expect(read.locator(".call-body pre").last()).not.toContainText("line 40");
@@ -208,7 +201,6 @@ test("8. a running subagent shows running with its current call, then flips to d
   h.append(J.tool("toolu_agent", "Agent", { description: "diff critic", subagent_type: "judge", prompt: "Read check-ci.sh" }));
   h.appendSub("b4d2f1", J.prompt("Read check-ci.sh", sub));
   h.appendSub("b4d2f1", J.tool("toolu_r", "Read", { file_path: "scripts/check-ci.sh" }, sub));
-  // by its name: the worker's own row also names the critic, in the Agent call it is running
   const critic = page.locator(".agents li", { has: page.locator(".agent-name", { hasText: "diff critic" }) });
   await expect(critic.locator(".agent-state")).toHaveText("running");
   await expect(critic.locator(".agent-now")).toContainText("Read scripts/check-ci.sh");
@@ -217,8 +209,8 @@ test("8. a running subagent shows running with its current call, then flips to d
 
   h.appendSub("b4d2f1", J.result("toolu_r", "ok", sub));
   h.appendSub("b4d2f1", J.text("Looks right.", "end_turn", sub));
-  await expect(critic.locator(".agent-now")).toContainText("last active"); // between calls: no current call
-  await expect(critic.locator(".agent-state")).toHaveText("running"); // its Agent call is still open
+  await expect(critic.locator(".agent-now")).toContainText("last active");
+  await expect(critic.locator(".agent-state")).toHaveText("running");
   h.append(J.result("toolu_agent", "Looks right.", { use: { status: "completed", agentId: "b4d2f1" } }));
   await expect(critic.locator(".agent-state")).toHaveText("done");
   await expect(page.locator(".agents-running")).toHaveText("1 running");
@@ -237,7 +229,7 @@ test("8b. a running subagent is listed in the Now panel; once finished its block
   h.appendSub("b4d2f1", J.tool("toolu_r", "Read", { file_path: "scripts/check-ci.sh" }, sub));
   const row = page.locator(".now li", { has: page.locator(".agent-name", { hasText: "diff critic" }) });
   await expect(row.locator(".agent-now")).toContainText("Read scripts/check-ci.sh");
-  await expect(page.locator(".block.sub .msg")).toBeVisible(); // running: open
+  await expect(page.locator(".block.sub .msg")).toBeVisible();
 
   h.appendSub("b4d2f1", J.result("toolu_r", "ok", sub));
   h.appendSub("b4d2f1", J.text("Looks right.", "end_turn", sub));
@@ -245,15 +237,13 @@ test("8b. a running subagent is listed in the Now panel; once finished its block
   await expect(row).toHaveCount(0);
   const fold = page.locator(".block.sub .fold-head");
   await expect(fold).toContainText("from Agent");
-  await expect(page.locator(".block.sub .msg")).toHaveCount(0); // finished: folded
+  await expect(page.locator(".block.sub .msg")).toHaveCount(0);
   await fold.click();
   await expect(page.locator(".block.sub .msg").last()).toContainText("Looks right.");
-  await fold.click(); // the same control folds it again
+  await fold.click();
   await expect(page.locator(".block.sub .msg")).toHaveCount(0);
 });
 
-// `himmelctl ui --agui` with no session id opens the fleet landing over the fixture fleet (3 live +
-// 1 wrapped); the wrapped worker sits in the closed section, never in the live list; a row opens its run's stream.
 test("archived and released consoles show zero live sessions", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   await page.route("**/api/agui/fleet", async (route) => {
@@ -269,7 +259,6 @@ test("archived and released consoles show zero live sessions", async ({ page }) 
   await page.goto(h.url);
   await expect(page.locator(".top .meta")).toContainText("0 running");
   await expect(page.getByText(/^No running sessions\. 2 finished below\.$/)).toBeVisible();
-  // both chiefs sit in the Finished section, closed by default.
   const finished = page.locator("details.fleet-closed");
   await expect(finished).not.toHaveAttribute("open", "");
   await expect(finished.locator(".fleet-finished .fleet-row")).toHaveCount(2);
@@ -302,20 +291,17 @@ test("9.the fleet landing lists 3 live sessions and 1 wrapped one, and a row ope
   await expect(live.nth(0)).toContainText("chief");
   const worker = card(page, FLEET.worker.name);
   await expect(worker.locator(".fleet-chip")).toHaveText("HIMMEL-901");
-  // a card is one line; its chevron, not its name, opens the detail, and the detail names the run page.
   await expect(worker.locator(".fleet-detail")).toHaveCount(0);
   await expand(page, FLEET.worker.name);
   await expect(worker.locator(".fleet-chev")).toHaveAttribute("aria-expanded", "true");
   await expect(worker.locator("a.fleet-runlink")).toHaveAttribute("href", new RegExp(`&run=${FLEET.worker.run}$`));
   await expand(page, FLEET.console.name);
   await expand(page, FLEET.idle.name);
-  // the status column (activity, then facts) and the lineage column are separate blocks.
   await expect(worker.locator(".fleet-status .fleet-meta")).toContainText("PR 1901 · 1 of 1 subagents running · 1 tool error");
   await expect(worker.locator(".fleet-status .fleet-fails")).toHaveCount(0);
   await expect(worker.locator(".state")).toHaveText("running");
   await expect(card(page, FLEET.idle.name).locator(".state")).toHaveText("idle");
   await expect(live.filter({ has: page.locator(`[title="${FLEET.wrapped.name}"]`) })).toHaveCount(0);
-  // the worker sits in its chief's subtree; each row says where it hangs and what it has spent.
   await expect(page.getByRole("list", { name: `Under ${FLEET.console.name}` }).locator(".fleet-row")).toHaveText([new RegExp(shortName(FLEET.worker.name))]);
   await expect(worker.locator(".fleet-lineage .fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)} › ${shortName(FLEET.worker.name)}`);
   await expect(live.nth(0).locator(".fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)}`);
@@ -341,8 +327,6 @@ test("9.the fleet landing lists 3 live sessions and 1 wrapped one, and a row ope
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 });
 
-// one app across two documents. The chief's rail reaches the fleet, a fleet row reaches its run view,
-// the rail there reaches back to Config and Health, and the token never rides a request line.
 test("10. console to Fleet to a run view and back: one rail, the token in the fragment only", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   const tok = /#t=([0-9a-f]{64})/.exec(h.url)![1];
@@ -376,7 +360,6 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
 
   await page.goto(h.url);
-  // The open card stays open across the reload (kept per viewer).
   await card(page, FLEET.worker.name).locator("a.fleet-link").click();
   await expect(page).toHaveURL(/\/#\/health$/);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Health");
@@ -385,7 +368,6 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   for (const u of lines) expect(new URL(u).pathname + new URL(u).search).not.toContain(tok);
 });
 
-// a lineage link reveals its target even when the target's chief group is collapsed.
 test("a succession link opens the collapsed console group it points into", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   const next = "HIMMEL-nextleg-2026-10-07ZZZ-roadmap-chief";
@@ -406,8 +388,6 @@ test("a succession link opens the collapsed console group it points into", async
   await expect(card(page, next)).toBeFocused();
 });
 
-// orphans have their own section above Running (a session with its reason and action, a stale wrapper
-// with its pid, owner and age), and the rail's filters narrow the page and survive a reload.
 test("orphans section, and a lane filter that narrows the page and is kept", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   await page.route("**/api/agui/fleet", async (route) => {
@@ -454,7 +434,6 @@ test("12. two-chief group headers, deep-linked page, and a row drill-in", async 
   await expect(page.locator(".fleet-chief h2")).toHaveText(other);
   await expect(page.locator(".fleet")).toContainText(FLEET.idle.name);
   await expect(page.locator(".fleet")).not.toContainText(FLEET.worker.name);
-  // the chiefs are the group headers of the whole-fleet page, each with a link to its page
   await page.goto(h.url);
   const chiefs = page.locator(".fleet-chief a.chief-page");
   await expect(chiefs).toHaveCount(2);
@@ -467,15 +446,12 @@ test("12. two-chief group headers, deep-linked page, and a row drill-in", async 
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 });
 
-// a cloud session is a node under its chief with its shepherd worker under it; it links its session,
-// says its phase, and says its tokens are not measured (never a zero). A merged one sits with the wrapped.
 test("11. cloud sessions: a node under the console, its shepherd under it, tokens not measured", async ({ page }) => {
   h = await bootAgui("", { fleet: true, cloud: true });
   await page.goto(h.url);
   const live = page.locator(".fleet .fleet-row:not(.finished)");
   const done = card(page, "cloud-HIMMEL-905");
   await expect(done.locator(".fleet-chip")).toHaveText("HIMMEL-905");
-  // cloud is a lane with its own phases; a shepherded CLOUD-DONE PR is nobody's alarm.
   await expect(done.locator("> .fleet-line .state")).toHaveText("shepherded");
   await expect(card(page, "cloud-HIMMEL-906").locator("> .fleet-line .state")).toHaveText("working");
   await expect(done.locator("> .fleet-line a.fleet-head")).toHaveAttribute("href", CLOUD.url);
@@ -489,7 +465,6 @@ test("11. cloud sessions: a node under the console, its shepherd under it, token
   await expect(done.locator(".fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)} › cloud-HIMMEL-905`);
   await expect(page.getByRole("list", { name: "Under cloud-HIMMEL-905" }).locator(".fleet-row")).toHaveText([new RegExp(shortName(CLOUD.shepherd.name))]);
   await expect(card(page, "cloud-HIMMEL-906").locator(".fleet-cloud-phase")).toHaveText("no CLOUD-DONE yet");
-  // a cloud session still working without a shepherd is normal: no attention line, no orphan.
   await expect(page.locator("#fleet-sec-attention")).toHaveCount(0);
   await expect(page.locator("#fleet-sec-orphans")).toHaveCount(0);
   await expect(live.filter({ has: page.locator('[title="cloud-HIMMEL-907"]') })).toHaveCount(0);
@@ -497,7 +472,6 @@ test("11. cloud sessions: a node under the console, its shepherd under it, token
   await expect(page.getByRole("list", { name: "Finished sessions" }).locator('[id="fleet-cloud-HIMMEL-907"] .fleet-meta')).toHaveText("PR merged · PR 1907");
 });
 
-// the chief board: the worker card's goal cell, the Trends cost chart and the stage-dot drawer, measured in a real render.
 for (const [width, tallest] of [[1280, 120], [390, 180]] as const) {
   test(`13. the worker card's goal cell is wide, whole and inside its card at ${width}px`, async ({ page }) => {
     h = await bootAgui("", { fleet: true });
@@ -533,7 +507,6 @@ test("15. a fleet census refresh keeps the live transcript and its one stream; a
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
   await page.route("**/api/agui/fleet", async (route) => { await held; await route.continue(); });
-  // the transcript is watched for any moment it is empty after its first message, so a reset and replay cannot slip between polls
   await page.addInitScript(() => {
     (window as any).__emptied = false;
     addEventListener("DOMContentLoaded", () => {
@@ -552,7 +525,7 @@ test("15. a fleet census refresh keeps the live transcript and its one stream; a
   const census = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/agui/fleet");
   release();
   await census;
-  await page.waitForTimeout(500); // the root re-renders on the census; give a stray restart time to show
+  await page.waitForTimeout(500);
   expect(streams).toHaveLength(1);
   expect(await page.evaluate(() => (window as any).__emptied)).toBe(false);
   await expect(msgs.first()).toBeVisible();
@@ -581,8 +554,6 @@ test("J2. the AG-UI rail's Docs link opens the public site in a new tab, no sess
   expect(await panelVar()).toMatch(/^#(fff|ffffff)$/i);
 });
 
-// beside the fixture's chief and worker: a second worker waiting for GO with two subagents, and a judge, both under the
-// chief. Each row's usage is distinct per column (priced with lane.ts's weights), so a dropped or swapped column shows.
 const WORKER2 = "HIMMEL-902-N9002-second-worker-2026-10-07", JUDGE = "HIMMEL-901-J9001-judge-2026-10-07";
 const usage = (calls: number, input: number, output: number, cacheRead: number, cacheCreate: number, ceiling: number, ceilingFrom: string, fill: number, costEq: number | null) =>
   ({ calls, input, output, cacheRead, cacheCreate, costEq, resident: Math.round((fill / 100) * ceiling), ceiling, ceilingFrom, fill });
@@ -609,7 +580,6 @@ test("16. the tree under the operator: the chief, its two workers and its judge,
   await page.goto(h.url);
   const tree = page.locator(`details.fleet-chief[aria-label="${FLEET.console.name}"] > .fleet-tree`);
   await expect(tree.locator("> li > .fleet-row .fleet-line .fleet-name")).toHaveText(shortName(FLEET.console.name));
-  // siblings by state: running, then waiting for GO, then idle.
   await expect(page.getByRole("list", { name: `Under ${FLEET.console.name}` }).locator("> li > .fleet-row > .fleet-line .fleet-name"))
     .toHaveText([shortName(FLEET.worker.name), shortName(WORKER2), shortName(JUDGE)]);
   for (const name of [FLEET.console.name, FLEET.worker.name, WORKER2, JUDGE]) await expand(page, name);
@@ -617,7 +587,6 @@ test("16. the tree under the operator: the chief, its two workers and its judge,
     await expect(card(page, name).locator(".fleet-graph")).toHaveText(`operator › ${shortName(FLEET.console.name)} › ${shortName(name)}`);
   await expect(card(page, JUDGE).locator(".fleet-role")).toHaveText("judge · opus · native usage budget");
 
-  // a subagent is an entry in its session's row; its calls count in that row (the worker's two main-thread calls and its subagent's one).
   await expect(card(page, FLEET.worker.name).locator(".fleet-agent")).toHaveText(["subagent: census critic (running)"]);
   await expect(card(page, FLEET.worker.name).locator(".fleet-usage")).toContainText(" · 3 calls · ");
   await expect(card(page, WORKER2).locator(".fleet-agent")).toHaveText(["judge: correctness critic (done)", "Explore: diff reader (running)"]);
@@ -637,7 +606,6 @@ test("16. the tree under the operator: the chief, its two workers and its judge,
   await expect(judge.locator(".fleet-usage")).toHaveText("context 81% of 200.0k (model window) · 2 calls · in 400 · out 900 · cache read 60.0k · cache write 4.0k · cost-eq 15.9k");
 });
 
-// the successor's "succeeds" link is live too: it jumps back to the chief it replaced.
 test("17. a live successor chief links back to its predecessor's row, and the predecessor names both sides", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   const next = "HIMMEL-nextleg-2026-10-07ZZZ-roadmap-chief";
@@ -658,7 +626,6 @@ test("17. a live successor chief links back to its predecessor's row, and the pr
   await expect(card(page, FLEET.console.name)).toBeFocused();
 });
 
-// a claudex worker's tokens are counted but not priced (the server sends a null cost-eq): the page says so, never "null".
 test("18. a claudex worker's cost-eq reads not priced", async ({ page }) => {
   h = await bootAgui("", { fleet: true });
   await page.route("**/api/agui/fleet", async (route) => {

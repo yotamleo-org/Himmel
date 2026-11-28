@@ -8,8 +8,6 @@ import type { EventRow, IssueSnap, OperatorRow, RequestRow, RulingRow } from './
 import type { VersionWriteRow } from './version-writes.js';
 import { classify, offerFor, type Classification, type RepairInput } from './repair.js';
 
-// The classifier is pure; every world below goes through the real reduce() so the leak lines are the reducer's.
-
 const MAC = Buffer.alloc(32, 7);
 function chain<T>(rows: object[]) {
   let head = GENESIS;
@@ -36,7 +34,6 @@ const decision = (id: string, keys: string[], op: string, from_v: string | null,
 const spec = (id: string, keys: string[], ts: string): OperatorRow =>
   ({ id, kind: 'spec', ts, decision: 'd', keys, verbatim: 'v' });
 
-// auth 'rm' = the release manager's ruling; an O- id = an operator ruling under that record.
 function ruling(id: string, key: string, kind: 'add' | 'remove' | 'move' | 'keep', from_v: string | null, to_v: string | null,
   auth: string, ts = at(0)): RulingRow {
   return {
@@ -88,7 +85,6 @@ function build(w: World) {
   return { state, input, out: classify(input) };
 }
 
-// ticket keys used as object keys below, named once so the map literals stay plain
 const K3084 = 'HIMMEL-3084';
 const K6691 = 'HIMMEL-6691';
 const K7044 = 'HIMMEL-7044';
@@ -111,13 +107,11 @@ function one(out: Classification[], key: string): Classification {
 }
 const requests = (out: Classification[]) => out.filter((c) => c.action.kind === 'request');
 
-// A bound machine write: an open K-1 on v1.1.4 with no ruling, journalled as create-residual, entry 100 the newest.
 const machineWrite = (over: World = {}): World => ({
   issues: [issue('K-1', ['v1.1.4'])], journal: [jr('K-1', 'create-residual', [], ['v1.1.4'], '100')],
   entries: { 'K-1': { id: '100', ts: at(5) } }, ...over,
 });
 
-// The Done-and-ruled-later shape: Done in v1.1.3, an operator ruled it into v1.1.4.
 const O7804 = decision('O-R1-0001', ['HIMMEL-7804'], 'add', null, 'v1.1.4', '2026-10-27T05:00:00.000Z');
 const doneRuledLater = (key: string, over: World = {}): World => ({
   issues: [done(key, ['v1.1.3'])], operator: [{ ...O7804, keys: [key] }],
@@ -210,8 +204,8 @@ describe('test-version-repair', () => {
     const w = build({
       issues: [issue('K-1', ['v1.1.4']), done('K-2', ['v1.1.3']), issue('K-3', ['v1.1.3']), issue('K-4', ['v1.1.3']), issue('K-5', ['v1.1.3'])],
       rulings: [
-        ruling('R-3', 'K-3', 'add', null, 'v1.1.3', 'rm'), // agrees: no leak
-        ruling('R-4', 'K-4', 'add', null, 'v1.1.3', 'rm', at(0)), // pending below
+        ruling('R-3', 'K-3', 'add', null, 'v1.1.3', 'rm'),
+        ruling('R-4', 'K-4', 'add', null, 'v1.1.3', 'rm', at(0)),
         { ...ruling('R-5', 'K-5', 'add', null, 'v1.1.3', 'rm'), phase: 'intent' as const },
       ],
       events: [{ ts: '2026-11-02T13:00:00.000Z', kind: 'ruled', key: 'K-4', from: null, to: 'v1.1.3' }],
@@ -223,7 +217,6 @@ describe('test-version-repair', () => {
     expect(mismatch).toEqual(new Set(['K-1', 'K-2']));
     expect(one(w.out, 'K-1').lane).not.toBe('in-flight');
     expect(one(w.out, 'K-2')).toMatchObject({ lane: 'fold', action: { kind: 'fold', pr: 55 } });
-    // K-4 reads stale (an event newer than the sync) and K-5 pending: lane 2 only, no output. K-3 agrees and is absent.
     expect(one(w.out, 'K-4')).toMatchObject({ lane: 'in-flight', action: { kind: 'none' } });
     expect(one(w.out, 'K-5')).toMatchObject({ lane: 'in-flight', action: { kind: 'none' } });
     expect(keys).not.toContain('K-3');
@@ -255,7 +248,6 @@ describe('test-version-repair', () => {
     expect(one(w.out, 'K-1')).toMatchObject({ lane: 'in-flight', action: { kind: 'none' } });
   });
 
-  // K-3 is ruled into v1.1.4, was on v1.1.4, then merge-stamp replaced its set with v1.1.3 and added a released v1.0.0 back.
   const stripped = (auth: string, over: World = {}): World => ({
     issues: [issue('K-3', ['v1.1.3', 'v1.0.0'])],
     operator: auth === 'rm' ? [] : [decision(auth, ['K-3'], 'add', null, 'v1.1.4', at(1))],
@@ -371,13 +363,10 @@ describe('test-version-repair', () => {
   });
 
   it('other shapes offer a new record', () => {
-    // a Done ruled-in non-member on no other version
     const a = build({ issues: [done('K-1', [])], rulings: [ruling('R-1', 'K-1', 'add', null, 'v1.1.4', 'rm')] });
     expect(offerFor(one(a.out, 'K-1'), a.input).op).toBeNull();
-    // an open key with both mismatches
     const b = build({ issues: [issue('K-2', ['v1.1.3'])], rulings: [ruling('R-2', 'K-2', 'add', null, 'v1.1.4', 'rm')] });
     expect(offerFor(one(b.out, 'K-2'), b.input).op).toBeNull();
-    // a Done key whose Done version is later than its ruled one
     const c = build({ issues: [done('K-3', ['v1.1.4'])], rulings: [ruling('R-3', 'K-3', 'add', null, 'v1.1.3', 'rm')] });
     expect(offerFor(one(c.out, 'K-3'), c.input).op).toBeNull();
   });
@@ -489,7 +478,6 @@ describe('test-version-repair', () => {
     expect(one(w.out, 'HIMMEL-8231')).toMatchObject({ lane: 'bound-ruled', action: { kind: 'request', verb: 'REVERSION', from: null, to: 'v1.1.4', entry: '85466' } });
   });
 
-  // The same shape with a merge-stamp row that stripped v1.1.4: the strip was right, a Done key is never in a future version.
   const stamped = (auth: string): World => {
     const f = fixture('HIMMEL-7804').newest;
     return doneRuledLater('HIMMEL-7804', {
@@ -608,8 +596,6 @@ describe('test-version-repair', () => {
     expect(one(w.out, 'K-1')).toMatchObject({ lane: 'held', action: { kind: 'held', cls: 'unbound' } });
   });
 
-  // Carry-forward from the S4 review: a request the engine withdrew for lack of an entry (reason entry-moved) names no
-  // (key, entry), so it neither dedupes nor counts as a newer request; the refile names the entry.
   it('an entry-less withdrawal refiles with the entry named', () => {
     const entryLess = req('Q-1', 'K-1', 'withdrawn:repair', { reason: 'entry-moved', evidence: { rule: 'version-repair' } });
     const w = build(machineWrite({ requests: [entryLess] }));
@@ -618,15 +604,11 @@ describe('test-version-repair', () => {
     expect(one(build(machineWrite({ requests: [nonString] })).out, 'K-1').lane).toBe('bound');
   });
 
-  // Carry-forward: hold() skips a request withdrawn between claim() and hold(); the classifier reads only the latest row per
-  // request, so that request is an ordinary withdrawn one and needs no row of its own.
   it('a request withdrawn between claim and hold needs no row', () => {
     const w = build(machineWrite({ requests: [req('Q-1', 'K-1', 'withdrawn:console', { reason: 'chief withdrew it' })] }));
     expect(one(w.out, 'K-1')).toMatchObject({ lane: 'already-asked', action: { kind: 'held', cls: 'rm-unresolved' } });
   });
 
-  // Each row of the spec's case table feeds its entry. Excluded: the two "Outside the repair" and "no version" rows (no
-  // reducer verdict, so no lane) and the --chief-override row (S1 clears it before the repair sees it).
   describe('case table', () => {
     interface Row { name: string; world: World; key: string; lane: string | null; action?: string }
     const f7044 = fixture('HIMMEL-7044').newest;

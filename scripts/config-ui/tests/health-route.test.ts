@@ -11,7 +11,6 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 type Env = Record<string, string | undefined>;
-// A scratch HOME (the ledger lives under it), an empty handover root, and monitoring pointed at a dead port.
 function boot(env: Env = {}, opts: Record<string, unknown> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "health-route-"));
   const home = join(dir, "home"), root = join(dir, "root");
@@ -67,7 +66,7 @@ test("bank: a row that starts exactly at the 64 KiB tail boundary is kept", asyn
   const head = bankRow({ five_hour: "", seven_day: "" }) + "\n";
   const probe = bankRow({ seven_day: "3.0", worker: "" }) + "\n";
   const last = bankRow({ seven_day: "3.0", worker: "p".repeat(64 * 1024 - probe.length) }) + "\n";
-  expect(last.length).toBe(64 * 1024); // the read window starts exactly where this row does
+  expect(last.length).toBe(64 * 1024);
   writeLedger(s.ledger, [head.trimEnd(), last.trimEnd()]);
   expect((await body(s.port)).bank.row.seven_day).toBe("3.0");
 });
@@ -165,10 +164,9 @@ test("hanging sources answer within the slowest budget, not the sum (parallel)",
   expect(j.workers.state).toBe("error");
   expect(j.monitoring.prometheus.state).toBe("error");
   expect(j.monitoring.exporter.state).toBe("error");
-  expect(took).toBeLessThan(4500); // sequential would be 2 + 2 + 2.5 s
+  expect(took).toBeLessThan(4500);
 }, 15_000);
 
-// the mode row is the resolver's answer (scripts/lib/project-mode.mjs), never re-derived.
 test("mode: the resolver's tracker and forge, and its refusal as an error section", async () => {
   const s = boot({ TRACKER: "local", FORGE: "none" });
   expect((await body(s.port)).mode).toEqual({ state: "ok", tracker: "local", forge: "none", idRequired: "1" });
@@ -178,7 +176,6 @@ test("mode: the resolver's tracker and forge, and its refusal as an error sectio
   expect(m.reason).toContain("invalid TRACKER='bogus'");
 });
 
-// the server runs from the station checkout, whose .env holds JIRA_PROJECT_KEY; the CLI loads that file, so the card must too.
 test("mode: JIRA_PROJECT_KEY only in the checkout .env resolves tracker=jira; the server env wins over the file", async () => {
   const checkout = mkdtempSync(join(tmpdir(), "health-checkout-"));
   cleanups.push(() => rmSync(checkout, { recursive: true, force: true }));

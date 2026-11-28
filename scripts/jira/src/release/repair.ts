@@ -4,26 +4,23 @@ import type { KeyRecord, ReleaseState } from './reducer.js';
 import type { OperatorRow, RequestRow, RulingRow } from './types.js';
 import { WRITER_TABLE, type VersionWriteRow } from './version-writes.js';
 
-// The version-repair classifier (the version-drift repair spec, "The lanes"): which lane each mismatching key sits in and what that
-// lane does. Pure: no Jira, no fs, no gh. It reads the reducer's leaks and never re-derives the verdict. It never writes.
-
 export type Lane = 'rm-held' | 'in-flight' | 'nothing' | 'already-asked' | 'operator-record' | 'closed-undelivered'
   | 'fold' | 'gate-row' | 'split' | 'bound-ruled' | 'bound' | 'held';
 export type HeldClass = 'unbound' | 'hand' | 'split' | 'closed-undelivered' | 'done-no-pr' | 'gate-row'
   | 'ruled-displaced' | 'conflict' | 'rm-hold' | 'rm-unresolved';
 
 export interface RepairInput {
-  records: KeyRecord[]; // the reducer's output, unchanged; stale = actual_member === 'unknown'
-  leaks: ReleaseState['leaks']; // the reducer's verdict, never re-derived here
+  records: KeyRecord[];
+  leaks: ReleaseState['leaks'];
   current: string;
-  versions?: string[]; // the release's declared versions; when given, a displacement from any other version is not this release's
+  versions?: string[];
   operator: OperatorRow[];
   rulings: RulingRow[];
   admissions: Admission[];
-  requests: RequestRow[]; // latest row per request
-  journal: VersionWriteRow[]; // oldest first
-  newestEntry: Map<string, { id: string; ts: string }>; // `create` is the id of a key with no Fix Version entry
-  mergedPr: Map<string, number | null>; // null = none passes; absent = not looked up yet
+  requests: RequestRow[];
+  journal: VersionWriteRow[];
+  newestEntry: Map<string, { id: string; ts: string }>;
+  mergedPr: Map<string, number | null>;
   missingKeys: Set<string>;
   /** The mirror's terminal state of a key no declared record carries (a displaced key): dry run and apply read it the same way. */
   terminals?: Map<string, KeyRecord['terminal']>;
@@ -40,7 +37,6 @@ export interface Classification { key: string; version: string; lane: Lane; acti
 
 export interface Offer { op: 'keep' | 'add' | 'move' | 'remove' | null; verb?: 'INTAKE'; from: string | null; to: string | null; note?: string }
 
-// A never-landed request is refiled at most this many times per (key, entry); the next one is rm-unresolved (D3).
 const REFILE_CAP = 3;
 const DISPLACEMENT = new Set(['displace-residual', 'create-stepdown']);
 const MACHINE = new Set(WRITER_TABLE.filter((w) => w.machine).map((w) => w.mechanism));
@@ -57,12 +53,8 @@ const entryOf = (r: RequestRow): string | null => {
 };
 const isPending = (r: RequestRow): boolean => r.state === 'open' || r.state.startsWith('claimed:');
 const neverLanded = (r: RequestRow): boolean => isRepair(r) && r.state === 'withdrawn:repair' && r.reason === 'never-landed';
-// The engine withdraws a repair request with no entry to compare as entry-moved. It names no (key, entry), so it neither
-// dedupes nor counts as a newer request: the refile names the entry (S4 carry-forward).
 const entryLess = (r: RequestRow): boolean =>
   isRepair(r) && entryOf(r) === null && r.state === 'withdrawn:repair' && r.reason === 'entry-moved';
-// A repair request withdrawn because its entry moved asks nothing of the entry that replaced it: the key reclassifies. The same
-// reason on the entry Jira still holds is not a move, so it stays asked.
 const movedOn = (r: RequestRow, entryId: string | undefined): boolean =>
   isRepair(r) && r.state === 'withdrawn:repair' && (r.reason === 'entry-moved' || r.reason === 'held-entry-moved') && entryOf(r) !== entryId;
 
@@ -76,7 +68,6 @@ function leakVersions(leaks: ReleaseState['leaks'], key: string): { unauth: stri
   return { unauth: pick(leaks.unauthorized), ruledIn: pick(leaks.ruled_in_non_member) };
 }
 
-// The authority behind a record's ruling. A baseline carries no ruling row; it is the operator's freeze.
 function authorityOf(input: RepairInput, rec: KeyRecord | undefined): 'rm' | 'operator' | null {
   if (!rec || rec.ruling === null) return null;
   const row = input.rulings.find((r) => r.id === rec.ruling);
@@ -108,8 +99,6 @@ const answered = (ctx: KeyCtx, r: RequestRow): boolean => ctx.decisions.some((d)
 const byTs = (a: { ts: string }, b: { ts: string }): number => Date.parse(a.ts) - Date.parse(b.ts);
 const isBound = (ctx: KeyCtx): boolean => ctx.row !== undefined && ctx.entry?.id === ctx.row.entry;
 
-// The mismatch set: the keys of the reducer's leak lines, plus the one input that is not a reducer verdict, a key whose
-// newest journal row is a machine displacement to none that is still the newest Fix Version entry in Jira.
 export function mismatchKeys(input: RepairInput): { leak: Set<string>; displaced: Set<string> } {
   const leak = new Set([...input.leaks.unauthorized, ...input.leaks.ruled_in_non_member].map((l) => keyOf(l).key));
   const displaced = new Set<string>();
@@ -117,7 +106,6 @@ export function mismatchKeys(input: RepairInput): { leak: Set<string>; displaced
   return { leak, displaced };
 }
 
-// The keys whose newest journal row is a machine displacement to none: candidates until Jira confirms the row is still the newest entry.
 function displacementRows(journal: VersionWriteRow[], versions?: string[]): Map<string, VersionWriteRow> {
   const newest = new Map<string, VersionWriteRow>();
   for (const j of journal) newest.set(j.key, j);
@@ -160,7 +148,6 @@ export function classify(input: RepairInput): Classification[] {
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
-// Lane 1, and the signed answer that beats it (chief ruling D2): a decision newer than a held request retires it.
 const rmHeldLane: LaneFn = ({ ctx }) => {
   const req = last(ctx.reqs.filter((r) => r.state === 'held' && isRepair(r)).sort(byTs));
   if (!req) return undefined;
@@ -170,16 +157,13 @@ const rmHeldLane: LaneFn = ({ ctx }) => {
   return held('rm-held', 'rm-hold');
 };
 
-// Lane 2: in flight.
 const inFlightLane: LaneFn = ({ ctx }) => (ctx.stale || ctx.reqs.some(isPending) ? { lane: 'in-flight', action: { kind: 'none' } } : undefined);
 
-// Lane 3: an effective ruling agrees with Jira and no leak line remains.
 const nothingLane: LaneFn = ({ ctx }) =>
   ctx.unauth.length === 0 && ctx.ruledIn.length === 0 && ctx.recs.some((r) => r.ruling !== null && (r.placement === 'in' || r.placement === 'out'))
     ? { lane: 'nothing', action: { kind: 'none' } }
     : undefined;
 
-// Lane 4: already asked. The entry a request would carry is the newest one in Jira.
 const askedLane: LaneFn = ({ ctx }) => {
   const entryId = ctx.entry?.id ?? ctx.row?.entry;
   const nlCount = entryId === undefined ? 0 : ctx.reqs.filter((r) => neverLanded(r) && entryOf(r) === entryId).length;
@@ -191,7 +175,6 @@ const askedLane: LaneFn = ({ ctx }) => {
   return asked ? held('already-asked', 'rm-unresolved') : undefined;
 };
 
-// Lane 5: a signed decision names the key and no ruling cites it. Counted for the chief, never a request.
 const operatorRecordLane: LaneFn = ({ input, ctx }) => {
   const dec = last(ctx.decisions);
   if (!dec || input.rulings.some((r) => r.key === ctx.key && r.authority.ref === dec.id)) return undefined;
@@ -199,11 +182,9 @@ const operatorRecordLane: LaneFn = ({ input, ctx }) => {
   return { lane: 'operator-record', action: { kind: 'unfiled' } };
 };
 
-// Lane 6: closed, not delivered.
 const closedLane: LaneFn = ({ ctx }) =>
   ctx.terminal === "Won't Do" || ctx.terminal === 'Duplicate' || ctx.terminal === 'Other' ? held('closed-undelivered', 'closed-undelivered') : undefined;
 
-// Lane 7: fold. A fold never answers an out ruling or a ruling elsewhere, and only the current version folds.
 const foldLane: LaneFn = ({ input, ctx }) => {
   const { current } = input;
   if (ctx.terminal !== 'Done' || !ctx.unauth.includes(current)) return undefined;
@@ -216,8 +197,6 @@ const foldLane: LaneFn = ({ input, ctx }) => {
   return { lane: 'fold', action: { kind: 'fold', pr }, version: current };
 };
 
-// Lane 8: open, only a gate row (a row with no kind). A counted row (override, rm-admit) clears a leak, except under an
-// operator out ruling, which the reducer keeps: such a key, and any key whose unauthorized version carries a ruling, goes on to lane 12.
 const gateLane: LaneFn = ({ input, ctx }) => {
   if (ctx.terminal !== null || ctx.unauth.length === 0 || ctx.ruledIn.length > 0) return undefined;
   if (ctx.recs.some((r) => ctx.unauth.includes(r.version) && r.ruling !== null)) return undefined;
@@ -229,23 +208,18 @@ const gateLane: LaneFn = ({ input, ctx }) => {
   return gated ? held('gate-row', 'gate-row') : undefined;
 };
 
-// Lane 9: more than one declared version and no ruling placing the key in any of them.
 const splitLane: LaneFn = ({ ctx }) =>
   ctx.recs.filter((r) => r.actual_member === true).length > 1 && !ctx.recs.some((r) => r.ruling !== null && r.placement === 'in') ? held('split', 'split') : undefined;
 
-// Lanes 10 and 11 need the newest change bound to a machine row nobody has answered since. Two mismatches that disagree
-// (two unauthorized lines, or two ruled-in lines) skip them and land in lane 12.
 function boundRun({ input, ctx }: Env): { row: VersionWriteRow; earliest: VersionWriteRow } | undefined {
   const { row } = ctx;
   if (row === undefined || !isBound(ctx) || !MACHINE.has(row.mechanism) || input.refused?.has(ctx.key)) return undefined;
   if (ctx.decisions.some((d) => newer(d.ts, row.ts)) || ctx.unauth.length >= 2 || ctx.ruledIn.length >= 2) return undefined;
-  // The run of consecutive machine rows ending at the newest: merge-on-green replaces the set, then adds a released version back.
   let start = ctx.rows.length - 1;
   while (start > 0 && MACHINE.has(ctx.rows[start - 1]!.mechanism)) start--;
   return { row, earliest: ctx.rows[start]! };
 }
 
-// Lane 10: a machine write stripped a ruled version from an open key. The RM's ruling is reverted by a REVERSION; the operator's by one record.
 const boundRuledLane: LaneFn = (env) => {
   const { input, ctx, declared } = env;
   const run = boundRun(env);
@@ -261,7 +235,6 @@ const boundRuledLane: LaneFn = (env) => {
   };
 };
 
-// Lane 11: a machine write put the key on a version no ruling places it on.
 const boundLane: LaneFn = (env) => {
   const { input, ctx } = env;
   const run = boundRun(env);
@@ -278,7 +251,6 @@ const boundLane: LaneFn = (env) => {
   return undefined;
 };
 
-// Lane 12: held. A hand row is a choice someone made; anything else (UI, bulk script, an ineligible machine row) is unbound.
 const heldLane: LaneFn = ({ ctx }) => held('held', isBound(ctx) && ctx.row!.mechanism !== 'rm-apply' && !MACHINE.has(ctx.row!.mechanism) ? 'hand' : 'unbound');
 
 const LANES: LaneFn[] = [
@@ -295,7 +267,6 @@ function firstLane(e: Env): Verdict {
 
 const orderOf = (input: RepairInput): string[] => [...new Set(input.records.map((r) => r.version))];
 
-// What a held class offers the operator (spec "A real decision still reaches the operator"). Offers only: nothing applies until pasted.
 export function offerFor(c: Classification, input: RepairInput): Offer {
   const none: Offer = { op: null, from: null, to: null };
   if (c.action.kind !== 'held') return none;

@@ -9,13 +9,8 @@ import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
 import { readChainLogs } from "../eval/worker-digest/chain-incidents.mjs";
 import { rtkHistory } from "./rtk-history";
-// The page prices each profile's Skill listing from the installed plugins (an unbilled scan, never a claude run).
-// The Bash drill-in joins rtk's history.db by call id (read-only); a test passes its own join.
-// eligible: the tools each guard is wired to check ({hook name: [matchers]}, from the station scan); absent = no option-B rate.
-// repoRoot: the checkout whose hook-chain logs (its own and each worktree's) back the incident view; absent = only an override file is read.
 export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now?: number, { rtk, eligible, repoRoot }: { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null } = {}) =>
   readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain: readChainLogs(env, repoRoot ?? null) });
-// The one owner of tracker/forge; read here, never re-derived.
 // @ts-ignore plain ES module, no types
 import { projectModeTracker, projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 
@@ -26,7 +21,6 @@ const TAIL_BYTES = 64 * 1024;
 const MONITOR_TIMEOUT_MS = 2000;
 const WORKERS_TIMEOUT_MS = 5000;
 
-// The newest ledger row that carries bank numbers, read from the file's last 64 KiB.
 export function readBank(env: Env): Section {
   const file = env.CADENCE_USAGE_LEDGER || join(env.HOME || homedir(), ".himmel", "cadence-ledger.jsonl");
   let text: string;
@@ -34,11 +28,11 @@ export function readBank(env: Env): Section {
     const fd = openSync(file, "r");
     try {
       const size = fstatSync(fd).size, start = Math.max(0, size - TAIL_BYTES);
-      const from = Math.max(0, start - 1); // one byte early: tells a window that begins on a line start from one cut mid-row
+      const from = Math.max(0, start - 1);
       const buf = Buffer.alloc(size - from);
       readSync(fd, buf, 0, buf.length, from);
       text = buf.toString("utf8");
-      if (start > 0) text = text.slice(text.indexOf("\n") + 1); // drops the cut row, or just the byte before a whole one
+      if (start > 0) text = text.slice(text.indexOf("\n") + 1);
     } finally { closeSync(fd); }
   } catch { return { state: "absent", reason: "no bank-preflight ledger" }; }
   const lines = text.split("\n");
@@ -52,7 +46,6 @@ export function readBank(env: Env): Section {
   return { state: "absent", reason: "no bank-preflight ledger row with bank numbers" };
 }
 
-// The resolver's tracker and forge for the checkout at cwd; its refusal (code 2) is an error section.
 export function readMode(cwd: string, env: Env): Section {
   const o = { cwd, env };
   try {
@@ -62,14 +55,13 @@ export function readMode(cwd: string, env: Env): Section {
   }
 }
 
-// workers.sh in its own process group, so a hung child cannot hold the response past the budget.
 export function readLegs(script: string, env: Env, timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
   return new Promise((resolve) => {
     let out = "", done = false;
     const child = spawn("bash", [script], { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
     const finish = (s: Section) => { if (!done) { done = true; clearTimeout(timer); resolve(s); } };
     const timer = setTimeout(() => {
-      try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ }
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { }
       finish({ state: "error", reason: "workers view timed out" });
     }, timeoutMs);
     child.stdout.on("data", (d) => { out += d; });
@@ -91,7 +83,7 @@ const refused = (e: unknown) => { const c = (e as { code?: string })?.code; retu
 
 async function probe(url: string): Promise<{ res?: Response; section?: Section }> {
   try {
-    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(MONITOR_TIMEOUT_MS) }); // a redirect could leave loopback
+    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(MONITOR_TIMEOUT_MS) });
     if (!res.ok) return { section: { state: "error", reason: `HTTP ${res.status}` } };
     return { res };
   } catch (e) {
@@ -99,7 +91,6 @@ async function probe(url: string): Promise<{ res?: Response; section?: Section }
   }
 }
 
-// Prometheus firing alerts and the flow exporter, both loopback-only and both optional.
 export async function readMonitoring(env: Env): Promise<Section> {
   const base = env.HIMMEL_PROMETHEUS_URL || "http://127.0.0.1:9090";
   const port = env.HIMMEL_FLOW_EXPORTER_PORT || "9877";

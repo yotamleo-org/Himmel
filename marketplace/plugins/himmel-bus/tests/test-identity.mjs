@@ -17,7 +17,6 @@ async function fixture(t) {
   return { root, state };
 }
 
-// A fake /proc: procs = [{ pid, ppid, comm, start }]. claude is the exe basename.
 async function fakeProc(t, procs) {
   const proc = await mkdtemp(join(tmpdir(), 'bus-proc-'));
   t.after(() => rm(proc, { recursive: true, force: true }));
@@ -31,7 +30,6 @@ async function fakeProc(t, procs) {
 }
 const P = (pid, ppid, comm, start) => ({ pid, ppid, comm, start });
 
-// claude(console) -> bash -> konsole -> claude(worker) -> server
 const chain = [P(1, 0, 'init', 1), P(100, 1, 'claude', 1000), P(101, 100, 'bash', 1001), P(102, 101, 'konsole', 1002),
   P(200, 102, 'claude', 2000), P(300, 200, 'node', 3000)];
 
@@ -260,7 +258,6 @@ test('adopt refuses a console that does not succeed the old one', async t => {
   assert.equal((await identity.loadPeers(root)).worker.console, 'con');
 });
 
-// con -> mid -> new: a worker that missed the mid succession catches up in one adopt.
 async function chained(t, root) {
   const all = await fakeProc(t, [...chain, P(150, 1, 'claude', 1500), P(160, 1, 'claude', 1600)]);
   await bound(root, all);
@@ -301,8 +298,6 @@ test('adopt refuses a chain whose intermediate console is still live, relay or n
   assert.equal((await identity.loadPeers(root)).worker.console, 'con');
 });
 
-// A console stamps its successor at handover (`bus succeed`), so a
-// hop passes on the stamp, live or not, with no per-worker relay record.
 async function allLive(t, root) {
   await chained(t, root);
   const all = await fakeProc(t, [P(1, 0, 'init', 1), P(150, 1, 'claude', 1500), P(160, 1, 'claude', 1600)]);
@@ -418,15 +413,12 @@ test('CLI: register, bind, status, peers, rebind against real processes', async 
   t.after(() => second.kill());
   assert.equal(run('rebind', 'worker', String(second.pid)).status, 0);
   assert.equal(run('status', 'worker').stdout.trim(), 'live');
-  // the CLI process itself has no bound claude ancestor
   const peers = run('peers');
   assert.notEqual(peers.status, 0);
   assert.match(peers.stderr, /identity unbound/);
   assert.equal((await stat(join(state, 'himmel/bus/peers/worker.json'))).mode & 0o777, 0o600);
 });
 
-// The old role name became `worker`. Old stored records must keep reading while
-// the legacy-names switch is on, and be refused when it is off.
 async function withSwitch(value, body) {
   const prior = process.env.HIMMEL_LEGACY_NAMES;
   if (value === undefined) delete process.env.HIMMEL_LEGACY_NAMES; else process.env.HIMMEL_LEGACY_NAMES = value;
@@ -544,10 +536,6 @@ test('M2: CLI accepts --role leg under the switch and refuses it with the switch
   assert.equal(run('0', 'register', 'w3', '--role', 'worker', '--chief', 'con').status, 0);
 });
 
-// The chief half of the rename, reader stage: `chief` / `--chief` are accepted and
-// canonical, a stored `console` reads as `chief`, and writers still STORE `console`
-// so a reader that predates `chief` keeps every record. `--console` reads as an alias
-// of `--chief` while the legacy-names switch is on.
 async function cliState(t) {
   const state = await mkdtemp(join(tmpdir(), 'bus-cli-'));
   t.after(() => rm(state, { recursive: true, force: true }));
@@ -595,7 +583,6 @@ test('M3: a stored role console record reads back as chief, switch on or off', a
 });
 
 test('M3: a reader that predates the chief role still reads every record this code writes', async t => {
-  // The role check of the reader before this change: console, no chief.
   const OLD_ROLES = ['worker', 'console', 'judge', 'consult'];
   const oldReader = text => { const role = JSON.parse(text).role; if (!OLD_ROLES.includes(role)) throw new Error(`invalid role: ${role}`); return role; };
   const { root } = await fixture(t);

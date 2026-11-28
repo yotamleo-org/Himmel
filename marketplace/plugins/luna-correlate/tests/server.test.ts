@@ -33,7 +33,6 @@ test("seriesLoadLogic loads a named series with a count", async () => {
 });
 
 test("correlateLogic joins a loaded series against the cached factor", async () => {
-  // Seed the cache first (factor on 2026-05-01).
   await factorsCacheLogic({
     factor: "kp",
     fetchImpl: (async () => new Response(GFZ_ROW + "\n")) as unknown as typeof fetch,
@@ -47,12 +46,12 @@ test("correlateLogic joins a loaded series against the cached factor", async () 
 test("factorsCacheLogic routes a location factor to the region-grid fetcher", async () => {
   const r = await factorsCacheLogic({
     factor: "pressure",
-    region: "48,11,52,13", // covers the location-sample.csv coords
+    region: "48,11,52,13",
     dateRange: { start: "2024-06-14", end: "2024-06-15" },
     fetchImpl: archiveFetch,
   });
   expect(r.factor).toBe("pressure");
-  expect(r.cells).toBe(5 * 3); // lat 48..52, lon 11..13 inclusive
+  expect(r.cells).toBe(5 * 3);
 });
 
 test("factorsCacheLogic requires a dateRange for location factors", async () => {
@@ -70,7 +69,7 @@ test("correlateLogic joins a series against a location factor via the proximity 
   });
   expect(sig.factor).toBe("barometric pressure (daily min, hPa)");
   expect(sig.series).toBe("location-series-fixture");
-  expect(sig.n).toBe(2); // both operator location-days resolved to a cached cell value
+  expect(sig.n).toBe(2);
 });
 
 test("correlateLogic on a location factor applies the day lag", async () => {
@@ -78,8 +77,6 @@ test("correlateLogic on a location factor applies the day lag", async () => {
     factor: "pressure", region: "48,11,52,13",
     dateRange: { start: "2024-06-14", end: "2024-06-15" }, fetchImpl: archiveFetch,
   });
-  // lag 1: factor day d joins series day d+1. Factor has 06-14 + 06-15; only
-  // 06-14 -> series 06-15 lands (06-15 -> 06-16 is absent), so n=1.
   const sig = await correlateLogic({
     series: "location-series-fixture", factor: "pressure", lag: 1,
     dir: FIXTURES, location: join(FIXTURES, "location-sample.csv"),
@@ -95,12 +92,12 @@ test("correlateLogic fails loud when no location-day joins to a cached cell-date
   });
   await expect(correlateLogic({
     series: "location-series-fixture", factor: "pressure",
-    dir: FIXTURES, location: join(FIXTURES, "location-nomatch.csv"), // 2024-07 dates
+    dir: FIXTURES, location: join(FIXTURES, "location-nomatch.csv"),
   })).rejects.toThrow(/none of 2 location-days joined/);
 });
 
 test("loadFactorCache rejects a malformed cache file", async () => {
-  await Bun.write(factorCachePath("aq"), JSON.stringify({ factor: "aq" })); // no cells/metric
+  await Bun.write(factorCachePath("aq"), JSON.stringify({ factor: "aq" }));
   await expect(loadFactorCache("aq")).rejects.toThrow(/malformed/);
 });
 

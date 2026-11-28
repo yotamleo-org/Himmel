@@ -45,7 +45,6 @@ test("running: one group per live console, siblings by state rank then recency; 
   expect(s.running[0].rows.map((r) => r.name)).toEqual([
     "running-new", "running-old", "cloud-HIMMEL-4", "waiting", "idle-new", "idle-old", "blocked", "cloud-HIMMEL-1", "cloud-HIMMEL-3",
   ]);
-  // The operator's own interactive session is not an orphan: it sits in the last group.
   expect(s.running[1].rows.map((r) => r.name)).toEqual(["scratch-session"]);
 });
 
@@ -152,12 +151,9 @@ test("a worker whose recorded chief wrapped sits under the live successor, never
   expect(s.running.map((g) => [g.console?.name ?? null, g.rows.map((r) => r.name)])).toEqual([[KB, ["N4102"]]]);
   expect(s.orphans).toEqual([]);
   expect(orphanReason(inherited[2], inherited)).toBeNull();
-  // a worker whose chief wrapped with no successor is still an orphan
   const alone = [inherited[0], inherited[2]];
   expect(fleetSections(alone).orphans.map((o) => o.row.name)).toEqual(["N4102"]);
-  // scoping to the live chief keeps the inherited worker
   expect(fleetSections(inherited, KB).running[0].rows.map((r) => r.name)).toEqual(["N4102"]);
-  // a chief with two wrapped successors is handed on through whichever one leads to a live chief
   const K1 = "k1-chief", K2 = "k2-chief", K3 = "k3-chief";
   const forked: any[] = [
     row(KA, "console", KA, { state: "wrapped", live: false, lock: "released" }),
@@ -176,14 +172,12 @@ test("a cadence session is a Cadences row with its id, never in Other sessions",
   expect(s.running.flatMap((g) => g.rows).map((r) => r.name)).not.toContain("luna-fb");
   expect(s.running[1].rows.map((r) => r.name)).toEqual(["scratch-session"]);
   expect(fleetSections(rows).cadences).toEqual([]);
-  // a cadence launched from a live chief is still shown once, in Cadences, not also under that chief
   const KB = "HIMMEL-nextleg-2026-10-30KB-roadmap-chief";
   const underChief: any[] = [row(KB, "console", KB, { state: "running", ...at(9) }), row("qmd-cadence", "interactive", KB, { cadence: "qmd", state: "running", ...at(6) })];
   const u = fleetSections(underChief);
   expect(u.cadences.map((r) => r.name)).toEqual(["qmd-cadence"]);
   expect(u.running.flatMap((g) => g.rows)).toEqual([]);
   expect(u.counts.live).toBe(2);
-  // the navigation rail agrees: a cadence is not listed under its chief either
   expect(consoleGroups(underChief)[0].rows).toEqual([]);
 });
 
@@ -253,7 +247,6 @@ test("a filter chip's badge counts exactly what that filter shows: idle chiefs a
   expect(filterCount(rows, { lanes: [], states: ["orphaned"], text: "" }, [{ pid: 7, owner: "orphan", ageMin: 45 }])).toBe(2);
 });
 
-// 4 finished cloud sessions and none running — the cloud chip read 4 while the Running list was empty.
 test("a lane chip counts the live sessions it shows, never the finished ones folded under Finished", () => {
   const done = [BT, BS].flatMap((c) => [1, 2].map((i) => row(`cloud-${c}-${i}`, "cloud", c, cloud("done", { state: "idle" }))));
   const only = [row(BT, "console", BT, { state: "wrapped", live: false, lock: "released" }), row(BS, "console", BS, { state: "wrapped", live: false, lock: "released" }), ...done];
@@ -261,7 +254,6 @@ test("a lane chip counts the live sessions it shows, never the finished ones fol
   const s = fleetSections(only, null, f);
   expect(s.running.flatMap((g) => g.rows)).toHaveLength(0);
   expect(filterCount(only, f)).toBe(0);
-  // with one cloud session still working under a live chief, the chip equals the Running rows
   const live = [...only, row(BU, "console", BU, { state: "running" }), row("cloud-live", "cloud", BU, cloud("working", { state: "running" }))];
   expect(filterCount(live, f)).toBe(fleetSections(live, null, f).running.flatMap((g) => g.rows).length);
   expect(filterCount(live, f)).toBe(1);
@@ -310,7 +302,6 @@ test("the Running heading count is the number of running session rows, the same 
   const C = "HIMMEL-nextleg-2026-11-06TA-roadmap-chief";
   const mine = [row(C, "console", C, { state: "idle" }), row("run-a", "worker", C, { state: "running" }), row("run-b", "worker", C, { state: "running" })];
   const s = fleetSections(mine, null, NO_FILTERS, []);
-  // evaluate the heading expression Fleet.tsx really passes to the Running section (the page cannot be imported without react)
   const src = readFileSync(join(import.meta.dir, "../agui-web/src/Fleet.tsx"), "utf8");
   const expr = src.match(/<Section id="running" title="Running" count=\{(.*?)\} initial/)![1];
   const heading = new Function("s", `return ${expr};`)(s);

@@ -20,7 +20,6 @@ set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-# Plugin path: marketplace/plugins/obsidian-triage/ -> repo root is ../../..
 REPO_DIR="$(cd "$PLUGIN_DIR/../../.." && pwd)"
 
 SKILL="$PLUGIN_DIR/skills/luna-upgrade/SKILL.md"
@@ -85,7 +84,6 @@ for marker in "upgrade.sh" "--dry-run" "--vault-dir" "--yes" "--check"; do
     if grep -qF -e "$marker" "$SKILL"; then present=yes; else present=no; fi
     assert "skill body references: $marker" "yes" "$present"
 done
-# The confirm step is the load-bearing UX invariant — assert it's documented.
 if grep -qiE "confirm" "$SKILL"; then confirm_ok=yes; else confirm_ok=no; fi
 assert "skill body documents a confirm step" "yes" "$confirm_ok"
 

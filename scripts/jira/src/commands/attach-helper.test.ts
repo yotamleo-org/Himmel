@@ -61,7 +61,6 @@ describe('uploadAll', () => {
     expect(joined).toMatch(/✓ a\.png/);
     expect(joined).toMatch(/✗ b\.png/);
     expect(joined).toMatch(/HTTP 413/);
-    // c.png never attempted
     expect(joined).not.toMatch(/c\.png/);
   });
 

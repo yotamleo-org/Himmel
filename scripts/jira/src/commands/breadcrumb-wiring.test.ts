@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Command } from 'commander';
 
-// Mock the network layer so the verb actions resolve without a real Jira.
 vi.mock('../client.js', () => ({
   request: vi.fn(),
   agileRequest: vi.fn(),
@@ -9,7 +8,6 @@ vi.mock('../client.js', () => ({
   severityField: () => undefined,
   resolveAccountId: vi.fn(async (x: string) => x),
 }));
-// Mock the breadcrumb writer so we can assert which verbs call it.
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { request } from '../client.js';
@@ -25,7 +23,7 @@ const mockBreadcrumb = writeJiraBreadcrumb as unknown as ReturnType<typeof vi.fn
 
 function freshProgram(register: (p: Command) => void): Command {
   const p = new Command();
-  p.exitOverride(); // throw instead of process.exit on parse errors
+  p.exitOverride();
   register(p);
   return p;
 }

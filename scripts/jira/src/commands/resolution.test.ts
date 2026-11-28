@@ -6,8 +6,6 @@ interface Transition { id: string; name: string; to: { id: string } }
 
 const CLOSED = { id: '6', name: 'Closed' };
 
-// Resolution is not on the edit screen, so the only write path is the
-// workflow: a self-transition re-runs the target status's post-function.
 function stub(before: string | null, after: string | null, transitions: Transition[] = [{ id: '5', name: 'Closed', to: { id: '6' } }]) {
   const calls: Call[] = [];
   let reads = 0;
@@ -36,7 +34,7 @@ describe('syncResolution', () => {
 
   it('picks the transition by destination status, not by name', async () => {
     const { req, calls } = stub(null, 'Done', [
-      { id: '4', name: 'Closed', to: { id: '9' } }, // named like the status, goes elsewhere
+      { id: '4', name: 'Closed', to: { id: '9' } },
       { id: '5', name: 'Re-close', to: { id: '6' } },
     ]);
     await syncResolution('HIMMEL-1', req);

@@ -28,8 +28,6 @@ export function collectBlocksRows(issues) {
     for (const link of issue.fields?.issuelinks ?? []) {
       if (link.type?.name !== 'Blocks' || seen.has(link.id)) continue;
       seen.add(link.id);
-      // Jira: an outwardIssue entry means this issue "blocks" that one; an
-      // inwardIssue entry means this issue "is blocked by" that one.
       const blocker = link.outwardIssue ? issue.key : link.inwardIssue?.key;
       const blocked = link.outwardIssue ? link.outwardIssue.key : issue.key;
       if (!blocked || !blocker) continue;

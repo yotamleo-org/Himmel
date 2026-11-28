@@ -14,9 +14,6 @@ async function info(path) {
   try { return await lstat(path); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
-// kind 'private': himmel/bus and below, own uid and exactly 0700. kind
-// 'shared': the XDG state home and himmel/, which other tools use too; owned by
-// this uid or root and not group- or other-writable.
 async function directory(path, kind = 'private') {
   const stat = await info(path);
   if (!stat?.isDirectory() || stat.isSymbolicLink()) throw new Error(`symlink or non-directory: ${path}`);
@@ -34,9 +31,6 @@ export async function busRoot({ stateHome = process.env.XDG_STATE_HOME || join(h
     const stat = await info(path);
     if (stat?.isSymbolicLink()) throw new Error(`symlink: ${path}`);
     if (!stat) await mkdir(path, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
-    // Ancestors above the XDG state home (e.g. /tmp, /home) are not checked.
-    // The state home and himmel/ are shared with other tools: owned and not
-    // group/other-writable. Only himmel/bus and below must be private.
     const inside = path === home || path.startsWith(home + '/');
     await directory(path, path === root ? 'private' : inside ? 'shared' : 'none');
     if (await info(join(path, '.git'))) throw new Error(`bus root inside a git work tree: ${path}`);
@@ -50,7 +44,6 @@ export async function busRoot({ stateHome = process.env.XDG_STATE_HOME || join(h
 
 async function paths(root, name) {
   if (!SESSION_NAME.test(name)) throw new Error('invalid session name');
-  // Re-check on every operation, not just startup; a replaced root must fail.
   let path = resolve(root);
   while (true) {
     const stat = await info(path);
@@ -147,8 +140,6 @@ export async function append(root, name, record) {
     if (live.length >= ROTATE_BYTES) {
       const plain = join(root, 'log', `${name}.${k}.jsonl`);
       if (await info(plain)) throw new Error('segment already exists');
-      // The plain segment is recoverable if compression or a crash interrupts
-      // rotation. Publish compressed bytes before removing that plain segment.
       await rename(p.file, plain);
       await create(p.file);
       const codec = zlib.zstdCompressSync ? 'zst' : 'gz';
@@ -189,7 +180,6 @@ export async function read(root, name) {
         catch (error) { if (error.code !== 'ENOENT') throw error; return [undefined, Buffer.alloc(0)]; }
       };
       let [selected, buf] = await load(cur.k);
-      // One segment per batch bounds decompression independently of backlog.
       if (cur.off > buf.length) throw new Error('cursor beyond EOF');
       if (cur.off > 0 && buf[cur.off - 1] !== 10) throw new Error('cursor not on record boundary');
       if (selected && cur.off === buf.length) {
@@ -197,8 +187,6 @@ export async function read(root, name) {
         [selected, buf] = await load(next.k);
       }
       while (next.off < buf.length) {
-        // Verify each parsed record before reading the next: a malformed
-        // later line must not hide an earlier break or its actual sequence.
         const batch = await readPast(buf, next, 1);
         if (!batch.records.length) throw new Error('incomplete log tail');
         const record = batch.records[0];
@@ -209,20 +197,15 @@ export async function read(root, name) {
       if (selected) next = { ...next, k: next.k + 1, off: 0 };
       return { records, next, cursors };
     } catch (error) {
-      // Filesystem failures are retryable errors, not evidence of tampering.
       if (filesystemError(error)) throw error;
       const halted = next.n + 1;
       next = { ...cur, halted };
       await commitCursor(p.cursor, next);
-      // Fail closed for this entire batch: nothing was emitted or delivered.
-      // The delivery hook owns notifying the console, not this store primitive.
       return { records: [], next, cursors: [], notice: `bus: log ${name} chain broken at #${halted}` };
     }
   });
 }
 
-// Every record of a log from the start, chain-verified, independent of the
-// delivery cursor and with no writes. A broken or unreadable log yields [].
 export async function scan(root, name) {
   const p = await paths(root, name);
   return withChainLock(p.lock, async () => {
@@ -260,7 +243,6 @@ export async function commit(root, name, next) {
   });
 }
 
-// Explicit retry after repair; read still verifies the chain before delivery.
 export async function unhalt(root, name) {
   const p = await paths(root, name);
   return withChainLock(p.lock, async () => {
@@ -271,7 +253,6 @@ export async function unhalt(root, name) {
   });
 }
 
-// Shared predicate for the wait CLI: a halted log never creates a hot loop.
 export async function pending(root, name) {
   const p = await paths(root, name);
   return withChainLock(p.lock, async () => {
@@ -283,7 +264,6 @@ export async function pending(root, name) {
     try { closed = await segments(root, name); }
     catch (error) {
       if (filesystemError(error)) throw error;
-      // Invalid archive metadata wakes read() to persist the halt and notice.
       return true;
     }
     const selected = closed.find(([k]) => k === cur.k);
@@ -300,7 +280,6 @@ export async function pending(root, name) {
       const handle = await openChainFile(p.file, constants.O_RDONLY);
       try { size = (await handle.stat()).size; } finally { await handle.close(); }
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    // Shrinkage/missing bytes wake the reader too, so it can persist a halt.
     return liveK !== cur.k || size !== cur.off;
   });
 }

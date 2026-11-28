@@ -14,31 +14,11 @@ export const TOOL_EVIDENCE_MARKER = 'Auto-reconciled by scripts/jira/reconcile-b
 
 const NEVER_TOUCH_TYPES = new Set(['Epic', 'Story']);
 
-// A partial-delivery signal in a commit subject/PR title: "PR 1 of 2",
-// "[5/8]", "phase 1", "stage-1"/"stage 1", "manifest half", or a trailing
-// "... core)" qualifier. Any of these means the matched commit is ONE SLICE
-// of the ticket's full scope, not the whole thing. RESCOPE, never CLOSE.
 const PARTIAL_DELIVERY_RE =
   /\bPR\s+\d+\s+of\s+\d+\b|\[\d+\/\d+\]|\bphase\s+\d+\b|\bstage[- ]?1\b|\bmanifest half\b|\bcore\)/i;
 
 const REVERT_RE = /^revert(:|\b|\s*")/i;
 
-// A merged commit proves the WORKER's slice of work landed. It does not prove
-// the TICKET is done when the ticket's own acceptance criterion is an
-// outcome outside the repository: a flipped repo setting, a served URL,
-// a published package/release, a DNS/dashboard change, an enabled
-// third-party integration. The reopened Pages ticket is the known-positive case: the
-// merged commit delivered a content audit + Pages config prep, but the
-// ticket's acceptance was the live URL (`curl -sI ... -> 200`), and
-// enabling Pages is an operator-only repo setting the description reserves
-// explicitly ("the worker prepares and verifies, the operator flips it"). It
-// was closed, then reopened when the URL 404'd. This check runs against the
-// ticket's own DESCRIPTION text (never the commit) and can only ever
-// downgrade a would-be CLOSE to RESCOPE, never used to justify closing.
-// Deliberately excludes a bare `github.io` (or any URL) mention: a ticket
-// that just links to something in passing must still be CLOSE-eligible.
-// Every alternative here names a verification/operator-gating ACTION, not
-// merely a URL.
 const OUTCOME_ACCEPTANCE_RE =
   /curl\s+-\w*[iI]\b|gh api repos\/\S+\/pages|Settings\s*(?:→|->)\s*Pages|operator (?:flips|enables)|\brepo setting\b|publish the release/i;
 const WORKER_SESSION_OPERATOR_SPLIT_RE = /\bthe (?:leg|worker) (?:prepares|scopes|verifies)\b[^.]*\bthe operator\b|\boperator-only\b/i;
@@ -48,9 +28,6 @@ export function hasOutcomeAcceptance(descriptionText) {
   return OUTCOME_ACCEPTANCE_RE.test(text) || WORKER_SESSION_OPERATOR_SPLIT_RE.test(text);
 }
 
-// The matched snippet (trimmed to one line of context), for naming the
-// specific unverified external outcome in the evidence comment rather than
-// just citing the rule's name.
 export function describeOutcome(descriptionText) {
   const text = descriptionText ?? '';
   const m = OUTCOME_ACCEPTANCE_RE.exec(text) ?? WORKER_SESSION_OPERATOR_SPLIT_RE.exec(text);
@@ -60,23 +37,9 @@ export function describeOutcome(descriptionText) {
   return text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd).trim();
 }
 
-// A bare `[KEY]` on a commit subject only proves ONE commit
-// landed for this ticket, not that the ticket's own scope is finished, and
-// himmel's commit convention puts the ticket key in every commit subject, so
-// subject-match alone has near-zero evidential value for a ticket that ships
-// across several PRs (a "1. Relay / 2. Judge" Proposal section, or a
-// "Scope ... 1. Baseline / 2. minerva grill / 3. Quality scorecard /
-// 4. Deliverables" list). A description declaring ≥2 numbered items,
-// or ≥2 distinct task-id markers (`T25`, `Task 9`), is multi-task by
-// construction; a SINGLE numbered item (most descriptions have one somewhere)
-// is not a decomposition and must not trigger this, or nearly every CLOSE
-// candidate downgrades and the rule becomes vacuous.
 const NUMBERED_LIST_ITEM_RE = /^\s*\d+[.)]\s+\S/gm;
 const TASK_ID_MARKER_RE = /\bT\d{1,3}\b|\bTask\s+\d+\b/gi;
 
-// `T1` and `Task 1` name the same task under two spellings. Normalize to
-// the numeric id so they count as one marker, not two, or a ticket that
-// mentions one task both ways falsely looks like it declares two.
 function taskMarkerIds(text) {
   return new Set((text.match(TASK_ID_MARKER_RE) ?? []).map((s) => s.match(/\d+/)[0]));
 }
@@ -88,8 +51,6 @@ export function hasNumberedTaskList(descriptionText) {
   return taskMarkerIds(text).size >= 2;
 }
 
-// The specifics for the evidence comment: how many numbered items, or which
-// task-id markers, decided it, so a wrong disposition is auditable.
 export function describeNumberedTaskList(descriptionText) {
   const text = descriptionText ?? '';
   const listItems = text.match(NUMBERED_LIST_ITEM_RE) ?? [];
@@ -103,12 +64,6 @@ export function ticketKeyPattern(key) {
   return new RegExp(`(^|[^0-9A-Za-z-])${escaped}([^0-9A-Za-z]|$)`);
 }
 
-// The bracketed-tag form `[KEY]` is the strong signal: a commit deliberately
-// filed under that ticket. A bare word-boundary mention (no brackets) is
-// weaker, often a cross-reference to related work filed under a DIFFERENT
-// ticket's brackets (e.g. one key mentioned inside a commit tagged
-// with another). Callers use this to avoid promoting a cross-reference to
-// a full subject match.
 export function hasBracketedTag(subject, key) {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`\\[${escaped}\\]`).test(subject);
@@ -270,7 +225,6 @@ export async function applyDisposition({ key, disposition, targetStatus, comment
     await jiraClient.transition(key, targetStatus);
     return { action: 'commented+transitioned' };
   }
-  // RESCOPE / STALE-PREMISE: comment only, never transition.
   return { action: 'commented' };
 }
 

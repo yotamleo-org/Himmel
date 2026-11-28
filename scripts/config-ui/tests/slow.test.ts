@@ -14,10 +14,7 @@ const dirs: string[] = [];
 const stops: (() => void)[] = [];
 afterEach(() => { while (restores.length) restores.pop()!(); while (stops.length) stops.pop()!(); while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
 
-// The page rows below run app.js against global stubs. Bun abandons a timed-out test body, so a finally block in it never
-// runs and the stubs would stay set for every later row and file in the process: stubGlobals records what it replaced, and
-// afterEach (which does run after a timeout) puts it back.
-const touched = new Map<string, { had: boolean; value: unknown }>(); // every name a row stubbed, as it was before the first stub
+const touched = new Map<string, { had: boolean; value: unknown }>();
 const restores: (() => void)[] = [];
 function stubGlobals(stubs: Record<string, unknown>, alsoSet: string[] = []) {
   const g = globalThis as Record<string, unknown>;
@@ -27,11 +24,8 @@ function stubGlobals(stubs: Record<string, unknown>, alsoSet: string[] = []) {
   restores.push(() => { for (const [n, had, value] of before) { if (had) g[n] = value; else delete g[n]; } });
   Object.assign(g, stubs);
 }
-const FORCE_TIMEOUT = process.env.SLOW_FORCE_TIMEOUT === "1"; // set by the child run below, never by hand
+const FORCE_TIMEOUT = process.env.SLOW_FORCE_TIMEOUT === "1";
 
-// One no-op for every name app.js imports (its local binding: `renderConfigure as render` is `render`). The import lines are
-// stripped before app.js runs, so a name missing here is a free global, and the first route that calls it throws or hangs
-// the row. app-import-stubs.test.ts reads this block and fails, naming the import, when one is missing.
 const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderInventory: () => "", renderTriage: () => "", renderHeader: () => "", renderProbe: () => "", reviewGateDraft: () => [],
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
@@ -55,7 +49,6 @@ function boot(env: Record<string, string>, x: Record<string, unknown> = {}) {
 const feed = (port: number) => fetch(`http://127.0.0.1:${port}/api/feed`, { headers: H });
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 
-// Poll like the page does: 202 means "still probing", keep asking.
 async function untilFeed(port: number) {
   const seen: number[] = [];
   for (;;) {
@@ -79,7 +72,7 @@ test("concurrent feed requests share one report run, and the result is cached", 
   const { port } = boot({ CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_SLEEP: "600", STUB_FEED_COUNT: count });
   const rs = await Promise.all([feed(port), feed(port), feed(port)]);
   expect(rs.map((r) => r.status)).toEqual([200, 200, 200]);
-  expect((await feed(port)).status).toBe(200); // cached
+  expect((await feed(port)).status).toBe(200);
   expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
@@ -91,7 +84,7 @@ test("a failed report is a terminal error, is not cached, and the next request r
   expect(r.status).toBe(502);
   expect((await r.json()).state).toBe("error");
   expect((await feed(port)).status).toBe(502);
-  expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(2); // a fresh run each time, no cached failure
+  expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(2);
 });
 
 test("a slow /api/run (over 10 s) still returns its result to the client", async () => {
@@ -116,7 +109,6 @@ test("a slow /api/run (over 10 s) still returns its result to the client", async
   const r = await post("/api/run", { previewId: pv.previewId, ...ARM, consent: "graphmap" });
   expect(r.status).toBe(200);
   expect((await r.json()).rc).toBe(0);
-  // The action changed the station: the next feed re-probes instead of serving the 30 s cache.
   expect((await feed(s.port)).status).toBe(200);
   const feedRuns = readFileSync(argv, "utf8").split("\n").filter((l) => /^himmelctl report\b/.test(l) && !l.includes("--items"));
   expect(feedRuns.length).toBe(2);
@@ -130,11 +122,10 @@ test("a /api/run rejected before it starts leaves the shared feed run alone", as
   const r = await fetch(`http://127.0.0.1:${port}/api/run`, { method: "POST", body: JSON.stringify({ previewId: "nope", action: "cadence.arm", target: "graphmap" }),
     headers: { ...H, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json" } });
   expect(r.status).toBe(409);
-  expect((await feed(port)).status).toBe(200); // still the cached run
+  expect((await feed(port)).status).toBe(200);
   expect(readFileSync(count, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-// app.js is a browser module; run it against stubs and drive loadFeed directly.
 test("page: a slower, older feed load never repaints over a newer one", async () => {
   const src = readFileSync(join(import.meta.dir, "../public/app.js"), "utf8")
     .replace(/^import .*$/gm, "").concat("\nglobalThis.__loadFeed = loadFeed;\n");
@@ -147,7 +138,6 @@ test("page: a slower, older feed load never repaints over a newer one", async ()
     render: (f: { id?: string } | null) => { if (f) painted.push(f.id ?? "?"); return ""; }, renderNav: () => "",
     document: { querySelector: el, querySelectorAll: () => [], getElementById: el, activeElement: null, addEventListener() {} },
     location: { hash: "", pathname: "/", search: "" }, history: { replaceState() {} },
-    // the rail (nav.js) and its fleet read are not under test here, nor is the read-only mode probe or the vm form's or the report settings' or the review gate's or the fleet cap's or the setup read (Configure's onVisit) or the tracker sources' read: none may take the feed's fetch slot.
     fetch: (url: string) => url === "/api/agui/fleet" || url === "/api/fleet-token" || url === "/api/mode" || url === "/api/vm" || url === "/api/review-gate" || url === "/api/fleet-cap" || url === "/api/report-settings" || url === "/api/setup" || url === "/api/sources" || url === "/api/api-roles" || url === "/api/graph-choices" ? Promise.resolve({ status: 401, ok: false, json: async () => ({ error: "stub" }) }) : new Promise((res) => {
       const ok = (b: string) => res({ status: 200, ok: true, json: async () => ({ id: b }) });
       if (first) { first = false; ok("initial"); } else waiting.push(ok);
@@ -156,10 +146,10 @@ test("page: a slower, older feed load never repaints over a newer one", async ()
   new Function("setInterval", src)(() => 0);
   await sleep(20);
   const load = (globalThis as Record<string, unknown>).__loadFeed as () => Promise<void>;
-  const a = load(), b = load(); // two actions each start a re-probe
+  const a = load(), b = load();
   await sleep(20);
   waiting[1]("newer"); await b;
-  waiting[0]("older"); await a; // the older report lands last
+  waiting[0]("older"); await a;
   expect(painted).toEqual(["initial", "newer"]);
 });
 
@@ -201,7 +191,6 @@ test("page: a repaint after a Cost read puts the focus back on the phase row the
   expect(focused).toEqual(["build"]);
 });
 
-// before: the path field as the page holds it; after: the same field as the repaint renders it from the fresh read
 for (const [name, before, after, want] of [
   ["a path field the operator emptied stays empty through a repaint", { value: "", defaultValue: "/saved/path" }, "/saved/path", ""],
   ["a path field the operator left untouched takes the path a fresh read brings", { value: "", defaultValue: "" }, "/set/elsewhere", "/set/elsewhere"],
@@ -262,7 +251,6 @@ test("a server idle after a feed still exits on time (an in-flight report does n
   expect(idled).toBe(true);
 });
 
-// the Health picker lives in the page bar (the top of #main) only on the Health page, and a refreshed feed re-reads it (no route change).
 type PickerHarness = { main: () => string; refresh: () => Promise<void>; seed: (f: object) => void; go: (hash: string) => void; setFail: (n: number) => void };
 async function pickerHarness(hash: string, run: (h: PickerHarness) => Promise<void>) {
   const { parseView, projectVerdict, chiefLiveFor } = await import("../public/health.js");
@@ -307,8 +295,6 @@ test("page: the picker is gone from the rail once the reader leaves Health", asy
   });
 });
 
-// A row that times out must leave no global stub behind. The forced row exists only in the child run below; the guard
-// after it fails when the timed-out row's stubs are still set (every ordinary run holds the guard to the rows above too).
 if (FORCE_TIMEOUT) test("FORCED-TIMEOUT page row stubs globals, then never resolves", async () => {
   stubGlobals({ fetch: () => new Promise(() => {}), render: () => "", document: { querySelector: () => null } });
   await new Promise(() => {});
@@ -325,7 +311,7 @@ test.skipIf(FORCE_TIMEOUT)("a row that times out leaves no harness stub set (chi
     env: { ...process.env, SLOW_FORCE_TIMEOUT: "1" }, encoding: "utf8", timeout: 60_000,
   });
   const out = String(r.stdout) + String(r.stderr);
-  expect(out).toMatch(/\(fail\) FORCED-TIMEOUT/); // the row did time out
-  expect(out).not.toMatch(/\(fail\) STUB-LEAK-GUARD/); // and left nothing behind
-  expect(out).toMatch(/\b1 pass\b/); // the guard ran (bun prints no line for a passing row)
+  expect(out).toMatch(/\(fail\) FORCED-TIMEOUT/);
+  expect(out).not.toMatch(/\(fail\) STUB-LEAK-GUARD/);
+  expect(out).toMatch(/\b1 pass\b/);
 }, 70_000);

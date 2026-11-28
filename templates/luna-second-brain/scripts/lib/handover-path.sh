@@ -50,9 +50,6 @@ handover_root() {
     ( cd "$inline" && pwd )
 }
 
-# handover_root_ensure — like handover_root but creates the Mode A inline
-# dir if missing. Use during bootstrap (setup.sh) or before a guaranteed
-# write op. Side-effecting on purpose.
 handover_root_ensure() {
     if [ -z "${HANDOVER_DIR:-}" ]; then
         local repo_root

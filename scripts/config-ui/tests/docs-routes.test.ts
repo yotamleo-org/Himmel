@@ -4,12 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOCS_PATHS, DOCS_URL, docsHref } from "../public/nav.js";
 
-// The UI links into the docs site, never the reverse. Every docs path the UI links to must be a route of a
-// fresh site build (site/dist), so a link to a missing page fails here before it ships.
 const DIST = join(import.meta.dir, "../../../site/dist");
-const BASE = new URL(DOCS_URL).pathname; // "/Himmel/"
+const BASE = new URL(DOCS_URL).pathname;
 
-// The routes of a built site: dist/<route>/index.html and dist/<route>.html, as "/<route>" ("/" for the root).
 export function routesOf(dist: string): string[] {
   const out: string[] = [];
   for (const f of readdirSync(dist, { recursive: true }).map(String)) {
@@ -20,7 +17,6 @@ export function routesOf(dist: string): string[] {
   return out;
 }
 
-// the docs paths (relative to the site base) that are not in the route list.
 export function missingRoutes(paths: string[], routes: string[]): string[] {
   const have = new Set(routes.map((r) => (r.length > 1 ? r.replace(/\/$/, "") : r)));
   return paths.filter((p) => !have.has(p.length > 1 ? p.replace(/\/$/, "") : p));
@@ -49,7 +45,7 @@ test("a planted link to a missing page fails the cross-check; the real links do 
 });
 
 test("every docs path the UI links to exists in site/dist", () => {
-  if (!existsSync(DIST)) return; // dist is untracked: `cd site && npm ci && npm run build` makes it
+  if (!existsSync(DIST)) return;
   expect(missingRoutes(DOCS_PATHS, routesOf(DIST))).toEqual([]);
 });
 

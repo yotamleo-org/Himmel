@@ -24,7 +24,6 @@ const TYPES = {
   ],
 };
 
-// GET answers the type list and, for the post-POST read-back, the link just made.
 const jiraWith = (types: unknown, outward: string, type: string) => async (m: string, p: string) => {
   if (m !== 'GET') return {};
   return p.startsWith('/issue/')

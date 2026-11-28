@@ -30,11 +30,10 @@ function boot(readOnly: boolean) {
   stop = () => s.stop();
   return s.port;
 }
-// every file under the scratch dir with its content hash: a refused write leaves this identical
 function tree(d: string, out: Record<string, string> = {}): Record<string, string> {
   for (const n of readdirSync(d)) {
     const p = join(d, n);
-    if (/\/(\.bun|Library\/Caches|\.local\/state\/gh)$/.test(p)) continue; // bun's package cache and gh's device id, written by a child process a route starts; not config or state
+    if (/\/(\.bun|Library\/Caches|\.local\/state\/gh)$/.test(p)) continue;
     const st = statSync(p);
     if (st.isDirectory()) tree(p, out); else out[p] = `${createHash("sha256").update(readFileSync(p)).digest("hex")}:${st.mtimeMs}`;
   }
@@ -45,7 +44,6 @@ const post = (port: number, p: string, body: unknown = {}, method = "POST") => f
 });
 const get = (port: number, p: string, method = "GET") => fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { "X-Himmel-Token": TOKEN } });
 
-// every route the server accepts a POST on
 const WRITE_ROUTES: [string, unknown][] = [
   ["/api/login", { user: "u", password: "p" }],
   ["/api/logout", {}],
@@ -87,10 +85,9 @@ test("--read-only: GET and HEAD still work and GET /api/mode says readOnly", asy
   const port = boot(true);
   expect(await (await get(port, "/api/mode")).json()).toEqual({ readOnly: true });
   expect((await get(port, "/api/fleet-cap")).status).toBe(200);
-  expect((await get(port, "/api/fleet-cap", "HEAD")).status).not.toBe(403); // HEAD passes the gate (the routes themselves serve GET only)
+  expect((await get(port, "/api/fleet-cap", "HEAD")).status).not.toBe(403);
 });
 
-// every GET route that reads the config or the fleet; a poll that records state (the shift poll, the cached feed) is among them
 const GET_ROUTES = ["/api/feed", "/api/projects", "/api/bank", "/api/board", "/api/cost", "/api/fleet-cap", "/api/health", "/api/mode", "/api/phase-stats", "/api/report",
   "/api/reports", "/api/report-settings", "/api/reviewers", "/api/review-gate", "/api/roadmap", "/api/rollup", "/api/setup", "/api/shift", "/api/sources",
   "/api/tool-health", "/api/tool-inventory", "/api/vm"];
@@ -99,7 +96,7 @@ test("--read-only: a GET on every route writes nothing, file bytes and mtimes in
   const port = boot(true);
   const before = tree(dir);
   for (const r of GET_ROUTES) await get(port, r);
-  await new Promise((res) => setTimeout(res, 300)); // the feed saves after its run ends
+  await new Promise((res) => setTimeout(res, 300));
   expect(tree(dir)).toEqual(before);
 });
 
@@ -117,7 +114,6 @@ test("RED control, no flag: the same review-gate POST writes the overlay, and /a
   expect(existsSync(join(dir, "critics.local.json"))).toBe(true);
 });
 
-// no DOM harness here: the banner and the disabled controls are checked in a browser against a scratch server (the PR body says how)
 test("the page carries a hidden read-only banner that app.js shows from GET /api/mode, disables write controls and stops posting", () => {
   const pub = join(import.meta.dir, "../public");
   expect(readFileSync(join(pub, "index.html"), "utf8")).toMatch(/<div id="read-only-banner" role="status" hidden>/);
@@ -125,15 +121,12 @@ test("the page carries a hidden read-only banner that app.js shows from GET /api
   expect(app).toContain('fetch("/api/mode"');
   expect(app).toContain('$("#read-only-banner").hidden = false');
   expect(app).toMatch(/async function post\(path, body\) \{\n  if \(readOnly\) return \{ ok: false, status: 403/);
-  // every control that sends one of the page's writes is on the disabled list
   for (const sel of ['data-act="plan"', 'data-act="run"', 'data-act="vm-save"', 'data-act="reports-save"', 'data-act="review-gate-save"', 'data-act="setup-remove"', 'data-act="setup-verify"', 'data-act="drift-refresh"', "[data-vm]", "[data-rs]", "[data-fc]", "[data-rg]", "select.rm-theme", "form[data-setup-form]", "form[data-account-form]", "form[data-path-form]"]) {
     expect(app.slice(app.indexOf("const WRITE_CONTROLS"), app.indexOf("function lockWrites"))).toContain(sel);
   }
-  expect(app).toContain('document.querySelectorAll("[data-rm-card]")'); // the Roadmap cards stop being draggable
+  expect(app).toContain('document.querySelectorAll("[data-rm-card]")');
 });
 
-// --allow-agent-session: the suite may itself run inside a Claude session, and that refusal also exits 2
-// a scratch HOME: were a flag ever accepted, the command would touch the scratch home, never the station's
 const ctl = (...args: string[]) => {
   const home = mkdtempSync(join(tmpdir(), "read-only-ctl-"));
   try { return spawnSync("node", [BIN, ...args], { encoding: "utf8", env: { ...process.env, HOME: home } }); } finally { rmSync(home, { recursive: true, force: true }); }

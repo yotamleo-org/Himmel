@@ -14,14 +14,10 @@ const parts = (day) => { const d = new Date(`${day}T12:00:00Z`); return { wd: DA
 const longDay = (day) => { const p = parts(day); return `${p.wd} ${p.d} ${p.mo}`; };
 const shortDay = (day) => { const p = parts(day); return `${p.wd.slice(0, 3)} ${p.d} ${p.mo.slice(0, 3)}`; };
 
-// the generator's inline dialect: **bold** and `code`, nothing else; everything is escaped first
 const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
 const cell = (s) => (/^not available/.test(s) ? `<span class="dim">${esc(s)}</span>` : inline(s));
 
-// The Chiefs table gains a Length column after Span, computed from the span ("HH:MM to HH:MM", or "to open"); the generator writes no length.
 const minutes = (hm) => { const m = /^(\d\d):(\d\d)$/.exec(hm || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
-// A span that does not fit its own shift (it ends before it starts, or after the shift closed) has no length: the clock times alone cannot say how long it was.
-// placed: a chief's span on its shift. a = the first such clock time at or after the shift opened (which may be the evening before the report day), z = its end, ok = a before z and z at or before the shift's close.
 const placed = (from, to, sh) => {
   const s = minutes(from), a = s + 1440 * Math.ceil((sh.open - s) / 1440);
   const z = to === "open" ? sh.close : a + ((minutes(to) - s + 1440) % 1440);
@@ -52,7 +48,6 @@ const items = (s) => (s ? s.blocks.filter((b) => b.t === "ul").flatMap((b) => b.
 const text = (s) => (s ? s.blocks.filter((b) => b.t === "p").map((b) => b.text).join(" ") : "");
 const num = (re, str) => { const m = re.exec(str || ""); return m ? m[1] : null; };
 
-// the five tiles come from the sections the generator leads with; a figure the report did not carry reads "?"
 function tiles(sections) {
   const shipped = find(sections, /What shipped/), waits = find(sections, /What waits/), spent = find(sections, /What it spent/), next = find(sections, /What runs next/);
   const wi = items(waits);
@@ -70,12 +65,6 @@ function tiles(sections) {
   ].join("")}</div>`;
 }
 
-// The shift timeline and the chief chart (mockup v7.1): 24 h cut into 5-minute cells, each segment a table cell whose colspan is its width (the CSP
-// refuses an inline style). The window is the 24 h that end when the last shift in the report closed: a real report is written the morning after
-// and counts shifts that closed before its own day, so the report day itself would hold none of them. Read from the Spend per shift table (a
-// shift's dated span) and the Chiefs table (a chief's HH:MM span, placed on the first such clock time at or after its shift opened). A shift or a
-// chief outside the window is not drawn: the caption above the chart counts them and says they are in the tables. A chief inside it is drawn in as
-// many lanes as its overlaps need; a span that does not fit its shift is a one-cell mark.
 const UNIT = 5, CELLS = 1440 / UNIT;
 const tableIn = (sections, re) => { const s = find(sections, re); return s ? s.blocks.find((b) => b.t === "table") : null; };
 const stamp = (day, md, hm) => {
@@ -85,7 +74,6 @@ const stamp = (day, md, hm) => {
   const d = Date.UTC(y, Number(m[1]) - 1, Number(m[2]));
   return ((d - t0 > 2 * 86400000 ? Date.UTC(y - 1, Number(m[1]) - 1, Number(m[2])) : d) - t0) / 60000 + t;
 };
-// the dated shifts of the Spend per shift table, each as minutes from the report day's midnight
 function shiftsOf(sections, day) {
   const sp = tableIn(sections, /Spend per shift/), shifts = [];
   for (const r of sp ? sp.rows : []) {
@@ -112,7 +100,7 @@ const lane = (label, segs, aria) => {
 };
 const cellOf = (m) => Math.round(Math.min(Math.max(m, 0), 1440) / UNIT);
 const clock = (m) => String(Math.floor((((m % 1440) + 1440) % 1440) / 60)).padStart(2, "0");
-const tag = (name) => (/\d{4}-\d\d-\d\d([A-Za-z]+)-/.exec(name) || [])[1] || name; // HIMMEL-nextleg-2026-11-03PK-roadmap-chief reads PK; the title keeps the whole name
+const tag = (name) => (/\d{4}-\d\d-\d\d([A-Za-z]+)-/.exec(name) || [])[1] || name;
 function timeline(sections, day, shifts) {
   const ch = tableIn(sections, /Chiefs/);
   if (!shifts.length) return "";
@@ -154,7 +142,6 @@ function selector(list, day, ui) {
   return `<nav class="rp-days" aria-label="Report day">${so}${shown.map((d) => link(d, shortDay(d))).join(" ")}${more}</nav>`;
 }
 
-// the page bar's controls (app.js pageBar): the day picker and a refresh that reads the list and the day again; empty while loading or on an error
 export function reportBar(list, view, ui) {
   if (!list || list.error || list.reason) return "";
   const day = (view && view.day) || ui.day || list.newest || list.today;
@@ -189,7 +176,6 @@ export function renderReport(list, view, ui) {
   }
   const barText = view.bar.length ? `<div class="sub rp-bar">${view.bar.map((l) => `<div>${inline(l)}</div>`).join("")}</div>` : "";
   const notes = view.notes.length ? `<div class="nodata" role="status" id="degraded"><b>Some inputs were not available for this report:</b><ul class="rp-list">${view.notes.map((n) => `<li>${inline(n)}</li>`).join("")}</ul></div>` : "";
-  // the TL;DR is a strip under the tiles (mockup v7.1), not a group panel in the section order
   const tl = find(view.sections, /^TL;DR/);
   const strip = tl ? `<section id="tldr" class="sec rp-tldr" aria-labelledby="h-tldr"><h2 id="h-tldr">${esc(tl.title)}</h2>${tl.blocks.map((b) => blockHtml(b)).join("") || none("nothing in this section")}</section>` : "";
   const shifts = shiftsOf(view.sections, view.day);

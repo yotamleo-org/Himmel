@@ -7,11 +7,6 @@ import { defaultRoot } from './mirror.js';
 import { resolveBoard } from './sprint.js';
 import { checkDate } from './versions.js';
 
-// The roadmap lives in Jira custom fields (design doc section 1,
-// scoring from the frame sections 2 and 5). Fields are always
-// addressed by the id resolved from their display name, never by a hardcoded
-// id, so the CLI survives a re-created field; a missing field fails loud.
-
 type Req = typeof request;
 
 export const ROADMAP_FIELD_NAMES = {
@@ -41,12 +36,10 @@ export const GOALS = [
   'G5 Adopter-ready install', 'G6 Honest test signal', 'G7 Knowledge substrate', 'North Star', 'off', 'win',
 ];
 
-// Frame section 2. North Star has no weight on purpose: it needs an explicit --alignment.
 const GOAL_WEIGHTS: Record<string, number> = {
   G1: 1.0, G2: 0.9, G3: 0.9, G4: 0.8, G5: 0.7, G6: 0.7, G7: 0.5, off: 0.25, win: 0.2,
 };
 
-// Frame section 5: S-equivalents (bank units / 0.009); x1.3 for non-trivial G1 guard work.
 const EFFORT: Record<string, number> = { XS: 0.44, S: 1, M: 2.2, L: 5, XL: 11.1 };
 const GUARD_FACTOR = 1.3;
 const CONFIDENCE: Record<number, number> = { 1: 0.25, 2: 0.5, 3: 0.75, 4: 1.0 };
@@ -156,8 +149,6 @@ export function buildRoadmapFields(ids: RoadmapIds, o: RoadmapSetOptions): Recor
   const f: Record<string, unknown> = {};
   if (o.readiness !== undefined) f[ids.readiness] = num(o.readiness, 'readiness', 0, 4, true);
   if (o.theme !== undefined) {
-    // The Theme field is a legacy name: gate it the way scripts/lib/legacy-names.sh does
-    // (on unless HIMMEL_LEGACY_NAMES is 0, false, no or off; scripts/jira cannot import that lib across its build root).
     if (/^(0|false|no|off)$/i.test(process.env.HIMMEL_LEGACY_NAMES ?? '')) {
       throw new Error('--theme: themes are retired and legacy names are off; set the Sector instead: jira edit <key> --sector "<sector>"');
     }
@@ -240,7 +231,6 @@ export async function roadmapSet(key: string, o: RoadmapSetOptions, req: Req = r
     const label = o.readiness !== undefined ? `declared readiness ${Number(o.readiness)}` : 'readiness unchanged';
     return touchesReadiness ? `${head}; ${label} (source jira), evidence not rechecked` : head;
   }
-  // ROI is recomputed from what Jira now stores, so a partial set still scores every input.
   const cur = await readRoadmap(req, key, ids);
   const roi = computeRoi({
     readiness: numOrNull(cur[ids.readiness]),

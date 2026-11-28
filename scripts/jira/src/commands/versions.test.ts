@@ -36,8 +36,6 @@ interface Call {
   body: unknown;
 }
 
-// Mocked Jira: records every request and answers from a route table keyed by
-// "<METHOD> <path>" (path = everything after /rest/api/3).
 function stubJira(routes: Record<string, unknown>): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -221,12 +219,10 @@ describe('setFixVersion', () => {
   });
 });
 
-// The writer a caller names reaches the journal; a caller that names none is hand.
 describe('setFixVersion names its writer', () => {
   let dir: string;
   let journal: string;
 
-  // One key that has no Fix Version until the PUT lands, then carries v1.0.0 with a newer changelog entry.
   function wire(): void {
     let put = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: { method?: string } = {}) => {

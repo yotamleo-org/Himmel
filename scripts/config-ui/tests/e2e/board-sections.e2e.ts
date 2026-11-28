@@ -13,10 +13,10 @@ import { FLEET } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, type AguiHarness } from "./agui-fixtures";
 
 const WRITER = join(__dirname, "../../../handover/chief-kit/board-section.mjs");
-const POLL_BUDGET = 7_000; // the page polls every 5 s
+const POLL_BUDGET = 7_000;
 
 let h: AguiHarness;
-let root: string; // the shared fixture root: bootAgui's temp dir is made under it, so the test can find the chief doc
+let root: string;
 let tmpWas: string | undefined;
 test.beforeEach(() => {
   tmpWas = process.env.TMPDIR;
@@ -38,8 +38,8 @@ test("a section the chief writes shows on the open board within 7 s with no page
   let navigations = 0;
   page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations++; });
   await page.goto(h.url);
-  await expect(page.locator(".bd-goalcell").first()).toBeVisible(); // the chief's board has loaded
-  await expect(page.locator(".bd-notes")).toHaveCount(0); // no sections yet: the strip draws nothing
+  await expect(page.locator(".bd-goalcell").first()).toBeVisible();
+  await expect(page.locator(".bd-notes")).toHaveCount(0);
   const shot = async (name: string) => { const d = process.env.E2E_SHOTS; if (d) { mkdirSync(d, { recursive: true }); await page.screenshot({ path: join(d, `${name}.png`), fullPage: true, animations: "disabled" }); } };
 
   expect(board("set", "e2e-note", "--title", "E2E live note", "--tone", "warn", "--body", "written by the chief-kit command")).toContain("redacted: 0");
@@ -55,5 +55,5 @@ test("a section the chief writes shows on the open board within 7 s with no page
   await shot("board-sections-after-rm");
 
   console.log(`framenavigated count: ${navigations}`);
-  expect(navigations).toBe(1); // the first load only: no reload carried either edit
+  expect(navigations).toBe(1);
 });

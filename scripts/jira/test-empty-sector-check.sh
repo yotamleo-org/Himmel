@@ -15,7 +15,6 @@ has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in: $2)" ;; 
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/empty-sector-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
-# The stub records its arguments and prints $STUB_ROWS, or fails when $STUB_FAIL is set.
 cat > "$WORK/stub.js" <<'JS'
 const fs = require('fs');
 fs.writeFileSync(process.env.STUB_ARGS, process.argv.slice(2).join('\n'));

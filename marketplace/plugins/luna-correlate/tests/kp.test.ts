@@ -4,7 +4,6 @@ import { parseKpText, parseKpGfz, parseKpAuto, KP_CACHE } from "../src/kp";
 import { fetchKpToCache } from "../src/fetchKp";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
-// One real-format GFZ row (synthetic): max(Kp1..Kp8)=2.333 for 2024-06-14.
 const GFZ_ROW =
   "2024 06 14 33768 33768.5 2603  1  0.333  0.667  2.000  1.667  1.000  0.667  1.667  2.333    2    3    7    6    4    3    6    9     5 158    169.0    174.3 2";
 
@@ -33,7 +32,6 @@ test("parseKpGfz: YYYY MM DD cols -> ISO date, daily-max over Kp1..Kp8", () => {
 test("parseKpGfz: skips rows where all Kp values are the -1.000 sentinel", async () => {
   const txt = await Bun.file(join(FIXTURES, "kp-gfz-sample.txt")).text();
   const pts = parseKpGfz(txt);
-  // 5 data rows, 2024-06-17 is all-sentinel -> 4 points; dates ISO-formatted.
   expect(pts).toEqual([
     { date: "2024-06-14", kp: 2.333 },
     { date: "2024-06-15", kp: 3.333 },
@@ -82,7 +80,6 @@ test("fetchKpToCache parses real GFZ-format text (ISO dates) via injected fetch"
 });
 
 test("fetchKpToCache throws when a non-empty body parses to 0 points", async () => {
-  // A body that survives the # filter but matches no known format -> 0 points.
   const fake = async () => new Response("garbage line with no parseable kp data here\n");
   await expect(
     fetchKpToCache({ fetchImpl: fake as unknown as typeof fetch }),

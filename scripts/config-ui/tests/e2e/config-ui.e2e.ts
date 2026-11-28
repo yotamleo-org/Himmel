@@ -6,13 +6,11 @@ import { boot, BUNDLES, HIMMEL_ID, type BootOpts, type Harness, type Variant } f
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
-// Inventory and Triage live on Health since the Configure page replaced Settings and Setup; open() lands there.
 async function open(page: Page, v: Variant = {}, o: BootOpts = {}) {
   h = await boot(v, o);
   await page.goto(`${h.url}&page=health`);
   await page.locator("#inventory .bhead").first().waitFor();
 }
-// The Configure landing: paints without the feed. tile: the group to open (the Secrets tile is open by default only via #/setup).
 async function openConfig(page: Page, v: Variant = {}, o: BootOpts = {}, tile?: string) {
   h = await boot(v, o);
   await page.goto(h.url);
@@ -78,7 +76,7 @@ test("5b. a slow redraw after typing or clearing the search still ends on the ri
       if (replay || t.id !== "q") return;
       e.stopImmediatePropagation();
       const v = t.value;
-      setTimeout(() => { // a repaint may have replaced the input meanwhile: replay on the live one
+      setTimeout(() => {
         const q = document.getElementById("q") as HTMLInputElement;
         q.value = v; replay = true; q.dispatchEvent(new Event("input", { bubbles: true })); replay = false;
       }, 400);
@@ -119,7 +117,7 @@ test("7. Unsorted is absent with 0 unmapped rows; with one it is always open and
   expect(t[t.length - 1]).toBe("Unsorted");
   expect(t).toEqual([...ALL, "Unsorted"]);
   await expect(head(page, "Unsorted")).toHaveAttribute("aria-expanded", "true");
-  await head(page, "Unsorted").click(); // always open: a toggle must not collapse it
+  await head(page, "Unsorted").click();
   await expect(head(page, "Unsorted")).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#inventory .row-head", { hasText: "orphan-row" })).toBeVisible();
 });
@@ -135,7 +133,7 @@ test("safety: a toggle shows only a dry-run plan; nothing runs without the typed
   await plan.locator('input[data-act="consent"]').fill("not-the-target");
   await expect(confirm).toBeDisabled();
   await plan.locator('input[data-act="consent"]').fill((await plan.locator("label b").innerText()).trim());
-  await expect(confirm).toBeEnabled(); // typed consent matches; still nothing has run: cancel, never confirm
+  await expect(confirm).toBeEnabled();
   await plan.locator('button[data-act="close"]').click();
   await expect(page.locator("#tile-scope .plan")).toHaveCount(0);
   const ran = h.argv();
@@ -144,7 +142,6 @@ test("safety: a toggle shows only a dry-run plan; nothing runs without the typed
   expect(h.stateFiles()).toEqual([]);
 });
 
-// the shared header and the page links.
 test("header shows describe, the 12-char commit, checkout and feed time", async ({ page }) => {
   await open(page);
   const top = page.locator("header.top");
@@ -173,16 +170,13 @@ test("at 390 px the page does not scroll horizontally", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-// the Health page.
 const LEDGER = [
   { ts: "2026-10-05T01:00:00Z", worker: "old", verdict: "SKIPPED-BANK", five_hour: "91.0", seven_day: "77.0", age: "3", degraded: false },
   { ts: "2026-10-05T02:00:00Z", worker: "l", verdict: "PROCEED", five_hour: "22.0", seven_day: "86.0", age: "12", degraded: false },
   { ts: "2026-10-05T02:30:00Z", worker: "claudex", verdict: "PROCEED", five_hour: "", seven_day: "", age: "", degraded: false },
 ];
 const PAGE_ALERT = { labels: { alertname: "E2EPageAlert", severity: "page" }, annotations: { summary: "e2e-page-alert-summary" } };
-// the strip, the one open tile panel, then trends; Checks opens by itself only when something is wrong (Q5).
-// The reviewers panel lives on Tool health's Reviewers tab, not here.
-const SECTIONS = ["Checks", "Trends"]; // the strip carries no heading, as the approved mockup has none
+const SECTIONS = ["Checks", "Trends"];
 const SECTIONS_CALM = SECTIONS.filter((s) => s !== "Checks");
 
 async function openHealth(page: Page, v: Variant = {}, o: BootOpts = {}) {
@@ -214,13 +208,13 @@ test("health: reloading at #/health starts loadHealth without a page error", asy
   await page.reload();
   await page.locator("#verdict .word").waitFor();
   expect(errors).toEqual([]);
-  await expect(page.locator("#bank")).toBeVisible(); // tile=usage rides the hash, so the reload keeps the panel open
+  await expect(page.locator("#bank")).toBeVisible();
   await expect(page.locator("#bank")).not.toContainText("loading");
 });
 
 test("health: the strip, the open Checks panel, then trends, in spec order", async ({ page }) => {
   await openHealth(page);
-  expect(await page.locator("main h2").allTextContents()).toEqual([...SECTIONS, "Inventory"]); // Health ends with the legacy Inventory section
+  expect(await page.locator("main h2").allTextContents()).toEqual([...SECTIONS, "Inventory"]);
 });
 
 test("health: fail first with one fix action; the who-fixes-it button opens the row's box", async ({ page }) => {
@@ -244,7 +238,7 @@ test("health: the verdict names its inputs; cadence jobs and search rows come fr
   await expect(verdictWord(page)).toHaveText("Act now");
   await expect(page.locator("#verdict")).toContainText("1 fail · 1 warn");
   await openTile(page, "jobs");
-  await expect(page.locator("#broken")).toHaveCount(0); // one panel open at a time
+  await expect(page.locator("#broken")).toHaveCount(0);
   await expect(page.locator("#jobs")).toContainText("luna-pipeline");
   await expect(page.locator("#jobs")).toContainText("armed e2e");
   await expect(page.locator("#jobs")).toContainText("ran-e2e-evidence");
@@ -261,7 +255,7 @@ test("health: bank card shows the newest row with bank numbers; I2 the ledger is
   await expect(bank).toContainText("PROCEED");
   await expect(bank).toContainText("86.0");
   await expect(bank).toContainText("22.0");
-  await expect(bank).not.toContainText("SKIPPED-BANK"); // an older row, and the newest row has no bank numbers
+  await expect(bank).not.toContainText("SKIPPED-BANK");
   expect(h.ledgerLines()).toBe(LEDGER.length);
   h.writeLedger([{ ...LEDGER[1], seven_day: "55.5" }]);
   await page.locator('[data-act="refresh-health"]').click();
@@ -279,7 +273,7 @@ test("health: refresh re-probes the doctor feed inside the server's 30 s cache a
 
 test("health: refresh re-reads the Fleet census, so a chief row follows a chief starting or stopping", async ({ page }) => {
   await openHealth(page, { clean: true });
-  let reads = 0; // the page's own Fleet read was sent before this listener; only a read the refresh sends counts
+  let reads = 0;
   page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/agui/fleet") reads++; });
   await page.locator('[data-act="refresh-health"]').click();
   await expect.poll(() => reads).toBeGreaterThan(0);
@@ -291,7 +285,7 @@ test("health: with the feed pending the verdict is No data and the bank still re
   await page.evaluate(() => { location.hash = "#/health?tile=usage"; });
   await expect(verdictWord(page)).toHaveText("No data");
   await expect(page.locator("#bank")).toContainText("86.0");
-  await expect(verdictWord(page)).toHaveText("Act now", { timeout: 20_000 }); // the feed lands, the verdict follows
+  await expect(verdictWord(page)).toHaveText("Act now", { timeout: 20_000 });
 });
 
 test("health: returning to Configure before the feed lands paints Configure at once, not Health content", async ({ page }) => {
@@ -302,26 +296,25 @@ test("health: returning to Configure before the feed lands paints Configure at o
   await page.locator("nav.pages a", { hasText: "Configure" }).click();
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await expect(page.locator("main #verdict")).toHaveCount(0);
-  await expect(page.locator("#h-configure")).toBeVisible(); // Configure needs no feed, so it does not wait on the report
+  await expect(page.locator("#h-configure")).toBeVisible();
   await expect(page.locator("#status")).toHaveCount(0);
 });
 
-// the probe progress bar, and the feed loading in the background.
 test("probe progress bar: while the report runs, Health names the step, n of N, over a progress bar", async ({ page }) => {
   h = await boot({}, { feedDelayMs: 6000 });
   await page.goto(`${h.url}&page=health`);
   await expect(page.locator("#status progress")).toBeVisible();
   await expect(page.locator("#status")).toHaveText(/probing (install items|doctor checks|pipeline cadence|plugin profile) \(\d of 4\)/);
   await expect(page.locator("#status progress")).toHaveAttribute("max", "4");
-  await expect(page.locator("#status")).toHaveText(/\((?:[2-4]) of 4\)/, { timeout: 6_000 }); // it advances
+  await expect(page.locator("#status")).toHaveText(/\((?:[2-4]) of 4\)/, { timeout: 6_000 });
   await expect(page.locator("#inventory .bhead").first()).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("#status")).toHaveCount(0);
 });
 
 test("background loading: the report loads while the operator is on another page; Health then has it at once", async ({ page }) => {
   h = await boot({}, { feedDelayMs: 4000 });
-  await page.goto(h.url.replace("/#", "/agui/#")); // the Fleet landing, another document (its build page when dist is unbuilt)
-  await page.waitForTimeout(5000); // past the report's 4 s, without the console ever asking
+  await page.goto(h.url.replace("/#", "/agui/#"));
+  await page.waitForTimeout(5000);
   const config = await page.context().newPage();
   await config.goto(`${h.url}&page=health`);
   await expect(config.locator("#inventory .bhead").first()).toBeVisible({ timeout: 1500 });
@@ -339,7 +332,7 @@ test("health: a firing page alert makes the verdict Act now and shows its summar
 const healthDotOf = (page: Page) => page.locator("nav.pages a", { hasText: "Health" }).locator(".st-dot");
 
 test("health: the rail's Health dot is fail, ok and warn with the verdict (Act now, All clear, Needs a look)", async ({ page }) => {
-  await openHealth(page); // a fail row in the feed
+  await openHealth(page);
   await expect(verdictWord(page)).toHaveText("Act now");
   await expect(healthDotOf(page)).toHaveClass(/\bfail\b/);
   await h.stop();
@@ -356,11 +349,11 @@ test("health: every source absent leaves No data cards that name the source; ver
   await openHealth(page, { clean: true });
   await expect(verdictWord(page)).toHaveText("All clear");
   await expect(page.locator("#verdict")).toContainText("alerts not checked");
-  expect(await page.locator("main h2").allTextContents()).toEqual([...SECTIONS_CALM, "Inventory"]); // nothing wrong, so no panel opens by itself
+  expect(await page.locator("main h2").allTextContents()).toEqual([...SECTIONS_CALM, "Inventory"]);
   await openTile(page, "usage");
   await expect(page.locator("#bank .nodata")).toContainText("bank-preflight ledger");
   await expect(page.locator("#usage")).toContainText("open Fleet");
-  await expect(page.locator("#verdict .nodata")).toContainText("monitoring tier not running"); // Health ends with the legacy Inventory section
+  await expect(page.locator("#verdict .nodata")).toContainText("monitoring tier not running");
 });
 
 test("health: at 390 px the page does not scroll horizontally", async ({ page }) => {

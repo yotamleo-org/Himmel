@@ -15,7 +15,6 @@ chk() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 WORK="$(mktemp -d 2>/dev/null || mktemp -d -t salusupg)"
 trap 'rm -rf "$WORK"' EXIT
 
-# --- hermetic template: copy the real template, bump its version high ---
 TPL="$WORK/template"
 mkdir -p "$TPL"
 cp -R "$TEMPLATE_SRC/scripts" "$TPL/scripts"
@@ -25,7 +24,6 @@ mkdir -p "$TPL/marketplace/.claude-plugin"
 printf '{ "metadata": { "version": "99.0.0" }, "plugins": [] }\n' \
   > "$TPL/marketplace/.claude-plugin/marketplace.json"
 
-# minimal vault factory: a stamped (old-version) vault, optionally medical
 make_vault() {
   local dir="$1" medical="$2"
   mkdir -p "$dir"
@@ -33,7 +31,6 @@ make_vault() {
   printf '# vault _CLAUDE.md\n\nmy own rules.\n' > "$dir/_CLAUDE.md"
   if [ "$medical" = 1 ]; then
     printf 'salus medical-vault profile\n' > "$dir/.salus-profile"
-    # operator content that MUST survive the upgrade
     printf '# archive\n\n| 2025-12-31 | hands | active | x | **eczema** | real row |\n' > "$dir/_skin-photo-archive.md"
   fi
 }
@@ -45,9 +42,6 @@ chk "medic skill installed"        "[ -f '$MED/.claude/skills/medic/SKILL.md' ]"
 chk "egress floor installed"       "[ -f '$MED/.claude/hooks/block-cloud-egress.sh' ]"
 chk "operator skin-archive row preserved" "grep -q '2025-12-31 | hands' '$MED/_skin-photo-archive.md'"
 chk "operator _CLAUDE rules preserved" "grep -q 'my own rules' '$MED/_CLAUDE.md'"
-# A vault that predates .salus (only .salus-profile, the shape
-# make_vault fixtures above) must get the PHI guard marker backfilled by a
-# plain upgrade — this is the durability fix's own re-run path.
 chk ".salus PHI guard marker backfilled on upgrade" "[ -f '$MED/.salus' ]"
 chk "AGENTS.md delivered to the medical vault" "cmp -s '$TPL/AGENTS.md' '$MED/AGENTS.md'"
 chk "no repo-local .agents/hooks.json in the medical vault" "[ ! -e '$MED/.agents/hooks.json' ]"

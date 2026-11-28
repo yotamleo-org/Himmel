@@ -11,7 +11,6 @@ import { readPhaseStats } from "../phase-stats";
 const MODEL = JSON.parse(readFileSync(join(import.meta.dir, "../../../docs/guide/dev-graph/graph.json"), "utf8"));
 const FORBIDDEN = /HIMMEL-\d+|~\/|\b[\w.-]+\.(sh|py|jsonl?|md|ya?ml|js|ts|mjs)\b|scripts\/|docs\/|\.github|\.claude|graph\.json|WAKE/;
 
-// the v7 name table (design spec frame "Step names"), in step order
 const NAMES: [string, string][] = [
   ["s.idea", "An idea arrives"], ["p.grill", "Grill the idea"], ["s.minerva", "Write a checked spec"], ["p.write", "Fill the ticket"],
   ["s.cost", "Count what the start cost"], ["p.plan", "Write and check the plan"], ["p.estimate", "Estimate the effort"],
@@ -29,7 +28,6 @@ const NAMES: [string, string][] = [
   ["c.wrapmerged", "Chief closes out the worker"],
 ];
 
-// HTMLRewriter hands text over as written, entities and all
 const ENT: Record<string, string> = { "#39": "'", quot: '"', lt: "<", gt: ">", amp: "&" };
 const un = (s: string) => s.replace(/&(#39|quot|lt|gt|amp);/g, (_, k: string) => ENT[k]);
 type Card = { id: string; num: string; name: string; edges: string[]; changes: string[]; cls: string; panel: string };
@@ -80,7 +78,6 @@ test("Workflow: the step names are the v7 name table", async () => {
 });
 
 test("Workflow: no ticket ID, file path, script name or WAKE key in the visible text or any route caption", async () => {
-  // not vacuous: the model's developer fields (sources, conditions, captions) hold all four kinds
   expect(JSON.stringify(MODEL.nodes.map((n: { sources: unknown }) => n.sources))).toMatch(FORBIDDEN);
   expect(JSON.stringify(MODEL.walkthroughs.map((w: { steps: { caption: string }[] }) => w.steps.map((s) => s.caption)))).toMatch(/WAKE/);
   for (const ui of [{}, { phase: "build" }, ...MODEL.walkthroughs.flatMap((w: { id: string; steps: unknown[] }) => w.steps.map((_, at) => ({ walk: w.id, at })))]) {
@@ -109,7 +106,6 @@ test("Workflow: the chief band states the built hand-over, not the planned one",
 test("Workflow: ?phase=build opens Build; #s-l.commit opens Build and highlights Commit", async () => {
   expect(parseWorkflowRoute("", "?phase=build")).toMatchObject({ tab: "workflow", phase: "build", step: null });
   expect(parseWorkflowRoute("#/workflow?phase=build", "")).toMatchObject({ phase: "build" });
-  // a step's phase comes from the model when the page draws; the route only carries the step
   expect(parseWorkflowRoute("#s-l.commit", "")).toMatchObject({ tab: "workflow", step: "l.commit" });
   expect(parseWorkflowRoute("#/workflow?step=l.commit", "")).toMatchObject({ step: "l.commit" });
   expect(parseWorkflowRoute("#/workflow/eval", "")).toMatchObject({ tab: "eval" });
@@ -153,8 +149,6 @@ const STATS = {
   cost: { state: "nodata", say: "no data yet" },
 };
 
-// Each loaded Eval branch, in the words the server sends: phase-stats.ts's own counts and cost text over the numbers above.
-// The state directory does not exist, so no fleet record is read.
 function statsStates() {
   const real = readPhaseStats({ TICKET_STATUS_STATE_DIR: "/nonexistent/workflow-page-test" }, "", Date.parse(STATS.to));
   const loaded = { ...STATS, cost: real.cost, phases: STATS.phases.map((p) => ({ ...p, counts: real.phases.find((r) => r.id === p.id)!.counts })) };
@@ -181,7 +175,6 @@ test("Eval: one row per phase with a Start row, the 7-day numbers in words, and 
   expect(renderWorkflow(MODEL, { tab: "eval" }, null)).toContain("loading");
 });
 
-// the Review table's header row and body rows, as cell text (phase-stats carries merged and not merged only, so the three split columns read "not recorded")
 async function reviewTable(html: string) {
   const rows: string[][] = [];
   let row: string[] | null = null, cell: string | null = null;
@@ -208,9 +201,6 @@ test("Eval: a no source yet cell in the Phase summary carries the amber wf-none 
   expect(html.match(/<tr><th>4 Build<\/th>(.*?)<\/tr>/)![1]).not.toContain("wf-none");
 });
 
-// A seeded run: eight tickets through Build, Review, Check and approve, and Merge and wrap up on different days of the
-// window, written as status-events.jsonl rows and review-round files and read back by phase-stats.ts's own reader, so the
-// numbers have the shape the server sends. The unseeded control is a state directory that does not exist.
 function seededRun() {
   const dir = mkdtempSync(join(tmpdir(), "workflow-eval-seed-"));
   try {
@@ -233,8 +223,6 @@ function seededRun() {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// RED at base: against the seeded run the Eval tab still has none of the mockup's callouts, sparklines, Ways back column
-// or Trends charts, so the gap is missing code, not an empty state. Distributions needs bucket counts phase-stats.ts does not carry.
 test("Eval: with a seeded run, every panel carries its Answers callout, the Phase summary has sparklines and a Ways back column, and Trends draws four line charts", () => {
   const seeded = seededRun();
   expect(seeded.phases.filter((p) => p.state === "ok").map((p) => p.id)).toEqual(["build", "review", "check", "merge"]);
@@ -252,7 +240,6 @@ test("Eval: with a seeded run, every panel carries its Answers callout, the Phas
   expect(html).toContain("<h2>Trends</h2>");
 });
 
-// the same seeded run with one phase's row replaced, rendered: what a chart draws for that row
 const withPhase = (id: string, patch: object) => {
   const s = seededRun();
   return renderWorkflow(MODEL, { tab: "eval" }, { ...s, phases: s.phases.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
@@ -307,7 +294,6 @@ test("Eval: the Phase summary draws no sparkline for a phase that read nothing, 
   expect(spNames(html)).toEqual(["Build", "Review", "Merge and wrap up"]);
   expect(html).not.toContain("Check and approve entered per day: 0, 0, 0, 0, 0, 0, 0");
   expect((html.match(/<tr><th>6 Check and approve<\/th>(.*?)<\/tr>/) || ["", ""])[1]).toMatch(/<td>no data yet<\/td><td>/);
-  // the same rule as Trends: real counts on a phase that has no timing still draw
   expect(spNames(withPhase("check", { ...none, perDay: [0, 0, 2, 0, 0, 0, 0] }))).toEqual(["Build", "Review", "Check and approve", "Merge and wrap up"]);
 });
 
@@ -327,12 +313,9 @@ test("Eval: each table sits in a scroller so a phone scrolls it sideways instead
   const css = readFileSync(join(import.meta.dir, "../public/app.css"), "utf8");
   expect(css).toMatch(/\.wf-wrapx\{overflow-x:auto\}/);
   expect(css).toMatch(/\.wf-wrapx th,\.wf-wrapx td\{overflow-wrap:normal\}/);
-  // the Answers callout is the mockup's: an accent left border on a soft background, padded
   expect(css).toMatch(/\.box>\.wf-purpose\{[^}]*padding:[^}]*border-left:3px solid var\(--accent\);background:var\(--accent-soft\)/);
 });
 
-// the story map's Frame 1 pieces: a drill-in link per phase, the legend, the always-on and measurement
-// notes, and each step's dot inside its own label link so a narrow column cannot strand the dot on a line above it
 test("Workflow: the story map has a drill-in link per phase, the legend, the always-on note and the measurement note", () => {
   const html = tab();
   const map = html.slice(html.indexOf('<ol class="wf-map">'), html.lastIndexOf("</li></ol>", html.indexOf("Key")) + 10);

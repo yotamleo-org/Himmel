@@ -4,8 +4,6 @@ import { mapFile } from "../agui/journal-mapper.ts";
 import { agentBadge, bandCollapsed, initialView, reduce, reduceAll, applyPatch, makeStamper, settledCount, runClock, agentState, currentCall, runningAgents, runningCount, liveness, turnEnded, failureList, failureStep, failureSentence, type View } from "../agui-web/src/reducer";
 import fixture from "../agui-web/src/fixture.json";
 
-// the page is a pure fold of AG-UI events into view state; these cases pin it on the
-// hand-written review-panel stream (src/fixture.json), which follows the state contract agreed with the mapper.
 const events = fixture as Array<Record<string, any>>;
 const upTo = (pred: (e: Record<string, any>) => boolean) => reduceAll(events.slice(0, events.findIndex(pred) + 1));
 const end: View = reduceAll(events);
@@ -48,7 +46,6 @@ test("timeline: the turn, text, a lone call, three parallel calls, the critics' 
     { kind: "text", id: "m2" },
     { kind: "tools", ids: ["t5"] },
   ]);
-  // A subagent's call that starts while the worker's Agent calls run is its own entry, never joined to theirs.
   expect(end.entries).toContainEqual({ kind: "tools", ids: ["c3a"] });
 });
 
@@ -57,7 +54,7 @@ test("parallel calls take separate lanes within their agent's band; a later call
   expect(end.tools.t1.lane).toBe(0);
   expect(end.tools.t5.lane).toBe(0);
   expect(end.agents.main.lanes).toBe(3);
-  expect(end.tools.c1a.lane).toBe(0); // a critic's first call: lane 0 of its own band
+  expect(end.tools.c1a.lane).toBe(0);
   expect(end.lanes).toBe(Object.values(end.agents).reduce((n, a) => n + a.lanes, 0));
 });
 
@@ -73,7 +70,7 @@ test("STATE_SNAPSHOT replaces state, STATE_DELTA patches it", () => {
   expect(end.state.review.findings.map((f: any) => [f.severity, f.verdict, f.ticket])).toEqual([
     ["crit", "agreed", undefined], ["imp", "deferred", "HIMMEL-4650"], ["sug", "disproved", undefined],
   ]);
-  expect(snap.state).not.toBe(end.state); // a delta never mutates an earlier view
+  expect(snap.state).not.toBe(end.state);
 });
 
 test("RUN_ERROR ends the run and errors every call still running", () => {
@@ -110,7 +107,6 @@ test("a stamper gives timestamp-free events the receive time, on the stream's ow
   expect(stamp({ type: "RUN_STARTED" })).toEqual({ type: "RUN_STARTED", timestamp: 1000 });
   wall = 1500;
   expect(stamp({ type: "TOOL_CALL_START" }).timestamp).toBe(1500);
-  // A historical stream: its own timestamp wins, and a later bare event lands 200 ms after it, not at wall time.
   expect(stamp({ type: "TOOL_CALL_ARGS", timestamp: 7 }).timestamp).toBe(7);
   wall = 1700;
   expect(stamp({ type: "TOOL_CALL_END" }).timestamp).toBe(207);
@@ -141,7 +137,6 @@ test("a fresh view is idle and empty", () => {
   expect(initialView()).toMatchObject({ status: "idle", entries: [], eventCount: 0, lanes: 0 });
 });
 
-// three /pr-check Suggestions deferred from #1961.
 test("RUN_FINISHED and RUN_ERROR close a text message that never got TEXT_MESSAGE_END", () => {
   const open = [{ type: "RUN_STARTED", runId: "r", timestamp: 0 }, { type: "TEXT_MESSAGE_START", messageId: "m", timestamp: 10 },
     { type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "half", timestamp: 20 }];
@@ -151,14 +146,11 @@ test("RUN_FINISHED and RUN_ERROR close a text message that never got TEXT_MESSAG
 
 test("the run clock re-anchors to the wall clock when the run starts, even though elapsed is still zero", () => {
   const a0 = runClock(undefined, { elapsed: 0, status: "idle" }, 1000).anchor;
-  // The page sat idle for 5s, then RUN_STARTED arrived: elapsed 0, status running.
   const started = runClock(a0, { elapsed: 0, status: "running" }, 6000);
   expect(started.now).toBe(0);
   expect(runClock(started.anchor, { elapsed: 0, status: "running" }, 6500).now).toBe(500);
-  // A new event moves elapsed: re-anchor there.
   const next = runClock(started.anchor, { elapsed: 800, status: "running" }, 7000);
   expect(next.now).toBe(800);
-  // Not running: the clock is frozen at elapsed.
   expect(runClock(next.anchor, { elapsed: 800, status: "finished" }, 9000).now).toBe(800);
 });
 
@@ -167,12 +159,10 @@ test("the run clock keeps moving between turns while a background agent still ru
   expect(runClock(a, { elapsed: 800, status: "finished" }, 10500, true).now).toBe(2300);
 });
 
-// the live stream closes while a background call is still open, so ticking stops.
 test("the run clock holds its last value when ticking stops, instead of jumping back to elapsed", () => {
   const a = runClock(undefined, { elapsed: 800, status: "finished" }, 9000, true).anchor;
   const ticked = runClock(a, { elapsed: 800, status: "finished" }, 10500, true);
   expect(runClock(ticked.anchor, { elapsed: 800, status: "finished" }, 12000, false).now).toBe(2300);
-  // A new event still re-anchors at its own elapsed.
   expect(runClock(ticked.anchor, { elapsed: 3000, status: "finished" }, 12000, false).now).toBe(3000);
 });
 
@@ -185,8 +175,6 @@ test("applyPatch rejects inherited member names instead of traversing or replaci
   expect(applyPatch({ a: 1 }, [{ op: "add", path: "/constructor", value: 2 }])).toHaveProperty("constructor", 2);
 });
 
-// which agent did what, and where it failed. Driven by the mapper's own output for the
-// agents.jsonl journal, so the reducer is pinned to the fields the mapper emits.
 describe("agents and failures", () => {
   const { events: mapped } = mapFile(join(import.meta.dir, "fixtures", "agui", "agents.jsonl"));
   const v = reduceAll(mapped as any);
@@ -212,7 +200,7 @@ describe("agents and failures", () => {
     ]);
     expect([v.tools.toolu_suite.failure, v.tools.toolu_push.failure, v.tools.toolu_msg.failure, v.tools.toolu_cat.failure])
       .toEqual(["suite", "denied", "blocked", "error"]);
-    expect(v.tools.toolu_msg.status).toBe("done"); // a BLOCKED report is a failure, but the call itself worked
+    expect(v.tools.toolu_msg.status).toBe("done");
     expect(v.texts[v.failures[4].id].failure).toBe("blocked");
     expect([v.agents.main.failures, v.agents.a1b2c3.failures]).toEqual([5, 0]);
   });
@@ -288,9 +276,6 @@ describe("agents and failures", () => {
   });
 });
 
-// what is running now. An agent's state is derived: running while it has a call open or its
-// parent Agent call is open (the session agent: while its turn is open); otherwise done, or failed if its
-// parent call failed or the run errored.
 describe("agent live state", () => {
   const q = { id: "q", name: "critic", role: "critic", parentToolCallId: "a" };
   const opened = reduceAll([{ type: "RUN_STARTED", runId: "r", timestamp: 1000 },
@@ -312,11 +297,11 @@ describe("agent live state", () => {
     expect(runningAgents(initialView())).toEqual([]);
     expect(runningAgents(opened).map((r) => [r.id, r.call.id])).toEqual([["q", "s"], ["main", "a"]]);
     const between = reduceAll([{ type: "TOOL_CALL_RESULT", toolCallId: "s", content: "ok", timestamp: 1500 }], opened);
-    expect(runningAgents(between).map((r) => r.id)).toEqual(["main"]); // q is still running, but holds no call
+    expect(runningAgents(between).map((r) => r.id)).toEqual(["main"]);
     const fixtureMid = upTo((e) => e.type === "TOOL_CALL_START" && e.toolCallId === "c1a");
     const ids = runningAgents(fixtureMid).map((r) => r.id);
     expect(ids).toEqual(expect.arrayContaining(["a7c1e0", "a7c3b9"]));
-    expect(ids[0]).toBe("a7c1e0"); // c1a started after c3a
+    expect(ids[0]).toBe("a7c1e0");
     expect(runningAgents(end)).toEqual([]);
   });
 
@@ -332,23 +317,20 @@ describe("agent live state", () => {
 
   test("the session agent is done once its turn ends and failed when the run errors", () => {
     const ended = reduceAll([{ type: "TOOL_CALL_RESULT", toolCallId: "a", content: "x", timestamp: 1700 }, { type: "RUN_FINISHED", timestamp: 1800 }], opened);
-    expect([agentState(ended, "main"), agentState(ended, "q")]).toEqual(["done", "running"]); // q's own Read is still open
-    // A cleanly closed stream sends nothing more: finished, even with q's call left open.
+    expect([agentState(ended, "main"), agentState(ended, "q")]).toEqual(["done", "running"]);
     expect(liveness(ended, { live: true, closed: true }, 9e9)).toEqual({ word: "finished", cls: "finished" });
     const errored = reduceAll([{ type: "RUN_ERROR", message: "lost", timestamp: 1800 }], opened);
     expect([agentState(errored, "main"), agentState(errored, "q")]).toEqual(["failed", "failed"]);
     expect(runningCount(errored)).toBe(0);
   });
 
-  // a run end names no agent, yet it is when the calls it closes ended.
   test("a run end that closes an agent's call marks that agent's last activity", () => {
     const ended = reduceAll([{ type: "RUN_FINISHED", timestamp: 1800 }], opened);
-    expect([ended.agents.main.last, ended.agents.q.last]).toEqual([800, 300]); // q's Read stays open, untouched
+    expect([ended.agents.main.last, ended.agents.q.last]).toEqual([800, 300]);
     const errored = reduceAll([{ type: "RUN_ERROR", message: "lost", timestamp: 1900 }], opened);
     expect([errored.agents.main.last, errored.agents.q.last]).toEqual([900, 900]);
   });
 
-  // closing a call never moves its agent's last activity backward.
   test("a run end that closes a call earlier than the agent's last activity leaves last where it was", () => {
     const later = { ...opened, agents: { ...opened.agents, main: { ...opened.agents.main, last: 5000 } } };
     const ended = reduceAll([{ type: "RUN_FINISHED", timestamp: 1800 }], later);
@@ -357,10 +339,9 @@ describe("agent live state", () => {
 
   test("a background subagent whose Agent call returned at launch fails when the run error kills its open call", () => {
     const launched = reduceAll([{ type: "TOOL_CALL_RESULT", toolCallId: "a", content: "launched", timestamp: 1400 }], opened);
-    expect(agentState(launched, "q")).toBe("running"); // its own Read is still open
+    expect(agentState(launched, "q")).toBe("running");
     const errored = reduceAll([{ type: "RUN_ERROR", message: "lost", timestamp: 1800 }], launched);
     expect(agentState(errored, "q")).toBe("failed");
-    // A subagent that had finished before the run error stays done.
     const finished = reduceAll([{ type: "TOOL_CALL_RESULT", toolCallId: "s", content: "ok", timestamp: 1500 },
       { type: "RUN_ERROR", message: "lost", timestamp: 1800 }], launched);
     expect(agentState(finished, "q")).toBe("done");
@@ -373,10 +354,8 @@ describe("agent live state", () => {
     expect(liveness(ended, { live: true, closed: false }, 1800 + 42_000)).toEqual({ word: "idle · last event 42s ago", cls: "idle" });
     expect(liveness(ended, { live: true, closed: false }, 1800 + 125_000).word).toBe("idle · last event 2m 5s ago");
     expect(liveness(ended, { live: true, closed: true }, 9e9)).toEqual({ word: "finished", cls: "finished" });
-    // a turn that ended while a background subagent still has a call open is live, not idle
     const bg = reduceAll([{ type: "TOOL_CALL_RESULT", toolCallId: "a", content: "x", timestamp: 1700 }, { type: "RUN_FINISHED", timestamp: 1800 }], opened);
     expect(liveness(bg, { live: true, closed: false }, 5000).word).toBe("live");
-    // the recorded preview keeps its own words; a fresh view is connecting, an error is stopped
     expect(liveness(opened, { live: false, closed: false }, 0).word).toBe("streaming");
     expect(liveness(ended, { live: false, closed: false }, 0).word).toBe("finished");
     expect(liveness(initialView(), { live: true, closed: false }, 0).word).toBe("connecting");
@@ -408,7 +387,6 @@ describe("run strip density", () => {
   });
 });
 
-// the live stream's close is clean only if the CURRENT turn ended, not an earlier one.
 test("turnEnded resets when a new run starts", () => {
   const seq = (types: string[]) => types.reduce((e, t) => turnEnded(e, t), false);
   expect(seq(["RUN_STARTED", "RUN_FINISHED"])).toBe(true);
@@ -416,10 +394,9 @@ test("turnEnded resets when a new run starts", () => {
   expect(seq(["RUN_STARTED", "RUN_ERROR"])).toBe(true);
 });
 
-// the failure navigator: the order the reader sees on the strip, "k of n" that wraps out loud
 describe("failure navigator", () => {
   test("failures run in the order they started, as the strip lays them out, not the order their results landed", () => {
-    expect(end.failures.map((f) => f.id)).toEqual(["c3b", "c2a", "t4"]); // result order: the stream's own
+    expect(end.failures.map((f) => f.id)).toEqual(["c3b", "c2a", "t4"]);
     const list = failureList(end);
     expect(list.map((f) => f.ref.id)).toEqual(["t4", "c2a", "c3b"]);
     expect(list.map((f) => f.n)).toEqual([1, 2, 3]);

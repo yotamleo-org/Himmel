@@ -21,7 +21,6 @@ test("lane precedence: WORKER_SESSION_LANE, then the launcher's record, then the
   expect(laneOf({}, "---\nlane: claudex\n---\n# worker")).toEqual({ lane: "claudex", laneFrom: "doc" });
   expect(laneOf({}, "launched with `headed-arm-worker.sh --lane openrouter`")).toEqual({ lane: "openrouter", laneFrom: "doc" });
   expect(laneOf({}, "")).toEqual({ lane: "native", laneFrom: "default" });
-  // A gpt-* model on a native launch is still native: the lane is never guessed from the model.
   expect(laneOf({ ANTHROPIC_MODEL: "gpt-6.1-sol" }, "")).toEqual({ lane: "native", laneFrom: "default" });
 });
 
@@ -62,14 +61,11 @@ test("a claudex cost row is priced from the codex bank delta, never at Claude we
   const row = costRowOf({ ...ID, lane: "claudex", tally: TALLY, codexStart: { pct: 40, at: NOW - 3600_000 }, codexNow: bank });
   expect(row).toMatchObject({ lane: "claudex", bank: "codex", priced_by: "codex-bank", cost_eq: null, calls: 3, output: 300,
     codex_used_pct_start: 40, codex_used_pct_end: 46, codex_used_pct_delta: 6 });
-  // No start reading, or an end reading older than the start, or a window that reset: unpriced, still not Claude-priced.
   expect(costRowOf({ ...ID, lane: "claudex", tally: TALLY, codexStart: null, codexNow: bank })).toMatchObject({ priced_by: "unpriced", cost_eq: null, codex_used_pct_delta: null });
   expect(costRowOf({ ...ID, lane: "claudex", tally: TALLY, codexStart: { pct: 40, at: NOW + 1 }, codexNow: bank })).toMatchObject({ priced_by: "unpriced", codex_used_pct_delta: null });
   expect(costRowOf({ ...ID, lane: "claudex", tally: TALLY, codexStart: { pct: 60, at: NOW - 1 }, codexNow: bank })).toMatchObject({ priced_by: "unpriced", codex_used_pct_delta: null });
-  // The start reading predates the current weekly window (it reset, then usage passed the old start): unpriced.
   const week = 7 * 86400_000;
   expect(costRowOf({ ...ID, lane: "claudex", tally: TALLY, codexStart: { pct: 10, at: NOW - 2 * week }, codexNow: bank })).toMatchObject({ priced_by: "unpriced", codex_used_pct_delta: null });
-  // native keeps the worker-burn weights.
   expect(costRowOf({ ...ID, lane: "native", tally: TALLY, codexStart: null, codexNow: bank })).toMatchObject({ lane: "native", bank: "claude", priced_by: "claude-weights", cost_eq: 30 + 12000 + 1500, codex_used_pct_delta: null });
 });
 
@@ -99,7 +95,6 @@ test("an eval row carries the lane and the quality measures from the journal and
     judge_verdicts: 2, judge_no_go: 1, judge_no_go_rate: 0.5, red_before_green: true,
     live_to_ready_ms: 75 * 60_000, denials: 1, denials_recovered: 1,
   });
-  // Nothing measured is null, never zero-as-success.
   expect(evalRowOf({ ...ID, lane: "native", rounds: [], view: null, doc: "" })).toMatchObject({
     lane: "native", cr_rounds: 0, rounds_to_clean: null, judge_no_go_rate: null, red_before_green: null, live_to_ready_ms: null, denials: 0,
   });

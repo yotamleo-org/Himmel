@@ -14,7 +14,6 @@ const FIX_ITEM_KEYS = new Set(['field', 'fromString', 'toString']);
 
 const filesIn = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith('.json')).sort();
 
-// Names the first author-data hit in any file of `dir`, or null.
 function authorData(dir: string): string | null {
   for (const name of filesIn(dir)) {
     const text = readFileSync(join(dir, name), 'utf8');
@@ -23,7 +22,6 @@ function authorData(dir: string): string | null {
   return null;
 }
 
-// Names the first changelog key or item outside the allowlist in any file of `dir`, or null.
 function outsideAllowlist(dir: string): string | null {
   for (const name of filesIn(dir)) {
     const f = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Record<string, unknown>;
@@ -66,15 +64,12 @@ describe('repair fixtures', () => {
   });
 });
 
-// Files that mention a Fix Version but never write one: readers, renderers, the hook itself, and the
-// engine (it reaches Jira only through the port whose real write is in commands/release.ts).
 const READ_ONLY = [
   'scripts/hooks/block-backend-tier.sh',
   'scripts/jira/src/commands/move.ts',
   'scripts/jira/src/release/door.ts',
   'scripts/jira/src/release/lines.ts',
   'scripts/jira/src/mcp.ts',
-  // Joined so the CI plan audit's closure does not read this list as a suite that executes the file.
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/handover/chief-kit/board.mjs',
   'scripts/handover/chief/' + 'chief.sh',
@@ -117,14 +112,12 @@ const READ_ONLY = [
 
 const NOT_SOURCE = /(\.test\.|\/test-|\.md$|\.patch$|\/fixtures\/|\/tests\/)/;
 
-// Every non-test, non-doc file under scripts/ whose text names a Fix Version write.
 function writingFiles(): string[] {
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8' }).trim();
   const out = execFileSync('git', ['grep', '-lE', 'fix-version|fixVersions|setFixVersion|addFixVersionGated', '--', 'scripts/'], { cwd: root, encoding: 'utf8' });
   return out.split('\n').filter((f) => f && !NOT_SOURCE.test(f)).sort();
 }
 
-// The files of `files` that are neither a writer in the table nor a named read-only file.
 const unlisted = (files: string[]): string[] => files.filter((f) => !WRITER_TABLE.some((w) => w.site === f) && !READ_ONLY.includes(f));
 
 describe('versionWriteScope — a test project is not work (I13)', () => {

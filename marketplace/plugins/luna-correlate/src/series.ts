@@ -9,9 +9,6 @@ export function parseSeriesCsv(text: string): SeriesPoint[] {
     const c = r.split(",");
     const date = (c[di] ?? "").trim();
     if (!date) throw new Error(`series CSV row has an empty date cell: "${r}"`);
-    // The correlation join is an exact YYYY-MM-DD string match against the
-    // factor dates, so a non-ISO date would silently never join (n=0). Reject
-    // it at load time instead.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new Error(`series CSV row has a non-ISO (YYYY-MM-DD) date "${date}": "${r}"`);
     }

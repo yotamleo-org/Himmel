@@ -30,7 +30,6 @@ test("a judge session's parent is the console that dispatched it, across the bri
 test("consult children use their dispatch edge and stamped succession overrides the original console", () => {
   expect(graphOf("consult" as any, `dispatched by \`${CHIEF}\``).parent).toBe(CHIEF);
   expect(graphOf("worker", `your console is **\`${PRIOR}\`**\n- 20:16 LIVE — SUCCESSION accepted: ${CHIEF} replaces ${PRIOR}`).parent).toBe(CHIEF);
-  // the relay wording a worker improvised: it still names the new chief
   expect(graphOf("worker", `your console is **\`${PRIOR}\`**\n- 17:56 SUCCESSION accepted — relay from ${PRIOR}, new console ${CHIEF} (listed live), token kept`).parent).toBe(CHIEF);
 });
 
@@ -42,10 +41,8 @@ test("a cadence session is told by its cadence fragment or its unit name, an ope
   expect(cadenceOf("graphmap-himmel", ["claude"])).toBe("graphmap");
   expect(cadenceOf("scratch-session", ["claude"])).toBeNull();
   expect(cadenceOf("HIMMEL-1-N1-x-2026-10-30", ["claude", "-n", "x"])).toBeNull();
-  // only the --settings value, by exact file name: another settings file or a prompt that names it is not a cadence
   expect(cadenceOf("pid 8", ["claude", "--settings", "/home/u/non-cadence-settings.json"])).toBeNull();
   expect(cadenceOf("pid 9", ["claude", "-p", "read cadence-settings.json"])).toBeNull();
-  // every cadence the install registry offers is recognised
   const registry = JSON.parse(readFileSync(join(import.meta.dir, "../../himmelctl/lib/cadence-registry.json"), "utf8"));
   for (const c of registry.cadences) expect(CADENCE_IDS).toContain(c.id);
 });
@@ -76,47 +73,39 @@ test("usage sums each API call once (a call's records share its message id), pri
   const u = usageOf(lines, { autocompact: "200000", model: "opus" });
   expect(u).toEqual({
     calls: 3, input: 17, output: 190, cacheRead: 140000, cacheCreate: 1198,
-    // input×1 + cache_read×0.1 + cache_create×1.25 + output×5 (lib/burn-weights.sh, the worker-burn weights)
     costEq: Math.round(17 + 140000 * 0.1 + 1198 * 1.25 + 190 * 5),
-    resident: 50000, ceiling: 1000000, ceilingFrom: "window", fill: 5, // old: ceiling 200000 (autocompact), fill 25
+    resident: 50000, ceiling: 1000000, ceilingFrom: "window", fill: 5,
   });
 });
 
 test("the ceiling: the model's real window (1m for [1m], Fable, the aliases and Claude 5 or later, 200k for an older model), never --autocompact", () => {
   const lines = [turn("m1", { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 99999, cache_creation_input_tokens: 0 })];
   expect(usageOf(lines, { autocompact: "auto", model: "claude-opus-5-5[1m]" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: 10 });
-  expect(usageOf(lines, { autocompact: "", model: "sonnet" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: 10 }); // old: 200000, 50
+  expect(usageOf(lines, { autocompact: "", model: "sonnet" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: 10 });
   expect(usageOf(lines, { autocompact: "", model: "claude-opus-4-8" })).toMatchObject({ ceiling: 200000, ceilingFrom: "window", fill: 50 });
-  // lanes.json's haiku lane is 1000000; a session with no --model gets the station default's 1M (lane-calibration.md "What a plain launch reports")
   for (const model of ["haiku", "claude-haiku-5-5", ""]) expect(usageOf(lines, { autocompact: "", model })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: 10 });
 });
 
-// context-fill.sh's own formula (scripts/context-fill.sh:309) over the window a plain launch reports (1000000): a Claude 5 launch
-// with --autocompact 200000 is a percent of 1M, not of 200k.
 test("the ceiling: a 200000-autocompact Claude 5 launch fills as context-fill.sh computes it", () => {
   const tok = 190000;
   const lines = [turn("m1", { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: tok - 1, cache_creation_input_tokens: 0 })];
   const script = spawnSync("awk", ["-v", `t=${tok}`, "-v", "w=1000000", 'BEGIN{p = t * 100 / w; if (p > 100) p = 100; printf "%.0f", p}'], { encoding: "utf8" }).stdout;
   expect(script).toBe("19");
-  expect(usageOf(lines, { autocompact: "200000", model: "claude-opus-5-5" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: Number(script) }); // old: 95
+  expect(usageOf(lines, { autocompact: "200000", model: "claude-opus-5-5" })).toMatchObject({ ceiling: 1000000, ceilingFrom: "window", fill: Number(script) });
 });
 
-// a claudex worker declares its window in its launch env (claude-codex's CLAUDE_CODE_MAX_CONTEXT_TOKENS),
-// which wins over the --autocompact it ignores; a window nobody declared for a non-Claude model, or a fill past
-// 100 % (the ceiling is wrong), reads as not measured rather than a bogus percentage.
 test("the ceiling: a declared window wins; an unknown model or a fill past 100 % is not a percentage", () => {
   const at = (n: number) => [turn("m1", { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: n - 1, cache_creation_input_tokens: 0 })];
   expect(usageOf(at(238000), { autocompact: "200000", model: "gpt-6.1-sol", window: "272000" })).toMatchObject({ ceiling: 272000, ceilingFrom: "window", fill: 87.5 });
   expect(usageOf(at(100000), { autocompact: "", model: "gpt-6.1-sol" })).toMatchObject({ resident: 100000, fill: null });
-  expect(usageOf(at(238000), { autocompact: "200000", model: "claude-opus-4-8" })).toMatchObject({ resident: 238000, fill: null }); // old: model "opus" (now 1M)
-  expect(usageOf(at(50000), { autocompact: "200000", model: "gpt-6.1-sol", window: "" })).toMatchObject({ ceiling: 200000, ceilingFrom: "autocompact", fill: 25 }); // old: model "opus"
+  expect(usageOf(at(238000), { autocompact: "200000", model: "claude-opus-4-8" })).toMatchObject({ resident: 238000, fill: null });
+  expect(usageOf(at(50000), { autocompact: "200000", model: "gpt-6.1-sol", window: "" })).toMatchObject({ ceiling: 200000, ceilingFrom: "autocompact", fill: 25 });
 });
 
 test("a journal with no usage records is not measured, never zero", () => {
   expect(usageOf([rec({ type: "user", message: { role: "user", content: "hi" } })], { autocompact: "", model: "" })).toBeNull();
 });
 
-// the cloud lane's routing log and its GitHub read, as pure functions plus the read's TTL cache.
 const H = 60 * 60 * 1000, NOW = Date.parse("2026-10-07T12:00:00Z");
 const route = (ticket: string, cls: string, ago: number) => rec({ ticket, class: cls, reason: "x", brief: null, time: new Date(NOW - ago).toISOString() });
 

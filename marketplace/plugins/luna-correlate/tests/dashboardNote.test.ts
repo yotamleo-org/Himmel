@@ -19,24 +19,18 @@ const res: DashboardResult = {
 test("note carries disclaimer, banner, and a row per signal", () => {
   const md = formatDashboard(res);
   expect(md).toContain("not a diagnosis");
-  expect(md).toContain("comparisons");         // total tests disclosed
+  expect(md).toContain("comparisons");
   expect(md).toContain("BH-FDR q=0.1");
   expect(md).toContain("survived");
-  expect(md).toContain("among survivors");     // FDR-honest phrasing
+  expect(md).toContain("among survivors");
   expect(md).toContain("sleep_hours (2025-01-01+)");
   expect(md).toContain("Kp-index");
-  expect(md).toContain("best-lag selection");  // selection caveat present
+  expect(md).toContain("best-lag selection");
 });
 
 test("formatDashboard preserves caller row order (ordering is analyze's contract, not the formatter's)", () => {
-  // Shuffled relative to both survivor status AND n: the non-survivor (lower n)
-  // comes FIRST and the survivor (higher n) comes SECOND — the opposite of what a
-  // by-survivor or by-n resort would produce. This can only pass if formatDashboard
-  // renders rows in the exact order it is given, proving it does not (re)implement
-  // any ordering itself — that stays analyze's job (see its "Sort: survivors first"
-  // step in analyze.ts).
   const shuffled: DashboardResult = {
-    rows: [res.rows[1], res.rows[0]], // daylight/non-survivor (n=110) then Kp-index/survivor (n=120)
+    rows: [res.rows[1], res.rows[0]],
     testCount: res.testCount, pairCount: res.pairCount, lagCount: res.lagCount,
     fdrQ: res.fdrQ, survivorCount: res.survivorCount, familySize: res.familySize,
   };
@@ -50,17 +44,17 @@ test("dashboardJson round-trips the result", () => {
 
 test("renders a sub-0.001 p-value as <0.001, not 0", () => {
   const md = formatDashboard(res);
-  expect(md).toContain("<0.001");          // the p=4e-7 survivor row
-  expect(md).not.toMatch(/\| 0 \| ✓/);     // never display a rounded-to-zero p
+  expect(md).toContain("<0.001");
+  expect(md).not.toMatch(/\| 0 \| ✓/);
 });
 
 test("emits Obsidian Charts blocks (ranked |r| bar + lag profile) and keeps the table", () => {
   const md = formatDashboard(res);
   expect(md).toContain("```chart");
   expect(md).toContain("type: bar");
-  expect(md).toContain("indexAxis: y");          // horizontal ranked-|r| bar
-  expect(md).toContain("type: line");            // per-signal lag profile
-  expect(md).toContain("| series | factor |");   // table retained alongside charts
+  expect(md).toContain("indexAxis: y");
+  expect(md).toContain("type: line");
+  expect(md).toContain("| series | factor |");
 });
 
 test("ranked bar marks FDR survivors with a ✓ in the label", () => {
@@ -75,9 +69,9 @@ test("fmtP boundaries: 0.001 renders literally, a tiny p and exact 0 render <0.0
       lagProfile: [{ lag: 0, r: 0.5, n: 50 }] }],
     testCount: 1, pairCount: 1, lagCount: 1, fdrQ: 0.1, survivorCount: 1, familySize: 1,
   });
-  expect(formatDashboard(mk(0.001))).toContain("| 0.001 |");   // boundary: not <0.001
-  expect(formatDashboard(mk(0.0009))).toContain("<0.001");      // just inside
-  expect(formatDashboard(mk(0))).toContain("<0.001");           // exact 0 (r=±1) — never "0"
+  expect(formatDashboard(mk(0.001))).toContain("| 0.001 |");
+  expect(formatDashboard(mk(0.0009))).toContain("<0.001");
+  expect(formatDashboard(mk(0))).toContain("<0.001");
 });
 
 test("lag-profile line emits literal null for undefined-r lags (renders a gap)", () => {
@@ -89,17 +83,11 @@ test("lag-profile line emits literal null for undefined-r lags (renders a gap)",
   };
   const md = formatDashboard(withNull);
   expect(md).toContain("type: line");
-  expect(md).toMatch(/data: \[null,/);   // null token, not NaN/empty
+  expect(md).toMatch(/data: \[null,/);
   expect(md).not.toContain("NaN");
 });
 
 test("lag-profile chart caps at the first N rows given, by position — not by re-ranked |r|", () => {
-  // Deliberately NOT monotonic by |r| (analyze already ordered rows; the chart
-  // must trust that order and slice, not re-sort). Positions 0..5 carry
-  // correlations 0.5, 0.25, 0.45, 0.3, 0.4, 0.35 — so "first 4 by position"
-  // (s0, s1, s2, s3) and "top 4 by |r| magnitude" (s0, s2, s4, s5) disagree,
-  // which is exactly what distinguishes a position-based cap from a
-  // (wrong, re-ranking) magnitude-based one.
   const mkRow = (i: number, corr: number, surv: boolean): DashboardResult["rows"][number] => ({
     series: `s${i}`, factor: "f", bestLag: 0, n: 50, correlation: corr,
     pValue: 0.001, rateHigh: 1, rateLow: 1, rateRatio: 1, belowMinN: false, fdrSurvivor: surv,
@@ -115,7 +103,7 @@ test("lag-profile chart caps at the first N rows given, by position — not by r
   const md = formatDashboard(many);
   const lineBlock = md.slice(md.indexOf("## Lag profiles"));
   const titles = [...lineBlock.matchAll(/^  - title: "s(\d+) × f"/gm)].map(m => m[1]);
-  expect(titles).toEqual(["0", "1", "2", "3"]);   // first 4 by position, not top 4 by |r|
+  expect(titles).toEqual(["0", "1", "2", "3"]);
 });
 
 test("no chart blocks when no row is interpretable (table still renders)", () => {
@@ -126,6 +114,6 @@ test("no chart blocks when no row is interpretable (table still renders)", () =>
     testCount: 1, pairCount: 1, lagCount: 1, fdrQ: 0.1, survivorCount: 0, familySize: 0,
   };
   const md = formatDashboard(onlyBelowMin);
-  expect(md).toContain("| series | factor |");   // table present
-  expect(md).not.toContain("```chart");            // no chart for un-interpretable data
+  expect(md).toContain("| series | factor |");
+  expect(md).not.toContain("```chart");
 });

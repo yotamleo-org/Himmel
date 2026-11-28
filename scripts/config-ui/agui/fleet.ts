@@ -38,7 +38,6 @@ export const RECENT_MS = 60 * 60 * 1000;
 const SCRIPT_TIMEOUT_MS = 30_000;
 const CONSOLE_DOC_CONCURRENCY = 16;
 
-// fn over items with at most `limit` in flight; results keep the items' order.
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
@@ -59,20 +58,14 @@ export type FleetRow = {
   cloud: { url: string | null; phase: CloudPhase } | null;
   runtime: { startedAt: number; endedAt: number | null; elapsedMs: number } | null;
   console: string | null; live: boolean; lock: "held" | "released" | "unknown";
-  // the cadence an unattended scheduled session belongs to (cadenceOf), else null.
   cadence: string | null;
   lane: Lane; laneFrom: LaneFrom | null; backendModel: string | null; cost: CostRow | null; eval: EvalRow | null;
-  // the doc's last Results marker (worker_tail_status), the doc's last write, and the PR's URL.
   marker: string | null; lastSeenAt: number | null; prUrl: string | null;
   bus: BusCounts;
-  // worker_description (worker-identity.sh) for the row's doc, tabs and newlines folded; "" when it has no doc or the lookup failed.
   description: string;
 };
-// unacked: rulings (c=1) sent to the row that it has not answered; undelivered: messages it has not yet seen;
-// unbound: registered with the bus but never bound to a process.
 export type BusCounts = { unacked: number; undelivered: number; unbound: boolean };
 export type BusEdge = { from: string; to: string; n: number; unacked: number; lastAt: number; kinds: Record<string, number> };
-// kind: orphan = no live session owns it; wait = a live session's own long-running call; stuck = its pgrep -f wait matches itself.
 export type ProcessOrphan = { pid: number; owner: string; ageMin: number; kind: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
@@ -82,31 +75,23 @@ export type Usage = {
   calls: number; input: number; output: number; cacheRead: number; cacheCreate: number; costEq: number | null;
   resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
 };
-// processOrphans: tick's stale shell-tool wrappers; null when the inventory could not be read.
 export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; banks: { codex: CodexBank | null } };
 type CensusRow = { pid: string; name: string; model: string; doc: string; status: string; autocompact?: string; startedAt?: number | null };
 type Census = { census: Fleet["census"]; sessions: CensusRow[]; cloudRoutes?: string[]; manifests?: string[]; consoleDocs?: string[] };
 
-// A session name as the launchers write it; anything else in a doc is text, never a link.
 const SESSION = /^[A-Za-z0-9._+-]{1,160}$/;
 const plain = (s: string | undefined) => (s && SESSION.test(s) ? s : null);
 
-// Where a session sits, read from its own doc only. A worker's chief is the one its brief names, or the newest
-// chief it accepted in a `SUCCESSION accepted: <new> replaces <old>` bullet; a judge's is the chief that
-// dispatched it; a chief hangs under the operator (parent null) and names the chief it succeeded.
 export function graphOf(role: FleetRow["role"], doc: string): { parent: string | null; predecessor: string | null } {
   if (role === "console") return { parent: null, predecessor: plain(/successor to `?([^\s`]+?)(?:\.md)?`?[\s(]/.exec(doc)?.[1]) };
   let parent = plain(/your console is\W*`([^`]+)`/i.exec(doc)?.[1]);
   if (role === "judge" || role === "consult") parent ??= plain(/dispatched by\s*(?:>\s*)?`([^`]+)`/.exec(doc)?.[1]);
   if (role === "worker" || role === "judge" || role === "consult") {
-    // canonical `accepted: <new> replaces <old>`, or the relay wording `accepted — relay from <old>, new chief <new>`
     for (const m of doc.matchAll(/^- (?:[\d:]+ )?(?:LIVE — )?SUCCESSION accepted(?:: `?([^\s`]+)`? replaces| — relay from \S+, new console `?([^\s`,]+))/gm)) parent = plain(m[1] ?? m[2]) ?? parent;
   }
   return { parent, predecessor: null };
 }
 
-// A chief's own wrap is the line chief.sh wrap writes (`WRAPPED — <text>`) under `## Results`, as the shell
-// reader scopes it; `WRAPPED N2470 (#2951 → …)` is a note about a worker, and a quoted wrap above Results is prose.
 const ownWrap = (doc: string) => {
   const at = doc.search(/^## Results/m);
   return at >= 0 && /^- (?:[\d:]+ )?WRAPPED —/m.test(doc.slice(at));
@@ -116,9 +101,6 @@ const WINDOW_1M = 1_000_000, WINDOW = 200_000;
 type Tally = Omit<Usage, "costEq" | "ceiling" | "ceilingFrom" | "fill">;
 const count = (x: unknown) => (Number.isSafeInteger(x) && (x as number) >= 0 ? (x as number) : 0);
 
-// One API call writes one record per content block, all with its message id and usage: each id counts once.
-// resident = the input side of the newest main-thread call (input + cache read + cache create), the tokens in
-// the window on that turn (context-fill.sh's per-turn count); subagent calls run in their own windows.
 function tallyOf(lines: string[]): Tally | null {
   const t: Tally = { calls: 0, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, resident: null };
   const seen = new Set<string>();
@@ -136,14 +118,6 @@ function tallyOf(lines: string[]): Tally | null {
   return t.calls ? t : null;
 }
 
-// The fill is context-fill.sh's: the newest main-thread turn's input + cache read + cache create (its last_assistant_input_tokens,
-// scripts/context-fill.sh:270-286, subagent calls left out) over the model's window (the HUD's context_window_size, :439), as
-// p = t * 100 / w (:309); this keeps one decimal where the script prints an integer.
-// The ceiling is the model's real window, the one context-fill.sh divides by: the
-// window the launch declared (claude-codex's CLAUDE_CODE_MAX_CONTEXT_TOKENS, which a claudex session honours), else a
-// Claude model's own window. --autocompact only moves where a session compacts, never its window (a plain launch
-// with --autocompact 200000 still reports 1M), so it is the ceiling only for a non-Claude model nobody declared a
-// window for; with none of these, or a fill past 100 % (the ceiling is wrong), the fill is not measured.
 const num = (s: string | undefined) => (s && /^\d+$/.test(s) ? Number(s) : 0);
 const windowOf = (model: string) =>
   model === "" || /\[1m\]$/i.test(model) || /fable|^(?:opus|sonnet|haiku)$/i.test(model) || Number(/(?:opus|sonnet|haiku)-(\d+)/i.exec(model)?.[1]) >= 5 ? WINDOW_1M : WINDOW;
@@ -164,20 +138,16 @@ export const usageOf = (lines: string[], c: { autocompact: string; model: string
 function runScript(script: string, env: Record<string, string | undefined>): Promise<Census> {
   return new Promise((ok) => {
     execFile("bash", [script], { env: env as NodeJS.ProcessEnv, timeout: SCRIPT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
-      try { if (!err) return ok(JSON.parse(stdout)); } catch { /* fall through */ }
+      try { if (!err) return ok(JSON.parse(stdout)); } catch { }
       ok({ census: "unavailable", sessions: [] });
     });
   });
 }
 
-// the shell-tool wrappers tick reports as orphans, from the chief kit's own inventory (`--list`: one
-// `pid=<pid> owner=<session> age=<n>m` row each); read-only, and null when it failed rather than an empty list.
-// a wrapper owned by a live session is that session's own long-running call: a "wait", not an orphan.
 const SELF_PGREP = /(?:until\s+!\s+|while\s+)pgrep\s+((?:-\w+\s+)*?-\w*f\w*(?:\s+-\w+)*)\s+(?:(?:'\\''|'|\\?")([^'"]*)|(\S+))/g;
 async function selfMatches(pid: number, env: Record<string, string | undefined>): Promise<boolean> {
   try {
     const argv = (await readFile(join(env.CLAUDE_SESSIONS_PROC || "/proc", String(pid), "cmdline"), "utf8")).split("\0").join(" ");
-    // -x anchors the pattern to the whole command line, -i ignores case, -v selects the wrapper when the pattern does not match it
     return [...argv.matchAll(SELF_PGREP)].some((m) => {
       const pat = (m[2] ?? m[3]).replace(/\\+$/, "");
       try { return new RegExp(/-\w*x/.test(m[1]) ? `^(?:${pat})$` : pat, /-\w*i/.test(m[1]) ? "i" : "").test(argv.trim()) !== /-\w*v/.test(m[1]); } catch { return false; }
@@ -260,7 +230,6 @@ async function processOrphansOf(opts: { script: string; env: Record<string, stri
   }));
 }
 
-// the GitHub repo a PR number belongs to — CONFIG_UI_GITHUB_REPO (owner/name), else this checkout's
 const slugs = new Map<string, string | null>();
 async function repoSlugOf(checkout: string, env: Record<string, string | undefined>): Promise<string | null> {
   const SLUG = /^[\w.-]+\/[\w.-]+$/;
@@ -275,13 +244,11 @@ async function repoSlugOf(checkout: string, env: Record<string, string | undefin
 }
 const prUrlOf = (slug: string | null, pr: number | null) => (slug && pr !== null ? `https://github.com/${slug}/pull/${pr}` : null);
 
-// The cloud sessions the chief buckets' routing logs name, each a row under the chief its brief names; a GitHub
-// read that failed leaves every one unknown (no PR, no URL) rather than failing the fleet.
 const CLOUD_STATE: Record<CloudPhase, FleetState> = { working: "running", done: "idle", blocked: "idle", merged: "wrapped", closed: "wrapped", unknown: "unknown" };
 async function cloudRows(logs: string[], env: Record<string, string | undefined>, now: number): Promise<FleetRow[]> {
   const read: { lines: string[]; bucket: string }[] = [];
   for (const log of logs) {
-    try { read.push({ lines: (await readFile(log, "utf8")).split("\n"), bucket: dirname(log) }); } catch { /* unreadable: skip */ }
+    try { read.push({ lines: (await readFile(log, "utf8")).split("\n"), bucket: dirname(log) }); } catch { }
   }
   const routes: CloudRoute[] = cloudRoutes(read, now);
   if (!routes.length) return [];
@@ -299,11 +266,6 @@ async function cloudRows(logs: string[], env: Record<string, string | undefined>
   }));
 }
 
-// A row's description is the resolver's (the doc's field, the ticket title, the PR title, the H1, the stem); never a
-// second derivation here. The resolver can reach Jira and GitHub, so a lookup is one bash call per listed row, run in
-// the background: it is killed with its process group after DESC_TIMEOUT_MS, a request waits at most DESC_WAIT_MS for
-// the ones it started and starts at most DESC_BATCH, and the outcome (a failure is "") is cached on the doc's mtime read
-// BEFORE the call, so a poll never repeats one. A row with no answer yet shows its name alone.
 const DESC_TIMEOUT_MS = 10_000;
 const DESC_WAIT_MS = 2_000;
 const DESC_BATCH = 8;
@@ -311,13 +273,12 @@ const descs = new Map<string, { mtime: number; text: string }>();
 const inflight = new Map<string, Promise<void>>();
 function lookup(doc: string, mtime: number, lib: string, env: Record<string, string | undefined>): Promise<void> {
   return new Promise((done) => {
-    // spawn, not execFile: execFile drops `detached`, so its child would share our process group and the group kill below would miss it
     const child = spawn("bash", ["-c", 'source "$1" || exit 1; worker_description "$2" | tr -s "\\t\\n" "  "', "bash", lib, doc],
       { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
     let out = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (b) => { if (out.length < 64 * 1024) out += b; });
-    const timer = setTimeout(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ } }, Number(env.HIMMEL_FLEET_DESC_TIMEOUT_MS) || DESC_TIMEOUT_MS);
+    const timer = setTimeout(() => { try { process.kill(-child.pid!, "SIGKILL"); } catch { } }, Number(env.HIMMEL_FLEET_DESC_TIMEOUT_MS) || DESC_TIMEOUT_MS);
     timer.unref();
     let settled = false;
     const finish = (text: string) => {
@@ -366,7 +327,6 @@ async function describe(docs: string[], script: string, env: Record<string, stri
 const NO_BUS: BusCounts = { unacked: 0, undelivered: 0, unbound: false };
 const BUS_KINDS = new Set(["ruling", "report", "proposal", "data"]);
 
-// The bus's edges and each session's counts, from busEvents' metadata; an unreadable or absent store is no traffic.
 const BUS_WAIT_MS = 500;
 type BusRead = { edges: BusEdge[]; rows: Map<string, BusCounts>; until: number };
 const busCache = new Map<string, { sig: string; read: BusRead }>();
@@ -397,7 +357,7 @@ async function busRead(root: string): Promise<BusRead | null> {
   } catch { return null; }
   const edges = new Map<string, BusEdge>(), rows = new Map<string, BusCounts>();
   for (const msg of msgs.values()) {
-    if (!msg.f || !msg.r || msg.t === undefined) continue; // a follow-up whose send is gone
+    if (!msg.f || !msg.r || msg.t === undefined) continue;
     const ruling = msg.c === 1 && !msg.acked && !msg.expired;
     const edge = edges.get(`${msg.f}\0${msg.r}`) ?? { from: msg.f, to: msg.r, n: 0, unacked: 0, lastAt: 0, kinds: {} };
     edges.set(`${msg.f}\0${msg.r}`, edge);
@@ -431,16 +391,11 @@ async function busOf(root: string, env: Record<string, string | undefined>): Pro
   return { edges, of: (name) => ({ ...(rows.get(name) ?? NO_BUS), unbound: !!peers[name] && peers[name].pid === undefined }) };
 }
 
-// where a chief doc records its release token: a backticked lock bullet, or the fenced block ACTION ZERO fills in
-// under "Its release token is:" (a block still reading `none yet — …` has spaces, so it is no token)
 const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release token is:\s*\n\s*```[^\n]*\n\s*[^\s`]+\s*\n\s*```/i];
 
 const roleOf = (name: string, doc: string): FleetRow["role"] =>
   /-(console|chief)$/.test(name) ? "console" : /(^|-)consult(-|$)/i.test(name) ? "consult" : /(^|-)judge(-|$)|(^|-)J\d+(-|$)/i.test(name) ? "judge" : doc ? "worker" : "interactive";
 
-// Scheduled sessions. The ids are scripts/himmelctl/lib/cadence-registry.json's, plus luna-fb (the luna capture loop); the
-// runner basenames in scripts/lib/cadence-format.sh (CADENCE_RUNNER_BASENAMES) start with one of them. A cadence run is
-// usually unnamed but carries its --settings cadence-settings.json fragment in its argv (pipeline-cadence.sh).
 export const CADENCE_IDS = ["pipeline", "qmd", "graphmap", "drift-fix", "upstream-watch", "security-audit", "doctor", "pull-cadence", "vault-stall", "rollup", "luna-fb"];
 const CADENCE_NAME = new RegExp("^(" + CADENCE_IDS.join("|") + ")(?:-cadence|-[a-z]+)?$");
 export function cadenceOf(name: string, argv: string[]): string | null {
@@ -450,7 +405,6 @@ export function cadenceOf(name: string, argv: string[]): string | null {
   return settings?.split("/").pop() === "cadence-settings.json" ? "cadence" : null;
 }
 
-// The PR a worker doc names last: `READY <pr> ...` or `PR <n>` / `PR #<n>` in its bullets.
 function prOf(text: string): number | null {
   let pr: number | null = null;
   for (const m of text.matchAll(/^- .*?\b(?:READY|PR) #?(\d+)\b/gm)) pr = Number(m[1]);
@@ -464,7 +418,7 @@ function runtimeOf(start: unknown, fallback: number | undefined, doc: string, wr
   let endedAt: number | null = null;
   if (wrapped) {
     const time = [...doc.matchAll(/^- (\d\d):(\d\d) WRAPPED\b/gm)].at(-1);
-    if (!time) return null; // Unknown end is not a running clock.
+    if (!time) return null;
     const end = new Date(docAt);
     end.setHours(Number(time[1]), Number(time[2]), 0, 0);
     endedAt = end.getTime();
@@ -480,10 +434,9 @@ function stateOf(status: string, sessionStatus: unknown): FleetState {
   return sessionStatus === "busy" ? "running" : "idle";
 }
 
-// The one argument that says what a call is doing (App.tsx's summarize, on the server side).
 function summarize(args: string): string {
   let a: Record<string, unknown> | null = null;
-  try { const v = JSON.parse(args); a = v && typeof v === "object" ? v : null; } catch { /* streaming */ }
+  try { const v = JSON.parse(args); a = v && typeof v === "object" ? v : null; } catch { }
   if (!a) return args;
   for (const k of ["description", "command", "file_path", "pattern", "url", "query"]) if (typeof a[k] === "string") return a[k] as string;
   const first = Object.values(a).find((x) => typeof x === "string");
@@ -501,7 +454,7 @@ async function fold(journal: string): Promise<Folded> {
   const { lines } = await mergeJournalFiles(paths);
   const mapper = createJournalMapper();
   let view = initialView();
-  const rounds: number[] = []; // the findings count of every critic-panel report, in order
+  const rounds: number[] = [];
   for (const l of lines) for (const e of mapper.pushLine(l)) {
     const review = e.type === "STATE_SNAPSHOT" ? (e.snapshot as { review?: { findings?: unknown[] } } | undefined)?.review : undefined;
     if (review) rounds.push(review.findings?.length ?? 0);
@@ -516,12 +469,11 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const t3P = startEarly(t3Of(opts));
   const census = await runScript(opts.script, opts.env);
   const t3Read = async () => ({ read: await t3P, owned: new Map<number, string | null>((await t3P)?.owned.map((o) => [o.pid, o.thread]) ?? []) });
-  // the codex probe's cache, read once per request; unreadable, stale or reset is null.
   const ttl = Number(opts.env.CODEX_USAGE_CACHE_TTL_SECONDS);
   let codex: CodexBank | null = null;
   try {
     codex = readCodexBank(await readFile(opts.env.CODEX_USAGE_CACHE || join(opts.home, ".himmel", "cache", "codex-bank.json"), "utf8"), opts.now, ttl > 0 ? ttl : undefined);
-  } catch { /* no probe cache: unmeasured */ }
+  } catch { }
   const banks = { codex };
   if (census.census === "unavailable") {
     const t3 = await t3Read();
@@ -530,7 +482,6 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
     if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
     return new Promise((ok) => {
-      // The lock owner resolves legacy keys and distinguishes free from corrupt or unreadable.
       execFile("bash", [join(dirname(opts.script), "../handover/queue-lock.sh"), "status", file],
         { env: opts.env as NodeJS.ProcessEnv, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) => {
           if (!err && stdout.trim() === "free") return ok("released");
@@ -544,13 +495,13 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     if (!console) continue;
     try {
       const m = JSON.parse(await readFile(file, "utf8"));
-      const list = m.workers ?? (legacyNamesOn(opts.env) ? m.legs : undefined); // legacy wire fallback
+      const list = m.workers ?? (legacyNamesOn(opts.env) ? m.legs : undefined);
       if (m.schema !== 1 || !Array.isArray(list)) continue;
       for (const l of list) if (typeof l.doc === "string") {
         const at = Date.parse(l.added);
         edges.set(l.doc, { console, at: Number.isFinite(at) ? at : undefined });
       }
-    } catch { /* malformed or unreadable manifest: no edge */ }
+    } catch { }
   }
   const busP = startEarly(busOf(busRootOf(opts.env, opts.home), opts.env)), orphanListP = startEarly(orphanListOf(opts)), cloudP = startEarly(cloudRows(census.cloudRoutes ?? [], opts.env, opts.now));
   const archived: [string, string][] = [];
@@ -581,50 +532,42 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
     try {
       const env = (await readFile(join(opts.env.CLAUDE_SESSIONS_PROC || "/proc", c.pid, "environ"), "utf8")).split("\0");
       launch = Object.fromEntries(env.filter((v) => v.includes("=")).map((v) => { const i = v.indexOf("="); return [v.slice(0, i), v.slice(i + 1)]; }));
-    } catch { /* unavailable launch record: use doc or manifest */ }
+    } catch { }
     if (launch.CLAUDE_CONFIG_DIR) await registerConfigRoot(launch.CLAUDE_CONFIG_DIR);
     let argv: string[] = [];
-    try { argv = (await readFile(join(opts.env.CLAUDE_SESSIONS_PROC || "/proc", c.pid, "cmdline"), "utf8")).split("\0"); } catch { /* unavailable: the name decides */ }
+    try { argv = (await readFile(join(opts.env.CLAUDE_SESSIONS_PROC || "/proc", c.pid, "cmdline"), "utf8")).split("\0"); } catch { }
     let rec: { sessionId?: unknown; status?: unknown; name?: unknown; startedAt?: unknown } = {};
     const configs = launch.CLAUDE_CONFIG_DIR ? [launch.CLAUDE_CONFIG_DIR] : [join(opts.home, ".claude"), join(opts.home, ".claude-codex")];
     for (const config of configs) {
-      try { rec = JSON.parse(await readFile(join(config, "sessions", `${c.pid}.json`), "utf8")); break; } catch { /* not yet written in this lane */ }
+      try { rec = JSON.parse(await readFile(join(config, "sessions", `${c.pid}.json`), "utf8")); break; } catch { }
     }
     const run = typeof rec.sessionId === "string" ? rec.sessionId : null;
     const found = run ? await resolveJournal(opts.home, run) : null;
     const journal = found && "path" in found ? found.path : null;
     let view: View | null = null, tally: Tally | null = null, rounds: number[] = [];
     if (journal) {
-      // Live if any of its files was written recently: a subagent can be busy while the main journal is quiet.
       const { paths } = await sessionFiles(journal);
       const mtimes = await Promise.all(paths.map((p) => stat(p).then((s) => s.mtimeMs, () => 0)));
       if (opts.now - Math.max(0, ...mtimes) > RECENT_MS && roleOf(c.name, c.doc) === "interactive") return null;
-      // Only a listed session keeps its fold: a quiet one left off the page drops out of the cache below.
       seen.add(journal);
       ({ view, tally, rounds } = await fold(journal));
     }
     let doc = "", docAt = opts.now;
-    if (c.doc) try { doc = await readFile(c.doc, "utf8"); docAt = (await stat(c.doc)).mtimeMs; } catch { /* moved or gone: no doc */ }
-    // A session started without -n still has the name the harness gave it.
+    if (c.doc) try { doc = await readFile(c.doc, "utf8"); docAt = (await stat(c.doc)).mtimeMs; } catch { }
     const name = c.name || (typeof rec.name === "string" ? rec.name : "") || `pid ${c.pid}`;
     const role = roleOf(name, c.doc);
-    // a chief's doc is its operating contract and names other lanes in prose: only its launch record says its lane
     const { lane, laneFrom } = laneOf(launch, role === "console" ? "" : doc);
     const backendModel = backendModelOf(lane, launch, c.model || null);
     const tools = view ? Object.values(view.tools).sort((a, b) => b.start - a.start) : [];
     const subs = view ? view.agentOrder.filter((id) => id !== "main") : [];
     const t0 = view?.t0;
     const ticket = /^([A-Z][A-Z0-9]+-\d+)\b/.exec(name)?.[1] ?? null;
-    // A wrapped worker's window is closed: its codex price must not grow with later account usage (priced only while live).
     const ids = { session: run ?? `pid ${c.pid}`, worker: name, ticket, model: backendModel };
     const graph = graphOf(role, doc);
-    // a chief is live only while its lock is held and wrapped only by its own wrap line once the lock is free (an
-    // unreadable lock is neither); every other role's state is the last bullet's marker
     const lock = role === "console" ? await lockOf(c.doc, doc) : "unknown";
     const wrapped = role === "console" ? ownWrap(doc) && lock === "released" : c.status === "WRAPPED";
     const live = role === "console" ? lock === "held" : !wrapped;
     const status = role === "console" ? (wrapped ? "WRAPPED" : live && c.status !== "WRAPPED" ? c.status : "") : c.status;
-    // Accepted succession in the doc overrides the original launch environment.
     const parent = role === "console" ? null : graph.parent ?? plain(launch.HIMMEL_CONSOLE_NAME) ?? edges.get(c.doc)?.console ?? null;
     return {
       run, pid: Number(c.pid), name, role, model: c.model || null,
@@ -643,32 +586,26 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       runtime: runtimeOf(rec.startedAt ?? c.startedAt, edges.get(c.doc)?.at ?? t0, doc, wrapped, opts.now, docAt),
     };
   }));
-  // the rows that show a doc: only these get their description looked up
   const described: [FleetRow, string][] = [];
   census.sessions.forEach((c, i) => { const r = rows[i]; if (r && c.doc) described.push([r, c.doc]); });
   const taken = new Set(rows.map((r) => r?.name));
   const built = await builtP;
-  // the first readable doc of a name wins, in census order; an expired or unreadable one never hides a later one
   built.forEach((row, i) => { if (row && !taken.has(row.name)) { taken.add(row.name); rows.push(row); described.push([row, archived[i][0]]); } });
   const descOf = await describe(described.map(([, f]) => f), opts.script, opts.env);
   for (const [r, f] of described) {
     const text = descOf(f);
-    // the stem is the doc's name, already shown unredacted; the redactor would mask a long stem as a token run
     r.description = text === basename(f, ".md") ? text : opts.redact(text);
   }
   const cloud = await cloudP;
-  // A local worker on a cloud session's ticket is its shepherd: it hangs under the cloud node, not the chief.
   for (const r of rows) {
     const c = r?.role === "worker" && cloud.find((x) => x.ticket === r.ticket);
     if (r && c && r.console === c.console) r.parent = c.name;
   }
-  // Drop the folds of sessions that left the fleet, so the cache does not grow with every session ever seen.
   for (const journal of folds.keys()) if (!seen.has(journal)) folds.delete(journal);
   const sessions = [...rows.filter((r): r is FleetRow => r !== null), ...cloud];
   const slug = await repoSlugOf(join(dirname(opts.script), "../.."), opts.env);
   const bus = await busP;
   for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); r.bus = bus.of(r.name); }
-  // orphan-loops.sh names an owner with every character outside [A-Za-z0-9_.-] turned into `_`
   const liveOwners = new Set(sessions.filter((r) => r.live && r.role !== "cloud").map((r) => r.name.replace(/[^A-Za-z0-9_.-]/g, "_")));
   const t3 = await t3Read();
   return { census: census.census, generatedAt: opts.now, sessions, edges: bus.edges, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3ThreadsOf(t3.read, opts.now, opts.redact), banks };

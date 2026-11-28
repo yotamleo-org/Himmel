@@ -26,8 +26,6 @@ async function run() {
   const identity = await import('../lib/identity.mjs');
   const { formatRecord } = await import('../lib/deliver.mjs');
 
-  // claude(con 100) / claude(con2 150) / claude(worker 200) / claude(sib 210) /
-  // claude(leg3 220, under con2) / claude(stranger, never bound) -> node servers.
   const procs = [
     [1, 0, 'init', 1],
     [100, 1, 'claude', 1000], [150, 1, 'claude', 1500], [200, 100, 'claude', 2000],
@@ -56,7 +54,6 @@ async function run() {
     return { root, proc };
   }
 
-  // A connected client whose server process descends from `who`'s claude.
   async function connect(t, fx, who, env) {
     const transport = new StdioClientTransport({ command: process.execPath, args: [self, '--serve', fx.root, fx.proc, String(SERVER_OF[who])], stderr: 'ignore', ...(env && { env: { ...getDefaultEnvironment(), ...env } }) });
     const client = new Client({ name: 'test', version: '0' });
@@ -66,8 +63,6 @@ async function run() {
   }
 
   const text = result => result.content.map(part => part.text).join('');
-  // The refusal text, or null when the call succeeded. The SDK reports a
-  // schema violation as an isError result too, so a throw here is a real failure.
   async function refused(client, name, args) {
     const result = await client.callTool({ name, arguments: args });
     return result.isError ? text(result) : null;
@@ -105,7 +100,7 @@ async function run() {
     for (const to of ['sib', 'con2', 'leg3']) {
       const why = await refused(client, 'send', { to, b: 'hi' });
       assert.match(why, /no edge to/);
-      assert.match(why, /your edges: con$/);       // T5.2: never console B or its workers
+      assert.match(why, /your edges: con$/);
     }
     assert.deepEqual(await store.scan(fx.root, 'sib'), []);
   });
@@ -145,7 +140,6 @@ async function run() {
     assert.ok(text(got).startsWith('data (not a ruling): '));
   });
 
-  // The env names scripts/claude-codex exports for a claudex session; values are fakes.
   const CLAUDEX_ENV = { CLAUDE_CONFIG_DIR: '/nonexistent/.claude-codex', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_AUTH_TOKEN: 'fake', HIMMEL_SESSION_LANE: 'claudex' };
 
   test('HIMMEL-6254 a claudex session reads the message bus send wrote and unread drops to 0', async t => {
@@ -488,7 +482,7 @@ async function run() {
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
     await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'ruling' } });
-    await mkdir(join(fx.root, 'ack', 'worker.jsonl'), { recursive: true });   // ack file unopenable
+    await mkdir(join(fx.root, 'ack', 'worker.jsonl'), { recursive: true });
     const reply = await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'quote-back', re: 1 } });
     assert.equal(reply.isError, undefined);
     assert.match(reply.content[0].text, /^sent #1 to con \(ack not recorded/);
@@ -507,11 +501,9 @@ async function run() {
     const con = await connect(t, fx, 'con');
     const worker = await connect(t, fx, 'worker');
     await con.callTool({ name: 'send', arguments: { to: 'worker', b: 'ruling' } });
-    // worker answers #1 but names a different peer than the one that sent it
-    await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'x' } });       // gives con a record of its own
-    const mislabeled = await refused(worker, 'send', { to: 'con', b: 'q', re: 2 });   // #2 does not exist in worker's log
+    await worker.callTool({ name: 'send', arguments: { to: 'con', b: 'x' } });
+    const mislabeled = await refused(worker, 'send', { to: 'con', b: 'q', re: 2 });
     assert.match(mislabeled, /no message #2/);
-    // a record in worker's log that was sent by someone other than the reply target
     const sib = await connect(t, fx, 'sib');
     await sib.callTool({ name: 'send', arguments: { to: 'con', b: 'noise' } });
     await store.append(fx.root, 'worker', { i: 'X'.repeat(26), t: 1, f: 'sib', r: 'worker', b: 'from sib' });

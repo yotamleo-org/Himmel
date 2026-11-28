@@ -6,8 +6,6 @@
 import { appendFileSync, chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-// head = the doc's title tail and brief lines above Results (the graph link); autocompact = the
-// --autocompact argv. The chief succeeded a chief that is no longer live; the worker's brief names the chief.
 type Member = { pid: number; name: string; run: string; model: string; status: "busy" | "idle"; doc?: string[]; head?: string[]; autocompact?: string };
 export const PRIOR_CHIEF = "HIMMEL-nextleg-2026-10-07ZY-roadmap-chief";
 export const FLEET = {
@@ -25,7 +23,6 @@ let seq = 0;
 const rec = (m: Member, o: Record<string, unknown>) =>
   JSON.stringify({ isSidechain: false, sessionId: m.run, timestamp: new Date(Date.now() - 60_000 + seq * 10).toISOString(), uuid: `u-${++seq}`, ...o }) + "\n";
 const prompt = (m: Member, text: string, side = {}) => rec(m, { type: "user", parentUuid: null, ...side, message: { role: "user", content: text } });
-// every call carries the usage record a real transcript writes on it.
 export const USAGE = { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 40000, cache_creation_input_tokens: 0 };
 const call = (m: Member, id: string, name: string, input: Record<string, unknown>, side = {}) =>
   rec(m, { type: "assistant", ...side, message: { id: `m-${id}`, role: "assistant", stop_reason: "tool_use", model: "claude-opus-5-5", usage: USAGE, content: [{ type: "tool_use", id, name, input }] } });
@@ -66,11 +63,6 @@ export type FleetFixture = {
   gh: { calls: string; reply: string; rc: string };
 };
 
-// the cloud lane, opt-in ({ cloud: true }). The chief's bucket carries cloud-route.jsonl (what
-// cloud-route.mjs appends) and the briefs it wrote; GitHub is a stub gh (CONFIG_UI_GH) that logs each call's argv
-// and answers the batched search with gh-reply.json. Ticket 905 reported CLOUD-DONE on open PR 1905 and has a live
-// local shepherd worker; 906 has no PR yet; 907 merged. 908 was routed LOCAL-NATIVE, 909
-// went CLOUD-OK too long ago, and 910's newest routing is BLOCKED: none of the three is a cloud session.
 export const CLOUD = {
   shepherd: { pid: 4105, name: "HIMMEL-905-N9005-cloud-shepherd-2026-10-07", run: "1a000000-0000-4000-8000-000000000005", model: "sonnet", status: "busy",
     head: ["", "> **You are N9005.** Your console is **`HIMMEL-nextleg-2026-10-07ZZ-roadmap-chief`**."], doc: ["- 10:00 LIVE — shepherding PR 1905"] } satisfies Member,
@@ -81,7 +73,6 @@ const routed = (ticket: string, cls: string, ago: number, brief: string | null) 
   JSON.stringify({ ticket, class: cls, reason: "x", brief, time: new Date(Date.now() - ago).toISOString() }) + "\n";
 const prNode = (number: number, ticket: string, state: string, comments: string[]) =>
   ({ number, state, title: `feat: [${ticket}] cloud work`, comments: { nodes: comments.map((body) => ({ body })) } });
-// One alias per routed ticket, in ticket order (905, 906, 907); a PR whose title cites another ticket is not its.
 export const GH_REPLY = { data: {
   t0: { nodes: [prNode(1880, "HIMMEL-9050", "OPEN", [`CLOUD-DONE ${CLOUD.url}`]), prNode(1905, "HIMMEL-905", "OPEN", ["looks fine", `CLOUD-DONE ${CLOUD.url}\n\nHead SHA: abc`])] },
   t1: { nodes: [] },
@@ -115,7 +106,6 @@ export function fleetFixture(dir: string, opts: { cloud?: boolean } = {}): Fleet
   chmodSync(join(dir, "gh"), 0o755);
   writeFileSync(gh.reply, JSON.stringify(GH_REPLY));
   writeFileSync(gh.rc, "0");
-  // the process-orphan inventory, silent by default so no suite reads the real process table.
   const orphans = join(dir, "orphan-loops.sh");
   writeFileSync(orphans, "#!/bin/sh\nexit 0\n");
   chmodSync(orphans, 0o755);

@@ -25,10 +25,6 @@ export function aggregateHourly(time: string[], values: (number | null)[]): Dail
     const v = values[i];
     if (v === null || v === undefined || Number.isNaN(v)) continue;
     const date = time[i].slice(0, 10);
-    // The downstream join is an exact YYYY-MM-DD string match against strictly
-    // ISO-validated series/location dates, so a non-ISO date here would silently
-    // never join. The live path requests timezone=UTC (ISO timestamps), but guard
-    // the exported function against any other shape (same rationale as series.ts).
     if (!ISO.test(date)) {
       throw new Error(`[luna-correlate] open-meteo hourly timestamp is not ISO YYYY-MM-DD-prefixed: "${time[i]}"`);
     }

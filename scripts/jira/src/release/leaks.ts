@@ -6,10 +6,6 @@ import type { IssueSnap } from './types.js';
 
 export { admits };
 
-// A frozen version's leaks: the tickets open in it that are neither in its
-// frozen set nor ruled in by a ledger row. Jira UI and MCP writes cannot be
-// gated, so this diff is what catches them.
-
 /** Open tickets carrying `version`, minus the frozen keys and the keys the ledger admits. Sorted. */
 export function leakDiff(
   version: string,

@@ -45,7 +45,6 @@ const fixVersion = (name: string): Named => ({ ...(recorded.versions.find((v) =>
 class FakeJira {
   issues = new Map<string, Fields>();
   links: Array<{ id: string; type: string; inward: string; outward: string }> = [];
-  // Fields Jira accepts with a 2xx and never stores (edit screen or scheme).
   dropped = new Set<string>();
 
   constructor() {
@@ -167,8 +166,6 @@ beforeEach(() => {
 const names = (v: unknown): string[] => (v as Named[]).map((x) => x.name);
 
 describe('the stub agrees with the recorded Jira link pair', () => {
-  // Recorded: link 19707 was made by `link <a> --blocked-by <b>` (POST
-  // inward=<b>), link 19708 by a blocks link from the first key to the third.
   it('replays the real GET entries for both keys of both links', async () => {
     for (const key of ['HIMMEL-6494', 'HIMMEL-5556', 'HIMMEL-6572']) jira.issues.set(key, {});
     await run('link', 'HIMMEL-6494', '--blocked-by', 'HIMMEL-5556');
@@ -200,7 +197,6 @@ describe('edit: every field the CLI sends is there when read back', () => {
     assertState();
   });
 
-  // The 4640 class: Jira answers 2xx and keeps the old value.
   it.each([
     ['priority', ['--priority', 'Highest']],
     ['summary', ['--title', 'renamed']],
@@ -229,14 +225,10 @@ describe('edit: every field the CLI sends is there when read back', () => {
 });
 
 describe('link: the printed line and both ends read back the same direction', () => {
-  // `<A> <relation> <B>` as the web UI shows it from A's side.
   const reads = async (a: string, b: string, relation: string): Promise<void> => {
     expect(await run('links', a)).toContain(`${a} ${relation} ${b}`);
   };
 
-  // What Jira itself holds: the blocker's entry names the blocked issue as
-  // outwardIssue, the blocked issue's entry names the blocker as inwardIssue
-  // (the recorded pair above). Independent of what `links` prints.
   const stored = async (blocker: string, blocked: string): Promise<void> => {
     const raw = async (key: string) =>
       ((await jira.request('GET', `/issue/${key}?fields=issuelinks`)) as { fields: { issuelinks: unknown[] } }).fields.issuelinks;
@@ -298,8 +290,6 @@ describe('fix-version and affects-version verbs land', () => {
   });
 });
 
-// The 4640 class again: Jira answers 2xx and keeps the old value, so each write
-// reads the issue back and fails loud instead of printing success.
 describe('writes fail loud when Jira drops them', () => {
   it('transition', async () => {
     jira.dropped.add('status');

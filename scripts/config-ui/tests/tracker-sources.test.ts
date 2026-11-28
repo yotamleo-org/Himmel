@@ -22,7 +22,6 @@ const ISSUES = [
   { number: 14, title: "Dropped", state: "CLOSED", stateReason: "NOT_PLANNED", labels: [], milestone: null, updatedAt: "2026-10-04T00:00:00Z" },
 ];
 
-// A scratch home with an optional Jira mirror, a gh stub that logs its argv, and a Jira CLI stub that must stay unused.
 function scratch(o: { mirror?: boolean; ghAuth?: boolean; issues?: unknown } = {}) {
   const d = mkdtempSync(join(tmpdir(), "tracker-sources-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -247,7 +246,7 @@ test("a project launched from another checkout keeps its own tracker: the checko
   const s = scratch({ mirror: true });
   const checkout = join(s.d, "checkout"), project = join(s.d, "project"), store = join(s.d, "store");
   for (const p of [checkout, project, store]) mkdirSync(p);
-  writeFileSync(join(checkout, ".env"), "TRACKER=jira\nJIRA_PROJECT_KEY=OTHER\n"); // the himmel checkout's, not this project's
+  writeFileSync(join(checkout, ".env"), "TRACKER=jira\nJIRA_PROJECT_KEY=OTHER\n");
   execFileSync("git", ["-C", project, "init", "-q"]);
   execFileSync("git", ["-C", project, "config", "himmel.tracker", "local"]);
   writeFileSync(join(store, "LOCAL-1.md"), '---\nid: LOCAL-1\ntitle: "x"\ntype: Task\nstatus: To Do\nfix_version:\nepic:\ncreated: 2026-10-01T00:00:00Z\nlinks:\n---\n\n## Log\n');
@@ -259,7 +258,7 @@ test("a project launched from another checkout keeps its own tracker: the checko
   expect((await get("/api/sources")).sources[0]).toBe("local");
   expect((await get("/api/roadmap")).source).toBe("local");
   const drop = await fetch(`${base}/api/roadmap/write`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify({ key: "HIMMEL-1", status: "rev" }) });
-  expect(drop.status).toBe(403); // a local project never writes Jira
+  expect(drop.status).toBe(403);
   expect(s.jiraCalls()).toBe(false);
 });
 
@@ -273,7 +272,7 @@ test("GET /api/board: on a GitHub board or a populated local store the Jira-back
     writeFileSync(drift, "VERSION-DRIFT HIMMEL-1 says x | writer=release-manager | fix=jira release request v1\nsdrift=1:abc\n");
     writeFileSync(registry, JSON.stringify({ schema: "himmel.chain-registry/1", chains: [{ id: "c", goal: "g", members: ["HIMMEL-1"] }] }));
     const { get } = serve({ ...s.env, TRACKER: tracker, TRACKER_STORE: store, HIMMEL_FOCUS_DRIFT: drift, HIMMEL_CHAIN_REGISTRY: registry }, s.d);
-    expect((await get("/api/sources")).sources[0]).toBe(tracker); // the active tracker really is this one
+    expect((await get("/api/sources")).sources[0]).toBe(tracker);
     const r = await get("/api/board");
     expect(r.drift.state).toBe("absent");
     expect(r.drift.reason).toContain("not Jira");

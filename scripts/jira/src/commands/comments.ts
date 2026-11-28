@@ -17,13 +17,6 @@ interface JiraCommentResp {
 
 const PAGE_MAX = 100;
 
-// /issue/<key>/comment paginates (startAt/maxResults/total), so a
-// single GET silently drops everything past the first page. Walk it by offset
-// (same query-string idiom as list.ts's searchAllIssues, but offset- not
-// token-based: this endpoint returns no cursor). The offset advances by the
-// page ACTUALLY returned, since the server may clamp maxResults below what we
-// asked for. An empty page ends the walk, so a `total` that overstates cannot
-// loop forever; a response with no numeric `total` is treated as the last page.
 export async function fetchAllComments(key: string, req: typeof request): Promise<JiraCommentEntry[]> {
   const all: JiraCommentEntry[] = [];
   let startAt = 0;
@@ -40,11 +33,6 @@ export async function fetchAllComments(key: string, req: typeof request): Promis
   return all;
 }
 
-// Jira's own comment order is not documented/guaranteed, so sort client-side
-// rather than trust the API. `--last N` (parsed leniently, like list.ts's
-// --limit: a non-numeric or non-positive value falls back to "no limit"
-// rather than silently returning zero comments) keeps only the N most
-// recent, but the returned slice stays oldest-first.
 export function selectComments(comments: JiraCommentEntry[], last?: string): JiraCommentEntry[] {
   const sorted = [...comments].sort((a, b) => a.created.localeCompare(b.created));
   if (last === undefined) return sorted;

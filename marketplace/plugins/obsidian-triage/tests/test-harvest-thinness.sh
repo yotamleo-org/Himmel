@@ -5,7 +5,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lib="$here/../tools/lib/clip-lookup.mjs"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 LIBURL="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$lib")"
-# The harvest runbook's thinness decision must come from the shared predicate.
 cat > "$tmp/h.mjs" <<'JS'
 const { isThinClipBody } = await import(process.env.LIB);
 const NL = "\n";
@@ -42,16 +41,11 @@ for (const c of fx.cases) {
 console.log("OK url-only summary is thin (clip-lookup)");
 JS
 FIX="$here/fixtures/url-only-summary-cases.json" LIB="$LIBURL" node "$tmp/urlonly.mjs"
-# Doc-contract: the runbook must instruct partial+thin-body, and must shell out
-# to the mechanical is-thin-cli (not "eyeball it").
-hc="$tmp/harvest-clips.all.md"  # body plus its on-demand references
+hc="$tmp/harvest-clips.all.md"
 cat "$here/../commands/harvest-clips.md" "$here"/../references/harvest-clips/*.md > "$hc"
 grep -qi "thin-body" "$hc" || { echo "FAIL: harvest-clips missing thin-body rule"; exit 1; }
 grep -q "is-thin-cli.mjs" "$hc" || { echo "FAIL: harvest-clips not wired to is-thin-cli shim"; exit 1; }
 
-# thin instagram clips must get ig_media_pending: true (idempotent)
-# so /ig-media-enrich picks them up; other instagram wiring lives in
-# harvest-clip-body-batch.py's process_clip -> persist_thin_partial.
 tool="$here/../tools/harvest-clip-body-batch.py"
 cat > "$tmp/ig_pending.py" <<PY
 import importlib.util, sys
@@ -99,8 +93,6 @@ print("OK ig_media_pending thin-IG + idempotence + non-IG exclusion")
 PY
 python3 "$tmp/ig_pending.py"
 
-# the clip scan must skip _evidence/ (the reviewed-evidence pool)
-# the same way it already skips _synthesis/, _done/ and _deferred.md.
 VEV="$tmp/vault-evidence"
 mkdir -p "$VEV/Clippings/_evidence"
 cat > "$VEV/Clippings/_evidence/leaked.md" <<'EOF'
@@ -125,10 +117,6 @@ if grep -q "EVID043" "$tmp/evidence.out"; then
 fi
 echo "OK _evidence/ clip untouched by clip scan"
 
-# A: a Web-Clipper template skeleton (empty prompts, empty
-# bullets, hidden triage comments, a bare Read-here link) is not a capture. It
-# must be a thin-body partial, also when an older run already stamped it ok, and
-# --reflag-silent-partials must mark the historical ones without touching bodies.
 cat > "$tmp/silent_template.py" <<PY
 import importlib.util, sys
 from pathlib import Path

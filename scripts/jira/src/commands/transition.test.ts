@@ -49,7 +49,6 @@ describe('findTransition', () => {
   });
 });
 
-// Transition list copied from the live HIMMEL project (`jira transitions <key>`).
 const LIVE: JiraTransition[] = [
   { id: '11', name: 'To Do' },
   { id: '4', name: 'Backlog' },

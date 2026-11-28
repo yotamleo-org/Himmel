@@ -70,7 +70,7 @@ test("a malformed cache marks that project not checked and never fails the list"
   const by = Object.fromEntries((await res.json()).projects.map((p: { name: string }) => [p.name, p]));
   expect(by.luna.checkedAt).toBeNull();
   expect(by.salus.counts.project).toEqual({ fail: 0, warn: 1 });
-  const opened = await get(port, "/api/feed?project=luna"); // opening it answers as the picker does: not checked
+  const opened = await get(port, "/api/feed?project=luna");
   expect(opened.status).toBe(404);
   expect(await opened.json()).toMatchObject({ state: "not-checked" });
 });
@@ -82,7 +82,7 @@ test("an unregistered checkout named like a registered project gets its own name
   writeFileSync(reg, JSON.stringify({ repos: { himmel: { path: "/elsewhere/himmel" } } }));
   const a = readProjects({ HANDOVER_REGISTRY: reg }, "/work/himmel"), b = readProjects({ HANDOVER_REGISTRY: reg }, "/other/himmel");
   expect(a.current).toMatch(/^himmel\.[0-9a-f]{6}$/);
-  expect(b.current).not.toBe(a.current); // the same basename in another place is another project
+  expect(b.current).not.toBe(a.current);
   expect(a.list.map((p) => p.name)).toContain("himmel");
   expect(a.list.length).toBe(2);
 });
@@ -111,8 +111,6 @@ test("a cached feed saved before a value was stored is masked when it is served"
   expect(text).not.toContain(kr);
 });
 
-// HIMMEL_SECRETS_KEYRING matches the secret-name pattern, but its value ("off") is a mode, not a credential: masking it
-// would blank every "off" state the feed shows.
 test("the keyring mode switch's value is not a redaction literal", async () => {
   const { port, feeds } = boot({ HIMMEL_SECRETS_KEYRING: "off" });
   writeFileSync(join(feeds, "luna.json"), JSON.stringify({ rows: [{ ...row("flag", "ok", "project"), installed: { detail: "48 off" } }] }));
@@ -133,11 +131,10 @@ test("/api/projects masks a cached feed's detail and remedy with the keyring's s
   expect(text).not.toContain(kr);
 });
 
-// ---- the Board default is every project with a mirror, wherever config-ui is launched ----
 test("5494: the --project flag is read repeated and as --project=KEY, and a launch with none narrows nothing", () => {
   expect(projectFlags(["bun", "server.ts", "--project", "SALUS", "--port", "0", "--project=HIMMEL"])).toEqual(["SALUS", "HIMMEL"]);
   expect(projectFlags(["bun", "server.ts", "--port", "0"])).toEqual([]);
-  expect(projectFlags(["bun", "server.ts", "--project"])).toEqual([]); // a flag with no value is dropped, not an empty project
+  expect(projectFlags(["bun", "server.ts", "--project"])).toEqual([]);
 });
 
 test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KEY, /api/roadmap still lists every mirrored project", async () => {
@@ -158,5 +155,5 @@ test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KE
   const r = await (await get(s.port, "/api/roadmap")).json();
   expect(r.projects).toEqual(["ABC", "HIMMEL"]);
   expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", "HIMMEL-1"]);
-  expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]); // the rail link: without it the page is unreachable
+  expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]);
 });

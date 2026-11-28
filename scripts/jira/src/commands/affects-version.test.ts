@@ -19,7 +19,6 @@ const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled');
 const HOME = ['--parent', 'HIMMEL-9'];
 
-// v1.0.0 is released, so `current` is the earliest unreleased: v1.1.3.
 const VERSIONS = [
   { id: '1', name: 'v1.0.0', released: true },
   { id: '2', name: 'v1.1.3' },
@@ -43,7 +42,6 @@ describe('--affects-version', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     process.env.JIRA_PROJECT_KEY = 'HIMMEL';
-    // create posts to Jira; a loopback Jira is a stub, so the post door stays open.
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     let affects = [{ name: 'v1.1.3' }];

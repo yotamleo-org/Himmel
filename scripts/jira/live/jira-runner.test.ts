@@ -8,8 +8,6 @@ import { LIVE_BODY, runJira } from './project-guard.js';
 
 const CLI = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
-// runJira blocks (execFileSync), so the loopback stub must live in its own process: it prints its port,
-// then one "METHOD url" line per request, and answers every POST with an issue and every GET with {}.
 const STUB = `
 import { createServer } from 'node:http';
 const server = createServer((req, res) => {

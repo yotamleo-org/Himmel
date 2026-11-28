@@ -90,12 +90,12 @@ export function renderDigestText(subjectLinks) {
  */
 export function buildPromotionDigest(promotions, opts = {}) {
   if (opts.suppress) return [];
-  const byChat = new Map(); // chat_id -> { subjects:[], seen:Set, replyTos:[] }
+  const byChat = new Map();
   for (const p of promotions || []) {
     const c = p && p.clip;
     if (!c || c.clipped_via !== "telegram" || !p.subject) continue;
     const { chatId, replyTo } = parseTelegramRef(c);
-    if (!chatId) continue; // no chat to target → can't reply
+    if (!chatId) continue;
     let g = byChat.get(chatId);
     if (!g) { g = { subjects: [], seen: new Set(), replyTos: [] }; byChat.set(chatId, g); }
     if (!g.seen.has(p.subject)) { g.seen.add(p.subject); g.subjects.push(p.subject); }

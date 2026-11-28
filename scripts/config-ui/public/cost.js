@@ -79,7 +79,6 @@ function renderCostPhases(model, view) {
     `the split between phases is derived.</p></section>`;
 }
 
-// Draws the page into `root` and keeps the open phases; one click on a phase row opens or closes it.
 export function mountCost(root, model) {
   const view = { open: [] };
   const paint = () => { root.innerHTML = renderCost(model, view); };

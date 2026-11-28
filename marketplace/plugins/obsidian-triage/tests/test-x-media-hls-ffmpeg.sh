@@ -33,13 +33,11 @@ assert() {
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/x-hls-ffmpeg.XXXXXX")" || exit 1
 [ -n "${KEEP_TMP:-}" ] || trap 'rm -rf "$tmp"' EXIT
 
-# --- local HLS sets, built by the real ffmpeg (libx264 + aac, as X serves) --------
 # Served at https://video.twimg.com/<path> -> $tmp/www/<path>.
 www="$tmp/www"; ts="$www/ts"; fm="$www/fm"
 mkdir -p "$ts" "$fm/vid" "$fm/aud"
 gen() { ffmpeg -nostdin -hide_banner -loglevel error -y "$@"; }
 src=(-f lavfi -i "testsrc=size=160x120:rate=10:duration=4" -f lavfi -i "sine=frequency=440:duration=4")
-# TS: one muxed variant under a master.
 gen "${src[@]}" -c:v libx264 -g 10 -c:a aac -f hls -hls_time 2 -hls_playlist_type vod \
   -hls_segment_filename "$ts/s%d.ts" "$ts/V.m3u8" || { echo "  FAIL  could not build the TS fixture"; exit 1; }
 cat >"$ts/M.m3u8" <<'EOF'
@@ -47,7 +45,6 @@ cat >"$ts/M.m3u8" <<'EOF'
 #EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=160x120
 V.m3u8
 EOF
-# fMP4: X's layout - video and audio renditions, each with an init map.
 fmp4=(-f hls -hls_time 2 -hls_playlist_type vod -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4)
 if ! gen "${src[@]}" -map 0:v -c:v libx264 -g 10 "${fmp4[@]}" \
        -hls_segment_filename "$fm/vid/s%d.m4s" "$fm/vid/V.m3u8" \
@@ -64,7 +61,6 @@ EOF
 grep -q '^#EXT-X-MAP:URI="init.mp4"' "$fm/vid/V.m3u8" && a=ok || a=no
 assert "control: the fMP4 fixture carries an init map" ok "$a"
 
-# --- stub curl: `-o FILE URL` pairs, URL -> $www file, never the network ----
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -86,7 +82,6 @@ STUB
 chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" STUB_WWW="$www"
 
-# --- driver: the tool's own _fetch_item / _ffmpeg_hls, real ffmpeg ----------
 cat >"$tmp/drive.py" <<'PY'
 import importlib.util, sys
 from pathlib import Path
@@ -126,10 +121,6 @@ for layout in ts fm; do
 done
 
 echo "Test: a playlist naming a non-file URI is refused by ffmpeg"
-# ffmpeg's hls demuxer already confines a local playlist's segments to
-# file,crypto,data (and its extension check stops data:), so a crypto: segment
-# is the case only the tool's explicit `-protocol_whitelist file` refuses -
-# without it ffmpeg opens the crypto protocol and fails later, on the key.
 for uri in "crypto:$ts/s0.ts" "http://127.0.0.1:9/s0.ts" "https://video.twimg.com/ts/s0.ts"; do
   name="${uri%%:*}:${uri##*/}"
   printf '#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\n%s\n#EXT-X-ENDLIST\n' "$uri" >"$tmp/bad.m3u8"

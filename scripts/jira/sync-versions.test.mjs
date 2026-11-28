@@ -16,11 +16,6 @@ import {
   makeJira,
 } from './sync-versions.mjs';
 
-// I/O-boundary functions this file does NOT cover (loadReleases, loadPrs,
-// gitReach, makeJira, main): each needs `gh`, a git repo with the release tags,
-// or a live Jira endpoint. The pure planner and the runSync orchestration are
-// covered below through injected fakes.
-
 const RELEASES = [
   { tagName: 'v0.1.0-pre.1', name: 'first', isPrerelease: true, isDraft: false, publishedAt: '2026-09-08T09:55:39Z' },
   { tagName: 'v0.1.0', name: 'himmel v1 (Linux)', isPrerelease: false, isDraft: false, publishedAt: '2026-09-09T14:50:47Z' },
@@ -373,9 +368,6 @@ describe('checkNotTruncated', () => {
   });
 });
 
-// Real fixture git repos on disk. A shallow clone's tag
-// refs exist but `git rev-list` from them may not reach the true root, so the
-// guard has to observe real git shallow-clone behavior, not a fake.
 function gitRepo(dir, args) {
   return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
 }
@@ -397,8 +389,6 @@ describe('isShallowClone', () => {
   gitRepo(origin, ['commit', '-q', '-m', 'two']);
   gitRepo(origin, ['tag', 'v0.2.0']);
   execFileSync('git', ['clone', '-q', origin, full], { encoding: 'utf8' });
-  // --depth is silently ignored on a local-path clone unless --no-local
-  // forces the network-clone codepath that actually honors it.
   execFileSync('git', ['clone', '-q', '--no-local', '--depth', '1', origin, shallow], { encoding: 'utf8' });
 
   it('is false for a full clone', () => {
@@ -432,9 +422,6 @@ describe('runSync — shallow-clone guard', () => {
   });
 });
 
-// A trailing option with no value must be rejected, not
-// silently fall back (a trailing --repo used to fall back to the local repo
-// even under --apply; a trailing --v1-keys used to silently skip the v1 step).
 describe('CLI option-value validation', () => {
   const SCRIPT = join(import.meta.dirname, 'sync-versions.mjs');
   const run = (args) => execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8' });

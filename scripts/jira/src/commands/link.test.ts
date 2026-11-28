@@ -47,8 +47,6 @@ describe('formatIssueLinks', () => {
     );
   });
 
-  // Captured from the live Jira (GET /issue/<key>?fields=issuelinks); Jira's own
-  // JQL linkedIssues() confirmed 5556 blocks 6494 and 6494 blocks 6572.
   const real = JSON.parse(
     readFileSync(new URL('./fixtures/blocks-links-real-get.json', import.meta.url), 'utf8'),
   ) as Record<string, { fields: { issuelinks: Parameters<typeof formatIssueLinks>[1] } }>;

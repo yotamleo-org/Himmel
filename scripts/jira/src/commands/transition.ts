@@ -13,8 +13,6 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { renderIssue, type MirrorIssue } from './mirror.js';
 
-// Jira's transitions list names the status each one lands on; the shared
-// JiraTransition type does not declare it.
 type TargetedTransition = JiraTransition & { to?: { name?: string } };
 
 export function findTransition(
@@ -54,9 +52,6 @@ export async function transitionIssue(
   options: { version: boolean; recover?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
-  // `recover` is set only by `jira transition --proof`: the chief's decision settles after the status is actually where it asked,
-  // so a ticket already there (a lost response, a restart, a KEEP on a To Do ticket) is not transitioned again. Every other caller
-  // keeps the original behavior: a status the transitions list lacks is TransitionNotFound and a POST error is the error.
   const before = options.recover
     ? await req<{ fields?: { status?: { name?: string } } }>('GET', `/issue/${key}?fields=status`)
     : undefined;
@@ -91,14 +86,11 @@ export async function transitionIssue(
       }
     }
   }
-  // Read first on recovery; a status already confirmed is never transitioned twice.
   let lost: Error | undefined;
   if (!already) {
     try {
       await req('POST', `/issue/${key}/transitions`, { transition: { id: match.id } });
     } catch (e) {
-      // Only a transport failure is ambiguous (the POST may have landed); the readback below decides. A server answer
-      // (HTTP 4xx/5xx, a refused token) is definite and surfaces unchanged.
       if (!options.recover || !isAmbiguous(e)) throw e;
       lost = e as Error;
     }
@@ -126,7 +118,6 @@ export async function transitionIssue(
   return { name: match.name, unstamped, phaseLeft };
 }
 
-// A POST that got no answer: a deadline, a dropped connection. An HTTP status, a refused token or a refused write is an answer.
 function isAmbiguous(e: unknown): boolean {
   const message = (e as Error)?.message ?? '';
   if (/^HTTP \d{3}\b|did not accept the API token|refused, nothing was posted/.test(message)) return false;
@@ -237,7 +228,7 @@ export function registerTransition(program: Command): void {
         const output = execFileSync('python3', [fileURLToPath(new URL('../../../handover/chief-kit/proof-validate.py', import.meta.url)),
           '--bucket', options.proofBucket!, mode, options.proof!, '--decision', options.proofDecision!, '--current-stdin',
           ...(decisionHash ? ['--decision-hash', decisionHash] : [])],
-          { input: JSON.stringify({ key, mirror, status: issue.fields.status?.name, category: issue.fields.status?.statusCategory?.key, unstamped }), encoding: 'utf8', timeout: 100_000 }); // the validator's remainder read has one 90 s budget (PROOF_REMAINDER_BUDGET_SECS); it refuses inside it, so the wait must outlast it
+          { input: JSON.stringify({ key, mirror, status: issue.fields.status?.name, category: issue.fields.status?.statusCategory?.key, unstamped }), encoding: 'utf8', timeout: 100_000 });
         return JSON.parse(output) as { closed?: boolean; verdict?: string; decision_hash?: string; reconciliation?: string | null; remainder?: string[] };
       };
       let checkedHash: string | undefined;
@@ -263,7 +254,6 @@ export function registerTransition(program: Command): void {
         try {
           settled = await proof('--settle', result.unstamped, checkedHash);
         } catch (e) {
-          // The move already happened and nothing moves back: say where the ticket stands, why the validation did not settle, and the command that finishes it.
           const why = String((e as { stderr?: unknown }).stderr || (e as Error).message).trim();
           const quote = (arg: string) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
           const again = ['node', process.argv[1] ?? 'jira', 'transition', key, status, ...(options.version ? [] : ['--no-version']),

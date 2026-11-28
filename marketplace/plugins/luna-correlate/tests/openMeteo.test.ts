@@ -32,11 +32,9 @@ test("parseOpenMeteoHourly: real archive fixture -> correct daily pressure aggre
   const json = await Bun.file(join(FIXTURES, "open-meteo-archive-sample.json")).json();
   const daily = parseOpenMeteoHourly(json, "pressure_msl");
   expect(daily.map(d => d.date)).toEqual(["2024-06-14", "2024-06-15"]);
-  // 2024-06-14: 24 hourly hPa samples, real values from the captured response.
   expect(daily[0].min).toBeCloseTo(1009.5, 5);
   expect(daily[0].max).toBeCloseTo(1016.1, 5);
   expect(daily[0].mean).toBeCloseTo(1012.8792, 3);
-  // 2024-06-15 shows the front-passage pressure drop (daily-min much lower).
   expect(daily[1].min).toBeCloseTo(1005.4, 5);
   expect(daily[1].max).toBeCloseTo(1010.0, 5);
 });

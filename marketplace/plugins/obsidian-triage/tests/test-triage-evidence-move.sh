@@ -25,25 +25,20 @@ assert() {
     fi
 }
 
-# ── Fixture setup ────────────────────────────────────────────────────────────
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# A realistic clip id WITH metachars: en-dash, space, + (all regex metachars)
 ID='@karpathy – 2026-05-25T031232+0200'
-BASENAME="$ID"                    # flat _evidence/ pool: basename unchanged
-OLD="$ID"                         # clip path relative to Clippings/, no .md
-NEW="_evidence/$BASENAME"         # dest relative to Clippings/, no .md
-SIB="$ID-extra"                   # prefix-sibling — must NOT be touched
+BASENAME="$ID"
+OLD="$ID"
+NEW="_evidence/$BASENAME"
+SIB="$ID-extra"
 
 mkdir -p "$tmp/Clippings/_evidence"
 mkdir -p "$tmp/Clippings/_synthesis"
 mkdir -p "$tmp/50-Journal/Daily"
 mkdir -p "$tmp/30-Resources/Tech"
 
-# Clip: processed:true with Phase-6 Promotion-candidate self-ref
-# (backticked [[Clippings/<id>]] — the clip's own self-ref that must be remapped)
 {
     printf -- '---\ntype: research\nharvested_at: 2026-05-25\nprocessed: true\n'
     printf -- 'triaged_at: 2026-05-25\nevidence_kind:\n  - concepts\n  - tools\n---\n'
@@ -52,46 +47,30 @@ mkdir -p "$tmp/30-Resources/Tech"
     printf -- '- **Bi-temporal anchor:** carry `derived_from: [[Clippings/%s]]` and fresh date.\n' "$ID"
 } > "$tmp/Clippings/$ID.md"
 
-# Daily note: Phase-5 backref `(from [[Clippings/<id>]])`
 {
     printf -- '---\ndate: 2026-05-25\ntype: daily\n---\n\n## Actions from clips\n'
     printf -- '- [ ] do thing (from [[Clippings/%s]])\n' "$ID"
 } > "$tmp/50-Journal/Daily/2026-05-25.md"
 
-# External note: two forms (plain + aliased)
 {
     printf -- '- see [[Clippings/%s]]\n' "$ID"
     printf -- '- alias [[Clippings/%s|Karpathy Note]]\n' "$ID"
 } > "$tmp/30-Resources/Tech/review.md"
 
-# Heading-anchored note: the third boundary form `#` (kept separate so the
-# `#` rewrite + verify are NON-vacuous — if the `#` form were dropped from
-# the loop/verify, Test 7b and Test 10 would fail).
 printf -- '- cite [[Clippings/%s#Key Ideas]]\n' "$ID" > "$tmp/30-Resources/Tech/headed.md"
 
-# Synthesis page citing the clip WITH the `.md` extension — the three `.md`
-# boundary forms (`.md]]`, `.md|`, `.md#`). Real _synthesis/ pages cite clips
-# with `.md`; a 3-form (no-`.md`) enumerate+verify reports clean while these
-# silently dangle after the move. These fixtures make the `.md` coverage
-# NON-vacuous: dropping any `.md` form fails Test 1b / 7c / 7d / 7e / 10.
 {
     printf -- '- plain md: [[Clippings/%s.md]]\n' "$ID"
     printf -- '- alias md: [[Clippings/%s.md|Karpathy Thread]]\n' "$ID"
     printf -- '- heading md: [[Clippings/%s.md#Key Ideas]]\n' "$ID"
 } > "$tmp/Clippings/_synthesis/synth.md"
 
-# Prefix-sibling: must NOT be touched (boundary guard) — plain AND `.md` forms.
 {
     printf -- '- link [[Clippings/%s]]\n' "$SIB"
     printf -- '- linkmd [[Clippings/%s.md]]\n' "$SIB"
 } > "$tmp/Clippings/$SIB.md"
 
-# ── Pre-move assertions ───────────────────────────────────────────────────────
-
 echo "Test 1: step-3 grep finds all inbound link files (self-ref + daily + external + heading + .md synthesis)"
-# SIX forms: ]] | #  +  .md]] .md| .md# — the full boundary set (mirrors the
-# migration engine's sixForms) that prevents <OLD>-extra from matching AND
-# catches `.md`-suffixed citations.
 hits=$(grep -rlF \
     -e "[[Clippings/$OLD]]" \
     -e "[[Clippings/$OLD|" \
@@ -100,7 +79,6 @@ hits=$(grep -rlF \
     -e "[[Clippings/$OLD.md|" \
     -e "[[Clippings/$OLD.md#" \
     "$tmp" --include='*.md' 2>/dev/null | wc -l | tr -d ' ')
-# clip (self-ref) + daily note + external review.md + headed.md (# form) + synth.md (.md forms) = 5
 assert "step-3 grep finds 5 inbound link files before move (incl .md synthesis)" "5" "$hits"
 
 echo "Test 1b: .md-form synthesis page IS among the step-3 hits (non-vacuous .md enumerate)"
@@ -122,11 +100,8 @@ hits_sib=$(grep -rlF \
     "$tmp/Clippings/$SIB.md" --include='*.md' 2>/dev/null | wc -l | tr -d ' ')
 assert "prefix-sibling excluded from step-3 hits (boundary safe, incl .md)" "0" "$hits_sib"
 
-# ── Phase 8 move simulation ───────────────────────────────────────────────────
-
 CLIP_OLD_PATH="$tmp/Clippings/$ID.md"
 
-# Step 3: enumerate inbound BEFORE move (bash 3.2 safe: write to file, not array)
 INBOUND_LIST="$tmp/inbound.txt"
 grep -rlF \
     -e "[[Clippings/$OLD]]" \
@@ -137,7 +112,6 @@ grep -rlF \
     -e "[[Clippings/$OLD.md#" \
     "$tmp" --include='*.md' 2>/dev/null > "$INBOUND_LIST" || true
 
-# Step 4: move the file
 mv "$tmp/Clippings/$OLD.md" "$tmp/Clippings/$NEW.md"
 
 echo "Test 3: clip moved to Clippings/_evidence/<basename>.md"
@@ -148,10 +122,6 @@ echo "Test 4: clip gone from top-level Clippings/"
 gone=$([ ! -f "$tmp/Clippings/$OLD.md" ] && echo yes || echo no)
 assert "clip gone from top-level Clippings/" "yes" "$gone"
 
-# lit_sub VAR PATTERN REPLACEMENT — fixed-string ${//} on VAR. bash 3.2 (macOS /bin/bash)
-# mis-parses inline quoted patterns/replacements and leaks the quote characters into the
-# result; a quoted pattern held in a variable with an UNQUOTED replacement variable is
-# the one spelling that behaves identically on 3.2 and 5.x.
 lit_sub() {
   local _v="$1" _p="$2" _r="$3" _cur
   eval "_cur=\$$_v"
@@ -159,18 +129,13 @@ lit_sub() {
   eval "$_v=\$_cur"
 }
 
-# Step 5: literal rewrite — bash ${//} is fixed-string, handles + space en-dash
 while IFS= read -r f; do
-    # self-ref: the clip is now at its NEW path (old inbox path is gone)
     rewrite_at="$f"
     if [ "$f" = "$CLIP_OLD_PATH" ]; then
         rewrite_at="$tmp/Clippings/$NEW.md"
     fi
     [ -f "$rewrite_at" ] || continue
     c="$(cat "$rewrite_at")"
-    # SIX literal replacements — plain forms map to the no-`.md` _evidence target;
-    # `.md` forms keep the `.md` (and the |alias / #heading tail). The plain `]]`
-    # form never matches `.md]]` (boundary char differs), so order is safe.
     lit_sub c "[[Clippings/$OLD]]" "[[Clippings/$NEW]]"
     lit_sub c "[[Clippings/$OLD|" "[[Clippings/$NEW|"
     lit_sub c "[[Clippings/$OLD#" "[[Clippings/$NEW#"
@@ -179,8 +144,6 @@ while IFS= read -r f; do
     lit_sub c "[[Clippings/$OLD.md#" "[[Clippings/$NEW.md#"
     printf '%s\n' "$c" > "$rewrite_at"
 done < "$INBOUND_LIST"
-
-# ── Post-move assertions ──────────────────────────────────────────────────────
 
 echo "Test 5: daily backref rewritten to [[Clippings/_evidence/<basename>]]"
 daily="$tmp/50-Journal/Daily/2026-05-25.md"
@@ -256,14 +219,6 @@ echo "Test 13: sibling remains visible in scans (not accidentally excluded)"
 if grep -qF "/$SIB.md" <<<"$triage_scan"; then f=visible; else f=missing; fi
 assert "prefix-sibling still visible in triage scan" "visible" "$f"
 
-# ig_media_pending step-0 hold -- a two-clip behavioral mirror of the
-# runbook contract. Both clips are Phase-7-complete (processed: true) and would
-# otherwise be moved to _evidence/; they run through the SAME move logic as the
-# main sim above, gated by the runbook's Phase-8 step-0 eligibility filter:
-#   0. If frontmatter has `ig_media_pending: true`, SKIP the move (stays in
-#      Clippings/ until /ig-media-enrich clears the flag).
-# Non-vacuous: BOTH clips are actually run through the move; the step-0 filter is
-# what keeps the pending one in the inbox while the plain one lands in _evidence/.
 PLAIN='plain-processed-clip'
 PEND='pending-ig-clip'
 printf -- '---\ntype: article\nprocessed: true\ntriaged_at: 2026-07-08\n---\nplain body\n' \
@@ -271,11 +226,8 @@ printf -- '---\ntype: article\nprocessed: true\ntriaged_at: 2026-07-08\n---\npla
 printf -- '---\ntype: article\nprocessed: true\ntriaged_at: 2026-07-08\nig_media_pending: true\n---\npending body\n' \
     > "$tmp/Clippings/$PEND.md"
 
-# Run each through the move sim with the step-0 filter.
 for base in "$PLAIN" "$PEND"; do
     src="$tmp/Clippings/$base.md"
-    # Step 0: the eligibility check the runbook specifies -- held clips are
-    # skipped BEFORE the move; every other Phase-7-complete clip moves.
     if grep -qE '^ig_media_pending:[[:space:]]*true' "$src"; then
         continue
     fi

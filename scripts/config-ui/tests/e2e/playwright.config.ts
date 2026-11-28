@@ -4,7 +4,6 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  // not *.spec.ts: `bun test scripts/config-ui` (CI) would pick that up and choke on @playwright/test
   testMatch: "*.e2e.ts",
   workers: 1,
   fullyParallel: false,

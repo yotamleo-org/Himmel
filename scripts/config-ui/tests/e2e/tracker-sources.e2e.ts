@@ -11,7 +11,6 @@ const RAIL = (tracker: TrackerKind) => tracker === "local"
   ? ["Shift", "Morning report", "Fleet", "Health", "Tool health", "Configure", "Workflow", "Cost", "Docs"]
   : ["Shift", "Morning report", "Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"];
 
-// landing: a chief page id opened straight from the landing fragment (#t=<token>&page=<id>), as a bookmark would.
 async function open(page: Page, tracker: TrackerKind, landing = "") {
   h = await boot({}, { tracker });
   await page.goto(landing ? `${h.url}&page=${landing}` : h.url);
@@ -34,6 +33,6 @@ test("TRACKER=none: a direct landing on Kanban shows the plain-words no-tracker 
 test("github tracker: Kanban shows the issue cards read-only", async ({ page }) => {
   await open(page, "github", "kanban");
   await expect(page.locator(".rm-card", { hasText: "#21" })).toBeVisible();
-  await expect(page.locator("#rm-lanes")).toContainText("read-only"); // the Board's lanes section (was #rm-kanban)
+  await expect(page.locator("#rm-lanes")).toContainText("read-only");
   await expect(page.locator(".rm-card[draggable]")).toHaveCount(0);
 });

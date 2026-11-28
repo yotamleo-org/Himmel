@@ -28,7 +28,6 @@ test("two console groups retain native, claudex and judge children; recent chief
   const groups = (page as any).consoleGroups?.(rows);
   expect(groups?.map((g: any) => g.console.name)).toEqual(["project-chief", "roadmap-chief", "wrapped-chief"]);
   expect(groups?.[0].rows.map((r: any) => r.name)).toEqual(["claudex-worker", "judge"]);
-  // a cloud session is a lane under its chief, never an orphan for want of a shepherd.
   expect(groups?.[1].rows.map((r: any) => r.name)).toEqual(["native-worker", "cloud-unattended", "wrapped-worker"]);
 });
 

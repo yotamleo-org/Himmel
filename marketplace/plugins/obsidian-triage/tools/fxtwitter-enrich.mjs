@@ -46,21 +46,14 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-// js-yaml is dynamically imported lazily in writeEnrichment so the
-// draftJsToMarkdown export can be loaded by tests without the dep
-// installed. Tests don't exercise the write path.
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
 const FETCH_TIMEOUT_MS = 15000;
 const FXT_BASE = "https://api.fxtwitter.com";
-// Most link-bearing replies by OTHER authors kept under ## Thread.
-// The clipped author's own posts are never capped.
 export const THREAD_MAX_LINKED_REPLIES = 5;
 const SCRAPLING_PY = join(homedir(), ".himmel", "scrapling-venv", "bin", "python");
 const SCRAPLING_TIMEOUT_MS = 90000;
-// A captured thread: heading + marker, up to the next `## ` heading or end of
-// body. Every post line is blockquoted, so tweet text can never end it early.
 const THREAD_SECTION_RE = /\n## Thread\n<!-- fxtwitter thread -->[\s\S]*?(?=\n## |\s*$)/;
 const FM_KEYS = [
   "enriched_at",
@@ -78,20 +71,10 @@ const FM_KEYS = [
   "harvest_flag_detail",
 ];
 
-// Triage-authored frontmatter keys cleared on the backfill re-triage reset
-// (body-fill on an already-processed clip). They are NOT in FM_KEYS, so
-// upsertEnrichMarkers won't touch them — they must be filtered explicitly.
 const RESET_FM_KEYS = ["processed", "triaged_at"];
 
-// The triage-authored "## Promotion candidate" section: heading + its
-// `<!-- triage <date> ... -->` marker, up to the next `## ` heading or
-// end-of-body. Stripped on the backfill re-triage reset.
 const PROMOTION_SECTION_RE = /\n## Promotion candidate\n<!-- triage (?:(?!-->)[\s\S])*?-->[\s\S]*?(?=\n## |\s*$)/;
 
-// A previously written fxtwitter quote-context "## Crawled content" section:
-// heading + its `<!-- enriched <date> via fxtwitter (quote-context) -->`
-// marker, up to the next `## ` heading or end-of-body. Replaced (not
-// duplicated) by the --reenrich-quote-only backfill.
 const QUOTE_SECTION_RE = /\n## Crawled content\n<!-- enriched \d{4}-\d{2}-\d{2} via fxtwitter \(quote-context\) -->[\s\S]*?(?=\n## |\s*$)/;
 
 function usage(code = 1) {
@@ -163,7 +146,6 @@ function findClips(vault) {
           if (s.isFile() && s.name.endsWith(".md")) out.push(join(sub, s.name));
         }
       } catch {
-        // skip unreadable subdir
       }
     }
   }
@@ -327,7 +309,6 @@ async function fetchFxt(url) {
  * is NOT an error, just "no thread".
  */
 async function fetchFxtThread(url) {
-  // Test seams: one file for every call, or <dir>/<status id>.json per tweet.
   const statusId = (url.match(/(\d+)$/) || [])[1] || "none";
   const fixture = process.env.FXT_THREAD_FIXTURE ||
     (process.env.FXT_THREAD_FIXTURE_DIR ? join(process.env.FXT_THREAD_FIXTURE_DIR, statusId + ".json") : null);
@@ -388,21 +369,12 @@ async function detectThreadSignalWithApi(tweet, canon, rel, opts = {}) {
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
   const threadRes = await fetchFxtThread(threadUrl);
   if (!threadRes.ok) {
-    // A check that could not be made on a tweet with replies is not "no thread".
     console.error(`${rel} -- thread-api check failed, treated as a possible thread: ${threadRes.error}`);
     return true;
   }
   return threadHasMultipleByAuthor(threadRes.thread, tweet.author?.screen_name);
 }
 
-// ---------------------------------------------------------------------------
-// Keep the thread, not just a yes/no about it
-// ---------------------------------------------------------------------------
-
-// Runs under the scrapling venv python as `python -I -c <this> <status url>`.
-// A constant: the tweet URL is argv, never part of the code. Prints one JSON
-// object {status, posts:[{id, author:{screen_name}, text}]}. A logged-out X
-// page shows only a few posts; whatever it shows is kept, nothing more.
 const SCRAPLING_THREAD_PY = String.raw`
 import json, re, sys
 try:
@@ -465,9 +437,6 @@ async function fetchThreadAny(canon, rel, opts = {}) {
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
   const res = await fetchFxtThread(threadUrl);
   if (res.ok) return res;
-  // The inline call (skipRateLimit) runs inside the Telegram bridge: Scrapling
-  // is a synchronous launch of up to a minute there, so it leaves the clip
-  // partial for the backfill to finish.
   if (opts.skipRateLimit) {
     console.error(`${rel} -- thread endpoint failed (${res.error}); inline call, no Scrapling fallback`);
     return res;
@@ -592,21 +561,6 @@ async function captureThread(tweet, canon, rel, opts = {}) {
   return { section, needsThread: res.via === "scrapling" || heuristic };
 }
 
-// ---------------------------------------------------------------------------
-// Draft.js → markdown converter
-//
-// X Articles serialize as a Draft.js ContentState:
-//   { blocks: [{type, text, inlineStyleRanges, entityRanges, depth}, ...],
-//     entityMap: { "<key>": { type, mutability, data: {url, ...} } } }
-//
-// Inline styles overlap arbitrarily; we resolve them by walking the text
-// per character, computing the active style-set at each index, and emitting
-// markdown delimiter transitions on style-set changes.
-//
-// Link entities take precedence over inline styles for the wrapping —
-// markdown links wrap, and inline styles emit inside the link text.
-// ---------------------------------------------------------------------------
-
 const BLOCK_TYPES = new Set([
   "unstyled",
   "header-one",
@@ -623,8 +577,6 @@ const BLOCK_TYPES = new Set([
 ]);
 
 const INLINE_DELIMS = {
-  // Order matters for emission stability (BOLD outside ITALIC outside CODE).
-  // Map style-name → markdown delimiter.
   BOLD: "**",
   ITALIC: "*",
   CODE: "`",
@@ -632,9 +584,6 @@ const INLINE_DELIMS = {
 const INLINE_ORDER = ["BOLD", "ITALIC", "CODE"];
 
 function mdEscape(s) {
-  // Conservative: escape characters that would prematurely terminate
-  // inline markdown. Keep newlines (block renderer handles them) and
-  // leave backslash-existing escapes alone.
   return s.replace(/([*_`[\]\\])/g, "\\$1");
 }
 
@@ -695,8 +644,6 @@ function renderInline(block, entityMap) {
   const styleMap = buildStyleMap(text, block.inlineStyleRanges || []);
   const linkMap = buildLinkMap(text, block.entityRanges || [], entityMap || {});
 
-  // Walk text, segment by (linkUrl, styleSet) tuple. Emit one segment at a
-  // time. Inline delimiters wrap inside link markdown.
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -711,9 +658,7 @@ function renderInline(block, entityMap) {
       j++;
     }
     const slice = text.slice(i, j);
-    // Inline-style wrap, in declared order.
     let wrapped = mdEscape(slice);
-    // Strip pure whitespace from the styled wrap targets to avoid e.g. "** **".
     const isAllSpace = !slice.trim();
     if (!isAllSpace) {
       for (const k of INLINE_ORDER) {
@@ -724,7 +669,6 @@ function renderInline(block, entityMap) {
       }
     }
     if (linkUrl) {
-      // Markdown link with the wrapped inline content as link text.
       const safeUrl = String(linkUrl).replace(/\)/g, "\\)");
       out += `[${wrapped}](${safeUrl})`;
     } else {
@@ -743,7 +687,6 @@ export function draftJsToMarkdown(content) {
   if (!content || !Array.isArray(content.blocks)) return "";
   const entityMap = content.entityMap || {};
   const out = [];
-  // Numbered-list counter; resets when block type breaks the run.
   let olCounter = 0;
   for (const block of content.blocks) {
     if (!block || typeof block !== "object") continue;
@@ -751,8 +694,6 @@ export function draftJsToMarkdown(content) {
     if (type !== "ordered-list-item") olCounter = 0;
     const rendered = renderInline(block, entityMap);
     if (!BLOCK_TYPES.has(type)) {
-      // Unknown block type — emit text as plain paragraph; preserves content
-      // even when the renderer doesn't know the structural meaning.
       out.push(rendered);
     } else if (type === "header-one") out.push(`# ${rendered}`);
     else if (type === "header-two") out.push(`## ${rendered}`);
@@ -768,39 +709,28 @@ export function draftJsToMarkdown(content) {
       const depth = Math.max(0, Math.min(6, block.depth || 0));
       out.push(`${"  ".repeat(depth)}${olCounter}. ${rendered}`);
     } else if (type === "blockquote") {
-      // Preserve internal newlines as quoted lines.
       const lines = rendered.split("\n").map((l) => `> ${l}`).join("\n");
       out.push(lines || "> ");
     } else if (type === "code-block") {
-      // Wrap in fenced code block. Don't markdown-escape inside.
       const raw = (block.text || "");
       out.push(`\`\`\`\n${raw}\n\`\`\``);
     } else if (type === "atomic") {
-      // Atomic blocks reference media via entityRanges; render any link entity.
       if (rendered) out.push(rendered);
     } else {
-      // unstyled (paragraph).
       out.push(rendered);
     }
   }
   return out.join("\n\n").trim();
 }
 
-// ---------------------------------------------------------------------------
-// Frontmatter mutation
-// ---------------------------------------------------------------------------
-
 function formatYamlValue(v) {
   if (v === null || v === undefined) return "";
   if (typeof v === "boolean") return v ? "true" : "false";
   if (typeof v === "number") return String(v);
   if (Array.isArray(v)) {
-    // Flow sequence, e.g. ["@aiedge_"]. Each element formatted recursively
-    // so strings get the same quoting/escaping rules.
     return `[${v.map((x) => formatYamlValue(x)).join(", ")}]`;
   }
   if (typeof v === "object") {
-    // Flow-style mapping for compact stats: { replies: N, ... }
     const parts = [];
     for (const [k, val] of Object.entries(v)) {
       parts.push(`${k}: ${formatYamlValue(val)}`);
@@ -808,8 +738,6 @@ function formatYamlValue(v) {
     return `{ ${parts.join(", ")} }`;
   }
   const s = String(v);
-  // `@` and backtick are YAML reserved indicators (e.g. @screen_name in a
-  // flow sequence) and MUST be quoted or the parse fails.
   if (/[:#"\n]|^\s|\s$|^-|^[0-9]|^[@`]/.test(s)) {
     return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   }
@@ -829,11 +757,6 @@ function upsertEnrichMarkers(fmRaw, markers) {
       const re = new RegExp(`^${k}:`);
       if (re.test(line)) {
         seen.add(k);
-        // Key not set this run → leave the existing line UNCHANGED. Critical
-        // for keys like `author:` that head a YAML block-list — deleting the
-        // key line would orphan its `  - "@handle"` items into invalid YAML
-        // (the frontmatter-only enrich path doesn't set author/title). Only an
-        // EXPLICIT null marker (e.g. last_error: null to clear) deletes.
         if (!(k in markers)) return line;
         if (markers[k] === null) return null;
         return `${k}: ${formatYamlValue(markers[k])}`;
@@ -877,15 +800,8 @@ function insertCrawledSection(body, sectionMarkdown) {
   return prefix + sectionMarkdown + "\n\n" + after;
 }
 
-// ---------------------------------------------------------------------------
-// Section renderers
-// ---------------------------------------------------------------------------
-
 function renderArticleSection(tweet) {
   const article = tweet.article || {};
-  // Collapse any whitespace (incl. newlines) into a single space so the
-  // markdown H3 stays on one line. Truncate fallback to 80 chars after
-  // collapsing.
   const rawTitle = article.title || tweet.text || "(untitled article)";
   const title = String(rawTitle).replace(/\s+/g, " ").trim().slice(0, 80) || "(untitled article)";
   const content = article.content || {};
@@ -956,7 +872,6 @@ function toBlockquote(text) {
 }
 
 function renderQuoteSection(tweet) {
-  // tweet.quote holds the quoted tweet
   const q = tweet.quote || {};
   const author = q.author?.screen_name ? `@${q.author.screen_name}` : "(unknown)";
   const text = toBlockquote(renderQuoteBody(q));
@@ -1028,25 +943,15 @@ export function detectThreadSignal(text, repliesCount = 0) {
   });
   const selfThread =
     isThreadCounter ||
-    /\u{1F9F5}/u.test(text) ||            // 🧵
+    /\u{1F9F5}/u.test(text) ||
     /\b(a thread|thread:)/i.test(text);
   const replyPointer =
     /repo in (the )?comments?/i.test(text) ||
     /links? in (the )?repl(y|ies)/i.test(text) ||
     /\bin (the )?comments?\b/i.test(text) ||
-    /[↓\u{1F447}]/u.test(text);      // ↓ 👇
+    /[↓\u{1F447}]/u.test(text);
   return selfThread || (replyPointer && repliesCount > 0);
 }
-
-// ---------------------------------------------------------------------------
-// Post-body-fill injection re-screen
-//
-// Body-fill writes untrusted tweet.text into `## The Idea`. That content
-// didn't exist when the harvest-time screen ran, so the just-written clip
-// must be re-screened before downstream agents (/triage-clips,
-// /synthesize-clips) read it. Flag-only — never blocks. The screener is the
-// python tool that owns the canonical pattern list.
-// ---------------------------------------------------------------------------
 
 const TOOLS_DIR = dirname(fileURLToPath(import.meta.url));
 const SCREENER = join(TOOLS_DIR, "harvest-clip-body-batch.py");
@@ -1072,7 +977,6 @@ function rescreenInjection(clipPath) {
     res = spawnSync("python3", args, opts);
   }
   if (res.error) {
-    // Both interpreters ENOENT, or any other spawn failure — fail-closed.
     return { detail: "screen-error" };
   }
   if (res.status === 0) return null;
@@ -1081,17 +985,9 @@ function rescreenInjection(clipPath) {
       .split("\n").map((l) => l.trim()).filter(Boolean);
     return { detail: classes.join(",") || "injection-suspect" };
   }
-  // Exit 2 (scanner error) or any other non-{0,1} status — fail-closed.
   return { detail: "screen-error" };
 }
 
-// ---------------------------------------------------------------------------
-// Per-clip processing
-// ---------------------------------------------------------------------------
-
-// --dry-run runs the write path's js-yaml import and YAML parse-validate on the
-// frontmatter a real run would produce, minus the write. It cannot run the G-3
-// body checks or see fetch-dependent content: no network, so no section.
 const DRY_RUN_LIMIT = "js-yaml + frontmatter YAML checked; G-3 body checks and fetch not run";
 const DRY_RUN_MARKERS = {
   enriched_at: TODAY,
@@ -1126,14 +1022,6 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
   const { fm, fmRaw, body, present } = parseFrontmatter(text);
   if (!present) return { glyph: "o", message: `${rel} -- skipped (no closing ---)` };
 
-  // --reflag (backfill): the normal enrich path below skips already-enriched
-  // clips (alreadyEnriched gate), so X clips enriched BEFORE the
-  // detectThreadSignal feature never get a needs_thread evaluation. This branch
-  // re-evaluates exactly those: fetch the tweet, run the pure detector, and
-  // write ONLY needs_thread:true when it fires — no body mutation, no other
-  // marker changes (writeEnrichment with section=null keeps the body
-  // byte-identical under the no-section G-3 guard). Idempotent: a clip that
-  // already has needs_thread:true is skipped.
   if (opts.reflag) {
     const src = fm.source || "";
     if (!isXSource(src)) return { glyph: "o", message: `${rel} -- skipped (reflag: not x/twitter source)` };
@@ -1165,13 +1053,6 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
     });
   }
 
-  // --reenrich-quote-only: clips already enriched by
-  // fxtwitter whose tweet carried a quote lost the clipped author's own text,
-  // because the old chooser was exclusive. They are already-enriched, so the
-  // normal path skips them forever. This switch re-processes exactly those —
-  // fxtwitter source, tweet_has_quote: true, NO `## The Idea` yet, and no
-  // real tweet text elsewhere in the body (isQuoteOnlyClip) — and nothing
-  // else: every other clip is skipped under it.
   const thinBody = isThinTweetBody(body);
   const quoteBackfill = !!opts.reenrichQuoteOnly && isQuoteOnlyClip(fmRaw, body);
   if (opts.reenrichQuoteOnly && !quoteBackfill) {
@@ -1196,16 +1077,10 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
     return bad || { glyph: "v", message: `${rel} -- ${what} via ${fxtUrl} [dry-run; ${DRY_RUN_LIMIT}]` };
   }
 
-  // Rate-limit BEFORE the network call. The single inline telegram-clip call
-  // (serial bridge) skips it — politeness only matters for the batch loop.
   if (!opts.skipRateLimit) await sleep(RATE_LIMIT_MS);
 
   const fxt = await fetchFxt(fxtUrl);
   if (!fxt.ok) {
-    // Network / API failure — do NOT write enriched_at, so a re-run picks
-    // the clip back up (transient 429s / 5xx clear naturally). Permanent
-    // failures (404 tweet-deleted, 401 suspended) will keep tripping this
-    // path on every run; the operator handles those out-of-band.
     return { glyph: "~", message: `${rel} -- partial (fxt fetch): ${fxt.error}` };
   }
 
@@ -1223,25 +1098,12 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
   };
 
   let section = null;
-  // True only on the real-text body-fill path (## The Idea inserted from
-  // untrusted tweet.text) — the path that needs the injection re-screen.
   let didBodyFill = false;
-  // Body-fill markers for thin plain/note tweets (author/title repair).
   const bodyFill = {};
-  // Quote tweet, thin body, but the author added no text of their own —
-  // there is nothing to body-fill. Set below so the terminal last_error
-  // marker stops isQuoteOnlyClip re-selecting this clip.
   let quoteOnlyNoOwnText = false;
   if (isArticle) {
     section = renderArticleSection(tweet);
   } else if (hasQuote) {
-    // a quote tweet carries BOTH — the clipped author's own text
-    // (body-filled into `## The Idea` when the clip body is thin, through the
-    // SAME didBodyFill path so the injection re-screen runs) and
-    // the quoted post under `## Crawled content`. The two render into one
-    // section string so the single G-3 section-add identity still holds.
-    // quoteBackfill implies thinBody (isQuoteOnlyClip requires
-    // isThinTweetBody), so the plain thinBody check covers both paths.
     const quoteSection = renderQuoteSection(tweet);
     const ownText = (tweet.text || "").trim();
     if (thinBody && ownText) {
@@ -1256,11 +1118,8 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
       if (thinBody) quoteOnlyNoOwnText = true;
     }
   } else if (thinBody) {
-    // Thin plain/note tweet: inject tweet text into `## The Idea`.
     const tweetText = (tweet.text || "").trim();
     if (!tweetText && tweet.media?.all?.length) {
-      // Media-only tweet: no text to inject. Mark partial so a later
-      // resolver (or operator) can attend to the media.
       const mediaMarkers = {
         enriched_at: TODAY,
         enrichment_source: "fxtwitter",
@@ -1273,8 +1132,6 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
       return writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body, markers: mediaMarkers, section: null, resetTriage: false, statusGlyph: "~", statusMsg: "partial (media_only)" });
     }
     if (!tweetText) {
-      // Empty text, no media — write NO marker so a re-run retries (the
-      // fxt payload may have been transiently empty).
       return { glyph: "~", message: `${rel} -- partial (tweet_unavailable: empty text)` };
     }
     section = renderIdeaSection(tweet.text);
@@ -1284,22 +1141,14 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
       bodyFill.title = tweet.text.replace(/\s+/g, " ").trim().slice(0, 80);
     }
   }
-  // Plain tweets + note tweets add no section here; a captured thread below
-  // may still add `## Thread`.
 
-  // Keep the posts the thread endpoint returns (## Thread). A
-  // thread that could not be read (endpoint and Scrapling both failed) on a
-  // tweet with replies is needs_thread, never ok.
   const thread = await captureThread(tweet, canon, rel, opts);
   const needsThread = thread.needsThread;
-  // Thread text is untrusted tweet text too: take the injection re-screen.
   if (thread.section) didBodyFill = true;
 
   const markers = {
     enriched_at: TODAY,
     enrichment_source: "fxtwitter",
-    // A thread that is flagged but not captured is partial, not ok with the
-    // continuation silently missing.
     enrichment_status: needsThread ? "partial" : "ok",
     tweet_stats: stats,
     tweet_is_note: isNote,
@@ -1312,36 +1161,16 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
   const res = await writeEnrichment({
     clipPath, rel, text, baselineSha, fmRaw, body, markers, section,
     threadSection: thread.section,
-    // The re-triage reset is for the thin→filled transition at FIRST enrich.
-    // The quote backfill is a corrective re-enrich of clips that were already
-    // triaged (and mostly archived into _evidence/) — clearing processed: on
-    // those would strip 170 triage-authored `## Promotion candidate` sections
-    // and dump the whole archive back into the triage queue. Not this ticket's
-    // job: the backfill restores dropped text, it does not re-open verdicts.
     resetTriage: thinBody && isProcessed(fm) && !quoteBackfill,
-    // On the quote backfill the clip already carries a stale quote-context
-    // section; replace it rather than adding a second one.
     stripQuoteSection: quoteBackfill,
     statusGlyph: "v",
     statusMsg: `${quoteBackfill ? "re-enriched (quote-only)" : "enriched"} (article=${isArticle}, note=${isNote}, quote=${hasQuote})`,
   });
 
-  // re-screen the just-written clip for prompt injection on the
-  // real-text body-fill path only (## The Idea now holds untrusted tweet
-  // text). Flag-only — a hit (or a fail-closed screen-error) adds the
-  // harvest_flag markers via a second small marker-only write. The body is
-  // byte-identical on this second write, so the normal no-section G-3 check
-  // protects it. Re-screen only after a verified write (res.glyph === "v").
   if (didBodyFill && res.glyph === "v") {
     const flag = rescreenInjection(clipPath);
     if (flag) {
       const flagMarkers = { harvest_flag: "injection-suspect", harvest_flag_detail: flag.detail };
-      // Fail-closed flag-write. If the re-read/parse/write of the flag fails
-      // (throw or no parseable frontmatter), the injection verdict would be
-      // silently dropped — leaving untrusted tweet.text in `## The Idea` with
-      // NO harvest_flag (downstream reads it as trusted). The fail-closed move
-      // is to NOT leave the untrusted content on disk: revert to the original
-      // pre-enrichment stub (harvest retries later).
       try {
         const enrichedText = readFileSync(clipPath, "utf-8");
         const ep = parseFrontmatter(enrichedText);
@@ -1369,17 +1198,13 @@ export async function processClip(clipPath, vault, dryRun, opts = {}) {
  * Write the enriched clip with full G-3 / YAML verification and revert.
  */
 async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: bodyIn, markers, section, threadSection = null, resetTriage = false, stripQuoteSection = false, statusGlyph, statusMsg }) {
-  // A thread already in the clip is never shrunk by a shorter answer.
   const held = bodyIn.match(THREAD_SECTION_RE);
   if (threadSection && held) {
     const { head, tail } = splitThreadTail(held[0]);
     if (threadWouldShrink(head, threadSection)) threadSection = null;
     else if (tail) threadSection = `${threadSection}\n\n${tail}`;
   }
-  // A rewritten thread replaces the one already in the clip, so the G-3
-  // single-section-add identity is checked against the body without it.
   const body = threadSection ? bodyIn.replace(THREAD_SECTION_RE, "") : bodyIn;
-  // Stale-read guard.
   let nowText;
   try {
     nowText = readFileSync(clipPath, "utf-8");
@@ -1391,18 +1216,11 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
   }
 
   let newBody = body;
-  // Quote backfill: drop the stale fxtwitter quote-context
-  // section before inserting the freshly rendered one, so the clip ends up
-  // with exactly one `## Crawled content`.
   if (stripQuoteSection) newBody = newBody.replace(QUOTE_SECTION_RE, "");
   if (section) newBody = insertCrawledSection(newBody, section);
   if (threadSection) newBody = insertCrawledSection(newBody, threadSection);
   let fmForMarkers = fmRaw;
   if (resetTriage) {
-    // Backfill re-triage reset: strip the triage-authored promotion section
-    // from the body, and drop processed:/triaged_at: from the frontmatter so
-    // a later /triage-clips re-tags the now-rich clip cleanly. These keys are
-    // not in FM_KEYS, so upsertEnrichMarkers leaves them — filter explicitly.
     newBody = newBody.replace(PROMOTION_SECTION_RE, "");
     fmForMarkers = fmRaw.split("\n")
       .filter((line) => !RESET_FM_KEYS.some((k) => new RegExp(`^${k}:`).test(line)))
@@ -1417,7 +1235,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
     return { glyph: "x", message: `${rel} -- failed (write): ${e.message}` };
   }
 
-  // Verify + revert-on-failure.
   let diskText;
   try {
     diskText = readFileSync(clipPath, "utf-8");
@@ -1434,17 +1251,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
     writeFileSync(clipPath, text, { encoding: "utf-8" });
     return { glyph: "x", message: `${rel} -- failed (G-3 body-write mismatch; reverted)` };
   }
-  // G-3 single-section-add: when we added a section, stripping it from the
-  // post-write body must leave the original intact. When we didn't, body
-  // must be byte-identical to the original.
-  //
-  // SKIPPED on the backfill re-triage reset: that path deliberately mutates
-  // the body beyond a single-section-add (it strips the promotion section),
-  // so the single-section-add identity no longer holds. Same for the
-  // quote backfill, which replaces the stale quote-context
-  // section. The other guards (post.body === newBody write-succeeded check
-  // above, frontmatter-present check above, YAML parse-validate below) still
-  // fully protect the write.
   if (!resetTriage && !stripQuoteSection) {
     if (section || threadSection) {
       let stripped = post.body;
@@ -1461,8 +1267,6 @@ async function writeEnrichment({ clipPath, rel, text, baselineSha, fmRaw, body: 
       return { glyph: "x", message: `${rel} -- failed (G-3 body changed without section; reverted)` };
     }
   }
-  // YAML parse-validate. js-yaml imported lazily so test imports
-  // of draftJsToMarkdown don't need the dep installed.
   try {
     const yaml = await import("js-yaml");
     yaml.load(post.fmRaw);
@@ -1505,10 +1309,7 @@ export async function rethreadClip(clipPath, vault, apply, opts = {}) {
   const clipped = Array.isArray(res.thread) ? res.thread.find((p) => p && String(p.id) === id) : null;
   const handle = clipped?.author?.screen_name || res.status?.author?.screen_name || (canon.match(/x\.com\/([^/]+)\//) || [])[1];
   const existing = body.match(THREAD_SECTION_RE);
-  // Text the clip already holds outside its thread section is not "new".
   const cap = extractThreadPosts(res.thread, id, handle && handle !== "i" ? handle : "", body.replace(THREAD_SECTION_RE, ""));
-  // A logged-out Scrapling page that shows nothing past the clipped post proves
-  // nothing about the thread: it is a failed check, not "no more text".
   if (res.via === "scrapling" && !cap.posts.some((p) => p.mine && p.id !== id)) {
     return { kind: "fetch-failed", chars: 0, message: `${rel} -- thread not captured: the Scrapling page showed no continuation` };
   }
@@ -1518,14 +1319,11 @@ export async function rethreadClip(clipPath, vault, apply, opts = {}) {
   if (existing) {
     const { head } = splitThreadTail(existing[0]);
     if (head.trimEnd() === `\n${section}`) return { kind: "no-new-text", chars: 0, message: `${rel} -- thread already in the clip` };
-    // Never lose a post an earlier fetch kept: replace only with a superset.
     if (threadWouldShrink(head, section)) return { kind: "no-new-text", chars: 0, message: `${rel} -- kept the fuller thread already in the clip` };
   }
   const out = { kind: "adds-text", chars: cap.extraChars, message: `${rel} -- thread adds ${cap.extraChars} chars` };
   if (!apply) return out;
 
-  // Only the author's own continuation counts as the thread being captured:
-  // drop the flag it was stamped with then, never for a link reply alone.
   const markers = {};
   if (cap.posts.some((p) => p.mine && p.id !== id)) {
     if (/^needs_thread:/m.test(fmRaw)) markers.needs_thread = null;
@@ -1539,12 +1337,8 @@ export async function rethreadClip(clipPath, vault, apply, opts = {}) {
     section: null, threadSection: section, resetTriage: false, statusGlyph: "v", statusMsg: "thread added",
   });
   if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
-  // Thread text is untrusted tweet text: flag-only re-screen, as body-fill does.
   const flag = rescreenInjection(clipPath);
   if (flag) {
-    // Fail closed as body-fill does: if the flag cannot be written, put the
-    // clip back as it was so the next run re-fetches and re-screens it.
-    // (Except when the clip changed under us: see below.)
     const revert = (why) => {
       writeFileSync(clipPath, text, { encoding: "utf-8" });
       return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write failed (${why}); reverted` };
@@ -1560,18 +1354,12 @@ export async function rethreadClip(clipPath, vault, apply, opts = {}) {
       });
     };
     let fw = await flagOnce();
-    // A stale-read refusal means someone else edited the clip meanwhile: flag
-    // their version once more, and never overwrite it with the pre-thread copy.
     if (fw.glyph === "~") fw = await flagOnce();
     if (fw.glyph === "~") return { kind: "write-failed", chars: 0, message: `${rel} -- injection flag-write refused (${fw.message}); clip NOT reverted and NOT flagged, review it by hand` };
     if (fw.glyph !== "v") return revert(fw.message);
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
 
 async function main() {
   const args = parseArgs(process.argv);
@@ -1605,8 +1393,6 @@ async function main() {
   process.exit(failed > 0 ? 3 : 0);
 }
 
-// Run unless imported as a module (tests import draftJsToMarkdown directly).
-// import.meta.main is bun-only; fall back to argv[1] basename match for node.
 const _argv1 = (process.argv[1] || "").replace(/\\/g, "/");
 const _isMain = import.meta.main === true || _argv1.endsWith("fxtwitter-enrich.mjs");
 

@@ -52,7 +52,6 @@ interface World {
   fixVersions?: Record<string, string[]>;
 }
 
-// Routes the mocked REST calls by URL/JQL so each command sees one coherent Jira.
 function world(w: World): void {
   mockRequest.mockImplementation(async (method: string, path: string, body?: { update?: { fixVersions?: Array<Record<string, { name: string }>> } }) => {
     if (method === 'GET' && path === '/project/HIM/versions') {

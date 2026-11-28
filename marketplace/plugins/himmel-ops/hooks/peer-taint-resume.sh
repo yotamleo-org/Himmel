@@ -43,7 +43,7 @@ if [ -n "$tp" ] && [ -f "$tp" ] && [ -r "$tp" ]; then
     grep -qF '<<<PEER-UNTRUSTED' "$tp" || grc=$?
     case "$grc" in 0) scan=marked ;; 1) scan=clean ;; esac
 fi
-if [ "$scan" = clean ]; then exit 0; fi # guard:scan
+if [ "$scan" = clean ]; then exit 0; fi
 
 if [ ! -d "$S/taint" ]; then mkdir -m 700 "$S/taint" 2>/dev/null || [ -d "$S/taint" ] || exit 2; fi
 own="$S/taint/$sid.pending.$$-$RANDOM$RANDOM"

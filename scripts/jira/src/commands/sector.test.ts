@@ -12,7 +12,6 @@ vi.mock('../client.js', async (importOriginal) => {
 
 const FIELD = 'customfield_10212';
 
-// The field's context and options are read live from Jira.
 function fieldReply(path: string): unknown {
   if (path.split('?')[0].endsWith('/context')) return { values: [{ id: '1' }] };
   if (path.includes('/option')) return { values: SECTORS.map((value) => ({ value })) };
@@ -26,8 +25,6 @@ describe('Sector field', () => {
   let tempHome: string;
 
   beforeEach(async () => {
-    // Own the HOME the config tests write under, so a runner that skips vitest.setup.ts
-    // (a repo-root run) can never reach the operator's ~/.himmel/config.json.
     realHome = process.env.HOME;
     tempHome = mkdtempSync(join(tmpdir(), 'sector-test-home-'));
     process.env.HOME = tempHome;
@@ -271,7 +268,6 @@ describe('Sector field', () => {
     }
 
     const k = (n: number) => `HIMMEL-${n}`;
-    // current: key -> sector label | null ; failPut: keys whose PUT throws
     function jira(current: Record<string, string | null>, failPut: string[] = []): void {
       const state = { ...current };
       mockRequest.mockImplementation(async (method: string, path: string, body?: { fields: Record<string, { value: string }> }) => {

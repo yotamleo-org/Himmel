@@ -24,15 +24,10 @@ deny() { echo "posture-A FLOOR: '$1' blocked — medical PHI must not leave the 
 case "$tn" in
   WebSearch|WebFetch|gemini-subagent) deny "$tn" ;;
   Skill)
-    # Block research/social/cloud skills that egress to Perplexity/Grok/NotebookLM/etc.
     sk="$(printf '%s' "$payload" | grep -oE '"(skill|command|name)"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/' || true)"
     case "$sk" in
       research|research-deep|x-read|x-pulse|notebooklm|youtube|deep-research|autoresearch) deny "Skill:$sk" ;;
     esac ;;
-  # LOCAL MCPs are allowed (operator-authorized): obsidian-vault = localhost Obsidian REST
-  # API (127.0.0.1), qmd = local on-disk index + local GGUF embeddings. Neither egresses
-  # PHI off-machine, so both are consistent with Posture A. All OTHER mcp__* (cloud:
-  # Gmail/Drive/Calendar/Atlassian/Telegram/context7/playwright/etc.) stay HARD-DENIED.
   mcp__obsidian-vault__*|mcp__plugin_qmd_qmd__*) ;;
   mcp__*) deny "$tn (cloud MCP disabled in the medical-PHI session; only localhost obsidian-vault + local qmd are allowed)" ;;
   Bash)

@@ -10,7 +10,6 @@ export HARVEST_SCRAPE_DENY=all
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tool="$here/../tools/harvest-clip-body-batch.py"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/harvest-deferred.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
-# the runbook body plus its on-demand references.
 hc="$tmp/harvest-clips.all.md"
 cat "$here/../commands/harvest-clips.md" "$here"/../references/harvest-clips/*.md > "$hc"
 
@@ -269,8 +268,6 @@ sys.exit(1 if fails else 0)
 PY
 python3 "$tmp/t.py" "$tool" "$tmp"
 
-# Runbook contract: the class table, and G-8 writes the marker when every
-# partial is deferred-class.
 table=$(awk '/^### Partial classes/{p=1;next} /^### /{if(p) exit} p' "$here/../references/harvest-clips/partial-classes.md")
 for row in "thin-body" "enricher-gap" "ig_media_pending" "x_media_pending" "firecrawl" \
            "stale-read" "rate-limited" "failed" "catastrophic" "needs-attention" \

@@ -4,8 +4,6 @@
 # Add --station to require a real upstream cache check instead of allowing a skip.
 set -euo pipefail
 
-# This test lives at: marketplace/plugins/obsidian-triage/tests/test-vault-lint-drift.sh
-# The skill dir is:   marketplace/plugins/obsidian-triage/skills/vault-lint/
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_DIR="$(cd "$TESTS_DIR/../skills/vault-lint" && pwd)"
 DRIFT_SCRIPT="$SKILL_DIR/check-vendor-drift.sh"
@@ -26,10 +24,6 @@ fail() {
 
 echo "=== vault-lint drift guard tests ==="
 
-# Tests 1-3 must not depend on the live plugin cache under the real
-# $HOME (absent on CI, so they used to fail or self-skip there). The fixture is a
-# fake HOME holding an upstream cache whose files hash to a fixture UPSTREAM.json,
-# next to a copy of the drift script (it locates UPSTREAM.json beside itself).
 FIX="$(mktemp -d "${TMPDIR:-/tmp}/vault-lint-drift.XXXXXX")" || { echo "FAIL: mktemp -d"; exit 1; }
 trap 'rm -rf "$FIX"' EXIT
 FAKE_HOME="$FIX/home"
@@ -40,7 +34,6 @@ printf 'fixture upstream wiki-lint skill\n' > "$CACHE_VER/skills/wiki-lint/SKILL
 printf 'fixture upstream wiki-lint agent\n' > "$CACHE_VER/agents/wiki-lint.md"
 cp "$DRIFT_SCRIPT" "$FIX_SKILL_DIR/check-vendor-drift.sh"
 
-# write_upstream_json <skill-sha> <agent-sha> -> FIX_SKILL_DIR/UPSTREAM.json
 write_upstream_json() {
   python -c "
 import json, sys
@@ -59,7 +52,6 @@ run_fixture_drift() {
 GOOD_SKILL_SHA="$(sha256_of "$CACHE_VER/skills/wiki-lint/SKILL.md")"
 GOOD_AGENT_SHA="$(sha256_of "$CACHE_VER/agents/wiki-lint.md")"
 
-# --- Test 1: tampered hash → --strict exits non-zero with the warning ---
 echo ""
 echo "Test 1: tampered UPSTREAM.json → --strict should exit non-zero with warning"
 
@@ -78,7 +70,6 @@ else
   fail "warning message missing; got: $OUTPUT"
 fi
 
-# --- Test 2: matching hashes → exit 0, in sync (hermetic fixture cache) ---
 echo ""
 echo "Test 2: fixture cache matching UPSTREAM.json → should exit 0, in sync"
 
@@ -90,7 +81,6 @@ else
   fail "expected exit 0 + 'in sync', got $EXIT_CODE2; output: $OUTPUT2"
 fi
 
-# --- Test 3: the tracked UPSTREAM.json carries the two entries the script reads ---
 echo ""
 echo "Test 3: tracked UPSTREAM.json lists SKILL.md and wiki-lint.md"
 
@@ -106,7 +96,6 @@ else
   fail "tracked UPSTREAM.json is missing an entry the drift script reads"
 fi
 
-# --- Test 4: real cache → exit 0 (operator-station only: needs the live upstream) ---
 echo ""
 echo "Test 4: real cache → should exit 0"
 
@@ -123,7 +112,6 @@ else
   fail "expected exit 0 + 'in sync' against real cache, got $EXIT_CODE4; output: $OUTPUT4"
 fi
 
-# --- Test 5: the tracked record is the marketplace pin's wiki-lint files, not a stale release ---
 echo ""
 echo "Test 5: tracked UPSTREAM.json ref equals the claude-obsidian marketplace pin and carries its wiki-lint hashes"
 
@@ -147,7 +135,6 @@ else
   fail "UPSTREAM.json does not record the v3.0.1 wiki-lint files the marketplace pin installs"
 fi
 
-# --- Test 6: himmel-only cache uses the installed version, not a leftover version ---
 echo ""
 echo "Test 6: installed himmel cache with a drifted SKILL.md → --strict reports drift"
 
@@ -157,8 +144,6 @@ mkdir -p "$HIMMEL_CACHE/3.0.1/skills/wiki-lint" "$HIMMEL_CACHE/3.0.1/agents"
 cp "$CACHE_VER/skills/wiki-lint/SKILL.md" "$HIMMEL_CACHE/3.0.1/skills/wiki-lint/SKILL.md"
 cp "$CACHE_VER/agents/wiki-lint.md" "$HIMMEL_CACHE/3.0.1/agents/wiki-lint.md"
 cp -R "$HIMMEL_CACHE/3.0.1" "$HIMMEL_CACHE/9.9.9"
-# User installation record copied from the station's installed_plugins.json;
-# only installPath is relocated beneath the fixture HOME.
 python -c "
 import json, sys
 record = {
@@ -190,7 +175,6 @@ else
   fail "expected exit 0 + 'in sync' from himmel cache, got $EXIT_CODE7; output: $OUTPUT7"
 fi
 
-# --- Summary ---
 echo ""
 echo "=== Results: $PASS passed, $FAIL failed ==="
 if [ "$FAIL" -gt 0 ]; then

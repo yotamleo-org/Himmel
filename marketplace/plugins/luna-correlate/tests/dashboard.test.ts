@@ -7,7 +7,6 @@ import { signalsDashboardLogic } from "../src/mcp";
 test("dashboard over lunar_phase writes a note + json", async () => {
   const dir = mkdtempSync(join(tmpdir(), "lc-series-"));
   const out = mkdtempSync(join(tmpdir(), "lc-out-"));
-  // 30 daily points so n clears the default-ish min-n we pass below.
   const rows = Array.from({ length: 30 }, (_, i) => {
     const d = `2025-02-${String(i + 1).padStart(2, "0")}`;
     return `${d},${(i % 5) + 6}`;
@@ -23,11 +22,9 @@ test("dashboard over lunar_phase writes a note + json", async () => {
   expect(res.markdown).toContain("lunar illumination");
   expect(await Bun.file(join(out, "dashboard.md")).exists()).toBe(true);
   expect(await Bun.file(join(out, "dashboard.json")).exists()).toBe(true);
-  // sleep_hours is era-split; all 30 points are post-boundary → one era row.
   const parsed = JSON.parse(await Bun.file(join(out, "dashboard.json")).text());
   expect(parsed.rows[0].series).toContain("sleep_hours");
   expect(parsed.survivorCount).toBeGreaterThanOrEqual(0);
-  // One post-boundary era × one factor (lunar_phase) = 1 row expected.
   expect(parsed.rows.length).toBe(1);
 });
 
@@ -36,7 +33,6 @@ test("daylight reads per-day latitude from the location file when provided", asy
   const out = mkdtempSync(join(tmpdir(), "lc-out-"));
   const locFile = join(mkdtempSync(join(tmpdir(), "lc-loc-")), "_location.csv");
   const days = Array.from({ length: 30 }, (_, i) => `2025-02-${String(i + 1).padStart(2, "0")}`);
-  // hrv_ms is NOT era-split → one clean row; location = Berlin every day.
   await Bun.write(join(dir, "hrv_ms.csv"), "date,value\n" + days.map((d, i) => `${d},${40 + (i % 10)}`).join("\n"));
   await Bun.write(locFile, "date,lat,lon\n" + days.map(d => `${d},52.5,13.4`).join("\n"));
 
@@ -44,12 +40,11 @@ test("daylight reads per-day latitude from the location file when provided", asy
     seriesNames: ["hrv_ms"], factors: ["daylight"],
     lagWindow: 1, minN: 10, dir, outDir: out, location: locFile,
   });
-  // The per-day-latitude label proves the location-file path, not the centroid fallback.
   expect(res.markdown).toContain("per-day latitude");
   const parsed = JSON.parse(await Bun.file(join(out, "dashboard.json")).text());
   expect(parsed.rows.length).toBe(1);
   expect(parsed.rows[0].n).toBeGreaterThanOrEqual(10);
-  expect(parsed.rows[0].lagProfile.length).toBeGreaterThan(0);   // chart source data persisted
+  expect(parsed.rows[0].lagProfile.length).toBeGreaterThan(0);
 });
 
 test("daylight falls back to the region centroid when no location file is given", async () => {
@@ -60,9 +55,9 @@ test("daylight falls back to the region centroid when no location file is given"
 
   const res = await signalsDashboardLogic({
     seriesNames: ["hrv_ms"], factors: ["daylight"],
-    lagWindow: 1, minN: 10, dir, outDir: out, region: "47,5,55,15",  // no location → centroid arm
+    lagWindow: 1, minN: 10, dir, outDir: out, region: "47,5,55,15",
   });
-  expect(res.markdown).toContain("region-centroid lat");   // proves the fallback arm
+  expect(res.markdown).toContain("region-centroid lat");
   const parsed = JSON.parse(await Bun.file(join(out, "dashboard.json")).text());
   expect(parsed.rows.length).toBe(1);
 });
@@ -90,7 +85,7 @@ test("daylight throws on an empty (header-only) location file", async () => {
   const locFile = join(mkdtempSync(join(tmpdir(), "lc-loc-")), "_location.csv");
   const days = Array.from({ length: 30 }, (_, i) => `2025-02-${String(i + 1).padStart(2, "0")}`);
   await Bun.write(join(dir, "hrv_ms.csv"), "date,value\n" + days.map((d, i) => `${d},${40 + (i % 10)}`).join("\n"));
-  await Bun.write(locFile, "date,lat,lon\n");  // header only, no data rows
+  await Bun.write(locFile, "date,lat,lon\n");
   await expect(signalsDashboardLogic({
     seriesNames: ["hrv_ms"], factors: ["daylight"], lagWindow: 1, minN: 10, dir, outDir: out, location: locFile,
   })).rejects.toThrow(/has no data rows/);

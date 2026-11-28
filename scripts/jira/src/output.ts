@@ -10,11 +10,6 @@ export function formatIssue(issue: JiraIssue): string {
   ].join('\t');
 }
 
-// formatIssueWithDescription. Header line (formatIssue output) plus a
-// blank line plus the description rendered as plain text. Used by
-// `get` so callers/Claude can read the issue body inline. `list` stays
-// on formatIssue (one tab-separated line per issue) to keep output
-// scannable. Description-less issues just emit the header line.
 export function formatIssueWithDescription(issue: JiraIssue): string {
   const header = formatIssue(issue);
   const body = adfToPlainText(issue.fields.description);

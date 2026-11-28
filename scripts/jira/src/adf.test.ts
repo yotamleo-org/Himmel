@@ -349,7 +349,6 @@ describe('markdownToAdf', () => {
       expect(p.type).toBe('paragraph');
       if (p.type === 'paragraph') {
         expect(p.content.length).toBeGreaterThan(0);
-        // No node should have BOTH strong and em marks (no recursion).
         for (const node of p.content) {
           if ('marks' in node && node.marks) {
             const types = node.marks.map((m) => m.type).sort();

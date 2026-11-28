@@ -46,8 +46,6 @@ out=$(node "$LIB" --url "https://github.com/owner/repo" 2>/dev/null)
 assert 'CLI: github url → ["tools"]' '["tools"]' "$out"
 
 echo "Test 6: import guard — importing module produces no stdout"
-# When imported (not run as entry point), the CLI block must NOT execute.
-# Use node --input-type=module reading from stdin (argv[1] = '-', not the lib path).
 out=$(cd "$PLUGIN_DIR" && node --input-type=module - <<'EOJS' 2>/dev/null
 import { inferEvidenceKind } from './tools/lib/evidence-kind.mjs';
 // if CLI side-effected, output would appear above this point

@@ -15,13 +15,6 @@ import {
   TOOL_EVIDENCE_MARKER,
 } from './reconcile-lib.mjs';
 
-// Real description (fetched 2026-09-17): the ticket the 40 %
-// false-positive audit named as a known-positive case.
-// Task T27 of its scope (PR #754) shipped, and subject-match alone would
-// CLOSE it while T25/T26/T28 and the remaining design work are still open.
-// The description's "Proposal" section is a genuine 2-item numbered list
-// ("1. Relay ... 2. Judge ..."), which is the real signal this fixture
-// exercises (not a `T\d+`-style marker, the description doesn't use those).
 const HIMMEL_2975_DESCRIPTION = `Why (operator hypothesis 2026-09-12 20:4x, quantified by the cost audit)
 Over seven days the Fable console accounted for ~24 % of Claude spend (52 session files, 9,568 turns, 2.68B cache-read tokens).
 Proposal
@@ -31,10 +24,6 @@ Split the console into two roles:
 Acceptance
 - One full shift run relay+judge; Fable turns per shift ≤ 40 % of the baseline; no missed READY→GO; no lock held by the relay.`;
 
-// Real description (fetched 2026-09-17): the second known-positive
-// case. The P0 instrumentation commit (#689) is one precondition step of a
-// 4-item numbered Scope list, not the ticket's actual deliverable (the
-// scorecard re-baseline).
 const HIMMEL_2977_DESCRIPTION = `Why (operator 2026-09-12 20:3x)
 "We must reduce costs, but we must also have a design on measuring quality so we don't drop quality."
 Scope — one design worker, minerva-driven, escalation-only
@@ -45,20 +34,15 @@ Scope — one design worker, minerva-driven, escalation-only
 Acceptance
 - Baseline file exists with every metric sourced; the bench run's manifest is referenced.`;
 
-// Real description (fetched 2026-09-16): closed on a merged
-// commit that delivered only the worker-owned prep (content audit + Pages
-// config); the ticket's acceptance criterion is the live URL, and enabling
-// Pages is an operator-only repo setting the description reserves
-// explicitly. Reopened after `curl -sI` on the URL came back 404. The
-// known-positive fixture for the outcome-acceptance rule.
+const ADOPTION_TRAIL_URL = 'https://yotamleo-org.github.io/Himmel/adoption-trail.html';
 const HIMMEL_2875_DESCRIPTION = `Operator 2026-09-09 (console 03F): "we can publish the user-facing adoption trail."
 What exists
 - docs/adoption-trail.html — the user-facing adoption trail page, already in the tree of the (now public) yotamleo/Himmel repo, so its SOURCE is public since the HIMMEL-2705 cutover.
 - The same page is published as a private claude.ai artifact ("Himmel Adoption Trail", b13de5c0-...), owned by the operator.
 Ask — give it a public URL
-Preferred: GitHub Pages from the public repo, source = main / docs/ (or a gh-pages deploy workflow if docs/ must stay a plain folder). Then https://yotamleo-org.github.io/Himmel/adoption-trail.html is the URL, and every merge to main updates it — no second copy to keep in sync. Enabling Pages is a repo setting = operator action (gh api -X POST repos/yotamleo/Himmel/pages -f build_type=legacy -f source[branch]=main -f source[path]=/docs, or the Settings -> Pages UI); the worker prepares and verifies, the operator flips it.
+Preferred: GitHub Pages from the public repo, source = main / docs/ (or a gh-pages deploy workflow if docs/ must stay a plain folder). Then ${ADOPTION_TRAIL_URL} is the URL, and every merge to main updates it — no second copy to keep in sync. Enabling Pages is a repo setting = operator action (gh api -X POST repos/yotamleo/Himmel/pages -f build_type=legacy -f source[branch]=main -f source[path]=/docs, or the Settings -> Pages UI); the worker prepares and verifies, the operator flips it.
 Verification
-curl -sI https://yotamleo-org.github.io/Himmel/adoption-trail.html -> 200 after the operator enables Pages; the page renders in light/dark; no private-era string survives (git grep the audit list against docs/).`;
+curl -sI ${ADOPTION_TRAIL_URL} -> 200 after the operator enables Pages; the page renders in light/dark; no private-era string survives (git grep the audit list against docs/).`;
 
 function commit(subject, { body = '', sha = 'deadbee', date = '2026-09-01' } = {}) {
   return { sha, date, subject, body };
@@ -374,11 +358,6 @@ describe('classifyTicket — HIMMEL-3128: multi-task tickets never CLOSE on thei
     bodyOnlyCommits: [],
   };
 
-  // The RED control this ticket's DONE WHEN names: the PRE-FIX rule (no
-  // hasNumberedTaskList check) closed the multi-task ticket on this exact subject,
-  // see the manual demonstration pasted into the PR body/handover, which
-  // instantiates the pre-fix reconcile-lib.mjs against this same fixture.
-  // This test is the fixed rule's GREEN: it must not CLOSE here.
   it('downgrades HIMMEL-2975 to RESCOPE on #754s subject, never CLOSE (the known-positive false-close)', () => {
     const result = classifyTicket({
       ...base,
@@ -433,9 +412,6 @@ describe('classifyTicket — HIMMEL-3128: multi-task tickets never CLOSE on thei
     expect(result.evidence.sha).toBe('newest');
   });
 
-  // Anti-vacuity, mandatory (this ticket's DONE WHEN): a genuine single-PR
-  // ticket (plain prose, no numbered list or task markers) must still
-  // classify CLOSE. A fix that stops closing everything is not a fix.
   it('still CLOSEs a genuine single-PR ticket with plain-prose description (anti-vacuity)', () => {
     const result = classifyTicket({
       ...base,

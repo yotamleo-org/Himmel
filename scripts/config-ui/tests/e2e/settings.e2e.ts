@@ -8,8 +8,6 @@ import { boot, type Harness, type TrackerKind } from "./fixtures";
 let h: Harness;
 test.afterEach(async () => { await h?.stop(); });
 
-// The Code graph card saves through the real config-audit and reads the API roster and the crontab: the server inherits
-// this process's env, so each card spec points those at fixtures first (no real .env, roster or crontab is read).
 const GRAPH_SEAMS = ["HIMMEL_CONFIG_AUDIT_ENV_FILE", "HIMMEL_CONFIG_ALERT_CMD", "HIMMEL_TEST_FIXTURE", "HIMMEL_API_CREDIT_CONFIG", "GRAPH_CHOICES_CRONTAB", "CADENCE_ALERT_DEDUPE_DIR"];
 let graphUndo: (() => void) | null = null;
 test.afterEach(() => { graphUndo?.(); graphUndo = null; });
@@ -33,9 +31,7 @@ async function graphCard(page: Page) {
 }
 
 const TILES = ["Secrets", "Review", "Tracker", "Project scope"];
-// the Settings groups that sit under the Project scope tile
 const SCOPE_GROUPS = ["Auto-ship steps", "Plugins", "Scheduled jobs", "Your install answers"];
-// the setup read can take longer than a poll's default 5 s (the CodeRabbit probe alone allows 5 s)
 const SETUP_WAIT = { timeout: 20_000 };
 
 async function open(page: Page, tracker: TrackerKind = "jira", tile?: string) {
@@ -53,14 +49,13 @@ test("J3. the page is Configure: its rail entry and title, then the four tiles i
   await page.locator('button.tile[data-tile="review"]').click();
   await expect(page.locator('button.tile[aria-expanded="true"]')).toHaveCount(1);
   await expect(page.locator('button.tile[data-tile="review"]')).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator('button.tile[data-tile="review"]')).toBeFocused(); // the repaint keeps a keyboard user on the tile
+  await expect(page.locator('button.tile[data-tile="review"]')).toBeFocused();
   await page.locator('button.tile[data-tile="review"]').click();
   await expect(page.locator('button.tile[aria-expanded="true"]')).toHaveCount(0);
 });
 
 test("J3. the Check this install strip sits under the tile row", async ({ page }) => {
   await open(page);
-  // a repaint when the setup read lands replaces both nodes, so read the two boxes together and retry
   await expect.poll(async () => {
     const tiles = await page.locator(".tiles").boundingBox();
     const chk = await page.locator(".chk").boundingBox();
@@ -71,14 +66,12 @@ test("J3. the Check this install strip sits under the tile row", async ({ page }
 
 test("J3. every Project scope row shows its command, when it takes effect and a Learn more link to the docs site", async ({ page }) => {
   await open(page, "jira", "scope");
-  const rows = page.locator('#tile-scope .setgroup:has(h3[id^="sg-"]) .setrow'); // the Fleet cap and VM rows are machine settings, with no command or Learn more link
+  const rows = page.locator('#tile-scope .setgroup:has(h3[id^="sg-"]) .setrow');
   await expect.poll(() => rows.count(), SETUP_WAIT).toBeGreaterThanOrEqual(5);
   for (const r of await rows.all()) {
-    // Machine settings has no command to copy: its only content was the config file path, which decision 578 hides
     if ((await r.locator(".id").first().textContent())?.trim() !== "Machine settings") await expect(r.locator('button[data-act="copy"], code').first()).not.toBeEmpty();
     await expect(r.locator("pre code")).toHaveCount(0);
     for (const copy of await r.locator('button[data-act="copy"]').all()) {
-      // decision 578: the tooltip is plain text, never the command with its key names and paths
       const tip = await copy.getAttribute("title");
       expect(tip).toBeTruthy();
       expect(tip).not.toBe(await copy.getAttribute("data-cmd"));
@@ -91,8 +84,6 @@ test("J3. every Project scope row shows its command, when it takes effect and a 
   await expect(page.locator("#tile-scope .setgroup h3").filter({ hasText: /^(Plugins|Auto-ship steps|Scheduled jobs|Your install answers)$/ })).toHaveText(SCOPE_GROUPS);
 });
 
-// Proof shots: the Project scope categories at 1280 and 390 wide, light and dark, all folded and the first expanded.
-// Writes nothing unless E2E_SHOTS names a folder, so it never leaves files in the tree.
 test("J3. the Project scope categories fold, and expand on a click (proof shots with E2E_SHOTS)", async ({ page }) => {
   const shots = process.env.E2E_SHOTS;
   for (const width of [1280, 390]) {
@@ -130,7 +121,6 @@ test("J3. the Tracker tile's Team mode switch shows off when unset, previews a d
   await box.locator('[data-act="run"]').click();
   await expect.poll(() => h.argv(), SETUP_WAIT).toContain("himmelctl config set tracker.teamMode on");
   await expect.poll(() => readFileSync(join(h.home, ".himmel", "himmel.conf"), "utf8"), SETUP_WAIT).toContain("HIMMEL_TRACKER_TEAM_MODE=on\n");
-  // a full page load, as a new tab gets it: the token is kept in memory only, so a bare page.reload() answers 401
   await page.goto("about:blank");
   await page.goto(h.url);
   await page.locator('button.tile[data-tile="tracker"]').click();
@@ -143,7 +133,7 @@ test("J3. the Tracker tile points commit rules at ~/.himmel/himmel.conf, not the
   const t = page.locator("#tile-tracker");
   await expect(t).toContainText("~/.himmel/himmel.conf");
   await expect(t).not.toContainText(/shell profile/i);
-  await expect(t.locator(".cols .col")).toHaveCount(2); // the shared dry-run box appears only once a change is previewed
+  await expect(t.locator(".cols .col")).toHaveCount(2);
 });
 
 test("J3. a switch on Configure still previews its dry-run first and runs nothing on cancel", async ({ page }) => {
@@ -162,7 +152,6 @@ for (const [tracker, shown] of [["none", true], ["local", false], ["jira", true]
     await open(page, tracker);
     const rail = page.locator("nav.pages a");
     await expect.poll(async () => (await rail.allTextContents()).includes("Board")).toBe(shown);
-    // the two pages the Board replaced are gone from the rail whatever the tracker
     const labels = await rail.allTextContents();
     expect(labels.includes("Roadmap") || labels.includes("Kanban")).toBe(false);
   });
@@ -188,7 +177,6 @@ test("J3. the Code graph card: the sentence first, a refused repo, then a save t
   await expect(card.locator(".ro")).toContainText("saved", SETUP_WAIT);
   const stored = () => JSON.parse(readFileSync(join(h.home, ".himmel", "config.json"), "utf8")).graphify.choices;
   await expect.poll(stored, SETUP_WAIT).toEqual({ version: 1, corpora: [{ name: "acme", root: real }], primary: "subscription", fallbacks: [] });
-  // a full page load, as a new tab gets it: the token is kept in memory only, so a bare page.reload() answers 401
   await page.goto("about:blank");
   await page.goto(h.url);
   const again = await graphCard(page);
@@ -237,7 +225,6 @@ test("J4. on a 3840 px screen the panel stays a readable width and every secret 
   await open(page);
   for (const t of ["secrets", "review", "tracker", "scope"]) {
     await page.locator(`button.tile[data-tile="${t}"]`).click();
-    // a repaint when the setup read lands replaces the panel, so measure inside a retry
     await expect.poll(async () => {
       const w = (await page.locator(`#tile-${t}`).boundingBox())?.width ?? 0;
       return w > 0 && w <= 3840 * 0.45 ? "readable" : `${t} panel ${w}px`;

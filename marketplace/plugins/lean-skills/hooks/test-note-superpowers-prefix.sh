@@ -16,13 +16,11 @@ bad() { echo "FAIL: $1"; fail=1; }
 
 [ -f "$SCRIPT" ] || { bad "hook script missing: $SCRIPT"; echo "1 failure(s)"; exit 1; }
 
-# a citing skill, qualified and bare -> hint
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"lean-skills:systematic-debugging"}}')
 case "$out" in *lean-skills:*) ;; *) bad "qualified citing skill not hinted (got '$out')";; esac
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"executing-plans"}}')
 case "$out" in *lean-skills:*) ;; *) bad "bare citing skill not hinted (got '$out')";; esac
 
-# the hint is ONE line and a well-formed PostToolUse envelope
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"lean-skills:writing-skills"}}')
 case "$out" in *'"hookEventName":"PostToolUse"'*'"additionalContext"'*) ;; *) bad "malformed envelope (got '$out')";; esac
 [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = "1" ] || bad "hint is not one line"
@@ -34,25 +32,20 @@ if command -v node >/dev/null 2>&1; then
     || bad "envelope is not valid JSON with the expected fields"
 fi
 
-# a lean-skills skill that does NOT cite superpowers: -> silent
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"lean-skills:grilling"}}')
 [ -z "$out" ] || bad "non-citing skill hinted (got '$out')"
 
-# another plugin's skill (real superpowers installed alongside) -> silent
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"superpowers:systematic-debugging"}}')
 [ -z "$out" ] || bad "foreign-namespace skill hinted (got '$out')"
 
-# unknown bare name / path traversal -> silent, never reads outside skills/
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"no-such-skill"}}')
 [ -z "$out" ] || bad "unknown skill hinted (got '$out')"
 out=$(emit '{"tool_name":"Skill","tool_input":{"skill":"lean-skills:../hooks"}}')
 [ -z "$out" ] || bad "traversal name hinted (got '$out')"
 
-# kill switch
 out=$(printf '%s' '{"tool_name":"Skill","tool_input":{"skill":"executing-plans"}}' | LEAN_SKILLS_PREFIX_HINT_DISABLE=1 CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" bash "$SCRIPT" 2>/dev/null)
 [ -z "$out" ] || bad "kill switch ignored (got '$out')"
 
-# empty payload, missing skill key, non-Skill tool -> silent exit 0
 out=$(printf '' | CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" bash "$SCRIPT" 2>/dev/null); rc=$?
 { [ -z "$out" ] && [ "$rc" = "0" ]; } || bad "empty payload (rc=$rc out='$out')"
 out=$(emit '{"tool_name":"Skill","tool_input":{}}')
@@ -60,7 +53,6 @@ out=$(emit '{"tool_name":"Skill","tool_input":{}}')
 out=$(emit '{"tool_name":"Bash","tool_input":{"command":"echo executing-plans"}}')
 [ -z "$out" ] || bad "non-Skill tool hinted (got '$out')"
 
-# pretty-printed payload; a later "skill" key in tool_response must not win
 out=$(emit '{
   "hook_event_name": "PostToolUse",
   "tool_name": "Skill",
@@ -69,7 +61,6 @@ out=$(emit '{
 }')
 case "$out" in *lean-skills:*) ;; *) bad "pretty payload / tool_response skill confusion (got '$out')";; esac
 
-# hooks.json wiring: PostToolUse, matcher Skill, points at the script
 HJ="$HOOK_DIR/hooks.json"
 if [ -f "$HJ" ] && command -v node >/dev/null 2>&1; then
   node -e '
@@ -82,18 +73,12 @@ else
   bad "hooks.json missing (or node absent)"
 fi
 
-# CLOSURE: every superpowers:<name> the vendored tree cites names a skill that
-# ships here (the ticket's "namespace mismatch, not a missing capability" claim
-# as a check — a re-vendor that cites a new, unvendored skill fails HERE).
 cited=$(grep -rhoE 'superpowers:[a-z][a-z0-9-]*' "$PLUGIN_ROOT/skills" 2>/dev/null | sed 's/^superpowers://' | sort -u)
 [ -n "$cited" ] || bad "closure scan found zero superpowers: citations (vacuous — the tree changed shape?)"
 for n in $cited; do
   [ -f "$PLUGIN_ROOT/skills/$n/SKILL.md" ] || bad "vendored tree cites superpowers:$n but skills/$n/SKILL.md is not vendored"
 done
 
-# DEVIATIONS: every file a VENDORED.md `deviation=` row names still carries the
-# row's `marker=` text. A re-vendor copies upstream over the file and drops the
-# local line without a sound.
 devs=$(grep '^deviation=' "$PLUGIN_ROOT/VENDORED.md")
 [ -n "$devs" ] || bad "VENDORED.md has no deviation= row (vacuous — the file changed shape?)"
 while IFS= read -r row; do
@@ -108,8 +93,6 @@ done <<EOF
 $devs
 EOF
 
-# COVERAGE: the hook hints for EXACTLY the skill dirs that cite superpowers:
-# (no hard-coded list to drift after a re-vendor).
 for d in "$PLUGIN_ROOT"/skills/*/; do
   n=$(basename "$d")
   out=$(emit "{\"tool_name\":\"Skill\",\"tool_input\":{\"skill\":\"lean-skills:$n\"}}")

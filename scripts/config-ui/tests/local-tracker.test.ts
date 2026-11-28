@@ -15,12 +15,10 @@ const TOKEN = "c".repeat(64);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
-// one store item in the format tracker-local.sh writes
 const item = (n: number, status: string, title: string, o: { fv?: string; epic?: string; sector?: string } = {}) =>
   ["---", `id: LOCAL-${n}`, `title: ${JSON.stringify(title)}`, "type: Task", `status: ${status}`, `fix_version:${o.fv ? " " + o.fv : ""}`,
     `epic:${o.epic ? " " + o.epic : ""}`, "created: 2026-10-01T00:00:00Z", ...(o.sector ? [`sector: ${JSON.stringify(o.sector)}`] : []), "links:", "---", "", "", "## Log", ""].join("\n");
 
-// a git repo named `name` under `base`, with the given git config set
 function repo(base: string, name: string, cfg: Record<string, string> = {}) {
   const p = join(base, name);
   mkdirSync(p);
@@ -29,7 +27,6 @@ function repo(base: string, name: string, cfg: Record<string, string> = {}) {
   return p;
 }
 
-// projectGit: the server's projectRoot is a git repo (under the scratch dir) carrying this git config, while root stays a plain dir
 function scratch(o: { tracker?: string; items?: boolean; mirror?: boolean; failedRead?: boolean; projectGit?: Record<string, string> } = {}) {
   const d = mkdtempSync(join(tmpdir(), "local-tracker-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -99,7 +96,7 @@ test("the Kanban draws local cards writable, with their id and their backend", a
 });
 
 test("a local drop is refused, and the store untouched, when only the project's .env says the tracker is none", async () => {
-  const s = scratch({ tracker: "" }); // the process env names no tracker, and the store is populated
+  const s = scratch({ tracker: "" });
   writeFileSync(join(s.d, ".env"), "TRACKER=none\n");
   const r = await s.post({ key: "LOCAL-1", backend: "local", status: "prog" });
   expect(r.status).toBe(403);

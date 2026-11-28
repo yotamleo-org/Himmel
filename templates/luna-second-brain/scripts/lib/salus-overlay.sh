@@ -50,15 +50,6 @@ apply_salus_overlay() {
     echo "salus-overlay: WARNING .agents/hooks.json exists in the vault — it fails closed outside himmel; remove it (Antigravity hooks come from the user-scope backstop)" >&2
   fi
   printf 'salus medical-vault profile - managed by setup --medical / upgrade\n' > "$repo_root/.salus-profile"
-  # PHI guard marker: the PHI launcher guards (claude-glm/
-  # claude-codex + the hermes parity guard)
-  # were written to test for .salus, not .salus-profile — without this, a
-  # fresh salus deployment shipped an inert guard (marker present, but the
-  # wrong one). The guards now accept .salus-profile too (part 2 of this
-  # ticket), but that is a defense for pre-existing deployments; keep
-  # shipping the real .salus marker here so a fresh deployment never relies
-  # on it. Never overwrite an existing .salus (an operator may have
-  # customized it).
   [ -e "$repo_root/.salus" ] || : > "$repo_root/.salus"
   return 0
 }

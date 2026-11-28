@@ -16,7 +16,7 @@ const ROUTE = resolve(import.meta.dir, "../../telegram/chief-route.ts");
 const route = (args: string[], env: Record<string, string> = {}) => execFileSync(process.execPath, [ROUTE, ...args], { encoding: "utf8", stdio: "pipe", env: { ...process.env, ...env } });
 const seedSpecs = (specs: string) => route(["round-seed", "--all", specs]);
 
-const TOKEN = "a".repeat(64); // hex: parseLanding only accepts a hex token
+const TOKEN = "a".repeat(64);
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
@@ -27,7 +27,6 @@ const issue = (n: number, status: string, cat: string, fv: string[], title: stri
     "links:", "  blocks: []", "  blocked_by: []", "  relates: []", "---", "", `# HIMMEL-${n}: ${title}`, "", "## Description", "", "x", "",
     "## Comments", "", body || "_(none)_", ""].join("\n");
 
-// A scratch station: mirror + versions snapshot, a plan dir, a drift log and two worker docs.
 function station() {
   const d = mkdtempSync(join(tmpdir(), "roadmap-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -76,7 +75,6 @@ test("the kanban: every train ticket sits in its Jira version and its status col
   expect(t[3].b).toBe("done");
   expect(r.themes[t[1].theme]).toBe("tracker");
   expect(r.themes[t[2].theme]).toBe("(no sector)");
-  // the running version is the earliest unreleased one with open work; the release panel counts its columns
   expect(r.versions[r.cur].n).toBe("v1.1.2");
   expect(r.versions[1].counts).toEqual({ todo: 1, prog: 2, rev: 1, ci: 0, done: 0, wont: 0 });
 });
@@ -110,8 +108,8 @@ test("drift: live counts from mirror vs plan, and the trend from the tracker's d
   const s = station();
   const r = read(s);
   const t = byKey(r);
-  expect(t[6].drift).toBe(1); // planned v1.1.2, Jira says v1.1.3
-  expect(t[2].drift).toBe(2); // in a train version, not in the plan
+  expect(t[6].drift).toBe(1);
+  expect(t[2].drift).toBe(2);
   expect(t[1].drift).toBe(0);
   expect(r.drift.now).toEqual({ drift: 1, unplanned: 3, unthemed: 3 });
   expect(r.drift.trend.map((x) => x[1])).toEqual([4, 1]);
@@ -143,11 +141,8 @@ test("worker -> Jira sync: flag a stuck worker with the reason, clear the flag o
     ["edit", "HIMMEL-1", "--add-labels", SYNC_LABEL],
     ["comment", "HIMMEL-1", "[worker-sync] N1466b BLOCKED: classifier permission hold"],
   ]);
-  // resume: only the sync flag goes (--remove-labels), every other label stays
   expect(of(5).map((o) => o.argv)).toEqual([["edit", "HIMMEL-5", "--remove-labels", "worker-blocked,leg-blocked"]]);
-  // READY was already noted on the ticket: nothing to write
   expect(of(7)).toEqual([]);
-  // the planner never moves a status
   expect(ops.some((o) => o.argv.includes("transition"))).toBe(false);
 });
 
@@ -160,13 +155,9 @@ test("worker -> Jira sync: a parked worker is stuck under either marker name", (
 
 test("worker -> Jira sync: a ticket flagged and noted under the pre-rename names is not flagged or noted twice", () => {
   const tk = (labels: string[], noted: string, marker: string) => ({ k: 1, labels, noted, worker: { label: "N1", marker, reason: "hold" } }) as any;
-  // stuck: the old label and the old comment line already say it
   expect(legSync([tk(["product", "leg-blocked"], "[leg-sync] N1 BLOCKED: hold", "BLOCKED")])).toEqual([]);
-  // resume: the old label is cleared too
   expect(legSync([tk(["product", "leg-blocked"], "", "LIVE")]).map((o) => o.argv)).toEqual([["edit", "HIMMEL-1", "--remove-labels", "worker-blocked,leg-blocked"]]);
-  // READY was noted under the old prefix: no second comment
   expect(legSync([tk([], "[leg-sync] N1 READY: hold", "READY")])).toEqual([]);
-  // the new names are what gets written
   expect(legSync([tk([], "", "BLOCKED")]).map((o) => o.argv)).toEqual([
     ["edit", "HIMMEL-1", "--add-labels", "worker-blocked"],
     ["comment", "HIMMEL-1", "[worker-sync] N1 BLOCKED: hold"],
@@ -199,27 +190,22 @@ test("the page renders every section and escapes ticket text", () => {
   r.tickets[0].t = "<script>x</script>";
   const html = renderRoadmap(r, { version: null, theme: null });
   for (const id of ["rm-releases", "rm-drift", "rm-sync", "rm-librarian"]) expect(html).toContain(`id="${id}"`);
-  // the long inline board is gone from the overview; each version links to its own drill-in page
   expect(html).not.toContain('id="rm-kanban"');
   expect(html).not.toContain("rm-board");
   expect(html).toContain('href="#/roadmap/v1.1.2"');
   expect(html).not.toContain("<script>x");
-  // the boards are where ticket titles render, so escaping is asserted there
   const drill = renderRoadmap(r, { version: null, theme: null, ver: r.versions[r.tickets[0].v].n });
   expect(drill).not.toContain("<script>x");
   expect(drill).toContain("&lt;script&gt;x");
   const board = renderKanban(r, { version: null, theme: null });
   expect(board).not.toContain("<script>x");
   expect(board).toContain("&lt;script&gt;x");
-  // a theme filter narrows the drill-in board
   const tracker = renderRoadmap(r, { version: null, theme: r.themes.indexOf("tracker"), ver: "v1.1.2" });
   expect(tracker).not.toContain("Orphaned work");
   expect(renderRoadmap(null, {})).toContain("loading");
   expect(renderRoadmap({ state: "absent", reason: "no Jira mirror" }, {})).toContain("no Jira mirror");
 });
 
-// This test pinned the two entries "Roadmap" and "Kanban"; the rail now has the one Board entry and the old
-// landings resolve to it (a deliberate change of the pinned assertion, named in the PR body).
 test("the rail lists one Board entry after Configure, and Board is a console route; the old landings resolve to it", () => {
   const labels = navLinks({ here: "console", token: TOKEN, current: "board" }).map((l) => l.label);
   expect(labels.slice(labels.indexOf("Fleet"))).toEqual(["Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
@@ -231,7 +217,6 @@ test("the rail lists one Board entry after Configure, and Board is a console rou
 const driftOk = (real: { class: string; key: string; line: string }[] = [], known = 0, transient = 0) => ({
   file: { exists: true, writtenHm: "03:08" }, sdrift: "3:abc", unknown: false, stale: false, mode: "single-user", modeSource: "default",
   real, known: [], transient: [], checkers: [], counts: { real: real.length, known, transient } });
-// Tidy up (mockup v4 frames 5, 6): the Refresh control in its three states, where a row came from, the mode with its link.
 const driftRows = (over: Record<string, unknown> = {}) => ({ ...driftOk([{ class: "VERSION-DRIFT", key: "HIMMEL-6691", line: "VERSION-DRIFT HIMMEL-6691 Done in v1.1.4 | writer=release-manager | fix=none" }]), ...over });
 const tidy = (ui: Record<string, unknown>, dr: unknown = driftRows()) => renderBoard(read(station()), { version: null, theme: null, tab: "tidy", ...ui }, { drift: dr });
 const cellText = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
@@ -252,7 +237,7 @@ test("Tidy up: Refresh starts nothing on open, marks the kept rows while running
   const running = tidy({ driftRun: { state: "running", started: "05:44:39" } });
   expect(cellText(running)).toContain("re-running the check · started 05:44:39 · usually about 2 min, at most 3 min 20 s");
   expect(cellText(running)).toContain("from 03:08");
-  expect(running).toContain("HIMMEL-6691"); // the saved rows stay on screen
+  expect(running).toContain("HIMMEL-6691");
   expect(running).toMatch(/data-act="drift-refresh"[^>]*disabled/);
   const failed = tidy({ driftRun: { state: "failed", reason: "the check said <unknown>" } });
   expect(failed).toContain('role="alert"');
@@ -263,7 +248,6 @@ test("Tidy up: Refresh starts nothing on open, marks the kept rows while running
   expect(done).toContain("new UNOWNED HIMMEL-9 x");
   expect(done).toContain("new · counted VERSION-DRIFT HIMMEL-8 z");
   for (const part of ["UNOWNED HIMMEL-9 x", "healed", "WORKER-COMMENT HIMMEL-4 y", "same", "2 rows"]) expect(done).toContain(part);
-  // a missing or unknown run still offers Refresh, and never a count
   for (const dr of [{ file: { exists: false }, counts: { real: 0, known: 0, transient: 0 } }, driftRows({ unknown: true, sdrift: "unknown" }), { state: "absent", reason: "none found" }]) expect(tidy({}, dr)).toContain('data-act="drift-refresh"');
 });
 
@@ -274,10 +258,10 @@ test("Tidy up: the origin column says who moved the ticket, and a read that fail
   const ev = (who: string, himmel?: boolean) => ({ at: "2026-10-01T10:00", who, from: "To Do", to: "Done", ...(himmel ? { himmel } : {}) });
   expect(row({ events: [ev("Hima", true), ev("Ana")] })).toContain("moved in Jira by Ana");
   expect(tidy({ driftOrigins: { [K(6691)]: { events: [ev("Ana <x>")] } } })).toContain("Ana &lt;x&gt;");
-  const mine = row({ events: [ev("Ana"), ev("Hima", true)] }); // the newest move decides
+  const mine = row({ events: [ev("Ana"), ev("Hima", true)] });
   expect(mine).not.toContain("moved in Jira by");
   expect(mine).toMatch(/himmel(&#39;|')s Jira account/);
-  expect(mine).toContain("shared"); // a person on the same login reads the same
+  expect(mine).toContain("shared");
   expect(row({ error: "history unavailable" })).toContain("origin not read");
   expect(row({ events: [] })).toContain("no status move");
   expect(cellText(tidy({}))).toContain("reading");
@@ -320,24 +304,20 @@ test("Board: one page with the header, the version strip, the three tabs and the
   const r = read(station());
   const html = renderBoard(r, { version: null, theme: null }, null);
   expect(html).toContain("<h1>Board</h1>");
-  for (const v of ["v1.1.1", "v1.1.2", "v1.1.3"]) expect(html).toContain(`href="#/board?v=${v}"`); // the strip: one tile per version
+  for (const v of ["v1.1.1", "v1.1.2", "v1.1.3"]) expect(html).toContain(`href="#/board?v=${v}"`);
   expect(html).toMatch(/released 2026-10-01/);
   for (const tab of ["roadmap", "chains", "tidy"]) expect(html).toContain(`href="#/board?tab=${tab}`);
   expect(html).toMatch(/aria-selected="true"[^>]*>Roadmap|>Roadmap[^<]*<\/a>/);
-  // no version asked: the running version (v1.1.2) is the board
   for (const col of ["To do", "In progress", "Review / CI", "Done"]) expect(html).toContain(col);
   expect(html).toContain("Roadmap in the ui");
-  expect(html).not.toContain("Shipped thing"); // v1.1.1
-  // v=all: every version on the lanes; v=<name> narrows to that one
+  expect(html).not.toContain("Shipped thing");
   const all = renderBoard(r, { version: null, theme: null, v: "all" }, null);
   for (const t of ["Roadmap in the ui", "Shipped thing", "Left behind", "Resumed work"]) expect(all).toContain(t);
   expect(renderBoard(r, { version: null, theme: null, v: "v1.1.1" }, null)).not.toContain("Roadmap in the ui");
-  // drag and the Sector select keep working on the lanes
   const w = renderBoard(r, { version: null, theme: null, writes: true }, null);
   expect(w).toContain('data-rm-drop="prog"');
   expect(w).toContain('draggable="true" data-rm-card="1"');
   expect(w).toContain('data-rm-theme-key="1"');
-  // hide Done and the Sector filter still narrow the lanes
   expect(renderBoard(r, { version: null, theme: null, v: "all", hideDone: true }, null)).not.toContain("Shipped thing");
   expect(renderBoard(r, { version: null, theme: r.themes.indexOf("tracker"), v: "all" }, null)).not.toContain("Orphaned work");
 });
@@ -351,13 +331,12 @@ test("Board: one filter bar and refresh above every tab, a version tile keeps th
     expect(html.includes("data-rm-hide-done")).toBe(tab === "roadmap");
   }
   const tidy = renderBoard(r, { version: null, theme: null, tab: "tidy" }, { drift: driftOk(), chains: null });
-  expect(tidy).toContain('href="#/board?tab=tidy&amp;v=v1.1.1"'); // the tile keeps Tidy up; the Roadmap tab's tiles carry no tab
+  expect(tidy).toContain('href="#/board?tab=tidy&amp;v=v1.1.1"');
   expect(renderBoard(r, { version: null, theme: null }, null)).toContain('href="#/board?v=v1.1.1"');
   expect(renderBoard(r, { version: null, theme: null, v: "no-such" }, null)).toContain("no such version in the mirror");
   const evil = renderBoard({ ...r, mirror: { ...r.mirror, newest: "<img src=x onerror=1>" } }, { version: null, theme: null }, null);
   expect(evil).not.toContain("<img src=x");
   expect(evil).toContain("&lt;img src=x");
-  // a released version with open tickets is drawn in the failing look, not as muted text
   expect(renderBoard(r, { version: null, theme: null }, null)).toMatch(/class="op" title="\d+ still open: HIMMEL-4[^"]*">⚠ \d+ open</);
 });
 
@@ -374,7 +353,7 @@ test("Board: Tidy up covers every version by default and narrows only when the r
   const dflt = renderBoard(r, { version: null, theme: null, tab: "tidy" }, { drift: driftOk(), chains: null });
   const all = renderBoard(r, { version: null, theme: null, tab: "tidy", v: "all" }, { drift: driftOk(), chains: null });
   expect(sections(dflt)).toBe(sections(all));
-  expect(dflt).toContain("is released but this is still open"); // the Released-but-open proposal lives on a version other than the running one
+  expect(dflt).toContain("is released but this is still open");
   const named = renderBoard(r, { version: null, theme: null, tab: "tidy", v: "v1.1.3" }, { drift: driftOk(), chains: null });
   expect(sections(named)).not.toBe(sections(all));
 });
@@ -386,7 +365,7 @@ test("Board: the Tidy up tab carries the Plan drift, Worker to Jira sync and Lib
   expect(html).toContain("Worker to Jira sync");
   expect(html).toContain("Librarian");
   expect(html).toMatch(/<table class="[^"]*\bdata\b/);
-  expect(html).not.toContain("rm-board"); // the lanes belong to the Roadmap tab
+  expect(html).not.toContain("rm-board");
 });
 
 test("Board: the drift banner and the Tidy up table come from the saved drift run; absent says so, with no made-up count", () => {
@@ -431,10 +410,9 @@ test("Board: chain badges, the waits-for-you card and the Chains tab come from t
     expect(none).toContain("waits for you: not read");
     expect(renderBoard(r, { version: null, theme: null, tab: "chains" }, extras)).toContain("no chain registry");
   }
-  // the Chain filter narrows the lanes to one chain's tickets
   const one = renderBoard(r, { version: null, theme: null, chain: "memory" }, { drift: null, chains: chainsOk() });
-  expect(one).toContain("Roadmap in the ui"); // ticket 1
-  expect(one).not.toContain("Orphaned work"); // ticket 2, in no chain
+  expect(one).toContain("Roadmap in the ui");
+  expect(one).not.toContain("Orphaned work");
 });
 
 test("Board: a Waiting on you section above the lanes lists each ticket that waits on you, from the chain read alone", () => {
@@ -444,11 +422,11 @@ test("Board: a Waiting on you section above the lanes lists each ticket that wai
   const html = renderBoard(r, { version: null, theme: null }, { drift: null, chains: ch });
   const sec = html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
   expect(sec).toContain("Waiting on you");
-  expect(sec).toContain('href="#/board?tab=chains&amp;at=HIMMEL-5"'); // the key opens its chain
-  expect(sec).toContain("Decide &lt;b&gt;the&lt;/b&gt; guard rework"); // title, escaped
-  expect(sec).toContain("memory 2/2"); // the chain and step it waits at
-  expect(sec).not.toContain("HIMMEL-1"); // an in-flight ticket is not listed
-  expect(html.indexOf('id="rm-waiting"')).toBeLessThan(html.indexOf('id="rm-lanes"')); // above the lanes
+  expect(sec).toContain('href="#/board?tab=chains&amp;at=HIMMEL-5"');
+  expect(sec).toContain("Decide &lt;b&gt;the&lt;/b&gt; guard rework");
+  expect(sec).toContain("memory 2/2");
+  expect(sec).not.toContain("HIMMEL-1");
+  expect(html.indexOf('id="rm-waiting"')).toBeLessThan(html.indexOf('id="rm-lanes"'));
   ch.tickets[K(5)].state = "in flight";
   const none = renderBoard(r, { version: null, theme: null }, { drift: null, chains: ch });
   expect(none).not.toContain("rm-waiting");
@@ -460,31 +438,28 @@ test("Board: a Waiting on you section above the lanes lists each ticket that wai
 test("Board: Waiting on you also lists open tickets carrying an operator label, in any version and in no chain, as the tracker does", () => {
   const r = read(station());
   const label = (k: number, l: string) => { r.tickets.find((t) => t.k === k)!.labels = [l]; };
-  label(4, "operator-gated"); // To Do in v1.1.1, in no chain
-  label(3, "operator"); // Done: nothing is owed
-  label(1, "product"); // not an operator label
-  const ui = { version: null, theme: null }; // the running version is selected: the section still spans every version
+  label(4, "operator-gated");
+  label(3, "operator");
+  label(1, "product");
+  const ui = { version: null, theme: null };
   const html = renderBoard(r, ui, { drift: null, chains: chainsOk() });
   const sec = html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
   expect(sec).toContain("HIMMEL-4");
   expect(sec).toContain("Left behind");
   expect(sec).toContain("operator-gated");
-  expect(sec).toContain("HIMMEL-5"); // the chain hold is still there
+  expect(sec).toContain("HIMMEL-5");
   expect(sec).not.toContain("HIMMEL-3");
   expect(sec).not.toContain("HIMMEL-1");
   expect(sec).toContain("across every version");
-  expect(sec).not.toContain("at=HIMMEL-4"); // the Chains tab does not hold it: plain key, no link to "not in a chain"
+  expect(sec).not.toContain("at=HIMMEL-4");
   expect(sec).toContain("at=HIMMEL-5");
   expect(asideOf(html)).toContain("2 tickets wait for you, any version");
-  // a ticket that is both labelled and on hold is one row
   label(5, "operator-decision");
   expect(renderBoard(r, ui, { drift: null, chains: chainsOk() }).match(/<li>/g)).toHaveLength(2);
-  // no chain read: the labelled tickets still show, and the section says the holds were not read, never that nobody waits
   const noChain = renderBoard(r, ui, { drift: null, chains: { state: "absent", reason: "no chain registry" } });
   expect(noChain).toContain("chain holds not read");
   expect(noChain).toContain("HIMMEL-4");
   expect(asideOf(noChain)).not.toMatch(/\b0 tickets wait for you/);
-  // a chain read that carries no chains at all is not usable either
   expect(renderBoard(r, ui, { drift: null, chains: { chains: [], tickets: undefined } })).toContain("chain holds not read");
 });
 
@@ -496,10 +471,8 @@ test("Board: Waiting on you lists the open operator-labelled tickets with no ver
   const r = read(s), nv = nvRead(s), ui = { version: null, theme: null };
   const quiet = { drift: null, chains: { chains: [], tickets: {}, version: "v1.1.2" } };
   const link = asideOf;
-  // before the No version read arrives: nothing listed, the count says it is not counting them
   expect(renderBoard(r, ui, quiet)).not.toContain("rm-waiting");
   expect(link(renderBoard(r, ui, quiet))).toContain("3 tickets with no version not read yet");
-  // with it: the one open labelled ticket is a row, linked to the No version tab, tagged "no version", and the count includes it
   const html = renderBoard(r, { ...ui, nv }, quiet);
   const sec = html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)![0];
   expect(sec).toContain("HIMMEL-8");
@@ -507,29 +480,25 @@ test("Board: Waiting on you lists the open operator-labelled tickets with no ver
   expect(sec).toContain("operator-decision");
   expect(sec).toContain("no version");
   expect(sec).toContain('href="#/board?tab=nv"');
-  expect(sec).not.toContain("HIMMEL-9"); // Done: nothing is owed
-  expect(sec).not.toContain("HIMMEL-10"); // no operator label
+  expect(sec).not.toContain("HIMMEL-9");
+  expect(sec).not.toContain("HIMMEL-10");
   expect(link(html)).toContain("1 ticket waits for you, any version");
   expect(link(html)).not.toContain("not read yet");
-  // a failed No version read leaves the old words in place, never a plain 0
   expect(link(renderBoard(r, { ...ui, nv: { state: "error", reason: "roadmap failed (500)" } }, quiet))).toContain("3 tickets with no version not read yet");
 });
 
 test("Board: the waits-for-you count names its scope and points at the No version tab while tickets there are unread", () => {
   const r = read(station());
   const ui = { version: null, theme: null };
-  const quiet = { drift: null, chains: { chains: [], tickets: {}, version: "v1.1.2" } }; // a chain read that holds nobody
+  const quiet = { drift: null, chains: { chains: [], tickets: {}, version: "v1.1.2" } };
   const link = (html: string) => /<div class="aside"[\s\S]*?<\/div>/.exec(html)![0];
-  // nobody waits among the versioned tickets, three tickets have no version: the default read does not carry them, so the count must not read as a plain 0
   r.noVersionCount = 3;
   const none = link(renderBoard(r, ui, quiet));
   expect(none).toContain("0 tickets wait for you, any version");
   expect(none).toContain('<a href="#/board?tab=nv">3 tickets with no version not read yet →</a>');
-  // with rows it keeps the pointer too: the rows are a count of the versioned tickets only
   r.noVersionCount = 1;
   const some = link(renderBoard(r, ui, { drift: null, chains: chainsOk() }));
   expect(some).toContain('<a href="#/board?tab=nv">1 ticket with no version not read yet →</a>');
-  // nothing without a version: a plain 0 is true, and no pointer is drawn
   r.noVersionCount = 0;
   const clean = link(renderBoard(r, ui, quiet));
   expect(clean).toContain("0 tickets wait for you, any version");
@@ -559,15 +528,14 @@ test("#/roadmap/<version>: one version's board, four status columns, ticket link
   const html = renderRoadmap(r, { version: null, theme: null, ver: "v1.1.2" });
   expect(html).toContain("v1.1.2");
   for (const col of ["To do", "In progress", "Review / CI", "Done"]) expect(html).toContain(col);
-  expect(html).toContain("Roadmap in the ui"); // ticket 1, v1.1.2
-  expect(html).toContain("Resumed work");      // ticket 5, v1.1.2
-  expect(html).not.toContain("Shipped thing"); // ticket 3, v1.1.1
-  expect(html).not.toContain("Left behind");   // ticket 4, v1.1.1
-  expect(html).toContain('href="#/roadmap"');  // back to the overview
-  expect(html).not.toContain('id="rm-sync"');  // the overview's panels do not repeat here
+  expect(html).toContain("Roadmap in the ui");
+  expect(html).toContain("Resumed work");
+  expect(html).not.toContain("Shipped thing");
+  expect(html).not.toContain("Left behind");
+  expect(html).toContain('href="#/roadmap"');
+  expect(html).not.toContain('id="rm-sync"');
   expect(html).toContain("<b>HIMMEL-1</b>");
-  expect(html).toContain("classifier permission hold"); // the worker marker rides the card
-  // an unknown version says so instead of drawing an empty board
+  expect(html).toContain("classifier permission hold");
   const none = renderRoadmap(r, { version: null, theme: null, ver: "v9.9.9" });
   expect(none).toContain("v9.9.9");
   expect(none).toContain("no such version");
@@ -582,11 +550,9 @@ test("#/kanban: every version's tickets on one board, no version filter, Done hi
   const hidden = renderKanban(r, { version: null, theme: null, hideDone: true });
   expect(hidden).not.toContain("Shipped thing");
   expect(hidden).toContain("Left behind");
-  // the theme filter still narrows it
   expect(renderKanban(r, { version: null, theme: r.themes.indexOf("tracker"), hideDone: false })).not.toContain("Orphaned work");
 });
 
-// Tickets group by the mirror's `sector:` line; a theme- label is the fallback, "no sector" the bucket for neither.
 test("a ticket with a sector and no theme label groups under its Sector; the old theme label is the fallback", () => {
   const d = mkdtempSync(join(tmpdir(), "roadmap-sector-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -596,7 +562,7 @@ test("a ticket with a sector and no theme label groups under its Sector; the old
     ["---", `key: "HIMMEL-${n}"`, `status: "To Do"`, `statusCategory: "To Do"`, `labels: ${JSON.stringify(labels)}`, `fixVersions: ["v1.1.3"]`,
       `updated: "2026-10-09T10:00:00.000+0000"`, `sector: ${JSON.stringify(sector)}`, "---", "", `# HIMMEL-${n}: t${n}`, ""].join("\n"));
   put(1, "Visibility", []);
-  put(2, "Visibility", ["theme-old"]); // the sector beats the retired label
+  put(2, "Visibility", ["theme-old"]);
   put(3, null, ["theme-old"]);
   put(4, null, []);
   writeFileSync(join(d, "m.versions.tsv"), "v1.1.3\tfalse\t\n");
@@ -637,7 +603,6 @@ test("GET /api/roadmap: token-gated, GET-only, served live from the mirror the e
   const r1 = await (await fetch(url, { headers: { "X-Himmel-Token": TOKEN } })).json();
   expect(r1.state).toBe("ok");
   expect(r1.tickets.length).toBe(7);
-  // live: a mirror refresh shows on the next read, with no render step
   writeFileSync(join(s.mirror, "HIMMEL-8.md"), issue(8, "To Do", "To Do", ["v1.1.3"], "New ticket"));
   const r2 = await (await fetch(url, { headers: { "X-Himmel-Token": TOKEN } })).json();
   expect(r2.tickets.length).toBe(8);
@@ -647,7 +612,6 @@ test("GET /api/roadmap: token-gated, GET-only, served live from the mirror the e
 test("GET /api/roadmap: the default payload has no ticket with no fixVersion; ?nv=1 serves those tickets only, with no sync row even for a ticket that has a worker", async () => {
   const s = withNoVersion(station());
   const home = join(s.d, "home"); mkdirSync(home);
-  // a BLOCKED worker on the no-version ticket: planned over its ticket, legSync would flag it in Jira
   const doc = join(s.d, "HIMMEL-8-N9-loose-RESUME.md");
   writeFileSync(doc, "## Results\n- 04:00 BLOCKED — stuck on the loose ticket\n");
   const legs = join(s.d, "workers-8.sh");
@@ -664,10 +628,10 @@ test("GET /api/roadmap: the default payload has no ticket with no fixVersion; ?n
   expect(d.noVersionCount).toBe(1);
   expect(JSON.stringify(d)).not.toContain("Loose ticket");
   expect(n.tickets.map((t: { k: number }) => t.k)).toEqual([8]);
-  expect(n.tickets[0].worker).toMatchObject({ label: "N9", marker: "BLOCKED" }); // the worker is on the ticket, so legSync over it is not empty:
+  expect(n.tickets[0].worker).toMatchObject({ label: "N9", marker: "BLOCKED" });
   expect(legSync(n.tickets).length).toBeGreaterThan(0);
-  expect(n.sync).toEqual([]); // the nv read plans nothing; a sync planned over it would flag ticket 8 in Jira
-  expect(d.sync.some((o: { k: number }) => o.k === 8)).toBe(false); // and the default read's plan never names it
+  expect(n.sync).toEqual([]);
+  expect(d.sync.some((o: { k: number }) => o.k === 8)).toBe(false);
 });
 
 test("local-store items render as cards keyed by their generated LOCAL-<n> id, never as HIMMEL-<n>", () => {
@@ -682,9 +646,7 @@ test("local-store items render as cards keyed by their generated LOCAL-<n> id, n
   expect(html).not.toContain("HIMMEL-7");
 });
 
-// ---- the Board's folded Done column, Jira line per column, find box, and Project, Theme and Only filters ----
 const withNoVersion = (s: ReturnType<typeof station>) => { writeFileSync(join(s.mirror, "HIMMEL-8.md"), issue(8, "To Do", "To Do", [], "Loose ticket")); return s; };
-// the columns of a Board tab: [bucket, the number in the heading, the cards drawn, the Jira line]
 const cols = (html: string) => {
   const parts = html.split('data-rm-col="').slice(1);
   return parts.map((p) => [p.slice(0, p.indexOf('"')), Number(/class="ro rm-n">(\d+)</.exec(p)?.[1]), (p.match(/class="rm-card[ "]/g) || []).length, /class="ro rm-jira">([^<]*)</.exec(p)?.[1]] as const);
@@ -695,8 +657,7 @@ const optIdx = (html: string, name: string, label: string) => {
 };
 const board = (r: ReturnType<typeof readRoadmap>, ui: Record<string, unknown> = {}, extras: unknown = null) => renderBoard(r, { version: null, theme: null, v: "all", ...ui }, extras);
 
-// ---- the No version board: its tickets are left out of the default read and fetched only when that board opens ----
-const withNv = (s: ReturnType<typeof station>) => { // adds ticket 9, In Progress with no fixVersion, to withNoVersion's ticket 8
+const withNv = (s: ReturnType<typeof station>) => {
   writeFileSync(join(s.mirror, "HIMMEL-9.md"), issue(9, "In Progress", "In Progress", [], "Loose ticket"));
   return s;
 };
@@ -720,9 +681,9 @@ test("the No version read carries those tickets only, marked, and no versioned t
   expect(r.tickets.map((t) => t.k)).toEqual([8, 9]);
   for (const t of r.tickets) { expect(t.noVersion).toBe(true); expect(t.v).toBe(-1); }
   expect(r.noVersionCount).toBe(2);
-  expect(JSON.stringify(r)).not.toContain("Roadmap in the ui"); // negative control: ticket 1 has a fixVersion
+  expect(JSON.stringify(r)).not.toContain("Roadmap in the ui");
   expect(r.librarian).toEqual({ staleInProgress: [], drift: [], unthemed: [], releasedOpen: [], duplicates: [] });
-  expect(nvRead(station()).tickets).toEqual([]); // nothing without a version: nothing to fetch
+  expect(nvRead(station()).tickets).toEqual([]);
 });
 
 test("a ticket with no fixVersion that the plan placed reads in both modes without throwing, and drifts nowhere", () => {
@@ -741,14 +702,13 @@ test("Board: the default page has no No version lane and no ticket for it; its t
   expect(html).not.toContain('id="rm-nv"');
   expect(html).not.toContain("Loose ticket");
   expect(html).toMatch(/>No version <span class="ro">1 ticket<\/span><\/a>/);
-  expect(board(read(station()))).not.toContain(">No version"); // no such ticket, no tab
-  // the tab with nothing read yet says so, and draws nothing even from a default read that held those tickets
+  expect(board(read(station()))).not.toContain(">No version");
   const wait = board(r, { tab: "nv" });
   expect(wait).toContain("loading");
   const leaked = { ...r, tickets: [...r.tickets, ...nvRead(withNoVersion(station())).tickets] };
-  expect(board(leaked)).toContain("Loose ticket"); // the version board draws whatever the default read carries, so this proves the leak is real
+  expect(board(leaked)).toContain("Loose ticket");
   expect(board(leaked, { tab: "nv" })).not.toContain("Loose ticket");
-  expect(renderKanban(r, { version: null, theme: null })).not.toContain("Loose ticket"); // the old pages are unchanged
+  expect(renderKanban(r, { version: null, theme: null })).not.toContain("Loose ticket");
 });
 
 test("Board: the No version tab draws the fetched tickets in columns with a Jira line, and finds and filters work there; a versioned ticket is not drawn", () => {
@@ -772,13 +732,12 @@ test("Board: the Sector filter on the No version tab is the Sector's name, not t
   const s = withNv(withNoVersion(station()));
   const r = read(s), nv = nvRead(s);
   const name = nv.themes[nv.tickets[0].theme], shown = (ui: Record<string, unknown>, p: typeof nv) => cols(board(r, { tab: "nv", nv: p, ...ui })).reduce((a, x) => a + x[2], 0);
-  // the second read lists the Sectors in another order, as two reads that completed apart can
   const turned = { ...nv, themes: [...nv.themes].reverse(), tickets: nv.tickets.map((t) => ({ ...t, theme: nv.themes.length - 1 - t.theme })) };
   expect(turned.themes[turned.tickets[0].theme]).toBe(name);
-  expect(shown({ theme: r.themes.indexOf(name) }, turned)).toBe(2); // RED: compared as an index it shows none
+  expect(shown({ theme: r.themes.indexOf(name) }, turned)).toBe(2);
   expect(shown({ theme: r.themes.indexOf(name) }, nv)).toBe(2);
-  expect(shown({ theme: r.themes.indexOf("tracker") }, turned)).toBe(0); // negative control: a Sector they are not in
-  expect(shown({ theme: 99 }, turned)).toBe(0); // a Sector the default read no longer lists matches none
+  expect(shown({ theme: r.themes.indexOf("tracker") }, turned)).toBe(0);
+  expect(shown({ theme: 99 }, turned)).toBe(0);
 });
 
 test("Board: Done is a folded column, open while a find is set, and each column's number is the cards drawn with a Jira line that says so", () => {
@@ -790,7 +749,6 @@ test("Board: Done is a folded column, open while a find is set, and each column'
   for (const [, n, cards] of c) expect(n).toBe(cards);
   expect(c.map((x) => x[1])).toEqual([3, 2, 1, 1]);
   expect(c.map((x) => x[3])).toEqual([undefined, undefined, undefined, undefined]);
-  // a filter narrows the cards and the number, and the Jira line keeps Jira's full count
   const f = cols(board(r, { theme: r.themes.indexOf("tracker") }));
   for (const [, n, cards] of f) expect(n).toBe(cards);
   expect(f[0].slice(1)).toEqual([1, 1, "Jira 3 · 1 shown"]);
@@ -819,12 +777,10 @@ test("Board: the Project, Theme and Only filters narrow the lanes, and are on th
   expect(board(moved, { project: p })).toContain("Roadmap in the ui");
   expect(board(moved, { project: p })).not.toContain("Orphaned work");
   expect(board(moved, { project: optIdx(proj, "project", "HIMMEL") })).not.toContain("Roadmap in the ui");
-  // Theme: the plan's theme, apart from the Sector
   expect(r.planThemes).toEqual(["(no theme)", "fleet", "tracker"]);
   const fleet = board(r, { planTheme: optIdx(board(r), "planTheme", "fleet") });
   expect(fleet).toContain("Ready work");
   expect(fleet).not.toContain("Roadmap in the ui");
-  // Only: the chain read's states and the plan drift
   const ex = { drift: null, chains: chainsOk() };
   const wait = board(r, { only: optIdx(board(r, {}, ex), "only", "waits on you") }, ex);
   expect(wait).toContain("Resumed work");
@@ -835,9 +791,7 @@ test("Board: the Project, Theme and Only filters narrow the lanes, and are on th
   expect(board(r, { tab: "chains" }, ex)).not.toContain('data-rm-filter="only"');
 });
 
-// ---- the Board covers every project with a mirror under the mirror root; --project / HIMMEL_BOARD_PROJECTS narrow it ----
 const issueOf = (key: string, n: number, fv: string[], title: string) => issue(n, "To Do", "To Do", fv, title).replaceAll(`HIMMEL-${n}`, `${key}-${n}`);
-// a HOME with two mirrors (HIMMEL, SALUS) whose tickets share the number 1 and the version name v1.1.2
 function twoMirrors() {
   const d = mkdtempSync(join(tmpdir(), "roadmap-multi-"));
   cleanups.push(() => rmSync(d, { recursive: true, force: true }));
@@ -880,7 +834,7 @@ test("5494 row 3: a version name present in both projects stays two entries, eac
   const r = await serveBoard(m.home)();
   expect(r.versions.length).toBe(2);
   expect(r.versions.map((v: { project: string }) => v.project)).toEqual(["HIMMEL", "SALUS"]);
-  expect(new Set(r.versions.map((v: { n: string }) => v.n)).size).toBe(2); // the shown names differ, so the strip and the plan can tell them apart
+  expect(new Set(r.versions.map((v: { n: string }) => v.n)).size).toBe(2);
   const own = r.tickets.map((t: { id: string; v: number }) => [t.id, r.versions[t.v].project]);
   expect(own).toEqual([["HIMMEL-1", "HIMMEL"], ["SALUS-1", "SALUS"]]);
 });
@@ -901,21 +855,20 @@ test("5494: the page draws each card with its own project's key, and two same-nu
 
 test("5494: each project runs its own version, and a Sector select offers only its own project's Sectors", async () => {
   const m = twoMirrors();
-  // SALUS's version is released with a ticket still open; HIMMEL's is running
   writeFileSync(join(m.root, "SALUS.versions.tsv"), "v1.1.1\ttrue\t2026-10-01\nv1.1.2\tfalse\t\n");
   writeFileSync(join(m.root, "SALUS", "SALUS-2.md"), issueOf("SALUS", 2, ["v1.1.1"], "left behind"));
   writeFileSync(join(m.root, "HIMMEL", "HIMMEL-1.md"), issueOf("HIMMEL", 1, ["v1.1.2"], "himmel work").replace("labels:", 'sector: "Visibility"\nlabels:'));
   writeFileSync(join(m.root, "SALUS", "SALUS-1.md"), issueOf("SALUS", 1, ["v1.1.2"], "salus work").replace("labels:", 'sector: "Intake"\nlabels:'));
   const r = await serveBoard(m.home)();
   expect(r.versions.map((v: { n: string; run?: string }) => [v.n, v.run ?? null])).toEqual([["v1.1.2 (HIMMEL)", "running"], ["v1.1.1 (SALUS)", null], ["v1.1.2 (SALUS)", "running"]]);
-  expect(r.librarian.releasedOpen[0].proposal).toContain("move to v1.1.2 (SALUS)"); // never HIMMEL's running version
+  expect(r.librarian.releasedOpen[0].proposal).toContain("move to v1.1.2 (SALUS)");
   const html = renderBoard(r, { v: "all", writes: true }, {});
   const select = (id: string) => new RegExp(`aria-label="Sector of ${id}">([\\s\\S]*?)</select>`).exec(html)![1];
   expect(select("SALUS-1")).toContain("Intake");
   expect(select("SALUS-1")).not.toContain("Visibility");
   expect(select("HIMMEL-1")).toContain("Visibility");
   expect(select("HIMMEL-1")).not.toContain("Intake");
-  expect(html).toContain('data-rm-theme-key="1" data-rm-project="SALUS"'); // the Sector write names the card's project: two projects share the number
+  expect(html).toContain('data-rm-theme-key="1" data-rm-project="SALUS"');
   expect(html).toContain('data-rm-theme-key="1" data-rm-project="HIMMEL"');
 });
 
@@ -929,7 +882,7 @@ test("5494: two projects with one ticket number keep their own plan version and 
   const r = readRoadmap({ mirrorDir: "", projects, planDir: plan, workers: { state: "absent" } as never });
   const by = Object.fromEntries(r.tickets.map((t) => [t.id, t]));
   expect([by["HIMMEL-1"].pv, r.planThemes[by["HIMMEL-1"].pt]]).toEqual(["v1.1.2", "Alpha"]);
-  expect([by["SALUS-1"].pv, r.planThemes[by["SALUS-1"].pt]]).toEqual(["v1.1.3", "Beta"]); // a project-blind key would give the SALUS ticket HIMMEL's row
+  expect([by["SALUS-1"].pv, r.planThemes[by["SALUS-1"].pt]]).toEqual(["v1.1.3", "Beta"]);
 });
 
 test("5494: a card on the No version tab still offers the Sectors its project's versioned tickets use", () => {
@@ -938,12 +891,11 @@ test("5494: a card on the No version tab still offers the Sectors its project's 
   writeFileSync(join(m.root, "SALUS", "SALUS-3.md"), issueOf("SALUS", 3, [], "loose salus work"));
   const projects = [{ key: "HIMMEL", dir: join(m.root, "HIMMEL") }, { key: "SALUS", dir: join(m.root, "SALUS") }];
   const nv = readRoadmap({ mirrorDir: "", projects, noVersion: true, workers: { state: "absent" } as never });
-  expect(nv.tickets.map((t) => t.id)).toEqual(["SALUS-3"]); // only the unversioned ticket is in this read ...
+  expect(nv.tickets.map((t) => t.id)).toEqual(["SALUS-3"]);
   const html = renderBoard({ ...readRoadmap({ mirrorDir: "", projects, workers: { state: "absent" } as never }) }, { tab: "nv", v: "all", writes: true, nv }, {});
-  expect(new RegExp('aria-label="Sector of SALUS-3">([\\s\\S]*?)</select>').exec(html)![1]).toContain("Intake"); // ... yet it can take its project's Sector
+  expect(new RegExp('aria-label="Sector of SALUS-3">([\\s\\S]*?)</select>').exec(html)![1]).toContain("Intake");
 });
 
-// ---- 8832: the ticket drawer (mockup v4 frame 3): the card's CLI argv, its stage history, and a board that holds still while it is open ----
 const EVENTS = [
   { at: "2026-10-27T09:00:00.000+0000", who: "Bot", from: "To Do", to: "In Progress" },
   { at: "2026-10-28T08:00:00.000+0000", who: "Bot", from: "In Progress", to: "In Review" },
@@ -953,19 +905,19 @@ const drawerOf = (html: string) => /<aside class="drawer"[\s\S]*?<\/aside>/.exec
 test("8832 drawer: a card opens it, and it shows the card's CLI argv and its stage history", () => {
   const r = read(station());
   const closed = renderBoard(r, { version: null, theme: null, writes: true, v: "all" }, null);
-  expect(closed).toContain('data-rm-open="1"'); // every card carries the hook that opens it
+  expect(closed).toContain('data-rm-open="1"');
   expect(drawerOf(closed)).toBe("");
   const html = renderBoard(r, { version: null, theme: null, writes: true, v: "all", drawer: { k: 1, project: "HIMMEL", history: { events: EVENTS } } }, null);
   const d = drawerOf(html);
   expect(d).toContain('aria-label="Ticket HIMMEL-1"');
   expect(d).toContain("Roadmap in the ui");
-  expect(d).toContain("jira transition HIMMEL-1 &quot;To Do&quot;"); // the argv a move to To do runs
-  expect(d).not.toContain("transition HIMMEL-1 &quot;In Progress&quot;"); // the card is in progress already: no move there
-  expect(d).toContain('jira edit HIMMEL-1 --sector'); // and the Sector write
+  expect(d).toContain("jira transition HIMMEL-1 &quot;To Do&quot;");
+  expect(d).not.toContain("transition HIMMEL-1 &quot;In Progress&quot;");
+  expect(d).toContain('jira edit HIMMEL-1 --sector');
   expect(d).toContain("To Do → In Progress");
   expect(d).toContain("In Progress → In Review");
   expect(d).toContain("2026-10-27");
-  expect(html).toMatch(/class="rm-under" inert/); // the board under the drawer takes no drag, select or key
+  expect(html).toMatch(/class="rm-under" inert/);
 });
 
 test("8832 drawer: history that did not load says it is unavailable, never an empty history", () => {
@@ -990,8 +942,6 @@ test("8832 drawer: a card of a second project shows that project's own key in th
   expect(d).toContain("salus &lt;b&gt;work&lt;/b&gt;");
 });
 
-// A local card: the drawer shows the seam's real argv (what applyLocalWrite runs), a Sector named with a command substitution
-// is quoted the way the jira() rows quote it, and "wont do" is not offered (tracker_transition exits 2 on it).
 const SECTOR = 'a$(id)"><x';
 const localDrawer = (history: unknown = null) => {
   const r = read(station());
@@ -1002,11 +952,11 @@ const localDrawer = (history: unknown = null) => {
 
 test("8832 drawer: a local card shows the tracker seam's real calls, quoted, and offers no wont do", () => {
   const d = localDrawer();
-  expect(d).toContain("tracker_transition LOCAL-1 &quot;To Do&quot; --allow-back"); // the real write passes --allow-back
-  expect(d).not.toContain("tracker_edit"); // no such verb
-  expect(d).not.toContain("tracker_transition LOCAL-1 &quot;wont do&quot;"); // the seam exits 2 on it
+  expect(d).toContain("tracker_transition LOCAL-1 &quot;To Do&quot; --allow-back");
+  expect(d).not.toContain("tracker_edit");
+  expect(d).not.toContain("tracker_transition LOCAL-1 &quot;wont do&quot;");
   expect(d).not.toContain("wont do");
-  expect(d).toContain("tracker_sector LOCAL-1 &quot;a\\$(id)\\&quot;&gt;&lt;x&quot;"); // $ and the quote are escaped, so a paste does not run the substitution
+  expect(d).toContain("tracker_sector LOCAL-1 &quot;a\\$(id)\\&quot;&gt;&lt;x&quot;");
   expect(d).not.toContain("tracker_sector LOCAL-1 &quot;a$(id)");
 });
 
@@ -1017,18 +967,17 @@ test("8832 drawer: the history fields and the copy command are escaped", () => {
   expect(d).toContain("&lt;i&gt;Bot&lt;/i&gt;");
   expect(d).toContain("&lt;b&gt;a&lt;/b&gt; → &lt;u&gt;b&lt;/u&gt;");
   expect(d).not.toMatch(/<(i|b|u)>(Bot|a|b)<\/\1>/);
-  expect(localDrawer()).toMatch(/data-cmd="tracker_sector LOCAL-1 &quot;a\\\$\(id\)\\&quot;&gt;&lt;x&quot;"/); // the attribute cannot be broken out of
+  expect(localDrawer()).toMatch(/data-cmd="tracker_sector LOCAL-1 &quot;a\\\$\(id\)\\&quot;&gt;&lt;x&quot;"/);
 });
 
 test("8832 drawer: the Done lane stays open while a Done card's drawer is open, so closing it can focus the card", () => {
   const r = read(station());
   const html = (drawer: unknown) => renderBoard(r, { version: null, theme: null, writes: true, v: "all", drawer }, null);
-  expect(html(null)).toMatch(/<details class="rm-col rm-done"(?! open)/); // folded by default
-  expect(html({ k: 3, project: "HIMMEL", history: null })).toMatch(/<details class="rm-col rm-done" open/); // ticket 3 is Done
-  expect(html({ k: 1, project: "HIMMEL", history: null })).toMatch(/<details class="rm-col rm-done"(?! open)/); // another card's drawer leaves it folded
+  expect(html(null)).toMatch(/<details class="rm-col rm-done"(?! open)/);
+  expect(html({ k: 3, project: "HIMMEL", history: null })).toMatch(/<details class="rm-col rm-done" open/);
+  expect(html({ k: 1, project: "HIMMEL", history: null })).toMatch(/<details class="rm-col rm-done"(?! open)/);
 });
 
-// The Chains tab: two linked chains and one blocked ticket, as chain-state.mjs prints them with --version, plus the burn-down board.ts adds.
 const linkOf = (on: string, status = "open") => ({ on, kind: "jira-link", source: "jira", added: null, reason: null, owner: null, until: null, clears: `${on} completes`, status, at: null });
 const chainsLinked = () => ({ schema: "himmel.chains/1", now: "2026-11-03T08:00:00.000Z", version: "v1.1.3",
   chains: [
@@ -1066,26 +1015,26 @@ test("Chains tab, links: no map; a link strip appears only for a link between tw
   const html = chainsHtml();
   expect(html).not.toContain("rm-map");
   expect(readFileSync(new URL("../public/app.css", import.meta.url), "utf8")).not.toContain(".rm-map");
-  expect(html.match(/class="lmap"/g)).toHaveLength(1); // ops waits on memory; the link to a ticket in no chain draws no strip
+  expect(html.match(/class="lmap"/g)).toHaveLength(1);
   expect(html).toContain('class="lk open"');
   const strip = html.slice(html.indexOf('class="lmap"'), html.indexOf('class="gh"'));
   for (const x of ["HIMMEL-6 waits on HIMMEL-2", "Ops cleanup", "Memory guard rework"]) expect(strip).toContain(x);
-  expect(html).toContain("HIMMEL-21"); // the across list of its own chain still names the blocker in no chain
+  expect(html).toContain("HIMMEL-21");
 });
 
 test("Chains tab, change log: only a chain with rows has one, folded, counted, with each row's words", () => {
   const html = chainsHtml();
   expect(html).toMatch(/<details class="rm-log fold" data-log="ops"><summary>Change log · 2 rows · last [^<]*release<\/summary>/);
-  expect(html.match(/Change log/g)).toHaveLength(1); // the memory chain has no rows: no empty log, no "No changes logged."
+  expect(html.match(/Change log/g)).toHaveLength(1);
   expect(html).not.toContain("No changes logged.");
   expect(html).toContain("waiting on the freeze");
-  expect(chainsHtml({ logOpen: ["ops"] })).toContain(`<details class="rm-log fold" data-log="ops" open>`); // a repaint keeps it open
+  expect(chainsHtml({ logOpen: ["ops"] })).toContain(`<details class="rm-log fold" data-log="ops" open>`);
 });
 
 test("Chains tab, Why: an open link offers it, and the panel names the blocker with the link's fields", () => {
   const closed = chainsHtml();
   expect(closed).toContain(`data-why-open="HIMMEL-7.HIMMEL-21"`);
-  expect(closed).not.toContain(`data-why-open="HIMMEL-2.HIMMEL-1"`); // a cleared link holds nothing up
+  expect(closed).not.toContain(`data-why-open="HIMMEL-2.HIMMEL-1"`);
   expect(closed).not.toContain("rm-why\"");
   const html = chainsHtml({ why: "HIMMEL-7.HIMMEL-21" });
   const panel = html.slice(html.indexOf(`<aside class="drawer rm-why"`));
@@ -1093,7 +1042,7 @@ test("Chains tab, Why: an open link offers it, and the panel names the blocker w
   for (const f of ["Kind", "jira-link", "Source", "Added", "Status", "open", "What clears it", "HIMMEL-21 completes"]) expect(panel).toContain(f);
   expect(panel).toContain("blocked");
   expect(html).toContain(`<div class="rm-under" inert>`);
-  expect(chainsHtml({ why: "HIMMEL-404.HIMMEL-1" })).toContain("not in this chain read"); // a stale link says so, never an empty panel
+  expect(chainsHtml({ why: "HIMMEL-404.HIMMEL-1" })).toContain("not in this chain read");
 });
 
 test("Chains tab, burn-down: one point per day, the words match the last point, undated tickets are named, and a pace needs a version date", () => {
@@ -1148,7 +1097,6 @@ test("Chains tab, a version with no chains: it names the version and never says 
   expect(chainsHtml({}, noVersion)).toContain("No chains in the registry.");
 });
 
-// The whole-Board consumers read every version; only the Chains tab reads the running one.
 const twoReads = () => {
   const c = chainsLinked();
   const narrowed = { ...c, chains: [c.chains[1]], tickets: { [K(6)]: c.tickets[K(6)], [K(7)]: c.tickets[K(7)] } };
@@ -1158,7 +1106,7 @@ const twoReads = () => {
 test("Two chain reads: tiles, badges, lane filters, the Chain select and waits-for-you read every version, also for a version other than the running one", () => {
   const r = read(station());
   const html = renderBoard(r, { version: null, theme: null, v: "v1.1.2" }, twoReads());
-  expect(tile(html, "v1.1.2")).not.toContain("in chains"); // 9488: no tile counts tickets in chains, in any read
+  expect(tile(html, "v1.1.2")).not.toContain("in chains");
   expect(asideOf(html)).toContain("1 ticket waits for you, any version");
   expect(html).toContain('href="#/board?tab=chains&amp;v=v1.1.2&amp;at=HIMMEL-1"');
   expect(html).toContain(`<option value="memory"`);
@@ -1190,9 +1138,9 @@ test("Chains tab, its version: printed on the tab and in the burn-down, and a ti
   expect(fell).not.toContain("nope<");
   expect(fell).toContain("nope&lt; is not a version in the mirror, so this tab shows the running version, v1.1.3.");
   const { version: _v, ...noVersion } = chainsLinked();
-  expect(chipsSelected(chainsHtml({ v: "v1.1.2" }, noVersion))).toEqual([]); // that read covers every version, so no one tile is its version
+  expect(chipsSelected(chainsHtml({ v: "v1.1.2" }, noVersion))).toEqual([]);
   expect(chainsHtml({}, noVersion)).toContain("No running version, so there is no pace line.");
-  expect(selected(renderBoard(read(station()), { version: null, theme: null, v: "v1.1.2" }, { drift: null, chains: chainsLinked() }))).toEqual(["v1.1.2"]); // off the tab a tile follows the ask
+  expect(selected(renderBoard(read(station()), { version: null, theme: null, v: "v1.1.2" }, { drift: null, chains: chainsLinked() }))).toEqual(["v1.1.2"]);
 });
 
 test("Chains tab, across wording: a blocker outside the version is in no chain of that version, and a tab with no link between its chains says which version", () => {
@@ -1205,8 +1153,8 @@ test("Chains tab, across wording: a blocker outside the version is in no chain o
   expect(chainsHtml({ why: "HIMMEL-7.HIMMEL-21" })).toContain("HIMMEL-21 (in no version; in no chain of v1.1.3)");
   const c = chainsLinked();
   const unlinked = { ...c, chains: c.chains.map((x) => ({ ...x, across: x.across.filter((a) => !a.chains.length) })) };
-  expect(chainsHtml({}, unlinked)).not.toContain('class="lmap"'); // no link between two chains: no strip, and no sentence saying there is none
-  expect(chainsHtml({}, unlinked)).toContain("in no chain of v1.1.3"); // the link to work outside it still shows under its chain
+  expect(chainsHtml({}, unlinked)).not.toContain('class="lmap"');
+  expect(chainsHtml({}, unlinked)).toContain("in no chain of v1.1.3");
 });
 
 test("Chains tab, a card's link to a ticket outside the version: the tab says so instead of highlighting nothing", () => {
@@ -1228,14 +1176,12 @@ test("Chains tab with several Board projects: a version name carrying its projec
   const html = chainsHtml({}, chainsLinked(), named);
   expect(html).toContain("rm-burn-pace");
   expect(chipsSelected(html)).toEqual(["v1.1.3 (HIMMEL)"]);
-  for (const v of ["v1.1.3", "v1.1.3 (HIMMEL)", "v1.1.2 (HIMMEL)"]) expect(chipsSelected(chainsHtml({ v }, chainsLinked(), named))).toEqual(["v1.1.3 (HIMMEL)"]); // the chip follows the read, not the ask
+  for (const v of ["v1.1.3", "v1.1.3 (HIMMEL)", "v1.1.2 (HIMMEL)"]) expect(chipsSelected(chainsHtml({ v }, chainsLinked(), named))).toEqual(["v1.1.3 (HIMMEL)"]);
 });
 
-// ---- The compact Chains tab. Every number below is seeded here, never copied from a live read. ----
 const tkt = (key: string, state: string, chain: string, step: number, steps: number, links: object[] = []) =>
   ({ key, title: `${key} full title`, state, done: state === "done", chains: [{ id: chain, step, steps, state }], links });
 const lnk = (on: string, onVersions: string[] | null, status = "open") => ({ ...linkOf(on, status), onVersions });
-// the tab's read (version v1.1.3: two chains, three tickets) and the whole read (more tickets, one more chain)
 const narrow3 = () => ({ schema: "himmel.chains/1", now: "2026-11-03T08:00:00.000Z", version: "v1.1.3",
   chains: [{ id: "alpha", name: "Alpha chain", members: [K(1), K(2)], total: 2, done: 1, steps: 2, next: { step: 2, keys: [K(2)] }, across: [], log: [] },
     { id: "beta", name: "Beta chain", members: [K(6)], total: 1, done: 0, steps: 1, next: null, across: [], log: [] }],
@@ -1256,9 +1202,8 @@ test("9488 counts agree: the tab's chains and tickets come from one read and no 
   const html = two();
   expect(html).toMatch(/Chains\s*<span class="cnt">2<\/span>/);
   expect(panelOf(html)).toContain("<b>3 tickets</b>");
-  expect(html).not.toContain("in chains"); // the unit-less tile number is gone from every tile
-  expect(html).not.toContain("6 tickets"); // the whole read's 6 are not the tab's
-  // the number on the tab is the sum of the chain rows drawn, also when the whole read is bigger than the version's
+  expect(html).not.toContain("in chains");
+  expect(html).not.toContain("6 tickets");
   const drawn = (panelOf(html).match(/<article id="rm-chain-/g) || []).length + (panelOf(html).match(/<details id="rm-chain-/g) || []).length;
   expect(drawn).toBe(2);
 });
@@ -1267,16 +1212,15 @@ test("9488 tiles drive the tab: a picked version names itself, selects its tile 
   const n = narrow3();
   const picked = { ...n, version: "v1.1.2", chains: [{ ...n.chains[0], members: [K(1), K(2)] }], tickets: { [K(1)]: n.tickets[K(1)], [K(2)]: n.tickets[K(2)] } };
   const wh = whole6();
-  wh.chains[0].members = [K(1), K(2), K(6)]; // the sixth ticket is in v1.1.3
+  wh.chains[0].members = [K(1), K(2), K(6)];
   const html = two({ v: "v1.1.2" }, picked, wh);
   expect(chipsSelected(html)).toEqual(["v1.1.2"]);
   expect(panelOf(html)).toContain("1 chain in v1.1.2");
   expect(panelOf(html)).toContain("+1 ticket outside v1.1.2");
-  expect(panelOf(html)).toContain("HIMMEL-6 in v1.1.3"); // the key is in the text, never only in a hover bubble
+  expect(panelOf(html)).toContain("HIMMEL-6 in v1.1.3");
   expect(panelOf(html)).not.toContain("rm-tip");
 });
 
-// Call 4: a ticket is blocked only when nothing lands its blocker before the version.
 const waitCase = (sel: string, onVersions: string[] | null) => {
   const n = narrow3();
   const v = { ...n, version: sel, chains: [n.chains[1]], tickets: { [K(6)]: tkt(K(6), "blocked", "beta", 1, 1, [lnk("HIMMEL-21", onVersions)]) } };
@@ -1287,14 +1231,14 @@ test("9488 call 4: a blocker in an earlier open version is a wait, not a block; 
   expect(panelOf(earlier)).toContain("waits on v1.1.2");
   expect(panelOf(earlier)).not.toMatch(/class="tk bd/);
   expect(panelOf(earlier)).not.toMatch(/class="cc red/);
-  expect(earlier).not.toContain("blocked</span>"); // no blocked chip on the tab
+  expect(earlier).not.toContain("blocked</span>");
   expect(panelOf(earlier)).toContain("0 tickets blocked");
   for (const [sel, on] of [["v1.1.2", ["v1.1.3"]], ["v1.1.3", []], ["v1.1.3", ["v1.1.1"]]] as [string, string[]][]) {
     const html = waitCase(sel, on);
     expect(panelOf(html)).toMatch(/class="tk bd/);
     expect(panelOf(html)).toMatch(/class="cc red/);
     expect(panelOf(html)).toContain("1 ticket blocked");
-    expect(html).toContain("⛔ 1 ticket blocked"); // the tab's chip
+    expect(html).toContain("⛔ 1 ticket blocked");
   }
   expect(panelOf(waitCase("v1.1.3", []))).toContain("in no version");
   expect(panelOf(waitCase("v1.1.3", ["v1.1.1"]))).toContain("a released version, and still open");
@@ -1316,14 +1260,14 @@ test("9488 the No version tab keeps the whole chain read: its tickets are in no 
   const wh = whole6();
   wh.chains[0].members.push(K(8));
   Object.assign(wh.tickets, { [K(8)]: { ...tkt(K(8), "can launch", "alpha", 2, 2), badges: ["alpha"] } });
-  const html = renderBoard(read(s), { version: null, theme: null, tab: "nv", nv: nvRead(s) }, { drift: null, chains: wh, versionChains: { ...narrow3(), version: "v1.1.2" } }); // v1.1.2 is the selected tile, so the narrowed read would be the one drawn from
+  const html = renderBoard(read(s), { version: null, theme: null, tab: "nv", nv: nvRead(s) }, { drift: null, chains: wh, versionChains: { ...narrow3(), version: "v1.1.2" } });
   expect(html).toContain("Loose ticket");
-  expect(html).toMatch(/class="rm-chain" href="#\/board\?tab=chains&amp;at=HIMMEL-8"/); // its badge
-  expect(html).toContain("in a chain: 1 ticket"); // and the Only filter counts it
+  expect(html).toMatch(/class="rm-chain" href="#\/board\?tab=chains&amp;at=HIMMEL-8"/);
+  expect(html).toContain("in a chain: 1 ticket");
 });
 
 test("9488 the header spark says no second ticket total, and a finished chain opens when the ticket asked for is in it", () => {
-  const lone = { ...chainsLinked(), burn: { total: 3, undated: 1, points: [{ day: "2026-11-01", open: 2, merged: 1 }] } }; // the burn-down leaves out the undated done ticket
+  const lone = { ...chainsLinked(), burn: { total: 3, undated: 1, points: [{ day: "2026-11-01", open: 2, merged: 1 }] } };
   const spark = /class="spark">(?:<svg.*?<\/svg>)?([^<]*)<\/div>/.exec(chainsHtml({}, lone))![1];
   expect(spark).toBe("2 tickets open");
   expect(chainsHtml({}, lone)).toContain("<b>4 tickets</b> in them");
@@ -1344,20 +1288,16 @@ test("9488 the Tidy up and No version tabs name their unit", () => {
 test("9488 critic minors: no wording that says a later-version blocker is unplanned, full count keys, the 8430 state, the foot line and the phone's named ticket", () => {
   const html = two({ v: "v1.1.2" }, (() => { const n = narrow3(); return { ...n, version: "v1.1.2", chains: [{ ...n.chains[0], members: [K(1), K(2)] }], tickets: { [K(1)]: n.tickets[K(1)], [K(2)]: n.tickets[K(2)] } }; })(),
     (() => { const w = whole6(); w.chains[0].members = [K(1), K(2), K(6)]; return w; })());
-  // m1
   for (const bad of ["nothing plans the ticket", "Giving 8430 a version clears this", "is about to do"]) expect(html).not.toContain(bad);
-  // m2
-  expect(panelOf(html).replace(/<a class="tk[^]*?<\/a>/g, "")).not.toMatch(/\b\d+ (blocked|can launch|in flight|waiting|done)\b/); // a ticket chip's "2 can launch" is a key and a state
+  expect(panelOf(html).replace(/<a class="tk[^]*?<\/a>/g, "")).not.toMatch(/\b\d+ (blocked|can launch|in flight|waiting|done)\b/);
   expect(panelOf(html)).toContain("1 ticket can launch");
-  // m5: the ticket that can launch shows that state in its box
   expect(panelOf(html)).toMatch(/class="tk go[^"]*"[^>]*>[^<]*<span class="gl" aria-hidden="true">▷<\/span> 2 can launch/);
-  // m3: the foot line names the chain with no ticket in this version and where to pick it; the refresh control and the versions menu are real
   expect(panelOf(html)).toContain("2 more chains, beta, gamma, have no ticket in v1.1.2.");
-  expect(panelOf(html)).toContain('href="#/board?tab=chains&amp;v=v1.1.1">v1.1.1</a> to see gamma.'); // only gamma has a ticket in the first other version, so only gamma is named
+  expect(panelOf(html)).toContain('href="#/board?tab=chains&amp;v=v1.1.1">v1.1.1</a> to see gamma.');
   expect(panelOf(two())).toContain("1 more chain, gamma, has no ticket in v1.1.3. Pick");
   expect(html).toContain('data-act="refresh-roadmap"');
   expect(html).toMatch(/<details class="vmenu"[^>]*><summary>\d of 3 versions/);
-  expect(html).toContain("Tickets and titles · 2 tickets"); // full titles on the phone's fold
+  expect(html).toContain("Tickets and titles · 2 tickets");
   expect(panelOf(html)).toContain("HIMMEL-2 full title");
 });
 
@@ -1407,7 +1347,6 @@ test("9488 the burn-down is folded, says the cut date passed, and draws no pace 
   expect(panelOf(two({}, narrow3(), whole6(), future))).toContain("rm-burn-pace");
 });
 
-// ---- the dense Board. Review and CI share a column, Won't is a lane that takes drops, and every clamped text keeps its full text ----
 test("9100 Board: a writable board has a Won't drop target and a Review / CI drop target and no separate CI target; a ci card sits in Review / CI with a CI pill", () => {
   const r = read(station());
   const w = renderBoard(r, { version: null, theme: null, v: "all", writes: true }, null);
@@ -1415,10 +1354,10 @@ test("9100 Board: a writable board has a Won't drop target and a Review / CI dro
   expect(w).toContain('data-rm-drop="rev"');
   expect(w).not.toContain('data-rm-drop="ci"');
   expect(w).not.toContain('data-rm-col="ci"');
-  expect(cols(board(r)).map((x) => x[0])).toEqual(["todo", "prog", "rev", "done"]); // read-only and no Won't card: no lane
+  expect(cols(board(r)).map((x) => x[0])).toEqual(["todo", "prog", "rev", "done"]);
   const ci = { ...r, tickets: r.tickets.map((t, i) => (i === 0 ? { ...t, b: "ci", s: "IN CI" } : t)) };
   const rev = cols(board(ci)).find((x) => x[0] === "rev")!;
-  expect(rev.slice(1, 3)).toEqual([2, 2]); // ticket 7 in review and ticket 1 in CI
+  expect(rev.slice(1, 3)).toEqual([2, 2]);
   expect(board(ci)).toMatch(/class="[^"]*\bpill\b[^"]*">CI<\/span>/);
   const wont = { ...r, tickets: r.tickets.map((t, i) => (i === 0 ? { ...t, b: "wont", s: "wont do" } : t)) };
   expect(cols(board(wont)).map((x) => x[0])).toEqual(["todo", "prog", "rev", "done", "wont"]);
@@ -1432,17 +1371,15 @@ test("9100 Board: a 200-character title and a 60-character chain name keep their
     tickets: { [K(1)]: { key: K(1), state: "in flight", chains: [{ id: CHAIN, step: 1, steps: 1, state: "in flight" }], badges: [CHAIN], more: 0 } } };
   const html = renderBoard({ ...r, tickets }, { version: null, theme: null }, { chains: ch });
   expect(html).toContain(`<div class="rm-tip rm-title" data-tip="${LONG}">`);
-  expect(html).toContain(`data-tip="● ${CHAIN} step 1 of 1 · in flight"`); // the badge's visible text, glyph included
+  expect(html).toContain(`data-tip="● ${CHAIN} step 1 of 1 · in flight"`);
   const card = [...html.matchAll(/<div class="rm-card(?: cc(?: red)?)?"[^>]*>/g)].map((m) => m[0]).find((c) => c.includes(LONG))!;
   expect(card).toContain('role="button"');
   expect(card).toContain(`aria-label="${K(1)}: ${LONG}"`);
   expect(html).not.toMatch(/<[^>]*\bdata-tip="[^>]*\btitle="|<[^>]*\btitle="[^>]*\bdata-tip="/);
-  expect(html).not.toContain('title="Open the'); // the link's action is its accessible name now, not a second bubble
+  expect(html).not.toContain('title="Open the');
   expect(html).toMatch(/<a class="rm-chain"[^>]*aria-label="Open the c{60} chain on the Chains tab[^"]*"/);
 });
 
-// ---- the Board shows at most 5 versions ----------------------------------------------------------------------------------
-// 12 versions v2.0 .. v2.11; v2.0 to v2.4 are released, v2.5 is the running one.
 const many = () => {
   const r = read(station());
   const zero = { todo: 0, prog: 0, rev: 0, ci: 0, done: 0, wont: 0 };
@@ -1522,30 +1459,30 @@ test("Board: the worker line on a card shows how long ago its worker last moved,
   const card = (html: string, k: string) => html.match(new RegExp(`<div class="rm-card(?: cc(?: red)?)?"[^>]*aria-label="${k}:[\\s\\S]*?</div></div>`))![0];
   const r = read(s);
   const withAge = board(r, {}, { drift: absent, chains: absent, prs: prs({ [K(1)]: ago(180) }) });
-  expect(card(withAge, K(1))).toMatch(/<div class="rm-worker">[\s\S]*classifier permission hold[\s\S]*3 h ago/); // ticket 1 has the worker
+  expect(card(withAge, K(1))).toMatch(/<div class="rm-worker">[\s\S]*classifier permission hold[\s\S]*3 h ago/);
   expect(card(board(r, {}, { drift: absent, chains: absent, prs: prs({ [K(1)]: ago(50) }) }), K(1))).toContain("50 min ago");
   expect(card(board(r, {}, { drift: absent, chains: absent, prs: prs({ [K(1)]: ago(60 * 60) }) }), K(1))).toContain("2 d ago");
   const noRecord = card(board(r, {}, { drift: absent, chains: absent, prs: prs({}) }), K(1));
   expect(noRecord).toContain("classifier permission hold");
   expect(noRecord).not.toContain(" ago");
   expect(card(board(r, {}, { drift: absent, chains: absent, prs: absent }), K(1))).not.toContain(" ago");
-  expect(card(board(r, {}, { drift: absent, chains: absent, prs: prs({ [K(2)]: ago(180) }) }), K(1))).not.toContain(" ago"); // an age belongs to its own ticket's line
+  expect(card(board(r, {}, { drift: absent, chains: absent, prs: prs({ [K(2)]: ago(180) }) }), K(1))).not.toContain(" ago");
 });
 
 test("Board: the read line says when the Board last read and how often it reads again, beside the newest Jira update", () => {
   const absent = { state: "absent", reason: "none" };
   const r = read(station());
   const html = board(r, { readAt: Date.parse("2026-11-07T14:05:09") }, { drift: absent, chains: absent });
-  expect(html).toMatch(/newest update [^,)]+[^]*read \d\d:\d\d:\d\d/); // the Jira mirror's newest update stays, the Board's own read time joins it
+  expect(html).toMatch(/newest update [^,)]+[^]*read \d\d:\d\d:\d\d/);
   expect(html).toContain(`refreshes every ${BOARD_REFRESH_MS / 1000} s`);
-  expect(board(r, {}, { drift: absent, chains: absent })).not.toMatch(/read \d\d:\d\d:\d\d/); // no read yet: no time is claimed
+  expect(board(r, {}, { drift: absent, chains: absent })).not.toMatch(/read \d\d:\d\d:\d\d/);
 });
 
 test("Board: it refreshes itself only when it is on screen, nothing is being edited or dragged, and a whole interval has passed since the last read", () => {
   const base = { page: "board", visible: true, modal: false, editing: false, dragging: false, busy: false, readAt: 1_000_000, now: 1_000_000 + BOARD_REFRESH_MS };
-  expect(BOARD_REFRESH_MS).toBeGreaterThanOrEqual(30_000); // bounded below: it never polls fast
+  expect(BOARD_REFRESH_MS).toBeGreaterThanOrEqual(30_000);
   expect(boardRefreshDue(base)).toBe(true);
-  expect(boardRefreshDue({ ...base, now: base.now - 1 })).toBe(false); // not yet
+  expect(boardRefreshDue({ ...base, now: base.now - 1 })).toBe(false);
   for (const off of [{ page: "health" }, { visible: false }, { modal: true }, { editing: true }, { dragging: true }, { busy: true }, { readAt: 0 }]) expect(boardRefreshDue({ ...base, ...off })).toBe(false);
 });
 
@@ -1559,9 +1496,9 @@ test("Board: an open ticket's card names the tickets it waits on, with their sta
   put(23, "Done", "Done", [K(22)]);
   const r = read(s);
   const t = (n: number) => r.tickets.find((x) => x.k === n)!;
-  expect(t(20).after).toEqual([{ id: K(21), b: "prog" }, { id: K(22), b: "done" }, { id: K(99), b: "unknown" }]); // 99 is in no mirror: its state is not guessed
+  expect(t(20).after).toEqual([{ id: K(21), b: "prog" }, { id: K(22), b: "done" }, { id: K(99), b: "unknown" }]);
   expect(t(21).after).toBeUndefined();
-  expect(t(23).after).toBeUndefined(); // a ticket that is done waits on nothing
+  expect(t(23).after).toBeUndefined();
   const absent = { state: "absent", reason: "none" };
   const card = (k: string) => board(r, {}, { drift: absent, chains: absent }).match(new RegExp(`<div class="rm-card(?: cc(?: red)?)?"[^>]*aria-label="${k}:[\\s\\S]*?</div></div>`))![0];
   expect(card(K(20))).toContain(`waits on open ${K(21)}`);
@@ -1587,7 +1524,7 @@ test("Board: the lanes carry a sector legend: each sector of the version's open 
   expect(legend).not.toBeNull();
   const items = [...legend![1].matchAll(/<span class="sec">([^]*?<\/span><\/span>)\s*<span class="n">(\d+)<\/span><\/span>/g)].map((m) => `${m[1].replace(/<[^>]+>/g, "").trim()} ${m[2]}`);
   expect(items.slice(0, 2)).toEqual(["alpha 2", "beta 1"]);
-  expect(items.join("|")).not.toContain("beta 2"); // the done ticket is not counted
+  expect(items.join("|")).not.toContain("beta 2");
 });
 
 test("Board: a card in a chain says FAST-TRACK with the chain's name and its step, and the panel head counts the tickets in and out of a chain", () => {
@@ -1595,14 +1532,13 @@ test("Board: a card in a chain says FAST-TRACK with the chain's name and its ste
   const html = board(r, { v: "v1.1.2" }, { drift: null, chains: chainsOk() });
   const card = (k: string) => html.match(new RegExp(`<div class="rm-card(?: cc(?: red)?)?"[^>]*aria-label="${k}:[\\s\\S]*?</div></div>`))![0];
   expect(card(K(1))).toContain(`<div class="rm-ft"><span class="rm-tip" data-tip="FAST-TRACK Memory guard rework · step 1"><span class="rm-clip"><span class="ftg">FAST-TRACK</span> Memory guard rework · step 1</span></span></div>`);
-  expect(card(K(2))).not.toContain("FAST-TRACK"); // in no chain
-  expect(board(r, { v: "v1.1.2" }, null)).not.toContain("FAST-TRACK"); // no chain read: nothing is guessed
+  expect(card(K(2))).not.toContain("FAST-TRACK");
+  expect(board(r, { v: "v1.1.2" }, null)).not.toContain("FAST-TRACK");
   expect(html).not.toContain("in a chain</b>");
   expect(html).not.toContain("rm-drain");
   expect(words(board(r, { v: "v1.1.2" }, { drift: null, chains: { ...chainsOk(), version: "v1.1.2" } }))).toContain("2 tickets in a chain: 2 open 2 open tickets in no chain");
 });
 
-// ---- Waiting on you lists what is owed to the operator: unsigned specs, chief doc lines, the HANDOFF's open items and operator holds on a ticket with a PR ----
 const owedUi = { version: null, theme: null };
 const waitingSec = (html: string) => html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)?.[0] ?? "";
 const noChains = { state: "absent", reason: "no chain registry" };
@@ -1741,18 +1677,15 @@ test("Board: an ordinary unsigned spec stays chief-visible and leaves once its r
   const html = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [spec], unread: [] } });
   expect(waitingSec(html)).toBe("");
   const sec = html.match(/<section id="rm-chief-wait"[\s\S]*?<\/section>/)?.[0] ?? "";
-  expect(sec).toContain("Orphaned work"); // the title, never a bare key
+  expect(sec).toContain("Orphaned work");
   expect(sec).toContain("latest critic round 1 reads SPEC CLEAN");
   expect(sec).toContain("Action: sign the spec, or rule on its findings");
-  // recording the signature removes the row
   expect(renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [], unread: [] } })).not.toContain("rm-waiting");
-  // a read that failed is said, never shown as nobody owing the operator anything
   const bad = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "absent", reason: "no bucket" } });
   expect(waitingSec(bad)).toBe("");
   expect(bad).toContain("the operator-owed sources not read");
   const part = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [], unread: ["handoff items"] } });
   expect(part).toContain("handoff items not read");
-  // a skipped critic file is named in the header with its count, the rest of the list still shows
   const skip = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [], unread: [], skipped: ["HIMMEL-8-empty.critic-spec-r1.md", "HIMMEL-6-binary.critic-spec-r1.md"] } });
   expect(skip).toContain("2 critic files unread, skipped: HIMMEL-8-empty.critic-spec-r1.md, HIMMEL-6-binary.critic-spec-r1.md");
 });
@@ -1761,18 +1694,16 @@ test("Board: an operator hold on a ticket with an open PR is a Waiting on you ro
   const r = read(station());
   const ch = chainsOk();
   ch.tickets[K(2)] = { key: K(2), state: "waits on you", chains: [], badges: [], more: 0, links: [{ on: null, kind: "operator", status: "open", reason: "pick the budget for the paid run", owner: "chief" }] } as never;
-  ch.tickets[K(5)] = { ...ch.tickets[K(5)], links: [{ on: null, kind: "chain-order", status: "open", reason: "waits for step 1", owner: "chief" }] } as never; // not the operator's
+  ch.tickets[K(5)] = { ...ch.tickets[K(5)], links: [{ on: null, kind: "chain-order", status: "open", reason: "waits for step 1", owner: "chief" }] } as never;
   const prs = { state: "ok", prs: { [K(2)]: [{ pr: 4958, head: "a".repeat(40), ci: "green" }] }, seen: {}, unread: [] };
   const sec = waitingSec(renderBoard(r, owedUi, { drift: null, chains: ch, prs }));
-  expect(sec).toContain("Orphaned work"); // the held ticket's title
+  expect(sec).toContain("Orphaned work");
   expect(sec).toContain("PR #4958");
   expect(sec).toContain("pick the budget for the paid run");
   expect(sec).toContain("Action:");
   expect(sec).not.toContain("waits for step 1");
-  // a ticket whose state is blocked still waits on the operator while its operator link is open
   ch.tickets[K(2)] = { ...ch.tickets[K(2)], state: "blocked" } as never;
   expect(waitingSec(renderBoard(r, owedUi, { drift: null, chains: ch, prs }))).toContain("pick the budget for the paid run");
-  // a closed operator link is no wait
   ch.tickets[K(2)] = { ...ch.tickets[K(2)], links: [{ on: null, kind: "operator", status: "closed", reason: "pick the budget for the paid run", owner: "chief" }] } as never;
   expect(waitingSec(renderBoard(r, owedUi, { drift: null, chains: ch, prs }))).not.toContain("pick the budget for the paid run");
 });
@@ -1794,20 +1725,17 @@ test("Board: a chief doc line naming a ticket joins that ticket's row, and a HAN
 test("readOwed: reads the unsigned specs, the newest chief doc's lines naming the operator and the newest HANDOFF's open items; an unreadable source is named, none readable is absent", async () => {
   const { readOwed } = await import("../board");
   const s = station();
-  // the running version is v1.1.2: tickets 1, 2, 5 and 7 are open there, 3 is Done in v1.1.1
   const bucket = join(s.d, "ho", "u", "himmel");
   const designs = join(bucket, "specs", "designs"), rel = join(bucket, "release", "v1.1.2");
   mkdirSync(designs, { recursive: true }); mkdirSync(rel, { recursive: true });
   const critic = (name: string, n: number, last: string) => writeFileSync(join(designs, `${name}.critic-spec-r${n}.md`), `# round ${n}\n\nnotes\n\n${last}\n`);
-  critic("HIMMEL-1-clean-unsigned.md", 1, "SPEC CLEAN");          // owed
-  critic("HIMMEL-2-signed.md", 1, "SPEC CLEAN");                  // signed below
-  critic("HIMMEL-5-still-in-review", 1, "SPEC FINDINGS 2");       // the critics are not done: not yet the operator's
+  critic("HIMMEL-1-clean-unsigned.md", 1, "SPEC CLEAN");
+  critic("HIMMEL-2-signed.md", 1, "SPEC CLEAN");
+  critic("HIMMEL-5-still-in-review", 1, "SPEC FINDINGS 2");
   critic("HIMMEL-7-capped", 5, "SPEC FINDINGS 1");
-  critic("HIMMEL-3-shipped.md", 1, "SPEC CLEAN");                 // its ticket is Done
-  critic("HIMMEL-5-signed-bare", 1, "SPEC CLEAN");                // signed below by the name with no .md
+  critic("HIMMEL-3-shipped.md", 1, "SPEC CLEAN");
+  critic("HIMMEL-5-signed-bare", 1, "SPEC CLEAN");
   seedSpecs(join(bucket, "specs"));
-  // the signing record and the critic base differ in a trailing .md in both directions, and reach the file through a `..` or a symlinked folder: both read as signed
-  //   the first spec's critic base ends in .md and its record does not; the second's record ends in .md and its critic base does not
   symlinkSync(designs, join(bucket, "designs-link"));
   writeFileSync(join(rel, "operator.jsonl"), `${JSON.stringify({ kind: "spec", keys: [K(2)], spec_path: `${designs}/../designs/HIMMEL-2-signed` })}\nnot json\n${JSON.stringify({ kind: "spec", spec_path: join(bucket, "designs-link", "HIMMEL-5-signed-bare.md") })}\n`);
   writeFileSync(join(bucket, "HIMMEL-nextleg-2026-11-08VE-roadmap-chief.md"),
@@ -1823,17 +1751,15 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   expect(o.items.find((i) => i.key === K(1))!.ctx).toContain("latest critic round 1 reads SPEC CLEAN");
   expect(o.items.find((i) => i.key === K(7))!.ctx).toContain("latest critic round 5 reads SPEC FINDINGS 1");
   const chief = o.items.filter((i) => i.source === "chief doc");
-  expect(chief.map((i) => i.key)).toEqual([K(5), K(4)]); // the previous version's open ticket keeps its identity; text after " || " is history
+  expect(chief.map((i) => i.key)).toEqual([K(5), K(4)]);
   expect(chief[0].title).toBe("Resumed work");
   expect(o.items.filter((i) => i.source === "handoff").map((i) => i.title)).toEqual(["9271: run the apply at the station"]);
-  // no HANDOFF: that source is named, the others still read
   rmSync(join(bucket, "HIMMEL-nextleg-2026-11-08VE-roadmap-chief-HANDOFF.md"));
   const part = readOwed(env);
   expect(part.state === "ok" && part.unread).toEqual(["handoff items"]);
-  // a critic file that cannot be read, or is empty, skips that one spec and is named; the other specs still list
   mkdirSync(join(designs, "HIMMEL-9-broken.critic-spec-r1.md"));
   writeFileSync(join(designs, "HIMMEL-8-empty.critic-spec-r1.md"), "");
-  writeFileSync(join(designs, "HIMMEL-6-binary.critic-spec-r1.md"), Buffer.from([0x53, 0xff, 0xfe, 0x0a])); // not UTF-8
+  writeFileSync(join(designs, "HIMMEL-6-binary.critic-spec-r1.md"), Buffer.from([0x53, 0xff, 0xfe, 0x0a]));
   const broken = readOwed(env);
   expect(broken.state === "ok" && broken.unread).toEqual(["handoff items"]);
   expect(broken.state === "ok" && broken.skipped).toEqual(["HIMMEL-6-binary.critic-spec-r1.md", "HIMMEL-8-empty.critic-spec-r1.md", "HIMMEL-9-broken.critic-spec-r1.md"]);
@@ -1841,12 +1767,10 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   rmSync(join(designs, "HIMMEL-9-broken.critic-spec-r1.md"), { recursive: true });
   rmSync(join(designs, "HIMMEL-8-empty.critic-spec-r1.md"));
   rmSync(join(designs, "HIMMEL-6-binary.critic-spec-r1.md"));
-  // a release with no operator.jsonl yet has signed nothing: its clean specs are owed, not unread
   rmSync(join(rel, "operator.jsonl"));
   const fresh = readOwed(env);
   expect(fresh.state === "ok" && fresh.unread).toEqual(["handoff items"]);
   expect(fresh.state === "ok" && fresh.items.filter((i) => i.source === "unsigned spec").map((i) => i.key)).toEqual([K(1), K(2), K(5), K(7)]);
-  // no handover root and no chief doc: nothing is readable, so the answer is absent with the reasons
   const none = readOwed({ ...env, HANDOVER_DIR: join(s.d, "no-ho") });
   expect(none.state).toBe("absent");
 });

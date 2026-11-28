@@ -38,9 +38,6 @@ import { mergedPrOf } from '../release/close-placement.js';
 import { isSerious, type TicketFacts } from '../release/operator-work.js';
 import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
 
-// `jira release <sub>`: the CLI face of the release engine.
-// Callers in other languages read `jira release state <R> --json`.
-
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
   async fixVersions(key) {
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
@@ -136,7 +133,6 @@ export function ctxFor(release: string, mirrorRoot?: string): Ctx {
   if (!/^[A-Za-z0-9._-]+$/.test(release) || release === '.' || release === '..') throw new Error(`release: bad release name '${release}'`);
   const dir = releaseDir(release);
   const keyPath = releaseKeyPath(release);
-  // A test run never writes the operator's live release state.
   for (const p of process.env.VITEST ? [dir, keyPath] : []) {
     if (!underTmp(p)) throw new Error(`release: ${p} is outside the temp dir under vitest; set HIMMEL_RELEASE_STATE_DIR and HIMMEL_RELEASE_KEY_DIR`);
   }
@@ -277,7 +273,6 @@ export function renderState(s: StateOut, budgets: Record<string, number> = {}): 
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
-// The owner/name of this checkout's origin remote, or null: the slug the repair's gh lookups name.
 function originSlug(): string | null {
   const r = spawnSync('git', ['-C', repoRoot, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10_000 });
   const slug = r.status === 0 ? r.stdout.trim().replace(/(\.git)?\/?$/, '').replace(/^.*[:/]([^:/]+\/[^:/]+)$/, '$1') : '';
@@ -324,8 +319,6 @@ export interface SpecCopyArgs { oid: string; keys: string; spec: string; sha: st
 
 const specCopyScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'spec-cc.sh');
 
-// The minerva page of a signed row, only when the row's SPEC verdict seals it (CONTENT-SHA256 <sha> <page>) and
-// the page on disk still hashes to that sha; null otherwise, and the copy goes as a text line.
 export function sealedPage(row: { spec_path?: string | null; verdicts?: Array<{ path: string; sha256: string }> }): string | null {
   if (!row.spec_path) return null;
   const page = row.spec_path.replace(/\.md$/, '.html');
@@ -350,7 +343,6 @@ export function runSpecCopy(a: SpecCopyArgs, timeoutMs = SPEC_CC_TIMEOUT_MS): nu
     console.error(`release: ${seam} is set outside a test fixture (HIMMEL_TEST_FIXTURE is not 1); the spec copy is not sent`);
     return 1;
   }
-  // GNU timeout signals its whole process group, so a send the script started (bun, the sender) dies with it; spawnSync's own timeout reaches only bash.
   const args = [specCopyScript(), a.oid, a.keys, a.spec, a.sha, a.page];
   const opts = { stdio: ['ignore', 'inherit', 'inherit'] as ['ignore', 'inherit', 'inherit'], timeout: timeoutMs + 5_000, killSignal: 'SIGKILL' as const };
   const bounded = spawnSync('timeout', ['-k', '2', String(timeoutMs / 1000), 'bash', ...args], opts);
@@ -420,12 +412,9 @@ function withoutChain<T extends object>(row: T): Omit<T, 'mac' | 'prev'> {
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isStrOrNull = (v: unknown) => v === null || isStr(v);
 
-// The engine checks a decision's meaning, not its field types, so a malformed one is refused here.
-// Returns the first failing field, or null for a well-formed decision.
 function decisionFault(x: unknown): string | null {
   if (x === null || typeof x !== 'object' || Array.isArray(x)) return '(not an object)';
   const d = x as Record<string, unknown>;
-  // HOLD is the judge's refusal to rule: it has no placement, so only req and reason are checked.
   for (const f of d.outcome === 'HOLD' ? ['req', 'reason'] : ['req', 'outcome', 'ground', 'reason']) {
     const value = d[f];
     if (!isStr(value)) return f;
@@ -445,7 +434,6 @@ function decisionFault(x: unknown): string | null {
 
 const MAX_ARRAY_STARTS = 200;
 
-// Index of the ']' closing the '[' at i, skipping JSON strings; -1 when it never closes.
 function balancedEnd(text: string, i: number): number {
   let depth = 0;
   let inStr = false;
@@ -461,14 +449,11 @@ function balancedEnd(text: string, i: number): number {
   return -1;
 }
 
-// The reply may wrap its arrays in prose holding brackets. Candidates are the whole reply when it is an
-// array, else each balanced '[' ... ']' slice that parses as a non-empty array (object-leading starts first,
-// at most MAX_ARRAY_STARTS tried); a start inside an array already taken is its own element, not a candidate.
 function arrayCandidates(text: string): unknown[][] {
   try {
     const whole: unknown = JSON.parse(text);
     if (Array.isArray(whole)) return [whole];
-  } catch { /* wrapped in prose or a fence, scan for the arrays */ }
+  } catch { }
   const opens = [...text.matchAll(/\[/g)].map((m) => m.index as number);
   const objectLeading = (i: number) => /^\[\s*[{[]/.test(text.slice(i, i + 64));
   const starts = [...opens.filter(objectLeading), ...opens.filter((i) => !objectLeading(i))].slice(0, MAX_ARRAY_STARTS);
@@ -484,13 +469,11 @@ function arrayCandidates(text: string): unknown[][] {
         found.push(got);
         spans.push([i, end]);
       }
-    } catch { /* not JSON, try the next start */ }
+    } catch { }
   }
   return found;
 }
 
-// The permission mode both judge spawns declare. Plan mode makes the model answer with an ExitPlanMode call instead of
-// the array; dontAsk denies any tool that is not allowed, and the judge is given none.
 export const JUDGE_PERMISSION_MODE = 'dontAsk';
 
 function replyShape(text: string): string {
@@ -499,7 +482,6 @@ function replyShape(text: string): string {
   return 'prose';
 }
 
-// stdout of `claude -p --output-format json`: the envelope, whose result holds the array.
 export function parseDecisions(stdout: string): Decision[] {
   let env: { is_error?: boolean; result?: string };
   try {
@@ -520,10 +502,6 @@ export function parseDecisions(stdout: string): Decision[] {
   throw new JudgeReplyError(`rm-run: the judge returned a malformed decision (${firstFault}); nothing ruled`, text);
 }
 
-// A call launched from inside a session inherits its markers, which make the child identify as that session
-// or a chief worker. The auth and provider vars go too, so the child bills the native subscription bank the
-// preflight checked, never an API key, the API lane (decision 525) or a cloud provider; the OAuth token stays, as
-// scripts/lib/native-auth-pin.sh keeps it.
 export function judgeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([k]) =>
     !['CLAUDECODE', 'AI_AGENT', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_PROJECT_DIR', 'HIMMEL_RELEASE_MANAGER'].includes(k)
@@ -550,7 +528,6 @@ export function judgeSkill(): string {
   return readFileSync(join(repoRoot, 'marketplace', 'plugins', 'himmel-ops', 'skills', 'release-manager', 'SKILL.md'), 'utf8');
 }
 
-// The native-lane subscription preflight: its last line is the token.
 function judgePreflight(): string {
   const env: NodeJS.ProcessEnv = { ...process.env, CADENCE_USAGE_LANE: 'native', CADENCE_USAGE_WORKER: 'rm-judge' };
   for (const k of ['WORKER_SESSION_LANE', 'CADENCE_USAGE_LAUNCH', 'CADENCE_USAGE_CALLER_PID']) delete env[k];
@@ -558,7 +535,6 @@ function judgePreflight(): string {
     .trim().split('\n').pop() ?? '';
 }
 
-// Async on purpose: a synchronous child call blocks Node's event loop, so no abort signal or timer could reach it.
 export function judgeCall(file: string, args: string[], o: { input: string; cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; killGate?: Promise<void> }): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { cwd: o.cwd, env: o.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: o.killGate ? 0 : o.timeoutMs, signal: o.signal },
@@ -574,20 +550,13 @@ export function judgeCall(file: string, args: string[], o: { input: string; cwd:
   });
 }
 
-// One bounded model call per batch on the subscription, never the API lane (decision 525): preflight first, the bare
-// plugin profile, no tools, one turn, JSON envelope, the prompt on stdin. A stale bank reading still shows budget and
-// runs; an unreadable or exhausted bank rules nothing.
 export const liveJudge: Judge = async (input, opts) => {
   const verdict = judgePreflight();
   if (verdict !== 'PROCEED' && verdict !== 'BANK-STALE') throw new Error(`rm-run: nothing ruled: preflight ${verdict || '(no token)'}`);
   const skill = judgeSkill();
-  // execFileSync throws on the resolver's fail-closed rc 2.
   const settings = execFileSync('bash', [join(repoRoot, 'scripts', 'lanes', 'profile-settings.sh'), 'bare'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
   if (!settings) throw new Error('rm-run: profile-settings.sh bare printed no settings path; nothing ruled');
-  // An empty cwd, so no project instructions load beside the skill.
   const cwd = mkdtempSync(join(tmpdir(), 'rm-run-judge-'));
-  // A headless run has no session title, so the launch record is found by the session id given here.
-  // The record is best-effort (the helper warns and exits 0); the lane is native, as the code above bills it.
   const sid = randomUUID();
   try {
     execFileSync('bash', [join(repoRoot, 'scripts', 'handover', 'launch-record.sh'), `rm-judge-${sid.slice(0, 8)}`, 'bare', 'native', 'release-manager', sid, 'opus'], { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -611,8 +580,6 @@ export const liveJudge: Judge = async (input, opts) => {
   }
 };
 
-// The ledger directory the API launcher writes launches.jsonl to (claude-api.sh launch_dir): beside the credit state
-// path when the seam names one, else beside the credit config's ledger_path, else the default state dir.
 function launchLedgerDir(env: NodeJS.ProcessEnv = process.env): string {
   const home = env.HOME ?? homedir();
   const stateDir = join(home, '.himmel', 'state', 'api-credit');
@@ -620,7 +587,7 @@ function launchLedgerDir(env: NodeJS.ProcessEnv = process.env): string {
   try {
     const ledger = (JSON.parse(readFileSync(env.HIMMEL_API_CREDIT_CONFIG || join(stateDir, 'config.json'), 'utf8')) as { ledger_path?: unknown }).ledger_path;
     if (typeof ledger === 'string' && isAbsolute(ledger)) return dirname(ledger);
-  } catch { /* no readable config: the default state dir */ }
+  } catch { }
   return stateDir;
 }
 
@@ -632,10 +599,6 @@ function opusTokensFromUsage(usage: unknown): typeof NO_JUDGE_TOKENS {
   return { input_tokens: input as number, cache_creation_tokens: created as number, cache_read_tokens: read as number };
 }
 
-// The native judge run's row in launches.jsonl, the one ledger the cost page reads, carrying the session id so the run
-// reconciles with its transcript (scripts/usage/release-judge-reconcile.sh). The cost is the call's own verified
-// total_cost_usd (scripts/api-lane/outcome.mjs's rule), empty when the call failed or printed none. Best-effort like the launch
-// record: a row that cannot be written is said on stderr and the judge goes on.
 function recordJudgeLaunch(sid: string, rc: number, out: string | undefined): void {
   let cost = '';
   let tokens = NO_JUDGE_TOKENS;
@@ -645,7 +608,7 @@ function recordJudgeLaunch(sid: string, rc: number, out: string | undefined): vo
       cost = r.total_cost_usd.toFixed(6);
       tokens = opusTokensFromUsage(r.usage);
     }
-  } catch { /* unparseable output: cost stays empty */ }
+  } catch { }
   const row = {
     ts: new Date().toISOString().slice(0, 19) + 'Z', job_id: '', session_id: sid, account: '', lane: 'native', model: 'opus', budget_usd: '',
     outcome: rc === 0 ? 'native' : 'native-failed', cost_usd: '', sub_cost_usd: cost, rc, kind: 'judge', cache_ttl: JUDGE_CACHE.ttl,
@@ -660,30 +623,19 @@ function recordJudgeLaunch(sid: string, rc: number, out: string | undefined): vo
   }
 }
 
-// The judge reaches the API lane only when the role map (roles.json beside the account config) maps
-// `judge`. The cap and the one timeout every judge call shares (liveJudge's kill, routedJudge's spawn kill and the
-// launcher's own call timeout, so a killed call never holds its reservation for the default hour).
 export const JUDGE_API_BUDGET_USD = 2;
 export const JUDGE_TIMEOUT_S = 900;
-// The outer spawn timeout outlasts the launcher's own call timeout plus its five-second kill grace, so the launcher
-// stops its call and releases the reservation before this process would kill it alone.
 export const JUDGE_SPAWN_TIMEOUT_MS = (JUDGE_TIMEOUT_S + 30) * 1000;
 export const RM_RUN_JUDGE_DEADLINE_MS = JUDGE_SPAWN_TIMEOUT_MS + 30_000;
-// judgeEnv strips every HIMMEL_API_ name; these seven pass back: the roster path (it anchors the role map path) and
-// the binary, snapshot, ledger-state, alert and lock-wait seams the launcher's own tests set. Unset, the launcher uses
-// its default. No other name from the caller's API env reaches the judge.
 export const JUDGE_API_PASS_ENV = ['HIMMEL_API_CREDIT_CONFIG', 'HIMMEL_API_CLAUDE_BIN', 'HIMMEL_API_CREDIT_SNAPSHOT',
   'HIMMEL_API_CREDIT_STATE', 'HIMMEL_API_ALERT_DIR', 'HIMMEL_API_ALERT_CMD', 'HIMMEL_API_LOCK_WAIT_MS'];
 
-// The launcher's repo test compares git common dirs; the call runs from an empty temp cwd, so the judge hands over the
-// one it is: this checkout's, never an input of the call.
 function autoRepoDir(): string {
   try {
     return execFileSync('git', ['-C', repoRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch { return ''; }
 }
 
-// The one env for both the role pre-read and the launcher spawn.
 export function judgeApiEnv(processEnv: NodeJS.ProcessEnv, repoDir: string = autoRepoDir(), callTimeoutS: number = JUDGE_TIMEOUT_S): NodeJS.ProcessEnv {
   const passed = Object.fromEntries(JUDGE_API_PASS_ENV.filter((k) => processEnv[k] !== undefined).map((k) => [k, processEnv[k]]));
   return {
@@ -704,10 +656,6 @@ function launcherStopped(e: unknown): boolean {
   return Boolean(k.signal) || SIGNALLED_EXIT.has(k.status as number);
 }
 
-// `fallback`, `callTimeoutS` and `spawnTimeoutMs` are the test seams; production passes nothing and gets liveJudge, the
-// launcher's 900 s call timeout and node's 930 s kill.
-// Any other API-route failure (a policy refusal, no room, an API error, an unparseable reply) ends in the fallback, once.
-// A stopped run or a timed-out call ends the run instead (decision 815).
 export function makeRoutedJudge(fallback: Judge = liveJudge, callTimeoutS: number = JUDGE_TIMEOUT_S, spawnTimeoutMs: number = (callTimeoutS + 30) * 1000, killGate?: Promise<void>): Judge {
   return async (input, opts) => {
     const env = judgeApiEnv(process.env, undefined, callTimeoutS);
@@ -715,7 +663,6 @@ export function makeRoutedJudge(fallback: Judge = liveJudge, callTimeoutS: numbe
     if (mapped.signal) throw new Error(`rm-run: the judge role read was stopped by ${mapped.signal}; nothing ruled`);
     if (mapped.status !== 0 || !(mapped.stdout ?? '').trim()) return fallback(input, opts);
     const skill = judgeSkill();
-    // An empty cwd, so no project instructions load beside the skill.
     const cwd = mkdtempSync(join(tmpdir(), 'rm-run-judge-'));
     try {
       let out: string;
@@ -739,7 +686,6 @@ export function judgeFor(ctx: Ctx): Judge {
   return ctx.mirrorRoot === defaultRoot('HIMMEL') ? routedJudge : liveJudge;
 }
 
-// The budget lives on the Jira version; an unreachable Jira shows the count alone.
 async function admissionBudgets(versions: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const project = projectKey();
@@ -749,7 +695,7 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
       const budget = admissionBudget(known.find((k) => k.name === v)?.description);
       if (budget !== undefined) out[v] = budget;
     }
-  } catch { /* count only */ }
+  } catch { }
   return out;
 }
 
@@ -788,7 +734,7 @@ function refuseTestWrite(verb: string): void {
   try {
     root = releaseRoot();
   } catch {
-    return; // the verb reports the unset state itself
+    return;
   }
   const r = spawnSync('bash', [TEST_RUN_GUARD, 'check', `jira-release-${verb}`, root], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status === 77) throw new Error(`release ${verb}: refused, nothing was written`);
@@ -813,12 +759,10 @@ const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run']);
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
   rel.hook('preAction', (_release, action) => {
-    // leaks reads unless --comment is set: that posts a real Jira comment and updates the breadcrumb state.
     const verb = action.name();
     const postsToJira = action.parent === rel
       && ((verb === 'leaks' && Boolean(action.opts().comment)) || JIRA_POSTING_VERBS.has(verb));
     if (postsToJira) refuseTestJiraPost(`release ${verb}`);
-    // repair reads unless --apply is set: that files requests and writes ledger rows, so it is read-only by option, not by verb.
     const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || (verb === 'repair' && !action.opts().apply)) && !postsToJira;
     if (!readOnly) refuseTestWrite(verb);
   });
@@ -1007,8 +951,6 @@ export function registerRelease(program: Command): void {
         await neverOut(ctx, o.key, ver(o.to));
         Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
       }
-      // An out-of-version approval is work permission only (the repair's work check reads it); it files no placement and is no authority for one.
-      // A placement is queued, or refused, by the same checks with or without it.
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');
       const row = { verb: o.verb as Verb, key: o.key, from_v: ver(o.from), to_v: ver(o.to), why: o.why };
@@ -1053,7 +995,6 @@ export function registerRelease(program: Command): void {
       const ctx = ctxFor(release);
       const r = withdraw(ctx, o);
       console.log(`WITHDRAWN ${r.req} (${r.state}): ${r.reason}`);
-      // Withdraw is ledger-only; an INTAKE's proposal ends here, so its proposed-* label goes. The request is already withdrawn if this throws.
       if (r.verb === 'INTAKE') await clearProposedLabels(ctx.jira, r.key);
     });
 
@@ -1085,7 +1026,6 @@ export function registerRelease(program: Command): void {
     .action(async (release: string, o: { doc?: string; mirrorRoot?: string }) => {
       const ctx = ctxFor(release, o.mirrorRoot);
       const stop = new AbortController();
-      // With its last listener gone, Node restores the default action, so a second signal kills as before.
       const signals: NodeJS.Signals[] = ['SIGTERM', 'SIGINT', 'SIGHUP'];
       const onSignal = (sig: NodeJS.Signals) => {
         for (const s of signals) process.off(s, onSignal);

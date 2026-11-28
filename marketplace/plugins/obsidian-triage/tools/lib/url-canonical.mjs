@@ -93,39 +93,30 @@ export function canonicalize(rawUrl) {
   const host = (u.hostname || "").toLowerCase();
   if (!host) return null;
 
-  // x.com / twitter.com / mobile.twitter.com → x.com
   if (X_HOSTS.has(host)) {
     const m = u.pathname.match(/^(\/[^/]+\/status\/\d+)/);
     const path = m ? m[1] : u.pathname.replace(/\/$/, "") || "/";
     return `https://x.com${path}`;
   }
 
-  // youtu.be → youtube.com/watch?v=<id>
   if (YOUTUBE_SHORT_HOSTS.has(host)) {
     const vid = u.pathname.replace(/^\/+/, "").split("/")[0];
     return vid ? `https://youtube.com/watch?v=${vid}` : `https://youtube.com${u.pathname}`;
   }
 
-  // youtube.com/watch?v=<id> — strip every other param.
   if (YOUTUBE_LONG_HOSTS.has(host)) {
     const vid = u.searchParams.get("v");
     if (vid) return `https://youtube.com/watch?v=${vid}`;
-    // /shorts/<id> + /embed/<id> are also legit video pointers — keep them.
     return `https://youtube.com${u.pathname}`;
   }
 
-  // github.com — lowercase owner/repo, strip /tree/<branch>[...], KEEP /blob/<branch>/<path>, trailing /
   if (GITHUB_HOSTS.has(host)) {
     const parts = u.pathname.split("/").filter(Boolean);
     if (parts.length >= 2) {
       const [owner, repo, ...rest] = parts;
       let kept = [owner.toLowerCase(), repo.toLowerCase()];
       if (rest.length >= 2 && rest[0] === "tree") {
-        // strip /tree/<branch>[...] — a branch/subtree VIEW of the same repo.
       } else {
-        // /blob/<branch>/<path> is kept verbatim: it points at one
-        // specific FILE, a distinct document from the repo root. Collapsing it
-        // made every github file URL dedup away against an already-clipped repo.
         kept = kept.concat(rest);
       }
       return `https://github.com/${kept.join("/")}`.replace(/\/$/, "");
@@ -133,9 +124,6 @@ export function canonicalize(rawUrl) {
     return `https://github.com${u.pathname.replace(/\/$/, "") || "/"}`;
   }
 
-  // reddit — host -> www.reddit.com, drop query/fragment, strip trailing slash,
-  // lowercase the /r/<subreddit> segment. Full URLs only: redd.it short links
-  // are NOT expanded here (that needs a network redirect, which nothing performs now).
   if (REDDIT_HOSTS.has(host)) {
     const parts = u.pathname.split("/").filter(Boolean);
     if (parts.length >= 2 && parts[0].toLowerCase() === "r") {
@@ -146,7 +134,6 @@ export function canonicalize(rawUrl) {
     return `https://www.reddit.com${path}`.replace(/\/$/, "");
   }
 
-  // medium.com — drop ?source=
   if (host === "medium.com" || host.endsWith(".medium.com")) {
     const params = new URLSearchParams();
     for (const [k, v] of u.searchParams) {
@@ -156,7 +143,6 @@ export function canonicalize(rawUrl) {
     return `${u.protocol}//${host}${u.pathname}${q ? "?" + q : ""}`;
   }
 
-  // Generic — drop tracking params, keep rest of URL intact.
   const params = new URLSearchParams();
   for (const [k, v] of u.searchParams) {
     if (!TRACKING_PARAMS.has(k.toLowerCase())) params.append(k, v);

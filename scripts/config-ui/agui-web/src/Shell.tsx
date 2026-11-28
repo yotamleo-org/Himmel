@@ -8,20 +8,15 @@ import { renderHeader } from "../../public/render.js";
 import type { FleetState } from "./Fleet";
 import { isRagEvalHash } from "./rag-eval-model";
 
-const PROBING = '<span class="ver">himmel</span><span class="k">probing…</span>'; // as public/index.html, until the report answers
+const PROBING = '<span class="ver">himmel</span><span class="k">probing…</span>';
 
 export function Shell({ token, run, fleet, children }: { token: string | null; run: string | null; fleet: FleetState; children: ReactNode }) {
   const dot = fleetDot(fleet.fleet, fleet.error);
-  // GET /api/sources: which trackers Roadmap and Kanban can read; unknown (undefined) until it answers or if it fails.
   const [sources, setSources] = useState<string[] | undefined>(undefined);
   useEffect(() => {
     if (!token) return;
     fetch("/api/sources", { headers: { "X-Himmel-Token": token } }).then((r) => r.json()).then((j) => setSources(Array.isArray(j.sources) ? j.sources : undefined)).catch(() => {});
   }, [token]);
-  // GET /api/feed: the identity header and scope line come from the report's envelope, the one report the chief shares (the server
-  // runs at most one and caches it). 202 = it is still running: ask again. A report that fails between two asks makes the server
-  // start another, which answers 202 with a new startedAt: that is the sign to stop asking, never to probe for ever. A failed
-  // read leaves {}, which the header words as an unknown version.
   const [feed, setFeed] = useState<{ himmel?: unknown; generatedAt?: string; target?: { scope?: string } } | null>(null);
   useEffect(() => {
     if (!token) return;

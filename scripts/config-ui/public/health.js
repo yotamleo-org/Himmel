@@ -7,11 +7,8 @@ import { esc } from "./render.js";
 const isTriage = (r) => r.health === "fail" || r.health === "warn";
 const ok = (s) => s && s.state === "ok";
 
-// The firing alerts, or null when Prometheus was not reachable (alerts not checked, never a verdict input).
 const alertsOf = (health) => (health && health.monitoring && ok(health.monitoring.prometheus) ? health.monitoring.prometheus.alerts || [] : null);
 
-// feed null = pending: "No data". fail or a firing page alert: "Act now". warn or any firing alert:
-// "Needs a look". Else "All clear". An absent Prometheus never raises it.
 export function verdict(feed, health) {
   if (!feed) return { word: "No data", cls: "off", fail: 0, warn: 0, alerts: alertsOf(health) };
   const rows = feed.rows || [];
@@ -23,7 +20,6 @@ export function verdict(feed, health) {
   return { word, cls: { "Act now": "fail", "Needs a look": "warn", "All clear": "ok" }[word], fail, warn, alerts };
 }
 
-// A project's own verdict: only the rows that belong to it, never the shared ones (the Shared panel owns those).
 export function projectVerdict(counts) {
   const fail = (counts && counts.fail) || 0, warn = (counts && counts.warn) || 0;
   const word = fail > 0 ? "Act now" : warn > 0 ? "Needs a look" : "All clear";
@@ -31,8 +27,6 @@ export function projectVerdict(counts) {
 }
 export const countRows = (rows) => ({ fail: rows.filter((r) => r.health === "fail").length, warn: rows.filter((r) => r.health === "warn").length });
 
-// #/health?view=all | project=<name> | (none = the project this UI runs in), with tab=, row= and tile= riding along.
-// tile null = let the page pick (Checks when something is wrong, Q5); "none" = the operator closed it.
 const TILES = ["checks", "usage", "jobs", "search", "none"];
 export function parseView(query) {
   const q = new URLSearchParams(query || "");
@@ -44,29 +38,19 @@ export function parseView(query) {
 }
 
 const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope" };
-// Q1: one action per row, first match winning. A Configure tile writes it → open that tile; only the operator
-// can run it → the command to copy; anything else → the chief session is on it, no button.
-// foreign = the row belongs to another project: this UI's Configure writes this project's settings, so no button there.
 export function fixAction(r, foreign = false) {
   const fix = r.fix || {};
   if (fix.by === "configure" && TILE_NAME[fix.tile]) return foreign ? { kind: "elsewhere", tile: fix.tile } : { kind: "configure", tile: fix.tile };
   if (fix.by === "operator" && fix.remedy) return { kind: "copy", cmd: fix.remedy };
   return { kind: "chief" };
 }
-// Is a chief of the project <key> live? The fleet read's live console sessions are named <KEY>-…, so a console session counts
-// only when its name starts with the key and a dash. true/false from the read, undefined until it lands.
-// Liveness as Fleet reads it (fleet-model.ts isLive).
 export function chiefLiveFor(fleetData, key) {
   if (!fleetData || fleetData.census === "unavailable") return undefined;
-  // an unregistered checkout is named <repo>.<6 hex> (projects.ts readProjects): its key is the repo's
   const prefix = `${String(key).replace(/\.[0-9a-f]{6}$/, "").toUpperCase()}-`;
   return (fleetData.sessions || []).some((s) => s.role === "console" && s.live !== false && s.state !== "wrapped" && s.lock !== "released"
     && String(s.name).toUpperCase().startsWith(prefix));
 }
 
-// chief = is a chief session live for this project (true/false), or unknown (another project, or the fleet not read yet).
-// Only a live one may say "on it"; none of the three is a button. A shared row or an alert belongs to the machine or himmel
-// itself, so it names the himmel chief and reads "on it" only while that chief is live (view.himmelChief).
 const chiefLabel = (chief, shared = false) => {
   const who = shared ? "himmel chief" : "chief";
   return chief === true ? `${who} is on it` : chief === false ? `for the ${who} · none running` : `for the ${who}`;
@@ -77,7 +61,6 @@ const actionHtml = (a, chief, shared = false) => a.kind === "configure" ? `<a cl
   : `<span class="fixact chief">${esc(chiefLabel(chief, shared))}</span>`;
 
 const nodata = (what) => `<div class="nodata">No data: ${esc(what)}</div>`;
-// cls: "box" (the all-projects view), "sec" (an unboxed block in the project grid) or "p g-*" (the open tile's group panel)
 const section = (id, title, sub, body, cls = "box") => `<section id="${id}" class="${cls}" aria-labelledby="h-${id}"><h2 id="h-${id}">${esc(title)}</h2><p class="sub">${esc(sub)}</p>${body}</section>`;
 
 const groupOf = (r) => (r.source === "cadence" ? "job" : r.bundle === "search" ? "srch" : "chk");
@@ -95,7 +78,6 @@ function verdictHtml(feed, health, now) {
   const n = (h) => ((feed && feed.rows) || []).filter((r) => r.health === h).length;
   const pills = feed ? `<span class="pills"><span class="pill fail">${v.fail} fail</span><span class="pill warn">${v.warn} warn</span>${shared ? `<span class="pill scope">${shared} shared</span>` : ""}<span class="pill ok">${n("ok")} ok</span>${n("off") ? `<span class="pill off">${n("off")} off</span>` : ""}</span>` : "";
   const m = health && health.monitoring;
-  // Each source's failure shows on its own: a responding exporter makes the roll-up "ok" while Prometheus errors.
   const srcErrs = ["prometheus", "exporter"].filter((k) => m && m[k] && m[k].state === "error")
     .map((k) => `<div class="nodata">monitoring ${k} unreachable: ${esc(m[k].reason || "no answer")}</div>`).join("");
   const mon = m && m.state === "absent" ? `<div class="nodata">monitoring tier not running</div>`
@@ -110,8 +92,6 @@ const whoText = (a, chief) => a.kind === "configure" ? `You, in Configure → ${
   : chief === false ? "The chief session, and none is running for this project. Nothing for you to press; the next chief picks it up, and the row leaves this list when a later doctor run finds it ok."
   : "The chief session works every new doctor warn. Nothing for you to press; the row leaves this list when a later doctor run finds it ok.";
 
-// one broken row: pill, id, scope tag, what it found, its single fix action, and a "Who fixes it" box that opens on the row.
-// A shared row reads the himmel chief (himmelChief), any other row this project's (chief).
 function brokenRow(r, open, foreign = false, chief, himmelChief) {
   const a = fixAction(r, foreign), id = r.id, shared = r.scope === "shared", c = shared ? himmelChief : chief;
   const who = open ? `<div class="who"><b>Who fixes it</b><p>${esc(whoText(a, c))}</p>${a.kind === "copy" ? `<code class="remedy">${esc(a.cmd)}</code>` : ""}</div>` : "";
@@ -120,7 +100,6 @@ function brokenRow(r, open, foreign = false, chief, himmelChief) {
     ${actionHtml(a, c, shared)}<button class="btn" data-act="health-row" data-id="${esc(id)}" aria-expanded="${open}">${open ? "close" : "who fixes it"}</button>${who}</div>`;
 }
 
-// Q1: an alert gets the same answer as a row, and the chief fixes alerts (Grafana is where you read one, not where it is fixed).
 const alertHtml = (a, himmelChief) => `<div class="alert"><span class="st ${a.severity === "page" ? "fail" : "warn"}">${esc(a.severity || "alert")}</span><b>${esc(a.alertname)}</b> <span class="det">${esc(a.summary)}</span>
   <span class="scope">shared</span><span class="fixact chief">${esc(chiefLabel(himmelChief, true))}</span></div>`;
 
@@ -133,7 +112,6 @@ function brokenHtml(feed, health, view) {
   return rowsHtml + alerts.map((a) => alertHtml(a, view.himmelChief)).join("") || `<div class="empty">Nothing broken.</div>`;
 }
 
-// Every item checked: all rows by bundle, a result each; a bundle with a problem opens by itself.
 function allHtml(feed) {
   if (!feed) return nodata("the doctor feed is still running");
   const by = new Map();
@@ -155,7 +133,6 @@ function tabsHtml(feed, health, view) {
     <div role="tabpanel" id="tab-all"${view.tab === "all" ? "" : " hidden"}>${allHtml(feed)}</div>`;
 }
 
-// four group tiles (frame 1); a tile opens its panel under the strip, one at a time. Counts come from the rows, never invented.
 const GROUPS = [["chk", "Checks", "checks", "!"], ["use", "Usage", "usage", "%"], ["job", "Scheduled jobs", "jobs", "⏱"], ["srch", "Search & graph", "search", "⌕"]];
 const worst = (rows) => (rows.some((r) => r.health === "fail") ? "fail" : rows.some((r) => r.health === "warn") ? "warn" : "ok");
 function tileVal(g, feed, health) {
@@ -181,10 +158,9 @@ function tilesHtml(feed, health, open) {
   }).join("")}</div>`;
 }
 
-// All my projects: the shared rows once, then each project worst first with its own broken rows.
 function sharedPanel(feed, health, view) {
   if (!feed) return section("shared", "Shared", "Problems with the machine or himmel itself. Shown once here, never counted against a project.", nodata("the doctor feed is still running"));
-  const rows = sharedOf(feed).filter(isTriage), alerts = alertsOf(health) || []; // firing alerts watch the machine, so they belong here too
+  const rows = sharedOf(feed).filter(isTriage), alerts = alertsOf(health) || [];
   const mini = GROUPS.map(([g, name]) => { const l = rows.filter((r) => groupOf(r) === g); return `<div class="mini"><b>${name}</b><span class="ro">${l.length ? `${l.length} to look at` : "ok"}</span></div>`; }).join("");
   return `<section id="shared" class="box" aria-labelledby="h-shared"><h2 id="h-shared">Shared</h2><p class="sub">Problems with the machine or himmel itself. Shown once here, never counted against a project.</p>
     <div class="minis">${mini}</div>${rows.length || alerts.length ? rows.map((r) => brokenRow(r, view.row === r.id, false, view.chief, view.himmelChief)).join("") + alerts.map((a) => alertHtml(a, view.himmelChief)).join("") : `<div class="empty">Nothing shared is broken.</div>`}</section>`;
@@ -193,7 +169,6 @@ function projectLine(p, view) {
   const c = (p.counts && p.counts.project) || { fail: 0, warn: 0 }, v = projectVerdict(c);
   const head = p.checkedAt ? `<span class="pill ${v.cls}">${esc(v.word)}</span>` : `<span class="pill off">not checked</span>`;
   const broken = (p.broken || []).map((r) => brokenRow(r, view.row === r.id, !p.current, p.current ? view.chief : undefined, view.himmelChief)).join("");
-  // a shared index row degrades this project too; it is named here and counted only under Shared
   const notes = (p.notes || []).map((n) => `<div class="pnote"><span class="st ${esc(n.health)}">${esc(n.health)}</span><span class="id">${esc(n.id)}</span><span class="ro">shared, counted once under Shared: ${esc(n.installed && n.installed.detail)}</span></div>`).join("");
   return `<div class="box prj" data-project="${esc(p.name)}"><div class="phead"><b>${esc(p.name)}</b>${p.current ? `<span class="scope">this UI</span>` : ""}${head}
     <span class="ro">${p.checkedAt ? `${c.fail} fail · ${c.warn} warn · checked ${esc(String(p.checkedAt).slice(0, 16).replace("T", " "))}` : "no cached check yet: open Health in that project once"}</span>
@@ -230,7 +205,6 @@ function bankHtml(health) {
   return `<div class="card" id="bank"><h3>Last subscription usage budget preflight</h3>${body}</div>`;
 }
 
-// the Claude and Codex bank windows from GET /api/bank. Unknown shows "unknown (why)" and its age, never 0 %.
 const ageText = (s) => (s == null ? "" : s < 90 ? `${s} s old` : s < 5400 ? `${Math.round(s / 60)} min old` : `${Math.round(s / 3600)} h old`);
 function quotaRow(bank, label, w) {
   const age = ageText(w.age_s);
@@ -252,10 +226,8 @@ function quotaHtml(health) {
   return `<div class="card" id="quota"><h3>Subscription usage budget windows</h3>${body}</div>`;
 }
 
-// Q2: the worker list moved to Fleet; Health keeps the budget and points there.
 const fleetLink = (view) => `<p class="ro"><a href="${esc(view.fleetHref || "/agui/")}" target="_blank" rel="noopener noreferrer">open Fleet ▸</a> for the worker sessions.</p>`;
 
-// The weekly roll-up cards from GET /api/rollup, rendered as sent: the deltas and the sentence are the server's.
 const compact = (n) => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(1) + "M" : a >= 1e4 ? Math.round(n / 1e3) + "k" : String(Math.round(n * 100) / 100); };
 const signed = (n) => (n > 0 ? "+" : "") + compact(n);
 function sparkSvg(spark, label) {
@@ -295,9 +267,7 @@ export function renderHealth(feed, health, view = {}) {
   if (view.mode === "all") return allProjectsHtml(feed, health, view);
   const name = view.project || (feed && feed.target && feed.target.project) || "this project";
   if (view.unchecked) return `<header class="ph"><h1>Health · ${esc(name)}</h1></header>${nodata(`${name} has not been checked yet; open Health in that project once`)}`;
-  // The firing alerts belong to the project this UI runs in, so another project's page does not show them.
   const own = view.foreign ? health && { ...health, monitoring: null } : health;
-  // Q5: with no tile chosen, Checks opens by itself only on a problem; tile=none means the operator closed it.
   const v = verdict(feed, own), open = view.tile || (feed && (v.cls === "fail" || v.cls === "warn") ? "checks" : "none");
   const sharedTag = `<span class="scope">shared</span>`;
   const panel = {
@@ -306,10 +276,8 @@ export function renderHealth(feed, health, view = {}) {
     jobs: () => section("jobs", "Scheduled jobs", "Cadence jobs as the doctor reports them.", sharedTag + jobsHtml(feed), "p g-job"),
     search: () => section("search", "Search & graph", "From the doctor's search rows.", searchHtml(feed), "p g-srch"),
   }[open];
-  // mockup v2: the strip, the tiles and the open tile's panel sit straight in the main-column grid (app.css .pg), unboxed
   return `<div class="pg">${[
     `<header class="ph"><h1>Health · ${esc(name)}</h1><p>Is himmel working here, what is broken and who fixes it, from the doctor feed and the monitoring tier.</p></header>`,
-    // the approved v2 mockup draws no heading over the strip; the section keeps its name for screen readers
     `<section id="verdict" class="sec" aria-label="Is this project working right now?">${verdictHtml(feed, own, view.now ?? Date.now())}${tilesHtml(feed, own, open)}</section>`,
     panel ? panel() : "",
     section("trends", "Trends", "Velocity, cost and health by week, from the weekly roll-up; read-only.", trendsHtml(health), "sec"),

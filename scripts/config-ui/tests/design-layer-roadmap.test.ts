@@ -15,7 +15,6 @@ const data = {
   librarian: { staleInProgress: [], drift: [], unthemed: [], releasedOpen: [], duplicates: [] },
 };
 
-// Removing the shared classes would restore the old unboxed text dump on any of these routes.
 for (const [name, render, input, ui, title] of [
   ["Roadmap", renderRoadmap, data, {}, "Roadmap"],
   ["version board", renderRoadmap, data, { ver: "v1.1.3" }, "v1.1.3"],
@@ -81,9 +80,7 @@ test("roadmap spacing uses tokens and the page introduces no colour or variable 
   expect(drift(PUBLIC)).toEqual([]);
 });
 
-// ---- the dense Board's style block ----
 const appCss = () => readFileSync(join(PUBLIC, "app.css"), "utf8");
-// the body of the first rule whose selector list is exactly `sel` (a later @media override of the same selector does not count)
 const firstRule = (sel: string) => new RegExp(`(?:^|[}{])\\s*${sel.replace(/[.[\]()]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(appCss())?.[1] ?? "";
 
 test("the board has four columns, with a narrow lane after them", () => {

@@ -144,8 +144,6 @@ test('permissions are rechecked on the bus parent after startup', async t => {
   await assert.rejects(store.append(root, 'worker', message()), /permission/);
 });
 
-// the XDG state home and himmel/ are shared; only himmel/bus and
-// below must be private.
 test('HIMMEL-5221 a 0755 state home and himmel parent are accepted, and himmel/bus is created 0700', async t => {
   const state = await mkdtemp(join(tmpdir(), 'bus-shared-'));
   t.after(() => rm(state, { recursive: true, force: true }));
@@ -166,8 +164,6 @@ test('HIMMEL-5221 a group/other-writable parent and a 0755 himmel/bus are still 
   }
 });
 
-// The shared-parent owner rule: own uid or root, nothing else. lstat is mocked
-// for the state home only (a test cannot chown); every other path is real.
 async function busRootWithStateHomeUid(t, uid) {
   const { store, state } = await fixture(t);
   const original = fs.lstat;

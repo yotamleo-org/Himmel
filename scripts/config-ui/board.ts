@@ -14,21 +14,16 @@ import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
 export type Absent = { state: "absent"; reason: string };
-// chains: every version, for the whole Board. versionChains: the picked version (else the running one), for the Chains tab alone, with its burn-down.
-// prs: the open PRs and their CI per ticket, from the worker records the status sweep keeps (a local file read, no GitHub call).
 export type BoardExtras = { drift: Record<string, unknown> | Absent; chains: Record<string, unknown> | Absent; versionChains: Record<string, unknown> | Absent; prs: PrRead | Absent; owed: Owed };
-// seen: when each ticket's worker record last moved (its last_event_ts), for the age on the card's worker line.
 export type PrRead = { state: "ok"; repo?: string; prs: Record<string, { pr: number; head: string; ci: string }[]>; seen: Record<string, string>; unread: string[] };
 
 const KIT = resolve(import.meta.dir, "../handover/chief-kit");
 export const TIMEOUT_MS = 10_000;
 const absent = (reason: string): Absent => ({ state: "absent", reason });
 
-// The child sees only what these readers use. HOME and HIMMEL_CONFIG_DIR matter: drift-summary reads the tracker mode from the config layers.
 const KEEP = ["PATH", "HOME", "HIMMEL_CONFIG_DIR", "HIMMEL_TRACKER_TEAM_MODE", "DRIFT_SUMMARY_KNOWN", "JIRA_PROJECT_KEY", "TICKET_STATUS_STATE_DIR"];
 const childEnv = (env: Env) => Object.fromEntries(KEEP.map((k) => [k, env[k] ?? (k === "PATH" ? process.env.PATH : undefined)]).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv;
 
-// Runs one reader script (an absolute path) with the small environment and a time limit; a failure or a non-JSON answer is absent, with the reason.
 export function runReader(script: string, args: string[], env: Env, what: string, timeoutMs = TIMEOUT_MS): Promise<Record<string, unknown> | Absent> {
   return new Promise((done) => {
     execFile("node", [script, ...args], { env: childEnv(env), timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -38,7 +33,6 @@ export function runReader(script: string, args: string[], env: Env, what: string
   });
 }
 
-// The newest <HANDOVER_DIR>/<slug>/himmel/<name>: where the doctor reads focus-drift.txt and the focus refresh keeps chains.json.
 function inHandoverRoot(env: Env, name: string): string | undefined {
   if (!env.HANDOVER_DIR) return undefined;
   let best: { p: string; t: number } | undefined;
@@ -46,21 +40,17 @@ function inHandoverRoot(env: Env, name: string): string | undefined {
     for (const e of readdirSync(env.HANDOVER_DIR, { withFileTypes: true })) {
       if (!e.isDirectory()) continue;
       const p = join(env.HANDOVER_DIR, e.name, "himmel", name);
-      try { const t = statSync(p).mtimeMs; if (statSync(p).isFile() && (!best || t > best.t)) best = { p, t }; } catch { /* no such file under this slug */ }
+      try { const t = statSync(p).mtimeMs; if (statSync(p).isFile() && (!best || t > best.t)) best = { p, t }; } catch { }
     }
-  } catch { /* an unreadable handover root reads as no file */ }
+  } catch { }
   return best?.p;
 }
 
-// An explicit setting wins; otherwise the handover root's own file.
 export function driftFile(env: Env): string | undefined {
   return env.HIMMEL_FOCUS_DRIFT || (env.TRACKER_HANDOVERS_DIR ? join(env.TRACKER_HANDOVERS_DIR, "focus-drift.txt") : inHandoverRoot(env, "focus-drift.txt"));
 }
 export const chainRegistry = (env: Env) => env.HIMMEL_CHAIN_REGISTRY || inHandoverRoot(env, "chains.json");
 
-// The open PRs per ticket, from <state dir>/workers/<KEY>.json: the same records the roadmap tracker prefers for CI (a red latch or red reads red, pending reads
-// running). The state dir is the status scripts' own: TICKET_STATUS_STATE_DIR, else $HOME/.himmel/state. No GitHub call, no write; an unreadable directory is
-// absent, so a card is never flagged "no open PR" on a guess.
 function repoSlug(env: Env): string | undefined {
   const named = env.GH_REPO || env.GITHUB_REPOSITORY;
   if (named) return named;
@@ -78,8 +68,8 @@ export function readPrs(env: Env): PrRead | Absent {
     const m = n.match(/^([A-Z][A-Z0-9]*-\d+)\.json$/);
     if (!m) continue;
     let rec: { last_event_ts?: string; prs?: Record<string, { head?: string; ci?: string; red_latch?: boolean; open?: boolean }> };
-    try { rec = JSON.parse(readFileSync(join(dir, n), "utf8")); } catch { unread.push(m[1]); continue; } // a record that cannot be read is named, so its card never claims "no open PR"
-    if (!rec || typeof rec !== "object") { unread.push(m[1]); continue; } // JSON null or a bare value holds no data either
+    try { rec = JSON.parse(readFileSync(join(dir, n), "utf8")); } catch { unread.push(m[1]); continue; }
+    if (!rec || typeof rec !== "object") { unread.push(m[1]); continue; }
     if (typeof rec?.last_event_ts === "string" && Number.isFinite(Date.parse(rec.last_event_ts))) seen[m[1]] = rec.last_event_ts;
     const open = Object.entries(rec?.prs && typeof rec.prs === "object" ? rec.prs : {}).filter(([k, p]) => p && p.open && /^\d+$/.test(k))
       .map(([k, p]) => ({ pr: Number(k), head: String(p.head || ""), ci: p.red_latch ? "red" : p.ci === "pending" ? "running" : p.ci === "red" || p.ci === "green" ? p.ci : "none" }))
@@ -89,16 +79,14 @@ export function readPrs(env: Env): PrRead | Absent {
   return { state: "ok", repo: repoSlug(env), prs, seen, unread };
 }
 
-// The versions the Board lists and the one the cards call running. Without a running version the chain read covers every version, and a blocker outside the version cannot read as blocked.
 function boardVersions(mirror: string, env: Env, read: typeof readRoadmap): { running: string | undefined; names: string[] } | Absent {
   try {
     const r = read({ mirrorDir: mirror, projects: [{ key: env.JIRA_PROJECT_KEY || "HIMMEL", dir: mirror }], workers: { state: "absent" } });
     return { running: r.versions[r.cur]?.n, names: r.versions.map((v) => v.n) };
-  } catch (e) { return absent(`the running version could not be read: ${(e as Error).message}`); } // a failed read, never "no running version"
+  } catch (e) { return absent(`the running version could not be read: ${(e as Error).message}`); }
 }
 
 type BurnTicket = { done?: boolean; check?: { merge?: { ts?: string } | null } | null };
-// One point per day from the first merge to today. A done ticket with no merge row has no date: it leaves the total and is counted as undated.
 export function burnDown(read: { now?: string; tickets?: Record<string, BurnTicket> }) {
   const all = Object.values(read.tickets ?? {});
   const dated = all.filter((t) => t.done && t.check?.merge?.ts).map((t) => t.check!.merge!.ts!.slice(0, 10)).sort();
@@ -114,10 +102,6 @@ export function burnDown(read: { now?: string; tickets?: Record<string, BurnTick
   return { total, undated, points };
 }
 
-// Tidy up's Refresh: status-drift.sh, the report-only check (it never writes Jira), and the saved file replaced through a temp file and a
-// rename, as focus-refresh.sh publishes it. A run that does not end on a clean sdrift line leaves the saved file alone and says why.
-// The check's own 90 s default is too short here: a real run without a snapshot took 121 s on the station. It gets DRIFT_BUDGET_S instead;
-// the limit below catches only a hung child, and the server's idle guard covers it.
 export const DRIFT_BUDGET_S = 200;
 export const DRIFT_REFRESH_MS = 220_000;
 export type DriftRefresh = { state: "ok"; sdrift: string } | { state: "failed"; reason: string };
@@ -136,7 +120,7 @@ export async function refreshDrift(env: Env, cwd: string, timeoutMs = DRIFT_REFR
     return failed(`the check could not read the open PRs or the Jira search in full${health ? ` (${health.slice(0, 200)})` : ""}`);
   }
   if (!/^sdrift=\d+:\S+$/.test(last)) return failed("the check printed no sdrift line");
-  const stage = `${file}.${process.pid}.tmp`; // beside the target: a rename stays on one filesystem
+  const stage = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(stage, r.stdout);
     renameSync(stage, file);
@@ -147,12 +131,6 @@ export async function refreshDrift(env: Env, cwd: string, timeoutMs = DRIFT_REFR
   return { state: "ok", sdrift: last.slice("sdrift=".length) };
 }
 
-//   1. an unsigned spec: the latest critic verdict of a spec of an open ticket of the running version is SPEC CLEAN, or the ticket's spec round
-//      in the round ledger (chief-route.ts round-status) is at the cap, and <bucket>/release/<version>/operator.jsonl has no `spec` row naming
-//      that spec file; and an open ticket whose ledger holds an operator-critical finding the operator has not ruled on, at any round;
-//   2. a `queue:` segment or `pool-disposition:` line of the newest chief doc's `## Live state` that names the operator;
-//   3. the newest *HANDOFF.md of the bucket, its `## Open operator items` lines, and the open owed.jsonl rows marked actor "operator".
-// A source that cannot be read is named in `unread`; when none can be read the whole read is absent with the reasons, never an empty list.
 export type OwedActor = "chief" | "operator" | "worker" | "external" | "unknown";
 export type OwedItem = { actor: OwedActor; source: "unsigned spec" | "operator-critical finding" | "chief doc" | "handoff" | "owed undelivered" | "unclosed worker" | "pool hold" | "owed ledger"; key: string | null; title: string; ctx: string; act: string; label?: string; since?: number };
 export type Owed = { state: "ok"; items: OwedItem[]; unread: string[]; skipped?: string[] } | Absent;
@@ -181,7 +159,6 @@ export function ownerOf(text: string, declared: OwedActor): OwedActor {
   return /\bGO\b/.test(text) ? "chief" : declared;
 }
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-// The lines under `## <heading>` up to the next `## `; undefined when the file has no such section.
 function mdSection(text: string, heading: string): string[] | undefined {
   const out: string[] = [];
   let on = false, found = false;
@@ -191,21 +168,18 @@ function mdSection(text: string, heading: string): string[] | undefined {
   return found ? out : undefined;
 }
 const readText = (p: string) => readFileSync(p, "utf8");
-const utf8 = (p: string) => new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(p)); // throws on bytes that are not UTF-8
-// A record and a file name one spec through any symlink or `..`, with or without one trailing `.md`.
-// A file that is not there still resolves through a symlinked folder, as Python's realpath does.
+const utf8 = (p: string) => new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(p));
 const specId = (p: string) => {
   let r: string;
   try { r = realpathSync(p); } catch { try { r = join(realpathSync(dirname(p)), basename(p)); } catch { r = resolve(p); } }
   return r.replace(/\.md$/, "");
 };
-// `skipped` takes the critic files of single specs that could not be read: the rest of the list still stands.
 function specItems(bucket: string, version: string, open: Map<string, string>, unknown: Set<string>, skipped: string[], unread: string[], env: Env): OwedItem[] {
   const signed = new Set<string>();
   let ledger = "";
-  try { ledger = readText(join(bucket, "release", version, "operator.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; } // a release with no record yet has signed nothing
+  try { ledger = readText(join(bucket, "release", version, "operator.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
   for (const l of ledger.split("\n")) {
-    try { const r = JSON.parse(l); if (r && r.kind === "spec" && typeof r.spec_path === "string") signed.add(specId(r.spec_path)); } catch { /* a torn or blank line holds no record */ }
+    try { const r = JSON.parse(l); if (r && r.kind === "spec" && typeof r.spec_path === "string") signed.add(specId(r.spec_path)); } catch { }
   }
   const dir = join(bucket, "specs", "designs"), latest = new Map<string, { n: number; f: string }>();
   for (const f of readdirSync(dir)) {
@@ -221,8 +195,8 @@ function specItems(bucket: string, version: string, open: Map<string, string>, u
     if (!status || st?.error !== undefined) { skipped.push(f); continue; }
     const n = Number.isInteger(st?.spec) ? Number(st!.spec) : 0;
     let last: string | undefined;
-    try { last = utf8(join(dir, f)).split("\n").map((x) => x.trim()).filter(Boolean).pop(); } catch { /* named below */ }
-    if (last === undefined) { skipped.push(f); continue; } // an empty, unreadable or non-UTF-8 critic file skips that one spec, and says so
+    try { last = utf8(join(dir, f)).split("\n").map((x) => x.trim()).filter(Boolean).pop(); } catch { }
+    if (last === undefined) { skipped.push(f); continue; }
     if (!key || !open.has(key) || signed.has(specId(join(dir, spec))) || !(last === "SPEC CLEAN" || n >= status.cap)) continue;
     let actor: OwedActor = "chief";
     for (const path of [join(dir, spec.endsWith(".md") ? spec : `${spec}.md`), join(dir, f)]) {
@@ -337,7 +311,6 @@ function chiefDocItems(doc: string, open: Map<string, string>, terminal: Set<str
   if (!live) return undefined;
   const items: OwedItem[] = [];
   for (const l of live) {
-    // what follows " || " on a queue line is history, not live
     const segs = l.startsWith("queue:") ? l.slice(6).split(" || ")[0].split(" | ") : l.startsWith("pool-disposition:") ? [l.slice(17)] : [];
     for (const s of segs.map((x) => x.trim()).filter((x) => OWED_RE.test(x))) {
       const key = s.match(/[A-Z][A-Z0-9]*-\d+/)?.[0];
@@ -423,9 +396,9 @@ function newestChiefDoc(env: Env): string | undefined {
           const t = statSync(join(dir, f)).mtimeMs;
           if (!best || t > best.t) best = { p: join(dir, f), t };
         }
-      } catch { /* no himmel dir under this slug */ }
+      } catch { }
     }
-  } catch { /* an unreadable handover root reads as no doc */ }
+  } catch { }
   return best?.p;
 }
 export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed {
@@ -434,7 +407,7 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
   const items: OwedItem[] = [], unread: string[] = [], why: string[] = [], skipped: string[] = [];
   const miss = (what: string, reason: string) => { unread.push(what); why.push(`${what}: ${reason}`); };
   let running: string | undefined;
-  const open = new Map<string, string>(); // the open tickets of the running version: id to title
+  const open = new Map<string, string>();
   const allOpen = new Map<string, string>();
   const terminalKeys = new Set<string>(), unknownKeys = new Set<string>();
   try {
@@ -487,14 +460,12 @@ export function readOwed(env: Env, read: typeof readRoadmap = readRoadmap): Owed
   return OWED_SOURCES.every((u) => unread.includes(u)) ? absent(why.join("; ")) : { state: "ok", items, unread, skipped };
 }
 
-// `asked`: the version tile picked on the page. A known one is the version the tab reads; an unknown one reads as the running version and the answer says so (fellBack).
 export async function readBoardExtras(env: Env, read: typeof readRoadmap = readRoadmap, asked?: string): Promise<BoardExtras> {
   const mirror = jiraMirrorDir(env);
   const file = driftFile(env);
   const registry = chainRegistry(env);
   const drift = file ? runReader(join(KIT, "drift-summary.mjs"), ["--json", "--drift", file, "--mirror-dir", mirror], env, "the drift summary")
     : Promise.resolve(absent("no saved drift run: none found under the handover root, and HIMMEL_FOCUS_DRIFT is not set"));
-  // the chain read's state dir (hold and merge rows) is the script's own: TICKET_STATUS_STATE_DIR, else $HOME/.himmel/state
   if (!registry) {
     const none = absent("no chain registry: none found under the handover root, and HIMMEL_CHAIN_REGISTRY is not set");
     return { drift: await drift, chains: none, versionChains: none, prs: readPrs(env), owed: readOwed(env, read) };
@@ -503,7 +474,6 @@ export async function readBoardExtras(env: Env, read: typeof readRoadmap = readR
   const withBurn = (r: Record<string, unknown> | Absent) => ("tickets" in r ? { ...r, burn: burnDown(r as Parameters<typeof burnDown>[0]) } : r);
   const whole = chainRead([]);
   const vs = boardVersions(mirror, env, read);
-  // With two projects on the Board a tile reads "v1.1.4 (HIMMEL)"; the chain read is the one project's, so its own suffix names the same version.
   const bare = asked?.endsWith(` (${env.JIRA_PROJECT_KEY || "HIMMEL"})`) ? asked.slice(0, asked.lastIndexOf(" (")) : asked;
   const pick = "state" in vs ? undefined : bare && vs.names.includes(bare) ? bare : vs.running;
   const fell = !("state" in vs) && asked && pick !== bare ? { fellBack: { asked, to: vs.running ?? null } } : {};

@@ -27,12 +27,8 @@ assert() {
 node --check "$LIB" 2>/dev/null && s=ok || s=fail
 assert "follow-web.mjs parses" ok "$s"
 
-# NB: fixture paths go through env vars (not embedded literally in the .mjs
-# source) — MSYS/Git-Bash auto-converts POSIX paths in argv/env when invoking
-# a native Windows node.exe, but NOT plain text written into a heredoc file.
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
-# -- Test 1: verifyWebClaims marks course/product/role verified on a found+corroborating hit --
 echo "Test 1: verifyWebClaims — web-verifiable kinds verified on corroborating hit"
 
 cat > "$tmpdir/verify.mjs" <<EOF
@@ -75,7 +71,6 @@ grep -q 'ROLE=verified' <<<"$out1" && r=yes || r=no; assert "verifyWebClaims: ro
 grep -q 'PRODUCT=verified' <<<"$out1" && r=yes || r=no; assert "verifyWebClaims: product verified on corroborating hit" yes "$r"
 grep -q 'RETURNS_NEW_ARRAY=true' <<<"$out1" && r=yes || r=no; assert "verifyWebClaims: returns a new claims array" yes "$r"
 
-# -- Test 2: stays unverified on a miss, a webFn error, and a non-corroborating hit --
 echo "Test 2: verifyWebClaims — unverified on miss / error / non-corroboration"
 
 cat > "$tmpdir/negatives.mjs" <<EOF
@@ -106,7 +101,6 @@ grep -q 'MISS=unverified' <<<"$out2" && r=yes || r=no; assert "verifyWebClaims: 
 grep -q 'ERROR=unverified' <<<"$out2" && r=yes || r=no; assert "verifyWebClaims: webFn error -> unverified (never fabricates)" yes "$r"
 grep -q 'NONCORROBORATING=unverified' <<<"$out2" && r=yes || r=no; assert "verifyWebClaims: found but non-corroborating -> unverified" yes "$r"
 
-# -- Test 3: never verifies a claim with no web evidence; passes through other rungs' verdicts --
 echo "Test 3: verifyWebClaims — no-op cases (no webFn, non-web kinds, already-verified)"
 
 cat > "$tmpdir/passthrough.mjs" <<EOF
@@ -141,7 +135,6 @@ grep -q 'REPO=verified' <<<"$out3" && r=yes || r=no; assert "verifyWebClaims: re
 grep -q 'FOLLOWERS=unverified' <<<"$out3" && r=yes || r=no; assert "verifyWebClaims: followers kind never web-checked (no evidence -> stays unverified)" yes "$r"
 grep -q 'ROLE=contradicted' <<<"$out3" && r=yes || r=no; assert "verifyWebClaims: already-decided claim not overridden" yes "$r"
 
-# -- Test 4: FOLLOW_WEB_FIXTURE seam (makeWebFn) resolves a hermetic webFn ------
 echo "Test 4: makeWebFn — FOLLOW_WEB_FIXTURE hermetic seam"
 
 cat > "$tmpdir/fixture.mjs" <<EOF
@@ -167,7 +160,6 @@ grep -q 'FIXTURE_MISS=true' <<<"$out4" && r=yes || r=no; assert "makeWebFn: fixt
 grep -q 'OFF_WHEN_NO_KEY=true' <<<"$out4" && r=yes || r=no; assert "makeWebFn: no fixture + no key -> null (rung off)" yes "$r"
 grep -q 'FIRECRAWL_NULL_NO_KEY=true' <<<"$out4" && r=yes || r=no; assert "makeFirecrawlWebFn: null without apiKey (default off)" yes "$r"
 
-# -- Test 5: chainWebFns — order, short-circuit, fall-through, error-swallow --
 echo "Test 5: chainWebFns — free-first fallback composition"
 
 cat > "$tmpdir/chain.mjs" <<EOF
@@ -218,7 +210,6 @@ grep -q 'SWALLOW_ORDER=a,b$' <<<"$out5" && r=yes || r=no; assert "chainWebFns: t
 grep -q 'SKIPNULL_URL=nn' <<<"$out5" && r=yes || r=no; assert "chainWebFns: skips null backends" yes "$r"
 grep -q 'ASYNC_URL=async' <<<"$out5" && r=yes || r=no; assert "chainWebFns: awaits async backends" yes "$r"
 
-# -- Test 6: makeWebFn — free-first chain assembly + gating -----------------
 echo "Test 6: makeWebFn — chain assembly, gating, fixture precedence"
 
 cat > "$tmpdir/chainfn.mjs" <<EOF
@@ -247,18 +238,14 @@ grep -q 'CLI_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLO
 grep -q 'HERMES_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FOLLOW_WEB_HERMES activates the rung" yes "$r"
 grep -q 'FIRECRAWL_ENABLES=true' <<<"$out6" && r=yes || r=no; assert "makeWebFn: FIRECRAWL_API_KEY activates the rung" yes "$r"
 
-# -- Test 7: makeCliWebFn — null-gate, JSON parse, garbage, budget cap ------
 echo "Test 7: makeCliWebFn — external prompt-in/JSON-out adapter"
 
-# A stub CLI that echoes a strict JSON object (the shape the adapter expects).
-# The adapter passes the prompt as the LAST arg; the stub ignores args & prints.
 cat > "$tmpdir/good-cli.sh" <<'STUB'
 #!/usr/bin/env bash
 echo '{"found":true,"url":"https://acme.dev","title":"Acme","snippet":"founder of acme"}'
 STUB
 chmod +x "$tmpdir/good-cli.sh"
 
-# A stub CLI that echoes garbage (no JSON object) -> {found:false}.
 cat > "$tmpdir/garbage-cli.sh" <<'STUB'
 #!/usr/bin/env bash
 echo 'not json at all'
@@ -298,7 +285,6 @@ grep -q 'GARBAGE=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: garbag
 grep -q 'CAP_FIRST=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: budget allows the first call" yes "$r"
 grep -q 'CAP_SECOND=true' <<<"$out7" && r=yes || r=no; assert "makeCliWebFn: budget cap -> {found:false} past the limit" yes "$r"
 
-# -- Test 8: makeHermesWebFn — null-gate + enabled returns a function --------
 echo "Test 8: makeHermesWebFn — null-gate (no real hermes invoked)"
 
 cat > "$tmpdir/hermes.mjs" <<EOF
@@ -313,7 +299,6 @@ out8="$(node "$tmpdir/hermes.mjs" 2>&1)"
 grep -q 'NULL_UNSET=true' <<<"$out8" && r=yes || r=no; assert "makeHermesWebFn: null when FOLLOW_WEB_HERMES unset" yes "$r"
 grep -q 'ENABLED_FN=true' <<<"$out8" && r=yes || r=no; assert "makeHermesWebFn: enabled -> returns a webFn function" yes "$r"
 
-# -- Test 9: corroboration grounding (claim-token anchor, handle in query) ----
 echo "Test 9: corroboration grounding"
 
 cat > "$tmpdir/corrob.mjs" <<EOF
@@ -352,7 +337,6 @@ grep -q 'HANDLE_ONLY=unverified' <<<"$out9" && r=yes || r=no; assert "corroborat
 grep -q 'NO_URL=unverified' <<<"$out9" && r=yes || r=no; assert "corroborates: found:true with empty url -> unverified" yes "$r"
 grep -q 'NO_ANCHOR=unverified' <<<"$out9" && r=yes || r=no; assert "corroborates: no salient claim token -> unverified (fail-safe)" yes "$r"
 
-# -- Test 10: Firecrawl search ledger ----------------------------
 echo "Test 10: makeFirecrawlWebFn — one ledger line per call, no secrets"
 
 cat > "$tmpdir/ledger.mjs" <<EOF
@@ -390,7 +374,6 @@ grep -q 'LEDGER_CREDITS=2' <<<"$out10" && r=yes || r=no; assert "ledger: credits
 grep -q 'LEDGER_FAIL=true' <<<"$out10" && r=yes || r=no; assert "ledger: failed call logged with credits 0" yes "$r"
 grep -q 'LEDGER_CLEAN=true' <<<"$out10" && r=yes || r=no; assert "ledger: no key, query text or result url" yes "$r"
 
-# -- Test 11: kill switch, caps, credit ceiling on the search path
 echo "Test 11: makeWebFn — HARVEST_SCRAPE_DENY, call cap, per-call credit ceiling"
 
 cat > "$tmpdir/ks.mjs" <<EOF
@@ -465,7 +448,6 @@ grep -q 'CEIL_REPORTED=true' <<<"$out11" && r=yes || r=no; assert "ceiling: the 
 grep -q 'CEIL_AT_LIMIT_FETCHES=2' <<<"$out11" && r=yes || r=no; assert "ceiling: a call AT the ceiling (5) does not trip it" yes "$r"
 grep -q 'CEIL_PARSE_FAIL_FETCHES=1' <<<"$out11" && r=yes || r=no; assert "ceiling: an unparseable billed response trips it too" yes "$r"
 
-# -- Test 11b: hardening on the search path ---------------
 echo "Test 11b: makeWebFn — non-integer creditsUsed, strict env ints, deny=all drops hermes, parse-failure notice"
 
 cat > "$tmpdir/harden.mjs" <<EOF
@@ -520,7 +502,6 @@ for k in NONINT_STR NONINT_FLOAT NONINT_BOOL NONINT_NULL ABSENT_OK STRICT_PLUS S
     assert "hardening: $k" yes "$r"
 done
 
-# -- Test 12: firecrawl unavailable (402 / 429) parks queries -----
 echo "Test 12: makeFirecrawlWebFn — a 402 disables search after one call and parks the queries"
 
 cat > "$tmpdir/unavail.mjs" <<EOF
@@ -584,7 +565,6 @@ for k in FETCHES_ONE MISS ONE_STDERR PARKED3 NO_QUERY_TEXT UNAVAIL_ROW LEDGER_RE
     assert "unavailable: $k" yes "$r"
 done
 
-# -- Test 13: DeepSeek opt-in rung — stub servers, no live calls ----
 echo "Test 13: makeWebFn — DeepSeek is opt-in, runs before Firecrawl, salus/unmapped refused"
 mkdir -p "$tmpdir/vault/Clippings" "$tmpdir/salusvault/Clippings" "$tmpdir/glm"
 : > "$tmpdir/salusvault/.salus"
@@ -720,7 +700,6 @@ for k in DEFAULT_NO_DEEPSEEK OPTIN_DEEPSEEK_FIRST OPTIN_BEARER FREE_HIT_SKIPS_DE
     assert "deepseek: $k" yes "$r"
 done
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

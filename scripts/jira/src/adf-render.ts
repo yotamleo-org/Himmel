@@ -67,24 +67,16 @@ function walk(node: ADFRenderNode | null | undefined, listMarker?: string): stri
       | undefined;
     if (attrs?.text) return attrs.text;
     if (attrs?.displayName) return `@${attrs.displayName}`;
-    // Deleted-user / restricted-profile mentions can lack both text AND
-    // displayName but still carry the account id. Surface the id so the
-    // reader at least knows a person was mentioned, rather than a silent
-    // gap in the sentence.
     if (attrs?.id) return `@user:${attrs.id}`;
     return '@unknown';
   }
   if (node.type === 'emoji') {
     const attrs = node.attrs as { shortName?: string; text?: string } | undefined;
     if (attrs?.shortName) return `:${attrs.shortName}:`;
-    // Custom site emojis often have only `text` (the literal text the
-    // user typed, e.g. ":custom_thing:"). Preserve it rather than dropping.
     if (attrs?.text) return attrs.text;
     return '';
   }
 
-  // List rendering. Bullet/ordered each pass a marker prefix to listItem
-  // children so the marker appears in front of the rendered item text.
   if (node.type === 'bulletList' && Array.isArray(node.content)) {
     return node.content.map((c) => walk(c, '- ')).join('\n');
   }
@@ -92,7 +84,6 @@ function walk(node: ADFRenderNode | null | undefined, listMarker?: string): stri
     return node.content.map((c, i) => walk(c, `${i + 1}. `)).join('\n');
   }
 
-  // Tables: rows joined by newline; cells joined by ' | '.
   if (node.type === 'table' && Array.isArray(node.content)) {
     return node.content.map((row) => walk(row)).join('\n');
   }
@@ -100,10 +91,6 @@ function walk(node: ADFRenderNode | null | undefined, listMarker?: string): stri
     return node.content.map((cell) => walk(cell)).join(' | ');
   }
 
-  // Generic block/inline: walk children, concatenate. Block-level nodes
-  // get a leading listMarker (when supplied by a parent list) but no
-  // forced trailing newline. Separation between blocks comes from the
-  // join('\n') at the doc/list level.
   const inner = Array.isArray(node.content)
     ? node.content.map((c) => walk(c)).join('')
     : '';

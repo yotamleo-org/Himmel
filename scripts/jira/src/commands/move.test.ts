@@ -39,8 +39,6 @@ describe('safeContent', () => {
   });
 
   it('returns [] when content is not an array (malformed legacy ADF)', () => {
-    // Legacy issues sometimes carry a stringified description that survived
-    // earlier migrations. The shape is malformed for our purposes.
     expect(safeContent({ content: 'some legacy text' } as { content: unknown })).toEqual([]);
   });
 
@@ -118,22 +116,20 @@ describe('prependSupersedesNote', () => {
       ],
     };
     const result = prependSupersedesNote('HIMMEL-180', original, fixedNow);
-    expect(result.content).toHaveLength(4); // note + 3 originals
+    expect(result.content).toHaveLength(4);
     expect(result.content[1].type).toBe('codeBlock');
     expect(result.content[2].type).toBe('panel');
     expect(result.content[3].type).toBe('heading');
   });
 
   it('falls back to safe doc when source description has malformed content (non-array)', () => {
-    // Cast through unknown to simulate a legacy/malformed shape that escaped
-    // the type system in the wild.
     const malformed = {
       type: 'doc',
       version: 1,
       content: 'string content from a legacy migration',
     } as unknown as AdfDoc;
     const result = prependSupersedesNote('HIMMEL-180', malformed, fixedNow);
-    expect(result.content).toHaveLength(1); // only the note; bad content dropped
+    expect(result.content).toHaveLength(1);
     expect((result.content[0].content?.[0] as { text: string }).text).toContain(
       'Originally filed as HIMMEL-180',
     );
@@ -188,7 +184,7 @@ describe('wrapMovedComment', () => {
       body: { type: 'doc', version: 1, content: null },
     } as unknown as JiraComment;
     const wrapped = wrapMovedComment(comment);
-    expect(wrapped.content).toHaveLength(1); // only the prefix; bad content dropped
+    expect(wrapped.content).toHaveLength(1);
   });
 });
 

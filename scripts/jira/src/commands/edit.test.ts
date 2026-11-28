@@ -133,9 +133,6 @@ describe('edit', () => {
   });
 
   it('allows empty string description to clear the field', () => {
-    // Empty markdown -> ADF doc with no content blocks; Jira accepts this as
-    // "clear the description". The undefined-check (not truthy-check) in
-    // buildEditFields makes this reachable.
     const fields = buildEditFields({ description: '' });
     expect(fields).toEqual({
       description: { type: 'doc', version: 1, content: [] },
@@ -194,7 +191,6 @@ describe('edit --add-labels', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { request } = await import('../client.js');
     mockRequest = request as unknown as ReturnType<typeof vi.fn>;
-    // PUT returns {}; the read-back GET returns the labels.
     mockImpl(async (method: string) =>
       method === 'GET' ? { fields: { labels: ['a', 'b'] } } : {},
     );
@@ -290,8 +286,6 @@ describe('edit --fix-version / --add-fix-version', () => {
     mockRequest = request as unknown as ReturnType<typeof vi.fn>;
     mockImpl(async (method: string, path: string) => {
       if (method !== 'GET') return {};
-      // /versions GETs return the known versions; the issue read-back
-      // returns the fixVersions the edit set.
       return path.endsWith('/versions') ? KNOWN_VERSIONS : { fields: { fixVersions: [{ name: 'v1.0.0' }] } };
     });
   });
@@ -414,8 +408,6 @@ describe('edit read-back of every field it sends', () => {
     else process.env.JIRA_SEVERITY_FIELD = origSeverity;
   });
 
-  // The PUT returns {}, the project-versions GET returns the known versions,
-  // and the issue GET returns `fields` as the post-PUT read-back.
   function readBack(fields: Record<string, unknown>): void {
     mockImpl(async (method: string, path: string) => {
       if (method !== 'GET') return {};

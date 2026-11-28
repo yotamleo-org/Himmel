@@ -27,8 +27,6 @@ function comment(id: string, created: string, text = 'x'): JiraCommentEntry {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // clearAllMocks keeps queued mockResolvedValueOnce values, which would leak
-  // one test's unconsumed page into the next
   mockRequest.mockReset();
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -70,13 +68,9 @@ describe('formatComments', () => {
   });
 });
 
-// Jira paginates /issue/<key>/comment (startAt/maxResults/total);
-// a single GET silently drops everything past the first page, and `--last N`
-// then slices the tail of that first page instead of the newest N.
 function pageOf(n: number, from: number): JiraCommentEntry[] {
   return Array.from({ length: n }, (_, i) => {
     const seq = from + i;
-    // zero-padded day so the ISO strings sort in `seq` order
     return comment(String(seq), `2026-01-${String(seq).padStart(2, '0')}T00:00:00.000Z`, `body-${seq}`);
   });
 }

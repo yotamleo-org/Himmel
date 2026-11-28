@@ -18,9 +18,9 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 function boot(extra: Record<string, string> = {}, checkout?: string, project?: string, mirrors: string[] = ["HIMMEL"], only?: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "jira-write-"));
   const home = join(dir, "home"), root = join(dir, "root"), log = join(dir, "jira.log");
-  const own = join(dir, "checkout"); // hermetic: no .env of the real checkout is read
+  const own = join(dir, "checkout");
   mkdirSync(home); mkdirSync(root); mkdirSync(own);
-  for (const k of mirrors) mkdirSync(join(home, ".himmel", "state", "jira-mirror", k), { recursive: true }); // a write is only for a project on the Board
+  for (const k of mirrors) mkdirSync(join(home, ".himmel", "state", "jira-mirror", k), { recursive: true });
   const s = startServer({ onIdle: () => {},
     port: 0, token: TOKEN, root: checkout ?? own, ...(project ? { projectRoot: project } : {}), ...(only ? { projects: only } : {}),
     env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_JIRA_CLI: JIRA, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root,
@@ -79,8 +79,8 @@ test("refused with no CLI call: missing token, bad key, unknown status, bad Sect
   expect((await b.post({ key: "HIMMEL-1", status: "Done" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", status: "nope" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", sector: "" })).status).toBe(400);
-  expect((await b.post({ key: "HIMMEL-1", sector: null })).status).toBe(400); // the CLI cannot clear a Sector
-  expect((await b.post({ key: "HIMMEL-1", sector: "-x" })).status).toBe(400); // would read as a CLI option
+  expect((await b.post({ key: "HIMMEL-1", sector: null })).status).toBe(400);
+  expect((await b.post({ key: "HIMMEL-1", sector: "-x" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", sector: "a\nb" })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", sector: "a".repeat(61) })).status).toBe(400);
   expect((await b.post({ key: "HIMMEL-1", status: "done", sector: "x" })).status).toBe(400);
@@ -107,7 +107,6 @@ test("after a write the mirror is refreshed for the board", async () => {
   expect((await r.json()).mirror).toBe("refreshed");
 });
 
-// --- the read side: with no Sector, the retired Jira theme label beats the plan overlay -------------------------------
 const issue = (n: number, labels: string[]) =>
   ["---", `key: "HIMMEL-${n}"`, `type: "Story"`, `status: "To Do"`, `statusCategory: "To Do"`, `labels: ${JSON.stringify(labels)}`,
     `fixVersions: ["v1.1.2"]`, `updated: "2026-10-09T10:00:00.000+0000"`, "---", "", `# HIMMEL-${n}: t${n}`, ""].join("\n");
@@ -119,13 +118,12 @@ test("a drop refreshes, and reads before and after from, the mirror the cards re
   mkdirSync(mirror);
   writeFileSync(join(mirror, "HIMMEL-7.md"), issue(7, []));
   writeFileSync(join(dir, ".env"), `HIMMEL_JIRA_MIRROR=${mirror}\n`);
-  const b = boot({ HIMMEL_JIRA_MIRROR: "" }, dir); // the process env names no mirror
+  const b = boot({ HIMMEL_JIRA_MIRROR: "" }, dir);
   expect((await b.post({ key: "HIMMEL-7", status: "rev" })).status).toBe(200);
   expect(b.calls().find((c) => c[0] === "mirror")).toEqual(["mirror", "--root", mirror]);
-  expect(b.audit()[0].before).toEqual({ status: "To Do" }); // read from that mirror, not the default directory
+  expect(b.audit()[0].before).toEqual({ status: "To Do" });
 });
 
-// a checkout dir holding a .env with `lines`
 function checkoutWith(lines: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "jira-write-co-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -137,10 +135,9 @@ test("a drop is refused when only the project's .env says the tracker is none: t
   const b = boot({}, checkoutWith(["TRACKER=none"]));
   const r = await b.post({ key: "HIMMEL-7", status: "rev" });
   expect(r.status).toBe(403);
-  expect(b.calls()).toEqual([]); // no Jira CLI call
+  expect(b.calls()).toEqual([]);
 });
 
-// a git repo whose top holds a .env saying TRACKER=none, with one commit so a worktree can be added
 function projectRepo() {
   const top = mkdtempSync(join(tmpdir(), "jira-write-repo-"));
   cleanups.push(() => rmSync(top, { recursive: true, force: true }));
@@ -176,11 +173,10 @@ test("the Jira child gets the card's own project key, not the .env's, and no oth
   expect((await b.post({ key: "HIMMEL-7", status: "rev" })).status).toBe(200);
   const seen = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.every((x) => x.key === "HIMMEL")).toBe(true); // the child's project key is the card's, whatever the .env says
-  expect(seen.every((x) => x.secret === null)).toBe(true); // a .env secret never reaches the child
+  expect(seen.every((x) => x.key === "HIMMEL")).toBe(true);
+  expect(seen.every((x) => x.secret === null)).toBe(true);
 });
 
-// a write on a project B card runs the CLI with project B, never a default.
 test("5494 row 4: a drop on a SALUS card runs the CLI as SALUS, refreshes SALUS's mirror, and a key of an unmirrored project is refused", async () => {
   const log = join(mkdtempSync(join(tmpdir(), "jira-env-")), "env.log");
   cleanups.push(() => rmSync(join(log, ".."), { recursive: true, force: true }));
@@ -191,8 +187,8 @@ test("5494 row 4: a drop on a SALUS card runs the CLI as SALUS, refreshes SALUS'
   expect(b.calls().find((c) => c[0] === "mirror")![2]).toMatch(/jira-mirror\/SALUS$/);
   const seen = readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.every((x) => x.key === "SALUS")).toBe(true); // the leftover HIMMEL default would fail here
-  expect((await b.post({ key: "OTHER-1", status: "prog" })).status).toBe(400); // not an enumerated project
+  expect(seen.every((x) => x.key === "SALUS")).toBe(true);
+  expect((await b.post({ key: "OTHER-1", status: "prog" })).status).toBe(400);
   expect(b.calls().filter((c) => c[0] === "transition").length).toBe(1);
 });
 
@@ -200,7 +196,7 @@ test("5494: a Board narrowed to SALUS (the --project option, then its env twin) 
   for (const narrow of [{ only: ["SALUS"], extra: {} }, { only: undefined, extra: { HIMMEL_BOARD_PROJECTS: "SALUS" } }]) {
     const b = boot(narrow.extra, undefined, undefined, ["HIMMEL", "SALUS"], narrow.only);
     expect((await b.post({ key: "SALUS-3", status: "prog" })).status).toBe(200);
-    expect((await b.post({ key: "HIMMEL-3", status: "prog" })).status).toBe(400); // a project narrowed off the Board is not written
+    expect((await b.post({ key: "HIMMEL-3", status: "prog" })).status).toBe(400);
     expect(b.calls().filter((c) => c[0] === "transition")).toEqual([["transition", "SALUS-3", "In Progress"]]);
   }
 });

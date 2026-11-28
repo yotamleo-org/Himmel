@@ -5,9 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Mock the network + breadcrumb layers so the command action resolves without
-// a real Jira or a real breadcrumb file write (same pattern as
-// breadcrumb-wiring.test.ts).
 const proj = vi.hoisted(() => ({ key: 'HIMMEL' }));
 vi.mock('../client.js', () => ({
   request: vi.fn(async () => ({ key: 'HIMMEL-1' })),
@@ -43,13 +40,10 @@ import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { SECTORS, resetSectorCache } from './sector.js';
 
-// A body that satisfies the plain-block rule.
 const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled');
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 
-// An unversioned filing is refused unless one release can take its INTAKE, so
-// every test starts under one declared release; the INTAKE describe re-stubs.
 let baseRoot: string;
 beforeEach(async () => {
   proj.key = 'HIMMEL';
@@ -59,7 +53,6 @@ beforeEach(async () => {
   vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
   vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(baseRoot, 'adm.jsonl'));
-  // create posts to Jira; a loopback Jira is a stub, so the post door stays open.
   vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
   vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   writeFileSync(join(baseRoot, 'verbatim.txt'), 'R1 = v1.1.3\n');
@@ -72,7 +65,6 @@ afterEach(() => {
   rmSync(baseRoot, { recursive: true, force: true });
 });
 
-// A Sector and a parent epic: the home a Task, Story or Bug needs to be filed.
 const HOME = ['--sector', 'Ship loop', '--parent', 'HIMMEL-9'];
 
 const freezeBase = async (): Promise<void> => {
@@ -102,10 +94,6 @@ describe('create — resolveTitle', () => {
   });
 });
 
-// Command-level wiring (CR #1191 follow-up): exercise Commander option parsing
-// + the resulting POST /issue payload, not just resolveTitle in isolation. A
-// regression in the --summary option registration or the fields.summary wiring
-// would slip past the unit tests above.
 describe('create — command wiring (--summary → POST /issue payload)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -116,7 +104,7 @@ describe('create — command wiring (--summary → POST /issue payload)', () => 
 
   it('parses --summary and wires it into the POST /issue summary field', async () => {
     const p = new Command();
-    p.exitOverride(); // throw instead of process.exit on parse errors
+    p.exitOverride();
     registerCreate(p);
     await p.parseAsync([
       'node',
@@ -172,7 +160,6 @@ describe('create — command wiring (--summary → POST /issue payload)', () => 
   });
 });
 
-// A Bug defaults to the earliest unreleased version at the filing point.
 describe('create — Bug default fixVersion wiring', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -327,7 +314,6 @@ describe('create --fix-version', () => {
   });
 });
 
-// A body without the plain Impact/What/Why block is refused.
 describe('create — plain block rule', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -434,7 +420,6 @@ describe('create — plain block rule', () => {
   });
 });
 
-// create refuses a ticket with no Sector and no epic / standalone marker.
 describe('create — Sector and home rule', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -445,7 +430,6 @@ describe('create — Sector and home rule', () => {
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
       throw new Error(`exit ${c}`);
     }) as never);
-    // The field's context and options are read live from Jira.
     mockRequest.mockImplementation(async (_m: string, path: string) => {
       if (path.split('?')[0].endsWith('/context')) return { values: [{ id: '1' }] };
       if (path.includes('/option')) return { values: SECTORS.map((value) => ({ value })) };
@@ -559,8 +543,6 @@ describe('create — Sector and home rule', () => {
   });
 });
 
-// The one residual writer. The mock plays Jira: a parent with labels, a
-// version list, and a search whose hit count is the open residuals.
 describe('create --residual-of', () => {
   type Opts = { parentLabels?: string[]; open?: number; budgetDesc?: string; dup?: string; noVersion?: boolean; parentVersion?: string };
   let searches: string[];
@@ -767,9 +749,6 @@ describe('create --residual-of', () => {
   });
 });
 
-// The residual verb places each residual (plan 9.1 as corrected by 10.5) and
-// stamps its class. The mock plays Jira: versions (v1.1.3 optionally frozen), a
-// parent and a --blocks target with a status and a fixVersion.
 describe('create --residual-of placement', () => {
   type Ticket = { done?: boolean; version?: string };
   type Opts = { frozen?: boolean; nextFrozen?: boolean; noNext?: boolean; parentLabels?: string[]; parent?: Ticket; target?: Ticket; open?: number };
@@ -1069,7 +1048,6 @@ describe('create --residual-of in a version holding many open residuals', () => 
   });
 });
 
-// A follow-up or residual with no version is queued to the release manager or refused, never filed unplaced.
 describe('create — unplaced follow-up', () => {
   let root: string;
   let errs: string[];
@@ -1135,7 +1113,6 @@ describe('create — unplaced follow-up', () => {
     expect(posted()).toBe(true);
   });
 
-  // The request asks for an open parent's current version and states only facts; --remainder adds the claim.
   describe('the parent\'s version and status', () => {
     type Req = { to_v: string | null; why: string; evidence: Record<string, unknown> };
     const queued = (): Req[] => {
@@ -1483,8 +1460,6 @@ describe('create — no count gate', () => {
   });
 });
 
-// A Bug is placed at filing: backlog, or the active version for a Highest or
-// gated one; the chief can overrule with a reason that lands in the ledger.
 describe('create — Bug placement', () => {
   let dir: string;
   const saved: Record<string, string | undefined> = {};
@@ -1991,8 +1966,6 @@ describe('create — blocker version placement', () => {
   });
 });
 
-// A Task or Story is placed at filing like a Bug, and a backlog filing under a
-// declared release queues an INTAKE request for the release manager.
 describe('create — Task/Story placement and backlog INTAKE', () => {
   let root: string;
   let errs: string[];
@@ -2063,7 +2036,6 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     expect(posted()).toBe(true);
   });
 
-  // no ticket is filed without a version, at least a proposed one.
   const labelsPosted = () => {
     const call = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     return (call?.[2] as { fields: { labels?: string[] } } | undefined)?.fields.labels ?? [];
@@ -2194,7 +2166,6 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
   it('refuses before POSTing when no release state root can be resolved', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', '');
     vi.stubEnv('USER_SLUG', '');
-    // no himmel.conf and no primary-checkout .env to supply USER_SLUG
     vi.stubEnv('HOME', join(root, 'home'));
     execFileSync('git', ['init', '-q', join(root, 'repo')]);
     vi.stubEnv('GIT_DIR', join(root, 'repo', '.git'));
@@ -2274,7 +2245,6 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
   });
 });
 
-// A core ticket is marked core when it is filed: the Agent detail's paths go to coreMatch.
 describe('create — core label from the Agent detail', () => {
   let out: string[];
   const body = (detail: string) => PLAIN.replace(/## Agent detail\n[^\n]*$/, `## Agent detail\n${detail}`);
@@ -2341,8 +2311,6 @@ describe('create — core label from the Agent detail', () => {
   });
 });
 
-// The post door: a test on the station never files, comments on or re-ranks a real ticket. The
-// station is forced with the guard's add-only seam so CI (a VM) sees the same refusal.
 describe.skipIf(process.platform !== 'linux')('create — post door (a test on the station)', () => {
   const failure = async (): Promise<string> => {
     const p = new Command();

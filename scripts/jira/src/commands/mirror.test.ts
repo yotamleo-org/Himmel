@@ -8,8 +8,6 @@ import { runMirror, renderIssue, qmdRefresh, mirrorAgeMinutes, scrubEmails, regi
 import type { MirrorIssue, Req } from './mirror.js';
 import { mirrorState } from '../mirror-cursor.js';
 
-// Stubbed Jira API: paging, cursor, idempotence, edit, delete.
-
 const issue = (n: number, over: Partial<MirrorIssue['fields']> = {}): MirrorIssue => ({
   key: `HIMMEL-${n}`,
   fields: {
@@ -33,7 +31,6 @@ interface Stub {
   moved?: Record<string, MirrorIssue>; get404?: string[]; failCount?: boolean;
 }
 
-// Fake /search/jql (token paging), /search/approximate-count and comments.
 function makeReq(stub: Stub): Req {
   return (async (method: string, path: string) => {
     stub.calls.push(`${method} ${path}`);

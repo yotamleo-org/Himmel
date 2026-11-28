@@ -9,7 +9,6 @@ const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x
 
 export function FleetFilterBar({ rows, procs }: { rows: Row[]; procs: ProcessOrphan[] | null | undefined }) {
   const [f, set] = useFilters();
-  // Each badge is what that chip alone would show (fleet-model's filterCount: the filter's own predicate).
   const n: Record<string, number> = Object.fromEntries([
     ...LANES.map((l) => [l, filterCount(rows, { ...NO_FILTERS, lanes: [l] }, procs ?? [])]),
     ...STATES.map(([s]) => [s, filterCount(rows, { ...NO_FILTERS, states: [s] }, procs ?? [])]),

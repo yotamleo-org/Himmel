@@ -37,11 +37,6 @@ const serverPath = new URL(import.meta.resolve('../server.ts')).pathname.replace
 const serverDir = dirname(serverPath)
 const src = await Bun.file(serverPath).text()
 
-// without the plugin's node_modules server.ts dies at import
-// (5 ms, no stderr line, no proxy hit) and every case below fails with a
-// misleading "expected true, got false". Missing deps are an environment
-// problem: skip the server-booting cases locally with the fix named, but fail loudly under CI so a
-// broken `bun install` there can never become a silent skip.
 const depMissing = (() => {
   try {
     import.meta.resolveSync('@modelcontextprotocol/server', serverPath)
@@ -64,28 +59,16 @@ test('plugin dependencies are installed (fails under CI only)', () => {
 
 describe('telegram-himmel fork — TELEGRAM_OWN_POLLER gate survives an upstream re-sync', () => {
   test('an unusable ps still kills the stale poller (Windows)', () => {
-    // Upstream 0.0.7 gates the SIGTERM on execFileSync('ps', …) inside one
-    // broad try/catch. `ps` THROWS on Windows (verified: it throws even for the
-    // caller's own live pid), so that shape skips the kill while bot.pid is
-    // still overwritten — a live stale poller plus a new one, i.e. the 409
-    // storm the OWN_POLLER gate exists to prevent. The kill must therefore
-    // default to ON and be suppressed only by a ps that actually ran.
     expect(src).toMatch(/let looksLikeServer = true/)
-    // The ps call carries its own try/catch, so a throw cannot skip the kill.
     const region = src.match(/let looksLikeServer = true[\s\S]*?if \(looksLikeServer\) \{/)
     expect(region).not.toBeNull()
     expect(region![0]).toMatch(/try \{[\s\S]*execFileSync\('ps'[\s\S]*\} catch \{\}/)
-    // …and the only assignment from ps is inside that try.
     expect(region![0]).toMatch(/looksLikeServer = cmd\.includes\('server\.ts'\)/)
   })
 })
 
 describe.skipIf(skipNoDeps)('telegram-himmel fork — OWN_POLLER actually gates bot.start(), not just bot.pid', () => {
   async function runPollAttempt(ownPoller: string): Promise<{ attempted: boolean; disabledMessage: boolean }> {
-    // A TCP canary in place of a closed port: any inbound connection proves
-    // the server actually tried to reach out through the proxy, i.e. that
-    // bot.start() (or its onStart getMe/setMyCommands calls) really ran —
-    // not just that source text matches the expected shape.
     let hits = 0
     const canary = Bun.listen({
       hostname: '127.0.0.1',
@@ -111,8 +94,6 @@ describe.skipIf(skipNoDeps)('telegram-himmel fork — OWN_POLLER actually gates 
         https_proxy: proxy, http_proxy: proxy, all_proxy: proxy,
         NO_PROXY: '', no_proxy: '',
       },
-      // Held open so the stdin-EOF shutdown path doesn't fire before the
-      // sampling window closes (that path belongs to test-telegram-poller-gate.sh).
       stdin: 'pipe',
       stdout: 'ignore',
       stderr: 'pipe',

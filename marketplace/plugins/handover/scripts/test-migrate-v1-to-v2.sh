@@ -7,7 +7,7 @@
 #   0 — all cases passed
 #   1 — at least one case failed
 set -uo pipefail
-SLUG="hbtest$$"   # generated neutral test user-slug (not hardcoded)
+SLUG="hbtest$$"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MIGRATE="$SCRIPT_DIR/migrate-v1-to-v2.sh"
@@ -21,7 +21,6 @@ fixture_setup() {
   rm -rf "$dir"
   mkdir -p "$dir/handovers/$SLUG/epics" "$dir/handovers/$SLUG/standalones"
 
-  # v1 item WITH Jira key
   mkdir -p "$dir/handovers/$SLUG/epics/#15-rename-himmel-and-jira/tasks"
   cat > "$dir/handovers/$SLUG/epics/#15-rename-himmel-and-jira/master-plan.md" <<'EOF'
 ---
@@ -33,7 +32,6 @@ template_version: 1
 **Jira:** HIMMEL-15
 EOF
 
-  # v1 item WITHOUT Jira key (will be marked pending_jira_link with --no-jira-create)
   mkdir -p "$dir/handovers/$SLUG/standalones/#3-legacy-item"
   cat > "$dir/handovers/$SLUG/standalones/#3-legacy-item/brief.md" <<'EOF'
 ---
@@ -44,7 +42,6 @@ template_version: 1
 **Status:** done
 EOF
 
-  # Init the v1 counter
   printf "# Counter\nNext: 16\n" > "$dir/handovers/$SLUG/counter.md"
 }
 
@@ -76,7 +73,6 @@ assert_grep() {
   fi
 }
 
-# Case 1: items with Jira keys are renamed
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 fixture_setup "$TMP"
@@ -86,23 +82,19 @@ assert_dir_absent "$TMP/handovers/$SLUG/epics/#15-rename-himmel-and-jira"
 assert_grep "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira/master-plan.md" "template_version: 2"
 assert_grep "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira/master-plan.md" "^jira: HIMMEL-15"
 
-# Case 2: items without Jira keys stay #N when --no-jira-create
 assert_dir_exists "$TMP/handovers/$SLUG/standalones/#3-legacy-item"
 assert_grep "$TMP/handovers/$SLUG/standalones/#3-legacy-item/brief.md" "pending_jira_link: true"
 
-# Case 3: re-running is idempotent
 "$MIGRATE" --root "$TMP" --no-jira-create --quiet >/dev/null 2>&1 || true
 assert_dir_exists "$TMP/handovers/$SLUG/epics/HIMMEL-15-rename-himmel-and-jira"
 assert_dir_absent "$TMP/handovers/$SLUG/epics/#15-rename-himmel-and-jira"
 
-# Case 4: jira create sends the Impact/What/Why/Plan/DoD/Agent detail shape
 TMP4="$(mktemp -d "${TMPDIR:-/tmp}/migrate-test4.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP" "$TMP4"' EXIT
 fixture_setup "$TMP4/root"
 mkdir -p "$TMP4/root/handovers/$SLUG/epics/#15-rename-himmel-and-jira/tasks/#16-unkeyed-task" "$TMP4/bin" "$TMP4/bodies"
 printf -- '---\ntemplate_version: 1\n---\n# #16 — unkeyed-task\n\n**Status:** open\n' \
   > "$TMP4/root/handovers/$SLUG/epics/#15-rename-himmel-and-jira/tasks/#16-unkeyed-task/brief.md"
-# Stub jira: records each create's args and the body it was handed (--desc-file content, else --desc text).
 cat > "$TMP4/bin/jira" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" = "create" ] || exit 0
@@ -123,7 +115,6 @@ chmod +x "$TMP4/bin/jira"
 if STUB_DIR="$TMP4" PATH="$TMP4/bin:$PATH" "$MIGRATE" --root "$TMP4/root" --quiet >/dev/null 2>&1; then pass=$((pass+1)); else echo "FAIL: migration exited non-zero"; fail=$((fail+1)); fi
 bodies="$(find "$TMP4/bodies" -name '*.body' | wc -l | tr -d ' ')"
 if [ "$bodies" -eq 2 ]; then pass=$((pass+1)); else echo "FAIL: expected 2 create calls, saw $bodies"; fail=$((fail+1)); fi
-# The CLI's own linter, when the primary checkout has a built dist (offline, no network).
 ANCHOR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
 LINT="$ANCHOR/scripts/jira/dist/plain-block.js"
 for b in "$TMP4"/bodies/*.body; do
@@ -136,14 +127,11 @@ for b in "$TMP4"/bodies/*.body; do
     if [ -z "$lint" ]; then pass=$((pass+1)); else echo "FAIL: plain-block lint on $b: $lint"; fail=$((fail+1)); fi
   fi
 done
-# Both call sites ran (parented task, unparented standalone) and left no temp body behind.
 if grep -q -e '--parent HIMMEL-15' "$TMP4"/bodies/*.args; then pass=$((pass+1)); else echo "FAIL: no parented create"; fail=$((fail+1)); fi
 for a in "$TMP4"/bodies/*.args; do
   if grep -q -e '--backlog --proposed-version backlog --why [^ ]' "$a"; then pass=$((pass+1)); else echo "FAIL: create not placed with --backlog --proposed-version backlog --why: $a"; fail=$((fail+1)); fi
 done
 
-# Case 5: jira create exits non-zero AFTER creating the issue (its INTAKE could not be queued):
-# the migration keeps the created key, renames the item to it, and still reports failure, so a rerun cannot file a duplicate.
 TMP5="$(mktemp -d "${TMPDIR:-/tmp}/migrate-test5.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP" "$TMP4" "$TMP5"' EXIT
 fixture_setup "$TMP5/root"

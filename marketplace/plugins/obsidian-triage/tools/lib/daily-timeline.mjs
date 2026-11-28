@@ -69,8 +69,6 @@ export function renderPipelineSection(metrics, eol = "\n") {
  */
 export function upsertSection(content, heading, sectionText) {
   const eol = eolOf(content);
-  // Normalise the section text to the note's EOL so a LF-built block doesn't
-  // inject bare LFs into a CRLF note.
   const normalized = sectionText.split(/\r?\n/).join(eol);
 
   const lines = content.split(/\r?\n/);
@@ -80,21 +78,16 @@ export function upsertSection(content, heading, sectionText) {
   }
 
   if (start === -1) {
-    // Append at EOF with a single blank-line separator. Trim trailing blank
-    // lines first so we don't accumulate them across runs.
     let end = lines.length;
     while (end > 0 && lines[end - 1] === "") end--;
     const head = lines.slice(0, end).join(eol);
     return `${head}${eol}${eol}${normalized}${eol}`;
   }
 
-  // Find the end of the existing section: the next `## ` heading, else EOF.
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i++) {
     if (/^## /.test(lines[i])) { end = i; break; }
   }
-  // Drop trailing blank lines inside the replaced span so the rejoin keeps a
-  // single blank line before the following heading (or a clean EOF).
   let spanEnd = end;
   while (spanEnd > start + 1 && lines[spanEnd - 1] === "") spanEnd--;
 

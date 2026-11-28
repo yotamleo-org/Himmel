@@ -60,7 +60,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     const home = mkdtempSync(join(tmpdir(), 'bc-home-'));
     const repo = mkdtempSync(join(tmpdir(), 'bc-repo-'));
     tmps.push(home, repo);
-    // os.homedir() reads HOME (POSIX) / USERPROFILE (Windows); set both.
     process.env.HOME = home;
     process.env.USERPROFILE = home;
 
@@ -83,7 +82,6 @@ describe('writeJiraBreadcrumb (integration)', () => {
     tmps.push(home);
     process.env.HOME = home;
     process.env.USERPROFILE = home;
-    // Must not throw even with no git repo / empty ticket.
     expect(() => writeJiraBreadcrumb('')).not.toThrow();
   });
 });

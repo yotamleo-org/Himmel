@@ -12,7 +12,6 @@ const JIRA_ORDER = Object.keys(JIRA_LABEL);
 const TEXT_FIELDS = new Set(["JIRA_EMAIL", "JIRA_BASE_URL", "JIRA_PROJECT_KEY"]);
 const revealButton = (name) => `<button class="btn" type="button" data-act="reveal" data-reveal="${esc(name)}" aria-pressed="false" aria-label="Show ${esc(name)}">show</button>`;
 
-// cfg: the Configure look, a friendly name with the key as its meta line, and the example as the field's placeholder.
 function secretRow(s, msg, cfg) {
   const status = `<span class="st ${s.status === "set" ? "ok" : "warn"}">${esc(STATUS[s.status] || s.status)}</span>`;
   const what = cfg && JIRA_LABEL[s.name]
@@ -80,9 +79,6 @@ function commitRules(c, plans, testProject) {
 const PATH_LABEL = { "handover-root": "Handover root", "luna-vault": "luna vault path" };
 const PATH_WHY = { "handover-root": "The folder where himmel keeps the notes that let one session pick up from another.", "luna-vault": "The folder of your luna note vault." };
 
-// Where handover state and the luna vault live, each change a dry run first; the forge is shown as detected; the
-// remaining choices are the Settings page's toggles, linked here rather than repeated.
-// plain: the Configure scope tile's look, one sentence and no key name or default path.
 function pathRows(c, plans, plain = false) {
   return c.paths.map((p) => {
     const k = `setup|${p.target}`;
@@ -98,8 +94,6 @@ function pathRows(c, plans, plain = false) {
   }).join("");
 }
 
-// plain: the Configure scope tile's look. The source code host is where the repository lives, GitHub or Bitbucket; the
-// Bitbucket credentials are secrets, so they are entered in the Secrets tab and this row only points there.
 function forgeRow(c, plain = false) {
   const f = c.forge || {};
   if (plain) {
@@ -122,7 +116,6 @@ function setupChoices(c, plans) {
     <p class="sub">Plugin set, Review by a second model and Auto-ship steps are toggles on <a href="#/config">the Settings page</a>.</p>`;
 }
 
-// The first-run Account step: the UI login the always-on UI asks for. The page creates it once; changing it is a terminal step.
 function account(a, msg, cfg) {
   if (!a) return "";
   const note = msg ? `<p class="sub" role="status">${esc(msg)}</p>` : "";
@@ -139,8 +132,6 @@ function account(a, msg, cfg) {
       <button class="btn primary" type="submit">create login</button></form>${note}`;
 }
 
-// The Verify step: the doctor's read-only checks, run when asked. A finding links to its row on the Settings page, which
-// carries the fix; the remedy is shown too. The result is the server's summary and rows (secrets already redacted), kept in page memory only.
 function verifyStep(v) {
   const head = `<h3>Verify</h3><p class="sub">Run himmel's health checks on this install. They only read: nothing is fixed or changed, and no secret value is shown.</p>`;
   const run = (label) => `<button class="btn primary" type="button" data-act="setup-verify">${label}</button>`;
@@ -154,17 +145,14 @@ function verifyStep(v) {
   return `${head}${summary}${rows || `<p class="sub" role="status">Nothing to fix.</p>`}${run("run again")}`;
 }
 
-// ---- the Configure page: Settings and Setup as four group tiles, one open at a time, under a Check this install strip ----
 const TILE_NAME = { secrets: "Secrets", review: "Review", tracker: "Tracker", scope: "Project scope" };
 const TILE_ICON = { secrets: "⚿", review: "✓", tracker: "#", scope: "▶" };
 const isJira = (s) => s.name.startsWith("JIRA_");
-// With the tracker on Local or None no Jira connection is needed, so its rows go; one that still holds a value stays so it can be removed.
 const jiraShown = (setup, s) => (setup.commit.tracker !== "local" && setup.commit.tracker !== "none") || s.status === "set";
 const savedHere = (setup) => setup.secrets.filter((s) => s.collect === "file" && (!isJira(s) || jiraShown(setup, s)));
 const TRACKER_NAME = Object.fromEntries(TRACKERS);
 const REVIEWER_NAME = { codex: "GPT", claude: "Claude", coderabbit: "CodeRabbit" };
 
-// What a tile holds right now, read from the data the panels already use; "" until that data is loaded.
 function tileValue(id, { setup, state }) {
   const ok = setup && !setup.error;
   if (id === "secrets") {
@@ -181,7 +169,6 @@ function tileValue(id, { setup, state }) {
   return [fc && `fleet cap ${fc.cap}`, vm && `VM ${vm.mode}`, rp && `report day ${rp.report_day}`].filter(Boolean).join(" · ");
 }
 
-// Only the review gate carries a recommendation, so only the Review tile can say it matches our pick.
 function tileChip(id, { state, setup }) {
   if (id === "secrets") {
     const t = setup && !setup.error && setup.secrets.find((s) => s.name === "TELEGRAM_BOT_TOKEN");
@@ -196,11 +183,6 @@ function tileChip(id, { state, setup }) {
   return same ? `<span class="m ok">matches our pick</span>` : "";
 }
 
-// Which doctor checks count as setup: what this install needs to be set up correctly (its prerequisites, wiring,
-// configuration files and tracker). Every other check, such as a stale worktree or the search index, is a health check
-// and is listed only on the Health page. Keyed by the check number: a check may emit several rows (C74-himmel-conf,
-// C74-env-keys, ...). Only WARN and FAIL rows reach the strip, so each reason says what the doctor warns about. A test
-// reads himmel-doctor.sh: a number here must still emit a warning or failure, and a new check must be classified.
 export const SETUP_CHECKS = [
   { id: "C1", reason: "The user-level guardrail hooks point at a node that exists; a missing node makes every tool call error and the guardrails fail open." },
   { id: "C6", reason: "No MCP server is wired as a bare interpreter, such as uvx, bun or node, which a GUI launch's minimal PATH may lack even when this host has it; no hook leads with a bare interpreter this host lacks." },
@@ -227,15 +209,11 @@ export const SETUP_CHECKS = [
   { id: "C96", reason: "A Jira test project is configured, so a live-test brief can be generated and its writes land there." },
 ];
 const SETUP_IDS = new Set(SETUP_CHECKS.map((c) => c.id));
-// A doctor row id is the check number, then an optional "-name": C74-env-keys is C74, and C44-skill-index is not C4.
 export const isSetupCheck = (id) => {
   const m = /^(C\d+)(?:-|$)/.exec(String(id));
   return !!m && SETUP_IDS.has(m[1]);
 };
 
-// The strip shows the setup findings only. The verify answer totals every check, so its counts are not used here: the
-// fail and warn counts come from the setup findings, and there is no ok count for the subset. The findings outside the
-// setup list are counted apart, so a clean setup never sits beside a failure this page does not show.
 function checkStrip(v) {
   const run = (label) => `<button class="btn primary" type="button" data-act="setup-verify">${label}</button>`;
   const head = `<b>Check this install</b><span class="sub">Read-only: nothing is fixed or changed, and no secret value is shown. This lists the setup checks; <a href="#/health">the Health page</a> lists every check.</span>`;
@@ -256,13 +234,10 @@ function checkStrip(v) {
 const loading = (what) => `<p class="sub" role="status">loading ${what}…</p>`;
 const setupFailed = (setup) => (setup ? `<div class="nodata" role="alert">${esc(setup.error)}</div>` : loading("this install's setup"));
 
-// ---- Multi accounts: which API account may serve each kind of run on auto. The data is GET /api/api-roles:
-// the role map's state and live roles, ROLES, one row per account and the account letters. The page holds no role list.
 const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only; the graph choices for your repos are on Project scope)", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
 const BANK_STYLE = { "not configured": "off", unknown: "warn", "marked exhausted": "fail", "no room": "fail", "last resort": "warn", "no reading": "warn", "stale reading": "warn", room: "ok" };
 const ROLES_FILE = "~/.himmel/state/api-credit/roles.json";
 
-// the editor's starting map: the live entries, so saving a partial or invalid file repairs it
 export function apiRolesDraft(data) {
   const out = {};
   for (const [role, letters] of Object.entries((data && data.roleMap && data.roleMap.roles) || {})) out[role] = [...letters];
@@ -271,7 +246,6 @@ export function apiRolesDraft(data) {
 
 const roleLine = (role, letters) => `"${role}": [${letters.map((l) => JSON.stringify(l)).join(", ")}]`;
 
-// The file text before and after a save, computed in the page from the stored and the pending map: no server call.
 export function rolesPreview(current, draft) {
   const text = (roles) => (Object.keys(roles).length ? JSON.stringify({ version: 1, roles }, null, 2) : null);
   const diff = [];
@@ -359,7 +333,6 @@ function multiAccounts({ state }) {
     <p class="sub">Roles are saved to <code>${ROLES_FILE}</code> (no secret in it; the account money config is never written) · takes effect on the next auto call</p>`;
 }
 
-// the Secrets tile's role text: up to two roles, "default roles" with no map, "role map error" for a broken one; "" until loaded
 function rolesTileText(state) {
   const d = state.apiRoles && state.apiRoles.data;
   if (!d) return "";
@@ -382,7 +355,6 @@ function secretsPanel({ setup, msgs, state }) {
     <p class="foot"><b>Saved to</b> the store each secret names · takes effect the next time the feature reads it</p>`;
 }
 
-// CodeRabbit is reviewer 1's install state, so it sits with the reviewers rather than in a step of its own.
 function crFold(c) {
   if (!c) return "";
   return `<div class="setrow">${coderabbit(c)}</div>`;
@@ -394,8 +366,6 @@ function reviewPanel({ setup, feed, state }) {
     <p class="foot"><b>Saved to</b> <code>~/.claude/himmel/critics.local.json</code> and <code>lanes.local.json</code> · takes effect the next time work is handed to a reviewer</p>`;
 }
 
-// Two columns, one shared dry-run box: a tracker change and a ticket-rule change both preview into it. With the tracker on
-// Local or None no connection is needed, so the Jira rows go; one that still holds a value stays so it can be removed.
 function trackerPanel({ setup, state, msgs }) {
   if (!setup || setup.error) return setupFailed(setup);
   const c = setup.commit, plans = state.plans || {};
@@ -419,7 +389,6 @@ function scopePanel({ setup, feed, state }) {
   const group = (ids, fold) => (feed ? renderSettingsGroups(feed, state, ids, fold, true) : loading("the station report"));
   const choices = setup && setup.choices;
   const unread = !setup || setup.error;
-  // The first category is open; each opens and closes on its own and keeps that for the session (render.js category()).
   const host = unread ? setupFailed(setup) : choices ? `<div class="setgroup">${forgeRow(choices, true)}</div>` : "";
   const folders = unread ? setupFailed(setup)
     : choices ? `<div class="setgroup"><p class="sub">Each folder change shows a dry run you confirm before it writes. A folder is an absolute path, with no <code>.</code> or <code>..</code> part, quote, <code>#</code>, <code>$</code> or backslash.</p>${pathRows(choices, plans, true)}</div>` : "";
@@ -435,9 +404,6 @@ function scopePanel({ setup, feed, state }) {
 
 const PANELS = { secrets: secretsPanel, review: reviewPanel, tracker: trackerPanel, scope: scopePanel };
 
-// feed: the doctor feed or null. c = { tile, setup: GET /api/setup or null, state: the app state (plans, reviewGate, fleetCap, vm), msgs, verify }.
-// The tile is the one open group; null opens none. Setup and the feed load apart, so each panel says "loading" for only what it still lacks.
-// app.js imports this as `render` (tests/slow.test.ts stubs that name), hence the feed first.
 export function renderConfigure(feed, config) {
   const c = { ...config, feed };
   const tiles = TILES.map((id) => `<button class="tile g-${id}" type="button" data-act="tile" data-tile="${id}" aria-expanded="${c.tile === id}">

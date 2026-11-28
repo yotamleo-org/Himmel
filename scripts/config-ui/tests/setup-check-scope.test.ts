@@ -9,8 +9,6 @@ import { renderHealth } from "../public/health.js";
 
 const setupFixture = { account: null, secrets: [], commit: { tracker: null, ticketIdRequired: null }, choices: null, coderabbit: null };
 const finding = (sev: string, id: string, msg: string) => ({ sev, id, msg, remedy: `fix ${id}` });
-// Rows the doctor really emits as WARN or FAIL: three setup checks (C65 git hooks FAIL, C55 tracker and forge WARN, C85
-// self-heartbeat hook FAIL) and three that are not (C7 worktrees WARN, C40 search index WARN, C44 skill index FAIL).
 const findings = [
   finding("FAIL", "C65-git-hooks", "git gate hooks are not installed"),
   finding("WARN", "C55-project-mode", "tracker/forge unresolved"),
@@ -44,7 +42,7 @@ test("the count names its scope and counts the setup subset, not the whole run",
   const html = configure(verify);
   expect(html).toMatch(/2 fail/);
   expect(html).toMatch(/1 warn/);
-  expect(html).not.toMatch(/\d+ ok/); // the server's ok total covers every check, so the setup subset has no ok count
+  expect(html).not.toMatch(/\d+ ok/);
   expect(html).toMatch(/setup checks/i);
 });
 
@@ -52,7 +50,7 @@ test("the findings outside the setup list are counted and sent to Health, so 0 f
   const html = configure({ ...verify, findings: otherFindings });
   expect(html).toMatch(/0 fail/);
   expect(html).toContain("Not setup, so only on");
-  expect(html).toContain("1 fail, 2 warn"); // C44 fail, C7 and C40 warn
+  expect(html).toContain("1 fail, 2 warn");
   expect(html).toContain('href="#/health"');
   expect(configure({ ...verify, findings: setupFindings })).not.toContain("Not setup");
 });
@@ -79,15 +77,12 @@ test("the setup list is one exported table with a reason per check, and C7 and C
   expect(new Set(ids()).size).toBe(SETUP_CHECKS.length);
   for (const id of ["C7", "C40"]) expect(ids()).not.toContain(id);
   expect([isSetupCheck("C65-git-hooks"), isSetupCheck("C85-self-heartbeat"), isSetupCheck("C7-shipped"), isSetupCheck("C40-qmd-vec"), isSetupCheck("C74")]).toEqual([true, true, false, false, true]);
-  expect(isSetupCheck("C44-skill-index")).toBe(false); // a number that merely starts with a setup number's digits
+  expect(isSetupCheck("C44-skill-index")).toBe(false);
   expect(isSetupCheck("C40")).toBe(false);
 });
 
-// ---- the list against the doctor itself ----
 const doctor = readFileSync(new URL("../../himmel-doctor.sh", import.meta.url), "utf8");
-// every check number the doctor runs: the C1 call and each run_check / run_heavy line
 const registry = new Set([...doctor.matchAll(/^(?:run_check|run_heavy|if ! doctor_wants) (C\d+)\b/gm)].map((m) => m[1]));
-// the numbers that are health checks, not setup: classified on purpose, so a new check cannot stay off Configure unseen
 const NOT_SETUP = new Set(
   `C2 C3 C4 C5 C7 C8 C9 C12 C14 C19 C21 C22 C23 C24 C25 C26 C27 C29 C30 C31 C33 C34 C35 C36 C37 C38 C40 C41 C42 C44 C45 C47 C48 C49 C50 C51 C52 C54
   C56 C57 C58 C59 C60 C61 C64 C66 C67 C68 C69 C70 C71 C72 C76 C77 C79 C80 C82 C83 C84 C86 C87 C88 C89 C90 C91 C92 C93 C94 C95 C97 C98 C99 C100 C101 C102 C103`.split(/\s+/),
@@ -100,7 +95,7 @@ test("the test reads the doctor's check numbers", () => {
 
 test("every check the doctor runs is classified as setup or not, and nothing is both", () => {
   const unclassified = [...registry].filter((n) => !ids().includes(n) && !NOT_SETUP.has(n));
-  expect(unclassified).toEqual([]); // a new check: add it to SETUP_CHECKS (with a reason) or to NOT_SETUP here
+  expect(unclassified).toEqual([]);
   expect(ids().filter((n: string) => NOT_SETUP.has(n))).toEqual([]);
 });
 
@@ -115,7 +110,6 @@ test("no setup or not-setup number is stale: each is still a check the doctor ru
 });
 
 test("every setup number can still reach the strip: the doctor emits a WARN or FAIL row for it", () => {
-  // The strip gets WARN and FAIL rows only (verifyDoctor drops OK and INFO), so a check that emits only INFO is dead there.
   const dead = ids().filter((n: string) => !new RegExp(`emit (?:WARN|FAIL|"\\$\\w+") ${n}-`).test(doctor));
   expect(dead).toEqual([]);
 });

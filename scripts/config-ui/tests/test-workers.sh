@@ -26,7 +26,6 @@ cp "$REPO/scripts/handover/chief-kit/fleet-manifest.sh" "$co/scripts/handover/ch
 git -C "$co" init -q
 WORKERS="$co/scripts/config-ui/workers.sh"
 
-# A handover root with two manifests (the newer one wins) and three worker docs.
 root="$W/root"; mkdir -p "$root/himmel"
 live="$root/himmel/HIMMEL-1-N1-live-RESUME.md"; wrapped="$root/himmel/HIMMEL-2-N2-done-RESUME.md"
 quoted="$root/himmel/HIMMEL-3-N3-quoted-RESUME.md"
@@ -63,12 +62,10 @@ out=$(HANDOVER_DIR="$empty" bash "$WORKERS"); rc=$?
 check "an empty root exits 0" 0 "$rc"
 check "an empty root prints no manifest and no workers" '{"manifest":null,"workers":[]}' "$(printf '%s' "$out" | jq -c '{manifest, workers}')"
 
-# No HANDOVER_DIR in the env: the root comes from the checkout's own .env.
 printf 'HANDOVER_DIR=%s\n' "$root" > "$co/.env"
 out=$(bash "$REPO/scripts/lib/clean-sandbox.sh" --scratch "$W/sandbox" -- bash "$WORKERS"); rc=$?
 check "a root named only by the checkout .env is found" "$root/himmel/new.fleet.json" "$(printf '%s' "$out" | jq -r .manifest)"
 
-# No env, no .env, no inline handovers/: no root, exit 3.
 rm -f "$co/.env"
 bash "$REPO/scripts/lib/clean-sandbox.sh" --scratch "$W/sandbox" -- bash "$WORKERS" >/dev/null 2>&1; rc=$?
 check "no handover root exits 3" 3 "$rc"

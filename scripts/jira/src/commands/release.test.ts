@@ -7,8 +7,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// While a reply is set, the judge's subscription `claude` call returns it, the usage preflight prints `preflight`, and
-// the API launcher is refused on policy as on the station since PR 4669; each is recorded. Every other child runs for real.
 type Seen = { file: string; args: string[]; env: NodeJS.ProcessEnv };
 const judgeReply = vi.hoisted(() => ({ out: null as string | null, preflight: 'PROCEED\n', calls: [] as Seen[], hang: false }));
 vi.mock('node:child_process', async (orig) => {
@@ -53,7 +51,6 @@ vi.mock('../release/go-answer.js', async (orig) => {
   const m = await orig<typeof import('../release/go-answer.js')>();
   return { ...m, goAnswer: ((a, d) => { goSeen.args = a; return (goSeen.out ?? m.goAnswer(a, d)) as ReturnType<typeof m.goAnswer>; }) as typeof m.goAnswer };
 });
-// The run options the repair command hands to the repair, as the last call saw them.
 const repairSeen = vi.hoisted(() => ({ opts: null as { apply?: boolean; refuse?: unknown } | null }));
 vi.mock('../release/repair-run.js', async (orig) => {
   const m = await orig<typeof import('../release/repair-run.js')>();
@@ -228,7 +225,6 @@ describe('jira release', () => {
     await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf);
     out.length = 0;
     await run('state', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    // The mirror input reads UNKNOWN on the inputs line; the headline stays OK (only an unreadable ledger makes it UNKNOWN).
     expect(out.join('\n')).toMatch(/^inputs: .*\bmirror=UNKNOWN\b/m);
   });
 
@@ -322,12 +318,9 @@ describe('jira release', () => {
 
 describe('jira release rm-run', () => {
   beforeEach(() => {
-    // rm-run posts to Jira; a loopback Jira is a stub, so the post door stays open.
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
-    // profile-settings.sh bare runs for real and writes its settings file here.
     vi.stubEnv('HIMMEL_PROFILE_SETTINGS_DIR', join(root, 'profiles'));
-    // the judge run appends its launch row beside this path, never under the real HOME
     vi.stubEnv('HIMMEL_API_CREDIT_STATE', join(root, 'credit', 'ledger.json'));
     vi.stubEnv('HIMMEL_RM_JUDGE', 'model');
   });
@@ -341,7 +334,6 @@ describe('jira release rm-run', () => {
   }
 
   it('with no usable API account the judge rules the batch on the subscription', async () => {
-    // the station since PR 4669: the API launcher refuses a judge's auto request on policy, with no fallback
     vi.stubEnv('HIMMEL_API_LANE', 'on');
     vi.stubEnv('HIMMEL_API_ACCOUNT', 'auto');
     vi.stubEnv('ANTHROPIC_API_KEY', 'dummy-api-key');
@@ -820,7 +812,6 @@ function jiraAnswers(versions: Array<{ name: string; description?: string }>, co
 describe('jira release leaks', () => {
   beforeEach(() => {
     vi.mocked(request).mockReset();
-    // The mock never connects; a loopback Jira is how the post door tells a local stub from the real one.
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'ledger.jsonl'));
@@ -1222,9 +1213,6 @@ describe('liveJira.newestFixVersionEntry', () => {
   });
 });
 
-// The judge reaches the API launcher only when the role map maps `judge`. A temp launcher world
-// (roster, snapshot, key files, a fake claude, an alert recorder) and a recording fallback: no row reaches the real
-// liveJudge, a real claude or the real alert sender, and no row reads the station's role map.
 describe('routedJudge', () => {
   const INPUT = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] } as unknown as JudgeInput;
   const decision = (reason: string) => ({ req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason });
@@ -1772,7 +1760,6 @@ describe('a request for operator work carries the operator\'s words', () => {
     expect(req.evidence).toEqual({ operator: id });
   });
 
-  // 9818: a live out-of-version approval is work permission; it never stands in for a placement the operator's new words ask for.
   describe('9818 an out-of-version approval and an explicit placement', () => {
     const approve = (key: string, ageDays = 1) => appendChain(join(root, 'state', 'v1.1.3', 'operator.jsonl'), loadKey(join(root, 'keys', 'v1.1.3.key')), {
       id: `O-v1.1.3-ov-${key}`, kind: 'out-of-version', decision: '518', keys: [key], ts: new Date(Date.now() - ageDays * 86_400_000).toISOString(),
@@ -1796,7 +1783,6 @@ describe('a request for operator work carries the operator\'s words', () => {
       expect(queued()).toMatchObject([{ key: 'HIMMEL-1', verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } }]);
     });
 
-    // The live shape of the 2026-11-16 correction audit: the underfill investigation answered `REQ approved:O-v1.1.3-0518` instead of queuing its placement.
     it('seed from the correction audit: HIMMEL-10208 with the old approval O-v1.1.3-0518 queues the new placement with its words and prints no approval', async () => {
       const seed = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'release', 'fixtures', 'correction-audit-2026-11-16.json'), 'utf8')) as {
         old_work_approval_case: { key: string; approval_record: string; returned: string };
@@ -2059,7 +2045,6 @@ describe('a request for operator work carries the operator\'s words', () => {
       expect(id).toBeDefined();
       expect(out.slice(-2)).toEqual(['WITHDRAWN Q-v1.1.3-0001 (withdrawn:' + id + ')', 'REQ Q-v1.1.3-0002']);
       expect(queuedRows().at(-1)).toMatchObject({ state: 'open', evidence: { follow_up_of: 'HIMMEL-9914', remainder: true, operator: id } });
-      // an ask that never had the relation gets none through the words path
       await ask(m, ...intake('HIMMEL-9932'));
       await ask(m, ...intake('HIMMEL-9932'), '--decision', '9', '--words', WORDS);
       const id2 = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-3) ?? '')?.[1];

@@ -40,10 +40,10 @@ test("a key's status moves come back oldest first, and no other field's change i
   expect(j.events).toEqual([
     { at: "2026-10-27T09:00:00.000+0000", who: "Bot", from: "To Do", to: "In Progress" },
     { at: "2026-10-28T08:00:00.000+0000", who: "Bot", from: "In Progress", to: "In Review" },
-  ]); // the stub's Fix Version change is not a stage move
-  expect(b.calls()).toEqual([["history", "HIMMEL-2", "--json"]]); // one read, the verb alone
-  expect(b.envs()[0]).toMatchObject({ verb: "history", key: "HIMMEL" }); // run as the key's own project
-  expect(b.audit()).toBe(false); // a read leaves no write audit row
+  ]);
+  expect(b.calls()).toEqual([["history", "HIMMEL-2", "--json"]]);
+  expect(b.envs()[0]).toMatchObject({ verb: "history", key: "HIMMEL" });
+  expect(b.audit()).toBe(false);
 });
 
 test("a non-HIMMEL key reads its own project", async () => {
@@ -69,10 +69,10 @@ test("a failed read answers 502 with an error and no events, never an empty list
   const j = await failed.json();
   expect(j.error).toBe("history unavailable");
   expect(j).not.toHaveProperty("events");
-  const garbled = await boot({ STUB_JIRA_HISTORY_RAW: "not json" }).get("?key=HIMMEL-2"); // an answer that is not the changelog is also a failed read
+  const garbled = await boot({ STUB_JIRA_HISTORY_RAW: "not json" }).get("?key=HIMMEL-2");
   expect(garbled.status).toBe(502);
   expect(await garbled.json()).toMatchObject({ error: "history unavailable" });
-  for (const raw of ["[{}]", '[{"created":"2026-10-27T09:00:00.000+0000"}]', '[{"created":"t","items":[null]}]', "[1]"]) { // an entry that is not a changelog entry is no more a read that worked than text is
+  for (const raw of ["[{}]", '[{"created":"2026-10-27T09:00:00.000+0000"}]', '[{"created":"t","items":[null]}]', "[1]"]) {
     const r = await boot({ STUB_JIRA_HISTORY_RAW: raw }).get("?key=HIMMEL-2");
     expect([raw, r.status]).toEqual([raw, 502]);
   }
