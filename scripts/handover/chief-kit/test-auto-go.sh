@@ -112,6 +112,8 @@ case "$*" in
     *"contents/scripts/ci/ci-trust-paths.txt"*) printf '^scripts/ci/\n'; exit 0 ;;
     "api repos/"*"/pulls/"*"/commits"*)
         [ "${STUB_COMMITS_FAIL:-0}" = 1 ] && exit 1
+        # a verdict that lands while check 8 runs, after check 5 read the verdicts
+        [ -z "${STUB_LAND_FROM:-}" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
         printf '%s\n' "${STUB_COMMIT_MSG:-fix(x): [HIMMEL-1] t}"; exit 0 ;;
     "api repos/"*"/pulls/"*"/files --paginate"*) printf '%s\t\n' "${STUB_FILE:-scripts/x.sh}"; exit 0 ;;
     *"pulls/"*"changed_files"*) printf '%s|1\n' "$READY_STUB_HEAD"; exit 0 ;;
@@ -1103,6 +1105,14 @@ sent     "11022 a same-head re-judge: the later GO carries" "$NDOC" qb
 gofresh; vat qa "**NO-GO** for head \`$JUDGED\`." 2026-11-24T12:00:00Z; vat qb "**GO** for head \`$JUDGED\`." 2026-11-24T11:00:00Z
 orun "$NDOC"
 esc      "11022 a same-head re-judge: a NO-GO written after the GO refuses" 5
+gofresh
+
+verdict qlate "**NO-GO** for head \`$SHA\`."
+rm -rf "$tmp/late"; mv "$VDIR/qlate" "$tmp/late"
+STUB_LAND_FROM="$tmp/late" STUB_LAND_TO="$VDIR/qlate" run 77 "$SHA"
+esc      "11770 a NO-GO landing after check 5" 5
+contains "11770 a late NO-GO: the refusal names it" "$OUT" "verdict qlate ruled NO-GO"
+check    "11770 a late NO-GO: nothing sent on the bus" "$(bust)" "none"
 gofresh
 
 REALTREE="$(cd "$HERE/../../.." && pwd)"; AGT="$tmp/agtree"

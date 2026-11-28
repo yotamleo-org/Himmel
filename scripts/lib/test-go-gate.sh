@@ -1007,6 +1007,31 @@ rc=0; out=$(tv13 dsk6139a) || rc=$?
 [ "$rc" -eq 2 ] || fail "13 row 12: go_trust_verdict refuses a signed dsk6139a GO, want rc 2, got $rc"
 case "$out" in *"a dsk qid is the judge desk's and never merge trust"*) ;; *) fail "13 row 12: the refusal names the dsk reason: $out" ;; esac
 
+H14="$ROOT/h14/verdicts"
+hn14() {
+    local o r=0
+    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?
+    printf '%s|%s' "$r" "$o"
+}
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14 control: no verdict, no NO-GO: $got"
+rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 93 "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at the head stands: $got"
+case "$got" in *"verdict K holds a NO-GO"*) ;; *) fail "14: the refusal names the NO-GO qid: $got" ;; esac
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T3"; sign12 "$H14" J real
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: another qid's signed real GO at the head, newer than the NO-GO, supersedes it: $got"
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T2"; sign12 "$H14" J real
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a GO stamped the same second as the NO-GO does not supersede it: $got"
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T3"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: an unsigned newer GO does not supersede the NO-GO: $got"
+rec12t "$H14" J real "**GO** for head \`$B12\`." 93 "$T3" "delta: no-op"$'\n'"delta-judged: $A12"; sign12 "$H14" J real
+got=$(hn14 "$B12"); [ "${got%%|*}" = 1 ] || fail "14: a newer no-op GO does not supersede the NO-GO: $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 93 "$T2"
+got=$(hn14 "$A12"); [ "${got%%|*}" = 1 ] || fail "14: a NO-GO at a later head stands at the earlier head: $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$A12\`." 93 "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO at an earlier head is not this rule's (auto-go's standing_nogo reads it): $got"
+rm -rf "$H14"; rec12t "$H14" K judge "**NO-GO** for head \`$B12\`." 94 "$T2"
+got=$(hn14 "$B12"); [ "${got%%|*}" = 0 ] || fail "14: a NO-GO for another PR does not hold this PR: $got"
+
 if [ "$FAIL" -eq 0 ]; then
     echo "PASS: test-go-gate.sh"
     exit 0

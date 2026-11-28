@@ -1207,6 +1207,29 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         audit "REFUSED reason=policy-refused phase=chief-go-flag repo=$nwo pr=#$pr_num sha=$sha go=$go_file flag=${GO_FLAG:-<none>}"
         exit 17
     fi
+    nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0
+    unset -f go_head_nogo 2>/dev/null || true
+    # shellcheck source=scripts/lib/go-head-nogo.sh
+    # shellcheck disable=SC1091
+    if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
+            || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1; then
+        nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
+        nogo_rc=2
+    elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
+        nogo_scope=$(go_verdict_scope "$himmel_repo" "$nwo") || nogo_scope=""
+    else
+        nogo_scope=$(go_verdict_scope "$himmel_repo") || nogo_scope=""
+    fi
+    if [ "$nogo_rc" -eq 0 ] && [ -z "$nogo_scope" ]; then
+        nogo_why="the verdict scope for $nwo cannot be resolved, so a judge NO-GO at this head cannot be ruled out"
+        nogo_rc=2
+    fi
+    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_head_nogo "$go_root/$nogo_scope/verdicts" "$pr_num" "$nogo_git" "$sha" "$nogo_scope") || nogo_rc=$?
+    if [ "$nogo_rc" -ne 0 ]; then
+        echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round." >&2
+        audit "REFUSED reason=policy-refused phase=chief-go-nogo repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+        exit 17
+    fi
     go_trust="$go_reason"
     echo "merge-on-green: GO evidence: file=$go_file pr=$pr_num head=$sha trust=${go_trust:-none} mac=verified" >&2
 fi
