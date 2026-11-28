@@ -522,7 +522,7 @@ printf 'Decision 1430: a fresh ruling dated in its name.\n' > "$KD/verbatim-deci
 printf 'Decision 1431: an old chief ruling dated in its name, its file touched today.\n' > "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
 printf 'Decision 1432: a fresh ruling with no date in its name.\n' > "$KD/verbatim-decision-1432-x.txt"
 printf 'Decision 1433: an old ruling with no date in its name.\n' > "$KD/verbatim-decision-1433-x.txt"
-printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed.\n' > "$KD/verbatim-decision-1440-x.txt"
+printf 'Decision 1440: 9355 signed at r10, and HIMMEL-11506 placed, 4200days on.\n' > "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611260310 "$KD/$TH" "$KD/$DE"
 touch -t 202611010000 "$KD/verbatim-decision-1420-x.txt" "$KD/verbatim-decision-1433-x.txt" "$KD/verbatim-decision-1440-x.txt"
 touch -t 202611270900 "$KD/verbatim-decision-1432-x.txt" "$KD/verbatim-decision-1431-chief-11-10-ZZ.txt"
@@ -544,6 +544,7 @@ same "report: a clean bucket prints nothing" "$(kr report --bucket "$KC"; echo "
 krec() { kr record --bucket "$K" --id 1440 --status "${1:-in-force}" --date 2026-11-27 --line 'two signings' --path specs/decisions/verbatim-decision-1440-x.txt "${@:2}" >/dev/null 2>&1; echo $?; }
 same "record: --kind disposition with no --tickets is refused" "$(krec in-force --kind disposition)" "1"
 same "record: a ticket the verbatim file does not name is refused" "$(krec in-force --kind disposition --tickets "${kk}-9355,${kk}-1")" "1"
+same "record: a number the file names only inside a longer word is refused" "$(krec in-force --kind disposition --tickets "${kk}-4200")" "1"
 same "record: a --tickets entry that is not a key is refused" "$(krec in-force --kind disposition --tickets 9355)" "1"
 same "record: an unknown --kind is refused" "$(krec in-force --kind approval --tickets "${kk}-9355")" "1"
 same "record: nothing was written for 1440 by those refusals" "$(grep -c '"id": 1440' "$KD/rulings-in-force.jsonl")" "0"
@@ -578,7 +579,17 @@ same "report: a renumbered number prints RENUMBERED and no CLASH" "$(kr report -
 same "find: a renumbered number names where its second file went" "$(kr find --bucket "$K" 1374)" "1442 2026-11-26 in-force $THLINE (verbatim specs/decisions/$NEW)
 1374 2026-11-26 in-force HIMMEL-11053 and HIMMEL-11054 (Luna MCP read access) stay v1.1.4 and run in parallel with v1.1.3; chief GOs them (verbatim specs/decisions/$DE)
 1374: $TH is now decision 1442"
-for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]'; do
+KU="$W/unheld"; KUD="$KU/specs/decisions"; mkdir -p "$KUD"
+printf 'Decision 77: ruling a.\n' > "$KUD/verbatim-decision-77-a.txt"
+printf 'Decision 77: ruling b.\n' > "$KUD/verbatim-decision-77-b.txt"
+touch -t 202611270900 "$KUD/verbatim-decision-77-a.txt" "$KUD/verbatim-decision-77-b.txt"
+same "renumber: a number with no ledger row gives up its second file" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-b.txt --date 2026-11-27 --line 'ruling b' 2>&1)" "renumbered: 77 specs/decisions/verbatim-decision-77-b.txt is now decision 78"
+same "renumber: the last file left on a number is refused" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-a.txt --date 2026-11-27 --line 'ruling a' >/dev/null 2>&1; echo $?)" "1"
+same "report: a renumbered file is not UNRECORDED under its old number" "$(kr report --bucket "$KU" | grep '^UNRECORDED')" "UNRECORDED 77 specs/decisions/verbatim-decision-77-a.txt"
+mv "$KUD/renumbered.jsonl" "$W/renumbered.keep"; mkdir "$KUD/renumbered.jsonl"
+same "renumber: an unreadable renumber ledger stops the write" "$(kr renumber --bucket "$KU" --id 77 --file verbatim-decision-77-b.txt --date 2026-11-27 --line 'ruling b' >/dev/null 2>&1; echo $?)/$(find "$KUD" -name 'verbatim-decision-79-*' | wc -l | tr -d ' ')" "3/0"
+rmdir "$KUD/renumbered.jsonl"; mv "$W/renumbered.keep" "$KUD/renumbered.jsonl"
+for bad in '"kind": "approval"' '"kind": "disposition"' '"kind": "rule", "tickets": null' '"kind": null''"kind": "rule", "tickets": "HIMMEL-1"' '"kind": "rule", "tickets": []' '"kind": "rule", "tickets": ["x-1"]'; do
     KB="$W/kindbad"; rm -rf "$KB"; mkdir -p "$KB/specs/decisions"
     printf '{"id": 1, "date": "2026-11-26", "line": "x", "status": "in-force", "path": "specs/decisions/v.txt", %s}\n' "$bad" > "$KB/specs/decisions/rulings-in-force.jsonl"
     same "load: a row with $bad is unreadable, exit 3" "$(bash "$SUT" find --bucket "$KB" x >/dev/null 2>&1; echo $?)" "3"

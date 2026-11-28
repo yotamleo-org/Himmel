@@ -54,9 +54,9 @@
 # never touched, so a record that pinned its path and hash still resolves.
 #
 # report: prints one line per problem, then `report: <k> problems`, and nothing on a clean
-# bucket; exit 0 (it never refuses). CLASH <n> <path> ... for a number two files share or a
+# bucket; exit 0 (it never refuses), 3 on an unreadable ledger or renumber row. CLASH <n> <path> ... for a number two files share or a
 # file whose number has a leading zero (RENUMBERED <n> to <N> instead once renumber moved the
-# second file away); UNRECORDED <n> <path> for a verbatim decision file of no ledger row whose
+# second file away); UNRECORDED <n> <path> for a verbatim decision file, not renumbered, of no ledger row whose
 # date (in its name as YYYY-MM-DD, operator-MM-DD or chief-MM-DD, else its UTC modification day) is within 7
 # days of today.
 #
@@ -232,8 +232,8 @@ def load(reserved=False):
                       and r["line"].strip() and "\n" not in r["line"] and r["path"].strip()
                       and re.fullmatch(r"in-force|done|superseded-by [0-9]+", r["status"])
                       and (r.get("topic") is None or re.fullmatch(TOPIC, r["topic"]))
-                      and (r.get("kind") is None or r["kind"] in KINDS)
-                      and (r.get("tickets") is None or (type(r["tickets"]) is list and r["tickets"]
+                      and ("kind" not in r or r["kind"] in KINDS)
+                      and ("tickets" not in r or (type(r["tickets"]) is list and r["tickets"]
                            and all(type(t) is str and re.fullmatch(KEY, t) for t in r["tickets"])))
                       and (r.get("kind") != "disposition" or r.get("tickets"))
                       and ("reserved" not in r or r["reserved"] is True))
@@ -287,8 +287,10 @@ def moves():
     out = []
     try:
         f = open(os.path.join(bucket, MOVED), encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
         return out
+    except OSError as e:
+        die("%s cannot be read (%s); repair it" % (MOVED, e.strerror), 3)
     with f:
         for k, raw in enumerate(f, 1):
             if not raw.strip():
@@ -305,11 +307,11 @@ def moves():
 
 def names_ticket(full, key):
     text = open(full, encoding="utf-8", errors="replace").read()
-    return bool(re.search(r"(?<![A-Za-z0-9.-])(?:%s|%s)(?![0-9]|\.[0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
+    return bool(re.search(r"(?<![A-Za-z0-9.-])(?:%s|%s)(?![A-Za-z0-9_]|\.[0-9])" % (re.escape(key), key.rsplit("-", 1)[1]), text))
 
 def classify(prev, full):
     k = kind or prev.get("kind", "")
-    ts = [t.strip() for t in tickets.split(",")] if tickets else prev.get("tickets", [])
+    ts = [t.strip() for t in tickets.split(",")] if tickets else prev.get("tickets") or []
     if k and k not in KINDS:
         die("--kind must be rule or disposition")
     if any(not re.fullmatch(KEY, t) for t in ts):
@@ -355,14 +357,14 @@ if verb == "renumber":
     known = load(True)[0] or {}
     if not os.path.isfile(full) or os.path.islink(full):
         die("%s is not a file" % rel)
-    if len(verbatim_files(n)) < 2:
-        die("decision %d has one verbatim file; renumber moves a ruling off a number two files share" % n)
+    gone = {r["file"]: r["to"] for r in moves() if r["from"] == n}
+    if name in gone:
+        die("%s was already renumbered to decision %d" % (rel, gone[name]))
+    if len([f for f in verbatim_files(n) if f[len("specs/decisions/"):] not in gone]) < 2:
+        die("decision %d has one verbatim file left on it; renumber moves a ruling off a number two files share" % n)
     held = known.get(n, {})
     if held and not held.get("reserved") and os.path.normpath(held["path"]) == rel:
         die("%s is the file the ledger row of decision %d holds; renumber the other file" % (rel, n))
-    gone = [r for r in moves() if r["from"] == n and r["file"] == name]
-    if gone:
-        die("%s was already renumbered to decision %d" % (rel, gone[0]["to"]))
     first_fields(date, line)
     k, ts = classify({}, full)
     to = next_number(known)
@@ -457,7 +459,8 @@ if verb == "report":
             out.append("CLASH %d %s" % (n, " ".join("specs/decisions/" + f for s, f in fs)))
     for n in sorted(by_n):
         if n not in held:
-            out += ["UNRECORDED %d specs/decisions/%s" % (n, f) for s, f in by_n[n] if file_day(f) >= since]
+            out += ["UNRECORDED %d specs/decisions/%s" % (n, f) for s, f in by_n[n]
+                    if f not in {r["file"] for r in moved.get(n, [])} and file_day(f) >= since]
     for l in out:
         print(l)
     if out:
