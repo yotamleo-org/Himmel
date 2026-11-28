@@ -1,5 +1,6 @@
 ---
 description: Refresh CR findings from CodeRabbit learnings.
+disable-model-invocation: true
 ---
 
 Lean-invoke — run after a CodeRabbit learnings export lands in Downloads, or

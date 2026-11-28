@@ -27,7 +27,7 @@ PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_DIR="$(cd "$PLUGIN_DIR/../../.." && pwd)"
 
 SKILL="$PLUGIN_DIR/skills/luna-ingest/SKILL.md"
-WRAPPER="$REPO_DIR/.claude/commands/luna-ingest.md"
+COMMANDS_DIR="$REPO_DIR/.claude/commands"
 
 pass=0
 fail=0
@@ -85,53 +85,13 @@ else
 fi
 assert "description starts with 'Use when'" "yes" "$cso_ok"
 
-echo "Test 5: slash-command wrapper still exists"
-[ -r "$WRAPPER" ] && wrap_exists=yes || wrap_exists=no
-assert "$WRAPPER exists" "yes" "$wrap_exists"
-
-echo "Test 6: wrapper delegates via actual Skill-tool invocation (does NOT duplicate runbook body)"
-# Wrapper body MUST issue the exact Skill-tool call AND must be much
-# shorter than the skill (proves it's a wrapper, not a duplicate).
-# CR finding (PR #173): an earlier wrapper revision only DESCRIBED the
-# delegation in prose without giving Claude an executable tool call,
-# risking that future-Claude would re-inline the runbook instead of
-# dispatching. This test invariant now blocks that regression.
-if [ "$wrap_exists" = "yes" ]; then
-    # Imperative tool-call shape: `Skill { skill: "obsidian-triage:luna-ingest", args: "$ARGUMENTS" }`.
-    # Tolerate whitespace variation but require the canonical key=value pairs.
-    # Single-quoted patterns are intentional — we match the LITERAL `$ARGUMENTS`
-    # token in the wrapper file (slash-cmd preprocessor substitutes at runtime).
-    # shellcheck disable=SC2016
-    if grep -qE 'Skill[[:space:]]*\{[[:space:]]*skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$WRAPPER" \
-       && grep -qE 'args:[[:space:]]*"\$ARGUMENTS"' "$WRAPPER"; then
-        invokes=yes
-    else
-        invokes=no
-    fi
-    assert "wrapper issues Skill { skill: \"obsidian-triage:luna-ingest\", args: \"\$ARGUMENTS\" }" "yes" "$invokes"
-
-    # Wrapper must include `Skill` in its `allowed-tools` frontmatter — the
-    # invocation above is only safe if the slash command is permitted to
-    # call the Skill tool.
-    if awk '/^---$/{c++; next} c==1' "$WRAPPER" | grep -qE "^allowed-tools:.*\bSkill\b"; then
-        allowed=yes
-    else
-        allowed=no
-    fi
-    assert "wrapper frontmatter allowed-tools: includes Skill" "yes" "$allowed"
-
-    skill_lines=$(wc -l < "$SKILL" | tr -d ' ')
-    wrap_lines=$(wc -l < "$WRAPPER" | tr -d ' ')
-    # Wrapper should be at least 5x shorter than the skill body —
-    # generous threshold that catches a forgotten copy-paste of the
-    # full runbook into the wrapper.
-    if [ "$wrap_lines" -lt $((skill_lines / 5)) ]; then
-        is_thin=yes
-    else
-        is_thin=no
-    fi
-    assert "wrapper is ≥5x shorter than the skill (no body duplication)" "yes" "$is_thin"
+echo "Test 5: no project command wraps the skill (it answers to /luna-ingest itself)"
+if grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$COMMANDS_DIR"/*.md >/dev/null 2>&1; then
+    wrapped=yes
+else
+    wrapped=no
 fi
+assert "no .claude/commands file dispatches obsidian-triage:luna-ingest" "no" "$wrapped"
 
 echo "Test 7: skill preserves the documented Phase structure"
 # /harvest-clips dispatch contract relies on the Phase-numbered

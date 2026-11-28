@@ -1,5 +1,6 @@
 ---
 description: File a verified finding upstream.
+disable-model-invocation: true
 argument-hint: <findings source — a ticket, a report path, or an inline list>
 ---
 

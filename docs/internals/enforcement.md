@@ -638,7 +638,7 @@ via the **himmel-ops plugin `hooks.json`** rather than `.claude/settings.json`
 (so they can be agent-installed without a settings self-mod veto — same
 delivery path as `inject-minerva-critic.sh`, the plugin's Skill-matcher
 critic INJECTOR rather than a guard, see its own section below); they
-are live only after `/himmel-update` (marketplace re-sync) + a fresh session.
+are live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 `block-docker-privesc.sh` and `block-merged-pr-commit.sh` fail CLOSED
 (security boundaries); `block-rogue-codex-exec.sh` (raw `codex exec` outside
 `scripts/codex/dispatch-codex-exec.sh` — no ACL preflight, no model/sandbox
@@ -3544,7 +3544,7 @@ as the other block-* hooks.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`);
-live only after `/himmel-update` (marketplace re-sync) + a fresh session.
+live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
 Paired artifacts: `scripts/lib/branch-shipped.sh` (predicate),
 `scripts/hooks/test-block-merged-pr-commit.sh` (smoke suite).
@@ -3966,7 +3966,7 @@ repo-scoped `himmel.coderabbit` config → **default: disarmed**.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc` /
-`block-merged-pr-commit`); live only after `/himmel-update` (marketplace
+`block-merged-pr-commit`); live only after `/himmel-ops:himmel-update` (marketplace
 re-sync) + a fresh session.
 
 Paired artifacts: `scripts/lib/review-merge-gate.sh` (predicate),
@@ -4227,7 +4227,7 @@ posture and the deny-list classes are documented in
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`);
-live only after `/himmel-update` (marketplace re-sync) + a fresh session.
+live only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 The plugin command itself fails CLOSED (exit 2) if the project hook script
 is missing while `HIMMEL_LESSON_LOOP=1` (a stale checkout mid-loop), and
 stays a no-op otherwise — round-3 CR fix. The codex-lane
@@ -4301,7 +4301,7 @@ seam). A per-call env prefix does not reach the hook process.
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (matcher
 `Agent`, same exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as
-`block-docker-privesc`); live only after `/himmel-update` (marketplace
+`block-docker-privesc`); live only after `/himmel-ops:himmel-update` (marketplace
 re-sync) + a fresh session.
 
 **Reviewed-round guard, extended here:** this hook is also the
@@ -4378,7 +4378,7 @@ test seam).
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (matcher
 `Agent`, second entry alongside `guard-implementor-dispatch.sh`); live only
-after `/himmel-update` (marketplace re-sync) + a fresh session.
+after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session.
 
 Spec: `scripts/hooks/test-guard-chief-dispatch.sh`.
 
@@ -4615,7 +4615,7 @@ hook file itself is not stopped by it (the worktree copy is registered).
 
 **Delivery:** shipped via the **himmel-ops plugin `hooks.json`** (same
 exec-if-exists `$CLAUDE_PROJECT_DIR` pattern as `block-docker-privesc`); live
-only after `/himmel-update` (marketplace re-sync) + a fresh session, AND the
+only after `/himmel-ops:himmel-update` (marketplace re-sync) + a fresh session, AND the
 checkout workers branch from having pulled the merge. Spec:
 `scripts/hooks/test-block-worker-write-fence.sh`.
 

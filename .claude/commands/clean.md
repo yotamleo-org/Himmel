@@ -1,5 +1,6 @@
 ---
 description: Prune merged-PR worktrees only.
+disable-model-invocation: true
 argument-hint: [--only <path|branch>] [--dry-run] [--verbose]
 ---
 

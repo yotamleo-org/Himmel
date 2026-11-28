@@ -263,7 +263,7 @@ follow-up. See `docs/internals/harness-compat.md` §4.
 
 This installer is run-on-demand (like the hermes profile installer), separate
 from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
-`/himmel-update` flow is a planned follow-up ("user-scope guardrail wiring for Codex").
+`/himmel-ops:himmel-update` flow is a planned follow-up ("user-scope guardrail wiring for Codex").
 
 ## Tests
 

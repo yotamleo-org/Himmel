@@ -1836,7 +1836,7 @@ function probeCmdIsHimmelDev(item, ctx) {
 
 // codex CLI + companion: a "fully automated subsystem" per
 // himmel-update.sh's update_codex() (re-syncs plugins + sanitizes hooks.json
-// on EVERY /himmel-update) had ZERO manifest presence at all. Pure JS, no
+// on EVERY /himmel-ops:himmel-update) had ZERO manifest presence at all. Pure JS, no
 // spawn: mirrors update_codex()'s/install-himmel-codex.sh's own resolve_codex()
 // precedence EXACTLY: CODEX_BIN override (hard error if set-but-unusable, no
 // silent PATH fallback) else bare `codex` on PATH, reusing

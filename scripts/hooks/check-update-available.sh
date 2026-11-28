@@ -147,7 +147,7 @@ if [ -n "$SELF_ROOT" ] && [ ! -e "$SELF_ROOT/.git" ]; then
     if [ -n "$latest" ] && [ "$latest" != "none" ] && release_is_older "$installed" "$latest"; then
         cat <<EOF
 <system-reminder>
-himmel $installed is behind the latest release $latest. This install is not a git checkout, so /himmel-update cannot pull it — $ROUTE.
+himmel $installed is behind the latest release $latest. This install is not a git checkout, so /himmel-ops:himmel-update cannot pull it — $ROUTE.
 (This check won't repeat for another ${INTERVAL}s.)
 </system-reminder>
 EOF
@@ -274,7 +274,7 @@ if [ -n "$CHAN_ERR" ]; then
     chan_why=$(printf '%s\n' "$CHAN_ERR" | sed -n '1s/^update: //p' | tr -d '<>`' | cut -c1-200)
     cat <<EOF
 <system-reminder>
-himmel update channel is unreadable (${chan_why:-unknown reason}); /himmel-update will refuse until it is fixed.
+himmel update channel is unreadable (${chan_why:-unknown reason}); /himmel-ops:himmel-update will refuse until it is fixed.
 (This check won't repeat for another ${INTERVAL}s.)
 </system-reminder>
 EOF
@@ -284,7 +284,7 @@ if [ -n "$CHAN" ]; then
     if [ "$chan_behind" -eq 1 ]; then
         cat <<EOF
 <system-reminder>
-himmel is behind the $CHAN release $CHAN_TAG. Run /himmel-update to switch to it.
+himmel is behind the $CHAN release $CHAN_TAG. Run /himmel-ops:himmel-update to switch to it.
 (This check won't repeat for another ${INTERVAL}s.)
 </system-reminder>
 EOF
@@ -300,7 +300,7 @@ case "$behind" in ''|*[!0-9]*) exit 0 ;; esac
 # ─── emit nudge ──────────────────────────────────────────────────────────────
 cat <<EOF
 <system-reminder>
-himmel is $behind commit(s) behind $upstream. Run /himmel-update to pull the latest fixes and hooks.
+himmel is $behind commit(s) behind $upstream. Run /himmel-ops:himmel-update to pull the latest fixes and hooks.
 (This check won't repeat for another ${INTERVAL}s.)
 </system-reminder>
 EOF

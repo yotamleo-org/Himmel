@@ -1,5 +1,6 @@
 ---
 description: "Weekly clip-relevance pass: propose at most five himmel changes from clips and failure records. Files nothing."
+disable-model-invocation: true
 argument-hint: (none)
 ---
 

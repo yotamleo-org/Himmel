@@ -66,16 +66,12 @@ bogus="$td/bogus"; mkdir -p "$bogus"   # no scripts/himmel-update.sh inside
 got="$( cd "$gitclone" && HIMMEL_REPO="$bogus" HOME="$empty_home" run_resolver )"
 check "(v) stale HIMMEL_REPO -> git-toplevel fallback" "$top" "$got"
 
-# Snippet parity: all FOUR command copies (2 marketplace + 2 .claude/commands)
-# must carry a byte-identical resolver. Only himmel-update.md is exercised above;
-# without this the other three could drift silently and ship a broken resolver.
+# Snippet parity: both plugin command copies must carry a byte-identical
+# resolver. Only himmel-update.md is exercised above; without this the other
+# could drift silently and ship a broken resolver.
 repo_root="$(git -C "$here" rev-parse --show-toplevel)"
 extract(){ awk '/^REPO="/{f=1} f{print} /cannot locate himmel checkout/{exit}' "$1"; }
-for f in \
-  "$repo_root/marketplace/plugins/himmel-ops/commands/himmel-update-all.md" \
-  "$repo_root/.claude/commands/himmel-update.md" \
-  "$repo_root/.claude/commands/himmel-update-all.md"; do
-  check "snippet parity: ${f#"$repo_root"/}" "$snippet" "$(extract "$f")"
-done
+f="$repo_root/marketplace/plugins/himmel-ops/commands/himmel-update-all.md"
+check "snippet parity: ${f#"$repo_root"/}" "$snippet" "$(extract "$f")"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

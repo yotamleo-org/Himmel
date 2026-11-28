@@ -72,9 +72,9 @@ Verify with `hermes doctor` (provider connectivity) and `hermes config check`
 himmel's hermes scripts do not all fall back to the same install root, so
 export both vars in the shell that launches Claude:
 
-- **`HERMES_HOME`:** install root; used by `/himmel-update`, the profile
+- **`HERMES_HOME`:** install root; used by `/himmel-ops:himmel-update`, the profile
   provisioner and `invoke.sh`'s profile lookup. Fallback: `~/.hermes` for
-  `/himmel-update` and the provisioner, `~/.local/share/hermes` for
+  `/himmel-ops:himmel-update` and the provisioner, `~/.local/share/hermes` for
   `invoke.sh` and `parity_guard`.
 - **`HERMES_PY`:** the venv python; used by the CR lane (`scripts/hermes/invoke.sh`).
   Fallback: the interpreter the upstream launcher reports, else
@@ -248,14 +248,14 @@ fenced format-contract block). This is asserted by
 
 `hermes-agent` is an **editable git checkout** (`pip install -e`) of
 `NousResearch/hermes-agent` living at `<install-root>/hermes-agent`, so a
-himmel `git pull` never updates it. `/himmel-update` (and `/himmel-update-all`)
+himmel `git pull` never updates it. `/himmel-ops:himmel-update` (and `/himmel-ops:himmel-update-all`)
 now pulls that checkout and re-runs the editable install as one of its steps;
-`/himmel-update --check` reports whether a hermes update is available without
+`/himmel-ops:himmel-update --check` reports whether a hermes update is available without
 applying it. The step resolves the install root from `HERMES_HOME` (else
 `~/.hermes`) and operates on its `hermes-agent/` subdir; it skips
 cleanly and never fails the himmel update when hermes isn't installed. After an
 update, **restart the hermes gateway** (`hermes gateway restart`, when no
-session is running) to pick up changes. On Linux, `/himmel-update` now does
+session is running) to pick up changes. On Linux, `/himmel-ops:himmel-update` now does
 this for you: it restarts any running `hermes-gateway.service` (multiplexer)
 or `hermes-gateway-*.service` (per-profile) user units once the checkout
 actually moves, or prints the command to run by hand when `systemctl` isn't
@@ -514,7 +514,7 @@ running) to pick up route changes.
 
 uv-created venvs (the default hermes install uses `uv venv`) ship **without
 pip**, so the editable refresh (and any manual `pip install -e .`) fails
-with `No module named pip`. `/himmel-update` now bootstraps pip
+with `No module named pip`. `/himmel-ops:himmel-update` now bootstraps pip
 automatically (`ensurepip`) before the refresh; to repair by hand (older
 checkout, or the gateway is misbehaving after a pull):
 

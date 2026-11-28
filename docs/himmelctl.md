@@ -18,7 +18,7 @@ the ones those pages only mention in passing.
 | `install` | yes | Wizard (or `--scope` / `--from-profile`) that wires himmel into a project or your user scope |
 | `status` | no | Severity diff of installed items against the desired manifest |
 | `ensure` | yes | Converge the install toward the manifest; converge-only unless `--prune` |
-| `update` | yes | Update this checkout and its dependency chain (same engine as `/himmel-update`) |
+| `update` | yes | Update this checkout and its dependency chain (same engine as `/himmel-ops:himmel-update`) |
 | `uninstall` | yes | Offboard himmel; code only unless `--purge-state` |
 | `scope` | yes (`set`) | Read or switch the install scope |
 | `profile` | yes (`lean`/`full`/`enable`/`disable`) | Inspect or toggle the plugin profile (same engine as `/profile`) |
@@ -55,7 +55,7 @@ matching `install` ran from.
 
 ## `update`
 
-Thin wrapper around `scripts/himmel-update.sh`, the engine `/himmel-update`
+Thin wrapper around `scripts/himmel-update.sh`, the engine `/himmel-ops:himmel-update`
 uses: a full dependency-chain check and update with per-item status, aborting
 on the first failure. A release-tarball install in the versioned layout
 (`<base>/<version>/` plus `<base>/current`) instead downloads, verifies and

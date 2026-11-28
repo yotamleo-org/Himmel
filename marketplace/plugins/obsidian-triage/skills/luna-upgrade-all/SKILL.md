@@ -17,8 +17,8 @@ Do NOT reimplement any merge, backup, or classification logic here.
 ## Invocation surfaces
 
 - **User prompt:** `/luna-upgrade-all [--roots <dirs>] [--registry <path>]
-  [--template-dir <path>] [--porcelain]` — handled by the thin wrapper at
-  `.claude/commands/luna-upgrade-all.md` which delegates here.
+  [--template-dir <path>] [--porcelain]` — the skill answers to
+  its own name.
 - **Programmatic Skill-tool dispatch (no headless
   claude):** `Skill { skill: "obsidian-triage:luna-upgrade-all", args: "<flags...>" }`.
 

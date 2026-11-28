@@ -160,7 +160,7 @@ commands:
                           any other non-zero code = the teardown script's own rc.
   update                  update this himmel checkout — thin wrapper around
                           scripts/himmel-update.sh (same engine as
-                          /himmel-update): full dependency-chain check/update
+                          /himmel-ops:himmel-update): full dependency-chain check/update
                           with per-item status + abort-on-first-failure. A
                           release-tarball install in the versioned layout
                           (<base>/<version>/ + <base>/current) instead
@@ -4983,7 +4983,7 @@ function offerRetiredPluginRemoval() {
 // PREVIOUSLY provisioned with pluginSet=full may still carry the retired
 // plugin, and a legacy 'full' --from-profile cache (still accepted for
 // backward compat: loadProfile's checkEnum is unchanged) is exactly the
-// population most likely to. `himmelctl update`/`/himmel-update` call the
+// population most likely to. `himmelctl update`/`/himmel-ops:himmel-update` call the
 // same underlying script independently (scripts/himmel-update.sh's own
 // offer_retired_plugin_removal(), untouched by this ticket) and would catch
 // it eventually, but dropping the install-time offer entirely left a gap
@@ -5973,9 +5973,9 @@ function applyHimmelctlPathShim(args) {
 // runSpawn it verbatim. The full dependency-chain check/update (git pull,
 // marketplace re-sync, jira CLI dist rebuild, qmd fork, hermes, luna
 // template, per-item status + abort-on-first-failure) lives ENTIRELY in
-// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-update`
+// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-ops:himmel-update`
 // skill run the SAME engine and never drift apart. No confirm prompt (unlike
-// uninstall): matches /himmel-update's own established no-confirm behavior.
+// uninstall): matches /himmel-ops:himmel-update's own established no-confirm behavior.
 // An update is not the destructive, one-way action uninstall is. --dry-run
 // prints the derived plan and executes nothing, same contract as
 // install/uninstall's own --dry-run.

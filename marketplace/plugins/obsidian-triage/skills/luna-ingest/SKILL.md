@@ -15,7 +15,7 @@ Take a github OR bitbucket.org URL, follow its README references one hop (github
 
 **Invocation surfaces:**
 
-- **User prompt:** `/luna-ingest <github-url> [--vault <path>] [--dest <category>] [--limit <N>] [--deep] [--research] [--dry-run]` — handled by the thin wrapper at `.claude/commands/luna-ingest.md` which delegates here.
+- **User prompt:** `/luna-ingest <github-url> [--vault <path>] [--dest <category>] [--limit <N>] [--deep] [--research] [--dry-run]` — the skill answers to its own name.
 - **Programmatic Skill-tool dispatch (no headless claude):** `Skill { skill: "obsidian-triage:luna-ingest", args: "<github-url> [<flags...>]" }` from inside another runbook (e.g. `/harvest-clips` github-URL branch).
 
 Both surfaces feed the same argument shape into the runbook below. Wherever this document references `$ARGUMENTS`, treat it as the literal arg string supplied via either invocation path.

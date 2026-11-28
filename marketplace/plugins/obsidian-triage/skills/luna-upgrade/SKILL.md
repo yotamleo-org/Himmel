@@ -17,8 +17,7 @@ and surfaces the engine's output. Do NOT reimplement any merge logic here.
 ## Invocation surfaces
 
 - **User prompt:** `/luna-upgrade [--vault <path>] [--template-dir <path>]` —
-  handled by the thin wrapper at `.claude/commands/luna-upgrade.md` which
-  delegates here.
+  the skill answers to its own name.
 - **Programmatic Skill-tool dispatch (no headless
   claude):** `Skill { skill: "obsidian-triage:luna-upgrade", args: "<flags...>" }`.
 

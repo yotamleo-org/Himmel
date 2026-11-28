@@ -29,7 +29,7 @@ Run `bash himmel/scripts/install/scan-duplicates.sh <target-repo>` (read-only). 
 
 ## Lifecycle verbs
 
-`/himmel-doctor` (read-only health report; `--fix` repairs the node wiring), `/himmel-update` (harness `git pull` plus marketplace re-sync; Claude Code's `autoUpdate` does **not** deliver himmel), `node scripts/himmelctl/bin.js ensure` (reconcile a drifted install) and `uninstall`, `/luna-upgrade` (upgrade a companion vault). All paths: [docs/setup/updating.md](docs/setup/updating.md).
+`/himmel-doctor` (read-only health report; `--fix` repairs the node wiring), `/himmel-ops:himmel-update` (harness `git pull` plus marketplace re-sync; Claude Code's `autoUpdate` does **not** deliver himmel), `node scripts/himmelctl/bin.js ensure` (reconcile a drifted install) and `uninstall`, `/luna-upgrade` (upgrade a companion vault). All paths: [docs/setup/updating.md](docs/setup/updating.md).
 
 ## Enforcement
 

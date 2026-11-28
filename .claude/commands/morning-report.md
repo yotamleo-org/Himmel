@@ -1,5 +1,6 @@
 ---
 description: Generate today's Morning Report.
+disable-model-invocation: true
 argument-hint: "[--llm] [--llm-model M] [--since SHA] [--since-date YYYY-MM-DD] [--out PATH] [--jira-limit N] [--dry-run]"
 ---
 

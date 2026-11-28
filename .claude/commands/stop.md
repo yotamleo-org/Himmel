@@ -1,5 +1,6 @@
 ---
 description: Halt a running /afk-shift.
+disable-model-invocation: true
 argument-hint: [--hard | --reset]
 ---
 

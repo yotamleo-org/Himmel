@@ -1,5 +1,6 @@
 ---
 description: Manage the cron cadence of the luna clip pipeline.
+disable-model-invocation: true
 argument-hint: arm|status|disarm [--harvest-time HH:MM] [--synth-time HH:MM] [--health-time HH:MM] [--harvest-model M] [--synth-model M] [--health-model M] [--vault PATH] [--force] [--dry-run]
 ---
 

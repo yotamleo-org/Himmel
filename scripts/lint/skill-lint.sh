@@ -15,8 +15,8 @@
 #   .claude/skills/*/SKILL.md
 #   plugins/himmel-gh/skills/*/SKILL.md
 #   plugins/himmel-jira/skills/*/SKILL.md
-# Slash-command bodies get the SIZE check and the description parse check
-# (they carry no name:/directory contract):
+# Slash-command bodies get the SIZE check, the description parse check and
+# the [redirect-only] check (they carry no name:/directory contract):
 #   marketplace/plugins/*/commands/*.md
 #   .claude/commands/*.md
 # Deliberately out of scope: .agents/skills/** (generated Codex-compat
@@ -45,6 +45,12 @@
 #   [name-mismatch]   `name:` does not equal the skill's parent directory name.
 #   [dup-name]        two or more scanned SKILL.md files share the same
 #                     `name:` value (routing collision risk).
+#   [redirect-only]   a command file only points at a skill: its description
+#                     is only `Use <plugin>:<skill>.` (optionally after
+#                     `Wrapper; `), or its body invokes a skill of its own
+#                     name (`Skill { skill: "<plugin>:<name>"` or ``Invoke the
+#                     `<plugin>:<name>` skill``). Delete it: the skill answers
+#                     to its own name. Exit 1.
 #
 #   [desc-truncated]  a plain `description:` reads shorter as YAML than it is
 #                     written (a ` #` starts a YAML comment, so the model sees
@@ -153,6 +159,31 @@ _fm_description() {
             }
             print v; exit
         }
+    ' "$1"
+}
+
+_redirect_target() {
+    awk -v name="$2" -v desc="$3" '
+        function chk(line, re, off, tail,   t, p) {
+            while (match(line, re)) {
+                t = substr(line, RSTART + off, RLENGTH - off - tail)
+                p = t; sub(/^[^:]*:/, "", p)
+                if (p == name) { print t; return 1 }
+                line = substr(line, RSTART + RLENGTH)
+            }
+            return 0
+        }
+        BEGIN {
+            if (desc ~ /^(Wrapper; )?[Uu]se [a-z0-9-]+:[a-z0-9-]+\.?$/) {
+                t = desc; sub(/^(Wrapper; )?[Uu]se /, "", t); sub(/\.$/, "", t)
+                print t; exit
+            }
+        }
+        NR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+        fm && /^---[[:space:]]*$/ { fm = 0; next }
+        fm { next }
+        chk($0, "Skill \\{ skill: \"[a-z0-9-]+:[A-Za-z0-9_-]+\"", 16, 1) { exit }
+        chk($0, "Invoke the `[a-z0-9-]+:[A-Za-z0-9_-]+` skill", 12, 7) { exit }
     ' "$1"
 }
 
@@ -322,7 +353,12 @@ while IFS= read -r f && IFS= read -r content_src; do
     fi
 
     if [ "$_is_command" -eq 1 ]; then
-        :
+        _cname="$(basename "$f" .md)"
+        _redir="$(_redirect_target "$content_src" "$_cname" "$(_fm_description "$content_src")")"
+        if [ -n "$_redir" ]; then
+            file_report="$file_report  [redirect-only] $_cname only points at $_redir — delete it; the target answers to /$_redir"$'\n'
+            file_issues=$((file_issues + 1))
+        fi
     elif ! _has_frontmatter "$content_src"; then
         file_report="$file_report  [no-frontmatter] file does not open with a ---/--- frontmatter block"$'\n'
         file_issues=$((file_issues + 1))

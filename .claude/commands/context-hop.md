@@ -1,5 +1,6 @@
 ---
 description: Hop to a fresh session near context limit.
+disable-model-invocation: true
 argument-hint: [--message "what to pick up"] [--delay <minutes>] [--print] [--dry-run] [--force]
 ---
 
