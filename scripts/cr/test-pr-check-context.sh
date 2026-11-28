@@ -355,21 +355,23 @@ check "$after17" "$((before17 + 1))" "T17 EXACTLY ONE additional delegation row 
 mutant_legacy="$tmp/pr-check-context.mutant-legacy.sh"
 # shellcheck disable=SC2016  # literal match against pr-check-context.sh's own
 literal_replace "$SCRIPT" "$mutant_legacy" \
-  '        # still logged, never unlogged, never infinite.
-        ;;' \
-  '        # still logged, never unlogged, never infinite.
+  '    *)
+        ;;
+    esac' \
+  '    *)
         if [ -d "$guard_val" ] && [ -d "$anchor" ]; then
             ! [ "$guard_val" -ef "$anchor" ] || verified_delegate=yes
         elif [ "$guard_val" = "$anchor" ]; then
             verified_delegate=yes
         fi
-        ;;'
+        ;;
+    esac'
 rc_lr1=$?
 if [ "$rc_lr1" -ne 0 ]; then
   echo "FAIL: T17 could not build the legacy-reinstated mutant - $(cat "$tmp/literal_replace.err" 2>/dev/null)"
   fail=1
 fi
-check "$(diff "$SCRIPT" "$mutant_legacy" | grep -c '^> ')" "5" "T17 sanity - the legacy-reinstated mutant differs from the real script by exactly 5 inserted lines (the round-4 legacy-accept body, re-added before the matched comment+;; pair)"
+check "$(diff "$SCRIPT" "$mutant_legacy" | grep -c '^> ')" "5" "T17 sanity - the legacy-reinstated mutant differs from the real script by exactly 5 inserted lines (the round-4 legacy-accept body, re-added into the empty default arm)"
 cp "$mutant_legacy" "$anchor13/scripts/cr/pr-check-context.sh"
 rows_before17r="$(grep -c '"kind":"delegation"' "$ledger13" 2>/dev/null || echo 0)"
 red_control_run --cwd "$wt13" \

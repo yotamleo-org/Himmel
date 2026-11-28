@@ -2122,7 +2122,7 @@ printf 'pending\n' > "$git_dir/cr-pending/capped2"
 (cd "$repo" && PANEL_MODE=suggestion bash "$SCRIPT" --head "$capped2_head" --branch capped2 >/dev/null 2>"$tmp/err7b") || fail "capped2 delta producer run"
 after_missing_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
 cap_ticket_n=9002
-recover_out="$(cd "$repo" && CR_DEFER_TO="HIMMEL-$cap_ticket_n" bash "$fx/scripts/cr/review-round.sh" defer --head "$capped2_head" --branch capped2 2>"$tmp/recover.err")"; recover_rc=$?
+recover_out="$(cd "$repo" && CR_DEFER_TO="ACME-$cap_ticket_n" bash "$fx/scripts/cr/review-round.sh" defer --head "$capped2_head" --branch capped2 2>"$tmp/recover.err")"; recover_rc=$?
 assert_eq "$recover_rc" "0" "environment ticket resumes deferred disposition"
 assert_has "$recover_out" "clear-cr-marker: CR clean" "recovery clears through the sanctioned script"
 recover_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
