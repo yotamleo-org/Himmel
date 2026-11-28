@@ -162,8 +162,9 @@ for n in $(seq 1001 1040); do
 done
 out40="$(render "$blk40" "$B40")"
 same "render: 40 rulings in force fit under 12,000 bytes" "$([ "$(printf '%s' "$out40" | wc -c)" -lt 12000 ] && echo under || echo over)" "under"
-named=0; for n in $(seq 1001 1040); do grep -q "^$n 2026-11-11 ruling $n " <<< "$out40" && named=$((named + 1)); done
-same "render: every one of the 40 ids is indexed" "$named" "40"
+named=0; for n in $(seq 1003 1040); do grep -q "^$n 2026-11-11 ruling $n " <<< "$out40" && named=$((named + 1)); done
+same "render: the 40-line index names the 38 newest ids and the head counts the other 2" \
+    "$named/$(printf '%s\n' "$out40" | grep -cE '^100[12] ')/$(printf '%s\n' "$out40" | grep -c ', 2 rules past the line cap (find);')" "38/0/1"
 same "render: with every ruling indexed the read-all duty is gone" "$(printf '%s\n' "$out40" | grep '^Full original text' | grep -c 'READ ALL')" "0"
 
 G="$W/grouped"; GD="$G/specs/decisions"; mkdir -p "$GD"
@@ -193,7 +194,7 @@ OPERATOR 11-11 ZA, decision 957: done ruling reading …
 OPERATOR 11-09 WG: echo, an unledgered ruling …
 Chain order: one context line."
 para() { sed -n '/^Rulings in force (/,/^$/p' | sed '/^$/d'; }
-gwant="Rulings in force (7; left out: 1 done, 1 superseded; year 2026 unless a head shows one):
+gwant="Rulings in force (7; left out: 1 done, 1 superseded, 0 dispositions (find --ticket), 0 rules past the line cap (find); year 2026 unless a head shows one):
 11-12 ZM copied:
 952 copied ruling under a head marked copied
 11-12 ZK:
@@ -213,13 +214,13 @@ same "render: a -copied file sits under a head marked copied" "$(printf '%s\n' "
 same "render: a file of another shape is a row under Other verbatim paths with its short id" "$(printf '%s\n' "$gout" | grep -A1 -xF 'Other verbatim paths:' | tail -n 1)" "955 2026-11-10 ab$(zulus 10) (verbatim 958-operator-11-10-ZB)"
 same "render: a ruling of another year has a full-date head" "$(printf '%s\n' "$gout" | grep -A1 -xF '2025-12-30 QQ:' | tail -n 1)" "954 another year ruling"
 same "render: the superseded and the done ruling are no row; the head reads left out: 1 done, 1 superseded" \
-    "$(printf '%s\n' "$gout" | grep -cE '^95[67] ')/$(printf '%s\n' "$gout" | grep -c '^Rulings in force (7; left out: 1 done, 1 superseded;')" "0/1"
+    "$(printf '%s\n' "$gout" | grep -cE '^95[67] ')/$(printf '%s\n' "$gout" | grep -c '^Rulings in force (7; left out: 1 done, 1 superseded, ')" "0/1"
 same "render: a ledger line shorter than the cap is printed whole with no ellipsis" "$(printf '%s\n' "$gout" | grep -cxF '951 a ruling of 21 bytes.')" "1"
 same "render: at budget 12000 the cap is 96 and a 96-byte ledger line is printed whole" "$(printf '%s\n' "$gout" | grep -cxF "953 $L953")" "1"
 same "render: a cut whose byte at the cap is a space keeps its last whole word" "$(printf '%s\n' "$gout" | grep -cxF "950 x$(zulus 19)")" "1"
 same "render: a cut inside a word backs off to the last space" "$(printf '%s\n' "$gout" | grep -cxF "959 yy$(zulus 18)")" "1"
 same "render: every reading is cut at the same cap with no ellipsis" "$(printf '%s\n' "$gout" | para | grep -c '…')/$(printf '%s\n' "$gout" | para | LC_ALL=C awk '/^9[0-9][0-9] / && length($0) - 4 > 96' | wc -l | tr -d ' ')" "0/0"
-same "render: no index line is over 100 bytes, an other-shape row with a 200-byte line included" "$(printf '%s\n' "$gout" | para | LC_ALL=C awk 'length($0) > 100' | wc -l | tr -d ' ')" "0"
+same "render: no index line under the head is over 100 bytes, an other-shape row with a 200-byte line included" "$(printf '%s\n' "$gout" | para | sed 1d | LC_ALL=C awk 'length($0) > 100' | wc -l | tr -d ' ')" "0"
 same "render: the pointer says a reading is the start of its ledger line and names find" \
     "$(printf '%s\n' "$gout" | grep '^Full original text' | grep -c 'start of its ledger line')/$(printf '%s\n' "$gout" | grep '^Full original text' | grep -c 'rulings-in-force.sh find --bucket')" "1/1"
 same "render: a second render of the grouped output changes nothing" "$(CHIEF_DIRECTION_BUDGET_BYTES=12000 render "$gout" "$G")" "$gout"
@@ -290,7 +291,8 @@ chk() { printf '%s\n' "$1" | bash "$SUT" check --bucket "${2:-$G}" "${@:3}"; }
 same "check: a fresh render prints check: ok and exits 0" "$(chk "$gout" | grep -c '^check: ok in-force=7 named=7 ')/$(chk "$gout" >/dev/null; echo $?)" "1/0"
 same "check: a 21-byte whole reading and a cut reading both pass the prefix test, with the pointer present" \
     "$(chk "$gout" | grep -c '^READING ')/$(printf '%s\n' "$gout" | grep -cxF -e '951 a ruling of 21 bytes.' -e "950 x$(zulus 19)")/$(printf '%s\n' "$gout" | grep '^Full original text' | grep -c 'start of its ledger line')" "0/2/1"
-same "check: a row deleted prints MISSING <id>, exit 1" "$(chk "$(printf '%s\n' "$gout" | sed '/^951 /d')" | grep -c '^MISSING 951$')/$(chk "$(printf '%s\n' "$gout" | sed '/^951 /d')" >/dev/null; echo $?)" "1/1"
+same "check: a row deleted makes the head's rules left out one short: COUNT older 0 1, exit 1" "$(chk "$(printf '%s\n' "$gout" | sed '/^951 /d')" | grep -c '^COUNT older 0 1$')/$(chk "$(printf '%s\n' "$gout" | sed '/^951 /d')" >/dev/null; echo $?)" "1/1"
+same "check: a block with no index paragraph prints MISSING for every rule in force" "$(chk "$gptr" | grep -c '^MISSING ')" "7"
 same "check: a done id added prints EXTRA <id>, exit 1" "$(chk "$(printf '%s\n' "$gout" | awk '{ print } $0 == "11-11 ZA:" { print "957 done ruling" }')" | grep -c '^EXTRA 957$')" "1"
 same "check: a second index paragraph further down is read too: its repeated row prints TWICE <id>, exit 1" \
     "$(chk "$gout
@@ -323,11 +325,12 @@ hblk="$gptr
 
 Context."
 h12="$(CHIEF_DIRECTION_BUDGET_BYTES=12000 render "$hblk" "$H" 2>/dev/null)"
-same "render: 400 in-force rulings over 80 shifts stay under 12,000 bytes, every id with a reading" \
-    "$([ "$(printf '%s' "$h12" | wc -c)" -lt 12000 ] && echo under || echo over)/$(printf '%s\n' "$h12" | grep -cE '^1[0-9]{3} ruling 1[0-9]{3} \S')" "under/400"
+hrows="$(printf '%s\n' "$h12" | grep -cE '^1[0-9]{3} ruling 1[0-9]{3} \S')"
+same "render: 400 in-force rulings over 80 shifts stay under 12,000 bytes in a 40-line index; the head counts every id it does not name" \
+    "$([ "$(printf '%s' "$h12" | wc -c)" -lt 12000 ] && echo under || echo over)/$(printf '%s\n' "$h12" | para | wc -l | tr -d ' ')/$(printf '%s\n' "$h12" | grep -c ", $((400 - hrows)) rules past the line cap (find);")" "under/40/1"
 h2="$(CHIEF_DIRECTION_BUDGET_BYTES=2000 render "$hblk" "$H" 2>"$W/h2.err")"
-same "render: with a 2,000-byte budget all 400 ids keep a 16-byte reading and stderr says over budget" \
-    "$(printf '%s\n' "$h2" | LC_ALL=C awk '/^1[0-9][0-9][0-9] / && length($0) - 5 >= 16' | wc -l | tr -d ' ')/$(grep -c 'over its 2000-byte budget' "$W/h2.err")" "400/1"
+same "render: with a 2,000-byte budget every row keeps six words and stderr says over budget" \
+    "$(printf '%s\n' "$h2" | grep -E '^1[0-9]{3} ' | awk 'NF - 1 < 6' | wc -l | tr -d ' ')/$(printf '%s\n' "$h2" | grep -cE '^1[0-9]{3} ')/$(grep -c 'over its 2000-byte budget' "$W/h2.err")" "0/$hrows/1"
 
 T="$HERE/../../../docs/handover/chief-template.md"
 az="$(awk '/^1\. \*\*One batch/ { f = 1 } /^   Steps 2/ { f = 0 } f' "$T" | tr '\n' ' ' | tr -s ' ')"
@@ -375,7 +378,7 @@ sum0="$(sums)"
 rout="$(render "$rblk" "$R")"; rc=$?
 same "retire: render exits 0" "$rc" "0"
 same "retire: a disposition whose tickets are all closed leaves the index" "$(printf '%s\n' "$rout" | grep -c '^971 ')" "0"
-same "retire: a disposition with one ticket still open stays" "$(printf '%s\n' "$rout" | grep -c '^978 ')" "1"
+same "retire: a disposition with one ticket still open stays in force, out of the index" "$(bash "$SUT" find --bucket "$R" 978 | cut -d ' ' -f 1,3)/$(printf '%s\n' "$rout" | grep -c '^978 ')" "978 in-force/0"
 same "retire: a rule row and an unclassified row whose lines name only a closed key stay" "$(printf '%s\n' "$rout" | grep -cE '^(989|990) ')" "2"
 same "retire: a ruling on a key still open stays" "$(printf '%s\n' "$rout" | grep -c '^972 ')" "1"
 same "retire: a ruling naming a closed and an open key stays" "$(printf '%s\n' "$rout" | grep -c '^973 ')" "1"
@@ -383,14 +386,14 @@ same "retire: a ruling with no ticket key stays" "$(printf '%s\n' "$rout" | grep
 same "retire: a ruling a later ruling lists in its replaces field leaves the index" "$(printf '%s\n' "$rout" | grep -c '^975 ')/$(bash "$SUT" find --bucket "$R" 975 | grep '^975 ' | cut -d ' ' -f 1-4)" "0/975 2026-11-12 superseded-by 977"
 same "retire: a replaces decision N line with no replaces field for N leaves N in force" "$(printf '%s\n' "$rout" | grep -c '^976 ')" "1"
 same "retire: the superseding ruling stays" "$(printf '%s\n' "$rout" | grep -c '^977 ')" "1"
-same "retire: the head counts the retired rulings as left out (1 done, 1 superseded)" "$(printf '%s\n' "$rout" | grep -c '^Rulings in force (18; left out: 1 done, 1 superseded;')" "1"
+same "retire: the head counts the retired rulings and the disposition as left out" "$(printf '%s\n' "$rout" | grep -c '^Rulings in force (18; left out: 1 done, 1 superseded, 1 dispositions (find --ticket), 0 rules past the line cap (find);')" "1"
 same "report: a replaces phrase only nominates, as a clause: never, in any case, nominates nothing; not only nominates" \
     "$(bash "$SUT" report --bucket "$R" | grep -E '^NOMINATE |^report: ')" "NOMINATE 973 by 994
 NOMINATE 976 by 977
 report: 2 problems"
 same "retire: the never, in any case and the not only rulings retire nothing" "$(printf '%s\n' "$rout" | grep -cE '^(972|973|992|994) ')" "4"
 same "retire: find shows the retired ruling as done" "$(bash "$SUT" find --bucket "$R" 971 | cut -d ' ' -f 1-3)" "971 2026-11-12 done"
-same "retire: a bucket with no closed-keys file retires nothing by key" "$(mkdir -p "$W/noclosed" && cp -R "$R/specs" "$W/noclosed/" && rm "$W/noclosed/specs/decisions/closed-keys.txt" && render "$rblk" "$W/noclosed" | grep -c '^971 ')" "1"
+same "retire: a bucket with no closed-keys file retires nothing by key" "$(mkdir -p "$W/noclosed" && cp -R "$R/specs" "$W/noclosed/" && rm "$W/noclosed/specs/decisions/closed-keys.txt" && bash "$SUT" find --bucket "$W/noclosed" 971 | cut -d ' ' -f 3)/$(render "$rblk" "$W/noclosed" | grep -c 'left out: 0 done, 1 superseded, 2 dispositions (find --ticket), ')" "in-force/1"
 same "retire: a negated supersede phrase retires nothing" "$(printf '%s\n' "$rout" | grep -c '^974 ')/$(printf '%s\n' "$rout" | grep -c '^988 ')" "1/1"
 same "fold: three rulings on one explicit topic are one standing-rule line with all source ids, newest first" \
     "$(printf '%s\n' "$rout" | grep -cxF "ninek: third of three on ${kk}-9100 (rulings 982, 981, 980)")" "1"
@@ -400,8 +403,11 @@ same "fold: two rulings of different scope on one ticket key stay apart, each wi
 same "fold: the standing rules come under their own head, before the dated heads" \
     "$(printf '%s\n' "$rout" | para | sed -n '2p')" "Standing rules:"
 same "fold: a second render of its own output changes nothing" "$(render "$rout" "$R")" "$rout"
-same "fold: check passes on the render with every live ruling named" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=18 named=18"
-same "fold: check reports a folded id missing from its line" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 982, 981, 980)/ (rulings 982, 981)/')" "$R" | grep -c '^MISSING 980$')" "1"
+same "fold: check passes on the render with every live rule named and the disposition counted" "$(chk "$rout" "$R" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=18 named=17"
+same "fold: check reports a folded id missing from its line" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 982, 981, 980)/ (rulings 982, 981)/')" "$R" | grep -c '^COUNT older 0 1$')" "1"
+same "fold: check reports a disposition put in the index as EXTRA" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 985, 984)/ (rulings 985, 984, 978)/')" "$R" | grep -c '^EXTRA 978$')" "1"
+same "fold: a fold-shaped line in an earlier index whose reading starts no ledger line of its first id is kept" \
+    "$(render "$(printf '%s\n' "$rout" | awk '{ print } /^ninek: third of three on / { print "ninek: a context note typed under the head (rulings 982, 981)" }')" "$R" | grep -cxF -e 'ninek: a context note typed under the head (rulings 982, 981)' -e "ninek: third of three on ${kk}-9100 (rulings 982, 981, 980)")" "2"
 same "fold: check reports an id folded under the wrong topic" "$(chk "$(printf '%s\n' "$rout" | sed 's/ (rulings 985, 984)/ (rulings 985, 984, 986)/')" "$R" | grep -c '^TOPIC 986 ')" "1"
 same "retire and fold: no verbatim file is changed or removed" "$(sums)" "$sum0"
 same "retire and fold: the ledger is not rewritten" "$(wc -l < "$RD/rulings-in-force.jsonl" | tr -d ' ')" "20"
@@ -500,19 +506,29 @@ same "window: a ruling on the first day of the window stays" "$(printf '%s\n' "$
 same "window: an older unfolded ruling is cut" "$(printf '%s\n' "$wout" | grep -cE '^(993|997) ')" "0"
 same "window: older rulings folded under a topic stay as one standing-rule line" "$(printf '%s\n' "$wout" | grep -cxF 'wintopic: older ruling two on a topic (rulings 995, 994)')" "1"
 same "window: a ruling whose only key is Done leaves the block" "$(printf '%s\n' "$wout" | grep -c '^996 ')" "0"
-same "window: the head counts the cut rulings and the window" "$(printf '%s\n' "$wout" | grep -c '^Rulings in force (6; left out: 1 done, 0 superseded, 2 older than 7 days; year 2026 unless a head shows one):$')" "1"
-same "window: the pointer says where the cut rulings are" "$(printf '%s\n' "$wout" | grep '^Full original text' | grep -c 'older than 7 days that no Standing rules line folds')" "1"
+same "window: the head counts the cut rulings and the window" "$(printf '%s\n' "$wout" | grep -c '^Rulings in force (6; left out: 1 done, 0 superseded, 0 dispositions (find --ticket), 2 rules older than 7 days or past the line cap (find); year 2026 unless a head shows one):$')" "1"
+same "window: the pointer says the head counts the rules it does not name, and names find" "$(printf '%s\n' "$wout" | grep '^Full original text' | grep -c 'The head counts the rules in force this index does not name, older than 7 days or past the line cap: .*rulings-in-force.sh find')" "1"
 same "window: without --recent every ruling in force is listed" "$(wrender "$wptr" | grep -cE '^(991|992|993|997) ')" "4"
 same "window: a second render of its own output changes nothing" "$(wrender "$wout" --recent 7)" "$wout"
-same "window: check passes on the render" "$(wchk "$wout" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=6 named=6"
-same "window: check reports a recent ruling missing" "$(wchk "$(printf '%s\n' "$wout" | sed '/^991 /d')" | grep -c '^MISSING 991$')" "1"
-same "window: one Older in force line names every cut ruling by id and first word" "$(printf '%s\n' "$wout" | grep -cxF 'Older in force: 997 ruling, 993 older')" "1"
-same "window: check reports an in-force ruling that is not in the window, a fold or the Older line" "$(wchk "$(printf '%s\n' "$wout" | sed '/^Older in force: /d')" | grep -cE '^MISSING 99[37]$')" "2"
-same "window: check reports one ruling dropped from the Older line" "$(wchk "$(printf '%s\n' "$wout" | sed 's/^Older in force: 997 ruling, 993 older$/Older in force: 997 ruling/')" | grep -c '^MISSING 993$')" "1"
-same "window: check does not trust the window size its own head line states" "$(wchk "$(printf '%s\n' "$wout" | sed -e '/^Older in force: /d' -e 's/, 2 older than 7 days/, 2 older than 1 days/')" | grep -cE '^MISSING 99[37]$')" "2"
-same "window: check --recent reports a ruling of the window sitting on the Older line" "$(wchk "$(printf '%s\n' "$wout" | sed -e '/^991 /d' -e 's/^Older in force: 997 ruling, 993 older$/Older in force: 997 ruling, 993 older, 991 recent/')" --recent 7 | grep -c '^RECENT 991$')" "1"
-same "window: check reports an Older line reading that is not the ruling's first word" "$(wchk "$(printf '%s\n' "$wout" | sed 's/997 ruling/997 wrong/')" | grep -c '^READING 997$')" "1"
-same "window: check reports a folded ruling moved onto the Older line" "$(wchk "$(printf '%s\n' "$wout" | sed -e '/^wintopic: /d' -e 's/^Older in force: 997 ruling, 993 older$/Older in force: 997 ruling, 995 older, 994 older, 993 older/' -e 's/, 2 older than 7 days/, 4 older than 7 days/')" | grep -cE '^FOLDED 99[45]$')" "2"
+same "window: check passes on the render" "$(wchk "$wout" | tail -n 1 | cut -d ' ' -f 1-4)" "check: ok in-force=6 named=4"
+same "window: check reads no date: the render passes a check the next day too" "$(printf '%s\n' "$wout" | RULINGS_IN_FORCE_TODAY=2026-11-26 bash "$SUT" check --bucket "$V" | tail -n 1 | cut -d ' ' -f 1-2)" "check: ok"
+same "window: check reports a recent ruling missing as one rule short" "$(wchk "$(printf '%s\n' "$wout" | sed '/^991 /d')" | grep -c '^COUNT older 2 3$')" "1"
+same "window: no Older in force line, and no entry of a number and one word" "$(printf '%s\n' "$wout" | para | grep -cE '^Older in force|^[0-9]+ [^ ]+$')" "0"
+same "window: check --recent is refused with exit 2" "$(wchk "$wout" --recent 7 >/dev/null 2>&1; echo $?)" "2"
+oblk="$wptr
+
+Rulings in force (6; left out: 1 done, 0 superseded, 2 older than 7 days; year 2026 unless a head shows one):
+Older in force: 997 ruling, 993 older
+Standing rules:
+wintopic: older ruling two on a topic (rulings 995, 994)
+Other verbatim paths:
+991 2026-11-24 recent ruling on open HIMMEL-9300 (verbatim 991-x)
+992 2026-11-18 ruling on the first day of the window (verbatim 992-x)
+
+Chain order: one context line."
+same "window: a block holding the old Older in force line re-renders with it gone, no CHANGED or GRAMMAR" \
+    "$(wrender "$oblk" --recent 7 2>"$W/older.err" | grep -c '^Older in force'; echo "rc=${PIPESTATUS[0]}")/$(grep -cE '^(CHANGED|GRAMMAR) ' "$W/older.err")" "0
+rc=0/0"
 unset RULINGS_IN_FORCE_TODAY
 U="$W/utc"; UD="$U/specs/decisions"; mkdir -p "$UD"
 printf 'OPERATOR words of ruling 981.\n' > "$UD/verbatim-decision-981-x.txt"
@@ -524,8 +540,8 @@ bash "$SUT" record --bucket "$U" --id 982 --status in-force --date "$utc8" --lin
 for z in Pacific/Kiritimati Pacific/Pago_Pago; do
     same "window: the cutoff is a UTC date, whatever the zone ($z): the ruling 7 days back is listed, 8 days back is cut" "$(printf '%s\n' "$wptr" | TZ="$z" bash "$SUT" render --bucket "$U" --recent 7 | grep -E '^98[12] ' | cut -d ' ' -f 1 | tr '\n' ' ')" "981 "
 done
-same "window: check reports a wrong older count" "$(wchk "$(printf '%s\n' "$wout" | sed 's/, 2 older than 7 days/, 3 older than 7 days/')" | grep -c '^COUNT older 3 2$')" "1"
-same "window: check reports a deleted old standing-rule line missing" "$(wchk "$(printf '%s\n' "$wout" | sed '/^wintopic: /d')" | grep -cE '^MISSING 99[45]$')" "2"
+same "window: check reports a wrong older count" "$(wchk "$(printf '%s\n' "$wout" | sed 's/, 2 rules older than 7 days/, 3 rules older than 7 days/')" | grep -c '^COUNT older 3 2$')" "1"
+same "window: check reports a deleted old standing-rule line as two rules short" "$(wchk "$(printf '%s\n' "$wout" | sed '/^wintopic: /d')" | grep -c '^COUNT older 2 4$')" "1"
 same "window: --recent 0 is refused with exit 2" "$(wrender "$wptr" --recent 0 >/dev/null 2>&1; echo $?)" "2"
 same "window: --recent +7 is refused with exit 2" "$(wrender "$wptr" --recent +7 >/dev/null 2>&1; echo $?)" "2"
 same "window: the ledger is not rewritten" "$(wc -l < "$VD/rulings-in-force.jsonl" | tr -d ' ')" "7"
@@ -821,6 +837,162 @@ while IFS=$'\t' read -r tref tkind tkey; do
     rk=$((rk + 1))
 done < "$HERE/fixtures/ruling-refs.tsv"
 same "ref-key: every line of the shared fixture list gives its key, and no key for a non-ref" "$rk/${rbad:-none}" "21/none"
+
+acct() { python3 -I -c '
+import re, sys
+ls = [l for l in sys.stdin.read().split("\n") if l]
+h = re.match(r"Rulings in force \([0-9]+; left out: [0-9]+ done, [0-9]+ superseded, [0-9]+ dispositions \(find --ticket\), ([0-9]+) rules ", ls[0] if ls else "")
+ids, rows = [], 0
+for l in ls[1:]:
+    f = re.match(r"[A-Za-z0-9._-]+: .* \(rulings ([0-9, ]+)\)$", l)
+    r = re.match(r"([0-9]+) ", l)
+    ids += [int(x) for x in f.group(1).split(", ")] if f else [int(r.group(1))] if r else []
+    rows += 1 if r and not f else 0
+print("%s rows=%d twice=%d older=%s sum=%s" % ("fits" if len(ls) <= 40 else "over", rows, len(ids) - len(set(ids)),
+      h.group(1) if h else "none", len(set(ids)) + int(h.group(1)) if h else "none"))
+'; }
+mkled() { python3 -I -c '
+import datetime, json, os, sys
+b, kk, shape = sys.argv[1], sys.argv[2], sys.argv[3]
+os.makedirs(os.path.join(b, "specs", "decisions"), exist_ok=True)
+day0, rows = datetime.date(2026, 11, 28), []
+def add(n, date, line, sh, **extra):
+    p = "specs/decisions/verbatim-decision-%d-operator-%s-%s.txt" % (n, date.strftime("%m-%d"), sh)
+    open(os.path.join(b, p), "w").write("Decision %d on %s-%d and %s-%d.\n" % (n, kk, 9000 + n % 100, kk, 9100 + n % 100))
+    r = {"id": n, "date": date.isoformat(), "line": line, "status": "in-force", "path": p}
+    r.update(extra)
+    rows.append(r)
+if shape == "mixed":
+    for k in range(60):
+        n = 2001 + k
+        add(n, day0 - datetime.timedelta(days=k % 7), "rule %d binds the station beyond any one ticket, in plain words" % n,
+            "R" + "ABCDEFGHJK"[k // 7 % 10], kind="rule", **({"topic": "topic%d" % (k // 2)} if k < 20 else {}))
+    for k in range(40):
+        n = 3001 + k
+        t = ["%s-%d" % (kk, 9000 + n % 100)] + (["%s-%d" % (kk, 9100 + n % 100)] if k == 0 else [])
+        add(n, day0 - datetime.timedelta(days=k % 7), "%s signed by the chief on round 5, approved" % t[0], "DA",
+            kind="disposition", tickets=t, topic="signing")
+elif shape == "unclassified":
+    for k in range(50):
+        n = 5001 + k
+        date = datetime.date(2026, 11, 1) if k < 4 else datetime.date(2026, 11, 10) if k < 14 else day0 - datetime.timedelta(days=(k - 14) % 7)
+        add(n, date, "unclassified ruling %d with a reading of words" % n, "U" + "ABCDEFGH"[k % 8], **({"topic": "uq" + "ab"[k // 2]} if k < 4 else {}))
+else:
+    for k in range(2000):
+        n = 6001 + k
+        add(n, day0 - datetime.timedelta(days=k * 120 // 2000), "rule %d of a long ledger, read in plain words here" % n, "T" + "ABC"[k % 3], kind="rule")
+with open(os.path.join(b, "specs", "decisions", "rulings-in-force.jsonl"), "w") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+' "$1" "$kk" "$2"; }
+r6() { printf '%s\n' "$2" | RULINGS_IN_FORCE_TODAY="${3:-2026-11-28}" bash "$SUT" render --bucket "$1" --recent 7; }
+c6() { printf '%s\n' "$2" | RULINGS_IN_FORCE_TODAY="${3:-2026-11-28}" bash "$SUT" check --bucket "$1"; }
+X="$W/render-mixed"; mkled "$X" mixed
+xout="$(r6 "$X" "$wptr" 2>"$W/x.err")"; rc=$?
+same "render: 60 rules, 10 folds and 40 dispositions render, exit 0" "$rc" "0"
+same "render: at most 40 lines, every rule named once or counted in the head, and in-window rules overflow" \
+    "$(printf '%s\n' "$xout" | para | acct | sed 's/ rows=[0-9]*//; s/ older=[1-9][0-9]*/ older=some/')" "fits twice=0 older=some sum=60"
+same "render: no Older in force line and no entry of a number and one word" "$(printf '%s\n' "$xout" | para | grep -cE '^Older in force|^[0-9]+ [^ ]+$')" "0"
+same "render: no disposition is a row or in a fold, though 40 share one topic" "$(printf '%s\n' "$xout" | para | grep -cE '^30[0-9]{2} |\(rulings [^)]*30[0-9]{2}|^signing: ')" "0"
+same "render: the two-ticket numbered disposition is absent from the block" "$(printf '%s\n' "$xout" | grep -c '3001')" "0"
+same "render: the head counts the dispositions" "$(printf '%s\n' "$xout" | grep -c '^Rulings in force (100; left out: 0 done, 0 superseded, 40 dispositions (find --ticket), ')" "1"
+same "render: the pointer says how to reach a disposition" "$(printf '%s\n' "$xout" | grep '^Full original text' | grep -c 'find --bucket <bucket> --ticket <KEY>')" "1"
+same "check: passes on that render on its day and on the next day" "$(c6 "$X" "$xout" | tail -n 1 | cut -d ' ' -f 1-2)/$(c6 "$X" "$xout" 2026-11-29 | tail -n 1 | cut -d ' ' -f 1-2)" "check: ok/check: ok"
+same "render: a second render of its own output changes nothing" "$(r6 "$X" "$xout" 2>/dev/null)" "$xout"
+UQ="$W/render-unclassified"; mkled "$UQ" unclassified
+uout="$(r6 "$UQ" "$wptr" 2>/dev/null)"
+uacct="$(printf '%s\n' "$uout" | para | acct)"; urows="$(printf '%s\n' "$uacct" | sed 's/.* rows=\([0-9]*\) .*/\1/')"
+same "render: unclassified rows over 40 lines keep their folds, name or count every row, and count older plus overflowed" \
+    "$(printf '%s\n' "$uout" | grep -cE '^uq[ab]: ')/$(printf '%s\n' "$uacct" | sed 's/ rows=[0-9]*//')/$([ "$urows" -lt 36 ] && echo overflowed)" \
+    "2/fits twice=0 older=$((10 + 36 - urows)) sum=50/overflowed"
+same "render: no row older than the window is named" "$(printf '%s\n' "$uout" | grep -cE '^50(0[5-9]|1[0-4]) ')" "0"
+SW="$W/sixwords"; mkdir -p "$SW/specs/decisions"
+printf 'Decision 4001.\n' > "$SW/specs/decisions/verbatim-decision-4001-operator-11-28-SA.txt"
+printf 'Decision 4002.\n' > "$SW/specs/decisions/verbatim-decision-4002-operator-11-28-SA.txt"
+bash "$SUT" record --bucket "$SW" --id 4001 --status in-force --date 2026-11-28 --line 'two words' --path specs/decisions/verbatim-decision-4001-operator-11-28-SA.txt >/dev/null 2>&1
+bash "$SUT" record --bucket "$SW" --id 4002 --status in-force --date 2026-11-28 --line 'alphaalpha bravobravo charliecharlie deltadelta echoecho foxtrotfoxtrot golfgolf hotelhotel' --path specs/decisions/verbatim-decision-4002-operator-11-28-SA.txt >/dev/null 2>&1
+swout="$(printf '%s\n' "$wptr" | CHIEF_DIRECTION_BUDGET_BYTES=6100 bash "$SUT" render --bucket "$SW" 2>"$W/sw.err")"; rc=$?
+same "render: a two-word line is not cut, and a long line is not cut below six words" \
+    "$(printf '%s\n' "$swout" | grep -E '^400[12] ')" "4002 alphaalpha bravobravo charliecharlie deltadelta echoecho foxtrotfoxtrot
+4001 two words"
+same "render: the six-word floor pushing the paragraph past its budget share prints and warns" \
+    "$rc/$(grep -c 'the index paragraph is [0-9]* bytes, over the 100 bytes' "$W/sw.err")" "0/1"
+FA="$W/render-fa"; FAD="$FA/specs/decisions"; mkdir -p "$FAD"
+cat > "$W/fa-lines.txt" <<'EOF'
+signing: HIMMEL-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the (rulings 1603, 1602, 1595, 1592, 1591, 1590, 1585, 1583, 1582, 1577, 1575, 1571, 1567, 1566, 1565, 1557, 1556, 1553, 1540, 1535, 1533, 1532 …
+rounds: HIMMEL-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under (rulings 1599, 1598, 1588, 1587, 1586, 1584, 1576, 1570, 1568, 1564, 1563, 1562, 1561, 1560, 1559, 1558, 1554, 1551, 1550, 1549, 1548 …
+
+signing: HIMMEL-11581 signed by the chief on round 5 (F31, F32, P29 to the build) …
+rounds: HIMMEL-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50) (rulings 1588, 1587 …
+
+signing: HIMMEL-11096 signed by the chief: spec r6 and plan r5 CLEAN …
+rounds: HIMMEL-10069 spec r6 closure on r5 F1-F4, past cap on EW's default (rulings 1564, 1563, 1562, 1561, 1560, 1559 …
+
+signing: HIMMEL-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN) (rulings 1533, 1532 …
+rounds: HIMMEL-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530) (rulings 1531, 1530, 1529, 1528 …
+
+signing: HIMMEL-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN) (rulings 1506, 1505 …
+
+signing: HIMMEL-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284 (rulings 1496 …
+EOF
+python3 -I -c '
+import json, os, re, sys
+fa, d = sys.argv[1], sys.argv[2]
+ids = sorted({int(n) for l in open(fa, encoding="utf-8") for m in re.findall(r"\(rulings ([0-9, ]+)", l) for n in m.split(", ")})
+real = {1592: "HIMMEL-11581 signed by the chief on round 5 (F31, F32, P29 to the build); folder move stays an operator follow-up",
+        1567: "HIMMEL-11096 signed by the chief: spec r6 and plan r5 CLEAN; guard-relaxing residuals go to the operator via EW",
+        1603: "HIMMEL-11060 signed by the chief: spec r7 CLEAN with operator 1593 folded, plan r3 F1/F2 to the build",
+        1599: "HIMMEL-11060 F10 closed issue-only (upstream filing only, no publication policy), chief-signed under rule 18",
+        1588: "HIMMEL-11552 closure r6 on both kinds: read-only scope (F37/P52), P0 point (v) to S1 (P50)",
+        1564: "HIMMEL-10069 spec r6 closure on r5 F1-F4, past cap on EW\x27s default",
+        1533: "HIMMEL-11522 signed by the chief (spec 37466dbf r5 cap H1/H2 carried, plan b3219d56 r2 CLEAN), O-v1.1.3-1301; unblocks 11051 and 11464",
+        1531: "HIMMEL-11400 plan round 8 closure (P44-P49 per 1529, plan side of F45-F47 per 1530)",
+        1506: "HIMMEL-10982 billed half signed by the chief (spec 1a118ff8 r7 CLEAN, plan 26ce1076 r6 CLEAN), O-v1.1.3-1289; O4 = keep on 11051 (H18 closing condition); build applies r5 fixes over the plan Order line",
+        1496: "HIMMEL-11500 signed by the chief (spec 7dbd553e, plan d20402d3, r7 closure CLEAN), O-v1.1.3-1284; two PRs, monitoring first, save after its live proof"}
+topic = {1592: "signing", 1567: "signing", 1603: "signing", 1533: "signing", 1506: "signing", 1496: "signing",
+         1599: "rounds", 1588: "rounds", 1564: "rounds", 1531: "rounds"}
+with open(os.path.join(d, "rulings-in-force.jsonl"), "w") as f:
+    for n in ids:
+        p = "specs/decisions/verbatim-decision-%d-chief-11-28-C.txt" % n
+        open(os.path.join(d, os.path.basename(p)), "w").write("Decision %d.\n" % n)
+        r = {"id": n, "date": "2026-11-28", "line": real.get(n, "ruling %d" % n), "status": "done", "path": p}
+        if n in topic:
+            r["topic"] = topic[n]
+        f.write(json.dumps(r) + "\n")
+' "$W/fa-lines.txt" "$FAD"
+fablk="$wptr
+
+$(cat "$W/fa-lines.txt")
+
+chain: one context line whose topic no ledger row carries, cut …
+rounds: a fold-shaped line citing an unledgered id (rulings 1999, 1588 …
+rounds: a context note citing ledgered rounds, read as no ledger line (rulings 1599, 1588 …"
+printf '%s\n' "$fablk" > "$W/fa-before.txt"
+faout="$(r6 "$FA" "$fablk" 2>"$W/fa.err")"; rc=$?
+fleft=0; while IFS= read -r fl; do [ -n "$fl" ] && fleft=$((fleft + $(printf '%s\n' "$faout" | grep -cxF -- "$fl"))); done < "$W/fa-lines.txt"
+same "render: FA's ten cut fold lines, eight with a cut id list and two with none, leave with no CHANGED" "$rc/$fleft/$(grep -c '^CHANGED' "$W/fa.err")" "0/0/0"
+same "render: a cut context line whose topic no ledger row carries, a fold line citing an unledgered id, and one whose reading starts no ledger line of its first id, are kept" \
+    "$(printf '%s\n' "$faout" | grep -cxF -e 'chain: one context line whose topic no ledger row carries, cut …' -e 'rounds: a fold-shaped line citing an unledgered id (rulings 1999, 1588 …' -e 'rounds: a context note citing ledgered rounds, read as no ledger line (rulings 1599, 1588 …')" "3"
+same "check --before: the dropped cut fold lines are no LOST" "$(printf '%s\n' "$faout" | bash "$SUT" check --bucket "$FA" --before "$W/fa-before.txt" | grep -c '^LOST ')" "0"
+DR="$W/render-dispo"; DRD="$DR/specs/decisions"; mkdir -p "$DRD"
+printf 'Decision 7001.\n' > "$DRD/verbatim-decision-7001-operator-11-28-FJ.txt"
+bash "$SUT" record --bucket "$DR" --id 7001 --status in-force --date 2026-11-28 --line 'a rule in force for the dispositions fixture' --path specs/decisions/verbatim-decision-7001-operator-11-28-FJ.txt >/dev/null 2>&1
+printf 'Decision 7002.\n' > "$DRD/verbatim-decision-7002-operator-11-28-FJ.txt"
+bash "$SUT" record --bucket "$DR" --id 7002 --status in-force --date 2026-11-28 --line 'a second rule in force for the dispositions fixture' --path specs/decisions/verbatim-decision-7002-operator-11-28-FJ.txt >/dev/null 2>&1
+printf 'Disposition %s-9001-2026-11-28-FJ: operator, 2026-11-28, on %s-9001.\n\nVerbatim:\nyes\n' "$kk" "$kk" > "$DRD/verbatim-disposition-${kk}-9001-2026-11-28-FJ.txt"
+printf '{"ref": "%s-9001-2026-11-28-FJ", "line": "yes, place it in v1.1.3", "path": "specs/decisions/verbatim-disposition-%s-9001-2026-11-28-FJ.txt"}\n' "$kk" "$kk" > "$DRD/dispositions.jsonl"
+drout="$(r6 "$DR" "$wptr
+
+OPERATOR 11-28 FJ, disposition ${kk}-9001-2026-11-28-FJ: yes, place it in v1.1.3 …
+the line directly under that disposition
+OPERATOR 11-28 FJ, disposition ${kk}-9002-2026-11-28-FJ: a disposition the store does not hold …
+OPERATOR 11-28 FK, decision 7003, disposition ${kk}-9001-2026-11-28-FJ: a new ruling citing the recorded ref …
+OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, disposition ${kk}-9001-2026-11-28-FJ: a serial-comma list ending in an unledgered decision …" 2>/dev/null)"; rc=$?
+same "render: a line naming a recorded disposition ref leaves with the line under it; one naming an unrecorded ref, or an unledgered decision too, stays" \
+    "$rc/$(bash "$SUT" find --bucket "$DR" 7001 | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$DR" 7002 | cut -d ' ' -f 1,3)/$(printf '%s\n' "$drout" | grep -c -e '^OPERATOR 11-28 FJ, disposition [A-Z]*-9001-' -e '^the line directly under')/$(printf '%s\n' "$drout" | grep -c -e "-9002-2026-11-28-FJ: a disposition the store" -e '^OPERATOR 11-28 FK, decision 7003, ' -e '^OPERATOR 11-28 FL, decisions 7001, 7002, and 7003, ')" "0/7001 in-force/7002 in-force/0/3"
+TK="$W/render-2000"; mkled "$TK" long
+tkout="$(r6 "$TK" "$wptr" 2>"$W/tk.err")"; rc=$?
+same "render: 2,000 rule rows over 120 days render a 40-line index within the byte budget" \
+    "$rc/$(printf '%s\n' "$tkout" | para | acct | cut -d ' ' -f 1)/$([ "$(printf '%s' "$tkout" | wc -c)" -le 12000 ] && echo within)/$(grep -c 'over' "$W/tk.err")" "0/fits/within/0"
 
 printf 'not json\n' >> "$L"
 out="$(render "$blk")"; rc=$?
