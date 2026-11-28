@@ -59,13 +59,10 @@ himmel_tmp_ram() {
         probe="${probe%/*}"
         [ -n "$probe" ] || probe=/
     done
-    if [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" != 1 ]; then
-        t="$(stat -f -c %T "$probe" 2>/dev/null)" || t=""
-    fi
-    case "$t" in
-        tmpfs|ramfs) return 0 ;;
-        '') case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/tmp|/var/tmp/*|/private/var/tmp|/private/var/tmp/*) return 0 ;; esac ;;
-    esac
+    t="$(stat -f -c %T "$probe" 2>/dev/null)" || t=""
+    case "$t" in tmpfs|ramfs) return 0 ;; esac
+    [ -z "$t" ] || [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" = 1 ] || return 1
+    case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*|/var/tmp|/var/tmp/*|/private/var/tmp|/private/var/tmp/*) return 0 ;; esac
     return 1
 }
 

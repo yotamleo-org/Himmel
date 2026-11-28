@@ -55,13 +55,17 @@ for r in // /./ /tmp/../ /x/. /tmp /tmp/himmel /dev/shm/x ; do
     got=$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 HIMMEL_TMP_ROOT="$r" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
     check "helper: the temp root $r is unusable" "$got" "$DEPTH $CONC"
 done
-ln -s /dev/shm "$TMP/ramlink"
-got=$(HIMMEL_TMP_ROOT="$TMP/ramlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: a temp root that is a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
-got=$(HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: a missing temp root below a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
-HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh" >/dev/null 2>&1
-check "helper: himmel_tmp_root itself refuses that root" "$?" "1"
+if [ -d /dev/shm ]; then
+    ln -s /dev/shm "$TMP/ramlink"
+    got=$(HIMMEL_TMP_ROOT="$TMP/ramlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
+    check "helper: a temp root that is a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
+    got=$(HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
+    check "helper: a missing temp root below a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
+    HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh" >/dev/null 2>&1
+    check "helper: himmel_tmp_root itself refuses that root" "$?" "1"
+else
+    ok "helper: (no /dev/shm on this host: the symlink-into-RAM rows are skipped)"
+fi
 ln -s / "$TMP/rootlink"
 got=$(HIMMEL_TMP_ROOT="$TMP/rootlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: a temp root that is a symlink to / is unusable" "$got" "$DEPTH $CONC"

@@ -95,15 +95,17 @@ real_path() {
     || himmel_tmp_ram() { case "$1" in /tmp|/tmp/*|/var/tmp|/var/tmp/*|/dev/shm|/dev/shm/*) return 0 ;; esac; return 1; }
 scratch_path() {
     [ -n "$home" ] || return 1
+    himmel_tmp_ram "$1" && return 1
     case "$1" in "$home"/himmel_tmp/run.[!/]*|"$home"/himmel_tmp/session.[!/]*) return 0 ;; esac
     under "$1" "$home" && return 1
-    case "$1" in */himmel_tmp/run.[!/]*|*/himmel_tmp/session.[!/]*) ;; *) return 1 ;; esac
-    ! himmel_tmp_ram "$1"
+    case "$1" in */himmel_tmp/run.[!/]*|*/himmel_tmp/session.[!/]*) return 0 ;; esac
+    return 1
 }
 
 scratch_outside() {
     local t
     t="$(realpath -m -- "${TMPDIR:-/tmp}" 2>/dev/null)" || return 0
+    [ -d "$t" ] || return 0
     ! scratch_path "$t"
 }
 
