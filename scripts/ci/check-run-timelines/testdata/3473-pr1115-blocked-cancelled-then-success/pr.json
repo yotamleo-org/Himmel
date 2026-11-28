@@ -4,5 +4,5 @@
   "baseRefName": "main",
   "mergeStateStatus": "BLOCKED",
   "reviewDecision": null,
-  "source": "HIMMEL-3473 Evidence: mergeable_state blocked, 23/23 required contexts SUCCESS by latest-run, 0 unresolved threads"
+  "source": "Evidence: mergeable_state blocked, 23/23 required contexts SUCCESS by latest-run, 0 unresolved threads"
 }

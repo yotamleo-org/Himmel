@@ -1,4 +1,4 @@
-# forge contract fixtures (HIMMEL-4762)
+# forge contract fixtures
 
 Replayed by `scripts/lib/test-forge-contract.sh` through the `GH_CMD` and
 `BITBUCKET_CMD` stubs. No test here talks to a network.

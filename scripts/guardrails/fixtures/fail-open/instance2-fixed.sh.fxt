@@ -1,5 +1,5 @@
 # Post-fix twin of instance2-provider-fallback.sh.fxt — the shape that
-# shipped as the HIMMEL-1776 instance-2 fix: the sentinel is still produced
+# shipped as the fail-open instance-2 fix: the sentinel is still produced
 # (it names the failure), but it is hard-denied BEFORE the matrix eval, so it
 # can never reach a wildcard cell.
 #

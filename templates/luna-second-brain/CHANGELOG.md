@@ -269,7 +269,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - `scripts/upgrade.sh --plan-paths`: after the plan, prints one
   `PLAN-PATH<TAB><action><TAB><path>` row per entry, annotation-free, so a
-  caller reads paths without parsing the human text (HIMMEL-4796). Default
+  caller reads paths without parsing the human text. Default
   output is unchanged.
 
 ## [0.4.69] — 2026-10-05
@@ -277,8 +277,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 - `.pre-commit-config.yaml`: the shellcheck exclude now covers all of
   `handovers/` instead of a growing list of subdirectories. Every `.sh` there is
-  a session artefact, and one lint finding on it stalled every vault commit
-  (HIMMEL-4471).
+  a session artefact, and one lint finding on it stalled every vault commit.
 
 ## [0.4.68] — 2026-10-05
 
@@ -288,7 +287,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   sequence per hunk. Manual text such as a setext `=======` underline or a
   documented conflict example is no longer mistaken for a marker, so vault text
   is not dropped as a deletion; a malformed hunk falls back to the
-  `.template-merge` sidecar (HIMMEL-4386).
+  `.template-merge` sidecar.
 
 ## [0.4.67] — 2026-10-04
 
@@ -299,7 +298,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   of re-conflicting. A hunk where the vault kept text still goes to the
   `.template-merge` sidecar.
 - `_CLAUDE.md`: "Repo conventions" now says single-writer vaults skip the
-  PR/worktree bullets (HIMMEL-4380).
+  PR/worktree bullets.
 
 ## [0.4.66] — 2026-10-04
 
@@ -311,18 +310,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   The conventional format stays a convention. `/luna-upgrade` overwrites the
   config; an already-installed vault keeps an unreferenced
   `scripts/hooks/check-commit-msg.sh` that can be deleted by hand. The
-  `commit-msg` git shim stays and is harmless with no commit-msg-stage hook
-  (HIMMEL-3642).
+  `commit-msg` git shim stays and is harmless with no commit-msg-stage hook.
 
 ## [0.4.64] — 2026-10-02
 
 ### Fixed
 - `.gitleaks.toml`: allowlist an anchored 40-hex commit SHA and the exact
   literal `runClaudexSharedDispatch`, both false positives that stalled the
-  autosync commit (HIMMEL-4087).
+  autosync commit.
 - `.pre-commit-config.yaml`: `check-json` skips `handovers/**/verdicts/`, and
   the `shellcheck` exclude covers `specs/plan/<KEY>/tools/`, so a fresh vault no
-  longer stalls on judge evidence or plan tooling (HIMMEL-4087).
+  longer stalls on judge evidence or plan tooling.
 
 ## [0.4.63] — 2026-09-29
 
@@ -439,7 +437,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   and silently revert OTHER unstaged files on disk. A freshly scaffolded
   vault now installs `scripts/hooks/install-nostash-hooks.sh`'s stash-free
   wrappers for `pre-commit`/`commit-msg` instead (`pre-push` is unaffected —
-  its two hooks are no-ops on a `.single-writer` vault). (HIMMEL-2223)
+  its two hooks are no-ops on a `.single-writer` vault).
 
 ## [0.4.52] — 2026-09-22
 
@@ -448,16 +446,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   binary before bounding its run; on macOS with Homebrew coreutils the GNU
   binary is `gtimeout`, so the row SKIPped there even when a bound was
   available. It now resolves `timeout` or `gtimeout` inline, SKIPping only
-  when neither is on PATH. (HIMMEL-3439)
+  when neither is on PATH.
 
 ## [0.4.51] — 2026-09-22
 
 ### Added
-- `test-upgrade.sh` regression rows for the two bugs HIMMEL-3406's codex
+- `test-upgrade.sh` regression rows for the two bugs the earlier ticket's codex
   rounds 1-2 caught and fixed: a trailing `--keep` with no value hanging the
   arg parser instead of erroring (T69), and `content_equiv()` misreading a
   genuine standalone trailing `\r` as an EOL-only difference (T70).
-  (HIMMEL-3439)
 
 ## [0.4.50] — 2026-09-22
 
@@ -467,17 +464,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   lone `\r` unmatched and required an extra unconditional strip that then also
   swallowed a file's real, standalone trailing `\r` as a false match.
   Normalizing now runs on the raw content before that strip, so a genuine
-  trailing bare `\r` is never touched. (HIMMEL-3406)
+  trailing bare `\r` is never touched.
 
 ## [0.4.49] — 2026-09-22
 
 ### Fixed
 - `upgrade.sh`: a trailing `--keep` with no value no longer hangs the arg
   parser (`shift 2` failed without consuming the flag, so the loop re-matched
-  `--keep` forever); now a usage error like an unknown argument. (HIMMEL-3406)
+  `--keep` forever); now a usage error like an unknown argument.
 - `content_equiv()`'s EOL-equivalence check now normalizes CRLF pairs only,
   instead of stripping every `\r` — a genuine difference carried by a bare
-  `\r` no longer misreads as identical. (HIMMEL-3406)
+  `\r` no longer misreads as identical.
 
 ## [0.4.48] — 2026-09-22
 
@@ -488,16 +485,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   map from the ordinary content snapshot), so a later run that finds the
   template unchanged for that file does not re-prompt, but a later run where
   the template changes it again does — renew with `--keep`, or take the
-  update. (HIMMEL-3406)
+  update.
 
 ### Fixed
 - `content_equiv()` (the identical-content check `process()` uses before
   deciding a file needs an upgrade at all) now treats a CRLF-vs-LF-only
   difference as identical, for any template-owned file — an editor resave or
-  a Windows checkout no longer reads as a local edit. (HIMMEL-3406)
-- Upstreamed the HIMMEL-3324 pre-commit shellcheck exclude for
+  a Windows checkout no longer reads as a local edit.
+- Upstreamed the pre-commit shellcheck exclude for
   `reports/*-artifacts/` into the template's own `.pre-commit-config.yaml`
-  (previously only present in the live vault's copy). (HIMMEL-3406)
+  (previously only present in the live vault's copy).
 
 ## [0.4.47] — 2026-09-19
 
@@ -513,7 +510,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   keeps it withheld; `.gitignore` is compared as a pattern multiset and stays
   withheld when either side has a `!` negation (order is then semantic), a
   leading-space pattern or an escaped trailing space. The converged write
-  replaces the vault's comments/ordering with the template copy. (HIMMEL-3206)
+  replaces the vault's comments/ordering with the template copy.
 
 ## [0.4.46] — 2026-09-19
 
@@ -525,7 +522,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   vault's git baseline now answers, but only a verified one — the content at
   the stamp commit must hash to the snapshot, so a local edit committed in the
   stamp commit itself is still withheld. A vault with no git baseline stays
-  fail-closed. (HIMMEL-3037)
+  fail-closed.
 
 ## [0.4.45] — 2026-09-19
 
@@ -601,7 +598,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 - **The bundled `github-sync` Obsidian plugin is now opt-in, not a template
-  default (HIMMEL-3066).** It committed the vault from inside Obsidian on its
+  default.** It committed the vault from inside Obsidian on its
   own ~10-minute tick, which raced `scripts/vault-autosync.ps1`/`.sh` (the
   sweeper) committing the same working tree — the sweeper's own sanity gate
   refused to run at all (`AlarmClass: plugin-resurrected`) whenever it found
@@ -619,19 +616,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - The upgrade suite's structural bash-3.2 heredoc checker now honours a
-  `<<-` opener's tab-indented terminator instead of silently skipping it
-  (HIMMEL-2956, follow-up to HIMMEL-2952).
+  `<<-` opener's tab-indented terminator instead of silently skipping it (follow-up).
 
 ## [0.4.28] — 2026-09-12
 
 ### Fixed
-- `upgrade.sh` now parses under macOS bash 3.2 (GitHub #627 / HIMMEL-2952).
+- `upgrade.sh` now parses under macOS bash 3.2 (GitHub #627).
 
 ## [0.4.27] — 2026-09-10
 
 ### Fixed
-- **The HIMMEL-2903 snapshot now fails closed on load, and on a failed digest
-  capture, too (HIMMEL-2918).** Two gaps left from that ticket's round-3 CR
+- **The snapshot now fails closed on load, and on a failed digest
+  capture, too.** Two gaps left from that ticket's round-3 CR
   findings: (1) the stamp's `files` map reader treated a JSON/read error, a
   non-dict top level, and a `files` value that wasn't a dict all the same as
   the one legitimate empty case — a legacy stamp with no `files` key at all —
@@ -650,7 +646,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - **The local-edit baseline is a per-file content snapshot in the stamp; the
-  vault's git history is now only the fallback (HIMMEL-2903).**
+  vault's git history is now only the fallback.**
   `.vault-template.json` gained a `files: {"<rel>": "sha256:<hex>"}` map,
   written at the end of every successful upgrade, recording what the template
   put in each "overwrite"-class file. `scripts/upgrade.sh` compares against
@@ -660,16 +656,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   divergence and silently overwrote the edit. Vaults stamped before this
   version have no map and keep the git behaviour until their next upgrade
   writes one.
-- **A failing `git log` no longer fails open (HIMMEL-2903).** An operational
+- **A failing `git log` no longer fails open.** An operational
   failure resolving the stamp commit (shallow clone, corrupt index, permission
   error) used to be indistinguishable from "no stamp commit", which meant no
-  baseline, which meant the pre-HIMMEL-2886 silent overwrite. It now withholds
+  baseline, which meant the earlier silent overwrite. It now withholds
   the write and says so, matching the `cat-file`/`show` steps. The HEAD gate
   in front of it reads the exact return code: `rev-parse --verify -q HEAD`
   exits 1 for "HEAD names no commit" (a legitimately absent baseline — the
   first upgrade of a freshly `git init`-ed vault proceeds as before) and
   otherwise for an operational refs failure, which withholds like any other.
-- **Snapshot persistence fails closed at every step (HIMMEL-2903).** The stamp
+- **Snapshot persistence fails closed at every step.** The stamp
   is rewritten wholesale, so any run that proceeds without a complete snapshot
   strips the `files` map a vault already has and silently demotes it to the
   poisonable git baseline. A scratch file that cannot be CREATED aborts before
@@ -685,7 +681,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - **`test-vault-git.sh`'s D11e near-miss assertion avoids a pipefail SIGPIPE
-  risk (HIMMEL-2910 follow-up).** `grep -q` under `set -o pipefail` can
+  risk (follow-up).** `grep -q` under `set -o pipefail` can
   SIGPIPE its producer on an early match, flipping a real gitleaks-blocked
   finding to read as a test failure; captures the pipeline into a variable
   first instead of piping into `grep -q` directly.
@@ -694,7 +690,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - **`.gitleaks.toml`'s release-token allowlist tolerates trailing sentence
-  punctuation (HIMMEL-2910).** The anchored regex added in HIMMEL-2886
+  punctuation.** The anchored regex added earlier
   (`^[a-z0-9]+-[a-z0-9]+-pid[0-9]+$`) missed a token followed by punctuation
   — a leg writing `release-token=<token>.` (no backticks) into its LIVE
   bullet let gitleaks' generic-api-key rule capture the trailing `.` into
@@ -706,7 +702,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - **`scripts/upgrade.sh` no longer silently overwrites a vault-local edit to a
-  template-owned config file (HIMMEL-2886).** See the luna-upgrade-all commit
+  template-owned config file.** See the luna-upgrade-all commit
   for the full mechanism (STAMP_COMMIT-based local-edit detection); this bump
   ships the fix in `scripts/upgrade.sh` itself, which is template-owned and
   self-refreshes on every vault's next upgrade.
@@ -714,20 +710,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [0.4.15] — 2026-09-10
 
 ### Added
-- **`.gitleaks.toml` carries the queue-lock release-token allowlist (HIMMEL-2886).**
+- **`.gitleaks.toml` carries the queue-lock release-token allowlist.**
   Every leg writes a release token shaped `<host>-<arch>-pid<N>` into its handover
-  doc's LIVE bullet by design (HIMMEL-2813); without this anchored regex, gitleaks'
+  doc's LIVE bullet by design; without this anchored regex, gitleaks'
   generic-api-key rule flags the line on entropy and blocks the vault's github-sync
   autosync commit. Previously a vault-local fix only — `/luna-upgrade` silently
   reverted it (pure overwrite, nothing printed) because the template didn't carry it.
-- **`.pre-commit-config.yaml` carries the console-kit shellcheck exclude (HIMMEL-2886).**
+- **`.pre-commit-config.yaml` carries the console-kit shellcheck exclude.**
   Archived console-kit scripts under `handovers/**/specs/console-kit-*/` are scratchpad
   copies, not shipped code; linting them stalled the same autosync sweep. Same silent-
   revert history as above.
 
 ### Fixed
 - **`luna-upgrade-all apply` no longer silently overwrites a vault-local edit to a
-  template-owned config file (HIMMEL-2886).** For an "overwrite"-class file the vault
+  template-owned config file.** For an "overwrite"-class file the vault
   has committed a local edit to since its last stamped upgrade, the run now withholds
   that one write, prints `local edits withheld (not overwritten): <file> (backup: <path>)` with the
   lost hunk's diff, and does not classify the run `clean-upgrade` (or write the version
@@ -736,7 +732,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [0.3.1] — 2026-07-28
 
 ### Changed
-- **`_CLAUDE.md` trimmed to directives (HIMMEL-480).** The operating manual is read
+- **`_CLAUDE.md` trimmed to directives.** The operating manual is read
   every session in every vault instantiated from this template, so reference-shaped
   content earns its place or goes. Removed: an internal himmel process note about
   escalating a producing command, upstream-path asides pointing outside the vault,
@@ -752,18 +748,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [0.3.0] — 2026-07-13
 
 ### Added
-- **CONTRA layer (LUNA-94):** `_Templates/Decision.md` scaffold template with `claim:`/
-  `assumption:` premise frontmatter (LUNA-95); `_CLAUDE.md` decision-note contract + the
+- **CONTRA layer:** `_Templates/Decision.md` scaffold template with `claim:`/
+  `assumption:` premise frontmatter; `_CLAUDE.md` decision-note contract + the
   Contradiction-Resolution Policy — reconcile runbooks are propose-only, conflict proposals land
-  in `00-Inbox/` with a conflict-note frontmatter contract (LUNA-98); `decision` and `conflict`
+  in `00-Inbox/` with a conflict-note frontmatter contract; `decision` and `conflict`
   added to the note-type list. Pairs with the himmel obsidian-triage `/contra` skill (ghost-self +
-  bridge passes, LUNA-96/97).
+  bridge passes).
 
 ## [0.2.2] — 2026-07-09
 
 ### Fixed
-- **pre-commit auto-fixers no longer rewrite machine-generated `.manifest.json`**
-  (HIMMEL-834). The ingest pipeline (single writer) emits the manifest without
+- **pre-commit auto-fixers no longer rewrite machine-generated `.manifest.json`**.
+  The ingest pipeline (single writer) emits the manifest without
   a trailing newline; `end-of-file-fixer` rewriting it at commit time fought
   the generator and — with unstaged changes present (e.g. another session's
   `.obsidian` state) — entered pre-commit's stash-rollback path, which can
@@ -776,8 +772,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ## [0.2.1] — 2026-06-29
 
 ### Fixed
-- **Windows pre-commit crash on non-ASCII (Hebrew/CJK/accented) filenames**
-  (HIMMEL-615). `trailing-whitespace` / `end-of-file-fixer` print each fixed
+- **Windows pre-commit crash on non-ASCII (Hebrew/CJK/accented) filenames**.
+  `trailing-whitespace` / `end-of-file-fixer` print each fixed
   path to a cp1252 stdout, so a non-ASCII source-note name raised
   `UnicodeEncodeError` — and the fixer rewrote the file *before* crashing,
   leaving a silent whitespace-only diff. Both fixers are now constrained to an
@@ -790,34 +786,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - **Version anchor was not bumped, so `/luna-upgrade` reported "already
-  current" and stranded template changes** (HIMMEL-521). `upgrade.sh` reads
+  current" and stranded template changes**. `upgrade.sh` reads
   `marketplace.json metadata.version`, but the prior change bumped only the
   scaffold seed (`.vault-template.json`). Bumped the authoritative anchor to
   `0.2.0` and added a regression guard (`test-upgrade` T26) asserting the two
   version sources stay in sync.
 - **`vault-autosync` skipped the push whenever a pre-commit auto-fixer touched
-  a staged file** (HIMMEL-501) — i.e. on nearly every save. Added a single
+  a staged file** — i.e. on nearly every save. Added a single
   re-stage-and-retry pass. A real gitleaks secret block still aborts the push;
   the egress guard is fully preserved.
 
 ### Changed
-- **pre-commit no longer rewrites `.md` files** (HIMMEL-501). `trailing-whitespace`
+- **pre-commit no longer rewrites `.md` files**. `trailing-whitespace`
   and `end-of-file-fixer` now exclude `.md`, so Markdown hard-line-breaks (two
   trailing spaces) in your notes are never silently stripped. `.md` is still
   scanned by gitleaks / check-yaml / check-json.
-- **`.gitignore` now ignores `/.worktrees/`** (HIMMEL-460) so a vault `git add -A`
+- **`.gitignore` now ignores `/.worktrees/`** so a vault `git add -A`
   autosync can't recapture root worktree dirs as phantom submodules.
 
 ### Added
 - `scripts/test-vault-git.sh` + `.ps1` — coverage for the autosync re-stage/retry
-  path and the preserved secret-block invariant (HIMMEL-501).
+  path and the preserved secret-block invariant.
 
 ## [0.1.1] — 2026-06-20
 
 ### Fixed
 - Route Steph Ango's bundled Obsidian skill pack to its own upstream marketplace
   (`obsidian@obsidian-skills`) instead of a bare-SHA pin, which is not
-  installable (HIMMEL-449/435).
+  installable .
 
 ## [0.1.0] — 2026-06-19
 
@@ -826,4 +822,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   (`scripts/upgrade.sh` / `.ps1`) — refreshes template-owned files (config,
   bundled-plugin assets, scripts, scaffold docs) without touching user content
   (journal, notes, clips), with a 3-way `_CLAUDE.md` merge and fail-closed
-  version stamping (HIMMEL-389).
+  version stamping.

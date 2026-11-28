@@ -1,5 +1,5 @@
 // Post-fix twin of instance3-preflight-unguarded.mjs.fxt — the shape that
-// shipped as the HIMMEL-1776 instance-3 fix: a non-finite reading is an
+// shipped as the fail-open instance-3 fix: a non-finite reading is an
 // explicit UNKNOWN reason (refuse), never a number that silently fails the
 // threshold comparison.
 //

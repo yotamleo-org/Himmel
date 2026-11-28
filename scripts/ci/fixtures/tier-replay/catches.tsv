@@ -1,4 +1,4 @@
-# The live CATCH events of the HIMMEL-6579 test-value audit (2026-10-20), one per row:
+# The live CATCH events of the test-value audit (2026-10-20), one per row:
 # pr<TAB>head<TAB>job family<TAB>failing suite (repo path), or - for a non-shard job.
 # PR 2822 (test-check-new-shell-platform-guard.sh, since deleted) is the 65th event and is left out.
 3208	87cdc3af0	secret-scan	-

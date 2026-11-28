@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# HIMMEL-3154 fixture: frozen snapshot of this script at commit
+# Fixture: frozen snapshot of this script at commit
 # 6fe4ad205612f59c71c8354ff9f5981c5d23bb5f (round-3-shipped, the
-# `command -v go_gate` version, pre HIMMEL-3142 round 4's unset+declare-F
+# `command -v go_gate` version, pre ACME-3142 round 4's unset+declare-F
 # fix). That commit's PR branch was deleted on squash-merge; the blob is
 # unreachable from a fresh clone of origin. Captured here from a local
-# object store that still had it loose (HIMMEL-3154). Used by
-# test-merge-on-green.sh's RED controls (labels HIMMEL-3142-RC6-RC and
-# HIMMEL-3142-RC7-RC).
+# object store that still had it loose. Used by
+# test-merge-on-green.sh's RED controls (labels ACME-3142-RC6-RC and
+# ACME-3142-RC7-RC).
 # ---
 # handover/merge-on-green.sh — sanctioned auto-merge chokepoint for armed chains.
 #
-# HIMMEL-1042. Armed/overnight chains build each ticket to a green, CR-clean PR
+# ACME-1042. Armed/overnight chains build each ticket to a green, CR-clean PR
 # and STOP: the merge action the `merge` leg runs itself hits the Opus auto-mode
 # classifier ("Merge Without Review") and is denied. arm-resume does NOT relaunch
 # with --dangerously-skip-permissions (that would turn off ALL guards), so the
@@ -20,9 +20,9 @@
 # specific standing allow-rule — `Bash(bash scripts/handover/merge-on-green.sh:*)`
 # — never a raw `gh pr merge` (still classifier-blocked) and never a permission
 # widening. It merges ONLY on: opt-in (ARMAUTOMERGE=1) AND a PRIVATE github repo
-# — or, HIMMEL-2869, the ONE configured public origin, live-verified under
+# — or, ACME-2869, the ONE configured public origin, live-verified under
 # branch protection with required status checks — AND the PR targets that repo's
-# DEFAULT branch (HIMMEL-1080, coderabbit public
+# DEFAULT branch (ACME-1080, coderabbit public
 # round: repo-bound alone still let it merge a PR against ANY base, even though
 # inject-initiative.sh documents the scope as "squash-merge to PRIVATE main")
 # AND check-ci.sh exit 0 (all checks green + all review threads resolved + no
@@ -30,14 +30,14 @@
 # merge time (`--match-head-commit`). Public propagation stays operator/bridge.
 #
 # The base-branch binding is RE-VERIFIED immediately before merging, after the
-# check-ci gate (HIMMEL-1080 CR round-1, codex-adv): check-ci.sh watches CI to
+# check-ci gate (ACME-1080 CR round-1, codex-adv): check-ci.sh watches CI to
 # green and can block for minutes, and GitHub allows retargeting a PR's base
 # (`gh pr edit --base`) WITHOUT moving its head SHA — so a base checked once,
 # early, can go stale during that window, and `--match-head-commit` alone would
 # not catch it (it only pins the HEAD). A fresh base/default-branch read that
 # disagrees with the certified base fails closed, same as the first check.
 #
-# RESIDUAL, tracked as HIMMEL-1105 (codex-adv round-2): the re-verification and
+# RESIDUAL, tracked as ACME-1105 (codex-adv round-2): the re-verification and
 # the `gh pr merge` are two separate API calls, so a retarget landing in the
 # gap between them still slips through. That window is IRREDUCIBLE client-side
 # — `gh pr merge` pins the head (`--match-head-commit`) but offers no
@@ -46,7 +46,7 @@
 # minutes (a check-ci CI watch) -> one round-trip. Closing the remainder needs
 # enforcement at the GitHub merge boundary itself (a repository ruleset or a
 # merge queue) — server-side and outside this agent-writable worktree, which is
-# also what HIMMEL-1056 wants for this same lever. Not reordering the local
+# also what ACME-1056 wants for this same lever. Not reordering the local
 # audit I/O below to shave it further: those are two local file writes against
 # a network round-trip, and the MERGING record is deliberately written BEFORE
 # the merge so a crash still leaves a durable trace.
@@ -62,20 +62,20 @@
 #   --dry-run          run every gate, print the intended merge, then STOP
 #                      (no merge)
 #   --jira-transition  opt IN to auto-transitioning the ticket on this merge
-#                      (HIMMEL-3143 — see "Jira auto-transition is opt-in"
+#                      (ACME-3143 — see "Jira auto-transition is opt-in"
 #                      below; default is to report what it would have done)
 #
 # After a CONFIRMED merge it best-effort prunes the local worktree checked out
-# on the PR's head branch (HIMMEL-1970) — plain `git worktree remove`, never
+# on the PR's head branch — plain `git worktree remove`, never
 # --force; a dirty, locked, tip-moved or own-cwd tree is reported and kept, and
-# an IN-USE tree (a live process holding it, HIMMEL-2227) is now detected up
+# an IN-USE tree (a live process holding it, ACME-2227) is now detected up
 # front and skipped rather than let git's non-atomic-on-Windows remove gut it —
 # a remove that still fails part-way through is reported as `gutted`, never as
 # "kept". The outcome rides the MERGED audit line as
 # `prune=<outcome> branch=<outcome>` and NEVER changes the exit code.
 #
 # It also clears the branch's pending CR marker through the sanctioned
-# chokepoint `scripts/cr/clear-cr-marker.sh` (HIMMEL-1346) — never a raw `rm`,
+# chokepoint `scripts/cr/clear-cr-marker.sh` — never a raw `rm`,
 # so the ledger/CI gates still decide. Timing is forced: the clear runs right
 # after the check-ci gate and BEFORE the merge, because after a squash merge the
 # evidence the chokepoint needs is gone — GitHub's deleteBranchOnMerge removes
@@ -103,7 +103,7 @@
 #       branch is not the repo's default branch (undeterminable counts too) —
 #       refused fail-closed. Also returned by the pre-merge re-verification of
 #       the same binding (see above) if the base changed after the gate.
-#       HIMMEL-2869: also returned when the repo is public and is NOT the
+#       ACME-2869: also returned when the repo is public and is NOT the
 #       configured public origin, or IS the configured public origin but its
 #       branch protection is unreadable or lacks required status checks —
 #       at either the guard-2b check or the pre-merge re-check.
@@ -119,7 +119,7 @@
 #       MERGED state at the certified sha but a different base (a concurrent
 #       retarget — same two windows), or a gh-accepted merge the PR never
 #       confirmed as MERGED). Also an INDETERMINATE outcome: a gh FAILURE whose
-#       PR was still OPEN through the bounded confirmation poll (HIMMEL-1697 —
+#       PR was still OPEN through the bounded confirmation poll (ACME-1697 —
 #       a merge accepted server-side but reported as failed can still land, so
 #       an unproven outcome is reported as pending-unconfirmed, never REFUSED)
 #   16  audit sink not writable, or the MERGING record could not be written —
@@ -127,7 +127,7 @@
 #   17  policy-refused: base branch policy explicitly prohibits the merge, or
 #       green checks still leave BLOCKED + REVIEW_REQUIRED before merging —
 #       refused; an unsatisfiable review rule needs a human admin action.
-#       HIMMEL-2919: also returned when HIMMEL_CONSOLE_LEG is truthy and the
+#       ACME-2919: also returned when HIMMEL_CONSOLE_LEG is truthy and the
 #       console's GO file for this PR at the certified head is missing, stale
 #       or unresolvable — checked after check-ci, before any merge call, on
 #       --dry-run too (see the console-GO gate below)
@@ -140,15 +140,15 @@
 #                          every console-spawned leg. Truthy => the merge needs
 #                          <handover_root>/.locks/go/<pr>.<certified head sha>
 #                          containing head=<that sha>, written by the console
-#                          via chief-kit/go.sh (HIMMEL-2919). Unset/falsy =>
+#                          via chief-kit/go.sh. Unset/falsy =>
 #                          no GO gate.
 #   HANDOVER_DIR           Where handover_root resolves that GO file
 #                          (scripts/lib/handover-path.sh); read only under
 #                          HIMMEL_CONSOLE_LEG.
 #
-# Jira auto-transition is opt-in per merge (HIMMEL-3143; --jira-transition
+# Jira auto-transition is opt-in per merge (ACME-3143; --jira-transition
 # above). It used to fire unconditionally on every merge and closed
-# HIMMEL-2975 while sibling work (T1, T6) was still outstanding — one of the
+# ACME-2975 while sibling work (T1, T6) was still outstanding — one of the
 # two closes had no open PR, no branch and no commit referencing the ticket
 # at all, because the owed work lived only in a design doc's task list. An
 # "only transition when no other PR references this ticket" heuristic
@@ -170,7 +170,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GH="gh"
 CHECK_CI="$SCRIPT_DIR/../check-ci.sh"
-# The ONE public repo armed auto-merge may target (HIMMEL-2869). Deliberately a
+# The ONE public repo armed auto-merge may target. Deliberately a
 # fixed literal, NOT environment-overridable: the GATE INTEGRITY paragraph above
 # forbids an env seam on a merge gate, and this one would be the WIDENING kind —
 # a contaminated launching environment could point the lever at an arbitrary
@@ -268,7 +268,7 @@ PUBLIC_ORIGIN_DETAIL=""
 
 # public_origin_merge_allowed <nwo> <default-branch> [reason-suffix]
 #
-# HIMMEL-2869. The private-only boundary (guard 2b / the pre-merge re-check)
+# ACME-2869. The private-only boundary (guard 2b / the pre-merge re-check)
 # widens to admit ONE named public repo — the configured public origin — and
 # ONLY while GitHub itself is enforcing required status checks on the branch
 # being merged into. That protection is the whole basis of the relaxation: on a
@@ -358,7 +358,7 @@ pr_state=${meta%%|*}; _rest=${meta#*|}
 pr_url=${_rest%%|*}; _rest=${_rest#*|}
 pr_num=${_rest%%|*}; _rest=${_rest#*|}
 sha=${_rest%%|*}; _rest=${_rest#*|}
-# headRefName is parsed LAST (HIMMEL-1970): git allows `|` in a branch name, so
+# headRefName is parsed LAST: git allows `|` in a branch name, so
 # the trailing field absorbs any separator the head branch happens to carry
 # rather than truncating it — base branches here are the repo default and never
 # contain one.
@@ -427,13 +427,13 @@ fi
 
 # 2b. Private-repo guard — on the (now cwd-bound) repo, fail CLOSED. Public or
 # undeterminable ⇒ refuse; public propagation stays an operator/bridge step.
-# Folds the default branch into this SAME query (HIMMEL-1080, coderabbit): the
+# Folds the default branch into this SAME query (ACME-1080, coderabbit): the
 # base-branch guard below needs it too, and this avoids a second API round-trip.
 # defaultBranchRef is NULLABLE (a repo can have no default branch) — coalesce
 # to "" (CodeRabbit) so a null field reads as "undeterminable" below instead of
 # jq's literal "null" string slipping past the -z check as a non-empty value.
 #
-# HIMMEL-2869: the boundary widens for ONE named public repo (the configured
+# ACME-2869: the boundary widens for ONE named public repo (the configured
 # public origin), and only while it is live-verified under branch protection
 # with required status checks — see public_origin_merge_allowed above.
 repo_meta=$("$GH" repo view "$nwo" --json isPrivate,defaultBranchRef \
@@ -446,7 +446,7 @@ if [ "$is_private" != "true" ] && ! public_origin_merge_allowed "$nwo" "$default
     exit 12
 fi
 
-# 2c. Base-branch guard (HIMMEL-1080, coderabbit public round) — this lever was
+# 2c. Base-branch guard (ACME-1080, coderabbit public round) — this lever was
 # repo-bound but NOT base-branch-bound: it would merge ANY open PR in the
 # private repo regardless of base, even though inject-initiative.sh:236
 # documents the scope as "squash-merge to PRIVATE main". Fail CLOSED: an
@@ -465,13 +465,13 @@ fi
 # 3. Green gate — check-ci.sh exit 0 is the only pass. It watches CI to green,
 # then re-verifies review state + head binding. Any other rc = not merge-safe.
 # No flags passed, so the watch is bounded by CHECK_CI_MAX_WAIT (default 540s,
-# HIMMEL-2062) the same as every other caller — that same env var tunes both.
+# ACME-2062) the same as every other caller — that same env var tunes both.
 if [ ! -f "$CHECK_CI" ]; then
     echo "merge-on-green: check-ci.sh not found at $CHECK_CI — cannot certify green. Refusing." >&2
     audit "REFUSED reason=no-check-ci repo=$nwo pr=#$pr_num"
     exit 14
 fi
-# CodeRabbit availability, for the DURABLE record (HIMMEL-2380). Read
+# CodeRabbit availability, for the DURABLE record. Read
 # IMMEDIATELY before check-ci.sh, and deliberately not earlier (codex-1, CR
 # round 1): check-ci.sh runs this same probe at its own startup, so the value
 # recorded here is only honest to the extent that the two reads see the same
@@ -493,7 +493,7 @@ fi
 # gate's output in front of an operator live. The narrowing is the honest trade;
 # the residual is recorded here rather than papered over.
 #
-# This is the honesty half of HIMMEL-2380 for the UNATTENDED path. check-ci.sh
+# This is the honesty half of ACME-2380 for the UNATTENDED path. check-ci.sh
 # streams to this script's stdout, so an operator watching a live run already
 # sees whatever it says — but an ARMAUTOMERGE chain merges with nobody watching,
 # and the audit log is the only thing anyone reads afterwards. `gate=check-ci:0`
@@ -516,7 +516,7 @@ if [ "$ci_rc" -ne 0 ]; then
     exit 14
 fi
 
-# HIMMEL-2919 — console-GO gate. A console-spawned leg (headed-arm-leg.sh
+# ACME-2919 — console-GO gate. A console-spawned leg (headed-arm-leg.sh
 # exports HIMMEL_CONSOLE_LEG=1) merges ONLY on its console's GO: a file the
 # console writes with chief-kit/go.sh under the handover root, bound to THIS
 # PR and to the head sha check-ci just certified — the same $sha
@@ -526,7 +526,7 @@ fi
 # reports the refusal too. Unset marker: skipped whole — the resolver is not
 # even sourced, so operator sessions are unchanged.
 #
-# The actual file check is scripts/lib/go-gate.sh's go_gate() (HIMMEL-3142) —
+# The actual file check is scripts/lib/go-gate.sh's go_gate() —
 # shared with block-unresolved-cr-merge.sh's own gh-pr-merge gate, so the two
 # cannot drift on what "the GO binds" means.
 if _truthy "${HIMMEL_CONSOLE_LEG:-}"; then
@@ -562,13 +562,13 @@ if _truthy "${HIMMEL_CONSOLE_LEG:-}"; then
     fi
 fi
 
-# MARKER CLEAR (HIMMEL-1346) — a merge used to leave the branch's cr-pending
+# MARKER CLEAR — a merge used to leave the branch's cr-pending
 # marker behind, and because the marker lives in the SHARED git-common-dir while
 # check-cr-marker-on-pr-create.sh resolves the branch from the session cwd, that
 # stale marker then HARD-BLOCKED `gh pr create` on unrelated branches (19 such
 # markers accumulated in this checkout by 2026-08-20).
 #
-# Always through clear-cr-marker.sh, never a raw `rm` (HIMMEL-1064): the ledger
+# Always through clear-cr-marker.sh, never a raw `rm`: the ledger
 # + CI gates must still decide, and a bare `rm` is the self-declare-clean pattern
 # the auto-mode classifier flags. Ordering: HERE — after the green gate, before
 # the merge — not after it. Post-merge the chokepoint cannot pass at all: the
@@ -607,7 +607,7 @@ clear_cr_marker_for_branch() {
         MARKER_RESULT="cleared"
     else
         MARKER_RESULT="clear-rc=$rc"
-        echo "merge-on-green: could not clear the CR marker for '$branch' (clear-cr-marker exit $rc) — it stays in $common/cr-pending and will block \`gh pr create\` for any branch resolved from a session cwd in this checkout until it is cleared (HIMMEL-1346)." >&2
+        echo "merge-on-green: could not clear the CR marker for '$branch' (clear-cr-marker exit $rc) — it stays in $common/cr-pending and will block \`gh pr create\` for any branch resolved from a session cwd in this checkout until it is cleared." >&2
     fi
     return 0
 }
@@ -615,7 +615,7 @@ clear_cr_marker_for_branch() {
 # nothing.
 [ "$DRY_RUN" -eq 1 ] || clear_cr_marker_for_branch "$head_branch"
 
-# HIMMEL-2887: check-ci proved green, but a ruleset can still require a review
+# ACME-2887: check-ci proved green, but a ruleset can still require a review
 # the automation identity cannot supply. Read the PR's effective policy, not
 # classic protection's nullable review field. Keep the base/privacy re-checks
 # below last, after this additional round-trip and the marker-clear work.
@@ -633,7 +633,7 @@ if [ "$policy" = "BLOCKED|REVIEW_REQUIRED" ]; then
     exit 17
 fi
 
-# 3b. Base-branch re-verification (HIMMEL-1080 CR round-1, codex-adv) — guard 2c
+# 3b. Base-branch re-verification (ACME-1080 CR round-1, codex-adv) — guard 2c
 # above only proved the base binding at QUERY time, but check-ci.sh just above
 # WATCHES CI and can block for minutes. GitHub allows retargeting a PR's base
 # (`gh pr edit --base`) WITHOUT moving its head SHA, so the base checked at
@@ -648,13 +648,13 @@ fi
 # effectively "immediately before merging". Same nullable-defaultBranchRef
 # coalesce as guard 2b (CodeRabbit).
 #
-# HIMMEL-1080 CR round-3 (coderabbit): fold isPrivate into the SAME pre-merge
+# ACME-1080 CR round-3 (coderabbit): fold isPrivate into the SAME pre-merge
 # repo view call as the default branch (no extra round-trip, mirroring guard
 # 2b's combined query). The private-only boundary (guard 2b) is subject to the
 # SAME CI-wait staleness window as the base binding — a repo made PUBLIC during
 # the check-ci watch would otherwise merge on the stale guard-2b isPrivate.
 #
-# HIMMEL-2869: the guard-2b widening is re-verified here too, and the
+# ACME-2869: the guard-2b widening is re-verified here too, and the
 # protection READ is re-done FRESH — never the guard-2b PUBLIC_ORIGIN_* result
 # — because branch protection can be weakened during check-ci.sh's multi-minute
 # watch exactly like isPrivate and the base can (the same staleness class the
@@ -710,7 +710,7 @@ if ! audit "MERGING repo=$nwo pr=#$pr_num sha=$sha gate=check-ci:0 cr=$CR_STATE"
 fi
 
 # Re-query state TOGETHER with headRefOid + baseRefName (codex-adv review,
-# HIMMEL-1394): shared by BOTH the failure-recovery path AND the success-path
+# ACME-1394): shared by BOTH the failure-recovery path AND the success-path
 # confirmation poll below. Callers decide whether an API failure means
 # unconfirmed or indeterminate; do not collapse it into an empty state,
 # because that would turn an unreadable result into a false conclusion.
@@ -720,12 +720,12 @@ fi
 # MERGED state read afterward could belong to a DIFFERENT commit a concurrent
 # actor merged in the gap between gh's failure and this re-query (headRefOid),
 # or the SAME certified sha merged after a concurrent retarget (baseRefName) —
-# the exact staleness class the pre-merge guard above (3b, HIMMEL-1080)
+# the exact staleness class the pre-merge guard above (3b, ACME-1080)
 # re-verifies for the primary merge attempt; the recovery path needs the same
 # check on ITS OWN re-query, since --match-head-commit pins only the head,
 # never the base.
 #
-# Success-path use (codex-adv review, HIMMEL-1394): a zero `gh pr merge` exit
+# Success-path use (codex-adv review, ACME-1394): a zero `gh pr merge` exit
 # means --match-head-commit confirmed $sha at ACCEPTANCE time, but under a
 # merge queue that acceptance is not the merge itself — the PR can sit queued
 # (see the poll comment further down), and a concurrent retarget or a
@@ -735,7 +735,7 @@ fi
 # does, not just a bare `state` read.
 #
 # Pinned to the PR identity resolved above (#number + repo), NEVER the
-# selector-less cwd-branch resolution (HIMMEL-1694): `gh` resolves a bare
+# selector-less cwd-branch resolution: `gh` resolves a bare
 # `pr view` from the CURRENT branch, and a post-merge checkout switch (or a
 # cwd that is not the PR's worktree) would make the re-query miss — or hit a
 # different PR — after the merge already landed.
@@ -744,7 +744,7 @@ pr_state_and_head_now() {
 }
 
 # Bounded confirmation poll over that re-query, shared by the success path and
-# (HIMMEL-1697) the failure-recovery path. A merge can be accepted server-side
+# the failure-recovery path. A merge can be accepted server-side
 # and only reflected moments later — under a merge queue, or when gh reports a
 # failure for a request that actually landed (a lost/timed-out response). One
 # re-query cannot tell "not merged" from "not merged YET", so both callers poll:
@@ -753,7 +753,7 @@ pr_state_and_head_now() {
 # query status, so a persistent API failure is distinguishable from a genuine
 # OPEN read — a single transient failure mid-poll just retries). Always 0.
 POLL_STATE=""; POLL_HEAD=""; POLL_BASE=""; POLL_QUERY_RC=0
-# Sleep seam (HIMMEL-1953), same shape as check-ci.sh's CHECK_CI_SLEEP_CMD: the
+# Sleep seam, same shape as check-ci.sh's CHECK_CI_SLEEP_CMD: the
 # only wall-clock wait in this script, so a hermetic suite injects `:` and pays
 # nothing for a simulated poll. The cost was already distorting the tests — case
 # 11e of test-merge-on-green.sh drives the not-MERGED branch with CLOSED rather
@@ -784,14 +784,14 @@ poll_merge_state() {
     return 0
 }
 
-# HIMMEL-2227 — worktree_in_use / worktree_intact, shared with clean-garden.sh
+# ACME-2227 — worktree_in_use / worktree_intact, shared with clean-garden.sh
 # (the OTHER caller of a non-atomic-on-Windows `git worktree remove`; see the
 # measured repro table and reasoning in that file's header).
 # shellcheck source=scripts/lib/worktree-inuse.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/worktree-inuse.sh"
 
-# HIMMEL-1970 — close the worktree lifecycle loop at the merge itself. A merged
+# ACME-1970 — close the worktree lifecycle loop at the merge itself. A merged
 # ticket's worktree used to outlive its PR until someone remembered to run
 # `/clean`, so new-and-dead trees piled up within days of a garden sweep. This
 # is the same prune `/clean` (scripts/clean-garden.sh) would do later, applied
@@ -800,7 +800,7 @@ poll_merge_state() {
 #   * plain `git worktree remove`, NEVER --force: git itself refuses on
 #     uncommitted or untracked work, so a dirty tree is reported and kept —
 #     BUT that atomicity assumption does not hold for an IN-USE tree on
-#     Windows (HIMMEL-2227): git-for-Windows deletes with POSIX semantics, so
+#     Windows: git-for-Windows deletes with POSIX semantics, so
 #     an open handle does not stop the delete, it only stops the final rmdir —
 #     after the contents and the admin entry are already gone. That is why
 #     `worktree_in_use` probes BEFORE the remove, and `worktree_intact` checks
@@ -811,11 +811,11 @@ poll_merge_state() {
 #     KEEP list uses it), so it must gate this path too;
 #   * the local branch tip must equal the merged sha, clean-garden's
 #     exact-head-match rule — commits pushed after the squash merge (the
-#     HIMMEL-1410 loss mode) keep the tree.
+#     ACME-1410 loss mode) keep the tree.
 # Sets PRUNE_RESULT / PRUNE_BRANCH for the MERGED audit line and ALWAYS returns
 # 0: a merge that landed must never be reported as failed because a local
 # directory could not be tidied up.
-# HIMMEL-2517 — is a shell-test runner executing INSIDE this worktree right now?
+# ACME-2517 — is a shell-test runner executing INSIDE this worktree right now?
 #
 # Two distinct populations have to be caught, and only one of them is in the
 # suite lock's owner file (`$TMPDIR/himmel-shell-suite-<slug>.lock/owner`):
@@ -843,7 +843,7 @@ poll_merge_state() {
 # negative is the 422-red artifact.
 #
 # Probe-then-act, not a lock — the SAME residual TOCTOU window worktree_in_use
-# documents for itself, already tracked as HIMMEL-2229 (round-7 CR finding
+# documents for itself, already tracked as ACME-2229 (round-7 CR finding
 # codex-1 raised it against this function too). A runner starting between this
 # check and the `git worktree remove` below is not caught. That window is
 # milliseconds, and it is a different event from the one this closes: every
@@ -1028,15 +1028,15 @@ prune_merged_worktree() {
         return 0
     fi
 
-    # HIMMEL-2517 — a live shell-suite run INSIDE the tree is its own refusal,
-    # checked before the HIMMEL-2227 rename probe because that probe cannot see
+    # ACME-2517 — a live shell-suite run INSIDE the tree is its own refusal,
+    # checked before the ACME-2227 rename probe because that probe cannot see
     # this case at all: on POSIX a process's cwd blocks neither the rename nor
     # the rmdir, so the probe returns "free to remove" and the prune succeeds —
     # deleting every suite path out from under a running
     # `scripts/ci/run-shell-tests.sh`. Measured twice on 2026-09-05 (PRs #2133,
     # #2134): the runner kept going against vanished paths and rendered
     # PASS 6 / FAIL 422, of which 421 were rc=127. The runner posts its own
-    # after-report (HIMMEL-2383), so a merged, green PR can acquire a permanent
+    # after-report, so a merged, green PR can acquire a permanent
     # 422-red record from a race that has nothing to do with its diff.
     if worktree_has_live_suite_run "$path_norm"; then
         PRUNE_RESULT="suite-running-kept"
@@ -1044,12 +1044,12 @@ prune_merged_worktree() {
         return 0
     fi
 
-    # HIMMEL-2227 — in-use detection BEFORE the remove, because the remove is
+    # ACME-2227 — in-use detection BEFORE the remove, because the remove is
     # NOT atomic. Measured on Windows (git-for-Windows deletes with POSIX
     # semantics, so open handles do NOT stop it): with a native process holding
     # a directory inside the tree, `git worktree remove` deletes the CONTENTS,
     # deregisters the admin entry, and only then fails the final rmdir — leaving
-    # exactly the HIMMEL-2227 wreck (directory present, empty, no `.git`, no
+    # exactly the ACME-2227 wreck (directory present, empty, no `.git`, no
     # `worktree list` row). The old code called that "left in place".
     if worktree_in_use "$path_norm"; then
         PRUNE_RESULT="$WORKTREE_INUSE_RESULT"
@@ -1082,10 +1082,10 @@ prune_merged_worktree() {
     return 0
 }
 
-# AFTER-REPORT PENDING MARKER (HIMMEL-2383) — a merge lands well before the
+# AFTER-REPORT PENDING MARKER — a merge lands well before the
 # covering scoped suite's SUMMARY necessarily reaches the PR as a comment (the
 # suite can still be running, or a closed parent session never got to post
-# it — the HIMMEL-2360/2371 incident this ticket exists to structurally
+# it — the ACME-2360/2371 incident this ticket exists to structurally
 # catch). scripts/chief/base-status.sh's live gh query is the authoritative
 # PENDING/RED detector; this is a durable LOCAL trace of the same gap at
 # merge time, same marker-dir shape as the cr-pending marker above, so a
@@ -1104,7 +1104,7 @@ record_after_report_pending_marker() {
 
     # Same detection as base-status.sh: the runner's literal '== Summary =='
     # + 'PASS:' block, never prose that merely mentions test results — AND
-    # bound to the certified merge SHA (HIMMEL-2383 CR finding codex-5,
+    # bound to the certified merge SHA (ACME-2383 CR finding codex-5,
     # round 2): without the head check, a stale report from an EARLIER
     # revision of this PR would clear the local pending marker for the sha
     # that actually merged, same staleness class base-status.sh's own
@@ -1145,7 +1145,7 @@ record_after_report_pending_marker() {
     return 0
 }
 
-# HIMMEL-374: best-effort Jira auto-transition on merge — structural fix for
+# ACME-374: best-effort Jira auto-transition on merge — structural fix for
 # backlog drift (a ticket left open after its work landed), rather than
 # relying on the periodic reconciler to catch it later. Never fails the
 # merge: every step degrades to a skip/failed result recorded on the audit
@@ -1206,7 +1206,7 @@ jira_auto_transition_on_merge() {
         "") JIRA_AUTO_TRANSITION_RESULT="skip=cannot-verify-type key=$key"; return 0 ;;
     esac
 
-    # HIMMEL-3143: opt-in per merge, not a heuristic (see the file header).
+    # ACME-3143: opt-in per merge, not a heuristic (see the file header).
     # Report what WOULD have happened and stop — no comment, no transition —
     # so the console can act on it instead of the ticket silently closing.
     if ! _truthy "$JIRA_TRANSITION_OPT_IN"; then
@@ -1237,16 +1237,16 @@ jira_auto_transition_on_merge() {
 }
 
 # The merge is pinned to the same resolved identity. No --delete-branch
-# (HIMMEL-1679): every branch here is worktree-held, so gh's local-branch
+# every branch here is worktree-held, so gh's local-branch
 # delete failed on every real merge and turned a landed merge into a
 # cleanup-failed record; the remote head branch is deleted by the repo's own
 # deleteBranchOnMerge setting, and the local worktree + branch are pruned
-# after a CONFIRMED merge by prune_merged_worktree above (HIMMEL-1970) —
+# after a CONFIRMED merge by prune_merged_worktree above —
 # best-effort, with `/clean` still the catch-all for whatever it defers.
 merge_rc=0
 merge_out=""
 merge_out=$("$GH" pr merge "$pr_num" --repo "$nwo" --squash --match-head-commit "$sha" 2>&1) || merge_rc=$?
-# HIMMEL-2887: this explicit rejection means gh did not accept a merge request;
+# ACME-2887: this explicit rejection means gh did not accept a merge request;
 # unlike a lost response, it is not a pending outcome to poll or retry.
 if [ "$merge_rc" -ne 0 ] && [[ "$merge_out" == *"base branch policy prohibits the merge"* ]]; then
     echo "merge-on-green: base branch policy refused PR #$pr_num (gh: $merge_out). Leave the PR open; an unsatisfiable review rule requires a human admin action, never an automated bypass." >&2
@@ -1259,7 +1259,7 @@ fi
 # the requested operation landed. An unreadable state is indeterminate — never
 # reinterpret an API failure as evidence that no merge ran.
 if [ "$merge_rc" -ne 0 ]; then
-    # HIMMEL-1697 (codex adversarial review, HIMMEL-1394 round 4): POLL, do not
+    # ACME-1697 (codex adversarial review, ACME-1394 round 4): POLL, do not
     # single-shot. A gh failure at the same moment the request was accepted
     # server-side (queued behind branch protection, or a lost response) leaves
     # the PR OPEN for a while and then MERGED — one re-query would classify that
@@ -1304,7 +1304,7 @@ if [ "$merge_rc" -ne 0 ]; then
         exit 0
     fi
     if [ "$post_state" = "OPEN" ]; then
-        # HIMMEL-1697: still OPEN after the poll. That is NOT proof the merge was
+        # ACME-1697: still OPEN after the poll. That is NOT proof the merge was
         # refused — a request accepted server-side can sit queued past this
         # window — so report the outcome as unproven rather than claiming a
         # refusal. Same fail-closed exit; the difference is what the operator is
@@ -1323,7 +1323,7 @@ fi
 # (The cosmetic path above already confirmed MERGED; this re-query returns it
 # immediately in that case.)
 #
-# Poll head+base too (codex-adv review, HIMMEL-1394), not just state: while
+# Poll head+base too (codex-adv review, ACME-1394), not just state: while
 # queued, --match-head-commit's acceptance-time confirmation is no longer
 # proof of what actually lands — a concurrent retarget or a different commit
 # merging into the queue in that window must not be credited to this run,
@@ -1333,7 +1333,7 @@ if [ "$merge_rc" -eq 0 ]; then
     final_head=""
     final_base=""
     # Track the LAST poll attempt's query status separately from final_state
-    # (critic-panel codex-1, HIMMEL-1394): a query failure must not collapse
+    # (critic-panel codex-1, ACME-1394): a query failure must not collapse
     # into the same "OPEN/not yet reflected" bucket as a genuine read, or a
     # persistent post-acceptance API failure gets misreported as merely
     # "unconfirmed" below instead of INDETERMINATE — the same distinction the

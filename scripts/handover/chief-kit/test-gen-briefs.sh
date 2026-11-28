@@ -109,7 +109,8 @@ if (a[0] === 'release' && a[1] === 'core-check') {
 EOF
 export GEN_BRIEFS_JIRA_CLI="$WORK/stub-jira/index.js" CG_STUB_SIGNED="$WORK/cg-signed" CG_STUB_UNKNOWN="$WORK/cg-unknown"; mkdir -p "$CG_STUB_UNKNOWN"
 LT_FIXTURES="$(cd "$HERE/../../jira/src/fixtures" && pwd)"; export LT_FIXTURES
-export CG_STUB_NEEDS="$WORK/cg-needs" CG_STUB_GOLDEN="$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line"; mkdir -p "$CG_STUB_NEEDS"
+sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$WORK/golden.line"
+export CG_STUB_NEEDS="$WORK/cg-needs" CG_STUB_GOLDEN="$WORK/golden.line"; mkdir -p "$CG_STUB_NEEDS"
 export BRIEF_LINT_JIRA_CLI="$GEN_BRIEFS_JIRA_CLI" BRIEF_LINT_MIRROR="$GEN_BRIEFS_MIRROR"
 cat > "$WORK/stub-route.sh" <<'EOF'
 #!/usr/bin/env bash

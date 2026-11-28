@@ -523,7 +523,8 @@ printf "const a = process.argv.slice(2);\nif (a[1] === 'core-check') console.log
 BRIEF_LINT_JIRA_CLI="$tmp/junk-spec.js" expect_rc "8k2 a spec-check that prints no verdict line is CORE-CHECK-FAILED" 3 "$tmp/core_none.md"
 mk bnsp '# '"$KP"'-9640 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
 NEEDS="$tmp/cg-needs"; mkdir -p "$NEEDS"; touch "$NEEDS/$KP-9640"
-export BRIEF_LINT_TEST_NEEDS="$NEEDS" BRIEF_LINT_TEST_GOLDEN="$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line"
+sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$tmp/golden.line"
+export BRIEF_LINT_TEST_NEEDS="$NEEDS" BRIEF_LINT_TEST_GOLDEN="$tmp/golden.line"
 rc=0; err="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 3 ] && grep -Fq 'no spec-review record' <<< "$err"; } && ok "8s1 a BYPASS-NEEDS-SPEC key refuses with the missing record" || bad "8s1 BYPASS-NEEDS-SPEC (rc=$rc want 3): $err"
 grep -Fq 'waives the signature, never the spec' <<< "$err" && ok "8s1b the refusal says the bypass waives the signature, never the spec" || bad "8s1b refusal text: $err"

@@ -28,7 +28,7 @@ INFO C19-observability: observability stack not desired on this host (himmelctl 
 OK   C20-node: node v24.21.0 matches the .nvmrc pin (24)
 OK   C21-hermes-profile: hermes 'himmel_agent' profile default (gpt-6.1-sol) matches lanes.json
 WARN C22-chain-skips: chain member event(s) recorded in the last 24 h: 1x deny block-chokepoint-env-prefix.sh (ETIMEDOUT); 1x deny block-read-secrets.
-       → reason=ETIMEDOUT is budget starvation (see HIMMEL-2060 / DEFAULT_CHAIN_BUDGET_MS in scripts/hooks/run-hook-with-bash.js); reason=ENOBUFS is a
+       → reason=ETIMEDOUT is budget starvation (see DEFAULT_CHAIN_BUDGET_MS in scripts/hooks/run-hook-with-bash.js); reason=ENOBUFS is a
 INFO C23-unlanded: 1 unlanded (none aged), 27 landed-elsewhere, 9 stale local branch(es) — nothing urgent
        → bash scripts/unlanded-work.sh   # full report
 OK   C24-cadence-registry: all 9 expected cadence task(s) present on the live scheduler

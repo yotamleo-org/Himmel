@@ -367,7 +367,7 @@ rc=$?
 assert_rc "T13b: arm proceeds with handover-path.sh absent" 0 "$rc"
 assert_contains "T13b: dry-run reaches the completion banner" "dry-run complete" "$out"
 
-PRE_1344_LIB="$SCRIPT_DIR/fixtures/handover-path-pre-himmel-1344.sh"
+PRE_1344_LIB="$SCRIPT_DIR/fixtures/handover-path-pre-identity-helpers.sh"
 if cp "$PRE_1344_LIB" "$FAKE/lib/handover-path.sh" \
     && ! grep -q '^_arm_registry_identity_path()' "$FAKE/lib/handover-path.sh" \
     && ! grep -q '^_hp_arms_record_matches_path()' "$FAKE/lib/handover-path.sh"; then

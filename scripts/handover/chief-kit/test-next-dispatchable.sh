@@ -2105,7 +2105,7 @@ has "(8591) a DESIGN row holds no files against another candidate" "$cgh" "LOCAL
 rm -f "$CGM/$KP-907.md"
 
 mk $KP-9640 "To Do" High '[]' '["v1.0.1"]' '[]' "cg 9640" "Edit scripts/lib/cg9640.sh please."
-cp "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" "$CG/core/$KP-9640"
+sed "s/ACME-/$KP-/g" "$HERE/../../jira/src/release/fixtures/bypass-needs-spec.line" > "$CG/core/$KP-9640"
 cgn="$(runcg "$CGM")"
 has "(9564) a BYPASS-NEEDS-SPEC answer prints a DESIGN row and keeps the list" "$cgn" "DESIGN${TAB}$KP-9640${TAB}BYPASS-NEEDS-SPEC${TAB}"
 has "(9564) ... the fixture's other To Do rows still print, $KP-903 among them" "$cgn" "LOCAL${TAB}$KP-903${TAB}"

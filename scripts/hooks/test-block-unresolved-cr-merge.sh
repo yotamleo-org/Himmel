@@ -666,7 +666,7 @@ cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$RED_NOTB_ROOT/scripts/lib/ci-green-ga
 cp "$SCRIPT_DIR/../lib/handover-path.sh" "$RED_NOTB_ROOT/scripts/lib/handover-path.sh"
 cp "$SCRIPT_DIR/../lib/go-gate.sh" "$RED_NOTB_ROOT/scripts/lib/go-gate.sh"
 cp "$SCRIPT_DIR/../lib/timeout-bin.sh" "$RED_NOTB_ROOT/scripts/lib/timeout-bin.sh"
-cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3585.sh" \
+cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen2.sh" \
     "$RED_NOTB_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
 RED_NOTB_PAYLOAD="$TMP/no-timeout-red-payload.json"
 payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RED_NOTB_PAYLOAD"
@@ -770,7 +770,7 @@ printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$TRUE_ROO
 RESOLVE_ROOT_PAYLOAD="$TMP/resolve-root-payload.json"
 payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RESOLVE_ROOT_PAYLOAD"
 
-cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3573.sh" \
+cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen1.sh" \
     "$RESOLVE_ROOT_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 RESOLVE_ROOT_PRE_OUT="$TMP/resolve-root-pre-out"; RESOLVE_ROOT_PRE_ERR="$TMP/resolve-root-pre-err"
 ( unset HANDOVER_DIR; cd "$RESOLVE_ROOT_ANCHOR" && \
@@ -1156,7 +1156,7 @@ PIN="gh pr merge 42 --squash --match-head-commit abc123"
 MAIN_HOOK="$HOOK"
 HOOK="$TRUST_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 
-cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3910.sh" "$HOOK"
+cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen3.sh" "$HOOK"
 write_ordinary_go
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t red-control-3910-pre-fix-worker-ordinary-go-allowed 0 Bash "$PIN"
