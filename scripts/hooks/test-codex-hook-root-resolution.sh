@@ -179,7 +179,7 @@ for rn in $AVAILABLE; do
     bad "C3 [$L] precondition: $REPO_ROOT is not a git tree (a git archive export?)"
   else
     shell_run "$rn" "$REPO_ROOT" "$READ_CMD" "$PAYLOAD_OK"
-    if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
+    if [ "$RC" -eq 0 ] && [ ! -s "$OUT_F" ]; then ok "C3 [$L] real Read|Grep command from the checkout top allows a harmless file"
     else bad "C3 [$L] real Read|Grep command from the checkout top (rc=$RC out=$OUT err=$ERR)"; fi
   fi
 done
@@ -187,6 +187,7 @@ done
 n=0; r5_bad=0
 EVENT_CMDS="$(event_cmds)" || { bad "R5 could not read every command from .codex/hooks.json"; r5_bad=1; }
 while IFS= read -r line; do
+  [ -n "$line" ] || continue
   n=$((n+1))
   ev="${line%% *}"; cmd="${line#* }"
   chain="${cmd##* }"
