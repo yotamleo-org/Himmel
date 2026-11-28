@@ -3457,8 +3457,6 @@ if [ -n "$_ll_cache" ]; then
     [ "$RELAY" -eq 1 ] && _ll_role=relay
     [ "$JUDGE" -eq 1 ] && _ll_role=judge
     [ "$CONSULT" -eq 1 ] && _ll_role=consult
-    # a consult line also names its chief; every other role's line keeps its exact key set (test 28c
-    # pins it), plus branch= and repo= when the worker's branch is read (ready-check item 22).
     _ll_asker=""
     [ "$CONSULT" -eq 1 ] && _ll_asker=" chief=${CHIEF_FLAG:-unknown}"
     # an A/B arm launch also records its arm; every other line keeps its key set.

@@ -3187,7 +3187,7 @@ c22_verdict() (
     printf 'PASS\t%s\t%s\n' "$fm" "$first"
 )
 check_lane_gate() {
-    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor lanes codex marker="" cls out
+    local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out lanes=()
     b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
     if [ -z "$b" ]; then
         echo "[FAIL] 22. lane gate: cannot read the PR's head branch"
@@ -3234,13 +3234,16 @@ check_lane_gate() {
                 return 0 ;;
         esac
     fi
-    lanes=$(printf '%s\n' "$lines" | cut -f1 | sed '/^$/d' | sort -u | tr '\n' ' ')
-    lanes=${lanes% }
-    # shellcheck disable=SC2086  # lanes is a word list of lane= values
-    cls=$( . "$cr/lane-classify.sh" 2>/dev/null && declare -F lane_classify_record >/dev/null && lane_classify_record "$b" $lanes ) || cls=""  # swallow-ok: an empty class FAILs just below
+    while IFS= read -r l; do
+        [ -z "$l" ] || lanes+=("$l")
+    done <<EOF
+$(printf '%s\n' "$lines" | cut -f1 | sort -u)
+EOF
+    lanes_txt=$(printf '%s, ' ${lanes[@]+"${lanes[@]}"})
+    cls=$( . "$cr/lane-classify.sh" 2>/dev/null && declare -F lane_classify_record >/dev/null && lane_classify_record "$b" ${lanes[@]+"${lanes[@]}"} ) || cls=""  # swallow-ok: an empty class FAILs just below
     case "$cls" in
         claude)
-            echo "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $b name lane(s) ${lanes// /, }$rnote"
+            echo "[PASS] 22. lane gate: not owed — worker launch record(s) for branch $b name lane(s) ${lanes_txt%, }$rnote"
             return 0 ;;
         cheap-codex) ;;
         *)

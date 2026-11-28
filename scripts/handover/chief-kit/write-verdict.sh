@@ -676,7 +676,6 @@ if [ -n "$PR" ] && [ -z "$DNOOP" ]; then
     fi
 fi
 
-# Walk <root>[/lane]/<user>/<bucket>/verdicts/<qid>, refusing a symlink at any step.
 dir=$ROOT
 set -- "${SCOPE%%/*}" "${SCOPE#*/}" verdicts "$QID"
 [ "$LANE" -eq 0 ] || set -- lane "$@"
